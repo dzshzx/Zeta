@@ -638,25 +638,15 @@ func (c *Conversation) applyTurn(line []byte) bool {
 }
 
 func (c *Conversation) applyState(line []byte) bool {
-	var msg struct {
-		Full            bool   `json:"full"`
-		ItemsSync       string `json:"items_sync"`
-		ItemsEpoch      string `json:"items_epoch"`
-		ItemsDigest     string `json:"items_digest"`
-		ItemsPrevDigest string `json:"items_prev_digest"`
-	}
-	if json.Unmarshal(line, &msg) != nil {
+	var msg statePush
+	if err := msg.decode(line, c.client.stateRefs); err != nil {
+		log.Printf("chat: %s 的 conv.state 解不开：%v", c.name, err)
 		return false
 	}
 	c.mu.Lock()
 	prev := c.state
-	state, present, err := applyState(c.state, line, msg.Full, c.client.stateRefs)
-	if err != nil {
-		c.mu.Unlock()
-		log.Printf("chat: %s 的 conv.state 解不开：%v", c.name, err)
-		return false
-	}
-	c.state = state
+	msg.applyTo(&c.state)
+	state := c.state
 	if msg.Full {
 		c.turnRunning = state.Busy
 		c.busyBeforeDisconnect = false
@@ -672,10 +662,10 @@ func (c *Conversation) applyState(line []byte) bool {
 		if !state.LoadingHistory {
 			c.openedWithSlot = false
 		}
-	} else if _, hasEarlier := present["earlier"]; hasEarlier {
+	} else if _, hasEarlier := msg.present["earlier"]; hasEarlier {
 		c.syncCursor.Earlier = state.Earlier
 	}
-	bumpStateRevs(&c.revs, prev, state, present, msg.Full)
+	bumpStateRevs(&c.revs, prev, state, msg.present, msg.Full)
 	c.mu.Unlock()
 	if fn := c.client.eventsSnapshot().OnState; fn != nil {
 		fn(c, prev, state)

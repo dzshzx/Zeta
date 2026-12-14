@@ -123,60 +123,66 @@ var stateFields = func() map[string]int {
 	return m
 }()
 
-func applyState(s State, line []byte, full bool, refs *stateRefCache) (State, map[string]json.RawMessage, error) {
-	var present map[string]json.RawMessage
-	if err := json.Unmarshal(line, &present); err != nil {
-		return State{}, nil, err
+type statePush struct {
+	State
+	Full            bool   `json:"full"`
+	ItemsSync       string `json:"items_sync"`
+	ItemsEpoch      string `json:"items_epoch"`
+	ItemsDigest     string `json:"items_digest"`
+	ItemsPrevDigest string `json:"items_prev_digest"`
+	present         map[string]json.RawMessage
+}
+
+// 先独立解码整条推送，再在会话锁内替换实际下发的字段。零值和 null 都是有效更新。
+func (msg *statePush) decode(line []byte, refs *stateRefCache) error {
+	if err := json.Unmarshal(line, msg); err != nil {
+		return err
 	}
-	var hydrated map[string]json.RawMessage
-	if refs != nil {
-		for _, field := range []string{"commands", "models"} {
-			rawDigest, hasDigest := present[field+"_digest"]
-			if !hasDigest {
-				continue
-			}
-			var digest string
-			if json.Unmarshal(rawDigest, &digest) != nil || digest == "" {
-				continue
-			}
-			if cached, ok := refs.resolve(field, digest, present[field]); ok {
-				present[field] = cached
-				if hydrated == nil {
-					hydrated = map[string]json.RawMessage{}
-				}
-				hydrated[field] = cached
-			}
+	if err := json.Unmarshal(line, &msg.present); err != nil {
+		return err
+	}
+	if refs == nil {
+		return nil
+	}
+	hydrate := func(field string, dst any) error {
+		rawDigest, ok := msg.present[field+"_digest"]
+		if !ok {
+			return nil
 		}
+		var digest string
+		if json.Unmarshal(rawDigest, &digest) != nil || digest == "" {
+			return nil
+		}
+		if cached, ok := refs.resolve(field, digest, msg.present[field]); ok {
+			msg.present[field] = cached
+			return json.Unmarshal(cached, dst)
+		}
+		return nil
 	}
+	if err := hydrate("commands", &msg.Commands); err != nil {
+		return err
+	}
+	return hydrate("models", &msg.Models)
+}
+
+func (msg *statePush) applyTo(s *State) {
 	prevHarness, prevItems := s.Harness, s.hasItems
-	if full {
-		s = State{}
+	if msg.Full {
+		*s = msg.State
 	} else {
-		v := reflect.ValueOf(&s).Elem()
-		for name := range present {
-			if i, ok := stateFields[name]; ok {
-				v.Field(i).SetZero()
+		dst, src := reflect.ValueOf(s).Elem(), reflect.ValueOf(&msg.State).Elem()
+		for name := range msg.present {
+			if i, ok := stateFields[strings.ToLower(name)]; ok {
+				dst.Field(i).Set(src.Field(i))
 			}
-		}
-	}
-	err := json.Unmarshal(line, &s)
-	if err == nil {
-		if rawCmds, ok := hydrated["commands"]; ok {
-			err = json.Unmarshal(rawCmds, &s.Commands)
-		}
-	}
-	if err == nil {
-		if rawModels, ok := hydrated["models"]; ok {
-			err = json.Unmarshal(rawModels, &s.Models)
 		}
 	}
 	s.hasItems = prevItems
-	if _, has := present["harness"]; has || s.Harness != "" {
+	if _, has := msg.present["harness"]; has || s.Harness != "" {
 		s.Harness = sessionproto.NormalizeHarness(s.Harness)
 	} else {
 		s.Harness = sessionproto.NormalizeHarness(prevHarness)
 	}
-	return s, present, err
 }
 
 // DisplayTitle 只在显示时用首句补空标题，重新打开会话时两者分开传递。
