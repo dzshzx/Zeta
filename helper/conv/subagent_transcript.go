@@ -169,6 +169,20 @@ func (t *subagentTranscript) applyRead(res SubagentResult) {
 	}
 	t.appendFileEvents(res.Events)
 	t.liveEvents = t.uncoveredAll(t.liveEvents)
+	// 只让已收到的实时调用与这次读到的完整记录配对。之后的同名同参数调用属于下一次执行。
+	if len(res.Events) > 0 {
+		for sig, ids := range t.fileSyntheticTools {
+			pending := slices.DeleteFunc(ids, func(id string) bool {
+				_, done := t.fileResults[stripAgentToolPrefix(t.agentID, id)]
+				return done
+			})
+			if len(pending) == 0 {
+				delete(t.fileSyntheticTools, sig)
+			} else {
+				t.fileSyntheticTools[sig] = pending
+			}
+		}
+	}
 }
 
 func (t *subagentTranscript) applyHead(res SubagentResult) {

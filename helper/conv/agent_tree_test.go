@@ -939,6 +939,29 @@ func TestSubagentResultWhileFileCatchesUp(t *testing.T) {
 			{Type: "tool_result", ToolUseID: id, Content: transcript.Content{Blocks: []transcript.Block{image}}},
 		}}}}
 	}
+	t.Run("先读到完整的旧调用", func(t *testing.T) {
+		var tr subagentTranscript
+		read := func(id string) {
+			tr.applyRead(SubagentResult{File: "f", Meta: SubagentMeta{AgentID: "child"}, Events: []SubagentEvent{
+				use(id), result(id, transcript.Block{Type: "text", Text: "done"}),
+			}})
+		}
+		read("agy-sid-1-0")
+		tr.observeLive(use("child:next"))
+		image := transcript.Block{Type: "image"}
+		image.Source.Data = "AAAA"
+		tr.observeLive(result("child:next", image))
+		check := func() {
+			t.Helper()
+			steps := tr.items(true)[0].Steps
+			if len(steps) != 2 || len(steps[0].Images) != 0 || len(steps[1].Images) != 1 || steps[1].Images[0].Data != "AAAA" {
+				t.Fatal("新调用的图片覆盖了已完成的历史步骤")
+			}
+		}
+		check()
+		read("agy-sid-2-0")
+		check()
+	})
 	for _, id := range []string{"call", "agy-sid-1-0"} {
 		for _, fileFirst := range []bool{false, true} {
 			var tr subagentTranscript
