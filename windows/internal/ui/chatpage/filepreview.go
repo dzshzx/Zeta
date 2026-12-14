@@ -34,6 +34,8 @@ const fileDownloadTimeout = 30 * time.Minute
 
 // previewWebView 抽象沙盒 WebView，使生产端 *mygo.WebView 与无头测试替身共用导航拦截与销毁逻辑。
 type previewWebView interface {
+	callerPage() *mygo.Page
+	LoadURL(string) error
 	Native() ui.NativeWebView
 	ReloadIgnoringCache()
 	OnWillNavigate(fn func(e *mygo.NavigateEvent)) (off func())
@@ -43,38 +45,13 @@ type previewWebView interface {
 }
 
 type realPreviewWebView struct {
+	*mygo.Page
 	wv *mygo.WebView
 }
 
-func (r *realPreviewWebView) Native() ui.NativeWebView {
-	if r == nil || r.wv == nil {
-		return nil
-	}
-	return r.wv
-}
-
-func (r *realPreviewWebView) ReloadIgnoringCache() {
-	r.wv.Page().ReloadIgnoringCache()
-}
-
-func (r *realPreviewWebView) OnWillNavigate(fn func(e *mygo.NavigateEvent)) func() {
-	return r.wv.Page().OnWillNavigate(fn)
-}
-
-func (r *realPreviewWebView) SetWindowOpenHandler(fn func(req mygo.WindowOpenRequest) *mygo.WindowOptions) {
-	r.wv.Page().SetWindowOpenHandler(fn)
-}
-
-func (r *realPreviewWebView) OnDidFailLoad(fn func(err *mygo.LoadError)) func() {
-	return r.wv.Page().OnDidFailLoad(fn)
-}
-
-func (r *realPreviewWebView) Destroy() {
-	if r != nil && r.wv != nil {
-		r.wv.Destroy()
-		r.wv = nil
-	}
-}
+func (r *realPreviewWebView) callerPage() *mygo.Page   { return r.Page }
+func (r *realPreviewWebView) Native() ui.NativeWebView { return r.wv }
+func (r *realPreviewWebView) Destroy()                 { r.wv.Destroy() }
 
 // webPreview 是 HTML / PDF 沙盒预览子页的状态。
 type webPreview struct {
@@ -95,7 +72,6 @@ type webPreview struct {
 	copiedAt time.Time
 
 	sess    *previewSession
-	web     previewWebView
 	webErr  error
 	unavail bool
 
@@ -108,39 +84,6 @@ type downloadConfirm struct {
 	path     string
 	size     int64
 	tooLarge bool
-}
-
-type svgWebViewAdapter struct {
-	wv   previewWebView
-	sess *previewSession
-}
-
-func (s *svgWebViewAdapter) Native() ui.NativeWebView {
-	if s == nil || s.wv == nil {
-		return nil
-	}
-	return s.wv.Native()
-}
-
-func (s *svgWebViewAdapter) Destroy() {
-	if s == nil {
-		return
-	}
-	if s.wv != nil {
-		s.wv.Destroy()
-		s.wv = nil
-	}
-	if s.sess != nil {
-		s.sess.Close()
-		s.sess = nil
-	}
-}
-
-func (a *Page) ensurePreviewServer() *previewServer {
-	if a.previewSrv == nil {
-		a.previewSrv = newPreviewServer()
-	}
-	return a.previewSrv
 }
 
 func (a *Page) createWebView(opts mygo.WebViewOptions) (previewWebView, error) {
@@ -157,7 +100,7 @@ func (a *Page) createWebView(opts mygo.WebViewOptions) (previewWebView, error) {
 	if wv == nil {
 		return nil, errors.ErrUnsupported
 	}
-	return &realPreviewWebView{wv: wv}, nil
+	return &realPreviewWebView{Page: wv.Page(), wv: wv}, nil
 }
 
 func (a *Page) enqueueOpenURL(raw string) {
@@ -175,32 +118,51 @@ func (a *Page) enqueueToast(t ui.Toast) {
 	})
 }
 
-func wirePreviewWebViewEvents(wv previewWebView, sess *previewSession, onOpenExternal func(string), onFail func(error)) {
-	if wv == nil || sess == nil {
-		return
+// startPreview 先建立页面和预览会话的对应关系，再发起首次导航，首个请求也受相同的访问限制。
+func (a *Page) startPreview(doc previewDocument, allowExternal bool, onFail func(error)) (*previewSession, error) {
+	if err := registerPreviewProtocol(); err != nil {
+		return nil, err
 	}
-	wv.OnWillNavigate(func(e *mygo.NavigateEvent) {
-		if e == nil || sess.SameSessionURL(e.URL) {
+	wv, err := a.createWebView(mygo.WebViewOptions{
+		Page: mygo.PageOptions{
+			Untrusted:   true,
+			Session:     mygo.NewEphemeralSession(),
+			ZoomControl: true,
+			PinchZoom:   true,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	sess := newPreviewSession(wv, doc, allowExternal)
+	sess.wireEvents(a.enqueueOpenURL, onFail)
+	if err := wv.LoadURL(sess.url); err != nil {
+		sess.Destroy()
+		return nil, err
+	}
+	return sess, nil
+}
+
+func (sess *previewSession) wireEvents(onOpenExternal func(string), onFail func(error)) {
+	sess.OnWillNavigate(func(e *mygo.NavigateEvent) {
+		if e == nil || sess.sameSessionURL(e.URL) {
 			return
 		}
 		e.PreventDefault()
-		if e.UserInitiated && ui.SafeToOpen(e.URL) && onOpenExternal != nil {
+		if e.UserInitiated {
 			onOpenExternal(e.URL)
 		}
 	})
-	wv.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
-		if !sess.SameSessionURL(req.URL) && req.UserInitiated && ui.SafeToOpen(req.URL) && onOpenExternal != nil {
+	sess.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
+		if req.UserInitiated && !sess.sameSessionURL(req.URL) {
 			onOpenExternal(req.URL)
 		}
 		return nil
 	})
 	if onFail != nil {
-		wv.OnDidFailLoad(func(err *mygo.LoadError) {
-			if err == nil {
-				return
-			}
-			// 外部跳转被 OnWillNavigate.PreventDefault 拦截时会中止目标请求，不能因此判定整个预览加载失败。
-			if err.URL == "" || err.URL == sess.url || sess.SameSessionURL(err.URL) {
+		sess.OnDidFailLoad(func(err *mygo.LoadError) {
+			// 拦截外部跳转也会中止加载，只报告预览页自己的错误。
+			if err != nil && (err.URL == "" || sess.sameSessionURL(err.URL)) {
 				onFail(err)
 			}
 		})
@@ -211,24 +173,11 @@ func (a *Page) newSVGWebView(data []byte) (chatview.ViewerWebView, error) {
 	if len(data) == 0 {
 		return nil, errors.New("empty svg")
 	}
-	sess, err := a.ensurePreviewServer().register(previewKindSVG, "", "preview.svg", data, nil)
+	sess, err := a.startPreview(previewDocument{kind: previewKindSVG, data: data}, false, nil)
 	if err != nil {
 		return nil, err
 	}
-	wv, err := a.createWebView(mygo.WebViewOptions{
-		URL: sess.url,
-		Page: mygo.PageOptions{
-			Untrusted:   true,
-			ZoomControl: true,
-			PinchZoom:   true,
-		},
-	})
-	if err != nil {
-		sess.Close()
-		return nil, err
-	}
-	wirePreviewWebViewEvents(wv, sess, a.enqueueOpenURL, nil)
-	return &svgWebViewAdapter{wv: wv, sess: sess}, nil
+	return sess, nil
 }
 
 // openFileLink 响应聊天正文、文档页与计划弹窗里的 file:// 链接点击。
@@ -445,41 +394,19 @@ func (a *Page) loadWebPreview(p *chatPane, wp *webPreview) {
 				wp.size = int64(len(data))
 			}
 			wp.source, wp.chunks = source, chunks
-			a.mountPreviewWebView(p, wp, kind, name, remotePath, data, files)
-		}
-	})
-}
-
-func (a *Page) mountPreviewWebView(p *chatPane, wp *webPreview, kind previewKind, name, remotePath string, data []byte, files hub.FileClient) {
-	sess, err := a.ensurePreviewServer().register(kind, remotePath, name, data, files.HTMLAssets(remotePath).ReadBytes)
-	if err != nil {
-		wp.webErr = err
-		return
-	}
-	sess.SetAllowExternal(wp.allowExt)
-	wv, err := a.createWebView(mygo.WebViewOptions{
-		URL: sess.url,
-		Page: mygo.PageOptions{
-			Untrusted:   true,
-			ZoomControl: true,
-			PinchZoom:   true,
-		},
-	})
-	if err != nil {
-		sess.Close()
-		wp.webErr = err
-		wp.unavail = true
-		return
-	}
-	wp.sess = sess
-	wp.web = wv
-	wirePreviewWebViewEvents(wv, sess, a.enqueueOpenURL, func(loadErr error) {
-		a.post(func() {
-			if !paneHasWebPreview(p, wp) {
-				return
+			doc := previewDocument{kind: kind, remotePath: remotePath, fileName: name, data: data}
+			if kind == previewKindHTML {
+				doc.fetch = files.HTMLAssets(remotePath).ReadBytes
 			}
-			wp.webErr = loadErr
-		})
+			wp.sess, wp.webErr = a.startPreview(doc, wp.allowExt, func(loadErr error) {
+				a.post(func() {
+					if wp.round == round && paneHasWebPreview(p, wp) {
+						wp.webErr = loadErr
+					}
+				})
+			})
+			wp.unavail = wp.webErr != nil
+		}
 	})
 }
 
@@ -495,12 +422,8 @@ func (wp *webPreview) close() {
 		return
 	}
 	wp.round++
-	if wp.web != nil {
-		wp.web.Destroy()
-		wp.web = nil
-	}
 	if wp.sess != nil {
-		wp.sess.Close()
+		wp.sess.Destroy()
 		wp.sess = nil
 	}
 	wp.raw = nil
@@ -528,21 +451,14 @@ func (a *Page) webPreviewPage(p *chatPane, wp *webPreview) {
 		right = func() {
 			if wp.kind == previewKindHTML && wp.raw != nil {
 				widget.Segmented("preview-mode", locales.PreviewModeLabel(), &wp.mode,
-					locales.PreviewModeRender(), locales.PreviewModeSource()).OnChange(func() {
-					if wp.mode == 0 && wp.sess != nil && wp.web != nil {
-						wp.sess.SetAllowExternal(wp.allowExt)
-					}
-				})
+					locales.PreviewModeRender(), locales.PreviewModeSource())
 				if wp.mode == 0 {
 					ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 						ui.Text(locales.PreviewAllowExternal()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.Of().Secondary), style.SingleLine(true))
 						widget.Switch(&wp.allowExt).Label(locales.PreviewAllowExternal()).OnChange(func() {
 							if wp.sess != nil {
-								wp.sess.SetAllowExternal(wp.allowExt)
-							}
-							if wp.web != nil {
 								wp.webErr = nil
-								wp.web.ReloadIgnoringCache()
+								wp.sess.setAllowExternal(wp.allowExt)
 							}
 						})
 					})
@@ -586,11 +502,11 @@ func (a *Page) webPreviewPage(p *chatPane, wp *webPreview) {
 		})
 	case wp.kind == previewKindHTML && wp.mode == 1:
 		renderMonospaceChunks("html-source", wp.chunks, wrapped, "")
-	case wp.webErr != nil || wp.web == nil:
+	case wp.webErr != nil || wp.sess == nil:
 		a.webPreviewFallback(wp)
 	default:
 		ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-			ui.WebView(wp.web.Native()).Style(style.Width(style.Fill), style.Height(style.Fill))
+			ui.WebView(wp.sess.Native()).Style(style.Width(style.Fill), style.Height(style.Fill))
 		})
 	}
 }

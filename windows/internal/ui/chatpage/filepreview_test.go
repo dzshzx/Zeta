@@ -1,16 +1,14 @@
 package chatpage
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image/color"
-	"io"
-	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,12 +30,30 @@ import (
 type fakePreviewWebView struct {
 	mu        sync.Mutex
 	opts      mygo.WebViewOptions
+	page      mygo.Page
+	loaded    string
+	loadErr   error
 	reloaded  int
 	destroyed int
 
 	willNav  func(*mygo.NavigateEvent)
 	winOpen  func(mygo.WindowOpenRequest) *mygo.WindowOptions
 	failLoad func(*mygo.LoadError)
+}
+
+func (f *fakePreviewWebView) callerPage() *mygo.Page { return &f.page }
+
+func (f *fakePreviewWebView) LoadURL(rawURL string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.opts.URL != "" || f.willNav == nil || f.winOpen == nil || !mygo.Protocol.IsHandled(previewScheme) {
+		return errors.New("首次导航前必须注册协议和导航拦截")
+	}
+	if v, ok := previewPages.Load(&f.page); !ok || v.(*previewSession).url != rawURL {
+		return errors.New("首次导航前必须绑定页面")
+	}
+	f.loaded = rawURL
+	return f.loadErr
 }
 
 func (f *fakePreviewWebView) Native() ui.NativeWebView { return nil }
@@ -109,42 +125,105 @@ func (f *fakePreviewWebView) triggerWindowOpen(rawURL string, user bool) *mygo.W
 	return fn(mygo.WindowOpenRequest{URL: rawURL, UserInitiated: user})
 }
 
-func sendRawHTTPRequest(t *testing.T, addr, method, target, host string) (int, http.Header, string) {
+func testPreview(t *testing.T, doc previewDocument) *previewSession {
 	t.Helper()
-	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	a := &Page{newWebView: func(opts mygo.WebViewOptions) (previewWebView, error) { return &fakePreviewWebView{opts: opts}, nil }}
+	sess, err := a.startPreview(doc, false, nil)
 	if err != nil {
-		t.Fatalf("dial %s: %v", addr, err)
+		t.Fatal(err)
 	}
-	defer conn.Close()
-	req := fmt.Sprintf("%s %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", method, target, host)
-	if _, err := io.WriteString(conn, req); err != nil {
-		t.Fatalf("write raw HTTP: %v", err)
-	}
-	resp, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: method})
-	if err != nil {
-		t.Fatalf("read raw HTTP: %v", err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read HTTP body: %v", err)
-	}
-	return resp.StatusCode, resp.Header, string(body)
+	t.Cleanup(sess.Destroy)
+	return sess
 }
 
-func TestPreviewServerSecurityHTMLAssetsAndCSP(t *testing.T) {
-	srv := newPreviewServer()
-	t.Cleanup(srv.Close)
+func requestPreview(t *testing.T, page *mygo.Page, method, rawURL string) *httptest.ResponseRecorder {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, rawURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	servePreview(page, rec, req)
+	return rec
+}
 
+func getPreview(t *testing.T, s *previewSession, rel string) (int, http.Header, string) {
+	t.Helper()
+	rec := requestPreview(t, s.callerPage(), http.MethodGet, s.url+rel)
+	return rec.Code, rec.Header(), rec.Body.String()
+}
+
+func TestPreviewPageIsolation(t *testing.T) {
+	doc := previewDocument{kind: previewKindHTML, remotePath: "/work/index.html", data: []byte("page")}
+	first, second := testPreview(t, doc), testPreview(t, doc)
+	if first.host == second.host || !strings.HasPrefix(first.url, "zeta-preview://") || first.host != strings.ToLower(first.host) {
+		t.Fatal("每个预览都要有独立的虚拟主机", first.url, second.url)
+	}
+	for _, method := range []string{http.MethodPost, http.MethodHead} {
+		resp := requestPreview(t, first.callerPage(), method, first.url)
+		if resp.Code != http.StatusMethodNotAllowed || resp.Header().Get("Allow") != http.MethodGet {
+			t.Fatalf("%s = %d", method, resp.Code)
+		}
+	}
+	for _, page := range []*mygo.Page{nil, {}, second.callerPage()} {
+		if resp := requestPreview(t, page, http.MethodGet, first.url); resp.Code != http.StatusForbidden {
+			t.Fatalf("错误来源读取预览，状态码 %d", resp.Code)
+		}
+	}
+	for _, raw := range []string{second.url, "https://" + first.host + "/", previewScheme + "://user@" + first.host + "/", previewScheme + "://" + first.host + ":80/", previewScheme + "://" + first.host + ".invalid/"} {
+		if first.sameSessionURL(raw) || requestPreview(t, first.callerPage(), http.MethodGet, raw).Code != http.StatusForbidden {
+			t.Fatalf("不应接受其他源 %q", raw)
+		}
+	}
+	req, err := http.NewRequest(http.MethodGet, first.url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = second.host
+	rec := httptest.NewRecorder()
+	servePreview(first.callerPage(), rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatal("伪造 Host 未被拒绝")
+	}
+	first.Destroy()
+	if code, _, _ := getPreview(t, first, ""); code != http.StatusForbidden {
+		t.Fatalf("关闭后状态码 %d", code)
+	}
+	if code, _, body := getPreview(t, second, ""); code != http.StatusOK || body != "page" {
+		t.Fatal("关闭预览不应影响另一个页面")
+	}
+}
+
+func TestPreviewCancelsFailedNavigation(t *testing.T) {
+	failed := errors.New("加载失败")
+	wv := &fakePreviewWebView{loadErr: failed}
+	a := &Page{newWebView: func(opts mygo.WebViewOptions) (previewWebView, error) {
+		wv.opts = opts
+		return wv, nil
+	}}
+	sess, err := a.startPreview(previewDocument{kind: previewKindHTML, data: []byte("page")}, false, nil)
+	if sess != nil || !errors.Is(err, failed) {
+		t.Fatalf("首次导航失败后返回 %v, %v", sess, err)
+	}
+	if _, destroyed := wv.snapshot(); destroyed != 1 || wv.loaded == "" {
+		t.Fatal("首次加载失败后应销毁 WebView")
+	}
+	if resp := requestPreview(t, wv.callerPage(), http.MethodGet, wv.loaded); resp.Code != http.StatusForbidden {
+		t.Fatal("加载失败后未撤销预览权限")
+	}
+}
+
+func TestPreviewHTMLAssetsAndCSP(t *testing.T) {
 	htmlBody := []byte(`<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body><img src="sub/logo.png"></body></html>`)
 	var assetReads []string
 	var assetMu sync.Mutex
 	assets := map[string][]byte{
+		"/work/out/图 标.svg":      []byte("<svg/>"),
 		"/work/out/frame.xhtml":  []byte("<html/>"),
 		"/work/out/style.css":    []byte("body { color: #111; }"),
 		"/work/out/sub/logo.png": []byte("\x89PNG\r\n\x1a\npngdata"),
 	}
-	sess, err := srv.register(previewKindHTML, "/work/out/report.html", "report.html", htmlBody, func(_ context.Context, p string, _ int64) ([]byte, error) {
+	fetch := func(_ context.Context, p string, _ int64) ([]byte, error) {
 		assetMu.Lock()
 		assetReads = append(assetReads, p)
 		assetMu.Unlock()
@@ -152,38 +231,9 @@ func TestPreviewServerSecurityHTMLAssetsAndCSP(t *testing.T) {
 			return b, nil
 		}
 		return nil, errors.New("missing")
-	})
-	if err != nil {
-		t.Fatalf("register HTML session: %v", err)
 	}
-
-	srv.mu.Lock()
-	addr := srv.addr
-	srv.mu.Unlock()
-	if !strings.HasPrefix(addr, "127.0.0.1:") {
-		t.Fatalf("预览服务器必须仅监听环回地址，addr=%q", addr)
-	}
-	tok := sess.route.token
-	if len(tok) < 32 {
-		t.Fatalf("token 熵长度不足：%q", tok)
-	}
-
-	// 1. 仅允许 GET，Host 必须精确匹配且 token 必须匹配。
-	if code, _, _ := sendRawHTTPRequest(t, addr, http.MethodPost, "/p/"+tok+"/", addr); code != http.StatusMethodNotAllowed {
-		t.Fatalf("POST 应返回 405，实际 %d", code)
-	}
-	if code, _, _ := sendRawHTTPRequest(t, addr, http.MethodHead, "/p/"+tok+"/", addr); code != http.StatusMethodNotAllowed {
-		t.Fatalf("HEAD 应返回 405，实际 %d", code)
-	}
-	if code, _, _ := sendRawHTTPRequest(t, addr, http.MethodGet, "/p/"+tok+"/", "evil.example:80"); code != http.StatusForbidden {
-		t.Fatalf("伪造 Host 应返回 403，实际 %d", code)
-	}
-	if code, _, _ := sendRawHTTPRequest(t, addr, http.MethodGet, "/p/wrongtoken/", addr); code != http.StatusNotFound {
-		t.Fatalf("无效 token 应返回 404，实际 %d", code)
-	}
-
-	// 2. HTML 根文档默认注入严格 CSP（允许 'self'/data:/blob:，彻底阻断 http:/https:）。
-	code, hdr, body := sendRawHTTPRequest(t, addr, http.MethodGet, "/p/"+tok+"/", addr)
+	sess := testPreview(t, previewDocument{kind: previewKindHTML, remotePath: "/work/out/report.html", data: htmlBody, fetch: fetch})
+	code, hdr, body := getPreview(t, sess, "")
 	if code != http.StatusOK || body != string(htmlBody) {
 		t.Fatalf("HTML 根文档响应异常：code=%d body=%q", code, body)
 	}
@@ -197,21 +247,24 @@ func TestPreviewServerSecurityHTMLAssetsAndCSP(t *testing.T) {
 	if strings.Contains(csp, "http:") || strings.Contains(csp, "https:") {
 		t.Fatalf("严格 CSP 不得放行 http:/https:：%q", csp)
 	}
-	if cc := hdr.Get("Cache-Control"); cc != "no-store" {
-		t.Fatalf("Cache-Control = %q, want no-store", cc)
+	if hdr.Get("Cache-Control") != "no-store" || hdr.Get("X-Content-Type-Options") != "nosniff" || hdr.Get("Referrer-Policy") != "no-referrer" {
+		t.Fatal("预览页缺少保护响应头", hdr)
+	}
+	if code, _, same := getPreview(t, sess, "report.html?copy=1"); code != http.StatusOK || same != string(htmlBody) {
+		t.Fatal("按原始文件名访问时应复用根文档")
 	}
 
-	// 3. 允许读取同目录及子目录相对静态资源并缓存。
-	code, hdr, cssBody := sendRawHTTPRequest(t, addr, http.MethodGet, "/p/"+tok+"/style.css", addr)
+	// 允许读取同目录及子目录相对静态资源并缓存。
+	code, hdr, cssBody := getPreview(t, sess, "style.css?v=1")
 	if code != http.StatusOK || cssBody != "body { color: #111; }" || hdr.Get("Content-Type") != "text/css; charset=utf-8" {
 		t.Fatalf("相对 CSS 资源响应异常：code=%d ct=%q body=%q", code, hdr.Get("Content-Type"), cssBody)
 	}
-	code, hdr, pngBody := sendRawHTTPRequest(t, addr, http.MethodGet, "/p/"+tok+"/sub/logo.png", addr)
+	code, hdr, pngBody := getPreview(t, sess, "sub/logo.png?width=24")
 	if code != http.StatusOK || pngBody != string(assets["/work/out/sub/logo.png"]) || hdr.Get("Content-Type") != "image/png" {
 		t.Fatalf("子目录图片资源响应异常：code=%d ct=%q", code, hdr.Get("Content-Type"))
 	}
 	// 第二次读同一 CSS 应直接命中会话缓存。
-	_, _, _ = sendRawHTTPRequest(t, addr, http.MethodGet, "/p/"+tok+"/style.css", addr)
+	_, _, _ = getPreview(t, sess, "style.css")
 	assetMu.Lock()
 	readCount := len(assetReads)
 	assetMu.Unlock()
@@ -219,14 +272,17 @@ func TestPreviewServerSecurityHTMLAssetsAndCSP(t *testing.T) {
 		t.Fatalf("命中缓存后总共应只拉取 2 次资源，实际 %d (%v)", readCount, assetReads)
 	}
 
-	// 4. 严禁路径穿越（../、%2e%2e、双斜杠绝对路径等），绝不能调用远端读取。
+	// 严禁路径穿越（../、%2e%2e、双斜杠绝对路径等），绝不能调用远端读取。
 	for _, bad := range []string{
-		"/p/" + tok + "/../secret.txt",
-		"/p/" + tok + "/%2e%2e/secret.txt",
-		"/p/" + tok + "/sub/../../etc/passwd",
-		"/p/" + tok + "//etc/passwd",
+		"../secret.txt",
+		"%2e%2e/secret.txt",
+		"sub/../../etc/passwd",
+		"/etc/passwd",
+		"%2Fetc/passwd",
+		"sub%5Cfile.js",
+		"bad%00path",
 	} {
-		if code, _, _ := sendRawHTTPRequest(t, addr, http.MethodGet, bad, addr); code != http.StatusForbidden {
+		if code, _, _ := getPreview(t, sess, bad); code != http.StatusForbidden {
 			t.Fatalf("路径穿越 %q 应返回 403，实际 %d", bad, code)
 		}
 	}
@@ -237,50 +293,35 @@ func TestPreviewServerSecurityHTMLAssetsAndCSP(t *testing.T) {
 		t.Fatalf("路径穿越被拦截后不应触发文件读取：%v", assetReads)
 	}
 
-	_, hdr, _ = sendRawHTTPRequest(t, addr, http.MethodGet, "/p/"+tok+"/frame.xhtml", addr)
+	_, hdr, _ = getPreview(t, sess, "frame.xhtml")
 	if hdr.Get("Content-Security-Policy") != strictHTMLCSP {
 		t.Fatal("子文档未继承内容安全策略")
 	}
 
-	// 5. 开启外部资源开关后放宽 CSP 允许 http:/https:，关闭后恢复严格 CSP。
-	sess.SetAllowExternal(true)
-	code, hdr, _ = sendRawHTTPRequest(t, addr, http.MethodGet, "/p/"+tok+"/", addr)
+	// 开启外部资源开关后放宽 CSP 允许 http:/https:，关闭后恢复严格 CSP。
+	sess.setAllowExternal(true)
+	code, hdr, _ = getPreview(t, sess, "")
 	if code != http.StatusOK || !strings.Contains(hdr.Get("Content-Security-Policy"), "http:") || !strings.Contains(hdr.Get("Content-Security-Policy"), "https:") {
 		t.Fatalf("放宽 CSP 后应包含 http:/https:：%q", hdr.Get("Content-Security-Policy"))
 	}
-	sess.SetAllowExternal(false)
-	_, hdr, _ = sendRawHTTPRequest(t, addr, http.MethodGet, "/p/"+tok+"/", addr)
+	code, hdr, icon := getPreview(t, sess, "%E5%9B%BE%20%E6%A0%87.svg?size=2")
+	if code != http.StatusOK || icon != "<svg/>" || hdr.Get("Content-Security-Policy") != strictSVGCSP {
+		t.Fatal("放宽 HTML 策略不能让 SVG 执行脚本", code, hdr)
+	}
+	sess.setAllowExternal(false)
+	_, hdr, _ = getPreview(t, sess, "")
 	if strings.Contains(hdr.Get("Content-Security-Policy"), "http:") || strings.Contains(hdr.Get("Content-Security-Policy"), "https:") {
 		t.Fatalf("关掉开关后应恢复严格 CSP：%q", hdr.Get("Content-Security-Policy"))
 	}
-
-	// 6. 关闭最后一个会话后，服务器自动停止监听。
-	sess.Close()
-	srv.mu.Lock()
-	remainingAddr := srv.addr
-	srv.mu.Unlock()
-	if remainingAddr != "" {
-		t.Fatalf("关闭全部会话后应释放端口，addr=%q", remainingAddr)
-	}
-	if _, err := net.DialTimeout("tcp", addr, 200*time.Millisecond); err == nil {
-		t.Fatalf("关闭全部会话后环回端口 %s 应已关闭", addr)
-	}
 }
 
-func TestPreviewServerPDFAndSVG(t *testing.T) {
-	srv := newPreviewServer()
-	t.Cleanup(srv.Close)
-
+func TestPreviewPDFAndSVG(t *testing.T) {
 	pdfBytes := []byte("%PDF-1.7\nsample pdf payload\n%%EOF")
-	pdfSess, err := srv.register(previewKindPDF, "/work/doc/报告 1.pdf", "报告 1.pdf", pdfBytes, nil)
-	if err != nil {
-		t.Fatalf("register PDF: %v", err)
+	pdfSess := testPreview(t, previewDocument{kind: previewKindPDF, remotePath: "/work/doc/报告 1.pdf", data: pdfBytes})
+	if !strings.HasSuffix(pdfSess.url, "/%E6%8A%A5%E5%91%8A%201.pdf") {
+		t.Fatal(pdfSess.url)
 	}
-	srv.mu.Lock()
-	addr := srv.addr
-	srv.mu.Unlock()
-
-	code, hdr, body := sendRawHTTPRequest(t, addr, http.MethodGet, "/p/"+pdfSess.route.token+"/%E6%8A%A5%E5%91%8A%201.pdf", addr)
+	code, hdr, body := getPreview(t, pdfSess, "")
 	if code != http.StatusOK || body != string(pdfBytes) {
 		t.Fatalf("PDF 响应异常：code=%d body=%q", code, body)
 	}
@@ -292,11 +333,8 @@ func TestPreviewServerPDFAndSVG(t *testing.T) {
 	}
 
 	svgBytes := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><filter id="f"/></svg>`)
-	svgSess, err := srv.register(previewKindSVG, "", "preview.svg", svgBytes, nil)
-	if err != nil {
-		t.Fatalf("register SVG: %v", err)
-	}
-	code, hdr, body = sendRawHTTPRequest(t, addr, http.MethodGet, "/p/"+svgSess.route.token+"/", addr)
+	svgSess := testPreview(t, previewDocument{kind: previewKindSVG, data: svgBytes})
+	code, hdr, body = getPreview(t, svgSess, "")
 	if code != http.StatusOK || body != string(svgBytes) {
 		t.Fatalf("SVG 响应异常：code=%d", code)
 	}
@@ -309,11 +347,9 @@ func TestPreviewServerPDFAndSVG(t *testing.T) {
 }
 
 func TestPreviewAssetSharedRead(t *testing.T) {
-	server := newPreviewServer()
-	defer server.Close()
 	started := make(chan struct{}, 2)
 	release := make(chan struct{})
-	sess, err := server.register(previewKindHTML, "/dir/index.html", "", []byte("page"), func(ctx context.Context, _ string, _ int64) ([]byte, error) {
+	fetch := func(ctx context.Context, _ string, _ int64) ([]byte, error) {
 		started <- struct{}{}
 		select {
 		case <-ctx.Done():
@@ -321,15 +357,13 @@ func TestPreviewAssetSharedRead(t *testing.T) {
 		case <-release:
 			return []byte("body"), nil
 		}
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
+	sess := testPreview(t, previewDocument{kind: previewKindHTML, remotePath: "/dir/index.html", data: []byte("page"), fetch: fetch})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := sess.route.readAsset(ctx, "/dir/a.css")
+		_, err := sess.readAsset(ctx, "/dir/a.css")
 		done <- err
 	}()
 	<-started
@@ -338,13 +372,36 @@ func TestPreviewAssetSharedRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	close(release)
-	data, err := sess.route.readAsset(t.Context(), "/dir/a.css")
+	data, err := sess.readAsset(t.Context(), "/dir/a.css")
 	if err != nil || string(data) != "body" || len(started) != 0 {
 		t.Fatalf("未复用下载 %q %v", data, err)
 	}
-	sess.Close()
-	if string(sess.route.data) != "page" {
+	sess.Destroy()
+	if string(sess.data) != "page" {
 		t.Fatal("关闭时不能修改处理中请求的正文")
+	}
+}
+
+func TestPreviewDestroyCancelsAssetRead(t *testing.T) {
+	started, stopped := make(chan struct{}), make(chan struct{})
+	fetch := func(ctx context.Context, _ string, _ int64) ([]byte, error) {
+		close(started)
+		<-ctx.Done()
+		close(stopped)
+		return nil, ctx.Err()
+	}
+	sess := testPreview(t, previewDocument{kind: previewKindHTML, remotePath: "/work/index.html", fetch: fetch})
+	result := make(chan error, 1)
+	go func() { _, err := sess.readAsset(t.Context(), "/work/main.js"); result <- err }()
+	<-started
+	sess.Destroy()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("关闭预览后仍在后台读取文件")
+	}
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }
 
@@ -562,6 +619,7 @@ func TestHTMLPreviewModeToggleExternalCSPNavAndLifecycle(t *testing.T) {
 	htmlData := []byte("<html><head><title>Preview</title></head><body><p>Hello HTML Preview</p></body></html>")
 	f.devices.DownloadFiles = map[string][]byte{
 		"/home/box/out/report.html": htmlData,
+		"/home/box/out/js/main.mjs": []byte("export default 42"),
 	}
 	f.devices.Handle("files.stat", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
 		return json.Marshal(coreapi.FileStat{
@@ -576,7 +634,7 @@ func TestHTMLPreviewModeToggleExternalCSPNavAndLifecycle(t *testing.T) {
 	var mu sync.Mutex
 	var wv *fakePreviewWebView
 	f.app.newWebView = func(opts mygo.WebViewOptions) (previewWebView, error) {
-		if !opts.Page.Untrusted || !opts.Page.ZoomControl || !opts.Page.PinchZoom {
+		if !opts.Page.Untrusted || !opts.Page.ZoomControl || !opts.Page.PinchZoom || opts.Page.Session == nil || !opts.Page.Session.IsEphemeral() {
 			return nil, fmt.Errorf("unexpected webview options: %+v", opts.Page)
 		}
 		v := &fakePreviewWebView{opts: opts}
@@ -600,19 +658,23 @@ func TestHTMLPreviewModeToggleExternalCSPNavAndLifecycle(t *testing.T) {
 
 	// 1. 默认 CSP 严格阻断外部资源；开启「允许加载外部资源」后放宽 CSP 并 ReloadIgnoringCache。
 	sub := f.app.pane.pages.stack[len(f.app.pane.pages.stack)-1].web
-	if sub == nil || sub.sess == nil || sub.sess.AllowExternal() {
+	if sub == nil || sub.sess == nil || sub.sess.allowExternal.Load() {
 		t.Fatalf("默认应严格阻断外部资源：%v", sub)
+	}
+	code, hdr, js := getPreview(t, sub.sess, "js/main.mjs?v=1")
+	if code != http.StatusOK || js != "export default 42" || hdr.Get("Content-Type") != "application/javascript; charset=utf-8" {
+		t.Fatalf("远端模块读取失败 %d %s %q", code, hdr.Get("Content-Type"), js)
 	}
 	f.clickRole(t, ui.RoleSwitch, locales.PreviewAllowExternal())
 	f.tt.Frame()
-	if !sub.sess.AllowExternal() {
+	if !sub.sess.allowExternal.Load() {
 		t.Fatal("开启外部资源开关后会话策略未放宽")
 	}
 	if reloaded, _ := wv.snapshot(); reloaded != 1 {
 		t.Fatalf("切换外部资源开关后应触发 ReloadIgnoringCache，reloaded=%d", reloaded)
 	}
 
-	// 2. 拦截顶层外部跳转 / window.open，仅放行安全网址到系统 OpenURL；同源同 token 内链不拦截。
+	// 2. 拦截顶层外部跳转 / window.open，仅放行安全网址到系统 OpenURL；当前预览的内链不拦截。
 	extEv := wv.triggerNavigate("https://example.com/guide", true)
 	if !extEv.DefaultPrevented() {
 		t.Fatal("外部链接跳转必须被 PreventDefault 阻止")
@@ -652,15 +714,25 @@ func TestHTMLPreviewModeToggleExternalCSPNavAndLifecycle(t *testing.T) {
 		t.Fatalf("默认应用打开临时 HTML 异常：path=%q err=%v data=%q", openedFiles[0], err, string(tempHTML))
 	}
 
-	// 4. 退出预览子页后立即销毁 WebView 并释放预览服务路由。
+	// 4. 退出预览子页后立即销毁 WebView 并撤销对预览资源的访问。
 	sessURL := sub.sess.url
+	f.click(t, locales.PreviewModeRender())
+	f.tt.Frame()
+	if sub.sess.url != sessURL || !sub.sess.allowExternal.Load() {
+		t.Fatal("切回预览后应保持页面和外部资源设置")
+	}
+	f.clickRole(t, ui.RoleSwitch, locales.PreviewAllowExternal())
+	f.tt.Frame()
+	if reloads, _ := wv.snapshot(); sub.sess.allowExternal.Load() || reloads != 2 {
+		t.Fatal("关闭开关后应使用严格策略重新加载")
+	}
 	f.click(t, "返回")
 	f.tt.Frame()
 	if _, destroyed := wv.snapshot(); destroyed != 1 {
 		t.Fatalf("退出预览子页后 WebView 应立即销毁，destroyed=%d", destroyed)
 	}
-	if _, err := http.Get(sessURL); err == nil {
-		t.Fatalf("退出预览后环回路由 %s 应已关闭", sessURL)
+	if resp := requestPreview(t, wv.callerPage(), http.MethodGet, sessURL); resp.Code != http.StatusForbidden {
+		t.Fatalf("退出后仍能读取预览资源，状态码 %d", resp.Code)
 	}
 }
 
