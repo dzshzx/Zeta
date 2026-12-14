@@ -7,11 +7,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// ReadingPosition 只记消息标识和这条消息已滑过的高度。空值沿用跟底，
+// ReadingPosition 记住消息标识、这条消息已滑过的高度和长提问的展开状态。空值沿用跟底，
 // 切走时不必保留整段历史、图片或上一个页面的控件。
 type ReadingPosition struct {
-	ID     string
-	offset float32
+	ID       string
+	offset   float32
+	expanded bool
 }
 
 type readingState struct {
@@ -19,17 +20,22 @@ type readingState struct {
 	at      ReadingPosition
 	resume  ReadingPosition
 	aligned bool
+	target  ui.Handle
 	scroll  ui.ScrollState
 }
 
 // observeRow 以正文上内边距下面的第一行作为正在读的消息。ScrollTo(Start)
 // 在它上面可能露出上一条末尾十几个像素，直接用 Visible 的第一行会选错问题。
-func (ch *Chat) observeRow(c *ui.Context, row int, b ui.Rect) {
+func (ch *Chat) observeRow(c *ui.Context, row int, col ui.Element) {
+	r := &ch.reading
+	if r.resume.ID != "" && r.resume.ID == ch.items[row].ID {
+		col.Bind(&r.target)
+	}
+	b := col.Bounds()
 	y := ch.viewport.Y + listTop
 	if b.H <= 0 || b.Y > y+.5 || b.Y+b.H <= y+.5 {
 		return
 	}
-	r := &ch.reading
 	id := ch.items[row].ID
 	if r.row != row || r.at.ID != id {
 		c.Invalidate()
@@ -59,10 +65,13 @@ func (ch *Chat) Position() ReadingPosition {
 	if i < 0 || i >= len(ch.items) {
 		return ReadingPosition{}
 	}
-	if ch.reading.at.ID == ch.items[i].ID {
-		return ch.reading.at
+	it := ch.items[i]
+	pos := ReadingPosition{ID: it.ID}
+	if ch.reading.at.ID == it.ID {
+		pos.offset = ch.reading.at.offset
 	}
-	return ReadingPosition{ID: ch.items[i].ID}
+	pos.expanded = it.Kind == items.User && ch.isOpen("prompt:"+it.ID)
+	return pos
 }
 
 // Resume 在恢复的历史里定位，找不到时跟随最新内容，不请求额外历史页。
@@ -80,13 +89,16 @@ func (ch *Chat) resumeReading(c *ui.Context, rows int) {
 			r.resume = ReadingPosition{}
 			return
 		}
+		if pos.expanded && ch.items[i].Kind == items.User {
+			*ch.flag("prompt:"+pos.ID, false) = true
+		}
 		ch.list.ScrollTo(i, ui.Start)
 		r.aligned = true
 		c.Invalidate()
 		return
 	}
-	// 前一帧已按消息重新排版，滚动增量不会受前面补入的条数影响。
-	if pos.offset > 0 && !ch.AtEnd() {
+	// 使用重新排版后的高度。消息缩短或窗口变宽后，旧偏移可能已经越过这条消息。
+	if pos.offset > 0 && pos.offset < r.target.Bounds(c).H-.5 && !ch.AtEnd() {
 		r.scroll.Y += pos.offset
 	}
 	r.resume = ReadingPosition{}
