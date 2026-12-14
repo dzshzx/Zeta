@@ -573,6 +573,7 @@ func (s *Store) buildAccountList(ds DiskState, slots map[string]slotRef, onRelay
 			}
 			cur = &live
 		}
+		cur.AccountKey = activeRef.key
 	}
 	var saved []accounts.Account
 	for name, ref := range slots {

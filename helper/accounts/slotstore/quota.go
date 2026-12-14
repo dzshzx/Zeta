@@ -98,6 +98,7 @@ func (q QuotaStore) loadCachedQuota(path, wantAccount, fallbackPlan string) (*ac
 		return nil, nil
 	}
 	snap := q.normalizeSnapshot(c.Snapshot, fallbackPlan)
+	snap.AccountKey = wantAccount
 	return &snap, nil
 }
 
@@ -135,6 +136,7 @@ func (q QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, e
 		return current.At(now), false, err
 	}
 	parsed = q.normalizeSnapshot(parsed, plan)
+	parsed.AccountKey = key
 	if !ok {
 		q.Store.quotaMu.Unlock()
 		return parsed.At(now), true, nil
@@ -229,6 +231,7 @@ func (q QuotaStore) Event(info []byte, now time.Time) (accounts.Snapshot, bool, 
 		return snap, changed, err
 	}
 	snap = q.normalizeSnapshot(snap, plan)
+	snap.AccountKey = key
 	if !changed || (prev != nil && snapshotUnchanged(*prev, snap)) {
 		q.Store.quotaMu.Unlock()
 		if prev != nil {
@@ -268,6 +271,7 @@ func snapshotUnchanged(a, b accounts.Snapshot) bool {
 }
 
 func (q QuotaStore) save(key string, snap accounts.Snapshot) error {
+	snap.AccountKey = "" // 缓存已有独立的账号字段，读取时按所属槽位还原。
 	data, err := json.Marshal(cachedQuota{Account: key, Snapshot: snap})
 	if err != nil {
 		return err

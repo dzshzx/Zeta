@@ -420,9 +420,15 @@
   "@resetCreditTitle": {
     "description": "Codex 订阅额度中的重置卡操作。"
   },
-  "resetCreditConfirm": "将重置当前账号的 Codex 额度。重置成功后会消耗 1 张卡。",
+  "resetCreditConfirm": "将重置「{account}」的 Codex 额度。重置成功后会消耗 1 张卡。",
   "@resetCreditConfirm": {
-    "description": "Codex 订阅额度中的重置卡操作。"
+    "description": "确认重置额度时显示与本次读数匹配的账号。",
+    "placeholders": {
+      "account": {
+        "type": "String",
+        "example": "user@example.com"
+      }
+    }
   },
   "resetCreditBusy": "正在重置额度…",
   "@resetCreditBusy": {

@@ -983,18 +983,18 @@ func (msgs Messages) ResetCreditTitle() string {
 	return Catalog.Format(msgs.locale, "resetCreditTitle", nil)
 }
 
-// ResetCreditConfirm says "将重置当前账号的 Codex 额度。重置成功后会消耗 1 张卡。"
+// ResetCreditConfirm says "将重置「{account}」的 Codex 额度。重置成功后会消耗 1 张卡。"
 // in the language the app shows.
 //
-// Codex 订阅额度中的重置卡操作。
-func ResetCreditConfirm() string { return In(i18n.Locale()).ResetCreditConfirm() }
+// 确认重置额度时显示与本次读数匹配的账号。
+func ResetCreditConfirm(account string) string { return In(i18n.Locale()).ResetCreditConfirm(account) }
 
-// ResetCreditConfirm says "将重置当前账号的 Codex 额度。重置成功后会消耗 1 张卡。"
+// ResetCreditConfirm says "将重置「{account}」的 Codex 额度。重置成功后会消耗 1 张卡。"
 // in the language of msgs.
 //
-// Codex 订阅额度中的重置卡操作。
-func (msgs Messages) ResetCreditConfirm() string {
-	return Catalog.Format(msgs.locale, "resetCreditConfirm", nil)
+// 确认重置额度时显示与本次读数匹配的账号。
+func (msgs Messages) ResetCreditConfirm(account string) string {
+	return Catalog.Format(msgs.locale, "resetCreditConfirm", map[string]any{"account": account})
 }
 
 // ResetCreditBusy says "正在重置额度…"

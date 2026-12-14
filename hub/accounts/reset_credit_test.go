@@ -3,6 +3,7 @@ package accounts
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -15,6 +16,7 @@ type resetCaller struct {
 	t                   *testing.T
 	outcome             string
 	consumed, refreshed int
+	account             string
 }
 
 func (c *resetCaller) Call(ctx context.Context, method string, p map[string]any) (json.RawMessage, error) {
@@ -22,6 +24,8 @@ func (c *resetCaller) Call(ctx context.Context, method string, p map[string]any)
 		c.t.Fatal("发到了别的工具")
 	}
 	switch method {
+	case "accounts.list":
+		return json.Marshal(coreapi.AccountList{Current: &coreapi.Account{Name: c.account, AccountKey: c.account}})
 	case "quota.consumeResetCredit":
 		if p["key"] != "first" {
 			c.t.Fatalf("确认键不符")
@@ -37,10 +41,49 @@ func (c *resetCaller) Call(ctx context.Context, method string, p map[string]any)
 			c.t.Fatal("额度刷新复用了已超时的消费请求")
 		}
 		c.refreshed++
-		return json.RawMessage(`{"fresh":true,"snapshot":{"subscription":"codex","resetCredits":1,"resetKey":"next","windows":[{"used":0,"resetsAt":"2099-01-01T00:00:00Z"}]}}`), nil
+		return json.RawMessage(`{"fresh":true,"snapshot":{"subscription":"codex","accountKey":"a","resetCredits":1,"resetKey":"next","windows":[{"used":0,"resetsAt":"2099-01-01T00:00:00Z"}]}}`), nil
 	default:
 		c.t.Fatal(method)
 		return nil, nil
+	}
+}
+
+func TestResetCreditFollowsRemoteAccountSwitch(t *testing.T) {
+	c := &resetCaller{t: t, outcome: "reset", account: "a"}
+	var runs, posts []func()
+	loop := Loop{Run: func(f func()) { runs = append(runs, f) }, Post: func(f func()) { posts = append(posts, f) }}
+	q := NewQuota(coreapi.New(c).WithHarness("codex"), nil, loop, nil)
+	s := NewServiceFor("codex", q.core, nil, q, loop)
+	s.setState(coreapi.AccountList{Current: &coreapi.Account{Name: "a", AccountKey: "a"}})
+	n := 2
+	push := func(account, key string) {
+		q.ApplyState(coreapi.QuotaState{Snapshot: &coreapi.QuotaSnapshot{AccountKey: account, ResetCredits: &n, ResetKey: key}})
+	}
+	push("a", "first")
+	q.ConsumeResetCredit("first")
+	s.Refresh()
+	runs[0]()
+	runs[1]()
+	c.account = "b"
+	push("b", "second")
+	if q.Refreshing() || q.ResetCredit().Key != "" || q.ResetCredit().Note != "" {
+		t.Fatal("换号后仍在沿用旧确认或开放了未核实账号的操作")
+	}
+	q.ConsumeResetCredit("second")
+	if len(runs) != 3 {
+		t.Fatalf("换号后应只重读账号，任务数 %d", len(runs))
+	}
+	runs[2]()
+	posts[2]()
+	posts[0]()
+	posts[1]()
+	st, _ := s.State()
+	if v := q.ResetCredit(); st.Current.Name != "b" || v.Key != "second" || v.Note != "" || !strings.Contains(v.Confirm, "b") || c.consumed != 1 {
+		t.Fatalf("旧回执覆盖了新账号 %+v", v)
+	}
+	push("", "unknown")
+	if q.ResetCredit().Key != "" {
+		t.Fatal("未知归属的读数可以消费")
 	}
 }
 
@@ -56,8 +99,9 @@ func TestResetCreditRequiresConfirmationAndRefreshes(t *testing.T) {
 				var run func()
 				loop := Loop{Run: func(f func()) { run = f }, Post: func(f func()) { f() }}
 				q := NewQuota(coreapi.New(c).WithHarness("codex"), nil, loop, nil)
+				NewServiceFor("codex", q.core, nil, q, loop).setState(coreapi.AccountList{Current: &coreapi.Account{AccountKey: "a", Name: "a"}})
 				n := 2
-				q.ApplyState(coreapi.QuotaState{Snapshot: &coreapi.QuotaSnapshot{Subscription: "codex", ResetCredits: &n, ResetKey: "first", Windows: []coreapi.QuotaWindow{{Used: 1}}}})
+				q.ApplyState(coreapi.QuotaState{Snapshot: &coreapi.QuotaSnapshot{Subscription: "codex", AccountKey: "a", ResetCredits: &n, ResetKey: "first", Windows: []coreapi.QuotaWindow{{Used: 1}}}})
 				q.lastAsked = time.Now()
 				q.ConsumeResetCredit("stale")
 				if run != nil {

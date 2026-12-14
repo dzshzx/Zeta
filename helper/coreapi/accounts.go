@@ -27,6 +27,8 @@ const CodeNoProcess = "errNoProcess"
 
 // Account 是记下的一个账号：身份和套餐，没有令牌（同 helper/accounts 的 Account）。
 type Account struct {
+	// AccountKey 是当前账号的匿名标识，供账号列表与额度读数核对归属。
+	AccountKey string `json:"accountKey,omitempty"`
 	// Name 是账号名（claude、claude-b…）；在用的登录还没记过、认不出是哪个号时为空。
 	Name         string `json:"name"`
 	Email        string `json:"email,omitempty"`
@@ -355,6 +357,8 @@ func (s QuotaSnapshot) PlanLabelIn(locale string) string {
 
 // QuotaSnapshot 是一个账号的订阅额度（quota.* 结果里的 snapshot，同 helper/accounts 的 Snapshot）。
 type QuotaSnapshot struct {
+	// AccountKey 是当前账号的匿名标识，供账号列表与额度读数核对归属。
+	AccountKey string `json:"accountKey,omitempty"`
 	// ResetCredits 是 Codex 返回的可用重置卡数，未提供时为 nil。ResetKey 只对这次读取的账号和额度有效。
 	ResetCredits *int          `json:"resetCredits,omitempty"`
 	ResetKey     string        `json:"resetKey,omitempty"`
