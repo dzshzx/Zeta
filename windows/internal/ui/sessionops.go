@@ -154,12 +154,18 @@ func (a *App) clearSelection() {
 func (a *App) visible() []hostlink.Session {
 	h := a.hub
 	switch {
-	case h.Searching():
+	case a.layout.panel == nil && h.Searching():
 		return h.Results(a.currentSession(), a.now())
 	case a.ops.archived:
 		return h.Archived(a.now(), a.currentSession())
 	}
 	g := h.Groups(a.now(), a.currentSession())
+	if a.layout.folded[hub.GroupPinned] {
+		g.Pinned = nil
+	}
+	if a.layout.folded[hub.GroupChats] {
+		g.Chats = nil
+	}
 	switch {
 	case len(g.Pinned) == 0:
 		return g.Chats

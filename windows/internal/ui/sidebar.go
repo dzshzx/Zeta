@@ -12,9 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// sidebar 是左边的侧栏（布局照 ChatGPT 的 Windows 客户端）：灰底铺到窗口顶边，顶上一行品牌、设备切换和收起侧栏的按钮同时是
-// 标题栏（空白处拖动窗口）；然后是「新对话」、搜索框、后台任务，固定分「置顶 / 对话」两组的会话列表
-// （支持常态左键拖拽改顺序与跨组置顶，见 sidebarsort.go；搜索时换成结果，看归档时换成归档的）；底下是「设置」和归档的入口。宽度能拖（App.View 里的 ui.Split）。多选照资源管理器，操作在右键菜单里（sessionops.go）。
+// 侧栏顶端是窗口控制和导航，底端是设备、归档和设置。中间的会话按需显示状态和草稿。
 func (a *App) sidebar(c *ui.Context) {
 	if a.inSettings() {
 		a.settingsNav(c)
@@ -24,7 +22,7 @@ func (a *App) sidebar(c *ui.Context) {
 	hosts := a.hub.HostCount() > 0
 	// 先同步搜索词与归档清空状态，再锁存本帧多选态与可见列表，避免同帧内状态变化导致顶栏/列表/底栏撕裂。
 	a.layout.searchActive = false
-	if a.query != a.hub.Query() {
+	if a.layout.panel == nil && a.query != a.hub.Query() {
 		a.layout.searchCursor = ""
 		a.hub.SetQuery(a.query)
 		a.clearSelection()
@@ -45,7 +43,7 @@ func (a *App) sidebar(c *ui.Context) {
 		a.sidebarTop(c)
 		if hosts && selecting {
 			a.selectionHeader(c, vis)
-			if a.query != "" || a.layout.searchOpen {
+			if a.layout.panel == nil && (a.query != "" || a.layout.searchOpen) {
 				ui.Column(c).Padding(6, 10, 4, 10).Shrink(0).Children(func() { a.searchField(c) })
 			}
 		} else if hosts {
@@ -93,9 +91,17 @@ func (a *App) sidebar(c *ui.Context) {
 		} else if !shortSearch {
 			ui.Row(c).Padding(8, 10).Gap(4).Shrink(0).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(k.Divider).
 				Children(func() {
-					widget.NavItemTip(c, widget.IconSettings, locales.CommonSettings(), "Ctrl+,", false, 8).OnClick(func() { a.open(pageSettings) }).Grow(1).
-						Width(0)
-					if hosts && !a.hub.Searching() {
+					if hosts {
+						ui.Icon(c, widget.IconServer).Size(18, 18).TextColor(k.Secondary).Margin(0, 0, 0, 8).Shrink(0)
+						a.hostSwitcher(c)
+					}
+					ui.Spacer(c)
+					if !hosts {
+						widget.NavItem(c, widget.IconSettings, locales.CommonSettings(), "Ctrl+,", false).OnClick(func() { a.open(pageSettings) })
+					} else {
+						widget.IconButtonTip(c, widget.IconSettings, locales.CommonSettings(), 8).Shrink(0).OnClick(func() { a.open(pageSettings) })
+					}
+					if hosts && (a.layout.panel != nil || !a.hub.Searching()) {
 						a.archiveToggle(c)
 					}
 				})
@@ -112,9 +118,7 @@ func (a *App) sidebarTop(c *ui.Context) {
 	ui.Row(c).Height(widget.TitleBarHeight).Padding(0, end, 0, 20).Gap(8).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
 		brand(c, 22)
 		ui.Text(c, "Zeta").Shrink(0).FontSize(widget.SizeHeadlineXS).FontWeight(widget.WeightStrong).TextColor(k.Text)
-		if a.hub.HostCount() > 0 && !a.ops.selecting() {
-			a.hostSwitcher(c)
-		}
+
 		ui.Spacer(c)
 		widget.IconButton(c, widget.IconSidebar, locales.SidebarCollapse()).OnClick(a.toggleSidebar).Shrink(0)
 	})
@@ -189,6 +193,9 @@ func (a *App) sessionGroups(c *ui.Context, add addRow) {
 		}
 		return
 	}
+	if a.sort.dragging() {
+		clear(a.layout.folded)
+	}
 	if movable {
 		groups = a.sort.displayGroups(groups)
 	}
@@ -198,6 +205,9 @@ func (a *App) sessionGroups(c *ui.Context, add addRow) {
 		isFirst := i == 0
 		pinned := kind == hub.GroupPinned
 		add(groupHeaderKey(kind), func() { a.groupTitle(c, kind, title, isFirst, movable) })
+		if a.layout.folded[kind] {
+			continue
+		}
 		for _, s := range group.Sessions {
 			add(hub.Key(s), func() { a.sessionRow(c, s, "", movable, pinned) })
 		}
@@ -227,7 +237,7 @@ func (a *App) sideRows(c *ui.Context) []sideRow {
 	rows := a.rows[:0]
 	add := func(key string, build func()) { rows = append(rows, sideRow{key, build}) }
 	switch {
-	case a.hub.Searching():
+	case a.layout.panel == nil && a.hub.Searching():
 		a.sort.syncView(false, false, "", false, nil)
 		a.searchResults(c, add)
 	case a.ops.archived:
@@ -266,17 +276,17 @@ func (a *App) currentSession() hostlink.Session {
 	return hub.MergeCurrentSession(c, nil)
 }
 
-// sessionRow 是一行会话（与移动端 SessionRow 对齐）：左侧工具图标（活跃用次级文字色、已结束用弱化图标色）；中间两行——标题与副标题
-// （搜索命中片段、警告色草稿开头，或目录名——全部设备时前缀设备名，别处运行与搜索中的已归档追加在后）；
-// 行尾为固定 24×24 槽位：多选态画标准方框勾选标记，非多选态默认放状态记号（搜索结果中无状态时显示置顶图钉），
-// 悬停、菜单展开或键盘聚焦时原地切换为操作键（等确认态不因悬停遮挡提示）。
+// 每行固定保留工具标识、标题和行尾操作。跨设备、草稿、搜索命中或别处运行时补充第二行。
 // movable 时能拖动改位置或跨组置顶（sidebarsort.go）。
 func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, movable, inPinnedGroup bool) {
 	k := widget.Of(c)
 	pinned := a.hub.Pinned(s)
 	current := a.showing(s)
 	selecting := a.ops.selecting()
-	needle := strings.TrimSpace(a.hub.Query())
+	var needle string
+	if a.layout.panel == nil {
+		needle = strings.TrimSpace(a.hub.Query())
+	}
 	searching := needle != ""
 	place := a.place(s, searching)
 	draft, hasDraft := a.chat.RowDraft(s)
@@ -321,7 +331,7 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	}
 	switch {
 	case emphasized:
-		widget.Surface{Shape: widget.ShapeRow, Fill: k.Selected, Edge: k.Divider}.Paint(row)
+		widget.Surface{Shape: widget.ShapeRow, Fill: k.Press}.Paint(row)
 	case hovered:
 		widget.Surface{Shape: widget.ShapeRow, Fill: k.SidebarHover}.Paint(row)
 	default:
@@ -341,14 +351,21 @@ func (a *App) sessionRowBody(c *ui.Context, s hostlink.Session, snippet, needle,
 	harnessMark(c, s.Harness, chatpage.Harness(a.hub, s.Backend, s.Harness).Names.Title, s.Ended)
 	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 		highlighted(c, chatpage.RowTitle(s), needle, widget.SizeBodyM, titleWeight, k.Text).SingleLine().Ellipsis("…")
-		sessionSubtitle(c, place, snippet, needle, draft, hasDraft)
+		if hasDraft || searching || s.External || a.hub.AllHosts() {
+			sessionSubtitle(c, place, snippet, needle, draft, hasDraft)
+		}
 	})
 	a.rowTrailingSlot(c, s, hub.Key(s), st, selecting, chosen, hovered, focused, searching, pinned)
 }
 
 func (a *App) rowTrailingSlot(c *ui.Context, s hostlink.Session, key string, st hub.Status, selecting, chosen, hovered, focused, searching, pinned bool) {
 	k := widget.Of(c)
-	ui.Box(c).Size(24, 24).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+	// 同一行的时间、状态和菜单共用槽位，悬停时标题不变宽。
+	width := float32(24)
+	if !searching && s.Updated > 0 {
+		width = 54
+	}
+	ui.Row(c).Size(width, 24).Shrink(0).AlignItems(ui.Center).Justify(ui.End).Children(func() {
 		if selecting {
 			widget.MarkLook(c, widget.MarkCheck, chosen)
 			return
@@ -368,10 +385,12 @@ func (a *App) rowTrailingSlot(c *ui.Context, s hostlink.Session, key string, st 
 			return
 		}
 		if st.Activity != hub.Quiet {
-			statusLabel(c, st)
+			ui.Box(c).Size(24, 24).Center().Children(func() { statusLabel(c, st) })
 			return
 		}
-		if searching && pinned {
+		if !searching && s.Updated > 0 {
+			ui.Text(c, shortAge(time.UnixMilli(s.Updated), a.now())).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine().Ellipsis("…")
+		} else if searching && pinned {
 			ui.Icon(c, widget.IconPin).Size(14, 14).TextColor(k.Tertiary).Shrink(0).Label(locales.SidebarPinned())
 		}
 	})
@@ -392,7 +411,7 @@ func sessionSubtitle(c *ui.Context, place, snippet, needle, draft string, hasDra
 	}
 }
 
-const sessionHarnessIconSize float32 = 24
+const sessionHarnessIconSize float32 = 18
 
 func harnessMark(c *ui.Context, harness, title string, ended bool) {
 	k := widget.Of(c)
@@ -443,6 +462,9 @@ func (a *App) rowCard(c *ui.Context, row ui.Element, s hostlink.Session, st hub.
 					})
 				}
 				line(widget.IconFolder, s.Place(), k.Secondary)
+				if s.Cwd != "" && s.Cwd != s.Place() {
+					ui.Text(c, s.Cwd).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).MaxWidthPercent(100)
+				}
 				line(widget.IconServer, a.hub.Name(s.Backend), k.Secondary)
 				line(chatpage.HarnessIcon(s.Harness), chatpage.Harness(a.hub, s.Backend, s.Harness).Names.CLI, k.Secondary)
 				switch {
@@ -460,6 +482,23 @@ func (a *App) rowCard(c *ui.Context, row ui.Element, s hostlink.Session, st hub.
 			})
 		})
 	})
+}
+
+func shortAge(t, now time.Time) string {
+	switch d := now.Sub(t); {
+	case d < time.Minute:
+		return locales.SidebarAgoJustNow()
+	case d < time.Hour:
+		return locales.SidebarAgeMinutes(int(d / time.Minute))
+	case d < 24*time.Hour:
+		return locales.SidebarAgeHours(int(d / time.Hour))
+	case d < 7*24*time.Hour:
+		return locales.SidebarAgeDays(int(d / (24 * time.Hour)))
+	case d < 5*7*24*time.Hour:
+		return locales.SidebarAgeWeeks(int(d / (7 * 24 * time.Hour)))
+	default:
+		return locales.SidebarAgoDate(t)
+	}
 }
 
 func ago(t, now time.Time) string {

@@ -94,11 +94,14 @@ type Chat struct {
 	Top float32
 	// Now 是当前时刻的来源（算运行中步骤已执行多久）；没给时用 time.Now。
 	Now func() time.Time
-	// 消息操作（见 actions.go）：用户消息右键菜单里「复制」后面的项、挂在一轮最后一项（用户消息的 RoundLast）下面的操作排、
-	// 正在编辑的那条。都拿到这一轮的用户消息和之后还有几轮（later，0 是最后一轮）。
-	UserMenu func(c *ui.Context, m *ui.Menu, user items.Item, later int)
-	Actions  func(c *ui.Context, user items.Item, later int)
-	Editing  string
+	// 主对话提供提问格式、编辑和引用。UserMenu 与 Actions 处理右键菜单和轮末的操作排。
+	// later 是这条提问之后还有几轮，0 表示最后一轮。
+	PromptMarkdown func(text string) string // 可还原格式的提问，返回空串时保留原文
+	EditUser       func(user items.Item, later int)
+	Quote          func(text string) // 主对话输入框可以接收引用时设置
+	UserMenu       func(c *ui.Context, m *ui.Menu, user items.Item, later int)
+	Actions        func(c *ui.Context, user items.Item, later int)
+	Editing        string
 	// Header 画在第一条上面，和条目一起滚动（没有条目时也画）；「更早的记录」画在它下面。Footer 画在最后一条下面。
 	// Framed：条目连成一张卡片，只有第一段画上面的圆角、最后一段画下面的圆角（Footer 也在卡片里）。
 	// Width 是内容最宽多少，没设时是 ContentWidth。子代理页用它们在步骤上面画概要、把步骤装进卡片。
@@ -109,11 +112,13 @@ type Chat struct {
 	items []items.Item
 	// users 是各条用户消息的下标，按先后；rounds 是各轮操作排挂在哪一项下面（用户消息的 RoundLast → 它在 users 里是第几条）。
 	// 条目一换就重算（indexRounds），画的时候不再往前往后找。
-	users  []int
-	rounds map[string]int
-	list   ui.ListState
-	// answer、thinking 是回答和思考的 Markdown 设置；thinkingTheme 是思考用的淡色字。
-	answer, thinking           markdown.Options
+	users   []int
+	rounds  map[string]int
+	list    ui.ListState
+	turns   turnNavigation
+	reading readingState
+	// 提问与回答使用相同的排版主题，思考用较淡的文字。
+	prompt, answer, thinking   markdown.Options
 	answerTheme, thinkingTheme markdown.Theme
 	// open 记着各张折叠卡展开没有（按「种类:id」），条目换掉后照样留着。
 	open map[string]*bool
@@ -188,6 +193,10 @@ func New() *Chat {
 	linkMenu := MarkdownLinkMenu(&ch.linkCtx)
 	ch.answer.LinkMenu = linkMenu
 	ch.thinking.LinkMenu = linkMenu
+	ch.prompt.ShareSelection = true
+	ch.prompt.Theme = &ch.answerTheme
+	ch.prompt.OnLink = onLink
+	ch.prompt.LinkMenu = linkMenu
 	setMath(&ch.answer, &ch.answerTheme, answerMathScale)
 	setMath(&ch.thinking, &ch.thinkingTheme, thinkingMathScale)
 	return ch
@@ -341,6 +350,7 @@ func (ch *Chat) View(c *ui.Context) ui.Element {
 	if ch.paging.next(rows) && ch.Earlier.idle() && ch.LoadEarlier != nil {
 		ch.LoadEarlier()
 	}
+	ch.resumeReading(c, rows)
 	ch.findFrame()
 	ch.anchorFrame(c)
 	ch.linkCtx = c
@@ -352,7 +362,9 @@ func (ch *Chat) View(c *ui.Context) ui.Element {
 		if ch.paging.built(row) && ch.Earlier.idle() {
 			c.Invalidate()
 		}
-		ch.column(c).Children(func() { ch.row(c, row, rows) })
+		col := ch.column(c)
+		ch.observeRow(c, row, col.Bounds())
+		col.Children(func() { ch.row(c, row, rows) })
 	})
 	list.Children(func() {
 		if rows == 0 && (ch.Header != nil || ch.Earlier.shown()) {
@@ -362,7 +374,7 @@ func (ch *Chat) View(c *ui.Context) ui.Element {
 	ch.viewport = list.Bounds()
 	ch.viewport.Y, ch.viewport.H = ch.viewport.Y+ch.Top, ch.viewport.H-ch.Top
 	// 照 Compose 从顶上往下排；内容多了跟到底部靠 FollowEnd
-	return list.Padding(listTop+ch.Top, 24, 20, 24).Label(locales.ChatContent())
+	return list.TrackScroll(&ch.reading.scroll).Padding(listTop+ch.Top, 24, 20, 24).Label(locales.ChatContent())
 }
 
 // paging 认出用户往上翻到了列表顶上附近，好自动载入更早的记录。列表只建看得见的行（和上下几行），所以比较相邻两帧

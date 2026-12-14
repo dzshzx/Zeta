@@ -57,17 +57,18 @@ type App struct {
 	// updateVersion 是窗口底部提示的新版本（自动查到的版本名），空是没有提示。
 	updateVersion string
 
-	notice   *notice // 弹出的结果
-	add      adding
-	edit     editing
-	chat     *chatpage.Page // 聊天页：聊天窗格、后台任务面板、草稿、看大图（chatpage）
-	query    string         // 侧栏搜索框里的字（每帧交给中枢，见 searchField）
-	ops      sessionOps     // 侧栏的会话操作（sessionops.go）
-	sideList ui.ListState   // 侧栏的会话列表（sidebar.go 的 sideRows）
-	sort     sidebarSort    // 侧栏的实时让位拖动排序（sidebarsort.go）
-	rows     []sideRow      // sideRows 每帧重用的切片
-	layout   layout         // 侧栏的宽度、收起（layout.go）
-	zoom     int            // 界面缩放的百分数（zoom.go）
+	startupDevice string  // 只记录启动时已明确选定的设备。第一屏打开后清空。
+	notice        *notice // 弹出的结果
+	add           adding
+	edit          editing
+	chat          *chatpage.Page // 聊天页：聊天窗格、后台任务面板、草稿、看大图（chatpage）
+	query         string         // 当前搜索框里的字（面板和侧栏共用）
+	ops           sessionOps     // 侧栏的会话操作（sessionops.go）
+	sideList      ui.ListState   // 侧栏的会话列表（sidebar.go 的 sideRows）
+	sort          sidebarSort    // 侧栏的实时让位拖动排序（sidebarsort.go）
+	rows          []sideRow      // sideRows 每帧重用的切片
+	layout        layout         // 侧栏的宽度、收起（layout.go）
+	zoom          int            // 界面缩放的百分数（zoom.go）
 
 	// sys 是碰这台电脑的系统的几样（选文件、保存对话框、默认应用、资源管理器，chatpage 的 System）；New 给真的，测试里换掉。
 	sys chatpage.System
@@ -134,6 +135,9 @@ func newApp(h *hub.Hub, run, post func(func()), sys chatpage.System, tempImages 
 	a.chat = chatpage.New(h, run, post, func() time.Time { return a.now() }, chatShell{a}, sys, tempImages)
 	h.OnAlert(a.chat.Alert)
 	a.loadLayout()
+	if id := h.Backend(); id != "" && !h.Off(id) && (h.HostCount() == 1 || !h.AllHosts()) {
+		a.startupDevice = id
+	}
 	return a
 }
 
@@ -170,6 +174,7 @@ func (a *App) View(c *ui.Context) {
 	a.SetFocused(a.Window.Foreground())
 	a.diagOpen.Store(a.page == pageDiag)
 	a.applyZoom(c)
+	a.startComposer()
 	a.chat.Sync()
 	a.chat.SaveDraftsWhenDue(c)
 	// 上一帧还在后台任务面板、这一帧离开了：面板里点开的任务页一起关掉（chatpage 的 LeftTasks）
@@ -207,6 +212,7 @@ func (a *App) View(c *ui.Context) {
 			a.updateBar(c)
 		})
 	})
+	a.searchDialog(c)
 	a.sessionDialogs(c)
 	a.noticeDialog(c)
 	a.viewImages(c)
@@ -237,6 +243,30 @@ func (a *App) open(page string) {
 	case pageDiag:
 		a.startDiag()
 	}
+}
+
+// 启动时等已连接的设备给出默认工具和目录，再进入新对话。设备返回前，
+// 用户已经找会话、换设备或离开首页时，不能用空白对话抢走原来的页面和焦点。
+func (a *App) startComposer() {
+	id := a.startupDevice
+	if id == "" {
+		return
+	}
+	h := a.hub
+	if a.page != pageHome || a.layout.panel != nil || a.layout.searchOpen || a.layout.expanded ||
+		a.ops.selecting() || a.ops.archived || a.query != "" || h.ForegroundID() != "" ||
+		h.Backend() != id || h.Off(id) || h.HostCount() > 1 && h.AllHosts() {
+		a.startupDevice = ""
+		return
+	}
+	if !a.Window.Visible() {
+		return
+	}
+	if _, ready := h.CoreSettings(id); !ready {
+		return
+	}
+	a.startupDevice = ""
+	a.newChat()
 }
 
 func (a *App) home(c *ui.Context) {

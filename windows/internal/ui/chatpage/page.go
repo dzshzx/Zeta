@@ -69,7 +69,8 @@ type Page struct {
 	shell Shell
 
 	pane           *chatPane // 聊天窗格，跟着中枢的对话
-	questionDrafts map[questionDraftKey]promptForm
+	questionDrafts map[sessionKey]promptForm
+	reading        map[sessionKey]chatview.ReadingPosition
 	drafts         *comp.DraftBook // 各对话没发的输入（drafts.go），只在主线程访问
 
 	path    pathAttach // 「输入路径」的对话框

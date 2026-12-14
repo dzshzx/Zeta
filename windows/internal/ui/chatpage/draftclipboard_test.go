@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
@@ -182,7 +183,7 @@ func TestDraftClipboardLongLocal(t *testing.T) {
 	f.newChat(t)
 	f.tt.Type("前后")
 	f.tt.Key(0, ui.KeyLeft)
-	raw := strings.Repeat("🙂", foldPasteAt/2-1) + "\r\n"
+	raw := strings.Repeat("🙂", widget.FoldTextAt/2-1) + "\r\n"
 	full := "前" + strings.TrimSuffix(raw, "\r\n") + "\n后"
 	f.tt.SetClipboard(raw)
 	f.tt.Key(ui.Cmd, ui.KeyV)
@@ -338,7 +339,7 @@ func TestDraftClipboardFoldThreshold(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	d := &f.app.pane.input.doc
-	s := strings.Repeat("中", foldPasteAt-1)
+	s := strings.Repeat("中", widget.FoldTextAt-1)
 	f.tt.SetClipboard(s)
 	f.tt.Key(ui.Cmd, ui.KeyV)
 	if d.Text().String() != s {

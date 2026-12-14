@@ -5199,6 +5199,62 @@ func (msgs Messages) ComposerMessage() string {
 	return Catalog.Format(msgs.locale, "composerMessage", nil)
 }
 
+// ComposerExpand says "展开输入框"
+// in the language the app shows.
+//
+// 在聊天区内展开长消息输入框的按钮。
+func ComposerExpand() string { return In(i18n.Locale()).ComposerExpand() }
+
+// ComposerExpand says "展开输入框"
+// in the language of msgs.
+//
+// 在聊天区内展开长消息输入框的按钮。
+func (msgs Messages) ComposerExpand() string {
+	return Catalog.Format(msgs.locale, "composerExpand", nil)
+}
+
+// ComposerCollapse says "收起输入框"
+// in the language the app shows.
+//
+// 将展开的长消息输入框还原到对话底部。
+func ComposerCollapse() string { return In(i18n.Locale()).ComposerCollapse() }
+
+// ComposerCollapse says "收起输入框"
+// in the language of msgs.
+//
+// 将展开的长消息输入框还原到对话底部。
+func (msgs Messages) ComposerCollapse() string {
+	return Catalog.Format(msgs.locale, "composerCollapse", nil)
+}
+
+// ComposerExpandedKeys says "Enter 换行\u3000 Ctrl+Enter 发送\u3000 Esc 收起"
+// in the language the app shows.
+//
+// 长消息输入框展开后，下方显示的快捷键。
+func ComposerExpandedKeys() string { return In(i18n.Locale()).ComposerExpandedKeys() }
+
+// ComposerExpandedKeys says "Enter 换行\u3000 Ctrl+Enter 发送\u3000 Esc 收起"
+// in the language of msgs.
+//
+// 长消息输入框展开后，下方显示的快捷键。
+func (msgs Messages) ComposerExpandedKeys() string {
+	return Catalog.Format(msgs.locale, "composerExpandedKeys", nil)
+}
+
+// ComposerExpandedSend says "Ctrl+Enter 发送"
+// in the language the app shows.
+//
+// 窗口较窄时，长消息输入框下面留给发送快捷键的说明。
+func ComposerExpandedSend() string { return In(i18n.Locale()).ComposerExpandedSend() }
+
+// ComposerExpandedSend says "Ctrl+Enter 发送"
+// in the language of msgs.
+//
+// 窗口较窄时，长消息输入框下面留给发送快捷键的说明。
+func (msgs Messages) ComposerExpandedSend() string {
+	return Catalog.Format(msgs.locale, "composerExpandedSend", nil)
+}
+
 // CommonStop says "停止"
 // in the language the app shows.
 //
@@ -6953,6 +7009,370 @@ func SidebarPlaceArchived(place string) string { return In(i18n.Locale()).Sideba
 // 搜索时会话行的读屏说明：所在目录后面注明已归档。
 func (msgs Messages) SidebarPlaceArchived(place string) string {
 	return Catalog.Format(msgs.locale, "sidebarPlaceArchived", map[string]any{"place": place})
+}
+
+// SidebarAgeMinutes says "{count} 分钟"
+// in the language the app shows.
+//
+// 侧栏会话最后一次更新距今几分钟。
+func SidebarAgeMinutes(count int) string { return In(i18n.Locale()).SidebarAgeMinutes(count) }
+
+// SidebarAgeMinutes says "{count} 分钟"
+// in the language of msgs.
+//
+// 侧栏会话最后一次更新距今几分钟。
+func (msgs Messages) SidebarAgeMinutes(count int) string {
+	return Catalog.Format(msgs.locale, "sidebarAgeMinutes", map[string]any{"count": count})
+}
+
+// SidebarAgeHours says "{count} 小时"
+// in the language the app shows.
+//
+// 侧栏会话最后一次更新距今几小时。
+func SidebarAgeHours(count int) string { return In(i18n.Locale()).SidebarAgeHours(count) }
+
+// SidebarAgeHours says "{count} 小时"
+// in the language of msgs.
+//
+// 侧栏会话最后一次更新距今几小时。
+func (msgs Messages) SidebarAgeHours(count int) string {
+	return Catalog.Format(msgs.locale, "sidebarAgeHours", map[string]any{"count": count})
+}
+
+// SidebarAgeDays says "{count} 天"
+// in the language the app shows.
+//
+// 侧栏会话最后一次更新距今几天。
+func SidebarAgeDays(count int) string { return In(i18n.Locale()).SidebarAgeDays(count) }
+
+// SidebarAgeDays says "{count} 天"
+// in the language of msgs.
+//
+// 侧栏会话最后一次更新距今几天。
+func (msgs Messages) SidebarAgeDays(count int) string {
+	return Catalog.Format(msgs.locale, "sidebarAgeDays", map[string]any{"count": count})
+}
+
+// SidebarAgeWeeks says "{count} 周"
+// in the language the app shows.
+//
+// 侧栏会话最后一次更新距今几周。
+func SidebarAgeWeeks(count int) string { return In(i18n.Locale()).SidebarAgeWeeks(count) }
+
+// SidebarAgeWeeks says "{count} 周"
+// in the language of msgs.
+//
+// 侧栏会话最后一次更新距今几周。
+func (msgs Messages) SidebarAgeWeeks(count int) string {
+	return Catalog.Format(msgs.locale, "sidebarAgeWeeks", map[string]any{"count": count})
+}
+
+// SearchUnified says "搜索对话和操作"
+// in the language the app shows.
+//
+// 桌面全局搜索的占位提示。
+func SearchUnified() string { return In(i18n.Locale()).SearchUnified() }
+
+// SearchUnified says "搜索对话和操作"
+// in the language of msgs.
+//
+// 桌面全局搜索的占位提示。
+func (msgs Messages) SearchUnified() string {
+	return Catalog.Format(msgs.locale, "searchUnified", nil)
+}
+
+// SearchAll says "全部"
+// in the language the app shows.
+//
+// 搜索面板的全部结果筛选项。
+func SearchAll() string { return In(i18n.Locale()).SearchAll() }
+
+// SearchAll says "全部"
+// in the language of msgs.
+//
+// 搜索面板的全部结果筛选项。
+func (msgs Messages) SearchAll() string {
+	return Catalog.Format(msgs.locale, "searchAll", nil)
+}
+
+// SearchChats says "对话"
+// in the language the app shows.
+//
+// 仅搜索对话的筛选项。
+func SearchChats() string { return In(i18n.Locale()).SearchChats() }
+
+// SearchChats says "对话"
+// in the language of msgs.
+//
+// 仅搜索对话的筛选项。
+func (msgs Messages) SearchChats() string {
+	return Catalog.Format(msgs.locale, "searchChats", nil)
+}
+
+// SearchNoActions says "没有匹配的操作"
+// in the language the app shows.
+//
+// 搜索面板的操作列表为空时的提示
+func SearchNoActions() string { return In(i18n.Locale()).SearchNoActions() }
+
+// SearchNoActions says "没有匹配的操作"
+// in the language of msgs.
+//
+// 搜索面板的操作列表为空时的提示
+func (msgs Messages) SearchNoActions() string {
+	return Catalog.Format(msgs.locale, "searchNoActions", nil)
+}
+
+// SearchActions says "操作"
+// in the language the app shows.
+//
+// 仅搜索快捷操作的筛选项。
+func SearchActions() string { return In(i18n.Locale()).SearchActions() }
+
+// SearchActions says "操作"
+// in the language of msgs.
+//
+// 仅搜索快捷操作的筛选项。
+func (msgs Messages) SearchActions() string {
+	return Catalog.Format(msgs.locale, "searchActions", nil)
+}
+
+// SearchRecent says "最近对话"
+// in the language the app shows.
+//
+// 搜索框为空时，按更新时间排序的会话。
+func SearchRecent() string { return In(i18n.Locale()).SearchRecent() }
+
+// SearchRecent says "最近对话"
+// in the language of msgs.
+//
+// 搜索框为空时，按更新时间排序的会话。
+func (msgs Messages) SearchRecent() string {
+	return Catalog.Format(msgs.locale, "searchRecent", nil)
+}
+
+// SearchChoose says "选择"
+// in the language the app shows.
+//
+// 搜索面板底部，说明方向键用于选择结果。
+func SearchChoose() string { return In(i18n.Locale()).SearchChoose() }
+
+// SearchChoose says "选择"
+// in the language of msgs.
+//
+// 搜索面板底部，说明方向键用于选择结果。
+func (msgs Messages) SearchChoose() string {
+	return Catalog.Format(msgs.locale, "searchChoose", nil)
+}
+
+// SearchOpenResult says "打开"
+// in the language the app shows.
+//
+// 搜索面板底部，说明回车打开当前结果。
+func SearchOpenResult() string { return In(i18n.Locale()).SearchOpenResult() }
+
+// SearchOpenResult says "打开"
+// in the language of msgs.
+//
+// 搜索面板底部，说明回车打开当前结果。
+func (msgs Messages) SearchOpenResult() string {
+	return Catalog.Format(msgs.locale, "searchOpenResult", nil)
+}
+
+// SearchToSidebar says "在侧栏查看"
+// in the language the app shows.
+//
+// 把搜索结果放到侧栏，可以继续多选和管理。
+func SearchToSidebar() string { return In(i18n.Locale()).SearchToSidebar() }
+
+// SearchToSidebar says "在侧栏查看"
+// in the language of msgs.
+//
+// 把搜索结果放到侧栏，可以继续多选和管理。
+func (msgs Messages) SearchToSidebar() string {
+	return Catalog.Format(msgs.locale, "searchToSidebar", nil)
+}
+
+// ChatQuoteAnswer says "引用追问"
+// in the language the app shows.
+//
+// 把回答中的选区或整条回答引用到输入框。
+func ChatQuoteAnswer() string { return In(i18n.Locale()).ChatQuoteAnswer() }
+
+// ChatQuoteAnswer says "引用追问"
+// in the language of msgs.
+//
+// 把回答中的选区或整条回答引用到输入框。
+func (msgs Messages) ChatQuoteAnswer() string {
+	return Catalog.Format(msgs.locale, "chatQuoteAnswer", nil)
+}
+
+// ChatQuoteSelection says "引用选中文字"
+// in the language the app shows.
+//
+// 在当前输入位置引用回答中选中的文字。
+func ChatQuoteSelection() string { return In(i18n.Locale()).ChatQuoteSelection() }
+
+// ChatQuoteSelection says "引用选中文字"
+// in the language of msgs.
+//
+// 在当前输入位置引用回答中选中的文字。
+func (msgs Messages) ChatQuoteSelection() string {
+	return Catalog.Format(msgs.locale, "chatQuoteSelection", nil)
+}
+
+// ChatTurnJump says "跳至第 {count} 个问题"
+// in the language the app shows.
+//
+// 对话右侧的提问导航标记。
+func ChatTurnJump(count int) string { return In(i18n.Locale()).ChatTurnJump(count) }
+
+// ChatTurnJump says "跳至第 {count} 个问题"
+// in the language of msgs.
+//
+// 对话右侧的提问导航标记。
+func (msgs Messages) ChatTurnJump(count int) string {
+	return Catalog.Format(msgs.locale, "chatTurnJump", map[string]any{"count": count})
+}
+
+// ChatQuestions says "对话提纲"
+// in the language the app shows.
+//
+// 按提问顺序浏览当前对话。
+func ChatQuestions() string { return In(i18n.Locale()).ChatQuestions() }
+
+// ChatQuestions says "对话提纲"
+// in the language of msgs.
+//
+// 按提问顺序浏览当前对话。
+func (msgs Messages) ChatQuestions() string {
+	return Catalog.Format(msgs.locale, "chatQuestions", nil)
+}
+
+// ChatExpandMessage says "展开完整消息"
+// in the language the app shows.
+//
+// 对话中展开折叠的长提问
+func ChatExpandMessage() string { return In(i18n.Locale()).ChatExpandMessage() }
+
+// ChatExpandMessage says "展开完整消息"
+// in the language of msgs.
+//
+// 对话中展开折叠的长提问
+func (msgs Messages) ChatExpandMessage() string {
+	return Catalog.Format(msgs.locale, "chatExpandMessage", nil)
+}
+
+// ChatCollapseMessage says "收起消息"
+// in the language the app shows.
+//
+// 对话中收起完整提问
+func ChatCollapseMessage() string { return In(i18n.Locale()).ChatCollapseMessage() }
+
+// ChatCollapseMessage says "收起消息"
+// in the language of msgs.
+//
+// 对话中收起完整提问
+func (msgs Messages) ChatCollapseMessage() string {
+	return Catalog.Format(msgs.locale, "chatCollapseMessage", nil)
+}
+
+// ChatEditMessage says "编辑这条提问"
+// in the language the app shows.
+//
+// 鼠标悬停时编辑一条允许修改的提问
+func ChatEditMessage() string { return In(i18n.Locale()).ChatEditMessage() }
+
+// ChatEditMessage says "编辑这条提问"
+// in the language of msgs.
+//
+// 鼠标悬停时编辑一条允许修改的提问
+func (msgs Messages) ChatEditMessage() string {
+	return Catalog.Format(msgs.locale, "chatEditMessage", nil)
+}
+
+// ChatCopyMessage says "复制消息"
+// in the language the app shows.
+//
+// 鼠标悬停提问时复制完整消息
+func ChatCopyMessage() string { return In(i18n.Locale()).ChatCopyMessage() }
+
+// ChatCopyMessage says "复制消息"
+// in the language of msgs.
+//
+// 鼠标悬停提问时复制完整消息
+func (msgs Messages) ChatCopyMessage() string {
+	return Catalog.Format(msgs.locale, "chatCopyMessage", nil)
+}
+
+// ChatImageQuestion says "图片或附件"
+// in the language the app shows.
+//
+// 提纲中没有正文的提问。
+func ChatImageQuestion() string { return In(i18n.Locale()).ChatImageQuestion() }
+
+// ChatImageQuestion says "图片或附件"
+// in the language of msgs.
+//
+// 提纲中没有正文的提问。
+func (msgs Messages) ChatImageQuestion() string {
+	return Catalog.Format(msgs.locale, "chatImageQuestion", nil)
+}
+
+// ChatFindInThread says "在对话中查找"
+// in the language the app shows.
+//
+// 对话顶栏的查找按钮。
+func ChatFindInThread() string { return In(i18n.Locale()).ChatFindInThread() }
+
+// ChatFindInThread says "在对话中查找"
+// in the language of msgs.
+//
+// 对话顶栏的查找按钮。
+func (msgs Messages) ChatFindInThread() string {
+	return Catalog.Format(msgs.locale, "chatFindInThread", nil)
+}
+
+// ChatProjectLead says "想在"
+// in the language the app shows.
+//
+// 首页目录选择按钮前的引导文字。
+func ChatProjectLead() string { return In(i18n.Locale()).ChatProjectLead() }
+
+// ChatProjectLead says "想在"
+// in the language of msgs.
+//
+// 首页目录选择按钮前的引导文字。
+func (msgs Messages) ChatProjectLead() string {
+	return Catalog.Format(msgs.locale, "chatProjectLead", nil)
+}
+
+// ChatProjectEnd says "里做什么？"
+// in the language the app shows.
+//
+// 首页目录选择按钮后的引导文字。
+func ChatProjectEnd() string { return In(i18n.Locale()).ChatProjectEnd() }
+
+// ChatProjectEnd says "里做什么？"
+// in the language of msgs.
+//
+// 首页目录选择按钮后的引导文字。
+func (msgs Messages) ChatProjectEnd() string {
+	return Catalog.Format(msgs.locale, "chatProjectEnd", nil)
+}
+
+// ComposerDescribe says "向 {name} 提问，输入 / 查看命令"
+// in the language the app shows.
+//
+// 桌面输入框的占位提示。
+func ComposerDescribe(name string) string { return In(i18n.Locale()).ComposerDescribe(name) }
+
+// ComposerDescribe says "向 {name} 提问，输入 / 查看命令"
+// in the language of msgs.
+//
+// 桌面输入框的占位提示。
+func (msgs Messages) ComposerDescribe(name string) string {
+	return Catalog.Format(msgs.locale, "composerDescribe", map[string]any{"name": name})
 }
 
 // SidebarAgoJustNow says "刚刚"

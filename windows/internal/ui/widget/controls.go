@@ -151,7 +151,7 @@ func ToggleIconButton(c *ui.Context, icon *ui.SVG, label string, active bool) ui
 
 // CopyButton 是小号胶囊复制按钮：点击复制 text，并在 1.5 秒内显示对勾与「已复制」反馈。
 func CopyButton(c *ui.Context, copiedAt *time.Time, label, text string, enabled bool) ui.Element {
-	return copyButton(c, copiedAt, label, func() string { return text }, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
+	return copyButton(c, copiedAt, label, func() { c.Services().WriteClipboard(text) }, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
 		return smallCopyButton(c, b, icon, shown, copied)
 	})
 }
@@ -182,14 +182,19 @@ func smallCopyButton(c *ui.Context, b ui.Element, icon *ui.SVG, shown string, co
 
 // CopyIconButton 是工具栏上的复制图标按钮：点完在 1.5 秒内换成主题色对勾。
 func CopyIconButton(c *ui.Context, copiedAt *time.Time, label, text string, enabled bool) ui.Element {
-	return copyButton(c, copiedAt, label, func() string { return text }, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
+	return copyButton(c, copiedAt, label, func() { c.Services().WriteClipboard(text) }, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
 		return tintedIconButton(c, b, icon, shown, ControlMD, RadiusControl, 18, Of(c).Text, copied, Of(c).Primary, 0)
 	})
 }
 
 // FlatCopyButton 是平的圆形复制按钮（代码块顶栏）：点完在 1.5 秒内换成主题色对勾；仅在点击时调 getText 取待复制文本。
 func FlatCopyButton(c *ui.Context, copiedAt *time.Time, label string, getText func() string, size, iconSize float32, enabled bool) ui.Element {
-	return copyButton(c, copiedAt, label, getText, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
+	return FlatCopyAction(c, copiedAt, label, func() { c.Services().WriteClipboard(getText()) }, size, iconSize, enabled)
+}
+
+// FlatCopyAction 让带格式的消息自行写入剪贴板，沿用复制按钮的悬停和成功反馈。
+func FlatCopyAction(c *ui.Context, copiedAt *time.Time, label string, write func(), size, iconSize float32, enabled bool) ui.Element {
+	return copyButton(c, copiedAt, label, write, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
 		k := Of(c)
 		return tintedIconButton(c, b, icon, shown, size, size/2, iconSize, k.Secondary, copied, k.Primary, 0)
 	})
@@ -197,7 +202,7 @@ func FlatCopyButton(c *ui.Context, copiedAt *time.Time, label string, getText fu
 
 const copiedFeedback = 1500 * time.Millisecond
 
-func copyButton(c *ui.Context, copiedAt *time.Time, label string, getText func() string, enabled bool, build func(ui.Element, *ui.SVG, string, bool) ui.Element) ui.Element {
+func copyButton(c *ui.Context, copiedAt *time.Time, label string, write func(), enabled bool, build func(ui.Element, *ui.SVG, string, bool) ui.Element) ui.Element {
 	var rem time.Duration
 	if !copiedAt.IsZero() {
 		rem = copiedFeedback - c.Now().Sub(*copiedAt)
@@ -209,7 +214,7 @@ func copyButton(c *ui.Context, copiedAt *time.Time, label string, getText func()
 	}
 	b := build(ui.ButtonBase(c).Disabled(!enabled), icon, shown, copied)
 	if b.Clicked() {
-		c.Services().WriteClipboard(getText())
+		write()
 		*copiedAt = c.Now()
 		rem = copiedFeedback
 	}

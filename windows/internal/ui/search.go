@@ -13,14 +13,11 @@ import (
 )
 
 func (a *App) searchField(c *ui.Context) {
-	if !a.layout.searchOpen && a.query == "" {
-		if a.hub.Query() != "" {
+	if a.layout.panel != nil || !a.layout.searchOpen && a.query == "" {
+		if a.layout.panel == nil && a.hub.Query() != "" {
 			a.hub.SetQuery("")
 		}
-		widget.NavItem(c, widget.IconSearch, locales.ShortcutSearch(), "Ctrl+K", false).KeepFocus().OnClick(func() {
-			a.layout.searchOpen = true
-			a.layout.searchFocus = true
-		})
+		widget.NavItem(c, widget.IconSearch, locales.ShortcutSearch(), "Ctrl+K", false).KeepFocus().OnClick(a.focusSearch)
 		return
 	}
 	var in ui.Element
@@ -28,7 +25,7 @@ func (a *App) searchField(c *ui.Context) {
 		in = widget.SearchField(c, &a.query, locales.ShortcutSearch())
 	})
 	if a.layout.searchFocus {
-		if !in.Focused() {
+		if !in.Focused() && a.layout.searchReturn == nil {
 			a.layout.searchReturn = a.chat.InputReturn()
 		}
 		in.Focus().SetTextSelection(0, utf8.RuneCountInString(a.query))

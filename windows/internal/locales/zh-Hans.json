@@ -2027,6 +2027,22 @@
   "@composerMessage": {
     "description": "输入框的读屏名字。"
   },
+  "composerExpand": "展开输入框",
+  "@composerExpand": {
+    "description": "在聊天区内展开长消息输入框的按钮。"
+  },
+  "composerCollapse": "收起输入框",
+  "@composerCollapse": {
+    "description": "将展开的长消息输入框还原到对话底部。"
+  },
+  "composerExpandedKeys": "Enter 换行　 Ctrl+Enter 发送　 Esc 收起",
+  "@composerExpandedKeys": {
+    "description": "长消息输入框展开后，下方显示的快捷键。"
+  },
+  "composerExpandedSend": "Ctrl+Enter 发送",
+  "@composerExpandedSend": {
+    "description": "窗口较窄时，长消息输入框下面留给发送快捷键的说明。"
+  },
   "commonStop": "停止",
   "@commonStop": {
     "description": "停止的按钮：输入栏右下角停止回答（读屏名字和悬停提示）、停止后台任务确认框的确认按钮。"
@@ -2718,6 +2734,140 @@
       "place": {
         "type": "String",
         "example": "web"
+      }
+    }
+  },
+  "sidebarAgeMinutes": "{count} 分钟",
+  "@sidebarAgeMinutes": {
+    "description": "侧栏会话最后一次更新距今几分钟。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sidebarAgeHours": "{count} 小时",
+  "@sidebarAgeHours": {
+    "description": "侧栏会话最后一次更新距今几小时。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sidebarAgeDays": "{count} 天",
+  "@sidebarAgeDays": {
+    "description": "侧栏会话最后一次更新距今几天。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sidebarAgeWeeks": "{count} 周",
+  "@sidebarAgeWeeks": {
+    "description": "侧栏会话最后一次更新距今几周。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchUnified": "搜索对话和操作",
+  "@searchUnified": {
+    "description": "桌面全局搜索的占位提示。"
+  },
+  "searchAll": "全部",
+  "@searchAll": {
+    "description": "搜索面板的全部结果筛选项。"
+  },
+  "searchChats": "对话",
+  "@searchChats": {
+    "description": "仅搜索对话的筛选项。"
+  },
+  "searchNoActions": "没有匹配的操作",
+  "@searchNoActions": {
+    "description": "搜索面板的操作列表为空时的提示"
+  },
+  "searchActions": "操作",
+  "@searchActions": {
+    "description": "仅搜索快捷操作的筛选项。"
+  },
+  "searchRecent": "最近对话",
+  "@searchRecent": {
+    "description": "搜索框为空时，按更新时间排序的会话。"
+  },
+  "searchChoose": "选择",
+  "@searchChoose": {
+    "description": "搜索面板底部，说明方向键用于选择结果。"
+  },
+  "searchOpenResult": "打开",
+  "@searchOpenResult": {
+    "description": "搜索面板底部，说明回车打开当前结果。"
+  },
+  "searchToSidebar": "在侧栏查看",
+  "@searchToSidebar": {
+    "description": "把搜索结果放到侧栏，可以继续多选和管理。"
+  },
+  "chatQuoteAnswer": "引用追问",
+  "@chatQuoteAnswer": {
+    "description": "把回答中的选区或整条回答引用到输入框。"
+  },
+  "chatQuoteSelection": "引用选中文字",
+  "@chatQuoteSelection": {
+    "description": "在当前输入位置引用回答中选中的文字。"
+  },
+  "chatTurnJump": "跳至第 {count} 个问题",
+  "@chatTurnJump": {
+    "description": "对话右侧的提问导航标记。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatQuestions": "对话提纲",
+  "@chatQuestions": {
+    "description": "按提问顺序浏览当前对话。"
+  },
+  "chatExpandMessage": "展开完整消息",
+  "@chatExpandMessage": {
+    "description": "对话中展开折叠的长提问"
+  },
+  "chatCollapseMessage": "收起消息",
+  "@chatCollapseMessage": {
+    "description": "对话中收起完整提问"
+  },
+  "chatEditMessage": "编辑这条提问",
+  "@chatEditMessage": {
+    "description": "鼠标悬停时编辑一条允许修改的提问"
+  },
+  "chatCopyMessage": "复制消息",
+  "@chatCopyMessage": {
+    "description": "鼠标悬停提问时复制完整消息"
+  },
+  "chatImageQuestion": "图片或附件",
+  "@chatImageQuestion": {
+    "description": "提纲中没有正文的提问。"
+  },
+  "chatFindInThread": "在对话中查找",
+  "@chatFindInThread": {
+    "description": "对话顶栏的查找按钮。"
+  },
+  "chatProjectLead": "想在",
+  "@chatProjectLead": {
+    "description": "首页目录选择按钮前的引导文字。"
+  },
+  "chatProjectEnd": "里做什么？",
+  "@chatProjectEnd": {
+    "description": "首页目录选择按钮后的引导文字。"
+  },
+  "composerDescribe": "向 {name} 提问，输入 / 查看命令",
+  "@composerDescribe": {
+    "description": "桌面输入框的占位提示。",
+    "placeholders": {
+      "name": {
+        "type": "String"
       }
     }
   },

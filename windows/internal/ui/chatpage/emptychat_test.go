@@ -142,3 +142,25 @@ func TestNewChatResizeKeepsComposition(t *testing.T) {
 		t.Fatalf("窗口缩放后草稿为 %q", got)
 	}
 }
+
+func TestProjectHeadingOpensDirectoryPicker(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.tt.Type("先保留草稿")
+	f.push(`"cwd":"/home/box/Zeta"`)
+	if b, ok := f.tt.AccessByRole(ui.RoleButton, "Zeta"); !ok || b.Description != locales.ChatChangeCwd() {
+		t.Fatalf("工作目录没有出现在标题中 %+v", b)
+	}
+	f.click(t, "Zeta")
+	f.see(t, "目录路径")
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	if got := f.app.pane.draft; got != "先保留草稿" {
+		t.Fatalf("取消目录选择时草稿变成 %q", got)
+	}
+	f.push(`"cwd":"/"`)
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, "/"); ok {
+		t.Fatal("根目录不能当作项目名")
+	}
+	f.see(t, locales.EmptyChatTitle())
+}

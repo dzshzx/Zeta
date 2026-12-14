@@ -26,8 +26,10 @@ type layout struct {
 	hidden     bool    // 宽窗口保存的收起偏好
 	narrow     bool    // 两栏的最小宽度之和放不下
 	expanded   bool    // 在本次窄窗口中手动展开了侧栏
-	dirty      bool    // 拖过，还没存
-	// searchOpen：侧栏搜索栏正展开为输入框；searchFocus：下一帧把焦点放进搜索框（Ctrl+K 或点击入口）。
+	folded     map[hub.SessionGroupKind]bool
+	dirty      bool         // 拖过，还没存
+	panel      *searchPanel // Ctrl+K 打开的独立面板。只有主动「在侧栏查看」才改变当前布局。
+	// 侧栏中保留的搜索结果也能继续改词、用键盘打开或多选整理。
 	searchOpen   bool
 	searchFocus  bool
 	searchReturn func()
@@ -50,7 +52,7 @@ func (a *App) SaveLayout() {
 	}
 }
 
-// 窄窗口借用现有的收起布局。Ctrl+K 只在搜索时显示列表，Ctrl+B 可以手动切换。
+// 窄窗口借用现有的收起布局。在侧栏查看结果时显示列表，Ctrl+B 可以手动切换。
 func (l *layout) sidebarHidden() bool {
 	if l.narrow {
 		return !l.expanded && !l.searchOpen
@@ -225,6 +227,9 @@ var chatKeys = []struct {
 }
 
 func (a *App) shortcuts(c *ui.Context) {
+	if a.layout.panel != nil {
+		return
+	}
 	a.selectionKeys(c)
 	hosts := a.hub.HostCount() > 0
 	s := a.currentSession()
@@ -234,15 +239,6 @@ func (a *App) shortcuts(c *ui.Context) {
 		}
 		c.OnWindowShortcut(sc.mods, sc.key, func() { sc.run(a, s) })
 	}
-}
-
-func (a *App) focusSearch() {
-	a.leaveSettings()
-	if a.layout.hidden && !a.layout.narrow {
-		a.toggleSidebar()
-	}
-	a.layout.searchOpen = true
-	a.layout.searchFocus = true
 }
 
 func shortcutsSection(c *ui.Context) {
@@ -263,6 +259,11 @@ func (a *App) openSession(s hostlink.Session) {
 	a.page = pageHome
 	a.layout.expanded = false
 	a.clearSearch()
+	group := hub.GroupChats
+	if a.hub.Pinned(s) {
+		group = hub.GroupPinned
+	}
+	delete(a.layout.folded, group)
 	a.hub.OpenSession(s)
 }
 

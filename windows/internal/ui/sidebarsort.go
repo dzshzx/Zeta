@@ -23,7 +23,7 @@ const (
 	sortChatsHeaderKey  = "group:chats"
 
 	sortRowMarginY     float32 = 1   // 会话行上下各留的间距
-	sortDefaultRowH    float32 = 48  // 会话行最小高度，未测量时也按这个高度估算
+	sortDefaultRowH    float32 = 34  // 会话行最小高度，未测量时也按这个高度估算
 	sortDefaultHeaderH float32 = 28  // 首组标题默认高度（sectionTopPadding(true)=6 + 字高 + 4）
 	sortHeaderDeltaH   float32 = 4   // 非首组比首组多出的顶部间距
 	sortDragThreshold  float32 = 4   // 移动超过 4 DIP 才算拖动，否则视为单击
@@ -291,12 +291,17 @@ func (s *sidebarSort) pruneRowHeights(pinned, chats []hostlink.Session) {
 	s.rowHeights = kept
 }
 
+// 拖走最后一条置顶时，保留标题直到松手，避免预览列表整体上移而跳过第一行。
+func (s *sidebarSort) showPinnedHeader() bool {
+	return len(s.previewPinned) > 0 || s.active && s.origPinned
+}
+
 func (s *sidebarSort) displayGroups(source []hub.SessionGroup) []hub.SessionGroup {
 	if !s.active {
 		return source
 	}
 	out := make([]hub.SessionGroup, 0, 2)
-	if len(s.previewPinned) > 0 {
+	if s.showPinnedHeader() {
 		out = append(out, hub.SessionGroup{Kind: hub.GroupPinned, Sessions: s.previewPinned})
 	}
 	if len(s.previewChats) > 0 {
@@ -591,7 +596,7 @@ func (s *sidebarSort) slotLayout() sortLayout {
 	s.layoutSessions = s.layoutSessions[:0]
 	var layout sortLayout
 	y := s.prefixHeight() - s.scroll.Y
-	if len(s.previewPinnedKeys) > 0 {
+	if s.showPinnedHeader() {
 		y += s.headerHeight(true)
 		for i, k := range s.previewPinnedKeys {
 			h := s.sessionHeight(k)
@@ -607,7 +612,7 @@ func (s *sidebarSort) slotLayout() sortLayout {
 		}
 	}
 	if len(s.previewChatsKeys) > 0 {
-		hdrH := s.headerHeight(len(s.previewPinnedKeys) == 0)
+		hdrH := s.headerHeight(!s.showPinnedHeader())
 		layout.chatsHeader = sortRect{top: y, bottom: y + hdrH}
 		layout.hasChatsHdr = true
 		y += hdrH
@@ -661,8 +666,7 @@ func (s *sidebarSort) shouldUnpinBelow(layout sortLayout, y float32) bool {
 			return false
 		}
 		hdr := layout.chatsHeader
-		// 仅剩 1 条置顶会话时，取消置顶会让「置顶」标题消失导致下方普通对话整体上移，
-		// 提前在「对话」标题中线附近（0.45）触发，使指针仍稳稳位于新首行中点之上，避免直接跳过首位。
+		// 仅剩一条置顶时，在普通组标题中线附近触发取消置顶。
 		threshold := float32(0.75)
 		if len(s.previewPinned) == 1 {
 			threshold = 0.45
@@ -798,7 +802,23 @@ func (a *App) groupTitle(c *ui.Context, kind hub.SessionGroupKind, title string,
 		a.sort.recordHeaderHeight(first, header.LayoutBounds().H)
 	}
 	header.Children(func() {
-		widget.SectionHeading(c, title)
+		folded := a.layout.folded[kind]
+		b := ui.ButtonBase(c).Label(title).Expanded(!folded).KeepFocus().AlignItems(ui.Center).Justify(ui.Start).Gap(5)
+		b.Children(func() {
+			widget.SectionHeading(c, title).FontWeight(widget.WeightLabel)
+			arrow := widget.IconChevronDown
+			if folded {
+				arrow = widget.IconForward
+			}
+			ui.Icon(c, arrow).Size(12, 12).TextColor(widget.Of(c).Tertiary)
+		})
+		b.OnClick(func() {
+			if a.layout.folded == nil {
+				a.layout.folded = make(map[hub.SessionGroupKind]bool)
+			}
+			a.layout.folded[kind] = !folded
+			a.clearSelection()
+		})
 	})
 }
 

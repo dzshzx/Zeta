@@ -69,6 +69,7 @@ func cardSegment(c *ui.Context, first, last bool) ui.Element {
 
 func (ch *Chat) indexRounds() {
 	ch.users = ch.users[:0]
+	ch.turns.rows = ch.turns.rows[:0]
 	clear(ch.rounds)
 	for i, it := range ch.items {
 		if it.Kind != items.User {
@@ -78,5 +79,8 @@ func (ch *Chat) indexRounds() {
 			ch.rounds[it.RoundLast] = len(ch.users)
 		}
 		ch.users = append(ch.users, i)
+		if it.Peer == "" {
+			ch.turns.rows = append(ch.turns.rows, i)
+		}
 	}
 }
