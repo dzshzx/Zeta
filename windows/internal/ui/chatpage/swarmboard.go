@@ -235,7 +235,7 @@ func swarmMessageHeader(c *ui.Context, m chat.SwarmBoardMessage) {
 	k := widget.Of(c)
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-			ui.Text(c, m.Agent).FontSize(widget.SizeBodyS).FontWeight(widget.Emphasis).TextColor(k.Text).SingleLine()
+			ui.Text(c, m.Agent).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).SingleLine()
 			if to := swarmMessageRecipients(m); to != "" {
 				ui.Text(c, "→ "+to).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 			}
@@ -295,14 +295,14 @@ func (a *Page) swarmMessageBody(c *ui.Context, p *chatPane, v *swarmView, m chat
 			case chat.SwarmTokenInlineCode:
 				widget.InlineBadge(ui.Text(c.Key(i), tok.Text).Font(widget.Mono).FontSize(widget.SizeBodyXS), k.CodeEdge)
 			case chat.SwarmTokenMention:
-				ui.Text(c.Key(i), tok.Text).TextColor(k.PrimaryText).FontWeight(widget.Emphasis)
+				ui.Text(c.Key(i), tok.Text).TextColor(k.PrimaryText).FontWeight(widget.WeightLabel)
 			case chat.SwarmTokenSeqRef:
 				seq := tok.Seq
 				jumpTip := locales.SwarmJumpToSeq(seq)
 				ref := widget.InlineBadge(
 					ui.Text(c.Key(i), tok.Text).
 						TextColor(k.PrimaryText).
-						FontWeight(widget.Emphasis),
+						FontWeight(widget.WeightLabel),
 					widget.StatusFill(k, widget.StatusRunning),
 				).
 					Cursor(ui.CursorPointer).

@@ -96,7 +96,7 @@ func (a *Page) usageDetails(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec)
 		if len(u.Turns) > 0 {
 			totalsTitle = locales.ComposerTotals(len(u.Turns))
 		}
-		ui.Text(c, totalsTitle).FontSize(widget.SizeBodyS).FontWeight(widget.SemiBold)
+		ui.Text(c, totalsTitle).FontSize(widget.SizeBodyS).FontWeight(widget.WeightSectionTitle)
 		widget.StatLine(c, locales.ComposerInput(), usage.FormatTokens(u.Total.Input))
 		if showCacheRead {
 			widget.StatLine(c, locales.ComposerCacheRead(), usage.FormatTokens(u.Total.CacheRead))
@@ -178,7 +178,7 @@ const usageTurnsShown = 50
 // 下面一行按本对话是否产生缓存动态展示的 token 明细（全 0 轮次省略明细行）。不单独滚动：整个弹出框的内容一起滚（usagePanelHeight）。
 func usageTurns(c *ui.Context, turns []usage.Turn, showCacheRead, showCacheWrite bool) {
 	k := widget.Of(c)
-	ui.Text(c, locales.UsageTurns()).FontSize(widget.SizeBodyS).FontWeight(widget.SemiBold)
+	ui.Text(c, locales.UsageTurns()).FontSize(widget.SizeBodyS).FontWeight(widget.WeightSectionTitle)
 	ui.Column(c.Key("usage-turns")).FillWidth().Gap(8).Children(func() {
 		for i := len(turns) - 1; i >= max(0, len(turns)-usageTurnsShown); i-- {
 			head, cost, detail := turnLines(i+1, turns[i], showCacheRead, showCacheWrite)

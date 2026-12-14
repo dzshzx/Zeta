@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
@@ -48,6 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.fieldPlaceholder
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
@@ -685,7 +685,7 @@ fun GlassSearchInputField(
                 remember(baseStyle) {
                     baseStyle.copy(
                         fontSize = SearchBarDefaults.InputFieldFontSize,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = ZetaFontWeight.Label,
                     )
                 }
             SingleLinePlaceholder(

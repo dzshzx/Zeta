@@ -32,7 +32,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -48,6 +47,7 @@ import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkKind
 import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.fill16
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.AnchoredTooltip
@@ -253,7 +253,7 @@ private fun AgentCountBadge(
                 MiuixTheme.textStyles.footnote1.copy(
                     fontSize = digit,
                     lineHeight = digit,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = ZetaFontWeight.Metric,
                     fontFeatureSettings = "tnum",
                     letterSpacing = 0.sp,
                 ),
@@ -372,7 +372,7 @@ private fun AgentPillContent(
             text = agents.label,
             style =
                 MiuixTheme.textStyles.footnote1.copy(
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = ZetaFontWeight.Metric,
                     fontFeatureSettings = "tnum",
                 ),
             color = statusTextColor(agents.tone),
@@ -382,7 +382,7 @@ private fun AgentPillContent(
         if (activity != null) {
             Text(
                 text = activity,
-                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = ZetaFontWeight.Label),
                 color = colors.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -436,7 +436,7 @@ private fun TodoStatusPill(
                     text = "$position/${todos.total}",
                     style =
                         MiuixTheme.textStyles.footnote1.copy(
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = ZetaFontWeight.Metric,
                             fontFeatureSettings = "tnum",
                         ),
                     color =
@@ -449,7 +449,7 @@ private fun TodoStatusPill(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = summary,
-                    style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                    style = MiuixTheme.textStyles.footnote1.copy(fontWeight = ZetaFontWeight.Label),
                     color = colors.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

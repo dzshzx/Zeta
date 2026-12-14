@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -33,6 +32,7 @@ import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -196,7 +196,7 @@ private fun AgentTreeMessageCard(
                     style =
                         MiuixTheme.textStyles.body2.copy(
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = ZetaFontWeight.ItemTitle,
                         ),
                     color = colors.onBackground,
                 )
@@ -261,7 +261,7 @@ private fun AgentTreeMessageHeader(msg: AgentTreeMessage, accentTone: StatusTone
                                 SpanStyle(
                                     color = colors.onSurfaceVariantSummary,
                                     fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Normal,
+                                    fontWeight = ZetaFontWeight.Body,
                                 ),
                             ) {
                                 append(" → $to")
@@ -274,7 +274,7 @@ private fun AgentTreeMessageHeader(msg: AgentTreeMessage, accentTone: StatusTone
                 style =
                     MiuixTheme.textStyles.body2.copy(
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = ZetaFontWeight.ItemTitle,
                     ),
                 color = colors.onBackground,
                 maxLines = 1,
@@ -312,7 +312,7 @@ private fun MessageKindBadge(text: String, tone: StatusTone?) {
     ) {
         Text(
             text = text,
-            style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
+            style = MiuixTheme.textStyles.footnote2.copy(fontWeight = ZetaFontWeight.Label),
             color = fg,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

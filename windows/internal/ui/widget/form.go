@@ -11,7 +11,7 @@ func FormField(c *ui.Context, label, note, problem string, fn func()) {
 	k := Of(c)
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
 		if label != "" {
-			ui.Text(c, label).FontSize(SizeBodyS).FontWeight(Medium).TextColor(k.Text)
+			ui.Text(c, label).FontSize(SizeBodyS).FontWeight(WeightLabel).TextColor(k.Text)
 		}
 		fn()
 		if problem != "" {
@@ -81,7 +81,7 @@ func TextButton(c *ui.Context, label string) ui.Element {
 	b := ui.ButtonBase(c).Label(label).MinHeight(ControlSM).Padding(4, 10).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 	Surface{Shape: ShapeCompact}.PaintInteractive(c, b)
 	b.Children(func() {
-		ui.Text(c, label).FontSize(SizeBodyS).FontWeight(Medium).TextColor(k.PrimaryText).SingleLine()
+		ui.Text(c, label).FontSize(SizeBodyS).FontWeight(WeightAction).TextColor(k.PrimaryText).SingleLine()
 	})
 	return b
 }

@@ -708,7 +708,7 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
         Spacer(Modifier.width(10.dp))
         Text(
             text = Strings.tasksEntry(),
-            style = MiuixTheme.textStyles.body2.copy(fontWeight = ZetaFontWeight.Emphasis),
+            style = MiuixTheme.textStyles.body2.copy(fontWeight = ZetaFontWeight.ItemTitle),
             color = colors.onBackground,
             maxLines = 1,
             softWrap = false,

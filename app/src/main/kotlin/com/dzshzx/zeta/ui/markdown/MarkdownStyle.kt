@@ -5,7 +5,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
@@ -136,7 +135,9 @@ private fun answerTokens(colors: Colors, text: TextStyles): ToneTokens {
         body = body,
         headings =
             listOf(
-                body.heading(20.sp, 28.sp, emphasis, (-0.2).sp, weight = ZetaFontWeight.Bold),
+                body
+                    .heading(20.sp, 28.sp, emphasis, (-0.2).sp)
+                    .copy(fontWeight = ZetaFontWeight.Strong),
                 body.heading(18.sp, 26.sp, emphasis, (-0.1).sp),
                 body.heading(16.5.sp, 24.sp, emphasis),
                 body.heading(16.sp, 24.sp, emphasis),
@@ -199,15 +200,17 @@ private fun buildMarkdownStyle(
         code = codeTextStyle(tone, tokens.textColor),
         table = tokens.table,
         tableHeader =
-            tokens.table.copy(fontWeight = ZetaFontWeight.SemiBold, color = tokens.emphasis),
-        orderedMarker = tokens.body.copy(fontWeight = ZetaFontWeight.Medium, color = secondary),
+            tokens.table.copy(fontWeight = ZetaFontWeight.MarkdownHeading, color = tokens.emphasis),
+        orderedMarker =
+            tokens.body.copy(fontWeight = ZetaFontWeight.MarkdownLink, color = secondary),
         codeLabel =
             text.footnote2.copy(
                 fontSize = 11.5.sp,
-                fontWeight = ZetaFontWeight.Medium,
+                fontWeight = ZetaFontWeight.Label,
                 color = secondary,
             ),
-        alertTitle = text.body2.copy(fontSize = 13.5.sp, fontWeight = ZetaFontWeight.SemiBold),
+        alertTitle =
+            text.body2.copy(fontSize = 13.5.sp, fontWeight = ZetaFontWeight.MarkdownHeading),
         hairline = colors.fill8,
         divider = colors.dividerLine,
         container = colors.secondaryContainer,
@@ -228,12 +231,11 @@ private fun TextStyle.heading(
     lineHeight: TextUnit,
     color: Color,
     letterSpacing: TextUnit = this.letterSpacing,
-    weight: FontWeight = ZetaFontWeight.SemiBold,
 ): TextStyle =
     copy(
         fontSize = size,
         lineHeight = lineHeight,
-        fontWeight = weight,
+        fontWeight = ZetaFontWeight.MarkdownHeading,
         letterSpacing = letterSpacing,
         color = color,
     )

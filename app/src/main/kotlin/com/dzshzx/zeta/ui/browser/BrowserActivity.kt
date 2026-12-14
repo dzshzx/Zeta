@@ -55,7 +55,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -73,6 +72,7 @@ import com.dzshzx.zeta.ui.app.ZetaWindowRoot
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
@@ -346,7 +346,7 @@ private fun BrowserAddressTitle(
         Text(
             text = display,
             style = MiuixTheme.textStyles.title3,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = ZetaFontWeight.PageTitle,
             color = if (host.isNotEmpty()) colors.onBackground else colors.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

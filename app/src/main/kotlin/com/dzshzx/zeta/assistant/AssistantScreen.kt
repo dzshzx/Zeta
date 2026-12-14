@@ -66,12 +66,12 @@ import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -546,7 +546,7 @@ private fun HandoffHint(
         text = if (ready) Strings.assistantReleaseToOpen() else Strings.assistantPullToOpen(),
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = ZetaFontWeight.Label,
         color = if (ready) MiuixTheme.colorScheme.primary else palette.secondary,
         maxLines = 1,
         modifier = modifier.graphicsLayer { this.alpha = alpha() },

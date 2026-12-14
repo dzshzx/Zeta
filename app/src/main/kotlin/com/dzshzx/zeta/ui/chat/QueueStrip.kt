@@ -19,13 +19,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
 import com.dzshzx.zeta.ui.components.miuix.ChatStripDivider
@@ -171,7 +171,7 @@ private fun QueuedRow(
             Text(
                 text = "${index + 1}",
                 style = MiuixTheme.textStyles.footnote2,
-                fontWeight = FontWeight.Medium,
+                fontWeight = ZetaFontWeight.Label,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         },

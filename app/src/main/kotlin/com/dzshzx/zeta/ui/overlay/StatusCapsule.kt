@@ -69,7 +69,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -87,6 +86,7 @@ import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkSize
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.foldFadeSpec
 import com.dzshzx.zeta.ui.components.foldSpec
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -507,7 +507,7 @@ private fun StepText(step: String) {
             text = text,
             color = MiuixTheme.colorScheme.onBackground,
             style = MiuixTheme.textStyles.footnote1,
-            fontWeight = FontWeight.Medium,
+            fontWeight = ZetaFontWeight.Label,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

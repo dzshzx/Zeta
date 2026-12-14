@@ -39,7 +39,7 @@ fun ListRow(
         Text(
             text = title,
             fontSize = MiuixTheme.textStyles.headline1.fontSize,
-            fontWeight = ZetaFontWeight.Emphasis,
+            fontWeight = ZetaFontWeight.ItemTitle,
             color = if (enabled) colors.onBackground else disabled,
             maxLines = titleMaxLines,
             overflow = TextOverflow.Ellipsis,

@@ -79,6 +79,10 @@ ban_code '业务 UI 文件别写死 Color(0x...)，改用 Miuix 配色或 ui/com
 ban_api '别直接用 Miuix TextButton，改用 ButtonBar / ActionPill / LinkText' \
   '(^[[:space:]]*import[[:space:]]+top\.yukonga\.miuix\.kmp\.basic\.(TextButton|\*)([[:space:]]+as[[:space:]]+[[:alnum:]_]+)?([[:space:]]*(;|//|/\*|$))|(^|[^[:alnum:]_])TextButton([^[:alnum:]_]|$))' app/src/main/kotlin
 
+ban_api 'Android 字重改用 ZetaFontWeight.<角色>（ui/components/ZetaFonts.kt），别直接导入或使用 Compose FontWeight' \
+  '(^[[:space:]]*import[[:space:]]+androidx\.compose\.ui\.text\.font\.(FontWeight|\*)([[:space:]]+as[[:space:]]+[[:alnum:]_]+)?([[:space:]]*(;|//|/\*|$))|(^|[^[:alnum:]_])FontWeight([^[:alnum:]_]|$))' \
+  app/src/main/kotlin ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/ZetaFonts.kt'
+
 ban_code '业务对话框改用 ConfirmDialog / NoticeDialog / TextInputDialog，别直接裸调 PageDialog' \
   '(^|[^[:alnum:]_])PageDialog([^[:alnum:]_]|$)' app/src/main/kotlin/com/dzshzx/zeta/ui \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/'

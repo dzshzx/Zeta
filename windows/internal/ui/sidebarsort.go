@@ -834,7 +834,7 @@ func (a *App) draggedSessionOverlay(c *ui.Context) {
 	place := a.place(s, false)
 	titleWeight := 0
 	if current {
-		titleWeight = widget.SemiBold
+		titleWeight = widget.WeightSelected
 	}
 	overlay := ui.Box(c.Key("drag-overlay")).Absolute().Left(0).Right(0).Top(a.sort.floatingTopY()).PassThrough()
 	overlay.Children(func() {

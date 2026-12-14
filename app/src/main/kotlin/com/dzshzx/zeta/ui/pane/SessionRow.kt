@@ -35,7 +35,6 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -48,6 +47,7 @@ import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.LongPressDragHandler
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
@@ -179,7 +179,7 @@ private fun highlighted(text: String, needle: String, color: Color): AnnotatedSt
             val at = text.indexOf(needle, from, ignoreCase = true)
             if (at < 0) break
             addStyle(
-                SpanStyle(color = color, fontWeight = FontWeight.Medium),
+                SpanStyle(color = color, fontWeight = ZetaFontWeight.Label),
                 at,
                 at + needle.length,
             )
@@ -401,7 +401,7 @@ private fun RowScope.SessionRowText(
                 else highlighted(title, highlight, colors.primary),
             style =
                 MiuixTheme.textStyles.body1.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = if (selected) ZetaFontWeight.Selected else ZetaFontWeight.Body,
                 ),
             color = colors.onBackground,
             maxLines = 1,

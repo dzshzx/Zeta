@@ -57,10 +57,10 @@ func DialogTitleWith(c *ui.Context, title, message string, right func()) {
 	k := Of(c)
 	ui.Column(c).FillWidth().Padding(DialogPadding, DialogPadding, 12, DialogPadding).Gap(6).Children(func() {
 		if right == nil {
-			ui.Text(c, title).FontSize(SizeHeadlineXS).FontWeight(SemiBold).TextColor(k.Text)
+			ui.Text(c, title).FontSize(SizeHeadlineXS).FontWeight(WeightDialogTitle).TextColor(k.Text)
 		} else {
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, title).FontSize(SizeHeadlineXS).FontWeight(SemiBold).TextColor(k.Text).Grow(1).MinWidth(0)
+				ui.Text(c, title).FontSize(SizeHeadlineXS).FontWeight(WeightDialogTitle).TextColor(k.Text).Grow(1).MinWidth(0)
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(right)
 			})
 		}

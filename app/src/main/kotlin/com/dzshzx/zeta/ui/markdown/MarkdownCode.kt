@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
-import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -44,9 +43,7 @@ internal fun CodeBlockView(block: MarkdownCodeBlock, scope: MarkdownScope, modif
             Text(
                 text = language ?: Strings.markdownCode(),
                 modifier = Modifier.weight(1f),
-                style =
-                    if (language != null) style.codeLabel.copy(fontFamily = MonoFont)
-                    else style.codeLabel,
+                style = style.codeLabel,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

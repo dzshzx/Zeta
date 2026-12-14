@@ -679,7 +679,7 @@ internal fun DocumentCardHeader(
             Text(
                 text = fileLabel,
                 style = MiuixTheme.textStyles.body2,
-                fontWeight = ZetaFontWeight.Emphasis,
+                fontWeight = ZetaFontWeight.ItemTitle,
                 color = colors.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

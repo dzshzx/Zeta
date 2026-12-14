@@ -11,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -21,6 +20,7 @@ import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.hostCpu
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +71,7 @@ fun HostCpuButton(cpu: () -> HostCpu?, onClick: () -> Unit) {
                 style =
                     MiuixTheme.textStyles.footnote1.copy(
                         fontSize = with(LocalDensity.current) { DIGIT_SIZE.toSp() },
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = ZetaFontWeight.Action,
                         letterSpacing = 0.sp,
                     ),
                 color = LocalContentColor.current,

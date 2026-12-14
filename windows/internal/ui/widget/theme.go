@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// 界面字号（单位 DIP）与五档字重（由内置可变字体 MiSansVF.ttf 连续 wght 轴提供，中英文全档一致）。
+// 界面字号（单位 DIP），搭配四档基底字重（由内置可变字体 MiSansVF.ttf 连续 wght 轴提供，中英文全档一致）。
 const (
 	SizeHeadlineM  = 20 // 侧栏的 Zeta
 	SizeHeadlineS  = 18 // 对话框标题、小顶栏标题
@@ -16,11 +16,30 @@ const (
 	SizeBodyM      = 14 // 行尾的值、按钮
 	SizeBodyS      = 13 // 副标题、说明
 	SizeBodyXS     = 12 // 分组标题、小字
-	Regular        = 400
-	Medium         = 500
-	Emphasis       = 550
-	SemiBold       = 600
-	Bold           = 700
+)
+
+// 四档包内私有基底字重（标准数值 400/500/600/700）。
+const (
+	weightRegular  = 400
+	weightMedium   = 500
+	weightSemiBold = 600
+	weightBold     = 700
+)
+
+// 12 个跨端同构语义字重角色常量。
+const (
+	WeightBody            = weightRegular  // 正文、输入与默认说明文字
+	WeightAction          = weightMedium   // 按钮、胶囊触发器与可点击操作文案
+	WeightLabel           = weightMedium   // 表单字段标题、前缀标签、状态提示与行内提及
+	WeightItemTitle       = weightMedium   // 列表行、成员、产物与任务条目的主体名称
+	WeightSelected        = weightSemiBold // 选中态高亮（导航项、选项卡、分段器、激活会话与进行中待办）
+	WeightPageTitle       = weightSemiBold // 页面顶栏、空态主标题与多选操作栏标题
+	WeightDialogTitle     = weightSemiBold // 对话框与内嵌卡片标题
+	WeightSectionTitle    = weightSemiBold // 卡片分组、悬停卡、空态预览与异常提示主标题
+	WeightMetric          = weightSemiBold // 突出统计读数与页码计数
+	WeightMarkdownHeading = weightSemiBold // Markdown 二至六级标题及计划预览标题
+	WeightMarkdownLink    = weightMedium   // Markdown 链接最小字重（与 Android 对齐）
+	WeightStrong          = weightBold     // 品牌标识与 Markdown 加粗/一级标题
 )
 
 // SystemDark 返回窗口当前是否处于深色模式（封装 c.Theme().Dark，避免业务层直接读取 mygo Theme）。
@@ -40,7 +59,8 @@ func MarkdownBaseTheme(c *ui.Context, fontSize float32) markdown.Theme {
 	}
 	th := markdown.Theme{
 		FontSize: fontSize, LineHeight: 25.0 / 16, CodeFont: Mono, CodeLineHeight: 20.0 / 13,
-		Text: k.Text, Muted: k.Secondary, Link: k.PrimaryText, Strong: k.Text, StrongWeight: Bold,
+		Text: k.Text, Muted: k.Secondary, Link: k.PrimaryText, Strong: k.Text,
+		StrongWeight: WeightStrong, LinkWeight: WeightMarkdownLink,
 		CodeBackground: k.CodeEdge, CodeSize: SizeBodyS / fontSize, InlineCodeSize: max(0.85, SizeBodyXS/fontSize),
 		BlockSpacing: 0.7, ItemSpacing: 0.3,
 		Rule: k.Divider, QuoteBar: k.Divider, QuoteText: k.Secondary, TableBorder: k.Divider, TableHeader: k.CodeBody,
@@ -49,9 +69,9 @@ func MarkdownBaseTheme(c *ui.Context, fontSize float32) markdown.Theme {
 	}
 	for i := range th.Headings {
 		if i == 0 {
-			th.Headings[i].Weight = Bold
+			th.Headings[i].Weight = WeightStrong
 		} else {
-			th.Headings[i].Weight = SemiBold
+			th.Headings[i].Weight = WeightMarkdownHeading
 		}
 	}
 	return th

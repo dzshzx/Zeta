@@ -6,9 +6,9 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import com.dzshzx.zeta.core.isWide
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.withInlineCode
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
@@ -72,7 +72,7 @@ private class InlineEmitter(private val context: InlineContext) {
 
     private val linkStyles =
         TextLinkStyles(
-            style = SpanStyle(color = style.linkColor, fontWeight = FontWeight.Medium),
+            style = SpanStyle(color = style.linkColor, fontWeight = ZetaFontWeight.MarkdownLink),
             pressedStyle = SpanStyle(background = style.linkColor.copy(alpha = PRESSED_ALPHA)),
         )
 
@@ -144,7 +144,8 @@ private class InlineEmitter(private val context: InlineContext) {
             else -> SpanStyle(fontStyle = FontStyle.Italic)
         }
 
-    private fun strongStyle() = SpanStyle(fontWeight = FontWeight.Bold, color = style.emphasisColor)
+    private fun strongStyle() =
+        SpanStyle(fontWeight = ZetaFontWeight.Strong, color = style.emphasisColor)
 
     private fun plan(nodes: List<ASTNode>): List<InlineItem> {
         val items = ArrayList<InlineItem>(nodes.size)

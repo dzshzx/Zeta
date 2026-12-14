@@ -128,7 +128,7 @@ func (a *Page) turnStreamStatus(c *ui.Context, p *chatPane, act chat.TurnActivit
 		t := ui.Text(c, status).FontSize(widget.SizeBodyS).TextColor(textColor).
 			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if act.Prominent {
-			t.FontWeight(widget.Emphasis)
+			t.FontWeight(widget.WeightLabel)
 		}
 		if elapsedText != "" {
 			ui.Text(c, elapsedText).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontFeatures("tnum").
@@ -214,7 +214,7 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 			case len(queued) > 1:
 				title = locales.ChatQueuedCount(len(queued))
 			}
-			ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.Emphasis).TextColor(k.Text).Shrink(0)
+			ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).Shrink(0)
 			if queueNote != "" {
 				ui.Text(c, "· "+queueNote).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			}

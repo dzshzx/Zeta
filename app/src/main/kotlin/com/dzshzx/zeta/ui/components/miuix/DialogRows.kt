@@ -31,10 +31,10 @@ import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
@@ -168,7 +168,8 @@ private fun OptionChoiceRow(
     val baseTitleStyle = MiuixTheme.textStyles.body2.copy(fontSize = 15.sp, lineHeight = 22.sp)
     val titleStyle =
         baseTitleStyle.copy(
-            fontWeight = if (checked || hasDetail) FontWeight.Medium else FontWeight.Normal,
+            fontWeight =
+                if (checked || hasDetail) ZetaFontWeight.ItemTitle else ZetaFontWeight.Body,
         )
     val interactionModifier =
         optionInteraction(
@@ -328,7 +329,7 @@ private fun OptionRecommendBadge(text: String) {
         Text(
             text = text,
             style = MiuixTheme.textStyles.footnote2,
-            fontWeight = FontWeight.Medium,
+            fontWeight = ZetaFontWeight.Label,
             color = colors.onSurfaceVariantSummary,
         )
     }
@@ -413,7 +414,7 @@ fun DialogSectionTitle(
         MiuixTheme.textStyles.body1.copy(
             fontSize = 16.5.sp,
             lineHeight = 23.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = ZetaFontWeight.DialogTitle,
         )
     Column(
         modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),

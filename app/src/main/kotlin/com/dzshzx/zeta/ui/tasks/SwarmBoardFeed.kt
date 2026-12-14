@@ -27,7 +27,6 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
@@ -40,6 +39,7 @@ import com.dzshzx.zeta.core.conv.SwarmTextToken
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -292,7 +292,7 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
                                 SpanStyle(
                                     color = colors.onSurfaceVariantSummary,
                                     fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Normal,
+                                    fontWeight = ZetaFontWeight.Body,
                                 ),
                             ) {
                                 append("  → $recipients")
@@ -305,7 +305,7 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
                 style =
                     MiuixTheme.textStyles.body2.copy(
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = ZetaFontWeight.ItemTitle,
                     ),
                 color = colors.onBackground,
                 maxLines = 1,
@@ -361,10 +361,10 @@ private fun buildSwarmBodyText(
     primary: Color,
     onLocateSeq: (Int) -> Unit,
 ): AnnotatedString {
-    val mentionStyle = SpanStyle(color = primary, fontWeight = FontWeight.Medium)
+    val mentionStyle = SpanStyle(color = primary, fontWeight = ZetaFontWeight.Label)
     val seqStyles =
         TextLinkStyles(
-            style = SpanStyle(color = primary, fontWeight = FontWeight.Medium),
+            style = SpanStyle(color = primary, fontWeight = ZetaFontWeight.Label),
             pressedStyle = SpanStyle(color = primary.copy(alpha = 0.6f)),
         )
     val seqFill = primary.copy(alpha = 0.12f)
