@@ -210,6 +210,15 @@ func OpenHarness(e *Env, session, file string) Harness {
 
 func SessionIDOfPath(p string) string { return OpenRecord(p).SessionID() }
 
+// ValidCopy 在存在同号副本时排除空文件、不完整的记录和不可用的文件。
+func ValidCopy(r Record, stat fsutil.FileStat) bool {
+	if !stat.Regular || stat.Size == 0 {
+		return false
+	}
+	_, ok, err := r.Summarize(nil)
+	return err == nil && ok
+}
+
 func Summarize(path string) (Summary, bool, error) { return ScanSummary(path, nil) }
 
 func SummarizeAfter(path string, known claudestore.ReplyMark) (Summary, bool, error) {
