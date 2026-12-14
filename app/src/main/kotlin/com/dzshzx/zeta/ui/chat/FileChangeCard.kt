@@ -233,12 +233,7 @@ fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
 @Composable
 private fun ChangeCounts(diff: FileDiff, modifier: Modifier = Modifier) {
     val palette = rememberDiffPalette()
-    val style =
-        MiuixTheme.textStyles.footnote1.copy(
-            fontFamily = MonoFont,
-            fontSize = 11.5.sp,
-            fontWeight = ZetaFontWeight.Body,
-        )
+    val style = MiuixTheme.textStyles.footnote1.copy(fontFamily = MonoFont, fontSize = 11.5.sp)
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         if (diff.added > 0 || diff.removed == 0)
             Text("+${diff.added}", style = style, color = palette.added)
