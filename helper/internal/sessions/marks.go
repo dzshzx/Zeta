@@ -222,8 +222,9 @@ func newestListed(newest []string) []string {
 func LookupSessions(e *harness.Env, ids []string) []fsutil.Obj {
 	marks := ReadSessionMarks(e)
 	items := []fsutil.Obj{}
+	files := e.SessionFilesByID(context.Background(), ids)
 	for _, id := range ids {
-		for _, f := range validCopies(context.Background(), SortedSessionFiles(e.SessionFilesNamed(id))) {
+		for _, f := range validCopies(context.Background(), SortedSessionFiles(files[id])) {
 			s, ok, err := f.record.Summarize(&claudestore.ReplyMark{})
 			if err == nil && ok {
 				items = append(items, SummaryItem(s, marks))

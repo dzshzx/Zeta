@@ -1,16 +1,51 @@
 package harness
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/agy"
 	"github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
+
+func TestSessionFilesByID(t *testing.T) {
+	e := NewEnvAt(t.TempDir(), "zeta")
+	const id = "019b1234-5678-7abc-def0-000000000099"
+	upper := strings.ToUpper(id)
+	const missing = "11111111-2222-3333-4444-555555555555"
+	claude := filepath.Join(e.Root, "-project", id+".jsonl")
+	agy := agystore.TranscriptPath(e.Agy, id)
+	rollout := filepath.Join(e.Home, ".codex", "sessions", "2026", "12", "01", "rollout-2026-12-01T08-00-00-"+upper+".jsonl.zst")
+	archive := filepath.Join(e.Home, ".codex", "archived_sessions", "rollout-2026-12-01T08-00-00-"+id+".jsonl")
+	for _, path := range []string{claude, agy, rollout, archive} {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("missing", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := []string{id, upper, missing, id}
+	got := e.SessionFilesByID(t.Context(), ids)
+	for key, want := range map[string][]string{id: {claude, agy, rollout, archive}, upper: {rollout, archive}, missing: nil} {
+		if !slices.Equal(got[key], want) || !slices.Equal(e.SessionFilesNamed(key), want) {
+			t.Fatalf("%q 查到 %v，期望 %v", key, got[key], want)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if len(e.SessionFilesByID(ctx, ids)) != 0 {
+		t.Fatal("取消后仍返回了结果")
+	}
+}
 
 func TestNewEnvAtRootHome(t *testing.T) {
 	e := NewEnvAt("/", "zeta")

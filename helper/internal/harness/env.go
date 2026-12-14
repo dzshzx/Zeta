@@ -2,6 +2,7 @@ package harness
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"os"
 	"os/user"
@@ -405,9 +406,23 @@ func (e *Env) SessionFiles() []string {
 
 // SessionFilesNamed 是会话号 id 的会话记录（存在就算，包括断链）。
 func (e *Env) SessionFilesNamed(id string) []string {
-	var files []string
+	return e.SessionFilesByID(context.Background(), []string{id})[id]
+}
+
+// SessionFilesByID 批量查找会话记录。按工具顺序保留同号副本，也保留请求里的大小写。
+func (e *Env) SessionFilesByID(ctx context.Context, ids []string) map[string][]string {
+	if len(ids) == 0 {
+		return nil
+	}
+	files := make(map[string][]string, len(ids))
+	for _, id := range ids {
+		files[id] = nil
+	}
 	for _, d := range harnessdef.All {
-		files = append(files, Of(d).RecordsNamed(e, id)...)
+		if ctx.Err() != nil {
+			return nil
+		}
+		Of(d).AppendRecordsNamed(ctx, e, files)
 	}
 	return files
 }

@@ -302,14 +302,17 @@ func (agyHarness) HoldsRecord(e *Env, real string) bool {
 
 func (agyHarness) Records(e *Env) []string { return agystore.ListedTranscriptFiles(e.Agy) }
 
-func (agyHarness) RecordsNamed(e *Env, id string) []string {
-	if !agystore.IsSessionID(id) {
-		return nil
+func (agyHarness) AppendRecordsNamed(ctx context.Context, e *Env, files map[string][]string) {
+	for id := range files {
+		if ctx.Err() != nil {
+			return
+		}
+		if agystore.IsSessionID(id) {
+			if p := agystore.TranscriptPath(e.Agy, id); fsutil.Lexists(p) {
+				files[id] = append(files[id], p)
+			}
+		}
 	}
-	if p := agystore.TranscriptPath(e.Agy, id); fsutil.Lexists(p) {
-		return []string{p}
-	}
-	return nil
 }
 
 func (agyHarness) WatchDirs(e *Env) []string {
