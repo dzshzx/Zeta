@@ -7,7 +7,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,9 +29,11 @@ type permState struct {
 	dirsEdit     *dirsEdit
 	autoModeEdit *autoModeEdit
 	deleting     *coreapi.Rule
+	deleteAsk    bool
 
 	server    coreapi.ServerView // 点进去的那个 MCP 服务器
 	tools     []coreapi.McpTool
+	toolsRead uint64
 	toolsBusy bool
 	toolsErr  string
 	toolsSlot *async.Slot // 服务器工具列表的单飞槽
@@ -66,6 +70,36 @@ type autoModeEdit struct {
 	problem     string
 	saving      bool
 	open        bool
+}
+
+// permissionControls 保留规则编辑框，只在打开、选择规则类型、保存或校验结果变化时更新表单。
+func (p *Page) permissionControls() any {
+	st := &p.perm
+	type formState struct {
+		open, busy bool
+		problem    string
+	}
+	var rule, dirs, auto formState
+	var behavior coreapi.Behavior
+	if e := st.edit; e != nil {
+		rule, behavior = formState{e.open, e.saving, e.problem}, e.behavior
+	}
+	if e := st.dirsEdit; e != nil {
+		dirs = formState{e.open, e.saving, e.problem}
+	}
+	if e := st.autoModeEdit; e != nil {
+		auto = formState{e.open, e.saving, e.problem}
+	}
+	return struct {
+		data                                 *coreapi.Permissions
+		loadErr, toolsErr                    string
+		tools                                uint64
+		rule, dirs, auto                     formState
+		behavior                             coreapi.Behavior
+		busy, more, confirmDelete, toolsBusy bool
+		bulk                                 *bulkRequest
+		deleting                             *coreapi.Rule
+	}{st.data, st.loadErr, st.toolsErr, st.toolsRead, rule, dirs, auto, behavior, st.working, st.showMore, st.deleteAsk, st.toolsBusy, st.bulk, st.deleting}
 }
 
 var choiceValues = append([]coreapi.Behavior{""}, behaviors...)
@@ -199,9 +233,8 @@ func toolSummary(fallback string, st coreapi.ToolState, fromServer bool) string 
 }
 
 func (p *Page) toolRow(l *widget.List, title, summary, rule string, own coreapi.Behavior) {
-	c := l.Context()
 	editable := p.perm.data != nil && !p.perm.working
-	ui.Column(c.Key(rule)).Children(func() {
+	ui.Column().Key(rule).Children(func() {
 		item(l, title, summary, func() {
 			selected := 0
 			for i, b := range choiceValues {
@@ -209,7 +242,7 @@ func (p *Page) toolRow(l *widget.List, title, summary, rule string, own coreapi.
 					selected = i
 				}
 			}
-			choice(c, rule, title, choiceLabels(), selected, !editable, func(i int) {
+			choice(rule, title, choiceLabels(), selected, !editable, func(i int) {
 				if choiceValues[i] != own {
 					p.setTool(rule, choiceValues[i])
 				}
@@ -218,38 +251,38 @@ func (p *Page) toolRow(l *widget.List, title, summary, rule string, own coreapi.
 	})
 }
 
-func (p *Page) permissionsPage(c *ui.Context) {
+func (p *Page) permissionsPage() {
 	s := &p.perm
-	pageTitle(c, locales.ClaudecfgPermissions(), p.back, func() {
-		widget.SmallButton(c, locales.ClaudecfgPermReload()).Disabled(s.working).OnClick(p.reloadPermissions)
-		widget.SmallPrimaryButton(c, locales.ClaudecfgPermAddRule()).Disabled(s.data == nil || s.working).OnClick(func() { p.openRule(nil) })
+	pageTitle(locales.ClaudecfgPermissions(), p.back, func() {
+		widget.SmallButton(locales.ClaudecfgPermReload()).Disabled(s.working).OnClick(viewstate.Action(p.reloadPermissions))
+		widget.SmallPrimaryButton(locales.ClaudecfgPermAddRule()).Disabled(s.data == nil || s.working).OnClick(viewstate.Action(func() { p.openRule(nil) }))
 	})
-	body(c, "permissions", func() {
+	body("permissions", func() {
 		intro := locales.ClaudecfgPermissionsIntro()
 		if s.loadErr != "" {
 			intro += "\n\n" + locales.ClaudecfgLoadFailed(s.loadErr)
 		}
-		muted(c, intro)
+		muted(intro)
 		if s.data == nil {
 			if s.loadErr == "" {
-				widget.Group(c, "", "", func(l *widget.List) { loadingRow(l, locales.CommonLoading()) })
+				widget.Group("", "", func(l *widget.List) { loadingRow(l, locales.CommonLoading()) })
 			}
 			return
 		}
-		p.builtinSection(c)
-		p.serversSection(c)
-		p.rulesSection(c)
+		p.builtinSection()
+		p.serversSection()
+		p.rulesSection()
 		if p.harness().Caps.PermissionExtras {
-			p.extrasSection(c)
+			p.extrasSection()
 		}
 	})
-	p.permDialogs(c)
+	p.permDialogs()
 }
 
-func (p *Page) builtinSection(c *ui.Context) {
+func (p *Page) builtinSection() {
 	s := &p.perm
 	d := s.data
-	widget.Group(c, locales.ClaudecfgPermBuiltin(), "", func(l *widget.List) {
+	widget.Group(locales.ClaudecfgPermBuiltin(), "", func(l *widget.List) {
 		p.bulkButtons(l, d.BuiltinGroup(), d.BuiltinBulk)
 		more := 0
 		for _, t := range d.Builtin {
@@ -261,13 +294,13 @@ func (p *Page) builtinSection(c *ui.Context) {
 		}
 		if !s.showMore && more > 0 {
 			item(l, locales.ClaudecfgPermMore(), "", func() {
-				ui.Text(c, locales.ClaudecfgPermMoreCount(more)).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Tertiary)
-				widget.SmallButton(c, locales.ClaudecfgPermShowMore()).Label(locales.ClaudecfgPermShowMoreLabel()).OnClick(func() { s.showMore = true })
+				ui.Text(locales.ClaudecfgPermMoreCount(more)).Style(mygostyle.FontSize(widget.SizeBodyM), mygostyle.TextColor(widget.Of().Tertiary))
+				widget.SmallButton(locales.ClaudecfgPermShowMore()).Label(locales.ClaudecfgPermShowMoreLabel()).OnClick(viewstate.Action(func() { s.showMore = true }))
 			})
 		}
 	})
 	if s.showMore {
-		widget.Group(c, locales.ClaudecfgPermMore(), "", func(l *widget.List) {
+		widget.Group(locales.ClaudecfgPermMore(), "", func(l *widget.List) {
 			for _, t := range d.Builtin {
 				if t.More {
 					p.toolRow(l, t.Name, toolSummary(t.Label, t.State, true), t.Rule, t.Own)
@@ -282,10 +315,10 @@ func (p *Page) bulkButtons(l *widget.List, g coreapi.PermissionGroup, pair corea
 	ask := func(enable bool, change coreapi.BulkChange) {
 		p.perm.bulk = &bulkRequest{group: g, enable: enable, change: change, open: true}
 	}
-	c := l.Context()
+
 	l.Custom(func() {
-		widget.SmallButton(c, locales.ClaudecfgPermEnableAll()).Label(bulkLabel(g, true)).Disabled(disabled || pair.Enable.Empty()).OnClick(func() { ask(true, pair.Enable) })
-		widget.SmallButton(c, locales.ClaudecfgPermDisableAll()).Label(bulkLabel(g, false)).Disabled(disabled || pair.Disable.Empty()).OnClick(func() { ask(false, pair.Disable) })
+		widget.SmallButton(locales.ClaudecfgPermEnableAll()).Label(bulkLabel(g, true)).Disabled(disabled || pair.Enable.Empty()).OnClick(viewstate.Action(func() { ask(true, pair.Enable) }))
+		widget.SmallButton(locales.ClaudecfgPermDisableAll()).Label(bulkLabel(g, false)).Disabled(disabled || pair.Disable.Empty()).OnClick(viewstate.Action(func() { ask(false, pair.Disable) }))
 	})
 }
 
@@ -301,23 +334,23 @@ func bulkLabel(g coreapi.PermissionGroup, enable bool) string {
 	return locales.ClaudecfgPermDisableAllServer(g.Server)
 }
 
-func (p *Page) serversSection(c *ui.Context) {
+func (p *Page) serversSection() {
 	d := p.perm.data
-	widget.Group(c, locales.ClaudecfgMcpServers(), "", func(l *widget.List) {
+	widget.Group(locales.ClaudecfgMcpServers(), "", func(l *widget.List) {
 		if len(d.Servers) == 0 {
 			emptyRow(l, locales.ClaudecfgPermNoServers(), "")
 		}
 		for _, sv := range d.Servers {
-			ui.Column(c.Key("server-" + sv.Name)).Children(func() {
+			ui.Column().Key("server-" + sv.Name).Children(func() {
 				entry(l, sv.Name, sv.Name, toolSummary(sv.Rule, sv.State, false), behaviorLabel(sv.State.Behavior), true, func() { p.openPermServer(sv) })
 			})
 		}
 	})
 }
 
-func (p *Page) rulesSection(c *ui.Context) {
+func (p *Page) rulesSection() {
 	s := &p.perm
-	widget.Group(c, locales.ClaudecfgPermRulesCount(len(s.data.Rules)), locales.ClaudecfgPermRulesFooter(), func(l *widget.List) {
+	widget.Group(locales.ClaudecfgPermRulesCount(len(s.data.Rules)), locales.ClaudecfgPermRulesFooter(), func(l *widget.List) {
 		if len(s.data.Rules) == 0 {
 			emptyRow(l, locales.ClaudecfgPermRulesEmpty(), locales.ClaudecfgPermRulesEmptyHint())
 		}
@@ -326,22 +359,22 @@ func (p *Page) rulesSection(c *ui.Context) {
 			if r.Malformed {
 				summary = locales.ClaudecfgPermRuleMalformed(summary)
 			}
-			ui.Column(c.Key(string(r.Behavior) + "/" + r.Text)).Children(func() {
+			ui.Column().Key(string(r.Behavior) + "/" + r.Text).Children(func() {
 				item(l, r.Text, summary, func() {
-					widget.SmallButton(c, locales.CommonEdit()).Label(locales.ClaudecfgPermEditRule(r.Text)).Disabled(s.working).OnClick(func() { p.openRule(&r.Rule) })
-					widget.SmallDangerButton(c, locales.CommonDelete()).Label(locales.ClaudecfgDeleteItem(r.Text)).Disabled(s.working).OnClick(func() { s.deleting = &r.Rule })
+					widget.SmallButton(locales.CommonEdit()).Label(locales.ClaudecfgPermEditRule(r.Text)).Disabled(s.working).OnClick(viewstate.Action(func() { p.openRule(&r.Rule) }))
+					widget.SmallDangerButton(locales.CommonDelete()).Label(locales.ClaudecfgDeleteItem(r.Text)).Disabled(s.working).OnClick(viewstate.Action(func() { s.deleting, s.deleteAsk = &r.Rule, true }))
 				})
 			})
 		}
 	})
 }
 
-func (p *Page) extrasSection(c *ui.Context) {
+func (p *Page) extrasSection() {
 	s := &p.perm
 	d := s.data
-	widget.Group(c, locales.ClaudecfgPermAdvanced(), "", func(l *widget.List) {
+	widget.Group(locales.ClaudecfgPermAdvanced(), "", func(l *widget.List) {
 		bypassDisabled := d.DisableBypassPermissionsMode == "disable"
-		if l.SwitchRow("perm-disable-bypass", locales.ClaudecfgPermDisableBypass(), locales.ClaudecfgPermDisableBypassSummary(), &bypassDisabled, s.working) {
+		l.SwitchRow("perm-disable-bypass", locales.ClaudecfgPermDisableBypass(), locales.ClaudecfgPermDisableBypassSummary(), &bypassDisabled, s.working).OnChange(viewstate.Action(func() {
 			val := ""
 			if bypassDisabled {
 				val = "disable"
@@ -349,7 +382,7 @@ func (p *Page) extrasSection(c *ui.Context) {
 			p.applyPermissions(func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
 				return p.opts.Core.SetDisableBypassPermissions(ctx, pv, val)
 			}, nil)
-		}
+		}))
 		entry(l, "perm-additional-dirs", locales.ClaudecfgPermAdditionalDirs(), additionalDirsSummary(d.AdditionalDirectories), "", !s.working, func() {
 			s.dirsEdit = &dirsEdit{
 				text: strings.Join(d.AdditionalDirectories, "\n"),
@@ -453,48 +486,48 @@ func (p *Page) saveRule() {
 	})
 }
 
-func (p *Page) permDialogs(c *ui.Context) {
+func (p *Page) permDialogs() {
 	s := &p.perm
 	if e := s.edit; e != nil {
-		p.ruleDialog(c, e)
+		p.ruleDialog(e)
 		if !e.open {
 			s.edit = nil
 		}
 	}
 	if e := s.dirsEdit; e != nil {
-		p.dirsDialog(c, e)
+		p.dirsDialog(e)
 		if !e.open {
 			s.dirsEdit = nil
 		}
 	}
 	if e := s.autoModeEdit; e != nil {
-		p.autoModeDialog(c, e)
+		p.autoModeDialog(e)
 		if !e.open {
 			s.autoModeEdit = nil
 		}
 	}
 	if r := s.deleting; r != nil {
-		open := true
-		if alert(c, &open, locales.ClaudecfgPermDeleteRule(), locales.ClaudecfgPermDeleteRuleMessage(behaviorLabel(r.Behavior), r.Text),
-			widget.Destructive, locales.CommonCancel(), locales.CommonDelete()) == 1 {
-			rule := *r
-			p.applyPermissions(func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
-				return p.opts.Core.RemovePermissionRule(ctx, pv, rule)
-			}, nil)
-		}
-		if !open {
+		confirm(&s.deleteAsk, locales.ClaudecfgPermDeleteRule(), locales.ClaudecfgPermDeleteRuleMessage(behaviorLabel(r.Behavior), r.Text),
+			widget.Destructive, locales.CommonCancel(), locales.CommonDelete(), func() {
+				rule := *r
+				p.applyPermissions(func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
+					return p.opts.Core.RemovePermissionRule(ctx, pv, rule)
+				}, nil)
+			})
+
+		if !s.deleteAsk {
 			s.deleting = nil
 		}
 	}
-	p.bulkDialog(c)
+	p.bulkDialog()
 }
 
-func (p *Page) ruleDialog(c *ui.Context, e *ruleEdit) {
+func (p *Page) ruleDialog(e *ruleEdit) {
 	title := locales.ClaudecfgPermAddRule()
 	if e.original != nil {
 		title = locales.ClaudecfgPermEditRuleTitle()
 	}
-	dialog(c, &e.open, title, func() {
+	dialog(&e.open, title, func() {
 		labels := []string{}
 		selected := 0
 		for i, b := range behaviors {
@@ -503,56 +536,56 @@ func (p *Page) ruleDialog(c *ui.Context, e *ruleEdit) {
 				selected = i
 			}
 		}
-		labeled(c, locales.ClaudecfgPermList(), func() {
-			choice(c, "list", locales.ClaudecfgPermList(), labels, selected, e.saving, func(i int) { e.behavior = behaviors[i] })
+		labeled(locales.ClaudecfgPermList(), func() {
+			choice("list", locales.ClaudecfgPermList(), labels, selected, e.saving, func(i int) { e.behavior = behaviors[i] })
 		})
 		placeholder := p.harness().RuleExample
 		help := locales.ClaudecfgPermRuleHelp(placeholder)
-		widget.LineInput(c.Key("rule"), &e.text, 1).Placeholder(placeholder).Label(locales.ClaudecfgPermRule()).Disabled(e.saving).AutoFocus()
-		ui.Text(c, help).
-			FontSize(widget.SizeBodyXS).LineHeight(1.4).TextColor(widget.Of(c).Secondary)
+		widget.LineInput(&e.text, 1, placeholder).Key("rule").Label(locales.ClaudecfgPermRule()).Disabled(e.saving).AutoFocus()
+		ui.Text(help).
+			Style(mygostyle.FontSize(widget.SizeBodyXS), mygostyle.LineHeight(1.4), mygostyle.TextColor(widget.Of().Secondary))
 		if e.problem != "" {
-			problemText(c, e.problem)
+			problemText(e.problem)
 		}
 	}, func() {
-		widget.DialogButton(c, locales.CommonCancel(), widget.Plain).Disabled(e.saving).OnClick(func() { e.open = false })
+		widget.DialogButton(locales.CommonCancel(), widget.Plain).Disabled(e.saving).OnClick(viewstate.Action(func() { e.open = false }))
 		label := locales.CommonSave()
 		if e.saving {
 			label = locales.ClaudecfgPermSaving()
 		}
-		widget.DialogButton(c, label, widget.Recommend).Disabled(e.saving).OnClick(p.saveRule)
+		widget.DialogButton(label, widget.Recommend).Disabled(e.saving).OnClick(viewstate.Action(p.saveRule))
 	})
 }
 
-func (p *Page) dirsDialog(c *ui.Context, e *dirsEdit) {
-	dialog(c, &e.open, locales.ClaudecfgPermAdditionalDirs(), func() {
-		widget.FormField(c, locales.ClaudecfgPermAdditionalDirs(), locales.ClaudecfgPermAdditionalDirsHint(), "", func() {
-			area(c.Key("perm-dirs"), &e.text, 4, 10).
+func (p *Page) dirsDialog(e *dirsEdit) {
+	dialog(&e.open, locales.ClaudecfgPermAdditionalDirs(), func() {
+		widget.FormField(locales.ClaudecfgPermAdditionalDirs(), locales.ClaudecfgPermAdditionalDirsHint(), "", func() {
+			area(&e.text, 4, 10).
 				Placeholder(locales.ClaudecfgPermAdditionalDirsPlaceholder()).
 				Label(locales.ClaudecfgPermAdditionalDirs()).
 				Disabled(e.saving).
-				FillWidth()
+				Style(mygostyle.Width(mygostyle.Fill))
 		})
 		if e.problem != "" {
-			problemText(c, e.problem)
+			problemText(e.problem)
 		}
 	}, func() {
-		widget.DialogButton(c, locales.CommonCancel(), widget.Plain).Disabled(e.saving).OnClick(func() { e.open = false })
+		widget.DialogButton(locales.CommonCancel(), widget.Plain).Disabled(e.saving).OnClick(viewstate.Action(func() { e.open = false }))
 		label := locales.CommonSave()
 		if e.saving {
 			label = locales.ClaudecfgPermSaving()
 		}
-		widget.DialogButton(c, label, widget.Recommend).Disabled(e.saving).OnClick(p.saveAdditionalDirs)
+		widget.DialogButton(label, widget.Recommend).Disabled(e.saving).OnClick(viewstate.Action(p.saveAdditionalDirs))
 	})
 }
 
-func (p *Page) autoModeDialog(c *ui.Context, e *autoModeEdit) {
-	widget.WideDialog(c, &e.open, 560, func() {
-		widget.DialogTitle(c, locales.ClaudecfgPermAutoMode(), "")
-		ui.Scroll(c.Key("perm-automode-scroll")).FillWidth().MaxHeight(520).Shrink(1).Children(func() {
-			ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(func() {
-				ui.Text(c, locales.ClaudecfgPermAutoModeHint()).
-					FontSize(widget.SizeBodyXS).LineHeight(1.4).TextColor(widget.Of(c).Secondary)
+func (p *Page) autoModeDialog(e *autoModeEdit) {
+	widget.WideDialog(&e.open, 560, func() {
+		widget.DialogTitle(locales.ClaudecfgPermAutoMode(), "")
+		ui.ScrollView().Key("perm-automode-scroll").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxHeight(520), mygostyle.Shrink(1)).Children(func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, widget.DialogPadding, 8, widget.DialogPadding), mygostyle.Gap(12)).Children(func() {
+				ui.Text(locales.ClaudecfgPermAutoModeHint()).
+					Style(mygostyle.FontSize(widget.SizeBodyXS), mygostyle.LineHeight(1.4), mygostyle.TextColor(widget.Of().Secondary))
 				fields := []struct {
 					key, label string
 					val        *string
@@ -563,31 +596,29 @@ func (p *Page) autoModeDialog(c *ui.Context, e *autoModeEdit) {
 					{"am-soft-deny", locales.ClaudecfgPermAutoModeSoftDeny(), &e.softDeny},
 				}
 				for _, f := range fields {
-					widget.FormField(c, f.label, "", "", func() {
-						area(c.Key(f.key), f.val, 2, 5).
-							Label(f.label).
-							Placeholder(locales.ClaudecfgPermAutoModeLineHint()).
+					widget.FormField(f.label, "", "", func() {
+						area(f.val, 2, 5).Placeholder(locales.ClaudecfgPermAutoModeLineHint()).Label(f.label).
 							Disabled(e.saving).
-							FillWidth()
+							Style(mygostyle.Width(mygostyle.Fill))
 					})
 				}
 				if e.problem != "" {
-					problemText(c, e.problem)
+					problemText(e.problem)
 				}
 			})
 		})
-		widget.ButtonBar(c, func() {
-			widget.DialogButton(c, locales.CommonCancel(), widget.Plain).Disabled(e.saving).OnClick(func() { e.open = false })
+		widget.ButtonBar(func() {
+			widget.DialogButton(locales.CommonCancel(), widget.Plain).Disabled(e.saving).OnClick(viewstate.Action(func() { e.open = false }))
 			label := locales.CommonSave()
 			if e.saving {
 				label = locales.ClaudecfgPermSaving()
 			}
-			widget.DialogButton(c, label, widget.Recommend).Disabled(e.saving).OnClick(p.saveAutoMode)
+			widget.DialogButton(label, widget.Recommend).Disabled(e.saving).OnClick(viewstate.Action(p.saveAutoMode))
 		})
 	})
 }
 
-func (p *Page) bulkDialog(c *ui.Context) {
+func (p *Page) bulkDialog() {
 	s := &p.perm
 	r := s.bulk
 	if r == nil {
@@ -601,13 +632,14 @@ func (p *Page) bulkDialog(c *ui.Context) {
 	if !r.enable {
 		style = widget.Destructive
 	}
-	if alert(c, &r.open, locales.ClaudecfgConfirmQuestion(bulkLabel(r.group, r.enable)), r.change.Summary, style,
-		locales.CommonCancel(), verb) == 1 {
-		g, enable := r.group, r.enable
-		p.applyPermissions(func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
-			return p.opts.Core.SetPermissionGroup(ctx, pv, g, enable)
-		}, nil)
-	}
+	confirm(&r.open, locales.ClaudecfgConfirmQuestion(bulkLabel(r.group, r.enable)), r.change.Summary, style,
+		locales.CommonCancel(), verb, func() {
+			g, enable := r.group, r.enable
+			p.applyPermissions(func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
+				return p.opts.Core.SetPermissionGroup(ctx, pv, g, enable)
+			}, nil)
+		})
+
 	if !r.open {
 		s.bulk = nil
 	}
@@ -640,6 +672,7 @@ func (p *Page) loadServerTools() {
 			if tools == nil {
 				tools = []coreapi.McpTool{}
 			}
+			s.toolsRead++
 			s.tools = tools
 			p.reloadPermissions() // 算这些工具的状态
 		}
@@ -658,14 +691,14 @@ func (p *Page) serverTool(name string) (coreapi.ToolView, bool) {
 	return coreapi.ToolView{}, false
 }
 
-func (p *Page) permServerPage(c *ui.Context) {
+func (p *Page) permServerPage() {
 	s := &p.perm
 	sv := s.server
-	pageTitle(c, sv.Name, p.back, func() {
-		widget.SmallButton(c, locales.ClaudecfgMcpRefreshTools()).Disabled(s.toolsBusy || sv.OAuth).OnClick(p.loadServerTools)
+	pageTitle(sv.Name, p.back, func() {
+		widget.SmallButton(locales.ClaudecfgMcpRefreshTools()).Disabled(s.toolsBusy || sv.OAuth).OnClick(viewstate.Action(p.loadServerTools))
 	})
-	body(c, "perm-server", func() {
-		widget.Group(c, "", locales.ClaudecfgPermServerFooter(), func(l *widget.List) {
+	body("perm-server", func() {
+		widget.Group("", locales.ClaudecfgPermServerFooter(), func(l *widget.List) {
 			p.bulkButtons(l, coreapi.PermissionGroup{Server: sv.Name}, sv.Bulk)
 			p.toolRow(l, locales.ClaudecfgPermWholeServer(), sv.Rule, sv.Rule, sv.State.Behavior)
 		})
@@ -677,26 +710,25 @@ func (p *Page) permServerPage(c *ui.Context) {
 		if sv.OAuth {
 			footer = locales.ClaudecfgPermServerOAuth(sv.Rule)
 		}
-		widget.Group(c, title, footer, p.serverToolRows)
+		widget.Group(title, footer, p.serverToolRows)
 	})
-	p.permDialogs(c)
+	p.permDialogs()
 }
 
 func (p *Page) serverToolRows(l *widget.List) {
-	c := l.Context()
 	s := &p.perm
 	switch {
 	case s.toolsBusy:
 		loadingRow(l, locales.CommonConnecting())
 	case s.toolsErr != "":
-		item(l, locales.ClaudecfgToolsListFailed(), s.toolsErr, func() { widget.SmallButton(c, locales.CommonRetry()).OnClick(p.loadServerTools) })
+		item(l, locales.ClaudecfgToolsListFailed(), s.toolsErr, func() { widget.SmallButton(locales.CommonRetry()).OnClick(viewstate.Action(p.loadServerTools)) })
 	case s.tools == nil:
 		summary := locales.ClaudecfgToolsConnectHint()
 		if s.server.OAuth {
 			summary = locales.ClaudecfgToolsOAuth()
 		}
 		item(l, locales.ClaudecfgToolsList(), summary, func() {
-			widget.SmallButton(c, locales.ClaudecfgToolsListButton()).Disabled(s.server.OAuth).OnClick(p.loadServerTools)
+			widget.SmallButton(locales.ClaudecfgToolsListButton()).Disabled(s.server.OAuth).OnClick(viewstate.Action(p.loadServerTools))
 		})
 	case len(s.tools) == 0:
 		emptyRow(l, locales.ClaudecfgToolsNone(), "")

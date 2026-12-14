@@ -22,7 +22,7 @@ func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 		{ID: "s-agy", File: "/home/box/.gemini/antigravity/s-agy.pb", Title: "重构路由", Cwd: "/home/box/web", Harness: "agy", Updated: at(14)},
 		{ID: "s-cc", File: "/home/box/.claude/projects/web/s-cc.jsonl", Title: "修复测试", Cwd: "/home/box/web", Harness: "claude", Updated: at(13)},
 	}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "重构路由", "Antigravity", "修复测试", "Claude Code")
 
 	f.newChat(t)
@@ -129,7 +129,7 @@ func newAgyDeviceFixture(t *testing.T, onCall func(hubtest.Call) (json.RawMessag
 	app := newTestApp(t, h, run, post)
 	app.now = func() time.Time { return now }
 	h.Start()
-	f := &fixture{devices: d, hub: h, app: app, tt: tester.New(app.View, uitest.WindowWidth, 1900)}
+	f := &fixture{devices: d, hub: h, app: app, tt: tester.New(t, app.View, uitest.WindowWidth, 1900)}
 	x := f.withHosts(t, "box")[0]
 	return f, posts, x.ID
 }

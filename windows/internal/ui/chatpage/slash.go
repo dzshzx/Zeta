@@ -8,7 +8,9 @@ import (
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,15 +27,15 @@ type slashMenu struct {
 	// chosen 是选中第几条；dismissed 是按 Esc 收起时输入框里的字（字变了再出来）。
 	chosen    int
 	dismissed string
-	// pick 是选了命令以后输入框里的字、pickAt 是光标，下一帧建输入框时填进去；pick 为空是没有要填的。
+	// pick 是选了命令以后输入框里的字、pickAt 是光标，按键或选择候选项后写回编辑器；pick 为空是没有要填的。
 	pick   string
 	pickAt int
-	// caret 是上一帧建输入框时的光标（按字符），选中了一段时为 -1；caretText 是那时输入框里的字。
+	// caret 是最后收到输入或指针事件时的光标（按字符），选中了一段时为 -1；caretText 是那时输入框里的字。
 	caret     int
 	caretText string
 	// reveal：选中的换了，把它滚进视野。
 	reveal bool
-	// typing：上一帧光标前是「/…」（prepareForSlash 看它从不是变成是）。
+	// typing：上次收到输入时光标前是「/…」（prepareForSlash 看它从不是变成是）。
 	typing bool
 }
 
@@ -50,9 +52,7 @@ func (a *Page) suggestions(p *chatPane, text string, caret int) (chat.Slash, []c
 	return s, list
 }
 
-// caretIn 是输入框里是 text 时的光标：上一帧记下的光标加上这之后多打（或删掉）的字数。
-// 列表在输入框上面、比它先建，按键时输入框里的字也可能比绑定的草稿新（见 ui.TextKey.Text），都只拿得到上一帧的光标；
-// 打字和删字都在光标处，这样算是准的，只挪了光标时 slashInsert 再建一帧。
+// caretIn 在输入事件还没更新光标时，按新文本的字符数修正刚记录的位置。
 func (m *slashMenu) caretIn(text string) int {
 	if m.caret < 0 {
 		return -1
@@ -87,35 +87,37 @@ func (a *Page) slashKey(p *chatPane, tk ui.TextKey) bool {
 	case ui.KeyEscape:
 		m.dismissed = text
 	default:
-		// 下一帧建输入框时填进去：那时才能把光标放到最后
+		// 补全后把光标放到命令后面，继续输入参数。
 		m.pick, m.pickAt = s.Complete(text, list[m.chosen].Name)
 		m.chosen = 0
 	}
 	return true
 }
 
-func slashInsert(c *ui.Context, in ui.Element, p *chatPane) {
+func slashInsert(in *ui.TextAreaElement, p *chatPane, draft *ui.Signal[string]) {
 	m := &p.slash
-	if m.pick != "" {
-		in.ReplaceText(0, utf8.RuneCountInString(p.draft), m.pick)
-		in.SetTextSelection(m.pickAt, m.pickAt)
-		in.Focus() // 点了列表里的一条，接着在输入框里打参数
-		m.pick = ""
+	if m.pick == "" {
+		return
 	}
-	caret := -1
-	if start, end := in.TextSelection(); start == end {
-		caret = start
+	in.ReplaceText(0, utf8.RuneCountInString(draft.Peek()), m.pick)
+	in.SetTextSelection(m.pickAt, m.pickAt)
+	in.Focus()
+	m.pick = ""
+	p.draft = draft.Peek()
+	saveCaret(in, p)
+}
+
+func saveCaret(in *ui.TextAreaElement, p *chatPane) {
+	start, end := in.TextSelection()
+	p.slash.caret, p.slash.caretText = -1, p.draft
+	if start == end {
+		p.slash.caret = start
 	}
-	if m.caretIn(p.draft) != caret {
-		// 光标只挪了（方向键、点一下）：这一帧的列表是按旧的光标算的，再建一帧
-		c.Invalidate()
-	}
-	m.caret, m.caretText = caret, p.draft
 }
 
 const slashCommandHeight = 232
 
-func (a *Page) slashList(c *ui.Context, p *chatPane) {
+func (a *Page) slashList(p *chatPane) {
 	caret := p.slash.caretIn(p.draft)
 	a.prepareForSlash(p, p.draft, caret)
 	s, list := a.suggestions(p, p.draft, caret)
@@ -123,45 +125,44 @@ func (a *Page) slashList(c *ui.Context, p *chatPane) {
 		p.slash.chosen = 0
 		return
 	}
-	k := widget.Of(c)
+	k := widget.Of()
 	m := &p.slash
 	m.chosen = min(max(m.chosen, 0), len(list)-1)
 	trigger := string(s.TriggerChar())
 	innerShape := widget.ShapeComposer.Inner(10)
-	widget.Surface{Shape: innerShape}.Paint(ui.Scroll(c.Key("slash"))).FillWidth().MaxHeight(slashCommandHeight).Margin(0, 0, 4, 0).Label(locales.SlashCommands()).Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
+	widget.Surface{Shape: innerShape}.Paint(ui.ScrollView().Key("slash")).Style(style.Width(style.Fill), style.MaxHeight(slashCommandHeight), style.Margin(0, 0, 4, 0)).Label(locales.SlashCommands()).Children(func() {
+		ui.Column().Style(style.Width(style.Fill)).Children(func() {
 			for i, cmd := range list {
-				row := slashRow(c.Key("slash/"+cmd.Name), cmd, trigger, i == m.chosen)
+				row := slashRow(cmd, trigger, i == m.chosen)
 				if i == m.chosen && m.reveal {
-					row.ScrollIntoView()
+					row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 					m.reveal = false
 				}
-				row.OnClick(func() { m.pick, m.pickAt = s.Complete(p.draft, cmd.Name); m.chosen = 0 })
+				row.OnClick(viewstate.Action(func() { m.pick, m.pickAt = s.Complete(p.draft, cmd.Name); m.chosen = 0 }))
 			}
 		})
 	})
-	ui.Box(c).Height(1).Margin(0, 6, 4, 6).Background(k.Divider)
+	ui.Box().Style(style.Height(1), style.Margin(0, 6, 4, 6), style.Background(k.Divider))
 }
 
-func slashRow(c *ui.Context, cmd chat.Command, trigger string, chosen bool) ui.Element {
-	k := widget.Of(c)
+func slashRow(cmd chat.Command, trigger string, chosen bool) ui.Element {
+	k := widget.Of()
 	prefix := trigger + cmd.Name
-	row := ui.Column(c).Label(prefix).Role(ui.RoleButton).FillWidth().Padding(7, 6).Gap(1).Cursor(ui.CursorPointer)
-	var fill ui.Color
-	if chosen || row.Hovered() {
+	row := ui.Column().Label(prefix).Role(ui.RoleButton).Style(style.Width(style.Fill), style.Padding(7, 6), style.Gap(1), style.Cursor(style.CursorPointer))
+	var fill style.Color
+	if chosen {
 		fill = k.Hover
 	}
-	widget.Surface{Shape: widget.ShapeComposer.Inner(10), Fill: fill}.Paint(row)
+	widget.Surface{Shape: widget.ShapeComposer.Inner(10), Fill: fill}.PaintInteractive(row)
 	row.Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, prefix).FontSize(widget.SizeBodyM).FontWeight(widget.WeightItemTitle).TextColor(k.PrimaryText).SingleLine().Shrink(0)
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text(prefix).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.PrimaryText), style.SingleLine(true), style.NoShrink(true))
 			if cmd.ArgumentHint != "" {
-				ui.Text(c, cmd.ArgumentHint).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").
-					Shrink(1).MinWidth(0)
+				ui.Text(cmd.ArgumentHint).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 			}
 		})
 		if cmd.Description != "" {
-			ui.Text(c, cmd.Description).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
+			ui.Text(cmd.Description).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
 		}
 	})
 	return row

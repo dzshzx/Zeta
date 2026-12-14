@@ -2,6 +2,7 @@ package chatpage
 
 import (
 	"encoding/json"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"slices"
 	"testing"
 	"time"
@@ -25,6 +26,8 @@ func TestComposerUsesRelayModelIDs(t *testing.T) {
 	f.newChat(t)
 	f.push(`"models":` + uitest.ReportedModels)
 	f.click(t, "模型：Relay A")
+	// 流式回复更新上下文用量时，已经展开的模型菜单仍可选。
+	f.push(`"usage":{"fraction":0.4}`)
 	f.see(t, "Relay A", "Relay B")
 	f.notSee(t, "Opus 5.5", "Sonnet 5.5", "更多模型")
 	f.clickMenuItem(t, "Relay B")
@@ -163,7 +166,7 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 	}
 	deferPost = true
 	f.hub.Remote(f.id).AccountsFor("").Switch(coreapi.Account{Name: "other"})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	if btn := f.control(t, "模型"); !btn.Disabled {
 		t.Fatalf("切换账号中模型按钮应禁用：%+v", btn)
 	}
@@ -179,7 +182,7 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 			fn()
 		}
 	}
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	if btn := f.control(t, "模型"); btn.Disabled {
 		t.Fatalf("切换账号完成后模型按钮应恢复可点：%+v", btn)
 	}
@@ -242,7 +245,7 @@ func TestSetDefaultModelInvalidatesModelMenuCache(t *testing.T) {
 	f.see(t, "Relay A")
 
 	f.hub.SetDefaultModel(f.id, sessionproto.HarnessClaude, f.hub.Remote(f.id), "relay-b")
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "Relay B")
 }
 

@@ -11,7 +11,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -119,60 +121,66 @@ func (s *questionPromptState) replies(qs []prompt.Question) (map[string]string, 
 
 // questionCard 是 AskUserQuestion（QuestionSheet）：多题时单题聚焦配顶部步骤切换，每题选一个或几个，也可以自己写；
 // 带预览的单选题显示选中那项的预览、能写备注；支持讨论时可先不答直接回到对话聊。
-func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsState *questionPromptState) {
+func (a *Page) questionCard(p *chatPane, pr prompt.Prompt, qsState *questionPromptState) {
+	c := ui.Current()
 	f := p.formFor(pr)
-	k := widget.Of(c)
+	k := widget.Of()
 	qs := pr.Questions
 	activeIdx := qsState.activeIndex(len(qs))
-	complete := qsState.isComplete(qs)
 	activeQ := qs[activeIdx]
-	activeAnswered := qsState.answers[activeIdx].text(activeQ) != ""
-	showNext := qsState.showNext(qs)
-	answers, notes := qsState.replies(qs)
 
 	var right func()
 	maxBody := float32(540)
 	if pr.AsyncQuestion {
 		if f.minimized {
-			widget.DockTray(c, func() {
-				ui.ButtonBase(c.Key("expandQuestions")).FillWidth().AlignItems(ui.Center).Gap(10).Padding(10, 16).Cursor(ui.CursorPointer).Expanded(false).Label(locales.NotifyQuestions()).OnClick(func() { f.minimized = false }).Children(func() {
-					ui.Text(c, locales.NotifyQuestions()).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
-					ui.Text(c, activeQ.Question).Grow(1).MinWidth(0).MaxLines(1).FontSize(widget.SizeBodyM).TextColor(k.Text)
-					ui.Icon(c, widget.IconChevronUp).Size(16, 16).TextColor(k.Tertiary)
+			widget.DockTray(func() {
+				ui.ButtonBase().Key("expandQuestions").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(10, 16), style.Cursor(style.CursorPointer)).Expanded(false).Label(locales.NotifyQuestions()).OnClick(viewstate.Action(func() { f.minimized = false })).Children(func() {
+					ui.Text(locales.NotifyQuestions()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary))
+					ui.Text(activeQ.Question).Style(style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.FontSize(widget.SizeBodyM), style.TextColor(k.Text))
+					ui.Icon(widget.IconChevronUp).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary))
 				})
 			})
 			return
 		}
 		right = func() {
-			widget.FlatButtonTip(c, widget.IconChevronDown, locales.ChatCollapse(), widget.FlatMD, widget.FlatIconMD, 7).OnClick(func() { f.minimized = true })
+			widget.FlatButtonTip(widget.IconChevronDown, locales.ChatCollapse(), widget.FlatMD, widget.FlatIconMD, 7).OnClick(viewstate.Action(func() { f.minimized = true }))
 		}
-		_, height := c.Size()
+		height := c.Size().Peek().Height
 		maxBody = min(maxBody, max(84, height*0.33))
 	}
-	widget.PanelWithAction(c, locales.PromptQuestionTitle(), "", maxBody, right, func() {
+	widget.PanelWithAction(locales.PromptQuestionTitle(), "", maxBody, right, func() {
 		if len(qs) > 1 {
-			questionStepBar(c, qs, qsState)
+			questionStepBar(qs, qsState)
 		}
-		ui.Column(c.Key("question/" + strconv.Itoa(activeIdx))).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Gap(4).Padding(10, widget.DialogPadding, 6, widget.DialogPadding).Children(func() {
-				ui.Text(c, activeQ.Question).FontSize(widget.SizeBodyL).TextColor(k.Text)
+		ui.Column().Key("question/" + strconv.Itoa(activeIdx)).Style(style.Width(style.Fill)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(4), style.Padding(10, widget.DialogPadding, 6, widget.DialogPadding)).Children(func() {
+				ui.Text(activeQ.Question).Style(style.FontSize(widget.SizeBodyL), style.TextColor(k.Text))
 				if activeQ.MultiSelect {
-					widget.Tag(c, locales.PromptQuestionMultiHint(), widget.StatusNeutral).AlignSelf(ui.Start)
+					widget.Tag(locales.PromptQuestionMultiHint(), widget.StatusNeutral).Style(style.AlignSelf(style.Start))
 				}
 			})
-			questionOptions(c, activeQ, &qsState.answers[activeIdx], a.wrapLines())
+			qa := &qsState.answers[activeIdx]
+			chatBranch(func() struct {
+				chosen string
+				other  bool
+			} {
+				return struct {
+					chosen string
+					other  bool
+				}{strings.Join(qa.chosen, "\x00"), qa.otherOn}
+			}, func() { questionOptions(activeQ, qa, a.wrapLines()) })
 		})
 		if !pr.NoClarify {
-			clarify := ui.Text(c, locales.PromptQuestionClarify()).FontSize(widget.SizeBodyS).TextColor(k.PrimaryText).
-				Padding(12, widget.DialogPadding).Cursor(ui.CursorPointer).Role(ui.RoleButton)
+			clarify := ui.Text(locales.PromptQuestionClarify()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.PrimaryText), style.Padding(12, widget.DialogPadding), style.Cursor(style.CursorPointer)).Role(ui.RoleButton)
 			if !f.sending {
-				clarify.OnClick(func() {
+				clarify.OnClick(viewstate.Action(func() {
+					answers, notes := qsState.replies(qs)
 					a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyClarify, Answers: answers, Notes: notes})
-				})
+				}))
 			}
 		}
 	}, func() {
-		cardButton(c, locales.PromptQuestionSkip(), false, f.sending, func() {
+		cardButton(locales.PromptQuestionSkip(), false, f.sending, func() {
 			if pr.AsyncQuestion {
 				qsState.answers[activeIdx] = questionAnswer{skipped: true}
 				for i, q := range qs {
@@ -188,37 +196,38 @@ func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsStat
 			}
 			a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyDeny})
 		})
-		if showNext {
-			cardButton(c, locales.PromptQuestionNext(), true, f.sending || !activeAnswered, func() {
+		ui.Show(viewstate.Bind(func() bool { return qsState.showNext(qs) }), func() {
+			cardButtonWhen(locales.PromptQuestionNext(), true, func() bool { return f.sending || qsState.answers[activeIdx].text(activeQ) == "" }, func() {
 				qsState.advance(qs)
 			})
-			return
-		}
-		cardButton(c, locales.PromptQuestionSubmit(), true, f.sending || !complete, func() {
-			a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyAnswer, Answers: answers, Notes: notes})
+		}, func() {
+			cardButtonWhen(locales.PromptQuestionSubmit(), true, func() bool { return f.sending || !qsState.isComplete(qs) }, func() {
+				answers, notes := qsState.replies(qs)
+				a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyAnswer, Answers: answers, Notes: notes})
+			})
 		})
 	})
 }
 
-func questionStepBar(c *ui.Context, qs []prompt.Question, s *questionPromptState) {
-	k := widget.Of(c)
-	ui.Row(c).FillWidth().Padding(4, widget.DialogPadding, 4, widget.DialogPadding).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+func questionStepBar(qs []prompt.Question, s *questionPromptState) {
+	k := widget.Of()
+	ui.Row().Style(style.Width(style.Fill), style.Padding(4, widget.DialogPadding, 4, widget.DialogPadding), style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 			for i, q := range qs {
 				idx := i
 				label := strings.TrimSpace(q.Header)
 				if label == "" {
 					label = locales.PromptQuestionStep(idx + 1)
 				}
-				widget.FilterChip(c.Key("step/"+strconv.Itoa(idx)), label, idx == s.active).
-					OnClick(func() { s.active = idx })
+				widget.FilterChip(label, idx == s.active).Key("step/" + strconv.Itoa(idx)).
+					OnClick(viewstate.Action(func() { s.active = idx }))
 			}
 		})
-		ui.Text(c, strconv.Itoa(s.active+1)+" / "+strconv.Itoa(len(qs))).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Shrink(0)
+		ui.Text(strconv.Itoa(s.active+1)+" / "+strconv.Itoa(len(qs))).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.NoShrink(true))
 	})
 }
 
-func questionOptions(c *ui.Context, q prompt.Question, qa *questionAnswer, wrapLines bool) {
+func questionOptions(q prompt.Question, qa *questionAnswer, wrapLines bool) {
 	mark := widget.MarkRadio
 	if q.MultiSelect {
 		mark = widget.MarkCheck
@@ -230,20 +239,20 @@ func questionOptions(c *ui.Context, q prompt.Question, qa *questionAnswer, wrapL
 			badge = locales.PromptQuestionRecommended()
 		}
 		label := o.Label
-		widget.ChoiceWithBadge(c.Key("option/"+strconv.Itoa(i)), o.DisplayTitle(), o.DisplayDetail(), badge, mark, on).OnClick(func() {
+		widget.ChoiceWithBadge(o.DisplayTitle(), o.DisplayDetail(), badge, mark, on).Key("option/" + strconv.Itoa(i)).OnClick(viewstate.Action(func() {
 			qa.selectOption(q, label)
-		})
+		}))
 	}
 	otherHint := ""
 	if !qa.otherOn {
 		otherHint = locales.PromptOtherInput()
 	}
-	widget.Choice(c.Key("other"), locales.PromptOther(), otherHint, mark, qa.otherOn).OnClick(func() {
+	widget.Choice(locales.PromptOther(), otherHint, mark, qa.otherOn).Key("other").OnClick(viewstate.Action(func() {
 		qa.toggleOther(q)
-	})
+	}))
 	field := func(key string, value *string, label, hint string, lines int) {
-		ui.Box(c).FillWidth().Padding(0, widget.DialogPadding).Children(func() {
-			widget.LineInput(c.Key(key), value, lines).Placeholder(hint).Label(label)
+		ui.Box().Style(style.Width(style.Fill), style.Padding(0, widget.DialogPadding)).Children(func() {
+			widget.LineInput(value, lines, hint).Label(label)
 		})
 	}
 	if qa.otherOn {
@@ -255,7 +264,7 @@ func questionOptions(c *ui.Context, q prompt.Question, qa *questionAnswer, wrapL
 	}
 	i := slices.IndexFunc(q.Options, func(o prompt.Option) bool { return o.Label == qa.chosen[0] })
 	if i >= 0 && q.Options[i].Preview != nil {
-		detailBlock(c, *q.Options[i].Preview, wrapLines)
+		detailBlock(*q.Options[i].Preview, wrapLines)
 	}
 	if q.TakesNotes {
 		field("notes", &qa.notes, locales.PromptNotes(), locales.PromptNotesPlaceholder(), 3)
@@ -366,38 +375,41 @@ func (s *elicitPromptState) applyError(err error) bool {
 
 // elicitCard 是 MCP 服务器的表单（逐项填，核心核对，不对的原因写在那一项下面）或网址（去网页上做，点「打开网页」算同意），
 // 照手机版的 ElicitationSheet。
-func (a *Page) elicitCard(c *ui.Context, p *chatPane, pr prompt.Prompt, es *elicitPromptState) {
-	k := widget.Of(c)
+func (a *Page) elicitCard(p *chatPane, pr prompt.Prompt, es *elicitPromptState) {
+	c := ui.Current()
+	k := widget.Of()
 	f := &p.form
 	title := locales.PromptElicitForm(pr.Server)
 	if pr.URL != "" {
 		title = locales.PromptElicitUrl(pr.Server)
 	}
-	widget.Panel(c, title, pr.Message, 520, func() {
+	widget.Panel(title, pr.Message, 520, func() {
 		if pr.URL != "" {
-			ui.Text(c, pr.URL).FontSize(widget.SizeBodyS).TextColor(k.PrimaryText).Selectable().TextAlign(ui.Center).FillWidth().
-				Padding(0, widget.DialogPadding)
+			ui.Text(pr.URL).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.PrimaryText), style.TextAlign(style.Center), style.Width(style.Fill), style.Padding(0, widget.DialogPadding)).Selectable()
+
 		}
 		for _, field := range pr.Fields {
-			ui.Column(c.Key("field/" + field.Key)).FillWidth().Children(func() { elicitField(c, field, es) })
+			ui.Column().Key("field/" + field.Key).Style(style.Width(style.Fill)).Children(func() {
+				chatBranch(func() string { return strings.Join(es.values[field.Key], "\x00") }, func() { elicitField(field, es) })
+			})
 		}
 	}, func() {
-		cardButton(c, locales.PromptDecline(), false, f.sending, func() { a.elicit(p, pr, prompt.ElicitDecline, false) })
+		cardButton(locales.PromptDecline(), false, f.sending, func() { a.elicit(p, pr, prompt.ElicitDecline, false) })
 		if pr.URL != "" {
-			cardButton(c, locales.PromptOpenPage(), true, f.sending, func() {
+			cardButton(locales.PromptOpenPage(), true, f.sending, func() {
 				c.OpenURL(pr.URL)
 				a.elicit(p, pr, prompt.ElicitAccept, false)
 			})
 			return
 		}
-		cardButton(c, locales.PromptSubmit(), true, f.sending || !es.requiredFilled(pr.Fields), func() {
+		cardButtonWhen(locales.PromptSubmit(), true, func() bool { return f.sending || !es.requiredFilled(pr.Fields) }, func() {
 			a.elicit(p, pr, prompt.ElicitAccept, true)
 		})
 	})
 }
 
-func elicitField(c *ui.Context, field prompt.Field, es *elicitPromptState) {
-	k := widget.Of(c)
+func elicitField(field prompt.Field, es *elicitPromptState) {
+	k := widget.Of()
 	title := field.Title
 	if title == "" {
 		title = field.Key
@@ -409,13 +421,13 @@ func elicitField(c *ui.Context, field prompt.Field, es *elicitPromptState) {
 	switch field.Kind {
 	case prompt.FieldToggle:
 		on := len(value) > 0 && value[0] == "true"
-		widget.Choice(c.Key("toggle"), title, field.Description, widget.MarkSwitch, on).
-			OnClick(func() { es.set(field.Key, []string{strconv.FormatBool(!on)}) })
+		widget.Choice(title, field.Description, widget.MarkSwitch, on).Key("toggle").
+			OnClick(viewstate.Action(func() { es.set(field.Key, []string{strconv.FormatBool(!on)}) }))
 	case prompt.FieldSingle, prompt.FieldMulti:
-		ui.Row(c).Padding(10, widget.DialogPadding, 4, widget.DialogPadding).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, title).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
+		ui.Row().Style(style.Padding(10, widget.DialogPadding, 4, widget.DialogPadding), style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary))
 			if field.Kind == prompt.FieldMulti {
-				widget.Tag(c, locales.PromptQuestionMultiHint(), widget.StatusNeutral)
+				widget.Tag(locales.PromptQuestionMultiHint(), widget.StatusNeutral)
 			}
 		})
 		mark := widget.MarkRadio
@@ -425,32 +437,34 @@ func elicitField(c *ui.Context, field prompt.Field, es *elicitPromptState) {
 		for i, ch := range field.Choices {
 			on := slices.Contains(value, ch.Value)
 			val := ch.Value
-			widget.Choice(c.Key("choice/"+strconv.Itoa(i)), ch.Label, "", mark, on).OnClick(func() {
+			widget.Choice(ch.Label, "", mark, on).Key("choice/" + strconv.Itoa(i)).OnClick(viewstate.Action(func() {
 				es.toggleChoice(field, val)
-			})
+			}))
 		}
 		if field.Description != "" {
-			ui.Text(c, field.Description).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(0, widget.DialogPadding)
+			ui.Text(field.Description).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(0, widget.DialogPadding))
 		}
 	default:
 		text := es.textPtr(field.Key)
-		ui.Column(c).FillWidth().Gap(6).Padding(4, widget.DialogPadding, 0, widget.DialogPadding).Children(func() {
-			ui.Text(c, title).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
+		ui.Column().Style(style.Width(style.Fill), style.Gap(6), style.Padding(4, widget.DialogPadding, 0, widget.DialogPadding)).Children(func() {
+			ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary))
 			hint := field.Description
 			if hint == "" {
 				hint = title
 			}
-			input := widget.LineInput(c.Key("text"), text, 1).Placeholder(hint).Label(title)
-			if input.Changed() {
+			input := widget.LineInput(text, 1, hint).Label(title)
+			input.OnChange(viewstate.Action(func() {
 				es.clearError(field.Key)
-			}
+			}))
 		})
 	}
-	if why := es.errors[field.Key]; why != "" {
-		ui.Box(c).FillWidth().Padding(2, widget.DialogPadding, 4, widget.DialogPadding).Children(func() {
-			widget.InlineError(c, why)
-		})
-	}
+	chatBranch(func() string { return es.errors[field.Key] }, func() {
+		if why := es.errors[field.Key]; why != "" {
+			ui.Box().Style(style.Width(style.Fill), style.Padding(2, widget.DialogPadding, 4, widget.DialogPadding)).Children(func() {
+				widget.InlineError(why)
+			})
+		}
+	})
 }
 
 func (a *Page) elicit(p *chatPane, pr prompt.Prompt, action prompt.ElicitAction, includeValues bool) {

@@ -6,6 +6,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -22,7 +23,7 @@ type changeView struct {
 	added    int
 	removed  int
 	total    int
-	expanded bool
+	expanded *ui.Signal[bool]
 	diff     *editor.DiffState
 	shown    int // diff 里画了几行
 }
@@ -40,7 +41,7 @@ func (ch *Chat) changeView(s items.Step) *changeView {
 			diff = cached
 		}
 	}
-	v := &changeView{change: diff}
+	v := &changeView{change: diff, expanded: ui.NewSignal(false)}
 	v.added, v.removed, v.total = diffCounts(diff)
 	ch.changes[s.ID] = v
 	return v
@@ -62,7 +63,7 @@ func (v *changeView) limit() int {
 	switch {
 	case !v.long():
 		return v.total
-	case v.expanded:
+	case v.expanded.Get():
 		return maxShownLines
 	}
 	return previewLines
@@ -76,7 +77,7 @@ func (v *changeView) state(wrap bool) *editor.DiffState {
 	shown := takeLines(v.change.Hunks, v.limit())
 	numbered := v.change.Numbered
 	d := &editor.DiffState{
-		Font:          ui.Font{Family: widget.Mono},
+		Font:          editor.Font{Family: widget.Mono},
 		Layout:        editor.DiffUnified,
 		Indicators:    editor.DiffClassic,
 		FitContent:    true,
@@ -84,8 +85,8 @@ func (v *changeView) state(wrap bool) *editor.DiffState {
 		NoLineNumbers: !numbered,
 		LineHeight:    1.45,
 	}
-	d.RenderSeparator = func(c *ui.Context, sep ui.Element, s *editor.DiffSeparator) {
-		hunkGap(c, sep, s, numbered)
+	d.RenderSeparator = func(sep ui.Element, s *editor.DiffSeparator) {
+		hunkGap(sep, s, numbered)
 	}
 	if len(shown) == 1 && (!numbered || startsAtTop(shown[0])) {
 		// 只有一段、行号又从 1 起（或不显示行号）：直接给两边的文字，前面不用分隔条说明从哪行起
@@ -112,49 +113,49 @@ func sideText(h items.Hunk, skip items.LineKind) string {
 	return joinLines(lines)
 }
 
-func hunkGap(c *ui.Context, sep ui.Element, s *editor.DiffSeparator, numbered bool) {
-	k := widget.Of(c)
+func hunkGap(sep ui.Element, s *editor.DiffSeparator, numbered bool) {
+	k := widget.Of()
 	text := "⋯"
 	if n := hunkStart(s.Header); numbered && n > 0 {
 		text = locales.ChatHunkLine(n)
 	}
-	sep.Padding(4, 8).Children(func() {
-		widget.Surface{Shape: widget.ShapeCompact, Fill: k.Tint}.Paint(ui.Row(c)).Grow(1).AlignSelf(ui.Stretch).AlignItems(ui.Center).Padding(0, 10).Children(func() {
-			ui.Text(c, text).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+	sep.Style(style.Padding(4, 8)).Children(func() {
+		widget.Surface{Shape: widget.ShapeCompact, Fill: k.Tint}.Paint(ui.Row()).Style(style.Grow(1), style.AlignSelf(style.Stretch), style.Align(style.Center), style.Padding(0, 10)).Children(func() {
+			ui.Text(text).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
 		})
 	})
 }
 
-func (ch *Chat) editStepRow(c *ui.Context, s items.Step, v *changeView) {
+func (ch *Chat) editStepRow(s items.Step, v *changeView) {
+	c := ui.Current()
 	look := lookOf(s, c.Locale())
-	p := ui.CollapsibleBase(c, ch.editOpen(s.ID))
-	if p.Trigger.Changed() {
-		ch.list.HoldPlace()
-	}
+	open := ch.editOpen(s.ID)
+	p := ui.CollapsibleBase(open)
+	p.Trigger.OnChange(ch.list.HoldPlace)
 	path := s.Path
-	trigger := widget.Surface{Shape: widget.ShapeControl}.Paint(p.Trigger).FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	trigger := widget.Surface{Shape: widget.ShapeControl}.Paint(p.Trigger).Style(style.Width(style.Fill), style.MinHeight(34), style.Gap(10), style.Align(style.Center), style.Cursor(style.CursorPointer))
 	if path != "" {
-		trigger.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, path) })
+		trigger.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, path) })
 	}
 	trigger.Children(func() {
-		stepLeadIcon(c, look.icon, s.Running() && !ch.WaitingPrompt)
-		ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Children(func() {
-			stepTitleText(c, look.title)
-			changeCounts(c, v)
+		stepLeadIcon(look.icon, s.Running() && !ch.WaitingPrompt)
+		ui.Row().Style(style.Grow(1), style.Gap(8), style.Align(style.Center)).Children(func() {
+			stepTitleText(look.title)
+			changeCounts(v)
 		})
-		ch.statusMark(c, s)
-		widget.FoldChevronProgress(c, p.Progress(), 16)
+		ch.statusMark(s)
+		widget.FoldChevron(open.Get, 16)
 	})
 	ch.recordRunningStep(s, trigger)
-	panel := p.Panel(func() { ch.changeCard(c, s, v, false) })
-	if panel.Valid() {
-		panel.FillWidth().Padding(0, 0, 8, 25)
-	}
+	p.Panel(func(panel ui.Element) {
+		panel.Style(style.Width(style.Fill), style.Padding(0, 0, 8, 25))
+		ch.changeCard(s, v, false)
+	})
 }
 
-func (ch *Chat) editOpen(id string) *bool { return ch.flag("edit:"+id, false) }
+func (ch *Chat) editOpen(id string) *ui.Signal[bool] { return ch.flag("edit:"+id, false) }
 
-func (ch *Chat) collapsedChanges(c *ui.Context, steps []items.Step, groupOpen *bool) {
+func (ch *Chat) collapsedChanges(steps []items.Step, groupOpen *ui.Signal[bool]) {
 	var shown []items.Step
 	count := 0
 	for _, s := range steps {
@@ -169,150 +170,143 @@ func (ch *Chat) collapsedChanges(c *ui.Context, steps []items.Step, groupOpen *b
 	if count == 0 {
 		return
 	}
-	ui.Column(c).FillWidth().Gap(8).Padding(0, 14, 10, 14).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(8), style.Padding(0, 14, 10, 14)).Children(func() {
 		for _, s := range shown {
-			ui.Column(c.Key(s.ID)).FillWidth().Children(func() {
-				ch.changeCard(c, s, ch.changeView(s), true)
+			ui.Column().Key(s.ID).Style(style.Width(style.Fill)).Children(func() {
+				ch.changeCard(s, ch.changeView(s), true)
 			})
 		}
 		if count > collapsedCards {
-			widget.TextButton(c, locales.ChatMoreChanges(count-collapsedCards)).AlignSelf(ui.Start).OnClick(func() {
-				*groupOpen = true
+			widget.TextButton(locales.ChatMoreChanges(count - collapsedCards)).Style(style.AlignSelf(style.Start)).OnClick(func() {
+				groupOpen.Set(true)
 				ch.list.HoldPlace()
 			})
 		}
 	})
 }
 
-func changeCounts(c *ui.Context, v *changeView) {
-	k := widget.Of(c)
-	ui.Row(c).Gap(5).Shrink(0).Children(func() {
+func changeCounts(v *changeView) {
+	k := widget.Of()
+	ui.Row().Style(style.Gap(5), style.NoShrink(true)).Children(func() {
 		if v.added > 0 || v.removed == 0 {
-			ui.Text(c, "+"+strconv.Itoa(v.added)).Font(widget.Mono).FontSize(widget.SizeBodyXS).TextColor(k.Success)
+			ui.Text("+"+strconv.Itoa(v.added)).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Success))
 		}
 		if v.removed > 0 {
-			ui.Text(c, "−"+strconv.Itoa(v.removed)).Font(widget.Mono).FontSize(widget.SizeBodyXS).TextColor(k.Error)
+			ui.Text("−"+strconv.Itoa(v.removed)).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Error))
 		}
 	})
 }
 
 // changeCard 是一处文件改动的红绿对比。header 时是工作组折叠时露出的卡片：顶上一行文件名和增删行数，点它展开或收起
 // 下面的对比，默认收成这一行；不带 header 的在时间线里，标题行已经管着收起展开。长的先只露前 previewLines 行。
-func (ch *Chat) changeCard(c *ui.Context, s items.Step, v *changeView, header bool) {
-	k := widget.Of(c)
+func (ch *Chat) changeCard(s items.Step, v *changeView, header bool) {
+	c := ui.Current()
+	k := widget.Of()
 	running := s.Status == items.ToolRunning
 	body := func(label string) {
 		loading := false
 		if v.change.Deferred && ch.LoadToolDetail != nil && s.ID != "" {
-			_, diff, pending := ch.asyncStepDetailEntry(c, s.ID, c.Locale(), running, false, true, s.DetailVer)
+			_, diff, pending := ch.asyncStepDetailEntry(s.ID, c.Locale(), running, false, true, s.DetailVer)
 			if diff != nil && !diff.Deferred {
 				v.applyDiff(diff)
 			} else {
 				loading = pending
 			}
 		}
-		if bar := filePathBar(c, v.change.Path, label); bar.Valid() {
-			bar.Padding(4, 6, 2, 10)
+		if bar := filePathBar(v.change.Path, label); bar.Valid() {
+			bar.Style(style.Padding(4, 6, 2, 10))
 		}
 		if v.change.Deferred {
 			note := locales.ChatNoChanges()
 			if loading {
 				note = locales.CommonLoading()
 			}
-			ui.Text(c, note).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(8, 10)
+			ui.Text(note).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(8, 10))
 		} else {
-			changeBody(c, v, ch.wrapLines())
+			changeBody(v, ch.wrapLines())
 		}
-		ch.stepImages(c, s.Images)
+		ch.stepImages(s.Images)
 	}
-	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Column(c)).FillWidth().Clip().Children(func() {
+	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Column()).Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(func() {
 		if !header {
-			body(diffLabel(v.change))
+			ui.Dynamic(func() { body(diffLabel(v.change)) })
 			return
 		}
-		p := ui.CollapsibleBase(c, ch.editOpen(s.ID))
-		if p.Trigger.Changed() {
-			ch.list.HoldPlace()
-		}
-		changeHeader(c, p.Trigger, v, p.Progress())
-		panel := p.Panel(func() {
-			ui.Box(c).FillWidth().Height(1).Background(k.Divider)
-			body("")
+		open := ch.editOpen(s.ID)
+		p := ui.CollapsibleBase(open)
+		p.Trigger.OnChange(ch.list.HoldPlace)
+		changeHeader(p.Trigger, v, open)
+		p.Panel(func(panel ui.Element) {
+			panel.Style(style.Width(style.Fill))
+			ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(k.Divider))
+			ui.Dynamic(func() { body("") })
 		})
-		if panel.Valid() {
-			panel.FillWidth()
-		}
 	})
 }
 
-func changeBody(c *ui.Context, v *changeView, wrap bool) {
-	k := widget.Of(c)
+func changeBody(v *changeView, wrap bool) {
+	k := widget.Of()
 	d := v.change
 	if v.total == 0 {
 		note := locales.ChatNoChanges()
 		if d.Created {
 			note = locales.ChatEmptyFile()
 		}
-		ui.Text(c, note).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(8, 10)
+		ui.Text(note).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(8, 10))
 	} else {
 		st := v.state(wrap)
 		if st.Theme == nil || st.Theme.Background != k.NestedBlock {
-			st.Theme = widget.EditorTheme(c, k.NestedBlock)
+			st.Theme = widget.EditorTheme(k.NestedBlock)
 		}
-		editor.DiffView(c.Key("diff"), st).FillWidth()
+		editor.DiffView(st).Key("diff").Style(style.Width(style.Fill))
 	}
 	if v.long() {
-		expandToggle(c, v)
+		expandToggle(v)
 	}
 	if d.Truncated {
 		top := float32(6)
 		if v.long() {
 			top = 0
 		}
-		ui.Text(c, locales.ChatDiffClipped()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(top, 10, 7, 10)
+		ui.Text(locales.ChatDiffClipped()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(top, 10, 7, 10))
 	}
 }
 
-func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32) {
-	k := widget.Of(c)
+func changeHeader(row ui.Element, v *changeView, open *ui.Signal[bool]) {
+	k := widget.Of()
 	d := v.change
-	row.FillWidth().Gap(7).AlignItems(ui.Center).Padding(7, 10).Cursor(ui.CursorPointer).FocusRingOffset(-2).Tooltip(d.Path)
+	row.Style(style.Width(style.Fill), style.Gap(7), style.Align(style.Center), style.Padding(7, 10), style.Cursor(style.CursorPointer)).FocusRingOffset(-2).Tooltip(d.Path)
 	if d.Path != "" {
-		row.ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, d.Path) })
+		row.ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, d.Path) })
 	}
 	row.Children(func() {
-		ui.Icon(c, iconEdit).Size(14, 14).TextColor(k.Tertiary)
-		ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, baseName(d.Path)).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).SingleLine().
-				Ellipsis("…").Shrink(1)
+		ui.Icon(iconEdit).Style(style.Width(14), style.Height(14), style.TextColor(k.Tertiary))
+		ui.Row().Style(style.Grow(1), style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Text(baseName(d.Path)).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1))
 			if label := diffLabel(d); label != "" {
-				ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+				ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
 			}
 		})
-		changeCounts(c, v)
-		widget.FoldChevronProgress(c, progress, 16)
+		changeCounts(v)
+		widget.FoldChevron(open.Get, 16)
 	})
 }
 
-func expandToggle(c *ui.Context, v *changeView) {
-	k := widget.Of(c)
+func expandToggle(v *changeView) {
+	k := widget.Of()
 	text := locales.ChatShowAllChanges(v.total)
-	if v.expanded {
+	if v.expanded.Get() {
 		text = locales.ChatCollapse()
 		if hidden := v.total - v.limit(); hidden > 0 {
 			text = locales.ChatCollapseHidden(hidden)
 		}
 	}
-	progress := float32(0)
-	if v.expanded {
-		progress = 1
-	}
-	b := ui.ButtonBase(c).FillWidth().Padding(7, 10).Gap(6).AlignItems(ui.Center).Label(text).Cursor(ui.CursorPointer).FocusRingOffset(-2)
+	b := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(7, 10), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(text).FocusRingOffset(-2)
 	b.Children(func() {
-		ui.Text(c, text).FontSize(widget.SizeBodyXS).FontWeight(widget.WeightAction).TextColor(k.PrimaryText).Grow(1)
-		widget.FoldChevronProgress(c, progress, 16)
+		ui.Text(text).Style(style.FontSize(widget.SizeBodyXS), style.FontWeight(style.Weight(widget.WeightAction)), style.TextColor(k.PrimaryText), style.Grow(1))
+		widget.FoldChevron(v.expanded.Get, 16)
 	})
-	if b.Clicked() {
-		v.expanded = !v.expanded
-	}
+	b.OnClick(func() {
+		v.expanded.Set(!v.expanded.Peek())
+	})
 }

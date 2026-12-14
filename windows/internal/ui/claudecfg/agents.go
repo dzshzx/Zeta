@@ -10,8 +10,10 @@ import (
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -136,15 +138,15 @@ func (p *Page) reloadAgents() {
 	})
 }
 
-func (p *Page) agentsPage(c *ui.Context) {
+func (p *Page) agentsPage() {
 	a := &p.agents
-	pageTitle(c, locales.ClaudecfgSubagents(), p.back, func() {
-		widget.SmallPrimaryButton(c, locales.CommonNew()).Label(locales.ClaudecfgAgentNew()).OnClick(func() { p.openAgent(nil) })
+	pageTitle(locales.ClaudecfgSubagents(), p.back, func() {
+		widget.SmallPrimaryButton(locales.CommonNew()).Label(locales.ClaudecfgAgentNew()).OnClick(viewstate.Action(func() { p.openAgent(nil) }))
 	})
-	body(c, "agents", func() {
+	body("agents", func() {
 		h := p.harness()
 		footer := locales.ClaudecfgAgentsFooter(h.Files.Agents, h.Names.Short)
-		widget.Group(c, locales.ClaudecfgAgentsCount(len(a.list)), footer, func(l *widget.List) {
+		widget.Group(locales.ClaudecfgAgentsCount(len(a.list)), footer, func(l *widget.List) {
 			if a.load.render(l, locales.ClaudecfgAgentsLoadFailed(), p.reloadAgents) {
 				return
 			}
@@ -158,7 +160,7 @@ func (p *Page) agentsPage(c *ui.Context) {
 				if name == "" {
 					name = ag.File
 				}
-				ui.Column(c.Key(ag.File)).Children(func() {
+				ui.Column().Key(ag.File).Children(func() {
 					entry(l, ag.File, name, clipLine(ag.Description, 90), p.agentModel(ag.Model).Label, true, func() { p.openAgent(&ag) })
 				})
 			}
@@ -211,55 +213,64 @@ func (p *Page) leaveAgent() {
 	p.back()
 }
 
-func (p *Page) agentPage(c *ui.Context) {
+func (p *Page) agentPage() {
 	a := &p.agents
 	d := &a.draft
-	missing := d.missing()
+
 	title := locales.ClaudecfgAgentNew()
 	if a.editing != nil {
 		title = locales.ClaudecfgAgentEdit()
 	}
-	pageTitle(c, title, p.leaveAgent, func() {
+	pageTitle(title, p.leaveAgent, func() {
 		if a.editing != nil {
-			widget.SmallDangerButton(c, locales.CommonDelete()).Disabled(a.saving).OnClick(func() { a.delete = true })
+			widget.SmallDangerButton(locales.CommonDelete()).Disabled(a.saving).OnClick(viewstate.Action(func() { a.delete = true }))
 		}
 		label := locales.CommonSave()
 		if a.saving {
 			label = locales.ClaudecfgSaving()
 		}
-		widget.SmallPrimaryButton(c, label).Disabled(a.saving || missing != "").OnClick(p.saveAgent)
+		widget.SmallPrimaryButton(label).Disabled(viewstate.Bind(func() bool { return a.saving || d.missing() != "" })).OnClick(viewstate.Action(p.saveAgent))
 	})
-	body(c, "agent", func() {
-		widget.Group(c, locales.ClaudecfgName(), locales.ClaudecfgAgentNameFooter(), func(l *widget.List) {
+	body("agent", func() {
+		widget.Group(locales.ClaudecfgName(), locales.ClaudecfgAgentNameFooter(), func(l *widget.List) {
 			l.Block(func() {
-				widget.LineInput(c.Key("name"), &d.name, 1).Placeholder("code-reviewer").Label(locales.ClaudecfgName()).Disabled(a.saving)
+				widget.LineInput(&d.name, 1, "code-reviewer").Key("name").Label(locales.ClaudecfgName()).Disabled(a.saving)
 			})
 		})
-		widget.Group(c, locales.ClaudecfgAgentWhen(), locales.ClaudecfgAgentWhenFooter(), func(l *widget.List) {
+		widget.Group(locales.ClaudecfgAgentWhen(), locales.ClaudecfgAgentWhenFooter(), func(l *widget.List) {
 			l.Block(func() {
-				area(c.Key("description"), &d.description, 2, 6).Placeholder(locales.ClaudecfgAgentWhenPlaceholder()).Label(locales.ClaudecfgAgentWhen()).
-					Disabled(a.saving).FillWidth()
+				area(&d.description, 2, 6).Placeholder(locales.ClaudecfgAgentWhenPlaceholder()).Label(locales.ClaudecfgAgentWhen()).
+					Disabled(a.saving).Style(s.Width(s.Fill))
 			})
 		})
-		p.agentModelSection(c)
+		p.agentModelSection()
 		if p.harness().Caps.SubagentTools {
-			p.agentToolsSection(c)
+			p.agentToolsSection()
 		}
-		widget.Group(c, locales.ClaudecfgAgentPrompt(), locales.ClaudecfgAgentPromptFooter(), func(l *widget.List) {
+		widget.Group(locales.ClaudecfgAgentPrompt(), locales.ClaudecfgAgentPromptFooter(), func(l *widget.List) {
 			l.Block(func() {
-				area(c.Key("prompt"), &d.prompt, 8, 24).Placeholder(locales.ClaudecfgAgentPromptPlaceholder()).Label(locales.ClaudecfgAgentPrompt()).Disabled(a.saving).FillWidth()
+				area(&d.prompt, 8, 24).Placeholder(locales.ClaudecfgAgentPromptPlaceholder()).Label(locales.ClaudecfgAgentPrompt()).Disabled(a.saving).Style(s.Width(s.Fill))
 			})
 		})
 		if a.problem != "" {
-			problemText(c, a.problem).Padding(0, 32)
-		} else if missing != "" && (d.name != "" || d.description != "") {
-			muted(c, missing)
+			problemText(a.problem).Style(s.Padding(0, 32))
+		} else {
+			ui.DynamicOn(viewstate.Bind(func() string {
+				if d.name != "" || d.description != "" {
+					return d.missing()
+				}
+				return ""
+			}), func(missing string) {
+				if missing != "" {
+					muted(missing)
+				}
+			})
 		}
 		if a.editing != nil && len(a.editing.ExtraKeys) > 0 {
-			muted(c, locales.ClaudecfgAgentExtraKeys(strings.Join(a.editing.ExtraKeys, locales.ClaudecfgListSeparator())))
+			muted(locales.ClaudecfgAgentExtraKeys(strings.Join(a.editing.ExtraKeys, locales.ClaudecfgListSeparator())))
 		}
 	})
-	p.agentDialogs(c)
+	p.agentDialogs()
 }
 
 func agentDraftEqual(a, b agentDraft) bool {
@@ -302,10 +313,10 @@ func agentEfforts(levels []string) []Option {
 	return out
 }
 
-func (p *Page) agentModelSection(c *ui.Context) {
+func (p *Page) agentModelSection() {
 	d := &p.agents.draft
 	saving := p.agents.saving
-	widget.Group(c, locales.ClaudecfgAgentModel(), locales.ClaudecfgAgentModelFooter(), func(l *widget.List) {
+	widget.Group(locales.ClaudecfgAgentModel(), locales.ClaudecfgAgentModelFooter(), func(l *widget.List) {
 		current := p.agentModel(d.model)
 		agentChoice(l, "model", locales.ClaudecfgAgentModel(), p.agentModelList(), current.Value, saving, func(model string) {
 			next := p.agentModel(model)
@@ -329,11 +340,11 @@ func agentChoice(l *widget.List, key, name string, list []Option, value string, 
 	valueChoice(l, key, name, values, labels, value, disabled, set)
 }
 
-func (p *Page) agentToolsSection(c *ui.Context) {
+func (p *Page) agentToolsSection() {
 	d := &p.agents.draft
 	saving := p.agents.saving
 	footer := locales.ClaudecfgAgentToolsFooter()
-	widget.Group(c, locales.ClaudecfgTools(), footer, func(l *widget.List) {
+	widget.Group(locales.ClaudecfgTools(), footer, func(l *widget.List) {
 		l.SwitchRow("all-tools", locales.ClaudecfgAllTools(), locales.ClaudecfgAllToolsSummary(), &d.allTools, saving)
 		if d.allTools {
 			return
@@ -347,37 +358,38 @@ func (p *Page) agentToolsSection(c *ui.Context) {
 			l.CheckRow("tool-"+tool.Value, tool.Label(), tool.Value, on, onClick).Role(ui.RoleCheckBox).Checked(on)
 		}
 		item(l, locales.ClaudecfgOtherTools(), "", func() {
-			widget.Input(c.Key("others"), &d.others).Placeholder("mcp__github__create_issue, …").Label(locales.ClaudecfgOtherTools()).Disabled(saving).Width(320)
+			widget.Input(&d.others).Placeholder("mcp__github__create_issue, …").Key("others").Label(locales.ClaudecfgOtherTools()).Disabled(saving).Style(s.Width(320))
 		})
 	})
 }
 
-func (p *Page) agentDialogs(c *ui.Context) {
+func (p *Page) agentDialogs() {
 	a := &p.agents
-	if alert(c, &a.leaving, locales.ClaudecfgDiscardTitle(), "", widget.Destructive, locales.CommonCancel(), locales.ClaudecfgDiscard()) == 1 {
+	confirm(&a.leaving, locales.ClaudecfgDiscardTitle(), "", widget.Destructive, locales.CommonCancel(), locales.ClaudecfgDiscard(), func() {
 		p.back()
-	}
+	})
+
 	if a.editing == nil {
 		return
 	}
 	file, name := a.editing.File, a.editing.Name
-	if alert(c, &a.delete, locales.ClaudecfgAgentDeleteTitle(), locales.ClaudecfgAgentDeleteMessage(name), widget.Destructive,
-		locales.CommonCancel(), locales.CommonDelete()) == 1 {
-		stay := a.editScope
-		a.saving = true
-		p.async(func(ctx context.Context) func() {
-			err := p.opts.Core.DeleteAgent(ctx, file)
-			return func() {
-				if stay.Alive() {
-					a.saving = false
+	confirm(&a.delete, locales.ClaudecfgAgentDeleteTitle(), locales.ClaudecfgAgentDeleteMessage(name), widget.Destructive,
+		locales.CommonCancel(), locales.CommonDelete(), func() {
+			stay := a.editScope
+			a.saving = true
+			p.async(func(ctx context.Context) func() {
+				err := p.opts.Core.DeleteAgent(ctx, file)
+				return func() {
+					if stay.Alive() {
+						a.saving = false
+					}
+					if err != nil {
+						p.failed(locales.ClaudecfgDeleteFailed(), err)
+						return
+					}
+					p.backScope(stay)
+					p.reloadAgents()
 				}
-				if err != nil {
-					p.failed(locales.ClaudecfgDeleteFailed(), err)
-					return
-				}
-				p.backScope(stay)
-				p.reloadAgents()
-			}
+			})
 		})
-	}
 }

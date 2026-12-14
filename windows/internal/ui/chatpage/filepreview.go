@@ -22,8 +22,10 @@ import (
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -506,8 +508,8 @@ func (wp *webPreview) close() {
 	wp.chunks = nil
 }
 
-func (a *Page) webPreviewPage(c *ui.Context, p *chatPane, wp *webPreview) {
-	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
+func (a *Page) webPreviewPage(p *chatPane, wp *webPreview) {
+	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
 	wrapped := a.wrapLines()
 
 	subtitle := ""
@@ -525,124 +527,120 @@ func (a *Page) webPreviewPage(c *ui.Context, p *chatPane, wp *webPreview) {
 	if wp.path != "" || wp.raw != nil {
 		right = func() {
 			if wp.kind == previewKindHTML && wp.raw != nil {
-				prevMode := wp.mode
-				if widget.Segmented(c, "preview-mode", locales.PreviewModeLabel(), &wp.mode,
-					locales.PreviewModeRender(), locales.PreviewModeSource()) {
-					if wp.mode == 0 && prevMode != 0 && wp.sess != nil && wp.web != nil {
+				widget.Segmented("preview-mode", locales.PreviewModeLabel(), &wp.mode,
+					locales.PreviewModeRender(), locales.PreviewModeSource()).OnChange(func() {
+					if wp.mode == 0 && wp.sess != nil && wp.web != nil {
 						wp.sess.SetAllowExternal(wp.allowExt)
 					}
-				}
+				})
 				if wp.mode == 0 {
-					prevAllow := wp.allowExt
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-						ui.Text(c, locales.PreviewAllowExternal()).FontSize(widget.SizeBodyXS).
-							TextColor(widget.Of(c).Secondary).SingleLine()
-						widget.Switch(c, &wp.allowExt).Label(locales.PreviewAllowExternal())
+					ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+						ui.Text(locales.PreviewAllowExternal()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.Of().Secondary), style.SingleLine(true))
+						widget.Switch(&wp.allowExt).Label(locales.PreviewAllowExternal()).OnChange(func() {
+							if wp.sess != nil {
+								wp.sess.SetAllowExternal(wp.allowExt)
+							}
+							if wp.web != nil {
+								wp.webErr = nil
+								wp.web.ReloadIgnoringCache()
+							}
+						})
 					})
-					if wp.allowExt != prevAllow {
-						if wp.sess != nil {
-							wp.sess.SetAllowExternal(wp.allowExt)
-						}
-						if wp.web != nil {
-							wp.webErr = nil
-							wp.web.ReloadIgnoringCache()
-						}
-					}
 				} else {
 					wrapLabel := locales.ChatWrapLines()
 					if wrapped {
 						wrapLabel = locales.ChatUnwrapLines()
 					}
-					if widget.ToggleIconButton(c, widget.IconWrapText, wrapLabel, wrapped).Clicked() {
+					widget.ToggleIconButton(widget.IconWrapText, wrapLabel, wrapped).OnClick(viewstate.Action(func() {
 						wrapped = !wrapped
 						a.setWrapLines(wrapped)
-					}
-					widget.CopyIconButton(c, &wp.copiedAt, locales.ChatCopyAll(), wp.source, true)
+					}))
+					widget.CopyIconButton(&wp.copiedAt, locales.ChatCopyAll(), func() string { return wp.source }, true)
 				}
 			}
 			if wp.path != "" {
-				widget.IconButton(c, widget.IconFile, locales.ChatCopyFilePath()).Tooltip(wp.path).
-					OnClick(func() { chatview.CopyFilePath(c, wp.path) })
+				widget.IconButton(widget.IconFile, locales.ChatCopyFilePath()).Tooltip(wp.path).
+					OnClick(func() { chatview.CopyFilePath(wp.path) })
 			}
 			if wp.raw != nil {
-				widget.IconButton(c, widget.IconDownload, locales.PreviewSaveToLocal()).Disabled(wp.busy).
-					OnClick(func() { a.saveBytesToLocal(wp.name, wp.raw, &wp.busy) })
-				widget.IconButton(c, widget.IconExternal, locales.PreviewOpenDefault()).Disabled(wp.busy).
-					OnClick(func() { a.openWebPreviewDefault(wp) })
+				widget.IconButton(widget.IconDownload, locales.PreviewSaveToLocal()).Disabled(wp.busy).
+					OnClick(viewstate.Action(func() { a.saveBytesToLocal(wp.name, wp.raw, &wp.busy) }))
+				widget.IconButton(widget.IconExternal, locales.PreviewOpenDefault()).Disabled(wp.busy).
+					OnClick(viewstate.Action(func() { a.openWebPreviewDefault(wp) }))
 			}
 		}
 	}
 
-	widget.HeaderSubtitle(c, wp.name, subtitle, func() { a.back(p) }, right)
+	widget.HeaderSubtitle(wp.name, subtitle, func() { a.back(p) }, right)
 
 	switch {
 	case wp.failed != nil:
-		ui.Box(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			widget.PageMessage(c, locales.PreviewLoadFailed(formatErrText(wp.path, wp.failed)), "", locales.CommonRetry(), func() {
+		ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+			widget.PageMessage(locales.PreviewLoadFailed(formatErrText(wp.path, wp.failed)), "", locales.CommonRetry(), func() {
 				a.loadWebPreview(p, wp)
 			})
 		})
 	case wp.loading:
-		ui.Box(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			widget.LoadingCenter(c, "")
+		ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+			widget.LoadingCenter("")
 		})
 	case wp.kind == previewKindHTML && wp.mode == 1:
-		renderMonospaceChunks(c, "html-source", wp.chunks, wrapped, "")
+		renderMonospaceChunks("html-source", wp.chunks, wrapped, "")
 	case wp.webErr != nil || wp.web == nil:
-		a.webPreviewFallback(c, wp)
+		a.webPreviewFallback(wp)
 	default:
-		ui.Box(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			ui.WebView(c, wp.web.Native()).Fill()
+		ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+			ui.WebView(wp.web.Native()).Style(style.Width(style.Fill), style.Height(style.Fill))
 		})
 	}
 }
 
-func (a *Page) webPreviewFallback(c *ui.Context, wp *webPreview) {
-	k := widget.Of(c)
+func (a *Page) webPreviewFallback(wp *webPreview) {
+	k := widget.Of()
 	title := locales.PreviewWebViewUnavailableTitle()
 	detail := locales.PreviewWebViewUnavailableSummary()
 	if !wp.unavail && wp.webErr != nil {
 		title = locales.PreviewWebViewLoadFailed(clientlocales.ErrorText(wp.webErr))
 	}
-	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Center().Padding(32).Gap(16).Children(func() {
-		ui.Column(c).MaxWidth(460).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, title).FontSize(widget.SizeHeadlineXS).FontWeight(widget.WeightSectionTitle).TextColor(k.Text).TextAlign(ui.Center)
-			ui.Text(c, detail).FontSize(widget.SizeBodyS).LineHeight(1.45).TextColor(k.Secondary).TextAlign(ui.Center)
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(32), style.Gap(16)).Children(func() {
+		ui.Column().Style(style.MaxWidth(460), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text(title).Style(style.FontSize(widget.SizeHeadlineXS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.TextAlign(style.Center))
+			ui.Text(detail).Style(style.FontSize(widget.SizeBodyS), style.LineHeight(1.45), style.TextColor(k.Secondary), style.TextAlign(style.Center))
 		})
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			widget.DialogButton(c, locales.PreviewSaveToLocal(), widget.Plain).Disabled(wp.busy).
-				OnClick(func() { a.saveBytesToLocal(wp.name, wp.raw, &wp.busy) })
-			widget.PrimaryButton(c, locales.PreviewOpenDefault()).Disabled(wp.busy).
-				OnClick(func() { a.openWebPreviewDefault(wp) })
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			widget.DialogButton(locales.PreviewSaveToLocal(), widget.Plain).Disabled(wp.busy).
+				OnClick(viewstate.Action(func() { a.saveBytesToLocal(wp.name, wp.raw, &wp.busy) }))
+			widget.PrimaryButton(locales.PreviewOpenDefault()).Disabled(wp.busy).
+				OnClick(viewstate.Action(func() { a.openWebPreviewDefault(wp) }))
 		})
 	})
 }
 
-func renderMonospaceChunks(c *ui.Context, keyPrefix string, chunks []string, wrapLines bool, footer string) {
-	k := widget.Of(c)
+func renderMonospaceChunks(keyPrefix string, chunks []string, wrapLines bool, footer string) {
+	k := widget.Of()
 	renderBody := func() {
 		for i, chunk := range chunks {
-			el := ui.Text(c.Key(i), chunk).Font(widget.Mono).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text)
+			el := ui.Text(chunk).Key(i).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyS), style.LineHeight(1.5), style.TextColor(k.Text))
 			if !wrapLines {
-				el.NoWrap()
+				el.Style(style.NoWrap(true))
 			}
 		}
 		if footer != "" {
-			ui.Text(c, footer).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(12, 0, 0, 0).Unselectable()
+			ui.Text(footer).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(12, 0, 0, 0)).Unselectable()
 		}
 	}
-	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 16, 16, 16).Children(func() {
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.Padding(8, 16, 16, 16)).Children(func() {
 		var box ui.Element
 		if wrapLines {
-			box = ui.Scroll(c.Key(keyPrefix)).Grow(1).MinHeight(0).FillWidth().Selectable()
+			box = ui.ScrollView().Key(keyPrefix).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Selectable()
 		} else {
-			box = ui.ScrollBoth(c.Key(keyPrefix + "-nowrap")).Grow(1).MinHeight(0).FillWidth().Selectable()
+			box = ui.ScrollView().Style(style.Overflow(style.ScrollBoth), style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Key(keyPrefix + "-nowrap").Selectable()
 		}
 		widget.CardSurface(k).Paint(box)
 		box.Children(func() {
-			col := ui.Column(c).Padding(16, 20)
+			col := ui.Column().Style(style.Padding(16, 20))
 			if wrapLines {
-				col.FillWidth()
+				col.Style(style.Width(style.Fill))
 			}
 			col.Children(renderBody)
 		})
@@ -818,7 +816,7 @@ func (a *Page) openDownloadConfirm(p *chatPane, name, remotePath string, size in
 	})
 }
 
-func (a *Page) downloadDialog(c *ui.Context, p *chatPane) {
+func (a *Page) downloadDialog(p *chatPane) {
 	dc := p.dialog.downloadState()
 	if dc == nil {
 		return
@@ -835,50 +833,34 @@ func (a *Page) downloadDialog(c *ui.Context, p *chatPane) {
 		sizeText = attach.FormatBytes(dc.size)
 	}
 
-	confirmed := false
-	copied := false
-	widget.Dialog(c, &open, func() {
-		widget.DialogTitle(c, title, summary)
-		widget.DialogList(c, func() {
-			downloadMetaRow(c, locales.PreviewDownloadFileName(), dc.name, true)
-			downloadMetaRow(c, locales.PreviewDownloadFilePath(), dc.path, true)
-			downloadMetaRow(c, locales.PreviewDownloadFileSize(), sizeText, false)
+	widget.Dialog(&open, func() {
+		widget.DialogTitle(title, summary)
+		widget.DialogList(func() {
+			downloadMetaRow(locales.PreviewDownloadFileName(), dc.name, true)
+			downloadMetaRow(locales.PreviewDownloadFilePath(), dc.path, true)
+			downloadMetaRow(locales.PreviewDownloadFileSize(), sizeText, false)
 		})
-		widget.ButtonBarWith(c, func() {
-			if widget.DialogButton(c, locales.ChatCopyFilePath(), widget.Plain).Clicked() {
-				copied = true
-			}
+		widget.ButtonBarWith(func() {
+			widget.DialogButton(locales.ChatCopyFilePath(), widget.Plain).OnClick(func() { chatview.CopyFilePath(dc.path) })
 		}, func() {
-			if widget.DialogButton(c, locales.CommonCancel(), widget.Plain).Clicked() {
-				open = false
-			}
-			if widget.DialogButton(c, locales.PreviewDownloadAction(), widget.Recommend).AutoFocus().Clicked() {
-				confirmed = true
-				open = false
-			}
+			widget.DialogButton(locales.CommonCancel(), widget.Plain).OnClick(viewstate.Action(p.dialog.close))
+			widget.DialogButton(locales.PreviewDownloadAction(), widget.Recommend).AutoFocus().OnClick(viewstate.Action(func() {
+				p.dialog.close()
+				a.downloadRemoteFile(p, dc.name, dc.path, dc.size)
+			}))
 		})
-	})
-
-	if copied {
-		chatview.CopyFilePath(c, dc.path)
-	}
-	if !open {
-		p.dialog.close()
-	}
-	if confirmed {
-		a.downloadRemoteFile(p, dc.name, dc.path, dc.size)
-	}
+	}, p.dialog.close)
 }
 
-func downloadMetaRow(c *ui.Context, label, value string, divider bool) {
-	k := widget.Of(c)
-	row := ui.Row(c).FillWidth().Padding(10, 14).Gap(12).AlignItems(ui.Start)
+func downloadMetaRow(label, value string, divider bool) {
+	k := widget.Of()
+	row := ui.Row().Style(style.Width(style.Fill), style.Padding(10, 14), style.Gap(12), style.Align(style.Start))
 	if divider {
-		row.BorderWidth(0, 0, 1, 0).BorderColor(k.Divider)
+		row.Style(style.BorderColor(k.Divider), style.BorderWidth(0, 0, 1, 0))
 	}
 	row.Children(func() {
-		ui.Text(c, label).FontSize(widget.SizeBodyS).FontWeight(widget.WeightLabel).TextColor(k.Secondary).Width(84).Shrink(0)
-		ui.Text(c, value).FontSize(widget.SizeBodyS).TextColor(k.Text).Selectable().Grow(1).MinWidth(0)
+		ui.Text(label).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightLabel)), style.TextColor(k.Secondary), style.Width(84), style.NoShrink(true))
+		ui.Text(value).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0)).Selectable()
 	})
 }
 

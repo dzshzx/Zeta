@@ -2,9 +2,9 @@ package widget
 
 import (
 	"math"
-	"sync/atomic"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,20 +16,49 @@ const (
 	SlowStepTick = 400 * time.Millisecond
 )
 
-// animationsPaused 报告窗口当前是否不可见（藏在托盘、已最小化或锁屏），由顶层应用更新。
-// animationsSlow 报告窗口当前是否可见但未聚焦，由顶层应用更新。
-var (
-	animationsPaused atomic.Bool
-	animationsSlow   atomic.Bool
-)
+// 桌面版只有一个主窗口，托盘、锁屏和焦点事件在主线程修改动画设置。
+type animationSettings struct {
+	paused, slow bool
+}
 
-// SetAnimationsPaused 设循环指示动画是否暂停排下一帧（窗口最小化、藏到托盘或锁屏时为 true）。
-// 本开关是桌面单主窗共享的进程级状态，测试里改动后须通过 t.Cleanup 复原，勿在并发测试中修改。
-func SetAnimationsPaused(paused bool) { animationsPaused.Store(paused) }
+var animations = ui.NewSignal(animationSettings{})
 
-// SetAnimationsSlow 设循环指示动画是否切到失焦低频节拍（SlowStepTick）。
-// 本开关是桌面单主窗共享的进程级状态，测试里改动后须通过 t.Cleanup 复原，勿在并发测试中修改。
-func SetAnimationsSlow(slow bool) { animationsSlow.Store(slow) }
+// 主窗口最后一次绘制循环动画时的时间与节拍。暂停期间已经预约的重绘仍可能到期，
+// 此时所有周期都按这一帧取相位，切换焦点也保持原先的画面。
+var lastAnimationFrame = struct {
+	at   time.Time
+	tick time.Duration
+}{at: time.Unix(0, 0), tick: StepTick}
+
+// SetAnimationsPaused 暂停或恢复循环指示动画的排帧。
+func SetAnimationsPaused(paused bool) {
+	a := animations.Peek()
+	if a.paused == paused {
+		return
+	}
+	a.paused = paused
+	animations.Set(a)
+}
+
+// SetAnimationsSlow 让失焦但仍可见的窗口按 SlowStepTick 更新指示器。
+func SetAnimationsSlow(slow bool) {
+	a := animations.Peek()
+	if a.slow == slow {
+		return
+	}
+	a.slow = slow
+	animations.Set(a)
+}
+
+// AnimateSteps 在窗口恢复可见或切换节拍时唤醒使用 PaintStep 的元素。
+func AnimateSteps(e ui.Element) ui.Element {
+	ui.Watch(animations.Get, func(settings, _ animationSettings) {
+		if !settings.paused {
+			e.Repaint()
+		}
+	})
+	return e
+}
 
 // Step 把一段周期 period 的循环动画分成 steps 步（同手机版 rememberIndicatorClock 的分步）：now 这一刻在第几步时的相位
 // （0 到 1，取这一步的起点），和离下一步还有多久。按墙上时钟分步，所有以同一节拍为步长的动画落在同一帧。
@@ -45,13 +74,17 @@ func Step(now time.Time, period time.Duration, steps int) (phase float32, next t
 
 // PaintStep 返回绘制层循环动画在当前时刻的相位（一圈 steps 步、按 StepTick 或失焦时的 SlowStepTick 对齐），并在窗口可见时预约下一帧重画。
 func PaintStep(p *ui.Painter, steps int) float32 {
-	tick := StepTick
-	if animationsSlow.Load() {
-		tick = SlowStepTick
+	settings := animations.Peek()
+	if !settings.paused {
+		lastAnimationFrame.at = p.Now()
+		lastAnimationFrame.tick = StepTick
+		if settings.slow {
+			lastAnimationFrame.tick = SlowStepTick
+		}
 	}
-	phase, next := Step(p.Now(), time.Duration(steps)*tick, steps)
-	if !animationsPaused.Load() {
-		p.After(next)
+	phase, next := Step(lastAnimationFrame.at, time.Duration(steps)*lastAnimationFrame.tick, steps)
+	if !settings.paused {
+		p.RepaintAfter(next)
 	}
 	return phase
 }
@@ -78,14 +111,16 @@ var spinnerSpokes = func() (dirs [spinnerSpokeCount][2]float32) {
 // Spinner 画 12 辐条转圈指示器（外观与无障碍不定进度契约同 mygo 的 ui.Spinner，颜色固定取 Theme.TextMuted、
 // 不响应链式 .TextColor），按 StepTick（10 FPS）对齐墙上时钟分步重画，与侧栏和聊天里的其余指示器合并在同一帧，
 // 且在窗口不可见时暂停重画。
-func Spinner(c *ui.Context) ui.Element {
-	return SpinnerColored(c, c.Theme().TextMuted)
+func Spinner() ui.Element {
+	return SpinnerColored(ui.Current().Theme().TextMuted)
 }
 
 // SpinnerColored 画指定颜色的 12 辐条转圈指示器，与 Spinner 共用同一墙上时钟节拍与窗口暂停开关。
-func SpinnerColored(c *ui.Context, color ui.Color) ui.Element {
+func SpinnerColored(color s.Color) ui.Element {
+	c := ui.Current()
 	size := c.Theme().FontSize * 1.25
-	return ui.Box(c).Size(size, size).Shrink(0).Role(ui.RoleProgress).Range(0, 1, -1).Draw(func(p *ui.Painter, r ui.Rect) {
+	el := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Role(ui.RoleProgress).Range(0, 1, -1)
+	return AnimateSteps(el).Draw(func(p *ui.Painter, r ui.Rect) {
 		const spokes = spinnerSpokeCount
 		lead := int(math.Round(float64(PaintStep(p, spokes)*spokes))) % spokes
 		cx, cy := r.X+r.W/2, r.Y+r.H/2

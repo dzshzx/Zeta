@@ -5,16 +5,18 @@ import (
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestSurfaceNoTileSeamOnFractionalOffset(t *testing.T) {
-	tt := tester.NewWith(func(c *ui.Context) {
+	tt := tester.NewWith(t, func() {
+		c := ui.Current()
 		c.SetTheme(widget.Theme(true))
-		k := widget.Of(c)
+		k := widget.Of()
 		// 高度 4200 超过 mygo 单张掩码上限（4095），强制切瓦片绘制；左边距 395.5 对齐 1280 宽预览里的大卡片起点。
-		ui.Column(c).Fill().Background(k.Window).Children(func() {
-			widget.CardSurface(k).Paint(ui.Box(c)).Margin(20, 0, 0, 395.5).Width(770).Height(4200)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Window)).Children(func() {
+			widget.CardSurface(k).Paint(ui.Box()).Style(s.Margin(20, 0, 0, 395.5), s.Width(770), s.Height(4200))
 		})
 	}, 1280, 600, ui.TesterOptions{Dark: true})
 	tt.Frame()
@@ -32,14 +34,15 @@ func TestSurfaceNoTileSeamOnFractionalOffset(t *testing.T) {
 func TestSurfaceBlurPosition(t *testing.T) {
 	widget.SetTranslucent(true)
 	t.Cleanup(func() { widget.SetTranslucent(true) })
-	tt := tester.NewWith(func(c *ui.Context) {
+	tt := tester.NewWith(t, func() {
+		c := ui.Current()
 		c.SetTheme(widget.Theme(true))
-		k := widget.Of(c)
-		ui.Box(c).Fill().Background(k.Window).Children(func() {
+		k := widget.Of()
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Window)).Children(func() {
 			// 在右侧放一块红色色块，并在其上方叠一块带毛玻璃的面板
-			ui.Box(c).Absolute().Left(200).Top(160).Width(120).Height(120).Background(ui.RGB(240, 40, 40))
+			ui.Box().Style(s.Position(s.Absolute), s.Left(200), s.Top(160), s.Width(120), s.Height(120), s.Background(s.RGB(240, 40, 40)))
 			widget.Surface{Shape: widget.ShapeCard, Fill: k.Card.Alpha(0.5), Blur: 16}.
-				Paint(ui.Box(c)).Absolute().Left(180).Top(140).Width(160).Height(160)
+				Paint(ui.Box()).Style(s.Position(s.Absolute), s.Left(180), s.Top(140), s.Width(160), s.Height(160))
 		})
 	}, 400, 400, ui.TesterOptions{Dark: true})
 	tt.Frame()
@@ -51,6 +54,10 @@ func TestSurfaceBlurPosition(t *testing.T) {
 	}
 	if outside.R > 30 || outside.G > 30 || outside.B > 30 {
 		t.Fatalf("毛玻璃面板外的背景 (40,40) 颜色 %v 异常", outside)
+	}
+	tester.Update(tt, func() { widget.SetTranslucent(false) })
+	if pixel, want := tt.Image().RGBAAt(260, 220), widget.For(true).Card; pixel.R != want.R || pixel.G != want.G || pixel.B != want.B {
+		t.Fatalf("关闭半透明后，面板中心仍透出背景，得到 %v，期望 %v", pixel, want)
 	}
 }
 
@@ -65,7 +72,7 @@ func TestShapeInnerAndSegment(t *testing.T) {
 		t.Fatalf("Inner 过度内缩时未夹零：%v", got)
 	}
 
-	base := widget.Surface{Shape: widget.ShapeCard, Fill: ui.RGB(255, 255, 255), Edge: ui.RGB(200, 200, 200)}
+	base := widget.Surface{Shape: widget.ShapeCard, Fill: s.RGB(255, 255, 255), Edge: s.RGB(200, 200, 200)}
 	if got := base.Segment(true, true); got.OpenTop || got.OpenBottom || got.Shape != widget.ShapeCard {
 		t.Fatalf("单段 Segment(true, true) 异常：%+v", got)
 	}

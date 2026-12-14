@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,23 +25,23 @@ func ButtonHeight(h float32) ButtonOption {
 }
 
 // PrimaryButton 是大号主按钮（对话框、确认卡的推荐操作）。
-func PrimaryButton(c *ui.Context, label string, opts ...ButtonOption) ui.Element {
-	return button(c, label, kindPrimary, true, opts...)
+func PrimaryButton(label string, opts ...ButtonOption) ui.Element {
+	return button(label, kindPrimary, true, opts...)
 }
 
 // SmallPrimaryButton 是小号主按钮（行里的「添加」「保存」这类）。
-func SmallPrimaryButton(c *ui.Context, label string, opts ...ButtonOption) ui.Element {
-	return button(c, label, kindPrimary, false, opts...)
+func SmallPrimaryButton(label string, opts ...ButtonOption) ui.Element {
+	return button(label, kindPrimary, false, opts...)
 }
 
 // SmallButton 是小号次按钮。
-func SmallButton(c *ui.Context, label string, opts ...ButtonOption) ui.Element {
-	return button(c, label, kindPlain, false, opts...)
+func SmallButton(label string, opts ...ButtonOption) ui.Element {
+	return button(label, kindPlain, false, opts...)
 }
 
 // SmallDangerButton 是小号的危险操作按钮：红字细边。
-func SmallDangerButton(c *ui.Context, label string, opts ...ButtonOption) ui.Element {
-	return button(c, label, kindDanger, false, opts...)
+func SmallDangerButton(label string, opts ...ButtonOption) ui.Element {
+	return button(label, kindDanger, false, opts...)
 }
 
 type buttonKind int
@@ -52,18 +54,18 @@ const (
 )
 
 // DialogButton 是对话框底下的按钮：Recommend 是主按钮，Destructive 是红底白字，Plain 是细边的次按钮。
-func DialogButton(c *ui.Context, label string, style Style) ui.Element {
+func DialogButton(label string, style Style) ui.Element {
 	switch style {
 	case Recommend:
-		return button(c, label, kindPrimary, true)
+		return button(label, kindPrimary, true)
 	case Destructive:
-		return button(c, label, kindDialogDanger, true)
+		return button(label, kindDialogDanger, true)
 	}
-	return button(c, label, kindPlain, true)
+	return button(label, kindPlain, true)
 }
 
-func button(c *ui.Context, label string, kind buttonKind, large bool, opts ...ButtonOption) ui.Element {
-	k := Of(c)
+func button(label string, kind buttonKind, large bool, opts ...ButtonOption) ui.Element {
+	k := Of()
 	var cfg buttonConfig
 	for _, opt := range opts {
 		if opt != nil {
@@ -72,54 +74,50 @@ func button(c *ui.Context, label string, kind buttonKind, large bool, opts ...Bu
 	}
 	// 不能点时 mygo 在画的时候把整个按钮调到一半不透明（disabled 透明度 0.5）：调用方往往是建好按钮以后才设
 	// Disabled，这里建按钮时还看不出来
-	b := ui.ButtonBase(c).Label(label).Radius(RadiusPill).Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0)
+	b := ui.ButtonBase().Label(label).Style(s.Radius(RadiusPill), s.Justify(s.Center), s.Align(s.Center), s.Cursor(s.CursorPointer), s.NoShrink(true))
 	size := float32(SizeBodyS)
 	if large {
 		minH := ControlMD
 		if cfg.minHeight > 0 {
 			minH = cfg.minHeight
 		}
-		b.MinWidth(72).MinHeight(minH).Padding(0, 16)
+		b.Style(s.MinWidth(72), s.MinHeight(minH), s.Padding(0, 16))
 		size = SizeBodyM
 	} else {
 		minH := ControlSM
 		if cfg.minHeight > 0 {
 			minH = cfg.minHeight
 		}
-		b.MinWidth(48).MinHeight(minH).Padding(0, 12)
+		b.Style(s.MinWidth(48), s.MinHeight(minH), s.Padding(0, 12))
 	}
 	// 照 ChatGPT：主按钮实心（浅色黑底、深色白底），危险操作红底白字，别的透明底、一圈细边（危险的小按钮是红字细边）
 	fill, text, edge := k.Button, k.Text, k.Divider
 	mixTarget := k.Text
 	switch {
 	case kind == kindPrimary:
-		fill, text, edge = k.Primary, k.OnPrimary, ui.Color{}
+		fill, text, edge = k.Primary, k.OnPrimary, s.Color{}
 		mixTarget = k.OnPrimary
 	case kind == kindDialogDanger, kind == kindDanger && large:
-		fill, text, edge = k.DangerFill, k.OnDanger, ui.Color{}
+		fill, text, edge = k.DangerFill, k.OnDanger, s.Color{}
 		mixTarget = k.Mask
 	case kind == kindDanger:
 		text = k.Error
 	}
-	if !b.IsDisabled() {
-		switch {
-		case b.Pressed():
-			fill = fill.Mix(mixTarget, 0.14)
-		case b.Hovered():
-			fill = fill.Mix(mixTarget, 0.08)
-		}
-	}
-	b.Background(fill)
+	b.Style(buttonFeedback(fill, fill.Mix(mixTarget, 0.08), fill.Mix(mixTarget, 0.14)), s.TextColor(text))
 	if edge.A > 0 {
-		b.Border(1, edge)
+		b.Style(s.BorderWidth(1), s.BorderColor(edge))
 	}
-	b.Children(func() { ui.Text(c, label).FontSize(size).FontWeight(WeightAction).TextColor(text).SingleLine() })
+	b.Children(func() {
+		ui.Text(label).Style(s.FontSize(size), s.FontWeight(s.Weight(WeightAction)), s.SingleLine(true))
+	})
 	return b
 }
 
 // TextColor 换按钮上字的颜色（比如危险操作用 Error）：对 button 返回的元素调。
 // mygo 的文字颜色会传给子元素，这里只是写明用法。
-func TextColor(b ui.Element, color ui.Color) ui.Element { return b.TextColor(color) }
+func TextColor(b ui.Element, color s.Color) ui.Element {
+	return b.Style(s.TextColor(color))
+}
 
 // Control* 是常用交互控件的三档标准高度（DIP）：小号按钮、常规按钮/图标键、单行输入框/导航行。
 const (
@@ -130,131 +128,149 @@ const (
 
 // IconButton 是工具栏上的图标按钮（新对话、返回、侧栏开关这类）：32 的方块、8 的圆角，平时没有底色，悬停、按下时
 // 淡淡一层；图标 18、正文色。label 是读屏名字和悬停提示（有快捷键时写在提示里）。
-func IconButton(c *ui.Context, icon *ui.SVG, label string) ui.Element {
-	return iconButtonTinted(c, icon, label, false, ui.Color{}, 0)
+func IconButton(icon *ui.SVG, label string) ui.Element {
+	return iconButtonTinted(icon, label, false, s.Color{}, 0)
 }
 
 // IconButtonTip 同 IconButton，额外抬高提示气泡 extraGap DIP，避免位于卡片或底栏顶部内缩区域的提示压住边框线。
-func IconButtonTip(c *ui.Context, icon *ui.SVG, label string, extraGap float32) ui.Element {
-	return iconButtonTinted(c, icon, label, false, ui.Color{}, extraGap)
+func IconButtonTip(icon *ui.SVG, label string, extraGap float32) ui.Element {
+	return iconButtonTinted(icon, label, false, s.Color{}, extraGap)
 }
 
 // IconButtonOf 把 IconButton 的样式套在已有触发器 b（如 MenuButton 的触发器）上。
-func IconButtonOf(c *ui.Context, b ui.Element, icon *ui.SVG, label string) ui.Element {
-	return tintedIconButton(c, b, icon, label, ControlMD, RadiusControl, 18, Of(c).Text, false, ui.Color{}, 0)
+func IconButtonOf(b ui.Element, icon *ui.SVG, label string) ui.Element {
+	return tintedIconButton(b, icon, label, ControlMD, RadiusControl, 18, Of().Text, false, s.Color{}, 0)
 }
 
 // ToggleIconButton 是工具栏上的开关图标按钮（例如自动折行）：active 时图标用主题色并带浅主题色底。
-func ToggleIconButton(c *ui.Context, icon *ui.SVG, label string, active bool) ui.Element {
-	return iconButtonTinted(c, icon, label, active, Of(c).Primary, 0)
+func ToggleIconButton(icon *ui.SVG, label string, active bool) ui.Element {
+	return iconButtonTinted(icon, label, active, Of().Primary, 0)
 }
 
-// CopyButton 是小号胶囊复制按钮：点击复制 text，并在 1.5 秒内显示对勾与「已复制」反馈。
-func CopyButton(c *ui.Context, copiedAt *time.Time, label, text string, enabled bool) ui.Element {
-	return copyButton(c, copiedAt, label, func() string { return text }, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
-		return smallCopyButton(c, b, icon, shown, copied)
-	})
-}
-
-func smallCopyButton(c *ui.Context, b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
-	k := Of(c)
-	b.Label(shown).Radius(RadiusPill).MinWidth(48).MinHeight(ControlSM).Padding(0, 12).Gap(6).
-		Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
-	fill := k.Button
-	if !b.IsDisabled() {
-		b.Cursor(ui.CursorPointer)
-		switch {
-		case b.Pressed():
-			fill = fill.Mix(k.Text, 0.14)
-		case b.Hovered():
-			fill = fill.Mix(k.Text, 0.08)
-		}
-	}
-	b.Background(fill).Border(1, k.Divider)
+// CopyButton 是小号胶囊复制按钮，复制后短暂显示对勾与「已复制」。
+func CopyButton(copiedAt *time.Time, label, text string, enabled bool) ui.Element {
+	k := Of()
+	b, copied := copyFeedback(copiedAt, func() string { return text }, enabled)
+	shown := copyLabel(label, copied)
+	b.Label(shown).Style(s.Radius(RadiusPill), s.MinWidth(48), s.MinHeight(ControlSM), s.Padding(0, 12),
+		s.Gap(6), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(k.Divider),
+		buttonFeedback(k.Button, k.Button.Mix(k.Text, 0.08), k.Button.Mix(k.Text, 0.14)))
 	b.Children(func() {
-		if copied {
-			ui.Icon(c, icon).Size(14, 14).TextColor(k.Primary).Shrink(0)
-		}
-		ui.Text(c, shown).FontSize(SizeBodyS).FontWeight(WeightAction).TextColor(k.Text).SingleLine()
+		ui.Show(copied, func() {
+			ui.Icon(IconOK).Style(s.Width(14), s.Height(14), s.TextColor(k.Primary), s.NoShrink(true))
+		})
+		ui.Text(shown).Style(s.FontSize(SizeBodyS), s.FontWeight(s.Weight(WeightAction)), s.TextColor(k.Text), s.SingleLine(true))
 	})
 	return b
 }
 
-// CopyIconButton 是工具栏上的复制图标按钮：点完在 1.5 秒内换成主题色对勾。
-func CopyIconButton(c *ui.Context, copiedAt *time.Time, label, text string, enabled bool) ui.Element {
-	return copyButton(c, copiedAt, label, func() string { return text }, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
-		return tintedIconButton(c, b, icon, shown, ControlMD, RadiusControl, 18, Of(c).Text, copied, Of(c).Primary, 0)
-	})
+// CopyIconButton 是工具栏上的复制图标按钮，复制后短暂换成对勾。
+func CopyIconButton(copiedAt *time.Time, label string, getText func() string, enabled bool) ui.Element {
+	return copyIconButton(copiedAt, label, getText, ControlMD, RadiusControl, 18, Of().Text, enabled)
 }
 
-// FlatCopyButton 是平的圆形复制按钮（代码块顶栏）：点完在 1.5 秒内换成主题色对勾；仅在点击时调 getText 取待复制文本。
-func FlatCopyButton(c *ui.Context, copiedAt *time.Time, label string, getText func() string, size, iconSize float32, enabled bool) ui.Element {
-	return copyButton(c, copiedAt, label, getText, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
-		k := Of(c)
-		return tintedIconButton(c, b, icon, shown, size, size/2, iconSize, k.Secondary, copied, k.Primary, 0)
+// FlatCopyButton 是圆形复制按钮，只在点击时读取要复制的文字。
+func FlatCopyButton(copiedAt *time.Time, label string, getText func() string, size, iconSize float32, enabled bool) ui.Element {
+	return copyIconButton(copiedAt, label, getText, size, size/2, iconSize, Of().Secondary, enabled)
+}
+
+func copyIconButton(copiedAt *time.Time, label string, getText func() string, size, radius, iconSize float32, ink s.Color, enabled bool) ui.Element {
+	k := Of()
+	b, copied := copyFeedback(copiedAt, getText, enabled)
+	shown := copyLabel(label, copied)
+	b.Label(shown).Tooltip(shown).Style(s.Width(size), s.Height(size), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true))
+	fill := k.Primary.Alpha(chipTint(k))
+	ui.Watch(copied.Get, func(active, _ bool) {
+		base := s.Transparent
+		if active {
+			base = fill
+		}
+		iconSurface(b, size, radius, base)
 	})
+	b.Children(func() {
+		ui.Icon(func() *ui.SVG {
+			if copied.Get() {
+				return IconOK
+			}
+			return IconCopy
+		}).Style(s.Width(iconSize), s.Height(iconSize), s.TextColor(ink), s.When(copied, s.TextColor(k.Primary)))
+	})
+	return b
 }
 
 const copiedFeedback = 1500 * time.Millisecond
 
-func copyButton(c *ui.Context, copiedAt *time.Time, label string, getText func() string, enabled bool, build func(ui.Element, *ui.SVG, string, bool) ui.Element) ui.Element {
-	var rem time.Duration
-	if !copiedAt.IsZero() {
-		rem = copiedFeedback - c.Now().Sub(*copiedAt)
+func copyLabel(label string, copied *ui.Signal[bool]) func() string {
+	return func() string {
+		if copied.Get() {
+			return locales.CommonCopied()
+		}
+		return label
 	}
-	copied := rem > 0
-	icon, shown := IconCopy, label
-	if copied {
-		icon, shown = IconOK, locales.CommonCopied()
+}
+
+func copyFeedback(copiedAt *time.Time, getText func() string, enabled bool) (ui.Element, *ui.Signal[bool]) {
+	c := ui.Current()
+	remaining := copiedFeedback - c.Now().Sub(*copiedAt)
+	copied := ui.NewSignal(remaining > 0)
+	var cancel func()
+	resetAfter := func(d time.Duration) {
+		if cancel != nil {
+			cancel()
+		}
+		cancel = c.After(d, func() { copied.Set(false) })
 	}
-	b := build(ui.ButtonBase(c).Disabled(!enabled), icon, shown, copied)
-	if b.Clicked() {
-		c.Services().WriteClipboard(getText())
+	if remaining > 0 {
+		resetAfter(remaining)
+	}
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+	})
+	b := ui.ButtonBase().Disabled(!enabled).OnClick(func() {
+		c.WriteClipboard(getText())
 		*copiedAt = c.Now()
-		rem = copiedFeedback
+		copied.Set(true)
+		resetAfter(copiedFeedback)
+	})
+	return b, copied
+}
+
+func iconButtonTinted(icon *ui.SVG, label string, active bool, tint s.Color, tipOffset float32) ui.Element {
+	return tintedIconButton(ui.ButtonBase(), icon, label, ControlMD, RadiusControl, 18, Of().Text, active, tint, tipOffset)
+}
+
+func tintedIconButton(b ui.Element, icon *ui.SVG, label string, size, radius, iconSize float32, baseInk s.Color, active bool, tint s.Color, tipOffset float32) ui.Element {
+	ink, fill := baseInk, s.Transparent
+	if active && tint.IsSet() {
+		ink, fill = tint, tint.Alpha(chipTint(Of()))
 	}
-	if rem > 0 {
-		c.After(rem)
-	}
+	b.Style(s.Width(size), s.Height(size), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Label(label)
+	Tooltip(b, label, tipOffset)
+	iconSurface(b, size, radius, fill)
+	b.Children(func() {
+		ui.Icon(icon).Style(s.Width(iconSize), s.Height(iconSize), s.TextColor(ink))
+	})
 	return b
 }
 
-func iconButtonTinted(c *ui.Context, icon *ui.SVG, label string, active bool, tint ui.Color, tipOffset float32) ui.Element {
-	return tintedIconButton(c, ui.ButtonBase(c), icon, label, ControlMD, RadiusControl, 18, Of(c).Text, active, tint, tipOffset)
+func buttonFeedback(fill, hover, press s.Color) s.Attr {
+	return s.Of(s.Cursor(s.CursorPointer), s.Background(fill), s.Hover(s.Background(hover)), s.Pressed(s.Background(press)),
+		s.Disabled(s.Cursor(s.CursorDefault), s.Background(fill)))
 }
 
-func tintedIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, size, radius, iconSize float32, baseInk ui.Color, active bool, tint ui.Color, tipOffset float32) ui.Element {
-	k := Of(c)
-	ink := baseInk
-	var fill ui.Color
-	if active && tint != (ui.Color{}) {
-		ink, fill = tint, tint.Alpha(chipTint(k))
+func iconSurface(b ui.Element, size, radius float32, fill s.Color) {
+	k := Of()
+	hover := k.Hover
+	if fill.A != 0 {
+		hover = fill.Mix(k.Text, 0.06)
 	}
-	b.Size(size, size).Justify(ui.Center).AlignItems(ui.Center).Label(label).Shrink(0)
-	Tooltip(c, b, label, tipOffset)
-	if !b.IsDisabled() {
-		b.Cursor(ui.CursorPointer)
-		switch {
-		case b.Pressed():
-			fill = k.Press
-		case b.Hovered():
-			if active && tint != (ui.Color{}) {
-				fill = fill.Mix(k.Text, 0.06)
-			} else {
-				fill = k.Hover
-			}
-		}
+	if radius < size/2 {
+		Surface{Shape: Rounded(radius), Fill: fill}.paintInteractive(b, hover)
+		return
 	}
-	if radius >= size/2 {
-		b.Radius(size / 2)
-		if fill.A > 0 {
-			b.Background(fill)
-		}
-	} else {
-		Surface{Shape: Rounded(radius), Fill: fill}.Paint(b)
-	}
-	b.Children(func() { ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(ink) })
-	return b
+	b.Style(s.Radius(size/2), buttonFeedback(fill, hover, k.Press))
 }
 
 func chipTint(k *Colors) float32 {
@@ -274,232 +290,229 @@ const (
 
 // FlatButton 是平的圆形图标按钮（消息下面的复制这类，FlatIconButton）：size 的圆，没有底色，悬停时淡淡一层；
 // 图标 icon 大小 iconSize、次要文字色。
-func FlatButton(c *ui.Context, icon *ui.SVG, label string, size, iconSize float32) ui.Element {
-	return FlatButtonOf(c, ui.ButtonBase(c), icon, label, size, iconSize)
+func FlatButton(icon *ui.SVG, label string, size, iconSize float32) ui.Element {
+	return FlatButtonOf(ui.ButtonBase(), icon, label, size, iconSize)
 }
 
 // FlatButtonTip 同 FlatButton，额外抬高提示气泡 extraGap DIP，避免位于卡片或浮条顶部时气泡压住上边框。
-func FlatButtonTip(c *ui.Context, icon *ui.SVG, label string, size, iconSize, extraGap float32) ui.Element {
-	return tintedIconButton(c, ui.ButtonBase(c), icon, label, size, size/2, iconSize, Of(c).Secondary, false, ui.Color{}, extraGap)
+func FlatButtonTip(icon *ui.SVG, label string, size, iconSize, extraGap float32) ui.Element {
+	return tintedIconButton(ui.ButtonBase(), icon, label, size, size/2, iconSize, Of().Secondary, false, s.Color{}, extraGap)
 }
 
 // FlatToggleButton 是平的圆形开关按钮（代码块顶栏折行开关）：active 时图标用主题色并带浅主题色圆底。
-func FlatToggleButton(c *ui.Context, icon *ui.SVG, label string, size, iconSize float32, active bool) ui.Element {
-	k := Of(c)
-	return tintedIconButton(c, ui.ButtonBase(c), icon, label, size, size/2, iconSize, k.Secondary, active, k.Primary, 0)
+func FlatToggleButton(icon *ui.SVG, label string, size, iconSize float32, active bool) ui.Element {
+	k := Of()
+	return tintedIconButton(ui.ButtonBase(), icon, label, size, size/2, iconSize, k.Secondary, active, k.Primary, 0)
 }
 
 // FlatButtonOf 给按钮 b（ButtonBase，或菜单的触发器）FlatButton 的样子和图标。
-func FlatButtonOf(c *ui.Context, b ui.Element, icon *ui.SVG, label string, size, iconSize float32) ui.Element {
-	return tintedIconButton(c, b, icon, label, size, size/2, iconSize, Of(c).Secondary, false, ui.Color{}, 0)
+func FlatButtonOf(b ui.Element, icon *ui.SVG, label string, size, iconSize float32) ui.Element {
+	return tintedIconButton(b, icon, label, size, size/2, iconSize, Of().Secondary, false, s.Color{}, 0)
 }
 
 // SendButton 是输入栏右下的发送键（照 ChatGPT）：36 的圆，能发时黑底白箭头（深色里白底黑箭头），不能发时浅灰底。
-func SendButton(c *ui.Context, label string, ready bool) ui.Element {
-	k := Of(c)
+func SendButton(label string, ready bool) ui.Element {
+	k := Of()
 	fill, ink := k.Primary, k.OnPrimary
 	if !ready {
 		fill = k.Quaternary
 	}
-	b := ui.ButtonBase(c).Size(36, 36).Radius(18).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).
-		Shrink(0).Disabled(!ready).DimDisabled(false)
-	if ready {
-		b.Cursor(ui.CursorPointer)
-		switch {
-		case b.Pressed():
-			fill = fill.Mix(k.OnPrimary, 0.18)
-		case b.Hovered():
-			fill = fill.Mix(k.OnPrimary, 0.12)
-		}
-	}
-	b.Background(fill)
-	b.Children(func() { ui.Icon(c, IconArrowUp).Size(18, 18).TextColor(ink) })
+	b := ui.ButtonBase().Style(s.Width(36), s.Height(36), s.Radius(18), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Label(label).Tooltip(label).
+		Disabled(!ready).DimDisabled(false)
+	b.Style(buttonFeedback(fill, fill.Mix(k.OnPrimary, 0.12), fill.Mix(k.OnPrimary, 0.18)))
+	b.Children(func() {
+		ui.Icon(IconArrowUp).Style(s.Width(18), s.Height(18), s.TextColor(ink))
+	})
 	return b
 }
 
 // StopButton 是回答中的停止键：36 的圆，主按钮色底，里面一个小方块（同 ChatGPT）。
-func StopButton(c *ui.Context, label string) ui.Element {
-	k := Of(c)
+func StopButton(label string) ui.Element {
+	k := Of()
 	fill := k.Primary
-	b := ui.ButtonBase(c).Size(36, 36).Radius(18).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).
-		Shrink(0)
-	if !b.IsDisabled() {
-		b.Cursor(ui.CursorPointer)
-		switch {
-		case b.Pressed():
-			fill = fill.Mix(k.OnPrimary, 0.18)
-		case b.Hovered():
-			fill = fill.Mix(k.OnPrimary, 0.12)
-		}
-	}
-	b.Background(fill)
-	b.Children(func() { ui.Icon(c, IconStop).Size(12, 12).TextColor(k.OnPrimary) })
+	b := ui.ButtonBase().Style(s.Width(36), s.Height(36), s.Radius(18), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Label(label).Tooltip(label)
+
+	b.Style(buttonFeedback(fill, fill.Mix(k.OnPrimary, 0.12), fill.Mix(k.OnPrimary, 0.18)))
+	b.Children(func() {
+		ui.Icon(IconStop).Style(s.Width(12), s.Height(12), s.TextColor(k.OnPrimary))
+	})
 	return b
 }
 
 // Pill 是带下拉箭头的轻量触发器（侧栏设备切换、断开页主机切换）：平时透明底、悬停淡灰，8 圆角，左内边距对齐侧栏行。
-func Pill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string) {
-	k := Of(c)
-	trigger.Label(label).Height(ControlMD).Padding(0, 10).Gap(8).AlignItems(ui.Center)
-	Surface{Shape: ShapeControl}.PaintInteractive(c, trigger)
+func Pill(trigger ui.Element, icon *ui.SVG, label string) {
+	k := Of()
+	trigger.Label(label).Style(s.Height(ControlMD), s.Padding(0, 10), s.Gap(8), s.Align(s.Center))
+	Surface{Shape: ShapeControl}.PaintInteractive(trigger)
 	trigger.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(16, 16).TextColor(k.Secondary).Shrink(0)
+			ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(k.Secondary), s.NoShrink(true))
 		}
-		ui.Text(c, label).FontSize(SizeBodyM).FontWeight(WeightAction).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).
-			MaxWidth(180)
-		ui.Icon(c, IconChevronDown).Size(14, 14).TextColor(k.Secondary).Shrink(0)
+		ui.Text(label).Style(s.FontSize(SizeBodyM), s.FontWeight(s.Weight(WeightAction)), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MaxWidth(180))
+		ui.Icon(IconChevronDown).Style(s.Width(14), s.Height(14), s.TextColor(k.Secondary), s.NoShrink(true))
 	})
 }
 
 // Switch 是开关：40×20 的轨道（Windows 开关的大小），14 的白色滑块离边 3；开着蓝色，关着灰色。
-func Switch(c *ui.Context, on *bool) ui.Element {
-	k := Of(c)
-	s := ui.SwitchBase(c, on).Size(40, 20).Radius(10).Shrink(0)
-	track := k.Track
-	if *on {
-		track = k.Primary
-	}
-	if !s.IsDisabled() {
-		s.Cursor(ui.CursorPointer)
-		switch {
-		case s.Pressed():
-			if *on {
-				track = track.Mix(k.OnPrimary, 0.18)
-			} else {
-				track = track.Mix(k.Text, 0.14)
-			}
-		case s.Hovered():
-			if *on {
-				track = track.Mix(k.OnPrimary, 0.1)
-			} else {
-				track = track.Mix(k.Text, 0.08)
-			}
+func Switch(on *bool) ui.Element {
+	k := Of()
+	value := modelSignal(on)
+	sw := ui.SwitchBase(value)
+	sw.Style(s.Width(40), s.Height(20), s.Radius(10), s.NoShrink(true), s.Dynamic(func() s.Attr {
+		if value.Get() {
+			return buttonFeedback(k.Primary, k.Primary.Mix(k.OnPrimary, 0.10), k.Primary.Mix(k.OnPrimary, 0.18))
 		}
-	}
-	s.Background(track)
-	x := s.AnimateTo("thumb", map[bool]float32{false: 3, true: 23}[*on], ui.Smooth)
-	s.Children(func() {
-		ControlShadow(ui.Box(c).Absolute().Top(3).Left(x).Size(14, 14).Radius(7).Background(k.OnPrimary), k)
+		return buttonFeedback(k.Track, k.Track.Mix(k.Text, 0.08), k.Track.Mix(k.Text, 0.14))
+	}))
+	sw.Children(func() {
+		x := ui.NewAnimated(0, ui.Smooth)
+		if value.Peek() {
+			x.Jump(20)
+		}
+		ui.Watch(value.Get, func(on, _ bool) {
+			if on {
+				x.Set(20)
+			} else {
+				x.Set(0)
+			}
+		})
+		ControlShadow(ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Left(3), ui.LivePose(ui.AnimatedPose{X: x}),
+			s.Width(14), s.Height(14), s.Radius(7), s.Background(k.OnPrimary)), k)
 	})
-	return s
+	return sw.OnChange(storeValue(value, on))
+}
+
+// modelSignal 让原生控件读取表单字段，并跟随业务代码对该字段的修改。
+func modelSignal[T comparable](field *T) *ui.Signal[T] {
+	value := ui.NewSignal(*field)
+	ui.Watch(viewstate.Bind(func() T { return *field }), func(next, _ T) { value.Set(next) })
+	return value
+}
+
+// storeValue 在用户完成编辑时先写回字段，再通知依赖它的视图。
+func storeValue[T comparable](value *ui.Signal[T], field *T) func() {
+	return func() {
+		*field = value.Peek()
+		viewstate.Refresh()
+	}
 }
 
 // Input 是一行输入框：白底（深色是卡片底）、8 的圆角、一圈细边，有焦点时边变主题色；字 14，34 高。
 // 占位、读屏名字、提交照 mygo 的写法接着调。
-func Input(c *ui.Context, value *string) ui.Element {
-	return field(c, ui.TextInputBase(c, value), 0)
+func Input(value *string) *ui.TextInputElement {
+	in := textInput(value)
+	field(in.Element, 0)
+	return in
+}
+
+func textInput(value *string) *ui.TextInputElement {
+	sig := modelSignal(value)
+	return ui.TextInputBase(sig).OnChange(storeValue(sig, value))
 }
 
 // field 给输入框 in 输入框的样子（Input、LineInput、TextArea 共用）。padY 是上下内边距：单行的传 0，
 // 由 mygo 把那一行在 ControlLG 里竖直居中，高度不随字体行高变，与同一行里 ControlLG 高的按钮对齐
 // （内边距加行高时，行距大的字体会把输入框撑高，旁边的按钮不跟着变）；多行的留出上下边距。
-func field(c *ui.Context, in ui.Element, padY float32) ui.Element {
-	k := Of(c)
-	edge := k.Divider
-	if in.Focused() {
-		edge = k.Primary
-	}
-	in.Padding(padY, 10).MinHeight(ControlLG).FontSize(SizeBodyM).PlaceholderColor(k.Tertiary).FocusRing(false)
-	return Surface{Shape: ShapeControl, Fill: k.Card, Edge: edge}.Paint(in)
+func field(in ui.Element, padY float32) {
+	k := Of()
+	in.Style(s.Padding(padY, 10), s.MinHeight(ControlLG), s.FontSize(SizeBodyM), s.PlaceholderColor(k.Tertiary)).FocusRing(false)
+	Surface{Shape: ShapeControl, Fill: k.Card, Edge: k.Divider}.PaintFocused(in, in.Focused, k.Primary)
 }
 
 // RingArc 是直径 size、线宽 2.2 的圆环：灰色的圈上，fraction（0 到 1）那么长一段是 color 色，从正上方顺时针走。
-func RingArc(c *ui.Context, size, fraction float32, color ui.Color) ui.Element {
-	k := Of(c)
-	ring := ui.Box(c).Size(size, size).Radius(size/2).Border(2.2, k.Track)
+func RingArc(size, fraction float32, color s.Color) ui.Element {
+	k := Of()
+	ring := ui.Box().Style(s.Width(size), s.Height(size), s.Radius(size/2), s.BorderWidth(2.2), s.BorderColor(k.Track))
 	if f := max(0, min(1, fraction)); f > 0 {
-		ring.BorderConicGradient(ui.ConicGradient{Stops: []ui.GradientStop{
+		ring.Style(ui.BorderGradient(ui.ConicGradient{Stops: []ui.GradientStop{
 			{Color: color, At: 0}, {Color: color, At: f}, {Color: k.Track, At: f}, {Color: k.Track, At: 1},
-		}})
+		}}))
 	}
 	return ring
 }
 
 // Dropdown 给菜单的触发器 trigger 设置成下拉框的样子（Windows 的 ComboBox）：一圈细边、6 的圆角，值 13 正文色，
 // 右边一个向下的箭头。
-func Dropdown(c *ui.Context, trigger ui.Element, value string) {
-	k := Of(c)
-	trigger.Label(value).Gap(6).AlignItems(ui.Center).Padding(0, 8, 0, 10).MinHeight(30)
-	Surface{Shape: ShapeCompact, Edge: k.Divider}.PaintInteractive(c, trigger)
+func Dropdown(trigger ui.Element, value string) {
+	k := Of()
+	trigger.Label(value).Style(s.Gap(6), s.Align(s.Center), s.Padding(0, 8, 0, 10), s.MinHeight(30))
+	Surface{Shape: ShapeCompact, Edge: k.Divider}.PaintInteractive(trigger)
 	trigger.Children(func() {
-		ui.Text(c, value).FontSize(SizeBodyS).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-		ui.Icon(c, IconChevronDown).Size(14, 14).TextColor(k.Secondary).Shrink(0)
+		ui.Text(value).Style(s.FontSize(SizeBodyS), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+		ui.Icon(IconChevronDown).Style(s.Width(14), s.Height(14), s.TextColor(k.Secondary), s.NoShrink(true))
 	})
 }
 
 // TextArea 是多行的输入框：样子同 Input，最少 minLines 行、最多 maxLines 行，多了在里面滚动。
-func TextArea(c *ui.Context, value *string, minLines, maxLines int) ui.Element {
-	return field(c, ui.TextAreaBase(c, value).Lines(minLines, maxLines), 7)
+func TextArea(value *string, minLines, maxLines int) *ui.TextAreaElement {
+	sig := modelSignal(value)
+	in := ui.TextAreaBase(sig).Lines(minLines, maxLines).OnChange(storeValue(sig, value))
+	field(in.Element, 7)
+	return in
 }
 
 // LineInput 是对话框、表单里的输入框：样子同 Input，占满一行。lines 大于 1 时是多行，最多 lines 行。
-func LineInput(c *ui.Context, value *string, lines int) ui.Element {
+func LineInput(value *string, lines int, placeholder string) ui.Element {
 	if lines > 1 {
-		return TextArea(c, value, 1, lines).FillWidth()
+		return TextArea(value, 1, lines).Placeholder(placeholder).Style(s.Width(s.Fill))
 	}
-	return Input(c, value).FillWidth()
+	return Input(value).Placeholder(placeholder).Style(s.Width(s.Fill))
 }
 
 // SearchField 是侧栏顶上的搜索框：34 高、8 的圆角，左内边距 10 DIP 与图标尺寸对齐 NavItem，左边放大镜，有字时右边是清除键。
 // label 是占位字和读屏名字。返回输入框。
-func SearchField(c *ui.Context, value *string, label string) ui.Element {
-	k := Of(c)
-	var in ui.Element
-	var edge ui.Color
-	box := ui.Row(c).Height(ControlLG).Grow(1).MinWidth(0).Padding(0, 5, 0, 10).Gap(10).AlignItems(ui.Center)
+func SearchField(value *string, label string) *ui.TextInputElement {
+	k := Of()
+	sig := modelSignal(value)
+	var in *ui.TextInputElement
+	box := ui.Row().Style(s.Height(ControlLG), s.Grow(1), s.MinWidth(0), s.Padding(0, 5, 0, 10), s.Gap(10), s.Align(s.Center))
 	box.Children(func() {
-		ui.Icon(c, IconSearch).Size(18, 18).TextColor(k.Secondary).Shrink(0)
-		in = ui.TextInputBase(c, value).Grow(1).MinWidth(0).FontSize(SizeBodyM).Placeholder(label).Label(label).
-			PlaceholderColor(k.Tertiary).TextColor(k.Text).FocusRing(false)
-		if in.Focused() {
-			edge = k.Primary
-		}
-		if *value != "" {
-			tintedIconButton(c, ui.ButtonBase(c), IconClose, locales.WidgetClear(), FlatSM, RadiusMicro, 12, k.Secondary, false, ui.Color{}, 6).
-				OnClick(func() { *value = "" })
-		}
+		ui.Icon(IconSearch).Style(s.Width(18), s.Height(18), s.TextColor(k.Secondary), s.NoShrink(true))
+		in = ui.TextInputBase(sig).Placeholder(label).OnChange(storeValue(sig, value))
+		in.Style(s.Grow(1), s.MinWidth(0), s.FontSize(SizeBodyM), s.PlaceholderColor(k.Tertiary), s.TextColor(k.Text)).
+			Label(label).FocusRing(false)
+		ui.Show(func() bool { return sig.Get() != "" }, func() {
+			tintedIconButton(ui.ButtonBase(), IconClose, locales.WidgetClear(), FlatSM, RadiusMicro, 12, k.Secondary, false, s.Color{}, 6).
+				OnClick(func() {
+					sig.Set("")
+					in.SetChanged()
+				})
+		})
 	})
-	Surface{Shape: ShapeControl, Fill: k.Chip, Edge: edge}.Paint(box)
+	Surface{Shape: ShapeControl, Fill: k.Chip}.PaintFocused(box, in.Focused, k.Primary)
 	return in
 }
 
 // Segmented 是几段里选一段的切换（预览 / 编辑这类）：淡灰的槽，选中的一段白底（深色里是浅一档的灰）带一点阴影，字 13；
 // key 是不随语言变的元素名，name 是读屏名字。
-// 返回这一帧换没换。
-func Segmented(c *ui.Context, key, name string, selected *int, labels ...string) bool {
-	k := Of(c)
-	parts := ui.SegmentedBase(c.Key(key), selected, len(labels))
-	track := Surface{Shape: ShapeControl, Fill: k.Chip}.Paint(parts.Track).Label(name).Padding(2).Gap(2).AlignItems(ui.Stretch)
+// 返回分段组，调用方在 OnChange 里读取所选索引。
+func Segmented(key, name string, selected *int, labels ...string) ui.Element {
+	k := Of()
+	value := modelSignal(selected)
+	parts := ui.SegmentedBase(value)
+	track := Surface{Shape: ShapeControl, Fill: k.Chip}.Paint(parts.Group.Key(key)).Label(name).
+		Style(s.Padding(2), s.Gap(2), s.Align(s.Stretch))
 	selectedFill := k.Card
 	if k.Dark {
 		selectedFill = k.Button
 	}
+	activeSurface := &Surface{Shape: ShapeCompact, Fill: selectedFill}
 	track.Children(func() {
 		for i, label := range labels {
-			s := parts.Segment(i).Label(label).MinHeight(ControlSM-4).Padding(0, 12).Justify(ui.Center).AlignItems(ui.Center)
-			color := k.Secondary
-			if !s.IsDisabled() {
-				s.Cursor(ui.CursorPointer)
-			}
-			var fill ui.Color
-			if i == *selected {
-				fill = selectedFill
-				ControlShadow(s, k)
-				color = k.Text
-			} else if !s.IsDisabled() && s.Hovered() {
-				color = k.Text
-			}
-			Surface{Shape: ShapeCompact, Fill: fill}.Paint(s)
-			s.Children(func() {
-				t := ui.Text(c, label).FontSize(SizeBodyS).TextColor(color).SingleLine()
-				if i == *selected {
-					t.FontWeight(WeightSelected)
+			segment := parts.Segment().Label(label).Style(s.MinHeight(ControlSM-4), s.Padding(0, 12),
+				s.Justify(s.Center), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Disabled(s.Cursor(s.CursorDefault)),
+				s.TextColor(k.Secondary), s.Hover(s.TextColor(k.Text)), s.Checked(s.TextColor(k.Text), s.FontWeight(s.Weight(WeightSelected)), controlShadow(k)))
+			segment.Children(func() { ui.Text(label).Style(s.FontSize(SizeBodyS), s.SingleLine(true)) })
+			Surface{Shape: ShapeCompact}.Paint(segment)
+			segment.MaterialFunc(func() ui.Material {
+				if value.Get() == i {
+					return activeSurface
 				}
+				return nil
 			})
 		}
 	})
-	return track.Changed()
+	return track.OnChange(storeValue(value, selected))
 }
 
 // TabItem 是下划线选项卡的一页：标签与可选角标计数（≤0 不显示）。
@@ -510,9 +523,9 @@ type TabItem struct {
 }
 
 // TabBar 画统一的下划线选项卡条（看板、多页子视图共用）：底部分隔线 + 激活项 2px 主色下划线。
-func TabBar(c *ui.Context, active int, items []TabItem, onSelect func(int)) {
-	k := Of(c)
-	ui.Row(c).FillWidth().Padding(0, 20).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(k.Divider).Shrink(0).Children(func() {
+func TabBar(active int, items []TabItem, onSelect func(int)) {
+	k := Of()
+	ui.Row().Style(s.Width(s.Fill), s.Padding(0, 20), s.Gap(4), s.BorderColor(k.Divider), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		for i, item := range items {
 			selected := i == active
 			key := item.Key
@@ -520,33 +533,26 @@ func TabBar(c *ui.Context, active int, items []TabItem, onSelect func(int)) {
 				key = item.Label
 			}
 			ink := k.Secondary
-			b := ui.ButtonBase(c.Key("tab/"+key)).Label(item.Label).Padding(10, 12).Gap(6).AlignItems(ui.Center).
-				Cursor(ui.CursorPointer).Shrink(0)
+			b := ui.ButtonBase().Key("tab/"+key).Label(item.Label).Style(s.Padding(10, 12), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer), s.NoShrink(true))
 			if selected {
 				ink = k.Text
-				b.BorderWidth(0, 0, 2, 0).BorderColor(k.Primary)
-			} else if b.Hovered() {
-				ink = k.Text
+				b.Style(s.BorderColor(k.Primary), s.BorderWidth(0, 0, 2, 0))
 			}
+			b.Style(s.TextColor(ink), s.Hover(s.TextColor(k.Text)))
 			b.Children(func() {
-				t := ui.Text(c, item.Label).FontSize(SizeBodyS).TextColor(ink).SingleLine()
+				t := ui.Text(item.Label).Style(s.FontSize(SizeBodyS), s.SingleLine(true))
 				if selected {
-					t.FontWeight(WeightSelected)
+					t.Style(s.FontWeight(s.Weight(WeightSelected)))
 				}
 				if item.Count > 0 {
-					ui.Box(c).MinWidth(18).Height(18).Padding(0, 5).Radius(RadiusPill).Background(k.Chip).
-						Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, itoa(item.Count)).FontSize(SizeBodyXS).FontFeatures("tnum").
-							TextColor(k.Secondary).SingleLine()
+					ui.Box().Style(s.MinWidth(18), s.Height(18), s.Padding(0, 5), s.Radius(RadiusPill), s.Background(k.Chip), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+						ui.Text(itoa(item.Count)).Style(s.FontSize(SizeBodyXS), s.FontFeatures("tnum"), s.TextColor(k.Secondary), s.SingleLine(true))
 					})
 				}
 			})
-			idx := i
-			b.OnClick(func() {
-				if onSelect != nil {
-					onSelect(idx)
-				}
-			})
+			if onSelect != nil {
+				b.OnClick(viewstate.Action(func() { onSelect(i) }))
+			}
 		}
 	})
 }

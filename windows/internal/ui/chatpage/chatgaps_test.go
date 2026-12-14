@@ -10,12 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func (f *chatFixture) longChat() {
@@ -40,7 +42,7 @@ func TestBackToBottom(t *testing.T) {
 	if !ok {
 		t.Fatal("没有聊天列表")
 	}
-	f.tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, -3000)
+	f.tt.Scroll(ui.Point{X: list.X + list.W/2, Y: list.Y + list.H/2}, 0, -3000)
 	f.tt.Advance(time.Second)
 	button, ok := f.tt.Find("回到底部")
 	if !ok {
@@ -161,7 +163,7 @@ func TestUsageContextSection(t *testing.T) {
 // 弹出框里上下文的进度条和输入栏的圆环按同一个规则变色：快满了红、该注意了黄、平时是主色。看条子左端填上的那一段的颜色。
 func TestUsageBarFollowsLevel(t *testing.T) {
 	k := widget.For(false)
-	for level, want := range map[usage.Level]ui.Color{usage.LevelNormal: k.Primary, usage.LevelWarning: k.Warning, usage.LevelCritical: k.Error} {
+	for level, want := range map[usage.Level]s.Color{usage.LevelNormal: k.Primary, usage.LevelWarning: k.Warning, usage.LevelCritical: k.Error} {
 		t.Run(string(level), func(t *testing.T) {
 			f := newChatFixture(t)
 			f.newChat(t)
@@ -245,7 +247,7 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 		if !ok {
 			t.Fatal("找不到对话内容列表")
 		}
-		f.tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, -3000)
+		f.tt.Scroll(ui.Point{X: list.X + list.W/2, Y: list.Y + list.H/2}, 0, -3000)
 		f.tt.Advance(time.Second)
 		f.tt.Frame()
 		f.see(t, "回到底部")
@@ -281,7 +283,7 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 		if !ok {
 			t.Fatal("找不到对话内容列表")
 		}
-		f.tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, 3000)
+		f.tt.Scroll(ui.Point{X: list.X + list.W/2, Y: list.Y + list.H/2}, 0, 3000)
 		f.tt.Advance(time.Second)
 		f.tt.Frame()
 		f.see(t, "正在执行第 2 步 · 核对公式", "定位")

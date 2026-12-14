@@ -70,7 +70,7 @@ func ClickButton(t testing.TB, tt *ui.Tester, name string, n int) {
 			continue
 		}
 		if n == 0 {
-			tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 			return
 		}
 		n--
@@ -83,7 +83,7 @@ func ClickMenuItem(t testing.TB, tt *ui.Tester, name string) {
 	t.Helper()
 	for _, a := range tt.AccessAll() {
 		if a.Name == name && (a.Role == ui.RoleMenuItem || a.Role == ui.RoleMenuItemRadio || a.Role == ui.RoleMenuItemCheckBox) {
-			tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 			tt.Frame()
 			return
 		}
@@ -92,11 +92,11 @@ func ClickMenuItem(t testing.TB, tt *ui.Tester, name string) {
 }
 
 // ClickRole 点角色是 role、名字是 name 的那个控件。
-func ClickRole(t testing.TB, tt *ui.Tester, role ui.Role, name string) {
+func ClickRole(t testing.TB, tt *ui.Tester, role ui.AccessRole, name string) {
 	t.Helper()
 	for _, a := range tt.AccessAll() {
 		if a.Role == role && a.Name == name {
-			tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 			tt.Frame()
 			return
 		}
@@ -109,7 +109,7 @@ func Press(t testing.TB, tt *ui.Tester, name string) {
 	t.Helper()
 	for _, a := range tt.AccessAll() {
 		if a.Name == name && a.Role != ui.RoleText {
-			tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 			tt.Frame()
 			return
 		}
@@ -146,8 +146,8 @@ func Menu(t testing.TB, tt *ui.Tester, row, item string) {
 	if err := tt.RightClick(row); err != nil {
 		t.Fatalf("右键 %q：%v", row, err)
 	}
-	if err := tt.ChooseMenuItem(item); err != nil {
-		t.Fatalf("菜单 %q：%v；有 %q", item, err, tt.Menu())
+	if err := ChooseMenuItem(tt, item); err != nil {
+		t.Fatalf("菜单 %q：%v；有 %q", item, err, MenuItems(tt))
 	}
 	tt.Frame()
 }
@@ -160,7 +160,7 @@ func ClickNamed(t testing.TB, tt *ui.Tester, name string, n int) {
 			continue
 		}
 		if n == 0 {
-			tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 			return
 		}
 		n--

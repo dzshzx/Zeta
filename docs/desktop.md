@@ -10,4 +10,5 @@
 ## 界面与测试判断
 
 - **快捷键对齐 ChatGPT 桌面版**：新增快捷键先核对 ChatGPT 客户端默认键（`resources/app.asar` 的 `platformDefaultKeybindings.default`），同功能保持一致，Zeta 独有功能避让其键位。小键盘 `+` 不被 mygo 识别。
-- **线程与测试**：后台 goroutine 更新状态后须经窗口 `Update` 在主线程生效；界面测试用 `windows/internal/ui/uitest/tester` 的 `tester.New` / `tester.NewWith`（建 `ui.Tester` 前固定 Linux 上排字用的字体）+ `hub/hubtest` 断言状态与布局、不做像素比对。
+- **窗口更新**　后台结果经窗口的 `post` 回到主线程，更新中枢模型后通知控件。控件在挂载时用 `viewstate.Bind` 绑定模型值，视图结构用 `ui.DynamicOn` 跟踪决定其内容的值。改变模型的交互经 `viewstate.Action` 通知订阅者。
+- **界面测试**　用 `windows/internal/ui/uitest/tester` 的 `tester.New(t, …)` 或 `tester.NewWith(t, …)` 固定 Linux 排版字体，测试结束时自动关闭窗口。配合 `hub/hubtest` 断言状态与布局，不做像素比对。测试直接修改模型后用 `tester.Refresh`，后台回调用 `tester.Post`。

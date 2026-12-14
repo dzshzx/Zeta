@@ -7,6 +7,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 )
 
@@ -18,7 +19,7 @@ func TestHeadersClearWindowButtons(t *testing.T) {
 	f.tt.SetTitleBar(uitest.WindowTitleBar)
 	// 侧栏里也有正开着的这个会话、和顶栏同名，Find 会先找到侧栏那行：让列表里这条叫别的名字，找到的就只有顶栏的标题
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s1", Title: "侧栏里的名字", Updated: at(14)}}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	buttons := float32(uitest.WindowWidth) - uitest.WindowTitleBar.Right
 	state, _ := f.app.chat.State()
 	name := state.Title

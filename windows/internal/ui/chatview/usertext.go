@@ -5,23 +5,24 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // bubbleText 是提问气泡里的字，显示的是原文：用户自己写的照输入框的样子按 Markdown 着色（widget.MarkdownMarks），
 // 另一个会话发来的不着色（不是在输入框里写的，着了色也和谁打字时看到的对不上）；查找时命中处再加底色，当前那一处更深。
-func (ch *Chat) bubbleText(c *ui.Context, it items.Item) ui.Element {
-	k := widget.Of(c)
+func (ch *Chat) bubbleText(it items.Item) ui.Element {
+	k := widget.Of()
 	var marks []ui.TextRange
 	if it.Peer == "" {
 		marks = ch.userMarks(k, it)
 	}
 	ms, cur := ch.find.matchesIn(it.ID)
 	if len(ms) == 0 && len(marks) == 0 {
-		return ui.Text(c, it.Text)
+		return ui.Text(it.Text)
 	}
 	soft, strong := k.FindMatch, k.FindCurrent
-	return ui.RichText(c, styledSpans(it.Text, marks, ms, cur, soft, strong)...)
+	return ui.Spans(styledSpans(it.Text, marks, ms, cur, soft, strong))
 }
 
 func (ch *Chat) userMarks(k *widget.Colors, it items.Item) []ui.TextRange {
@@ -49,7 +50,7 @@ func runesToBytes(text string, ranges []ui.TextRange) {
 
 // styledSpans 按着色区间 marks 和查找的命中 ms（都是字节位置）把 text 切成一段段：每段的颜色、字重取包住它的区间里
 // 最后一个设了的（同输入框的 TextRanges），命中处加底色，第 cur 处用 strong、其余用 soft。
-func styledSpans(text string, marks []ui.TextRange, ms []Match, cur int, soft, strong ui.Color) []ui.Span {
+func styledSpans(text string, marks []ui.TextRange, ms []Match, cur int, soft, strong style.Color) []ui.Span {
 	cuts := []int{0, len(text)}
 	for _, r := range marks {
 		cuts = append(cuts, r.Start, r.End)
@@ -62,26 +63,27 @@ func styledSpans(text string, marks []ui.TextRange, ms []Match, cur int, soft, s
 	spans := make([]ui.Span, 0, len(cuts))
 	for i := 1; i < len(cuts); i++ {
 		from, to := cuts[i-1], cuts[i]
-		s := ui.Span{Text: text[from:to]}
+		var color, weight, highlight style.Attr
 		for _, r := range marks {
 			if r.Start <= from && to <= r.End {
-				if r.Color.A != 0 {
-					s.Color = r.Color
+				if r.Color.IsSet() {
+					color = style.TextColor(r.Color)
 				}
 				if r.Weight != 0 {
-					s.Weight = r.Weight
+					weight = style.FontWeight(r.Weight)
 				}
 			}
 		}
 		for j, m := range ms {
 			if m.Start <= from && to <= m.End {
-				s.Background = soft
+				background := soft
 				if j == cur {
-					s.Background = strong
+					background = strong
 				}
+				highlight = style.Background(background)
 			}
 		}
-		spans = append(spans, s)
+		spans = append(spans, ui.Span{Text: text[from:to], Style: style.Of(color, weight, highlight)})
 	}
 	return spans
 }

@@ -5,6 +5,7 @@ import (
 
 	"github.com/dzshzx/Zeta/windows/internal/mathtex"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -31,7 +32,7 @@ func setMath(o *markdown.Options, th *markdown.Theme, blockScale float32) {
 			Draw: func(p *ui.Painter, r ui.Rect) { l.Draw(p, r.X, r.Y, fs, th.Text) }}, true
 	}
 	// 块公式经 Block 建（不用 Options.Math：mygo 把它包在和内容一样宽的列里，居中不了）；排不出时交回 mygo，照原文显示
-	o.Block = func(c *ui.Context, d *parser.Document, i int) bool {
+	o.Block = func(d *parser.Document, i int) bool {
 		if d.Block(i).Kind != parser.MathBlock {
 			return false
 		}
@@ -42,9 +43,9 @@ func setMath(o *markdown.Options, th *markdown.Theme, blockScale float32) {
 		}
 		fs := th.FontSize * blockScale
 		// 占满一行的列让公式居中；滚动的那层最宽一行，宽过一行的横着滚，底部预留滚动条轨道高度以免遮挡下标和分母
-		ui.Column(c).AlignSelf(ui.Stretch).AlignItems(ui.Center).Children(func() {
-			ui.ScrollHorizontal(c).MaxWidthPercent(100).Padding(2, 0, widget.ScrollbarTrack, 0).Children(func() {
-				ui.Box(c).Size(l.Width*fs, (l.Height+l.Depth)*fs).Shrink(0).
+		ui.Column().Style(s.AlignSelf(s.Stretch), s.Align(s.Center)).Children(func() {
+			ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.MaxWidth(s.Percent(100)), s.Padding(2, 0, widget.ScrollbarTrack, 0)).Children(func() {
+				ui.Box().Style(s.Width(l.Width*fs), s.Height((l.Height+l.Depth)*fs), s.NoShrink(true)).
 					Role(ui.RoleImage).Label(strings.TrimSpace(tex)).
 					Draw(func(p *ui.Painter, r ui.Rect) { l.Draw(p, r.X, r.Y, fs, th.Text) })
 			})

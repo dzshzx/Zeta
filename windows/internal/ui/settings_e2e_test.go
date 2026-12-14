@@ -35,6 +35,7 @@ func TestSettingsThroughServe(t *testing.T) {
 	f.app.device = f.host.ID
 	f.app.open(pageDevice)
 	f.app.openAccounts()
+	tester.Refresh(f.tt)
 	f.until(t, "账号页", func() bool { return f.shows("尚未登录") }) // 临时家目录里没登录过
 
 	// 连上时招呼里的主机名记下了：设备叫它
@@ -65,7 +66,7 @@ func newCoreFixture(t *testing.T, height int) *coreFixture {
 	t.Helper()
 	core := coretest.NewCore(t)
 	app := newTestApp(t, core.Hub, core.Run, core.Post)
-	return &coreFixture{fixture: &fixture{hub: core.Hub, app: app, tt: tester.New(app.View, uitest.WindowWidth, height)},
+	return &coreFixture{fixture: &fixture{hub: core.Hub, app: app, tt: tester.New(t, app.View, uitest.WindowWidth, height)},
 		server: core.Server, host: core.Host, posts: core.Posts}
 }
 

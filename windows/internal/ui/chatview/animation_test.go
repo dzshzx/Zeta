@@ -8,7 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/ui"
 )
 
 func TestRunningWorkAndTypingDotsDoNotRebuildView(t *testing.T) {
@@ -28,9 +27,9 @@ func TestRunningWorkAndTypingDotsDoNotRebuildView(t *testing.T) {
 	})
 
 	builds := 0
-	tt := tester.New(func(c *ui.Context) {
+	tt := tester.New(t, func() {
 		builds++
-		ch.View(c)
+		ch.View()
 	}, 800, 600)
 	tt.Frame()
 	if !tt.HasText("Bash") {
@@ -89,7 +88,7 @@ func TestEditStepPausesAnimationWhileWaitingPrompt(t *testing.T) {
 		},
 	})
 
-	tt := tester.New(func(c *ui.Context) { ch.View(c) }, 800, 600)
+	tt := tester.New(t, func() { ch.View() }, 800, 600)
 	tt.Frame()
 	if !tt.HasText("编辑 main.go") {
 		t.Fatalf("未渲染文件编辑步骤：%q", tt.Texts())
@@ -102,6 +101,7 @@ func TestEditStepPausesAnimationWhileWaitingPrompt(t *testing.T) {
 	}
 
 	ch.WaitingPrompt = false
+	tester.Refresh(tt)
 	tt.Frame()
 	beforeRun := append([]byte(nil), tt.Image().Pix...)
 	// 呼吸动画是 16 步对称三角波，推进奇数步（3 * StepTick）保证不会落到与起始相位对称的相同透明度。

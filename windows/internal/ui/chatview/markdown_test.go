@@ -6,14 +6,14 @@ import (
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/ui"
+
 	"github.com/egoist/mygo/ui/markdown"
 )
 
 func TestStyleMarkdownThinkingSizes(t *testing.T) {
-	tt := tester.New(func(c *ui.Context) {
+	tt := tester.New(t, func() {
 		var answer, thinking markdown.Theme
-		styleMarkdown(c, &answer, &thinking)
+		styleMarkdown(&answer, &thinking)
 		if got := float64(thinking.CodeSize * thinking.FontSize); math.Abs(got-widget.SizeBodyS) > 1e-3 {
 			t.Errorf("thinking 代码块字号 = %v DIP，期望 %v", got, widget.SizeBodyS)
 		}

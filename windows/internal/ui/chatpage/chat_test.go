@@ -17,7 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
-	"github.com/egoist/mygo/i18n"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -92,6 +92,17 @@ func TestOpeningASessionShowsItsHistory(t *testing.T) {
 	}
 	f.see(t, "新对话", "box · Claude Code · /home/zeta")
 	f.notSee(t, "你好，介绍一下自己")
+}
+
+// 自动命名的推送只更新标题，展开中的对话菜单仍能响应选择。
+func TestChatMenuSurvivesTitleChange(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.click(t, locales.ChatActions())
+	f.push(`"title":"更新后的标题"`)
+	f.see(t, "更新后的标题")
+	f.clickMenuItem(t, locales.ShortcutFind())
+	f.see(t, locales.FindScope())
 }
 
 func TestOpeningALargeSessionShowsLoading(t *testing.T) {
@@ -196,13 +207,13 @@ func TestQueueStrip(t *testing.T) {
 	if !ok {
 		t.Fatal("找不到不可撤回排队项文本")
 	}
-	f.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	f.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	f.tt.Advance(time.Second)
 	if f.tt.HasText(locales.ChatUnqueue()) {
 		t.Fatalf("不可撤回排队项不应显示撤回提示：%q", f.tt.Texts())
 	}
 	f.link().Took()
-	f.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	f.tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	f.tt.Frame()
 	if got := f.sent("conv.cancel"); len(got) != 0 {
 		t.Fatalf("点击不可撤回排队项不应触发 conv.cancel：%v", got)
@@ -365,12 +376,10 @@ func TestNewChatInAMissingDirectory(t *testing.T) {
 		t.Error("进不去还能发")
 	}
 	// 切换界面语言后，目录错误原因应同步更新
-	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
-	i18n.SetLocaleFunc(func() string { return "en" })
-	f.tt.Frame()
+	t.Cleanup(func() { f.tt.SetLocale("") })
+	f.tt.SetLocale("en")
 	f.see(t, "Claude Code couldn't start: “box” has no directory /home/box. Click the working directory above to choose another, or change the default working directory on the Devices page.")
-	i18n.SetLocaleFunc(nil)
-	f.tt.Frame()
+	f.tt.SetLocale("")
 	// 新对话还没发消息：点顶栏的工作目录换一个，在那里重开。这一行和标题一样靠左
 	if dir, ok := f.tt.Find("切换工作目录"); !ok || dir.W > 400 {
 		t.Errorf("工作目录那一行横跨整个顶栏、字居中了，没和标题一样靠左：%v", dir)
@@ -511,7 +520,7 @@ func (f *chatFixture) clickField(t *testing.T, name string) {
 	if !ok {
 		t.Fatalf("没有输入框 %q", name)
 	}
-	f.tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	f.tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 }
 
 func (f *chatFixture) showTurn(t *testing.T) {
@@ -554,12 +563,13 @@ func TestHostLoad(t *testing.T) {
 	f.see(t, "box 的 CPU 使用率为 12%，8 核平均（整机所有进程）")
 	// 窗口失焦时暂停轮询，不更新 CPU 读数；回到前台后恢复轮询
 	f.win.front = false
+	tester.Refresh(f.tt)
 	f.answers["system.cpu"] = `{"percent":55,"cores":8}`
 	f.tt.Advance(hostLoadEvery * 2)
 	f.tt.Frame()
 	f.see(t, "box 的 CPU 使用率为 12%，8 核平均（整机所有进程）")
 	f.win.front = true
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.tt.Frame()
 	f.see(t, "box 的 CPU 使用率为 55%，8 核平均（整机所有进程）")
 }
@@ -594,7 +604,7 @@ func TestUsagePanelStaysShort(t *testing.T) {
 	if !f.tt.HasText("第 30 轮 · 44 秒") {
 		t.Fatalf("最新一轮不在顶上：%q", f.tt.Texts())
 	}
-	f.tt.Scroll(body.X+body.W/2, body.Y+body.H/2, 0, -5000)
+	f.tt.Scroll(ui.Point{X: body.X + body.W/2, Y: body.Y + body.H/2}, 0, -5000)
 	f.tt.Frame()
 	if after, _ := f.tt.Find("压缩上下文"); after != button {
 		t.Fatalf("滚动后压缩按钮挪了：%v → %v", button, after)

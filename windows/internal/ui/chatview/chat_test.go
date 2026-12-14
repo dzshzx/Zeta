@@ -14,6 +14,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,7 +23,7 @@ func TestRendersHelperFixtures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ch := New()
 			ch.SetItems(list)
-			tt := newTester(ch, 900, 3000, false)
+			tt := newTester(t, ch, 900, 3000, false)
 			settleImages(ch, tt)
 			for _, it := range list {
 				if (it.Kind == items.User || it.Kind == items.Answer || it.Kind == items.Notice) && it.Text != "" &&
@@ -38,12 +39,12 @@ func TestCollapseScrolledWorkGroup(t *testing.T) {
 	ch := New()
 	ch.Top = 52
 	ch.SetItems(append(manyEdits(t, 30), longConversation("after", 8)...))
-	ch.list.ScrollTo(1, ui.Start)
-	tt := newTester(ch, 800, 400, false)
+	ch.ScrollToRow(1)
+	tt := newTester(t, ch, 800, 400, false)
 	tt.Frame()
 	const summary = "已完成 30 个步骤"
 	uitest.Click(t, tt, summary)
-	tt.Scroll(350, 240, 0, 550)
+	tt.Scroll(ui.Point{X: 350, Y: 240}, 0, 550)
 	tt.Frame()
 	// 展开态整行摘要吸顶停留在 ch.Top 处，不再叠加右上角独立「收起」按钮。
 	if _, ok := tt.Find("收起"); ok {
@@ -53,9 +54,9 @@ func TestCollapseScrolledWorkGroup(t *testing.T) {
 	if !ok || r.Y < ch.Top || r.Y > ch.Top+24 {
 		t.Fatalf("展开态摘要行未吸顶停留在 ch.Top 附近：%v %v", r, ok)
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
-	if *ch.open["work:w"] {
+	if ch.open["work:w"].Peek() {
 		t.Fatal("点击吸顶摘要行后未收起工作组")
 	}
 	if r, ok := tt.Find(summary); !ok || r.Y < ch.Top || r.Y+r.H > 400 {
@@ -66,7 +67,7 @@ func TestCollapseScrolledWorkGroup(t *testing.T) {
 func TestWorkGroupExpands(t *testing.T) {
 	ch := New()
 	ch.SetItems(demoItems(t))
-	tt := newTester(ch, 900, 3000, false)
+	tt := newTester(t, ch, 900, 3000, false)
 	settleImages(ch, tt)
 	if !tt.HasText("已完成 5 个步骤") {
 		t.Fatalf("没有工作组的摘要：%q", tt.Texts())
@@ -115,7 +116,7 @@ func TestWorkGroupExpands(t *testing.T) {
 	if tt.HasText("跑配置包的测试") {
 		t.Error("收起后各步还在")
 	}
-	if !*ch.open["step:t2"] {
+	if !ch.open["step:t2"].Peek() {
 		t.Error("收起整组后，里面那一步的展开状态丢了")
 	}
 }
@@ -125,7 +126,7 @@ func TestRunningGroupAndSubagent(t *testing.T) {
 	var opened []string
 	ch.OpenSubagent = func(id string) { opened = append(opened, id) }
 	ch.SetItems(demoItems(t))
-	tt := newTester(ch, 900, 3000, false)
+	tt := newTester(t, ch, 900, 3000, false)
 	settleImages(ch, tt)
 	title := "正在处理第 2 步 · 子代理：检查其他读取配置的地方"
 	if !tt.HasText(title) {
@@ -144,23 +145,23 @@ func TestRunningGroupAndSubagent(t *testing.T) {
 func TestEditStepShowsDiff(t *testing.T) {
 	ch := New()
 	ch.SetItems(demoItems(t))
-	tt := newTester(ch, 900, 3000, false)
+	tt := newTester(t, ch, 900, 3000, false)
 	settleImages(ch, tt)
 	uitest.Click(t, tt, "已完成 5 个步骤")
 	if !tt.HasText("编辑 config.go") || !tt.HasText("+5") || !tt.HasText("−1") {
 		t.Fatalf("改文件那一步没有增删行数：%q", tt.Texts())
 	}
 	const line = "\treturn c.overrideFromEnv(), nil"
-	if _, ok := tt.Access(line); ok {
+	if _, ok := tt.AccessNamed(line); ok {
 		t.Error("对比默认该收着")
 	}
 	uitest.Click(t, tt, "编辑 config.go")
-	added, ok := tt.Access(line)
+	added, ok := tt.AccessNamed(line)
 	if !ok || added.Role != ui.RoleInsertion {
 		t.Errorf("展开后对比里没有加上的行：%+v %v", added, ok)
 	}
 	uitest.Click(t, tt, "编辑 config.go")
-	if *ch.open["edit:t3"] {
+	if ch.open["edit:t3"].Peek() {
 		t.Error("再点标题没收起")
 	}
 }
@@ -168,7 +169,7 @@ func TestEditStepShowsDiff(t *testing.T) {
 func TestCollapsedChangeCardFolds(t *testing.T) {
 	ch := New()
 	ch.SetItems(manyEdits(t, 1))
-	tt := newTester(ch, 900, 3000, false)
+	tt := newTester(t, ch, 900, 3000, false)
 	tt.Frame()
 	if !tt.HasText("编辑 file0.go") {
 		t.Fatalf("单步编辑卡片缺少标题行：%q", tt.Texts())
@@ -200,7 +201,7 @@ func TestCollapsedChangeCardFolds(t *testing.T) {
 func TestCollapsedChangesLimit(t *testing.T) {
 	ch := New()
 	ch.SetItems(manyEdits(t, 5))
-	tt := newTester(ch, 900, 3000, false)
+	tt := newTester(t, ch, 900, 3000, false)
 	tt.Frame()
 	for k, want := range []bool{true, true, true, false, false} {
 		name := "file" + string(rune('0'+k)) + ".go"
@@ -209,7 +210,7 @@ func TestCollapsedChangesLimit(t *testing.T) {
 		}
 	}
 	uitest.Click(t, tt, "还有 2 处改动，展开查看")
-	if !*ch.open["work:w"] || !tt.HasText("编辑 file4.go") {
+	if !ch.open["work:w"].Peek() || !tt.HasText("编辑 file4.go") {
 		t.Errorf("点「还有」没展开整组：%q", tt.Texts())
 	}
 }
@@ -228,7 +229,7 @@ func TestLongChangeExpands(t *testing.T) {
 		"diff":{"path":"/work/big.txt","created":true,"numbered":true,"hunks":[{"lines":[`+strings.Join(lines, ",")+`]}]}}]}]`)
 	ch := New()
 	ch.SetItems(list)
-	tt := newTester(ch, 900, 3000, false)
+	tt := newTester(t, ch, 900, 3000, false)
 	tt.Frame()
 	v := ch.changes["t"]
 	if v == nil || v.total != 30 {
@@ -236,7 +237,7 @@ func TestLongChangeExpands(t *testing.T) {
 	}
 	// 第 12 行是 line L，第 13 行是 line M
 	shows := func(line string) bool {
-		a, ok := tt.Access(line)
+		a, ok := tt.AccessNamed(line)
 		return ok && a.Role == ui.RoleInsertion
 	}
 	if shows("line A") {
@@ -259,13 +260,13 @@ func TestLongChangeExpands(t *testing.T) {
 func TestCopyAnswer(t *testing.T) {
 	ch := New()
 	ch.SetItems(demoItems(t))
-	tt := newTester(ch, 900, 3000, false)
+	tt := newTester(t, ch, 900, 3000, false)
 	settleImages(ch, tt)
 	uitest.Click(t, tt, "复制")
 	if tt.Clipboard() != demoAnswer {
 		t.Errorf("复制到的是 %q", tt.Clipboard())
 	}
-	if _, ok := tt.Access("已复制"); !ok {
+	if _, ok := tt.AccessNamed("已复制"); !ok {
 		t.Errorf("复制后应显示「已复制」反馈")
 	}
 }
@@ -273,8 +274,8 @@ func TestCopyAnswer(t *testing.T) {
 func TestStreamingSplice(t *testing.T) {
 	ch := New()
 	ch.SetItems([]items.Item{{Kind: items.User, ID: "u", Text: "你好"}, {Kind: items.Answer, ID: "a", Streaming: true}})
-	tt := newTester(ch, 700, 600, false)
-	if _, ok := tt.Access("正在回答"); !ok {
+	tt := newTester(t, ch, 700, 600, false)
+	if _, ok := tt.AccessNamed("正在回答"); !ok {
 		t.Error("还没有字的回答没有显示在打字")
 	}
 	if err := ch.Splice(1, 1, []items.Item{{Kind: items.Answer, ID: "a", Text: "你好，有什么", Streaming: true}}); err != nil {
@@ -285,6 +286,14 @@ func TestStreamingSplice(t *testing.T) {
 	if !tt.HasText("你好，有什么") || tt.HasText("复制") {
 		t.Errorf("流式中：%q", tt.Texts())
 	}
+	stream := ch.streams["a"]
+	if err := ch.Append(1, items.Append{ID: "a", Text: "可以帮你"}); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if stream == nil || ch.streams["a"] != stream || !tt.HasText("你好，有什么可以帮你") {
+		t.Fatalf("追加文字后原来的 Markdown 应继续显示新内容：%q", tt.Texts())
+	}
 	if err := ch.Splice(1, 1, []items.Item{{Kind: items.Answer, ID: "a", Text: "你好，有什么可以帮你？"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +302,7 @@ func TestStreamingSplice(t *testing.T) {
 	if !tt.HasText("你好，有什么可以帮你？") {
 		t.Errorf("送完后：%q", tt.Texts())
 	}
-	if _, ok := tt.Access("复制"); !ok {
+	if _, ok := tt.AccessNamed("复制"); !ok {
 		t.Error("送完的回答没有复制键")
 	}
 	if err := ch.Splice(1, 5, nil); err == nil || len(ch.Items()) != 2 {
@@ -304,7 +313,7 @@ func TestStreamingSplice(t *testing.T) {
 func TestSpliceRecomputesChanges(t *testing.T) {
 	ch := New()
 	ch.SetItems(manyEdits(t, 2))
-	tt := newTester(ch, 900, 1200, false)
+	tt := newTester(t, ch, 900, 1200, false)
 	tt.Frame()
 	kept := ch.changes["e0"]
 	if kept == nil || ch.changes["e1"] == nil {
@@ -327,7 +336,7 @@ func TestSpliceRecomputesChanges(t *testing.T) {
 func TestExpandedStepFollowsSplice(t *testing.T) {
 	ch := New()
 	ch.SetItems(demoItems(t))
-	tt := newTester(ch, 900, 3000, false)
+	tt := newTester(t, ch, 900, 3000, false)
 	uitest.Click(t, tt, "已完成 5 个步骤")
 	uitest.Click(t, tt, "跑配置包的测试")
 	tt.Frame()
@@ -353,7 +362,7 @@ func TestExpandedStepFollowsSplice(t *testing.T) {
 func TestFollowsEnd(t *testing.T) {
 	ch := New()
 	ch.SetItems(longConversation("a", 10))
-	tt := newTester(ch, 700, 600, false)
+	tt := newTester(t, ch, 700, 600, false)
 	tt.Frame()
 	if !ch.AtEnd() || !tt.HasText("第 a9 个回答。") {
 		t.Fatalf("打开时不在底部：%q", tt.Texts())
@@ -366,7 +375,7 @@ func TestFollowsEnd(t *testing.T) {
 	if !ch.AtEnd() || !tt.HasText("第 b0 个回答。") {
 		t.Errorf("新内容来了没跟上：%q", tt.Texts())
 	}
-	tt.Scroll(350, 300, 0, -400)
+	tt.Scroll(ui.Point{X: 350, Y: 300}, 0, -400)
 	if ch.AtEnd() {
 		t.Fatal("往上翻了还在底部")
 	}
@@ -393,7 +402,7 @@ func TestLoadsEarlierOnScrollUp(t *testing.T) {
 		loads++
 		ch.Earlier.Loading = true
 	}
-	tt := newTester(ch, 700, 600, false)
+	tt := newTester(t, ch, 700, 600, false)
 	tt.Frame()
 	if loads != 0 {
 		t.Fatal("没往上翻就载入了")
@@ -402,14 +411,14 @@ func TestLoadsEarlierOnScrollUp(t *testing.T) {
 		if loads > 0 {
 			break
 		}
-		tt.Scroll(350, 300, 0, -300)
+		tt.Scroll(ui.Point{X: 350, Y: 300}, 0, -300)
 	}
 	if loads != 1 {
 		t.Fatalf("往上翻到顶载入了 %d 次", loads)
 	}
 	// 载入中接着往上翻到最顶上，不再载入
 	for range 5 {
-		tt.Scroll(350, 300, 0, -300)
+		tt.Scroll(ui.Point{X: 350, Y: 300}, 0, -300)
 	}
 	if loads != 1 {
 		t.Fatalf("载入中又载入了：%d 次", loads)
@@ -428,6 +437,7 @@ func TestLoadsEarlierOnScrollUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	ch.Earlier = Earlier{Skipped: 30}
+	tester.Refresh(tt)
 	tt.Frame()
 	after, ok := tt.Find(anchor)
 	if shift := before.Y - after.Y; !ok || shift < 0 || shift > before.Y-bar.Y {
@@ -448,18 +458,20 @@ func TestEarlierRowClick(t *testing.T) {
 	ch.Earlier = Earlier{Skipped: 7}
 	loads := 0
 	ch.LoadEarlier = func() { loads++ }
-	tt := newTester(ch, 700, 900, false)
+	tt := newTester(t, ch, 700, 900, false)
 	uitest.Click(t, tt, "载入更早的 7 条记录")
 	if loads != 1 {
 		t.Fatalf("点了载入 %d 次", loads)
 	}
 	ch.Earlier = Earlier{Skipped: 7, Failed: "连接断开了", Retry: true}
+	tester.Refresh(tt)
 	tt.Frame()
 	uitest.Click(t, tt, "连接断开了，点击重试")
 	if loads != 2 {
 		t.Errorf("点重试后载入 %d 次", loads)
 	}
 	ch.Earlier = Earlier{Skipped: 7, Failed: "会话记录不见了"}
+	tester.Refresh(tt)
 	tt.Frame()
 	if err := tt.Click("会话记录不见了"); err != nil {
 		t.Fatal(err)
@@ -468,6 +480,7 @@ func TestEarlierRowClick(t *testing.T) {
 		t.Error("不能重试的也重试了")
 	}
 	ch.Earlier = Earlier{}
+	tester.Refresh(tt)
 	tt.Frame()
 	if tt.HasText("更早") {
 		t.Error("没有更早的记录了还显示那一行")
@@ -492,7 +505,7 @@ func TestImages(t *testing.T) {
 		{"kind":"user","id":"u","text":"看图","images":[{"kind":"session","file":"/s.jsonl","ref":"1.0"},{"kind":"session","file":"/s.jsonl","ref":"bad"}]},
 		{"kind":"user","id":"u2","text":"再看","images":[{"kind":"session","file":"/s.jsonl","ref":"1.0"}]}
 	]`))
-	tt := newTester(ch, 700, 900, false)
+	tt := newTester(t, ch, 700, 900, false)
 	settleImages(ch, tt)
 	slices.Sort(asked)
 	if !slices.Equal(asked, []string{"/s.jsonl#1.0", "/s.jsonl#bad"}) {
@@ -501,7 +514,7 @@ func TestImages(t *testing.T) {
 	if images := len(uitest.ImageBounds(tt)); images != 2 {
 		t.Errorf("画出 %d 张图，应为 2", images)
 	}
-	if _, ok := tt.Access("图片无法显示"); !ok {
+	if _, ok := tt.AccessNamed("图片无法显示"); !ok {
 		t.Error("取不到的图没有说明")
 	}
 }
@@ -510,7 +523,7 @@ func TestImageWithoutLoader(t *testing.T) {
 	ch := New()
 	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"r","name":"Read","status":"success",
 		"input":{"file_path":"/a.png"},"result":"","images":[{"kind":"session","file":"/s.jsonl","ref":"2.0"},{"kind":"inline","key":"k","data":"不是base64"}]}]}]`))
-	tt := newTester(ch, 700, 900, false)
+	tt := newTester(t, ch, 700, 900, false)
 	uitest.Click(t, tt, "读取 a.png")
 	settleImages(ch, tt)
 	n := 0
@@ -527,7 +540,7 @@ func TestImageWithoutLoader(t *testing.T) {
 func TestNoticesAndFiles(t *testing.T) {
 	ch := New()
 	ch.SetItems(demoItems(t))
-	tt := newTester(ch, 900, 3000, false)
+	tt := newTester(t, ch, 900, 3000, false)
 	settleImages(ch, tt)
 	for _, s := range []string{"已停止", "API Error: 529 服务过载，请稍后再试", "config.go", "docs"} {
 		if !tt.HasText(s) {
@@ -547,7 +560,7 @@ func TestPictureFileShownOnlyAsItsThumbnail(t *testing.T) {
 	ch.SetItems([]items.Item{{Kind: items.User, ID: "u", Text: "看看",
 		Images: []items.Image{{Kind: items.Inline, Key: "k", Data: data, Original: "/f/1/海边.png"}},
 		Files:  []string{"/f/1/海边.png", "/f/2/需求.pdf"}}})
-	tt := newTester(ch, 700, 600, false)
+	tt := newTester(t, ch, 700, 600, false)
 	settleImages(ch, tt)
 	if tt.HasText("海边.png") || !tt.HasText("需求.pdf") || !tt.HasText("看看") {
 		t.Errorf("小标签：海边.png %v，需求.pdf %v", tt.HasText("海边.png"), tt.HasText("需求.pdf"))
@@ -573,8 +586,8 @@ func TestAnswerLinksAndImages(t *testing.T) {
 			Groups: [][]items.Image{{{Kind: items.File, Path: "/w/diagram.png"}}},
 		},
 	}})
-	tt := newTester(ch, 700, 600, false)
-	uitest.Click(t, tt, "文档")
+	tt := newTester(t, ch, 700, 600, false)
+	tt.ClickAt(linkCenter(t, tt, "文档"))
 	if !slices.Equal(opened, []string{"https://example.com/doc"}) {
 		t.Errorf("点链接：%q", opened)
 	}
@@ -596,7 +609,7 @@ func TestBubbleFollowsWidth(t *testing.T) {
 			{"kind":"user","id":"u","text":`+jsonString(text)+`,"images":[{"kind":"inline","key":"1","data":""},{"kind":"inline","key":"2","data":""},{"kind":"inline","key":"3","data":""},{"kind":"inline","key":"4","data":""}]},
 			{"kind":"answer","id":"a","text":"好的。"}
 		]`))
-		tt := newTester(ch, width, 1200, false)
+		tt := newTester(t, ch, width, 1200, false)
 		settleImages(ch, tt)
 		bubble, ok := tt.Find(text)
 		if !ok {
@@ -626,7 +639,7 @@ func TestThoughtShowsInline(t *testing.T) {
 		{"kind":"answer","id":"m3:0","text":"构建通过了"}]`)
 	ch := New()
 	ch.SetItems(list)
-	tt := newTester(ch, 900, 2000, false)
+	tt := newTester(t, ch, 900, 2000, false)
 	tt.Frame()
 	tt.Frame()
 	for _, s := range []string{"先看一下构建脚本在哪", "找到了，接下来跑一遍", "构建通过了"} {
@@ -653,11 +666,11 @@ func TestCodeBlockWrapToggle(t *testing.T) {
 	ch.WrapLines = func() bool { return globalWrap }
 	ch.SetWrapLines = func(on bool) { globalWrap = on }
 	ch.SetItems([]items.Item{{Kind: items.Answer, ID: "a1", Text: answer}})
-	tt := newTester(ch, 500, 800, false)
+	tt := newTester(t, ch, 500, 800, false)
 	tt.Frame()
 	tt.Frame()
 
-	codeBox, ok := tt.Access("代码")
+	codeBox, ok := tt.AccessNamed("代码")
 	if !ok {
 		t.Fatal("找不到代码块")
 	}
@@ -668,7 +681,7 @@ func TestCodeBlockWrapToggle(t *testing.T) {
 	if globalWrap {
 		t.Fatal("点取消折行后应同步写回全局开关为 false")
 	}
-	unwrappedBox, ok := tt.Access("代码")
+	unwrappedBox, ok := tt.AccessNamed("代码")
 	if !ok {
 		t.Fatal("取消折行后找不到代码块")
 	}
@@ -681,7 +694,7 @@ func TestCodeBlockWrapToggle(t *testing.T) {
 	if !globalWrap {
 		t.Fatal("点自动折行后应同步写回全局开关为 true")
 	}
-	restoredBox, ok := tt.Access("代码")
+	restoredBox, ok := tt.AccessNamed("代码")
 	if !ok {
 		t.Fatal("重新折行后找不到代码块")
 	}
@@ -730,7 +743,7 @@ func TestGlobalWrapControlsToolDetailAndDiff(t *testing.T) {
 			},
 		},
 	}})
-	tt := newTester(ch, 420, 900, false)
+	tt := newTester(t, ch, 420, 900, false)
 	tt.Frame()
 	uitest.Click(t, tt, "运行命令")
 	tt.Frame()
@@ -747,6 +760,7 @@ func TestGlobalWrapControlsToolDetailAndDiff(t *testing.T) {
 	}
 
 	globalWrap = false
+	tester.Refresh(tt)
 	tt.Frame()
 	unwrappedDetail, ok := tt.Find(longText)
 	if !ok {
@@ -775,7 +789,7 @@ func TestUserMessageDeduplicatesFilesBeyondFourImages(t *testing.T) {
 		},
 		Files: []string{"/tmp/p1.png", "/tmp/p5.png", "/tmp/report.pdf"},
 	}})
-	tt := newTester(ch, 800, 600, false)
+	tt := newTester(t, ch, 800, 600, false)
 	tt.Frame()
 	if tt.HasText("p1.png") || tt.HasText("p5.png") {
 		t.Fatalf("已作为图片附带的文件不应再显示为文件标签：%q", tt.Texts())
@@ -825,7 +839,7 @@ func TestDeferredDiffCountsCollapsedAndLoadsFullOnExpand(t *testing.T) {
 		}},
 	}})
 
-	tt := newTester(ch, 800, 600, false)
+	tt := newTester(t, ch, 800, 600, false)
 	tt.Frame()
 	if !tt.HasText("+2") || !tt.HasText("−1") {
 		t.Fatalf("折叠态未展示延迟 Diff 的增删统计：%q", tt.Texts())
@@ -837,7 +851,7 @@ func TestDeferredDiffCountsCollapsedAndLoadsFullOnExpand(t *testing.T) {
 	}
 	mu.Unlock()
 
-	*ch.editOpen("edit-defer") = true
+	ch.editOpen("edit-defer").Set(true)
 	tt.Frame()
 	ch.detailPending.Wait()
 	tt.Frame()
@@ -847,10 +861,10 @@ func TestDeferredDiffCountsCollapsedAndLoadsFullOnExpand(t *testing.T) {
 		t.Fatalf("展开后应只调用一次 LoadToolDetail，calls=%d", calls)
 	}
 	mu.Unlock()
-	if added, ok := tt.Access("new line 1"); !ok || added.Role != ui.RoleInsertion {
+	if added, ok := tt.AccessNamed("new line 1"); !ok || added.Role != ui.RoleInsertion {
 		t.Fatalf("展开后未加载并渲染完整新增行：%+v %v (texts=%q)", added, ok, tt.Texts())
 	}
-	if removed, ok := tt.Access("old line"); !ok || removed.Role != ui.RoleDeletion {
+	if removed, ok := tt.AccessNamed("old line"); !ok || removed.Role != ui.RoleDeletion {
 		t.Fatalf("展开后未加载并渲染完整删除行：%+v %v", removed, ok)
 	}
 }
@@ -896,7 +910,7 @@ func TestPatchStepsAndAsyncToolDetailCache(t *testing.T) {
 		},
 	}})
 
-	tt := newTester(ch, 900, 800, false)
+	tt := newTester(t, ch, 900, 800, false)
 	uitest.Click(t, tt, "正在处理第 2 步 · 运行一")
 	tt.Frame()
 	if !tt.HasText("运行一") || !tt.HasText("读取文件") {
@@ -953,7 +967,7 @@ func TestPatchStepsAndAsyncToolDetailCache(t *testing.T) {
 	}
 	now = now.Add(3 * time.Second)
 	setReply("written body", nil)
-	tt.Frame()
+	tt.Advance(3 * time.Second)
 	ch.detailPending.Wait()
 	tt.Frame()
 	if getCalls() != 4 || !tt.HasText("written body (s3,") {
@@ -981,21 +995,29 @@ func TestDragSelectScrollsLongUserBubbleAndMarkdownUp(t *testing.T) {
 	userText := makeLines("User", 36)
 	ch := New()
 	ch.SetItems([]items.Item{{ID: "u1", Kind: items.User, Text: userText}})
-	ch.list.ScrollTo(0, ui.Start)
-	tt := newTester(ch, 800, 360, false)
+	ch.ScrollToRow(0)
+	tt := newTester(t, ch, 800, 360, false)
 	tt.Frame()
 	r, ok := tt.Find(userText)
 	if !ok {
 		t.Fatal("未找到用户气泡")
 	}
 	yBefore := r.Y
-	tt.Press(r.X+20, yBefore+15)
-	tt.Move(r.X+20, 350)
-	for range 10 {
+	tt.Press(ui.Point{X: r.X + 20, Y: yBefore + 15}, 0)
+	tt.MoveTo(ui.Point{X: r.X + 20, Y: 350})
+	// beta 的 Tester.Frame 推进一步。保持指针在底边，直到第 20 行进入选区可达的范围。
+	for range 180 {
 		tt.Frame()
+		now, _ := tt.Find(userText)
+		if now.Y+now.H*0.6 <= 350 {
+			break
+		}
 	}
 	rAfter, _ := tt.Find(userText)
-	tt.Release(r.X+20, 350)
+	tt.Release(ui.Point{X: r.X + 20, Y: 350})
+	if settled, _ := tt.Find(userText); abs(settled.Y-rAfter.Y) > 1 {
+		t.Fatalf("松开鼠标后列表位置跳动：拖选结束处 %.1f，松开后 %.1f", rAfter.Y, settled.Y)
+	}
 	tt.Key(ui.Cmd, ui.KeyC)
 	if rAfter.Y >= yBefore || !strings.Contains(tt.Clipboard(), "User line 20") {
 		t.Fatalf("长用户气泡向下拖选未自动滚动：yBefore=%.1f yAfter=%.1f clipLen=%d", yBefore, rAfter.Y, len(tt.Clipboard()))
@@ -1005,7 +1027,7 @@ func TestDragSelectScrollsLongUserBubbleAndMarkdownUp(t *testing.T) {
 	mdText := makeLines("Reply", 36)
 	ch2 := New()
 	ch2.SetItems([]items.Item{{ID: "a1", Kind: items.Answer, Text: mdText}})
-	tt2 := newTester(ch2, 800, 360, false)
+	tt2 := newTester(t, ch2, 800, 360, false)
 	tt2.Frame()
 	lastLine := "Reply line 35 with enough text to scroll"
 	rLast, ok := tt2.Find(lastLine)
@@ -1013,13 +1035,13 @@ func TestDragSelectScrollsLongUserBubbleAndMarkdownUp(t *testing.T) {
 		t.Fatal("未找到回答末行")
 	}
 	yStart := rLast.Y
-	tt2.Press(rLast.X+5, rLast.Y+5)
-	tt2.Move(rLast.X+5, 16)
+	tt2.Press(ui.Point{X: rLast.X + 5, Y: rLast.Y + 5}, 0)
+	tt2.MoveTo(ui.Point{X: rLast.X + 5, Y: 16})
 	for range 10 {
 		tt2.Frame()
 	}
 	rUp, _ := tt2.Find(lastLine)
-	tt2.Release(rLast.X+5, 16)
+	tt2.Release(ui.Point{X: rLast.X + 5, Y: 16})
 	if rUp.Y <= yStart {
 		t.Fatalf("长 Markdown 回答向上拖到顶边未自动滚动：yStart=%.1f yUp=%.1f", yStart, rUp.Y)
 	}
@@ -1038,7 +1060,7 @@ func TestSingleStepFlattenAndGrowMigration(t *testing.T) {
 		Result: "PASS",
 	}
 	ch.SetItems([]items.Item{{Kind: items.Work, ID: "w-grow", Steps: []items.Step{step1}}})
-	tt := newTester(ch, 800, 600, false)
+	tt := newTester(t, ch, 800, 600, false)
 	tt.Frame()
 	if tt.HasText("已完成 1 个步骤") {
 		t.Fatalf("单步工作组不应展示父级摘要：%q", tt.Texts())
@@ -1063,7 +1085,7 @@ func TestSingleStepFlattenAndGrowMigration(t *testing.T) {
 	}
 	ch.SetItems([]items.Item{{Kind: items.Work, ID: "w-grow", Steps: []items.Step{step1, step2}}})
 	tt.Frame()
-	if !*ch.open["work:w-grow"] {
+	if !ch.open["work:w-grow"].Peek() {
 		t.Fatal("1→2 步增长后未把已展开的单步状态迁移到 work:w-grow")
 	}
 	if !tt.HasText("go test ./...") || !tt.HasText("编辑 app.go") || !tt.HasText("失败") {

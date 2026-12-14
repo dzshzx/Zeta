@@ -11,6 +11,8 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,7 +22,7 @@ func (f *chatFixture) sortSample() {
 		{ID: "s2", Title: "看看日志", Cwd: "/srv/logs", Updated: at(13), Created: at(5), Replied: at(12), Rank: 300},
 		{ID: "s3", Title: "部署脚本", Cwd: "/srv/deploy", Updated: at(12), Created: at(9), Replied: at(-14), Rank: 200},
 	}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 }
 
 func (f *fixture) rowBox(t *testing.T, title string) ui.Rect {
@@ -45,23 +47,26 @@ func (f *fixture) rowOrder(t *testing.T, titles ...string) string {
 
 func (f *fixture) drag(t *testing.T, from, to string, below bool) {
 	t.Helper()
+	// 在上一轮重排的位移动画结束后定位下一次按下、松开的行。
+	f.tt.Advance(350 * time.Millisecond)
 	a, b := f.rowBox(t, from), f.rowBox(t, to)
 	x, y := a.X+a.W/2, a.Y+a.H/2
 	ty := b.Y + b.H/4
 	if below {
 		ty = b.Y + b.H*3/4
 	}
-	f.tt.Press(x, y)
-	f.tt.Move(x, y+(ty-y)/3)
-	f.tt.Move(x, ty)
-	f.tt.Release(x, ty)
-	f.tt.Frame()
+	f.tt.Press(ui.Point{X: x, Y: y}, 0)
+	f.tt.MoveTo(ui.Point{X: x, Y: y + (ty-y)/3})
+	f.tt.MoveTo(ui.Point{X: x, Y: ty})
+	f.tt.Release(ui.Point{X: x, Y: ty})
+	// 无障碍框给的是屏幕上的位置，拨动测试时钟让列表行就位后再量。
+	f.tt.Advance(350 * time.Millisecond)
 }
 
 func TestUnifiedManualSortDragsAndCrossGroupPins(t *testing.T) {
 	f := newChatFixture(t)
 	f.sortSample()
-	f.tt.Move(120, 500)
+	f.tt.MoveTo(ui.Point{X: 120, Y: 500})
 	f.tt.Frame()
 	if _, ok := f.tt.AccessByRole(ui.RoleMenuButton, "排序"); ok {
 		t.Error("不再应有排序菜单按钮")
@@ -92,8 +97,8 @@ func TestUnifiedManualSortDragsAndCrossGroupPins(t *testing.T) {
 	}
 	// 按下不动就松开：打开它，不发 sessions.order
 	b := f.rowBox(t, "部署脚本")
-	f.tt.Press(b.X+b.W/2, b.Y+b.H/2)
-	f.tt.Release(b.X+b.W/2, b.Y+b.H/2)
+	f.tt.Press(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}, 0)
+	f.tt.Release(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	f.tt.Frame()
 	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Session.ID != "s3" {
 		t.Errorf("单击没打开：%+v", c)
@@ -108,9 +113,9 @@ func TestUnifiedManualSortDragsAndCrossGroupPins(t *testing.T) {
 		t.Fatal("找不到「对话」标题")
 	}
 	from := f.rowBox(t, "修登录页")
-	f.tt.Press(from.X+from.W/2, from.Y+from.H/2)
-	f.tt.Move(from.X+from.W/2, hdr.Y+hdr.H/2)
-	f.tt.Release(from.X+from.W/2, hdr.Y+hdr.H/2)
+	f.tt.Press(ui.Point{X: from.X + from.W/2, Y: from.Y + from.H/2}, 0)
+	f.tt.MoveTo(ui.Point{X: from.X + from.W/2, Y: hdr.Y + hdr.H/2})
+	f.tt.Release(ui.Point{X: from.X + from.W/2, Y: hdr.Y + hdr.H/2})
 	f.tt.Frame()
 	if calls := f.devices.TakeCallStrings("sessions."); len(calls) != 1 || !strings.Contains(calls[0], `sessions.pin {"pinned":true,"session":"s1"}`) {
 		t.Fatalf("拖到标题置顶发出 %q", calls)
@@ -202,7 +207,7 @@ func TestSidebarSortPreviewKeysFollowMoves(t *testing.T) {
 func TestSidebarSortLiveReorderPreviewAndCancel(t *testing.T) {
 	f := newChatFixture(t)
 	f.sortSample()
-	f.tt.Move(400, 500)
+	f.tt.MoveTo(ui.Point{X: 400, Y: 500})
 	f.tt.Frame()
 
 	firstRow := f.rowBox(t, "修登录页")
@@ -210,14 +215,15 @@ func TestSidebarSortLiveReorderPreviewAndCancel(t *testing.T) {
 	thirdRow := f.rowBox(t, "部署脚本")
 
 	// 1. 按住「部署脚本」拖到「修登录页」下半边不松手：列表应立即让位为 修登录页 / 部署脚本 / 看看日志，且未发 RPC。
-	f.tt.Press(thirdRow.X+thirdRow.W/2, thirdRow.Y+thirdRow.H/2)
-	f.tt.Move(thirdRow.X+thirdRow.W/2, secondRow.Y+secondRow.H/4)
-	f.tt.Move(thirdRow.X+thirdRow.W/2, firstRow.Y+firstRow.H*3/4)
+	f.tt.Press(ui.Point{X: thirdRow.X + thirdRow.W/2, Y: thirdRow.Y + thirdRow.H/2}, 0)
+	f.tt.MoveTo(ui.Point{X: thirdRow.X + thirdRow.W/2, Y: secondRow.Y + secondRow.H/4})
+	f.tt.MoveTo(ui.Point{X: thirdRow.X + thirdRow.W/2, Y: firstRow.Y + firstRow.H*3/4})
 	f.tt.Frame()
 
 	if !f.app.sort.dragging() {
 		t.Fatal("拖动过阈值后应处于拖拽态")
 	}
+	f.tt.Advance(350 * time.Millisecond)
 	if got := f.rowOrder(t, "修登录页", "看看日志", "部署脚本"); got != "修登录页 部署脚本 看看日志" {
 		t.Errorf("拖动中未实时让位：%s", got)
 	}
@@ -235,7 +241,7 @@ func TestSidebarSortLiveReorderPreviewAndCancel(t *testing.T) {
 	if !ok {
 		t.Fatal("找不到「对话」标题")
 	}
-	f.tt.Move(thirdRow.X+thirdRow.W/2, hdr.Y+hdr.H/3)
+	f.tt.MoveTo(ui.Point{X: thirdRow.X + thirdRow.W/2, Y: hdr.Y + hdr.H/3})
 	f.tt.Advance(350 * time.Millisecond)
 	f.tt.Frame()
 	f.see(t, "置顶")
@@ -248,7 +254,7 @@ func TestSidebarSortLiveReorderPreviewAndCancel(t *testing.T) {
 
 	// 3. 取消按下（或按 Esc）：立刻还原为原顺序与无置顶状态，且不发任何 RPC。
 	f.tt.CancelPress()
-	f.tt.Frame()
+	f.tt.Advance(350 * time.Millisecond)
 	if f.app.sort.dragging() {
 		t.Error("取消按下后应退出拖拽态")
 	}
@@ -273,10 +279,10 @@ func TestSidebarSortGapOffAxisAndNoClickAfterDrag(t *testing.T) {
 
 	// 鼠标横坐标偏到侧栏外的聊天区（x=450），纵坐标落在第一行与第二行之间的缝隙中点。
 	gapMidY := (firstRow.Y + firstRow.H + secondRow.Y) / 2
-	f.tt.Press(thirdRow.X+thirdRow.W/2, thirdRow.Y+thirdRow.H/2)
-	f.tt.Move(450, secondRow.Y+secondRow.H/2)
-	f.tt.Move(450, gapMidY)
-	f.tt.Release(450, gapMidY)
+	f.tt.Press(ui.Point{X: thirdRow.X + thirdRow.W/2, Y: thirdRow.Y + thirdRow.H/2}, 0)
+	f.tt.MoveTo(ui.Point{X: 450, Y: secondRow.Y + secondRow.H/2})
+	f.tt.MoveTo(ui.Point{X: 450, Y: gapMidY})
+	f.tt.Release(ui.Point{X: 450, Y: gapMidY})
 	f.tt.Frame()
 
 	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.HasSuffix(got[0], ` sessions.order {"rank":350,"session":"s3"}`) {
@@ -286,10 +292,10 @@ func TestSidebarSortGapOffAxisAndNoClickAfterDrag(t *testing.T) {
 	// 拖出阈值后再拖回原位松手：既不发排序也不误单击打开会话。
 	r := f.rowBox(t, "看看日志")
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
-	f.tt.Press(cx, cy)
-	f.tt.Move(cx, cy-12)
-	f.tt.Move(cx, cy)
-	f.tt.Release(cx, cy)
+	f.tt.Press(ui.Point{X: cx, Y: cy}, 0)
+	f.tt.MoveTo(ui.Point{X: cx, Y: cy - 12})
+	f.tt.MoveTo(ui.Point{X: cx, Y: cy})
+	f.tt.Release(ui.Point{X: cx, Y: cy})
 	f.tt.Frame()
 	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
 		t.Errorf("拖回原位松手不应提交排序：%v", got)
@@ -315,7 +321,7 @@ func TestSidebarSortEdgeAutoScroll(t *testing.T) {
 		})
 	}
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: list})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.tt.Frame()
 
 	first := f.rowBox(t, "长会话 00")
@@ -323,20 +329,20 @@ func TestSidebarSortEdgeAutoScroll(t *testing.T) {
 	if listBottom <= first.Y+first.H {
 		t.Fatalf("列表高度异常：%v", f.app.sort.listRect)
 	}
-	f.tt.Press(first.X+first.W/2, first.Y+first.H/2)
-	f.tt.Move(first.X+first.W/2, first.Y+first.H/2+16)
-	f.tt.Move(first.X+first.W/2, listBottom-10)
+	f.tt.Press(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2}, 0)
+	f.tt.MoveTo(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2 + 16})
+	f.tt.MoveTo(ui.Point{X: first.X + first.W/2, Y: listBottom - 10})
 	f.tt.Frame()
-	yAfterMove := f.app.sort.scroll.Y
+	yAfterMove := f.app.sort.scroll.Y()
 	for range 6 {
 		f.tt.Advance(20 * time.Millisecond)
 		f.tt.Frame()
 	}
-	if f.app.sort.scroll.Y <= yAfterMove+10 {
+	if f.app.sort.scroll.Y() <= yAfterMove+10 {
 		t.Fatalf("指针静止在底边缘时未持续自动滚动（move后=%.2f, 推进6帧后=%.2f, maxY=%.2f）",
-			yAfterMove, f.app.sort.scroll.Y, f.app.sort.scroll.MaxY)
+			yAfterMove, f.app.sort.scroll.Y(), f.app.sort.scroll.MaxY())
 	}
-	f.tt.Release(first.X+first.W/2, listBottom-10)
+	f.tt.Release(ui.Point{X: first.X + first.W/2, Y: listBottom - 10})
 	f.tt.Frame()
 	if got := f.devices.TakeCallStrings("sessions."); len(got) == 0 {
 		t.Error("边缘滚动后松手未提交重排")
@@ -353,8 +359,8 @@ func TestSidebarSortEscapeBlocksReDragAndClick(t *testing.T) {
 	thirdRow := f.rowBox(t, "部署脚本")
 	cx, cy := thirdRow.X+thirdRow.W/2, thirdRow.Y+thirdRow.H/2
 
-	f.tt.Press(cx, cy)
-	f.tt.Move(cx, firstRow.Y+firstRow.H*3/4)
+	f.tt.Press(ui.Point{X: cx, Y: cy}, 0)
+	f.tt.MoveTo(ui.Point{X: cx, Y: firstRow.Y + firstRow.H*3/4})
 	f.tt.Frame()
 	if !f.app.sort.dragging() {
 		t.Fatal("应已进入拖拽态")
@@ -371,15 +377,15 @@ func TestSidebarSortEscapeBlocksReDragAndClick(t *testing.T) {
 	}
 
 	// 未松开左键继续移动，不应重新起拖。
-	f.tt.Move(cx, cy-20)
-	f.tt.Move(cx, cy)
+	f.tt.MoveTo(ui.Point{X: cx, Y: cy - 20})
+	f.tt.MoveTo(ui.Point{X: cx, Y: cy})
 	f.tt.Frame()
 	if f.app.sort.dragging() {
 		t.Fatal("按 Esc 后未松开左键继续移动不应重新起拖")
 	}
 
 	// 在原行内松开左键，不应提交排序也不应误单击打开会话。
-	f.tt.Release(cx, cy)
+	f.tt.Release(ui.Point{X: cx, Y: cy})
 	f.tt.Frame()
 	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
 		t.Errorf("按 Esc 取消后松手不应发出 RPC：%v", got)
@@ -389,8 +395,8 @@ func TestSidebarSortEscapeBlocksReDragAndClick(t *testing.T) {
 	}
 
 	// 再次正常单击该行，应可正常打开会话。
-	f.tt.Press(cx, cy)
-	f.tt.Release(cx, cy)
+	f.tt.Press(ui.Point{X: cx, Y: cy}, 0)
+	f.tt.Release(ui.Point{X: cx, Y: cy})
 	f.tt.Frame()
 	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Session.ID != "s3" {
 		t.Errorf("按 Esc 取消流程结束后再单击未打开会话：%+v", c)
@@ -405,12 +411,12 @@ func TestSidebarSortOffRowReleaseRestoresVisibility(t *testing.T) {
 
 	r := f.rowBox(t, "看看日志")
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
-	f.tt.Press(cx, cy)
-	f.tt.Move(450, cy-20)
-	f.tt.Move(450, cy)
+	f.tt.Press(ui.Point{X: cx, Y: cy}, 0)
+	f.tt.MoveTo(ui.Point{X: 450, Y: cy - 20})
+	f.tt.MoveTo(ui.Point{X: 450, Y: cy})
 	f.tt.Frame()
 	// 停顿一帧后在行外松手（dragX=0, dragY=0 且不在原行边界内）。
-	f.tt.Release(450, cy)
+	f.tt.Release(ui.Point{X: 450, Y: cy})
 	if ink := f.darkestInk(t, "看看日志"); ink >= 180 {
 		t.Errorf("拖回原位在行外松手后，原行未恢复可见（最深像素亮度=%d，期望 <180）", ink)
 	}
@@ -424,7 +430,7 @@ func TestSidebarSortSinglePinnedUnpinLandsAtTop(t *testing.T) {
 		{ID: "c1", Title: "普通第一", Cwd: "/srv/c1", Updated: at(13), Rank: 400},
 		{ID: "c2", Title: "普通第二", Cwd: "/srv/c2", Updated: at(12), Rank: 300},
 	}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.tt.Frame()
 
 	pinRow := f.rowBox(t, "重点对话")
@@ -433,10 +439,10 @@ func TestSidebarSortSinglePinnedUnpinLandsAtTop(t *testing.T) {
 		t.Fatal("找不到「对话」标题")
 	}
 	cx := pinRow.X + pinRow.W/2
-	f.tt.Press(cx, pinRow.Y+pinRow.H/2)
-	f.tt.Move(cx, hdr.Y+hdr.H/2)
-	f.tt.Move(cx, hdr.Y+hdr.H/2+4)
-	f.tt.Release(cx, hdr.Y+hdr.H/2+4)
+	f.tt.Press(ui.Point{X: cx, Y: pinRow.Y + pinRow.H/2}, 0)
+	f.tt.MoveTo(ui.Point{X: cx, Y: hdr.Y + hdr.H/2})
+	f.tt.MoveTo(ui.Point{X: cx, Y: hdr.Y + hdr.H/2 + 4})
+	f.tt.Release(ui.Point{X: cx, Y: hdr.Y + hdr.H/2 + 4})
 	f.tt.Frame()
 
 	if got := f.rowOrder(t, "重点对话", "普通第一", "普通第二"); got != "重点对话 普通第一 普通第二" {
@@ -462,11 +468,11 @@ func TestSidebarSortScrolledPastProblemBanner(t *testing.T) {
 		})
 	}
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: list})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.tt.Frame()
 
 	// 向下滚动超过 6 行，使顶部 Problem 横幅彻底滚出虚拟列表视口与 overscan。
-	f.app.sideList.ScrollTo(10, ui.Start)
+	f.app.sideList.ScrollTo(10, style.Start)
 	f.tt.Frame()
 	f.tt.Frame()
 	if f.tt.HasText("连接暂时中断") {

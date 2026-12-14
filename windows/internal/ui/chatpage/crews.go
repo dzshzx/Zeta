@@ -10,7 +10,9 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,11 +20,12 @@ import (
 // 可展开收起的固定条；聊天流里发起的地方留一行记录。
 
 type paneCrews struct {
-	runs   []chat.WorkflowRun
-	active []chat.WorkflowRun // runs 里还在跑的，新的在前
-	crew   *chat.SwarmCrew
-	key    crewsKey
-	groups map[string]chat.CrewGroup
+	runs     []chat.WorkflowRun
+	active   []chat.WorkflowRun // runs 里还在跑的，新的在前
+	crew     *chat.SwarmCrew
+	revision uint64 // 聊天里的工作记录按这一版更新。
+	key      crewsKey
+	groups   map[string]chat.CrewGroup
 	// openRuns、openCrew：输入框上方的固定条展开着。
 	openRuns, openCrew bool
 }
@@ -39,6 +42,7 @@ func (w *paneCrews) sync(conv *chat.Conversation, u chat.Update, lang string) {
 	if w.key == key {
 		return
 	}
+	w.revision++
 	w.key, w.runs, w.crew = key, u.State.WorkflowRuns(lang), u.State.SwarmCrew(lang)
 	w.active = nil
 	for _, r := range w.runs {
@@ -67,72 +71,79 @@ func (a *Page) records(p *chatPane, it items.Item) (items.Item, []chatview.Recor
 	for _, id := range g.Workflows {
 		for _, r := range p.crews.runs {
 			if r.ID == id {
-				out = append(out, chatview.Record{Icon: widget.IconFlow, Title: r.Title, End: r.Record, Open: func() { a.openWorkflow(p, id) }})
+				out = append(out, chatview.Record{Icon: widget.IconFlow, Title: r.Title, End: r.Record, Open: viewstate.Action(func() { a.openWorkflow(p, id) })})
 				break
 			}
 		}
 	}
 	if crew := p.crews.crew; g.Swarm && crew != nil {
-		out = append(out, chatview.Record{Icon: widget.IconTeam, Title: crew.Title, End: crew.Record, Open: func() { a.openSwarm(p) }})
+		out = append(out, chatview.Record{Icon: widget.IconTeam, Title: crew.Title, End: crew.Record, Open: viewstate.Action(func() { a.openSwarm(p) })})
 	}
 	return g.Visible(it), out
 }
 
-func (a *Page) crewCards(c *ui.Context, p *chatPane) {
+func (a *Page) crewCards(p *chatPane) {
+	c := ui.Current()
 	card := func(key string, fn func()) {
-		widget.CardSurface(widget.Of(c)).Paint(ui.Column(c.Key(key))).FillWidth().Clip().Children(fn)
+		widget.CardSurface(widget.Of()).Paint(ui.Column().Key(key)).Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(fn)
 	}
 	for _, r := range p.crews.active {
 		card("workflow/"+r.ID, func() {
-			crewHeader(c, widget.IconFlow, r.Title, a.runClock(c, r), nil)
-			a.workflowProgress(c, p, r)
+			crewHeader(widget.IconFlow, r.Title, a.runClock(r), nil)
+			a.workflowProgress(p, r)
 		})
 	}
 	if crew := p.crews.live(); crew != nil {
 		card("swarm", func() {
-			crewHeader(c, widget.IconTeam, crew.Title, "", nil)
-			crewMembers(c, crew.Members, widget.Of(c).Card, false)
-			a.swarmJump(c, p)
+			crewHeader(widget.IconTeam, crew.Title, "", nil)
+			crewMembers(crew.Members, widget.Of().Card, false)
+			a.swarmJump(p)
 		})
 	}
 	if p.crews.boardProblem(p.state) {
 		card("swarm", func() {
-			crewHeader(c, widget.IconTeam, cmp.Or(swarmStateTitle(p.state.Swarm), locales.TasksSwarmTitle()), "", nil)
-			ui.Text(c, swarmEntrySummary(p.state.Swarm, c.Locale())).FontSize(widget.SizeBodyS).TextColor(widget.Of(c).Secondary).Padding(0, stripContentX, 8, stripContentX)
-			a.swarmJump(c, p)
+			crewHeader(widget.IconTeam, cmp.Or(swarmStateTitle(p.state.Swarm), locales.TasksSwarmTitle()), "", nil)
+			ui.Text(swarmEntrySummary(p.state.Swarm, c.Locale())).Style(style.FontSize(widget.SizeBodyS), style.TextColor(widget.Of().Secondary), style.Padding(0, stripContentX, 8, stripContentX))
+			a.swarmJump(p)
 		})
 	}
 }
 
-func (a *Page) crewDock(c *ui.Context, p *chatPane) []func() {
+func (a *Page) crewDock(p *chatPane) []func() {
 	var out []func()
 	if runs := p.crews.active; len(runs) > 0 {
 		out = append(out, func() {
-			ui.Column(c.Key("dock-workflow")).FillWidth().Children(func() { a.workflowDock(c, p, runs) })
+			ui.Column().Key("dock-workflow").Style(style.Width(style.Fill)).Children(func() {
+				type state struct {
+					open   bool
+					second int64
+				}
+				chatBranch(func() state { return state{p.crews.openRuns, a.now().Unix()} }, func() { a.workflowDock(p, runs) })
+			})
 		})
 	}
 	if crew := p.crews.live(); crew != nil {
 		out = append(out, func() {
-			ui.Column(c.Key("dock-swarm")).FillWidth().Children(func() { a.swarmDock(c, p, crew) })
+			ui.Column().Key("dock-swarm").Style(style.Width(style.Fill)).Children(func() { chatBranch(func() bool { return p.crews.openCrew }, func() { a.swarmDock(p, crew) }) })
 		})
 	}
 	return out
 }
 
-func (a *Page) workflowDock(c *ui.Context, p *chatPane, runs []chat.WorkflowRun) {
-	k := widget.Of(c)
+func (a *Page) workflowDock(p *chatPane, runs []chat.WorkflowRun) {
+	k := widget.Of()
 	open := &p.crews.openRuns
 	r := runs[0]
 	if *open {
 		for i, r := range runs {
-			ui.Column(c.Key(r.ID)).FillWidth().Children(func() {
+			ui.Column().Key(r.ID).Style(style.Width(style.Fill)).Children(func() {
 				fold := open
 				if i > 0 {
-					ui.Box(c).FillWidth().Height(1).Background(k.Divider)
+					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(k.Divider))
 					fold = nil // 收起是整段一起的，箭头只在第一行
 				}
-				crewHeader(c, widget.IconFlow, r.Title, a.runClock(c, r), fold)
-				a.workflowProgress(c, p, r)
+				crewHeader(widget.IconFlow, r.Title, a.runClock(r), fold)
+				a.workflowProgress(p, r)
 			})
 		}
 		return
@@ -141,87 +152,85 @@ func (a *Page) workflowDock(c *ui.Context, p *chatPane, runs []chat.WorkflowRun)
 	if len(runs) > 1 {
 		label = locales.WorkflowRunningMany(len(runs))
 	}
-	dockRow(c, label, widget.IconFlow, open, func() {
+	dockRow(label, widget.IconFlow, open, func() {
 		if len(runs) > 1 || r.Current < 0 || r.Current >= len(r.Phases) {
-			ui.Text(c, label).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			ui.Text(label).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 			return
 		}
 		phase := r.Phases[r.Current]
-		ui.Text(c, phase.Title).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).SingleLine().Ellipsis("…").MaxWidthPercent(45).Shrink(1).MinWidth(0)
-		ui.Box(c).Grow(1).MinWidth(40).Children(func() { widget.CountBar(c, phase.Ended, phase.Failed, phase.Total, phaseBarHeight) })
-		ui.Text(c, phase.Progress).FontSize(widget.SizeBodyS).FontFeatures("tnum").TextColor(k.Secondary).SingleLine().Shrink(0)
+		ui.Text(phase.Title).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(style.Percent(45)), style.Shrink(1), style.MinWidth(0))
+		ui.Box().Style(style.Grow(1), style.MinWidth(40)).Children(func() { widget.CountBar(phase.Ended, phase.Failed, phase.Total, phaseBarHeight) })
+		ui.Text(phase.Progress).Style(style.FontSize(widget.SizeBodyS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
 	})
 }
 
-func (a *Page) swarmDock(c *ui.Context, p *chatPane, crew *chat.SwarmCrew) {
+func (a *Page) swarmDock(p *chatPane, crew *chat.SwarmCrew) {
+	c := ui.Current()
 	open := &p.crews.openCrew
 	if *open {
-		crewHeader(c, widget.IconTeam, crew.Title, "", open)
-		_, h := c.Size()
+		crewHeader(widget.IconTeam, crew.Title, "", open)
 		// 名单最多占窗口的四成，再多在里面滚，上面总还看得见对话
-		ui.Scroll(c.Key("dock-crew-list")).FillWidth().MaxHeight(h * 0.4).Children(func() { crewMembers(c, crew.Members, widget.Of(c).DockTray, true) })
-		a.swarmJump(c, p)
+		ui.ScrollView().Key("dock-crew-list").Style(style.Width(style.Fill), style.MaxHeight(func() style.Length { return style.Px(c.Size().Get().Height * 0.4) })).Children(func() { crewMembers(crew.Members, widget.Of().DockTray, true) })
+		a.swarmJump(p)
 		return
 	}
-	dockRow(c, crew.Title, widget.IconTeam, open, func() {
-		k := widget.Of(c)
+	dockRow(crew.Title, widget.IconTeam, open, func() {
+		k := widget.Of()
 		const size, gap float32 = 24, 6
 		// 输入栏一带左右各留 12、托盘再各缩 20、行内各留 14，去掉行首图标、行尾箭头和「+N」
-		room := min(a.chatPageWidth(c), chatWidth) - 2*(12+widget.DockTrayInset+stripContentX) - 16 - 16 - 2*10 - 30
+		room := min(a.chatPageWidth(), chatWidth) - 2*(12+widget.DockTrayInset+stripContentX) - 16 - 16 - 2*10 - 30
 		shown := min(len(crew.Members), max(int((room+gap)/(size+gap)), 1))
-		ui.Row(c).Grow(1).MinWidth(0).Gap(gap).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(gap), style.Align(style.Center)).Children(func() {
 			for _, m := range crew.Members[:shown] {
-				crewAvatar(c.Key(m.Name), m, size, k.DockTray)
+				crewAvatar(m, size, k.DockTray)
 			}
 			if rest := len(crew.Members) - shown; rest > 0 {
-				ui.Text(c, "+"+strconv.Itoa(rest)).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Secondary).SingleLine()
+				ui.Text("+"+strconv.Itoa(rest)).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true))
 			}
 		})
 	})
 }
 
-func dockRow(c *ui.Context, label string, icon *ui.SVG, open *bool, fn func()) {
-	k := widget.Of(c)
-	b := foldButton(c, label, open).MinHeight(widget.DockRowHeight + 4).Gap(10)
+func dockRow(label string, icon *ui.SVG, open *bool, fn func()) {
+	k := widget.Of()
+	b := foldButton(label, open).Style(style.MinHeight(widget.DockRowHeight+4), style.Gap(10))
 	b.Children(func() {
-		ui.Icon(c, icon).Size(16, 16).TextColor(k.Secondary).Shrink(0)
+		ui.Icon(icon).Style(style.Width(16), style.Height(16), style.TextColor(k.Secondary), style.NoShrink(true))
 		fn()
-		ui.Icon(c, widget.IconChevronUp).Size(16, 16).TextColor(k.Tertiary).Shrink(0)
+		ui.Icon(widget.IconChevronUp).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary), style.NoShrink(true))
 	})
 }
 
-func foldButton(c *ui.Context, label string, open *bool) ui.Element {
-	k := widget.Of(c)
-	b := ui.ButtonBase(c.Key("fold")).Label(label).FillWidth().Padding(0, stripContentX).AlignItems(ui.Center).
-		Expanded(*open).Cursor(ui.CursorPointer).FocusRingOffset(-2)
+func foldButton(label string, open *bool) ui.Element {
+	k := widget.Of()
+	b := ui.ButtonBase().Key("fold").Label(label).Style(style.Width(style.Fill), style.Padding(0, stripContentX), style.Align(style.Center), style.Cursor(style.CursorPointer)).Expanded(*open).FocusRingOffset(-2)
 	paintRowState(k, b)
-	b.OnClick(func() { *open = !*open })
+	b.OnClick(viewstate.Action(func() { *open = !*open }))
 	return b
 }
 
-func crewHeader(c *ui.Context, icon *ui.SVG, title, end string, open *bool) {
-	k := widget.Of(c)
+func crewHeader(icon *ui.SVG, title, end string, open *bool) {
+	k := widget.Of()
 	var row ui.Element
 	if open != nil {
-		row = foldButton(c, title, open)
+		row = foldButton(title, open)
 	} else {
-		row = ui.Row(c).FillWidth().Padding(0, stripContentX).AlignItems(ui.Center)
+		row = ui.Row().Style(style.Width(style.Fill), style.Padding(0, stripContentX), style.Align(style.Center))
 	}
-	row.MinHeight(38).Gap(8).Children(func() {
-		ui.Icon(c, icon).Size(16, 16).TextColor(k.Secondary).Shrink(0)
-		ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.WeightSectionTitle).TextColor(k.Text).
-			MaxLines(2).Ellipsis("…").Grow(1).MinWidth(0)
+	row.Style(style.MinHeight(38), style.Gap(8)).Children(func() {
+		ui.Icon(icon).Style(style.Width(16), style.Height(16), style.TextColor(k.Secondary), style.NoShrink(true))
+		ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.MaxLines(2), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 		if end != "" {
-			ui.Text(c, end).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Secondary).SingleLine().Shrink(0)
+			ui.Text(end).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
 		}
 		if open != nil {
-			ui.Icon(c, widget.IconChevronDown).Size(16, 16).TextColor(k.Tertiary).Shrink(0)
+			ui.Icon(widget.IconChevronDown).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary), style.NoShrink(true))
 		}
 	})
 }
 
-func (a *Page) runClock(c *ui.Context, r chat.WorkflowRun) string {
-	ms := a.runElapsed(c, r)
+func (a *Page) runClock(r chat.WorkflowRun) string {
+	ms := a.runElapsed(r)
 	if ms <= 0 {
 		return ""
 	}
@@ -232,7 +241,7 @@ func (a *Page) runClock(c *ui.Context, r chat.WorkflowRun) string {
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
-func (a *Page) runElapsed(c *ui.Context, r chat.WorkflowRun) int64 {
+func (a *Page) runElapsed(r chat.WorkflowRun) int64 {
 	switch {
 	case r.StartedAt <= 0:
 		return 0
@@ -241,7 +250,7 @@ func (a *Page) runElapsed(c *ui.Context, r chat.WorkflowRun) int64 {
 	case !r.Running():
 		return 0
 	}
-	return a.tickSince(c, r.StartedAt)
+	return a.tickSince(r.StartedAt)
 }
 
 const (
@@ -249,38 +258,38 @@ const (
 	phaseBarHeight float32 = 4
 )
 
-func (a *Page) workflowProgress(c *ui.Context, p *chatPane, r chat.WorkflowRun) {
+func (a *Page) workflowProgress(p *chatPane, r chat.WorkflowRun) {
 	if len(r.Phases) > 0 {
-		phaseTable(c, r.Phases)
+		phaseTable(r.Phases)
 	}
-	inspectorJumpRow(c, "jump/"+r.ID, locales.WorkflowViewAgents(), func() { a.openWorkflow(p, r.ID) })
+	inspectorJumpRow("jump/"+r.ID, locales.WorkflowViewAgents(), func() { a.openWorkflow(p, r.ID) })
 }
 
-func phaseTable(c *ui.Context, phases []chat.WorkflowPhase) {
-	k := widget.Of(c)
+func phaseTable(phases []chat.WorkflowPhase) {
+	k := widget.Of()
 	column := func(key string, cell func(ph chat.WorkflowPhase)) ui.Element {
-		return ui.Column(c.Key(key)).Children(func() {
+		return ui.Column().Key(key).Children(func() {
 			for i, ph := range phases {
-				ui.Row(c.Key(i)).FillWidth().Height(phaseRowHeight).AlignItems(ui.Center).Children(func() { cell(ph) })
+				ui.Row().Key(i).Style(style.Width(style.Fill), style.Height(phaseRowHeight), style.Align(style.Center)).Children(func() { cell(ph) })
 			}
 		})
 	}
-	ui.Row(c.Key("phases")).FillWidth().Padding(0, stripContentX, 8, stripContentX).Gap(8).Children(func() {
-		column("mark", func(ph chat.WorkflowPhase) { widget.StatusMark(c, stepMark(ph.Mark), 16) }).Shrink(0)
+	ui.Row().Key("phases").Style(style.Width(style.Fill), style.Padding(0, stripContentX, 8, stripContentX), style.Gap(8)).Children(func() {
+		column("mark", func(ph chat.WorkflowPhase) { widget.StatusMark(stepMark(ph.Mark), 16) }).Style(style.NoShrink(true))
 		column("title", func(ph chat.WorkflowPhase) {
-			ui.Text(c, ph.Title).FontSize(widget.SizeBodyS).TextColor(phaseInk(k, ph, k.Text)).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-		}).MaxWidthPercent(45).Shrink(0)
+			ui.Text(ph.Title).Style(style.FontSize(widget.SizeBodyS), style.TextColor(phaseInk(k, ph, k.Text)), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+		}).Style(style.MaxWidth(style.Percent(45)), style.NoShrink(true))
 		column("bar", func(ph chat.WorkflowPhase) {
-			widget.CountBar(c, ph.Ended, ph.Failed, ph.Total, phaseBarHeight)
-		}).Grow(1).MinWidth(40)
+			widget.CountBar(ph.Ended, ph.Failed, ph.Total, phaseBarHeight)
+		}).Style(style.Grow(1), style.MinWidth(40))
 		column("count", func(ph chat.WorkflowPhase) {
-			ui.Spacer(c)
-			ui.Text(c, ph.Progress).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(phaseInk(k, ph, k.Secondary)).SingleLine().Shrink(0)
-		}).Shrink(0)
+			ui.Spacer()
+			ui.Text(ph.Progress).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(phaseInk(k, ph, k.Secondary)), style.SingleLine(true), style.NoShrink(true))
+		}).Style(style.NoShrink(true))
 	})
 }
 
-func phaseInk(k *widget.Colors, ph chat.WorkflowPhase, ink ui.Color) ui.Color {
+func phaseInk(k *widget.Colors, ph chat.WorkflowPhase, ink style.Color) style.Color {
 	if ph.Mark == chat.WorkflowPending {
 		return k.DisabledText
 	}
@@ -301,53 +310,52 @@ func stepMark(m chat.WorkflowMark) widget.StepMark {
 	return widget.MarkPending
 }
 
-func crewMembers(c *ui.Context, members []chat.SwarmCrewMember, behind ui.Color, wide bool) {
-	k := widget.Of(c)
-	ui.Column(c).FillWidth().Padding(0, stripContentX, 10, stripContentX).Gap(10).Children(func() {
+func crewMembers(members []chat.SwarmCrewMember, behind style.Color, wide bool) {
+	k := widget.Of()
+	ui.Column().Style(style.Width(style.Fill), style.Padding(0, stripContentX, 10, stripContentX), style.Gap(10)).Children(func() {
 		for _, m := range members {
-			ui.Row(c.Key("crew/" + m.Name)).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-				crewAvatar(c, m, 30, behind)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+			ui.Row().Key("crew/"+m.Name).Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
+				crewAvatar(m, 30, behind)
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
 					if wide {
-						swarmNameLine(c, m, widget.SizeBodyS, k.Text)
+						swarmNameLine(m, widget.SizeBodyS, k.Text)
 					} else {
-						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, m.Name).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-							crewAlert(c, m)
+						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+							ui.Text(m.Name).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+							crewAlert(m)
 						})
 						if m.Identity != "" {
-							ui.Text(c, m.Identity).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
+							ui.Text(m.Identity).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
 						}
 					}
-					crewActivity(c, m, widget.SizeBodyXS)
+					crewActivity(m, widget.SizeBodyXS)
 				})
 			})
 		}
 	})
 }
 
-func crewActivity(c *ui.Context, m chat.SwarmCrewMember, size float32) {
+func crewActivity(m chat.SwarmCrewMember, size float32) {
 	if m.Activity != "" {
-		ui.Text(c, m.Activity).FontSize(size).TextColor(widget.Of(c).PrimaryText).SingleLine().Ellipsis("…")
+		ui.Text(m.Activity).Style(style.FontSize(size), style.TextColor(widget.Of().PrimaryText), style.SingleLine(true), style.Ellipsis("…"))
 	}
 }
 
-func crewAlert(c *ui.Context, m chat.SwarmCrewMember) {
+func crewAlert(m chat.SwarmCrewMember) {
 	if m.Alert != "" {
-		ui.Text(c, m.Alert).FontSize(widget.SizeBodyXS).
-			TextColor(widget.StatusTextColor(widget.Of(c), boardAlertTone(m.AlertSeverity))).SingleLine().Shrink(0)
+		ui.Text(m.Alert).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.StatusTextColor(widget.Of(), boardAlertTone(m.AlertSeverity))), style.SingleLine(true), style.NoShrink(true))
 	}
 }
 
-func (a *Page) swarmJump(c *ui.Context, p *chatPane) {
-	inspectorJumpRow(c, "jump/swarm", locales.SwarmOpenBoard(), func() { a.openSwarm(p) })
+func (a *Page) swarmJump(p *chatPane) {
+	inspectorJumpRow("jump/swarm", locales.SwarmOpenBoard(), func() { a.openSwarm(p) })
 }
 
 // crewAvatar 是成员的头像：图标按身份的类别；协调者黑底，审查的白底一圈边，巡检的最淡，其余浅灰。右下角的圆点蓝色是
 // 正在工作，灰色是在等，出了错是红色或橙色；behind 是头像背后的底色，圆点外面留一圈。
-func crewAvatar(c *ui.Context, m chat.SwarmCrewMember, size float32, behind ui.Color) {
-	k := widget.Of(c)
-	icon, fill, ink, edge := widget.IconCircleUser, k.Press, k.Text, ui.Color{}
+func crewAvatar(m chat.SwarmCrewMember, size float32, behind style.Color) {
+	k := widget.Of()
+	icon, fill, ink, edge := widget.IconCircleUser, k.Press, k.Text, style.Color{}
 	switch m.Kind {
 	case sessionproto.SwarmKindCoordinator:
 		icon, fill, ink = widget.IconNetwork, k.Primary, k.OnPrimary
@@ -369,24 +377,23 @@ func crewAvatar(c *ui.Context, m chat.SwarmCrewMember, size float32, behind ui.C
 	case m.Working:
 		tone = widget.StatusRunning
 	}
-	disc := ui.Box(c).Size(size, size).Radius(size / 2).Background(fill).Center().Shrink(0)
+	disc := ui.Box().Style(style.Width(size), style.Height(size), style.Radius(size/2), style.Background(fill), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
 	if edge.A > 0 {
-		disc.Border(1.5, edge)
+		disc.Style(style.BorderWidth(1.5), style.BorderColor(edge))
 	}
 	disc.Children(func() {
 		glyph := size * 0.54
-		ui.Icon(c, icon).Size(glyph, glyph).TextColor(ink)
+		ui.Icon(icon).Style(style.Width(glyph), style.Height(glyph), style.TextColor(ink))
 		dot := max(size*0.3, 8)
 		off := -dot * 0.15
 		if edge.A > 0 {
 			off -= 1.5 // 绝对定位从边框里面算起
 		}
-		ui.Box(c).Absolute().Right(off).Bottom(off).Size(dot, dot).Radius(widget.RadiusPill).
-			Background(crewDotColor(k, tone)).Border(1.5, behind)
+		ui.Box().Style(style.Position(style.Absolute), style.Right(off), style.Bottom(off), style.Width(dot), style.Height(dot), style.Radius(widget.RadiusPill), style.Background(crewDotColor(k, tone)), style.BorderWidth(1.5), style.BorderColor(behind))
 	})
 }
 
-func crewDotColor(k *widget.Colors, tone widget.StatusTone) ui.Color {
+func crewDotColor(k *widget.Colors, tone widget.StatusTone) style.Color {
 	if tone == widget.StatusNeutral {
 		return k.Track.Mix(k.Tertiary, 0.4)
 	}

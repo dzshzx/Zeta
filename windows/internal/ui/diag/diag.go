@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"slices"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -14,7 +15,9 @@ import (
 	"github.com/dzshzx/Zeta/hub/diagbundle"
 	"github.com/dzshzx/Zeta/hub/runlog"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -49,6 +52,7 @@ type device struct {
 }
 
 type file struct {
+	received uint64 // 文件尾部最近一次读取结果的序号
 	dev      Device
 	f        coreapi.DiagFile
 	loading  bool
@@ -146,6 +150,7 @@ func (p *Page) reload() {
 		tail, err := v.dev.Core.ReadDiag(ctx, v.f.Path, true)
 		p.o.Post(func() {
 			v.loading, v.err = false, err
+			v.received++
 			if err == nil {
 				v.tail = tail
 			}
@@ -166,31 +171,71 @@ func (p *Page) Back() {
 }
 
 // View 画诊断页：清单，或点开的那个文件、运行日志。
-func (p *Page) View(c *ui.Context) {
-	switch {
-	case p.open != nil:
-		p.fileView(c)
-		return
-	case p.log.open && p.o.Log != nil:
-		p.logView(c)
-		return
+func (p *Page) View() {
+	type route struct {
+		file *file
+		log  bool
 	}
-	widget.HeaderWith(c, locales.DiagTitle(), nil, func() {
-		widget.SmallButton(c, locales.CommonRefresh()).Disabled(p.busy()).OnClick(p.Load)
+	ui.DynamicOn(viewstate.Bind(func() route { return route{p.open, p.log.open && p.o.Log != nil} }), func(r route) {
+		switch {
+		case r.file != nil:
+			v := r.file
+			type content struct {
+				received         uint64
+				loading, wrapped bool
+			}
+			ui.DynamicOn(viewstate.Bind(func() content { return content{v.received, v.loading, p.wrapLines()} }), func(content) { p.fileView() })
+		case r.log:
+			p.logView()
+		default:
+			p.groups()
+		}
 	})
-	devices := p.o.Devices()
-	widget.Body(c, "diag", func() {
-		p.runLogGroup(c)
-		p.envGroup(c)
-		if len(devices) == 0 {
-			widget.Group(c, "", "", func(l *widget.List) {
-				l.Message(locales.DiagNoDevices())
-			})
+}
+
+// sameProblem 比较界面上显示的错误内容。
+func sameProblem(a, b error) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Error() == b.Error()
+}
+
+// changedGroup 保留父视图，在本组显示的数据变化时重新生成行。
+func changedGroup[T any](read func() T, draw func(T), same func(T, T) bool) {
+	value := ui.NewMemoFunc(viewstate.Bind(read), same)
+	ui.Dynamic(func() { draw(value.Get()) })
+}
+
+func (p *Page) groups() {
+	widget.HeaderWith(locales.DiagTitle(), nil, func() {
+		widget.SmallButton(locales.CommonRefresh()).Disabled(viewstate.Bind(p.busy)).OnClick(viewstate.Action(p.Load))
+	})
+	widget.Body("diag", func() {
+		if p.o.Log != nil {
+			changedGroup(p.o.Log.Entries, func(entries []runlog.Entry) { p.runLogGroup(entries) }, slices.Equal)
 		}
-		for _, d := range devices {
-			p.deviceGroups(c.Key("diag/"+d.ID), d, len(devices) > 1)
+		if p.o.Env != nil {
+			changedGroup(p.o.Env, func(lines []Line) { p.envGroup(lines) }, slices.Equal)
 		}
-		p.exportGroup(c)
+		changedGroup(p.o.Devices, func(devices []Device) {
+			if len(devices) == 0 {
+				widget.Group("", "", func(l *widget.List) { l.Message(locales.DiagNoDevices()) })
+			}
+			for _, d := range devices {
+				changedGroup(func() device { return *p.state(d.ID) }, func(device) {
+					p.deviceGroups(d, len(devices) > 1)
+				}, func(a, b device) bool {
+					return a.loading == b.loading && a.loaded == b.loaded && sameProblem(a.err, b.err) && slices.Equal(a.files, b.files)
+				})
+			}
+		}, slices.Equal)
+		type exportState struct {
+			busy  bool
+			saved string
+			err   error
+		}
+		ui.DynamicOn(viewstate.Bind(func() exportState { return exportState{p.exporting, p.saved, p.exportErr} }), func(exportState) { p.exportGroup() })
 	})
 }
 
@@ -204,7 +249,7 @@ func (p *Page) busy() bool {
 }
 
 // deviceGroups 是一台设备的两组：对话进程的错误输出（在跑的、结束的），Claude Code 的调试日志。几台设备时组名带设备名。
-func (p *Page) deviceGroups(c *ui.Context, d Device, named bool) {
+func (p *Page) deviceGroups(d Device, named bool) {
 	title := func(s string) string {
 		if named {
 			return locales.DiagNamedGroup(d.Name, s)
@@ -216,20 +261,22 @@ func (p *Page) deviceGroups(c *ui.Context, d Device, named bool) {
 	debug := locales.DiagDebugFooter(debugLimit)
 	switch {
 	case d.Core == nil:
-		widget.Group(c, title(locales.DiagClaudeLogs()), "", func(l *widget.List) { l.Message(locales.DiagConnectionOff()) })
+		widget.Group(title(locales.DiagClaudeLogs()), "", func(l *widget.List) { l.Message(locales.DiagConnectionOff()) })
 	case !s.loaded:
-		widget.Group(c, title(locales.DiagClaudeLogs()), "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
+		widget.Group(title(locales.DiagClaudeLogs()), "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
 	case s.err != nil:
-		widget.Group(c, title(locales.DiagClaudeLogs()), "", func(l *widget.List) {
+		widget.Group(title(locales.DiagClaudeLogs()), "", func(l *widget.List) {
 			widget.ErrorRow(l, locales.DiagDeviceLogsFailed(), s.err.Error(), func() { p.loadDevice(d) })
 		})
 	default:
-		widget.Group(c, title(locales.DiagStderrGroup()), stderr, func(l *widget.List) {
+		widget.Group(title(locales.DiagStderrGroup()), stderr, func(l *widget.List) {
 			p.fileRows(l, d, s.files, locales.DiagStderrEmpty(), coreapi.DiagRunning, coreapi.DiagFinished)
 		})
 		for _, g := range debugGroups(s.files) {
-			widget.Group(c.Key("debug/"+g.harness), title(g.title), debug, func(l *widget.List) {
-				p.fileRows(l, d, g.files, locales.DiagDebugEmpty(), coreapi.DiagDebug)
+			ui.Column().Key("debug/" + g.harness).Children(func() {
+				widget.Group(title(g.title), debug, func(l *widget.List) {
+					p.fileRows(l, d, g.files, locales.DiagDebugEmpty(), coreapi.DiagDebug)
+				})
 			})
 		}
 	}
@@ -355,23 +402,23 @@ func when(t, now time.Time) string {
 	return t.Format(locales.DiagWhenOlder())
 }
 
-func (p *Page) fileView(c *ui.Context) {
+func (p *Page) fileView() {
 	v := p.open
-	k := widget.Of(c)
+	k := widget.Of()
 	wrapped := p.wrapLines()
-	widget.HeaderWith(c, fileTitle(v.f), func() { p.open = nil }, func() {
+	widget.HeaderWith(fileTitle(v.f), func() { p.open = nil }, func() {
 		wrapLabel := locales.ChatWrapLines()
 		if wrapped {
 			wrapLabel = locales.ChatUnwrapLines()
 		}
-		if widget.ToggleIconButton(c, widget.IconWrapText, wrapLabel, wrapped).Disabled(v.loading).Clicked() {
+		widget.ToggleIconButton(widget.IconWrapText, wrapLabel, wrapped).Disabled(v.loading).OnClick(viewstate.Action(func() {
 			wrapped = !wrapped
 			p.setWrapLines(wrapped)
-		}
-		widget.CopyIconButton(c, &v.copiedAt, locales.CommonCopy(), v.tail.Text, !v.loading && v.err == nil && v.tail.Text != "")
-		widget.SmallButton(c, locales.CommonRefresh(), widget.ButtonHeight(widget.ControlMD)).Disabled(v.loading).OnClick(p.reload)
+		}))
+		widget.CopyIconButton(&v.copiedAt, locales.CommonCopy(), func() string { return v.tail.Text }, !v.loading && v.err == nil && v.tail.Text != "")
+		widget.SmallButton(locales.CommonRefresh(), widget.ButtonHeight(widget.ControlMD)).Disabled(v.loading).OnClick(viewstate.Action(p.reload))
 	})
-	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 0, 16, 0).Gap(8).
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.Padding(8, 0, 16, 0), style.Gap(8)).
 		Children(func() {
 			info := v.dev.Name + " · " + v.f.Path
 			if v.err == nil && !v.loading {
@@ -380,28 +427,28 @@ func (p *Page) fileView(c *ui.Context) {
 					info += " · " + locales.DiagTailTruncated()
 				}
 			}
-			ui.Text(c, info).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(0, 32).Selectable()
+			ui.Text(info).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(0, 32)).Selectable()
 			switch {
 			case v.loading && v.tail.Text == "":
-				widget.Group(c, "", "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
+				widget.Group("", "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
 			case v.err != nil:
-				widget.Group(c, "", "", func(l *widget.List) {
+				widget.Group("", "", func(l *widget.List) {
 					widget.ErrorRow(l, locales.DiagFileUnreadable(), v.err.Error(), p.reload)
 				})
 			case v.tail.Text == "":
-				widget.Group(c, "", "", func(l *widget.List) { widget.EmptyRow(l, locales.DiagEmptyFile()) })
+				widget.Group("", "", func(l *widget.List) { widget.EmptyRow(l, locales.DiagEmptyFile()) })
 			default:
 				var box ui.Element
 				if wrapped {
-					box = ui.Scroll(c.Key("diag-tail/"+v.f.Path)).Grow(1).MinHeight(0).FillWidth().Margin(0, 16).Selectable()
+					box = ui.ScrollView().Key("diag-tail/"+v.f.Path).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Margin(0, 16)).Selectable()
 				} else {
-					box = ui.ScrollBoth(c.Key("diag-tail-nowrap/"+v.f.Path)).Grow(1).MinHeight(0).FillWidth().Margin(0, 16).Selectable()
+					box = ui.ScrollView().Style(style.Overflow(style.ScrollBoth), style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Margin(0, 16)).Key("diag-tail-nowrap/" + v.f.Path).Selectable()
 				}
 				widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.Paint(box)
 				box.Children(func() {
-					el := ui.Text(c, v.tail.Text).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(k.Text).Padding(12, 16)
+					el := ui.Text(v.tail.Text).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.35), style.TextColor(k.Text), style.Padding(12, 16))
 					if !wrapped {
-						el.NoWrap()
+						el.Style(style.NoWrap(true))
 					}
 				})
 			}

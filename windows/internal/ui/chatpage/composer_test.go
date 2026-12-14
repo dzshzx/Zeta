@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"slices"
 	"strings"
 	"testing"
@@ -21,14 +22,15 @@ func TestComposerHeight(t *testing.T) {
 	}
 	// 五行：比空着时高出两行
 	f.app.pane.draft = strings.Repeat("line\n", 4) + "line"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	if five := f.draftHeight(t); max(five-(empty+2*line), empty+2*line-five) > 0.5 { // 行高不是整数，允许取整的误差
 		t.Errorf("five lines %.1f, empty %.1f, line %.1f", five, empty, line)
 	}
 	// 一百行：停在窗口高度的三分之一（差不到一行），不把对话挤没
 	f.app.pane.draft = strings.Repeat("line\n", 99) + "line"
+	tester.Refresh(f.tt)
 	for _, winH := range []float32{860, 1400} {
-		f.tt.SetSize(1280, int(winH))
+		f.tt.Resize(1280, winH)
 		f.tt.Frame()
 		capped := f.draftHeight(t) - pad
 		if capped > winH/3 || capped < winH/3-line {
@@ -38,7 +40,7 @@ func TestComposerHeight(t *testing.T) {
 	f.click(t, "消息")
 	f.tt.Key(ui.Ctrl, ui.KeyEnd)
 	f.tt.Type("末")
-	box, _ := f.tt.Access("消息")
+	box, _ := f.tt.AccessNamed("消息")
 	if caret, ok := f.tt.TextCaret(); !ok || caret.Y < box.Bounds.Y || caret.Y+caret.H > box.Bounds.Y+box.Bounds.H {
 		t.Errorf("caret %v outside the input %v", caret, box.Bounds)
 	}
@@ -50,7 +52,7 @@ func TestComposerHeight(t *testing.T) {
 
 func (f *chatFixture) draftHeight(t *testing.T) float32 {
 	t.Helper()
-	a, ok := f.tt.Access("消息")
+	a, ok := f.tt.AccessNamed("消息")
 	if !ok {
 		t.Fatalf("no input in %q", f.tt.Texts())
 	}

@@ -8,12 +8,12 @@ import (
 	"image/png"
 	"math"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -102,45 +102,11 @@ type outcome struct {
 	saved string
 }
 
-// ImageJobs 持有尚未处理结果的图片操作。翻页、关闭查看器、切换对话都不会丢弃它们。
-type ImageJobs struct {
-	pending []*task
-}
-
+// task 的状态由完成回调在界面线程上更新，切换图片后后台操作仍会交付给原窗口。
 type task struct {
-	// 这三项只在界面线程使用。保存路径属于发起操作的列表。
-	files      ImageFiles
-	savedPaths map[string]string
-	inViewer   bool
-	// key 是那张图的缓存键。
-	key string
-	mu  sync.Mutex
-	outcome
-	done bool
-}
-
-func (s *task) state() (done bool, note, saved string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.done, s.note, s.saved
-}
-
-// apply 在界面线程上把做完的结果用上，复制的放上剪贴板，保存的记在原列表里（右键菜单据此给「在文件夹中显示」）。
-// 返回做完了没有。
-func (s *task) apply(c *ui.Context) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.done {
-		return false
-	}
-	if s.clip != nil {
-		c.Services().WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, s.clip))))
-		s.clip = nil
-	}
-	if s.saved != "" {
-		s.savedPaths[s.key] = s.saved
-	}
-	return true
+	inViewer    bool
+	done        bool
+	note, saved string
 }
 
 type imageAction int
@@ -165,15 +131,15 @@ func exportName(im items.Image, mime string) string {
 }
 
 // start 在后台对图 im（缓存键 key，认出的类型 mime）做 act，做完让窗口重画。Files 没给时保存、打开什么也不做（调用方不给这两项）。
-func (ch *Chat) start(c *ui.Context, im items.Image, key, mime string, act imageAction) *task {
+func (ch *Chat) start(im items.Image, key, mime string, act imageAction) *task {
 	files := ch.Files
 	name, fetch := ch.export(im, mime)
-	return ch.runTask(c, key, act, func() (outcome, error) { return act.do(files, key, name, fetch) })
+	return ch.runTask(key, act, func() (outcome, error) { return act.do(files, key, name, fetch) })
 }
 
-func (ch *Chat) startFetched(c *ui.Context, im items.Image, key string, act imageAction) *task {
+func (ch *Chat) startFetched(im items.Image, key string, act imageAction) *task {
 	files, fetch := ch.Files, ch.fetcher(im)
-	return ch.runTask(c, key, act, func() (outcome, error) {
+	return ch.runTask(key, act, func() (outcome, error) {
 		data, err := fetch()
 		if err != nil {
 			return outcome{}, err
@@ -187,19 +153,28 @@ func (ch *Chat) startFetched(c *ui.Context, im items.Image, key string, act imag
 }
 
 // runTask 在后台跑 work（对缓存键 key 的图做 act），把结果（出错时是 act 的失败提示）记进任务，再让窗口重画。
-func (ch *Chat) runTask(c *ui.Context, key string, act imageAction, work func() (outcome, error)) *task {
-	s := &task{key: key, files: ch.Files, savedPaths: ch.saved}
-	ch.ImageJobs.pending = append(ch.ImageJobs.pending, s)
-	services := c.Services()
+func (ch *Chat) runTask(key string, act imageAction, work func() (outcome, error)) *task {
+	c := ui.Current()
+	files, savedPaths := ch.Files, ch.saved
+	s := new(task)
 	go func() {
 		out, err := work()
 		if err != nil {
 			out = outcome{note: act.failure(err.Error())}
 		}
-		s.mu.Lock()
-		s.outcome, s.done = out, true
-		s.mu.Unlock()
-		services.Invalidate()
+		c.Post(func() {
+			s.done, s.note, s.saved = true, out.note, out.saved
+			if out.clip != nil {
+				c.Clipboard().SetData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, out.clip))))
+			}
+			if out.saved != "" {
+				savedPaths[key] = out.saved
+			}
+			if !s.inViewer {
+				out.notify(c, files)
+			}
+			viewstate.Refresh()
+		})
 	}()
 	return s
 }
@@ -270,44 +245,26 @@ func (ch *Chat) imageMenu(m *ui.Menu, key string, ready, canCopy, busy, keys boo
 			copyItem.Shortcut(ui.Cmd, ui.KeyC)
 			save.Shortcut(ui.Cmd, ui.KeyS)
 		}
-		if copyItem.Chosen() {
-			act(actCopy)
-		}
-		if save.Chosen() {
-			act(actSave)
-		}
-		if m.Item(locales.ChatImageOpen()).Disabled(busy || ch.Files == nil).Chosen() {
+		copyItem.OnClick(func() { act(actCopy) })
+		save.OnClick(func() { act(actSave) })
+		m.Item(locales.ChatImageOpen()).Disabled(busy || ch.Files == nil).OnClick(func() {
 			act(actOpen)
-		}
+		})
 	}
 	if saved := ch.revealable(key); saved != "" {
 		m.Separator()
-		if m.Item(locales.ChatShowInFolder()).Chosen() {
+		m.Item(locales.ChatShowInFolder()).OnClick(func() {
 			ch.Files.Reveal(saved)
-		}
+		})
 	}
 }
 
-// Apply 在界面线程处理已完成的操作。查看器自己显示结果，右键菜单的结果用轻提示。
-func (q *ImageJobs) Apply(c *ui.Context) {
-	kept := q.pending[:0]
-	for _, s := range q.pending {
-		if !s.apply(c) {
-			kept = append(kept, s)
-			continue
-		}
-		if s.inViewer {
-			continue
-		}
-		files := s.files
-		switch {
-		case s.saved != "" && files != nil:
-			saved := s.saved
-			c.AddToast(ui.Toast{Title: s.note, Action: locales.ChatShowInFolder(), OnAction: func() { files.Reveal(saved) }})
-		case s.note != "":
-			c.Toast(s.note)
-		}
+// notify 显示聊天图片右键操作的结果，保存成功时可直接定位文件。
+func (out outcome) notify(c *ui.Context, files ImageFiles) {
+	switch {
+	case out.saved != "" && files != nil:
+		c.AddToast(ui.Toast{Title: out.note, Action: locales.ChatShowInFolder(), OnAction: func() { files.Reveal(out.saved) }})
+	case out.note != "":
+		c.Toast(out.note)
 	}
-	clear(q.pending[len(kept):])
-	q.pending = kept
 }

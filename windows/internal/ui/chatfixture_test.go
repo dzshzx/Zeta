@@ -9,6 +9,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo"
 )
@@ -31,7 +32,7 @@ func newChatFixture(t *testing.T) *chatFixture {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "s1", File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "修登录页", Cwd: "/home/box/web", Updated: at(14)},
 	}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	return f
 }
 
@@ -40,7 +41,7 @@ func (f *chatFixture) link() *hubtest.ChatLink { return f.devices.Chat(f.id) }
 // push 推一行 conv.state 的变化（fields 是 JSON 对象里的各项，不带大括号）。
 func (f *chatFixture) push(fields string) {
 	f.link().Push(`{"type":"conv.state","conv":"w1",` + fields + `}`)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 }
 
 // sent 取走发出的请求，只留 method 是 want 的那些的参数 JSON。

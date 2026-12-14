@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
@@ -31,11 +31,9 @@ type finder struct {
 	byItem map[string][2]int
 	// dirty：条目换了，命中要重算；jump：当前那一处换了，要滚过去。
 	dirty, jump bool
-	// 当前那一处在回答里时，回答的 Markdown 还要滚到它所在的块：marked 是那个回答标好的原文，at 是当前那一处在里面的位置；
-	// anchor 是还要给 Markdown 递几帧定位（列表先滚到那一条、建出来以后它才滚得到块），jumps 是第几次跳。
-	marked     string
-	at, anchor int
-	jumps      uint64
+	// 当前命中在排版后的来源文本里对应的块。
+	marked string
+	at     int
 	// texts 是各条目能查的段（按条目 id 记着，原文没变就不重新解析）。
 	texts map[string]*findText
 	// extracted 是给条目切过几次能查的段（解析回答的 Markdown，对话长时费工夫）：没在查找时不切，原文没变的不重切。
@@ -84,6 +82,7 @@ func (ch *Chat) SetFind(query string) {
 	f := &ch.find
 	f.query, f.lower = query, lowerSameWidth(query)
 	f.dirty = true
+	defer ch.changed()
 	if query == "" {
 		// 停止查找：命中和切好的段都不要了，不查的时候不花工夫
 		f.matches, f.byItem, f.index, f.texts = nil, nil, -1, nil
@@ -98,6 +97,7 @@ func (ch *Chat) FindStep(delta int) {
 	}
 	f.index = ((f.index+delta)%len(f.matches) + len(f.matches)) % len(f.matches)
 	f.jump = true
+	ch.changed()
 }
 
 // FindCount 是当前那一处是第几个（从 0 数，没有时 -1）和一共几处；查找词为空时是 (-1, 0)。
@@ -399,27 +399,11 @@ func (ch *Chat) findFrame() {
 		return
 	}
 	if k := ch.items[row].Kind; k != items.Answer && k != items.Thought {
-		ch.list.ScrollTo(row, ui.Center)
+		ch.list.ScrollTo(row, style.Center)
 		return
 	}
 	// 回答可能很长：先滚到这一条，再让它的 Markdown 滚到命中处所在的块
-	ch.list.ScrollTo(row, ui.Start)
-	f.jumps++
-	f.anchor = 3
-}
-
-// anchorFrame 给回答的 Markdown 递定位：跳完以后的几帧里 Anchor 指向当前那一处所在的块，之后撤掉
-// （开着时别的回答换了原文也会去找这个定位，找不到不滚，但没必要一直开着）。
-func (ch *Chat) anchorFrame(c *ui.Context) {
-	f := &ch.find
-	if f.anchor <= 0 {
-		ch.answer.Anchor = ""
-		return
-	}
-	f.anchor--
-	ch.answer.Anchor, ch.answer.AnchorVersion = findAnchor, f.jumps
-	ch.answer.AnchorBlock = f.anchorBlock
-	c.Invalidate()
+	ch.list.ScrollTo(row, style.Start)
 }
 
 const findAnchor = "zeta-find"

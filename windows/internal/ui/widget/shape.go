@@ -4,6 +4,7 @@ import (
 	"math"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -194,11 +195,11 @@ func addContinuousCorner(p *ui.Path, vx, vy float32, m cornerMetrics, inX, inY, 
 type Surface struct {
 	Shape Shape
 	// Fill 是底色；有毛玻璃时是叠在模糊背景上的那层（半透明）。
-	Fill ui.Color
+	Fill style.Color
 	// Gradient 非零时替代 Fill 沿连续圆角轮廓填充线性渐变。
 	Gradient ui.LinearGradient
 	// Edge 不是零值时沿轮廓描一圈细边（Width 宽，默认 1）。
-	Edge  ui.Color
+	Edge  style.Color
 	Width float32
 	// Blur 不是 0 时是毛玻璃（Frost）：元素下方内容按这么多 DIP 模糊后再叠 Fill。
 	Blur float32
@@ -235,7 +236,7 @@ func (s Surface) hasFill() bool {
 
 type surfaceEdge struct {
 	shape      Shape
-	edge       ui.Color
+	edge       style.Color
 	width      float32
 	openTop    bool
 	openBottom bool
@@ -280,6 +281,14 @@ func (s Surface) PaintMaterial(p *ui.Painter, box ui.Rect, _ [4]float32) {
 	surfaceEdge{s.Shape, s.Edge, s.Width, s.OpenTop, s.OpenBottom}.paint(p, box)
 }
 
+// AttachMaterial 让使用毛玻璃的面随半透明设置重画。
+func (s Surface) AttachMaterial(el ui.Element) ui.Material {
+	if s.Blur > 0 {
+		watchTranslucent(el)
+	}
+	return s
+}
+
 func (s Surface) paintFill(p *ui.Painter, box ui.Rect) {
 	if !s.hasFill() {
 		return
@@ -312,10 +321,10 @@ func (s Surface) paintFill(p *ui.Painter, box ui.Rect) {
 // Paint 给元素 e 挂上连续圆角的面与描边，并同步元素的圆角半径供裁切、阴影和焦点框使用。
 func (s Surface) Paint(e ui.Element) ui.Element {
 	r := s.Shape.Radii
-	e = e.Radius(r[0], r[1], r[2], r[3])
+	e.Style(style.Radius(r[0], r[1], r[2], r[3]))
 	if s.hasFill() {
 		fillOnly := s
-		fillOnly.Edge = ui.Color{}
+		fillOnly.Edge = style.Color{}
 		e = e.Material(fillOnly)
 	}
 	if s.Edge.A > 0 {
@@ -327,39 +336,67 @@ func (s Surface) Paint(e ui.Element) ui.Element {
 	return e
 }
 
-// PaintInteractive 给可交互元素 e 设置手型光标、按下/悬停底色（非禁用时）并用连续圆角绘制表面。
-func (s Surface) PaintInteractive(c *ui.Context, e ui.Element) ui.Element {
-	if !e.IsDisabled() {
-		k := Of(c)
-		e.Cursor(ui.CursorPointer)
-		switch {
-		case e.Pressed():
-			s.Fill = k.Press
-		case e.Hovered():
-			s.Fill = k.Hover
+// PaintFocused 给输入区域绘制随键盘焦点变化的边框。
+func (s Surface) PaintFocused(e ui.Element, focused func() bool, edge style.Color) ui.Element {
+	normal := s.Edge
+	border := surfaceEdge{s.Shape, normal, s.Width, s.OpenTop, s.OpenBottom}
+	s.Edge = style.Color{}
+	s.Paint(e)
+	ui.Watch(focused, func(on, _ bool) {
+		border.edge = normal
+		if on {
+			border.edge = edge
 		}
-	}
-	return s.Paint(e)
+		e.Repaint()
+	})
+	return e.DrawOver(func(p *ui.Painter, box ui.Rect) { border.paint(p, box) })
 }
 
-// PaintSidebarInteractive 同 PaintInteractive，悬停态改用侧栏专用悬停底色以与选中态拉开层级。
-func (s Surface) PaintSidebarInteractive(c *ui.Context, e ui.Element) ui.Element {
-	if !e.IsDisabled() {
-		k := Of(c)
-		e.Cursor(ui.CursorPointer)
+// PaintInteractive 按元素的悬停和按下状态绘制底色；禁用时保留默认底色和光标。
+func (s Surface) PaintInteractive(e ui.Element) ui.Element {
+	return s.paintInteractive(e, Of().Hover)
+}
+
+// PaintSidebarInteractive 的悬停底色取侧栏配色。
+func (s Surface) PaintSidebarInteractive(e ui.Element) ui.Element {
+	return s.paintInteractive(e, Of().SidebarHover)
+}
+
+func (s Surface) paintInteractive(e ui.Element, hover style.Color) ui.Element {
+	e.Style(style.Cursor(style.CursorPointer), style.Disabled(style.Cursor(style.CursorDefault)))
+	return s.Paint(e).Material(buttonSurface{s, hover, Of().Press})
+}
+
+type buttonSurface struct {
+	surface      Surface
+	hover, press style.Color
+}
+
+func (b buttonSurface) PaintMaterial(p *ui.Painter, box ui.Rect, _ [4]float32) {
+	s := b.surface
+	if !p.Disabled() {
 		switch {
-		case e.Pressed():
-			s.Fill = k.Press
-		case e.Hovered():
-			s.Fill = k.SidebarHover
+		case p.Pressed():
+			s.Fill = b.press
+		case p.Hovered():
+			s.Fill = b.hover
 		}
 	}
-	return s.Paint(e)
+	s.paintFill(p, box)
 }
 
 // PaintImage 在元素 e 上按连续圆角轮廓裁切绘制图片 src（支持位图 *ui.Bitmap 与矢量图 *ui.SVG；
 // Cover 模式按 posY 纵向对齐，Contain 模式完整显示）。fallbackFill 非透明时在图片下方或图片为空时铺底色。
-func PaintImage(e ui.Element, shape Shape, src ui.ImageSource, fit ui.Fit, posY float32, fallbackFill ui.Color) ui.Element {
+func PaintImage(e ui.Element, shape Shape, src ui.ImageSource, fit ui.Fit, posY float32, fallbackFill style.Color) ui.Element {
+	r := shape.Radii
+	e.Style(style.Radius(r[0], r[1], r[2], r[3]))
+	return e.Draw(func(p *ui.Painter, box ui.Rect) {
+		DrawImage(p, box, shape, src, fit, posY, fallbackFill)
+	})
+}
+
+// DrawImage 在画布的 box 内按 shape 裁切图片，供动画在每次绘制时指定位置和圆角。
+func DrawImage(p *ui.Painter, box ui.Rect, shape Shape, src ui.ImageSource, fit ui.Fit, posY float32, fallbackFill style.Color) {
 	switch s := src.(type) {
 	case *ui.Bitmap:
 		if s == nil {
@@ -370,67 +407,60 @@ func PaintImage(e ui.Element, shape Shape, src ui.ImageSource, fit ui.Fit, posY 
 			src = nil
 		}
 	}
-	r := shape.Radii
-	e = e.Radius(r[0], r[1], r[2], r[3])
-	if src == nil && fallbackFill.A == 0 {
-		return e
+	if box.W <= 0 || box.H <= 0 || src == nil && fallbackFill.A == 0 {
+		return
 	}
-	return e.Draw(func(p *ui.Painter, box ui.Rect) {
-		if box.W <= 0 || box.H <= 0 {
-			return
-		}
-		path := shapePaths.Get().(*ui.Path)
-		defer shapePaths.Put(path)
-		shape.fillPathAt(path, box.X, box.Y, box.W, box.H)
-		if fallbackFill.A > 0 {
-			p.FillPath(path, fallbackFill)
-		}
-		if src == nil {
-			return
-		}
-		p.ClipPath(path, func() {
-			switch s := src.(type) {
-			case *ui.Bitmap:
-				if fit == ui.Cover {
-					iw, ih := s.Size()
-					if iw <= 0 || ih <= 0 {
-						return
-					}
-					bw, bh := float32(iw), float32(ih)
-					scale := max(box.W/bw, box.H/bh)
-					srcW, srcH := box.W/scale, box.H/scale
-					region := ui.Rect{
-						X: (bw - srcW) * 0.5,
-						Y: (bh - srcH) * posY,
-						W: srcW,
-						H: srcH,
-					}
-					p.ImageRegion(s, region, box, ui.ImageOptions{})
+	path := shapePaths.Get().(*ui.Path)
+	defer shapePaths.Put(path)
+	shape.fillPathAt(path, box.X, box.Y, box.W, box.H)
+	if fallbackFill.A > 0 {
+		p.FillPath(path, fallbackFill)
+	}
+	if src == nil {
+		return
+	}
+	p.ClipPath(path, func() {
+		switch s := src.(type) {
+		case *ui.Bitmap:
+			if fit == ui.Cover {
+				iw, ih := s.Size()
+				if iw <= 0 || ih <= 0 {
 					return
 				}
-				p.Image(s, box, fit)
-			case *ui.SVG:
-				if fit == ui.Cover {
-					bw, bh := s.Size()
-					if bw <= 0 || bh <= 0 {
-						return
-					}
-					scale := max(box.W/bw, box.H/bh)
-					dstW, dstH := bw*scale, bh*scale
-					dst := ui.Rect{
-						X: box.X + (box.W-dstW)*0.5,
-						Y: box.Y + (box.H-dstH)*posY,
-						W: dstW,
-						H: dstH,
-					}
-					p.Image(s, dst, ui.FillBox)
-					return
+				bw, bh := float32(iw), float32(ih)
+				scale := max(box.W/bw, box.H/bh)
+				srcW, srcH := box.W/scale, box.H/scale
+				region := ui.Rect{
+					X: (bw - srcW) * 0.5,
+					Y: (bh - srcH) * posY,
+					W: srcW,
+					H: srcH,
 				}
-				p.Image(s, box, fit)
-			default:
-				p.Image(src, box, fit)
+				p.ImageRegion(s, region, box, ui.ImageOptions{})
+				return
 			}
-		})
+			p.Image(s, box, fit)
+		case *ui.SVG:
+			if fit == ui.Cover {
+				bw, bh := s.Size()
+				if bw <= 0 || bh <= 0 {
+					return
+				}
+				scale := max(box.W/bw, box.H/bh)
+				dstW, dstH := bw*scale, bh*scale
+				dst := ui.Rect{
+					X: box.X + (box.W-dstW)*0.5,
+					Y: box.Y + (box.H-dstH)*posY,
+					W: dstW,
+					H: dstH,
+				}
+				p.Image(s, dst, ui.FillBox)
+				return
+			}
+			p.Image(s, box, fit)
+		default:
+			p.Image(src, box, fit)
+		}
 	})
 }
 
@@ -440,26 +470,40 @@ func CardSurface(k *Colors) Surface {
 }
 
 // CardSegment 给单段或多段连成的卡片元素挂上统一的外边距、连续圆角、细边与裁切，消除相邻段之间的双横线。
-func CardSegment(e ui.Element, k *Colors, fill ui.Color, first, last bool) ui.Element {
-	return Surface{Shape: ShapeCard, Fill: fill, Edge: k.Divider}.Segment(first, last).Paint(e).Margin(0, 16).Clip()
+func CardSegment(e ui.Element, k *Colors, fill style.Color, first, last bool) ui.Element {
+	return Surface{Shape: ShapeCard, Fill: fill, Edge: k.Divider}.Segment(first, last).Paint(e).Style(style.Margin(0, 16), style.Overflow(style.Clip))
 }
 
 // InlineBadge 给 RichText 内的行内代码或编号引用挂上统一的圆角底块与左右排版留白（命中 mygo 行内胶囊分支，避免退化为紧贴文字的直角色块）。
-func InlineBadge(e ui.Element, fill ui.Color) ui.Element {
-	return e.Background(fill).Radius(RadiusMicro).Padding(0, 4)
+func InlineBadge(fill style.Color) style.Attr {
+	return style.Of(style.Background(fill), style.Radius(RadiusMicro), style.Padding(0, 4))
 }
 
 // Shadow 是浮起元素与弹出菜单的统一阴影：往下偏 4、模糊 16。
-func Shadow(e ui.Element, k *Colors) ui.Element { return e.Shadow(0, 4, 16, 0, k.Shadow) }
+func Shadow(e ui.Element, k *Colors) ui.Element {
+	return e.Style(style.Shadow(style.BoxShadow{Y: 4, Blur: 16, Color: k.Shadow}))
+}
 
 // DialogShadow 是居中模态对话框的深层阴影。
-func DialogShadow(e ui.Element, k *Colors) ui.Element { return e.Shadow(0, 12, 48, 0, k.Shadow) }
+func DialogShadow(e ui.Element, k *Colors) ui.Element {
+	return e.Style(style.Shadow(style.BoxShadow{Y: 12, Blur: 48, Color: k.Shadow}))
+}
 
 // ControlShadow 是开关、分段控件等小型滑块的轻阴影。
-func ControlShadow(e ui.Element, k *Colors) ui.Element { return e.Shadow(0, 1, 2, 0, k.ControlShadow) }
+func ControlShadow(e ui.Element, k *Colors) ui.Element {
+	return e.Style(controlShadow(k))
+}
+
+func controlShadow(k *Colors) style.Attr {
+	return style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: k.ControlShadow})
+}
 
 // TooltipShadow 是悬停提示气泡的阴影。
-func TooltipShadow(e ui.Element, k *Colors) ui.Element { return e.Shadow(0, 2, 8, 0, k.TooltipShadow) }
+func TooltipShadow(e ui.Element, k *Colors) ui.Element {
+	return e.Style(style.Shadow(style.BoxShadow{Y: 2, Blur: 8, Color: k.TooltipShadow}))
+}
 
 // FloatingShadow 是悬浮操作按钮的轻阴影。
-func FloatingShadow(e ui.Element, k *Colors) ui.Element { return e.Shadow(0, 2, 12, 0, k.PanelShadow) }
+func FloatingShadow(e ui.Element, k *Colors) ui.Element {
+	return e.Style(style.Shadow(style.BoxShadow{Y: 2, Blur: 12, Color: k.PanelShadow}))
+}

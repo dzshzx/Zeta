@@ -4,14 +4,15 @@
 package chatview
 
 import (
-	"math"
 	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -48,6 +49,8 @@ type Chat struct {
 	OpenSubagent func(toolUseID string)
 	// Records 给出一个工作组后面要画的记录行（它发起的工作流、组建的协同队伍），没给时不画。
 	Records func(it items.Item) (items.Item, []Record)
+	// RecordsRevision 在工作流、协同队伍等记录的归属或状态改变时更新。
+	RecordsRevision func() uint64
 	// OpenConversation：给了时，回答或思考里点击了 conversation://<id> 链接，传给它验证并在当前主机打开该会话。
 	OpenConversation func(sessionID string)
 	// HarnessShort 把工具标识转成短名（如跨 CLI 对等消息卡片显示对方来源工具）；没给时只显示对话名。
@@ -68,9 +71,9 @@ type Chat struct {
 	// 看大图的保存是灰的、图拖不出去。
 	Files ImageFiles
 	// AutoLoadRemote：为真时回答里的网络图直接取，不先显示「加载图片」等用户点（设置「常规」里的「自动加载网络图片」）。
-	// 每帧问一次，改了设置马上跟着变；没给时等用户点。
+	// 改动设置时，已显示的图片也更新加载提示；没给时等用户点。
 	AutoLoadRemote func() bool
-	// WrapLines / SetWrapLines：全局控制代码块、文件改动对比与工具详情是否自动折行；每帧读取，快捷按钮点击直接写回全局设置。
+	// WrapLines / SetWrapLines：全局控制代码块、文件改动对比与工具详情是否自动折行；控件订阅设置变化，快捷按钮点击直接写回全局设置。
 	// 没给时默认开启自动折行并落到组件内的回退值（便于离线单测）。
 	WrapLines    func() bool
 	SetWrapLines func(bool)
@@ -81,9 +84,7 @@ type Chat struct {
 	// 没给时回退到本地参数 s.Input 同步计算（历史预览或离线测试）。
 	LoadToolDetail func(stepID, locale string) (string, *items.Diff, error)
 	// Images 与 ImageScope 为可选的跨会话共享图片缓存与作用域键映射；未设置时退化为仅在当前 Chat 内缓存。
-	Images *ImageStore
-	// ImageJobs 由窗口内所有列表和查看器共用，窗口每帧处理一次完成的操作。
-	ImageJobs  *ImageJobs
+	Images     *ImageStore
 	ImageScope func(items.Image) string
 	// ToolDetails 与 ToolDetailScope 为可选的跨会话已结束工具详情缓存与作用域提供者；未设置或 Scope 为空时仅在当前 Chat 内缓存。
 	ToolDetails     *ToolDetailStore
@@ -96,27 +97,32 @@ type Chat struct {
 	Now func() time.Time
 	// 消息操作（见 actions.go）：用户消息右键菜单里「复制」后面的项、挂在一轮最后一项（用户消息的 RoundLast）下面的操作排、
 	// 正在编辑的那条。都拿到这一轮的用户消息和之后还有几轮（later，0 是最后一轮）。
-	UserMenu func(c *ui.Context, m *ui.Menu, user items.Item, later int)
-	Actions  func(c *ui.Context, user items.Item, later int)
+	UserMenu func(m *ui.Menu, user items.Item, later int)
+	Actions  func(user items.Item, later int)
 	Editing  string
 	// Header 画在第一条上面，和条目一起滚动（没有条目时也画）；「更早的记录」画在它下面。Footer 画在最后一条下面。
 	// Framed：条目连成一张卡片，只有第一段画上面的圆角、最后一段画下面的圆角（Footer 也在卡片里）。
 	// Width 是内容最宽多少，没设时是 contentWidth。子代理页用它们在步骤上面画概要、把步骤装进卡片。
-	Header, Footer func(c *ui.Context)
+	Header, Footer func()
 	Framed         bool
 	Width          float32
 
 	items []items.Item
 	// users 是各条用户消息的下标，按先后；rounds 是各轮操作排挂在哪一项下面（用户消息的 RoundLast → 它在 users 里是第几条）。
 	// 条目一换就重算（indexRounds），画的时候不再往前往后找。
-	users  []int
-	rounds map[string]int
-	list   ui.ListState
+	users    []int
+	rounds   map[string]int
+	list     *ui.ListElement[items.Item, string]
+	scroll   *ui.ScrollState
+	revision *ui.Signal[uint64]
+	// streams 保存屏内流式 Markdown 的文本信号，追加正文只更新这一块。
+	streams    map[string]*ui.Signal[string]
+	pendingRow int
 	// answer、thinking 是回答和思考的 Markdown 设置；thinkingTheme 是思考用的淡色字。
 	answer, thinking           markdown.Options
 	answerTheme, thinkingTheme markdown.Theme
 	// open 记着各张折叠卡展开没有（按「种类:id」），条目换掉后照样留着。
-	open map[string]*bool
+	open map[string]*ui.Signal[bool]
 	// changes 是各步文件改动的对比（按步骤的 id），条目换掉时丢掉对应的。
 	changes map[string]*changeView
 	// details 是展开过的各步工具调用展开后的文字（按步骤的 id），条目换掉时丢掉对应的，界面语言变了时重算。
@@ -129,25 +135,20 @@ type Chat struct {
 	allowed map[string]bool
 	// saved 记着各张图（按缓存键）这次存到了本机的哪，右键菜单据此给「在文件夹中显示」。
 	saved map[string]string
-	// placed 是这一帧画出来、露在可视区里的各张图在窗口里的位置（按缓存键，上一帧的布局），看大图从这里放大出来、缩回这里；
-	// viewport 是上一帧列表的可视区（窗口坐标，去掉顶上被浮着的东西盖住的 Top）。
-	placed   map[string]ui.Rect
-	viewport ui.Rect
+	// thumbnails 是仍挂在虚拟列表里的缩略图，打开或收起看图器时读取它当前的窗口坐标。
+	thumbnails map[string]ui.Element
 	// workLen 记录各工作组最近一次渲染时的步数，用于在流式 1→2 步增长时迁移展开状态键；
-	// workRunning 记录最近一帧各工作组运行区（折叠摘要行或展开态进行中步骤行）在窗口中的位置；
+	// workRunning 保留当前工作组的运行区元素，查询时读取它在窗口中的位置；
 	// workRow 是当前正在构建的工作组行号（非工作组渲染期为 -1）。
 	workLen     map[string]int
-	workRunning map[int]ui.Rect
+	workRunning map[int]ui.Element
 	workRow     int
-	// hidden 是看大图正从它放大出来、缩回到它的那张图（按缓存键，看大图每帧交代，只管下一帧）：聊天里的这张这时不画。
-	hidden, hiding string
+	// hidden 是看图器正在从中放大或缩回去的缩略图。
+	hidden *ui.Signal[string]
 	// marks 是各条用户消息按 Markdown 着色的区间（按条目 id，usertext.go），原文或配色变了时重算。
-	marks  map[string]*widget.MarkdownCache
-	paging paging
+	marks map[string]*widget.MarkdownCache
 	// find 是对话内查找（find.go）。
 	find finder
-	// linkCtx 记着最近一帧绘图的上下文，供构造时复用的链接回调使用，避免每帧分配闭包。
-	linkCtx *ui.Context
 	// wrapFallback 是未提供 WrapLines 回调时的回退折行状态（默认 true）。
 	wrapFallback bool
 }
@@ -157,12 +158,10 @@ const loadAhead = 3
 // New 返回一个空的聊天列表：一打开就在底部，跟着新内容走。每个对话用一个，换对话时换一个新的
 // （列表的位置、折叠卡的展开与否、取过的图都跟着对话走）。
 func New() *Chat {
-	ch := &Chat{ImageJobs: &ImageJobs{}, open: map[string]*bool{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
+	ch := &Chat{open: map[string]*ui.Signal[bool]{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
 		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, marks: map[string]*widget.MarkdownCache{},
-		saved: map[string]string{}, placed: map[string]ui.Rect{}, workLen: map[string]int{}, workRunning: map[int]ui.Rect{}, workRow: -1,
-		wrapFallback: true}
-	ch.list.FollowEnd = true
-	ch.list.Key = func(row int) any { return ch.items[row].ID }
+		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{}, workRow: -1,
+		wrapFallback: true, scroll: ui.NewScrollState(), streams: map[string]*ui.Signal[string]{}, revision: ui.NewSignal(uint64(0)), hidden: ui.NewSignal(""), pendingRow: -1}
 	ch.thinking.Theme = &ch.thinkingTheme
 	ch.answer.Theme = &ch.answerTheme
 	// 流式回答跟随核心推送节奏直接显示，不再按显示器满刷新率逐词淡入重绘整窗。
@@ -172,22 +171,18 @@ func New() *Chat {
 	ch.answer.CodeBlock = CodeBlockHandler(&ch.answer, ch.wrapLines, ch.setWrapLines)
 	ch.thinking.CodeBlock = CodeBlockHandler(&ch.thinking, ch.wrapLines, ch.setWrapLines)
 	onLink := func(raw string) {
-		if ch.linkCtx == nil {
-			return
-		}
 		if id, ok := sessionproto.ParseConversationURL(raw); ok {
 			if ch.OpenConversation != nil {
 				ch.OpenConversation(id)
 			}
 			return
 		}
-		OpenMarkdownLinkWith(ch.linkCtx, raw, ch.OnOpenFile, ch.OpenLink)
+		OpenMarkdownLinkWith(raw, ch.OnOpenFile, ch.OpenLink)
 	}
 	ch.answer.OnLink = onLink
 	ch.thinking.OnLink = onLink
-	linkMenu := MarkdownLinkMenu(&ch.linkCtx)
-	ch.answer.LinkMenu = linkMenu
-	ch.thinking.LinkMenu = linkMenu
+	ch.answer.LinkMenu = MarkdownLinkMenu
+	ch.thinking.LinkMenu = MarkdownLinkMenu
 	setMath(&ch.answer, &ch.answerTheme, answerMathScale)
 	setMath(&ch.thinking, &ch.thinkingTheme, thinkingMathScale)
 	return ch
@@ -213,11 +208,15 @@ func (ch *Chat) setWrapLines(on bool) {
 // SetItems 整份换掉条目（打开会话、重新取了一份时）。折叠卡展开与否按 id 留着。
 func (ch *Chat) SetItems(list []items.Item) {
 	ch.items = list
+	for _, it := range list {
+		ch.syncWorkExpandState(it)
+	}
 	ch.indexRounds()
 	ch.find.dirty = true
 	clear(ch.changes)
 	clear(ch.details)
 	clear(ch.marks)
+	ch.changed()
 }
 
 // Splice 把从下标 at 起的 remove 项换成 add（serve 推来的增量）。越界时返回错误、不改列表：本地和推送对不上了，
@@ -231,11 +230,13 @@ func (ch *Chat) Splice(at, remove int, add []items.Item) error {
 		ch.forget(it)
 	}
 	for _, it := range add {
+		ch.syncWorkExpandState(it)
 		ch.forget(it)
 	}
 	ch.find.dirty = true
 	ch.items = next
 	ch.indexRounds()
+	ch.changed()
 	return nil
 }
 
@@ -248,6 +249,11 @@ func (ch *Chat) Append(at int, ap items.Append) error {
 	ch.forget(ch.items[at])
 	ch.find.dirty = true
 	ch.items = next
+	if source := ch.streams[ap.ID]; source != nil && ap.StepID == "" {
+		source.Set(next[at].DisplayText())
+	} else {
+		ch.changed()
+	}
 	return nil
 }
 
@@ -260,8 +266,10 @@ func (ch *Chat) PatchSteps(at int, sp items.StepPatch) error {
 	for _, u := range sp.Updates {
 		ch.forgetStep(ch.items[at].Steps[u.Index])
 	}
+	ch.syncWorkExpandState(next[at])
 	ch.find.dirty = true
 	ch.items = next
+	ch.changed()
 	return nil
 }
 
@@ -281,7 +289,16 @@ func (ch *Chat) forgetStep(s items.Step) {
 }
 
 // ScrollToEnd 回到底部并跟着新内容走（发消息、点「回到底部」时）。
-func (ch *Chat) ScrollToEnd() { ch.list.ScrollToEnd() }
+func (ch *Chat) ScrollToEnd() {
+	ch.pendingRow = -1
+	if ch.list != nil {
+		ch.list.ScrollToEnd()
+	} else {
+		ch.scroll = ui.NewScrollState()
+	}
+}
+
+func (ch *Chat) changed() { ch.revision.Update(func(v uint64) uint64 { return v + 1 }) }
 
 // ShownRows 返回列表当前实际展示的行数（编辑较早消息时只展示到被编辑条为止）。
 func (ch *Chat) ShownRows() int { return ch.shownRows() }
@@ -291,15 +308,23 @@ func (ch *Chat) ScrollToRow(row int) {
 	if row < 0 || row >= ch.shownRows() {
 		return
 	}
-	ch.list.ScrollTo(row, ui.Start)
+	if ch.list == nil || !ch.list.Valid() {
+		ch.pendingRow = row
+		return
+	}
+	ch.list.ScrollTo(row, style.Start)
 }
 
 // AtEnd 报告上一帧显示着底部；不在底部时调用方显示「回到底部」。还没排过版（刚打开的第一帧）、没有条目时也算在底部。
 func (ch *Chat) AtEnd() bool {
+	if ch.list == nil {
+		return true
+	}
+	atEnd := ch.list.AtEnd()
 	if first, last := ch.list.Visible(); last < first {
 		return true
 	}
-	return ch.list.AtEnd()
+	return atEnd
 }
 
 // WorkRunningVisible 报告第 row 行工作组的运行区当前是否在列表可视区内可见（用于避免底部运行状态条与屏内工作组重复播报）。
@@ -309,6 +334,10 @@ func (ch *Chat) WorkRunningVisible(row int) bool {
 	if row < 0 || row >= rows {
 		return false
 	}
+	if ch.list == nil {
+		return ch.AtEnd() && row >= rows-2
+	}
+	ch.scroll.Y()
 	first, last := ch.list.Visible()
 	if last < first {
 		// 首帧未布局且默认跟底时，列表末尾的运行工作组必然首帧可见，避免首帧闪烁状态条。
@@ -317,12 +346,13 @@ func (ch *Chat) WorkRunningVisible(row int) bool {
 	if row < first || row > last {
 		return false
 	}
-	r, ok := ch.workRunning[row]
-	if !ok || r.H <= 0 || ch.viewport.H <= 0 {
+	r := ch.workRunning[row].Bounds()
+	viewport := ch.viewportBounds()
+	if r.H <= 0 || viewport.H <= 0 {
 		return ch.AtEnd()
 	}
-	top := max(r.Y, ch.viewport.Y)
-	bot := min(r.Y+r.H, ch.viewport.Y+ch.viewport.H)
+	top := max(r.Y, viewport.Y)
+	bot := min(r.Y+r.H, viewport.Y+viewport.H)
 	return bot-top >= min(r.H*0.5, 24)
 }
 
@@ -332,136 +362,188 @@ const listTop = 12
 const contentWidth = 768
 
 // View 画聊天列表，返回列表的元素，由调用方定大小（通常 Grow(1)）。
-func (ch *Chat) View(c *ui.Context) ui.Element {
-	ch.ImageJobs.Apply(c)
-	clear(ch.placed)
-	clear(ch.workRunning)
-	ch.hiding, ch.hidden = ch.hidden, ""
-	rows := ch.shownRows()
-	if ch.paging.next(rows) && ch.Earlier.idle() && ch.LoadEarlier != nil {
-		ch.LoadEarlier()
+func (ch *Chat) View() ui.Element {
+	c := ui.Current()
+	dark := func() bool { return widget.SystemDark(c) }
+	ui.Watch(dark, func(_, _ bool) { styleMarkdown(&ch.answerTheme, &ch.thinkingTheme) })
+	ch.answer.AnchorBlock = ch.find.anchorBlock
+	window := viewstate.Changes()
+
+	// 条目本身的增量与编辑截断分别订阅。中枢推送其他会话时不让虚拟列表再核对一遍所有行。
+	editing := ui.NewMemo(viewstate.Bind(func() string { return ch.Editing }))
+	visible := func() []items.Item {
+		ch.revision.Get()
+		editing.Get()
+		return ch.items[:ch.shownRows()]
 	}
-	ch.findFrame()
-	ch.anchorFrame(c)
-	ch.linkCtx = c
-	wrap := ch.wrapLines()
-	ch.answer.WrapCode = wrap
-	ch.thinking.WrapCode = wrap
-	styleMarkdown(c, &ch.answerTheme, &ch.thinkingTheme)
-	list := ui.List(c, &ch.list, rows, func(row int) {
-		if ch.paging.built(row) && ch.Earlier.idle() {
-			c.Invalidate()
+	list := ui.List(visible, func(it items.Item) string { return it.ID }, func(it items.Item, r ui.ListRow) {
+		ch.column().Children(func() {
+			ui.DynamicOn(func() rowView {
+				ch.revision.Get()
+				window()
+				ch.refind()
+				v := ch.rowView(it.ID, r.Index())
+				v.dark = dark()
+				return v
+			}, func(v rowView) {
+				if v.valid {
+					ch.row(v.row, ch.shownRows())
+				}
+			})
+		})
+	}).FollowEnd()
+	ch.list = list
+	ui.OnCleanup(func() {
+		if ch.list == list {
+			ch.list = nil
+			clear(ch.workRunning)
 		}
-		ch.column(c).Children(func() { ch.row(c, row, rows) })
 	})
+	list.TrackScroll(ch.scroll)
 	list.Children(func() {
-		if rows == 0 && (ch.Header != nil || ch.Earlier.shown()) {
-			ch.column(c).Children(func() { ch.header(c) })
+		ui.DynamicOn(func() Earlier {
+			window()
+			ch.revision.Get()
+			if ch.shownRows() == 0 {
+				return ch.Earlier
+			}
+			return Earlier{}
+		}, func(_ Earlier) {
+			ui.Show(func() bool { return len(visible()) == 0 }, func() { ch.column().Children(ch.header) })
+		})
+	})
+	list.Style(style.Padding(listTop+ch.Top, 24, 20, 24)).Label(locales.ChatContent())
+	if ch.pendingRow >= 0 {
+		list.ScrollTo(ch.pendingRow, style.Start)
+		ch.pendingRow = -1
+	}
+
+	// 滚动状态在布局完成后更新。只有同一批条目向上滚进顶端时自动取更早记录。
+	type position struct {
+		rows, first int
+		y           float32
+	}
+	ui.Watch(func() position {
+		y := ch.scroll.Y()
+		first, _ := list.Visible()
+		return position{ch.shownRows(), first, y}
+	}, func(p, old position) {
+		if p.rows == old.rows && p.y < old.y && p.first <= loadAhead && ch.Earlier.idle() && ch.LoadEarlier != nil {
+			viewstate.Action(ch.LoadEarlier)()
 		}
 	})
-	ch.viewport = list.Bounds()
-	ch.viewport.Y, ch.viewport.H = ch.viewport.Y+ch.Top, ch.viewport.H-ch.Top
-	// 照 Compose 从顶上往下排；内容多了跟到底部靠 FollowEnd
-	return list.Padding(listTop+ch.Top, 24, 20, 24).Label(locales.ChatContent())
+	ui.Watch(ch.revision.Get, func(_, _ uint64) { ch.findFrame() })
+	return list.Element
 }
 
-// paging 认出用户往上翻到了列表顶上附近，好自动载入更早的记录。列表只建看得见的行（和上下几行），所以比较相邻两帧
-// 建的最上面一行：行数没变、最上面一行往上走了，就是往上翻了（滚轮、触控板、滚动条、翻页键都算）；数据插进来时行数变了，
-// 跟随底部只往下走，都不算。认出来的那一帧在建列表，不能当场让调用方改条目，所以记下、要一帧，在下一帧开头载入。
-type paging struct {
-	top, rows         int // 这一帧建的最上面一行，这一帧的行数
-	lastTop, lastRows int // 上一帧的；lastTop 为 -1 表示上一帧没建行
-	due               bool
+// rowView 记下同一条记录的内容之外会改变该行的状态。虚拟列表负责更新内容，其他行的流式文字不会重建这一行。
+type rowView struct {
+	row, matches, current, later        int
+	valid, last, editing, waiting, wrap bool
+	dark                                bool
+	roundLast                           string
+	records                             uint64
+	query                               string
+	earlier                             Earlier
 }
 
-func (p *paging) next(rows int) bool {
-	due := p.due
-	p.due = false
-	p.lastTop, p.lastRows = p.top, p.rows
-	if p.lastTop == math.MaxInt {
-		p.lastTop = -1
+func (ch *Chat) rowView(id string, row int) rowView {
+	if row < 0 || row >= ch.shownRows() || ch.items[row].ID != id {
+		return rowView{}
 	}
-	p.top, p.rows = math.MaxInt, rows
-	return due
+	matches, cur := ch.find.matchesIn(id)
+	v := rowView{row: row, valid: true, last: row == ch.shownRows()-1, editing: id == ch.Editing, waiting: ch.WaitingPrompt, wrap: ch.wrapLines(), matches: len(matches), current: cur}
+	if ch.items[row].Kind == items.Work && ch.RecordsRevision != nil {
+		v.records = ch.RecordsRevision()
+	}
+	if len(matches) > 0 {
+		v.query = ch.find.query
+	}
+	if row == 0 {
+		v.earlier = ch.Earlier
+	}
+	if user, later, ok := ch.roundAt(row); ok {
+		v.roundLast, v.later = user.ID, later
+	}
+	return v
 }
 
-func (p *paging) built(row int) bool {
-	p.top = min(p.top, row)
-	if p.due || row > loadAhead || p.rows != p.lastRows || row >= p.lastTop {
-		return false
+func (ch *Chat) viewportBounds() ui.Rect {
+	if ch.list == nil {
+		return ui.Rect{}
 	}
-	p.due = true
-	return true
+	r := ch.list.Bounds()
+	r.Y, r.H = r.Y+ch.Top, r.H-ch.Top
+	return r
 }
 
 // earlierRow 是列表顶上「更早的记录」那一行：平时是一句可以点的「载入更早的 N 条记录」（往上翻到顶附近时会自己载入，
 // 内容不满一屏、翻不动时点它），载入中是转圈，没读到时说明原因，能重试的点一下重试。
-func (ch *Chat) earlierRow(c *ui.Context) {
-	k := widget.Of(c)
+func (ch *Chat) earlierRow() {
+	k := widget.Of()
 	e := ch.Earlier
 	canLoad := e.idle() && ch.LoadEarlier != nil
-	ui.Row(c).FillWidth().MinHeight(44).Padding(4, 0).Justify(ui.Center).AlignItems(ui.Center).Gap(8).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.MinHeight(44), style.Padding(4, 0), style.Justify(style.Center), style.Align(style.Center), style.Gap(8)).Children(func() {
 		switch {
 		case e.Loading:
-			widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM)
-			ui.Text(c, locales.ChatLoadingEarlier()).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
+			widget.Spinner().Style(style.Width(widget.SpinnerSM), style.Height(widget.SpinnerSM))
+			ui.Text(locales.ChatLoadingEarlier()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary))
 		case e.Failed != "" && canLoad:
 			label := locales.ChatTapToRetry(e.Failed)
-			b := widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(c,
-				ui.ButtonBase(c).Label(label).Padding(4, 10).MaxWidthPercent(100),
+			b := widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(
+				ui.ButtonBase().Label(label).Style(style.Padding(4, 10), style.MaxWidth(style.Percent(100))),
 			)
 			b.Children(func() {
-				ui.Text(c, label).FontSize(widget.SizeBodyS).FontWeight(widget.WeightAction).TextColor(k.PrimaryText).
-					MaxLines(2).Ellipsis("…").TextAlign(ui.Center)
+				ui.Text(label).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightAction)), style.TextColor(k.PrimaryText), style.MaxLines(2), style.Ellipsis("…"), style.TextAlign(style.Center))
 			}).OnClick(ch.LoadEarlier)
 		case e.Failed != "":
 			text := e.Failed
 			if e.Retry {
 				text = locales.ChatTapToRetry(text)
 			}
-			ui.Text(c, text).FontSize(widget.SizeBodyS).TextColor(k.Secondary).MaxLines(2).TextAlign(ui.Center)
+			ui.Text(text).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.MaxLines(2), style.TextAlign(style.Center))
 		case canLoad:
-			widget.TextButton(c, locales.ChatLoadEarlier(e.Skipped)).OnClick(ch.LoadEarlier)
+			widget.TextButton(locales.ChatLoadEarlier(e.Skipped)).OnClick(ch.LoadEarlier)
 		default:
-			ui.Text(c, locales.ChatLoadEarlier(e.Skipped)).FontSize(widget.SizeBodyS).TextColor(k.PrimaryText)
+			ui.Text(locales.ChatLoadEarlier(e.Skipped)).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.PrimaryText))
 		}
 	})
 }
 
-func (ch *Chat) item(c *ui.Context, row int) {
+func (ch *Chat) item(row int) {
 	it := ch.items[row]
 	switch it.Kind {
 	case items.User:
 		if it.Peer != "" {
-			ch.peerMessage(c, it)
+			ch.peerMessage(it)
 		} else {
-			ch.userMessage(c, it, row)
+			ch.userMessage(it, row)
 		}
 	case items.Answer:
-		ch.answerBlock(c, it, row)
+		ch.answerBlock(it, row)
 	case items.Thought:
-		ch.thoughtBlock(c, it, row)
+		ch.thoughtBlock(it, row)
 	case items.Notice:
-		noticeRow(c, it)
-		ch.actionRow(c, row, 0)
+		noticeRow(it)
+		ch.actionRow(row, 0)
 	case items.Work:
 		var recs []Record
 		if ch.Records != nil {
 			it, recs = ch.Records(it)
 		}
 		if len(it.Steps) > 0 {
-			ch.workGroup(c, it, row)
+			ch.workGroup(it, row)
 		}
-		ch.records(c, recs)
-		ch.actionRow(c, row, 2)
+		ch.records(recs)
+		ch.actionRow(row, 2)
 	}
 }
 
-func (ch *Chat) flag(key string, def bool) *bool {
-	p, ok := ch.open[key]
-	if !ok {
-		p = &def
-		ch.open[key] = p
+func (ch *Chat) flag(key string, def bool) *ui.Signal[bool] {
+	if p := ch.open[key]; p != nil {
+		return p
 	}
+	p := ui.NewSignal(def)
+	ch.open[key] = p
 	return p
 }

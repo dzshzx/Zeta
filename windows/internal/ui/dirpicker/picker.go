@@ -10,7 +10,9 @@ import (
 	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -47,8 +49,8 @@ type Dialog struct {
 	opt          Options
 	host         string
 	checkingPath string
+	listSeq      uint64
 	state        *hubpicker.State
-	listState    ui.ListState
 }
 
 // Open 打开目录选择器并开始加载初始目录。
@@ -61,7 +63,6 @@ func (d *Dialog) Open(opt Options) {
 	x, _ := opt.Hub.Host(opt.HostID)
 	d.host = opt.Hub.Name(opt.HostID)
 	d.checkingPath = ""
-	d.listState = ui.ListState{}
 	d.state = hubpicker.New(hubpicker.Config{
 		Mode:       opt.Mode,
 		Current:    opt.Current,
@@ -95,118 +96,114 @@ func textOf(fn func() string) string {
 }
 
 // View 在对话框开着时画出目录选择器。
-func (d *Dialog) View(c *ui.Context) {
-	if !d.open || d.state == nil {
-		return
-	}
-	wasOpen := d.open
-	widget.WideDialog(c, &d.open, dialogWidth, func() {
-		widget.DialogTitle(c, textOf(d.opt.Title), textOf(d.opt.Summary))
-		d.pathBar(c)
-		d.shortcutBar(c)
-		d.listArea(c)
-		d.checkingStrip(c)
-		d.footerBar(c)
+func (d *Dialog) View() {
+	ui.DynamicOn(viewstate.Bind(func() *hubpicker.State {
+		if d.open {
+			return d.state
+		}
+		return nil
+	}), func(state *hubpicker.State) {
+		if state == nil {
+			return
+		}
+		widget.WideDialog(&d.open, dialogWidth, func() {
+			widget.DialogTitle(textOf(d.opt.Title), textOf(d.opt.Summary))
+			d.pathBar()
+			ui.DynamicOn(viewstate.Bind(func() shortcutState {
+				return shortcutState{state.Path, len(state.Shortcuts), state.DimList(), state.Checking}
+			}), func(shortcutState) { d.shortcutBar() })
+			d.listArea()
+			ui.DynamicOn(viewstate.Bind(func() string { return d.checkingPath }), func(string) { d.checkingStrip() })
+			d.footerBar()
+		}, d.Close)
 	})
-	if wasOpen && !d.open {
-		// 点遮罩或按 Esc 关掉了：丢弃在途后台回调
-		d.Close()
-	}
 }
 
-func (d *Dialog) pathBar(c *ui.Context) {
-	ui.Row(c.Key("path-bar")).FillWidth().Padding(0, widget.DialogPadding).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-		if d.state.CanGoUp() {
-			d.upButton(c)
-		}
-		input := d.state.Input
-		submitted := false
-		ui.Box(c.Key("path-box")).Grow(1).MinWidth(0).Children(func() {
-			in := widget.InputWithEnd(c, "path-input", &input, locales.DirPickerPathLabel(), locales.DirPickerPathLabel(), true, func() {
-				if input != d.state.Input {
-					d.state.SetInput(input)
-				}
-				if d.state.HasUncommittedInput() {
-					d.goButton(c)
-				}
-			}).Disabled(d.state.Checking).AutoFocus()
-			if input != d.state.Input {
-				d.state.SetInput(input)
+type shortcutState struct {
+	path          string
+	count         int
+	dim, checking bool
+}
+
+func (d *Dialog) pathBar() {
+	ui.Row().Key("path-bar").Style(s.Width(s.Fill), s.Padding(0, widget.DialogPadding), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Show(viewstate.Bind(d.state.CanGoUp), d.upButton)
+		ui.Box().Key("path-box").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+			type location struct {
+				path string
+				seq  uint64
 			}
-			if in.Submitted() {
-				submitted = true
-			}
+			ui.DynamicOn(viewstate.Bind(func() location { return location{d.state.Path, d.listSeq} }), func(location) {
+				input := d.state.Input
+				in := widget.InputWithEnd("path-input", &input, locales.DirPickerPathLabel(), locales.DirPickerPathLabel(), true, func() {
+					ui.Show(viewstate.Bind(d.state.HasUncommittedInput), d.goButton)
+				})
+				in.OnChange(viewstate.Action(func() { d.state.SetInput(input) }))
+				in.OnSubmit(viewstate.Action(func() {
+					if d.state.HasUncommittedInput() {
+						d.startLoad(d.state.SubmitInput())
+					} else if d.state.CanConfirm() {
+						d.confirm()
+					}
+				}))
+				in.Disabled(viewstate.Bind(func() bool { return d.state.Checking })).AutoFocus()
+			})
 		})
-		if submitted {
-			if d.state.HasUncommittedInput() {
-				d.startLoad(d.state.SubmitInput())
-			} else if d.state.CanConfirm() {
-				d.confirm()
-			}
-		}
 	})
 }
 
-func (d *Dialog) upButton(c *ui.Context) {
-	k := widget.Of(c)
-	b := ui.ButtonBase(c.Key("up")).Size(widget.ControlLG, widget.ControlLG).Justify(ui.Center).AlignItems(ui.Center).
-		Label(locales.DirPickerParent()).Tooltip(locales.DirPickerParent()).
-		Shrink(0).Disabled(d.state.Checking)
-	fill := k.Card
-	if !b.IsDisabled() {
-		b.Cursor(ui.CursorPointer)
-		switch {
-		case b.Pressed():
-			fill = fill.Mix(k.Text, 0.12)
-		case b.Hovered():
-			fill = fill.Mix(k.Text, 0.06)
-		}
-	}
-	widget.Surface{Shape: widget.ShapeControl, Fill: fill, Edge: k.Divider}.Paint(b)
-	b.Children(func() { ui.Icon(c, widget.IconArrowUp).Size(16, 16).TextColor(k.Text) })
-	b.OnClick(func() { d.startLoad(d.state.GoUp()) })
+func (d *Dialog) upButton() {
+	k := widget.Of()
+	b := ui.ButtonBase().Key("up").Style(s.Width(widget.ControlLG), s.Height(widget.ControlLG), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Label(locales.DirPickerParent()).Tooltip(locales.DirPickerParent()).
+		Disabled(viewstate.Bind(func() bool { return d.state.Checking }))
+	b.Style(s.Cursor(s.CursorPointer))
+	widget.Surface{Shape: widget.ShapeControl, Fill: k.Card, Edge: k.Divider}.PaintInteractive(b)
+	b.Children(func() {
+		ui.Icon(widget.IconArrowUp).Style(s.Width(16), s.Height(16), s.TextColor(k.Text))
+	})
+	b.OnClick(viewstate.Action(func() { d.startLoad(d.state.GoUp()) }))
 }
 
-func (d *Dialog) goButton(c *ui.Context) {
-	widget.TextButton(c.Key("go"), locales.DirPickerGo()).Disabled(d.state.Checking).
-		OnClick(func() { d.startLoad(d.state.SubmitInput()) })
+func (d *Dialog) goButton() {
+	widget.TextButton(locales.DirPickerGo()).Key("go").Disabled(viewstate.Bind(func() bool { return d.state.Checking })).
+		OnClick(viewstate.Action(func() { d.startLoad(d.state.SubmitInput()) }))
 }
 
-func (d *Dialog) shortcutBar(c *ui.Context) {
+func (d *Dialog) shortcutBar() {
 	if len(d.state.Shortcuts) == 0 {
-		ui.Box(c.Key("shortcuts-gap")).Height(10).Shrink(0)
+		ui.Box().Key("shortcuts-gap").Style(s.Height(10), s.NoShrink(true))
 		return
 	}
 	// 上下左右各退 3 DIP 交给 ScrollHorizontal 内 Row 的 Padding(3, 3)，使芯片对齐 DialogPadding 与 10 DIP 上下间距的同时，3 DIP 焦点环不被裁切。
-	ui.Box(c.Key("shortcuts-wrap")).FillWidth().Padding(7, widget.DialogPadding-3, 7, widget.DialogPadding-3).Shrink(0).Children(func() {
-		ui.ScrollHorizontal(c.Key("shortcuts")).FillWidth().Children(func() {
-			d.shortcutRow(c)
+	ui.Box().Key("shortcuts-wrap").Style(s.Width(s.Fill), s.Padding(7, widget.DialogPadding-3, 7, widget.DialogPadding-3), s.NoShrink(true)).Children(func() {
+		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill)).Key("shortcuts").Children(func() {
+			d.shortcutRow()
 		})
 	})
 }
 
-func (d *Dialog) shortcutRow(c *ui.Context) {
-	k := widget.Of(c)
-	ui.Row(c).Padding(3, 3).Gap(6).AlignItems(ui.Center).Children(func() {
+func (d *Dialog) shortcutRow() {
+	k := widget.Of()
+	ui.Row().Style(s.Padding(3, 3), s.Gap(6), s.Align(s.Center)).Children(func() {
 		hadFixed, divided := false, false
 		for _, sc := range d.state.Shortcuts {
 			if sc.Kind == hubpicker.ShortcutRecent && hadFixed && !divided {
 				divided = true
-				ui.Box(c.Key("sc-sep")).Width(1).Height(16).Margin(0, 2).Background(k.Divider).Shrink(0)
+				ui.Box().Key("sc-sep").Style(s.Width(1), s.Height(16), s.Margin(0, 2), s.Background(k.Divider), s.NoShrink(true))
 			}
 			hadFixed = hadFixed || sc.Kind != hubpicker.ShortcutRecent
-			d.shortcutChip(c, sc)
+			d.shortcutChip(sc)
 		}
 	})
 }
 
-func (d *Dialog) shortcutChip(c *ui.Context, sc hubpicker.Shortcut) {
+func (d *Dialog) shortcutChip(sc hubpicker.Shortcut) {
 	label := shortcutLabel(sc)
 	path := sc.Path
 	selected := !d.state.DimList() && d.state.Path == path
-	widget.FilterChip(c.Key("sc/"+string(sc.Kind)+"/"+path), label, selected).
-		Tooltip(path).Disabled(d.state.Checking).
-		OnClick(func() { d.startLoad(d.state.BeginLoad(path)) })
+	widget.FilterChip(label, selected).Key("sc/" + string(sc.Kind) + "/" + path).
+		Tooltip(path).Disabled(viewstate.Bind(func() bool { return d.state.Checking })).
+		OnClick(viewstate.Action(func() { d.startLoad(d.state.BeginLoad(path)) }))
 }
 
 func shortcutLabel(sc hubpicker.Shortcut) string {
@@ -222,141 +219,157 @@ func shortcutLabel(sc hubpicker.Shortcut) string {
 	}
 }
 
-func (d *Dialog) listArea(c *ui.Context) {
-	k := widget.Of(c)
-	ui.Box(c.Key("list-wrap")).FillWidth().Padding(0, widget.DialogPadding).Shrink(1).MinHeight(120).Children(func() {
-		widget.CardSurface(k).Paint(ui.Column(c.Key("list-box"))).FillWidth().Height(listBoxHeight).MinHeight(120).Shrink(1).Clip().Children(func() {
-			d.listContent(c)
+func (d *Dialog) listArea() {
+	k := widget.Of()
+	ui.Box().Key("list-wrap").Style(s.Width(s.Fill), s.Padding(0, widget.DialogPadding), s.Shrink(1), s.MinHeight(120)).Children(func() {
+		widget.CardSurface(k).Paint(ui.Column().Key("list-box")).Style(s.Width(s.Fill), s.Height(listBoxHeight), s.MinHeight(120), s.Shrink(1), s.Overflow(s.Clip)).Children(func() {
+			ui.DynamicOn(viewstate.Bind(d.listKey), func(listing) { d.listContent() })
 		})
 	})
 }
 
-func (d *Dialog) listContent(c *ui.Context) {
+// listing 标识列表的本次内容。路径编辑、后台通知都可保留同一份列表及其滚动位置。
+type listing struct {
+	problem, unreachable       string
+	seq                        uint64
+	loading, empty, onlyHidden bool
+}
+
+func (d *Dialog) listKey() listing {
+	st := d.state
+	empty := len(st.VisibleEntries()) == 0
+	return listing{
+		seq: d.listSeq, problem: st.Problem, unreachable: st.Unreachable,
+		loading: st.Loading, empty: empty, onlyHidden: empty && len(st.Entries) > 0 && !st.ShowHidden,
+	}
+}
+
+func (d *Dialog) listContent() {
 	if d.state.Loading {
-		widget.LoadingCenter(c.Key("loading"), locales.DirPickerLoading())
+		ui.Column().Key("loading").Children(func() {
+			widget.LoadingCenter(locales.DirPickerLoading())
+		})
 		return
 	}
 	status := d.state.Status()
 	switch {
 	case status == hubpicker.StatusUnreachable:
-		d.unreachableBody(c)
+		d.unreachableBody()
 	case status == hubpicker.StatusProblem, status == hubpicker.StatusEditing && d.state.Problem != "":
-		d.problemBody(c, status == hubpicker.StatusEditing)
+		d.problemBody()
 	default:
-		d.entriesBody(c, d.state.DimList())
+		d.entriesBody()
 	}
 }
 
-func (d *Dialog) unreachableBody(c *ui.Context) {
-	widget.PageMessage(c.Key("unreachable"), d.state.Unreachable, locales.DirPickerOfflineHint(), locales.CommonRetry(), func() {
+func (d *Dialog) unreachableBody() {
+	widget.PageMessage(d.state.Unreachable, locales.DirPickerOfflineHint(), locales.CommonRetry(), func() {
 		if !d.state.Checking {
 			d.startLoad(d.state.Reload())
 		}
-	}).Disabled(d.state.Checking)
+	}).Key("unreachable").Disabled(viewstate.Bind(func() bool { return d.state.Checking }))
 }
 
-func (d *Dialog) problemBody(c *ui.Context, dim bool) {
-	col := ui.Column(c.Key("problem")).Grow(1).FillWidth().Center().Padding(24)
-	if dim {
-		col.Opacity(0.45)
-	}
+func (d *Dialog) problemBody() {
+	col := ui.Column().Key("problem").Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(24))
+	col.Style(s.Opacity(viewstate.Bind(func() float32 {
+		if d.state.Status() == hubpicker.StatusEditing {
+			return 0.45
+		}
+		return 1
+	})))
 	col.Children(func() {
-		widget.Notice(c, d.state.Problem, widget.Failure).MaxWidth(420)
+		widget.Notice(d.state.Problem, widget.Failure).Style(s.MaxWidth(420))
 	})
 }
 
-func (d *Dialog) entriesBody(c *ui.Context, dim bool) {
-	k := widget.Of(c)
-	entries := d.state.VisibleEntries()
-	if len(entries) == 0 {
+func (d *Dialog) entriesBody() {
+	k := widget.Of()
+	opacity := viewstate.Bind(func() float32 {
+		if d.state.DimList() {
+			return 0.45
+		}
+		return 1
+	})
+	if len(d.state.VisibleEntries()) == 0 {
 		msg := locales.DirPickerEmpty()
 		if len(d.state.Entries) > 0 && !d.state.ShowHidden {
 			msg = locales.DirPickerEmptyHidden()
 		}
-		box := ui.Box(c.Key("empty")).Grow(1).FillWidth()
-		if dim {
-			box.Opacity(0.45)
-		}
+		box := ui.Box().Key("empty").Style(s.Grow(1), s.Width(s.Fill))
+		box.Style(s.Opacity(opacity))
 		box.Children(func() {
-			widget.PageMessage(c, "", msg, "", nil)
+			widget.PageMessage("", msg, "", nil)
 		})
 		return
 	}
-	count := len(entries)
-	if d.state.Truncated {
-		count++
-	}
-	disabled := dim || d.state.Checking
-	d.listState.Key = func(i int) any {
-		if i < len(entries) {
-			return "dir/" + entries[i].Name
+	items := viewstate.Bind(func() []hubpicker.Entry {
+		entries := d.state.VisibleEntries()
+		if d.state.Truncated {
+			// 文件名不会为空。虚拟列表的最后一行显示截断提示。
+			return append(entries[:len(entries):len(entries)], hubpicker.Entry{})
 		}
-		return "truncated"
-	}
-	list := ui.List(c.Key("entries"), &d.listState, count, func(i int) {
-		if i < len(entries) {
-			d.dirRow(c, entries[i], disabled)
+		return entries
+	})
+	list := ui.List(items, func(e hubpicker.Entry) string { return e.Name }, func(e hubpicker.Entry, _ ui.ListRow) {
+		if e.Name != "" {
+			d.dirRow(e)
 			return
 		}
-		ui.Row(c.Key("truncated")).FillWidth().Padding(8, 10).Justify(ui.Center).Children(func() {
-			ui.Text(c, locales.DirPickerTruncated()).FontSize(widget.SizeBodyXS).
-				TextColor(k.Tertiary).TextAlign(ui.Center)
+		ui.Row().Key("truncated").Style(s.Width(s.Fill), s.Padding(8, 10), s.Justify(s.Center)).Children(func() {
+			ui.Text(locales.DirPickerTruncated()).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Tertiary), s.TextAlign(s.Center))
 		})
-	}).Grow(1).FillWidth().Padding(6, widget.ScrollbarTrack, 6, 6).Gap(2)
-	if dim {
-		list.Opacity(0.45).IgnoreInput(true)
-	}
+	}).Key("entries").
+		Style(s.Grow(1), s.Width(s.Fill), s.Padding(6, widget.ScrollbarTrack, 6, 6), s.Gap(2))
+	list.Style(s.Opacity(opacity)).IgnoreInput(viewstate.Bind(d.state.DimList))
 }
 
-func (d *Dialog) dirRow(c *ui.Context, e hubpicker.Entry, disabled bool) {
-	k := widget.Of(c)
-	row := widget.Surface{Shape: widget.ShapeCard.Inner(6)}.PaintInteractive(c,
-		ui.ButtonBase(c.Key("dir/"+e.Name)).FillWidth().MinHeight(36).Padding(6, 10).
-			Gap(10).AlignItems(ui.Center).Label(e.Name).
-			Disabled(disabled).DimDisabled(false),
+func (d *Dialog) dirRow(e hubpicker.Entry) {
+	k := widget.Of()
+	row := widget.Surface{Shape: widget.ShapeCard.Inner(6)}.PaintInteractive(
+		ui.ButtonBase().Key("dir/"+e.Name).Style(s.Width(s.Fill), s.MinHeight(36), s.Padding(6, 10), s.Gap(10), s.Align(s.Center)).Label(e.Name).
+			Disabled(viewstate.Bind(func() bool { return d.state.Checking || d.state.DimList() })).DimDisabled(false),
 	)
 	row.Children(func() {
-		ui.Icon(c, widget.IconFolder).Size(16, 16).TextColor(k.Secondary).Shrink(0)
-		ui.Text(c, e.Name).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		ui.Icon(widget.IconFolder).Style(s.Width(16), s.Height(16), s.TextColor(k.Secondary), s.NoShrink(true))
+		ui.Text(e.Name).Style(s.FontSize(widget.SizeBodyM), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 		if e.Target != "" {
-			ui.Text(c, "→ "+e.Target).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).
-				SingleLine().Ellipsis("…").MaxWidth(210).Shrink(0)
+			ui.Text("→ "+e.Target).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Tertiary), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(210), s.NoShrink(true))
 		}
 	})
 	name := e.Name
-	row.OnClick(func() { d.startLoad(d.state.Enter(name)) })
+	row.OnClick(viewstate.Action(func() { d.startLoad(d.state.Enter(name)) }))
 }
 
-func (d *Dialog) checkingStrip(c *ui.Context) {
+func (d *Dialog) checkingStrip() {
 	if !d.state.Checking || d.checkingPath == "" {
 		return
 	}
-	k := widget.Of(c)
-	ui.Row(c.Key("checking")).FillWidth().Padding(10, widget.DialogPadding, 0, widget.DialogPadding).
-		Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-		widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)
-		ui.Text(c, locales.DeviceCwdVerifying(d.host, d.checkingPath)).
-			FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+	k := widget.Of()
+	ui.Row().Key("checking").Style(s.Width(s.Fill), s.Padding(10, widget.DialogPadding, 0, widget.DialogPadding), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		widget.Spinner().Style(s.Width(widget.SpinnerXS), s.Height(widget.SpinnerXS))
+		ui.Text(locales.DeviceCwdVerifying(d.host, d.checkingPath)).
+			Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 	})
 }
 
-func (d *Dialog) footerBar(c *ui.Context) {
-	k := widget.Of(c)
-	widget.ButtonBarWith(c, func() {
+func (d *Dialog) footerBar() {
+	k := widget.Of()
+	widget.ButtonBarWith(func() {
 		show := d.state.ShowHidden
-		if widget.Switch(c.Key("show-hidden"), &show).Label(locales.DirPickerShowHidden()).
-			Disabled(d.state.Checking).Changed() {
+		widget.Switch(&show).Key("show-hidden").Label(locales.DirPickerShowHidden()).
+			Disabled(viewstate.Bind(func() bool { return d.state.Checking })).OnChange(viewstate.Action(func() {
 			d.state.SetShowHidden(show)
-		}
-		ui.Text(c, locales.DirPickerShowHidden()).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine()
+		}))
+		ui.Text(locales.DirPickerShowHidden()).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.SingleLine(true))
 	}, func() {
-		if widget.DialogButton(c.Key("cancel"), locales.CommonCancel(), widget.Plain).Clicked() {
+		widget.DialogButton(locales.CommonCancel(), widget.Plain).Key("cancel").OnClick(viewstate.Action(func() {
 			d.Close()
-		}
-		if widget.DialogButton(c.Key("confirm"), locales.DirPickerUseDir(), widget.Recommend).
-			Disabled(!d.state.CanConfirm()).Clicked() {
+		}))
+		widget.DialogButton(locales.DirPickerUseDir(), widget.Recommend).Key("confirm").
+			Disabled(viewstate.Bind(func() bool { return !d.state.CanConfirm() })).OnClick(viewstate.Action(func() {
 			d.confirm()
-		}
+		}))
 	})
 }
 
@@ -364,7 +377,7 @@ func (d *Dialog) startLoad(norm string, seq uint64, ok bool) {
 	if !ok {
 		return
 	}
-	d.listState.ScrollTo(0, ui.Start)
+	d.listSeq = seq
 	sc := d.scope
 	lister := d.opt.Hub.DirLister(d.opt.HostID)
 	d.loadSlot.GoTimeout(listTimeout, func(ctx context.Context) func() {

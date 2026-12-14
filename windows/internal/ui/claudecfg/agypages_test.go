@@ -90,7 +90,7 @@ func newAgyFixture(t *testing.T, a *fakeAgy) *fixture {
 }
 
 func (f *fixture) switchNames() []string {
-	f.tt.Frame()
+	f.refresh()
 	var out []string
 	for _, a := range f.tt.AccessAll() {
 		if a.Role == ui.RoleSwitch {
@@ -102,7 +102,7 @@ func (f *fixture) switchNames() []string {
 
 func (f *fixture) switchOn(name string) bool {
 	f.t.Helper()
-	f.tt.Frame()
+	f.refresh()
 	for _, a := range f.tt.AccessAll() {
 		if a.Role == ui.RoleSwitch && a.Name == name {
 			return a.Checked
@@ -165,6 +165,21 @@ func TestAgyHooksPage(t *testing.T) {
 }
 
 // 钩子超时只接受留空或非负整数：非数字与负数禁用保存按钮，且直接调用 saveHook 也不会提交；提交中禁用保存与取消按钮。
+func TestHookDraftKeepsCaretOnModelUpdate(t *testing.T) {
+	f := newAgyFixture(t, &fakeAgy{})
+	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgyHooks()))
+	f.click(locales.ClaudecfgAgyHookAdd())
+	f.typeInto(locales.ClaudecfgAgyHookFieldName(), "ac")
+	f.tt.Key(0, ui.KeyLeft)
+	// 设备上的默认设置回包与正在编辑的钩子无关。
+	f.page.RefreshDefaults()
+	f.refresh()
+	f.tt.Type("b")
+	if got := f.page.hooks.draft.Name; got != "abc" {
+		t.Fatalf("窗口更新打断了输入，钩子名称变成 %q", got)
+	}
+}
+
 func TestAgyHookTimeoutValidation(t *testing.T) {
 	a := &fakeAgy{}
 	f := newAgyFixture(t, a)
@@ -175,7 +190,7 @@ func TestAgyHookTimeoutValidation(t *testing.T) {
 
 	for _, bad := range []string{"abc", "-5", "12s"} {
 		f.page.hooks.timeoutIn = bad
-		f.tt.Frame()
+		f.refresh()
 		btn, ok := f.tt.AccessByRole(ui.RoleButton, locales.CommonSave())
 		if !ok || !btn.Disabled {
 			t.Fatalf("非法超时 %q 时保存按钮应置灰：ok=%v disabled=%v", bad, ok, btn.Disabled)
@@ -188,7 +203,7 @@ func TestAgyHookTimeoutValidation(t *testing.T) {
 
 	f.page.hooks.timeoutIn = ""
 	f.page.hooks.working = true
-	f.tt.Frame()
+	f.refresh()
 	if btn, ok := f.tt.AccessByRole(ui.RoleButton, locales.CommonSave()); !ok || !btn.Disabled {
 		t.Fatalf("提交中保存按钮应置灰：ok=%v disabled=%v", ok, btn.Disabled)
 	}
@@ -201,7 +216,7 @@ func TestAgyHookTimeoutValidation(t *testing.T) {
 	}
 
 	f.page.hooks.working = false
-	f.tt.Frame()
+	f.refresh()
 	if btn, ok := f.tt.AccessByRole(ui.RoleButton, locales.CommonSave()); !ok || btn.Disabled {
 		t.Fatalf("留空超时时保存按钮应可用：ok=%v disabled=%v", ok, btn.Disabled)
 	}
@@ -263,14 +278,14 @@ func TestAgySidecarsPage(t *testing.T) {
 
 func (f *fixture) clickButtonN(name string, n int) {
 	f.t.Helper()
-	f.tt.Frame()
+	f.refresh()
 	for _, a := range f.tt.AccessAll() {
 		if a.Role != ui.RoleButton || a.Name != name {
 			continue
 		}
 		if n == 0 {
-			f.tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
-			f.tt.Frame()
+			f.tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+			f.refresh()
 			return
 		}
 		n--

@@ -77,11 +77,11 @@ func TestLoadFailuresAreShown(t *testing.T) {
 		return nil, false, nil
 	})
 	f.page.RefreshDefaults()
-	f.tt.Frame()
+	f.refresh()
 	f.see(locales.ClaudecfgNotRead("Claude Code"), "设备上的 settings.json 读不出来", locales.CommonRetry())
 	failDefaults = false
 	f.click(locales.CommonRetry())
-	f.tt.Frame()
+	f.refresh()
 	if f.tt.HasText("设备上的 settings.json 读不出来") {
 		t.Errorf("默认值重试成功后还显示错误：%q", f.tt.Texts())
 	}
@@ -90,7 +90,7 @@ func TestLoadFailuresAreShown(t *testing.T) {
 	f.see(locales.ClaudecfgMcpLoadFailed(), "claude mcp list 退出码 1", locales.CommonRetry())
 	failMcp = false
 	f.click(locales.CommonRetry())
-	f.tt.Frame()
+	f.refresh()
 	if f.tt.HasText("claude mcp list 退出码 1") {
 		t.Errorf("重试成功后还显示错误：%q", f.tt.Texts())
 	}
@@ -189,7 +189,7 @@ func TestAutoCompactSyncAndRollbackOnFailure(t *testing.T) {
 	})
 
 	f.page.RefreshDefaults()
-	f.tt.Frame()
+	f.refresh()
 	if f.page.defaults == nil || f.page.defaults.AutoCompactEnabled == nil || *f.page.defaults.AutoCompactEnabled {
 		t.Fatalf("RefreshDefaults 应读取远端 autoCompactEnabled=false：%+v", f.page.defaults)
 	}
@@ -246,7 +246,7 @@ func TestAutoCompactAndAutoTitleUpdateOnTheUIThread(t *testing.T) {
 	for _, fn := range posted {
 		fn()
 	}
-	f.tt.Frame()
+	f.refresh()
 	cs, _ := f.page.currentCoreSettings()
 	if f.page.defaults.AutoCompactEnabled == nil || *f.page.defaults.AutoCompactEnabled || cs.AutoTitle {
 		t.Fatalf("回到界面线程后：自动压缩 %v，自动标题 %v，都应已关", f.page.defaults.AutoCompactEnabled, cs.AutoTitle)

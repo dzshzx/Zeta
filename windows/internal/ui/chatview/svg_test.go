@@ -14,6 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -75,7 +76,7 @@ func TestSVGRendersInChatAndViewerAndExports(t *testing.T) {
 		return &fakeViewerWebView{}, nil
 	}
 	ch.SetItems(userImages(t, 1))
-	tt, w := viewerTesterWith(ch, false, files, true)
+	tt, w := viewerTesterWith(t, ch, false, files, true)
 	settleImages(ch, tt)
 	tt.Advance(time.Second)
 
@@ -137,7 +138,7 @@ func TestComplexSVGViewerUsesWebViewAndCleansUp(t *testing.T) {
 		return fakeWV, nil
 	}
 	ch.SetItems(userImages(t, 1))
-	tt, w := viewerTesterWith(ch, false, files, true)
+	tt, w := viewerTesterWith(t, ch, false, files, true)
 	settleImages(ch, tt)
 	tt.Advance(time.Second)
 
@@ -175,7 +176,7 @@ func TestComplexSVGViewerFallbackWithoutWebView(t *testing.T) {
 	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return rawSVG, nil }
 	// 不提供 NewSVGWebView，触发降级提示与「用默认应用打开」按钮。
 	ch.SetItems(userImages(t, 1))
-	tt, w := viewerTesterWith(ch, false, files, true)
+	tt, w := viewerTesterWith(t, ch, false, files, true)
 	settleImages(ch, tt)
 	tt.Advance(time.Second)
 
@@ -199,28 +200,28 @@ func TestChatAndDocumentOnOpenFileCallback(t *testing.T) {
 		ID:   "a-file",
 		Text: "查看 [report.html](file:///tmp/out/report.html#top) 与 [doc](https://example.com/a)。",
 	}})
-	tt := newTester(ch, 700, 500, false)
+	tt := newTester(t, ch, 700, 500, false)
 	tt.SetClipboard("")
 
-	uitest.Click(t, tt, "report.html")
+	uitest.ClickRole(t, tt, ui.RoleLink, "report.html")
 	if len(openedFiles) != 1 || openedFiles[0] != "/tmp/out/report.html" {
 		t.Fatalf("Chat.OnOpenFile = %v", openedFiles)
 	}
 	if got := tt.Clipboard(); got != "" {
 		t.Fatalf("配置 OnOpenFile 时点击不应写入剪贴板，got %q", got)
 	}
-	uitest.Click(t, tt, "doc")
+	uitest.ClickRole(t, tt, ui.RoleLink, "doc")
 	if len(openedLinks) != 1 || openedLinks[0] != "https://example.com/a" {
 		t.Fatalf("Chat.OpenLink = %v", openedLinks)
 	}
 
 	// Document 未设 OnOpenFile 时维持复制路径，设了 OnOpenFile 时交由回调处理。
 	doc := NewDocument()
-	ttDoc := tester.New(func(c *ui.Context) {
-		doc.View(c, "读取 [spec.md](file:///tmp/spec.md#s1)").Fill()
+	ttDoc := tester.New(t, func() {
+		doc.View("读取 [spec.md](file:///tmp/spec.md#s1)").Style(s.Width(s.Fill), s.Height(s.Fill))
 	}, 600, 400)
 	ttDoc.SetClipboard("")
-	uitest.Click(t, ttDoc, "spec.md")
+	uitest.ClickRole(t, ttDoc, ui.RoleLink, "spec.md")
 	if got := ttDoc.Clipboard(); got != "/tmp/spec.md" {
 		t.Fatalf("未设置 Document.OnOpenFile 时剪贴板 = %q", got)
 	}
@@ -228,7 +229,7 @@ func TestChatAndDocumentOnOpenFileCallback(t *testing.T) {
 	var docFiles []string
 	doc.OnOpenFile = func(path string) { docFiles = append(docFiles, path) }
 	ttDoc.SetClipboard("")
-	uitest.Click(t, ttDoc, "spec.md")
+	uitest.ClickRole(t, ttDoc, ui.RoleLink, "spec.md")
 	if len(docFiles) != 1 || docFiles[0] != "/tmp/spec.md" {
 		t.Fatalf("Document.OnOpenFile = %v", docFiles)
 	}

@@ -124,12 +124,12 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 		return n
 	}
 	// 先移开指针再重新悬停开关胶囊，1 秒后出现悬停提示。
-	f.tt.Move(1, 1)
+	f.tt.MoveTo(ui.Point{X: 1, Y: 1})
 	f.tt.Frame()
 	if before := countText("收起会话详情"); before != 1 {
 		t.Fatalf("悬停前收起按钮文本数 = %d，期望 1：%q", before, f.tt.Texts())
 	}
-	f.tt.Move(toggleBtn.X+toggleBtn.W/2, toggleBtn.Y+toggleBtn.H/2)
+	f.tt.MoveTo(ui.Point{X: toggleBtn.X + toggleBtn.W/2, Y: toggleBtn.Y + toggleBtn.H/2})
 	f.tt.Advance(time.Second)
 	f.tt.Frame()
 	if after := countText("收起会话详情"); after < 2 {
@@ -197,7 +197,7 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 	}
 
 	// 侧栏展开（280 DIP）并将窗口缩窄到 800：聊天页仅余 519 DIP < 720 DIP，自动隐藏右轨且 findBar 不向左溢出到侧栏区域。
-	f.tt.SetSize(800, 860)
+	f.tt.Resize(800, 860)
 	f.notSee(t, "任务进度", "收起会话详情")
 	btn, ok = f.tt.AccessByRole(ui.RoleButton, "展开会话详情")
 	if !ok || btn.Expanded || !btn.Disabled {
@@ -210,7 +210,7 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 
 	// 收起侧栏并将窗口设为恰好 720 DIP：聊天主区保留 420 DIP 与 300 DIP 右轨并存，findBar 宽度扣除右轨且不左溢。
 	f.shell.hidden = true
-	f.tt.SetSize(720, 860)
+	f.tt.Resize(720, 860)
 	f.see(t, "任务进度", "收起会话详情")
 	railCard, ok := f.tt.Find("任务进度")
 	if !ok || railCard.X < inspectorMainMinWidth {
@@ -223,14 +223,14 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 	}
 
 	// 再缩窄 1 DIP（719 < 720）：右轨自动隐藏。
-	f.tt.SetSize(719, 860)
+	f.tt.Resize(719, 860)
 	f.notSee(t, "任务进度", "收起会话详情")
 	if btn, ok := f.tt.AccessByRole(ui.RoleButton, "展开会话详情"); !ok || btn.Expanded || !btn.Disabled {
 		t.Fatalf("719 DIP 下顶栏开关应退出激活态并禁用：ok=%v info=%+v", ok, btn)
 	}
 
 	// 恢复宽窗后自动恢复右轨。
-	f.tt.SetSize(1280, 860)
+	f.tt.Resize(1280, 860)
 	f.see(t, "任务进度", "收起会话详情")
 }
 
@@ -276,9 +276,10 @@ func TestInspectorToggleHiddenWhileOpeningOrLoadingHistory(t *testing.T) {
 	src := *f.app.pane.src
 	src.Opening = true
 	f.app.pane.src = &src
-	openingTester := tester.NewWith(func(c *ui.Context) {
+	openingTester := tester.NewWith(t, func() {
+		c := ui.Current()
 		c.SetTheme(widget.Theme(false))
-		f.app.View(c)
+		f.app.View()
 	}, uitest.WindowWidth, 860, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	uitest.See(t, openingTester, locales.ChatOpening(), "对话操作")
 	uitest.NotSee(t, openingTester, "任务进度", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
@@ -371,9 +372,9 @@ func TestChatHeaderSubtitleRightClickCopiesCwd(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到新对话顶栏副标题 %q：%q", subText, f.tt.Texts())
 	}
-	f.tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
-	if err := f.tt.ChooseMenuItem(locales.ChatCopyFilePath()); err != nil {
-		t.Fatalf("新对话副标题选择右键菜单项失败（菜单=%q）：%v", f.tt.Menu(), err)
+	f.tt.RightClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	if err := uitest.ChooseMenuItem(f.tt, locales.ChatCopyFilePath()); err != nil {
+		t.Fatalf("新对话副标题选择右键菜单项失败（菜单=%q）：%v", uitest.MenuItems(f.tt), err)
 	}
 	if got := f.tt.Clipboard(); got != "/home/box/Zeta" {
 		t.Fatalf("新对话副标题右键复制路径 = %q，期望 /home/box/Zeta", got)
@@ -386,9 +387,9 @@ func TestChatHeaderSubtitleRightClickCopiesCwd(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到已有消息顶栏副标题 %q：%q", subText, f.tt.Texts())
 	}
-	f.tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
-	if err := f.tt.ChooseMenuItem(locales.ChatCopyFilePath()); err != nil {
-		t.Fatalf("已有消息副标题选择右键菜单项失败（菜单=%q）：%v", f.tt.Menu(), err)
+	f.tt.RightClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	if err := uitest.ChooseMenuItem(f.tt, locales.ChatCopyFilePath()); err != nil {
+		t.Fatalf("已有消息副标题选择右键菜单项失败（菜单=%q）：%v", uitest.MenuItems(f.tt), err)
 	}
 	if got := f.tt.Clipboard(); got != "/home/box/Zeta" {
 		t.Fatalf("已有消息副标题右键复制路径 = %q，期望 /home/box/Zeta", got)

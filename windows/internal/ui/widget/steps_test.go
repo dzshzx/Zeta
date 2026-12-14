@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -55,12 +57,16 @@ func TestStepAlignsToSharedTick(t *testing.T) {
 
 func TestSpinnerRepaintsAtStepTickAndPauses(t *testing.T) {
 	SetAnimationsPaused(false)
-	t.Cleanup(func() { SetAnimationsPaused(false) })
+	SetAnimationsSlow(false)
+	t.Cleanup(func() {
+		SetAnimationsPaused(false)
+		SetAnimationsSlow(false)
+	})
 
 	builds := 0
-	tt := tester.New(func(c *ui.Context) {
+	tt := tester.New(t, func() {
 		builds++
-		Spinner(c).Size(14, 14).Label("加载中")
+		Spinner().Style(s.Width(14), s.Height(14)).Label("加载中")
 	}, 80, 80)
 	tt.Frame()
 	baseBuilds := builds
@@ -72,10 +78,28 @@ func TestSpinnerRepaintsAtStepTickAndPauses(t *testing.T) {
 		t.Fatalf("未保留不定进度 RoleProgress 无障碍契约: ok=%v min=%v max=%v now=%v", ok, n.Min, n.Max, n.Now)
 	}
 
+	if tt.Timers() == 0 {
+		t.Fatal("可见的转圈指示器没有预约下一次绘制")
+	}
+	shown := tt.Image().Pix
 	SetAnimationsPaused(true)
-	tt.Frame()
-	if tt.FramePending() {
+	SetAnimationsSlow(true)
+	tt.Advance(StepTick)
+	if !bytes.Equal(shown, tt.Image().Pix) {
+		t.Fatal("暂停后旧计时器到期、焦点变化时指示器仍在转")
+	}
+	if tt.FrameRequested() || tt.Timers() != 0 {
 		t.Fatal("动画暂停后仍挂着待画帧")
+	}
+	SetAnimationsPaused(false)
+	tt.Frame()
+	if tt.Timers() == 0 {
+		t.Fatal("恢复可见后指示器没有重新预约绘制")
+	}
+	resumed := tt.Image().Pix
+	tt.Advance(SlowStepTick)
+	if bytes.Equal(resumed, tt.Image().Pix) {
+		t.Fatal("恢复可见后指示器仍停在同一格")
 	}
 }
 

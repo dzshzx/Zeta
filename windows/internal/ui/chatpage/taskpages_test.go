@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -87,11 +89,11 @@ func TestBackgroundTasksPage(t *testing.T) {
 		t.Fatalf("没找到子代理行的副标题：%q", f.tt.Texts())
 	}
 	sx, sy := summaryRect.X+summaryRect.W/2, summaryRect.Y+summaryRect.H/2
-	f.tt.Move(sx, sy)
-	if got := f.tt.Cursor(); got != ui.CursorPointer {
-		t.Fatalf("悬停在子代理副标题上光标 = %v，应为 %v", got, ui.CursorPointer)
+	f.tt.MoveTo(ui.Point{X: sx, Y: sy})
+	if got := f.tt.Cursor(); got != s.CursorPointer {
+		t.Fatalf("悬停在子代理副标题上光标 = %v，应为 %v", got, s.CursorPointer)
 	}
-	f.tt.ClickAt(sx, sy)
+	f.tt.ClickAt(ui.Point{X: sx, Y: sy})
 	f.see(t, "子代理", "子代理类型 Explore", "用时", "6 秒", "交给它的指令", "找出所有直接读 config 文件的地方")
 	f.notSee(t, "输出", "报告")
 	if got := f.sent("conv.task_output"); got != nil {
@@ -170,12 +172,12 @@ func TestBackUnwatchesWhenNoPageBelowWatches(t *testing.T) {
 	f.app.openTask(p, tasks[0])
 	f.app.openSubagent(p, "toolu_a1")
 	f.app.openTask(p, tasks[1]) // 子代理的任务：不看输出
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.sent("conv.task_output")
 	var unwatched []string
 	for range 6 {
 		f.app.back(p)
-		f.tt.Frame()
+		tester.Refresh(f.tt)
 		for _, c := range f.link().Took() {
 			if strings.Contains(c.JSON(), `"watch":false`) {
 				unwatched = append(unwatched, c.Method)

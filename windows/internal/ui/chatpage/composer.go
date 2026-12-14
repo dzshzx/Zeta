@@ -10,86 +10,165 @@ import (
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // composer 是输入栏（照 ChatGPT、Codex 客户端）：一圈细边的大圆角面板，上面一排待发的附件，再是多行输入框（Enter 发送，
 // Shift+Enter 换行；回答中发的进排队条；粘贴图片、文件收成附件），下面一排按钮（composerToolbar）。
-func (a *Page) composer(c *ui.Context, p *chatPane) {
-	k := widget.Of(c)
-	ready := p.src.Conv != nil && p.src.CwdProblem == nil
-	hint := composerHint(a.harness(p).Names.Short, p.state.Busy)
-	// 固定的 Key：上面的附着托盘随对话忙闲来去，输入栏不跟着换身份，不然正在组字的输入法会被打断
-	widget.DockShadow(widget.DockSurface(k).Paint(ui.Column(c.Key("composer"))).FillWidth().Clip().Padding(8, 10).Gap(2), k).Children(func() {
-		a.slashList(c, p)
-		a.composerAttachments(c, p)
-		_, winH := c.Size()
-		_, natural := c.MeasureText(0, ui.Span{Text: "M", Size: composerFontSize})
-		in := ui.TextAreaBase(c.Key("draft"), &p.draft).Placeholder(hint).PlaceholderColor(k.Tertiary).Label(locales.ComposerMessage()).FillWidth().
-			Lines(composerMinLines, composerMaxLines(winH, natural)).Padding(5, 6).FontSize(composerFontSize).LineHeight(composerLeading).Disabled(!ready).
-			TextRanges(p.marks.Of(k, p.draft, nil)...).
-			OnPaste(func(string) bool { return a.paste(c, p) }).
-			OnTextKey(func(tk ui.TextKey) bool {
-				if a.slashKey(p, tk) {
-					return true
+func (a *Page) composer(p *chatPane) {
+	c := ui.Current()
+	k := widget.Of()
+	ready := func() bool { return p.src.Conv != nil && p.src.CwdProblem == nil }
+	// 输入框常驻，附件、补全列表和工具栏各自响应变化，输入法合成和撤销栈留在这个编辑器中。
+	widget.DockShadow(widget.DockSurface(k).Paint(ui.Column().Key("composer")).Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Padding(8, 10), style.Gap(2)), k).Children(func() {
+		var in *ui.TextAreaElement
+		chatBranch(func() slashKeyState {
+			return slashKeyState{p.draft, p.slash.dismissed, p.slash.chosen, p.slash.caretIn(p.draft), p.revs.Commands, p.acts.editing != nil, p.tool()}
+		}, func() { a.slashList(p) })
+		a.composerAttachments(p)
+
+		draft := ui.NewSignal(p.draft)
+		in = ui.TextAreaBase(draft).Placeholder(viewstate.Bind(func() string {
+			return composerHint(a.harness(p).Names.Short, p.state.Busy)
+		})).TextRanges(func() []ui.TextRange { return p.marks.Of(widget.Of(), draft.Get(), nil) })
+		lineHeight := max(c.ShapeText("M", style.FontSize(composerFontSize), 0).Height, composerFontSize*composerLeading)
+		maxLines := func() int { return composerMaxLines(c.Size().Get().Height, lineHeight) }
+		in.Lines(composerMinLines, ui.Untrack(maxLines))
+		ui.Watch(maxLines, func(n, _ int) { in.Lines(composerMinLines, n) })
+		syncCaret := func() {
+			c.Post(func() {
+				if !in.Valid() {
+					return
 				}
-				if tk.Key != ui.KeyEnter || tk.Mods != 0 {
-					return false // Shift+Enter 换行
+				old := p.slash.caretIn(p.draft)
+				saveCaret(in, p)
+				if old != p.slash.caret {
+					viewstate.Refresh()
 				}
-				a.sendWith(tk.Text(), func() { tk.SetText("") })
-				return true
 			})
-		insertPending(in, p)
-		slashInsert(c, in, p)
-		a.composerToolbar(c, p, ready)
+		}
+		in.OnPointer(func(event ui.PointerEvent) {
+			if event.Kind == ui.PointerRelease {
+				syncCaret()
+			}
+		})
+		in.OnChange(func() {
+			p.draft = draft.Peek()
+			saveCaret(in, p)
+			viewstate.Refresh()
+		}).OnPaste(func(string) bool {
+			if !a.paste(p) {
+				return false
+			}
+			viewstate.Refresh()
+			return true
+		}).OnTextKey(func(tk ui.TextKey) bool {
+			saveCaret(in, p)
+			if a.slashKey(p, tk) {
+				slashInsert(in, p, draft)
+				viewstate.Refresh()
+				return true
+			}
+			if tk.Key != ui.KeyEnter || tk.Mods != 0 {
+				// 方向键改变光标后重新定位补全词，编辑器先处理该按键。
+				if tk.Key == ui.KeyLeft || tk.Key == ui.KeyRight || tk.Key == ui.KeyHome || tk.Key == ui.KeyEnd {
+					syncCaret()
+				}
+				return false
+			}
+			a.sendWith(tk.Text(), func() { p.draft = ""; tk.SetText("") })
+			viewstate.Refresh()
+			return true
+		})
+		in.Key("draft").Style(style.PlaceholderColor(k.Tertiary), style.Width(style.Fill), style.Padding(5, 6), style.FontSize(composerFontSize), style.FixedLineHeight(lineHeight)).Label(locales.ComposerMessage()).
+			Disabled(viewstate.Bind(func() bool { return !ready() }))
+		syncInput := func() {
+			draft.Set(p.draft)
+			if p.insert != "" || p.slash.pick != "" {
+				insertPending(in, p, draft)
+				slashInsert(in, p, draft)
+				c.Post(viewstate.Refresh)
+			}
+			saveCaret(in, p)
+		}
+		syncInput()
+		ui.Watch(viewstate.Changes(), func(_, _ uint64) { syncInput() })
+		a.composerToolbar(p, ready)
 	})
+}
+
+type slashKeyState struct {
+	text, dismissed string
+	selected, caret int
+	commands        uint64
+	editing         bool
+	tool            string
 }
 
 // composerToolbar 是输入栏底下那排按钮（照手机版 ChatBottomBar 的次序与图标）：左边一排只画图标的圆钮，依次是添加附件、权限模式、
 // 新对话的设备与命令行工具（桌面版才有）、模型、思考强度、上下文用量和主机负载，当前值写在悬停提示与读屏名字里；右边是停止和发送。
-func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-			if ready {
-				a.attachMenu(c)
-			}
-			if p.src.Conv == nil {
-				return
-			}
-			a.modeMenu(c, p)
-			a.newChatHostButton(c, p)
-			if p.canSwitchHarness() {
-				a.harnessMenu(c, p)
-			}
-			spec := a.modelMenu(c, p)
-			a.effortMenu(c, p, spec)
-			a.usageButton(c, p, spec)
-			a.hostLoadChip(c, p)
-		})
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-			if p.state.Busy {
-				widget.StopButton(c, locales.CommonStop()).OnClick(func() {
-					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Interrupt(ctx) })
+func (a *Page) composerToolbar(p *chatPane, ready func() bool) {
+	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+			ui.Show(viewstate.Bind(ready), a.attachMenu)
+			ui.Show(viewstate.Bind(func() bool { return p.src.Conv != nil }), func() {
+				type modeKey struct {
+					mode    chat.Mode
+					tool    string
+					allow   *chat.AllowAll
+					devices uint64
+				}
+				chatBranch(func() modeKey { return modeKey{p.state.Mode, p.tool(), p.state.AllowAll, a.hub.StateRevs().Devices} }, func() { a.modeMenu(p) })
+				a.newChatHostButton(p)
+				ui.Show(viewstate.Bind(p.canSwitchHarness), func() {
+					chatBranch(p.tool, func() { a.harnessMenu(p) })
 				})
-			}
-			widget.SendButton(c, locales.ComposerSend(), ready && sendable(p, p.draft)).OnClick(func() {
-				a.sendWith(p.draft, func() { p.draft = "" })
+				menu := ui.NewMemo(viewstate.Bind(func() *modelMenuCache { return a.modelChoices(p) }))
+				ui.DynamicOn(menu.Get, func(m *modelMenuCache) { a.modelMenu(m.spec) })
+				type effortKey struct {
+					model         *modelMenuCache
+					applied       string
+					effort, speed *string
+					ultracode     *chat.Ultracode
+				}
+				chatBranch(func() effortKey {
+					return effortKey{menu.Get(), p.state.Usage.AppliedEffort, p.state.Effort, p.state.Speed, p.state.Ultracode}
+				}, func() { a.effortMenu(p, menu.Peek().spec) })
+				a.usageButton(p, func() chat.ModelMenuSpec { return menu.Peek().spec })
+				a.hostLoadChip(p)
+			})
+		})
+
+		ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			ui.Show(viewstate.Bind(func() bool { return p.state.Busy }), func() {
+				widget.StopButton(locales.CommonStop()).OnClick(viewstate.Action(func() {
+					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Interrupt(ctx) })
+				}))
+			})
+			chatBranch(func() bool { return ready() && sendable(p, p.draft) }, func() {
+				widget.SendButton(locales.ComposerSend(), ready() && sendable(p, p.draft)).OnClick(viewstate.Action(func() {
+					a.sendWith(p.draft, func() { p.draft = "" })
+				}))
 			})
 		})
 	})
 }
 
-func insertPending(in ui.Element, p *chatPane) {
+func insertPending(in *ui.TextAreaElement, p *chatPane, draft *ui.Signal[string]) {
 	if p.insert == "" {
 		return
 	}
 	if strings.TrimSpace(p.draft) == "" {
 		p.draft = p.insert
+		draft.Set(p.draft)
 	} else {
 		start, end := in.TextSelection()
 		in.ReplaceText(start, end, p.insert)
+		p.draft = draft.Peek()
 	}
 	p.insert = ""
 }
@@ -99,25 +178,25 @@ func sendable(p *chatPane, text string) bool {
 	return comp.CanSend(true, at.Uploading(), text, len(at.Images), len(at.Entries()))
 }
 
-func (a *Page) attachMenu(c *ui.Context) {
-	widget.MenuButton(c.Key("attach"), func(t ui.Element) { widget.BarIcon(c, t, widget.IconPlus, locales.ComposerAddAttachment()) }, func(m *widget.Menu) {
-		if m.Add(widget.Entry{Icon: widget.IconImage, Label: locales.ComposerAttachImages()}) {
+func (a *Page) attachMenu() {
+	widget.MenuButton(func(t ui.Element) { widget.BarIcon(t, widget.IconPlus, locales.ComposerAddAttachment()) }, func(m *widget.Menu) {
+		m.Add(widget.Entry{Icon: widget.IconImage, Label: locales.ComposerAttachImages()}).OnClick(viewstate.Action(func() {
 			a.pickAttachments(true, false)
-		}
-		if m.Add(widget.Entry{Icon: widget.IconPaperclip, Label: locales.ComposerAttachFiles()}) {
+		}))
+		m.Add(widget.Entry{Icon: widget.IconPaperclip, Label: locales.ComposerAttachFiles()}).OnClick(viewstate.Action(func() {
 			a.pickAttachments(false, false)
-		}
-		if m.Add(widget.Entry{Icon: widget.IconFolder, Label: locales.ComposerAttachFolder()}) {
+		}))
+		m.Add(widget.Entry{Icon: widget.IconFolder, Label: locales.ComposerAttachFolder()}).OnClick(viewstate.Action(func() {
 			a.pickAttachments(false, true)
-		}
-		if m.Add(widget.Entry{Icon: widget.IconEdit, Label: locales.ComposerAttachPath()}) {
+		}))
+		m.Add(widget.Entry{Icon: widget.IconEdit, Label: locales.ComposerAttachPath()}).OnClick(viewstate.Action(func() {
 			a.openPathDialog()
-		}
+		}))
 		m.Separator()
-		if m.Add(widget.Entry{Icon: widget.IconFavorites, Label: locales.ComposerSavedPrompts()}) {
+		m.Add(widget.Entry{Icon: widget.IconFavorites, Label: locales.ComposerSavedPrompts()}).OnClick(viewstate.Action(func() {
 			a.prompts.open()
-		}
-	})
+		}))
+	}).Key("attach")
 }
 
 // sendWith 处理裸设置命令，或发出输入框里的 text 和待发的附件：没东西可发、对话没打开或起不了进程时不发，返回 false（输入框不清）。
@@ -171,32 +250,32 @@ func (a *Page) sendWith(text string, clear func()) bool {
 // modeMenu 是权限模式（同 Composer.kt 的 PermissionModeChip）：用户在这个对话里选的，没选过时是进程此刻用的。按钮上只画盾牌，
 // 模式名写在悬停提示和读屏名字里（「权限模式：逐项确认」）。模式清单、风险等级与模式名均从工具描述读取；
 // 工具描述里有「本对话全部放行」（caps.allow_all）的分两组，「模式」下面隔一条线是「工具放行」的「本对话全部放行」。
-func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
+func (a *Page) modeMenu(p *chatPane) {
 	info := a.harness(p)
 	current := comp.EffectiveMode(p.state.Mode)
 	label := comp.ModeLabelForInfo(info, current)
 	allowAll := p.state.AllowAll
 	icon := modeIcon(info.PermissionModeRisk(current), allowAll)
 	allowAllGroup := info.Caps.AllowAll
-	widget.MenuButton(c.Key("mode"), func(t ui.Element) { widget.BarIcon(c, t, icon, locales.ComposerPermissionMode(label)) }, func(m *widget.Menu) {
+	widget.MenuButton(func(t ui.Element) { widget.BarIcon(t, icon, locales.ComposerPermissionMode(label)) }, func(m *widget.Menu) {
 		if allowAllGroup {
 			m.Heading(locales.ComposerModeGroup())
 		}
 		for _, mode := range chat.PermissionModesForInfo(info) {
-			if m.Choice(mode.Label(), mode.Value == current) {
+			m.Choice(mode.Label(), mode.Value == current).OnClick(viewstate.Action(func() {
 				value := mode.Value
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &value) })
-			}
+			}))
 		}
 		if allowAllGroup {
 			m.Separator()
 			m.Heading(locales.ComposerToolGroup())
-			if m.Check(allowAllEntry(allowAll)) {
+			m.Check(allowAllEntry(allowAll)).OnClick(viewstate.Action(func() {
 				on := allowAll == nil || !allowAll.On
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetAllowAll(ctx, on) })
-			}
+			}))
 		}
-	})
+	}).Key("mode")
 }
 
 func allowAllEntry(s *chat.AllowAll) widget.CheckEntry {
@@ -240,17 +319,19 @@ func composerHint(name string, busy bool) string {
 
 // harnessMenu 在尚未开始的新对话输入栏中切换工具，列的是这台设备的工具描述里本版认得的几种。桌面版才有（手机版在模型菜单里换工具），
 // 按钮上画当前工具的标识（同手机版会话列表、设置里的 ZetaIcons.harness），工具名写在悬停提示和读屏名字里。
-func (a *Page) harnessMenu(c *ui.Context, p *chatPane) {
+func (a *Page) harnessMenu(p *chatPane) {
 	cur := p.tool()
-	widget.MenuButton(c.Key("harness"), func(t ui.Element) {
-		widget.BarIcon(c, t, HarnessIcon(cur), locales.ComposerHarness(a.harness(p).Names.Title))
+	widget.MenuButton(func(t ui.Element) {
+		widget.BarIcon(t, HarnessIcon(cur), locales.ComposerHarness(a.harness(p).Names.Title))
 	}, func(m *widget.Menu) {
 		for _, h := range a.hub.Harnesses(p.src.Backend) {
-			if m.Choice(h.Names.Title, h.Name == cur) && h.Name != cur {
-				a.setChatHarness(p, h.Name)
-			}
+			m.Choice(h.Names.Title, h.Name == cur).OnClick(viewstate.Action(func() {
+				if h.Name != cur {
+					a.setChatHarness(p, h.Name)
+				}
+			}))
 		}
-	})
+	}).Key("harness")
 }
 
 func (a *Page) setChatHarness(p *chatPane, h string) {

@@ -39,7 +39,9 @@ func In(locale string) Messages { return Messages{locale} }
 // in the language the app shows.
 //
 // 查对话的工作目录时那台设备没回话。
-func HostNoResponse(host string) string { return In(i18n.Locale()).HostNoResponse(host) }
+func HostNoResponse(host string) string {
+	return i18n.Say(func(l string) string { return In(l).HostNoResponse(host) })
+}
 
 // HostNoResponse says "「{host}」无响应（超时）"
 // in the language of msgs.
@@ -54,7 +56,7 @@ func (msgs Messages) HostNoResponse(host string) string {
 //
 // 聊天窗格里的提示：对话的工作目录在那台设备上不存在。
 func HostDirMissing(host string, path string) string {
-	return In(i18n.Locale()).HostDirMissing(host, path)
+	return i18n.Say(func(l string) string { return In(l).HostDirMissing(host, path) })
 }
 
 // HostDirMissing says "「{host}」上不存在目录 {path}"
@@ -69,7 +71,9 @@ func (msgs Messages) HostDirMissing(host string, path string) string {
 // in the language the app shows.
 //
 // 聊天窗格里的提示：对话的工作目录是个文件。
-func HostDirIsFile(path string) string { return In(i18n.Locale()).HostDirIsFile(path) }
+func HostDirIsFile(path string) string {
+	return i18n.Say(func(l string) string { return In(l).HostDirIsFile(path) })
+}
 
 // HostDirIsFile says "{path} 是文件，不是目录"
 // in the language of msgs.
@@ -84,7 +88,7 @@ func (msgs Messages) HostDirIsFile(path string) string {
 //
 // 聊天窗格里的提示：对话的工作目录进不去。
 func HostDirDenied(host string, path string) string {
-	return In(i18n.Locale()).HostDirDenied(host, path)
+	return i18n.Say(func(l string) string { return In(l).HostDirDenied(host, path) })
 }
 
 // HostDirDenied says "无权限访问「{host}」上的 {path}"
@@ -99,7 +103,9 @@ func (msgs Messages) HostDirDenied(host string, path string) string {
 // in the language the app shows.
 //
 // 添加设备、检查连接时的结果：连接超时。
-func HostProbeTimeout() string { return In(i18n.Locale()).HostProbeTimeout() }
+func HostProbeTimeout() string {
+	return i18n.Say(func(l string) string { return In(l).HostProbeTimeout() })
+}
 
 // HostProbeTimeout says "连接超时"
 // in the language of msgs.
@@ -114,7 +120,9 @@ func (msgs Messages) HostProbeTimeout() string {
 //
 // 添加设备、检查连接时的结果：没连上，SSH
 // 也没说原因。
-func HostProbeNotConnected() string { return In(i18n.Locale()).HostProbeNotConnected() }
+func HostProbeNotConnected() string {
+	return i18n.Say(func(l string) string { return In(l).HostProbeNotConnected() })
+}
 
 // HostProbeNotConnected says "无法连接"
 // in the language of msgs.
@@ -130,7 +138,9 @@ func (msgs Messages) HostProbeNotConnected() string {
 //
 // 添加设备、检查连接时的结果：那边既没装 Claude Code
 // 也没装 Antigravity CLI。
-func HostProbeNoClaude() string { return In(i18n.Locale()).HostProbeNoClaude() }
+func HostProbeNoClaude() string {
+	return i18n.Say(func(l string) string { return In(l).HostProbeNoClaude() })
+}
 
 // HostProbeNoClaude says "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Claude Code（claude）、Antigravity CLI（agy…"
 // in the language of msgs.
@@ -146,7 +156,9 @@ func (msgs Messages) HostProbeNoClaude() string {
 //
 // 添加设备时查不到系统，填进 hostProbeUnsupported 的
 // system。
-func HostProbeUnknownSystem() string { return In(i18n.Locale()).HostProbeUnknownSystem() }
+func HostProbeUnknownSystem() string {
+	return i18n.Say(func(l string) string { return In(l).HostProbeUnknownSystem() })
+}
 
 // HostProbeUnknownSystem says "未知系统"
 // in the language of msgs.
@@ -163,7 +175,7 @@ func (msgs Messages) HostProbeUnknownSystem() string {
 // 添加设备、检查连接时的结果：那台的系统或 CPU
 // 不支持。
 func HostProbeUnsupported(system string) string {
-	return In(i18n.Locale()).HostProbeUnsupported(system)
+	return i18n.Say(func(l string) string { return In(l).HostProbeUnsupported(system) })
 }
 
 // HostProbeUnsupported says "Zeta 读取对话记录的程序仅支持 arm64 与 x86-64 架构的 Linux，当前设备为 {system}"
@@ -181,7 +193,9 @@ func (msgs Messages) HostProbeUnsupported(system string) string {
 // 经手机 Debian
 // 添加设备、检查连接时的结果：填的地址不是
 // 用户@主机[:端口] 或 ~/.ssh/config 里的别名。
-func HostProbeBadTarget() string { return In(i18n.Locale()).HostProbeBadTarget() }
+func HostProbeBadTarget() string {
+	return i18n.Say(func(l string) string { return In(l).HostProbeBadTarget() })
+}
 
 // HostProbeBadTarget says "地址格式不正确"
 // in the language of msgs.
@@ -198,7 +212,9 @@ func (msgs Messages) HostProbeBadTarget() string {
 //
 // 经手机 Debian 的 OpenSSH
 // 添加设备、检查连接时的结果：对方不认这把密钥。
-func HostSshKeyRejected() string { return In(i18n.Locale()).HostSshKeyRejected() }
+func HostSshKeyRejected() string {
+	return i18n.Say(func(l string) string { return In(l).HostSshKeyRejected() })
+}
 
 // HostSshKeyRejected says "对方主机拒绝了手机 Debian 中的 SSH 密钥（Permission denied）"
 // in the language of msgs.
@@ -214,7 +230,9 @@ func (msgs Messages) HostSshKeyRejected() string {
 //
 // 经手机 Debian 的 OpenSSH
 // 添加设备、检查连接时的结果：主机名解析不出地址。
-func HostSshHostNotFound() string { return In(i18n.Locale()).HostSshHostNotFound() }
+func HostSshHostNotFound() string {
+	return i18n.Say(func(l string) string { return In(l).HostSshHostNotFound() })
+}
 
 // HostSshHostNotFound says "无法找到该设备（地址解析失败）"
 // in the language of msgs.
@@ -231,7 +249,9 @@ func (msgs Messages) HostSshHostNotFound() string {
 // 经手机 Debian 的 OpenSSH
 // 添加设备、检查连接时的结果：对方的主机密钥和 Debian
 // 里 known_hosts 记的不一样。
-func HostSshHostKeyChanged() string { return In(i18n.Locale()).HostSshHostKeyChanged() }
+func HostSshHostKeyChanged() string {
+	return i18n.Say(func(l string) string { return In(l).HostSshHostKeyChanged() })
+}
 
 // HostSshHostKeyChanged says "主机密钥与已记录的不一致，请先在 Debian 中核对 ~/.ssh/known_hosts"
 // in the language of msgs.
@@ -249,7 +269,9 @@ func (msgs Messages) HostSshHostKeyChanged() string {
 // 经手机 Debian 的 OpenSSH
 // 添加设备、检查连接时的结果：对方那个端口没有 SSH
 // 服务。
-func HostSshRefused() string { return In(i18n.Locale()).HostSshRefused() }
+func HostSshRefused() string {
+	return i18n.Say(func(l string) string { return In(l).HostSshRefused() })
+}
 
 // HostSshRefused says "连接被拒绝（该端口未运行 SSH 服务）"
 // in the language of msgs.
@@ -266,7 +288,9 @@ func (msgs Messages) HostSshRefused() string {
 //
 // 经手机 Debian 的 OpenSSH
 // 添加设备、检查连接时的结果：没有通往对方的路由或网络不可用。
-func HostSshUnreachable() string { return In(i18n.Locale()).HostSshUnreachable() }
+func HostSshUnreachable() string {
+	return i18n.Say(func(l string) string { return In(l).HostSshUnreachable() })
+}
 
 // HostSshUnreachable says "网络不通"
 // in the language of msgs.
@@ -281,7 +305,9 @@ func (msgs Messages) HostSshUnreachable() string {
 // in the language the app shows.
 //
 // 附图片时文件解不开的原因。
-func AttachNotImage() string { return In(i18n.Locale()).AttachNotImage() }
+func AttachNotImage() string {
+	return i18n.Say(func(l string) string { return In(l).AttachNotImage() })
+}
 
 // AttachNotImage says "无法读取该图片"
 // in the language of msgs.
@@ -296,7 +322,7 @@ func (msgs Messages) AttachNotImage() string {
 //
 // 输入栏里没收某个附件的原因：文件太大。
 func AttachTooLargeSized(name string, size string, limit string) string {
-	return In(i18n.Locale()).AttachTooLargeSized(name, size, limit)
+	return i18n.Say(func(l string) string { return In(l).AttachTooLargeSized(name, size, limit) })
 }
 
 // AttachTooLargeSized says "「{name}」大小为 {size}，超过 {limit} 上限，未上传"
@@ -312,7 +338,7 @@ func (msgs Messages) AttachTooLargeSized(name string, size string, limit string)
 //
 // 输入栏里没收某个附件的原因：传到一半发现超过上限。
 func AttachTooLarge(name string, limit string) string {
-	return In(i18n.Locale()).AttachTooLarge(name, limit)
+	return i18n.Say(func(l string) string { return In(l).AttachTooLarge(name, limit) })
 }
 
 // AttachTooLarge says "「{name}」超过 {limit} 上限，未上传"
@@ -327,7 +353,9 @@ func (msgs Messages) AttachTooLarge(name string, limit string) string {
 // in the language the app shows.
 //
 // 还没有标题的对话在顶栏的标题。
-func ChatNewTitle() string { return In(i18n.Locale()).ChatNewTitle() }
+func ChatNewTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ChatNewTitle() })
+}
 
 // ChatNewTitle says "新对话"
 // in the language of msgs.
@@ -341,7 +369,9 @@ func (msgs Messages) ChatNewTitle() string {
 // in the language the app shows.
 //
 // 删除对话时核心答它正在进行：弹框里的原因。
-func HubSessionActive() string { return In(i18n.Locale()).HubSessionActive() }
+func HubSessionActive() string {
+	return i18n.Say(func(l string) string { return In(l).HubSessionActive() })
+}
 
 // HubSessionActive says "对话正在进行，请结束后再删除"
 // in the language of msgs.
@@ -357,7 +387,7 @@ func (msgs Messages) HubSessionActive() string {
 // 对几个对话一起操作（归档、删除、结束……）有没成的时弹框里的原因；reason
 // 是第一个没成的原因。
 func HubSessionSomeFailed(count int, reason string) string {
-	return In(i18n.Locale()).HubSessionSomeFailed(count, reason)
+	return i18n.Say(func(l string) string { return In(l).HubSessionSomeFailed(count, reason) })
 }
 
 // HubSessionSomeFailed says "{count, plural, other {# 项操作失败：{reason}}}"
@@ -373,7 +403,9 @@ func (msgs Messages) HubSessionSomeFailed(count int, reason string) string {
 // in the language the app shows.
 //
 // 导出对话时一个都没导出来：弹框里的原因。
-func HubSessionNothingExported() string { return In(i18n.Locale()).HubSessionNothingExported() }
+func HubSessionNothingExported() string {
+	return i18n.Say(func(l string) string { return In(l).HubSessionNothingExported() })
+}
 
 // HubSessionNothingExported says "未导出任何对话"
 // in the language of msgs.
@@ -387,7 +419,9 @@ func (msgs Messages) HubSessionNothingExported() string {
 // in the language the app shows.
 //
 // 「连接」关着的设备上要连设备的操作得到的错误（查路径、开对话等处显示）。
-func HubOffline(device string) string { return In(i18n.Locale()).HubOffline(device) }
+func HubOffline(device string) string {
+	return i18n.Say(func(l string) string { return In(l).HubOffline(device) })
+}
 
 // HubOffline says "「{device}」已断开"
 // in the language of msgs.
@@ -402,7 +436,9 @@ func (msgs Messages) HubOffline(device string) string {
 //
 // 手机本机 Debian
 // 尚未就绪时访问本机设备给出的不可用原因。
-func HubLocalNotReady() string { return In(i18n.Locale()).HubLocalNotReady() }
+func HubLocalNotReady() string {
+	return i18n.Say(func(l string) string { return In(l).HubLocalNotReady() })
+}
 
 // HubLocalNotReady says "本机 Debian 环境未就绪"
 // in the language of msgs.
@@ -418,7 +454,9 @@ func (msgs Messages) HubLocalNotReady() string {
 //
 // 经手机本机 Debian 连接的远程设备在 Debian
 // 未就绪时给出的不可用原因。
-func HubHostNeedsDebian(device string) string { return In(i18n.Locale()).HubHostNeedsDebian(device) }
+func HubHostNeedsDebian(device string) string {
+	return i18n.Say(func(l string) string { return In(l).HubHostNeedsDebian(device) })
+}
 
 // HubHostNeedsDebian says "「{device}」需要本机 Debian 环境"
 // in the language of msgs.
@@ -433,7 +471,9 @@ func (msgs Messages) HubHostNeedsDebian(device string) string {
 // in the language the app shows.
 //
 // 设备已经删掉时界面上代替它名字的说法。
-func HubDeletedDevice() string { return In(i18n.Locale()).HubDeletedDevice() }
+func HubDeletedDevice() string {
+	return i18n.Say(func(l string) string { return In(l).HubDeletedDevice() })
+}
 
 // HubDeletedDevice says "已删除的设备"
 // in the language of msgs.
@@ -447,7 +487,9 @@ func (msgs Messages) HubDeletedDevice() string {
 // in the language the app shows.
 //
 // 侧栏会话列表的问题那一行：读不到这台的会话列表，后面是原因。
-func HubListFailed(reason string) string { return In(i18n.Locale()).HubListFailed(reason) }
+func HubListFailed(reason string) string {
+	return i18n.Say(func(l string) string { return In(l).HubListFailed(reason) })
+}
 
 // HubListFailed says "无法读取对话列表：{reason}"
 // in the language of msgs.
@@ -462,7 +504,7 @@ func (msgs Messages) HubListFailed(reason string) string {
 //
 // 侧栏列着几台设备时，问题那一行前面注明是哪台。
 func HubProblemOnDevice(device string, problem string) string {
-	return In(i18n.Locale()).HubProblemOnDevice(device, problem)
+	return i18n.Say(func(l string) string { return In(l).HubProblemOnDevice(device, problem) })
 }
 
 // HubProblemOnDevice says "{device}：{problem}"
@@ -477,7 +519,9 @@ func (msgs Messages) HubProblemOnDevice(device string, problem string) string {
 // in the language the app shows.
 //
 // 聊天窗格里的问题：打开对话失败，后面是原因。
-func HubOpenFailed(error string) string { return In(i18n.Locale()).HubOpenFailed(error) }
+func HubOpenFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).HubOpenFailed(error) })
+}
 
 // HubOpenFailed says "无法打开该对话：{error}"
 // in the language of msgs.
@@ -491,7 +535,9 @@ func (msgs Messages) HubOpenFailed(error string) string {
 // in the language the app shows.
 //
 // 聊天里的图片没取到时的原因（核心给了空的）。
-func HubImageMissing() string { return In(i18n.Locale()).HubImageMissing() }
+func HubImageMissing() string {
+	return i18n.Say(func(l string) string { return In(l).HubImageMissing() })
+}
 
 // HubImageMissing says "未能获取图片"
 // in the language of msgs.
@@ -505,7 +551,9 @@ func (msgs Messages) HubImageMissing() string {
 // in the language the app shows.
 //
 // 聊天里的网络图片下载失败的原因，后面是 HTTP 状态。
-func HubImageStatus(status string) string { return In(i18n.Locale()).HubImageStatus(status) }
+func HubImageStatus(status string) string {
+	return i18n.Say(func(l string) string { return In(l).HubImageStatus(status) })
+}
 
 // HubImageStatus says "图片下载失败：{status}"
 // in the language of msgs.
@@ -519,7 +567,9 @@ func (msgs Messages) HubImageStatus(status string) string {
 // in the language the app shows.
 //
 // 聊天里的网络图片太大不下载时的原因。
-func HubImageTooLarge() string { return In(i18n.Locale()).HubImageTooLarge() }
+func HubImageTooLarge() string {
+	return i18n.Say(func(l string) string { return In(l).HubImageTooLarge() })
+}
 
 // HubImageTooLarge says "图片过大（超过 12 MB）"
 // in the language of msgs.
@@ -533,7 +583,9 @@ func (msgs Messages) HubImageTooLarge() string {
 // in the language the app shows.
 //
 // 新建或编辑常用指令时的问题。
-func PromptCheckEmpty() string { return In(i18n.Locale()).PromptCheckEmpty() }
+func PromptCheckEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).PromptCheckEmpty() })
+}
 
 // PromptCheckEmpty says "内容不能为空"
 // in the language of msgs.
@@ -547,7 +599,9 @@ func (msgs Messages) PromptCheckEmpty() string {
 // in the language the app shows.
 //
 // 新建或编辑常用指令时的问题。
-func PromptCheckTooLong() string { return In(i18n.Locale()).PromptCheckTooLong() }
+func PromptCheckTooLong() string {
+	return i18n.Say(func(l string) string { return In(l).PromptCheckTooLong() })
+}
 
 // PromptCheckTooLong says "内容过长（最多 20000 字）"
 // in the language of msgs.
@@ -561,7 +615,9 @@ func (msgs Messages) PromptCheckTooLong() string {
 // in the language the app shows.
 //
 // 新建或编辑常用指令时的问题。
-func PromptCheckNameTooLong() string { return In(i18n.Locale()).PromptCheckNameTooLong() }
+func PromptCheckNameTooLong() string {
+	return i18n.Say(func(l string) string { return In(l).PromptCheckNameTooLong() })
+}
 
 // PromptCheckNameTooLong says "名称过长（最多 40 字）"
 // in the language of msgs.
@@ -575,7 +631,9 @@ func (msgs Messages) PromptCheckNameTooLong() string {
 // in the language the app shows.
 //
 // 新建常用指令时已经存满了。
-func PromptCheckFull() string { return In(i18n.Locale()).PromptCheckFull() }
+func PromptCheckFull() string {
+	return i18n.Say(func(l string) string { return In(l).PromptCheckFull() })
+}
 
 // PromptCheckFull says "最多保存 100 条，请先删除部分指令"
 // in the language of msgs.
@@ -589,7 +647,9 @@ func (msgs Messages) PromptCheckFull() string {
 // in the language the app shows.
 //
 // 别处运行卡片的说明：接管没成。
-func HandoffFailed(error string) string { return In(i18n.Locale()).HandoffFailed(error) }
+func HandoffFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).HandoffFailed(error) })
+}
 
 // HandoffFailed says "接管失败：{error}"
 // in the language of msgs.
@@ -603,7 +663,9 @@ func (msgs Messages) HandoffFailed(error string) string {
 // in the language the app shows.
 //
 // 别处运行卡片的说明：那边的会话进程卡住没退出。
-func HandoffStuck() string { return In(i18n.Locale()).HandoffStuck() }
+func HandoffStuck() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffStuck() })
+}
 
 // HandoffStuck says "另一端的对话进程尚未退出，可以在终端中结束该进程后再试。"
 // in the language of msgs.
@@ -618,7 +680,9 @@ func (msgs Messages) HandoffStuck() string {
 //
 // MCP
 // 表单交上去核心说有几项不对时的错误（通常写在各项下面，这句只在别处显示）。
-func ChatFormInvalid(problems string) string { return In(i18n.Locale()).ChatFormInvalid(problems) }
+func ChatFormInvalid(problems string) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFormInvalid(problems) })
+}
 
 // ChatFormInvalid says "表单存在无效项：{problems}"
 // in the language of msgs.
@@ -634,7 +698,7 @@ func (msgs Messages) ChatFormInvalid(problems string) string {
 //
 // chatFormInvalid 里的一项。
 func ChatFormProblem(field string, problem string) string {
-	return In(i18n.Locale()).ChatFormProblem(field, problem)
+	return i18n.Say(func(l string) string { return In(l).ChatFormProblem(field, problem) })
 }
 
 // ChatFormProblem says "{field}：{problem}"
@@ -649,7 +713,9 @@ func (msgs Messages) ChatFormProblem(field string, problem string) string {
 // in the language the app shows.
 //
 // chatFormInvalid 里各项之间的分隔。
-func ChatFormProblemSeparator() string { return In(i18n.Locale()).ChatFormProblemSeparator() }
+func ChatFormProblemSeparator() string {
+	return i18n.Say(func(l string) string { return In(l).ChatFormProblemSeparator() })
+}
 
 // ChatFormProblemSeparator says "；"
 // in the language of msgs.
@@ -663,7 +729,9 @@ func (msgs Messages) ChatFormProblemSeparator() string {
 // in the language the app shows.
 //
 // 对话没连上时操作（发消息、回应确认）给出的错误。
-func ChatNotConnected() string { return In(i18n.Locale()).ChatNotConnected() }
+func ChatNotConnected() string {
+	return i18n.Say(func(l string) string { return In(l).ChatNotConnected() })
+}
 
 // ChatNotConnected says "与设备的连接已断开，正在重连"
 // in the language of msgs.
@@ -677,7 +745,9 @@ func (msgs Messages) ChatNotConnected() string {
 // in the language the app shows.
 //
 // 诊断页运行日志里一条记录的轻重：普通信息。
-func RunlogLevelInfo() string { return In(i18n.Locale()).RunlogLevelInfo() }
+func RunlogLevelInfo() string {
+	return i18n.Say(func(l string) string { return In(l).RunlogLevelInfo() })
+}
 
 // RunlogLevelInfo says "信息"
 // in the language of msgs.
@@ -691,7 +761,9 @@ func (msgs Messages) RunlogLevelInfo() string {
 // in the language the app shows.
 //
 // 诊断页运行日志里一条记录的轻重：警告。
-func RunlogLevelWarn() string { return In(i18n.Locale()).RunlogLevelWarn() }
+func RunlogLevelWarn() string {
+	return i18n.Say(func(l string) string { return In(l).RunlogLevelWarn() })
+}
 
 // RunlogLevelWarn says "警告"
 // in the language of msgs.
@@ -705,7 +777,9 @@ func (msgs Messages) RunlogLevelWarn() string {
 // in the language the app shows.
 //
 // 诊断页运行日志里一条记录的轻重：出错。
-func RunlogLevelError() string { return In(i18n.Locale()).RunlogLevelError() }
+func RunlogLevelError() string {
+	return i18n.Say(func(l string) string { return In(l).RunlogLevelError() })
+}
 
 // RunlogLevelError says "错误"
 // in the language of msgs.
@@ -720,7 +794,9 @@ func (msgs Messages) RunlogLevelError() string {
 //
 // 运行日志的类别：Zeta
 // 程序本身（启动、设置、草稿、更新）。诊断页的类别下拉和每条记录上显示。
-func RunlogTopicApp() string { return In(i18n.Locale()).RunlogTopicApp() }
+func RunlogTopicApp() string {
+	return i18n.Say(func(l string) string { return In(l).RunlogTopicApp() })
+}
 
 // RunlogTopicApp says "应用"
 // in the language of msgs.
@@ -735,7 +811,9 @@ func (msgs Messages) RunlogTopicApp() string {
 // in the language the app shows.
 //
 // 运行日志的类别：对话的推送、重连。
-func RunlogTopicChat() string { return In(i18n.Locale()).RunlogTopicChat() }
+func RunlogTopicChat() string {
+	return i18n.Say(func(l string) string { return In(l).RunlogTopicChat() })
+}
 
 // RunlogTopicChat says "对话"
 // in the language of msgs.
@@ -749,7 +827,9 @@ func (msgs Messages) RunlogTopicChat() string {
 // in the language the app shows.
 //
 // 运行日志的类别：和设备的连接、会话列表。
-func RunlogTopicDevice() string { return In(i18n.Locale()).RunlogTopicDevice() }
+func RunlogTopicDevice() string {
+	return i18n.Say(func(l string) string { return In(l).RunlogTopicDevice() })
+}
 
 // RunlogTopicDevice says "设备"
 // in the language of msgs.
@@ -763,7 +843,9 @@ func (msgs Messages) RunlogTopicDevice() string {
 // in the language the app shows.
 //
 // 账号页的出错：本窗口在这台设备上还有对话在进行，不能动登录状态。
-func AccountsOwnBusy() string { return In(i18n.Locale()).AccountsOwnBusy() }
+func AccountsOwnBusy() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsOwnBusy() })
+}
 
 // AccountsOwnBusy says "当前窗口仍有对话正在进行"
 // in the language of msgs.
@@ -777,7 +859,9 @@ func (msgs Messages) AccountsOwnBusy() string {
 // in the language the app shows.
 //
 // 账号页的出错：没读到这台设备上的账号，后面是原因。
-func AccountsReadFailed(error string) string { return In(i18n.Locale()).AccountsReadFailed(error) }
+func AccountsReadFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsReadFailed(error) })
+}
 
 // AccountsReadFailed says "无法读取账号：{error}"
 // in the language of msgs.
@@ -791,7 +875,9 @@ func (msgs Messages) AccountsReadFailed(error string) string {
 // in the language the app shows.
 //
 // 账号页：正在换成这个账号。
-func AccountsSwitching(name string) string { return In(i18n.Locale()).AccountsSwitching(name) }
+func AccountsSwitching(name string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsSwitching(name) })
+}
 
 // AccountsSwitching says "正在切换到 {name}"
 // in the language of msgs.
@@ -805,7 +891,9 @@ func (msgs Messages) AccountsSwitching(name string) string {
 // in the language the app shows.
 //
 // 账号页：正在记下在用的登录。
-func AccountsSaving() string { return In(i18n.Locale()).AccountsSaving() }
+func AccountsSaving() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsSaving() })
+}
 
 // AccountsSaving says "正在保存"
 // in the language of msgs.
@@ -819,7 +907,9 @@ func (msgs Messages) AccountsSaving() string {
 // in the language the app shows.
 //
 // 账号页的出错：上一次切换、记下、移除还在做。
-func AccountsBusy() string { return In(i18n.Locale()).AccountsBusy() }
+func AccountsBusy() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsBusy() })
+}
 
 // AccountsBusy says "上一项操作尚未完成"
 // in the language of msgs.
@@ -833,7 +923,9 @@ func (msgs Messages) AccountsBusy() string {
 // in the language the app shows.
 //
 // 账号页：正在移除这个账号。
-func AccountsRemoving(name string) string { return In(i18n.Locale()).AccountsRemoving(name) }
+func AccountsRemoving(name string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsRemoving(name) })
+}
 
 // AccountsRemoving says "正在移除 {name}"
 // in the language of msgs.
@@ -847,7 +939,9 @@ func (msgs Messages) AccountsRemoving(name string) string {
 // in the language the app shows.
 //
 // 账号页的出错：账号没移除，后面是原因。
-func AccountsRemoveFailed(error string) string { return In(i18n.Locale()).AccountsRemoveFailed(error) }
+func AccountsRemoveFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsRemoveFailed(error) })
+}
 
 // AccountsRemoveFailed says "移除失败：{error}"
 // in the language of msgs.
@@ -861,7 +955,9 @@ func (msgs Messages) AccountsRemoveFailed(error string) string {
 // in the language the app shows.
 //
 // 账号页添加账号：提交了空的授权码。
-func AccountsCodeEmpty() string { return In(i18n.Locale()).AccountsCodeEmpty() }
+func AccountsCodeEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsCodeEmpty() })
+}
 
 // AccountsCodeEmpty says "请填写授权码"
 // in the language of msgs.
@@ -875,7 +971,9 @@ func (msgs Messages) AccountsCodeEmpty() string {
 // in the language the app shows.
 //
 // 账号页添加账号：贴的授权码少了 # 和后半段。
-func AccountsCodeIncomplete() string { return In(i18n.Locale()).AccountsCodeIncomplete() }
+func AccountsCodeIncomplete() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsCodeIncomplete() })
+}
 
 // AccountsCodeIncomplete says "授权码不完整：请连同中间的 # 及后面的部分一起复制"
 // in the language of msgs.
@@ -889,7 +987,9 @@ func (msgs Messages) AccountsCodeIncomplete() string {
 // in the language the app shows.
 //
 // 账号页：点了添加账号，正在设备上起登录命令。
-func AccountsPreparingLogin() string { return In(i18n.Locale()).AccountsPreparingLogin() }
+func AccountsPreparingLogin() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsPreparingLogin() })
+}
 
 // AccountsPreparingLogin says "正在准备登录"
 // in the language of msgs.
@@ -903,7 +1003,9 @@ func (msgs Messages) AccountsPreparingLogin() string {
 // in the language the app shows.
 //
 // 账号页：用户取消了添加账号，正在请主机结束登录。
-func AccountsCancellingLogin() string { return In(i18n.Locale()).AccountsCancellingLogin() }
+func AccountsCancellingLogin() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsCancellingLogin() })
+}
 
 // AccountsCancellingLogin says "正在取消登录"
 // in the language of msgs.
@@ -917,7 +1019,9 @@ func (msgs Messages) AccountsCancellingLogin() string {
 // in the language the app shows.
 //
 // 账号页：交上授权码，正在登录。
-func AccountsLoggingIn() string { return In(i18n.Locale()).AccountsLoggingIn() }
+func AccountsLoggingIn() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsLoggingIn() })
+}
 
 // AccountsLoggingIn says "正在登录"
 // in the language of msgs.
@@ -931,7 +1035,9 @@ func (msgs Messages) AccountsLoggingIn() string {
 // in the language the app shows.
 //
 // 账号页的出错：登录没成，后面是原因。
-func AccountsLoginFailed(error string) string { return In(i18n.Locale()).AccountsLoginFailed(error) }
+func AccountsLoginFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsLoginFailed(error) })
+}
 
 // AccountsLoginFailed says "登录失败：{error}"
 // in the language of msgs.
@@ -945,7 +1051,9 @@ func (msgs Messages) AccountsLoginFailed(error string) string {
 // in the language the app shows.
 //
 // Codex 订阅额度中的重置卡操作。
-func ResetCreditCount(count int) string { return In(i18n.Locale()).ResetCreditCount(count) }
+func ResetCreditCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ResetCreditCount(count) })
+}
 
 // ResetCreditCount says "重置卡 · 剩余 {count} 张"
 // in the language of msgs.
@@ -959,7 +1067,9 @@ func (msgs Messages) ResetCreditCount(count int) string {
 // in the language the app shows.
 //
 // Codex 订阅额度中的重置卡操作。
-func ResetCreditUse() string { return In(i18n.Locale()).ResetCreditUse() }
+func ResetCreditUse() string {
+	return i18n.Say(func(l string) string { return In(l).ResetCreditUse() })
+}
 
 // ResetCreditUse says "使用"
 // in the language of msgs.
@@ -973,7 +1083,9 @@ func (msgs Messages) ResetCreditUse() string {
 // in the language the app shows.
 //
 // Codex 订阅额度中的重置卡操作。
-func ResetCreditTitle() string { return In(i18n.Locale()).ResetCreditTitle() }
+func ResetCreditTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ResetCreditTitle() })
+}
 
 // ResetCreditTitle says "使用 1 张重置卡？"
 // in the language of msgs.
@@ -987,7 +1099,9 @@ func (msgs Messages) ResetCreditTitle() string {
 // in the language the app shows.
 //
 // 确认重置额度时显示与本次读数匹配的账号。
-func ResetCreditConfirm(account string) string { return In(i18n.Locale()).ResetCreditConfirm(account) }
+func ResetCreditConfirm(account string) string {
+	return i18n.Say(func(l string) string { return In(l).ResetCreditConfirm(account) })
+}
 
 // ResetCreditConfirm says "将重置「{account}」的 Codex 额度。重置成功后会消耗 1 张卡。"
 // in the language of msgs.
@@ -1001,7 +1115,9 @@ func (msgs Messages) ResetCreditConfirm(account string) string {
 // in the language the app shows.
 //
 // Codex 订阅额度中的重置卡操作。
-func ResetCreditBusy() string { return In(i18n.Locale()).ResetCreditBusy() }
+func ResetCreditBusy() string {
+	return i18n.Say(func(l string) string { return In(l).ResetCreditBusy() })
+}
 
 // ResetCreditBusy says "正在重置额度…"
 // in the language of msgs.
@@ -1015,7 +1131,9 @@ func (msgs Messages) ResetCreditBusy() string {
 // in the language the app shows.
 //
 // Codex 订阅额度中的重置卡操作。
-func ResetCreditSuccess() string { return In(i18n.Locale()).ResetCreditSuccess() }
+func ResetCreditSuccess() string {
+	return i18n.Say(func(l string) string { return In(l).ResetCreditSuccess() })
+}
 
 // ResetCreditSuccess says "已使用 1 张重置卡，额度已重置。"
 // in the language of msgs.
@@ -1029,7 +1147,9 @@ func (msgs Messages) ResetCreditSuccess() string {
 // in the language the app shows.
 //
 // Codex 订阅额度中的重置卡操作。
-func ResetCreditUnused() string { return In(i18n.Locale()).ResetCreditUnused() }
+func ResetCreditUnused() string {
+	return i18n.Say(func(l string) string { return In(l).ResetCreditUnused() })
+}
 
 // ResetCreditUnused says "当前额度无需重置，未消耗重置卡。"
 // in the language of msgs.
@@ -1043,7 +1163,9 @@ func (msgs Messages) ResetCreditUnused() string {
 // in the language the app shows.
 //
 // Codex 订阅额度中的重置卡操作。
-func ResetCreditNone() string { return In(i18n.Locale()).ResetCreditNone() }
+func ResetCreditNone() string {
+	return i18n.Say(func(l string) string { return In(l).ResetCreditNone() })
+}
 
 // ResetCreditNone says "没有可用的重置卡。"
 // in the language of msgs.
@@ -1057,7 +1179,9 @@ func (msgs Messages) ResetCreditNone() string {
 // in the language the app shows.
 //
 // Codex 订阅额度中的重置卡操作。
-func ResetCreditRedeemed() string { return In(i18n.Locale()).ResetCreditRedeemed() }
+func ResetCreditRedeemed() string {
+	return i18n.Say(func(l string) string { return In(l).ResetCreditRedeemed() })
+}
 
 // ResetCreditRedeemed says "这张重置卡已使用。"
 // in the language of msgs.
@@ -1071,7 +1195,9 @@ func (msgs Messages) ResetCreditRedeemed() string {
 // in the language the app shows.
 //
 // Codex 订阅额度中的重置卡操作。
-func ResetCreditUnknown() string { return In(i18n.Locale()).ResetCreditUnknown() }
+func ResetCreditUnknown() string {
+	return i18n.Say(func(l string) string { return In(l).ResetCreditUnknown() })
+}
 
 // ResetCreditUnknown says "未能确认重置结果，请核对最新额度和卡数。"
 // in the language of msgs.
@@ -1085,7 +1211,9 @@ func (msgs Messages) ResetCreditUnknown() string {
 // in the language the app shows.
 //
 // 额度没取到的原因：问 Claude Code 等太久了。
-func AccountsQuotaTimedOut() string { return In(i18n.Locale()).AccountsQuotaTimedOut() }
+func AccountsQuotaTimedOut() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsQuotaTimedOut() })
+}
 
 // AccountsQuotaTimedOut says "等待超时，未返回结果"
 // in the language of msgs.
@@ -1099,7 +1227,9 @@ func (msgs Messages) AccountsQuotaTimedOut() string {
 // in the language the app shows.
 //
 // 额度说明后面：这次没取到最新的额度，后面是原因。
-func AccountsQuotaFailed(error string) string { return In(i18n.Locale()).AccountsQuotaFailed(error) }
+func AccountsQuotaFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsQuotaFailed(error) })
+}
 
 // AccountsQuotaFailed says "未能获取最新额度：{error}"
 // in the language of msgs.
@@ -1114,7 +1244,9 @@ func (msgs Messages) AccountsQuotaFailed(error string) string {
 //
 // 额度说明后面：Claude Code
 // 这次没取到服务器的数，显示的是多久以前的。
-func AccountsQuotaStale(age string) string { return In(i18n.Locale()).AccountsQuotaStale(age) }
+func AccountsQuotaStale(age string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsQuotaStale(age) })
+}
 
 // AccountsQuotaStale says "未能获取最新额度，当前显示的是{age}的数据"
 // in the language of msgs.
@@ -1129,7 +1261,9 @@ func (msgs Messages) AccountsQuotaStale(age string) string {
 // in the language the app shows.
 //
 // 额度说明：还没有数，正在取。
-func AccountsQuotaFetching() string { return In(i18n.Locale()).AccountsQuotaFetching() }
+func AccountsQuotaFetching() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsQuotaFetching() })
+}
 
 // AccountsQuotaFetching says "正在获取额度"
 // in the language of msgs.
@@ -1143,7 +1277,9 @@ func (msgs Messages) AccountsQuotaFetching() string {
 // in the language the app shows.
 //
 // 额度说明：还没有数。
-func AccountsQuotaNoData() string { return In(i18n.Locale()).AccountsQuotaNoData() }
+func AccountsQuotaNoData() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsQuotaNoData() })
+}
 
 // AccountsQuotaNoData says "暂无额度数据"
 // in the language of msgs.
@@ -1157,7 +1293,9 @@ func (msgs Messages) AccountsQuotaNoData() string {
 // in the language the app shows.
 //
 // 额度说明：用 API key 等方式登录的没有订阅额度。
-func AccountsQuotaUnavailable() string { return In(i18n.Locale()).AccountsQuotaUnavailable() }
+func AccountsQuotaUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsQuotaUnavailable() })
+}
 
 // AccountsQuotaUnavailable says "该登录方式没有订阅额度"
 // in the language of msgs.
@@ -1172,7 +1310,9 @@ func (msgs Messages) AccountsQuotaUnavailable() string {
 //
 // 额度说明：在用账号的登录已经结束（Claude Code
 // 把续期令牌清空了），只能重新登录；这时额度那里只有这一句。
-func AccountsLoginExpired() string { return In(i18n.Locale()).AccountsLoginExpired() }
+func AccountsLoginExpired() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsLoginExpired() })
+}
 
 // AccountsLoginExpired says "登录已失效"
 // in the language of msgs.
@@ -1187,7 +1327,9 @@ func (msgs Messages) AccountsLoginExpired() string {
 // in the language the app shows.
 //
 // 额度说明：CLI 还没给出额度窗口。
-func AccountsQuotaNotYet() string { return In(i18n.Locale()).AccountsQuotaNotYet() }
+func AccountsQuotaNotYet() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsQuotaNotYet() })
+}
 
 // AccountsQuotaNotYet says "尚未获取到该账号的额度"
 // in the language of msgs.
@@ -1201,7 +1343,9 @@ func (msgs Messages) AccountsQuotaNotYet() string {
 // in the language the app shows.
 //
 // 额度说明：多久以前的数。
-func AccountsQuotaUpdated(age string) string { return In(i18n.Locale()).AccountsQuotaUpdated(age) }
+func AccountsQuotaUpdated(age string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsQuotaUpdated(age) })
+}
 
 // AccountsQuotaUpdated says "{age}更新"
 // in the language of msgs.
@@ -1216,7 +1360,7 @@ func (msgs Messages) AccountsQuotaUpdated(age string) string {
 //
 // 额度说明：多久以前的数，正在取新的。
 func AccountsQuotaUpdatedRefreshing(age string) string {
-	return In(i18n.Locale()).AccountsQuotaUpdatedRefreshing(age)
+	return i18n.Say(func(l string) string { return In(l).AccountsQuotaUpdatedRefreshing(age) })
 }
 
 // AccountsQuotaUpdatedRefreshing says "{age}更新，正在刷新"
@@ -1232,7 +1376,7 @@ func (msgs Messages) AccountsQuotaUpdatedRefreshing(age string) string {
 //
 // 额度说明后面接上一次没取到的原因。
 func AccountsQuotaNoteProblem(note string, problem string) string {
-	return In(i18n.Locale()).AccountsQuotaNoteProblem(note, problem)
+	return i18n.Say(func(l string) string { return In(l).AccountsQuotaNoteProblem(note, problem) })
 }
 
 // AccountsQuotaNoteProblem says "{note}。{problem}"
@@ -1247,7 +1391,9 @@ func (msgs Messages) AccountsQuotaNoteProblem(note string, problem string) strin
 // in the language the app shows.
 //
 // 额度窗口：重置的时刻已经过了。
-func AccountsResetDone() string { return In(i18n.Locale()).AccountsResetDone() }
+func AccountsResetDone() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsResetDone() })
+}
 
 // AccountsResetDone says "已重置"
 // in the language of msgs.
@@ -1262,7 +1408,7 @@ func (msgs Messages) AccountsResetDone() string {
 //
 // 额度窗口：多少分钟后重置。
 func AccountsResetInMinutes(minutes int) string {
-	return In(i18n.Locale()).AccountsResetInMinutes(minutes)
+	return i18n.Say(func(l string) string { return In(l).AccountsResetInMinutes(minutes) })
 }
 
 // AccountsResetInMinutes says "{minutes} 分钟后重置"
@@ -1277,7 +1423,9 @@ func (msgs Messages) AccountsResetInMinutes(minutes int) string {
 // in the language the app shows.
 //
 // 额度窗口：多少小时后重置（整点）。
-func AccountsResetInHours(hours int) string { return In(i18n.Locale()).AccountsResetInHours(hours) }
+func AccountsResetInHours(hours int) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsResetInHours(hours) })
+}
 
 // AccountsResetInHours says "{hours} 小时后重置"
 // in the language of msgs.
@@ -1292,7 +1440,7 @@ func (msgs Messages) AccountsResetInHours(hours int) string {
 //
 // 额度窗口：多少小时多少分钟后重置。
 func AccountsResetInHoursMinutes(hours int, minutes int) string {
-	return In(i18n.Locale()).AccountsResetInHoursMinutes(hours, minutes)
+	return i18n.Say(func(l string) string { return In(l).AccountsResetInHoursMinutes(hours, minutes) })
 }
 
 // AccountsResetInHoursMinutes says "{hours} 小时 {minutes} 分钟后重置"
@@ -1307,7 +1455,9 @@ func (msgs Messages) AccountsResetInHoursMinutes(hours int, minutes int) string 
 // in the language the app shows.
 //
 // 额度窗口：一天以后重置的，写星期几和时刻。
-func AccountsResetAt(time_ time.Time) string { return In(i18n.Locale()).AccountsResetAt(time_) }
+func AccountsResetAt(time_ time.Time) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsResetAt(time_) })
+}
 
 // AccountsResetAt says "{time, date, ::EEE} {time, date, ::HHmm} 重置"
 // in the language of msgs.
@@ -1322,7 +1472,7 @@ func (msgs Messages) AccountsResetAt(time_ time.Time) string {
 //
 // 额度窗口：一周以后才重置的，写星期几、时刻和几天后。
 func AccountsResetAtFar(time_ time.Time, days int) string {
-	return In(i18n.Locale()).AccountsResetAtFar(time_, days)
+	return i18n.Say(func(l string) string { return In(l).AccountsResetAtFar(time_, days) })
 }
 
 // AccountsResetAtFar says "{time, date, ::EEE} {time, date, ::HHmm} 重置（{days} 天后）"
@@ -1337,7 +1487,9 @@ func (msgs Messages) AccountsResetAtFar(time_ time.Time, days int) string {
 // in the language the app shows.
 //
 // 额度是多久以前的数：不到一分钟。
-func AccountsAgeJustNow() string { return In(i18n.Locale()).AccountsAgeJustNow() }
+func AccountsAgeJustNow() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsAgeJustNow() })
+}
 
 // AccountsAgeJustNow says "刚刚"
 // in the language of msgs.
@@ -1351,7 +1503,9 @@ func (msgs Messages) AccountsAgeJustNow() string {
 // in the language the app shows.
 //
 // 额度是多久以前的数：几分钟前。
-func AccountsAgeMinutes(minutes int) string { return In(i18n.Locale()).AccountsAgeMinutes(minutes) }
+func AccountsAgeMinutes(minutes int) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsAgeMinutes(minutes) })
+}
 
 // AccountsAgeMinutes says "{minutes} 分钟前"
 // in the language of msgs.
@@ -1365,7 +1519,9 @@ func (msgs Messages) AccountsAgeMinutes(minutes int) string {
 // in the language the app shows.
 //
 // 额度是多久以前的数：几小时前。
-func AccountsAgeHours(hours int) string { return In(i18n.Locale()).AccountsAgeHours(hours) }
+func AccountsAgeHours(hours int) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsAgeHours(hours) })
+}
 
 // AccountsAgeHours says "{hours} 小时前"
 // in the language of msgs.
@@ -1379,7 +1535,9 @@ func (msgs Messages) AccountsAgeHours(hours int) string {
 // in the language the app shows.
 //
 // 额度是多久以前的数：几天前。
-func AccountsAgeDays(days int) string { return In(i18n.Locale()).AccountsAgeDays(days) }
+func AccountsAgeDays(days int) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsAgeDays(days) })
+}
 
 // AccountsAgeDays says "{days} 天前"
 // in the language of msgs.
@@ -1394,7 +1552,7 @@ func (msgs Messages) AccountsAgeDays(days int) string {
 //
 // 中转编辑页：获取模型列表没成，后面是原因。
 func AccountsRelayModelsFailed(error string) string {
-	return In(i18n.Locale()).AccountsRelayModelsFailed(error)
+	return i18n.Say(func(l string) string { return In(l).AccountsRelayModelsFailed(error) })
 }
 
 // AccountsRelayModelsFailed says "未能获取模型列表：{error}"
@@ -1409,7 +1567,9 @@ func (msgs Messages) AccountsRelayModelsFailed(error string) string {
 // in the language the app shows.
 //
 // 中转编辑页：正在保存这个中转。
-func AccountsRelaySaving(name string) string { return In(i18n.Locale()).AccountsRelaySaving(name) }
+func AccountsRelaySaving(name string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsRelaySaving(name) })
+}
 
 // AccountsRelaySaving says "正在保存 {name}"
 // in the language of msgs.
@@ -1424,7 +1584,7 @@ func (msgs Messages) AccountsRelaySaving(name string) string {
 //
 // 中转编辑页：保存没成，后面是原因。
 func AccountsRelaySaveFailed(error string) string {
-	return In(i18n.Locale()).AccountsRelaySaveFailed(error)
+	return i18n.Say(func(l string) string { return In(l).AccountsRelaySaveFailed(error) })
 }
 
 // AccountsRelaySaveFailed says "保存失败：{error}"
@@ -1439,7 +1599,9 @@ func (msgs Messages) AccountsRelaySaveFailed(error string) string {
 // in the language the app shows.
 //
 // 中转编辑页：正在删除这个中转。
-func AccountsRelayRemoving(name string) string { return In(i18n.Locale()).AccountsRelayRemoving(name) }
+func AccountsRelayRemoving(name string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsRelayRemoving(name) })
+}
 
 // AccountsRelayRemoving says "正在删除 {name}"
 // in the language of msgs.
@@ -1454,7 +1616,7 @@ func (msgs Messages) AccountsRelayRemoving(name string) string {
 //
 // 中转编辑页：删除没成，后面是原因。
 func AccountsRelayRemoveFailed(error string) string {
-	return In(i18n.Locale()).AccountsRelayRemoveFailed(error)
+	return i18n.Say(func(l string) string { return In(l).AccountsRelayRemoveFailed(error) })
 }
 
 // AccountsRelayRemoveFailed says "删除失败：{error}"
@@ -1470,7 +1632,9 @@ func (msgs Messages) AccountsRelayRemoveFailed(error string) string {
 //
 // 手机版：用导入的私钥登录、SSH
 // 登录被拒时设备页和聊天页说的原因。
-func MobileImportedKeyRejected() string { return In(i18n.Locale()).MobileImportedKeyRejected() }
+func MobileImportedKeyRejected() string {
+	return i18n.Say(func(l string) string { return In(l).MobileImportedKeyRejected() })
+}
 
 // MobileImportedKeyRejected says "服务器未接受指定的导入私钥：请将其对应的公钥添加到该设备的 ~/.ssh/authorized_keys…"
 // in the language of msgs.
@@ -1485,7 +1649,9 @@ func (msgs Messages) MobileImportedKeyRejected() string {
 // in the language the app shows.
 //
 // 手机版：SSH 登录被拒时设备页和聊天页说的原因。
-func MobileKeyRejected() string { return In(i18n.Locale()).MobileKeyRejected() }
+func MobileKeyRejected() string {
+	return i18n.Say(func(l string) string { return In(l).MobileKeyRejected() })
+}
 
 // MobileKeyRejected says "服务器未接受 Zeta 的公钥：请在设置中复制公钥，并添加到该设备的 ~/.ssh/authorized_keys"
 // in the language of msgs.
@@ -1499,7 +1665,9 @@ func (msgs Messages) MobileKeyRejected() string {
 // in the language the app shows.
 //
 // 手机版：点开的会话在会话列表里找不到了。
-func MobileSessionGone() string { return In(i18n.Locale()).MobileSessionGone() }
+func MobileSessionGone() string {
+	return i18n.Say(func(l string) string { return In(l).MobileSessionGone() })
+}
 
 // MobileSessionGone says "该对话已不在列表中"
 // in the language of msgs.
@@ -1513,7 +1681,9 @@ func (msgs Messages) MobileSessionGone() string {
 // in the language the app shows.
 //
 // 手机版：添加设备时探测结果已过期或没探测过。
-func MobileProbeFirst() string { return In(i18n.Locale()).MobileProbeFirst() }
+func MobileProbeFirst() string {
+	return i18n.Say(func(l string) string { return In(l).MobileProbeFirst() })
+}
 
 // MobileProbeFirst says "请先检查连接，再添加设备"
 // in the language of msgs.
@@ -1527,7 +1697,9 @@ func (msgs Messages) MobileProbeFirst() string {
 // in the language the app shows.
 //
 // 对话还在打开时就发消息、停止或回应确认。
-func MobileChatNotOpen() string { return In(i18n.Locale()).MobileChatNotOpen() }
+func MobileChatNotOpen() string {
+	return i18n.Say(func(l string) string { return In(l).MobileChatNotOpen() })
+}
 
 // MobileChatNotOpen says "对话尚未打开"
 // in the language of msgs.
@@ -1542,7 +1714,7 @@ func (msgs Messages) MobileChatNotOpen() string {
 //
 // 桌面版输入栏：选的文件读不出来，没收进附件。
 func MobileAttachUnreadable(name string) string {
-	return In(i18n.Locale()).MobileAttachUnreadable(name)
+	return i18n.Say(func(l string) string { return In(l).MobileAttachUnreadable(name) })
 }
 
 // MobileAttachUnreadable says "无法读取 {name}"
@@ -1558,7 +1730,7 @@ func (msgs Messages) MobileAttachUnreadable(name string) string {
 //
 // 桌面版输入栏：一次选的文件超过上限。
 func MobileAttachTooMany(max int, dropped int) string {
-	return In(i18n.Locale()).MobileAttachTooMany(max, dropped)
+	return i18n.Say(func(l string) string { return In(l).MobileAttachTooMany(max, dropped) })
 }
 
 // MobileAttachTooMany says "单次最多添加 {max} 个文件，其余 {dropped} 个未添加"
@@ -1573,7 +1745,9 @@ func (msgs Messages) MobileAttachTooMany(max int, dropped int) string {
 // in the language the app shows.
 //
 // 手机版：把消息收藏为常用指令时，清单里已经有同样内容的。
-func MobilePromptExists() string { return In(i18n.Locale()).MobilePromptExists() }
+func MobilePromptExists() string {
+	return i18n.Say(func(l string) string { return In(l).MobilePromptExists() })
+}
 
 // MobilePromptExists says "常用指令中已存在该条目"
 // in the language of msgs.
@@ -1589,7 +1763,9 @@ func (msgs Messages) MobilePromptExists() string {
 // 斜杠命令 /config
 // 的说明（桌面版），单独发出是打开这台设备上对话所用工具的配置页；name
 // 是工具名（Claude Code、Antigravity）。
-func ChatSlashConfig(name string) string { return In(i18n.Locale()).ChatSlashConfig(name) }
+func ChatSlashConfig(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ChatSlashConfig(name) })
+}
 
 // ChatSlashConfig says "{name} 配置"
 // in the language of msgs.
@@ -1606,7 +1782,9 @@ func (msgs Messages) ChatSlashConfig(name string) string {
 //
 // 斜杠命令 /permissions
 // 的说明（桌面版），单独发出是打开工具权限页。
-func ChatSlashPermissions() string { return In(i18n.Locale()).ChatSlashPermissions() }
+func ChatSlashPermissions() string {
+	return i18n.Say(func(l string) string { return In(l).ChatSlashPermissions() })
+}
 
 // ChatSlashPermissions says "工具权限"
 // in the language of msgs.
@@ -1622,7 +1800,7 @@ func (msgs Messages) ChatSlashPermissions() string {
 //
 // 诊断包里环境.txt 的一行：名字和值。
 func DiagBundleEnvLine(name string, value string) string {
-	return In(i18n.Locale()).DiagBundleEnvLine(name, value)
+	return i18n.Say(func(l string) string { return In(l).DiagBundleEnvLine(name, value) })
 }
 
 // DiagBundleEnvLine says "{name}：{value}"
@@ -1637,7 +1815,9 @@ func (msgs Messages) DiagBundleEnvLine(name string, value string) string {
 // in the language the app shows.
 //
 // 诊断包里一台设备的「读取失败.txt」的一行：列这台设备的日志清单失败。
-func DiagBundleListFailed(error string) string { return In(i18n.Locale()).DiagBundleListFailed(error) }
+func DiagBundleListFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).DiagBundleListFailed(error) })
+}
 
 // DiagBundleListFailed says "列出日志失败：{error}"
 // in the language of msgs.
@@ -1652,7 +1832,7 @@ func (msgs Messages) DiagBundleListFailed(error string) string {
 //
 // 诊断包里一台设备的「读取失败.txt」的一行：读一个日志文件失败。
 func DiagBundleReadFailed(path string, error string) string {
-	return In(i18n.Locale()).DiagBundleReadFailed(path, error)
+	return i18n.Say(func(l string) string { return In(l).DiagBundleReadFailed(path, error) })
 }
 
 // DiagBundleReadFailed says "{path}：{error}"
@@ -1667,7 +1847,9 @@ func (msgs Messages) DiagBundleReadFailed(path string, error string) string {
 // in the language the app shows.
 //
 // 诊断包里截过的日志文件开头加的一行。
-func DiagBundleTruncated(size int) string { return In(i18n.Locale()).DiagBundleTruncated(size) }
+func DiagBundleTruncated(size int) string {
+	return i18n.Say(func(l string) string { return In(l).DiagBundleTruncated(size) })
+}
 
 // DiagBundleTruncated says "# 仅截取最后 64 KB（文件总计 {size} 字节）"
 // in the language of msgs.
@@ -1681,7 +1863,9 @@ func (msgs Messages) DiagBundleTruncated(size int) string {
 // in the language the app shows.
 //
 // 手机版：设备页上操作的那台设备已经不在设置里了。
-func MobileDeviceGone() string { return In(i18n.Locale()).MobileDeviceGone() }
+func MobileDeviceGone() string {
+	return i18n.Say(func(l string) string { return In(l).MobileDeviceGone() })
+}
 
 // MobileDeviceGone says "该设备已被删除"
 // in the language of msgs.
@@ -1695,7 +1879,9 @@ func (msgs Messages) MobileDeviceGone() string {
 // in the language the app shows.
 //
 // 手机版：设备页改默认工作目录时填的不是绝对路径。
-func MobileCwdNotAbsolute() string { return In(i18n.Locale()).MobileCwdNotAbsolute() }
+func MobileCwdNotAbsolute() string {
+	return i18n.Say(func(l string) string { return In(l).MobileCwdNotAbsolute() })
+}
 
 // MobileCwdNotAbsolute says "请填写以 / 或 ~ 开头的目录路径"
 // in the language of msgs.
@@ -1709,7 +1895,9 @@ func (msgs Messages) MobileCwdNotAbsolute() string {
 // in the language the app shows.
 //
 // 手机版：账号页上要切换、删除、编辑的账号或中转在读到的列表里找不到了。
-func MobileAccountGone() string { return In(i18n.Locale()).MobileAccountGone() }
+func MobileAccountGone() string {
+	return i18n.Say(func(l string) string { return In(l).MobileAccountGone() })
+}
 
 // MobileAccountGone says "该账号或中转已不在列表中"
 // in the language of msgs.
@@ -1723,7 +1911,9 @@ func (msgs Messages) MobileAccountGone() string {
 // in the language the app shows.
 //
 // 手机版：中转的编辑页关掉以后才到的操作（获取模型列表、保存）。
-func MobileRelayDraftGone() string { return In(i18n.Locale()).MobileRelayDraftGone() }
+func MobileRelayDraftGone() string {
+	return i18n.Say(func(l string) string { return In(l).MobileRelayDraftGone() })
+}
 
 // MobileRelayDraftGone says "中转编辑页已关闭"
 // in the language of msgs.
@@ -1737,7 +1927,9 @@ func (msgs Messages) MobileRelayDraftGone() string {
 // in the language the app shows.
 //
 // 添加远程设备页手动输入地址时的格式提示，也是地址格式不对时的错误。
-func SshConfigHint() string { return In(i18n.Locale()).SshConfigHint() }
+func SshConfigHint() string {
+	return i18n.Say(func(l string) string { return In(l).SshConfigHint() })
+}
 
 // SshConfigHint says "输入 SSH 配置中的主机名，或 用户@主机[:端口]。"
 // in the language of msgs.
@@ -1751,7 +1943,9 @@ func (msgs Messages) SshConfigHint() string {
 // in the language the app shows.
 //
 // 直连远程设备时地址格式不对的提示。
-func SshDirectHint() string { return In(i18n.Locale()).SshDirectHint() }
+func SshDirectHint() string {
+	return i18n.Say(func(l string) string { return In(l).SshDirectHint() })
+}
 
 // SshDirectHint says "地址格式为 用户@主机；端口不是 22 时写成 用户@主机:端口"
 // in the language of msgs.
@@ -1765,7 +1959,9 @@ func (msgs Messages) SshDirectHint() string {
 // in the language the app shows.
 //
 // SSH 配置里用了 ProxyJump 或 ProxyCommand 时的错误。
-func SshProxyUnsupported(target string) string { return In(i18n.Locale()).SshProxyUnsupported(target) }
+func SshProxyUnsupported(target string) string {
+	return i18n.Say(func(l string) string { return In(l).SshProxyUnsupported(target) })
+}
 
 // SshProxyUnsupported says "暂不支持通过跳板机连接（{target}）"
 // in the language of msgs.
@@ -1780,7 +1976,9 @@ func (msgs Messages) SshProxyUnsupported(target string) string {
 //
 // OpenSSH
 // 配置指定的私钥文件都读不了或受密码保护时的错误。
-func SshKeysUnreadable(keys string) string { return In(i18n.Locale()).SshKeysUnreadable(keys) }
+func SshKeysUnreadable(keys string) string {
+	return i18n.Say(func(l string) string { return In(l).SshKeysUnreadable(keys) })
+}
 
 // SshKeysUnreadable says "无法读取 SSH 密钥 {keys}（暂不支持有密码保护的密钥）"
 // in the language of msgs.
@@ -1795,7 +1993,9 @@ func (msgs Messages) SshKeysUnreadable(keys string) string {
 // in the language the app shows.
 //
 // 设备指定的私钥文件不存在时的错误。
-func SshKeyNotFound(key string) string { return In(i18n.Locale()).SshKeyNotFound(key) }
+func SshKeyNotFound(key string) string {
+	return i18n.Say(func(l string) string { return In(l).SshKeyNotFound(key) })
+}
 
 // SshKeyNotFound says "找不到 SSH 密钥 {key}"
 // in the language of msgs.
@@ -1810,7 +2010,9 @@ func (msgs Messages) SshKeyNotFound(key string) string {
 //
 // OpenSSH
 // 配置里没找到可用于该目标的私钥文件时的错误。
-func SshNoKeyForTarget(target string) string { return In(i18n.Locale()).SshNoKeyForTarget(target) }
+func SshNoKeyForTarget(target string) string {
+	return i18n.Say(func(l string) string { return In(l).SshNoKeyForTarget(target) })
+}
 
 // SshNoKeyForTarget says "没有可用于 {target} 的 SSH 密钥，请选择一个"
 // in the language of msgs.
@@ -1825,7 +2027,9 @@ func (msgs Messages) SshNoKeyForTarget(target string) string {
 // in the language the app shows.
 //
 // OpenSSH 配置里提供的私钥被服务器拒绝时的错误。
-func SshKeyRejected(keys string) string { return In(i18n.Locale()).SshKeyRejected(keys) }
+func SshKeyRejected(keys string) string {
+	return i18n.Say(func(l string) string { return In(l).SshKeyRejected(keys) })
+}
 
 // SshKeyRejected says "服务器拒绝了 SSH 密钥 {keys}"
 // in the language of msgs.
@@ -1839,7 +2043,9 @@ func (msgs Messages) SshKeyRejected(keys string) string {
 // in the language the app shows.
 //
 // 使用指定私钥直连时服务器拒绝该密钥的错误。
-func SshGivenKeyRejected() string { return In(i18n.Locale()).SshGivenKeyRejected() }
+func SshGivenKeyRejected() string {
+	return i18n.Say(func(l string) string { return In(l).SshGivenKeyRejected() })
+}
 
 // SshGivenKeyRejected says "服务器拒绝了给定的密钥"
 // in the language of msgs.
@@ -1853,7 +2059,9 @@ func (msgs Messages) SshGivenKeyRejected() string {
 // in the language the app shows.
 //
 // 执行 ssh -G 读取 OpenSSH 配置超时时的错误。
-func SshConfigTimeout() string { return In(i18n.Locale()).SshConfigTimeout() }
+func SshConfigTimeout() string {
+	return i18n.Say(func(l string) string { return In(l).SshConfigTimeout() })
+}
 
 // SshConfigTimeout says "读取 SSH 配置超时"
 // in the language of msgs.
@@ -1867,7 +2075,9 @@ func (msgs Messages) SshConfigTimeout() string {
 // in the language the app shows.
 //
 // 执行 ssh -G 读取 OpenSSH 配置失败时的错误。
-func SshConfigInvalid(detail string) string { return In(i18n.Locale()).SshConfigInvalid(detail) }
+func SshConfigInvalid(detail string) string {
+	return i18n.Say(func(l string) string { return In(l).SshConfigInvalid(detail) })
+}
 
 // SshConfigInvalid says "SSH 配置有误：{detail}"
 // in the language of msgs.
@@ -1882,7 +2092,7 @@ func (msgs Messages) SshConfigInvalid(detail string) string {
 //
 // 本机未找到 OpenSSH 客户端可执行文件时的错误。
 func SshClientNotFound(cmd string, detail string) string {
-	return In(i18n.Locale()).SshClientNotFound(cmd, detail)
+	return i18n.Say(func(l string) string { return In(l).SshClientNotFound(cmd, detail) })
 }
 
 // SshClientNotFound says "未找到 OpenSSH 客户端（{cmd}）：{detail}"
@@ -1898,7 +2108,7 @@ func (msgs Messages) SshClientNotFound(cmd string, detail string) string {
 //
 // 解析 ssh -G 输出时缺少 HostName 的错误。
 func SshConfigMissingHostName(target string) string {
-	return In(i18n.Locale()).SshConfigMissingHostName(target)
+	return i18n.Say(func(l string) string { return In(l).SshConfigMissingHostName(target) })
 }
 
 // SshConfigMissingHostName says "SSH 配置中缺少 {target} 的 HostName"
@@ -1914,7 +2124,7 @@ func (msgs Messages) SshConfigMissingHostName(target string) string {
 //
 // 解析 ssh -G 输出时缺少 User 的错误。
 func SshConfigMissingUser(target string) string {
-	return In(i18n.Locale()).SshConfigMissingUser(target)
+	return i18n.Say(func(l string) string { return In(l).SshConfigMissingUser(target) })
 }
 
 // SshConfigMissingUser says "SSH 配置中缺少 {target} 的 User"
@@ -1930,7 +2140,9 @@ func (msgs Messages) SshConfigMissingUser(target string) string {
 //
 // 直连迁移探测时 known_hosts
 // 中找不到该主机指纹记录的错误。
-func SshHostKeyUnknown() string { return In(i18n.Locale()).SshHostKeyUnknown() }
+func SshHostKeyUnknown() string {
+	return i18n.Say(func(l string) string { return In(l).SshHostKeyUnknown() })
+}
 
 // SshHostKeyUnknown says "known_hosts 中没有该主机的指纹记录"
 // in the language of msgs.
@@ -1945,7 +2157,9 @@ func (msgs Messages) SshHostKeyUnknown() string {
 // in the language the app shows.
 //
 // 直连迁移探测时主机指纹与 known_hosts 不一致的错误。
-func SshHostKeyMismatch() string { return In(i18n.Locale()).SshHostKeyMismatch() }
+func SshHostKeyMismatch() string {
+	return i18n.Say(func(l string) string { return In(l).SshHostKeyMismatch() })
+}
 
 // SshHostKeyMismatch says "主机指纹与 known_hosts 记录不匹配"
 // in the language of msgs.
@@ -1959,7 +2173,9 @@ func (msgs Messages) SshHostKeyMismatch() string {
 // in the language the app shows.
 //
 // 连接已添加的直连设备时对方主机指纹变更的错误。
-func SshHostKeyChanged() string { return In(i18n.Locale()).SshHostKeyChanged() }
+func SshHostKeyChanged() string {
+	return i18n.Say(func(l string) string { return In(l).SshHostKeyChanged() })
+}
 
 // SshHostKeyChanged says "主机指纹与添加设备时记录的不一致（设备重装过，或连接到了其他机器）"
 // in the language of msgs.
@@ -1973,7 +2189,9 @@ func (msgs Messages) SshHostKeyChanged() string {
 // in the language the app shows.
 //
 // 直连探测传入的确认信任主机公钥格式不合法时的错误。
-func SshInvalidAcceptHostKey() string { return In(i18n.Locale()).SshInvalidAcceptHostKey() }
+func SshInvalidAcceptHostKey() string {
+	return i18n.Say(func(l string) string { return In(l).SshInvalidAcceptHostKey() })
+}
 
 // SshInvalidAcceptHostKey says "确认信任的主机指纹格式有误"
 // in the language of msgs.
@@ -1987,7 +2205,9 @@ func (msgs Messages) SshInvalidAcceptHostKey() string {
 // in the language the app shows.
 //
 // 直连探测时没有任何可用候选私钥的错误。
-func SshNoDirectKeys() string { return In(i18n.Locale()).SshNoDirectKeys() }
+func SshNoDirectKeys() string {
+	return i18n.Say(func(l string) string { return In(l).SshNoDirectKeys() })
+}
 
 // SshNoDirectKeys says "没有可用于直连的 SSH 私钥"
 // in the language of msgs.
@@ -2001,7 +2221,9 @@ func (msgs Messages) SshNoDirectKeys() string {
 // in the language the app shows.
 //
 // 直连探测时所有候选私钥都被服务器拒绝的错误。
-func SshCandidateKeysRejected() string { return In(i18n.Locale()).SshCandidateKeysRejected() }
+func SshCandidateKeysRejected() string {
+	return i18n.Say(func(l string) string { return In(l).SshCandidateKeysRejected() })
+}
 
 // SshCandidateKeysRejected says "服务器拒绝了候选私钥"
 // in the language of msgs.
@@ -2016,7 +2238,9 @@ func (msgs Messages) SshCandidateKeysRejected() string {
 //
 // 桌面端尝试直连只能经手机 Debian
 // 连接的设备时的错误。
-func SshViaDebianOnly(device string) string { return In(i18n.Locale()).SshViaDebianOnly(device) }
+func SshViaDebianOnly(device string) string {
+	return i18n.Say(func(l string) string { return In(l).SshViaDebianOnly(device) })
+}
 
 // SshViaDebianOnly says "「{device}」只能经手机的 Debian 连接，无法从电脑直连"
 // in the language of msgs.
@@ -2031,7 +2255,9 @@ func (msgs Messages) SshViaDebianOnly(device string) string {
 // in the language the app shows.
 //
 // 直连设备缺少已保存主机指纹时的错误。
-func SshMissingHostKey(device string) string { return In(i18n.Locale()).SshMissingHostKey(device) }
+func SshMissingHostKey(device string) string {
+	return i18n.Say(func(l string) string { return In(l).SshMissingHostKey(device) })
+}
 
 // SshMissingHostKey says "「{device}」没有已保存的主机指纹"
 // in the language of msgs.
@@ -2045,7 +2271,9 @@ func (msgs Messages) SshMissingHostKey(device string) string {
 // in the language the app shows.
 //
 // 探测设备时已保存的预期主机公钥格式损坏的错误。
-func SshCorruptHostKey() string { return In(i18n.Locale()).SshCorruptHostKey() }
+func SshCorruptHostKey() string {
+	return i18n.Say(func(l string) string { return In(l).SshCorruptHostKey() })
+}
 
 // SshCorruptHostKey says "已保存的主机指纹已损坏"
 // in the language of msgs.
@@ -2059,7 +2287,9 @@ func (msgs Messages) SshCorruptHostKey() string {
 // in the language the app shows.
 //
 // SSH 连接已断开，无法打开新通道时的错误。
-func SshDisconnected() string { return In(i18n.Locale()).SshDisconnected() }
+func SshDisconnected() string {
+	return i18n.Say(func(l string) string { return In(l).SshDisconnected() })
+}
 
 // SshDisconnected says "连接已断开"
 // in the language of msgs.
@@ -2073,7 +2303,9 @@ func (msgs Messages) SshDisconnected() string {
 // in the language the app shows.
 //
 // 解析或探测受密码保护的私钥但未提供密码时的提示。
-func SshPassphraseRequired() string { return In(i18n.Locale()).SshPassphraseRequired() }
+func SshPassphraseRequired() string {
+	return i18n.Say(func(l string) string { return In(l).SshPassphraseRequired() })
+}
 
 // SshPassphraseRequired says "私钥受密码保护，请输入密码"
 // in the language of msgs.
@@ -2087,7 +2319,9 @@ func (msgs Messages) SshPassphraseRequired() string {
 // in the language the app shows.
 //
 // 直连 SSH 域名解析失败时的错误。
-func SshHostNotFound() string { return In(i18n.Locale()).SshHostNotFound() }
+func SshHostNotFound() string {
+	return i18n.Say(func(l string) string { return In(l).SshHostNotFound() })
+}
 
 // SshHostNotFound says "无法找到该设备（地址解析失败）"
 // in the language of msgs.
@@ -2101,7 +2335,9 @@ func (msgs Messages) SshHostNotFound() string {
 // in the language the app shows.
 //
 // 直连 SSH 路由不可达或无网络时的错误。
-func SshUnreachable() string { return In(i18n.Locale()).SshUnreachable() }
+func SshUnreachable() string {
+	return i18n.Say(func(l string) string { return In(l).SshUnreachable() })
+}
 
 // SshUnreachable says "网络不通"
 // in the language of msgs.
@@ -2115,7 +2351,9 @@ func (msgs Messages) SshUnreachable() string {
 // in the language the app shows.
 //
 // 直连 SSH 建立连接或握手超时时的错误。
-func SshTimeout() string { return In(i18n.Locale()).SshTimeout() }
+func SshTimeout() string {
+	return i18n.Say(func(l string) string { return In(l).SshTimeout() })
+}
 
 // SshTimeout says "连接超时"
 // in the language of msgs.
@@ -2129,7 +2367,9 @@ func (msgs Messages) SshTimeout() string {
 // in the language the app shows.
 //
 // 直连 SSH 目标端口拒绝连接时的错误。
-func SshRefused() string { return In(i18n.Locale()).SshRefused() }
+func SshRefused() string {
+	return i18n.Say(func(l string) string { return In(l).SshRefused() })
+}
 
 // SshRefused says "连接被拒绝（该端口未运行 SSH 服务）"
 // in the language of msgs.
@@ -2144,7 +2384,7 @@ func (msgs Messages) SshRefused() string {
 //
 // 直连 SSH 握手时算法协商失败的错误。
 func SshNoCommonAlgorithm(detail string) string {
-	return In(i18n.Locale()).SshNoCommonAlgorithm(detail)
+	return i18n.Say(func(l string) string { return In(l).SshNoCommonAlgorithm(detail) })
 }
 
 // SshNoCommonAlgorithm says "无法与服务器协商加密算法：{detail}"
@@ -2160,7 +2400,9 @@ func (msgs Messages) SshNoCommonAlgorithm(detail string) string {
 //
 // 直连 SSH
 // 握手或通信期间被对方重置或断开连接的错误。
-func SshConnectionReset() string { return In(i18n.Locale()).SshConnectionReset() }
+func SshConnectionReset() string {
+	return i18n.Say(func(l string) string { return In(l).SshConnectionReset() })
+}
 
 // SshConnectionReset says "对方断开了连接"
 // in the language of msgs.
@@ -2175,7 +2417,9 @@ func (msgs Messages) SshConnectionReset() string {
 // in the language the app shows.
 //
 // 设备改名时超过 40 个 UTF-16 字符上限的提示。
-func SshDeviceNameTooLong() string { return In(i18n.Locale()).SshDeviceNameTooLong() }
+func SshDeviceNameTooLong() string {
+	return i18n.Say(func(l string) string { return In(l).SshDeviceNameTooLong() })
+}
 
 // SshDeviceNameTooLong says "名称过长"
 // in the language of msgs.
@@ -2189,7 +2433,9 @@ func (msgs Messages) SshDeviceNameTooLong() string {
 // in the language the app shows.
 //
 // 设备改名时与已有设备重名的提示。
-func SshDeviceNameTaken(name string) string { return In(i18n.Locale()).SshDeviceNameTaken(name) }
+func SshDeviceNameTaken(name string) string {
+	return i18n.Say(func(l string) string { return In(l).SshDeviceNameTaken(name) })
+}
 
 // SshDeviceNameTaken says "已存在名为「{name}」的设备"
 // in the language of msgs.
@@ -2203,7 +2449,9 @@ func (msgs Messages) SshDeviceNameTaken(name string) string {
 // in the language the app shows.
 //
 // Android 端导入的私钥文件缺失或无法解密时的提示。
-func SshImportedKeyInvalid() string { return In(i18n.Locale()).SshImportedKeyInvalid() }
+func SshImportedKeyInvalid() string {
+	return i18n.Say(func(l string) string { return In(l).SshImportedKeyInvalid() })
+}
 
 // SshImportedKeyInvalid says "导入的密钥已失效，请重新导入"
 // in the language of msgs.
@@ -2218,7 +2466,9 @@ func (msgs Messages) SshImportedKeyInvalid() string {
 //
 // Android
 // 端导入私钥解析失败（格式不对或密码错误）时的提示。
-func SshKeyUnreadable() string { return In(i18n.Locale()).SshKeyUnreadable() }
+func SshKeyUnreadable() string {
+	return i18n.Say(func(l string) string { return In(l).SshKeyUnreadable() })
+}
 
 // SshKeyUnreadable says "无法读取私钥（格式不对或密码有误）"
 // in the language of msgs.
@@ -2234,7 +2484,9 @@ func (msgs Messages) SshKeyUnreadable() string {
 //
 // 尚未配置手机本机 Debian 环境时访问本机或经 Debian
 // 探测时的错误。
-func HostLocalNotConfigured() string { return In(i18n.Locale()).HostLocalNotConfigured() }
+func HostLocalNotConfigured() string {
+	return i18n.Say(func(l string) string { return In(l).HostLocalNotConfigured() })
+}
 
 // HostLocalNotConfigured says "本机 Debian 环境未配置"
 // in the language of msgs.
@@ -2250,7 +2502,7 @@ func (msgs Messages) HostLocalNotConfigured() string {
 //
 // 加载内置程序（zeta-helper）失败时的错误。
 func HostBundledProgramMissing(program string, error string) string {
-	return In(i18n.Locale()).HostBundledProgramMissing(program, error)
+	return i18n.Say(func(l string) string { return In(l).HostBundledProgramMissing(program, error) })
 }
 
 // HostBundledProgramMissing says "未内置 {program}：{error}"
@@ -2266,7 +2518,9 @@ func (msgs Messages) HostBundledProgramMissing(program string, error string) str
 //
 // Android
 // 端中枢子进程向应用发起反向回调时应用连接已断开的错误。
-func AndroidBridgeDisconnected() string { return In(i18n.Locale()).AndroidBridgeDisconnected() }
+func AndroidBridgeDisconnected() string {
+	return i18n.Say(func(l string) string { return In(l).AndroidBridgeDisconnected() })
+}
 
 // AndroidBridgeDisconnected says "应用已经断开"
 // in the language of msgs.
@@ -2281,7 +2535,9 @@ func (msgs Messages) AndroidBridgeDisconnected() string {
 // in the language the app shows.
 //
 // Android 端中枢子进程向应用发起反向回调超时的错误。
-func AndroidBridgeNoResponse() string { return In(i18n.Locale()).AndroidBridgeNoResponse() }
+func AndroidBridgeNoResponse() string {
+	return i18n.Say(func(l string) string { return In(l).AndroidBridgeNoResponse() })
+}
 
 // AndroidBridgeNoResponse says "应用没有回应"
 // in the language of msgs.
@@ -2296,7 +2552,7 @@ func (msgs Messages) AndroidBridgeNoResponse() string {
 //
 // Android 端直连时获取 Zeta 自带 Keystore 密钥失败的错误。
 func AndroidZetaKeyUnavailable(error string) string {
-	return In(i18n.Locale()).AndroidZetaKeyUnavailable(error)
+	return i18n.Say(func(l string) string { return In(l).AndroidZetaKeyUnavailable(error) })
 }
 
 // AndroidZetaKeyUnavailable says "无法获取 Zeta 的密钥：{error}"
@@ -2312,7 +2568,9 @@ func (msgs Messages) AndroidZetaKeyUnavailable(error string) string {
 //
 // Android
 // 端使用指定的导入私钥直连被服务器拒绝时的错误。
-func AndroidImportedKeyRejected() string { return In(i18n.Locale()).AndroidImportedKeyRejected() }
+func AndroidImportedKeyRejected() string {
+	return i18n.Say(func(l string) string { return In(l).AndroidImportedKeyRejected() })
+}
 
 // AndroidImportedKeyRejected says "服务器未接受指定的导入密钥：请确认对应公钥已加入该设备的 ~/.ssh/authorized_keys"
 // in the language of msgs.
@@ -2328,7 +2586,9 @@ func (msgs Messages) AndroidImportedKeyRejected() string {
 //
 // Android 端使用 Zeta
 // 自带密钥直连被服务器拒绝时的错误。
-func AndroidZetaKeyRejected() string { return In(i18n.Locale()).AndroidZetaKeyRejected() }
+func AndroidZetaKeyRejected() string {
+	return i18n.Say(func(l string) string { return In(l).AndroidZetaKeyRejected() })
+}
 
 // AndroidZetaKeyRejected says "服务器未接受 Zeta 的公钥：请将其添加到该设备的 ~/.ssh/authorized_keys"
 // in the language of msgs.
@@ -2343,7 +2603,9 @@ func (msgs Messages) AndroidZetaKeyRejected() string {
 // in the language the app shows.
 //
 // Android 端直连候选探测时 SSH 连接池尚未初始化的错误。
-func AndroidSshNotReady() string { return In(i18n.Locale()).AndroidSshNotReady() }
+func AndroidSshNotReady() string {
+	return i18n.Say(func(l string) string { return In(l).AndroidSshNotReady() })
+}
 
 // AndroidSshNotReady says "SSH 连接层未就绪"
 // in the language of msgs.
@@ -2357,7 +2619,9 @@ func (msgs Messages) AndroidSshNotReady() string {
 // in the language the app shows.
 //
 // 协同工作板成员状态：正在执行任务。
-func SwarmStatusWorking() string { return In(i18n.Locale()).SwarmStatusWorking() }
+func SwarmStatusWorking() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmStatusWorking() })
+}
 
 // SwarmStatusWorking says "工作中"
 // in the language of msgs.
@@ -2371,7 +2635,9 @@ func (msgs Messages) SwarmStatusWorking() string {
 // in the language the app shows.
 //
 // 协同工作板成员状态：等待消息板更新。
-func SwarmStatusWaiting() string { return In(i18n.Locale()).SwarmStatusWaiting() }
+func SwarmStatusWaiting() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmStatusWaiting() })
+}
 
 // SwarmStatusWaiting says "等待"
 // in the language of msgs.
@@ -2385,7 +2651,9 @@ func (msgs Messages) SwarmStatusWaiting() string {
 // in the language the app shows.
 //
 // 协同工作板成员状态：已被终止。
-func SwarmStatusKilled() string { return In(i18n.Locale()).SwarmStatusKilled() }
+func SwarmStatusKilled() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmStatusKilled() })
+}
 
 // SwarmStatusKilled says "已终止"
 // in the language of msgs.
@@ -2399,7 +2667,9 @@ func (msgs Messages) SwarmStatusKilled() string {
 // in the language the app shows.
 //
 // 协同工作板成员状态：已停止运行。
-func SwarmStatusStopped() string { return In(i18n.Locale()).SwarmStatusStopped() }
+func SwarmStatusStopped() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmStatusStopped() })
+}
 
 // SwarmStatusStopped says "已停止"
 // in the language of msgs.
@@ -2413,7 +2683,9 @@ func (msgs Messages) SwarmStatusStopped() string {
 // in the language the app shows.
 //
 // 协同工作板成员角色：协调者。
-func SwarmRoleCoordinator() string { return In(i18n.Locale()).SwarmRoleCoordinator() }
+func SwarmRoleCoordinator() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmRoleCoordinator() })
+}
 
 // SwarmRoleCoordinator says "协调者"
 // in the language of msgs.
@@ -2427,7 +2699,9 @@ func (msgs Messages) SwarmRoleCoordinator() string {
 // in the language the app shows.
 //
 // 协同工作板成员角色：普通执行成员。
-func SwarmRoleWorker() string { return In(i18n.Locale()).SwarmRoleWorker() }
+func SwarmRoleWorker() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmRoleWorker() })
+}
 
 // SwarmRoleWorker says "执行成员"
 // in the language of msgs.
@@ -2441,7 +2715,9 @@ func (msgs Messages) SwarmRoleWorker() string {
 // in the language the app shows.
 //
 // 协同工作板成员角色：播报员。
-func SwarmRoleNarrator() string { return In(i18n.Locale()).SwarmRoleNarrator() }
+func SwarmRoleNarrator() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmRoleNarrator() })
+}
 
 // SwarmRoleNarrator says "播报员"
 // in the language of msgs.
@@ -2455,7 +2731,9 @@ func (msgs Messages) SwarmRoleNarrator() string {
 // in the language the app shows.
 //
 // 协同工作板成员角色：巡检员。
-func SwarmRoleMonitor() string { return In(i18n.Locale()).SwarmRoleMonitor() }
+func SwarmRoleMonitor() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmRoleMonitor() })
+}
 
 // SwarmRoleMonitor says "巡检员"
 // in the language of msgs.
@@ -2469,7 +2747,9 @@ func (msgs Messages) SwarmRoleMonitor() string {
 // in the language the app shows.
 //
 // 协同工作板告警：某成员额度耗尽且无补充说明。
-func SwarmAlertQuota(member string) string { return In(i18n.Locale()).SwarmAlertQuota(member) }
+func SwarmAlertQuota(member string) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmAlertQuota(member) })
+}
 
 // SwarmAlertQuota says "{member} 额度已耗尽"
 // in the language of msgs.
@@ -2484,7 +2764,7 @@ func (msgs Messages) SwarmAlertQuota(member string) string {
 //
 // 协同工作板告警：某成员额度耗尽并附带原因说明。
 func SwarmAlertQuotaDetail(member string, detail string) string {
-	return In(i18n.Locale()).SwarmAlertQuotaDetail(member, detail)
+	return i18n.Say(func(l string) string { return In(l).SwarmAlertQuotaDetail(member, detail) })
 }
 
 // SwarmAlertQuotaDetail says "{member} 额度已耗尽：{detail}"
@@ -2499,7 +2779,9 @@ func (msgs Messages) SwarmAlertQuotaDetail(member string, detail string) string 
 // in the language the app shows.
 //
 // 协同工作板告警：某成员执行出错且无补充说明。
-func SwarmAlertError(member string) string { return In(i18n.Locale()).SwarmAlertError(member) }
+func SwarmAlertError(member string) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmAlertError(member) })
+}
 
 // SwarmAlertError says "{member} 执行出错"
 // in the language of msgs.
@@ -2514,7 +2796,7 @@ func (msgs Messages) SwarmAlertError(member string) string {
 //
 // 协同工作板告警：某成员执行出错并附带原因说明。
 func SwarmAlertErrorDetail(member string, detail string) string {
-	return In(i18n.Locale()).SwarmAlertErrorDetail(member, detail)
+	return i18n.Say(func(l string) string { return In(l).SwarmAlertErrorDetail(member, detail) })
 }
 
 // SwarmAlertErrorDetail says "{member} 执行出错：{detail}"
@@ -2529,7 +2811,9 @@ func (msgs Messages) SwarmAlertErrorDetail(member string, detail string) string 
 // in the language the app shows.
 //
 // 协同工作板告警：某成员长时间处于工作中状态但无新进展。
-func SwarmAlertStuck(member string) string { return In(i18n.Locale()).SwarmAlertStuck(member) }
+func SwarmAlertStuck(member string) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmAlertStuck(member) })
+}
 
 // SwarmAlertStuck says "{member} 超过 10 分钟无进展"
 // in the language of msgs.
@@ -2544,7 +2828,7 @@ func (msgs Messages) SwarmAlertStuck(member string) string {
 //
 // 协同工作板其他类型告警的通用展示格式。
 func SwarmAlertOtherDetail(member string, detail string) string {
-	return In(i18n.Locale()).SwarmAlertOtherDetail(member, detail)
+	return i18n.Say(func(l string) string { return In(l).SwarmAlertOtherDetail(member, detail) })
 }
 
 // SwarmAlertOtherDetail says "{member}：{detail}"
@@ -2559,7 +2843,9 @@ func (msgs Messages) SwarmAlertOtherDetail(member string, detail string) string 
 // in the language the app shows.
 //
 // 协同工作板成员不在本机（多机模式且未提供后端名）时的提示说明。
-func SwarmRemoteUnsupported() string { return In(i18n.Locale()).SwarmRemoteUnsupported() }
+func SwarmRemoteUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmRemoteUnsupported() })
+}
 
 // SwarmRemoteUnsupported says "这个协同工作板的成员在多台机器上，Zeta 暂时只能查看本机的协同工作板"
 // in the language of msgs.
@@ -2574,7 +2860,7 @@ func (msgs Messages) SwarmRemoteUnsupported() string {
 //
 // 协同工作板后端不是 local 时的提示说明。
 func SwarmRemoteUnsupportedBackend(backend string) string {
-	return In(i18n.Locale()).SwarmRemoteUnsupportedBackend(backend)
+	return i18n.Say(func(l string) string { return In(l).SwarmRemoteUnsupportedBackend(backend) })
 }
 
 // SwarmRemoteUnsupportedBackend says "这个协同工作板的成员在远端环境 {backend} 上，Zeta 暂时只能查看本机的协同工作板"
@@ -2589,7 +2875,9 @@ func (msgs Messages) SwarmRemoteUnsupportedBackend(backend string) string {
 // in the language the app shows.
 //
 // 协同工作板读取落盘文件失败且没有可用旧快照时的提示。
-func SwarmReadError(detail string) string { return In(i18n.Locale()).SwarmReadError(detail) }
+func SwarmReadError(detail string) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmReadError(detail) })
+}
 
 // SwarmReadError says "读取协同工作板失败：{detail}"
 // in the language of msgs.
@@ -2603,7 +2891,9 @@ func (msgs Messages) SwarmReadError(detail string) string {
 // in the language the app shows.
 //
 // 协同工作板读取最新落盘失败但保留了上次快照时的提示。
-func SwarmReadErrorStale(detail string) string { return In(i18n.Locale()).SwarmReadErrorStale(detail) }
+func SwarmReadErrorStale(detail string) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmReadErrorStale(detail) })
+}
 
 // SwarmReadErrorStale says "读取最新数据失败，当前显示上次快照：{detail}"
 // in the language of msgs.
@@ -2617,7 +2907,9 @@ func (msgs Messages) SwarmReadErrorStale(detail string) string {
 // in the language the app shows.
 //
 // 用量弹窗各轮明细里的一项：本轮输入 token 数。
-func UsageTurnInput(tokens string) string { return In(i18n.Locale()).UsageTurnInput(tokens) }
+func UsageTurnInput(tokens string) string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnInput(tokens) })
+}
 
 // UsageTurnInput says "输入 {tokens}"
 // in the language of msgs.
@@ -2632,7 +2924,9 @@ func (msgs Messages) UsageTurnInput(tokens string) string {
 //
 // 用量弹窗各轮明细里的一项：本轮缓存读取 token
 // 数（本轮无缓存命中时不带命中率）。
-func UsageTurnCacheRead(tokens string) string { return In(i18n.Locale()).UsageTurnCacheRead(tokens) }
+func UsageTurnCacheRead(tokens string) string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnCacheRead(tokens) })
+}
 
 // UsageTurnCacheRead says "缓存读 {tokens}"
 // in the language of msgs.
@@ -2649,7 +2943,7 @@ func (msgs Messages) UsageTurnCacheRead(tokens string) string {
 // 用量弹窗各轮明细里的一项：本轮缓存读取 token
 // 数与缓存命中率。
 func UsageTurnCacheReadRate(tokens string, rate string) string {
-	return In(i18n.Locale()).UsageTurnCacheReadRate(tokens, rate)
+	return i18n.Say(func(l string) string { return In(l).UsageTurnCacheReadRate(tokens, rate) })
 }
 
 // UsageTurnCacheReadRate says "缓存读 {tokens}（{rate}）"
@@ -2665,7 +2959,9 @@ func (msgs Messages) UsageTurnCacheReadRate(tokens string, rate string) string {
 // in the language the app shows.
 //
 // 用量弹窗各轮明细里的一项：本轮缓存写入 token 数。
-func UsageTurnCacheWrite(tokens string) string { return In(i18n.Locale()).UsageTurnCacheWrite(tokens) }
+func UsageTurnCacheWrite(tokens string) string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnCacheWrite(tokens) })
+}
 
 // UsageTurnCacheWrite says "缓存写 {tokens}"
 // in the language of msgs.
@@ -2679,7 +2975,9 @@ func (msgs Messages) UsageTurnCacheWrite(tokens string) string {
 // in the language the app shows.
 //
 // 用量弹窗各轮明细里的一项：本轮输出 token 数。
-func UsageTurnOutput(tokens string) string { return In(i18n.Locale()).UsageTurnOutput(tokens) }
+func UsageTurnOutput(tokens string) string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnOutput(tokens) })
+}
 
 // UsageTurnOutput says "输出 {tokens}"
 // in the language of msgs.
@@ -2693,7 +2991,9 @@ func (msgs Messages) UsageTurnOutput(tokens string) string {
 // in the language the app shows.
 //
 // 用量弹窗各轮明细里的一项：本轮平均首字延迟。
-func UsageTurnTTFT(ttft string) string { return In(i18n.Locale()).UsageTurnTTFT(ttft) }
+func UsageTurnTTFT(ttft string) string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnTTFT(ttft) })
+}
 
 // UsageTurnTTFT says "首字 {ttft}"
 // in the language of msgs.
@@ -2707,7 +3007,9 @@ func (msgs Messages) UsageTurnTTFT(ttft string) string {
 // in the language the app shows.
 //
 // 会话被别的程序占着时换掉输入栏的卡片标题：说不出在哪。
-func HandoffTitle() string { return In(i18n.Locale()).HandoffTitle() }
+func HandoffTitle() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffTitle() })
+}
 
 // HandoffTitle says "对话正在别处运行"
 // in the language of msgs.
@@ -2721,7 +3023,9 @@ func (msgs Messages) HandoffTitle() string {
 // in the language the app shows.
 //
 // 同上，说得出在哪；place 是 handoffPlace… 那几句。
-func HandoffTitleAt(place string) string { return In(i18n.Locale()).HandoffTitleAt(place) }
+func HandoffTitleAt(place string) string {
+	return i18n.Say(func(l string) string { return In(l).HandoffTitleAt(place) })
+}
 
 // HandoffTitleAt says "对话正在{place}运行"
 // in the language of msgs.
@@ -2735,7 +3039,9 @@ func (msgs Messages) HandoffTitleAt(place string) string {
 // in the language the app shows.
 //
 // 别处运行卡片的说明：还没查到那边的样子。
-func HandoffQuerying() string { return In(i18n.Locale()).HandoffQuerying() }
+func HandoffQuerying() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffQuerying() })
+}
 
 // HandoffQuerying says "正在查询运行状态。"
 // in the language of msgs.
@@ -2749,7 +3055,9 @@ func (msgs Messages) HandoffQuerying() string {
 // in the language the app shows.
 //
 // 别处运行卡片的按钮：正在接。
-func HandoffTaking() string { return In(i18n.Locale()).HandoffTaking() }
+func HandoffTaking() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffTaking() })
+}
 
 // HandoffTaking says "正在接管…"
 // in the language of msgs.
@@ -2763,7 +3071,9 @@ func (msgs Messages) HandoffTaking() string {
 // in the language the app shows.
 //
 // 别处运行卡片的按钮。
-func HandoffTakeOver() string { return In(i18n.Locale()).HandoffTakeOver() }
+func HandoffTakeOver() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffTakeOver() })
+}
 
 // HandoffTakeOver says "接管对话"
 // in the language of msgs.
@@ -2777,7 +3087,9 @@ func (msgs Messages) HandoffTakeOver() string {
 // in the language the app shows.
 //
 // 别处运行卡片的按钮（不能点）：那边正忙。
-func HandoffWaitIdle() string { return In(i18n.Locale()).HandoffWaitIdle() }
+func HandoffWaitIdle() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffWaitIdle() })
+}
 
 // HandoffWaitIdle says "等待对方空闲"
 // in the language of msgs.
@@ -2791,7 +3103,9 @@ func (msgs Messages) HandoffWaitIdle() string {
 // in the language the app shows.
 //
 // 占着会话的应用：终端，填进 handoffPlace… 的 app。
-func HandoffAppTerminal() string { return In(i18n.Locale()).HandoffAppTerminal() }
+func HandoffAppTerminal() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffAppTerminal() })
+}
 
 // HandoffAppTerminal says "终端"
 // in the language of msgs.
@@ -2806,7 +3120,9 @@ func (msgs Messages) HandoffAppTerminal() string {
 //
 // 占着会话的应用：Zeta 测试版，填进 handoffPlace… 的
 // app。
-func HandoffAppZetaDev() string { return In(i18n.Locale()).HandoffAppZetaDev() }
+func HandoffAppZetaDev() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffAppZetaDev() })
+}
 
 // HandoffAppZetaDev says "Zeta 测试版"
 // in the language of msgs.
@@ -2822,7 +3138,9 @@ func (msgs Messages) HandoffAppZetaDev() string {
 //
 // 占着会话的应用：Claude 桌面版，填进 handoffPlace… 的
 // app。
-func HandoffAppClaudeDesktop() string { return In(i18n.Locale()).HandoffAppClaudeDesktop() }
+func HandoffAppClaudeDesktop() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffAppClaudeDesktop() })
+}
 
 // HandoffAppClaudeDesktop says "Claude 桌面版"
 // in the language of msgs.
@@ -2837,7 +3155,9 @@ func (msgs Messages) HandoffAppClaudeDesktop() string {
 // in the language the app shows.
 //
 // 会话在哪运行：本机的终端里。接在「对话正在」后面。
-func HandoffPlaceLocalTerminal() string { return In(i18n.Locale()).HandoffPlaceLocalTerminal() }
+func HandoffPlaceLocalTerminal() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffPlaceLocalTerminal() })
+}
 
 // HandoffPlaceLocalTerminal says "本机终端中"
 // in the language of msgs.
@@ -2851,7 +3171,9 @@ func (msgs Messages) HandoffPlaceLocalTerminal() string {
 // in the language the app shows.
 //
 // 会话在哪运行：本机的某个应用里。接在「对话正在」后面。
-func HandoffPlaceLocal(app string) string { return In(i18n.Locale()).HandoffPlaceLocal(app) }
+func HandoffPlaceLocal(app string) string {
+	return i18n.Say(func(l string) string { return In(l).HandoffPlaceLocal(app) })
+}
 
 // HandoffPlaceLocal says "本机的{app}中"
 // in the language of msgs.
@@ -2866,7 +3188,7 @@ func (msgs Messages) HandoffPlaceLocal(app string) string {
 //
 // 会话在哪运行：某台设备的某个应用里（中文空格由程序在中西文相接处补）。
 func HandoffPlaceDevice(device string, app string) string {
-	return In(i18n.Locale()).HandoffPlaceDevice(device, app)
+	return i18n.Say(func(l string) string { return In(l).HandoffPlaceDevice(device, app) })
 }
 
 // HandoffPlaceDevice says "{device}的{app}中"
@@ -2881,7 +3203,9 @@ func (msgs Messages) HandoffPlaceDevice(device string, app string) string {
 // in the language the app shows.
 //
 // 会话在哪运行：只知道应用。
-func HandoffPlaceApp(app string) string { return In(i18n.Locale()).HandoffPlaceApp(app) }
+func HandoffPlaceApp(app string) string {
+	return i18n.Say(func(l string) string { return In(l).HandoffPlaceApp(app) })
+}
 
 // HandoffPlaceApp says "{app}中"
 // in the language of msgs.
@@ -2895,7 +3219,9 @@ func (msgs Messages) HandoffPlaceApp(app string) string {
 // in the language the app shows.
 //
 // 结束确认框里不知道对话在哪运行时代替地点的词。
-func HandoffPlaceElsewhere() string { return In(i18n.Locale()).HandoffPlaceElsewhere() }
+func HandoffPlaceElsewhere() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffPlaceElsewhere() })
+}
 
 // HandoffPlaceElsewhere says "别处"
 // in the language of msgs.
@@ -2910,7 +3236,9 @@ func (msgs Messages) HandoffPlaceElsewhere() string {
 //
 // 别处运行卡片的说明：那边闲着；effect 是 handoffEffect…
 // 那句。
-func HandoffIdle(effect string) string { return In(i18n.Locale()).HandoffIdle(effect) }
+func HandoffIdle(effect string) string {
+	return i18n.Say(func(l string) string { return In(l).HandoffIdle(effect) })
+}
 
 // HandoffIdle says "当前空闲。{effect}"
 // in the language of msgs.
@@ -2925,7 +3253,9 @@ func (msgs Messages) HandoffIdle(effect string) string {
 // in the language the app shows.
 //
 // 别处运行卡片的说明：那边在等确认。
-func HandoffWaiting() string { return In(i18n.Locale()).HandoffWaiting() }
+func HandoffWaiting() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffWaiting() })
+}
 
 // HandoffWaiting says "正在等待确认。接管后当前确认将失效，该步骤需要重新执行。"
 // in the language of msgs.
@@ -2940,7 +3270,9 @@ func (msgs Messages) HandoffWaiting() string {
 //
 // 别处运行卡片的说明：那边在等确认，what
 // 是等确认的工具。
-func HandoffWaitingFor(what string) string { return In(i18n.Locale()).HandoffWaitingFor(what) }
+func HandoffWaitingFor(what string) string {
+	return i18n.Say(func(l string) string { return In(l).HandoffWaitingFor(what) })
+}
 
 // HandoffWaitingFor says "正在等待确认：{what}。接管后当前确认将失效，该步骤需要重新执行。"
 // in the language of msgs.
@@ -2955,7 +3287,9 @@ func (msgs Messages) HandoffWaitingFor(what string) string {
 // in the language the app shows.
 //
 // 别处运行卡片的说明：看不出那边的状态。
-func HandoffUnknown() string { return In(i18n.Locale()).HandoffUnknown() }
+func HandoffUnknown() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffUnknown() })
+}
 
 // HandoffUnknown says "无法判断是否空闲。接管会导致对方退出，进行中的操作将被中断。"
 // in the language of msgs.
@@ -2969,7 +3303,9 @@ func (msgs Messages) HandoffUnknown() string {
 // in the language the app shows.
 //
 // 别处运行卡片的说明：那边在跑 ! 命令。
-func HandoffShell() string { return In(i18n.Locale()).HandoffShell() }
+func HandoffShell() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffShell() })
+}
 
 // HandoffShell says "正在执行 ! 命令，执行完后可以接管。"
 // in the language of msgs.
@@ -2983,7 +3319,9 @@ func (msgs Messages) HandoffShell() string {
 // in the language the app shows.
 //
 // 别处运行卡片的说明：那边正在回答。
-func HandoffBusy() string { return In(i18n.Locale()).HandoffBusy() }
+func HandoffBusy() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffBusy() })
+}
 
 // HandoffBusy says "正在回答，本轮结束后可以接管。"
 // in the language of msgs.
@@ -2997,7 +3335,9 @@ func (msgs Messages) HandoffBusy() string {
 // in the language the app shows.
 //
 // 接管的后果：占着的是 Zeta。
-func HandoffEffectZeta() string { return In(i18n.Locale()).HandoffEffectZeta() }
+func HandoffEffectZeta() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffEffectZeta() })
+}
 
 // HandoffEffectZeta says "接管后原设备上的对话将停止运行，并转至此设备继续。"
 // in the language of msgs.
@@ -3011,7 +3351,9 @@ func (msgs Messages) HandoffEffectZeta() string {
 // in the language the app shows.
 //
 // 接管的后果：占着的是终端等。
-func HandoffEffectOther() string { return In(i18n.Locale()).HandoffEffectOther() }
+func HandoffEffectOther() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffEffectOther() })
+}
 
 // HandoffEffectOther says "接管后对方将退出，对话转至 Zeta 继续。"
 // in the language of msgs.
@@ -3025,7 +3367,9 @@ func (msgs Messages) HandoffEffectOther() string {
 // in the language the app shows.
 //
 // 结束在别处运行的对话前确认框的完整说明。
-func HandoffEndExternal(place string) string { return In(i18n.Locale()).HandoffEndExternal(place) }
+func HandoffEndExternal(place string) string {
+	return i18n.Say(func(l string) string { return In(l).HandoffEndExternal(place) })
+}
 
 // HandoffEndExternal says "该对话正在{place}…"
 // in the language of msgs.
@@ -3039,7 +3383,9 @@ func (msgs Messages) HandoffEndExternal(place string) string {
 // in the language the app shows.
 //
 // 结束单个对话前确认框的标题。
-func SessionEndTitle() string { return In(i18n.Locale()).SessionEndTitle() }
+func SessionEndTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SessionEndTitle() })
+}
 
 // SessionEndTitle says "结束这个对话？"
 // in the language of msgs.
@@ -3053,7 +3399,9 @@ func (msgs Messages) SessionEndTitle() string {
 // in the language the app shows.
 //
 // 批量结束对话前确认框的标题。
-func SessionBatchEndTitle(count int) string { return In(i18n.Locale()).SessionBatchEndTitle(count) }
+func SessionBatchEndTitle(count int) string {
+	return i18n.Say(func(l string) string { return In(l).SessionBatchEndTitle(count) })
+}
 
 // SessionBatchEndTitle says "{count, plural, other {结束 # 个对话？}}"
 // in the language of msgs.
@@ -3067,7 +3415,9 @@ func (msgs Messages) SessionBatchEndTitle(count int) string {
 // in the language the app shows.
 //
 // 归档单个正在进行或别处运行的对话前确认框的标题。
-func SessionArchiveRunningTitle() string { return In(i18n.Locale()).SessionArchiveRunningTitle() }
+func SessionArchiveRunningTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SessionArchiveRunningTitle() })
+}
 
 // SessionArchiveRunningTitle says "归档并结束这个对话？"
 // in the language of msgs.
@@ -3082,7 +3432,7 @@ func (msgs Messages) SessionArchiveRunningTitle() string {
 //
 // 批量归档含进行中或别处运行会话的对话前确认框的标题。
 func SessionBatchArchiveTitle(count int) string {
-	return In(i18n.Locale()).SessionBatchArchiveTitle(count)
+	return i18n.Say(func(l string) string { return In(l).SessionBatchArchiveTitle(count) })
 }
 
 // SessionBatchArchiveTitle says "{count, plural, other {归档 # 个对话？}}"
@@ -3097,7 +3447,9 @@ func (msgs Messages) SessionBatchArchiveTitle(count int) string {
 // in the language the app shows.
 //
 // 结束对话确认框里的确认按钮文案。
-func SessionEndButton() string { return In(i18n.Locale()).SessionEndButton() }
+func SessionEndButton() string {
+	return i18n.Say(func(l string) string { return In(l).SessionEndButton() })
+}
 
 // SessionEndButton says "结束"
 // in the language of msgs.
@@ -3111,7 +3463,9 @@ func (msgs Messages) SessionEndButton() string {
 // in the language the app shows.
 //
 // 归档运行中对话确认框里的确认按钮文案。
-func SessionArchiveButton() string { return In(i18n.Locale()).SessionArchiveButton() }
+func SessionArchiveButton() string {
+	return i18n.Say(func(l string) string { return In(l).SessionArchiveButton() })
+}
 
 // SessionArchiveButton says "归档"
 // in the language of msgs.
@@ -3125,7 +3479,9 @@ func (msgs Messages) SessionArchiveButton() string {
 // in the language the app shows.
 //
 // 结束单个正在进行的对话前确认框的完整说明。
-func SessionEndBusySummary() string { return In(i18n.Locale()).SessionEndBusySummary() }
+func SessionEndBusySummary() string {
+	return i18n.Say(func(l string) string { return In(l).SessionEndBusySummary() })
+}
 
 // SessionEndBusySummary says "…"
 // in the language of msgs.
@@ -3139,7 +3495,9 @@ func (msgs Messages) SessionEndBusySummary() string {
 // in the language the app shows.
 //
 // 批量结束或归档含正在进行或在别处运行的对话前确认框的完整说明。
-func SessionEndBusyManySummary() string { return In(i18n.Locale()).SessionEndBusyManySummary() }
+func SessionEndBusyManySummary() string {
+	return i18n.Say(func(l string) string { return In(l).SessionEndBusyManySummary() })
+}
 
 // SessionEndBusyManySummary says "…"
 // in the language of msgs.
@@ -3153,7 +3511,9 @@ func (msgs Messages) SessionEndBusyManySummary() string {
 // in the language the app shows.
 //
 // 协同工作板首次快照尚未到达时的副摘要占位文案。
-func SwarmLoading() string { return In(i18n.Locale()).SwarmLoading() }
+func SwarmLoading() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmLoading() })
+}
 
 // SwarmLoading says "正在读取…"
 // in the language of msgs.
@@ -3167,7 +3527,9 @@ func (msgs Messages) SwarmLoading() string {
 // in the language the app shows.
 //
 // 协同工作板成员存在错误告警时的展示状态词。
-func SwarmMemberErrored() string { return In(i18n.Locale()).SwarmMemberErrored() }
+func SwarmMemberErrored() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmMemberErrored() })
+}
 
 // SwarmMemberErrored says "出错"
 // in the language of msgs.
@@ -3182,7 +3544,9 @@ func (msgs Messages) SwarmMemberErrored() string {
 //
 // 协同队伍成员名字旁的告警：在工作但超过 10
 // 分钟没有动静。
-func SwarmMemberStuck() string { return In(i18n.Locale()).SwarmMemberStuck() }
+func SwarmMemberStuck() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmMemberStuck() })
+}
 
 // SwarmMemberStuck says "无进展"
 // in the language of msgs.
@@ -3197,7 +3561,9 @@ func (msgs Messages) SwarmMemberStuck() string {
 // in the language the app shows.
 //
 // 协同工作板成员存在额度告警时的展示状态词。
-func SwarmMemberOutOfQuota() string { return In(i18n.Locale()).SwarmMemberOutOfQuota() }
+func SwarmMemberOutOfQuota() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmMemberOutOfQuota() })
+}
 
 // SwarmMemberOutOfQuota says "额度用完"
 // in the language of msgs.
@@ -3211,7 +3577,9 @@ func (msgs Messages) SwarmMemberOutOfQuota() string {
 // in the language the app shows.
 //
 // 协同工作板顶栏副摘要：正在工作的成员数。
-func SwarmSummaryWorking(count int) string { return In(i18n.Locale()).SwarmSummaryWorking(count) }
+func SwarmSummaryWorking(count int) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmSummaryWorking(count) })
+}
 
 // SwarmSummaryWorking says "{count} 工作中"
 // in the language of msgs.
@@ -3225,7 +3593,9 @@ func (msgs Messages) SwarmSummaryWorking(count int) string {
 // in the language the app shows.
 //
 // 协同工作板顶栏副摘要：等待中的成员数。
-func SwarmSummaryWaiting(count int) string { return In(i18n.Locale()).SwarmSummaryWaiting(count) }
+func SwarmSummaryWaiting(count int) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmSummaryWaiting(count) })
+}
 
 // SwarmSummaryWaiting says "{count} 等待"
 // in the language of msgs.
@@ -3239,7 +3609,9 @@ func (msgs Messages) SwarmSummaryWaiting(count int) string {
 // in the language the app shows.
 //
 // 协同工作板顶栏副摘要：出错的成员数。
-func SwarmSummaryErrored(count int) string { return In(i18n.Locale()).SwarmSummaryErrored(count) }
+func SwarmSummaryErrored(count int) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmSummaryErrored(count) })
+}
 
 // SwarmSummaryErrored says "{count} 出错"
 // in the language of msgs.
@@ -3253,7 +3625,9 @@ func (msgs Messages) SwarmSummaryErrored(count int) string {
 // in the language the app shows.
 //
 // 协同工作板顶栏副摘要：额度耗尽的成员数。
-func SwarmSummaryOutOfQuota(count int) string { return In(i18n.Locale()).SwarmSummaryOutOfQuota(count) }
+func SwarmSummaryOutOfQuota(count int) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmSummaryOutOfQuota(count) })
+}
 
 // SwarmSummaryOutOfQuota says "{count} 额度用完"
 // in the language of msgs.
@@ -3267,7 +3641,9 @@ func (msgs Messages) SwarmSummaryOutOfQuota(count int) string {
 // in the language the app shows.
 //
 // 协同工作板顶栏副摘要：已终止的成员数。
-func SwarmSummaryTerminated(count int) string { return In(i18n.Locale()).SwarmSummaryTerminated(count) }
+func SwarmSummaryTerminated(count int) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmSummaryTerminated(count) })
+}
 
 // SwarmSummaryTerminated says "{count} 已终止"
 // in the language of msgs.
@@ -3281,7 +3657,9 @@ func (msgs Messages) SwarmSummaryTerminated(count int) string {
 // in the language the app shows.
 //
 // 协同工作板顶栏副摘要：最近一条消息的时间。
-func SwarmSummaryLastPost(time_ string) string { return In(i18n.Locale()).SwarmSummaryLastPost(time_) }
+func SwarmSummaryLastPost(time_ string) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmSummaryLastPost(time_) })
+}
 
 // SwarmSummaryLastPost says "最新消息 {time}"
 // in the language of msgs.
@@ -3295,7 +3673,9 @@ func (msgs Messages) SwarmSummaryLastPost(time_ string) string {
 // in the language the app shows.
 //
 // 非 /boost 执行树看板的默认标题。
-func AgentTreeDefaultTitle() string { return In(i18n.Locale()).AgentTreeDefaultTitle() }
+func AgentTreeDefaultTitle() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeDefaultTitle() })
+}
 
 // AgentTreeDefaultTitle says "多代理执行树"
 // in the language of msgs.
@@ -3309,7 +3689,9 @@ func (msgs Messages) AgentTreeDefaultTitle() string {
 // in the language the app shows.
 //
 // /boost DeepCoder 流水线看板标题。
-func AgentTreeBoostCodingTitle() string { return In(i18n.Locale()).AgentTreeBoostCodingTitle() }
+func AgentTreeBoostCodingTitle() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeBoostCodingTitle() })
+}
 
 // AgentTreeBoostCodingTitle says "深度编码"
 // in the language of msgs.
@@ -3324,7 +3706,7 @@ func (msgs Messages) AgentTreeBoostCodingTitle() string {
 //
 // /boost DeepInvestigator 流水线看板标题。
 func AgentTreeBoostInvestigateTitle() string {
-	return In(i18n.Locale()).AgentTreeBoostInvestigateTitle()
+	return i18n.Say(func(l string) string { return In(l).AgentTreeBoostInvestigateTitle() })
 }
 
 // AgentTreeBoostInvestigateTitle says "深度调查"
@@ -3339,7 +3721,9 @@ func (msgs Messages) AgentTreeBoostInvestigateTitle() string {
 // in the language the app shows.
 //
 // 执行树看板首次加载时的副摘要。
-func AgentTreeLoading() string { return In(i18n.Locale()).AgentTreeLoading() }
+func AgentTreeLoading() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeLoading() })
+}
 
 // AgentTreeLoading says "正在读取执行树…"
 // in the language of msgs.
@@ -3353,7 +3737,9 @@ func (msgs Messages) AgentTreeLoading() string {
 // in the language the app shows.
 //
 // 执行树节点状态：运行中。
-func AgentTreeStatusRunning() string { return In(i18n.Locale()).AgentTreeStatusRunning() }
+func AgentTreeStatusRunning() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeStatusRunning() })
+}
 
 // AgentTreeStatusRunning says "运行中"
 // in the language of msgs.
@@ -3367,7 +3753,9 @@ func (msgs Messages) AgentTreeStatusRunning() string {
 // in the language the app shows.
 //
 // 执行树节点状态：等待子节点或消息回报。
-func AgentTreeStatusWaiting() string { return In(i18n.Locale()).AgentTreeStatusWaiting() }
+func AgentTreeStatusWaiting() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeStatusWaiting() })
+}
 
 // AgentTreeStatusWaiting says "等待中"
 // in the language of msgs.
@@ -3381,7 +3769,9 @@ func (msgs Messages) AgentTreeStatusWaiting() string {
 // in the language the app shows.
 //
 // 执行树节点状态：正常完成。
-func AgentTreeStatusCompleted() string { return In(i18n.Locale()).AgentTreeStatusCompleted() }
+func AgentTreeStatusCompleted() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeStatusCompleted() })
+}
 
 // AgentTreeStatusCompleted says "已完成"
 // in the language of msgs.
@@ -3395,7 +3785,9 @@ func (msgs Messages) AgentTreeStatusCompleted() string {
 // in the language the app shows.
 //
 // 执行树节点状态：执行报错。
-func AgentTreeStatusFailed() string { return In(i18n.Locale()).AgentTreeStatusFailed() }
+func AgentTreeStatusFailed() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeStatusFailed() })
+}
 
 // AgentTreeStatusFailed says "出错"
 // in the language of msgs.
@@ -3409,7 +3801,9 @@ func (msgs Messages) AgentTreeStatusFailed() string {
 // in the language the app shows.
 //
 // 执行树节点状态：被中断或全量停止，仍可唤醒。
-func AgentTreeStatusStopped() string { return In(i18n.Locale()).AgentTreeStatusStopped() }
+func AgentTreeStatusStopped() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeStatusStopped() })
+}
 
 // AgentTreeStatusStopped says "已停止"
 // in the language of msgs.
@@ -3423,7 +3817,9 @@ func (msgs Messages) AgentTreeStatusStopped() string {
 // in the language the app shows.
 //
 // 执行树节点状态：不可唤醒终止。
-func AgentTreeStatusKilled() string { return In(i18n.Locale()).AgentTreeStatusKilled() }
+func AgentTreeStatusKilled() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeStatusKilled() })
+}
 
 // AgentTreeStatusKilled says "已终止"
 // in the language of msgs.
@@ -3437,7 +3833,9 @@ func (msgs Messages) AgentTreeStatusKilled() string {
 // in the language the app shows.
 //
 // /boost 流水线多轮重入时的轮次标签。
-func AgentTreeRoundLabel(round int) string { return In(i18n.Locale()).AgentTreeRoundLabel(round) }
+func AgentTreeRoundLabel(round int) string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeRoundLabel(round) })
+}
 
 // AgentTreeRoundLabel says "第 {round} 轮"
 // in the language of msgs.
@@ -3451,7 +3849,9 @@ func (msgs Messages) AgentTreeRoundLabel(round int) string {
 // in the language the app shows.
 //
 // /boost 流水线阶段标签：协调者。
-func AgentTreeStageCoordinator() string { return In(i18n.Locale()).AgentTreeStageCoordinator() }
+func AgentTreeStageCoordinator() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeStageCoordinator() })
+}
 
 // AgentTreeStageCoordinator says "协调调度"
 // in the language of msgs.
@@ -3465,7 +3865,9 @@ func (msgs Messages) AgentTreeStageCoordinator() string {
 // in the language the app shows.
 //
 // /boost 深度编码流水线阶段标签：Layer 0 编码节点。
-func AgentTreeStageL0Coding() string { return In(i18n.Locale()).AgentTreeStageL0Coding() }
+func AgentTreeStageL0Coding() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeStageL0Coding() })
+}
 
 // AgentTreeStageL0Coding says "初版实现"
 // in the language of msgs.
@@ -3479,7 +3881,9 @@ func (msgs Messages) AgentTreeStageL0Coding() string {
 // in the language the app shows.
 //
 // /boost 深度调查流水线阶段标签：Layer 0 调查节点。
-func AgentTreeStageL0Investigate() string { return In(i18n.Locale()).AgentTreeStageL0Investigate() }
+func AgentTreeStageL0Investigate() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeStageL0Investigate() })
+}
 
 // AgentTreeStageL0Investigate says "首轮调查"
 // in the language of msgs.
@@ -3493,7 +3897,9 @@ func (msgs Messages) AgentTreeStageL0Investigate() string {
 // in the language the app shows.
 //
 // /boost 流水线阶段标签：改进审查节点。
-func AgentTreeStageImprove() string { return In(i18n.Locale()).AgentTreeStageImprove() }
+func AgentTreeStageImprove() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeStageImprove() })
+}
 
 // AgentTreeStageImprove says "复核改进"
 // in the language of msgs.
@@ -3507,7 +3913,9 @@ func (msgs Messages) AgentTreeStageImprove() string {
 // in the language the app shows.
 //
 // 执行树顶栏副摘要：总节点数。
-func AgentTreeSummaryNodes(count int) string { return In(i18n.Locale()).AgentTreeSummaryNodes(count) }
+func AgentTreeSummaryNodes(count int) string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeSummaryNodes(count) })
+}
 
 // AgentTreeSummaryNodes says "共 {count} 个代理"
 // in the language of msgs.
@@ -3522,7 +3930,7 @@ func (msgs Messages) AgentTreeSummaryNodes(count int) string {
 //
 // 执行树顶栏副摘要：运行中的节点数。
 func AgentTreeSummaryRunning(count int) string {
-	return In(i18n.Locale()).AgentTreeSummaryRunning(count)
+	return i18n.Say(func(l string) string { return In(l).AgentTreeSummaryRunning(count) })
 }
 
 // AgentTreeSummaryRunning says "{count} 运行中"
@@ -3538,7 +3946,7 @@ func (msgs Messages) AgentTreeSummaryRunning(count int) string {
 //
 // 执行树顶栏副摘要：已完成的节点数。
 func AgentTreeSummaryCompleted(count int) string {
-	return In(i18n.Locale()).AgentTreeSummaryCompleted(count)
+	return i18n.Say(func(l string) string { return In(l).AgentTreeSummaryCompleted(count) })
 }
 
 // AgentTreeSummaryCompleted says "{count} 已完成"
@@ -3553,7 +3961,9 @@ func (msgs Messages) AgentTreeSummaryCompleted(count int) string {
 // in the language the app shows.
 //
 // 执行树顶栏副摘要：出错的节点数。
-func AgentTreeSummaryFailed(count int) string { return In(i18n.Locale()).AgentTreeSummaryFailed(count) }
+func AgentTreeSummaryFailed(count int) string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeSummaryFailed(count) })
+}
 
 // AgentTreeSummaryFailed says "{count} 出错"
 // in the language of msgs.
@@ -3568,7 +3978,7 @@ func (msgs Messages) AgentTreeSummaryFailed(count int) string {
 //
 // 执行树顶栏副摘要：已停止或已终止的节点数。
 func AgentTreeSummaryStopped(count int) string {
-	return In(i18n.Locale()).AgentTreeSummaryStopped(count)
+	return i18n.Say(func(l string) string { return In(l).AgentTreeSummaryStopped(count) })
 }
 
 // AgentTreeSummaryStopped says "{count} 已停止"
@@ -3583,7 +3993,9 @@ func (msgs Messages) AgentTreeSummaryStopped(count int) string {
 // in the language the app shows.
 //
 // 执行树汇报流消息类型：父级委派任务。
-func AgentTreeMsgDelegate() string { return In(i18n.Locale()).AgentTreeMsgDelegate() }
+func AgentTreeMsgDelegate() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeMsgDelegate() })
+}
 
 // AgentTreeMsgDelegate says "委派"
 // in the language of msgs.
@@ -3597,7 +4009,9 @@ func (msgs Messages) AgentTreeMsgDelegate() string {
 // in the language the app shows.
 //
 // 执行树汇报流消息类型：子代理阶段汇报。
-func AgentTreeMsgReport() string { return In(i18n.Locale()).AgentTreeMsgReport() }
+func AgentTreeMsgReport() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeMsgReport() })
+}
 
 // AgentTreeMsgReport says "汇报"
 // in the language of msgs.
@@ -3611,7 +4025,9 @@ func (msgs Messages) AgentTreeMsgReport() string {
 // in the language the app shows.
 //
 // 执行树汇报流消息类型：普通代理间消息。
-func AgentTreeMsgMessage() string { return In(i18n.Locale()).AgentTreeMsgMessage() }
+func AgentTreeMsgMessage() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeMsgMessage() })
+}
 
 // AgentTreeMsgMessage says "消息"
 // in the language of msgs.
@@ -3625,7 +4041,9 @@ func (msgs Messages) AgentTreeMsgMessage() string {
 // in the language the app shows.
 //
 // 执行树汇报流消息类型：系统报错通知。
-func AgentTreeMsgError() string { return In(i18n.Locale()).AgentTreeMsgError() }
+func AgentTreeMsgError() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeMsgError() })
+}
 
 // AgentTreeMsgError says "报错"
 // in the language of msgs.
@@ -3639,7 +4057,9 @@ func (msgs Messages) AgentTreeMsgError() string {
 // in the language the app shows.
 //
 // 执行树汇报流消息类型：系统停止通知。
-func AgentTreeMsgNotice() string { return In(i18n.Locale()).AgentTreeMsgNotice() }
+func AgentTreeMsgNotice() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeMsgNotice() })
+}
 
 // AgentTreeMsgNotice says "通知"
 // in the language of msgs.
@@ -3653,7 +4073,9 @@ func (msgs Messages) AgentTreeMsgNotice() string {
 // in the language the app shows.
 //
 // 后台任务页执行树入口卡片摘要里的总节点数。
-func AgentTreeEntryNodes(count int) string { return In(i18n.Locale()).AgentTreeEntryNodes(count) }
+func AgentTreeEntryNodes(count int) string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeEntryNodes(count) })
+}
 
 // AgentTreeEntryNodes says "共 {count} 个节点"
 // in the language of msgs.
@@ -3667,7 +4089,9 @@ func (msgs Messages) AgentTreeEntryNodes(count int) string {
 // in the language the app shows.
 //
 // 后台任务页执行树入口卡片行尾的运行中数量。
-func AgentTreeEntryRunning(count int) string { return In(i18n.Locale()).AgentTreeEntryRunning(count) }
+func AgentTreeEntryRunning(count int) string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeEntryRunning(count) })
+}
 
 // AgentTreeEntryRunning says "{count} 运行中"
 // in the language of msgs.
@@ -3681,7 +4105,9 @@ func (msgs Messages) AgentTreeEntryRunning(count int) string {
 // in the language the app shows.
 //
 // 执行树状态条与入口卡片上的告警数量。
-func AgentTreeEntryAlerts(count int) string { return In(i18n.Locale()).AgentTreeEntryAlerts(count) }
+func AgentTreeEntryAlerts(count int) string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeEntryAlerts(count) })
+}
 
 // AgentTreeEntryAlerts says "{count} 条告警"
 // in the language of msgs.
@@ -3695,7 +4121,9 @@ func (msgs Messages) AgentTreeEntryAlerts(count int) string {
 // in the language the app shows.
 //
 // 执行树已结束且无根节点名称时的入口提示语。
-func AgentTreeHistoryHint() string { return In(i18n.Locale()).AgentTreeHistoryHint() }
+func AgentTreeHistoryHint() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeHistoryHint() })
+}
 
 // AgentTreeHistoryHint says "点击查看阶段与汇报复盘"
 // in the language of msgs.
@@ -3709,7 +4137,9 @@ func (msgs Messages) AgentTreeHistoryHint() string {
 // in the language the app shows.
 //
 // 执行树节点行元信息里的执行步数。
-func AgentTreeNodeSteps(count int) string { return In(i18n.Locale()).AgentTreeNodeSteps(count) }
+func AgentTreeNodeSteps(count int) string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeNodeSteps(count) })
+}
 
 // AgentTreeNodeSteps says "{count} 步"
 // in the language of msgs.
@@ -3723,7 +4153,9 @@ func (msgs Messages) AgentTreeNodeSteps(count int) string {
 // in the language the app shows.
 //
 // 执行树节点行无模型/步数/耗时元信息时兜底显示的工具调用次数。
-func AgentTreeNodeTools(count int) string { return In(i18n.Locale()).AgentTreeNodeTools(count) }
+func AgentTreeNodeTools(count int) string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeNodeTools(count) })
+}
 
 // AgentTreeNodeTools says "{count} 次工具调用"
 // in the language of msgs.
@@ -3737,7 +4169,9 @@ func (msgs Messages) AgentTreeNodeTools(count int) string {
 // in the language the app shows.
 //
 // 聊天里工作流、协同队伍那行记录：还在进行。
-func RecordOngoing() string { return In(i18n.Locale()).RecordOngoing() }
+func RecordOngoing() string {
+	return i18n.Say(func(l string) string { return In(l).RecordOngoing() })
+}
 
 // RecordOngoing says "进行中"
 // in the language of msgs.
@@ -3751,7 +4185,9 @@ func (msgs Messages) RecordOngoing() string {
 // in the language the app shows.
 //
 // 没有说明也没有名字的工作流的标题。
-func WorkflowUntitled() string { return In(i18n.Locale()).WorkflowUntitled() }
+func WorkflowUntitled() string {
+	return i18n.Say(func(l string) string { return In(l).WorkflowUntitled() })
+}
 
 // WorkflowUntitled says "工作流"
 // in the language of msgs.
@@ -3765,7 +4201,9 @@ func (msgs Messages) WorkflowUntitled() string {
 // in the language the app shows.
 //
 // 工作流里没归到任何阶段的子代理的小标题。
-func WorkflowAgentsGroup() string { return In(i18n.Locale()).WorkflowAgentsGroup() }
+func WorkflowAgentsGroup() string {
+	return i18n.Say(func(l string) string { return In(l).WorkflowAgentsGroup() })
+}
 
 // WorkflowAgentsGroup says "子代理"
 // in the language of msgs.
@@ -3779,7 +4217,9 @@ func (msgs Messages) WorkflowAgentsGroup() string {
 // in the language the app shows.
 //
 // 工作流的阶段还没开始。
-func WorkflowNotStarted() string { return In(i18n.Locale()).WorkflowNotStarted() }
+func WorkflowNotStarted() string {
+	return i18n.Say(func(l string) string { return In(l).WorkflowNotStarted() })
+}
 
 // WorkflowNotStarted says "未开始"
 // in the language of msgs.
@@ -3793,7 +4233,9 @@ func (msgs Messages) WorkflowNotStarted() string {
 // in the language the app shows.
 //
 // 工作流已经结束，这个阶段或子代理没跑。
-func WorkflowNotRun() string { return In(i18n.Locale()).WorkflowNotRun() }
+func WorkflowNotRun() string {
+	return i18n.Say(func(l string) string { return In(l).WorkflowNotRun() })
+}
 
 // WorkflowNotRun says "未执行"
 // in the language of msgs.
@@ -3807,7 +4249,9 @@ func (msgs Messages) WorkflowNotRun() string {
 // in the language the app shows.
 //
 // 打开工作流页时对话里已经没有这次运行。
-func MobileWorkflowGone() string { return In(i18n.Locale()).MobileWorkflowGone() }
+func MobileWorkflowGone() string {
+	return i18n.Say(func(l string) string { return In(l).MobileWorkflowGone() })
+}
 
 // MobileWorkflowGone says "找不到这次工作流了"
 // in the language of msgs.
@@ -3821,7 +4265,9 @@ func (msgs Messages) MobileWorkflowGone() string {
 // in the language the app shows.
 //
 // 工作流的子代理在排队。
-func WorkflowQueued() string { return In(i18n.Locale()).WorkflowQueued() }
+func WorkflowQueued() string {
+	return i18n.Say(func(l string) string { return In(l).WorkflowQueued() })
+}
 
 // WorkflowQueued says "排队中"
 // in the language of msgs.
@@ -3835,7 +4281,9 @@ func (msgs Messages) WorkflowQueued() string {
 // in the language the app shows.
 //
 // 工作流或它的子代理失败。
-func WorkflowFailed() string { return In(i18n.Locale()).WorkflowFailed() }
+func WorkflowFailed() string {
+	return i18n.Say(func(l string) string { return In(l).WorkflowFailed() })
+}
 
 // WorkflowFailed says "失败"
 // in the language of msgs.
@@ -3849,7 +4297,9 @@ func (msgs Messages) WorkflowFailed() string {
 // in the language the app shows.
 //
 // 工作流进度：在跑的子代理数。
-func WorkflowRunningCount(count int) string { return In(i18n.Locale()).WorkflowRunningCount(count) }
+func WorkflowRunningCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).WorkflowRunningCount(count) })
+}
 
 // WorkflowRunningCount says "{count} 个运行中"
 // in the language of msgs.
@@ -3863,7 +4313,9 @@ func (msgs Messages) WorkflowRunningCount(count int) string {
 // in the language the app shows.
 //
 // 工作流进度：失败的子代理数。
-func WorkflowFailedCount(count int) string { return In(i18n.Locale()).WorkflowFailedCount(count) }
+func WorkflowFailedCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).WorkflowFailedCount(count) })
+}
 
 // WorkflowFailedCount says "{count} 个失败"
 // in the language of msgs.
@@ -3877,7 +4329,9 @@ func (msgs Messages) WorkflowFailedCount(count int) string {
 // in the language the app shows.
 //
 // 工作流结束后的记录：一共派了几个子代理。
-func WorkflowAgentCount(count int) string { return In(i18n.Locale()).WorkflowAgentCount(count) }
+func WorkflowAgentCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).WorkflowAgentCount(count) })
+}
 
 // WorkflowAgentCount says "{count} 个子代理"
 // in the language of msgs.
@@ -3891,7 +4345,9 @@ func (msgs Messages) WorkflowAgentCount(count int) string {
 // in the language the app shows.
 //
 // 工作流各子代理用量之和。
-func WorkflowTokens(tokens string) string { return In(i18n.Locale()).WorkflowTokens(tokens) }
+func WorkflowTokens(tokens string) string {
+	return i18n.Say(func(l string) string { return In(l).WorkflowTokens(tokens) })
+}
 
 // WorkflowTokens says "共 {tokens} Token"
 // in the language of msgs.
@@ -3905,7 +4361,9 @@ func (msgs Messages) WorkflowTokens(tokens string) string {
 // in the language the app shows.
 //
 // 工作流一个子代理的用量。
-func WorkflowAgentTokens(tokens string) string { return In(i18n.Locale()).WorkflowAgentTokens(tokens) }
+func WorkflowAgentTokens(tokens string) string {
+	return i18n.Say(func(l string) string { return In(l).WorkflowAgentTokens(tokens) })
+}
 
 // WorkflowAgentTokens says "{tokens} Token"
 // in the language of msgs.
@@ -3919,7 +4377,9 @@ func (msgs Messages) WorkflowAgentTokens(tokens string) string {
 // in the language the app shows.
 //
 // 没有标题的协同队伍。
-func SwarmUntitled() string { return In(i18n.Locale()).SwarmUntitled() }
+func SwarmUntitled() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmUntitled() })
+}
 
 // SwarmUntitled says "协同队伍"
 // in the language of msgs.
@@ -3933,7 +4393,9 @@ func (msgs Messages) SwarmUntitled() string {
 // in the language the app shows.
 //
 // 聊天里协同队伍那行记录：结束后写成员数。
-func SwarmMemberCount(count int) string { return In(i18n.Locale()).SwarmMemberCount(count) }
+func SwarmMemberCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmMemberCount(count) })
+}
 
 // SwarmMemberCount says "{count} 个成员"
 // in the language of msgs.
@@ -3947,7 +4409,9 @@ func (msgs Messages) SwarmMemberCount(count int) string {
 // in the language the app shows.
 //
 // 工作板总览里协调者那张卡片：交办了几个成员。
-func SwarmAssigned(count int) string { return In(i18n.Locale()).SwarmAssigned(count) }
+func SwarmAssigned(count int) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmAssigned(count) })
+}
 
 // SwarmAssigned says "已交办 {count} 个成员"
 // in the language of msgs.
@@ -3961,7 +4425,9 @@ func (msgs Messages) SwarmAssigned(count int) string {
 // in the language the app shows.
 //
 // 工作板总览里没列进计划分组的成员的小标题。
-func SwarmOtherMembers() string { return In(i18n.Locale()).SwarmOtherMembers() }
+func SwarmOtherMembers() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmOtherMembers() })
+}
 
 // SwarmOtherMembers says "其他成员"
 // in the language of msgs.
@@ -3975,7 +4441,9 @@ func (msgs Messages) SwarmOtherMembers() string {
 // in the language the app shows.
 //
 // 工作板总览里已结束的成员的小标题。
-func SwarmEndedMembers(count int) string { return In(i18n.Locale()).SwarmEndedMembers(count) }
+func SwarmEndedMembers(count int) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmEndedMembers(count) })
+}
 
 // SwarmEndedMembers says "已结束 · {count}"
 // in the language of msgs.
@@ -3989,7 +4457,9 @@ func (msgs Messages) SwarmEndedMembers(count int) string {
 // in the language the app shows.
 //
 // 额度列表里带预付余额的额外付费额度行标题。
-func AccountsExtraUsage() string { return In(i18n.Locale()).AccountsExtraUsage() }
+func AccountsExtraUsage() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraUsage() })
+}
 
 // AccountsExtraUsage says "额外用量"
 // in the language of msgs.
@@ -4003,7 +4473,9 @@ func (msgs Messages) AccountsExtraUsage() string {
 // in the language the app shows.
 //
 // 额度列表里按月计费的额外用量行标题。
-func AccountsExtraUsageMonthly() string { return In(i18n.Locale()).AccountsExtraUsageMonthly() }
+func AccountsExtraUsageMonthly() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraUsageMonthly() })
+}
 
 // AccountsExtraUsageMonthly says "额外用量（本月）"
 // in the language of msgs.
@@ -4017,7 +4489,9 @@ func (msgs Messages) AccountsExtraUsageMonthly() string {
 // in the language the app shows.
 //
 // 额度列表里 Codex 等通用积分余额行的标题。
-func AccountsExtraCreditsTitle() string { return In(i18n.Locale()).AccountsExtraCreditsTitle() }
+func AccountsExtraCreditsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraCreditsTitle() })
+}
 
 // AccountsExtraCreditsTitle says "额外积分"
 // in the language of msgs.
@@ -4031,7 +4505,9 @@ func (msgs Messages) AccountsExtraCreditsTitle() string {
 // in the language the app shows.
 //
 // 额外用量已开启但未返回具体金额时的数值文字。
-func AccountsExtraOn() string { return In(i18n.Locale()).AccountsExtraOn() }
+func AccountsExtraOn() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraOn() })
+}
 
 // AccountsExtraOn says "已开启"
 // in the language of msgs.
@@ -4045,7 +4521,9 @@ func (msgs Messages) AccountsExtraOn() string {
 // in the language the app shows.
 //
 // 额外积分可用但未返回具体余额时的数值文字。
-func AccountsExtraAvailable() string { return In(i18n.Locale()).AccountsExtraAvailable() }
+func AccountsExtraAvailable() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraAvailable() })
+}
 
 // AccountsExtraAvailable says "可用"
 // in the language of msgs.
@@ -4059,7 +4537,9 @@ func (msgs Messages) AccountsExtraAvailable() string {
 // in the language the app shows.
 //
 // 额外付费额度为无上限时的数值文字。
-func AccountsExtraUnlimited() string { return In(i18n.Locale()).AccountsExtraUnlimited() }
+func AccountsExtraUnlimited() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraUnlimited() })
+}
 
 // AccountsExtraUnlimited says "无上限"
 // in the language of msgs.
@@ -4075,7 +4555,7 @@ func (msgs Messages) AccountsExtraUnlimited() string {
 // 额外付费额度的剩余值，例如剩余 $2.33 或剩余 2,331
 // 积分。
 func AccountsExtraRemaining(amount string) string {
-	return In(i18n.Locale()).AccountsExtraRemaining(amount)
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraRemaining(amount) })
 }
 
 // AccountsExtraRemaining says "剩余 {amount}"
@@ -4091,7 +4571,9 @@ func (msgs Messages) AccountsExtraRemaining(amount string) string {
 // in the language the app shows.
 //
 // 未设月度上限且无预付余额时显示的已用金额。
-func AccountsExtraUsed(amount string) string { return In(i18n.Locale()).AccountsExtraUsed(amount) }
+func AccountsExtraUsed(amount string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraUsed(amount) })
+}
 
 // AccountsExtraUsed says "已用 {amount}"
 // in the language of msgs.
@@ -4106,7 +4588,7 @@ func (msgs Messages) AccountsExtraUsed(amount string) string {
 //
 // 按月限额的额外用量副行说明，展示已用与月度上限。
 func AccountsExtraUsedOfLimit(used string, limit string) string {
-	return In(i18n.Locale()).AccountsExtraUsedOfLimit(used, limit)
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraUsedOfLimit(used, limit) })
 }
 
 // AccountsExtraUsedOfLimit says "已用 {used} / {limit}"
@@ -4122,7 +4604,7 @@ func (msgs Messages) AccountsExtraUsedOfLimit(used string, limit string) string 
 //
 // 预付余额额外用量的副行说明，展示本月已用金额。
 func AccountsExtraMonthlyUsed(amount string) string {
-	return In(i18n.Locale()).AccountsExtraMonthlyUsed(amount)
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraMonthlyUsed(amount) })
 }
 
 // AccountsExtraMonthlyUsed says "本月已用 {amount}"
@@ -4138,7 +4620,7 @@ func (msgs Messages) AccountsExtraMonthlyUsed(amount string) string {
 //
 // 预付余额额外用量且同时有月度上限时的副行说明。
 func AccountsExtraMonthlyUsedOfLimit(used string, limit string) string {
-	return In(i18n.Locale()).AccountsExtraMonthlyUsedOfLimit(used, limit)
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraMonthlyUsedOfLimit(used, limit) })
 }
 
 // AccountsExtraMonthlyUsedOfLimit says "本月已用 {used} / {limit}"
@@ -4153,7 +4635,9 @@ func (msgs Messages) AccountsExtraMonthlyUsedOfLimit(used string, limit string) 
 // in the language the app shows.
 //
 // 仅知道月度上限金额、缺少已用金额时的数值文字。
-func AccountsExtraLimit(amount string) string { return In(i18n.Locale()).AccountsExtraLimit(amount) }
+func AccountsExtraLimit(amount string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraLimit(amount) })
+}
 
 // AccountsExtraLimit says "上限 {amount}"
 // in the language of msgs.
@@ -4167,7 +4651,9 @@ func (msgs Messages) AccountsExtraLimit(amount string) string {
 // in the language the app shows.
 //
 // 额外用量已开启但未设月度上限时的副行说明。
-func AccountsExtraNoMonthlyLimit() string { return In(i18n.Locale()).AccountsExtraNoMonthlyLimit() }
+func AccountsExtraNoMonthlyLimit() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraNoMonthlyLimit() })
+}
 
 // AccountsExtraNoMonthlyLimit says "无月度上限"
 // in the language of msgs.
@@ -4181,7 +4667,9 @@ func (msgs Messages) AccountsExtraNoMonthlyLimit() string {
 // in the language the app shows.
 //
 // 额度窗口没有读数。
-func AccountsQuotaMissing() string { return In(i18n.Locale()).AccountsQuotaMissing() }
+func AccountsQuotaMissing() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsQuotaMissing() })
+}
 
 // AccountsQuotaMissing says "额度数据不可用"
 // in the language of msgs.
@@ -4195,7 +4683,9 @@ func (msgs Messages) AccountsQuotaMissing() string {
 // in the language the app shows.
 //
 // 额度窗口剩余的可用次数。
-func AccountsQuotaCount(count string) string { return In(i18n.Locale()).AccountsQuotaCount(count) }
+func AccountsQuotaCount(count string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsQuotaCount(count) })
+}
 
 // AccountsQuotaCount says "剩余 {count} 次"
 // in the language of msgs.
@@ -4211,7 +4701,9 @@ func (msgs Messages) AccountsQuotaCount(count string) string {
 // 额度百分比的显示文字：percent
 // 是按读数精度取好位的数（最多 2
 // 位小数，不带百分号）。各端显示额度百分比都用这句，不自己拼百分号。
-func AccountsPercent(percent string) string { return In(i18n.Locale()).AccountsPercent(percent) }
+func AccountsPercent(percent string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsPercent(percent) })
+}
 
 // AccountsPercent says "{percent}%"
 // in the language of msgs.
@@ -4229,7 +4721,7 @@ func (msgs Messages) AccountsPercent(percent string) string {
 // 额外用量没有其他副行说明时的副行：已用百分比（percent
 // 是 accountsPercent 写好的带百分号文字）。
 func AccountsExtraUsedPercent(percent string) string {
-	return In(i18n.Locale()).AccountsExtraUsedPercent(percent)
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraUsedPercent(percent) })
 }
 
 // AccountsExtraUsedPercent says "已用 {percent}"
@@ -4247,7 +4739,7 @@ func (msgs Messages) AccountsExtraUsedPercent(percent string) string {
 // 额外用量副行说明后面带上已用百分比（percent 是
 // accountsPercent 写好的带百分号文字）。
 func AccountsExtraDetailPercent(detail string, percent string) string {
-	return In(i18n.Locale()).AccountsExtraDetailPercent(detail, percent)
+	return i18n.Say(func(l string) string { return In(l).AccountsExtraDetailPercent(detail, percent) })
 }
 
 // AccountsExtraDetailPercent says "{detail}（{percent}）"
@@ -4263,7 +4755,9 @@ func (msgs Messages) AccountsExtraDetailPercent(detail string, percent string) s
 // in the language the app shows.
 //
 // 积分型额外额度的数量与单位，例如 2,331 积分。
-func AccountsCreditsUnit(amount string) string { return In(i18n.Locale()).AccountsCreditsUnit(amount) }
+func AccountsCreditsUnit(amount string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsCreditsUnit(amount) })
+}
 
 // AccountsCreditsUnit says "{amount} 积分"
 // in the language of msgs.
@@ -4277,7 +4771,9 @@ func (msgs Messages) AccountsCreditsUnit(amount string) string {
 // in the language the app shows.
 //
 // 对话运行状态条：当前轮次正等待用户确认权限或回答提问。
-func TurnActivityWaitingPrompt() string { return In(i18n.Locale()).TurnActivityWaitingPrompt() }
+func TurnActivityWaitingPrompt() string {
+	return i18n.Say(func(l string) string { return In(l).TurnActivityWaitingPrompt() })
+}
 
 // TurnActivityWaitingPrompt says "等待你确认"
 // in the language of msgs.
@@ -4292,7 +4788,7 @@ func (msgs Messages) TurnActivityWaitingPrompt() string {
 //
 // 对话运行状态条：主代理正在执行工作组中的第几步工具调用。
 func TurnActivityRunningStep(step int, title string) string {
-	return In(i18n.Locale()).TurnActivityRunningStep(step, title)
+	return i18n.Say(func(l string) string { return In(l).TurnActivityRunningStep(step, title) })
 }
 
 // TurnActivityRunningStep says "正在执行第 {step} 步 · {title}"
@@ -4307,7 +4803,9 @@ func (msgs Messages) TurnActivityRunningStep(step int, title string) string {
 // in the language the app shows.
 //
 // 对话运行状态条：主代理正在思考或生成工具参数。
-func TurnActivityThinking() string { return In(i18n.Locale()).TurnActivityThinking() }
+func TurnActivityThinking() string {
+	return i18n.Say(func(l string) string { return In(l).TurnActivityThinking() })
+}
 
 // TurnActivityThinking says "正在思考"
 // in the language of msgs.
@@ -4322,7 +4820,7 @@ func (msgs Messages) TurnActivityThinking() string {
 //
 // 对话运行状态条：主代理已停下输出，正等待后台子代理回报。
 func TurnActivityWaitingSubagent(detail string) string {
-	return In(i18n.Locale()).TurnActivityWaitingSubagent(detail)
+	return i18n.Say(func(l string) string { return In(l).TurnActivityWaitingSubagent(detail) })
 }
 
 // TurnActivityWaitingSubagent says "正在等待子代理 · {detail}"
@@ -4338,7 +4836,7 @@ func (msgs Messages) TurnActivityWaitingSubagent(detail string) string {
 //
 // 对话运行状态条：主代理正在等待后台子代理回报，但没有具体名称。
 func TurnActivityWaitingSubagentPlain() string {
-	return In(i18n.Locale()).TurnActivityWaitingSubagentPlain()
+	return i18n.Say(func(l string) string { return In(l).TurnActivityWaitingSubagentPlain() })
 }
 
 // TurnActivityWaitingSubagentPlain says "正在等待后台子代理"
@@ -4354,7 +4852,7 @@ func (msgs Messages) TurnActivityWaitingSubagentPlain() string {
 //
 // 对话运行状态条：主代理正等待协同工作板成员回报。
 func TurnActivityWaitingSwarm(detail string) string {
-	return In(i18n.Locale()).TurnActivityWaitingSwarm(detail)
+	return i18n.Say(func(l string) string { return In(l).TurnActivityWaitingSwarm(detail) })
 }
 
 // TurnActivityWaitingSwarm says "正在等待协同成员 · {detail}"
@@ -4370,7 +4868,7 @@ func (msgs Messages) TurnActivityWaitingSwarm(detail string) string {
 //
 // 对话运行状态条：主代理正等待后台命令结束。
 func TurnActivityWaitingCommand(detail string) string {
-	return In(i18n.Locale()).TurnActivityWaitingCommand(detail)
+	return i18n.Say(func(l string) string { return In(l).TurnActivityWaitingCommand(detail) })
 }
 
 // TurnActivityWaitingCommand says "正在等待后台命令 · {detail}"
@@ -4386,7 +4884,7 @@ func (msgs Messages) TurnActivityWaitingCommand(detail string) string {
 //
 // 对话运行状态条：主代理正等待其他后台任务结束。
 func TurnActivityWaitingTask(detail string) string {
-	return In(i18n.Locale()).TurnActivityWaitingTask(detail)
+	return i18n.Say(func(l string) string { return In(l).TurnActivityWaitingTask(detail) })
 }
 
 // TurnActivityWaitingTask says "正在等待后台任务 · {detail}"
@@ -4401,7 +4899,9 @@ func (msgs Messages) TurnActivityWaitingTask(detail string) string {
 // in the language the app shows.
 //
 // 对话运行状态条：主代理正在流式输出正文回复。
-func TurnActivityReplying() string { return In(i18n.Locale()).TurnActivityReplying() }
+func TurnActivityReplying() string {
+	return i18n.Say(func(l string) string { return In(l).TurnActivityReplying() })
+}
 
 // TurnActivityReplying says "正在回复"
 // in the language of msgs.
@@ -4415,7 +4915,9 @@ func (msgs Messages) TurnActivityReplying() string {
 // in the language the app shows.
 //
 // 对话运行状态条：这一轮已发出请求，正在等待模型返回首字或下一步。
-func TurnActivityWaitingModel() string { return In(i18n.Locale()).TurnActivityWaitingModel() }
+func TurnActivityWaitingModel() string {
+	return i18n.Say(func(l string) string { return In(l).TurnActivityWaitingModel() })
+}
 
 // TurnActivityWaitingModel says "等待模型响应"
 // in the language of msgs.
@@ -4429,7 +4931,9 @@ func (msgs Messages) TurnActivityWaitingModel() string {
 // in the language the app shows.
 //
 // 排队条副说明：当前正等待用户确认。
-func TurnQueueWaitPrompt() string { return In(i18n.Locale()).TurnQueueWaitPrompt() }
+func TurnQueueWaitPrompt() string {
+	return i18n.Say(func(l string) string { return In(l).TurnQueueWaitPrompt() })
+}
 
 // TurnQueueWaitPrompt says "等待你确认后继续"
 // in the language of msgs.
@@ -4443,7 +4947,9 @@ func (msgs Messages) TurnQueueWaitPrompt() string {
 // in the language the app shows.
 //
 // 排队条副说明：当前正在执行系统操作（如压缩上下文或重试）。
-func TurnQueueWaitSystem() string { return In(i18n.Locale()).TurnQueueWaitSystem() }
+func TurnQueueWaitSystem() string {
+	return i18n.Say(func(l string) string { return In(l).TurnQueueWaitSystem() })
+}
 
 // TurnQueueWaitSystem says "等待当前操作完成后发送"
 // in the language of msgs.
@@ -4457,7 +4963,9 @@ func (msgs Messages) TurnQueueWaitSystem() string {
 // in the language the app shows.
 //
 // 排队条副说明：当前正在执行终端命令。
-func TurnQueueWaitCommand() string { return In(i18n.Locale()).TurnQueueWaitCommand() }
+func TurnQueueWaitCommand() string {
+	return i18n.Say(func(l string) string { return In(l).TurnQueueWaitCommand() })
+}
 
 // TurnQueueWaitCommand says "等待当前命令完成后发送"
 // in the language of msgs.
@@ -4471,7 +4979,9 @@ func (msgs Messages) TurnQueueWaitCommand() string {
 // in the language the app shows.
 //
 // 排队条副说明：当前正在执行工具步骤。
-func TurnQueueWaitStep() string { return In(i18n.Locale()).TurnQueueWaitStep() }
+func TurnQueueWaitStep() string {
+	return i18n.Say(func(l string) string { return In(l).TurnQueueWaitStep() })
+}
 
 // TurnQueueWaitStep says "等待当前步骤完成后发送"
 // in the language of msgs.
@@ -4485,7 +4995,9 @@ func (msgs Messages) TurnQueueWaitStep() string {
 // in the language the app shows.
 //
 // 排队条副说明：当前正在思考。
-func TurnQueueWaitThinking() string { return In(i18n.Locale()).TurnQueueWaitThinking() }
+func TurnQueueWaitThinking() string {
+	return i18n.Say(func(l string) string { return In(l).TurnQueueWaitThinking() })
+}
 
 // TurnQueueWaitThinking says "等待思考完成后发送"
 // in the language of msgs.
@@ -4499,7 +5011,9 @@ func (msgs Messages) TurnQueueWaitThinking() string {
 // in the language the app shows.
 //
 // 排队条副说明：当前轮次正在等待后台子代理结束。
-func TurnQueueWaitSubagent() string { return In(i18n.Locale()).TurnQueueWaitSubagent() }
+func TurnQueueWaitSubagent() string {
+	return i18n.Say(func(l string) string { return In(l).TurnQueueWaitSubagent() })
+}
 
 // TurnQueueWaitSubagent says "等待后台子代理完成后发送"
 // in the language of msgs.
@@ -4513,7 +5027,9 @@ func (msgs Messages) TurnQueueWaitSubagent() string {
 // in the language the app shows.
 //
 // 排队条副说明：当前轮次正在等待协同成员结束。
-func TurnQueueWaitSwarm() string { return In(i18n.Locale()).TurnQueueWaitSwarm() }
+func TurnQueueWaitSwarm() string {
+	return i18n.Say(func(l string) string { return In(l).TurnQueueWaitSwarm() })
+}
 
 // TurnQueueWaitSwarm says "等待协同成员完成后发送"
 // in the language of msgs.
@@ -4527,7 +5043,9 @@ func (msgs Messages) TurnQueueWaitSwarm() string {
 // in the language the app shows.
 //
 // 排队条副说明：当前轮次正在等待后台命令结束。
-func TurnQueueWaitBackground() string { return In(i18n.Locale()).TurnQueueWaitBackground() }
+func TurnQueueWaitBackground() string {
+	return i18n.Say(func(l string) string { return In(l).TurnQueueWaitBackground() })
+}
 
 // TurnQueueWaitBackground says "等待后台命令完成后发送"
 // in the language of msgs.
@@ -4541,7 +5059,9 @@ func (msgs Messages) TurnQueueWaitBackground() string {
 // in the language the app shows.
 //
 // 排队条副说明：当前轮次正在等待后台任务结束。
-func TurnQueueWaitTask() string { return In(i18n.Locale()).TurnQueueWaitTask() }
+func TurnQueueWaitTask() string {
+	return i18n.Say(func(l string) string { return In(l).TurnQueueWaitTask() })
+}
 
 // TurnQueueWaitTask says "等待后台任务完成后发送"
 // in the language of msgs.
@@ -4555,7 +5075,9 @@ func (msgs Messages) TurnQueueWaitTask() string {
 // in the language the app shows.
 //
 // 排队条副说明：当前正在回复或等待模型响应。
-func TurnQueueWaitReply() string { return In(i18n.Locale()).TurnQueueWaitReply() }
+func TurnQueueWaitReply() string {
+	return i18n.Say(func(l string) string { return In(l).TurnQueueWaitReply() })
+}
 
 // TurnQueueWaitReply says "等待本轮回复完成后发送"
 // in the language of msgs.
@@ -4571,7 +5093,9 @@ func (msgs Messages) TurnQueueWaitReply() string {
 // Codex
 // 输入栏菜单与默认速度设置里的一档（另两档是产品名
 // Fast、Ultrafast）。
-func SpeedStandard() string { return In(i18n.Locale()).SpeedStandard() }
+func SpeedStandard() string {
+	return i18n.Say(func(l string) string { return In(l).SpeedStandard() })
+}
 
 // SpeedStandard says "标准"
 // in the language of msgs.
@@ -4587,7 +5111,9 @@ func (msgs Messages) SpeedStandard() string {
 // in the language the app shows.
 //
 // 排队条副说明：排队消息设置为等待整轮回复彻底完成后再发送。
-func TurnQueueWaitFullTurn() string { return In(i18n.Locale()).TurnQueueWaitFullTurn() }
+func TurnQueueWaitFullTurn() string {
+	return i18n.Say(func(l string) string { return In(l).TurnQueueWaitFullTurn() })
+}
 
 // TurnQueueWaitFullTurn says "等待整轮回复完成后发送"
 // in the language of msgs.
