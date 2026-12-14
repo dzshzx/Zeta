@@ -23,6 +23,7 @@ func crewState() State {
 
 func TestSwarmCrew(t *testing.T) {
 	s := crewState()
+	s.AgentTree.Roots = append(s.AgentTree.Roots, coreapi.AgentTreeRootSummary{ID: "c1", Activity: "重复记录"})
 	want := &SwarmCrew{Title: "耗电治理", Live: true, Record: "进行中", Members: []SwarmCrewMember{
 		{Name: "coordinator", Identity: "协调者", Kind: "coordinator"},
 		{Name: "bg-power", Identity: "后台耗电作者", Kind: "build", ID: "c1", Working: true, Activity: "运行 go test"},
@@ -61,7 +62,7 @@ func TestSwarmLineup(t *testing.T) {
 		t.Errorf("看板还没推来时也要数出告警：%q", got)
 	}
 	b.Plan = &coreapi.SwarmPlan{Goal: &coreapi.SwarmPlanGoal{Title: "短", Line: "降后台唤醒"}, Tasks: map[string]string{"BG-Power ": "收窄唤醒锁", "old": "旧的"},
-		Threads: []coreapi.SwarmPlanThread{{Title: "空的", Tasks: []string{"没有这个人"}}, {Title: "后台", Tasks: []string{"Bg-Power"}}}}
+		Threads: []coreapi.SwarmPlanThread{{Title: "空的", Tasks: []string{"没有这个人"}}, {Title: "后台", Tasks: []string{"Bg-Power"}}, {Title: "重复", Tasks: []string{" bg-power "}}}}
 	shape := func(l SwarmLineup) (out []string) {
 		for _, g := range l.Groups {
 			line := g.Title + ":"

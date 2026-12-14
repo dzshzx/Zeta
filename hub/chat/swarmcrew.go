@@ -48,6 +48,14 @@ func (s State) SwarmCrew(lang string) *SwarmCrew {
 	}
 	msgs := locales.In(lang)
 	out := &SwarmCrew{Title: cmp.Or(tasks.SingleLine(s.Swarm.Title), msgs.SwarmUntitled()), Members: []SwarmCrewMember{}}
+	activity := make(map[string]string)
+	if s.AgentTree != nil {
+		for _, r := range s.AgentTree.Roots {
+			if _, found := activity[r.ID]; !found && r.ID != "" {
+				activity[r.ID] = r.Activity
+			}
+		}
+	}
 	workers := 0
 	for _, m := range s.Swarm.Members {
 		nonWorker := isSwarmNonWorkerMember(m.Name, m.Role)
@@ -58,14 +66,8 @@ func (s State) SwarmCrew(lang string) *SwarmCrew {
 			continue
 		}
 		out.Live = out.Live || (s.Process && !nonWorker)
-		activity := ""
-		if s.AgentTree != nil {
-			if i := slices.IndexFunc(s.AgentTree.Roots, func(r coreapi.AgentTreeRootSummary) bool { return r.ID != "" && r.ID == m.ConversationID }); i >= 0 {
-				activity = s.AgentTree.Roots[i].Activity
-			}
-		}
 		member := SwarmCrewMember{Name: m.Name, Identity: m.Identity, Kind: m.Kind, ID: m.ConversationID,
-			Working: s.Process && m.Status == "working", Activity: activity, AlertSeverity: SwarmAlertSeverity(m.AlertKind)}.said(m.Role, lang)
+			Working: s.Process && m.Status == "working", Activity: activity[m.ConversationID], AlertSeverity: SwarmAlertSeverity(m.AlertKind)}.said(m.Role, lang)
 		if m.AlertKind == "stuck" {
 			member.Alert, member.AlertSeverity = msgs.SwarmMemberStuck(), SwarmAlertSeverityWarning
 		}
@@ -154,14 +156,22 @@ func (b SwarmBoard) Lineup(lang string) SwarmLineup {
 		}
 	}
 	groups := make([]SwarmGroup, len(threads))
+	threadByName := make(map[string]int)
 	for i, th := range threads {
+		for _, name := range th.Tasks {
+			key := swarmNameKey(name)
+			if _, found := threadByName[key]; !found {
+				threadByName[key] = i
+			}
+		}
 		groups[i].Title = tasks.SingleLine(cmp.Or(th.Title, th.Goal, th.ID))
 	}
 	others := SwarmGroup{Title: msgs.SwarmOtherMembers()}
 	ended := SwarmGroup{Collapsed: true}
 	assigned := 0
 	for _, m := range b.crewOrder() {
-		v := SwarmLineupMember{SwarmCrewMember: m.crewMember(lang), Task: tasks.SingleLine(plan[swarmNameKey(m.Name)])}
+		key := swarmNameKey(m.Name)
+		v := SwarmLineupMember{SwarmCrewMember: m.crewMember(lang), Task: tasks.SingleLine(plan[key])}
 		if v.Kind == sessionproto.SwarmKindCoordinator {
 			out.Coordinator = &v
 			continue
@@ -173,10 +183,7 @@ func (b SwarmBoard) Lineup(lang string) SwarmLineup {
 			ended.Members = append(ended.Members, v)
 			continue
 		}
-		i := slices.IndexFunc(threads, func(th coreapi.SwarmPlanThread) bool {
-			return slices.ContainsFunc(th.Tasks, func(name string) bool { return swarmNameKey(name) == swarmNameKey(m.Name) })
-		})
-		if i < 0 {
+		if i, ok := threadByName[key]; !ok {
 			others.Members = append(others.Members, v)
 		} else {
 			groups[i].Members = append(groups[i].Members, v)

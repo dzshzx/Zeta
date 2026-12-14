@@ -101,16 +101,27 @@ func (s State) eachWorkflow(fn func(r coreapi.WorkflowRunSummary, t *tasks.Task)
 	if s.AgentTree != nil {
 		runs = s.AgentTree.Workflows
 	}
-	for _, r := range runs {
-		var task *tasks.Task
-		if i := slices.IndexFunc(s.Tasks, func(t tasks.Task) bool { return t.ID == r.ID }); i >= 0 {
-			task = &s.Tasks[i]
+	// 以运行记录为准，同 ID 的任务取首条。剩余任务仍按原顺序列出。
+	var byID map[string]*tasks.Task
+	if len(runs) != 0 && len(s.Tasks) != 0 {
+		byID = make(map[string]*tasks.Task, len(runs))
+		for _, r := range runs {
+			byID[r.ID] = nil
 		}
-		fn(r, task)
+		for i := range s.Tasks {
+			t := &s.Tasks[i]
+			if prev, ok := byID[t.ID]; ok && prev == nil {
+				byID[t.ID] = t
+			}
+		}
 	}
-	for i, t := range s.Tasks {
-		if isWorkflowTask(t) && !slices.ContainsFunc(runs, func(r coreapi.WorkflowRunSummary) bool { return r.ID == t.ID }) {
-			fn(coreapi.WorkflowRunSummary{}, &s.Tasks[i])
+	for _, r := range runs {
+		fn(r, byID[r.ID])
+	}
+	for i := range s.Tasks {
+		t := &s.Tasks[i]
+		if isWorkflowTask(*t) && byID[t.ID] == nil {
+			fn(coreapi.WorkflowRunSummary{}, t)
 		}
 	}
 }
@@ -318,12 +329,20 @@ type WorkflowAgent struct {
 
 // WorkflowPage 是工作流 id 的页面，board 是执行树看板（要先看着）；没有这次工作流时 ok 为假。
 func (s State) WorkflowPage(board AgentTreeBoard, id, lang string, modelLists ...[]ModelOption) (page WorkflowPage, ok bool) {
-	for _, r := range s.WorkflowRuns(lang) {
-		if r.ID == id {
-			return r.Page(board, lang, modelLists...), true
+	var selected WorkflowRun
+	s.eachWorkflow(func(r coreapi.WorkflowRunSummary, t *tasks.Task) {
+		if workflowID(r, t) != id {
+			return
 		}
+		run := s.workflowRun(r, t, lang)
+		if !ok || run.StartedAt > selected.StartedAt {
+			selected, ok = run, true
+		}
+	})
+	if !ok {
+		return WorkflowPage{}, false
 	}
-	return WorkflowPage{}, false
+	return selected.Page(board, lang, modelLists...), true
 }
 
 // Page 是这次工作流的页面，board 是执行树看板（要先看着）。
