@@ -38,6 +38,29 @@ func (f *fixture) typePath(t *testing.T, p string) {
 	f.tt.Frame()
 }
 
+func TestReopenedToolUsesUpdatedWorkingDirectory(t *testing.T) {
+	f := newFixture(t)
+	x := f.withHosts(t, "box")[0]
+	f.app.device = x.ID
+	f.app.open(pageDevice)
+	f.app.openDeviceTool(sessionproto.HarnessClaude)
+	old := f.app.cfg
+	if old == nil {
+		t.Fatal("未打开工具页")
+	}
+	cs := sessionproto.DefaultCoreSettings("claude")
+	cs.DefaultCwd = "/project"
+	f.hub.ReceiveCoreSettings(x.ID, cs)
+	if f.app.cfg != old {
+		t.Fatal("推送打断了正在使用的工具页")
+	}
+	f.app.closeDeviceTool()
+	f.app.openDeviceTool(sessionproto.HarnessClaude)
+	if f.app.cfg == old || f.app.cfg == nil {
+		t.Fatal("重新打开工具页仍沿用旧目录")
+	}
+}
+
 func TestDefaultCwdIsCheckedOnTheDevice(t *testing.T) {
 	f := newFixture(t)
 	stubDirListings(f.devices, map[string]coreapi.Listing{

@@ -83,6 +83,9 @@ func (a *App) openDeviceTool(tool string) {
 	if ts.cfg == nil {
 		return
 	}
+	if cfg := ts.cfg.ForCwd(a.hub.DefaultCwd(a.device)); cfg != ts.cfg {
+		*ts = toolEditState{cfg: cfg}
+	}
 	a.edit.tool = h
 	a.cfg = ts.cfg
 }
