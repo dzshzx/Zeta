@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -92,23 +93,23 @@ func init() {
 			board = chat.SwarmBoardFromState(conv.State().Swarm)
 			board.Watched = watched
 		}
-		return buildSwarmPage(board, p.Member, i18n.Locale()), nil
+		return buildSwarmPage(board, p.Member, i18n.Locale(), c.Now().Location()), nil
 	})
 	blocking("swarm.earlier", func(c *Core, p swarmEarlierParams) (any, error) {
 		return c.runConvBlocking(p.ConvID, chatOpTimeout, false, nil, func(ctx context.Context, conv *chat.Conversation) (any, error) {
-			return handleSwarmEarlier(ctx, conv, p)
+			return c.handleSwarmEarlier(ctx, conv, p)
 		})
 	})
 }
 
-func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEarlierParams) (any, error) {
+func (c *Core) handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEarlierParams) (any, error) {
 	locale := i18n.Locale()
 	if p.LocateSeq > 0 {
 		loc, err := conv.LocateSwarmSeq(ctx, p.LocateSeq)
 		if err != nil {
 			return nil, err
 		}
-		page := buildSwarmPage(loc.Board, p.Member, locale)
+		page := buildSwarmPage(loc.Board, p.Member, locale, c.Now().Location())
 		idx := loc.Index
 		if strings.TrimSpace(p.Member) != "" {
 			idx = chat.FindSwarmSeq(page.Messages, p.LocateSeq)
@@ -135,11 +136,11 @@ func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEar
 		BoardEpoch:  res.BoardEpoch,
 		Stale:       res.Stale,
 		LocateIndex: -1,
-		Board:       buildSwarmPage(conv.SwarmBoard(), p.Member, locale),
+		Board:       buildSwarmPage(conv.SwarmBoard(), p.Member, locale, c.Now().Location()),
 	}, nil
 }
 
-func buildSwarmPage(b chat.SwarmBoard, member, locale string) SwarmPage {
+func buildSwarmPage(b chat.SwarmBoard, member, locale string, zone *time.Location) SwarmPage {
 	alerts := make([]SwarmAlertView, len(b.Alerts))
 	for i, a := range b.Alerts {
 		alerts[i] = SwarmAlertView{
@@ -161,14 +162,23 @@ func buildSwarmPage(b chat.SwarmBoard, member, locale string) SwarmPage {
 	if filterChoices == nil {
 		filterChoices = []string{}
 	}
+	// 无筛选时 FilterMessages 可能直接返回会话缓存，不在原切片上写设备时间。
 	msgs := b.FilterMessages(filter)
+	if zone != time.Local {
+		if filter == "" {
+			msgs = slices.Clone(msgs)
+		}
+		for i, m := range msgs {
+			msgs[i].ShortTime = chat.BoardShortTime(m.Timestamp, m.Time, zone)
+		}
+	}
 	return SwarmPage{
 		Watched:           b.Watched,
 		Loaded:            b.Loaded,
 		Rev:               b.Rev,
 		ID:                b.ID,
 		Title:             b.Title,
-		Subtitle:          b.Subtitle(locale),
+		Subtitle:          b.SubtitleIn(locale, zone),
 		Backend:           b.Backend,
 		RemoteUnsupported: b.RemoteUnsupported,
 		RemoteNotice:      b.RemoteNotice(locale),

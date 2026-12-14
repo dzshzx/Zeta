@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -1026,7 +1027,7 @@ func projectAgentTreeMessages(raw []coreapi.AgentTreeMessage, nodeMap map[string
 		}
 		msgs = append(msgs, AgentTreeBoardMessage{
 			AgentTreeMessage: m,
-			ShortTime:        SwarmShortTime(m.Time),
+			ShortTime:        BoardShortTime(m.Timestamp, m.Time, time.Local),
 		})
 	}
 	return msgs

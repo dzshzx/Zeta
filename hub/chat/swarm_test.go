@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 )
@@ -380,7 +381,7 @@ func TestSwarmRosterGroupingAlertsSubtitleAndTokens(t *testing.T) {
 		t.Fatalf("en Subtitle = %q", enSub)
 	}
 
-	if board.Messages[0].ShortTime != "12-03 19:24" {
+	if board.Messages[0].ShortTime != time.Date(2026, 12, 3, 11, 24, 5, 0, time.UTC).Local().Format("01-02 15:04") {
 		t.Fatalf("ShortTime = %q", board.Messages[0].ShortTime)
 	}
 	wantTokens := []SwarmTextToken{
@@ -430,5 +431,48 @@ func TestSwarmRosterGroupingAlertsSubtitleAndTokens(t *testing.T) {
 	}
 	if fallbackBoard.Messages[1].Text != "create #hub" {
 		t.Fatalf("空正文 Control 消息应由中枢投影标准文本：got=%q", fallbackBoard.Messages[1].Text)
+	}
+}
+
+func TestBoardShortTimeInViewerZone(t *testing.T) {
+	shanghai, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		stamp int64
+		raw   string
+		zone  *time.Location
+		want  string
+	}{
+		{1797250387000, "2026-12-14T12:13:07Z", shanghai, "12-14 20:13"},
+		{1797250387000, "", newYork, "12-14 07:13"},
+		{1797250387000, "12:13:07", shanghai, "20:13"},
+		{0, "2026-07-01T12:13:07.123Z", newYork, "07-01 08:13"},
+		{0, "2026-01-01T02:03:04+08:00", newYork, "12-31 13:03"},
+		{0, "2026-12-14 20:13:07+08:00", shanghai, "12-14 20:13"},
+		{0, "2026-12-14 20:13:07", newYork, "12-14 20:13"},
+		{0, "09:15:09", shanghai, "09:15"},
+		{0, " 进行中 ", shanghai, "进行中"},
+		{0, "", newYork, ""},
+	} {
+		if got := BoardShortTime(tc.stamp, tc.raw, tc.zone); got != tc.want {
+			t.Errorf("%q %d 在 %s 显示 %q，期望 %q", tc.raw, tc.stamp, tc.zone, got, tc.want)
+		}
+	}
+}
+
+func TestSwarmSubtitleUsesPostTimestamp(t *testing.T) {
+	const raw = "2026-12-14 12:13:07"
+	board := SwarmBoard{
+		Loaded: true, LastPostTime: raw,
+		Messages: ToSwarmBoardMessages([]coreapi.SwarmMessage{{Seq: 1, Time: raw, Timestamp: 1797250387000}}),
+	}
+	if got := board.SubtitleIn("zh-Hans", time.FixedZone("UTC+8", 8*60*60)); !strings.Contains(got, "12-14 20:13") {
+		t.Fatalf("最新帖子时间 %q", got)
 	}
 }
