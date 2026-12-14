@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -152,30 +153,33 @@ func (m *Manager) HostedHolders(session string) []Holder {
 	return out
 }
 
-// LiveSessions 返回有存活进程占用的会话号集合，不查托管归属与忙闲状态。
-func (m *Manager) LiveSessions() map[string]bool {
-	live := map[string]bool{}
-	for _, h := range m.scanHolders(ScanOptions{}) {
-		if h.Session != "" {
-			live[h.Session] = true
-		}
-	}
-	return live
+// SessionOwners 返回每个会话的进程号和启动标记，不查询托管归属。
+func (m *Manager) SessionOwners() map[string]string {
+	owners, _ := m.sessionMarks(false)
+	return owners
 }
 
-// SessionMarks 返回当前存活会话集合与被本包之外占用的会话集合。
-func (m *Manager) SessionMarks() (live, external map[string]bool) {
-	live, external = map[string]bool{}, map[string]bool{}
-	for _, h := range m.scanHolders(ScanOptions{WithHost: true}) {
+// SessionMarks 同一次扫描同时取得进程身份和外部占用集合。
+func (m *Manager) SessionMarks() (map[string]string, map[string]bool) {
+	return m.sessionMarks(true)
+}
+
+func (m *Manager) sessionMarks(withHost bool) (map[string]string, map[string]bool) {
+	owners := map[string]string{}
+	external := map[string]bool{}
+	for _, h := range m.scanHolders(ScanOptions{WithHost: withHost}) {
 		if h.Session == "" {
 			continue
 		}
-		live[h.Session] = true
-		if !h.OwnHost {
+		if withHost && !h.OwnHost {
 			external[h.Session] = true
 		}
+		owner := strconv.Itoa(h.PID) + "/" + h.Start
+		if prev := owners[h.Session]; prev == "" || owner < prev {
+			owners[h.Session] = owner
+		}
 	}
-	return live, external
+	return owners, external
 }
 
 // Query 查询会话 session 被本包之外占用的状态、应用与设备归属。

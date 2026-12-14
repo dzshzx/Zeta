@@ -66,10 +66,15 @@ type pendingRank struct {
 	rev  uint64
 }
 
+type rankWrite struct {
+	rank       float64
+	gen, rev   uint64
+	prev, done chan struct{}
+}
+
 type rankBatch struct {
-	moved []hostlink.Session
-	ranks map[string]float64
-	gens  map[string]uint64
+	moved  []hostlink.Session
+	writes map[string]*rankWrite
 }
 
 func (h *Hub) applyRankChanges(changes []rankChange) rankBatch {
@@ -77,16 +82,14 @@ func (h *Hub) applyRankChanges(changes []rankChange) rankBatch {
 		return rankBatch{}
 	}
 	b := rankBatch{
-		moved: make([]hostlink.Session, 0, len(changes)),
-		ranks: make(map[string]float64, len(changes)),
-		gens:  make(map[string]uint64, len(changes)),
+		moved:  make([]hostlink.Session, 0, len(changes)),
+		writes: make(map[string]*rankWrite, len(changes)),
 	}
 	for _, c := range changes {
 		key := Key(c.s)
 		h.rankSeq++
 		gen := h.rankSeq
-		b.ranks[key] = c.rank
-		b.gens[key] = gen
+		b.writes[key] = &rankWrite{rank: c.rank, gen: gen}
 		b.moved = append(b.moved, c.s)
 		pr, ok := h.pendingRanks[key]
 		if !ok {
@@ -104,7 +107,7 @@ func (h *Hub) applyRankChanges(changes []rankChange) rankBatch {
 }
 
 func (b rankBatch) commit(h *Hub, failed func(error)) {
-	h.orderMoved(b.moved, b.ranks, b.gens, failed)
+	h.orderMoved(b.moved, b.writes, failed)
 }
 
 func (b rankBatch) revert(h *Hub) {
@@ -115,8 +118,8 @@ func (b rankBatch) revert(h *Hub) {
 
 func (b rankBatch) revertOne(h *Hub, s hostlink.Session) {
 	key := Key(s)
-	if gen, ok := b.gens[key]; ok {
-		h.finishRank(s, gen, 0, 0, false)
+	if w := b.writes[key]; w != nil {
+		h.finishRank(s, w, false)
 	}
 }
 
@@ -134,31 +137,23 @@ func (h *Hub) reconcilePendingRank(key string, incoming *hostlink.Session, prev 
 	}
 }
 
-func (h *Hub) finishRank(s hostlink.Session, gen, rev uint64, rank float64, success bool) {
+func (h *Hub) finishRank(s hostlink.Session, w *rankWrite, success bool) {
 	key := Key(s)
 	pr, ok := h.pendingRanks[key]
 	if !ok {
 		return
 	}
-	if success && rev >= pr.rev {
-		pr.base, pr.rev = rank, rev
+	if success && w.rev >= pr.rev {
+		pr.base, pr.rev = w.rank, w.rev
 	}
-	if pr.gen != gen {
+	if pr.gen != w.gen {
 		// 后一次拖拽若失败，回到此前已成功写入的位置。
 		h.pendingRanks[key] = pr
 		return
 	}
 	delete(h.pendingRanks, key)
-	if pr.base == pr.rank {
-		// 只收到版本确认时不使列表失效，也不重复向移动端发送整份列表。
-		for i := range h.sessions {
-			if sameSession(h.sessions[i], s) {
-				h.sessions[i].RankRev = pr.rev
-			}
-		}
-		return
-	}
-	h.patch(s, func(x *hostlink.Session) { x.Rank, x.RankRev = pr.base, pr.rev })
+	// 只确认版本时同步数据，无需重绘。
+	h.updateCopies(s, func(x *hostlink.Session) { x.Rank, x.RankRev = pr.base, pr.rev }, pr.base != pr.rank)
 }
 
 func (h *Hub) entryRankChanges(s hostlink.Session, targetPinned bool) []rankChange {
@@ -286,24 +281,16 @@ func lastLiveIndex(list []hostlink.Session) int {
 	return -1
 }
 
-func (h *Hub) orderMoved(moved []hostlink.Session, ranks map[string]float64, gens map[string]uint64, failed func(error)) {
-	if len(moved) == 0 {
-		return
-	}
+func (h *Hub) orderMoved(moved []hostlink.Session, writes map[string]*rankWrite, failed func(error)) {
 	// 同一会话的连续拖拽按提交顺序写入，其他会话仍可并发。
-	type write struct {
-		prev, done chan struct{}
-		rev        uint64
-	}
-	writes := map[string]*write{}
-	moved = slices.DeleteFunc(slices.Clone(moved), func(s hostlink.Session) bool { return h.pendingRanks[Key(s)].gen != gens[Key(s)] })
+	moved = slices.DeleteFunc(slices.Clone(moved), func(s hostlink.Session) bool { key := Key(s); return h.pendingRanks[key].gen != writes[key].gen })
 	if len(moved) == 0 {
 		return
 	}
 	for _, s := range moved {
 		key := Key(s)
-		w := &write{prev: h.rankWrites[key], done: make(chan struct{})}
-		writes[key] = w
+		w := writes[key]
+		w.prev, w.done = h.rankWrites[key], make(chan struct{})
 		h.rankWrites[key] = w.done
 	}
 	h.each(moved, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
@@ -318,7 +305,7 @@ func (h *Hub) orderMoved(moved []hostlink.Session, ranks map[string]float64, gen
 			}
 		}
 		var err error
-		w.rev, err = core.OrderSession(ctx, s.ID, ranks[key])
+		w.rev, err = core.OrderSession(ctx, s.ID, w.rank)
 		return err
 	}, func(s hostlink.Session, err error) {
 		key := Key(s)
@@ -326,7 +313,7 @@ func (h *Hub) orderMoved(moved []hostlink.Session, ranks map[string]float64, gen
 		if h.rankWrites[key] == w.done {
 			delete(h.rankWrites, key)
 		}
-		h.finishRank(s, gens[key], w.rev, ranks[key], err == nil)
+		h.finishRank(s, w, err == nil)
 	}, failed)
 }
 

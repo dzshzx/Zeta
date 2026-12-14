@@ -8,7 +8,7 @@ import (
 
 func TestReadsPinsFromPreviousRelease(t *testing.T) {
 	e := newEnvAt("../hub/settings/testdata/upgrade-v0.7.35/home", "zeta-dev")
-	if order := sessions.SessionOrder(e); len(order) != 1 || order["0a7c3e5d-1b2f-4c6a-9d8e-7f6a5b4c3d2e"] != 1234.5 {
+	if order := sessions.ReadSessionMarks(e).Order; len(order) != 1 || order["0a7c3e5d-1b2f-4c6a-9d8e-7f6a5b4c3d2e"].Rank != 1234.5 {
 		t.Fatalf("手动排序：%v", order)
 	}
 	pinned := sessions.PinnedSessions(e)

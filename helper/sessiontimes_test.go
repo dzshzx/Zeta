@@ -113,20 +113,20 @@ func TestOrderSessionRanksAndPrunes(t *testing.T) {
 	b := e.Root + "/-p/99999999-9999-9999-9999-999999999999.jsonl"
 	writeLines(t, a, userAt(1, "a"))
 	writeLines(t, b, userAt(2, "b"))
-	if err := sessions.OrderSession(e, "88888888-8888-8888-8888-888888888888", 2.5); err != nil {
+	if _, err := sessions.OrderSession(e, "88888888-8888-8888-8888-888888888888", 2.5); err != nil {
 		t.Fatal(err)
 	}
-	if err := sessions.OrderSession(e, "99999999-9999-9999-9999-999999999999", -7); err != nil {
+	if _, err := sessions.OrderSession(e, "99999999-9999-9999-9999-999999999999", -7); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(b); err != nil {
 		t.Fatal(err)
 	}
-	if err := sessions.OrderSession(e, "88888888-8888-8888-8888-888888888888", 1e15+0.5); err != nil {
+	if _, err := sessions.OrderSession(e, "88888888-8888-8888-8888-888888888888", 1e15+0.5); err != nil {
 		t.Fatal(err)
 	}
-	order := sessions.SessionOrder(e)
-	if len(order) != 1 || order["88888888-8888-8888-8888-888888888888"] != 1e15+0.5 {
+	order := sessions.ReadSessionMarks(e).Order
+	if len(order) != 1 || order["88888888-8888-8888-8888-888888888888"].Rank != 1e15+0.5 {
 		t.Errorf("order %v", order)
 	}
 	items := sessions.LookupSessions(e, []string{"88888888-8888-8888-8888-888888888888"})

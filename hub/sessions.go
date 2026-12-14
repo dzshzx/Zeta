@@ -67,6 +67,10 @@ func (h *Hub) background(timeout time.Duration, work func(ctx context.Context) f
 func sameSession(a, b hostlink.Session) bool { return a.Backend == b.Backend && a.ID == b.ID }
 
 func (h *Hub) patch(s hostlink.Session, change func(x *hostlink.Session)) {
+	h.updateCopies(s, change, true)
+}
+
+func (h *Hub) updateCopies(s hostlink.Session, change func(x *hostlink.Session), notify bool) {
 	for i := range h.sessions {
 		if sameSession(h.sessions[i], s) {
 			change(&h.sessions[i])
@@ -80,10 +84,14 @@ func (h *Hub) patch(s hostlink.Session, change func(x *hostlink.Session)) {
 	for _, e := range h.convs.entries {
 		if sameSession(e.session, s) {
 			change(&e.session)
-			e.touchMeta()
+			if notify {
+				e.touchMeta()
+			}
 		}
 	}
-	h.changed()
+	if notify {
+		h.changed()
+	}
 }
 
 func (h *Hub) forget(s hostlink.Session) (restore func()) {
@@ -237,7 +245,7 @@ func (h *Hub) finishUnarchiveOrder(batch rankBatch, failedKeys map[string]bool, 
 		return
 	}
 	commitMoved := slices.DeleteFunc(slices.Clone(batch.moved), func(s hostlink.Session) bool { return failedKeys[Key(s)] })
-	h.orderMoved(commitMoved, batch.ranks, batch.gens, failed)
+	h.orderMoved(commitMoved, batch.writes, failed)
 }
 
 // ErrActive：要删的会话正在进行，核心没删（sessions.delete 答 code active）。说法按界面当前的语言出。

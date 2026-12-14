@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"sort"
 	"strings"
@@ -93,12 +94,13 @@ type SessionWatch struct {
 	mu     sync.Mutex
 	forced map[string]bool
 
-	notify  *os.File
-	watched map[string]watch
-	cache   map[string]cached
-	shown   map[string]string
-	blind   bool
-	live    string
+	notify    *os.File
+	watched   map[string]watch
+	cache     map[string]cached
+	shown     map[string]string
+	blind     bool
+	live      map[string]string
+	positions map[string]position
 }
 
 type watch struct {
@@ -208,7 +210,7 @@ func (w *SessionWatch) loop(events <-chan bool) {
 			settle = nil
 		case <-w.now:
 		case <-poll.C:
-			if !w.blind && LiveKey(w.e.OccupancyManager().LiveSessions()) == w.live {
+			if !w.blind && maps.Equal(w.e.OccupancyManager().SessionOwners(), w.live) {
 				continue
 			}
 		case <-w.again:
@@ -340,8 +342,9 @@ func Snapshot(e *harness.Env) []fsutil.Obj {
 }
 
 func (w *SessionWatch) snapshot() []fsutil.Obj {
-	files, marks := workingSet(w.e, SortedSessionFiles(w.e.SessionFiles()))
-	w.live = LiveKey(marks.Live)
+	files, marks := workingSet(w.e, sessionFiles(w.e), w.positions)
+	w.live = marks.Owners
+	w.positions = marks.Order
 	seen := map[string]bool{}
 	kept := make(map[string]cached, len(files))
 	dbRows := map[string]map[string]string{}

@@ -52,21 +52,18 @@ func NewSummaryCache() *SummaryCache {
 }
 
 type SessionFileMeta struct {
-	Path      string
-	Size      int64
-	MtimeNano int64
-	Ino       uint64
-	MtimeSec  float64
-	StatOK    bool
-	Regular   bool
+	fsutil.FileStat
+	Path     string
+	MtimeSec float64
+	record   harness.Record
 }
 
 func (c *SummaryCache) get(f SessionFileMeta, dbRows map[string]map[string]string) (harness.Summary, bool) {
-	if !f.StatOK {
+	if !f.Exists {
 		return harness.Summary{}, false
 	}
-	size, mtime := f.Size, f.MtimeNano
-	stamp := harness.RecordMetaStamp(f.Path, dbRows)
+	size, mtime := f.Size, f.MtimeNs
+	stamp := f.record.MetaStamp(dbRows)
 	if c != nil {
 		c.mu.RLock()
 		e, ok := c.entries[f.Path]
@@ -75,7 +72,7 @@ func (c *SummaryCache) get(f SessionFileMeta, dbRows map[string]map[string]strin
 			return e.s, e.ok
 		}
 	}
-	s, ok, err := harness.Summarize(f.Path)
+	s, ok, err := f.record.Summarize(nil)
 	if err != nil {
 		return harness.Summary{}, false
 	}
@@ -95,10 +92,10 @@ func (c *SummaryCache) get(f SessionFileMeta, dbRows map[string]map[string]strin
 }
 
 func (c *SummaryCache) ensureReply(f SessionFileMeta, sum harness.Summary) harness.Summary {
-	if sum.FullReply || sum.Replied > 0 || !f.StatOK {
+	if sum.FullReply || sum.Replied > 0 || !f.Exists {
 		return sum
 	}
-	size, mtime := f.Size, f.MtimeNano
+	size, mtime := f.Size, f.MtimeNs
 	if c != nil {
 		c.mu.RLock()
 		e, ok := c.entries[f.Path]
@@ -107,7 +104,7 @@ func (c *SummaryCache) ensureReply(f SessionFileMeta, sum harness.Summary) harne
 			return e.s
 		}
 	}
-	full, ok, err := harness.SummarizeAfter(f.Path, claudestore.ReplyMark{})
+	full, ok, err := f.record.Summarize(&claudestore.ReplyMark{})
 	if err != nil || !ok {
 		return sum
 	}
@@ -151,14 +148,10 @@ func (c *SummaryCache) pruneMissing(files []SessionFileMeta) {
 func SortedSessionFiles(paths []string) []SessionFileMeta {
 	items := make([]SessionFileMeta, len(paths))
 	for i, p := range paths {
-		item := SessionFileMeta{Path: p}
+		item := SessionFileMeta{Path: p, record: harness.OpenRecord(p)}
 		if fi, err := os.Stat(p); err == nil {
-			item.Size = fi.Size()
-			item.Ino = fsutil.StatFromInfo(fi).Ino
-			item.MtimeNano = fi.ModTime().UnixNano()
+			item.FileStat = fsutil.StatFromInfo(fi)
 			item.MtimeSec = fsutil.MtimeOf(fi)
-			item.StatOK = true
-			item.Regular = fi.Mode().IsRegular()
 		}
 		items[i] = item
 	}
@@ -166,11 +159,12 @@ func SortedSessionFiles(paths []string) []SessionFileMeta {
 	return items
 }
 
-func DeduplicateSessionFiles(items []SessionFileMeta) []SessionFileMeta {
+func sessionFiles(e *harness.Env) []SessionFileMeta {
+	items := SortedSessionFiles(e.SessionFiles())
 	seen := make(map[string]bool, len(items))
 	out := make([]SessionFileMeta, 0, len(items))
 	for _, item := range items {
-		id := harness.SessionIDOfPath(item.Path)
+		id := item.record.SessionID()
 		if id != "" {
 			if seen[id] {
 				continue
@@ -195,10 +189,8 @@ func matchSummary(sum harness.Summary, needle string) (role, snip string, ok boo
 	return "", "", false
 }
 
-func searchOlderSessions(ctx context.Context, e *harness.Env, cache *SummaryCache, older, allFiles []SessionFileMeta, needle string, done *SearchDone, found func(SearchMatch)) {
+func searchOlderSessions(ctx context.Context, e *harness.Env, cache *SummaryCache, marks SessionMarks, older, allFiles []SessionFileMeta, needle string, done *SearchDone, found func(SearchMatch)) {
 	dbRows := map[string]map[string]string{}
-	var marks SessionMarks
-	hasMarks := false
 	for _, f := range older {
 		if ctx.Err() != nil || done.Matched >= e.SearchLimit {
 			done.Complete = false
@@ -214,13 +206,9 @@ func searchOlderSessions(ctx context.Context, e *harness.Env, cache *SummaryCach
 			continue
 		}
 		sum = cache.ensureReply(f, sum)
-		if !hasMarks {
-			marks = ReadSessionMarks(e)
-			hasMarks = true
-		}
 		done.Matched++
 		found(SearchMatch{
-			ID:      cmp.Or(sum.ID, harness.SessionIDOfPath(f.Path)),
+			ID:      cmp.Or(sum.ID, f.record.SessionID()),
 			Role:    role,
 			Snippet: snip,
 			Item:    SummaryItem(sum, marks),
@@ -237,16 +225,15 @@ func SearchSessions(parent context.Context, e *harness.Env, cache *SummaryCache,
 	}
 	ctx, cancel := context.WithTimeout(parent, e.SearchTime)
 	defer cancel()
-	sorted := SortedSessionFiles(e.SessionFiles())
-	paths, _ := workingSet(e, sorted)
+	files := sessionFiles(e)
+	paths, marks := workingSet(e, files, nil)
 	listed := map[string]bool{}
 	for _, p := range paths {
-		listed[harness.SessionIDOfPath(p)] = true
+		listed[p] = true
 	}
-	files := DeduplicateSessionFiles(sorted)
 	var top, older []SessionFileMeta
 	for _, f := range files {
-		if listed[harness.SessionIDOfPath(f.Path)] {
+		if listed[f.Path] {
 			top = append(top, f)
 		} else {
 			older = append(older, f)
@@ -269,11 +256,11 @@ func SearchSessions(parent context.Context, e *harness.Env, cache *SummaryCache,
 	finished := make(chan struct{})
 	stop := context.AfterFunc(recent, func() {
 		defer close(finished)
-		searchOlderSessions(ctx, e, cache, older, files, needle, &earlier, func(m SearchMatch) { pending = append(pending, m) })
+		searchOlderSessions(ctx, e, cache, marks, older, files, needle, &earlier, func(m SearchMatch) { pending = append(pending, m) })
 	})
 	searchRecent(recent, e, top, needle, lang, &done, found)
 	if stop() {
-		searchOlderSessions(ctx, e, cache, older, files, needle, &done, found)
+		searchOlderSessions(ctx, e, cache, marks, older, files, needle, &done, found)
 		return done, nil
 	}
 	<-finished
@@ -298,9 +285,9 @@ func searchRecent(topCtx context.Context, e *harness.Env, top []SessionFileMeta,
 			break
 		}
 		done.Scanned++
-		if role, snip, ok := harness.OpenRecord(f.Path).Search(q); ok {
+		if role, snip, ok := f.record.Search(q); ok {
 			done.Matched++
-			found(SearchMatch{ID: harness.SessionIDOfPath(f.Path), Role: role, Snippet: snip})
+			found(SearchMatch{ID: f.record.SessionID(), Role: role, Snippet: snip})
 		}
 	}
 	if topCtx.Err() != nil {
