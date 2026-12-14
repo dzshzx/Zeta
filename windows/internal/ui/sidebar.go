@@ -377,9 +377,7 @@ func harnessMark(c *ui.Context, harness, title string, ended bool) {
 	if ended {
 		ink = k.EndedIcon
 	}
-	ui.Box(c).Size(sessionHarnessIconSize, sessionHarnessIconSize).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Label(title).Children(func() {
-		ui.Icon(c, chatpage.HarnessIcon(harness)).Size(sessionHarnessIconSize, sessionHarnessIconSize).TextColor(ink)
-	})
+	ui.Icon(c, chatpage.HarnessIcon(harness)).Size(sessionHarnessIconSize, sessionHarnessIconSize).TextColor(ink).Shrink(0).Label(title)
 }
 
 func (a *App) rowStatus(s hostlink.Session, current bool) hub.Status {

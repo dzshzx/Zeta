@@ -386,8 +386,9 @@ func TestSidebarHarnessIconGeometry(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到会话行副标题")
 	}
-	if icon.W != sessionHarnessIconSize || icon.H != sessionHarnessIconSize {
-		t.Fatalf("工具图标槽位应为 %.0f×%.0f，实际 %.1f×%.1f", sessionHarnessIconSize, sessionHarnessIconSize, icon.W, icon.H)
+	const wantIconSize float32 = 24
+	if icon.W != wantIconSize || icon.H != wantIconSize {
+		t.Fatalf("工具图标槽位应为 %.0f×%.0f，实际 %.1f×%.1f", wantIconSize, wantIconSize, icon.W, icon.H)
 	}
 	if gap := sub.X - (icon.X + icon.W); gap < 9.5 || gap > 10.5 {
 		t.Fatalf("工具图标与文案间距应为 10 DIP，实际 %.2f", gap)
