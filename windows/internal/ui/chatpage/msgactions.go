@@ -278,7 +278,7 @@ func (a *Page) editStrip(c *ui.Context, p *chatPane) {
 	if r == nil {
 		return
 	}
-	if !p.find.open && !r.submitting {
+	if !p.find.open && !p.editorExpanded && !r.submitting {
 		c.OnWindowShortcut(0, ui.KeyEscape, p.cancelEdit)
 	}
 	k := widget.Of(c)

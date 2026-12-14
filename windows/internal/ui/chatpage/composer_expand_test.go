@@ -125,3 +125,81 @@ func TestExpandedEditorBlankAndFind(t *testing.T) {
 		t.Fatal("查找后未恢复草稿或焦点")
 	}
 }
+
+func TestExpandedEditEscapeKeepsChanges(t *testing.T) {
+	f := openedForActions(t)
+	f.click(t, locales.ComposerMessage())
+	f.tt.Type("编辑前的草稿")
+	f.menu(t, "看看有什么文件", locales.CommonEdit())
+	f.click(t, locales.ComposerMessage())
+	f.tt.Key(ui.Cmd, ui.KeyA)
+	f.tt.Type("改成\n两行")
+	f.click(t, locales.ComposerExpand())
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	p := f.app.pane
+	if p.editorExpanded || p.acts.editing == nil || p.draft != "改成\n两行" {
+		t.Fatalf("第一次 Esc 应收起并保留更改，草稿 %q，编辑 %t", p.draft, p.acts.editing != nil)
+	}
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	if p.acts.editing != nil || p.draft != "编辑前的草稿" {
+		t.Fatalf("第二次 Esc 应恢复原草稿，实际 %q", p.draft)
+	}
+}
+
+func TestExpandedAsyncQuestionKeepsEnter(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.tt.SetSize(560, 360)
+	f.tt.Frame()
+	f.tt.Type("还有\n一半")
+	f.click(t, locales.ComposerExpand())
+	f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"async","tool_name":"AskUserQuestion","async_question":true,"no_clarify":true,"questions":[{"question":"选一个环境","answer_key":"key","options":[{"label":"测试环境"}]}]}]`)
+	f.tt.Frame()
+	if h := f.draftHeight(t); h < 42 {
+		t.Fatalf("后台问题挤掉了正在编辑的输入框，高度 %.1f", h)
+	}
+	f.tt.Key(0, ui.KeyEnter)
+	f.tt.Type("未写完")
+	f.tt.Frame()
+	p := f.app.pane
+	if !p.editorExpanded || !f.tt.Focused(locales.ComposerMessage()) || p.draft != "还有\n一半\n未写完" || len(f.sent("conv.send")) > 0 {
+		t.Fatalf("问题出现后展开状态 %t，草稿 %q", p.editorExpanded, p.draft)
+	}
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	f.click(t, locales.ComposerExpand())
+	f.tt.Frame()
+	if !p.editorExpanded || len(f.sent("conv.answer")) > 0 {
+		t.Fatal("异步问题仍在时无法重新展开或误跳过问题")
+	}
+	f.see(t, locales.NotifyQuestions(), "选一个环境")
+	f.click(t, locales.NotifyQuestions())
+	f.see(t, "测试环境")
+	if p.editorExpanded {
+		t.Fatal("展开问题卡后输入框仍占满窗口")
+	}
+	f.tt.SetSize(900, 700)
+	f.tt.Frame()
+	f.click(t, locales.ComposerExpand())
+	f.push(`"prompts":[]`)
+	if !p.editorExpanded {
+		t.Fatal("问题结束后编辑器被意外收起")
+	}
+}
+
+func TestExpandedEditorHidesOutline(t *testing.T) {
+	f := openedForActions(t)
+	f.click(t, locales.ComposerMessage())
+	f.tt.Type("保留\n当前草稿")
+	f.click(t, locales.ComposerExpand())
+	f.click(t, locales.ChatActions())
+	f.see(t, locales.ShortcutFind())
+	f.notSee(t, locales.ChatQuestions())
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	f.click(t, locales.ComposerCollapse())
+	f.click(t, locales.ChatActions())
+	f.see(t, locales.ChatQuestions())
+}

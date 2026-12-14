@@ -361,11 +361,11 @@ func (a *Page) View(c *ui.Context) {
 		a.savedPrompts(c, p)
 		p.list.QuestionDialog(c)
 		a.paneDialogs(c, p)
-		free := p.src.Conv != nil && p.src.CwdProblem == nil && !p.state.Blocked && len(p.state.Prompts) == 0 && !a.hub.Off(p.src.Backend)
-		if !free || p.find.open {
+		canCompose := p.src.Conv != nil && p.src.CwdProblem == nil && !p.state.Blocked && !p.blockingPrompt() && !a.hub.Off(p.src.Backend)
+		if !canCompose || p.find.open {
 			p.editorExpanded = false
 		}
-		centered := free && !p.editorExpanded && a.centerComposer(c, p)
+		centered := canCompose && len(p.state.Prompts) == 0 && !p.editorExpanded && a.centerComposer(c, p)
 		a.chatHeader(c, p, centered)
 		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
@@ -643,8 +643,8 @@ func (a *Page) chatMenuButton(c *ui.Context, p *chatPane) {
 		if m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}) {
 			p.openFind()
 		}
-		if p.list.HasOutline() && m.Add(widget.Entry{Icon: widget.IconOutline, Label: locales.ChatQuestions()}) {
-			p.list.OpenOutline()
+		if a.HasOutline() && m.Add(widget.Entry{Icon: widget.IconOutline, Label: locales.ChatQuestions()}) {
+			a.OpenOutline()
 		}
 		if p.canSwitchHarness() && m.Add(widget.Entry{
 			Icon:     widget.IconSettings,
