@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -195,7 +196,7 @@ func systemLocales() ([]string, error) {
 // 均无效时回退到 ZETA_IDLE_LIMIT，最后默认 10。
 func ReadIdleLimit(home, name string) int {
 	dir := filepath.Join(home, ".config", cmp.Or(name, "zeta"))
-	if data, err := os.ReadFile(filepath.Join(dir, "settings.json")); err == nil {
+	if data, err := fsutil.ReadRegularFile(filepath.Join(dir, "settings.json")); err == nil {
 		var s struct {
 			IdleMinutes *int `json:"idle_minutes"`
 		}
@@ -203,7 +204,7 @@ func ReadIdleLimit(home, name string) int {
 			return *s.IdleMinutes
 		}
 	}
-	if data, err := os.ReadFile(filepath.Join(dir, "idle-minutes")); err == nil {
+	if data, err := fsutil.ReadRegularFile(filepath.Join(dir, "idle-minutes")); err == nil {
 		if n, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && n >= 0 && n <= sessionproto.MaxIdleMinutes {
 			return n
 		}

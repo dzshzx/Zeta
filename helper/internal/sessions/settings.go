@@ -3,6 +3,7 @@ package sessions
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/core"
@@ -64,11 +65,13 @@ func (h *SettingsHandler) Request(c *core.Client, r core.Request) (any, error) {
 		}
 		h.sendMu.Lock()
 		defer h.sendMu.Unlock()
+		h.add(c)
 		snap, err := h.store.Read()
 		if err != nil {
-			return nil, err
+			// 保留订阅，后续写入成功时再发送真实快照。
+			log.Printf("读取主机设置初始快照失败：%v", err)
+			return map[string]any{}, nil
 		}
-		h.add(c)
 		_ = c.Send(sessionproto.CoreSettingsPush{Type: "system.settings", Settings: snap})
 		return map[string]any{}, nil
 	default:

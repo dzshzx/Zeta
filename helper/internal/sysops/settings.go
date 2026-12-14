@@ -144,7 +144,7 @@ func validateCoreSettingsPatch(p sessionproto.CoreSettingsPatch) error {
 
 func (s *SettingsStore) loadLocked() (storedCoreSettings, error) {
 	var stored storedCoreSettings
-	data, err := os.ReadFile(s.path)
+	data, err := fsutil.ReadRegularFile(s.path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return stored, err
 	}
@@ -158,8 +158,12 @@ func (s *SettingsStore) loadLocked() (storedCoreSettings, error) {
 		sanitizeStored(&stored)
 	}
 	if stored.IdleMinutes == nil && s.legacyIdlePath != "" {
-		if n, ok := readLegacyIdleFile(s.legacyIdlePath); ok {
-			stored.IdleMinutes = &n
+		n, err := readLegacyIdleFile(s.legacyIdlePath)
+		if err != nil {
+			return stored, err
+		}
+		if n != nil {
+			stored.IdleMinutes = n
 			if err := s.saveLocked(stored); err == nil {
 				_ = os.Remove(s.legacyIdlePath)
 			}
@@ -199,16 +203,19 @@ func sanitizeStored(stored *storedCoreSettings) {
 	}
 }
 
-func readLegacyIdleFile(path string) (int, bool) {
-	data, err := os.ReadFile(path)
+func readLegacyIdleFile(path string) (*int, error) {
+	data, err := fsutil.ReadRegularFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return 0, false
+		return nil, err
 	}
 	n, err := strconv.Atoi(strings.TrimSpace(string(data)))
 	if err != nil || n < 0 || n > sessionproto.MaxIdleMinutes {
-		return 0, false
+		return nil, nil
 	}
-	return n, true
+	return &n, nil
 }
 
 func (s *SettingsStore) saveLocked(stored storedCoreSettings) error {
