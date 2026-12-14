@@ -32,17 +32,16 @@ data class RemoteFileText(
 class HubFileOps internal constructor(private val runtime: HubBridgeRuntime) {
     fun stat(backend: String, path: String): Result<RemoteFileStat> = runCatching {
         val cleanBackend = backend.trim()
-        val cleanPath = path.trim()
         require(cleanBackend.isNotEmpty()) { "missing backend" }
-        require(cleanPath.isNotEmpty()) { "missing path" }
+        require(path.isNotBlank()) { "missing path" }
         val client =
             runtime.ensureReadyClient("files") ?: throw HubException(Strings.sshNoResponse())
         val params = buildJsonObject {
             put("backend", cleanBackend)
-            put("path", cleanPath)
+            put("path", path)
         }
         val reply = client.call("files.stat", params, STAT_TIMEOUT_MS).jsonObject
-        parseStat(reply, fallbackPath = cleanPath)
+        parseStat(reply, fallbackPath = path)
     }
 
     fun read(
@@ -51,14 +50,13 @@ class HubFileOps internal constructor(private val runtime: HubBridgeRuntime) {
         maxBytes: Long = DEFAULT_TEXT_READ_BYTES,
     ): Result<RemoteFileText> = runCatching {
         val cleanBackend = backend.trim()
-        val cleanPath = path.trim()
         require(cleanBackend.isNotEmpty()) { "missing backend" }
-        require(cleanPath.isNotEmpty()) { "missing path" }
+        require(path.isNotBlank()) { "missing path" }
         val client =
             runtime.ensureReadyClient("files") ?: throw HubException(Strings.sshNoResponse())
         val params = buildJsonObject {
             put("backend", cleanBackend)
-            put("path", cleanPath)
+            put("path", path)
             put("bytes", maxBytes.coerceAtLeast(0L))
         }
         val reply = client.call("files.read", params, READ_TIMEOUT_MS).jsonObject
@@ -70,18 +68,22 @@ class HubFileOps internal constructor(private val runtime: HubBridgeRuntime) {
         path: String,
         localFile: File,
         limitBytes: Long = 0L,
+        document: String? = null,
     ): Result<Long> = runCatching {
         val cleanBackend = backend.trim()
-        val cleanPath = path.trim()
         require(cleanBackend.isNotEmpty()) { "missing backend" }
-        require(cleanPath.isNotEmpty()) { "missing path" }
+        require(path.isNotBlank()) { "missing path" }
         localFile.parentFile?.mkdirs()
         val client =
             runtime.ensureReadyClient("files") ?: throw HubException(Strings.sshNoResponse())
         val params = buildJsonObject {
             put("backend", cleanBackend)
-            put("path", cleanPath)
+            put("path", path)
             put("local", localFile.absolutePath)
+            if (document != null) {
+                require(document.isNotBlank())
+                put("document", document)
+            }
             put("limit", limitBytes.coerceAtLeast(0L))
         }
         val reply = client.call("files.download", params, DOWNLOAD_TIMEOUT_MS).jsonObject

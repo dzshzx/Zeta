@@ -34,7 +34,7 @@ func StatFile(expandUser func(string) string, path string) (sessionproto.FileSta
 		Name:  displayName(filepath.Base(path)),
 		Dir:   info.IsDir(),
 		Size:  info.Size(),
-		Mtime: info.ModTime().Unix(),
+		Mtime: info.ModTime().UnixNano(),
 	}
 	if info.IsDir() {
 		out.Kind = sessionproto.ArtifactBinary

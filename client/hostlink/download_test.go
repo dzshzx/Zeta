@@ -65,6 +65,31 @@ func (localShTransport) Run(string, []byte, time.Duration, bool) (sshlink.Result
 func (localShTransport) LinkProblem(sshlink.Result) string { return "" }
 func (localShTransport) DisplayName() string               { return "local-sh" }
 
+func TestShellDownloadAsset(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	sh := Shell{Transport: localShTransport{}, Name: "zeta-dev"}
+	program := &Program{Name: ZetaHelper, Version: "test"}
+	bin := filepath.Join(home, program.RelativePath(sh.Name))
+	if err := os.MkdirAll(filepath.Dir(bin), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const doc = "/dir/a b.html"
+	const asset = "/dir/a 'b.css"
+	var dst bytes.Buffer
+	want := "file-asset\n" + doc + "\n" + asset + "\n"
+	n, err := sh.DownloadAsset(t.Context(), program, doc, asset, &dst, 1024, nil)
+	if err != nil || dst.String() != want || n != int64(len(want)) {
+		t.Fatalf("资源命令参数不匹配：%q %v", dst.String(), err)
+	}
+	if _, err := sh.DownloadAsset(t.Context(), program, doc, asset, &dst, 2, nil); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("资源上限未生效：%v", err)
+	}
+}
+
 func TestShellDownload(t *testing.T) {
 	dir := t.TempDir()
 	payload := bytes.Repeat([]byte("hello-zeta-pdf-html-svg-"), 4096)

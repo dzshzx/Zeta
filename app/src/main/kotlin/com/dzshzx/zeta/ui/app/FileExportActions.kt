@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.NoAppToOpenException
@@ -24,7 +25,6 @@ import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import java.io.File
-import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,7 +46,6 @@ class CreateTypedDocumentContract : ActivityResultContract<CreateTypedDocumentRe
 private enum class PendingExportMode {
     LocalFile,
     RemoteDownload,
-    TextContent,
 }
 
 @Immutable
@@ -55,15 +54,11 @@ internal constructor(
     private val context: Context,
     private val scope: kotlinx.coroutines.CoroutineScope,
     private val onSaveLocalFile: (File, String, String?) -> Unit,
-    private val onSaveText: (String, String, String?) -> Unit,
+    private val hub: HubBridge?,
     private val onSaveRemoteFile: (String, String, String, String?) -> Unit,
 ) {
     fun saveLocalFile(file: File, fileName: String = file.name, mime: String? = null) {
         onSaveLocalFile(file, fileName, mime)
-    }
-
-    fun saveText(text: String, fileName: String, mime: String? = null) {
-        onSaveText(text, fileName, mime)
     }
 
     fun saveRemoteFile(
@@ -87,43 +82,56 @@ internal constructor(
         }
     }
 
-    fun shareTextAsFile(
-        keySeed: String,
+    /** 对外授权的文件每次使用独立路径，不覆盖仍在被其他应用读取的副本。 */
+    fun withDocumentFile(
+        backend: String,
+        path: String,
+        name: String,
         text: String,
-        fileName: String,
-        mime: String?,
-        title: String = fileName,
+        use: (File) -> Unit,
     ) {
         scope.launch {
-            val file =
+            val result =
                 withContext(Dispatchers.IO) {
-                    writeShareableTextFile(context, keySeed, text, fileName)
+                    runCatching {
+                        val dir = PreviewFileCache.cacheDir(context).apply { mkdirs() }
+                        val file =
+                            File.createTempFile(
+                                "export-",
+                                "-" + FileExport.safeDownloadName(name),
+                                dir,
+                            )
+                        try {
+                            if (path.isNotEmpty()) {
+                                val files = hub?.files ?: error(Strings.sshNoResponse())
+                                check(
+                                    files.download(backend, path, file).getOrThrow() ==
+                                        file.length(),
+                                )
+                            } else {
+                                file.writeText(text)
+                            }
+                            file
+                        } catch (err: Throwable) {
+                            file.delete()
+                            throw err
+                        }
+                    }
                 }
-            if (file == null) {
-                context.showToast(Strings.chatShareFailed())
-                return@launch
+            result.onSuccess(use).onFailure {
+                context.showToast(Strings.fileDownloadFailed(errorReason(it)), long = true)
             }
-            shareLocalFile(file, mime, title)
-        }
-    }
-
-    fun openTextWithOtherApp(keySeed: String, text: String, fileName: String, mime: String?) {
-        scope.launch {
-            val file =
-                withContext(Dispatchers.IO) {
-                    writeShareableTextFile(context, keySeed, text, fileName)
-                }
-            if (file == null) {
-                context.showToast(Strings.fileOpenOtherAppFailed(Strings.chatSaveFailed()))
-                return@launch
-            }
-            openLocalWithOtherApp(file, mime)
         }
     }
 }
 
+internal val LocalFileExporter = staticCompositionLocalOf<FileExporter?> { null }
+
 @Composable
 fun rememberOptionalFileExporter(): FileExporter? {
+    LocalFileExporter.current?.let {
+        return it
+    }
     val registryOwner = LocalActivityResultRegistryOwner.current
     if (registryOwner == null) return null
     return rememberFileExporter()
@@ -139,14 +147,12 @@ fun rememberFileExporter(): FileExporter {
     var pendingPath by rememberSaveable { mutableStateOf("") }
     var pendingBackend by rememberSaveable { mutableStateOf("") }
     var pendingName by rememberSaveable { mutableStateOf("") }
-    var pendingTextRef by remember { mutableStateOf<String?>(null) }
 
     fun clearPending() {
         pendingMode = null
         pendingPath = ""
         pendingBackend = ""
         pendingName = ""
-        pendingTextRef = null
     }
 
     fun failed(err: Throwable) {
@@ -159,7 +165,6 @@ fun rememberFileExporter(): FileExporter {
             val path = pendingPath
             val backend = pendingBackend
             val fileName = pendingName
-            val text = pendingTextRef
             clearPending()
             if (uri == null || mode == null) return@rememberLauncherForActivityResult
             scope.launch {
@@ -170,15 +175,6 @@ fun rememberFileExporter(): FileExporter {
                         when (mode) {
                             PendingExportMode.LocalFile ->
                                 FileExport.copyFileToUri(context, File(path), uri)
-                            PendingExportMode.TextContent ->
-                                FileExport.writeTextToUri(
-                                    context,
-                                    text
-                                        ?: return@withContext Result.failure(
-                                            IllegalStateException(Strings.chatSaveFailed()),
-                                        ),
-                                    uri,
-                                )
                             PendingExportMode.RemoteDownload ->
                                 downloadRemoteToUri(context, hub, backend, path, uri)
                         }
@@ -200,13 +196,11 @@ fun rememberFileExporter(): FileExporter {
         mime: String?,
         path: String = "",
         backend: String = "",
-        text: String? = null,
     ) {
         pendingMode = mode
         pendingPath = path
         pendingBackend = backend
         pendingName = name
-        pendingTextRef = text
         runCatching {
             launcher.launch(
                 CreateTypedDocumentRequest(name, FileExport.normalizeMimeType(mime, name)),
@@ -230,14 +224,7 @@ fun rememberFileExporter(): FileExporter {
                     file.absolutePath,
                 )
             },
-            onSaveText = { text, fileName, mime ->
-                launch(
-                    PendingExportMode.TextContent,
-                    FileExport.safeDownloadName(fileName, "document.txt"),
-                    mime,
-                    text = text,
-                )
-            },
+            hub = hub,
             onSaveRemoteFile = { backend, remotePath, fileName, mime ->
                 launch(
                     PendingExportMode.RemoteDownload,
@@ -269,25 +256,6 @@ private fun downloadRemoteToUri(
         temp.delete()
     }
 }
-
-private fun writeShareableTextFile(
-    context: Context,
-    keySeed: String,
-    text: String,
-    fileName: String,
-): File? = runCatching {
-    val cacheDir = PreviewFileCache.cacheDir(context).apply { mkdirs() }
-    val cleanName = FileExport.safeDownloadName(fileName, fallback = "document.txt")
-    val digest =
-        MessageDigest.getInstance("SHA-256")
-            .digest(keySeed.toByteArray(Charsets.UTF_8))
-            .take(8)
-            .joinToString("") { "%02x".format(it) }
-    val outFile = File(cacheDir, "share_${digest}_$cleanName")
-    outFile.writeText(text, Charsets.UTF_8)
-    outFile
-}
-    .getOrNull()
 
 private fun showOpenFailureToast(context: Context, err: Throwable) {
     val msg =

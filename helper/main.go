@@ -6,6 +6,7 @@
 //	session-start        终端 CLI 的 SessionStart hook：登记会话归属并在终端接回时让 Zeta 放手
 //	usage [...]          多工具用量统计、周期估算与跨机同步
 //	switch [...]         统一管理 claude / codex / agy 账号与中转冷切换
+//	file-asset <文档> <资源>  仅在文档目录内打开 HTML 资源，直接输出原始字节
 //	file-image <路径>     读取 Linux 环境里的一个图片文件
 //	ls <目录>             文件浏览：列出一个目录（第一行概要，之后一行一项）
 //	read <文件> <字节数>   文件浏览：读一个文本文件的开头，最多这么多字节
@@ -57,7 +58,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/usagestats"
 )
 
-const usageText = "usage: session-start | file-image <path>" +
+const usageText = "usage: session-start | file-image <path> | file-asset <document> <asset>" +
 	" | ls <dir> | read <file> <bytes> | mounts <name…>" +
 	" | usage [...] | switch [...]" +
 	" | phone-mcp <package> [<client key>] | phone-use | host-run [flags] -- [args] | serve | core | core-takeover"
@@ -186,6 +187,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 func runWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
+		case "file-asset":
+			if len(args) != 3 {
+				fmt.Fprintln(stderr, errUsage)
+				return 1
+			}
+			if err := files.WriteHTMLAsset(stdout, args[1], args[2]); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			return 0
 		case "usage":
 			return usagestats.Run(args[1:], buildInfo().Version, stdin, stdout, stderr)
 		case "switch":

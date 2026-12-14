@@ -34,10 +34,22 @@ func (s Shell) Download(ctx context.Context, path string, dst io.Writer, limit i
 	if path == "" || (!strings.HasPrefix(path, "/") && path != "~" && !strings.HasPrefix(path, "~/")) {
 		return 0, errors.New("文件路径不合法")
 	}
+	return s.downloadCommand(ctx, DownloadCommand(path), dst, limit, progress)
+}
+
+// DownloadAsset 通过主机上的 helper 读取 HTML 资源，目录约束与打开文件在同一进程内完成。
+func (s Shell) DownloadAsset(ctx context.Context, helper *Program, document, path string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
+	if helper == nil || document == "" || limit <= 0 {
+		return 0, errors.New("缺少资源读取参数")
+	}
+	return s.downloadCommand(ctx, helper.Command(s.Name, "file-asset", document, path), dst, limit, progress)
+}
+
+func (s Shell) downloadCommand(ctx context.Context, cmd string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	p, err := s.startPlainContext(ctx, DownloadCommand(path))
+	p, err := s.startPlainContext(ctx, cmd)
 	if err != nil {
 		return 0, err
 	}

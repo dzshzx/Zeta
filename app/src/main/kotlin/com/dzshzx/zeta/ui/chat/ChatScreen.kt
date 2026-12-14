@@ -103,7 +103,7 @@ fun ChatScreen(
     val currentOpenWorkflow by rememberUpdatedState(onOpenWorkflow)
     val currentOpenSwarm by rememberUpdatedState(onOpenSwarm)
     val reloginTransition = remember(conversation) { MutableTransitionState(false) }
-    val filePreview = rememberFilePreviewHost(conversation.backend)
+    val filePreview = rememberFilePreviewHost(conversation.backend, conversation)
     CompositionLocalProvider(
         LocalChatBottomBarHeightPx provides bottomBarHeightPx,
         LocalToolDetailContext provides remember(conversation) { ToolDetailContext(conversation) },

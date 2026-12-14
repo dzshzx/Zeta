@@ -20,10 +20,11 @@ const MaxPreviewFileBytes int64 = 30 * 1024 * 1024
 // FileClient 是针对单台设备 backend 的只读文件探测、预览与流式下载句柄。
 // 由主线程调用 Hub.FileClient 获取，拿到后可在任意后台 goroutine 安全调用。
 type FileClient struct {
-	core  *coreapi.Client
-	files Files
-	host  sshlink.Host
-	ok    bool
+	document string
+	core     *coreapi.Client
+	files    Files
+	host     sshlink.Host
+	ok       bool
 }
 
 // FileClient 返回设备 backend 的文件探测、文本预览与流式下载句柄（在主线程上调用）。
@@ -53,12 +54,21 @@ func (f FileClient) ReadText(ctx context.Context, path string, maxBytes int64) (
 	return f.core.ReadFile(ctx, path, maxBytes)
 }
 
+// HTMLAssets 返回受文档所在目录约束的下载句柄。
+func (f FileClient) HTMLAssets(document string) FileClient {
+	f.document = document
+	if document == "" {
+		f.ok = false
+	}
+	return f
+}
+
 // Download 把主机上的普通文件 remotePath 流式写入 dst；limit > 0 时限制最大字节数。
 func (f FileClient) Download(ctx context.Context, remotePath string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
 	if !f.ok || f.files == nil {
 		return 0, errors.New(locales.HubDeletedDevice())
 	}
-	return f.files.Download(ctx, f.host, remotePath, dst, limit, progress)
+	return f.files.Download(ctx, f.host, remotePath, f.document, dst, limit, progress)
 }
 
 // ReadBytes 把主机上的普通文件 remotePath 完整读入内存；limit <= 0 时默认按 MaxPreviewFileBytes 上限保护。
@@ -69,6 +79,9 @@ func (f FileClient) ReadBytes(ctx context.Context, remotePath string, limit int6
 	var buf bytes.Buffer
 	if _, err := f.Download(ctx, remotePath, &buf, limit, nil); err != nil {
 		return nil, err
+	}
+	if buf.Len() == 0 {
+		return []byte{}, nil
 	}
 	return buf.Bytes(), nil
 }
@@ -94,7 +107,7 @@ func (f FileClient) DownloadTo(ctx context.Context, remotePath, localPath string
 			_ = os.Remove(tmpName)
 		}
 	}()
-	n, err := f.files.Download(ctx, f.host, remotePath, tmp, limit, progress)
+	n, err := f.Download(ctx, remotePath, tmp, limit, progress)
 	if err != nil {
 		_ = tmp.Close()
 		return n, err

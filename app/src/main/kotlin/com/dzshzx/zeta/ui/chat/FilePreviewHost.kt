@@ -47,13 +47,12 @@ internal data class PendingDownloadTarget(
 
 @Stable
 internal class FilePreviewHostState(
-    backend: String,
+    val backend: String,
     private val context: Context,
     private val hub: HubBridge?,
     private val scope: CoroutineScope,
     val exporter: FileExporter?,
 ) {
-    var backend: String by mutableStateOf(backend)
     var viewingImage: ImageRef? by mutableStateOf(null)
     var openDocument: RemoteDocumentTarget? by mutableStateOf(null)
     var openHtml: HtmlPreviewTarget? by mutableStateOf(null)
@@ -185,24 +184,24 @@ internal class FilePreviewHostState(
 }
 
 @Composable
-internal fun rememberFilePreviewHost(backend: String): FilePreviewHostState {
-    val context = LocalContext.current
-    val hub = LocalHubBridge.current
-    val scope = rememberCoroutineScope()
-    val exporter = rememberOptionalFileExporter()
-    val state =
-        remember(context, hub, scope, exporter) {
-            FilePreviewHostState(
-                backend = backend,
-                context = context,
-                hub = hub,
-                scope = scope,
-                exporter = exporter,
-            )
-        }
-    state.backend = backend
-    return state
-}
+internal fun rememberFilePreviewHost(backend: String, owner: Any = backend): FilePreviewHostState =
+    androidx.compose.runtime.key(backend, owner) {
+        val context = LocalContext.current
+        val hub = LocalHubBridge.current
+        val scope = rememberCoroutineScope()
+        val exporter = rememberOptionalFileExporter()
+        val state =
+            remember(context, hub, scope, exporter) {
+                FilePreviewHostState(
+                    backend = backend,
+                    context = context,
+                    hub = hub,
+                    scope = scope,
+                    exporter = exporter,
+                )
+            }
+        state
+    }
 
 @Composable
 internal fun FilePreviewDialogs(state: FilePreviewHostState) {

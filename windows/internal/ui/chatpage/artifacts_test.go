@@ -3,10 +3,10 @@ package chatpage
 import (
 	"encoding/json"
 	"image/color"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -95,27 +95,17 @@ func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 	if got := f.tt.Clipboard(); got != "/brain/s1/implementation_plan.md" {
 		t.Fatalf("文档详情页复制路径 = %q", got)
 	}
-	var mu sync.Mutex
-	var savedPath string
-	var savedData []byte
-	testSystem(f.app).Save = func(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		savedPath = filepath.Join(t.TempDir(), name)
-		savedData = slices.Clone(data)
-		return savedPath, nil
+	const plan = "implementation_plan.md"
+	f.devices.DownloadFiles = map[string][]byte{"/brain/s1/" + plan: []byte(artifactPlan)}
+	dir := t.TempDir()
+	testSystem(f.app).PickSave = func(title, name string, filters []mygo.FileFilter) (string, error) {
+		return filepath.Join(dir, name), nil
 	}
 	f.click(t, locales.PreviewSaveToLocal())
-	waitFor(t, f, func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		return savedPath != ""
-	})
-	mu.Lock()
-	gotSavedPath, gotSavedData := savedPath, savedData
-	mu.Unlock()
-	if filepath.Base(gotSavedPath) != "implementation_plan.md" || string(gotSavedData) != artifactPlan {
-		t.Fatalf("产物文档保存到本地 = %q (%q)", gotSavedPath, string(gotSavedData))
+	dest := filepath.Join(dir, plan)
+	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), locales.PreviewSaved(dest)) })
+	if data, err := os.ReadFile(dest); err != nil || string(data) != artifactPlan {
+		t.Fatalf("产物文档保存到本地：%q %v", data, err)
 	}
 	f.click(t, "返回")
 

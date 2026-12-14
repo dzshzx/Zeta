@@ -115,7 +115,7 @@ fun SubagentScreen(
             }
         }
     val liveBlurVersion = remember(conversation) { { conversation.subagentLiveVersion() } }
-    val filePreview = rememberFilePreviewHost(conversation.backend)
+    val filePreview = rememberFilePreviewHost(conversation.backend, conversation.key to toolUseId)
     CompositionLocalProvider(
         LocalBackend provides conversation.backend,
         LocalImageContext provides
@@ -161,11 +161,11 @@ fun SubagentScreen(
             liveThinkingText = liveThinkingText,
             liveBlurVersion = liveBlurVersion,
         )
+        FilePreviewOverlays(filePreview)
     }
     SlideInPage(nested, onBack = { nested = null }) {
         SubagentScreen(conversationKey, it, onBack = { nested = null }, onOpenConversation)
     }
-    FilePreviewOverlays(filePreview)
 }
 
 /** 子代理在后台任务清单里的那一项：[canStop] 是对话的进程还在（停得了），[onStop] 停掉它。 */

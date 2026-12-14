@@ -19,6 +19,7 @@ func TestHubFileClientStatReadAndDownload(t *testing.T) {
 	payload := []byte("%PDF-1.7\nsample pdf bytes")
 	f.devices.DownloadFiles = map[string][]byte{
 		"/home/box/report.pdf": payload,
+		"/home/box/empty.html": {},
 	}
 	f.devices.Handle("files.stat", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
 		return json.Marshal(coreapi.FileStat{
@@ -37,6 +38,11 @@ func TestHubFileClientStatReadAndDownload(t *testing.T) {
 	}
 	if stat.Kind != coreapi.ArtifactPDF || stat.Size != int64(len(payload)) {
 		t.Fatalf("unexpected stat: %+v", stat)
+	}
+
+	empty, err := fc.ReadBytes(t.Context(), "/home/box/empty.html", 0)
+	if err != nil || empty == nil || len(empty) != 0 {
+		t.Fatalf("未保留空文件：%#v %v", empty, err)
 	}
 
 	gotBytes, err := fc.ReadBytes(context.Background(), "/home/box/report.pdf", 0)

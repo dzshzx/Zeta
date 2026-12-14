@@ -2,13 +2,14 @@ package chatpage
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -233,8 +234,7 @@ func (a *Page) openFileLink(p *chatPane, filePath string) {
 	if p == nil || p.src == nil || a.hub == nil {
 		return
 	}
-	filePath = strings.TrimSpace(filePath)
-	if filePath == "" {
+	if strings.TrimSpace(filePath) == "" {
 		return
 	}
 	backend := p.src.Backend
@@ -253,6 +253,9 @@ func (a *Page) openFileLink(p *chatPane, filePath string) {
 		if err != nil {
 			msg := formatFileOpenError(filePath, err)
 			return func() {
+				if p != a.pane {
+					return
+				}
 				a.toast = msg
 			}
 		}
@@ -266,6 +269,9 @@ func (a *Page) openFileLink(p *chatPane, filePath string) {
 		}
 		if st.Dir {
 			return func() {
+				if p != a.pane {
+					return
+				}
 				a.pendingCopy = targetPath
 				a.toast = locales.PreviewDirectoryUnsupported()
 			}
@@ -295,16 +301,19 @@ func (a *Page) openFileLink(p *chatPane, filePath string) {
 				}
 				msg := formatFileOpenError(targetPath, err)
 				return func() {
+					if p != a.pane {
+						return
+					}
 					a.toast = msg
 				}
 			}
 			encoded := base64.StdEncoding.EncodeToString(data)
-			key := "file:" + targetPath
+			key := previewContentKey(targetPath, data)
 			return func() {
 				if p != a.pane {
 					return
 				}
-				a.openImages(p.list, []items.Image{{Kind: items.Inline, Key: key, Data: encoded}}, 0)
+				a.openImages(p.list, []items.Image{{Kind: items.Inline, Key: key, Path: targetPath, Data: encoded}}, 0)
 			}
 
 		case coreapi.ArtifactMarkdown, coreapi.ArtifactText:
@@ -440,7 +449,7 @@ func (a *Page) loadWebPreview(p *chatPane, wp *webPreview) {
 }
 
 func (a *Page) mountPreviewWebView(p *chatPane, wp *webPreview, kind previewKind, name, remotePath string, data []byte, files hub.FileClient) {
-	sess, err := a.ensurePreviewServer().register(kind, remotePath, name, data, files.ReadBytes)
+	sess, err := a.ensurePreviewServer().register(kind, remotePath, name, data, files.HTMLAssets(remotePath).ReadBytes)
 	if err != nil {
 		wp.webErr = err
 		return
@@ -573,7 +582,7 @@ func (a *Page) webPreviewPage(c *ui.Context, p *chatPane, wp *webPreview) {
 				a.loadWebPreview(p, wp)
 			})
 		})
-	case wp.loading || wp.raw == nil:
+	case wp.loading:
 		ui.Box(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			widget.LoadingCenter(c, "")
 		})
@@ -641,7 +650,7 @@ func renderMonospaceChunks(c *ui.Context, keyPrefix string, chunks []string, wra
 }
 
 func (a *Page) saveBytesToLocal(name string, data []byte, busy *bool) {
-	if len(data) == 0 || (busy != nil && *busy) {
+	if data == nil || (busy != nil && *busy) {
 		return
 	}
 	if busy != nil {
@@ -699,13 +708,15 @@ func (a *Page) saveArtifactDocToLocal(p *chatPane, d *artifactDoc) {
 	a.run(func() {
 		var savedPath string
 		var err error
-		if hasFiles && remotePath != "" && (truncated || len(content) == 0) {
+		if hasFiles && remotePath != "" {
 			savedPath, err = sys.SavePath(locales.PreviewSaveDialogTitle(), name, fileFiltersForName(name))
 			if err == nil && savedPath != "" {
 				ctx, cancel := context.WithTimeout(context.Background(), fileDownloadTimeout)
 				_, err = files.DownloadTo(ctx, remotePath, savedPath, 0, nil)
 				cancel()
 			}
+		} else if truncated {
+			err = errors.New(locales.PreviewFileMissing(remotePath))
 		} else {
 			savedPath, err = sys.SaveFile(locales.PreviewSaveDialogTitle(), name, fileFiltersForName(name), []byte(content))
 		}
@@ -727,13 +738,29 @@ func (a *Page) saveArtifactDocToLocal(p *chatPane, d *artifactDoc) {
 	})
 }
 
+func previewContentKey(name string, data []byte) string {
+	return fmt.Sprintf("preview:%x:%s", sha256.Sum256(data), name)
+}
+
+func previewOpenName(name string, kind previewKind) string {
+	name = safeSaveFileName(name)
+	ext := strings.ToLower(path.Ext(name))
+	if kind == previewKindPDF {
+		if ext != ".pdf" {
+			return name + ".pdf"
+		}
+	} else if ext != ".html" && ext != ".htm" {
+		return name + ".html"
+	}
+	return name
+}
+
 func (a *Page) openWebPreviewDefault(wp *webPreview) {
-	if wp == nil || len(wp.raw) == 0 || wp.busy {
+	if wp == nil || wp.raw == nil || wp.busy {
 		return
 	}
 	wp.busy = true
-	name := safeSaveFileName(wp.name)
-	key := "preview:" + wp.path + ":" + strconv.Itoa(len(wp.raw))
+	name := previewOpenName(wp.name, wp.kind)
 	raw := wp.raw
 	imgs := a.images
 	sys := a.sys
@@ -741,7 +768,7 @@ func (a *Page) openWebPreviewDefault(wp *webPreview) {
 		var tempPath string
 		var err error
 		if imgs != nil {
-			tempPath, err = imgs.Temp(key, name, func() ([]byte, error) { return raw, nil })
+			tempPath, err = imgs.Temp(previewContentKey(name, raw), name, func() ([]byte, error) { return raw, nil })
 		} else {
 			tempPath, err = writeAtomicTempFile(name, raw)
 		}

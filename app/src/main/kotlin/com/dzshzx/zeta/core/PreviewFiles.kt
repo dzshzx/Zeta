@@ -35,7 +35,9 @@ fun classifyFileClickAction(stat: RemoteFileStat): FileOpenAction {
 internal fun classifyFileClickAction(kind: String, size: Long): FileOpenAction {
     return when (kind.lowercase()) {
         ArtifactKind.IMAGE,
-        ArtifactKind.SVG -> FileOpenAction.Image
+        ArtifactKind.SVG ->
+            if (size <= MAX_PREVIEW_FILE_BYTES) FileOpenAction.Image
+            else FileOpenAction.ConfirmDownload(true)
         ArtifactKind.MARKDOWN,
         ArtifactKind.TEXT -> FileOpenAction.Document
         ArtifactKind.HTML ->
@@ -113,63 +115,6 @@ private fun hasControlChars(text: String): Boolean {
     return false
 }
 
-private fun decodePercentUtf8(input: String): String? {
-    if (input.indexOf('%') < 0) return input
-    val out = ByteArray(input.length)
-    var n = 0
-    var i = 0
-    while (i < input.length) {
-        val ch = input[i]
-        if (ch == '%') {
-            if (i + 2 >= input.length) return null
-            val hi = hexDigit(input[i + 1])
-            val lo = hexDigit(input[i + 2])
-            if (hi < 0 || lo < 0) return null
-            out[n++] = ((hi shl 4) or lo).toByte()
-            i += 3
-        } else {
-            val bytes = ch.toString().toByteArray(Charsets.UTF_8)
-            for (b in bytes) {
-                if (n < out.size) {
-                    out[n++] = b
-                } else {
-                    return runCatching { decodePercentFallback(input) }.getOrNull()
-                }
-            }
-            i++
-        }
-    }
-    return String(out, 0, n, Charsets.UTF_8)
-}
-
-private fun decodePercentFallback(input: String): String {
-    val bytes = ArrayList<Byte>(input.length)
-    var i = 0
-    while (i < input.length) {
-        val ch = input[i]
-        if (ch == '%') {
-            require(i + 2 < input.length)
-            val hi = hexDigit(input[i + 1])
-            val lo = hexDigit(input[i + 2])
-            require(hi >= 0 && lo >= 0)
-            bytes.add(((hi shl 4) or lo).toByte())
-            i += 3
-        } else {
-            for (b in ch.toString().toByteArray(Charsets.UTF_8)) bytes.add(b)
-            i++
-        }
-    }
-    return String(bytes.toByteArray(), Charsets.UTF_8)
-}
-
-private fun hexDigit(ch: Char): Int =
-    when (ch) {
-        in '0'..'9' -> ch - '0'
-        in 'a'..'f' -> ch - 'a' + 10
-        in 'A'..'F' -> ch - 'A' + 10
-        else -> -1
-    }
-
 /**
  * 预览文件缓存管理：`cacheDir/preview_files/`。
  *
@@ -228,13 +173,33 @@ object PreviewFileCache {
         size: Long = 0L,
         limitBytes: Long = 0L,
     ): Result<File> {
+        // 没有版本的产物不能跨次复用，也不能改写已交给外部应用的文件。
+        if (mtime == 0L)
+            return runCatching {
+                cacheDir.mkdirs()
+                val file = File.createTempFile("preview-", "." + safeExtensionOf(path), cacheDir)
+                try {
+                    check(
+                        files.download(backend, path, file, limitBytes).getOrThrow() ==
+                            file.length(),
+                    )
+                    file
+                } catch (err: Throwable) {
+                    file.delete()
+                    throw err
+                }
+            }
         val key = cacheKey(backend, path, mtime, size)
         val lock = keyLocks[key.hashCode().mod(keyLocks.size)]
         return lock.withLock {
             runCatching {
                 cacheDir.mkdirs()
                 val target = File(cacheDir, key)
-                if (target.isFile && (size <= 0L || target.length() == size)) {
+                if (
+                    target.isFile &&
+                        (size <= 0L || target.length() == size) &&
+                        (limitBytes <= 0L || target.length() <= limitBytes)
+                ) {
                     target.setLastModified(System.currentTimeMillis())
                     return@runCatching target
                 }

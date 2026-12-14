@@ -126,12 +126,14 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun ArtifactsScreen(conversationKey: String, onBack: () -> Unit) {
     val conversations = LocalConversations.current
     val conversation = conversations.liveConversations.firstOrNull { it.key == conversationKey }
-    CompositionLocalProvider(LocalBackend provides (conversation?.backend ?: Backends.LOCAL)) {
-        ArtifactsPage(
-            artifacts = conversation?.artifacts.orEmpty(),
-            read = { name -> conversation?.readArtifact(name) },
-            onBack = onBack,
-        )
+    androidx.compose.runtime.key(conversationKey) {
+        CompositionLocalProvider(LocalBackend provides (conversation?.backend ?: Backends.LOCAL)) {
+            ArtifactsPage(
+                artifacts = conversation?.artifacts.orEmpty(),
+                read = { name -> conversation?.readArtifact(name) },
+                onBack = onBack,
+            )
+        }
     }
 }
 
@@ -186,7 +188,9 @@ internal fun ArtifactsPage(
                                         backend = backend,
                                         path = doc.path,
                                         size = doc.size,
-                                        fallbackReadText = { read(doc.name)?.content },
+                                        fallbackReadText = {
+                                            read(doc.name)?.takeUnless { it.truncated }?.content
+                                        },
                                     ),
                                 )
                             FileOpenAction.Pdf ->
@@ -637,6 +641,8 @@ private sealed interface DocumentState {
 
     data class Failed(val message: String) : DocumentState
 
+    data class Binary(val size: Long) : DocumentState
+
     /** [lines] 是纯文字时按块切好的正文；Markdown 用 [content] 整篇交给渲染器。 */
     class Ready(
         val content: ArtifactContent,
@@ -672,6 +678,7 @@ private fun loadRemoteDocument(
             val reason = err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
             return DocumentState.Failed(Strings.filePreviewLoadFailed(reason))
         }
+    if (remote.isBinary) return DocumentState.Binary(remote.size)
     val resolvedKind =
         if (target.kind == ArtifactKind.MARKDOWN) ArtifactKind.MARKDOWN else ArtifactKind.TEXT
     val content =
@@ -732,6 +739,22 @@ internal fun ArtifactDocumentPage(
             value = DocumentState.Loading
             value = withContext(Dispatchers.IO) { loadRemoteDocument(hub, target) }
         }
+    val preview = LocalFilePreviewHost.current
+    val binary = state as? DocumentState.Binary
+    if (binary != null && preview != null) {
+        androidx.compose.runtime.LaunchedEffect(target, binary) {
+            onBack()
+            preview.promptDownload(
+                target.backend,
+                target.path,
+                target.title,
+                binary.size,
+                target.mime,
+                false,
+            )
+        }
+        return
+    }
     val defaultMime =
         target.mime.ifBlank {
             if (target.kind == ArtifactKind.MARKDOWN) "text/markdown" else "text/plain"
@@ -755,7 +778,11 @@ private fun ArtifactDocumentPageContent(
     onRetry: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val exporter = rememberOptionalFileExporter()
+    val backend = LocalBackend.current
+    val exporter =
+        rememberOptionalFileExporter()?.takeUnless {
+            docPath.isEmpty() && (state as? DocumentState.Ready)?.content?.truncated == true
+        }
     val filePreview = LocalFilePreviewHost.current
     val ready = state as? DocumentState.Ready
     val wrapLines = LocalWrapLines.current
@@ -809,35 +836,40 @@ private fun ArtifactDocumentPageContent(
                 onToggleWrap = { setWrapLines(!wrapLines) },
                 onSaveLocal =
                     exporter?.let { exp ->
-                        { text -> exp.saveText(text, exportName, exportMime) }
+                        { text ->
+                            if (docPath.isNotEmpty())
+                                exp.saveRemoteFile(backend, docPath, exportName, exportMime)
+                            else
+                                exp.withDocumentFile(backend, docPath, exportName, text) {
+                                    exp.saveLocalFile(it, exportName, exportMime)
+                                }
+                        }
                     },
                 onOpenOther =
                     exporter?.let { exp ->
                         { text ->
-                            exp.openTextWithOtherApp(
-                                "$docPath:$title",
-                                text,
-                                exportName,
-                                exportMime,
-                            )
+                            exp.withDocumentFile(backend, docPath, exportName, text) {
+                                exp.openLocalWithOtherApp(it, exportMime)
+                            }
                         }
                     },
                 onShare =
                     exporter?.let { exp ->
                         { text ->
-                            exp.shareTextAsFile(
-                                "$docPath:$title",
-                                text,
-                                exportName,
-                                exportMime,
-                                title,
-                            )
+                            exp.withDocumentFile(backend, docPath, exportName, text) {
+                                exp.shareLocalFile(it, exportMime, title)
+                            }
                         }
                     },
             )
         },
     ) { scope ->
         when (state) {
+            is DocumentState.Binary ->
+                PageMessage(
+                    message = Strings.chatArtifactLoadFailed(),
+                    modifier = Modifier.padding(scope.contentPadding),
+                )
             DocumentState.Loading ->
                 LoadingPlaceholder(Modifier.padding(scope.contentPadding), fill = true)
             is DocumentState.Failed ->
