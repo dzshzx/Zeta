@@ -428,6 +428,58 @@ class HubBridgeStateTest {
     }
 
     @Test
+    fun sameHostRemainsPendingUntilLastWriteCompletes() {
+        assertTrue(bridge.start())
+        drain()
+        val second = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger()
+        transport.onCall("device.setharness") {
+            if (calls.incrementAndGet() == 2) {
+                second.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+            }
+            buildJsonObject {}
+        }
+        try {
+            bridge.config.setDefaultHarness(Backends.LOCAL, Harnesses.CODEX)
+            bridge.config.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
+            assertTrue(second.await(5, TimeUnit.SECONDS))
+            assertTrue(bridge.config.hasPendingDefaultHarnessWrite(Backends.LOCAL))
+            assertFalse(bridge.config.hasPendingDefaultHarnessWrite("other"))
+        } finally {
+            release.countDown()
+        }
+        drain()
+        assertFalse(bridge.config.hasPendingDefaultHarnessWrite(Backends.LOCAL))
+    }
+
+    @Test
+    fun legacyCwdIsClearedOnlyAfterTheMatchingWriteSucceeds() {
+        assertTrue(bridge.start())
+        drain()
+        val settings = runtime.settings
+        assertTrue(settings.restore(mapOf("cwd" to "/workspace/legacy")))
+        transport.failCall("device.setcwd", "offline")
+        runtime.deviceSettings.migrateLegacyCwd()
+        drain()
+        assertEquals("/workspace/legacy", settings.legacyCwd())
+
+        transport.onCall("device.setcwd") { params ->
+            check(params["if_unset"].toString() == "true")
+            buildJsonObject {}
+        }
+        runtime.deviceSettings.migrateLegacyCwd()
+        bridge.flush()
+        assertTrue(settings.restore(mapOf("cwd" to "/workspace/new")))
+        drain()
+        assertEquals("/workspace/new", settings.legacyCwd())
+        runtime.deviceSettings.migrateLegacyCwd()
+        drain()
+        assertNull(settings.legacyCwd())
+    }
+
+    @Test
     fun settingsSessionAndFocusControlShareSingleOrderedControlQueueWithoutBarrier() {
         transport.onCall("new") { buildJsonObject { put("conv_id", "c-fifo") } }
         transport.onCall("claudecfg.setlocal") {

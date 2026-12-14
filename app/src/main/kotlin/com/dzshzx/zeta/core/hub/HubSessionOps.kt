@@ -363,7 +363,12 @@ internal constructor(
             resyncOnError = true,
         )
 
-    fun setDeviceCwd(id: String, path: String, ifUnset: Boolean = false) =
+    fun setDeviceCwd(
+        id: String,
+        path: String,
+        ifUnset: Boolean = false,
+        onDone: (() -> Unit)? = null,
+    ) =
         submitRpc(
             "device.setcwd",
             buildJsonObject {
@@ -373,6 +378,7 @@ internal constructor(
             },
             notifyOnError = !ifUnset,
             resyncOnError = true,
+            onDone = onDone,
         )
 
     fun setDeviceCwdSync(id: String, path: String): Boolean {

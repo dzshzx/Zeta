@@ -203,13 +203,7 @@ class EnvController(
             resetLocalCwd = null
             deviceSettings.setDefaultCwd(Backends.LOCAL, pendingCwd)
         } else {
-            val legacyCwd = settings.legacyCwd()
-            if (legacyCwd != null) {
-                if (legacyCwd != settings.env?.home) {
-                    deviceSettings.setDefaultCwdIfUnset(Backends.LOCAL, legacyCwd)
-                }
-                settings.clearLegacyCwd()
-            }
+            deviceSettings.migrateLegacyCwd()
         }
         Harnesses.defaultFor(own.harnesses)?.let {
             deviceSettings.setDefaultHarnessIfUnset(Backends.LOCAL, it)
