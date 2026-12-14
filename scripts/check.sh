@@ -12,24 +12,9 @@
 # 装到手机和真机上的体验不在此列，见 docs/testing.md 与 docs/manual-checks.md。
 set -euo pipefail
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
-# 直接运行 scripts/check.sh 且本机装有跨仓动态排队器时，按整机实时余量统一准入；
-# 已持有存活租约（经 wt check 调度）或 CI 环境下直接直通，过期租约仍正常回落排队。
-if [[ ${_ZETA_CHECK_GATED:-0} != 1 && ${CI:-} != true && ${GITHUB_ACTIONS:-} != true ]] && command -v agent-hooks >/dev/null 2>&1; then
-  case ${AGENT_LOAD_GATE:-} in
-    0 | false | off | FALSE | OFF) ;;
-    *)
-      _lg_live=0
-      if [[ -n ${AGENT_LOAD_GATE_LEASE:-} && -f $AGENT_LOAD_GATE_LEASE ]] && command -v flock >/dev/null 2>&1; then
-        _lg_rc=0
-        flock -n -E 11 "$AGENT_LOAD_GATE_LEASE" true 2>/dev/null || _lg_rc=$?
-        [[ $_lg_rc -eq 11 ]] && _lg_live=1
-      fi
-      if [[ $_lg_live -eq 0 ]]; then
-        exec env _ZETA_CHECK_GATED=1 agent-hooks load-gate --kind check -- bash "$self" "$@"
-      fi
-      ;;
-  esac
-fi
+# shellcheck source=scripts/load-gate.sh
+source "${self%/*}/../scripts/load-gate.sh"
+zeta_load_gate check _ZETA_CHECK_GATED "$self" "$@"
 cd "$(dirname "$0")/.."
 
 STATICCHECK="honnef.co/go/tools/cmd/staticcheck@v0.8.2"
