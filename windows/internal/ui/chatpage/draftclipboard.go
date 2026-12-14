@@ -68,7 +68,10 @@ func replaceEntireDraft(d *richtext.Document, s string) bool {
 // 两端没选全的段落不带项目符号、标题或表格样式。恰好选到下一行行首时只复制换行。
 // 保留代码的行属性，让跨行选择的代码仍按纯代码复制。
 func draftSelection(all richtext.Text, start, end int) richtext.Text {
-	t := all.Slice(start, end)
+	t := all
+	if start != 0 || end != all.Len() {
+		t = all.Slice(start, end)
+	}
 	clearStyle := func(s *richtext.ParagraphStyle) {
 		if !s.CodeBlock {
 			*s = richtext.ParagraphStyle{}
