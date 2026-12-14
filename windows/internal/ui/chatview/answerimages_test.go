@@ -94,9 +94,17 @@ func TestViewerStepHonorsRemoteImageOptIn(t *testing.T) {
 	tt, w := viewerTester(ch, false, newFakeFiles(t))
 	images := []items.Image{{Kind: items.File, Path: "/local.png"}, {Kind: items.Remote, URL: "https://img.example.com/r.png"}}
 	w.v = NewViewer(ch, images, 0)
-	settleImages(ch, tt)
+	waitForFile := func(im items.Image) {
+		t.Helper()
+		settleImages(ch, tt)
+		waitFor(t, tt, func() bool {
+			d := w.v.outs[ch.scopedImageKey(im)]
+			return d != nil && d.ready() != ""
+		})
+	}
+	waitForFile(images[0])
 	if len(asked) != 1 || <-asked != "/local.png" {
-		t.Fatal("没有显示首张本地图")
+		t.Fatalf("首张本地图应只取一次，实际请求队列中有 %d 项", len(asked))
 	}
 	w.v.step(1)
 	settleImages(ch, tt)
@@ -104,7 +112,7 @@ func TestViewerStepHonorsRemoteImageOptIn(t *testing.T) {
 		t.Fatal("翻页时没有等待点击就加载网络图片")
 	}
 	uitest.Click(t, tt, "加载图片 · img.example.com")
-	settleImages(ch, tt)
+	waitForFile(images[1])
 	if len(asked) != 1 || <-asked != images[1].URL {
 		t.Fatal("点击后未加载网络图片")
 	}

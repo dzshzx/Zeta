@@ -166,10 +166,6 @@ func (v *Viewer) View(c *ui.Context) bool {
 	s.key = v.from.scopedImageKey(s.im)
 	if !v.from.waitsForTap(s.im) {
 		s.src, s.svg, s.bmp, s.complexSVG, s.svgData, s.done, s.err = v.from.viewerImage(c, s.im)
-		if !s.done && v.from.Files != nil {
-			// 保留看大图时取到的原始数据，导出和拖动不必再次获取。
-			v.from.keepImage(s.im)
-		}
 		s.mime = v.from.exportable(s.key)
 	}
 	fit, at := v.place(c, s.src)

@@ -29,8 +29,8 @@ type imageEntry struct {
 	err     error
 	done    bool
 	waiters []func()
-	// keep：看大图在它载入时正显示着它（imageCache.keep），取到的原始数据交给 keepLoaded。
-	keep bool
+	// keep 是查看器请求保留原图时使用的文件服务，完成时释放。
+	keep ImageFiles
 }
 
 func (e *imageEntry) result() (*ui.Bitmap, bool, error) {
@@ -128,31 +128,37 @@ type imageCache struct {
 	pending sync.WaitGroup // 还在载入的；测试等它们做完
 }
 
-func (ch *Chat) ensureImage(c *ui.Context, im items.Image) *imageEntry {
+func (ch *Chat) ensureImage(c *ui.Context, im items.Image, keep ImageFiles) *imageEntry {
 	ic, key := &ch.images, ch.scopedImageKey(im)
-	e, ok := ic.entries[key]
-	if ok {
-		return e
-	}
-	if ic.entries == nil {
-		ic.entries = map[string]*imageEntry{}
-	}
+	e, hit := ic.entries[key]
 	var storeItem *imageStoreItem
-	if ch.Images != nil {
-		var hit bool
-		e, storeItem, hit = ch.Images.acquire(key)
-		ic.entries[key] = e
-		if hit {
-			e.addNotify(c.Services().Invalidate)
-			return e
+	if !hit {
+		if ic.entries == nil {
+			ic.entries = map[string]*imageEntry{}
 		}
-	} else {
-		e = &imageEntry{}
+		if ch.Images != nil {
+			e, storeItem, hit = ch.Images.acquire(key)
+			if hit {
+				e.addNotify(c.Services().Invalidate)
+			}
+		} else {
+			e = &imageEntry{}
+		}
 		ic.entries[key] = e
+	}
+	// 新请求先登记再启动。列表已在加载时，与发布加载结果共用同一把锁。
+	if keep != nil {
+		e.mu.Lock()
+		if !e.done {
+			e.keep = keep
+		}
+		e.mu.Unlock()
+	}
+	if hit {
+		return e
 	}
 	services, fetch := c.Services(), ch.fetcher(im)
 	ic.pending.Add(1)
-	files := ch.Files
 	store := ch.Images
 	go func() {
 		defer ic.pending.Done()
@@ -197,12 +203,12 @@ func (ch *Chat) ensureImage(c *ui.Context, im items.Image) *imageEntry {
 			}
 		}
 		e.mu.Lock()
-		keep := e.keep
-		e.mu.Unlock()
-		if keep && mime != "" && files != nil {
+		if files := e.keep; mime != "" && files != nil {
+			e.mu.Unlock()
 			keepLoaded(files, key, im, data, mime)
+			e.mu.Lock()
 		}
-		e.mu.Lock()
+		e.keep = nil
 		e.bmp, e.svg, e.src, e.complexSVG, e.svgData = bmp, svg, src, complexSVG, svgData
 		e.mime, e.err, e.done = mime, err, true
 		waiters := e.waiters
@@ -220,28 +226,15 @@ func (ch *Chat) ensureImage(c *ui.Context, im items.Image) *imageEntry {
 }
 
 func (ch *Chat) imageSource(c *ui.Context, im items.Image) (src ui.ImageSource, complexSVG, done bool, err error) {
-	return ch.ensureImage(c, im).source()
+	return ch.ensureImage(c, im, nil).source()
 }
 
 func (ch *Chat) viewerImage(c *ui.Context, im items.Image) (src ui.ImageSource, svg *ui.SVG, bmp *ui.Bitmap, complexSVG bool, svgData []byte, done bool, err error) {
-	return ch.ensureImage(c, im).viewerState()
-}
-
-func (ch *Chat) keepImage(im items.Image) {
-	ch.images.keep(ch.scopedImageKey(im))
+	return ch.ensureImage(c, im, ch.Files).viewerState()
 }
 
 func (ch *Chat) exportableImage(im items.Image) string {
 	return ch.exportable(ch.scopedImageKey(im))
-}
-
-// keep 标记缓存键为 key、还在载入的图：载入时取到的原始数据交给 keepLoaded。已经载入了的不用标（数据没留着）。在界面线程上调。
-func (ic *imageCache) keep(key string) {
-	if e := ic.entries[key]; e != nil {
-		e.mu.Lock()
-		e.keep = !e.done
-		e.mu.Unlock()
-	}
 }
 
 // ImageBytes 是一张图的原始数据（阻塞，在后台调用）：实时收到的带着 base64 时就地解开，只带了 key 的经 loadInline 取；
