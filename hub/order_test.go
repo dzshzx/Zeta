@@ -725,24 +725,29 @@ func TestCrossGroupMoveCommitsBeforeLaterDrag(t *testing.T) {
 	}
 }
 
-func TestRejectedPinReleasesLaterRankWrite(t *testing.T) {
-	h, d, id := manualHub(t, []float64{100, 70, 10}, "s0", "s1")
+func TestRejectedPinCancelsDependentRanks(t *testing.T) {
+	h, d, id := manualHub(t, []float64{100, 70, 10, 50}, "s0", "s1")
 	var bg []func()
 	h.run = func(f func()) { bg = append(bg, f) }
 	h.Move(find(h, "s2"), sessionPtr(id, "s0"), true, true, nil)
 	h.Move(find(h, "s2"), sessionPtr(id, "s0"), true, false, nil)
+	h.Move(find(h, "s2"), sessionPtr(id, "s1"), true, true, nil)
 	if len(bg) != 1 {
 		t.Fatalf("等待置顶时启动了 %d 个请求", len(bg))
 	}
 	d.FailMethod("sessions.pin", hubtest.Refuse("置顶失败", "denied"))
-	bg[0]()
-	if len(bg) != 2 {
-		t.Fatal("首个手势失败后没有释放下一次排序")
+	for i := 0; i < len(bg); i++ {
+		bg[i]()
 	}
-	d.FailMethod("sessions.order", errors.New("排序失败"))
-	bg[1]()
+	if got := orders(t, d); len(got) != 0 {
+		t.Fatalf("置顶失败仍写入了置顶组的位置：%v", got)
+	}
 	if got := find(h, "s2"); got.Pinned || got.Rank != 10 || len(h.pendingRanks) != 0 {
-		t.Fatalf("两次都失败后应恢复初始位置 %+v", got)
+		t.Fatalf("应恢复普通组的初始位置 %+v", got)
+	}
+	h.run = func(f func()) { f() }
+	if !h.Move(find(h, "s2"), sessionPtr(id, "s3"), false, false, nil) || orders(t, d)["s2"] != 50.5 {
+		t.Fatal("回滚影响了后续普通组中的拖动")
 	}
 }
 

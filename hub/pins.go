@@ -57,14 +57,7 @@ func (h *Hub) TogglePin(s hostlink.Session, failed func(error)) {
 	if !s.Archived || nextPinned {
 		batch = h.applyRankChanges(h.entryRankChanges(s, nextPinned))
 	}
-	h.setPinned(s, nextPinned, true, func() {
-		batch.commit(h, failed)
-	}, func(err error) {
-		batch.revert(h)
-		if failed != nil {
-			failed(err)
-		}
-	})
+	batch.setPinned(h, s, nextPinned, true, failed)
 }
 
 func (h *Hub) setPinned(s hostlink.Session, pinned, allowUnarchive bool, onSuccess func(), onFail func(error)) {
