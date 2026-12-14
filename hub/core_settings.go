@@ -13,6 +13,8 @@ import (
 
 type coreSettingsState struct {
 	snap          sessionproto.CoreSettings
+	nextVersion   uint64
+	version       uint64
 	ready         bool
 	migrated      bool
 	legacyCleared bool
@@ -29,6 +31,58 @@ func (h *Hub) coreState(id string) *coreSettingsState {
 	return st
 }
 
+// CoreSettingsBinding 将异步请求绑定到当前连接目标，避免主机改址后旧回包写入新目标。
+type CoreSettingsBinding struct {
+	h     *Hub
+	id    string
+	state *coreSettingsState
+}
+
+func (s *coreSettingsState) reserveVersion() uint64 {
+	s.nextVersion++
+	return s.nextVersion
+}
+
+func (h *Hub) BindCoreSettings(id string) CoreSettingsBinding {
+	return CoreSettingsBinding{h: h, id: id, state: h.coreState(id)}
+}
+
+func (b CoreSettingsBinding) Current() (sessionproto.CoreSettings, bool) {
+	if b.h == nil || b.h.coreSettings[b.id] != b.state {
+		return sessionproto.CoreSettings{}, false
+	}
+	return b.h.CoreSettings(b.id)
+}
+
+// FinishSettingsRead 在主线程合并读取结果。连接目标已换时返回 false。
+type FinishSettingsRead func(sessionproto.CoreSettings) (sessionproto.CoreSettings, bool)
+
+// BeginRead 按发起顺序给读取编号。期间收到的设置推送、写入回执或后发读取优先。
+func (b CoreSettingsBinding) BeginRead() FinishSettingsRead {
+	if b.h == nil {
+		return func(s sessionproto.CoreSettings) (sessionproto.CoreSettings, bool) { return s, true }
+	}
+	version := b.state.reserveVersion()
+	return func(s sessionproto.CoreSettings) (sessionproto.CoreSettings, bool) {
+		if b.h.coreSettings[b.id] == b.state && b.state.version < version {
+			b.h.applyCoreSettings(b.state, s, version)
+			b.h.migrateLegacyCoreSettings(b.id)
+		}
+		return b.Current()
+	}
+}
+
+func (b CoreSettingsBinding) Written(s sessionproto.CoreSettings) bool {
+	if b.h == nil {
+		return true
+	}
+	if b.h.coreSettings[b.id] != b.state {
+		return false
+	}
+	b.h.ReceiveCoreSettings(b.id, s)
+	return true
+}
+
 // ReceiveCoreSettings 应用从目标主机核心读回、写入返回或实时推送的最新核心设置，并在本地仍有未迁移旧键时以 if_unset 异步补迁。主线程调用。
 func (h *Hub) ReceiveCoreSettings(id string, snap sessionproto.CoreSettings) {
 	h.ApplyCoreSettings(id, snap)
@@ -37,10 +91,15 @@ func (h *Hub) ReceiveCoreSettings(id string, snap sessionproto.CoreSettings) {
 
 // ApplyCoreSettings 将从目标主机核心读回或写入返回的主机级设置更新到中枢缓存；内容变化时推进 Devices 版本号。主线程调用。
 func (h *Hub) ApplyCoreSettings(id string, snap sessionproto.CoreSettings) {
-	snap.DefaultHarness = sessionproto.NormalizeHarness(snap.DefaultHarness)
 	st := h.coreState(id)
+	h.applyCoreSettings(st, snap, st.reserveVersion())
+}
+
+func (h *Hub) applyCoreSettings(st *coreSettingsState, snap sessionproto.CoreSettings, version uint64) {
+	snap.DefaultHarness = sessionproto.NormalizeHarness(snap.DefaultHarness)
 	changed := !st.ready || st.snap != snap
 	st.snap = snap
+	st.version = version
 	st.ready = true
 	if changed {
 		h.revs.Devices++
@@ -210,18 +269,22 @@ func (h *Hub) migrateLegacyCoreSettings(id string) {
 	}
 	core := h.sessionsCall(id)
 	patch := legacy.Patch()
+	version := st.version
 	h.background(sessionsTimeout, func(ctx context.Context) func() {
 		snap, err := core.SetSettings(ctx, patch)
 		return func() {
+			if h.coreSettings[id] != st {
+				return
+			}
 			if err != nil {
-				if cur := h.coreSettings[id]; cur != nil {
-					cur.migrated = false
-				}
+				st.migrated = false
 				log.Printf("zeta: 主机设置没迁到「%s」：%v", h.Name(id), err)
 				return
 			}
 			h.ClearLegacyHostSettings(id)
-			h.ApplyCoreSettings(id, snap)
+			if st.version == version {
+				h.ApplyCoreSettings(id, snap)
+			}
 		}
 	})
 }

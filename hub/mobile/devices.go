@@ -471,12 +471,15 @@ func (c *Core) writeCoreSettings(id string, patch sessionproto.CoreSettingsPatch
 		return sessionproto.CoreSettings{}, err
 	}
 	c.Do(func() {
-		c.hub.ReceiveCoreSettings(id, snap)
+		if !r.Settings.Written(snap) {
+			err = locales.Err(locales.MobileDeviceGone)
+			return
+		}
 		if after != nil {
 			after()
 		}
 	})
-	return snap, nil
+	return snap, err
 }
 
 func (c *Core) prefs() Prefs {

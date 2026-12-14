@@ -323,21 +323,18 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 		a.closeDeviceTool()
 		return
 	}
-	getSettings := func() (sessionproto.CoreSettings, bool) { return a.hub.CoreSettings(x.ID) }
-	onSettings := func(cs sessionproto.CoreSettings) { a.hub.ReceiveCoreSettings(x.ID, cs) }
-	a.edit.host = claudecfg.NewHost(r.Core, a.run, a.post).BindSettings(getSettings, onSettings)
+	a.edit.host = claudecfg.NewHost(r.Core, a.run, a.post).BindSettings(r.Settings)
 	makeCfg := func(tool string) *claudecfg.Page {
 		return claudecfg.New(claudecfg.Options{
-			Core:           r.CoreFor(tool),
-			Harness:        tool,
-			Describe:       func(name string) sessionproto.HarnessInfo { return chatpage.Harness(a.hub, x.ID, name) },
-			Cwd:            x.DefaultCwd,
-			Run:            a.run,
-			Post:           a.post,
-			CoreSettings:   getSettings,
-			OnCoreSettings: onSettings,
-			WrapLines:      a.hub.Settings().WrapLines,
-			SetWrapLines:   a.setWrapLines,
+			Core:         r.CoreFor(tool),
+			Harness:      tool,
+			Describe:     func(name string) sessionproto.HarnessInfo { return chatpage.Harness(a.hub, x.ID, name) },
+			Cwd:          x.DefaultCwd,
+			Run:          a.run,
+			Post:         a.post,
+			Settings:     r.Settings,
+			WrapLines:    a.hub.Settings().WrapLines,
+			SetWrapLines: a.setWrapLines,
 			OnDefaultModel: func(model string) {
 				a.hub.SetDefaultModel(x.ID, tool, r, model)
 			},

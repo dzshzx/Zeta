@@ -10,6 +10,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -20,15 +21,12 @@ import (
 
 // Options 是嵌进来时要给的。
 type Options struct {
-	Core    *coreapi.Client // 这台设备的核心：配置（config.*）、主机设置（system.*）、CLI 版本（system.cli*）
-	Harness string          // 配的是哪种工具（协议里的工具名），空是默认工具
-	Cwd     string          // 这台设备的默认工作目录（记忆的默认项目、MCP 的本地配置按它找），空是那边的家目录
-	Run     func(func())    // 在后台跑
-	Post    func(func())    // 交回主线程跑（窗口的 Update）
-	// CoreSettings 实时读取中枢缓存的这台主机核心设置（可为 nil，此时退回本页读回的快照）。
-	CoreSettings func() (sessionproto.CoreSettings, bool)
-	// OnCoreSettings 在本页成功读回或改写主机核心设置后通知外层同步缓存（可为 nil）。
-	OnCoreSettings func(sessionproto.CoreSettings)
+	Core     *coreapi.Client // 这台设备的核心：配置（config.*）、主机设置（system.*）、CLI 版本（system.cli*）
+	Harness  string          // 配的是哪种工具（协议里的工具名），空是默认工具
+	Cwd      string          // 这台设备的默认工作目录（记忆的默认项目、MCP 的本地配置按它找），空是那边的家目录
+	Run      func(func())    // 在后台跑
+	Post     func(func())    // 交回主线程跑（窗口的 Update）
+	Settings hub.CoreSettingsBinding
 	// OpenZip 让用户选一个 Skill 的 ZIP，返回文件名和内容；取消时 name 为空。nil 时用系统的文件对话框。
 	OpenZip        func() (name string, data []byte, err error)
 	OnDefaultModel func(string) // 成功保存默认模型后通知聊天菜单；可以为 nil
@@ -244,6 +242,7 @@ func (p *Page) Load() {
 // RefreshDefaults 重读生效的远端默认值与核心主机设置；较早的读取或写入回包不能覆盖它。
 func (p *Page) RefreshDefaults() {
 	p.defaults, p.defaultsErr = nil, ""
+	finishRead := p.opts.Settings.BeginRead()
 	p.defaultsSlot.GoTimeout(timeout, func(ctx context.Context) func() {
 		dd, err := cfg.ReadDefaults(ctx, p.opts.Core, p.opts.Cwd)
 		return func() {
@@ -251,22 +250,19 @@ func (p *Page) RefreshDefaults() {
 				p.defaultsErr = err.Error()
 				return
 			}
-			d := dd.Defaults
-			cs := dd.CoreSettings
-			p.defaults = &d
-			p.coreSettings = &cs
-			if p.opts.OnCoreSettings != nil {
-				p.opts.OnCoreSettings(cs)
+			cs, valid := finishRead(dd.CoreSettings)
+			if !valid {
+				return
 			}
+			p.defaults = &dd.Defaults
+			p.coreSettings = &cs
 		}
 	})
 }
 
 func (p *Page) currentCoreSettings() (sessionproto.CoreSettings, bool) {
-	if p.opts.CoreSettings != nil {
-		if cs, ok := p.opts.CoreSettings(); ok {
-			return cs, true
-		}
+	if cs, ok := p.opts.Settings.Current(); ok {
+		return cs, true
 	}
 	if p.coreSettings != nil {
 		return *p.coreSettings, true
@@ -287,10 +283,8 @@ func (p *Page) updateCoreSettings(patch sessionproto.CoreSettingsPatch) {
 				p.failed(locales.ClaudecfgChangeFailed(), err)
 				return
 			}
-			cs := snap
-			p.coreSettings = &cs
-			if p.opts.OnCoreSettings != nil {
-				p.opts.OnCoreSettings(cs)
+			if p.opts.Settings.Written(snap) {
+				p.coreSettings = &snap
 			}
 		}
 	})
