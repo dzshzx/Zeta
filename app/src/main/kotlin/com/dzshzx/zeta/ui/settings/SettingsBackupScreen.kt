@@ -552,7 +552,9 @@ private val HUB_STEPS =
         ) { _, bridge, writes ->
             restoreHubPrefs(bridge, writes)
         },
-        HubStep(SettingsBackupCore.LOCAL_CORE_CLAUDE_KEYS) { _, bridge, writes ->
+        // 自动压缩开关写入 CLI 配置。核心设置失败时也要保留已写成的开关。
+        HubStep(setOf("autoCompact")) { _, bridge, writes -> restoreHubClaude(bridge, writes) },
+        HubStep(SettingsBackupCore.LOCAL_CORE_CLAUDE_KEYS - "autoCompact") { _, bridge, writes ->
             restoreHubClaude(bridge, writes)
         },
         HubStep(setOf("defaultHarness")) { _, bridge, writes ->

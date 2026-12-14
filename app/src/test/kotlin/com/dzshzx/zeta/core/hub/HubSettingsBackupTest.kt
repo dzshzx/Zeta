@@ -480,6 +480,36 @@ class HubSettingsBackupTest {
     }
 
     @Test
+    fun coreFailureDoesNotHideImportedAutoCompact() {
+        var autoCompact = true
+        val transport =
+            InMemoryHubTransport()
+                .onCall("claudecfg.setlocal") { params ->
+                    params["autoCompact"]?.jsonPrimitive?.booleanOrNull?.let { autoCompact = it }
+                    if (params["autoTitle"]?.jsonPrimitive?.booleanOrNull != null) {
+                        throw HubException("core write failed")
+                    }
+                    buildJsonObject {
+                        put("autoCompact", autoCompact)
+                        put("autoTitle", true)
+                    }
+                }
+                .also(transports::add)
+        val bridge = HubBridge { transport }.also(bridges::add)
+        val saved =
+            writeBackup(
+                app,
+                Settings.of(app),
+                SavedPromptStore { bridge },
+                bridge,
+                mapOf("autoCompact" to false, "autoTitle" to false, "autoCompactPercent" to 70),
+            )
+        assertEquals(BackupWrite.HubFailed, saved.status)
+        assertFalse(autoCompact)
+        assertEquals(mapOf("autoCompact" to false), saved.hubWritten)
+    }
+
+    @Test
     fun failedPromptReplaceFailsImport() {
         var failReplace = true
         val transport =
