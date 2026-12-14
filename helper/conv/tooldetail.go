@@ -74,7 +74,7 @@ func (c *Conversation) toolDetailText(stepID, subagentID, promptID, lang string)
 	if subagentID != "" {
 		return c.subagentToolDetail(subagentID, stepID, lang)
 	}
-	s, ok := findWorkToolStep(c.r.Items, stepID)
+	s, ok := findWorkToolStep(c.r.Items, "", stepID)
 	if !ok {
 		return toolDetail{}, errNoToolStep
 	}
@@ -109,7 +109,7 @@ func (c *Conversation) subagentToolDetail(subagentID, stepID, lang string) (tool
 	if l == nil {
 		return toolDetail{}, errNoToolStep
 	}
-	if s, ok := findSubagentWorkToolStep(l.t.items(l.running), l.t.agentID, stepID); ok {
+	if s, ok := findWorkToolStep(l.t.items(l.running), l.t.agentID, stepID); ok {
 		return c.stepToolDetail(s, lang), nil
 	}
 	if name, input, ok := l.t.findToolStep(stepID); ok {
@@ -118,34 +118,25 @@ func (c *Conversation) subagentToolDetail(subagentID, stepID, lang string) (tool
 	return toolDetail{}, errNoToolStep
 }
 
-func findSubagentWorkToolStep(list []*transcript.Item, agentID, stepID string) (*transcript.Step, bool) {
-	if s, ok := findWorkToolStep(list, stepID); ok {
-		return s, true
-	}
-	wantNorm := stripAgentToolPrefix(agentID, stepID)
+// 精确匹配优先。子代理的记录可能带有代理前缀，找不到原 ID 时取最新的同名步骤。
+func findWorkToolStep(list []*transcript.Item, agentID, stepID string) (*transcript.Step, bool) {
+	var fallback *transcript.Step
+	want := stripAgentToolPrefix(agentID, stepID)
 	for _, it := range slices.Backward(list) {
 		if it.Kind != transcript.KindWork {
 			continue
 		}
 		for _, s := range slices.Backward(it.Steps) {
-			if s.Kind == transcript.StepTool && stripAgentToolPrefix(agentID, s.ID) == wantNorm {
+			if s.Kind != transcript.StepTool {
+				continue
+			}
+			if s.ID == stepID {
 				return s, true
+			}
+			if agentID != "" && fallback == nil && stripAgentToolPrefix(agentID, s.ID) == want {
+				fallback = s
 			}
 		}
 	}
-	return nil, false
-}
-
-func findWorkToolStep(list []*transcript.Item, stepID string) (*transcript.Step, bool) {
-	for _, it := range slices.Backward(list) {
-		if it.Kind != transcript.KindWork {
-			continue
-		}
-		for _, s := range slices.Backward(it.Steps) {
-			if s.Kind == transcript.StepTool && s.ID == stepID {
-				return s, true
-			}
-		}
-	}
-	return nil, false
+	return fallback, fallback != nil
 }

@@ -10,7 +10,26 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
+
+func TestSyncPartialProjectionMatchesFullCursor(t *testing.T) {
+	opts := Options{ImageRefs: true, LeanSteps: true}
+	raw := []*transcript.Item{
+		{Kind: transcript.KindAnswer, ID: "before", Text: "前"},
+		{Kind: transcript.KindUser, ID: "change", Images: []transcript.Image{{Key: "k", Data: "YWJj"}}},
+		{Kind: transcript.KindAnswer, ID: "after", Text: "后"},
+	}
+	c := Conversation{r: &transcript.Reducer{Items: raw}}
+	partial := itemsMsgFor(opts, &itemsMsg{At: 1, Remove: 1, Items: raw[1:2]})
+	c.attachSyncCursor(opts, partial)
+	c.itemHashes = nil
+	full := &itemsMsg{Full: true, Items: itemsFor(opts, raw)}
+	c.attachSyncCursor(opts, full)
+	if partial.Epoch != full.Epoch || partial.Digest != full.Digest || partial.PrevDigest != full.PrevDigest {
+		t.Fatal("局部替换与全量快照的游标不一致")
+	}
+}
 
 func TestPrefixDigestsMatchFullHash(t *testing.T) {
 	hashes := [][16]byte{{1}, {2}, {3}, {4}, {5}}

@@ -365,6 +365,22 @@ func TestLeanPromptsAndConvToolDetailRPC(t *testing.T) {
 	}
 }
 
+func TestToolStepPrefersExactIDThenLatestAlias(t *testing.T) {
+	exact := &transcript.Step{Kind: transcript.StepTool, ID: "a:tool"}
+	alias := &transcript.Step{Kind: transcript.StepTool, ID: "tool"}
+	list := []*transcript.Item{{Kind: transcript.KindWork, Steps: []*transcript.Step{exact, {Kind: transcript.StepTool, ID: "tool"}, alias}}}
+	if got, ok := findWorkToolStep(list, "a", "a:tool"); !ok || got != exact {
+		t.Fatal("后面的同名步骤遮住了精确匹配")
+	}
+	list[0].Steps = list[0].Steps[1:]
+	if got, ok := findWorkToolStep(list, "a", "a:tool"); !ok || got != alias {
+		t.Fatal("没有回退到最近的无前缀步骤")
+	}
+	if _, ok := findWorkToolStep(list, "", "a:tool"); ok {
+		t.Fatal("主对话只应精确匹配")
+	}
+}
+
 func TestToolDetailIncludesStrippedResultAndDeferredDiff(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{
