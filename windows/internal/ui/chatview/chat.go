@@ -366,7 +366,7 @@ func (ch *Chat) View(c *ui.Context) ui.Element {
 			c.Invalidate()
 		}
 		col := ch.column(c)
-		ch.observeRow(c, row, col.Bounds())
+		ch.observeRow(c, row, col)
 		col.Children(func() { ch.row(c, row, rows) })
 	})
 	list.Children(func() {

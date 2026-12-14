@@ -67,11 +67,7 @@ func (ch *Chat) userBubble(c *ui.Context, it items.Item, row int) {
 				}
 				widget.TextButton(c, label).AlignSelf(ui.Start).Margin(4, 0, 0, -10).Expanded(*expanded).KeepFocus().OnClick(func() {
 					*expanded = !*expanded
-					if *expanded {
-						ch.list.ScrollTo(row, ui.Start)
-					} else {
-						ch.list.HoldPlace()
-					}
+					ch.ScrollToRow(row)
 				})
 			}
 		})
