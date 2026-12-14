@@ -539,7 +539,7 @@ func (h *Hub) detachForegroundForBackground(e *convEntry) {
 		h.reopenEntry(e)
 		return
 	}
-	if e.status == convReady && e.conv != nil && (e.conv.State().LoadingHistory || h.silent.Load() || e.conv.OpenedSilent()) && e.conv.ClaimSlotDetach() {
+	if e.status == convReady && e.conv != nil && e.conv.ClaimSlotDetach() {
 		conv := e.conv
 		h.run(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)

@@ -319,7 +319,11 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 		return nil, nil
 	},
 	"conv.detach_slot": func(c *Conversation, client int, _ request) (any, error) {
-		if cur := c.cursors[client]; cur != nil && cur.slot != "" {
+		if cur := c.cursors[client]; cur != nil {
+			// 核心入队后就会清除槽位。客户端尚未收到的旧帧仍可能被取消。
+			if cur.slot == "" {
+				cur.needFullItems = true
+			}
 			cur.slot = ""
 			cur.fence = 0
 			cur.dirty = true
