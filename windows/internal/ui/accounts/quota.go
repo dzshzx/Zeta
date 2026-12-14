@@ -1,6 +1,9 @@
 package accounts
 
 import (
+	"reflect"
+	"time"
+
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	acct "github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -8,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"reflect"
 )
 
 // QuotaDetails 是额度的明细：标题和套餐、各个窗口、多久以前的数、刷新。聊天页的用量弹出框里用；不是订阅账号
@@ -27,13 +29,18 @@ func watchQuota(q *acct.Quota, draw func()) {
 		minute                           int64
 	}
 	c := ui.Current()
+	tick := ui.NewSignal(int64(0))
 	model := ui.NewMemoFunc(viewstate.Bind(func() status {
+		tick.Get()
 		now := c.Now()
 		snapshot, loaded := q.Snapshot()
 		return status{snapshot, loaded, q.Shown(), q.LoginEnded(), q.Refreshing(), q.Footnote(now), q.ResetCredit(), now.Unix() / 60}
 	}), func(a, b status) bool { return reflect.DeepEqual(a, b) })
 	ui.Dynamic(func() {
-		model.Get()
+		st := model.Get()
+		if st.loaded && st.shown && !st.ended {
+			ui.OnCleanup(c.After(time.Minute, func() { tick.Set(c.Now().Unix()) }))
+		}
 		draw()
 	})
 }

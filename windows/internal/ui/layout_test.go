@@ -108,17 +108,28 @@ func TestSidebarCollapses(t *testing.T) {
 	f.see(t, "修登录页")
 }
 
-func TestSidebarWidthIsSaved(t *testing.T) {
+func TestSidebarDragUpdatesChatAndSavesWidth(t *testing.T) {
 	f := newChatFixture(t)
 	f.app.SaveLayout() // 没拖过：不写
 	if _, ok := f.hub.Settings().Store().Int("desktopSidebarWidth"); ok {
 		t.Fatal("没拖过也存了宽度")
 	}
-	f.app.layout.width, f.app.layout.dirty = 333, true
+	f.tt.Resize(1100, 800)
+	f.click(t, "修登录页")
+	f.push(`"todos":[{"key":"todo","content":"修表单校验","status":"in_progress"}]`)
+	f.see(t, "任务进度")
+	// 拖宽侧栏后聊天页放不下详情，应在拖动中收起，不等下一条消息。
+	from := ui.Point{X: f.app.layout.width.Peek() + 0.5, Y: 350}
+	to := ui.Point{X: 440.5, Y: from.Y}
+	f.tt.Press(from, 0)
+	f.tt.MoveTo(to)
+	f.tt.Frame()
+	f.notSee(t, "任务进度")
+	f.tt.Release(to)
 	f.app.SaveLayout()
 	f.app.loadLayout()
-	if f.app.layout.width != 333 {
-		t.Fatalf("存过以后读回 %v", f.app.layout.width)
+	if got := f.app.layout.width.Peek(); got != 440 {
+		t.Fatalf("存过以后读回 %v", got)
 	}
 }
 

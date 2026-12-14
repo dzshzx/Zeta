@@ -400,6 +400,11 @@ func TestMemoryDocumentPreview(t *testing.T) {
 	if f.hasEditor() {
 		t.Fatal("切回预览后不该有输入框")
 	}
+	f.press("放弃")
+	f.see("规矩", "回答用中文")
+	if f.tt.HasText("改完说一声") {
+		t.Fatal("预览仍在显示已放弃的草稿")
+	}
 }
 
 func TestMemoryDocumentCopyAndWrap(t *testing.T) {
@@ -442,7 +447,10 @@ func TestMemoryDocumentEmptyStartsEditing(t *testing.T) {
 	if !f.hasEditor() {
 		t.Fatal("空文件要直接编辑")
 	}
+	f.typeInto("CLAUDE.md", "临时草稿")
 	f.press("预览")
+	f.see("临时草稿")
+	f.press("放弃")
 	f.see("暂无内容")
 	f.press("暂无内容，点击编辑")
 	if !f.hasEditor() {

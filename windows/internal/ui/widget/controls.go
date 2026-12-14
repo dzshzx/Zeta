@@ -355,8 +355,21 @@ func Pill(trigger ui.Element, icon *ui.SVG, label string) {
 
 // Switch 是开关：40×20 的轨道（Windows 开关的大小），14 的白色滑块离边 3；开着蓝色，关着灰色。
 func Switch(on *bool) ui.Element {
-	k := Of()
 	value := modelSignal(on)
+	return switchControl(value).OnChange(storeValue(value, on))
+}
+
+// SettingSwitch 提交切换请求，遇到等待确认或保存失败时仍显示实际值。
+func SettingSwitch(read func() bool, set func(bool)) ui.Element {
+	value := watchedSignal(read)
+	return switchControl(value).OnChange(viewstate.Action(func() {
+		set(value.Peek())
+		value.Set(read())
+	}))
+}
+
+func switchControl(value *ui.Signal[bool]) ui.Element {
+	k := Of()
 	sw := ui.SwitchBase(value)
 	sw.Style(s.Width(40), s.Height(20), s.Radius(10), s.NoShrink(true), s.Dynamic(func() s.Attr {
 		if value.Get() {
@@ -379,13 +392,17 @@ func Switch(on *bool) ui.Element {
 		ControlShadow(ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Left(3), ui.LivePose(ui.AnimatedPose{X: x}),
 			s.Width(14), s.Height(14), s.Radius(7), s.Background(k.OnPrimary)), k)
 	})
-	return sw.OnChange(storeValue(value, on))
+	return sw
 }
 
 // modelSignal 让原生控件读取表单字段，并跟随业务代码对该字段的修改。
 func modelSignal[T comparable](field *T) *ui.Signal[T] {
-	value := ui.NewSignal(*field)
-	ui.Watch(viewstate.Bind(func() T { return *field }), func(next, _ T) { value.Set(next) })
+	return watchedSignal(func() T { return *field })
+}
+
+func watchedSignal[T comparable](read func() T) *ui.Signal[T] {
+	value := ui.NewSignal(read())
+	ui.Watch(viewstate.Bind(read), func(next, _ T) { value.Set(next) })
 	return value
 }
 

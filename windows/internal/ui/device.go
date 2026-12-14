@@ -239,12 +239,13 @@ func (a *App) checkConnectionRow(l *widget.List, x sshlink.Host) {
 func (a *App) connectionSection(x sshlink.Host) {
 	k := widget.Of()
 	widget.Group(locales.DeviceConnection(), "", func(l *widget.List) {
-		on := !x.Off
 		summary := locales.DeviceConnectSummary()
 		if x.Off {
 			summary = locales.DeviceOffSummary()
 		}
-		l.SwitchRow("connect", locales.DeviceConnect(), summary, &on, false).OnChange(func() { a.connect(x, on) })
+		l.Row(widget.Row{Key: "connect", Title: locales.DeviceConnect(), Summary: summary, End: func() {
+			widget.SettingSwitch(func() bool { return !a.hub.Off(x.ID) }, func(on bool) { a.connect(x, on) }).Label(locales.DeviceConnect())
+		}})
 		l.Row(widget.Row{Title: locales.DeviceCustomName(), Value: x.Name(), Arrow: true, OnClick: func() {
 			a.edit.name, a.edit.naming = x.CustomName, true
 		}})

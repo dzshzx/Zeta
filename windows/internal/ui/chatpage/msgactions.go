@@ -286,9 +286,9 @@ func (a *Page) editStrip(p *chatPane) {
 	if r == nil {
 		return
 	}
-	if !p.find.open && !r.submitting {
+	ui.Show(viewstate.Bind(func() bool { return !p.find.open && !r.submitting }), func() {
 		ui.Shortcut(0, ui.KeyEscape, viewstate.Action(p.cancelEdit))
-	}
+	})
 	k := widget.Of()
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(widget.DockRowHeight), s.Padding(0, stripEdgeX, 0, stripContentX), s.Gap(6), s.Align(s.Center)).Children(func() {
 		ui.Icon(widget.IconEdit).Style(s.Width(14), s.Height(14), s.TextColor(k.PrimaryText))
@@ -298,7 +298,7 @@ func (a *Page) editStrip(p *chatPane) {
 			hint = locales.MessageEditHintLater()
 		}
 		ui.Text(hint).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0), s.Margin(0, 0, 0, 2))
-		widget.FlatButtonTip(widget.IconClose, locales.MessageCancelEdit(), widget.FlatSM, widget.FlatIconSM, 4).Disabled(r.submitting).OnClick(viewstate.Action(p.cancelEdit))
+		widget.FlatButtonTip(widget.IconClose, locales.MessageCancelEdit(), widget.FlatSM, widget.FlatIconSM, 4).Disabled(viewstate.Bind(func() bool { return r.submitting })).OnClick(viewstate.Action(p.cancelEdit))
 	})
 }
 

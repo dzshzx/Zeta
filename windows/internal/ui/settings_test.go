@@ -19,6 +19,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/about"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/dzshzx/Zeta/windows/internal/update"
 	"github.com/egoist/mygo/ui"
@@ -454,6 +455,26 @@ func TestAutoLoadRemoteImagesSwitch(t *testing.T) {
 	f.press(t, "自动加载网络图片")
 	if !f.hub.Settings().AutoLoadRemoteImages() {
 		t.Fatal("开关没存上")
+	}
+}
+
+func TestTranslucentSwitchSavesBeforeRefresh(t *testing.T) {
+	f := newFixture(t)
+	f.click(t, "设置")
+	// 窗口在刷新时把半透明设置同步给毛玻璃，不能等下一次操作才生效。
+	var translucent bool
+	tester.Update(f.tt, func() {
+		viewstate.BeforeRefresh(func() {
+			f.app.syncModel()
+			translucent = f.hub.Settings().Translucent()
+		})
+	})
+	if !translucent {
+		t.Fatal("半透明默认应当开启")
+	}
+	f.press(t, locales.SettingsTranslucent())
+	if translucent {
+		t.Fatal("关闭半透明后，窗口刷新时仍读到旧值")
 	}
 }
 

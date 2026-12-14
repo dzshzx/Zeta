@@ -571,6 +571,14 @@ func TestViewerZoomShortcutsAndClamp(t *testing.T) {
 	if w.v.zoom.Peek().x > 500 || w.v.zoom.Peek().y > 500 {
 		t.Errorf("平移未被限制：(%v, %v)", w.v.zoom.Peek().x, w.v.zoom.Peek().y)
 	}
+	tt.Resize(460, 360)
+	tt.Frame()
+	room := photoRoom(ui.Size{Width: 460, Height: 360})
+	before := place(ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 300, 200))), room, w.v.zoom.Peek())
+	tt.Wheel(room.Center(), 10, 0, true, 0)
+	if got, want := w.v.zoom.Peek().x, before.pose.X-10; math.Abs(float64(got-want)) > 0.1 {
+		t.Fatalf("缩小窗口后反向平移：位置 %v，期望 %v", got, want)
+	}
 	tt.Key(ui.Cmd, ui.KeyMinus)
 	tt.Frame()
 	if got := w.v.zoom.Peek().factor(); math.Abs(float64(got-wheelStep)) > 0.001 {

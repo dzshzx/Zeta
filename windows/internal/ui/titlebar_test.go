@@ -31,7 +31,7 @@ func TestHeadersClearWindowButtons(t *testing.T) {
 		t.Fatalf("标题 %v 压到了系统按钮（从 %v 起）", title, buttons)
 	}
 	// 标题在聊天区左上角（照 Codex 客户端）
-	if left := f.app.layout.width + 20; title.X < left-2 || title.X > left+2 {
+	if left := f.app.layout.width.Peek() + 20; title.X < left-2 || title.X > left+2 {
 		t.Fatalf("标题从 %v 起，要从聊天区左边 %v 起", title.X, left)
 	}
 
