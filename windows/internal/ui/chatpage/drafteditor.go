@@ -61,7 +61,7 @@ func (a *Page) draftField(c *ui.Context, p *chatPane, hint string, ready bool, l
 				a.draftCommand(p, svc, "pasteAndMatchStyle")
 			}
 			if start, end := selected(d); start < end && m.Item(locales.ComposerCopyMarkdown()).Chosen() {
-				svc.WriteClipboard(promptText(d.Text().Slice(start, end)))
+				svc.WriteClipboard(promptText(draftSelection(d.Text(), start, end)))
 			}
 		},
 		OnKey:     func(key ui.Key, mods ui.Modifiers) bool { return ready && a.handleDraftKey(p, svc, key, mods) },
