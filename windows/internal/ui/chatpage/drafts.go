@@ -9,6 +9,7 @@ import (
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
 )
 
 func (a *Page) draftBook() *comp.DraftBook {
@@ -52,6 +53,36 @@ func (a *Page) keepQuestions(key questionDraftKey, f promptForm) {
 	a.questionDrafts[key] = f
 }
 
+// richtext.Text 不会随文档继续编辑而改变。切换会话或暂时编辑已发消息时，只保存正文和选区，不带走撤销历史。
+type savedEditor struct {
+	text          richtext.Text
+	anchor, caret int
+}
+
+func (p *chatPane) snapshot() comp.DraftSnapshot {
+	p.syncDraft()
+	snap := comp.DraftSnapshot{Text: p.draft, Att: p.att.Snapshot()}
+	if p.draft != "" {
+		anchor, caret := p.input.doc.Selection()
+		snap.Editor = savedEditor{p.input.doc.Text(), anchor, caret}
+	}
+	return snap
+}
+
+func (p *chatPane) restore(s comp.DraftSnapshot) {
+	p.restoreEditor(s)
+	p.att.RestoreSnapshot(s.Att)
+}
+
+func (p *chatPane) restoreEditor(s comp.DraftSnapshot) {
+	p.draft = s.Text
+	if v, ok := s.Editor.(savedEditor); ok {
+		p.input.doc.SetText(v.text)
+		p.input.doc.SetSelection(v.anchor, v.caret)
+		p.input.source = s.Text
+	}
+}
+
 func (a *Page) leaveDraft(p *chatPane) {
 	if p == nil {
 		return
@@ -67,9 +98,10 @@ func (a *Page) enterDraft(p *chatPane) {
 	p.asyncForm = a.questionDrafts[key]
 	delete(a.questionDrafts, key)
 	text, restored := a.draftBook().Enter(draftKey(p), p.src.Backend, &p.att, comp.RestoreOptions{
-		BuildThumb: decodeDraftThumb,
-		CheckPath:  a.hub.PathChecker(p.src.Backend),
-		StillValid: func() bool { return a.pane == p && p.acts.editing == nil },
+		RestoreEditor: p.restoreEditor,
+		BuildThumb:    decodeDraftThumb,
+		CheckPath:     a.hub.PathChecker(p.src.Backend),
+		StillValid:    func() bool { return a.pane == p && p.acts.editing == nil },
 	})
 	if restored {
 		p.draft = text

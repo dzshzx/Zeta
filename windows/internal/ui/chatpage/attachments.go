@@ -84,18 +84,6 @@ func (a *Page) uploadOptions(backend string) comp.UploadOptions {
 	}
 }
 
-func (p *chatPane) snapshot() comp.DraftSnapshot {
-	return comp.DraftSnapshot{
-		Text: p.draft,
-		Att:  p.att.Snapshot(),
-	}
-}
-
-func (p *chatPane) restore(s comp.DraftSnapshot) {
-	p.draft = s.Text
-	p.att.RestoreSnapshot(s.Att)
-}
-
 func (a *Page) removeFile(p *chatPane, id int) {
 	p.att.RemoveFile(id, a.composerRunner(), a.hub.UploadRemover(p.src.Backend))
 }
@@ -202,11 +190,13 @@ func (a *Page) addPaths(p *chatPane, paths []string) {
 	p.att.AddPaths(paths, true, a.uploadOptions(p.src.Backend))
 }
 
-func (a *Page) paste(c *ui.Context, p *chatPane) bool {
-	data := c.Services().ReadClipboardData(transfer.PNG, transfer.FileList)
+func (a *Page) pasteAttachments(p *chatPane, data transfer.Data, image bool) bool {
 	if paths, err := data.Files(); err == nil && len(paths) > 0 {
 		a.addPaths(p, paths)
 		return true
+	}
+	if !image {
+		return false
 	}
 	if png, err := data.Read(transfer.PNG); err == nil && len(png) > 0 {
 		name := locales.ComposerPastedImageName(a.now().Format("20060102-150405"))

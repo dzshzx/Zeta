@@ -1,6 +1,9 @@
 package widget
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
+)
 
 // FilterChip 是筛选胶囊按钮：支持选中态、悬停态与按下态。
 func FilterChip(c *ui.Context, label string, selected bool) ui.Element {
@@ -89,4 +92,21 @@ func floatingButtonContent(c *ui.Context, k *Colors, icon *ui.SVG, label string)
 	if label != "" {
 		ui.Text(c, label).FontSize(SizeBodyXS).FontWeight(WeightAction).TextColor(k.Text).SingleLine()
 	}
+}
+
+// InlineFile 在编辑器中随文字换行。按标签的实际宽度排版，主题切换时沿用当前选区和撤销记录。
+func InlineFile(label string) *richtext.Attachment {
+	layout := ui.ShapeText(label, ui.Font{Family: Sans, Size: SizeBodyS, Weight: WeightLabel}, 0)
+	w, h := layout.Size()
+	const icon = 15
+	return &richtext.Attachment{Name: label, Width: w + icon + 28, Height: max(23, h+4), Draw: func(p *ui.Painter, r ui.Rect) {
+		k := For(p.Theme().Dark)
+		r.X += 2
+		r.W -= 4
+		p.Fill(r, k.Chip, 7)
+		p.Clip(r, 7, func() {
+			p.Icon(IconFile, ui.Rect{X: r.X + 7, Y: r.Y + (r.H-icon)/2, W: icon, H: icon}, k.Secondary)
+			p.TextLayout(layout, r.X+icon+12, r.Y+(r.H-h)/2, k.Text)
+		})
+	}}
 }

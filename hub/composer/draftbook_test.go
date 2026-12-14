@@ -414,3 +414,23 @@ func TestDraftBookAsyncRestoreKeepsImagesDuringEditAndLeave(t *testing.T) {
 		t.Fatal("异步回填图片完成后内容未变，不应误标脏")
 	}
 }
+
+func TestDraftBookKeepsEditorOnlyInMemory(t *testing.T) {
+	store, _ := openTestDraftStore(t)
+	now := time.Now()
+	b := NewDraftBook(DraftBookOptions{Store: store})
+	const text = "**请检查**\n\n  保留缩进"
+	b.Enter("s1", "desktop", &Attachments{}, RestoreOptions{})
+	b.Leave("s1", "desktop", DraftSnapshot{Text: text, Editor: 42}, now)
+	b.FlushSync()
+	var editor any
+	opts := RestoreOptions{RestoreEditor: func(s DraftSnapshot) { editor = s.Editor }}
+	if got, ok := b.Enter("s1", "desktop", &Attachments{}, opts); !ok || got != text || editor != 42 {
+		t.Fatalf("内存中的草稿为 %q，编辑器状态为 %v", got, editor)
+	}
+	b = NewDraftBook(DraftBookOptions{Store: store})
+	editor = nil
+	if got, ok := b.Enter("s1", "desktop", &Attachments{}, opts); !ok || got != text || editor != nil {
+		t.Fatalf("重新打开草稿后得到 %q，编辑器状态为 %v", got, editor)
+	}
+}

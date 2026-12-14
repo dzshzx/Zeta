@@ -2,7 +2,6 @@ package chatpage
 
 import (
 	"context"
-	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/hub/chat"
 	comp "github.com/dzshzx/Zeta/hub/composer"
@@ -10,6 +9,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
 )
 
 func settingsCommand(p *chatPane, text string) string {
@@ -25,12 +25,6 @@ type slashMenu struct {
 	// chosen 是选中第几条；dismissed 是按 Esc 收起时输入框里的字（字变了再出来）。
 	chosen    int
 	dismissed string
-	// pick 是选了命令以后输入框里的字、pickAt 是光标，下一帧建输入框时填进去；pick 为空是没有要填的。
-	pick   string
-	pickAt int
-	// caret 是上一帧建输入框时的光标（按字符），选中了一段时为 -1；caretText 是那时输入框里的字。
-	caret     int
-	caretText string
 	// reveal：选中的换了，把它滚进视野。
 	reveal bool
 	// typing：上一帧光标前是「/…」（prepareForSlash 看它从不是变成是）。
@@ -50,36 +44,34 @@ func (a *Page) suggestions(p *chatPane, text string, caret int) (chat.Slash, []c
 	return s, list
 }
 
-// caretIn 是输入框里是 text 时的光标：上一帧记下的光标加上这之后多打（或删掉）的字数。
-// 列表在输入框上面、比它先建，按键时输入框里的字也可能比绑定的草稿新（见 ui.TextKey.Text），都只拿得到上一帧的光标；
-// 打字和删字都在光标处，这样算是准的，只挪了光标时 slashInsert 再建一帧。
-func (m *slashMenu) caretIn(text string) int {
-	if m.caret < 0 {
-		return -1
+// 只在可见正文里找命令。Markdown 标记、链接地址和折叠的日志都不占光标位置。
+func (p *chatPane) slashInput() (string, int) {
+	t := p.input.doc.Text()
+	start, end := p.input.doc.Selection()
+	if start != end || t.ParagraphStyleAt(end).CodeBlock || p.input.doc.TypingAttributes().Code {
+		return "", -1
 	}
-	return m.caret + utf8.RuneCountInString(text) - utf8.RuneCountInString(m.caretText)
+	return p.input.visible, end
 }
 
-func (a *Page) slashKey(p *chatPane, tk ui.TextKey) bool {
-	if tk.Mods != 0 {
-		return false
-	}
-	switch tk.Key {
+func (a *Page) slashKey(p *chatPane, key ui.Key) bool {
+	switch key {
 	case ui.KeyUp, ui.KeyDown, ui.KeyEnter, ui.KeyTab, ui.KeyEscape:
 	default:
 		return false
 	}
-	text := tk.Text()
-	if tk.Key == ui.KeyEnter && settingsCommand(p, text) != "" {
-		return false // 已经打完裸命令，回车打开页面，不再填一次补全。
+	p.syncDraft()
+	if key == ui.KeyEnter && settingsCommand(p, p.draft) != "" {
+		return false
 	}
-	s, list := a.suggestions(p, text, p.slash.caretIn(text))
+	text, caret := p.slashInput()
+	s, list := a.suggestions(p, text, caret)
 	if len(list) == 0 {
 		return false
 	}
 	m := &p.slash
 	m.chosen = min(max(m.chosen, 0), len(list)-1)
-	switch tk.Key {
+	switch key {
 	case ui.KeyUp:
 		m.chosen, m.reveal = (m.chosen+len(list)-1)%len(list), true
 	case ui.KeyDown:
@@ -87,38 +79,31 @@ func (a *Page) slashKey(p *chatPane, tk ui.TextKey) bool {
 	case ui.KeyEscape:
 		m.dismissed = text
 	default:
-		// 下一帧建输入框时填进去：那时才能把光标放到最后
-		m.pick, m.pickAt = s.Complete(text, list[m.chosen].Name)
-		m.chosen = 0
+		p.completeCommand(s, list[m.chosen].Name)
 	}
 	return true
 }
 
-func slashInsert(c *ui.Context, in ui.Element, p *chatPane) {
-	m := &p.slash
-	if m.pick != "" {
-		in.ReplaceText(0, utf8.RuneCountInString(p.draft), m.pick)
-		in.SetTextSelection(m.pickAt, m.pickAt)
-		in.Focus() // 点了列表里的一条，接着在输入框里打参数
-		m.pick = ""
-	}
-	caret := -1
-	if start, end := in.TextSelection(); start == end {
-		caret = start
-	}
-	if m.caretIn(p.draft) != caret {
-		// 光标只挪了（方向键、点一下）：这一帧的列表是按旧的光标算的，再建一帧
-		c.Invalidate()
-	}
-	m.caret, m.caretText = caret, p.draft
+// 仅替换命令词，保留前后文字的格式和附件。
+func (p *chatPane) completeCommand(s chat.Slash, name string) {
+	next, at := s.Complete(p.input.visible, name)
+	r := []rune(next)
+	p.input.doc.Edit(func(e *richtext.Edit) {
+		end := e.Text().Len() - (len(r) - at)
+		e.ReplaceString(s.Start, end, string(r[s.Start:at]), richtext.Attributes{})
+		e.Select(at, at)
+	})
+	p.slash.chosen = 0
+	p.caret.restore()
+	p.syncDraft()
 }
 
 const slashCommandHeight = 232
 
 func (a *Page) slashList(c *ui.Context, p *chatPane) {
-	caret := p.slash.caretIn(p.draft)
-	a.prepareForSlash(p, p.draft, caret)
-	s, list := a.suggestions(p, p.draft, caret)
+	text, caret := p.slashInput()
+	a.prepareForSlash(p, text, caret)
+	s, list := a.suggestions(p, text, caret)
 	if len(list) == 0 {
 		p.slash.chosen = 0
 		return
@@ -136,7 +121,7 @@ func (a *Page) slashList(c *ui.Context, p *chatPane) {
 					row.ScrollIntoView()
 					m.reveal = false
 				}
-				row.OnClick(func() { m.pick, m.pickAt = s.Complete(p.draft, cmd.Name); m.chosen = 0 })
+				row.OnClick(func() { p.completeCommand(s, cmd.Name) })
 			}
 		})
 	})

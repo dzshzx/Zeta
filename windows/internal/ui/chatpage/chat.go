@@ -45,8 +45,7 @@ type chatPane struct {
 	draft      string
 	caret      inputCaret
 	focusDraft bool // 新对话首次可输入时聚焦一次，收放侧栏时不抢走搜索焦点。
-	// marks 是输入框里 Markdown 的显示样式（widget.MarkdownMarks），按 draft 缓存。只改显示，发出去的还是原文。
-	marks widget.MarkdownCache
+	input      draftEditor
 	// failed 是上次操作没成的原因（显示时用 clientlocales.ErrorText 说），下次操作成了或换了对话时清掉。
 	failed error
 	// taking：正在取撤回放回输入框的那条；took 是取过的最后一条（uuid）。

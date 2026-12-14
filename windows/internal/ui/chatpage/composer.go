@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
 )
 
 // composer 是输入栏（照 ChatGPT、Codex 客户端）：一圈细边的大圆角面板，上面一排待发的附件，再是多行输入框（Enter 发送，
@@ -23,32 +24,11 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 	hint := composerHint(a.harness(p).Names.Short, p.state.Busy)
 	// 按对话固定输入栏的身份，托盘显隐和窗口缩放都不能打断输入法组字。
 	widget.DockShadow(widget.DockSurface(k).Paint(ui.Column(c.Key(p.convID))).FillWidth().Clip().Padding(10, composerPadding).Gap(4), k).Children(func() {
+		before := p.input.visible
+		p.syncDraft()
 		a.slashList(c, p)
 		a.composerAttachments(c, p)
-		_, winH := c.Size()
-		_, natural := c.MeasureText(0, ui.Span{Text: "M", Size: composerFontSize})
-		maxLines := composerMaxLines(winH, natural)
-		// 上下留白放在可滚动的文字区域外，避免多露出下一行的笔画。
-		in := ui.TextAreaBase(c.Key("draft"), &p.draft).Placeholder(hint).PlaceholderColor(k.Tertiary).Label(locales.ComposerMessage()).FillWidth().
-			Lines(min(composerMinLines, maxLines), maxLines).Margin(5, 0).Padding(0, draftPadding).FontSize(composerFontSize).LineHeight(composerLeading).Disabled(!ready).
-			TextRanges(p.marks.Of(k, p.draft, nil)...).
-			OnPaste(func(string) bool { return a.paste(c, p) }).
-			OnTextKey(func(tk ui.TextKey) bool {
-				// mygo 会把文本框中的 Ctrl+Shift+C 当成复制，先按桌面端命令处理。
-				if tk.Mods == ui.Cmd|ui.Shift && tk.Key == ui.KeyC && a.chatCwd(p) != "" {
-					a.pendingCopy = a.chatCwd(p)
-					a.toast = locales.ChatFilePathCopied()
-					return true
-				}
-				if a.slashKey(p, tk) {
-					return true
-				}
-				if tk.Key != ui.KeyEnter || tk.Mods != 0 {
-					return false // Shift+Enter 换行
-				}
-				a.sendWith(tk.Text(), func() { tk.SetText("") })
-				return true
-			})
+		in := a.draftField(c, p, hint, before, ready)
 		if ready {
 			in.KeyShortcuts(ui.Alt, ui.KeyL)
 			c.OnWindowShortcut(ui.Alt, ui.KeyL, func() {
@@ -65,9 +45,21 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 				in.Focus()
 			}
 		}
-		insertPending(in, p)
-		slashInsert(c, in, p)
-		p.caret.track(in)
+		if p.insert != "" {
+			if strings.TrimSpace(p.draft) == "" {
+				p.input.doc.SetText(richtext.NewText(p.insert))
+			} else {
+				p.input.doc.InsertText(p.insert)
+			}
+			p.insert = ""
+			p.syncDraft()
+			in.Focus()
+		}
+		if p.caret.resume {
+			in.Focus()
+			p.caret.resume = false
+		}
+		p.caret.focused = in.Focused()
 		a.composerToolbar(c, p, ready)
 	})
 }
@@ -108,24 +100,10 @@ func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
 				})
 			}
 			widget.SendButton(c, locales.ComposerSend(), ready && sendable(p, p.draft)).OnClick(func() {
-				a.sendWith(p.draft, func() { p.draft = "" })
+				a.sendDraft(p)
 			})
 		})
 	})
-}
-
-func insertPending(in ui.Element, p *chatPane) {
-	if p.insert == "" {
-		return
-	}
-	if strings.TrimSpace(p.draft) == "" {
-		p.draft = p.insert
-	} else {
-		start, end := in.TextSelection()
-		in.ReplaceText(start, end, p.insert)
-	}
-	p.insert = ""
-	in.Focus()
 }
 
 func sendable(p *chatPane, text string) bool {
