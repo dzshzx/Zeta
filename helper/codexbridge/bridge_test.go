@@ -176,7 +176,7 @@ func (sb *syncBuffer) Lines() []map[string]any {
 
 func newTestHarness(t *testing.T, opts RunOptions) *testHarness {
 	t.Helper()
-	return newConfiguredHarness(t, opts, nil)
+	return newConfiguredHarness(t, opts, map[string]any{})
 }
 
 // newConfiguredHarness 起一个 Codex 生效配置为 config 的桥接。

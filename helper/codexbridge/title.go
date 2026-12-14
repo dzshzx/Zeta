@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -224,12 +225,15 @@ func (b *bridge) readDisabledMCPServers(cwd string) (map[string]any, error) {
 		return nil, err
 	}
 	var res struct {
-		Config struct {
+		Config *struct {
 			MCPServers map[string]json.RawMessage `json:"mcp_servers"`
 		} `json:"config"`
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return nil, err
+	}
+	if res.Config == nil {
+		return nil, errors.New("config/read: missing config")
 	}
 	if len(res.Config.MCPServers) == 0 {
 		return nil, nil

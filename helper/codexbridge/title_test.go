@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
@@ -204,7 +205,11 @@ func TestGenerateSessionTitleCancelledByManualRename(t *testing.T) {
 			"persist":     true,
 		},
 	})
-	<-started
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("没有启动标题生成线程")
+	}
 
 	// 生成尚未结束时用户手动改名，应取消生成且不覆盖用户名称。
 	if r := h.controlReply("ren-1", map[string]any{"subtype": "rename_session", "title": "用户手动名"}); r["subtype"] != "success" {
@@ -222,6 +227,17 @@ func TestGenerateSessionTitleCancelledByManualRename(t *testing.T) {
 	defer mu.Unlock()
 	if len(setCalls) != 1 || setCalls[0] != "用户手动名" {
 		t.Fatalf("thread/name/set 调用异常：%v", setCalls)
+	}
+}
+
+func TestTitleRequiresConfigObject(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	for _, raw := range []string{`{}`, `{"config":null}`, `{"config":{}}`} {
+		h.srv.on("config/read", func(id, _ json.RawMessage) { h.srv.reply(id, json.RawMessage(raw)) })
+		disabled, err := h.b.readDisabledMCPServers("/repo")
+		if (err == nil) != (raw == `{"config":{}}`) || len(disabled) != 0 {
+			t.Errorf("配置 %s 返回 %v，错误 %v", raw, disabled, err)
+		}
 	}
 }
 
