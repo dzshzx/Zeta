@@ -82,18 +82,19 @@ func (ch *Chat) opensImage(c *ui.Context, e ui.Element, list []items.Image, inde
 // 缩略图载入了时右键菜单照样有，选了的先取原图再做（startFetched）；copyPath 不为空时同时加悬停路径提示，并在右键菜单末尾附带「复制路径」。
 func (ch *Chat) opensShown(c *ui.Context, e ui.Element, list []items.Image, index int, shown items.Image, copyPath string) ui.Element {
 	im := list[index]
-	key := im.CacheKey()
+	key := ch.scopedImageKey(im)
+	layoutKey := im.CacheKey()
 	if b := e.Bounds(); b.W > 0 && b.H > 0 && overlaps(b, ch.viewport) {
-		ch.placed[key] = b
+		ch.placed[layoutKey] = b
 	}
-	if ch.hiding == key {
+	if ch.hiding == layoutKey {
 		e.Opacity(0)
 	}
 	if copyPath != "" {
 		e.Tooltip(copyPath)
 	}
-	mime := ch.exportableImage(im)
-	fetchFirst := mime == "" && shown.CacheKey() != key && ch.exportableImage(shown) != ""
+	mime := ch.exportable(key)
+	fetchFirst := mime == "" && shown.CacheKey() != layoutKey && ch.exportableImage(shown) != ""
 	hasImageMenu := mime != "" || fetchFirst || ch.revealable(key) != ""
 	if hasImageMenu || copyPath != "" {
 		e.ContextMenu(func(m *ui.Menu) {

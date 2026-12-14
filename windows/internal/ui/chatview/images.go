@@ -29,7 +29,7 @@ type imageEntry struct {
 	err     error
 	done    bool
 	waiters []func()
-	// keep：看大图在它载入时正显示着它（imageCache.keep），取到的原始数据交给 imageCache.loaded。
+	// keep：看大图在它载入时正显示着它（imageCache.keep），取到的原始数据交给 keepLoaded。
 	keep bool
 }
 
@@ -126,8 +126,6 @@ func (ch *Chat) scopedImageKey(im items.Image) string {
 type imageCache struct {
 	entries map[string]*imageEntry
 	pending sync.WaitGroup // 还在载入的；测试等它们做完
-	// loaded 在标了 keep 的图取到、认出类型之后、标成载入之前调（后台），给它这次取到的原始数据（Chat.keepLoaded）。
-	loaded func(im items.Image, data []byte, mime string)
 }
 
 func (ch *Chat) ensureImage(c *ui.Context, im items.Image) *imageEntry {
@@ -154,7 +152,7 @@ func (ch *Chat) ensureImage(c *ui.Context, im items.Image) *imageEntry {
 	}
 	services, fetch := c.Services(), ch.fetcher(im)
 	ic.pending.Add(1)
-	loaded := ic.loaded
+	files := ch.Files
 	store := ch.Images
 	go func() {
 		defer ic.pending.Done()
@@ -201,8 +199,8 @@ func (ch *Chat) ensureImage(c *ui.Context, im items.Image) *imageEntry {
 		e.mu.Lock()
 		keep := e.keep
 		e.mu.Unlock()
-		if keep && mime != "" && loaded != nil {
-			loaded(im, data, mime)
+		if keep && mime != "" && files != nil {
+			keepLoaded(files, key, im, data, mime)
 		}
 		e.mu.Lock()
 		e.bmp, e.svg, e.src, e.complexSVG, e.svgData = bmp, svg, src, complexSVG, svgData
@@ -237,7 +235,7 @@ func (ch *Chat) exportableImage(im items.Image) string {
 	return ch.exportable(ch.scopedImageKey(im))
 }
 
-// keep 标记缓存键为 key、还在载入的图：载入时取到的原始数据交给 loaded。已经载入了的不用标（数据没留着）。在界面线程上调。
+// keep 标记缓存键为 key、还在载入的图：载入时取到的原始数据交给 keepLoaded。已经载入了的不用标（数据没留着）。在界面线程上调。
 func (ic *imageCache) keep(key string) {
 	if e := ic.entries[key]; e != nil {
 		e.mu.Lock()
@@ -267,36 +265,35 @@ func ImageBytes(im items.Image, load func(file, ref string, maxEdge, minEdge int
 	return nil, fmt.Errorf("不认识的图片种类 %q", im.Kind)
 }
 
-func (ch *Chat) imageBytes(im items.Image) ([]byte, error) {
-	switch im.Kind {
-	case items.File:
-		if ch.LoadMarkdownImage == nil {
-			return nil, errNoLoader
-		}
-		return ch.LoadMarkdownImage(im.Path)
-	case items.Remote, items.Linked:
-		if ch.LoadMarkdownImage == nil {
-			return nil, errNoLoader
-		}
-		return ch.LoadMarkdownImage(im.URL)
-	}
-	return ImageBytes(im, ch.LoadImage, ch.LoadInlineImage)
-}
-
+// 在界面线程绑定本次请求的连接。重新连接会替换 Chat 上的加载函数。
 func (ch *Chat) fetcher(im items.Image) func() ([]byte, error) {
-	return func() ([]byte, error) { return ch.imageBytes(im) }
+	switch im.Kind {
+	case items.File, items.Remote, items.Linked:
+		load := ch.LoadMarkdownImage
+		path := im.URL
+		if im.Kind == items.File {
+			path = im.Path
+		}
+		return func() ([]byte, error) {
+			if load == nil {
+				return nil, errNoLoader
+			}
+			return load(path)
+		}
+	}
+	load, inline := ch.LoadImage, ch.LoadInlineImage
+	return func() ([]byte, error) { return ImageBytes(im, load, inline) }
 }
 
 // keepLoaded 把看大图正显示着、刚取到的图写成交出去用的本地文件（ImageFiles.Temp），用的是载入时取到的这份数据：
 // 拖出去、复制、保存、打开时同一张图从这个文件拿，不再经网络取。图在看大图显示它之前已经载入了的，那时数据没留着，
 // 交出去时照旧经 fetcher 再取一次（同一张图这次运行也只取一次）。在后台调。
-func (ch *Chat) keepLoaded(im items.Image, data []byte, mime string) {
-	files := ch.Files
-	if files == nil || mime == "" {
+func keepLoaded(files ImageFiles, key string, im items.Image, data []byte, mime string) {
+	if mime == "" {
 		return
 	}
 	name := exportName(im, mime)
-	if _, err := files.Temp(im.CacheKey(), name, func() ([]byte, error) { return data, nil }); err != nil {
+	if _, err := files.Temp(key, name, func() ([]byte, error) { return data, nil }); err != nil {
 		log.Printf("chat: 看大图的图片没写进临时文件：%v", err)
 	}
 }

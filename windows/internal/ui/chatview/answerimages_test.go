@@ -86,6 +86,44 @@ func TestRemoteAnswerImageWaitsForTap(t *testing.T) {
 	}
 }
 
+func TestViewerStepHonorsRemoteImageOptIn(t *testing.T) {
+	ch := New()
+	asked := make(chan string, 4)
+	png := testPNG(t, 40, 30)
+	ch.LoadMarkdownImage = func(url string) ([]byte, error) { asked <- url; return png, nil }
+	tt, w := viewerTester(ch, false, newFakeFiles(t))
+	images := []items.Image{{Kind: items.File, Path: "/local.png"}, {Kind: items.Remote, URL: "https://img.example.com/r.png"}}
+	w.v = NewViewer(ch, images, 0)
+	settleImages(ch, tt)
+	if len(asked) != 1 || <-asked != "/local.png" {
+		t.Fatal("没有显示首张本地图")
+	}
+	w.v.step(1)
+	settleImages(ch, tt)
+	if len(asked) != 0 || !tt.HasText("加载图片 · img.example.com") {
+		t.Fatal("翻页时没有等待点击就加载网络图片")
+	}
+	uitest.Click(t, tt, "加载图片 · img.example.com")
+	settleImages(ch, tt)
+	if len(asked) != 1 || <-asked != images[1].URL {
+		t.Fatal("点击后未加载网络图片")
+	}
+}
+
+func TestImageFetcherKeepsOriginalConnection(t *testing.T) {
+	ch := New()
+	for _, im := range []items.Image{{Kind: items.Inline, Key: "i1"}, {Kind: items.File, Path: "/a.png"}, {Kind: items.Session, File: "s", Ref: "r"}} {
+		load := func(string) ([]byte, error) { return []byte("a"), nil }
+		ch.LoadMarkdownImage, ch.LoadInlineImage = load, load
+		ch.LoadImage = func(string, string, int, int) ([]byte, error) { return []byte("a"), nil }
+		fetch := ch.fetcher(im)
+		ch.LoadMarkdownImage, ch.LoadInlineImage, ch.LoadImage = nil, nil, nil
+		if got, err := fetch(); err != nil || string(got) != "a" {
+			t.Errorf("%v 没有使用发起请求时的连接", im.Kind)
+		}
+	}
+}
+
 func TestFindSkipsAnswerImages(t *testing.T) {
 	ch := New()
 	ch.SetItems([]items.Item{{
