@@ -440,6 +440,8 @@ internal object HubChatDecoder {
             cacheWrite = wire.cacheWrite,
             output = wire.output,
             cost = wire.cost,
+            ttft = wire.ttft,
+            speed = wire.speed,
             costPartial = wire.costPartial,
             earlier = wire.earlier,
             turnCount = wire.turnCount,

@@ -139,7 +139,7 @@ func (b *bridge) finishOutOfTurnLocked(stopReason string) {
 	b.curStream = nil
 	b.cancelPendingPrompts(stopReason == "cancelled")
 	durMs := max(int64(0), b.Now().Sub(ts.startedAt).Milliseconds())
-	b.emitPromptResult(b.SessionID(), acpPromptResult{StopReason: stopReason, Usage: ts.turnUsage}, durMs)
+	b.emitPromptResultWithTiming(b.SessionID(), acpPromptResult{StopReason: stopReason, Usage: ts.turnUsage}, durMs, "", ts)
 }
 
 type awaitingSwarmTool struct {

@@ -4,11 +4,12 @@ import "strconv"
 
 // CodexUsage 是同一次请求的会话累计和最近用量。历史记录和实时通知共用同一套分轮与计价逻辑。
 type CodexUsage struct {
-	TurnID string  `json:"turn_id"`
-	Model  string  `json:"model"`
-	Window int64   `json:"window,omitempty"`
-	Last   *Tokens `json:"last,omitempty"`
-	Total  *Tokens `json:"total,omitempty"`
+	TurnID string      `json:"turn_id"`
+	Model  string      `json:"model"`
+	Window int64       `json:"window,omitempty"`
+	Last   *Tokens     `json:"last,omitempty"`
+	Total  *Tokens     `json:"total,omitempty"`
+	Timing *StepTiming `json:"timing,omitempty"`
 }
 
 // AwaitHistory 在异步加载历史前调用。读盘期间收到的会话累计要等历史基线到齐才能相减。
@@ -81,6 +82,9 @@ func (t *Tracker) ObserveCodex(s CodexUsage) bool {
 	}
 	t.setContext(last.Total() - last.Output)
 	t.addCodexTokens(s.TurnID, t.model, delta)
+	if s.Timing != nil && !s.Timing.Empty() && len(t.turns) > 0 {
+		t.turns[len(t.turns)-1].addTiming(*s.Timing)
+	}
 	t.legacyResumeTurn = s.TurnID
 	return t.changed()
 }

@@ -42,10 +42,90 @@ type trackedTool struct {
 	outputBuf strings.Builder
 }
 
+type codexStepTimer struct {
+	reqStartMs    int64
+	firstTokenMs  int64
+	lastTokenMs   int64
+	streamEndMs   int64
+	pendingTTFTMs int64
+	pendingTTFT   bool
+	lastTotalOut  int64
+}
+
+func (st *codexStepTimer) markRequestStart(now int64) {
+	if now <= 0 || st.firstTokenMs > 0 {
+		return
+	}
+	st.reqStartMs = now
+}
+
+func (st *codexStepTimer) clearRequestStart() {
+	st.reqStartMs = 0
+}
+
+func (st *codexStepTimer) recordToken(now int64) {
+	if now <= 0 {
+		return
+	}
+	if st.firstTokenMs == 0 {
+		st.firstTokenMs = now
+		st.lastTokenMs = now
+		st.streamEndMs = 0
+		if st.reqStartMs > 0 && now >= st.reqStartMs {
+			st.pendingTTFTMs = now - st.reqStartMs
+			st.pendingTTFT = true
+			st.reqStartMs = 0
+		}
+		return
+	}
+	if now > st.lastTokenMs {
+		st.lastTokenMs = now
+	}
+}
+
+func (st *codexStepTimer) lockStreamEnd(now int64) {
+	if st.firstTokenMs > 0 && st.streamEndMs == 0 && now > 0 {
+		st.streamEndMs = max(st.lastTokenMs, now)
+	}
+}
+
+func (st *codexStepTimer) settleStep(now, outputTokens int64) *usage.StepTiming {
+	var out usage.StepTiming
+	if st.pendingTTFT {
+		out = out.Add(usage.NewTTFTStep(st.pendingTTFTMs))
+	}
+	if st.firstTokenMs > 0 && outputTokens > 0 {
+		end := st.streamEndMs
+		if end <= 0 {
+			end = max(st.lastTokenMs, now)
+		}
+		out = out.Add(usage.NewDecodeStep(end-st.firstTokenMs, outputTokens))
+	}
+	st.pendingTTFT = false
+	st.pendingTTFTMs = 0
+	st.firstTokenMs = 0
+	st.lastTokenMs = 0
+	st.streamEndMs = 0
+	if out.Empty() {
+		return nil
+	}
+	return &out
+}
+
 type turnStream struct {
 	*bridgekit.TurnStream
 	streamedItems map[string]bool
 	tools         map[string]*trackedTool
+	timing        codexStepTimer
+}
+
+func (ts *turnStream) hasRunningTool() bool {
+	for _, tr := range ts.tools {
+		if !tr.done {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *bridge) newTurnStream() *turnStream {
@@ -272,6 +352,7 @@ func (b *bridge) onTextDelta(raw json.RawMessage, kind string) {
 	if p.ItemID != "" {
 		ts.streamedItems[p.ItemID] = true
 	}
+	ts.timing.recordToken(b.Now().UnixMilli())
 	ts.WriteDelta(kind, p.Delta)
 }
 
@@ -331,6 +412,7 @@ func (b *bridge) onItemStarted(raw json.RawMessage) {
 			b.onUserMessageStarted(ts)
 		}
 	case "contextCompaction":
+		ts.timing.clearRequestStart()
 		b.Emit(map[string]any{"type": "system", "subtype": "status", "status": "compacting", "session_id": b.SessionID()})
 	default:
 		for _, s := range it.Steps() {
@@ -355,6 +437,9 @@ func (b *bridge) onUserMessageStarted(ts *turnStream) {
 	}
 	t.stream.CloseOpenBlock()
 	t.stream.AdvanceMsg()
+	if !ts.hasRunningTool() {
+		ts.timing.markRequestStart(b.Now().UnixMilli())
+	}
 	if st.q.UUID != "" {
 		b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": st.q.UUID, "state": "started"})
 	}
@@ -394,6 +479,9 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	case "contextCompaction":
 		b.Emit(map[string]any{"type": "system", "subtype": "status", "status": nil, "session_id": b.SessionID()})
 		b.compactBoundary(raw, it.ID)
+		if !ts.hasRunningTool() {
+			ts.timing.markRequestStart(b.Now().UnixMilli())
+		}
 	default:
 		for _, s := range it.Steps() {
 			b.finishStep(ts, it, s)
@@ -404,6 +492,7 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 func (b *bridge) startStep(ts *turnStream, s codexitem.Step) *trackedTool {
 	tr, exists := ts.tools[s.ID]
 	if !exists {
+		ts.timing.lockStreamEnd(b.Now().UnixMilli())
 		tr = &trackedTool{}
 		ts.tools[s.ID] = tr
 		ts.StartToolBlock(s.ID, s.Tool)
@@ -441,6 +530,9 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 	}
 	b.Emit(ev)
 	ts.AdvanceMsg()
+	if !ts.hasRunningTool() {
+		ts.timing.markRequestStart(b.Now().UnixMilli())
+	}
 }
 
 func stepResult(s codexitem.Step) map[string]any {
@@ -589,6 +681,19 @@ func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 	}
 	t.usage.TurnID, t.usage.Window = id, b.windowSize
 	t.usage.Last, t.usage.Total = p.TokenUsage.Last.tokens(), p.TokenUsage.Total.tokens()
+	t.usage.Timing = nil
+	if ts := b.curStream; ts != nil {
+		var stepOut int64
+		if last := p.TokenUsage.Last; last != nil {
+			stepOut = last.OutputTokens
+		} else if total := p.TokenUsage.Total; total != nil && total.OutputTokens > ts.timing.lastTotalOut {
+			stepOut = total.OutputTokens - ts.timing.lastTotalOut
+		}
+		if total := p.TokenUsage.Total; total != nil && total.OutputTokens > ts.timing.lastTotalOut {
+			ts.timing.lastTotalOut = total.OutputTokens
+		}
+		t.usage.Timing = ts.timing.settleStep(b.Now().UnixMilli(), stepOut)
+	}
 	b.Emit(bridgekit.StreamEvent(map[string]any{
 		"type":        "message_delta",
 		"usage":       map[string]any{"input_tokens": b.contextTokens},

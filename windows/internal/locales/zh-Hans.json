@@ -2187,6 +2187,14 @@
   "@composerCost": {
     "description": "用量弹出框累计一节的一行：费用。"
   },
+  "composerTTFT": "首字延迟",
+  "@composerTTFT": {
+    "description": "用量弹出框累计一节的一行：模型步平均首字延迟（TTFT）。"
+  },
+  "composerOutputSpeed": "输出速度",
+  "@composerOutputSpeed": {
+    "description": "用量弹出框累计一节的一行：模型纯解码加权平均输出速度（tok/s）。"
+  },
   "composerContextNotYet": "首轮后显示",
   "@composerContextNotYet": {
     "description": "用量弹出框上下文一节的说明：还没有数。"

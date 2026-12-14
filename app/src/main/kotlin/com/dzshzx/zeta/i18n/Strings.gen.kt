@@ -1863,6 +1863,20 @@ object Strings {
     fun composerCost(): String = catalog.say("composerCost")
 
     /**
+     * 「首字延迟」
+     *
+     * 用量对话框的一行：模型步平均首字延迟（TTFT）。
+     */
+    fun composerTTFT(): String = catalog.say("composerTTFT")
+
+    /**
+     * 「输出速度」
+     *
+     * 用量对话框的一行：模型纯解码加权平均输出速度（tok/s）。
+     */
+    fun composerOutputSpeed(): String = catalog.say("composerOutputSpeed")
+
+    /**
      * 「部分轮次的费用未计入」
      *
      * 用量对话框累计一节下的注：有的模型不知道价钱。

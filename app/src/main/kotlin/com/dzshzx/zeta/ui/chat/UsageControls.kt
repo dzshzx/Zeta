@@ -306,6 +306,12 @@ private fun TotalsLines(usage: UsageView) {
         }
         StatLine(Strings.composerOutput(), usage.output)
         StatLine(Strings.composerCost(), usage.cost.ifEmpty { "—" })
+        if (usage.ttft.isNotEmpty()) {
+            StatLine(Strings.composerTTFT(), usage.ttft)
+        }
+        if (usage.speed.isNotEmpty()) {
+            StatLine(Strings.composerOutputSpeed(), usage.speed)
+        }
     }
 }
 

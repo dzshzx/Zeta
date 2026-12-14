@@ -339,30 +339,52 @@ func FormatContextSummary(u usage.Usage) string {
 	return out
 }
 
-// ShowUsageTotals 报告用量弹窗是否需要显示「本对话累计」一节。
-func ShowUsageTotals(u usage.Usage, earlier int) bool {
-	return u.Total.Total() > 0 || len(u.Turns) > 0 || u.TotalCost != nil || earlier > 0
-}
-
-// FormatTurnDetail 按界面语言与整场对话的缓存开关拼装单轮 token 明细；四项合计不大于 0 时返回空串。
-func FormatTurnDetail(locale string, t usage.Tokens, showCacheRead, showCacheWrite bool) string {
-	if t.Total() <= 0 {
+// FormatTTFT 按界面语言格式化首字延迟；无值返回空串。
+func FormatTTFT(locale string, ms *int64) string {
+	if ms == nil {
 		return ""
 	}
+	return usage.FormatTTFT(locale, *ms)
+}
+
+// FormatSpeed 按 DSH 口径格式化纯解码输出速度（tok/s）；无值返回空串。
+func FormatSpeed(tps *float64) string {
+	if tps == nil {
+		return ""
+	}
+	return usage.FormatSpeed(*tps)
+}
+
+// ShowUsageTotals 报告用量弹窗是否需要显示「本对话累计」一节。
+func ShowUsageTotals(u usage.Usage, earlier int) bool {
+	return u.Total.Total() > 0 || len(u.Turns) > 0 || u.TotalCost != nil || earlier > 0 || u.AvgTTFTMs != nil || u.TokensPerSecond != nil
+}
+
+// FormatTurnDetail 按界面语言与整场对话的缓存开关拼装单轮明细（token、首字延迟、输出速度）；均无有效项时返回空串。
+func FormatTurnDetail(locale string, turn usage.Turn, showCacheRead, showCacheWrite bool) string {
 	m := hublocales.In(locale)
-	parts := make([]string, 0, 4)
-	parts = append(parts, m.UsageTurnInput(usage.FormatTokens(t.Input)))
-	if showCacheRead {
-		cr := usage.FormatTokens(t.CacheRead)
-		if rate := usage.FormatCacheHitRate(t); rate != "" {
-			parts = append(parts, m.UsageTurnCacheReadRate(cr, rate))
-		} else {
-			parts = append(parts, m.UsageTurnCacheRead(cr))
+	parts := make([]string, 0, 6)
+	t := turn.Tokens
+	if t.Total() > 0 {
+		parts = append(parts, m.UsageTurnInput(usage.FormatTokens(t.Input)))
+		if showCacheRead {
+			cr := usage.FormatTokens(t.CacheRead)
+			if rate := usage.FormatCacheHitRate(t); rate != "" {
+				parts = append(parts, m.UsageTurnCacheReadRate(cr, rate))
+			} else {
+				parts = append(parts, m.UsageTurnCacheRead(cr))
+			}
 		}
+		if showCacheWrite {
+			parts = append(parts, m.UsageTurnCacheWrite(usage.FormatTokens(t.CacheWrite)))
+		}
+		parts = append(parts, m.UsageTurnOutput(usage.FormatTokens(t.Output)))
 	}
-	if showCacheWrite {
-		parts = append(parts, m.UsageTurnCacheWrite(usage.FormatTokens(t.CacheWrite)))
+	if ttft := FormatTTFT(locale, turn.AvgTTFTMs()); ttft != "" {
+		parts = append(parts, m.UsageTurnTTFT(ttft))
 	}
-	parts = append(parts, m.UsageTurnOutput(usage.FormatTokens(t.Output)))
+	if speed := FormatSpeed(turn.TokensPerSecond()); speed != "" {
+		parts = append(parts, speed)
+	}
 	return strings.Join(parts, " · ")
 }

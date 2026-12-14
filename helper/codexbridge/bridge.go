@@ -999,6 +999,9 @@ func (b *bridge) runStreamTurn(t *turnState, call func(c turnChoices, onReply fu
 			"capabilities":   bridgeCapabilities,
 		})
 		b.curStream = t.stream
+		if !t.q.compact {
+			t.stream.timing.markRequestStart(b.Now().UnixMilli())
+		}
 	}) {
 		return
 	}

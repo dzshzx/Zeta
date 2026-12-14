@@ -158,7 +158,7 @@ class HubChatDecoderTest {
                             """"applied_effort":"high","can_edit_launch":true,""" +
                             """"effort_levels":["low","medium","high"],"ultracode":true,""" +
                             """"speed":{"active":"priority","choices":[{"value":"default","name":"标准"},{"value":"priority","name":"Fast"}]},""" +
-                            """"usage":{"model":"Opus 5.5","context":"50K / 200K · 25.0%","context_known":true,"fraction":0.25}}}""",
+                            """"usage":{"model":"Opus 5.5","context":"50K / 200K · 25.0%","context_known":true,"fraction":0.25,"ttft":"1.2 秒","speed":"42 tok/s"}}}""",
                     ),
                 )
                 .conversations
@@ -194,6 +194,8 @@ class HubChatDecoderTest {
         assertEquals("Opus 5.5", state.usage.model)
         assertEquals("50K / 200K · 25.0%", state.usage.context)
         assertTrue(state.usage.contextKnown)
+        assertEquals("1.2 秒", state.usage.ttft)
+        assertEquals("42 tok/s", state.usage.speed)
 
         val closed =
             HubChatDecoder.decodeDelta(

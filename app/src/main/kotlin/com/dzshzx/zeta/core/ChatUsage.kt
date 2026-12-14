@@ -51,6 +51,8 @@ data class UsageView(
     val cacheWrite: String = "",
     val output: String = "",
     val cost: String = "",
+    val ttft: String = "",
+    val speed: String = "",
     val costPartial: Boolean = false,
     val earlier: Boolean = false,
     val turnCount: Int = 0,

@@ -265,6 +265,8 @@
   "composerCacheWrite": "Cache writes",
   "composerOutput": "Output",
   "composerCost": "Cost",
+  "composerTTFT": "TTFT",
+  "composerOutputSpeed": "Output speed",
   "composerCostPartialNote": "Some turns unpriced",
   "composerSkippedHistoryNote": "Earlier history excluded",
   "composerPerTurn": "Per turn",

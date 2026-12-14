@@ -169,6 +169,8 @@ type UsageView struct {
 	CacheWrite       string     `json:"cache_write"`
 	Output           string     `json:"output"`
 	Cost             string     `json:"cost"`
+	TTFT             string     `json:"ttft,omitempty"`
+	Speed            string     `json:"speed,omitempty"`
 	CostPartial      bool       `json:"cost_partial"`
 	Earlier          bool       `json:"earlier"`
 	TurnCount        int        `json:"turn_count"`
@@ -193,6 +195,8 @@ func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale stri
 		ShowCacheWrite: showCacheWrite, CacheHitRate: usage.FormatCacheHitRate(u.Total), Input: f(u.Total.Input),
 		CacheRead: f(u.Total.CacheRead), CacheWrite: f(u.Total.CacheWrite), Output: f(u.Total.Output),
 		Cost:        comp.FormatCost(u.TotalCost, u.CostEstimated),
+		TTFT:        comp.FormatTTFT(locale, u.AvgTTFTMs),
+		Speed:       comp.FormatSpeed(u.TokensPerSecond),
 		CostPartial: u.CostPartial, Earlier: earlier > 0, TurnCount: len(u.Turns), Turns: []TurnView{}}
 	if u.Model != "" {
 		out.Model = chat.ModelName(u.Model, modelLists...)
@@ -207,7 +211,7 @@ func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale stri
 	for i := len(u.Turns) - 1; i >= max(0, len(u.Turns)-usageTurnsShown); i-- {
 		t := u.Turns[i]
 		v := TurnView{N: i + 1, Cost: comp.FormatCost(t.CostUSD, t.CostEstimated),
-			Detail: comp.FormatTurnDetail(locale, t.Tokens, showCacheRead, showCacheWrite)}
+			Detail: comp.FormatTurnDetail(locale, t, showCacheRead, showCacheWrite)}
 		if t.DurationMs != nil {
 			v.Duration = tasks.FormatElapsedIn(locale, *t.DurationMs)
 		}

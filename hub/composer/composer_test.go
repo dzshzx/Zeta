@@ -207,14 +207,22 @@ func TestShowUsageTotals(t *testing.T) {
 	if !ShowUsageTotals(usage.Usage{}, 1) {
 		t.Fatal("earlier > 0 should show totals")
 	}
+	ttft := int64(800)
+	if !ShowUsageTotals(usage.Usage{AvgTTFTMs: &ttft}, 0) {
+		t.Fatal("non-nil AvgTTFTMs should show totals")
+	}
+	tps := 42.0
+	if !ShowUsageTotals(usage.Usage{TokensPerSecond: &tps}, 0) {
+		t.Fatal("non-nil TokensPerSecond should show totals")
+	}
 }
 
 func TestFormatTurnDetail(t *testing.T) {
-	if got := FormatTurnDetail("zh-Hans", usage.Tokens{}, true, true); got != "" {
-		t.Fatalf("zero tokens zh-Hans = %q, want empty", got)
+	if got := FormatTurnDetail("zh-Hans", usage.Turn{}, true, true); got != "" {
+		t.Fatalf("zero turn zh-Hans = %q, want empty", got)
 	}
-	if got := FormatTurnDetail("en", usage.Tokens{}, true, true); got != "" {
-		t.Fatalf("zero tokens en = %q, want empty", got)
+	if got := FormatTurnDetail("en", usage.Turn{}, true, true); got != "" {
+		t.Fatalf("zero turn en = %q, want empty", got)
 	}
 
 	full := usage.Tokens{Input: 27, Output: 1200, CacheRead: 973, CacheWrite: 0}
@@ -224,7 +232,7 @@ func TestFormatTurnDetail(t *testing.T) {
 	cases := []struct {
 		name           string
 		locale         string
-		tokens         usage.Tokens
+		turn           usage.Turn
 		showCacheRead  bool
 		showCacheWrite bool
 		want           string
@@ -232,7 +240,7 @@ func TestFormatTurnDetail(t *testing.T) {
 		{
 			name:           "zh all hidden",
 			locale:         "zh-Hans",
-			tokens:         full,
+			turn:           usage.Turn{Tokens: full},
 			showCacheRead:  false,
 			showCacheWrite: false,
 			want:           "输入 27 · 输出 1.2K",
@@ -240,7 +248,7 @@ func TestFormatTurnDetail(t *testing.T) {
 		{
 			name:           "zh cache read only",
 			locale:         "zh-Hans",
-			tokens:         full,
+			turn:           usage.Turn{Tokens: full},
 			showCacheRead:  true,
 			showCacheWrite: false,
 			want:           "输入 27 · 缓存读 973（97.3%） · 输出 1.2K",
@@ -248,7 +256,7 @@ func TestFormatTurnDetail(t *testing.T) {
 		{
 			name:           "zh cache write only",
 			locale:         "zh-Hans",
-			tokens:         withWrite,
+			turn:           usage.Turn{Tokens: withWrite},
 			showCacheRead:  false,
 			showCacheWrite: true,
 			want:           "输入 200 · 缓存写 200 · 输出 500",
@@ -256,7 +264,7 @@ func TestFormatTurnDetail(t *testing.T) {
 		{
 			name:           "zh cache read and write",
 			locale:         "zh-Hans",
-			tokens:         withWrite,
+			turn:           usage.Turn{Tokens: withWrite},
 			showCacheRead:  true,
 			showCacheWrite: true,
 			want:           "输入 200 · 缓存读 1.6K（80.0%） · 缓存写 200 · 输出 500",
@@ -264,15 +272,23 @@ func TestFormatTurnDetail(t *testing.T) {
 		{
 			name:           "zh cache read zero this turn omits parens",
 			locale:         "zh-Hans",
-			tokens:         noCacheThisTurn,
+			turn:           usage.Turn{Tokens: noCacheThisTurn},
 			showCacheRead:  true,
 			showCacheWrite: false,
 			want:           "输入 100 · 缓存读 0 · 输出 50",
 		},
 		{
+			name:           "zh with ttft and speed",
+			locale:         "zh-Hans",
+			turn:           usage.Turn{Tokens: noCacheThisTurn, TTFTMs: 1200, TTFTSteps: 1, DecodeMs: 1000, DecodeTokens: 42},
+			showCacheRead:  false,
+			showCacheWrite: false,
+			want:           "输入 100 · 输出 50 · 首字 1.2 秒 · 42 tok/s",
+		},
+		{
 			name:           "en all hidden",
 			locale:         "en",
-			tokens:         full,
+			turn:           usage.Turn{Tokens: full},
 			showCacheRead:  false,
 			showCacheWrite: false,
 			want:           "In 27 · Out 1.2K",
@@ -280,7 +296,7 @@ func TestFormatTurnDetail(t *testing.T) {
 		{
 			name:           "en cache read only",
 			locale:         "en",
-			tokens:         full,
+			turn:           usage.Turn{Tokens: full},
 			showCacheRead:  true,
 			showCacheWrite: false,
 			want:           "In 27 · Cache read 973 (97.3%) · Out 1.2K",
@@ -288,7 +304,7 @@ func TestFormatTurnDetail(t *testing.T) {
 		{
 			name:           "en cache write only",
 			locale:         "en",
-			tokens:         withWrite,
+			turn:           usage.Turn{Tokens: withWrite},
 			showCacheRead:  false,
 			showCacheWrite: true,
 			want:           "In 200 · Cache write 200 · Out 500",
@@ -296,7 +312,7 @@ func TestFormatTurnDetail(t *testing.T) {
 		{
 			name:           "en cache read and write",
 			locale:         "en",
-			tokens:         withWrite,
+			turn:           usage.Turn{Tokens: withWrite},
 			showCacheRead:  true,
 			showCacheWrite: true,
 			want:           "In 200 · Cache read 1.6K (80.0%) · Cache write 200 · Out 500",
@@ -304,14 +320,22 @@ func TestFormatTurnDetail(t *testing.T) {
 		{
 			name:           "en cache read zero this turn omits parens",
 			locale:         "en",
-			tokens:         noCacheThisTurn,
+			turn:           usage.Turn{Tokens: noCacheThisTurn},
 			showCacheRead:  true,
 			showCacheWrite: false,
 			want:           "In 100 · Cache read 0 · Out 50",
 		},
+		{
+			name:           "en with ttft and slow speed",
+			locale:         "en",
+			turn:           usage.Turn{Tokens: noCacheThisTurn, TTFTMs: 800, TTFTSteps: 1, DecodeMs: 2000, DecodeTokens: 15},
+			showCacheRead:  false,
+			showCacheWrite: false,
+			want:           "In 100 · Out 50 · TTFT 0.8 s · 7.5 tok/s",
+		},
 	}
 	for _, tc := range cases {
-		if got := FormatTurnDetail(tc.locale, tc.tokens, tc.showCacheRead, tc.showCacheWrite); got != tc.want {
+		if got := FormatTurnDetail(tc.locale, tc.turn, tc.showCacheRead, tc.showCacheWrite); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
 	}

@@ -2689,6 +2689,20 @@ func (msgs Messages) UsageTurnOutput(tokens string) string {
 	return Catalog.Format(msgs.locale, "usageTurnOutput", map[string]any{"tokens": tokens})
 }
 
+// UsageTurnTTFT says "首字 {ttft}"
+// in the language the app shows.
+//
+// 用量弹窗各轮明细里的一项：本轮平均首字延迟。
+func UsageTurnTTFT(ttft string) string { return In(i18n.Locale()).UsageTurnTTFT(ttft) }
+
+// UsageTurnTTFT says "首字 {ttft}"
+// in the language of msgs.
+//
+// 用量弹窗各轮明细里的一项：本轮平均首字延迟。
+func (msgs Messages) UsageTurnTTFT(ttft string) string {
+	return Catalog.Format(msgs.locale, "usageTurnTTFT", map[string]any{"ttft": ttft})
+}
+
 // HandoffTitle says "对话正在别处运行"
 // in the language the app shows.
 //

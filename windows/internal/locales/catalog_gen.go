@@ -5633,6 +5633,34 @@ func (msgs Messages) ComposerCost() string {
 	return Catalog.Format(msgs.locale, "composerCost", nil)
 }
 
+// ComposerTTFT says "首字延迟"
+// in the language the app shows.
+//
+// 用量弹出框累计一节的一行：模型步平均首字延迟（TTFT）。
+func ComposerTTFT() string { return In(i18n.Locale()).ComposerTTFT() }
+
+// ComposerTTFT says "首字延迟"
+// in the language of msgs.
+//
+// 用量弹出框累计一节的一行：模型步平均首字延迟（TTFT）。
+func (msgs Messages) ComposerTTFT() string {
+	return Catalog.Format(msgs.locale, "composerTTFT", nil)
+}
+
+// ComposerOutputSpeed says "输出速度"
+// in the language the app shows.
+//
+// 用量弹出框累计一节的一行：模型纯解码加权平均输出速度（tok/s）。
+func ComposerOutputSpeed() string { return In(i18n.Locale()).ComposerOutputSpeed() }
+
+// ComposerOutputSpeed says "输出速度"
+// in the language of msgs.
+//
+// 用量弹出框累计一节的一行：模型纯解码加权平均输出速度（tok/s）。
+func (msgs Messages) ComposerOutputSpeed() string {
+	return Catalog.Format(msgs.locale, "composerOutputSpeed", nil)
+}
+
 // ComposerContextNotYet says "首轮后显示"
 // in the language the app shows.
 //

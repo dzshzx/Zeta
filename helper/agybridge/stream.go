@@ -8,6 +8,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 type acpUpdateEnvelope struct {
@@ -122,6 +123,76 @@ type trackedTool struct {
 	subagentStarted bool
 }
 
+type agyStepTimer struct {
+	reqStartMs        int64
+	firstTokenMs      int64
+	lastTokenMs       int64
+	streamEndMs       int64
+	unsettledDecodeMs int64
+	settledTurnOut    int64
+}
+
+func (st *agyStepTimer) markRequestStart(now int64) {
+	if now <= 0 {
+		return
+	}
+	st.stashActiveDecode(now)
+	st.reqStartMs = now
+}
+
+func (st *agyStepTimer) recordToken(now int64) usage.StepTiming {
+	if now <= 0 {
+		return usage.StepTiming{}
+	}
+	if st.firstTokenMs > 0 && st.streamEndMs > 0 {
+		st.stashActiveDecode(now)
+	}
+	if st.firstTokenMs == 0 {
+		st.firstTokenMs = now
+		st.lastTokenMs = now
+		st.streamEndMs = 0
+		if st.reqStartMs > 0 && now >= st.reqStartMs {
+			ttft := usage.NewTTFTStep(now - st.reqStartMs)
+			st.reqStartMs = 0
+			return ttft
+		}
+		return usage.StepTiming{}
+	}
+	if now > st.lastTokenMs {
+		st.lastTokenMs = now
+	}
+	return usage.StepTiming{}
+}
+
+func (st *agyStepTimer) lockStreamEnd(now int64) {
+	if st.firstTokenMs > 0 && st.streamEndMs == 0 && now > 0 {
+		st.streamEndMs = max(st.lastTokenMs, now)
+	}
+}
+
+func (st *agyStepTimer) stashActiveDecode(now int64) {
+	if st.firstTokenMs <= 0 {
+		return
+	}
+	end := st.streamEndMs
+	if end <= 0 {
+		end = max(st.lastTokenMs, now)
+	}
+	if d := end - st.firstTokenMs; d > 0 {
+		st.unsettledDecodeMs += d
+	}
+	st.firstTokenMs = 0
+	st.lastTokenMs = 0
+	st.streamEndMs = 0
+}
+
+func (st *agyStepTimer) consumeDecodeMs(now int64) int64 {
+	st.stashActiveDecode(now)
+	d := st.unsettledDecodeMs
+	st.unsettledDecodeMs = 0
+	return d
+}
+
 type turnStream struct {
 	*bridgekit.TurnStream
 	tools                 map[string]*trackedTool
@@ -133,6 +204,7 @@ type turnStream struct {
 	waitingAfterSwarmWait bool
 	waitingAfterText      bool
 	lastMessageID         string
+	timing                agyStepTimer
 }
 
 func (ts *turnStream) hasRunningTool() bool {
@@ -272,6 +344,12 @@ func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 	if ts.outOfTurn {
 		b.touchOutOfTurnLocked()
 	}
+	if st := ts.timing.recordToken(b.Now().UnixMilli()); !st.Empty() {
+		b.Emit(bridgekit.StreamEvent(map[string]any{
+			"type":        "step_timing",
+			"step_timing": st,
+		}))
+	}
 	ts.WriteDelta(kind, u.Content.Text)
 }
 
@@ -315,6 +393,7 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 	}
 
 	if !exists {
+		ts.timing.lockStreamEnd(b.Now().UnixMilli())
 		tr = &trackedTool{name: b.inferToolName(u)}
 		ts.tools[u.ToolCallID] = tr
 		ts.StartToolBlock(u.ToolCallID, tr.name)
@@ -362,6 +441,9 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 		b.reviveSubagentOnSendMessage(callID, tr)
 	}
 	ts.AdvanceMsg()
+	if !ts.hasRunningTool() && tr.name != "swarm_wait" {
+		ts.timing.markRequestStart(b.Now().UnixMilli())
+	}
 	b.flushHandedOffStepSteersLocked(ts)
 }
 
@@ -572,9 +654,21 @@ func (b *bridge) onUsageUpdate(raw json.RawMessage) {
 	if json.Unmarshal(raw, &u) != nil {
 		return
 	}
-	// 轮外唤醒没有 session/prompt 应答。只取最后一次累计值，正常轮次仍只按应答结算。
-	if ts := b.curStream; ts != nil && ts.outOfTurn && u.Meta.Antigravity.TurnUsage != nil {
-		ts.turnUsage = u.Meta.Antigravity.TurnUsage
+	var stepTiming usage.StepTiming
+	if ts := b.curStream; ts != nil && u.Meta.Antigravity.TurnUsage != nil {
+		tu := u.Meta.Antigravity.TurnUsage
+		// 轮外唤醒没有 session/prompt 应答。只取最后一次累计值，正常轮次仍只按应答结算。
+		if ts.outOfTurn {
+			ts.turnUsage = tu
+		}
+		_, curOut, _, _ := agystore.NormalizeUsage(
+			tu.InputTokens, tu.OutputTokens, tu.CachedReadTokens, tu.CachedWriteTokens, tu.ThoughtTokens,
+		)
+		if stepOut := curOut - ts.timing.settledTurnOut; stepOut > 0 {
+			ts.timing.settledTurnOut = curOut
+			decMs := ts.timing.consumeDecodeMs(b.Now().UnixMilli())
+			stepTiming = usage.NewDecodeStep(decMs, stepOut)
+		}
 	}
 	if u.Size > 0 {
 		b.windowSize = u.Size
@@ -584,11 +678,15 @@ func (b *bridge) onUsageUpdate(raw json.RawMessage) {
 	}
 	used := b.contextTokens
 
-	if used > 0 {
-		b.Emit(bridgekit.StreamEvent(map[string]any{
-			"type":  "message_delta",
-			"usage": map[string]any{"input_tokens": used},
-		}))
+	if used > 0 || !stepTiming.Empty() {
+		ev := map[string]any{"type": "message_delta"}
+		if used > 0 {
+			ev["usage"] = map[string]any{"input_tokens": used}
+		}
+		if !stepTiming.Empty() {
+			ev["step_timing"] = stepTiming
+		}
+		b.Emit(bridgekit.StreamEvent(ev))
 	}
 }
 

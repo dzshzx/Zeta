@@ -232,6 +232,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		usage:   usage.New(), tasks: tasks.New(),
 		stateRefs: stateRefs, isFenceStale: spec.isFenceStale,
 	}
+	c.usage.SetExternalTiming(harness != sessionproto.HarnessClaude)
 	c.ultracode.on = spec.Ultracode
 	c.initObservers()
 	c.modes.claudeDefault = c.defaultModeFunc()

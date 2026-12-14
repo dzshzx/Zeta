@@ -163,3 +163,26 @@ func TestUsagePopoverLeavesRoomForScrollbar(t *testing.T) {
 		t.Errorf("数字右边到 %v，滚动条从 %v 起：会被挡住", right, limit)
 	}
 }
+
+func TestUsagePopoverShowsTTFTAndOutputSpeed(t *testing.T) {
+	t.Run("有首字延迟与输出速度时在累计与各轮分别展示", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.newChat(t)
+		f.push(`"usage":{"level":"normal","avg_ttft_ms":1200,"tokens_per_second":42.4,` +
+			`"turns":[{"tokens":{"input":1000,"output":200},"duration_ms":6000,"ttft_ms":1200,"ttft_steps":1,"decode_ms":4717,"decode_tokens":200}],` +
+			`"total":{"input":1000,"output":200}}`)
+		f.click(t, "上下文用量")
+		f.see(t, "首字延迟", "1.2 秒", "输出速度", "42 tok/s", "输入 1K · 输出 200 · 首字 1.2 秒 · 42 tok/s")
+	})
+
+	t.Run("历史旧记录无计时数据时隐藏首字延迟与输出速度", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.newChat(t)
+		f.push(`"usage":{"level":"normal",` +
+			`"turns":[{"tokens":{"input":1000,"output":200},"duration_ms":6000}],` +
+			`"total":{"input":1000,"output":200}}`)
+		f.click(t, "上下文用量")
+		f.see(t, "本对话累计 · 1 轮", "输入 1K · 输出 200")
+		f.notSee(t, "首字延迟", "输出速度", "tok/s", "首字 ")
+	})
+}

@@ -1,0 +1,92 @@
+package agybridge
+
+import (
+	"bytes"
+	"encoding/json"
+	"math"
+	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/usage"
+)
+
+func TestAgyBridgeStepTimingPerStepUsageUpdateAndFallback(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	var out, acp bytes.Buffer
+	b := newTestBridge(&out, &acp)
+	b.SetNowFunc(func() time.Time { return now })
+	b.SetSessionID("s-1")
+	b.currentModel = "gemini-4-pro"
+
+	ts := b.newTurnStream()
+	b.curStream = ts
+
+	// 第 1 步：t=0 发起请求；t+600ms 首个 thought chunk（TTFT 600ms）；t+1600ms 调工具；t+1650ms 收到 usage_update 带 turnUsage（100 output -> 100 tok/s）
+	ts.timing.markRequestStart(now.UnixMilli())
+	now = now.Add(600 * time.Millisecond)
+	b.onTextOrThoughtChunk(json.RawMessage(`{"content":{"type":"text","text":"思考"}}`), "thinking")
+	now = now.Add(1000 * time.Millisecond)
+	b.onToolUpdate(json.RawMessage(`{"toolCallId":"tc-1","title":"read_file","status":"in_progress"}`))
+	now = now.Add(50 * time.Millisecond)
+	b.onUsageUpdate(json.RawMessage(`{"used":12000,"size":1000000,"_meta":{"antigravity":{"turnUsage":{"inputTokens":2000,"outputTokens":100,"cachedReadTokens":10000,"thoughtTokens":80}}}}`))
+
+	// 工具执行 5 秒后完成 -> 第 2 步起点
+	now = now.Add(5 * time.Second)
+	b.onToolUpdate(json.RawMessage(`{"toolCallId":"tc-1","title":"read_file","status":"completed"}`))
+
+	// 第 2 步：t+1400ms 吐首字（TTFT 1400ms），t+3400ms 轮末 session/prompt 结算总计 200 output（未走 usage_update 的残余 100 output / 2000ms = 50 tok/s）
+	now = now.Add(1400 * time.Millisecond)
+	b.onTextOrThoughtChunk(json.RawMessage(`{"content":{"type":"text","text":"答复"}}`), "text")
+	now = now.Add(2000 * time.Millisecond)
+	b.emitPromptResultWithTiming("s-1", acpPromptResult{
+		StopReason: "end_turn",
+		Usage:      &acpUsage{InputTokens: 3000, OutputTokens: 200, CachedReadTokens: 15000, ThoughtTokens: 80},
+	}, 10050, "", ts)
+
+	tracker := usage.New()
+	tracker.SetExternalTiming(true)
+	for _, line := range bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n")) {
+		tracker.Observe(line)
+	}
+	snap := tracker.Snapshot(nil)
+	if len(snap.Turns) != 1 {
+		t.Fatalf("turns = %d, want 1", len(snap.Turns))
+	}
+	// TTFT: (600 + 1400) / 2 = 1000ms
+	if snap.AvgTTFTMs == nil || *snap.AvgTTFTMs != 1000 {
+		t.Fatalf("AvgTTFTMs = %v, want 1000", snap.AvgTTFTMs)
+	}
+	// tok/s: (100 + 100) / (1.0s + 2.0s) = 66.67 tok/s（不含 5s 工具耗时）
+	if snap.TokensPerSecond == nil || math.Abs(*snap.TokensPerSecond-200.0/3.0) > 0.01 {
+		t.Fatalf("TokensPerSecond = %v, want ~66.67", snap.TokensPerSecond)
+	}
+}
+
+func TestAgyBridgeOutOfTurnSkipsInitialTTFT(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	var out, acp bytes.Buffer
+	b := newTestBridge(&out, &acp)
+	b.SetNowFunc(func() time.Time { return now })
+	b.SetSessionID("s-oot")
+	b.currentModel = "gemini-4-pro"
+
+	b.startOutOfTurnStreamLocked()
+	now = now.Add(2 * time.Second)
+	b.onTextOrThoughtChunk(json.RawMessage(`{"content":{"type":"text","text":"后台消息到了"}}`), "text")
+	now = now.Add(1 * time.Second)
+	b.onUsageUpdate(json.RawMessage(`{"used":5000,"_meta":{"antigravity":{"turnUsage":{"inputTokens":1000,"outputTokens":45}}}}`))
+	b.finishOutOfTurnLocked("end_turn")
+
+	tracker := usage.New()
+	tracker.SetExternalTiming(true)
+	for _, line := range bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n")) {
+		tracker.Observe(line)
+	}
+	snap := tracker.Snapshot(nil)
+	if snap.AvgTTFTMs != nil {
+		t.Fatalf("轮外唤醒首步不应伪造 TTFT，实际 %v", *snap.AvgTTFTMs)
+	}
+	if snap.TokensPerSecond == nil || math.Abs(*snap.TokensPerSecond-45) > 0.01 {
+		t.Fatalf("轮外唤醒 decode 速度 = %v, want 45", snap.TokensPerSecond)
+	}
+}

@@ -606,6 +606,7 @@ func (c *Conversation) chooseHarness(value string) error {
 		return nil
 	}
 	c.harness = next
+	c.usage.SetExternalTiming(next != sessionproto.HarnessClaude)
 	c.setCommands(c.deps.Store.Commands.recallRawFor(c.harness, c.cwd))
 	c.models = nil
 	if fn := c.tool().CachedModels; fn != nil {

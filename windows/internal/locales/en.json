@@ -382,6 +382,8 @@
   "composerCacheWrite": "Cache write",
   "composerOutput": "Output",
   "composerCost": "Cost",
+  "composerTTFT": "TTFT",
+  "composerOutputSpeed": "Output speed",
   "composerContextNotYet": "Shown after first turn",
   "composerContextFullOff": "Almost full, compact manually",
   "composerContextOff": "Auto-compact off",
