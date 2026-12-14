@@ -5,17 +5,18 @@ import (
 	"strings"
 	"sync"
 
-	clientlocales "github.com/dzshzx/Zeta/hub/locales"
-
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	comp "github.com/dzshzx/Zeta/hub/composer"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -69,8 +70,8 @@ func (a *Page) syncMessageActions(p *chatPane) {
 
 func (a *Page) messageCallbacks(p *chatPane) {
 	p.list.FormatPrompt = formattedDraft
-	p.list.UserMenu = func(c *ui.Context, m *ui.Menu, user items.Item, later int) { a.userMenu(c, m, p, user, later) }
-	p.list.Actions = func(c *ui.Context, user items.Item, later int) { a.roundActions(c, p, user, later) }
+	p.list.UserMenu = func(m *ui.Menu, user items.Item, later int) { a.userMenu(m, p, user, later) }
+	p.list.Actions = func(user items.Item, later int) { a.roundActions(p, user, later) }
 }
 
 func (p *chatPane) canRewind() bool {
@@ -79,24 +80,25 @@ func (p *chatPane) canRewind() bool {
 
 // userMenu 是用户消息右键菜单里「复制」后面的项：收藏为常用指令；编辑、还原代码、删除在 Claude Code 认得这条消息时才有。
 // later 是它之后还有几轮。
-func (a *Page) userMenu(c *ui.Context, m *ui.Menu, p *chatPane, it items.Item, later int) {
-	if m.Item(locales.MessageSaveAsPrompt()).Chosen() {
+func (a *Page) userMenu(m *ui.Menu, p *chatPane, it items.Item, later int) {
+	c := ui.Current()
+	m.Item(locales.MessageSaveAsPrompt()).OnClick(viewstate.Action(func() {
 		c.Toast(a.saveMessage(it.Text))
-	}
+	}))
 	if !it.Rewindable {
 		return
 	}
 	off := !p.canRewind()
-	if m.Item(locales.CommonEdit()).Disabled(off).Chosen() {
+	m.Item(locales.CommonEdit()).Disabled(off).OnClick(viewstate.Action(func() {
 		a.beginEdit(p, it, later)
-	}
-	if m.Item(locales.MessageRestoreCode()).Disabled(off).Chosen() {
+	}))
+	m.Item(locales.MessageRestoreCode()).Disabled(off).OnClick(viewstate.Action(func() {
 		a.ask(p, confirmRestore, it, later)
-	}
+	}))
 	m.Separator()
-	if m.Item(locales.CommonDelete()).Disabled(off).Danger().Chosen() {
+	m.Item(locales.CommonDelete()).Disabled(off).Danger().OnClick(viewstate.Action(func() {
 		a.ask(p, confirmDrop, it, later)
-	}
+	}))
 }
 
 // saveMessage 把自己发过的一条消息收藏为常用指令（同手机版 PromptsUi.saveMessage）：直接存、放最前面，不弹编辑框；
@@ -115,25 +117,30 @@ func (a *Page) saveMessage(text string) string {
 	return locales.MessagePromptSaved()
 }
 
-func (a *Page) roundActions(c *ui.Context, p *chatPane, user items.Item, later int) {
-	if later == 0 && (p.state.Busy || p.state.Rewinding) {
-		return
-	}
-	on := p.canRewind()
-	if user.Rewindable {
-		chatview.ActionButton(c, widget.IconRefresh, locales.MessageRegenerate(), on).OnClick(func() { a.ask(p, confirmRegenerate, user, later) })
-		chatview.ActionButton(c, widget.IconDelete, locales.MessageDeleteRound(), on).OnClick(func() { a.ask(p, confirmDrop, user, later) })
-	}
-	if user.Forkable {
-		chatview.ActionButton(c, widget.IconBranch, locales.MessageFork(), on).OnClick(func() {
-			p.failed = nil
-			a.hub.Fork(context.Background(), p.convID, user.RoundLast, func(_ string, err error) {
-				if err != nil {
-					p.fail(err)
-				}
-			})
-		})
-	}
+func (a *Page) roundActions(p *chatPane, user items.Item, later int) {
+	type availability struct{ show, enabled bool }
+	ui.DynamicOn(viewstate.Bind(func() availability {
+		return availability{later != 0 || !p.state.Busy && !p.state.Rewinding, p.canRewind()}
+	}), func(state availability) {
+		if !state.show {
+			return
+		}
+		on := state.enabled
+		if user.Rewindable {
+			chatview.ActionButton(widget.IconRefresh, locales.MessageRegenerate(), on).OnClick(viewstate.Action(func() { a.ask(p, confirmRegenerate, user, later) }))
+			chatview.ActionButton(widget.IconDelete, locales.MessageDeleteRound(), on).OnClick(viewstate.Action(func() { a.ask(p, confirmDrop, user, later) }))
+		}
+		if user.Forkable {
+			chatview.ActionButton(widget.IconBranch, locales.MessageFork(), on).OnClick(viewstate.Action(func() {
+				p.failed = nil
+				a.hub.Fork(context.Background(), p.convID, user.RoundLast, func(_ string, err error) {
+					if err != nil {
+						p.fail(err)
+					}
+				})
+			}))
+		}
+	})
 }
 
 func (a *Page) ask(p *chatPane, kind confirmKind, user items.Item, later int) {
@@ -273,78 +280,75 @@ func (a *Page) submitEdit(p *chatPane, text string, clear func()) bool {
 	return true
 }
 
-func (a *Page) editStrip(c *ui.Context, p *chatPane) {
+func (a *Page) editStrip(p *chatPane) {
 	r := p.acts.editing
 	if r == nil {
 		return
 	}
-	if !p.find.open && !p.editorExpanded && !r.submitting {
-		c.OnWindowShortcut(0, ui.KeyEscape, p.cancelEdit)
-	}
-	k := widget.Of(c)
-	ui.Row(c).FillWidth().MinHeight(widget.DockRowHeight).Padding(0, stripEdgeX, 0, stripContentX).Gap(6).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, widget.IconEdit).Size(14, 14).TextColor(k.PrimaryText)
-		ui.Text(c, locales.MessageEditing()).FontSize(widget.SizeBodyS).FontWeight(widget.WeightLabel).TextColor(k.PrimaryText)
+	ui.Show(viewstate.Bind(func() bool { return !p.find.open && !p.editorExpanded && !r.submitting }), func() {
+		ui.Shortcut(0, ui.KeyEscape, viewstate.Action(p.cancelEdit))
+	})
+	k := widget.Of()
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(widget.DockRowHeight), s.Padding(0, stripEdgeX, 0, stripContentX), s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Icon(widget.IconEdit).Style(s.Width(14), s.Height(14), s.TextColor(k.PrimaryText))
+		ui.Text(locales.MessageEditing()).Style(s.FontSize(widget.SizeBodyS), s.FontWeight(s.Weight(widget.WeightLabel)), s.TextColor(k.PrimaryText))
 		hint := locales.MessageEditHint()
 		if r.later > 0 {
 			hint = locales.MessageEditHintLater()
 		}
-		ui.Text(c, hint).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).
-			Margin(0, 0, 0, 2)
-		widget.FlatButtonTip(c, widget.IconClose, locales.MessageCancelEdit(), widget.FlatSM, widget.FlatIconSM, 4).Disabled(r.submitting).OnClick(p.cancelEdit)
+		ui.Text(hint).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0), s.Margin(0, 0, 0, 2))
+		widget.FlatButtonTip(widget.IconClose, locales.MessageCancelEdit(), widget.FlatSM, widget.FlatIconSM, 4).Disabled(viewstate.Bind(func() bool { return r.submitting })).OnClick(viewstate.Action(p.cancelEdit))
 	})
 }
 
-func (a *Page) messageDialogs(c *ui.Context, p *chatPane) {
+func (a *Page) messageDialogs(p *chatPane) {
 	cf := p.dialog.confirmState()
 	if cf == nil {
 		return
 	}
-	title, summary, button := confirmTexts(cf)
-	ok := false
-	widget.Dialog(c, &cf.open, func() {
-		widget.DialogTitle(c, title, summary)
-		if cf.kind == confirmRestore && cf.changes != nil {
-			ui.Box(c).FillWidth().Padding(0, widget.DialogPadding, 8, widget.DialogPadding).Children(func() {
-				changedFiles(c, cf.changes, p.state.Cwd)
-			})
+	closeDialog := p.dialog.close
+	widget.Dialog(&cf.open, func() {
+		type details struct {
+			asked, code, drop bool
+			changes           *coreapi.CodeChanges
+			failed            string
 		}
-		switch {
-		case cf.changes == nil:
-		case cf.kind == confirmRestore:
-			label := locales.MessageAlsoDropRound()
-			if cf.later > 0 {
-				label = locales.MessageAlsoDropLater()
+		chatBranch(func() details { return details{cf.asked, cf.code, cf.drop, cf.changes, cf.failed} }, func() {
+			title, summary, button := confirmTexts(cf)
+			widget.DialogTitle(title, summary)
+			if cf.kind == confirmRestore && cf.changes != nil {
+				ui.Box().Style(s.Width(s.Fill), s.Padding(0, widget.DialogPadding, 8, widget.DialogPadding)).Children(func() {
+					changedFiles(cf.changes, p.state.Cwd)
+				})
 			}
-			widget.Choice(c, label, "", widget.MarkCheck, cf.drop).OnClick(func() { cf.drop = !cf.drop })
-		default:
-			widget.Choice(c, locales.MessageAlsoRestoreCode(), "", widget.MarkCheck, cf.code).OnClick(func() { cf.code = !cf.code })
-		}
-		widget.ButtonBar(c, func() {
-			if cf.kind == confirmRestore && cf.asked && cf.changes == nil {
-				if widget.DialogButton(c, locales.CommonGotIt(), widget.Recommend).Clicked() {
-					cf.open = false
+			switch {
+			case cf.changes == nil:
+			case cf.kind == confirmRestore:
+				label := locales.MessageAlsoDropRound()
+				if cf.later > 0 {
+					label = locales.MessageAlsoDropLater()
 				}
-				return
+				widget.Choice(label, "", widget.MarkCheck, cf.drop).OnClick(viewstate.Action(func() { cf.drop = !cf.drop }))
+			default:
+				widget.Choice(locales.MessageAlsoRestoreCode(), "", widget.MarkCheck, cf.code).OnClick(viewstate.Action(func() { cf.code = !cf.code }))
 			}
-			if widget.DialogButton(c, locales.CommonCancel(), widget.Plain).Clicked() {
-				cf.open = false
-			}
-			style := widget.Destructive
-			if cf.kind == confirmRegenerate {
-				style = widget.Recommend
-			}
-			if widget.DialogButton(c, button, style).Disabled(cf.kind == confirmRestore && cf.changes == nil).Clicked() {
-				ok, cf.open = true, false
-			}
+			widget.ButtonBar(func() {
+				if cf.kind == confirmRestore && cf.asked && cf.changes == nil {
+					widget.DialogButton(locales.CommonGotIt(), widget.Recommend).OnClick(viewstate.Action(closeDialog))
+					return
+				}
+				widget.DialogButton(locales.CommonCancel(), widget.Plain).OnClick(viewstate.Action(closeDialog))
+				style := widget.Destructive
+				if cf.kind == confirmRegenerate {
+					style = widget.Recommend
+				}
+				widget.DialogButton(button, style).Disabled(cf.kind == confirmRestore && cf.changes == nil).OnClick(viewstate.Action(func() {
+					closeDialog()
+					a.confirmed(cf)
+				}))
+			})
 		})
-	})
-	if ok {
-		a.confirmed(cf)
-	}
-	if !cf.open {
-		p.dialog.close()
-	}
+	}, closeDialog)
 }
 
 func confirmTexts(cf *confirm) (title, summary, button string) {
@@ -384,20 +388,19 @@ func confirmTexts(cf *confirm) (title, summary, button string) {
 	return title, summary, button
 }
 
-func changedFiles(c *ui.Context, ch *coreapi.CodeChanges, cwd string) {
-	k := widget.Of(c)
+func changedFiles(ch *coreapi.CodeChanges, cwd string) {
+	k := widget.Of()
 	const most = 6
-	widget.Surface{Shape: widget.ShapeCard, Fill: k.DialogBlock, Edge: k.Divider}.Paint(ui.Column(c)).FillWidth().Margin(6, 0, 0, 0).Padding(8, 12).Gap(2).Children(func() {
+	widget.Surface{Shape: widget.ShapeCard, Fill: k.DialogBlock, Edge: k.Divider}.Paint(ui.Column()).Style(s.Width(s.Fill), s.Margin(6, 0, 0, 0), s.Padding(8, 12), s.Gap(2)).Children(func() {
 		for i, f := range ch.Files {
 			if i == most {
-				ui.Text(c, locales.MessageMoreFiles(len(ch.Files)-most)).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
+				ui.Text(locales.MessageMoreFiles(len(ch.Files)-most)).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary))
 				break
 			}
 			if cwd != "" && strings.HasPrefix(f, strings.TrimSuffix(cwd, "/")+"/") {
 				f = f[len(strings.TrimSuffix(cwd, "/"))+1:]
 			}
-			ui.Text(c.Key(i), f).Font(widget.Mono).FontSize(widget.SizeBodyXS).TextColor(k.Text).SingleLine().Ellipsis("…").
-				FillWidth()
+			ui.Text(f).Key(i).Style(s.Font(widget.Mono), s.FontSize(widget.SizeBodyXS), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.Width(s.Fill))
 		}
 	})
 }

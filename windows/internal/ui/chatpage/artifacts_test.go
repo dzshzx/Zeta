@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -108,6 +109,10 @@ func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 		t.Fatalf("产物文档保存到本地：%q %v", data, err)
 	}
 	f.click(t, "返回")
+	// 保存和复制后的通知占着窗口底部，等它们从测试窗口消失再操作文件标签。
+	f.tt.MoveTo(ui.Point{X: 20, Y: 20})
+	f.tt.Advance(5 * time.Second)
+	f.notSee(t, locales.PreviewSaved(dest))
 
 	// 右键「其他文件」标签保留复制路径；左键点击改为弹出确认下载到本地弹窗。
 	f.tt.SetClipboard("")
@@ -130,7 +135,7 @@ func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 	f.see(t, "内容较长，只显示了前 512 KiB（共 48.3 KB）")
 	f.click(t, "返回")
 	f.click(t, "返回")
-	if _, ok := f.tt.Access("产物（6）"); ok {
+	if _, ok := f.tt.AccessNamed("产物（6）"); ok {
 		t.Error("输入栏不该再有产物按钮")
 	}
 }
@@ -146,7 +151,7 @@ func TestArtifactDocumentCopyAndWrap(t *testing.T) {
 		t.Errorf("复制全文 = %q，期望 %q", f.tt.Clipboard(), artifactPlan)
 	}
 
-	wrappedBox, ok := f.tt.Access("代码")
+	wrappedBox, ok := f.tt.AccessNamed("代码")
 	if !ok {
 		t.Fatal("找不到代码块")
 	}
@@ -155,7 +160,7 @@ func TestArtifactDocumentCopyAndWrap(t *testing.T) {
 	if f.hub.Settings().WrapLines() {
 		t.Fatal("产物页取消折行后全局设置应持久变为 false")
 	}
-	unwrappedBox, ok := f.tt.Access("代码")
+	unwrappedBox, ok := f.tt.AccessNamed("代码")
 	if !ok {
 		t.Fatal("取消折行后找不到代码块")
 	}
@@ -167,7 +172,7 @@ func TestArtifactDocumentCopyAndWrap(t *testing.T) {
 	if !f.hub.Settings().WrapLines() {
 		t.Fatal("产物页开启折行后全局设置应持久变为 true")
 	}
-	restoredBox, ok := f.tt.Access("代码")
+	restoredBox, ok := f.tt.AccessNamed("代码")
 	if !ok {
 		t.Fatal("重新折行后找不到代码块")
 	}

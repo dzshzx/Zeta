@@ -3,7 +3,7 @@ module github.com/dzshzx/Zeta
 go 1.27.5
 
 require (
-	github.com/egoist/mygo v0.11.1
+	github.com/egoist/mygo v1.0.0-beta.13
 	github.com/klauspost/compress v1.20.5
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/tetratelabs/wazero v1.12.0

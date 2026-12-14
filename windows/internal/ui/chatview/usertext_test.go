@@ -6,7 +6,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 func TestUserTextMarksAndFind(t *testing.T) {
@@ -16,7 +16,8 @@ func TestUserTextMarksAndFind(t *testing.T) {
 	k := widget.For(false)
 	marks := ch.userMarks(k, it)
 	soft, strong := k.FindMatch, k.FindCurrent
-	spans := styledSpans(it.Text, marks, []Match{{Item: "u1", Start: len("改 **加粗** `"), End: len(it.Text) - 1}}, 0, soft, strong)
+	matches := []Match{{Item: "u1", Start: len("改 **加粗** `"), End: len(it.Text) - 1}}
+	spans := styledSpans(it.Text, marks, matches, 0, soft, strong)
 	var text string
 	for _, s := range spans {
 		text += s.Text
@@ -24,19 +25,25 @@ func TestUserTextMarksAndFind(t *testing.T) {
 	if text != it.Text {
 		t.Fatalf("拼回来的字 %q，原文 %q", text, it.Text)
 	}
-	want := map[string]ui.Span{
-		"**":     {Color: k.Tertiary, Weight: widget.WeightBody},
-		"加粗":     {Weight: widget.WeightStrong},
-		"`":      {Color: k.Tertiary, Weight: widget.WeightBody},
-		"gradle": {Color: k.Purple, Background: strong},
+	type runLook struct {
+		color, background style.Color
+		weight            style.Weight
+	}
+	want := map[string]runLook{
+		"**":     {color: k.Tertiary, weight: widget.WeightBody},
+		"加粗":     {weight: widget.WeightStrong},
+		"`":      {color: k.Tertiary, weight: widget.WeightBody},
+		"gradle": {color: k.Purple, background: strong},
 	}
 	for _, s := range spans {
+		appearance := style.Resolve(s.Style)
+		look := runLook{color: appearance.TextColor(), background: appearance.Background(), weight: appearance.FontWeight()}
 		w, ok := want[s.Text]
 		if !ok {
 			continue
 		}
-		if s.Color != w.Color || s.Weight != w.Weight || s.Background != w.Background {
-			t.Errorf("%q：颜色 %v 字重 %d 底色 %v，应为 %v %d %v", s.Text, s.Color, s.Weight, s.Background, w.Color, w.Weight, w.Background)
+		if look != w {
+			t.Errorf("%q 的字色、字重和搜索底色 = %+v，应为 %+v", s.Text, look, w)
 		}
 	}
 	if got := ch.userMarks(k, it); &got[0] != &marks[0] {
@@ -49,8 +56,8 @@ func TestPeerTextNotMarked(t *testing.T) {
 	peer := items.Item{Kind: items.User, ID: "p1", Peer: "home-repo-e8", Text: "**已合入**"}
 	ch.SetItems([]items.Item{peer})
 	var plain bool
-	tt := tester.New(func(c *ui.Context) {
-		ch.bubbleText(c, peer)
+	tt := tester.New(t, func() {
+		ch.bubbleText(peer)
 		plain = len(ch.marks) == 0
 	}, 400, 300)
 	tt.Frame()

@@ -7,7 +7,9 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,6 +31,9 @@ func (a *Page) launchSet(p *chatPane) bool {
 }
 
 func (a *Page) openLaunch(p *chatPane) {
+	if !p.canSwitchHarness() {
+		return
+	}
 	p.prepareModal()
 	init := launchState{dirsRaw: strings.Join(p.state.ExtraDirs, "\n"), sandbox: p.state.Sandbox}
 	if p.state.Agent != nil {
@@ -72,53 +77,49 @@ func (a *Page) loadLaunchAgents(p *chatPane, target *launchState) {
 	})
 }
 
-func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
-	if !p.canSwitchHarness() {
+func (p *chatPane) closeLockedLaunch() {
+	if p.dialog.kind == paneDialogLaunch && !p.canSwitchHarness() {
 		p.dialog.close()
-		return
 	}
+}
+
+func (a *Page) launchDialog(p *chatPane) {
 	s := p.dialog.launchState()
 	if s == nil {
 		return
 	}
 	h := a.harness(p)
 	title := locales.ComposerLaunchTitle(h.Names.Title)
-	widget.Dialog(c, &s.open, func() {
-		save := false
-		widget.DialogTitle(c, title, "")
-		ui.Scroll(c.Key("launch-body")).FillWidth().MaxHeight(420).Shrink(1).Children(func() {
-			ui.Column(c).FillWidth().Children(func() {
+	widget.Dialog(&s.open, func() {
+		widget.DialogTitle(title, "")
+		ui.ScrollView().Key("launch-body").Style(style.Width(style.Fill), style.MaxHeight(420), style.Shrink(1)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill)).Children(func() {
 				if h.Caps.Sandbox {
-					widget.Choice(c.Key("launch-sandbox"), locales.ClaudecfgSandbox(), "", widget.MarkSwitch, s.sandbox).
-						OnClick(func() { s.sandbox = !s.sandbox })
-				}
-				ui.Column(c).FillWidth().Padding(4, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(func() {
-					widget.FormField(c, "--agent", "", "", func() {
-						if widget.Input(c.Key("launch-agent"), &s.agent).Placeholder(locales.ComposerLaunchAgentPlaceholder()).Label(locales.ComposerLaunchAgentPlaceholder()).FillWidth().AutoFocus().Submitted() {
-							save = true
-						}
-						agentCandidates(c, s.agents, &s.agent)
+					chatBranch(func() bool { return s.sandbox }, func() {
+						widget.Choice(locales.ClaudecfgSandbox(), "", widget.MarkSwitch, s.sandbox).Key("launch-sandbox").OnClick(viewstate.Action(func() { s.sandbox = !s.sandbox }))
 					})
-					widget.FormField(c, "--add-dir", "", "", func() {
-						widget.TextArea(c.Key("launch-dirs"), &s.dirsRaw, 3, 6).FillWidth()
+				}
+				ui.Column().Style(style.Width(style.Fill), style.Padding(4, widget.DialogPadding, 8, widget.DialogPadding), style.Gap(12)).Children(func() {
+					widget.FormField("--agent", "", "", func() {
+						widget.Input(&s.agent).Placeholder(locales.ComposerLaunchAgentPlaceholder()).OnSubmit(viewstate.Action(func() { a.applyLaunch(p) })).
+							Label(locales.ComposerLaunchAgentPlaceholder()).Style(style.Width(style.Fill)).AutoFocus()
+						chatBranch(func() [2]string { return [2]string{strings.Join(s.agents, "\x00"), s.agent} }, func() { agentCandidates(s.agents, &s.agent) })
+					})
+					widget.FormField("--add-dir", "", "", func() {
+						widget.TextArea(&s.dirsRaw, 3, 6).Key("launch-dirs").Style(style.Width(style.Fill))
 					})
 				})
 			})
 		})
-		widget.ButtonBar(c, func() {
-			widget.DialogButton(c, locales.CommonCancel(), widget.Plain).OnClick(func() { s.open = false })
-			widget.DialogButton(c, locales.CommonSave(), widget.Recommend).OnClick(func() { a.applyLaunch(p) })
+		widget.ButtonBar(func() {
+			widget.DialogButton(locales.CommonCancel(), widget.Plain).OnClick(viewstate.Action(p.dialog.close))
+			widget.DialogButton(locales.CommonSave(), widget.Recommend).OnClick(viewstate.Action(func() { a.applyLaunch(p) }))
 		})
-		if save {
-			a.applyLaunch(p)
-		}
-	})
-	if !s.open {
-		p.dialog.close()
-	}
+	}, p.dialog.close)
 }
 
 func (a *Page) applyLaunch(p *chatPane) {
+	p.closeLockedLaunch()
 	s := p.dialog.launchState()
 	if s == nil {
 		return
@@ -147,21 +148,21 @@ func (a *Page) applyLaunch(p *chatPane) {
 	})
 }
 
-func agentCandidates(c *ui.Context, agents []string, target *string) {
+func agentCandidates(agents []string, target *string) {
 	if len(agents) == 0 {
 		return
 	}
 	cur := strings.TrimSpace(*target)
-	ui.Row(c.Key("launch-agent-candidates")).FillWidth().Wrap().Gap(6).Children(func() {
+	ui.Row().Key("launch-agent-candidates").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(func() {
 		for _, name := range agents {
 			active := cur == name
-			widget.FilterChip(c.Key("agent:"+name), name, active).OnClick(func() {
+			widget.FilterChip(name, active).Key("agent:" + name).OnClick(viewstate.Action(func() {
 				if active {
 					*target = ""
 				} else {
 					*target = name
 				}
-			})
+			}))
 		}
 	})
 }

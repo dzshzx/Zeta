@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,11 +14,11 @@ import (
 // Tester 的时钟不拨不动，这里每一圈把它拨过真实流逝的时间：后台的东西按真的时间送来，界面上随时间走的
 // （回答的逐字显现、淡入、Context.After）也得跟着走。不拨的话，一帧碰巧画在回答还在送来时，逐字显现就停在
 // 头几个字，显现完才有的操作键（复制、重新生成）永远不出来。
-func drainPosts(posts <-chan func()) {
+func drainPosts(tt *ui.Tester, posts <-chan func()) {
 	for {
 		select {
 		case fn := <-posts:
-			fn()
+			tester.Update(tt, fn)
 		default:
 			return
 		}
@@ -32,7 +33,7 @@ func Until(t testing.TB, tt *ui.Tester, posts <-chan func(), what string, limit 
 	defer step.Stop()
 	last := time.Now()
 	for {
-		drainPosts(posts)
+		drainPosts(tt, posts)
 		now := time.Now()
 		tt.Advance(now.Sub(last))
 		last = now
@@ -49,7 +50,7 @@ func Until(t testing.TB, tt *ui.Tester, posts <-chan func(), what string, limit 
 		step.Reset(50 * time.Millisecond)
 		select {
 		case fn := <-posts:
-			fn()
+			tester.Update(tt, fn)
 		case <-step.C:
 		case <-deadline.C:
 			t.Fatalf("%v 内没等到%s；界面上：%q", limit, what, tt.Texts())

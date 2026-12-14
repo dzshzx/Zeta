@@ -8,6 +8,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestUserBubbleActionsDoNotMoveMessage(t *testing.T) {
@@ -16,13 +17,13 @@ func TestUserBubbleActionsDoNotMoveMessage(t *testing.T) {
 	ch.EditUser = func(it items.Item, later int) { edited = it.ID }
 	const text = "测试复制 **标题**，保留格式。"
 	ch.SetItems([]items.Item{{Kind: items.User, ID: "question", Text: text, Rewindable: true}})
-	tt := newTester(ch, 950, 380, false)
+	tt := newTester(t, ch, 950, 380, false)
 	tt.Frame()
 	r, ok := tt.Find(text)
 	if !ok {
 		t.Fatal("找不到提问")
 	}
-	tt.Move(r.X+4, r.Y+4)
+	tt.MoveTo(ui.Point{X: r.X + 4, Y: r.Y + 4})
 	tt.Frame()
 	if after, _ := tt.Find(text); after != r {
 		t.Fatalf("工具出现导致提问移位 %+v -> %+v", r, after)
@@ -38,9 +39,9 @@ func TestUserBubbleActionsDoNotMoveMessage(t *testing.T) {
 	if edited != "question" {
 		t.Fatalf("没有编辑正确的消息 %q", edited)
 	}
-	tt.Move(18, 361)
+	tt.MoveTo(ui.Point{X: 18, Y: 361})
 	tt.Frame()
-	if _, ok := tt.Access(locales.ChatEditMessage()); ok {
+	if _, ok := tt.AccessNamed(locales.ChatEditMessage()); ok {
 		t.Fatal("指针移开后没有收起操作")
 	}
 }
@@ -49,7 +50,7 @@ func TestLongUserBubbleSearchAndCopy(t *testing.T) {
 	ch := New()
 	text := "请看这段日志。\n" + strings.Repeat("原样保留 🙂 \\test\\input.go\n", 326) + "处理中断的位置"
 	ch.SetItems([]items.Item{{Kind: items.User, ID: "long", Text: text}})
-	tt := newTester(ch, 840, 520, false)
+	tt := newTester(t, ch, 840, 520, false)
 	tt.Frame()
 	if _, ok := tt.Find(text); ok {
 		t.Fatal("长消息不应默认铺满屏幕")
@@ -71,7 +72,7 @@ func TestLongUserBubbleSearchAndCopy(t *testing.T) {
 		t.Fatalf("应就地展示包含命中的片段 %q", preview)
 	}
 	r, _ := tt.Find(preview)
-	tt.Move(r.X+4, r.Y+4)
+	tt.MoveTo(ui.Point{X: r.X + 4, Y: r.Y + 4})
 	tt.Frame()
 	uitest.Click(t, tt, locales.ChatCopyMessage())
 	if got := tt.Clipboard(); got != text {
@@ -88,7 +89,7 @@ func TestLongUserBubbleSearchAndCopy(t *testing.T) {
 	tt.Frame()
 	uitest.Click(t, tt, locales.ChatCollapseMessage())
 	tt.Frame()
-	if _, ok := tt.Access(locales.ChatExpandMessage()); !ok {
+	if _, ok := tt.AccessNamed(locales.ChatExpandMessage()); !ok {
 		t.Fatal("无法重新收起完整消息")
 	}
 }
@@ -97,7 +98,7 @@ func TestCopyAnswerRichFormats(t *testing.T) {
 	ch := New()
 	const text = "请看 **这段** 和 `file.go`。"
 	ch.SetItems([]items.Item{{Kind: items.Answer, ID: "a", Text: text}})
-	tt := newTester(ch, 800, 400, false)
+	tt := newTester(t, ch, 800, 400, false)
 	tt.Frame()
 	uitest.Click(t, tt, locales.CommonCopy())
 	data := tt.ClipboardData()

@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -442,11 +444,11 @@ func TestFileLinkRoutingAndDownloadConfirmation(t *testing.T) {
 	if !ok {
 		t.Fatal("找不到 archive.zip 链接")
 	}
-	f.tt.RightClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
-	if !slices.Contains(f.tt.Menu(), "复制路径") {
-		t.Fatalf("链接右键菜单缺少复制路径：%v", f.tt.Menu())
+	f.tt.RightClickAt(info.Bounds.Center())
+	if !slices.Contains(uitest.MenuItems(f.tt), "复制路径") {
+		t.Fatalf("链接右键菜单缺少复制路径：%v", uitest.MenuItems(f.tt))
 	}
-	if err := f.tt.ChooseMenuItem("复制路径"); err != nil {
+	if err := uitest.ChooseMenuItem(f.tt, "复制路径"); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.tt.Clipboard(); got != "/home/box/archive.zip" {

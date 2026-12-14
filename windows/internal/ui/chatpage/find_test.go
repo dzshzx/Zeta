@@ -17,6 +17,13 @@ func TestFindInConversation(t *testing.T) {
 	f.tt.Frame()
 	f.see(t, "查找提问与回答，不含工具步骤和思考过程")
 	f.see(t, "发送") // 查找栏浮在右上角，输入栏照旧
+	for range 2 {
+		f.click(t, "消息")
+		f.tt.Key(ui.Cmd, ui.KeyF)
+		if !f.tt.Focused("在对话中查找") {
+			t.Fatal("再次按 Ctrl+F 应聚焦已打开的查找框")
+		}
+	}
 	// 焦点已经在查找框里：提问里两处（gradlew、tools/gradle），回答里的行内代码一处；代码块不查。从最新的一处开始
 	f.tt.Type("GRADLE")
 	f.tt.Frame()
@@ -140,7 +147,7 @@ func TestFindBarTooltipClearsTopEdge(t *testing.T) {
 	if !ok {
 		t.Fatalf("缺少查找栏关闭按钮：%q", f.tt.Texts())
 	}
-	f.tt.Move(closeBtn.Bounds.X+closeBtn.Bounds.W/2, closeBtn.Bounds.Y+closeBtn.Bounds.H/2)
+	f.tt.MoveTo(closeBtn.Bounds.Center())
 	f.tt.Advance(time.Second)
 
 	var tip ui.Rect

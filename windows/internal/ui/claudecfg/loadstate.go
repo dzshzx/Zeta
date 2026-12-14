@@ -11,9 +11,9 @@ import (
 // loadState 管配置子页首次读取与重试的状态：用单飞槽挡住晚到的旧请求，首次失败原地留错和重试，
 // 已有数据时再读失败走弹窗提示，不抹掉已有列表。
 type loadState struct {
+	received uint64 // 成功接受的新数据次数，用于更新当前页的列表
 	slot     *async.Slot
 	writeGen uint64
-	loaded   bool
 	err      string
 }
 
@@ -37,20 +37,24 @@ func (s *loadState) replace(p *Page) (inView func() bool, reportErr func() bool)
 }
 
 func (s *loadState) succeed() {
-	s.loaded = true
+	s.received++
 	s.err = ""
 }
 
 func (s *loadState) fail(p *Page, title string, err error) {
-	if !s.loaded {
+	if s.received == 0 {
 		s.err = err.Error()
 		return
 	}
 	p.failed(title, err)
 }
 
+func (s *loadState) pending() bool {
+	return s.received == 0 && s.err == ""
+}
+
 func (s *loadState) hasError() bool {
-	return !s.loaded && s.err != ""
+	return s.received == 0 && s.err != ""
 }
 
 func pendingRow(l *widget.List, failTitle, errMsg string, onRetry func()) {
@@ -62,7 +66,7 @@ func pendingRow(l *widget.List, failTitle, errMsg string, onRetry func()) {
 }
 
 func (s *loadState) render(l *widget.List, failTitle string, onRetry func()) bool {
-	if s.loaded {
+	if s.received != 0 {
 		return false
 	}
 	pendingRow(l, failTitle, s.err, onRetry)

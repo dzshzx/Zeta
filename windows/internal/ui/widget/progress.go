@@ -3,6 +3,7 @@ package widget
 import (
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,15 +19,19 @@ const (
 )
 
 // DoneInk 是「做完」的深灰：状态图标和进度条里做完的那一段用它，不用绿色。
-func DoneInk(k *Colors) ui.Color { return k.Primary.Mix(k.OnPrimary, 0.2) }
+func DoneInk(k *Colors) s.Color { return k.Primary.Mix(k.OnPrimary, 0.2) }
 
 // StatusMark 画直径 size 的状态图标。
-func StatusMark(c *ui.Context, mark StepMark, size float32) ui.Element {
-	k := Of(c)
-	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+func StatusMark(mark StepMark, size float32) ui.Element {
+	k := Of()
+	el := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true))
+	if mark == MarkRunning {
+		AnimateSteps(el)
+	}
+	return el.Draw(func(p *ui.Painter, r ui.Rect) {
 		cx, cy, unit := r.X+r.W/2, r.Y+r.H/2, r.W/16
 		at := func(x, y float32) (float32, float32) { return cx + x*unit, cy + y*unit }
-		disc := func(color ui.Color) { p.FillPath(new(ui.Path).Circle(cx, cy, 7*unit), color) }
+		disc := func(color s.Color) { p.FillPath(new(ui.Path).Circle(cx, cy, 7*unit), color) }
 		stroke := func(path *ui.Path) { p.StrokePath(path, 1.6*unit, k.OnPrimary) }
 		switch mark {
 		case MarkDone:
@@ -70,9 +75,9 @@ func StatusMark(c *ui.Context, mark StepMark, size float32) ui.Element {
 }
 
 // CountBar 画一条计数进度条：total 个里结束了 ended 个，其中 failed 个失败画成红色。
-func CountBar(c *ui.Context, ended, failed, total int, height float32) ui.Element {
-	k := Of(c)
-	return ui.Box(c).FillWidth().Height(height).Role(ui.RoleProgress).Range(0, float64(max(total, 1)), float64(ended)).
+func CountBar(ended, failed, total int, height float32) ui.Element {
+	k := Of()
+	return ui.Box().Style(s.Width(s.Fill), s.Height(height)).Role(ui.RoleProgress).Range(0, float64(max(total, 1)), float64(ended)).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Clip(r, r.H/2, func() {
 				p.Fill(r, k.Track.Alpha(0.7), 0)

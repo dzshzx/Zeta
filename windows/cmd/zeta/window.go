@@ -21,6 +21,7 @@ const (
 type desktopWindow struct {
 	win    *mygo.Window
 	show   func()
+	post   func(func())
 	locked *atomic.Bool
 }
 
@@ -44,7 +45,7 @@ func (w desktopWindow) Notify(n zui.Note) {
 	m.OnClick(func() {
 		w.show()
 		if n.Open != nil {
-			w.win.Update(n.Open)
+			w.post(n.Open)
 		}
 	})
 	if err := m.Show(); err != nil {

@@ -13,7 +13,9 @@ import (
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -225,69 +227,75 @@ const (
 
 const artifactPreviewHeight = 164
 
-func (a *Page) artifactsPage(c *ui.Context, p *chatPane) {
-	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
-	widget.Header(c, locales.ChatArtifactsTitle(), func() { a.back(p) })
-	images, docs, others := artifactGroups(p.state.Artifacts)
-	widget.Body(c, "artifacts", func() {
-		if len(p.state.Artifacts) == 0 {
-			widget.Group(c, "", "", func(l *widget.List) { l.Message(locales.ChatArtifactsEmpty()) })
-			return
-		}
-		if len(images) > 0 {
-			artifactImages(c, p, images)
-		}
-		if len(docs) > 0 {
-			a.artifactDocs(c, p, docs)
-		}
-		if len(others) > 0 {
-			a.artifactOthers(c, p, others)
-		}
+func (a *Page) artifactsPage(p *chatPane) {
+	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
+	widget.Header(locales.ChatArtifactsTitle(), func() { a.back(p) })
+	widget.Body("artifacts", func() {
+		ui.DynamicOn(viewstate.Bind(func() uint64 { return p.revs.Artifacts }), func(uint64) {
+			images, docs, others := artifactGroups(p.state.Artifacts)
+			if len(p.state.Artifacts) == 0 {
+				widget.Group("", "", func(l *widget.List) { l.Message(locales.ChatArtifactsEmpty()) })
+				return
+			}
+			if len(images) > 0 {
+				artifactImages(p, images)
+			}
+			if len(docs) > 0 {
+				a.artifactDocs(p, docs)
+			}
+			if len(others) > 0 {
+				a.artifactOthers(p, others)
+			}
+		})
 	})
 }
 
-func artifactImages(c *ui.Context, p *chatPane, images []coreapi.ArtifactInfo) {
-	k := widget.Of(c)
+func artifactImages(p *chatPane, images []coreapi.ArtifactInfo) {
+	k := widget.Of()
 	subInk := widget.For(true).Secondary
 	list := make([]items.Image, len(images))
 	for i, art := range images {
 		list[i] = items.Image{Kind: items.Session, File: art.Image.File, Ref: art.Image.Ref}
 	}
-	ui.Row(c).FillWidth().Padding(0, 16, 16, 16).Gap(12).Wrap().Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 16, 16, 16), style.Gap(12), style.Wrap(true)).Children(func() {
 		for i, art := range images {
-			ratio := p.list.Aspect(c, chatview.TileThumbnail(list[i]))
-			if ratio == 0 {
-				ratio = artifactImagePending
-			}
-			w := artifactImageHeight * min(max(ratio, artifactImageMinRatio), artifactImageMaxRatio)
-			p.list.Tile(c.Key(art.Name), list, i, w, artifactImageHeight, art.Path, func() {
-				widget.Surface{
-					Shape:    widget.Shape{Radii: [4]float32{0, 0, widget.RadiusCard, widget.RadiusCard}},
-					Gradient: ui.LinearGradient{From: ui.Transparent, To: k.Mask, Angle: 180},
-				}.Paint(ui.Column(c)).Absolute().Left(0).Right(0).Bottom(0).Padding(28, 12, 10, 12).Children(func() {
-					ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.OnDanger).SingleLine().TruncateMiddle()
-					ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(subInk).SingleLine()
-				})
+			aspect := p.list.Aspect(chatview.TileThumbnail(list[i]))
+			ui.DynamicOn(func() float32 {
+				ratio := aspect()
+				if ratio == 0 {
+					ratio = artifactImagePending
+				}
+				return artifactImageHeight * min(max(ratio, artifactImageMinRatio), artifactImageMaxRatio)
+			}, func(w float32) {
+				p.list.Tile(list, i, w, artifactImageHeight, art.Path, func() {
+					widget.Surface{
+						Shape:    widget.Shape{Radii: [4]float32{0, 0, widget.RadiusCard, widget.RadiusCard}},
+						Gradient: ui.LinearGradient{From: style.Transparent, To: k.Mask, Angle: 180},
+					}.Paint(ui.Column()).Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Padding(28, 12, 10, 12)).Children(func() {
+						ui.Text(art.Name).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.OnDanger), style.MaxLines(1), style.Ellipsis("…")).TruncateMiddle()
+						ui.Text(attach.FormatBytes(art.Size)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(subInk), style.SingleLine(true))
+					})
+				}).Key(art.Name)
 			})
 		}
 	})
 }
 
-func (a *Page) artifactDocs(c *ui.Context, p *chatPane, docs []coreapi.ArtifactInfo) {
+func (a *Page) artifactDocs(p *chatPane, docs []coreapi.ArtifactInfo) {
 	if p.artifactPreview == nil {
 		p.artifactPreview = chatview.NewDocument()
 		p.artifactPreview.WrapLines = a.wrapLines
 		p.artifactPreview.SetWrapLines = a.setWrapLines
 	}
 	p.artifactPreview.OnOpenFile = func(path string) { a.openFileLink(p, path) }
-	ui.Column(c).FillWidth().Padding(0, 16, 16, 16).Gap(12).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Padding(0, 16, 16, 16), style.Gap(12)).Children(func() {
 		for i := 0; i < len(docs); i += 2 {
-			ui.Row(c.Key(docs[i].Name)).FillWidth().Gap(12).Children(func() {
-				a.artifactDocCard(c, p, docs[i])
+			ui.Row().Key(docs[i].Name).Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+				a.artifactDocCard(p, docs[i])
 				if i+1 < len(docs) {
-					a.artifactDocCard(c, p, docs[i+1])
+					a.artifactDocCard(p, docs[i+1])
 				} else {
-					ui.Box(c).Grow(1).Basis(0)
+					ui.Box().Style(style.Grow(1), style.Basis(0))
 				}
 			})
 		}
@@ -296,40 +304,37 @@ func (a *Page) artifactDocs(c *ui.Context, p *chatPane, docs []coreapi.ArtifactI
 
 // artifactDocCard 是一份文档产物的卡片：上面是正文开头的样子（Markdown 照回答的样子排，别的文字用等宽字），下面一行小字是文件名、
 // 大小和改动时间。整张卡片是一个按钮，盖在最上面：预览里的链接、代码块都点不到，点哪里都是打开这份文档。
-func (a *Page) artifactDocCard(c *ui.Context, p *chatPane, art coreapi.ArtifactInfo) {
-	k := widget.Of(c)
-	c = c.Key(art.Name)
-	card := widget.CardSurface(k).Paint(ui.Column(c)).Grow(1).Basis(0).MinWidth(0).Clip()
+func (a *Page) artifactDocCard(p *chatPane, art coreapi.ArtifactInfo) {
+	k := widget.Of()
+	card := widget.CardSurface(k).Paint(ui.Column().Key(art.Name)).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Overflow(style.Clip))
 	card.Children(func() {
-		ui.Column(c).FillWidth().Height(artifactPreviewHeight).Padding(14, 18, 0, 18).Clip().
-			MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: k.Text, At: 0}, {Color: k.Text, At: 0.62}, {Color: ui.Transparent, At: 1}}}).
+		ui.Column().Style(style.Width(style.Fill), style.Height(artifactPreviewHeight), style.Padding(14, 18, 0, 18), style.Overflow(style.Clip)).
+			Mask(ui.Mask{Image: ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: k.Text, At: 0}, {Color: k.Text, At: 0.62}, {Color: style.Transparent, At: 1}}}}).
 			Children(func() {
 				switch art.Kind {
 				case coreapi.ArtifactMarkdown:
-					p.artifactPreview.View(c, art.Preview).FillWidth().Shrink(0)
+					p.artifactPreview.View(art.Preview).Style(style.Width(style.Fill), style.NoShrink(true))
 				case coreapi.ArtifactHTML:
-					ui.Column(c).FillWidth().Gap(8).Shrink(0).Children(func() {
-						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-							widget.Tag(c, "HTML", widget.StatusRunning)
+					ui.Column().Style(style.Width(style.Fill), style.Gap(8), style.NoShrink(true)).Children(func() {
+						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+							widget.Tag("HTML", widget.StatusRunning)
 							title := strings.TrimSpace(art.Preview)
 							if title == "" {
 								title = art.Name
 							}
-							ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.WeightSectionTitle).TextColor(k.Text).
-								SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+							ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 						})
 						hint := strings.TrimSpace(art.Summary)
 						if hint == "" {
 							hint = locales.PreviewHTMLHint()
 						}
-						ui.Text(c, hint).FontSize(widget.SizeBodyXS).LineHeight(1.45).TextColor(k.Secondary).MaxLines(4).Ellipsis("…")
+						ui.Text(hint).Style(style.FontSize(widget.SizeBodyXS), style.LineHeight(1.45), style.TextColor(k.Secondary), style.MaxLines(4), style.Ellipsis("…"))
 					})
 				case coreapi.ArtifactPDF:
-					ui.Column(c).FillWidth().Gap(8).Shrink(0).Children(func() {
-						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-							widget.Tag(c, "PDF", widget.StatusWarning)
-							ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.WeightSectionTitle).TextColor(k.Text).
-								SingleLine().TruncateMiddle().Grow(1).MinWidth(0)
+					ui.Column().Style(style.Width(style.Fill), style.Gap(8), style.NoShrink(true)).Children(func() {
+						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+							widget.Tag("PDF", widget.StatusWarning)
+							ui.Text(art.Name).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.MaxLines(1), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0)).TruncateMiddle()
 						})
 						hint := strings.TrimSpace(art.Summary)
 						if hint == "" {
@@ -338,111 +343,111 @@ func (a *Page) artifactDocCard(c *ui.Context, p *chatPane, art coreapi.ArtifactI
 						if art.Size > 0 {
 							hint = attach.FormatBytes(art.Size) + " · " + hint
 						}
-						ui.Text(c, hint).FontSize(widget.SizeBodyXS).LineHeight(1.45).TextColor(k.Secondary).MaxLines(4).Ellipsis("…")
+						ui.Text(hint).Style(style.FontSize(widget.SizeBodyXS), style.LineHeight(1.45), style.TextColor(k.Secondary), style.MaxLines(4), style.Ellipsis("…"))
 					})
 				default:
-					ui.Text(c, art.Preview).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.5).TextColor(k.Text).Shrink(0)
+					ui.Text(art.Preview).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.5), style.TextColor(k.Text), style.NoShrink(true))
 				}
 			})
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Padding(10, 18, 12, 18).Children(func() {
-			ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
-			ui.Text(c, artifactMeta(art)).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Shrink(0)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center), style.Padding(10, 18, 12, 18)).Children(func() {
+			ui.Text(art.Name).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.MaxLines(1), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0)).TruncateMiddle()
+			ui.Text(artifactMeta(art)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
 		})
-		open := ui.ButtonBase(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Label(art.Name).Cursor(ui.CursorPointer).FocusRingOffset(-2)
+		open := ui.ButtonBase().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Cursor(style.CursorPointer)).Label(art.Name).FocusRingOffset(-2)
 		if art.Path != "" {
-			open.Tooltip(art.Path).ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, art.Path) })
+			open.Tooltip(art.Path).ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(m, art.Path) })
 		}
 		paintRowState(k, open)
-		open.OnClick(func() { a.openArtifact(p, art) })
+		open.OnClick(viewstate.Action(func() { a.openArtifact(p, art) }))
 	})
 }
 
 // artifactOthers 是不能在这里直接浏览的文件（不是图片也不是文档）：一行说明，下面一排写文件名和大小的小标签；
 // 有路径时点击弹出确认下载到本地对话框，右键继续保留「复制路径」。
-func (a *Page) artifactOthers(c *ui.Context, p *chatPane, others []coreapi.ArtifactInfo) {
-	k := widget.Of(c)
-	ui.Text(c, locales.ChatArtifactsOther()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(4, 16, 8, 16)
-	ui.Row(c).FillWidth().Padding(0, 16, 16, 16).Gap(8).Wrap().Children(func() {
+func (a *Page) artifactOthers(p *chatPane, others []coreapi.ArtifactInfo) {
+	k := widget.Of()
+	ui.Text(locales.ChatArtifactsOther()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(4, 16, 8, 16))
+	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 16, 16, 16), style.Gap(8), style.Wrap(true)).Children(func() {
 		for _, art := range others {
 			surface := widget.Surface{Shape: widget.ShapeControl, Fill: k.Tint}
 			var chip ui.Element
 			if art.Path != "" {
-				btn := ui.ButtonBase(c.Key(art.Name)).Label(art.Name).Tooltip(art.Path).
-					ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, art.Path) })
-				btn.OnClick(func() { a.openDownloadConfirm(p, art.Name, art.Path, art.Size, false) })
-				chip = surface.PaintInteractive(c, btn)
+				btn := ui.ButtonBase().Key(art.Name).Label(art.Name).Tooltip(art.Path).
+					ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(m, art.Path) })
+				btn.OnClick(viewstate.Action(func() { a.openDownloadConfirm(p, art.Name, art.Path, art.Size, false) }))
+				chip = surface.PaintInteractive(btn)
 			} else {
-				chip = surface.Paint(ui.Row(c.Key(art.Name)))
+				chip = surface.Paint(ui.Row().Key(art.Name))
 			}
-			chip.Gap(8).AlignItems(ui.Center).Padding(5, 10).Children(func() {
-				ui.Text(c, art.Name).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().TruncateMiddle()
-				ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine()
+			chip.Style(style.Gap(8), style.Align(style.Center), style.Padding(5, 10)).Children(func() {
+				ui.Text(art.Name).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.MaxLines(1)).TruncateMiddle()
+				ui.Text(attach.FormatBytes(art.Size)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true))
 				if art.Path != "" {
-					ui.Icon(c, widget.IconDownload).Size(12, 12).TextColor(k.Tertiary)
+					ui.Icon(widget.IconDownload).Style(style.Width(12), style.Height(12), style.TextColor(k.Tertiary))
 				}
 			})
 		}
 	})
 }
 
-func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
-	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
+func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
+	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
 	wrapped := a.wrapLines()
 	var right func()
 	if d.path != "" || d.content != nil {
 		right = func() {
 			if d.path != "" {
-				widget.IconButton(c, widget.IconFile, locales.ChatCopyFilePath()).Tooltip(d.path).
-					OnClick(func() { chatview.CopyFilePath(c, d.path) })
+				widget.IconButton(widget.IconFile, locales.ChatCopyFilePath()).Tooltip(d.path).
+					OnClick(func() { chatview.CopyFilePath(d.path) })
 			}
 			if d.content != nil {
 				wrapLabel := locales.ChatWrapLines()
 				if wrapped {
 					wrapLabel = locales.ChatUnwrapLines()
 				}
-				if widget.ToggleIconButton(c, widget.IconWrapText, wrapLabel, wrapped).Clicked() {
+				widget.ToggleIconButton(widget.IconWrapText, wrapLabel, wrapped).OnClick(viewstate.Action(func() {
 					wrapped = !wrapped
 					a.setWrapLines(wrapped)
-				}
-				widget.CopyIconButton(c, &d.copiedAt, locales.ChatCopyAll(), d.content.Content, true)
-				widget.IconButton(c, widget.IconDownload, locales.PreviewSaveToLocal()).Disabled(d.saving).
-					OnClick(func() { a.saveArtifactDocToLocal(p, d) })
+				}))
+				widget.CopyIconButton(&d.copiedAt, locales.ChatCopyAll(), func() string { return d.content.Content }, true)
+				widget.IconButton(widget.IconDownload, locales.PreviewSaveToLocal()).Disabled(d.saving).
+					OnClick(viewstate.Action(func() { a.saveArtifactDocToLocal(p, d) }))
 			}
 		}
 	}
-	widget.HeaderWith(c, d.name, func() { a.back(p) }, right)
+	widget.HeaderWith(d.name, func() { a.back(p) }, right)
 	switch {
 	case d.failed != nil:
-		ui.Box(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			widget.PageMessage(c, locales.ChatArtifactLoadFailed(clientlocales.ErrorText(d.failed)), "", locales.CommonRetry(), func() {
+		ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+			widget.PageMessage(locales.ChatArtifactLoadFailed(clientlocales.ErrorText(d.failed)), "", locales.CommonRetry(), func() {
 				a.loadArtifactDoc(p, d)
 			})
 		})
 	case d.content != nil:
-		artifactDocBody(c, d, wrapped)
+		artifactDocBody(d, wrapped)
 	default:
-		ui.Box(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			widget.LoadingCenter(c, "")
+		ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+			widget.LoadingCenter("")
 		})
 	}
 }
 
-func artifactDocBody(c *ui.Context, d *artifactDoc, wrapLines bool) {
+func artifactDocBody(d *artifactDoc, wrapLines bool) {
 	isMarkdown := d.content.Kind == coreapi.ArtifactMarkdown
 	footer := ""
 	if d.content.Truncated {
 		footer = locales.ChatArtifactTruncated(attach.FormatBytes(d.content.Size))
 	}
 	if !isMarkdown {
-		renderMonospaceChunks(c, "artifact-doc", d.chunks, wrapLines, footer)
+		renderMonospaceChunks("artifact-doc", d.chunks, wrapLines, footer)
 		return
 	}
-	k := widget.Of(c)
-	ui.Scroll(c.Key("artifact-doc")).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 32, 32, 32).Children(func() {
-			d.md.View(c, d.content.Content).FillWidth()
+	k := widget.Of()
+	ui.ScrollView().Key("artifact-doc").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.Padding(8, 32, 32, 32)).Children(func() {
+			d.md.View(d.content.Content).Style(style.Width(style.Fill))
 			if footer != "" {
-				ui.Text(c, footer).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(12, 0, 0, 0).Unselectable()
+				ui.Text(footer).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(12, 0, 0, 0)).Unselectable()
 			}
 		})
 	})

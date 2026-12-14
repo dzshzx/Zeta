@@ -137,6 +137,7 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 		v := c.recalled.view()
 		recalled = &v
 	}
+	speed, speedInherited := c.speedView()
 	return map[string]json.RawMessage{
 		"key":             raw(c.ID),
 		"harness":         raw(c.harness),
@@ -166,7 +167,8 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 		"reported_model":  raw(c.reportedModel),
 		"effort":          raw(nilIfEmpty(c.effort)),
 		"ultracode":       raw(c.ultracodeView()),
-		"speed":           raw(c.speedView()),
+		"speed":           raw(speed),
+		"speed_inherited": raw(speedInherited),
 		"agent":           raw(nilIfEmpty(c.agent)),
 		"extra_dirs":      raw(nonNilSlice(c.extraDirs)),
 		"sandbox":         raw(c.sandbox),

@@ -8,6 +8,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 )
 
 func TestAnswerImagesShowAndOpen(t *testing.T) {
@@ -33,7 +34,7 @@ func TestAnswerImagesShowAndOpen(t *testing.T) {
 			}},
 		},
 	}})
-	tt, w := viewerTester(ch, false, nil)
+	tt, w := viewerTester(t, ch, false, nil)
 	settleImages(ch, tt)
 	slices.Sort(asked)
 	if !slices.Equal(asked, []string{"/tmp/p/page-0.png", "/w/out/page-4.png"}) {
@@ -48,7 +49,7 @@ func TestAnswerImagesShowAndOpen(t *testing.T) {
 		t.Fatalf("画出的图 %v，正文在 %v", shown, text)
 	}
 	at := shown[1]
-	tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
+	tt.ClickAt(at.Center())
 	tt.Frame()
 	if w.v == nil || !tt.HasText("2 / 2") {
 		t.Fatalf("点第二张：开着 %v，%q", w.v != nil, tt.Texts())
@@ -71,7 +72,7 @@ func TestRemoteAnswerImageWaitsForTap(t *testing.T) {
 			Groups: [][]items.Image{{{Kind: items.Remote, URL: "https://img.example.com/a/b.png"}}},
 		},
 	}})
-	tt := newTester(ch, 700, 600, false)
+	tt := newTester(t, ch, 700, 600, false)
 	settleImages(ch, tt)
 	if len(asked) != 0 {
 		t.Fatal("没点就取了网络图")
@@ -91,9 +92,9 @@ func TestViewerStepHonorsRemoteImageOptIn(t *testing.T) {
 	asked := make(chan string, 4)
 	png := testPNG(t, 40, 30)
 	ch.LoadMarkdownImage = func(url string) ([]byte, error) { asked <- url; return png, nil }
-	tt, w := viewerTester(ch, false, newFakeFiles(t))
+	tt, w := viewerTester(t, ch, false, newFakeFiles(t))
 	images := []items.Image{{Kind: items.File, Path: "/local.png"}, {Kind: items.Remote, URL: "https://img.example.com/r.png"}}
-	w.v = NewViewer(ch, images, 0)
+	tester.Update(tt, func() { w.v = NewViewer(ch, images, 0) })
 	waitForFile := func(im items.Image) {
 		t.Helper()
 		settleImages(ch, tt)
@@ -106,7 +107,7 @@ func TestViewerStepHonorsRemoteImageOptIn(t *testing.T) {
 	if len(asked) != 1 || <-asked != "/local.png" {
 		t.Fatalf("首张本地图应只取一次，实际请求队列中有 %d 项", len(asked))
 	}
-	w.v.step(1)
+	tester.Update(tt, func() { w.v.step(1) })
 	settleImages(ch, tt)
 	if len(asked) != 0 || !tt.HasText("加载图片 · img.example.com") {
 		t.Fatal("翻页时没有等待点击就加载网络图片")
@@ -166,12 +167,12 @@ func TestRemoteAnswerImageAutoLoads(t *testing.T) {
 			Groups: [][]items.Image{{{Kind: items.Remote, URL: "https://img.example.com/a/b.png"}}},
 		},
 	}})
-	tt := newTester(ch, 700, 600, false)
+	tt := newTester(t, ch, 700, 600, false)
 	settleImages(ch, tt)
 	if len(asked) != 0 || !tt.HasText("加载图片 · img.example.com") {
 		t.Fatalf("关着时要先问：取了 %d 张，%q", len(asked), tt.Texts())
 	}
-	on = true
+	tester.Update(tt, func() { on = true })
 	settleImages(ch, tt)
 	if len(asked) != 1 {
 		t.Fatalf("打开以后没去取：%q", tt.Texts())
@@ -216,19 +217,19 @@ func TestAnswerImageFileVersionChangeReloads(t *testing.T) {
 		}
 	}
 	ch.SetItems([]items.Item{itemWithVersion("100:10")})
-	tt := newTester(ch, 700, 600, false)
+	tt := newTester(t, ch, 700, 600, false)
 	settleImages(ch, tt)
 	if calls != 1 {
 		t.Fatalf("首次加载应调 1 次，实际 %d", calls)
 	}
 	// 版本不变时复用缓存，不重新拉取。
-	ch.SetItems([]items.Item{itemWithVersion("100:10")})
+	tester.Update(tt, func() { ch.SetItems([]items.Item{itemWithVersion("100:10")}) })
 	settleImages(ch, tt)
 	if calls != 1 {
 		t.Fatalf("版本不变不应重拉，实际 %d", calls)
 	}
 	// 文件被覆写导致 Version 变更：缓存键变化，重新拉取并刷新尺寸。
-	ch.SetItems([]items.Item{itemWithVersion("200:25")})
+	tester.Update(tt, func() { ch.SetItems([]items.Item{itemWithVersion("200:25")}) })
 	settleImages(ch, tt)
 	if calls != 2 {
 		t.Fatalf("版本变化后应重新拉取，实际 %d", calls)

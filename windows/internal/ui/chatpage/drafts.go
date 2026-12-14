@@ -149,14 +149,17 @@ func (a *Page) ForgetDrafts(ids []string) (wait func()) {
 	return a.draftBook().Forget(ids)
 }
 
-// SaveDraftsWhenDue 在每一帧末尾看草稿该不该存盘：样子变了以后停下 hub/composer.DraftSaveDelay 才存，还没到时到点再画一帧。
-func (a *Page) SaveDraftsWhenDue(c *ui.Context) {
-	b := a.drafts
-	if b == nil {
+// SaveDraftsWhenDue 在草稿或附件变化后安排写盘。输入停下 DraftSaveDelay 后只唤醒一次。
+func (a *Page) SaveDraftsWhenDue() {
+	if a.drafts == nil {
 		return
 	}
-	if wait := b.PollSave(c.Now()); wait > 0 {
-		c.After(wait)
+	c := ui.Current()
+	if wait := a.drafts.PollSave(c.Now()); wait > 0 && a.cancelDraftSave == nil {
+		a.cancelDraftSave = c.After(wait, func() {
+			a.cancelDraftSave = nil
+			a.SaveDraftsWhenDue()
+		})
 	}
 }
 

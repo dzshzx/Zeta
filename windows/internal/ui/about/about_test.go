@@ -14,6 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/appversion"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/update"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -48,16 +49,18 @@ func manifest() *update.Manifest {
 	}
 }
 
-func newPage(v appversion.Version, st update.Status) (*Page, *updates, *prefs, *ui.Tester) {
+func newPage(t testing.TB, v appversion.Version, st update.Status) (*Page, *updates, *prefs, *ui.Tester) {
 	u := &updates{enabled: v.Release(), status: st}
 	pr := &prefs{auto: true}
 	p := &Page{Version: v, Updates: u, Prefs: pr}
-	tt := tester.New(func(c *ui.Context) { ui.Scroll(c).Fill().Children(func() { p.View(c) }) }, 720, 2000)
+	tt := tester.New(t, func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { p.View() })
+	}, 720, 2000)
 	return p, u, pr, tt
 }
 
 func TestDevelopmentBuild(t *testing.T) {
-	_, _, _, tt := newPage(appversion.Version{Code: 815, Name: "0.7.7-dev.3+gabc1234"}, update.Status{})
+	_, _, _, tt := newPage(t, appversion.Version{Code: 815, Name: "0.7.7-dev.3+gabc1234"}, update.Status{})
 	for _, s := range []string{"版本", "0.7.7-dev.3+gabc1234", "开发版"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
@@ -71,7 +74,7 @@ func TestDevelopmentBuild(t *testing.T) {
 }
 
 func TestCheck(t *testing.T) {
-	_, u, pr, tt := newPage(release, update.Status{})
+	_, u, pr, tt := newPage(t, release, update.Status{})
 	if tt.HasText("开发版") || !tt.HasText("0.7.5") {
 		t.Errorf("texts %q", tt.Texts())
 	}
@@ -83,7 +86,7 @@ func TestCheck(t *testing.T) {
 	}
 
 	u.status = update.Status{Phase: update.Checking}
-	tt.Frame()
+	tester.Refresh(tt)
 	if !tt.HasText("正在检查…") {
 		t.Errorf("checking: %q", tt.Texts())
 	}
@@ -92,12 +95,12 @@ func TestCheck(t *testing.T) {
 		t.Errorf("checked again while checking: %q", u.calls)
 	}
 	u.status = update.Status{Phase: update.CheckFailed, Reason: "连 github.com 超时；连 gh-proxy.com 超时"}
-	tt.Frame()
+	tester.Refresh(tt)
 	if !tt.HasText("检查失败") || !tt.HasText("连 github.com 超时；连 gh-proxy.com 超时") {
 		t.Errorf("failed: %q", tt.Texts())
 	}
 	u.status = update.Status{Phase: update.UpToDate}
-	tt.Frame()
+	tester.Refresh(tt)
 	if !tt.HasText("已是最新版本") {
 		t.Errorf("up to date: %q", tt.Texts())
 	}
@@ -106,14 +109,14 @@ func TestCheck(t *testing.T) {
 	if !ok || !toggle.Checked {
 		t.Fatalf("switch %+v, found %v", toggle, ok)
 	}
-	tt.ClickAt(toggle.Bounds.X+toggle.Bounds.W/2, toggle.Bounds.Y+toggle.Bounds.H/2)
+	tt.ClickAt(toggle.Bounds.Center())
 	if pr.auto {
 		t.Error("the switch did not turn automatic checks off")
 	}
 }
 
 func TestAvailable(t *testing.T) {
-	_, u, _, tt := newPage(release, update.Status{Phase: update.Available, Manifest: manifest()})
+	_, u, _, tt := newPage(t, release, update.Status{Phase: update.Available, Manifest: manifest()})
 	for _, s := range []string{"有新版本 0.7.6", "Zeta 0.7.6", "12.0 MB · 2026-11-21 发布", "更新说明", "安装时 Zeta 会关闭，完成后自动重新打开。"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
@@ -128,7 +131,7 @@ func TestAvailable(t *testing.T) {
 	}
 
 	u.status.Step, u.status.Done = update.Downloading, 3<<20
-	tt.Frame()
+	tester.Refresh(tt)
 	if !tt.HasText("正在下载 3.0 MB / 12.0 MB") {
 		t.Errorf("downloading: %q", tt.Texts())
 	}
@@ -140,7 +143,7 @@ func TestAvailable(t *testing.T) {
 	}
 
 	u.status.Step, u.status.Reason = update.Failed, "从 github.com 下的文件 sha256 和清单不一致，已删掉"
-	tt.Frame()
+	tester.Refresh(tt)
 	if !tt.HasText(u.status.Reason) {
 		t.Errorf("failed: %q", tt.Texts())
 	}
@@ -153,7 +156,7 @@ func TestAvailable(t *testing.T) {
 
 	for step, text := range map[update.Step]string{update.Verifying: "正在校验…", update.Installing: "正在安装…"} {
 		u.status.Step = step
-		tt.Frame()
+		tester.Refresh(tt)
 		if !tt.HasText(text) || shows(tt, "更新") || shows(tt, "取消") || shows(tt, "重试") {
 			t.Errorf("%s: %q", text, tt.Texts())
 		}
@@ -163,17 +166,17 @@ func TestAvailable(t *testing.T) {
 func TestDownloadProgressZeroSize(t *testing.T) {
 	m := manifest()
 	m.MSI.Size = 0
-	_, u, _, tt := newPage(release, update.Status{
+	_, u, _, tt := newPage(t, release, update.Status{
 		Phase:    update.Available,
 		Step:     update.Downloading,
 		Manifest: m,
 	})
-	tt.Frame()
+	tester.Refresh(tt)
 	if bar, ok := tt.AccessByRole(ui.RoleProgress, "下载进度"); !ok || bar.Now != 0 {
 		t.Fatalf("总大小为 0、已下 0 时进度 %+v, found %v", bar, ok)
 	}
 	u.status.Done = 1024
-	tt.Frame()
+	tester.Refresh(tt)
 	if bar, ok := tt.AccessByRole(ui.RoleProgress, "下载进度"); !ok || bar.Now != 0 {
 		t.Fatalf("总大小为 0、已下 1024 时进度 %+v, found %v", bar, ok)
 	}
@@ -183,13 +186,13 @@ func TestDownloadProgressZeroSize(t *testing.T) {
 }
 
 func TestLicenses(t *testing.T) {
-	_, _, _, tt := newPage(release, update.Status{})
-	for _, s := range []string{"开源许可", "Zeta", "Windows 客户端依赖的组件", "github.com/egoist/mygo v0.11.1", "MiSans VF 4.009", "设备端 zeta-helper 依赖的组件"} {
+	_, _, _, tt := newPage(t, release, update.Status{})
+	for _, s := range []string{"开源许可", "Zeta", "Windows 客户端依赖的组件", "github.com/egoist/mygo v1.0.0-beta.13", "MiSans VF 4.009", "设备端 zeta-helper 依赖的组件"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
 	}
-	if err := tt.Click("github.com/egoist/mygo v0.11.1"); err != nil {
+	if err := tt.Click("github.com/egoist/mygo v1.0.0-beta.13"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)

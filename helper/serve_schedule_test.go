@@ -738,25 +738,32 @@ func TestServeForkReopensClosedConvName(t *testing.T) {
 	inProcessCore(t, e, fastWatch)
 	c := startServe(t, e, testIdle)
 
-	// Open "c1", wait for initial snapshot/reply, then close "c1" so OutboundQueue marks "c1" closed.
+	// 先打开并关闭 c1，让出口队列将这个名字标记为已关闭。
 	c.ok("conv.open", fmt.Sprintf(`"conv":"c1","session":%q,"cwd":"/w"`, sessionA))
 	c.nextWhere("conv.items", func(m obj) bool { return m["conv"] == "c1" })
-
 	c.ok("conv.close", `"conv":"c1"`)
 
-	// Open "src" and fork into the previously closed name "c1" without an intervening conv.open("c1").
+	// 历史在后台载入，src 的初始快照可能为空。收到真实条目后，用回答的编号发起分支。
 	c.ok("conv.open", fmt.Sprintf(`"conv":"src","session":%q,"cwd":"/w"`, sessionA))
-	srcItems := c.nextWhere("conv.items", func(m obj) bool { return m["conv"] == "src" })
-	itemList, _ := srcItems["items"].([]any)
-	if len(itemList) < 2 {
-		t.Fatalf("expected user+answer src items, got %v", srcItems)
+	srcItems := c.nextWhere("conv.items", func(m obj) bool {
+		return m["conv"] == "src" && len(asList(m["items"])) > 0
+	})
+	history := asList(srcItems["items"])
+	if len(history) != 2 || asObj(history[0])["kind"] != "user" || asObj(history[0])["text"] != "第一句" ||
+		asObj(history[1])["kind"] != "answer" || asObj(history[1])["text"] != "回答" {
+		t.Fatalf("源对话没有预期的提问和回答：%v", srcItems)
 	}
-	lastAnsID, _ := itemList[len(itemList)-1].(map[string]any)["id"].(string)
+	answerID := asString(asObj(history[1])["id"])
+	if answerID == "" {
+		t.Fatal("源对话的回答缺少条目编号")
+	}
 
-	c.ok("conv.fork", fmt.Sprintf(`"conv":"src","last":%q,"as":"c1"`, lastAnsID))
+	c.ok("conv.fork", fmt.Sprintf(`"conv":"src","last":%q,"as":"c1"`, answerID))
 	forkItems := c.nextWhere("conv.items", func(m obj) bool { return m["conv"] == "c1" })
-	if forkItems["full"] != true {
-		t.Fatalf("expected full conv.items for forked c1, got %v", forkItems)
+	fork := asList(forkItems["items"])
+	if forkItems["full"] != true || len(fork) != 3 || asObj(fork[0])["id"] != asObj(history[0])["id"] ||
+		asObj(fork[1])["id"] != answerID || asObj(fork[2])["kind"] != "notice" {
+		t.Fatalf("复用 c1 后应收到包含原提问、回答和分支提示的完整快照：%v", forkItems)
 	}
 }
 

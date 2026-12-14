@@ -17,6 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -140,15 +141,16 @@ func longConversation(prefix string, n int) []items.Item {
 }
 
 // newTester 在无窗口的测试窗里画 ch；不要动画，排版每次一样。
-func newTester(ch *Chat, w, h int, dark bool) *ui.Tester {
+func newTester(t testing.TB, ch *Chat, w, h int, dark bool) *ui.Tester {
 	// 和窗口里一样使用 widget 主题
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		c.SetTheme(widget.Theme(c.Theme().Dark))
-		ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
-			ch.View(c).Grow(1).FillWidth()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() {
+			ch.View().Style(style.Grow(1), style.Width(style.Fill))
 		})
 	}
-	return tester.NewWith(view, w, h, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
+	return tester.NewWith(t, view, w, h, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
 }
 
 func settleImages(ch *Chat, tt *ui.Tester) {

@@ -14,8 +14,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func renderOneFrame(ch *Chat, w, h int) *ui.Tester {
-	tt := newTester(ch, w, h, false)
+func renderOneFrame(t testing.TB, ch *Chat, w, h int) *ui.Tester {
+	tt := newTester(t, ch, w, h, false)
 	tt.Frame()
 	return tt
 }
@@ -67,13 +67,13 @@ func TestImageStoreLRUEvictionAndInFlightPreserved(t *testing.T) {
 	// 1. 加载 k1、发起 kInFlight，再加载 k2 -> 占用 3200B，在途项不占淘汰队列
 	p1 := newPane("h1")
 	p1.SetItems(decodeItems(t, `[{"kind":"user","id":"u1","text":"a","images":[{"kind":"session","file":"/a.jsonl","ref":"k1"},{"kind":"session","file":"/a.jsonl","ref":"inflight"}]}]`))
-	tt1 := renderOneFrame(p1, 700, 900)
+	tt1 := renderOneFrame(t, p1, 700, 900)
 	<-inFlightStarted
 
 	// 单独完成 k1，再在另一列表加载 k2
 	p2 := newPane("h1")
 	p2.SetItems(decodeItems(t, `[{"kind":"user","id":"u2","text":"b","images":[{"kind":"session","file":"/a.jsonl","ref":"k2"}]}]`))
-	settleImages(p2, renderOneFrame(p2, 700, 900))
+	settleImages(p2, renderOneFrame(t, p2, 700, 900))
 	settleImagesWaitNonBlocking := func(ch *Chat, tt *ui.Tester, targetKey string) {
 		for !store.HasCompleted(targetKey) {
 			time.Sleep(time.Millisecond)
@@ -89,12 +89,12 @@ func TestImageStoreLRUEvictionAndInFlightPreserved(t *testing.T) {
 	// 切回查看 k1 将其提到 MRU 头部，此时 k2 为 LRU 尾部
 	p1Again := newPane("h1")
 	p1Again.SetItems(decodeItems(t, `[{"kind":"user","id":"u1","text":"a","images":[{"kind":"session","file":"/a.jsonl","ref":"k1"}]}]`))
-	settleImages(p1Again, renderOneFrame(p1Again, 700, 900))
+	settleImages(p1Again, renderOneFrame(t, p1Again, 700, 900))
 
 	// 加载 k3 触发淘汰：必须淘汰 LRU 的 k2，保留 MRU 的 k1 且不破坏仍在途的 inflight
 	p3 := newPane("h1")
 	p3.SetItems(decodeItems(t, `[{"kind":"user","id":"u3","text":"c","images":[{"kind":"session","file":"/a.jsonl","ref":"k3"}]}]`))
-	settleImages(p3, renderOneFrame(p3, 700, 900))
+	settleImages(p3, renderOneFrame(t, p3, 700, 900))
 
 	if store.HasCompleted("h1|session:/a.jsonl#k2") {
 		t.Fatal("LRU 尾部 k2 应已被淘汰")
@@ -106,7 +106,7 @@ func TestImageStoreLRUEvictionAndInFlightPreserved(t *testing.T) {
 	// 单张超预算大图不清空现有缓存
 	pHuge := newPane("h1")
 	pHuge.SetItems(decodeItems(t, `[{"kind":"user","id":"uh","text":"h","images":[{"kind":"session","file":"/a.jsonl","ref":"huge"}]}]`))
-	settleImages(pHuge, renderOneFrame(pHuge, 700, 900))
+	settleImages(pHuge, renderOneFrame(t, pHuge, 700, 900))
 	if store.HasCompleted("h1|session:/a.jsonl#huge") || !store.HasCompleted("h1|session:/a.jsonl#k1") {
 		t.Fatal("超大单图不得入池且不得驱逐已有缓存")
 	}
@@ -118,7 +118,7 @@ func TestImageStoreLRUEvictionAndInFlightPreserved(t *testing.T) {
 	// 失败项在当前面板不每帧疯狂重拉，但也不锁死 ImageStore：切新面板可重试成功
 	pErr := newPane("h1")
 	pErr.SetItems(decodeItems(t, `[{"kind":"user","id":"ue","text":"err","images":[{"kind":"session","file":"/a.jsonl","ref":"flaky"}]}]`))
-	ttErr := renderOneFrame(pErr, 700, 900)
+	ttErr := renderOneFrame(t, pErr, 700, 900)
 	settleImages(pErr, ttErr)
 	ttErr.Frame()
 	ttErr.Frame()
@@ -135,7 +135,7 @@ func TestImageStoreLRUEvictionAndInFlightPreserved(t *testing.T) {
 	failNext.Store(false)
 	pRetry := newPane("h1")
 	pRetry.SetItems(decodeItems(t, `[{"kind":"user","id":"ue","text":"retry","images":[{"kind":"session","file":"/a.jsonl","ref":"flaky"}]}]`))
-	settleImages(pRetry, renderOneFrame(pRetry, 700, 900))
+	settleImages(pRetry, renderOneFrame(t, pRetry, 700, 900))
 	if !store.HasCompleted("h1|session:/a.jsonl#flaky") {
 		t.Fatal("切换重试时失败项应能恢复并进入 ImageStore")
 	}
@@ -192,17 +192,17 @@ func TestImageStoreCrossSessionScopeIsolationAndReuse(t *testing.T) {
 		{"kind":"user","id":"u1","text":"图","images":[{"kind":"inline","key":"i1"},{"kind":"session","file":"/s1.jsonl","ref":"1.0"}]},
 		{"kind":"answer","id":"a1","text":"见图 ![pic](/w/a.png)","answer_images":{"text":"见图","groups":[[{"kind":"file","path":"/w/a.png","version":"v1"}]]}}
 	]`))
-	settleImages(chA1, renderOneFrame(chA1, 700, 900))
+	settleImages(chA1, renderOneFrame(t, chA1, 700, 900))
 
 	// 2. 会话 s2（主机 box1）：同样叫 inline:i1，但属于不同会话，不能串图！
 	chB := makeChat("box1", "s2")
 	chB.SetItems(decodeItems(t, `[{"kind":"user","id":"u1","text":"B图","images":[{"kind":"inline","key":"i1"}]}]`))
-	settleImages(chB, renderOneFrame(chB, 700, 900))
+	settleImages(chB, renderOneFrame(t, chB, 700, 900))
 
 	// 3. 主机 box2 的同名 session/file 图不能与 box1 串用
 	chHost2 := makeChat("box2", "s1")
 	chHost2.SetItems(decodeItems(t, `[{"kind":"user","id":"u1","text":"H2","images":[{"kind":"session","file":"/s1.jsonl","ref":"1.0"}]}]`))
-	settleImages(chHost2, renderOneFrame(chHost2, 700, 900))
+	settleImages(chHost2, renderOneFrame(t, chHost2, 700, 900))
 
 	mu.Lock()
 	beforeSwitchBack := len(calls)
@@ -214,7 +214,7 @@ func TestImageStoreCrossSessionScopeIsolationAndReuse(t *testing.T) {
 	// 4. 切回 box1 的会话 s1（新建 Chat 模拟切走再切回）：0 次重新取图！
 	chA2 := makeChat("box1", "s1")
 	chA2.SetItems(chA1.Items())
-	ttA2 := renderOneFrame(chA2, 700, 900)
+	ttA2 := renderOneFrame(t, chA2, 700, 900)
 	settleImages(chA2, ttA2)
 	mu.Lock()
 	afterSwitchBack := len(calls)
@@ -241,8 +241,8 @@ func TestImageStoreCrossSessionScopeIsolationAndReuse(t *testing.T) {
 		}
 		ch.SetItems(decodeItems(t, `[{"kind":"user","id":"ud","text":"d","images":[{"kind":"session","file":"/d.jsonl","ref":"9.0"}]}]`))
 	}
-	ttC1 := renderOneFrame(chCon1, 700, 900)
-	ttC2 := renderOneFrame(chCon2, 700, 900)
+	ttC1 := renderOneFrame(t, chCon1, 700, 900)
+	ttC2 := renderOneFrame(t, chCon2, 700, 900)
 	close(gate)
 	settleImages(chCon1, ttC1)
 	settleImages(chCon2, ttC2)
@@ -313,8 +313,8 @@ func TestToolDetailStoreLRUAndCrossSessionReuse(t *testing.T) {
 	}
 
 	expandAndSettle := func(ch *Chat) *ui.Tester {
-		tt := renderOneFrame(ch, 800, 900)
-		*ch.editOpen("step-1") = true
+		tt := renderOneFrame(t, ch, 800, 900)
+		ch.editOpen("step-1").Set(true)
 		tt.Frame()
 		ch.detailPending.Wait()
 		tt.Frame()
@@ -332,10 +332,10 @@ func TestToolDetailStoreLRUAndCrossSessionReuse(t *testing.T) {
 	if entry == nil {
 		t.Fatal("展开后没有缓存详情")
 	}
-	if _, diff, pending := ch1.asyncStepDetailEntry(&ui.Context{}, entry.id, entry.locale, false, false, true, entry.detailVer); pending || diff == nil {
+	if _, diff, pending := ch1.asyncStepDetailEntry(entry.id, entry.locale, false, false, true, entry.detailVer); pending || diff == nil {
 		t.Fatal("命中的详情不应重新加载")
 	}
-	if added, ok := tt1.Access("line-step-1"); !ok || added.Role != ui.RoleInsertion {
+	if added, ok := tt1.AccessNamed("line-step-1"); !ok || added.Role != ui.RoleInsertion {
 		t.Fatalf("初次展开应加载完整 Diff：added=%+v ok=%v texts=%q", added, ok, tt1.Texts())
 	}
 
@@ -356,8 +356,8 @@ func TestToolDetailStoreLRUAndCrossSessionReuse(t *testing.T) {
 
 	// 4. 新建 Chat 切回 box|s1|：展开时 0 次 LoadToolDetail 且首帧直接立即可见！
 	ch1Back := newStepChat("box|s1|")
-	tt1Back := renderOneFrame(ch1Back, 800, 900)
-	*ch1Back.editOpen("step-1") = true
+	tt1Back := renderOneFrame(t, ch1Back, 800, 900)
+	ch1Back.editOpen("step-1").Set(true)
 	tt1Back.Frame()
 
 	mu.Lock()
@@ -366,7 +366,7 @@ func TestToolDetailStoreLRUAndCrossSessionReuse(t *testing.T) {
 	if len(afterSwitchBack) != len(beforeSwitchBack) {
 		t.Fatalf("切回 s1 展开工具详情不应再次请求核心，新增：%v", afterSwitchBack[len(beforeSwitchBack):])
 	}
-	if added, ok := tt1Back.Access("line-step-1"); !ok || added.Role != ui.RoleInsertion {
+	if added, ok := tt1Back.AccessNamed("line-step-1"); !ok || added.Role != ui.RoleInsertion {
 		t.Fatalf("切回 s1 应首帧立即呈现缓存的 Diff：added=%+v ok=%v texts=%q", added, ok, tt1Back.Texts())
 	}
 }
@@ -407,11 +407,11 @@ func TestBackgroundMCPNoticeDetailVerInvalidatesToolDetailCache(t *testing.T) {
 
 	ch1 := makeChat()
 	ch1.SetItems([]items.Item{{Kind: items.Work, ID: "w-mcp", Steps: []items.Step{initialStep}}})
-	*ch1.flag("step:mcp-1", false) = true
+	ch1.flag("step:mcp-1", false).Set(true)
 
-	_ = renderOneFrame(ch1, 800, 900)
+	_ = renderOneFrame(t, ch1, 800, 900)
 	ch1.detailPending.Wait()
-	tt1 := renderOneFrame(ch1, 800, 900)
+	tt1 := renderOneFrame(t, ch1, 800, 900)
 	if !tt1.HasText("interim queued report") {
 		t.Fatal("expected interim report rendered")
 	}
@@ -425,8 +425,8 @@ func TestBackgroundMCPNoticeDetailVerInvalidatesToolDetailCache(t *testing.T) {
 	// Switching sessions with identical DetailVer="v1" serves from ToolDetailStore (cache hit).
 	ch2 := makeChat()
 	ch2.SetItems([]items.Item{{Kind: items.Work, ID: "w-mcp", Steps: []items.Step{initialStep}}})
-	*ch2.flag("step:mcp-1", false) = true
-	tt2 := renderOneFrame(ch2, 800, 900)
+	ch2.flag("step:mcp-1", false).Set(true)
+	tt2 := renderOneFrame(t, ch2, 800, 900)
 	ch2.detailPending.Wait()
 	if !tt2.HasText("interim queued report") {
 		t.Fatal("expected cached interim report on ch2")
@@ -452,18 +452,18 @@ func TestBackgroundMCPNoticeDetailVerInvalidatesToolDetailCache(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("PatchSteps: %v", err)
 	}
-	_ = renderOneFrame(ch1, 800, 900)
+	_ = renderOneFrame(t, ch1, 800, 900)
 	ch1.detailPending.Wait()
-	tt1After := renderOneFrame(ch1, 800, 900)
+	tt1After := renderOneFrame(t, ch1, 800, 900)
 	if !tt1After.HasText("final MCP completion report") {
 		t.Fatal("PatchSteps did not re-fetch final MCP report")
 	}
 
 	// 2) Reload / SetItems on ch2 with DetailVer="v2" serves fresh report cleanly.
 	ch2.SetItems([]items.Item{{Kind: items.Work, ID: "w-mcp", Steps: []items.Step{updatedStep}}})
-	_ = renderOneFrame(ch2, 800, 900)
+	_ = renderOneFrame(t, ch2, 800, 900)
 	ch2.detailPending.Wait()
-	tt2After := renderOneFrame(ch2, 800, 900)
+	tt2After := renderOneFrame(t, ch2, 800, 900)
 	if !tt2After.HasText("final MCP completion report") {
 		t.Fatal("SetItems did not render updated DetailVer report")
 	}
@@ -520,12 +520,12 @@ func TestDeferredDiffRunningPreviewReFetchesAfterCompletion(t *testing.T) {
 				Diff:      &items.Diff{Path: "big.go", Deferred: true, Added: 1},
 			}
 			ch.SetItems([]items.Item{{Kind: items.Work, ID: "w-edit", Steps: []items.Step{runningStep}}})
-			*ch.flag("step:edit-1", false) = true
-			*ch.editOpen("edit-1") = true
+			ch.flag("step:edit-1", false).Set(true)
+			ch.editOpen("edit-1").Set(true)
 
-			_ = renderOneFrame(ch, 800, 900)
+			_ = renderOneFrame(t, ch, 800, 900)
 			ch.detailPending.Wait()
-			_ = renderOneFrame(ch, 800, 900)
+			_ = renderOneFrame(t, ch, 800, 900)
 			vRunning := ch.changes["edit-1"]
 			if vRunning == nil || vRunning.change == nil || vRunning.change.Deferred || vRunning.change.Numbered ||
 				len(vRunning.change.Hunks) != 1 || vRunning.change.Hunks[0].Lines[0].Text != "running preview line" {
@@ -564,9 +564,9 @@ func TestDeferredDiffRunningPreviewReFetchesAfterCompletion(t *testing.T) {
 				}
 			}
 
-			_ = renderOneFrame(ch, 800, 900)
+			_ = renderOneFrame(t, ch, 800, 900)
 			ch.detailPending.Wait()
-			_ = renderOneFrame(ch, 800, 900)
+			_ = renderOneFrame(t, ch, 800, 900)
 			vDone := ch.changes["edit-1"]
 			if vDone == nil || vDone.change == nil || vDone.change.Deferred || !vDone.change.Numbered ||
 				len(vDone.change.Hunks) != 1 || vDone.change.Hunks[0].Lines[0].Text != "final numbered line 42" ||

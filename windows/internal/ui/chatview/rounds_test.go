@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +20,7 @@ func roundsItems(t *testing.T) []items.Item {
 
 func TestRoundsAreIndexedWhenItemsChange(t *testing.T) {
 	ch := New()
-	ch.Actions = func(*ui.Context, items.Item, int) {}
+	ch.Actions = func(items.Item, int) {}
 	ch.SetItems(roundsItems(t))
 	at := func() string {
 		out := ""
@@ -56,16 +57,16 @@ func TestRoundsAreIndexedWhenItemsChange(t *testing.T) {
 func TestActionsGetLaterRounds(t *testing.T) {
 	ch := New()
 	rows := map[string]bool{}
-	ch.Actions = func(c *ui.Context, user items.Item, later int) {
+	ch.Actions = func(user items.Item, later int) {
 		rows[fmt.Sprintf("%s+%d", user.ID, later)] = true
-		ui.Text(c, "操作 "+user.ID)
+		ui.Text("操作 " + user.ID)
 	}
 	var menu []string
-	ch.UserMenu = func(_ *ui.Context, _ *ui.Menu, user items.Item, later int) {
+	ch.UserMenu = func(_ *ui.Menu, user items.Item, later int) {
 		menu = append(menu, fmt.Sprintf("%s+%d", user.ID, later))
 	}
 	ch.SetItems(roundsItems(t))
-	tt := newTester(ch, 900, 2000, false)
+	tt := newTester(t, ch, 900, 2000, false)
 	tt.Frame()
 	if fmt.Sprint(rows) != "map[u1+2:true u3+0:true]" || !tt.HasText("操作 u1") || !tt.HasText("操作 u3") {
 		t.Errorf("操作排：%v", rows)
@@ -80,9 +81,9 @@ func TestActionsGetLaterRounds(t *testing.T) {
 
 func TestHeaderFooterAndFrame(t *testing.T) {
 	ch := New()
-	ch.Header = func(c *ui.Context) { ui.Text(c, "头部") }
-	ch.Footer = func(c *ui.Context) { ui.Text(c, "尾部") }
-	tt := newTester(ch, 900, 1200, false)
+	ch.Header = func() { ui.Text("头部") }
+	ch.Footer = func() { ui.Text("尾部") }
+	tt := newTester(t, ch, 900, 1200, false)
 	tt.Frame()
 	if !tt.HasText("头部") || tt.HasText("尾部") {
 		t.Errorf("没有条目时：%q", tt.Texts())
@@ -103,14 +104,14 @@ func TestHeaderFooterAndFrame(t *testing.T) {
 
 func TestFramedDrawsTheCard(t *testing.T) {
 	ch := New()
-	ch.Footer = func(c *ui.Context) { ui.Text(c, "尾部") }
+	ch.Footer = func() { ui.Text("尾部") }
 	ch.Framed = true
 	ch.SetItems(longConversation("f", 2))
-	tt := newTester(ch, 900, 1200, true)
+	tt := newTester(t, ch, 900, 1200, true)
 	tt.Frame()
 	img := tt.Image()
 	colors := widget.For(true)
-	same := func(x, y float32, want ui.Color) bool {
+	same := func(x, y float32, want style.Color) bool {
 		p := img.RGBAAt(int(x), int(y))
 		return p.R == want.R && p.G == want.G && p.B == want.B
 	}

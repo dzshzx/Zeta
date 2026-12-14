@@ -5,7 +5,9 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,14 +23,13 @@ const (
 )
 
 type layout struct {
-	width      float32 // 用户设定的侧栏宽度
-	shownWidth float32 // 窗口变窄时临时让出聊天区
-	hidden     bool    // 宽窗口保存的收起偏好
-	narrow     bool    // 两栏的最小宽度之和放不下
-	expanded   bool    // 在本次窄窗口中手动展开了侧栏
-	folded     map[hub.SessionGroupKind]bool
-	dirty      bool         // 拖过，还没存
-	panel      *searchPanel // Ctrl+K 打开的独立面板。只有主动「在侧栏查看」才改变当前布局。
+	width    *ui.Signal[float32] // 保存用户拖动的宽度，Split 会按当前窗口大小限制显示宽度。
+	hidden   bool                // 宽窗口保存的收起偏好
+	narrow   bool                // 两栏的最小宽度之和放不下
+	expanded bool                // 在本次窄窗口中手动展开了侧栏
+	folded   map[hub.SessionGroupKind]bool
+	dirty    bool         // 拖过，还没存
+	panel    *searchPanel // Ctrl+K 打开的独立面板。只有主动「在侧栏查看」才改变当前布局。
 	// 侧栏中保留的搜索结果也能继续改词、用键盘打开或多选整理。
 	searchOpen   bool
 	searchFocus  bool
@@ -40,14 +41,14 @@ type layout struct {
 
 func (a *App) loadLayout() {
 	s := a.hub.Settings()
-	a.layout = layout{width: s.SidebarWidth(), hidden: s.SidebarHidden()}
+	a.layout = layout{width: ui.NewSignal(s.SidebarWidth()), hidden: s.SidebarHidden()}
 	a.zoom = zoomLevel(s.Zoom())
 }
 
 // SaveLayout 存拖过的侧栏宽度（关窗口时调）。
 func (a *App) SaveLayout() {
 	if a.layout.dirty {
-		a.hub.Settings().SetSidebarWidth(a.layout.width)
+		a.hub.Settings().SetSidebarWidth(a.layout.width.Peek())
 		a.layout.dirty = false
 	}
 }
@@ -89,69 +90,43 @@ func (a *App) toggleSidebar() {
 	}
 }
 
-func (a *App) frame(c *ui.Context, main func()) {
-	// 侧栏收起、进了设置、行被滤掉时没建到菜单开着、聚焦中或拖动中的那一行，清掉记着的（见 sessionOps.moreOpen/moreFocus、sidebarSort）
-	a.ops.moreSeen = false
-	a.ops.moreFocusSeen = false
-	a.sort.activeSeen = false
-	a.sort.dismissedSeen = false
-	defer func() {
-		if !a.ops.moreSeen {
-			a.ops.moreOpen = ""
+func (a *App) frame(main func()) {
+	l, size := &a.layout, ui.Current().Size()
+	ui.Watch(func() bool { return size.Get().Width < sidebarMin+dividerWidth+chatMin }, func(narrow, _ bool) {
+		if narrow == l.narrow {
+			return
 		}
-		if !a.ops.moreFocusSeen {
-			a.ops.moreFocus = ""
-		}
-		if !a.sort.activeSeen {
-			a.sort.cancel()
-		}
-		if !a.sort.dismissedSeen {
-			a.sort.dismissedKey = ""
-		}
-	}()
-	l := &a.layout
-	win, _ := c.Size()
-	if narrow := win < sidebarMin+dividerWidth+chatMin; narrow != l.narrow {
 		l.narrow, l.expanded = narrow, false
 		if l.sidebarHidden() {
 			a.clearSelection()
 		}
-	}
-	// 主区固定在同一个父元素下。若收起侧栏时从 Split 的第二栏移出，输入框会失焦并丢失正在组的字。
-	ui.Box(c).Fill().Children(func() {
-		hidden := l.sidebarHidden() && !a.inSettings()
-		var inset float32
-		if l.narrow && !hidden && !a.inSettings() {
-			// 两栏无法并排时只显示会话列表。选中对话后回到正文。
-			a.sidebar(c)
-			return
-		}
-		if !hidden {
-			a.splitSidebar(c, win)
-			inset = l.shownWidth + dividerWidth
-		}
-		ui.Column(c.Key("page")).Absolute().Left(inset).Right(0).Top(0).Bottom(0).Clip().Children(main)
-		if hidden && a.page != pageTasks && !a.chat.SubpageOpen() {
-			ui.Row(c).Absolute().Top(10).Left(10).Gap(2).Children(func() {
-				widget.IconButton(c, widget.IconSidebar, locales.LayoutShowSidebar()).OnClick(a.toggleSidebar)
-				if a.hub.HostCount() > 0 {
-					widget.IconButton(c, widget.IconNewChat, locales.LayoutNewChat()).OnClick(a.newChat)
-				}
-			})
-		}
+		viewstate.Refresh()
+	})
+	// 自动收放侧栏只改变 Split 的第一栏，保持右侧正文、编辑器、选区及输入法组字。
+	ui.Show(viewstate.Bind(func() bool { return l.narrow && !l.sidebarHidden() && !a.inSettings() }), a.sidebar, func() {
+		a.splitPage(main)
 	})
 }
 
-func (a *App) splitSidebar(c *ui.Context, win float32) {
-	l := &a.layout
-	maxWidth := max(sidebarMin, min(sidebarMax, win-dividerWidth-chatMin))
-	l.shownWidth = min(l.width, maxWidth)
-	split := ui.Split(c, &l.shownWidth, func() { a.sidebar(c) }, func() {}).
-		Fill().SplitLimits(ui.SplitLimits{FirstMin: sidebarMin, FirstMax: maxWidth}).SplitReset(settings.DefaultSidebarWidth)
-	if split.Changed() {
-		l.width = l.shownWidth
-		l.dirty = true
-	}
+func (a *App) splitPage(main func()) {
+	width := a.layout.width
+	hidden := viewstate.Bind(func() bool { return a.layout.sidebarHidden() && !a.inSettings() })
+	ui.Split(width, func() { ui.Show(func() bool { return !hidden() }, a.sidebar) }, func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(main)
+			ui.Show(viewstate.Bind(func() bool { return hidden() && a.page != pageTasks && !a.chat.SubpageOpen() }), func() {
+				ui.Row().Style(style.Position(style.Absolute), style.Top(10), style.Left(10), style.Gap(2)).Children(func() {
+					widget.IconButton(widget.IconSidebar, locales.LayoutShowSidebar()).OnClick(viewstate.Action(a.toggleSidebar))
+					ui.Show(viewstate.Bind(func() bool { return a.hub.HostCount() > 0 }), func() {
+						widget.IconButton(widget.IconNewChat, locales.LayoutNewChat()).OnClick(viewstate.Action(a.newChat))
+					})
+				})
+			})
+		})
+	}).Limits(ui.SplitLimits{FirstMin: sidebarMin, FirstMax: sidebarMax, SecondMin: chatMin}).Reset(settings.DefaultSidebarWidth).Collapsed(hidden).
+		Style(style.Width(style.Fill), style.Height(style.Fill)).OnChange(func() {
+		a.layout.dirty = true
+	})
 }
 
 // shortcut 是窗口的一个快捷键：键、在设置「常规」里怎么写和做什么，按下时 run。needs 是什么时候才有：
@@ -232,23 +207,25 @@ var chatKeys = []struct {
 	{"Ctrl+A", locales.ShortcutSelectAll},
 }
 
-func (a *App) shortcuts(c *ui.Context) {
-	if a.layout.panel != nil {
-		return
-	}
-	a.selectionKeys(c)
-	hosts := a.hub.HostCount() > 0
-	s := a.currentSession()
+func (a *App) shortcuts() {
+	a.selectionKeys()
 	for _, sc := range shortcuts {
-		if sc.needs == needHosts && !hosts || sc.needs == needSession && s.ID == "" {
-			continue
-		}
-		c.OnWindowShortcut(sc.mods, sc.key, func() { sc.run(a, s) })
+		ui.Shortcut(sc.mods, sc.key, func() {
+			if a.layout.panel != nil {
+				return
+			}
+			s := a.currentSession()
+			if sc.needs == needHosts && a.hub.HostCount() == 0 || sc.needs == needSession && s.ID == "" {
+				return
+			}
+			sc.run(a, s)
+			viewstate.Refresh()
+		})
 	}
 }
 
-func shortcutsSection(c *ui.Context) {
-	widget.Group(c, locales.ShortcutsTitle(), "", func(l *widget.List) {
+func shortcutsSection() {
+	widget.Group(locales.ShortcutsTitle(), "", func(l *widget.List) {
 		for _, sc := range shortcuts {
 			if sc.keys != "" {
 				l.Row(widget.Row{Key: sc.keys, Title: sc.label(), Value: sc.keys})

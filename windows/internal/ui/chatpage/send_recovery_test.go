@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,20 +28,28 @@ func pendingSend(t *testing.T, rewrite, fail bool) (*chatFixture, func()) {
 	sync := func(fn func()) { fn() }
 	hold := false
 	var pending []func()
+	var f *chatFixture
+	post := func(fn func()) {
+		if f == nil {
+			fn()
+			return
+		}
+		tester.Post(f.tt, fn)
+	}
 	h := hub.New(s, hub.Ports{Conn: d, Files: d, SSHConfig: d}, sync, func(fn func()) {
 		if hold {
 			pending = append(pending, fn)
 			return
 		}
-		fn()
+		post(fn)
 	})
-	f := &chatFixture{fixture: newWindow(t, h, sync, sync, 860)}
+	f = &chatFixture{fixture: newWindow(t, h, sync, post, 860)}
 	f.devices = d
 	f.app.now = func() time.Time { return now }
 	h.Start()
 	f.id = f.withHosts(t, "box")[0].ID
 	d.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "s1", Title: "修登录页", Updated: at(14)}}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.click(t, "修登录页")
 	f.push(`"session":"s1","can_rewind":true`)
 	method := "conv.send"
@@ -54,7 +63,7 @@ func pendingSend(t *testing.T, rewrite, fail bool) (*chatFixture, func()) {
 		if err := f.tt.ChooseMenuItem("编辑"); err != nil {
 			t.Fatal(err)
 		}
-		f.tt.Frame()
+		tester.Refresh(f.tt)
 	}
 	d.Handle(method, func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
 		hold = true
@@ -66,7 +75,7 @@ func pendingSend(t *testing.T, rewrite, fail bool) (*chatFixture, func()) {
 	p := f.app.pane
 	p.draft = "正在提交"
 	p.att.EntryFile("@README.md", "")
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.click(t, "发送")
 	hold = false
 	if len(pending) == 0 || p.draft != "" {
@@ -74,9 +83,9 @@ func pendingSend(t *testing.T, rewrite, fail bool) (*chatFixture, func()) {
 	}
 	return f, func() {
 		for _, fn := range pending {
-			fn()
+			post(fn)
 		}
-		f.tt.Frame()
+		tester.Refresh(f.tt)
 	}
 }
 

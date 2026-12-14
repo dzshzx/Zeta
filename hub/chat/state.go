@@ -60,6 +60,8 @@ type State struct {
 	Ultracode *Ultracode `json:"ultracode"`
 	// Speed 是 Codex 对话在用的速度档（sessionproto.SpeedStandard 等）；别的工具的对话没有（nil）。
 	Speed *string `json:"speed"`
+	// SpeedInherited 表示 Speed 是尚待按模型退档的默认 Ultrafast。
+	SpeedInherited bool `json:"speed_inherited"`
 	// Prompts 是等用户回应的请求，按到达顺序，界面弹第一个。
 	Prompts []prompt.Prompt `json:"prompts"`
 	Tasks   []tasks.Task    `json:"tasks"`

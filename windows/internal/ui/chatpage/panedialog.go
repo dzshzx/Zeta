@@ -7,7 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/dirpicker"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
-	"github.com/egoist/mygo/ui"
 )
 
 type paneDialogKind int
@@ -124,20 +123,20 @@ func (p *chatPane) prepareModal() {
 	p.usage = false
 }
 
-func (a *Page) paneDialogs(c *ui.Context, p *chatPane) {
+func (a *Page) paneDialogs(p *chatPane) {
 	switch p.dialog.active() {
 	case paneDialogEndChat:
-		a.endChatAlert(c, p)
+		a.endChatAlert(p)
 	case paneDialogConfirm:
-		a.messageDialogs(c, p)
+		a.messageDialogs(p)
 	case paneDialogLaunch:
-		a.launchDialog(c, p)
+		a.launchDialog(p)
 	case paneDialogMCP:
-		a.mcpDialog(c, p)
+		a.mcpDialog(p)
 	case paneDialogCwd:
-		a.cwdDialog(c, p)
+		a.cwdDialog(p)
 	case paneDialogDownload:
-		a.downloadDialog(c, p)
+		a.downloadDialog(p)
 	}
 }
 
@@ -156,8 +155,8 @@ func (a *Page) openCwdPicker(p *chatPane, cwd string) {
 	})
 }
 
-func (a *Page) cwdDialog(c *ui.Context, p *chatPane) {
-	p.dialog.cwd.View(c)
+func (a *Page) cwdDialog(p *chatPane) {
+	p.dialog.cwd.View()
 	if !p.dialog.cwd.IsOpen() {
 		p.dialog.close()
 	}
@@ -178,18 +177,16 @@ func (a *Page) endChat(p *chatPane, confirmed bool) {
 	}
 }
 
-func (a *Page) endChatAlert(c *ui.Context, p *chatPane) {
+func (a *Page) endChatAlert(p *chatPane) {
 	cf := p.dialog.endConfirm
 	if p.src.Conv == nil || cf == nil {
 		p.dialog.close()
 		return
 	}
 	open := true
-	if widget.Alert(c, &open, cf.Title, cf.Summary,
-		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: cf.Button, Style: widget.Destructive}) == 1 {
-		a.endChat(p, true)
-	}
-	if !open {
-		p.dialog.close()
-	}
+	close := p.dialog.close
+	widget.AlertWithDismiss(&open, cf.Title, cf.Summary, close,
+		widget.Action{Label: locales.CommonCancel(), Run: close},
+		widget.Action{Label: cf.Button, Style: widget.Destructive, Run: func() { close(); a.endChat(p, true) }})
+
 }

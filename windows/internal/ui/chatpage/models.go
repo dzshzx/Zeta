@@ -10,7 +10,9 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -98,60 +100,66 @@ type modelMenuCacheKey struct {
 	reportedModel  string
 	process        bool
 	conv           *chat.Conversation
-	modelsRev      uint64
+	reported       *chat.ModelOption
+	count          int
 }
 
 type modelMenuCache struct {
-	valid bool
-	key   modelMenuCacheKey
-	spec  chat.ModelMenuSpec
+	key  modelMenuCacheKey
+	spec chat.ModelMenuSpec
 }
 
-// modelMenu 按对话所在设备与工具用中枢 chat.BuildModelMenu 算出模型菜单与按钮状态（输入未变时复用窗格缓存）。
-// 按钮上按中枢给的图标键画模型图标（同手机版 ModelButton），有空间时显示模型名；不能切换时变灰、不隐藏。
-func (a *Page) modelMenu(c *ui.Context, p *chatPane, showName bool) chat.ModelMenuSpec {
+// modelChoices 缓存当前设备和工具的模型菜单。对话状态中的模型切片只读，同一份清单复用同一菜单。
+func (a *Page) modelChoices(p *chatPane) *modelMenuCache {
 	id := p.src.Backend
 	tool := p.tool()
 	s := a.hub.ModelSourceFor(id, tool, a.hub.Remote(id), p.harness == nil)
-	s.ObserveConversation(&p.harness, tool, p.state.Models)
-	key := "model/" + id
 	cacheKey := modelMenuCacheKey{
 		source:        s,
 		tool:          tool,
 		reportedModel: p.state.ReportedModel,
 		process:       p.state.Process,
 		conv:          p.conv,
-		modelsRev:     p.modelsRev,
+		count:         len(p.state.Models),
+	}
+	if len(p.state.Models) > 0 {
+		cacheKey.reported = &p.state.Models[0]
 	}
 	if p.state.Model != nil {
 		cacheKey.chosen = *p.state.Model
 		cacheKey.chosenSet = true
 	}
 	if s != nil {
-		key = s.Key()
 		cacheKey.sourceGen = s.Gen()
 		cacheKey.ready = s.Ready()
 		cacheKey.accountWorking = s.AccountWorking()
 	}
-	var spec chat.ModelMenuSpec
-	if p.modelMenu.valid && p.modelMenu.key == cacheKey {
-		spec = p.modelMenu.spec
-	} else {
-		spec = s.BuildMenu(tool, p.state)
-		p.modelMenu = modelMenuCache{valid: true, key: cacheKey, spec: spec}
+	if p.modelMenu == nil || p.modelMenu.key != cacheKey {
+		s.ObserveConversation(&p.harness, tool, p.state.Models)
+		cacheKey.sourceGen = s.Gen()
+		p.modelMenu = &modelMenuCache{key: cacheKey, spec: s.BuildMenu(tool, p.state)}
 	}
+	return p.modelMenu
+}
+
+// modelMenu 只在可选模型或当前模型改变时重新挂载。用量和队列推送期间打开的菜单仍能选择。
+func (a *Page) modelMenu(spec chat.ModelMenuSpec, showName bool) {
 	label := locales.ClaudecfgAgentModel()
 	if spec.ChosenName != "" {
 		label = locales.ComposerModelDescription(spec.ChosenName)
 	}
 	mark := widget.ModelMarkFor(spec.IconKey)
-	widget.MenuButtonShortcut(c.Key(key), ui.Alt, ui.KeyM, func(t ui.Element) {
+	key := ui.KeyM
+	if !spec.CanOpen {
+		key = ui.KeyUnknown
+	}
+	widget.MenuButtonShortcut(ui.Alt, key, func(t ui.Element) {
 		t.Disabled(!spec.CanOpen)
 		value := ""
 		if showName {
 			value = cmp.Or(spec.ChosenName, locales.ClaudecfgDefaultModel())
 		}
-		widget.BarChoice(c, t, label, value, func(ink ui.Color) { widget.ModelIcon(c, mark, ink) })
+		widget.BarChoice(t, label, value, func(ink style.Color) { widget.ModelIcon(mark, ink) })
 	}, func(m *widget.Menu) {
 		if !spec.Available {
 			return
@@ -168,8 +176,7 @@ func (a *Page) modelMenu(c *ui.Context, p *chatPane, showName bool) chat.ModelMe
 				a.menuChoices(sm, spec.Older, spec.Chosen)
 			})
 		}
-	})
-	return spec
+	}).Key("model")
 }
 
 func menuChoiceHint(items []chat.MenuChoice, chosen string) string {
@@ -186,14 +193,14 @@ func menuChoiceHint(items []chat.MenuChoice, chosen string) string {
 
 func (a *Page) menuChoices(m *widget.Menu, items []chat.MenuChoice, chosen string) {
 	for _, o := range items {
-		if m.Choice(o.Name, o.Value == chosen) {
+		m.Choice(o.Name, o.Value == chosen).OnClick(viewstate.Action(func() {
 			value := o.Value
 			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetModel(ctx, &value) })
-		}
+		}))
 	}
 }
 
-func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
+func (a *Page) effortMenu(p *chatPane, m chat.ModelMenuSpec) {
 	spec := m.EffortMenu(p.state)
 	speed := chat.BuildSpeedSpec(p.state, m.Harness, m.FallbackModel, m.LatestOptions, m.OlderOptions)
 	if !spec.Visible && len(speed.Choices) == 0 {
@@ -215,17 +222,23 @@ func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 		label = locales.ComposerEffortSpeed(label, speed.ActiveName())
 	}
 	icon := effortModeIcon(spec.Active)
-	if icon == nil {
-		icon = widget.Gauge(spec.ActiveIndex, len(spec.Levels), ultracodeOn || speed.Faster())
+	if speed.Active == sessionproto.SpeedUltrafast {
+		icon = widget.Gauge(spec.ActiveIndex, len(spec.Levels), 2)
+	} else if icon == nil {
+		bolts := 0
+		if ultracodeOn || speed.Faster() {
+			bolts = 1
+		}
+		icon = widget.Gauge(spec.ActiveIndex, len(spec.Levels), bolts)
 	}
-	widget.MenuButtonShortcut(c.Key("effort"), ui.Ctrl|ui.Shift, ui.KeyM, func(t ui.Element) { widget.BarIcon(c, t, icon, label) }, func(m *widget.Menu) {
+	widget.MenuButtonShortcut(ui.Ctrl|ui.Shift, ui.KeyM, func(t ui.Element) { widget.BarIcon(t, icon, label) }, func(m *widget.Menu) {
 		pick := func(icon *ui.SVG, name, value string) {
-			if m.Pick(icon, name, value == spec.Active) {
+			m.Pick(icon, name, value == spec.Active).OnClick(viewstate.Action(func() {
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, &value) })
-			}
+			}))
 		}
 		for i, v := range spec.Levels {
-			pick(widget.Gauge(i+1, len(spec.Levels), false), claudecfg.EffortLabel(v), v)
+			pick(widget.Gauge(i+1, len(spec.Levels), 0), claudecfg.EffortLabel(v), v)
 		}
 		if len(spec.Levels) > 0 && len(spec.Modes) > 0 {
 			m.Separator()
@@ -237,20 +250,20 @@ func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 			m.Separator()
 		}
 		for _, o := range speed.Choices {
-			if m.Pick(speedIcon(o.Value), o.Name, o.Value == speed.Active) {
+			m.Pick(speedIcon(o.Value), o.Name, o.Value == speed.Active).OnClick(viewstate.Action(func() {
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetSpeed(ctx, o.Value) })
-			}
+			}))
 		}
 		if spec.Ultracode != nil {
 			icon := widget.IconUltracodeOff
 			if ultracodeOn {
 				icon = widget.IconUltracodeOn
 			}
-			if m.Toggle(icon, ultracodeName, ultracodeOn) {
+			m.Toggle(icon, ultracodeName, ultracodeOn).OnClick(viewstate.Action(func() {
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetUltracode(ctx, !ultracodeOn) })
-			}
+			}))
 		}
-	})
+	}).Key("effort")
 }
 
 func speedIcon(value string) *ui.SVG {

@@ -11,7 +11,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -128,7 +130,8 @@ type imageCache struct {
 	pending sync.WaitGroup // 还在载入的；测试等它们做完
 }
 
-func (ch *Chat) ensureImage(c *ui.Context, im items.Image, keep ImageFiles) *imageEntry {
+func (ch *Chat) ensureImage(im items.Image, keep ImageFiles) *imageEntry {
+	c := ui.Current()
 	ic, key := &ch.images, ch.scopedImageKey(im)
 	e, hit := ic.entries[key]
 	var storeItem *imageStoreItem
@@ -139,7 +142,7 @@ func (ch *Chat) ensureImage(c *ui.Context, im items.Image, keep ImageFiles) *ima
 		if ch.Images != nil {
 			e, storeItem, hit = ch.Images.acquire(key)
 			if hit {
-				e.addNotify(c.Services().Invalidate)
+				e.addNotify(func() { c.Post(viewstate.Refresh) })
 			}
 		} else {
 			e = &imageEntry{}
@@ -157,7 +160,7 @@ func (ch *Chat) ensureImage(c *ui.Context, im items.Image, keep ImageFiles) *ima
 	if hit {
 		return e
 	}
-	services, fetch := c.Services(), ch.fetcher(im)
+	fetch := ch.fetcher(im)
 	ic.pending.Add(1)
 	store := ch.Images
 	go func() {
@@ -217,20 +220,12 @@ func (ch *Chat) ensureImage(c *ui.Context, im items.Image, keep ImageFiles) *ima
 		if store != nil && storeItem != nil {
 			store.finish(storeItem, src, rawBytes, err)
 		}
-		services.Invalidate()
+		c.Post(viewstate.Refresh)
 		for _, notify := range waiters {
 			notify()
 		}
 	}()
 	return e
-}
-
-func (ch *Chat) imageSource(c *ui.Context, im items.Image) (src ui.ImageSource, complexSVG, done bool, err error) {
-	return ch.ensureImage(c, im, nil).source()
-}
-
-func (ch *Chat) viewerImage(c *ui.Context, im items.Image) (src ui.ImageSource, svg *ui.SVG, bmp *ui.Bitmap, complexSVG bool, svgData []byte, done bool, err error) {
-	return ch.ensureImage(c, im, ch.Files).viewerState()
 }
 
 func (ch *Chat) exportableImage(im items.Image) string {
@@ -305,18 +300,18 @@ func (ch *Chat) exportable(key string) string {
 	return e.mime
 }
 
-func (ch *Chat) thumbnail(c *ui.Context, im items.Image, size float32) {
-	ch.cover(c, im, size, size, 0.5)
+func (ch *Chat) thumbnail(im items.Image, size float32) {
+	ch.cover(im, size, size, 0.5)
 }
 
 // Tile 是 list 的第 index 张图裁切填满 w×h 的一格（裁掉的是两边和下面，竖长的图露出顶上那一段），点了看大图、左右能翻到 list 里
 // 别的图（同聊天里的图）；over 不为空时画在图上面（压在图上的文件名）。给盖在聊天窗格上、要显示这个对话的图的页用（对话产物）。
 // 格子里画的是短边 TileMinEdge、长边上限 TileMaxEdge 的缩略图（见 TileThumbnail），看大图时才取原图。
 // Tile 画一格缩略图并支持点开看大图；copyPath 不为空时悬停显示路径并在右键菜单附带「复制路径」。
-func (ch *Chat) Tile(c *ui.Context, list []items.Image, index int, w, h float32, copyPath string, over func()) ui.Element {
+func (ch *Chat) Tile(list []items.Image, index int, w, h float32, copyPath string, over func()) ui.Element {
 	shown := TileThumbnail(list[index])
-	return widget.Surface{Shape: widget.ShapeCard}.Paint(ch.opensShown(c, ui.Box(c), list, index, shown, copyPath)).Clip().Children(func() {
-		ch.cover(c, shown, w, h, 0)
+	return widget.Surface{Shape: widget.ShapeCard}.Paint(ch.opensShown(ui.Box(), list, index, shown, copyPath)).Style(style.Overflow(style.Clip)).Children(func() {
+		ch.cover(shown, w, h, 0)
 		if over != nil {
 			over()
 		}
@@ -335,14 +330,17 @@ func TileThumbnail(im items.Image) items.Image {
 	return im.ThumbnailMinEdge(TileMinEdge, TileMaxEdge)
 }
 
-// Aspect 是图 im 的宽比高；还没取到、取不到时是 0（第一次问时开始取）。
-func (ch *Chat) Aspect(c *ui.Context, im items.Image) float32 {
-	src, _, _, _ := ch.imageSource(c, im)
-	w, h := imageSourceSize(src)
-	if w <= 0 || h <= 0 {
-		return 0
-	}
-	return w / h
+// Aspect 在组件挂载时开始取图，返回宽高比的绑定。载入前或失败时值为零。
+func (ch *Chat) Aspect(im items.Image) func() float32 {
+	e := ch.ensureImage(im, nil)
+	return viewstate.Bind(func() float32 {
+		src, _, _, _ := e.source()
+		w, h := imageSourceSize(src)
+		if w <= 0 || h <= 0 {
+			return 0
+		}
+		return w / h
+	})
 }
 
 func imageSourceSize(src ui.ImageSource) (w, h float32) {
@@ -362,31 +360,36 @@ func imageSourceSize(src ui.ImageSource) (w, h float32) {
 	return 0, 0
 }
 
-func (ch *Chat) cover(c *ui.Context, im items.Image, w, h, y float32) {
-	k := widget.Of(c)
-	src, complexSVG, done, err := ch.imageSource(c, im)
+func (ch *Chat) cover(im items.Image, w, h, y float32) {
+	e := ch.ensureImage(im, nil)
+	e.display(func() { coverResult(e, w, h, y) })
+}
+
+func coverResult(e *imageEntry, w, h, y float32) {
+	k := widget.Of()
+	src, complexSVG, done, err := e.source()
 	if !isNilImageSource(src) {
 		fill := k.Chip
 		if s, ok := src.(*ui.SVG); ok {
 			fill = widget.For(false).Card
 			src = s.WithDark(false)
 		}
-		widget.PaintImage(ui.Box(c).Size(w, h).Role(ui.RoleImage).Label(locales.ChatImage()), widget.ShapeCard, src, ui.Cover, y, fill)
+		widget.PaintImage(ui.Box().Style(style.Width(w), style.Height(h)).Role(ui.RoleImage).Label(locales.ChatImage()), widget.ShapeCard, src, ui.Cover, y, fill)
 		return
 	}
-	box := widget.Surface{Shape: widget.ShapeCard, Fill: k.Chip}.Paint(ui.Box(c)).Size(w, h)
+	box := widget.Surface{Shape: widget.ShapeCard, Fill: k.Chip}.Paint(ui.Box()).Style(style.Width(w), style.Height(h))
 	if done {
 		if complexSVG {
-			box.Center().Role(ui.RoleImage).Label(locales.ChatImage()).Children(func() {
-				ui.Column(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconImage).Size(22, 22).TextColor(k.Secondary)
-					ui.Text(c, "SVG").FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+			box.Style(style.Align(style.Center), style.Justify(style.Center)).Role(ui.RoleImage).Label(locales.ChatImage()).Children(func() {
+				ui.Column().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+					ui.Icon(iconImage).Style(style.Width(22), style.Height(22), style.TextColor(k.Secondary))
+					ui.Text("SVG").Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
 				})
 			})
 			return
 		}
-		box.Center().Tooltip(imageError(err)).Children(func() {
-			ui.Icon(c, iconImage).Size(22, 22).TextColor(k.Secondary).Label(locales.ChatImageUnavailable())
+		box.Style(style.Align(style.Center), style.Justify(style.Center)).Tooltip(imageError(err)).Children(func() {
+			ui.Icon(iconImage).Style(style.Width(22), style.Height(22), style.TextColor(k.Secondary)).Label(locales.ChatImageUnavailable())
 		})
 		return
 	}
@@ -401,32 +404,45 @@ const (
 	imageMaxHeight = 340
 )
 
-func (ch *Chat) picture(c *ui.Context, im items.Image) {
-	src, complexSVG, done, err := ch.imageSource(c, im)
-	k := widget.Of(c)
+func (ch *Chat) picture(im items.Image) {
+	e := ch.ensureImage(im, nil)
+	e.display(func() { pictureResult(e) })
+}
+
+// display 在取图结束时把占位内容换成图片。
+func (e *imageEntry) display(draw func()) {
+	ui.DynamicOn(viewstate.Bind(func() bool {
+		_, done, _ := e.result()
+		return done
+	}), func(bool) { draw() })
+}
+
+func pictureResult(e *imageEntry) {
+	src, complexSVG, done, err := e.source()
+	k := widget.Of()
 	switch {
 	case !isNilImageSource(src):
 		w, h := fitSizeSource(src)
-		fill := ui.Color{}
+		fill := style.Color{}
 		if s, ok := src.(*ui.SVG); ok {
 			fill = widget.For(false).Card
 			src = s.WithDark(false)
 		}
-		widget.PaintImage(ui.Box(c).Size(w, h).Role(ui.RoleImage).Label(locales.ChatImage()), widget.ShapeCard, src, ui.Contain, 0.5, fill)
+		widget.PaintImage(ui.Box().Style(style.Width(w), style.Height(h)).Role(ui.RoleImage).Label(locales.ChatImage()), widget.ShapeCard, src, ui.Contain, 0.5, fill)
 	case done && complexSVG:
-		widget.Surface{Shape: widget.ShapeControl, Fill: k.Tint}.Paint(ui.Row(c)).Gap(6).AlignItems(ui.Center).Padding(6, 11).
+		widget.Surface{Shape: widget.ShapeControl, Fill: k.Tint}.Paint(ui.Row()).Style(style.Gap(6), style.Align(style.Center), style.Padding(6, 11)).
 			Role(ui.RoleImage).Label(locales.ChatImage()).Children(func() {
-			ui.Icon(c, iconImage).Size(14, 14).TextColor(k.Secondary)
-			ui.Text(c, "SVG").FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+			ui.Icon(iconImage).Style(style.Width(14), style.Height(14), style.TextColor(k.Secondary))
+			ui.Text("SVG").Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
 		})
 	case done:
-		widget.Surface{Shape: widget.ShapeControl, Fill: k.Tint}.Paint(ui.Row(c)).Gap(6).AlignItems(ui.Center).Padding(6, 11).
+		widget.Surface{Shape: widget.ShapeControl, Fill: k.Tint}.Paint(ui.Row()).Style(style.Gap(6), style.Align(style.Center), style.Padding(6, 11)).
 			Tooltip(imageError(err)).Children(func() {
-			ui.Icon(c, iconImage).Size(14, 14).TextColor(k.Secondary)
-			ui.Text(c, locales.ChatImageUnavailable()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
+			ui.Icon(iconImage).Style(style.Width(14), style.Height(14), style.TextColor(k.Secondary))
+			ui.Text(locales.ChatImageUnavailable()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary))
 		})
 	default:
-		widget.Surface{Shape: widget.ShapeCard, Fill: k.Tint}.Paint(ui.Box(c)).Size(imageMaxWidth/2, 120).Label(locales.ChatImageLoading())
+		widget.Surface{Shape: widget.ShapeCard, Fill: k.Tint}.Paint(ui.Box()).Style(style.Width(imageMaxWidth/2), style.Height(120)).Label(locales.ChatImageLoading())
 	}
 }
 
@@ -466,26 +482,19 @@ func (ch *Chat) waitsForTap(im items.Image) bool {
 	return true
 }
 
-func (ch *Chat) remotePrompt(c *ui.Context, im items.Image) {
-	k := widget.Of(c)
+func (ch *Chat) remotePrompt(im items.Image) {
+	k := widget.Of()
 	site := im.URL[strings.Index(im.URL, "://")+3:]
 	if i := strings.IndexByte(site, '/'); i >= 0 {
 		site = site[:i]
 	}
-	b := ui.ButtonBase(c).Label(locales.ChatLoadImage(site)).Tooltip(im.URL).Cursor(ui.CursorPointer).Radius(widget.RadiusPill).Padding(7, 11)
-	switch {
-	case b.Pressed():
-		b.Background(k.Press)
-	case b.Hovered():
-		b.Background(k.Hover)
-	default:
-		b.Background(k.Tint)
-	}
+	b := ui.ButtonBase().Label(locales.ChatLoadImage(site)).Tooltip(im.URL).Style(style.Cursor(style.CursorPointer), style.Radius(widget.RadiusPill), style.Padding(7, 11))
+	b.Style(style.Background(k.Tint), style.Hover(style.Background(k.Hover)), style.Pressed(style.Background(k.Press)))
 	b.Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconImage).Size(15, 15).TextColor(k.PrimaryText)
-			ui.Text(c, locales.ChatLoadImage(site)).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1)
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Icon(iconImage).Style(style.Width(15), style.Height(15), style.TextColor(k.PrimaryText))
+			ui.Text(locales.ChatLoadImage(site)).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1))
 		})
 	})
-	b.OnClick(func() { ch.allowed[im.CacheKey()] = true })
+	b.OnClick(viewstate.Action(func() { ch.allowed[im.CacheKey()] = true }))
 }

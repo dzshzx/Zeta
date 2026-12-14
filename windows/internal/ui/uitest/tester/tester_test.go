@@ -14,3 +14,11 @@ func TestConfScansNotoDir(t *testing.T) {
 		t.Fatalf("没把 notoDir 填进 <dir>：\n%s", conf)
 	}
 }
+
+func TestClosedWindowDropsBackgroundResult(t *testing.T) {
+	tt := New(t, func() {}, 320, 200)
+	tt.Close()
+	if Post(tt, func() { t.Error("已关闭的窗口处理了后台结果") }) {
+		t.Fatal("已关闭的窗口仍接受后台回调")
+	}
+}

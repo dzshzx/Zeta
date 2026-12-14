@@ -3,6 +3,7 @@ package chatpage
 import (
 	"cmp"
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -11,7 +12,9 @@ import (
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -34,8 +37,7 @@ type agentTreeView struct {
 	watchFailed       string
 	filterNode        string
 	followLatest      bool
-	scrollPending     bool
-	msgList           ui.ListState
+	msgList           *ui.ListElement[treeMessageRow, string]
 	scope             *async.Scope
 	expanded          map[string]*expandedTreeMsg
 	cachedFilterRev   int
@@ -52,7 +54,6 @@ func newAgentTreeView(sc *async.Scope) *agentTreeView {
 		followLatest: true,
 		expanded:     map[string]*expandedTreeMsg{},
 	}
-	v.msgList.FollowEnd = true
 	return v
 }
 
@@ -89,14 +90,15 @@ func agentTreeStatusTone(raw string) widget.StatusTone {
 	}
 }
 
-func (a *Page) agentTreeEntryCard(c *ui.Context, p *chatPane, s chat.State) {
+func (a *Page) agentTreeEntryCard(p *chatPane, s chat.State) {
+	c := ui.Current()
 	entry := s.AgentTreeEntry(c.Locale())
 	if entry == nil {
 		return
 	}
 	// 行标题不与组标题（entry.Title）撞词：没有主根节点名时用对话名。
 	rowTitle := cmp.Or(entry.PrimaryRootTitle, a.chatTitle(p))
-	widget.Group(c, entry.Title, "", func(l *widget.List) {
+	widget.Group(entry.Title, "", func(l *widget.List) {
 		row := widget.Row{
 			Key:     "agent-tree-entry",
 			Title:   rowTitle,
@@ -108,89 +110,103 @@ func (a *Page) agentTreeEntryCard(c *ui.Context, p *chatPane, s chat.State) {
 			tone := agentTreeStatusTone(entry.EntryEndTone)
 			endText := entry.EntryEndText
 			row.End = func() {
-				widget.Badge(c, endText, tone)
+				widget.Badge(endText, tone)
 			}
 		}
 		l.Row(row)
 	})
 }
 
-func (a *Page) agentTreePage(c *ui.Context, p *chatPane, v *agentTreeView) {
-	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
-	var board chat.AgentTreeBoard
-	if p.src.Conv != nil {
-		board = p.src.Conv.AgentTreeBoard()
-	}
-	headerBoard := board
-	if !board.Loaded && p.state.AgentTree != nil {
-		headerBoard = chat.AgentTreeBoardFromState(p.state.AgentTree, p.state.Swarm, p.state.Process)
-	}
-	lang := c.Locale()
-	title := chat.AgentTreeTitle(headerBoard.Mode, headerBoard.BoostKind, headerBoard.Title, lang)
-	meta := headerBoard.Subtitle(lang)
-	var headerRight func()
-	if headerBoard.Mode == chat.AgentTreeModeBoost {
-		badge := locales.AgentTreeBoostCodingBadge()
-		if headerBoard.BoostKind == chat.BoostKindInvestigate {
-			badge = locales.AgentTreeBoostInvestigateBadge()
+func (a *Page) agentTreePage(p *chatPane, v *agentTreeView) {
+	c := ui.Current()
+	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
+	board := func() chat.AgentTreeBoard {
+		if p.src.Conv != nil {
+			return p.src.Conv.AgentTreeBoard()
 		}
-		headerRight = func() {
-			widget.Badge(c, badge, widget.StatusRunning)
-		}
+		return chat.AgentTreeBoard{}
 	}
-	widget.HeaderSubtitle(c, title, meta, func() { a.back(p) }, headerRight)
-
-	nodeCount := max(headerBoard.TotalNodes, len(headerBoard.Nodes))
-	msgCount := max(board.TotalMessages, len(board.Messages))
-	ui.Box(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Shrink(0).Children(func() {
-		widget.TabBar(c, v.tab, []widget.TabItem{
-			{Key: "overview", Label: locales.AgentTreeTabOverview(nodeCount)},
-			{Key: "messages", Label: locales.AgentTreeTabMessages(msgCount)},
-		}, func(i int) { v.tab = i })
+	type header struct {
+		board, tab        int
+		tree, swarm, core uint64
+	}
+	chatBranch(func() header { return header{board().Rev, v.tab, p.revs.AgentTree, p.revs.Swarm, p.revs.Core} }, func() {
+		b := board()
+		head := b
+		if !head.Loaded && p.state.AgentTree != nil {
+			head = chat.AgentTreeBoardFromState(p.state.AgentTree, p.state.Swarm, p.state.Process)
+		}
+		title := chat.AgentTreeTitle(head.Mode, head.BoostKind, head.Title, c.Locale())
+		var right func()
+		if head.Mode == chat.AgentTreeModeBoost {
+			badge := locales.AgentTreeBoostCodingBadge()
+			if head.BoostKind == chat.BoostKindInvestigate {
+				badge = locales.AgentTreeBoostInvestigateBadge()
+			}
+			right = func() { widget.Badge(badge, widget.StatusRunning) }
+		}
+		widget.HeaderSubtitle(title, head.Subtitle(c.Locale()), func() { a.back(p) }, right)
+		ui.Box().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.NoShrink(true)).Children(func() {
+			widget.TabBar(v.tab, []widget.TabItem{
+				{Key: "overview", Label: locales.AgentTreeTabOverview(max(head.TotalNodes, len(head.Nodes)))},
+				{Key: "messages", Label: locales.AgentTreeTabMessages(max(b.TotalMessages, len(b.Messages)))},
+			}, func(i int) { v.tab = i })
+		})
 	})
-
-	if v.tab == agentTreeTabMessages {
-		a.agentTreeMessagesBody(c, p, v, board)
-		return
-	}
-	a.agentTreeOverviewBody(c, p, v, board)
+	ui.DynamicOn(viewstate.Bind(func() int { return v.tab }), func(tab int) {
+		if tab == agentTreeTabMessages {
+			a.agentTreeMessagesBody(p, v, board)
+		} else {
+			a.agentTreeOverviewBody(p, v, board)
+		}
+	})
 }
 
-func agentTreeBoardNotices(c *ui.Context, v *agentTreeView, board chat.AgentTreeBoard) {
+func agentTreeBoardNotices(v *agentTreeView, board chat.AgentTreeBoard) {
+	c := ui.Current()
 	if v.watchFailed != "" {
-		boardNoticeBox(c, locales.AgentTreeWatchFailed(v.watchFailed), widget.Failure)
+		boardNoticeBox(locales.AgentTreeWatchFailed(v.watchFailed), widget.Failure)
 	}
 	if notice := board.ReadNotice(c.Locale()); notice != "" {
-		boardNoticeBox(c, notice, widget.Failure)
+		boardNoticeBox(notice, widget.Failure)
 	}
 }
 
-func (a *Page) agentTreeOverviewBody(c *ui.Context, p *chatPane, v *agentTreeView, board chat.AgentTreeBoard) {
-	widget.Body(c, "agent-tree/overview", func() {
-		agentTreeBoardNotices(c, v, board)
-		if !board.Loaded && v.watchFailed == "" {
-			boardLoadingGroup(c)
-			return
+func (a *Page) agentTreeOverviewBody(p *chatPane, v *agentTreeView, current func() chat.AgentTreeBoard) {
+	widget.Body("agent-tree/overview", func() {
+		type overview struct {
+			board  int
+			models uint64
+			failed string
 		}
-		a.agentTreeAlertsCard(c, p, board)
-		if len(board.Pipelines) > 0 {
-			extra, extraFirst := board.PartitionUnpipelined()
-			if len(extra) > 0 && extraFirst {
-				a.agentTreeNodesCard(c, p, extra, false)
-				a.agentTreePipelines(c, p, board, true)
+		chatBranch(func() overview { return overview{current().Rev, p.revs.Composer, v.watchFailed} }, func() {
+			board := current()
+			agentTreeBoardNotices(v, board)
+			if !board.Loaded && v.watchFailed == "" {
+				boardLoadingGroup()
 				return
 			}
-			a.agentTreePipelines(c, p, board, len(extra) == 0)
-			if len(extra) > 0 {
-				a.agentTreeNodesCard(c, p, extra, true)
+			a.agentTreeAlertsCard(p, board)
+			if len(board.Pipelines) > 0 {
+				extra, extraFirst := board.PartitionUnpipelined()
+				if len(extra) > 0 && extraFirst {
+					a.agentTreeNodesCard(p, extra, false)
+					a.agentTreePipelines(p, board, true)
+					return
+				}
+				a.agentTreePipelines(p, board, len(extra) == 0)
+				if len(extra) > 0 {
+					a.agentTreeNodesCard(p, extra, true)
+				}
+				return
 			}
-			return
-		}
-		a.agentTreeNodesCard(c, p, board.Nodes, true)
+			a.agentTreeNodesCard(p, board.Nodes, true)
+		})
 	})
 }
 
-func (a *Page) agentTreeAlertsCard(c *ui.Context, p *chatPane, board chat.AgentTreeBoard) {
+func (a *Page) agentTreeAlertsCard(p *chatPane, board chat.AgentTreeBoard) {
+	c := ui.Current()
 	if len(board.Alerts) == 0 {
 		return
 	}
@@ -205,10 +221,11 @@ func (a *Page) agentTreeAlertsCard(c *ui.Context, p *chatPane, board chat.AgentT
 			targetID: nodeID,
 		})
 	}
-	boardAlertsCard(c, "tree-alert/", items, func(nodeID string) { a.openSubagent(p, nodeID) })
+	boardAlertsCard("tree-alert/", items, func(nodeID string) { a.openSubagent(p, nodeID) })
 }
 
-func (a *Page) agentTreePipelines(c *ui.Context, p *chatPane, board chat.AgentTreeBoard, showFooter bool) {
+func (a *Page) agentTreePipelines(p *chatPane, board chat.AgentTreeBoard, showFooter bool) {
+	c := ui.Current()
 	lang := c.Locale()
 	modelLists := a.modelLists(p)
 	for pi, pl := range board.Pipelines {
@@ -217,8 +234,8 @@ func (a *Page) agentTreePipelines(c *ui.Context, p *chatPane, board chat.AgentTr
 		if lastPipeline && len(pl.Rounds) == 0 {
 			coordFooter = locales.AgentTreeNodesFooter()
 		}
-		widget.Group(c, locales.AgentTreeCoordinatorGroup(), coordFooter, func(l *widget.List) {
-			a.agentTreeNodeRow(c, l, p, pl.Coordinator, "", 0, modelLists)
+		widget.Group(locales.AgentTreeCoordinatorGroup(), coordFooter, func(l *widget.List) {
+			a.agentTreeNodeRow(l, p, pl.Coordinator, "", 0, modelLists)
 		})
 		stageBaseDepth := pl.Coordinator.Depth + 1
 		for ri, round := range pl.Rounds {
@@ -226,7 +243,7 @@ func (a *Page) agentTreePipelines(c *ui.Context, p *chatPane, board chat.AgentTr
 			if lastPipeline && ri == len(pl.Rounds)-1 {
 				footer = locales.AgentTreeNodesFooter()
 			}
-			widget.Group(c, clientlocales.In(lang).AgentTreeRoundLabel(round.Index), footer, func(l *widget.List) {
+			widget.Group(clientlocales.In(lang).AgentTreeRoundLabel(round.Index), footer, func(l *widget.List) {
 				for _, stage := range round.Stages {
 					extraDepth := max(stage.Depth-stageBaseDepth, 0)
 					stageLabel := ""
@@ -234,33 +251,33 @@ func (a *Page) agentTreePipelines(c *ui.Context, p *chatPane, board chat.AgentTr
 						stageLabel = chat.AgentTreeStageLabel(stage.StageKind, pl.Kind, lang)
 					}
 					indent := float32(min(extraDepth, 4)) * 20
-					a.agentTreeNodeRow(c, l, p, stage, stageLabel, indent, modelLists)
+					a.agentTreeNodeRow(l, p, stage, stageLabel, indent, modelLists)
 				}
 			})
 		}
 	}
 }
 
-func (a *Page) agentTreeNodesCard(c *ui.Context, p *chatPane, nodes []chat.AgentTreeBoardNode, showFooter bool) {
+func (a *Page) agentTreeNodesCard(p *chatPane, nodes []chat.AgentTreeBoardNode, showFooter bool) {
 	footer := ""
 	if showFooter && len(nodes) > 0 {
 		footer = locales.AgentTreeNodesFooter()
 	}
 	modelLists := a.modelLists(p)
-	widget.Group(c, locales.AgentTreeNodesGroup(), footer, func(l *widget.List) {
+	widget.Group(locales.AgentTreeNodesGroup(), footer, func(l *widget.List) {
 		if len(nodes) == 0 {
 			l.Message(locales.AgentTreeNodesEmpty())
 			return
 		}
 		for _, node := range nodes {
 			indent := float32(min(max(node.Depth-1, 0), 4)) * 20
-			a.agentTreeNodeRow(c, l, p, node, "", indent, modelLists)
+			a.agentTreeNodeRow(l, p, node, "", indent, modelLists)
 		}
 	})
 }
 
-func (a *Page) agentTreeNodeRow(c *ui.Context, l *widget.List, p *chatPane, n chat.AgentTreeBoardNode, stageLabel string, indent float32, modelLists [][]chat.ModelOption) {
-	k := widget.Of(c)
+func (a *Page) agentTreeNodeRow(l *widget.List, p *chatPane, n chat.AgentTreeBoardNode, stageLabel string, indent float32, modelLists [][]chat.ModelOption) {
+	k := widget.Of()
 	nodeID := strings.TrimSpace(n.ID)
 	primary, tag, secondary := n.TitleParts(stageLabel)
 	btnLabel := primary
@@ -274,52 +291,54 @@ func (a *Page) agentTreeNodeRow(c *ui.Context, l *widget.List, p *chatPane, n ch
 	key := "node/" + cmp.Or(nodeID, n.Label, n.Role, n.TypeName)
 	l.CustomRow(key, btnLabel, 16, onClick, func() {
 		if indent > 0 {
-			ui.Row(c).Padding(0, 0, 0, indent).Gap(16).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-				ui.Box(c).Width(2).Height(24).Radius(widget.RadiusPill).Background(k.Divider).Shrink(0)
-				agentTreeNodeLeft(c, n, primary, tag, secondary, modelLists)
+			ui.Row().Style(style.Padding(0, 0, 0, indent), style.Gap(16), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.Box().Style(style.Width(2), style.Height(24), style.Radius(widget.RadiusPill), style.Background(k.Divider), style.NoShrink(true))
+				agentTreeNodeLeft(n, primary, tag, secondary, modelLists)
 			})
 		} else {
-			agentTreeNodeLeft(c, n, primary, tag, secondary, modelLists)
+			agentTreeNodeLeft(n, primary, tag, secondary, modelLists)
 		}
-		agentTreeNodeRight(c, n, nodeID != "")
+		agentTreeNodeRight(n, nodeID != "")
 	})
 }
 
-func agentTreeNodeLeft(c *ui.Context, n chat.AgentTreeBoardNode, primary, tag, secondary string, modelLists [][]chat.ModelOption) {
-	k := widget.Of(c)
+func agentTreeNodeLeft(n chat.AgentTreeBoardNode, primary, tag, secondary string, modelLists [][]chat.ModelOption) {
+	c := ui.Current()
+	k := widget.Of()
 	lang := c.Locale()
 	nameColor := k.Text
 	if n.Terminated {
 		nameColor = k.EndedText
 	}
-	ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			agentTreeStatusDot(c, n)
+	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			agentTreeStatusDot(n)
 			if tag != "" {
-				widget.Tag(c, tag, agentTreeStageTagTone(n))
+				widget.Tag(tag, agentTreeStageTagTone(n))
 			}
-			ui.Text(c, primary).FontSize(widget.SizeBodyM).FontWeight(widget.WeightItemTitle).TextColor(nameColor).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			ui.Text(primary).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(nameColor), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 			if secondary != "" {
-				ui.Text(c, secondary).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1)
+				ui.Text(secondary).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1))
 			}
 		})
 		if detail := tasks.SingleLine(n.DetailText()); detail != "" {
-			ui.Text(c, detail).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
+			ui.Text(detail).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
 		}
 		if meta := n.MetaLine(chat.ModelName(n.Model, modelLists...), lang); meta != "" {
-			ui.Text(c, meta).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Secondary).SingleLine().Ellipsis("…")
+			ui.Text(meta).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
 		}
 	})
 }
 
-func agentTreeNodeRight(c *ui.Context, n chat.AgentTreeBoardNode, clickable bool) {
-	k := widget.Of(c)
+func agentTreeNodeRight(n chat.AgentTreeBoardNode, clickable bool) {
+	c := ui.Current()
+	k := widget.Of()
 	tone, _ := agentTreeNodeTone(n)
 	statusText := n.DisplayStatusText(c.Locale())
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, statusText).FontSize(widget.SizeBodyS).TextColor(widget.StatusTextColor(k, tone)).SingleLine()
+	ui.Row().Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		ui.Text(statusText).Style(style.FontSize(widget.SizeBodyS), style.TextColor(widget.StatusTextColor(k, tone)), style.SingleLine(true))
 		if clickable {
-			ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary).Shrink(0)
+			ui.Icon(widget.IconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary), style.NoShrink(true))
 		}
 	})
 }
@@ -336,53 +355,57 @@ func agentTreeStageTagTone(n chat.AgentTreeBoardNode) widget.StatusTone {
 	return widget.StatusNeutral
 }
 
-func agentTreeStatusDot(c *ui.Context, n chat.AgentTreeBoardNode) {
+func agentTreeStatusDot(n chat.AgentTreeBoardNode) {
 	tone, hollow := agentTreeNodeTone(n)
-	boardStatusDot(c, tone, hollow)
+	boardStatusDot(tone, hollow)
 }
 
-func (a *Page) agentTreeMessagesBody(c *ui.Context, p *chatPane, v *agentTreeView, board chat.AgentTreeBoard) {
-	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Shrink(0).Children(func() {
-			agentTreeBoardNotices(c, v, board)
-			agentTreeFilterBar(c, v, board)
-		})
-
-		if !board.Loaded && v.watchFailed == "" {
-			widget.Body(c, "agent-tree/msg-loading", func() {
-				boardLoadingGroup(c)
+func (a *Page) agentTreeMessagesBody(p *chatPane, v *agentTreeView, board func() chat.AgentTreeBoard) {
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.NoShrink(true)).Children(func() {
+			type filters struct {
+				board        int
+				node, failed string
+				follow       bool
+			}
+			chatBranch(func() filters { return filters{board().Rev, v.filterNode, v.watchFailed, v.followLatest} }, func() {
+				b := board()
+				agentTreeBoardNotices(v, b)
+				agentTreeFilterBar(v, b)
 			})
-			return
-		}
-		a.agentTreeMessagesStream(c, p, v, board)
+		})
+		ui.DynamicOn(viewstate.Bind(func() bool { return board().Loaded || v.watchFailed != "" }), func(ready bool) {
+			if ready {
+				a.agentTreeMessagesStream(p, v, board)
+			} else {
+				widget.Body("agent-tree/msg-loading", boardLoadingGroup)
+			}
+		})
 	})
 }
 
-func agentTreeFilterBar(c *ui.Context, v *agentTreeView, board chat.AgentTreeBoard) {
-	ui.Column(c).FillWidth().Padding(10, 16, 6, 16).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Grow(1).MinWidth(0).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-				widget.FilterChip(c.Key("tree-chip/all"), locales.SwarmFilterAll(), v.filterNode == "").
-					OnClick(func() { v.filterNode = "" })
+func agentTreeFilterBar(v *agentTreeView, board chat.AgentTreeBoard) {
+	c := ui.Current()
+	ui.Column().Style(style.Width(style.Fill), style.Padding(10, 16, 6, 16), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				widget.FilterChip(locales.SwarmFilterAll(), v.filterNode == "").Key("tree-chip/all").
+					OnClick(viewstate.Action(func() { v.filterNode = "" }))
 				for _, ch := range v.filterChoices(board, c.Locale()) {
 					nodeID := ch.ID
-					widget.FilterChip(c.Key("tree-chip/"+nodeID), ch.Label, v.filterNode == nodeID).
-						OnClick(func() { v.filterNode = nodeID })
+					widget.FilterChip(ch.Label, v.filterNode == nodeID).Key("tree-chip/" + nodeID).
+						OnClick(viewstate.Action(func() { v.filterNode = nodeID }))
 				}
 			})
-			boardFollowLatestSwitch(c, &v.followLatest, v.setFollowLatest)
+			boardFollowLatestSwitch(&v.followLatest, v.setFollowLatest)
 		})
 	})
 }
 
 func (v *agentTreeView) setFollowLatest(on bool) {
 	v.followLatest = on
-	v.msgList.FollowEnd = on
-	if on {
-		v.scrollPending = true
+	if v.msgList != nil && on {
 		v.msgList.ScrollToEnd()
-	} else {
-		v.scrollPending = false
 	}
 }
 
@@ -412,40 +435,73 @@ func (v *agentTreeView) filteredMessages(board chat.AgentTreeBoard) []chat.Agent
 	return msgs
 }
 
-func (a *Page) agentTreeMessagesStream(c *ui.Context, p *chatPane, v *agentTreeView, board chat.AgentTreeBoard) {
-	msgs := v.filteredMessages(board)
-	v.msgList.FollowEnd = v.followLatest
-	v.msgList.Key = func(row int) any {
-		if row >= 0 && row < len(msgs) {
-			return agentTreeMsgKey(msgs[row], row)
-		}
-		return row
-	}
+type treeMessageRow struct {
+	msg  chat.AgentTreeBoardMessage
+	key  string
+	last bool
+}
 
-	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		list := ui.List(c.Key("agent-tree/messages"), &v.msgList, len(msgs), func(row int) {
-			ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Children(func() {
-				a.agentTreeMessageSegment(c, p, v, msgs[row], row, row == 0, row == len(msgs)-1)
+func (a *Page) agentTreeMessagesStream(p *chatPane, v *agentTreeView, board func() chat.AgentTreeBoard) {
+	type filter struct {
+		rev  int
+		node string
+	}
+	input := ui.NewMemo(viewstate.Bind(func() filter { return filter{board().Rev, v.filterNode} }))
+	rows := ui.NewMemoFunc(func() []treeMessageRow {
+		input.Get()
+		msgs := v.filteredMessages(board())
+		out := make([]treeMessageRow, len(msgs))
+		for i, m := range msgs {
+			out[i] = treeMessageRow{msg: m, key: agentTreeMsgKey(m, i), last: i == len(msgs)-1}
+		}
+		return out
+	}, nil)
+	list := ui.List(rows, func(r treeMessageRow) string { return r.key }, func(r treeMessageRow, place ui.ListRow) {
+		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center)).Children(func() {
+			ui.DynamicOn(viewstate.Bind(func() expandedTreeMsg {
+				if x := v.expanded[r.key]; x != nil {
+					return *x
+				}
+				return expandedTreeMsg{}
+			}), func(expandedTreeMsg) {
+				i := place.Index()
+				a.agentTreeMessageSegment(p, v, r.msg, i, i == 0, r.last)
 			})
 		})
-		list.Children(func() {
-			if len(msgs) == 0 {
-				ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Children(func() {
-					emptyText := locales.AgentTreeMessagesEmpty()
-					if v.filterNode != "" {
-						emptyText = locales.AgentTreeMessagesFilteredEmpty()
-					}
-					widget.Group(c, "", "", func(l *widget.List) { l.Message(emptyText) })
-				})
-			}
-		})
-		list.Grow(1).MinHeight(0).Padding(4, 0, 24, 0).Label(locales.AgentTreeMessagesListLabel())
-		if len(msgs) > 0 {
-			syncBoardFollowState(&v.msgList, &v.followLatest, &v.scrollPending)
+	})
+	list.Key("agent-tree/messages")
+	list.Style(style.Grow(1), style.MinHeight(0), style.Padding(4, 0, 24, 0)).Label(locales.AgentTreeMessagesListLabel())
+	v.msgList = list
+	ui.OnCleanup(func() {
+		if v.msgList == list {
+			v.msgList = nil
 		}
-		boardBackToLatestOverlay(c, boardShowBackToLatest(&v.msgList, len(msgs), v.followLatest), locales.BoardBackToLatest(), func() {
-			v.setFollowLatest(true)
+	})
+	// 最新消息可能挤掉窗口中最早的一条，行数不变也要跟到新末尾。
+	ui.WatchFunc(rows.Get, func(_, _ []treeMessageRow) {
+		if v.followLatest {
+			list.ScrollToEnd()
+		}
+	}, nil)
+	ui.Watch(list.AtEnd, func(end, was bool) {
+		if was && !end && v.followLatest {
+			v.followLatest = false
+			viewstate.Refresh()
+		}
+	})
+	list.Children(func() {
+		ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
+			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center)).Children(func() {
+				emptyText := locales.AgentTreeMessagesEmpty()
+				if v.filterNode != "" {
+					emptyText = locales.AgentTreeMessagesFilteredEmpty()
+				}
+				widget.Group("", "", func(l *widget.List) { l.Message(emptyText) })
+			})
 		})
+	})
+	ui.Show(viewstate.Bind(func() bool { return len(rows.Get()) > 0 && !v.followLatest && !list.AtEnd() }), func() {
+		boardBackToLatestOverlay(locales.BoardBackToLatest(), func() { v.setFollowLatest(true) })
 	})
 }
 
@@ -453,83 +509,84 @@ func agentTreeMsgKey(m chat.AgentTreeBoardMessage, row int) string {
 	if id := strings.TrimSpace(m.ID); id != "" {
 		return id
 	}
-	return m.NodeID + ":" + m.Time + ":" + m.FromID + ":" + m.ToID + ":" + string(rune('0'+row%10))
+	return m.NodeID + ":" + m.Time + ":" + m.FromID + ":" + m.ToID + ":" + strconv.Itoa(row)
 }
 
 func agentTreeMsgKindTone(kind string) widget.StatusTone {
 	return agentTreeStatusTone(chat.AgentTreeMessageTone(kind))
 }
 
-func (a *Page) agentTreeMessageSegment(c *ui.Context, p *chatPane, v *agentTreeView, m chat.AgentTreeBoardMessage, row int, first, last bool) {
-	k := widget.Of(c)
+func (a *Page) agentTreeMessageSegment(p *chatPane, v *agentTreeView, m chat.AgentTreeBoardMessage, row int, first, last bool) {
+	k := widget.Of()
 	key := agentTreeMsgKey(m, row)
-	boardMessageSegment(c, key, k.Card, first, last, func() {
-		agentTreeMessageHeader(c, m)
+	boardMessageSegment(key, k.Card, first, last, func() {
+		agentTreeMessageHeader(m)
 		if title := strings.TrimSpace(m.Title); title != "" {
-			ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).FillWidth()
+			ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.Width(style.Fill))
 		}
-		a.agentTreeMessageBody(c, p, v, m, key)
+		a.agentTreeMessageBody(p, v, m, key)
 	})
 }
 
-func agentTreeMessageHeader(c *ui.Context, m chat.AgentTreeBoardMessage) {
-	k := widget.Of(c)
+func agentTreeMessageHeader(m chat.AgentTreeBoardMessage) {
+	c := ui.Current()
+	k := widget.Of()
 	lang := c.Locale()
 	kindText := chat.AgentTreeMessageKindText(m.Kind, lang)
 	from := cmp.Or(strings.TrimSpace(m.FromLabel), strings.TrimSpace(m.FromID))
 	to := cmp.Or(strings.TrimSpace(m.ToLabel), strings.TrimSpace(m.ToID))
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-			widget.Tag(c, kindText, agentTreeMsgKindTone(m.Kind))
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			widget.Tag(kindText, agentTreeMsgKindTone(m.Kind))
 			if from != "" {
-				ui.Text(c, from).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).SingleLine()
+				ui.Text(from).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true))
 			}
 			if to != "" {
-				ui.Text(c, "→ "+to).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+				ui.Text("→ "+to).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
 			}
 		})
 		if t := strings.TrimSpace(m.ShortTime); t != "" {
-			ui.Text(c, t).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Tertiary).SingleLine().Shrink(0)
+			ui.Text(t).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Tertiary), style.SingleLine(true), style.NoShrink(true))
 		}
 	})
 }
 
-func (a *Page) agentTreeMessageBody(c *ui.Context, p *chatPane, v *agentTreeView, m chat.AgentTreeBoardMessage, key string) {
-	k := widget.Of(c)
+func (a *Page) agentTreeMessageBody(p *chatPane, v *agentTreeView, m chat.AgentTreeBoardMessage, key string) {
+	k := widget.Of()
 	exp := v.expanded[key]
 	body := m.Preview
 	if exp != nil && exp.open && exp.loaded {
 		body = exp.content
 	}
 	if body != "" {
-		ui.Box(c).FillWidth().Selectable().Children(func() {
-			ui.Text(c, body).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text).FillWidth()
+		ui.Box().Style(style.Width(style.Fill)).Selectable().Children(func() {
+			ui.Text(body).Style(style.FontSize(widget.SizeBodyS), style.LineHeight(1.5), style.TextColor(k.Text), style.Width(style.Fill))
 		})
 	}
 	if exp != nil && exp.open && exp.loaded && exp.truncated {
-		ui.Text(c, locales.AgentTreeTruncatedNote()).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).FillWidth()
+		ui.Text(locales.AgentTreeTruncatedNote()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.Width(style.Fill))
 	}
 	if exp != nil && exp.open && exp.err != nil {
-		widget.Notice(c, locales.AgentTreeLoadFullFailed(clientlocales.ErrorText(exp.err)), widget.Failure)
+		widget.Notice(locales.AgentTreeLoadFullFailed(clientlocales.ErrorText(exp.err)), widget.Failure)
 	}
 	if !m.Truncated {
 		return
 	}
-	ui.Row(c).FillWidth().Padding(2, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(2, 0, 0, 0), style.Align(style.Center)).Children(func() {
 		switch {
 		case exp != nil && exp.open && exp.loading:
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)
-				ui.Text(c, locales.AgentTreeLoadingFull()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				widget.Spinner().Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
+				ui.Text(locales.AgentTreeLoadingFull()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
 			})
 		case exp != nil && exp.open && exp.loaded:
-			widget.SmallButton(c.Key("collapse/"+key), locales.AgentTreeCollapseFull()).OnClick(func() {
+			widget.SmallButton(locales.AgentTreeCollapseFull()).Key("collapse/" + key).OnClick(viewstate.Action(func() {
 				exp.open = false
-			})
+			}))
 		default:
-			widget.SmallButton(c.Key("expand/"+key), locales.AgentTreeExpandFull()).OnClick(func() {
+			widget.SmallButton(locales.AgentTreeExpandFull()).Key("expand/" + key).OnClick(viewstate.Action(func() {
 				a.toggleExpandTreeMessage(p, v, m, key)
-			})
+			}))
 		}
 	})
 }

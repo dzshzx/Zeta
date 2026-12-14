@@ -9,8 +9,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // hooksFooter 是钩子页的说明：用户级、项目级钩子文件照工具描述（files.hooks、files.project_hooks），缺一个时不说。
@@ -70,27 +71,27 @@ func (p *Page) reloadHooks() {
 	})
 }
 
-func (p *Page) hooksPage(c *ui.Context) {
+func (p *Page) hooksPage() {
 	s := &p.hooks
 	h := p.harness()
 	globalToggle := h.Caps.HookToggle == sessionproto.HookToggleGlobal
-	pageTitle(c, locales.ClaudecfgAgyHooks(), p.back, func() {
-		widget.SmallPrimaryButton(c, locales.ClaudecfgAgyHookAdd()).Disabled(s.working).OnClick(func() {
+	pageTitle(locales.ClaudecfgAgyHooks(), p.back, func() {
+		widget.SmallPrimaryButton(locales.ClaudecfgAgyHookAdd()).Disabled(s.working).OnClick(viewstate.Action(func() {
 			s.draft = coreapi.AgyHookDraft{Scope: "user", Enabled: true, Event: defaultHookEvent(hookEvents(h))}
 			s.timeoutIn = ""
 			s.editOpen = true
-		})
+		}))
 	})
-	body(c, "agy-hooks", func() {
+	body("agy-hooks", func() {
 		if globalToggle && s.view != nil {
-			widget.Group(c, "", "", func(l *widget.List) {
+			widget.Group("", "", func(l *widget.List) {
 				on := !s.view.Disabled
-				if l.SwitchRow("hooks-global-enable", locales.ClaudecfgHooksGlobalEnable(), locales.ClaudecfgHooksGlobalEnableSummary(), &on, s.working) {
+				l.SwitchRow("hooks-global-enable", locales.ClaudecfgHooksGlobalEnable(), locales.ClaudecfgHooksGlobalEnableSummary(), &on, s.working).OnChange(viewstate.Action(func() {
 					p.setHookEnabled("user", "*", on)
-				}
+				}))
 			})
 		}
-		widget.Group(c, locales.ClaudecfgAgyHooks(), hooksFooter(h.Files), func(l *widget.List) {
+		widget.Group(locales.ClaudecfgAgyHooks(), hooksFooter(h.Files), func(l *widget.List) {
 			if s.load.render(l, locales.ClaudecfgAgyHooksLoadFailed(), func() {
 				if !s.working {
 					p.reloadHooks()
@@ -103,11 +104,11 @@ func (p *Page) hooksPage(c *ui.Context) {
 				return
 			}
 			for _, hk := range s.view.Hooks {
-				p.hookRow(c, l, hk, globalToggle)
+				p.hookRow(l, hk, globalToggle)
 			}
 		})
 	})
-	p.hookDialogs(c)
+	p.hookDialogs()
 }
 
 func hookScopeLabel(scope string) string {
@@ -123,7 +124,7 @@ func hookScopeLabel(scope string) string {
 	}
 }
 
-func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry, globalToggle bool) {
+func (p *Page) hookRow(l *widget.List, h coreapi.AgyHookEntry, globalToggle bool) {
 	s := &p.hooks
 	scopeLabel := hookScopeLabel(h.Scope)
 	summary := scopeLabel
@@ -142,16 +143,16 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry, gl
 	}
 	l.Row(widget.Row{Title: h.Name, Summary: summary, SummaryMaxLines: maxLines, End: func() {
 		if h.ReadOnly {
-			widget.Tag(c, locales.ClaudecfgAgyHookReadOnly(), widget.StatusNeutral)
+			widget.Tag(locales.ClaudecfgAgyHookReadOnly(), widget.StatusNeutral)
 			return
 		}
 		if !globalToggle {
 			on := h.Enabled
-			if widget.Switch(c.Key("hk-"+h.Scope+"-"+h.Name), &on).Label(locales.ClaudecfgAgyHookEnableOf(h.Name, scopeLabel)).Disabled(s.working).Changed() {
+			widget.Switch(&on).Key("hk-" + h.Scope + "-" + h.Name).Label(locales.ClaudecfgAgyHookEnableOf(h.Name, scopeLabel)).Disabled(s.working).OnChange(viewstate.Action(func() {
 				p.setHookEnabled(h.Scope, h.Name, on)
-			}
+			}))
 		}
-		widget.SmallButton(c.Key("hke-"+h.Scope+"-"+h.Name), locales.CommonEdit()).Label(locales.ClaudecfgEditItem(h.Name)).Disabled(s.working).OnClick(func() {
+		widget.SmallButton(locales.CommonEdit()).Key("hke-" + h.Scope + "-" + h.Name).Label(locales.ClaudecfgEditItem(h.Name)).Disabled(s.working).OnClick(viewstate.Action(func() {
 			s.draft = coreapi.AgyHookDraft{
 				OriginalName: h.Name, Name: h.Name, Scope: h.Scope, Enabled: h.Enabled,
 				Event: h.Event, Matcher: h.Matcher, Command: h.Command, Timeout: h.Timeout,
@@ -164,11 +165,11 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry, gl
 				s.timeoutIn = strconv.Itoa(h.Timeout)
 			}
 			s.editOpen = true
-		})
-		widget.SmallDangerButton(c.Key("hkd-"+h.Scope+"-"+h.Name), locales.CommonDelete()).Label(locales.ClaudecfgDeleteItem(h.Name)).Disabled(s.working).OnClick(func() {
+		}))
+		widget.SmallDangerButton(locales.CommonDelete()).Key("hkd-" + h.Scope + "-" + h.Name).Label(locales.ClaudecfgDeleteItem(h.Name)).Disabled(s.working).OnClick(viewstate.Action(func() {
 			cp := h
 			s.deleting, s.deleteAsk = &cp, true
-		})
+		}))
 	}})
 }
 
@@ -187,7 +188,7 @@ func (p *Page) hookCall(do func(ctx context.Context) (coreapi.AgyHooksView, erro
 			p.hooks.working = false
 			if err != nil {
 				p.failed(locales.ClaudecfgChangeFailed(), err)
-				if !p.hooks.load.loaded && p.hooks.load.err == "" {
+				if p.hooks.load.pending() {
 					p.reloadHooks()
 				}
 				return
@@ -247,69 +248,64 @@ func (p *Page) deleteHook(scope, name string) {
 	})
 }
 
-func (p *Page) hookDialogs(c *ui.Context) {
+func (p *Page) hookDialogs() {
 	s := &p.hooks
 	h := p.harness()
 	globalToggle := h.Caps.HookToggle == sessionproto.HookToggleGlobal
 	events := hookEvents(h)
 	if s.editOpen {
-		dialog(c, &s.editOpen, locales.ClaudecfgAgyHooks(), func() {
+		dialog(&s.editOpen, locales.ClaudecfgAgyHooks(), func() {
 			if !globalToggle {
-				widget.FormField(c, locales.ClaudecfgAgyHookFieldName(), "", "", func() {
-					widget.Input(c.Key("hk-name"), &s.draft.Name).
-						Label(locales.ClaudecfgAgyHookFieldName()).
-						Placeholder(locales.ClaudecfgAgyHookFieldNameHint()).
+				widget.FormField(locales.ClaudecfgAgyHookFieldName(), "", "", func() {
+					widget.Input(&s.draft.Name).Placeholder(locales.ClaudecfgAgyHookFieldNameHint()).Key("hk-name").Label(locales.ClaudecfgAgyHookFieldName()).
 						Disabled(s.working).
-						FillWidth()
+						Style(style.Width(style.Fill))
 				})
 			}
-			labeled(c, locales.ClaudecfgAgyHookFieldScope(), func() {
+			labeled(locales.ClaudecfgAgyHookFieldScope(), func() {
 				scopes := []string{"user", "project"}
 				labels := []string{locales.ClaudecfgAgyHookScopeUser(), locales.ClaudecfgAgyHookScopeProject()}
 				idx := slices.Index(scopes, s.draft.Scope)
-				widget.SelectMenuWithValue(c, "hk-scope", locales.ClaudecfgAgyHookFieldScope(), hookScopeLabel(s.draft.Scope), labels, idx, s.working || s.draft.OriginalName != "", func(i int) { s.draft.Scope = scopes[i] })
+				widget.SelectMenuWithValue("hk-scope", locales.ClaudecfgAgyHookFieldScope(), hookScopeLabel(s.draft.Scope), labels, idx, s.working || s.draft.OriginalName != "", func(i int) { s.draft.Scope = scopes[i] })
 			})
-			labeled(c, locales.ClaudecfgAgyHookFieldEvent(), func() {
+			labeled(locales.ClaudecfgAgyHookFieldEvent(), func() {
 				idx := slices.Index(events, s.draft.Event)
-				widget.SelectMenuWithValue(c, "hk-event", locales.ClaudecfgAgyHookFieldEvent(), s.draft.Event, events, idx, s.working, func(i int) { s.draft.Event = events[i] })
+				widget.SelectMenuWithValue("hk-event", locales.ClaudecfgAgyHookFieldEvent(), s.draft.Event, events, idx, s.working, func(i int) { s.draft.Event = events[i] })
 			})
 			if globalToggle || s.draft.Event == "PreToolUse" || s.draft.Event == "PostToolUse" {
-				widget.FormField(c, locales.ClaudecfgAgyHookFieldMatcher(), "", "", func() {
-					widget.Input(c.Key("hk-matcher"), &s.draft.Matcher).
-						Label(locales.ClaudecfgAgyHookFieldMatcher()).
-						Placeholder(locales.ClaudecfgAgyHookOptionalHint()).
+				widget.FormField(locales.ClaudecfgAgyHookFieldMatcher(), "", "", func() {
+					widget.Input(&s.draft.Matcher).Placeholder(locales.ClaudecfgAgyHookOptionalHint()).Key("hk-matcher").Label(locales.ClaudecfgAgyHookFieldMatcher()).
 						Disabled(s.working).
-						FillWidth()
+						Style(style.Width(style.Fill))
 				})
 			}
-			widget.FormField(c, locales.ClaudecfgAgyHookFieldCommand(), "", "", func() {
-				widget.Input(c.Key("hk-cmd"), &s.draft.Command).
-					Label(locales.ClaudecfgAgyHookFieldCommand()).
-					Placeholder(locales.ClaudecfgAgyHookFieldCommandHint()).
+			widget.FormField(locales.ClaudecfgAgyHookFieldCommand(), "", "", func() {
+				widget.Input(&s.draft.Command).Placeholder(locales.ClaudecfgAgyHookFieldCommandHint()).Key("hk-cmd").Label(locales.ClaudecfgAgyHookFieldCommand()).
 					Disabled(s.working).
-					FillWidth()
+					Style(style.Width(style.Fill))
 			})
-			widget.FormField(c, locales.ClaudecfgAgyHookFieldTimeout(), "", "", func() {
-				widget.Input(c.Key("hk-timeout"), &s.timeoutIn).
-					Label(locales.ClaudecfgAgyHookFieldTimeout()).
-					Placeholder(locales.ClaudecfgAgyHookOptionalHint()).
+			widget.FormField(locales.ClaudecfgAgyHookFieldTimeout(), "", "", func() {
+				widget.Input(&s.timeoutIn).Placeholder(locales.ClaudecfgAgyHookOptionalHint()).Key("hk-timeout").Label(locales.ClaudecfgAgyHookFieldTimeout()).
 					Disabled(s.working).
-					FillWidth()
+					Style(style.Width(style.Fill))
 			})
 		}, func() {
-			widget.DialogButton(c, locales.CommonCancel(), widget.Plain).Disabled(s.working).OnClick(func() { s.editOpen = false })
-			_, timeoutOK := parseHookTimeout(s.timeoutIn)
-			nameOK := globalToggle || strings.TrimSpace(s.draft.Name) != ""
-			valid := nameOK && strings.TrimSpace(s.draft.Command) != "" && timeoutOK
-			widget.DialogButton(c, locales.CommonSave(), widget.Recommend).Disabled(!valid || s.working).OnClick(p.saveHook)
+			widget.DialogButton(locales.CommonCancel(), widget.Plain).Disabled(s.working).OnClick(viewstate.Action(func() { s.editOpen = false }))
+			widget.DialogButton(locales.CommonSave(), widget.Recommend).Disabled(viewstate.Bind(func() bool {
+				_, timeoutOK := parseHookTimeout(s.timeoutIn)
+				nameOK := globalToggle || strings.TrimSpace(s.draft.Name) != ""
+				return s.working || !timeoutOK || !nameOK || strings.TrimSpace(s.draft.Command) == ""
+			})).OnClick(viewstate.Action(p.saveHook))
 		})
 	}
 	if s.deleting != nil {
-		if alert(c, &s.deleteAsk, locales.CommonDelete(), s.deleting.Name, widget.Destructive, locales.CommonCancel(), locales.CommonDelete()) == 1 {
+		confirm(&s.deleteAsk, locales.CommonDelete(), s.deleting.Name, widget.Destructive, locales.CommonCancel(), locales.CommonDelete(), func() {
 			sc, nm := s.deleting.Scope, s.deleting.Name
 			s.deleting = nil
 			p.deleteHook(sc, nm)
-		} else if !s.deleteAsk {
+		})
+
+		if !s.deleteAsk {
 			s.deleting = nil
 		}
 	}

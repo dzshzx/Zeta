@@ -303,8 +303,8 @@ func (r codexRecord) ReadTimeline() (*Timeline, error) {
 		MetaEffort: tl.Effort,
 		MetaSpeed:  tl.Speed,
 		FullUsage: func() (*usage.Tracker, SubagentUsages) {
-			u := tl.HistoryUsage(r.codexDir, r.path)
-			return tl.FullUsage(u.ByCall), SubagentUsages{NewModelSubagents("codex-children", u)}
+			tracker, u := tl.ConversationUsage(r.codexDir)
+			return tracker, SubagentUsages{NewModelSubagents("codex-children", u)}
 		},
 	}, nil
 }

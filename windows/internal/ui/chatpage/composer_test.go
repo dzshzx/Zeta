@@ -7,6 +7,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,7 +36,7 @@ func TestComposerHeight(t *testing.T) {
 	}
 	// 五行：按实际多出的行数增高
 	f.app.pane.draft = strings.Repeat("line\n", 4) + "line"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	want := 5 * line
 	if five := f.draftHeight(t); max(five-want, want-five) > 0.5 { // 行高不是整数，允许取整的误差
 		t.Errorf("five lines %.1f, empty %.1f, line %.1f", five, empty, line)
@@ -43,8 +44,8 @@ func TestComposerHeight(t *testing.T) {
 	// 一百行：停在窗口高度的三分之一（差不到一行），不把对话挤没
 	f.app.pane.draft = strings.Repeat("line\n", 99) + "line"
 	for _, winH := range []float32{860, 1400} {
-		f.tt.SetSize(1280, int(winH))
-		f.tt.Frame()
+		f.tt.Resize(1280, winH)
+		tester.Refresh(f.tt)
 		capped := f.draftHeight(t)
 		if capped > winH/3 || capped < winH/3-line {
 			t.Errorf("window %.0f: input %.1f, want just under a third", winH, capped)
@@ -53,18 +54,18 @@ func TestComposerHeight(t *testing.T) {
 	f.click(t, "消息")
 	f.tt.Key(ui.Ctrl, ui.KeyEnd)
 	f.tt.Type("末")
-	box, _ := f.tt.Access("消息")
+	box, _ := f.tt.AccessNamed("消息")
 	if caret, ok := f.tt.TextCaret(); !ok || caret.Y < box.Bounds.Y || caret.Y+caret.H > box.Bounds.Y+box.Bounds.H {
 		t.Errorf("caret %v outside the input %v", caret, box.Bounds)
 	}
 	// 常规最小窗口仍可输入六行，放大到 200% 后给最后的回答留出空间。
-	f.tt.SetSize(900, 480)
-	f.tt.Frame()
+	f.tt.Resize(900, 480)
+	tester.Refresh(f.tt)
 	if h := f.draftHeight(t); h < 6*line-1 || h > max(480.0/3, 6*line)+1 {
 		t.Errorf("窗口高 480 时输入区文字高 %.1f，实际行高 %.1f", h, line)
 	}
-	f.tt.SetSize(900, 240)
-	f.tt.Frame()
+	f.tt.Resize(900, 240)
+	tester.Refresh(f.tt)
 	if got := f.draftHeight(t); got > line+1 {
 		t.Errorf("窗口只有 240 高时，长草稿仍占据 %.1f", got)
 	}
@@ -72,7 +73,7 @@ func TestComposerHeight(t *testing.T) {
 
 func (f *chatFixture) draftHeight(t *testing.T) float32 {
 	t.Helper()
-	a, ok := f.tt.Access("消息")
+	a, ok := f.tt.AccessNamed("消息")
 	if !ok {
 		t.Fatalf("no input in %q", f.tt.Texts())
 	}
@@ -141,4 +142,31 @@ func TestContextNotesAutoCompact(t *testing.T) {
 	if got := contextNotes(u, true); !slices.Equal(got, []string{"自动压缩 180K"}) {
 		t.Fatalf("无比例自动压缩点 = %q", got)
 	}
+}
+
+func TestComposerHintFollowsToolAndIME(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	hint := func(want string) {
+		t.Helper()
+		f.tt.Frame()
+		field, ok := f.tt.AccessByRole(ui.RoleTextField, locales.ComposerMessage())
+		if !ok || field.Description != want || !f.tt.Focused(locales.ComposerMessage()) {
+			t.Fatalf("输入区提示 %q，预期 %q，焦点 %t", field.Description, want, f.tt.Focused(locales.ComposerMessage()))
+		}
+	}
+	f.push(`"harness":"codex"`)
+	hint(locales.ComposerDescribe("Codex"))
+	f.push(`"busy":true`)
+	hint(locales.ComposerHintBusy("Codex"))
+	f.tt.Compose("shi", 3)
+	hint("")
+	f.push(`"busy":false`)
+	hint("")
+	f.tt.Compose("", 0)
+	hint(locales.ComposerDescribe("Codex"))
+	f.tt.Type("试")
+	hint("")
+	f.tt.Key(ui.Cmd, ui.KeyZ)
+	hint(locales.ComposerDescribe("Codex"))
 }

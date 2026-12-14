@@ -10,7 +10,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/ui"
 )
 
 const agentItems = `[{"kind":"user","id":"u1","text":"看看哪些地方直接读配置文件"},
@@ -199,7 +201,7 @@ func TestSubagentErrorText(t *testing.T) {
 	f.pushItems(agentItems)
 	f.push(`"tasks":[{"id":"a1","type":"local_agent","kind":"agent","description":"查找读配置的地方","tool_use_id":"toolu_a1","state":"failed","running":false,"error":"任务报错","summary":"失败摘要"}]`)
 	f.app.openSubagent(f.app.pane, "toolu_a1")
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "出错", "任务报错")
 
 	f.link().Push(`{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","full":true,"items":[],"state":"failed","error":"权限被拒绝"}`)
@@ -279,7 +281,7 @@ func TestSubagentStepsCardFitsItsContent(t *testing.T) {
 
 func scrollToTop(f *chatFixture) {
 	for range 40 {
-		f.tt.Scroll(800, 400, 0, -400)
+		f.tt.Scroll(ui.Point{X: 800, Y: 400}, 0, -400)
 	}
 	f.tt.Frame()
 }

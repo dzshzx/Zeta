@@ -25,11 +25,9 @@ type searchPanel struct {
 	scope           searchScope
 	previous, query string
 	back            func()
-	focus           bool
 	entries         []searchEntry
 	cursor          string
 	index           int
-	list            ui.ListState
 }
 
 type searchEntry struct {
@@ -53,7 +51,6 @@ func (a *App) focusSearch() {
 		}
 		l.panel = &searchPanel{previous: a.query, back: back, index: -1}
 	}
-	l.panel.focus = true
 }
 
 func (a *App) leaveSearchPanel(p *searchPanel) bool {
@@ -217,7 +214,6 @@ func (p *searchPanel) choose(i int) {
 	if i != p.index || p.cursor != p.entries[i].key {
 		p.cursor = p.entries[i].key
 		p.index = i
-		p.list.ScrollIntoView(i)
 	}
 }
 
@@ -230,7 +226,6 @@ func (a *App) panelKey(p *searchPanel, key ui.TextKey) bool {
 		return true
 	}
 	if key.Key == ui.KeyEnter {
-		key.SetText(p.previous)
 		a.runResult(p, p.entries[p.index])
 	} else {
 		step := 1

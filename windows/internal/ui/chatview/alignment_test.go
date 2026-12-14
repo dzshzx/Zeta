@@ -9,7 +9,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestCodeBlockAlignmentAndHeaderButtons(t *testing.T) {
@@ -20,13 +20,13 @@ func TestCodeBlockAlignmentAndHeaderButtons(t *testing.T) {
 		ID:   "a-code",
 		Text: "示例：\n\n```go\n" + codeLine + "\n```\n",
 	}})
-	tt := newTester(ch, 700, 700, false)
+	tt := newTester(t, ch, 700, 700, false)
 	tt.Frame()
 	tt.Frame()
 
 	check := func(mode string) {
 		t.Helper()
-		box, ok := tt.Access("代码")
+		box, ok := tt.AccessNamed("代码")
 		if !ok {
 			t.Fatalf("%s：找不到代码块容器", mode)
 		}
@@ -44,7 +44,7 @@ func TestCodeBlockAlignmentAndHeaderButtons(t *testing.T) {
 		if abs(body.X-lang.X) > 0.5 {
 			t.Errorf("%s：代码正文左缘 %v 未对齐语言标签左缘 %v", mode, body.X, lang.X)
 		}
-		copyBtn, ok := tt.Access("复制代码")
+		copyBtn, ok := tt.AccessNamed("复制代码")
 		if !ok {
 			t.Fatalf("%s：找不到复制代码按钮", mode)
 		}
@@ -73,7 +73,7 @@ func TestThinkingCodeBlockAlignment(t *testing.T) {
 	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"w","steps":[
 		{"kind":"thinking","id":"th","text":"`+"```go\\n"+codeLine+"\\n```"+`","running":false,"seconds":2}
 	]}]`))
-	tt := newTester(ch, 700, 700, false)
+	tt := newTester(t, ch, 700, 700, false)
 	uitest.Click(t, tt, "思考已完成 · 用时 2 秒")
 	tt.Frame()
 
@@ -98,7 +98,7 @@ func TestBlockMathScrollBottomClearance(t *testing.T) {
 		ID:   "a-math",
 		Text: "开头\n\n$$\n" + formula + "\n$$\n\n结尾",
 	}})
-	tt := newTester(ch, 600, 600, false)
+	tt := newTester(t, ch, 600, 600, false)
 	tt.Frame()
 
 	fRect, ok := tt.Find(formula)
@@ -117,7 +117,7 @@ func TestBlockMathScrollBottomClearance(t *testing.T) {
 
 func TestFramedCardSegmentNoDoubleBorder(t *testing.T) {
 	colors := widget.For(true)
-	sameRGB := func(p color.RGBA, want ui.Color) bool {
+	sameRGB := func(p color.RGBA, want s.Color) bool {
 		return p.R == want.R && p.G == want.G && p.B == want.B
 	}
 
@@ -125,7 +125,7 @@ func TestFramedCardSegmentNoDoubleBorder(t *testing.T) {
 	single := New()
 	single.Framed = true
 	single.SetItems([]items.Item{{Kind: items.Answer, ID: "only", Text: "单段内容"}})
-	ts := newTester(single, 800, 400, true)
+	ts := newTester(t, single, 800, 400, true)
 	ts.Frame()
 	if r, ok := ts.Find("单段内容"); !ok {
 		t.Fatal("单段 Framed 卡片未渲染内容")
@@ -137,7 +137,7 @@ func TestFramedCardSegmentNoDoubleBorder(t *testing.T) {
 	multi := New()
 	multi.Framed = true
 	multi.SetItems(longConversation("seg", 2))
-	tm := newTester(multi, 900, 1200, true)
+	tm := newTester(t, multi, 900, 1200, true)
 	tm.Frame()
 	img := tm.Image()
 	first, ok := tm.Find("第 seg0 个回答。")
@@ -174,7 +174,7 @@ func TestStepDetailFilePathAlignment(t *testing.T) {
 			Path:   "/workspace/src/app.go",
 		}},
 	}})
-	tt := newTester(ch, 700, 600, false)
+	tt := newTester(t, ch, 700, 600, false)
 	uitest.Click(t, tt, "读取 app.go")
 	tt.Frame()
 
@@ -218,11 +218,11 @@ func TestDiffViewBackgroundAndTruncatedGap(t *testing.T) {
 			},
 		}},
 	}})
-	tt := newTester(ch, 800, 600, true)
+	tt := newTester(t, ch, 800, 600, true)
 	uitest.Click(t, tt, "编辑 main.go")
 	tt.Frame()
 
-	tailLine, ok := tt.Access("// tail")
+	tailLine, ok := tt.AccessNamed("// tail")
 	if !ok {
 		t.Fatalf("找不到 diff 末行")
 	}
@@ -254,8 +254,8 @@ func TestDiffViewBackgroundAndTruncatedGap(t *testing.T) {
 
 func TestActionRowTopGapUniform(t *testing.T) {
 	ch := New()
-	ch.Actions = func(c *ui.Context, user items.Item, _ int) {
-		ActionButton(c, widget.IconRefresh, "重试-"+user.ID, true)
+	ch.Actions = func(user items.Item, _ int) {
+		ActionButton(widget.IconRefresh, "重试-"+user.ID, true)
 	}
 	ch.SetItems([]items.Item{
 		{Kind: items.User, ID: "u1", Text: "一", RoundLast: "a1"},
@@ -267,7 +267,7 @@ func TestActionRowTopGapUniform(t *testing.T) {
 		{Kind: items.User, ID: "u4", Text: "四", RoundLast: "n4"},
 		{Kind: items.Notice, ID: "n4", Text: "出错提示", Error: true},
 	})
-	tt := newTester(ch, 800, 1400, false)
+	tt := newTester(t, ch, 800, 1400, false)
 	tt.Frame()
 	tt.Frame()
 
@@ -277,7 +277,7 @@ func TestActionRowTopGapUniform(t *testing.T) {
 		if !ok {
 			t.Fatalf("找不到内容 %q", contentText)
 		}
-		btn, ok := tt.Access(btnName)
+		btn, ok := tt.AccessNamed(btnName)
 		if !ok {
 			t.Fatalf("找不到操作按钮 %q", btnName)
 		}
@@ -297,7 +297,7 @@ func TestActionRowTopGapUniform(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到单步工作组标题：%q", tt.Texts())
 	}
-	workBtn, ok := tt.Access("重试-u3")
+	workBtn, ok := tt.AccessNamed("重试-u3")
 	if !ok {
 		t.Fatal("找不到工作组操作按钮")
 	}
@@ -316,10 +316,10 @@ func TestEarlierRowTwoLineRetryNoOverflow(t *testing.T) {
 		Retry:   true,
 	}
 	ch.LoadEarlier = func() {}
-	tt := newTester(ch, 340, 600, false)
+	tt := newTester(t, ch, 340, 600, false)
 	tt.Frame()
 
-	retry, ok := tt.Access(locales.ChatTapToRetry(ch.Earlier.Failed))
+	retry, ok := tt.AccessNamed(locales.ChatTapToRetry(ch.Earlier.Failed))
 	if !ok {
 		t.Fatal("找不到重试按钮")
 	}

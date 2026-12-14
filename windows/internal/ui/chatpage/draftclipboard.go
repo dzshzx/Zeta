@@ -15,7 +15,7 @@ import (
 )
 
 // 快捷键和右键菜单走同一条路。一次粘贴只改一次文档，撤销也只需一次。
-func (a *Page) draftCommand(p *chatPane, svc ui.Services, name string) bool {
+func (a *Page) draftCommand(p *chatPane, svc ui.Clipboard, name string) bool {
 	d := &p.input.doc
 	switch name {
 	case "paste", "pasteAndMatchStyle":
@@ -25,7 +25,7 @@ func (a *Page) draftCommand(p *chatPane, svc ui.Services, name string) bool {
 		if start == end {
 			return true
 		}
-		svc.WriteClipboardData(copyDraft(d.Text(), start, end))
+		svc.SetData(copyDraft(d.Text(), start, end))
 		if name == "cut" && !replaceEntireDraft(d, "") {
 			d.InsertText("")
 		}
@@ -131,18 +131,18 @@ func clipString(data transfer.Data, format transfer.Format) string {
 	return string(b)
 }
 
-func (a *Page) pasteDraft(p *chatPane, svc ui.Services, literal bool) {
+func (a *Page) pasteDraft(p *chatPane, svc ui.Clipboard, literal bool) {
 	d := &p.input.doc
 	if literal {
-		pasteText(d, svc.ReadClipboard())
+		pasteText(d, svc.Text())
 		return
 	}
 	const vscode transfer.Format = "vscode-editor-data"
-	data := svc.ReadClipboardData(transfer.Text, transfer.HTML, transfer.Markdown, transfer.FileList, transfer.PNG, vscode)
+	data := svc.Data(transfer.Text, transfer.HTML, transfer.Markdown, transfer.FileList, transfer.PNG, vscode)
 	plain := clipString(data, transfer.Text)
 	if len(data.Items()) == 0 {
 		// 部分程序在系统里声明了损坏的 HTML 或位图，回退到可读的正文。
-		pasteText(d, svc.ReadClipboard())
+		pasteText(d, svc.Text())
 		return
 	}
 	html := clipString(data, transfer.HTML)

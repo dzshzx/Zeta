@@ -6,8 +6,8 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/ui"
 )
 
 type sidecarsState struct {
@@ -36,15 +36,15 @@ func (p *Page) reloadSidecars() {
 	})
 }
 
-func (p *Page) sidecarsPage(c *ui.Context) {
+func (p *Page) sidecarsPage() {
 	s := &p.sidecars
-	pageTitle(c, "Sidecars", p.back, nil)
-	body(c, "agy-sidecars", func() {
+	pageTitle("Sidecars", p.back, nil)
+	body("agy-sidecars", func() {
 		footer := ""
 		if file := p.harness().Files.Sidecars; file != "" { // 启停写的配置文件照工具描述（files.sidecars）
 			footer = locales.ClaudecfgAgySidecarsFooter(file)
 		}
-		widget.Group(c, "Sidecars", footer, func(l *widget.List) {
+		widget.Group("Sidecars", footer, func(l *widget.List) {
 			if s.load.render(l, locales.ClaudecfgAgySidecarsLoadFailed(), p.reloadSidecars) {
 				return
 			}
@@ -59,9 +59,9 @@ func (p *Page) sidecarsPage(c *ui.Context) {
 				}
 				item(l, sc.DisplayName, summary, func() {
 					on := sc.Enabled
-					if widget.Switch(c.Key("sc-"+sc.ID), &on).Label(locales.ClaudecfgEnableItem(cmp.Or(sc.DisplayName, sc.ID))).Disabled(s.working).Changed() {
+					widget.Switch(&on).Key("sc-" + sc.ID).Label(locales.ClaudecfgEnableItem(cmp.Or(sc.DisplayName, sc.ID))).Disabled(s.working).OnChange(viewstate.Action(func() {
 						p.toggleSidecar(sc.ID, on)
-					}
+					}))
 				})
 			}
 		})

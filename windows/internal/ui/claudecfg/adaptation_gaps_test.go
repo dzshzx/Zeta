@@ -231,7 +231,7 @@ func TestPermissionsExtrasReadWrite(t *testing.T) {
 
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgPermAdditionalDirs()))
 	f.page.perm.dirsEdit.text = "/opt/shared\n/tmp/data\n"
-	f.tt.Frame()
+	f.refresh()
 	f.click(locales.CommonSave())
 	f.see(locales.ClaudecfgPermAdditionalDirsCount(2))
 	if raw := f.serve.Read(".claude/settings.json"); !strings.Contains(raw, `"/opt/shared"`) || !strings.Contains(raw, `"/tmp/data"`) {
@@ -239,7 +239,7 @@ func TestPermissionsExtrasReadWrite(t *testing.T) {
 	}
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgPermAdditionalDirs()))
 	f.page.perm.dirsEdit.text = ""
-	f.tt.Frame()
+	f.refresh()
 	f.click(locales.CommonSave())
 	if raw := f.serve.Read(".claude/settings.json"); strings.Contains(raw, `"additionalDirectories"`) {
 		t.Fatalf("清空后应移除 additionalDirectories：%s", raw)
@@ -250,7 +250,7 @@ func TestPermissionsExtrasReadWrite(t *testing.T) {
 	f.page.perm.autoModeEdit.environment = "CI=true"
 	f.page.perm.autoModeEdit.hardDeny = "rm -rf /"
 	f.page.perm.autoModeEdit.softDeny = "git push"
-	f.tt.Frame()
+	f.refresh()
 	f.click(locales.CommonSave())
 	f.see(locales.ClaudecfgPermAutoModeSummary(2, 1, 1, 1))
 	raw := f.serve.Read(".claude/settings.json")
@@ -265,7 +265,7 @@ func TestPermissionsExtrasReadWrite(t *testing.T) {
 	f.page.perm.autoModeEdit.environment = ""
 	f.page.perm.autoModeEdit.hardDeny = ""
 	f.page.perm.autoModeEdit.softDeny = ""
-	f.tt.Frame()
+	f.refresh()
 	f.click(locales.CommonSave())
 	if raw := f.serve.Read(".claude/settings.json"); strings.Contains(raw, `"autoMode"`) {
 		t.Fatalf("全空保存后应清除 autoMode：%s", raw)

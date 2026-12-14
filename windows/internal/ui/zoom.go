@@ -51,11 +51,10 @@ func (a *App) setZoom(percent int) {
 	a.hub.Settings().SetZoom(percent)
 }
 
-// applyZoom 每帧把缩放交给窗口（没变时 mygo 什么也不做）。
-func (a *App) applyZoom(c *ui.Context) { c.SetZoom(float32(a.zoom) / 100) }
+// applyZoom 把当前缩放交给窗口。
+func (a *App) applyZoom() { c := ui.Current(); c.SetZoom(float32(a.zoom) / 100) }
 
 func (a *App) zoomRow(l *widget.List) {
-	c := l.Context()
 	labels := make([]string, len(zoomLevels))
 	selected := -1
 	for i, z := range zoomLevels {
@@ -65,7 +64,7 @@ func (a *App) zoomRow(l *widget.List) {
 		}
 	}
 	l.Row(widget.Row{Icon: widget.IconSearch, Title: locales.ZoomTitle(), End: func() {
-		widget.SelectMenuWithValue(c, "zoom", locales.ZoomTitle(), percentText(a.zoom), labels, selected, false, func(i int) {
+		widget.SelectMenuWithValue("zoom", locales.ZoomTitle(), percentText(a.zoom), labels, selected, false, func(i int) {
 			a.setZoom(zoomLevels[i])
 		})
 	}})

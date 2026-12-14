@@ -13,7 +13,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -26,7 +28,7 @@ func newOpsFixture(t *testing.T) *chatFixture {
 		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "看看日志", Cwd: "/srv/logs", Updated: at(10)},
 		{ID: "s3", File: "/home/box/.claude/projects/-w/s3.jsonl", Title: "部署脚本", Cwd: "/srv/deploy", Updated: at(14) - 30*3600*1000, Ended: true},
 	}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	return f
 }
 
@@ -35,10 +37,10 @@ func TestSessionMenu(t *testing.T) {
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := f.tt.Menu(), []string{"置顶", "重命名", "导出", "复制对话链接", "选择", "归档", "结束对话", "-", "删除"}; !reflect.DeepEqual(got, want) {
+	if got, want := uitest.MenuItems(f.tt), []string{"置顶", "重命名", "导出", "复制对话链接", "选择", "归档", "结束对话", "-", "删除"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("菜单 %q", got)
 	}
-	f.tt.CloseMenu()
+	uitest.CloseMenu(f.tt)
 
 	// 复制对话链接：会话号、工作目录、主机名、标题放进剪贴板
 	f.menu(t, "看看日志", "复制对话链接")
@@ -53,7 +55,7 @@ func TestSessionMenu(t *testing.T) {
 		t.Fatalf("草稿 %q", f.app.ops.renaming.draft)
 	}
 	f.app.ops.renaming.draft = "  查 nginx   日志 "
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.click(t, "确定")
 	f.see(t, "查 nginx 日志") // 核心答的：空白压过
 	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.rename {"session":"s2","title":"  查 nginx   日志 "}`) {
@@ -88,7 +90,7 @@ func TestSessionMenu(t *testing.T) {
 
 	// 正在进行的归档：先弹确认框，取消不动，确认后先结束再归档
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "answering"}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.menu(t, "修登录页", "归档")
 	f.see(t, "归档并结束这个对话？", "该对话仍在进行（正在回答、等待确认或有后台任务），结束将一并停止。对话记录会保留，之后可从历史对话中继续。")
 	f.clickNamed(t, "取消", 0)
@@ -153,9 +155,7 @@ func TestMultiSelect(t *testing.T) {
 		t.Fatalf("选中 %d 个", n)
 	}
 	// Shift+点击从上次点的那个选到这个
-	if err := f.tt.ClickWith(ui.Shift, "修登录页"); err != nil {
-		t.Fatal(err)
-	}
+	f.clickRowWith(t, ui.Shift, "修登录页")
 	f.tt.Frame()
 	if n := len(f.app.chosen()); n != 3 {
 		t.Fatalf("Shift+点击以后选中 %d 个", n)
@@ -164,7 +164,7 @@ func TestMultiSelect(t *testing.T) {
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := f.tt.Menu(), []string{"全选", "-", "归档 3 个对话", "导出 3 个对话", "结束 2 个对话", "-", "删除 3 个对话"}; !reflect.DeepEqual(got, want) {
+	if got, want := uitest.MenuItems(f.tt), []string{"全选", "-", "归档 3 个对话", "导出 3 个对话", "结束 2 个对话", "-", "删除 3 个对话"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("菜单 %q", got)
 	}
 	// 删除：这边不筛，都交给核心；它说正在进行的（等确认的 s1）没删，说一声，其余照删
@@ -174,7 +174,7 @@ func TestMultiSelect(t *testing.T) {
 		}
 		return json.RawMessage(`{}`), nil
 	})
-	if err := f.tt.ChooseMenuItem("删除 3 个对话"); err != nil {
+	if err := uitest.ChooseMenuItem(f.tt, "删除 3 个对话"); err != nil {
 		t.Fatal(err)
 	}
 	f.tt.Frame()
@@ -220,9 +220,7 @@ func TestMultiSelect(t *testing.T) {
 
 func (f *chatFixture) ctrlClick(t *testing.T, row string) {
 	t.Helper()
-	if err := f.tt.ClickWith(ui.Cmd, row); err != nil {
-		t.Fatal(err)
-	}
+	f.clickRowWith(t, ui.Cmd, row)
 	f.tt.Frame()
 }
 
@@ -241,10 +239,10 @@ func TestSelectAll(t *testing.T) {
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.tt.Menu(); len(got) < 2 || got[0] != "全选" || got[1] != "-" {
+	if got := uitest.MenuItems(f.tt); len(got) < 2 || got[0] != "全选" || got[1] != "-" {
 		t.Errorf("只选了一个时的菜单 %q", got)
 	}
-	if err := f.tt.ChooseMenuItem("全选"); err != nil {
+	if err := uitest.ChooseMenuItem(f.tt, "全选"); err != nil {
 		t.Fatal(err)
 	}
 	f.tt.Frame()
@@ -254,13 +252,13 @@ func TestSelectAll(t *testing.T) {
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := f.tt.Menu(), []string{"全选", "-", "归档 3 个对话", "导出 3 个对话", "结束 2 个对话", "-", "删除 3 个对话"}; !reflect.DeepEqual(got, want) {
+	if got, want := uitest.MenuItems(f.tt), []string{"全选", "-", "归档 3 个对话", "导出 3 个对话", "结束 2 个对话", "-", "删除 3 个对话"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("全选以后的菜单 %q", got)
 	}
-	if err := f.tt.ChooseMenuItem("全选"); err == nil {
+	if err := uitest.ChooseMenuItem(f.tt, "全选"); err == nil {
 		t.Error("都选上了「全选」还能点")
 	}
-	f.tt.CloseMenu()
+	uitest.CloseMenu(f.tt)
 
 	// Ctrl+A：先 Esc 取消，Ctrl+点一行（焦点到了列表上），再 Ctrl+A
 	f.tt.Key(0, ui.KeyEscape)
@@ -276,7 +274,7 @@ func TestSelectAll(t *testing.T) {
 	f.tt.Key(0, ui.KeyEscape)
 	f.ctrlClick(t, "修登录页")
 	f.app.query = "日志"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.ctrlClick(t, "看看日志")
 	f.tt.Key(ui.Cmd, ui.KeyA)
 	f.tt.Frame()
@@ -322,10 +320,10 @@ func TestEndConversation(t *testing.T) {
 	if err := f.tt.RightClick("部署脚本"); err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(f.tt.Menu(), "结束对话") {
-		t.Errorf("已结束的会话菜单里有结束对话：%q", f.tt.Menu())
+	if slices.Contains(uitest.MenuItems(f.tt), "结束对话") {
+		t.Errorf("已结束的会话菜单里有结束对话：%q", uitest.MenuItems(f.tt))
 	}
-	f.tt.CloseMenu()
+	uitest.CloseMenu(f.tt)
 
 	// 空闲会话直接结束，不弹确认框
 	f.menu(t, "看看日志", "结束对话")
@@ -339,7 +337,7 @@ func TestEndConversation(t *testing.T) {
 
 	// 还在回答的：先问，取消不结束，确认后结束
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "answering"}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.menu(t, "修登录页", "结束对话")
 	f.see(t, "结束这个对话？", "该对话仍在进行（正在回答、等待确认或有后台任务），结束将一并停止。对话记录会保留，之后可从历史对话中继续。")
 	f.clickNamed(t, "取消", 0)
@@ -358,7 +356,7 @@ func TestEndConversation(t *testing.T) {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
 		{ID: "s4", File: "/home/box/.claude/projects/-w/s4.jsonl", Title: "终端里开着的", Cwd: "/w", Updated: at(15), External: true},
 	}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.menu(t, "终端里开着的", "结束对话")
 	f.see(t, "该对话正在别处运行，结束将停止对方进程及当前操作。对话记录会保留，之后可从历史对话中继续。")
 	f.clickNamed(t, "结束", 0)
@@ -393,8 +391,8 @@ func TestEndSelectedConversations(t *testing.T) {
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
 	}
-	if slices.ContainsFunc(f.tt.Menu(), func(s string) bool { return strings.HasPrefix(s, "结束") }) {
-		t.Errorf("都结束了还有：%q", f.tt.Menu())
+	if slices.ContainsFunc(uitest.MenuItems(f.tt), func(s string) bool { return strings.HasPrefix(s, "结束") }) {
+		t.Errorf("都结束了还有：%q", uitest.MenuItems(f.tt))
 	}
 }
 
@@ -428,7 +426,7 @@ func TestSearchMultiSelectActsOnBeyondLimitHit(t *testing.T) {
 		return json.RawMessage(`{"scanned":1,"total":1,"matched":1,"complete":true}`), nil
 	})
 	f.app.query = "早期配置"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.tt.Frame()
 	f.devices.TakeCalls("sessions.search")
 	f.see(t, "早期配置")
@@ -551,7 +549,7 @@ func TestUnarchiveLastSessionDoesNotFlashEmpty(t *testing.T) {
 	if err := f.tt.RightClick("部署脚本"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.tt.ChooseMenuItem("取消归档"); err != nil {
+	if err := uitest.ChooseMenuItem(f.tt, "取消归档"); err != nil {
 		t.Fatal(err)
 	}
 	f.tt.Frame()
@@ -590,12 +588,12 @@ func TestExplicitMultiSelectAndExitGuards(t *testing.T) {
 	f.app.selectRange("missing-key")
 	// 收起侧栏自动退出多选
 	f.app.toggleSidebar()
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	if f.app.ops.selecting() {
 		t.Fatal("收起侧栏后未退出多选")
 	}
 	f.app.toggleSidebar()
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 
 	// 多选态仅选 1 项时经单条右键归档，完成后退出多选而不停留在 0 选中状态
 	f.menu(t, "部署脚本", "选择")
@@ -607,16 +605,24 @@ func TestExplicitMultiSelectAndExitGuards(t *testing.T) {
 	// 搜索态进入多选后通过 openSession（快捷键切换）打开会话：退出多选且同步清空 hub.Query
 	f.app.query = "日志"
 	f.app.layout.searchOpen = true
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.menu(t, "看看日志", "选择")
 	if !f.hub.Searching() || !f.app.ops.selecting() {
 		t.Fatalf("预期处于搜索多选态：searching=%v selecting=%v", f.hub.Searching(), f.app.ops.selecting())
 	}
 	f.app.openSession(f.app.visible()[0])
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	if f.app.ops.selecting() || f.hub.Searching() {
 		t.Fatalf("openSession 后应退出多选并清空搜索：selecting=%v searching=%v query=%q", f.app.ops.selecting(), f.hub.Searching(), f.hub.Query())
 	}
+}
+
+func (f *fixture) clickRowWith(t *testing.T, mods ui.Modifiers, title string) {
+	t.Helper()
+	r := f.rowBox(t, title)
+	p := r.Center()
+	f.tt.Press(p, mods)
+	f.tt.Release(p)
 }
 
 func TestSessionMenuShortcutTargets(t *testing.T) {
@@ -632,16 +638,16 @@ func TestSessionMenuShortcutTargets(t *testing.T) {
 				t.Errorf("%s 菜单里 %s 的显示状态为 %t", title, key, shown)
 			}
 		}
-		f.tt.CloseMenu()
+		uitest.CloseMenu(f.tt)
 	}
-	f.tt.SetSize(496, 700)
+	f.tt.Resize(496, 700)
 	f.tt.Frame()
 	f.tt.Key(ui.Cmd, ui.KeyB)
 	if err := f.tt.RightClick("修登录页"); err != nil {
 		t.Fatal(err)
 	}
 	f.tt.Frame()
-	if slices.Contains(f.tt.Texts(), "Ctrl+Alt+L") || !slices.Contains(f.tt.Menu(), "复制对话链接") {
+	if slices.Contains(f.tt.Texts(), "Ctrl+Alt+L") || !slices.Contains(uitest.MenuItems(f.tt), "复制对话链接") {
 		t.Fatal("窄窗中仍提示了隐藏对话的快捷键或丢失行操作")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -42,7 +43,7 @@ func TestEmptyChatPicksTheDevice(t *testing.T) {
 		t.Fatal("只列一台时也有设备胶囊")
 	}
 	f.hub.ListAll() // 侧栏的设备切换里选「全部设备」
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "开始新对话")
 	f.click(t, hostPill("box"))
 	f.clickMenuItem(t, "lab")
@@ -69,7 +70,7 @@ func TestEmptyChatPicksTheDevice(t *testing.T) {
 	if err := f.hub.SetConnected(lab.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "「lab」已断开")
 	f.click(t, hostPill("lab"))
 	f.clickMenuItem(t, "box")
@@ -131,7 +132,7 @@ func TestNewChatResizeKeepsComposition(t *testing.T) {
 	f.tt.Type("请")
 	f.tt.Compose("jian cha", 8)
 	for _, width := range []int{720, 1280} {
-		f.tt.SetSize(width, 860)
+		f.tt.Resize(float32(width), 860)
 		f.tt.Frame()
 		if _, ok := f.tt.TextCaret(); !ok || !f.tt.Focused(locales.ComposerMessage()) {
 			t.Fatalf("窗口宽度改为 %d 时中断了输入", width)
@@ -148,7 +149,7 @@ func TestProjectHeadingOpensDirectoryPicker(t *testing.T) {
 	f.newChat(t)
 	f.tt.Type("先保留草稿")
 	f.push(`"cwd":"/home/box/Zeta"`)
-	if b, ok := f.tt.AccessByRole(ui.RoleButton, "Zeta"); !ok || b.Description != locales.ChatChangeCwd() {
+	if b, ok := f.tt.AccessByRole(ui.RoleButton, "Zeta"); !ok || b.Description != "/home/box/Zeta\n"+locales.ChatChangeCwd() {
 		t.Fatalf("工作目录没有出现在标题中 %+v", b)
 	}
 	f.click(t, "Zeta")

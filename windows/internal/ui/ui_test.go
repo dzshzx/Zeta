@@ -30,18 +30,27 @@ var now = time.Date(2026, 11, 22, 15, 0, 0, 0, time.Local)
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	d, h := hubfix.Hub(t)
-	sync := func(f func()) { f() }
-	app := newTestApp(t, h, sync, sync)
+	f := &fixture{}
+	post := func(fn func()) {
+		if f.tt == nil {
+			fn()
+			return
+		}
+		tester.Post(f.tt, fn)
+	}
+	d, h := hubfix.HubWithPost(t, post)
+	app := newTestApp(t, h, func(fn func()) { fn() }, post)
 	app.now = func() time.Time { return now }
 	h.Start()
-	return &fixture{devices: d, hub: h, app: app, tt: tester.New(app.View, uitest.WindowWidth, 860)}
+	f.devices, f.hub, f.app = d, h, app
+	f.tt = tester.New(t, app.View, uitest.WindowWidth, 860)
+	return f
 }
 
 func (f *fixture) withHosts(t *testing.T, names ...string) []sshlink.Host {
 	t.Helper()
 	hosts := hubfix.AddHosts(t, f.hub, f.devices, names...)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	return hosts
 }
 
@@ -98,7 +107,7 @@ func TestManualAddExplainsWhatWentWrong(t *testing.T) {
 	f := newFixture(t)
 	f.devices.Probes["zeta@lab:2222"] = hubtest.Probe{Err: sshlink.Problem("连接被拒绝（该端口未运行 SSH 服务）")}
 	f.app.open(pageDevices)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.click(t, "地址")
 	f.tt.Type("bad address")
 	if f.app.add.draft != "bad address" {
@@ -108,7 +117,7 @@ func TestManualAddExplainsWhatWentWrong(t *testing.T) {
 		t.Errorf("add enabled for a bad address: %+v", b)
 	}
 	f.app.add.draft = " ssh://zeta@lab:2222/ "
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.click(t, "添加")
 	f.see(t, "无法添加「zeta@lab:2222」", "连接被拒绝（该端口未运行 SSH 服务）")
 	if len(f.hub.Hosts()) != 0 || f.devices.Probed()[0] != "zeta@lab:2222" {
@@ -124,21 +133,21 @@ func TestSidebarGroupsAndPins(t *testing.T) {
 		{ID: "s2", Preview: "看看日志", Cwd: "/srv/logs/", Updated: at(14) - 25*3600*1000, External: true},
 		{ID: "s3", Title: "归档的", Updated: at(13), Archived: true},
 	}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "对话", "修登录页", "看看日志", "别处运行中")
 	f.notSee(t, "置顶", "归档的")
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.tt.ChooseMenuItem("置顶"); err != nil {
-		t.Fatalf("menu %v: %v", f.tt.Menu(), err)
+	if err := uitest.ChooseMenuItem(f.tt, "置顶"); err != nil {
+		t.Fatalf("menu %v: %v", uitest.MenuItems(f.tt), err)
 	}
 	f.see(t, "置顶", "对话")
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.tt.ChooseMenuItem("取消置顶"); err != nil {
-		t.Fatalf("menu %v: %v", f.tt.Menu(), err)
+	if err := uitest.ChooseMenuItem(f.tt, "取消置顶"); err != nil {
+		t.Fatalf("menu %v: %v", uitest.MenuItems(f.tt), err)
 	}
 	f.notSee(t, "置顶")
 	f.see(t, "对话")
@@ -148,7 +157,7 @@ func TestHostSwitcherListsAllDevices(t *testing.T) {
 	f := newFixture(t)
 	hosts := f.withHosts(t, "box", "lab")
 	f.devices.Push(hosts[0].ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "a", Title: "盒子上的", Cwd: "/w/proj", Updated: at(10)}}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "盒子上的")
 	f.click(t, "box")
 	f.click(t, "全部设备")
@@ -156,14 +165,14 @@ func TestHostSwitcherListsAllDevices(t *testing.T) {
 		t.Fatal("not listing all hosts")
 	}
 	f.devices.Push(hosts[1].ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "b", Title: "实验室的", Cwd: "/x/exp", Updated: at(11)}}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "盒子上的", "实验室的", "box", "lab", "全部设备")
 	f.click(t, "全部设备")
 	f.clickMenuItem(t, "lab")
 	f.see(t, "实验室的")
 	f.notSee(t, "盒子上的")
 	f.devices.Fail(hosts[1].ID, "连不上 lab：网络不通")
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "无法读取对话列表：连不上 lab：网络不通")
 }
 
@@ -180,13 +189,13 @@ func TestEditingADevice(t *testing.T) {
 
 	f.click(t, "自定义设备名")
 	f.app.edit.name = "lab"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "已存在名为「lab」的设备")
 	if a, _ := f.tt.AccessByRole(ui.RoleButton, "确定"); !a.Disabled {
 		t.Error("重名也能确定")
 	}
 	f.app.edit.name = "工作站"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.click(t, "确定")
 	if f.hub.Name(hosts[0].ID) != "工作站" {
 		t.Errorf("name %q", f.hub.Name(hosts[0].ID))
@@ -215,6 +224,29 @@ func TestEditingADevice(t *testing.T) {
 	}
 }
 
+func TestLateHostCheckCannotChangeAnotherDevice(t *testing.T) {
+	f := newFixture(t)
+	hosts := f.withHosts(t, "box", "lab")
+	f.devices.Probes["box"] = hubtest.Probe{Err: &sshlink.HostKeyChangedError{Seen: hubtest.NewDevices().HostKey()}}
+	f.app.device = hosts[0].ID
+	f.app.open(pageDevice)
+	tester.Refresh(f.tt)
+	var finish func()
+	run := f.app.run
+	f.app.run = func(fn func()) { finish = fn }
+	f.click(t, "检查连接")
+	f.app.run = run
+	f.app.device = hosts[1].ID
+	f.app.open(pageDevice)
+	tester.Refresh(f.tt)
+	finish()
+	f.tt.Frame()
+	f.notSee(t, "主机指纹已变更")
+	if f.app.edit.trusting || f.app.edit.changedKey != "" {
+		t.Fatal("旧设备的指纹进入了新设备的确认框")
+	}
+}
+
 func TestCheckingFindsAChangedHostKey(t *testing.T) {
 	f := newFixture(t)
 	x := f.withHosts(t, "box")[0]
@@ -222,7 +254,7 @@ func TestCheckingFindsAChangedHostKey(t *testing.T) {
 	f.devices.Probes["box"] = hubtest.Probe{Err: &sshlink.HostKeyChangedError{Seen: fresh}}
 	f.app.device = x.ID
 	f.app.open(pageDevice)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.click(t, "检查连接")
 	f.see(t, "主机指纹已变更", "当前值："+sshlink.Fingerprint(fresh))
 	f.click(t, "信任新指纹")
@@ -246,11 +278,11 @@ func TestCheckingFindsAChangedHostKey(t *testing.T) {
 
 func TestRemovingADevice(t *testing.T) {
 	f := newFixture(t)
-	f.tt.SetSize(uitest.WindowWidth, 1800) // 删除设备在设备页最下面
+	f.tt.Resize(uitest.WindowWidth, 1800) // 删除设备在设备页最下面
 	hosts := f.withHosts(t, "box", "lab")
 	f.app.device = hosts[0].ID
 	f.app.open(pageDevice)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.click(t, "删除设备")
 	f.see(t, "删除「box」？")
 	f.click(t, "删除")

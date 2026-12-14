@@ -8,7 +8,7 @@ import (
 
 func TestReadingPositionFollowsOpenConversation(t *testing.T) {
 	f := newChatFixture(t)
-	f.tt.SetSize(800, 480)
+	f.tt.Resize(800, 480)
 	f.click(t, "修登录页")
 	p := f.app.pane
 	if !p.list.AtEnd() {

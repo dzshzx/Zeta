@@ -3,6 +3,7 @@ package widget
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,61 +16,64 @@ const (
 const barScale = BarIconSize / 20
 
 // BarButton 是纯图标按钮。完整说明同时用作悬停提示和读屏名字。
-func BarButton(c *ui.Context, b ui.Element, label string, content func(ink ui.Color)) ui.Element {
-	return BarChoice(c, b, label, "", content)
+func BarButton(b ui.Element, label string, content func(s.Color)) ui.Element {
+	return BarChoice(b, label, "", content)
 }
 
-// BarChoice 在有空间时给菜单加上当前值和下拉箭头。长名字只在按钮上省略。
-func BarChoice(c *ui.Context, b ui.Element, label, value string, content func(ink ui.Color)) ui.Element {
-	k := Of(c)
-	ink := k.Text
-	if b.IsDisabled() {
-		ink = k.DisabledText
-	}
-	b.Height(BarButtonSize).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).Shrink(0).DimDisabled(false)
+// BarChoice 在空间足够时显示当前值和下拉箭头。长名字只在按钮上省略。
+func BarChoice(b ui.Element, label, value string, content func(s.Color)) ui.Element {
+	k := Of()
+	b.Style(s.Height(BarButtonSize), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Label(label).Tooltip(label).DimDisabled(false)
 	shape := ShapeControl
 	if value == "" {
-		b.Width(BarButtonSize)
+		b.Style(s.Width(BarButtonSize))
 		shape = Rounded(BarButtonSize / 2)
 	} else {
-		b.Padding(0, 8).Gap(6)
+		b.Style(s.Padding(0, 8), s.Gap(6))
 	}
-	Surface{Shape: shape}.PaintInteractive(c, b).Children(func() {
-		content(ink)
+	Surface{Shape: shape}.PaintInteractive(b).Children(func() {
+		content(k.Text)
 		if value != "" {
-			ui.Text(c, value).FontSize(SizeBodyS).FontWeight(WeightAction).TextColor(ink).MaxWidth(132).SingleLine().Ellipsis("…")
-			if !b.IsDisabled() {
-				ui.Icon(c, IconChevronDown).Size(12, 12).TextColor(k.Secondary)
-			}
+			ui.Text(value).Style(s.FontSize(SizeBodyS), s.FontWeight(s.Weight(WeightAction)), barInk(k.Text), s.MaxWidth(132), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Icon(IconChevronDown).Style(s.Width(12), s.Height(12), s.TextColor(k.Secondary), s.Disabled(s.Opacity(0)))
 		}
 	})
 	return b
 }
 
+func barInk(ink s.Color) s.Attr {
+	return s.Of(s.TextColor(ink), s.Disabled(s.TextColor(Of().DisabledText)))
+}
+
 // BarIcon 是只画一个图标 icon 的 BarButton。
-func BarIcon(c *ui.Context, b ui.Element, icon *ui.SVG, label string) ui.Element {
-	return BarButton(c, b, label, func(ink ui.Color) { ui.Icon(c, icon).Size(BarIconSize, BarIconSize).TextColor(ink) })
+func BarIcon(b ui.Element, icon *ui.SVG, label string) ui.Element {
+	return BarButton(b, label, func(ink s.Color) {
+		ui.Icon(icon).Style(s.Width(BarIconSize), s.Height(BarIconSize), barInk(ink))
+	})
 }
 
 // BarRing 是上下文用量的圆环（同手机版 UsageControls 的 ContextRing）：外径按 ZetaIcons.ROUND_OUTER 折算，和思考强度的表盘
 // 一样大、和圆钮同心；用了的一段是 ink，轨道是半透明的正文色；fraction 为 0（还不知道）时只画轨道。
-func BarRing(c *ui.Context, fraction float32, ink ui.Color) ui.Element {
-	track := Of(c).Tertiary
+func BarRing(fraction float32, ink s.Color) ui.Element {
+	k := Of()
+	track := k.Tertiary
 	size := BarIconSize * roundOuter / 24
-	ring := ui.Box(c).Size(size, size).Radius(size/2).Border(1.6*barScale, track)
+	ring := ui.Box().Style(s.Width(size), s.Height(size), s.Radius(size/2), s.BorderWidth(1.6*barScale), s.BorderColor(track))
 	if f := max(0, min(1, fraction)); f > 0 {
-		ring.BorderConicGradient(ui.ConicGradient{Stops: []ui.GradientStop{
-			{Color: ink, At: 0}, {Color: ink, At: f}, {Color: track, At: f}, {Color: track, At: 1},
-		}})
+		gradient := func(color s.Color) s.Attr {
+			return ui.BorderGradient(ui.ConicGradient{Stops: []ui.GradientStop{
+				{Color: color, At: 0}, {Color: color, At: f}, {Color: track, At: f}, {Color: track, At: 1},
+			}})
+		}
+		ring.Style(gradient(ink), s.Disabled(gradient(k.DisabledText)))
 	}
 	return ring
 }
 
 // BarDigits 是圆钮里的两位数（主机负载的 CPU 百分数，同手机版 HostCpuButton）：字高和旁边的图标相当，满载写 99，确切的数在提示里。
-func BarDigits(c *ui.Context, n int, ink ui.Color) ui.Element {
+func BarDigits(n int, ink s.Color) ui.Element {
 	size := 14 * barScale
-	return ui.Text(c, itoa(max(0, min(n, 99)))).FontSize(size).FixedLineHeight(size).FontWeight(WeightAction).FontFeatures("tnum").
-		TextColor(ink).SingleLine().Translate(0, -0.35)
+	return ui.Text(itoa(max(0, min(n, 99)))).Style(s.FontSize(size), s.FixedLineHeight(size), s.FontWeight(s.Weight(WeightAction)), s.FontFeatures("tnum"), barInk(ink), s.SingleLine(true), s.Translate(0, -0.35))
 }
 
 // ModelMark 是模型按钮上画什么（同手机版 ModelButton 的 ModelIcon）：Icon 不为空时画它；否则 Halo 时先画 Orchestrator 的外框，
@@ -112,19 +116,18 @@ func ModelMarkFor(key string) ModelMark {
 
 // ModelIcon 在圆钮的图标位里画 m，颜色 ink。元素符号按 dp 定字号（同手机版 ModelGlyph），不随字号设置缩放：
 // 单字母 15.5、双字母 13.5（稍收字距）、Orchestrator 外框中间 11；外框比图标位大，画满圆钮里手机版 26dp 的那一圈。
-func ModelIcon(c *ui.Context, m ModelMark, ink ui.Color) {
+func ModelIcon(m ModelMark, ink s.Color) {
 	if m.Icon != nil {
-		ui.Icon(c, m.Icon).Size(BarIconSize, BarIconSize).TextColor(ink)
+		ui.Icon(m.Icon).Style(s.Width(BarIconSize), s.Height(BarIconSize), barInk(ink))
 		return
 	}
 	glyph := func(size float32) {
 		if m.Symbol == "" {
 			return
 		}
-		t := ui.Text(c, m.Symbol).FontSize(size).FixedLineHeight(size).FontWeight(WeightAction).TextColor(ink).SingleLine().
-			Translate(0, -0.03*size)
+		t := ui.Text(m.Symbol).Style(s.FontSize(size), s.FixedLineHeight(size), s.FontWeight(s.Weight(WeightAction)), barInk(ink), s.SingleLine(true), s.Translate(0, -0.03*size))
 		if len(m.Symbol) > 1 {
-			t.LetterSpacing(-0.025 * size)
+			t.Style(s.LetterSpacing(-0.025 * size))
 		}
 	}
 	if !m.Halo {
@@ -136,17 +139,16 @@ func ModelIcon(c *ui.Context, m ModelMark, ink ui.Color) {
 		return
 	}
 	halo := 26 * barScale
-	ui.Box(c).Size(halo, halo).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, IconModelOrchestrator).Size(halo, halo).TextColor(ink).Absolute().Top(0).Left(0)
+	ui.Box().Style(s.Width(halo), s.Height(halo), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+		ui.Icon(IconModelOrchestrator).Style(s.Width(halo), s.Height(halo), barInk(ink), s.Position(s.Absolute), s.Top(0), s.Left(0))
 		glyph(11 * barScale)
 	})
 }
 
 // BarBadge 是和 BarButton 一样的圆，但点不了（只看不点的读数，如主机负载）：没有悬停底色和手形光标，label 是悬停提示和读屏名字。
-func BarBadge(c *ui.Context, label string, content func(ink ui.Color)) ui.Element {
-	k := Of(c)
-	b := ui.Box(c).Size(BarButtonSize, BarButtonSize).Radius(BarButtonSize / 2).Background(k.Chip).Justify(ui.Center).
-		AlignItems(ui.Center).Label(label).Tooltip(label).Shrink(0)
+func BarBadge(label string, content func(ink s.Color)) ui.Element {
+	k := Of()
+	b := ui.Box().Style(s.Width(BarButtonSize), s.Height(BarButtonSize), s.Radius(BarButtonSize/2), s.Background(k.Chip), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Label(label).Tooltip(label)
 	b.Children(func() { content(k.Text) })
 	return b
 }

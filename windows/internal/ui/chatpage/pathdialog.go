@@ -8,7 +8,9 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -45,46 +47,42 @@ func (a *Page) openPathDialog() {
 	d.result = pathResult{}
 }
 
-func (a *Page) pathDialog(c *ui.Context, p *chatPane) {
+func (a *Page) pathDialog(p *chatPane) {
 	d := &a.path
 	if !d.open {
 		return
 	}
-	if d.input != d.checked {
-		a.checkPath(p, d)
-	}
-	k := widget.Of(c)
+	ui.Watch(viewstate.Bind(func() string { return d.input }), func(_, _ string) { a.checkPath(p, d); viewstate.Refresh() })
+	k := widget.Of()
 	name := a.hub.Name(p.src.Backend)
-	r := d.result
-	widget.Dialog(c, &d.open, func() {
-		widget.DialogTitle(c, locales.PathDialogTitle(name), locales.PathDialogHint())
-		ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 4, widget.DialogPadding).Gap(6).
-			Children(func() {
-				placeholder := strings.TrimRight(a.chatCwd(p), "/") + "/…"
-				widget.InputWithEnd(c, "path", &d.input, placeholder, locales.PathDialogPath(), false, func() {
-					if label, color := pathKindLabel(k, r, d.input); label != "" {
-						ui.Text(c, label).FontSize(widget.SizeBodyS).TextColor(color).Padding(0, 4, 0, 0).Shrink(0)
+	close := func() { d.open = false; d.scope.Close() }
+	widget.Dialog(&d.open, func() {
+		widget.DialogTitle(locales.PathDialogTitle(name), locales.PathDialogHint())
+		ui.Column().Style(s.Width(s.Fill), s.Padding(0, widget.DialogPadding, 4, widget.DialogPadding), s.Gap(6)).Children(func() {
+			placeholder := strings.TrimRight(a.chatCwd(p), "/") + "/…"
+			in := widget.InputWithEnd("path", &d.input, placeholder, locales.PathDialogPath(), false, func() {
+				chatBranch(func() pathResult { return d.result }, func() {
+					if label, color := pathKindLabel(k, d.result, d.input); label != "" {
+						ui.Text(label).Style(s.FontSize(widget.SizeBodyS), s.TextColor(color), s.Padding(0, 4, 0, 0), s.NoShrink(true))
 					}
-				}).AutoFocus().OnSubmit(func() { a.attachPath(p) })
-				if r.problem != "" {
-					widget.InlineError(c, r.problem)
+				})
+			}).OnSubmit(viewstate.Action(func() { a.attachPath(p) }))
+			in.AutoFocus()
+			chatBranch(func() string { return d.result.problem }, func() {
+				if d.result.problem != "" {
+					widget.InlineError(d.result.problem)
 				}
 			})
-		widget.ButtonBar(c, func() {
-			if widget.DialogButton(c, locales.CommonCancel(), widget.Plain).Clicked() {
-				d.open = false
-			}
-			if widget.DialogButton(c, locales.PathDialogAttach(), widget.Recommend).Disabled(r.path == "").Clicked() {
-				a.attachPath(p)
-			}
 		})
-	})
-	if !d.open {
-		d.scope.Close()
-	}
+		widget.ButtonBar(func() {
+			widget.DialogButton(locales.CommonCancel(), widget.Plain).OnClick(viewstate.Action(close))
+			widget.DialogButton(locales.PathDialogAttach(), widget.Recommend).Disabled(viewstate.Bind(func() bool { return d.result.path == "" })).
+				OnClick(viewstate.Action(func() { a.attachPath(p) }))
+		})
+	}, close)
 }
 
-func pathKindLabel(k *widget.Colors, r pathResult, input string) (string, ui.Color) {
+func pathKindLabel(k *widget.Colors, r pathResult, input string) (string, s.Color) {
 	switch {
 	case strings.TrimSpace(input) == "":
 		return "", k.Text
@@ -156,6 +154,7 @@ func (a *Page) attachPath(p *chatPane) {
 	entry := hostlink.Reference(r.path, r.folder)
 	p.att.EntryFile(entry, "")
 	d.open = false
+	d.scope.Close()
 }
 
 func (a *Page) chatCwd(p *chatPane) string {

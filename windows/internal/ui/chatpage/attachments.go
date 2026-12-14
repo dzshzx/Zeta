@@ -13,8 +13,10 @@ import (
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -223,7 +225,7 @@ func (p *chatPane) putBack(m coreapi.Message) {
 	p.att.PutBack(m, decodeDraftThumb)
 }
 
-func (a *Page) attachProblems(c *ui.Context, p *chatPane) {
+func (a *Page) attachProblems(p *chatPane) {
 	at := &p.att
 	open := len(at.Problems) > 0
 	if !open {
@@ -237,103 +239,118 @@ func (a *Page) attachProblems(c *ui.Context, p *chatPane) {
 	if at.TooLarge {
 		message += "\n\n" + locales.ComposerTooLargeAdvice() // 跟在「太大没收」的说明后面
 	}
-	widget.Alert(c, &open, locales.ComposerProblemsTitle(), message, widget.Action{Label: locales.CommonGotIt(), Style: widget.Recommend})
-	if !open {
-		at.ClearProblems()
-	}
+	widget.AlertWithDismiss(&open, locales.ComposerProblemsTitle(), message, at.ClearProblems, widget.Action{Label: locales.CommonGotIt(), Style: widget.Recommend, Run: at.ClearProblems})
 }
 
 // composerAttachments 是输入框上方一排待发的附件（同 Composer.kt 的 ComposerAttachments）：文件（正在传的带进度，
 // 没传成的注明）和图片缩略图（点一下看大图），各带移除键，放不下时横着滚。
-func (a *Page) composerAttachments(c *ui.Context, p *chatPane) {
+func (a *Page) composerAttachments(p *chatPane) {
 	at := &p.att
-	if len(at.Files) == 0 && len(at.Images) == 0 && at.Loading == 0 {
-		return
-	}
-	ui.ScrollHorizontal(c.Key("attachments")).FillWidth().Children(func() {
-		ui.Row(c).Padding(2, 4, 6, 4).Gap(8).AlignItems(ui.Center).Children(func() {
-			for _, f := range at.Files {
-				fc, remove := c.Key("file/"+strconv.Itoa(f.ID)), func() { a.removeFile(p, f.ID) }
-				if f.Picture() {
-					attachedPicture(fc, f, func() { a.viewPicture(p, f) }, remove)
-				} else {
-					attachedFile(fc, f, remove)
+	ui.Show(viewstate.Bind(func() bool { return len(at.Files)+len(at.Images)+at.Loading > 0 }), func() {
+		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill)).Key("attachments").Children(func() {
+			ui.Row().Style(style.Padding(2, 4, 6, 4), style.Gap(8), style.Align(style.Center)).Children(func() {
+				type fileTile struct {
+					file           *comp.QueuedFile
+					thumb          *comp.InlineImage
+					label, problem string
+					picture, busy  bool
 				}
-			}
-			for _, im := range at.Images {
-				attachedImage(c.Key("image/"+strconv.Itoa(im.ID)), im, func() { a.viewDraftImage(p, im) }, func() { at.RemoveImage(im.ID) })
-			}
-			for i := range at.Loading {
-				widget.Surface{Shape: widget.ShapeBlock, Fill: widget.Of(c).Chip}.Paint(ui.Box(c.Key("loading/"+strconv.Itoa(i)))).Size(64, 64).Center().
-					Children(func() { widget.Spinner(c).Size(widget.SpinnerMD, widget.SpinnerMD) })
-			}
+				ui.For(viewstate.Bind(func() []fileTile {
+					rows := make([]fileTile, len(at.Files))
+					for i, f := range at.Files {
+						rows[i] = fileTile{f, f.Shrunk, fileText(f).label, f.Failed, f.Picture(), f.Uploading() || f.Encoding}
+					}
+					return rows
+				}), func(f fileTile) int { return f.file.ID }, func(row fileTile) {
+					f := row.file
+					remove := viewstate.Action(func() { a.removeFile(p, f.ID) })
+					if row.picture {
+						attachedPicture(f, viewstate.Action(func() { a.viewPicture(p, f) }), remove)
+					} else {
+						attachedFile(f, remove)
+					}
+				})
+				ui.For(viewstate.Bind(func() []*comp.InlineImage { return at.Images }), func(im *comp.InlineImage) int { return im.ID }, func(im *comp.InlineImage) {
+					attachedImage(im, viewstate.Action(func() { a.viewDraftImage(p, im) }), viewstate.Action(func() { at.RemoveImage(im.ID) }))
+				})
+				chatBranch(func() int { return at.Loading }, func() {
+					for i := range at.Loading {
+						widget.Surface{Shape: widget.ShapeBlock, Fill: widget.Of().Chip}.Paint(ui.Box().Key("loading/"+strconv.Itoa(i))).Style(style.Width(64), style.Height(64), style.Align(style.Center), style.Justify(style.Center)).
+							Children(func() { widget.Spinner().Style(style.Width(widget.SpinnerMD), style.Height(widget.SpinnerMD)) })
+					}
+				})
+			})
 		})
 	})
 }
 
-func attachedFile(c *ui.Context, f *comp.QueuedFile, remove func()) {
-	k := widget.Of(c)
+func attachedFile(f *comp.QueuedFile, remove func()) {
+	k := widget.Of()
 	icon := widget.IconFolder
 	if !f.Folder {
 		icon = chatview.FileIcon(f.Name)
 	}
 	text := fileText(f)
-	chip := widget.Surface{Shape: widget.ShapeBlock, Fill: k.Tint}.Paint(ui.Row(c)).Height(36).MaxWidth(240).Padding(0, 4, 0, 10).
-		Gap(6).AlignItems(ui.Center).Clip()
+	height := float32(36)
 	if text.detail != "" {
-		chip.Height(48)
+		height = 48
 	}
-	widget.Tooltip(c, chip, text.tip, 10)
+	chip := widget.Surface{Shape: widget.ShapeBlock, Fill: k.Tint}.Paint(ui.Row()).Style(style.Height(height), style.MaxWidth(240), style.Padding(0, 4, 0, 10), style.Gap(6), style.Align(style.Center), style.Overflow(style.Clip))
+	widget.Tooltip(chip, text.tip, 10)
 	chip.Children(func() {
 		ink, detail := k.PrimaryText, k.Secondary
 		if f.Failed != "" {
 			ink, detail = k.Error, k.Error
 		}
-		ui.Icon(c, icon).Size(16, 16).TextColor(ink).Shrink(0)
-		ui.Column(c).MinWidth(0).Shrink(1).Children(func() {
-			ui.Text(c, f.Name).Label(text.label).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().TruncateMiddle().MinWidth(0)
+		ui.Icon(icon).Style(style.Width(16), style.Height(16), style.TextColor(ink), style.NoShrink(true))
+		ui.Column().Style(style.MinWidth(0), style.Shrink(1)).Children(func() {
+			ui.Text(f.Name).Label(text.label).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Text), style.MaxLines(1), style.Ellipsis("…"), style.MinWidth(0)).TruncateMiddle()
 			if text.detail != "" {
-				ui.Text(c, text.detail).FontSize(widget.SizeBodyXS).TextColor(detail).SingleLine()
+				ui.Text(text.detail).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(detail), style.SingleLine(true))
 			}
 		})
-		widget.FlatButtonTip(c, widget.IconClose, locales.CommonRemove(), widget.FlatSM, widget.FlatIconSM, 16).Description(text.label).KeepFocus().OnClick(remove)
+		widget.FlatButtonTip(widget.IconClose, locales.CommonRemove(), widget.FlatSM, widget.FlatIconSM, 16).Description(text.label).KeepFocus().OnClick(viewstate.Action(remove))
 	})
 }
 
-func attachedImage(c *ui.Context, im *comp.InlineImage, view, remove func()) {
-	thumbTile(c, draftThumb(im), locales.ComposerImageAttachment(), "", nil, view, remove)
+func attachedImage(im *comp.InlineImage, view, remove func()) {
+	thumbTile(draftThumb(im), locales.ComposerImageAttachment(), "", nil, view, remove)
 }
 
-func attachedPicture(c *ui.Context, f *comp.QueuedFile, view, remove func()) {
+func attachedPicture(f *comp.QueuedFile, view, remove func()) {
 	var overlay func()
 	switch {
 	case f.Failed != "":
-		overlay = func() { ui.Icon(c, widget.IconClose).Size(18, 18).TextColor(widget.Of(c).Error) }
+		overlay = func() {
+			ui.Icon(widget.IconClose).Style(style.Width(18), style.Height(18), style.TextColor(widget.Of().Error))
+		}
 	case f.Uploading() || f.Encoding:
-		overlay = func() { widget.Spinner(c).Size(widget.SpinnerMD, widget.SpinnerMD) }
+		overlay = func() {
+			widget.Spinner().Style(style.Width(widget.SpinnerMD), style.Height(widget.SpinnerMD))
+		}
 	}
-	text := fileText(f)
-	thumbTile(c, draftThumb(f.Shrunk), text.label, text.tip, overlay, view, remove)
+	thumbTile(draftThumb(f.Shrunk), fileText(f).label, f.Failed, overlay, view, remove)
 }
 
-func thumbTile(c *ui.Context, thumb *ui.Bitmap, label, tooltip string, overlay func(), view, remove func()) {
-	k := widget.Of(c)
-	ui.Box(c).Size(64, 64).Shrink(0).Children(func() {
-		box := widget.PaintImage(ui.Box(c).Size(64, 64).Label(label), widget.ShapeBlock, thumb, ui.Cover, 0.5, k.Chip)
+func thumbTile(thumb *ui.Bitmap, label, tooltip string, overlay func(), view, remove func()) {
+	k := widget.Of()
+	ui.Box().Style(style.Width(64), style.Height(64), style.NoShrink(true)).Children(func() {
+		box := widget.PaintImage(ui.Box().Style(style.Width(64), style.Height(64)).Label(label), widget.ShapeBlock, thumb, ui.Cover, 0.5, k.Chip)
 		if thumb != nil {
-			box.Cursor(ui.CursorPointer).Role(ui.RoleButton).OnClick(view)
+			box.Style(style.Cursor(style.CursorPointer)).Role(ui.RoleButton).OnClick(viewstate.Action(view))
 		}
 		if tooltip != "" {
-			widget.Tooltip(c, box, tooltip, 10)
+			widget.Tooltip(box, tooltip, 10)
 		}
 		if overlay != nil {
 			box.Children(func() {
-				widget.Surface{Shape: widget.ShapeBlock, Fill: k.Mask}.Paint(ui.Box(c)).Absolute().Top(0).Left(0).Size(64, 64).Center().Children(overlay)
+				widget.Surface{Shape: widget.ShapeBlock, Fill: k.Mask}.Paint(ui.Box()).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(64), style.Height(64), style.Align(style.Center), style.Justify(style.Center)).Children(overlay)
 			})
 		}
-		x := ui.ButtonBase(c).Label(locales.CommonRemove()).Description(label).KeepFocus().Absolute().Top(3).Right(3).Size(20, 20).Radius(10).Center().Background(k.Mask).
-			Cursor(ui.CursorPointer)
-		x.Children(func() { ui.Icon(c, widget.IconClose).Size(13, 13).TextColor(k.OnDanger) })
-		x.OnClick(remove)
+		x := ui.ButtonBase().Label(locales.CommonRemove()).Style(style.Position(style.Absolute), style.Top(3), style.Right(3), style.Width(20), style.Height(20), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.Background(k.Mask), style.Cursor(style.CursorPointer))
+		x.Children(func() {
+			ui.Icon(widget.IconClose).Style(style.Width(13), style.Height(13), style.TextColor(k.OnDanger))
+		})
+		x.OnClick(viewstate.Action(remove))
 	})
 }

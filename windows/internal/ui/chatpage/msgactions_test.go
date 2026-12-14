@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -66,13 +67,24 @@ func TestRoundActionsUnderAnswers(t *testing.T) {
 	if err := f.tt.RightClick("说慢点"); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.tt.Menu(); !slices.Equal(got, []string{"复制", "收藏为常用指令", "编辑", "还原代码", "-", "删除"}) {
+	if got := uitest.MenuItems(f.tt); !slices.Equal(got, []string{"复制", "收藏为常用指令", "编辑", "还原代码", "-", "删除"}) {
 		t.Fatalf("菜单：%q", got)
 	}
-	if err := f.tt.ChooseMenuItem("编辑"); err == nil && f.app.pane.acts.editing != nil {
+	if err := uitest.ChooseMenuItem(f.tt, "编辑"); err == nil && f.app.pane.acts.editing != nil {
 		t.Fatal("不能改时开始了编辑")
 	}
 	f.tt.CloseMenu()
+}
+
+func TestEscapeAfterFindWhileEditing(t *testing.T) {
+	f := openedForActions(t)
+	f.tt.Key(ui.Cmd, ui.KeyF)
+	uitest.Menu(t, f.tt, "说慢点", "编辑")
+	f.see(t, "编辑消息")
+	f.tt.Key(0, ui.KeyEscape)
+	f.see(t, "编辑消息")
+	f.tt.Key(0, ui.KeyEscape)
+	f.notSee(t, "编辑消息")
 }
 
 func TestEditAndResend(t *testing.T) {
@@ -82,7 +94,7 @@ func TestEditAndResend(t *testing.T) {
 	if err := f.tt.RightClick("看看有什么文件"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.tt.ChooseMenuItem("编辑"); err != nil {
+	if err := uitest.ChooseMenuItem(f.tt, "编辑"); err != nil {
 		t.Fatal(err)
 	}
 	f.tt.Frame()
@@ -104,7 +116,7 @@ func TestEditAndResend(t *testing.T) {
 
 	// 编辑态按 Esc 也能取消；弹出确认卡片时隐藏 editStrip
 	_ = f.tt.RightClick("看看有什么文件")
-	_ = f.tt.ChooseMenuItem("编辑")
+	_ = uitest.ChooseMenuItem(f.tt, "编辑")
 	f.tt.Frame()
 	f.see(t, "编辑消息")
 	f.push(`"prompts":[{"id":"p1","kind":"tool","tool":"Bash","input":{"command":"ls"}}]`)
@@ -118,10 +130,10 @@ func TestEditAndResend(t *testing.T) {
 	}
 
 	_ = f.tt.RightClick("看看有什么文件")
-	_ = f.tt.ChooseMenuItem("编辑")
+	_ = uitest.ChooseMenuItem(f.tt, "编辑")
 	f.tt.Frame()
 	f.app.pane.draft = "看看有什么 Go 文件"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.click(t, "发送")
 	if got := f.sent("conv.rewrite"); len(got) != 1 || got[0] != `{"conv":"w1","target":"u-2","text":"看看有什么 Go 文件"}` {
 		t.Fatalf("改写：%v", got)
@@ -132,7 +144,7 @@ func TestEditAndResend(t *testing.T) {
 
 	// 这一轮还在进行时不发，字留着；核心拒绝时照它的话说、字放回输入栏
 	_ = f.tt.RightClick("说慢点")
-	_ = f.tt.ChooseMenuItem("编辑")
+	_ = uitest.ChooseMenuItem(f.tt, "编辑")
 	f.tt.Frame()
 	f.push(`"can_rewind":false`)
 	f.click(t, "发送")
@@ -153,12 +165,12 @@ func TestEditSubmitFailureKeepsEditingStateAndDraft(t *testing.T) {
 	if err := f.tt.RightClick("看看有什么文件"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.tt.ChooseMenuItem("编辑"); err != nil {
+	if err := uitest.ChooseMenuItem(f.tt, "编辑"); err != nil {
 		t.Fatal(err)
 	}
 	f.tt.Frame()
 	f.app.pane.draft = "改后的提问"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 
 	f.failOn("conv.rewrite", "网络暂时中断")
 	f.click(t, "发送")
@@ -179,12 +191,12 @@ func TestEditSubmitFailureKeepsEditingStateAndDraft(t *testing.T) {
 	if err := f.tt.RightClick("看看有什么文件"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.tt.ChooseMenuItem("编辑"); err != nil {
+	if err := uitest.ChooseMenuItem(f.tt, "编辑"); err != nil {
 		t.Fatal(err)
 	}
 	f.tt.Frame()
 	f.app.pane.draft = "重试后的提问"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.failOn("conv.rewrite", "临时失败")
 	f.click(t, "发送")
 	f.link().Took()
@@ -215,7 +227,7 @@ func TestEditBringsBackImages(t *testing.T) {
 		"images":[{"kind":"session","file":"/s.jsonl","ref":"3.0"}]},{"kind":"answer","id":"a1","text":"是一张渐变图"}]}`)
 	f.tt.Frame()
 	_ = f.tt.RightClick("看这张图")
-	if err := f.tt.ChooseMenuItem("编辑"); err != nil {
+	if err := uitest.ChooseMenuItem(f.tt, "编辑"); err != nil {
 		t.Fatal(err)
 	}
 	f.tt.Frame()
@@ -269,7 +281,7 @@ func TestDropRound(t *testing.T) {
 	}
 	f.failOn("conv.drop", "现在不能改：等这一轮结束、回应完等着的请求再试")
 	_ = f.tt.RightClick("先说重点")
-	if err := f.tt.ChooseMenuItem("删除"); err != nil {
+	if err := uitest.ChooseMenuItem(f.tt, "删除"); err != nil {
 		t.Fatal(err)
 	}
 	f.tt.Frame()
@@ -281,7 +293,7 @@ func TestRestoreCode(t *testing.T) {
 	f := openedForActions(t)
 	f.answers["conv.code_changes"] = `{"files":["/home/zeta/web/login.go","/etc/hosts"],"insertions":12,"deletions":4}`
 	_ = f.tt.RightClick("说慢点")
-	if err := f.tt.ChooseMenuItem("还原代码"); err != nil {
+	if err := uitest.ChooseMenuItem(f.tt, "还原代码"); err != nil {
 		t.Fatal(err)
 	}
 	f.tt.Frame()
@@ -295,7 +307,7 @@ func TestRestoreCode(t *testing.T) {
 
 	f.answers["conv.code_changes"] = `null`
 	_ = f.tt.RightClick("说慢点")
-	_ = f.tt.ChooseMenuItem("还原代码")
+	_ = uitest.ChooseMenuItem(f.tt, "还原代码")
 	f.tt.Frame()
 	f.see(t, "该消息之后没有可还原的文件改动。")
 	if len(f.buttons("还原")) != 0 {
@@ -352,7 +364,7 @@ func TestViewAndSaveImage(t *testing.T) {
 	f.link().Push(`{"type":"conv.items","conv":"w1","full":true,"items":[{"kind":"user","id":"u-1","uuid":"x1","text":"看这张图",
 		"images":[{"kind":"session","file":"/s.jsonl","ref":"3.0"}]}]}`)
 	f.tt.Frame()
-	waitFor(t, f, func() bool { _, ok := f.tt.Access("图片"); return ok })
+	waitFor(t, f, func() bool { _, ok := f.tt.AccessNamed("图片"); return ok })
 	f.click(t, "图片")
 	f.tt.Advance(time.Second) // 放大出来的动画放完
 	if f.app.viewer == nil {
@@ -371,8 +383,8 @@ func TestViewAndSaveImage(t *testing.T) {
 	// 存好了能在资源管理器里选中它；用默认应用打开的是写进临时目录、照同样规则起名的文件
 	calls := testSystem(f.app)
 	f.click(t, "在文件夹中显示")
-	f.tt.RightClickAt(640, 400) // 看大图里图的中心
-	if err := f.tt.ChooseMenuItem("用默认应用打开"); err != nil {
+	f.tt.RightClickAt(ui.Point{X: 640, Y: 400}) // 看大图里图的中心
+	if err := uitest.ChooseMenuItem(f.tt, "用默认应用打开"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, f, func() bool { opened, _ := calls.Got(); return len(opened) == 1 })
@@ -480,7 +492,7 @@ func TestSaveMessageAsPrompt(t *testing.T) {
 	if err := f.tt.RightClick("看看有什么文件"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.tt.ChooseMenuItem("收藏为常用指令"); err != nil {
+	if err := uitest.ChooseMenuItem(f.tt, "收藏为常用指令"); err != nil {
 		t.Fatal(err)
 	}
 	f.tt.Frame()
@@ -490,7 +502,7 @@ func TestSaveMessageAsPrompt(t *testing.T) {
 	f.see(t, "已收藏，可在「+」菜单中查看")
 	// 再收藏一次：不重复存
 	_ = f.tt.RightClick("看看有什么文件")
-	if err := f.tt.ChooseMenuItem("收藏为常用指令"); err != nil {
+	if err := uitest.ChooseMenuItem(f.tt, "收藏为常用指令"); err != nil {
 		t.Fatal(err)
 	}
 	f.tt.Frame()

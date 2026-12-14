@@ -16,7 +16,7 @@ func (f *chatFixture) reopen(t *testing.T) {
 	f.app.Close()
 	run := func(fn func()) { fn() }
 	f.app = newTestApp(t, f.hub, run, run)
-	f.tt = tester.New(f.app.View, uitest.WindowWidth, 860)
+	f.tt = tester.New(t, f.app.View, uitest.WindowWidth, 860)
 	f.tt.Frame()
 }
 
@@ -27,14 +27,14 @@ func TestStartupComposerUsesConnectedDevice(t *testing.T) {
 		t.Fatal("设备配置尚未返回就打开了新对话")
 	}
 	f.hub.ReceiveCoreSettings(f.id, sessionproto.DefaultCoreSettings("codex"))
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.tt.Frame()
 	if f.hub.ForegroundID() == "" || !f.tt.Focused(locales.ComposerMessage()) {
 		t.Fatal("设备就绪后没有直接进入输入框")
 	}
 	f.tt.Type("先记下这句话")
 	f.hub.ReceiveCoreSettings(f.id, sessionproto.DefaultCoreSettings("claude"))
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	opens := 0
 	for _, call := range f.link().Took() {
 		switch call.Method {
@@ -61,7 +61,7 @@ func TestStartupComposerLeavesSearchAlone(t *testing.T) {
 	f.tt.Key(ui.Cmd, ui.KeyK)
 	f.tt.Type("登录")
 	f.hub.ReceiveCoreSettings(f.id, sessionproto.DefaultCoreSettings("codex"))
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	if f.hub.ForegroundID() != "" || !f.tt.Focused(locales.ShortcutSearch()) {
 		t.Fatal("新对话中断了正在进行的搜索")
 	}
@@ -88,7 +88,7 @@ func TestStartupComposerAvoidsAmbiguousDevice(t *testing.T) {
 			}
 			f.reopen(t)
 			f.hub.ReceiveCoreSettings(f.id, sessionproto.DefaultCoreSettings("codex"))
-			f.tt.Frame()
+			tester.Refresh(f.tt)
 			if f.app.startupDevice != "" || f.hub.ForegroundID() != "" {
 				t.Fatal("未明确选择可用设备时自动启动了对话")
 			}

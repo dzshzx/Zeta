@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -167,7 +169,7 @@ func TestMCPLogout(t *testing.T) {
 	if err := f.tt.RightClick("playwright"); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.tt.Menu(); slices.Contains(got, "退出登录") {
+	if got := uitest.MenuItems(f.tt); slices.Contains(got, "退出登录") {
 		t.Errorf("can_logout 为假的也能退出登录：%q", got)
 	}
 }
@@ -283,6 +285,18 @@ func (f *chatFixture) openLaunchDialog(t *testing.T) {
 	t.Helper()
 	f.click(t, "对话操作")
 	f.clickMenuItem(t, "启动项")
+}
+
+func TestLaunchDialogLocksWhenConversationStarts(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.openLaunchDialog(t)
+	f.tt.Type("reviewer")
+	f.push(`"session":"s9","process":true`)
+	f.notSee(t, "Claude Code 启动选项")
+	if f.app.pane.dialog.launchState() != nil {
+		t.Fatal("对话开始后还留着启动项草稿")
+	}
 }
 
 // Claude 新对话也有启动项（位于右上角对话操作菜单）：标题是 Claude Code 的，没有终端沙箱，保存只发子代理和附加目录；Claude 不看沙箱。

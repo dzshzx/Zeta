@@ -11,7 +11,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,11 +24,9 @@ const (
 	inspectorMainMinWidth float32 = 420
 )
 
-func (a *Page) chatPageWidth(c *ui.Context) float32 {
-	if c == nil {
-		return 0
-	}
-	winW, _ := c.Size()
+func (a *Page) chatPageWidth() float32 {
+	c := ui.Current()
+	winW := c.Size().Get().Width
 	if winW <= 0 {
 		return 0
 	}
@@ -45,13 +45,13 @@ func (a *Page) chatPageWidth(c *ui.Context) float32 {
 	return winW
 }
 
-func (a *Page) inspectorFits(c *ui.Context) bool {
-	return a.chatPageWidth(c) >= inspectorMainMinWidth+inspectorRailWidth
+func (a *Page) inspectorFits() bool {
+	return a.chatPageWidth() >= inspectorMainMinWidth+inspectorRailWidth
 }
 
-func (a *Page) chatStreamWidth(c *ui.Context, p *chatPane) float32 {
-	avail := a.chatPageWidth(c)
-	if a.showInspectorRail(c, p) {
+func (a *Page) chatStreamWidth(p *chatPane) float32 {
+	avail := a.chatPageWidth()
+	if a.showInspectorRail(p) {
 		avail = max(avail-inspectorRailWidth, 0)
 	}
 	return avail
@@ -122,137 +122,136 @@ func inspectorPillSummary(s chat.State) inspectorPillInfo {
 	}
 }
 
-func (a *Page) inspectorToggleButton(c *ui.Context, p *chatPane) {
-	k := widget.Of(c)
-	info := inspectorPillSummary(p.state)
-	fits := a.inspectorFits(c)
-	active := p.inspectorOpen && fits
-	tip := locales.InspectorShow()
-	if active {
-		tip = locales.InspectorHide()
+func (a *Page) inspectorToggleButton(p *chatPane) {
+	type buttonState struct {
+		info       inspectorPillInfo
+		fits, open bool
 	}
-	b := ui.ButtonBase(c.Key("inspector-toggle")).Label(tip).Tooltip(tip).
-		Height(widget.ControlSM).Radius(widget.RadiusPill).Padding(0, 10).Gap(6).
-		AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
-		Expanded(active).Disabled(!fits)
-	if fits {
-		b.Cursor(ui.CursorPointer)
-	}
-	fill, ink, edge := k.Card, k.Text, k.Divider
-	if active {
-		fill = k.Chip
-	}
-	if fits {
-		switch {
-		case b.Pressed():
-			fill = fill.Mix(k.Text, 0.12)
-		case b.Hovered():
-			fill = fill.Mix(k.Text, 0.06)
+	ui.DynamicOn(viewstate.Bind(func() buttonState {
+		return buttonState{inspectorPillSummary(p.state), a.inspectorFits(), p.inspectorOpen}
+	}), func(state buttonState) {
+		k := widget.Of()
+		info, fits := state.info, state.fits
+		active := state.open && fits
+		tip := locales.InspectorShow()
+		if active {
+			tip = locales.InspectorHide()
 		}
-	}
-	b.Background(fill).Border(1, edge)
-	b.Children(func() {
-		if info.hasDot {
-			widget.StatusDot(c, info.tone, widget.StatusDotSM)
-		} else {
-			ui.Icon(c, widget.IconSidebar).Size(14, 14).TextColor(k.Secondary).Shrink(0)
+		b := ui.ButtonBase().Key("inspector-toggle").Label(tip).Tooltip(tip).
+			Style(style.Height(widget.ControlSM), style.Radius(widget.RadiusPill), style.Padding(0, 10), style.Gap(6), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
+			Expanded(active).Disabled(!fits)
+		if fits {
+			b.Style(style.Cursor(style.CursorPointer))
 		}
-		ui.Text(c, info.text).FontSize(widget.SizeBodyXS).FontFeatures("tnum").
-			TextColor(ink).SingleLine()
-	})
-	b.OnClick(func() {
-		p.inspectorOpen = !p.inspectorOpen
-		p.inspectorTouched = true
+		fill, ink, edge := k.Card, k.Text, k.Divider
+		if active {
+			fill = k.Chip
+		}
+		if fits {
+			b.Style(style.Hover(style.Background(fill.Mix(k.Text, 0.06))), style.Pressed(style.Background(fill.Mix(k.Text, 0.12))))
+		}
+		b.Style(style.Background(fill), style.BorderWidth(1), style.BorderColor(edge))
+		b.Children(func() {
+			if info.hasDot {
+				widget.StatusDot(info.tone, widget.StatusDotSM)
+			} else {
+				ui.Icon(widget.IconSidebar).Style(style.Width(14), style.Height(14), style.TextColor(k.Secondary), style.NoShrink(true))
+			}
+			ui.Text(info.text).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(ink), style.SingleLine(true))
+		})
+		b.OnClick(viewstate.Action(func() {
+			p.inspectorOpen = !p.inspectorOpen
+			p.inspectorTouched = true
+		}))
 	})
 }
 
-func (a *Page) inspectorRail(c *ui.Context, p *chatPane) {
-	k := widget.Of(c)
-	ui.Column(c.Key("inspector-rail")).Width(inspectorRailWidth).FillHeight().Shrink(0).
-		Background(k.Sidebar).BorderWidth(0, 0, 0, 1).BorderColor(k.Divider).Children(func() {
-		ui.Scroll(c.Key("inspector-scroll")).Fill().Children(func() {
-			ui.Column(c).FillWidth().Padding(14, 14, 16, 14).Gap(12).Children(func() {
-				if len(p.state.Todos) > 0 {
-					inspectorTodoCard(c, p.state.Todos)
-				}
-				a.crewCards(c, p)
-				if hasInspectorBackground(p.state) {
-					a.inspectorBackgroundCard(c, p)
-				}
+func (a *Page) inspectorRail(p *chatPane) {
+	k := widget.Of()
+	ui.Column().Key("inspector-rail").Style(style.Width(inspectorRailWidth), style.Height(style.Fill), style.NoShrink(true), style.Background(k.Sidebar), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 0, 1)).Children(func() {
+		ui.ScrollView().Key("inspector-scroll").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(14, 14, 16, 14), style.Gap(12)).Children(func() {
+				ui.DynamicOn(viewstate.Changes(), func(uint64) {
+					if len(p.state.Todos) > 0 {
+						inspectorTodoCard(p.state.Todos)
+					}
+					a.crewCards(p)
+					if hasInspectorBackground(p.state) {
+						a.inspectorBackgroundCard(p)
+					}
+				})
 			})
 		})
 	})
 }
 
-func inspectorTodoCard(c *ui.Context, todos []sessionproto.Todo) {
-	k := widget.Of(c)
+func inspectorTodoCard(todos []sessionproto.Todo) {
+	k := widget.Of()
 	countColor := widget.StatusTextColor(k, widget.StatusRunning)
 	if todosDone(todos) == len(todos) {
 		countColor = widget.StatusTextColor(k, widget.StatusSuccess)
 	}
-	card := widget.CardSurface(k).Paint(ui.Column(c)).FillWidth().Clip()
+	card := widget.CardSurface(k).Paint(ui.Column()).Style(style.Width(style.Fill), style.Overflow(style.Clip))
 	card.Children(func() {
-		ui.Row(c).FillWidth().Padding(10, 14).Gap(8).AlignItems(ui.Center).Children(func() {
-			inspectorTodoRing(c, todos)
-			ui.Text(c, locales.InspectorTodoTitle()).FontSize(widget.SizeBodyS).FontWeight(widget.WeightSectionTitle).
-				TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-			ui.Text(c, todoPosition(todos)).FontSize(widget.SizeBodyXS).
-				FontFeatures("tnum").TextColor(countColor).SingleLine().Shrink(0)
+		ui.Row().Style(style.Width(style.Fill), style.Padding(10, 14), style.Gap(8), style.Align(style.Center)).Children(func() {
+			inspectorTodoRing(todos)
+			ui.Text(locales.InspectorTodoTitle()).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+			ui.Text(todoPosition(todos)).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(countColor), style.SingleLine(true), style.NoShrink(true))
 		})
-		ui.Box(c).FillWidth().Height(1).Background(k.Divider)
-		ui.Column(c).FillWidth().Padding(8, 14, 12, 14).Gap(8).Children(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(k.Divider))
+		ui.Column().Style(style.Width(style.Fill), style.Padding(8, 14, 12, 14), style.Gap(8)).Children(func() {
 			for _, t := range todos {
-				inspectorTodoRow(c.Key("inspector-todo/"+t.Key), t)
+				inspectorTodoRow(t)
 			}
 		})
 	})
 }
 
-func inspectorTodoRing(c *ui.Context, todos []sessionproto.Todo) {
+func inspectorTodoRing(todos []sessionproto.Todo) {
 	if todosDone(todos) == len(todos) {
-		inspectorTodoMark(c, sessionproto.TodoCompleted)
+		inspectorTodoMark(sessionproto.TodoCompleted)
 		return
 	}
-	widget.RingArc(c, 16, todoRingFraction(todos), widget.StatusColor(widget.Of(c), widget.StatusRunning)).Shrink(0)
+	widget.RingArc(16, todoRingFraction(todos), widget.StatusColor(widget.Of(), widget.StatusRunning)).Style(style.NoShrink(true))
 }
 
-func inspectorTodoRow(c *ui.Context, t sessionproto.Todo) {
-	k := widget.Of(c)
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-		ui.Box(c).Size(16, 16).Margin(2, 0, 0, 0).Center().Shrink(0).Children(func() {
-			inspectorTodoMark(c, t.Status)
+func inspectorTodoRow(t sessionproto.Todo) {
+	c := ui.Current()
+	k := widget.Of()
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Start)).Children(func() {
+		ui.Box().Style(style.Width(16), style.Height(16), style.Margin(2, 0, 0, 0), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
+			inspectorTodoMark(t.Status)
 		})
 		shown := t.ContentIn(c.Locale())
 		if t.Status == sessionproto.TodoInProgress {
 			shown = t.ActiveFormIn(c.Locale())
 		}
-		text := ui.Text(c, shown).FontSize(widget.SizeBodyS).LineHeight(1.4).Grow(1).MinWidth(0)
+		text := ui.Text(shown).Style(style.FontSize(widget.SizeBodyS), style.LineHeight(1.4), style.Grow(1), style.MinWidth(0))
 		switch t.Status {
 		case sessionproto.TodoCompleted:
-			text.TextColor(k.Tertiary).Strikethrough()
+			text.Style(style.TextColor(k.Tertiary), style.Strikethrough(true))
 		case sessionproto.TodoInProgress:
-			text.TextColor(k.Text).FontWeight(widget.WeightSelected)
+			text.Style(style.TextColor(k.Text), style.FontWeight(style.Weight(widget.WeightSelected)))
 		default:
-			text.TextColor(k.Secondary)
+			text.Style(style.TextColor(k.Secondary))
 		}
 	})
 }
 
-func inspectorTodoMark(c *ui.Context, s string) {
-	k := widget.Of(c)
+func inspectorTodoMark(s string) {
+	k := widget.Of()
 	switch s {
 	case sessionproto.TodoCompleted:
-		ui.Box(c).Size(15, 15).Radius(7.5).Background(widget.StatusFill(k, widget.StatusSuccess)).
-			Center().Label(locales.TodoDone()).Children(func() {
-			ui.Icon(c, widget.IconOK).Size(10, 10).TextColor(widget.StatusColor(k, widget.StatusSuccess))
+		ui.Box().Style(style.Width(15), style.Height(15), style.Radius(7.5), style.Background(widget.StatusFill(k, widget.StatusSuccess)), style.Align(style.Center), style.Justify(style.Center)).Label(locales.TodoDone()).Children(func() {
+			ui.Icon(widget.IconOK).Style(style.Width(10), style.Height(10), style.TextColor(widget.StatusColor(k, widget.StatusSuccess)))
 		})
 	case sessionproto.TodoInProgress:
 		running := widget.StatusColor(k, widget.StatusRunning)
-		ui.Box(c).Size(15, 15).Radius(7.5).Border(1.5, running).Center().Label(locales.TodoInProgress()).Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(running)
+		ui.Box().Style(style.Width(15), style.Height(15), style.Radius(7.5), style.BorderWidth(1.5), style.BorderColor(running), style.Align(style.Center), style.Justify(style.Center)).Label(locales.TodoInProgress()).Children(func() {
+			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(running))
 		})
 	default:
-		ui.Box(c).Size(15, 15).Radius(7.5).Border(1.2, k.Tertiary).Label(locales.TodoPending())
+		ui.Box().Style(style.Width(15), style.Height(15), style.Radius(7.5), style.BorderWidth(1.2), style.BorderColor(k.Tertiary)).Label(locales.TodoPending())
 	}
 }
 
@@ -260,8 +259,8 @@ func hasInspectorBackground(s chat.State) bool {
 	return hasAgentTreeEntry(s) || hasExtraBackgroundTasks(s)
 }
 
-func (a *Page) inspectorBackgroundCard(c *ui.Context, p *chatPane) {
-	k := widget.Of(c)
+func (a *Page) inspectorBackgroundCard(p *chatPane) {
+	k := widget.Of()
 	s := p.state
 	hasTree := hasAgentTreeEntry(s)
 	// 详情轨只画在跑的后台任务，排位也只按在跑的算，免得刚结束的任务把这一组顶上去
@@ -279,49 +278,48 @@ func (a *Page) inspectorBackgroundCard(c *ui.Context, p *chatPane) {
 	if hasTree && s.AgentTree.AlertCount > 0 {
 		tone = widget.StatusWarning
 	}
-	card := widget.CardSurface(k).Paint(ui.Column(c)).FillWidth().Clip()
+	card := widget.CardSurface(k).Paint(ui.Column()).Style(style.Width(style.Fill), style.Overflow(style.Clip))
 	card.Children(func() {
-		ui.Row(c).FillWidth().Padding(10, 14).Gap(8).AlignItems(ui.Center).Children(func() {
-			widget.StatusDot(c, tone, widget.StatusDotSM)
-			ui.Text(c, locales.InspectorBackgroundTitle()).FontSize(widget.SizeBodyS).FontWeight(widget.WeightSectionTitle).
-				TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		ui.Row().Style(style.Width(style.Fill), style.Padding(10, 14), style.Gap(8), style.Align(style.Center)).Children(func() {
+			widget.StatusDot(tone, widget.StatusDotSM)
+			ui.Text(locales.InspectorBackgroundTitle()).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 			if active > 0 {
-				widget.Badge(c, locales.InspectorRunningCount(active), tone)
+				widget.Badge(locales.InspectorRunningCount(active), tone)
 			} else {
-				ui.Text(c, locales.InspectorEnded()).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine().Shrink(0)
+				ui.Text(locales.InspectorEnded()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true), style.NoShrink(true))
 			}
 		})
-		ui.Box(c).FillWidth().Height(1).Background(k.Divider)
-		ui.Column(c).FillWidth().Padding(10, 14, 12, 14).Gap(10).Children(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(k.Divider))
+		ui.Column().Style(style.Width(style.Fill), style.Padding(10, 14, 12, 14), style.Gap(10)).Children(func() {
 			// 执行树与在跑的后台任务按中枢的顺序，新开始的在上
 			for _, kind := range s.BackgroundOrder(hasTree, false, running) {
 				switch kind {
 				case chat.BackgroundEntryTree:
-					a.inspectorAgentTreeItem(c, s)
+					a.inspectorAgentTreeItem(s)
 				case chat.BackgroundEntryTasks:
 					for _, t := range running {
-						a.inspectorTaskItem(c, p, t)
+						a.inspectorTaskItem(p, t)
 					}
 				}
 			}
 			if !hasTree && len(running) == 0 {
 				if finished := s.FinishedExtraTasksCount(); finished > 0 {
-					ui.Text(c, locales.TasksSummaryFinishedTasks(finished)).FontSize(widget.SizeBodyXS).
-						TextColor(k.Secondary).SingleLine().Ellipsis("…").FillWidth()
+					ui.Text(locales.TasksSummaryFinishedTasks(finished)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Width(style.Fill))
 				}
 			}
 		})
 		if hasTree {
-			inspectorJumpRow(c, "inspector-agent-tree", locales.InspectorViewAgentTree(), func() { a.openAgentTree(p) })
+			inspectorJumpRow("inspector-agent-tree", locales.InspectorViewAgentTree(), func() { a.openAgentTree(p) })
 		}
 		if !hasTree || hasExtraBackgroundTasks(s) {
-			inspectorJumpRow(c, "inspector-all-tasks", locales.TasksView(), p.openTasks)
+			inspectorJumpRow("inspector-all-tasks", locales.TasksView(), p.openTasks)
 		}
 	})
 }
 
-func (a *Page) inspectorAgentTreeItem(c *ui.Context, s chat.State) {
-	k := widget.Of(c)
+func (a *Page) inspectorAgentTreeItem(s chat.State) {
+	c := ui.Current()
+	k := widget.Of()
 	entry := s.AgentTreeEntry(c.Locale())
 	if entry == nil {
 		return
@@ -330,98 +328,89 @@ func (a *Page) inspectorAgentTreeItem(c *ui.Context, s chat.State) {
 	if s.Process && tree != nil && tree.ActiveCount > 0 {
 		name := cmp.Or(tasks.SingleLine(tree.ActiveLabel), entry.PrimaryRootTitle, entry.Title)
 		action := tasks.SingleLine(tree.ActiveAction)
-		elapsed := a.formatElapsedSince(c, agentTreeRunningStartedAt(s))
-		ui.Column(c.Key("inspector-tree-active")).FillWidth().Gap(3).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				widget.SpinnerColored(c, widget.StatusColor(k, widget.StatusRunning)).Size(widget.SpinnerXS, widget.SpinnerXS)
-				ui.Text(c, name).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).
-					TextColor(k.Text).MaxLines(2).Ellipsis("…").Grow(1).MinWidth(0)
+		elapsed := a.formatElapsedSince(agentTreeRunningStartedAt(s))
+		ui.Column().Key("inspector-tree-active").Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				widget.SpinnerColored(widget.StatusColor(k, widget.StatusRunning)).Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
+				ui.Text(name).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.MaxLines(2), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 				if elapsed != "" {
-					ui.Text(c, elapsed).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontFeatures("tnum").
-						TextColor(k.Secondary).SingleLine().Shrink(0)
+					ui.Text(elapsed).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
 				}
 			})
 			if action != "" {
-				ui.Text(c, locales.InspectorRecentAction(action)).FontSize(widget.SizeBodyXS).
-					TextColor(k.Secondary).SingleLine().Ellipsis("…").Padding(0, 0, 0, 20)
+				ui.Text(locales.InspectorRecentAction(action)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Padding(0, 0, 0, 20))
 			}
 			if tree.AlertCount > 0 {
-				ui.Text(c, locales.SwarmAlertCount(tree.AlertCount)).FontSize(widget.SizeBodyXS).
-					TextColor(widget.StatusTextColor(k, widget.StatusWarning)).Padding(0, 0, 0, 20)
+				ui.Text(locales.SwarmAlertCount(tree.AlertCount)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.StatusTextColor(k, widget.StatusWarning)), style.Padding(0, 0, 0, 20))
 			}
 		})
 		return
 	}
-	ui.Column(c.Key("inspector-tree-idle")).FillWidth().Gap(2).Children(func() {
-		ui.Text(c, cmp.Or(entry.PrimaryRootTitle, entry.Title)).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).
-			TextColor(k.Text).SingleLine().Ellipsis("…").FillWidth()
+	ui.Column().Key("inspector-tree-idle").Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
+		ui.Text(cmp.Or(entry.PrimaryRootTitle, entry.Title)).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Width(style.Fill))
 		if entry.EntrySummary != "" {
-			ui.Text(c, entry.EntrySummary).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).
-				SingleLine().Ellipsis("…").FillWidth()
+			ui.Text(entry.EntrySummary).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Width(style.Fill))
 		}
 	})
 }
 
-func (a *Page) inspectorTaskItem(c *ui.Context, p *chatPane, t tasks.Task) {
-	k := widget.Of(c)
+func (a *Page) inspectorTaskItem(p *chatPane, t tasks.Task) {
+	k := widget.Of()
 	title := taskTitle(t)
 	detail := tasks.SingleLine(t.Progress)
 	if detail == "" {
 		detail = taskKind(t)
 	}
-	elapsed := a.formatElapsedSince(c, t.StartedAt)
-	b := ui.ButtonBase(c.Key("inspector-task/"+t.ID)).Label(title).FillWidth().Padding(4, 6).Margin(-4, -6).
-		Cursor(ui.CursorPointer).FocusRingOffset(-2)
-	widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(c, b)
+	elapsed := a.formatElapsedSince(t.StartedAt)
+	b := ui.ButtonBase().Key("inspector-task/"+t.ID).Label(title).Style(style.Width(style.Fill), style.Padding(4, 6), style.Margin(-4, -6), style.Cursor(style.CursorPointer)).FocusRingOffset(-2)
+	widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(b)
 	b.Children(func() {
-		ui.Column(c).FillWidth().Gap(2).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				widget.SpinnerColored(c, widget.StatusColor(k, widget.StatusRunning)).Size(widget.SpinnerXS, widget.SpinnerXS)
-				ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).
-					TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				widget.SpinnerColored(widget.StatusColor(k, widget.StatusRunning)).Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
+				ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 				if elapsed != "" {
-					ui.Text(c, elapsed).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontFeatures("tnum").
-						TextColor(k.Secondary).SingleLine().Shrink(0)
+					ui.Text(elapsed).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
 				}
 			})
 			if detail != "" {
-				ui.Text(c, detail).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).
-					SingleLine().Ellipsis("…").Padding(0, 0, 0, 20)
+				ui.Text(detail).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Padding(0, 0, 0, 20))
 			}
 		})
 	})
-	b.OnClick(func() {
+	b.OnClick(viewstate.Action(func() {
 		if t.Kind == tasks.KindAgent && t.ToolUseID != "" {
 			a.openSubagent(p, t.ToolUseID)
 			return
 		}
 		a.openTask(p, t)
-	})
+	}))
 }
 
-func inspectorJumpRow(c *ui.Context, key, label string, onClick func()) {
-	k := widget.Of(c)
-	ui.Box(c).FillWidth().Height(1).Background(k.Divider)
-	b := ui.ButtonBase(c.Key(key)).Label(label).FillWidth().MinHeight(36).
-		Padding(6, 14).Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRingOffset(-2)
+func inspectorJumpRow(key, label string, onClick func()) {
+	k := widget.Of()
+	ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(k.Divider))
+	b := ui.ButtonBase().Key(key).Label(label).Style(style.Width(style.Fill), style.MinHeight(36), style.Padding(6, 14), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer)).FocusRingOffset(-2)
 	paintRowState(k, b)
 	b.Children(func() {
-		ui.Text(c, label).FontSize(widget.SizeBodyS).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary).Margin(0, -3, 0, 0).Shrink(0)
+		ui.Text(label).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+		ui.Icon(widget.IconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary), style.Margin(0, -3, 0, 0), style.NoShrink(true))
 	})
-	b.OnClick(onClick)
+	b.OnClick(viewstate.Action(onClick))
 }
 
-func (a *Page) formatElapsedSince(c *ui.Context, startedAt int64) string {
+func (a *Page) formatElapsedSince(startedAt int64) string {
+	c := ui.Current()
 	if startedAt <= 0 {
 		return ""
 	}
-	return tasks.FormatElapsedIn(c.Locale(), a.tickSince(c, startedAt))
+	return tasks.FormatElapsedIn(c.Locale(), a.tickSince(startedAt))
 }
 
-func (a *Page) tickSince(c *ui.Context, startedAt int64) int64 {
+func (a *Page) tickSince(startedAt int64) int64 {
+	c := ui.Current()
 	ms := max(a.now().UnixMilli()-startedAt, 0)
-	c.After(time.Second - time.Duration(ms%1000)*time.Millisecond)
+	ui.OnCleanup(c.After(time.Second-time.Duration(ms%1000)*time.Millisecond, viewstate.Refresh))
 	return ms
 }
 

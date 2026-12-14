@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/dzshzx/Zeta/hub/mathtex"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -72,7 +73,7 @@ type shapedGlyph struct {
 }
 
 // Draw 把公式画在 (x, y)（左上角）：1 em 是 size 个 DIP，没写 \color 的部分用 c0。在主线程上调用。
-func (l *List) Draw(p *ui.Painter, x, y, size float32, c0 ui.Color) {
+func (l *List) Draw(p *ui.Painter, x, y, size float32, c0 s.Color) {
 	registerFonts()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -100,7 +101,7 @@ func (l *List) Draw(p *ui.Painter, x, y, size float32, c0 ui.Color) {
 			p.Fill(ui.Rect{X: x + it.X*size, Y: y + it.Y*size, W: it.Width * size, H: it.Height * size}, c, 0)
 		case mathtex.Path:
 			path := l.paths[i]
-			p.Transform(ui.Translation(x+it.X*size, y+it.Y*size), 0, 0, func() {
+			p.Transform(ui.Translation(x+it.X*size, y+it.Y*size), func() {
 				if it.Fill {
 					p.FillPath(path, c)
 				} else {
@@ -111,11 +112,11 @@ func (l *List) Draw(p *ui.Painter, x, y, size float32, c0 ui.Color) {
 	}
 }
 
-func ink(it mathtex.Item, ink ui.Color) ui.Color {
+func ink(it mathtex.Item, ink s.Color) s.Color {
 	if it.DefaultInk {
 		return ink
 	}
-	return ui.RGBA(it.Color[0], it.Color[1], it.Color[2], float32(it.Color[3])/255)
+	return s.RGBA(it.Color[0], it.Color[1], it.Color[2], float32(it.Color[3])/255)
 }
 
 func (l *List) prepare(size float32) {

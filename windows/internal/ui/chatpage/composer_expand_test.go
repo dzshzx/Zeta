@@ -49,7 +49,7 @@ func TestExpandedEditorScrollAndEscape(t *testing.T) {
 	f.newChat(t)
 	f.longChat()
 	list, _ := f.tt.Find("对话内容")
-	f.tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, -2600)
+	f.tt.Scroll(list.Center(), 0, -2600)
 	f.tt.Advance(time.Second)
 	f.see(t, "回到底部")
 	f.click(t, "消息")
@@ -84,10 +84,10 @@ func TestExpandedEditorAttachmentsAndNarrowWidth(t *testing.T) {
 	f.tt.Key(ui.Cmd, ui.KeyU)
 	f.tt.Type("说明\n第二行")
 	f.click(t, locales.ComposerExpand())
-	for _, size := range [][2]int{{1200, 820}, {720, 480}, {960, 620}} {
-		f.tt.SetSize(size[0], size[1])
+	for _, size := range [][2]float32{{1200, 820}, {720, 480}, {960, 620}} {
+		f.tt.Resize(size[0], size[1])
 		f.tt.Frame()
-		draft, ok := f.tt.Access("消息")
+		draft, ok := f.tt.AccessNamed("消息")
 		send, ready := f.tt.AccessByRole(ui.RoleButton, "发送")
 		if !ok || !ready || draft.Bounds.H < 60 || draft.Bounds.Y+draft.Bounds.H > send.Bounds.Y+0.5 || send.Bounds.X+send.Bounds.W > float32(size[0]) || send.Bounds.Y+send.Bounds.H > float32(size[1]) {
 			t.Fatalf("窗口 %v 输入框 %v 发送按钮 %v", size, draft.Bounds, send.Bounds)
@@ -151,7 +151,7 @@ func TestExpandedEditEscapeKeepsChanges(t *testing.T) {
 func TestExpandedAsyncQuestionKeepsEnter(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	f.tt.SetSize(560, 360)
+	f.tt.Resize(560, 360)
 	f.tt.Frame()
 	f.tt.Type("还有\n一半")
 	f.click(t, locales.ComposerExpand())
@@ -180,7 +180,7 @@ func TestExpandedAsyncQuestionKeepsEnter(t *testing.T) {
 	if p.editorExpanded {
 		t.Fatal("展开问题卡后输入框仍占满窗口")
 	}
-	f.tt.SetSize(900, 700)
+	f.tt.Resize(900, 700)
 	f.tt.Frame()
 	f.click(t, locales.ComposerExpand())
 	f.push(`"prompts":[]`)

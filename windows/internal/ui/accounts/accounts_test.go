@@ -21,6 +21,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -137,14 +138,17 @@ func (h *fakeServe) called(call string) bool {
 	return slices.Contains(h.calls, call)
 }
 
+// 模拟主机、额度服务和窗口按同一时刻计算缓存是否新鲜及多久后重置。
+var fixtureTime = time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
+
 func snapshot() map[string]any {
-	reset := time.Now().Add(2*time.Hour - 30*time.Second).UTC()
+	reset := fixtureTime.Add(2*time.Hour - 30*time.Second)
 	return map[string]any{
 		"windows": []map[string]any{
 			{"kind": "weekly_all", "label": "每周 · 全部模型", "labelCode": "quotaWeeklyAll", "used": 0.86, "resetsAt": reset, "severity": "warning", "active": true},
 			{"kind": "weekly_scoped", "label": "每周 · Fable", "labelCode": "quotaWeeklyScoped", "scope": "Fable", "used": 0.40, "resetsAt": reset, "severity": "normal"},
 		},
-		"subscription": "max", "updatedAt": time.Now().UTC(),
+		"subscription": "max", "updatedAt": fixtureTime,
 	}
 }
 
@@ -179,9 +183,14 @@ func newFixture() *fixture {
 		posts: make(chan func(), 64),
 	}
 	loop := acct.Loop{Run: func(fn func()) { go fn() }, Post: func(fn func()) { f.posts <- fn }}
-	q := acct.NewQuota(coreapi.New(f.host), f.src, loop, nil)
+	q := acct.NewQuota(coreapi.New(f.host), f.src, loop, func() time.Time { return fixtureTime })
 	f.page = &Page{Accounts: acct.NewServiceFor("", coreapi.New(f.host), f.convs, q, loop), Quota: q, Harness: builtinDefault()}
 	return f
+}
+
+func (f *fixture) window(t testing.TB, width, height int) *ui.Tester {
+	t.Helper()
+	return tester.NewWith(t, f.page.View, width, height, ui.TesterOptions{Now: fixtureTime})
 }
 
 func (f *fixture) until(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
@@ -213,9 +222,9 @@ func hasAll(t *testing.T, tt *ui.Tester, texts ...string) {
 
 func TestPageShowsQuotaAndAccounts(t *testing.T) {
 	f := newFixture()
-	tt := tester.New(f.page.View, 560, 900)
+	tt := f.window(t, 560, 900)
 	f.until(t, tt, "读完", f.loaded)
-	hasAll(t, tt, "订阅额度", "每周 · 全部模型", "86%", "每周 · Fable", "40%", "2 小时后重置", "刚刚更新",
+	hasAll(t, tt, "订阅额度", "每周 · 全部模型", "已用 86%", "每周 · Fable", "已用 40%", "2 小时后重置", "刚刚更新",
 		"账号", "a@example.com", "claude · Org A · Max", "当前", "b@example.com", "claude-b · Pro", "切换", "移除")
 	if shows(tt, "正在读取") || shows(tt, "保存") {
 		t.Errorf("读完以后：%q", tt.Texts())
@@ -223,11 +232,13 @@ func TestPageShowsQuotaAndAccounts(t *testing.T) {
 	if f.src.asked.Load() != 1 {
 		t.Errorf("打开页面问了 %d 次额度", f.src.asked.Load())
 	}
+	tt.Advance(2 * time.Minute)
+	hasAll(t, tt, "2 分钟前更新", "1 小时 58 分钟后重置")
 }
 
 func TestSwitchAsksFirst(t *testing.T) {
 	f := newFixture()
-	tt := tester.New(f.page.View, 560, 900)
+	tt := f.window(t, 560, 900)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "切换")
 	hasAll(t, tt, "切换到 b@example.com？")
@@ -251,7 +262,7 @@ func TestSwitchAsksFirst(t *testing.T) {
 
 func TestRemoveAsksFirst(t *testing.T) {
 	f := newFixture()
-	tt := tester.New(f.page.View, 560, 900)
+	tt := f.window(t, 560, 900)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "移除")
 	hasAll(t, tt, "移除 b@example.com？")
@@ -262,7 +273,7 @@ func TestRemoveAsksFirst(t *testing.T) {
 func TestProblemIsShown(t *testing.T) {
 	f := newFixture()
 	f.convs.busy = true
-	tt := tester.New(f.page.View, 560, 900)
+	tt := f.window(t, 560, 900)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "切换")
 	click(t, tt, "切换")
@@ -273,7 +284,7 @@ func TestUnknownLoginCanBeSaved(t *testing.T) {
 	f := newFixture()
 	f.host.current = ""
 	f.host.unknown = &coreapi.Account{Email: "x@example.com", Subscription: "pro"}
-	tt := tester.New(f.page.View, 560, 900)
+	tt := f.window(t, 560, 900)
 	f.until(t, tt, "读完", f.loaded)
 	hasAll(t, tt, "x@example.com", "Pro · 未保存名称", "保存")
 	click(t, tt, "保存")
@@ -291,7 +302,7 @@ func shows(tt *ui.Tester, s string) bool { return slices.Contains(tt.Texts(), s)
 // 添加账号：点「添加」后主机把在用的号存档、给出授权网址；缺 # 的码不发，不完整的码退回、登录接着等，对的码登录成新号。
 func TestAddAccount(t *testing.T) {
 	f := newFixture()
-	tt := tester.New(f.page.View, 560, 1200)
+	tt := f.window(t, 560, 1200)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "添加")
 	f.until(t, tt, "拿到授权网址", func() bool { _, ok := f.page.Accounts.Login(); return ok && f.page.Accounts.Working() == "" })
@@ -301,7 +312,7 @@ func TestAddAccount(t *testing.T) {
 	}
 
 	f.page.code = "abc"
-	tt.Frame()
+	tester.Refresh(tt)
 	click(t, tt, "登录")
 	hasAll(t, tt, "授权码不完整")
 	if f.host.called("accounts.login_code") {
@@ -309,7 +320,7 @@ func TestAddAccount(t *testing.T) {
 	}
 
 	f.page.code = "half#"
-	tt.Frame()
+	tester.Refresh(tt)
 	click(t, tt, "登录")
 	f.until(t, tt, "退回", func() bool {
 		l, _ := f.page.Accounts.Login()
@@ -320,7 +331,7 @@ func TestAddAccount(t *testing.T) {
 	}
 
 	f.page.code = "good#code"
-	tt.Frame()
+	tester.Refresh(tt)
 	click(t, tt, "登录")
 	f.until(t, tt, "登录成", func() bool {
 		st, _ := f.page.Accounts.State()
@@ -332,7 +343,7 @@ func TestAddAccount(t *testing.T) {
 
 func TestAddAccountCancel(t *testing.T) {
 	f := newFixture()
-	tt := tester.New(f.page.View, 560, 1200)
+	tt := f.window(t, 560, 1200)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "添加")
 	f.until(t, tt, "拿到授权网址", func() bool { _, ok := f.page.Accounts.Login(); return ok && f.page.Accounts.Working() == "" })
@@ -346,13 +357,13 @@ func TestAddAccountCancel(t *testing.T) {
 func TestLoginEnded(t *testing.T) {
 	f := newFixture()
 	f.host.ended, f.host.quota = true, true
-	tt := tester.New(f.page.View, 560, 1200)
+	tt := f.window(t, 560, 1200)
 	f.until(t, tt, "读完", func() bool {
 		_, ok := f.page.Accounts.State()
 		return ok && f.page.Quota.LoginEnded() && !f.page.Quota.Refreshing()
 	})
 	hasAll(t, tt, "订阅额度", "登录已失效", "claude · Org A · Max · 登录已失效", "重新登录", "claude-b · Pro")
-	for _, s := range []string{"当前", "刷新", "86%", "该登录方式没有订阅额度"} {
+	for _, s := range []string{"当前", "刷新", "已用 86%", "该登录方式没有订阅额度"} {
 		if shows(tt, s) {
 			t.Errorf("登录结束时不该有「%s」：%q", s, tt.Texts())
 		}
@@ -360,7 +371,7 @@ func TestLoginEnded(t *testing.T) {
 	if f.src.asked.Load() != 0 || f.host.called("quota.usage") {
 		t.Errorf("登录结束时问了额度：%d 次", f.src.asked.Load())
 	}
-	details := tester.New(func(c *ui.Context) { QuotaDetails(c, f.page.Quota) }, 360, 400)
+	details := tester.NewWith(t, func() { QuotaDetails(f.page.Quota) }, 360, 400, ui.TesterOptions{Now: fixtureTime})
 	details.Frame()
 	if !details.HasText("登录已失效") || details.HasText("刷新") {
 		t.Errorf("用量弹出框的额度：%q", details.Texts())
@@ -369,7 +380,7 @@ func TestLoginEnded(t *testing.T) {
 	click(t, tt, "重新登录")
 	f.until(t, tt, "拿到授权网址", func() bool { _, ok := f.page.Accounts.Login(); return ok && f.page.Accounts.Working() == "" })
 	f.page.code = "good#code"
-	tt.Frame()
+	tester.Refresh(tt)
 	click(t, tt, "登录")
 	f.until(t, tt, "登回来", func() bool {
 		st, _ := f.page.Accounts.State()
@@ -377,17 +388,17 @@ func TestLoginEnded(t *testing.T) {
 		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude" &&
 			!st.Current.LoginEnded && f.loaded()
 	})
-	hasAll(t, tt, "当前", "86%", "刷新")
+	hasAll(t, tt, "当前", "已用 86%", "刷新")
 	if shows(tt, "登录已失效") || shows(tt, "重新登录") {
 		t.Errorf("登回来以后：%q", tt.Texts())
 	}
 }
 
 func TestUsageBarZeroHasNoFill(t *testing.T) {
-	fill := ui.RGB(0x25, 0x63, 0xeb)
-	tt := tester.New(func(c *ui.Context) {
-		ui.Column(c).FillWidth().Padding(16, 16, 16, 16).Children(func() {
-			widget.ProgressBar(c, 0, fill, "零进度")
+	fill := style.RGB(0x25, 0x63, 0xeb)
+	tt := tester.New(t, func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(16, 16, 16, 16)).Children(func() {
+			widget.ProgressBar(0, fill, "零进度")
 		})
 	}, 240, 60)
 	tt.Frame()
@@ -414,12 +425,12 @@ func TestBlockerAndLogout(t *testing.T) {
 		logoutCalls++
 		done(logoutErr)
 	}
-	tt := tester.New(f.page.View, 560, 1200)
+	tt := f.window(t, 560, 1200)
 	f.until(t, tt, "读完", f.loaded)
 	hasAll(t, tt, "终端里正开着 claude", "退出登录")
 
 	// 只有行尾按钮可点：点行标题不弹确认框，点按钮才弹。
-	click(t, tt, "退出登录")
+	uitest.ClickRole(t, tt, ui.RoleText, "退出登录")
 	tt.Frame()
 	if f.page.askLogout {
 		t.Fatalf("点退出登录那一行的标题不应弹出确认框")
@@ -432,15 +443,13 @@ func TestBlockerAndLogout(t *testing.T) {
 	if !f.page.askLogout {
 		t.Fatalf("点击退出登录按钮后未弹出确认框")
 	}
-	f.page.runLogout()
-	tt.Frame()
+	tester.Update(tt, f.page.runLogout)
 	if logoutCalls != 1 || f.page.logoutProblem != "" {
 		t.Fatalf("退出登录结果不符：calls=%d problem=%q", logoutCalls, f.page.logoutProblem)
 	}
 
 	logoutErr = errors.New("退出失败")
-	f.page.runLogout()
-	tt.Frame()
+	tester.Update(tt, f.page.runLogout)
 	hasAll(t, tt, "退出失败")
 }
 

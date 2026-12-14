@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -75,7 +76,7 @@ func TestZoomWhileTyping(t *testing.T) {
 func TestZoomInSettings(t *testing.T) {
 	f := newFixture(t)
 	f.app.open(pageSettings)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "界面缩放", "100%", "Ctrl++", "放大界面", "Ctrl+-", "Ctrl+0")
 	f.click(t, "100%")
 	f.clickMenuItem(t, "150%")

@@ -29,8 +29,6 @@ type background struct {
 	tray *mygo.Tray
 	// quitting：正在退出（托盘的退出、更新前的退出、关机注销都先经 mygo 的 OnBeforeQuit），这时关窗口就是关。
 	quitting bool
-	// onVisible 通知界面层窗口显隐变化，用来同步暂停或恢复循环指示动画。
-	onVisible func(bool)
 }
 
 // start 起托盘图标，并在退出开始时记下（之后关窗口不再拦）。在 mygo 就绪后、主线程上调。
@@ -60,9 +58,6 @@ func (b *background) menu() *mygo.Menu {
 func (b *background) hideOnClose() bool { return b.tray != nil && !b.quitting }
 
 func (b *background) show() {
-	if b.onVisible != nil {
-		b.onVisible(true)
-	}
 	if !b.win.IsVisible() {
 		b.win.Show()
 	}
@@ -70,7 +65,6 @@ func (b *background) show() {
 		b.win.Restore()
 	}
 	b.win.Focus()
-	b.win.Update(func() {})
 }
 
 // trayOptions 是托盘图标的样子。ID 两个版本都是 zeta：Windows 按 exe 的路径和这个号记用户把图标放在任务栏上还是收起来，

@@ -9,8 +9,18 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func linkCenter(t testing.TB, tt *ui.Tester, label string) ui.Point {
+	t.Helper()
+	link, ok := tt.AccessByRole(ui.RoleLink, label)
+	if !ok {
+		t.Fatalf("未找到链接 %q：%v", label, tt.AccessAll())
+	}
+	return link.Bounds.Center()
+}
 
 // 点击回答里的 file:// 链接直接复制去掉锚点的文件路径到剪贴板，不交给外部浏览器；普通网址照常走 OpenLink。
 func TestFileLinkCopiesPath(t *testing.T) {
@@ -22,10 +32,10 @@ func TestFileLinkCopiesPath(t *testing.T) {
 		ID:   "a1",
 		Text: "查看 [main.go](file:///home/u/proj/main.go#L10-L20) 与 [官网](https://example.com/doc)。",
 	}})
-	tt := newTester(ch, 700, 500, false)
+	tt := newTester(t, ch, 700, 500, false)
 	tt.SetClipboard("")
 
-	uitest.Click(t, tt, "main.go")
+	tt.ClickAt(linkCenter(t, tt, "main.go"))
 	if got := tt.Clipboard(); got != "/home/u/proj/main.go" {
 		t.Fatalf("点击 file:// 链接后剪贴板 = %q, want %q", got, "/home/u/proj/main.go")
 	}
@@ -33,7 +43,7 @@ func TestFileLinkCopiesPath(t *testing.T) {
 		t.Fatalf("file:// 链接不该走 OpenLink：%v", opened)
 	}
 
-	uitest.Click(t, tt, "官网")
+	tt.ClickAt(linkCenter(t, tt, "官网"))
 	if len(opened) != 1 || opened[0] != "https://example.com/doc" {
 		t.Fatalf("普通链接 OpenLink = %v", opened)
 	}
@@ -47,15 +57,15 @@ func TestUnsafeLinksBlockedWithoutOpenLink(t *testing.T) {
 		ID:   "a2",
 		Text: "危险 [脚本](javascript:alert(1)) 与 [本页](#sec) 与 [本地](file:///tmp/demo.txt)。",
 	}})
-	tt := newTester(ch, 700, 500, false)
+	tt := newTester(t, ch, 700, 500, false)
 	tt.SetClipboard("")
 
-	uitest.Click(t, tt, "脚本")
-	uitest.Click(t, tt, "本页")
+	tt.ClickAt(linkCenter(t, tt, "脚本"))
+	tt.ClickAt(linkCenter(t, tt, "本页"))
 	if got := tt.Clipboard(); got != "" {
 		t.Fatalf("非 file:// 链接不该写剪贴板：%q", got)
 	}
-	uitest.Click(t, tt, "本地")
+	tt.ClickAt(linkCenter(t, tt, "本地"))
 	if got := tt.Clipboard(); got != "/tmp/demo.txt" {
 		t.Fatalf("file:// 链接剪贴板 = %q, want /tmp/demo.txt", got)
 	}
@@ -98,7 +108,7 @@ func TestStepAndDiffCopyFilePath(t *testing.T) {
 			},
 		},
 	}})
-	tt := newTester(ch, 700, 600, false)
+	tt := newTester(t, ch, 700, 600, false)
 	tt.SetClipboard("")
 
 	uitest.Click(t, tt, "读取 app.go")
@@ -136,10 +146,10 @@ func TestConversationLinkAndThoughtRenderedText(t *testing.T) {
 			RenderedText: "详情见 [目标对话](conversation://" + targetID + ")",
 		},
 	})
-	tt := newTester(ch, 700, 500, false)
+	tt := newTester(t, ch, 700, 500, false)
 
-	uitest.Click(t, tt, "原会话")
-	uitest.Click(t, tt, "目标对话")
+	tt.ClickAt(linkCenter(t, tt, "原会话"))
+	tt.ClickAt(linkCenter(t, tt, "目标对话"))
 	if len(openedLinks) != 0 {
 		t.Fatalf("conversation:// 不应走 OpenLink：%v", openedLinks)
 	}
@@ -160,7 +170,7 @@ func TestMarkdownLinkContextMenu(t *testing.T) {
 		ID:   "a-menu",
 		Text: "查看 [月报文档](" + docURL + ")、[邮件](" + mailURL + ")、[会话](conversation://" + targetID + ")、[源码](file:///home/u/proj/main.go#L10) 与 [脚本](javascript:alert(1))。",
 	}})
-	tt := newTester(ch, 800, 500, false)
+	tt := newTester(t, ch, 800, 500, false)
 	tt.Frame()
 
 	for _, tc := range []struct {
@@ -174,13 +184,11 @@ func TestMarkdownLinkContextMenu(t *testing.T) {
 		{"源码", locales.ChatCopyFilePath(), "/home/u/proj/main.go"},
 	} {
 		tt.SetClipboard("")
-		if err := tt.RightClick(tc.label); err != nil {
-			t.Fatalf("右键 %s 失败：%v", tc.label, err)
-		}
-		if got := tt.Menu(); !slices.Contains(got, tc.menuItem) {
+		tt.RightClickAt(linkCenter(t, tt, tc.label))
+		if got := uitest.MenuItems(tt); !slices.Contains(got, tc.menuItem) {
 			t.Fatalf("右键 %s 菜单 = %q，缺少 %q", tc.label, got, tc.menuItem)
 		}
-		if err := tt.ChooseMenuItem(tc.menuItem); err != nil {
+		if err := uitest.ChooseMenuItem(tt, tc.menuItem); err != nil {
 			t.Fatalf("选择 %s 的 %q 失败：%v", tc.label, tc.menuItem, err)
 		}
 		if got := tt.Clipboard(); got != tc.want {
@@ -188,10 +196,8 @@ func TestMarkdownLinkContextMenu(t *testing.T) {
 		}
 	}
 
-	if err := tt.RightClick("脚本"); err != nil {
-		t.Fatalf("右键危险链接失败：%v", err)
-	}
-	if got := tt.Menu(); slices.Contains(got, locales.ChatCopyLink()) || slices.Contains(got, locales.ChatCopyFilePath()) {
+	tt.RightClickAt(linkCenter(t, tt, "脚本"))
+	if got := uitest.MenuItems(tt); slices.Contains(got, locales.ChatCopyLink()) || slices.Contains(got, locales.ChatCopyFilePath()) {
 		t.Fatalf("危险协议链接不应提供复制项：%q", got)
 	}
 	tt.CloseMenu()
@@ -200,19 +206,18 @@ func TestMarkdownLinkContextMenu(t *testing.T) {
 func TestDocumentLinkContextMenu(t *testing.T) {
 	const url = "https://example.com/report"
 	doc := NewDocument()
-	tt := tester.New(func(c *ui.Context) {
+	tt := tester.New(t, func() {
+		c := ui.Current()
 		c.SetTheme(widget.Theme(c.Theme().Dark))
-		ui.Column(c).Fill().Children(func() {
-			doc.View(c, "文档链接：[工作月报]("+url+")")
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			doc.View("文档链接：[工作月报](" + url + ")")
 		})
 	}, 600, 300)
 	tt.Frame()
 	tt.SetClipboard("")
 
-	if err := tt.RightClick("工作月报"); err != nil {
-		t.Fatalf("右键文档链接失败：%v", err)
-	}
-	if err := tt.ChooseMenuItem(locales.ChatCopyLink()); err != nil {
+	tt.RightClickAt(linkCenter(t, tt, "工作月报"))
+	if err := uitest.ChooseMenuItem(tt, locales.ChatCopyLink()); err != nil {
 		t.Fatalf("选择复制链接失败：%v", err)
 	}
 	if got := tt.Clipboard(); got != url {
@@ -225,7 +230,7 @@ func TestSentAttachmentCopiesOriginalPath(t *testing.T) {
 	const path = "/workspace/reports/" + name
 	ch := New()
 	ch.SetItems([]items.Item{{Kind: items.User, ID: "user", Files: []string{"@" + path, "@/workspace/docs/"}}})
-	tt := newTester(ch, 760, 580, false)
+	tt := newTester(t, ch, 760, 580, false)
 	tt.Frame()
 	uitest.Menu(t, tt, name, "复制路径")
 	if got := tt.Clipboard(); got != path {
@@ -243,7 +248,7 @@ func TestSentFileNameKeepsSuffix(t *testing.T) {
 		name := "交付记录与各环境构建产物核对清单-候选发布版本-" + version + ".xlsx"
 		ch := New()
 		ch.SetItems([]items.Item{{Kind: items.User, ID: "user", Files: []string{"/tmp/" + name}}})
-		tt := newTester(ch, 320, 180, false)
+		tt := newTester(t, ch, 320, 180, false)
 		tt.Frame()
 		return tt.Image().Pix
 	}
