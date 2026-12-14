@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/egoist/mygo/ui"
 )
@@ -513,4 +515,41 @@ func TestSidebarFoldFiltersSelectionAndRevealsResult(t *testing.T) {
 		t.Fatalf("从搜索打开置顶会话后未展开所在组，当前 %q，分组 %v，可见 %v", id, f.app.layout.folded, ids)
 	}
 	f.see(t, "修登录页", "查索引")
+}
+
+func TestSearchPanelOpeningSessionSkipsOldQuery(t *testing.T) {
+	f := newChatFixture(t)
+	var old atomic.Int32
+	f.devices.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if c.Str("query") == "上一次" {
+			old.Add(1)
+		}
+		return json.RawMessage(`{"scanned":1,"total":1,"matched":0,"complete":true}`), nil
+	})
+	f.app.query = "上一次"
+	f.tt.Frame()
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type("登录")
+	f.tt.Frame()
+	f.tt.Key(0, ui.KeyEnter)
+	f.tt.Frame()
+	if f.opened() != "s1" || old.Load() != 1 || f.hub.Searching() {
+		t.Fatalf("打开 %q，原词查询了 %d 次，当前词 %q", f.opened(), old.Load(), f.hub.Query())
+	}
+}
+
+func TestSearchRecentKeepsStableFirstFive(t *testing.T) {
+	g := hub.Groups{
+		Pinned: []hostlink.Session{{ID: "旧", Updated: 1}, {ID: "先置顶", Updated: 6}},
+		Chats:  []hostlink.Session{{ID: "平时", Updated: 6}, {ID: "后来", Updated: 7}, {ID: "甲", Updated: 5}, {ID: "乙", Updated: 5}, {ID: "丙", Updated: 5}, {ID: "最新", Updated: 10}},
+	}
+	full, short := recentSessions(g, false), recentSessions(g, true)
+	if len(full) != 8 || len(short) != 5 || g.Pinned[0].ID != "旧" {
+		t.Fatalf("没有保留完整记录和原顺序，完整 %d，短列表 %d", len(full), len(short))
+	}
+	for i, want := range []string{"最新", "后来", "先置顶", "平时", "甲"} {
+		if short[i].ID != want || full[i].ID != want {
+			t.Fatalf("第 %d 项短列表 %q，完整列表 %q，想要 %q", i, short[i].ID, full[i].ID, want)
+		}
+	}
 }

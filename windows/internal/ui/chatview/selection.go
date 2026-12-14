@@ -20,8 +20,12 @@ type selectionAction struct {
 // 坐标相对回答保存，滚动时随原文移动，不改变行高，也不跟着指针跑。
 func (ch *Chat) selectionAction(c *ui.Context, md ui.Element) {
 	s := ui.Local(md, selectionKey{}, func() selectionAction { return selectionAction{} })
+	if md.Selecting() {
+		*s = selectionAction{}
+		return
+	}
 	parts := md.SelectedTexts()
-	if md.Selecting() || len(parts) == 0 {
+	if len(parts) == 0 {
 		*s = selectionAction{}
 		return
 	}
@@ -75,8 +79,20 @@ func selectedAnswer(parts []ui.SelectedText) string {
 		if text.Len() > 0 {
 			text.WriteByte('\n')
 		}
-		runes := []rune(part.Text)
-		text.WriteString(string(runes[part.Start:part.End]))
+		start := runeOffset(part.Text, part.Start)
+		end := start + runeOffset(part.Text[start:], part.End-part.Start)
+		text.WriteString(part.Text[start:end])
 	}
 	return strings.Trim(text.String(), "\r\n")
+}
+
+// 选区以码位计，找到边界即可复制，短选区不必展开整段文本。
+func runeOffset(text string, n int) int {
+	for i := range text {
+		if n == 0 {
+			return i
+		}
+		n--
+	}
+	return len(text)
 }

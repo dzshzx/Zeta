@@ -22,11 +22,7 @@ func (a *App) sidebar(c *ui.Context) {
 	hosts := a.hub.HostCount() > 0
 	// 先同步搜索词与归档清空状态，再锁存本帧多选态与可见列表，避免同帧内状态变化导致顶栏/列表/底栏撕裂。
 	a.layout.searchActive = false
-	if a.layout.panel == nil && a.query != a.hub.Query() {
-		a.layout.searchCursor = ""
-		a.hub.SetQuery(a.query)
-		a.clearSelection()
-	}
+	a.syncSidebarQuery()
 	if a.ops.archived && !a.hub.Searching() && len(a.hub.Archived(a.now(), a.currentSession())) == 0 {
 		a.ops.archived = false
 		a.clearSelection()

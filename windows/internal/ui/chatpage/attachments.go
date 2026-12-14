@@ -50,20 +50,30 @@ func fileStatus(f *comp.QueuedFile) string {
 	}
 }
 
-func fileTooltip(f *comp.QueuedFile) string {
-	label := fileLabel(f)
-	if f.Failed != "" {
-		label += "\n" + f.Failed
-	}
-	return label
+type attachmentText struct {
+	label, detail, tip string
 }
 
-func fileLabel(f *comp.QueuedFile) string {
-	name := attach.Label(f.Name, f.Size)
-	if status := fileStatus(f); status != "" {
-		return status + " · " + name
+// 文件名已在卡片首行，副标题只放状态和大小。读屏和悬停提示使用完整说明。
+func fileText(f *comp.QueuedFile) attachmentText {
+	status := fileStatus(f)
+	label := f.Name
+	if status != "" {
+		label = status + " · " + label
 	}
-	return name
+	if f.Size >= attach.NoteBytes {
+		size := attach.FormatBytes(f.Size)
+		label += " · " + size
+		if status != "" {
+			status += " · "
+		}
+		status += size
+	}
+	tip := label
+	if f.Failed != "" {
+		tip += "\n" + f.Failed
+	}
+	return attachmentText{label: label, detail: status, tip: tip}
 }
 
 func (a *Page) composerRunner() comp.Runner {
@@ -267,20 +277,13 @@ func attachedFile(c *ui.Context, f *comp.QueuedFile, remove func()) {
 	if !f.Folder {
 		icon = chatview.FileIcon(f.Name)
 	}
-	status := fileStatus(f)
-	if f.Size >= attach.NoteBytes {
-		if status != "" {
-			status += " · "
-		}
-		status += attach.FormatBytes(f.Size)
-	}
+	text := fileText(f)
 	chip := widget.Surface{Shape: widget.ShapeBlock, Fill: k.Tint}.Paint(ui.Row(c)).Height(36).MaxWidth(240).Padding(0, 4, 0, 10).
 		Gap(6).AlignItems(ui.Center).Clip()
-	if status != "" {
+	if text.detail != "" {
 		chip.Height(48)
 	}
-	label := fileLabel(f)
-	widget.Tooltip(c, chip, fileTooltip(f), 10)
+	widget.Tooltip(c, chip, text.tip, 10)
 	chip.Children(func() {
 		ink, detail := k.PrimaryText, k.Secondary
 		if f.Failed != "" {
@@ -288,12 +291,12 @@ func attachedFile(c *ui.Context, f *comp.QueuedFile, remove func()) {
 		}
 		ui.Icon(c, icon).Size(16, 16).TextColor(ink).Shrink(0)
 		ui.Column(c).MinWidth(0).Shrink(1).Children(func() {
-			ui.Text(c, f.Name).Label(label).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().TruncateMiddle().MinWidth(0)
-			if status != "" {
-				ui.Text(c, status).FontSize(widget.SizeBodyXS).TextColor(detail).SingleLine()
+			ui.Text(c, f.Name).Label(text.label).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().TruncateMiddle().MinWidth(0)
+			if text.detail != "" {
+				ui.Text(c, text.detail).FontSize(widget.SizeBodyXS).TextColor(detail).SingleLine()
 			}
 		})
-		widget.FlatButtonTip(c, widget.IconClose, locales.CommonRemove(), widget.FlatSM, widget.FlatIconSM, 16).Description(label).KeepFocus().OnClick(remove)
+		widget.FlatButtonTip(c, widget.IconClose, locales.CommonRemove(), widget.FlatSM, widget.FlatIconSM, 16).Description(text.label).KeepFocus().OnClick(remove)
 	})
 }
 
@@ -309,7 +312,8 @@ func attachedPicture(c *ui.Context, f *comp.QueuedFile, view, remove func()) {
 	case f.Uploading() || f.Encoding:
 		overlay = func() { widget.Spinner(c).Size(widget.SpinnerMD, widget.SpinnerMD) }
 	}
-	thumbTile(c, draftThumb(f.Shrunk), fileLabel(f), fileTooltip(f), overlay, view, remove)
+	text := fileText(f)
+	thumbTile(c, draftThumb(f.Shrunk), text.label, text.tip, overlay, view, remove)
 }
 
 func thumbTile(c *ui.Context, thumb *ui.Bitmap, label, tooltip string, overlay func(), view, remove func()) {

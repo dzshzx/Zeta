@@ -391,3 +391,11 @@ func TestDraftClipboardLiteralMarkdown(t *testing.T) {
 		t.Fatalf("普通文本被重新解释为 Markdown %q", p.draft)
 	}
 }
+
+func TestDraftClipboardSkipsBuildingFoldedTable(t *testing.T) {
+	plain := strings.Repeat("编号\t正文\n", 1000)
+	table := `<table><tr><td>编号</td><td>正文</td></tr></table>`
+	if rich, image := readDraftHTML(table, plain); image || rich.Len() != 0 {
+		t.Fatalf("长表格应直接交给折叠逻辑，段落数 %d，图片 %t", rich.ParagraphCount(), image)
+	}
+}

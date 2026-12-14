@@ -16,10 +16,7 @@ const emptyTitleSize = 28
 
 // 空白对话的标题、输入框和常用操作一起居中。窄窗和错误状态仍把目录放在顶栏，给输入和提示留足空间。
 func (a *Page) centerComposer(c *ui.Context, p *chatPane) bool {
-	if !emptyChat(p) || p.src.Conv == nil || p.src.CwdProblem != nil || a.hub.Off(p.src.Backend) || loadingHistory(p) {
-		return false
-	}
-	if len(p.state.Prompts) > 0 || p.state.Blocked || p.failed != nil {
+	if !emptyChat(p) || loadingHistory(p) || p.failed != nil {
 		return false
 	}
 	_, height := c.Size()

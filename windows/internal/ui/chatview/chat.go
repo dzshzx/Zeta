@@ -228,6 +228,7 @@ func (ch *Chat) SetItems(list []items.Item) {
 	clear(ch.changes)
 	clear(ch.details)
 	clear(ch.marks)
+	clear(ch.turns.titles)
 }
 
 // Splice 把从下标 at 起的 remove 项换成 add（serve 推来的增量）。越界时返回错误、不改列表：本地和推送对不上了，
@@ -277,6 +278,7 @@ func (ch *Chat) PatchSteps(at int, sp items.StepPatch) error {
 
 func (ch *Chat) forget(it items.Item) {
 	delete(ch.marks, it.ID)
+	delete(ch.turns.titles, it.ID)
 	for _, s := range it.Steps {
 		ch.forgetStep(s)
 	}

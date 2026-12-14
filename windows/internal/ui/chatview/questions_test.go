@@ -105,3 +105,32 @@ func TestQuestionRailExcludesPeerAndHiddenRows(t *testing.T) {
 		t.Fatalf("转发消息或编辑中藏起的轮次进入提纲 %v", ch.questions())
 	}
 }
+
+func TestQuestionTitleUpdatesWithHistory(t *testing.T) {
+	ch := New()
+	ch.SetItems([]items.Item{{Kind: items.User, ID: "q", Text: "第一段\n  后半段"}})
+	if got := ch.questionTitle(0); got != "第一段 后半段" {
+		t.Fatal(got)
+	}
+	if err := ch.Splice(0, 1, []items.Item{{Kind: items.User, ID: "q", Text: "替换后的提问"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ch.questionTitle(0); got != "替换后的提问" {
+		t.Fatal(got)
+	}
+	ch.SetItems([]items.Item{{Kind: items.User, ID: "q", Files: []string{"图.png"}}})
+	if got := ch.questionTitle(0); got != "图.png" {
+		t.Fatal(got)
+	}
+}
+
+func TestSelectedAnswerUnicodeOffsets(t *testing.T) {
+	parts := []ui.SelectedText{
+		{Text: "ab中文🙂cd", Start: 2, End: 5},
+		{Text: "省略", Start: 1, End: 1},
+		{Text: "戊👩‍💻", Start: 1, End: 4},
+	}
+	if got := selectedAnswer(parts); got != "中文🙂\n👩‍💻" {
+		t.Fatalf("选区字符偏移有误 %q", got)
+	}
+}

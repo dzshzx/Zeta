@@ -84,12 +84,15 @@ func copyDraft(all richtext.Text, start, end int) transfer.Data {
 	if hasFold {
 		return transfer.TextData(draftText(t, true))
 	}
-	plain := t.String()
-	markup := t.HTML()
-	if table {
+	var plain, markup string
+	switch {
+	case table:
+		plain = t.String()
 		markup = tableHTML(plain)
-	} else if !code {
-		plain = draftText(t, true)
+	case code:
+		plain, markup = t.String(), t.HTML()
+	default:
+		plain, markup = draftText(t, true), t.HTML()
 	}
 	return transfer.New(transfer.NewItem(transfer.Bytes(transfer.Text, []byte(plain)), transfer.Bytes(transfer.HTML, []byte(markup))))
 }

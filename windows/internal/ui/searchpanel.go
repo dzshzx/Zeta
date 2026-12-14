@@ -56,12 +56,19 @@ func (a *App) focusSearch() {
 	l.panel.focus = true
 }
 
-func (a *App) cancelPanel(p *searchPanel) {
+func (a *App) leaveSearchPanel(p *searchPanel) bool {
 	if a.layout.panel != p {
-		return
+		return false
 	}
 	a.layout.panel = nil
 	a.query = p.previous
+	return true
+}
+
+func (a *App) cancelPanel(p *searchPanel) {
+	if !a.leaveSearchPanel(p) {
+		return
+	}
 	a.hub.SetQuery(a.query)
 	if a.layout.searchOpen {
 		a.layout.searchFocus = true
@@ -85,23 +92,23 @@ func (a *App) keepResults(p *searchPanel) {
 }
 
 func (a *App) runResult(p *searchPanel, e searchEntry) {
-	if a.layout.panel != p {
+	if !a.leaveSearchPanel(p) {
 		return
 	}
-	a.layout.panel = nil
-	a.query = p.previous
-	a.hub.SetQuery(a.query)
 	if e.session != nil {
 		a.openSession(*e.session)
 		return
 	}
+	a.hub.SetQuery(a.query)
 	e.action.run()
 }
 
+func (a *App) newChatAction() searchAction {
+	return searchAction{locales.CommonNewChat(), "Ctrl+N", "Ctrl+Shift+O", widget.IconNewChat, a.newChat}
+}
+
 func (a *App) searchActions() []searchAction {
-	actions := []searchAction{
-		{locales.CommonNewChat(), "Ctrl+N", "Ctrl+Shift+O", widget.IconNewChat, a.newChat},
-	}
+	actions := []searchAction{a.newChatAction()}
 	if chatOpen(a.chat) && !a.chat.SubpageOpen() {
 		show := func(run func()) func() { return func() { a.open(pageHome); a.leaveNarrowSidebar(); run() } }
 		actions = append(actions,
@@ -118,12 +125,25 @@ func (a *App) searchActions() []searchAction {
 		searchAction{locales.CommonSettings(), "Ctrl+,", "", widget.IconSettings, func() { a.open(pageSettings) }})
 }
 
-func (a *App) recentSessions(all bool) []hostlink.Session {
-	g := a.hub.Groups(a.now(), a.currentSession())
-	ss := slices.Concat(g.Pinned, g.Chats)
-	slices.SortStableFunc(ss, func(x, y hostlink.Session) int { return cmp.Compare(y.Updated, x.Updated) })
-	if all && len(ss) > 5 {
-		return ss[:5]
+// 空搜索的「全部」只取最近五条。时间相同时沿用置顶和普通分组中的顺序。
+func recentSessions(g hub.Groups, short bool) []hostlink.Session {
+	if !short {
+		ss := slices.Concat(g.Pinned, g.Chats)
+		slices.SortStableFunc(ss, func(x, y hostlink.Session) int { return cmp.Compare(y.Updated, x.Updated) })
+		return ss
+	}
+	const limit = 5
+	ss := make([]hostlink.Session, 0, limit)
+	for _, group := range [][]hostlink.Session{g.Pinned, g.Chats} {
+		for i := range group {
+			at := len(ss)
+			for at > 0 && ss[at-1].Updated < group[i].Updated {
+				at--
+			}
+			if at < limit {
+				ss = slices.Insert(ss[:min(len(ss), limit-1)], at, group[i])
+			}
+		}
 	}
 	return ss
 }
@@ -131,12 +151,17 @@ func (a *App) recentSessions(all bool) []hostlink.Session {
 func (a *App) panelEntries(p *searchPanel) []searchEntry {
 	needle := strings.ToLower(strings.TrimSpace(p.query))
 	var entries []searchEntry
+	recent := p.scope == searchAll && needle == ""
+	if recent {
+		action := a.newChatAction()
+		entries = append(entries, searchEntry{key: "action:" + action.title, action: action})
+	}
 	if p.scope != searchActions {
 		section := locales.SearchChats()
 		var results []hostlink.Session
 		if needle == "" {
 			section = locales.SearchRecent()
-			results = a.recentSessions(p.scope == searchAll)
+			results = recentSessions(a.hub.Groups(a.now(), a.currentSession()), recent)
 		} else {
 			results = a.hub.Results(a.currentSession(), a.now())
 		}
@@ -145,17 +170,13 @@ func (a *App) panelEntries(p *searchPanel) []searchEntry {
 			section = ""
 		}
 	}
-	if p.scope != searchChats {
+	if p.scope != searchChats && !recent {
 		section := locales.SearchActions()
 		for _, act := range a.searchActions() {
-			if !strings.Contains(strings.ToLower(act.title+" "+act.hint+" "+act.keywords), needle) {
+			if needle != "" && !strings.Contains(strings.ToLower(act.title+" "+act.hint+" "+act.keywords), needle) {
 				continue
 			}
 			row := searchEntry{key: "action:" + act.title, section: section, action: act}
-			if p.scope == searchAll && needle == "" {
-				row.section = ""
-				return slices.Insert(entries, 0, row)
-			}
 			entries = append(entries, row)
 			section = ""
 		}

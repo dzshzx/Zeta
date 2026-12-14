@@ -15,6 +15,7 @@ import (
 // 两个列表各自虚拟化，不因消息很多而压缩点击目标或丢掉中间的轮次。
 type turnNavigation struct {
 	rows   []int
+	titles map[string]string // 仅缓存已展示过的文字标题，附件名和缺省提示取当前值。
 	active string
 	rail   ui.ListState
 	dialog *outline
@@ -23,6 +24,7 @@ type turnNavigation struct {
 type outline struct {
 	focus  bool
 	cursor string
+	index  int
 	list   ui.ListState
 }
 
@@ -49,6 +51,9 @@ func (ch *Chat) currentQuestion(rows []int) int {
 // 很长的粘贴内容只取开头，避免滚动时反复排版整份日志。
 func (ch *Chat) questionTitle(row int) string {
 	it := ch.items[row]
+	if title, ok := ch.turns.titles[it.ID]; ok {
+		return title
+	}
 	text := strings.TrimSpace(it.Text)
 	if text == "" {
 		if len(it.Files) > 0 {
@@ -63,7 +68,12 @@ func (ch *Chat) questionTitle(row int) string {
 		}
 		text = text[:end] + "…"
 	}
-	return strings.Join(strings.Fields(text), " ")
+	title := strings.Join(strings.Fields(text), " ")
+	if ch.turns.titles == nil {
+		ch.turns.titles = make(map[string]string)
+	}
+	ch.turns.titles[it.ID] = title
+	return title
 }
 
 // QuestionRail 在正文右边的留白里显示问题位置。以列表的实际尺寸判断，
@@ -115,7 +125,7 @@ func (ch *Chat) OpenOutline() {
 		return
 	}
 	i := ch.currentQuestion(rows)
-	d := &outline{focus: true, cursor: ch.items[rows[i]].ID}
+	d := &outline{focus: true, cursor: ch.items[rows[i]].ID, index: i}
 	d.list.ScrollTo(i, ui.Center)
 	ch.turns.dialog = d
 }
@@ -131,14 +141,20 @@ func (ch *Chat) QuestionDialog(c *ui.Context) {
 		ch.turns.dialog = nil
 		return
 	}
-	at := slices.IndexFunc(rows, func(row int) bool { return ch.items[row].ID == d.cursor })
+	at := d.index
+	if at >= len(rows) || ch.items[rows[at]].ID != d.cursor {
+		at = slices.IndexFunc(rows, func(row int) bool { return ch.items[row].ID == d.cursor })
+		if at >= 0 {
+			d.index = at
+		}
+	}
 	if at < 0 {
 		at = ch.currentQuestion(rows)
 	}
 	jump := func(i int) { ch.turns.dialog = nil; ch.ScrollToRow(rows[i]) }
 	step := func(delta int) {
 		i := (at + delta + len(rows)) % len(rows)
-		d.cursor = ch.items[rows[i]].ID
+		d.cursor, d.index = ch.items[rows[i]].ID, i
 		d.list.ScrollIntoView(i)
 	}
 	open := true
