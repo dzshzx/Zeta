@@ -63,20 +63,30 @@ func (a *App) sessionMenu(c *ui.Context, m *ui.Menu, s hostlink.Session) {
 	if a.ops.selecting() {
 		a.selectAllItem(m) // 多选着（哪怕只选了一个）时最上面是全选
 	}
+	// 这些全窗快捷键只作用于当前会话。右键别的行时仍可点击菜单，但不提示会操作另一行的键。
+	current := a.showing(s)
+	picked := func(label string, active bool, mods ui.Modifiers, key ui.Key) bool {
+		it := m.Item(label)
+		if active {
+			it.Shortcut(mods, key)
+		}
+		return it.Chosen()
+	}
 	pin := locales.SessionPin()
 	if a.hub.Pinned(s) {
 		pin = locales.SessionUnpin()
 	}
-	if m.Item(pin).Shortcut(ui.Ctrl|ui.Alt, ui.KeyP).Chosen() {
+	if picked(pin, current, ui.Ctrl|ui.Alt, ui.KeyP) {
 		a.togglePin(s)
 	}
-	if m.Item(locales.SessionRename()).Shortcut(ui.Ctrl|ui.Alt, ui.KeyR).Chosen() {
+	if picked(locales.SessionRename(), current, ui.Ctrl|ui.Alt, ui.KeyR) {
 		a.rename(s)
 	}
 	if m.Item(locales.SessionExport()).Chosen() {
 		a.export([]hostlink.Session{s})
 	}
-	if link := a.hub.RowLink(s); link != "" && m.Item(locales.SessionCopyLink()).Shortcut(ui.Ctrl|ui.Alt, ui.KeyL).Chosen() {
+	canCopyLink := current && a.chatVisible() && !a.hub.Off(s.Backend)
+	if link := a.hub.RowLink(s); link != "" && picked(locales.SessionCopyLink(), canCopyLink, ui.Ctrl|ui.Alt, ui.KeyL) {
 		c.Services().WriteClipboard(link)
 		c.Toast(locales.CommonCopied())
 	}
@@ -87,7 +97,7 @@ func (a *App) sessionMenu(c *ui.Context, m *ui.Menu, s hostlink.Session) {
 	if s.Archived {
 		archive = locales.SessionUnarchive()
 	}
-	if m.Item(archive).Shortcut(ui.Ctrl|ui.Shift, ui.KeyA).Chosen() {
+	if picked(archive, current, ui.Ctrl|ui.Shift, ui.KeyA) {
 		a.archive(s)
 	}
 	if !s.Ended && m.Item(locales.SessionEnd()).Chosen() {
