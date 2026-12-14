@@ -639,6 +639,46 @@ func TestRankWriteWaitsForBatchConfirmation(t *testing.T) {
 	}
 }
 
+func TestRankQueueIsBoundToOriginalHost(t *testing.T) {
+	for _, remove := range []bool{false, true} {
+		t.Run(fmt.Sprintf("remove=%t", remove), func(t *testing.T) {
+			h, d, id := manualHub(t, []float64{100, 70, 10})
+			post := h.post
+			var pending []func()
+			h.post = func(f func()) { pending = append(pending, f) }
+			if !h.Move(find(h, "s2"), sessionPtr(id, "s0"), false, true, nil) || !h.Move(find(h, "s2"), sessionPtr(id, "s0"), false, false, nil) {
+				t.Fatal("连续拖动未生效")
+			}
+			if len(pending) != 1 {
+				t.Fatalf("排队时有 %d 组回执", len(pending))
+			}
+			h.post = post
+			if got := orders(t, d); got["s2"] != 85 {
+				t.Fatalf("首个请求未发送 %v", got)
+			}
+			if remove {
+				if err := h.RemoveHost(id); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				x, _ := h.Host(id)
+				x.Target = "other"
+				if err := h.UpdateHost(x); err != nil {
+					t.Fatal(err)
+				}
+				d.Push(id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "s2", Rank: 9}}})
+			}
+			pending[0]()
+			if got := orders(t, d); len(got) != 0 || len(h.pendingRanks) != 0 {
+				t.Fatalf("旧目标的排队写入没有作废 %v", got)
+			}
+			if !remove && find(h, "s2").Rank != 9 {
+				t.Fatal("旧排序回执覆盖了新主机的位置")
+			}
+		})
+	}
+}
+
 func TestFailedCrossGroupMoveKeepsEarlierRank(t *testing.T) {
 	h, d, id := manualHub(t, []float64{100, 70, 10, 120}, "s3")
 	var bg []func()

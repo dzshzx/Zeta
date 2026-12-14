@@ -402,10 +402,20 @@ func watchNeedsRebuild(w io.Closer, hasProblem bool) bool {
 	return hasProblem
 }
 
+// 连接目标已换或已删除。旧目标的回执和排队中的位置写入都不再适用。
+func (h *Hub) forgetTarget(id string) {
+	delete(h.coreSettings, id)
+	for key := range h.pendingRanks {
+		if strings.HasPrefix(key, id+"/") {
+			delete(h.pendingRanks, key)
+		}
+	}
+}
+
 func (h *Hub) clearLocal() {
 	had := h.local != nil
 	h.local = nil
-	delete(h.coreSettings, settings.Local)
+	h.forgetTarget(settings.Local)
 	if h.localEnv != nil {
 		h.localEnv.SetLocal(nil)
 	}
@@ -441,7 +451,7 @@ func (h *Hub) applyLocalConfig(cfg hostlink.DebianConfig) {
 	h.revs.Problem++
 	h.revs.Side++
 	if changedConn {
-		delete(h.coreSettings, settings.Local)
+		h.forgetTarget(settings.Local)
 		h.DropDebianConversations()
 		h.snapshotCache().DeleteBackend(settings.Local)
 	}
@@ -1054,7 +1064,7 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 	h.revs.Devices++
 	if hostConnChanged(old, x) {
 		if old.Target != x.Target || old.Via != x.Via {
-			delete(h.coreSettings, x.ID)
+			h.forgetTarget(x.ID)
 		}
 		h.unwatch(x.ID)
 		h.closeConn(x.ID)
@@ -1117,7 +1127,7 @@ func (h *Hub) RemoveHost(id string) error {
 	if h.onHostRemoved != nil {
 		h.onHostRemoved(id)
 	}
-	delete(h.coreSettings, id)
+	h.forgetTarget(id)
 	h.unwatch(id)
 	h.ForgetModels(id)
 	h.Refresh()
