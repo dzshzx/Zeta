@@ -90,6 +90,16 @@ echo "排队 $((held - start)) 秒，拿到测试版"
 rm -f "$OUT/emu-start.log"
 
 t0_device=''
+heads_up_before=''
+restore_heads_up() {
+  [[ -n $heads_up_before && $heads_up_before != 0 ]] || return 0
+  if [[ $heads_up_before == null ]]; then
+    adb shell settings delete global heads_up_notifications_enabled >/dev/null || return 1
+  else
+    adb shell settings put global heads_up_notifications_enabled "$heads_up_before" || return 1
+  fi
+  [[ $(adb shell settings get global heads_up_notifications_enabled | tr -d '\r') == "$heads_up_before" ]]
+}
 cleanup() {
   local rc=$?
   set +e
@@ -113,6 +123,10 @@ cleanup() {
   # 测试进程半路没了时 ZetaRule 来不及收尾：vd stop 照设备上记下的原值改回设置、撤下假 Claude、force-stop 测试版
   "$ZETA_ROOT/tools/vd" stop >/dev/null
   adb shell "am force-stop $TEST_PKG" >/dev/null 2>&1 || true
+  if ! restore_heads_up; then
+    echo "未能恢复模拟器横幅通知，原值 $heads_up_before" >&2
+    ((rc != 0)) || rc=1
+  fi
   "$ZETA_ROOT/tools/phone-lock" --release
   "$ZETA_ROOT/tools/emu" release --pid $$
   local used=$((SECONDS - held))
@@ -151,6 +165,14 @@ if [[ -n $upgrade_apk ]]; then
   fi
   upgrade_args=(-e upgradeFromApk "$from_apk" -e upgradeFrom "$(basename "$upgrade_apk" .apk)")
 fi
+# 横幅收起时可能拦截测试点击，持锁期间暂时关闭。即使仪器进程崩溃也由 cleanup 恢复。
+heads_up=$(adb shell settings get global heads_up_notifications_enabled | tr -d '\r')
+[[ $heads_up =~ ^(null|[01])$ ]] || { echo "读不到模拟器横幅通知设置" >&2; exit 1; }
+heads_up_before=$heads_up
+if [[ $heads_up_before != 0 ]]; then
+  adb shell settings put global heads_up_notifications_enabled 0
+fi
+
 # run_round <第几遍>：跑一遍 am instrument，一行一行转述它的原始输出（-r）：每个测试开始、结束各一行，结束时记下用时；
 # 返回 0 是这一遍全过。只跑一遍时原始输出是 instrument.txt、现场直接在产物目录里；连跑几遍时是 instrument-<遍>.txt、现场在 <遍>/ 下
 run_round() {
