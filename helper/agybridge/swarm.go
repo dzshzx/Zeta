@@ -126,6 +126,7 @@ func (b *bridge) onOutOfTurnIdle(ts *turnStream, gen int) {
 	if ts.hasRunningTool() || b.hasCoordinatorPendingPrompt() {
 		return
 	}
+	ts.timing.lockAtLastToken()
 	b.finishOutOfTurnLocked("end_turn")
 }
 

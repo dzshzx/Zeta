@@ -43,16 +43,39 @@ type trackedTool struct {
 }
 
 type codexStepTimer struct {
-	clock        usage.StepClock
-	pendingTTFT  usage.StepTiming
-	lastTotalOut int64
+	clock             usage.StepClock
+	pendingTTFT       usage.StepTiming
+	unsettledDecodeMs int64
 }
 
-func (st *codexStepTimer) markRequestStart(now int64) { st.clock.SetRequestStart(now) }
-func (st *codexStepTimer) clearRequestStart()         { st.clock.ClearRequestStart() }
-func (st *codexStepTimer) lockStreamEnd(now int64)    { st.clock.LockEnd(now) }
+func (st *codexStepTimer) markRequestStart(now int64) {
+	if now <= 0 {
+		return
+	}
+	st.stashActiveDecode(now)
+	st.clock.SetRequestStart(now)
+}
+
+func (st *codexStepTimer) clearRequestStart()      { st.clock.ClearRequestStart() }
+func (st *codexStepTimer) lockStreamEnd(now int64) { st.clock.LockEnd(now) }
+
+func (st *codexStepTimer) stashActiveDecode(now int64) {
+	if !st.clock.Active() {
+		return
+	}
+	if d := st.clock.DecodeMs(now); d > 0 {
+		st.unsettledDecodeMs += d
+	}
+	st.clock.ResetStream()
+}
 
 func (st *codexStepTimer) recordToken(now int64) {
+	if now <= 0 {
+		return
+	}
+	if st.clock.Active() && st.clock.Ended() {
+		st.stashActiveDecode(now)
+	}
 	if ttft := st.clock.RecordToken(now); !ttft.Empty() {
 		st.pendingTTFT = st.pendingTTFT.Add(ttft)
 	}
@@ -60,11 +83,13 @@ func (st *codexStepTimer) recordToken(now int64) {
 
 func (st *codexStepTimer) settleStep(now, outputTokens int64) *usage.StepTiming {
 	out := st.pendingTTFT
-	if decMs := st.clock.DecodeMs(now); decMs > 0 && outputTokens > 0 {
+	st.pendingTTFT = usage.StepTiming{}
+	st.stashActiveDecode(now)
+	decMs := st.unsettledDecodeMs
+	st.unsettledDecodeMs = 0
+	if decMs > 0 && outputTokens > 0 {
 		out = out.Add(usage.NewDecodeStep(decMs, outputTokens))
 	}
-	st.pendingTTFT = usage.StepTiming{}
-	st.clock.ResetStream()
 	if out.Empty() {
 		return nil
 	}
@@ -371,6 +396,7 @@ func (b *bridge) onItemStarted(raw json.RawMessage) {
 			b.onUserMessageStarted(ts)
 		}
 	case "contextCompaction":
+		ts.timing.lockStreamEnd(b.Now().UnixMilli())
 		ts.timing.clearRequestStart()
 		b.Emit(map[string]any{"type": "system", "subtype": "status", "status": "compacting", "session_id": b.SessionID()})
 	default:
@@ -427,6 +453,7 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 		if !ts.streamedItems[it.ID] && it.Text != "" {
 			ts.WriteDelta("text", it.Text)
 		}
+		ts.timing.lockStreamEnd(b.Now().UnixMilli())
 		ts.CloseOpenBlock()
 	case "reasoning":
 		if !ts.streamedItems[it.ID] && it.Text != "" {
@@ -641,16 +668,23 @@ func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 	t.usage.TurnID, t.usage.Window = id, b.windowSize
 	t.usage.Last, t.usage.Total = p.TokenUsage.Last.tokens(), p.TokenUsage.Total.tokens()
 	t.usage.Timing = nil
-	if ts := b.curStream; ts != nil {
-		var stepOut int64
-		if last := p.TokenUsage.Last; last != nil {
-			stepOut = last.OutputTokens
-		} else if total := p.TokenUsage.Total; total != nil && total.OutputTokens > ts.timing.lastTotalOut {
-			stepOut = total.OutputTokens - ts.timing.lastTotalOut
+	var hasNewOutput bool
+	var stepOut int64
+	if total := p.TokenUsage.Total; total != nil {
+		if total.OutputTokens > b.lastTotalOut {
+			stepOut = total.OutputTokens - b.lastTotalOut
+			b.lastTotalOut = total.OutputTokens
+			hasNewOutput = true
 		}
-		if total := p.TokenUsage.Total; total != nil && total.OutputTokens > ts.timing.lastTotalOut {
-			ts.timing.lastTotalOut = total.OutputTokens
-		}
+	} else if last := p.TokenUsage.Last; last != nil && last.OutputTokens > 0 {
+		stepOut = last.OutputTokens
+		b.lastTotalOut += stepOut
+		hasNewOutput = true
+	}
+	if hasNewOutput && p.TokenUsage.Last != nil && p.TokenUsage.Last.OutputTokens > 0 {
+		stepOut = p.TokenUsage.Last.OutputTokens
+	}
+	if ts := b.curStream; ts != nil && hasNewOutput {
 		t.usage.Timing = ts.timing.settleStep(b.Now().UnixMilli(), stepOut)
 	}
 	b.Emit(bridgekit.StreamEvent(map[string]any{

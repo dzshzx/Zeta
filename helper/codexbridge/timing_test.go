@@ -52,11 +52,29 @@ func TestCodexBridgeStepTimingExcludesToolsAndCompaction(t *testing.T) {
 	now = now.Add(4 * time.Second)
 	b.onItemCompleted(json.RawMessage(`{"item":{"type":"commandExecution","id":"c2","command":"pwd","status":"completed","aggregatedOutput":"/tmp"}}`))
 
-	// 第 2 步：t+1300ms 吐首字（TTFT 1300ms），t+2300ms 结束（1000ms 输出 120 tokens -> 120 tok/s）
+	// 第 2 步：t+1300ms 吐首字（TTFT 1300ms），期间收到重复的上一步 tokenUsage 不得清空第 2 步待报 TTFT，t+2300ms 结算（1000ms 输出 120 tokens）
 	now = now.Add(1300 * time.Millisecond)
 	b.onTextDelta(json.RawMessage(`{"itemId":"a1","delta":"结果如下"}`), "text")
+	b.onTokenUsageUpdated(json.RawMessage(`{"turnId":"turn-1","tokenUsage":{"modelContextWindow":200000,"last":{"inputTokens":1000,"outputTokens":80},"total":{"inputTokens":1000,"outputTokens":80}}}`))
 	now = now.Add(1000 * time.Millisecond)
 	b.onTokenUsageUpdated(json.RawMessage(`{"turnId":"turn-1","tokenUsage":{"modelContextWindow":200000,"last":{"inputTokens":1500,"outputTokens":120},"total":{"inputTokens":2500,"outputTokens":200}}}`))
+
+	// 第 2 轮仅带 Total（Last == nil）时，应扣减跨轮累计 b.lastTotalOut（200），而非重复计入前序轮次
+	t2 := &turnState{
+		sid:    "thr-1",
+		turnID: "turn-2",
+		start:  now,
+		usage:  usage.CodexUsage{TurnID: "turn-2", Model: "gpt-5.4"},
+	}
+	b.activeTurn = t2
+	ts2 := b.newTurnStream()
+	t2.stream = ts2
+	b.curStream = ts2
+	ts2.timing.markRequestStart(now.UnixMilli())
+	now = now.Add(1000 * time.Millisecond)
+	b.onTextDelta(json.RawMessage(`{"itemId":"a2","delta":"第二轮"}`), "text")
+	now = now.Add(1000 * time.Millisecond)
+	b.onTokenUsageUpdated(json.RawMessage(`{"turnId":"turn-2","tokenUsage":{"modelContextWindow":200000,"total":{"inputTokens":3000,"outputTokens":300}}}`))
 
 	tracker := usage.New()
 	tracker.SetExternalTiming(true)
@@ -64,14 +82,17 @@ func TestCodexBridgeStepTimingExcludesToolsAndCompaction(t *testing.T) {
 		tracker.Observe(line)
 	}
 	snap := tracker.Snapshot(nil)
-	if len(snap.Turns) != 1 {
-		t.Fatalf("turns = %d, want 1", len(snap.Turns))
+	if len(snap.Turns) != 2 {
+		t.Fatalf("turns = %d, want 2", len(snap.Turns))
 	}
-	// TTFT: (700 + 1300) / 2 = 1000ms
+	// 第 1 轮 TTFT: (700 + 1300) / 2 = 1000ms，第 2 轮 TTFT: 1000ms -> 总均值 1000ms
 	if snap.AvgTTFTMs == nil || *snap.AvgTTFTMs != 1000 {
 		t.Fatalf("AvgTTFTMs = %v, want 1000", snap.AvgTTFTMs)
 	}
-	// tok/s: (80 + 120) / (1.0s + 1.0s) = 100 tok/s
+	// 第 2 轮仅计增量 100 tokens / 1.0s = 100 tok/s；两轮总计 (80 + 120 + 100) / (1.0 + 1.0 + 1.0) = 100 tok/s
+	if t2tps := snap.Turns[1].TokensPerSecond(); t2tps == nil || math.Abs(*t2tps-100) > 0.01 {
+		t.Fatalf("turn 2 TokensPerSecond = %v, want 100", t2tps)
+	}
 	if snap.TokensPerSecond == nil || math.Abs(*snap.TokensPerSecond-100) > 0.01 {
 		t.Fatalf("TokensPerSecond = %v, want 100", snap.TokensPerSecond)
 	}
