@@ -200,6 +200,8 @@ func equalPtr[T comparable](a, b *T) bool {
 
 // Snapshot 是一个账号的订阅额度。
 type Snapshot struct {
+	// AccountKey 是当前账号的匿名标识，供账号列表与额度读数核对归属。
+	AccountKey string `json:"accountKey,omitempty"`
 	// ResetCredits 是 Codex 返回的可用重置卡数，未提供时为 nil。ResetKey 只对这次读取的账号和额度有效。
 	ResetCredits *int     `json:"resetCredits,omitempty"`
 	ResetKey     string   `json:"resetKey,omitempty"`

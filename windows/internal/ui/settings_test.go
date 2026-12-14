@@ -82,7 +82,7 @@ func (f *settingsFixture) answer(c hubtest.Call) (json.RawMessage, error) {
 		case "system.cli":
 			return json.RawMessage(`{"version":"0.177.3"}`), nil
 		case "accounts.list":
-			return json.RawMessage(`{"current":{"name":"codex","email":"user@example.com","plan":"ChatGPT Pro 200","current":true},"accounts":[{"name":"codex","email":"user@example.com","plan":"ChatGPT Pro 200","current":true}]}`), nil
+			return json.RawMessage(`{"current":{"name":"codex","accountKey":"a","email":"user@example.com","plan":"ChatGPT Pro 200","current":true},"accounts":[{"name":"codex","accountKey":"a","email":"user@example.com","plan":"ChatGPT Pro 200","current":true}]}`), nil
 		case "quota.consumeResetCredit":
 			if c.Str("key") != "first" || f.consumed {
 				return nil, errors.New("过期确认")
@@ -92,9 +92,9 @@ func (f *settingsFixture) answer(c hubtest.Call) (json.RawMessage, error) {
 		case "quota.get", "quota.usage":
 			at := time.Now().UTC()
 			if f.consumed {
-				return json.RawMessage(`{"fresh":true,"snapshot":{"updatedAt":"` + at.Format(time.RFC3339Nano) + `","resetCredits":1,"resetKey":"next","windows":[{"kind":"session","label":"5 小时","used":0}]}}`), nil
+				return json.RawMessage(`{"fresh":true,"snapshot":{"updatedAt":"` + at.Format(time.RFC3339Nano) + `","accountKey":"a","resetCredits":1,"resetKey":"next","windows":[{"kind":"session","label":"5 小时","used":0}]}}`), nil
 			}
-			return json.RawMessage(`{"fresh":true,"snapshot":{"resetCredits":2,"resetKey":"first","subscription":"codex","plan":"ChatGPT Pro 200","updatedAt":"` + at.Format(time.RFC3339) + `","windows":[{"kind":"session","label":"5 小时","labelCode":"quotaSession","used":1,"severity":"critical","resetsAt":"` + at.Add(2*time.Hour).Format(time.RFC3339) + `"},{"kind":"weekly_all","label":"每周 · 全部模型","labelCode":"quotaWeeklyAll","used":0.73,"resetsAt":"` + at.Add(72*time.Hour).Format(time.RFC3339) + `"}]}}`), nil
+			return json.RawMessage(`{"fresh":true,"snapshot":{"accountKey":"a","resetCredits":2,"resetKey":"first","subscription":"codex","plan":"ChatGPT Pro 200","updatedAt":"` + at.Format(time.RFC3339) + `","windows":[{"kind":"session","label":"5 小时","labelCode":"quotaSession","used":1,"severity":"critical","resetsAt":"` + at.Add(2*time.Hour).Format(time.RFC3339) + `"},{"kind":"weekly_all","label":"每周 · 全部模型","labelCode":"quotaWeeklyAll","used":0.73,"resetsAt":"` + at.Add(72*time.Hour).Format(time.RFC3339) + `"}]}}`), nil
 		}
 	}
 	switch {

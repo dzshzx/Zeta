@@ -299,15 +299,17 @@ func TestMobileResetCredit(t *testing.T) {
 				return json.RawMessage(`{}`), nil
 			}
 			switch req.Method {
+			case "accounts.list":
+				return json.RawMessage(`{"current":{"name":"codex","accountKey":"a","current":true}}`), nil
 			case "quota.get":
-				return json.RawMessage(`{"snapshot":{"resetCredits":2,"resetKey":"confirm","windows":[{"kind":"session","used":1}],"updatedAt":"2099-01-01T00:00:00Z"}}`), nil
+				return json.RawMessage(`{"snapshot":{"accountKey":"a","resetCredits":2,"resetKey":"confirm","windows":[{"kind":"session","used":1}],"updatedAt":"2099-01-01T00:00:00Z"}}`), nil
 			case "quota.consumeResetCredit":
 				if req.Str("key") != "confirm" {
 					return nil, errors.New("确认键丢失")
 				}
 				return json.RawMessage(`"reset"`), nil
 			case "quota.usage":
-				return json.RawMessage(`{"fresh":true,"snapshot":{"resetCredits":1,"resetKey":"next","windows":[{"kind":"session","used":0}],"updatedAt":"2099-01-02T00:00:00Z"}}`), nil
+				return json.RawMessage(`{"fresh":true,"snapshot":{"accountKey":"a","resetCredits":1,"resetKey":"next","windows":[{"kind":"session","used":0}],"updatedAt":"2099-01-02T00:00:00Z"}}`), nil
 			}
 			return json.RawMessage(`{}`), nil
 		})
@@ -315,7 +317,10 @@ func TestMobileResetCredit(t *testing.T) {
 	id := addBareDevice(t, c)
 	target := map[string]string{"id": id, "harness": "codex"}
 	call[map[string]bool](t, c, "accounts.open", target)
-	until(t, c, changed, func() bool { return c.hub.Remote(id).QuotaFor("codex").ResetCredit() != nil })
+	until(t, c, changed, func() bool {
+		v := c.hub.Remote(id).QuotaFor("codex").ResetCredit()
+		return v != nil && v.Key != ""
+	})
 	v := call[Accounts](t, c, "accounts", target)
 	if v.Quota == nil || v.Quota.ResetCredit == nil || v.Quota.ResetCredit.Key != "confirm" {
 		t.Fatalf("卡数不可用：%+v", v.Quota)

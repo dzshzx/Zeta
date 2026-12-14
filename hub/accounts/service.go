@@ -39,6 +39,7 @@ type Service struct {
 	working       func() string
 	problem       error
 	reads         int
+	readGen       uint64
 }
 
 // NewServiceFor 返回一台主机上工具 harness（空串是默认工具）的账号状态，core 是对这种工具发请求的（coreapi.Client.WithHarness）；
@@ -49,13 +50,16 @@ func NewServiceFor(harness string, core *coreapi.Client, convs Conversations, qu
 	s := &Service{core: core, convs: convs, quota: quota, loop: loop, requireHash: requireHash}
 	if quota != nil {
 		quota.onLogin = s.loginSaved
+		quota.refreshAccounts = s.Refresh
 	}
 	return s
 }
 
 func (s *Service) setState(st coreapi.AccountList) {
+	s.readGen++
 	s.state = &st
 	if s.quota != nil {
+		s.quota.account = st.Current
 		name := ""
 		if r := st.CurrentRelay(); r != nil {
 			name = r.Name
@@ -100,12 +104,17 @@ func (s *Service) DismissProblem() { s.problem = nil }
 // Refresh 重读一遍账号；答回来之前 Reading 为真。
 func (s *Service) Refresh() {
 	s.reads++
+	s.readGen++
+	gen := s.readGen
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
 		st, err := s.core.ListAccounts(ctx)
 		s.loop.Post(func() {
 			s.reads--
+			if gen != s.readGen {
+				return
+			}
 			switch {
 			case err == nil:
 				s.setState(st)

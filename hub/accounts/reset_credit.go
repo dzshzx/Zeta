@@ -25,9 +25,10 @@ func (q *Quota) ResetCredit() *ResetCreditView {
 	v := &ResetCreditView{}
 	if s.ResetCredits != nil {
 		v.Label = locales.ResetCreditCount(*s.ResetCredits)
-		if *s.ResetCredits > 0 && s.ResetKey != "" && !q.Refreshing() && s.ResetKey != q.usedKey {
+		if *s.ResetCredits > 0 && s.ResetKey != "" && !q.Refreshing() && s.ResetKey != q.usedKey &&
+			q.account != nil && s.AccountKey != "" && s.AccountKey == q.account.AccountKey && q.account.Title() != "" {
 			v.Key, v.Action = s.ResetKey, locales.ResetCreditUse()
-			v.Title, v.Confirm = locales.ResetCreditTitle(), locales.ResetCreditConfirm()
+			v.Title, v.Confirm = locales.ResetCreditTitle(), locales.ResetCreditConfirm(q.account.Title())
 		}
 	}
 	switch {

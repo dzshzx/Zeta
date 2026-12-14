@@ -36,16 +36,18 @@ type Quota struct {
 	relay      string
 	loginEnded bool
 
-	snapshot     *coreapi.QuotaSnapshot
-	refreshing   bool
-	resetting    bool
-	resetOutcome string
-	usedKey      string
-	gen          uint64
-	err          error
-	stale        bool
-	lastAsked    time.Time
-	onLogin      func(coreapi.SavedLogin)
+	snapshot        *coreapi.QuotaSnapshot
+	refreshing      bool
+	resetting       bool
+	resetOutcome    string
+	usedKey         string
+	gen             uint64
+	err             error
+	stale           bool
+	lastAsked       time.Time
+	onLogin         func(coreapi.SavedLogin)
+	account         *coreapi.Account
+	refreshAccounts func()
 }
 
 // NewQuota 返回一台主机的额度。source 为 nil 时只读主机上存着的数；now 为 nil 时用 time.Now。
@@ -165,11 +167,11 @@ func (q *Quota) received(reqGen uint64, reqAt time.Time, r fetched) {
 		return
 	}
 	if r.Snapshot != nil {
-		if q.snapshot == nil || !r.Snapshot.UpdatedAt.Before(q.snapshot.UpdatedAt) {
-			q.snapshot = r.Snapshot
+		if q.snapshot == nil || r.Snapshot.AccountKey != q.snapshot.AccountKey || !r.Snapshot.UpdatedAt.Before(q.snapshot.UpdatedAt) {
+			q.setSnapshot(r.Snapshot)
 		}
 	} else if r.Fresh {
-		q.snapshot = nil
+		q.setSnapshot(nil)
 	}
 	q.err, q.stale = nil, !r.Fresh && r.Snapshot != nil
 }
@@ -205,13 +207,26 @@ func (q *Quota) ApplyState(st coreapi.QuotaState) {
 		q.refreshing = false
 		return
 	}
-	q.snapshot = st.Snapshot
-	if st.Snapshot == nil {
+	q.setSnapshot(st.Snapshot)
+	q.err, q.stale = nil, false
+}
+
+// 另一端可以直接推来新账号的非空缓存。换号时旧请求、旧确认和结果都不能沿用。
+func (q *Quota) setSnapshot(next *coreapi.QuotaSnapshot) {
+	changed := next != nil && q.snapshot != nil && q.snapshot.AccountKey != next.AccountKey
+	if changed {
+		q.lastAsked = time.Time{}
+	}
+	if next == nil || changed {
 		q.resetOutcome, q.usedKey, q.resetting = "", "", false
 		q.gen++
 		q.refreshing = false
 	}
-	q.err, q.stale = nil, false
+	q.snapshot = next
+	if next != nil && next.AccountKey != "" && (q.account == nil || next.AccountKey != q.account.AccountKey) &&
+		(q.account != nil || next.ResetCredits != nil) && q.refreshAccounts != nil {
+		q.refreshAccounts()
+	}
 }
 
 var errTimedOut = locales.Err(locales.AccountsQuotaTimedOut)

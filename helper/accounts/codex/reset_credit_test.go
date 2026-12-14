@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 )
 
@@ -34,6 +35,10 @@ func TestResetCreditSnapshot(t *testing.T) {
 	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"account_id":"account-a"}}`)
 	q := NewQuotaStore(home)
 	stamp := q.LoginStamp()
+	list, err := NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil).List(t.Context())
+	if err != nil || list.Current == nil || list.Current.AccountKey != stamp {
+		t.Fatal("账号列表与额度没有使用同一个账号标识")
+	}
 	save := func(summary string) string {
 		t.Helper()
 		raw, _, _, err := FormatUsageAndMetaFromRaw(stamp, nil, json.RawMessage(`{
@@ -47,6 +52,9 @@ func TestResetCreditSnapshot(t *testing.T) {
 			t.Fatalf("保存额度：%+v %v", s, err)
 		}
 		got := toCoreAPISnapshot(t, s)
+		if got.AccountKey != stamp || stamp == "" {
+			t.Fatal("额度读数没有绑定当前账号")
+		}
 		if summary == "null" {
 			if got.ResetCredits != nil {
 				t.Fatal("未返回卡数却显示了余额")
@@ -73,7 +81,7 @@ func TestResetCreditSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err := q.Get()
-	if err != nil || s == nil || !s.Blocked || s.ResetKey != key || *s.ResetCredits != 2 {
+	if err != nil || s == nil || !s.Blocked || s.AccountKey != stamp || s.ResetKey != key || *s.ResetCredits != 2 {
 		t.Fatalf("推送后丢失读数：%+v %v", s, err)
 	}
 	if out, err := q.WithResetCredit(key, func(account string) (string, error) {

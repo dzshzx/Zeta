@@ -33,6 +33,8 @@ const PlanUnknown = "planUnknown"
 
 // Account 是记下的一个账号：身份和套餐，没有令牌。
 type Account struct {
+	// AccountKey 是当前账号的匿名标识，供账号列表与额度读数核对归属。
+	AccountKey string `json:"accountKey,omitempty"`
 	// Name 是账号名（claude、claude-b…）；在用的登录还没记过、认不出是哪个号时为空。
 	Name         string `json:"name"`
 	Email        string `json:"email,omitempty"`
