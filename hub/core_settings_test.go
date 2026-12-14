@@ -158,6 +158,35 @@ func TestStaleMigrationCannotClearReplacementHostSettings(t *testing.T) {
 	}
 }
 
+func TestConcurrentReadCannotHideMigratedSettings(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, s := newHub(t, d)
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Store().SetStrings("remoteClaude", []string{x.ID + "/autoTitle=false"}); err != nil {
+		t.Fatal(err)
+	}
+	h.unwatch(x.ID)
+	delete(h.coreSettings, x.ID)
+	var queued []func()
+	post := h.post
+	h.post = func(f func()) { queued = append(queued, f) }
+	binding := h.BindCoreSettings(x.ID)
+	first, second := binding.BeginRead(), binding.BeginRead()
+	old := sessionproto.DefaultCoreSettings("")
+	first(old)
+	second(old)
+	h.post = post
+	for _, apply := range queued {
+		apply()
+	}
+	if got, ready := binding.Current(); !ready || got.AutoTitle || d.CoreSettings(x.ID).AutoTitle {
+		t.Fatalf("迁移被并发读取遮蔽，缓存 %+v", got)
+	}
+}
+
 func TestOverlappingSettingsReadsPreferLatestRequest(t *testing.T) {
 	h, _ := newHub(t, hubtest.NewDevices())
 	binding := h.BindCoreSettings(settings.Local)

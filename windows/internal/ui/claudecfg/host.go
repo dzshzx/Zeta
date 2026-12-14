@@ -183,6 +183,7 @@ func (h *Host) IdleRow(l *widget.List) {
 			}
 			minutes := points[i]
 			h.idleWorking = true
+			finishWrite := h.settings.BeginWrite()
 			h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
 				cs, err := h.core.SetSettings(ctx, sessionproto.CoreSettingsPatch{IdleMinutes: &minutes})
 				return func() {
@@ -191,8 +192,8 @@ func (h *Host) IdleRow(l *widget.List) {
 						h.notice = &notice{title: locales.ClaudecfgChangeFailed(), message: err.Error(), open: true}
 						return
 					}
-					if h.settings.Written(cs) {
-						h.idle = &cs.IdleMinutes
+					if current, ok := finishWrite(cs); ok {
+						h.idle = &current.IdleMinutes
 					}
 				}
 			})
