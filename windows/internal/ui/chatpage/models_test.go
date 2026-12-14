@@ -259,7 +259,7 @@ func TestComposerModelButtonFollowsReportedModels(t *testing.T) {
 
 func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 	// Gauge(level, 0) 不除零崩溃
-	if g := widget.Gauge(0, 0, false); g == nil {
+	if g := widget.Gauge(0, 0, 0); g == nil {
 		t.Fatal("Gauge(0, 0) should return valid SVG")
 	}
 
@@ -281,7 +281,7 @@ func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 	if len(spec.Levels) != 3 || spec.ActiveIndex != 3 {
 		t.Fatalf("3-level spec = %+v", spec)
 	}
-	if got := widget.Gauge(spec.ActiveIndex, len(spec.Levels), false); got != widget.Gauge(3, 3, false) || got == widget.Gauge(3, 6, false) {
+	if got := widget.Gauge(spec.ActiveIndex, len(spec.Levels), 0); got != widget.Gauge(3, 3, 0) || got == widget.Gauge(3, 6, 0) {
 		t.Fatalf("gauge icon should scale steps to len(spec.Levels)=3")
 	}
 
@@ -395,6 +395,12 @@ func TestComposerSpeedChoices(t *testing.T) {
 		t.Fatalf("切回标准：%v", got)
 	}
 
+	f.push(`"speed":"ultrafast","speed_inherited":true,` + model(`["priority"]`))
+	f.click(t, locales.ComposerEffortSpeed(label, "Fast"))
+	if got := checked(); !slices.Equal(got, []string{"中", "Fast"}) {
+		t.Fatalf("默认 Ultrafast 退档后勾着的：%v", got)
+	}
+	f.click(t, locales.ComposerEffortSpeed(label, "Fast"))
 	f.push(model(`[]`))
 	f.click(t, label)
 	f.notSee(t, "标准")

@@ -78,9 +78,9 @@ class EffortChipTest : ComposeUiTest() {
         )
 
         val plain = effortGauge(2, 4)
-        val bolt = effortGauge(2, 4, ultracode = true)
+        val bolt = effortGauge(2, 4, bolts = 1)
         assertTrue(plain !== bolt)
-        assertSame(bolt, effortGauge(2, 4, ultracode = true))
+        assertSame(bolt, effortGauge(2, 4, bolts = 1))
         assertEquals(
             plain.root.filterIsInstance<VectorPath>().size + 1,
             bolt.root.filterIsInstance<VectorPath>().size,

@@ -245,24 +245,24 @@ func ktJoin(s string) string {
 }
 
 func TestGaugeMatchesAndroid(t *testing.T) {
-	one := gaugeSVG(1, 1, false)
+	one := gaugeSVG(1, 1, 0)
 	for _, want := range []string{`M3.100 12.000A8.9 8.9 0 0 1 20.900 12.000" stroke-opacity="1.0"`, `M12 12L12.000 6.500`, `cx="12" cy="12" r="1.7"`} {
 		if !strings.Contains(one, want) {
 			t.Errorf("一格亮着的表盘没有 %q：%s", want, one)
 		}
 	}
-	if dim := gaugeSVG(0, 1, false); !strings.Contains(dim, `stroke-opacity="0.4"`) || !strings.Contains(dim, `L12.000 6.500`) {
+	if dim := gaugeSVG(0, 1, 0); !strings.Contains(dim, `stroke-opacity="0.4"`) || !strings.Contains(dim, `L12.000 6.500`) {
 		t.Errorf("不知道档位时格子应是暗的、指针朝上：%s", dim)
 	}
 	// 四格亮两格：每格 60°，指针指着第二格的正中 150+1.5×60=240°
-	two := gaugeSVG(2, 4, false)
+	two := gaugeSVG(2, 4, 0)
 	if n := strings.Count(two, `stroke-opacity="1.0"`); n != 2 || strings.Count(two, `stroke-opacity="0.4"`) != 2 {
 		t.Errorf("四格亮两格：亮 %d 格：%s", n, two)
 	}
 	if !strings.Contains(two, `L9.250 7.237`) {
 		t.Errorf("四格亮两格的指针没指着 240°：%s", two)
 	}
-	if Gauge(5, 4, false) != Gauge(4, 4, false) || Gauge(-1, 4, false) != Gauge(0, 4, false) {
+	if Gauge(5, 4, 0) != Gauge(4, 4, 0) || Gauge(-1, 4, 0) != Gauge(0, 4, 0) {
 		t.Error("档位超出格数时应按满格、负数按不知道画")
 	}
 }
@@ -278,15 +278,33 @@ func TestGaugeUltracodeBoltMatchesAndroid(t *testing.T) {
 		t.Fatal("ZetaIcons.kt 里没有 ULTRACODE_UNDER_GAUGE")
 	}
 	want := `<path d="` + string(m[1]) + `" stroke-width="1.5"/>`
-	on := gaugeSVG(2, 4, true)
+	on := gaugeSVG(2, 4, 1)
 	if i := strings.Index(on, want); i < 0 || i > strings.Index(on, `stroke-opacity`) {
 		t.Errorf("开着时应先画和手机版一样的闪电 %q：%s", want, on)
 	}
-	if strings.Contains(gaugeSVG(2, 4, false), want) {
+	if strings.Contains(gaugeSVG(2, 4, 0), want) {
 		t.Error("关着时不该画闪电")
 	}
-	bolt := Gauge(2, 4, true)
-	if bolt == Gauge(2, 4, false) || bolt != Gauge(2, 4, true) {
+	bolt := Gauge(2, 4, 1)
+	if bolt == Gauge(2, 4, 0) || bolt != Gauge(2, 4, 1) {
 		t.Error("表盘应按 Ultracode 开没开分开缓存")
+	}
+}
+
+func TestGaugeUltrafastBoltsMatchAndroid(t *testing.T) {
+	kt, err := os.ReadFile(zetaIconsKt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`ULTRAFAST_UNDER_GAUGE\s*=\s*"([^"]*)"`).FindSubmatch(kt)
+	if m == nil {
+		t.Fatal("ZetaIcons.kt 里没有 ULTRAFAST_UNDER_GAUGE")
+	}
+	path := string(m[1])
+	if strings.Count(path, "M") != 2 || !strings.Contains(gaugeSVG(2, 4, 2), `d="`+path+`" fill="currentColor" stroke="none"`) {
+		t.Fatal("Ultrafast 表盘应包含与 Android 一致的两道实心闪电")
+	}
+	if dual := Gauge(2, 4, 2); dual == Gauge(2, 4, 0) || dual == Gauge(2, 4, 1) || dual != Gauge(2, 4, 2) {
+		t.Fatal("双闪电表盘的缓存应与其他表盘分开")
 	}
 }

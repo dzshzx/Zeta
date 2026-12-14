@@ -210,8 +210,14 @@ func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 		label = locales.ComposerEffortSpeed(label, speed.ActiveName())
 	}
 	icon := effortModeIcon(spec.Active)
-	if icon == nil {
-		icon = widget.Gauge(spec.ActiveIndex, len(spec.Levels), ultracodeOn || speed.Faster())
+	if speed.Active == sessionproto.SpeedUltrafast {
+		icon = widget.Gauge(spec.ActiveIndex, len(spec.Levels), 2)
+	} else if icon == nil {
+		bolts := 0
+		if ultracodeOn || speed.Faster() {
+			bolts = 1
+		}
+		icon = widget.Gauge(spec.ActiveIndex, len(spec.Levels), bolts)
 	}
 	widget.MenuButton(c.Key("effort"), func(t ui.Element) { widget.BarIcon(c, t, icon, label) }, func(m *widget.Menu) {
 		pick := func(icon *ui.SVG, name, value string) {
@@ -220,7 +226,7 @@ func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 			}
 		}
 		for i, v := range spec.Levels {
-			pick(widget.Gauge(i+1, len(spec.Levels), false), claudecfg.EffortLabel(v), v)
+			pick(widget.Gauge(i+1, len(spec.Levels), 0), claudecfg.EffortLabel(v), v)
 		}
 		if len(spec.Levels) > 0 && len(spec.Modes) > 0 {
 			m.Separator()

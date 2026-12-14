@@ -581,10 +581,13 @@ object ZetaIcons {
      * 刻度表：240° 的仪表弧上 [steps] 格刻度，亮几格是第几档（从 1 数），指针指着当前那格；[level] 为 0 是不知道档位，刻度全暗、指针朝上。
      * 弧从左下（150°）经正上方到右下（30°）。圆心就在画布正中，和外面的圆形按钮同心（圆弧按圆心对齐，不按外接框）； 连线宽的外径是
      * [ROUND_OUTER]，和输入栏的上下文圆环（UsageControls 的 ContextRing）一样大。每次调用都新建，调用方自己缓存（思考强度按钮按档位建好一组）。
-     * [ultracode] 时表盘压在一道描边大闪电上：闪电只从表盘下方开口露出下半截（[ULTRACODE_UNDER_GAUGE]）。
+     * [bolts] 为 1 时在表盘下方露出单闪电，为 2 时在开口内画两道错开的实心闪电。
      */
-    fun gauge(level: Int, steps: Int, ultracode: Boolean = false): ImageVector = icon {
-        if (ultracode) line(ULTRACODE_UNDER_GAUGE, width = BOLT_STROKE)
+    fun gauge(level: Int, steps: Int, bolts: Int = 0): ImageVector = icon {
+        when (bolts) {
+            1 -> line(ULTRACODE_UNDER_GAUGE, width = BOLT_STROKE)
+            2 -> solid(ULTRAFAST_UNDER_GAUGE)
+        }
         val count = steps.coerceAtLeast(1)
         val cx = 12f
         val cy = 12f
@@ -795,6 +798,8 @@ object ZetaIcons {
     private const val BOLT_STROKE = 1.5f
 
     private const val ULTRACODE_UNDER_GAUGE = "M7.71 14.4L6.6 16.3L11.4 16.3L9.8 21.9L15.01 14.4"
+    private const val ULTRAFAST_UNDER_GAUGE =
+        "M10.75 15.1 6.6 19.1H9.28L8.55 22 12.7 17.87H10.04ZM15.95 14.45 12.95 17.35H14.6L13.93 20.6 17.95 16.73H15.51Z"
 
     const val ROUND_OUTER = 19.5f
 

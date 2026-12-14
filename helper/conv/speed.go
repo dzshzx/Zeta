@@ -22,16 +22,17 @@ func (s speed) shown(hasProcess bool) string {
 	return s.known
 }
 
-func (c *Conversation) speedView() *string {
+func (c *Conversation) speedView() (value *string, inherited bool) {
 	if !c.def().Caps().Speed {
-		return nil
+		return nil, false
 	}
 	v := c.speed.shown(c.proc != nil)
 	if f := c.tool().DefaultSpeed; v == "" && f != nil {
 		v = f()
+		inherited = v == sessionproto.SpeedUltrafast && !c.resumed()
 	}
 	v = cmp.Or(v, sessionproto.SpeedStandard)
-	return &v
+	return &v, inherited
 }
 
 func speedControl(value string) map[string]any {

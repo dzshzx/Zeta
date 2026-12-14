@@ -401,10 +401,7 @@ func (b *bridge) ensureThread() error {
 		if b.title == "" && !fork {
 			b.updateThreadName(res.Thread.Name)
 		}
-		b.speed.thread = res.ServiceTier
-		if resume == "" {
-			b.speed.thread = cmp.Or(res.ServiceTier, b.speed.config)
-		}
+		b.speed.openThread(res.ServiceTier, resume == "")
 	})
 	if (resume == "" || fork && res.Thread.ID != resume) && initTitle != "" {
 		_, _ = b.rpc.Call("thread/name/set", map[string]any{"threadId": res.Thread.ID, "name": initTitle})
