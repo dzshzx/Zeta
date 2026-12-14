@@ -32,6 +32,80 @@ func writeZstFile(t *testing.T, path, content string) {
 	}
 }
 
+func TestCodexUpgradeReplaysInheritedServiceTier(t *testing.T) {
+	ctx := newTestContext(t)
+	const sid = "11111111-1111-4111-8111-111111111111"
+	path := filepath.Join(ctx.Args.CodexHome, "archived_sessions", "rollout-2026-12-06T08-00-00-"+sid+".jsonl.zst")
+	tokens := func(total int) string {
+		return fmt.Sprintf(`{"timestamp":"2026-12-06T08:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":%d,"total_tokens":%d},"last_token_usage":{"input_tokens":1000,"total_tokens":1000}}}}`, total, total)
+	}
+	writeZstFile(t, path, strings.Join([]string{
+		`{"timestamp":"2026-12-06T08:00:00Z","type":"session_meta","payload":{"id":"` + sid + `","session_id":"` + sid + `","thread_source":"user"}}`,
+		`{"timestamp":"2026-12-06T08:00:01Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol","service_tier":"ultrafast"}}}`,
+		tokens(1000),
+		`{"timestamp":"2026-12-06T08:00:06Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol"}}}`,
+		tokens(2000),
+	}, "\n")+"\n")
+	syncFiles := func() SyncStats {
+		t.Helper()
+		stats, err := syncCodexSource(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stats
+	}
+	syncFiles()
+	query := "SELECT * FROM events WHERE tool='codex' ORDER BY id"
+	initial := mustQuery(t, ctx, query)
+	if len(initial) != 2 || initial[1].Float("cost") <= 0 {
+		t.Fatal("缺少可重算的两步请求")
+	}
+	// 模拟旧版保留的已读游标与错误档位，两条事件的计数和唯一键都未改变。
+	if _, err := ctx.DB.Exec("UPDATE events SET tier='ultrafast', cost=1 WHERE tool='codex'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.DB.Exec("DELETE FROM meta WHERE key=?", ultrafastRepriceMetaKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := repriceUltrafastOnce(ctx.DB); err != nil {
+		t.Fatal(err)
+	}
+	syncFiles()
+	if err := ctx.RepriceMissing(toolSource(acctlog.ToolCodex, initial[0].Str("account"))); err != nil {
+		t.Fatal(err)
+	}
+	got := mustQuery(t, ctx, query)
+	if len(got) != 2 || got[0].Str("tier") != "ultrafast" || got[1].Str("tier") != "standard" || got[1].Int("seq") <= initial[1].Int("seq") ||
+		!approx(got[1].Float("cost"), initial[1].Float("cost")) || !approx(got[0].Float("cost"), 6*got[1].Float("cost")) {
+		t.Fatalf("未按原始日志纠正档位、金额和同步序号 %v", got)
+	}
+	if err := repriceUltrafastOnce(ctx.DB); err != nil {
+		t.Fatal(err)
+	}
+	if next := syncFiles(); next.FilesRead != 0 || next.EventsAdded != 0 {
+		t.Fatalf("修复后不应重复扫描 %+v", next)
+	}
+}
+
+func TestCodexSyncedTierCorrectionRequiresNewerSequence(t *testing.T) {
+	ctx := newTestContext(t)
+	origin, model := "peer", "gpt-6.2-sol"
+	ev := Event{Tool: "codex", Source: codexPrimary.name, Account: codexDefaultAccount, Ukey: "test-tier", File: "sample", Ts: 1, Origin: &origin, Model: &model, Tier: "ultrafast", Seq: 3, FreshInputTokens: 1000}
+	write := func(seq int64, tier string, want int) {
+		t.Helper()
+		ev.Seq, ev.Tier = seq, tier
+		if n, err := ctx.writeEvents([]*Event{&ev}, true); err != nil || n != want {
+			t.Fatalf("同步序号 %d 改写 %d 条，期望 %d，%v", seq, n, want, err)
+		}
+	}
+	write(3, "ultrafast", 1)
+	write(4, "standard", 1)
+	write(3, "ultrafast", 0)
+	if row := mustQuery(t, ctx, "SELECT tier,seq FROM events WHERE ukey='test-tier'")[0]; row.Str("tier") != "standard" || row.Int("seq") != 4 {
+		t.Fatal(row)
+	}
+}
+
 func TestCodexIngestZstPricingPoolsAndMultiAccount(t *testing.T) {
 	ctx := newTestContext(t)
 	sidMain := "11111111-1111-4111-8111-111111111111"
