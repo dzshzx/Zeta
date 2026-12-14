@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/egoist/mygo/ui"
 )
@@ -363,5 +364,37 @@ func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 	titleSel, _ := f.tt.Find("一个足够长会被截断的标题用于测试行尾零横跳效果")
 	if diff := (titleSel.X + titleSel.W) - baseRight; diff < -0.5 || diff > 0.5 {
 		t.Fatalf("多选态导致标题宽度跳动：baseRight=%.2f selRight=%.2f", baseRight, titleSel.X+titleSel.W)
+	}
+}
+
+func TestSidebarHarnessIconGeometry(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "s1", Harness: sessionproto.HarnessAgy, Title: "工具图标几何", Cwd: "/home/box/project", Updated: at(14)},
+	}})
+	f.tt.Frame()
+
+	row, ok := f.tt.AccessByRole(ui.RoleButton, "工具图标几何")
+	if !ok {
+		t.Fatalf("找不到会话行：%q", f.tt.Texts())
+	}
+	icon, ok := f.tt.Find("Antigravity")
+	if !ok {
+		t.Fatalf("找不到会话行工具图标")
+	}
+	sub, ok := f.tt.Find("project")
+	if !ok {
+		t.Fatalf("找不到会话行副标题")
+	}
+	if icon.W != sessionHarnessIconSize || icon.H != sessionHarnessIconSize {
+		t.Fatalf("工具图标槽位应为 %.0f×%.0f，实际 %.1f×%.1f", sessionHarnessIconSize, sessionHarnessIconSize, icon.W, icon.H)
+	}
+	if gap := sub.X - (icon.X + icon.W); gap < 9.5 || gap > 10.5 {
+		t.Fatalf("工具图标与文案间距应为 10 DIP，实际 %.2f", gap)
+	}
+	rowCenterY := row.Bounds.Y + row.Bounds.H/2
+	iconCenterY := icon.Y + icon.H/2
+	if diff := iconCenterY - rowCenterY; diff < -1 || diff > 1 {
+		t.Fatalf("工具图标未与会话行垂直居中：iconCenterY=%.2f rowCenterY=%.2f", iconCenterY, rowCenterY)
 	}
 }

@@ -411,18 +411,18 @@ private fun RowScope.SessionRowText(
     }
 }
 
+internal val SessionHarnessIconSize = 26.dp
+
 @Composable
 private fun SessionHarnessMark(harness: String, live: Boolean) {
     val colors = MiuixTheme.colorScheme
     val iconTint = if (live) colors.onBackground else colors.onSurfaceVariantActions
-    Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-        Icon(
-            imageVector = ZetaIcons.harness(harness),
-            contentDescription = Harnesses.title(harness),
-            modifier = Modifier.size(18.dp),
-            tint = iconTint,
-        )
-    }
+    Icon(
+        imageVector = ZetaIcons.harness(harness),
+        contentDescription = Harnesses.title(harness),
+        modifier = Modifier.size(SessionHarnessIconSize),
+        tint = iconTint,
+    )
 }
 
 @Composable

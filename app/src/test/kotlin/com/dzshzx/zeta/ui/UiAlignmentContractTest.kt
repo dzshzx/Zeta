@@ -28,12 +28,14 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.core.graphics.Insets
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
 import com.dzshzx.zeta.core.FileDiff
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.UsageView
@@ -83,6 +85,7 @@ import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.pane.PaneHorizontalPadding
 import com.dzshzx.zeta.ui.pane.SelectionHeader
+import com.dzshzx.zeta.ui.pane.SessionHarnessIconSize
 import com.dzshzx.zeta.ui.pane.SessionPane
 import com.dzshzx.zeta.ui.settings.TimeDialog
 import java.time.LocalTime
@@ -766,5 +769,69 @@ class UiAlignmentContractTest : ComposeUiTest() {
             minuteUnit.left >= minute.right && minuteUnit.left - minute.right < 40.dp,
         )
         assertTrue("滚轮行高应正常渲染", hour.height > 0.dp && minute.height > 0.dp)
+    }
+
+    @Test
+    fun sessionRowHarnessIconMatchesStandardSizeAndAlignsWithRow() {
+        val runtime = Fixtures.readyRuntime(app)
+        val sessions =
+            listOf(
+                SessionSummary(
+                    id = "s1",
+                    file = "/tmp/s1.jsonl",
+                    cwd = "/workspace/zeta",
+                    title = "图标对齐校验",
+                    preview = "",
+                    updated = TestNow,
+                    live = true,
+                    harness = Harnesses.AGY,
+                ),
+            )
+        setThemedContent {
+            ProvideAppModules(runtime) {
+                ConversationSidePaneScaffold(
+                    visible = true,
+                    backHandlerEnabled = true,
+                    onOpen = {},
+                    onDismiss = {},
+                    pane = { width, revealed, modifier ->
+                        SessionPane(
+                            width = width,
+                            sessions = sessions,
+                            currentSessionId = "s1",
+                            revealed = revealed,
+                            statusOf = { null },
+                            onNewChat = {},
+                            onOpen = {},
+                            onDelete = {},
+                            onRename = { _, _ -> },
+                            onOpenSettings = {},
+                            modifier = modifier,
+                        )
+                    },
+                ) {
+                    Box(Modifier.fillMaxSize())
+                }
+            }
+        }
+
+        val iconBounds =
+            compose
+                .onNodeWithContentDescription(
+                    Harnesses.title(Harnesses.AGY),
+                    useUnmergedTree = true,
+                )
+                .getUnclippedBoundsInRoot()
+        val titleBounds =
+            compose.onNodeWithText("图标对齐校验", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val subBounds =
+            compose.onNodeWithText("zeta", useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+        assertDpClose("移动端聊天列表图标宽度", SessionHarnessIconSize, iconBounds.width)
+        assertDpClose("移动端聊天列表图标高度", SessionHarnessIconSize, iconBounds.height)
+        assertDpClose("移动端聊天列表图标与标题水平间距", 10.dp, titleBounds.left - iconBounds.right)
+        val iconCenterY = (iconBounds.top + iconBounds.bottom) / 2
+        val textCenterY = (titleBounds.top + subBounds.bottom) / 2
+        assertDpClose("移动端聊天列表图标与两行文案垂直居中", textCenterY, iconCenterY, tolerance = 2.dp)
     }
 }
