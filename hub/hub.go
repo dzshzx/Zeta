@@ -164,9 +164,7 @@ type Hub struct {
 	view              view
 	archiveGen        map[string]uint64
 	unarchiving       map[string]int
-	rankSeq           uint64
-	pendingRanks      map[string]pendingRank
-	rankWrites        map[string]chan struct{}
+	pendingRanks      map[string]*pendingRank
 
 	revs               StateRevs
 	connProblemRev     map[string]uint64
@@ -235,8 +233,7 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		convCache:         newConvSnapshotCache(defaultConvCacheBudget),
 		archiveGen:        map[string]uint64{},
 		unarchiving:       map[string]int{},
-		pendingRanks:      map[string]pendingRank{},
-		rankWrites:        map[string]chan struct{}{},
+		pendingRanks:      map[string]*pendingRank{},
 		SearchDelay:       searchDelay,
 		bulks:             map[string]*bulkLink{},
 		bulkIdle:          bulkIdle,

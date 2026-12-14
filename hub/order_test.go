@@ -617,19 +617,18 @@ func TestRankWriteWaitsForBatchConfirmation(t *testing.T) {
 	s := find(h, "s2")
 	h.applyRankChanges([]rankChange{{s: s, rank: 85}, {s: find(h, "s1"), rank: 65}}).commit(h, nil)
 	// 两个请求均已返回，但主线程还没有收到批量回执。
-	done := h.rankWrites[Key(s)]
-	select {
-	case <-done:
+	first := h.pendingRanks[Key(s)].last
+	if first.settled {
 		t.Fatal("批量位置尚未确认就允许了下一次写入")
-	default:
 	}
 	var bg []func()
 	h.run = func(f func()) { bg = append(bg, f) }
 	h.Move(find(h, "s2"), sessionPtr(id, "s0"), false, false, nil)
+	if len(bg) != 0 {
+		t.Fatal("主线程确认前已启动下一次写入")
+	}
 	posted[0]()
-	select {
-	case <-done:
-	default:
+	if !first.settled || len(bg) != 1 {
 		t.Fatal("已确认的位置没有释放写入")
 	}
 	d.FailMethod("sessions.order", errors.New("第二次失败"))
@@ -655,6 +654,55 @@ func TestFailedCrossGroupMoveKeepsEarlierRank(t *testing.T) {
 	bg[0]()
 	if got := find(h, "s2"); got.Pinned || got.Rank != 85 || got.RankRev != 1 {
 		t.Fatalf("置顶失败后应保留首次拖动的位置：%+v", got)
+	}
+}
+
+func TestCrossGroupMoveCommitsBeforeLaterDrag(t *testing.T) {
+	h, d, id := manualHub(t, []float64{100, 70, 10}, "s0", "s1")
+	var bg []func()
+	h.run = func(f func()) { bg = append(bg, f) }
+	if !h.Move(find(h, "s2"), sessionPtr(id, "s0"), true, true, nil) {
+		t.Fatal("首次跨组置顶未生效")
+	}
+	if !h.Move(find(h, "s2"), sessionPtr(id, "s0"), true, false, nil) {
+		t.Fatal("第二次组内拖动未生效")
+	}
+	bg[0]() // 第一次置顶刚刚成功，第二次已展示在最上方。
+	if len(bg) < 2 {
+		t.Fatal("未安排首次排序")
+	}
+	bg[1]()
+	if got := orders(t, d); got["s2"] != 85 {
+		t.Fatalf("首次落点未保存 %v", got)
+	}
+	if len(bg) != 3 {
+		t.Fatalf("未接着提交第二次拖动，任务数 %d", len(bg))
+	}
+	d.FailMethod("sessions.order", errors.New("第二次写入失败"))
+	bg[2]()
+	if got := find(h, "s2"); !got.Pinned || got.Rank != 85 || got.RankRev != 1 || len(h.pendingRanks) != 0 {
+		t.Fatalf("第二次失败后没有保留首次跨组落点 %+v", got)
+	}
+}
+
+func TestRejectedPinReleasesLaterRankWrite(t *testing.T) {
+	h, d, id := manualHub(t, []float64{100, 70, 10}, "s0", "s1")
+	var bg []func()
+	h.run = func(f func()) { bg = append(bg, f) }
+	h.Move(find(h, "s2"), sessionPtr(id, "s0"), true, true, nil)
+	h.Move(find(h, "s2"), sessionPtr(id, "s0"), true, false, nil)
+	if len(bg) != 1 {
+		t.Fatalf("等待置顶时启动了 %d 个请求", len(bg))
+	}
+	d.FailMethod("sessions.pin", hubtest.Refuse("置顶失败", "denied"))
+	bg[0]()
+	if len(bg) != 2 {
+		t.Fatal("首个手势失败后没有释放下一次排序")
+	}
+	d.FailMethod("sessions.order", errors.New("排序失败"))
+	bg[1]()
+	if got := find(h, "s2"); got.Pinned || got.Rank != 10 || len(h.pendingRanks) != 0 {
+		t.Fatalf("两次都失败后应恢复初始位置 %+v", got)
 	}
 }
 
