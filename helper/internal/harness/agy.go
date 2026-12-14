@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -316,36 +315,11 @@ func (agyHarness) RecordsNamed(e *Env, id string) []string {
 func (agyHarness) WatchDirs(e *Env) []string {
 	brain := fsutil.JoinPath(e.Agy, "brain")
 	dirs := []string{e.Agy, brain, fsutil.JoinPath(e.Agy, "annotations"), fsutil.JoinPath(e.Agy, "presence")}
-	for _, d := range recentBrainDirs(brain, ListLimit) {
+	for _, id := range fsutil.GlobNames(brain, true, nil) {
+		d := fsutil.JoinPath(brain, id)
 		dirs = append(dirs, d, fsutil.JoinPath(d, ".system_generated/logs"))
 	}
 	return dirs
-}
-
-func recentBrainDirs(brainRoot string, limit int) []string {
-	ids := fsutil.GlobNames(brainRoot, true, nil)
-	if len(ids) == 0 {
-		return nil
-	}
-	type timed struct {
-		dir   string
-		mtime float64
-	}
-	list := make([]timed, 0, len(ids))
-	for _, id := range ids {
-		d := fsutil.JoinPath(brainRoot, id)
-		mt := max(fsutil.MtimeFollow(d), fsutil.MtimeFollow(fsutil.JoinPath(d, ".system_generated/logs/transcript.jsonl")))
-		list = append(list, timed{dir: d, mtime: mt})
-	}
-	sort.Slice(list, func(i, j int) bool { return list[i].mtime > list[j].mtime })
-	if len(list) > limit {
-		list = list[:limit]
-	}
-	out := make([]string, len(list))
-	for i, it := range list {
-		out[i] = it.dir
-	}
-	return out
 }
 
 func (agyHarness) OwnsSession(e *Env, id string) bool {

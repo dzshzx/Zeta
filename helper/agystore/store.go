@@ -683,3 +683,26 @@ func matchTranscriptLine(line []byte, needle string) (role, text string, ok bool
 	}
 	return "", "", false
 }
+
+// ThreadEvent 只接受主线显式输入与已完成、没有工具调用的模型回答。
+func ThreadEvent(line []byte) sessionproto.ThreadEvent {
+	var st rawStep
+	if !fsutil.HasAny(line, `"USER_INPUT"`, `"PLANNER_RESPONSE"`) || json.Unmarshal(line, &st) != nil {
+		return sessionproto.ThreadEvent{}
+	}
+	switch st.Type {
+	case "USER_INPUT":
+		if (st.Source == "" || st.Source == "USER_EXPLICIT") && (st.Status == "" || st.Status == "DONE") {
+			text := ExtractUserRequest(st.Content)
+			media := len(st.Media) > 0 || (st.Source == "USER_EXPLICIT" && text == "" && strings.Contains(st.Content, "<USER_REQUEST>"))
+			ev := sessionproto.UserEvent(parseISOMillis(st.CreatedAt), text, media)
+			ev.Step = st.StepIndex
+			return ev
+		}
+	case "PLANNER_RESPONSE":
+		if st.Status == "DONE" && len(st.ToolCalls) == 0 && strings.TrimSpace(st.Content) != "" && !isInternalWorkerModel(st.Model) {
+			return sessionproto.ThreadEvent{At: parseISOMillis(st.CreatedAt), Step: st.StepIndex}
+		}
+	}
+	return sessionproto.ThreadEvent{}
+}

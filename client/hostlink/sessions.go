@@ -19,7 +19,8 @@ type Session struct {
 	Updated     int64   `json:"updated"`  // 毫秒
 	Created     int64   `json:"created"`  // 发起时间（毫秒）：记录里第一条带时刻的
 	Replied     int64   `json:"replied"`  // 最新回答时间（毫秒）：最后一次回答完的时刻，还没回答过时同 Created
-	Rank        float64 `json:"rank"`     // 手动排序的位置，大的在上面：拖过的是 sessions.order 记下的，没拖过的同 Created
+	Rank        float64 `json:"rank"`     // 位置越大越靠前，拖拽与结束后续聊共享同一顺序
+	RankRev     uint64  `json:"rank_rev"` // 主机上该位置的提交版本
 	External    bool    `json:"external"` // 正被 Zeta 之外的 Claude Code 进程占着（比如终端里开着）
 	Archived    bool    `json:"archived"`
 	Pinned      bool    `json:"pinned"` // 置顶了（标记在那台的核心里，sessions.pin）
@@ -68,7 +69,7 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// SessionsUpdate 是 serve 推来的一行 zeta_sessions（见 helper/watch.go）：Full 时 Upsert 是那台的整份、按时间从新到旧；
+// SessionsUpdate 是 serve 推来的一行 zeta_sessions（见 helper/watch.go）：Full 时 Upsert 是那台的整份、按分组和位置选出；
 // 否则 Upsert 是新出现或变了的项，Remove 是不再列出的会话号。
 type SessionsUpdate struct {
 	Full   bool

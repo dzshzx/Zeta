@@ -1,19 +1,20 @@
 package hub
 
 import (
-	"cmp"
 	"context"
+	"math"
 	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 const rankGap = 1000
 
 func compareRank(a, b hostlink.Session) int {
-	return cmp.Or(cmp.Compare(b.Rank, a.Rank), strings.Compare(a.Backend, b.Backend), strings.Compare(a.ID, b.ID))
+	return sessionproto.ComparePosition(a.Rank, b.Rank, a.Backend, b.Backend, a.ID, b.ID)
 }
 
 type rankChange struct {
@@ -30,7 +31,7 @@ func (h *Hub) CanMove(s hostlink.Session, target *hostlink.Session, targetPinned
 }
 
 // Move 同 CanMove 那样把会话 s 移到目标分组与位置，返回是否执行了移动：
-// 新位置取落点上下两行 Rank 的中间（首/尾比邻居大/小 rankGap，浮点数分不开时均匀重排）；
+// 新位置取落点上下两行 Rank 的中间（首位取下一个整数前的空隙，末位减 rankGap，浮点数分不开时均匀重排）；
 // 跨组时一并变更置顶状态（sessions.pin）并同步写入新位置（sessions.order）。
 // 界面先乐观更新，失败时回滚并将原因交给 failed（主线程上）。
 func (h *Hub) Move(s hostlink.Session, target *hostlink.Session, targetPinned, below bool, failed func(error)) bool {
@@ -59,10 +60,10 @@ func (h *Hub) Move(s hostlink.Session, target *hostlink.Session, targetPinned, b
 }
 
 type pendingRank struct {
-	oldRank   float64
-	rank      float64
-	gen       uint64
-	committed bool
+	rank float64
+	gen  uint64
+	base float64
+	rev  uint64
 }
 
 type rankBatch struct {
@@ -87,7 +88,16 @@ func (h *Hub) applyRankChanges(changes []rankChange) rankBatch {
 		b.ranks[key] = c.rank
 		b.gens[key] = gen
 		b.moved = append(b.moved, c.s)
-		h.pendingRanks[key] = pendingRank{oldRank: c.s.Rank, rank: c.rank, gen: gen}
+		pr, ok := h.pendingRanks[key]
+		if !ok {
+			base := c.s
+			if cur, found := h.Session(c.s.Backend, c.s.ID); found {
+				base = cur
+			}
+			pr.base, pr.rev = base.Rank, base.RankRev
+		}
+		pr.gen, pr.rank = gen, c.rank
+		h.pendingRanks[key] = pr
 		h.patch(c.s, func(x *hostlink.Session) { x.Rank = c.rank })
 	}
 	return b
@@ -105,40 +115,50 @@ func (b rankBatch) revert(h *Hub) {
 
 func (b rankBatch) revertOne(h *Hub, s hostlink.Session) {
 	key := Key(s)
-	rank, ok := b.ranks[key]
+	if gen, ok := b.gens[key]; ok {
+		h.finishRank(s, gen, 0, 0, false)
+	}
+}
+
+// 推送可能先于写入应答。手势期间只遮住位置，其余字段照常合并。
+// 保存见过的最新权威位置，即使别的设备把它拖回原值也能按版本识别。
+func (h *Hub) reconcilePendingRank(key string, incoming *hostlink.Session, prev hostlink.Session) {
+	if pr, ok := h.pendingRanks[key]; ok {
+		if incoming.RankRev >= pr.rev {
+			pr.base, pr.rev = incoming.Rank, incoming.RankRev
+			h.pendingRanks[key] = pr
+		}
+		incoming.Rank, incoming.RankRev = pr.rank, pr.rev
+	} else if incoming.RankRev < prev.RankRev {
+		incoming.Rank, incoming.RankRev = prev.Rank, prev.RankRev
+	}
+}
+
+func (h *Hub) finishRank(s hostlink.Session, gen, rev uint64, rank float64, success bool) {
+	key := Key(s)
+	pr, ok := h.pendingRanks[key]
 	if !ok {
 		return
 	}
-	h.clearPendingRank(key, b.gens[key])
-	h.revertRank(s, rank, s.Rank)
-}
-
-func (h *Hub) reconcilePendingRank(key string, incoming float64) float64 {
-	pr, ok := h.pendingRanks[key]
-	if !ok {
-		return incoming
+	if success && rev >= pr.rev {
+		pr.base, pr.rev = rank, rev
 	}
-	if !pr.committed {
-		return pr.rank
-	}
-	if incoming == pr.oldRank && incoming != pr.rank {
-		return pr.rank
+	if pr.gen != gen {
+		// 后一次拖拽若失败，回到此前已成功写入的位置。
+		h.pendingRanks[key] = pr
+		return
 	}
 	delete(h.pendingRanks, key)
-	return incoming
-}
-
-func (h *Hub) clearPendingRank(key string, gen uint64) {
-	if pr, ok := h.pendingRanks[key]; ok && pr.gen == gen {
-		delete(h.pendingRanks, key)
+	if pr.base == pr.rank {
+		// 只收到版本确认时不使列表失效，也不重复向移动端发送整份列表。
+		for i := range h.sessions {
+			if sameSession(h.sessions[i], s) {
+				h.sessions[i].RankRev = pr.rev
+			}
+		}
+		return
 	}
-}
-
-func (h *Hub) commitPendingRank(key string, gen uint64) {
-	if pr, ok := h.pendingRanks[key]; ok && pr.gen == gen {
-		pr.committed = true
-		h.pendingRanks[key] = pr
-	}
+	h.patch(s, func(x *hostlink.Session) { x.Rank, x.RankRev = pr.base, pr.rev })
 }
 
 func (h *Hub) entryRankChanges(s hostlink.Session, targetPinned bool) []rankChange {
@@ -270,25 +290,44 @@ func (h *Hub) orderMoved(moved []hostlink.Session, ranks map[string]float64, gen
 	if len(moved) == 0 {
 		return
 	}
+	// 同一会话的连续拖拽按提交顺序写入，其他会话仍可并发。
+	type write struct {
+		prev, done chan struct{}
+		rev        uint64
+	}
+	writes := map[string]*write{}
+	moved = slices.DeleteFunc(slices.Clone(moved), func(s hostlink.Session) bool { return h.pendingRanks[Key(s)].gen != gens[Key(s)] })
+	if len(moved) == 0 {
+		return
+	}
+	for _, s := range moved {
+		key := Key(s)
+		w := &write{prev: h.rankWrites[key], done: make(chan struct{})}
+		writes[key] = w
+		h.rankWrites[key] = w.done
+	}
 	h.each(moved, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
-		return core.OrderSession(ctx, s.ID, ranks[Key(s)])
+		key := Key(s)
+		w := writes[key]
+		defer close(w.done)
+		if w.prev != nil {
+			select {
+			case <-w.prev:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		var err error
+		w.rev, err = core.OrderSession(ctx, s.ID, ranks[key])
+		return err
 	}, func(s hostlink.Session, err error) {
 		key := Key(s)
-		if err != nil {
-			h.clearPendingRank(key, gens[key])
-			h.revertRank(s, ranks[key], s.Rank)
-			return
+		w := writes[key]
+		if h.rankWrites[key] == w.done {
+			delete(h.rankWrites, key)
 		}
-		h.commitPendingRank(key, gens[key])
+		h.finishRank(s, gens[key], w.rev, ranks[key], err == nil)
 	}, failed)
-}
-
-func (h *Hub) revertRank(s hostlink.Session, expected, old float64) {
-	h.patch(s, func(x *hostlink.Session) {
-		if x.Rank == expected {
-			x.Rank = old
-		}
-	})
 }
 
 func (h *Hub) placement(s hostlink.Session, target *hostlink.Session, targetPinned, below bool) (list []hostlink.Session, at int, crossGroup, ok bool) {
@@ -364,13 +403,18 @@ func placeRanks(list []hostlink.Session, at int) []rankChange {
 	var r float64
 	switch {
 	case at == 0:
-		r = list[1].Rank + rankGap
+		// 位置使用毫秒时间轴。拖到首位不预支一整秒，给另一台主机紧接着的续聊留出位置。
+		top := list[1].Rank
+		r = top + (math.Floor(top)+1-top)/2
+		if r <= top {
+			r = math.Nextafter(top, math.Inf(1))
+		}
 	case at == len(list)-1:
 		r = list[at-1].Rank - rankGap
 	default:
 		r = (list[at-1].Rank + list[at+1].Rank) / 2
 	}
-	if between(list, at, r) {
+	if !math.IsInf(r, 0) && between(list, at, r) {
 		return []rankChange{{list[at], r}}
 	}
 	return spread(list, at)

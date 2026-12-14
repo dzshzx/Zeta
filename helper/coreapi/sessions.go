@@ -30,7 +30,11 @@ type SessionSummary struct {
 	Title   string `json:"title"`
 	Preview string `json:"preview"`
 	// Updated 是记录的修改时刻（Unix 毫秒）
-	Updated int64 `json:"updated"`
+	Updated int64   `json:"updated"`
+	Created int64   `json:"created"`
+	Replied int64   `json:"replied"`
+	Rank    float64 `json:"rank"`
+	RankRev uint64  `json:"rank_rev"`
 	// External：正被 Zeta 之外的 Claude Code 进程占着（比如终端里开着）
 	External bool `json:"external"`
 	Archived bool `json:"archived"`
@@ -57,9 +61,12 @@ func (cl *Client) PinSession(ctx context.Context, session string, pinned bool) e
 	return call(ctx, cl.c, "sessions.pin", params{"session": session, "pinned": pinned})
 }
 
-// OrderSession 把会话在手动排序里的位置记成 rank（sessions.order）：大的在上面，没拖过的会话位置是它的发起时间。
-func (cl *Client) OrderSession(ctx context.Context, session string, rank float64) error {
-	return call(ctx, cl.c, "sessions.order", params{"session": session, "rank": rank})
+// OrderSession 保存手动位置，返回主机确认的版本。
+func (cl *Client) OrderSession(ctx context.Context, session string, rank float64) (uint64, error) {
+	r, err := get[struct {
+		Rev uint64 `json:"rank_rev"`
+	}](ctx, cl.c, "sessions.order", params{"session": session, "rank": rank})
+	return r.Rev, err
 }
 
 // DeletedRecord 是删掉的一份会话记录：Dir 是它的同名目录删没删掉。

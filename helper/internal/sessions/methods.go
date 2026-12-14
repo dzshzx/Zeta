@@ -248,10 +248,11 @@ func (h SessionOps) order(q sessionParams) (any, error) {
 	if len(h.Env.SessionFilesNamed(q.Session)) == 0 {
 		return nil, ErrNoSession
 	}
-	if err := OrderSession(h.Env, q.Session, *q.Rank); err != nil {
+	rev, err := setPosition(h.Env, q.Session, *q.Rank)
+	if err != nil {
 		return nil, err
 	}
-	return fsutil.Obj{"rank": *q.Rank}, nil
+	return fsutil.Obj{"rank": *q.Rank, "rank_rev": rev}, nil
 }
 
 func (h SessionOps) deleteSession(q sessionParams) (any, error) {

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"strings"
 	"unicode/utf8"
@@ -227,7 +228,7 @@ func (codexHarness) RecordsNamed(e *Env, id string) []string {
 }
 
 func (codexHarness) WatchDirs(e *Env) []string {
-	return codexstore.WatchDirs(codexstore.Dir(e.Home), 32)
+	return codexstore.WatchDirs(codexstore.Dir(e.Home), math.MaxInt)
 }
 
 func (codexHarness) OwnsSession(e *Env, id string) bool {

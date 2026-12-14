@@ -18,6 +18,14 @@ RPC 方法、参数结构与状态机以源码为准（`helper/corehandlers.go`�
 - **主机级配置（`system.settings` / `system.set_settings` / `system.settings_watch`）**：归属某台主机的配置（`default_harness`、`auto_title`、`auto_compact_percent`、`default_cwd`、`idle_minutes`）统一存放在该主机 `~/.config/<ZETA_NAME>/settings.json`，由核心在起进程与生成标题时直接生效并经 `system.settings_watch` 实时推送给所有已连接端；修改时支持 `if_unset` 仅填未显式设过项（用于旧客户端首次上迁）。`autoCompactEnabled` 直接读写 `~/.claude/settings.json`，各端不另存副本。
 - **工具描述排序唯一来源**：`helper/harnessdef.Infos` 按 `names.title` 字母序排列并经 `system.harnesses` 下发，两端照此顺序展示；`harnessdef.All` 保持原序以决定钩子认领与默认推荐。
 
+## 侧栏会话顺序
+
+置顶和普通对话各自按 `rank` 降序排列，活跃与结束状态不参与比较。普通会话结束时保留原位。再次启动进程后，直到主线上出现新的有效输入或完整回复，才将它移到普通对话首位一次。空闲、查看、控制指令、重命名和工具进度都不触发移动。置顶或已归档期间观察到的事件不在离开分组时补发。
+
+- `helper/internal/sessions/position.go` 把位置、记录读取进度和占用进程身份保存在主机的 `order` 文件，首次读取已有记录时只建立基线。手动拖拽和自动上浮共用文件锁和每条会话的 `rank_rev`。输入时间、完整回复时间来自工具记录，文件属性只用于判断是否重读。缺少创建时间的旧记录沿用首次列出时的时间兜底。
+- 主机先按位置选出普通对话、归档对话各前 100 条，另保留全部置顶项。搜索正文与侧栏订阅共用该范围。中枢合并各主机时沿用同一比较函数，跨主机事件的先后依赖主机时钟。
+- 位置写入回执和列表推送可能先后颠倒。中枢按主机和会话号暂存本地拖拽位置，按版本保留最新已确认位置。拖拽失败时恢复该位置，其他字段继续接收推送。
+
 ## 托管进程与核心交班
 
 - **进程不随核心重启而结束**：对话 CLI / 桥接由 `zeta-helper host-run` 托管，`serve` / `core` 重启、升级或崩溃不中断进行中的对话。`serve` 仅在自身构建序号严格新于运行中核心时触发 `core.handover`；新核心只接回活跃对话（回答中、待确认、有后台任务），闲置托管进程由看门狗按 `~/.config/<ZETA_NAME>/settings.json` 的 `idle_minutes` 回收。

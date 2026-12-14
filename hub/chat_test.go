@@ -503,7 +503,7 @@ func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 	}
 	wantCalls := []string{
 		f.id + ` sessions.archive {"archived":false,"session":"s2"}`,
-		f.id + ` sessions.order {"rank":1030,"session":"s2"}`,
+		f.id + ` sessions.order {"rank":30.5,"session":"s2"}`,
 	}
 	if got := f.devices.TakeCallStrings("sessions."); !slices.Equal(got, wantCalls) {
 		t.Fatalf("核心调用 = %v, want %v", got, wantCalls)
@@ -535,7 +535,7 @@ func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 	}
 	wantOldCalls := []string{
 		f.id + ` sessions.archive {"archived":false,"session":"old-archived"}`,
-		f.id + ` sessions.order {"rank":2030,"session":"old-archived"}`,
+		f.id + ` sessions.order {"rank":30.75,"session":"old-archived"}`,
 	}
 	if got := f.devices.TakeCallStrings("sessions."); !slices.Equal(got, wantOldCalls) {
 		t.Fatalf("超限旧归档核心调用 = %v, want %v", got, wantOldCalls)

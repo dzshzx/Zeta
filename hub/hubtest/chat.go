@@ -122,6 +122,9 @@ func (l *ChatLink) dispatch(c Call, onCall func(Call) (json.RawMessage, error)) 
 			return res, err
 		}
 	}
+	if c.Method == "sessions.order" {
+		return json.RawMessage(`{"rank_rev":1}`), nil
+	}
 	if strings.HasPrefix(c.Method, "sessions.") || c.Method == "files.ls" {
 		return json.RawMessage(`{}`), nil
 	}
