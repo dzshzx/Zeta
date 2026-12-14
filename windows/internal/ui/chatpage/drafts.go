@@ -37,18 +37,23 @@ func (p *chatPane) draftView() (text string, images []*comp.InlineImage, files [
 	return p.draft, p.att.Images, p.att.Files
 }
 
-type questionDraftKey struct{ backend, session string }
+type sessionKey struct{ backend, session string }
 
-func (p *chatPane) questionKey() questionDraftKey {
-	return questionDraftKey{p.src.Backend, cmp.Or(p.state.Session, p.src.Session.ID, p.convID)}
+// 阅读位置优先用从侧栏打开时的会话号。重新进入时设备可能还未返回会话状态。
+func (p *chatPane) readingKey() sessionKey {
+	return sessionKey{p.src.Backend, cmp.Or(p.src.Session.ID, p.state.Session)}
 }
 
-func (a *Page) keepQuestions(key questionDraftKey, f promptForm) {
+func (p *chatPane) questionKey() sessionKey {
+	return sessionKey{p.src.Backend, cmp.Or(p.state.Session, p.src.Session.ID, p.convID)}
+}
+
+func (a *Page) keepQuestions(key sessionKey, f promptForm) {
 	if f.id == "" {
 		return
 	}
 	if a.questionDrafts == nil {
-		a.questionDrafts = make(map[questionDraftKey]promptForm)
+		a.questionDrafts = make(map[sessionKey]promptForm)
 	}
 	a.questionDrafts[key] = f
 }
@@ -118,6 +123,11 @@ func (a *Page) trackDraft(p *chatPane) {
 func (a *Page) ForgetDrafts(ids []string) (wait func()) {
 	if len(ids) == 0 {
 		return nil
+	}
+	for key := range a.reading {
+		if slices.Contains(ids, key.session) {
+			delete(a.reading, key)
+		}
 	}
 	for key := range a.questionDrafts {
 		if slices.Contains(ids, key.session) {

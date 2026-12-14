@@ -28,6 +28,9 @@ type promptDraft struct {
 
 func (u *promptsUI) open() { u.listOpen = true }
 
+// OpenPrompts 打开常用指令，选好后仍在原草稿里插入。
+func (a *Page) OpenPrompts() { a.prompts.open() }
+
 func (a *Page) savedPrompts(c *ui.Context, p *chatPane) {
 	a.promptList(c, p)
 	a.promptEditor(c)

@@ -42,10 +42,11 @@ type chatPane struct {
 	// historyDue：核心读过会话记录（见过 loading_history），读出的条目还没到（loadingHistory）。
 	historyDue bool
 
-	draft      string
-	caret      inputCaret
-	focusDraft bool // 新对话首次可输入时聚焦一次，收放侧栏时不抢走搜索焦点。
-	input      draftEditor
+	draft          string
+	caret          inputCaret
+	focusDraft     bool // 新对话首次可输入时聚焦一次，收放侧栏时不抢走搜索焦点。
+	input          draftEditor
+	editorExpanded bool
 	// failed 是上次操作没成的原因（显示时用 clientlocales.ErrorText 说），下次操作成了或换了对话时清掉。
 	failed error
 	// taking：正在取撤回放回输入框的那条；took 是取过的最后一条（uuid）。
@@ -140,6 +141,12 @@ func (a *Page) leavePane(p *chatPane) {
 	if p == nil {
 		return
 	}
+	if pos, key := p.list.Position(), p.readingKey(); pos.ID != "" && key.session != "" && p.acts.editing == nil {
+		if a.reading == nil {
+			a.reading = make(map[sessionKey]chatview.ReadingPosition)
+		}
+		a.reading[key] = pos
+	}
 	a.closePages(p)
 	p.dialog.close()
 	a.leaveDraft(p)
@@ -189,6 +196,10 @@ func (a *Page) Sync() {
 		a.viewer.Close()
 		a.pane, a.viewer = p, nil
 		a.enterDraft(p)
+		if key := p.readingKey(); a.reading[key].ID != "" {
+			p.list.Resume(a.reading[key])
+			delete(a.reading, key)
+		}
 	} else {
 		a.pane.src = c
 	}
@@ -348,12 +359,19 @@ func (a *Page) View(c *ui.Context) {
 		a.findShortcuts(c, p)
 		a.pathDialog(c, p)
 		a.savedPrompts(c, p)
+		p.list.QuestionDialog(c)
 		a.paneDialogs(c, p)
-		centered := a.centerComposer(c, p)
+		if p.find.open || p.src.Conv == nil || p.src.CwdProblem != nil || p.state.Blocked || len(p.state.Prompts) > 0 || a.hub.Off(p.src.Backend) {
+			p.editorExpanded = false
+		}
+		centered := !p.editorExpanded && a.centerComposer(c, p)
 		a.chatHeader(c, p, centered)
 		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
-				a.chatStreamArea(c, p, centered)
+				if !p.editorExpanded {
+					// 隔离每个会话的滚动容器。旧容器的像素偏移会覆盖新列表的跟底状态。
+					a.chatStreamArea(c.Key(p.convID), p, centered)
+				}
 				// 输入框始终在同一层。发出首条消息、调整窗口大小时保留输入焦点和正在组的字。
 				a.chatBottomArea(c, p)
 				if centered {
@@ -385,11 +403,22 @@ func (a *Page) chatStreamArea(c *ui.Context, p *chatPane, centered bool) {
 				a.newChatHost(c, p) // 新对话：也能换到别的设备上开（emptychat.go）
 			})
 		case emptyChat(p):
-			emptyState(c, centered)
+			a.emptyState(c, p, centered)
 		default:
 			showingList = true
 			a.syncStreamStatus(c, p)
+			p.list.Quote = nil
+			p.list.EditUser = nil
+			if p.src.CwdProblem == nil && !p.state.Blocked && !p.blockingPrompt() {
+				p.list.Quote = p.quoteReply
+				if p.canRewind() {
+					p.list.EditUser = func(user items.Item, later int) { a.beginEdit(p, user, later); p.caret.restore() }
+				}
+			}
 			p.list.View(c).Grow(1).MinHeight(0)
+			if !p.find.open {
+				p.list.QuestionRail(c)
+			}
 			backToBottom(c, p)
 		}
 		if !showingList && p.src.Conv != nil {
@@ -407,9 +436,17 @@ func (a *Page) chatBottomArea(c *ui.Context, p *chatPane) {
 	if height < 320 {
 		bottom = 4
 	}
-	ui.Column(c).FillWidth().MaxWidth(chatWidth).AlignSelf(ui.Center).Padding(4, 12, bottom, 12).Gap(6).Children(func() {
+	dock := ui.Column(c.Key("dock")).FillWidth().MaxWidth(chatWidth).AlignSelf(ui.Center).Padding(4, 12, bottom, 12).Gap(6)
+	if p.editorExpanded {
+		dock.Grow(1).MinHeight(0).MaxWidth(1024)
+	}
+	dock.Children(func() {
 		a.chatNotices(c, p)
-		ui.Column(c).FillWidth().Gap(0).Children(func() {
+		body := ui.Column(c.Key("body")).FillWidth()
+		if p.editorExpanded {
+			body.Grow(1).MinHeight(0)
+		}
+		body.Children(func() {
 			if p.src.Conv != nil {
 				a.dockTray(c, p)
 			}
@@ -426,6 +463,14 @@ func (a *Page) chatBottomArea(c *ui.Context, p *chatPane) {
 				a.composer(c, p)
 			}
 		})
+		if p.editorExpanded {
+			hint := locales.ComposerExpandedKeys()
+			w, _ := c.MeasureText(0, ui.Span{Text: hint, Size: widget.SizeBodyXS})
+			if w > a.chatStreamWidth(c, p)-24 {
+				hint = locales.ComposerExpandedSend()
+			}
+			ui.Text(c, hint).FontSize(widget.SizeBodyXS).TextColor(widget.Of(c).Secondary).AlignSelf(ui.Center).SingleLine().Shrink(0)
+		}
 	})
 }
 
@@ -484,6 +529,9 @@ func (a *Page) chatHeader(c *ui.Context, p *chatPane, centered bool) {
 		}
 		if hasActions {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+				if !centered && !emptyChat(p) && a.chatStreamWidth(c, p) >= 440 {
+					widget.IconButton(c, widget.IconSearch, locales.ChatFindInThread()).KeyShortcuts(ui.Cmd, ui.KeyF).KeepFocus().OnClick(p.openFind)
+				}
 				if a.inspectorAvailable(p) {
 					a.inspectorToggleButton(c, p)
 				}
@@ -592,7 +640,10 @@ func (a *Page) chatMenuButton(c *ui.Context, p *chatPane) {
 			a.endChat(p, false)
 		}
 		if m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}) {
-			p.find.open, p.find.focus = true, true
+			p.openFind()
+		}
+		if p.list.HasOutline() && m.Add(widget.Entry{Icon: widget.IconOutline, Label: locales.ChatQuestions()}) {
+			p.list.OpenOutline()
 		}
 		if p.canSwitchHarness() && m.Add(widget.Entry{
 			Icon:     widget.IconSettings,

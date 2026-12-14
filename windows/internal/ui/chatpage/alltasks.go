@@ -15,7 +15,8 @@ import (
 // 后台对话一行里写着它有几个任务在跑。面板占右边主区域；点一个任务看详情，详情和子代理页就是聊天窗格那几页
 // （taskpages.go，压在窗格的页栈上），返回回到面板；点一个对话切过去，回到聊天。
 
-func (a *Page) openAllTasks() {
+// OpenAllTasks 显示后台任务列表，不沿用上次打开的任务详情。
+func (a *Page) OpenAllTasks() {
 	if p := a.pane; p != nil {
 		a.closePages(p)
 	}
@@ -35,7 +36,7 @@ func (a *Page) TasksEntry(c *ui.Context) {
 		finished = p.state.FinishedExtraTasksCount()
 	}
 	widget.NavCount(c, widget.IconTimer, locales.TasksTitle(), len(chats)+running, backgroundSummary(len(chats), running, finished),
-		a.shell.TasksShown()).OnClick(a.openAllTasks)
+		a.shell.TasksShown()).OnClick(a.OpenAllTasks)
 }
 
 // TasksPanel 是后台任务面板；从它点开了任务时画那一页（聊天窗格的页栈）。

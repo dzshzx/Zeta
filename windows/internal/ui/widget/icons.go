@@ -43,7 +43,6 @@ var (
 	IconFile       = icon("file")
 	IconFolder     = icon("folder")
 	IconTodo       = icon("select-all")
-	IconAsk        = icon("reply-all")
 	IconTimer      = icon("timer")
 	IconImage      = icon("image")
 	IconFavorites  = icon("favorites")
@@ -56,9 +55,13 @@ var (
 // Zeta 自己画的：
 var (
 	IconBrand         = icon("brand")
+	IconAsk           = icon("reply-all")
+	IconOutline       = icon("outline")
 	IconArrowUp       = icon("arrow-up")
 	IconArrowDown     = icon("arrow-down")
 	IconChevronDown   = icon("chevron-down")
+	IconExpand        = icon("expand")
+	IconCollapse      = icon("collapse")
 	IconChevronUp     = icon("chevron-up")   // IconChevronDown 倒过来：查找栏的「上一个」、收起
 	IconChevronBack   = icon("chevron-back") // 行尾箭头左右翻过来：看大图的上一张
 	IconStop          = icon("stop")

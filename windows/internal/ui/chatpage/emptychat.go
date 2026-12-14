@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -25,13 +26,44 @@ func (a *Page) centerComposer(c *ui.Context, p *chatPane) bool {
 	return height >= 560 && a.chatStreamWidth(c, p) >= 480
 }
 
-func emptyState(c *ui.Context, centered bool) {
+func (a *Page) emptyState(c *ui.Context, p *chatPane, centered bool) {
 	title := ui.Column(c).Grow(1).MinHeight(0).AlignItems(ui.Center).Justify(ui.Center).Clip()
 	if centered {
-		title.Justify(ui.End).Padding(0, 0, 22, 0)
+		title.Justify(ui.End).Padding(0, 0, 26, 0)
 	}
 	title.Children(func() {
+		cwd := a.chatCwd(p)
+		if centered && cwd != "" && cwd != "/" {
+			name := hostlink.Session{Cwd: cwd}.Place()
+			a.projectTitle(c, p, cwd, name)
+			return
+		}
 		ui.Text(c, locales.EmptyChatTitle()).FontSize(emptyTitleSize).FontWeight(widget.WeightPageTitle).TextColor(widget.Of(c).Text).TextAlign(ui.Center)
+	})
+}
+
+// 项目名直接打开目录选择器。目录名太长时保留两端，完整路径也在下方与悬停提示中。
+func (a *Page) projectTitle(c *ui.Context, p *chatPane, cwd, name string) {
+	k := widget.Of(c)
+	lead, end := locales.ChatProjectLead(), locales.ChatProjectEnd()
+	// 为长语言的提示和目录名同时留位置。先适当缩小标题，再截短目录。
+	size := float32(emptyTitleSize)
+	w, _ := c.MeasureText(0, ui.Span{Text: lead + end, Size: size, Weight: widget.WeightPageTitle})
+	if room := min(a.chatStreamWidth(c, p)*.94, chatWidth) - 156; w > room {
+		size = max(21, size*room/w)
+	}
+	ui.Row(c).AlignItems(ui.Center).Justify(ui.Center).MaxWidthPercent(94).MaxWidth(chatWidth).Gap(4).Label(locales.EmptyChatTitle()).Children(func() {
+		word := func(s string) {
+			ui.Text(c, s).FontSize(size).FontWeight(widget.WeightPageTitle).TextColor(k.Text).Shrink(0).SingleLine()
+		}
+		word(lead)
+		b := ui.ButtonBase(c).Label(name).Description(locales.ChatChangeCwd()).Tooltip(cwd).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(5).Padding(2, 4)
+		widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(c, b).Children(func() {
+			ui.Text(c, name).FontSize(size).FontWeight(widget.WeightPageTitle).TextColor(k.Secondary).MinWidth(0).Shrink(1).SingleLine().TruncateMiddle()
+			ui.Icon(c, widget.IconChevronDown).Size(17, 17).TextColor(k.Secondary).Shrink(0)
+		})
+		b.OnClick(func() { a.openCwdPicker(p, cwd) })
+		word(end)
 	})
 }
 

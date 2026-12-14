@@ -79,11 +79,19 @@ func (a *Page) draftField(c *ui.Context, p *chatPane, hint, before string, ready
 	lines := composerMaxLines(winH, natural)
 	var in ui.Element
 	// 用外层留白隔开正文和工具栏，避免滚动时露出下一行，保持代码块左右边距一致。
-	ui.Column(c.Key("draft")).FillWidth().Padding(5, draftPadding).Children(func() {
+	col := ui.Column(c.Key("draft")).Grow(1).MinWidth(0).Padding(5, draftPadding)
+	if p.editorExpanded {
+		col.AlignSelf(ui.Stretch).MinHeight(0)
+	}
+	col.Children(func() {
 		in = richtext.EditorBase(c, d, opt).FillWidth().FocusRing(false).Disabled(!ready)
 		if in.Changed() && typedFence(d, before, p.input.visible) {
 			p.syncDraft()
 			c.Invalidate()
+		}
+		if p.editorExpanded {
+			in.Grow(1).MinHeight(0)
+			return
 		}
 		h, ok := d.ContentHeight()
 		if !ok && d.Text().Len() > 0 {
@@ -102,7 +110,11 @@ func (a *Page) handleDraftKey(p *chatPane, svc ui.Services, key ui.Key, mods ui.
 		if a.slashKey(p, key) {
 			return true
 		}
-		if key == ui.KeyEnter {
+		if p.editorExpanded && key == ui.KeyEscape {
+			p.editorExpanded = false
+			return true
+		}
+		if !p.editorExpanded && key == ui.KeyEnter {
 			a.sendDraft(p)
 			return true
 		}
@@ -114,6 +126,10 @@ func (a *Page) handleDraftKey(p *chatPane, svc ui.Services, key ui.Key, mods ui.
 		case ui.KeyA:
 			return selectDraftCode(&p.input.doc)
 		case ui.KeyEnter:
+			if p.editorExpanded {
+				a.sendDraft(p)
+				return true
+			}
 			return exitDraftCode(&p.input.doc)
 		case ui.KeyC, ui.KeyInsert:
 			return a.draftCommand(p, svc, "copy")

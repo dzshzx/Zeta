@@ -383,16 +383,15 @@ func TestSidebarHarnessIconGeometry(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到会话行工具图标")
 	}
-	sub, ok := f.tt.Find("project")
-	if !ok {
-		t.Fatalf("找不到会话行副标题")
+	if row.Bounds.H > 36 || f.tt.HasText("project") || !strings.Contains(row.Description, "project") {
+		t.Fatalf("普通会话应以单行显示并保留目录说明：%+v", row)
 	}
-	const wantIconSize float32 = 24
+	const wantIconSize float32 = 18
 	if icon.W != wantIconSize || icon.H != wantIconSize {
 		t.Fatalf("工具图标槽位应为 %.0f×%.0f，实际 %.1f×%.1f", wantIconSize, wantIconSize, icon.W, icon.H)
 	}
-	if gap := sub.X - (icon.X + icon.W); gap < 9.5 || gap > 10.5 {
-		t.Fatalf("工具图标与文案间距应为 10 DIP，实际 %.2f", gap)
+	if gap := icon.X - row.Bounds.X; gap < 7.5 || gap > 8.5 {
+		t.Fatalf("工具标识应在会话行左侧留出 8 DIP，实际 %.2f", gap)
 	}
 	rowCenterY := row.Bounds.Y + row.Bounds.H/2
 	iconCenterY := icon.Y + icon.H/2
@@ -487,4 +486,31 @@ func TestSearchScrollAndReplace(t *testing.T) {
 	if f.opened() != "item-01" {
 		t.Fatalf("更换查询后打开了 %q", f.opened())
 	}
+}
+
+func TestSidebarFoldFiltersSelectionAndRevealsResult(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "s1", Pinned: true, Title: "修登录页", Harness: "codex", Updated: at(13)},
+		{ID: "s2", Title: "查索引", Harness: "claude", Updated: at(12)},
+	}})
+	f.tt.Frame()
+	f.click(t, "置顶")
+	f.tt.Frame()
+	f.notSee(t, "修登录页")
+	if rows := f.app.visible(); len(rows) != 1 || rows[0].ID != "s2" {
+		t.Fatalf("全选仍会包括收起组中的会话 %v", rows)
+	}
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type("登录")
+	f.tt.Key(0, ui.KeyEnter)
+	f.reportSession("s1")
+	if id := f.opened(); id != "s1" || len(f.app.visible()) != 2 {
+		var ids []string
+		for _, x := range f.app.visible() {
+			ids = append(ids, x.ID)
+		}
+		t.Fatalf("从搜索打开置顶会话后未展开所在组，当前 %q，分组 %v，可见 %v", id, f.app.layout.folded, ids)
+	}
+	f.see(t, "修登录页", "查索引")
 }

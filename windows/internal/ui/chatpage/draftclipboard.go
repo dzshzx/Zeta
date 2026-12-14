@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"strings"
 	"unicode"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -96,8 +95,6 @@ func copyDraft(all richtext.Text, start, end int) transfer.Data {
 }
 
 const (
-	// 与桌面版一致，按剪贴板文本的 UTF-16 单元数判断是否折叠。
-	foldPasteAt      = 5000
 	maxClipboardHTML = 100000
 	pasteLinkPrefix  = "zeta-paste:"
 )
@@ -210,17 +207,7 @@ func insertLiteral(d *richtext.Document, s string) {
 
 // 长日志只在输入框里占一个位置。正文留在本地，复制、存草稿和发送时都使用完整内容。
 func foldPaste(d *richtext.Document, s string) bool {
-	if len(s) < foldPasteAt {
-		return false
-	}
-	count := 0
-	for _, r := range s {
-		count += utf16.RuneLen(r)
-		if count >= foldPasteAt {
-			break
-		}
-	}
-	if count < foldPasteAt {
+	if !widget.LongText(s) {
 		return false
 	}
 	s = pasteLines(s)

@@ -37,18 +37,7 @@ func (ch *Chat) userMessage(c *ui.Context, it items.Item, row int) {
 		if it.Text == "" {
 			return
 		}
-		k := widget.Of(c)
-		text := it.Text
-		// 用户气泡与回答间留一行左右的间隔，外层开 Selectable 让拖选触发列表滚动。
-		bubble := widget.Surface{Shape: widget.ShapeBubble, Fill: k.Bubble, Edge: ch.editingEdge(c, it)}
-		bubble.Paint(ui.Box(c)).Selectable().MaxWidthPercent(bubbleWidthPercent).Padding(10.5, 16).ContextMenu(func(m *ui.Menu) {
-			widget.CopyItem(c, m, text)
-			if ch.UserMenu != nil {
-				ch.UserMenu(c, m, it, ch.laterThan(row))
-			}
-		}).Children(func() {
-			ch.bubbleText(c, it).FontSize(widget.SizeBodyXL).LineHeight(1.44).TextColor(k.Text)
-		})
+		ch.userBubble(c, it, row)
 	})
 }
 
@@ -92,11 +81,17 @@ func (ch *Chat) answerBlock(c *ui.Context, it items.Item, row int) {
 			md = markdown.View(c, mathtex.Source(ch.answerSource(shown)), &ch.answer)
 		}
 		md.FillWidth()
+		if ch.Quote != nil && strings.TrimSpace(shown.Text) != "" {
+			ch.selectionAction(c, md)
+		}
 		ch.answerImages(c, it.AnswerImages)
 		if !it.Streaming && strings.TrimSpace(it.Text) != "" && markdown.Revealed(md) {
 			rowEl := ui.Row(c).AlignItems(ui.Center).Margin(6, 0, 0, -8)
 			rowEl.Children(func() {
 				copyButton(c, rowEl, it.Text)
+				if ch.Quote != nil {
+					widget.FlatButtonTip(c, widget.IconAsk, locales.ChatQuoteAnswer(), widget.FlatMD, widget.FlatIconMD, 6).KeepFocus().OnClick(func() { ch.Quote(shown.Text) })
+				}
 				ch.actions(c, row)
 			})
 		}
@@ -124,7 +119,7 @@ type answerCopyKey struct{}
 
 func copyButton(c *ui.Context, host ui.Element, text string) {
 	copiedAt := ui.Local(host, answerCopyKey{}, func() time.Time { return time.Time{} })
-	widget.FlatCopyButton(c, copiedAt, locales.CommonCopy(), func() string { return text }, widget.FlatMD, widget.FlatIconMD, true)
+	widget.FlatCopyAction(c, copiedAt, locales.CommonCopy(), func() { copyMessage(c, text, true) }, widget.FlatMD, widget.FlatIconMD, true)
 }
 
 func typingDots(c *ui.Context) {

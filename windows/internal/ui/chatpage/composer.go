@@ -23,43 +23,71 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 	ready := p.src.Conv != nil && p.src.CwdProblem == nil
 	hint := composerHint(a.harness(p).Names.Short, p.state.Busy)
 	// 按对话固定输入栏的身份，托盘显隐和窗口缩放都不能打断输入法组字。
-	widget.DockShadow(widget.DockSurface(k).Paint(ui.Column(c.Key(p.convID))).FillWidth().Clip().Padding(10, composerPadding).Gap(4), k).Children(func() {
+	panel := widget.DockShadow(widget.DockSurface(k).Paint(ui.Column(c.Key(p.convID))).FillWidth().Clip().Padding(10, composerPadding).Gap(4), k)
+	if p.editorExpanded {
+		panel.Grow(1).MinHeight(0)
+	}
+	panel.Children(func() {
 		before := p.input.visible
 		p.syncDraft()
 		a.slashList(c, p)
 		a.composerAttachments(c, p)
-		in := a.draftField(c, p, hint, before, ready)
-		if ready {
-			in.KeyShortcuts(ui.Alt, ui.KeyL)
-			c.OnWindowShortcut(ui.Alt, ui.KeyL, func() {
-				if p.find.open {
-					p.closeFind()
+		row := ui.Row(c.Key("editor")).FillWidth().AlignItems(ui.Start)
+		if p.editorExpanded {
+			row.Grow(1).MinHeight(0)
+		}
+		row.Children(func() {
+			in := a.draftField(c, p, hint, before, ready)
+			if ready {
+				in.KeyShortcuts(ui.Alt, ui.KeyL)
+				c.OnWindowShortcut(ui.Alt, ui.KeyL, func() {
+					if p.find.open {
+						p.closeFind()
+					}
+					in.Focus()
+				})
+				c.OnWindowShortcut(ui.Cmd, ui.KeyU, func() { a.pickAttachments(false, false) })
+			}
+			if p.focusDraft && ready && !p.src.Opening {
+				p.focusDraft = false
+				if emptyChat(p) && !p.find.open {
+					in.Focus()
 				}
-				in.Focus()
-			})
-			c.OnWindowShortcut(ui.Cmd, ui.KeyU, func() { a.pickAttachments(false, false) })
-		}
-		if p.focusDraft && ready && !p.src.Opening {
-			p.focusDraft = false
-			if emptyChat(p) && !p.find.open {
+			}
+			if p.insert != "" {
+				if strings.TrimSpace(p.draft) == "" {
+					p.input.doc.SetText(richtext.NewText(p.insert))
+				} else {
+					p.input.doc.InsertText(p.insert)
+				}
+				p.insert = ""
+				p.syncDraft()
 				in.Focus()
 			}
-		}
-		if p.insert != "" {
-			if strings.TrimSpace(p.draft) == "" {
-				p.input.doc.SetText(richtext.NewText(p.insert))
-			} else {
-				p.input.doc.InsertText(p.insert)
+			if p.caret.resume {
+				in.Focus()
+				p.caret.resume = false
 			}
-			p.insert = ""
-			p.syncDraft()
-			in.Focus()
-		}
-		if p.caret.resume {
-			in.Focus()
-			p.caret.resume = false
-		}
-		p.caret.focused = in.Focused()
+			p.caret.focused = in.Focused()
+			_, natural := c.MeasureText(0, ui.Span{Text: "M", Size: composerFontSize})
+			// 手动换过行或自然折到了五行再提供展开。展开后即使删空也不改变回车的作用。
+			line := max(natural, composerFontSize*composerLeading)
+			wrapped := p.draft != "" && in.LayoutBounds().H >= 5*line-1
+			if ready && (p.editorExpanded || strings.Contains(p.draft, "\n") || wrapped) {
+				label, icon := locales.ComposerExpand(), widget.IconExpand
+				if p.editorExpanded {
+					label, icon = locales.ComposerCollapse(), widget.IconCollapse
+				}
+				widget.FlatButtonTip(c, icon, label, widget.FlatMD, widget.BarIconSize, 6).KeepFocus().Expanded(p.editorExpanded).OnClick(func() {
+					if p.find.open {
+						p.closeFind()
+					}
+					p.editorExpanded = !p.editorExpanded
+					in.Focus()
+				})
+			}
+		})
+
 		a.composerToolbar(c, p, ready)
 	})
 }
@@ -135,11 +163,16 @@ func (a *Page) attachMenu(c *ui.Context) {
 // sendWith 处理裸设置命令，或发出输入框里的 text 和待发的附件：没东西可发、对话没打开或起不了进程时不发，返回 false（输入框不清）。
 // 校验通过、发起异步发送之前先调用 clear 清空输入框，避免发送同步失败回填后又被外层清空；
 // 发出去的附件从输入栏拿掉，没发出去时原因显示在输入栏上方，字和附件放回输入栏。
-func (a *Page) sendWith(text string, clear func()) bool {
+func (a *Page) sendWith(text string, clear func()) (sent bool) {
 	p := a.pane
 	if p == nil || p.src.Conv == nil || p.src.CwdProblem != nil || !sendable(p, text) {
 		return false
 	}
+	defer func() {
+		if sent {
+			p.editorExpanded = false
+		}
+	}()
 	if p.acts.editing != nil {
 		return a.submitEdit(p, text, clear)
 	}
@@ -263,7 +296,7 @@ func composerHint(name string, busy bool) string {
 	if busy {
 		return locales.ComposerHintBusy(name)
 	}
-	return locales.ComposerHint(name)
+	return locales.ComposerDescribe(name)
 }
 
 // harnessMenu 在尚未开始的新对话输入栏中切换工具，列的是这台设备的工具描述里本版认得的几种。桌面版才有（手机版在模型菜单里换工具），

@@ -1,0 +1,155 @@
+package chatpage
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestQuoteSelectedAnswerAndContinue(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.pushItems(`[{"kind":"user","id":"q","text":"怎样继续？"},{"kind":"answer","id":"a","text":"保留会话标识，避免选择跳动。\n\n继续验证边界情况。"}]`)
+	p := f.app.pane
+	f.click(t, locales.ComposerMessage())
+	f.tt.Type("我想确认")
+	f.tt.Frame()
+	r, ok := f.tt.Find("保留会话标识，避免选择跳动。")
+	if !ok {
+		t.Fatalf("找不到回答 %v", f.tt.Texts())
+	}
+	x, y := r.X+1, r.Y+r.H/2
+	f.tt.Press(x, y)
+	f.tt.Move(r.X+78, y)
+	f.tt.Frame()
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, locales.ChatQuoteSelection()); ok {
+		t.Fatal("选择还没完成时不应挡住正文")
+	}
+	f.tt.Release(r.X+78, y)
+	f.tt.Frame()
+	btn, ok := f.tt.AccessByRole(ui.RoleButton, locales.ChatQuoteSelection())
+	if !ok || btn.Bounds.Y < 0 || btn.Bounds.W <= 32 {
+		t.Fatalf("选中文字后没看到追问入口 %+v，内容 %v", btn, f.tt.Texts())
+	}
+	f.tt.Key(ui.Cmd, ui.KeyC)
+	copied := strings.TrimSpace(f.tt.Clipboard())
+	if !strings.HasPrefix(copied, "保留") || strings.Contains(copied, "继续") {
+		t.Fatalf("原生复制选区变了 %q", copied)
+	}
+	f.click(t, locales.ChatQuoteSelection())
+	f.tt.Frame()
+	if !f.tt.Focused(locales.ComposerMessage()) || len(f.sent("conv.send")) != 0 {
+		t.Fatal("引用时没有把焦点交给草稿或发生误发")
+	}
+	f.tt.Type("依据是什么？")
+	want := "我想确认\n> " + copied + "\n依据是什么？"
+	if p.draft != want {
+		t.Fatalf("引用后追问 %q，想要 %q", p.draft, want)
+	}
+	f.tt.Key(0, ui.KeyEnter)
+	f.checkSentDraft(t, want)
+}
+
+func TestQuoteFullAnswerIsOneUndo(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.pushItems(`[{"kind":"answer","id":"a","text":"先看 **A**。\n\n再看 B。"}]`)
+	p := f.app.pane
+	f.click(t, locales.ComposerMessage())
+	f.tt.Type("开始继续")
+	f.tt.Key(0, ui.KeyLeft)
+	f.tt.Key(0, ui.KeyLeft)
+	f.click(t, locales.ChatQuoteAnswer())
+	f.tt.Frame()
+	if got, want := p.draft, "开始\n> 先看 **A**。\n> \n> 再看 B。\n\n继续"; got != want {
+		t.Fatalf("引用整条回答破坏草稿 %q，期望 %q", got, want)
+	}
+	if pos, _ := p.input.doc.Selection(); p.input.doc.Text().ParagraphStyleAt(pos).Quote {
+		t.Fatal("新段落还在引用里")
+	}
+	f.tt.Key(ui.Cmd, ui.KeyZ)
+	if p.draft != "开始继续" {
+		t.Fatalf("没有一步撤回引用 %q", p.draft)
+	}
+}
+
+func TestQuotePreservesRichDraftAndCode(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	p := f.app.pane
+	f.tt.SetClipboardData(webClip("现有的例子", "<p><strong>现有的例子</strong></p><pre><code>one\ntwo</code></pre>"))
+	f.tt.Key(ui.Cmd, ui.KeyV)
+	before := p.draft
+	d := &p.input.doc
+	d.SetSelection(d.Text().Len()-2, d.Text().Len()-1)
+	p.quoteReply("新回复")
+	f.tt.Frame()
+	f.tt.Type("再说说")
+	if !strings.Contains(before, "**现有的例子**") || p.draft != before+"\n> 新回复\n再说说" {
+		t.Fatalf("原格式 %q，引用后 %q", before, p.draft)
+	}
+}
+
+func TestAnswerCopyAndPastePreservesFormat(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	const src = "检查 **边界** 和 `main.go`。"
+	f.pushItems(`[{"kind":"answer","id":"a","text":"` + src + `"}]`)
+	f.click(t, locales.CommonCopy())
+	f.click(t, locales.ComposerMessage())
+	f.tt.Key(ui.Cmd, ui.KeyV)
+	p := f.app.pane
+	if p.draft != src || p.input.visible != "检查 边界 和 main.go。" {
+		t.Fatalf("普通粘贴没有还原复制的回答 %q / %q", p.draft, p.input.visible)
+	}
+	f.tt.Key(ui.Cmd, ui.KeyA)
+	f.tt.Key(ui.Cmd|ui.Shift, ui.KeyV)
+	if p.input.visible != src || p.draft != src {
+		t.Fatalf("纯文本粘贴改写了回答 %q / %q", p.draft, p.input.visible)
+	}
+}
+
+func TestQuoteRestoresAfterSavingAndSending(t *testing.T) {
+	const raw = "我想确认\n> 第一条\n> \n> 第二条\n**你怎么看？**"
+	doc := restoreDraftText(raw)
+	if got := promptText(doc); got != raw {
+		t.Fatalf("恢复草稿改写了原文 %q", got)
+	}
+	var quoted []bool
+	for _, p := range doc.Paragraphs() {
+		quoted = append(quoted, p.Style.Quote)
+	}
+	if len(quoted) != 5 || quoted[0] || !quoted[1] || !quoted[2] || !quoted[3] || quoted[4] {
+		t.Fatalf("引用段落错位 %v", quoted)
+	}
+	const code = "```\n> /dev/null\n```"
+	if d := restoreDraftText(code); d.ParagraphStyleAt(0).Quote || promptText(d) != code {
+		t.Fatal("代码块被误认为引用")
+	}
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.pushItems(`[{"kind":"user","id":"q","text":"我想确认\n> 保留这句话\n**你怎么看？**"}]`)
+	f.tt.Frame()
+	f.see(t, "保留这句话", "你怎么看？")
+	if _, ok := f.tt.Find("> 保留这句话"); ok {
+		t.Fatal("已发引用仍显示标记")
+	}
+	r, ok := f.tt.Find("保留这句话")
+	if !ok {
+		t.Fatal("找不到气泡中的原话")
+	}
+	f.tt.Move(r.X+8, r.Y+5)
+	f.tt.Frame()
+	f.click(t, locales.ChatCopyMessage())
+	if got := f.tt.Clipboard(); got != "我想确认\n> 保留这句话\n**你怎么看？**" {
+		t.Fatalf("气泡复制丢失格式 %q", got)
+	}
+	f.tt.Key(ui.Cmd, ui.KeyF)
+	f.tt.Type("保留")
+	f.tt.Frame()
+	if _, n := f.app.pane.list.FindCount(); n != 1 {
+		t.Fatal("无法在引用里查找")
+	}
+}

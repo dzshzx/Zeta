@@ -228,7 +228,7 @@ func (a *Page) answer(p *chatPane, pr prompt.Prompt, reply prompt.Reply) {
 }
 
 // 失败回调可能晚于问题撤回或切换会话。只向原会话交回未发送的文字。
-func (a *Page) failedAnswer(key questionDraftKey, sent promptForm, err error) {
+func (a *Page) failedAnswer(key sessionKey, sent promptForm, err error) {
 	sent.sending = false
 	if p := a.pane; p != nil && p.questionKey() == key {
 		if p.asyncForm.id == sent.id {

@@ -90,10 +90,10 @@ func TestSidebarCollapses(t *testing.T) {
 	f.tt.Key(ui.Cmd, ui.KeyK)
 	f.tt.Frame()
 	f.see(t, "修登录页")
-	if f.hub.Settings().SidebarHidden() {
-		t.Fatal("Ctrl+K 展开侧栏没存进设置")
+	if !f.hub.Settings().SidebarHidden() || !f.tt.Focused(locales.ShortcutSearch()) {
+		t.Fatal("搜索面板应获取焦点并保留侧栏收起偏好")
 	}
-	f.tt.Key(ui.Cmd|ui.Shift, ui.KeyS)
+	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
 	f.notSee(t, "修登录页")
 	f.tt.Key(ui.Cmd|ui.Shift, ui.KeyS)
@@ -270,7 +270,9 @@ func TestNarrowNavigationReturnsToChat(t *testing.T) {
 	f.tt.Key(ui.Cmd, ui.KeyK)
 	f.tt.Type("登录")
 	f.tt.Frame()
-	f.notSee(t, locales.ComposerSend())
+	if !f.tt.Focused(locales.ShortcutSearch()) || !f.app.layout.sidebarHidden() {
+		t.Fatal("单栏下搜索没有保持当前页面和键盘焦点")
+	}
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
 	if in, ok := f.tt.AccessByRole(ui.RoleTextField, locales.ComposerMessage()); !ok || in.Value != "未发送的内容" {

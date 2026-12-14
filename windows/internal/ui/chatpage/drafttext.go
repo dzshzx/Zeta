@@ -15,8 +15,21 @@ func restoreDraftText(s string) richtext.Text {
 		if promptText(t) == s {
 			return t
 		}
+		if quoted, ok := quotedDraft(s); ok {
+			return quoted
+		}
 	}
 	return richtext.NewText(s)
+}
+
+// 消息气泡与输入框采用同一份格式判断。可以无损还原的才排版，
+// 路径、日志和需要逐字显示的例子仍按原文显示、查找和复制。
+func promptMarkdown(s string) string {
+	t := restoreDraftText(s)
+	if t.String() == s {
+		return ""
+	}
+	return t.Markdown()
 }
 
 func promptText(t richtext.Text) string {
