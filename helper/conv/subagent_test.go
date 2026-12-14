@@ -207,6 +207,23 @@ func kinds(items []any) []string {
 	return out
 }
 
+func TestSubagentFailedOrMissingReadClearsMore(t *testing.T) {
+	for _, readErr := range []error{nil, errors.New("unreadable")} {
+		reads := 0
+		s := newSubagentObserver(subagentHost{
+			holderName: func(int) (string, bool) { return "", false },
+			reader:     func() func(SubagentRequest) (SubagentResult, error) { reads++; return nil },
+		})
+		l := &subagentLog{key: "a", watchers: map[int]*subagentWatcher{1: {}}, t: subagentTranscript{more: true, loaded: true}}
+		s.logs = map[string]*subagentLog{"a": l}
+		s.handleReadDone(l, 10, SubagentResult{Missing: readErr == nil}, readErr)
+		stopSubagentTimer(l)
+		if l.t.more || reads != 0 {
+			t.Fatalf("读失败或记录消失后仍立即重读 err=%v reads=%d", readErr, reads)
+		}
+	}
+}
+
 func TestSubagentWatchReadsIncrementally(t *testing.T) {
 	fake := &fakeSubagent{reply: func(n int, _ SubagentRequest) (SubagentResult, error) {
 		switch n {

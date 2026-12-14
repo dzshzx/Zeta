@@ -62,7 +62,7 @@ func ReadSubagent(e *harness.Env, req conv.SubagentRequest, chunk int) (conv.Sub
 		Meta:          found.Meta,
 		Offset:        read.NextOffset,
 		Line:          next,
-		More:          read.Full,
+		More:          read.Full && read.NextOffset > offset,
 		Skipped:       skipped,
 		Reset:         reset,
 		IdleMs:        IdleMillis(found.Path),
