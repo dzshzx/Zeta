@@ -145,17 +145,10 @@ func (h *Hub) AutoCompact(id string) *bool {
 // CoreSettings 返回设备 id 的主机核心设置快照以及是否已从目标主机同步过。
 // 尚未连上核心时，用默认值叠加本地尚未上迁的旧设置兜底，避免冷启动展示跳变。主线程调用。
 func (h *Hub) CoreSettings(id string) (sessionproto.CoreSettings, bool) {
-	var remoteCwd, remoteHome string
-	if id != settings.Local {
-		if i := h.hostIndex(id); i >= 0 {
-			remoteCwd = h.hosts[i].DefaultCwd
-			remoteHome = h.hosts[i].Home
-		}
-	}
-	return h.coreSettingsFor(id, remoteCwd, remoteHome)
+	return h.coreSettingsFor(id, nil)
 }
 
-func (h *Hub) coreSettingsFor(id, remoteCwd, remoteHome string) (sessionproto.CoreSettings, bool) {
+func (h *Hub) coreSettingsFor(id string, host *sshlink.Host) (sessionproto.CoreSettings, bool) {
 	st := h.coreSettings[id]
 	if st != nil && st.ready {
 		return st.snap, true
@@ -165,7 +158,7 @@ func (h *Hub) coreSettingsFor(id, remoteCwd, remoteHome string) (sessionproto.Co
 		defaultHarness = st.snap.DefaultHarness
 	}
 	fallback := sessionproto.DefaultCoreSettings(defaultHarness)
-	legacy := h.legacyHostSettingsFor(id, remoteCwd, remoteHome)
+	legacy := h.legacyHostSettingsFor(id, host)
 	if legacy.DefaultHarness != nil {
 		fallback.DefaultHarness = *legacy.DefaultHarness
 		fallback.DefaultHarnessSet = true
@@ -193,7 +186,7 @@ func (h *Hub) DefaultHarness(id string) string {
 // DefaultCwd 返回设备 id 生效的默认工作目录：优先核心显式设置，空值时回退设备默认目录或家目录。
 func (h *Hub) DefaultCwd(id string) string {
 	if id == settings.Local {
-		cs, _ := h.coreSettingsFor(id, "", "")
+		cs, _ := h.CoreSettings(id)
 		if cs.DefaultCwd != "" {
 			return cs.DefaultCwd
 		}
@@ -204,40 +197,49 @@ func (h *Hub) DefaultCwd(id string) string {
 	}
 	i := h.hostIndex(id)
 	if i < 0 {
-		cs, _ := h.coreSettingsFor(id, "", "")
+		cs, _ := h.CoreSettings(id)
 		return cs.DefaultCwd
 	}
 	x := h.hosts[i]
-	cs, _ := h.coreSettingsFor(id, x.DefaultCwd, x.Home)
+	cs, _ := h.coreSettingsFor(id, &x)
 	return cmp.Or(cs.DefaultCwd, x.Home)
 }
 
 // LocalCwd 返回手机本机核心显式设定的默认工作目录；未显式设置时为空串（表示跟随 Linux 环境默认值）。
 func (h *Hub) LocalCwd() string {
-	cs, _ := h.coreSettingsFor(settings.Local, "", "")
+	cs, _ := h.CoreSettings(settings.Local)
 	return cs.DefaultCwd
 }
 
 func (h *Hub) decorateHost(x sshlink.Host) sshlink.Host {
 	if x.ID == settings.Local {
-		cs, _ := h.coreSettingsFor(settings.Local, "", "")
+		cs, _ := h.CoreSettings(settings.Local)
 		if cs.DefaultCwd != "" {
 			x.DefaultCwd = cs.DefaultCwd
 		}
 		return x
 	}
-	cs, _ := h.coreSettingsFor(x.ID, x.DefaultCwd, x.Home)
+	cs, _ := h.coreSettingsFor(x.ID, &x)
 	x.DefaultCwd = cmp.Or(cs.DefaultCwd, x.Home)
 	return x
 }
 
-func (h *Hub) legacyHostSettingsFor(id, remoteCwd, remoteHome string) settings.LegacyHostSettings {
+func (h *Hub) legacyHostSettingsFor(id string, host *sshlink.Host) settings.LegacyHostSettings {
 	st := h.coreState(id)
 	if st.legacyCleared {
 		return settings.LegacyHostSettings{}
 	}
 	if st.legacy != nil {
 		return *st.legacy
+	}
+	if host == nil && id != settings.Local {
+		if i := h.hostIndex(id); i >= 0 {
+			host = &h.hosts[i]
+		}
+	}
+	var remoteCwd, remoteHome string
+	if host != nil {
+		remoteCwd, remoteHome = host.DefaultCwd, host.Home
 	}
 	l := h.settings.LegacyHostSettings(id, remoteCwd, remoteHome)
 	st.legacy = &l
@@ -270,14 +272,7 @@ func (h *Hub) migrateLegacyCoreSettings(id string) {
 	if st.migrated {
 		return
 	}
-	var remoteCwd, remoteHome string
-	if id != settings.Local {
-		if i := h.hostIndex(id); i >= 0 {
-			remoteCwd = h.hosts[i].DefaultCwd
-			remoteHome = h.hosts[i].Home
-		}
-	}
-	legacy := h.legacyHostSettingsFor(id, remoteCwd, remoteHome)
+	legacy := h.legacyHostSettingsFor(id, nil)
 	if !legacy.HasRawEntries {
 		return
 	}

@@ -717,19 +717,45 @@ func (h *Hub) dropActivity(id string) {
 
 func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 	defer h.changed()
-	dropped := map[string]bool{}
-	prior := make(map[string]hostlink.Session)
-	for _, s := range h.sessions {
-		if s.Backend == id {
-			prior[s.ID] = s
+	// 只给本次替换的会话记录旧下标。零值表示原列表中没有该会话。
+	replaced := make(map[string]int, len(u.Upsert)+len(u.Remove))
+	for _, s := range u.Upsert {
+		replaced[s.ID] = 0
+	}
+	for _, sid := range u.Remove {
+		replaced[sid] = 0
+	}
+	capacity := len(u.Upsert) + len(h.sessions)
+	if u.Full {
+		for i := range h.sessions {
+			if h.sessions[i].Backend == id {
+				capacity--
+			}
 		}
 	}
-	upsert := slices.Clone(u.Upsert)
+	upsert := make([]hostlink.Session, len(u.Upsert), capacity)
+	copy(upsert, u.Upsert)
+	next := upsert
+	for i, s := range h.sessions {
+		if s.Backend == id {
+			if _, ok := replaced[s.ID]; ok {
+				replaced[s.ID] = i + 1
+				continue
+			}
+			if u.Full {
+				continue
+			}
+		}
+		next = append(next, s)
+	}
 	for i := range upsert {
 		upsert[i].Harness = sessionproto.NormalizeHarness(upsert[i].Harness)
-		dropped[upsert[i].ID] = true
+		var previous hostlink.Session
+		if pos := replaced[upsert[i].ID]; pos > 0 {
+			previous = h.sessions[pos-1]
+		}
 		k := Key(upsert[i])
-		h.reconcilePendingRank(k, &upsert[i], prior[upsert[i].ID])
+		h.reconcilePendingRank(k, &upsert[i], previous)
 		if !upsert[i].Archived {
 			h.archiveGen[k]++
 		}
@@ -740,13 +766,7 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 		}
 	}
 	// 移出工作集不代表删除。取消置顶或取消归档的推送可能先于位置写入。
-	for _, sid := range u.Remove {
-		dropped[sid] = true
-	}
-	kept := slices.DeleteFunc(slices.Clone(h.sessions), func(s hostlink.Session) bool {
-		return s.Backend == id && (u.Full || dropped[s.ID])
-	})
-	h.sessions = append(upsert, kept...)
+	h.sessions = next
 }
 
 // Sessions 是列着的各台的会话，不按什么排（侧栏的先后见 Groups、Ordered）。只读。

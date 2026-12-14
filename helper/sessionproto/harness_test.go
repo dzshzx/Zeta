@@ -5,6 +5,19 @@ import (
 	"testing"
 )
 
+func TestValidHarnessRequiresCanonicalName(t *testing.T) {
+	for _, name := range []string{HarnessClaude, HarnessCodex, HarnessAgy} {
+		if !ValidHarness(name) {
+			t.Errorf("拒绝了正式工具名 %q", name)
+		}
+	}
+	for _, name := range []string{"", "unknown", "CLAUDE", " agy", "codex "} {
+		if ValidHarness(name) {
+			t.Errorf("接受了非正式工具名 %q", name)
+		}
+	}
+}
+
 func TestHarnessInfoFromNewerCore(t *testing.T) {
 	raw := `{"harnesses":[
 		{"name":"claude","names":{"title":"Claude Code","shiny":"x"},"caps":{"mcp_panel":true,"teleport":true},
