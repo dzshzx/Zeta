@@ -485,3 +485,27 @@ func TestClientOnCloseRunsOnceBeforeCloseReturns(t *testing.T) {
 		t.Fatalf("final OnClose calls = %d, want 1", calls.Load())
 	}
 }
+
+func TestMergeEnvDeduplicatesOverrides(t *testing.T) {
+	got := mergeEnv(
+		[]string{"PATH=/usr/bin", "NO_PROXY=corp.local", "BROWSER=firefox"},
+		[]string{"NO_PROXY=corp.local,127.0.0.1,localhost", "EXTRA=1"},
+	)
+	var noProxyCount, browserCount int
+	var noProxyVal string
+	for _, kv := range got {
+		if strings.HasPrefix(kv, "NO_PROXY=") {
+			noProxyCount++
+			noProxyVal = strings.TrimPrefix(kv, "NO_PROXY=")
+		}
+		if kv == "BROWSER=firefox" {
+			browserCount++
+		}
+	}
+	if noProxyCount != 1 || noProxyVal != "corp.local,127.0.0.1,localhost" {
+		t.Fatalf("NO_PROXY count=%d val=%q (env=%v)", noProxyCount, noProxyVal, got)
+	}
+	if browserCount != 1 {
+		t.Fatalf("untouched key missing: env=%v", got)
+	}
+}

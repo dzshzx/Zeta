@@ -7,7 +7,10 @@ import (
 	"cmp"
 	"encoding/json"
 	"io"
+	"net/url"
+	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -103,6 +106,10 @@ func startACP(cfg acpStartConfig) (*bridgekit.Client, error) {
 		}
 		cfg.CloudCodeEndpoint = proxy.URL()
 	}
+	env := []string{"BROWSER=true"}
+	if isLoopbackURL(cfg.CloudCodeEndpoint) {
+		env = append(env, loopbackNoProxyEnv()...)
+	}
 	clientCfg := acpClientConfig(cfg.OnNotify, cfg.OnRequest)
 	clientCfg.OnClose = proxy.Close
 	client, err := bridgekit.StartClient(bridgekit.StartConfig{
@@ -110,7 +117,7 @@ func startACP(cfg acpStartConfig) (*bridgekit.Client, error) {
 		Args:   buildACPArgs(cfg),
 		Cwd:    cfg.Cwd,
 		Home:   cfg.Home,
-		Env:    []string{"BROWSER=true"},
+		Env:    env,
 		Stderr: cfg.Stderr,
 		Client: clientCfg,
 	})
@@ -119,6 +126,38 @@ func startACP(cfg acpStartConfig) (*bridgekit.Client, error) {
 		return nil, err
 	}
 	return client, nil
+}
+
+func isLoopbackURL(raw string) bool {
+	if raw == "" {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "127.0.0.1" || host == "localhost" || host == "::1"
+}
+
+func loopbackNoProxyEnv() []string {
+	merged := mergeNoProxyList(cmp.Or(os.Getenv("NO_PROXY"), os.Getenv("no_proxy")), "127.0.0.1", "localhost")
+	return []string{"NO_PROXY=" + merged, "no_proxy=" + merged}
+}
+
+func mergeNoProxyList(existing string, required ...string) string {
+	var items []string
+	for part := range strings.SplitSeq(existing, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			items = append(items, trimmed)
+		}
+	}
+	for _, req := range required {
+		if !slices.ContainsFunc(items, func(s string) bool { return strings.EqualFold(s, req) }) {
+			items = append(items, req)
+		}
+	}
+	return strings.Join(items, ",")
 }
 
 // ClientVersion 是 CLI 入口（Run）与 ProbeModels 握手时报给 agy 的默认客户端版本；
