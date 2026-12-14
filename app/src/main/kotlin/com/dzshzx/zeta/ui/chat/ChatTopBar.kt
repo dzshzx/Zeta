@@ -59,11 +59,11 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-internal fun ChatTopBarTitle(conversation: Conversation, usable: Boolean) {
+internal fun ChatTopBarTitle(conversation: Conversation, usable: Boolean, lane: Boolean) {
     if (usable && !conversation.hasItems && !conversation.loadingHistory) {
         HostSwitcher()
     } else {
-        ChatHeader(conversation = conversation)
+        ChatHeader(conversation = conversation, lane = lane)
     }
 }
 
@@ -141,9 +141,7 @@ internal fun ChatTopBar(
 }
 
 @Composable
-private fun ChatHeader(conversation: Conversation) {
-    val lane =
-        rememberComposerStatusSummary(conversation).let { it.agents != null || it.todos != null }
+private fun ChatHeader(conversation: Conversation, lane: Boolean) {
     val liveActivity =
         conversation.turnActivity?.takeIf {
             !lane && conversation.busy && it.prominent && it.text.isNotEmpty()

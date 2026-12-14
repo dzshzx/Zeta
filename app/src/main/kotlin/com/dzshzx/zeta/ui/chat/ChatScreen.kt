@@ -170,7 +170,11 @@ fun ChatScreen(
                             onArtifacts = openArtifactsAction,
                             onCopyLink = copySessionLinkAction(context, conversation.sessionLink),
                         ) {
-                            ChatTopBarTitle(conversation = conversation, usable = usable)
+                            ChatTopBarTitle(
+                                conversation = conversation,
+                                usable = usable,
+                                lane = statusSummary.agents != null || statusSummary.todos != null,
+                            )
                         }
                     },
                 ) { padding ->
