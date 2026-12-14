@@ -122,13 +122,30 @@ func copyDraft(all richtext.Text, start, end int) transfer.Data {
 }
 
 const (
-	maxClipboardHTML = 100000
-	pasteLinkPrefix  = "zeta-paste:"
+	maxClipboardHTML                 = 100000
+	pasteLinkPrefix                  = "zeta-paste:"
+	vscodeData       transfer.Format = "vscode-editor-data"
 )
 
 func clipString(data transfer.Data, format transfer.Format) string {
 	b, _ := data.Read(format)
 	return string(b)
+}
+
+// 只展开这次粘贴用得到的格式。VS Code 的语法着色不作为富文本插入。
+func pasteFormats(data transfer.Data) (plain, md, html string) {
+	plain = clipString(data, transfer.Text)
+	if plain != "" {
+		if _, err := data.Read(vscodeData); err == nil {
+			return plain, "", ""
+		}
+	}
+	md = clipString(data, transfer.Markdown)
+	if md != "" && (plain == "" || md == plain || pasteLines(md) == pasteLines(plain)) {
+		// 回答的原文同时提供纯文本和 Markdown。HTML 可能省去图片、空行和缩进。
+		return md, md, ""
+	}
+	return plain, md, clipString(data, transfer.HTML)
 }
 
 func (a *Page) pasteDraft(p *chatPane, svc ui.Clipboard, literal bool) {
@@ -137,22 +154,13 @@ func (a *Page) pasteDraft(p *chatPane, svc ui.Clipboard, literal bool) {
 		pasteText(d, svc.Text())
 		return
 	}
-	const vscode transfer.Format = "vscode-editor-data"
-	data := svc.Data(transfer.Text, transfer.HTML, transfer.Markdown, transfer.FileList, transfer.PNG, vscode)
-	plain := clipString(data, transfer.Text)
+	data := svc.Data(transfer.Text, transfer.HTML, transfer.Markdown, transfer.FileList, transfer.PNG, vscodeData)
 	if len(data.Items()) == 0 {
 		// 部分程序在系统里声明了损坏的 HTML 或位图，回退到可读的正文。
 		pasteText(d, svc.Text())
 		return
 	}
-	html := clipString(data, transfer.HTML)
-	md := clipString(data, transfer.Markdown)
-	if _, err := data.Read(vscode); err == nil && plain != "" {
-		html, md = "", ""
-	} else if md != "" && (plain == "" || md == plain || pasteLines(md) == pasteLines(plain)) {
-		// 回答的原文同时提供纯文本和 Markdown。HTML 预览可能省去图片、空行和缩进。
-		plain, html = md, ""
-	}
+	plain, md, html := pasteFormats(data)
 	rich, image := readDraftHTML(html, plain)
 	if a.pasteAttachments(p, data, image) {
 		return

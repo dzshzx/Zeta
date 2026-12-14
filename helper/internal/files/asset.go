@@ -8,6 +8,18 @@ import (
 	"syscall"
 )
 
+// AssetErrorText 返回 file-asset 写到标准错误的内容。中间目录不存在或不是目录时，网页都按资源缺失处理。
+func AssetErrorText(err error) string {
+	switch code := pathError(err); code {
+	case "not_dir":
+		return "missing"
+	case "missing", "denied":
+		return code
+	default:
+		return err.Error()
+	}
+}
+
 // WriteHTMLAsset 由主机在文档目录内打开资源，路径中的符号链接也不能越出目录。
 func WriteHTMLAsset(dst io.Writer, document, asset string) error {
 	if !filepath.IsAbs(document) || !filepath.IsAbs(asset) {

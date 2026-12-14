@@ -131,7 +131,7 @@ func excerpt(s string) string {
 
 // 查找时按原文字节定位。仅命中时还原源码即可精确标亮标记本身和链接地址。
 func (ch *Chat) formattedPrompt(it items.Item, long bool) string {
-	if long || ch.FormatPrompt == nil || !strings.ContainsAny(it.Text, "#*`[>~-_") {
+	if long || ch.FormatPrompt == nil || !widget.MayContainMarkdown(it.Text) {
 		return ""
 	}
 	if matches, _ := ch.find.matchesIn(it.ID); len(matches) > 0 {

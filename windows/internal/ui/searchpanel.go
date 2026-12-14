@@ -26,8 +26,7 @@ type searchPanel struct {
 	previous, query string
 	back            func()
 	entries         []searchEntry
-	cursor          string
-	index           int
+	index           *ui.Signal[int]
 }
 
 type searchEntry struct {
@@ -49,7 +48,7 @@ func (a *App) focusSearch() {
 		if a.chatVisible() {
 			back = a.chat.InputReturn()
 		}
-		l.panel = &searchPanel{previous: a.query, back: back, index: -1}
+		l.panel = &searchPanel{previous: a.query, back: back, index: ui.NewSignal(-1)}
 	}
 }
 
@@ -86,7 +85,7 @@ func (a *App) keepResults(p *searchPanel) {
 	if p.back != nil {
 		l.searchReturn = p.back
 	}
-	l.searchCursor = p.cursor
+	l.searchCursor = p.selectedKey()
 	l.searchIndex = -1
 }
 
@@ -183,10 +182,19 @@ func (a *App) panelEntries(p *searchPanel) []searchEntry {
 	return entries
 }
 
+func (p *searchPanel) selectedKey() string {
+	if i := p.index.Peek(); i >= 0 && i < len(p.entries) {
+		return p.entries[i].key
+	}
+	return ""
+}
+
 func (a *App) syncPanel(p *searchPanel) {
+	// 重排前取旧列表中的标识，正文命中与设备更新后仍选中原来那一条。
+	cursor := p.selectedKey()
 	if p.query != a.query {
 		p.query = a.query
-		p.cursor = ""
+		cursor = ""
 	}
 	q := p.query
 	if p.scope == searchActions {
@@ -196,43 +204,30 @@ func (a *App) syncPanel(p *searchPanel) {
 		a.hub.SetQuery(q)
 	}
 	p.entries = a.panelEntries(p)
-	// 正文命中和各台设备的更新会改变结果顺序。只在选中项换位时才跟着滚动。
-	i := slices.IndexFunc(p.entries, func(e searchEntry) bool { return e.key == p.cursor })
 	if len(p.entries) == 0 {
-		p.cursor = ""
-		p.index = -1
+		p.index.Set(-1)
 		return
 	}
-	if i < 0 {
-		i = 0
-	}
-	p.choose(i)
-}
-
-// 同一帧内可以连续收到方向键和回车。立即同步下标和标识，重排时再按标识找回选中项。
-func (p *searchPanel) choose(i int) {
-	if i != p.index || p.cursor != p.entries[i].key {
-		p.cursor = p.entries[i].key
-		p.index = i
-	}
+	i := slices.IndexFunc(p.entries, func(e searchEntry) bool { return e.key == cursor })
+	p.index.Set(max(i, 0))
 }
 
 func (a *App) panelKey(p *searchPanel, key ui.TextKey) bool {
 	if key.Mods != 0 || (key.Key != ui.KeyUp && key.Key != ui.KeyDown && key.Key != ui.KeyEnter) {
 		return false
 	}
-	n := len(p.entries)
-	if key.Text() != p.query || p.index < 0 || p.index >= n {
+	i, n := p.index.Peek(), len(p.entries)
+	if key.Text() != p.query || i < 0 || i >= n {
 		return true
 	}
 	if key.Key == ui.KeyEnter {
-		a.runResult(p, p.entries[p.index])
+		a.runResult(p, p.entries[i])
 	} else {
 		step := 1
 		if key.Key == ui.KeyUp {
 			step = -1
 		}
-		p.choose((p.index + step + n) % n)
+		p.index.Set((i + step + n) % n)
 	}
 	return true
 }

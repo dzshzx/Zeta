@@ -33,7 +33,15 @@ func TestFileAssetFailureCodes(t *testing.T) {
 	if err := os.Symlink("../outside.css", dir+"/linked.css"); err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"missing.css": "missing", "linked.css": "denied", "../outside.css": "denied"} {
+	if err := os.WriteFile(dir+"/file", []byte("body"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"missing.css":    "missing",
+		"file/style.css": "missing",
+		"linked.css":     "denied",
+		"../outside.css": "denied",
+	} {
 		var out, stderr bytes.Buffer
 		code := run([]string{"file-asset", dir + "/index.html", dir + "/" + name}, &out, &stderr)
 		if code == 0 || out.Len() != 0 || strings.TrimSpace(stderr.String()) != want {
