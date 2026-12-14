@@ -102,7 +102,7 @@ func StartClient(cfg StartConfig) (*Client, error) {
 	if cfg.Cwd != "" {
 		cmd.Dir = cfg.Cwd
 	}
-	env := append(os.Environ(), cfg.Env...)
+	env := mergeEnv(os.Environ(), cfg.Env)
 	if cfg.Home != "" {
 		env = ReplaceEnvHome(env, cfg.Home)
 		env = harnessdef.EnvWithLocalBin(env, cfg.Home)

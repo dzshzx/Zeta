@@ -11,6 +11,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -19,7 +20,9 @@ const (
 	gzipMinBodyBytes         = 1024
 	gzipMaxRatioNum          = 95
 	gzipMaxRatioDen          = 100
-	maxPreallocBodyBytes     = 64 << 20
+	maxCompressBodyBytes     = 64 << 20
+	maxInitialPreallocBytes  = 2 << 20
+	proxyBodyReadTimeout     = 30 * time.Second
 	proxyCopyBufSize         = 32 * 1024
 )
 
@@ -52,21 +55,34 @@ func (p *proxyBufferPool) Put(b []byte) {
 	p.pool.Put(&b)
 }
 
-// releaseReader 在 Close 后立即清空底层 Reader 引用，避免大请求体在 SSE 长流响应期间滞留堆中。
+// releaseReader 在 Close 后原子清空底层 Reader 引用，避免大请求体在 SSE 长流响应期间滞留堆中，
+// 同时保证上游提前响应或取消触发并发 Close 时 Read 不会发生数据竞态或空指针解引用。
 type releaseReader struct {
-	r *bytes.Reader
+	r atomic.Pointer[bytes.Reader]
+}
+
+func newReleaseReader(b []byte) *releaseReader {
+	rr := &releaseReader{}
+	rr.r.Store(bytes.NewReader(b))
+	return rr
 }
 
 func (rr *releaseReader) Read(p []byte) (int, error) {
-	if rr.r == nil {
+	r := rr.r.Load()
+	if r == nil {
 		return 0, io.EOF
 	}
-	return rr.r.Read(p)
+	return r.Read(p)
 }
 
 func (rr *releaseReader) Close() error {
-	rr.r = nil
+	rr.r.Store(nil)
 	return nil
+}
+
+type multiReadCloser struct {
+	io.Reader
+	io.Closer
 }
 
 // cloudCodeProxy 是挂在本地回环地址上的透明反向代理，供 agy acp 的 --cloud_code_endpoint 指向。
@@ -129,6 +145,7 @@ func startCloudCodeProxy(upstream string) (*cloudCodeProxy, error) {
 	p.srv = &http.Server{
 		Handler:           p,
 		ReadHeaderTimeout: 30 * time.Second,
+		IdleTimeout:       90 * time.Second,
 		BaseContext: func(net.Listener) context.Context {
 			return baseCtx
 		},
@@ -159,18 +176,30 @@ func (p *cloudCodeProxy) Close() {
 }
 
 func (p *cloudCodeProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// 已带 Content-Encoding 或已知体积小于阈值时直接流式透传，避免无谓读入内存。
-	if r.Header.Get("Content-Encoding") != "" || (r.ContentLength >= 0 && r.ContentLength < gzipMinBodyBytes) {
+	// 已带 Content-Encoding、已知体积小于阈值或超过单次压缩上限时直接流式透传，避免无谓读入内存或放大峰值。
+	if r.Header.Get("Content-Encoding") != "" ||
+		(r.ContentLength >= 0 && r.ContentLength < gzipMinBodyBytes) ||
+		r.ContentLength > maxCompressBodyBytes {
 		p.rp.ServeHTTP(w, r)
 		return
 	}
 
-	rawBody, err := readBodyWithHint(r)
+	rawBody, oversized, err := readBodyForCompression(w, r)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return
 		}
 		http.Error(w, "read request body failed", http.StatusBadRequest)
+		return
+	}
+	if oversized {
+		// 未知长度（chunked）请求超过压缩上限时，拼回已读前缀并原样流式透传给上游。
+		r.Body = multiReadCloser{
+			Reader: io.MultiReader(bytes.NewReader(rawBody), r.Body),
+			Closer: r.Body,
+		}
+		r.Header.Del("Expect")
+		p.rp.ServeHTTP(w, r)
 		return
 	}
 
@@ -184,26 +213,36 @@ func (p *cloudCodeProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if len(sendBody) == 0 {
 		r.Body = http.NoBody
 	} else {
-		r.Body = &releaseReader{r: bytes.NewReader(sendBody)}
+		r.Body = newReleaseReader(sendBody)
 	}
 	r.ContentLength = int64(len(sendBody))
 	r.TransferEncoding = nil
 	r.Header.Del("Content-Length")
+	// 服务端在读取 r.Body 时已回应本地 100 Continue，避免把 Expect 透传给上游引发多余等待或 417。
+	r.Header.Del("Expect")
 
 	p.rp.ServeHTTP(w, r)
 }
 
-func readBodyWithHint(r *http.Request) ([]byte, error) {
-	defer func() { _ = r.Body.Close() }()
-	if r.ContentLength > 0 && r.ContentLength <= maxPreallocBodyBytes {
-		var buf bytes.Buffer
-		buf.Grow(int(r.ContentLength) + bytes.MinRead)
-		if _, err := buf.ReadFrom(r.Body); err != nil {
-			return nil, err
-		}
-		return buf.Bytes(), nil
+func readBodyForCompression(w http.ResponseWriter, r *http.Request) ([]byte, bool, error) {
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(proxyBodyReadTimeout))
+	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
+
+	var buf bytes.Buffer
+	if r.ContentLength > 0 {
+		prealloc := min(r.ContentLength, maxInitialPreallocBytes)
+		buf.Grow(int(prealloc) + bytes.MinRead)
 	}
-	return io.ReadAll(r.Body)
+	if _, err := buf.ReadFrom(io.LimitReader(r.Body, maxCompressBodyBytes+1)); err != nil {
+		_ = r.Body.Close()
+		return nil, false, err
+	}
+	if int64(buf.Len()) > maxCompressBodyBytes {
+		return buf.Bytes(), true, nil
+	}
+	_ = r.Body.Close()
+	return buf.Bytes(), false, nil
 }
 
 func tryGzipBody(raw []byte) ([]byte, bool) {
@@ -222,7 +261,7 @@ func tryGzipBody(raw []byte) ([]byte, bool) {
 	gw.Reset(io.Discard)
 	gzipWriterPool.Put(gw)
 
-	if buf.Len()*gzipMaxRatioDen >= len(raw)*gzipMaxRatioNum {
+	if int64(buf.Len())*gzipMaxRatioDen >= int64(len(raw))*gzipMaxRatioNum {
 		return nil, false
 	}
 	return buf.Bytes(), true
