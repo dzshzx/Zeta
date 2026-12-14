@@ -106,6 +106,7 @@ fun ChatScreen(
     val filePreview = rememberFilePreviewHost(conversation.backend, conversation)
     CompositionLocalProvider(
         LocalChatBottomBarHeightPx provides bottomBarHeightPx,
+        LocalImageContext provides remember(conversation) { ImageLoadContext(conversation) },
         LocalToolDetailContext provides remember(conversation) { ToolDetailContext(conversation) },
         LocalOpenConversationLink provides rememberOpenConversationLink(conversation),
         LocalOpenFileLink provides filePreview::openFileLink,
@@ -252,8 +253,6 @@ private fun ChatMainContent(
             CompositionLocalProvider(
                 LocalTextFinder provides find,
                 LocalBackend provides conversation.backend,
-                LocalImageContext provides
-                    remember(conversation) { ImageLoadContext(conversation) },
             ) {
                 ConversationBody(
                     conversation = conversation,

@@ -4,11 +4,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerImages
 import com.dzshzx.zeta.core.AnswerItem
@@ -66,6 +71,56 @@ class ChatCoreImagesTest : ComposeUiTest() {
         compose
             .onAllNodesWithContentDescription(Strings.chatImageUnavailable())
             .assertCountEquals(0)
+    }
+
+    @Test
+    fun linkedImagePreviewKeepsTheSourceConversation() {
+        val path = "/workspace/preview-$tag.png"
+        val transport =
+            InMemoryHubTransport()
+                .installDefaultConvHandlers()
+                .onCall("files.stat") {
+                    Json.parseToJsonElement(
+                        """{"path":"$path","size":82,"mtime":1,"kind":"image","mime":"image/png"}""",
+                    )
+                }
+                .onCall("image") {
+                    Json.parseToJsonElement("""{"media_type":"image/png","data":"$PNG"}""")
+                }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conversation = runtime.conversations.current
+        conversation.prepare()
+        transport.awaitCall("new")
+        runtime.bridge.flush()
+        val conv = runtime.bridge.convIdOf(conversation)!!
+        transport.pushChat(conv, full = true) {
+            put(
+                "items",
+                fullItemsChange(
+                    """[{"kind":"user","id":"u","text":"看图"},{"kind":"answer","id":"a","text":"[查看样图](file://$path)"}]""",
+                ),
+            )
+        }
+        awaitCore { conversation.items.size == 2 }
+        compose.mainClock.autoAdvance = false
+        show(runtime)
+        awaitNodes(hasText("查看样图"))
+        advanceUi(400)
+        compose.onNodeWithText("查看样图").performTouchInput { click(Offset(28f, 16f)) }
+        awaitUi { transport.calls("files.stat").isNotEmpty() }
+        awaitUi {
+            transport.calls("image").isNotEmpty() ||
+                transport.calls("files.download").isNotEmpty() ||
+                compose
+                    .onAllNodesWithText(
+                        Strings.chatImageUnavailableFile(path.substringAfterLast('/')),
+                    )
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+        }
+        assertEquals(conv, transport.calls("image").singleOrNull()?.params?.str("conv_id"))
+        assertEquals(path, transport.calls("image").single().params.str("path"))
+        awaitNodes(hasContentDescription(Strings.chatImage()))
     }
 
     @Test
