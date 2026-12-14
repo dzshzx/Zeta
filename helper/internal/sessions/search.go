@@ -146,8 +146,14 @@ func (c *SummaryCache) pruneMissing(files []SessionFileMeta) {
 }
 
 func SortedSessionFiles(paths []string) []SessionFileMeta {
+	return sortedSessionFiles(context.Background(), paths)
+}
+func sortedSessionFiles(ctx context.Context, paths []string) []SessionFileMeta {
 	items := make([]SessionFileMeta, len(paths))
 	for i, p := range paths {
+		if ctx.Err() != nil {
+			return nil
+		}
 		item := SessionFileMeta{Path: p, record: harness.OpenRecord(p)}
 		if fi, err := os.Stat(p); err == nil {
 			item.FileStat = fsutil.StatFromInfo(fi)
@@ -159,19 +165,59 @@ func SortedSessionFiles(paths []string) []SessionFileMeta {
 	return items
 }
 
-func sessionFiles(e *harness.Env) []SessionFileMeta {
-	items := SortedSessionFiles(e.SessionFiles())
-	seen := make(map[string]bool, len(items))
-	out := make([]SessionFileMeta, 0, len(items))
-	for _, item := range items {
-		id := item.record.SessionID()
-		if id != "" {
-			if seen[id] {
+func sessionFiles(ctx context.Context, e *harness.Env) []SessionFileMeta {
+	if ctx.Err() != nil {
+		return nil
+	}
+	paths := e.SessionFiles()
+	// 原生 Codex 归档目录不在常规枚举中，置顶项仍须保留。
+	missing := PinnedSessions(e)
+	for _, path := range paths {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if len(missing) == 0 {
+			break
+		}
+		delete(missing, harness.SessionIDOfPath(path))
+	}
+	for id := range missing {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if fsutil.IsSessionID(id) {
+			paths = append(paths, e.SessionFilesNamed(id)...)
+		}
+	}
+	return validCopies(ctx, sortedSessionFiles(ctx, paths))
+}
+
+// 同号副本按文件修改时间依次尝试。仅有多份时才需提前读概要，
+// 避免刚创建的空文件或不完整副本遮住较早的有效记录。
+func validCopies(ctx context.Context, items []SessionFileMeta) []SessionFileMeta {
+	counts := make(map[string]int, len(items))
+	for _, f := range items {
+		counts[f.record.SessionID()]++
+	}
+	out := items[:0]
+	for _, f := range items {
+		if ctx.Err() != nil {
+			return nil
+		}
+		id := f.record.SessionID()
+		if counts[id] == 0 || !fsutil.IsSessionID(id) {
+			continue
+		}
+		if counts[id] > 1 {
+			if !f.Regular || f.Size == 0 {
 				continue
 			}
-			seen[id] = true
+			if _, ok, err := f.record.Summarize(nil); err != nil || !ok {
+				continue
+			}
 		}
-		out = append(out, item)
+		delete(counts, id)
+		out = append(out, f)
 	}
 	return out
 }
@@ -225,8 +271,11 @@ func SearchSessions(parent context.Context, e *harness.Env, cache *SummaryCache,
 	}
 	ctx, cancel := context.WithTimeout(parent, e.SearchTime)
 	defer cancel()
-	files := sessionFiles(e)
-	paths, marks := workingSet(e, files, nil)
+	files := sessionFiles(ctx, e)
+	paths, marks, _ := workingSet(ctx, e, files, nil)
+	if ctx.Err() != nil {
+		return SearchDone{Total: len(files), Complete: false}, nil
+	}
 	listed := map[string]bool{}
 	for _, p := range paths {
 		listed[p] = true

@@ -3,11 +3,14 @@ package sessions
 import (
 	"bytes"
 	"cmp"
+	"context"
+	"errors"
 	"maps"
 	"os"
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -132,11 +135,11 @@ func markSessions(e *harness.Env, path string, sessions []string, on bool) error
 }
 
 func editMarks(e *harness.Env, path string, edit func(marks map[string]string)) error {
-	return lockedMarks(path, func(marks map[string]string) bool {
+	return lockedMarks(context.Background(), path, func(marks map[string]string) bool {
 		if len(marks) > 0 {
 			existing := e.SessionIDs()
 			for id := range marks {
-				if !existing[id] {
+				if !existing[id] && e.SessionFile(id) == "" {
 					delete(marks, id)
 				}
 			}
@@ -146,7 +149,7 @@ func editMarks(e *harness.Env, path string, edit func(marks map[string]string)) 
 	})
 }
 
-func lockedMarks(path string, edit func(map[string]string) bool) error {
+func lockedMarks(ctx context.Context, path string, edit func(map[string]string) bool) error {
 	if err := os.MkdirAll(fsutil.DirName(path), 0o777); err != nil {
 		return err
 	}
@@ -155,8 +158,22 @@ func lockedMarks(path string, edit func(map[string]string) bool) error {
 		return err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return err
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
@@ -177,11 +194,15 @@ func lockedMarks(path string, edit func(map[string]string) bool) error {
 	if bytes.Equal(data, []byte(b.String())) {
 		return nil
 	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	return fsutil.WriteFileAtomic(path, []byte(b.String()))
 }
 
 func ListedFiles(e *harness.Env) []string {
-	files, _ := workingSet(e, sessionFiles(e), nil)
+	ctx := context.Background()
+	files, _, _ := workingSet(ctx, e, sessionFiles(ctx, e), nil)
 	return files
 }
 
@@ -202,8 +223,8 @@ func LookupSessions(e *harness.Env, ids []string) []fsutil.Obj {
 	marks := ReadSessionMarks(e)
 	items := []fsutil.Obj{}
 	for _, id := range ids {
-		for _, path := range e.SessionFilesNamed(id) {
-			s, ok, err := harness.SummarizeAfter(path, claudestore.ReplyMark{})
+		for _, f := range validCopies(context.Background(), SortedSessionFiles(e.SessionFilesNamed(id))) {
+			s, ok, err := f.record.Summarize(&claudestore.ReplyMark{})
 			if err == nil && ok {
 				items = append(items, SummaryItem(s, marks))
 				break

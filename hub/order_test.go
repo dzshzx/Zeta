@@ -622,3 +622,37 @@ func TestLatestMoveFailureKeepsEarlierSuccess(t *testing.T) {
 		t.Fatalf("应回到第一次拖动的位置：%+v", got)
 	}
 }
+
+func TestPendingMoveSurvivesWindowEviction(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		for _, archived := range []bool{false, true} {
+			t.Run(fmt.Sprintf("full=%t/archive=%t", full, archived), func(t *testing.T) {
+				d := hubtest.NewDevices()
+				h, _ := newHub(t, d)
+				x, _ := h.AddHost("box", "", d.Found("box"))
+				top := hostlink.Session{ID: "top", Rank: 100}
+				old := hostlink.Session{ID: "old", Rank: 10, Pinned: !archived, Archived: archived}
+				d.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{top, old}})
+				h.Groups(time.Now(), hostlink.Session{})
+				var bg []func()
+				h.run = func(f func()) { bg = append(bg, f) }
+				if archived {
+					h.SetArchived([]hostlink.Session{find(h, "old")}, false, nil)
+				} else if !h.Move(find(h, "old"), sessionPtr(x.ID, "top"), false, false, nil) {
+					t.Fatal("没有移动")
+				}
+				if full {
+					d.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{top}})
+				} else {
+					d.Push(x.ID, hostlink.SessionsUpdate{Remove: []string{"old"}})
+				}
+				for i := 0; i < len(bg); i++ {
+					bg[i]()
+				}
+				if got := orders(t, d); got["old"] != 100.5 || len(h.pendingRanks) != 0 {
+					t.Fatalf("窗口外的位置写入丢失：%v，剩余 %v", got, h.pendingRanks)
+				}
+			})
+		}
+	}
+}

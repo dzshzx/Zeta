@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"os"
@@ -82,14 +83,17 @@ func (h *SessionsHandler) Push(ids ...string) {
 }
 
 type SessionWatch struct {
-	e     *harness.Env
-	opts  WatchOptions
-	send  func(any) error
-	ready chan struct{}
-	again chan struct{}
-	now   chan struct{}
-	stop  chan struct{}
-	done  chan struct{}
+	ctx    context.Context
+	cancel context.CancelFunc
+	retry  bool
+	e      *harness.Env
+	opts   WatchOptions
+	send   func(any) error
+	ready  chan struct{}
+	again  chan struct{}
+	now    chan struct{}
+	stop   chan struct{}
+	done   chan struct{}
 
 	mu     sync.Mutex
 	forced map[string]bool
@@ -123,8 +127,9 @@ const (
 )
 
 func StartSessionWatch(e *harness.Env, opts WatchOptions, send func(any) error) *SessionWatch {
+	ctx, cancel := context.WithCancel(context.Background())
 	w := &SessionWatch{
-		e: e, opts: opts, send: send,
+		ctx: ctx, cancel: cancel, e: e, opts: opts, send: send,
 		ready: make(chan struct{}), again: make(chan struct{}, 1), now: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}),
 		watched: map[string]watch{}, cache: map[string]cached{},
 	}
@@ -162,6 +167,9 @@ func wake(ch chan<- struct{}) {
 }
 
 func (w *SessionWatch) Close() {
+	if w.cancel != nil {
+		w.cancel()
+	}
 	close(w.stop)
 	<-w.done
 }
@@ -210,7 +218,7 @@ func (w *SessionWatch) loop(events <-chan bool) {
 			settle = nil
 		case <-w.now:
 		case <-poll.C:
-			if !w.blind && maps.Equal(w.e.OccupancyManager().SessionOwners(), w.live) {
+			if !w.retry && !w.blind && maps.Equal(w.e.OccupancyManager().SessionOwners(), w.live) {
 				continue
 			}
 		case <-w.again:
@@ -342,7 +350,12 @@ func Snapshot(e *harness.Env) []fsutil.Obj {
 }
 
 func (w *SessionWatch) snapshot() []fsutil.Obj {
-	files, marks := workingSet(w.e, sessionFiles(w.e), w.positions)
+	ctx := w.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	files, marks, err := workingSet(ctx, w.e, sessionFiles(ctx, w.e), w.positions)
+	w.retry = err != nil
 	w.live = marks.Owners
 	w.positions = marks.Order
 	seen := map[string]bool{}
@@ -350,6 +363,9 @@ func (w *SessionWatch) snapshot() []fsutil.Obj {
 	dbRows := map[string]map[string]string{}
 	var items []fsutil.Obj
 	for _, path := range files {
+		if ctx.Err() != nil {
+			return nil
+		}
 		c, ok := w.summaryOf(path, dbRows)
 		if !ok {
 			continue
@@ -394,6 +410,9 @@ func (w *SessionWatch) publish(full bool) error {
 		}
 	}
 	items := w.snapshot()
+	if w.ctx != nil && w.ctx.Err() != nil {
+		return w.ctx.Err()
+	}
 	next := make(map[string]string, len(items))
 	upsert := []fsutil.Obj{}
 	for _, it := range items {

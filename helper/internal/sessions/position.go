@@ -2,7 +2,9 @@ package sessions
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"maps"
 	"math"
@@ -57,7 +59,10 @@ func positions(lines map[string]string) map[string]position {
 }
 
 func OrderSession(e *harness.Env, id string, rank float64) (uint64, error) {
-	files := SortedSessionFiles(e.SessionFilesNamed(id))
+	if !fsutil.IsSessionID(id) {
+		return 0, ErrBadSession
+	}
+	files := validCopies(context.Background(), SortedSessionFiles(e.SessionFilesNamed(id)))
 	if len(files) == 0 {
 		return 0, ErrNoSession
 	}
@@ -66,7 +71,7 @@ func OrderSession(e *harness.Env, id string, rank float64) (uint64, error) {
 		p, _ := decodePosition(lines[id])
 		// 拖拽前已经写入、尚未推送的续聊不能在下一次扫描时覆盖这次拖拽。
 		if files[0].Exists {
-			p.scan(files[0], e.OccupancyManager().SessionOwners()[id])
+			p.scan(context.Background(), files[0], e.OccupancyManager().SessionOwners()[id])
 		}
 		p.Rank = rank
 		p.Rev++
@@ -84,13 +89,20 @@ type candidate struct {
 }
 
 // 在文件锁外读记录。只有要保存位置时才加锁，期间有人拖拽或提交了续聊则重新核对。
-func workingSet(e *harness.Env, files []SessionFileMeta, cache map[string]position) ([]string, SessionMarks) {
+func workingSet(ctx context.Context, e *harness.Env, files []SessionFileMeta, cache map[string]position) ([]string, SessionMarks, error) {
 	var marks SessionMarks
 	var rows []candidate
-	for {
+	var saveErr error
+	for attempt := 0; ; attempt++ {
+		if ctx.Err() != nil {
+			return nil, SessionMarks{}, ctx.Err()
+		}
 		base := ReadMarkLines(e.Order)
 		marks = readSessionMarks(e, positions(base))
-		rows = orderCandidates(files, marks, cache)
+		rows = orderCandidates(ctx, files, marks, cache)
+		if ctx.Err() != nil {
+			return nil, SessionMarks{}, ctx.Err()
+		}
 		changes := map[string]string{}
 		for _, r := range rows {
 			if old, ok := marks.Order[r.id]; !ok || !old.sameState(r.pos) {
@@ -102,7 +114,7 @@ func workingSet(e *harness.Env, files []SessionFileMeta, cache map[string]positi
 			break
 		}
 		var retry bool
-		err := lockedMarks(e.Order, func(lines map[string]string) bool {
+		err := lockedMarks(ctx, e.Order, func(lines map[string]string) bool {
 			retry = !maps.Equal(lines, base)
 			if retry {
 				return false
@@ -110,15 +122,31 @@ func workingSet(e *harness.Env, files []SessionFileMeta, cache map[string]positi
 			maps.Copy(lines, changes)
 			return true
 		})
-		if err != nil {
-			log.Printf("更新会话位置：%v", err)
+		if err == nil && !retry {
 			break
 		}
-		if !retry {
-			break
+		if ctx.Err() != nil {
+			return nil, SessionMarks{}, ctx.Err()
 		}
-		cache = marks.Order
+		if err == nil && attempt < 2 {
+			cache = marks.Order
+			continue
+		}
+		saveErr = cmp.Or(err, errors.New("会话位置正在被其他客户端修改"))
+		log.Printf("更新会话位置：%v", saveErr)
+		// 保存失败或争用持续时只展示已提交的位置，不能提前确认版本。
+		marks.Order = positions(ReadMarkLines(e.Order))
+		for i := range rows {
+			r := &rows[i]
+			if old, ok := marks.Order[r.id]; ok {
+				r.pos = old
+			}
+		}
+		break
 	}
+	slices.SortFunc(rows, func(a, b candidate) int {
+		return sessionproto.ComparePosition(a.pos.Rank, b.pos.Rank, "", "", a.id, b.id)
+	})
 	var normal, archived, pinned []string
 	for _, r := range rows {
 		switch {
@@ -132,14 +160,17 @@ func workingSet(e *harness.Env, files []SessionFileMeta, cache map[string]positi
 			normal = append(normal, r.path)
 		}
 	}
-	return slices.Concat(normal, pinned, archived), marks
+	return slices.Concat(normal, pinned, archived), marks, saveErr
 }
 
-func orderCandidates(files []SessionFileMeta, m SessionMarks, cache map[string]position) []candidate {
+func orderCandidates(ctx context.Context, files []SessionFileMeta, m SessionMarks, cache map[string]position) []candidate {
 	rows := make([]candidate, 0, len(files))
 	high := math.Inf(-1)
 	var bumps []int
 	for _, f := range files {
+		if ctx.Err() != nil {
+			return nil
+		}
 		if !f.Exists || (f.Regular && f.Size == 0) {
 			continue
 		}
@@ -153,7 +184,7 @@ func orderCandidates(files []SessionFileMeta, m SessionMarks, cache map[string]p
 		if prev, ok := cache[id]; ok && exists && prev.sameState(p) {
 			p = prev
 		}
-		created, bump, ok := p.scan(f, m.Owners[id])
+		created, bump, ok := p.scan(ctx, f, m.Owners[id])
 		if !ok {
 			continue
 		}
@@ -186,9 +217,6 @@ func orderCandidates(files []SessionFileMeta, m SessionMarks, cache map[string]p
 		rows[i].pos.Rank = high
 		rows[i].pos.Rev++
 	}
-	slices.SortFunc(rows, func(a, b candidate) int {
-		return sessionproto.ComparePosition(a.pos.Rank, b.pos.Rank, "", "", a.id, b.id)
-	})
 	return rows
 }
 
@@ -220,12 +248,12 @@ func (p *position) observe(owner string, event sessionproto.ThreadEvent) bool {
 	return bump
 }
 
-func (p *position) scan(f SessionFileMeta, owner string) (created, bump int64, ok bool) {
+func (p *position) scan(ctx context.Context, f SessionFileMeta, owner string) (created, bump int64, ok bool) {
 	if !f.Regular || (p.Initialized && p.Size == f.Size && p.Mtime == f.MtimeNs && p.Ino == f.Ino) {
 		p.observe(owner, p.Event)
 		return 0, 0, true
 	}
-	created, first, last, err := f.record.ThreadTimes(p.ThreadCursor)
+	created, first, last, err := f.record.ThreadTimes(ctx, p.ThreadCursor)
 	if err != nil {
 		return 0, 0, p.Initialized
 	}

@@ -168,7 +168,7 @@ func collectWatchDays(monthPath string) []watchDayDir {
 // WatchDirs 返回会话列表需要监听的目录：codexDir、sessions 以及最近的日期子目录（避免耗尽 inotify watch）。
 func WatchDirs(codexDir string, maxDayDirs int) []string {
 	sessionsRoot := filepath.Join(codexDir, "sessions")
-	dirs := []string{codexDir, sessionsRoot}
+	dirs := []string{codexDir, sessionsRoot, filepath.Join(codexDir, "archived_sessions"), filepath.Join(codexDir, "thread-writer-locks")}
 	if maxDayDirs <= 0 {
 		maxDayDirs = 32
 	}

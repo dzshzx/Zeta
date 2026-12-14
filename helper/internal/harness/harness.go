@@ -72,7 +72,7 @@ type Record interface {
 	// ListFlags 合并工具原生标记，排除不单独列出的子会话。
 	ListFlags(pin, archive bool) (pinned, archived, skip bool)
 	// ThreadTimes 返回首次扫描的创建时间，以及本次扫描的首尾有效事件。
-	ThreadTimes(ThreadCursor) (created int64, first, last sessionproto.ThreadEvent, err error)
+	ThreadTimes(context.Context, ThreadCursor) (created int64, first, last sessionproto.ThreadEvent, err error)
 	Harness() Harness
 	Summarize(known *claudestore.ReplyMark) (Summary, bool, error)
 	Rename(title string) error

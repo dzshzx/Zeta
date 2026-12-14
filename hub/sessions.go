@@ -296,6 +296,7 @@ func (h *Hub) Delete(list []hostlink.Session, gone func(deleted []hostlink.Sessi
 		case err != nil:
 			stale[s.Backend] = true
 		default:
+			delete(h.pendingRanks, Key(s))
 			deleted = append(deleted, s)
 			if h.showing(s.Backend, s.ID) {
 				h.closeEntry(h.convs.foreground(), "deleted", nil)
