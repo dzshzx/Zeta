@@ -141,7 +141,12 @@ func (h *Hub) finishRank(s hostlink.Session, w *rankWrite, success bool) {
 	key := Key(s)
 	pr, ok := h.pendingRanks[key]
 	if !ok {
-		return
+		// 后一次跨组拖动可能在置顶阶段就失败，先于这次排序回执撤销了预览。
+		cur, found := h.Session(s.Backend, s.ID)
+		if !success || !found || w.rev <= cur.RankRev {
+			return
+		}
+		pr.gen, pr.rank = w.gen, cur.Rank
 	}
 	if success && w.rev >= pr.rev {
 		pr.base, pr.rev = w.rank, w.rev

@@ -640,6 +640,24 @@ func TestRankWriteWaitsForBatchConfirmation(t *testing.T) {
 	}
 }
 
+func TestFailedCrossGroupMoveKeepsEarlierRank(t *testing.T) {
+	h, d, id := manualHub(t, []float64{100, 70, 10, 120}, "s3")
+	var bg []func()
+	h.run = func(f func()) { bg = append(bg, f) }
+	if !h.Move(find(h, "s2"), sessionPtr(id, "s0"), false, true, nil) {
+		t.Fatal("首次拖动未生效")
+	}
+	d.FailMethod("sessions.pin", hubtest.Refuse("拒绝置顶", "denied"))
+	if !h.Move(find(h, "s2"), sessionPtr(id, "s3"), true, true, nil) {
+		t.Fatal("跨组拖动未生效")
+	}
+	bg[1]()
+	bg[0]()
+	if got := find(h, "s2"); got.Pinned || got.Rank != 85 || got.RankRev != 1 {
+		t.Fatalf("置顶失败后应保留首次拖动的位置：%+v", got)
+	}
+}
+
 func TestLatestMoveFailureKeepsEarlierSuccess(t *testing.T) {
 	h, d, id := manualHub(t, []float64{100, 70, 10})
 	var bg []func()
