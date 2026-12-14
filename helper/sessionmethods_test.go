@@ -34,6 +34,21 @@ func upserted(id string, want func(obj) bool) func(obj) bool {
 	}
 }
 
+func TestSessionsRenameAndExportUseValidCopy(t *testing.T) {
+	e := testEnv(t)
+	good := writeSession(t, e, sessionA, "旧副本里的正文")
+	age(t, good, time.Hour)
+	incomplete := e.Root + "/-empty/" + sessionA + ".jsonl"
+	writeFile(t, incomplete, `{"type":"custom-title","customTitle":"只有标题"}`+"\n")
+	c := startSessions(t, e)
+	c.ok("sessions.rename", `"session":"`+sessionA+`","title":"有效标题"`)
+	got := asObj(c.ok("sessions.export", `"session":"`+sessionA+`"`))
+	if got["title"] != "有效标题" || !strings.Contains(asString(got["markdown"]), "旧副本里的正文") ||
+		strings.Contains(fsutil.ReadText(incomplete), "有效标题") || !strings.Contains(fsutil.ReadText(good), "有效标题") {
+		t.Fatalf("改名和导出没有使用同一份有效副本 %v", got)
+	}
+}
+
 func TestSessionsMethodsThroughServe(t *testing.T) {
 	e := testEnv(t)
 	a := writeSession(t, e, sessionA, "说说天气")

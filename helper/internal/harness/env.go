@@ -350,20 +350,13 @@ func (e *Env) HostedProcesses() []conv.Hosted {
 
 func (e *Env) HostItem(snap host.Snapshot) conv.Hosted {
 	session := snap.Meta.Session
-	var files []string
-	if session != "" {
-		files = e.SessionFilesNamed(session)
-	}
+	file := e.SessionFile(session)
 	title := ""
-	if len(files) > 0 {
-		title = SessionTitle(files[0])
+	if file != "" {
+		title = SessionTitle(file)
 	}
 	if title == "" {
 		title = snap.Meta.Title
-	}
-	var file string
-	if len(files) > 0 {
-		file = files[0]
 	}
 	return conv.Hosted{
 		Key:        snap.Key,
@@ -442,17 +435,22 @@ func (e *Env) InsideRoot(p string) bool {
 	return slices.ContainsFunc(All, func(h Harness) bool { return h.HoldsRecord(e, real) })
 }
 
-// SessionFile 返回会话号 session 最新的会话记录路径；没有时为空。
+// SessionFile 返回会话号 session 的记录路径。有多份时取最新的有效副本。
 func (e *Env) SessionFile(session string) string {
 	if !fsutil.IsSessionID(session) {
 		return ""
 	}
 	files := e.SessionFilesNamed(session)
-	fsutil.SortNewestFirst(files)
-	if len(files) == 0 {
-		return ""
+	if len(files) == 1 {
+		return files[0]
 	}
-	return files[0]
+	fsutil.SortNewestFirst(files)
+	for _, path := range files {
+		if ValidCopy(OpenRecord(path), fsutil.StatFile(path)) {
+			return path
+		}
+	}
+	return ""
 }
 
 // DetectDefaultHarness 按 harnessdef.All 顺序（Claude Code 优先，与探测推荐一致）检测这台主机上第一个已安装的 CLI 工具；都未装时返回默认工具名。

@@ -210,13 +210,8 @@ func validCopies(ctx context.Context, items []SessionFileMeta) []SessionFileMeta
 		if counts[id] == 0 || !fsutil.IsSessionID(id) {
 			continue
 		}
-		if counts[id] > 1 {
-			if !f.Regular || f.Size == 0 {
-				continue
-			}
-			if _, ok, err := f.record.Summarize(nil); err != nil || !ok {
-				continue
-			}
+		if counts[id] > 1 && !harness.ValidCopy(f.record, f.FileStat) {
+			continue
 		}
 		delete(counts, id)
 		out = append(out, f)
