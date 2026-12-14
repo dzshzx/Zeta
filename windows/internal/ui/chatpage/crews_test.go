@@ -175,6 +175,25 @@ func TestWorkflowPageFoldsAgentsAndStop(t *testing.T) {
 	}
 }
 
+func TestWorkflowRepeatedPhaseFoldsAreIndependent(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"process":true,"tasks":[{"id":"wf1","type":"local_workflow","kind":"agent","state":"running","running":true,"description":"重复核对","workflow":{"name":"check","phases":[
+		{"key":"0","title":"核对","agentIds":["a"],"total":1,"done":1},
+		{"key":"2","title":"核对","agentIds":["b"],"total":1,"running":1}]}}]`)
+	f.click(t, "查看每个子代理")
+	f.pushEvent(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","nodes":[{"id":"wf1","parentId":"s1","depth":1,"typeName":"workflow","status":"waiting"},` +
+		cleanupNode("a", "核对", "第一次检查", "completed", `"tokens":20`, 5) + "," +
+		cleanupNode("b", "核对", "第二次检查", "running", `"tokens":10`, 3) + `]}`)
+	f.see(t, "第二次检查")
+	f.notSee(t, "第一次检查")
+	f.clickButton(t, "核对", 1)
+	f.see(t, "第一次检查", "第二次检查")
+	f.clickButton(t, "核对", 0)
+	f.see(t, "第一次检查")
+	f.notSee(t, "第二次检查")
+}
+
 func TestSwarmCrewInRailAndStream(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

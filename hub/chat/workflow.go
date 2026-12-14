@@ -78,8 +78,10 @@ type WorkflowCount struct {
 
 // WorkflowPhase 是一个阶段。
 type WorkflowPhase struct {
-	Title string       `json:"title"`
-	Mark  WorkflowMark `json:"mark"`
+	Key      string `json:"key"`
+	agentIDs []string
+	Title    string       `json:"title"`
+	Mark     WorkflowMark `json:"mark"`
 	WorkflowCount
 	// Progress 是「3/6」或「未开始」。
 	Progress string `json:"progress"`
@@ -233,6 +235,8 @@ func (r *WorkflowRun) addPhases(phases []coreapi.WorkflowPhase, msgs locales.Mes
 	r.Phases = make([]WorkflowPhase, 0, len(phases))
 	for i, p := range phases {
 		v := WorkflowPhase{
+			Key:           cmp.Or(p.Key, "name:"+p.Title),
+			agentIDs:      p.AgentIDs,
 			Title:         cmp.Or(tasks.SingleLine(p.Title), msgs.WorkflowAgentsGroup()),
 			WorkflowCount: WorkflowCount{Ended: p.Done + p.Failed, Failed: p.Failed, Total: p.Total},
 			queued:        p.Queued,
@@ -348,23 +352,38 @@ func (s State) WorkflowPage(board AgentTreeBoard, id, lang string, modelLists ..
 // Page 是这次工作流的页面，board 是执行树看板（要先看着）。
 func (r WorkflowRun) Page(board AgentTreeBoard, lang string, modelLists ...[]ModelOption) WorkflowPage {
 	out := WorkflowPage{WorkflowRun: r, Loaded: board.Loaded}
-	byPhase := map[string][]coreapi.AgentTreeNode{}
 	msgs := locales.In(lang)
-	for _, n := range board.workflowAgents[r.ID] {
-		title := cmp.Or(tasks.SingleLine(n.Phase), msgs.WorkflowAgentsGroup())
-		byPhase[title] = append(byPhase[title], n)
+	byAgent := map[string]int{}
+	byTitle := map[string]int{}
+	for i, p := range r.Phases {
+		for _, id := range p.agentIDs {
+			byAgent[id] = i
+		}
+		if _, ok := byTitle[p.Title]; !ok {
+			byTitle[p.Title] = i
+		}
 	}
-	for _, p := range r.Phases {
+	byPhase := make([][]coreapi.AgentTreeNode, len(r.Phases))
+	for _, n := range board.workflowAgents[r.ID] {
+		i, ok := byAgent[n.ID]
+		if !ok {
+			// 工作流日志可能只有阶段名，成员尚未出现在进度清单里。
+			i, ok = byTitle[cmp.Or(tasks.SingleLine(n.Phase), msgs.WorkflowAgentsGroup())]
+		}
+		if ok {
+			byPhase[i] = append(byPhase[i], n)
+		}
+	}
+	for i, p := range r.Phases {
 		g := WorkflowPageGroup{WorkflowPhase: p, Agents: []WorkflowAgent{}}
 		var from, to int64
-		for _, n := range byPhase[p.Title] {
+		for _, n := range byPhase[i] {
 			g.Agents = append(g.Agents, workflowAgentOf(n, lang, modelLists...))
 			if n.StartedAt > 0 && (from == 0 || n.StartedAt < from) {
 				from = n.StartedAt
 			}
 			to = max(to, n.UpdatedAt)
 		}
-		delete(byPhase, p.Title)
 		if from > 0 && to > from && p.Mark != WorkflowRunning {
 			g.Elapsed = tasks.FormatElapsedIn(lang, to-from)
 		}

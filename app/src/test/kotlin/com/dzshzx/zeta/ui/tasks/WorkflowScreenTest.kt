@@ -61,6 +61,27 @@ class WorkflowScreenTest : ComposeUiTest() {
     }
 
     @Test
+    fun repeatedPhaseTitlesKeepSeparateFoldsAfterReorder() {
+        val first = page.groups[1].copy(key = "0", title = "核对", expanded = false)
+        val second =
+            page.groups[0].copy(
+                key = "2",
+                title = "核对",
+                expanded = false,
+                agents = page.groups[0].agents.take(1),
+            )
+        page = page.copy(groups = listOf(first, second))
+        show()
+        compose.onAllNodesWithText("核对")[0].performClick()
+        compose.onNodeWithText("修改:甲仓").assertIsDisplayed()
+        compose.onAllNodesWithText("审查:文档配置一致").assertCountEquals(0)
+        page = page.copy(groups = listOf(second, first))
+        compose.waitForIdle()
+        compose.onNodeWithText("修改:甲仓").assertIsDisplayed()
+        compose.onAllNodesWithText("审查:文档配置一致").assertCountEquals(0)
+    }
+
+    @Test
     fun stoppingAsksFirstAndTheButtonLeavesWithTheRun() {
         show()
         compose.onNodeWithContentDescription(Strings.tasksStop()).performClick()

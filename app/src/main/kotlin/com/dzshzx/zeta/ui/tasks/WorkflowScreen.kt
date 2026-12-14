@@ -120,6 +120,7 @@ internal fun workflowPageOf(run: WorkflowRun): WorkflowPage =
         groups =
             run.phases.map { phase ->
                 WorkflowPageGroup(
+                    key = phase.key,
                     title = phase.title,
                     mark = phase.mark,
                     progress = phase.progress,
@@ -138,7 +139,7 @@ internal fun WorkflowPageView(
 ) {
     val run = page.run
     var confirmStop by rememberSaveable { mutableStateOf(false) }
-    var toggled by rememberSaveable { mutableStateOf(emptyMap<String, Boolean>()) }
+    var toggled by rememberSaveable(run.id) { mutableStateOf(emptyMap<String, Boolean>()) }
     MiuixPage(
         title = run.title.ifBlank { Strings.workflowTitle() },
         subtitle = run.name,
@@ -170,14 +171,14 @@ internal fun WorkflowPageView(
         },
     ) {
         item(key = "summary") { WorkflowSummaryCard(run) }
-        page.groups.forEachIndexed { index, group ->
-            val key = "phase:$index:${group.title}"
-            val expanded = toggled[group.title] ?: group.expanded
+        page.groups.forEach { group ->
+            val key = "phase:${group.key}"
+            val expanded = toggled[group.key] ?: group.expanded
             item(key = key) {
                 WorkflowGroupHeader(
                     group = group,
                     expanded = expanded,
-                    onToggle = { toggled = toggled + (group.title to !expanded) },
+                    onToggle = { toggled = toggled + (group.key to !expanded) },
                 )
             }
             if (expanded) workflowAgentItems(key, page.loaded, group, onOpenAgent)

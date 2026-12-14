@@ -57,6 +57,7 @@ data class WorkflowPhase(
     val progress: String = "",
     /** 在页面上一开始要不要展开。 */
     val expanded: Boolean = false,
+    val key: String = title,
 )
 
 /** 一次工作流的页面（中枢的 `workflow`）：[run] 之外是各阶段连同子代理，次序中枢排好。 */
@@ -83,6 +84,7 @@ data class WorkflowPageGroup(
     val expanded: Boolean = false,
     val elapsed: String = "",
     val agents: List<WorkflowAgent> = emptyList(),
+    val key: String = title,
 )
 
 /** 工作流派出的一个子代理；还没开始的没有 [id]，打不开。 */
