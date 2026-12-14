@@ -70,7 +70,7 @@ func draftText(t richtext.Text, copying bool) string {
 			if copying {
 				a = richtext.Attributes{Link: a.Link}
 			}
-			if a.Link == r.Text {
+			if a.Link == r.Text || strings.HasPrefix(a.Link, pasteLinkPrefix) {
 				a.Link = ""
 			}
 			p.Runs[i].Attributes = a

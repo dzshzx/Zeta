@@ -95,3 +95,53 @@ func TestDraftListPaths(t *testing.T) {
 	f.tt.Key(0, ui.KeyEnter)
 	f.checkSentDraft(t, want)
 }
+
+func TestDraftCodeFenceHistory(t *testing.T) {
+	const fence = "```"
+	for _, operation := range []string{"删除再撤销", "粘贴第三个字符", "重做粘贴", "撤销自动转换"} {
+		t.Run(operation, func(t *testing.T) {
+			f := newChatFixture(t)
+			f.newChat(t)
+			p := f.app.pane
+			d := &p.input.doc
+			switch operation {
+			case "删除再撤销":
+				f.tt.SetClipboard(fence)
+				f.tt.Key(ui.Cmd|ui.Shift, ui.KeyV)
+				f.tt.Key(0, ui.KeyBackspace)
+				f.tt.Key(ui.Cmd, ui.KeyZ)
+			case "粘贴第三个字符", "重做粘贴":
+				f.tt.Type("``")
+				f.tt.SetClipboard("`")
+				f.tt.Key(ui.Cmd|ui.Shift, ui.KeyV)
+				if operation == "重做粘贴" {
+					f.tt.Command("undo")
+					f.tt.Command("redo")
+				}
+			case "撤销自动转换":
+				for range 3 {
+					f.tt.Type("`")
+				}
+				if !d.Text().ParagraphStyleAt(0).CodeBlock {
+					t.Fatal("逐字输入没有切换代码块")
+				}
+				f.tt.Command("undo")
+			}
+			if p.draft != fence || d.Text().ParagraphStyleAt(0).CodeBlock {
+				t.Fatalf("应为原文，实际 %q，可重做 %t", p.draft, d.CanRedo())
+			}
+			switch operation {
+			case "删除再撤销":
+				f.tt.Key(ui.Cmd, ui.KeyY)
+				if p.draft != "``" {
+					t.Fatalf("重做删除得到 %q", p.draft)
+				}
+			case "撤销自动转换":
+				f.tt.Command("redo")
+				if !d.Text().ParagraphStyleAt(0).CodeBlock {
+					t.Fatal("丢失重做")
+				}
+			}
+		})
+	}
+}

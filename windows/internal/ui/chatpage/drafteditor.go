@@ -15,6 +15,7 @@ type draftEditor struct {
 	version         uint64
 	source, visible string
 	expand          string
+	typedTick       bool
 }
 
 func (p *chatPane) syncDraft() {
@@ -43,7 +44,7 @@ func (a *Page) sendDraft(p *chatPane) {
 	})
 }
 
-func (a *Page) draftField(c *ui.Context, p *chatPane, hint, before string, ready bool, line float32) ui.Element {
+func (a *Page) draftField(c *ui.Context, p *chatPane, hint string, ready bool, line float32) ui.Element {
 	d := &p.input.doc
 	svc := c.Services()
 	opt := richtext.EditorOptions{
@@ -83,7 +84,10 @@ func (a *Page) draftField(c *ui.Context, p *chatPane, hint, before string, ready
 	}
 	col.Children(func() {
 		in = richtext.EditorBase(c, d, opt).FillWidth().FocusRing(false).Disabled(!ready)
-		if in.Changed() && typedFence(d, before, p.input.visible) {
+		in.ObserveInput(p.input.observeInput)
+		tick := p.input.typedTick
+		p.input.typedTick = false
+		if tick && in.Changed() && typedFence(d) {
 			p.syncDraft()
 			c.Invalidate()
 		}
@@ -100,6 +104,17 @@ func (a *Page) draftField(c *ui.Context, p *chatPane, hint, before string, ready
 		in.Height(min(max(h, float32(minLines)*line), float32(lines)*line))
 	})
 	return in
+}
+
+// 只有键入反引号才识别围栏。撤销和重做也会让编辑器报告文字变化。
+func (in *draftEditor) observeInput(ev ui.InputEvent) {
+	switch ev.Kind {
+	case ui.InputText:
+		in.typedTick = ev.Text == "`"
+		clearPasteLink(&in.doc)
+	case ui.InputKeyDown, ui.InputCommand:
+		in.typedTick = false
+	}
 }
 
 func (a *Page) handleDraftKey(p *chatPane, svc ui.Services, key ui.Key, mods ui.Modifiers) bool {

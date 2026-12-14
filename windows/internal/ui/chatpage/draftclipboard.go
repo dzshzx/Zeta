@@ -199,11 +199,20 @@ func pasteLines(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }
 
+// mygo 覆盖选区时会继承首字的链接，删除后继续输入也一样。折叠标签的链接只供点击展开。
+func clearPasteLink(d *richtext.Document) {
+	if a := d.TypingAttributes(); strings.HasPrefix(a.Link, pasteLinkPrefix) {
+		a.Link = ""
+		d.SetTypingAttributes(a)
+	}
+}
+
 func insertLiteral(d *richtext.Document, s string) {
 	if s == "" {
 		return
 	}
 	if !replaceEntireDraft(d, s) {
+		clearPasteLink(d)
 		d.InsertText(s)
 	}
 }

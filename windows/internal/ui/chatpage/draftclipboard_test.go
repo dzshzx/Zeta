@@ -399,3 +399,40 @@ func TestDraftClipboardSkipsBuildingFoldedTable(t *testing.T) {
 		t.Fatalf("长表格应直接交给折叠逻辑，段落数 %d，图片 %t", rich.ParagraphCount(), image)
 	}
 }
+
+func TestDraftClipboardReplaceFold(t *testing.T) {
+	for _, how := range []string{"打字", "贴原文", "先删除"} {
+		t.Run(how, func(t *testing.T) {
+			f := newChatFixture(t)
+			f.newChat(t)
+			f.tt.Type("前后")
+			f.tt.Key(0, ui.KeyLeft)
+			log := strings.Repeat("0", widget.FoldTextAt+1)
+			f.tt.SetClipboard(log)
+			f.tt.Key(ui.Cmd, ui.KeyV)
+			f.tt.Key(ui.Shift, ui.KeyLeft)
+			p := f.app.pane
+			d := &p.input.doc
+			switch how {
+			case "打字":
+				f.tt.Type("新")
+			case "贴原文":
+				f.tt.SetClipboard("新")
+				f.tt.Key(ui.Cmd|ui.Shift, ui.KeyV)
+			case "先删除":
+				f.tt.Key(0, ui.KeyBackspace)
+				f.tt.Type("新")
+			}
+			if p.draft != "前新后" || d.Text().AttributesAt(1).Link != "" {
+				t.Errorf("替换后还带有内部链接，正文长度 %d", len(p.draft))
+			}
+			f.tt.Key(ui.Cmd, ui.KeyA)
+			f.tt.Key(ui.Cmd, ui.KeyC)
+			if f.tt.Clipboard() != "前新后" || strings.Contains(clipString(f.tt.ClipboardData(), transfer.HTML), pasteLinkPrefix) {
+				t.Error("剪贴板带入了本地折叠标签的内部链接")
+			}
+			f.tt.Key(0, ui.KeyEnter)
+			f.checkSentDraft(t, "前新后")
+		})
+	}
+}
