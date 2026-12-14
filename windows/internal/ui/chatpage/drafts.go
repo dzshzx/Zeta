@@ -33,11 +33,24 @@ func draftKey(p *chatPane) string {
 	return comp.DraftKey(p.src.Session.ID, p.state.Session, len(p.list.Items()))
 }
 
+// 改写提交后编辑框会清空，随后输入的是下一条消息。切走和关窗都要保留它和编辑前的草稿。
 func (p *chatPane) draftView() (text string, images []*comp.InlineImage, files []*comp.QueuedFile) {
-	if e := p.acts.editing; e != nil {
-		return e.saved.Text, e.saved.Att.Images, e.saved.Att.Files
+	e := p.acts.editing
+	if e == nil {
+		return p.draft, p.att.Images, p.att.Files
 	}
-	return p.draft, p.att.Images, p.att.Files
+	saved := e.saved
+	text, images, files = saved.Text, saved.Att.Images, saved.Att.Files
+	if e.submitting {
+		text = comp.MergePutBackText(text, p.draft)
+		if len(p.att.Images) > 0 {
+			images = slices.Concat(images, p.att.Images)
+		}
+		if len(p.att.Files) > 0 {
+			files = slices.Concat(files, p.att.Files)
+		}
+	}
+	return text, images, files
 }
 
 type sessionKey struct{ backend, session string }
@@ -104,10 +117,33 @@ func (a *Page) leaveDraft(p *chatPane) {
 	p.att.BumpGen()
 	snap := p.snapshot()
 	if e := p.acts.editing; e != nil && e.submitting {
-		// 改写结果还没回来，编辑前的草稿不能被已清空的编辑框覆盖。
-		snap = e.saved
+		snap.Text, snap.Att.Images, snap.Att.Files = p.draftView()
+		switch {
+		case snap.Text == e.saved.Text:
+			snap.Editor = e.saved.Editor
+		case snap.Text != p.draft:
+			// 两段都有正文时，把光标留在后写的那一段，并保留折叠标签。
+			snap.Editor = joinedEditor(e.saved.Editor, snap.Editor, snap.Text)
+		}
 	}
 	a.draftBook().Leave(draftKey(p), p.src.Backend, snap, a.now())
+}
+
+func joinedEditor(before, after any, text string) any {
+	prev, ok := before.(savedEditor)
+	next, hasNext := after.(savedEditor)
+	if !ok || !hasNext {
+		return nil
+	}
+	prefix := prev.text.Append("\n", richtext.Attributes{})
+	next.text = prefix.Insert(prefix.Len(), next.text)
+	if promptText(next.text) != text {
+		// 相邻列表和代码块可能合并，遇到这种情况按保存的原文重新排版。
+		return nil
+	}
+	next.anchor += prefix.Len()
+	next.caret += prefix.Len()
+	return next
 }
 
 func (a *Page) enterDraft(p *chatPane) {

@@ -3,6 +3,8 @@ package chatpage
 import (
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -149,5 +151,57 @@ func TestSendSuccessfulRewriteAfterSwitch(t *testing.T) {
 	f.click(t, "修登录页")
 	if p := f.app.pane; p.draft != "原来的草稿" || p.failed != nil || len(p.att.Files) != 0 {
 		t.Fatalf("改写已成功，草稿 %q，错误 %v", p.draft, p.failed)
+	}
+}
+
+func TestRewriteKeepsNextDraftWhenLeaving(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		name := "成功"
+		if fail {
+			name = "失败"
+		}
+		t.Run(name, func(t *testing.T) {
+			f, deliver := pendingSend(t, true, fail)
+			f.tt.Key(ui.Alt, ui.KeyL)
+			f.tt.Type("下一条")
+			f.app.pane.att.EntryFile("@NEXT.md", "")
+			f.app.SaveDrafts()
+			want := "原来的草稿\n下一条"
+			if rec, ok := f.app.draftBook().Record("s1"); !ok || rec.Text != want || len(rec.Files) != 1 || rec.Files[0].Entry != "@NEXT.md" {
+				t.Errorf("窗口保存的草稿 %q，附件 %v", rec.Text, rec.Files)
+			}
+			f.newChat(t)
+			deliver()
+			f.click(t, "修登录页")
+			p := f.app.pane
+			files := p.att.Entries()
+			if fail {
+				want = "正在提交\n" + want
+			}
+			if p.draft != want || !slices.Contains(files, "@NEXT.md") || slices.Contains(files, "@README.md") != fail || (p.failed != nil) != fail {
+				t.Fatalf("切回会话后草稿 %q，附件 %v，错误 %v", p.draft, files, p.failed)
+			}
+		})
+	}
+}
+
+func TestRewriteKeepsFoldedNextDraft(t *testing.T) {
+	f, deliver := pendingSend(t, true, false)
+	f.tt.Key(ui.Alt, ui.KeyL)
+	raw := strings.Repeat("日志\n", 2000)
+	f.tt.SetClipboard(raw)
+	f.tt.Key(ui.Cmd, ui.KeyV)
+	if f.app.pane.input.doc.Text().Len() != 1 {
+		t.Fatal("长日志未折叠")
+	}
+	f.tt.Key(0, ui.KeyLeft)
+	f.newChat(t)
+	deliver()
+	f.click(t, "修登录页")
+	p := f.app.pane
+	const prefix = "原来的草稿\n"
+	anchor, caret := p.input.doc.Selection()
+	if p.draft != prefix+raw || p.input.visible != prefix+"\uFFFC" || anchor != len([]rune(prefix)) || caret != anchor {
+		t.Fatalf("切回会话后正文 %d 字节，显示 %d 字节，选区 %d..%d", len(p.draft), len(p.input.visible), anchor, caret)
 	}
 }
