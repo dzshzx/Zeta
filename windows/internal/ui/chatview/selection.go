@@ -28,28 +28,38 @@ type formulaSelection struct {
 
 // 两个段落即使公式不同，也可能显示为同一串文字和占位符。复用排版所用的文档，
 // 在含公式的段落内记下松开鼠标的位置，定位层不接收点击，也不占排版空间。
-func (ch *Chat) selectionOptions(source string) (*markdown.Options, *formulaSelection) {
-	if ch.Quote == nil || !strings.Contains(source, `\(`) && !strings.Contains(source, "$") {
-		return &ch.answer, nil
+func (ch *Chat) answerMarkdown(c *ui.Context, source string, streaming bool) ui.Element {
+	render := markdown.View
+	if streaming {
+		render = markdown.Stream
 	}
-	m := &formulaSelection{}
-	opts := ch.answer
-	opts.Block = func(c *ui.Context, d *parser.Document, i int) bool {
-		m.doc = d
-		if slices.ContainsFunc(d.Inlines(i), func(n parser.Inline) bool { return n.Kind == parser.Math }) {
-			box := ui.Box(c.Key("formula-bounds")).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true)
-			if _, _, over := box.PointerPosition(); over {
-				m.block = i
+	if ch.Quote == nil {
+		return render(c, source, &ch.answer)
+	}
+	var m formulaSelection
+	if strings.Contains(source, `\(`) || strings.Contains(source, "$$") {
+		// Options 包含图片缓存和锁，只在构建这条回答时观察公式段落。
+		block := ch.answer.Block
+		defer func() { ch.answer.Block = block }()
+		ch.answer.Block = func(c *ui.Context, d *parser.Document, i int) bool {
+			m.doc = d
+			if slices.ContainsFunc(d.Inlines(i), func(n parser.Inline) bool { return n.Kind == parser.Math }) {
+				box := ui.Box(c.Key("formula-bounds")).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true)
+				if _, _, over := box.PointerPosition(); over {
+					m.block = i
+				}
 			}
+			return block(c, d, i)
 		}
-		return ch.answer.Block(c, d, i)
 	}
-	return &opts, m
+	md := render(c, source, &ch.answer)
+	ch.selectionAction(c, md, m)
+	return md
 }
 
 // 保留原生 Markdown 的 Ctrl+C 和右键菜单。手指或鼠标松开后把入口放在选区旁边，
 // 坐标相对回答保存，滚动时随原文移动，不改变行高，也不跟着指针跑。
-func (ch *Chat) selectionAction(c *ui.Context, md ui.Element, math *formulaSelection) {
+func (ch *Chat) selectionAction(c *ui.Context, md ui.Element, math formulaSelection) {
 	s := ui.Local(md, selectionKey{}, func() selectionAction { return selectionAction{} })
 	if !md.FocusWithin() || md.Selecting() {
 		*s = selectionAction{}
@@ -64,16 +74,10 @@ func (ch *Chat) selectionAction(c *ui.Context, md ui.Element, math *formulaSelec
 		// Shift 加方向键或全选会改变范围，锚点仍留在松开鼠标的位置。
 		if len(s.parts) == 0 {
 			s.x, s.y, _ = md.PointerPosition()
-			if math != nil {
-				s.block = math.block
-			}
+			s.block = math.block
 		}
 		s.parts = parts
-		var doc *parser.Document
-		if math != nil {
-			doc = math.doc
-		}
-		s.text = selectedAnswer(parts, doc, s.block)
+		s.text = selectedAnswer(parts, math.doc, s.block)
 		s.used = false
 	}
 	if s.used || s.text == "" {
