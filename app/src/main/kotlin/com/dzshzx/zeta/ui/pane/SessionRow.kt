@@ -67,6 +67,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val RowHorizontalPadding = CardRowHorizontalPadding
 internal val SessionRowVerticalMargin = 1.5.dp
+private val SessionHarnessIconSize = 26.dp
 
 internal val RowGlassShape = clearGlassShape(CardDefaults.CornerRadius)
 
@@ -410,8 +411,6 @@ private fun RowScope.SessionRowText(
         SessionSubtitle(session, draft, snippet, highlight)
     }
 }
-
-internal val SessionHarnessIconSize = 26.dp
 
 @Composable
 private fun SessionHarnessMark(harness: String, live: Boolean) {

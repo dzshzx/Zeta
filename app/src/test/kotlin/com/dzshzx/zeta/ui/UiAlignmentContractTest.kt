@@ -85,8 +85,9 @@ import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.pane.PaneHorizontalPadding
 import com.dzshzx.zeta.ui.pane.SelectionHeader
-import com.dzshzx.zeta.ui.pane.SessionHarnessIconSize
 import com.dzshzx.zeta.ui.pane.SessionPane
+import com.dzshzx.zeta.ui.pane.SessionRowContent
+import com.dzshzx.zeta.ui.pane.SessionRowSurface
 import com.dzshzx.zeta.ui.settings.TimeDialog
 import java.time.LocalTime
 import kotlin.math.abs
@@ -773,45 +774,28 @@ class UiAlignmentContractTest : ComposeUiTest() {
 
     @Test
     fun sessionRowHarnessIconMatchesStandardSizeAndAlignsWithRow() {
-        val runtime = Fixtures.readyRuntime(app)
-        val sessions =
-            listOf(
-                SessionSummary(
-                    id = "s1",
-                    file = "/tmp/s1.jsonl",
-                    cwd = "/workspace/zeta",
-                    title = "图标对齐校验",
-                    preview = "",
-                    updated = TestNow,
-                    live = true,
-                    harness = Harnesses.AGY,
-                ),
+        val session =
+            SessionSummary(
+                id = "s1",
+                file = "/tmp/s1.jsonl",
+                cwd = "/workspace/zeta",
+                title = "图标对齐校验",
+                preview = "",
+                updated = TestNow,
+                live = true,
+                harness = Harnesses.AGY,
             )
         setThemedContent {
-            ProvideAppModules(runtime) {
-                ConversationSidePaneScaffold(
-                    visible = true,
-                    backHandlerEnabled = true,
-                    onOpen = {},
-                    onDismiss = {},
-                    pane = { width, revealed, modifier ->
-                        SessionPane(
-                            width = width,
-                            sessions = sessions,
-                            currentSessionId = "s1",
-                            revealed = revealed,
-                            statusOf = { null },
-                            onNewChat = {},
-                            onOpen = {},
-                            onDelete = {},
-                            onRename = { _, _ -> },
-                            onOpenSettings = {},
-                            modifier = modifier,
-                        )
-                    },
-                ) {
-                    Box(Modifier.fillMaxSize())
-                }
+            SessionRowSurface(surfaceModifier = Modifier) {
+                SessionRowContent(
+                    session = session,
+                    highlighted = true,
+                    status = null,
+                    draft = null,
+                    showPin = false,
+                    snippet = null,
+                    highlight = "",
+                )
             }
         }
 
@@ -827,8 +811,8 @@ class UiAlignmentContractTest : ComposeUiTest() {
         val subBounds =
             compose.onNodeWithText("zeta", useUnmergedTree = true).getUnclippedBoundsInRoot()
 
-        assertDpClose("移动端聊天列表图标宽度", SessionHarnessIconSize, iconBounds.width)
-        assertDpClose("移动端聊天列表图标高度", SessionHarnessIconSize, iconBounds.height)
+        assertDpClose("移动端聊天列表图标宽度", 26.dp, iconBounds.width)
+        assertDpClose("移动端聊天列表图标高度", 26.dp, iconBounds.height)
         assertDpClose("移动端聊天列表图标与标题水平间距", 10.dp, titleBounds.left - iconBounds.right)
         val iconCenterY = (iconBounds.top + iconBounds.bottom) / 2
         val textCenterY = (titleBounds.top + subBounds.bottom) / 2
