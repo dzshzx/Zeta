@@ -185,7 +185,8 @@ func selectAnswerStart(t *testing.T, src, needle string) *chatFixture {
 	if !ok || line == "" {
 		t.Fatalf("没有找到 %q，可见内容 %q", needle, f.tt.Texts())
 	}
-	y := r.Y + r.H/float32(2*(strings.Count(line, "\n")+1))
+	before, _, _ := strings.Cut(line, needle)
+	y := r.Y + r.H*(float32(strings.Count(before, "\n"))+0.5)/float32(strings.Count(line, "\n")+1)
 	f.tt.Press(r.X+1, y)
 	f.tt.Move(r.X+39, y)
 	f.tt.Release(r.X+39, y)
@@ -222,4 +223,73 @@ func TestQuoteHidesAfterFocusMoves(t *testing.T) {
 	f.click(t, locales.ComposerMessage())
 	f.tt.Type("接着问")
 	f.notSee(t, locales.ChatQuoteSelection())
+}
+
+func TestQuoteSelectionPreservesMathAndEmptyLines(t *testing.T) {
+	for _, tc := range []struct{ src, needle string }{
+		{"由 $x_i$ 和 $y^2$ 推得结论。", "推得结论"},
+		{"验算 $a+b$ 得到的值。", "验算"},
+		{"```go\n\nalpha()\n\n\nbeta()\n\n```", "alpha()"},
+	} {
+		f := selectAnswerStart(t, tc.src, tc.needle)
+		f.tt.Key(ui.Cmd, ui.KeyA)
+		f.tt.Key(ui.Cmd, ui.KeyC)
+		copied := strings.ReplaceAll(f.tt.Clipboard(), "\r\n", "\n")
+		if !strings.Contains(copied, tc.needle) || strings.Contains(copied, "\ufffc") {
+			t.Fatalf("原生复制异常 %q", copied)
+		}
+		f.tt.SetClipboard("不应覆盖的内容")
+		f.click(t, locales.ChatQuoteSelection())
+		want := "> " + strings.ReplaceAll(copied, "\n", "\n> ") + "\n"
+		if got := f.app.pane.draft; got != want || f.tt.Clipboard() != "不应覆盖的内容" {
+			t.Errorf("追问草稿 %q，应与复制得到的 %q 一致，并保留原剪贴板", got, want)
+		}
+	}
+}
+
+func TestQuoteOnlySecondFormula(t *testing.T) {
+	f := selectAnswerStart(t, "由 $x_i$ 得到 $y^2$", "得到")
+	r, ok := f.tt.Find("由 \ufffc 得到 \ufffc")
+	if !ok {
+		t.Fatal(f.tt.Texts())
+	}
+	f.tt.ClickAt(r.X+r.W-1, r.Y+r.H/2)
+	f.tt.Key(ui.Shift, ui.KeyLeft)
+	f.tt.Frame()
+	f.tt.Key(ui.Cmd, ui.KeyC)
+	copied := f.tt.Clipboard()
+	if !strings.Contains(copied, "y^2") || strings.Contains(copied, "x_i") {
+		t.Fatalf("没有选中第二个公式 %q", copied)
+	}
+	f.click(t, locales.ChatQuoteSelection())
+	if got := f.app.pane.draft; got != "> "+copied+"\n" {
+		t.Fatalf("选中 %q，实际 %q", copied, got)
+	}
+}
+
+func TestQuoteRepeatedFormulaParagraph(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.pushItems(`[{"kind":"answer","id":"a","text":"计算 $x_i$\n\n计算 $y_i$"}]`)
+	var r ui.Rect
+	for _, n := range f.tt.AccessAll() {
+		if strings.HasPrefix(n.Name, "计算 ") && n.Bounds.Y > r.Y {
+			r = n.Bounds
+		}
+	}
+	if r.W == 0 {
+		t.Fatalf("找不到含有第二个公式的段落 %+v", f.tt.Texts())
+	}
+	f.tt.ClickAt(r.X+r.W-1, r.Y+r.H/2)
+	f.tt.Key(ui.Shift, ui.KeyLeft)
+	f.tt.Frame()
+	f.tt.Key(ui.Cmd, ui.KeyC)
+	copied := f.tt.Clipboard()
+	if !strings.Contains(copied, "y_i") {
+		t.Fatalf("选中 %q", copied)
+	}
+	f.click(t, locales.ChatQuoteSelection())
+	if got := f.app.pane.draft; got != "> "+copied+"\n" {
+		t.Fatalf("相同上下文选中 %q，实际 %q", copied, got)
+	}
 }

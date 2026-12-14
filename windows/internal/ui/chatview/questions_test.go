@@ -130,7 +130,14 @@ func TestSelectedAnswerUnicodeOffsets(t *testing.T) {
 		{Text: "省略", Start: 1, End: 1},
 		{Text: "戊👩‍💻", Start: 1, End: 4},
 	}
-	if got := selectedAnswer(parts); got != "中文🙂\n👩‍💻" {
+	if got := selectedAnswer(parts, nil, 0); got != "中文🙂\n👩‍💻" {
 		t.Fatalf("选区字符偏移有误 %q", got)
+	}
+}
+
+func TestSelectedAnswerEmptyParagraph(t *testing.T) {
+	parts := []ui.SelectedText{{Text: ""}, {Text: "起点", End: 2}, {Text: ""}, {Text: "终点", End: 2}, {Text: ""}}
+	if got := selectedAnswer(parts, nil, 0); got != "\n起点\n\n终点\n" {
+		t.Fatalf("选中段落的空行丢失 %q", got)
 	}
 }

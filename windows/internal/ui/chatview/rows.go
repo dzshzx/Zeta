@@ -73,25 +73,30 @@ func (ch *Chat) answerBlock(c *ui.Context, it items.Item, row int) {
 			return
 		}
 		var md ui.Element
-		switch {
-		case strings.TrimSpace(shown.Text) == "":
+		if strings.TrimSpace(shown.Text) == "" {
 			md = ui.Box(c) // 只有图
-		case it.Streaming:
-			md = markdown.Stream(c, mathtex.Source(shown.Text), &ch.answer)
-		default:
-			md = markdown.View(c, mathtex.Source(ch.answerSource(shown)), &ch.answer)
+		} else {
+			render, src := markdown.View, shown.Text
+			if it.Streaming {
+				render = markdown.Stream
+			} else {
+				src = ch.answerSource(shown)
+			}
+			src = mathtex.Source(src)
+			opts, math := ch.selectionOptions(src)
+			md = render(c, src, opts)
+			if ch.Quote != nil {
+				ch.selectionAction(c, md, math)
+			}
 		}
 		md.FillWidth()
-		if ch.Quote != nil && strings.TrimSpace(shown.Text) != "" {
-			ch.selectionAction(c, md)
-		}
 		ch.answerImages(c, it.AnswerImages)
 		if !it.Streaming && strings.TrimSpace(it.Text) != "" && markdown.Revealed(md) {
 			rowEl := ui.Row(c).AlignItems(ui.Center).Margin(6, 0, 0, -8)
 			rowEl.Children(func() {
 				copyButton(c, rowEl, it.Text)
 				if ch.Quote != nil {
-					widget.FlatButtonTip(c, widget.IconAsk, locales.ChatQuoteAnswer(), widget.FlatMD, widget.FlatIconMD, 6).KeepFocus().OnClick(func() { ch.Quote(shown.Text) })
+					widget.FlatButtonTip(c, widget.IconAsk, locales.ChatQuoteAnswer(), widget.FlatMD, widget.FlatIconMD, 6).KeepFocus().OnClick(func() { ch.Quote(strings.Trim(shown.Text, "\r\n")) })
 				}
 				ch.actions(c, row)
 			})
