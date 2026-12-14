@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/lastline"
@@ -291,4 +292,31 @@ func ReadTitleInfo(path string) (title string, custom bool) {
 func ReadTitle(path string) string {
 	title, _ := ReadTitleInfo(path)
 	return title
+}
+
+// ThreadEvent 单独判断能否触发续聊。Replied 还包含被长度限制截断的回答。
+func ThreadEvent(line []byte) sessionproto.ThreadEvent {
+	if !fsutil.HasAny(line, `"user"`, `"assistant"`) {
+		return sessionproto.ThreadEvent{}
+	}
+	o, ok := fsutil.ParseObject(line)
+	if !ok || o["isMeta"] == true || o["isSidechain"] == true || o["isCompactSummary"] == true {
+		return sessionproto.ThreadEvent{}
+	}
+	m := fsutil.AsObj(o["message"])
+	content := m["content"]
+	switch o["type"] {
+	case "user":
+		if !HasToolResult(content) {
+			return sessionproto.UserEvent(entryTime(o), UserText(content), ImageCount(content) > 0)
+		}
+	case "assistant":
+		if m["stop_reason"] == "end_turn" && !strings.HasPrefix(fsutil.AsString(m["model"]), "<") && o["isApiErrorMessage"] != true {
+			_, text := SpokenText(o, "")
+			if text != "" || strings.TrimSpace(fsutil.AsString(content)) != "" {
+				return sessionproto.ThreadEvent{At: entryTime(o)}
+			}
+		}
+	}
+	return sessionproto.ThreadEvent{}
 }

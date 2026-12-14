@@ -164,6 +164,7 @@ type Hub struct {
 	unarchiving       map[string]int
 	rankSeq           uint64
 	pendingRanks      map[string]pendingRank
+	rankWrites        map[string]chan struct{}
 
 	revs               StateRevs
 	connProblemRev     map[string]uint64
@@ -233,6 +234,7 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		archiveGen:        map[string]uint64{},
 		unarchiving:       map[string]int{},
 		pendingRanks:      map[string]pendingRank{},
+		rankWrites:        map[string]chan struct{}{},
 		SearchDelay:       searchDelay,
 		bulks:             map[string]*bulkLink{},
 		bulkIdle:          bulkIdle,
@@ -714,12 +716,19 @@ func (h *Hub) dropActivity(id string) {
 func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 	defer h.changed()
 	dropped := map[string]bool{}
+	prior := make(map[string]hostlink.Session)
+	for _, s := range h.sessions {
+		if s.Backend == id {
+			prior[s.ID] = s
+		}
+	}
 	upsert := slices.Clone(u.Upsert)
 	for i := range upsert {
 		upsert[i].Harness = sessionproto.NormalizeHarness(upsert[i].Harness)
 		dropped[upsert[i].ID] = true
 		k := Key(upsert[i])
-		upsert[i].Rank = h.reconcilePendingRank(k, upsert[i].Rank)
+		h.reconcilePendingRank(k, &upsert[i], prior[upsert[i].ID])
+		delete(prior, upsert[i].ID)
 		if !upsert[i].Archived {
 			h.archiveGen[k]++
 		}
@@ -727,6 +736,11 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 			if _, ok := h.search.extra[k]; ok {
 				h.search.extra[k] = upsert[i]
 			}
+		}
+	}
+	if u.Full {
+		for _, old := range prior {
+			delete(h.pendingRanks, Key(old))
 		}
 	}
 	for _, sid := range u.Remove {
@@ -791,6 +805,10 @@ func sessionSummaryToHostlink(backend string, sum coreapi.SessionSummary) hostli
 		Preview:  sum.Preview,
 		Harness:  sessionproto.NormalizeHarness(sum.Harness),
 		Updated:  sum.Updated,
+		Created:  sum.Created,
+		Replied:  sum.Replied,
+		Rank:     sum.Rank,
+		RankRev:  sum.RankRev,
 		External: sum.External,
 		Archived: sum.Archived,
 		Pinned:   sum.Pinned,
@@ -879,6 +897,12 @@ func (h *Hub) withCurrent(current hostlink.Session, now time.Time) []hostlink.Se
 	}
 	ms := now.UnixMilli()
 	current.Harness = sessionproto.NormalizeHarness(current.Harness)
+	if current.File != "" || current.RankRev > 0 {
+		if current.RankRev == 0 {
+			current.Rank = cmp.Or(current.Rank, float64(current.Created))
+		}
+		return append([]hostlink.Session{current}, h.sessions...)
+	}
 	current.Updated = cmp.Or(current.Updated, ms)
 	current.Created = cmp.Or(current.Created, ms)
 	current.Replied = cmp.Or(current.Replied, ms)

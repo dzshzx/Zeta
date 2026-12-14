@@ -55,8 +55,10 @@ type SessionFileMeta struct {
 	Path      string
 	Size      int64
 	MtimeNano int64
+	Ino       uint64
 	MtimeSec  float64
 	StatOK    bool
+	Regular   bool
 }
 
 func (c *SummaryCache) get(f SessionFileMeta, dbRows map[string]map[string]string) (harness.Summary, bool) {
@@ -152,9 +154,11 @@ func SortedSessionFiles(paths []string) []SessionFileMeta {
 		item := SessionFileMeta{Path: p}
 		if fi, err := os.Stat(p); err == nil {
 			item.Size = fi.Size()
+			item.Ino = fsutil.StatFromInfo(fi).Ino
 			item.MtimeNano = fi.ModTime().UnixNano()
 			item.MtimeSec = fsutil.MtimeOf(fi)
 			item.StatOK = true
+			item.Regular = fi.Mode().IsRegular()
 		}
 		items[i] = item
 	}
@@ -234,12 +238,9 @@ func SearchSessions(parent context.Context, e *harness.Env, cache *SummaryCache,
 	ctx, cancel := context.WithTimeout(parent, e.SearchTime)
 	defer cancel()
 	sorted := SortedSessionFiles(e.SessionFiles())
-	paths := make([]string, len(sorted))
-	for i, f := range sorted {
-		paths[i] = f.Path
-	}
+	paths, _ := workingSet(e, sorted)
 	listed := map[string]bool{}
-	for _, p := range ListedFrom(e, paths, PinnedSessions(e)) {
+	for _, p := range paths {
 		listed[harness.SessionIDOfPath(p)] = true
 	}
 	files := DeduplicateSessionFiles(sorted)

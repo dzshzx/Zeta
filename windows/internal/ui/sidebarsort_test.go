@@ -80,12 +80,15 @@ func TestUnifiedManualSortDragsAndCrossGroupPins(t *testing.T) {
 		t.Errorf("拖完：%s", got)
 	}
 
-	// 拖到最上面：比第一行大 1000
+	// 拖到最上面，在第一行与下一毫秒之间取中点
 	f.drag(t, "看看日志", "修登录页", false)
-	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.HasSuffix(got[0], ` sessions.order {"rank":1400,"session":"s2"}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.HasSuffix(got[0], ` sessions.order {"rank":400.5,"session":"s2"}`) {
 		t.Errorf("拖到最上面：发出 %q", got)
 	}
 
+	if got := f.rowOrder(t, "修登录页", "看看日志", "部署脚本"); got != "看看日志 修登录页 部署脚本" {
+		t.Fatalf("拖到首位后顺序不对：%s", got)
+	}
 	// 按下不动就松开：打开它，不发 sessions.order
 	b := f.rowBox(t, "部署脚本")
 	f.tt.Press(b.X+b.W/2, b.Y+b.H/2)

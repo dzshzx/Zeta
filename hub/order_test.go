@@ -95,7 +95,7 @@ func TestMovePicksMidpointTopAndBottom(t *testing.T) {
 		{what: "中间", drag: "s3", onto: "s1", below: true, ranks: []float64{400, 300, 200, 100},
 			want: map[string]float64{"s3": 250}, order: []string{"s0", "s1", "s3", "s2"}},
 		{what: "最上面", drag: "s2", onto: "s0", ranks: []float64{400, 300, 200, 100},
-			want: map[string]float64{"s2": 1400}, order: []string{"s2", "s0", "s1", "s3"}},
+			want: map[string]float64{"s2": 400.5}, order: []string{"s2", "s0", "s1", "s3"}},
 		{what: "最下面", drag: "s0", onto: "s3", below: true, ranks: []float64{400, 300, 200, 100},
 			want: map[string]float64{"s0": -900}, order: []string{"s1", "s2", "s3", "s0"}},
 		{what: "下面那行的上半", drag: "s0", onto: "s2", ranks: []float64{400, 300, 200, 100},
@@ -165,7 +165,7 @@ func TestMoveSameGroupGuardsAndCrossGroupPin(t *testing.T) {
 	if !h.Move(session(id, "s1"), sessionPtr(id, "s0"), true, false, func(err error) { t.Error(err) }) {
 		t.Fatal("置顶组里没挪")
 	}
-	if got := orders(t, d); !reflect.DeepEqual(got, map[string]float64{"s1": 1400}) {
+	if got := orders(t, d); !reflect.DeepEqual(got, map[string]float64{"s1": 400.5}) {
 		t.Errorf("置顶组里：发出 %v", got)
 	}
 	if !h.Move(session(id, "s3"), sessionPtr(id, "s1"), true, true, func(err error) { t.Error(err) }) {
@@ -177,7 +177,7 @@ func TestMoveSameGroupGuardsAndCrossGroupPin(t *testing.T) {
 	}
 	calls := d.TakeCallStrings("sessions.")
 	if len(calls) != 2 || !strings.Contains(calls[0], `sessions.pin {"pinned":true,"session":"s3"}`) ||
-		!strings.Contains(calls[1], `sessions.order {"rank":900,"session":"s3"}`) {
+		!strings.Contains(calls[1], `sessions.order {"rank":400.25,"session":"s3"}`) {
 		t.Fatalf("跨组置顶核心调用不对：%v", calls)
 	}
 	if !h.Move(session(id, "s0"), sessionPtr(id, "s2"), false, false, func(err error) { t.Error(err) }) {
@@ -189,7 +189,7 @@ func TestMoveSameGroupGuardsAndCrossGroupPin(t *testing.T) {
 	}
 	calls = d.TakeCallStrings("sessions.")
 	if len(calls) != 2 || !strings.Contains(calls[0], `sessions.pin {"pinned":false,"session":"s0"}`) ||
-		!strings.Contains(calls[1], `sessions.order {"rank":1200,"session":"s0"}`) {
+		!strings.Contains(calls[1], `sessions.order {"rank":200.5,"session":"s0"}`) {
 		t.Fatalf("跨组取消置顶核心调用不对：%v", calls)
 	}
 
@@ -283,7 +283,7 @@ func TestTogglePinMovesToGroupEntry(t *testing.T) {
 	if got := ids(g.Chats); !reflect.DeepEqual(got, []string{"pin-live", "live1", "live2", "ended1", "ended2"}) {
 		t.Fatalf("活动会话取消置顶后顺序不对：%v", got)
 	}
-	if got := orders(t, d); !reflect.DeepEqual(got, map[string]float64{"pin-live": 1400}) {
+	if got := orders(t, d); !reflect.DeepEqual(got, map[string]float64{"pin-live": 400.5}) {
 		t.Fatalf("活动会话取消置顶发出的 order = %v", got)
 	}
 
@@ -301,7 +301,7 @@ func TestTogglePinMovesToGroupEntry(t *testing.T) {
 	if got := ids(g.Pinned); !reflect.DeepEqual(got, []string{"ended2", "pin-top"}) {
 		t.Fatalf("置顶旧会话后置顶区顺序不对：%v", got)
 	}
-	if got := orders(t, d); !reflect.DeepEqual(got, map[string]float64{"ended2": 1900}) {
+	if got := orders(t, d); !reflect.DeepEqual(got, map[string]float64{"ended2": 900.5}) {
 		t.Fatalf("置顶旧会话发出的 order = %v", got)
 	}
 
@@ -310,7 +310,7 @@ func TestTogglePinMovesToGroupEntry(t *testing.T) {
 	if got := ids(g.Pinned); !reflect.DeepEqual(got, []string{"arch1", "ended2", "pin-top"}) {
 		t.Fatalf("置顶已归档会话后置顶区顺序不对：%v", got)
 	}
-	if got := orders(t, d); !reflect.DeepEqual(got, map[string]float64{"arch1": 2900}) {
+	if got := orders(t, d); !reflect.DeepEqual(got, map[string]float64{"arch1": 900.75}) {
 		t.Fatalf("置顶已归档会话发出的 order = %v", got)
 	}
 
@@ -463,8 +463,8 @@ func TestPendingRankGuardsMidPushJump(t *testing.T) {
 	if got := ids(h.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"s0", "s1", "s2", "s3"}) {
 		t.Fatalf("sessions.order 返回后的迟到旧推送冲掉了新 Rank：%v", got)
 	}
-	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s0", Rank: 1400, Pinned: false}}})
-	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s0", Rank: 250, Pinned: false}}})
+	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s0", Rank: 400.5, RankRev: 1, Pinned: false}}})
+	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s0", Rank: 250, RankRev: 2, Pinned: false}}})
 	if got := ids(h.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"s1", "s2", "s0", "s3"}) {
 		t.Fatalf("确认后外部新 Rank 未生效：%v", got)
 	}
@@ -534,5 +534,91 @@ func TestPendingRankGuardsMidPushJump(t *testing.T) {
 	d3.Push(x3.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s2", Rank: 500}}})
 	if got := ids(h3.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"s2", "s1", "s3"}) {
 		t.Fatalf("失败回滚后在途保护残留，挡住了后续推送：%v", got)
+	}
+}
+
+func TestBumpWhileMovingAcrossHosts(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, _, _ := newHubIn(t, d)
+	x, _ := h.AddHost("box", "", d.Found("box"))
+	y, _ := h.AddHost("desk", "", d.Found("desk"))
+	h.ListAll()
+	d.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "P", Pinned: true, Rank: 1, RankRev: 1},
+		{ID: "A", Rank: 100, RankRev: 1},
+		{ID: "E", Rank: 10, RankRev: 1, Ended: true},
+	}})
+	d.Push(y.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "B", Rank: 90, RankRev: 1},
+		{ID: "C", Rank: 80, RankRev: 1, Ended: true},
+		{ID: "D", Rank: 70, RankRev: 1, Ended: true},
+	}})
+	check := func(want string) {
+		t.Helper()
+		g := h.Groups(time.Now(), hostlink.Session{})
+		if got := strings.Join(ids(g.Chats), ""); got != want || strings.Join(ids(g.Pinned), "") != "P" {
+			t.Fatalf("对话=%s，置顶=%v，要%s", got, ids(g.Pinned), want)
+		}
+	}
+	check("ABCDE")
+	push := func(rank float64, rev uint64, ended bool) {
+		d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "E", Rank: rank, RankRev: rev, Ended: ended}}})
+	}
+	push(10, 1, false)
+	check("ABCDE")
+	push(110, 2, false)
+	check("EABCD")
+	var bg []func()
+	h.run = func(f func()) { bg = append(bg, f) }
+	d.Reply("sessions.order", `{"rank_rev":3}`)
+	if !h.Move(find(h, "E"), sessionPtr(y.ID, "C"), false, true, func(err error) { t.Error(err) }) {
+		t.Fatal("拖动未生效")
+	}
+	check("ABCED")
+	push(110, 2, false)
+	check("ABCED")
+	// 本次拖拽的确认晚于别的设备把 E 再拖回原位置，位置值与最早的推送相同。
+	push(110, 4, false)
+	check("ABCED")
+	bg[0]()
+	check("EABCD")
+	push(75, 3, false)
+	check("EABCD")
+	push(110, 4, true)
+	check("EABCD")
+}
+
+func TestFailedMoveRevealsLatestBump(t *testing.T) {
+	h, d, id := manualHub(t, []float64{100, 70, 10})
+	var bg []func()
+	h.run = func(f func()) { bg = append(bg, f) }
+	d.FailMethod("sessions.order", errors.New("拒绝"))
+	h.Move(find(h, "s2"), sessionPtr(id, "s0"), false, true, nil)
+	d.Push(id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s2", Rank: 200, RankRev: 2}}})
+	bg[0]()
+	if got := find(h, "s2"); got.Rank != 200 || got.RankRev != 2 {
+		t.Fatalf("失败时覆盖了续聊：%+v", got)
+	}
+}
+
+func TestDragBeforeNextHostBump(t *testing.T) {
+	const ms = 1797000000000
+	changes := placeRanks([]hostlink.Session{{Rank: 1}, {Rank: ms}}, 0)
+	if len(changes) != 1 || changes[0].rank <= ms || changes[0].rank >= ms+1 {
+		t.Fatalf("拖到首位占用了下一毫秒的位置：%v", changes)
+	}
+}
+
+func TestLatestMoveFailureKeepsEarlierSuccess(t *testing.T) {
+	h, d, id := manualHub(t, []float64{100, 70, 10})
+	var bg []func()
+	h.run = func(f func()) { bg = append(bg, f) }
+	h.Move(find(h, "s2"), sessionPtr(id, "s0"), false, true, nil)
+	h.Move(find(h, "s2"), sessionPtr(id, "s0"), false, false, nil)
+	bg[0]()
+	d.FailMethod("sessions.order", errors.New("第二次失败"))
+	bg[1]()
+	if got := find(h, "s2"); got.Rank != 85 || got.RankRev != 1 {
+		t.Fatalf("应回到第一次拖动的位置：%+v", got)
 	}
 }

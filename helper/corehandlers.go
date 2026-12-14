@@ -91,7 +91,7 @@ func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {
 		ActiveConvs:     mgr.PeerSnapshots,
 		ScanOccupancy:   e.PeerOccupancy,
 		ListSessions: func(wantHarness string, limit int) []peerhub.SessionEntry {
-			files := sessions.ListedFiles(e, nil)
+			files := sessions.ListedFiles(e)
 			out := make([]peerhub.SessionEntry, 0, min(len(files), limit))
 			for _, f := range files {
 				if len(out) >= limit {

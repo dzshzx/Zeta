@@ -340,9 +340,8 @@ func Snapshot(e *harness.Env) []fsutil.Obj {
 }
 
 func (w *SessionWatch) snapshot() []fsutil.Obj {
-	marks := ReadSessionMarks(w.e)
+	files, marks := workingSet(w.e, SortedSessionFiles(w.e.SessionFiles()))
 	w.live = LiveKey(marks.Live)
-	files := ListedFiles(w.e, marks.Pinned)
 	seen := map[string]bool{}
 	kept := make(map[string]cached, len(files))
 	dbRows := map[string]map[string]string{}

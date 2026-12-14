@@ -287,7 +287,8 @@ func TestSearchUsesTheListedSessions(t *testing.T) {
 	dupID := "88888888-0000-0000-0000-000000000001"
 	searchSession(t, e, "-a", dupID, "dup copy a", now.Add(-time.Minute))
 	searchSession(t, e, "-b", dupID, "dup copy b", now.Add(-2*time.Minute))
-	for i := 1; i < harness.ListLimit-1; i++ {
+	// 两个副本只占一个位置，补足其余 99 个普通会话。
+	for i := 1; i < harness.ListLimit; i++ {
 		searchSession(t, e, "-p", fmt.Sprintf("88888888-0000-0000-0001-%012d", i), "filler", now.Add(-time.Duration(i+2)*time.Minute))
 	}
 	edgeID := "88888888-0000-0000-0002-000000000001"
@@ -300,7 +301,7 @@ func TestSearchUsesTheListedSessions(t *testing.T) {
 	}
 
 	listed := map[string]bool{}
-	for _, p := range sessions.ListedFiles(e, sessions.PinnedSessions(e)) {
+	for _, p := range sessions.ListedFiles(e) {
 		listed[harness.SessionIDOfPath(p)] = true
 	}
 	if listed[edgeID] || !listed[pinnedID] {
