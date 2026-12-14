@@ -193,7 +193,15 @@ func runWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 				return 1
 			}
 			if err := files.WriteHTMLAsset(stdout, args[1], args[2]); err != nil {
-				fmt.Fprintln(stderr, err)
+				// 标准输出只传文件字节，标准错误里的短码让预览区分资源缺失、拒绝访问和传输失败。
+				switch {
+				case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+					fmt.Fprintln(stderr, "missing")
+				case errors.Is(err, os.ErrPermission):
+					fmt.Fprintln(stderr, "denied")
+				default:
+					fmt.Fprintln(stderr, err)
+				}
 				return 1
 			}
 			return 0

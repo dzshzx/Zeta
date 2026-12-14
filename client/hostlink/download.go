@@ -119,11 +119,13 @@ func (s Shell) downloadProblem(code int, stderr string) error {
 	if problem := s.LinkProblem(sshlink.Result{Code: code, Stderr: stderr}); problem != "" {
 		return errors.New(problem)
 	}
-	switch strings.TrimSpace(stderr) {
+	switch reason := strings.TrimSpace(stderr); reason {
+	case "missing":
+		return &ReplyError{code: reason, Message: "文件不存在"}
 	case "not_file":
 		return errors.New("文件不存在或不是普通文件")
 	case "denied":
-		return errors.New("没有读取该文件的权限")
+		return &ReplyError{code: reason, Message: "没有读取该文件的权限"}
 	}
 	if why := lastLine(stderr); why != "" {
 		return errors.New("读取文件失败：" + why)

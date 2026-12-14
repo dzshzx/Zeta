@@ -25,6 +25,10 @@ func WriteHTMLAsset(dst io.Writer, document, asset string) error {
 	defer root.Close()
 	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
+		// os.Root 拒绝越界链接时没有系统调用错误码。向预览页按拒绝访问处理，保留真实的磁盘错误。
+		if _, ok := errors.AsType[syscall.Errno](err); !ok {
+			return errors.Join(os.ErrPermission, err)
+		}
 		return err
 	}
 	defer f.Close()
@@ -33,7 +37,7 @@ func WriteHTMLAsset(dst io.Writer, document, asset string) error {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return errors.New("预览资源必须是普通文件")
+		return os.ErrPermission
 	}
 	_, err = io.Copy(dst, f)
 	return err

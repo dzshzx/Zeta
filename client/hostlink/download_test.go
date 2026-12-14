@@ -90,6 +90,19 @@ func TestShellDownloadAsset(t *testing.T) {
 	}
 }
 
+func TestAssetDownloadErrors(t *testing.T) {
+	s := Shell{Transport: localShTransport{}}
+	for _, reason := range []string{"missing", "denied"} {
+		err := s.downloadProblem(1, reason+"\n")
+		if code, ok := ReplyCode(err); !ok || code != reason {
+			t.Fatalf("资源错误 %q 丢了错误码 %v", reason, err)
+		}
+	}
+	if _, ok := ReplyCode(s.downloadProblem(1, "读取中断")); ok {
+		t.Fatal("传输错误不能归为文件错误")
+	}
+}
+
 func TestShellDownload(t *testing.T) {
 	dir := t.TempDir()
 	payload := bytes.Repeat([]byte("hello-zeta-pdf-html-svg-"), 4096)
