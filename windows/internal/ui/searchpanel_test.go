@@ -171,3 +171,23 @@ func TestSearchPanelManageDevices(t *testing.T) {
 		t.Fatalf("管理设备进入 %s", f.app.page)
 	}
 }
+
+func TestSearchPanelCommandShortcut(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.tt.Type("草稿")
+	f.tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
+	f.tt.Type("登录")
+	if f.app.query != "登录" || !f.tt.Focused(locales.ShortcutSearch()) {
+		t.Fatal("Ctrl+Shift+P 没有打开会话与操作搜索")
+	}
+	f.tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
+	f.tt.Type("设置")
+	if f.app.query != "设置" {
+		t.Fatalf("重复按快捷键后检索词为 %q", f.app.query)
+	}
+	f.tt.Key(0, ui.KeyEscape)
+	if in, ok := f.tt.AccessByRole(ui.RoleTextField, locales.ComposerMessage()); !ok || in.Value != "草稿" || !f.tt.Focused(locales.ComposerMessage()) {
+		t.Fatalf("关闭操作搜索后输入内容为 %q", in.Value)
+	}
+}
