@@ -434,3 +434,27 @@ func TestDraftBookKeepsEditorOnlyInMemory(t *testing.T) {
 		t.Fatalf("重新打开草稿后得到 %q，编辑器状态为 %v", got, editor)
 	}
 }
+
+func TestDraftBookUpdatesOnlyInactiveOwner(t *testing.T) {
+	store, _ := openTestDraftStore(t)
+	now := time.Now()
+	b := NewDraftBook(DraftBookOptions{Store: store})
+	b.Enter("s1", "first", &Attachments{}, RestoreOptions{})
+	b.Leave("s1", "first", DraftSnapshot{Text: "先写好的"}, now)
+	b.Enter("s2", "first", &Attachments{}, RestoreOptions{})
+	b.Track("s2", "还在编辑", nil, nil, now)
+	skip := func(s DraftSnapshot) DraftSnapshot { t.Fatal("更新了其他设备或当前对话"); return s }
+	b.UpdateInactive("s1", "other", now, skip)
+	b.UpdateInactive("s2", "first", now, skip)
+	b.UpdateInactive("s1", "first", now, func(s DraftSnapshot) DraftSnapshot {
+		s.Text = MergePutBackText("补回", s.Text)
+		return s
+	})
+	b.FlushSync()
+	restored := NewDraftBook(DraftBookOptions{Store: store})
+	for key, want := range map[string]string{"s1": "补回\n先写好的", "s2": "还在编辑"} {
+		if got, ok := restored.Record(key); !ok || got.Text != want {
+			t.Fatalf("%s 重读为 %q，想要 %q", key, got.Text, want)
+		}
+	}
+}

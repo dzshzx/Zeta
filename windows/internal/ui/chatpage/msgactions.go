@@ -262,15 +262,13 @@ func (a *Page) submitEdit(p *chatPane, text string, clear func()) bool {
 		}
 		editing.submitting = false
 		if err != nil {
-			p.failed = clientlocales.Wrap(err, locales.CommonSendFailed)
-			p.putBack(m)
+			a.failedSend(p, m, editing, err)
 			return
 		}
 		p.acts.editing = nil
 	}
-	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
-		err := a.hub.RewriteUser(ctx, conv, target, coreapi.Outgoing{Text: m.Text, Images: m.Images, Files: m.Files})
-		return func() { done(err) }
+	a.hub.RunOnConv(context.Background(), p.convID, func(ctx context.Context, conv *chat.Conversation) error {
+		return a.hub.RewriteUser(ctx, conv, target, coreapi.Outgoing{Text: m.Text, Images: m.Images, Files: m.Files})
 	}, done)
 	return true
 }
