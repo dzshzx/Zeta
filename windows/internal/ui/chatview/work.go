@@ -385,7 +385,10 @@ func (e *DetailEntry) readyDiff(running bool, detailVer string) (*items.Diff, bo
 	return diff, ok
 }
 
-func (e *DetailEntry) reuse(c *ui.Context, id, locale, detailVer string, running bool, now time.Time) (string, *items.Diff, bool, bool) {
+func (e *DetailEntry) reuse(c *ui.Context, id, locale, detailVer string, running bool, nowFn func() time.Time) (string, *items.Diff, bool, bool) {
+	if e == nil {
+		return "", nil, false, false
+	}
 	e.mu.Lock()
 	compat := e.id == id && e.locale == locale && e.compatible(detailVer, running)
 	text, diff, done, retryAt, err := e.text, e.diff, e.done, e.retryAt, e.err
@@ -397,6 +400,10 @@ func (e *DetailEntry) reuse(c *ui.Context, id, locale, detailVer string, running
 		return "", nil, true, true
 	}
 	if err != nil {
+		if nowFn == nil {
+			nowFn = time.Now
+		}
+		now := nowFn()
 		if !now.Before(retryAt) {
 			return "", nil, false, false
 		}
@@ -415,6 +422,9 @@ func (e *DetailEntry) Resolve(
 	wg *sync.WaitGroup,
 	load func(id, locale string) (string, error),
 ) (string, *DetailEntry) {
+	if text, _, _, ok := e.reuse(c, id, locale, "", running, nowFn); ok {
+		return text, e
+	}
 	var fullLoad func(id, locale string) (string, *items.Diff, error)
 	if load != nil {
 		fullLoad = func(id, locale string) (string, *items.Diff, error) {
@@ -422,25 +432,19 @@ func (e *DetailEntry) Resolve(
 			return text, nil, err
 		}
 	}
-	text, _, _, entry := e.resolveFull(c, id, locale, "", running, nowFn, wg, fullLoad)
-	return text, entry
+	return "", startDetail(c, id, locale, "", running, nowFn, wg, fullLoad)
 }
 
-func (e *DetailEntry) resolveFull(
+func startDetail(
 	c *ui.Context,
 	id, locale, detailVer string,
 	running bool,
 	nowFn func() time.Time,
 	wg *sync.WaitGroup,
 	load func(id, locale string) (string, *items.Diff, error),
-) (string, *items.Diff, bool, *DetailEntry) {
+) *DetailEntry {
 	if nowFn == nil {
 		nowFn = time.Now
-	}
-	if e != nil {
-		if text, diff, pending, ok := e.reuse(c, id, locale, detailVer, running, nowFn()); ok {
-			return text, diff, pending, e
-		}
 	}
 	next := &DetailEntry{id: id, locale: locale, detailVer: detailVer, wasRunning: running}
 	services := c.Services()
@@ -460,7 +464,7 @@ func (e *DetailEntry) resolveFull(
 		next.mu.Unlock()
 		services.Invalidate()
 	}()
-	return "", nil, true, next
+	return next
 }
 
 // stepBody 缓存单步展开文本：当存在 LoadToolDetail 且步骤标明 has_detail 时按需异步拉取并在会话内缓存；
@@ -502,8 +506,14 @@ func (ch *Chat) asyncStepDetailEntry(c *ui.Context, stepID, locale string, runni
 	if prev != nil && (prev.resultInDetail != resultInDetail || !prev.compatible(detailVer, running)) {
 		prev = nil
 	}
-	scope := ch.toolDetailScope()
-	useStore := ch.ToolDetails != nil && !running && scope != ""
+	if text, diff, pending, ok := prev.reuse(c, stepID, locale, detailVer, running, ch.Now); ok {
+		return text, diff, pending
+	}
+	var scope string
+	if ch.ToolDetails != nil && !running {
+		scope = ch.toolDetailScope()
+	}
+	useStore := scope != ""
 	var key ToolDetailKey
 	if useStore {
 		key = ToolDetailKey{
@@ -541,10 +551,10 @@ func (ch *Chat) asyncStepDetailEntry(c *ui.Context, stepID, locale string, runni
 			return text, diff, err
 		}
 	}
-	text, diff, pending, entry := prev.resolveFull(c, stepID, locale, detailVer, running, ch.Now, &ch.detailPending, load)
+	entry := startDetail(c, stepID, locale, detailVer, running, ch.Now, &ch.detailPending, load)
 	entry.resultInDetail = resultInDetail
 	ch.toolDetails[stepID] = entry
-	return text, diff, pending
+	return "", nil, true
 }
 
 func (ch *Chat) asyncToolDetail(c *ui.Context, s items.Step, locale string) string {
