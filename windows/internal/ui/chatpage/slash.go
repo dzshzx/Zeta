@@ -2,14 +2,16 @@ package chatpage
 
 import (
 	"context"
+	"github.com/egoist/mygo/ui/richtext"
 
 	"github.com/dzshzx/Zeta/hub/chat"
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/richtext"
 )
 
 func settingsCommand(p *chatPane, text string) string {
@@ -94,13 +96,13 @@ func (p *chatPane) completeCommand(s chat.Slash, name string) {
 		e.Select(at, at)
 	})
 	p.slash.chosen = 0
-	p.caret.restore()
+	p.focusInput()
 	p.syncDraft()
 }
 
 const slashCommandHeight = 232
 
-func (a *Page) slashList(c *ui.Context, p *chatPane) {
+func (a *Page) slashList(p *chatPane) {
 	text, caret := p.slashInput()
 	a.prepareForSlash(p, text, caret)
 	s, list := a.suggestions(p, text, caret)
@@ -108,45 +110,44 @@ func (a *Page) slashList(c *ui.Context, p *chatPane) {
 		p.slash.chosen = 0
 		return
 	}
-	k := widget.Of(c)
+	k := widget.Of()
 	m := &p.slash
 	m.chosen = min(max(m.chosen, 0), len(list)-1)
 	trigger := string(s.TriggerChar())
 	innerShape := widget.ShapeComposer.Inner(10)
-	widget.Surface{Shape: innerShape}.Paint(ui.Scroll(c.Key("slash"))).FillWidth().MaxHeight(slashCommandHeight).Margin(0, 0, 4, 0).Label(locales.SlashCommands()).Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
+	widget.Surface{Shape: innerShape}.Paint(ui.ScrollView().Key("slash")).Style(style.Width(style.Fill), style.MaxHeight(slashCommandHeight), style.Margin(0, 0, 4, 0)).Label(locales.SlashCommands()).Children(func() {
+		ui.Column().Style(style.Width(style.Fill)).Children(func() {
 			for i, cmd := range list {
-				row := slashRow(c.Key("slash/"+cmd.Name), cmd, trigger, i == m.chosen)
+				row := slashRow(cmd, trigger, i == m.chosen)
 				if i == m.chosen && m.reveal {
-					row.ScrollIntoView()
+					row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 					m.reveal = false
 				}
-				row.OnClick(func() { p.completeCommand(s, cmd.Name) })
+				row.OnClick(viewstate.Action(func() { p.completeCommand(s, cmd.Name) }))
 			}
 		})
 	})
-	ui.Box(c).Height(1).Margin(0, 6, 4, 6).Background(k.Divider)
+	ui.Box().Style(style.Height(1), style.Margin(0, 6, 4, 6), style.Background(k.Divider))
 }
 
-func slashRow(c *ui.Context, cmd chat.Command, trigger string, chosen bool) ui.Element {
-	k := widget.Of(c)
+func slashRow(cmd chat.Command, trigger string, chosen bool) ui.Element {
+	k := widget.Of()
 	prefix := trigger + cmd.Name
-	row := ui.Column(c).Label(prefix).Role(ui.RoleButton).FillWidth().Padding(7, 6).Gap(1).Cursor(ui.CursorPointer)
-	var fill ui.Color
-	if chosen || row.Hovered() {
+	row := ui.Column().Label(prefix).Role(ui.RoleButton).Style(style.Width(style.Fill), style.Padding(7, 6), style.Gap(1), style.Cursor(style.CursorPointer))
+	var fill style.Color
+	if chosen {
 		fill = k.Hover
 	}
-	widget.Surface{Shape: widget.ShapeComposer.Inner(10), Fill: fill}.Paint(row)
+	widget.Surface{Shape: widget.ShapeComposer.Inner(10), Fill: fill}.PaintInteractive(row)
 	row.Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, prefix).FontSize(widget.SizeBodyM).FontWeight(widget.WeightItemTitle).TextColor(k.PrimaryText).SingleLine().Shrink(0)
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text(prefix).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.PrimaryText), style.SingleLine(true), style.NoShrink(true))
 			if cmd.ArgumentHint != "" {
-				ui.Text(c, cmd.ArgumentHint).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").
-					Shrink(1).MinWidth(0)
+				ui.Text(cmd.ArgumentHint).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 			}
 		})
 		if cmd.Description != "" {
-			ui.Text(c, cmd.Description).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
+			ui.Text(cmd.Description).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
 		}
 	})
 	return row

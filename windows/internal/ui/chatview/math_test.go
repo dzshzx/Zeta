@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/egoist/mygo/ui"
 )
 
 const mathAnswer = "勾股定理：直角三角形里 $a^2 + b^2 = c^2$，斜边是 \\(c = \\sqrt{a^2+b^2}\\)。\n\n" +
@@ -22,7 +23,7 @@ func mathItems(*testing.T) []items.Item {
 func TestMathRenders(t *testing.T) {
 	ch := New()
 	ch.SetItems(mathItems(t))
-	tt := newTester(ch, 900, 1600, false)
+	tt := newTester(t, ch, 900, 1600, false)
 	tt.Frame()
 	all := strings.Join(tt.Texts(), "\n")
 	// 行内公式是文字里的对象（U+FFFC），不再露出 TeX
@@ -56,11 +57,17 @@ func TestWideMathScrolls(t *testing.T) {
 	wide := strings.Repeat(`a_1 + `, 60) + "z"
 	ch := New()
 	ch.SetItems([]items.Item{{Kind: items.Answer, ID: "a", Text: "开头\n\n$$\n" + wide + "\n$$\n"}})
-	tt := newTester(ch, 500, 600, false)
+	tt := newTester(t, ch, 500, 600, false)
 	tt.Frame()
 	text, _ := tt.Find("开头")
-	r, ok := tt.Find(wide) // 看得见的部分：裁在正文那一栏里
-	if !ok || abs(r.W-text.W) > 1 || abs(r.X-text.X) > 1 {
-		t.Errorf("wide block math at %+v, text at %+v", r, text)
+	r, ok := tt.Find(wide)
+	if !ok || r.W <= text.W || abs(r.X-text.X) > 1 {
+		t.Fatalf("宽公式应从正文左缘开始并可横向滚动：公式 %+v，正文 %+v", r, text)
+	}
+	tt.Scroll(ui.Point{X: text.X + text.W/2, Y: r.Y + r.H/2}, 150, 0)
+	after, _ := tt.Find(wide)
+	body, _ := tt.Find("开头")
+	if after.X >= r.X || body != text {
+		t.Errorf("横向滚动后公式 %+v、正文 %+v，之前为 %+v、%+v", after, body, r, text)
 	}
 }

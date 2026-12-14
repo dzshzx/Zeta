@@ -120,15 +120,24 @@ func TestSpeedKeptForHiddenAndUnlistedModels(t *testing.T) {
 	}
 }
 
-// 配置里默认 Ultrafast、新对话先用不支持的模型：Codex 打开会话时不报这一档，却仍记着。
-// 不支持时明说标准，换到支持的模型照配置来，报的和跑的始终一致。
+// 新对话按默认 Ultrafast 逐档退档，换到支持的模型时恢复；界面显示和开轮请求用同一档。
 func TestConfiguredSpeedFollowsModel(t *testing.T) {
-	h, turnSpeed := newConfiguredSpeedHarness(t, bridgekit.Options{}, "fast-only", "", map[string]any{"service_tier": "ultrafast"})
-	for _, step := range []struct{ model, want string }{{"fast-only", "default"}, {"both", "ultrafast"}, {"fast-only", "default"}} {
-		h.control("set_model", map[string]any{"model": step.model})
-		if applied, sent := h.appliedSpeed(), turnSpeed(); applied != step.want || sent != step.want {
-			t.Fatalf("模型 %s 报的是 %v、带的是 %v，应为 %s", step.model, applied, sent, step.want)
-		}
+	for _, reported := range []string{"", "default"} {
+		t.Run(fmt.Sprintf("thread=%q", reported), func(t *testing.T) {
+			h, turnSpeed := newConfiguredSpeedHarness(t, bridgekit.Options{}, "fast-only", reported, map[string]any{"service_tier": "ultrafast"})
+			for _, step := range []struct{ model, want string }{
+				{"fast-only", "priority"}, {"both", "ultrafast"}, {"plain", "default"}, {"fast-only", "priority"},
+			} {
+				h.control("set_model", map[string]any{"model": step.model})
+				if applied, sent := h.appliedSpeed(), turnSpeed(); applied != step.want || sent != step.want {
+					t.Fatalf("模型 %s 报的是 %v、带的是 %v，应为 %s", step.model, applied, sent, step.want)
+				}
+			}
+			h.setSpeed("ultrafast")
+			if applied, sent := h.appliedSpeed(), turnSpeed(); applied != "default" || sent != "default" {
+				t.Fatalf("手动选择不支持的档位时报的是 %v、带的是 %v，应为标准", applied, sent)
+			}
+		})
 	}
 }
 
@@ -149,6 +158,29 @@ func TestChosenSpeedSentEveryTurn(t *testing.T) {
 	}
 	if resp := h.setSpeed("warp"); resp["subtype"] != "error" {
 		t.Fatalf("认不出的速度档应报错：%v", resp)
+	}
+}
+
+func TestTokenUsageCarriesSpeedSentForTurn(t *testing.T) {
+	h, _ := newConfiguredSpeedHarness(t, bridgekit.Options{}, "fast-only", "", map[string]any{"service_tier": "ultrafast"})
+	started := make(chan struct{}, 1)
+	h.srv.on("turn/start", func(id, _ json.RawMessage) {
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-1", "status": "inProgress"}})
+		started <- struct{}{}
+	})
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u", "message": map[string]any{"content": "hi"}})
+	<-started
+	h.setSpeed("default")
+	h.srv.notify("thread/tokenUsage/updated", map[string]any{
+		"threadId": "thr-1", "turnId": "turn-1", "tokenUsage": map[string]any{"total": map[string]any{"inputTokens": 500}},
+	})
+	event := h.waitEvent(func(m map[string]any) bool {
+		e, _ := m["event"].(map[string]any)
+		return e["codex_usage"] != nil
+	})
+	sample := event["event"].(map[string]any)["codex_usage"].(map[string]any)
+	if sample["tier"] != "priority" {
+		t.Fatalf("本轮用量应按开轮时退到的 Fast 计价：%v", sample)
 	}
 }
 

@@ -1,60 +1,96 @@
 package accounts
 
 import (
+	"reflect"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	acct "github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // QuotaDetails 是额度的明细：标题和套餐、各个窗口、多久以前的数、刷新。聊天页的用量弹出框里用；不是订阅账号
 // （q.Subscribed 为假）时调用方不画它。在用的登录已经结束时只有标题和一句「登录已失效」。
-func QuotaDetails(c *ui.Context, q *acct.Quota) {
-	k := widget.Of(c)
+func QuotaDetails(q *acct.Quota) {
+	watchQuota(q, func() { quotaDetails(q) })
+}
+
+// watchQuota 只在读数、刷新状态、重置卡或相对时间的显示变化时更新这一组。
+func watchQuota(q *acct.Quota, draw func()) {
+	type status struct {
+		snapshot                         coreapi.QuotaSnapshot
+		loaded, shown, ended, refreshing bool
+		footnote                         string
+		credit                           *acct.ResetCreditView
+		minute                           int64
+	}
+	c := ui.Current()
+	tick := ui.NewSignal(int64(0))
+	model := ui.NewMemoFunc(viewstate.Bind(func() status {
+		tick.Get()
+		now := c.Now()
+		snapshot, loaded := q.Snapshot()
+		return status{snapshot, loaded, q.Shown(), q.LoginEnded(), q.Refreshing(), q.Footnote(now), q.ResetCredit(), now.Unix() / 60}
+	}), func(a, b status) bool { return reflect.DeepEqual(a, b) })
+	ui.Dynamic(func() {
+		st := model.Get()
+		if st.loaded && st.shown && !st.ended {
+			ui.OnCleanup(c.After(time.Minute, func() { tick.Set(c.Now().Unix()) }))
+		}
+		draw()
+	})
+}
+
+func quotaDetails(q *acct.Quota) {
+	c := ui.Current()
+	k := widget.Of()
 	if q.LoginEnded() {
-		ui.Text(c, locales.AccountsQuotaTitle()).FontSize(widget.SizeHeadlineXS).FontWeight(widget.WeightSectionTitle).TextColor(k.Text)
-		note(c, q.Footnote(c.Now()))
+		ui.Text(locales.AccountsQuotaTitle()).Style(style.FontSize(widget.SizeHeadlineXS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text))
+		note(q.Footnote(c.Now()))
 		return
 	}
 	s, ok := q.Snapshot()
-	ui.Row(c).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, locales.AccountsQuotaTitle()).FontSize(widget.SizeHeadlineXS).FontWeight(widget.WeightSectionTitle).TextColor(k.Text).Grow(1)
+	ui.Row().Style(style.Align(style.Center)).Children(func() {
+		ui.Text(locales.AccountsQuotaTitle()).Style(style.FontSize(widget.SizeHeadlineXS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.Grow(1))
 		if plan := s.PlanLabelIn(c.Locale()); ok && plan != "" {
-			ui.Text(c, plan).FontSize(widget.SizeBodyM).TextColor(k.Tertiary)
+			ui.Text(plan).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Tertiary))
 		}
 	})
 	if ok && !s.Unavailable && (len(s.Windows) > 0 || (s.Extra != nil && s.Extra.Enabled)) {
-		Windows(c, s, c.Now())
+		Windows(s, c.Now())
 		if credit := q.ResetCredit(); credit != nil && credit.Label != "" {
-			note(c, credit.Label)
+			note(credit.Label)
 		}
 	}
-	note(c, q.Footnote(c.Now()))
+	note(q.Footnote(c.Now()))
 	label := locales.CommonRefresh()
 	if q.Refreshing() {
 		label = locales.AccountsRefreshing()
 	}
-	widget.SmallButton(c.Key("quota-refresh"), label).Disabled(q.Refreshing()).AlignSelf(ui.Start).
-		OnClick(func() { q.Refresh(true) })
+	widget.SmallButton(label).Key("quota-refresh").Disabled(q.Refreshing()).Style(style.AlignSelf(style.Start)).
+		OnClick(viewstate.Action(func() { q.Refresh(true) }))
 }
 
-func resetCreditRow(c *ui.Context, v *acct.ResetCreditView, onReset func(string)) {
-	ui.Divider(c)
+func resetCreditRow(v *acct.ResetCreditView, onReset func(string)) {
+	ui.Divider()
 	if v.Label != "" {
-		row := ui.Row(c.Key("reset-credit:" + v.Key)).FillWidth().Gap(8).AlignItems(ui.Center)
-		open := ui.Local(row, "confirm", func() bool { return false })
+		row := ui.Row().Key("reset-credit:"+v.Key).Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))
+		open := false
 		row.Children(func() {
-			ui.Text(c, v.Label).FontSize(widget.SizeBodyS).TextColor(widget.Of(c).Text).Grow(1).MinWidth(0)
+			ui.Text(v.Label).Style(style.FontSize(widget.SizeBodyS), style.TextColor(widget.Of().Text), style.Grow(1), style.MinWidth(0))
 			if v.Key != "" {
-				widget.SmallButton(c, v.Action).OnClick(func() { *open = true })
+				widget.SmallButton(v.Action).OnClick(viewstate.Action(func() { open = true }))
 			}
 		})
-		if v.Key != "" && widget.Alert(c, open, v.Title, v.Confirm,
-			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: v.Action, Style: widget.Recommend}) == 1 {
-			onReset(v.Key)
+		if v.Key != "" {
+			widget.Alert(&open, v.Title, v.Confirm, widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: v.Action, Style: widget.Recommend, Run: func() { onReset(v.Key) }})
 		}
 	}
 	if v.Note != "" {
-		note(c, v.Note)
+		note(v.Note)
 	}
 }

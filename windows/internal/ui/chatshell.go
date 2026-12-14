@@ -3,6 +3,7 @@ package ui
 import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
+	"github.com/egoist/mygo/ui"
 )
 
 type chatShell struct{ a *App }
@@ -23,7 +24,13 @@ func (s chatShell) Window() chatpage.Window { return s.a.Window }
 
 func (s chatShell) SidebarHidden() bool { return s.a.layout.sidebarHidden() }
 
-func (s chatShell) SidebarWidth() float32 { return s.a.layout.shownWidth }
+func (s chatShell) ToggleSidebar() { s.a.toggleSidebar() }
+
+func (s chatShell) Search() { s.a.focusSearch() }
+
+func (s chatShell) SidebarWidth() float32 {
+	return min(s.a.layout.width.Get(), max(sidebarMin, ui.Current().Size().Get().Width-dividerWidth-chatMin))
+}
 
 func (s chatShell) ShowTasks(on bool) {
 	if on {

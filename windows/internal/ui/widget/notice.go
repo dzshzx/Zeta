@@ -2,6 +2,7 @@ package widget
 
 import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,8 +22,8 @@ const (
 
 // Notice 是一条提示条：8 的圆角、内边距 14/10，字 13，最多三行。状态色只放在行首图标、淡底和细边上，
 // 正文保持默认字色以保证浅深色下可读。文字能选中，右键「复制」复制全文。
-func Notice(c *ui.Context, text string, tone Tone) ui.Element {
-	k := Of(c)
+func Notice(text string, tone Tone) ui.Element {
+	k := Of()
 	var st StatusTone
 	var icon *ui.SVG
 	ink := k.Text
@@ -37,21 +38,22 @@ func Notice(c *ui.Context, text string, tone Tone) ui.Element {
 		st, ink = StatusNeutral, k.Secondary
 	}
 	fill, edge := StatusFill(k, st), StatusEdge(k, st)
-	row := ui.Row(c).FillWidth().Padding(10, 14).Gap(8).AlignItems(ui.Start).
-		ContextMenu(func(m *ui.Menu) { CopyItem(c, m, text) })
+	row := ui.Row().Style(s.Width(s.Fill), s.Padding(10, 14), s.Gap(8), s.Align(s.Start)).
+		ContextMenu(func(m *ui.Menu) { CopyItem(m, text) })
 	row.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(16, 16).TextColor(StatusColor(k, st)).Margin(1, 0, 0, 0).Shrink(0)
+			ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(StatusColor(k, st)), s.Margin(1, 0, 0, 0), s.NoShrink(true))
 		}
-		ui.Text(c, text).FontSize(SizeBodyS).LineHeight(1.45).TextColor(ink).MaxLines(3).Ellipsis("…").Grow(1).MinWidth(0).Selectable().
-			ContextMenu(func(m *ui.Menu) { CopyItem(c, m, text) })
+		ui.Text(text).Style(s.FontSize(SizeBodyS), s.LineHeight(1.45), s.TextColor(ink), s.MaxLines(3), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)).Selectable().
+			ContextMenu(func(m *ui.Menu) { CopyItem(m, text) })
 	})
-	return Surface{Shape: ShapeControl, Fill: fill, Edge: edge}.Paint(row).Clip()
+	return Surface{Shape: ShapeControl, Fill: fill, Edge: edge}.Paint(row).Style(s.Overflow(s.Clip))
 }
 
 // CopyItem 往右键菜单里加「复制」，选了把 text 写进剪贴板。它取代可选中文字自带的「复制」「全选」，复制的是整段。
-func CopyItem(c *ui.Context, m *ui.Menu, text string) {
-	if m.Item(locales.CommonCopy()).Chosen() {
-		c.Services().WriteClipboard(text)
-	}
+func CopyItem(m *ui.Menu, text string) {
+	c := ui.Current()
+	m.Item(locales.CommonCopy()).OnClick(func() {
+		c.WriteClipboard(text)
+	})
 }

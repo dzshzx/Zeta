@@ -23,13 +23,13 @@ func TestQuoteSelectedAnswerAndContinue(t *testing.T) {
 		t.Fatalf("找不到回答 %v", f.tt.Texts())
 	}
 	x, y := r.X+1, r.Y+r.H/2
-	f.tt.Press(x, y)
-	f.tt.Move(r.X+78, y)
+	f.tt.Press(ui.Point{X: x, Y: y}, 0)
+	f.tt.MoveTo(ui.Point{X: r.X + 78, Y: y})
 	f.tt.Frame()
 	if _, ok := f.tt.AccessByRole(ui.RoleButton, locales.ChatQuoteSelection()); ok {
 		t.Fatal("选择还没完成时不应挡住正文")
 	}
-	f.tt.Release(r.X+78, y)
+	f.tt.Release(ui.Point{X: r.X + 78, Y: y})
 	f.tt.Frame()
 	btn, ok := f.tt.AccessByRole(ui.RoleButton, locales.ChatQuoteSelection())
 	if !ok || btn.Bounds.Y < 0 || btn.Bounds.W <= 32 {
@@ -142,7 +142,7 @@ func TestQuoteRestoresAfterSavingAndSending(t *testing.T) {
 	if !ok {
 		t.Fatal("找不到气泡中的原话")
 	}
-	f.tt.Move(r.X+8, r.Y+5)
+	f.tt.MoveTo(ui.Point{X: r.X + 8, Y: r.Y + 5})
 	f.tt.Frame()
 	f.click(t, locales.ChatCopyMessage())
 	if got := f.tt.Clipboard(); got != "我想确认\n> 保留这句话\n**你怎么看？**" {
@@ -187,9 +187,9 @@ func selectAnswerStart(t *testing.T, src, needle string) *chatFixture {
 	}
 	before, _, _ := strings.Cut(line, needle)
 	y := r.Y + r.H*(float32(strings.Count(before, "\n"))+0.5)/float32(strings.Count(line, "\n")+1)
-	f.tt.Press(r.X+1, y)
-	f.tt.Move(r.X+39, y)
-	f.tt.Release(r.X+39, y)
+	f.tt.Press(ui.Point{X: r.X + 1, Y: y}, 0)
+	f.tt.MoveTo(ui.Point{X: r.X + 39, Y: y})
+	f.tt.Release(ui.Point{X: r.X + 39, Y: y})
 	f.tt.Frame()
 	f.see(t, locales.ChatQuoteSelection())
 	return f
@@ -253,7 +253,7 @@ func TestQuoteOnlySecondFormula(t *testing.T) {
 	if !ok {
 		t.Fatal(f.tt.Texts())
 	}
-	f.tt.ClickAt(r.X+r.W-1, r.Y+r.H/2)
+	f.tt.ClickAt(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
 	f.tt.Key(ui.Shift, ui.KeyLeft)
 	f.tt.Frame()
 	f.tt.Key(ui.Cmd, ui.KeyC)
@@ -280,7 +280,7 @@ func TestQuoteRepeatedFormulaParagraph(t *testing.T) {
 	if r.W == 0 {
 		t.Fatalf("找不到含有第二个公式的段落 %+v", f.tt.Texts())
 	}
-	f.tt.ClickAt(r.X+r.W-1, r.Y+r.H/2)
+	f.tt.ClickAt(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
 	f.tt.Key(ui.Shift, ui.KeyLeft)
 	f.tt.Frame()
 	f.tt.Key(ui.Cmd, ui.KeyC)

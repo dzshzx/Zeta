@@ -9,6 +9,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -80,13 +81,13 @@ func TestSlashCommandsMidText(t *testing.T) {
 	// （只按下、先不松开就看：松开键也会建一帧，盖住只挪了光标时没要下一帧的错）
 	f.tt.Key(0, ui.KeyLeft)
 	f.tt.Key(0, ui.KeyLeft)
-	f.tt.KeyDown(ui.KeyLeft)
+	f.tt.KeyPress(0, ui.KeyLeft)
 	f.notSee(t, "/review")
-	f.tt.KeyUp(ui.KeyLeft)
+	f.tt.KeyUp(0, ui.KeyLeft)
 	f.tt.Key(0, ui.KeyRight)
-	f.tt.KeyDown(ui.KeyRight)
+	f.tt.KeyPress(0, ui.KeyRight)
 	f.see(t, "/review", "/clear")
-	f.tt.KeyUp(ui.KeyRight)
+	f.tt.KeyUp(0, ui.KeyRight)
 	f.tt.Key(0, ui.KeyTab)
 	f.tt.Frame()
 	if want := "帮我 /compact 你好/c 再 /review "; f.app.pane.draft != want {
@@ -197,7 +198,7 @@ func TestSlashSettingsOpenForCurrentChat(t *testing.T) {
 			p := f.app.pane
 			file := &comp.QueuedFile{ID: 1, Name: "note.txt", Entry: "/home/box/note.txt"}
 			p.att.Files = []*comp.QueuedFile{file}
-			f.tt.Frame()
+			tester.Refresh(f.tt)
 			f.link().Took()
 			f.click(t, "消息")
 			f.tt.Type(tc.input)

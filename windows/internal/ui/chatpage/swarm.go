@@ -11,7 +11,9 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,7 +28,6 @@ type swarmView struct {
 	endedOpen           bool // 「已结束」那组展开着
 	filterMember        string
 	filterChannel       string
-	msgList             ui.ListState
 	loadingEarlier      bool
 	earlierError        string
 	scope               *async.Scope
@@ -66,10 +67,11 @@ func swarmStateTitle(s *coreapi.SwarmState) string {
 	return strings.TrimSpace(s.Title)
 }
 
-func (a *Page) swarmEntryCard(c *ui.Context, p *chatPane, swarm *coreapi.SwarmState) {
+func (a *Page) swarmEntryCard(p *chatPane, swarm *coreapi.SwarmState) {
+	c := ui.Current()
 	title := cmp.Or(swarmStateTitle(swarm), locales.TasksSwarmTitle())
 	summary := swarmEntrySummary(swarm, c.Locale())
-	widget.Group(c, locales.TasksSwarmTitle(), "", func(l *widget.List) {
+	widget.Group(locales.TasksSwarmTitle(), "", func(l *widget.List) {
 		row := widget.Row{
 			Key:     "swarm-entry",
 			Title:   title,
@@ -79,7 +81,7 @@ func (a *Page) swarmEntryCard(c *ui.Context, p *chatPane, swarm *coreapi.SwarmSt
 		}
 		if swarm.AlertCount > 0 {
 			row.End = func() {
-				widget.Badge(c, locales.SwarmAlertCount(swarm.AlertCount), widget.StatusWarning)
+				widget.Badge(locales.SwarmAlertCount(swarm.AlertCount), widget.StatusWarning)
 			}
 		}
 		l.Row(row)
@@ -103,78 +105,96 @@ const (
 	swarmLineupMaxWidth float32 = 430
 )
 
-func (a *Page) swarmPage(c *ui.Context, p *chatPane, v *swarmView) {
-	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
-	var board chat.SwarmBoard
-	if p.src.Conv != nil {
-		board = p.src.Conv.SwarmBoard()
+func (a *Page) swarmPage(p *chatPane, v *swarmView) {
+	c := ui.Current()
+	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
+	board := func() chat.SwarmBoard {
+		if p.src.Conv != nil {
+			return p.src.Conv.SwarmBoard()
+		}
+		return chat.SwarmBoard{}
 	}
-	headerBoard := board
-	if !board.Loaded && p.state.Swarm != nil {
-		headerBoard = chat.SwarmBoardFromState(p.state.Swarm)
-	}
-	title := cmp.Or(strings.TrimSpace(board.Title), swarmStateTitle(p.state.Swarm), locales.TasksSwarmTitle())
-	widget.HeaderSubtitle(c, title, headerBoard.Subtitle(c.Locale()), func() { a.back(p) }, nil)
-	if v.highlightSeq > 0 && a.now().Before(v.highlightUntil) {
-		c.After(v.highlightUntil.Sub(a.now()))
-	}
-
-	k := widget.Of(c)
-	if width := a.chatPageWidth(c); width >= swarmSplitMinWidth {
-		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(k.Divider)
-		ui.Row(c.Key("swarm-split")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			ui.Column(c).Width(min(width*0.43, swarmLineupMaxWidth)).FillHeight().Shrink(0).
-				BorderWidth(0, 1, 0, 0).BorderColor(k.Divider).Children(func() { a.swarmOverviewBody(c, p, v, board) })
-			ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() { a.swarmMessagesBody(c, p, v, board, false) })
+	ui.DynamicOn(viewstate.Changes(), func(uint64) {
+		b := board()
+		head := b
+		if !head.Loaded && p.state.Swarm != nil {
+			head = chat.SwarmBoardFromState(p.state.Swarm)
+		}
+		title := cmp.Or(strings.TrimSpace(b.Title), swarmStateTitle(p.state.Swarm), locales.TasksSwarmTitle())
+		widget.HeaderSubtitle(title, head.Subtitle(c.Locale()), func() { a.back(p) }, nil)
+		if v.highlightSeq > 0 && a.now().Before(v.highlightUntil) {
+			ui.OnCleanup(c.After(v.highlightUntil.Sub(a.now()), viewstate.Refresh))
+		}
+	})
+	k := widget.Of()
+	ui.DynamicOn(viewstate.Bind(func() bool { return a.chatPageWidth() >= swarmSplitMinWidth }), func(split bool) {
+		if split {
+			ui.Box().Style(style.Width(style.Fill), style.Height(1), style.NoShrink(true), style.Background(k.Divider))
+			ui.Row().Key("swarm-split").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+				ui.Column().Style(style.Width(viewstate.Bind(func() style.Length { return style.Px(min(a.chatPageWidth()*0.43, swarmLineupMaxWidth)) })), style.Height(style.Fill), style.NoShrink(true), style.BorderColor(k.Divider), style.BorderWidth(0, 1, 0, 0)).Children(func() { a.swarmOverviewBody(p, v, board) })
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() { a.swarmMessagesBody(p, v, board, false) })
+			})
+			return
+		}
+		type tabs struct{ active, count int }
+		ui.DynamicOn(viewstate.Bind(func() tabs {
+			b := board()
+			return tabs{v.tab, max(b.Total, len(b.Messages))}
+		}), func(t tabs) { swarmTabBar(v, t.count) })
+		ui.DynamicOn(viewstate.Bind(func() int { return v.tab }), func(tab int) {
+			if tab == swarmTabMessages {
+				a.swarmMessagesBody(p, v, board, true)
+			} else {
+				a.swarmOverviewBody(p, v, board)
+			}
 		})
-		return
-	}
-	swarmTabBar(c, v, max(board.Total, len(board.Messages)))
-	if v.tab == swarmTabMessages {
-		a.swarmMessagesBody(c, p, v, board, true)
-		return
-	}
-	a.swarmOverviewBody(c, p, v, board)
+	})
 }
 
-func swarmTabBar(c *ui.Context, v *swarmView, msgCount int) {
-	ui.Box(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Shrink(0).Children(func() {
-		widget.TabBar(c, v.tab, []widget.TabItem{
+func swarmTabBar(v *swarmView, msgCount int) {
+	ui.Box().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.NoShrink(true)).Children(func() {
+		widget.TabBar(v.tab, []widget.TabItem{
 			{Key: "overview", Label: locales.SwarmTabOverview()},
 			{Key: "messages", Label: locales.SwarmTabMessages(), Count: msgCount},
 		}, func(i int) { v.tab = i })
 	})
 }
 
-func swarmBoardNotices(c *ui.Context, v *swarmView, board chat.SwarmBoard) {
+func swarmBoardNotices(v *swarmView, board chat.SwarmBoard) {
+	c := ui.Current()
 	lang := c.Locale()
 	if v.watchFailed != "" {
-		boardNoticeBox(c, locales.SwarmWatchFailed(v.watchFailed), widget.Failure)
+		boardNoticeBox(locales.SwarmWatchFailed(v.watchFailed), widget.Failure)
 	}
 	if notice := board.RemoteNotice(lang); notice != "" {
-		boardNoticeBox(c, notice, widget.Caution)
+		boardNoticeBox(notice, widget.Caution)
 	}
 	if notice := board.ReadNotice(lang); notice != "" {
-		boardNoticeBox(c, notice, widget.Failure)
+		boardNoticeBox(notice, widget.Failure)
 	}
 }
 
-func (a *Page) swarmOverviewBody(c *ui.Context, p *chatPane, v *swarmView, board chat.SwarmBoard) {
-	widget.Body(c, "swarm/overview", func() {
-		swarmBoardNotices(c, v, board)
-		if !board.Loaded && v.watchFailed == "" {
-			boardLoadingGroup(c)
-			return
-		}
-		if board.RemoteUnsupported && len(board.Members) == 0 {
-			return
-		}
-		a.swarmAlertsCard(c, p, board)
-		a.swarmLineup(c, p, v, v.lineup(board, c.Locale()))
+func (a *Page) swarmOverviewBody(p *chatPane, v *swarmView, current func() chat.SwarmBoard) {
+	c := ui.Current()
+	widget.Body("swarm/overview", func() {
+		ui.DynamicOn(viewstate.Changes(), func(uint64) {
+			board := current()
+			swarmBoardNotices(v, board)
+			if !board.Loaded && v.watchFailed == "" {
+				boardLoadingGroup()
+				return
+			}
+			if board.RemoteUnsupported && len(board.Members) == 0 {
+				return
+			}
+			a.swarmAlertsCard(p, board)
+			a.swarmLineup(p, v, v.lineup(board, c.Locale()))
+		})
 	})
 }
 
-func (a *Page) swarmAlertsCard(c *ui.Context, p *chatPane, board chat.SwarmBoard) {
+func (a *Page) swarmAlertsCard(p *chatPane, board chat.SwarmBoard) {
+	c := ui.Current()
 	if len(board.Alerts) == 0 {
 		return
 	}
@@ -188,77 +208,76 @@ func (a *Page) swarmAlertsCard(c *ui.Context, p *chatPane, board chat.SwarmBoard
 			targetID: alert.ConversationID,
 		})
 	}
-	boardAlertsCard(c, "alert/", items, func(convID string) { a.openSubagent(p, convID) })
+	boardAlertsCard("alert/", items, func(convID string) { a.openSubagent(p, convID) })
 }
 
-func (a *Page) swarmLineup(c *ui.Context, p *chatPane, v *swarmView, lineup chat.SwarmLineup) {
+func (a *Page) swarmLineup(p *chatPane, v *swarmView, lineup chat.SwarmLineup) {
 	if lineup.Coordinator == nil && len(lineup.Groups) == 0 {
-		widget.Group(c, "", "", func(l *widget.List) { l.Message(locales.SwarmMembersEmpty()) })
+		widget.Group("", "", func(l *widget.List) { l.Message(locales.SwarmMembersEmpty()) })
 		return
 	}
 	if lineup.Coordinator != nil || lineup.Goal != "" {
-		swarmCoordinatorCard(c, lineup)
+		swarmCoordinatorCard(lineup)
 	}
 	for i, g := range lineup.Groups {
-		ui.Column(c.Key("group/" + strconv.Itoa(i))).FillWidth().Children(func() { a.swarmGroup(c, p, v, g) })
+		ui.Column().Key("group/" + strconv.Itoa(i)).Style(style.Width(style.Fill)).Children(func() { a.swarmGroup(p, v, g) })
 	}
 }
 
-func (a *Page) swarmGroup(c *ui.Context, p *chatPane, v *swarmView, g chat.SwarmGroup) {
+func (a *Page) swarmGroup(p *chatPane, v *swarmView, g chat.SwarmGroup) {
 	if g.Collapsed {
-		swarmGroupToggle(c, g.Title, &v.endedOpen)
+		swarmGroupToggle(g.Title, &v.endedOpen)
 		if !v.endedOpen {
 			return
 		}
 	} else if g.Title != "" {
-		ui.Row(c).FillWidth().Padding(8, 16, 8, 32).Children(func() { widget.SectionHeading(c, g.Title) })
+		ui.Row().Style(style.Width(style.Fill), style.Padding(8, 16, 8, 32)).Children(func() { widget.SectionHeading(g.Title) })
 	}
-	widget.Card(c, func(l *widget.List) {
+	widget.Card(func(l *widget.List) {
 		for _, m := range g.Members {
 			a.swarmMemberRow(l, p, m, g.Collapsed)
 		}
-	}).Margin(0, 16, 8, 16)
+	}).Style(style.Margin(0, 16, 8, 16))
 }
 
-func swarmCoordinatorCard(c *ui.Context, lineup chat.SwarmLineup) {
-	k := widget.Of(c)
-	widget.CardSurface(k).Paint(ui.Column(c.Key("coordinator"))).Margin(4, 16, 8, 16).Padding(12, 16).Gap(10).Children(func() {
+func swarmCoordinatorCard(lineup chat.SwarmLineup) {
+	k := widget.Of()
+	widget.CardSurface(k).Paint(ui.Column().Key("coordinator")).Style(style.Margin(4, 16, 8, 16), style.Padding(12, 16), style.Gap(10)).Children(func() {
 		if m := lineup.Coordinator; m != nil {
-			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-				crewAvatar(c, m.SwarmCrewMember, 32, k.Card)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-					swarmNameLine(c, m.SwarmCrewMember, widget.SizeBodyM, k.Text)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+				crewAvatar(m.SwarmCrewMember, 32, k.Card)
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+					swarmNameLine(m.SwarmCrewMember, widget.SizeBodyM, k.Text)
 					if lineup.Assigned != "" {
-						ui.Text(c, lineup.Assigned).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
+						ui.Text(lineup.Assigned).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
 					}
-					crewActivity(c, m.SwarmCrewMember, widget.SizeBodyS)
+					crewActivity(m.SwarmCrewMember, widget.SizeBodyS)
 				})
 			})
 		}
 		if lineup.Goal != "" {
-			ui.Text(c, lineup.Goal).FontSize(widget.SizeBodyS).LineHeight(1.45).TextColor(k.Text).Selectable()
+			ui.Text(lineup.Goal).Style(style.FontSize(widget.SizeBodyS), style.LineHeight(1.45), style.TextColor(k.Text)).Selectable()
 		}
 	})
 }
 
-func swarmGroupToggle(c *ui.Context, title string, open *bool) {
-	boardFoldHeader(c.Key("toggle"), title, *open, func() { *open = !*open }).MinHeight(32).AlignItems(ui.Center).Children(func() {
-		widget.SectionHeading(c, title).Grow(1)
-		widget.FoldChevron(c, *open, 16)
+func swarmGroupToggle(title string, open *bool) {
+	boardFoldHeader(title, *open, func() { *open = !*open }).Style(style.MinHeight(32), style.Align(style.Center)).Children(func() {
+		widget.SectionHeading(title).Style(style.Grow(1))
+		widget.FoldChevron(viewstate.Bind(func() bool { return *open }), 16)
 	})
 }
 
-func swarmNameLine(c *ui.Context, m chat.SwarmCrewMember, size float32, ink ui.Color) {
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, m.Name).FontSize(size).FontWeight(widget.WeightItemTitle).TextColor(ink).SingleLine().Ellipsis("…").MaxWidthPercent(60).Shrink(0)
-		ui.Text(c, m.Identity).FontSize(widget.SizeBodyXS).TextColor(widget.Of(c).Tertiary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		crewAlert(c, m)
+func swarmNameLine(m chat.SwarmCrewMember, size float32, ink style.Color) {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Text(m.Name).Style(style.FontSize(size), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(ink), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(style.Percent(60)), style.NoShrink(true))
+		ui.Text(m.Identity).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.Of().Tertiary), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+		crewAlert(m)
 	})
 }
 
 func (a *Page) swarmMemberRow(l *widget.List, p *chatPane, m chat.SwarmLineupMember, ended bool) {
-	c := l.Context()
-	k := widget.Of(c)
+	k := widget.Of()
 	var onClick func()
 	if m.ID != "" {
 		onClick = func() { a.openSubagent(p, m.ID) }
@@ -268,16 +287,16 @@ func (a *Page) swarmMemberRow(l *widget.List, p *chatPane, m chat.SwarmLineupMem
 		ink = k.EndedText
 	}
 	l.CustomRow("member/"+m.Name, m.Name, 12, onClick, func() {
-		crewAvatar(c, m.SwarmCrewMember, 32, k.Card)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			swarmNameLine(c, m.SwarmCrewMember, widget.SizeBodyM, ink)
+		crewAvatar(m.SwarmCrewMember, 32, k.Card)
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+			swarmNameLine(m.SwarmCrewMember, widget.SizeBodyM, ink)
 			if m.Task != "" {
-				ui.Text(c, m.Task).FontSize(widget.SizeBodyS).TextColor(k.Secondary).MaxLines(2).Ellipsis("…")
+				ui.Text(m.Task).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.MaxLines(2), style.Ellipsis("…"))
 			}
-			crewActivity(c, m.SwarmCrewMember, widget.SizeBodyS)
+			crewActivity(m.SwarmCrewMember, widget.SizeBodyS)
 		})
 		if m.ID != "" {
-			ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary).Margin(0, -4, 0, -4).Shrink(0)
+			ui.Icon(widget.IconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary), style.Margin(0, -4, 0, -4), style.NoShrink(true))
 		}
 	})
 }

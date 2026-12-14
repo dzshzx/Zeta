@@ -19,7 +19,7 @@ func agyChat(t *testing.T, allowAll string) *chatFixture {
 	return f
 }
 
-func (f *chatFixture) menuItems(role ui.Role) []ui.AccessInfo {
+func (f *chatFixture) menuItems(role ui.AccessRole) []ui.AccessInfo {
 	return slices.DeleteFunc(f.tt.AccessAll(), func(a ui.AccessInfo) bool { return a.Role != role })
 }
 
@@ -81,7 +81,7 @@ func TestAgyModeMenuAllowAllLocked(t *testing.T) {
 	if it := f.allowAllItem(t); !it.Checked || !it.Disabled {
 		t.Fatalf("锁定时：%+v", it)
 	}
-	f.clickMenuItem(t, "本对话全部放行")
+	f.click(t, "本对话全部放行")
 	if got := f.sent("conv.set_allow_all"); len(got) != 0 {
 		t.Fatalf("锁定时发了：%v", got)
 	}

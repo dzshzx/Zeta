@@ -8,43 +8,54 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) searchField(c *ui.Context) {
-	if a.layout.panel != nil || !a.layout.searchOpen && a.query == "" {
-		widget.NavItem(c, widget.IconSearch, locales.ShortcutSearch(), "Ctrl+K", false).KeepFocus().OnClick(a.focusSearch)
-		return
-	}
-	var in ui.Element
-	ui.Row(c.Key("search")).FillWidth().Children(func() {
-		in = widget.SearchField(c, &a.query, locales.ShortcutSearch())
+func (a *App) searchField() {
+	l := &a.layout
+	ui.Show(viewstate.Bind(func() bool { return l.panel == nil && (l.searchOpen || a.query != "") }), func() {
+		ui.Row().Style(style.Width(style.Fill)).Children(func() {
+			in := widget.SearchField(&a.query, locales.ShortcutSearch(), a.syncSidebarQuery)
+			ui.Watch(viewstate.Changes(), func(_, _ uint64) {
+				if l.searchFocus {
+					l.searchFocus = false
+					in.Focus()
+					in.SetTextSelection(0, utf8.RuneCountInString(a.query))
+				}
+			})
+			in.OnFocus(func(focused bool) {
+				l.searchActive = focused
+				if !focused {
+					l.searchCursor = ""
+					if a.query == "" && l.panel == nil {
+						l.searchOpen = false
+						l.searchReturn = nil
+					}
+				}
+				viewstate.Refresh()
+			})
+			in.OnTextKey(func(key ui.TextKey) bool {
+				if a.searchKey(key) {
+					viewstate.Refresh()
+					return true
+				}
+				return false
+			})
+			in.OnShortcut(0, ui.KeyEscape, viewstate.Action(func() {
+				back := l.searchReturn
+				a.clearSearch()
+				a.clearSelection()
+				if back != nil {
+					back()
+				}
+			}))
+		})
+	}, func() {
+		widget.NavItem(widget.IconSearch, locales.ShortcutSearch(), "Ctrl+K", false).KeepFocus().OnClick(viewstate.Action(a.focusSearch))
 	})
-	if a.layout.searchFocus {
-		if !in.Focused() && a.layout.searchReturn == nil && a.chatVisible() {
-			a.layout.searchReturn = a.chat.InputReturn()
-		}
-		in.Focus().SetTextSelection(0, utf8.RuneCountInString(a.query))
-		a.layout.searchFocus = false
-	} else if !in.Focused() && a.query == "" {
-		a.layout.searchOpen = false
-		a.layout.searchReturn = nil
-	}
-	if !in.Focused() || a.ops.selecting() || a.query == "" {
-		a.layout.searchCursor = ""
-	} else {
-		a.layout.searchActive = true
-		in.OnTextKey(a.searchKey)
-	}
-	in.OnShortcut(0, ui.KeyEscape, func() {
-		if back := a.layout.searchReturn; back != nil {
-			back()
-		}
-		a.clearSearch()
-		a.clearSelection()
-	})
-	a.syncSidebarQuery()
 }
 
 // 侧栏开始构建时和输入框编辑后都要同步，独立面板只借用中枢搜索。
@@ -59,12 +70,12 @@ func (a *App) syncSidebarQuery() {
 
 func (a *App) clearSearch() {
 	// 只有退出侧栏筛选才回到列表顶部。面板中临时输入的词不改变滚动位置。
-	if strings.TrimSpace(a.query) != "" {
-		a.sideList.ScrollTo(0, ui.Start)
+	if strings.TrimSpace(a.query) != "" && a.sideList != nil {
+		a.sideList.ScrollTo(0, style.Start)
 	}
 	a.query = ""
 	a.layout.searchCursor = ""
-	a.layout.searchOpen = false
+	a.layout.searchOpen, a.layout.searchActive = false, false
 	a.layout.searchReturn = nil
 	a.layout.searchFocus = false
 	a.hub.SetQuery("")
@@ -80,6 +91,7 @@ func (a *App) searchKey(key ui.TextKey) bool {
 	}
 	results := a.visible()
 	if len(results) == 0 {
+		a.layout.searchCursor = ""
 		return true
 	}
 	i := slices.IndexFunc(results, func(s hostlink.Session) bool { return hub.Key(s) == a.layout.searchCursor })
@@ -99,7 +111,7 @@ func (a *App) searchKey(key ui.TextKey) bool {
 	return true
 }
 
-func (a *App) searchResults(c *ui.Context, add addRow) {
+func (a *App) searchResults(add addRow) {
 	h := a.hub
 	results := h.Results(a.currentSession(), a.now())
 	progress := h.SearchProgress()
@@ -109,41 +121,28 @@ func (a *App) searchResults(c *ui.Context, add addRow) {
 		if progress == hub.SearchRunning {
 			text = locales.SearchSearching()
 		}
-		add("message", func() { paneMessage(c, text) })
+		add(sideRow{key: "message", text: text})
 		return
 	}
-	if l := &a.layout; l.searchActive {
+	if l := &a.layout; l.searchActive && !a.ops.selecting() {
 		i := slices.IndexFunc(results, func(s hostlink.Session) bool { return hub.Key(s) == l.searchCursor })
 		if i < 0 {
 			i = 0
 			l.searchCursor = hub.Key(results[i])
-			a.sideList.ScrollTo(0, ui.Start)
-		} else if i != l.searchIndex {
-			a.sideList.ScrollIntoView(i + 1) // 第 0 行是搜索结果标题
+			if a.sideList != nil {
+				a.sideList.ScrollTo(0, style.Start)
+			}
+		} else if i != l.searchIndex && a.sideList != nil {
+			a.sideList.Reveal(i+1, 0, 54) // 第 0 行是搜索结果标题
 		}
 		l.searchIndex = i
 	}
-	add("title", func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(sectionTopPadding(true), 20, 4, 20).Children(func() {
-			widget.SectionHeading(c, locales.SearchResults())
-			ui.Spacer(c)
-			if a.layout.searchCursor != "" {
-				k := widget.Of(c)
-				ui.Row(c).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
-					ui.Icon(c, widget.IconArrowUp).Size(13, 13).TextColor(k.Tertiary)
-					ui.Icon(c, widget.IconArrowDown).Size(13, 13).TextColor(k.Tertiary)
-					ui.Text(c, "Enter").FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine()
-				})
-			}
-		})
-	})
+	add(sideRow{key: "title", text: locales.SearchResults()})
 	for _, s := range results {
-		add(hub.Key(s), func() { a.sessionRow(c, s, h.Snippet(s), false, false) })
+		add(sideRow{key: hub.Key(s), session: s, text: h.Snippet(s)})
 	}
 	if text := searchFooter(progress); text != "" {
-		add("footer", func() {
-			ui.Text(c, text).FontSize(widget.SizeBodyXS).TextColor(widget.Of(c).Secondary).FillWidth().Padding(12, 20)
-		})
+		add(sideRow{key: "footer", text: text})
 	}
 }
 
@@ -159,17 +158,17 @@ func searchFooter(p hub.SearchProgress) string {
 	return ""
 }
 
-func highlighted(c *ui.Context, text, needle string, size float32, weight int, color ui.Color) ui.Element {
-	k := widget.Of(c)
+func highlighted(text, needle string, size float32, weight int, color style.Color) ui.Element {
+	k := widget.Of()
 	var spans []ui.Span
 	for _, part := range matches(text, needle) {
-		span := ui.Span{Text: part.text, Size: size, Weight: weight, Color: color}
+		ink, w := color, weight
 		if part.hit {
-			span.Color, span.Weight = k.PrimaryText, widget.WeightLabel
+			ink, w = k.PrimaryText, widget.WeightLabel
 		}
-		spans = append(spans, span)
+		spans = append(spans, ui.Span{Text: part.text, Style: style.Of(style.FontSize(size), style.FontWeight(style.Weight(w)), style.TextColor(ink))})
 	}
-	return ui.RichText(c, spans...).Label(text)
+	return ui.Spans(spans).Label(text)
 }
 
 type textPart struct {
@@ -222,7 +221,7 @@ func statusText(st hub.Status) string {
 	return ""
 }
 
-func statusColor(k *widget.Colors, a hub.Activity) ui.Color {
+func statusColor(k *widget.Colors, a hub.Activity) style.Color {
 	switch a {
 	case hub.Waiting:
 		return widget.StatusColor(k, widget.StatusWarning)
@@ -234,20 +233,20 @@ func statusColor(k *widget.Colors, a hub.Activity) ui.Color {
 	return widget.StatusColor(k, widget.StatusNeutral)
 }
 
-func statusLabel(c *ui.Context, st hub.Status) {
-	statusMark(c, st, widget.SpinnerSM)
+func statusLabel(st hub.Status) {
+	statusMark(st, widget.SpinnerSM)
 }
 
-func statusMark(c *ui.Context, st hub.Status, size float32) {
-	k := widget.Of(c)
+func statusMark(st hub.Status, size float32) {
+	k := widget.Of()
 	color := statusColor(k, st.Activity)
 	label := statusText(st)
 	if st.Activity == hub.Answering {
-		widget.SpinnerColored(c, color).Size(size, size).Label(label)
+		widget.SpinnerColored(color).Style(style.Width(size), style.Height(size)).Label(label)
 		return
 	}
 	checkInk := k.OnPrimary
-	ui.Box(c).Size(size, size).Shrink(0).Label(label).
+	ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Label(label).
 		Draw(func(p *ui.Painter, r ui.Rect) { drawMark(p, r, st.Activity, color, checkInk) })
 }
 
@@ -256,7 +255,7 @@ const (
 	markStroke = 1.4
 )
 
-func drawMark(p *ui.Painter, r ui.Rect, a hub.Activity, color, checkInk ui.Color) {
+func drawMark(p *ui.Painter, r ui.Rect, a hub.Activity, color, checkInk style.Color) {
 	dim := min(r.W, r.H)
 	unit := dim / markGrid
 	stroke := markStroke * unit

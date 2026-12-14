@@ -1,6 +1,7 @@
 package widget
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -47,8 +48,8 @@ func SystemDark(c *ui.Context) bool { return c.Theme().Dark }
 
 // MarkdownBaseTheme 返回桌面端统一的 Markdown 排版基础主题（含代码字体、代码块表面与深色勾选框修正），
 // 供聊天消息、关于页、确认卡计划预览等所有 Markdown 视图复用。
-func MarkdownBaseTheme(c *ui.Context, fontSize float32) markdown.Theme {
-	k := Of(c)
+func MarkdownBaseTheme(fontSize float32) markdown.Theme {
+	k := Of()
 	if fontSize <= 0 {
 		fontSize = SizeBodyXL
 	}
@@ -78,7 +79,8 @@ func MarkdownBaseTheme(c *ui.Context, fontSize float32) markdown.Theme {
 }
 
 // EditorTheme 返回适配桌面配色的 Diff/编辑器主题，bg 非零时覆盖背景色（如 NestedBlock）。
-func EditorTheme(c *ui.Context, bg ui.Color) *editor.Theme {
+func EditorTheme(bg s.Color) *editor.Theme {
+	c := ui.Current()
 	th := editor.DefaultTheme(c.Theme())
 	if bg.A > 0 {
 		th.Background = bg

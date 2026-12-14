@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -124,18 +126,18 @@ func TestSWRSwitchRenderAndZeroRefetchForImagesAndToolDetails(t *testing.T) {
 	posted := make(chan func(), 256)
 	h := hub.New(s, hub.Ports{Conn: d, Files: d, SSHConfig: d}, func(fn func()) { go fn() }, func(fn func()) { posted <- fn })
 	h.SearchDelay = 0
+	f := newWindow(t, h, func(fn func()) { go fn() }, func(fn func()) { posted <- fn }, 860)
 	drain := func() {
 		for {
 			select {
 			case fn := <-posted:
-				fn()
+				tester.Post(f.tt, fn)
 			default:
 				return
 			}
 		}
 	}
 
-	f := newWindow(t, h, func(fn func()) { go fn() }, func(fn func()) { posted <- fn }, 860)
 	f.devices = d
 	f.app.now = func() time.Time { return now }
 	h.Now = func() time.Time { return f.app.now() }
@@ -150,6 +152,7 @@ func TestSWRSwitchRenderAndZeroRefetchForImagesAndToolDetails(t *testing.T) {
 	t.Cleanup(func() {
 		h.CloseChat()
 		drain()
+		f.tt.Frame()
 	})
 
 	pumpUntil := func(desc string, cond func() bool) {
@@ -181,7 +184,7 @@ func TestSWRSwitchRenderAndZeroRefetchForImagesAndToolDetails(t *testing.T) {
 	})
 	f.click(t, "编辑 a.go")
 	pumpUntil("Alpha Diff 加载完成", func() bool {
-		_, ok := f.tt.Access("const cachedLine = 42")
+		_, ok := f.tt.AccessNamed("const cachedLine = 42")
 		return ok
 	})
 	mu.Lock()
@@ -227,7 +230,7 @@ func TestSWRSwitchRenderAndZeroRefetchForImagesAndToolDetails(t *testing.T) {
 	// 展开工作组与 Diff 验证 0 次新增工具详情与图片拉取
 	f.click(t, "编辑 a.go")
 	pumpUntil("切回后缓存 Diff 立即展开", func() bool {
-		_, ok := f.tt.Access("const cachedLine = 42")
+		_, ok := f.tt.AccessNamed("const cachedLine = 42")
 		return ok
 	})
 

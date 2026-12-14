@@ -218,7 +218,7 @@ func TestAgySettingsLeaveConfirm(t *testing.T) {
 	if !f.page.Back() {
 		t.Fatal("Back 应拦截并返回 true")
 	}
-	f.tt.Frame()
+	f.refresh()
 	f.see(locales.ClaudecfgDiscardTitle())
 	f.click(locales.CommonCancel())
 	if !f.page.Open() || !f.page.agySettingsDirty() {
@@ -226,7 +226,7 @@ func TestAgySettingsLeaveConfirm(t *testing.T) {
 	}
 
 	f.page.Back()
-	f.tt.Frame()
+	f.refresh()
 	f.see(locales.ClaudecfgDiscardTitle())
 	f.click(locales.ClaudecfgDiscard())
 	if f.page.Open() {
@@ -251,13 +251,13 @@ func TestAgySettingsPasswordInputResetsClearFlag(t *testing.T) {
 		t.Fatal("应已标记 clearProxyPass")
 	}
 	// 找到密码输入框并输入新密码
-	f.tt.Frame()
+	f.refresh()
 	typed := false
 	for _, a := range f.tt.AccessAll() {
 		if a.Role == ui.RoleTextField && a.Name == locales.ClaudecfgAgyProxyPassword() {
-			f.tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+			f.tt.ClickAt(a.Bounds.Center())
 			f.tt.Type("new-secret")
-			f.tt.Frame()
+			f.refresh()
 			typed = true
 			break
 		}

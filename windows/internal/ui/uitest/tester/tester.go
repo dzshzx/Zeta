@@ -17,21 +17,57 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"testing"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/egoist/mygo/ui"
 )
 
 // New 同 ui.NewTester，先固定字体。
-func New(view func(c *ui.Context), width, height int) *ui.Tester {
-	pinFonts()
-	return ui.NewTester(view, width, height)
+func New(t testing.TB, view func(), width, height int) *ui.Tester {
+	return NewWith(t, view, width, height, ui.TesterOptions{})
 }
 
 // NewWith 同 ui.NewTesterWith，先固定字体。
-func NewWith(view func(c *ui.Context), width, height int, o ui.TesterOptions) *ui.Tester {
+func NewWith(t testing.TB, view func(), width, height int, o ui.TesterOptions) *ui.Tester {
 	pinFonts()
-	return ui.NewTesterWith(view, width, height, o)
+	var tt *ui.Tester
+	var ctx *ui.Context
+	tt = ui.NewTesterWith(func() {
+		ctx = ui.Current()
+		if tt != nil {
+			windows.Store(tt, ctx)
+		}
+		ui.OnCleanup(func() { windows.Delete(tt) })
+		viewstate.Mount(view)
+	}, float32(width), float32(height), o)
+	windows.Store(tt, ctx)
+	t.Cleanup(tt.Close)
+	return tt
+}
+
+var windows sync.Map // *ui.Tester → *ui.Context；后台结果可能与窗口关闭同时到达。
+
+// Post 将后台结果排进测试窗口的下一帧，和真窗口的 Update 一样。
+func Post(tt *ui.Tester, fn func()) bool {
+	ctx, open := windows.Load(tt)
+	if open {
+		ctx.(*ui.Context).Post(viewstate.Action(fn))
+	}
+	return open
+}
+
+// Update 按真窗口接收后台结果的顺序执行回调、通知模型，再画一帧。
+func Update(tt *ui.Tester, fn func()) {
+	if Post(tt, fn) {
+		tt.Frame()
+	}
+}
+
+// Refresh 让测试直接修改的模型值在下一帧生效。
+func Refresh(tt *ui.Tester) {
+	Update(tt, func() {})
 }
 
 // notoDir 是 fonts-noto-cjk 装字体的目录，写进 fonts.conf 的 <dir>。

@@ -101,17 +101,21 @@ func main() {
 		win := mygo.NewWindow(mygo.WindowOptions{Title: version.AppName(), Width: 1280, Height: 860, MinWidth: 720, MinHeight: 480,
 			StateKey: "main", BackgroundColor: windowBackground(prefs), TitleBarStyle: mygo.TitleBarHidden,
 			TitleBarHeight: widget.TitleBarHeight, Content: ui.View(app.View)})
-		uiPost.attach(win.Update)
+		uiPost.attach(func(fn func()) {
+			win.Update(func() {
+				fn()
+				app.Refresh()
+			})
+		})
 		// 关窗口只是藏到托盘，后台照旧连着、发通知；托盘右键「退出」才退出（tray.go）。藏起来或真关时，
 		// 没存的草稿马上存盘（平时输入停下约一秒才存），拖过的侧栏宽度也存上
-		bg := &background{win: win, version: version, onVisible: app.SetVisible}
+		bg := &background{win: win, version: version}
 		bg.start()
 		win.OnClose(func(e *mygo.CloseEvent) {
 			app.SaveDrafts()
 			app.SaveLayout()
 			if bg.hideOnClose() {
 				e.PreventDefault()
-				app.SetVisible(false)
 				win.Hide()
 			} else {
 				app.Close()
@@ -120,33 +124,32 @@ func main() {
 		mygo.App.OnSecondInstance(func([]string, string) { bg.show() })
 		// 回答完了而窗口不在前台时发通知（点通知把窗口叫回来），看大图时系统按钮换深浅（window.go）
 		var screenLocked atomic.Bool
-		app.Window = desktopWindow{win: win, show: bg.show, locked: &screenLocked}
-		// 系统锁屏时 Windows 不会隐藏或最小化窗口，通过 Power 回调显式暂停动画与负载轮询；解锁时交由 View 按窗口实时显隐恢复
+		app.Window = desktopWindow{win: win, show: bg.show, post: post, locked: &screenLocked}
+		// 显隐、焦点和锁屏都改变动画节拍及设备负载轮询，统一在窗口的下一次更新读取。
+		refresh := func() { win.Update(app.Refresh) }
+		win.OnShow(refresh)
+		win.OnHide(refresh)
+		win.OnMinimize(refresh)
+		win.OnRestore(refresh)
+		win.OnFocus(refresh)
+		win.OnBlur(refresh)
 		mygo.Power.OnLockScreen(func() {
 			screenLocked.Store(true)
-			app.SetVisible(false)
+			refresh()
 		})
 		mygo.Power.OnUnlockScreen(func() {
 			screenLocked.Store(false)
-			win.Update(func() {})
-		})
-		// 窗口失焦时降频循环动画并暂停负载轮询；回到前台时唤醒重画以立即恢复
-		win.OnFocus(func() {
-			app.SetFocused(true)
-			win.Update(func() {})
-		})
-		win.OnBlur(func() {
-			app.SetFocused(false)
+			refresh()
 		})
 		app.Language = mygoLanguage{}
 		// 更新的状态在后台变：重画；查到新版本时窗口底部提示；安装程序起好后退出
-		updater.Changed = func() { win.Update(func() {}) }
-		updater.Notify = func(version string) { win.Update(func() { app.ShowUpdate(version) }) }
+		updater.Changed = refresh
+		updater.Notify = func(version string) { post(func() { app.ShowUpdate(version) }) }
 		updater.Exit = func() { win.Update(mygo.App.Quit) }
 		// 运行日志记了新的一条：仅诊断页打开时才触发重画，避免平时日志和 MYGO_FRAME_STATS 引发循环重绘
 		runLog.OnChange(func() {
 			if app.DiagOpen() {
-				win.Update(func() {})
+				refresh()
 			}
 		})
 		h.Start()

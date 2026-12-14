@@ -5,7 +5,9 @@ package claudecfg
 
 import (
 	"context"
+	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -15,7 +17,9 @@ import (
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -326,6 +330,11 @@ func (p *Page) harness() sessionproto.HarnessInfo {
 	return p.opts.Describe(sessionproto.NormalizeHarness(p.opts.Harness))
 }
 
+// descriptor 跟随核心报告的工具能力；未变的描述继续使用当前的设置控件。
+func (p *Page) descriptor() *ui.Memo[sessionproto.HarnessInfo] {
+	return ui.NewMemoFunc(viewstate.Bind(p.harness), func(a, b sessionproto.HarnessInfo) bool { return reflect.DeepEqual(a, b) })
+}
+
 // timeout 是一次操作最多等多久（健康检查、取工具清单要跑 claude 或连服务器，那边自己也有时限）。
 const (
 	timeout          = cfg.SlowCallTimeout
@@ -384,58 +393,161 @@ func (p *Page) topScope() *async.Scope {
 }
 
 // SubPage 画正在显示的子页（带标题和返回），占满设备页的位置。
-func (p *Page) SubPage(c *ui.Context) {
+func (p *Page) SubPage() {
+	type state struct {
+		page     view
+		scope    *async.Scope
+		controls any
+	}
+	descriptor := p.descriptor()
+	ui.Dynamic(func() {
+		descriptor.Get()
+		ui.DynamicOn(viewstate.Bind(func() state {
+			return state{p.top(), p.topScope(), p.pageControls()}
+		}), func(state) { p.subPage() })
+	})
+	p.noticeDialog()
+}
+
+// pageControls 返回会改变当前页面结构和菜单内容的状态。输入框自己的文字由信号保持。
+func (p *Page) pageControls() any {
 	switch p.top() {
 	case viewEffort:
-		p.effortPage(c)
+		return struct {
+			defaults *coreapi.Defaults
+			models   uint64
+			busy     bool
+		}{p.defaults, p.modelsGen, p.working}
 	case viewMemory:
-		p.memoryPage(c)
+		return p.memory
 	case viewDocument:
-		p.documentPage(c)
+		d := &p.doc
+		return struct {
+			version                                                        string
+			preview, loading, saving, conflict, leaving, deleting, wrapped bool
+		}{d.sha, d.preview, d.loading, d.saving, d.conflict, d.leaving, d.deleting, p.wrapLines()}
 	case viewSkills:
-		p.skillsPage(c)
-	case viewMcp:
-		p.mcpPage(c)
-	case viewMcpServer:
-		p.mcpServerPage(c)
+		return p.skills
+	case viewMcp, viewMcpServer:
+		m := &p.mcp
+		return struct {
+			load                                                                loadState
+			status                                                              *coreapi.McpStatus
+			tools                                                               uint64
+			kind, problem, statusErr, toolsErr                                  string
+			adding, editingToken, removing, busy, formBusy, checking, toolsBusy bool
+		}{m.load, m.status, m.toolsRead, m.form.typ, m.form.problem, m.statusErr, m.toolsErr,
+			m.adding, m.tokenOpen, m.removing, m.working, m.form.working, m.checking, m.toolsBusy}
 	case viewAgents:
-		p.agentsPage(c)
+		return p.agents.load
 	case viewAgent:
-		p.agentPage(c)
-	case viewPermissions:
-		p.permissionsPage(c)
-	case viewPermServer:
-		p.permServerPage(c)
+		a := &p.agents
+		d := &a.draft
+		var selected []string
+		for _, tool := range d.builtins {
+			if d.checked[tool.Value] {
+				selected = append(selected, tool.Value)
+			}
+		}
+		return struct {
+			models                              uint64
+			model, effort, tools, problem       string
+			saving, allTools, leaving, deleting bool
+		}{p.modelsGen, d.model, d.effort, strings.Join(selected, "\x00"), a.problem, a.saving, d.allTools, a.leaving, a.delete}
+	case viewPermissions, viewPermServer:
+		return p.permissionControls()
 	case viewAgySettings:
-		p.agySettingsPage(c)
+		a := &p.agySet
+		return struct {
+			load                                                     loadState
+			data                                                     *coreapi.AgySettings
+			models                                                   uint64
+			policy, planner, executor, plannerEffort, executorEffort string
+			working, leaving, clearProxyPass                         bool
+		}{a.load, a.data, p.modelsGen, a.artifactReviewPolicy, a.plannerModel, a.executorModel, a.plannerEffort, a.executorEffort, a.working, a.leaving, a.clearProxyPass}
 	case viewPlugins:
-		p.pluginsPage(c)
+		s := &p.plugins
+		return struct {
+			load                      loadState
+			working, adding, deleting bool
+			target                    *coreapi.AgyPlugin
+		}{s.load, s.working, s.addOpen, s.removeAsk, s.removing}
 	case viewHooks:
-		p.hooksPage(c)
+		h := &p.hooks
+		return struct {
+			load                       loadState
+			working, editing, deleting bool
+			event, scope               string
+			target                     *coreapi.AgyHookEntry
+		}{
+			h.load, h.working, h.editOpen, h.deleteAsk, h.draft.Event, h.draft.Scope, h.deleting,
+		}
 	case viewSidecars:
-		p.sidecarsPage(c)
-	}
-	p.noticeDialog(c)
-}
-
-func (p *Page) noticeDialog(c *ui.Context) { drawNotice(c, &p.notice) }
-
-func drawNotice(c *ui.Context, n **notice) {
-	if *n == nil {
-		return
-	}
-	widget.Alert(c, &(*n).open, (*n).title, (*n).message, widget.Action{Label: locales.ClaudecfgOK(), Style: widget.Recommend})
-	if !(*n).open {
-		*n = nil
+		return struct {
+			load    loadState
+			working bool
+		}{p.sidecars.load, p.sidecars.working}
+	default:
+		return nil
 	}
 }
 
-func pageTitle(c *ui.Context, title string, back func(), actions func()) {
-	widget.HeaderWith(c, title, back, actions)
+func (p *Page) subPage() {
+	switch p.top() {
+	case viewEffort:
+		p.effortPage()
+	case viewMemory:
+		p.memoryPage()
+	case viewDocument:
+		p.documentPage()
+	case viewSkills:
+		p.skillsPage()
+	case viewMcp:
+		p.mcpPage()
+	case viewMcpServer:
+		p.mcpServerPage()
+	case viewAgents:
+		p.agentsPage()
+	case viewAgent:
+		p.agentPage()
+	case viewPermissions:
+		p.permissionsPage()
+	case viewPermServer:
+		p.permServerPage()
+	case viewAgySettings:
+		p.agySettingsPage()
+	case viewPlugins:
+		p.pluginsPage()
+	case viewHooks:
+		p.hooksPage()
+	case viewSidecars:
+		p.sidecarsPage()
+	}
 }
 
-func body(c *ui.Context, key string, fn func()) {
-	widget.Body(c, key, fn)
+func (p *Page) noticeDialog() { drawNotice(&p.notice) }
+
+func drawNotice(n **notice) {
+	ui.DynamicOn(viewstate.Bind(func() *notice { return *n }), func(shown *notice) {
+		if shown == nil {
+			return
+		}
+		done := func() {
+			if *n == shown {
+				*n = nil
+			}
+		}
+		widget.AlertWithDismiss(&shown.open, shown.title, shown.message, done,
+			widget.Action{Label: locales.ClaudecfgOK(), Style: widget.Recommend, Run: done})
+	})
+}
+
+func pageTitle(title string, back func(), actions func()) {
+	widget.HeaderWith(title, back, actions)
+}
+
+func body(key string, fn func()) {
+	widget.Body(key, fn)
 }
 
 func item(l *widget.List, label, summary string, fn func()) {
@@ -466,57 +578,51 @@ func loadingRow(l *widget.List, text string) {
 	widget.LoadingRow(l, text)
 }
 
-func choice(c *ui.Context, key, name string, labels []string, selected int, disabled bool, pick func(int)) {
-	widget.SelectMenu(c, key, name, labels, selected, disabled, pick)
+func choice(key, name string, labels []string, selected int, disabled bool, pick func(int)) {
+	widget.SelectMenu(key, name, labels, selected, disabled, pick)
 }
 
-func muted(c *ui.Context, text string) ui.Element {
-	return widget.Footnote(c, text).Padding(0, 32, 12, 32)
+func muted(text string) ui.Element {
+	return widget.Footnote(text).Style(s.Padding(0, 32, 12, 32))
 }
 
 func field(l *widget.List, key string, value *string, label, placeholder string, disabled bool) ui.Element {
-	c := l.Context()
 	var in ui.Element
 	l.Block(func() {
-		widget.FormField(c, label, "", "", func() {
-			in = widget.LineInput(c.Key(key), value, 1).Placeholder(placeholder).Label(label).Disabled(disabled)
+		widget.FormField(label, "", "", func() {
+			in = widget.LineInput(value, 1, placeholder).Key(key).Label(label).Disabled(disabled)
 		})
 	})
 	return in
 }
 
-func area(c *ui.Context, value *string, minLines, maxLines int) ui.Element {
-	return widget.TextArea(c, value, minLines, maxLines).LineHeight(1.5)
+func area(value *string, minLines, maxLines int) *ui.TextAreaElement {
+	in := widget.TextArea(value, minLines, maxLines)
+	in.Style(s.LineHeight(1.5))
+	return in
 }
 
-func dialog(c *ui.Context, open *bool, title string, fn, buttons func()) {
-	widget.Dialog(c, open, func() {
-		widget.DialogTitle(c, title, "")
-		ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(fn)
-		widget.ButtonBar(c, buttons)
+func dialog(open *bool, title string, fn, buttons func()) {
+	widget.Dialog(open, func() {
+		widget.DialogTitle(title, "")
+		ui.Column().Style(s.Width(s.Fill), s.Padding(0, widget.DialogPadding, 8, widget.DialogPadding), s.Gap(12)).Children(fn)
+		widget.ButtonBar(buttons)
 	})
 }
 
-func labeled(c *ui.Context, label string, fn func()) {
-	ui.Row(c).FillWidth().MinHeight(40).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Text).Grow(1)
+func labeled(label string, fn func()) {
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Text(label).Style(s.FontSize(widget.SizeBodyM), s.TextColor(widget.Of().Text), s.Grow(1))
 		fn()
 	})
 }
 
-func problemText(c *ui.Context, text string) ui.Element {
-	return ui.Box(c).FillWidth().Children(func() {
-		widget.InlineError(c, text)
+func problemText(text string) ui.Element {
+	return ui.Box().Style(s.Width(s.Fill)).Children(func() {
+		widget.InlineError(text)
 	})
 }
 
-func alert(c *ui.Context, open *bool, title, message string, last widget.Style, labels ...string) int {
-	actions := make([]widget.Action, len(labels))
-	for i, l := range labels {
-		actions[i] = widget.Action{Label: l}
-	}
-	if len(actions) > 0 {
-		actions[len(actions)-1].Style = last
-	}
-	return widget.Alert(c, open, title, message, actions...)
+func confirm(open *bool, title, message string, style widget.Style, cancel, accept string, run func()) {
+	widget.Alert(open, title, message, widget.Action{Label: cancel}, widget.Action{Label: accept, Style: style, Run: run})
 }

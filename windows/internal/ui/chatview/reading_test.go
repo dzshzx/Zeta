@@ -8,11 +8,12 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestReadingPositionInsideLongAnswer(t *testing.T) {
-	ch, tt := questionTester(12)
+	ch, tt := questionTester(t, 12)
 	if ch.Position().ID != "" {
 		t.Fatal("底部不应锁定阅读位置")
 	}
@@ -22,14 +23,14 @@ func TestReadingPositionInsideLongAnswer(t *testing.T) {
 	ch.ScrollToRow(5)
 	tt.Frame()
 	// 滚到长回答中途。切换后不能只回到这条回答开头。
-	ch.reading.scroll.Y += 371
+	ch.list.ScrollBy(371)
 	tt.Frame()
 	tt.Frame()
 	pos := ch.Position()
 	if pos.ID != "long" || pos.offset < 365 {
 		t.Fatalf("阅读位置 %+v", pos)
 	}
-	other, view := questionTester(2)
+	other, view := questionTester(t, 2)
 	other.SetItems(append([]items.Item{{ID: "older", Kind: items.User, Text: "匆忙中漏看了什么？"}}, ch.Items()...))
 	other.Resume(pos)
 	for range 5 {
@@ -47,7 +48,7 @@ func TestReadingPositionInsideLongAnswer(t *testing.T) {
 }
 
 func TestReadingPositionMissingRow(t *testing.T) {
-	ch, tt := questionTester(15)
+	ch, tt := questionTester(t, 15)
 	ch.Resume(ReadingPosition{ID: "已删除"})
 	tt.Frame()
 	tt.Frame()
@@ -58,7 +59,7 @@ func TestReadingPositionMissingRow(t *testing.T) {
 
 func expandedLog(t *testing.T) (*Chat, *ui.Tester) {
 	t.Helper()
-	ch, tt := questionTester(26)
+	ch, tt := questionTester(t, 26)
 	const row = 4
 	log := items.Item{ID: "log", Kind: items.User, Text: strings.Repeat("正在检查远程日志与本地的时间差。\n", 350)}
 	if err := ch.Splice(row, 1, []items.Item{log}); err != nil {
@@ -76,14 +77,14 @@ func expandedLog(t *testing.T) (*Chat, *ui.Tester) {
 
 func TestReadingPositionInsideExpandedLog(t *testing.T) {
 	ch, tt := expandedLog(t)
-	ch.reading.scroll.Y += 1659
+	ch.list.ScrollBy(1659)
 	tt.Frame()
 	tt.Frame()
 	pos := ch.Position()
 	if pos.ID != "log" || pos.offset < 1650 {
 		t.Fatalf("未在日志中段 %+v", pos)
 	}
-	other, view := questionTester(2)
+	other, view := questionTester(t, 2)
 	other.SetItems(append([]items.Item{{ID: "earlier", Kind: items.User, Text: "之前的问题"}}, ch.Items()...))
 	other.Resume(pos)
 	for range 5 {
@@ -95,7 +96,7 @@ func TestReadingPositionInsideExpandedLog(t *testing.T) {
 }
 
 func TestReadingPositionShorterMessage(t *testing.T) {
-	ch, tt := questionTester(24)
+	ch, tt := questionTester(t, 24)
 	ch.Resume(ReadingPosition{ID: ch.items[5].ID, offset: 1800})
 	for range 5 {
 		tt.Frame()
@@ -107,7 +108,7 @@ func TestReadingPositionShorterMessage(t *testing.T) {
 
 func TestLongUserBubbleCollapseKeepsQuestion(t *testing.T) {
 	ch, tt := expandedLog(t)
-	ch.list.ScrollTo(4, ui.End)
+	ch.list.ScrollTo(4, s.End)
 	tt.Frame()
 	tt.Frame()
 	if pos := ch.Position(); pos.ID != "log" || pos.offset < 2000 {
@@ -119,7 +120,7 @@ func TestLongUserBubbleCollapseKeepsQuestion(t *testing.T) {
 	if pos := ch.Position(); pos.ID != "log" || pos.offset > 1 || ch.isOpen("prompt:log") {
 		t.Fatalf("收起后跳离了问题 %+v", pos)
 	}
-	if _, ok := tt.Access(locales.ChatExpandMessage()); !ok {
+	if _, ok := tt.AccessNamed(locales.ChatExpandMessage()); !ok {
 		t.Fatal("不能在原地重新展开")
 	}
 }

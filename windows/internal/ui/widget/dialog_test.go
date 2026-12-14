@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,17 +15,16 @@ func TestAlertEnterClicksTheFocusedAction(t *testing.T) {
 		actions []Action
 		want    int
 	}{
-		{"危险操作", []Action{{"取消", Plain}, {"删除", Destructive}}, 1},
-		{"推荐的优先", []Action{{"保存", Recommend}, {"取消", Plain}, {"删除", Destructive}}, 0},
-		{"两个危险操作取第一个", []Action{{"取消", Plain}, {"删除", Destructive}, {"全部删除", Destructive}}, 1},
+		{"危险操作", []Action{{Label: "取消", Style: Plain}, {Label: "删除", Style: Destructive}}, 1},
+		{"推荐的优先", []Action{{Label: "保存", Style: Recommend}, {Label: "取消", Style: Plain}, {Label: "删除", Style: Destructive}}, 0},
+		{"两个危险操作取第一个", []Action{{Label: "取消", Style: Plain}, {Label: "删除", Style: Destructive}, {Label: "全部删除", Style: Destructive}}, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			open, chosen := true, -1
-			tt := tester.New(func(ctx *ui.Context) {
-				if i := Alert(ctx, &open, "确认", "", c.actions...); i >= 0 {
-					chosen = i
-				}
-			}, 800, 600)
+			for i := range c.actions {
+				c.actions[i].Run = func() { chosen = i }
+			}
+			tt := tester.New(t, func() { Alert(&open, "确认", "", c.actions...) }, 800, 600)
 			tt.Frame()
 			tt.Key(0, ui.KeyEnter)
 			tt.Frame()
@@ -37,10 +37,8 @@ func TestAlertEnterClicksTheFocusedAction(t *testing.T) {
 
 func TestInputDialogEnterSubmitsOnlyWhenOK(t *testing.T) {
 	open, value, submitted := true, "", 0
-	tt := tester.New(func(ctx *ui.Context) {
-		if InputDialog(ctx, &open, "改名", "", &value, "名字", "确定", value != "") {
-			submitted++
-		}
+	tt := tester.New(t, func() {
+		InputDialog(&open, "改名", "", &value, "名字", "确定", func() bool { return value != "" }, func() { submitted++ })
 	}, 800, 600)
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
@@ -60,10 +58,8 @@ func TestInputDialogEnterSubmitsOnlyWhenOK(t *testing.T) {
 func TestAlertLongMessageKeepsButtonsVisible(t *testing.T) {
 	open, chosen := true, -1
 	longMsg := strings.Repeat("这是一段用于验证弹窗内容滚动的长说明文本。\n", 80)
-	tt := tester.New(func(ctx *ui.Context) {
-		if i := Alert(ctx, &open, "长内容提示", longMsg, Action{"取消", Plain}, Action{"确定", Recommend}); i >= 0 {
-			chosen = i
-		}
+	tt := tester.New(t, func() {
+		Alert(&open, "长内容提示", longMsg, Action{Label: "取消"}, Action{Label: "确定", Style: Recommend, Run: func() { chosen = 1 }})
 	}, 600, 400)
 	tt.Frame()
 	r, ok := tt.Find("确定")
@@ -73,9 +69,36 @@ func TestAlertLongMessageKeepsButtonsVisible(t *testing.T) {
 	if r.H <= 0 || r.Y+r.H > 400 {
 		t.Fatalf("按钮「确定」超出可视区：rect=%+v", r)
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(r.Center())
 	tt.Frame()
 	if chosen != 1 || open {
 		t.Errorf("点击「确定」后 chosen=%d open=%v，应为 1 / false", chosen, open)
+	}
+}
+
+func TestAlertDismissesAndReopensFromModel(t *testing.T) {
+	open := false
+	var dismissed, confirmed int
+	tt := tester.New(t, func() {
+		ui.Button("打开").OnClick(viewstate.Action(func() { open = true }))
+		AlertWithDismiss(&open, "确认", "", func() { dismissed++ }, Action{
+			Label: "确定", Style: Recommend, Run: func() { confirmed++ },
+		})
+	}, 600, 400)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("打开")
+	tt.Key(0, ui.KeyEscape)
+	if open || dismissed != 1 || confirmed != 0 {
+		t.Fatalf("Esc 后还有偏差：open=%v dismissed=%d confirmed=%d", open, dismissed, confirmed)
+	}
+	click("打开")
+	click("确定")
+	if open || dismissed != 1 || confirmed != 1 {
+		t.Fatalf("再打开并确定后还有偏差：open=%v dismissed=%d confirmed=%d", open, dismissed, confirmed)
 	}
 }

@@ -3,6 +3,8 @@ package chatpage
 import (
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 )
 
 func TestAutoLoadRemoteImagesSetting(t *testing.T) {
@@ -17,7 +19,7 @@ func TestAutoLoadRemoteImagesSetting(t *testing.T) {
 	f.see(t, "加载图片 · img.example.com")
 
 	f.hub.Settings().SetAutoLoadRemoteImages(true)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	select {
 	case got := <-asked:
 		if got != "https://img.example.com/a.png" {

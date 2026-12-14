@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/egoist/mygo/ui"
 )
@@ -57,8 +59,8 @@ func (f *coreFixture) startEditing(t *testing.T, text string) {
 			bubble = a.Bounds
 		}
 	}
-	f.tt.RightClickAt(bubble.X+bubble.W/2, bubble.Y+bubble.H/2)
-	if err := f.tt.ChooseMenuItem("编辑"); err != nil {
+	f.tt.RightClickAt(bubble.Center())
+	if err := uitest.ChooseMenuItem(f.tt, "编辑"); err != nil {
 		t.Fatal(err)
 	}
 	f.tt.Frame()

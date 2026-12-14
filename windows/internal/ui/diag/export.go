@@ -6,11 +6,10 @@ import (
 	"github.com/dzshzx/Zeta/hub/diagbundle"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/ui"
 )
 
-func (p *Page) exportGroup(c *ui.Context) {
-	widget.Group(c, "", locales.DiagExportNote(), func(l *widget.List) {
+func (p *Page) exportGroup() {
+	widget.Group("", locales.DiagExportNote(), func(l *widget.List) {
 		row := widget.Row{Title: locales.DiagExport(), Arrow: true}
 		switch {
 		case p.exporting:

@@ -8,7 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/diag"
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 )
 
 // 设置里的「诊断」：Zeta 自己的运行日志和环境，各台设备上 Claude Code 那边的日志，导出诊断包（ui/diag）。
@@ -72,9 +71,9 @@ func hostLine(x sshlink.Host) string {
 	return locales.DiagEnvHost(x.Target, x.Via, key, conn, x.Hostname, x.Fingerprint(), x.DefaultCwd)
 }
 
-func (a *App) diagPage(c *ui.Context) {
+func (a *App) diagPage() {
 	if a.diag == nil {
 		a.startDiag()
 	}
-	a.diag.View(c)
+	a.diag.View()
 }

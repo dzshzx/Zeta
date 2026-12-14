@@ -2,6 +2,8 @@ package widget
 
 import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,102 +14,103 @@ import (
 const PageWidth = 768 + 32
 
 // Header 是页面顶上一行，同时是标题栏（TitleRow）：有 back 时左边是浮起的圆形返回键，然后是标题（18 WeightPageTitle）。
-func Header(c *ui.Context, title string, back func()) {
-	HeaderWith(c, title, back, nil)
+func Header(title string, back func()) {
+	HeaderWith(title, back, nil)
 }
 
 // HeaderWith 同 Header，右侧可放置操作按钮（在系统窗口按钮左侧）。
-func HeaderWith(c *ui.Context, title string, back, right func()) {
-	HeaderSubtitle(c, title, "", back, right)
+func HeaderWith(title string, back, right func()) {
+	HeaderSubtitle(title, "", back, right)
 }
 
 // HeaderSubtitle 同 HeaderWith，subtitle 不为空时标题下面再写一行小字，两行的字号同聊天页顶栏。
-func HeaderSubtitle(c *ui.Context, title, subtitle string, back, right func()) {
-	k := Of(c)
-	TitleRow(c).Children(func() {
+func HeaderSubtitle(title, subtitle string, back, right func()) {
+	k := Of()
+	TitleRow().Children(func() {
 		if back != nil {
-			IconButton(c, IconBack, locales.WidgetBack()).OnClick(back)
+			IconButton(IconBack, locales.WidgetBack()).OnClick(viewstate.Action(back))
 		}
 		if subtitle == "" {
-			ui.Text(c, title).FontSize(SizeHeadlineS).FontWeight(WeightPageTitle).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1)
+			ui.Text(title).Style(s.FontSize(SizeHeadlineS), s.FontWeight(s.Weight(WeightPageTitle)), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1))
 		} else {
-			ui.Column(c).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Text(c, title).FontSize(SizeBodyM).FontWeight(WeightPageTitle).TextColor(k.Text).SingleLine().Ellipsis("…")
-				ui.Text(c, subtitle).FontSize(SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
+			ui.Column().Style(s.Shrink(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+				ui.Text(title).Style(s.FontSize(SizeBodyM), s.FontWeight(s.Weight(WeightPageTitle)), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Text(subtitle).Style(s.FontSize(SizeBodyXS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"))
 			})
 		}
 		if right != nil {
-			ui.Spacer(c)
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(right)
+			ui.Spacer()
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(right)
 		}
 	})
 }
 
 // HeaderCrumb 同 Header，标题是一段路径「parent › title」：parent 用次要色，title 是这一页（设备页里点进的工具页）。
-func HeaderCrumb(c *ui.Context, parent, title string, back func()) {
-	k := Of(c)
-	TitleRow(c).Children(func() {
+func HeaderCrumb(parent, title string, back func()) {
+	k := Of()
+	TitleRow().Children(func() {
 		if back != nil {
-			IconButton(c, IconBack, locales.WidgetBack()).OnClick(back)
+			IconButton(IconBack, locales.WidgetBack()).OnClick(viewstate.Action(back))
 		}
-		ui.Text(c, parent).FontSize(SizeHeadlineS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-		ui.Icon(c, IconForward).Size(16, 16).TextColor(k.Tertiary).Shrink(0)
-		ui.Text(c, title).FontSize(SizeHeadlineS).FontWeight(WeightPageTitle).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(0)
+		ui.Text(parent).Style(s.FontSize(SizeHeadlineS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+		ui.Icon(IconForward).Style(s.Width(16), s.Height(16), s.TextColor(k.Tertiary), s.NoShrink(true))
+		ui.Text(title).Style(s.FontSize(SizeHeadlineS), s.FontWeight(s.Weight(WeightPageTitle)), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true))
 	})
 }
 
 // SectionHeading 画分组小标题（12px 次要色）。
-func SectionHeading(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(SizeBodyXS).TextColor(Of(c).Secondary).SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
+func SectionHeading(text string) ui.Element {
+	return ui.Text(text).Style(s.FontSize(SizeBodyXS), s.TextColor(Of().Secondary), s.SingleLine(true), s.Shrink(1), s.MinWidth(0), s.Ellipsis("…"))
 }
 
 // Footnote 画卡片或分组底部的辅助说明小字（12px 次要色）。
-func Footnote(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(SizeBodyXS).LineHeight(1.4).TextColor(Of(c).Secondary)
+func Footnote(text string) ui.Element {
+	return ui.Text(text).Style(s.FontSize(SizeBodyXS), s.LineHeight(1.4), s.TextColor(Of().Secondary))
 }
 
 // Body 是设置页的内容：卡片后面的浅灰底，居中、最宽 PageWidth，竖着排、能滚动。
-func Body(c *ui.Context, key string, fn func()) ui.Element {
-	return ui.Scroll(c.Key(key)).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(PageWidth).AlignSelf(ui.Center).Padding(8, 0, 32, 0).Children(fn)
+func Body(key string, fn func()) ui.Element {
+	return ui.ScrollView().Key(key).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(PageWidth), s.AlignSelf(s.Center), s.Padding(8, 0, 32, 0)).Children(fn)
 	})
 }
 
 // Group 是一组：分组标题（可以空）、白色圆角卡片里的各行、卡片下面的说明（可以空）。rows 用 l 一行行加。
-func Group(c *ui.Context, title, footer string, rows func(l *List)) {
-	GroupWith(c, title, footer, nil, rows)
+func Group(title, footer string, rows func(l *List)) {
+	GroupWith(title, footer, nil, rows)
 }
 
 // Card 建一张无外边距的白色圆角卡片（ShapeCard、Clip、上下留白 4），rows 用 l 一行行加。
 // 供外层已自带左右留白的页面复用；整页设置卡片请用 Group / GroupWith。
-func Card(c *ui.Context, rows func(l *List)) ui.Element {
-	k := Of(c)
+func Card(rows func(l *List)) ui.Element {
+	c := ui.Current()
+	k := Of()
 	l := &List{c: c}
-	card := CardSurface(k).Paint(ui.Column(c)).Clip().Padding(4, 0)
+	card := CardSurface(k).Paint(ui.Column()).Style(s.Overflow(s.Clip), s.Padding(4, 0))
 	card.Children(func() { rows(l) })
 	return card
 }
 
 // GroupWith 同 Group，headerEnd 不为空时放在分组标题行右侧（如「订阅额度」的刷新按钮）。
-func GroupWith(c *ui.Context, title, footer string, headerEnd func(), rows func(l *List)) {
-	ui.Column(c).FillWidth().Children(func() {
+func GroupWith(title, footer string, headerEnd func(), rows func(l *List)) {
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		if title != "" || headerEnd != nil {
-			ui.Row(c).FillWidth().Padding(8, 16, 8, 32).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 16, 8, 32), s.Gap(8), s.Align(s.Center)).Children(func() {
 				if title != "" {
-					SectionHeading(c, title).Grow(1)
+					SectionHeading(title).Style(s.Grow(1))
 				} else {
-					ui.Spacer(c)
+					ui.Spacer()
 				}
 				if headerEnd != nil {
 					headerEnd()
 				}
 			})
 		}
-		Card(c, rows).Margin(0, 16)
+		Card(rows).Style(s.Margin(0, 16))
 		if footer != "" {
-			Footnote(c, footer).Padding(8, 32, 0, 32)
+			Footnote(footer).Style(s.Padding(8, 32, 0, 32))
 		}
-		ui.Box(c).Height(16)
+		ui.Box().Style(s.Height(16))
 	})
 }
 
@@ -119,7 +122,7 @@ type List struct {
 
 func (l *List) divider(start float32) {
 	if l.n > 0 {
-		ui.Box(l.c).Height(1).Margin(0, 16, 0, start).Background(Of(l.c).Divider)
+		ui.Box().Style(s.Height(1), s.Margin(0, 16, 0, start), s.Background(Of().Divider))
 	}
 	l.n++
 }
@@ -130,7 +133,7 @@ type Row struct {
 	Icon *ui.SVG
 	// Title 是标题（14），Summary 是下面一行小字（13，次要文字色；SummaryColor 不是零值时用它，像出错原因用 Error）。
 	Title, Summary string
-	SummaryColor   ui.Color
+	SummaryColor   s.Color
 	// SummaryMaxLines 限制副标题最多显示几行；0 表示不限行，>0 时超出以省略号截断。
 	SummaryMaxLines int
 	// Value 是右边的值（14，淡）。
@@ -149,49 +152,48 @@ type Row struct {
 	Key any
 }
 
-func cardRowContainer(c *ui.Context, label string, onClick func()) ui.Element {
+func cardRowContainer(label string, onClick func()) ui.Element {
 	if onClick == nil {
-		return ui.Row(c).Padding(8, 16)
+		return ui.Row().Style(s.Padding(8, 16))
 	}
 	// 左右让出 4 DIP 与卡片上下 4 DIP 同心（ShapeCard 12 - 4 = 8），避免悬停底色覆盖卡片细边或焦点环被圆角裁断。
-	row := Surface{Shape: ShapeCard.Inner(4)}.PaintInteractive(c,
-		ui.ButtonBase(c).Label(label).Margin(0, 4).Padding(8, 12).FocusRingOffset(0),
+	row := Surface{Shape: ShapeCard.Inner(4)}.PaintInteractive(
+		ui.ButtonBase().Label(label).Style(s.Margin(0, 4), s.Padding(8, 12)).FocusRingOffset(0),
 	)
-	row.OnClick(onClick)
+	row.OnClick(viewstate.Action(onClick))
 	return row
 }
 
 // Row 加一行，返回这一行的元素（可以再加读屏名字之类）。
 func (l *List) Row(r Row) ui.Element {
-	c := l.c
-	k := Of(c)
+	k := Of()
 	start := float32(16)
 	if r.Icon != nil {
 		start += 20 + 12
 	}
 	l.divider(start)
+	row := cardRowContainer(r.Title, r.OnClick).Style(s.MinHeight(44), s.Gap(12), s.Align(s.Center))
 	if r.Key != nil {
-		c = c.Key(r.Key)
+		row.Key(r.Key)
 	}
-	row := cardRowContainer(c, r.Title, r.OnClick).MinHeight(44).Gap(12).AlignItems(ui.Center)
 	row.Children(func() {
 		if r.Icon != nil {
-			ui.Icon(c, r.Icon).Size(20, 20).TextColor(k.Secondary).Shrink(0)
+			ui.Icon(r.Icon).Style(s.Width(20), s.Height(20), s.TextColor(k.Secondary), s.NoShrink(true))
 		}
-		r.texts(c, k)
+		r.texts(k)
 		if r.Tag != "" || r.Value != "" || r.End != nil || r.Arrow {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
 				if r.Tag != "" {
-					Tag(c, r.Tag, StatusNeutral)
+					Tag(r.Tag, StatusNeutral)
 				}
 				if r.Value != "" {
-					ui.Text(c, r.Value).FontSize(SizeBodyM).TextColor(k.Tertiary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+					ui.Text(r.Value).Style(s.FontSize(SizeBodyM), s.TextColor(k.Tertiary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 				}
 				if r.End != nil {
 					r.End()
 				}
 				if r.Arrow {
-					ui.Icon(c, IconForward).Size(16, 16).TextColor(k.Tertiary).Margin(0, -4, 0, -4).Shrink(0)
+					ui.Icon(IconForward).Style(s.Width(16), s.Height(16), s.TextColor(k.Tertiary), s.Margin(0, -4, 0, -4), s.NoShrink(true))
 				}
 			})
 		}
@@ -200,7 +202,7 @@ func (l *List) Row(r Row) ui.Element {
 }
 
 // texts 是一行左边的标题和下面的小字。整行可点击时不设 Selectable，避免副标题显示输入光标并拦截整行点击。
-func (r Row) texts(c *ui.Context, k *Colors) {
+func (r Row) texts(k *Colors) {
 	title, summary := k.Text, k.Secondary
 	if r.Danger {
 		title = k.Error
@@ -208,12 +210,12 @@ func (r Row) texts(c *ui.Context, k *Colors) {
 	if r.SummaryColor.A > 0 {
 		summary = r.SummaryColor
 	}
-	ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-		ui.Text(c, r.Title).FontSize(SizeBodyM).TextColor(title).SingleLine().Ellipsis("…")
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+		ui.Text(r.Title).Style(s.FontSize(SizeBodyM), s.TextColor(title), s.SingleLine(true), s.Ellipsis("…"))
 		if r.Summary != "" {
-			t := ui.Text(c, r.Summary).FontSize(SizeBodyS).TextColor(summary)
+			t := ui.Text(r.Summary).Style(s.FontSize(SizeBodyS), s.TextColor(summary))
 			if r.SummaryMaxLines > 0 {
-				t.MaxLines(r.SummaryMaxLines).Ellipsis("…")
+				t.Style(s.MaxLines(r.SummaryMaxLines), s.Ellipsis("…"))
 			}
 			if r.OnClick == nil {
 				t.Selectable()
@@ -222,33 +224,27 @@ func (r Row) texts(c *ui.Context, k *Colors) {
 	})
 }
 
-// SwitchRow 加一行带开关的设置项（带读屏名 title），返回这一帧开关是否被切换。
-func (l *List) SwitchRow(key, title, summary string, on *bool, disabled bool) bool {
-	c := l.c
-	changed := false
+// SwitchRow 加一行带开关的设置项（带读屏名 title），返回开关供调用方注册 OnChange。
+func (l *List) SwitchRow(key, title, summary string, on *bool, disabled bool) ui.Element {
 	var rowKey any
 	if key != "" {
 		rowKey = key
 	}
+	var toggle ui.Element
 	l.Row(Row{
 		Key:     rowKey,
 		Title:   title,
 		Summary: summary,
 		End: func() {
-			sc := c
-			if key != "" {
-				sc = c.Key(key)
-			}
-			changed = Switch(sc, on).Label(title).Disabled(disabled).Changed()
+			toggle = Switch(on).Label(title).Disabled(disabled)
 		},
 	})
-	return changed
+	return toggle
 }
 
 // CheckRow 加一行带右侧勾选标记的可选行，返回行元素便于调用方补充无障碍角色。
 func (l *List) CheckRow(key, title, summary string, on bool, onClick func()) ui.Element {
-	c := l.c
-	k := Of(c)
+	k := Of()
 	var rowKey any
 	if key != "" {
 		rowKey = key
@@ -256,7 +252,7 @@ func (l *List) CheckRow(key, title, summary string, on bool, onClick func()) ui.
 	var end func()
 	if on {
 		end = func() {
-			ui.Icon(c, IconOK).Size(16, 16).TextColor(k.Primary).Shrink(0)
+			ui.Icon(IconOK).Style(s.Width(16), s.Height(16), s.TextColor(k.Primary), s.NoShrink(true))
 		}
 	}
 	return l.Row(Row{
@@ -270,12 +266,11 @@ func (l *List) CheckRow(key, title, summary string, on bool, onClick func()) ui.
 
 // CustomRow 加一行自定义横排内容，并与 Row 共用分隔线、4 DIP 同心缩进圆角、悬停/禁用态和焦点环策略。
 func (l *List) CustomRow(key any, label string, gap float32, onClick func(), fn func()) ui.Element {
-	c := l.c
 	l.divider(16)
+	row := cardRowContainer(label, onClick).Style(s.MinHeight(44), s.Gap(gap), s.Align(s.Center))
 	if key != nil {
-		c = c.Key(key)
+		row.Key(key)
 	}
-	row := cardRowContainer(c, label, onClick).MinHeight(44).Gap(gap).AlignItems(ui.Center)
 	row.Children(fn)
 	return row
 }
@@ -283,19 +278,19 @@ func (l *List) CustomRow(key any, label string, gap float32, onClick func(), fn 
 // Custom 加一行自己排的内容（比如一行输入框和按钮），左右留 16、上下留 6，前面照样画分隔线。
 func (l *List) Custom(fn func()) {
 	l.divider(16)
-	ui.Row(l.c).FillWidth().MinHeight(44).Padding(6, 16).Gap(12).AlignItems(ui.Center).Children(fn)
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(6, 16), s.Gap(12), s.Align(s.Center)).Children(fn)
 }
 
 // Block 加一块纵向排布的自定义内容（输入框、表单字段、行内提示条等），左右留 16、上下留 10，前面照样画分隔线。
 func (l *List) Block(fn func()) {
 	l.divider(16)
-	ui.Column(l.c).FillWidth().MinHeight(44).Padding(10, 16).Children(fn)
+	ui.Column().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(10, 16)).Children(fn)
 }
 
 // Message 加一行灰字（列表空着、正在读之类的说明）。
 func (l *List) Message(text string) {
 	l.divider(16)
-	ui.Text(l.c, text).FontSize(SizeBodyS).TextColor(Of(l.c).Secondary).Padding(14, 16)
+	ui.Text(text).Style(s.FontSize(SizeBodyS), s.TextColor(Of().Secondary), s.Padding(14, 16))
 }
 
 // Context 是建这张卡片的界面上下文（行里要自己画东西时用）。

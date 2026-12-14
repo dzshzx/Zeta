@@ -5,24 +5,19 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
-func blendOver(fg, bg ui.Color) ui.Color {
+func blendOver(fg, bg style.Color) style.Color {
 	a := float64(fg.A) / 255.0
 	inv := 1.0 - a
 	mix := func(f, b uint8) uint8 {
 		return uint8(math.Round(float64(f)*a + float64(b)*inv))
 	}
-	return ui.Color{
-		R: mix(fg.R, bg.R),
-		G: mix(fg.G, bg.G),
-		B: mix(fg.B, bg.B),
-		A: 255,
-	}
+	return style.RGB(mix(fg.R, bg.R), mix(fg.G, bg.G), mix(fg.B, bg.B))
 }
 
-func relLuminance(c ui.Color) float64 {
+func relLuminance(c style.Color) float64 {
 	lin := func(v uint8) float64 {
 		s := float64(v) / 255.0
 		if s <= 0.03928 {
@@ -33,7 +28,7 @@ func relLuminance(c ui.Color) float64 {
 	return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
 }
 
-func contrastRatio(fg, bg ui.Color) float64 {
+func contrastRatio(fg, bg style.Color) float64 {
 	if fg.A < 255 {
 		fg = blendOver(fg, bg)
 	}
@@ -87,7 +82,7 @@ func TestColorContrastCompliance(t *testing.T) {
 		k := widget.For(dark)
 		surfaces := []struct {
 			name string
-			bg   ui.Color
+			bg   style.Color
 		}{
 			{"Window", k.Window},
 			{"Card", k.Card},
@@ -97,7 +92,7 @@ func TestColorContrastCompliance(t *testing.T) {
 			{"DockTray", k.DockTray},
 		}
 
-		check := func(desc string, fg, bg ui.Color, minRatio float64) {
+		check := func(desc string, fg, bg style.Color, minRatio float64) {
 			t.Helper()
 			if r := contrastRatio(fg, bg); r < minRatio {
 				t.Errorf("[%s] %s 对比度 %.2f:1 低于门槛 %.1f:1 (fg=%+v bg=%+v)", mode, desc, r, minRatio, fg, bg)

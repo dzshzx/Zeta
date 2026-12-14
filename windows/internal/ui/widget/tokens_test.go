@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -54,16 +55,16 @@ func TestTokensAndWidgets(t *testing.T) {
 
 func testListSwitchAndCheckRows(t *testing.T) {
 	on, clicks := false, 0
-	tt := tester.New(func(c *ui.Context) {
-		widget.HeaderSubtitle(c, "Title", "Subtitle", nil, nil)
-		widget.Group(c, "Group", "Foot", func(l *widget.List) {
+	tt := tester.New(t, func() {
+		widget.HeaderSubtitle("Title", "Subtitle", nil, nil)
+		widget.Group("Group", "Foot", func(l *widget.List) {
 			l.SwitchRow("sw", "Auto Save", "Save on exit", &on, false)
 			l.CheckRow("ck", "Option A", "Enabled", true, func() { clicks++ })
 		})
 	}, 600, 320)
 	tt.Frame()
 	if r, ok := tt.Find("Option A"); ok {
-		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		tt.ClickAt(r.Center())
 	} else {
 		t.Fatal("未找到 CheckRow 标题")
 	}
@@ -76,9 +77,9 @@ func testListSwitchAndCheckRows(t *testing.T) {
 }
 
 func testProgressBarAccess(t *testing.T) {
-	tt := tester.New(func(c *ui.Context) {
-		widget.ProgressBar(c, 0.25, ui.Color{}, "Sync")
-		widget.LoadingCenter(c, "Loading")
+	tt := tester.New(t, func() {
+		widget.ProgressBar(0.25, s.Color{}, "Sync")
+		widget.LoadingCenter("Loading")
 	}, 400, 200)
 	tt.Frame()
 	if bar, ok := tt.AccessByRole(ui.RoleProgress, "Sync"); !ok || bar.Now != 0.25 {
@@ -122,8 +123,8 @@ func TestMarkdownBaseThemeWeights(t *testing.T) {
 	if !strings.HasPrefix(widget.Mono, "Cascadia Mono, Consolas, monospace,") || !strings.Contains(widget.Mono, "MiSans VF") {
 		t.Errorf("Mono = %q，期望西文走系统等宽、中文回退 MiSans VF", widget.Mono)
 	}
-	tt := tester.New(func(c *ui.Context) {
-		th := widget.MarkdownBaseTheme(c, 0)
+	tt := tester.New(t, func() {
+		th := widget.MarkdownBaseTheme(0)
 		if th.StrongWeight != widget.WeightStrong {
 			t.Errorf("StrongWeight = %d，期望 %d", th.StrongWeight, widget.WeightStrong)
 		}
@@ -133,7 +134,7 @@ func TestMarkdownBaseThemeWeights(t *testing.T) {
 		if th.LineHeight < 1.5 || th.CodeLineHeight < 1.5 {
 			t.Errorf("LineHeight=%v CodeLineHeight=%v 偏小", th.LineHeight, th.CodeLineHeight)
 		}
-		if thinking := widget.MarkdownBaseTheme(c, widget.SizeBodyM); thinking.InlineCodeSize*thinking.FontSize < widget.SizeBodyXS-1e-3 {
+		if thinking := widget.MarkdownBaseTheme(widget.SizeBodyM); thinking.InlineCodeSize*thinking.FontSize < widget.SizeBodyXS-1e-3 {
 			t.Errorf("thinking 行内代码字号 = %v DIP，低于最小字号 %v", thinking.InlineCodeSize*thinking.FontSize, widget.SizeBodyXS)
 		}
 		for i, h := range th.Headings {
@@ -141,7 +142,7 @@ func TestMarkdownBaseThemeWeights(t *testing.T) {
 			if i == 0 {
 				want = widget.WeightStrong
 			}
-			if h.Weight != want {
+			if h.Weight != s.Weight(want) {
 				t.Errorf("Headings[%d].Weight = %d，期望 %d", i, h.Weight, want)
 			}
 		}

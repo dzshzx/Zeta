@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -13,12 +14,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func withPrepare(f *settingsFixture) *[]string {
+func withPrepare(f *settingsFixture) func() []string {
+	var mu sync.Mutex
 	var methods []string
 	f.devices.OnChat = func(l *hubtest.ChatLink) {
 		l.Connect()
 		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			mu.Lock()
 			methods = append(methods, c.Method)
+			mu.Unlock()
 			switch c.Method {
 			case "conv.open":
 				for _, line := range hubtest.Recorded("open", c.Conv()) {
@@ -34,7 +38,11 @@ func withPrepare(f *settingsFixture) *[]string {
 			return f.answer(c)
 		})
 	}
-	return &methods
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(methods)
+	}
 }
 
 func TestDefaultModelUsesTheDevicesModels(t *testing.T) {
@@ -43,14 +51,14 @@ func TestDefaultModelUsesTheDevicesModels(t *testing.T) {
 	methods := withPrepare(f)
 	f.serve.Write(t, ".claude/settings.json", `{"model":"sonnet"}`)
 	f.withHosts(t, "box")
-	f.tt.SetSize(1280, 1600)
+	f.tt.Resize(1280, 1600)
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
 	f.clickButton(t, "Claude Code", 0)
 	f.until(t, "要到清单、读到默认", func() bool { return f.shows("Sonnet 5.5") })
 	convCalls := func() []string {
 		var out []string
-		for _, m := range *methods {
+		for _, m := range methods() {
 			if m == "conv.open" || m == "conv.prepare" || m == "conv.end" || m == "conv.close" {
 				out = append(out, m)
 			}
@@ -82,7 +90,7 @@ func TestDefaultModelUsesTheDevicesModels(t *testing.T) {
 func TestDefaultModelWhenTheDeviceCannotReport(t *testing.T) {
 	f := newSettingsFixture(t)
 	f.withHosts(t, "box")
-	f.tt.SetSize(1280, 1600)
+	f.tt.Resize(1280, 1600)
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
 	f.clickButton(t, "Claude Code", 0)
@@ -110,7 +118,7 @@ func TestDefaultModelUsesActiveRelay(t *testing.T) {
 	f.serve.Write(t, ".local/state/claude-switch/current", "gw\n")
 	f.serve.Write(t, ".config/claude-switch/targets/gw.json", fmt.Sprintf(`{"env":{"ANTHROPIC_BASE_URL":%q,"ANTHROPIC_API_KEY":"fixture"},"model":"custom-a"}`, srv.URL))
 	f.withHosts(t, "box")
-	f.tt.SetSize(1280, 1600)
+	f.tt.Resize(1280, 1600)
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
 	f.clickButton(t, "Claude Code", 0)
@@ -120,7 +128,7 @@ func TestDefaultModelUsesActiveRelay(t *testing.T) {
 	f.notSee(t, "Opus 5.5", "Sonnet", "Claude Code 内置默认")
 	f.click(t, "Custom B")
 	f.until(t, "中转默认模型已更新", func() bool { return f.shows("Custom B") })
-	if slices.Contains(*methods, "conv.prepare") {
+	if slices.Contains(methods(), "conv.prepare") {
 		t.Fatal("在用中转时不该启动 Claude Code 探清单")
 	}
 	f.click(t, "默认思考强度")

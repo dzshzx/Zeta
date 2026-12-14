@@ -39,6 +39,17 @@ func NormalizeSpeed(value string) (speed string, ok bool) {
 	return "", false
 }
 
+// SpeedForModel 返回模型支持的速度档。继承的默认 Ultrafast 可以退到 Fast；没有可用的档位时用标准。
+func SpeedForModel(want string, tiers []string, inherited bool) string {
+	if slices.Contains(tiers, want) {
+		return want
+	}
+	if inherited && want == SpeedUltrafast && slices.Contains(tiers, SpeedFast) {
+		return SpeedFast
+	}
+	return SpeedStandard
+}
+
 // SpeedTiersOf 从模型声明的服务档位 ids 里挑出认得的速度档，照 KnownSpeedTiers 的顺序；没有时为 nil。
 func SpeedTiersOf(ids []string) []string {
 	var out []string

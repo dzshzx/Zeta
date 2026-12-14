@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -25,6 +26,8 @@ func TestComposerUsesRelayModelIDs(t *testing.T) {
 	f.newChat(t)
 	f.push(`"models":` + uitest.ReportedModels)
 	f.click(t, "模型：Relay A")
+	// 流式回复更新上下文用量时，已经展开的模型菜单仍可选。
+	f.push(`"usage":{"fraction":0.4}`)
 	f.see(t, "Relay A", "Relay B")
 	f.notSee(t, "Opus 5.5", "Sonnet 5.5", "更多模型")
 	f.clickMenuItem(t, "Relay B")
@@ -165,7 +168,7 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 	}
 	deferPost = true
 	f.hub.Remote(f.id).AccountsFor("").Switch(coreapi.Account{Name: "other"})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	if btn := f.control(t, "模型"); !btn.Disabled {
 		t.Fatalf("切换账号中模型按钮应禁用：%+v", btn)
 	}
@@ -183,7 +186,7 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 			fn()
 		}
 	}
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	if btn := f.control(t, "模型"); btn.Disabled {
 		t.Fatalf("切换账号完成后模型按钮应恢复可点：%+v", btn)
 	}
@@ -246,7 +249,7 @@ func TestSetDefaultModelInvalidatesModelMenuCache(t *testing.T) {
 	f.see(t, "Relay A")
 
 	f.hub.SetDefaultModel(f.id, sessionproto.HarnessClaude, f.hub.Remote(f.id), "relay-b")
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "Relay B")
 }
 
@@ -263,7 +266,7 @@ func TestComposerModelButtonFollowsReportedModels(t *testing.T) {
 
 func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 	// Gauge(level, 0) 不除零崩溃
-	if g := widget.Gauge(0, 0, false); g == nil {
+	if g := widget.Gauge(0, 0, 0); g == nil {
 		t.Fatal("Gauge(0, 0) should return valid SVG")
 	}
 
@@ -285,7 +288,7 @@ func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 	if len(spec.Levels) != 3 || spec.ActiveIndex != 3 {
 		t.Fatalf("3-level spec = %+v", spec)
 	}
-	if got := widget.Gauge(spec.ActiveIndex, len(spec.Levels), false); got != widget.Gauge(3, 3, false) || got == widget.Gauge(3, 6, false) {
+	if got := widget.Gauge(spec.ActiveIndex, len(spec.Levels), 0); got != widget.Gauge(3, 3, 0) || got == widget.Gauge(3, 6, 0) {
 		t.Fatalf("gauge icon should scale steps to len(spec.Levels)=3")
 	}
 
@@ -399,6 +402,12 @@ func TestComposerSpeedChoices(t *testing.T) {
 		t.Fatalf("切回标准：%v", got)
 	}
 
+	f.push(`"speed":"ultrafast","speed_inherited":true,` + model(`["priority"]`))
+	f.click(t, locales.ComposerEffortSpeed(label, "Fast"))
+	if got := checked(); !slices.Equal(got, []string{"中", "Fast"}) {
+		t.Fatalf("默认 Ultrafast 退档后勾着的：%v", got)
+	}
+	f.click(t, locales.ComposerEffortSpeed(label, "Fast"))
 	f.push(model(`[]`))
 	f.click(t, label)
 	f.notSee(t, "标准")
@@ -447,7 +456,7 @@ func TestModelShortcutKeepsDraftAndUsesCurrentCatalog(t *testing.T) {
 	if !f.tt.Focused(locales.ComposerMessage()) || f.app.pane.draft != "原稿" {
 		t.Fatal("关闭模型选择菜单后输入焦点或草稿丢失")
 	}
-	f.tt.SetSize(720, 560)
+	f.tt.Resize(720, 560)
 	f.tt.Key(ui.Alt, ui.KeyM)
 	f.tt.Frame()
 	f.tt.Key(0, ui.KeyEnd)

@@ -6,8 +6,9 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 type pluginsState struct {
@@ -40,15 +41,15 @@ func (p *Page) reloadPlugins() {
 	})
 }
 
-func (p *Page) pluginsPage(c *ui.Context) {
+func (p *Page) pluginsPage() {
 	s := &p.plugins
-	pageTitle(c, locales.ClaudecfgAgyPlugins(), p.back, func() {
-		widget.SmallPrimaryButton(c, locales.ClaudecfgAgyPluginInstall()).Disabled(s.working).OnClick(func() {
+	pageTitle(locales.ClaudecfgAgyPlugins(), p.back, func() {
+		widget.SmallPrimaryButton(locales.ClaudecfgAgyPluginInstall()).Disabled(s.working).OnClick(viewstate.Action(func() {
 			s.addOpen, s.addTarget = true, ""
-		})
+		}))
 	})
-	body(c, "agy-plugins", func() {
-		widget.Group(c, locales.ClaudecfgAgyPlugins(), locales.ClaudecfgAgyPluginsFooter(), func(l *widget.List) {
+	body("agy-plugins", func() {
+		widget.Group(locales.ClaudecfgAgyPlugins(), locales.ClaudecfgAgyPluginsFooter(), func(l *widget.List) {
 			if s.load.render(l, locales.ClaudecfgAgyPluginsLoadFailed(), func() {
 				if !s.working {
 					p.reloadPlugins()
@@ -61,14 +62,14 @@ func (p *Page) pluginsPage(c *ui.Context) {
 				return
 			}
 			for _, pl := range s.list {
-				p.pluginRow(c, l, pl)
+				p.pluginRow(l, pl)
 			}
 		})
 	})
-	p.pluginDialogs(c)
+	p.pluginDialogs()
 }
 
-func (p *Page) pluginRow(c *ui.Context, l *widget.List, pl coreapi.AgyPlugin) {
+func (p *Page) pluginRow(l *widget.List, pl coreapi.AgyPlugin) {
 	s := &p.plugins
 	summary := pl.Description
 	if pl.Version != "" {
@@ -80,13 +81,13 @@ func (p *Page) pluginRow(c *ui.Context, l *widget.List, pl coreapi.AgyPlugin) {
 	}
 	item(l, pl.Name, summary, func() {
 		on := pl.Enabled
-		if widget.Switch(c.Key("pl-"+pl.Name), &on).Label(locales.ClaudecfgEnableItem(pl.Name)).Disabled(s.working).Changed() {
+		widget.Switch(&on).Key("pl-" + pl.Name).Label(locales.ClaudecfgEnableItem(pl.Name)).Disabled(s.working).OnChange(viewstate.Action(func() {
 			p.togglePlugin(pl.Name, on)
-		}
-		widget.SmallDangerButton(c.Key("rm-"+pl.Name), locales.CommonDelete()).Label(locales.ClaudecfgDeleteItem(pl.Name)).Disabled(s.working).OnClick(func() {
+		}))
+		widget.SmallDangerButton(locales.CommonDelete()).Key("rm-" + pl.Name).Label(locales.ClaudecfgDeleteItem(pl.Name)).Disabled(s.working).OnClick(viewstate.Action(func() {
 			cp := pl
 			s.removing, s.removeAsk = &cp, true
-		})
+		}))
 	})
 }
 
@@ -105,7 +106,7 @@ func (p *Page) pluginCall(do func(ctx context.Context) ([]coreapi.AgyPlugin, err
 			p.plugins.working = false
 			if err != nil {
 				p.failed(locales.ClaudecfgChangeFailed(), err)
-				if !p.plugins.load.loaded && p.plugins.load.err == "" {
+				if p.plugins.load.pending() {
 					p.reloadPlugins()
 				}
 				return
@@ -142,29 +143,29 @@ func (p *Page) uninstallPlugin(name string) {
 	})
 }
 
-func (p *Page) pluginDialogs(c *ui.Context) {
+func (p *Page) pluginDialogs() {
 	s := &p.plugins
 	if s.addOpen {
-		dialog(c, &s.addOpen, locales.ClaudecfgAgyPluginInstall(), func() {
-			widget.FormField(c, locales.ClaudecfgAgyPluginTarget(), "", "", func() {
-				widget.Input(c.Key("pl-target"), &s.addTarget).
-					Label(locales.ClaudecfgAgyPluginTarget()).
-					Placeholder(locales.ClaudecfgAgyPluginTargetHint()).
+		dialog(&s.addOpen, locales.ClaudecfgAgyPluginInstall(), func() {
+			widget.FormField(locales.ClaudecfgAgyPluginTarget(), "", "", func() {
+				widget.Input(&s.addTarget).Placeholder(locales.ClaudecfgAgyPluginTargetHint()).Key("pl-target").Label(locales.ClaudecfgAgyPluginTarget()).
 					Disabled(s.working).
-					FillWidth()
+					Style(style.Width(style.Fill))
 			})
 		}, func() {
-			widget.DialogButton(c, locales.CommonCancel(), widget.Plain).Disabled(s.working).OnClick(func() { s.addOpen = false })
-			widget.DialogButton(c, locales.ClaudecfgAgyPluginInstall(), widget.Recommend).
-				Disabled(s.working || strings.TrimSpace(s.addTarget) == "").OnClick(p.installPlugin)
+			widget.DialogButton(locales.CommonCancel(), widget.Plain).Disabled(s.working).OnClick(viewstate.Action(func() { s.addOpen = false }))
+			widget.DialogButton(locales.ClaudecfgAgyPluginInstall(), widget.Recommend).
+				Disabled(viewstate.Bind(func() bool { return s.working || strings.TrimSpace(s.addTarget) == "" })).OnClick(viewstate.Action(p.installPlugin))
 		})
 	}
 	if s.removing != nil {
-		if alert(c, &s.removeAsk, locales.ClaudecfgAgyPluginUninstall(), s.removing.Name, widget.Destructive, locales.CommonCancel(), locales.CommonDelete()) == 1 {
+		confirm(&s.removeAsk, locales.ClaudecfgAgyPluginUninstall(), s.removing.Name, widget.Destructive, locales.CommonCancel(), locales.CommonDelete(), func() {
 			name := s.removing.Name
 			s.removing = nil
 			p.uninstallPlugin(name)
-		} else if !s.removeAsk {
+		})
+
+		if !s.removeAsk {
 			s.removing = nil
 		}
 	}

@@ -8,109 +8,136 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) searchDialog(c *ui.Context) {
-	p := a.layout.panel
-	if p == nil {
-		return
-	}
-	open := true
-	widget.WideDialog(c.Key("search-panel"), &open, 660, func() {
-		if !open {
+func (a *App) searchDialog() {
+	ui.DynamicOn(viewstate.Bind(func() *searchPanel { return a.layout.panel }), func(p *searchPanel) {
+		if p == nil {
 			return
 		}
-		k := widget.Of(c)
-		w, h := c.Size()
-		small := h < 390
-		pad, footer := float32(12), float32(38)
-		if small {
-			pad = 5
-			footer = 0
-		}
-		ui.Row(c).Padding(pad, 16, pad, 20).Gap(12).Shrink(0).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, widget.IconSearch).Size(20, 20).TextColor(k.Secondary)
-			in := ui.TextInputBase(c, &a.query).Placeholder(locales.SearchUnified()).Label(locales.ShortcutSearch()).
-				Grow(1).MinWidth(0).FontSize(17).Height(32).FocusRing(false).
-				OnTextKey(func(key ui.TextKey) bool { return a.panelKey(p, key) }).
-				OnShortcut(ui.Cmd, ui.KeyK, func() { p.focus = true })
-			if p.focus {
-				in.Focus().SetTextSelection(0, utf8.RuneCountInString(a.query))
-				p.focus = false
-			}
-			widget.IconButton(c, widget.IconClose, locales.CommonClose()).KeepFocus().OnClick(func() { a.cancelPanel(p) })
-		})
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(0, 14, 8, 14).Shrink(0).Children(func() {
-			for i, title := range []string{locales.SearchAll(), locales.SearchChats(), locales.SearchActions()} {
-				scope := searchScope(i)
-				widget.FilterChip(c, title, p.scope == scope).KeepFocus().OnClick(func() {
-					p.scope = scope
-					p.cursor = ""
-				})
-			}
-			if p.scope != searchActions && strings.TrimSpace(a.query) != "" {
-				ui.Spacer(c)
-				if w < 375 {
-					widget.IconButton(c, widget.IconSidebar, locales.SearchToSidebar()).KeepFocus().OnClick(func() { a.keepResults(p) })
-				} else {
-					widget.TextButton(c, locales.SearchToSidebar()).KeepFocus().OnClick(func() { a.keepResults(p) })
+		open := true
+		widget.WideDialog(&open, 660, func() {
+			c, k := ui.Current(), widget.Of()
+			small := func() bool { return c.Size().Get().Height < 390 }
+			p.input(a, small)
+			p.tabs(a)
+			ui.Box().Style(s.Height(1), s.NoShrink(true), s.Width(s.Fill), s.Background(k.Divider))
+			ui.DynamicOn(small, func(short bool) {
+				pad, footer := float32(12), float32(38)
+				if short {
+					pad, footer = 5, 0
 				}
-			}
-		})
-		a.syncPanel(p)
-		ui.Box(c).Height(1).Shrink(0).FillWidth().Background(k.Divider)
-		maxH := min(430, h*.9-2*pad-32-44-footer)
-		p.showResults(c, a, maxH, small)
-		if !small {
-			p.footer(c, a.hub.SearchProgress())
-		}
+				maxH := func() float32 { return max(1, min(430, c.Size().Get().Height*.9-2*pad-32-44-footer)) }
+				p.showResults(a, maxH, short)
+				if !short {
+					p.footer(a)
+				}
+			})
+		}, func() { a.cancelPanel(p) })
 	})
-	if !open {
-		a.cancelPanel(p)
-	}
 }
 
-func (p *searchPanel) showResults(c *ui.Context, a *App, maxH float32, small bool) {
-	k := widget.Of(c)
-	if len(p.entries) == 0 {
-		text := locales.SearchNoMatch()
-		if progress := a.hub.SearchProgress(); progress == hub.SearchRunning {
-			text = locales.SearchSearching()
-		} else if p.scope == searchActions {
-			text = locales.SearchNoActions()
-		}
-		ui.Column(c).Height(min(116, maxH)).Center().FillWidth().Children(func() {
-			ui.Text(c, text).FontSize(widget.SizeBodyM).TextColor(k.Secondary)
-		})
-		return
-	}
-	rows := p.entries
-	top, bottom := float32(6), float32(8)
-	if small {
-		top, bottom = 2, 4
-	}
-	var total float32
-	for _, e := range rows {
-		total += e.height(small)
-		if !small && e.section != "" {
-			total += 32
-		}
-		if total+top+bottom >= maxH {
-			break
-		}
-	}
-	p.list.Key = func(i int) any { return rows[i].key }
-	ui.List(c.Key("results"), &p.list, len(rows), func(i int) {
-		e := rows[i]
-		ui.Column(c.Key(e.key)).FillWidth().Children(func() {
-			if !small && e.section != "" {
-				ui.Row(c).Height(32).Padding(0, 12).AlignItems(ui.Center).Children(func() { widget.SectionHeading(c, e.section) })
+func (p *searchPanel) input(a *App, small func() bool) {
+	k := widget.Of()
+	ui.Row().Style(s.Padding(12, 16, 12, 20), s.When(small, s.Padding(5, 16, 5, 20)), s.Gap(12), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+		ui.Icon(widget.IconSearch).Style(s.Width(20), s.Height(20), s.TextColor(k.Secondary))
+		query := ui.NewSignal(a.query)
+		in := ui.TextInputBase(query).Placeholder(locales.SearchUnified()).OnChange(viewstate.Action(func() {
+			a.query = query.Peek()
+		})).OnTextKey(func(k ui.TextKey) bool {
+			if !a.panelKey(p, k) {
+				return false
 			}
-			p.option(c, a, e, small)
+			viewstate.Refresh()
+			return true
 		})
-	}).Role(ui.RoleListBox).Label(locales.SearchResults()).Height(min(total+top+bottom, maxH)).FillWidth().Padding(top, 8, bottom, 8)
+		in.Label(locales.ShortcutSearch()).Style(s.Grow(1), s.MinWidth(0), s.FontSize(17), s.Height(32), s.TextColor(k.Text), s.PlaceholderColor(k.Tertiary)).FocusRing(false)
+		selectAll := func() { in.Focus(); in.SetTextSelection(0, utf8.RuneCountInString(query.Peek())) }
+		ui.Shortcut(ui.Cmd, ui.KeyK, selectAll)
+		selectAll()
+		widget.IconButton(widget.IconClose, locales.CommonClose()).KeepFocus().OnClick(viewstate.Action(func() { a.cancelPanel(p) }))
+	})
+}
+
+func (p *searchPanel) tabs(a *App) {
+	c := ui.Current()
+	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(0, 14, 8, 14), s.NoShrink(true)).Children(func() {
+		ui.DynamicOn(viewstate.Bind(func() searchScope { return p.scope }), func(current searchScope) {
+			for i, title := range []string{locales.SearchAll(), locales.SearchChats(), locales.SearchActions()} {
+				scope := searchScope(i)
+				widget.FilterChip(title, current == scope).KeepFocus().OnClick(viewstate.Action(func() {
+					p.scope, p.cursor = scope, ""
+				}))
+			}
+		})
+		ui.Show(viewstate.Bind(func() bool { return p.scope != searchActions && strings.TrimSpace(a.query) != "" }), func() {
+			ui.Spacer()
+			keep := viewstate.Action(func() { a.keepResults(p) })
+			ui.Show(func() bool { return c.Size().Get().Width < 375 }, func() {
+				widget.IconButton(widget.IconSidebar, locales.SearchToSidebar()).KeepFocus().OnClick(keep)
+			}, func() {
+				widget.TextButton(locales.SearchToSidebar()).KeepFocus().OnClick(keep)
+			})
+		})
+	})
+}
+
+func (p *searchPanel) showResults(a *App, maxH func() float32, small bool) {
+	k := widget.Of()
+	ui.Show(viewstate.Bind(func() bool { return len(p.entries) == 0 }), func() {
+		ui.Column().Style(s.Height(func() s.Length { return s.Px(min(116, maxH())) }), s.Align(s.Center), s.Justify(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Text(viewstate.Bind(func() string {
+				if a.hub.SearchProgress() == hub.SearchRunning {
+					return locales.SearchSearching()
+				}
+				if p.scope == searchActions {
+					return locales.SearchNoActions()
+				}
+				return locales.SearchNoMatch()
+			})).Style(s.FontSize(widget.SizeBodyM), s.TextColor(k.Secondary))
+		})
+	}, func() {
+		top, bottom := float32(6), float32(8)
+		if small {
+			top, bottom = 2, 4
+		}
+		height := viewstate.Bind(func() s.Length {
+			total, limit := top+bottom, maxH()
+			for _, e := range p.entries {
+				total += e.rowHeight(small)
+				if total >= limit {
+					return s.Px(limit)
+				}
+			}
+			return s.Px(total)
+		})
+		list := ui.List(viewstate.Bind(func() []searchEntry { return p.entries }), func(e searchEntry) string { return e.key }, func(e searchEntry, _ ui.ListRow) {
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				if !small && e.section != "" {
+					ui.Row().Style(s.Height(32), s.Padding(0, 12), s.Align(s.Center)).Children(func() { widget.SectionHeading(e.section) })
+				}
+				p.option(a, e, small)
+			})
+		})
+		list.Role(ui.RoleListBox).Label(locales.SearchResults()).Style(s.Height(height), s.Width(s.Fill), s.Padding(top, 8, bottom, 8))
+		ui.Watch(viewstate.Bind(func() int { return p.index }), func(i, _ int) {
+			if i >= 0 && i < len(p.entries) {
+				list.Reveal(i, 0, p.entries[i].rowHeight(small))
+			}
+		})
+	})
+}
+
+func (e searchEntry) rowHeight(small bool) float32 {
+	h := e.height(small)
+	if !small && e.section != "" {
+		h += 32
+	}
+	return h
 }
 
 func (e searchEntry) height(small bool) float32 {
@@ -123,67 +150,70 @@ func (e searchEntry) height(small bool) float32 {
 	return 57
 }
 
-func (p *searchPanel) option(c *ui.Context, a *App, e searchEntry, small bool) {
-	k := widget.Of(c)
-	title, hint, detail := e.action.title, e.action.hint, ""
-	if s := e.session; s != nil {
-		title = chatpage.RowTitle(*s)
-		detail = a.hub.Snippet(*s)
-		if detail == "" {
-			detail = a.place(*s, true)
-			if !a.hub.AllHosts() {
-				detail += "  ·  " + a.hub.Name(s.Backend)
-			}
-		}
-		if s.Updated > 0 {
-			hint = ago(time.UnixMilli(s.Updated), a.now())
-		}
-	}
-	selected := p.cursor == e.key
-	row := ui.ButtonBase(c).KeepFocus().Label(title).Description(detail).Role(ui.RoleOption).AccessSelected(selected).
-		FillWidth().Height(e.height(small)).Padding(0, 12).Gap(12).AlignItems(ui.Center).
-		OnClick(func() { a.runResult(p, e) })
-	if s := e.session; s != nil && s.Cwd != "" {
-		row.Tooltip(title + "\n" + s.Cwd)
-	}
-	if selected {
-		widget.Surface{Shape: widget.ShapeRow, Fill: k.Chip}.Paint(row)
-	} else {
-		widget.Surface{Shape: widget.ShapeRow}.PaintInteractive(c, row)
-	}
-	row.Children(func() {
+func (p *searchPanel) option(a *App, e searchEntry, small bool) {
+	k := widget.Of()
+	selected := viewstate.Bind(func() bool { return p.cursor == e.key })
+	type result struct{ title, hint, detail, needle string }
+	ui.DynamicOn(viewstate.Bind(func() result {
+		title, hint, detail := e.action.title, e.action.hint, ""
 		if s := e.session; s != nil {
-			harnessMark(c, s.Harness, chatpage.Harness(a.hub, s.Backend, s.Harness).Names.Title, s.Ended)
-		} else {
-			ui.Icon(c, e.action.icon).Size(18, 18).TextColor(k.Text).Shrink(0)
-		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			weight := widget.WeightAction
-			if selected {
-				weight = widget.WeightSelected
+			title = chatpage.RowTitle(*s)
+			detail = a.hub.Snippet(*s)
+			if detail == "" {
+				detail = a.place(*s, true)
+				if !a.hub.AllHosts() {
+					detail += "  ·  " + a.hub.Name(s.Backend)
+				}
 			}
-			highlighted(c, title, strings.TrimSpace(p.query), widget.SizeBodyM, weight, k.Text).SingleLine().Ellipsis("…").FillWidth()
-			if detail != "" {
-				highlighted(c, detail, strings.TrimSpace(p.query), widget.SizeBodyXS, widget.WeightBody, k.Secondary).SingleLine().Ellipsis("…").FillWidth()
+			if s.Updated > 0 {
+				hint = ago(time.UnixMilli(s.Updated), a.now())
+			}
+		}
+
+		return result{title, hint, detail, strings.TrimSpace(p.query)}
+	}), func(r result) {
+		row := ui.ButtonBase().KeepFocus().Label(r.title).Description(r.detail).
+			Style(s.Width(s.Fill), s.Height(e.height(small)), s.Padding(0, 12), s.Gap(12), s.Align(s.Center)).
+			OnClick(viewstate.Action(func() { a.runResult(p, e) }))
+		if item := e.session; item != nil && item.Cwd != "" {
+			row.Tooltip(r.title + "\n" + item.Cwd)
+		}
+		widget.OptionRow(row, selected).Children(func() {
+			if item := e.session; item != nil {
+				harnessMark(item.Harness, chatpage.Harness(a.hub, item.Backend, item.Harness).Names.Title, item.Ended)
+			} else {
+				ui.Icon(e.action.icon).Style(s.Width(18), s.Height(18), s.NoShrink(true), s.TextColor(k.Text))
+			}
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+				highlighted(r.title, r.needle, widget.SizeBodyM, widget.WeightAction, k.Text).Style(s.When(selected, s.FontWeight(s.Weight(widget.WeightSelected))), s.SingleLine(true), s.Ellipsis("…"), s.Width(s.Fill))
+				if r.detail != "" {
+					highlighted(r.detail, r.needle, widget.SizeBodyXS, widget.WeightBody, k.Secondary).Style(s.SingleLine(true), s.Ellipsis("…"), s.Width(s.Fill))
+				}
+			})
+			if r.hint != "" {
+				ui.Text(r.hint).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Tertiary), s.SingleLine(true), s.NoShrink(true))
 			}
 		})
-		if hint != "" {
-			ui.Text(c, hint).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine().Shrink(0)
-		}
 	})
 }
 
-func (p *searchPanel) footer(c *ui.Context, progress hub.SearchProgress) {
-	k := widget.Of(c)
-	ui.Row(c).Height(38).FillWidth().Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(k.Divider).Padding(0, 18).AlignItems(ui.Center).Gap(7).Children(func() {
-		ui.Icon(c, widget.IconArrowUp).Size(13, 13).TextColor(k.Tertiary)
-		ui.Icon(c, widget.IconArrowDown).Size(13, 13).TextColor(k.Tertiary)
-		ui.Text(c, locales.SearchChoose()+"      Enter "+locales.SearchOpenResult()).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine()
-		ui.Spacer(c)
-		hint := searchFooter(progress)
-		if hint == "" {
-			hint = "Esc " + locales.CommonClose()
-		}
-		ui.Text(c, hint).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine().MinWidth(0).Ellipsis("…")
+func (p *searchPanel) footer(a *App) {
+	k := widget.Of()
+	ui.Row().Style(s.Height(38), s.Width(s.Fill), s.NoShrink(true), s.BorderWidth(1, 0, 0, 0), s.BorderColor(k.Divider), s.Padding(0, 18), s.Align(s.Center), s.Gap(7)).Children(func() {
+		searchKeys()
+		ui.Text(locales.SearchChoose()+"      Enter "+locales.SearchOpenResult()).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Tertiary), s.SingleLine(true))
+		ui.Spacer()
+		ui.Text(viewstate.Bind(func() string {
+			if hint := searchFooter(a.hub.SearchProgress()); hint != "" {
+				return hint
+			}
+			return "Esc " + locales.CommonClose()
+		})).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Tertiary), s.SingleLine(true), s.MinWidth(0), s.Ellipsis("…"))
 	})
+}
+
+func searchKeys() {
+	for _, icon := range []*ui.SVG{widget.IconArrowUp, widget.IconArrowDown} {
+		ui.Icon(icon).Style(s.Width(13), s.Height(13), s.TextColor(widget.Of().Tertiary))
+	}
 }

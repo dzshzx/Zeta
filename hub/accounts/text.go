@@ -137,6 +137,15 @@ func WindowLabel(w coreapi.QuotaWindow) string {
 	return locales.AccountsPercent(w.PercentText())
 }
 
+// WindowUsageLabel 为额度明细的百分比标明已用，按次数展示的窗口仍显示剩余次数。
+func WindowUsageLabel(w coreapi.QuotaWindow) string {
+	label := WindowLabel(w)
+	if w.Ratio() != nil {
+		return locales.AccountsExtraUsedPercent(label)
+	}
+	return label
+}
+
 func withUsedPercent(d ExtraDisplay) ExtraDisplay {
 	if d.Used == nil || math.IsNaN(*d.Used) || math.IsInf(*d.Used, 0) {
 		return d

@@ -6,10 +6,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -106,90 +109,125 @@ func (a *Page) closePages(p *chatPane) {
 	}
 }
 
-// SubpageOpen 表示当前显示的是带独立返回按钮的详情页。
-func (a *Page) SubpageOpen() bool {
-	return a.pane != nil && len(a.pane.pages.stack) > 0
+// chatLocation 按对话和页栈标识当前显示内容。顶层任务列表的 subpage 是零值，depth 用来区分聊天主界面。
+type chatLocation struct {
+	pane  *chatPane
+	depth int
+	top   subpage
 }
 
-func (a *Page) chatSubpage(c *ui.Context, p *chatPane) bool {
+func (a *Page) location() chatLocation {
+	p := a.pane
+	if p == nil || len(p.pages.stack) == 0 {
+		return chatLocation{pane: p}
+	}
+	s := p.pages.stack
+	return chatLocation{p, len(s), s[len(s)-1]}
+}
+
+// SubpageOpen 表示当前显示的是带独立返回按钮的详情页。
+func (a *Page) SubpageOpen() bool { return a.pane != nil && len(a.pane.pages.stack) > 0 }
+
+func (a *Page) chatSubpage(p *chatPane) bool {
 	s := p.pages.stack
 	if len(s) == 0 {
 		return false
 	}
 	top := s[len(s)-1]
-	k := widget.Of(c)
-	ui.Column(c.Key(len(s))).Fill().Background(k.Page).Children(func() {
+	k := widget.Of()
+	ui.Column().Key(len(s)).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(k.Page)).Children(func() {
 		switch {
 		case top.agent != nil:
-			a.subagentPage(c, p, top.agent)
+			a.subagentPage(p, top.agent)
 		case top.task != nil:
-			a.taskPage(c, p, top.task)
+			a.taskPage(p, top.task)
 		case top.swarm != nil:
-			a.swarmPage(c, p, top.swarm)
+			a.swarmPage(p, top.swarm)
 		case top.agentTree != nil:
-			a.agentTreePage(c, p, top.agentTree)
+			a.agentTreePage(p, top.agentTree)
 		case top.workflow != nil:
-			a.workflowPage(c, p, top.workflow)
+			a.workflowPage(p, top.workflow)
 		case top.doc != nil:
-			a.artifactDocPage(c, p, top.doc)
+			d := top.doc
+			type docState struct {
+				content      *coreapi.ArtifactContent
+				failed       error
+				saving, wrap bool
+			}
+			ui.DynamicOn(viewstate.Bind(func() docState { return docState{d.content, d.failed, d.saving, a.wrapLines()} }), func(docState) { a.artifactDocPage(p, d) })
 		case top.web != nil:
-			a.webPreviewPage(c, p, top.web)
+			w := top.web
+			type webState struct {
+				mode                             int
+				loading, busy, unavailable, wrap bool
+				failed, webErr                   error
+				rawSize                          int
+				sess                             *previewSession
+			}
+			ui.DynamicOn(viewstate.Bind(func() webState {
+				return webState{w.mode, w.loading, w.busy, w.unavail, a.wrapLines(), w.failed, w.webErr, len(w.raw), w.sess}
+			}), func(webState) { a.webPreviewPage(p, w) })
 		case top.artifacts:
-			a.artifactsPage(c, p)
+			a.artifactsPage(p)
 		default:
-			a.taskListPage(c, p)
+			a.taskListPage(p)
 		}
 	})
-	a.stopDialog(c, p)
-	a.downloadDialog(c, p)
+	ui.Show(viewstate.Bind(func() bool { return p.pages.stop.open }), func() { a.stopDialog(p) })
+	ui.DynamicOn(viewstate.Bind(p.dialog.downloadState), func(dc *downloadConfirm) {
+		if dc != nil {
+			a.downloadDialog(p)
+		}
+	})
 	return true
 }
 
 // 任务列表下面的说明是 locales.TasksListFooter。桌面版的列表不留清除已结束的按钮：结束了的由核心留最近 20 个。
 
-func (a *Page) taskListPage(c *ui.Context, p *chatPane) {
-	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
-	widget.Header(c, locales.TasksTitle(), func() { a.back(p) })
-	running := false
-	widget.Body(c, "tasks", func() {
-		running = a.chatTasksBody(c, p, a.chatTitle(p))
+func (a *Page) taskListPage(p *chatPane) {
+	c := ui.Current()
+	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
+	widget.Header(locales.TasksTitle(), func() { a.back(p) })
+	widget.Body("tasks", func() {
+		ui.DynamicOn(viewstate.Changes(), func(uint64) {
+			if a.chatTasksBody(p, a.chatTitle(p)) {
+				ui.OnCleanup(c.After(time.Second, viewstate.Refresh))
+			}
+		})
 	})
-	if running {
-		c.After(time.Second) // 已运行的时间每秒走一次
-	}
 }
 
-func (a *Page) chatTasksBody(c *ui.Context, p *chatPane, groupTitle string) (running bool) {
+func (a *Page) chatTasksBody(p *chatPane, groupTitle string) (running bool) {
 	if p == nil {
-		noTasks(c)
+		noTasks()
 		return false
 	}
 	hasTree := hasAgentTreeEntry(p.state)
 	hasSwarm := chat.HasSwarmBoard(p.state.Swarm)
-	a.workflowRows(c, p, p.crews.runs)
+	a.workflowRows(p, p.crews.runs)
 	if hasTree {
-		a.agentTreeEntryCard(c, p, p.state)
+		a.agentTreeEntryCard(p, p.state)
 	}
 	if hasSwarm {
-		a.swarmEntryCard(c, p, p.state.Swarm)
+		a.swarmEntryCard(p, p.state.Swarm)
 	}
 	list := p.state.ExtraTasks() // 核心给的顺序：在跑的在前，各自按开始时间新的在前；工作流和已归并到执行树或协同工作板的代理任务不再重复列出
 	if len(list) == 0 {
 		if !hasTree && !hasSwarm && len(p.crews.runs) == 0 {
-			noTasks(c)
+			noTasks()
 		}
 		return false
 	}
-	widget.Group(c, groupTitle, locales.TasksListFooter(), func(l *widget.List) {
-		running = a.taskRows(c, l, p, list)
+	widget.Group(groupTitle, locales.TasksListFooter(), func(l *widget.List) {
+		running = a.taskRows(l, p, list)
 	})
 	return running
 }
 
 // taskRows 是一个对话的后台任务，一行一个，点一个看详情（这个对话的列表页和后台任务面板共用）；返回有没有在跑的。
 // 子代理点了直接进子代理页；还不知道是哪一步发起的（task_started 没到）才看任务详情。
-func (a *Page) taskRows(c *ui.Context, l *widget.List, p *chatPane, list []tasks.Task) (running bool) {
-	k := widget.Of(c)
+func (a *Page) taskRows(l *widget.List, p *chatPane, list []tasks.Task) (running bool) {
+	k := widget.Of()
 	now := a.now().UnixMilli()
 	for _, t := range list {
 		running = running || t.Running()
@@ -201,7 +239,7 @@ func (a *Page) taskRows(c *ui.Context, l *widget.List, p *chatPane, list []tasks
 			SummaryMaxLines: 2,
 			Arrow:           true,
 			End: func() {
-				ui.Text(c, state).FontSize(widget.SizeBodyS).TextColor(widget.StatusTextColor(k, stateTone)).SingleLine().Shrink(0)
+				ui.Text(state).Style(style.FontSize(widget.SizeBodyS), style.TextColor(widget.StatusTextColor(k, stateTone)), style.SingleLine(true), style.NoShrink(true))
 			},
 			OnClick: func() {
 				if t.Kind == tasks.KindAgent && t.ToolUseID != "" {
@@ -225,50 +263,56 @@ func findTask(s chat.State, id string) (tasks.Task, bool) {
 	return tasks.Task{}, false
 }
 
-func (a *Page) taskPage(c *ui.Context, p *chatPane, v *taskView) {
-	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
-	t, ok := findTask(p.state, v.id)
-	if !ok {
-		widget.Header(c, locales.TasksTitle(), func() { a.back(p) })
-		widget.Body(c, "task-gone", func() {
-			widget.Group(c, "", "", func(l *widget.List) { l.Row(widget.Row{Title: locales.TasksGone()}) })
+func (a *Page) taskPage(p *chatPane, v *taskView) {
+	c := ui.Current()
+	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
+	title := func() string {
+		if t, ok := findTask(p.state, v.id); ok {
+			return taskPageTitle(t)
+		}
+		return locales.TasksTitle()
+	}
+	ui.DynamicOn(viewstate.Bind(title), func(s string) { widget.Header(s, func() { a.back(p) }) })
+	widget.Body("task/"+v.id, func() {
+		ui.DynamicOn(viewstate.Changes(), func(uint64) {
+			t, ok := findTask(p.state, v.id)
+			if !ok {
+				widget.Group("", "", func(l *widget.List) { l.Row(widget.Row{Title: locales.TasksGone()}) })
+				return
+			}
+			a.taskInfo(p, t)
+			agent := t.Kind == tasks.KindAgent
+			wrapLines := a.wrapLines()
+			if t.Error != "" {
+				textBlock(locales.TasksError(), t.Error, false, wrapLines)
+			}
+			if t.Command != "" {
+				title := locales.TasksCommand()
+				if agent {
+					title = locales.CommonPrompt()
+				}
+				textBlock(title, t.Command, !agent, wrapLines)
+			}
+			if t.Summary != "" {
+				title := locales.TasksResult()
+				if agent {
+					title = locales.TasksReport()
+				}
+				textBlock(title, t.Summary, false, wrapLines)
+			}
+			if v.watching {
+				a.outputBlock(p, v)
+			}
+			if t.Running() {
+				ui.OnCleanup(c.After(time.Second, viewstate.Refresh))
+			}
 		})
-		return
-	}
-	widget.Header(c, taskPageTitle(t), func() { a.back(p) })
-	widget.Body(c, "task/"+t.ID, func() {
-		a.taskInfo(c, p, t)
-		agent := t.Kind == tasks.KindAgent
-		wrapLines := a.wrapLines()
-		if t.Error != "" {
-			textBlock(c, locales.TasksError(), t.Error, false, wrapLines)
-		}
-		if t.Command != "" {
-			title := locales.TasksCommand()
-			if agent {
-				title = locales.CommonPrompt()
-			}
-			textBlock(c, title, t.Command, !agent, wrapLines)
-		}
-		if t.Summary != "" {
-			title := locales.TasksResult()
-			if agent {
-				title = locales.TasksReport()
-			}
-			textBlock(c, title, t.Summary, false, wrapLines)
-		}
-		if v.watching {
-			a.outputBlock(c, p, v)
-		}
 	})
-	if t.Running() {
-		c.After(time.Second)
-	}
 }
 
-func (a *Page) taskInfo(c *ui.Context, p *chatPane, t tasks.Task) {
-	k := widget.Of(c)
-	widget.Group(c, "", "", func(l *widget.List) {
+func (a *Page) taskInfo(p *chatPane, t tasks.Task) {
+	k := widget.Of()
+	widget.Group("", "", func(l *widget.List) {
 		title := taskTitle(t)
 		row := widget.Row{Title: title}
 		if t.Description != "" && t.Description != title {
@@ -276,8 +320,10 @@ func (a *Page) taskInfo(c *ui.Context, p *chatPane, t tasks.Task) {
 		}
 		l.Row(row)
 		state, stateTone := taskState(t.State, t.Stopping)
-		l.Row(widget.Row{Title: locales.TasksState(), End: func() { ui.Text(c, state).FontSize(widget.SizeBodyM).TextColor(widget.StatusTextColor(k, stateTone)) }})
-		a.elapsedRow(c, l, t)
+		l.Row(widget.Row{Title: locales.TasksState(), End: func() {
+			ui.Text(state).Style(style.FontSize(widget.SizeBodyM), style.TextColor(widget.StatusTextColor(k, stateTone)))
+		}})
+		a.elapsedRow(l, t)
 		if t.Kind == tasks.KindAgent {
 			agentRows(l, t)
 		}
@@ -285,7 +331,8 @@ func (a *Page) taskInfo(c *ui.Context, p *chatPane, t tasks.Task) {
 	})
 }
 
-func (a *Page) elapsedRow(c *ui.Context, l *widget.List, t tasks.Task) {
+func (a *Page) elapsedRow(l *widget.List, t tasks.Task) {
+	c := ui.Current()
 	elapsed := locales.TasksElapsedDone()
 	if t.Running() {
 		elapsed = locales.TasksElapsedRunning()
@@ -321,19 +368,20 @@ func agentRows(l *widget.List, t tasks.Task) {
 	}
 }
 
-func (a *Page) stopDialog(c *ui.Context, p *chatPane) {
+func (a *Page) stopDialog(p *chatPane) {
 	s := &p.pages.stop
 	if !s.open {
 		return
 	}
 	t := s.task
-	if widget.Alert(c, &s.open, locales.TasksStopTitle(), stopSummary(t),
-		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonStop(), Style: widget.Destructive}) == 1 {
-		a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.StopTask(ctx, t.ID) })
-	}
+	widget.Alert(&s.open, locales.TasksStopTitle(), stopSummary(t),
+		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonStop(), Style: widget.Destructive, Run: func() {
+			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.StopTask(ctx, t.ID) })
+		}})
 }
 
-func (a *Page) outputBlock(c *ui.Context, p *chatPane, v *taskView) {
+func (a *Page) outputBlock(p *chatPane, v *taskView) {
+	c := ui.Current()
 	var out tasks.Output
 	got := false
 	if p.src.Conv != nil {
@@ -341,14 +389,14 @@ func (a *Page) outputBlock(c *ui.Context, p *chatPane, v *taskView) {
 	}
 	text := strings.TrimRight(out.Text, " \t\r\n")
 	if v.failed == "" && got && out.Error == "" && text != "" {
-		textBlock(c, outputHeader(out), text, true, a.wrapLines())
+		textBlock(outputHeader(out), text, true, a.wrapLines())
 		return
 	}
 	title := locales.TasksOutput()
 	if v.failed == "" && got && out.Error == "" {
 		title = outputHeader(out)
 	}
-	widget.Group(c, title, "", func(l *widget.List) {
+	widget.Group(title, "", func(l *widget.List) {
 		switch {
 		case v.failed != "":
 			widget.ErrorRow(l, locales.TasksOutputFailed(v.failed), "", nil)
@@ -364,35 +412,35 @@ func (a *Page) outputBlock(c *ui.Context, p *chatPane, v *taskView) {
 	})
 }
 
-func textBlock(c *ui.Context, title, text string, mono, wrapLines bool) {
-	k := widget.Of(c)
+func textBlock(title, text string, mono, wrapLines bool) {
+	k := widget.Of()
 	if !mono {
-		widget.Group(c, title, "", func(l *widget.List) {
-			ui.Box(c).FillWidth().Padding(12, 16).Selectable().Children(func() {
-				ui.Text(c, text).FontSize(widget.SizeBodyM).LineHeight(1.5).TextColor(k.Text).FillWidth()
+		widget.Group(title, "", func(l *widget.List) {
+			ui.Box().Style(style.Width(style.Fill), style.Padding(12, 16)).Selectable().Children(func() {
+				ui.Text(text).Style(style.FontSize(widget.SizeBodyM), style.LineHeight(1.5), style.TextColor(k.Text), style.Width(style.Fill))
 			})
 		})
 		return
 	}
-	ui.Column(c).FillWidth().Children(func() {
+	ui.Column().Style(style.Width(style.Fill)).Children(func() {
 		if title != "" {
-			ui.Row(c).FillWidth().Padding(8, 16, 8, 32).Gap(8).AlignItems(ui.Center).Children(func() {
-				widget.SectionHeading(c, title).Grow(1)
+			ui.Row().Style(style.Width(style.Fill), style.Padding(8, 16, 8, 32), style.Gap(8), style.Align(style.Center)).Children(func() {
+				widget.SectionHeading(title).Style(style.Grow(1))
 			})
 		}
 		if wrapLines {
 			widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.
-				Paint(ui.Box(c)).Margin(0, 16).Clip().Padding(12, 16).Selectable().Children(func() {
-				ui.Text(c, text).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(k.Text).FillWidth()
+				Paint(ui.Box()).Style(style.Margin(0, 16), style.Overflow(style.Clip), style.Padding(12, 16)).Selectable().Children(func() {
+				ui.Text(text).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.35), style.TextColor(k.Text), style.Width(style.Fill))
 			})
 		} else {
 			widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.
-				Paint(ui.ScrollHorizontal(c.Key("mono-nowrap"))).Margin(0, 16).Clip().Selectable().Children(func() {
-				ui.Box(c).Padding(12, 16).Children(func() {
-					ui.Text(c, text).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(k.Text).NoWrap()
+				Paint(ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX)).Key("mono-nowrap")).Style(style.Margin(0, 16), style.Overflow(style.Clip)).Selectable().Children(func() {
+				ui.Box().Style(style.Padding(12, 16)).Children(func() {
+					ui.Text(text).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.35), style.TextColor(k.Text), style.NoWrap(true))
 				})
 			})
 		}
-		ui.Box(c).Height(16)
+		ui.Box().Style(style.Height(16))
 	})
 }

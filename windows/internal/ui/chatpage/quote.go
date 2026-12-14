@@ -52,7 +52,7 @@ func (p *chatPane) quoteReply(text string) {
 	})
 	d.SetTypingAttributes(richtext.Attributes{})
 	p.syncDraft()
-	p.caret.restore()
+	p.focusInput()
 }
 
 func quoteParagraph(text string) richtext.Paragraph {

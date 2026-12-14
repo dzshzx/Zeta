@@ -5,7 +5,9 @@ import (
 	acct "github.com/dzshzx/Zeta/hub/accounts"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,27 +24,26 @@ func loginText(h sessionproto.HarnessInfo) (footer, codeLabel string) {
 	return locales.AccountsLoginFooter(account), locales.AccountsCode()
 }
 
-func (p *Page) login(c *ui.Context, l acct.Login) {
+func (p *Page) login(l acct.Login) {
+	c := ui.Current()
 	svc := p.Accounts
 	idle := svc.Working() == ""
 	footer, codeLabel := loginText(p.Harness)
-	widget.Group(c, locales.AccountsLoginTitle(), footer, func(list *widget.List) {
+	widget.Group(locales.AccountsLoginTitle(), footer, func(list *widget.List) {
 		list.Custom(func() {
-			ui.Column(c).Grow(1).Gap(10).Padding(4, 0).Children(func() {
-				ui.Row(c).Gap(8).Children(func() {
-					widget.SmallPrimaryButton(c, locales.AccountsOpenAuthPage()).OnClick(func() { c.OpenURL(l.URL) })
-					widget.CopyButton(c, &p.copiedURLAt, locales.AccountsCopyUrl(), l.URL, true)
+			ui.Column().Style(s.Grow(1), s.Gap(10), s.Padding(4, 0)).Children(func() {
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					widget.SmallPrimaryButton(locales.AccountsOpenAuthPage()).OnClick(viewstate.Action(func() { c.OpenURL(l.URL) }))
+					widget.CopyButton(&p.copiedURLAt, locales.AccountsCopyUrl(), l.URL, true)
 				})
-				in := widget.LineInput(c, &p.code, 1).Placeholder(codeLabel).Label(codeLabel).Disabled(!idle)
-				if in.Submitted() {
-					svc.SubmitCode(p.code)
-				}
+				in := widget.Input(&p.code).Placeholder(codeLabel).OnSubmit(viewstate.Action(func() { svc.SubmitCode(p.code) }))
+				in.Label(codeLabel).Disabled(!idle)
 				if l.Notice != nil {
-					widget.Notice(c, clientlocales.ErrorText(l.Notice), widget.Failure)
+					widget.Notice(clientlocales.ErrorText(l.Notice), widget.Failure)
 				}
-				ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-					widget.SmallButton(c, locales.CommonCancel()).Disabled(!idle).OnClick(svc.CancelLogin)
-					widget.SmallPrimaryButton(c, locales.AccountsSignIn()).Disabled(!idle || p.code == "").OnClick(func() { svc.SubmitCode(p.code) })
+				ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+					widget.SmallButton(locales.CommonCancel()).Disabled(!idle).OnClick(viewstate.Action(svc.CancelLogin))
+					widget.SmallPrimaryButton(locales.AccountsSignIn()).Disabled(viewstate.Bind(func() bool { return svc.Working() != "" || p.code == "" })).OnClick(viewstate.Action(func() { svc.SubmitCode(p.code) }))
 				})
 			})
 		})

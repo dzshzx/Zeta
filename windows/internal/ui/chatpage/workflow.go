@@ -8,7 +8,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,7 +31,7 @@ type workflowPageKey struct {
 }
 
 func (v *workflowView) page(a *Page, p *chatPane, r chat.WorkflowRun, board chat.AgentTreeBoard, lang string) chat.WorkflowPage {
-	key := workflowPageKey{crews: p.crews.key, board: board.Rev, models: p.modelsRev}
+	key := workflowPageKey{crews: p.crews.key, board: board.Rev, models: p.revs.Composer}
 	if a.hub != nil {
 		key.devices = a.hub.StateRevs().Models
 	}
@@ -50,42 +52,54 @@ func (a *Page) openWorkflow(p *chatPane, id string) {
 	}, func(err error) { v.watchFailed = err.Error() })
 }
 
-func (a *Page) workflowPage(c *ui.Context, p *chatPane, v *workflowView) {
+func (a *Page) workflowPage(p *chatPane, v *workflowView) {
+	c := ui.Current()
 	back := func() { a.back(p) }
-	c.OnWindowShortcut(0, ui.KeyEscape, back)
-	at := slices.IndexFunc(p.crews.runs, func(r chat.WorkflowRun) bool { return r.ID == v.id })
-	if at < 0 {
-		widget.Header(c, locales.WorkflowGroup(), back)
-		widget.Body(c, "workflow-gone", func() {
-			widget.Group(c, "", "", func(l *widget.List) { l.Message(locales.WorkflowGone()) })
-		})
-		return
-	}
-	var board chat.AgentTreeBoard
-	if p.src.Conv != nil {
-		board = p.src.Conv.AgentTreeBoard()
-	}
-	page := v.page(a, p, p.crews.runs[at], board, c.Locale())
-	widget.HeaderSubtitle(c, page.Title, page.Name, back, a.workflowStop(c, p, page))
-	widget.Body(c, "workflow/"+v.id, func() {
-		a.workflowSummary(c, page)
-		if v.watchFailed != "" {
-			boardNoticeBox(c, locales.WorkflowWatchFailed(v.watchFailed), widget.Failure)
+	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(back))
+	current := func() (chat.WorkflowPage, bool) {
+		at := slices.IndexFunc(p.crews.runs, func(r chat.WorkflowRun) bool { return r.ID == v.id })
+		if at < 0 {
+			return chat.WorkflowPage{}, false
 		}
-		loading := !page.Loaded && v.watchFailed == ""
-		for _, g := range page.Groups {
-			if loading {
-				g.Agents = nil // 这时只知道排队的几个，等到齐了一起列
+		var board chat.AgentTreeBoard
+		if p.src.Conv != nil {
+			board = p.src.Conv.AgentTreeBoard()
+		}
+		return v.page(a, p, p.crews.runs[at], board, c.Locale()), true
+	}
+	ui.DynamicOn(viewstate.Changes(), func(uint64) {
+		if page, ok := current(); ok {
+			widget.HeaderSubtitle(page.Title, page.Name, back, a.workflowStop(p, page))
+		} else {
+			widget.Header(locales.WorkflowGroup(), back)
+		}
+	})
+	widget.Body("workflow/"+v.id, func() {
+		ui.DynamicOn(viewstate.Changes(), func(uint64) {
+			page, ok := current()
+			if !ok {
+				widget.Group("", "", func(l *widget.List) { l.Message(locales.WorkflowGone()) })
+				return
 			}
-			ui.Column(c.Key(g.Key)).FillWidth().Children(func() { a.workflowGroup(c, p, v, g) })
-		}
-		if loading {
-			boardLoadingGroup(c)
-		}
+			a.workflowSummary(page)
+			if v.watchFailed != "" {
+				boardNoticeBox(locales.WorkflowWatchFailed(v.watchFailed), widget.Failure)
+			}
+			loading := !page.Loaded && v.watchFailed == ""
+			for _, g := range page.Groups {
+				if loading {
+					g.Agents = nil // 这时只知道排队的几个，等到齐了一起列
+				}
+				ui.Column().Key(g.Key).Style(s.Width(s.Fill)).Children(func() { a.workflowGroup(p, v, g) })
+			}
+			if loading {
+				boardLoadingGroup()
+			}
+		})
 	})
 }
 
-func (a *Page) workflowStop(c *ui.Context, p *chatPane, page chat.WorkflowPage) func() {
+func (a *Page) workflowStop(p *chatPane, page chat.WorkflowPage) func() {
 	t, ok := findTask(p.state, page.ID)
 	if !ok || !page.Running() || !p.state.Process {
 		return nil
@@ -95,20 +109,21 @@ func (a *Page) workflowStop(c *ui.Context, p *chatPane, page chat.WorkflowPage) 
 		if page.Stopping {
 			label = locales.TasksStateStopping()
 		}
-		if widget.SmallButton(c, label).Disabled(page.Stopping).Clicked() {
+		widget.SmallButton(label).Disabled(page.Stopping).OnClick(viewstate.Action(func() {
 			p.pages.stop.open, p.pages.stop.task = true, t
-		}
+		}))
 	}
 }
 
-func (a *Page) workflowSummary(c *ui.Context, page chat.WorkflowPage) {
-	k := widget.Of(c)
+func (a *Page) workflowSummary(page chat.WorkflowPage) {
+	c := ui.Current()
+	k := widget.Of()
 	type part struct {
 		text  string
-		color ui.Color
+		color s.Color
 	}
 	var parts []part
-	add := func(text string, color ui.Color) {
+	add := func(text string, color s.Color) {
 		if text != "" {
 			parts = append(parts, part{text, color})
 		}
@@ -121,34 +136,33 @@ func (a *Page) workflowSummary(c *ui.Context, page chat.WorkflowPage) {
 	}
 	add(page.Summary, k.Secondary)
 	add(page.Failures, k.Error)
-	if ms := a.runElapsed(c, page.WorkflowRun); ms > 0 {
+	if ms := a.runElapsed(page.WorkflowRun); ms > 0 {
 		add(locales.WorkflowElapsed(tasks.FormatElapsedIn(c.Locale(), ms)), k.Secondary)
 	}
 	add(page.Tokens, k.Secondary)
 
-	widget.CardSurface(k).Paint(ui.Column(c)).Margin(4, 16, 8, 16).Padding(14, 16, 16, 16).Gap(10).Children(func() {
-		ui.Row(c).FillWidth().Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c, strconv.Itoa(page.Ended)+"/"+strconv.Itoa(page.Total)).FontSize(widget.SizeHeadlineM).FontWeight(widget.WeightMetric).
-					FontFeatures("tnum").TextColor(k.Text).SingleLine()
-				ui.Text(c, locales.WorkflowEnded()).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine()
+	widget.CardSurface(k).Paint(ui.Column()).Style(s.Margin(4, 16, 8, 16), s.Padding(14, 16, 16, 16), s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				ui.Text(strconv.Itoa(page.Ended)+"/"+strconv.Itoa(page.Total)).Style(s.FontSize(widget.SizeHeadlineM), s.FontWeight(s.Weight(widget.WeightMetric)), s.FontFeatures("tnum"), s.TextColor(k.Text), s.SingleLine(true))
+				ui.Text(locales.WorkflowEnded()).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.SingleLine(true))
 			})
-			ui.Spacer(c)
-			ui.RichText(c).FontSize(widget.SizeBodyS).FontFeatures("tnum").TextColor(k.Secondary).Children(func() {
+			ui.Spacer()
+			ui.RichText(func() {
 				for i, pt := range parts {
 					if i > 0 {
-						ui.Text(c.Key("sep"+strconv.Itoa(i)), " · ")
+						ui.Text(" · ").Key("sep" + strconv.Itoa(i))
 					}
-					ui.Text(c.Key(i), pt.text).TextColor(pt.color)
+					ui.Text(pt.text).Key(i).Style(s.TextColor(pt.color))
 				}
-			})
+			}).Style(s.FontSize(widget.SizeBodyS), s.FontFeatures("tnum"), s.TextColor(k.Secondary))
 		})
-		widget.CountBar(c, page.Ended, page.Failed, page.Total, 5)
+		widget.CountBar(page.Ended, page.Failed, page.Total, 5)
 	})
 }
 
-func (a *Page) workflowGroup(c *ui.Context, p *chatPane, v *workflowView, g chat.WorkflowPageGroup) {
-	k := widget.Of(c)
+func (a *Page) workflowGroup(p *chatPane, v *workflowView, g chat.WorkflowPageGroup) {
+	k := widget.Of()
 	open, touched := v.folds[g.Key]
 	if !touched {
 		open = g.Expanded
@@ -156,38 +170,42 @@ func (a *Page) workflowGroup(c *ui.Context, p *chatPane, v *workflowView, g chat
 	foldable := len(g.Agents) > 0
 	var row ui.Element
 	if foldable {
-		row = boardFoldHeader(c.Key("phase"), g.Title, open, func() { v.folds[g.Key] = !open })
+		row = boardFoldHeader(g.Title, open, func() { v.folds[g.Key] = !open })
 	} else {
-		row = ui.Row(c.Key("phase")).Margin(4, 20).Padding(0, 8, 0, 12)
+		row = ui.Row().Key("phase").Style(s.Margin(4, 20), s.Padding(0, 8, 0, 12))
 	}
 	// 图标、标题、箭头和下面卡片里各行的对齐
-	row.MinHeight(36).Gap(12).AlignItems(ui.Center).Children(func() {
-		widget.StatusMark(c, stepMark(g.Mark), 16)
-		ui.Text(c, g.Title).FontSize(widget.SizeBodyM).FontWeight(widget.WeightSectionTitle).TextColor(phaseInk(k, g.WorkflowPhase, k.Text)).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+	row.Style(s.MinHeight(36), s.Gap(12), s.Align(s.Center)).Children(func() {
+		widget.StatusMark(stepMark(g.Mark), 16)
+		ui.Text(g.Title).Style(s.FontSize(widget.SizeBodyM), s.FontWeight(s.Weight(widget.WeightSectionTitle)), s.TextColor(phaseInk(k, g.WorkflowPhase, k.Text)), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 		progress := g.Progress
 		if g.Elapsed != "" {
 			progress += " · " + g.Elapsed
 		}
-		ui.Text(c, progress).FontSize(widget.SizeBodyS).FontFeatures("tnum").TextColor(phaseInk(k, g.WorkflowPhase, k.Secondary)).SingleLine().Shrink(0)
+		ui.Text(progress).Style(s.FontSize(widget.SizeBodyS), s.FontFeatures("tnum"), s.TextColor(phaseInk(k, g.WorkflowPhase, k.Secondary)), s.SingleLine(true), s.NoShrink(true))
 		if foldable {
-			ui.Spacer(c)
-			widget.FoldChevron(c, open, 16)
+			ui.Spacer()
+			widget.FoldChevron(viewstate.Bind(func() bool {
+				if b, ok := v.folds[g.Key]; ok {
+					return b
+				}
+				return g.Expanded
+			}), 16)
 		}
 	})
 	if !open || !foldable {
 		return
 	}
-	wide := a.chatPageWidth(c) >= workflowWideRow
-	widget.Card(c, func(l *widget.List) {
+	wide := a.chatPageWidth() >= workflowWideRow
+	widget.Card(func(l *widget.List) {
 		for i, agent := range g.Agents {
 			a.workflowAgentRow(l, p, strconv.Itoa(i)+"/"+agent.ID, agent, wide)
 		}
-	}).Margin(0, 16, 8, 16)
+	}).Style(s.Margin(0, 16, 8, 16))
 }
 
 func (a *Page) workflowAgentRow(l *widget.List, p *chatPane, key string, agent chat.WorkflowAgent, wide bool) {
-	c := l.Context()
-	k := widget.Of(c)
+	k := widget.Of()
 	var onClick func()
 	if agent.ID != "" {
 		onClick = func() { a.openSubagent(p, agent.ID) }
@@ -202,37 +220,40 @@ func (a *Page) workflowAgentRow(l *widget.List, p *chatPane, key string, agent c
 		titleInk = k.Tertiary
 	}
 	meta := func() ui.Element {
-		return ui.Text(c, agent.Meta).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Tertiary).SingleLine().Ellipsis("…")
+		return ui.Text(agent.Meta).Style(s.FontSize(widget.SizeBodyXS), s.FontFeatures("tnum"), s.TextColor(k.Tertiary), s.SingleLine(true), s.Ellipsis("…"))
 	}
 	l.CustomRow(key, agent.Label, 12, onClick, func() {
-		widget.StatusMark(c, stepMark(agent.Mark), 16)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, agent.Label).FontSize(widget.SizeBodyM).TextColor(titleInk).SingleLine().Ellipsis("…")
+		widget.StatusMark(stepMark(agent.Mark), 16)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Text(agent.Label).Style(s.FontSize(widget.SizeBodyM), s.TextColor(titleInk), s.SingleLine(true), s.Ellipsis("…"))
 			if agent.Detail != "" {
-				ui.Text(c, agent.Detail).FontSize(widget.SizeBodyS).TextColor(k.Secondary).MaxLines(2).Ellipsis("…")
+				ui.Text(agent.Detail).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.MaxLines(2), s.Ellipsis("…"))
 			}
 			if !wide && agent.Meta != "" {
 				meta()
 			}
 		})
 		if wide && agent.Meta != "" {
-			meta().Shrink(0)
+			meta().Style(s.NoShrink(true))
 		}
-		ui.Text(c, agent.Status).FontSize(widget.SizeBodyS).TextColor(statusInk).SingleLine().MinWidth(44).TextAlign(ui.End).Shrink(0)
+		ui.Text(agent.Status).Style(s.FontSize(widget.SizeBodyS), s.TextColor(statusInk), s.SingleLine(true), s.MinWidth(44), s.TextAlign(s.End), s.NoShrink(true))
 		// 点不了的也留出箭头的位置，状态才对得齐
-		arrow := ui.Box(c).Size(16, 16).Margin(0, -4, 0, -4).Shrink(0)
+		arrow := ui.Box().Style(s.Width(16), s.Height(16), s.Margin(0, -4, 0, -4), s.NoShrink(true))
 		if agent.ID != "" {
-			arrow.Children(func() { ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary) })
+			arrow.Children(func() {
+				ui.Icon(widget.IconForward).Style(s.Width(16), s.Height(16), s.TextColor(k.Tertiary))
+			})
 		}
 	})
 }
 
-func (a *Page) workflowRows(c *ui.Context, p *chatPane, runs []chat.WorkflowRun) {
+func (a *Page) workflowRows(p *chatPane, runs []chat.WorkflowRun) {
+	c := ui.Current()
 	if len(runs) == 0 {
 		return
 	}
-	k := widget.Of(c)
-	widget.Group(c, locales.WorkflowGroup(), "", func(l *widget.List) {
+	k := widget.Of()
+	widget.Group(locales.WorkflowGroup(), "", func(l *widget.List) {
 		for _, r := range runs {
 			summary, tone := r.Now, widget.StatusNeutral
 			switch r.Mark {
@@ -249,7 +270,7 @@ func (a *Page) workflowRows(c *ui.Context, p *chatPane, runs []chat.WorkflowRun)
 			l.Row(widget.Row{
 				Key: "workflow/" + r.ID, Title: r.Title, Summary: summary, SummaryMaxLines: 2, Arrow: true,
 				End: func() {
-					ui.Text(c, r.Mark.Text(c.Locale())).FontSize(widget.SizeBodyS).TextColor(widget.StatusTextColor(k, tone)).SingleLine().Shrink(0)
+					ui.Text(r.Mark.Text(c.Locale())).Style(s.FontSize(widget.SizeBodyS), s.TextColor(widget.StatusTextColor(k, tone)), s.SingleLine(true), s.NoShrink(true))
 				},
 				OnClick: func() { a.openWorkflow(p, r.ID) },
 			})

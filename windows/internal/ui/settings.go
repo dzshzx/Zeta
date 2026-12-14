@@ -18,9 +18,11 @@ import (
 	uiacct "github.com/dzshzx/Zeta/windows/internal/ui/accounts"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
 	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/dzshzx/Zeta/windows/internal/update"
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -65,48 +67,70 @@ func (a *App) escBack() func() {
 	return nil
 }
 
-func (a *App) settingsNav(c *ui.Context) {
-	k := widget.Of(c)
-	c.OnWindowShortcut(0, ui.KeyEscape, a.escapeSettings)
-	esc := ""
-	if a.escBack() == nil {
-		esc = "Esc"
-	}
-	ui.Column(c).Fill().Background(k.Sidebar).Children(func() {
-		ui.Row(c).Height(widget.TitleBarHeight).Padding(0, 10, 0, 10).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
-			widget.NavItem(c, widget.IconBack, locales.SettingsBackToApp(), esc, false).OnClick(a.leaveSettings).Width(0).Grow(1)
+func (a *App) settingsNav() {
+	k := widget.Of()
+	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(a.escapeSettings))
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(k.Sidebar)).Children(func() {
+		ui.Row().Style(style.Height(widget.TitleBarHeight), style.Padding(0, 10), style.Align(style.Center), style.NoShrink(true)).DragWindow().Children(func() {
+			ui.DynamicOn(viewstate.Bind(func() bool { return a.escBack() == nil }), func(root bool) {
+				hint := ""
+				if root {
+					hint = "Esc"
+				}
+				widget.NavItem(widget.IconBack, locales.SettingsBackToApp(), hint, false).Style(style.Width(0), style.Grow(1)).OnClick(viewstate.Action(a.leaveSettings))
+			})
 		})
-		ui.Scroll(c.Key("settings-nav")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(4, 10, 12, 10).Gap(2).Children(func() { a.settingsCategories(c) })
+		ui.ScrollView().Key("settings-nav").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			ui.Column().Style(style.Padding(4, 10, 12, 10), style.Gap(2)).Children(a.settingsCategories)
 		})
 	})
 }
 
-func (a *App) settingsCategories(c *ui.Context) {
-	widget.NavItem(c, widget.IconSettings, locales.SettingsGeneral(), "", a.page == pageSettings).OnClick(func() { a.open(pageSettings) })
-	navTitle(c, locales.SettingsDevices())
-	for _, x := range a.hub.Hosts() {
-		widget.NavItem(c.Key("device/"+x.ID), widget.IconServer, x.Name(), a.accountsHint(c, x), a.page == pageDevice && a.device == x.ID).
-			OnClick(func() {
-				a.device = x.ID
-				a.open(pageDevice)
-			})
+func (a *App) settingsCategories() {
+	nav := func(page string, icon *ui.SVG, title string, hint func() string) {
+		type item struct {
+			current bool
+			hint    string
+		}
+		ui.DynamicOn(viewstate.Bind(func() item {
+			v := item{current: a.page == page}
+			if hint != nil {
+				v.hint = hint()
+			}
+			return v
+		}), func(v item) {
+			widget.NavItem(icon, title, v.hint, v.current).OnClick(viewstate.Action(func() { a.open(page) }))
+		})
 	}
-	widget.NavItem(c, widget.IconAdd, locales.SettingsAddDevice(), "", a.page == pageDevices).OnClick(func() { a.open(pageDevices) })
-	navTitle(c, "")
-	widget.NavItem(c, widget.IconWrench, locales.SettingsDiagnostics(), "", a.page == pageDiag).OnClick(func() { a.open(pageDiag) })
-	hint := ""
-	if st := a.About.Updates.Status(); st.Phase == update.Available {
-		hint = locales.SettingsUpdateHint(st.Manifest.VersionName)
-	}
-	widget.NavItem(c, widget.IconInfo, locales.SettingsAbout(), hint, a.page == pageAbout).OnClick(func() { a.open(pageAbout) })
+	nav(pageSettings, widget.IconSettings, locales.SettingsGeneral(), nil)
+	navTitle(locales.SettingsDevices())
+	ui.For(viewstate.Bind(a.hub.Hosts), func(x sshlink.Host) string { return x.ID }, func(x sshlink.Host) {
+		type item struct {
+			current bool
+			hint    string
+		}
+		ui.DynamicOn(viewstate.Bind(func() item { return item{a.page == pageDevice && a.device == x.ID, a.accountsHint(x)} }), func(v item) {
+			widget.NavItem(widget.IconServer, x.Name(), v.hint, v.current).Key("device/" + x.ID).
+				OnClick(viewstate.Action(func() { a.device = x.ID; a.open(pageDevice) }))
+		})
+	})
+	nav(pageDevices, widget.IconAdd, locales.SettingsAddDevice(), nil)
+	navTitle("")
+	nav(pageDiag, widget.IconWrench, locales.SettingsDiagnostics(), nil)
+	nav(pageAbout, widget.IconInfo, locales.SettingsAbout(), func() string {
+		if st := a.About.Updates.Status(); st.Phase == update.Available {
+			return locales.SettingsUpdateHint(st.Manifest.VersionName)
+		}
+		return ""
+	})
 }
 
-func (a *App) accountsHint(c *ui.Context, x sshlink.Host) string {
-	return a.accountsHintFor(c, x, a.hub.DefaultHarness(x.ID))
+func (a *App) accountsHint(x sshlink.Host) string {
+	return a.accountsHintFor(x, a.hub.DefaultHarness(x.ID))
 }
 
-func (a *App) accountsHintFor(c *ui.Context, x sshlink.Host, tool string) string {
+func (a *App) accountsHintFor(x sshlink.Host, tool string) string {
+	c := ui.Current()
 	r := a.hub.Remote(x.ID)
 	if r == nil {
 		return chatpage.OffLabel(x)
@@ -124,19 +148,33 @@ func (a *App) accountsHintFor(c *ui.Context, x sshlink.Host, tool string) string
 	return ""
 }
 
-func navTitle(c *ui.Context, title string) {
+func navTitle(title string) {
 	if title == "" {
-		ui.Box(c).Height(10)
+		ui.Box().Style(style.Height(10))
 		return
 	}
-	widget.SectionHeading(c, title).Padding(14, 10, 4, 10)
+	widget.SectionHeading(title).Style(style.Padding(14, 10, 4, 10))
 }
 
-func (a *App) settingsPage(c *ui.Context) {
-	a.subPage(c, locales.SettingsGeneral(), "settings", nil, func() {
-		a.appearanceSection(c)
-		a.chatSection(c)
-		shortcutsSection(c)
+func (a *App) settingsPage() {
+	a.subPage(locales.SettingsGeneral(), "settings", nil, func() {
+		prefs := a.hub.Settings()
+		type appearance struct {
+			theme, zoom int
+			language    string
+			translucent bool
+		}
+		ui.DynamicOn(viewstate.Bind(func() appearance {
+			return appearance{themeOf(prefs.Dark()), a.zoom, a.Language.Chosen(), prefs.Translucent()}
+		}), func(appearance) { a.appearanceSection() })
+		type chatSettings struct {
+			autoLoad, wrap bool
+			busy           settings.BusySendMode
+		}
+		ui.DynamicOn(viewstate.Bind(func() chatSettings {
+			return chatSettings{prefs.AutoLoadRemoteImages(), prefs.WrapLines(), prefs.BusySendMode()}
+		}), func(chatSettings) { a.chatSection() })
+		shortcutsSection()
 	})
 }
 
@@ -155,38 +193,38 @@ func headline(q *acct.Quota, now time.Time) (coreapi.QuotaWindow, bool) {
 func percentText(n int) string { return strconv.Itoa(n) + "%" }
 
 // appearanceSection 是外观：主题（跟随系统、浅色、深色，存在设置里，键同手机版）、半透明、界面语言和界面缩放（zoom.go）。
-func (a *App) appearanceSection(c *ui.Context) {
+func (a *App) appearanceSection() {
 	s := a.hub.Settings()
-	widget.Group(c, locales.SettingsAppearance(), "", func(l *widget.List) {
+	widget.Group(locales.SettingsAppearance(), "", func(l *widget.List) {
 		l.Row(widget.Row{Icon: widget.IconTheme, Title: locales.SettingsTheme(), End: func() {
 			labels := make([]string, len(themeLabels))
 			for i, fn := range themeLabels {
 				labels[i] = fn()
 			}
-			widget.SelectMenu(c, "theme", locales.SettingsTheme(), labels, themeOf(s.Dark()), false, a.setTheme)
+			widget.SelectMenu("theme", locales.SettingsTheme(), labels, themeOf(s.Dark()), false, a.setTheme)
 		}})
 		// 半透明：毛玻璃（看大图的遮罩、聊天顶栏）透不透出底下的界面
-		a.switchRow(c, l, "translucent", widget.Row{Icon: widget.IconSparkle, Title: locales.SettingsTranslucent(),
-			Summary: locales.SettingsTranslucentSummary()}, s.Translucent(), s.SetTranslucent)
-		a.languageRow(c, l)
+		a.switchRow(l, "translucent", widget.Row{Icon: widget.IconSparkle, Title: locales.SettingsTranslucent(),
+			Summary: locales.SettingsTranslucentSummary()}, s.Translucent, s.SetTranslucent)
+		a.languageRow(l)
 		a.zoomRow(l)
 	})
 }
 
-func (a *App) switchRow(c *ui.Context, l *widget.List, key string, row widget.Row, on bool, set func(bool) error) {
+func (a *App) switchRow(l *widget.List, key string, row widget.Row, read func() bool, set func(bool) error) {
 	row.End = func() {
-		if widget.Switch(c.Key(key), &on).Label(row.Title).Changed() {
+		widget.SettingSwitch(read, func(on bool) {
 			if err := set(on); err != nil {
 				a.say(locales.CommonSaveFailed(), err.Error())
 			}
-		}
+		}).Key(key).Label(row.Title)
 	}
 	l.Row(row)
 }
 
 // languageRow 是界面语言：跟随系统，或文字表里有的几种（各用自己的写法，「简体中文」「English」）。选了马上换，下次启动还是它
 // （mygo 记在用户数据目录里）；手机上的语言各管各的。换了以后开着的连接把新语言报给核心（入口的 OnLocaleChanged）。
-func (a *App) languageRow(c *ui.Context, l *widget.List) {
+func (a *App) languageRow(l *widget.List) {
 	chosen := a.Language.Chosen()
 	tags := append([]string{""}, i18n.Languages()...)
 	labels := make([]string, len(tags))
@@ -202,7 +240,7 @@ func (a *App) languageRow(c *ui.Context, l *widget.List) {
 		}
 	}
 	l.Row(widget.Row{Icon: widget.IconGlobe, Title: locales.SettingsLanguage(), End: func() {
-		widget.SelectMenu(c, "language", locales.SettingsLanguage(), labels, selected, false, func(i int) {
+		widget.SelectMenu("language", locales.SettingsLanguage(), labels, selected, false, func(i int) {
 			a.Language.Choose(tags[i])
 		})
 	}})
@@ -231,17 +269,9 @@ func (a *App) setTheme(i int) {
 	a.Window.SetTheme(dark)
 }
 
-// dark 是界面用不用深色：设置里选了就照选的，跟随系统时照 system。
-func (a *App) dark(system bool) bool {
-	if dark, set := a.hub.Settings().Dark(); set {
-		return dark
-	}
-	return system
-}
-
-func (a *App) subPage(c *ui.Context, title, key string, back, fn func()) {
-	widget.Header(c, title, back)
-	widget.Body(c, key, fn)
+func (a *App) subPage(title, key string, back, fn func()) {
+	widget.Header(title, back)
+	widget.Body(key, fn)
 }
 
 func (a *App) openAccounts() {
@@ -270,15 +300,18 @@ func (a *App) openAccounts() {
 	}
 }
 
-func (a *App) accountsPage(c *ui.Context, x sshlink.Host) {
-	title := locales.SettingsAccounts()
-	switch {
-	case a.acct.Title() != "": // 在编辑中转
-		title = a.acct.Title()
-	case a.hub.HostCount() > 1:
-		title = locales.SettingsAccountsOnDevice(x.Name())
-	}
-	a.subPage(c, title, "accounts", a.accountsBack, func() { a.acct.View(c) })
+func (a *App) accountsPage(x sshlink.Host) {
+	page := a.acct
+	ui.DynamicOn(viewstate.Bind(func() string {
+		if title := page.Title(); title != "" {
+			return title
+		}
+		if a.hub.HostCount() > 1 {
+			return locales.SettingsAccountsOnDevice(x.Name())
+		}
+		return locales.SettingsAccounts()
+	}), func(title string) { widget.Header(title, viewstate.Action(a.accountsBack)) })
+	widget.Body("accounts", page.View)
 }
 
 func (a *App) accountsBack() {
@@ -287,10 +320,10 @@ func (a *App) accountsBack() {
 	}
 }
 
-func (a *App) aboutPage(c *ui.Context) {
-	a.subPage(c, locales.SettingsAbout(), "about", nil, func() {
-		a.About.View(c)
-		widget.Footnote(c, locales.SettingsUnofficial()).Padding(0, 32)
+func (a *App) aboutPage() {
+	a.subPage(locales.SettingsAbout(), "about", nil, func() {
+		a.About.View()
+		widget.Footnote(locales.SettingsUnofficial()).Style(style.Padding(0, 32))
 	})
 }
 
@@ -362,22 +395,25 @@ func defaultAbout(h *hub.Hub) *about.Page {
 // ShowUpdate 在窗口底部提示一句：自动检查查到了新版本 version（版本名），点「查看」进关于页。主线程上调用。
 func (a *App) ShowUpdate(version string) { a.updateVersion = version }
 
-func (a *App) updateBar(c *ui.Context) {
-	if a.updateVersion == "" {
+func (a *App) updateBar() {
+	ui.DynamicOn(viewstate.Bind(func() string { return a.updateVersion }), func(version string) { a.drawUpdateBar(version) })
+}
+
+func (a *App) drawUpdateBar(version string) {
+	if version == "" {
 		return
 	}
-	k := widget.Of(c)
-	bar := ui.Row(c.Key("update-bar")).Margin(0, 16, 12, 16).Padding(8, 8, 8, 20).Gap(10).AlignItems(ui.Center).Shrink(0).
-		AlignSelf(ui.Center).MaxWidth(widget.PageWidth - 32).Clip()
+	k := widget.Of()
+	bar := ui.Row().Key("update-bar").Style(style.Margin(0, 16, 12, 16), style.Padding(8, 8, 8, 20), style.Gap(10), style.Align(style.Center), style.NoShrink(true), style.AlignSelf(style.Center), style.MaxWidth(widget.PageWidth-32), style.Overflow(style.Clip))
 	widget.Shadow(widget.CardSurface(k).Paint(bar), k)
 	bar.Children(func() {
-		ui.Icon(c, widget.IconInfo).Size(16, 16).TextColor(widget.StatusColor(k, widget.StatusRunning)).Shrink(0)
-		ui.Text(c, locales.UpdateAvailableNotice(a.updateVersion)).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1).MinWidth(0)
-		widget.SmallPrimaryButton(c, locales.SettingsUpdateView(), widget.ButtonHeight(widget.ControlMD)).OnClick(func() {
+		ui.Icon(widget.IconInfo).Style(style.Width(16), style.Height(16), style.TextColor(widget.StatusColor(k, widget.StatusRunning)), style.NoShrink(true))
+		ui.Text(locales.UpdateAvailableNotice(version)).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0))
+		widget.SmallPrimaryButton(locales.SettingsUpdateView(), widget.ButtonHeight(widget.ControlMD)).OnClick(viewstate.Action(func() {
 			a.updateVersion = ""
 			a.open(pageAbout)
-		})
-		widget.FlatButtonTip(c, widget.IconClose, locales.SettingsUpdateDismiss(), widget.FlatMD, widget.FlatIconMD, 8).OnClick(func() { a.updateVersion = "" })
+		}))
+		widget.FlatButtonTip(widget.IconClose, locales.SettingsUpdateDismiss(), widget.FlatMD, widget.FlatIconMD, 8).OnClick(viewstate.Action(func() { a.updateVersion = "" }))
 	})
 }
 
@@ -396,13 +432,13 @@ func (a *App) setWrapLines(on bool) {
 	}
 }
 
-func (a *App) chatSection(c *ui.Context) {
+func (a *App) chatSection() {
 	s := a.hub.Settings()
-	widget.Group(c, locales.SettingsChat(), "", func(l *widget.List) {
-		a.switchRow(c, l, "auto-load-images", widget.Row{Icon: widget.IconImage, Title: locales.SettingsAutoLoadImages(),
-			Summary: locales.SettingsAutoLoadImagesSummary()}, s.AutoLoadRemoteImages(), s.SetAutoLoadRemoteImages)
-		a.switchRow(c, l, "wrap-lines", widget.Row{Icon: widget.IconWrapText, Title: locales.SettingsWrapLines(),
-			Summary: locales.SettingsWrapLinesSummary()}, s.WrapLines(), s.SetWrapLines)
+	widget.Group(locales.SettingsChat(), "", func(l *widget.List) {
+		a.switchRow(l, "auto-load-images", widget.Row{Icon: widget.IconImage, Title: locales.SettingsAutoLoadImages(),
+			Summary: locales.SettingsAutoLoadImagesSummary()}, s.AutoLoadRemoteImages, s.SetAutoLoadRemoteImages)
+		a.switchRow(l, "wrap-lines", widget.Row{Icon: widget.IconWrapText, Title: locales.SettingsWrapLines(),
+			Summary: locales.SettingsWrapLinesSummary()}, s.WrapLines, s.SetWrapLines)
 		l.Row(widget.Row{Icon: widget.IconBolt, Title: locales.SettingsBusySendMode(), End: func() {
 			cur := s.BusySendMode()
 			labels := make([]string, len(busySendOptions))
@@ -413,7 +449,7 @@ func (a *App) chatSection(c *ui.Context) {
 					selected = i
 				}
 			}
-			widget.SelectMenu(c, "busy-send-mode", locales.SettingsBusySendMode(), labels, selected, false, func(i int) {
+			widget.SelectMenu("busy-send-mode", locales.SettingsBusySendMode(), labels, selected, false, func(i int) {
 				if err := s.SetBusySendMode(busySendOptions[i].mode); err != nil {
 					a.say(locales.CommonSaveFailed(), err.Error())
 				}

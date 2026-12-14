@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
@@ -19,7 +20,7 @@ func TestSearchPanelActionUsesOpenChat(t *testing.T) {
 	if f.hub.Searching() || f.app.query != "查找" {
 		t.Fatalf("操作范围不应触发全文检索，输入 %q，检索 %q", f.app.query, f.hub.Query())
 	}
-	if row, ok := f.tt.AccessByRole(ui.RoleOption, locales.ChatFindInThread()); !ok || !row.Selected {
+	if row, ok := uitest.Option(f.tt, locales.ChatFindInThread()); !ok || !row.Selected {
 		t.Fatal("没有选中当前对话内的查找")
 	}
 	f.tt.Key(0, ui.KeyEnter)
@@ -66,8 +67,8 @@ func TestSearchPanelCancelsToSettings(t *testing.T) {
 	f.tt.Key(ui.Cmd, ui.KeyK)
 	f.tt.Type("登录")
 	f.tt.Frame()
-	f.tt.Press(8, 8)
-	f.tt.Release(8, 8)
+	f.tt.Press(ui.Point{X: 8, Y: 8}, 0)
+	f.tt.Release(ui.Point{X: 8, Y: 8})
 	f.tt.Frame()
 	if f.app.layout.panel != nil || f.app.page != pageSettings || f.hub.Searching() {
 		t.Fatal("取消搜索未回到设置页")
@@ -79,7 +80,7 @@ func TestSearchPanelChatsOnly(t *testing.T) {
 	f.tt.Key(ui.Cmd, ui.KeyK)
 	f.click(t, locales.SearchChats())
 	f.tt.Frame()
-	if _, ok := f.tt.AccessByRole(ui.RoleOption, locales.CommonNewChat()); ok {
+	if _, ok := uitest.Option(f.tt, locales.CommonNewChat()); ok {
 		t.Fatal("对话范围混入操作")
 	}
 	f.tt.Type(locales.CommonSettings())
@@ -98,7 +99,7 @@ func TestSearchPanelChatsOnly(t *testing.T) {
 
 func TestSearchTasksExitsNarrowSelection(t *testing.T) {
 	f := newOpsFixture(t)
-	f.tt.SetSize(496, 700)
+	f.tt.Resize(496, 700)
 	f.tt.Frame()
 	f.tt.Key(ui.Cmd, ui.KeyB)
 	f.menu(t, "看看日志", locales.SessionSelect())
@@ -119,19 +120,19 @@ func TestSearchPanelKeysBeforeNextFrame(t *testing.T) {
 	f := newChatFixture(t)
 	p := &searchPanel{cursor: "one", index: 0}
 	f.app.layout.panel = p
-	var picked, value string
+	var picked string
 	for _, name := range []string{"one", "two", "three"} {
 		p.entries = append(p.entries, searchEntry{key: name, action: searchAction{run: func() { picked = name }}})
 	}
 	// mygo 在派发按键时调用 OnTextKey，两个按键间不保证重画。
-	tt := tester.New(func(c *ui.Context) {
-		ui.TextInputBase(c, &value).AutoFocus().OnTextKey(func(k ui.TextKey) bool {
+	tt := tester.New(t, func() {
+		ui.TextInputBase(ui.NewSignal("")).OnTextKey(func(k ui.TextKey) bool {
 			for _, key := range []ui.Key{ui.KeyDown, ui.KeyDown, ui.KeyEnter} {
 				k.Key = key
 				f.app.panelKey(p, k)
 			}
 			return true
-		})
+		}).AutoFocus()
 	}, 300, 100)
 	tt.Frame()
 	tt.Key(0, ui.KeyDown)

@@ -16,6 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -58,9 +59,9 @@ func newPickerFixture(t *testing.T) *pickerFixture {
 		IdleMinutes:    10,
 	})
 	f := &pickerFixture{devices: d, hub: h, hostID: x.ID}
-	f.tt = tester.New(func(c *ui.Context) {
-		ui.Box(c).Fill()
-		f.dlg.View(c)
+	f.tt = tester.New(t, func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+		f.dlg.View()
 	}, 900, 720)
 	return f
 }
@@ -79,7 +80,7 @@ func (f *pickerFixture) open(mode hubpicker.Mode, current string) {
 			f.askSaved = append(f.askSaved, [2]string{p, why})
 		},
 	})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 }
 
 func (f *pickerFixture) typePath(t *testing.T, p string) {
@@ -269,6 +270,12 @@ func TestPathBarEnterSubmitsLoad(t *testing.T) {
 		t.Fatalf("路径栏按 Enter 应加载 /srv/entered，实得 %q", f.dlg.State().Path)
 	}
 	uitest.See(t, f.tt, "loaded-by-enter")
+	// 提交同一目录的另一种写法时，输入框也应换回规整后的路径。
+	f.typePath(t, "/srv/entered/./")
+	f.tt.Key(0, ui.KeyEnter)
+	if got := f.tt.TextInputState().Text; got != "/srv/entered" {
+		t.Fatalf("提交后路径栏显示 %q", got)
+	}
 	// 路径已加载且未修改时，再按 Enter 确认选定
 	f.tt.Key(0, ui.KeyEnter)
 	f.tt.Frame()
@@ -319,7 +326,7 @@ func TestDirPickerGeometryAlignment(t *testing.T) {
 
 	// 清空快捷入口：路径栏底边到列表首行顶边应包含 10 DIP 外间距 + 6 DIP 列表上内边距（>= 15 DIP），不能 0 DIP 粘连。
 	f.dlg.State().Shortcuts = nil
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	up, _ = f.tt.AccessByRole(ui.RoleButton, "上级目录")
 	row, ok := f.tt.AccessByRole(ui.RoleButton, "Zeta")
 	if !ok {
@@ -332,9 +339,9 @@ func TestDirPickerGeometryAlignment(t *testing.T) {
 
 func TestDirPickerCompactWindowKeepsFooterVisible(t *testing.T) {
 	f := newPickerFixture(t)
-	f.tt = tester.New(func(c *ui.Context) {
-		ui.Box(c).Fill()
-		f.dlg.View(c)
+	f.tt = tester.New(t, func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+		f.dlg.View()
 	}, 500, 460)
 	stubDirListings(f.devices, map[string]coreapi.Listing{
 		"/home/box/work": {

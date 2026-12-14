@@ -7,8 +7,10 @@ import (
 	"github.com/dzshzx/Zeta/hub/appversion"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/dzshzx/Zeta/windows/internal/update"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -22,7 +24,7 @@ type Updates interface {
 	Cancel()
 }
 
-// Page 是「关于」页，调用方嵌进设置窗口，每帧调 View：它只画一列内容，不带滚动，放进设置页的滚动区。
+// Page 是「关于」页，调用方嵌进设置窗口，挂载 View：它只画一列内容，不带滚动，放进设置页的滚动区。
 // Updates 的状态是后台 goroutine 改的，变了要重画（Updater.Changed 里调窗口的 Update）。字段在第一次 View 之前填好。
 type Page struct {
 	Version appversion.Version
@@ -31,7 +33,6 @@ type Page struct {
 
 	notes      markdown.Options
 	notesTheme markdown.Theme
-	notesCtx   *ui.Context
 	open       map[string]bool // 展开着全文的许可证
 	licenses   []License
 	loadErr    error
@@ -39,19 +40,46 @@ type Page struct {
 }
 
 // View 画整页：一组组白色圆角卡片，同手机版设置里的「关于」。
-func (p *Page) View(c *ui.Context) ui.Element {
-	return ui.Column(c).FillWidth().Children(func() {
-		p.aboutSection(c)
-		if st := p.Updates.Status(); st.Phase == update.Available {
-			p.releaseSection(c, st)
+func (p *Page) View() ui.Element {
+	return ui.Column().Style(style.Width(style.Fill)).Children(func() {
+		status := ui.NewMemo(viewstate.Bind(p.Updates.Status))
+		type check struct {
+			phase    update.Phase
+			manifest *update.Manifest
+			reason   string
+			auto     bool
 		}
-		creditsSection(c)
-		p.licenseSection(c)
+		ui.DynamicOn(viewstate.Bind(func() check {
+			st := status.Get()
+			return check{phase: st.Phase, manifest: st.Manifest, reason: st.Reason, auto: p.Updates.Enabled() && p.Prefs.AutoUpdateCheck()}
+		}), func(result check) {
+			p.aboutSection(update.Status{Phase: result.phase, Manifest: result.manifest, Reason: result.reason})
+		})
+		ui.DynamicOn(func() *update.Manifest {
+			st := status.Get()
+			if st.Phase == update.Available {
+				return st.Manifest
+			}
+			return nil
+		}, func(m *update.Manifest) {
+			if m == nil {
+				return
+			}
+			ui.DynamicOn(status.Get, func(st update.Status) {
+				if st.Phase == update.Available && st.Manifest == m {
+					p.releaseSection(st)
+				}
+			})
+			p.releaseNotes(m.Notes)
+		})
+		creditsSection()
+		p.licenseSection()
 	})
 }
 
-func (p *Page) aboutSection(c *ui.Context) {
-	widget.Group(c, "", "", func(l *widget.List) {
+func (p *Page) aboutSection(st update.Status) {
+	c := ui.Current()
+	widget.Group("", "", func(l *widget.List) {
 		version := p.Version.Name
 		if version == "" {
 			version = locales.AboutVersionUnknown()
@@ -68,18 +96,16 @@ func (p *Page) aboutSection(c *ui.Context) {
 		if !p.Updates.Enabled() {
 			return
 		}
-		st := p.Updates.Status()
 		p.checkRow(l, st)
 		on := p.Prefs.AutoUpdateCheck()
-		if l.SwitchRow("", locales.AboutAutoCheck(), "", &on, false) {
+		l.SwitchRow("", locales.AboutAutoCheck(), "", &on, false).OnChange(viewstate.Action(func() {
 			p.Prefs.SetAutoUpdateCheck(on)
-		}
+		}))
 	})
 }
 
 func (p *Page) checkRow(l *widget.List, st update.Status) {
-	c := l.Context()
-	row := widget.Row{Title: locales.AboutCheck(), End: func() { checkResult(c, st) }}
+	row := widget.Row{Title: locales.AboutCheck(), End: func() { checkResult(st) }}
 	if st.Phase == update.CheckFailed {
 		row.Summary = st.Reason
 	}
@@ -89,12 +115,14 @@ func (p *Page) checkRow(l *widget.List, st update.Status) {
 	l.Row(row)
 }
 
-func checkResult(c *ui.Context, st update.Status) {
-	k := widget.Of(c)
-	value := func(s string, color ui.Color) { ui.Text(c, s).FontSize(widget.SizeBodyM).TextColor(color).SingleLine() }
+func checkResult(st update.Status) {
+	k := widget.Of()
+	value := func(s string, color style.Color) {
+		ui.Text(s).Style(style.FontSize(widget.SizeBodyM), style.TextColor(color), style.SingleLine(true))
+	}
 	switch st.Phase {
 	case update.Checking:
-		widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)
+		widget.Spinner().Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
 		value(locales.AboutChecking(), k.Tertiary)
 	case update.UpToDate:
 		value(locales.AboutUpToDate(), k.Tertiary)
@@ -105,48 +133,47 @@ func checkResult(c *ui.Context, st update.Status) {
 	}
 }
 
-func (p *Page) releaseSection(c *ui.Context, st update.Status) {
+func (p *Page) releaseSection(st update.Status) {
 	m := st.Manifest
-	widget.Group(c, locales.AboutRelease(), locales.AboutReleaseFooter(), func(l *widget.List) {
-		row := widget.Row{Title: "Zeta " + m.VersionName, Summary: releaseSummary(st), End: func() { p.releaseButton(c, st.Step) }}
+	widget.Group(locales.AboutRelease(), locales.AboutReleaseFooter(), func(l *widget.List) {
+		row := widget.Row{Title: "Zeta " + m.VersionName, Summary: releaseSummary(st), End: func() { p.releaseButton(st.Step) }}
 		l.Row(row)
 		if st.Step == update.Downloading {
 			l.Custom(func() {
-				widget.ProgressBar(c, downloadProgress(st.Done, m.MSI.Size), ui.Color{}, locales.AboutDownloadProgress()).Grow(1)
+				widget.ProgressBar(downloadProgress(st.Done, m.MSI.Size), style.Color{}, locales.AboutDownloadProgress()).Style(style.Grow(1))
 			})
 		}
 	})
-	widget.Group(c, locales.AboutNotes(), "", func(l *widget.List) {
-		notes := m.Notes
+}
+
+func (p *Page) releaseNotes(notes string) {
+	widget.Group(locales.AboutNotes(), "", func(l *widget.List) {
 		if notes == "" {
 			notes = locales.AboutNoNotes()
 		}
-		p.notesCtx = c
-		p.notesTheme = widget.MarkdownBaseTheme(c, widget.SizeBodyL)
+		p.notesTheme = widget.MarkdownBaseTheme(widget.SizeBodyL)
 		p.notes.Theme = &p.notesTheme
-		if p.notes.LinkMenu == nil {
-			p.notes.LinkMenu = chatview.MarkdownLinkMenu(&p.notesCtx)
-		}
-		l.Custom(func() { markdown.View(c, notes, &p.notes).Grow(1).Padding(4, 0) })
+		p.notes.LinkMenu = chatview.MarkdownLinkMenu
+		l.Custom(func() { markdown.View(notes, &p.notes).Style(style.Grow(1), style.Padding(4, 0)) })
 	})
 }
 
-func (p *Page) releaseButton(c *ui.Context, step update.Step) {
+func (p *Page) releaseButton(step update.Step) {
 	switch step {
 	case update.Ready:
-		if widget.SmallPrimaryButton(c, locales.AboutUpdate()).Clicked() {
+		widget.SmallPrimaryButton(locales.AboutUpdate()).OnClick(viewstate.Action(func() {
 			p.Updates.Update()
-		}
+		}))
 	case update.Failed:
-		if widget.SmallPrimaryButton(c, locales.CommonRetry()).Clicked() {
+		widget.SmallPrimaryButton(locales.CommonRetry()).OnClick(viewstate.Action(func() {
 			p.Updates.Update()
-		}
+		}))
 	case update.Downloading:
-		if widget.SmallButton(c, locales.CommonCancel()).Clicked() {
+		widget.SmallButton(locales.CommonCancel()).OnClick(viewstate.Action(func() {
 			p.Updates.Cancel()
-		}
+		}))
 	case update.Verifying, update.Installing:
-		widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM)
+		widget.Spinner().Style(style.Width(widget.SpinnerSM), style.Height(widget.SpinnerSM))
 	}
 }
 
@@ -170,16 +197,16 @@ func releaseSummary(st update.Status) string {
 }
 
 // licenseSection 是开源许可：Zeta 自己的，再是 Windows 程序和主机上的程序带着的第三方组件，各一组，点一行展开全文。
-func (p *Page) licenseSection(c *ui.Context) {
+func (p *Page) licenseSection() {
 	if !p.loaded {
 		p.licenses, p.loadErr = licenses()
 		p.open, p.loaded = map[string]bool{}, true
 	}
-	widget.Group(c, locales.AboutLicenses(), locales.AboutLicensesFooter(),
+	widget.Group(locales.AboutLicenses(), locales.AboutLicensesFooter(),
 		func(l *widget.List) { p.license(l, "Zeta", "Zeta（Apache-2.0）", zetaLicense) })
 	if p.loadErr != nil {
-		ui.Column(c).Padding(0, 16, 16, 16).Children(func() {
-			widget.Notice(c, locales.AboutLicensesLoadFailed(p.loadErr.Error()), widget.Failure)
+		ui.Column().Style(style.Padding(0, 16, 16, 16)).Children(func() {
+			widget.Notice(locales.AboutLicensesLoadFailed(p.loadErr.Error()), widget.Failure)
 		})
 		return
 	}
@@ -187,7 +214,7 @@ func (p *Page) licenseSection(c *ui.Context) {
 		{"app", locales.AboutLicensesApp()},
 		{"host", locales.AboutLicensesHost()},
 	} {
-		widget.Group(c, group.title, "", func(l *widget.List) {
+		widget.Group(group.title, "", func(l *widget.List) {
 			for _, li := range p.licenses {
 				if li.Where == group.where {
 					p.license(l, li.Where+" "+li.Module, li.Title(), li.Text)
@@ -198,26 +225,23 @@ func (p *Page) licenseSection(c *ui.Context) {
 }
 
 func (p *Page) license(l *widget.List, key, title string, text func() string) {
-	c := l.Context()
-	k := widget.Of(c)
-	open := p.open[key]
+	k := widget.Of()
+	open := ui.NewSignal(p.open[key])
+	ui.Watch(open.Get, func(on, _ bool) { p.open[key] = on })
 	l.Custom(func() {
-		ui.Column(c.Key(key)).Grow(1).MinWidth(0).Children(func() {
-			parts := ui.CollapsibleBase(c, &open)
-			parts.Trigger.FillWidth().MinHeight(32).Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(title).
+		ui.Column().Key(key).Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			parts := ui.CollapsibleBase(open)
+			parts.Trigger.Style(style.Width(style.Fill), style.MinHeight(32), style.Gap(8), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(title).
 				Children(func() {
-					ui.Text(c, title).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-					widget.FoldChevronProgress(c, parts.Progress(), 16).Margin(0, -4, 0, -4)
+					ui.Text(title).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+					widget.FoldChevron(open.Get, 16).Style(style.Margin(0, -4, 0, -4))
 				})
-			panel := parts.Panel(func() {
-				ui.Text(c, text()).FontSize(widget.SizeBodyXS).LineHeight(1.4).TextColor(k.Secondary)
+			parts.Panel(func(panel ui.Element) {
+				panel.Style(style.Width(style.Fill), style.Padding(4, 0, 8, 0)).Selectable()
+				ui.Text(text()).Style(style.FontSize(widget.SizeBodyXS), style.LineHeight(1.4), style.TextColor(k.Secondary))
 			})
-			if panel.Valid() {
-				panel.FillWidth().Padding(4, 0, 8, 0).Selectable()
-			}
 		})
 	})
-	p.open[key] = open
 }
 
 // downloadProgress 把已下载字节数换算成 0 到 1 的进度；总大小未知（<=0）时返回 0，避免除零。
@@ -246,8 +270,9 @@ func formatBytes(n int64) string {
 	return fmt.Sprintf("%.1f %s", value, suffix)
 }
 
-func creditsSection(c *ui.Context) {
-	widget.Group(c, locales.AboutCredits(), "", func(l *widget.List) {
+func creditsSection() {
+	c := ui.Current()
+	widget.Group(locales.AboutCredits(), "", func(l *widget.List) {
 		for _, cr := range credits {
 			l.Row(widget.Row{Key: cr.url, Title: cr.name(), Summary: cr.summary(), Arrow: true, OnClick: func() { c.OpenURL(cr.url) }})
 		}

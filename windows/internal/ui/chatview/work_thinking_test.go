@@ -20,7 +20,7 @@ func TestCollapsedSingleStepThinkingPreview(t *testing.T) {
 			Text:     "",
 		}},
 	}})
-	tt := newTester(ch, 800, 600, false)
+	tt := newTester(t, ch, 800, 600, false)
 	tt.Frame()
 	if !tt.HasText(locales.ChatThinking()) {
 		t.Fatalf("空思考正文应回退显示「%s」，实际：%q", locales.ChatThinking(), tt.Texts())
@@ -112,7 +112,7 @@ func TestCollapsedMultiStepWorkCardThinkingPreviewAndRevert(t *testing.T) {
 			{Kind: items.Thinking, ID: "th2", Thinking: true, Text: "Exploration reports confirm the layout. Evaluating the immediate interruption path."},
 		},
 	}})
-	tt := newTester(ch, 800, 600, false)
+	tt := newTester(t, ch, 800, 600, false)
 	tt.Frame()
 	if !tt.HasText("Evaluating the immediate interruption path.") || tt.HasText(locales.ChatThinking()) {
 		t.Fatalf("折叠多步工作组思考中未显示动态单行预览：%q", tt.Texts())

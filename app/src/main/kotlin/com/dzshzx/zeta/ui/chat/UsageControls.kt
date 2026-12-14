@@ -91,9 +91,15 @@ fun EffortChip(
     val mode = modes.firstOrNull { it.first == effort }
     val level = allowed.indexOfFirst { it == effort } + 1
     val faster = speed.fasterLabel
+    val bolts =
+        when {
+            speed.active == ComposerSpeed.ULTRAFAST -> 2
+            ultracode == true || faster != null -> 1
+            else -> 0
+        }
     val icon =
-        mode?.let { modeIcon(it.first) }
-            ?: effortGauge(level, levels.size, ultracode == true || faster != null)
+        mode?.takeUnless { bolts == 2 }?.let { modeIcon(it.first) }
+            ?: effortGauge(level, levels.size, bolts)
     val name = mode?.second ?: effortLabel(effort)
     BarMenuButton(
         description =
@@ -187,12 +193,12 @@ private const val ULTRACODE = "Ultracode"
 
 private val EffortGaugeCache = ConcurrentHashMap<Long, ImageVector>()
 
-/** 思考强度的刻度表（按格数、档位与 Ultracode 缓存）：[steps] 格刻度，亮 [level] 格（0 是不知道档位），[ultracode] 时压在闪电上。 */
-fun effortGauge(level: Int, steps: Int, ultracode: Boolean = false): ImageVector {
+/** 思考强度的刻度表：按格数、亮起的档位和闪电数量缓存。 */
+fun effortGauge(level: Int, steps: Int, bolts: Int = 0): ImageVector {
     val count = steps.coerceAtLeast(1)
     val clamped = level.coerceIn(0, count)
-    val key = (count.toLong() shl 32) or (clamped.toLong() shl 1) or (if (ultracode) 1L else 0L)
-    return EffortGaugeCache.computeIfAbsent(key) { ZetaIcons.gauge(clamped, count, ultracode) }
+    val key = (count.toLong() shl 33) or (clamped.toLong() shl 2) or bolts.toLong()
+    return EffortGaugeCache.computeIfAbsent(key) { ZetaIcons.gauge(clamped, count, bolts) }
 }
 
 @Composable

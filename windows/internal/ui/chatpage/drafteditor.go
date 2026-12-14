@@ -4,7 +4,9 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 )
@@ -12,6 +14,7 @@ import (
 // 输入法、选区和撤销历史由原生编辑器管理。只有文字或格式变动时才生成发送和存盘所用的 Markdown。
 type draftEditor struct {
 	doc             richtext.Document
+	field           ui.Element
 	version         uint64
 	source, visible string
 	expand          string
@@ -44,66 +47,109 @@ func (a *Page) sendDraft(p *chatPane) {
 	})
 }
 
-func (a *Page) draftField(c *ui.Context, p *chatPane, hint string, ready bool, line float32) ui.Element {
+func (a *Page) draftField(p *chatPane, ready func() bool, line float32) (ui.Element, func() float32) {
+	c := ui.Current()
 	d := &p.input.doc
-	svc := c.Services()
+	svc := c.Clipboard()
 	opt := richtext.EditorOptions{
-		Label: locales.ComposerMessage(), Placeholder: hint, ReadOnly: !ready,
-		Theme: draftTheme(widget.Of(c)), Font: ui.Font{Size: composerFontSize, LineHeight: composerLeading},
-		Spans: draftSpans,
+		Label: locales.ComposerMessage(),
+		Theme: draftTheme(widget.Of()), FontSize: composerFontSize, LineHeight: composerLeading, Spans: draftSpans,
 		Menu: func(m *ui.Menu) {
 			m.EditItems()
-			if !ready {
+			if !ready() {
 				return
 			}
 			m.Separator()
-			if m.Item(locales.ComposerPastePlain()).Shortcut(ui.Cmd|ui.Shift, ui.KeyV).Chosen() {
-				a.draftCommand(p, svc, "pasteAndMatchStyle")
-			}
-			if start, end := selected(d); start < end && m.Item(locales.ComposerCopyMarkdown()).Chosen() {
-				svc.WriteClipboard(promptText(draftSelection(d.Text(), start, end)))
+			m.Item(locales.ComposerPastePlain()).Shortcut(ui.Cmd|ui.Shift, ui.KeyV).OnClick(viewstate.Action(func() { a.draftCommand(p, svc, "pasteAndMatchStyle") }))
+			if start, end := selected(d); start < end {
+				m.Item(locales.ComposerCopyMarkdown()).OnClick(func() { svc.SetText(promptText(draftSelection(d.Text(), start, end))) })
 			}
 		},
-		OnKey:     func(key ui.Key, mods ui.Modifiers) bool { return ready && a.handleDraftKey(p, svc, key, mods) },
-		OnCommand: func(name string) bool { return ready && a.draftCommand(p, svc, name) },
-		OnLink: func(link string) {
-			if strings.HasPrefix(link, pasteLinkPrefix) {
-				p.input.expand = link
-			} else if webAddress(link) {
-				a.enqueueOpenURL(link)
+		OnChange: func() {
+			if p.input.typedTick {
+				p.input.typedTick = false
+				typedFence(d)
 			}
-		},
-	}
-	_, winH := c.Size()
-	lines := composerMaxLines(winH, line)
-	var in ui.Element
-	// 用外层留白隔开正文和工具栏，避免滚动时露出下一行，保持代码块左右边距一致。
-	col := ui.Column(c.Key("draft")).Grow(1).MinWidth(0).Padding(5, draftPadding)
-	if p.editorExpanded {
-		col.AlignSelf(ui.Stretch).MinHeight(0)
-	}
-	col.Children(func() {
-		in = richtext.EditorBase(c, d, opt).FillWidth().FocusRing(false).Disabled(!ready)
-		in.ObserveInput(p.input.observeInput)
-		tick := p.input.typedTick
-		p.input.typedTick = false
-		if tick && in.Changed() && typedFence(d) {
 			p.syncDraft()
-			c.Invalidate()
-		}
-		if p.editorExpanded {
-			in.Grow(1).MinHeight(0)
-			return
-		}
-		h, ok := d.ContentHeight()
-		if !ok && d.Text().Len() > 0 {
-			c.Invalidate()
-		}
-		// 首次粘贴多行时，尚未排版的段落只有估算高度。至少给每一段留出一行。
-		minLines := max(composerMinLines, d.Text().ParagraphCount())
-		in.Height(min(max(h, float32(minLines)*line), float32(lines)*line))
+			viewstate.Refresh()
+		},
+		OnKey: func(key ui.Key, mods ui.Modifiers) bool {
+			if !ready() || !a.handleDraftKey(p, svc, key, mods) {
+				return false
+			}
+			p.syncDraft()
+			viewstate.Refresh()
+			return true
+		},
+		OnCommand: func(name string) bool {
+			if !ready() || !a.draftCommand(p, svc, name) {
+				return false
+			}
+			p.syncDraft()
+			viewstate.Refresh()
+			return true
+		},
+		OnLink: viewLink(a, p),
+	}
+	expanded := viewstate.Bind(func() bool { return p.editorExpanded })
+	col := ui.Column().Key("draft").Style(style.Grow(1), style.MinWidth(0), style.Padding(5, draftPadding),
+		style.When(expanded, style.AlignSelf(style.Stretch), style.MinHeight(0)))
+	var in ui.Element
+	natural := ui.NewSignal(float32(composerMinLines) * line)
+	col.Children(func() {
+		// EditorOptions 的占位字在挂载时读取。工具和忙碌状态可能稍后才返回，提示跟随它们更新，编辑器始终保留原选区和撤销历史。
+		composing := ui.NewSignal(false)
+		hint := viewstate.Bind(func() string {
+			if d.Text().Len() != 0 || composing.Get() {
+				return ""
+			}
+			return composerHint(a.harness(p).Names.Short, p.state.Busy)
+		})
+		in = richtext.EditorBase(d, opt).FocusRing(false).Disabled(viewstate.Bind(func() bool { return !ready() })).Description(hint).ObserveInput(func(ev ui.InputEvent) {
+			switch ev.Kind {
+			case ui.InputCompose:
+				composing.Set(ev.Text != "")
+			case ui.InputText:
+				composing.Set(false)
+			}
+			p.input.observeInput(ev)
+		})
+		ui.Text(hint).Style(style.Position(style.Absolute), style.Top(5), style.Left(draftPadding), style.Right(draftPadding), style.FontSize(composerFontSize), style.LineHeight(composerLeading), style.TextColor(widget.Of().Tertiary), style.MaxLines(composerMinLines), style.Ellipsis("…")).AccessHidden(true).PassThrough(true)
+		p.input.field = in
+		size := in.Size()
+		overflow := ui.NewScrollState()
+		in.TrackScroll(overflow)
+		ui.Effect(func() {
+			d.Version()
+			size.Get()
+			overflow.MaxY()
+			if h, ok := d.ContentHeight(); ok {
+				natural.Set(h)
+			}
+		})
+		in.Style(style.Width(style.Fill), style.MinHeight(0), style.Dynamic(func() style.Attr {
+			if expanded() {
+				return style.Of(style.Grow(1), style.Height(0))
+			}
+			lines := composerMaxLines(c.Size().Get().Height, line)
+			minLines := max(composerMinLines, d.Text().ParagraphCount())
+			h := min(max(natural.Get(), float32(minLines)*line), float32(lines)*line)
+			return style.Of(style.Grow(0), style.Height(h))
+		}))
 	})
-	return in
+	return in, natural.Get
+}
+
+func viewLink(a *Page, p *chatPane) func(string) {
+	return func(link string) {
+		if strings.HasPrefix(link, pasteLinkPrefix) {
+			p.input.expand = link
+			p.syncDraft()
+		} else if webAddress(link) {
+			a.enqueueOpenURL(link)
+		}
+		viewstate.Refresh()
+	}
 }
 
 // 只有键入反引号才识别围栏。撤销和重做也会让编辑器报告文字变化。
@@ -117,7 +163,7 @@ func (in *draftEditor) observeInput(ev ui.InputEvent) {
 	}
 }
 
-func (a *Page) handleDraftKey(p *chatPane, svc ui.Services, key ui.Key, mods ui.Modifiers) bool {
+func (a *Page) handleDraftKey(p *chatPane, svc ui.Clipboard, key ui.Key, mods ui.Modifiers) bool {
 	switch mods {
 	case 0:
 		if a.slashKey(p, key) {
@@ -136,6 +182,15 @@ func (a *Page) handleDraftKey(p *chatPane, svc ui.Services, key ui.Key, mods ui.
 		}
 	case ui.Cmd:
 		switch key {
+		case ui.KeyK:
+			a.shell.Search()
+			return true
+		case ui.KeyB:
+			a.shell.ToggleSidebar()
+			return true
+		case ui.KeyU:
+			a.pickAttachments(false, false)
+			return true
 		case ui.KeyA:
 			return selectDraftCode(&p.input.doc)
 		case ui.KeyEnter:
@@ -190,9 +245,8 @@ func draftSpans(_ int, _ richtext.ParagraphStyle, spans []ui.Span) []ui.Span {
 		if s.ObjectHeight > 0 {
 			s.ObjectDescent = 5
 		}
-		if s.Font == widget.Mono && s.Radius > 0 {
-			s.PaddingX = 4
-			s.PaddingY = 1
+		if look := style.Resolve(s.Style); look.Font() == widget.Mono && look.Background().IsSet() {
+			s.Style = style.Of(s.Style, style.Padding(1, 4))
 		}
 	}
 	return spans

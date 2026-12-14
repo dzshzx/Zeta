@@ -1,8 +1,7 @@
 package widget
 
 import (
-	"sync/atomic"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 )
@@ -15,15 +14,23 @@ type Frost struct {
 	// Blur 是模糊程度，DIP（高斯的标准差）。
 	Blur float32
 	// Tint 是叠在模糊的背景上的颜色，A 是叠多少。
-	Tint ui.Color
+	Tint s.Color
 }
 
-var translucent atomic.Bool
+var translucent = ui.NewSignal(true)
 
-func init() { translucent.Store(true) }
+// SetTranslucent 在界面线程上切换毛玻璃的半透明效果。
+func SetTranslucent(on bool) { translucent.Set(on) }
 
-// SetTranslucent 设毛玻璃透不透出底下的界面。
-func SetTranslucent(on bool) { translucent.Store(on) }
+func watchTranslucent(el ui.Element) {
+	ui.Watch(translucent.Get, func(_, _ bool) { el.Repaint() })
+}
+
+// AttachMaterial 让已显示的毛玻璃在切换半透明时重画。
+func (f Frost) AttachMaterial(el ui.Element) ui.Material {
+	watchTranslucent(el)
+	return f
+}
 
 // frostShader 读元素下面已经画好的内容（mygo 按 Options.BackdropBlur 先模糊），叠上 Tint。
 // 窗口的背景本来就不透明，结果按不透明画。
@@ -41,7 +48,7 @@ var frostTint = frostShader.Uniform("Tint")
 
 // PaintMaterial 画这块毛玻璃，四角按 radii 的第一个圆角（Zeta 的平滑圆角由 Surface 按轮廓裁）。
 func (f Frost) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
-	if !translucent.Load() {
+	if !translucent.Peek() {
 		t := f.Tint
 		t.A = 255
 		p.FillRadii(box, radii, t)

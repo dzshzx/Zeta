@@ -223,7 +223,7 @@ func TestCrewDockWhenRailDoesNotFit(t *testing.T) {
 		t.Fatal("放得下右侧栏时没有固定条")
 	}
 
-	f.tt.SetSize(900, 860)
+	f.tt.Resize(900, 860)
 	f.see(t, "审查", "3/6")
 	f.notSee(t, "查看每个子代理", "打开消息板与分工", "修改", "3:46", "bg-power")
 	f.clickRole(t, ui.RoleButton, "按清单清理四个仓并审查返修")
@@ -242,7 +242,7 @@ func TestCrewDockWhenRailDoesNotFit(t *testing.T) {
 	f.clickRole(t, ui.RoleButton, "2 个工作流正在运行")
 	f.see(t, "按清单清理四个仓并审查返修", "核对三份手册")
 
-	f.tt.SetSize(1280, 860)
+	f.tt.Resize(1280, 860)
 	f.notSee(t, "2 个工作流正在运行")
 }
 
@@ -272,7 +272,7 @@ func TestSwarmBoardLayoutAndOrder(t *testing.T) {
 		t.Error("协调者就是主对话，点不开（只有消息板的筛选按钮）")
 	}
 
-	f.tt.SetSize(900, 860)
+	f.tt.Resize(900, 860)
 	f.see(t, "总览", "消息板", "21", "已交办 5 个成员")
 	f.notSee(t, "#21 · 10:20")
 	f.click(t, "消息板")
@@ -302,7 +302,7 @@ func TestSwarmNewMessageKeepsPlace(t *testing.T) {
 	f.see(t, "第 31 条进展")
 	top, _ := f.tt.Find("第 31 条进展")
 
-	f.tt.Scroll(900, 500, 0, 600)
+	f.tt.Scroll(ui.Point{X: 900, Y: 500}, 0, 600)
 	f.tt.Frame()
 	f.notSee(t, "第 31 条进展")
 	before, ok := f.tt.Find("第 20 条进展")

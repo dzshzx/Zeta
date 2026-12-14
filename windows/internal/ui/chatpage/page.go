@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
@@ -37,6 +38,9 @@ type Shell interface {
 	Window() Window
 	// SidebarHidden 报告侧栏收起了没有（收起时左上角浮着展开侧栏、新对话两个按钮）。
 	SidebarHidden() bool
+	// ToggleSidebar、Search 也用于编辑器优先接收到的窗口快捷键。
+	ToggleSidebar()
+	Search()
 	// SidebarWidth 报告侧栏当前展开时的目标宽度（DIP）。
 	SidebarWidth() float32
 	// ShowTasks 让主区域换成后台任务面板（true）或回到聊天（false）；TasksShown 报告它这一帧在不在显示。
@@ -68,10 +72,11 @@ type Page struct {
 	now   func() time.Time
 	shell Shell
 
-	pane           *chatPane // 聊天窗格，跟着中枢的对话
-	questionDrafts map[sessionKey]promptForm
-	reading        map[sessionKey]chatview.ReadingPosition
-	drafts         *comp.DraftBook // 各对话没发的输入（drafts.go），只在主线程访问
+	pane            *chatPane // 聊天窗格，跟着中枢的对话
+	questionDrafts  map[sessionKey]promptForm
+	reading         map[sessionKey]chatview.ReadingPosition
+	cancelDraftSave func()
+	drafts          *comp.DraftBook // 各对话没发的输入（drafts.go），只在主线程访问
 
 	path    pathAttach // 「输入路径」的对话框
 	prompts promptsUI  // 常用指令的对话框
@@ -80,7 +85,7 @@ type Page struct {
 	// images 是聊天里、看大图里的图碰本机的几样（imagefiles.go），交给各个聊天列表；碰系统也经 sys。
 	images *imageFiles
 	// imageStore 与 toolDetailStore 为跨对话切换复用的字节预算 LRU 不可变缓存（窗口生命周期内有效）。
-	imageJobs       chatview.ImageJobs
+
 	imageStore      *chatview.ImageStore
 	toolDetailStore *chatview.ToolDetailStore
 	// viewer 是开着的看大图（盖住整个窗口），没开时为 nil。
@@ -128,20 +133,36 @@ func (a *Page) openImages(from *chatview.Chat, list []items.Image, index int) {
 	a.viewer = chatview.NewViewer(from, list, index)
 }
 
-// ViewImages 画开着的看大图（盖住整个窗口），关上了丢掉；返回画完以后它还开着。
-func (a *Page) ViewImages(c *ui.Context) bool {
-	a.imageJobs.Apply(c)
-	if a.viewer != nil && !a.viewer.View(c) {
-		a.viewer.Close()
-		a.viewer = nil
-	}
-	return a.viewer != nil
+// ViewImages 按看图页的身份挂载，后台推送到达时保住手势和缩放动画。
+func (a *Page) ViewImages(onChange func(bool)) {
+	visible := false
+	ui.DynamicOn(viewstate.Bind(func() *chatview.Viewer {
+		if a.viewer.Open() {
+			return a.viewer
+		}
+		return nil
+	}), func(v *chatview.Viewer) {
+		if v != nil {
+			v.View()
+		} else if a.viewer != nil {
+			a.viewer.Close()
+			a.viewer = nil
+		}
+		if on := v != nil; on != visible {
+			visible = on
+			onChange(on)
+		}
+	})
 }
 
 // Close 退出窗口或销毁聊天页时清理活动的预览子页、看大图与本地环回预览服务器。
 func (a *Page) Close() {
 	if a == nil {
 		return
+	}
+	if a.cancelDraftSave != nil {
+		a.cancelDraftSave()
+		a.cancelDraftSave = nil
 	}
 	if a.pane != nil {
 		a.leavePane(a.pane)
@@ -181,34 +202,30 @@ func (a *Page) State() (*chat.State, *hub.Chat) {
 	return &a.pane.state, a.pane.src
 }
 
-// inputCaret 在单栏切到搜索时保留光标和选区。切换对话后沿用各自的状态。
-type inputCaret struct {
-	start, end      int
-	focused, resume bool
-}
-
-func (pos *inputCaret) track(in ui.Element) {
-	if pos.resume {
-		in.Focus().SetTextSelection(pos.start, pos.end)
-		pos.resume = false
-	}
-	pos.focused = in.Focused()
-	if pos.focused {
-		pos.start, pos.end = in.TextSelection()
-	}
-}
-
-func (pos *inputCaret) restore() { pos.resume = true }
-
-// InputReturn 在打开侧栏搜索前记住正在编辑的输入框。取消搜索时调用返回值。
+// InputReturn 记住搜索前聚焦的输入框。富文本的选区随文档保留。
 func (a *Page) InputReturn() func() {
-	if p := a.pane; p != nil {
-		if p.find.caret.focused {
-			return p.find.caret.restore
+	p := a.pane
+	if p == nil {
+		return nil
+	}
+	if f := p.find.field; f != nil && f.Valid() && f.Focused() {
+		start, end := f.TextSelection()
+		return func() {
+			if p.find.open && p.find.field != nil {
+				p.find.field.Focus()
+				p.find.field.SetTextSelection(start, end)
+			}
 		}
-		if p.caret.focused {
-			return p.caret.restore
-		}
+	}
+	if p.input.field.Valid() && p.input.field.Focused() {
+		return p.focusInput
 	}
 	return nil
+}
+func (p *chatPane) focusInput() {
+	if p.input.field.Valid() {
+		p.input.field.Focus()
+	} else {
+		p.focusDraft = true
+	}
 }

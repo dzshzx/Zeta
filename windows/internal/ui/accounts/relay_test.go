@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/egoist/mygo/ui"
 )
 
 const testKey = "sk-test-relay-0000000000000001"
@@ -56,7 +58,7 @@ func relayFixture() *fixture {
 
 func TestRelayGroup(t *testing.T) {
 	f := relayFixture()
-	tt := tester.New(f.page.View, 640, 1400)
+	tt := f.window(t, 640, 1400)
 	f.until(t, tt, "读完", f.loaded)
 	hasAll(t, tt, "中转", "cpa", "https://relay.example.com/cpa2 · 默认模型 gpt-5", "编辑", "添加中转")
 }
@@ -64,7 +66,7 @@ func TestRelayGroup(t *testing.T) {
 // 点一行先问，确认了才换；换好后中转那一行写「当前」，没有订阅额度一组，也不再问 Claude Code。
 func TestRelaySwitch(t *testing.T) {
 	f := relayFixture()
-	tt := tester.New(f.page.View, 640, 1400)
+	tt := f.window(t, 640, 1400)
 	f.until(t, tt, "读完", f.loaded)
 	asked := f.src.asked.Load()
 	click(t, tt, "cpa")
@@ -78,14 +80,14 @@ func TestRelaySwitch(t *testing.T) {
 		t.Fatalf("没换：%q", f.host.calls)
 	}
 	hasAll(t, tt, "cpa", "当前")
-	if shows(tt, "订阅额度") || shows(tt, "86%") || shows(tt, "刷新") || f.src.asked.Load() != asked {
+	if shows(tt, "订阅额度") || shows(tt, "已用 86%") || shows(tt, "刷新") || f.src.asked.Load() != asked {
 		t.Fatalf("在用中转还显示额度或问了 Claude Code：%q，问 %d 次", tt.Texts(), f.src.asked.Load())
 	}
 }
 
 func TestRelayEditOpens(t *testing.T) {
 	f := relayFixture()
-	tt := tester.New(f.page.View, 640, 1400)
+	tt := f.window(t, 640, 1400)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "编辑")
 	if f.page.edit == nil || f.page.askSwitchRelay {
@@ -102,7 +104,7 @@ func TestRelayEditOpens(t *testing.T) {
 
 func TestRelayAdd(t *testing.T) {
 	f := relayFixture()
-	tt := tester.New(f.page.View, 640, 1600)
+	tt := f.window(t, 640, 1600)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "添加中转")
 	d := f.page.edit
@@ -110,8 +112,21 @@ func TestRelayAdd(t *testing.T) {
 		t.Fatalf("没打开添加：%+v", d)
 	}
 	hasAll(t, tt, "填写地址和密钥后即可获取模型列表")
-	d.Name, d.BaseURL, d.Key = "new", "https://n.example.com", testKey
-	tt.Frame()
+	uitest.ClickRole(t, tt, ui.RoleTextField, "名称")
+	tt.Type("ne")
+	// 模拟设备回包。编辑中的字段保持焦点和插入位置。
+	tester.Refresh(tt)
+	if !tt.Focused("名称") {
+		t.Fatal("设备更新后中转名称输入框失去焦点")
+	}
+	tt.Type("w")
+	uitest.ClickRole(t, tt, ui.RoleTextField, "地址")
+	tt.Type("https://n.example.com")
+	uitest.ClickRole(t, tt, ui.RoleTextField, "密钥")
+	tt.Type(testKey)
+	if d.Name != "new" || d.BaseURL != "https://n.example.com" || d.Key != testKey {
+		t.Fatal("中转编辑字段没有写回草稿")
+	}
 	if shows(tt, testKey) {
 		t.Fatal("密钥该遮着")
 	}
@@ -143,7 +158,7 @@ func TestRelayAdd(t *testing.T) {
 
 func TestRelayRemove(t *testing.T) {
 	f := relayFixture()
-	tt := tester.New(f.page.View, 640, 1400)
+	tt := f.window(t, 640, 1400)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "编辑")
 	click(t, tt, "删除")
@@ -161,7 +176,7 @@ func TestRelayRemove(t *testing.T) {
 
 	f = relayFixture()
 	f.host.current, f.host.relay = "", "cpa"
-	tt = tester.New(f.page.View, 640, 1400)
+	tt = f.window(t, 640, 1400)
 	f.until(t, tt, "读完", func() bool { _, ok := f.page.Accounts.State(); return ok && !f.page.Quota.Refreshing() })
 	click(t, tt, "编辑")
 	hasAll(t, tt, "当前正在使用该中转：修改仅对新启动的对话进程生效。如需删除，请先切换至其他账号或中转。")
@@ -174,12 +189,12 @@ func TestRelayRemove(t *testing.T) {
 func TestRelayKeyReadOnly(t *testing.T) {
 	f := relayFixture()
 	f.host.relays[0].KeyEditable = false
-	tt := tester.New(f.page.View, 640, 1400)
+	tt := f.window(t, 640, 1400)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "编辑")
 	hasAll(t, tt, "该密钥并非从密钥文件读取，Zeta 无法修改，请在其配置文件中更改")
 	f.page.edit.Key = testKey
-	tt.Frame()
+	tester.Refresh(tt)
 	click(t, tt, "保存")
 	f.until(t, tt, "保存", func() bool { return f.page.edit == nil && f.page.Accounts.Working() == "" })
 	if p := f.host.lastParams(); p["key"] != "" || p["create"] != false || p["name"] != "cpa" {

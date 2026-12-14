@@ -155,8 +155,7 @@ var gauges struct {
 }
 
 type gaugeKey struct {
-	level, steps int
-	ultracode    bool
+	level, steps, bolts int
 }
 
 // 表盘与输入栏上下文圆环的尺寸（同 ZetaIcons）：roundOuter 是连线宽的外径，iconStroke 是默认线宽，都在 24 的画布里。
@@ -167,17 +166,17 @@ const (
 
 // Gauge 是思考强度的表盘（照搬 ZetaIcons.gauge）：240° 的仪表弧上 steps 格刻度，从左下（150°）经正上方到右下（30°），
 // 亮 level 格，指针指着最后亮的那格；level 为 0 是不知道档位，刻度全暗、指针朝上。圆心在画布正中，和外面的圆钮同心，
-// 连线宽的外径和上下文圆环一样大。ultracode 时表盘压在一道描边大闪电上，闪电只从表盘下方开口露出下半截。
-func Gauge(level, steps int, ultracode bool) *ui.SVG {
+// 连线宽的外径和上下文圆环一样大。bolts 为 1 时在表盘下方露出单闪电，为 2 时在开口内画两道错开的实心闪电。
+func Gauge(level, steps, bolts int) *ui.SVG {
 	steps = max(steps, 1)
 	level = max(0, min(level, steps))
-	key := gaugeKey{level, steps, ultracode}
+	key := gaugeKey{level, steps, bolts}
 	gauges.Lock()
 	defer gauges.Unlock()
 	if g, ok := gauges.m[key]; ok {
 		return g
 	}
-	g := ui.MustParseSVG([]byte(gaugeSVG(level, steps, ultracode)))
+	g := ui.MustParseSVG([]byte(gaugeSVG(level, steps, bolts)))
 	if gauges.m == nil {
 		gauges.m = map[gaugeKey]*ui.SVG{}
 	}
@@ -185,12 +184,12 @@ func Gauge(level, steps int, ultracode bool) *ui.SVG {
 	return g
 }
 
-// gaugeSVG 是 Gauge 的 SVG 原文（level 已在 0 到 steps 之间）。
 // ultracodeUnderGauge 是表盘下面那道大闪电露出来的下半截（同手机版 ZetaIcons 的 ULTRACODE_UNDER_GAUGE）：
 // 左上斜边、左折角、下尖、右斜边，上端截在表盘下方开口的上沿（y 14.4），和指针的轴心隔开。线宽 1.5，比刻度细一点。
 const ultracodeUnderGauge = `<path d="M7.71 14.4L6.6 16.3L11.4 16.3L9.8 21.9L15.01 14.4" stroke-width="1.5"/>`
+const ultrafastUnderGauge = `<path d="M10.75 15.1 6.6 19.1H9.28L8.55 22 12.7 17.87H10.04ZM15.95 14.45 12.95 17.35H14.6L13.93 20.6 17.95 16.73H15.51Z" fill="currentColor" stroke="none"/>`
 
-func gaugeSVG(level, steps int, ultracode bool) string {
+func gaugeSVG(level, steps, bolts int) string {
 	const cx, cy, r = 12.0, 12.0, (roundOuter - iconStroke) / 2
 	const span, first = 240.0, 150.0
 	polar := func(radius, deg float64) (float64, float64) {
@@ -201,8 +200,11 @@ func gaugeSVG(level, steps int, ultracode bool) string {
 	gap := max(6.0*5/float64(steps), 6.8)
 	var b strings.Builder
 	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="%g" stroke-linecap="round" stroke-linejoin="round">`, iconStroke)
-	if ultracode {
+	switch bolts {
+	case 1:
 		b.WriteString(ultracodeUnderGauge)
+	case 2:
+		b.WriteString(ultrafastUnderGauge)
 	}
 	for i := range steps {
 		start, end := first+float64(i)*step+gap, first+float64(i+1)*step-gap

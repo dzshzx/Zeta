@@ -253,7 +253,7 @@ func TestPastingAnImageOrDroppingFiles(t *testing.T) {
 		t.Errorf("粘贴文字照常贴进输入框：%q", f.app.pane.draft)
 	}
 	local := localFiles(t)
-	if !f.tt.DropFiles(800, 400, local["需求说明.pdf"], local["海边.png"]) {
+	if !f.tt.DropFiles(ui.Point{X: 800, Y: 400}, local["需求说明.pdf"], local["海边.png"]) {
 		t.Fatal("聊天页不收拖进来的文件")
 	}
 	f.tt.Frame()
@@ -274,19 +274,19 @@ func TestEnteringAPathOnTheDevice(t *testing.T) {
 		"/nope":    "路径不存在：/nope",
 	} {
 		f.app.path.input = input
-		f.tt.Frame()
+		tester.Refresh(f.tt)
 		f.see(t, want, "不可用")
 		if a, _ := f.tt.AccessByRole(ui.RoleButton, "引用"); !a.Disabled {
 			t.Errorf("%q 也能引用", input)
 		}
 	}
 	f.app.path.input = "~/notes/"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "文件夹")
 	f.click(t, "引用")
 	f.attach(t, "输入路径")
 	f.app.path.input = "/srv/a.md"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "文件")
 	f.click(t, "引用")
 	if got := f.app.pane.att.Entries(); strings.Join(got, "|") != "@/home/box/notes/|@/srv/a.md" {
@@ -335,12 +335,12 @@ func TestPathDialogDebounceSkipsStaleRemoteCheck(t *testing.T) {
 
 	f.attach(t, "输入路径")
 	f.app.path.input = "/srv/old.md"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	<-firstEntered
 
 	// 第一次防抖尚未跑完时输入新路径，第二次取消第一次并完成校验
 	f.app.path.input = "/srv/new.md"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	apply := <-postCh
 	apply()
 
@@ -409,7 +409,7 @@ func TestFileChipsKeepVersionsAndFocus(t *testing.T) {
 	one := &comp.QueuedFile{ID: 11, Name: "季度预算与各项费用核对记录-内部评审-20260514.xlsx", Size: 52000000, Sent: 13000000}
 	two := &comp.QueuedFile{ID: 12, Name: "季度预算与各项费用核对记录-内部评审-20260515.xlsx", Failed: "连接中断"}
 	f.app.pane.att.Files = []*comp.QueuedFile{one, two}
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, fileText(one).label, fileText(two).label, "正在上传 25% · 52 MB", "上传失败")
 	var removed []string
 	for _, row := range f.tt.AccessAll() {
@@ -442,9 +442,9 @@ func TestFileChipsKeepVersionsAndFocus(t *testing.T) {
 func TestDraftFileNameKeepsSuffix(t *testing.T) {
 	render := func(version string) []byte {
 		name := "regional-sales-division-monthly-summary-candidate-" + version + ".xlsx"
-		tt := tester.New(func(c *ui.Context) {
-			c.SetTheme(widget.Theme(false))
-			attachedFile(c, &comp.QueuedFile{Name: name, Entry: "/tmp/" + name}, func() {})
+		tt := tester.New(t, func() {
+			ui.Current().SetTheme(widget.Theme(false))
+			attachedFile(&comp.QueuedFile{Name: name, Entry: "/tmp/" + name}, func() {})
 		}, 260, 64)
 		tt.Frame()
 		return tt.Image().Pix

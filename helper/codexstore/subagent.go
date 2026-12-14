@@ -8,9 +8,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 var anyUUIDRe = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
@@ -417,14 +419,33 @@ func (tl *Timeline) HistoryUsage(codexDir, parentPath string) conv.SessionHistor
 	if tl == nil {
 		return HistoryUsage(codexDir, parentPath)
 	}
+	stats, _ := tl.historyUsage(codexDir)
+	return stats
+}
+
+// ConversationUsage 汇总会话的各轮费用，并提供按模型归集的子代理 token 统计。
+func (tl *Timeline) ConversationUsage(codexDir string) (*usage.Tracker, conv.SessionHistoryUsage) {
+	stats, children := tl.historyUsage(codexDir)
+	return tl.fullUsage(children), stats
+}
+
+type childUsageKey struct {
+	model, tier string
+	dayMs       int64
+}
+
+type childUsage map[childUsageKey][3]int64
+
+func (tl *Timeline) historyUsage(codexDir string) (conv.SessionHistoryUsage, map[string]childUsage) {
 	if codexDir == "" {
 		codexDir = tl.codexDir
 	}
 	out := emptyHistoryUsage()
 	out.MainTotal = [3]int64{tl.mainTokens.Input, tl.mainTokens.Output, tl.mainTokens.CacheRead}
 	if codexDir == "" || len(tl.subagentCalls) == 0 {
-		return out
+		return out, nil
 	}
+	children := make(map[string]childUsage, len(tl.subagentCalls))
 	claimed := map[string]bool{tl.sessionID: true}
 	for _, call := range tl.subagentCalls {
 		if claimed[call.childID] {
@@ -432,11 +453,16 @@ func (tl *Timeline) HistoryUsage(codexDir, parentPath string) conv.SessionHistor
 		}
 		totals := sumSubagentTreeUsage(codexDir, call.childID, claimed)
 		if len(totals) > 0 {
-			out.ByCall[call.callID] = totals
-			mergeModelTokens(out.ChildModels, totals)
+			children[call.callID] = totals
+			byModel := make(map[string][3]int64)
+			for k, tokens := range totals {
+				byModel[k.model] = addTriplet(byModel[k.model], tokens)
+				out.ChildModels[k.model] = addTriplet(out.ChildModels[k.model], tokens)
+			}
+			out.ByCall[call.callID] = byModel
 		}
 	}
-	return out
+	return out, children
 }
 
 func emptyHistoryUsage() conv.SessionHistoryUsage {
@@ -447,8 +473,8 @@ func emptyHistoryUsage() conv.SessionHistoryUsage {
 	}
 }
 
-func sumSubagentTreeUsage(codexDir, rootID string, seen map[string]bool) map[string][3]int64 {
-	totals := map[string][3]int64{}
+func sumSubagentTreeUsage(codexDir, rootID string, seen map[string]bool) childUsage {
+	totals := childUsage{}
 	queue := []string{rootID}
 	seen[rootID] = true
 	for len(queue) > 0 {
@@ -458,8 +484,10 @@ func sumSubagentTreeUsage(codexDir, rootID string, seen map[string]bool) map[str
 		if len(files) == 0 {
 			continue
 		}
-		byModel, children := summarizeRolloutUsage(codexDir, files[0])
-		mergeModelTokens(totals, byModel)
+		samples, children := summarizeRolloutUsage(codexDir, files[0])
+		for k, tokens := range samples {
+			totals[k] = addTriplet(totals[k], tokens)
+		}
 		for _, ch := range children {
 			if IsSessionID(ch) && !seen[ch] {
 				seen[ch] = true
@@ -473,11 +501,12 @@ func sumSubagentTreeUsage(codexDir, rootID string, seen map[string]bool) map[str
 type rolloutUsageAcc struct {
 	own       ownLines
 	codexDir  string
-	byModel   map[string][3]int64
+	samples   childUsage
 	pending   map[string]bool
 	children  []string
 	threads   subAgentThreads
 	model     string
+	tier      string
 	prevTotal [3]int64
 	hasPrev   bool
 }
@@ -489,22 +518,24 @@ func (a *rolloutUsageAcc) consume(rl rolloutLine) {
 	switch rl.Type {
 	case "turn_context":
 		var tc turnContextPayload
-		if json.Unmarshal(rl.Payload, &tc) == nil && tc.Model != "" {
-			a.model = tc.Model
+		if json.Unmarshal(rl.Payload, &tc) == nil {
+			a.model, a.tier = cmp.Or(tc.Model, a.model), cmp.Or(tc.ServiceTier, a.tier)
 		}
 	case "event_msg":
 		a.threads.observe(rl.Payload)
 		if bytes.Contains(rl.Payload, []byte(`"token_count"`)) {
-			a.consumeTokenCount(rl.Payload)
+			a.consumeTokenCount(rl)
+		} else if settings := readThreadUsageSettings(rl.Payload); settings != nil {
+			a.model, a.tier = cmp.Or(settings.Model, a.model), settings.ServiceTier
 		}
 	case "response_item":
 		a.consumeResponseItem(rl.Payload)
 	}
 }
 
-func (a *rolloutUsageAcc) consumeTokenCount(payload json.RawMessage) {
+func (a *rolloutUsageAcc) consumeTokenCount(rl rolloutLine) {
 	var ev eventMsgPayload
-	if json.Unmarshal(payload, &ev) != nil || ev.Type != "token_count" || ev.Info == nil {
+	if json.Unmarshal(rl.Payload, &ev) != nil || ev.Type != "token_count" || ev.Info == nil {
 		return
 	}
 	var delta [3]int64
@@ -516,7 +547,10 @@ func (a *rolloutUsageAcc) consumeTokenCount(payload json.RawMessage) {
 		delta = normalizeCodexTokens(ev.Info.LastTokenUsage)
 	}
 	if delta != [3]int64{} && a.model != "" {
-		a.byModel[a.model] = addTriplet(a.byModel[a.model], delta)
+		const dayMs = int64(24 * time.Hour / time.Millisecond)
+		ts := parseTimestampMillis(rl.Timestamp)
+		k := childUsageKey{a.model, a.tier, ts - ts%dayMs}
+		a.samples[k] = addTriplet(a.samples[k], delta)
 	}
 }
 
@@ -540,7 +574,7 @@ func (a *rolloutUsageAcc) consumeResponseItem(payload json.RawMessage) {
 	}
 }
 
-func summarizeRolloutUsage(codexDir, path string) (map[string][3]int64, []string) {
+func summarizeRolloutUsage(codexDir, path string) (childUsage, []string) {
 	rr, err := openRollout(path)
 	if err != nil {
 		return nil, nil
@@ -549,7 +583,7 @@ func summarizeRolloutUsage(codexDir, path string) (map[string][3]int64, []string
 
 	acc := &rolloutUsageAcc{
 		codexDir: codexDir,
-		byModel:  map[string][3]int64{},
+		samples:  childUsage{},
 		pending:  map[string]bool{},
 	}
 	for {
@@ -562,7 +596,7 @@ func summarizeRolloutUsage(codexDir, path string) (map[string][3]int64, []string
 			acc.consume(rl)
 		}
 	}
-	return acc.byModel, acc.children
+	return acc.samples, acc.children
 }
 
 func normalizeCodexTokens(tu *tokenUsageFields) [3]int64 {
@@ -586,10 +620,4 @@ func tokenDelta(cur, prev [3]int64, hasPrev bool) [3]int64 {
 
 func addTriplet(a, b [3]int64) [3]int64 {
 	return [3]int64{a[0] + b[0], a[1] + b[1], a[2] + b[2]}
-}
-
-func mergeModelTokens(dst, src map[string][3]int64) {
-	for m, v := range src {
-		dst[m] = addTriplet(dst[m], v)
-	}
 }

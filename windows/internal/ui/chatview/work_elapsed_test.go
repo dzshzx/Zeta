@@ -6,7 +6,6 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
-	"github.com/egoist/mygo/ui"
 )
 
 func TestWorkStepElapsedDisplay(t *testing.T) {
@@ -31,7 +30,7 @@ func TestWorkStepElapsedDisplay(t *testing.T) {
 		},
 	})
 
-	tt := tester.New(func(c *ui.Context) { ch.View(c) }, 900, 600)
+	tt := tester.New(t, func() { ch.View() }, 900, 600)
 	tt.Frame()
 
 	if !tt.HasText("1 分 23 秒") {

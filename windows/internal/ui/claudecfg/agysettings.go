@@ -9,8 +9,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 type agySettingsState struct {
@@ -200,34 +201,33 @@ func (p *Page) saveAgySettings() {
 	})
 }
 
-func (p *Page) agySettingsPage(c *ui.Context) {
+func (p *Page) agySettingsPage() {
 	s := &p.agySet
-	dirty := p.agySettingsDirty()
-	pageTitle(c, locales.ClaudecfgAgySettings(), p.leaveAgySettings, func() {
-		widget.SmallPrimaryButton(c, locales.CommonSave()).Disabled(!dirty || s.working).OnClick(p.saveAgySettings)
+	pageTitle(locales.ClaudecfgAgySettings(), p.leaveAgySettings, func() {
+		widget.SmallPrimaryButton(locales.CommonSave()).Disabled(viewstate.Bind(func() bool { return !p.agySettingsDirty() || s.working })).OnClick(viewstate.Action(p.saveAgySettings))
 	})
-	body(c, "agy-settings", func() {
+	body("agy-settings", func() {
 		if s.data == nil {
-			widget.Group(c, "", "", func(l *widget.List) {
+			widget.Group("", "", func(l *widget.List) {
 				s.load.render(l, locales.ClaudecfgAgySettingsLoadFailed(), p.reloadAgySettings)
 			})
 			return
 		}
-		p.agyPolicyGroup(c)
-		p.agyOrchestratorGroup(c)
-		p.agyModelsAndGCPGroup(c)
-		p.agyProxyGroup(c, *s.data)
-		p.agyWorkspacesGroup(c)
+		p.agyPolicyGroup()
+		p.agyOrchestratorGroup()
+		p.agyModelsAndGCPGroup()
+		p.agyProxyGroup(*s.data)
+		p.agyWorkspacesGroup()
 	})
-	if alert(c, &s.leaving, locales.ClaudecfgDiscardTitle(), "", widget.Destructive, locales.CommonCancel(), locales.ClaudecfgDiscard()) == 1 {
+	confirm(&s.leaving, locales.ClaudecfgDiscardTitle(), "", widget.Destructive, locales.CommonCancel(), locales.ClaudecfgDiscard(), func() {
 		s.working = false
 		p.back()
-	}
+	})
 }
 
-func (p *Page) agyPolicyGroup(c *ui.Context) {
+func (p *Page) agyPolicyGroup() {
 	s := &p.agySet
-	widget.Group(c, locales.ClaudecfgAgyPolicyGroup(), "", func(l *widget.List) {
+	widget.Group(locales.ClaudecfgAgyPolicyGroup(), "", func(l *widget.List) {
 		l.SwitchRow("agy-sandbox", locales.ClaudecfgSandbox(), "", &s.enableTerminalSandbox, s.working)
 		l.SwitchRow("agy-non-ws", locales.ClaudecfgAgyNonWorkspace(), "", &s.allowNonWorkspaceAccess, s.working)
 		values, labels := optionChoices(p.harness().ArtifactReviewPolicies, locales.ComposerDefault())
@@ -243,9 +243,9 @@ type orchestratorRole struct {
 	model, effort                      *string
 }
 
-func (p *Page) agyOrchestratorGroup(c *ui.Context) {
+func (p *Page) agyOrchestratorGroup() {
 	s := &p.agySet
-	widget.Group(c, locales.ClaudecfgAgyOrchestratorGroup(), locales.ClaudecfgAgyOrchestratorFooter(), func(l *widget.List) {
+	widget.Group(locales.ClaudecfgAgyOrchestratorGroup(), locales.ClaudecfgAgyOrchestratorFooter(), func(l *widget.List) {
 		p.agyOrchestratorRoleRows(l, orchestratorRole{
 			keyPrefix: "agy-orch-planner", modelTitle: locales.ClaudecfgAgyPlanner(), effortTitle: locales.ClaudecfgAgyPlannerEffort(),
 			model: &s.plannerModel, effort: &s.plannerEffort,
@@ -292,9 +292,9 @@ func (p *Page) agyOrchestratorModelRow(l *widget.List, r orchestratorRole) *cfg.
 			selected = len(values) - 1
 		}
 	}
-	c := l.Context()
+
 	item(l, r.modelTitle, "", func() {
-		choice(c, r.keyPrefix+"-model", r.modelTitle, labels, selected, p.agySet.working, func(i int) {
+		choice(r.keyPrefix+"-model", r.modelTitle, labels, selected, p.agySet.working, func(i int) {
 			picked := values[i]
 			if picked == shown {
 				return
@@ -306,16 +306,16 @@ func (p *Page) agyOrchestratorModelRow(l *widget.List, r orchestratorRole) *cfg.
 	return matched
 }
 
-func (p *Page) agyModelsAndGCPGroup(c *ui.Context) {
+func (p *Page) agyModelsAndGCPGroup() {
 	s := &p.agySet
-	widget.Group(c, locales.ClaudecfgAgyModelsGCPGroup(), "", func(l *widget.List) {
+	widget.Group(locales.ClaudecfgAgyModelsGCPGroup(), "", func(l *widget.List) {
 		field(l, "agy-custom-models", &s.customModels, locales.ClaudecfgAgyCustomModels(), "/path/to/models.json", s.working)
 		field(l, "agy-gcp-project", &s.gcpProject, locales.ClaudecfgAgyGCPProject(), "my-project-id", s.working)
 		field(l, "agy-gcp-location", &s.gcpLocation, locales.ClaudecfgAgyGCPLocation(), "us-central1", s.working)
 	})
 }
 
-func (p *Page) agyProxyGroup(c *ui.Context, d coreapi.AgySettings) {
+func (p *Page) agyProxyGroup(d coreapi.AgySettings) {
 	s := &p.agySet
 	passPlaceholder := locales.ClaudecfgAgyProxyPassUnset()
 	if s.clearProxyPass && d.SandboxProxy.HasPassword {
@@ -323,43 +323,44 @@ func (p *Page) agyProxyGroup(c *ui.Context, d coreapi.AgySettings) {
 	} else if d.SandboxProxy.HasPassword {
 		passPlaceholder = locales.ClaudecfgAgyProxyPassSet()
 	}
-	widget.Group(c, locales.ClaudecfgAgyProxyGroup(), "", func(l *widget.List) {
+	widget.Group(locales.ClaudecfgAgyProxyGroup(), "", func(l *widget.List) {
 		field(l, "agy-proxy-http", &s.proxyHTTP, locales.ClaudecfgAgyProxyHTTP(), "http://127.0.0.1:7890", s.working)
 		field(l, "agy-proxy-https", &s.proxyHTTPS, locales.ClaudecfgAgyProxyHTTPS(), "https://127.0.0.1:7890", s.working)
 		field(l, "agy-proxy-no", &s.proxyNo, locales.ClaudecfgAgyProxyBypass(), "localhost,127.0.0.1", s.working)
 		field(l, "agy-proxy-user", &s.proxyUser, locales.ClaudecfgAgyProxyUser(), locales.ClaudecfgAgyProxyOptional(), s.working)
 		l.Block(func() {
-			widget.FormField(c, locales.ClaudecfgAgyProxyPassword(), "", "", func() {
-				widget.PasswordInput(c, "agy-proxy-pass", &s.proxyPass, &s.showProxyPass, locales.ClaudecfgAgyProxyPassword(), passPlaceholder, s.working)
-				if s.proxyPass != "" && s.clearProxyPass {
-					s.clearProxyPass = false
-				}
+			widget.FormField(locales.ClaudecfgAgyProxyPassword(), "", "", func() {
+				widget.PasswordInput("agy-proxy-pass", &s.proxyPass, &s.showProxyPass, locales.ClaudecfgAgyProxyPassword(), passPlaceholder, s.working).OnChange(viewstate.Action(func() {
+					if s.proxyPass != "" {
+						s.clearProxyPass = false
+					}
+				}))
 			})
 		})
 		if d.SandboxProxy.HasPassword {
 			if s.clearProxyPass {
 				item(l, locales.ClaudecfgAgyProxyClearPass(), locales.ClaudecfgAgyProxyClearPassPending(), func() {
-					widget.SmallButton(c, locales.CommonCancel()).Disabled(s.working).OnClick(func() {
+					widget.SmallButton(locales.CommonCancel()).Disabled(s.working).OnClick(viewstate.Action(func() {
 						s.clearProxyPass = false
-					})
+					}))
 				})
 			} else {
 				item(l, locales.ClaudecfgAgyProxyClearPass(), "", func() {
-					widget.SmallDangerButton(c, locales.CommonDelete()).Disabled(s.working).OnClick(func() {
+					widget.SmallDangerButton(locales.CommonDelete()).Disabled(s.working).OnClick(viewstate.Action(func() {
 						s.clearProxyPass = true
 						s.proxyPass = ""
-					})
+					}))
 				})
 			}
 		}
 	})
 }
 
-func (p *Page) agyWorkspacesGroup(c *ui.Context) {
+func (p *Page) agyWorkspacesGroup() {
 	s := &p.agySet
-	widget.Group(c, locales.ClaudecfgAgyTrustedWorkspaces(), locales.ClaudecfgAgyTrustedWorkspacesFooter(), func(l *widget.List) {
+	widget.Group(locales.ClaudecfgAgyTrustedWorkspaces(), locales.ClaudecfgAgyTrustedWorkspacesFooter(), func(l *widget.List) {
 		l.Block(func() {
-			area(c.Key("agy-workspaces"), &s.workspacesRaw, 3, 8).Disabled(s.working).FillWidth()
+			area(&s.workspacesRaw, 3, 8).Disabled(s.working).Style(style.Width(style.Fill))
 		})
 	})
 }

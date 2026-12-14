@@ -25,18 +25,19 @@ func TestBuildSpeedSpec(t *testing.T) {
 	const std = "default=标准"
 	for _, c := range []struct {
 		name, model, speed string
-		listed             bool
+		listed, inherited  bool
 		active             string
 		choices            []string
 		faster             bool
 	}{
-		{"6.2 两档", "gpt-6.2-sol", "ultrafast", true, "ultrafast", []string{std, "priority=Fast", "ultrafast=Ultrafast"}, true},
-		{"选的那档不支持", "gpt-6.3-astra", "ultrafast", true, "default", []string{std, "priority=Fast"}, false},
-		{"模型只有标准", "plain", "priority", true, "", nil, false},
-		{"走中转", "gpt-6.2-sol", "priority", false, "", nil, false},
-		{"还不知道模型：列合集", "", "priority", true, "priority", []string{std, "priority=Fast", "ultrafast=Ultrafast"}, true},
+		{"6.2 两档", "gpt-6.2-sol", "ultrafast", true, true, "ultrafast", []string{std, "priority=Fast", "ultrafast=Ultrafast"}, true},
+		{"默认 Ultrafast 退到 Fast", "gpt-6.3-astra", "ultrafast", true, true, "priority", []string{std, "priority=Fast"}, true},
+		{"手动选择的档位不支持", "gpt-6.3-astra", "ultrafast", true, false, "default", []string{std, "priority=Fast"}, false},
+		{"模型只有标准", "plain", "ultrafast", true, true, "", nil, false},
+		{"走中转", "gpt-6.2-sol", "priority", false, false, "", nil, false},
+		{"还不知道模型：列合集", "", "priority", true, false, "priority", []string{std, "priority=Fast", "ultrafast=Ultrafast"}, true},
 	} {
-		s := State{Harness: sessionproto.HarnessCodex, ReportedModel: c.model, Speed: &c.speed, Models: models}
+		s := State{Harness: sessionproto.HarnessCodex, ReportedModel: c.model, Speed: &c.speed, SpeedInherited: c.inherited, Models: models}
 		spec := BuildSpeedSpec(s, c.listed, "")
 		if spec.Active != c.active || spec.Faster() != c.faster || !slices.Equal(speedLabels(spec.Choices), c.choices) {
 			t.Errorf("%s：%+v", c.name, spec)

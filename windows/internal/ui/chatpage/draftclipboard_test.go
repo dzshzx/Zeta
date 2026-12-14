@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -202,8 +203,8 @@ func TestDraftClipboardLongLocal(t *testing.T) {
 	if f.tt.Clipboard() != full {
 		t.Fatalf("复制后丢失了折叠内容")
 	}
-	field, _ := f.tt.Access("消息")
-	f.tt.ClickAt(field.Bounds.X+80, field.Bounds.Y+12)
+	field, _ := f.tt.AccessNamed("消息")
+	f.tt.ClickAt(ui.Point{X: field.Bounds.X + 80, Y: field.Bounds.Y + 12})
 	f.tt.Frame()
 	if d.Text().String() != full {
 		t.Fatalf("点击没有展开，仍有 %d 个字符", d.Text().Len())
@@ -224,8 +225,8 @@ func TestDraftClipboardMenu(t *testing.T) {
 	f.tt.Key(ui.Cmd, ui.KeyA)
 	open := func(name string) {
 		t.Helper()
-		field, _ := f.tt.Access("消息")
-		f.tt.RightClickAt(field.Bounds.X+8, field.Bounds.Y+9)
+		field, _ := f.tt.AccessNamed("消息")
+		f.tt.RightClickAt(ui.Point{X: field.Bounds.X + 8, Y: field.Bounds.Y + 9})
 		if err := f.tt.ChooseMenuItem(name); err != nil {
 			t.Fatalf("菜单 %v：%v", f.tt.Menu(), err)
 		}
@@ -524,7 +525,7 @@ func TestDraftClipboardMixedTable(t *testing.T) {
 	original := richtext.TextOf(parts...)
 	d.SetText(original)
 	d.SetSelection(0, original.Len())
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	before := p.draft
 	f.tt.Key(ui.Cmd, ui.KeyC)
 	data := f.tt.ClipboardData()

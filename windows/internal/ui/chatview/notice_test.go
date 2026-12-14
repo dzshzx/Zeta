@@ -8,7 +8,7 @@ func TestNoticeSaysTheUILanguage(t *testing.T) {
 	ch.SetItems(decodeItems(t, `[
 		{"kind":"notice","id":"n1","text":"已停止","code":"noticeStopped"},
 		{"kind":"notice","id":"n2","text":"API Error: 529","error":true}]`))
-	tt := newTester(ch, 900, 600, false)
+	tt := newTester(t, ch, 900, 600, false)
 	tt.SetLocale("en")
 	tt.Frame()
 	for _, s := range []string{"Stopped", "API Error: 529"} {
@@ -30,7 +30,7 @@ func TestNoticeCopiesFullText(t *testing.T) {
 	ch.SetItems(decodeItems(t, `[
 		{"kind":"notice","id":"n1","text":`+jsonString(hook)+`},
 		{"kind":"notice","id":"n2","text":`+jsonString(failure)+`,"error":true}]`))
-	tt := newTester(ch, 900, 600, false)
+	tt := newTester(t, ch, 900, 600, false)
 	tt.Frame()
 	for _, want := range []string{hook, failure} {
 		tt.SetClipboard("")

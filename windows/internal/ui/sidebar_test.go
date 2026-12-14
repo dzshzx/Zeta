@@ -12,6 +12,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,7 +31,7 @@ func TestSidebarSearch(t *testing.T) {
 		return json.RawMessage(`{"scanned":1,"total":1,"matched":0,"complete":true}`), nil
 	})
 	f.app.query = "登录"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.tt.Frame()
 	f.see(t, "搜索结果", "修登录页", "部署脚本", "…部署前先跑登录的测试…")
 	f.notSee(t, "看看日志")
@@ -40,7 +42,7 @@ func TestSidebarSearch(t *testing.T) {
 		t.Errorf("searched %v", got)
 	}
 	f.app.query = "没有这个词"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.tt.Frame()
 	f.see(t, "没有匹配的对话")
 	f.clickButton(t, "清除", 0)
@@ -49,7 +51,7 @@ func TestSidebarSearch(t *testing.T) {
 	f.notSee(t, "搜索结果")
 	// 点开一个结果：搜索框清空
 	f.app.query = "日志"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.tt.Frame()
 	f.click(t, "看看日志")
 	f.tt.Frame()
@@ -73,7 +75,7 @@ func TestCurrentSessionCard(t *testing.T) {
 	f.notSee(t, "回答中")
 	// 别的会话由核心报：s1 在别处等确认
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "waiting"}, "s9": {State: "answering"}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "等你确认")
 }
 
@@ -83,7 +85,7 @@ func (f *chatFixture) listSample() {
 		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "修登录页", Cwd: "/home/box/web", Updated: at(13)},
 		{ID: "s3", File: "/home/box/.claude/projects/-w/s3.jsonl", Title: "看看日志", Cwd: "/srv/logs", Updated: at(14) - 3*86400*1000},
 	}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 }
 
 func TestEndedSessionsKeepTitleInk(t *testing.T) {
@@ -92,7 +94,7 @@ func TestEndedSessionsKeepTitleInk(t *testing.T) {
 		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "跑完的对话", Cwd: "/srv/done", Updated: at(12), Ended: true},
 		{ID: "s3", File: "/home/box/.claude/projects/-w/s3.jsonl", Title: "还开着的对话", Cwd: "/srv/live", Updated: at(11)},
 	}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	ended := func(title string) bool {
 		t.Helper()
 		a, ok := f.tt.AccessByRole(ui.RoleButton, title)
@@ -117,7 +119,7 @@ func TestEndedSessionsKeepTitleInk(t *testing.T) {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
 		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "跑完的对话", Cwd: "/srv/done", Updated: at(12)},
 	}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	if ended("跑完的对话") {
 		t.Error("revived row still described as ended")
 	}
@@ -150,18 +152,23 @@ func TestRowMoreMenuStaysOpenOffRow(t *testing.T) {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
 		{ID: "s4", File: "/home/box/.claude/projects/-w/s4.jsonl", Title: "别的对话", Cwd: "/w", Updated: at(13)},
 	}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	r, ok := f.tt.Find("别的对话")
 	if !ok {
 		t.Fatalf("没有这一行：%q", f.tt.Texts())
 	}
 	open := func() {
-		f.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		f.tt.MoveTo(r.Center())
 		f.tt.Frame()
 		f.click(t, "对话操作")
 		f.tt.Frame()
 	}
 	open()
+	// 模拟菜单开着时设备刷新另一条会话。仍要能直接选原菜单中的操作。
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
+		{ID: "s2", Title: "登录页已修改", Cwd: "/home/box/web", Updated: at(13)},
+	}})
+	tester.Refresh(f.tt)
 	item, ok := f.tt.Find("重命名")
 	if !ok {
 		t.Fatalf("菜单没打开：%q", f.tt.Texts())
@@ -173,27 +180,27 @@ func TestRowMoreMenuStaysOpenOffRow(t *testing.T) {
 		{"菜单上", item.X + item.W/2, item.Y + item.H/2},
 		{"行和菜单之外", item.X + item.W/2, r.Y - 40},
 	} {
-		f.tt.Move(p.x, p.y)
+		f.tt.MoveTo(ui.Point{X: p.x, Y: p.y})
 		f.tt.Frame()
-		if len(f.tt.Menu()) == 0 {
+		if len(uitest.MenuItems(f.tt)) == 0 {
 			t.Fatalf("鼠标移到%s，菜单没了", p.where)
 		}
 	}
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
-	if len(f.tt.Menu()) != 0 || f.app.ops.moreOpen != "" {
-		t.Fatalf("Esc 后菜单 %q，记着的行 %q", f.tt.Menu(), f.app.ops.moreOpen)
+	if len(uitest.MenuItems(f.tt)) != 0 {
+		t.Fatalf("Esc 后菜单仍然打开：%q", uitest.MenuItems(f.tt))
 	}
 	open()
-	f.tt.Move(1, 1)
+	f.tt.MoveTo(ui.Point{X: 1, Y: 1})
 	f.app.query = "没有这个词"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.tt.Frame()
 	f.app.query = ""
+	tester.Refresh(f.tt)
 	f.tt.Frame()
-	f.tt.Frame()
-	if len(f.tt.Menu()) != 0 {
-		t.Fatalf("行滤掉再出现，菜单自己弹开了：%q", f.tt.Menu())
+	if len(uitest.MenuItems(f.tt)) != 0 {
+		t.Fatalf("行滤掉再出现，菜单自己弹开了：%q", uitest.MenuItems(f.tt))
 	}
 }
 
@@ -203,7 +210,7 @@ func TestRowHoverCard(t *testing.T) {
 		{ID: "s4", File: "/home/box/.claude/projects/-w/s4.jsonl", Title: "终端里的对话", Cwd: "/srv/term", Updated: at(13), External: true},
 	}})
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s4": {State: "waiting"}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	if !f.tt.HasText("term · 别处运行中") {
 		t.Fatalf("行内副标题缺少目录与别处运行中：%q", f.tt.Texts())
 	}
@@ -215,7 +222,7 @@ func TestRowHoverCard(t *testing.T) {
 	if !ok {
 		t.Fatalf("没有这一行：%q", f.tt.Texts())
 	}
-	f.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	f.tt.MoveTo(r.Center())
 	f.tt.Advance(700 * time.Millisecond)
 	f.tt.Frame()
 	for _, want := range []string{"2 小时前", "term", "别处运行中", "等你确认"} {
@@ -275,7 +282,7 @@ func TestEndedSessionDescriptionKeepsPlaceAndDraft(t *testing.T) {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
 		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "已结束带草稿", Cwd: "/srv/done", Updated: at(12), Ended: true},
 	}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.click(t, "已结束带草稿")
 	f.click(t, "消息")
 	f.tt.Type("还没发出的内容")
@@ -302,7 +309,7 @@ func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 		"s1": {State: "answering"},
 		"s2": {State: "waiting"},
 	})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 
 	titleBox, ok := f.tt.Find("一个足够长会被截断的标题用于测试行尾零横跳效果")
 	if !ok {
@@ -315,7 +322,7 @@ func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 	baseRight := titleBox.X + titleBox.W
 	baseSlotCenterX := ansBox.X + ansBox.W/2
 
-	f.tt.Move(titleBox.X+titleBox.W/2, titleBox.Y+titleBox.H/2)
+	f.tt.MoveTo(titleBox.Center())
 	f.tt.Frame()
 	moreBox, ok := f.tt.Find("对话操作")
 	if !ok {
@@ -334,7 +341,7 @@ func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到待确认行")
 	}
-	f.tt.Move(waitRow.X+waitRow.W/2, waitRow.Y+waitRow.H/2)
+	f.tt.MoveTo(waitRow.Center())
 	f.tt.Frame()
 	if _, ok := f.tt.Find("等你确认"); !ok {
 		t.Fatalf("悬停待确认行时不应遮挡「等你确认」状态标")
@@ -343,7 +350,7 @@ func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 		t.Fatalf("悬停待确认行时不应替换为「对话操作」按钮")
 	}
 
-	f.tt.Move(1275, 5)
+	f.tt.MoveTo(ui.Point{X: 1275, Y: 5})
 	f.tt.Frame()
 	reachedMore := false
 	for range 20 {
@@ -375,7 +382,7 @@ func TestSidebarHarnessIconGeometry(t *testing.T) {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "s1", Harness: sessionproto.HarnessAgy, Title: "工具图标几何", Cwd: "/home/box/project", Updated: at(14)},
 	}})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 
 	row, ok := f.tt.AccessByRole(ui.RoleButton, "工具图标几何")
 	if !ok {
@@ -415,7 +422,7 @@ func TestSearchResultKeyboardNavigation(t *testing.T) {
 	f.tt.Frame()
 	selected := func(name string) {
 		t.Helper()
-		row, ok := f.tt.AccessByRole(ui.RoleOption, name)
+		row, ok := uitest.Option(f.tt, name)
 		if !ok || !row.Selected || row.Bounds.H < 40 || !f.tt.Focused("搜索对话") {
 			t.Fatalf("候选项 %q 尚未选中，焦点或选择有误 %+v，搜索状态 %+v", name, row, f.app.layout)
 		}
@@ -469,12 +476,12 @@ func TestSearchScrollAndReplace(t *testing.T) {
 		rows = append(rows, hostlink.Session{ID: id, Title: fmt.Sprintf("文档 %02d", i), Updated: at(14) - int64(i)*60000})
 	}
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: rows})
-	f.tt.SetSize(800, 520)
+	f.tt.Resize(800, 520)
 	f.tt.Key(ui.Cmd, ui.KeyK)
 	f.tt.Type("文档")
 	f.tt.Key(0, ui.KeyUp)
 	f.tt.Frame()
-	row, ok := f.tt.AccessByRole(ui.RoleOption, "文档 39")
+	row, ok := uitest.Option(f.tt, "文档 39")
 	if !ok || !row.Selected || row.Bounds.H < 40 {
 		t.Fatalf("没有滚到最后一条候选项 %+v", row)
 	}

@@ -1,10 +1,14 @@
 package widget
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // StatusTone 是全应用唯一的状态语义枚举。各领域只负责把领域状态映射到 StatusTone，
 // 颜色、淡底、细边与图标统一由此处给出。状态色只放在图标、圆点、淡底细边和短状态词上，
 // 成句的正文、副标题和统计行一律用默认字色或次要灰。
+
 type StatusTone int
 
 const (
@@ -29,7 +33,7 @@ const (
 )
 
 // StatusColor 返回画图形（圆点、图标）用的状态色。
-func StatusColor(k *Colors, tone StatusTone) ui.Color {
+func StatusColor(k *Colors, tone StatusTone) s.Color {
 	switch tone {
 	case StatusRunning:
 		return k.PrimaryText
@@ -47,7 +51,7 @@ func StatusColor(k *Colors, tone StatusTone) ui.Color {
 }
 
 // StatusTextColor 返回写一两个字状态词用的颜色。常态不额外染色，返回次要灰。
-func StatusTextColor(k *Colors, tone StatusTone) ui.Color {
+func StatusTextColor(k *Colors, tone StatusTone) s.Color {
 	switch tone {
 	case StatusRunning:
 		return k.PrimaryText
@@ -65,7 +69,7 @@ func StatusTextColor(k *Colors, tone StatusTone) ui.Color {
 }
 
 // StatusFill 返回提示块、告警条等状态表面的淡底色。
-func StatusFill(k *Colors, tone StatusTone) ui.Color {
+func StatusFill(k *Colors, tone StatusTone) s.Color {
 	switch tone {
 	case StatusRunning, StatusSuccess, StatusWarning, StatusError:
 		alpha := float32(0.08)
@@ -79,7 +83,7 @@ func StatusFill(k *Colors, tone StatusTone) ui.Color {
 }
 
 // StatusEdge 返回状态表面的柔和细边色。
-func StatusEdge(k *Colors, tone StatusTone) ui.Color {
+func StatusEdge(k *Colors, tone StatusTone) s.Color {
 	switch tone {
 	case StatusRunning, StatusSuccess, StatusWarning, StatusError:
 		alpha := float32(0.24)
@@ -93,11 +97,11 @@ func StatusEdge(k *Colors, tone StatusTone) ui.Color {
 }
 
 // StatusDot 画一个实心状态圆点，直径建议传 StatusDotSM 或 StatusDotMD。
-func StatusDot(c *ui.Context, tone StatusTone, size float32) ui.Element {
-	return ui.Box(c).Size(size, size).Radius(size / 2).Background(StatusColor(Of(c), tone)).Shrink(0)
+func StatusDot(tone StatusTone, size float32) ui.Element {
+	return ui.Box().Style(s.Width(size), s.Height(size), s.Radius(size/2), s.Background(StatusColor(Of(), tone)), s.NoShrink(true))
 }
 
 // StatusDotHollow 画一个空心状态圆点（用于等待/空闲态）。
-func StatusDotHollow(c *ui.Context, tone StatusTone, size float32) ui.Element {
-	return ui.Box(c).Size(size, size).Radius(size/2).Border(1.5, StatusColor(Of(c), tone)).Shrink(0)
+func StatusDotHollow(tone StatusTone, size float32) ui.Element {
+	return ui.Box().Style(s.Width(size), s.Height(size), s.Radius(size/2), s.BorderWidth(1.5), s.BorderColor(StatusColor(Of(), tone)), s.NoShrink(true))
 }

@@ -79,9 +79,14 @@ func (f *fakeFiles) Temp(key, name string, data func() ([]byte, error)) (string,
 	return path, nil
 }
 
-func (f *fakeFiles) Open(path string) error { f.note("open " + path); return nil }
+func (f *fakeFiles) Open(path string) error {
+	f.note("open " + path)
+	return nil
+}
 
-func (f *fakeFiles) Reveal(path string) { f.note("reveal " + path) }
+func (f *fakeFiles) Reveal(path string) {
+	f.note("reveal " + path)
+}
 
 func (f *fakeFiles) note(s string) {
 	f.mu.Lock()
@@ -134,7 +139,7 @@ func oneImage(t *testing.T, files *fakeFiles, still bool) (ch *Chat, tt *ui.Test
 	ch = New()
 	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return shot, nil }
 	ch.SetItems(userImages(t, 1))
-	tt, w = viewerTesterWith(ch, false, files, still)
+	tt, w = viewerTesterWith(t, ch, false, files, still)
 	settleImages(ch, tt)
 	tt.Advance(time.Second) // 列表跟到底的动画放完
 	return ch, tt, w, shot
@@ -153,7 +158,7 @@ func center(r ui.Rect) (float32, float32) { return r.X + r.W/2, r.Y + r.H/2 }
 
 func openFirst(t *testing.T, tt *ui.Tester, w *viewing) *Viewer {
 	t.Helper()
-	tt.ClickAt(center(firstImage(t, tt)))
+	tt.ClickAt(firstImage(t, tt).Center())
 	finish(tt)
 	if w.v == nil {
 		t.Fatal("没打开看大图")
@@ -169,7 +174,7 @@ func TestViewerCopySurvivesNavigation(t *testing.T) {
 			png := testPNG(t, 240, 160)
 			ch.LoadImage = func(string, string, int, int) ([]byte, error) { return png, nil }
 			ch.SetItems(userImages(t, 2))
-			tt, w := viewerTester(ch, false, nil)
+			tt, w := viewerTester(t, ch, false, nil)
 			settleImages(ch, tt)
 			v := openFirst(t, tt, w)
 			gate := make(chan struct{})
@@ -184,17 +189,17 @@ func TestViewerCopySurvivesNavigation(t *testing.T) {
 			}
 			switch leave {
 			case "翻页":
-				v.step(1)
+				tester.Update(tt, func() { v.step(1) })
 			case "关闭":
-				v.close()
+				tester.Update(tt, v.close)
 			case "切换对话":
 				w.v = nil
 				w.chat = New()
-				w.chat.ImageJobs = ch.ImageJobs
+				tester.Refresh(tt)
 			}
 			finish(tt)
 			close(gate)
-			waitFor(t, tt, func() bool { done, _, _ := job.state(); return done })
+			waitFor(t, tt, func() bool { return job.done })
 			tt.Frame()
 			if got, err := tt.ClipboardData().Read(transfer.PNG); err != nil || !bytes.Equal(got, png) {
 				t.Fatalf("离开图片后没有写入剪贴板，得到 %d 字节", len(got))
@@ -230,13 +235,14 @@ func TestViewerSaveSurvivesClose(t *testing.T) {
 	if job == nil {
 		t.Fatal("没有发起保存")
 	}
-	v.close()
+	tester.Update(tt, v.close)
 	finish(tt)
 	close(files.resume)
-	waitFor(t, tt, func() bool { done, _, _ := job.state(); return done })
+	waitFor(t, tt, func() bool { return job.done })
 	tt.Frame()
-	if saved := files.saves(); len(saved) != 1 || ch.revealable(job.key) != saved[0].path {
-		t.Fatalf("关闭后没有记住保存路径，得到 %q", ch.revealable(job.key))
+	key := ch.scopedImageKey(ch.items[0].Images[0])
+	if saved := files.saves(); len(saved) != 1 || ch.revealable(key) != saved[0].path {
+		t.Fatalf("关闭后没有记住保存路径，得到 %q", ch.revealable(key))
 	}
 }
 
@@ -248,11 +254,11 @@ func TestImageMenuKeepsExportsSeparateAcrossHosts(t *testing.T) {
 		png := testPNG(t, 200+i*20, 160)
 		ch.LoadImage = func(string, string, int, int) ([]byte, error) { return png, nil }
 		ch.SetItems(userImages(t, 1))
-		tt, _ := viewerTester(ch, false, files)
+		tt, _ := viewerTester(t, ch, false, files)
 		settleImages(ch, tt)
 		tt.Advance(time.Second)
 		x, y := center(firstImage(t, tt))
-		tt.RightClickAt(x, y)
+		tt.RightClickAt(ui.Point{X: x, Y: y})
 		if err := tt.ChooseMenuItem("另存为…"); err != nil {
 			t.Fatal(err)
 		}
@@ -269,7 +275,7 @@ func TestChatImageMenu(t *testing.T) {
 	ch, tt, _, shot := oneImage(t, files, true)
 	x, y := center(firstImage(t, tt))
 	menu := func() []string {
-		tt.RightClickAt(x, y)
+		tt.RightClickAt(ui.Point{X: x, Y: y})
 		return tt.Menu()
 	}
 	if got := menu(); !slices.Equal(got, []string{"复制图片", "另存为…", "用默认应用打开"}) {
@@ -322,9 +328,9 @@ func TestChatImageMenu(t *testing.T) {
 	bare := New()
 	bare.LoadImage = ch.LoadImage
 	bare.SetItems(userImages(t, 1))
-	tt, _ = viewerTester(bare, false, nil)
+	tt, _ = viewerTester(t, bare, false, nil)
 	settleImages(bare, tt)
-	tt.RightClickAt(x, y)
+	tt.RightClickAt(ui.Point{X: x, Y: y})
 	if err := tt.ChooseMenuItem("另存为…"); err == nil {
 		t.Error("没给 Files 时另存为该是灰的")
 	}
@@ -341,7 +347,7 @@ func TestUnknownImageTypeCannotExport(t *testing.T) {
 	e.mu.Unlock()
 	tt.Frame()
 	x, y := center(firstImage(t, tt))
-	tt.RightClickAt(x, y)
+	tt.RightClickAt(ui.Point{X: x, Y: y})
 	if got := tt.Menu(); len(got) != 0 {
 		t.Fatalf("认不出类型时聊天里的菜单：%q", got)
 	}
@@ -353,7 +359,7 @@ func TestUnknownImageTypeCannotExport(t *testing.T) {
 		}
 	}
 	tt.Key(ui.Cmd, ui.KeyS)
-	tt.Move(imageX, imageY)
+	tt.MoveTo(ui.Point{X: imageX, Y: imageY})
 	tt.Frame()
 	if len(files.saves()) != 0 || w.v.task != nil || len(w.v.outs) != 0 {
 		t.Fatalf("存了 %+v，准备了拖出去的 %d 个", files.saves(), len(w.v.outs))
@@ -364,7 +370,7 @@ func TestViewerImageMenu(t *testing.T) {
 	files := newFakeFiles(t)
 	_, tt, w, _ := oneImage(t, files, true)
 	openFirst(t, tt, w)
-	tt.RightClickAt(imageX, imageY)
+	tt.RightClickAt(ui.Point{X: imageX, Y: imageY})
 	if got := tt.Menu(); !slices.Equal(got, []string{"复制图片", "另存为…", "用默认应用打开"}) {
 		t.Fatalf("菜单：%q", got)
 	}
@@ -374,7 +380,7 @@ func TestViewerImageMenu(t *testing.T) {
 	waitFor(t, tt, func() bool {
 		return slices.ContainsFunc(files.calls(), func(s string) bool { return strings.HasPrefix(s, "open ") })
 	})
-	tt.RightClickAt(imageX, imageY)
+	tt.RightClickAt(ui.Point{X: imageX, Y: imageY})
 	if err := tt.ChooseMenuItem("另存为…"); err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +388,7 @@ func TestViewerImageMenu(t *testing.T) {
 	if w.v == nil {
 		t.Fatal("右键菜单把看大图关上了")
 	}
-	tt.RightClickAt(imageX, imageY)
+	tt.RightClickAt(ui.Point{X: imageX, Y: imageY})
 	if got := tt.Menu(); !slices.Contains(got, "在文件夹中显示") {
 		t.Fatalf("存过以后的菜单：%q", got)
 	}
@@ -399,34 +405,34 @@ func TestViewerDragOut(t *testing.T) {
 	if !strings.HasPrefix(filepath.Base(temp), "Zeta_") || filepath.Ext(temp) != ".png" {
 		t.Fatalf("临时文件：%q", temp)
 	}
-	tt.Press(imageX, imageY)
-	tt.Move(imageX+20, imageY+18)
+	tt.Press(ui.Point{X: imageX, Y: imageY}, 0)
+	tt.MoveTo(ui.Point{X: imageX + 20, Y: imageY + 18})
 	paths, err := v.offered.Files()
 	if err != nil || !slices.Equal(paths, []string{temp}) {
 		t.Fatalf("拖出去的文件：%q %v", paths, err)
 	}
-	if v.zoom.x != 0 || v.zoom.y != 0 {
+	if v.zoom.Peek().x != 0 || v.zoom.Peek().y != 0 {
 		t.Errorf("拖出去时平移了：%+v", v.zoom)
 	}
 	tt.Key(0, ui.KeyEscape) // 放弃这次拖
-	tt.Release(imageX+20, imageY+18)
+	tt.Release(ui.Point{X: imageX + 20, Y: imageY + 18})
 	tt.Frame()
 
 	// 放大后：拖动是平移
 	tt.Advance(time.Second)
-	tt.Wheel(imageX, imageY, 0, -100)
+	tt.Wheel(ui.Point{X: imageX, Y: imageY}, 0, -100, false, 0)
 	tt.Frame()
-	if w.v == nil || !v.zoom.zoomed() {
+	if w.v == nil || !v.zoom.Peek().zoomed() {
 		t.Fatalf("没放大：开着 %v，%+v", w.v != nil, v.zoom)
 	}
 	v.offered = transfer.Data{}
-	x0 := v.zoom.x
-	tt.Press(imageX, imageY)
-	tt.Move(imageX+20, imageY)
-	tt.Release(imageX+20, imageY)
+	x0 := v.zoom.Peek().x
+	tt.Press(ui.Point{X: imageX, Y: imageY}, 0)
+	tt.MoveTo(ui.Point{X: imageX + 20, Y: imageY})
+	tt.Release(ui.Point{X: imageX + 20, Y: imageY})
 	tt.Frame()
-	if len(v.offered.Formats()) != 0 || v.zoom.x-x0 != 20 {
-		t.Errorf("放大后拖动：给了 %v，平移 %v", v.offered.Formats(), v.zoom.x-x0)
+	if len(v.offered.Formats()) != 0 || v.zoom.Peek().x-x0 != 20 {
+		t.Errorf("放大后拖动：给了 %v，平移 %v", v.offered.Formats(), v.zoom.Peek().x-x0)
 	}
 
 	tt.Key(0, ui.KeyEscape)
@@ -448,26 +454,26 @@ func TestViewerDragOutRightAway(t *testing.T) {
 	if d == nil || d.ready() != "" {
 		t.Fatalf("显示后：开始准备了 %v", d != nil)
 	}
-	tt.Press(imageX, imageY)
-	tt.Move(imageX+20, imageY+18) // 文件还在等 gate：开始拖时等它的话这里回不来
+	tt.Press(ui.Point{X: imageX, Y: imageY}, 0)
+	tt.MoveTo(ui.Point{X: imageX + 20, Y: imageY + 18}) // 文件还在等 gate：开始拖时等它的话这里回不来
 	if len(v.offered.Formats()) != 0 {
 		t.Fatalf("没写好时给了 %v", v.offered.Formats())
 	}
 	tt.Key(0, ui.KeyEscape)
-	tt.Release(imageX+20, imageY+18)
+	tt.Release(ui.Point{X: imageX + 20, Y: imageY + 18})
 	tt.Frame()
 
 	close(files.gate)
 	waitFor(t, tt, func() bool { return d.ready() != "" })
 	tt.Advance(time.Second)
-	tt.Press(imageX, imageY)
-	tt.Move(imageX+20, imageY+18)
+	tt.Press(ui.Point{X: imageX, Y: imageY}, 0)
+	tt.MoveTo(ui.Point{X: imageX + 20, Y: imageY + 18})
 	paths, err := v.offered.Files()
 	if err != nil || !slices.Equal(paths, []string{d.ready()}) {
 		t.Fatalf("拖出去的文件：%q %v，写好的 %q", paths, err, d.ready())
 	}
 	tt.Key(0, ui.KeyEscape) // 放弃这次拖
-	tt.Release(imageX+20, imageY+18)
+	tt.Release(ui.Point{X: imageX + 20, Y: imageY + 18})
 	tt.Frame()
 }
 
@@ -487,9 +493,9 @@ func TestViewerLoadedImageFetchedOnce(t *testing.T) {
 		return shot, nil
 	}
 	ch.SetItems(userImages(t, 1))
-	tt, w := viewerTesterWith(ch, false, files, true)
+	tt, w := viewerTesterWith(t, ch, false, files, true)
 	tt.Frame() // 聊天里开始取，卡在 gate
-	w.v = NewViewer(ch, ch.items[0].Images, 0)
+	tester.Update(tt, func() { w.v = NewViewer(ch, ch.items[0].Images, 0) })
 	tt.Frame() // 看大图显示着它
 	close(gate)
 	settleImages(ch, tt)
@@ -531,64 +537,61 @@ func TestViewerOpenCloseMotion(t *testing.T) {
 	ch, tt, w, _ := oneImage(t, nil, false)
 	thumb := firstImage(t, tt)
 	key := ch.items[0].Images[0].CacheKey()
-	tt.ClickAt(center(thumb))
+	tt.ClickAt(thumb.Center())
 	tt.Frame()
 	v := w.v
 	if v == nil {
 		t.Fatal("没打开看大图")
 	}
-	if !near(v.motion.chat, thumb) || ch.hidden != key {
-		t.Fatalf("开始时：起点 %+v，聊天里那张在 %+v，聊天里不画的 %q", v.motion.chat, thumb, ch.hidden)
+	if !near(v.motion.chat, thumb) || ch.hidden.Peek() != key {
+		t.Fatalf("开始时：起点 %+v，聊天里那张在 %+v，聊天里不画的 %q", v.motion.chat, thumb, ch.hidden.Peek())
 	}
 	finish(tt)
 	tt.Frame()
-	if ch.hiding != "" {
-		t.Fatalf("开好了聊天里还不画 %q", ch.hiding)
+	if ch.hidden.Peek() != "" {
+		t.Fatalf("开好了聊天里还不画 %q", ch.hidden.Peek())
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("开好了还在要帧")
 	}
 
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if w.v == nil || !v.motion.closing || !near(v.motion.chat, thumb) || !near(v.motion.big, imageRect) {
+	if w.v == nil || !v.motion.closing.Peek() || !near(v.motion.chat, thumb) || !near(v.motion.big, imageRect) {
 		t.Fatalf("关上开始：开着 %v，%+v", w.v != nil, v.motion)
 	}
 	tt.Advance(motionAnimation.Duration / 2)
-	if w.v == nil || ch.hidden != key {
-		t.Fatalf("关到一半：开着 %v，聊天里不画的 %q", w.v != nil, ch.hidden)
+	if w.v == nil || ch.hidden.Peek() != key {
+		t.Fatalf("关到一半：开着 %v，聊天里不画的 %q", w.v != nil, ch.hidden.Peek())
 	}
 	tt.Advance(motionAnimation.Duration)
 	tt.Frame()
-	if w.v != nil || ch.hiding != "" {
-		t.Fatalf("关上后：开着 %v，聊天里不画的 %q", w.v != nil, ch.hiding)
+	if w.v != nil || ch.hidden.Peek() != "" {
+		t.Fatalf("关上后：开着 %v，聊天里不画的 %q", w.v != nil, ch.hidden.Peek())
 	}
 }
 
-func flightTester(v *Viewer, key string, big ui.Rect, f *flight) *ui.Tester {
-	return tester.New(func(c *ui.Context) {
-		if !v.motion.done {
-			*f = v.animate(c, ui.Box(c).Size(10, 10), key, big)
-		}
+func flightTester(t testing.TB, v *Viewer, big ui.Rect, f *flight) *ui.Tester {
+	return tester.New(t, func() {
+		v.mountMotion()
+		ui.Watch(func() flight { return v.flight(big) }, func(value, _ flight) { *f = value })
 	}, 900, 700)
 }
 
 func TestViewerFlight(t *testing.T) {
 	ch := New()
 	list := userImages(t, 1)[0].Images
-	key := list[0].CacheKey()
 	thumb := ui.Rect{X: 600, Y: 500, W: 148, H: 148}
-	ch.placed[key] = thumb
 	v := NewViewer(ch, list, 0)
+	v.motion.chat = thumb
 	var f flight
-	tt := flightTester(v, key, imageRect, &f)
-	tt.Frame()
+	tt := flightTester(t, v, imageRect, &f)
 	if !f.flying || !f.fromChat || !near(f.rect, thumb) || f.reveal != 0 || f.radius != thumbRadius {
 		t.Fatalf("开始时：%+v", f)
 	}
 	tt.Advance(motionAnimation.Duration / 2)
-	if !between(f.rect, thumb, imageRect) || !(f.reveal > 0 && f.reveal < 1) || ch.hidden != key {
-		t.Errorf("一半时：%+v，聊天里不画的 %q", f, ch.hidden)
+	if !between(f.rect, thumb, imageRect) || !(f.reveal > 0 && f.reveal < 1) {
+		t.Errorf("一半时：%+v", f)
 	}
 	tt.Advance(motionAnimation.Duration)
 	tt.Frame()
@@ -596,7 +599,7 @@ func TestViewerFlight(t *testing.T) {
 		t.Fatalf("开好了：%+v", f)
 	}
 
-	v.motion.close(imageRect, thumb)
+	tester.Update(tt, func() { v.motion.close(imageRect, thumb) })
 	tt.Frame()
 	tt.Advance(motionAnimation.Duration / 2)
 	if !f.flying || !between(f.rect, imageRect, thumb) {
@@ -612,9 +615,8 @@ func TestViewerFlight(t *testing.T) {
 func TestViewerMotionWithoutPlace(t *testing.T) {
 	ch, tt, w, _ := oneImage(t, nil, false)
 	list := ch.items[0].Images
-	ch.SetItems(decodeItems(t, `[{"kind":"user","id":"u2","text":"没有图"}]`))
-	tt.Frame()
-	w.v = NewViewer(ch, list, 0)
+	tester.Update(tt, func() { ch.SetItems(decodeItems(t, `[{"kind":"user","id":"u2","text":"没有图"}]`)) })
+	tester.Update(tt, func() { w.v = NewViewer(ch, list, 0) })
 	tt.Frame()
 	if w.v.motion.chat.W != 0 {
 		t.Fatalf("起点：%+v", w.v.motion.chat)
@@ -629,7 +631,7 @@ func TestViewerMotionWithoutPlace(t *testing.T) {
 		t.Fatalf("聊天那一头：%+v", f.rect)
 	}
 	finish(tt)
-	w.v.close()
+	tester.Update(tt, w.v.close)
 	finish(tt)
 	if w.v != nil {
 		t.Fatal("没关上")
@@ -638,8 +640,7 @@ func TestViewerMotionWithoutPlace(t *testing.T) {
 	// animate 给的：从缩小的那一头淡入
 	v := NewViewer(New(), list, 0)
 	var f flight
-	ft := flightTester(v, list[0].CacheKey(), imageRect, &f)
-	ft.Frame()
+	flightTester(t, v, imageRect, &f)
 	if !f.flying || f.fromChat || !near(f.rect, shrunk(imageRect)) || f.alpha != 0 {
 		t.Fatalf("开始时：%+v", f)
 	}
@@ -653,7 +654,7 @@ func TestViewerBackdropFades(t *testing.T) {
 		return 0.2126*float64(p.R) + 0.7152*float64(p.G) + 0.0722*float64(p.B)
 	}
 	under := luma()
-	tt.ClickAt(center(firstImage(t, tt)))
+	tt.ClickAt(firstImage(t, tt).Center())
 	tt.Frame()
 	tt.Advance(motionAnimation.Duration / 2)
 	half := luma()

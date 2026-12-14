@@ -92,20 +92,20 @@ func TestComposerLabelsFollowChatWidth(t *testing.T) {
 		}
 	}
 	check(true, true)
-	f.tt.SetSize(1100, 860)
+	f.tt.Resize(1100, 860)
 	f.push(todoList)
 	f.see(t, "收起会话详情")
 	check(false, false)
 	f.click(t, "收起会话详情")
 	check(true, true)
-	f.tt.SetSize(880, 860)
+	f.tt.Resize(880, 860)
 	f.tt.Frame()
 	check(false, true)
 }
 
 func TestCompactComposerToolbarIconsOnly(t *testing.T) {
 	f := newChatFixture(t)
-	f.tt.SetSize(760, 860)
+	f.tt.Resize(760, 860)
 	f.answers["system.cpu"] = `{"percent":93,"cores":8}`
 	f.withHosts(t, "lab")
 	f.hub.ListAll()
@@ -139,7 +139,7 @@ func TestCompactComposerToolbarIconsOnly(t *testing.T) {
 	// 悬停在圆钮上一会儿，提示气泡里是完整说明
 	model := f.toolbarButtons(t, locales.ComposerModelDescription("claude-fake"))[0]
 	before := countText(f.tt.Texts(), model.Name)
-	f.tt.Move(model.Bounds.X+model.Bounds.W/2, model.Bounds.Y+model.Bounds.H/2)
+	f.tt.MoveTo(model.Bounds.Center())
 	f.tt.Advance(time.Second)
 	f.tt.Frame()
 	if got := countText(f.tt.Texts(), model.Name); got != before+1 {
@@ -215,7 +215,7 @@ func TestComposerModelButtonGraysWhenLocked(t *testing.T) {
 // 模型按钮按中枢的图标键画：Antigravity 的元素写符号，Orchestrator 的外框中间写它用的元素（同手机版 ModelIcon）。
 func TestComposerModelButtonDrawsIconKey(t *testing.T) {
 	f := agyChat(t, `{"on":false,"locked":false}`)
-	f.tt.SetSize(760, 860)
+	f.tt.Resize(760, 860)
 	f.tt.Frame()
 	name := locales.ComposerModelDescription("gemini-4-neon")
 	f.checkIconsOnly(t, []string{name}, []string{"Ne"}, nil)

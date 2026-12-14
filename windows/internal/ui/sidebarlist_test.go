@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +20,7 @@ func TestSidebarBuildsOnlyRowsInView(t *testing.T) {
 			Title: fmt.Sprintf("会话 %03d", i), Cwd: "/srv/work", Updated: now.UnixMilli() - int64(i)*60_000})
 	}
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: list})
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.tt.Frame()
 	built := 0
 	for _, text := range f.tt.Texts() {
@@ -31,9 +32,7 @@ func TestSidebarBuildsOnlyRowsInView(t *testing.T) {
 		t.Fatalf("%d 个会话建了 %d 段会话标题（最后一个建了：%v）", n, built, f.tt.HasText(fmt.Sprintf("会话 %03d", n-1)))
 	}
 
-	if err := f.tt.ClickWith(ui.Cmd, "会话 000"); err != nil {
-		t.Fatal(err)
-	}
+	f.clickRowWith(t, ui.Cmd, "会话 000")
 	f.tt.Key(ui.Cmd, ui.KeyA)
 	f.tt.Frame()
 	if got, want := len(f.app.chosen()), len(f.app.visible()); got != want || want <= n {

@@ -567,6 +567,8 @@ func contractClaudeCfgDefaults() cfg.DeviceDefaults {
 func contractAccounts() Accounts {
 	extraUsed := 0.35
 	headline := WindowView{Label: "5 小时", Percent: "42%", Used: new(0.42), Severity: "normal", Reset: "2 小时后重置"}
+	window := headline
+	window.Percent = "已用 42%"
 	return Accounts{
 		Loaded: true,
 		Accounts: []AccountRow{{
@@ -584,7 +586,7 @@ func contractAccounts() Accounts {
 		Relay:   "",
 		Quota: &QuotaView{
 			Plan: "Max", Unavailable: false, LoginEnded: false, Blocked: false, BlockedText: "",
-			Windows: []WindowView{headline},
+			Windows: []WindowView{window},
 			Extra: &ExtraView{
 				Label:  "额外用量（本月）",
 				Amount: "剩余 $13.00",

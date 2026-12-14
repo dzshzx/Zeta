@@ -35,6 +35,19 @@ func TestUsagePopoverListsTurns(t *testing.T) {
 	}
 }
 
+func TestUsagePopoverUpdatesWhileOpen(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"usage":{"context_tokens":20,"context_window":100,"fraction":0.2}`)
+	f.click(t, locales.ComposerContextPercent(20))
+	f.see(t, "20 / 100 · 20.0%")
+	f.push(`"usage":{"context_tokens":40,"context_window":100,"fraction":0.4}`)
+	f.see(t, "40 / 100 · 40.0%", locales.ComposerCompact())
+	if _, ok := f.tt.AccessNamed(locales.ComposerContextPercent(40)); !ok {
+		t.Fatal("弹出框打开期间，底栏按钮也应显示最新用量")
+	}
+}
+
 func TestUsagePopoverWithoutTurns(t *testing.T) {
 	t.Run("空对话隐藏整节且无双分割线", func(t *testing.T) {
 		f := newChatFixture(t)
@@ -42,12 +55,16 @@ func TestUsagePopoverWithoutTurns(t *testing.T) {
 		f.push(`"usage":{"level":"normal","total":{}}`)
 		f.click(t, "上下文用量")
 		f.see(t, "首轮后显示", "压缩上下文")
-		f.notSee(t, "本对话累计", "输入", "缓存读取", "缓存率", "缓存写入", "输出", "费用", "各轮", "第 1 轮")
+		// 输入区的提示语也包含「输入」，此处检查用量行的完整标题。
+		if _, ok := f.tt.Find("输入"); ok {
+			t.Error("首轮前不应有输入用量行")
+		}
+		f.notSee(t, "本对话累计", "缓存读取", "缓存率", "缓存写入", "输出", "费用", "各轮", "第 1 轮")
 		noteRect, ok := f.tt.Find("首轮后显示")
 		if !ok {
 			t.Fatalf("没有上下文说明：%q", f.tt.Texts())
 		}
-		btn, ok := f.tt.Access("压缩上下文")
+		btn, ok := f.tt.AccessNamed("压缩上下文")
 		if !ok {
 			t.Fatalf("没有压缩上下文按钮：%q", f.tt.Texts())
 		}
@@ -151,7 +168,7 @@ func TestUsagePopoverLeavesRoomForScrollbar(t *testing.T) {
 	f.newChat(t)
 	f.push(`"usage":{"context_tokens":42000,"context_window":100000,"fraction":0.42,"level":"normal","total":{}}`)
 	f.click(t, "上下文用量：42%")
-	box, ok := f.tt.Access(locales.ComposerUsage())
+	box, ok := f.tt.AccessNamed(locales.ComposerUsage())
 	if !ok {
 		t.Fatalf("没有用量的滚动区：%q", f.tt.Texts())
 	}
