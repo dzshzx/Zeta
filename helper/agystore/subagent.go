@@ -175,17 +175,20 @@ func (t *ToolOutputTail) FindAfter(toolName, callID string, rawInput json.RawMes
 	)
 	for i := range t.pairs {
 		p := &t.pairs[i]
-		if callID != "" && p.call.id == callID && (p.res.genericOutput() != "" || len(p.res.TruncatedFields) > 0) {
+		if callID != "" && (p.call.id == callID || p.call.altID() == callID) && (p.res.genericOutput() != "" || len(p.res.TruncatedFields) > 0) {
 			matchedID = &p.res
 		}
-		if toolName != "" && rawToolMatchesNameWith(p.call.tool, toolName, t.ctx.get) {
+		if toolName != "" && (callID == "" || p.call.tool.ID == "") && rawToolMatchesNameWith(p.call.tool, toolName, t.ctx.get) {
 			candidates = append(candidates, *p)
 		}
 	}
-	if matchedID != nil && matchedID.StepIndex >= minStep && !claimed[matchedID.StepIndex] {
-		if out := resolveRawStepOutput(t.path, *matchedID); out != "" {
-			return out, matchedID.StepIndex, true
+	if matchedID != nil {
+		if matchedID.StepIndex >= minStep && !claimed[matchedID.StepIndex] {
+			if out := resolveRawStepOutput(t.path, *matchedID); out != "" {
+				return out, matchedID.StepIndex, true
+			}
 		}
+		return "", -1, false
 	}
 	return pickCandidateToolOutputAfter(t.path, candidates, marshalJSONFieldValues(rawInput), minStep, claimed)
 }

@@ -85,6 +85,23 @@ func TestFindToolOutputAfterFiltersMinStepClaimedAndInputMismatch(t *testing.T) 
 	}
 }
 
+func TestFindAfterCannotClaimAnotherExplicitCall(t *testing.T) {
+	dir := t.TempDir()
+	const sid = "12345678-1234-4234-8234-123456789abf"
+	writeTestTranscript(t, dir, sid,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"id":"one","name":"run_command","args":{"CommandLine":"test"}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","tool_call_id":"one","content":"first"}`,
+	)
+	tail := ReadToolOutputTail(dir, sid)
+	args := json.RawMessage(`{"CommandLine":"test"}`)
+	if _, _, ok := tail.FindAfter("run_command", "two", args, 0, nil); ok {
+		t.Fatal("明确属于另一次调用的命令回执不应按参数匹配")
+	}
+	if out, _, ok := tail.FindAfter("run_command", "one", args, 0, nil); !ok || out != "first" {
+		t.Errorf("未按标识命中 %q", out)
+	}
+}
+
 func TestFindSubagentsByCallsReadsOnlyTheTail(t *testing.T) {
 	agyDir := t.TempDir()
 	const (

@@ -151,6 +151,7 @@ type awaitingSwarmTool struct {
 type swarmOutputBackfill struct {
 	minStep     int
 	claimed     map[int]bool
+	commandIDs  map[string]bool
 	awaiting    []awaitingSwarmTool
 	rechecks    int
 	lastStat    fsutil.FileStat

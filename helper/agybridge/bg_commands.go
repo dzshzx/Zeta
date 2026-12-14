@@ -60,13 +60,19 @@ func (b *bridge) registerActiveTask(task *bgTask, toolUseID string, isBackground
 }
 
 func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, taskID string) {
-	if tr.failed || tr.backgroundID != "" || taskID == "" {
+	if tr.failed || taskID == "" || taskID == tr.backgroundID {
 		return
 	}
+	// 实时回执可能早于记录落盘。已认领的任务结束后也不能再配给同参数的新命令。
+	s := &b.swarmOutputs
+	if s.commandIDs[taskID] || b.activeTasks[taskID] != nil {
+		return
+	}
+	if s.commandIDs == nil {
+		s.commandIDs = map[string]bool{}
+	}
+	s.commandIDs[taskID] = true
 	tr.backgroundID = taskID
-	if _, exists := b.activeTasks[taskID]; exists {
-		return
-	}
 	b.registerActiveTask(&bgTask{
 		id:          taskID,
 		taskType:    "local_bash",
