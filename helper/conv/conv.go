@@ -229,10 +229,10 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		r:             transcript.New(""), shellCommands: map[string]bool{}, contextNotes: map[string]bool{},
 		options: map[int]Options{}, holders: map[int]string{},
 		cursors: map[int]*clientCursor{},
-		usage:   usage.New(), tasks: tasks.New(),
+		tasks:   tasks.New(),
 		stateRefs: stateRefs, isFenceStale: spec.isFenceStale,
 	}
-	c.usage.SetExternalTiming(harness != sessionproto.HarnessClaude)
+	c.usage = c.newUsageTracker()
 	c.ultracode.on = spec.Ultracode
 	c.initObservers()
 	c.modes.claudeDefault = c.defaultModeFunc()
@@ -857,6 +857,12 @@ func (c *Conversation) tool() *Harness {
 }
 
 func (c *Conversation) def() harnessdef.Harness { return harnessdef.For(c.harness) }
+
+func (c *Conversation) newUsageTracker() *usage.Tracker {
+	t := usage.New()
+	t.SetExternalTiming(c.def().Caps().ExternalTiming)
+	return t
+}
 
 func (c *Conversation) quotaSink() Quota { return c.tool().Quota }
 

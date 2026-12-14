@@ -124,10 +124,8 @@ type trackedTool struct {
 }
 
 type agyStepTimer struct {
-	reqStartMs        int64
-	firstTokenMs      int64
-	lastTokenMs       int64
-	streamEndMs       int64
+	clock             usage.StepClock
+	pendingTTFT       usage.StepTiming
 	unsettledDecodeMs int64
 	settledTurnOut    int64
 }
@@ -137,60 +135,45 @@ func (st *agyStepTimer) markRequestStart(now int64) {
 		return
 	}
 	st.stashActiveDecode(now)
-	st.reqStartMs = now
+	st.clock.SetRequestStart(now)
 }
 
-func (st *agyStepTimer) recordToken(now int64) usage.StepTiming {
+func (st *agyStepTimer) recordToken(now int64) {
 	if now <= 0 {
-		return usage.StepTiming{}
-	}
-	if st.firstTokenMs > 0 && st.streamEndMs > 0 {
-		st.stashActiveDecode(now)
-	}
-	if st.firstTokenMs == 0 {
-		st.firstTokenMs = now
-		st.lastTokenMs = now
-		st.streamEndMs = 0
-		if st.reqStartMs > 0 && now >= st.reqStartMs {
-			ttft := usage.NewTTFTStep(now - st.reqStartMs)
-			st.reqStartMs = 0
-			return ttft
-		}
-		return usage.StepTiming{}
-	}
-	if now > st.lastTokenMs {
-		st.lastTokenMs = now
-	}
-	return usage.StepTiming{}
-}
-
-func (st *agyStepTimer) lockStreamEnd(now int64) {
-	if st.firstTokenMs > 0 && st.streamEndMs == 0 && now > 0 {
-		st.streamEndMs = max(st.lastTokenMs, now)
-	}
-}
-
-func (st *agyStepTimer) stashActiveDecode(now int64) {
-	if st.firstTokenMs <= 0 {
 		return
 	}
-	end := st.streamEndMs
-	if end <= 0 {
-		end = max(st.lastTokenMs, now)
+	if st.clock.Active() && st.clock.Ended() {
+		st.stashActiveDecode(now)
 	}
-	if d := end - st.firstTokenMs; d > 0 {
-		st.unsettledDecodeMs += d
+	if ttft := st.clock.RecordToken(now); !ttft.Empty() {
+		st.pendingTTFT = st.pendingTTFT.Add(ttft)
 	}
-	st.firstTokenMs = 0
-	st.lastTokenMs = 0
-	st.streamEndMs = 0
 }
 
-func (st *agyStepTimer) consumeDecodeMs(now int64) int64 {
-	st.stashActiveDecode(now)
-	d := st.unsettledDecodeMs
-	st.unsettledDecodeMs = 0
-	return d
+func (st *agyStepTimer) lockStreamEnd(now int64) { st.clock.LockEnd(now) }
+
+func (st *agyStepTimer) stashActiveDecode(now int64) {
+	if !st.clock.Active() {
+		return
+	}
+	if d := st.clock.DecodeMs(now); d > 0 {
+		st.unsettledDecodeMs += d
+	}
+	st.clock.ResetStream()
+}
+
+// settleOutput 结算截至当前累计输出 totalOut 的新增解码耗时与待上报的首字延迟。
+func (st *agyStepTimer) settleOutput(now, totalOut int64) usage.StepTiming {
+	out := st.pendingTTFT
+	st.pendingTTFT = usage.StepTiming{}
+	if stepOut := totalOut - st.settledTurnOut; stepOut > 0 {
+		st.settledTurnOut = totalOut
+		st.stashActiveDecode(now)
+		decMs := st.unsettledDecodeMs
+		st.unsettledDecodeMs = 0
+		out = out.Add(usage.NewDecodeStep(decMs, stepOut))
+	}
+	return out
 }
 
 type turnStream struct {
@@ -344,12 +327,7 @@ func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 	if ts.outOfTurn {
 		b.touchOutOfTurnLocked()
 	}
-	if st := ts.timing.recordToken(b.Now().UnixMilli()); !st.Empty() {
-		b.Emit(bridgekit.StreamEvent(map[string]any{
-			"type":        "step_timing",
-			"step_timing": st,
-		}))
-	}
+	ts.timing.recordToken(b.Now().UnixMilli())
 	ts.WriteDelta(kind, u.Content.Text)
 }
 
@@ -664,11 +642,7 @@ func (b *bridge) onUsageUpdate(raw json.RawMessage) {
 		_, curOut, _, _ := agystore.NormalizeUsage(
 			tu.InputTokens, tu.OutputTokens, tu.CachedReadTokens, tu.CachedWriteTokens, tu.ThoughtTokens,
 		)
-		if stepOut := curOut - ts.timing.settledTurnOut; stepOut > 0 {
-			ts.timing.settledTurnOut = curOut
-			decMs := ts.timing.consumeDecodeMs(b.Now().UnixMilli())
-			stepTiming = usage.NewDecodeStep(decMs, stepOut)
-		}
+		stepTiming = ts.timing.settleOutput(b.Now().UnixMilli(), curOut)
 	}
 	if u.Size > 0 {
 		b.windowSize = u.Size

@@ -29,20 +29,36 @@ func (a StepTiming) Empty() bool {
 	return a.TTFTSteps <= 0 && (a.DecodeMs < minDecodeMs || a.DecodeTokens <= 0)
 }
 
+// AvgTTFTMsValue 返回平均首字延迟（毫秒，四舍五入）与是否有效。
+func (a StepTiming) AvgTTFTMsValue() (int64, bool) {
+	if a.TTFTSteps <= 0 || a.TTFTMs < 0 {
+		return 0, false
+	}
+	return int64(math.Round(float64(a.TTFTMs) / float64(a.TTFTSteps))), true
+}
+
 // AvgTTFTMs 返回平均首字延迟（毫秒，四舍五入）；无记录时返回 nil。
 func (a StepTiming) AvgTTFTMs() *int64 {
-	if a.TTFTSteps <= 0 || a.TTFTMs < 0 {
-		return nil
+	if v, ok := a.AvgTTFTMsValue(); ok {
+		return ptr(v)
 	}
-	return ptr(int64(math.Round(float64(a.TTFTMs) / float64(a.TTFTSteps))))
+	return nil
+}
+
+// TokensPerSecondValue 返回纯解码输出速度（tok/s）与是否有效。
+func (a StepTiming) TokensPerSecondValue() (float64, bool) {
+	if a.DecodeMs < minDecodeMs || a.DecodeTokens <= 0 {
+		return 0, false
+	}
+	return float64(a.DecodeTokens) * 1000 / float64(a.DecodeMs), true
 }
 
 // TokensPerSecond 返回纯解码输出速度（tok/s）；有效解码耗时不足门槛或无输出时返回 nil。
 func (a StepTiming) TokensPerSecond() *float64 {
-	if a.DecodeMs < minDecodeMs || a.DecodeTokens <= 0 {
-		return nil
+	if v, ok := a.TokensPerSecondValue(); ok {
+		return ptr(v)
 	}
-	return ptr(float64(a.DecodeTokens) * 1000 / float64(a.DecodeMs))
+	return nil
 }
 
 // NewTTFTStep 构造单步首字延迟样本；耗时为负时返回零值。
@@ -59,4 +75,85 @@ func NewDecodeStep(decodeMs, outputTokens int64) StepTiming {
 		return StepTiming{}
 	}
 	return StepTiming{DecodeMs: decodeMs, DecodeTokens: outputTokens}
+}
+
+// StepClock 追踪单次主对话模型步的请求起点、首字时刻、末包时刻与锁尾时刻（Unix 毫秒）。
+type StepClock struct {
+	reqStartMs   int64
+	firstTokenMs int64
+	lastTokenMs  int64
+	streamEndMs  int64
+}
+
+// SetRequestStart 在当前步尚未吐字前记录或更新请求起点。
+func (c *StepClock) SetRequestStart(now int64) {
+	if now <= 0 || c.firstTokenMs > 0 {
+		return
+	}
+	c.reqStartMs = now
+}
+
+// ClearRequestStart 清空待匹配首字的请求起点（如进入压缩期间）。
+func (c *StepClock) ClearRequestStart() {
+	c.reqStartMs = 0
+}
+
+// Active 报告当前步是否已收到首个输出分片。
+func (c *StepClock) Active() bool { return c.firstTokenMs > 0 }
+
+// Ended 报告当前步是否已锁定流式结束时刻。
+func (c *StepClock) Ended() bool { return c.streamEndMs > 0 }
+
+// RecordToken 记录一次内容分片到达；首个分片若匹配到 reqStartMs 则返回该步 TTFT 样本并清空起点。
+func (c *StepClock) RecordToken(now int64) StepTiming {
+	if now <= 0 {
+		return StepTiming{}
+	}
+	if c.firstTokenMs == 0 {
+		c.firstTokenMs = now
+		c.lastTokenMs = now
+		c.streamEndMs = 0
+		if c.reqStartMs > 0 && now >= c.reqStartMs {
+			ttft := NewTTFTStep(now - c.reqStartMs)
+			c.reqStartMs = 0
+			return ttft
+		}
+		return StepTiming{}
+	}
+	if now > c.lastTokenMs {
+		c.lastTokenMs = now
+	}
+	return StepTiming{}
+}
+
+// LockEnd 锁定当前流式解码的结束时刻（例如工具调用开始或 message_stop 时），防止后续等待混入解码耗时。
+func (c *StepClock) LockEnd(now int64) {
+	if c.firstTokenMs > 0 && c.streamEndMs == 0 && now > 0 {
+		c.streamEndMs = max(c.lastTokenMs, now)
+	}
+}
+
+// DecodeMs 返回当前步截至 now（或已锁定的 streamEndMs）的纯解码毫秒数；尚未吐字时返回 0。
+func (c *StepClock) DecodeMs(now int64) int64 {
+	if c.firstTokenMs <= 0 {
+		return 0
+	}
+	end := c.streamEndMs
+	if end <= 0 {
+		end = max(c.lastTokenMs, now)
+	}
+	return max(end-c.firstTokenMs, 0)
+}
+
+// ResetStream 重置当前步的流式时间戳，保留 reqStartMs。
+func (c *StepClock) ResetStream() {
+	c.firstTokenMs = 0
+	c.lastTokenMs = 0
+	c.streamEndMs = 0
+}
+
+// Reset 清空请求起点与当前步流式时间戳。
+func (c *StepClock) Reset() {
+	c.reqStartMs = 0
+	c.ResetStream()
 }

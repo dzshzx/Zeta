@@ -89,13 +89,10 @@ type liveMessage struct {
 }
 
 type claudeStepState struct {
-	reqStart     int64
-	msgID        string
-	firstTokenAt int64
-	lastDeltaAt  int64
-	stepEndAt    int64
-	settled      bool
-	settledIDs   map[string]bool
+	clock      StepClock
+	msgID      string
+	settled    bool
+	settledIDs map[string]bool
 }
 
 // SetExternalTiming 声明本对话的步级计时是否由外部桥接显式上报（非 Claude 原生流时设为真）。
@@ -106,10 +103,10 @@ func (t *Tracker) SetExternalTiming(on bool) {
 // MarkRequestStart 记录主对话发起模型请求的时刻（Unix 毫秒），供 Claude 原生流计算首字延迟。
 // 尚未收到当前步首字前再次调用会更新为更准确的起点（如剔除冷启动开销）。
 func (t *Tracker) MarkRequestStart(now int64) {
-	if t.externalTiming || now <= 0 || t.claudeStep.firstTokenAt > 0 {
+	if t.externalTiming {
 		return
 	}
-	t.claudeStep.reqStart = now
+	t.claudeStep.clock.SetRequestStart(now)
 }
 
 // New 建一个空的 Tracker。
@@ -142,6 +139,8 @@ func (t *Tracker) ProcessStarted(carried *Carried, compactPercent int) {
 	// 新进程的开关和压缩点要等它自己报
 	t.autoCompact = nil
 	t.reportedThreshold = nil
+	t.liveTiming = StepTiming{}
+	t.resetClaudeTurn()
 }
 
 // Rebase：下一个 result 的基线换成 carried（见 Carried），不知道时为 nil。
@@ -168,22 +167,30 @@ type compactMetadata struct {
 	PostTokens *int64 `json:"post_tokens"`
 }
 
+// nonEmptyJSON 零拷贝判断 JSON 字段是否为非空字符串，避免在高频流式 delta 路径上拷贝文本载荷。
+type nonEmptyJSON bool
+
+func (n *nonEmptyJSON) UnmarshalJSON(b []byte) error {
+	*n = len(b) > 2 && b[0] == '"'
+	return nil
+}
+
 type streamEventPayload struct {
 	CodexUsage   *CodexUsage `json:"codex_usage"`
 	StepTiming   *StepTiming `json:"step_timing"`
 	Type         string      `json:"type"`
 	Message      *message    `json:"message"` // message_start
 	Usage        *apiUsage   `json:"usage"`   // message_delta
-	ContentBlock *struct {
-		Type     string `json:"type"`
-		Text     string `json:"text"`
-		Thinking string `json:"thinking"`
+	ContentBlock struct {
+		Type     string       `json:"type"`
+		Text     nonEmptyJSON `json:"text"`
+		Thinking nonEmptyJSON `json:"thinking"`
 	} `json:"content_block"` // content_block_start
-	Delta *struct {
-		Type        string `json:"type"`
-		Text        string `json:"text"`
-		Thinking    string `json:"thinking"`
-		PartialJSON string `json:"partial_json"`
+	Delta struct {
+		Type        string       `json:"type"`
+		Text        nonEmptyJSON `json:"text"`
+		Thinking    nonEmptyJSON `json:"thinking"`
+		PartialJSON nonEmptyJSON `json:"partial_json"`
 	} `json:"delta"` // content_block_delta
 }
 
@@ -264,7 +271,7 @@ func (t *Tracker) observeEvent(e event, now int64) bool {
 	case "user":
 		if main && !t.externalTiming && now > 0 && e.Message != nil && hasToolResult(e.Message) {
 			t.resetClaudeActiveStep()
-			t.claudeStep.reqStart = now
+			t.claudeStep.clock.SetRequestStart(now)
 		}
 		return false
 	case "result":
@@ -277,13 +284,13 @@ func (t *Tracker) observeEvent(e event, now int64) bool {
 			t.legacyResumeTurn = ""
 		}
 		if e.Subtype == "status" && e.Status != nil && *e.Status == "compacting" {
-			t.claudeStep.reqStart = 0
+			t.claudeStep.clock.ClearRequestStart()
 			return false
 		}
 		if e.Subtype != "compact_boundary" {
 			return false
 		}
-		t.claudeStep.reqStart = 0
+		t.claudeStep.clock.ClearRequestStart()
 		t.compactions++
 		t.contextTokens = postTokens(e.CompactMetadata)
 		t.estimated = true
@@ -373,15 +380,14 @@ func hasToolResult(m *message) bool {
 
 func (t *Tracker) resetClaudeActiveStep() {
 	t.claudeStep.msgID = ""
-	t.claudeStep.firstTokenAt = 0
-	t.claudeStep.lastDeltaAt = 0
-	t.claudeStep.stepEndAt = 0
+	t.claudeStep.clock.ResetStream()
 	t.claudeStep.settled = false
 }
 
 func (t *Tracker) resetClaudeTurn() {
-	t.claudeStep.reqStart = 0
-	t.resetClaudeActiveStep()
+	t.claudeStep.clock.Reset()
+	t.claudeStep.msgID = ""
+	t.claudeStep.settled = false
 	clear(t.claudeStep.settledIDs)
 }
 
@@ -393,37 +399,31 @@ func (t *Tracker) observeClaudeStreamTiming(ev *streamEventPayload, now int64) b
 			t.claudeStep.msgID = ev.Message.ID
 		}
 	case "content_block_start":
-		b := ev.ContentBlock
-		if b == nil {
-			return false
-		}
-		if b.Type == "tool_use" || b.Type == "server_tool_use" || b.Text != "" || b.Thinking != "" {
+		b := &ev.ContentBlock
+		if b.Type == "tool_use" || b.Type == "server_tool_use" || b.Text || b.Thinking {
 			return t.recordClaudeToken(now)
 		}
 	case "content_block_delta":
-		d := ev.Delta
-		if d == nil {
-			return false
-		}
-		if (d.Type == "text_delta" && d.Text != "") ||
-			(d.Type == "thinking_delta" && d.Thinking != "") ||
-			(d.Type == "input_json_delta" && d.PartialJSON != "") {
+		d := &ev.Delta
+		if (d.Type == "text_delta" && d.Text) ||
+			(d.Type == "thinking_delta" && d.Thinking) ||
+			(d.Type == "input_json_delta" && d.PartialJSON) {
 			return t.recordClaudeToken(now)
 		}
 	case "message_delta":
 		if ev.Usage != nil {
 			if tokens, ok := ev.Usage.tokens(); ok && tokens.Output > 0 {
-				return t.settleClaudeDecode(max(t.claudeStep.lastDeltaAt, now), tokens.Output)
+				return t.settleClaudeDecode(now, tokens.Output)
 			}
 		}
 	case "message_stop":
-		t.claudeStep.stepEndAt = max(t.claudeStep.lastDeltaAt, now)
+		t.claudeStep.clock.LockEnd(now)
 	}
 	return false
 }
 
 func (t *Tracker) observeClaudeAssistantTiming(m *message, now int64) bool {
-	if m == nil || m.Usage == nil || t.claudeStep.settled || t.claudeStep.firstTokenAt <= 0 {
+	if m == nil || m.Usage == nil || t.claudeStep.settled || !t.claudeStep.clock.Active() {
 		return false
 	}
 	if t.claudeStep.msgID != "" && m.ID != "" && m.ID != t.claudeStep.msgID {
@@ -433,35 +433,19 @@ func (t *Tracker) observeClaudeAssistantTiming(m *message, now int64) bool {
 	if !ok || tokens.Output <= 0 {
 		return false
 	}
-	end := t.claudeStep.stepEndAt
-	if end <= 0 {
-		end = max(t.claudeStep.lastDeltaAt, now)
-	}
-	return t.settleClaudeDecode(end, tokens.Output)
+	return t.settleClaudeDecode(now, tokens.Output)
 }
 
 func (t *Tracker) recordClaudeToken(now int64) bool {
-	if t.claudeStep.firstTokenAt == 0 {
-		t.claudeStep.firstTokenAt = now
-		t.claudeStep.lastDeltaAt = now
-		if t.claudeStep.reqStart > 0 && now >= t.claudeStep.reqStart {
-			st := NewTTFTStep(now - t.claudeStep.reqStart)
-			t.claudeStep.reqStart = 0
-			if !st.Empty() {
-				t.liveTiming = t.liveTiming.Add(st)
-				return t.changed()
-			}
-		}
-		return false
-	}
-	if now > t.claudeStep.lastDeltaAt {
-		t.claudeStep.lastDeltaAt = now
+	if st := t.claudeStep.clock.RecordToken(now); !st.Empty() {
+		t.liveTiming = t.liveTiming.Add(st)
+		return t.changed()
 	}
 	return false
 }
 
-func (t *Tracker) settleClaudeDecode(endAt, outputTokens int64) bool {
-	if t.claudeStep.settled || t.claudeStep.firstTokenAt <= 0 || outputTokens <= 0 {
+func (t *Tracker) settleClaudeDecode(now, outputTokens int64) bool {
+	if t.claudeStep.settled || !t.claudeStep.clock.Active() || outputTokens <= 0 {
 		return false
 	}
 	if id := t.claudeStep.msgID; id != "" {
@@ -475,7 +459,7 @@ func (t *Tracker) settleClaudeDecode(endAt, outputTokens int64) bool {
 		t.claudeStep.settledIDs[id] = true
 	}
 	t.claudeStep.settled = true
-	st := NewDecodeStep(endAt-t.claudeStep.firstTokenAt, outputTokens)
+	st := NewDecodeStep(t.claudeStep.clock.DecodeMs(now), outputTokens)
 	if st.Empty() {
 		return false
 	}

@@ -339,22 +339,6 @@ func FormatContextSummary(u usage.Usage) string {
 	return out
 }
 
-// FormatTTFT 按界面语言格式化首字延迟；无值返回空串。
-func FormatTTFT(locale string, ms *int64) string {
-	if ms == nil {
-		return ""
-	}
-	return usage.FormatTTFT(locale, *ms)
-}
-
-// FormatSpeed 按 DSH 口径格式化纯解码输出速度（tok/s）；无值返回空串。
-func FormatSpeed(tps *float64) string {
-	if tps == nil {
-		return ""
-	}
-	return usage.FormatSpeed(*tps)
-}
-
 // ShowUsageTotals 报告用量弹窗是否需要显示「本对话累计」一节。
 func ShowUsageTotals(u usage.Usage, earlier int) bool {
 	return u.Total.Total() > 0 || len(u.Turns) > 0 || u.TotalCost != nil || earlier > 0 || u.AvgTTFTMs != nil || u.TokensPerSecond != nil
@@ -380,11 +364,15 @@ func FormatTurnDetail(locale string, turn usage.Turn, showCacheRead, showCacheWr
 		}
 		parts = append(parts, m.UsageTurnOutput(usage.FormatTokens(t.Output)))
 	}
-	if ttft := FormatTTFT(locale, turn.AvgTTFTMs()); ttft != "" {
-		parts = append(parts, m.UsageTurnTTFT(ttft))
+	if ms, ok := turn.AvgTTFTMsValue(); ok {
+		if ttft := usage.FormatTTFT(locale, ms); ttft != "" {
+			parts = append(parts, m.UsageTurnTTFT(ttft))
+		}
 	}
-	if speed := FormatSpeed(turn.TokensPerSecond()); speed != "" {
-		parts = append(parts, speed)
+	if tps, ok := turn.TokensPerSecondValue(); ok {
+		if speed := usage.FormatSpeed(tps); speed != "" {
+			parts = append(parts, speed)
+		}
 	}
 	return strings.Join(parts, " · ")
 }

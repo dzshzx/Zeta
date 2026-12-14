@@ -932,7 +932,9 @@ type turnMsg struct {
 func (c *Conversation) startTurn() {
 	c.turnActive = true
 	c.turnStartedAt = c.deps.now()
-	c.usage.MarkRequestStart(c.turnStartedAt)
+	if !c.def().Caps().ExternalTiming {
+		c.usage.MarkRequestStart(c.turnStartedAt)
+	}
 	c.setBusy()
 }
 

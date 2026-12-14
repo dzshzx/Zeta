@@ -132,8 +132,7 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	// Codex 的 thread/fork 复制整份记录，后续通知从父会话累计继续。
 	var full *usage.Tracker
 	if c.harness == sessionproto.HarnessCodex && end == len(c.r.Items) {
-		full = usage.New()
-		full.SetExternalTiming(true)
+		full = c.newUsageTracker()
 		full.PrependHistory(c.usage)
 	}
 	return &forkPlan{

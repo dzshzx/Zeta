@@ -455,7 +455,7 @@ func (b *bridge) forceFinishPreemptedLocked() {
 		b.curStream = nil
 	}
 	b.cancelPendingPrompts(false)
-	b.emitPromptResultWithForkID(prev.sid, acpPromptResult{StopReason: "end_turn"}, max(int64(0), b.Now().Sub(prev.start).Milliseconds()), prev.stream.lastMessageID)
+	b.emitPromptResultWithTiming(prev.sid, acpPromptResult{StopReason: "end_turn"}, max(int64(0), b.Now().Sub(prev.start).Milliseconds()), prev.stream.lastMessageID, nil)
 }
 
 func (b *bridge) activatePendingTurnLocked() {
@@ -547,10 +547,6 @@ func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int
 	b.emitPromptResultWithTiming(sid, pr, durationMs, "", nil)
 }
 
-func (b *bridge) emitPromptResultWithForkID(sid string, pr acpPromptResult, durationMs int64, forkMsgID string) {
-	b.emitPromptResultWithTiming(sid, pr, durationMs, forkMsgID, nil)
-}
-
 func (b *bridge) emitPromptResultWithTiming(sid string, pr acpPromptResult, durationMs int64, forkMsgID string, ts *turnStream) {
 	// 已报过的步号在每个带锚点的 result 处推进（含被抢占后提前收尾的那一轮），磁盘兜底只认比它新的步号
 	if n, ok := agystore.ParseStepID(forkMsgID); ok && n > b.lastReportedStep {
@@ -566,11 +562,7 @@ func (b *bridge) emitPromptResultWithTiming(sid string, pr acpPromptResult, dura
 
 	var remTiming usage.StepTiming
 	if ts != nil && pr.Usage != nil {
-		if remOut := outTok - ts.timing.settledTurnOut; remOut > 0 {
-			ts.timing.settledTurnOut = outTok
-			decMs := ts.timing.consumeDecodeMs(b.Now().UnixMilli())
-			remTiming = usage.NewDecodeStep(decMs, remOut)
-		}
+		remTiming = ts.timing.settleOutput(b.Now().UnixMilli(), outTok)
 	}
 
 	subtype := "success"
