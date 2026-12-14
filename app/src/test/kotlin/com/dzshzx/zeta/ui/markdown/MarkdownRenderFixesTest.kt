@@ -213,9 +213,18 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
                     outerOpened += uri
                 }
             }
-        val handler = MarkdownUriHandler(outer, app) { convOpened += it }
+        val filesOpened = ArrayList<String>()
+        val handler =
+            MarkdownUriHandler(
+                outer,
+                app,
+                onOpenConversation = { convOpened += it },
+                onOpenFile = { filesOpened += it },
+            )
         handler.openUri("conversation://11112222-aaaa-bbbb-cccc-1234567890ab")
         handler.openUri("conversation://bad")
+        handler.openUri("file:///workspace/sample%20image.png")
+        assertEquals(listOf("/workspace/sample image.png"), filesOpened)
         assertEquals(listOf("11112222-aaaa-bbbb-cccc-1234567890ab"), convOpened)
         assertEquals(emptyList<String>(), outerOpened)
     }
