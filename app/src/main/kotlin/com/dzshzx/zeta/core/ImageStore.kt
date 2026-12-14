@@ -165,12 +165,12 @@ object ImageStore {
         val temp = java.io.File.createTempFile("zeta-img-", ".tmp")
         return try {
             val downloaded =
-                files.download(backend, path, temp, limitBytes = MAX_DOWNLOAD).getOrNull()
+                files.download(backend, path, temp, limitBytes = MAX_PREVIEW_FILE_BYTES).getOrNull()
             if (
                 downloaded == null ||
                     !temp.isFile ||
                     temp.length() <= 0L ||
-                    temp.length() > MAX_DOWNLOAD
+                    temp.length() > MAX_PREVIEW_FILE_BYTES
             ) {
                 return null
             }

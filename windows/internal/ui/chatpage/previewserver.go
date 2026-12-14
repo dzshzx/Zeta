@@ -94,8 +94,15 @@ type previewRoute struct {
 	allowExternal atomic.Bool
 
 	assetMu    sync.Mutex
+	pending    map[string]*assetRead
 	assets     map[string][]byte
 	assetBytes int64
+}
+
+type assetRead struct {
+	done chan struct{}
+	data []byte
+	err  error
 }
 
 type previewSession struct {
@@ -131,6 +138,7 @@ func (s *previewServer) register(kind previewKind, remotePath, fileName string, 
 		ctx:        ctx,
 		cancel:     cancel,
 		assets:     map[string][]byte{},
+		pending:    map[string]*assetRead{},
 	}
 
 	s.mu.Lock()
@@ -276,7 +284,6 @@ func (r *previewRoute) close() {
 	r.assetMu.Lock()
 	r.assets = nil
 	r.assetBytes = 0
-	r.data = nil
 	r.assetMu.Unlock()
 }
 
@@ -432,10 +439,10 @@ func (r *previewRoute) serveHTMLAsset(w http.ResponseWriter, req *http.Request, 
 	h.Set("Content-Type", mime)
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
-	if strings.HasPrefix(strings.ToLower(mime), "text/html") {
-		h.Set("Content-Security-Policy", r.htmlCSP())
-	} else if strings.HasPrefix(strings.ToLower(mime), "image/svg") {
+	if strings.HasPrefix(mime, "image/svg") {
 		h.Set("Content-Security-Policy", strictSVGCSP)
+	} else {
+		h.Set("Content-Security-Policy", r.htmlCSP())
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
@@ -447,38 +454,40 @@ func (r *previewRoute) readAsset(reqCtx context.Context, assetPath string) ([]by
 		r.assetMu.Unlock()
 		return cached, nil
 	}
+	if r.fetch == nil || r.ctx.Err() != nil {
+		r.assetMu.Unlock()
+		return nil, errors.New("preview unavailable")
+	}
+	read := r.pending[assetPath]
+	if read == nil {
+		read = &assetRead{done: make(chan struct{})}
+		r.pending[assetPath] = read
+		go r.fetchAsset(assetPath, read)
+	}
 	r.assetMu.Unlock()
+	select {
+	case <-reqCtx.Done():
+		return nil, reqCtx.Err()
+	case <-r.ctx.Done():
+		return nil, r.ctx.Err()
+	case <-read.done:
+		return read.data, read.err
+	}
+}
 
-	if r.fetch == nil {
-		return nil, errors.New("no file client")
-	}
-	ctx := reqCtx
-	if ctx == nil {
-		ctx = r.ctx
-	}
-	ctx, cancel := context.WithTimeout(ctx, previewAssetTimeout)
+func (r *previewRoute) fetchAsset(assetPath string, read *assetRead) {
+	ctx, cancel := context.WithTimeout(r.ctx, previewAssetTimeout)
 	defer cancel()
-
-	go func() {
-		select {
-		case <-r.ctx.Done():
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
-
 	data, err := r.fetch(ctx, assetPath, hub.MaxPreviewFileBytes)
-	if err != nil {
-		return nil, err
-	}
-
 	r.assetMu.Lock()
-	if r.assets != nil && r.ctx.Err() == nil && r.assetBytes+int64(len(data)) <= previewMaxAssetCache {
+	defer r.assetMu.Unlock()
+	delete(r.pending, assetPath)
+	if err == nil && r.assets != nil && r.assetBytes+int64(len(data)) <= previewMaxAssetCache {
 		r.assets[assetPath] = data
 		r.assetBytes += int64(len(data))
 	}
-	r.assetMu.Unlock()
-	return data, nil
+	read.data, read.err = data, err
+	close(read.done)
 }
 
 func normalizeRemotePath(p string) string {

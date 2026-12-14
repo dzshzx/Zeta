@@ -81,19 +81,6 @@ object FileExport {
         }
     }
 
-    fun writeBytesToUri(context: Context, bytes: ByteArray, destUri: Uri): Result<Long> =
-        runCatching {
-            val resolver = context.contentResolver
-            val out =
-                resolver.openOutputStream(destUri)
-                    ?: throw IllegalStateException("cannot open output stream for $destUri")
-            out.use { it.write(bytes) }
-            bytes.size.toLong()
-        }
-
-    fun writeTextToUri(context: Context, text: String, destUri: Uri): Result<Long> =
-        writeBytesToUri(context, text.toByteArray(Charsets.UTF_8), destUri)
-
     fun shareFile(
         context: Context,
         file: File,

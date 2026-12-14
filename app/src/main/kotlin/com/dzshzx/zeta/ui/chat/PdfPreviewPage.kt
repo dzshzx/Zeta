@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -37,7 +36,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,8 +74,10 @@ import com.dzshzx.zeta.ui.components.miuix.scrollableBlurPositionKey
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -101,7 +101,7 @@ private class PdfRenderSession(
     val pageRatios: List<Float>,
 ) {
     val pageCount: Int
-        get() = renderer.pageCount
+        get() = pageRatios.size
 
     private val mutex = Mutex()
     private var closed = false
@@ -180,7 +180,6 @@ internal fun PdfPreviewPage(target: PdfPreviewTarget, onBack: () -> Unit) {
     val context = LocalContext.current
     val hub = LocalHubBridge.current
     val exporter = rememberOptionalFileExporter()
-    val closeScope = rememberCoroutineScope()
 
     var retryKey by remember(target.backend, target.path, target.mtime) { mutableIntStateOf(0) }
     val state by
@@ -193,19 +192,19 @@ internal fun PdfPreviewPage(target: PdfPreviewTarget, onBack: () -> Unit) {
             retryKey,
         ) {
             value = PdfLoadState.Loading
-            value = withContext(Dispatchers.IO) { openPdfSession(context, hub, target) }
+            withContext(Dispatchers.IO) {
+                val loaded = openPdfSession(context, hub, target)
+                try {
+                    value = loaded
+                    if (loaded is PdfLoadState.Ready) awaitCancellation()
+                } finally {
+                    if (loaded is PdfLoadState.Ready)
+                        withContext(NonCancellable) { loaded.session.close() }
+                }
+            }
         }
 
     val ready = state as? PdfLoadState.Ready
-    DisposableEffect(ready?.session) {
-        val session = ready?.session
-        onDispose {
-            if (session != null) {
-                closeScope.launch(Dispatchers.IO) { session.close() }
-            }
-        }
-    }
-
     val listState = rememberLazyListState()
     val hScroll = rememberScrollState()
     val pageCount = ready?.session?.pageCount ?: 0
@@ -405,9 +404,16 @@ private fun PdfPageCard(
     val colors = MiuixTheme.colorScheme
     var bitmap by remember(session, pageIndex) { mutableStateOf<Bitmap?>(null) }
 
+    var failed by remember(session, pageIndex, targetWidthPx) { mutableStateOf(false) }
     LaunchedEffect(session, pageIndex, targetWidthPx) {
-        val rendered = session.renderPage(pageIndex, targetWidthPx)
-        if (rendered != null) bitmap = rendered
+        try {
+            val rendered = session.renderPage(pageIndex, targetWidthPx)
+            if (rendered != null) bitmap = rendered
+        } catch (err: CancellationException) {
+            throw err
+        } catch (_: Exception) {
+            failed = true
+        }
     }
 
     Box(
@@ -429,7 +435,12 @@ private fun PdfPageCard(
                 Modifier.fillMaxSize().background(colors.surfaceContainer),
                 contentAlignment = Alignment.Center,
             ) {
-                LoadingPlaceholder(fill = false)
+                if (failed)
+                    PageMessage(
+                        message = Strings.filePreviewPdfLoadFailed(),
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                else LoadingPlaceholder(fill = false)
             }
         }
     }

@@ -384,7 +384,7 @@ func (d *Devices) CheckPath(_ sshlink.Host, path string) (hostlink.PathKind, err
 }
 
 // Download 见 hub.Files：从测试桩预置的 DownloadFiles 映射里读内容。
-func (d *Devices) Download(_ context.Context, _ sshlink.Host, path string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
+func (d *Devices) Download(_ context.Context, _ sshlink.Host, path, document string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
 	d.mu.Lock()
 	data, ok := d.DownloadFiles[path]
 	d.mu.Unlock()

@@ -34,6 +34,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
@@ -186,6 +187,52 @@ class FilePreviewFlowTest : ComposeUiTest() {
             "/srv/out/report.xlsx",
             cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString(),
         )
+    }
+
+    @Test
+    fun binaryReadReplacesTextPreviewWithDownloadConfirmation() {
+        val transport = InMemoryHubTransport().also(transports::add)
+        transport.onCall("files.read") {
+            buildJsonObject {
+                put("size", 8192L)
+                put("binary", true)
+            }
+        }
+        val bridge = HubBridge { transport }.also(bridges::add)
+        bridge.bindClient(transport)
+        assertTrue(bridge.start())
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                CompositionLocalProvider(LocalHubBridge provides bridge) {
+                    val host = rememberFilePreviewHost(Backends.LOCAL)
+                    androidx.compose.runtime.LaunchedEffect(host) {
+                        host.openDocument =
+                            RemoteDocumentTarget(
+                                "data.bin",
+                                Backends.LOCAL,
+                                "/srv/data.bin",
+                                8192L,
+                                ArtifactKind.TEXT,
+                                "text/plain",
+                            )
+                    }
+                    CompositionLocalProvider(LocalFilePreviewHost provides host) {
+                        MiuixPage(
+                            title = "测试",
+                            onBack = {},
+                            dialogs = {
+                                if (!host.hasOverlayOpen) FilePreviewDialogs(host)
+                            },
+                        ) {}
+                        FilePreviewOverlays(host)
+                    }
+                }
+            }
+        }
+        awaitNodes(hasText(Strings.fileDownloadConfirmTitle()))
+        advanceUi()
+        compose.onNodeWithText(Strings.fileDownloadAction()).assertIsDisplayed()
     }
 
     @Test

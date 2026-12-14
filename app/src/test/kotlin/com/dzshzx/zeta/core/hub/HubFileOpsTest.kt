@@ -119,5 +119,13 @@ class HubFileOpsTest {
                 .getOrThrow()
         assertArrayEquals(remoteBytes, third.readBytes())
         assertEquals("mtime/size 变化后应重新下载", 2, downloadCalls)
+
+        fun unversioned() =
+            PreviewFileCache.getOrDownload(cacheDir, bridge.files, "ssh:dev", stat.path)
+                .getOrThrow()
+                .readBytes()
+        assertArrayEquals(remoteBytes, unversioned())
+        remoteBytes = "PDF-BYTES-V3-UPDATED".toByteArray()
+        assertArrayEquals(remoteBytes, unversioned())
     }
 }

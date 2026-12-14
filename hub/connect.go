@@ -176,11 +176,11 @@ func (g gatedFiles) CheckPath(x sshlink.Host, path string) (hostlink.PathKind, e
 	return g.Files.CheckPath(x, path)
 }
 
-func (g gatedFiles) Download(ctx context.Context, x sshlink.Host, path string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
+func (g gatedFiles) Download(ctx context.Context, x sshlink.Host, path, document string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
 	if x.Off {
 		return 0, offline(x)
 	}
-	return g.Files.Download(ctx, x, path, dst, limit, progress)
+	return g.Files.Download(ctx, x, path, document, dst, limit, progress)
 }
 
 type offLink struct{ err error }

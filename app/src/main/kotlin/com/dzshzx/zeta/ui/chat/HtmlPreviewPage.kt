@@ -34,6 +34,7 @@ import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.PreviewFileCache
 import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.HubFileOps
 import com.dzshzx.zeta.core.resolveHtmlAssetPath
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
@@ -60,7 +61,6 @@ import com.dzshzx.zeta.ui.markdown.safeLinkUrl
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URI
-import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -147,7 +147,7 @@ object HtmlPreviewPolicy {
         return if (allowExternal) RequestDecision.PassThrough else RequestDecision.BlockForbidden
     }
 
-    fun decideNavigation(url: String): NavigationDecision {
+    fun decideNavigation(url: String, userGesture: Boolean): NavigationDecision {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return NavigationDecision.BlockNavigation
         val parsed = runCatching { URI(trimmed) }.getOrNull()
@@ -160,6 +160,7 @@ object HtmlPreviewPolicy {
                 NavigationDecision.BlockNavigation
             }
         }
+        if (!userGesture) return NavigationDecision.BlockNavigation
         val safeExternal = safeLinkUrl(trimmed)
         if (safeExternal != null) {
             val scheme = safeExternal.substringBefore(':').lowercase()
@@ -171,7 +172,14 @@ object HtmlPreviewPolicy {
     }
 }
 
-private const val MAX_HTML_SOURCE_CHARS = 2 * 1024 * 1024
+internal fun htmlSourceText(
+    bytes: ByteArray,
+    limit: Int = HubFileOps.DEFAULT_TEXT_READ_BYTES.toInt(),
+): String {
+    var end = minOf(bytes.size, limit)
+    while (end > 0 && end < bytes.size && (bytes[end].toInt() and 0xc0) == 0x80) end--
+    return String(bytes, 0, end, Charsets.UTF_8)
+}
 
 private sealed interface HtmlPreviewState {
     data object Loading : HtmlPreviewState
@@ -180,7 +188,7 @@ private sealed interface HtmlPreviewState {
 
     class Ready(
         val htmlBytes: ByteArray,
-        val cacheFile: File?,
+        val cacheFile: File,
         val sourceText: String,
         val sourceLines: List<String>,
         val sourceTruncated: Boolean,
@@ -239,7 +247,6 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
             FileExport.safeDownloadName(target.path.ifBlank { pageTitle }, fallback = "index.html")
                 .let { if (it.contains('.')) it else "$it.html" }
         }
-    val exportKey = "${target.backend}:${target.path}:$pageTitle"
     val subtitle =
         when {
             ready == null -> ""
@@ -313,38 +320,9 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
                     )
                 },
                 onToggleWrap = { setWrapLines(!wrapLines) },
-                onSaveLocal = { file, text ->
-                    if (file != null && file.isFile) {
-                        exporter?.saveLocalFile(file, name, "text/html")
-                    } else if (text != null) {
-                        exporter?.saveText(text, name, "text/html")
-                    }
-                },
-                onOpenOther = { file, text ->
-                    if (file != null && file.isFile) {
-                        exporter?.openLocalWithOtherApp(file, "text/html")
-                    } else if (text != null) {
-                        exporter?.openTextWithOtherApp(
-                            exportKey,
-                            text,
-                            name,
-                            "text/html",
-                        )
-                    }
-                },
-                onShare = { file, text ->
-                    if (file != null && file.isFile) {
-                        exporter?.shareLocalFile(file, "text/html", pageTitle)
-                    } else if (text != null) {
-                        exporter?.shareTextAsFile(
-                            exportKey,
-                            text,
-                            name,
-                            "text/html",
-                            pageTitle,
-                        )
-                    }
-                },
+                onSaveLocal = { file -> exporter?.saveLocalFile(file, name, "text/html") },
+                onOpenOther = { file -> exporter?.openLocalWithOtherApp(file, "text/html") },
+                onShare = { file -> exporter?.shareLocalFile(file, "text/html", pageTitle) },
             )
         },
     ) { scope ->
@@ -527,18 +505,29 @@ private fun createSandboxedClient(
                     )
                 is HtmlPreviewPolicy.RequestDecision.ServeAsset -> {
                     val files = hub?.files ?: return notFoundResponse()
-                    val assetFile =
-                        PreviewFileCache.getOrDownload(
-                                context = context,
-                                files = files,
-                                backend = backend,
-                                path = decision.hostPath,
-                                limitBytes = MAX_PREVIEW_FILE_BYTES,
-                            )
-                            .getOrNull() ?: return notFoundResponse()
                     val stream =
-                        runCatching { assetFile.inputStream().buffered() }.getOrNull()
-                            ?: return notFoundResponse()
+                        runCatching {
+                            val dir = PreviewFileCache.cacheDir(context).apply { mkdirs() }
+                            val file = File.createTempFile("asset-", ".tmp", dir)
+                            try {
+                                val bytes =
+                                    files
+                                        .download(
+                                            backend,
+                                            decision.hostPath,
+                                            file,
+                                            MAX_PREVIEW_FILE_BYTES,
+                                            document = htmlFilePath,
+                                        )
+                                        .getOrThrow()
+                                check(file.length() == bytes)
+                                file.inputStream().buffered()
+                            } finally {
+                                // 打开的文件描述符保持有效，流关闭时回收文件。
+                                file.delete()
+                            }
+                        }
+                            .getOrNull() ?: return notFoundResponse()
                     val encoding = if (isTextualMime(decision.mime)) "utf-8" else null
                     WebResourceResponse(decision.mime, encoding, 200, "OK", emptyMap(), stream)
                 }
@@ -563,7 +552,7 @@ private fun createSandboxedClient(
                     )
                 return sub == HtmlPreviewPolicy.RequestDecision.BlockForbidden
             }
-            return when (val nav = HtmlPreviewPolicy.decideNavigation(url)) {
+            return when (val nav = HtmlPreviewPolicy.decideNavigation(url, req.hasGesture())) {
                 HtmlPreviewPolicy.NavigationDecision.AllowInWebView -> false
                 is HtmlPreviewPolicy.NavigationDecision.OpenExternalBrowser -> {
                     try {
@@ -615,9 +604,9 @@ private fun HtmlPreviewTopBarMenu(
     allowExternalResources: Boolean,
     onToggleExternal: () -> Unit,
     onToggleWrap: () -> Unit,
-    onSaveLocal: (File?, String?) -> Unit,
-    onOpenOther: (File?, String?) -> Unit,
-    onShare: (File?, String?) -> Unit,
+    onSaveLocal: (File) -> Unit,
+    onOpenOther: (File) -> Unit,
+    onShare: (File) -> Unit,
 ) {
     val context = LocalContext.current
     val items = buildList {
@@ -660,21 +649,21 @@ private fun HtmlPreviewTopBarMenu(
                 MenuItem(
                     text = Strings.fileSaveToDevice(),
                     icon = MiuixSymbolIcons.Download,
-                    onClick = { onSaveLocal(ready.cacheFile, ready.sourceText) },
+                    onClick = { onSaveLocal(ready.cacheFile) },
                 ),
             )
             add(
                 MenuItem(
                     text = Strings.fileOpenWithOtherApp(),
                     icon = MiuixSymbolIcons.File,
-                    onClick = { onOpenOther(ready.cacheFile, ready.sourceText) },
+                    onClick = { onOpenOther(ready.cacheFile) },
                 ),
             )
             add(
                 MenuItem(
                     text = Strings.chatShare(),
                     icon = MiuixSymbolIcons.Share,
-                    onClick = { onShare(ready.cacheFile, ready.sourceText) },
+                    onClick = { onShare(ready.cacheFile) },
                 ),
             )
         }
@@ -705,31 +694,30 @@ private fun loadHtmlPreview(
             null
         }
 
+    val downloaded = downloadedFile?.let { file ->
+        runCatching { file.readBytes() }.onFailure { downloadError = it }.getOrNull()
+    }
     val htmlBytes: ByteArray
-    val cacheFile: File?
-    if (downloadedFile != null && downloadedFile.isFile) {
-        htmlBytes = downloadedFile.readBytes()
+    val cacheFile: File
+    if (downloaded != null) {
+        htmlBytes = downloaded
         cacheFile = downloadedFile
     } else {
-        val fallback = target.fallbackReadText?.let { runCatching(it).getOrNull() }
-        if (fallback == null) {
-            val reason =
-                downloadError?.message?.takeIf { it.isNotBlank() }
-                    ?: downloadError?.javaClass?.simpleName
-                    ?: Strings.sshNoResponse()
-            return HtmlPreviewState.Failed(reason)
-        }
+        val fallback =
+            target.fallbackReadText?.let { runCatching(it).getOrNull() }
+                ?: return HtmlPreviewState.Failed(downloadError?.message ?: Strings.sshNoResponse())
         htmlBytes = fallback.toByteArray(Charsets.UTF_8)
-        cacheFile = writeFallbackHtmlCache(context, target, htmlBytes)
+        cacheFile =
+            runCatching {
+                val dir = PreviewFileCache.cacheDir(context).apply { mkdirs() }
+                File.createTempFile("preview-", ".html", dir).apply { writeBytes(htmlBytes) }
+            }
+                .getOrElse {
+                    return HtmlPreviewState.Failed(it.message ?: Strings.chatSaveFailed())
+                }
     }
-
-    val truncated = htmlBytes.size > MAX_HTML_SOURCE_CHARS
-    val sourceText =
-        if (!truncated) {
-            String(htmlBytes, Charsets.UTF_8)
-        } else {
-            String(htmlBytes, 0, MAX_HTML_SOURCE_CHARS, Charsets.UTF_8)
-        }
+    val truncated = htmlBytes.size > HubFileOps.DEFAULT_TEXT_READ_BYTES
+    val sourceText = htmlSourceText(htmlBytes)
     val lines = textChunks(sourceText)
     return HtmlPreviewState.Ready(
         htmlBytes = htmlBytes,
@@ -740,21 +728,3 @@ private fun loadHtmlPreview(
         totalBytes = htmlBytes.size.toLong(),
     )
 }
-
-private fun writeFallbackHtmlCache(
-    context: Context,
-    target: HtmlPreviewTarget,
-    bytes: ByteArray,
-): File? = runCatching {
-    val dir = PreviewFileCache.cacheDir(context).apply { mkdirs() }
-    val seed = "${target.backend}\u0000${target.path}\u0000${target.title}"
-    val digest =
-        MessageDigest.getInstance("SHA-256")
-            .digest(seed.toByteArray(Charsets.UTF_8))
-            .take(12)
-            .joinToString("") { "%02x".format(it) }
-    val file = File(dir, "html_$digest.html")
-    file.writeBytes(bytes)
-    file
-}
-    .getOrNull()

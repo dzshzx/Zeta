@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -15,7 +16,7 @@ type FileStat struct {
 	Name  string `json:"name"`
 	Dir   bool   `json:"dir,omitempty"`
 	Size  int64  `json:"size"`
-	Mtime int64  `json:"mtime,omitempty"`
+	Mtime int64  `json:"mtime,omitempty"` // Unix 纳秒，用作预览缓存的版本号。
 	Kind  string `json:"kind"`
 	Mime  string `json:"mime,omitempty"`
 }
@@ -83,17 +84,24 @@ func IsSVG(head []byte) bool {
 	}
 	s := strings.TrimSpace(strings.TrimPrefix(string(head), "\uFEFF"))
 	lower := strings.ToLower(s)
-	if strings.HasPrefix(lower, "<!doctype html") || strings.HasPrefix(lower, "<html") {
-		return false
+	for {
+		var end string
+		switch {
+		case strings.HasPrefix(lower, "<!--"):
+			end = "-->"
+		case strings.HasPrefix(lower, "<?"):
+			end = "?>"
+		case hasTagPrefix(lower, "<!doctype svg"):
+			end = ">"
+		default:
+			return hasTagPrefix(lower, "<svg")
+		}
+		_, rest, ok := strings.Cut(lower, end)
+		if !ok {
+			return false
+		}
+		lower = strings.TrimSpace(rest)
 	}
-	if hasTagPrefix(lower, "<svg") {
-		return true
-	}
-	if strings.HasPrefix(lower, "<?xml") || strings.HasPrefix(lower, "<!doctype svg") || strings.HasPrefix(lower, "<!--") {
-		idx := strings.Index(lower, "<svg")
-		return idx >= 0 && hasTagPrefix(lower[idx:], "<svg")
-	}
-	return false
 }
 
 func hasTagPrefix(lower, tag string) bool {
@@ -161,27 +169,18 @@ func ClassifyFile(name string, head []byte) (kind, mime string) {
 	return ArtifactText, "text/plain; charset=utf-8"
 }
 
+var htmlTitle = regexp.MustCompile(`(?is)<title(?:[\t\r\n ]+[^>]*)?>(.*?)</title>`)
+
 // ExtractHTMLTitle 从 HTML 开头字节中提取 <title> 文本（折叠空白并解码实体），找不到时返回空串。
 func ExtractHTMLTitle(head []byte) string {
 	if len(head) == 0 || !utf8.Valid(head) {
 		return ""
 	}
-	s := string(head)
-	lower := strings.ToLower(s)
-	start := strings.Index(lower, "<title")
-	if start < 0 {
+	match := htmlTitle.FindSubmatch(head)
+	if match == nil {
 		return ""
 	}
-	gt := strings.IndexByte(lower[start:], '>')
-	if gt < 0 {
-		return ""
-	}
-	contentStart := start + gt + 1
-	end := strings.Index(lower[contentStart:], "</title>")
-	if end < 0 {
-		return ""
-	}
-	raw := html.UnescapeString(s[contentStart : contentStart+end])
+	raw := html.UnescapeString(string(match[1]))
 	fields := strings.Fields(raw)
 	if len(fields) == 0 {
 		return ""

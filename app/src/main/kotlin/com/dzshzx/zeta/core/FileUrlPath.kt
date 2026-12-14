@@ -40,12 +40,17 @@ private fun parseFileUrlParts(trimmed: String): Pair<String, String>? {
     if (slash < 0) return null
     val host = rest.substring(0, slash)
     val rawPath = rest.substring(slash)
-    val decoded = runCatching {
-        URLDecoder.decode(rawPath.replace("+", "%2B"), "UTF-8")
-    }
-        .getOrDefault(rawPath)
-    return host to decoded
+    return host to (decodePercentUtf8(rawPath) ?: rawPath)
 }
+
+internal fun decodePercentUtf8(input: String): String? =
+    if ('%' !in input) input
+    else
+        try {
+            URLDecoder.decode(input.replace("+", "%2B"), "UTF-8")
+        } catch (_: IllegalArgumentException) {
+            null
+        }
 
 private fun isWindowsDrivePath(path: String): Boolean =
     path.length >= 3 &&

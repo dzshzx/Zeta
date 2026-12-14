@@ -13,6 +13,20 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
+func TestFileAssetWritesOnlyOriginalBytes(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	data := []byte{'x', 0, 0xff, '\n'}
+	path := dir + "/图 1.png"
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"file-asset", dir + "/index.html", path}, &stdout, &stderr); code != 0 || !bytes.Equal(stdout.Bytes(), data) || stderr.Len() != 0 {
+		t.Fatalf("资源输出异常：退出码 %d，标准输出 %x，错误 %q", code, stdout.Bytes(), stderr.String())
+	}
+}
+
 func TestBadArgumentsPrintUsageAndExit1(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	bad := [][]string{

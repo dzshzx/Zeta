@@ -22,10 +22,11 @@ type fileReadParams struct {
 }
 
 type fileDownloadParams struct {
-	Backend string `json:"backend"`
-	Path    string `json:"path"`
-	Local   string `json:"local"`
-	Limit   int64  `json:"limit"`
+	Backend  string `json:"backend"`
+	Path     string `json:"path"`
+	Local    string `json:"local"`
+	Limit    int64  `json:"limit"`
+	Document string `json:"document"`
 }
 
 type fileDownloadReply struct {
@@ -69,6 +70,10 @@ func init() {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), fileDownloadTimeout)
 		defer cancel()
+		if p.Document != "" {
+			fc = fc.HTMLAssets(p.Document)
+			p.Limit = hub.MaxPreviewFileBytes
+		}
 		n, err := fc.DownloadTo(ctx, p.Path, p.Local, p.Limit, nil)
 		if err != nil {
 			return nil, err

@@ -138,6 +138,7 @@ func TestPreviewServerSecurityHTMLAssetsAndCSP(t *testing.T) {
 	var assetReads []string
 	var assetMu sync.Mutex
 	assets := map[string][]byte{
+		"/work/out/frame.xhtml":  []byte("<html/>"),
 		"/work/out/style.css":    []byte("body { color: #111; }"),
 		"/work/out/sub/logo.png": []byte("\x89PNG\r\n\x1a\npngdata"),
 	}
@@ -234,6 +235,11 @@ func TestPreviewServerSecurityHTMLAssetsAndCSP(t *testing.T) {
 		t.Fatalf("路径穿越被拦截后不应触发文件读取：%v", assetReads)
 	}
 
+	_, hdr, _ = sendRawHTTPRequest(t, addr, http.MethodGet, "/p/"+tok+"/frame.xhtml", addr)
+	if hdr.Get("Content-Security-Policy") != strictHTMLCSP {
+		t.Fatal("子文档未继承内容安全策略")
+	}
+
 	// 5. 开启外部资源开关后放宽 CSP 允许 http:/https:，关闭后恢复严格 CSP。
 	sess.SetAllowExternal(true)
 	code, hdr, _ = sendRawHTTPRequest(t, addr, http.MethodGet, "/p/"+tok+"/", addr)
@@ -300,6 +306,58 @@ func TestPreviewServerPDFAndSVG(t *testing.T) {
 	}
 }
 
+func TestPreviewAssetSharedRead(t *testing.T) {
+	server := newPreviewServer()
+	defer server.Close()
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	sess, err := server.register(previewKindHTML, "/dir/index.html", "", []byte("page"), func(ctx context.Context, _ string, _ int64) ([]byte, error) {
+		started <- struct{}{}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-release:
+			return []byte("body"), nil
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := sess.route.readAsset(ctx, "/dir/a.css")
+		done <- err
+	}()
+	<-started
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	close(release)
+	data, err := sess.route.readAsset(t.Context(), "/dir/a.css")
+	if err != nil || string(data) != "body" || len(started) != 0 {
+		t.Fatalf("未复用下载 %q %v", data, err)
+	}
+	sess.Close()
+	if string(sess.route.data) != "page" {
+		t.Fatal("关闭时不能修改处理中请求的正文")
+	}
+}
+
+func TestPreviewFileIdentity(t *testing.T) {
+	if previewContentKey("a", []byte("1")) == previewContentKey("a", []byte("2")) {
+		t.Fatal("等长改写应使用不同缓存")
+	}
+	if got := previewOpenName("report.bin", previewKindPDF); got != "report.bin.pdf" {
+		t.Fatal(got)
+	}
+	if got := previewOpenName("report.HTM", previewKindHTML); got != "report.HTM" {
+		t.Fatal(got)
+	}
+}
+
 func TestFileLinkRoutingAndDownloadConfirmation(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -313,6 +371,7 @@ func TestFileLinkRoutingAndDownloadConfirmation(t *testing.T) {
 
 	f.devices.DownloadFiles = map[string][]byte{
 		"/home/box/pic.png":     pngBytes,
+		"/home/box/notes.txt":   []byte{0xc4, 0xe3, 0xba, 0xc3},
 		"/home/box/chart.svg":   simpleSVG,
 		"/home/box/complex.svg": complexSVG,
 		"/home/box/archive.zip": zipBytes,
@@ -434,23 +493,15 @@ func TestFileLinkRoutingAndDownloadConfirmation(t *testing.T) {
 		return slices.ContainsFunc(f.tt.Texts(), func(s string) bool { return strings.Contains(s, "line1: ok") })
 	})
 
-	var savedDocName string
-	var savedDocBytes []byte
-	testSystem(f.app).Save = func(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {
-		mu.Lock()
-		savedDocName = name
-		savedDocBytes = slices.Clone(data)
-		mu.Unlock()
-		return filepath.Join(t.TempDir(), name), nil
+	docDir := t.TempDir()
+	testSystem(f.app).PickSave = func(title, name string, filters []mygo.FileFilter) (string, error) {
+		return filepath.Join(docDir, name), nil
 	}
 	f.click(t, locales.PreviewSaveToLocal())
-	waitFor(t, f, func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		return savedDocName != ""
-	})
-	if savedDocName != "notes.txt" || string(savedDocBytes) != txtContent {
-		t.Fatalf("文档保存到本地 = %q (%q)", savedDocName, string(savedDocBytes))
+	dest := filepath.Join(docDir, "notes.txt")
+	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), locales.PreviewSaved(dest)) })
+	if data, err := os.ReadFile(dest); err != nil || !bytes.Equal(data, f.devices.DownloadFiles["/home/box/notes.txt"]) {
+		t.Fatalf("文档未保留原始字节：%x %v", data, err)
 	}
 	f.tt.Advance(10 * time.Second) // 清掉之前的 toast，避免和后续下载完成 toast 叠在一起
 	f.tt.Frame()

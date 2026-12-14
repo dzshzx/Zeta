@@ -5,6 +5,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HtmlPreviewPolicyTest {
+    @Test
+    fun automaticNavigationCannotOpenExternalApp() {
+        assertEquals(
+            HtmlPreviewPolicy.NavigationDecision.BlockNavigation,
+            HtmlPreviewPolicy.decideNavigation("https://example.com/docs", userGesture = false),
+        )
+        assertEquals("图", htmlSourceText("图📄文".toByteArray(), 6))
+        assertEquals("图📄", htmlSourceText("图📄文".toByteArray(), 7))
+    }
+
     private val docPath = "/home/user/site/index.html"
 
     @Test
@@ -121,27 +131,34 @@ class HtmlPreviewPolicyTest {
     fun topLevelNavigationAllowsOnlyLocalAnchorAndSafeExternalBrowser() {
         assertEquals(
             HtmlPreviewPolicy.NavigationDecision.AllowInWebView,
-            HtmlPreviewPolicy.decideNavigation("${HtmlPreviewPolicy.ENTRY_URL}#section-2"),
+            HtmlPreviewPolicy.decideNavigation(
+                userGesture = true,
+                url = "${HtmlPreviewPolicy.ENTRY_URL}#section-2",
+            ),
         )
         assertEquals(
             HtmlPreviewPolicy.NavigationDecision.OpenExternalBrowser("https://example.com/docs"),
-            HtmlPreviewPolicy.decideNavigation("https://example.com/docs"),
+            HtmlPreviewPolicy.decideNavigation(
+                userGesture = true,
+                url = "https://example.com/docs",
+            ),
         )
         assertEquals(
             HtmlPreviewPolicy.NavigationDecision.OpenExternalBrowser("mailto:user@example.com"),
-            HtmlPreviewPolicy.decideNavigation("mailto:user@example.com"),
+            HtmlPreviewPolicy.decideNavigation(userGesture = true, url = "mailto:user@example.com"),
         )
         assertTrue(
-            HtmlPreviewPolicy.decideNavigation("file:///etc/passwd")
+            HtmlPreviewPolicy.decideNavigation(userGesture = true, url = "file:///etc/passwd")
                 is HtmlPreviewPolicy.NavigationDecision.BlockNavigation,
         )
         assertTrue(
-            HtmlPreviewPolicy.decideNavigation("javascript:alert(1)")
+            HtmlPreviewPolicy.decideNavigation(userGesture = true, url = "javascript:alert(1)")
                 is HtmlPreviewPolicy.NavigationDecision.BlockNavigation,
         )
         assertTrue(
             HtmlPreviewPolicy.decideNavigation(
-                "https://${HtmlPreviewPolicy.VIRTUAL_HOST}/etc/passwd",
+                userGesture = true,
+                url = "https://${HtmlPreviewPolicy.VIRTUAL_HOST}/etc/passwd",
             ) is HtmlPreviewPolicy.NavigationDecision.BlockNavigation,
         )
     }

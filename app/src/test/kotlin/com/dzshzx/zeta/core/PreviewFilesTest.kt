@@ -18,6 +18,9 @@ class PreviewFilesTest {
     fun resolveHtmlAssetPathAllowsSameDirAndSubdirsOnly() {
         val doc = "/home/user/report/index.html"
         assertEquals("/home/user/report/style.css", resolveHtmlAssetPath(doc, "style.css"))
+        assertEquals("/home/user/report/中文名 .js", resolveHtmlAssetPath(doc, "中文名%20.js"))
+        assertEquals("/home/user/report/图+📄 1.svg", resolveHtmlAssetPath(doc, "图+📄%201.svg"))
+        assertNull(resolveHtmlAssetPath(doc, "bad%ZZ.css"))
         assertEquals("/home/user/report/style.css", resolveHtmlAssetPath(doc, "./style.css"))
         assertEquals(
             "/home/user/report/assets/app.js",
@@ -77,6 +80,12 @@ class PreviewFilesTest {
         assertEquals(FileOpenAction.Directory, classifyFileClickAction(stat(isDir = true)))
         assertEquals(FileOpenAction.Image, classifyFileClickAction(stat(kind = ArtifactKind.IMAGE)))
         assertEquals(FileOpenAction.Image, classifyFileClickAction(stat(kind = ArtifactKind.SVG)))
+        for (kind in listOf(ArtifactKind.IMAGE, ArtifactKind.SVG)) {
+            assertEquals(
+                FileOpenAction.ConfirmDownload(true),
+                classifyFileClickAction(stat(kind, size = MAX_PREVIEW_FILE_BYTES + 1)),
+            )
+        }
         assertEquals(
             FileOpenAction.Document,
             classifyFileClickAction(stat(kind = ArtifactKind.MARKDOWN)),

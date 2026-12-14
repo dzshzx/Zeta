@@ -4,9 +4,29 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
+
+func TestStatFileVersionWithinSecond(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "a.html")
+	var previous int64
+	for i, text := range []string{"a", "b"} {
+		if err := os.WriteFile(p, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		stamp := time.Unix(1700000000, int64(i)*500000000)
+		if err := os.Chtimes(p, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+		st, err := StatFile(nil, p)
+		if err != nil || st.Mtime == previous {
+			t.Fatalf("同秒改写未更新版本：%+v %v", st, err)
+		}
+		previous = st.Mtime
+	}
+}
 
 func TestStatFileClassifiesFormats(t *testing.T) {
 	dir := t.TempDir()

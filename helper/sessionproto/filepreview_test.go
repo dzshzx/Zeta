@@ -25,6 +25,9 @@ func TestClassifyFile(t *testing.T) {
 		{"markdown", "README.md", []byte("# Hello\n"), ArtifactMarkdown, "text/markdown; charset=utf-8"},
 		{"plain text", "notes.txt", []byte("hello world"), ArtifactText, "text/plain; charset=utf-8"},
 		{"binary xlsx", "sales.xlsx", []byte{'P', 'K', 3, 4, 0, 0, 0xff}, ArtifactBinary, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+		{"commented HTML", "report.html", []byte("<!-- report --><html><svg/></html>"), ArtifactHTML, "text/html; charset=utf-8"},
+		{"xml with nested svg", "doc.xml", []byte("<?xml version='1.0'?><doc><svg/></doc>"), ArtifactText, "text/plain; charset=utf-8"},
+		{"commented SVG", "graph.xml", []byte("<?xml version='1.0'?><!-- graph --><svg/>"), ArtifactSVG, "image/svg+xml"},
 		{"empty html", "empty.html", nil, ArtifactHTML, "text/html; charset=utf-8"},
 		{"empty pdf", "empty.pdf", nil, ArtifactPDF, "application/pdf"},
 		{"empty svg", "empty.svg", nil, ArtifactSVG, "image/svg+xml"},
@@ -41,6 +44,9 @@ func TestClassifyFile(t *testing.T) {
 }
 
 func TestExtractHTMLTitle(t *testing.T) {
+	if got := ExtractHTMLTitle([]byte("ȺȺȺȺȺȺȺȺȺ<TiTle lang='zh'>Ⱥ 结果</TiTle>")); got != "Ⱥ 结果" {
+		t.Fatalf("标题前后字符变长时提取错误：%q", got)
+	}
 	got := ExtractHTMLTitle([]byte(`<!doctype html><html><head><TITLE>  销售 &amp; 利润\n  对比报告  </TITLE></head></html>`))
 	if got != `销售 & 利润\n 对比报告` {
 		// note raw literal \n above, let's also test real newline

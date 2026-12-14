@@ -29,6 +29,7 @@ fun ZetaWindowRoot(
             fillMaxSize = fillMaxSize,
         ) {
             CompositionLocalProvider(
+                LocalFileExporter provides rememberOptionalFileExporter(),
                 LocalAutoLoadRemoteImages provides deviceSettings.autoLoadRemoteImages,
                 LocalWrapLines provides deviceSettings.wrapLines,
                 LocalSetWrapLines provides deviceSettings::setWrapLines,
