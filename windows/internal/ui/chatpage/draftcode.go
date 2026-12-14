@@ -1,17 +1,12 @@
 package chatpage
 
 import (
-	"strings"
-
 	"github.com/egoist/mygo/ui/richtext"
 )
 
 // 只有逐字打完的三个反引号才切换代码块。粘贴、恢复草稿和撤销都保留原来的围栏。
-func typedFence(d *richtext.Document, before, after string) bool {
+func typedFence(d *richtext.Document) bool {
 	const fence = "```"
-	if len(after) != len(before)+1 || !strings.Contains(after, fence) {
-		return false
-	}
 	a, b := d.Selection()
 	t := d.Text()
 	if a != b || b < 3 {

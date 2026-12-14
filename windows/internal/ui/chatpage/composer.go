@@ -27,7 +27,6 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 		panel.Grow(1).MinHeight(0)
 	}
 	panel.Children(func() {
-		before := p.input.visible
 		p.syncDraft()
 		a.slashList(c, p)
 		a.composerAttachments(c, p)
@@ -38,7 +37,7 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 		row.Children(func() {
 			_, natural := c.MeasureText(0, ui.Span{Text: "M", Size: composerFontSize})
 			line := max(natural, composerFontSize*composerLeading)
-			in := a.draftField(c, p, hint, before, ready, line)
+			in := a.draftField(c, p, hint, ready, line)
 			if ready {
 				in.KeyShortcuts(ui.Alt, ui.KeyL)
 				c.OnWindowShortcut(ui.Alt, ui.KeyL, func() {
@@ -59,7 +58,7 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 				if strings.TrimSpace(p.draft) == "" {
 					p.input.doc.SetText(richtext.NewText(p.insert))
 				} else {
-					p.input.doc.InsertText(p.insert)
+					insertLiteral(&p.input.doc, p.insert)
 				}
 				p.insert = ""
 				p.syncDraft()
