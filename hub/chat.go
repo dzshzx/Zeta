@@ -647,7 +647,12 @@ func (h *Hub) quotaUpdater(id string, c *chatConn) func(coreapi.QuotaState) {
 		h.post(func() {
 			if h.conns[id] == c {
 				if r := h.Remote(id); r != nil {
+					svc := r.AccountsFor(st.Harness)
+					before := svc.ModelRevision()
 					r.QuotaFor(st.Harness).ApplyState(st)
+					if svc.ModelRevision() != before {
+						h.revs.Models++
+					}
 					h.quotaSeq.Add(1)
 				}
 			}

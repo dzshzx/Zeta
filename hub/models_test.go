@@ -105,6 +105,64 @@ func newModelCacheHub(t *testing.T, run, post func(func())) (*Hub, *hubtest.Devi
 	return h, d
 }
 
+func TestRemoteSourceChangesExpireModelCatalog(t *testing.T) {
+	inline := func(f func()) { f() }
+	h, d := newModelCacheHub(t, inline, inline)
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := h.Remote(x.ID)
+	current := "a"
+	relay := ""
+	reads := 0
+	d.Chat(x.ID).OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		switch c.Method {
+		case "accounts.list":
+			return json.Marshal(coreapi.AccountList{Current: &coreapi.Account{AccountKey: current}})
+		case "config.models.read":
+			reads++
+			return json.Marshal(coreapi.ModelCatalog{Relay: relay})
+		}
+		return nil, nil
+	})
+	const tool = sessionproto.HarnessCodex
+	s := r.AccountsFor(tool)
+	s.Refresh()
+	a := h.ModelSourceFor(x.ID, tool, r, false)
+	s.Refresh()
+	if h.ModelSourceFor(x.ID, tool, r, false) != a || reads != 1 {
+		t.Fatal("账号没变时应复用目录")
+	}
+	current = "b"
+	s.Refresh()
+	b := h.ModelSourceFor(x.ID, tool, r, false)
+	if b == a || reads != 2 {
+		t.Error("另一端换号后复用了旧目录")
+	}
+	push := h.quotaUpdater(x.ID, r.conn)
+	relay = "gateway"
+	rev := h.revs.Models
+	push(coreapi.QuotaState{Harness: tool, Relay: relay})
+	if h.revs.Models == rev || h.CachedModelSource(x.ID, tool) != nil {
+		t.Error("中转推送没有让菜单更新")
+	}
+	gw := h.ModelSourceFor(x.ID, tool, r, true)
+	if gw == b || gw.Catalog().Relay != relay {
+		t.Fatalf("切至中转后仍使用订阅模型 %+v", gw.Catalog())
+	}
+	rev = h.revs.Models
+	push(coreapi.QuotaState{Harness: tool, Relay: relay})
+	if h.revs.Models != rev || h.ModelSourceFor(x.ID, tool, r, false) != gw {
+		t.Fatal("相同中转的重复推送丢掉了当前目录")
+	}
+	relay = ""
+	push(coreapi.QuotaState{Harness: tool, Snapshot: &coreapi.QuotaSnapshot{AccountKey: "b"}})
+	if got := h.ModelSourceFor(x.ID, tool, r, false); got == gw || got.Catalog().Relay != "" {
+		t.Fatal("切回订阅后仍使用中转目录")
+	}
+}
+
 func TestModelSourceLateCatalogCannotReplaceCurrent(t *testing.T) {
 	var apply []func()
 	deferPost := false

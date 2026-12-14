@@ -32,6 +32,9 @@ type Quota struct {
 	loop   Loop
 	now    func() time.Time
 
+	sourceKey      string
+	sourceRevision uint64
+
 	known      bool
 	relay      string
 	loginEnded bool
@@ -176,7 +179,17 @@ func (q *Quota) received(reqGen uint64, reqAt time.Time, r fetched) {
 	q.err, q.stale = nil, !r.Fresh && r.Snapshot != nil
 }
 
+func (q *Quota) observeAccount(key string) {
+	if q.sourceKey != key {
+		q.sourceKey = key
+		q.sourceRevision++
+	}
+}
+
 func (q *Quota) follow(relay string, loginEnded bool) {
+	if q.relay != relay || q.loginEnded != loginEnded {
+		q.sourceRevision++
+	}
 	q.known = true
 	if (relay != "" && relay != q.relay) || (loginEnded && !q.loginEnded) {
 		q.resetOutcome, q.usedKey, q.resetting = "", "", false
@@ -213,8 +226,11 @@ func (q *Quota) ApplyState(st coreapi.QuotaState) {
 
 // 另一端可以直接推来新账号的非空缓存。换号时旧请求、旧确认和结果都不能沿用。
 func (q *Quota) setSnapshot(next *coreapi.QuotaSnapshot) {
+	if next != nil && next.AccountKey != "" {
+		q.observeAccount(next.AccountKey)
+	}
 	// 初次读数尚未返回时，推送也可能已经带来另一个账号的第一份快照。
-	changed := next != nil && ((q.snapshot == nil && next.AccountKey != "") ||
+	changed := next != nil && ((q.refreshing && q.snapshot == nil && next.AccountKey != "") ||
 		(q.snapshot != nil && q.snapshot.AccountKey != next.AccountKey))
 	if changed {
 		q.lastAsked = time.Time{}
