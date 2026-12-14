@@ -99,6 +99,23 @@ func TestSubagentSkipsAnOverlongLineAndWaitsForAnUnfinishedOne(t *testing.T) {
 	if err != nil || read.Offset != fi.Size() || read.Line != 3 || !read.Full || len(read.Data) != 0 {
 		t.Errorf("unfinished long line: %+v %v", read, err)
 	}
+	req := conv.SubagentRequest{Offset: fi.Size(), Line: 3, ToolUse: "toolu_2", Sessions: []string{testSession}}
+	wait, err := sessions.ReadSubagent(e, req, 100)
+	if err != nil || wait.More || wait.Offset != req.Offset {
+		t.Fatalf("没有完整记录时不应立刻重读 %+v %v", wait, err)
+	}
+	f, err = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.WriteString("\n"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	resumed, err := sessions.ReadSubagent(e, req, 100)
+	if err != nil || !resumed.More || resumed.Offset <= req.Offset || resumed.Line != 4 {
+		t.Fatalf("换行后未跳过超长记录继续读取 %+v %v", resumed, err)
+	}
 }
 
 func readSubagentChunkAt(t *testing.T, path string, offset, line int64, chunk int) (claudestore.SubagentRead, error) {

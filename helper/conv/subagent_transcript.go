@@ -146,6 +146,7 @@ func (t *subagentTranscript) applyRead(res SubagentResult) {
 	if res.Missing {
 		// 之前读到过的留着（比如会话刚被删），只是这次没找到
 		t.missing = true
+		t.more = false
 		return
 	}
 	t.missing = false

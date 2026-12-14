@@ -861,6 +861,7 @@ func (s *subagentObserver) handleReadDone(l *subagentLog, reqOffset int64, res S
 		return
 	}
 	if err != nil {
+		l.t.more = false
 		l.failure = err.Error()
 	} else {
 		if res.Meta.AgentID != "" {
