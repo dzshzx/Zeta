@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -640,7 +641,8 @@ fun GlassSearchField(
 
 /**
  * 纯胶囊搜索输入框（基于 Miuix `InputField` + 单行省略占位提示），不带 `SearchBar` 外壳与内置取消按钮，适合由外层底栏统一管理 边距与右侧操作槽位的场景。高度对齐
- * [GlassPillGroupHeight]（44dp）；[glass] 为 true 时统一经 [clearGlassCapsule] 渲染透明液态玻璃或降级实底与外沿细线。
+ * [GlassPillGroupHeight]（44dp），放大系统字体时允许随内容增高；[glass] 为 true 时统一经 [clearGlassCapsule]
+ * 渲染透明液态玻璃或降级实底与外沿细线。
  */
 @Composable
 fun GlassSearchInputField(
@@ -662,8 +664,12 @@ fun GlassSearchInputField(
             else -> MiuixTheme.colorScheme.surfaceContainerHigh
         }
     val showPlaceholder = query.isEmpty() && !expanded && label.isNotEmpty()
+    // InputField 自带的最小高度比底栏胶囊高 1dp，常规字号下按底栏高度约束。
+    val fieldHeight =
+        if (LocalDensity.current.fontScale > 1f) Modifier.heightIn(min = GlassPillGroupHeight)
+        else Modifier.height(GlassPillGroupHeight)
     val fieldModifier =
-        Modifier.heightIn(min = GlassPillGroupHeight)
+        fieldHeight
             .then(
                 if (glass) Modifier.clearGlassCapsule(backdrop, fallbackFill = color) else Modifier,
             )
