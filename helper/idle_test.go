@@ -7,6 +7,22 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
+func TestSettingsWatchRecoversAfterInvalidInitialSnapshot(t *testing.T) {
+	e := testEnv(t)
+	inProcessCore(t, e, fastWatch)
+	a, b := startServe(t, e, testIdle), startServe(t, e, testIdle)
+	writeFile(t, e.Settings, "{")
+	b.ok("system.settings_watch", "")
+	if r := a.call("system.settings", ""); r["ok"] != false {
+		t.Fatalf("损坏的设置没有报错：%v", r)
+	}
+	writeFile(t, e.Settings, "{}")
+	a.ok("system.set_settings", `"idle_minutes":45`)
+	if got := num(t, asObj(b.next("system.settings")["settings"])["idle_minutes"]); got != 45 {
+		t.Fatalf("恢复后首份推送为 %v", got)
+	}
+}
+
 func TestSystemSettingsThroughServe(t *testing.T) {
 	t.Setenv("ZETA_IDLE_LIMIT", "")
 	e := testEnv(t)

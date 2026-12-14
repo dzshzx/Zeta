@@ -3,7 +3,9 @@ package sysops
 import (
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -90,6 +92,39 @@ func TestSettingsStorePreservesUnreadableSettings(t *testing.T) {
 				if got, err := os.ReadFile(file); err != nil || string(got) != want {
 					t.Errorf("%s 被改写，内容 %q，错误 %v", filepath.Base(file), got, err)
 				}
+			}
+		})
+	}
+}
+
+func TestSettingsStoreRejectsPipeBeforeMigration(t *testing.T) {
+	for _, file := range []string{"settings.json", "idle-minutes"} {
+		t.Run(file, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, file)
+			if err := syscall.Mkfifo(path, 0600); err != nil {
+				t.Fatal(err)
+			}
+			store := NewSettingsStore(filepath.Join(dir, "settings.json"), filepath.Join(dir, "idle-minutes"), nil)
+			done := make(chan error, 1)
+			go func() {
+				n := 60
+				_, _, err := store.Update(sessionproto.CoreSettingsPatch{IfUnset: true, IdleMinutes: &n})
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Fatal("未能读取已有设置却仍写入了推荐值")
+				}
+			case <-time.After(5 * time.Second):
+				if f, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0); err == nil {
+					_ = f.Close()
+				}
+				t.Fatal("设置读取阻塞")
+			}
+			if st, err := os.Stat(path); err != nil || st.Mode()&os.ModeNamedPipe == 0 {
+				t.Fatal("原文件被改写")
 			}
 		})
 	}
