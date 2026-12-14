@@ -284,6 +284,8 @@ func (v *Viewer) keys(page ui.Element, s shot, layout *ui.Memo[photoLayout]) {
 
 func (v *Viewer) adjust(p photoLayout, change func(*zoom)) {
 	z := v.zoom.Peek()
+	// 窗口尺寸变化后，从显示中的位置继续拖动。
+	z.x, z.y = p.pose.X, p.pose.Y
 	change(&z)
 	z.clamp(p.fit.W, p.fit.H, p.room.W, p.room.H)
 	v.zoom.Set(z)
@@ -424,9 +426,9 @@ func (v *Viewer) image(s shot, layout *ui.Memo[photoLayout], flying bool) {
 			ui.Column().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
 				ui.Icon(iconImage).Style(style.Width(40), style.Height(40), style.TextColor(k.Secondary))
 				ui.Text(locales.PreviewComplexSVGNote()).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.TextAlign(style.Center), style.MaxWidth(420))
-				if v.canOpen(s) {
+				ui.Show(viewstate.Bind(func() bool { return v.canOpen(s) }), func() {
 					widget.PrimaryButton(locales.PreviewOpenDefault()).OnClick(func() { v.act(s, actOpen) })
-				}
+				})
 			})
 		case s.done:
 			ui.Column().Style(style.Gap(10), style.Align(style.Center)).Tooltip(imageError(s.err)).Children(func() {
@@ -444,9 +446,9 @@ func (v *Viewer) complexSVGBanner(s shot) {
 	widget.Surface{Shape: widget.ShapeControl, Fill: k.Card, Edge: k.Divider}.Paint(ui.Row()).
 		Style(style.Position(style.Absolute), style.Top(8), style.Padding(6, 12), style.Gap(10), style.Align(style.Center)).Children(func() {
 		ui.Text(locales.PreviewComplexSVGNote()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
-		if v.canOpen(s) {
+		ui.Show(viewstate.Bind(func() bool { return v.canOpen(s) }), func() {
 			widget.SmallButton(locales.PreviewOpenDefault()).OnClick(func() { v.act(s, actOpen) })
-		}
+		})
 	})
 }
 

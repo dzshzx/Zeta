@@ -19,14 +19,20 @@ import (
 type findBar struct {
 	open  bool
 	input string
-	// focus：打开或再次收到快捷键时把焦点放进输入框（刚打开、又按了 Ctrl+F）。
-	focus bool
+	field ui.Element
 	// asked：已经要过一次载完更早的记录（核心读完才回话，那时更早的已经推来了）。在载、没载成的原因记在 chatPane.earlier。
 	asked bool
 }
 
 func (a *Page) findShortcuts(p *chatPane) {
-	ui.Shortcut(ui.Cmd, ui.KeyF, viewstate.Action(func() { p.find.open, p.find.focus = true, true }))
+	ui.Shortcut(ui.Cmd, ui.KeyF, viewstate.Action(p.openFind))
+}
+
+func (p *chatPane) openFind() {
+	p.find.open = true
+	if p.find.field.Valid() {
+		p.find.field.Focus()
+	}
 }
 
 func (p *chatPane) closeFind() {
@@ -70,13 +76,7 @@ func (a *Page) findBar(p *chatPane) {
 				return true
 			})
 			in.AutoFocus()
-			f.focus = false
-			ui.Watch(viewstate.Bind(func() bool { return f.focus }), func(on, _ bool) {
-				if on {
-					in.Focus()
-					f.focus = false
-				}
-			})
+			f.field = in.Element
 			ui.Show(viewstate.Bind(func() bool { return p.list.FindQuery() != "" }), func() {
 				ui.Text(viewstate.Bind(func() string {
 					i, n := p.list.FindCount()

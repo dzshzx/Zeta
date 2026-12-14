@@ -343,7 +343,7 @@ func (p *Page) documentPage() {
 				return
 			}
 			if s.preview {
-				p.documentPreview()
+				ui.DynamicOn(viewstate.Bind(func() string { return s.draft }), p.documentPreview)
 			} else {
 				// 正文在一张白卡片里，占满剩下的高
 				editor := widget.TextArea(&s.draft, 0, 0).Placeholder(s.doc.placeholder).Key("document").Label(s.doc.file).
@@ -403,10 +403,10 @@ func (p *Page) documentHeaderRow() {
 	})
 }
 
-func (p *Page) documentPreview() {
+func (p *Page) documentPreview(draft string) {
 	s := &p.doc
 	k := widget.Of()
-	body := stripFrontmatter(s.draft)
+	body := stripFrontmatter(draft)
 	if strings.TrimSpace(body) == "" {
 		empty := ui.ButtonBase().Key("empty").Label(locales.ClaudecfgDocumentEmptyEdit()).Style(style.Grow(1), style.Width(style.Fill), style.Cursor(style.CursorText), style.Padding(24))
 		widget.CardSurface(k).Paint(empty)

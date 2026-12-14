@@ -232,6 +232,8 @@ func TestPageShowsQuotaAndAccounts(t *testing.T) {
 	if f.src.asked.Load() != 1 {
 		t.Errorf("打开页面问了 %d 次额度", f.src.asked.Load())
 	}
+	tt.Advance(2 * time.Minute)
+	hasAll(t, tt, "2 分钟前更新", "1 小时 58 分钟后重置")
 }
 
 func TestSwitchAsksFirst(t *testing.T) {

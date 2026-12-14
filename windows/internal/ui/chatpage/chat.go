@@ -194,6 +194,7 @@ func (a *Page) Sync() {
 	}
 	p := a.pane
 	if c.Conv == nil {
+		p.closeLockedLaunch()
 		return
 	}
 	if p.conv != c.Conv {
@@ -216,6 +217,7 @@ func (a *Page) Sync() {
 	syncInspectorOpen(p)
 	a.trackDraft(p)
 	applyConvItemChanges(p, c.Conv, u.Items)
+	p.closeLockedLaunch()
 	p.historyDue = (p.historyDue || p.state.LoadingHistory) && len(p.list.Items()) == 0
 	a.syncMessageActions(p)
 	p.list.Earlier = chatview.Earlier{Skipped: u.State.Earlier, Loading: p.earlier.asked || u.State.EarlierLoading,
@@ -444,17 +446,18 @@ func (a *Page) chatBottomArea(p *chatPane) {
 		}, func() { a.chatNotices(p) })
 		ui.Column().Style(style.Width(style.Fill), style.Gap(0)).Children(func() {
 			type trayState struct {
-				queued                                        uint64
-				crews                                         crewsKey
-				edit, rail, busy, blocked, prompted, steering bool
-				activity                                      chat.TurnActivity
+				queued                                  uint64
+				crews                                   crewsKey
+				edit                                    *edit
+				rail, busy, blocked, prompted, steering bool
+				activity                                chat.TurnActivity
 			}
 			chatBranch(func() trayState {
 				var act chat.TurnActivity
 				if len(p.state.Queued) > 0 {
 					act = p.state.TurnActivity(p.list.Items(), ui.Current().Locale())
 				}
-				return trayState{p.revs.Queued, p.crews.key, p.acts.editing != nil, a.inspectorFits(), p.state.Busy, p.state.Blocked, p.blockingPrompt(), p.state.Steering, act}
+				return trayState{p.revs.Queued, p.crews.key, p.acts.editing, a.inspectorFits(), p.state.Busy, p.state.Blocked, p.blockingPrompt(), p.state.Steering, act}
 			}, func() {
 				if p.src.Conv != nil {
 					a.dockTray(p)
@@ -627,9 +630,7 @@ func (a *Page) chatMenuButton(p *chatPane) {
 				a.endChat(p, false)
 			}))
 		}
-		m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}).OnClick(viewstate.Action(func() {
-			p.find.open, p.find.focus = true, true
-		}))
+		m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}).OnClick(viewstate.Action(p.openFind))
 		if p.canSwitchHarness() {
 			m.Add(widget.Entry{
 				Icon:     widget.IconSettings,

@@ -205,19 +205,19 @@ func (a *App) appearanceSection() {
 		}})
 		// 半透明：毛玻璃（看大图的遮罩、聊天顶栏）透不透出底下的界面
 		a.switchRow(l, "translucent", widget.Row{Icon: widget.IconSparkle, Title: locales.SettingsTranslucent(),
-			Summary: locales.SettingsTranslucentSummary()}, s.Translucent(), s.SetTranslucent)
+			Summary: locales.SettingsTranslucentSummary()}, s.Translucent, s.SetTranslucent)
 		a.languageRow(l)
 		a.zoomRow(l)
 	})
 }
 
-func (a *App) switchRow(l *widget.List, key string, row widget.Row, on bool, set func(bool) error) {
+func (a *App) switchRow(l *widget.List, key string, row widget.Row, read func() bool, set func(bool) error) {
 	row.End = func() {
-		widget.Switch(&on).Key(key).Label(row.Title).OnChange(func() {
+		widget.SettingSwitch(read, func(on bool) {
 			if err := set(on); err != nil {
 				a.say(locales.CommonSaveFailed(), err.Error())
 			}
-		})
+		}).Key(key).Label(row.Title)
 	}
 	l.Row(row)
 }
@@ -436,9 +436,9 @@ func (a *App) chatSection() {
 	s := a.hub.Settings()
 	widget.Group(locales.SettingsChat(), "", func(l *widget.List) {
 		a.switchRow(l, "auto-load-images", widget.Row{Icon: widget.IconImage, Title: locales.SettingsAutoLoadImages(),
-			Summary: locales.SettingsAutoLoadImagesSummary()}, s.AutoLoadRemoteImages(), s.SetAutoLoadRemoteImages)
+			Summary: locales.SettingsAutoLoadImagesSummary()}, s.AutoLoadRemoteImages, s.SetAutoLoadRemoteImages)
 		a.switchRow(l, "wrap-lines", widget.Row{Icon: widget.IconWrapText, Title: locales.SettingsWrapLines(),
-			Summary: locales.SettingsWrapLinesSummary()}, s.WrapLines(), s.SetWrapLines)
+			Summary: locales.SettingsWrapLinesSummary()}, s.WrapLines, s.SetWrapLines)
 		l.Row(widget.Row{Icon: widget.IconBolt, Title: locales.SettingsBusySendMode(), End: func() {
 			cur := s.BusySendMode()
 			labels := make([]string, len(busySendOptions))

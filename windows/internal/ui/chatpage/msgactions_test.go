@@ -76,6 +76,17 @@ func TestRoundActionsUnderAnswers(t *testing.T) {
 	f.tt.CloseMenu()
 }
 
+func TestEscapeAfterFindWhileEditing(t *testing.T) {
+	f := openedForActions(t)
+	f.tt.Key(ui.Cmd, ui.KeyF)
+	uitest.Menu(t, f.tt, "说慢点", "编辑")
+	f.see(t, "编辑消息")
+	f.tt.Key(0, ui.KeyEscape)
+	f.see(t, "编辑消息")
+	f.tt.Key(0, ui.KeyEscape)
+	f.notSee(t, "编辑消息")
+}
+
 func TestEditAndResend(t *testing.T) {
 	f := openedForActions(t)
 	f.click(t, "消息")

@@ -180,8 +180,11 @@ func TestComplexSVGViewerFallbackWithoutWebView(t *testing.T) {
 	settleImages(ch, tt)
 	tt.Advance(time.Second)
 
-	_ = openFirst(t, tt, w)
+	v := openFirst(t, tt, w)
 	uitest.See(t, tt, locales.PreviewComplexSVGNote())
+	tester.Update(tt, func() { v.task = &task{} })
+	uitest.NotSee(t, tt, locales.PreviewOpenDefault())
+	tester.Update(tt, func() { v.task.done = true })
 	uitest.Click(t, tt, locales.PreviewOpenDefault())
 	waitFor(t, tt, func() bool { return len(files.calls()) >= 2 })
 	calls := files.calls()

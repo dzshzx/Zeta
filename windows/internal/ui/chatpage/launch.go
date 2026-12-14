@@ -31,6 +31,9 @@ func (a *Page) launchSet(p *chatPane) bool {
 }
 
 func (a *Page) openLaunch(p *chatPane) {
+	if !p.canSwitchHarness() {
+		return
+	}
 	p.prepareModal()
 	init := launchState{dirsRaw: strings.Join(p.state.ExtraDirs, "\n"), sandbox: p.state.Sandbox}
 	if p.state.Agent != nil {
@@ -74,11 +77,13 @@ func (a *Page) loadLaunchAgents(p *chatPane, target *launchState) {
 	})
 }
 
-func (a *Page) launchDialog(p *chatPane) {
-	if !p.canSwitchHarness() {
+func (p *chatPane) closeLockedLaunch() {
+	if p.dialog.kind == paneDialogLaunch && !p.canSwitchHarness() {
 		p.dialog.close()
-		return
 	}
+}
+
+func (a *Page) launchDialog(p *chatPane) {
 	s := p.dialog.launchState()
 	if s == nil {
 		return
@@ -114,6 +119,7 @@ func (a *Page) launchDialog(p *chatPane) {
 }
 
 func (a *Page) applyLaunch(p *chatPane) {
+	p.closeLockedLaunch()
 	s := p.dialog.launchState()
 	if s == nil {
 		return

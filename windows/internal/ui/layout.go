@@ -21,9 +21,9 @@ const (
 )
 
 type layout struct {
-	width  float32 // 侧栏宽度
-	hidden bool    // 侧栏收起来了
-	dirty  bool    // 拖过，还没存
+	width  *ui.Signal[float32] // 分隔条和聊天布局共用侧栏宽度
+	hidden bool                // 侧栏收起来了
+	dirty  bool                // 拖过，还没存
 	// searchOpen：侧栏搜索栏正展开为输入框；searchFocus：下一帧把焦点放进搜索框（Ctrl+K 或点击入口）。
 	searchOpen  bool
 	searchFocus bool
@@ -32,14 +32,14 @@ type layout struct {
 
 func (a *App) loadLayout() {
 	s := a.hub.Settings()
-	a.layout = layout{width: s.SidebarWidth(), hidden: s.SidebarHidden()}
+	a.layout = layout{width: ui.NewSignal(s.SidebarWidth()), hidden: s.SidebarHidden()}
 	a.zoom = zoomLevel(s.Zoom())
 }
 
 // SaveLayout 存拖过的侧栏宽度（关窗口时调）。
 func (a *App) SaveLayout() {
 	if a.layout.dirty {
-		a.hub.Settings().SetSidebarWidth(a.layout.width)
+		a.hub.Settings().SetSidebarWidth(a.layout.width.Peek())
 		a.layout.dirty = false
 	}
 }
@@ -54,7 +54,7 @@ func (a *App) toggleSidebar() {
 }
 
 func (a *App) frame(main func()) {
-	width := ui.NewSignal(a.layout.width)
+	width := a.layout.width
 	hidden := viewstate.Bind(func() bool { return a.layout.hidden && !a.inSettings() })
 	ui.Split(width, func() { ui.Show(func() bool { return !hidden() }, a.sidebar) }, func() {
 		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
@@ -70,7 +70,6 @@ func (a *App) frame(main func()) {
 		})
 	}).Limits(ui.SplitLimits{FirstMin: sidebarMin, FirstMax: sidebarMax}).Reset(settings.DefaultSidebarWidth).Collapsed(hidden).
 		Style(style.Width(style.Fill), style.Height(style.Fill)).OnChange(func() {
-		a.layout.width = width.Peek()
 		a.layout.dirty = true
 	})
 }

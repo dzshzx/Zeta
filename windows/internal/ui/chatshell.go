@@ -23,7 +23,7 @@ func (s chatShell) Window() chatpage.Window { return s.a.Window }
 
 func (s chatShell) SidebarHidden() bool { return s.a.layout.hidden }
 
-func (s chatShell) SidebarWidth() float32 { return s.a.layout.width }
+func (s chatShell) SidebarWidth() float32 { return s.a.layout.width.Get() }
 
 func (s chatShell) ShowTasks(on bool) {
 	if on {
