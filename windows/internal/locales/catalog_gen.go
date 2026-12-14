@@ -4957,6 +4957,20 @@ func (msgs Messages) AboutCreditImage() string {
 	return Catalog.Format(msgs.locale, "aboutCreditImage", nil)
 }
 
+// AboutCreditNet says "解析剪贴板里的 HTML（BSD-3-Clause）"
+// in the language the app shows.
+//
+// 鸣谢里 Go x/net 的用途与许可证。
+func AboutCreditNet() string { return In(i18n.Locale()).AboutCreditNet() }
+
+// AboutCreditNet says "解析剪贴板里的 HTML（BSD-3-Clause）"
+// in the language of msgs.
+//
+// 鸣谢里 Go x/net 的用途与许可证。
+func (msgs Messages) AboutCreditNet() string {
+	return Catalog.Format(msgs.locale, "aboutCreditNet", nil)
+}
+
 // AboutCreditText says "界面多语言文本与字符编码处理（BSD-3-Clause）"
 // in the language the app shows.
 //
@@ -6589,6 +6603,50 @@ func CommonGotIt() string { return In(i18n.Locale()).CommonGotIt() }
 // 只说一声的提示框里唯一的按钮（附件没加进来、没存上、没有可还原的改动等）。
 func (msgs Messages) CommonGotIt() string {
 	return Catalog.Format(msgs.locale, "commonGotIt", nil)
+}
+
+// ComposerPastePlain says "粘贴为纯文本"
+// in the language the app shows.
+//
+// 输入框右键菜单中仅粘贴正文的操作。
+func ComposerPastePlain() string { return In(i18n.Locale()).ComposerPastePlain() }
+
+// ComposerPastePlain says "粘贴为纯文本"
+// in the language of msgs.
+//
+// 输入框右键菜单中仅粘贴正文的操作。
+func (msgs Messages) ComposerPastePlain() string {
+	return Catalog.Format(msgs.locale, "composerPastePlain", nil)
+}
+
+// ComposerCopyMarkdown says "复制为 Markdown"
+// in the language the app shows.
+//
+// 输入框右键菜单中复制选中文字及其 Markdown
+// 标记的操作。
+func ComposerCopyMarkdown() string { return In(i18n.Locale()).ComposerCopyMarkdown() }
+
+// ComposerCopyMarkdown says "复制为 Markdown"
+// in the language of msgs.
+//
+// 输入框右键菜单中复制选中文字及其 Markdown
+// 标记的操作。
+func (msgs Messages) ComposerCopyMarkdown() string {
+	return Catalog.Format(msgs.locale, "composerCopyMarkdown", nil)
+}
+
+// ComposerPastedText says "已粘贴 {count} 个字符 · 展开"
+// in the language the app shows.
+//
+// 输入框内折叠的长文本，点击后可继续编辑。
+func ComposerPastedText(count int) string { return In(i18n.Locale()).ComposerPastedText(count) }
+
+// ComposerPastedText says "已粘贴 {count} 个字符 · 展开"
+// in the language of msgs.
+//
+// 输入框内折叠的长文本，点击后可继续编辑。
+func (msgs Messages) ComposerPastedText(count int) string {
+	return Catalog.Format(msgs.locale, "composerPastedText", map[string]any{"count": count})
 }
 
 // ComposerPastedImageName says "粘贴的图片-{time}.png"

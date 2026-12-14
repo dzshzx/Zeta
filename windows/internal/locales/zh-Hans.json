@@ -1947,6 +1947,10 @@
   "@aboutCreditImage": {
     "description": "关于页鸣谢里 Go x/image 的介绍。"
   },
+  "aboutCreditNet": "解析剪贴板里的 HTML（BSD-3-Clause）",
+  "@aboutCreditNet": {
+    "description": "鸣谢里 Go x/net 的用途与许可证。"
+  },
   "aboutCreditText": "界面多语言文本与字符编码处理（BSD-3-Clause）",
   "@aboutCreditText": {
     "description": "关于页鸣谢里 Go x/text 的介绍。"
@@ -2581,6 +2585,23 @@
   "commonGotIt": "好",
   "@commonGotIt": {
     "description": "只说一声的提示框里唯一的按钮（附件没加进来、没存上、没有可还原的改动等）。"
+  },
+  "composerPastePlain": "粘贴为纯文本",
+  "@composerPastePlain": {
+    "description": "输入框右键菜单中仅粘贴正文的操作。"
+  },
+  "composerCopyMarkdown": "复制为 Markdown",
+  "@composerCopyMarkdown": {
+    "description": "输入框右键菜单中复制选中文字及其 Markdown 标记的操作。"
+  },
+  "composerPastedText": "已粘贴 {count} 个字符 · 展开",
+  "@composerPastedText": {
+    "description": "输入框内折叠的长文本，点击后可继续编辑。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "composerPastedImageName": "粘贴的图片-{time}.png",
   "@composerPastedImageName": {

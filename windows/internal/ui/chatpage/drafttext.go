@@ -1,0 +1,136 @@
+package chatpage
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/ui/richtext"
+)
+
+// 草稿也可能来自撤回、发送失败或以前保存的纯文本。只有能原样写回的 Markdown 才恢复格式。
+func restoreDraftText(s string) richtext.Text {
+	if len(s) < maxClipboardHTML && strings.ContainsAny(s, "#*`[>~-_") {
+		t := richtext.ParseMarkdown(s)
+		if promptText(t) == s {
+			return t
+		}
+	}
+	return richtext.NewText(s)
+}
+
+func promptText(t richtext.Text) string {
+	return draftText(t, false)
+}
+
+// 输入框的段落之间只有一个换行。代码块和表格成组导出，保证围栏和列连续。
+// 其余段落只转换有样式的文字，保留相邻路径里的反斜杠、下划线和空行。
+func draftText(t richtext.Text, copying bool) string {
+	if t.Len() == 0 {
+		return ""
+	}
+	var out strings.Builder
+	var group []richtext.Paragraph
+	var list draftList
+	flush := func() {
+		if len(group) > 0 {
+			out.WriteString(richtext.TextOf(group...).Markdown())
+			group = group[:0]
+		}
+	}
+	for start, p := range t.Paragraphs() {
+		st := p.Style
+		if len(group) > 0 && !sameBlock(group[len(group)-1].Style, st) {
+			flush()
+		}
+		if start != 0 && len(group) == 0 {
+			out.WriteByte('\n')
+		}
+		for i, r := range p.Runs {
+			a := r.Attributes
+			if a.Attachment != nil {
+				if pasted, ok := a.Attachment.Data.(string); ok {
+					p.Runs[i] = richtext.Run{Text: pasted}
+					continue
+				}
+			}
+			if copying {
+				a = richtext.Attributes{Link: a.Link}
+			}
+			if a.Link == r.Text {
+				a.Link = ""
+			}
+			p.Runs[i].Attributes = a
+		}
+		if st.List == richtext.NoList {
+			list.numbers = list.numbers[:0]
+		}
+		if st.CodeBlock || st.Row != richtext.NoRow {
+			group = append(group, p)
+			continue
+		}
+		if !copying {
+			if st.Quote {
+				out.WriteString(strings.Repeat("> ", max(1, st.QuoteDepth)))
+			}
+			if st.Heading > 0 {
+				out.WriteString(strings.Repeat("#", st.Heading) + " ")
+			}
+		}
+		if st.List != richtext.NoList {
+			list.writeMarker(&out, st)
+		}
+		writeRuns(&out, p.Runs)
+	}
+	flush()
+	return out.String()
+}
+
+func sameBlock(a, b richtext.ParagraphStyle) bool {
+	return a.CodeBlock && b.CodeBlock || a.Row != richtext.NoRow && b.Row != richtext.NoRow
+}
+
+// 只生成列表标记，项目正文沿用普通段落的写法。直接导出整个列表会转义文件路径。
+type draftList struct{ numbers []int }
+
+func (list *draftList) writeMarker(out *strings.Builder, s richtext.ParagraphStyle) {
+	for len(list.numbers) <= s.Indent {
+		list.numbers = append(list.numbers, 0)
+	}
+	list.numbers = list.numbers[:s.Indent+1]
+	out.WriteString(strings.Repeat("    ", s.Indent))
+	if s.List == richtext.Numbers {
+		list.numbers[s.Indent]++
+		out.WriteString(strconv.Itoa(list.numbers[s.Indent]) + ". ")
+		return
+	}
+	list.numbers[s.Indent] = 0
+	out.WriteString("- ")
+	if s.List == richtext.Tasks {
+		if s.Checked {
+			out.WriteString("[x] ")
+		} else {
+			out.WriteString("[ ] ")
+		}
+	}
+}
+
+func writeRuns(out *strings.Builder, runs []richtext.Run) {
+	for len(runs) > 0 {
+		n := 0
+		for n < len(runs) && formattedRun(runs[n].Attributes) {
+			n++
+		}
+		if n == 0 {
+			out.WriteString(runs[0].Text)
+			n = 1
+		} else {
+			out.WriteString(richtext.TextOf(richtext.Paragraph{Runs: runs[:n]}).Markdown())
+		}
+		runs = runs[n:]
+	}
+}
+
+func formattedRun(a richtext.Attributes) bool {
+	return a.Link != "" || a.Code || a.Weight >= widget.WeightMarkdownHeading || a.Italic || a.Strikethrough || a.Underline
+}

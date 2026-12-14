@@ -18,6 +18,8 @@ import (
 type DraftSnapshot struct {
 	Text string
 	Att  AttachmentSnapshot
+	// Editor 只随内存快照保留界面端的格式和选区，写盘仍使用 Text。
+	Editor any
 }
 
 // DraftBookOptions 配置草稿簿的持久化存储、异步调度与防抖策略。
@@ -31,8 +33,10 @@ type DraftBookOptions struct {
 	AutoTimer bool
 }
 
-// RestoreOptions 配置从盘上草稿恢复附件与图片时的行为。
+// RestoreOptions 配置从内存或磁盘恢复草稿时的行为。
 type RestoreOptions struct {
+	// RestoreEditor 在恢复内存快照时同步还原输入框。
+	RestoreEditor func(DraftSnapshot)
 	// SyncImages 为真时同步读取盘上图片字节（无位图解码开销）；
 	// 为假时在后台读图并计入 Attachments.Loading，完成后回主循环写回。
 	SyncImages bool
@@ -288,6 +292,9 @@ func (b *DraftBook) Enter(key, backend string, att *Attachments, opts RestoreOpt
 			liveSnap.Att.Files = nil
 		}
 		att.RestoreSnapshot(liveSnap.Att)
+		if opts.RestoreEditor != nil {
+			opts.RestoreEditor(liveSnap)
+		}
 		text, restored = liveSnap.Text, true
 	} else if rec, hasRec := b.records[key]; hasRec {
 		text, restored = rec.Text, true

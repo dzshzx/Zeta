@@ -100,15 +100,20 @@ func TestSlashCommandsMidText(t *testing.T) {
 }
 
 func TestSlashCaretFollowsTyping(t *testing.T) {
-	m := slashMenu{caret: 3, caretText: "ab/"}
-	if got := m.caretIn("ab/co"); got != 5 {
-		t.Fatalf("多打两个字：%d", got)
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(slashCommands + `,"process":true`)
+	for _, r := range "**看这里** /co" {
+		f.tt.Type(string(r))
 	}
-	if got := m.caretIn("ab"); got != 2 {
-		t.Fatalf("删一个字：%d", got)
-	}
-	if got := (&slashMenu{caret: -1}).caretIn("x"); got != -1 {
-		t.Fatalf("选中一段时不提示：%d", got)
+	f.see(t, "/compact")
+	f.tt.Key(ui.Cmd, ui.KeyA)
+	f.notSee(t, "/compact")
+	f.tt.Key(0, ui.KeyRight)
+	f.tt.Key(0, ui.KeyTab)
+	f.tt.Type("继续")
+	if got := f.app.pane.draft; got != "**看这里** /compact 继续" {
+		t.Fatalf("补全时改动了格式或光标位置：%q", got)
 	}
 }
 

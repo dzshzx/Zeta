@@ -1,0 +1,262 @@
+package chatpage
+
+import (
+	"crypto/rand"
+	"net/url"
+	"strings"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
+)
+
+// 快捷键和右键菜单走同一条路。一次粘贴只改一次文档，撤销也只需一次。
+func (a *Page) draftCommand(p *chatPane, svc ui.Services, name string) bool {
+	d := &p.input.doc
+	switch name {
+	case "paste", "pasteAndMatchStyle":
+		a.pasteDraft(p, svc, name == "pasteAndMatchStyle")
+	case "copy", "cut":
+		start, end := selected(d)
+		if start == end {
+			return true
+		}
+		svc.WriteClipboardData(copyDraft(d.Text(), start, end))
+		if name == "cut" && !replaceEntireDraft(d, "") {
+			d.InsertText("")
+		}
+	case "selectAll":
+		return selectDraftCode(d)
+	case "delete":
+		return replaceEntireDraft(d, "")
+	default:
+		return false
+	}
+	return true
+}
+
+func selected(d *richtext.Document) (int, int) {
+	a, b := d.Selection()
+	return min(a, b), max(a, b)
+}
+
+// 全选删除或替换成纯文本后，清掉空末行继承的代码块或表格样式。
+func replaceEntireDraft(d *richtext.Document, s string) bool {
+	start, end := selected(d)
+	if start != 0 || end == 0 || end != d.Text().Len() {
+		return false
+	}
+	if s != "" {
+		if _, _, code := selectedCode(d); code {
+			return false
+		}
+	}
+	d.Edit(func(e *richtext.Edit) {
+		e.Replace(0, end, richtext.NewText(pasteLines(s)))
+		n := e.Text().Len()
+		e.FormatParagraphs(n, n, func(s *richtext.ParagraphStyle) { *s = richtext.ParagraphStyle{} })
+		e.Select(n, n)
+	})
+	d.SetTypingAttributes(richtext.Attributes{})
+	return true
+}
+
+func copyDraft(all richtext.Text, start, end int) transfer.Data {
+	t := all.Slice(start, end)
+	// 只选了段落中的几个字时，不把整行的项目符号、标题或表格结构带出去。
+	if a, b := all.ParagraphRange(start); end <= b && (start > a || end < b) {
+		t = t.FormatParagraphs(0, t.Len(), func(s *richtext.ParagraphStyle) { *s = richtext.ParagraphStyle{} })
+	}
+	// 只复制代码时，终端和代码编辑器应拿到选中的代码，不带围栏。
+	code, table := true, true
+	hasFold := false
+	for _, p := range t.Paragraphs() {
+		code = code && p.Style.CodeBlock
+		table = table && p.Style.Row != richtext.NoRow
+		for _, r := range p.Runs {
+			hasFold = hasFold || r.Attributes.Attachment != nil
+		}
+	}
+	if hasFold {
+		return transfer.TextData(draftText(t, true))
+	}
+	plain := t.String()
+	markup := t.HTML()
+	if table {
+		markup = tableHTML(plain)
+	} else if !code {
+		plain = draftText(t, true)
+	}
+	return transfer.New(transfer.NewItem(transfer.Bytes(transfer.Text, []byte(plain)), transfer.Bytes(transfer.HTML, []byte(markup))))
+}
+
+const (
+	// 与桌面版一致，按剪贴板文本的 UTF-16 单元数判断是否折叠。
+	foldPasteAt      = 5000
+	maxClipboardHTML = 100000
+	pasteLinkPrefix  = "zeta-paste:"
+)
+
+func clipString(data transfer.Data, format transfer.Format) string {
+	b, _ := data.Read(format)
+	return string(b)
+}
+
+func (a *Page) pasteDraft(p *chatPane, svc ui.Services, literal bool) {
+	d := &p.input.doc
+	if literal {
+		pasteText(d, svc.ReadClipboard())
+		return
+	}
+	const vscode transfer.Format = "vscode-editor-data"
+	data := svc.ReadClipboardData(transfer.Text, transfer.HTML, transfer.Markdown, transfer.FileList, transfer.PNG, vscode)
+	plain := clipString(data, transfer.Text)
+	if len(data.Items()) == 0 {
+		// 部分程序在系统里声明了损坏的 HTML 或位图，回退到可读的正文。
+		pasteText(d, svc.ReadClipboard())
+		return
+	}
+	html := clipString(data, transfer.HTML)
+	if _, err := data.Read(vscode); err == nil && plain != "" {
+		html = ""
+	}
+	rich, image := readDraftHTML(html, plain)
+	if a.pasteAttachments(p, data, image) {
+		return
+	}
+	start, end := selected(d)
+	if d.Text().ParagraphStyleAt(start).CodeBlock || d.TypingAttributes().Code {
+		pasteText(d, plain)
+		return
+	}
+	if foldPaste(d, plain) {
+		return
+	}
+	if start < end && webAddress(plain) && linkableSelection(d.Text().Slice(start, end)) {
+		d.SetLink(plain)
+		d.SetSelection(end, end)
+		return
+	}
+	if rich.Len() > 0 {
+		insertFormatted(d, rich)
+		return
+	}
+	if md := clipString(data, transfer.Markdown); md != "" && len(md) <= maxClipboardHTML {
+		insertFormatted(d, restoreDraftText(pasteLines(md)))
+		return
+	}
+	if webAddress(plain) && start == end {
+		insertRun(d, plain, richtext.Attributes{Link: plain})
+		return
+	}
+	insertLiteral(d, plain)
+}
+
+// 粘贴的格式只覆盖新内容。接着打字时恢复原来的正文样式。
+func insertFormatted(d *richtext.Document, text richtext.Text) {
+	var typing richtext.Attributes
+	if a, b := d.Selection(); a == b {
+		typing = d.TypingAttributes()
+	}
+	d.Insert(text)
+	d.SetTypingAttributes(typing)
+}
+
+func linkableSelection(t richtext.Text) bool {
+	for _, p := range t.Paragraphs() {
+		if p.Style.CodeBlock {
+			return false
+		}
+		for _, r := range p.Runs {
+			if r.Attributes.Attachment != nil {
+				return false
+			}
+		}
+	}
+	return strings.TrimSpace(t.String()) != ""
+}
+
+func webAddress(s string) bool {
+	if !strings.Contains(s, "://") || strings.IndexFunc(s, unicode.IsSpace) >= 0 {
+		return false
+	}
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != ""
+}
+
+func pasteText(d *richtext.Document, s string) {
+	if !foldPaste(d, s) {
+		insertLiteral(d, s)
+	}
+}
+
+func pasteLines(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+}
+
+func insertLiteral(d *richtext.Document, s string) {
+	if s == "" {
+		return
+	}
+	if !replaceEntireDraft(d, s) {
+		d.InsertText(s)
+	}
+}
+
+// 长日志只在输入框里占一个位置。正文留在本地，复制、存草稿和发送时都使用完整内容。
+func foldPaste(d *richtext.Document, s string) bool {
+	if len(s) < foldPasteAt {
+		return false
+	}
+	count := 0
+	for _, r := range s {
+		count += utf16.RuneLen(r)
+		if count >= foldPasteAt {
+			break
+		}
+	}
+	if count < foldPasteAt {
+		return false
+	}
+	s = pasteLines(s)
+	name := locales.ComposerPastedText(utf8.RuneCountInString(s))
+	box := widget.InlineFile(name)
+	box.Data = s
+	a := richtext.Attributes{Attachment: box, Link: pasteLinkPrefix + rand.Text()}
+	insertRun(d, string(richtext.ObjectReplacement), a)
+	return true
+}
+
+// 保留光标所在段落的样式，在标题、列表、代码块行首插入时也一样。
+func insertRun(d *richtext.Document, s string, attrs richtext.Attributes) {
+	a, b := selected(d)
+	d.Edit(func(e *richtext.Edit) {
+		e.ReplaceString(a, b, s, attrs)
+		at := a + utf8.RuneCountInString(s)
+		e.Select(at, at)
+	})
+}
+
+func (in *draftEditor) expandPaste(link string) {
+	t := in.doc.Text()
+	for at, r := range t.Runs(0, t.Len()) {
+		if r.Attributes.Link != link || r.Attributes.Attachment == nil {
+			continue
+		}
+		s, ok := r.Attributes.Attachment.Data.(string)
+		if !ok {
+			continue
+		}
+		in.doc.Edit(func(e *richtext.Edit) {
+			e.ReplaceString(at, at+1, s, richtext.Attributes{})
+			end := at + utf8.RuneCountInString(s)
+			e.Select(end, end)
+		})
+		return
+	}
+}
