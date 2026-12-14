@@ -107,11 +107,15 @@ func (a *Page) usageDetails(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec)
 		}
 		widget.StatLine(c, locales.ComposerOutput(), usage.FormatTokens(u.Total.Output))
 		widget.StatLine(c, locales.ComposerCost(), comp.FormatCost(u.TotalCost, u.CostEstimated))
-		if ttft := comp.FormatTTFT(i18n.Locale(), u.AvgTTFTMs); ttft != "" {
-			widget.StatLine(c, locales.ComposerTTFT(), ttft)
+		if u.AvgTTFTMs != nil {
+			if ttft := usage.FormatTTFT(i18n.Locale(), *u.AvgTTFTMs); ttft != "" {
+				widget.StatLine(c, locales.ComposerTTFT(), ttft)
+			}
 		}
-		if speed := comp.FormatSpeed(u.TokensPerSecond); speed != "" {
-			widget.StatLine(c, locales.ComposerOutputSpeed(), speed)
+		if u.TokensPerSecond != nil {
+			if speed := usage.FormatSpeed(*u.TokensPerSecond); speed != "" {
+				widget.StatLine(c, locales.ComposerOutputSpeed(), speed)
+			}
 		}
 		if note := totalsNote(u, p.state.Earlier); note != "" {
 			ui.Text(c, note).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)

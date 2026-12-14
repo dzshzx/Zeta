@@ -52,6 +52,8 @@ type Caps struct {
 	ProcessAutoTitle bool
 	// RenameViaProcess：活跃会话改名优先经子进程控制请求落盘（避免与进程双写索引，并把失败回传调用方）
 	RenameViaProcess bool
+	// ExternalTiming：步级首字延迟与解码耗时由桥接进程显式上报，核心不按 Claude 原生 stream_event 推算
+	ExternalTiming bool
 }
 
 // Launch 是起对话进程要的：对话自己的状态和起进程用的客户端设置。哪种工具用不到的项不看。
@@ -186,7 +188,7 @@ type agy struct{}
 func (agy) Name() string        { return sessionproto.HarnessAgy }
 func (agy) DisplayName() string { return "Antigravity" }
 func (agy) Caps() Caps {
-	return Caps{Fork: true, ForkAtTurn: true, StepInjectNonCancellable: true, HarnessCaps: sessionproto.HarnessCaps{
+	return Caps{Fork: true, ForkAtTurn: true, StepInjectNonCancellable: true, ExternalTiming: true, HarnessCaps: sessionproto.HarnessCaps{
 		Sandbox: true, AllowAll: true, ToolPermission: true, PermissionRules: true, RuleFiles: true, InProcessQuota: true, CatalogModels: true,
 		SubagentTools: true,
 		Effort:        sessionproto.EffortPerModel,
@@ -235,7 +237,7 @@ func (codex) Name() string        { return sessionproto.HarnessCodex }
 func (codex) DisplayName() string { return "Codex" }
 
 func (codex) Caps() Caps {
-	return Caps{Fork: true, StepInjectNonCancellable: true, RenameViaProcess: true, HarnessCaps: sessionproto.HarnessCaps{
+	return Caps{Fork: true, StepInjectNonCancellable: true, RenameViaProcess: true, ExternalTiming: true, HarnessCaps: sessionproto.HarnessCaps{
 		AutoTitle: true, ContextWindow: true, AutoCompactLimit: true, RuleFiles: true, SkillToggle: true, DollarSkillTrigger: true, SubagentEffort: true,
 		InProcessQuota: true, CatalogModels: true, ModeTurnsOffSandbox: true, Speed: true, SubagentDeviceModels: true,
 		Effort:           sessionproto.EffortPerModel,

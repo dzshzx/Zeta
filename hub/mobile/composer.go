@@ -195,9 +195,13 @@ func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale stri
 		ShowCacheWrite: showCacheWrite, CacheHitRate: usage.FormatCacheHitRate(u.Total), Input: f(u.Total.Input),
 		CacheRead: f(u.Total.CacheRead), CacheWrite: f(u.Total.CacheWrite), Output: f(u.Total.Output),
 		Cost:        comp.FormatCost(u.TotalCost, u.CostEstimated),
-		TTFT:        comp.FormatTTFT(locale, u.AvgTTFTMs),
-		Speed:       comp.FormatSpeed(u.TokensPerSecond),
 		CostPartial: u.CostPartial, Earlier: earlier > 0, TurnCount: len(u.Turns), Turns: []TurnView{}}
+	if u.AvgTTFTMs != nil {
+		out.TTFT = usage.FormatTTFT(locale, *u.AvgTTFTMs)
+	}
+	if u.TokensPerSecond != nil {
+		out.Speed = usage.FormatSpeed(*u.TokensPerSecond)
+	}
 	if u.Model != "" {
 		out.Model = chat.ModelName(u.Model, modelLists...)
 	}

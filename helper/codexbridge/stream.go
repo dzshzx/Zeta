@@ -43,69 +43,28 @@ type trackedTool struct {
 }
 
 type codexStepTimer struct {
-	reqStartMs    int64
-	firstTokenMs  int64
-	lastTokenMs   int64
-	streamEndMs   int64
-	pendingTTFTMs int64
-	pendingTTFT   bool
-	lastTotalOut  int64
+	clock        usage.StepClock
+	pendingTTFT  usage.StepTiming
+	lastTotalOut int64
 }
 
-func (st *codexStepTimer) markRequestStart(now int64) {
-	if now <= 0 || st.firstTokenMs > 0 {
-		return
-	}
-	st.reqStartMs = now
-}
-
-func (st *codexStepTimer) clearRequestStart() {
-	st.reqStartMs = 0
-}
+func (st *codexStepTimer) markRequestStart(now int64) { st.clock.SetRequestStart(now) }
+func (st *codexStepTimer) clearRequestStart()         { st.clock.ClearRequestStart() }
+func (st *codexStepTimer) lockStreamEnd(now int64)    { st.clock.LockEnd(now) }
 
 func (st *codexStepTimer) recordToken(now int64) {
-	if now <= 0 {
-		return
-	}
-	if st.firstTokenMs == 0 {
-		st.firstTokenMs = now
-		st.lastTokenMs = now
-		st.streamEndMs = 0
-		if st.reqStartMs > 0 && now >= st.reqStartMs {
-			st.pendingTTFTMs = now - st.reqStartMs
-			st.pendingTTFT = true
-			st.reqStartMs = 0
-		}
-		return
-	}
-	if now > st.lastTokenMs {
-		st.lastTokenMs = now
-	}
-}
-
-func (st *codexStepTimer) lockStreamEnd(now int64) {
-	if st.firstTokenMs > 0 && st.streamEndMs == 0 && now > 0 {
-		st.streamEndMs = max(st.lastTokenMs, now)
+	if ttft := st.clock.RecordToken(now); !ttft.Empty() {
+		st.pendingTTFT = st.pendingTTFT.Add(ttft)
 	}
 }
 
 func (st *codexStepTimer) settleStep(now, outputTokens int64) *usage.StepTiming {
-	var out usage.StepTiming
-	if st.pendingTTFT {
-		out = out.Add(usage.NewTTFTStep(st.pendingTTFTMs))
+	out := st.pendingTTFT
+	if decMs := st.clock.DecodeMs(now); decMs > 0 && outputTokens > 0 {
+		out = out.Add(usage.NewDecodeStep(decMs, outputTokens))
 	}
-	if st.firstTokenMs > 0 && outputTokens > 0 {
-		end := st.streamEndMs
-		if end <= 0 {
-			end = max(st.lastTokenMs, now)
-		}
-		out = out.Add(usage.NewDecodeStep(end-st.firstTokenMs, outputTokens))
-	}
-	st.pendingTTFT = false
-	st.pendingTTFTMs = 0
-	st.firstTokenMs = 0
-	st.lastTokenMs = 0
-	st.streamEndMs = 0
+	st.pendingTTFT = usage.StepTiming{}
+	st.clock.ResetStream()
 	if out.Empty() {
 		return nil
 	}

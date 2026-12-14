@@ -163,11 +163,10 @@ func TestExternalTimingCodexAndAgyAggregation(t *testing.T) {
 		t.Fatalf("codex tps = %v, want 80", snap.TokensPerSecond)
 	}
 
-	// Agy 显式 step_timing + result.timing 兜底
+	// Agy 显式 message_delta.step_timing + result.timing 兜底
 	agy := New()
 	agy.SetExternalTiming(true)
-	agy.Observe([]byte(`{"type":"stream_event","event":{"type":"step_timing","step_timing":{"ttft_ms":900,"ttft_steps":1}}}`))
-	agy.Observe([]byte(`{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":500},"step_timing":{"decode_ms":1000,"decode_tokens":60}}}`))
+	agy.Observe([]byte(`{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":500},"step_timing":{"ttft_ms":900,"ttft_steps":1,"decode_ms":1000,"decode_tokens":60}}}`))
 	mid := agy.Snapshot(nil)
 	eqPtr(t, "agy mid ttft", mid.AvgTTFTMs, 900)
 	if mid.TokensPerSecond == nil || math.Abs(*mid.TokensPerSecond-60) > 0.01 {

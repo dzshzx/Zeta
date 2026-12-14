@@ -16,12 +16,9 @@ func TestUsageViewTTFTAndSpeed(t *testing.T) {
 		TokensPerSecond: &tps,
 		Turns: []usage.Turn{
 			{
-				Tokens:       usage.Tokens{Input: 1000, Output: 200},
-				DurationMs:   &dur,
-				TTFTMs:       1200,
-				TTFTSteps:    1,
-				DecodeMs:     4717,
-				DecodeTokens: 200,
+				Tokens:     usage.Tokens{Input: 1000, Output: 200},
+				DurationMs: &dur,
+				StepTiming: usage.StepTiming{TTFTMs: 1200, TTFTSteps: 1, DecodeMs: 4717, DecodeTokens: 200},
 			},
 		},
 	}

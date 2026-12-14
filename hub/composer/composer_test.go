@@ -280,7 +280,7 @@ func TestFormatTurnDetail(t *testing.T) {
 		{
 			name:           "zh with ttft and speed",
 			locale:         "zh-Hans",
-			turn:           usage.Turn{Tokens: noCacheThisTurn, TTFTMs: 1200, TTFTSteps: 1, DecodeMs: 1000, DecodeTokens: 42},
+			turn:           usage.Turn{Tokens: noCacheThisTurn, StepTiming: usage.StepTiming{TTFTMs: 1200, TTFTSteps: 1, DecodeMs: 1000, DecodeTokens: 42}},
 			showCacheRead:  false,
 			showCacheWrite: false,
 			want:           "输入 100 · 输出 50 · 首字 1.2 秒 · 42 tok/s",
@@ -328,7 +328,7 @@ func TestFormatTurnDetail(t *testing.T) {
 		{
 			name:           "en with ttft and slow speed",
 			locale:         "en",
-			turn:           usage.Turn{Tokens: noCacheThisTurn, TTFTMs: 800, TTFTSteps: 1, DecodeMs: 2000, DecodeTokens: 15},
+			turn:           usage.Turn{Tokens: noCacheThisTurn, StepTiming: usage.StepTiming{TTFTMs: 800, TTFTSteps: 1, DecodeMs: 2000, DecodeTokens: 15}},
 			showCacheRead:  false,
 			showCacheWrite: false,
 			want:           "In 100 · Out 50 · TTFT 0.8 s · 7.5 tok/s",

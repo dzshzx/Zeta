@@ -12,35 +12,13 @@ type Turn struct {
 	// 基线未知的实时一轮（接上的进程还一轮没跑完、/clear 之后，见 Tracker）只有主对话的，不含子代理。
 	CostEstimated bool `json:"cost_estimated,omitempty"`
 
-	// TTFTMs/TTFTSteps 与 DecodeMs/DecodeTokens 是本轮主对话模型步的原始计时累计量（历史旧记录无数据时为空）。
-	TTFTMs       int64 `json:"ttft_ms,omitempty"`
-	TTFTSteps    int   `json:"ttft_steps,omitempty"`
-	DecodeMs     int64 `json:"decode_ms,omitempty"`
-	DecodeTokens int64 `json:"decode_tokens,omitempty"`
-}
-
-// Timing 返回本轮的原始计时累计量。
-func (t Turn) Timing() StepTiming {
-	return StepTiming{
-		TTFTMs:       t.TTFTMs,
-		TTFTSteps:    t.TTFTSteps,
-		DecodeMs:     t.DecodeMs,
-		DecodeTokens: t.DecodeTokens,
-	}
+	// StepTiming 是本轮主对话模型步的原始计时累计量（历史旧记录无数据时为空）。
+	StepTiming
 }
 
 func (t *Turn) addTiming(st StepTiming) {
-	t.TTFTMs += st.TTFTMs
-	t.TTFTSteps += st.TTFTSteps
-	t.DecodeMs += st.DecodeMs
-	t.DecodeTokens += st.DecodeTokens
+	t.StepTiming = t.StepTiming.Add(st)
 }
-
-// AvgTTFTMs 返回本轮模型步的平均首字延迟（毫秒）；无记录时返回 nil。
-func (t Turn) AvgTTFTMs() *int64 { return t.Timing().AvgTTFTMs() }
-
-// TokensPerSecond 返回本轮纯解码加权平均输出速度（tok/s）；无有效记录时返回 nil。
-func (t Turn) TokensPerSecond() *float64 { return t.Timing().TokensPerSecond() }
 
 // Level 是上下文快满时的提醒档位。
 type Level string
@@ -99,7 +77,7 @@ func (u *Usage) fillWithTiming(extra StepTiming) {
 	timing := extra
 	for _, t := range u.Turns {
 		u.addTokensCost(t.Tokens, t.CostUSD, t.CostEstimated)
-		timing = timing.Add(t.Timing())
+		timing = timing.Add(t.StepTiming)
 	}
 	u.AvgTTFTMs = timing.AvgTTFTMs()
 	u.TokensPerSecond = timing.TokensPerSecond()
