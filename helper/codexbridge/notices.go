@@ -90,9 +90,13 @@ func (b *bridge) emitRetrying(message string) {
 
 func (b *bridge) onReasoningPartAdded(raw json.RawMessage) {
 	var p struct {
-		SummaryIndex int `json:"summaryIndex"`
+		TurnID       string `json:"turnId"`
+		SummaryIndex int    `json:"summaryIndex"`
 	}
-	if ts := b.curStream; ts != nil && json.Unmarshal(raw, &p) == nil && p.SummaryIndex > 0 {
+	if json.Unmarshal(raw, &p) != nil || p.SummaryIndex <= 0 {
+		return
+	}
+	if ts := b.streamFor(p.TurnID); ts != nil {
 		ts.WriteDelta("thinking", "\n\n")
 	}
 }
