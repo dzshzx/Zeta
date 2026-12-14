@@ -436,3 +436,41 @@ func TestDraftClipboardReplaceFold(t *testing.T) {
 		})
 	}
 }
+
+func TestDraftClipboardPartialList(t *testing.T) {
+	doc := richtext.ParseHTML("<ul><li>甲乙</li><li>丙丁</li><li>戊己</li></ul>")
+	for _, tc := range []struct {
+		start, end int
+		want       string
+	}{
+		{1, 3, "乙\n"}, {1, 4, "乙\n丙"}, {0, 3, "- 甲乙\n"}, {1, 6, "乙\n- 丙丁\n"}, {1, 7, "乙\n- 丙丁\n戊"}, {0, 8, "- 甲乙\n- 丙丁\n- 戊己"},
+	} {
+		data := copyDraft(doc, tc.start, tc.end)
+		if got := clipString(data, transfer.Text); got != tc.want {
+			t.Errorf("选区 [%d,%d] 得到 %q，期望 %q", tc.start, tc.end, got, tc.want)
+		}
+		if got := strings.Count(clipString(data, transfer.HTML), "<li>"); got != strings.Count(tc.want, "- ") {
+			t.Errorf("选区 [%d,%d] 的 HTML 多出或缺少列表项，共 %d 项", tc.start, tc.end, got)
+		}
+	}
+}
+
+func TestDraftClipboardEmphasisEdges(t *testing.T) {
+	for _, tc := range []struct{ html, want string }{
+		{"<b>foo.</b>bar", "<strong>foo.</strong>bar"},
+		{"left<i>.bar</i>", "left<em>.bar</em>"},
+		{"左<b>，重点。</b>右", "左**，重点。**右"},
+		{"<b>foo.</b> 例子", "**foo.** 例子"},
+		{"<b>看</b>这里", "**看**这里"},
+		{"<b>foo.</b>bar_name &amp; C:\\src\\a_b.go", "<strong>foo.</strong>bar_name & C:\\src\\a_b.go"},
+	} {
+		doc := richtext.ParseHTML(tc.html)
+		got := promptText(doc)
+		if parsed := richtext.ParseMarkdown(got); parsed.String() != doc.String() || parsed.AttributesAt(1).Bold() != doc.AttributesAt(1).Bold() {
+			t.Errorf("还原后得到 %q，期望 %q", parsed.String(), doc.String())
+		}
+		if got != tc.want {
+			t.Errorf("片段 %q 得到 %q，期望 %q", tc.html, got, tc.want)
+		}
+	}
+}

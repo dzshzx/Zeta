@@ -3,6 +3,8 @@ package chatpage
 import (
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui/richtext"
@@ -129,19 +131,44 @@ func (list *draftList) writeMarker(out *strings.Builder, s richtext.ParagraphSty
 }
 
 func writeRuns(out *strings.Builder, runs []richtext.Run) {
-	for len(runs) > 0 {
-		n := 0
-		for n < len(runs) && formattedRun(runs[n].Attributes) {
-			n++
+	for i := 0; i < len(runs); {
+		if !formattedRun(runs[i].Attributes) {
+			out.WriteString(runs[i].Text)
+			i++
+			continue
 		}
-		if n == 0 {
-			out.WriteString(runs[0].Text)
-			n = 1
-		} else {
-			out.WriteString(richtext.TextOf(richtext.Paragraph{Runs: runs[:n]}).Markdown())
+		start := i
+		for i < len(runs) && formattedRun(runs[i].Attributes) {
+			i++
 		}
-		runs = runs[n:]
+		// 标点与相邻的字决定强调标记能否成立。只借两侧各一个字供 mygo 判断，
+		// 避免整段导出时把相邻的路径和日志也转义。
+		var left, right string
+		if start > 0 {
+			r, _ := utf8.DecodeLastRuneInString(runs[start-1].Text)
+			left = wordBoundary(r)
+		}
+		if i < len(runs) {
+			r, _ := utf8.DecodeRuneInString(runs[i].Text)
+			right = wordBoundary(r)
+		}
+		part := runs[start:i:i]
+		if left != "" {
+			part = append([]richtext.Run{{Text: left}}, part...)
+		}
+		if right != "" {
+			part = append(part, richtext.Run{Text: right})
+		}
+		md := richtext.TextOf(richtext.Paragraph{Runs: part}).Markdown()
+		out.WriteString(strings.TrimSuffix(strings.TrimPrefix(md, left), right))
 	}
+}
+
+func wordBoundary(r rune) string {
+	if unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) {
+		return ""
+	}
+	return string(r)
 }
 
 func formattedRun(a richtext.Attributes) bool {

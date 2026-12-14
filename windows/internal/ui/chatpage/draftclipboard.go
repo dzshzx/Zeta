@@ -65,12 +65,26 @@ func replaceEntireDraft(d *richtext.Document, s string) bool {
 	return true
 }
 
-func copyDraft(all richtext.Text, start, end int) transfer.Data {
+// 两端没选全的段落不带项目符号、标题或表格样式。恰好选到下一行行首时只复制换行。
+// 保留代码的行属性，让跨行选择的代码仍按纯代码复制。
+func draftSelection(all richtext.Text, start, end int) richtext.Text {
 	t := all.Slice(start, end)
-	// 只选了段落中的几个字时，不把整行的项目符号、标题或表格结构带出去。
-	if a, b := all.ParagraphRange(start); end <= b && (start > a || end < b) {
-		t = t.FormatParagraphs(0, t.Len(), func(s *richtext.ParagraphStyle) { *s = richtext.ParagraphStyle{} })
+	clearStyle := func(s *richtext.ParagraphStyle) {
+		if !s.CodeBlock {
+			*s = richtext.ParagraphStyle{}
+		}
 	}
+	if a, _ := all.ParagraphRange(start); start > a {
+		t = t.FormatParagraphs(0, 0, clearStyle)
+	}
+	if a, b := all.ParagraphRange(end); end == a || end < b {
+		t = t.FormatParagraphs(t.Len(), t.Len(), clearStyle)
+	}
+	return t
+}
+
+func copyDraft(all richtext.Text, start, end int) transfer.Data {
+	t := draftSelection(all, start, end)
 	// 只复制代码时，终端和代码编辑器应拿到选中的代码，不带围栏。
 	code, table := true, true
 	hasFold := false
