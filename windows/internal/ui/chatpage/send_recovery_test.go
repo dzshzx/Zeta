@@ -1,0 +1,144 @@
+package chatpage
+
+import (
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/hub"
+	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/hub/settings"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
+	"github.com/egoist/mygo/ui"
+)
+
+// 只延迟发送结果到达窗口的时机，其他请求照常同步完成。
+func pendingSend(t *testing.T, rewrite, fail bool) (*chatFixture, func()) {
+	t.Helper()
+	s, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := hubtest.NewDevices()
+	hubfix.ServeChats(d, nil)
+	sync := func(fn func()) { fn() }
+	hold := false
+	var pending []func()
+	h := hub.New(s, hub.Ports{Conn: d, Files: d, SSHConfig: d}, sync, func(fn func()) {
+		if hold {
+			pending = append(pending, fn)
+			return
+		}
+		fn()
+	})
+	f := &chatFixture{fixture: newWindow(t, h, sync, sync, 860)}
+	f.devices = d
+	f.app.now = func() time.Time { return now }
+	h.Start()
+	f.id = f.withHosts(t, "box")[0].ID
+	d.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "s1", Title: "修登录页", Updated: at(14)}}})
+	f.tt.Frame()
+	f.click(t, "修登录页")
+	f.push(`"session":"s1","can_rewind":true`)
+	method := "conv.send"
+	if rewrite {
+		method = "conv.rewrite"
+		f.click(t, locales.ComposerMessage())
+		f.tt.Type("原来的草稿")
+		if err := f.tt.RightClick("看看有什么文件"); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.tt.ChooseMenuItem("编辑"); err != nil {
+			t.Fatal(err)
+		}
+		f.tt.Frame()
+	}
+	d.Handle(method, func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		hold = true
+		if fail {
+			return nil, errors.New("测试网络中断")
+		}
+		return nil, nil
+	})
+	p := f.app.pane
+	p.draft = "正在提交"
+	p.att.EntryFile("@README.md", "")
+	f.tt.Frame()
+	f.click(t, "发送")
+	hold = false
+	if len(pending) == 0 || p.draft != "" {
+		t.Fatalf("没有发起请求 %s，草稿 %q", method, p.draft)
+	}
+	return f, func() {
+		for _, fn := range pending {
+			fn()
+		}
+		f.tt.Frame()
+	}
+}
+
+func TestSendFailureAfterSwitch(t *testing.T) {
+	for _, rewrite := range []bool{false, true} {
+		name := "发送"
+		want := "正在提交"
+		if rewrite {
+			name = "改写"
+			want += "\n原来的草稿"
+		}
+		t.Run(name, func(t *testing.T) {
+			f, deliver := pendingSend(t, rewrite, true)
+			f.newChat(t)
+			f.tt.Type("另一页")
+			deliver()
+			if f.app.pane.draft != "另一页" || len(f.app.pane.att.Files) != 0 {
+				t.Fatal("失败的消息混入了别的对话")
+			}
+			f.click(t, "修登录页")
+			p := f.app.pane
+			if p.draft != want || len(p.att.Files) != 1 || p.failed == nil {
+				t.Fatalf("切回后草稿 %q，文件 %d，失败提示 %v", p.draft, len(p.att.Files), p.failed)
+			}
+			f.app.SaveDrafts()
+			if got, ok := f.app.draftBook().Record("s1"); !ok || got.Text != want || len(got.Files) != 1 {
+				t.Fatalf("草稿未保留到草稿簿 %q", got.Text)
+			}
+		})
+	}
+}
+
+func TestSendFailureAfterReopening(t *testing.T) {
+	f, deliver := pendingSend(t, false, true)
+	f.newChat(t)
+	f.click(t, "修登录页")
+	f.tt.Key(ui.Alt, ui.KeyL)
+	f.tt.Type("接着写的")
+	deliver()
+	if got := f.app.pane.draft; got != "正在提交\n接着写的" {
+		t.Fatalf("失败覆盖了新草稿 %q", got)
+	}
+}
+
+func TestSendFailureAfterDeletion(t *testing.T) {
+	f, deliver := pendingSend(t, false, true)
+	f.newChat(t)
+	if wait := f.app.ForgetDrafts([]string{"s1"}); wait != nil {
+		wait()
+	}
+	deliver()
+	if _, ok := f.app.draftBook().Record("s1"); ok {
+		t.Fatal("已删除的草稿复活")
+	}
+}
+
+func TestSendSuccessfulRewriteAfterSwitch(t *testing.T) {
+	f, deliver := pendingSend(t, true, false)
+	f.newChat(t)
+	deliver()
+	f.click(t, "修登录页")
+	if p := f.app.pane; p.draft != "原来的草稿" || p.failed != nil || len(p.att.Files) != 0 {
+		t.Fatalf("改写已成功，草稿 %q，错误 %v", p.draft, p.failed)
+	}
+}

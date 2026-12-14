@@ -241,6 +241,23 @@ func (b *DraftBook) Track(key, text string, images []*InlineImage, files []*Queu
 		return
 	}
 	b.sig = sig
+	b.recordDraft(key, text, images, files, now)
+}
+
+// UpdateInactive 把异步结果写回已经离开的对话，不改变当前输入框的跟踪状态。
+// 没有对应快照时（例如会话已删除），或同名草稿属于另一台设备时，不再写回。
+func (b *DraftBook) UpdateInactive(key, backend string, now time.Time, update func(DraftSnapshot) DraftSnapshot) {
+	snap, ok := b.live[key]
+	if !ok || key == "" || b.key == key || b.liveOn[key] != backend {
+		return
+	}
+	snap = update(snap)
+	b.live[key] = snap
+	b.recordDraft(key, snap.Text, snap.Att.Images, snap.Att.Files, now)
+	b.FlushAsync(nil)
+}
+
+func (b *DraftBook) recordDraft(key, text string, images []*InlineImage, files []*QueuedFile, now time.Time) {
 	r := BuildAttachmentsDraft(key, text, now, images, files)
 	if key == b.pendingRestoreKey && len(b.pendingRestoreImages) > 0 {
 		r.Images = mergeDraftImages(b.pendingRestoreImages, r.Images)

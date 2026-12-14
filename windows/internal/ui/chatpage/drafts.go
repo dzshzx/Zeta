@@ -6,8 +6,11 @@ import (
 	"slices"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	comp "github.com/dzshzx/Zeta/hub/composer"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 )
@@ -62,6 +65,7 @@ func (a *Page) keepQuestions(key sessionKey, f promptForm) {
 type savedEditor struct {
 	text          richtext.Text
 	anchor, caret int
+	sendError     error
 }
 
 func (p *chatPane) snapshot() comp.DraftSnapshot {
@@ -69,7 +73,7 @@ func (p *chatPane) snapshot() comp.DraftSnapshot {
 	snap := comp.DraftSnapshot{Text: p.draft, Att: p.att.Snapshot()}
 	if p.draft != "" {
 		anchor, caret := p.input.doc.Selection()
-		snap.Editor = savedEditor{p.input.doc.Text(), anchor, caret}
+		snap.Editor = savedEditor{text: p.input.doc.Text(), anchor: anchor, caret: caret}
 	}
 	return snap
 }
@@ -85,6 +89,9 @@ func (p *chatPane) restoreEditor(s comp.DraftSnapshot) {
 		p.input.doc.SetText(v.text)
 		p.input.doc.SetSelection(v.anchor, v.caret)
 		p.input.source = s.Text
+		if v.sendError != nil {
+			p.failed = v.sendError
+		}
 	}
 }
 
@@ -95,7 +102,12 @@ func (a *Page) leaveDraft(p *chatPane) {
 	p.cancelEdit()
 	a.keepQuestions(p.questionKey(), p.asyncForm)
 	p.att.BumpGen()
-	a.draftBook().Leave(draftKey(p), p.src.Backend, p.snapshot(), a.now())
+	snap := p.snapshot()
+	if e := p.acts.editing; e != nil && e.submitting {
+		// 改写结果还没回来，编辑前的草稿不能被已清空的编辑框覆盖。
+		snap = e.saved
+	}
+	a.draftBook().Leave(draftKey(p), p.src.Backend, snap, a.now())
 }
 
 func (a *Page) enterDraft(p *chatPane) {
@@ -163,4 +175,32 @@ func (a *Page) SaveDrafts() {
 // RowDraft 是侧栏会话 s 没发出的草稿的一行预览（复用 hub/composer.DraftBook.RowPreview）。
 func (a *Page) RowDraft(s hostlink.Session) (preview string, ok bool) {
 	return a.draftBook().RowPreview(s.ID)
+}
+
+// 等待发送期间用户可能切走，也可能又打开同一会话或开始编辑另一条消息。
+// 只向原会话补回内容，保留等待时写下的新草稿和已添加的附件。
+func (a *Page) failedSend(from *chatPane, m coreapi.Message, rewrite *edit, err error) {
+	failure := clientlocales.Wrap(err, locales.CommonSendFailed)
+	key, backend := draftKey(from), from.src.Backend
+	merge := func(s comp.DraftSnapshot) comp.DraftSnapshot {
+		var att comp.Attachments
+		att.RestoreSnapshot(s.Att)
+		att.PutBack(m, decodeDraftThumb)
+		s.Text = comp.MergePutBackText(m.Text, s.Text)
+		s.Att = att.Snapshot()
+		body := restoreDraftText(s.Text)
+		s.Editor = savedEditor{text: body, anchor: body.Len(), caret: body.Len(), sendError: failure}
+		return s
+	}
+	p := a.pane
+	if p == nil || p != from && (key == "" || draftKey(p) != key || p.src.Backend != backend) {
+		a.draftBook().UpdateInactive(key, backend, a.now(), merge)
+		return
+	}
+	if editing := p.acts.editing; editing != nil && editing != rewrite {
+		editing.saved = merge(editing.saved)
+		return
+	}
+	p.failed = failure
+	p.putBack(m)
 }

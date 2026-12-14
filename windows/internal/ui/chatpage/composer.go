@@ -8,7 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	comp "github.com/dzshzx/Zeta/hub/composer"
-	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
@@ -204,11 +203,12 @@ func (a *Page) sendWith(text string, clear func()) (sent bool) {
 	p.att.Clear()
 	p.list.ScrollToEnd()
 	p.failed = nil
-	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
+	a.hub.RunOnConv(context.Background(), p.convID, func(ctx context.Context, conv *chat.Conversation) error {
 		return a.hub.SendUser(ctx, conv, coreapi.Outgoing{Text: m.Text, Images: m.Images, Files: m.Files})
 	}, func(err error) {
-		p.failed = clientlocales.Wrap(err, locales.CommonSendFailed)
-		p.putBack(m)
+		if err != nil {
+			a.failedSend(p, m, nil, err)
+		}
 	})
 	return true
 }
