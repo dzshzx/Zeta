@@ -34,6 +34,7 @@ const (
 
 type search struct {
 	query    string
+	listed   []string // 本次全文检索覆盖的设备，切换范围时重新查同一个词。
 	hits     map[string]string
 	extra    map[string]hostlink.Session
 	progress SearchProgress
@@ -59,10 +60,15 @@ func (h *Hub) SetQuery(q string) {
 	if needle == before {
 		return
 	}
+	h.startSearch(h.Listed())
+}
+
+func (h *Hub) startSearch(listed []string) {
 	if h.search.cancel != nil {
 		h.search.cancel()
 	}
-	h.search.hits, h.search.extra, h.search.cancel = map[string]string{}, map[string]hostlink.Session{}, nil
+	needle := h.needle()
+	h.search = search{query: h.search.query, listed: listed, hits: map[string]string{}, extra: map[string]hostlink.Session{}}
 	h.revs.Sessions++
 	h.revs.Side++
 	if needle == "" {
@@ -73,7 +79,7 @@ func (h *Hub) SetQuery(q string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	h.search.cancel = cancel
 	conns := map[string]*chatConn{}
-	for _, id := range h.Listed() {
+	for _, id := range listed {
 		conns[id] = h.chatConn(id)
 	}
 	delay := h.SearchDelay
