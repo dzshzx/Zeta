@@ -73,11 +73,7 @@ func ParseCoreSettings(line []byte) (CoreSettings, error) {
 
 // ValidHarness 判断 name 是否是已知的正式工具名（不含空串或未知值）。
 func ValidHarness(name string) bool {
-	switch name {
-	case HarnessClaude, HarnessAgy, HarnessCodex:
-		return true
-	}
-	return false
+	return name == NormalizeHarness(name)
 }
 
 // NormalizeDefaultCwd 规整主机默认工作目录：空串合法（表示清除并回退主机默认）；非空须为以 / 开头的 POSIX 绝对路径。
