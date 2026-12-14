@@ -127,7 +127,10 @@ fun ArtifactsScreen(conversationKey: String, onBack: () -> Unit) {
     val conversations = LocalConversations.current
     val conversation = conversations.liveConversations.firstOrNull { it.key == conversationKey }
     androidx.compose.runtime.key(conversationKey) {
-        CompositionLocalProvider(LocalBackend provides (conversation?.backend ?: Backends.LOCAL)) {
+        CompositionLocalProvider(
+            LocalBackend provides (conversation?.backend ?: Backends.LOCAL),
+            LocalImageContext provides remember(conversation) { ImageLoadContext(conversation) },
+        ) {
             ArtifactsPage(
                 artifacts = conversation?.artifacts.orEmpty(),
                 read = { name -> conversation?.readArtifact(name) },
