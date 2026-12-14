@@ -433,7 +433,11 @@ func StatDir(dir string) FileStat {
 
 // OpenForScan 先以非阻塞方式打开再检查类型，避免把没有写端的管道当作记录而卡在打开操作上。
 func OpenForScan(path string) (*os.File, os.FileInfo, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|nonblock, 0)
+	return openNonblocking(path, os.O_RDONLY, 0)
+}
+
+func openNonblocking(path string, flags int, mode os.FileMode) (*os.File, os.FileInfo, error) {
+	f, err := os.OpenFile(path, flags|nonblock, mode)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -447,7 +451,27 @@ func OpenForScan(path string) (*os.File, os.FileInfo, error) {
 
 // OpenRegularFile 打开普通文件并原子读取其元数据；非普通文件或出错时关闭句柄并返回错误。
 func OpenRegularFile(path string) (*os.File, FileStat, error) {
-	f, fi, err := OpenForScan(path)
+	return openRegular(path, os.O_RDONLY, 0)
+}
+
+// OpenRegularAppend 非阻塞地打开普通文件追加内容，必要时创建私有文件。
+func OpenRegularAppend(path string) (*os.File, error) {
+	f, _, err := openRegular(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0600)
+	return f, err
+}
+
+// ReadRegularFile 只读取普通文件，不等待管道的另一端。
+func ReadRegularFile(path string) ([]byte, error) {
+	f, _, err := OpenRegularFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
+}
+
+func openRegular(path string, flags int, mode os.FileMode) (*os.File, FileStat, error) {
+	f, fi, err := openNonblocking(path, flags, mode)
 	if err != nil {
 		return nil, FileStat{}, err
 	}
