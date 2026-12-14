@@ -106,6 +106,11 @@ func (a *Page) closePages(p *chatPane) {
 	}
 }
 
+// SubpageOpen 表示当前显示的是带独立返回按钮的详情页。
+func (a *Page) SubpageOpen() bool {
+	return a.pane != nil && len(a.pane.pages.stack) > 0
+}
+
 func (a *Page) chatSubpage(c *ui.Context, p *chatPane) bool {
 	s := p.pages.stack
 	if len(s) == 0 {

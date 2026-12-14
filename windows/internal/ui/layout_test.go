@@ -160,3 +160,132 @@ func TestNarrowSidebarWithLongHostName(t *testing.T) {
 	f.click(t, host)
 	f.see(t, locales.SidebarAllHosts())
 }
+
+func TestSidebarGivesChatRoomWithoutSavingResize(t *testing.T) {
+	f := newChatFixture(t)
+	f.app.layout.width = sidebarMax
+	f.tt.SetSize(720, 600)
+	f.newChat(t)
+	send, ok := f.tt.Find(locales.ComposerSend())
+	if !ok || send.X+send.W > 720 || f.app.layout.shownWidth > 720-321 {
+		t.Fatalf("聊天区不足，侧栏 %.1f，发送按钮 %v", f.app.layout.shownWidth, send)
+	}
+	f.tt.SetSize(1280, 860)
+	if l := f.app.layout; l.dirty || l.width != sidebarMax || l.shownWidth != sidebarMax {
+		t.Fatalf("恢复窗口后没有还原侧栏宽度 %+v", l)
+	}
+}
+
+func TestSidebarOnlyFoldsWhenBothPanesCannotFit(t *testing.T) {
+	f := newChatFixture(t)
+	f.tt.SetSize(720, 480)
+	f.newChat(t)
+	f.tt.Type("审阅")
+	f.tt.Compose("dai ma", 6)
+	for _, z := range []int{125, 150, 200, 100} {
+		f.app.setZoom(z)
+		f.tt.Frame()
+		f.tt.Frame()
+		want := z >= 150
+		_, open := f.tt.AccessByRole(ui.RoleButton, locales.LayoutShowSidebar())
+		if want != open || f.hub.Settings().SidebarHidden() {
+			t.Fatalf("缩放到 %d%% 时展开按钮可见性 %t，保存的偏好 %t", z, open, f.hub.Settings().SidebarHidden())
+		}
+		if !f.tt.Focused(locales.ComposerMessage()) {
+			t.Fatalf("缩放到 %d%% 时输入框失焦", z)
+		}
+	}
+	f.tt.Type("代码")
+	if in, ok := f.tt.AccessByRole(ui.RoleTextField, locales.ComposerMessage()); !ok || in.Value != "审阅代码" {
+		t.Fatalf("收放侧栏后输入内容为 %q", in.Value)
+	}
+}
+
+func TestNarrowSidebarSearchAndManualChoice(t *testing.T) {
+	f := newChatFixture(t)
+	f.tt.SetSize(720, 480)
+	f.app.setZoom(200)
+	f.tt.Frame()
+	f.notSee(t, "修登录页")
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type("登录")
+	f.see(t, "搜索结果")
+	if row, ok := f.tt.AccessByRole(ui.RoleOption, "修登录页"); !ok || !row.Selected || row.Bounds.H < 40 {
+		t.Fatalf("最小窗口下搜索结果不完整 %+v", row)
+	}
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	f.notSee(t, "修登录页")
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type("登录")
+	f.tt.Key(0, ui.KeyEnter)
+	f.tt.Frame()
+	if !f.app.layout.sidebarHidden() || f.opened() == "" {
+		t.Fatal("用键盘打开搜索结果后没有返回对话")
+	}
+	f.tt.Key(ui.Cmd, ui.KeyB)
+	f.tt.SetSize(850, 640)
+	f.see(t, "修登录页")
+	f.app.setZoom(100)
+	f.tt.Frame()
+	f.see(t, "修登录页")
+	f.tt.Key(ui.Cmd, ui.KeyB)
+	f.app.setZoom(200)
+	f.tt.Frame()
+	f.tt.Key(ui.Cmd, ui.KeyB)
+	f.see(t, "修登录页")
+	f.app.setZoom(100)
+	f.tt.Frame()
+	if !f.app.layout.sidebarHidden() || !f.hub.Settings().SidebarHidden() {
+		t.Fatal("窄窗口的临时展开改变了宽窗口原有的收起偏好")
+	}
+}
+
+func TestSidebarDragStopsAtChatMinimum(t *testing.T) {
+	f := newChatFixture(t)
+	f.tt.SetSize(720, 480)
+	f.newChat(t)
+	start := f.app.layout.shownWidth
+	f.tt.Press(start+0.5, 210)
+	f.tt.Move(start+20, 210)
+	f.tt.Move(600, 210)
+	f.tt.Release(600, 210)
+	f.tt.Frame()
+	if l := f.app.layout; l.shownWidth != 399 || l.width != 399 || !l.dirty {
+		t.Fatalf("拖至最右时侧栏宽度不正确 %+v", l)
+	}
+	f.app.SaveLayout()
+	if got := f.hub.Settings().SidebarWidth(); got != 399 {
+		t.Fatalf("保存的侧栏宽度为 %.1f", got)
+	}
+}
+
+func TestNarrowNavigationReturnsToChat(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.tt.Type("未发送的内容")
+	f.tt.SetSize(720, 480)
+	f.app.setZoom(200)
+	f.tt.Frame()
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type("登录")
+	f.tt.Frame()
+	f.notSee(t, locales.ComposerSend())
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	if in, ok := f.tt.AccessByRole(ui.RoleTextField, locales.ComposerMessage()); !ok || in.Value != "未发送的内容" {
+		t.Fatalf("退出窄窗口搜索后草稿为 %q", in.Value)
+	}
+	f.tt.Key(ui.Cmd, ui.KeyB)
+	f.click(t, locales.TasksTitle())
+	f.tt.Frame()
+	f.notSee(t, locales.LayoutShowSidebar())
+	f.click(t, locales.WidgetBack())
+	f.tt.Frame()
+	f.see(t, locales.ComposerSend())
+	f.tt.Key(ui.Cmd, ui.KeyB)
+	f.click(t, locales.CommonNewChat())
+	f.tt.Frame()
+	f.see(t, locales.ComposerSend())
+	f.notSee(t, "修登录页")
+}

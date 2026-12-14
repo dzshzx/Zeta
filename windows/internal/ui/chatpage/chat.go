@@ -402,7 +402,12 @@ func (a *Page) chatStreamArea(c *ui.Context, p *chatPane, centered bool) {
 }
 
 func (a *Page) chatBottomArea(c *ui.Context, p *chatPane) {
-	ui.Column(c).FillWidth().MaxWidth(chatWidth).AlignSelf(ui.Center).Padding(4, 12, 16, 12).Gap(6).Children(func() {
+	_, height := c.Size()
+	bottom := float32(16)
+	if height < 320 {
+		bottom = 4
+	}
+	ui.Column(c).FillWidth().MaxWidth(chatWidth).AlignSelf(ui.Center).Padding(4, 12, bottom, 12).Gap(6).Children(func() {
 		a.chatNotices(c, p)
 		ui.Column(c).FillWidth().Gap(0).Children(func() {
 			if p.src.Conv != nil {
@@ -448,7 +453,8 @@ func backToBottom(c *ui.Context, p *chatPane) {
 
 const backToBottomGap = 8
 
-const chatWidth = 768 + 24
+// 宽窗上让输入文字与回答正文共用左边线。两侧各有外边距、面板内边距和文本框内边距。
+const chatWidth = chatview.ContentWidth + 2*(12+composerPadding+draftPadding)
 
 const headerHeight = widget.TitleBarHeight
 
@@ -556,6 +562,13 @@ func (a *Page) chatMenuButton(c *ui.Context, p *chatPane) {
 	if p.src.Conv == nil || a.hub.Off(p.src.Backend) {
 		return
 	}
+	copyLink := func() {
+		if link := a.hub.ChatLink(p.src); link != "" {
+			c.Services().WriteClipboard(link)
+			c.Toast(locales.CommonCopied())
+		}
+	}
+	c.OnWindowShortcut(ui.Ctrl|ui.Alt, ui.KeyL, copyLink)
 	var trigger ui.Element
 	widget.MenuButton(c, func(t ui.Element) {
 		trigger = t
@@ -587,9 +600,8 @@ func (a *Page) chatMenuButton(c *ui.Context, p *chatPane) {
 		if n := len(p.state.Artifacts); n > 0 && m.Add(widget.Entry{Icon: widget.IconFolder, Label: locales.ChatArtifactsCount(n)}) {
 			p.openArtifacts()
 		}
-		if link := a.hub.ChatLink(p.src); link != "" && m.Add(widget.Entry{Icon: widget.IconLink, Label: locales.SessionCopyLink()}) {
-			c.Services().WriteClipboard(link)
-			c.Toast(locales.CommonCopied())
+		if a.hub.ChatLink(p.src) != "" && m.Add(widget.Entry{Icon: widget.IconLink, Label: locales.SessionCopyLink(), Shortcut: "Ctrl+Alt+L"}) {
+			copyLink()
 		}
 	})
 }

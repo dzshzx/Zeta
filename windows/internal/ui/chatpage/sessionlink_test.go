@@ -21,3 +21,32 @@ func TestCopySessionLink(t *testing.T) {
 		t.Errorf("剪贴板 %q，要的是 %q", got, want)
 	}
 }
+
+func TestChatCopyShortcuts(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.tt.SetClipboard("原文")
+	f.tt.Key(ui.Ctrl|ui.Alt, ui.KeyL)
+	f.tt.Frame()
+	if got := f.tt.Clipboard(); got != "原文" {
+		t.Fatalf("新对话没有可复制的链接，却写入了 %q", got)
+	}
+	f.push(`"cwd":"/srv/project"`)
+	f.tt.Type("选中的消息")
+	f.tt.Key(ui.Cmd, ui.KeyA)
+	f.tt.Key(ui.Cmd, ui.KeyC)
+	if got := f.tt.Clipboard(); got != "选中的消息" {
+		t.Fatalf("普通复制被目录快捷键覆盖，剪贴板 %q", got)
+	}
+	f.tt.Key(ui.Cmd|ui.Shift, ui.KeyC)
+	f.tt.Frame()
+	if got := f.tt.Clipboard(); got != "/srv/project" {
+		t.Fatalf("工作目录 %q", got)
+	}
+	f.push(`"session":"s9","cwd":"/home/box/web","harness":"agy"`)
+	f.tt.Key(ui.Ctrl|ui.Alt, ui.KeyL)
+	f.tt.Frame()
+	if got := f.tt.Clipboard(); got != "Antigravity conversation s9 | cwd: /home/box/web | host: box" {
+		t.Fatalf("对话链接 %q", got)
+	}
+}

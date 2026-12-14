@@ -235,3 +235,36 @@ func (f *chatFixture) within(t *testing.T, r ui.Rect, name string) bool {
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	return cx >= b.X && cx < b.X+b.W && cy >= b.Y && cy < b.Y+b.H
 }
+
+func TestComposerShortcuts(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	asked := f.pickReturns()
+	f.tt.Key(ui.Cmd, ui.KeyU)
+	if !slices.Equal(*asked, []string{locales.ComposerPickFiles()}) {
+		t.Fatalf("Ctrl+U 文件选择次数或类型有误 %v", *asked)
+	}
+	f.replay("turn")
+	f.tt.Key(ui.Cmd, ui.KeyF)
+	f.tt.Key(ui.Alt, ui.KeyL)
+	f.tt.Frame()
+	if !f.tt.Focused(locales.ComposerMessage()) || f.app.pane.find.open {
+		t.Fatal("Alt+L 没有回到输入框")
+	}
+	f.tt.Type("继续")
+	f.tt.Key(ui.Ctrl|ui.Shift, ui.KeyM)
+	f.tt.Frame()
+	if len(f.menuItems(ui.RoleMenuItemRadio)) == 0 {
+		t.Fatal("Ctrl+Shift+M 没有打开思考强度菜单")
+	}
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	if !f.tt.Focused(locales.ComposerMessage()) || f.app.pane.draft != "继续" {
+		t.Fatal("关闭菜单后输入框焦点或草稿丢失")
+	}
+	f.tt.Key(ui.Ctrl|ui.Shift, ui.KeyM)
+	f.clickMenuItem(t, "高")
+	if got := f.sent("conv.effort"); !slices.Equal(got, []string{`{"conv":"w1","value":"high"}`}) {
+		t.Fatalf("思考强度请求 %v", got)
+	}
+}

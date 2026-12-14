@@ -12,7 +12,7 @@ import (
 func (ch *Chat) column(c *ui.Context) ui.Element {
 	width := ch.Width
 	if width == 0 {
-		width = contentWidth
+		width = ContentWidth
 	}
 	return ui.Column(c).FillWidth().MaxWidth(width).AlignSelf(ui.Center)
 }

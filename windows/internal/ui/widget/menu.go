@@ -14,8 +14,20 @@ type Menu struct {
 // MenuButton 是点开一个菜单的按钮：trigger 给按钮样子和内容（比如 Pill、Chip 那样的），build 加菜单项。
 // 菜单开着没有，由它自己记。
 func MenuButton(c *ui.Context, trigger func(t ui.Element), build func(m *Menu)) ui.Element {
+	return menuButton(c, false, trigger, build)
+}
+
+// MenuButtonShortcut 通过快捷键展开同一个菜单，选项、禁用条件与键盘导航和点击时一致。
+func MenuButtonShortcut(c *ui.Context, mods ui.Modifiers, key ui.Key, trigger func(ui.Element), build func(*Menu)) ui.Element {
+	return menuButton(c, c.Shortcut(mods, key), func(t ui.Element) { trigger(t.KeyShortcuts(mods, key)) }, build)
+}
+
+func menuButton(c *ui.Context, requested bool, trigger func(ui.Element), build func(*Menu)) ui.Element {
 	holder := ui.Box(c).Shrink(0)
 	open := ui.Local(holder, "open", func() bool { return false })
+	if requested {
+		*open = true
+	}
 	holder.Children(func() {
 		parts := ui.MenuBase(c, open)
 		trigger(parts.Trigger)

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -397,5 +398,93 @@ func TestSidebarHarnessIconGeometry(t *testing.T) {
 	iconCenterY := icon.Y + icon.H/2
 	if diff := iconCenterY - rowCenterY; diff < -1 || diff > 1 {
 		t.Fatalf("工具图标未与会话行垂直居中：iconCenterY=%.2f rowCenterY=%.2f", iconCenterY, rowCenterY)
+	}
+}
+
+func TestSearchResultKeyboardNavigation(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "s1", Title: "索引更新", Updated: at(13)},
+		{ID: "s2", Title: "索引耗时", Updated: at(12)},
+		{ID: "s3", Title: "索引格式", Updated: at(11)},
+	}})
+	f.tt.Frame()
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type("索引")
+	f.tt.Frame()
+	selected := func(name string) {
+		t.Helper()
+		row, ok := f.tt.AccessByRole(ui.RoleOption, name)
+		if !ok || !row.Selected || row.Bounds.H < 40 || !f.tt.Focused("搜索对话") {
+			t.Fatalf("候选项 %q 尚未选中，焦点或选择有误 %+v，搜索状态 %+v", name, row, f.app.layout)
+		}
+	}
+	selected("索引更新")
+	f.tt.Key(0, ui.KeyUp)
+	selected("索引格式")
+	f.tt.Key(0, ui.KeyDown)
+	f.tt.Key(0, ui.KeyDown)
+	selected("索引耗时")
+	// 其他结果陆续排到前面，键盘选中的会话仍要留在可见区域。
+	var more []hostlink.Session
+	for i := range 20 {
+		more = append(more, hostlink.Session{ID: fmt.Sprintf("extra-%d", i), Title: "索引计划", Updated: at(14) - int64(i)*60000})
+	}
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: more})
+	f.tt.Frame()
+	selected("索引耗时")
+	f.tt.Key(0, ui.KeyEnter)
+	f.tt.Frame()
+	if f.opened() != "s2" || f.app.query != "" || f.hub.Searching() || f.app.layout.searchOpen {
+		t.Fatalf("回车后会话 %q，查询 %q，布局 %+v", f.opened(), f.app.query, f.app.layout)
+	}
+}
+
+func TestSearchDoesNotOpenStaleResults(t *testing.T) {
+	f := newChatFixture(t)
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type("登录")
+	f.tt.Compose("ye", 2)
+	f.tt.Key(0, ui.KeyEnter)
+	if f.hub.ForegroundID() != "" || !f.hub.Searching() {
+		t.Fatal("输入法组字时误开了搜索结果")
+	}
+	f.tt.Type("页")
+	f.tt.Type("不存在")
+	f.tt.Key(0, ui.KeyEnter)
+	if f.hub.ForegroundID() != "" || !f.hub.Searching() {
+		t.Fatal("空结果回车打开了之前的候选项或结束搜索")
+	}
+	f.tt.Key(0, ui.KeyEscape)
+	f.notSee(t, "搜索结果", "没有匹配的对话")
+	f.see(t, "修登录页")
+}
+
+func TestSearchScrollAndReplace(t *testing.T) {
+	f := newChatFixture(t)
+	var rows []hostlink.Session
+	for i := range 40 {
+		id := fmt.Sprintf("item-%02d", i)
+		rows = append(rows, hostlink.Session{ID: id, Title: fmt.Sprintf("文档 %02d", i), Updated: at(14) - int64(i)*60000})
+	}
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: rows})
+	f.tt.SetSize(800, 520)
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type("文档")
+	f.tt.Key(0, ui.KeyUp)
+	f.tt.Frame()
+	row, ok := f.tt.AccessByRole(ui.RoleOption, "文档 39")
+	if !ok || !row.Selected || row.Bounds.H < 40 {
+		t.Fatalf("没有滚到最后一条候选项 %+v", row)
+	}
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type("档 01")
+	f.tt.Frame()
+	if f.app.query != "档 01" {
+		t.Fatalf("再次搜索没有选中原关键词，当前查询 %q", f.app.query)
+	}
+	f.tt.Key(0, ui.KeyEnter)
+	if f.opened() != "item-01" {
+		t.Fatalf("更换查询后打开了 %q", f.opened())
 	}
 }

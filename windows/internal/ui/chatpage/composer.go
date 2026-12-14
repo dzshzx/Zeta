@@ -22,16 +22,23 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 	ready := p.src.Conv != nil && p.src.CwdProblem == nil
 	hint := composerHint(a.harness(p).Names.Short, p.state.Busy)
 	// 按对话固定输入栏的身份，托盘显隐和窗口缩放都不能打断输入法组字。
-	widget.DockShadow(widget.DockSurface(k).Paint(ui.Column(c.Key(p.convID))).FillWidth().Clip().Padding(10, 12).Gap(4), k).Children(func() {
+	widget.DockShadow(widget.DockSurface(k).Paint(ui.Column(c.Key(p.convID))).FillWidth().Clip().Padding(10, composerPadding).Gap(4), k).Children(func() {
 		a.slashList(c, p)
 		a.composerAttachments(c, p)
 		_, winH := c.Size()
 		_, natural := c.MeasureText(0, ui.Span{Text: "M", Size: composerFontSize})
+		maxLines := composerMaxLines(winH, natural)
 		in := ui.TextAreaBase(c.Key("draft"), &p.draft).Placeholder(hint).PlaceholderColor(k.Tertiary).Label(locales.ComposerMessage()).FillWidth().
-			Lines(composerMinLines, composerMaxLines(winH, natural)).Padding(5, 6).FontSize(composerFontSize).LineHeight(composerLeading).Disabled(!ready).
+			Lines(min(composerMinLines, maxLines), maxLines).Padding(5, draftPadding).FontSize(composerFontSize).LineHeight(composerLeading).Disabled(!ready).
 			TextRanges(p.marks.Of(k, p.draft, nil)...).
 			OnPaste(func(string) bool { return a.paste(c, p) }).
 			OnTextKey(func(tk ui.TextKey) bool {
+				// mygo 会把文本框中的 Ctrl+Shift+C 当成复制，先按桌面端命令处理。
+				if tk.Mods == ui.Cmd|ui.Shift && tk.Key == ui.KeyC && a.chatCwd(p) != "" {
+					a.pendingCopy = a.chatCwd(p)
+					a.toast = locales.ChatFilePathCopied()
+					return true
+				}
 				if a.slashKey(p, tk) {
 					return true
 				}
@@ -41,6 +48,16 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 				a.sendWith(tk.Text(), func() { tk.SetText("") })
 				return true
 			})
+		if ready {
+			in.KeyShortcuts(ui.Alt, ui.KeyL)
+			c.OnWindowShortcut(ui.Alt, ui.KeyL, func() {
+				if p.find.open {
+					p.closeFind()
+				}
+				in.Focus()
+			})
+			c.OnWindowShortcut(ui.Cmd, ui.KeyU, func() { a.pickAttachments(false, false) })
+		}
 		if p.focusDraft && ready && !p.src.Opening {
 			p.focusDraft = false
 			if emptyChat(p) && !p.find.open {
@@ -119,7 +136,7 @@ func (a *Page) attachMenu(c *ui.Context) {
 		if m.Add(widget.Entry{Icon: widget.IconImage, Label: locales.ComposerAttachImages()}) {
 			a.pickAttachments(true, false)
 		}
-		if m.Add(widget.Entry{Icon: widget.IconPaperclip, Label: locales.ComposerAttachFiles()}) {
+		if m.Add(widget.Entry{Icon: widget.IconPaperclip, Label: locales.ComposerAttachFiles(), Shortcut: "Ctrl+U"}) {
 			a.pickAttachments(false, false)
 		}
 		if m.Add(widget.Entry{Icon: widget.IconFolder, Label: locales.ComposerAttachFolder()}) {
@@ -291,17 +308,19 @@ func (a *Page) setChatHarness(p *chatPane, h string) {
 	a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetHarness(ctx, h) })
 }
 
-// 输入框的行数：空着时就有 composerMinLines 行高（桌面上地方够，一行高的框看着像单行输入、长消息也不好写），
-// 随内容长高，到 composerMaxLines 后在框里滚动。
+// 常规窗口输入框起始为两行，随内容长高，到上限后在框内滚动。
 const (
+	composerPadding  = 12
+	draftPadding     = 6
 	composerMinLines = 2
 	composerFontSize = widget.SizeBodyXL
 	composerLeading  = 1.35
 )
 
-// composerMaxLines 是窗口高 winH（DIP）时输入框最多长到几行：窗口高度的三分之一放得下的行数，留三分之二给对话；
-// 不少于手机版的 6 行（小窗口里也照手机的上限）。mygo 的 Lines 按空文本一行的高度算框高：字号乘 composerLeading，
-// 但不低于正文字体本身的行高，所以两者取大的。natural 量正文字体的单行高度。
+// 常规窗口按高度的三分之一算行数，上限至少为六行。大幅放大后，先给顶栏、
+// 输入框的内外边距和工具栏、最后一行回答及其操作留足位置，其余文字在输入框内滚动。
 func composerMaxLines(winH, natural float32) int {
-	return max(6, int(winH/3/max(natural, composerFontSize*composerLeading)))
+	line := max(natural, composerFontSize*composerLeading)
+	const reserved = headerHeight + 160
+	return min(max(6, int(winH/3/line)), max(1, int((winH-reserved)/line)))
 }

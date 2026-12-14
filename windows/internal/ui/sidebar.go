@@ -23,7 +23,9 @@ func (a *App) sidebar(c *ui.Context) {
 	k := widget.Of(c)
 	hosts := a.hub.HostCount() > 0
 	// 先同步搜索词与归档清空状态，再锁存本帧多选态与可见列表，避免同帧内状态变化导致顶栏/列表/底栏撕裂。
+	a.layout.searchActive = false
 	if a.query != a.hub.Query() {
+		a.layout.searchCursor = ""
 		a.hub.SetQuery(a.query)
 		a.clearSelection()
 	}
@@ -32,6 +34,8 @@ func (a *App) sidebar(c *ui.Context) {
 		a.clearSelection()
 	}
 	selecting := a.ops.selecting()
+	_, height := c.Size()
+	shortSearch := height < 320 && a.layout.searchOpen
 	var vis []hostlink.Session
 	if hosts && selecting {
 		vis = a.visible()
@@ -46,6 +50,11 @@ func (a *App) sidebar(c *ui.Context) {
 			}
 		} else if hosts {
 			ui.Column(c).Padding(0, 10, 8, 10).Gap(2).Shrink(0).Children(func() {
+				// 大幅放大时先保证能看清完整的搜索结果，退出搜索后还原导航。
+				if shortSearch {
+					a.searchField(c)
+					return
+				}
 				widget.NavItem(c, widget.IconNewChat, locales.CommonNewChat(), "Ctrl+N", false).OnClick(a.newChat)
 				a.searchField(c)
 				a.chat.TasksEntry(c)
@@ -71,14 +80,17 @@ func (a *App) sidebar(c *ui.Context) {
 			} else {
 				a.sideList.MoveAnimation = nil
 			}
-			ui.List(c.Key("sessions"), &a.sideList, len(rows), func(i int) { rows[i].build() }).
+			list := ui.List(c.Key("sessions"), &a.sideList, len(rows), func(i int) { rows[i].build() }).
 				Fill().TrackScroll(&a.sort.scroll).Padding(0, 0, 12, 0).OnShortcut(ui.Cmd, ui.KeyA, a.selectAll)
+			if a.layout.searchActive && a.hub.Searching() {
+				list.Role(ui.RoleListBox).Label(locales.SearchResults())
+			}
 			a.sort.afterList(c, a)
 			a.draggedSessionOverlay(c)
 		})
 		if hosts && selecting {
 			a.selectionActions(c, vis)
-		} else {
+		} else if !shortSearch {
 			ui.Row(c).Padding(8, 10).Gap(4).Shrink(0).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(k.Divider).
 				Children(func() {
 					widget.NavItemTip(c, widget.IconSettings, locales.CommonSettings(), "Ctrl+,", false, 8).OnClick(func() { a.open(pageSettings) }).Grow(1).
@@ -93,7 +105,11 @@ func (a *App) sidebar(c *ui.Context) {
 
 func (a *App) sidebarTop(c *ui.Context) {
 	k := widget.Of(c)
-	ui.Row(c).Height(widget.TitleBarHeight).Padding(0, 10, 0, 20).Gap(8).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
+	end := float32(10)
+	if a.layout.narrow {
+		end = widget.EndInset(c, end)
+	}
+	ui.Row(c).Height(widget.TitleBarHeight).Padding(0, end, 0, 20).Gap(8).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
 		brand(c, 22)
 		ui.Text(c, "Zeta").Shrink(0).FontSize(widget.SizeHeadlineXS).FontWeight(widget.WeightStrong).TextColor(k.Text)
 		if a.hub.HostCount() > 0 && !a.ops.selecting() {
@@ -110,6 +126,7 @@ func (a *App) newChat() {
 	}
 	a.clearSelection()
 	a.page = pageHome
+	a.leaveNarrowSidebar()
 	a.hub.NewChat()
 }
 
@@ -294,6 +311,9 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	emphasized := current
 	if selecting {
 		emphasized = chosen
+	} else if searching && a.layout.searchActive {
+		emphasized = key == a.layout.searchCursor
+		row.Role(ui.RoleOption).AccessSelected(emphasized)
 	}
 	titleWeight := 0
 	if emphasized {

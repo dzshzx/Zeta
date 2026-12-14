@@ -602,7 +602,7 @@ func TestBubbleFollowsWidth(t *testing.T) {
 		if !ok {
 			t.Fatalf("%d 宽：没有气泡", width)
 		}
-		column := min(float32(width)-2*24, contentWidth) // 列表左右各留 24（View）
+		column := min(float32(width)-2*24, ContentWidth) // 列表左右各留 24（View）
 		if bubble.W > column*bubbleWidthPercent/100+0.5 || bubble.X+bubble.W > float32(width) {
 			t.Errorf("%d 宽：气泡 %v 超出内容宽度 %v 的 %d%%", width, bubble, column, bubbleWidthPercent)
 		}

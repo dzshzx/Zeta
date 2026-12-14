@@ -101,7 +101,7 @@ type Chat struct {
 	Editing  string
 	// Header 画在第一条上面，和条目一起滚动（没有条目时也画）；「更早的记录」画在它下面。Footer 画在最后一条下面。
 	// Framed：条目连成一张卡片，只有第一段画上面的圆角、最后一段画下面的圆角（Footer 也在卡片里）。
-	// Width 是内容最宽多少，没设时是 contentWidth。子代理页用它们在步骤上面画概要、把步骤装进卡片。
+	// Width 是内容最宽多少，没设时是 ContentWidth。子代理页用它们在步骤上面画概要、把步骤装进卡片。
 	Header, Footer func(c *ui.Context)
 	Framed         bool
 	Width          float32
@@ -328,8 +328,8 @@ func (ch *Chat) WorkRunningVisible(row int) bool {
 
 const listTop = 12
 
-// 内容最宽这么多，窗口再宽也居中，免得一行字太长。
-const contentWidth = 768
+// ContentWidth 是对话正文的最大宽度，再宽就居中。
+const ContentWidth = 768
 
 // View 画聊天列表，返回列表的元素，由调用方定大小（通常 Grow(1)）。
 func (ch *Chat) View(c *ui.Context) ui.Element {

@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"slices"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -21,26 +24,70 @@ func (a *App) searchField(c *ui.Context) {
 		return
 	}
 	var in ui.Element
-	ui.Row(c).FillWidth().Children(func() {
+	ui.Row(c.Key("search")).FillWidth().Children(func() {
 		in = widget.SearchField(c, &a.query, locales.ShortcutSearch())
 	})
 	if a.layout.searchFocus {
-		in.Focus()
+		in.Focus().SetTextSelection(0, utf8.RuneCountInString(a.query))
 		a.layout.searchFocus = false
 	} else if !in.Focused() && a.query == "" {
 		a.layout.searchOpen = false
 	}
-	in.OnSubmit(func() {}) // 回车不换行、不做别的，结果已经在出了
+	if !in.Focused() || a.ops.selecting() || a.query == "" {
+		a.layout.searchCursor = ""
+	} else {
+		a.layout.searchActive = true
+		in.OnTextKey(a.searchKey)
+	}
 	in.OnShortcut(0, ui.KeyEscape, func() {
-		a.query = ""
-		a.layout.searchOpen = false
-		a.hub.SetQuery("")
+		a.clearSearch()
 		a.clearSelection()
 	})
 	if a.query != a.hub.Query() {
+		a.layout.searchCursor = ""
 		a.hub.SetQuery(a.query)
 		a.clearSelection()
 	}
+}
+
+func (a *App) clearSearch() {
+	if a.hub.Searching() {
+		a.sideList.ScrollTo(0, ui.Start)
+	}
+	a.query = ""
+	a.layout.searchCursor = ""
+	a.layout.searchOpen = false
+	a.layout.searchFocus = false
+	a.hub.SetQuery("")
+}
+
+// 方向键只在搜索框内移动候选项。输入法组字期间的按键由文本框处理。
+func (a *App) searchKey(key ui.TextKey) bool {
+	if key.Mods != 0 || (key.Key != ui.KeyUp && key.Key != ui.KeyDown && key.Key != ui.KeyEnter) {
+		return false
+	}
+	if key.Text() != a.hub.Query() || !a.hub.Searching() || a.ops.selecting() {
+		return false
+	}
+	results := a.visible()
+	if len(results) == 0 {
+		return true
+	}
+	i := slices.IndexFunc(results, func(s hostlink.Session) bool { return hub.Key(s) == a.layout.searchCursor })
+	if key.Key == ui.KeyEnter {
+		if i >= 0 {
+			key.SetText("")
+			a.openSession(results[i])
+		}
+		return true
+	}
+	if key.Key == ui.KeyDown {
+		i = (i + 1) % len(results)
+	} else {
+		i = (max(i, 0) + len(results) - 1) % len(results)
+	}
+	a.layout.searchCursor = hub.Key(results[i])
+	return true
 }
 
 func (a *App) searchResults(c *ui.Context, add addRow) {
@@ -48,6 +95,7 @@ func (a *App) searchResults(c *ui.Context, add addRow) {
 	results := h.Results(a.currentSession(), a.now())
 	progress := h.SearchProgress()
 	if len(results) == 0 {
+		a.layout.searchCursor = ""
 		text := locales.SearchNoMatch()
 		if progress == hub.SearchRunning {
 			text = locales.SearchSearching()
@@ -55,7 +103,31 @@ func (a *App) searchResults(c *ui.Context, add addRow) {
 		add("message", func() { paneMessage(c, text) })
 		return
 	}
-	add("title", func() { sectionTitle(c, locales.SearchResults(), true) })
+	if l := &a.layout; l.searchActive {
+		i := slices.IndexFunc(results, func(s hostlink.Session) bool { return hub.Key(s) == l.searchCursor })
+		if i < 0 {
+			i = 0
+			l.searchCursor = hub.Key(results[i])
+			a.sideList.ScrollTo(0, ui.Start)
+		} else if i != l.searchIndex {
+			a.sideList.ScrollIntoView(i + 1) // 第 0 行是搜索结果标题
+		}
+		l.searchIndex = i
+	}
+	add("title", func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(sectionTopPadding(true), 20, 4, 20).Children(func() {
+			widget.SectionHeading(c, locales.SearchResults())
+			ui.Spacer(c)
+			if a.layout.searchCursor != "" {
+				k := widget.Of(c)
+				ui.Row(c).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
+					ui.Icon(c, widget.IconArrowUp).Size(13, 13).TextColor(k.Tertiary)
+					ui.Icon(c, widget.IconArrowDown).Size(13, 13).TextColor(k.Tertiary)
+					ui.Text(c, "Enter").FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine()
+				})
+			}
+		})
+	})
 	for _, s := range results {
 		add(hub.Key(s), func() { a.sessionRow(c, s, h.Snippet(s), false, false) })
 	}

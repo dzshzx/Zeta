@@ -9069,6 +9069,48 @@ func (msgs Messages) ShortcutFind() string {
 	return Catalog.Format(msgs.locale, "shortcutFind", nil)
 }
 
+// ShortcutFocusComposer says "聚焦消息输入框"
+// in the language the app shows.
+//
+// 快捷键一览，回到当前对话的消息输入框。
+func ShortcutFocusComposer() string { return In(i18n.Locale()).ShortcutFocusComposer() }
+
+// ShortcutFocusComposer says "聚焦消息输入框"
+// in the language of msgs.
+//
+// 快捷键一览，回到当前对话的消息输入框。
+func (msgs Messages) ShortcutFocusComposer() string {
+	return Catalog.Format(msgs.locale, "shortcutFocusComposer", nil)
+}
+
+// ShortcutCopyCwd says "复制工作目录路径"
+// in the language the app shows.
+//
+// 快捷键一览，复制当前对话的工作目录。
+func ShortcutCopyCwd() string { return In(i18n.Locale()).ShortcutCopyCwd() }
+
+// ShortcutCopyCwd says "复制工作目录路径"
+// in the language of msgs.
+//
+// 快捷键一览，复制当前对话的工作目录。
+func (msgs Messages) ShortcutCopyCwd() string {
+	return Catalog.Format(msgs.locale, "shortcutCopyCwd", nil)
+}
+
+// ShortcutSearchStep says "搜索对话时选择并打开结果"
+// in the language the app shows.
+//
+// 快捷键一览，在搜索框内用上下键选择，回车打开对话。
+func ShortcutSearchStep() string { return In(i18n.Locale()).ShortcutSearchStep() }
+
+// ShortcutSearchStep says "搜索对话时选择并打开结果"
+// in the language of msgs.
+//
+// 快捷键一览，在搜索框内用上下键选择，回车打开对话。
+func (msgs Messages) ShortcutSearchStep() string {
+	return Catalog.Format(msgs.locale, "shortcutSearchStep", nil)
+}
+
 // ShortcutFindStep says "查找时：下一个 / 上一个"
 // in the language the app shows.
 //
