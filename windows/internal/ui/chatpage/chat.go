@@ -87,22 +87,16 @@ type chatPane struct {
 	dialog paneDialog
 }
 
-func (a *Page) imageScopeFor(backend, convKey string, sessionFn func() string) func(items.Image) string {
+func imageScopeFor(backend, convKey, subagentID string, sessionFn func() string) func(items.Image) string {
 	return func(im items.Image) string {
-		switch im.Kind {
-		case items.Session, items.File:
-			return backend + "|" + im.CacheKey()
-		case items.Inline:
-			return backend + "|" + cmp.Or(sessionFn(), convKey) + "|" + im.CacheKey()
-		case items.Remote:
+		if im.Remote() {
 			return im.CacheKey()
-		case items.Linked:
-			if im.Remote() {
-				return im.CacheKey()
-			}
+		}
+		if im.Kind == items.Session {
 			return backend + "|" + im.CacheKey()
 		}
-		return backend + "|" + im.CacheKey()
+		// 路径即使带版本也可能已被删除，届时需要从当前对话或子代理的工具记录回退。
+		return backend + "|" + cmp.Or(sessionFn(), convKey) + "|" + subagentID + "|" + im.CacheKey()
 	}
 }
 
@@ -129,7 +123,7 @@ func paneSessionFn(p *chatPane) func() string {
 
 func (a *Page) wireStores(list *chatview.Chat, backend, convKey, subagentID string, sessionFn func() string) {
 	list.Images = a.imageStore
-	list.ImageScope = a.imageScopeFor(backend, convKey, sessionFn)
+	list.ImageScope = imageScopeFor(backend, convKey, subagentID, sessionFn)
 	list.ToolDetails = a.toolDetailStore
 	list.ToolDetailScope = toolDetailScopeFor(backend, subagentID, sessionFn)
 }
