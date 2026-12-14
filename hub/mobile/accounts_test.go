@@ -96,10 +96,12 @@ func TestAccountsSwitch(t *testing.T) {
 	c, id, changed, f := accountsCore(t)
 	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
 	if !v.Loaded || len(v.Accounts) != 2 || !v.Accounts[0].Current || v.Accounts[1].Current || v.Quota == nil ||
-		len(v.Quota.Windows) != 1 || v.Quota.Windows[0].Percent != "42%" || v.Quota.Windows[0].Severity != "warning" {
+		len(v.Quota.Windows) != 1 || v.Quota.Windows[0].Percent != "已用 42%" || v.Quota.Windows[0].Severity != "warning" {
 		t.Fatalf("打开时 %+v", v)
 	}
-	if h := v.Quota.Headline; h == nil || !reflect.DeepEqual(*h, v.Quota.Windows[0]) {
+	wantHeadline := v.Quota.Windows[0]
+	wantHeadline.Percent = "42%"
+	if h := v.Quota.Headline; h == nil || !reflect.DeepEqual(*h, wantHeadline) {
 		t.Fatalf("只能显示一个时 %+v", h)
 	}
 	if len(v.Relays) != 1 || v.Relays[0].KeyEditable || v.Relay != "" {
@@ -330,7 +332,7 @@ func TestMobileResetCredit(t *testing.T) {
 	until(t, c, changed, func() bool { return !c.hub.Remote(id).QuotaFor("codex").Refreshing() })
 	delete(target, "key")
 	v = call[Accounts](t, c, "accounts", target)
-	if v.Quota.ResetCredit.Key != "next" || v.Quota.ResetCredit.Note == "" || v.Quota.Windows[0].Percent != "0%" {
+	if v.Quota.ResetCredit.Key != "next" || v.Quota.ResetCredit.Note == "" || v.Quota.Windows[0].Percent != "已用 0%" {
 		t.Fatalf("重置后未刷新：%+v", v.Quota)
 	}
 }

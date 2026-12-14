@@ -73,10 +73,11 @@ type sessionMetaPayload struct {
 }
 
 type turnContextPayload struct {
-	TurnID string `json:"turn_id"`
-	Cwd    string `json:"cwd"`
-	Model  string `json:"model"`
-	Effort string `json:"effort"`
+	TurnID      string `json:"turn_id"`
+	Cwd         string `json:"cwd"`
+	Model       string `json:"model"`
+	Effort      string `json:"effort"`
+	ServiceTier string `json:"service_tier"`
 }
 
 type responseItemPayload struct {
@@ -339,18 +340,22 @@ type usageEvent struct {
 
 const compactBoundary = `{"type":"system","subtype":"compact_boundary"}`
 
-// FullUsage 汇总所有轮次，不受消息列表分页影响。
-func (tl *Timeline) FullUsage(children map[string]map[string][3]int64) *usage.Tracker {
+// fullUsage 汇总所有轮次，不受消息列表分页影响。
+func (tl *Timeline) fullUsage(children map[string]childUsage) *usage.Tracker {
 	t := usage.New()
 	for _, ev := range tl.usageEvents {
 		switch {
 		case ev.compact:
 			t.ObserveHistory([]byte(compactBoundary))
 		case ev.childCall != "":
-			models := children[ev.childCall]
-			for _, model := range slices.Sorted(maps.Keys(models)) {
-				v := models[model]
-				t.AddCodexChild(ev.sample.TurnID, model, usage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]})
+			samples := children[ev.childCall]
+			keys := slices.SortedFunc(maps.Keys(samples), func(a, b childUsageKey) int {
+				return cmp.Or(cmp.Compare(a.model, b.model), cmp.Compare(a.tier, b.tier), cmp.Compare(a.dayMs, b.dayMs))
+			})
+			for _, k := range keys {
+				v := samples[k]
+				sample := usage.CodexUsage{TurnID: ev.sample.TurnID, Model: k.model, Tier: k.tier, AtMs: k.dayMs}
+				t.AddCodexChild(sample, usage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]})
 			}
 		default:
 			t.ObserveCodex(ev.sample)
@@ -452,6 +457,9 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 				b.currentModel = tc.Model
 				b.tl.Model = tc.Model
 			}
+			if tc.ServiceTier != "" {
+				b.tl.Speed = tc.ServiceTier
+			}
 			b.currentEffort, b.tl.Effort = tc.Effort, tc.Effort
 		}
 	case "compacted":
@@ -475,7 +483,7 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 				b.items.review.read(rl.Payload)
 			}
 			if b.collectUsage {
-				b.consumeTokenCount(rl.Payload)
+				b.consumeTokenCount(ts, rl.Payload)
 			}
 			b.consumeThreadSettings(rl.Payload)
 		}
@@ -498,28 +506,37 @@ func (tu *tokenUsageFields) tokens() *usage.Tokens {
 
 // consumeThreadSettings 记下会话的模型、强度和速度档：开会话、改设置时 Codex 都会写一条 thread_settings_applied，
 // 里面是完整的设置，没有 service_tier 就是标准。
-func (b *timelineBuilder) consumeThreadSettings(raw json.RawMessage) {
+type threadUsageSettings struct {
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort"`
+	ServiceTier     string `json:"service_tier"`
+}
+
+func readThreadUsageSettings(raw json.RawMessage) *threadUsageSettings {
 	if !bytes.Contains(raw, []byte(`"thread_settings_applied"`)) {
-		return
+		return nil
 	}
 	var ev struct {
-		Type           string `json:"type"`
-		ThreadSettings struct {
-			Model           string `json:"model"`
-			ReasoningEffort string `json:"reasoning_effort"`
-			ServiceTier     string `json:"service_tier"`
-		} `json:"thread_settings"`
+		Type           string               `json:"type"`
+		ThreadSettings *threadUsageSettings `json:"thread_settings"`
 	}
-	if json.Unmarshal(raw, &ev) == nil && ev.Type == "thread_settings_applied" {
-		if model := ev.ThreadSettings.Model; model != "" {
+	if json.Unmarshal(raw, &ev) != nil || ev.Type != "thread_settings_applied" {
+		return nil
+	}
+	return ev.ThreadSettings
+}
+
+func (b *timelineBuilder) consumeThreadSettings(raw json.RawMessage) {
+	if settings := readThreadUsageSettings(raw); settings != nil {
+		if model := settings.Model; model != "" {
 			b.tl.Model, b.currentModel = model, model
 		}
-		b.tl.Effort, b.currentEffort = ev.ThreadSettings.ReasoningEffort, ev.ThreadSettings.ReasoningEffort
-		b.tl.Speed = cmp.Or(ev.ThreadSettings.ServiceTier, sessionproto.SpeedStandard)
+		b.tl.Effort, b.currentEffort = settings.ReasoningEffort, settings.ReasoningEffort
+		b.tl.Speed = cmp.Or(settings.ServiceTier, sessionproto.SpeedStandard)
 	}
 }
 
-func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage) {
+func (b *timelineBuilder) consumeTokenCount(ts int64, raw json.RawMessage) {
 	var ev eventMsgPayload
 	if json.Unmarshal(raw, &ev) != nil {
 		return
@@ -538,6 +555,7 @@ func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage) {
 	}
 	sample := usage.CodexUsage{
 		TurnID: cmp.Or(ev.TurnID, b.turnID), Model: b.currentModel, Window: ev.Info.ModelContextWindow,
+		Tier: b.tl.Speed, AtMs: ts,
 		Last: ev.Info.LastTokenUsage.tokens(), Total: ev.Info.TotalTokenUsage.tokens(),
 	}
 	if sample.Total != nil {

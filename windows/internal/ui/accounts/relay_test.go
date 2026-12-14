@@ -78,7 +78,7 @@ func TestRelaySwitch(t *testing.T) {
 		t.Fatalf("没换：%q", f.host.calls)
 	}
 	hasAll(t, tt, "cpa", "当前")
-	if shows(tt, "订阅额度") || shows(tt, "86%") || shows(tt, "刷新") || f.src.asked.Load() != asked {
+	if shows(tt, "订阅额度") || shows(tt, "已用 86%") || shows(tt, "刷新") || f.src.asked.Load() != asked {
 		t.Fatalf("在用中转还显示额度或问了 Claude Code：%q，问 %d 次", tt.Texts(), f.src.asked.Load())
 	}
 }

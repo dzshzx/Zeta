@@ -1,11 +1,16 @@
 package usage
 
-import "strconv"
+import (
+	"strconv"
+	"time"
+)
 
 // CodexUsage 是同一次请求的会话累计和最近用量。历史记录和实时通知共用同一套分轮与计价逻辑。
 type CodexUsage struct {
 	TurnID string      `json:"turn_id"`
 	Model  string      `json:"model"`
+	Tier   string      `json:"tier,omitempty"`
+	AtMs   int64       `json:"at_ms,omitempty"`
 	Window int64       `json:"window,omitempty"`
 	Last   *Tokens     `json:"last,omitempty"`
 	Total  *Tokens     `json:"total,omitempty"`
@@ -81,7 +86,8 @@ func (t *Tracker) ObserveCodex(s CodexUsage) bool {
 		last = *s.Last
 	}
 	t.setContext(last.Total() - last.Output)
-	t.addCodexTokens(s.TurnID, t.model, delta)
+	s.Model = t.model
+	t.addCodexTokens(s, delta)
 	if s.Timing != nil && !s.Timing.Empty() && len(t.turns) > 0 {
 		t.turns[len(t.turns)-1].addTiming(*s.Timing)
 	}
@@ -90,22 +96,26 @@ func (t *Tracker) ObserveCodex(s CodexUsage) bool {
 }
 
 // AddCodexChild 把子代理用量记在发起调用的轮次，不改变主会话累计基线和上下文。
-func (t *Tracker) AddCodexChild(turnID, model string, tokens Tokens) {
+func (t *Tracker) AddCodexChild(s CodexUsage, tokens Tokens) {
 	if tokens.Total() > 0 {
-		t.addCodexTokens(turnID, model, tokens)
+		t.addCodexTokens(s, tokens)
 		t.changed()
 	}
 }
 
-func (t *Tracker) addCodexTokens(turnID, model string, tokens Tokens) {
-	if len(t.turns) == 0 || t.codexTurn != turnID {
+func (t *Tracker) addCodexTokens(s CodexUsage, tokens Tokens) {
+	if len(t.turns) == 0 || t.codexTurn != s.TurnID {
 		t.turns = append(t.turns, Turn{CostUSD: ptr(0.0), CostEstimated: true})
-		t.codexTurn = turnID
+		t.codexTurn = s.TurnID
 	}
 	turn := &t.turns[len(t.turns)-1]
 	turn.Tokens = turn.Tokens.Add(tokens)
-	// 按每次请求实际使用的模型估算，沿用会话面板的 API 标价。
-	if usd, ok := estimateTokensCost(model, tokens); ok && turn.CostUSD != nil {
+	at := time.Time{}
+	if s.AtMs != 0 {
+		at = time.UnixMilli(s.AtMs)
+	}
+	counts := TokenCounts{FreshInput: tokens.Input, CachedInput: tokens.CacheRead, CacheWrite1h: tokens.CacheWrite, Output: tokens.Output}
+	if usd, ok := EstimateSubscriptionCost("codex", s.Model, s.Tier, counts, at, false); ok && turn.CostUSD != nil {
 		turn.CostUSD = ptr(*turn.CostUSD + usd)
 	} else {
 		turn.CostUSD, turn.CostEstimated = nil, false

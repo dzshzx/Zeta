@@ -623,6 +623,7 @@ func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 		b.contextTokens = cmp.Or(last.InputTokens, last.TotalTokens)
 	}
 	t.usage.TurnID, t.usage.Window = id, b.windowSize
+	t.usage.AtMs = b.Now().UnixMilli()
 	t.usage.Last, t.usage.Total = p.TokenUsage.Last.tokens(), p.TokenUsage.Total.tokens()
 	t.usage.Timing = nil
 	var hasNewOutput bool

@@ -720,7 +720,7 @@ func TestCodexResultEstimatesCostFromModelUsageKey(t *testing.T) {
 func TestCodexUsageDuringHistoryLoadAndResume(t *testing.T) {
 	history := New()
 	history.ObserveCodex(CodexUsage{TurnID: "a", Model: "gpt-6.3-astra", Total: &Tokens{Input: 100, CacheRead: 500, Output: 50}})
-	history.AddCodexChild("a", "gpt-5.4", Tokens{Input: 40, Output: 10})
+	history.AddCodexChild(CodexUsage{TurnID: "a", Model: "gpt-5.4"}, Tokens{Input: 40, Output: 10})
 	tracker := New()
 	tracker.AwaitHistory()
 	const update = `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"a","total":{"input":150,"cache_read":600,"output":60},"last":{"input":50,"cache_read":100,"output":10}}}}`

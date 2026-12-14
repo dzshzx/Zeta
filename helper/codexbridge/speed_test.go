@@ -161,6 +161,29 @@ func TestChosenSpeedSentEveryTurn(t *testing.T) {
 	}
 }
 
+func TestTokenUsageCarriesSpeedSentForTurn(t *testing.T) {
+	h, _ := newConfiguredSpeedHarness(t, bridgekit.Options{}, "fast-only", "", map[string]any{"service_tier": "ultrafast"})
+	started := make(chan struct{}, 1)
+	h.srv.on("turn/start", func(id, _ json.RawMessage) {
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-1", "status": "inProgress"}})
+		started <- struct{}{}
+	})
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u", "message": map[string]any{"content": "hi"}})
+	<-started
+	h.setSpeed("default")
+	h.srv.notify("thread/tokenUsage/updated", map[string]any{
+		"threadId": "thr-1", "turnId": "turn-1", "tokenUsage": map[string]any{"total": map[string]any{"inputTokens": 500}},
+	})
+	event := h.waitEvent(func(m map[string]any) bool {
+		e, _ := m["event"].(map[string]any)
+		return e["codex_usage"] != nil
+	})
+	sample := event["event"].(map[string]any)["codex_usage"].(map[string]any)
+	if sample["tier"] != "priority" {
+		t.Fatalf("本轮用量应按开轮时退到的 Fast 计价：%v", sample)
+	}
+}
+
 // 续接的会话沿用 Codex 恢复的那一档。换到不支持的模型按标准跑，换回来恢复：Codex 会把会话改成标准，不会自己换回来。
 func TestResumedSpeedSurvivesUnsupportedModel(t *testing.T) {
 	h, turnSpeed := newSpeedHarness(t, bridgekit.Options{Resume: "thr-1"}, "both", "ultrafast")
