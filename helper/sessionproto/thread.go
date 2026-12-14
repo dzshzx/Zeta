@@ -23,7 +23,8 @@ func (e ThreadEvent) After(prev ThreadEvent) bool {
 	if e.Step != prev.Step {
 		return e.Step > prev.Step
 	}
-	return e.User != prev.User
+	// 同一毫秒的输入和回复只能单向推进，重读旧输入不能让已完成的会话再次上浮。
+	return prev.User && !e.User
 }
 
 func UserEvent(at int64, text string, attachment bool) ThreadEvent {

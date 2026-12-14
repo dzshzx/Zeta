@@ -57,31 +57,14 @@ func ThreadEvent(line []byte) sessionproto.ThreadEvent {
 	return sessionproto.UserEvent(at, text, image)
 }
 
-// CompressedThread 用解压流读取历史文件。归档或解压本身不会产生新事件。
-func CompressedThread(path string) (int64, sessionproto.ThreadEvent, error) {
+// OpenCompressedThread 以流的方式读取压缩的历史会话，调用者负责关闭。
+func OpenCompressedThread(path string) (io.ReadCloser, error) {
 	r, err := openRollout(path)
 	if err != nil {
-		return 0, sessionproto.ThreadEvent{}, err
+		return nil, err
 	}
-	defer r.Close()
-	var created int64
-	var last sessionproto.ThreadEvent
-	for {
-		raw, err := r.nextLine()
-		if err == io.EOF {
-			return created, last, nil
-		}
-		if err != nil {
-			return 0, last, err
-		}
-		if created == 0 {
-			var rl rolloutLine
-			if json.Unmarshal(raw, &rl) == nil {
-				created = parseTimestampMillis(rl.Timestamp)
-			}
-		}
-		if ev := ThreadEvent(raw); ev.At > 0 {
-			last = ev
-		}
-	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{r.r, r}, nil
 }

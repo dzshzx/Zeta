@@ -728,7 +728,6 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 		dropped[upsert[i].ID] = true
 		k := Key(upsert[i])
 		h.reconcilePendingRank(k, &upsert[i], prior[upsert[i].ID])
-		delete(prior, upsert[i].ID)
 		if !upsert[i].Archived {
 			h.archiveGen[k]++
 		}
@@ -738,14 +737,9 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 			}
 		}
 	}
-	if u.Full {
-		for _, old := range prior {
-			delete(h.pendingRanks, Key(old))
-		}
-	}
+	// 移出工作集不代表删除。取消置顶或取消归档的推送可能先于位置写入。
 	for _, sid := range u.Remove {
 		dropped[sid] = true
-		delete(h.pendingRanks, Key(hostlink.Session{Backend: id, ID: sid}))
 	}
 	kept := slices.DeleteFunc(slices.Clone(h.sessions), func(s hostlink.Session) bool {
 		return s.Backend == id && (u.Full || dropped[s.ID])
