@@ -60,9 +60,15 @@ func (l *layout) sidebarHidden() bool {
 	return l.hidden
 }
 
+func (a *App) chatVisible() bool {
+	l := &a.layout
+	return a.page == pageHome && (!l.narrow || l.sidebarHidden()) && chatOpen(a.chat) && !a.chat.SubpageOpen()
+}
+
 func (a *App) leaveNarrowSidebar() {
 	if a.layout.narrow {
 		a.layout.expanded = false
+		a.clearSelection()
 		a.clearSearch()
 	}
 }

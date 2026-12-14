@@ -47,9 +47,9 @@ type searchAction struct {
 func (a *App) focusSearch() {
 	l := &a.layout
 	if l.panel == nil {
-		back := a.chat.InputReturn()
-		if l.searchOpen {
-			back = l.searchReturn
+		var back func()
+		if a.chatVisible() {
+			back = a.chat.InputReturn()
 		}
 		l.panel = &searchPanel{previous: a.query, back: back, index: -1}
 	}
@@ -70,10 +70,10 @@ func (a *App) cancelPanel(p *searchPanel) {
 		return
 	}
 	a.hub.SetQuery(a.query)
-	if a.layout.searchOpen {
-		a.layout.searchFocus = true
-	} else if p.back != nil {
+	if p.back != nil {
 		p.back()
+	} else if a.layout.searchOpen {
+		a.layout.searchFocus = true
 	}
 }
 
@@ -86,7 +86,9 @@ func (a *App) keepResults(p *searchPanel) {
 		a.toggleSidebar()
 	}
 	l.searchOpen, l.searchFocus = true, true
-	l.searchReturn = p.back
+	if p.back != nil {
+		l.searchReturn = p.back
+	}
 	l.searchCursor = p.cursor
 	l.searchIndex = -1
 }
@@ -121,7 +123,7 @@ func (a *App) searchActions() []searchAction {
 	return append(actions,
 		searchAction{locales.TasksTitle(), "", "", widget.IconTimer, a.chat.OpenAllTasks},
 		searchAction{locales.ShortcutToggleSidebar(), "Ctrl+B", "Ctrl+Shift+S", widget.IconSidebar, func() { a.leaveSettings(); a.toggleSidebar() }},
-		searchAction{locales.SidebarManageDevices(), "", "", widget.IconServer, func() { a.open(pageDevices) }},
+		searchAction{locales.SidebarManageDevices(), "", "", widget.IconServer, func() { a.open(pageSettings) }},
 		searchAction{locales.CommonSettings(), "Ctrl+,", "", widget.IconSettings, func() { a.open(pageSettings) }})
 }
 
@@ -206,12 +208,16 @@ func (a *App) syncPanel(p *searchPanel) {
 	}
 	if i < 0 {
 		i = 0
-		p.cursor = p.entries[i].key
-		p.index = -1
 	}
-	if i != p.index {
-		p.list.ScrollIntoView(i)
+	p.choose(i)
+}
+
+// 同一帧内可以连续收到方向键和回车。立即同步下标和标识，重排时再按标识找回选中项。
+func (p *searchPanel) choose(i int) {
+	if i != p.index || p.cursor != p.entries[i].key {
+		p.cursor = p.entries[i].key
 		p.index = i
+		p.list.ScrollIntoView(i)
 	}
 }
 
@@ -231,7 +237,7 @@ func (a *App) panelKey(p *searchPanel, key ui.TextKey) bool {
 		if key.Key == ui.KeyUp {
 			step = -1
 		}
-		p.cursor = p.entries[(p.index+step+n)%n].key
+		p.choose((p.index + step + n) % n)
 	}
 	return true
 }

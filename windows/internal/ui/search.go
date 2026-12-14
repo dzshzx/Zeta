@@ -22,7 +22,7 @@ func (a *App) searchField(c *ui.Context) {
 		in = widget.SearchField(c, &a.query, locales.ShortcutSearch())
 	})
 	if a.layout.searchFocus {
-		if !in.Focused() && a.layout.searchReturn == nil {
+		if !in.Focused() && a.layout.searchReturn == nil && a.chatVisible() {
 			a.layout.searchReturn = a.chat.InputReturn()
 		}
 		in.Focus().SetTextSelection(0, utf8.RuneCountInString(a.query))
