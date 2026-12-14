@@ -149,7 +149,8 @@ const (
 var shortcuts = []shortcut{
 	{ui.Cmd, ui.KeyN, "Ctrl+N / Ctrl+Shift+O", locales.CommonNewChat, 0, func(a *App, _ hostlink.Session) { a.newChat() }},
 	{ui.Cmd | ui.Shift, ui.KeyO, "", nil, 0, func(a *App, _ hostlink.Session) { a.newChat() }},
-	{ui.Cmd, ui.KeyK, "Ctrl+K", locales.ShortcutSearch, needHosts, func(a *App, _ hostlink.Session) { a.focusSearch() }},
+	{ui.Cmd, ui.KeyK, "Ctrl+K / Ctrl+Shift+P", locales.ShortcutSearch, needHosts, func(a *App, _ hostlink.Session) { a.focusSearch() }},
+	{ui.Cmd | ui.Shift, ui.KeyP, "", nil, needHosts, func(a *App, _ hostlink.Session) { a.focusSearch() }},
 	{ui.Cmd, ui.KeyComma, "Ctrl+,", locales.CommonSettings, 0, func(a *App, _ hostlink.Session) { a.open(pageSettings) }},
 	{ui.Cmd, ui.KeyB, "Ctrl+B / Ctrl+Shift+S", locales.ShortcutToggleSidebar, 0, func(a *App, _ hostlink.Session) { a.toggleSidebar() }},
 	{ui.Cmd | ui.Shift, ui.KeyS, "", nil, 0, func(a *App, _ hostlink.Session) { a.toggleSidebar() }},
