@@ -162,9 +162,6 @@ func (v *Viewer) View(c *ui.Context) bool {
 		return false
 	}
 	v.index = min(max(v.index, 0), len(v.images)-1)
-	if s := v.task; s != nil {
-		s.apply(c, v.from)
-	}
 	s := shot{im: v.images[v.index]}
 	s.key = v.from.scopedImageKey(s.im)
 	if !v.from.waitsForTap(s.im) {
@@ -287,6 +284,7 @@ func (v *Viewer) act(c *ui.Context, s shot, act imageAction) {
 		}
 	}
 	v.task = v.from.start(c, s.im, s.key, s.mime, act)
+	v.task.inViewer = true
 }
 
 func (v *Viewer) backdropInput(ev ui.InputEvent) bool {

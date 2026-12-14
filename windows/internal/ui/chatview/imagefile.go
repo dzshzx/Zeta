@@ -102,14 +102,21 @@ type outcome struct {
 	saved string
 }
 
+// ImageJobs 持有尚未处理结果的图片操作。翻页、关闭查看器、切换对话都不会丢弃它们。
+type ImageJobs struct {
+	pending []*task
+}
+
 type task struct {
+	// 这三项只在界面线程使用。保存路径属于发起操作的列表。
+	files      ImageFiles
+	savedPaths map[string]string
+	inViewer   bool
 	// key 是那张图的缓存键。
 	key string
 	mu  sync.Mutex
 	outcome
 	done bool
-	// applied：界面线程已经把结果用上了（写了剪贴板、记下存到哪），只做一次。
-	applied bool
 }
 
 func (s *task) state() (done bool, note, saved string) {
@@ -118,21 +125,20 @@ func (s *task) state() (done bool, note, saved string) {
 	return s.done, s.note, s.saved
 }
 
-// apply 在界面线程上把做完的结果用上，只做一次：复制的放上剪贴板，保存的记在 ch 里（右键菜单据此给「在文件夹中显示」）。
+// apply 在界面线程上把做完的结果用上，复制的放上剪贴板，保存的记在原列表里（右键菜单据此给「在文件夹中显示」）。
 // 返回做完了没有。
-func (s *task) apply(c *ui.Context, ch *Chat) bool {
+func (s *task) apply(c *ui.Context) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.done || s.applied {
-		return s.done
+	if !s.done {
+		return false
 	}
-	s.applied = true
 	if s.clip != nil {
 		c.Services().WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, s.clip))))
 		s.clip = nil
 	}
 	if s.saved != "" {
-		ch.saved[s.key] = s.saved
+		s.savedPaths[s.key] = s.saved
 	}
 	return true
 }
@@ -162,12 +168,12 @@ func exportName(im items.Image, mime string) string {
 func (ch *Chat) start(c *ui.Context, im items.Image, key, mime string, act imageAction) *task {
 	files := ch.Files
 	name, fetch := ch.export(im, mime)
-	return runTask(c, key, act, func() (outcome, error) { return act.do(files, key, name, fetch) })
+	return ch.runTask(c, key, act, func() (outcome, error) { return act.do(files, key, name, fetch) })
 }
 
 func (ch *Chat) startFetched(c *ui.Context, im items.Image, key string, act imageAction) *task {
 	files, fetch := ch.Files, ch.fetcher(im)
-	return runTask(c, key, act, func() (outcome, error) {
+	return ch.runTask(c, key, act, func() (outcome, error) {
 		data, err := fetch()
 		if err != nil {
 			return outcome{}, err
@@ -181,8 +187,9 @@ func (ch *Chat) startFetched(c *ui.Context, im items.Image, key string, act imag
 }
 
 // runTask 在后台跑 work（对缓存键 key 的图做 act），把结果（出错时是 act 的失败提示）记进任务，再让窗口重画。
-func runTask(c *ui.Context, key string, act imageAction, work func() (outcome, error)) *task {
-	s := &task{key: key}
+func (ch *Chat) runTask(c *ui.Context, key string, act imageAction, work func() (outcome, error)) *task {
+	s := &task{key: key, files: ch.Files, savedPaths: ch.saved}
+	ch.ImageJobs.pending = append(ch.ImageJobs.pending, s)
 	services := c.Services()
 	go func() {
 		out, err := work()
@@ -281,14 +288,18 @@ func (ch *Chat) imageMenu(m *ui.Menu, key string, ready, canCopy, busy, keys boo
 	}
 }
 
-func (ch *Chat) reportJobs(c *ui.Context) {
-	files := ch.Files
-	kept := ch.jobs[:0]
-	for _, s := range ch.jobs {
-		if !s.apply(c, ch) {
+// Apply 在界面线程处理已完成的操作。查看器自己显示结果，右键菜单的结果用轻提示。
+func (q *ImageJobs) Apply(c *ui.Context) {
+	kept := q.pending[:0]
+	for _, s := range q.pending {
+		if !s.apply(c) {
 			kept = append(kept, s)
 			continue
 		}
+		if s.inViewer {
+			continue
+		}
+		files := s.files
 		switch {
 		case s.saved != "" && files != nil:
 			saved := s.saved
@@ -297,6 +308,6 @@ func (ch *Chat) reportJobs(c *ui.Context) {
 			c.Toast(s.note)
 		}
 	}
-	clear(ch.jobs[len(kept):])
-	ch.jobs = kept
+	clear(q.pending[len(kept):])
+	q.pending = kept
 }

@@ -162,6 +162,84 @@ func openFirst(t *testing.T, tt *ui.Tester, w *viewing) *Viewer {
 	return w.v
 }
 
+func TestViewerCopySurvivesNavigation(t *testing.T) {
+	for _, leave := range []string{"翻页", "关闭", "切换对话"} {
+		t.Run(leave, func(t *testing.T) {
+			ch := New()
+			png := testPNG(t, 240, 160)
+			ch.LoadImage = func(string, string, int, int) ([]byte, error) { return png, nil }
+			ch.SetItems(userImages(t, 2))
+			tt, w := viewerTester(ch, false, nil)
+			settleImages(ch, tt)
+			v := openFirst(t, tt, w)
+			gate := make(chan struct{})
+			ch.LoadImage = func(string, string, int, int) ([]byte, error) { <-gate; return png, nil }
+			tt.SetClipboard("")
+			if err := tt.Click("复制"); err != nil {
+				t.Fatal(err)
+			}
+			job := v.task
+			if job == nil {
+				t.Fatal("没有发起复制")
+			}
+			switch leave {
+			case "翻页":
+				v.step(1)
+			case "关闭":
+				v.close()
+			case "切换对话":
+				w.v = nil
+				w.chat = New()
+				w.chat.ImageJobs = ch.ImageJobs
+			}
+			finish(tt)
+			close(gate)
+			waitFor(t, tt, func() bool { done, _, _ := job.state(); return done })
+			tt.Frame()
+			if got, err := tt.ClipboardData().Read(transfer.PNG); err != nil || !bytes.Equal(got, png) {
+				t.Fatalf("离开图片后没有写入剪贴板，得到 %d 字节", len(got))
+			}
+			tt.SetClipboard("")
+			tt.Frame()
+			if got, _ := tt.ClipboardData().Read(transfer.PNG); len(got) != 0 {
+				t.Fatal("重复写入了剪贴板")
+			}
+		})
+	}
+}
+
+type delayedImageSave struct {
+	*fakeFiles
+	resume chan struct{}
+}
+
+func (f delayedImageSave) Save(data []byte, name string) (string, error) {
+	<-f.resume
+	return f.fakeFiles.Save(data, name)
+}
+
+func TestViewerSaveSurvivesClose(t *testing.T) {
+	files := delayedImageSave{newFakeFiles(t), make(chan struct{})}
+	ch, tt, w, _ := oneImage(t, nil, true)
+	ch.Files = files
+	v := openFirst(t, tt, w)
+	if err := tt.Click("保存"); err != nil {
+		t.Fatal(err)
+	}
+	job := v.task
+	if job == nil {
+		t.Fatal("没有发起保存")
+	}
+	v.close()
+	finish(tt)
+	close(files.resume)
+	waitFor(t, tt, func() bool { done, _, _ := job.state(); return done })
+	tt.Frame()
+	if saved := files.saves(); len(saved) != 1 || ch.revealable(job.key) != saved[0].path {
+		t.Fatalf("关闭后没有记住保存路径，得到 %q", ch.revealable(job.key))
+	}
+}
+
 func TestImageMenuKeepsExportsSeparateAcrossHosts(t *testing.T) {
 	files := newFakeFiles(t)
 	for i, backend := range []string{"host1", "host2"} {

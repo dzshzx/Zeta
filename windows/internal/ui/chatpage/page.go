@@ -79,6 +79,7 @@ type Page struct {
 	// images 是聊天里、看大图里的图碰本机的几样（imagefiles.go），交给各个聊天列表；碰系统也经 sys。
 	images *imageFiles
 	// imageStore 与 toolDetailStore 为跨对话切换复用的字节预算 LRU 不可变缓存（窗口生命周期内有效）。
+	imageJobs       chatview.ImageJobs
 	imageStore      *chatview.ImageStore
 	toolDetailStore *chatview.ToolDetailStore
 	// viewer 是开着的看大图（盖住整个窗口），没开时为 nil。
@@ -128,6 +129,7 @@ func (a *Page) openImages(from *chatview.Chat, list []items.Image, index int) {
 
 // ViewImages 画开着的看大图（盖住整个窗口），关上了丢掉；返回画完以后它还开着。
 func (a *Page) ViewImages(c *ui.Context) bool {
+	a.imageJobs.Apply(c)
 	if a.viewer != nil && !a.viewer.View(c) {
 		a.viewer.Close()
 		a.viewer = nil

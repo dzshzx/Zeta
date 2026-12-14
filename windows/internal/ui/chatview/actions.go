@@ -101,9 +101,9 @@ func (ch *Chat) opensShown(c *ui.Context, e ui.Element, list []items.Image, inde
 			if hasImageMenu {
 				ch.imageMenu(m, key, mime != "" || fetchFirst, true, false, false, func(act imageAction) {
 					if mime != "" {
-						ch.jobs = append(ch.jobs, ch.start(c, im, key, mime, act))
+						ch.start(c, im, key, mime, act)
 					} else {
-						ch.jobs = append(ch.jobs, ch.startFetched(c, im, key, act))
+						ch.startFetched(c, im, key, act)
 					}
 				})
 			}
