@@ -152,15 +152,25 @@ func runCalibrationRepairsOnce(db *DB) error {
 	})
 }
 
-const ultrafastRepriceMetaKey = "usage_ultrafast_reprice_v1"
+const ultrafastRepriceMetaKey = "usage_ultrafast_reprice_v2"
 
-// repriceUltrafastOnce 首次升级时清空 Codex Ultrafast 用量的旧金额（入库时没有倍率，按 1× 计），由后续 RepriceMissing 重算。
+// repriceUltrafastOnce 使可能沿用前一档速度的 Codex 记录在下次同步时从头解析。
+// 原始日志已移走的保留已有事件，仍按已知档位重算 Ultrafast 金额。
 func repriceUltrafastOnce(db *DB) error {
 	if v, err := db.meta(ultrafastRepriceMetaKey); err != nil || v != nil {
 		return err
 	}
 	return db.Tx(func() error {
 		if _, err := db.Exec("UPDATE events SET cost=NULL, price_id=NULL WHERE tool='codex' AND tier='ultrafast'"); err != nil {
+			return err
+		}
+		// 子代理的事件文件名前还带有根会话号和 /subagents/，游标只存文件名。
+		if _, err := db.Exec(`DELETE FROM files WHERE source=? AND
+			(instr(state, '"service_tier"') > 0 OR name IN (
+				SELECT CASE WHEN instr(file, '/subagents/') > 0
+					THEN substr(file, instr(file, '/subagents/') + length('/subagents/')) ELSE file END
+				FROM events WHERE tool='codex' AND origin IS NULL AND tier <> 'standard'
+			))`, codexPrimary.name); err != nil {
 			return err
 		}
 		return db.setMeta(ultrafastRepriceMetaKey, "1")

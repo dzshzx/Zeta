@@ -159,7 +159,7 @@ func (ctx *Context) Book(src Source, reload bool) (*PriceBook, error) {
 
 var testHookAddEvent func(ev *Event) error
 
-// AddEvent 写入一次请求；同一请求再次出现时，只在后到的记录 output 计数更完整时覆盖计数与金额，
+// AddEvent 写入一次请求；后到的记录只在 output 计数更完整时覆盖计数，模型与速度档修正时也重算金额，
 // 角色与 effort 只补空值。返回是否写入或更新了行。
 func (ctx *Context) AddEvent(src Source, ev *Event) (bool, error) {
 	if testHookAddEvent != nil {
@@ -188,22 +188,25 @@ var eventFields = []string{
 
 var eventColumns = strings.Join(eventFields, ", ")
 
-// eventUpsert：同一消息再次写入时的合并规则。真改了行（输出更完整、模型修正、补上角色或 effort）才换序号，同步时这一行再传一遍；
+// eventUpsert：同一消息再次写入时的合并规则。真改了行（输出更完整、修正模型或 Codex 速度档、补上角色或 effort）才换序号，同步时这一行再传一遍；
 // 一行只由它的出处、记在它的账号下改：本机日志与同步来的同一消息互不覆盖，已记在别的账号下的消息不再记（各账号之间只计一次）。
 var eventUpsert = func() string {
 	const more = "excluded.output_tokens > events.output_tokens"
-	const modelChanged = "excluded.model IS NOT NULL AND events.model IS NOT excluded.model AND (excluded.origin IS NULL OR excluded.seq > events.seq)"
+	const newer = "(excluded.origin IS NULL OR excluded.seq > events.seq)"
+	const modelChanged = "excluded.model IS NOT NULL AND events.model IS NOT excluded.model AND " + newer
+	const tierChanged = "events.tool = 'codex' AND excluded.tier IS NOT events.tier AND excluded.output_tokens = events.output_tokens AND " + newer
+	const reprice = more + " OR (" + modelChanged + ") OR (" + tierChanged + ")"
 	var sets []string
 	for _, f := range []string{"output_tokens", "reasoning_tokens"} {
 		sets = append(sets, f+"=CASE WHEN "+more+" THEN excluded."+f+" ELSE events."+f+" END")
 	}
 	sets = append(sets, "model=CASE WHEN "+modelChanged+" THEN excluded.model ELSE events.model END")
 	for _, f := range []string{"tier", "limit_id", "cost", "price_id"} {
-		sets = append(sets, f+"=CASE WHEN "+more+" OR "+modelChanged+" THEN excluded."+f+" ELSE events."+f+" END")
+		sets = append(sets, f+"=CASE WHEN "+reprice+" THEN excluded."+f+" ELSE events."+f+" END")
 	}
 	return " ON CONFLICT (ukey) DO UPDATE SET " + strings.Join(sets, ", ") +
 		", agent=COALESCE(events.agent, excluded.agent), effort=COALESCE(events.effort, excluded.effort), seq=excluded.seq " +
-		"WHERE (" + more + " OR (" + modelChanged + ") OR (events.agent IS NULL AND excluded.agent IS NOT NULL) " +
+		"WHERE (" + reprice + " OR (events.agent IS NULL AND excluded.agent IS NOT NULL) " +
 		"OR (events.effort IS NULL AND excluded.effort IS NOT NULL)) AND events.origin IS excluded.origin AND events.source = excluded.source"
 }()
 
