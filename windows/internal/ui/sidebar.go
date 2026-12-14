@@ -369,14 +369,16 @@ func sessionSubtitle(c *ui.Context, place, snippet, needle, draft string, hasDra
 	}
 }
 
+const sessionHarnessIconSize float32 = 24
+
 func harnessMark(c *ui.Context, harness, title string, ended bool) {
 	k := widget.Of(c)
 	ink := k.Text
 	if ended {
 		ink = k.EndedIcon
 	}
-	ui.Box(c).Size(20, 20).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Label(title).Children(func() {
-		ui.Icon(c, chatpage.HarnessIcon(harness)).Size(16, 16).TextColor(ink)
+	ui.Box(c).Size(sessionHarnessIconSize, sessionHarnessIconSize).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Label(title).Children(func() {
+		ui.Icon(c, chatpage.HarnessIcon(harness)).Size(sessionHarnessIconSize, sessionHarnessIconSize).TextColor(ink)
 	})
 }
 
