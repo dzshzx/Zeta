@@ -7,6 +7,22 @@
 - **SSH 直连边界**：经 `client/sshlink` 读取 OpenSSH 配置（`ssh -G`）；不支持带口令私钥、`ProxyJump`、`ProxyCommand`（遇到明确提示）及 zlib 压缩。
 - **测试版并存（Zeta Dev）**：非干净 `X.Y.Z` 版本打包为「Zeta Dev」（橙色图标），MSI/exe 身份、设置目录、托盘与主机包名（`zeta-dev`）均与正式版隔离，安装/卸载不碰正式版。任务分支 `installer/build.sh` 直接产出测试版 MSI，卸载用 `msiexec /x <msi> /qn`。
 
+## 文件预览
+
+在聊天中打开 HTML 可以切换「预览」和「源码」。页面默认只加载文档目录内的资源和内嵌内容，支持样式表、图片、模块脚本和相对路径。以 `/` 开头的资源路径也从文档目录算起。需要联网的页面可以打开「允许加载外部资源」，切换时会重新加载。返回对话后，这次预览的授权失效。
+
+每个预览都用独立的临时 WebView2 会话。mygo 将 `zeta-preview` 协议映射到虚拟主机，按发起请求的页面和主机名核对访问权限。HTML 和资源经中枢的文件接口按需读取，不监听本机端口。复杂 SVG 禁止执行脚本，PDF 交给内置阅读器。
+
+Windows 安装包通过 `windows/installer/with-mygo.sh` 构建。它只为 mygo v1.0.0-beta.13 的临时副本补上退出时释放 WebView2 环境的操作，防止输入法组件在进程退出时访问失效的句柄。升级 mygo 时要在 Windows 上复验页面加载、外部资源开关和进程退出。可在 Linux 仓根交叉编译下方的测试程序，再在装有 WebView2 的 Windows 上运行。测试只用本地样例和隐藏窗口。
+
+```bash
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 bash windows/installer/with-mygo.sh go test -c -tags webview2test -o preview.test.exe ./windows/internal/ui/chatpage
+```
+
+```powershell
+.\preview.test.exe -test.run '^TestWebView2Preview$' -test.v
+```
+
 ## 界面与测试判断
 
 - **快捷键对齐 ChatGPT 桌面版**：新增快捷键先核对 ChatGPT 客户端默认键（`resources/app.asar` 的 `platformDefaultKeybindings.default`），同功能保持一致，Zeta 独有功能避让其键位。小键盘 `+` 不被 mygo 识别。

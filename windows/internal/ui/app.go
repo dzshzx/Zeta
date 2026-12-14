@@ -152,7 +152,7 @@ func (a *App) async(work func() func()) {
 // DiagOpen 报告当前是否正显示诊断页，供日志变更回调判断是否需要触发界面重绘（并发安全）。
 func (a *App) DiagOpen() bool { return a.diagOpen.Load() }
 
-// Close 退出窗口时清理聊天页持有的沙盒预览器、看大图与本地预览服务。
+// Close 退出窗口时清理聊天页和看大图持有的预览资源。
 func (a *App) Close() {
 	if a.chat != nil {
 		a.chat.Close()

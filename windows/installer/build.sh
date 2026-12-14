@@ -44,7 +44,7 @@ pkg=github.com/dzshzx/Zeta/hub/appversion
 (
   cd "$windows"
   MYGO_LDFLAGS="-X $pkg.versionName=$version -X $pkg.versionCode=$code" \
-    go tool mygo build -platform windows/amd64 -skip-installer -o "$out/mygo" "$project" >&2
+    bash "$windows/installer/with-mygo.sh" go tool mygo build -platform windows/amd64 -skip-installer -o "$out/mygo" "$project" >&2
 )
 msi=$out/Zeta-v$version.msi
 "$windows/installer/msi.sh" "$out/mygo/windows-amd64/$name.exe" "$version" "$msi"

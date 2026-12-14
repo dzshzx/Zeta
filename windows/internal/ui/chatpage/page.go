@@ -99,7 +99,6 @@ type Page struct {
 	pendingOpenURLs []string
 	toasts          []ui.Toast
 
-	previewSrv *previewServer
 	newWebView func(mygo.WebViewOptions) (previewWebView, error)
 }
 
@@ -155,7 +154,7 @@ func (a *Page) ViewImages(onChange func(bool)) {
 	})
 }
 
-// Close 退出窗口或销毁聊天页时清理活动的预览子页、看大图与本地环回预览服务器。
+// Close 退出窗口或销毁聊天页时清理预览子页与看大图持有的 WebView 和资源。
 func (a *Page) Close() {
 	if a == nil {
 		return
@@ -171,10 +170,6 @@ func (a *Page) Close() {
 	if a.viewer != nil {
 		a.viewer.Close()
 		a.viewer = nil
-	}
-	if a.previewSrv != nil {
-		a.previewSrv.Close()
-		a.previewSrv = nil
 	}
 	if a.scope != nil {
 		a.scope.Close()
