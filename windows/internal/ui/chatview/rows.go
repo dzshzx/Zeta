@@ -76,18 +76,11 @@ func (ch *Chat) answerBlock(c *ui.Context, it items.Item, row int) {
 		if strings.TrimSpace(shown.Text) == "" {
 			md = ui.Box(c) // 只有图
 		} else {
-			render, src := markdown.View, shown.Text
-			if it.Streaming {
-				render = markdown.Stream
-			} else {
+			src := shown.Text
+			if !it.Streaming {
 				src = ch.answerSource(shown)
 			}
-			src = mathtex.Source(src)
-			opts, math := ch.selectionOptions(src)
-			md = render(c, src, opts)
-			if ch.Quote != nil {
-				ch.selectionAction(c, md, math)
-			}
+			md = ch.answerMarkdown(c, mathtex.Source(src), it.Streaming)
 		}
 		md.FillWidth()
 		ch.answerImages(c, it.AnswerImages)

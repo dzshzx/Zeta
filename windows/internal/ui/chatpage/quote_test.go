@@ -228,7 +228,7 @@ func TestQuoteHidesAfterFocusMoves(t *testing.T) {
 func TestQuoteSelectionPreservesMathAndEmptyLines(t *testing.T) {
 	for _, tc := range []struct{ src, needle string }{
 		{"由 $x_i$ 和 $y^2$ 推得结论。", "推得结论"},
-		{"验算 $a+b$ 得到的值。", "验算"},
+		{"验算 $$a+b$$ 得到的值。", "验算"},
 		{"```go\n\nalpha()\n\n\nbeta()\n\n```", "alpha()"},
 	} {
 		f := selectAnswerStart(t, tc.src, tc.needle)
