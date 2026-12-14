@@ -81,7 +81,9 @@ type Chat struct {
 	// 没给时回退到本地参数 s.Input 同步计算（历史预览或离线测试）。
 	LoadToolDetail func(stepID, locale string) (string, *items.Diff, error)
 	// Images 与 ImageScope 为可选的跨会话共享图片缓存与作用域键映射；未设置时退化为仅在当前 Chat 内缓存。
-	Images     *ImageStore
+	Images *ImageStore
+	// ImageJobs 由窗口内所有列表和查看器共用，窗口每帧处理一次完成的操作。
+	ImageJobs  *ImageJobs
 	ImageScope func(items.Image) string
 	// ToolDetails 与 ToolDetailScope 为可选的跨会话已结束工具详情缓存与作用域提供者；未设置或 Scope 为空时仅在当前 Chat 内缓存。
 	ToolDetails     *ToolDetailStore
@@ -127,8 +129,6 @@ type Chat struct {
 	allowed map[string]bool
 	// saved 记着各张图（按缓存键）这次存到了本机的哪，右键菜单据此给「在文件夹中显示」。
 	saved map[string]string
-	// jobs 是聊天里右键菜单发起、还没告诉用户结果的复制、保存、打开（做完弹 toast）。
-	jobs []*task
 	// placed 是这一帧画出来、露在可视区里的各张图在窗口里的位置（按缓存键，上一帧的布局），看大图从这里放大出来、缩回这里；
 	// viewport 是上一帧列表的可视区（窗口坐标，去掉顶上被浮着的东西盖住的 Top）。
 	placed   map[string]ui.Rect
@@ -157,7 +157,7 @@ const loadAhead = 3
 // New 返回一个空的聊天列表：一打开就在底部，跟着新内容走。每个对话用一个，换对话时换一个新的
 // （列表的位置、折叠卡的展开与否、取过的图都跟着对话走）。
 func New() *Chat {
-	ch := &Chat{open: map[string]*bool{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
+	ch := &Chat{ImageJobs: &ImageJobs{}, open: map[string]*bool{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
 		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, marks: map[string]*widget.MarkdownCache{},
 		saved: map[string]string{}, placed: map[string]ui.Rect{}, workLen: map[string]int{}, workRunning: map[int]ui.Rect{}, workRow: -1,
 		wrapFallback: true}
@@ -333,7 +333,7 @@ const contentWidth = 768
 
 // View 画聊天列表，返回列表的元素，由调用方定大小（通常 Grow(1)）。
 func (ch *Chat) View(c *ui.Context) ui.Element {
-	ch.reportJobs(c)
+	ch.ImageJobs.Apply(c)
 	clear(ch.placed)
 	clear(ch.workRunning)
 	ch.hiding, ch.hidden = ch.hidden, ""

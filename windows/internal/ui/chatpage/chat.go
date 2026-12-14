@@ -123,6 +123,7 @@ func paneSessionFn(p *chatPane) func() string {
 
 func (a *Page) wireStores(list *chatview.Chat, backend, convKey, subagentID string, sessionFn func() string) {
 	list.Images = a.imageStore
+	list.ImageJobs = &a.imageJobs
 	list.ImageScope = imageScopeFor(backend, convKey, subagentID, sessionFn)
 	list.ToolDetails = a.toolDetailStore
 	list.ToolDetailScope = toolDetailScopeFor(backend, subagentID, sessionFn)

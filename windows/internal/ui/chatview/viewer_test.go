@@ -37,7 +37,8 @@ func frosted(t *testing.T) {
 }
 
 type viewing struct {
-	v *Viewer
+	chat *Chat
+	v    *Viewer
 }
 
 func viewerTester(ch *Chat, dark bool, files *fakeFiles) (*ui.Tester, *viewing) {
@@ -45,7 +46,7 @@ func viewerTester(ch *Chat, dark bool, files *fakeFiles) (*ui.Tester, *viewing) 
 }
 
 func viewerTesterWith(ch *Chat, dark bool, files *fakeFiles, still bool) (*ui.Tester, *viewing) {
-	w := &viewing{}
+	w := &viewing{chat: ch}
 	if files != nil {
 		ch.Files = files
 	}
@@ -53,7 +54,7 @@ func viewerTesterWith(ch *Chat, dark bool, files *fakeFiles, still bool) (*ui.Te
 	view := func(c *ui.Context) {
 		c.SetTheme(widget.Theme(c.Theme().Dark))
 		ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
-			ch.View(c).Grow(1).FillWidth()
+			w.chat.View(c).Grow(1).FillWidth()
 		})
 		if w.v != nil && !w.v.View(c) {
 			w.v = nil
