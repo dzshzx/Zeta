@@ -201,10 +201,13 @@ class HubAccountsBridgeTest {
         assertEquals("alpha@example.com", listed.get()?.current?.email)
         awaitMain(30_000) {
             service.state?.current?.email == "alpha@example.com" &&
-                quota.view?.windows?.firstOrNull()?.percent == "42%"
+                !quota.view?.windows.isNullOrEmpty()
         }
-        assertEquals(QuotaSeverity.Warning, quota.view!!.windows.first().severity)
-        assertEquals(quota.view!!.windows.first(), quota.view!!.headline)
+        val view = checkNotNull(quota.view)
+        val window = view.windows.single()
+        assertEquals("已用 42%", window.percent)
+        assertEquals(QuotaSeverity.Warning, window.severity)
+        assertEquals(window.copy(percent = "42%"), view.headline)
         assertTrue(quota.subscribed)
 
         val saveDone = AtomicBoolean(false)
