@@ -696,17 +696,8 @@ func (c *Conversation) initClientSnapshot(
 	if c.cursorFenceStale(client, cur) {
 		return
 	}
-	if opts.Silent {
-		state := maps.Clone(nowState)
-		state["full"] = raw(true)
-		c.sendStateToClient(client, name, state, opts)
-		cur.dirty = true
-		cur.needFullItems = true
-		cur.pendingSync = cloneSyncHint(hint)
-		c.cursors[client] = cur
-		return
-	}
-	if c.loadingHistory && hint != nil {
+	if opts.Silent || (c.loadingHistory && hint != nil) {
+		cur.dirty = opts.Silent
 		state := maps.Clone(nowState)
 		state["full"] = raw(true)
 		c.sendStateToClient(client, name, state, opts)

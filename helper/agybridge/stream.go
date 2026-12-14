@@ -124,57 +124,18 @@ type trackedTool struct {
 }
 
 type agyStepTimer struct {
-	clock             usage.StepClock
-	pendingTTFT       usage.StepTiming
-	unsettledDecodeMs int64
-	settledTurnOut    int64
+	usage.StepTimer
+	settledTurnOut int64
 }
 
-func (st *agyStepTimer) markRequestStart(now int64) {
-	if now <= 0 {
-		return
-	}
-	st.stashActiveDecode(now)
-	st.clock.SetRequestStart(now)
-}
-
-func (st *agyStepTimer) recordToken(now int64) {
-	if now <= 0 {
-		return
-	}
-	if st.clock.Active() && st.clock.Ended() {
-		st.stashActiveDecode(now)
-	}
-	if ttft := st.clock.RecordToken(now); !ttft.Empty() {
-		st.pendingTTFT = st.pendingTTFT.Add(ttft)
-	}
-}
-
-func (st *agyStepTimer) lockStreamEnd(now int64) { st.clock.LockEnd(now) }
-func (st *agyStepTimer) lockAtLastToken()        { st.clock.LockLastToken() }
-
-func (st *agyStepTimer) stashActiveDecode(now int64) {
-	if !st.clock.Active() {
-		return
-	}
-	if d := st.clock.DecodeMs(now); d > 0 {
-		st.unsettledDecodeMs += d
-	}
-	st.clock.ResetStream()
-}
-
-// settleOutput 结算截至当前累计输出 totalOut 的新增解码耗时与待上报的首字延迟。
+// Antigravity 上报累计用量。没有新增输出时只结算首字延迟。
 func (st *agyStepTimer) settleOutput(now, totalOut int64) usage.StepTiming {
-	out := st.pendingTTFT
-	st.pendingTTFT = usage.StepTiming{}
-	if stepOut := totalOut - st.settledTurnOut; stepOut > 0 {
-		st.settledTurnOut = totalOut
-		st.stashActiveDecode(now)
-		decMs := st.unsettledDecodeMs
-		st.unsettledDecodeMs = 0
-		out = out.Add(usage.NewDecodeStep(decMs, stepOut))
+	stepOut := totalOut - st.settledTurnOut
+	if stepOut <= 0 {
+		return st.TakeTTFT()
 	}
-	return out
+	st.settledTurnOut = totalOut
+	return st.Settle(now, stepOut)
 }
 
 type turnStream struct {
@@ -331,7 +292,7 @@ func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 	if ts.outOfTurn {
 		b.touchOutOfTurnLocked()
 	}
-	ts.timing.recordToken(b.Now().UnixMilli())
+	ts.timing.RecordToken(b.Now().UnixMilli())
 	ts.WriteDelta(kind, u.Content.Text)
 }
 
@@ -375,7 +336,7 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 	}
 
 	if !exists {
-		ts.timing.lockStreamEnd(b.Now().UnixMilli())
+		ts.timing.LockEnd(b.Now().UnixMilli())
 		tr = &trackedTool{name: b.inferToolName(u)}
 		ts.tools[u.ToolCallID] = tr
 		ts.StartToolBlock(u.ToolCallID, tr.name)
@@ -424,7 +385,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 	}
 	ts.AdvanceMsg()
 	if !ts.hasRunningTool() && tr.name != "swarm_wait" {
-		ts.timing.markRequestStart(b.Now().UnixMilli())
+		ts.timing.MarkRequestStart(b.Now().UnixMilli())
 	}
 	b.flushHandedOffStepSteersLocked(ts)
 }

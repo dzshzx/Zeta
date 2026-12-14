@@ -70,17 +70,8 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 	hasSwarm := HasSwarmBoard(s.Swarm)
 	extra := s.ExtraTasks()
 
-	total, workflows := 0, 0
-	s.eachWorkflow(func(r coreapi.WorkflowRunSummary, t *tasks.Task) {
-		workflows++
-		n := 0
-		if _, p := s.workflowLive(r, t); p != nil {
-			for _, ph := range p.Phases {
-				n += ph.Total
-			}
-		}
-		total += max(n, 1)
-	})
+	workflows := s.workflowStats()
+	total := workflows.total
 	if hasTree {
 		total += max(s.AgentTree.TotalNodes, len(roots))
 	}
@@ -89,7 +80,7 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 	}
 	total += len(extra)
 
-	running := s.ActiveBackgroundCount()
+	running := s.activeBackgroundCount(workflows.running)
 	dispatched := 0
 	if busy {
 		dispatched = s.dispatchedThisTurn(roots)
@@ -103,12 +94,12 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 		Running:    running,
 		Rest:       rest,
 		Total:      total,
-		HasEntries: workflows > 0 || hasTree || hasSwarm || len(extra) > 0,
+		HasEntries: workflows.total > 0 || hasTree || hasSwarm || len(extra) > 0,
 		AgentsOnly: !slices.ContainsFunc(extra, func(t tasks.Task) bool { return isNonAgentTask(t) && (restActive == 0 || t.Running()) }),
-		Kind:       s.backgroundKind(restActive, extra),
+		Kind:       s.backgroundKind(workflows.running > 0, restActive, extra),
 		Tone:       BackgroundToneNeutral,
 		Activity:   s.backgroundActivity(roots, extra),
-		Order:      s.BackgroundOrder(hasTree, hasSwarm, extra),
+		Order:      s.backgroundOrder(workflows.latest, hasTree, hasSwarm, extra),
 	}
 	for _, t := range extra {
 		out.Extra = append(out.Extra, t.ID)
@@ -130,11 +121,10 @@ func (s State) restActive(extra []tasks.Task) int {
 	if s.AgentTree != nil {
 		rest.AgentTree = &coreapi.AgentTreeState{Roots: s.AgentTree.Roots, ActiveCount: s.AgentTree.ActiveCount}
 	}
-	return rest.ActiveBackgroundCount()
+	return rest.activeBackgroundCount(0)
 }
 
-func (s State) backgroundKind(rest int, extra []tasks.Task) string {
-	workflow := s.workflowsActive() > 0
+func (s State) backgroundKind(workflow bool, rest int, extra []tasks.Task) string {
 	swarm := s.Process && s.Swarm != nil && s.Swarm.WorkingCount > 0
 	switch {
 	case workflow && !swarm && rest == 0:
@@ -155,20 +145,16 @@ func HasSwarmBoard(sw *coreapi.SwarmState) bool {
 // BackgroundOrder 按最近开始的时刻排工作流、执行树、工作板与普通后台任务几类入口（即 BackgroundStatus.Order），新的在上；
 // 时刻相同时保持这里的先后。后三类入口有没有由调用方算好传进来，桌面端详情轨每帧画时不必再算一遍。
 func (s State) BackgroundOrder(hasTree, hasSwarm bool, extra []tasks.Task) []string {
+	return s.backgroundOrder(s.workflowStats().latest, hasTree, hasSwarm, extra)
+}
+
+func (s State) backgroundOrder(workflowAt int64, hasTree, hasSwarm bool, extra []tasks.Task) []string {
 	type entry struct {
 		kind string
 		at   int64
 	}
 	treeAt, swarmAt := agentTreeLatestStarts(s.AgentTree, s.Swarm)
 	var list []entry
-	var workflowAt int64 = -1
-	s.eachWorkflow(func(r coreapi.WorkflowRunSummary, t *tasks.Task) {
-		at := r.StartedAt
-		if t != nil {
-			at = cmp.Or(at, t.StartedAt)
-		}
-		workflowAt = max(workflowAt, at)
-	})
 	if workflowAt >= 0 {
 		list = append(list, entry{BackgroundEntryWorkflow, workflowAt})
 	}

@@ -632,6 +632,15 @@ func (q *OutboundQueue) hasPendingBulkBelowLocked(conv string, afterSeq uint64) 
 	return false
 }
 
+func popFront(queue []OutItem) (OutItem, []OutItem) {
+	item := queue[0]
+	queue[0] = OutItem{}
+	if len(queue) == 1 {
+		return item, queue[:0]
+	}
+	return item, queue[1:]
+}
+
 // Pop 阻塞等待并返回下一条要写出的帧或控制动作；队列终止时返回 ok=false。
 func (q *OutboundQueue) Pop() (OutItem, bool) {
 	q.mu.Lock()
@@ -641,23 +650,15 @@ func (q *OutboundQueue) Pop() (OutItem, bool) {
 			return OutItem{}, false
 		}
 		if len(q.controlQ) > 0 {
-			item := q.controlQ[0]
-			q.controlQ[0] = OutItem{}
-			q.controlQ = q.controlQ[1:]
-			if len(q.controlQ) == 0 {
-				q.controlQ = q.controlQ[:0]
-			}
+			item, rest := popFront(q.controlQ)
+			q.controlQ = rest
 			q.controlBytes -= len(item.Line)
 			q.cond.Broadcast()
 			return item, true
 		}
 		if len(q.bulkQ) > 0 {
-			item := q.bulkQ[0]
-			q.bulkQ[0] = OutItem{}
-			q.bulkQ = q.bulkQ[1:]
-			if len(q.bulkQ) == 0 {
-				q.bulkQ = q.bulkQ[:0]
-			}
+			item, rest := popFront(q.bulkQ)
+			q.bulkQ = rest
 			q.bulkBytes -= len(item.Line)
 			q.inFlightBulkConv = item.Meta.Conv
 			q.inFlightBulkSeq = item.seq

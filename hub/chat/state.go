@@ -1,7 +1,6 @@
 package chat
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json"
 	"reflect"
@@ -140,11 +139,7 @@ func applyState(s State, line []byte, full bool, refs *stateRefCache) (State, ma
 			if json.Unmarshal(rawDigest, &digest) != nil || digest == "" {
 				continue
 			}
-			rawVal, hasField := present[field]
-			trimmed := bytes.TrimSpace(rawVal)
-			if hasField && len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
-				refs.store(field, digest, rawVal)
-			} else if cached, ok := refs.load(field, digest); ok {
+			if cached, ok := refs.resolve(field, digest, present[field]); ok {
 				present[field] = cached
 				if hydrated == nil {
 					hydrated = map[string]json.RawMessage{}
@@ -257,7 +252,10 @@ func (s State) ActiveBackgroundCount() int {
 	if !s.Process && len(s.Tasks) == 0 {
 		return 0
 	}
-	workflows := s.workflowsActive()
+	return s.activeBackgroundCount(s.workflowStats().running)
+}
+
+func (s State) activeBackgroundCount(workflows int) int {
 	treeActive := 0
 	if s.Process && s.AgentTree != nil {
 		treeActive = s.AgentTree.ActiveCount

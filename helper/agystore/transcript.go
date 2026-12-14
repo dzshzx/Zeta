@@ -390,6 +390,11 @@ func (q *callQueue) push(sessionID string, st rawStep) {
 
 // pop 取出 GENERIC 步骤 st 对应的调用：只认 source 为 MODEL 的结果，优先按 tool_call_id 匹配，匹配不到取最早的待配对调用。
 func (q *callQueue) pop(st rawStep) (queuedCall, bool) {
+	return q.popFromWindow(st, false)
+}
+
+// 截掉开头后，未知标识可能对应窗口外的调用，不能拿队首补位。
+func (q *callQueue) popFromWindow(st rawStep, skippedPrefix bool) (queuedCall, bool) {
 	list := *q
 	if st.Source != "MODEL" || len(list) == 0 {
 		return queuedCall{}, false
@@ -398,6 +403,8 @@ func (q *callQueue) pop(st rawStep) (queuedCall, bool) {
 	if st.ToolCallID != "" {
 		if j := slices.IndexFunc(list, func(c queuedCall) bool { return c.id == st.ToolCallID }); j >= 0 {
 			i = j
+		} else if skippedPrefix {
+			return queuedCall{}, false
 		}
 	}
 	call := list[i]

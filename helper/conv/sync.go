@@ -79,16 +79,21 @@ func (c *Conversation) itemHashesFor(rawItems, projected []*transcript.Item, opt
 	return hashes
 }
 
-func prefixDigest(hashes [][16]byte) string {
+// prefixDigests 在写入末条前先取一次摘要，两个游标共用前缀。
+func prefixDigests(hashes [][16]byte) (digest, prev string) {
 	if len(hashes) == 0 {
-		return ""
+		return "", ""
 	}
 	h := sha256.New()
-	for i := range hashes {
+	last := len(hashes) - 1
+	for i := range last {
 		_, _ = h.Write(hashes[i][:])
 	}
-	sum := h.Sum(nil)
-	return hex.EncodeToString(sum[:16])
+	if last > 0 {
+		prev = hex.EncodeToString(h.Sum(nil)[:16])
+	}
+	_, _ = h.Write(hashes[last][:])
+	return hex.EncodeToString(h.Sum(nil)[:16]), prev
 }
 
 func writeHashString(h interface{ Write([]byte) (int, error) }, s string) {
@@ -120,10 +125,7 @@ func (c *Conversation) itemsEpoch(projected []*transcript.Item, hashes [][16]byt
 func (c *Conversation) syncState(opts Options, preProjected []*transcript.Item) (epoch, digest, prevDigest string, hashes [][16]byte) {
 	rawItems := c.r.Items
 	hashes = c.itemHashesFor(rawItems, preProjected, opts)
-	digest = prefixDigest(hashes)
-	if len(hashes) > 0 {
-		prevDigest = prefixDigest(hashes[:len(hashes)-1])
-	}
+	digest, prevDigest = prefixDigests(hashes)
 	epoch = c.itemsEpoch(rawItems, hashes)
 	return epoch, digest, prevDigest, hashes
 }
@@ -144,45 +146,34 @@ func (c *Conversation) buildSyncOutcome(
 	hint *sessionproto.SyncHint,
 ) (unchanged bool, epoch, digest, prevDigest string, msg *itemsMsg) {
 	rawItems := c.r.Items
-	epoch, digest, prevDigest, hashes := c.syncState(opts, nil)
-	sameEpoch := hint != nil && hint.Epoch != "" && epoch == hint.Epoch && c.earlier == hint.Earlier
-	switch {
-	case sameEpoch && len(rawItems) == hint.Count && digest == hint.Digest:
-		return true, epoch, digest, prevDigest, nil
-	case sameEpoch && hint.Count > 0 && len(rawItems) > hint.Count && prefixDigest(hashes[:hint.Count]) == hint.Digest:
-		return false, epoch, digest, prevDigest, &itemsMsg{
-			Type:       "conv.items",
-			Conv:       convName,
-			At:         hint.Count,
-			Remove:     0,
-			Items:      nonNilSlice(itemsFor(opts, rawItems[hint.Count:])),
-			Epoch:      epoch,
-			Digest:     digest,
-			PrevDigest: prevDigest,
-		}
-	case sameEpoch && hint.Count > 0 && len(rawItems) >= hint.Count &&
-		(hint.Count == 1 || (hint.PrevDigest != "" && prefixDigest(hashes[:hint.Count-1]) == hint.PrevDigest)):
-		return false, epoch, digest, prevDigest, &itemsMsg{
-			Type:       "conv.items",
-			Conv:       convName,
-			At:         hint.Count - 1,
-			Remove:     1,
-			Items:      nonNilSlice(itemsFor(opts, rawItems[hint.Count-1:])),
-			Epoch:      epoch,
-			Digest:     digest,
-			PrevDigest: prevDigest,
-		}
-	default:
-		return false, epoch, digest, prevDigest, &itemsMsg{
-			Type:       "conv.items",
-			Conv:       convName,
-			Full:       true,
-			Items:      nonNilSlice(itemsFor(opts, rawItems)),
-			Epoch:      epoch,
-			Digest:     digest,
-			PrevDigest: prevDigest,
-		}
+	var projected []*transcript.Item
+	canReuse := hint != nil && hint.Epoch != "" && c.earlier == hint.Earlier && hint.Count >= 0 && hint.Count <= len(rawItems)
+	if !canReuse {
+		projected = itemsFor(opts, rawItems)
 	}
+	epoch, digest, prevDigest, hashes := c.syncState(opts, projected)
+	sameEpoch := canReuse && epoch == hint.Epoch
+	prefix, prevPrefix := digest, prevDigest
+	if sameEpoch && hint.Count > 0 && hint.Count < len(rawItems) {
+		prefix, prevPrefix = prefixDigests(hashes[:hint.Count])
+	}
+	if sameEpoch && len(rawItems) == hint.Count && digest == hint.Digest {
+		return true, epoch, digest, prevDigest, nil
+	}
+	msg = &itemsMsg{Type: "conv.items", Conv: convName, Epoch: epoch, Digest: digest, PrevDigest: prevDigest}
+	switch {
+	case sameEpoch && hint.Count > 0 && len(rawItems) > hint.Count && prefix == hint.Digest:
+		msg.At = hint.Count
+	case sameEpoch && hint.Count > 0 && (hint.Count == 1 || (hint.PrevDigest != "" && prevPrefix == hint.PrevDigest)):
+		msg.At, msg.Remove = hint.Count-1, 1
+	default:
+		msg.Full = true
+	}
+	if canReuse {
+		projected = itemsFor(opts, rawItems[msg.At:])
+	}
+	msg.Items = nonNilSlice(projected)
+	return false, epoch, digest, prevDigest, msg
 }
 
 func (c *Conversation) applySyncStateFields(

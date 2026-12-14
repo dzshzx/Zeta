@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"hash"
+	"slices"
 	"strings"
 	"unicode/utf8"
 	"unsafe"
@@ -23,20 +24,28 @@ const (
 // LeanItem 生成适用于精简推送的条目浅拷贝（不修改原条目或 Steps）：
 // stripImageData 为真时剥离实时图片原文（Data），leanSteps 为真时仅对直连手机工具保留紧凑参数并置空其余步骤 Input。
 func LeanItem(it *Item, stripImageData, leanSteps bool) *Item {
-	needImages := stripImageData && itemHasImageData(it)
-	needSteps := leanSteps && itemHasHeavyStep(it)
-	if !needImages && !needSteps {
+	if !stripImageData && !leanSteps {
+		return it
+	}
+	var steps []*Step
+	for i, s := range it.Steps {
+		step := LeanStepWith(s, stripImageData, leanSteps)
+		if step != s {
+			if steps == nil {
+				steps = slices.Clone(it.Steps)
+			}
+			steps[i] = step
+		}
+	}
+	stripImages := stripImageData && hasImageData(it.Images)
+	if !stripImages && steps == nil {
 		return it
 	}
 	lean := *it
-	if needImages && it.Images != nil {
+	if stripImages {
 		lean.Images = leanImageSlice(it.Images)
 	}
-	if it.Steps != nil && (needImages || needSteps) {
-		steps := make([]*Step, len(it.Steps))
-		for i, s := range it.Steps {
-			steps[i] = LeanStepWith(s, stripImageData, leanSteps)
-		}
+	if steps != nil {
 		lean.Steps = steps
 	}
 	return &lean
@@ -49,7 +58,7 @@ func LeanStepWith(s *Step, stripImageData, leanInput bool) *Step {
 	if s == nil {
 		return nil
 	}
-	stripImg := stripImageData && stepHasImageData(s)
+	stripImg := stripImageData && hasImageData(s.Images)
 	if !leanInput || s.Kind != StepTool {
 		if !stripImg {
 			return s
@@ -58,28 +67,17 @@ func LeanStepWith(s *Step, stripImageData, leanInput bool) *Step {
 		cp.Images = leanImageSlice(s.Images)
 		return &cp
 	}
-	hasInput := len(s.Input) > 0
-	hasLongArgs := HasLongPhoneArgs(s.Look.PhoneArgs)
+	look := s.Look
+	input, changed := LeanToolPayload(&look, s.Input)
 	stripResult := stepHasStrippableResult(s)
 	diffSummary, deferDiff := deferredDiffSummary(s.Diff)
-	hasHeavy := hasInput || hasLongArgs || stripResult || deferDiff
-	needVer := stepNeedsDetailVer(s)
-	if !stripImg && !hasHeavy && !needVer {
+	if !stripImg && !changed && !stripResult && !deferDiff && !stepNeedsDetailVer(s) {
 		return s
 	}
 	cp := *s
+	cp.Look, cp.Input = look, input
 	if stripImg {
 		cp.Images = leanImageSlice(s.Images)
-	}
-	if hasInput || hasLongArgs {
-		if cp.Look.PhoneTool != "" && len(cp.Look.PhoneArgs) == 0 {
-			cp.Input = CompactPhoneInput(cp.Input)
-		} else {
-			if hasLongArgs {
-				cp.Look.PhoneArgs = compactPhoneArgsMap(cp.Look.PhoneArgs)
-			}
-			cp.Input = nil
-		}
 	}
 	if stripResult {
 		cp.Result = ""
@@ -176,15 +174,10 @@ func writeVerInt(h hash.Hash, v int) {
 	_, _ = h.Write(buf[:])
 }
 
-// HasLongPhoneArgs 报告 PhoneArgs 是否包含需裁剪的长字段或过长数组。
-func HasLongPhoneArgs(m map[string]any) bool {
-	return len(m) > 0 && hasLongStringInMap(m)
-}
-
 // LeanToolPayload 按出站精简口径处理步骤或待确认请求的工具入参并裁剪超长 PhoneArgs：
 // 直连手机工具（PhoneTool != "" && len(PhoneArgs) == 0）保留紧凑参数，其余置空 Input 并在存在超长 PhoneArgs 时就地裁剪 look.PhoneArgs。
 func LeanToolPayload(look *Look, input json.RawMessage) (json.RawMessage, bool) {
-	hasLongArgs := look != nil && HasLongPhoneArgs(look.PhoneArgs)
+	hasLongArgs := look != nil && hasLongStringInMap(look.PhoneArgs)
 	if len(input) == 0 && !hasLongArgs {
 		return input, false
 	}
@@ -192,7 +185,7 @@ func LeanToolPayload(look *Look, input json.RawMessage) (json.RawMessage, bool) 
 		return CompactPhoneInput(input), true
 	}
 	if hasLongArgs {
-		look.PhoneArgs = compactPhoneArgsMap(look.PhoneArgs)
+		look.PhoneArgs = compactAnyMap(look.PhoneArgs)
 	}
 	return nil, true
 }
@@ -218,13 +211,6 @@ func CompactPhoneInput(raw json.RawMessage) json.RawMessage {
 		return b
 	}
 	return json.RawMessage(`{}`)
-}
-
-func compactPhoneArgsMap(m map[string]any) map[string]any {
-	if !HasLongPhoneArgs(m) {
-		return m
-	}
-	return compactAnyMap(m)
 }
 
 func hasLongStringInMap(m map[string]any) bool {
@@ -293,22 +279,8 @@ func clipBytesUTF8(s string, maxBytes int) string {
 	return res + "…"
 }
 
-func itemHasImageData(it *Item) bool {
-	for _, im := range it.Images {
-		if im.Data != "" {
-			return true
-		}
-	}
-	for _, s := range it.Steps {
-		if stepHasImageData(s) {
-			return true
-		}
-	}
-	return false
-}
-
-func stepHasImageData(s *Step) bool {
-	for _, im := range s.Images {
+func hasImageData(images []Image) bool {
+	for _, im := range images {
 		if im.Data != "" {
 			return true
 		}
@@ -361,32 +333,8 @@ func deferredDiffSummary(d *Diff) (*Diff, bool) {
 	}, true
 }
 
-func stepHasDeferrableDiff(s *Step) bool {
-	if s.Diff == nil || s.Diff.Deferred {
-		return false
-	}
-	_, _, lines, bytes := diffStats(s.Diff)
-	return lines > LeanDiffMaxInlineLines || bytes > LeanDiffMaxInlineBytes
-}
-
-func stepHasHeavyPayload(s *Step) bool {
-	if s.Kind != StepTool {
-		return false
-	}
-	return len(s.Input) > 0 || HasLongPhoneArgs(s.Look.PhoneArgs) || stepHasStrippableResult(s) || stepHasDeferrableDiff(s)
-}
-
 func stepNeedsDetailVer(s *Step) bool {
 	return s.Kind == StepTool && (s.HasDetail || s.ResultInDetail || (s.Diff != nil && s.Diff.Deferred))
-}
-
-func itemHasHeavyStep(it *Item) bool {
-	for _, s := range it.Steps {
-		if stepHasHeavyPayload(s) || stepNeedsDetailVer(s) {
-			return true
-		}
-	}
-	return false
 }
 
 func leanImageSlice(list []Image) []Image {

@@ -5,6 +5,29 @@ import (
 	"testing"
 )
 
+func TestStepTimerSpansStreamsUntilUsageArrives(t *testing.T) {
+	var timer StepTimer
+	timer.MarkRequestStart(100)
+	timer.RecordToken(120)
+	timer.RecordToken(180)
+	timer.LockLastToken()
+	if got := timer.TakeTTFT(); got != NewTTFTStep(20) {
+		t.Fatalf("首字延迟 = %+v", got)
+	}
+	timer.RecordToken(500)
+	timer.LockEnd(580)
+	timer.MarkRequestStart(700)
+	timer.RecordToken(730)
+	timer.RecordToken(800)
+	want := NewTTFTStep(30).Add(NewDecodeStep(210, 42))
+	if got := timer.Settle(800, 42); got != want {
+		t.Fatalf("跨段计时 = %+v，期望 %+v", got, want)
+	}
+	if got := timer.Settle(900, 0); got != (StepTiming{}) {
+		t.Fatalf("重复结算 = %+v", got)
+	}
+}
+
 func TestFormatSpeedAndTTFT(t *testing.T) {
 	speedCases := []struct {
 		tps  float64
