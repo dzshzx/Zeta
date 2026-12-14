@@ -25,17 +25,17 @@ object ImageStore {
     private const val MAX_DOWNLOAD = 12L * 1024 * 1024
 
     private val cache =
-        object : LruCache<String, ImageBitmap>(64 * 1024 * 1024) {
-            override fun sizeOf(key: String, value: ImageBitmap): Int =
+        object : LruCache<CacheKey, ImageBitmap>(64 * 1024 * 1024) {
+            override fun sizeOf(key: CacheKey, value: ImageBitmap): Int =
                 value.width * value.height * 4
         }
 
     private val originals =
-        object : LruCache<String, ByteArray>(32 * 1024 * 1024) {
-            override fun sizeOf(key: String, value: ByteArray): Int = value.size
+        object : LruCache<CacheKey, ByteArray>(32 * 1024 * 1024) {
+            override fun sizeOf(key: CacheKey, value: ByteArray): Int = value.size
         }
 
-    private val failed = Collections.synchronizedSet(HashSet<String>())
+    private val failed = Collections.synchronizedSet(HashSet<CacheKey>())
     private val json = Json { ignoreUnknownKeys = true }
 
     private val allowed = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
@@ -43,24 +43,38 @@ object ImageStore {
     fun isAllowed(ref: ImageRef): Boolean = allowed[ref.key] == true
 
     fun allow(ref: ImageRef) {
-        failed.remove(ref.key)
+        failed.remove(cacheKey(ref, ""))
         allowed[ref.key] = true
     }
 
-    fun cached(ref: ImageRef, backend: String): ImageBitmap? = cache.get(cacheKey(ref, backend))
+    internal data class CacheKey(
+        val image: String,
+        val backend: String = "",
+        val conversation: String = "",
+        val agent: String = "",
+    )
 
-    /** 取到过的这张图的原始字节；没取过、没取到或已被挤出缓存时为 null。 */
-    fun original(ref: ImageRef, backend: String): ByteArray? = originals.get(cacheKey(ref, backend))
-
-    private fun cacheKey(ref: ImageRef, backend: String): String =
+    // 本地文件读不到时会回退到对话里的工具图片，失败记录和正在加载的请求也要区分来源。
+    internal fun cacheKey(
+        ref: ImageRef,
+        backend: String,
+        convId: String = "",
+        subagentId: String = "",
+    ): CacheKey =
         when (ref) {
-            is SessionImage,
+            is RemoteImage -> CacheKey(ref.key)
+            is SessionImage -> CacheKey(ref.key, backend)
+            is CoreImage -> CacheKey(ref.key, backend, ref.conv, subagentId)
             is FileImage,
-            is CoreImage -> backend + "|" + ref.key
-            else -> ref.key
+            is InlineImage -> CacheKey(ref.key, backend, convId, subagentId)
         }
 
-    private val loading = ConcurrentHashMap<String, Deferred<ImageBitmap?>>()
+    internal fun cached(key: CacheKey): ImageBitmap? = cache.get(key)
+
+    /** 取到过的这张图的原始字节；没取过、没取到或已被挤出缓存时为 null。 */
+    internal fun original(key: CacheKey): ByteArray? = originals.get(key)
+
+    private val loading = ConcurrentHashMap<CacheKey, Deferred<ImageBitmap?>>()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -86,7 +100,7 @@ object ImageStore {
         convId: String = "",
         subagentId: String = "",
     ): ImageBitmap? {
-        val key = cacheKey(ref, backend)
+        val key = cacheKey(ref, backend, convId, subagentId)
         cache.get(key)?.let {
             return it
         }
@@ -110,7 +124,7 @@ object ImageStore {
         platform: PlatformCoordinator?,
         ref: ImageRef,
         backend: String,
-        key: String,
+        key: CacheKey,
         convId: String,
         subagentId: String,
     ): ImageBitmap? {

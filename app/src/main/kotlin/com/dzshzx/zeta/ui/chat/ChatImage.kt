@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -61,28 +62,26 @@ fun rememberChatImage(ref: ImageRef): Loaded? {
     val platform = LocalOptionalPlatform.current
     val backend = LocalBackend.current
     val imageContext = LocalImageContext.current
-    return produceState(
-            initialValue = ImageStore.cached(ref, backend)?.let(::Loaded),
-            ref.key,
-            backend,
-            imageContext,
-        ) {
-            if (value == null) {
-                val convId = imageContext.conversation?.hubConvId.orEmpty()
-                value =
-                    Loaded(
-                        ImageStore.load(
-                            bridge = bridge,
-                            platform = platform,
-                            ref = ref,
-                            backend = backend,
-                            convId = convId,
-                            subagentId = imageContext.subagentId,
-                        ),
-                    )
+    val convId = imageContext.conversation?.hubConvId.orEmpty()
+    val cacheKey = ImageStore.cacheKey(ref, backend, convId, imageContext.subagentId)
+    return key(cacheKey) {
+        produceState(initialValue = ImageStore.cached(cacheKey)?.let(::Loaded)) {
+                if (value == null) {
+                    value =
+                        Loaded(
+                            ImageStore.load(
+                                bridge,
+                                platform,
+                                ref,
+                                backend,
+                                convId,
+                                imageContext.subagentId,
+                            ),
+                        )
+                }
             }
-        }
-        .value
+            .value
+    }
 }
 
 @Composable
@@ -91,7 +90,7 @@ fun waitsForTap(ref: ImageRef): Boolean {
     val autoLoad = LocalAutoLoadRemoteImages.current
     return !autoLoad &&
         !ImageStore.isAllowed(ref) &&
-        ImageStore.cached(ref, LocalBackend.current) == null
+        ImageStore.cached(ImageStore.cacheKey(ref, LocalBackend.current)) == null
 }
 
 @Composable

@@ -109,7 +109,11 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
     LaunchedEffect(pager.settledPage) {
         zooms.forEach { (page, state) -> if (page != pager.settledPage) state.reset() }
     }
-    val originals = remember { mutableStateMapOf<Int, ByteArray>() }
+    val imageContext = LocalImageContext.current
+    val originals =
+        remember(refs, LocalBackend.current, imageContext, imageContext.conversation?.hubConvId) {
+            mutableStateMapOf<Int, ByteArray>()
+        }
     var chrome by remember { mutableStateOf(true) }
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     val dismiss by rememberUpdatedState(onDismiss)
@@ -283,8 +287,15 @@ private fun ViewerPage(
     val loaded = if (waiting) null else rememberChatImage(ref)
     val bitmap = loaded?.bitmap
     if (bitmap != null) {
-        val backend = LocalBackend.current
-        LaunchedEffect(bitmap, backend) { ImageStore.original(ref, backend)?.let(onBytes) }
+        val context = LocalImageContext.current
+        val key =
+            ImageStore.cacheKey(
+                ref,
+                LocalBackend.current,
+                context.conversation?.hubConvId.orEmpty(),
+                context.subagentId,
+            )
+        LaunchedEffect(bitmap, key) { ImageStore.original(key)?.let(onBytes) }
         ZoomableImage(bitmap, zoom, onTap)
         return
     }
