@@ -1,6 +1,7 @@
 package chatview
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -11,16 +12,17 @@ import (
 type selectionKey struct{}
 
 type selectionAction struct {
-	x, y float32
-	text string
-	used bool
+	x, y  float32
+	parts []ui.SelectedText
+	text  string
+	used  bool
 }
 
 // 保留原生 Markdown 的 Ctrl+C 和右键菜单。手指或鼠标松开后把入口放在选区旁边，
 // 坐标相对回答保存，滚动时随原文移动，不改变行高，也不跟着指针跑。
 func (ch *Chat) selectionAction(c *ui.Context, md ui.Element) {
 	s := ui.Local(md, selectionKey{}, func() selectionAction { return selectionAction{} })
-	if md.Selecting() {
+	if !md.FocusWithin() || md.Selecting() {
 		*s = selectionAction{}
 		return
 	}
@@ -29,15 +31,17 @@ func (ch *Chat) selectionAction(c *ui.Context, md ui.Element) {
 		*s = selectionAction{}
 		return
 	}
-	if s.used {
-		return
-	}
-	if s.text == "" {
-		s.text = selectedAnswer(parts)
-		if s.text == "" {
-			return
+	if !slices.Equal(s.parts, parts) {
+		// Shift 加方向键或全选会改变范围，锚点仍留在松开鼠标的位置。
+		if len(s.parts) == 0 {
+			s.x, s.y, _ = md.PointerPosition()
 		}
-		s.x, s.y, _ = md.PointerPosition()
+		s.parts = parts
+		s.text = selectedAnswer(parts)
+		s.used = false
+	}
+	if s.used || s.text == "" {
+		return
 	}
 	k := widget.Of(c)
 	v := ch.viewport
