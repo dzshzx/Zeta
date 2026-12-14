@@ -28,12 +28,15 @@ type RecordImage struct {
 	Data      any `json:"data"`
 }
 
-// FileImage 读 Linux 环境里的一个图片文件（按扩展名认类型，最大 30 MB；~ 经 expandUser 展开）。
+// FileImage 读 Linux 环境里的一个图片或 SVG 文件（按扩展名认类型，最大 30 MB；~ 经 expandUser 展开）。
 func FileImage(expandUser func(string) string, path string) (RecordImage, error) {
 	if expandUser != nil {
 		path = expandUser(path)
 	}
 	kind := sessionproto.ImageMimeByExt(path)
+	if kind == "" && sessionproto.MimeByExt(path) == "image/svg+xml" {
+		kind = "image/svg+xml"
+	}
 	fi, err := os.Stat(path)
 	if kind == "" || err != nil || !fi.Mode().IsRegular() || fi.Size() > MaxImageBytes {
 		return RecordImage{}, errors.New("not a readable image")

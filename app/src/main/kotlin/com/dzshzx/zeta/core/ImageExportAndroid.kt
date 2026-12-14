@@ -20,19 +20,40 @@ private const val ShareDir = "shared_images"
 private const val GalleryDir = "Pictures/Zeta"
 
 /** 存进系统相册（Pictures/Zeta），成了返回 true。写到一半失败时删掉建了一半的条目。阻塞。 */
-fun ImageExport.saveToGallery(context: Context): Boolean = runCatching {
+fun ImageExport.saveToGallery(context: Context): Boolean {
+    if (writeGalleryEntry(context, fileName, mime, bytes)) return true
+    if (mime != "image/svg+xml") return false
+    val pngBytes =
+        runCatching {
+            val bitmap = Images.decodeWithin(bytes, 2048).bitmap
+            java.io.ByteArrayOutputStream().use { out ->
+                check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out))
+                out.toByteArray()
+            }
+        }
+            .getOrNull() ?: return false
+    val pngName = fileName.substringBeforeLast('.', fileName) + ".png"
+    return writeGalleryEntry(context, pngName, "image/png", pngBytes)
+}
+
+private fun writeGalleryEntry(
+    context: Context,
+    displayName: String,
+    mimeType: String,
+    payload: ByteArray,
+): Boolean = runCatching {
     val resolver = context.contentResolver
     val values =
         ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-            put(MediaStore.Images.Media.MIME_TYPE, mime)
+            put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+            put(MediaStore.Images.Media.MIME_TYPE, mimeType)
             put(MediaStore.Images.Media.RELATIVE_PATH, GalleryDir)
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
     val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
     val uri = resolver.insert(collection, values) ?: return false
     val written = runCatching {
-        resolver.openOutputStream(uri)?.use { it.write(bytes) } != null &&
+        resolver.openOutputStream(uri)?.use { it.write(payload) } != null &&
             resolver.update(
                 uri,
                 ContentValues().apply {

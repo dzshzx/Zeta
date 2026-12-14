@@ -42,6 +42,7 @@ var oneShots = map[string]func(e *harness.Env, p OneShotParams) (any, error){
 	"storage.clean":      storageCleanMethod,
 	"files.ls":           lsMethod,
 	"files.read":         readMethod,
+	"files.stat":         statMethod,
 	"images.file":        fileImageMethod,
 	"system.cpu":         systemCPUMethod,
 	"system.cli":         systemCLIMethod,
@@ -113,14 +114,29 @@ func lsMethod(_ *harness.Env, p OneShotParams) (any, error) {
 	return files.ListPath(p.Path, p.DirsOnly)
 }
 
-func readMethod(_ *harness.Env, p OneShotParams) (any, error) {
-	if !strings.HasPrefix(p.Path, "/") || p.Bytes < 0 {
+func readMethod(e *harness.Env, p OneShotParams) (any, error) {
+	path := p.Path
+	if e != nil {
+		path = e.ExpandUser(path)
+	}
+	if !strings.HasPrefix(path, "/") || p.Bytes < 0 {
 		return nil, ErrBadRequest
 	}
 	if p.Bytes == 0 {
 		p.Bytes = files.PreviewBytes
 	}
-	return files.ReadPreview(p.Path, p.Bytes)
+	return files.ReadPreview(path, p.Bytes)
+}
+
+func statMethod(e *harness.Env, p OneShotParams) (any, error) {
+	if p.Path == "" {
+		return nil, ErrBadRequest
+	}
+	var expand func(string) string
+	if e != nil {
+		expand = e.ExpandUser
+	}
+	return files.StatFile(expand, p.Path)
 }
 
 func fileImageMethod(e *harness.Env, p OneShotParams) (any, error) {

@@ -13,7 +13,18 @@ import (
 // OpenMarkdownLink 处理 Markdown 里的链接点击：file:// 链接直接复制文件路径，conversation: 协议留给会话跳转不走外部浏览器，
 // 其余交给 fallback；未给 fallback 时仅对 ui.SafeToOpen 放行的安全网址（http、https、mailto）调用系统打开。
 func OpenMarkdownLink(c *ui.Context, raw string, fallback func(string)) {
+	OpenMarkdownLinkWith(c, raw, nil, fallback)
+}
+
+// OpenMarkdownLinkWith 处理 Markdown 里的链接点击：file:// 链接在提供 onOpenFile 时交由它处理，
+// 未提供时保持直接复制文件路径；conversation: 协议留给会话跳转不走外部浏览器；
+// 其余交给 fallback，未给 fallback 时仅对 ui.SafeToOpen 放行的安全网址（http、https、mailto）调用系统打开。
+func OpenMarkdownLinkWith(c *ui.Context, raw string, onOpenFile, fallback func(string)) {
 	if path, ok := hostlink.FileURLPath(raw); ok {
+		if onOpenFile != nil {
+			onOpenFile(path)
+			return
+		}
 		CopyFilePath(c, path)
 		return
 	}

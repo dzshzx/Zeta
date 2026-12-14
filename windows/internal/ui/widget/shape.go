@@ -357,12 +357,22 @@ func (s Surface) PaintSidebarInteractive(c *ui.Context, e ui.Element) ui.Element
 	return s.Paint(e)
 }
 
-// PaintImage 在元素 e 上按连续圆角轮廓裁切绘制位图 bmp（Cover 模式按 posY 纵向对齐，Contain 模式完整显示）。
-// fallbackFill 非透明时在位图下方或位图为空时铺底色。
-func PaintImage(e ui.Element, shape Shape, bmp *ui.Bitmap, fit ui.Fit, posY float32, fallbackFill ui.Color) ui.Element {
+// PaintImage 在元素 e 上按连续圆角轮廓裁切绘制图片 src（支持位图 *ui.Bitmap 与矢量图 *ui.SVG；
+// Cover 模式按 posY 纵向对齐，Contain 模式完整显示）。fallbackFill 非透明时在图片下方或图片为空时铺底色。
+func PaintImage(e ui.Element, shape Shape, src ui.ImageSource, fit ui.Fit, posY float32, fallbackFill ui.Color) ui.Element {
+	switch s := src.(type) {
+	case *ui.Bitmap:
+		if s == nil {
+			src = nil
+		}
+	case *ui.SVG:
+		if s == nil {
+			src = nil
+		}
+	}
 	r := shape.Radii
 	e = e.Radius(r[0], r[1], r[2], r[3])
-	if bmp == nil && fallbackFill.A == 0 {
+	if src == nil && fallbackFill.A == 0 {
 		return e
 	}
 	return e.Draw(func(p *ui.Painter, box ui.Rect) {
@@ -375,28 +385,51 @@ func PaintImage(e ui.Element, shape Shape, bmp *ui.Bitmap, fit ui.Fit, posY floa
 		if fallbackFill.A > 0 {
 			p.FillPath(path, fallbackFill)
 		}
-		if bmp == nil {
+		if src == nil {
 			return
 		}
 		p.ClipPath(path, func() {
-			if fit == ui.Cover {
-				iw, ih := bmp.Size()
-				if iw <= 0 || ih <= 0 {
+			switch s := src.(type) {
+			case *ui.Bitmap:
+				if fit == ui.Cover {
+					iw, ih := s.Size()
+					if iw <= 0 || ih <= 0 {
+						return
+					}
+					bw, bh := float32(iw), float32(ih)
+					scale := max(box.W/bw, box.H/bh)
+					srcW, srcH := box.W/scale, box.H/scale
+					region := ui.Rect{
+						X: (bw - srcW) * 0.5,
+						Y: (bh - srcH) * posY,
+						W: srcW,
+						H: srcH,
+					}
+					p.ImageRegion(s, region, box, ui.ImageOptions{})
 					return
 				}
-				bw, bh := float32(iw), float32(ih)
-				scale := max(box.W/bw, box.H/bh)
-				srcW, srcH := box.W/scale, box.H/scale
-				src := ui.Rect{
-					X: (bw - srcW) * 0.5,
-					Y: (bh - srcH) * posY,
-					W: srcW,
-					H: srcH,
+				p.Image(s, box, fit)
+			case *ui.SVG:
+				if fit == ui.Cover {
+					bw, bh := s.Size()
+					if bw <= 0 || bh <= 0 {
+						return
+					}
+					scale := max(box.W/bw, box.H/bh)
+					dstW, dstH := bw*scale, bh*scale
+					dst := ui.Rect{
+						X: box.X + (box.W-dstW)*0.5,
+						Y: box.Y + (box.H-dstH)*posY,
+						W: dstW,
+						H: dstH,
+					}
+					p.Image(s, dst, ui.FillBox)
+					return
 				}
-				p.ImageRegion(bmp, src, box, ui.ImageOptions{})
-				return
+				p.Image(s, box, fit)
+			default:
+				p.Image(src, box, fit)
 			}
-			p.Image(bmp, box, fit)
 		})
 	})
 }

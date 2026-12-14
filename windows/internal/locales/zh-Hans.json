@@ -6736,5 +6736,206 @@
   "swarmOpenBoard": "打开消息板与分工",
   "@swarmOpenBoard": {
     "description": "右侧栏和输入框上方的协同队伍名单底部一行，点了打开协同工作板。"
+  },
+  "previewModeLabel": "预览方式",
+  "@previewModeLabel": {
+    "description": "HTML 或 SVG 预览页顶栏「预览 / 源码」分段切换控件的读屏名字。"
+  },
+  "previewModeRender": "预览",
+  "@previewModeRender": {
+    "description": "HTML 或 SVG 预览页顶栏分段切换的第一项：渲染预览。"
+  },
+  "previewModeSource": "源码",
+  "@previewModeSource": {
+    "description": "HTML 或 SVG 预览页顶栏分段切换的第二项：源码视图。"
+  },
+  "previewAllowExternal": "允许加载外部资源",
+  "@previewAllowExternal": {
+    "description": "HTML 预览页顶栏的开关：放行公网 http/https 子资源。"
+  },
+  "previewSaveToLocal": "保存到本地",
+  "@previewSaveToLocal": {
+    "description": "文件预览页顶栏和降级卡片的按钮：把文件另存到本机。"
+  },
+  "previewOpenDefault": "用系统默认应用打开",
+  "@previewOpenDefault": {
+    "description": "文件预览页顶栏和降级卡片的按钮：写临时文件后交给系统默认应用打开。"
+  },
+  "previewSaveDialogTitle": "保存文件",
+  "@previewSaveDialogTitle": {
+    "description": "系统保存文件对话框的标题。"
+  },
+  "previewSaved": "已保存到 {path}",
+  "@previewSaved": {
+    "description": "文件保存到本地成功后的轻提示。",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "previewSaveFailed": "保存失败：{error}",
+  "@previewSaveFailed": {
+    "description": "文件保存到本地失败后的轻提示。",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "previewOpenFailed": "无法打开：{error}",
+  "@previewOpenFailed": {
+    "description": "点击文件链接或用默认应用打开失败后的轻提示。",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "previewLoadFailed": "无法读取文件：{error}",
+  "@previewLoadFailed": {
+    "description": "预览页读取文件内容失败时的错误提示。",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "previewDirectoryUnsupported": "目录暂不支持预览，已复制路径",
+  "@previewDirectoryUnsupported": {
+    "description": "点击指向目录的 file:// 链接时的轻提示。"
+  },
+  "previewFileMissing": "文件不存在：{path}",
+  "@previewFileMissing": {
+    "description": "点击 file:// 链接时文件不存在的轻提示。",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "previewFileDenied": "没有权限读取：{path}",
+  "@previewFileDenied": {
+    "description": "点击 file:// 链接时没有读取权限的轻提示。",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "previewFileNotRegular": "不是普通文件，无法预览：{path}",
+  "@previewFileNotRegular": {
+    "description": "点击 file:// 链接时目标不是普通文件的轻提示。",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "previewDownloadTitle": "下载文件到本地？",
+  "@previewDownloadTitle": {
+    "description": "点击不可直接预览的文件或产物标签时弹出的确认下载对话框标题。"
+  },
+  "previewDownloadTooLargeTitle": "文件较大，下载到本地查看？",
+  "@previewDownloadTooLargeTitle": {
+    "description": "文件超过应用内预览大小上限时弹出的确认下载对话框标题。"
+  },
+  "previewDownloadTooLargeNote": "该文件超过了 {limit} 的应用内预览上限，请下载到本地后打开。",
+  "@previewDownloadTooLargeNote": {
+    "description": "文件超过应用内预览上限时的说明。",
+    "placeholders": {
+      "limit": {
+        "type": "String",
+        "example": "31.5 MB"
+      }
+    }
+  },
+  "previewDownloadFileName": "文件名",
+  "@previewDownloadFileName": {
+    "description": "确认下载对话框中文件名的标签。"
+  },
+  "previewDownloadFilePath": "完整路径",
+  "@previewDownloadFilePath": {
+    "description": "确认下载对话框中远程完整路径的标签。"
+  },
+  "previewDownloadFileSize": "文件大小",
+  "@previewDownloadFileSize": {
+    "description": "确认下载对话框中文件大小的标签。"
+  },
+  "previewDownloadUnknownSize": "未知大小",
+  "@previewDownloadUnknownSize": {
+    "description": "确认下载对话框中文件大小未知时的占位文本。"
+  },
+  "previewDownloadAction": "下载",
+  "@previewDownloadAction": {
+    "description": "确认下载对话框的主按钮。"
+  },
+  "previewDownloading": "正在下载 {name}…",
+  "@previewDownloading": {
+    "description": "开始流式下载文件时的轻提示。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "previewDownloadingProgress": "正在下载 {name}（{done}）…",
+  "@previewDownloadingProgress": {
+    "description": "流式下载文件进行中带已下载大小的轻提示。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "done": {
+        "type": "String"
+      }
+    }
+  },
+  "previewDownloaded": "已下载到 {path}",
+  "@previewDownloaded": {
+    "description": "流式下载文件完成后的轻提示。",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "previewDownloadFailed": "下载失败：{error}",
+  "@previewDownloadFailed": {
+    "description": "流式下载文件失败后的轻提示。",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "previewWebViewUnavailableTitle": "当前环境无法内嵌预览",
+  "@previewWebViewUnavailableTitle": {
+    "description": "WebView2 或网页视图不可用时的降级卡片标题。"
+  },
+  "previewWebViewUnavailableSummary": "未检测到可用的网页预览组件，可将文件保存到本地或使用系统默认应用打开。",
+  "@previewWebViewUnavailableSummary": {
+    "description": "WebView2 或网页视图不可用时的降级卡片说明。"
+  },
+  "previewWebViewLoadFailed": "网页预览加载失败：{error}",
+  "@previewWebViewLoadFailed": {
+    "description": "沙盒 WebView 加载本地预览页面失败时的提示。",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "previewComplexSVGNote": "此 SVG 包含滤镜或嵌入元素，原生渲染可能不完整",
+  "@previewComplexSVGNote": {
+    "description": "复杂 SVG 在原生看图器中无法完整渲染时的提示语。"
+  },
+  "previewHTMLHint": "HTML 网页 · 点击预览",
+  "@previewHTMLHint": {
+    "description": "对话产物页 HTML 卡片无标题和摘要时的提示。"
+  },
+  "previewPDFHint": "PDF 文档 · 点击预览",
+  "@previewPDFHint": {
+    "description": "对话产物页 PDF 卡片的提示。"
   }
 }

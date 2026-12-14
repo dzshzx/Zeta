@@ -163,6 +163,7 @@ func (a *Page) Sync() {
 	c := a.hub.Conv(a.hub.ForegroundID())
 	if c == nil {
 		a.leavePane(a.pane)
+		a.viewer.Close()
 		a.pane, a.viewer = nil, nil
 		return
 	}
@@ -181,12 +182,15 @@ func (a *Page) Sync() {
 			return ""
 		}
 		p.list.OpenImages = func(list []items.Image, index int) { a.openImages(p.list, list, index) }
+		p.list.OnOpenFile = func(path string) { a.openFileLink(p, path) }
+		p.list.NewSVGWebView = a.newSVGWebView
 		p.list.Files = a.images
 		a.wireStores(p.list, c.Backend, c.ConvID, "", paneSessionFn(p))
 		p.list.AutoLoadRemote = a.hub.Settings().AutoLoadRemoteImages
 		p.list.WrapLines = a.wrapLines
 		p.list.SetWrapLines = a.setWrapLines
 		a.messageCallbacks(p)
+		a.viewer.Close()
 		a.pane, a.viewer = p, nil
 		a.enterDraft(p)
 	} else {
@@ -312,6 +316,24 @@ func (a *Page) disconnected(c *ui.Context, p *chatPane) {
 
 // View 是聊天窗格：顶上是标题栏，中间聊天列表与右侧可折叠详情轨，底下输入栏一带。
 func (a *Page) View(c *ui.Context) {
+	if a.pendingCopy != "" {
+		c.Services().WriteClipboard(a.pendingCopy)
+		a.pendingCopy = ""
+	}
+	if len(a.pendingOpenURLs) > 0 {
+		for _, raw := range a.pendingOpenURLs {
+			if ui.SafeToOpen(raw) {
+				c.OpenURL(raw)
+			}
+		}
+		a.pendingOpenURLs = nil
+	}
+	if len(a.toasts) > 0 {
+		for _, t := range a.toasts {
+			c.AddToast(t)
+		}
+		a.toasts = nil
+	}
 	if a.toast != "" {
 		c.Toast(a.toast)
 		a.toast = ""

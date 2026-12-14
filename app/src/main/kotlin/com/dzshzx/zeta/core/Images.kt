@@ -40,8 +40,11 @@ object Images {
         return Decoded(bitmap, width, height)
     }
 
+    fun isSvg(bytes: ByteArray): Boolean = SvgDecoder.isSvg(bytes)
+
     fun decodeWithin(bytes: ByteArray, edge: Int): Decoded =
-        decodeWithin(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), edge)
+        if (SvgDecoder.isSvg(bytes)) SvgDecoder.decodeWithin(bytes, edge)
+        else decodeWithin(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), edge)
 
     /** 已经在内存里的位图等比缩到最长边不超过 [edge]；本来就不大的原样返回。 */
     fun scaleWithin(bitmap: Bitmap, edge: Int): Bitmap {

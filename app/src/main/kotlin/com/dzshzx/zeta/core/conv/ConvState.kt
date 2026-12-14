@@ -212,8 +212,11 @@ data class ArtifactInfo(
 /** 产物的种类（核心定的字面量）。 */
 object ArtifactKind {
     const val IMAGE = "image"
+    const val SVG = "svg"
     const val MARKDOWN = "markdown"
     const val TEXT = "text"
+    const val HTML = "html"
+    const val PDF = "pdf"
     const val BINARY = "binary"
 }
 

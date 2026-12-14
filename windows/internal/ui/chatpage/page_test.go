@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -222,7 +224,10 @@ func (w *testWindow) Notify(n Note) {
 	w.notes = append(w.notes, n.Title+"："+n.Body)
 	w.opens = append(w.opens, n.Open)
 }
-func (w *testWindow) Withdraw(id string)      { w.withdrawn = append(w.withdrawn, id) }
+func (w *testWindow) Withdraw(id string) { w.withdrawn = append(w.withdrawn, id) }
+func (w *testWindow) NewWebView(mygo.WebViewOptions) (*mygo.WebView, error) {
+	return nil, errors.ErrUnsupported
+}
 func (w *testWindow) ButtonsOverDark(on bool) { w.buttons = append(w.buttons, on) }
 
 func (f *fixture) showsPrefix(text string) bool { return uitest.ShowsPrefix(f.tt, text) }

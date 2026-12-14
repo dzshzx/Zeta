@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -9,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo"
 )
 
 // chatFixture 是一台假设备「box」上的窗口：侧栏列着一个会话，对话连接是 hubtest 的假 serve（hubfix.ServeChats），
@@ -91,7 +93,10 @@ func (w *testWindow) Notify(n Note) {
 	w.notes = append(w.notes, n.Title+"："+n.Body)
 	w.opens = append(w.opens, n.Open)
 }
-func (w *testWindow) Withdraw(id string)      { w.withdrawn = append(w.withdrawn, id) }
+func (w *testWindow) Withdraw(id string) { w.withdrawn = append(w.withdrawn, id) }
+func (w *testWindow) NewWebView(mygo.WebViewOptions) (*mygo.WebView, error) {
+	return nil, errors.ErrUnsupported
+}
 func (w *testWindow) ButtonsOverDark(on bool) { w.buttons = append(w.buttons, on) }
 func (w *testWindow) SetTheme(*bool)          {}
 

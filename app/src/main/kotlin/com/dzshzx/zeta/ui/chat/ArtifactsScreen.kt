@@ -61,15 +61,20 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.ImageRef
+import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.SessionImage
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.formatBytes
+import com.dzshzx.zeta.core.hub.HubFileOps
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.SlideInPage
@@ -89,6 +94,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.ScrollableBlurPositionKey
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -96,12 +102,12 @@ import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
-import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.components.miuix.scrollableBlurBlocked
 import com.dzshzx.zeta.ui.components.miuix.scrollableBlurPositionKey
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
+import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import java.time.Instant
@@ -135,37 +141,117 @@ internal fun ArtifactsPage(
     onBack: () -> Unit,
     imageOf: (ArtifactInfo) -> ImageRef? = { it.image },
 ) {
+    val backend = LocalBackend.current
+    val filePreview = rememberFilePreviewHost(backend)
     val groups = remember(artifacts, imageOf) { groupArtifacts(artifacts, imageOf) }
     var viewingImage by remember { mutableStateOf<Int?>(null) }
     var openDocument by remember { mutableStateOf<ArtifactInfo?>(null) }
 
-    MiuixPage(title = Strings.chatArtifactsTitle(), onBack = onBack) {
-        if (artifacts.isEmpty()) {
-            item(key = "empty") {
-                PageMessage(
-                    Modifier.fillParentMaxHeight(0.8f),
-                    message = Strings.chatArtifactsEmpty(),
+    CompositionLocalProvider(
+        LocalFilePreviewHost provides filePreview,
+        LocalOpenFileLink provides filePreview::openFileLink,
+    ) {
+        MiuixPage(
+            title = Strings.chatArtifactsTitle(),
+            onBack = onBack,
+            dialogs = {
+                if (openDocument == null && !filePreview.hasOverlayOpen) {
+                    FilePreviewDialogs(filePreview)
+                }
+            },
+        ) {
+            if (artifacts.isEmpty()) {
+                item(key = "empty") {
+                    PageMessage(
+                        Modifier.fillParentMaxHeight(0.8f),
+                        message = Strings.chatArtifactsEmpty(),
+                    )
+                }
+            }
+            if (groups.images.isNotEmpty()) {
+                item(key = "images") {
+                    ArtifactImageRow(groups.images, onOpen = { viewingImage = it })
+                }
+            }
+            items(groups.documents, key = { doc -> "doc:${doc.name}" }) { doc ->
+                ArtifactDocumentCard(
+                    doc,
+                    onOpen = {
+                        when (doc.kind) {
+                            ArtifactKind.HTML -> {
+                                if (doc.size <= MAX_PREVIEW_FILE_BYTES) {
+                                    filePreview.openHtml(
+                                        HtmlPreviewTarget(
+                                            title = doc.preview.ifBlank { doc.name },
+                                            backend = backend,
+                                            path = doc.path,
+                                            size = doc.size,
+                                            fallbackReadText = { read(doc.name)?.content },
+                                        ),
+                                    )
+                                } else {
+                                    filePreview.promptDownload(
+                                        backend = backend,
+                                        path = doc.path,
+                                        name = doc.name,
+                                        size = doc.size,
+                                        mime = "text/html",
+                                        tooLargeForPreview = true,
+                                    )
+                                }
+                            }
+                            ArtifactKind.PDF -> {
+                                if (doc.size <= MAX_PREVIEW_FILE_BYTES) {
+                                    filePreview.openPdf(
+                                        PdfPreviewTarget(
+                                            title = doc.name,
+                                            backend = backend,
+                                            path = doc.path,
+                                            size = doc.size,
+                                        ),
+                                    )
+                                } else {
+                                    filePreview.promptDownload(
+                                        backend = backend,
+                                        path = doc.path,
+                                        name = doc.name,
+                                        size = doc.size,
+                                        mime = "application/pdf",
+                                        tooLargeForPreview = true,
+                                    )
+                                }
+                            }
+                            else -> openDocument = doc
+                        }
+                    },
                 )
             }
-        }
-        if (groups.images.isNotEmpty()) {
-            item(key = "images") {
-                ArtifactImageRow(groups.images, onOpen = { viewingImage = it })
+            if (groups.others.isNotEmpty()) {
+                item(key = "others") {
+                    ArtifactOtherFiles(
+                        groups.others,
+                        onDownload = { file ->
+                            filePreview.promptDownload(
+                                backend = backend,
+                                path = file.path,
+                                name = file.name,
+                                size = file.size,
+                                mime = FileExport.normalizeMimeType(null, file.name),
+                                tooLargeForPreview = false,
+                            )
+                        },
+                    )
+                }
             }
         }
-        items(groups.documents, key = { doc -> "doc:${doc.name}" }) { doc ->
-            ArtifactDocumentCard(doc, onOpen = { openDocument = doc })
-        }
-        if (groups.others.isNotEmpty()) {
-            item(key = "others") { ArtifactOtherFiles(groups.others) }
-        }
-    }
 
-    viewingImage?.let { start ->
-        ImageViewer(groups.images.map { it.ref }, start) { viewingImage = null }
-    }
-    SlideInPage(openDocument, onBack = { openDocument = null }) { doc ->
-        ArtifactDocumentPage(doc, read, onBack = { openDocument = null })
+        viewingImage?.let { start ->
+            ImageViewer(groups.images.map { it.ref }, start) { viewingImage = null }
+        }
+        SlideInPage(openDocument, onBack = { openDocument = null }) { doc ->
+            ArtifactDocumentPage(doc, read, onBack = { openDocument = null })
+        }
+        FilePreviewOverlays(filePreview)
     }
 }
 
@@ -380,11 +466,20 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
                     onOpen = onOpen,
                 )
             }
+            val kindBadge =
+                when (item.kind) {
+                    ArtifactKind.HTML -> Strings.filePreviewHtmlBadge()
+                    ArtifactKind.PDF -> Strings.filePreviewPdfBadge()
+                    else -> null
+                }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (kindBadge != null) {
+                    TextTag(kindBadge)
+                }
                 Text(
                     text = item.name,
                     style = styles.footnote1,
@@ -425,17 +520,26 @@ private fun ArtifactPreview(
                     .onSizeChanged { overflows = it.height > limit }
                     .padding(start = 18.dp, end = 18.dp, top = 16.dp),
             ) {
-                if (item.kind == ArtifactKind.MARKDOWN) {
-                    StaticMarkdown(
-                        content = item.preview,
-                        tone = MarkdownTone.Answer,
-                    )
-                } else {
-                    Text(
-                        text = item.preview,
-                        style = MiuixTheme.textStyles.footnote1.mono(),
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
+                when (item.kind) {
+                    ArtifactKind.MARKDOWN ->
+                        StaticMarkdown(
+                            content = item.preview,
+                            tone = MarkdownTone.Answer,
+                        )
+                    ArtifactKind.HTML ->
+                        Text(
+                            text = item.preview,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    else ->
+                        Text(
+                            text = item.preview,
+                            style = MiuixTheme.textStyles.footnote1.mono(),
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
                 }
             }
         }
@@ -462,7 +566,10 @@ private fun ArtifactPreview(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ArtifactOtherFiles(files: List<ArtifactInfo>) {
+private fun ArtifactOtherFiles(
+    files: List<ArtifactInfo>,
+    onDownload: (ArtifactInfo) -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
     Column(
@@ -479,25 +586,19 @@ private fun ArtifactOtherFiles(files: List<ArtifactInfo>) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            files.forEach { file -> ArtifactOtherChip(file) }
+            files.forEach { file -> ArtifactOtherChip(file, onDownload = { onDownload(file) }) }
         }
     }
 }
 
 @Composable
-private fun ArtifactOtherChip(file: ArtifactInfo) {
-    val context = LocalContext.current
+private fun ArtifactOtherChip(file: ArtifactInfo, onDownload: () -> Unit) {
     val hasPath = file.path.isNotBlank()
-    val (copied, markCopied) = rememberCopiedFeedback(file.path)
     CopyPathMenu(path = file.path) {
         ArtifactOtherChipRow(
             file = file,
             hasPath = hasPath,
-            copied = copied,
-            onCopy = {
-                copyText(context, "path", file.path)
-                markCopied()
-            },
+            onDownload = onDownload,
         )
     }
 }
@@ -506,55 +607,96 @@ private fun ArtifactOtherChip(file: ArtifactInfo) {
 private fun ArtifactOtherChipRow(
     file: ArtifactInfo,
     hasPath: Boolean,
-    copied: Boolean,
-    onCopy: () -> Unit,
+    onDownload: () -> Unit,
 ) {
+    val colors = MiuixTheme.colorScheme
     LabelPill(
         text = file.name,
         overflow = TextOverflow.MiddleEllipsis,
-        onClick = if (hasPath) onCopy else null,
-        onClickLabel = Strings.chatCopyFilePath(),
+        onClick = if (hasPath) onDownload else null,
+        onClickLabel = Strings.fileDownloadAction(),
         trailing = {
             Text(
                 text = formatBytes(file.size),
                 style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = colors.onSurfaceVariantSummary,
                 maxLines = 1,
             )
-            if (hasPath) CopyStatusIcon(copied)
+            if (hasPath) {
+                Icon(
+                    imageVector = MiuixSymbolIcons.Download,
+                    contentDescription = Strings.fileDownloadAction(),
+                    modifier = Modifier.size(13.dp),
+                    tint = colors.onSurfaceVariantSummary,
+                )
+            }
         },
     )
 }
 
-@Composable
-private fun CopyStatusIcon(copied: Boolean) {
-    val colors = MiuixTheme.colorScheme
-    Icon(
-        imageVector = if (copied) MiuixSymbolIcons.Ok else MiuixSymbolIcons.Copy,
-        contentDescription =
-            if (copied) Strings.chatFilePathCopied() else Strings.chatCopyFilePath(),
-        modifier = Modifier.size(13.dp),
-        tint = if (copied) colors.primary else colors.onSurfaceVariantSummary,
-    )
-}
+@Immutable
+internal data class RemoteDocumentTarget(
+    val title: String,
+    val backend: String,
+    val path: String,
+    val size: Long = 0L,
+    val kind: String = ArtifactKind.TEXT,
+    val mime: String = "",
+)
 
 private sealed interface DocumentState {
     data object Loading : DocumentState
 
-    data object Failed : DocumentState
+    data class Failed(val message: String) : DocumentState
 
     /** [lines] 是纯文字时按块切好的正文；Markdown 用 [content] 整篇交给渲染器。 */
-    class Ready(val content: ArtifactContent, val lines: List<String>) : DocumentState
+    class Ready(
+        val content: ArtifactContent,
+        val lines: List<String>,
+        val fromRemoteFile: Boolean = false,
+    ) : DocumentState
 }
 
-private const val TEXT_CHUNK_LINES = 40
+internal const val TEXT_CHUNK_LINES = 40
 
 private fun loadDocument(read: (String) -> ArtifactContent?, name: String): DocumentState {
-    val content = runCatching { read(name) }.getOrNull() ?: return DocumentState.Failed
+    val content =
+        runCatching { read(name) }.getOrNull()
+            ?: return DocumentState.Failed(Strings.chatArtifactLoadFailed())
     val lines =
         if (content.kind == ArtifactKind.MARKDOWN) emptyList()
         else content.content.lines().chunked(TEXT_CHUNK_LINES) { it.joinToString("\n") }
-    return DocumentState.Ready(content, lines)
+    return DocumentState.Ready(content, lines, fromRemoteFile = false)
+}
+
+private fun loadRemoteDocument(
+    hub: com.dzshzx.zeta.core.hub.HubBridge?,
+    target: RemoteDocumentTarget,
+): DocumentState {
+    val files =
+        hub?.files
+            ?: return DocumentState.Failed(Strings.filePreviewLoadFailed(Strings.sshNoResponse()))
+    val remote =
+        files.read(target.backend, target.path, HubFileOps.DEFAULT_TEXT_READ_BYTES).getOrElse { err
+            ->
+            val reason = err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
+            return DocumentState.Failed(Strings.filePreviewLoadFailed(reason))
+        }
+    val resolvedKind =
+        if (target.kind == ArtifactKind.MARKDOWN) ArtifactKind.MARKDOWN else ArtifactKind.TEXT
+    val content =
+        ArtifactContent(
+            name = target.title,
+            path = target.path,
+            content = remote.text,
+            truncated = remote.truncated,
+            size = if (remote.size > 0L) remote.size else target.size,
+            kind = resolvedKind,
+        )
+    val lines =
+        if (resolvedKind == ArtifactKind.MARKDOWN) emptyList()
+        else content.content.lines().chunked(TEXT_CHUNK_LINES) { it.joinToString("\n") }
+    return DocumentState.Ready(content, lines, fromRemoteFile = true)
 }
 
 @Composable
@@ -569,8 +711,64 @@ internal fun ArtifactDocumentPage(
             value = DocumentState.Loading
             value = withContext(Dispatchers.IO) { loadDocument(read, item.name) }
         }
+    val docPath = item.path.ifEmpty { (state as? DocumentState.Ready)?.content?.path.orEmpty() }
+    val defaultMime =
+        if (item.kind == ArtifactKind.MARKDOWN) "text/markdown"
+        else FileExport.normalizeMimeType(null, item.name)
+    ArtifactDocumentPageContent(
+        title = item.name,
+        docPath = docPath,
+        defaultMime = defaultMime,
+        state = state,
+        onRetry = { retryKey += 1 },
+        onBack = onBack,
+    )
+}
+
+@Composable
+internal fun ArtifactDocumentPage(
+    target: RemoteDocumentTarget,
+    onBack: () -> Unit,
+) {
+    val hub = LocalHubBridge.current
+    var retryKey by remember(target.backend, target.path) { mutableIntStateOf(0) }
+    val state by
+        produceState<DocumentState>(
+            DocumentState.Loading,
+            target.backend,
+            target.path,
+            hub,
+            retryKey,
+        ) {
+            value = DocumentState.Loading
+            value = withContext(Dispatchers.IO) { loadRemoteDocument(hub, target) }
+        }
+    val defaultMime =
+        target.mime.ifBlank {
+            if (target.kind == ArtifactKind.MARKDOWN) "text/markdown" else "text/plain"
+        }
+    ArtifactDocumentPageContent(
+        title = target.title.ifBlank { Strings.filePreviewFallbackTitle() },
+        docPath = target.path,
+        defaultMime = defaultMime,
+        state = state,
+        onRetry = { retryKey += 1 },
+        onBack = onBack,
+    )
+}
+
+@Composable
+private fun ArtifactDocumentPageContent(
+    title: String,
+    docPath: String,
+    defaultMime: String,
+    state: DocumentState,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val exporter = rememberOptionalFileExporter()
+    val filePreview = LocalFilePreviewHost.current
     val ready = state as? DocumentState.Ready
-    val docPath = item.path.ifEmpty { ready?.content?.path.orEmpty() }
     val wrapLines = LocalWrapLines.current
     val setWrapLines = LocalSetWrapLines.current
     val listState = rememberLazyListState()
@@ -588,7 +786,7 @@ internal fun ArtifactDocumentPage(
             }
         }
     MiuixPageScaffold(
-        title = item.name,
+        title = title,
         onBack = onBack,
         isContentScrolled = scrolled,
         blurBlocked = {
@@ -613,37 +811,69 @@ internal fun ArtifactDocumentPage(
             )
         },
         actions = {
+            val exportName = FileExport.safeDownloadName(docPath.ifBlank { title }, "document.txt")
+            val exportMime = FileExport.normalizeMimeType(defaultMime, exportName)
             ArtifactDocumentTopBarMenu(
                 content = ready?.content?.content,
                 docPath = docPath,
                 wrapLines = wrapLines,
                 onToggleWrap = { setWrapLines(!wrapLines) },
+                onSaveLocal =
+                    exporter?.let { exp ->
+                        { text -> exp.saveText(text, exportName, exportMime) }
+                    },
+                onOpenOther =
+                    exporter?.let { exp ->
+                        { text ->
+                            exp.openTextWithOtherApp(
+                                "$docPath:$title",
+                                text,
+                                exportName,
+                                exportMime,
+                            )
+                        }
+                    },
+                onShare =
+                    exporter?.let { exp ->
+                        { text ->
+                            exp.shareTextAsFile(
+                                "$docPath:$title",
+                                text,
+                                exportName,
+                                exportMime,
+                                title,
+                            )
+                        }
+                    },
             )
         },
     ) { scope ->
-        when (val current = state) {
+        when (state) {
             DocumentState.Loading ->
                 LoadingPlaceholder(Modifier.padding(scope.contentPadding), fill = true)
-            DocumentState.Failed ->
+            is DocumentState.Failed ->
                 PageMessage(
-                    message = Strings.chatArtifactLoadFailed(),
+                    message = state.message,
                     modifier = Modifier.padding(scope.contentPadding),
                 ) {
                     ButtonBar(
                         ButtonBarAction(Strings.commonRetry(), role = ButtonRole.Primary) {
-                            retryKey += 1
+                            onRetry()
                         },
                     )
                 }
             is DocumentState.Ready ->
                 ArtifactDocumentBody(
-                    state = current,
+                    state = state,
                     scope = scope,
                     wrapLines = wrapLines,
                     listState = listState,
                     verticalScrollState = verticalScrollState,
                     horizontalScrollState = horizontalScrollState,
                 )
+        }
+        if (filePreview != null && filePreview.pendingDownload != null) {
+            FilePreviewDialogs(filePreview)
         }
     }
 }
@@ -665,8 +895,9 @@ private fun ArtifactDocumentBody(
 ) {
     val padding = documentPadding(scope.contentPadding)
     val truncated =
-        if (state.content.truncated) Strings.chatArtifactTruncated(formatBytes(state.content.size))
-        else null
+        if (!state.content.truncated) null
+        else if (state.fromRemoteFile) Strings.fileReadTruncated(formatBytes(state.content.size))
+        else Strings.chatArtifactTruncated(formatBytes(state.content.size))
     if (state.content.kind == ArtifactKind.MARKDOWN) {
         val body =
             remember(state.content.content, truncated) {
@@ -695,7 +926,7 @@ private fun ArtifactDocumentBody(
 }
 
 @Composable
-private fun ArtifactPlainTextBody(
+internal fun ArtifactPlainTextBody(
     lines: List<String>,
     truncated: String?,
     scope: MiuixPageContentScope,
@@ -777,6 +1008,9 @@ private fun ArtifactDocumentTopBarMenu(
     docPath: String,
     wrapLines: Boolean,
     onToggleWrap: () -> Unit,
+    onSaveLocal: ((String) -> Unit)? = null,
+    onOpenOther: ((String) -> Unit)? = null,
+    onShare: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val items = buildList {
@@ -807,13 +1041,40 @@ private fun ArtifactDocumentTopBarMenu(
                     onClick = onToggleWrap,
                 ),
             )
+            if (onSaveLocal != null) {
+                add(
+                    MenuItem(
+                        text = Strings.fileSaveToDevice(),
+                        icon = MiuixSymbolIcons.Download,
+                        onClick = { onSaveLocal(content) },
+                    ),
+                )
+            }
+            if (onOpenOther != null) {
+                add(
+                    MenuItem(
+                        text = Strings.fileOpenWithOtherApp(),
+                        icon = MiuixSymbolIcons.File,
+                        onClick = { onOpenOther(content) },
+                    ),
+                )
+            }
+            if (onShare != null) {
+                add(
+                    MenuItem(
+                        text = Strings.chatShare(),
+                        icon = MiuixSymbolIcons.Share,
+                        onClick = { onShare(content) },
+                    ),
+                )
+            }
         }
     }
     if (items.isNotEmpty()) TopBarMoreMenu(listOf(MenuEntry(items = items)))
 }
 
 @Composable
-private fun documentPadding(page: PaddingValues): PaddingValues {
+internal fun documentPadding(page: PaddingValues): PaddingValues {
     val direction = LocalLayoutDirection.current
     return PaddingValues(
         start = page.calculateStartPadding(direction) + 16.dp,

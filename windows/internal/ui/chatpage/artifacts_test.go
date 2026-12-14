@@ -3,12 +3,17 @@ package chatpage
 import (
 	"encoding/json"
 	"image/color"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 const artifactsStateJSON = `"process":true,"artifacts":[
@@ -78,12 +83,42 @@ func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 	if got := f.tt.Clipboard(); got != "/brain/s1/implementation_plan.md" {
 		t.Fatalf("文档详情页复制路径 = %q", got)
 	}
+	var mu sync.Mutex
+	var savedPath string
+	var savedData []byte
+	testSystem(f.app).Save = func(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		savedPath = filepath.Join(t.TempDir(), name)
+		savedData = slices.Clone(data)
+		return savedPath, nil
+	}
+	f.click(t, locales.PreviewSaveToLocal())
+	waitFor(t, f, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return savedPath != ""
+	})
+	mu.Lock()
+	gotSavedPath, gotSavedData := savedPath, savedData
+	mu.Unlock()
+	if filepath.Base(gotSavedPath) != "implementation_plan.md" || string(gotSavedData) != artifactPlan {
+		t.Fatalf("产物文档保存到本地 = %q (%q)", gotSavedPath, string(gotSavedData))
+	}
 	f.click(t, "返回")
 
+	// 右键「其他文件」标签保留复制路径；左键点击改为弹出确认下载到本地弹窗。
 	f.tt.SetClipboard("")
-	f.click(t, "trace.perfetto")
+	f.menu(t, "trace.perfetto", "复制路径")
 	if got := f.tt.Clipboard(); got != "/brain/s1/trace.perfetto" {
-		t.Fatalf("不可预览产物点击复制路径 = %q", got)
+		t.Fatalf("不可预览产物右键复制路径 = %q", got)
+	}
+	f.click(t, "trace.perfetto")
+	f.see(t, locales.PreviewDownloadTitle(), "/brain/s1/trace.perfetto", "2.31 MB", locales.PreviewDownloadAction())
+	f.click(t, locales.CommonCancel())
+	f.tt.Frame()
+	if slices.Contains(f.tt.Texts(), locales.PreviewDownloadTitle()) {
+		t.Fatal("取消后下载确认弹窗未关闭")
 	}
 
 	f.click(t, "build.log")
@@ -222,4 +257,52 @@ func TestArtifactsImageRequestsMinAndMaxEdgeOnce(t *testing.T) {
 			t.Errorf("%s 取图参数 = %+v，期望只取一次 {min:600 max:1800}", ref, reqs)
 		}
 	}
+}
+
+func TestArtifactsPageHTMLPDFAndSVG(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	htmlBytes := []byte("<html><head><title>Coverage Summary</title></head><body><h1>OK</h1></body></html>")
+	pdfBytes := []byte("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF")
+	svgBytes := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120" viewBox="0 0 160 120"><rect width="160" height="120" fill="#16a34a"/></svg>`)
+	f.devices.DownloadFiles = map[string][]byte{
+		"/brain/s1/report.html": htmlBytes,
+		"/brain/s1/spec.pdf":    pdfBytes,
+	}
+	f.devices.Handle("sessions.image", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		return hubtest.JSON(map[string]any{"media_type": "image/svg+xml", "data": svgBytes})
+	})
+
+	const extraArtifacts = `"process":true,"artifacts":[
+		{"name":"diagram.svg","path":"/brain/s1/diagram.svg","kind":"svg","group":"image","size":160,"updatedAt":"2026-11-29T05:10:45Z",
+			"image":{"kind":"session","file":"/brain/s1/transcript.jsonl","ref":"agy-artifact:diagram.svg"}},
+		{"name":"report.html","path":"/brain/s1/report.html","kind":"html","group":"document","summary":"Line and branch report","size":2048,"updatedAt":"2026-11-29T05:11:00Z",
+			"preview":"Coverage Summary"},
+		{"name":"spec.pdf","path":"/brain/s1/spec.pdf","kind":"pdf","group":"document","size":4096,"updatedAt":"2026-11-29T05:12:00Z"}
+	]`
+	f.push(extraArtifacts)
+	f.click(t, "对话操作")
+	f.clickMenuItem(t, "产物（3）")
+	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "diagram.svg") })
+
+	// HTML 与 PDF 卡片应展示对应格式标签、提取标题与大小提示。
+	f.see(t, "HTML", "Coverage Summary", "Line and branch report", "PDF", "spec.pdf", "4.1 KB")
+
+	// 点 HTML 卡片进入 HTML 预览子页。
+	f.click(t, "report.html")
+	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), locales.PreviewModeSource()) })
+	f.see(t, "report.html", locales.PreviewModeRender(), locales.PreviewModeSource())
+	f.click(t, "返回")
+
+	// 点 PDF 卡片进入 PDF 预览子页（展示文件名与大小）。
+	f.click(t, "spec.pdf")
+	waitFor(t, f, func() bool {
+		return slices.Contains(f.tt.Texts(), "4.1 KB") && slices.Contains(f.tt.Texts(), locales.PreviewSaveToLocal())
+	})
+	f.click(t, "返回")
+
+	// 点 SVG 产物缩略图进入看大图（Viewer）。
+	f.click(t, "diagram.svg")
+	waitFor(t, f, func() bool { return f.app.viewer != nil })
+	f.tt.Key(0, ui.KeyEscape)
 }

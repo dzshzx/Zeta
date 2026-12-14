@@ -52,6 +52,7 @@ import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
+import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.tasks.ElapsedRow
 import com.dzshzx.zeta.ui.tasks.StopTaskRow
@@ -114,12 +115,15 @@ fun SubagentScreen(
             }
         }
     val liveBlurVersion = remember(conversation) { { conversation.subagentLiveVersion() } }
+    val filePreview = rememberFilePreviewHost(conversation.backend)
     CompositionLocalProvider(
         LocalBackend provides conversation.backend,
         LocalImageContext provides
             remember(conversation, toolUseId) { ImageLoadContext(conversation, toolUseId) },
         LocalToolDetailContext provides
             remember(conversation, toolUseId) { ToolDetailContext(conversation, toolUseId) },
+        LocalOpenFileLink provides filePreview::openFileLink,
+        LocalFilePreviewHost provides filePreview,
         LocalOpenConversationLink provides
             remember(conversation, conversations, context, onBack) {
                 { targetId ->
@@ -161,6 +165,7 @@ fun SubagentScreen(
     SlideInPage(nested, onBack = { nested = null }) {
         SubagentScreen(conversationKey, it, onBack = { nested = null }, onOpenConversation)
     }
+    FilePreviewOverlays(filePreview)
 }
 
 /** 子代理在后台任务清单里的那一项：[canStop] 是对话的进程还在（停得了），[onStop] 停掉它。 */
@@ -204,6 +209,10 @@ fun SubagentPage(
             },
             dialogs = {
                 SubagentStopDialog(task, confirmStop) { confirmStop = false }
+                val previewHost = LocalFilePreviewHost.current
+                if (previewHost != null && !previewHost.hasOverlayOpen) {
+                    FilePreviewDialogs(previewHost)
+                }
             },
         ) {
             item(key = "info") {

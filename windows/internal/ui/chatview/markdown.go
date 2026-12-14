@@ -77,6 +77,8 @@ type Document struct {
 	// WrapLines / SetWrapLines：全局控制文档内代码块是否自动折行；未提供时回退到 wrapFallback（默认 true）。
 	WrapLines    func() bool
 	SetWrapLines func(bool)
+	// OnOpenFile：文档里的 file:// 链接点了调它；未提供时退回复制文件路径。
+	OnOpenFile func(path string)
 
 	opts         markdown.Options
 	theme        markdown.Theme
@@ -86,6 +88,11 @@ type Document struct {
 
 // DocumentLinkHandler 返回文档内 Markdown 链接回调：# 锚点跳到文内对应位置，其余走 OpenMarkdownLink。
 func DocumentLinkHandler(opts *markdown.Options, ctx **ui.Context) func(string) {
+	return DocumentLinkHandlerWith(opts, ctx, nil)
+}
+
+// DocumentLinkHandlerWith 返回文档内 Markdown 链接回调：# 锚点跳到文内对应位置，其余走 OpenMarkdownLinkWith。
+func DocumentLinkHandlerWith(opts *markdown.Options, ctx **ui.Context, onOpenFile func() func(string)) func(string) {
 	return func(raw string) {
 		if ctx == nil || *ctx == nil {
 			return
@@ -96,7 +103,11 @@ func DocumentLinkHandler(opts *markdown.Options, ctx **ui.Context) func(string) 
 			(*ctx).Invalidate()
 			return
 		}
-		OpenMarkdownLink(*ctx, raw, nil)
+		var openFile func(string)
+		if onOpenFile != nil {
+			openFile = onOpenFile()
+		}
+		OpenMarkdownLinkWith(*ctx, raw, openFile, nil)
 	}
 }
 
@@ -105,7 +116,7 @@ func NewDocument() *Document {
 	d := &Document{wrapFallback: true}
 	d.opts.Theme = &d.theme
 	d.opts.CodeBlock = CodeBlockHandler(&d.opts, d.wrapLines, d.setWrapLines)
-	d.opts.OnLink = DocumentLinkHandler(&d.opts, &d.ctx)
+	d.opts.OnLink = DocumentLinkHandlerWith(&d.opts, &d.ctx, func() func(string) { return d.OnOpenFile })
 	d.opts.LinkMenu = MarkdownLinkMenu(&d.ctx)
 	setMath(&d.opts, &d.theme, answerMathScale)
 	return d

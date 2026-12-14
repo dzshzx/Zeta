@@ -1,18 +1,21 @@
 package sessionproto
 
-// 产物的种类（ArtifactInfo.Kind、ArtifactContent.Kind），界面按它决定怎么预览；不认识的种类按 ArtifactBinary 处理。
+// 产物的种类（ArtifactInfo.Kind、ArtifactContent.Kind、FileStat.Kind），界面按它决定怎么预览；不认识的种类按 ArtifactBinary 处理。
 const (
-	ArtifactImage    = "image"    // 图片：按 ArtifactInfo.Image 经 sessions.image 取
+	ArtifactImage    = "image"    // 光栅图片：按 ArtifactInfo.Image 经 sessions.image 取
+	ArtifactSVG      = "svg"      // SVG 矢量图
 	ArtifactMarkdown = "markdown" // Markdown 文字
-	ArtifactText     = "text"     // 别的文字
-	ArtifactBinary   = "binary"   // 认不出的二进制，不能预览
+	ArtifactText     = "text"     // 别的纯文本
+	ArtifactHTML     = "html"     // HTML 网页文档
+	ArtifactPDF      = "pdf"      // PDF 文档
+	ArtifactBinary   = "binary"   // 认不出的二进制或其他需下载打开的格式
 )
 
 // 产物的分组（ArtifactInfo.Group），界面按它把产物分成几块画，组内保持清单的顺序；不认识的分组按 ArtifactGroupOther 处理。
 const (
-	ArtifactGroupImage    = "image"    // 带着取图位置（Image）的图片
-	ArtifactGroupDocument = "document" // 能读成文字的：Markdown 和别的文字
-	ArtifactGroupOther    = "other"    // 其余：认不出的文件
+	ArtifactGroupImage    = "image"    // 带着取图位置（Image）的图片（含 SVG）
+	ArtifactGroupDocument = "document" // 可直接阅读或预览的文档：Markdown、纯文本、HTML、PDF
+	ArtifactGroupOther    = "other"    // 其余：点击确认下载到本地的文件
 )
 
 // ArtifactInfo 是会话的一份产物摘要（conv.artifacts、conv.state.artifacts）。

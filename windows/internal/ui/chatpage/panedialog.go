@@ -19,6 +19,7 @@ const (
 	paneDialogLaunch
 	paneDialogMCP
 	paneDialogCwd
+	paneDialogDownload
 )
 
 // paneDialog 统一管理聊天窗格上互斥的模态对话框状态（结束对话确认、消息操作确认、启动项、MCP 面板、工作目录选择），
@@ -30,6 +31,7 @@ type paneDialog struct {
 	launch     *launchState
 	mcp        *mcpPanel
 	cwd        dirpicker.Dialog
+	download   *downloadConfirm
 }
 
 func (d *paneDialog) active() paneDialogKind {
@@ -48,6 +50,7 @@ func (d *paneDialog) close() {
 	d.confirm = nil
 	d.launch = nil
 	d.mcp = nil
+	d.download = nil
 }
 
 func (d *paneDialog) openEndChat(cf *hub.ActionConfirm) {
@@ -81,6 +84,19 @@ func (d *paneDialog) openCwd(opt dirpicker.Options) {
 	d.close()
 	d.kind = paneDialogCwd
 	d.cwd.Open(opt)
+}
+
+func (d *paneDialog) openDownload(dc *downloadConfirm) {
+	d.close()
+	d.kind = paneDialogDownload
+	d.download = dc
+}
+
+func (d *paneDialog) downloadState() *downloadConfirm {
+	if d.kind != paneDialogDownload {
+		return nil
+	}
+	return d.download
 }
 
 func (d *paneDialog) confirmState() *confirm {
@@ -120,6 +136,8 @@ func (a *Page) paneDialogs(c *ui.Context, p *chatPane) {
 		a.mcpDialog(c, p)
 	case paneDialogCwd:
 		a.cwdDialog(c, p)
+	case paneDialogDownload:
+		a.downloadDialog(c, p)
 	}
 }
 

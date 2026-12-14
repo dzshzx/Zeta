@@ -3,6 +3,8 @@ package coreapi
 import (
 	"context"
 	"encoding/json"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // 设置里的存储页（storage.*）、文件浏览（files.*）和按路径取图片（images.file），见 docs/core.md「存储与文件」。
@@ -138,6 +140,14 @@ func (cl *Client) ReadFile(ctx context.Context, path string, bytes int64) (FileP
 		p["bytes"] = bytes
 	}
 	return get[FilePreview](ctx, cl.c, "files.read", p)
+}
+
+// FileStat 是 files.stat 的结果，与 sessionproto 共用。
+type FileStat = sessionproto.FileStat
+
+// StatFile 查看主机上路径 path 的元信息与预览种类（files.stat）；path 支持 ~ 展开。
+func (cl *Client) StatFile(ctx context.Context, path string) (FileStat, error) {
+	return get[FileStat](ctx, cl.c, "files.stat", params{"path": path})
 }
 
 // FileImage 取主机上的一个图片文件（images.file）；path 以 ~ 开头的从家目录算。

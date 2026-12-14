@@ -13,6 +13,7 @@ type System struct {
 	mu               sync.Mutex
 	PickFiles        func(title string, images, folder bool) []string
 	Save             func(title, name string, filters []mygo.FileFilter, data []byte) (string, error)
+	PickSave         func(title, name string, filters []mygo.FileFilter) (string, error)
 	opened, revealed []string
 }
 
@@ -21,6 +22,13 @@ func (s *System) Pick(title string, images, folder bool) []string {
 		return nil
 	}
 	return s.PickFiles(title, images, folder)
+}
+
+func (s *System) SavePath(title, name string, filters []mygo.FileFilter) (string, error) {
+	if s.PickSave != nil {
+		return s.PickSave(title, name, filters)
+	}
+	return "", nil
 }
 
 func (s *System) SaveFile(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {

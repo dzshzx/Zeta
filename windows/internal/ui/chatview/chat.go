@@ -58,8 +58,12 @@ type Chat struct {
 	WaitingPrompt bool
 	// OpenLink：回答里的链接点了调它；没给时 http、https、mailto 的链接交给系统打开。
 	OpenLink func(url string)
+	// OnOpenFile：回答或文档里的 file:// 链接点了调它；没给时退回复制文件路径。
+	OnOpenFile func(path string)
 	// OpenImages：点了图时调它（同一组的图、点的是第几张），由调用方打开看大图（NewViewer）；没给时图点不开。
 	OpenImages func(list []items.Image, index int)
+	// NewSVGWebView：为包含复杂特性的 SVG 创建沙盒预览控件；没给时在看图器中提示并允许用默认应用打开。
+	NewSVGWebView func(data []byte) (ViewerWebView, error)
 	// Files 是图片的另存为、临时文件、用默认应用打开、在文件夹中显示（imagefile.go）。没给时图的右键菜单只能复制，
 	// 看大图的保存是灰的、图拖不出去。
 	Files ImageFiles
@@ -178,7 +182,7 @@ func New() *Chat {
 			}
 			return
 		}
-		OpenMarkdownLink(ch.linkCtx, raw, ch.OpenLink)
+		OpenMarkdownLinkWith(ch.linkCtx, raw, ch.OnOpenFile, ch.OpenLink)
 	}
 	ch.answer.OnLink = onLink
 	ch.thinking.OnLink = onLink

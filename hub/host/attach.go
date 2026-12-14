@@ -61,3 +61,12 @@ func (d *Devices) CheckPath(h sshlink.Host, path string) (hostlink.PathKind, err
 	}
 	return shell.CheckPath(path)
 }
+
+// Download 把设备 h 上的普通文件 path 流式读入 dst（见 hostlink.Shell.Download）。阻塞。
+func (d *Devices) Download(ctx context.Context, h sshlink.Host, path string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
+	shell, err := d.shell(h)
+	if err != nil {
+		return 0, err
+	}
+	return shell.Download(ctx, path, dst, limit, progress)
+}

@@ -2,10 +2,12 @@ package chatpage
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
@@ -24,12 +26,16 @@ import (
 type artifactDoc struct {
 	name     string
 	path     string
+	kind     string
+	backend  string
+	byFile   bool
 	content  *coreapi.ArtifactContent
 	chunks   []string
 	failed   error
 	round    uint64
 	md       *chatview.Document
 	copiedAt time.Time
+	saving   bool
 }
 
 func (p *chatPane) openArtifacts() {
@@ -37,19 +43,45 @@ func (p *chatPane) openArtifacts() {
 }
 
 func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
-	if p.src == nil || p.src.Conv == nil {
+	if p == nil || p.src == nil {
 		return
 	}
-	md := chatview.NewDocument()
-	md.WrapLines = a.wrapLines
-	md.SetWrapLines = a.setWrapLines
-	d := &artifactDoc{name: art.Name, path: art.Path, md: md}
+	switch art.Kind {
+	case coreapi.ArtifactHTML:
+		if art.Size > hub.MaxPreviewFileBytes && art.Path != "" {
+			a.openDownloadConfirm(p, art.Name, art.Path, art.Size, true)
+			return
+		}
+		if art.Path != "" && a.hub != nil {
+			a.openWebPreview(p, previewKindHTML, art.Name, art.Path, art.Size)
+			return
+		}
+	case coreapi.ArtifactPDF:
+		if art.Size > hub.MaxPreviewFileBytes && art.Path != "" {
+			a.openDownloadConfirm(p, art.Name, art.Path, art.Size, true)
+			return
+		}
+		if art.Path != "" && a.hub != nil {
+			a.openWebPreview(p, previewKindPDF, art.Name, art.Path, art.Size)
+			return
+		}
+	}
+	if p.src.Conv == nil {
+		return
+	}
+	d := &artifactDoc{
+		name:    art.Name,
+		path:    art.Path,
+		kind:    art.Kind,
+		backend: p.src.Backend,
+		md:      a.newDocRenderer(p),
+	}
 	p.pages.stack = append(p.pages.stack, subpage{doc: d})
 	a.loadArtifactDoc(p, d)
 }
 
 func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
-	if p.src == nil || p.src.Conv == nil {
+	if p == nil || d == nil {
 		return
 	}
 	d.round++
@@ -57,6 +89,60 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 	d.failed = nil
 	d.content = nil
 	d.chunks = nil
+
+	if d.byFile {
+		if a.hub == nil {
+			return
+		}
+		backend := d.backend
+		if backend == "" && p.src != nil {
+			backend = p.src.Backend
+			d.backend = backend
+		}
+		files := a.hub.FileClient(backend)
+		remotePath := d.path
+		kind := d.kind
+		a.run(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			got, err := files.ReadText(ctx, remotePath, 0)
+			cancel()
+			a.post(func() {
+				if d.round != round || !paneHasArtifactDoc(p, d) {
+					return
+				}
+				if err != nil {
+					d.failed = err
+					return
+				}
+				if got.Binary {
+					if popArtifactDoc(p, d) {
+						a.openDownloadConfirm(p, d.name, remotePath, got.Size, false)
+					}
+					return
+				}
+				docKind := kind
+				if docKind == "" {
+					docKind = coreapi.ArtifactText
+				}
+				c := coreapi.ArtifactContent{
+					Kind:      docKind,
+					Path:      remotePath,
+					Size:      got.Size,
+					Truncated: got.Truncated,
+					Content:   got.Text,
+				}
+				d.content = &c
+				if docKind != coreapi.ArtifactMarkdown {
+					d.chunks = textChunks(c.Content)
+				}
+			})
+		})
+		return
+	}
+
+	if p.src == nil || p.src.Conv == nil {
+		return
+	}
 	conv := p.src.Conv
 	name := d.name
 	a.run(func() {
@@ -64,7 +150,7 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 		got, err := conv.ReadArtifact(ctx, name)
 		cancel()
 		a.post(func() {
-			if d.round != round {
+			if d.round != round || !paneHasArtifactDoc(p, d) {
 				return
 			}
 			if err != nil {
@@ -80,6 +166,26 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 			}
 		})
 	})
+}
+
+func paneHasArtifactDoc(p *chatPane, d *artifactDoc) bool {
+	if p == nil || d == nil {
+		return false
+	}
+	return slices.ContainsFunc(p.pages.stack, func(s subpage) bool { return s.doc == d })
+}
+
+func popArtifactDoc(p *chatPane, d *artifactDoc) bool {
+	if p == nil || d == nil {
+		return false
+	}
+	for i := len(p.pages.stack) - 1; i >= 0; i-- {
+		if p.pages.stack[i].doc == d {
+			p.pages.stack = append(p.pages.stack[:i], p.pages.stack[i+1:]...)
+			return true
+		}
+	}
+	return false
 }
 
 const artifactChunkLines = 200
@@ -145,7 +251,7 @@ func (a *Page) artifactsPage(c *ui.Context, p *chatPane) {
 			a.artifactDocs(c, p, docs)
 		}
 		if len(others) > 0 {
-			artifactOthers(c, others)
+			a.artifactOthers(c, p, others)
 		}
 	})
 }
@@ -183,6 +289,7 @@ func (a *Page) artifactDocs(c *ui.Context, p *chatPane, docs []coreapi.ArtifactI
 		p.artifactPreview.WrapLines = a.wrapLines
 		p.artifactPreview.SetWrapLines = a.setWrapLines
 	}
+	p.artifactPreview.OnOpenFile = func(path string) { a.openFileLink(p, path) }
 	ui.Column(c).FillWidth().Padding(0, 16, 16, 16).Gap(12).Children(func() {
 		for i := 0; i < len(docs); i += 2 {
 			ui.Row(c.Key(docs[i].Name)).FillWidth().Gap(12).Children(func() {
@@ -207,9 +314,43 @@ func (a *Page) artifactDocCard(c *ui.Context, p *chatPane, art coreapi.ArtifactI
 		ui.Column(c).FillWidth().Height(artifactPreviewHeight).Padding(14, 18, 0, 18).Clip().
 			MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: k.Text, At: 0}, {Color: k.Text, At: 0.62}, {Color: ui.Transparent, At: 1}}}).
 			Children(func() {
-				if art.Kind == coreapi.ArtifactMarkdown {
+				switch art.Kind {
+				case coreapi.ArtifactMarkdown:
 					p.artifactPreview.View(c, art.Preview).FillWidth().Shrink(0)
-				} else {
+				case coreapi.ArtifactHTML:
+					ui.Column(c).FillWidth().Gap(8).Shrink(0).Children(func() {
+						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+							widget.Tag(c, "HTML", widget.StatusRunning)
+							title := strings.TrimSpace(art.Preview)
+							if title == "" {
+								title = art.Name
+							}
+							ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.WeightSectionTitle).TextColor(k.Text).
+								SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						})
+						hint := strings.TrimSpace(art.Summary)
+						if hint == "" {
+							hint = locales.PreviewHTMLHint()
+						}
+						ui.Text(c, hint).FontSize(widget.SizeBodyXS).LineHeight(1.45).TextColor(k.Secondary).MaxLines(4).Ellipsis("…")
+					})
+				case coreapi.ArtifactPDF:
+					ui.Column(c).FillWidth().Gap(8).Shrink(0).Children(func() {
+						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+							widget.Tag(c, "PDF", widget.StatusWarning)
+							ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.WeightSectionTitle).TextColor(k.Text).
+								SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						})
+						hint := strings.TrimSpace(art.Summary)
+						if hint == "" {
+							hint = locales.PreviewPDFHint()
+						}
+						if art.Size > 0 {
+							hint = attach.FormatBytes(art.Size) + " · " + hint
+						}
+						ui.Text(c, hint).FontSize(widget.SizeBodyXS).LineHeight(1.45).TextColor(k.Secondary).MaxLines(4).Ellipsis("…")
+					})
+				default:
 					ui.Text(c, art.Preview).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.5).TextColor(k.Text).Shrink(0)
 				}
 			})
@@ -226,8 +367,9 @@ func (a *Page) artifactDocCard(c *ui.Context, p *chatPane, art coreapi.ArtifactI
 	})
 }
 
-// artifactOthers 是不能在这里看的文件（不是图片也不是文字）：一行说明，下面一排只写文件名和大小的小标签；有路径时点击或右键复制路径。
-func artifactOthers(c *ui.Context, others []coreapi.ArtifactInfo) {
+// artifactOthers 是不能在这里直接浏览的文件（不是图片也不是文档）：一行说明，下面一排写文件名和大小的小标签；
+// 有路径时点击弹出确认下载到本地对话框，右键继续保留「复制路径」。
+func (a *Page) artifactOthers(c *ui.Context, p *chatPane, others []coreapi.ArtifactInfo) {
 	k := widget.Of(c)
 	ui.Text(c, locales.ChatArtifactsOther()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(4, 16, 8, 16)
 	ui.Row(c).FillWidth().Padding(0, 16, 16, 16).Gap(8).Wrap().Children(func() {
@@ -237,7 +379,7 @@ func artifactOthers(c *ui.Context, others []coreapi.ArtifactInfo) {
 			if art.Path != "" {
 				btn := ui.ButtonBase(c.Key(art.Name)).Label(art.Name).Tooltip(art.Path).
 					ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, art.Path) })
-				btn.OnClick(func() { chatview.CopyFilePath(c, art.Path) })
+				btn.OnClick(func() { a.openDownloadConfirm(p, art.Name, art.Path, art.Size, false) })
 				chip = surface.PaintInteractive(c, btn)
 			} else {
 				chip = surface.Paint(ui.Row(c.Key(art.Name)))
@@ -246,7 +388,7 @@ func artifactOthers(c *ui.Context, others []coreapi.ArtifactInfo) {
 				ui.Text(c, art.Name).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 				ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine()
 				if art.Path != "" {
-					ui.Icon(c, widget.IconCopy).Size(12, 12).TextColor(k.Tertiary)
+					ui.Icon(c, widget.IconDownload).Size(12, 12).TextColor(k.Tertiary)
 				}
 			})
 		}
@@ -273,6 +415,8 @@ func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 					a.setWrapLines(wrapped)
 				}
 				widget.CopyIconButton(c, &d.copiedAt, locales.ChatCopyAll(), d.content.Content, true)
+				widget.IconButton(c, widget.IconDownload, locales.PreviewSaveToLocal()).Disabled(d.saving).
+					OnClick(func() { a.saveArtifactDocToLocal(p, d) })
 			}
 		}
 	}
@@ -294,44 +438,22 @@ func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 }
 
 func artifactDocBody(c *ui.Context, d *artifactDoc, wrapLines bool) {
-	k := widget.Of(c)
 	isMarkdown := d.content.Kind == coreapi.ArtifactMarkdown
-	renderBody := func() {
-		if isMarkdown {
-			d.md.View(c, d.content.Content).FillWidth()
-		} else {
-			for i, chunk := range d.chunks {
-				el := ui.Text(c.Key(i), chunk).Font(widget.Mono).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text)
-				if !wrapLines {
-					el.NoWrap()
-				}
-			}
-		}
-		if d.content.Truncated {
-			ui.Text(c, locales.ChatArtifactTruncated(attach.FormatBytes(d.content.Size))).FontSize(widget.SizeBodyXS).
-				TextColor(k.Secondary).Padding(12, 0, 0, 0).Unselectable()
-		}
+	footer := ""
+	if d.content.Truncated {
+		footer = locales.ChatArtifactTruncated(attach.FormatBytes(d.content.Size))
 	}
-	if isMarkdown {
-		ui.Scroll(c.Key("artifact-doc")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 32, 32, 32).Children(renderBody)
-		})
+	if !isMarkdown {
+		renderMonospaceChunks(c, "artifact-doc", d.chunks, wrapLines, footer)
 		return
 	}
-	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 16, 16, 16).Children(func() {
-		var box ui.Element
-		if wrapLines {
-			box = ui.Scroll(c.Key("artifact-doc")).Grow(1).MinHeight(0).FillWidth().Selectable()
-		} else {
-			box = ui.ScrollBoth(c.Key("artifact-doc-nowrap")).Grow(1).MinHeight(0).FillWidth().Selectable()
-		}
-		widget.CardSurface(k).Paint(box)
-		box.Children(func() {
-			col := ui.Column(c).Padding(16, 20)
-			if wrapLines {
-				col.FillWidth()
+	k := widget.Of(c)
+	ui.Scroll(c.Key("artifact-doc")).Grow(1).MinHeight(0).Children(func() {
+		ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 32, 32, 32).Children(func() {
+			d.md.View(c, d.content.Content).FillWidth()
+			if footer != "" {
+				ui.Text(c, footer).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(12, 0, 0, 0).Unselectable()
 			}
-			col.Children(renderBody)
 		})
 	})
 }

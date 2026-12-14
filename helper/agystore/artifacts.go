@@ -16,7 +16,10 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-const maxArtifactBytes = 512 * 1024
+const (
+	maxArtifactBytes     = 512 * 1024
+	maxArtifactHTMLBytes = 4 * 1024 * 1024
+)
 
 // ArtifactImagePrefix 是图片产物在 sessions.image 里的位置前缀，后面跟产物文件名，再跟「/」和这份文件的版本（artifactVersion）。
 // 界面按位置缓存取到的图，产物被重写后版本变了、位置跟着变，界面才会重新取；取图时只看文件名，版本可以不带。
@@ -60,8 +63,11 @@ func (r *ArtifactReader) head(path, name string, info os.FileInfo) artifactHead 
 	}
 	head := readHead(path)
 	h := artifactHead{size: info.Size(), modTime: info.ModTime(), kind: artifactKind(name, head)}
-	if h.kind == sessionproto.ArtifactMarkdown || h.kind == sessionproto.ArtifactText {
+	switch h.kind {
+	case sessionproto.ArtifactMarkdown, sessionproto.ArtifactText:
 		h.preview = artifactPreview(head)
+	case sessionproto.ArtifactHTML:
+		h.preview = sessionproto.ExtractHTMLTitle(head)
 	}
 	if r.heads == nil || len(r.heads) >= maxArtifactHeads {
 		r.heads = map[string]artifactHead{}
@@ -102,7 +108,7 @@ func (r *ArtifactReader) List(agyDir, sessionID string) []ArtifactInfo {
 			Size:       info.Size(),
 			Preview:    head.preview,
 		}
-		if item.Kind == sessionproto.ArtifactImage {
+		if item.Kind == sessionproto.ArtifactImage || item.Kind == sessionproto.ArtifactSVG {
 			item.Image = &ArtifactImageRef{Kind: "session", File: TranscriptPath(agyDir, sessionID), Ref: ArtifactImagePrefix + name + "/" + artifactVersion(info)}
 		}
 		item.Group = artifactGroup(item)
@@ -117,33 +123,41 @@ func (r *ArtifactReader) List(agyDir, sessionID string) []ArtifactInfo {
 	return out
 }
 
-// ReadArtifact 读取单份文字产物，拒绝路径穿越与指向 brain/<sessionID> 之外的符号链接，最多读取 512 KiB（截在完整的字上）。
-// 图片和认不出的二进制只给种类和大小，不带正文：图片按 ArtifactInfo.Image 另取。种类和清单一样只看文件开头 artifactHeadBytes 字节，
-// 清单里是文字的这里一定给正文；开头之后不是合法 UTF-8 的字节换成 U+FFFD。
+// ReadArtifact 读取单份文字或 HTML 产物，拒绝路径穿越与指向 brain/<sessionID> 之外的符号链接，
+// Markdown/纯文本最多读取 512 KiB，HTML 最多读取 4 MiB（截在完整的字上）。
+// 图片、SVG、PDF 和认不出的二进制只给种类和大小，不带正文：图片/SVG 按 ArtifactInfo.Image 另取，PDF 与大文件按 Path 流式下载。
 func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
 	target, info, err := artifactFile(agyDir, sessionID, name)
 	if err != nil {
 		return ArtifactContent{}, err
+	}
+	head := readHead(target)
+	kind := artifactKind(name, head)
+	meta := readArtifactMeta(target + ".metadata.json")
+	out := ArtifactContent{Name: name, Path: target, Kind: kind, Summary: strings.TrimSpace(meta.Summary), Size: info.Size()}
+	var limit int64
+	switch kind {
+	case sessionproto.ArtifactMarkdown, sessionproto.ArtifactText:
+		limit = maxArtifactBytes
+	case sessionproto.ArtifactHTML:
+		limit = maxArtifactHTMLBytes
+	default:
+		return out, nil
 	}
 	f, err := os.Open(target)
 	if err != nil {
 		return ArtifactContent{}, err
 	}
 	defer f.Close()
-	buf, err := io.ReadAll(io.LimitReader(f, maxArtifactBytes+1))
+	buf, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return ArtifactContent{}, err
 	}
-	meta := readArtifactMeta(target + ".metadata.json")
-	out := ArtifactContent{Name: name, Path: target, Summary: strings.TrimSpace(meta.Summary), Size: info.Size()}
-	truncated := len(buf) > maxArtifactBytes
+	truncated := int64(len(buf)) > limit
 	if truncated {
-		buf = trimPartialRune(buf[:maxArtifactBytes])
+		buf = trimPartialRune(buf[:limit])
 	}
-	head := trimPartialRune(buf[:min(len(buf), artifactHeadBytes)])
-	if out.Kind = artifactKind(name, head); out.Kind == sessionproto.ArtifactMarkdown || out.Kind == sessionproto.ArtifactText {
-		out.Content, out.Truncated = strings.ToValidUTF8(string(buf), "\uFFFD"), truncated
-	}
+	out.Content, out.Truncated = strings.ToValidUTF8(string(buf), "\uFFFD"), truncated
 	return out, nil
 }
 
@@ -198,24 +212,16 @@ func readHead(path string) []byte {
 }
 
 func artifactKind(name string, head []byte) string {
-	switch {
-	case sessionproto.ImageMime(head) != "":
-		return sessionproto.ArtifactImage
-	case !utf8.Valid(head) || strings.IndexByte(string(head), 0) >= 0:
-		return sessionproto.ArtifactBinary
-	}
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".md", ".markdown":
-		return sessionproto.ArtifactMarkdown
-	}
-	return sessionproto.ArtifactText
+	kind, _ := sessionproto.ClassifyFile(name, head)
+	return kind
 }
 
 func artifactGroup(a ArtifactInfo) string {
 	switch {
-	case a.Kind == sessionproto.ArtifactImage && a.Image != nil:
+	case (a.Kind == sessionproto.ArtifactImage || a.Kind == sessionproto.ArtifactSVG) && a.Image != nil:
 		return sessionproto.ArtifactGroupImage
-	case a.Kind == sessionproto.ArtifactMarkdown || a.Kind == sessionproto.ArtifactText:
+	case a.Kind == sessionproto.ArtifactMarkdown || a.Kind == sessionproto.ArtifactText ||
+		a.Kind == sessionproto.ArtifactHTML || a.Kind == sessionproto.ArtifactPDF:
 		return sessionproto.ArtifactGroupDocument
 	}
 	return sessionproto.ArtifactGroupOther

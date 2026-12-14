@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -380,6 +381,24 @@ func (d *Devices) CheckPath(_ sshlink.Host, path string) (hostlink.PathKind, err
 		return kind, nil
 	}
 	return hostlink.PathMissing, nil
+}
+
+// Download 见 hub.Files：从测试桩预置的 DownloadFiles 映射里读内容。
+func (d *Devices) Download(_ context.Context, _ sshlink.Host, path string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
+	d.mu.Lock()
+	data, ok := d.DownloadFiles[path]
+	d.mu.Unlock()
+	if !ok {
+		return 0, os.ErrNotExist
+	}
+	if limit > 0 && int64(len(data)) > limit {
+		return 0, hostlink.ErrTooLarge
+	}
+	n, err := dst.Write(data)
+	if progress != nil {
+		progress(int64(n))
+	}
+	return int64(n), err
 }
 
 func (l *ChatLink) pushes() int64 {

@@ -18,6 +18,12 @@ import (
 // 没放大时按住图拖出去是一个图片文件（viewerdrag.go），放大后拖动是平移。图要认得出类型才能复制、保存、打开、拖出去。
 // 复制把图转成 PNG 放上剪贴板（Windows 上同时给 PNG 和位图两种格式，聊天软件、画图都能粘贴）；保存、打开交给列表的 Files。
 
+// ViewerWebView 是看大图在遇到复杂 SVG（含滤镜、嵌图等）时可选挂载的沙盒网页视图。
+type ViewerWebView interface {
+	Native() ui.NativeWebView
+	Destroy()
+}
+
 // Viewer 是一次看大图：看的是哪一组图、第几张。图从发出 OpenImages 的那个列表的缓存里取，不再取一遍。
 type Viewer struct {
 	from *Chat
@@ -36,6 +42,10 @@ type Viewer struct {
 	// outs 是拖出去用的临时文件（按缓存键，viewerdrag.go），图成为当前这张、载入了时开始准备；offered 是最近一次拖出去给的数据。
 	outs    map[string]*dragFile
 	offered transfer.Data
+	// 复杂 SVG 时可选挂载的沙盒 WebView（退场、翻页或销毁看大图时立即销毁）。
+	webKey    string
+	web       ViewerWebView
+	webFailed bool
 }
 
 type tap struct {
@@ -82,23 +92,42 @@ func NewViewer(from *Chat, list []items.Image, index int) *Viewer {
 	return v
 }
 
+// Close 立即销毁看大图内可能持有的沙盒 WebView（如切换对话或关闭窗口时）。
+func (v *Viewer) Close() {
+	if v == nil {
+		return
+	}
+	v.destroyWeb()
+}
+
+func (v *Viewer) destroyWeb() {
+	if v.web != nil {
+		v.web.Destroy()
+		v.web = nil
+	}
+	v.webKey = ""
+	v.webFailed = false
+}
+
 func (v *Viewer) close() {
 	if v.motion.closing {
 		return
 	}
+	v.destroyWeb()
 	v.motion.close(v.at, v.from.placed[v.images[v.index].CacheKey()])
 	v.zoom.dragging, v.tap = false, tap{}
 }
 
 func (v *Viewer) step(d int) {
 	if n := v.index + d; n >= 0 && n < len(v.images) {
+		v.destroyWeb()
 		v.index, v.task, v.zoom, v.tap = n, nil, zoom{}, tap{}
 	}
 }
 
-// bitmap 是一张图在来源列表缓存里的载入结果。
-func (v *Viewer) bitmap(c *ui.Context, im items.Image) (*ui.Bitmap, bool, error) {
-	return v.from.image(c, im)
+// source 是一张图在来源列表缓存里的载入结果（位图或原生 SVG）。
+func (v *Viewer) source(c *ui.Context, im items.Image) (ui.ImageSource, *ui.SVG, *ui.Bitmap, bool, []byte, bool, error) {
+	return v.from.viewerImage(c, im)
 }
 
 // 看大图页上下留给两条栏的高度，左右留给翻页键的宽度；页码圆点最多画这么多，再多改显示计数。
@@ -121,17 +150,22 @@ func (v *Viewer) frost(dark bool) widget.Frost {
 
 // shot 是这一帧的这一张：在列表里的样子、缓存键、载入结果，和认出的类型（认不出、没载入时为空，这时不能复制、保存、打开、拖出去）。
 type shot struct {
-	im   items.Image
-	key  string
-	bmp  *ui.Bitmap
-	done bool
-	err  error
-	mime string
+	im         items.Image
+	key        string
+	src        ui.ImageSource
+	svg        *ui.SVG
+	bmp        *ui.Bitmap
+	complexSVG bool
+	svgData    []byte
+	done       bool
+	err        error
+	mime       string
 }
 
 // View 把看大图画在窗口最上层；返回还开着没有（关上了调用方丢掉它）。
 func (v *Viewer) View(c *ui.Context) bool {
 	if len(v.images) == 0 || v.motion.done {
+		v.destroyWeb()
 		return false
 	}
 	v.index = min(max(v.index, 0), len(v.images)-1)
@@ -140,19 +174,32 @@ func (v *Viewer) View(c *ui.Context) bool {
 	}
 	s := shot{im: v.images[v.index]}
 	s.key = s.im.CacheKey()
-	s.bmp, s.done, s.err = v.bitmap(c, s.im)
+	s.src, s.svg, s.bmp, s.complexSVG, s.svgData, s.done, s.err = v.source(c, s.im)
 	if !s.done && v.from.Files != nil {
 		// 还在取的这张取到时顺手写成交出去用的本地文件，拖出去、复制、保存、打开不用再取（Chat.keepLoaded）
 		v.from.keepImage(s.im)
 	}
 	s.mime = v.from.exportableImage(s.im)
-	fit, at := v.place(c, s.bmp)
+	fit, at := v.place(c, s.src)
 	v.at = at
 	dark := widget.Of(c).Dark
 	ui.Overlay(c, func() {
 		// 毛玻璃代替深色主题的底色铺满这一层（Themed 默认铺不透明的主题底色）；开合时连同按钮一起淡入淡出
 		page := ui.Themed(c, widget.Theme(true)).Material(v.frost(dark)).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 		f := v.animate(c, page, s.key, at)
+		if !f.flying && !v.motion.closing && s.complexSVG && v.webKey != s.key {
+			v.destroyWeb()
+			v.webKey = s.key
+			if v.from.NewSVGWebView != nil && len(s.svgData) > 0 {
+				if wv, err := v.from.NewSVGWebView(s.svgData); err == nil && wv != nil {
+					v.web = wv
+				} else {
+					v.webFailed = true
+				}
+			} else {
+				v.webFailed = true
+			}
+		}
 		page = page.Modal().Role(ui.RoleDialog).Label(locales.ChatViewer()).Opacity(f.reveal).IgnoreInput(v.motion.closing)
 		page.Children(func() {
 			// 标题栏以下的遮罩，在最底层：点了关上。图所在的框、按钮、两条栏画在它上面，各自接各自的点击
@@ -167,13 +214,19 @@ func (v *Viewer) View(c *ui.Context) bool {
 		})
 		if f.flying {
 			// 飞着的图在遮罩上面，不随遮罩淡入淡出
+			flySrc := s.src
+			var flyFill ui.Color
+			if s.svg != nil {
+				flySrc = s.svg.WithDark(false)
+				flyFill = widget.For(false).Card
+			}
 			widget.PaintImage(
 				ui.Box(c.Key("flying")).Absolute().Left(f.rect.X).Top(f.rect.Y).Size(f.rect.W, f.rect.H),
 				widget.Rounded(f.radius),
-				s.bmp,
+				flySrc,
 				ui.Cover,
 				0.5,
-				ui.Color{},
+				flyFill,
 			).Opacity(f.alpha).IgnoreInput(true).AccessHidden(true)
 		}
 		if !v.motion.closing {
@@ -185,6 +238,7 @@ func (v *Viewer) View(c *ui.Context) bool {
 
 func (v *Viewer) keys(c *ui.Context, page ui.Element, s shot, fit ui.Rect) {
 	room := v.room(c)
+	hasVisual := !isNilImageSource(s.src) && v.web == nil
 	switch {
 	case page.OverlayShortcut(0, ui.KeyEscape):
 		v.close()
@@ -198,12 +252,12 @@ func (v *Viewer) keys(c *ui.Context, page ui.Element, s shot, fit ui.Rect) {
 	case page.OverlayShortcut(ui.Cmd, ui.KeyS):
 		v.act(c, s, actSave)
 	case page.OverlayShortcut(ui.Cmd, ui.KeyEqual), page.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyEqual):
-		if s.bmp != nil {
+		if hasVisual {
 			v.zoom.by(wheelStep, 0, 0, 0, 0)
 			v.zoom.clamp(fit.W, fit.H, room.W, room.H)
 		}
 	case page.OverlayShortcut(ui.Cmd, ui.KeyMinus):
-		if s.bmp != nil {
+		if hasVisual {
 			v.zoom.by(1/wheelStep, 0, 0, 0, 0)
 			v.zoom.clamp(fit.W, fit.H, room.W, room.H)
 		}
@@ -220,11 +274,26 @@ func (v *Viewer) busy() bool {
 	return false
 }
 
-func (v *Viewer) ready(s shot) bool { return s.mime != "" && !v.busy() }
+func (v *Viewer) canSave(s shot) bool { return s.mime != "" && v.from.Files != nil && !v.busy() }
+func (v *Viewer) canCopy(s shot) bool {
+	return s.mime != "" && (s.bmp != nil || s.svg != nil) && !v.busy()
+}
+func (v *Viewer) canOpen(s shot) bool { return s.mime != "" && v.from.Files != nil && !v.busy() }
 
 func (v *Viewer) act(c *ui.Context, s shot, act imageAction) {
-	if !v.ready(s) || act != actCopy && v.from.Files == nil {
-		return
+	switch act {
+	case actCopy:
+		if !v.canCopy(s) {
+			return
+		}
+	case actSave:
+		if !v.canSave(s) {
+			return
+		}
+	case actOpen:
+		if !v.canOpen(s) {
+			return
+		}
 	}
 	v.task = v.from.start(c, s.im, s.key, s.mime, act)
 }
@@ -236,17 +305,21 @@ func (v *Viewer) backdropInput(ev ui.InputEvent) bool {
 	return pointer(ev)
 }
 
-func (v *Viewer) place(c *ui.Context, bmp *ui.Bitmap) (fit, at ui.Rect) {
-	if bmp == nil {
+func (v *Viewer) place(c *ui.Context, src ui.ImageSource) (fit, at ui.Rect) {
+	iw, ih := imageSourceSize(src)
+	if iw <= 0 || ih <= 0 {
 		return ui.Rect{}, ui.Rect{}
 	}
 	room := v.room(c)
-	iw, ih := bmp.Size()
-	if iw <= 0 || ih <= 0 || room.W <= 0 || room.H <= 0 {
+	if room.W <= 0 || room.H <= 0 {
 		return ui.Rect{}, ui.Rect{}
 	}
-	scale := min(room.W/float32(iw), room.H/float32(ih), 2)
-	fit.W, fit.H = float32(iw)*scale, float32(ih)*scale
+	maxScale := float32(2)
+	if _, isSVG := src.(*ui.SVG); isSVG {
+		maxScale = 4
+	}
+	scale := min(room.W/iw, room.H/ih, maxScale)
+	fit.W, fit.H = iw*scale, ih*scale
 	v.zoom.clamp(fit.W, fit.H, room.W, room.H)
 	z := v.zoom.factor()
 	at.W, at.H = fit.W*z, fit.H*z
@@ -270,11 +343,20 @@ func (v *Viewer) image(c *ui.Context, s shot, fit ui.Rect, flying bool) {
 		box.Children(func() { v.from.remotePrompt(c, s.im) })
 		return
 	}
+	if s.complexSVG && v.web != nil && !flying && !v.motion.closing {
+		box.Padding(12).Children(func() {
+			widget.Surface{Shape: widget.ShapeCard, Fill: widget.For(false).Card}.Paint(ui.Box(c)).Fill().Clip().Children(func() {
+				ui.WebView(c, v.web.Native()).Fill()
+			})
+		})
+		return
+	}
+	hasVisual := !isNilImageSource(s.src)
 	// 图上一帧在框里的位置
 	onImage := ui.Rect{X: v.at.X - room.X, Y: v.at.Y - room.Y, W: v.at.W, H: v.at.H}
 	// 滚轮、捏合缩放，放大后拖动，双击切换（zoom.go）；按在图外面点一下是点了遮罩，关上。放大的图超出这块地方的部分不画，免得盖住两条栏
 	box.Clip().HandleInput(func(ev ui.InputEvent) bool {
-		took := s.bmp != nil && v.zoom.handle(ev, room.W, room.H)
+		took := hasVisual && v.zoom.handle(ev, room.W, room.H)
 		if took {
 			v.zoom.clamp(fit.W, fit.H, room.W, room.H)
 		}
@@ -289,7 +371,7 @@ func (v *Viewer) image(c *ui.Context, s shot, fit ui.Rect, flying bool) {
 		}
 		return took || pointer(ev)
 	})
-	if s.bmp != nil && v.zoom.zoomed() {
+	if hasVisual && v.zoom.zoomed() {
 		if v.zoom.dragging {
 			box.Cursor(ui.CursorGrabbing)
 		} else {
@@ -298,17 +380,35 @@ func (v *Viewer) image(c *ui.Context, s shot, fit ui.Rect, flying bool) {
 	}
 	box.Children(func() {
 		switch {
-		case s.bmp != nil && flying:
-		case s.bmp != nil:
+		case hasVisual && flying:
+		case hasVisual:
 			z := v.zoom.factor()
-			pic := ui.Image(c, s.bmp).Size(fit.W, fit.H).Fit(ui.Contain).Scale(z, z).Translate(v.zoom.x, v.zoom.y).
+			shown := s.src
+			if s.svg != nil {
+				shown = s.svg.WithDark(false)
+			}
+			pic := ui.Image(c, shown).Size(fit.W, fit.H).Fit(ui.Contain).Scale(z, z).Translate(v.zoom.x, v.zoom.y).
 				Label(locales.ChatImage()).Description(zoomText(z))
+			if s.svg != nil {
+				pic.Background(widget.For(false).Card)
+			}
 			if v.from.hasImageMenuFor(s.im, s.key) {
 				pic.ContextMenu(func(m *ui.Menu) {
-					v.from.imageMenu(m, s.key, s.mime != "", v.busy(), true, func(act imageAction) { v.act(c, s, act) })
+					v.from.imageMenu(m, s.key, s.mime != "", s.bmp != nil || s.svg != nil, v.busy(), true, func(act imageAction) { v.act(c, s, act) })
 				})
 			}
 			v.dragOut(c, pic, s)
+			if s.complexSVG {
+				v.complexSVGBanner(c, s)
+			}
+		case s.done && s.complexSVG:
+			ui.Column(c).Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, iconImage).Size(40, 40).TextColor(k.Secondary)
+				ui.Text(c, locales.PreviewComplexSVGNote()).FontSize(widget.SizeBodyM).TextColor(k.Secondary).TextAlign(ui.Center).MaxWidth(420)
+				if v.canOpen(s) {
+					widget.PrimaryButton(c, locales.PreviewOpenDefault()).OnClick(func() { v.act(c, s, actOpen) })
+				}
+			})
 		case s.done:
 			ui.Column(c).Gap(10).AlignItems(ui.Center).Tooltip(imageError(s.err)).Children(func() {
 				ui.Icon(c, iconImage).Size(40, 40).TextColor(k.Secondary)
@@ -316,6 +416,17 @@ func (v *Viewer) image(c *ui.Context, s shot, fit ui.Rect, flying bool) {
 			})
 		default:
 			widget.Spinner(c).Size(widget.SpinnerLG, widget.SpinnerLG).Label(locales.ChatImageLoading())
+		}
+	})
+}
+
+func (v *Viewer) complexSVGBanner(c *ui.Context, s shot) {
+	k := widget.Of(c)
+	widget.Surface{Shape: widget.ShapeControl, Fill: k.Card, Edge: k.Divider}.Paint(ui.Row(c)).
+		Absolute().Top(8).Padding(6, 12).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, locales.PreviewComplexSVGNote()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+		if v.canOpen(s) {
+			widget.SmallButton(c, locales.PreviewOpenDefault()).OnClick(func() { v.act(c, s, actOpen) })
 		}
 	})
 }
@@ -363,10 +474,9 @@ func (v *Viewer) bottom(c *ui.Context, s shot) {
 				ui.Text(c, strconv.Itoa(v.index+1)+" / "+strconv.Itoa(len(v.images))).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 			}
 		}
-		ready := v.ready(s)
 		ui.Row(c).Gap(8).Children(func() {
-			barAction(c, widget.IconDownload, locales.CommonSave(), v.from.Files == nil || !ready).OnClick(func() { v.act(c, s, actSave) })
-			barAction(c, widget.IconCopy, locales.CommonCopy(), !ready).OnClick(func() { v.act(c, s, actCopy) })
+			barAction(c, widget.IconDownload, locales.CommonSave(), !v.canSave(s)).OnClick(func() { v.act(c, s, actSave) })
+			barAction(c, widget.IconCopy, locales.CommonCopy(), !v.canCopy(s)).OnClick(func() { v.act(c, s, actCopy) })
 		})
 		v.note(c)
 	})

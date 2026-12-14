@@ -25,6 +25,7 @@ class ImageExport(val bytes: ByteArray, val mime: String, val fileName: String) 
         fun mimeOf(bytes: ByteArray): String? =
             imageMediaType(bytes)
                 ?: when {
+                    Images.isSvg(bytes) -> "image/svg+xml"
                     bytes.ascii(0, 2) == "BM" -> "image/bmp"
                     bytes.ascii(4, 4) == "ftyp" -> isoImageMime(bytes.ascii(8, 4))
                     else -> null
@@ -49,6 +50,7 @@ class ImageExport(val bytes: ByteArray, val mime: String, val fileName: String) 
         fun extension(mime: String): String =
             when (mime) {
                 "image/jpeg" -> "jpg"
+                "image/svg+xml" -> "svg"
                 else -> mime.substringAfter('/')
             }
 

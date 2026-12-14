@@ -333,13 +333,15 @@ var (
 	planTheme    markdown.Theme
 	planCtx      *ui.Context
 	planOpenConv func(string)
+	planOpenFile func(string)
 	planGetWrap  func() bool
 	planSetWrap  func(bool)
 )
 
-func stylePlan(c *ui.Context, openConv func(string), getWrap func() bool, setWrap func(bool)) {
+func stylePlan(c *ui.Context, openConv, openFile func(string), getWrap func() bool, setWrap func(bool)) {
 	planCtx = c
 	planOpenConv = openConv
+	planOpenFile = openFile
 	planGetWrap = getWrap
 	planSetWrap = setWrap
 	planTheme = widget.MarkdownBaseTheme(c, widget.SizeBodyS)
@@ -364,7 +366,7 @@ func stylePlan(c *ui.Context, openConv func(string), getWrap func() bool, setWra
 		})
 	}
 	if planMarkdown.OnLink == nil {
-		docLink := chatview.DocumentLinkHandler(&planMarkdown, &planCtx)
+		docLink := chatview.DocumentLinkHandlerWith(&planMarkdown, &planCtx, func() func(string) { return planOpenFile })
 		planMarkdown.OnLink = func(raw string) {
 			if id, ok := sessionproto.ParseConversationURL(raw); ok {
 				if planOpenConv != nil {
@@ -391,7 +393,7 @@ func (a *Page) planCard(c *ui.Context, p *chatPane, pr prompt.Prompt, ps *planPr
 	f := &p.form
 	widget.Panel(c, locales.PromptPlanTitle(), "", 520, func() {
 		ui.Box(c).FillWidth().Padding(4, widget.DialogPadding).Children(func() {
-			stylePlan(c, func(id string) { a.openConversationLink(p, id) }, a.wrapLines, a.setWrapLines)
+			stylePlan(c, func(id string) { a.openConversationLink(p, id) }, func(path string) { a.openFileLink(p, path) }, a.wrapLines, a.setWrapLines)
 			markdown.View(c, planText, &planMarkdown).FillWidth()
 		})
 		for _, m := range []struct{ value, label string }{{"acceptEdits", locales.PromptPlanAcceptEdits()}, {"default", locales.PromptPlanAskEach()}} {

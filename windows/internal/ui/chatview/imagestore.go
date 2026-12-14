@@ -59,7 +59,7 @@ func (s *ImageStore) Len() int {
 	return len(s.entries)
 }
 
-// HasCompleted 报告 key 是否已有解码成功的可用缓存位图。
+// HasCompleted 报告 key 是否已有解码成功的可用缓存图像。
 func (s *ImageStore) HasCompleted(key string) bool {
 	if s == nil || key == "" {
 		return false
@@ -70,8 +70,8 @@ func (s *ImageStore) HasCompleted(key string) bool {
 	if it == nil {
 		return false
 	}
-	bmp, done, err := it.entry.result()
-	return done && err == nil && bmp != nil
+	src, _, done, err := it.entry.source()
+	return done && err == nil && !isNilImageSource(src)
 }
 
 // Clear 清空缓存中的已完成位图（正在加载的项不受影响）。
@@ -95,11 +95,11 @@ func (s *ImageStore) acquire(key string) (entry *imageEntry, storeItem *imageSto
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if it, ok := s.entries[key]; ok {
-		bmp, done, err := it.entry.result()
+		src, _, done, err := it.entry.source()
 		if !done {
 			return it.entry, it, true
 		}
-		if err == nil && bmp != nil {
+		if err == nil && !isNilImageSource(src) {
 			if it.elem != nil {
 				s.order.MoveToFront(it.elem)
 			}
@@ -113,7 +113,7 @@ func (s *ImageStore) acquire(key string) (entry *imageEntry, storeItem *imageSto
 	return entry, storeItem, false
 }
 
-func (s *ImageStore) finish(it *imageStoreItem, bmp *ui.Bitmap, err error) {
+func (s *ImageStore) finish(it *imageStoreItem, src ui.ImageSource, rawBytes int64, err error) {
 	if s == nil || it == nil {
 		return
 	}
@@ -122,12 +122,20 @@ func (s *ImageStore) finish(it *imageStoreItem, bmp *ui.Bitmap, err error) {
 	if s.entries[it.key] != it {
 		return
 	}
-	if err != nil || bmp == nil {
+	if err != nil || isNilImageSource(src) {
 		s.removeLocked(it)
 		return
 	}
-	w, h := bmp.Size()
-	sz := max(int64(w)*int64(h)*4, 1)
+	var sz int64
+	switch v := src.(type) {
+	case *ui.Bitmap:
+		w, h := v.Size()
+		sz = max(int64(w)*int64(h)*4, 1)
+	case *ui.SVG:
+		sz = max(rawBytes*4, 4096)
+	default:
+		sz = max(rawBytes, 4096)
+	}
 	if sz > s.budget {
 		s.removeLocked(it)
 		return

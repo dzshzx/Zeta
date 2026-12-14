@@ -531,6 +531,7 @@ dependencies {
     implementation(libs.androidx.navigationevent)
     implementation(libs.intellij.markdown)
     implementation(libs.ratex.android)
+    implementation(libs.androidsvg.aar)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.health.connect.client)

@@ -110,6 +110,7 @@ var (
 	IconResearch   = icon("lucide-telescope")
 	IconReview     = icon("lucide-clipboard-check")
 	IconCircleUser = icon("lucide-circle-user-round")
+	IconExternal   = icon("lucide-external-link")
 )
 
 // 输入栏底栏模型按钮的图标（同 ZetaIcons.Model*，按中枢的模型图标键选，见 ModelMarkFor）。

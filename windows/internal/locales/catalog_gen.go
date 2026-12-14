@@ -17382,3 +17382,479 @@ func SwarmOpenBoard() string { return In(i18n.Locale()).SwarmOpenBoard() }
 func (msgs Messages) SwarmOpenBoard() string {
 	return Catalog.Format(msgs.locale, "swarmOpenBoard", nil)
 }
+
+// PreviewModeLabel says "预览方式"
+// in the language the app shows.
+//
+// HTML 或 SVG 预览页顶栏「预览 /
+// 源码」分段切换控件的读屏名字。
+func PreviewModeLabel() string { return In(i18n.Locale()).PreviewModeLabel() }
+
+// PreviewModeLabel says "预览方式"
+// in the language of msgs.
+//
+// HTML 或 SVG 预览页顶栏「预览 /
+// 源码」分段切换控件的读屏名字。
+func (msgs Messages) PreviewModeLabel() string {
+	return Catalog.Format(msgs.locale, "previewModeLabel", nil)
+}
+
+// PreviewModeRender says "预览"
+// in the language the app shows.
+//
+// HTML 或 SVG 预览页顶栏分段切换的第一项：渲染预览。
+func PreviewModeRender() string { return In(i18n.Locale()).PreviewModeRender() }
+
+// PreviewModeRender says "预览"
+// in the language of msgs.
+//
+// HTML 或 SVG 预览页顶栏分段切换的第一项：渲染预览。
+func (msgs Messages) PreviewModeRender() string {
+	return Catalog.Format(msgs.locale, "previewModeRender", nil)
+}
+
+// PreviewModeSource says "源码"
+// in the language the app shows.
+//
+// HTML 或 SVG 预览页顶栏分段切换的第二项：源码视图。
+func PreviewModeSource() string { return In(i18n.Locale()).PreviewModeSource() }
+
+// PreviewModeSource says "源码"
+// in the language of msgs.
+//
+// HTML 或 SVG 预览页顶栏分段切换的第二项：源码视图。
+func (msgs Messages) PreviewModeSource() string {
+	return Catalog.Format(msgs.locale, "previewModeSource", nil)
+}
+
+// PreviewAllowExternal says "允许加载外部资源"
+// in the language the app shows.
+//
+// HTML 预览页顶栏的开关：放行公网 http/https 子资源。
+func PreviewAllowExternal() string { return In(i18n.Locale()).PreviewAllowExternal() }
+
+// PreviewAllowExternal says "允许加载外部资源"
+// in the language of msgs.
+//
+// HTML 预览页顶栏的开关：放行公网 http/https 子资源。
+func (msgs Messages) PreviewAllowExternal() string {
+	return Catalog.Format(msgs.locale, "previewAllowExternal", nil)
+}
+
+// PreviewSaveToLocal says "保存到本地"
+// in the language the app shows.
+//
+// 文件预览页顶栏和降级卡片的按钮：把文件另存到本机。
+func PreviewSaveToLocal() string { return In(i18n.Locale()).PreviewSaveToLocal() }
+
+// PreviewSaveToLocal says "保存到本地"
+// in the language of msgs.
+//
+// 文件预览页顶栏和降级卡片的按钮：把文件另存到本机。
+func (msgs Messages) PreviewSaveToLocal() string {
+	return Catalog.Format(msgs.locale, "previewSaveToLocal", nil)
+}
+
+// PreviewOpenDefault says "用系统默认应用打开"
+// in the language the app shows.
+//
+// 文件预览页顶栏和降级卡片的按钮：写临时文件后交给系统默认应用打开。
+func PreviewOpenDefault() string { return In(i18n.Locale()).PreviewOpenDefault() }
+
+// PreviewOpenDefault says "用系统默认应用打开"
+// in the language of msgs.
+//
+// 文件预览页顶栏和降级卡片的按钮：写临时文件后交给系统默认应用打开。
+func (msgs Messages) PreviewOpenDefault() string {
+	return Catalog.Format(msgs.locale, "previewOpenDefault", nil)
+}
+
+// PreviewSaveDialogTitle says "保存文件"
+// in the language the app shows.
+//
+// 系统保存文件对话框的标题。
+func PreviewSaveDialogTitle() string { return In(i18n.Locale()).PreviewSaveDialogTitle() }
+
+// PreviewSaveDialogTitle says "保存文件"
+// in the language of msgs.
+//
+// 系统保存文件对话框的标题。
+func (msgs Messages) PreviewSaveDialogTitle() string {
+	return Catalog.Format(msgs.locale, "previewSaveDialogTitle", nil)
+}
+
+// PreviewSaved says "已保存到 {path}"
+// in the language the app shows.
+//
+// 文件保存到本地成功后的轻提示。
+func PreviewSaved(path string) string { return In(i18n.Locale()).PreviewSaved(path) }
+
+// PreviewSaved says "已保存到 {path}"
+// in the language of msgs.
+//
+// 文件保存到本地成功后的轻提示。
+func (msgs Messages) PreviewSaved(path string) string {
+	return Catalog.Format(msgs.locale, "previewSaved", map[string]any{"path": path})
+}
+
+// PreviewSaveFailed says "保存失败：{error}"
+// in the language the app shows.
+//
+// 文件保存到本地失败后的轻提示。
+func PreviewSaveFailed(error string) string { return In(i18n.Locale()).PreviewSaveFailed(error) }
+
+// PreviewSaveFailed says "保存失败：{error}"
+// in the language of msgs.
+//
+// 文件保存到本地失败后的轻提示。
+func (msgs Messages) PreviewSaveFailed(error string) string {
+	return Catalog.Format(msgs.locale, "previewSaveFailed", map[string]any{"error": error})
+}
+
+// PreviewOpenFailed says "无法打开：{error}"
+// in the language the app shows.
+//
+// 点击文件链接或用默认应用打开失败后的轻提示。
+func PreviewOpenFailed(error string) string { return In(i18n.Locale()).PreviewOpenFailed(error) }
+
+// PreviewOpenFailed says "无法打开：{error}"
+// in the language of msgs.
+//
+// 点击文件链接或用默认应用打开失败后的轻提示。
+func (msgs Messages) PreviewOpenFailed(error string) string {
+	return Catalog.Format(msgs.locale, "previewOpenFailed", map[string]any{"error": error})
+}
+
+// PreviewLoadFailed says "无法读取文件：{error}"
+// in the language the app shows.
+//
+// 预览页读取文件内容失败时的错误提示。
+func PreviewLoadFailed(error string) string { return In(i18n.Locale()).PreviewLoadFailed(error) }
+
+// PreviewLoadFailed says "无法读取文件：{error}"
+// in the language of msgs.
+//
+// 预览页读取文件内容失败时的错误提示。
+func (msgs Messages) PreviewLoadFailed(error string) string {
+	return Catalog.Format(msgs.locale, "previewLoadFailed", map[string]any{"error": error})
+}
+
+// PreviewDirectoryUnsupported says "目录暂不支持预览，已复制路径"
+// in the language the app shows.
+//
+// 点击指向目录的 file:// 链接时的轻提示。
+func PreviewDirectoryUnsupported() string { return In(i18n.Locale()).PreviewDirectoryUnsupported() }
+
+// PreviewDirectoryUnsupported says "目录暂不支持预览，已复制路径"
+// in the language of msgs.
+//
+// 点击指向目录的 file:// 链接时的轻提示。
+func (msgs Messages) PreviewDirectoryUnsupported() string {
+	return Catalog.Format(msgs.locale, "previewDirectoryUnsupported", nil)
+}
+
+// PreviewFileMissing says "文件不存在：{path}"
+// in the language the app shows.
+//
+// 点击 file:// 链接时文件不存在的轻提示。
+func PreviewFileMissing(path string) string { return In(i18n.Locale()).PreviewFileMissing(path) }
+
+// PreviewFileMissing says "文件不存在：{path}"
+// in the language of msgs.
+//
+// 点击 file:// 链接时文件不存在的轻提示。
+func (msgs Messages) PreviewFileMissing(path string) string {
+	return Catalog.Format(msgs.locale, "previewFileMissing", map[string]any{"path": path})
+}
+
+// PreviewFileDenied says "没有权限读取：{path}"
+// in the language the app shows.
+//
+// 点击 file:// 链接时没有读取权限的轻提示。
+func PreviewFileDenied(path string) string { return In(i18n.Locale()).PreviewFileDenied(path) }
+
+// PreviewFileDenied says "没有权限读取：{path}"
+// in the language of msgs.
+//
+// 点击 file:// 链接时没有读取权限的轻提示。
+func (msgs Messages) PreviewFileDenied(path string) string {
+	return Catalog.Format(msgs.locale, "previewFileDenied", map[string]any{"path": path})
+}
+
+// PreviewFileNotRegular says "不是普通文件，无法预览：{path}"
+// in the language the app shows.
+//
+// 点击 file:// 链接时目标不是普通文件的轻提示。
+func PreviewFileNotRegular(path string) string { return In(i18n.Locale()).PreviewFileNotRegular(path) }
+
+// PreviewFileNotRegular says "不是普通文件，无法预览：{path}"
+// in the language of msgs.
+//
+// 点击 file:// 链接时目标不是普通文件的轻提示。
+func (msgs Messages) PreviewFileNotRegular(path string) string {
+	return Catalog.Format(msgs.locale, "previewFileNotRegular", map[string]any{"path": path})
+}
+
+// PreviewDownloadTitle says "下载文件到本地？"
+// in the language the app shows.
+//
+// 点击不可直接预览的文件或产物标签时弹出的确认下载对话框标题。
+func PreviewDownloadTitle() string { return In(i18n.Locale()).PreviewDownloadTitle() }
+
+// PreviewDownloadTitle says "下载文件到本地？"
+// in the language of msgs.
+//
+// 点击不可直接预览的文件或产物标签时弹出的确认下载对话框标题。
+func (msgs Messages) PreviewDownloadTitle() string {
+	return Catalog.Format(msgs.locale, "previewDownloadTitle", nil)
+}
+
+// PreviewDownloadTooLargeTitle says "文件较大，下载到本地查看？"
+// in the language the app shows.
+//
+// 文件超过应用内预览大小上限时弹出的确认下载对话框标题。
+func PreviewDownloadTooLargeTitle() string { return In(i18n.Locale()).PreviewDownloadTooLargeTitle() }
+
+// PreviewDownloadTooLargeTitle says "文件较大，下载到本地查看？"
+// in the language of msgs.
+//
+// 文件超过应用内预览大小上限时弹出的确认下载对话框标题。
+func (msgs Messages) PreviewDownloadTooLargeTitle() string {
+	return Catalog.Format(msgs.locale, "previewDownloadTooLargeTitle", nil)
+}
+
+// PreviewDownloadTooLargeNote says "该文件超过了 {limit} 的应用内预览上限，请下载到本地后打开。"
+// in the language the app shows.
+//
+// 文件超过应用内预览上限时的说明。
+func PreviewDownloadTooLargeNote(limit string) string {
+	return In(i18n.Locale()).PreviewDownloadTooLargeNote(limit)
+}
+
+// PreviewDownloadTooLargeNote says "该文件超过了 {limit} 的应用内预览上限，请下载到本地后打开。"
+// in the language of msgs.
+//
+// 文件超过应用内预览上限时的说明。
+func (msgs Messages) PreviewDownloadTooLargeNote(limit string) string {
+	return Catalog.Format(msgs.locale, "previewDownloadTooLargeNote", map[string]any{"limit": limit})
+}
+
+// PreviewDownloadFileName says "文件名"
+// in the language the app shows.
+//
+// 确认下载对话框中文件名的标签。
+func PreviewDownloadFileName() string { return In(i18n.Locale()).PreviewDownloadFileName() }
+
+// PreviewDownloadFileName says "文件名"
+// in the language of msgs.
+//
+// 确认下载对话框中文件名的标签。
+func (msgs Messages) PreviewDownloadFileName() string {
+	return Catalog.Format(msgs.locale, "previewDownloadFileName", nil)
+}
+
+// PreviewDownloadFilePath says "完整路径"
+// in the language the app shows.
+//
+// 确认下载对话框中远程完整路径的标签。
+func PreviewDownloadFilePath() string { return In(i18n.Locale()).PreviewDownloadFilePath() }
+
+// PreviewDownloadFilePath says "完整路径"
+// in the language of msgs.
+//
+// 确认下载对话框中远程完整路径的标签。
+func (msgs Messages) PreviewDownloadFilePath() string {
+	return Catalog.Format(msgs.locale, "previewDownloadFilePath", nil)
+}
+
+// PreviewDownloadFileSize says "文件大小"
+// in the language the app shows.
+//
+// 确认下载对话框中文件大小的标签。
+func PreviewDownloadFileSize() string { return In(i18n.Locale()).PreviewDownloadFileSize() }
+
+// PreviewDownloadFileSize says "文件大小"
+// in the language of msgs.
+//
+// 确认下载对话框中文件大小的标签。
+func (msgs Messages) PreviewDownloadFileSize() string {
+	return Catalog.Format(msgs.locale, "previewDownloadFileSize", nil)
+}
+
+// PreviewDownloadUnknownSize says "未知大小"
+// in the language the app shows.
+//
+// 确认下载对话框中文件大小未知时的占位文本。
+func PreviewDownloadUnknownSize() string { return In(i18n.Locale()).PreviewDownloadUnknownSize() }
+
+// PreviewDownloadUnknownSize says "未知大小"
+// in the language of msgs.
+//
+// 确认下载对话框中文件大小未知时的占位文本。
+func (msgs Messages) PreviewDownloadUnknownSize() string {
+	return Catalog.Format(msgs.locale, "previewDownloadUnknownSize", nil)
+}
+
+// PreviewDownloadAction says "下载"
+// in the language the app shows.
+//
+// 确认下载对话框的主按钮。
+func PreviewDownloadAction() string { return In(i18n.Locale()).PreviewDownloadAction() }
+
+// PreviewDownloadAction says "下载"
+// in the language of msgs.
+//
+// 确认下载对话框的主按钮。
+func (msgs Messages) PreviewDownloadAction() string {
+	return Catalog.Format(msgs.locale, "previewDownloadAction", nil)
+}
+
+// PreviewDownloading says "正在下载 {name}…"
+// in the language the app shows.
+//
+// 开始流式下载文件时的轻提示。
+func PreviewDownloading(name string) string { return In(i18n.Locale()).PreviewDownloading(name) }
+
+// PreviewDownloading says "正在下载 {name}…"
+// in the language of msgs.
+//
+// 开始流式下载文件时的轻提示。
+func (msgs Messages) PreviewDownloading(name string) string {
+	return Catalog.Format(msgs.locale, "previewDownloading", map[string]any{"name": name})
+}
+
+// PreviewDownloadingProgress says "正在下载 {name}（{done}）…"
+// in the language the app shows.
+//
+// 流式下载文件进行中带已下载大小的轻提示。
+func PreviewDownloadingProgress(name string, done string) string {
+	return In(i18n.Locale()).PreviewDownloadingProgress(name, done)
+}
+
+// PreviewDownloadingProgress says "正在下载 {name}（{done}）…"
+// in the language of msgs.
+//
+// 流式下载文件进行中带已下载大小的轻提示。
+func (msgs Messages) PreviewDownloadingProgress(name string, done string) string {
+	return Catalog.Format(msgs.locale, "previewDownloadingProgress", map[string]any{"name": name, "done": done})
+}
+
+// PreviewDownloaded says "已下载到 {path}"
+// in the language the app shows.
+//
+// 流式下载文件完成后的轻提示。
+func PreviewDownloaded(path string) string { return In(i18n.Locale()).PreviewDownloaded(path) }
+
+// PreviewDownloaded says "已下载到 {path}"
+// in the language of msgs.
+//
+// 流式下载文件完成后的轻提示。
+func (msgs Messages) PreviewDownloaded(path string) string {
+	return Catalog.Format(msgs.locale, "previewDownloaded", map[string]any{"path": path})
+}
+
+// PreviewDownloadFailed says "下载失败：{error}"
+// in the language the app shows.
+//
+// 流式下载文件失败后的轻提示。
+func PreviewDownloadFailed(error string) string {
+	return In(i18n.Locale()).PreviewDownloadFailed(error)
+}
+
+// PreviewDownloadFailed says "下载失败：{error}"
+// in the language of msgs.
+//
+// 流式下载文件失败后的轻提示。
+func (msgs Messages) PreviewDownloadFailed(error string) string {
+	return Catalog.Format(msgs.locale, "previewDownloadFailed", map[string]any{"error": error})
+}
+
+// PreviewWebViewUnavailableTitle says "当前环境无法内嵌预览"
+// in the language the app shows.
+//
+// WebView2 或网页视图不可用时的降级卡片标题。
+func PreviewWebViewUnavailableTitle() string {
+	return In(i18n.Locale()).PreviewWebViewUnavailableTitle()
+}
+
+// PreviewWebViewUnavailableTitle says "当前环境无法内嵌预览"
+// in the language of msgs.
+//
+// WebView2 或网页视图不可用时的降级卡片标题。
+func (msgs Messages) PreviewWebViewUnavailableTitle() string {
+	return Catalog.Format(msgs.locale, "previewWebViewUnavailableTitle", nil)
+}
+
+// PreviewWebViewUnavailableSummary says "未检测到可用的网页预览组件，可将文件保存到本地或使用系统默认应用打开。"
+// in the language the app shows.
+//
+// WebView2 或网页视图不可用时的降级卡片说明。
+func PreviewWebViewUnavailableSummary() string {
+	return In(i18n.Locale()).PreviewWebViewUnavailableSummary()
+}
+
+// PreviewWebViewUnavailableSummary says "未检测到可用的网页预览组件，可将文件保存到本地或使用系统默认应用打开。"
+// in the language of msgs.
+//
+// WebView2 或网页视图不可用时的降级卡片说明。
+func (msgs Messages) PreviewWebViewUnavailableSummary() string {
+	return Catalog.Format(msgs.locale, "previewWebViewUnavailableSummary", nil)
+}
+
+// PreviewWebViewLoadFailed says "网页预览加载失败：{error}"
+// in the language the app shows.
+//
+// 沙盒 WebView 加载本地预览页面失败时的提示。
+func PreviewWebViewLoadFailed(error string) string {
+	return In(i18n.Locale()).PreviewWebViewLoadFailed(error)
+}
+
+// PreviewWebViewLoadFailed says "网页预览加载失败：{error}"
+// in the language of msgs.
+//
+// 沙盒 WebView 加载本地预览页面失败时的提示。
+func (msgs Messages) PreviewWebViewLoadFailed(error string) string {
+	return Catalog.Format(msgs.locale, "previewWebViewLoadFailed", map[string]any{"error": error})
+}
+
+// PreviewComplexSVGNote says "此 SVG 包含滤镜或嵌入元素，原生渲染可能不完整"
+// in the language the app shows.
+//
+// 复杂 SVG 在原生看图器中无法完整渲染时的提示语。
+func PreviewComplexSVGNote() string { return In(i18n.Locale()).PreviewComplexSVGNote() }
+
+// PreviewComplexSVGNote says "此 SVG 包含滤镜或嵌入元素，原生渲染可能不完整"
+// in the language of msgs.
+//
+// 复杂 SVG 在原生看图器中无法完整渲染时的提示语。
+func (msgs Messages) PreviewComplexSVGNote() string {
+	return Catalog.Format(msgs.locale, "previewComplexSVGNote", nil)
+}
+
+// PreviewHTMLHint says "HTML 网页 · 点击预览"
+// in the language the app shows.
+//
+// 对话产物页 HTML 卡片无标题和摘要时的提示。
+func PreviewHTMLHint() string { return In(i18n.Locale()).PreviewHTMLHint() }
+
+// PreviewHTMLHint says "HTML 网页 · 点击预览"
+// in the language of msgs.
+//
+// 对话产物页 HTML 卡片无标题和摘要时的提示。
+func (msgs Messages) PreviewHTMLHint() string {
+	return Catalog.Format(msgs.locale, "previewHTMLHint", nil)
+}
+
+// PreviewPDFHint says "PDF 文档 · 点击预览"
+// in the language the app shows.
+//
+// 对话产物页 PDF 卡片的提示。
+func PreviewPDFHint() string { return In(i18n.Locale()).PreviewPDFHint() }
+
+// PreviewPDFHint says "PDF 文档 · 点击预览"
+// in the language of msgs.
+//
+// 对话产物页 PDF 卡片的提示。
+func (msgs Messages) PreviewPDFHint() string {
+	return Catalog.Format(msgs.locale, "previewPDFHint", nil)
+}

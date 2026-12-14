@@ -1,0 +1,234 @@
+package com.dzshzx.zeta.ui.chat
+
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
+import com.dzshzx.zeta.core.conv.ArtifactGroup
+import com.dzshzx.zeta.core.conv.ArtifactInfo
+import com.dzshzx.zeta.core.conv.ArtifactKind
+import com.dzshzx.zeta.core.formatBytes
+import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
+import com.dzshzx.zeta.ui.markdown.MarkdownTone
+import com.dzshzx.zeta.ui.markdown.StaticMarkdown
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
+import top.yukonga.miuix.kmp.basic.Scaffold
+
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class FilePreviewFlowTest : ComposeUiTest() {
+    private val bridges = mutableListOf<HubBridge>()
+    private val transports = mutableListOf<InMemoryHubTransport>()
+
+    @After
+    fun tearDown() {
+        bridges.forEach { it.close() }
+        transports.forEach { it.shutdown() }
+    }
+
+    @Test
+    fun artifactsPageDisplaysHtmlPdfBadgesPromptsDownloadOnOtherChipAndKeepsLongPressCopy() {
+        val html =
+            ArtifactInfo(
+                name = "report.html",
+                path = "/tmp/report.html",
+                kind = ArtifactKind.HTML,
+                group = ArtifactGroup.DOCUMENT,
+                size = 2048L,
+                preview = "Weekly Summary Dashboard",
+            )
+        val largePdf =
+            ArtifactInfo(
+                name = "huge.pdf",
+                path = "/tmp/huge.pdf",
+                kind = ArtifactKind.PDF,
+                group = ArtifactGroup.DOCUMENT,
+                size = MAX_PREVIEW_FILE_BYTES + 1024L,
+            )
+        val binary =
+            ArtifactInfo(
+                name = "dataset.xlsx",
+                path = "/tmp/dataset.xlsx",
+                kind = ArtifactKind.BINARY,
+                group = ArtifactGroup.OTHER,
+                size = 4096L,
+            )
+
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                CompositionLocalProvider(LocalBackend provides Backends.LOCAL) {
+                    ArtifactsPage(
+                        artifacts = listOf(html, largePdf, binary),
+                        read = { null },
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        awaitNodes(hasText("dataset.xlsx"))
+        advanceUi(500)
+
+        compose.onNodeWithText(Strings.filePreviewHtmlBadge()).assertIsDisplayed()
+        compose.onNodeWithText("Weekly Summary Dashboard").assertIsDisplayed()
+        compose.onNodeWithText(Strings.filePreviewPdfBadge()).assertIsDisplayed()
+        compose.onNodeWithText("huge.pdf").assertIsDisplayed()
+
+        // 点击其他文件芯片弹出下载确认弹窗
+        compose.onNodeWithText("dataset.xlsx").performClick()
+        awaitNodes(hasText(Strings.fileDownloadConfirmTitle()))
+        compose.onNodeWithText(Strings.fileDownloadAction()).assertIsDisplayed()
+        compose
+            .onNodeWithText(
+                Strings.fileDownloadConfirmSummary(
+                    "dataset.xlsx",
+                    formatBytes(4096L),
+                    "/tmp/dataset.xlsx",
+                ),
+            )
+            .assertIsDisplayed()
+
+        // 关闭弹窗后，长按仍保留复制路径菜单
+        compose.onNodeWithText(Strings.commonCancel()).performClick()
+        advanceUi(500)
+        compose.onNodeWithText("dataset.xlsx").performTouchInput { longClick() }
+        awaitNodes(hasText(Strings.chatCopyFilePath()))
+        compose.onNodeWithText(Strings.chatCopyFilePath()).performClick()
+        advanceUi(500)
+        val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        assertEquals("/tmp/dataset.xlsx", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+
+        // 超大 PDF 点击也应弹出超限下载确认
+        compose.onNodeWithText("huge.pdf").performClick()
+        awaitNodes(hasText(Strings.fileDownloadConfirmTitle()))
+        compose
+            .onNodeWithText(
+                Strings.fileDownloadTooLargeSummary(formatBytes(largePdf.size), "/tmp/huge.pdf"),
+            )
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun markdownFileLinkDispatchesToLocalOpenFileLinkWhenProvidedAndKeepsLongPressMenu() {
+        val openedFiles = mutableListOf<String>()
+        lateinit var context: Context
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            context = LocalContext.current
+            ZetaTheme(windowBackdrop = false) {
+                CompositionLocalProvider(LocalOpenFileLink provides { openedFiles += it }) {
+                    Scaffold {
+                        Box(
+                            Modifier.fillMaxSize().padding(top = 80.dp, start = 20.dp, end = 20.dp),
+                        ) {
+                            StaticMarkdown(
+                                content = "[查看表格](file:///srv/out/report.xlsx)",
+                                tone = MarkdownTone.Answer,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        awaitNodes(
+            SemanticsMatcher("has link annotation") { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any {
+                    it.getLinkAnnotations(0, it.length).isNotEmpty()
+                } == true
+            },
+        )
+        advanceUi(400)
+
+        compose.onNodeWithText("查看表格").performTouchInput { click(Offset(28f, 16f)) }
+        advanceUi(400)
+        assertEquals(listOf("/srv/out/report.xlsx"), openedFiles)
+
+        // 长按仍保留复制路径而不触发打开
+        compose.onNodeWithText("查看表格").performTouchInput { longClick(Offset(28f, 16f)) }
+        awaitNodes(hasText(Strings.chatCopyFilePath()))
+        compose.onNodeWithText(Strings.chatCopyFilePath()).performClick()
+        advanceUi(400)
+        assertEquals(1, openedFiles.size)
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        assertEquals(
+            "/srv/out/report.xlsx",
+            cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString(),
+        )
+    }
+
+    @Test
+    fun remoteArtifactDocumentPageLoadsViaHubFilesReadAndExposesExportMenu() {
+        val transport = InMemoryHubTransport().also(transports::add)
+        transport.onCall("files.read") {
+            buildJsonObject {
+                put("size", 24L)
+                put("truncated", false)
+                put("text", "# Remote Title\n\nBody text line")
+                put("binary", false)
+            }
+        }
+        val bridge = HubBridge { transport }.also(bridges::add)
+        bridge.bindClient(transport)
+        assertTrue(bridge.start())
+
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                CompositionLocalProvider(LocalHubBridge provides bridge) {
+                    ArtifactDocumentPage(
+                        target =
+                            RemoteDocumentTarget(
+                                title = "readme.md",
+                                backend = Backends.LOCAL,
+                                path = "/srv/readme.md",
+                                size = 24L,
+                                kind = ArtifactKind.MARKDOWN,
+                                mime = "text/markdown",
+                            ),
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        awaitNodes(hasText("Body text line"))
+        advanceUi(400)
+
+        compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
+        advanceUi(500)
+        compose.onNodeWithText(Strings.fileSaveToDevice()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.fileOpenWithOtherApp()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.chatShare()).assertIsDisplayed()
+    }
+}

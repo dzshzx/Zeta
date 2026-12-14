@@ -98,7 +98,7 @@ func (ch *Chat) opensShown(c *ui.Context, e ui.Element, list []items.Image, inde
 	if hasImageMenu || copyPath != "" {
 		e.ContextMenu(func(m *ui.Menu) {
 			if hasImageMenu {
-				ch.imageMenu(m, key, mime != "" || fetchFirst, false, false, func(act imageAction) {
+				ch.imageMenu(m, key, mime != "" || fetchFirst, true, false, false, func(act imageAction) {
 					if mime != "" {
 						ch.jobs = append(ch.jobs, ch.start(c, im, key, mime, act))
 					} else {

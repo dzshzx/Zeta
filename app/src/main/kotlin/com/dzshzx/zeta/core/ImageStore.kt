@@ -138,16 +138,46 @@ object ImageStore {
         subagentId: String,
     ): ByteArray? {
         if (ref is RemoteImage) return download(ref.url)
+        if (ref is FileImage) {
+            fetch(bridge, platform, backend, ref, convId, subagentId)?.str("data")?.let {
+                return Base64.getMimeDecoder().decode(it)
+            }
+            return downloadViaHubFiles(bridge, backend, ref.path)
+        }
         val data =
             when (ref) {
                 is InlineImage -> ref.base64
                 is SessionImage,
-                is FileImage,
                 is CoreImage ->
                     fetch(bridge, platform, backend, ref, convId, subagentId)?.str("data")
+                is FileImage,
                 is RemoteImage -> null
             } ?: return null
         return Base64.getMimeDecoder().decode(data)
+    }
+
+    private fun downloadViaHubFiles(
+        bridge: HubBridge?,
+        backend: String,
+        path: String,
+    ): ByteArray? {
+        val files = bridge?.files ?: return null
+        val temp = java.io.File.createTempFile("zeta-img-", ".tmp")
+        return try {
+            val downloaded =
+                files.download(backend, path, temp, limitBytes = MAX_DOWNLOAD).getOrNull()
+            if (
+                downloaded == null ||
+                    !temp.isFile ||
+                    temp.length() <= 0L ||
+                    temp.length() > MAX_DOWNLOAD
+            ) {
+                return null
+            }
+            temp.readBytes()
+        } finally {
+            temp.delete()
+        }
     }
 
     private fun download(url: String): ByteArray? {

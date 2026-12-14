@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"strings"
 	"sync/atomic"
@@ -54,6 +55,14 @@ func (w desktopWindow) Notify(n zui.Note) {
 // Withdraw 撤掉编号 id 的通知：mygo 的 Close 按编号撤（Windows 上去掉显示它的那个通知区图标，气泡随之消失）。
 func (w desktopWindow) Withdraw(id string) {
 	mygo.NewNotification(mygo.NotificationOptions{ID: id}).Close()
+}
+
+// NewWebView 在主线程上创建一个嵌入当前窗口的沙盒网页视图；不可用时返回错误。
+func (w desktopWindow) NewWebView(opts mygo.WebViewOptions) (*mygo.WebView, error) {
+	if w.win == nil {
+		return nil, errors.ErrUnsupported
+	}
+	return w.win.NewWebView(opts)
 }
 
 // ButtonsOverDark：看大图是黑底，系统按钮画浅色字形；关上后回到跟着主题。
