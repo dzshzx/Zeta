@@ -19,6 +19,9 @@ func styleMarkdown(c *ui.Context, answer, thinking *markdown.Theme) {
 	}
 	*thinking = widget.MarkdownBaseTheme(c, widget.SizeBodyM)
 	thinking.Text, thinking.Strong = k.Secondary, k.Secondary
+	for i := range thinking.Headings {
+		thinking.Headings[i].Weight = widget.WeightMarkdownHeading
+	}
 }
 
 type codeCopyKey struct{}

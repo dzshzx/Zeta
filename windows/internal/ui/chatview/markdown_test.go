@@ -23,6 +23,11 @@ func TestStyleMarkdownThinkingSizes(t *testing.T) {
 		if answer.Mark.A == 0 || thinking.Mark.A == 0 {
 			t.Errorf("Markdown 查找高亮色 Mark 不应为零值")
 		}
+		for i, h := range thinking.Headings {
+			if h.Weight != widget.WeightMarkdownHeading {
+				t.Errorf("thinking Headings[%d].Weight = %d，期望 %d", i, h.Weight, widget.WeightMarkdownHeading)
+			}
+		}
 	}, 200, 100)
 	tt.Frame()
 }
