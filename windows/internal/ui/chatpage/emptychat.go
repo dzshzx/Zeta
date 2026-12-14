@@ -55,9 +55,17 @@ func (a *Page) workingDirectory(c *ui.Context, p *chatPane, below bool) {
 	k := widget.Of(c)
 	cwd := a.chatCwd(p)
 	sub := a.hub.Name(p.src.Backend) + " · " + a.harness(p).Names.Title + " · " + cwd
-	menu := func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, cwd) }
+	copyPath := func() { chatview.CopyFilePath(c, cwd) }
+	if cwd != "" {
+		c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeyC, copyPath)
+	}
+	menu := func(m *ui.Menu) {
+		if cwd != "" && m.Item(locales.ChatCopyFilePath()).Shortcut(ui.Cmd|ui.Shift, ui.KeyC).Chosen() {
+			copyPath()
+		}
+	}
 	if !newChat(p) {
-		ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").MaxWidthPercent(100).ContextMenu(menu)
+		ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").MaxWidthPercent(100).Tooltip(sub).ContextMenu(menu)
 		return
 	}
 	b := ui.ButtonBase(c).Label(locales.ChatChangeCwd()).Tooltip(locales.ChatChangeCwd() + "\n" + cwd).ContextMenu(menu).

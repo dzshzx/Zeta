@@ -218,7 +218,7 @@ func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 	if icon == nil {
 		icon = widget.Gauge(spec.ActiveIndex, len(spec.Levels), ultracodeOn || speed.Faster())
 	}
-	widget.MenuButton(c.Key("effort"), func(t ui.Element) { widget.BarIcon(c, t, icon, label) }, func(m *widget.Menu) {
+	widget.MenuButtonShortcut(c.Key("effort"), ui.Ctrl|ui.Shift, ui.KeyM, func(t ui.Element) { widget.BarIcon(c, t, icon, label) }, func(m *widget.Menu) {
 		pick := func(icon *ui.SVG, name, value string) {
 			if m.Pick(icon, name, value == spec.Active) {
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, &value) })

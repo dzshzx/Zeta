@@ -21,12 +21,13 @@ func (s chatShell) Say(title, message string) { s.a.say(title, message) }
 
 func (s chatShell) Window() chatpage.Window { return s.a.Window }
 
-func (s chatShell) SidebarHidden() bool { return s.a.layout.hidden }
+func (s chatShell) SidebarHidden() bool { return s.a.layout.sidebarHidden() }
 
-func (s chatShell) SidebarWidth() float32 { return s.a.layout.width }
+func (s chatShell) SidebarWidth() float32 { return s.a.layout.shownWidth }
 
 func (s chatShell) ShowTasks(on bool) {
 	if on {
+		s.a.leaveNarrowSidebar()
 		s.a.page = pageTasks
 	} else {
 		s.a.page = pageHome

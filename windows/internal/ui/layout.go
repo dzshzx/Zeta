@@ -14,17 +14,25 @@ import (
 
 // 侧栏能拖到的最窄、最宽。
 const (
-	sidebarMin = 220
-	sidebarMax = 480
+	sidebarMin   = 220
+	sidebarMax   = 480
+	chatMin      = 320
+	dividerWidth = 1
 )
 
 type layout struct {
-	width  float32 // 侧栏宽度
-	hidden bool    // 侧栏收起来了
-	dirty  bool    // 拖过，还没存
+	width      float32 // 用户设定的侧栏宽度
+	shownWidth float32 // 窗口变窄时临时让出聊天区
+	hidden     bool    // 宽窗口保存的收起偏好
+	narrow     bool    // 两栏的最小宽度之和放不下
+	expanded   bool    // 在本次窄窗口中手动展开了侧栏
+	dirty      bool    // 拖过，还没存
 	// searchOpen：侧栏搜索栏正展开为输入框；searchFocus：下一帧把焦点放进搜索框（Ctrl+K 或点击入口）。
-	searchOpen  bool
-	searchFocus bool
+	searchOpen   bool
+	searchFocus  bool
+	searchActive bool
+	searchCursor string // 按会话记住键盘选中的搜索结果，正文命中会异步插入。
+	searchIndex  int    // 只在候选位置变化时跟随，允许用户用鼠标自由滚动。
 }
 
 func (a *App) loadLayout() {
@@ -41,13 +49,35 @@ func (a *App) SaveLayout() {
 	}
 }
 
-// toggleSidebar 收起或展开侧栏，马上存；收起时退出多选，避免隐藏后的快捷键劫持聊天页。
+// 窄窗口借用现有的收起布局。Ctrl+K 只在搜索时显示列表，Ctrl+B 可以手动切换。
+func (l *layout) sidebarHidden() bool {
+	if l.narrow {
+		return !l.expanded && !l.searchOpen
+	}
+	return l.hidden
+}
+
+func (a *App) leaveNarrowSidebar() {
+	if a.layout.narrow {
+		a.layout.expanded = false
+		a.clearSearch()
+	}
+}
+
 func (a *App) toggleSidebar() {
-	a.layout.hidden = !a.layout.hidden
-	if a.layout.hidden {
+	l := &a.layout
+	if l.narrow {
+		l.expanded = l.sidebarHidden()
+		if !l.expanded {
+			a.clearSearch()
+		}
+	} else {
+		l.hidden = !l.hidden
+		a.hub.Settings().SetSidebarHidden(l.hidden)
+	}
+	if l.sidebarHidden() {
 		a.clearSelection()
 	}
-	a.hub.Settings().SetSidebarHidden(a.layout.hidden)
 }
 
 func (a *App) frame(c *ui.Context, main func()) {
@@ -71,23 +101,46 @@ func (a *App) frame(c *ui.Context, main func()) {
 		}
 	}()
 	l := &a.layout
-	if l.hidden && !a.inSettings() {
-		ui.Box(c).Fill().Children(func() {
-			ui.Column(c).Fill().Children(main)
+	win, _ := c.Size()
+	if narrow := win < sidebarMin+dividerWidth+chatMin; narrow != l.narrow {
+		l.narrow, l.expanded = narrow, false
+		if l.sidebarHidden() {
+			a.clearSelection()
+		}
+	}
+	// 主区固定在同一个父元素下。若收起侧栏时从 Split 的第二栏移出，输入框会失焦并丢失正在组的字。
+	ui.Box(c).Fill().Children(func() {
+		hidden := l.sidebarHidden() && !a.inSettings()
+		var inset float32
+		if l.narrow && !hidden && !a.inSettings() {
+			// 两栏无法并排时只显示会话列表。选中对话后回到正文。
+			a.sidebar(c)
+			return
+		}
+		if !hidden {
+			a.splitSidebar(c, win)
+			inset = l.shownWidth + dividerWidth
+		}
+		ui.Column(c.Key("page")).Absolute().Left(inset).Right(0).Top(0).Bottom(0).Clip().Children(main)
+		if hidden && a.page != pageTasks && !a.chat.SubpageOpen() {
 			ui.Row(c).Absolute().Top(10).Left(10).Gap(2).Children(func() {
 				widget.IconButton(c, widget.IconSidebar, locales.LayoutShowSidebar()).OnClick(a.toggleSidebar)
 				if a.hub.HostCount() > 0 {
 					widget.IconButton(c, widget.IconNewChat, locales.LayoutNewChat()).OnClick(a.newChat)
 				}
 			})
-		})
-		return
-	}
-	split := ui.Split(c, &l.width, func() { a.sidebar(c) }, func() {
-		ui.Column(c).Fill().Children(main)
-	}).Fill().SplitReset(settings.DefaultSidebarWidth)
+		}
+	})
+}
+
+func (a *App) splitSidebar(c *ui.Context, win float32) {
+	l := &a.layout
+	maxWidth := max(sidebarMin, min(sidebarMax, win-dividerWidth-chatMin))
+	l.shownWidth = min(l.width, maxWidth)
+	split := ui.Split(c, &l.shownWidth, func() { a.sidebar(c) }, func() {}).
+		Fill().SplitLimits(ui.SplitLimits{FirstMin: sidebarMin, FirstMax: maxWidth}).SplitReset(settings.DefaultSidebarWidth)
 	if split.Changed() {
-		l.width = min(max(l.width, sidebarMin), sidebarMax)
+		l.width = l.shownWidth
 		l.dirty = true
 	}
 }
@@ -157,6 +210,12 @@ var chatKeys = []struct {
 	keys  string
 	label func() string
 }{
+	{"Alt+L", locales.ShortcutFocusComposer},
+	{"Ctrl+U", locales.ComposerPickFiles},
+	{"Ctrl+Shift+M", locales.ClaudecfgAgentEffort},
+	{"Ctrl+Shift+C", locales.ShortcutCopyCwd},
+	{"Ctrl+Alt+L", locales.SessionCopyLink},
+	{"↑ / ↓ / Enter", locales.ShortcutSearchStep},
 	{"Ctrl+F", locales.ShortcutFind},
 	{"Enter / Shift+Enter", locales.ShortcutFindStep},
 	{"Ctrl+A", locales.ShortcutSelectAll},
@@ -176,7 +235,7 @@ func (a *App) shortcuts(c *ui.Context) {
 
 func (a *App) focusSearch() {
 	a.leaveSettings()
-	if a.layout.hidden {
+	if a.layout.hidden && !a.layout.narrow {
 		a.toggleSidebar()
 	}
 	a.layout.searchOpen = true
@@ -199,9 +258,8 @@ func shortcutsSection(c *ui.Context) {
 func (a *App) openSession(s hostlink.Session) {
 	a.clearSelection()
 	a.page = pageHome
-	a.query = ""
-	a.layout.searchOpen = false
-	a.hub.SetQuery("")
+	a.layout.expanded = false
+	a.clearSearch()
 	a.hub.OpenSession(s)
 }
 

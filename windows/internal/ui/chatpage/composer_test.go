@@ -10,6 +10,21 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestComposerTextAlignsWithAnswer(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.pushItems(`[{"kind":"answer","id":"a1","text":"这是一行回答"}]`)
+	f.click(t, "消息")
+	f.tt.Type("正在输入")
+	f.tt.Key(ui.Cmd, ui.KeyHome)
+	f.tt.Frame()
+	answer, ok := f.tt.Find("这是一行回答")
+	caret, visible := f.tt.TextCaret()
+	if !ok || !visible || answer.X-caret.X > 1 || caret.X-answer.X > 1 {
+		t.Fatalf("宽窗口下输入栏光标 %v 与回答 %v 左边线不齐", caret, answer)
+	}
+}
+
 func TestComposerHeight(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -43,9 +58,16 @@ func TestComposerHeight(t *testing.T) {
 	if caret, ok := f.tt.TextCaret(); !ok || caret.Y < box.Bounds.Y || caret.Y+caret.H > box.Bounds.Y+box.Bounds.H {
 		t.Errorf("caret %v outside the input %v", caret, box.Bounds)
 	}
-	// 小窗口里也不少于手机版的 6 行
-	if got := composerMaxLines(300, line); got != 6 {
-		t.Errorf("small window max %d", got)
+	// 常规最小窗口仍可输入六行，放大到 200% 后给最后的回答留出空间。
+	f.tt.SetSize(900, 480)
+	f.tt.Frame()
+	if h := f.draftHeight(t) - pad; h < 6*line-1 || h > max(480.0/3, 6*line)+1 {
+		t.Errorf("窗口高 480 时输入区文字高 %.1f，实际行高 %.1f", h, line)
+	}
+	f.tt.SetSize(900, 240)
+	f.tt.Frame()
+	if got := f.draftHeight(t); got > pad+line+1 {
+		t.Errorf("窗口只有 240 高时，长草稿仍占据 %.1f", got)
 	}
 }
 

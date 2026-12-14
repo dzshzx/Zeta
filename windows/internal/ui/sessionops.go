@@ -76,7 +76,7 @@ func (a *App) sessionMenu(c *ui.Context, m *ui.Menu, s hostlink.Session) {
 	if m.Item(locales.SessionExport()).Chosen() {
 		a.export([]hostlink.Session{s})
 	}
-	if link := a.hub.RowLink(s); link != "" && m.Item(locales.SessionCopyLink()).Chosen() {
+	if link := a.hub.RowLink(s); link != "" && m.Item(locales.SessionCopyLink()).Shortcut(ui.Ctrl|ui.Alt, ui.KeyL).Chosen() {
 		c.Services().WriteClipboard(link)
 		c.Toast(locales.CommonCopied())
 	}
