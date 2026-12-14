@@ -618,3 +618,30 @@ func TestExplicitMultiSelectAndExitGuards(t *testing.T) {
 		t.Fatalf("openSession 后应退出多选并清空搜索：selecting=%v searching=%v query=%q", f.app.ops.selecting(), f.hub.Searching(), f.hub.Query())
 	}
 }
+
+func TestSessionMenuShortcutTargets(t *testing.T) {
+	f := newOpsFixture(t)
+	f.click(t, "修登录页")
+	for _, title := range []string{"修登录页", "看看日志"} {
+		if err := f.tt.RightClick(title); err != nil {
+			t.Fatal(err)
+		}
+		f.tt.Frame()
+		for _, key := range []string{"Ctrl+Alt+P", "Ctrl+Alt+R", "Ctrl+Alt+L", "Ctrl+Shift+A"} {
+			if shown := slices.Contains(f.tt.Texts(), key); shown != (title == "修登录页") {
+				t.Errorf("%s 菜单里 %s 的显示状态为 %t", title, key, shown)
+			}
+		}
+		f.tt.CloseMenu()
+	}
+	f.tt.SetSize(496, 700)
+	f.tt.Frame()
+	f.tt.Key(ui.Cmd, ui.KeyB)
+	if err := f.tt.RightClick("修登录页"); err != nil {
+		t.Fatal(err)
+	}
+	f.tt.Frame()
+	if slices.Contains(f.tt.Texts(), "Ctrl+Alt+L") || !slices.Contains(f.tt.Menu(), "复制对话链接") {
+		t.Fatal("窄窗中仍提示了隐藏对话的快捷键或丢失行操作")
+	}
+}
