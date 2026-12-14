@@ -97,6 +97,9 @@ func (p *searchPanel) showResults(c *ui.Context, a *App, maxH float32, small boo
 		if !small && e.section != "" {
 			total += 32
 		}
+		if total+top+bottom >= maxH {
+			break
+		}
 	}
 	p.list.Key = func(i int) any { return rows[i].key }
 	ui.List(c.Key("results"), &p.list, len(rows), func(i int) {

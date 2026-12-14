@@ -43,7 +43,7 @@ func (a *Page) sendDraft(p *chatPane) {
 	})
 }
 
-func (a *Page) draftField(c *ui.Context, p *chatPane, hint, before string, ready bool) ui.Element {
+func (a *Page) draftField(c *ui.Context, p *chatPane, hint, before string, ready bool, line float32) ui.Element {
 	d := &p.input.doc
 	svc := c.Services()
 	opt := richtext.EditorOptions{
@@ -74,9 +74,7 @@ func (a *Page) draftField(c *ui.Context, p *chatPane, hint, before string, ready
 		},
 	}
 	_, winH := c.Size()
-	_, natural := c.MeasureText(0, ui.Span{Text: "M", Size: composerFontSize})
-	line := max(natural, composerFontSize*composerLeading)
-	lines := composerMaxLines(winH, natural)
+	lines := composerMaxLines(winH, line)
 	var in ui.Element
 	// 用外层留白隔开正文和工具栏，避免滚动时露出下一行，保持代码块左右边距一致。
 	col := ui.Column(c.Key("draft")).Grow(1).MinWidth(0).Padding(5, draftPadding)

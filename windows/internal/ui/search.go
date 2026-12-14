@@ -14,9 +14,6 @@ import (
 
 func (a *App) searchField(c *ui.Context) {
 	if a.layout.panel != nil || !a.layout.searchOpen && a.query == "" {
-		if a.layout.panel == nil && a.hub.Query() != "" {
-			a.hub.SetQuery("")
-		}
 		widget.NavItem(c, widget.IconSearch, locales.ShortcutSearch(), "Ctrl+K", false).KeepFocus().OnClick(a.focusSearch)
 		return
 	}
@@ -47,15 +44,22 @@ func (a *App) searchField(c *ui.Context) {
 		a.clearSearch()
 		a.clearSelection()
 	})
-	if a.query != a.hub.Query() {
-		a.layout.searchCursor = ""
-		a.hub.SetQuery(a.query)
-		a.clearSelection()
+	a.syncSidebarQuery()
+}
+
+// 侧栏开始构建时和输入框编辑后都要同步，独立面板只借用中枢搜索。
+func (a *App) syncSidebarQuery() {
+	if a.layout.panel != nil || a.query == a.hub.Query() {
+		return
 	}
+	a.layout.searchCursor = ""
+	a.hub.SetQuery(a.query)
+	a.clearSelection()
 }
 
 func (a *App) clearSearch() {
-	if a.hub.Searching() {
+	// 只有退出侧栏筛选才回到列表顶部。面板中临时输入的词不改变滚动位置。
+	if strings.TrimSpace(a.query) != "" {
 		a.sideList.ScrollTo(0, ui.Start)
 	}
 	a.query = ""

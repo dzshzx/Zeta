@@ -3,6 +3,7 @@ package chatpage
 import (
 	"strings"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui/richtext"
 	"golang.org/x/net/html"
 )
@@ -49,6 +50,9 @@ func readDraftHTML(markup, plain string) (richtext.Text, bool) {
 	}
 	// 从电子表格复制时，制表符比 HTML 的空白更可靠。带合并单元格等不规则选区保留原文。
 	if table && !empty {
+		if widget.LongText(plain) {
+			return richtext.Text{}, false
+		} // 长表格会在输入框里折叠，无需再逐格排版。
 		return clipboardTable(plain), false
 	}
 	// 仅给语法上色的网页不能替换编辑器提供的空白和缩进。

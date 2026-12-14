@@ -169,7 +169,7 @@ func TestDraftPictureOpensOriginalAndRemovalDeletesUpload(t *testing.T) {
 		got = data
 		return name, nil
 	}
-	f.click(t, fileLabel(pic))
+	f.click(t, fileText(pic).label)
 	f.clickWhenEnabled(t, "保存")
 	waitFor(t, f, func() bool { return got != nil })
 	if !bytes.Equal(got, original) {
@@ -410,7 +410,7 @@ func TestFileChipsKeepVersionsAndFocus(t *testing.T) {
 	two := &comp.QueuedFile{ID: 12, Name: "季度预算与各项费用核对记录-内部评审-20260515.xlsx", Failed: "连接中断"}
 	f.app.pane.att.Files = []*comp.QueuedFile{one, two}
 	f.tt.Frame()
-	f.see(t, fileLabel(one), fileLabel(two), "正在上传 25% · 52 MB", "上传失败")
+	f.see(t, fileText(one).label, fileText(two).label, "正在上传 25% · 52 MB", "上传失败")
 	var removed []string
 	for _, row := range f.tt.AccessAll() {
 		if row.Role == ui.RoleButton && row.Name == "移除" {
@@ -420,7 +420,7 @@ func TestFileChipsKeepVersionsAndFocus(t *testing.T) {
 	if len(removed) != 2 || !strings.Contains(removed[0], one.Name) || !strings.Contains(removed[1], two.Name) {
 		t.Fatalf("移除按钮没有标明对应的附件 %q", removed)
 	}
-	if tip := fileTooltip(two); !strings.Contains(tip, two.Name) || !strings.Contains(tip, two.Failed) {
+	if tip := fileText(two).tip; !strings.Contains(tip, two.Name) || !strings.Contains(tip, two.Failed) {
 		t.Fatalf("附件提示缺少文件名或错误原因 %q", tip)
 	}
 	f.clickButton(t, "移除", 1)

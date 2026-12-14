@@ -361,10 +361,11 @@ func (a *Page) View(c *ui.Context) {
 		a.savedPrompts(c, p)
 		p.list.QuestionDialog(c)
 		a.paneDialogs(c, p)
-		if p.find.open || p.src.Conv == nil || p.src.CwdProblem != nil || p.state.Blocked || len(p.state.Prompts) > 0 || a.hub.Off(p.src.Backend) {
+		free := p.src.Conv != nil && p.src.CwdProblem == nil && !p.state.Blocked && len(p.state.Prompts) == 0 && !a.hub.Off(p.src.Backend)
+		if !free || p.find.open {
 			p.editorExpanded = false
 		}
-		centered := !p.editorExpanded && a.centerComposer(c, p)
+		centered := free && !p.editorExpanded && a.centerComposer(c, p)
 		a.chatHeader(c, p, centered)
 		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {

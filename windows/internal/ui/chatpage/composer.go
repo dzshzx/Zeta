@@ -37,7 +37,9 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 			row.Grow(1).MinHeight(0)
 		}
 		row.Children(func() {
-			in := a.draftField(c, p, hint, before, ready)
+			_, natural := c.MeasureText(0, ui.Span{Text: "M", Size: composerFontSize})
+			line := max(natural, composerFontSize*composerLeading)
+			in := a.draftField(c, p, hint, before, ready, line)
 			if ready {
 				in.KeyShortcuts(ui.Alt, ui.KeyL)
 				c.OnWindowShortcut(ui.Alt, ui.KeyL, func() {
@@ -69,9 +71,7 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 				p.caret.resume = false
 			}
 			p.caret.focused = in.Focused()
-			_, natural := c.MeasureText(0, ui.Span{Text: "M", Size: composerFontSize})
 			// 手动换过行或自然折到了五行再提供展开。展开后即使删空也不改变回车的作用。
-			line := max(natural, composerFontSize*composerLeading)
 			wrapped := p.draft != "" && in.LayoutBounds().H >= 5*line-1
 			if ready && (p.editorExpanded || strings.Contains(p.draft, "\n") || wrapped) {
 				label, icon := locales.ComposerExpand(), widget.IconExpand
@@ -332,8 +332,7 @@ const (
 
 // 常规窗口按高度的三分之一算行数，上限至少为六行。大幅放大后，先给顶栏、
 // 输入框的内外边距和工具栏、最后一行回答及其操作留足位置，其余文字在输入框内滚动。
-func composerMaxLines(winH, natural float32) int {
-	line := max(natural, composerFontSize*composerLeading)
+func composerMaxLines(winH, line float32) int {
 	const reserved = headerHeight + 160
 	return min(max(6, int(winH/3/line)), max(1, int((winH-reserved)/line)))
 }
