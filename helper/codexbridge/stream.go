@@ -269,13 +269,14 @@ func (b *bridge) onErrorNotification(raw json.RawMessage) {
 
 func (b *bridge) onTextDelta(raw json.RawMessage, kind string) {
 	var p struct {
+		TurnID string `json:"turnId"`
 		ItemID string `json:"itemId"`
 		Delta  string `json:"delta"`
 	}
 	if json.Unmarshal(raw, &p) != nil || p.Delta == "" {
 		return
 	}
-	ts := b.curStream
+	ts := b.streamFor(p.TurnID)
 	if ts == nil {
 		return
 	}
@@ -288,13 +289,14 @@ func (b *bridge) onTextDelta(raw json.RawMessage, kind string) {
 
 func (b *bridge) onToolOutputDelta(raw json.RawMessage) {
 	var p struct {
+		TurnID string `json:"turnId"`
 		ItemID string `json:"itemId"`
 		Delta  string `json:"delta"`
 	}
 	if json.Unmarshal(raw, &p) != nil || p.ItemID == "" || p.Delta == "" {
 		return
 	}
-	ts := b.curStream
+	ts := b.streamFor(p.TurnID)
 	if ts == nil {
 		return
 	}
@@ -316,23 +318,32 @@ func popNextSteerLocked(t *turnState) *queuedSteer {
 	return nil
 }
 
-func parseItemParams(raw json.RawMessage) (codexitem.Item, bool) {
+func (b *bridge) streamFor(turnID string) *turnStream {
+	if !b.activeTurn.matches(turnID) {
+		return nil
+	}
+	return b.curStream
+}
+
+func parseItemParams(raw json.RawMessage) (codexitem.Item, string, bool) {
 	var env struct {
-		Item json.RawMessage `json:"item"`
+		TurnID string          `json:"turnId"`
+		Item   json.RawMessage `json:"item"`
 	}
 	if json.Unmarshal(raw, &env) != nil {
-		return codexitem.Item{}, false
+		return codexitem.Item{}, "", false
 	}
-	return codexitem.Parse(env.Item)
+	it, ok := codexitem.Parse(env.Item)
+	return it, env.TurnID, ok
 }
 
 func (b *bridge) onItemStarted(raw json.RawMessage) {
-	it, ok := parseItemParams(raw)
+	it, turnID, ok := parseItemParams(raw)
 	if !ok {
 		return
 	}
 	b.endActivity(it)
-	ts := b.curStream
+	ts := b.streamFor(turnID)
 	if ts == nil {
 		return
 	}
@@ -377,12 +388,12 @@ func (b *bridge) onUserMessageStarted(ts *turnStream) {
 }
 
 func (b *bridge) onItemCompleted(raw json.RawMessage) {
-	it, ok := parseItemParams(raw)
+	it, turnID, ok := parseItemParams(raw)
 	if !ok || it.ID == "" {
 		return
 	}
 	b.endActivity(it)
-	ts := b.curStream
+	ts := b.streamFor(turnID)
 	if ts == nil {
 		if it.Type == "commandExecution" {
 			for _, s := range it.Steps() {
@@ -569,13 +580,14 @@ func (b *bridge) emitBackgroundTasksChanged() {
 
 func (b *bridge) onTurnPlanUpdated(raw json.RawMessage) {
 	var p struct {
+		TurnID      string               `json:"turnId"`
 		Explanation string               `json:"explanation"`
 		Plan        []codexitem.PlanStep `json:"plan"`
 	}
 	if json.Unmarshal(raw, &p) != nil || len(p.Plan) == 0 {
 		return
 	}
-	ts := b.curStream
+	ts := b.streamFor(p.TurnID)
 	if ts == nil {
 		return
 	}

@@ -2,6 +2,7 @@ package codexbridge
 
 import (
 	"encoding/json"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -398,6 +399,45 @@ func TestCommandFinishedAfterTurnStillReports(t *testing.T) {
 		b, _ := json.Marshal(m)
 		return m["type"] == "user" && strings.Contains(string(b), "做完了") && strings.Contains(string(b), `"bg"`)
 	})
+}
+
+func TestLateItemsCannotSplitCurrentTurn(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	lines := h.runTurn(func() {
+		h.notifyRaw("item/agentMessage/delta", `{"threadId":"thr-1","turnId":"t-1","itemId":"a","delta":"本轮"}`)
+		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"old","item":{"type":"commandExecution","id":"bg","command":"make","status":"inProgress"}}`)
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"old","item":{"type":"commandExecution","id":"bg","command":"make","status":"completed","exitCode":0,"aggregatedOutput":"旧命令结束"}}`)
+		h.notifyRaw("item/agentMessage/delta", `{"threadId":"thr-1","turnId":"old","itemId":"a","delta":"旧增量"}`)
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"old","item":{"type":"agentMessage","id":"old","text":"旧消息"}}`)
+		h.notifyRaw("turn/plan/updated", `{"threadId":"thr-1","turnId":"old","plan":[{"step":"旧计划","status":"completed"}]}`)
+		h.notifyRaw("item/agentMessage/delta", `{"threadId":"thr-1","turnId":"t-1","itemId":"a","delta":"回答"}`)
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"agentMessage","id":"a","text":"本轮回答"}}`)
+		h.notifyRaw("turn/completed", turnDone)
+	})
+	if got := texts(lines); !slices.Equal(got, []string{"本轮回答"}) {
+		t.Errorf("迟到的条目污染或切断了新回答 %q", got)
+	}
+	if names, _ := toolCalls(lines); len(names) != 0 {
+		t.Error("迟到的工具调用在新轮次里重新开始", names)
+	}
+	if !slices.ContainsFunc(lines, func(m map[string]any) bool {
+		b, _ := json.Marshal(m)
+		return m["type"] == "user" && strings.Contains(string(b), "旧命令结束")
+	}) {
+		t.Error("缺少旧轮的后台命令结果")
+	}
+}
+
+func TestLateUserItemDoesNotConsumeSteer(t *testing.T) {
+	turn := &turnState{sid: "s", prevTurnID: "old", seenInitialUserMsg: true, pendingSteers: []*queuedSteer{{sent: true}}}
+	b := &bridge{Runtime: bridgekit.NewRuntime(t.Context(), io.Discard), activeTurn: turn}
+	b.SetSessionID("s")
+	turn.stream = b.newTurnStream()
+	b.curStream = turn.stream
+	b.onItemStarted(json.RawMessage(`{"turnId":"old","item":{"type":"userMessage","id":"old-input","content":[]}}`))
+	if len(turn.pendingSteers) != 1 {
+		t.Fatal("尚未拿到新轮编号时，旧消息消费了新轮插话")
+	}
 }
 
 func TestLateNoticeOfPreviousTurn(t *testing.T) {
