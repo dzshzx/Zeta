@@ -13,18 +13,20 @@ import (
 // started-<名字>，等 release-<名字> 出现才退出，所以测试能控制每个构建占着名额多久。
 func gradleRepo(t *testing.T) string {
 	t.Helper()
-	script, err := os.ReadFile(filepath.Join("..", "gradle"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	for _, sub := range []string{"tools", "run"} {
+	for _, sub := range []string{"tools", "scripts", "run"} {
 		if err := os.Mkdir(filepath.Join(dir, sub), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "tools/gradle"), script, 0o755); err != nil {
-		t.Fatal(err)
+	for _, file := range []string{"tools/gradle", "scripts/load-gate.sh"} {
+		script, err := os.ReadFile(filepath.Join("..", "..", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, file), script, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	writeExec(t, filepath.Join(dir, "tools/java-home"), "echo /nonexistent")
 	if err := os.WriteFile(filepath.Join(dir, "tools/own-scope.sh"), []byte("own_scope() { OWN_SCOPE=(); }\n"), 0o644); err != nil {
@@ -33,6 +35,29 @@ func gradleRepo(t *testing.T) string {
 	writeExec(t, filepath.Join(dir, "gradlew"),
 		`touch "$ZETA_TEST_DIR/started-$1"; while [ ! -e "$ZETA_TEST_DIR/release-$1" ]; do sleep 0.05; done`)
 	return dir
+}
+
+func TestGradleLoadGateLease(t *testing.T) {
+	dir := gradleRepo(t)
+	writeExec(t, filepath.Join(dir, "agent-hooks"), `[ "$1 $2 $3 $4" = "load-gate --kind gradle --" ] || exit 11
+[ "$_ZETA_GRADLE_GATED" = 1 ] || exit 12
+echo queued
+shift 4
+exec "$@"`)
+	writeExec(t, filepath.Join(dir, "gradlew"), `printf 'built %s\n' "$1"`)
+	lease := filepath.Join(dir, "lease")
+	for _, tc := range []struct{ name, script, want string }{
+		{"stale", "touch \"$AGENT_LOAD_GATE_LEASE\"", "queued\nbuilt two words\n"},
+		{"live", "exec 8>\"$AGENT_LOAD_GATE_LEASE\"; flock 8", "built two words\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "HOME=" + dir, "XDG_RUNTIME_DIR=" + dir, "AGENT_LOAD_GATE_LEASE=" + lease}
+			rc, got := run(t, env, "bash", "-ec", tc.script+"; exec \"$1\" 'two words'", "test", filepath.Join(dir, "tools/gradle"))
+			if rc != 0 || got != tc.want {
+				t.Fatalf("退出码 %d，输出 %q，期望 %q", rc, got, tc.want)
+			}
+		})
+	}
 }
 
 func startGradle(t *testing.T, dir, name, slots string) *exec.Cmd {
