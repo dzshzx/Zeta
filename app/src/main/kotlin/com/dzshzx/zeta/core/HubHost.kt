@@ -102,7 +102,7 @@ internal constructor(
     internal var directStarted: Boolean = false
         private set
 
-    private var screenOffReceiver: BroadcastReceiver? = null
+    private var systemReceiver: BroadcastReceiver? = null
     private var started = false
     private val lockGraceHandler = Handler(Looper.getMainLooper())
     private var lockGraceRunnable: Runnable? = null
@@ -229,7 +229,7 @@ internal constructor(
         started = true
         activateHubBridge()
         if (startAndroidServices) {
-            registerScreenOffReceiver()
+            registerSystemReceiver()
             registerLifecycleCallbacks()
             platformProvider().startServices()
             AccessibilityGuard.start(app)
@@ -279,9 +279,9 @@ internal constructor(
     fun shutdown() {
         silentState = false
         cancelLockGrace()
-        screenOffReceiver?.let {
+        systemReceiver?.let {
             runCatching { app.unregisterReceiver(it) }
-            screenOffReceiver = null
+            systemReceiver = null
         }
         detachHubBridge()
         if (zetaHubLazy.isInitialized()) {
@@ -543,12 +543,18 @@ internal constructor(
         )
     }
 
-    private fun registerScreenOffReceiver() {
-        if (screenOffReceiver != null) return
+    private fun registerSystemReceiver() {
+        if (systemReceiver != null) return
         val receiver =
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     when (intent.action) {
+                        Intent.ACTION_TIMEZONE_CHANGED -> {
+                            val zone =
+                                intent.getStringExtra(Intent.EXTRA_TIMEZONE)
+                                    ?: TimeZone.getDefault().id
+                            hubBridge?.conversations?.syncTimeZone(zone)
+                        }
                         Intent.ACTION_SCREEN_OFF -> handleScreenOff()
                         Intent.ACTION_SCREEN_ON -> handleScreenOnOrUnlocked(isUserPresent = false)
                         Intent.ACTION_USER_PRESENT -> handleScreenOnOrUnlocked(isUserPresent = true)
@@ -557,12 +563,13 @@ internal constructor(
             }
         val filter =
             IntentFilter().apply {
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
             }
         app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        screenOffReceiver = receiver
+        systemReceiver = receiver
     }
 
     private fun onActivitiesChanged() {

@@ -135,6 +135,36 @@ class HubWatchedExtrasRefreshTest {
     }
 
     @Test
+    fun changingTimeZoneRefreshesOpenBoardsAfterSyncAndKeepsSelection() {
+        val conv = conversations.current
+        bridge.conversations.watchAgentTree(conv, on = true, nodeId = "node")
+        bridge.conversations.watchSwarm(conv, watching = true, member = "member")
+        settle()
+        transport.clearCalls()
+
+        bridge.conversations.syncTimeZone("Asia/Shanghai")
+        settle()
+        assertEquals("local.set_timezone", transport.recordedCalls.first().method)
+        assertEquals(
+            "node",
+            transport.calls("agent_tree").single().params["node_id"]?.jsonPrimitive?.content,
+        )
+        assertEquals(
+            "member",
+            transport.calls("swarm").single().params["member"]?.jsonPrimitive?.content,
+        )
+        assertEquals(0, taskOutputCalls())
+
+        bridge.conversations.watchAgentTree(conv, on = false)
+        bridge.conversations.watchSwarm(conv, watching = false)
+        settle()
+        transport.clearCalls()
+        bridge.conversations.syncTimeZone("America/New_York")
+        settle()
+        assertEquals(listOf("local.set_timezone"), transport.recordedCalls.map { it.method })
+    }
+
+    @Test
     fun closingOneBoardKeepsTheSharedSubscription() {
         val conv = conversations.current
         bridge.conversations.watchWorkflow(conv, "w1", on = true)

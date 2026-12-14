@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import android.app.Activity
 import android.app.Application
+import android.content.Intent
 import android.net.ConnectivityManager
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
@@ -282,6 +283,25 @@ class HubHostLifecycleTest {
         assertTrue(transport.calls("refresh").isNotEmpty())
         assertTrue(transport.calls("claudecfg.defaults").isNotEmpty())
         assertEquals("s-pending", transport.calls("open").last().params.str("id"))
+    }
+
+    @Test
+    fun systemTimeZoneChangeReachesRunningHubUntilShutdown() {
+        val transport = InMemoryHubTransport()
+        val runtime = testRuntime(app, transport, startAndroidServices = true).also(runtimes::add)
+        val zone =
+            if (TimeZone.getDefault().id == "Asia/Shanghai") "America/New_York" else "Asia/Shanghai"
+        val change = Intent(Intent.ACTION_TIMEZONE_CHANGED).putExtra(Intent.EXTRA_TIMEZONE, zone)
+        transport.clearCalls()
+        app.sendBroadcast(change)
+        shadowOf(app.mainLooper).idle()
+        runtime.host.flushSync()
+        assertEquals(zone, transport.calls("local.set_timezone").single().params.str("timezone"))
+
+        runtime.host.shutdown()
+        app.sendBroadcast(change)
+        shadowOf(app.mainLooper).idle()
+        assertEquals(1, transport.calls("local.set_timezone").size)
     }
 
     @Test

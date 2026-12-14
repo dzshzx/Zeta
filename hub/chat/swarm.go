@@ -254,14 +254,31 @@ func (b SwarmBoard) SubtitleIn(lang string, zone *time.Location) string {
 	if terminated > 0 {
 		parts = append(parts, msgs.SwarmSummaryTerminated(terminated))
 	}
-	var lastStamp int64
-	if n := len(b.Messages); n > 0 && b.LastPostTime != "" && b.Messages[n-1].Time == b.LastPostTime {
-		lastStamp = b.Messages[n-1].Timestamp
-	}
-	if t := BoardShortTime(lastStamp, b.LastPostTime, zone); t != "" {
+	if t := BoardShortTime(b.lastPostTimestamp(), b.LastPostTime, zone); t != "" {
 		parts = append(parts, msgs.SwarmSummaryLastPost(t))
 	}
 	return strings.Join(parts, " · ")
+}
+
+// 顶栏的时间对应最后一条普通帖子，只有整页都是控制消息时才取控制消息。
+// 分页可能没有这条记录，不能借用别的帖子的时间戳。
+func (b SwarmBoard) lastPostTimestamp() int64 {
+	if b.LastPostTime == "" {
+		return 0
+	}
+	var fallback int64
+	for _, m := range slices.Backward(b.Messages) {
+		if m.Time != b.LastPostTime {
+			continue
+		}
+		if m.Control == nil {
+			return m.Timestamp
+		}
+		if fallback == 0 {
+			fallback = m.Timestamp
+		}
+	}
+	return fallback
 }
 
 // FilterChoices 返回消息板成员筛选芯片名称列表（协调者优先 → 未终止优先 → 按名称不区分大小写排序）；

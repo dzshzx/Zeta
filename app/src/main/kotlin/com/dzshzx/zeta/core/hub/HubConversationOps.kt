@@ -1122,11 +1122,22 @@ internal constructor(
                 SetTimeZoneParamsWire.serializer(),
                 SetTimeZoneParamsWire(timeZone),
             ),
-        )
+        ) { client ->
+            // 换时区不会产生消息增量，等中枢切换完再刷新正在看的页面。
+            val current = conversations?.current ?: return@callIfRunning
+            swarmBoard.refresh(client, current)
+            agentTreeBoard.refresh(client, current)
+        }
 
-    private fun callIfRunning(method: String, params: JsonObject = JsonObject(emptyMap())) {
+    private fun callIfRunning(
+        method: String,
+        params: JsonObject = JsonObject(emptyMap()),
+        onSuccess: ((HubTransport) -> Unit)? = null,
+    ) {
         val client = runtime.binding.running ?: return
-        submitControl { runCatching { client.call(method, params) } }
+        submitControl {
+            runCatching { client.call(method, params) }.onSuccess { onSuccess?.invoke(client) }
+        }
     }
 
     fun mcpStatus(conversation: Conversation): List<McpServer> =
