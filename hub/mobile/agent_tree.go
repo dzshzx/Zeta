@@ -84,7 +84,7 @@ func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, process
 	)
 	if hasNonSwarm {
 		entry = chat.AgentTreeEntryFromRoots(s, nonSwarmRoots, mode, boostKind, processAlive, locale)
-		page := buildAgentTreePage(chat.AgentTreeBoardFromRoots(s, nonSwarmRoots, mode, boostKind, processAlive), "", locale)
+		page := buildAgentTreePage(chat.AgentTreeBoardFromRoots(s, nonSwarmRoots, mode, boostKind, processAlive), "", locale, time.Local)
 		fallback = &page
 		title = entry.Title
 	} else {
@@ -195,7 +195,7 @@ func init() {
 		return page, nil
 	})
 	convReading("agent_tree", func(c *Core, conv *chat.Conversation, p agentTreeParams) (any, error) {
-		return buildAgentTreePage(conv.AgentTreeBoard(), p.NodeID, i18n.Locale(), c.convModelLists(conv)...), nil
+		return buildAgentTreePage(conv.AgentTreeBoard(), p.NodeID, i18n.Locale(), c.Now().Location(), c.convModelLists(conv)...), nil
 	})
 	blocking("agent_tree.message", func(c *Core, p agentTreeMessageParams) (any, error) {
 		rawCaller, err := c.chatConvLoader(p.ConvID, func(ch *hub.Chat) any {
@@ -243,7 +243,7 @@ func projectAgentTreeNode(n chat.AgentTreeBoardNode, boostKind, locale string, m
 	}
 }
 
-func buildAgentTreePage(b chat.AgentTreeBoard, nodeID, locale string, modelLists ...[]chat.ModelOption) AgentTreePage {
+func buildAgentTreePage(b chat.AgentTreeBoard, nodeID, locale string, zone *time.Location, modelLists ...[]chat.ModelOption) AgentTreePage {
 	msgs := locales.In(locale)
 	nodes := make([]AgentTreeNodeView, len(b.Nodes))
 	nodeIdxByID := make(map[string]int, len(b.Nodes))
@@ -291,7 +291,7 @@ func buildAgentTreePage(b chat.AgentTreeBoard, nodeID, locale string, modelLists
 		msg.ToLabel = cmp.Or(msg.ToLabel, msg.ToID)
 		messages[i] = AgentTreeMessageView{
 			AgentTreeMessage: msg,
-			ShortTime:        cmp.Or(m.ShortTime, msg.Time),
+			ShortTime:        chat.BoardShortTime(msg.Timestamp, msg.Time, zone),
 			KindText:         chat.AgentTreeMessageKindText(m.Kind, locale),
 			KindTone:         chat.AgentTreeMessageTone(m.Kind),
 		}

@@ -61,7 +61,7 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 		`{"name":"coordinator","role":"coordinator","kind":"coordinator","model":"opus","status":"waiting","steps":3},` +
 		`{"name":"w1","role":"worker","model":"sonnet","status":"working","conversationId":"conv-w1","steps":8,"channels":["hub"]}],` +
 		`"messages":[` +
-		`{"seq":11,"agent":"coordinator","text":"@all 开始","all":true},` +
+		`{"seq":11,"agent":"coordinator","text":"@all 开始","all":true,"time":"2026-12-14T16:12:00Z"},` +
 		`{"seq":12,"agent":"w1","text":"@#hub 进度","channelMentions":["hub"],"viaChannel":["coordinator"]}]}`)
 
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.SwarmBoard().Loaded })
@@ -77,11 +77,20 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 		t.Fatalf("delta.Seq=%d 应大于 baseSeq=%d", delta.Seq, baseSeq)
 	}
 
-	assertSwarmZhPage(t, call[SwarmPage](t, c, "swarm", nil))
+	c.SetTimeZone("Asia/Shanghai")
+	zh := call[SwarmPage](t, c, "swarm", nil)
+	assertSwarmZhPage(t, zh)
+	if got := zh.Messages[0].ShortTime; got != "12-15 00:12" {
+		t.Errorf("跨日后的工作板时间 %q", got)
+	}
+	c.SetTimeZone("America/New_York")
 
 	filtered := call[SwarmPage](t, c, "swarm", map[string]string{"member": "w1"})
 	if filtered.MemberFilter != "w1" || len(filtered.Messages) != 2 {
 		t.Fatalf("按 w1 筛选应保留 #11(@all) 与 #12(自发)：%+v", filtered.Messages)
+	}
+	if got := filtered.Messages[0].ShortTime; got != "12-14 11:12" {
+		t.Errorf("切换时区后工作板时间 %q", got)
 	}
 	filteredGhost := call[SwarmPage](t, c, "swarm", map[string]string{"member": "ghost"})
 	if len(filteredGhost.Messages) != 1 || filteredGhost.Messages[0].Seq != 11 {
@@ -208,11 +217,15 @@ func TestSwarmEarlierPaginationLocateAndStale(t *testing.T) {
 	mu.Unlock()
 
 	mu.Lock()
-	nextEarlier = json.RawMessage(`{"messages":[{"seq":6,"agent":"coordinator","text":"p6"},{"seq":18,"agent":"w1","text":"p18"}],"omitted":5,"total":20,"boardEpoch":1}`)
+	nextEarlier = json.RawMessage(`{"messages":[{"seq":6,"agent":"coordinator","text":"p6","time":"2026-12-14T12:13:07Z"},{"seq":18,"agent":"w1","text":"p18"}],"omitted":5,"total":20,"boardEpoch":1}`)
 	mu.Unlock()
+	c.SetTimeZone("Asia/Shanghai")
 	loc = call[SwarmEarlierReply](t, c, "swarm.earlier", map[string]any{"locate_seq": 6})
 	if !loc.Located || !loc.Found || loc.LocateSeq != 6 || loc.LocateIndex != 0 || loc.Omitted != 5 {
 		t.Fatalf("省略区间定位不对：%+v", loc)
+	}
+	if got := loc.Board.Messages[loc.LocateIndex].ShortTime; got != "12-14 20:13" {
+		t.Fatalf("读回历史时使用了错误时区 %q", got)
 	}
 	gotSeqs := make([]int, len(loc.Board.Messages))
 	for i, m := range loc.Board.Messages {

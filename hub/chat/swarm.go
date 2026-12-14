@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -103,20 +104,35 @@ func IsSwarmTerminated(status string) bool {
 	return false
 }
 
-// SwarmShortTime 把 HH:MM:SS 或 YYYY-MM-DD[ T]HH:MM[:SS] 简化为短时间（保留非时间原文）。
-func SwarmShortTime(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if len(trimmed) == 8 && trimmed[2] == ':' && trimmed[5] == ':' {
-		return trimmed[:5]
+// BoardShortTime 以查看消息的设备时区显示汇报和帖子。优先使用事件毫秒时间戳，
+// 没有时间戳时只换算带时区的时间，旧记录中没有时区的钟点保留原意。
+func BoardShortTime(timestamp int64, raw string, zone *time.Location) string {
+	raw = strings.TrimSpace(raw)
+	clockOnly := (len(raw) == 5 || len(raw) == 8) && raw[2] == ':'
+	if zone == nil {
+		zone = time.Local
 	}
-	if len(trimmed) >= 16 &&
-		trimmed[4] == '-' &&
-		trimmed[7] == '-' &&
-		(trimmed[10] == ' ' || trimmed[10] == 'T') &&
-		trimmed[13] == ':' {
-		return trimmed[5:10] + " " + trimmed[11:16]
+	if timestamp > 0 {
+		t := time.UnixMilli(timestamp).In(zone)
+		if clockOnly {
+			return t.Format("15:04")
+		}
+		return t.Format("01-02 15:04")
 	}
-	return trimmed
+	if clockOnly && len(raw) == 8 && raw[5] == ':' {
+		return raw[:5]
+	}
+	if len(raw) >= 16 && raw[4] == '-' && raw[7] == '-' && (raw[10] == ' ' || raw[10] == 'T') && raw[13] == ':' {
+		stamp := raw
+		if raw[10] == ' ' {
+			stamp = raw[:10] + "T" + raw[11:]
+		}
+		if t, err := time.Parse(time.RFC3339Nano, stamp); err == nil {
+			return t.In(zone).Format("01-02 15:04")
+		}
+		return raw[5:10] + " " + raw[11:16]
+	}
+	return raw
 }
 
 // SwarmBoardFromState 在首次 conv.swarm 推送尚未到达时，用 conv.state.swarm 构出初始占位看板快照。
@@ -190,6 +206,11 @@ func (b SwarmBoard) ReadNotice(lang string) string {
 // Subtitle 返回看板大标题下方的顶栏副摘要行（按 lang 出字），与名册采用同一套状态与告警归并口径：
 // 已终止成员只计入已终止（旧告警不计入出错/额度用完）；活跃成员有告警的归入出错或额度用完，其余按工作中/等待计数。
 func (b SwarmBoard) Subtitle(lang string) string {
+	return b.SubtitleIn(lang, time.Local)
+}
+
+// SubtitleIn 使最新消息的时间和同一设备看到的帖子一致。
+func (b SwarmBoard) SubtitleIn(lang string, zone *time.Location) string {
 	msgs := locales.In(lang)
 	if !b.Loaded && len(b.Members) == 0 && !b.RemoteUnsupported {
 		return msgs.SwarmLoading()
@@ -233,7 +254,11 @@ func (b SwarmBoard) Subtitle(lang string) string {
 	if terminated > 0 {
 		parts = append(parts, msgs.SwarmSummaryTerminated(terminated))
 	}
-	if t := SwarmShortTime(b.LastPostTime); t != "" {
+	var lastStamp int64
+	if n := len(b.Messages); n > 0 && b.LastPostTime != "" && b.Messages[n-1].Time == b.LastPostTime {
+		lastStamp = b.Messages[n-1].Timestamp
+	}
+	if t := BoardShortTime(lastStamp, b.LastPostTime, zone); t != "" {
 		parts = append(parts, msgs.SwarmSummaryLastPost(t))
 	}
 	return strings.Join(parts, " · ")
@@ -676,7 +701,7 @@ func ToSwarmBoardMessages(raw []coreapi.SwarmMessage) []SwarmBoardMessage {
 		out[i] = SwarmBoardMessage{
 			SwarmMessage: m,
 			Tokens:       TokenizeSwarmBody(m.Text, m.SeqRefs),
-			ShortTime:    SwarmShortTime(m.Time),
+			ShortTime:    BoardShortTime(m.Timestamp, m.Time, time.Local),
 		}
 	}
 	return out

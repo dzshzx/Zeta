@@ -68,7 +68,7 @@ func TestAgentTreeWatchDeltaPageAndMessage(t *testing.T) {
 		`"nodes":[` +
 		`{"id":"dc-1","parentId":"s1","depth":1,"typeName":"DeepCoder","role":"编码协调","label":"DeepCoder","status":"waiting","spawnStepIndex":1},` +
 		`{"id":"l0-1","parentId":"dc-1","depth":2,"typeName":"DeepCoderWorkerL0","role":"初版实现","label":"L0-1","status":"running","spawnStepIndex":2}],` +
-		`"messages":[{"id":"m1","nodeId":"dc-1","fromId":"l0-1","fromLabel":"初版实现","toId":"dc-1","toLabel":"深度编码","kind":"report","preview":"初版已完成","truncated":true,"time":"10:01:00"}]}`)
+		`"messages":[{"id":"m1","nodeId":"dc-1","fromId":"l0-1","fromLabel":"初版实现","toId":"dc-1","toLabel":"深度编码","kind":"report","preview":"初版已完成","truncated":true,"timestamp":1797250387000,"time":"2026-12-14T12:13:07.000Z"}]}`)
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.AgentTreeBoard().Loaded })
 
 	delta2 := dc.pull(t, c)
@@ -82,7 +82,18 @@ func TestAgentTreeWatchDeltaPageAndMessage(t *testing.T) {
 		t.Fatalf("ApplyDelta 后应保留先前 agent_tree：%+v", fg2)
 	}
 
-	assertAgentTreePageProjection(t, call[AgentTreePage](t, c, "agent_tree", nil))
+	// 同一份已缓存的 Codex 汇报随设备时区切换，计算依据仍是原始时间戳。
+	for _, tc := range []struct{ zone, want string }{
+		{"Asia/Shanghai", "12-14 20:13"},
+		{"America/New_York", "12-14 07:13"},
+	} {
+		c.SetTimeZone(tc.zone)
+		page := call[AgentTreePage](t, c, "agent_tree", nil)
+		assertAgentTreePageProjection(t, page)
+		if m := page.Messages[0]; m.ShortTime != tc.want || m.Timestamp != 1797250387000 || m.Time != "2026-12-14T12:13:07.000Z" {
+			t.Errorf("设备时区 %s，汇报时间 %q，期望 %q", tc.zone, m.ShortTime, tc.want)
+		}
+	}
 	assertAgentTreeProcessExitDelta(t, c, l, convName, changed, dc)
 
 	i18n.SetLocaleFunc(func() string { return "en" })
