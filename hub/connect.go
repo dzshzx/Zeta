@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -173,6 +174,13 @@ func (g gatedFiles) CheckPath(x sshlink.Host, path string) (hostlink.PathKind, e
 		return 0, offline(x)
 	}
 	return g.Files.CheckPath(x, path)
+}
+
+func (g gatedFiles) Download(ctx context.Context, x sshlink.Host, path string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
+	if x.Off {
+		return 0, offline(x)
+	}
+	return g.Files.Download(ctx, x, path, dst, limit, progress)
 }
 
 type offLink struct{ err error }

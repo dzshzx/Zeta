@@ -27,6 +27,7 @@ type subpage struct {
 	workflow  *workflowView
 	artifacts bool
 	doc       *artifactDoc
+	web       *webPreview
 }
 
 type taskView struct {
@@ -84,6 +85,9 @@ func (a *Page) back(p *chatPane) {
 	if top.agentTree != nil {
 		top.agentTree.scope.Close()
 	}
+	if top.web != nil {
+		top.web.close()
+	}
 	target, ok := top.watching()
 	if !ok || slices.ContainsFunc(p.pages.stack, func(below subpage) bool {
 		t, ok := below.watching()
@@ -123,6 +127,8 @@ func (a *Page) chatSubpage(c *ui.Context, p *chatPane) bool {
 			a.workflowPage(c, p, top.workflow)
 		case top.doc != nil:
 			a.artifactDocPage(c, p, top.doc)
+		case top.web != nil:
+			a.webPreviewPage(c, p, top.web)
 		case top.artifacts:
 			a.artifactsPage(c, p)
 		default:
@@ -130,6 +136,7 @@ func (a *Page) chatSubpage(c *ui.Context, p *chatPane) bool {
 		}
 	})
 	a.stopDialog(c, p)
+	a.downloadDialog(c, p)
 	return true
 }
 

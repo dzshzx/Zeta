@@ -274,6 +274,7 @@ Go 团队维护的图像编解码与缩放库，zeta-hub 处理对话图片附�
 | Android Graphics Path | 1.1.0 | Apache-2.0 | `androidx.graphics:graphics-path` | https://cs.android.com/androidx/platform/frameworks/support |
 | Android Support Library Interpolators | 1.0.0 | Apache-2.0 | `androidx.interpolator:interpolator` | http://source.android.com |
 | Android Tracing | 1.2.0 | Apache-2.0 | `androidx.tracing:tracing` | https://cs.android.com/androidx/platform/frameworks/support |
+| AndroidSVG | 1.4 | Apache-2.0 | `com.caverock:androidsvg-aar` | https://github.com/BigBadaboom/androidsvg |
 | AndroidX Autofill | 1.0.0 | Apache-2.0 | `androidx.autofill:autofill` | http://source.android.com |
 | AndroidX Futures | 1.1.0 | Apache-2.0 | `androidx.concurrent:concurrent-futures` | http://source.android.com |
 | androidx.core:core-viewtree | 1.0.0 | Apache-2.0 | `androidx.core:core-viewtree` | https://cs.android.com/androidx/platform/frameworks/support |

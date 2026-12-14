@@ -124,6 +124,8 @@ type System interface {
 	// SaveFile 弹系统的保存对话框（标题 title、默认文件名 name、可选的类型 filters），把 data 写到选好的地方，
 	// 返回存到哪，取消了是空的。阻塞，在后台调用。
 	SaveFile(title, name string, filters []mygo.FileFilter, data []byte) (path string, err error)
+	// SavePath 弹系统的保存对话框（标题 title、默认文件名 name、可选的类型 filters），只返回选好的本地路径，取消了为空。阻塞，在后台调用。
+	SavePath(title, name string, filters []mygo.FileFilter) (path string, err error)
 	// OpenPath 用系统给这种文件的默认应用打开 path。
 	OpenPath(path string) error
 	// Reveal 在资源管理器里打开 path 所在的文件夹并选中它。
@@ -140,6 +142,10 @@ func (OSSystem) Pick(title string, images, folder bool) []string {
 	}
 	paths, _ := mygo.Dialog.Open(opts)
 	return paths
+}
+
+func (OSSystem) SavePath(title, name string, filters []mygo.FileFilter) (string, error) {
+	return mygo.Dialog.Save(mygo.SaveDialogOptions{Title: title, DefaultPath: name, Filters: filters})
 }
 
 func (OSSystem) SaveFile(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {

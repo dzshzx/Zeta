@@ -58,6 +58,7 @@ import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
+import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -102,10 +103,13 @@ fun ChatScreen(
     val currentOpenWorkflow by rememberUpdatedState(onOpenWorkflow)
     val currentOpenSwarm by rememberUpdatedState(onOpenSwarm)
     val reloginTransition = remember(conversation) { MutableTransitionState(false) }
+    val filePreview = rememberFilePreviewHost(conversation.backend)
     CompositionLocalProvider(
         LocalChatBottomBarHeightPx provides bottomBarHeightPx,
         LocalToolDetailContext provides remember(conversation) { ToolDetailContext(conversation) },
         LocalOpenConversationLink provides rememberOpenConversationLink(conversation),
+        LocalOpenFileLink provides filePreview::openFileLink,
+        LocalFilePreviewHost provides filePreview,
         LocalCrewPages provides
             remember(conversation) {
                 CrewPages(
@@ -119,7 +123,9 @@ fun ChatScreen(
                 occluded = {
                     (flow.overlay is ChatOverlay.RemoteDirPicker &&
                         remoteDirTransition.isSettledVisible) ||
-                        (flow.overlay is ChatOverlay.Relogin && reloginTransition.isSettledVisible)
+                        (flow.overlay is ChatOverlay.Relogin &&
+                            reloginTransition.isSettledVisible) ||
+                        filePreview.hasOverlayOpen
                 },
             ) {
                 Scaffold(
@@ -213,6 +219,7 @@ fun ChatScreen(
                 state = remoteDirTransition,
             )
             ChatReloginOverlay(conversation = conversation, flow = flow, state = reloginTransition)
+            FilePreviewOverlays(filePreview)
         }
     }
 }
@@ -478,6 +485,10 @@ private fun ConversationBody(
     IntakeProblemsDialog(sink)
     SavedPromptsDialogs(prompts)
     AttachPathDialogs(pathAttach, conversation, onAttach = uploads::addPath)
+    val filePreview = LocalFilePreviewHost.current
+    if (filePreview != null && !filePreview.hasOverlayOpen) {
+        FilePreviewDialogs(filePreview)
+    }
 }
 
 @Composable

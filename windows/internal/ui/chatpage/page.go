@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
@@ -53,6 +54,8 @@ type Window interface {
 	Notify(n Note)
 	// Withdraw 撤掉编号 id 的系统通知（等的请求处理掉了）；已经没了的什么也不做。
 	Withdraw(id string)
+	// NewWebView 在主线程上创建一个嵌入窗口的沙盒网页视图；不可用时返回错误（如未安装 WebView2 或未开启 WebView）。
+	NewWebView(opts mygo.WebViewOptions) (*mygo.WebView, error)
 }
 
 // Page 是聊天页的状态：跟着中枢的对话的窗格，和窗格以外、跟着整个窗口的（各对话的草稿、各台设备的模型来源、看大图、通知）。
@@ -84,7 +87,13 @@ type Page struct {
 	// waitingNotes 是正显示着「等你回应」的系统通知的编号（notify.go）：那个请求处理掉了就撤掉。
 	waitingNotes map[string]bool
 	// toast 是后台异步操作结束后排队待下一帧在窗口底部弹出的一句轻提示。
-	toast string
+	toast           string
+	pendingCopy     string
+	pendingOpenURLs []string
+	toasts          []ui.Toast
+
+	previewSrv *previewServer
+	newWebView func(mygo.WebViewOptions) (previewWebView, error)
 }
 
 // New 建聊天页。run 把要等设备的事放到后台，post 把结果交回主线程（窗口的 Update），now 是时钟，shell 是窗口外壳；
@@ -113,15 +122,39 @@ func (a *Page) async(work func() func()) {
 }
 
 func (a *Page) openImages(from *chatview.Chat, list []items.Image, index int) {
+	a.viewer.Close()
 	a.viewer = chatview.NewViewer(from, list, index)
 }
 
 // ViewImages 画开着的看大图（盖住整个窗口），关上了丢掉；返回画完以后它还开着。
 func (a *Page) ViewImages(c *ui.Context) bool {
 	if a.viewer != nil && !a.viewer.View(c) {
+		a.viewer.Close()
 		a.viewer = nil
 	}
 	return a.viewer != nil
+}
+
+// Close 退出窗口或销毁聊天页时清理活动的预览子页、看大图与本地环回预览服务器。
+func (a *Page) Close() {
+	if a == nil {
+		return
+	}
+	if a.pane != nil {
+		a.leavePane(a.pane)
+		a.pane = nil
+	}
+	if a.viewer != nil {
+		a.viewer.Close()
+		a.viewer = nil
+	}
+	if a.previewSrv != nil {
+		a.previewSrv.Close()
+		a.previewSrv = nil
+	}
+	if a.scope != nil {
+		a.scope.Close()
+	}
 }
 
 // RowTitle 是一行会话的标题：没有标题时是第一句话，都没有时是「未命名对话」。

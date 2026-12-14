@@ -1,0 +1,78 @@
+package mobile
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/dzshzx/Zeta/hub"
+)
+
+const fileDownloadTimeout = 5 * time.Minute
+
+type fileStatParams struct {
+	Backend string `json:"backend"`
+	Path    string `json:"path"`
+}
+
+type fileReadParams struct {
+	Backend string `json:"backend"`
+	Path    string `json:"path"`
+	Bytes   int64  `json:"bytes"`
+}
+
+type fileDownloadParams struct {
+	Backend string `json:"backend"`
+	Path    string `json:"path"`
+	Local   string `json:"local"`
+	Limit   int64  `json:"limit"`
+}
+
+type fileDownloadReply struct {
+	Bytes int64 `json:"bytes"`
+}
+
+func init() {
+	blocking("files.stat", func(c *Core, p fileStatParams) (any, error) {
+		if p.Path == "" {
+			return nil, errors.New("path required")
+		}
+		var fc hub.FileClient
+		if !c.doOK(func() { fc = c.hub.FileClient(p.Backend) }) {
+			return nil, errClosed
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
+		defer cancel()
+		return fc.Stat(ctx, p.Path)
+	})
+
+	blocking("files.read", func(c *Core, p fileReadParams) (any, error) {
+		if p.Path == "" {
+			return nil, errors.New("path required")
+		}
+		var fc hub.FileClient
+		if !c.doOK(func() { fc = c.hub.FileClient(p.Backend) }) {
+			return nil, errClosed
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
+		defer cancel()
+		return fc.ReadText(ctx, p.Path, p.Bytes)
+	})
+
+	blocking("files.download", func(c *Core, p fileDownloadParams) (any, error) {
+		if p.Path == "" || p.Local == "" {
+			return nil, errors.New("path and local required")
+		}
+		var fc hub.FileClient
+		if !c.doOK(func() { fc = c.hub.FileClient(p.Backend) }) {
+			return nil, errClosed
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), fileDownloadTimeout)
+		defer cancel()
+		n, err := fc.DownloadTo(ctx, p.Path, p.Local, p.Limit, nil)
+		if err != nil {
+			return nil, err
+		}
+		return fileDownloadReply{Bytes: n}, nil
+	})
+}

@@ -1,0 +1,92 @@
+package sessionproto
+
+import "testing"
+
+func TestClassifyFile(t *testing.T) {
+	pngHead := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 0x0d}
+	pdfHead := []byte("%PDF-1.7\n1 0 obj\n")
+	svgHead := []byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>`)
+	htmlWithSVG := []byte(`<!DOCTYPE html><html><head><title>Report</title></head><body><svg></svg></body></html>`)
+
+	tests := []struct {
+		name     string
+		file     string
+		head     []byte
+		wantKind string
+		wantMime string
+	}{
+		{"png magic", "photo.bin", pngHead, ArtifactImage, "image/png"},
+		{"pdf magic", "report.pdf", pdfHead, ArtifactPDF, "application/pdf"},
+		{"pdf magic with whitespace", "doc.bin", append([]byte("  \n"), pdfHead...), ArtifactPDF, "application/pdf"},
+		{"svg by ext", "chart.svg", []byte("<svg></svg>"), ArtifactSVG, "image/svg+xml"},
+		{"svg sniffed", "diagram.xml", svgHead, ArtifactSVG, "image/svg+xml"},
+		{"html with inline svg", "index.html", htmlWithSVG, ArtifactHTML, "text/html; charset=utf-8"},
+		{"htm ext", "page.HTM", []byte("<h1>hi</h1>"), ArtifactHTML, "text/html; charset=utf-8"},
+		{"markdown", "README.md", []byte("# Hello\n"), ArtifactMarkdown, "text/markdown; charset=utf-8"},
+		{"plain text", "notes.txt", []byte("hello world"), ArtifactText, "text/plain; charset=utf-8"},
+		{"binary xlsx", "sales.xlsx", []byte{'P', 'K', 3, 4, 0, 0, 0xff}, ArtifactBinary, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+		{"empty html", "empty.html", nil, ArtifactHTML, "text/html; charset=utf-8"},
+		{"empty pdf", "empty.pdf", nil, ArtifactPDF, "application/pdf"},
+		{"empty svg", "empty.svg", nil, ArtifactSVG, "image/svg+xml"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			kind, mime := ClassifyFile(tc.file, tc.head)
+			if kind != tc.wantKind || mime != tc.wantMime {
+				t.Fatalf("ClassifyFile(%q) = (%q, %q), want (%q, %q)", tc.file, kind, mime, tc.wantKind, tc.wantMime)
+			}
+		})
+	}
+}
+
+func TestExtractHTMLTitle(t *testing.T) {
+	got := ExtractHTMLTitle([]byte(`<!doctype html><html><head><TITLE>  销售 &amp; 利润\n  对比报告  </TITLE></head></html>`))
+	if got != `销售 & 利润\n 对比报告` {
+		// note raw literal \n above, let's also test real newline
+		t.Fatalf("unexpected title: %q", got)
+	}
+	got2 := ExtractHTMLTitle([]byte("<html><head><title>  销售 &amp; 利润\n  对比报告 </title></head></html>"))
+	if got2 != "销售 & 利润 对比报告" {
+		t.Fatalf("got %q, want %q", got2, "销售 & 利润 对比报告")
+	}
+	if empty := ExtractHTMLTitle([]byte("<div>no title</div>")); empty != "" {
+		t.Fatalf("expected empty title, got %q", empty)
+	}
+}
+
+func TestResolveHTMLAssetPath(t *testing.T) {
+	base := "/home/ubuntu/reports/q1/index.html"
+	okCases := []struct {
+		rel  string
+		want string
+	}{
+		{"chart.png", "/home/ubuntu/reports/q1/chart.png"},
+		{"./assets/style.css?v=2#top", "/home/ubuntu/reports/q1/assets/style.css"},
+		{"sub/%E5%9B%BE%201.svg", "/home/ubuntu/reports/q1/sub/图 1.svg"},
+		{"a/../b/app.js", "/home/ubuntu/reports/q1/b/app.js"},
+	}
+	for _, tc := range okCases {
+		got, ok := ResolveHTMLAssetPath(base, tc.rel)
+		if !ok || got != tc.want {
+			t.Fatalf("ResolveHTMLAssetPath(%q) = (%q, %v), want (%q, true)", tc.rel, got, ok, tc.want)
+		}
+	}
+
+	badCases := []string{
+		"",
+		"../secret.txt",
+		"a/../../secret.txt",
+		"%2e%2e/secret.txt",
+		"/etc/passwd",
+		"https://cdn.example.com/a.js",
+		"//cdn.example.com/a.js",
+		"sub\\win.css",
+		"bad\x00.js",
+	}
+	for _, rel := range badCases {
+		if got, ok := ResolveHTMLAssetPath(base, rel); ok {
+			t.Fatalf("ResolveHTMLAssetPath(%q) unexpectedly succeeded: %q", rel, got)
+		}
+	}
+}

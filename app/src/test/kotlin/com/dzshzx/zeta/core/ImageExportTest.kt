@@ -28,8 +28,22 @@ class ImageExportTest {
         assertEquals("image/bmp", ImageExport.mimeOf(ascii("BM")))
         assertEquals("image/heic", ImageExport.mimeOf(ascii("ftypheic", at = 4)))
         assertEquals("image/avif", ImageExport.mimeOf(ascii("ftypavif", at = 4)))
+        assertEquals(
+            "image/svg+xml",
+            ImageExport.mimeOf("<svg viewBox=\"0 0 10 10\"></svg>".toByteArray()),
+        )
+        assertNull(ImageExport.mimeOf("<!doctype html><html><svg/></html>".toByteArray()))
         assertNull(ImageExport.mimeOf(ascii("<html>")))
         assertNull(ImageExport.mimeOf(byteArrayOf(0x89.toByte())))
+    }
+
+    @Test
+    fun svgExtensionAndExportMetadata() {
+        assertEquals("svg", ImageExport.extension("image/svg+xml"))
+        val svgBytes = "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>".toByteArray()
+        val export = ImageExport.of(FileImage("/tmp/diagram.svg"), svgBytes, now)!!
+        assertEquals("image/svg+xml", export.mime)
+        assertEquals("diagram.svg", export.fileName)
     }
 
     @Test

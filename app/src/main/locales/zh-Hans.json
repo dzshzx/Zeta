@@ -13190,5 +13190,216 @@
   "thirdPartyLucideNote": "协同队伍和成员身份的图标（users-round、network、square-pen、telescope、clipboard-check、server、circle-user-round），线宽改成 Zeta 自己的。",
   "@thirdPartyLucideNote": {
     "description": "开源许可页 Lucide 一条的说明。"
+  },
+  "filePreviewLoading": "正在获取文件信息…",
+  "@filePreviewLoading": {
+    "description": "点击文件链接等待获取元信息时的轻提示。"
+  },
+  "filePreviewDirCantPreview": "无法预览目录，已复制路径",
+  "@filePreviewDirCantPreview": {
+    "description": "点击目录的 file:// 链接时的轻提示。"
+  },
+  "filePreviewStatFailed": "读取文件信息失败：{reason}",
+  "@filePreviewStatFailed": {
+    "description": "获取文件元信息失败时的错误提示。",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "filePreviewLoadFailed": "打开文件失败：{reason}",
+  "@filePreviewLoadFailed": {
+    "description": "读取或打开预览文件失败时的提示。",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "filePreviewNotFound": "文件不存在：{name}",
+  "@filePreviewNotFound": {
+    "description": "要预览或下载的文件不存在时的提示。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "filePreviewFallbackTitle": "文件预览",
+  "@filePreviewFallbackTitle": {
+    "description": "文件名为空时的预览页兜底标题。"
+  },
+  "filePreviewRetry": "重试",
+  "@filePreviewRetry": {
+    "description": "预览加载失败页面的重试按钮。"
+  },
+  "fileDownloadConfirmTitle": "下载文件到本地？",
+  "@fileDownloadConfirmTitle": {
+    "description": "二进制文件、未知格式文件或超大 HTML/PDF 点击后的下载确认弹窗标题。"
+  },
+  "fileDownloadConfirmSummary": "文件：{name}\n大小：{size}\n路径：{path}",
+  "@fileDownloadConfirmSummary": {
+    "description": "普通文件下载确认弹窗的正文，展示文件名、大小和路径。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      },
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "fileDownloadTooLargeSummary": "文件大小 {size}，超过应用内预览上限（30 MiB），请下载到本地查看。\n路径：{path}",
+  "@fileDownloadTooLargeSummary": {
+    "description": "HTML 或 PDF 超过 30 MiB 预览上限时弹出的下载确认说明。",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "fileDownloadAction": "下载并保存",
+  "@fileDownloadAction": {
+    "description": "下载确认弹窗的主确认按钮。"
+  },
+  "fileDownloading": "正在下载 {name}…",
+  "@fileDownloading": {
+    "description": "正在从远端主机下载文件到本地时的轻提示。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "fileDownloadSaved": "已保存到本地：{name}",
+  "@fileDownloadSaved": {
+    "description": "通过文件选择器完成下载保存后的轻提示。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "fileDownloadFailed": "下载失败：{reason}",
+  "@fileDownloadFailed": {
+    "description": "下载或写入本地文件失败时的轻提示。",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "fileSaveToDevice": "保存到本地",
+  "@fileSaveToDevice": {
+    "description": "预览页更多菜单中的保存文件到本地（SAF）选项。"
+  },
+  "fileOpenWithOtherApp": "用其他应用打开",
+  "@fileOpenWithOtherApp": {
+    "description": "预览页更多菜单中的用其他应用打开选项。"
+  },
+  "fileNoAppToOpen": "没有找到可打开此文件的应用",
+  "@fileNoAppToOpen": {
+    "description": "调用系统 ACTION_VIEW 找不到可用应用时的轻提示。"
+  },
+  "fileSavedLocally": "已保存到本地",
+  "@fileSavedLocally": {
+    "description": "从预览页导出保存当前文件到用户选定位置后的轻提示。"
+  },
+  "fileOpenOtherAppFailed": "无法调用其他应用打开：{reason}",
+  "@fileOpenOtherAppFailed": {
+    "description": "调用其他应用打开文件失败时的提示。",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "fileReadTruncated": "内容较长，只显示了前 4 MiB（共 {size}）",
+  "@fileReadTruncated": {
+    "description": "通过 files.read 读取大文本文件被截断时的提示。",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "filePreviewHtmlBadge": "HTML",
+  "@filePreviewHtmlBadge": {
+    "description": "对话产物文档区 HTML 条目的短类型徽标。"
+  },
+  "filePreviewModePreview": "预览",
+  "@filePreviewModePreview": {
+    "description": "HTML 预览页顶栏切换按钮：当前可切回预览或显示当前模式。"
+  },
+  "filePreviewModeSource": "源码",
+  "@filePreviewModeSource": {
+    "description": "HTML 预览页顶栏切换按钮：当前可切到源码或显示当前模式。"
+  },
+  "filePreviewSwitchToSource": "切换到源码",
+  "@filePreviewSwitchToSource": {
+    "description": "HTML 预览页顶栏切到源码模式按钮的无障碍说明。"
+  },
+  "filePreviewSwitchToPreview": "切换到渲染预览",
+  "@filePreviewSwitchToPreview": {
+    "description": "HTML 预览页顶栏切回网页渲染模式按钮的无障碍说明。"
+  },
+  "filePreviewExternalResources": "允许加载外部资源",
+  "@filePreviewExternalResources": {
+    "description": "HTML 预览页顶栏/菜单中放行外部网络资源的开关项。"
+  },
+  "filePreviewExternalBlocked": "已拦截外部网络资源",
+  "@filePreviewExternalBlocked": {
+    "description": "关闭外部资源开关后的状态轻提示。"
+  },
+  "filePreviewExternalAllowed": "已允许加载外部资源",
+  "@filePreviewExternalAllowed": {
+    "description": "开启外部资源开关并重载后的状态轻提示。"
+  },
+  "filePreviewSourceEmpty": "文件为空",
+  "@filePreviewSourceEmpty": {
+    "description": "HTML 或文本文件源码内容为空时的占位提示。"
+  },
+  "filePreviewHtmlDownloading": "正在加载 HTML 预览…",
+  "@filePreviewHtmlDownloading": {
+    "description": "HTML 预览页加载中提示。"
+  },
+  "filePreviewPdfBadge": "PDF",
+  "@filePreviewPdfBadge": {
+    "description": "对话产物文档区 PDF 条目的短类型徽标。"
+  },
+  "filePreviewPdfPageCounter": "{current} / {total}",
+  "@filePreviewPdfPageCounter": {
+    "description": "PDF 预览页显示的当前页码与总页数。",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "filePreviewPdfLoadFailed": "无法渲染此 PDF 文件",
+  "@filePreviewPdfLoadFailed": {
+    "description": "PdfRenderer 打开损坏或加密 PDF 失败时的提示。"
+  },
+  "filePreviewPdfEmpty": "此 PDF 没有可显示的页面",
+  "@filePreviewPdfEmpty": {
+    "description": "PDF 页数为 0 时的占位提示。"
+  },
+  "filePreviewPdfDownloading": "正在下载 PDF 文件…",
+  "@filePreviewPdfDownloading": {
+    "description": "PDF 预览页从远端主机下载文件时的加载文案。"
+  },
+  "chatArtifactsDownloadHint": "点击下载到本地，长按复制路径",
+  "@chatArtifactsDownloadHint": {
+    "description": "对话产物页底部其他文件分组的辅助说明。"
   }
 }

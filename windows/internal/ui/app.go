@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"errors"
 	"sync/atomic"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/diag"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -105,10 +107,13 @@ type Note = chatpage.Note
 
 type noWindow struct{}
 
-func (noWindow) Foreground() bool     { return true }
-func (noWindow) Visible() bool        { return true }
-func (noWindow) Notify(Note)          {}
-func (noWindow) Withdraw(string)      {}
+func (noWindow) Foreground() bool { return true }
+func (noWindow) Visible() bool    { return true }
+func (noWindow) Notify(Note)      {}
+func (noWindow) Withdraw(string)  {}
+func (noWindow) NewWebView(mygo.WebViewOptions) (*mygo.WebView, error) {
+	return nil, errors.ErrUnsupported
+}
 func (noWindow) ButtonsOverDark(bool) {}
 func (noWindow) SetTheme(*bool)       {}
 
@@ -148,6 +153,13 @@ func (a *App) SetFocused(focused bool) { widget.SetAnimationsSlow(!focused) }
 
 // DiagOpen 报告当前是否正显示诊断页，供日志变更回调判断是否需要触发界面重绘（并发安全）。
 func (a *App) DiagOpen() bool { return a.diagOpen.Load() }
+
+// Close 退出窗口时清理聊天页持有的沙盒预览器、看大图与本地预览服务。
+func (a *App) Close() {
+	if a.chat != nil {
+		a.chat.Close()
+	}
+}
 
 // View 是窗口的内容：黑白灰配色（跟着系统的深浅色），左边侧栏（能拖宽、能收起，layout.go），右边是在看的那一页。
 func (a *App) View(c *ui.Context) {

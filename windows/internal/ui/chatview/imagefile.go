@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"image"
+	"image/color"
 	"image/png"
+	"math"
 	"os"
 	"sync"
 	"time"
@@ -36,6 +38,9 @@ type ImageFiles interface {
 }
 
 func imageRef(im items.Image) string {
+	if im.Path != "" {
+		return im.Path
+	}
 	switch im.Kind {
 	case items.File:
 		return im.Path
@@ -49,12 +54,41 @@ func pngOf(data []byte) ([]byte, error) {
 	if sessionproto.ImageMime(data) == "image/png" {
 		return data, nil
 	}
+	if sessionproto.IsSVG(data) {
+		return svgToPNG(data)
+	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func svgToPNG(data []byte) ([]byte, error) {
+	s, err := ui.ParseSVG(data)
+	if err != nil {
+		return nil, err
+	}
+	sw, sh := s.Size()
+	if sw <= 0 || sh <= 0 {
+		return nil, errors.New(locales.ChatImageUnavailable())
+	}
+	scale := 1.0
+	longest := max(float64(sw), float64(sh))
+	if longest < 512 {
+		scale = min(4.0, 512.0/longest)
+	} else if longest > 2048 {
+		scale = 2048.0 / longest
+	}
+	w := max(1, int(math.Round(float64(sw)*scale)))
+	h := max(1, int(math.Round(float64(sh)*scale)))
+	rgba := s.WithDark(false).Image(w, h, color.Black)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, rgba); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -118,6 +152,9 @@ func (ch *Chat) export(im items.Image, mime string) (name string, fetch func() (
 }
 
 func exportName(im items.Image, mime string) string {
+	if mime == "image/svg+xml" {
+		mime = "image/svg"
+	}
 	return sessionproto.ImageFileName(imageRef(im), mime, time.Now())
 }
 
@@ -135,7 +172,7 @@ func (ch *Chat) startFetched(c *ui.Context, im items.Image, key string, act imag
 		if err != nil {
 			return outcome{}, err
 		}
-		mime := sessionproto.ImageMime(data)
+		mime := sessionproto.ImageOrSVGMime(data)
 		if mime == "" {
 			return outcome{}, errors.New(locales.ChatImageUnavailable())
 		}
@@ -216,11 +253,11 @@ func (ch *Chat) revealable(key string) string {
 }
 
 // imageMenu 是一张图（缓存键 key）的右键菜单：复制图片、另存为…、用默认应用打开，这张图这次存到过本机时再加「在文件夹中显示」。
-// 图要载入了、认得出类型（ready）才有前三项；busy 时（看大图里上一件还没做完）它们是灰的。keys 时在项后面写上看大图里的快捷键。选了的交给 act。
+// 图要载入了、认得出类型（ready）才有导出项；canCopy 控制是否支持复制为位图；busy 时（看大图里上一件还没做完）它们是灰的。keys 时在项后面写上看大图里的快捷键。选了的交给 act。
 // 挂不挂菜单由调用方定。
-func (ch *Chat) imageMenu(m *ui.Menu, key string, ready, busy, keys bool, act func(imageAction)) {
+func (ch *Chat) imageMenu(m *ui.Menu, key string, ready, canCopy, busy, keys bool, act func(imageAction)) {
 	if ready {
-		copyItem := m.Item(locales.ChatImageCopy()).Disabled(busy)
+		copyItem := m.Item(locales.ChatImageCopy()).Disabled(busy || !canCopy)
 		save := m.Item(locales.ChatImageSaveAs()).Disabled(busy || ch.Files == nil)
 		if keys {
 			copyItem.Shortcut(ui.Cmd, ui.KeyC)

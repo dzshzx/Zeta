@@ -18,9 +18,13 @@ import (
 var errNoLoader = errors.New("没有取图片的办法")
 
 type imageEntry struct {
-	mu  sync.Mutex
-	bmp *ui.Bitmap
-	// mime 是按内容认出的类型（sessionproto.ImageMime），认不出时为空：这时不能复制、保存、打开、拖出去。
+	mu         sync.Mutex
+	bmp        *ui.Bitmap
+	svg        *ui.SVG
+	src        ui.ImageSource
+	complexSVG bool
+	svgData    []byte
+	// mime 是按内容认出的类型（sessionproto.ImageMime 或 image/svg+xml），认不出时为空：这时不能复制、保存、打开、拖出去。
 	mime    string
 	err     error
 	done    bool
@@ -33,6 +37,85 @@ func (e *imageEntry) result() (*ui.Bitmap, bool, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.bmp, e.done, e.err
+}
+
+func (e *imageEntry) source() (src ui.ImageSource, complexSVG, done bool, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.src, e.complexSVG, e.done, e.err
+}
+
+func (e *imageEntry) viewerState() (src ui.ImageSource, svg *ui.SVG, bmp *ui.Bitmap, complexSVG bool, svgData []byte, done bool, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.src, e.svg, e.bmp, e.complexSVG, e.svgData, e.done, e.err
+}
+
+func isNilImageSource(src ui.ImageSource) bool {
+	if src == nil {
+		return true
+	}
+	switch v := src.(type) {
+	case *ui.Bitmap:
+		return v == nil
+	case *ui.SVG:
+		return v == nil
+	}
+	return false
+}
+
+// IsComplexSVG 判断 SVG 内容是否包含 mygo 暂不支持的高级特性（<filter、<foreignObject、<pattern、<image 等）
+// 或无法由原生 SVG 解析器完整解码。
+func IsComplexSVG(data []byte) bool {
+	if !sessionproto.IsSVG(data) {
+		return false
+	}
+	if hasUnsupportedSVGTag(data) {
+		return true
+	}
+	s, err := ui.ParseSVG(data)
+	if err != nil {
+		return true
+	}
+	w, h := s.Size()
+	if w <= 0 || h <= 0 {
+		return true
+	}
+	return len(s.Unsupported()) > 0
+}
+
+func isComplexSVG(data []byte, s *ui.SVG) bool {
+	if hasUnsupportedSVGTag(data) || s == nil {
+		return true
+	}
+	w, h := s.Size()
+	if w <= 0 || h <= 0 {
+		return true
+	}
+	return len(s.Unsupported()) > 0
+}
+
+func hasUnsupportedSVGTag(data []byte) bool {
+	lower := strings.ToLower(string(data))
+	for _, tag := range []string{"<filter", "<foreignobject", "<pattern", "<image"} {
+		rest := lower
+		for {
+			idx := strings.Index(rest, tag)
+			if idx < 0 {
+				break
+			}
+			after := idx + len(tag)
+			if after == len(rest) {
+				return true
+			}
+			switch rest[after] {
+			case ' ', '\t', '\r', '\n', '>', '/':
+				return true
+			}
+			rest = rest[after:]
+		}
+	}
+	return false
 }
 
 func (e *imageEntry) addNotify(fn func()) {
@@ -67,11 +150,11 @@ type imageCache struct {
 	loaded func(im items.Image, data []byte, mime string)
 }
 
-func (ch *Chat) image(c *ui.Context, im items.Image) (bmp *ui.Bitmap, done bool, err error) {
+func (ch *Chat) ensureImage(c *ui.Context, im items.Image) *imageEntry {
 	ic, key := &ch.images, ch.scopedImageKey(im)
 	e, ok := ic.entries[key]
 	if ok {
-		return e.result()
+		return e
 	}
 	if ic.entries == nil {
 		ic.entries = map[string]*imageEntry{}
@@ -83,7 +166,7 @@ func (ch *Chat) image(c *ui.Context, im items.Image) (bmp *ui.Bitmap, done bool,
 		ic.entries[key] = e
 		if hit {
 			e.addNotify(c.Services().Invalidate)
-			return e.result()
+			return e
 		}
 	} else {
 		e = &imageEntry{}
@@ -97,33 +180,73 @@ func (ch *Chat) image(c *ui.Context, im items.Image) (bmp *ui.Bitmap, done bool,
 		defer ic.pending.Done()
 		data, err := fetch()
 		var bmp *ui.Bitmap
+		var svg *ui.SVG
+		var src ui.ImageSource
+		var complexSVG bool
+		var svgData []byte
 		var mime string
+		var rawBytes int64
 		if err == nil {
-			bmp, err = ui.DecodeBitmap(data)
-		}
-		if err == nil {
-			mime = sessionproto.ImageMime(data)
+			rawBytes = int64(len(data))
+			if sessionproto.IsSVG(data) {
+				mime = "image/svg+xml"
+				decoded, decErr := ui.DecodeImage(data)
+				if decErr == nil {
+					src = decoded
+					switch v := decoded.(type) {
+					case *ui.SVG:
+						svg = v
+					case *ui.Bitmap:
+						bmp = v
+					}
+					complexSVG = isComplexSVG(data, svg)
+				} else {
+					if parsed, parseErr := ui.ParseSVG(data); parseErr == nil {
+						svg = parsed
+					}
+					complexSVG = true
+					err = decErr
+				}
+				if complexSVG {
+					svgData = data
+				}
+			} else {
+				bmp, err = ui.DecodeBitmap(data)
+				if err == nil {
+					src = bmp
+					mime = sessionproto.ImageMime(data)
+				}
+			}
 		}
 		e.mu.Lock()
 		keep := e.keep
 		e.mu.Unlock()
-		if keep && err == nil && loaded != nil {
+		if keep && mime != "" && loaded != nil {
 			loaded(im, data, mime)
 		}
 		e.mu.Lock()
-		e.bmp, e.mime, e.err, e.done = bmp, mime, err, true
+		e.bmp, e.svg, e.src, e.complexSVG, e.svgData = bmp, svg, src, complexSVG, svgData
+		e.mime, e.err, e.done = mime, err, true
 		waiters := e.waiters
 		e.waiters = nil
 		e.mu.Unlock()
 		if store != nil && storeItem != nil {
-			store.finish(storeItem, bmp, err)
+			store.finish(storeItem, src, rawBytes, err)
 		}
 		services.Invalidate()
 		for _, notify := range waiters {
 			notify()
 		}
 	}()
-	return e.result()
+	return e
+}
+
+func (ch *Chat) imageSource(c *ui.Context, im items.Image) (src ui.ImageSource, complexSVG, done bool, err error) {
+	return ch.ensureImage(c, im).source()
+}
+
+func (ch *Chat) viewerImage(c *ui.Context, im items.Image) (src ui.ImageSource, svg *ui.SVG, bmp *ui.Bitmap, complexSVG bool, svgData []byte, done bool, err error) {
+	return ch.ensureImage(c, im).viewerState()
 }
 
 func (ch *Chat) keepImage(im items.Image) {
@@ -206,7 +329,7 @@ func (ch *Chat) exportable(key string) string {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.bmp == nil {
+	if e.bmp == nil && e.svg == nil && !e.complexSVG {
 		return ""
 	}
 	return e.mime
@@ -244,26 +367,54 @@ func TileThumbnail(im items.Image) items.Image {
 
 // Aspect 是图 im 的宽比高；还没取到、取不到时是 0（第一次问时开始取）。
 func (ch *Chat) Aspect(c *ui.Context, im items.Image) float32 {
-	bmp, _, _ := ch.image(c, im)
-	if bmp == nil {
-		return 0
-	}
-	w, h := bmp.Size()
+	src, _, _, _ := ch.imageSource(c, im)
+	w, h := imageSourceSize(src)
 	if w <= 0 || h <= 0 {
 		return 0
 	}
-	return float32(w) / float32(h)
+	return w / h
+}
+
+func imageSourceSize(src ui.ImageSource) (w, h float32) {
+	switch v := src.(type) {
+	case *ui.Bitmap:
+		if v == nil {
+			return 0, 0
+		}
+		iw, ih := v.Size()
+		return float32(iw), float32(ih)
+	case *ui.SVG:
+		if v == nil {
+			return 0, 0
+		}
+		return v.Size()
+	}
+	return 0, 0
 }
 
 func (ch *Chat) cover(c *ui.Context, im items.Image, w, h, y float32) {
 	k := widget.Of(c)
-	bmp, done, err := ch.image(c, im)
-	if bmp != nil {
-		widget.PaintImage(ui.Box(c).Size(w, h).Role(ui.RoleImage).Label(locales.ChatImage()), widget.ShapeCard, bmp, ui.Cover, y, k.Chip)
+	src, complexSVG, done, err := ch.imageSource(c, im)
+	if !isNilImageSource(src) {
+		fill := k.Chip
+		if s, ok := src.(*ui.SVG); ok {
+			fill = widget.For(false).Card
+			src = s.WithDark(false)
+		}
+		widget.PaintImage(ui.Box(c).Size(w, h).Role(ui.RoleImage).Label(locales.ChatImage()), widget.ShapeCard, src, ui.Cover, y, fill)
 		return
 	}
 	box := widget.Surface{Shape: widget.ShapeCard, Fill: k.Chip}.Paint(ui.Box(c)).Size(w, h)
 	if done {
+		if complexSVG {
+			box.Center().Role(ui.RoleImage).Label(locales.ChatImage()).Children(func() {
+				ui.Column(c).Gap(4).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, iconImage).Size(22, 22).TextColor(k.Secondary)
+					ui.Text(c, "SVG").FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+				})
+			})
+			return
+		}
 		box.Center().Tooltip(imageError(err)).Children(func() {
 			ui.Icon(c, iconImage).Size(22, 22).TextColor(k.Secondary).Label(locales.ChatImageUnavailable())
 		})
@@ -281,12 +432,23 @@ const (
 )
 
 func (ch *Chat) picture(c *ui.Context, im items.Image) {
-	bmp, done, err := ch.image(c, im)
+	src, complexSVG, done, err := ch.imageSource(c, im)
 	k := widget.Of(c)
 	switch {
-	case bmp != nil:
-		w, h := fitSize(bmp)
-		widget.PaintImage(ui.Box(c).Size(w, h).Role(ui.RoleImage).Label(locales.ChatImage()), widget.ShapeCard, bmp, ui.Contain, 0.5, ui.Color{})
+	case !isNilImageSource(src):
+		w, h := fitSizeSource(src)
+		fill := ui.Color{}
+		if s, ok := src.(*ui.SVG); ok {
+			fill = widget.For(false).Card
+			src = s.WithDark(false)
+		}
+		widget.PaintImage(ui.Box(c).Size(w, h).Role(ui.RoleImage).Label(locales.ChatImage()), widget.ShapeCard, src, ui.Contain, 0.5, fill)
+	case done && complexSVG:
+		widget.Surface{Shape: widget.ShapeControl, Fill: k.Tint}.Paint(ui.Row(c)).Gap(6).AlignItems(ui.Center).Padding(6, 11).
+			Role(ui.RoleImage).Label(locales.ChatImage()).Children(func() {
+			ui.Icon(c, iconImage).Size(14, 14).TextColor(k.Secondary)
+			ui.Text(c, "SVG").FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+		})
 	case done:
 		widget.Surface{Shape: widget.ShapeControl, Fill: k.Tint}.Paint(ui.Row(c)).Gap(6).AlignItems(ui.Center).Padding(6, 11).
 			Tooltip(imageError(err)).Children(func() {
@@ -298,12 +460,12 @@ func (ch *Chat) picture(c *ui.Context, im items.Image) {
 	}
 }
 
-func fitSize(bmp *ui.Bitmap) (w, h float32) {
-	iw, ih := bmp.Size()
+func fitSizeSource(src ui.ImageSource) (w, h float32) {
+	iw, ih := imageSourceSize(src)
 	if iw <= 0 || ih <= 0 {
 		return 0, 0
 	}
-	w, h = float32(iw), float32(ih)
+	w, h = iw, ih
 	if w > imageMaxWidth {
 		w, h = imageMaxWidth, h*imageMaxWidth/w
 	}

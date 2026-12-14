@@ -113,6 +113,8 @@ func main() {
 				e.PreventDefault()
 				app.SetVisible(false)
 				win.Hide()
+			} else {
+				app.Close()
 			}
 		})
 		mygo.App.OnSecondInstance(func([]string, string) { bg.show() })

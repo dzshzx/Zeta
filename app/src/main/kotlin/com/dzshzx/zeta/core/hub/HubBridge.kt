@@ -25,6 +25,9 @@ class HubBridge private constructor(private val parts: Parts) {
     val composer: HubComposerOps
         get() = parts.composerOps
 
+    val files: HubFileOps
+        get() = parts.fileOps
+
     constructor(
         deviceSettings: DeviceSettingsStore? = null,
         conversations: ConversationStore? = null,
@@ -83,6 +86,7 @@ class HubBridge private constructor(private val parts: Parts) {
         val accountsOps: HubAccountsOps,
         val configOps: HubConfigOps,
         val composerOps: HubComposerOps,
+        val fileOps: HubFileOps,
     ) {
         fun onStarted() {
             val needsStateSync = hasSession || hasConversations
@@ -189,6 +193,7 @@ class HubBridge private constructor(private val parts: Parts) {
                 )
             val composerOps =
                 HubComposerOps(drafts = drafts, tempUploadDir = tempUploadDir, runtime = runtime)
+            val fileOps = HubFileOps(runtime = runtime)
             parts =
                 Parts(
                     hasSession = deviceSettings != null || sessionList != null,
@@ -202,6 +207,7 @@ class HubBridge private constructor(private val parts: Parts) {
                     accountsOps = accountsOps,
                     configOps = configOps,
                     composerOps = composerOps,
+                    fileOps = fileOps,
                 )
             return parts
         }

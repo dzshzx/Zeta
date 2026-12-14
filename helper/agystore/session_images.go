@@ -43,7 +43,7 @@ func ReadSessionImage(agyDir, id, ref string) (mediaType, data string, err error
 	if err != nil {
 		return "", "", err
 	}
-	if mediaType = sessionproto.ImageMime(raw); mediaType == "" {
+	if mediaType = sessionproto.ImageOrSVGMime(raw); mediaType == "" {
 		return "", "", errors.New("not an image")
 	}
 	return mediaType, base64.StdEncoding.EncodeToString(raw), nil

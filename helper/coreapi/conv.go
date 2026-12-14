@@ -481,19 +481,22 @@ func (cl *Client) WatchActivity(ctx context.Context, watch bool) error {
 	return call(ctx, cl.c, "conv.activity", params{"watch": watch})
 }
 
-// 产物的种类（ArtifactInfo.Kind、ArtifactContent.Kind），界面按它决定怎么预览；不认识的种类按 ArtifactBinary 处理。
+// 产物的种类（ArtifactInfo.Kind、ArtifactContent.Kind、FileStat.Kind），界面按它决定怎么预览；不认识的种类按 ArtifactBinary 处理。
 const (
 	ArtifactImage    = sessionproto.ArtifactImage    // 图片：按 ArtifactInfo.Image 经 sessions.image 取
+	ArtifactSVG      = sessionproto.ArtifactSVG      // SVG 矢量图
 	ArtifactMarkdown = sessionproto.ArtifactMarkdown // Markdown 文字
-	ArtifactText     = sessionproto.ArtifactText     // 别的文字
-	ArtifactBinary   = sessionproto.ArtifactBinary   // 认不出的二进制，不能预览
+	ArtifactText     = sessionproto.ArtifactText     // 别的纯文本
+	ArtifactHTML     = sessionproto.ArtifactHTML     // HTML 网页文档
+	ArtifactPDF      = sessionproto.ArtifactPDF      // PDF 文档
+	ArtifactBinary   = sessionproto.ArtifactBinary   // 认不出的二进制或其他需下载打开的格式
 )
 
 // 产物的分组（ArtifactInfo.Group），界面按它把产物分成几块画，组内保持清单的顺序；不认识的分组按 ArtifactGroupOther 处理。
 const (
-	ArtifactGroupImage    = sessionproto.ArtifactGroupImage    // 带着取图位置（Image）的图片
-	ArtifactGroupDocument = sessionproto.ArtifactGroupDocument // 能读成文字的：Markdown 和别的文字
-	ArtifactGroupOther    = sessionproto.ArtifactGroupOther    // 其余：认不出的文件
+	ArtifactGroupImage    = sessionproto.ArtifactGroupImage    // 带着取图位置（Image）的图片（含 SVG）
+	ArtifactGroupDocument = sessionproto.ArtifactGroupDocument // 可直接阅读或预览的文档：Markdown、纯文本、HTML、PDF
+	ArtifactGroupOther    = sessionproto.ArtifactGroupOther    // 其余：点击确认下载到本地的文件
 )
 
 // 产物与协同工作板慢变视图类型与 helper/sessionproto 共用。

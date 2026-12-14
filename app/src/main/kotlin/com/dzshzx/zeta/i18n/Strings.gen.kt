@@ -18010,4 +18010,256 @@ object Strings {
      * 开源许可页 Lucide 一条的说明。
      */
     fun thirdPartyLucideNote(): String = catalog.say("thirdPartyLucideNote")
+
+    /**
+     * 「正在获取文件信息…」
+     *
+     * 点击文件链接等待获取元信息时的轻提示。
+     */
+    fun filePreviewLoading(): String = catalog.say("filePreviewLoading")
+
+    /**
+     * 「无法预览目录，已复制路径」
+     *
+     * 点击目录的 file:// 链接时的轻提示。
+     */
+    fun filePreviewDirCantPreview(): String = catalog.say("filePreviewDirCantPreview")
+
+    /**
+     * 「读取文件信息失败：{reason}」
+     *
+     * 获取文件元信息失败时的错误提示。
+     */
+    fun filePreviewStatFailed(reason: String): String = catalog.say("filePreviewStatFailed", mapOf("reason" to reason))
+
+    /**
+     * 「打开文件失败：{reason}」
+     *
+     * 读取或打开预览文件失败时的提示。
+     */
+    fun filePreviewLoadFailed(reason: String): String = catalog.say("filePreviewLoadFailed", mapOf("reason" to reason))
+
+    /**
+     * 「文件不存在：{name}」
+     *
+     * 要预览或下载的文件不存在时的提示。
+     */
+    fun filePreviewNotFound(name: String): String = catalog.say("filePreviewNotFound", mapOf("name" to name))
+
+    /**
+     * 「文件预览」
+     *
+     * 文件名为空时的预览页兜底标题。
+     */
+    fun filePreviewFallbackTitle(): String = catalog.say("filePreviewFallbackTitle")
+
+    /**
+     * 「重试」
+     *
+     * 预览加载失败页面的重试按钮。
+     */
+    fun filePreviewRetry(): String = catalog.say("filePreviewRetry")
+
+    /**
+     * 「下载文件到本地？」
+     *
+     * 二进制文件、未知格式文件或超大 HTML/PDF 点击后的下载确认弹窗标题。
+     */
+    fun fileDownloadConfirmTitle(): String = catalog.say("fileDownloadConfirmTitle")
+
+    /**
+     * 「文件：{name} 大小：{size} 路径：{path}」
+     *
+     * 普通文件下载确认弹窗的正文，展示文件名、大小和路径。
+     */
+    fun fileDownloadConfirmSummary(name: String, size: String, path: String): String = catalog.say("fileDownloadConfirmSummary", mapOf("name" to name, "size" to size, "path" to path))
+
+    /**
+     * 「文件大小 {size}，超过应用内预览上限（30 MiB），请下载到本地查看。 路径：{path}」
+     *
+     * HTML 或 PDF 超过 30 MiB 预览上限时弹出的下载确认说明。
+     */
+    fun fileDownloadTooLargeSummary(size: String, path: String): String = catalog.say("fileDownloadTooLargeSummary", mapOf("size" to size, "path" to path))
+
+    /**
+     * 「下载并保存」
+     *
+     * 下载确认弹窗的主确认按钮。
+     */
+    fun fileDownloadAction(): String = catalog.say("fileDownloadAction")
+
+    /**
+     * 「正在下载 {name}…」
+     *
+     * 正在从远端主机下载文件到本地时的轻提示。
+     */
+    fun fileDownloading(name: String): String = catalog.say("fileDownloading", mapOf("name" to name))
+
+    /**
+     * 「已保存到本地：{name}」
+     *
+     * 通过文件选择器完成下载保存后的轻提示。
+     */
+    fun fileDownloadSaved(name: String): String = catalog.say("fileDownloadSaved", mapOf("name" to name))
+
+    /**
+     * 「下载失败：{reason}」
+     *
+     * 下载或写入本地文件失败时的轻提示。
+     */
+    fun fileDownloadFailed(reason: String): String = catalog.say("fileDownloadFailed", mapOf("reason" to reason))
+
+    /**
+     * 「保存到本地」
+     *
+     * 预览页更多菜单中的保存文件到本地（SAF）选项。
+     */
+    fun fileSaveToDevice(): String = catalog.say("fileSaveToDevice")
+
+    /**
+     * 「用其他应用打开」
+     *
+     * 预览页更多菜单中的用其他应用打开选项。
+     */
+    fun fileOpenWithOtherApp(): String = catalog.say("fileOpenWithOtherApp")
+
+    /**
+     * 「没有找到可打开此文件的应用」
+     *
+     * 调用系统 ACTION_VIEW 找不到可用应用时的轻提示。
+     */
+    fun fileNoAppToOpen(): String = catalog.say("fileNoAppToOpen")
+
+    /**
+     * 「已保存到本地」
+     *
+     * 从预览页导出保存当前文件到用户选定位置后的轻提示。
+     */
+    fun fileSavedLocally(): String = catalog.say("fileSavedLocally")
+
+    /**
+     * 「无法调用其他应用打开：{reason}」
+     *
+     * 调用其他应用打开文件失败时的提示。
+     */
+    fun fileOpenOtherAppFailed(reason: String): String = catalog.say("fileOpenOtherAppFailed", mapOf("reason" to reason))
+
+    /**
+     * 「内容较长，只显示了前 4 MiB（共 {size}）」
+     *
+     * 通过 files.read 读取大文本文件被截断时的提示。
+     */
+    fun fileReadTruncated(size: String): String = catalog.say("fileReadTruncated", mapOf("size" to size))
+
+    /**
+     * 「HTML」
+     *
+     * 对话产物文档区 HTML 条目的短类型徽标。
+     */
+    fun filePreviewHtmlBadge(): String = catalog.say("filePreviewHtmlBadge")
+
+    /**
+     * 「预览」
+     *
+     * HTML 预览页顶栏切换按钮：当前可切回预览或显示当前模式。
+     */
+    fun filePreviewModePreview(): String = catalog.say("filePreviewModePreview")
+
+    /**
+     * 「源码」
+     *
+     * HTML 预览页顶栏切换按钮：当前可切到源码或显示当前模式。
+     */
+    fun filePreviewModeSource(): String = catalog.say("filePreviewModeSource")
+
+    /**
+     * 「切换到源码」
+     *
+     * HTML 预览页顶栏切到源码模式按钮的无障碍说明。
+     */
+    fun filePreviewSwitchToSource(): String = catalog.say("filePreviewSwitchToSource")
+
+    /**
+     * 「切换到渲染预览」
+     *
+     * HTML 预览页顶栏切回网页渲染模式按钮的无障碍说明。
+     */
+    fun filePreviewSwitchToPreview(): String = catalog.say("filePreviewSwitchToPreview")
+
+    /**
+     * 「允许加载外部资源」
+     *
+     * HTML 预览页顶栏/菜单中放行外部网络资源的开关项。
+     */
+    fun filePreviewExternalResources(): String = catalog.say("filePreviewExternalResources")
+
+    /**
+     * 「已拦截外部网络资源」
+     *
+     * 关闭外部资源开关后的状态轻提示。
+     */
+    fun filePreviewExternalBlocked(): String = catalog.say("filePreviewExternalBlocked")
+
+    /**
+     * 「已允许加载外部资源」
+     *
+     * 开启外部资源开关并重载后的状态轻提示。
+     */
+    fun filePreviewExternalAllowed(): String = catalog.say("filePreviewExternalAllowed")
+
+    /**
+     * 「文件为空」
+     *
+     * HTML 或文本文件源码内容为空时的占位提示。
+     */
+    fun filePreviewSourceEmpty(): String = catalog.say("filePreviewSourceEmpty")
+
+    /**
+     * 「正在加载 HTML 预览…」
+     *
+     * HTML 预览页加载中提示。
+     */
+    fun filePreviewHtmlDownloading(): String = catalog.say("filePreviewHtmlDownloading")
+
+    /**
+     * 「PDF」
+     *
+     * 对话产物文档区 PDF 条目的短类型徽标。
+     */
+    fun filePreviewPdfBadge(): String = catalog.say("filePreviewPdfBadge")
+
+    /**
+     * 「{current} / {total}」
+     *
+     * PDF 预览页显示的当前页码与总页数。
+     */
+    fun filePreviewPdfPageCounter(current: Int, total: Int): String = catalog.say("filePreviewPdfPageCounter", mapOf("current" to current, "total" to total))
+
+    /**
+     * 「无法渲染此 PDF 文件」
+     *
+     * PdfRenderer 打开损坏或加密 PDF 失败时的提示。
+     */
+    fun filePreviewPdfLoadFailed(): String = catalog.say("filePreviewPdfLoadFailed")
+
+    /**
+     * 「此 PDF 没有可显示的页面」
+     *
+     * PDF 页数为 0 时的占位提示。
+     */
+    fun filePreviewPdfEmpty(): String = catalog.say("filePreviewPdfEmpty")
+
+    /**
+     * 「正在下载 PDF 文件…」
+     *
+     * PDF 预览页从远端主机下载文件时的加载文案。
+     */
+    fun filePreviewPdfDownloading(): String = catalog.say("filePreviewPdfDownloading")
+
+    /**
+     * 「点击下载到本地，长按复制路径」
+     *
+     * 对话产物页底部其他文件分组的辅助说明。
+     */
+    fun chatArtifactsDownloadHint(): String = catalog.say("chatArtifactsDownloadHint")
 }

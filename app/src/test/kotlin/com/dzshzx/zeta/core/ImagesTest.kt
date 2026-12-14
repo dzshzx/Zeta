@@ -105,6 +105,33 @@ class ImagesTest {
         assertNull(imageMediaType(ByteArray(0)))
     }
 
+    @Test
+    fun detectsAndRasterizesSvgSafely() {
+        val svg =
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" viewBox="0 0 20 10">
+                          <rect x="0" y="0" width="20" height="10" fill="#112233"/>
+                          <image href="https://evil.invalid/pixel.png" width="10" height="10"/>
+                        </svg>
+            """
+                .trimIndent()
+                .toByteArray()
+        assertTrue(Images.isSvg(svg))
+        assertFalse(Images.isSvg("<!DOCTYPE html><html><svg/></html>".toByteArray()))
+        assertFalse(Images.isSvg(byteArrayOf('<'.code.toByte(), 's'.code.toByte(), 0)))
+
+        val decoded = Images.decodeWithin(svg, 200)
+        assertEquals(20, decoded.sourceWidth)
+        assertEquals(10, decoded.sourceHeight)
+        assertEquals(200, decoded.bitmap.width)
+        assertEquals(100, decoded.bitmap.height)
+        val center = decoded.bitmap.getPixel(100, 50)
+        assertEquals(0x11, Color.red(center))
+        assertEquals(0x22, Color.green(center))
+        assertEquals(0x33, Color.blue(center))
+    }
+
     private fun png(bitmap: Bitmap): ByteArray =
         ByteArrayOutputStream()
             .also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }

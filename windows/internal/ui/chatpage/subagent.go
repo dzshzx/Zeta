@@ -44,6 +44,8 @@ func (a *Page) openSubagent(p *chatPane, toolUseID string) {
 	v.list.OpenSubagent = func(id string) { a.openSubagent(p, id) }
 	v.list.OpenConversation = p.list.OpenConversation
 	v.list.OpenImages = func(list []items.Image, index int) { a.openImages(v.list, list, index) }
+	v.list.OnOpenFile = p.list.OnOpenFile
+	v.list.NewSVGWebView = p.list.NewSVGWebView
 	v.list.Files = a.images
 	a.wireStores(v.list, p.src.Backend, p.convID, toolUseID, paneSessionFn(p))
 	v.list.ExpandWork = true
