@@ -3,6 +3,7 @@ package codexstore
 import (
 	"bufio"
 	"cmp"
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -80,48 +81,63 @@ func ListedTranscriptFiles(codexDir string) []string {
 
 // RecordsNamed 查找 codexDir 下指定会话号 id 的 rollout 记录文件。
 func RecordsNamed(codexDir, id string) []string {
-	if !IsSessionID(id) {
-		return nil
-	}
-	lowerID := strings.ToLower(id)
-	var out []string
-	match := func(path string) bool {
-		if !strings.Contains(strings.ToLower(filepath.Base(path)), lowerID) {
-			return true
-		}
-		if _, gotID, ok := ParseTranscriptPath(path); ok && strings.EqualFold(gotID, id) {
-			out = append(out, path)
-		}
+	files := map[string][]string{id: nil}
+	AppendRecordsNamed(context.Background(), codexDir, files)
+	return files[id]
+}
+
+// AppendRecordsNamed 一次遍历正常和归档目录，按请求的会话号收集记录。
+func AppendRecordsNamed(ctx context.Context, codexDir string, files map[string][]string) {
+	walkNamedRecords(ctx, codexDir, files, func(id, path string) bool {
+		files[id] = append(files[id], path)
 		return true
-	}
-	walkRolloutDir(filepath.Join(codexDir, "sessions"), match)
-	walkRolloutDir(filepath.Join(codexDir, "archived_sessions"), match)
-	return out
+	})
 }
 
 // HasRecordNamed 判断 codexDir 下是否存在会话号 id 的 rollout 记录文件，命中首条即停止遍历。
 func HasRecordNamed(codexDir, id string) bool {
-	if !IsSessionID(id) {
-		return false
-	}
-	lowerID := strings.ToLower(id)
 	found := false
+	walkNamedRecords(context.Background(), codexDir, map[string][]string{id: nil}, func(_, _ string) bool {
+		found = true
+		return false
+	})
+	return found
+}
+
+func walkNamedRecords(ctx context.Context, codexDir string, files map[string][]string, visit func(id, path string) bool) {
+	aliases := make(map[string][]string, len(files))
+	var single string
+	for id := range files {
+		if IsSessionID(id) {
+			single = strings.ToLower(id)
+			aliases[single] = append(aliases[single], id)
+		}
+	}
+	if len(aliases) == 0 {
+		return
+	}
+	stopped := false
 	match := func(path string) bool {
-		if !strings.Contains(strings.ToLower(filepath.Base(path)), lowerID) {
+		if ctx.Err() != nil {
+			return false
+		}
+		if len(aliases) == 1 && !strings.Contains(strings.ToLower(filepath.Base(path)), single) {
 			return true
 		}
-		if _, gotID, ok := ParseTranscriptPath(path); ok && strings.EqualFold(gotID, id) {
-			found = true
-			return false
+		if _, got, ok := ParseTranscriptPath(path); ok {
+			for _, id := range aliases[strings.ToLower(got)] {
+				if !visit(id, path) {
+					stopped = true
+					return false
+				}
+			}
 		}
 		return true
 	}
 	walkRolloutDir(filepath.Join(codexDir, "sessions"), match)
-	if found {
-		return true
+	if !stopped && ctx.Err() == nil {
+		walkRolloutDir(filepath.Join(codexDir, "archived_sessions"), match)
 	}
-	walkRolloutDir(filepath.Join(codexDir, "archived_sessions"), match)
-	return found
 }
 
 func walkRolloutDir(root string, fn func(path string) bool) {

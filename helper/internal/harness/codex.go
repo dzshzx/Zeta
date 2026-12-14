@@ -223,8 +223,8 @@ func (codexHarness) Records(e *Env) []string {
 	return codexstore.ListedTranscriptFiles(codexstore.Dir(e.Home))
 }
 
-func (codexHarness) RecordsNamed(e *Env, id string) []string {
-	return codexstore.RecordsNamed(codexstore.Dir(e.Home), id)
+func (codexHarness) AppendRecordsNamed(ctx context.Context, e *Env, files map[string][]string) {
+	codexstore.AppendRecordsNamed(ctx, codexstore.Dir(e.Home), files)
 }
 
 func (codexHarness) WatchDirs(e *Env) []string {

@@ -236,8 +236,8 @@ func (claudeHarness) HoldsRecord(e *Env, real string) bool {
 
 func (claudeHarness) Records(e *Env) []string { return claudestore.Records(e.Root) }
 
-func (claudeHarness) RecordsNamed(e *Env, id string) []string {
-	return claudestore.RecordsNamed(e.Root, id)
+func (claudeHarness) AppendRecordsNamed(ctx context.Context, e *Env, files map[string][]string) {
+	claudestore.AppendRecordsNamed(ctx, e.Root, files)
 }
 
 func (claudeHarness) WatchDirs(e *Env) []string {

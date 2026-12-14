@@ -181,13 +181,15 @@ func sessionFiles(ctx context.Context, e *harness.Env) []SessionFileMeta {
 		}
 		delete(missing, harness.SessionIDOfPath(path))
 	}
+	var ids []string
 	for id := range missing {
-		if ctx.Err() != nil {
-			return nil
-		}
 		if fsutil.IsSessionID(id) {
-			paths = append(paths, e.SessionFilesNamed(id)...)
+			ids = append(ids, id)
 		}
+	}
+	found := e.SessionFilesByID(ctx, ids)
+	for _, id := range ids {
+		paths = append(paths, found[id]...)
 	}
 	return validCopies(ctx, sortedSessionFiles(ctx, paths))
 }

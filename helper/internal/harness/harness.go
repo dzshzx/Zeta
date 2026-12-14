@@ -60,7 +60,7 @@ type Harness interface {
 	DeleteUnrecorded(e *Env, id string) (DeletedRecord, bool, error)
 	HoldsRecord(e *Env, real string) bool
 	Records(e *Env) []string
-	RecordsNamed(e *Env, id string) []string
+	AppendRecordsNamed(ctx context.Context, e *Env, files map[string][]string)
 	WatchDirs(e *Env) []string
 
 	OwnsSession(e *Env, id string) bool

@@ -54,6 +54,18 @@ func TestWindowValidCopies(t *testing.T) {
 	}
 }
 
+func TestLookupSessionsPreservesRequestOrder(t *testing.T) {
+	e := harness.NewEnvAt(t.TempDir(), "zeta")
+	second := strings.Replace(windowID, "099", "100", 1)
+	for _, id := range []string{windowID, second} {
+		writeLinesForTest(t, e.Root+"/-project/"+id+".jsonl", windowFirst)
+	}
+	got := LookupSessions(e, []string{second, windowID, second})
+	if len(got) != 3 || got[0]["id"] != second || got[1]["id"] != windowID || got[2]["id"] != second {
+		t.Fatalf("批量查询未保留请求顺序和重复项 %v", got)
+	}
+}
+
 func TestWindowRestoresArchivedCodexPin(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
 	path := filepath.Join(e.Home, ".codex", "archived_sessions", "rollout-2026-12-01T08-00-00-"+windowID+".jsonl")
