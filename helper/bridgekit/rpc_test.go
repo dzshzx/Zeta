@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -454,4 +455,33 @@ func testRPCClientCallOrderedFailurePathsCallOnReplyOnce(t *testing.T) {
 	<-c.Done()
 	got, err = callOnce("session/prompt")
 	check("退出后再调用", err, got, "ordered exited")
+}
+
+func TestClientOnCloseRunsOnceBeforeCloseReturns(t *testing.T) {
+	srvR, cliW := io.Pipe()
+	t.Cleanup(func() {
+		_ = cliW.Close()
+		_ = srvR.Close()
+	})
+	var calls atomic.Int32
+	c := NewClient(cliW, nil, ClientConfig{
+		OnClose: func() {
+			calls.Add(1)
+		},
+	})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c.Close()
+			if calls.Load() != 1 {
+				t.Errorf("OnClose calls = %d after Close returned, want 1", calls.Load())
+			}
+		}()
+	}
+	wg.Wait()
+	if calls.Load() != 1 {
+		t.Fatalf("final OnClose calls = %d, want 1", calls.Load())
+	}
 }

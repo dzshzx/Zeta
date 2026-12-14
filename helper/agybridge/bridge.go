@@ -107,12 +107,11 @@ type sessionOpenCall struct {
 
 type bridge struct {
 	bridgekit.Runtime
-	opts       RunOptions
-	home       string
-	agyDir     string
-	acp        *bridgekit.Client
-	cloudProxy *cloudCodeProxy
-	stderr     io.Writer
+	opts   RunOptions
+	home   string
+	agyDir string
+	acp    *bridgekit.Client
+	stderr io.Writer
 
 	openMu       sync.Mutex
 	openInFlight *sessionOpenCall
@@ -260,17 +259,22 @@ func (b *bridge) start() error {
 	b.StartQueues()
 	fail := func(err error) error {
 		b.acp.Close()
-		b.cloudProxy.Close()
 		b.CloseQueues()
 		return err
 	}
-	proxy, err := startCloudCodeProxy("")
-	if err != nil {
-		return fail(err)
-	}
-	b.cloudProxy = proxy
 	agyBin := cmp.Or(strings.TrimSpace(b.opts.AgyBin), strings.TrimSpace(os.Getenv("ZETA_AGY_BIN")))
-	acp, err := startACP(agyBin, b.home, b.opts.Cwd, b.opts.ExtraDirs, b.opts.Agent, b.opts.Sandbox, b.cloudProxy.URL(), b.stderr, b.enqueueACPNotify, b.enqueueACPRequest)
+	acp, err := startACP(acpStartConfig{
+		Bin:            agyBin,
+		Home:           b.home,
+		Cwd:            b.opts.Cwd,
+		ExtraDirs:      b.opts.ExtraDirs,
+		Agent:          b.opts.Agent,
+		Sandbox:        b.opts.Sandbox,
+		CloudCodeProxy: true,
+		Stderr:         b.stderr,
+		OnNotify:       b.enqueueACPNotify,
+		OnRequest:      b.enqueueACPRequest,
+	})
 	if err != nil {
 		return fail(err)
 	}
@@ -309,7 +313,6 @@ func (b *bridge) shutdown() {
 	})
 	b.cleanupSession(false)
 	b.acp.Close()
-	b.cloudProxy.Close()
 	b.CloseQueues()
 }
 

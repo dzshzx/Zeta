@@ -41,7 +41,12 @@ func probe(ctx context.Context, home string) (agystore.ModelCatalog, string, err
 	if cwd == "" {
 		cwd = os.TempDir()
 	}
-	acp, err := startACP(bin, home, cwd, nil, "", false, "", io.Discard, nil, nil)
+	acp, err := startACP(acpStartConfig{
+		Bin:    bin,
+		Home:   home,
+		Cwd:    cwd,
+		Stderr: io.Discard,
+	})
 	if err != nil {
 		return agystore.ModelCatalog{}, "", err
 	}

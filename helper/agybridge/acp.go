@@ -55,38 +55,70 @@ func acpClientConfig(onNotify func(string, json.RawMessage), onReq func(json.Raw
 	}
 }
 
-func buildACPArgs(extraDirs []string, agent string, sandbox bool, cloudCodeEndpoint string) []string {
+// acpStartConfig 描述启动 agy acp 子进程及其附属回环反代的选项。
+type acpStartConfig struct {
+	Bin               string
+	Home              string
+	Cwd               string
+	ExtraDirs         []string
+	Agent             string
+	Sandbox           bool
+	CloudCodeProxy    bool
+	CloudCodeEndpoint string
+	Stderr            io.Writer
+	OnNotify          func(string, json.RawMessage)
+	OnRequest         func(json.RawMessage, string, json.RawMessage)
+}
+
+func buildACPArgs(cfg acpStartConfig) []string {
 	args := []string{"acp", "--process-per-session", "--disable-telemetry"}
-	if cloudCodeEndpoint != "" {
-		args = append(args, "--cloud_code_endpoint="+cloudCodeEndpoint)
+	if cfg.CloudCodeEndpoint != "" {
+		args = append(args, "--cloud_code_endpoint="+cfg.CloudCodeEndpoint)
 	}
-	for _, d := range extraDirs {
+	for _, d := range cfg.ExtraDirs {
 		if d != "" {
 			args = append(args, "--add-dir", d)
 		}
 	}
-	if agent != "" {
-		args = append(args, "--agent", agent)
+	if cfg.Agent != "" {
+		args = append(args, "--agent", cfg.Agent)
 	}
-	if sandbox {
+	if cfg.Sandbox {
 		args = append(args, "--sandbox")
 	}
 	return args
 }
 
-func startACP(agyBin, home, cwd string, extraDirs []string, agent string, sandbox bool, cloudCodeEndpoint string, stderr io.Writer, onNotify func(string, json.RawMessage), onReq func(json.RawMessage, string, json.RawMessage)) (*bridgekit.Client, error) {
+func startACP(cfg acpStartConfig) (*bridgekit.Client, error) {
+	agyBin := cfg.Bin
 	if agyBin == "" {
 		agyBin = "agy"
 	}
-	return bridgekit.StartClient(bridgekit.StartConfig{
-		Bin:    harnessdef.LookCLI(agyBin, home),
-		Args:   buildACPArgs(extraDirs, agent, sandbox, cloudCodeEndpoint),
-		Cwd:    cwd,
-		Home:   home,
+	var proxy *cloudCodeProxy
+	if cfg.CloudCodeProxy && cfg.CloudCodeEndpoint == "" {
+		var err error
+		proxy, err = startCloudCodeProxy("")
+		if err != nil {
+			return nil, err
+		}
+		cfg.CloudCodeEndpoint = proxy.URL()
+	}
+	clientCfg := acpClientConfig(cfg.OnNotify, cfg.OnRequest)
+	clientCfg.OnClose = proxy.Close
+	client, err := bridgekit.StartClient(bridgekit.StartConfig{
+		Bin:    harnessdef.LookCLI(agyBin, cfg.Home),
+		Args:   buildACPArgs(cfg),
+		Cwd:    cfg.Cwd,
+		Home:   cfg.Home,
 		Env:    []string{"BROWSER=true"},
-		Stderr: stderr,
-		Client: acpClientConfig(onNotify, onReq),
+		Stderr: cfg.Stderr,
+		Client: clientCfg,
 	})
+	if err != nil {
+		proxy.Close()
+		return nil, err
+	}
+	return client, nil
 }
 
 // ClientVersion 是 CLI 入口（Run）与 ProbeModels 握手时报给 agy 的默认客户端版本；
