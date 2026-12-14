@@ -575,6 +575,27 @@ INSERT INTO threads (id, name, title) VALUES
 	}
 }
 
+func TestRenameSkipsPipe(t *testing.T) {
+	dir := t.TempDir()
+	path := IndexPath(dir)
+	if err := syscall.Mkfifo(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- Rename(dir, testSID1, "新名称") }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("向管道写入了会话名称")
+		}
+	case <-time.After(5 * time.Second):
+		if f, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0); err == nil {
+			defer f.Close()
+		}
+		t.Fatal("没有读端的管道阻塞了改名")
+	}
+}
+
 func TestReadIndexSkipsPipe(t *testing.T) {
 	dir := t.TempDir()
 	path := IndexPath(dir)

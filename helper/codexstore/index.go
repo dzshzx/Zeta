@@ -237,7 +237,7 @@ func Rename(codexDir, id, title string) error {
 		return err
 	}
 	b = append(b, '\n')
-	f, err := os.OpenFile(IndexPath(codexDir), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := fsutil.OpenRegularAppend(IndexPath(codexDir))
 	if err != nil {
 		return err
 	}
