@@ -64,10 +64,9 @@ const (
 		"object-src 'none'; " +
 		"base-uri 'none'"
 
-	previewAssetTimeout    = 30 * time.Second
-	previewMaxAssetCache   = 64 << 20 // 每个 HTML 预览会话最多缓存 64 MiB 静态资源
-	previewTokenNumBytes   = 16
-	previewServerCloseWait = 2 * time.Second
+	previewAssetTimeout  = 30 * time.Second
+	previewMaxAssetCache = 64 << 20 // 每个 HTML 预览会话最多缓存 64 MiB 静态资源
+	previewTokenNumBytes = 16
 )
 
 type previewByteReader func(ctx context.Context, path string, limit int64) ([]byte, error)
@@ -77,7 +76,6 @@ type previewByteReader func(ctx context.Context, path string, limit int64) ([]by
 type previewServer struct {
 	mu     sync.Mutex
 	addr   string
-	ln     net.Listener
 	srv    *http.Server
 	routes map[string]*previewRoute
 }
@@ -173,7 +171,6 @@ func (s *previewServer) ensureListeningLocked() error {
 		Handler:           http.HandlerFunc(s.serveHTTP),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	s.ln = ln
 	s.addr = addr
 	s.srv = srv
 	go func(server *http.Server, listener net.Listener) {
@@ -195,7 +192,6 @@ func (s *previewServer) unregister(token string) {
 		if len(s.routes) == 0 && s.srv != nil {
 			srv = s.srv
 			s.srv = nil
-			s.ln = nil
 			s.addr = ""
 		}
 	}
@@ -205,9 +201,7 @@ func (s *previewServer) unregister(token string) {
 		route.close()
 	}
 	if srv != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), previewServerCloseWait)
-		defer cancel()
-		_ = srv.Shutdown(ctx)
+		_ = srv.Close()
 	}
 }
 
@@ -221,7 +215,6 @@ func (s *previewServer) Close() {
 	s.routes = map[string]*previewRoute{}
 	srv := s.srv
 	s.srv = nil
-	s.ln = nil
 	s.addr = ""
 	s.mu.Unlock()
 

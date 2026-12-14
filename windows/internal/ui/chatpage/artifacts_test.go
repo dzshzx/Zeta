@@ -16,6 +16,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestTextChunksPreserveLineBreaks(t *testing.T) {
+	for _, n := range []int{0, 1, artifactChunkLines - 1, artifactChunkLines, 2 * artifactChunkLines} {
+		for _, last := range []string{"", "尾行"} {
+			text := strings.Repeat("正文\r\n", n) + last
+			got := textChunks(text)
+			if len(got) != n/artifactChunkLines+1 || strings.Join(got, "\n") != text {
+				t.Fatalf("分块后换行或末行丢失：换行 %d 次，末行 %q，得到 %d 块", n, last, len(got))
+			}
+		}
+	}
+}
+
 const artifactsStateJSON = `"process":true,"artifacts":[
 	{"name":"mockup_android.png","path":"/brain/s1/mockup_android.png","kind":"image","group":"image","size":368771,"updatedAt":"2026-11-29T05:10:45Z",
 		"image":{"kind":"session","file":"/brain/s1/transcript.jsonl","ref":"agy-artifact:mockup_android.png"}},

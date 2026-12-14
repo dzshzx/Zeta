@@ -64,26 +64,6 @@ func isNilImageSource(src ui.ImageSource) bool {
 	return false
 }
 
-// IsComplexSVG 判断 SVG 内容是否包含 mygo 暂不支持的高级特性（<filter、<foreignObject、<pattern、<image 等）
-// 或无法由原生 SVG 解析器完整解码。
-func IsComplexSVG(data []byte) bool {
-	if !sessionproto.IsSVG(data) {
-		return false
-	}
-	if hasUnsupportedSVGTag(data) {
-		return true
-	}
-	s, err := ui.ParseSVG(data)
-	if err != nil {
-		return true
-	}
-	w, h := s.Size()
-	if w <= 0 || h <= 0 {
-		return true
-	}
-	return len(s.Unsupported()) > 0
-}
-
 func isComplexSVG(data []byte, s *ui.SVG) bool {
 	if hasUnsupportedSVGTag(data) || s == nil {
 		return true

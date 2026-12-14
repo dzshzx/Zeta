@@ -1,6 +1,7 @@
 package files
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -46,10 +47,10 @@ func StatFile(expandUser func(string) string, path string) (sessionproto.FileSta
 	if err != nil {
 		return sessionproto.FileStat{}, fileProblem(err)
 	}
-	head = trimPartialRune(head)
+	head = fsutil.TrimPartialRune(head)
 	kind, mime := sessionproto.ClassifyFile(out.Name, head)
 	// 纯文本可能用 GB18030 编码，UTF-8 校验失败但无 NUL 且解码为可读文本时归为纯文本。
-	if kind == sessionproto.ArtifactBinary && len(head) > 0 && !hasNull(head) {
+	if kind == sessionproto.ArtifactBinary && len(head) > 0 && bytes.IndexByte(head, 0) < 0 {
 		if text, ok := decodeGB18030(head); ok && oddChars(text)*20 <= utf8.RuneCountInString(text) {
 			kind = sessionproto.ArtifactText
 			mime = "text/plain; charset=utf-8"
@@ -58,26 +59,4 @@ func StatFile(expandUser func(string) string, path string) (sessionproto.FileSta
 	out.Kind = kind
 	out.Mime = mime
 	return out, nil
-}
-
-func hasNull(b []byte) bool {
-	for _, c := range b {
-		if c == 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func trimPartialRune(buf []byte) []byte {
-	for cut := 1; cut <= utf8.UTFMax-1 && cut <= len(buf); cut++ {
-		tail := buf[len(buf)-cut:]
-		if utf8.RuneStart(tail[0]) {
-			if !utf8.FullRune(tail) {
-				return buf[:len(buf)-cut]
-			}
-			return buf
-		}
-	}
-	return buf
 }

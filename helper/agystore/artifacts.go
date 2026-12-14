@@ -1,6 +1,7 @@
 package agystore
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,8 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -131,8 +132,17 @@ func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
 	if err != nil {
 		return ArtifactContent{}, err
 	}
-	head := readHead(target)
-	kind := artifactKind(name, head)
+	f, err := os.Open(target)
+	if err != nil {
+		return ArtifactContent{}, err
+	}
+	defer f.Close()
+	reader := bufio.NewReaderSize(f, artifactHeadBytes)
+	head, err := reader.Peek(artifactHeadBytes)
+	if err != nil && err != io.EOF {
+		return ArtifactContent{}, err
+	}
+	kind := artifactKind(name, fsutil.TrimPartialRune(head))
 	meta := readArtifactMeta(target + ".metadata.json")
 	out := ArtifactContent{Name: name, Path: target, Kind: kind, Summary: strings.TrimSpace(meta.Summary), Size: info.Size()}
 	var limit int64
@@ -144,18 +154,13 @@ func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
 	default:
 		return out, nil
 	}
-	f, err := os.Open(target)
-	if err != nil {
-		return ArtifactContent{}, err
-	}
-	defer f.Close()
-	buf, err := io.ReadAll(io.LimitReader(f, limit+1))
+	buf, err := io.ReadAll(io.LimitReader(reader, limit+1))
 	if err != nil {
 		return ArtifactContent{}, err
 	}
 	truncated := int64(len(buf)) > limit
 	if truncated {
-		buf = trimPartialRune(buf[:limit])
+		buf = fsutil.TrimPartialRune(buf[:limit])
 	}
 	out.Content, out.Truncated = strings.ToValidUTF8(string(buf), "\uFFFD"), truncated
 	return out, nil
@@ -190,7 +195,7 @@ func artifactPreview(head []byte) string {
 	for line := range strings.Lines(text) {
 		if lines == artifactPreviewLines || b.Len()+len(line) > artifactPreviewBytes {
 			if lines == 0 {
-				b.Write(trimPartialRune([]byte(line)[:artifactPreviewBytes]))
+				b.Write(fsutil.TrimPartialRune([]byte(line)[:artifactPreviewBytes]))
 			}
 			break
 		}
@@ -208,7 +213,7 @@ func readHead(path string) []byte {
 	defer f.Close()
 	buf := make([]byte, artifactHeadBytes)
 	n, _ := io.ReadFull(f, buf)
-	return trimPartialRune(buf[:n])
+	return fsutil.TrimPartialRune(buf[:n])
 }
 
 func artifactKind(name string, head []byte) string {
@@ -225,20 +230,6 @@ func artifactGroup(a ArtifactInfo) string {
 		return sessionproto.ArtifactGroupDocument
 	}
 	return sessionproto.ArtifactGroupOther
-}
-
-// trimPartialRune 去掉 buf 末尾被截断的半个字（最多 3 字节）；末尾本来就是坏字节的不动，留给 utf8.Valid 判成二进制。
-func trimPartialRune(buf []byte) []byte {
-	for cut := 1; cut <= utf8.UTFMax-1 && cut <= len(buf); cut++ {
-		tail := buf[len(buf)-cut:]
-		if utf8.RuneStart(tail[0]) {
-			if !utf8.FullRune(tail) {
-				return buf[:len(buf)-cut]
-			}
-			return buf
-		}
-	}
-	return buf
 }
 
 func isVisibleArtifactName(name string) bool {

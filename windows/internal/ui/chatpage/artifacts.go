@@ -46,25 +46,10 @@ func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
 	if p == nil || p.src == nil {
 		return
 	}
-	switch art.Kind {
-	case coreapi.ArtifactHTML:
-		if art.Size > hub.MaxPreviewFileBytes && art.Path != "" {
-			a.openDownloadConfirm(p, art.Name, art.Path, art.Size, true)
-			return
-		}
-		if art.Path != "" && a.hub != nil {
-			a.openWebPreview(p, previewKindHTML, art.Name, art.Path, art.Size)
-			return
-		}
-	case coreapi.ArtifactPDF:
-		if art.Size > hub.MaxPreviewFileBytes && art.Path != "" {
-			a.openDownloadConfirm(p, art.Name, art.Path, art.Size, true)
-			return
-		}
-		if art.Path != "" && a.hub != nil {
-			a.openWebPreview(p, previewKindPDF, art.Name, art.Path, art.Size)
-			return
-		}
+	if (art.Kind == coreapi.ArtifactHTML || art.Kind == coreapi.ArtifactPDF) &&
+		art.Path != "" && (a.hub != nil || art.Size > hub.MaxPreviewFileBytes) {
+		a.openWebPreview(p, art.Kind, art.Name, art.Path, art.Size)
+		return
 	}
 	if p.src.Conv == nil {
 		return
@@ -191,14 +176,19 @@ func popArtifactDoc(p *chatPane, d *artifactDoc) bool {
 const artifactChunkLines = 200
 
 func textChunks(text string) []string {
-	lines := strings.Split(text, "\n")
-	chunks := make([]string, 0, len(lines)/artifactChunkLines+1)
-	for len(lines) > 0 {
-		n := min(artifactChunkLines, len(lines))
-		chunks = append(chunks, strings.Join(lines[:n], "\n"))
-		lines = lines[n:]
+	var chunks []string
+	start, lines := 0, 0
+	for i := 0; i < len(text); i++ {
+		if text[i] != '\n' {
+			continue
+		}
+		lines++
+		if lines == artifactChunkLines {
+			chunks = append(chunks, text[start:i])
+			start, lines = i+1, 0
+		}
 	}
-	return chunks
+	return append(chunks, text[start:])
 }
 
 // artifactGroups 按核心给的分组（ArtifactInfo.Group）把产物分成图片、文档、其余三块，组内保持核心给的顺序；
