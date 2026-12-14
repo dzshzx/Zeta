@@ -37,17 +37,33 @@ func draftThumb(im *comp.InlineImage) *ui.Bitmap {
 	return b
 }
 
-func fileLabel(f *comp.QueuedFile) string {
-	name := attach.Label(f.Name, f.Size)
+func fileStatus(f *comp.QueuedFile) string {
 	switch {
 	case f.Failed != "":
-		return locales.ComposerUploadFailed(name)
+		return locales.ComposerUploadFailed()
 	case !f.Uploading():
-		return name
+		return ""
 	case f.Percent() >= 0:
-		return locales.ComposerUploadingPercent(f.Percent(), name)
+		return locales.ComposerUploadingPercent(f.Percent())
+	default:
+		return locales.ComposerUploading()
 	}
-	return locales.ComposerUploading(name)
+}
+
+func fileTooltip(f *comp.QueuedFile) string {
+	label := fileLabel(f)
+	if f.Failed != "" {
+		label += "\n" + f.Failed
+	}
+	return label
+}
+
+func fileLabel(f *comp.QueuedFile) string {
+	name := attach.Label(f.Name, f.Size)
+	if status := fileStatus(f); status != "" {
+		return status + " · " + name
+	}
+	return name
 }
 
 func (a *Page) composerRunner() comp.Runner {
@@ -261,20 +277,33 @@ func attachedFile(c *ui.Context, f *comp.QueuedFile, remove func()) {
 	if !f.Folder {
 		icon = chatview.FileIcon(f.Name)
 	}
-	// 与外框 ShapeComposer（28 DIP）内缩 10 DIP 同心协调：采用 ShapeBlock（16 DIP）连续圆角与 Tint 底色。
+	status := fileStatus(f)
+	if f.Size >= attach.NoteBytes {
+		if status != "" {
+			status += " · "
+		}
+		status += attach.FormatBytes(f.Size)
+	}
 	chip := widget.Surface{Shape: widget.ShapeBlock, Fill: k.Tint}.Paint(ui.Row(c)).Height(36).MaxWidth(240).Padding(0, 4, 0, 10).
 		Gap(6).AlignItems(ui.Center).Clip()
-	if f.Failed != "" {
-		widget.Tooltip(c, chip, f.Failed, 10)
+	if status != "" {
+		chip.Height(48)
 	}
+	label := fileLabel(f)
+	widget.Tooltip(c, chip, fileTooltip(f), 10)
 	chip.Children(func() {
-		color := k.PrimaryText
+		ink, detail := k.PrimaryText, k.Secondary
 		if f.Failed != "" {
-			color = k.Error
+			ink, detail = k.Error, k.Error
 		}
-		ui.Icon(c, icon).Size(16, 16).TextColor(color).Shrink(0)
-		ui.Text(c, fileLabel(f)).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-		widget.FlatButtonTip(c, widget.IconClose, locales.CommonRemove(), widget.FlatSM, widget.FlatIconSM, 16).OnClick(remove)
+		ui.Icon(c, icon).Size(16, 16).TextColor(ink).Shrink(0)
+		ui.Column(c).MinWidth(0).Shrink(1).Children(func() {
+			ui.Text(c, f.Name).Label(label).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().TruncateMiddle().MinWidth(0)
+			if status != "" {
+				ui.Text(c, status).FontSize(widget.SizeBodyXS).TextColor(detail).SingleLine()
+			}
+		})
+		widget.FlatButtonTip(c, widget.IconClose, locales.CommonRemove(), widget.FlatSM, widget.FlatIconSM, 16).Description(label).KeepFocus().OnClick(remove)
 	})
 }
 
@@ -290,7 +319,7 @@ func attachedPicture(c *ui.Context, f *comp.QueuedFile, view, remove func()) {
 	case f.Uploading() || f.Encoding:
 		overlay = func() { widget.Spinner(c).Size(widget.SpinnerMD, widget.SpinnerMD) }
 	}
-	thumbTile(c, draftThumb(f.Shrunk), fileLabel(f), f.Failed, overlay, view, remove)
+	thumbTile(c, draftThumb(f.Shrunk), fileLabel(f), fileTooltip(f), overlay, view, remove)
 }
 
 func thumbTile(c *ui.Context, thumb *ui.Bitmap, label, tooltip string, overlay func(), view, remove func()) {
@@ -308,7 +337,7 @@ func thumbTile(c *ui.Context, thumb *ui.Bitmap, label, tooltip string, overlay f
 				widget.Surface{Shape: widget.ShapeBlock, Fill: k.Mask}.Paint(ui.Box(c)).Absolute().Top(0).Left(0).Size(64, 64).Center().Children(overlay)
 			})
 		}
-		x := ui.ButtonBase(c).Label(locales.CommonRemove()).Absolute().Top(3).Right(3).Size(20, 20).Radius(10).Center().Background(k.Mask).
+		x := ui.ButtonBase(c).Label(locales.CommonRemove()).Description(label).KeepFocus().Absolute().Top(3).Right(3).Size(20, 20).Radius(10).Center().Background(k.Mask).
 			Cursor(ui.CursorPointer)
 		x.Children(func() { ui.Icon(c, widget.IconClose).Size(13, 13).TextColor(k.OnDanger) })
 		x.OnClick(remove)

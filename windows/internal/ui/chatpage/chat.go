@@ -43,6 +43,7 @@ type chatPane struct {
 	historyDue bool
 
 	draft      string
+	caret      inputCaret
 	focusDraft bool // 新对话首次可输入时聚焦一次，收放侧栏时不抢走搜索焦点。
 	// marks 是输入框里 Markdown 的显示样式（widget.MarkdownMarks），按 draft 缓存。只改显示，发出去的还是原文。
 	marks widget.MarkdownCache
@@ -557,7 +558,7 @@ func (a *Page) loadEarlier(p *chatPane, rest bool) bool {
 // chatMenuInset 是顶栏右侧操作区离右边（或系统按钮）多远。
 const chatMenuInset = 12
 
-// chatMenuButton 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，新对话还有启动项，Claude Code 对话还有 MCP 服务器，有对话产物时还有产物，有会话号时还有复制对话链接。
+// chatMenuButton 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，新对话还有启动项，Claude Code 对话还有 MCP 服务器，有对话产物时还有产物，有消息时可复制最后一个代码块，有会话号时还可复制对话链接。
 func (a *Page) chatMenuButton(c *ui.Context, p *chatPane) {
 	if p.src.Conv == nil || a.hub.Off(p.src.Backend) {
 		return
@@ -569,6 +570,16 @@ func (a *Page) chatMenuButton(c *ui.Context, p *chatPane) {
 		}
 	}
 	c.OnWindowShortcut(ui.Ctrl|ui.Alt, ui.KeyL, copyLink)
+	copyCode := func() {
+		code := p.list.LastCodeBlock()
+		if code == "" {
+			c.Toast(locales.ChatNoCode())
+			return
+		}
+		c.Services().WriteClipboard(code)
+		c.Toast(locales.CommonCopied())
+	}
+	c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeySemicolon, copyCode)
 	var trigger ui.Element
 	widget.MenuButton(c, func(t ui.Element) {
 		trigger = t
@@ -599,6 +610,9 @@ func (a *Page) chatMenuButton(c *ui.Context, p *chatPane) {
 		}
 		if n := len(p.state.Artifacts); n > 0 && m.Add(widget.Entry{Icon: widget.IconFolder, Label: locales.ChatArtifactsCount(n)}) {
 			p.openArtifacts()
+		}
+		if len(p.list.Items()) > 0 && m.Add(widget.Entry{Icon: widget.IconCopy, Label: locales.ChatCopyLastCode(), Shortcut: "Ctrl+Shift+;"}) {
+			copyCode()
 		}
 		if a.hub.ChatLink(p.src) != "" && m.Add(widget.Entry{Icon: widget.IconLink, Label: locales.SessionCopyLink(), Shortcut: "Ctrl+Alt+L"}) {
 			copyLink()

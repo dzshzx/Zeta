@@ -145,7 +145,7 @@ func (a *Page) modelMenu(c *ui.Context, p *chatPane, showName bool) chat.ModelMe
 		label = locales.ComposerModelDescription(spec.ChosenName)
 	}
 	mark := widget.ModelMarkFor(spec.IconKey)
-	widget.MenuButton(c.Key(key), func(t ui.Element) {
+	widget.MenuButtonShortcut(c.Key(key), ui.Alt, ui.KeyM, func(t ui.Element) {
 		t.Disabled(!spec.CanOpen)
 		value := ""
 		if showName {

@@ -17,7 +17,7 @@ func (a *App) searchField(c *ui.Context) {
 		if a.hub.Query() != "" {
 			a.hub.SetQuery("")
 		}
-		widget.NavItem(c, widget.IconSearch, locales.ShortcutSearch(), "Ctrl+K", false).OnClick(func() {
+		widget.NavItem(c, widget.IconSearch, locales.ShortcutSearch(), "Ctrl+K", false).KeepFocus().OnClick(func() {
 			a.layout.searchOpen = true
 			a.layout.searchFocus = true
 		})
@@ -28,10 +28,14 @@ func (a *App) searchField(c *ui.Context) {
 		in = widget.SearchField(c, &a.query, locales.ShortcutSearch())
 	})
 	if a.layout.searchFocus {
+		if !in.Focused() {
+			a.layout.searchReturn = a.chat.InputReturn()
+		}
 		in.Focus().SetTextSelection(0, utf8.RuneCountInString(a.query))
 		a.layout.searchFocus = false
 	} else if !in.Focused() && a.query == "" {
 		a.layout.searchOpen = false
+		a.layout.searchReturn = nil
 	}
 	if !in.Focused() || a.ops.selecting() || a.query == "" {
 		a.layout.searchCursor = ""
@@ -40,6 +44,9 @@ func (a *App) searchField(c *ui.Context) {
 		in.OnTextKey(a.searchKey)
 	}
 	in.OnShortcut(0, ui.KeyEscape, func() {
+		if back := a.layout.searchReturn; back != nil {
+			back()
+		}
 		a.clearSearch()
 		a.clearSelection()
 	})
@@ -57,6 +64,7 @@ func (a *App) clearSearch() {
 	a.query = ""
 	a.layout.searchCursor = ""
 	a.layout.searchOpen = false
+	a.layout.searchReturn = nil
 	a.layout.searchFocus = false
 	a.hub.SetQuery("")
 }

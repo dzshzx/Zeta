@@ -179,3 +179,35 @@ func (a *Page) State() (*chat.State, *hub.Chat) {
 	}
 	return &a.pane.state, a.pane.src
 }
+
+// inputCaret 在单栏切到搜索时保留光标和选区。切换对话后沿用各自的状态。
+type inputCaret struct {
+	start, end      int
+	focused, resume bool
+}
+
+func (pos *inputCaret) track(in ui.Element) {
+	if pos.resume {
+		in.Focus().SetTextSelection(pos.start, pos.end)
+		pos.resume = false
+	}
+	pos.focused = in.Focused()
+	if pos.focused {
+		pos.start, pos.end = in.TextSelection()
+	}
+}
+
+func (pos *inputCaret) restore() { pos.resume = true }
+
+// InputReturn 在打开侧栏搜索前记住正在编辑的输入框。取消搜索时调用返回值。
+func (a *Page) InputReturn() func() {
+	if p := a.pane; p != nil {
+		if p.find.caret.focused {
+			return p.find.caret.restore
+		}
+		if p.caret.focused {
+			return p.caret.restore
+		}
+	}
+	return nil
+}

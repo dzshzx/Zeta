@@ -4,11 +4,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/mathtex"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 func styleMarkdown(c *ui.Context, answer, thinking *markdown.Theme) {
@@ -142,4 +144,29 @@ func (d *Document) View(c *ui.Context, text string) ui.Element {
 	d.opts.WrapCode = d.wrapLines()
 	styleMarkdown(c, &d.theme, nil)
 	return markdown.View(c, mathtex.Source(text), &d.opts)
+}
+
+// LastCodeBlock 按需查找已载入的回答，复制内容和代码块自己的复制按钮一致。
+// 流式回答里已经闭合的代码块也能复制，略过还没写完的、空白的和用户发来的代码。
+func (ch *Chat) LastCodeBlock() string {
+	for i := len(ch.items) - 1; i >= 0; i-- {
+		it := ch.items[i]
+		if it.Kind != items.Answer {
+			continue
+		}
+		src := it.DisplayText()
+		if !strings.ContainsAny(src, "`~\t") && !strings.Contains(src, "    ") {
+			continue
+		}
+		doc := parser.Parse(mathtex.Source(src))
+		for j := doc.Len() - 1; j > 0; j-- {
+			block := doc.Block(j)
+			if block.Kind == parser.CodeBlock && !block.Open {
+				if code := doc.Lines(j); strings.TrimSpace(code) != "" {
+					return code
+				}
+			}
+		}
+	}
+	return ""
 }

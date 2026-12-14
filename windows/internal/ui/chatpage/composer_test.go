@@ -28,16 +28,15 @@ func TestComposerTextAlignsWithAnswer(t *testing.T) {
 func TestComposerHeight(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	const pad = 10 // 输入框上下的内边距
 	empty := f.draftHeight(t)
-	line := (empty - pad) / composerMinLines // 实际排出来的一行有多高
+	line := empty / composerMinLines // 实际排出来的一行有多高
 	if line < composerFontSize || line > 2*composerFontSize {
 		t.Fatalf("empty input %.1f: a line of %.1f", empty, line)
 	}
 	// 五行：按实际多出的行数增高
 	f.app.pane.draft = strings.Repeat("line\n", 4) + "line"
 	f.tt.Frame()
-	want := pad + 5*line
+	want := 5 * line
 	if five := f.draftHeight(t); max(five-want, want-five) > 0.5 { // 行高不是整数，允许取整的误差
 		t.Errorf("five lines %.1f, empty %.1f, line %.1f", five, empty, line)
 	}
@@ -46,7 +45,7 @@ func TestComposerHeight(t *testing.T) {
 	for _, winH := range []float32{860, 1400} {
 		f.tt.SetSize(1280, int(winH))
 		f.tt.Frame()
-		capped := f.draftHeight(t) - pad
+		capped := f.draftHeight(t)
 		if capped > winH/3 || capped < winH/3-line {
 			t.Errorf("window %.0f: input %.1f, want just under a third", winH, capped)
 		}
@@ -61,12 +60,12 @@ func TestComposerHeight(t *testing.T) {
 	// 常规最小窗口仍可输入六行，放大到 200% 后给最后的回答留出空间。
 	f.tt.SetSize(900, 480)
 	f.tt.Frame()
-	if h := f.draftHeight(t) - pad; h < 6*line-1 || h > max(480.0/3, 6*line)+1 {
+	if h := f.draftHeight(t); h < 6*line-1 || h > max(480.0/3, 6*line)+1 {
 		t.Errorf("窗口高 480 时输入区文字高 %.1f，实际行高 %.1f", h, line)
 	}
 	f.tt.SetSize(900, 240)
 	f.tt.Frame()
-	if got := f.draftHeight(t); got > pad+line+1 {
+	if got := f.draftHeight(t); got > line+1 {
 		t.Errorf("窗口只有 240 高时，长草稿仍占据 %.1f", got)
 	}
 }

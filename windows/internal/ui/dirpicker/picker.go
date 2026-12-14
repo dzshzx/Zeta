@@ -317,10 +317,10 @@ func (d *Dialog) dirRow(c *ui.Context, e hubpicker.Entry, disabled bool) {
 	)
 	row.Children(func() {
 		ui.Icon(c, widget.IconFolder).Size(16, 16).TextColor(k.Secondary).Shrink(0)
-		ui.Text(c, e.Name).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		ui.Text(c, e.Name).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().TruncateMiddle().Tooltip(e.Name).Grow(1).MinWidth(0)
 		if e.Target != "" {
 			ui.Text(c, "→ "+e.Target).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).
-				SingleLine().Ellipsis("…").MaxWidth(210).Shrink(0)
+				SingleLine().TruncateMiddle().Tooltip(e.Target).MaxWidth(210).Shrink(0)
 		}
 	})
 	name := e.Name

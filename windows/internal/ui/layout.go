@@ -30,6 +30,7 @@ type layout struct {
 	// searchOpen：侧栏搜索栏正展开为输入框；searchFocus：下一帧把焦点放进搜索框（Ctrl+K 或点击入口）。
 	searchOpen   bool
 	searchFocus  bool
+	searchReturn func()
 	searchActive bool
 	searchCursor string // 按会话记住键盘选中的搜索结果，正文命中会异步插入。
 	searchIndex  int    // 只在候选位置变化时跟随，允许用户用鼠标自由滚动。
@@ -212,9 +213,11 @@ var chatKeys = []struct {
 }{
 	{"Alt+L", locales.ShortcutFocusComposer},
 	{"Ctrl+U", locales.ComposerPickFiles},
+	{"Alt+M", locales.ClaudecfgAgentModel},
 	{"Ctrl+Shift+M", locales.ClaudecfgAgentEffort},
 	{"Ctrl+Shift+C", locales.ShortcutCopyCwd},
 	{"Ctrl+Alt+L", locales.SessionCopyLink},
+	{"Ctrl+Shift+;", locales.ChatCopyLastCode},
 	{"↑ / ↓ / Enter", locales.ShortcutSearchStep},
 	{"Ctrl+F", locales.ShortcutFind},
 	{"Enter / Shift+Enter", locales.ShortcutFindStep},

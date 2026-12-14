@@ -265,7 +265,7 @@ func artifactImages(c *ui.Context, p *chatPane, images []coreapi.ArtifactInfo) {
 					Shape:    widget.Shape{Radii: [4]float32{0, 0, widget.RadiusCard, widget.RadiusCard}},
 					Gradient: ui.LinearGradient{From: ui.Transparent, To: k.Mask, Angle: 180},
 				}.Paint(ui.Column(c)).Absolute().Left(0).Right(0).Bottom(0).Padding(28, 12, 10, 12).Children(func() {
-					ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.OnDanger).SingleLine().Ellipsis("…")
+					ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.OnDanger).SingleLine().TruncateMiddle()
 					ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(subInk).SingleLine()
 				})
 			})
@@ -329,7 +329,7 @@ func (a *Page) artifactDocCard(c *ui.Context, p *chatPane, art coreapi.ArtifactI
 						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 							widget.Tag(c, "PDF", widget.StatusWarning)
 							ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.WeightSectionTitle).TextColor(k.Text).
-								SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+								SingleLine().TruncateMiddle().Grow(1).MinWidth(0)
 						})
 						hint := strings.TrimSpace(art.Summary)
 						if hint == "" {
@@ -345,7 +345,7 @@ func (a *Page) artifactDocCard(c *ui.Context, p *chatPane, art coreapi.ArtifactI
 				}
 			})
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Padding(10, 18, 12, 18).Children(func() {
-			ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+			ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
 			ui.Text(c, artifactMeta(art)).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Shrink(0)
 		})
 		open := ui.ButtonBase(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Label(art.Name).Cursor(ui.CursorPointer).FocusRingOffset(-2)
@@ -375,7 +375,7 @@ func (a *Page) artifactOthers(c *ui.Context, p *chatPane, others []coreapi.Artif
 				chip = surface.Paint(ui.Row(c.Key(art.Name)))
 			}
 			chip.Gap(8).AlignItems(ui.Center).Padding(5, 10).Children(func() {
-				ui.Text(c, art.Name).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+				ui.Text(c, art.Name).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().TruncateMiddle()
 				ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine()
 				if art.Path != "" {
 					ui.Icon(c, widget.IconDownload).Size(12, 12).TextColor(k.Tertiary)

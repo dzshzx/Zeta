@@ -2498,35 +2498,22 @@
   "@zoomTitle": {
     "description": "设置「常规」外观一组的一行：界面缩放的档位。"
   },
-  "composerUploadFailed": "上传失败 · {name}",
+  "composerUploadFailed": "上传失败",
   "@composerUploadFailed": {
-    "description": "输入栏里没传成的附件上的字。",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
+    "description": "输入栏里没传成的附件上的字。"
   },
-  "composerUploadingPercent": "正在上传 {percent}% · {name}",
+  "composerUploadingPercent": "正在上传 {percent}%",
   "@composerUploadingPercent": {
     "description": "输入栏里正在传的附件上的字，带进度。",
     "placeholders": {
       "percent": {
         "type": "int"
-      },
-      "name": {
-        "type": "String"
       }
     }
   },
-  "composerUploading": "正在上传 · {name}",
+  "composerUploading": "正在上传",
   "@composerUploading": {
-    "description": "输入栏里正在传、不知道大小的附件上的字。",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
+    "description": "输入栏里正在传、不知道大小的附件上的字。"
   },
   "composerImagesFilter": "图片",
   "@composerImagesFilter": {
@@ -4995,6 +4982,14 @@
   "chatCopyCode": "复制代码",
   "@chatCopyCode": {
     "description": "代码块顶栏右边的复制按钮（读屏名字和悬停提示）。"
+  },
+  "chatCopyLastCode": "复制最后一个代码块",
+  "@chatCopyLastCode": {
+    "description": "对话菜单和快捷键列表，复制已载入的回答中最后一个完整代码块。"
+  },
+  "chatNoCode": "已载入的回答中没有完整代码块",
+  "@chatNoCode": {
+    "description": "复制代码块时没有找到完整代码，保留原有剪贴板内容。"
   },
   "chatCopyFilePath": "复制路径",
   "@chatCopyFilePath": {

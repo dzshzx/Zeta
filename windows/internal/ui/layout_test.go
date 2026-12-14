@@ -289,3 +289,91 @@ func TestNarrowNavigationReturnsToChat(t *testing.T) {
 	f.see(t, locales.ComposerSend())
 	f.notSee(t, "修登录页")
 }
+
+func TestEditorReturnsFromSearch(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  ui.Key
+		zoom int
+	}{
+		{"侧栏搜索", ui.KeyK, 100},
+		{"对话内查找", ui.KeyF, 100},
+		{"单栏搜索", ui.KeyK, 150},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChatFixture(t)
+			f.newChat(t)
+			f.tt.SetSize(720, 600)
+			f.app.setZoom(tc.zoom)
+			f.tt.Frame()
+			f.tt.Type("核对旧版数据")
+			f.tt.Key(ui.Cmd, ui.KeyHome)
+			f.tt.Key(0, ui.KeyRight)
+			f.tt.Key(0, ui.KeyRight)
+			f.tt.Key(ui.Shift, ui.KeyRight)
+			f.tt.Key(ui.Cmd, tc.key)
+			f.tt.Type("登录")
+			f.tt.Frame()
+			f.tt.Key(ui.Cmd, tc.key)
+			f.tt.Type("项目")
+			f.tt.Frame()
+			field := locales.ShortcutSearch()
+			if tc.key == ui.KeyF {
+				field = locales.FindPlaceholder()
+			}
+			if in, ok := f.tt.AccessByRole(ui.RoleTextField, field); !ok || in.Value != "项目" {
+				t.Fatalf("再次搜索时没有选中原词，当前值 %q", in.Value)
+			}
+			f.tt.Key(0, ui.KeyEscape)
+			f.tt.Frame()
+			if !f.tt.Focused(locales.ComposerMessage()) {
+				t.Fatal("退出时没有回到输入框")
+			}
+			f.tt.Type("新")
+			in, _ := f.tt.AccessByRole(ui.RoleTextField, locales.ComposerMessage())
+			if in.Value != "核对新版数据" {
+				t.Fatalf("退出后原先的选区丢失，得到 %q", in.Value)
+			}
+		})
+	}
+}
+
+func TestSearchReturnsToFindBeforeDraft(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.tt.Type("草稿")
+	f.tt.Key(ui.Cmd, ui.KeyF)
+	f.tt.Type("手册")
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type("登录")
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	if !f.tt.Focused(locales.FindPlaceholder()) {
+		t.Fatal("先退出侧栏搜索时没有保留对话内查找")
+	}
+	f.tt.Type("更新")
+	in, _ := f.tt.AccessByRole(ui.RoleTextField, locales.FindPlaceholder())
+	if in.Value != "手册更新" {
+		t.Fatalf("保留的查找词为 %q", in.Value)
+	}
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	if !f.tt.Focused(locales.ComposerMessage()) {
+		t.Fatal("退出对话内查找后没有回到输入框")
+	}
+}
+
+func TestClickSearchRestoresDraftSelection(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.tt.Type("保持选区")
+	f.tt.Key(ui.Cmd, ui.KeyA)
+	f.click(t, locales.ShortcutSearch())
+	f.tt.Type("登录")
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	f.tt.Type("已替换")
+	if in, ok := f.tt.AccessByRole(ui.RoleTextField, locales.ComposerMessage()); !ok || in.Value != "已替换" {
+		t.Fatalf("鼠标打开搜索后，返回的草稿为 %q", in.Value)
+	}
+}

@@ -28,8 +28,9 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 		_, winH := c.Size()
 		_, natural := c.MeasureText(0, ui.Span{Text: "M", Size: composerFontSize})
 		maxLines := composerMaxLines(winH, natural)
+		// 上下留白放在可滚动的文字区域外，避免多露出下一行的笔画。
 		in := ui.TextAreaBase(c.Key("draft"), &p.draft).Placeholder(hint).PlaceholderColor(k.Tertiary).Label(locales.ComposerMessage()).FillWidth().
-			Lines(min(composerMinLines, maxLines), maxLines).Padding(5, draftPadding).FontSize(composerFontSize).LineHeight(composerLeading).Disabled(!ready).
+			Lines(min(composerMinLines, maxLines), maxLines).Margin(5, 0).Padding(0, draftPadding).FontSize(composerFontSize).LineHeight(composerLeading).Disabled(!ready).
 			TextRanges(p.marks.Of(k, p.draft, nil)...).
 			OnPaste(func(string) bool { return a.paste(c, p) }).
 			OnTextKey(func(tk ui.TextKey) bool {
@@ -66,6 +67,7 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 		}
 		insertPending(in, p)
 		slashInsert(c, in, p)
+		p.caret.track(in)
 		a.composerToolbar(c, p, ready)
 	})
 }
