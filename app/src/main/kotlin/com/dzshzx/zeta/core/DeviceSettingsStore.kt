@@ -96,6 +96,8 @@ internal class SettingsWriteGenerations {
 
         fun localClaude(backend: String): String = "claude_local:$backend"
 
+        fun defaultHarness(backend: String): String = "default_harness:$backend"
+
         fun model(backend: String, harness: String): String =
             "model:$backend:${Harnesses.normalize(harness)}"
     }
@@ -569,11 +571,16 @@ internal constructor(
     }
 
     /** 仅当目标主机核心尚未显式设过默认目录时写入（用于旧版 `zeta.xml` 一次性上迁）。 */
-    fun setDefaultCwdIfUnset(backend: String, path: String) {
-        if (backend == Backends.LOCAL && hubLocalDefaultCwd == null) {
-            hubLocalDefaultCwd = path
+    internal fun migrateLegacyCwd() {
+        val path = settings.legacyCwd() ?: return
+        if (path == settings.env?.home) {
+            settings.clearLegacyCwd(path)
+            return
         }
-        bridgeProvider()?.sessions?.setDeviceCwd(backend, path, ifUnset = true)
+        if (hubLocalDefaultCwd == null) hubLocalDefaultCwd = path
+        bridgeProvider()?.sessions?.setDeviceCwd(Backends.LOCAL, path, ifUnset = true) {
+            settings.clearLegacyCwd(path)
+        }
     }
 
     fun applyDefaultCwdLocally(backend: String, path: String) {

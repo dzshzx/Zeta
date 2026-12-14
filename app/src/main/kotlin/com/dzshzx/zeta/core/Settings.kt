@@ -10,10 +10,10 @@ import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 const val MIN_INTERFACE_SCALE = 0.8f
@@ -218,8 +218,8 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
     internal fun legacyCwd(): String? = prefs.getString("cwd", null)?.takeIf { it.isNotBlank() }
 
     /** 清理旧版 `zeta.xml` 遗留的 `cwd` 键。 */
-    internal fun clearLegacyCwd() {
-        if (prefs.contains("cwd")) prefs.edit().remove("cwd").apply()
+    internal fun clearLegacyCwd(expected: String) {
+        if (legacyCwd() == expected) prefs.edit().remove("cwd").apply()
     }
 
     /** 存下来的全部设置的一份快照（备份导出、导入前比对用）。 */
@@ -293,7 +293,7 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
             val root =
                 runCatching { Json.parseToJsonElement(hubFile.readText()).jsonObject }.getOrNull()
                     ?: return
-            fun valueOf(key: String) = (root[key] as? JsonObject)?.get("v")?.jsonPrimitive
+            fun valueOf(key: String) = (root[key] as? JsonObject)?.get("v") as? JsonPrimitive
             val auto = valueOf("autoUpdateCheck")?.booleanOrNull
             val checkedAt = valueOf("updateCheckedAt")?.longOrNull
             val notified = valueOf("updateNotified")?.intOrNull

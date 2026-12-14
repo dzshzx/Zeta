@@ -14,7 +14,6 @@ import java.util.Collections
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonElement
@@ -41,24 +40,13 @@ internal constructor(
         get() = deviceSettings?.writeGens ?: fallbackWriteGens
 
     private val queuedRefreshGen = AtomicLong(NO_REFRESH_QUEUED)
-    private val pendingLocalClaudeWrites = ConcurrentHashMap<String, AtomicInteger>()
-    private val pendingDefaultHarnessWrites = ConcurrentHashMap<String, AtomicInteger>()
+    private val pendingByDomain = ConcurrentHashMap<String, Int>()
 
     internal fun hasPendingLocalClaudeWrite(backend: String): Boolean =
-        (pendingLocalClaudeWrites[backend]?.get() ?: 0) > 0
+        pendingByDomain.containsKey(SettingsWriteGenerations.localClaude(backend))
 
     internal fun hasPendingDefaultHarnessWrite(backend: String): Boolean =
-        (pendingDefaultHarnessWrites[backend]?.get() ?: 0) > 0
-
-    private fun incPending(map: ConcurrentHashMap<String, AtomicInteger>, key: String) {
-        map.computeIfAbsent(key) { AtomicInteger(0) }.incrementAndGet()
-    }
-
-    private fun decPending(map: ConcurrentHashMap<String, AtomicInteger>, key: String) {
-        map[key]?.let { counter ->
-            if (counter.decrementAndGet() <= 0) map.remove(key, counter)
-        }
-    }
+        pendingByDomain.containsKey(SettingsWriteGenerations.defaultHarness(backend))
 
     internal fun onStarted() {
         if (!runtime.closed.get() && deviceSettings != null) refreshPrefs()
@@ -184,20 +172,15 @@ internal constructor(
                 autoTitle,
                 harness,
             )
-        incPending(pendingLocalClaudeWrites, backend)
-        submitWrite { client ->
-            try {
-                val local = writeLocalClaude(client, backend, params)
-                if (local != null) {
-                    postLocalClaudeIfCurrent(expectedGen, backend, local)
-                } else {
-                    fetchLocalClaude(client, backend)?.let {
-                        postLocalClaudeIfCurrent(expectedGen, backend, it)
-                    }
-                    client.requestSnapshot()
+        submitWrite(SettingsWriteGenerations.localClaude(backend)) { client ->
+            val local = writeLocalClaude(client, backend, params)
+            if (local != null) {
+                postLocalClaudeIfCurrent(expectedGen, backend, local)
+            } else {
+                fetchLocalClaude(client, backend)?.let {
+                    postLocalClaudeIfCurrent(expectedGen, backend, it)
                 }
-            } finally {
-                decPending(pendingLocalClaudeWrites, backend)
+                client.requestSnapshot()
             }
         }
     }
@@ -229,14 +212,9 @@ internal constructor(
     fun setDefaultHarness(backend: String, harness: String, ifUnset: Boolean = false) {
         if (runtime.closed.get()) return
         val params = defaultHarnessParams(backend, harness, ifUnset)
-        incPending(pendingDefaultHarnessWrites, backend)
-        submitWrite { client ->
-            try {
-                if (!writeDefaultHarness(client, backend, params, notifyOnError = !ifUnset)) {
-                    client.requestSnapshot()
-                }
-            } finally {
-                decPending(pendingDefaultHarnessWrites, backend)
+        submitWrite(SettingsWriteGenerations.defaultHarness(backend)) { client ->
+            if (!writeDefaultHarness(client, backend, params, notifyOnError = !ifUnset)) {
+                client.requestSnapshot()
             }
         }
     }
@@ -317,8 +295,17 @@ internal constructor(
         return mine
     }
 
-    private fun submitWrite(block: (HubTransport) -> Unit) {
+    private fun submitWrite(domain: String? = null, block: (HubTransport) -> Unit) {
         val done = beginWrite()
+        if (domain != null) {
+            pendingByDomain.compute(domain) { _, count -> (count ?: 0) + 1 }
+            // 未取得客户端、排队被拒或桥接关闭时，写入也会结束。
+            done.whenComplete { _, _ ->
+                pendingByDomain.computeIfPresent(domain) { _, count ->
+                    (count - 1).takeIf { it > 0 }
+                }
+            }
+        }
         submitAsync(onFinish = { done.complete(Unit) }, block = block)
     }
 

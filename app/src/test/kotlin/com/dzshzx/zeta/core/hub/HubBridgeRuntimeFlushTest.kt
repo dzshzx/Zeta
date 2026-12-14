@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core.hub
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -24,6 +25,16 @@ class HubBridgeRuntimeFlushTest {
     fun tearDown() {
         release.countDown()
         runtime.close()
+    }
+
+    @Test
+    fun failedClientLookupReleasesPendingSettingsWrites() {
+        val ops = HubConfigOps(deviceSettings = null, runtime = runtime)
+        ops.setDefaultHarness("host", "codex")
+        ops.setLocalClaude("host", autoTitle = false)
+        runtime.flush()
+        assertFalse(ops.hasPendingDefaultHarnessWrite("host"))
+        assertFalse(ops.hasPendingLocalClaudeWrite("host"))
     }
 
     private fun occupyWorker() {
