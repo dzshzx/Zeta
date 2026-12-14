@@ -261,6 +261,42 @@ func TestReconcileLocalBashWithoutAgyDirAndLogTail(t *testing.T) {
 	}
 }
 
+func TestFinishedBackgroundTaskMayReuseID(t *testing.T) {
+	for _, disk := range []bool{false, true} {
+		var out, acp bytes.Buffer
+		b := newTestBridge(&out, &acp)
+		b.agyDir = t.TempDir()
+		b.curStream = b.newTurnStream()
+		sid := b.SessionID()
+		id := sid + "/task-1"
+		receipt := "Tool is running as a background task with task id: " + id
+		send := func(call string) {
+			b.onToolUpdate(json.RawMessage(`{"toolCallId":"` + call + `","name":"run_command","status":"completed","rawOutput":{"output":"` + receipt + `"}}`))
+		}
+		send("first")
+		b.finishActiveTask(id, "completed", "")
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"second","name":"run_command","status":"in_progress","rawInput":{"CommandLine":"sleep 2"}}`))
+		if disk {
+			path := agystore.TranscriptPath(b.agyDir, sid)
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			body := `{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"id":"second","name":"run_command","args":{"CommandLine":"sleep 2"}}]}
+{"step_index":4,"source":"MODEL","type":"GENERIC","tool_call_id":"second","content":"` + receipt + `"}
+`
+			if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			b.discoverBackgroundCommands()
+		} else {
+			send("second")
+		}
+		if b.activeTasks[id] == nil || b.curStream.tools["second"].backgroundID != id {
+			t.Errorf("未登记明确复用已结束任务编号的第二次调用，磁盘回执 %v", disk)
+		}
+	}
+}
+
 func TestRepeatedBackgroundCommandDoesNotClaimPreviousReceipt(t *testing.T) {
 	for _, finished := range []bool{false, true} {
 		var out, acp bytes.Buffer
