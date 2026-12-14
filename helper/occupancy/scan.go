@@ -189,10 +189,19 @@ func (m *Manager) lockedAgySessions(pid int, presencePrefix string) []string {
 
 func (m *Manager) scanCodexPID(pid int, opts ScanOptions, seenHosts map[string]bool) (Holder, bool) {
 	cmdline, ok := m.proc.Cmdline(pid)
-	if !ok || !codexstore.IsCodexSessionCmdline(cmdline) {
+	if !ok {
+		return Holder{}, false
+	}
+	if !codexstore.IsCodexSessionCmdline(cmdline) {
+		if opts.writers != nil && codexstore.IsCodexManagedDaemonCmdline(cmdline) {
+			m.collectCodexWriters(pid, opts.writers)
+		}
 		return Holder{}, false
 	}
 	sid := codexstore.SessionIDFromCmdline(cmdline)
+	if sid == "" && opts.writers != nil {
+		m.collectCodexWriters(pid, opts.writers)
+	}
 	if sid == "" {
 		return Holder{}, false
 	}
@@ -221,6 +230,24 @@ func (m *Manager) scanCodexPID(pid int, opts ScanOptions, seenHosts map[string]b
 		Harness:    sessionproto.HarnessCodex,
 		OwnHost:    m.isOwnHost(hostDir),
 	}, true
+}
+
+// codex resume --last 和交互恢复不在命令行带会话号。原生 app-server
+// 持有 thread-writer-locks/<id>.lock，单纯读取 rollout 不算占用。
+func (m *Manager) collectCodexWriters(pid int, writers map[string]string) {
+	dir := filepath.Join(codexstore.Dir(m.cfg.Home), "thread-writer-locks")
+	for _, target := range m.proc.FDTargets(pid) {
+		if filepath.Dir(target) != dir {
+			continue
+		}
+		id, ok := strings.CutSuffix(filepath.Base(target), ".lock")
+		if !ok || !codexstore.IsSessionID(id) {
+			continue
+		}
+		if st, ok := m.proc.Stat(pid); ok && st.alive() {
+			writers[id] = strconv.Itoa(pid) + "/" + st.Start
+		}
+	}
 }
 
 func (m *Manager) scanHostedOtherHarnesses(opts ScanOptions, seenAgy, seenCodex map[string]bool) []Holder {

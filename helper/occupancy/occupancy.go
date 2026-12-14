@@ -44,6 +44,8 @@ type Holder struct {
 type ScanOptions struct {
 	WithHost   bool
 	WithStatus bool
+	// 仅会话列表收集原生 Codex 写锁。共享服务不能成为结束或接管会话的对象。
+	writers map[string]string
 }
 
 // HostedProcess 表示 Zeta 某个包正在运行的托管进程。
@@ -153,30 +155,33 @@ func (m *Manager) HostedHolders(session string) []Holder {
 	return out
 }
 
-// SessionOwners 返回每个会话的进程号和启动标记，不查询托管归属。
+// SessionOwners 与订阅使用相同的托管去重规则，避免将 host-run 和工具进程当成两次启动。
 func (m *Manager) SessionOwners() map[string]string {
-	owners, _ := m.sessionMarks(false)
+	owners, _ := m.SessionMarks()
 	return owners
 }
 
 // SessionMarks 同一次扫描同时取得进程身份和外部占用集合。
 func (m *Manager) SessionMarks() (map[string]string, map[string]bool) {
-	return m.sessionMarks(true)
-}
-
-func (m *Manager) sessionMarks(withHost bool) (map[string]string, map[string]bool) {
 	owners := map[string]string{}
 	external := map[string]bool{}
-	for _, h := range m.scanHolders(ScanOptions{WithHost: withHost}) {
+	writers := map[string]string{}
+	for _, h := range m.scanHolders(ScanOptions{WithHost: true, writers: writers}) {
 		if h.Session == "" {
 			continue
 		}
-		if withHost && !h.OwnHost {
+		if !h.OwnHost {
 			external[h.Session] = true
 		}
 		owner := strconv.Itoa(h.PID) + "/" + h.Start
 		if prev := owners[h.Session]; prev == "" || owner < prev {
 			owners[h.Session] = owner
+		}
+	}
+	for id, owner := range writers {
+		if owners[id] == "" {
+			owners[id] = owner
+			external[id] = true
 		}
 	}
 	return owners, external

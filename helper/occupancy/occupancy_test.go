@@ -667,3 +667,28 @@ func TestEndElsewhereEscalatesAndProtectsPIDReuse(t *testing.T) {
 		t.Fatalf("EndOwnHosted 应结束本包托管进程：ended=%d released=%v", ended, rig.host.released)
 	}
 }
+
+func TestListOwnersUseHostedCLIAndNativeCodexWriter(t *testing.T) {
+	rig := newTestRig(t, "zeta")
+	dir := rig.hostDir("zeta", "agy")
+	rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta", PID: 101, Harness: sessionproto.HarnessAgy, Session: testSessA}
+	rig.proc.add(101, &fakeProcEntry{cmdline: []string{"zeta-helper", "host-run", "--harness", "agy", "--"}})
+	rig.proc.add(102, &fakeProcEntry{cmdline: []string{"agy"}, env: map[string]string{HostMark: "zeta/agy"}, fdTargets: []string{filepath.Join(rig.agyDir, "presence", testSessA+".lock")}})
+	rig.proc.add(203, &fakeProcEntry{cmdline: []string{"codex", "resume", "--last"}})
+	locks := filepath.Join(rig.home, ".codex", "thread-writer-locks")
+	rig.proc.add(204, &fakeProcEntry{cmdline: []string{"codex", "app-server", "--listen", "unix://", "--managed-daemon"}, fdTargets: []string{filepath.Join(locks, testSessB+".lock"), filepath.Join(locks, ".coordination.lock"), filepath.Join(rig.home, "other", testSessC+".lock")}})
+	owners, external := rig.mgr.SessionMarks()
+	if len(owners) != 2 || owners[testSessA] != "102/1102" || owners[testSessB] != "204/1204" || !external[testSessB] || external[testSessA] {
+		t.Fatalf("会话占用 %v，外部 %v", owners, external)
+	}
+	if got := rig.mgr.SessionOwners(); got[testSessA] != owners[testSessA] || got[testSessB] != owners[testSessB] {
+		t.Fatalf("拖动和订阅使用的身份不同：%v", got)
+	}
+	if got := rig.mgr.OutsideHolders(false); len(got) != 0 {
+		t.Fatalf("不能把共享服务当成可结束的会话进程：%v", got)
+	}
+	rig.proc.remove(204)
+	if rig.mgr.SessionOwners()[testSessB] != "" {
+		t.Fatal("写锁消失后仍算活跃")
+	}
+}
