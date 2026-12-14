@@ -22,7 +22,7 @@ type turnNavigation struct {
 }
 type outline struct {
 	cursor string
-	index  int
+	index  *ui.Signal[int]
 }
 
 func (ch *Chat) questions() []int {
@@ -138,7 +138,7 @@ func (ch *Chat) OpenOutline() {
 		return
 	}
 	i := ch.currentQuestion(rows)
-	ch.turns.dialog.Set(&outline{cursor: ch.items[rows[i]].ID, index: i})
+	ch.turns.dialog.Set(&outline{cursor: ch.items[rows[i]].ID, index: ui.NewSignal(i)})
 }
 
 // QuestionDialog 补入更早记录后仍按标识跳到原来选中的问题。
@@ -158,11 +158,10 @@ func (ch *Chat) QuestionDialog() {
 				widget.IconButton(widget.IconClose, locales.CommonClose()).OnClick(closeDialog)
 			})
 			rows := viewstate.Bind(func() []int { ch.revision.Get(); return ch.questions() })
-			selected := ui.NewSignal(d.index)
 			jump := func(row int) { closeDialog(); ch.ScrollToRow(row) }
 			list := ui.List(rows, func(row int) string { return ch.items[row].ID }, func(row int, r ui.ListRow) {
 				title := ch.questionTitle(row)
-				on := func() bool { return r.Index() == selected.Get() }
+				on := func() bool { return r.Index() == d.index.Get() }
 				b := ui.ButtonBase().KeepFocus().Label(title).Style(s.Height(46), s.Width(s.Fill), s.Gap(10), s.Padding(0, 12), s.Align(s.Center)).OnClick(func() { jump(row) })
 				widget.OptionRow(b, on).Children(func() {
 					ui.Text(func() string { return strconv.Itoa(r.Index() + 1) }).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Tertiary), s.MinWidth(24))
@@ -170,19 +169,22 @@ func (ch *Chat) QuestionDialog() {
 				})
 			}).RowHeight(46)
 			list.Style(s.Width(s.Fill), s.Height(func() s.Length { return s.Px(min(c.Size().Get().Height*.9-58, 450, float32(len(rows())*46+12))) }), s.Padding(0, 8, 12, 8)).Role(ui.RoleListBox).Label(locales.ChatQuestions()).Focusable().FocusRing(false)
-			choose := func(i int, rr []int) { d.index, d.cursor = i, ch.items[rr[i]].ID; selected.Set(i) }
+			choose := func(i int, rr []int) {
+				d.cursor = ch.items[rr[i]].ID
+				d.index.Set(i)
+			}
 			step := func(delta int) {
 				rr := ch.questions()
 				if len(rr) == 0 {
 					return
 				}
-				i := (d.index + delta + len(rr)) % len(rr)
+				i := (d.index.Peek() + delta + len(rr)) % len(rr)
 				choose(i, rr)
 				list.Reveal(i, 0, 46)
 			}
 			list.OnShortcut(0, ui.KeyDown, func() { step(1) }).OnShortcut(0, ui.KeyUp, func() { step(-1) }).OnShortcut(0, ui.KeyEnter, func() {
-				if rr := ch.questions(); d.index < len(rr) {
-					jump(rr[d.index])
+				if rr, i := ch.questions(), d.index.Peek(); i < len(rr) {
+					jump(rr[i])
 				}
 			})
 			ui.Watch(func() int {
@@ -190,8 +192,8 @@ func (ch *Chat) QuestionDialog() {
 				if len(rr) == 0 {
 					return -1
 				}
-				if d.index < len(rr) && ch.items[rr[d.index]].ID == d.cursor {
-					return d.index
+				if i := d.index.Peek(); i < len(rr) && ch.items[rr[i]].ID == d.cursor {
+					return i
 				}
 				if i := slices.IndexFunc(rr, func(row int) bool { return ch.items[row].ID == d.cursor }); i >= 0 {
 					return i

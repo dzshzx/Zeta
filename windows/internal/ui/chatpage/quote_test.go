@@ -253,17 +253,9 @@ func TestQuoteOnlySecondFormula(t *testing.T) {
 	if !ok {
 		t.Fatal(f.tt.Texts())
 	}
-	f.tt.ClickAt(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
-	f.tt.Key(ui.Shift, ui.KeyLeft)
-	f.tt.Frame()
-	f.tt.Key(ui.Cmd, ui.KeyC)
-	copied := f.tt.Clipboard()
+	copied := f.quoteLastRune(t, r)
 	if !strings.Contains(copied, "y^2") || strings.Contains(copied, "x_i") {
 		t.Fatalf("没有选中第二个公式 %q", copied)
-	}
-	f.click(t, locales.ChatQuoteSelection())
-	if got := f.app.pane.draft; got != "> "+copied+"\n" {
-		t.Fatalf("选中 %q，实际 %q", copied, got)
 	}
 }
 
@@ -280,16 +272,22 @@ func TestQuoteRepeatedFormulaParagraph(t *testing.T) {
 	if r.W == 0 {
 		t.Fatalf("找不到含有第二个公式的段落 %+v", f.tt.Texts())
 	}
+	copied := f.quoteLastRune(t, r)
+	if !strings.Contains(copied, "y_i") {
+		t.Fatalf("选中 %q", copied)
+	}
+}
+
+func (f *chatFixture) quoteLastRune(t *testing.T, r ui.Rect) string {
+	t.Helper()
 	f.tt.ClickAt(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
 	f.tt.Key(ui.Shift, ui.KeyLeft)
 	f.tt.Frame()
 	f.tt.Key(ui.Cmd, ui.KeyC)
 	copied := f.tt.Clipboard()
-	if !strings.Contains(copied, "y_i") {
-		t.Fatalf("选中 %q", copied)
-	}
 	f.click(t, locales.ChatQuoteSelection())
 	if got := f.app.pane.draft; got != "> "+copied+"\n" {
-		t.Fatalf("相同上下文选中 %q，实际 %q", copied, got)
+		t.Fatalf("选中 %q，实际 %q", copied, got)
 	}
+	return copied
 }

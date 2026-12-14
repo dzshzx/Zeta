@@ -28,6 +28,25 @@ func (f *chatFixture) checkSentDraft(t *testing.T, want string) {
 	}
 }
 
+func TestDraftClipboardAvoidsUnusedFormats(t *testing.T) {
+	unused := func(format transfer.Format) transfer.Representation {
+		return transfer.Lazy(format, func() ([]byte, error) {
+			t.Errorf("不应读取 %q", format)
+			return nil, nil
+		})
+	}
+	const src = "**加粗**"
+	text := transfer.Bytes(transfer.Text, []byte(src))
+	vs := transfer.New(transfer.NewItem(text, transfer.Bytes(vscodeData, []byte("1")), unused(transfer.HTML), unused(transfer.Markdown)))
+	if plain, md, html := pasteFormats(vs); plain != src || md != "" || html != "" {
+		t.Fatalf("VS Code 粘贴改变了原文 %q %q %q", plain, md, html)
+	}
+	reply := transfer.New(transfer.NewItem(text, transfer.Bytes(transfer.Markdown, []byte(src)), unused(transfer.HTML)))
+	if plain, md, html := pasteFormats(reply); plain != src || md != src || html != "" {
+		t.Fatalf("没有优先还原 Markdown %q %q %q", plain, md, html)
+	}
+}
+
 func TestDraftClipboardRichAndPlain(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

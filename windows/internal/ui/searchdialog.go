@@ -52,7 +52,9 @@ func (p *searchPanel) input(a *App, small func() bool) {
 			if !a.panelKey(p, k) {
 				return false
 			}
-			viewstate.Refresh()
+			if k.Key == ui.KeyEnter {
+				viewstate.Refresh()
+			}
 			return true
 		})
 		in.Label(locales.ShortcutSearch()).Style(s.Grow(1), s.MinWidth(0), s.FontSize(17), s.Height(32), s.TextColor(k.Text), s.PlaceholderColor(k.Tertiary)).FocusRing(false)
@@ -71,7 +73,8 @@ func (p *searchPanel) tabs(a *App) {
 			for i, title := range []string{locales.SearchAll(), locales.SearchChats(), locales.SearchActions()} {
 				scope := searchScope(i)
 				widget.FilterChip(title, current == scope).KeepFocus().OnClick(viewstate.Action(func() {
-					p.scope, p.cursor = scope, ""
+					p.scope = scope
+					p.index.Set(-1)
 				}))
 			}
 		})
@@ -116,16 +119,16 @@ func (p *searchPanel) showResults(a *App, maxH func() float32, small bool) {
 			}
 			return s.Px(total)
 		})
-		list := ui.List(viewstate.Bind(func() []searchEntry { return p.entries }), func(e searchEntry) string { return e.key }, func(e searchEntry, _ ui.ListRow) {
+		list := ui.List(viewstate.Bind(func() []searchEntry { return p.entries }), func(e searchEntry) string { return e.key }, func(e searchEntry, row ui.ListRow) {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				if !small && e.section != "" {
 					ui.Row().Style(s.Height(32), s.Padding(0, 12), s.Align(s.Center)).Children(func() { widget.SectionHeading(e.section) })
 				}
-				p.option(a, e, small)
+				p.option(a, e, row, small)
 			})
 		})
 		list.Role(ui.RoleListBox).Label(locales.SearchResults()).Style(s.Height(height), s.Width(s.Fill), s.Padding(top, 8, bottom, 8))
-		ui.Watch(viewstate.Bind(func() int { return p.index }), func(i, _ int) {
+		ui.Watch(p.index.Get, func(i, _ int) {
 			if i >= 0 && i < len(p.entries) {
 				list.Reveal(i, 0, p.entries[i].rowHeight(small))
 			}
@@ -151,9 +154,9 @@ func (e searchEntry) height(small bool) float32 {
 	return 57
 }
 
-func (p *searchPanel) option(a *App, e searchEntry, small bool) {
+func (p *searchPanel) option(a *App, e searchEntry, row ui.ListRow, small bool) {
 	k := widget.Of()
-	selected := viewstate.Bind(func() bool { return p.cursor == e.key })
+	selected := func() bool { return p.index.Get() == row.Index() }
 	type result struct{ title, hint, detail, needle string }
 	ui.DynamicOn(viewstate.Bind(func() result {
 		title, hint, detail := e.action.title, e.action.hint, ""

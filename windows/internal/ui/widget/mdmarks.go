@@ -1,9 +1,16 @@
 package widget
 
 import (
+	"strings"
+
 	"github.com/dzshzx/Zeta/client/mdmarks"
 	"github.com/egoist/mygo/ui"
 )
+
+// MayContainMarkdown 供草稿与提问气泡跳过不含 Markdown 标记的纯文本。
+func MayContainMarkdown(text string) bool {
+	return strings.ContainsAny(text, "#*`[>~-_")
+}
 
 // MarkdownMarks 是原文 text 里 Markdown 的显示样式（规则在 client/mdmarks，和手机版同一套），区间按码位数（rune）算：
 // 标记符号原样留着、调成提示文字的颜色，加粗和标题照回答的加粗（700），代码换颜色，列表记号用主题色，引用用次要色。

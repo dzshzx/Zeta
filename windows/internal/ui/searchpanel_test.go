@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
@@ -116,9 +118,39 @@ func TestSearchTasksExitsNarrowSelection(t *testing.T) {
 	}
 }
 
+func TestSearchPanelArrowKeepsResults(t *testing.T) {
+	f := newChatFixture(t)
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Frame()
+	p := f.app.layout.panel
+	if p == nil || len(p.entries) < 2 {
+		t.Fatal("未显示最近会话")
+	}
+	first := &p.entries[0]
+	f.tt.Key(0, ui.KeyDown)
+	if row, ok := uitest.Option(f.tt, "修登录页"); !ok || !row.Selected {
+		t.Fatal("方向键没有选中最近会话")
+	}
+	if &p.entries[0] != first {
+		t.Fatal("移动高亮不应重建搜索结果")
+	}
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
+		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "更新文档", Cwd: "/home/box/web", Updated: at(15)},
+	}})
+	tester.Refresh(f.tt)
+	if row, ok := uitest.Option(f.tt, "修登录页"); !ok || !row.Selected || p.index.Peek() != 2 {
+		t.Fatal("列表重排后没有保持原来选中的会话")
+	}
+	f.tt.Key(0, ui.KeyEnter)
+	f.tt.Frame()
+	if opened := f.sent("conv.open"); f.app.layout.panel != nil || len(opened) != 1 || !strings.Contains(opened[0], `"session":"s1"`) {
+		t.Fatalf("回车没有打开选中的会话 %v", opened)
+	}
+}
+
 func TestSearchPanelKeysBeforeNextFrame(t *testing.T) {
 	f := newChatFixture(t)
-	p := &searchPanel{cursor: "one", index: 0}
+	p := &searchPanel{index: ui.NewSignal(0)}
 	f.app.layout.panel = p
 	var picked string
 	for _, name := range []string{"one", "two", "three"} {

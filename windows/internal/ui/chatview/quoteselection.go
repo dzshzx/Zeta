@@ -83,8 +83,11 @@ func (ch *Chat) selectionAction(port ui.Element) {
 	const height = 36
 	width := layout.Width + 54
 	active := viewstate.Bind(func() bool { return ch.Quote != nil })
+	hasSelection := ui.NewMemo(func() bool {
+		return !port.Selecting() && len(port.SelectedTexts()) > 0
+	})
 	ui.DynamicOn(func() point {
-		if !active() || !port.FocusWithin() || port.Selecting() || len(port.SelectedTexts()) == 0 || ch.list == nil {
+		if !active() || !port.FocusWithin() || !hasSelection.Get() || ch.list == nil {
 			return point{}
 		}
 		ch.scroll.Y()

@@ -12,7 +12,7 @@ import (
 
 // 草稿也可能来自撤回、发送失败或以前保存的纯文本。只有能原样写回的 Markdown 才恢复格式。
 func restoreDraftText(s string) richtext.Text {
-	if len(s) < maxClipboardHTML && strings.ContainsAny(s, "#*`[>~-_") {
+	if len(s) < maxClipboardHTML && widget.MayContainMarkdown(s) {
 		t := parseDraftMarkdown(s)
 		if promptText(t) == s {
 			return t
