@@ -50,3 +50,28 @@ func TestChatCopyShortcuts(t *testing.T) {
 		t.Fatalf("对话链接 %q", got)
 	}
 }
+
+func TestCopyLastCodeCommand(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.tt.SetClipboard("保留我")
+	f.tt.Key(ui.Cmd|ui.Shift, ui.KeySemicolon)
+	f.tt.Frame()
+	if got := f.tt.Clipboard(); got != "保留我" {
+		t.Fatalf("没有可用代码时剪贴板被写成 %q", got)
+	}
+	f.pushItems(`[{"id":"a","kind":"answer","text":"示例\n\n~~~go\nvalue := 42\n~~~\n"}]`)
+	f.click(t, "消息")
+	f.tt.Type("请补全")
+	f.tt.Key(ui.Cmd|ui.Shift, ui.KeySemicolon)
+	f.tt.Frame()
+	if got := f.tt.Clipboard(); got != "value := 42\n" || f.app.pane.draft != "请补全" {
+		t.Fatalf("快捷键复制 %q，草稿 %q", got, f.app.pane.draft)
+	}
+	f.tt.SetClipboard("")
+	f.click(t, "对话操作")
+	f.click(t, "复制最后一个代码块")
+	if got := f.tt.Clipboard(); got != "value := 42\n" {
+		t.Fatalf("菜单复制 %q", got)
+	}
+}

@@ -284,7 +284,7 @@ func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32
 		ui.Icon(c, iconEdit).Size(14, 14).TextColor(k.Tertiary)
 		ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, baseName(d.Path)).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).SingleLine().
-				Ellipsis("…").Shrink(1)
+				TruncateMiddle().Shrink(1).MinWidth(0).Tooltip(d.Path)
 			if label := diffLabel(d); label != "" {
 				ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 			}

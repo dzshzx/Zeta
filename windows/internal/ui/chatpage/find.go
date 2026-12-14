@@ -2,6 +2,7 @@ package chatpage
 
 import (
 	"strconv"
+	"unicode/utf8"
 
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 
@@ -18,7 +19,9 @@ type findBar struct {
 	open  bool
 	input string
 	// focus：下一帧把焦点放进输入框（刚打开、又按了 Ctrl+F）。
-	focus bool
+	focus     bool
+	fromDraft bool
+	caret     inputCaret
 	// asked：已经要过一次载完更早的记录（核心读完才回话，那时更早的已经推来了）。在载、没载成的原因记在 chatPane.earlier。
 	asked bool
 }
@@ -31,6 +34,9 @@ func (a *Page) findShortcuts(c *ui.Context, p *chatPane) {
 }
 
 func (p *chatPane) closeFind() {
+	if p.find.fromDraft {
+		p.caret.restore()
+	}
 	p.find = findBar{}
 	p.list.SetFind("")
 }
@@ -67,9 +73,11 @@ func (a *Page) findBar(c *ui.Context, p *chatPane) {
 				return true
 			})
 			if f.focus {
-				in.Focus()
+				f.fromDraft = f.fromDraft || p.caret.focused
+				in.Focus().SetTextSelection(0, utf8.RuneCountInString(f.input))
 				f.focus = false
 			}
+			f.caret.track(in)
 			if p.list.FindQuery() != "" {
 				color := k.Secondary
 				if count == 0 {

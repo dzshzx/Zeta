@@ -20,6 +20,8 @@ import (
 	"github.com/dzshzx/Zeta/hub/attach"
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -397,5 +399,57 @@ func TestQueuedPreviewCountsPictureFilesOnce(t *testing.T) {
 	m := coreapi.Message{Text: "看看", Images: []coreapi.Image{{Original: "/f/1/a.png"}, {}}, Files: []string{"/f/1/a.png", "/f/2/b.pdf"}}
 	if got := queuedPreview(m); got != "看看 +3" {
 		t.Errorf("queuedPreview = %q", got)
+	}
+}
+
+func TestFileChipsKeepVersionsAndFocus(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.tt.Type("保留草稿")
+	one := &comp.QueuedFile{ID: 11, Name: "季度预算与各项费用核对记录-内部评审-20260514.xlsx", Size: 52000000, Sent: 13000000}
+	two := &comp.QueuedFile{ID: 12, Name: "季度预算与各项费用核对记录-内部评审-20260515.xlsx", Failed: "连接中断"}
+	f.app.pane.att.Files = []*comp.QueuedFile{one, two}
+	f.tt.Frame()
+	f.see(t, fileLabel(one), fileLabel(two), "正在上传 25% · 52 MB", "上传失败")
+	var removed []string
+	for _, row := range f.tt.AccessAll() {
+		if row.Role == ui.RoleButton && row.Name == "移除" {
+			removed = append(removed, row.Description)
+		}
+	}
+	if len(removed) != 2 || !strings.Contains(removed[0], one.Name) || !strings.Contains(removed[1], two.Name) {
+		t.Fatalf("移除按钮没有标明对应的附件 %q", removed)
+	}
+	if tip := fileTooltip(two); !strings.Contains(tip, two.Name) || !strings.Contains(tip, two.Failed) {
+		t.Fatalf("附件提示缺少文件名或错误原因 %q", tip)
+	}
+	f.clickButton(t, "移除", 1)
+	if !f.tt.Focused("消息") || len(f.app.pane.att.Files) != 1 || f.app.pane.att.Files[0] != one {
+		t.Fatal("移除失败的附件后选错了文件，或输入框丢了焦点")
+	}
+	f.tt.Type("继续")
+	if f.app.pane.draft != "保留草稿继续" {
+		t.Fatalf("草稿内容 %q", f.app.pane.draft)
+	}
+	f.pickReturns(localFiles(t)["需求说明.pdf"])
+	f.tt.Key(ui.Cmd, ui.KeyU)
+	f.tt.Frame()
+	if files := f.app.pane.att.Files; len(files) != 2 || files[1].Entry == "" || files[1].Failed != "" {
+		t.Fatal("移除失败项后没有成功重新添加文件")
+	}
+}
+
+func TestDraftFileNameKeepsSuffix(t *testing.T) {
+	render := func(version string) []byte {
+		name := "regional-sales-division-monthly-summary-candidate-" + version + ".xlsx"
+		tt := tester.New(func(c *ui.Context) {
+			c.SetTheme(widget.Theme(false))
+			attachedFile(c, &comp.QueuedFile{Name: name, Entry: "/tmp/" + name}, func() {})
+		}, 260, 64)
+		tt.Frame()
+		return tt.Image().Pix
+	}
+	if bytes.Equal(render("20260514"), render("20260515")) {
+		t.Fatal("附件标签看不出版本号的变化")
 	}
 }

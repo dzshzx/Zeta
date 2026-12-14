@@ -65,7 +65,7 @@ func (a *Page) workingDirectory(c *ui.Context, p *chatPane, below bool) {
 		}
 	}
 	if !newChat(p) {
-		ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").MaxWidthPercent(100).Tooltip(sub).ContextMenu(menu)
+		ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().TruncateMiddle().MaxWidthPercent(100).Tooltip(sub).ContextMenu(menu)
 		return
 	}
 	b := ui.ButtonBase(c).Label(locales.ChatChangeCwd()).Tooltip(locales.ChatChangeCwd() + "\n" + cwd).ContextMenu(menu).
@@ -81,7 +81,7 @@ func (a *Page) workingDirectory(c *ui.Context, p *chatPane, below bool) {
 		if below {
 			ui.Icon(c, widget.IconFolder).Size(16, 16).TextColor(k.Secondary).Shrink(0)
 		}
-		ui.Text(c, sub).FontSize(size).TextColor(k.Secondary).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		ui.Text(c, sub).FontSize(size).TextColor(k.Secondary).SingleLine().TruncateMiddle().MinWidth(0).Shrink(1)
 		ui.Icon(c, widget.IconChevronDown).Size(14, 14).TextColor(k.Secondary).Shrink(0)
 	})
 	b.OnClick(func() { a.openCwdPicker(p, cwd) })

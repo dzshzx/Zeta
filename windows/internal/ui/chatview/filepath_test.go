@@ -219,3 +219,35 @@ func TestDocumentLinkContextMenu(t *testing.T) {
 		t.Fatalf("文档链接剪贴板 = %q, want %q", got, url)
 	}
 }
+
+func TestSentAttachmentCopiesOriginalPath(t *testing.T) {
+	const name = "2026年度预算与各项费用核对记录-内部评审-20260514.xlsx"
+	const path = "/workspace/reports/" + name
+	ch := New()
+	ch.SetItems([]items.Item{{Kind: items.User, ID: "user", Files: []string{"@" + path, "@/workspace/docs/"}}})
+	tt := newTester(ch, 760, 580, false)
+	tt.Frame()
+	uitest.Menu(t, tt, name, "复制路径")
+	if got := tt.Clipboard(); got != path {
+		t.Fatalf("复制结果为 %q", got)
+	}
+	uitest.Menu(t, tt, "docs", "复制路径")
+	if got := tt.Clipboard(); got != "/workspace/docs/" {
+		t.Fatalf("文件夹路径 %q", got)
+	}
+}
+
+// 只改变版本号，比较实际像素。读屏标签保留完整文件名，不能用来判断屏幕上是否看得出区别。
+func TestSentFileNameKeepsSuffix(t *testing.T) {
+	render := func(version string) []byte {
+		name := "交付记录与各环境构建产物核对清单-候选发布版本-" + version + ".xlsx"
+		ch := New()
+		ch.SetItems([]items.Item{{Kind: items.User, ID: "user", Files: []string{"/tmp/" + name}}})
+		tt := newTester(ch, 320, 180, false)
+		tt.Frame()
+		return tt.Image().Pix
+	}
+	if slices.Equal(render("20260514"), render("20260515")) {
+		t.Fatal("聊天区仅剩 320 宽时，两个文件的版本号都被裁掉了")
+	}
+}

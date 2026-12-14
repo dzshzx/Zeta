@@ -331,3 +331,27 @@ func TestEarlierRowTwoLineRetryNoOverflow(t *testing.T) {
 		t.Errorf("两行重试提示溢出覆盖下方内容：retry=%+v, first=%+v", retry.Bounds, first)
 	}
 }
+
+func TestLastCodeBlockUsesVisibleCompletedAnswers(t *testing.T) {
+	ch := New()
+	const previous = "\tvalue := 123\n"
+	first := items.Item{Kind: items.Answer, ID: "a", Text: "```go\nfirst\n```\n\n~~~go\n" + previous + "~~~\n"}
+	var lines = []items.Item{
+		first,
+		{Kind: items.User, ID: "u", Text: "~~~\n用户代码\n~~~"},
+		{Kind: items.Thought, ID: "t", Text: "~~~\n思考代码\n~~~"},
+		{Kind: items.Answer, ID: "a2", Text: "只有 `行内代码`\n\n```\n  \n```\n\n~~~go\n未完成", Streaming: true},
+	}
+	ch.SetItems(lines)
+	if got := ch.LastCodeBlock(); got != previous {
+		t.Fatalf("复制到了未完成或非回答中的代码 %q", got)
+	}
+	ch.SetItems(append(lines, items.Item{Kind: items.Answer, ID: "a3", Text: "~~~\n原始数据\n~~~", RenderedText: "> ```go\n> 显示内容\n> ```\n\n后面还有内容", Streaming: true}))
+	if got := ch.LastCodeBlock(); got != "显示内容\n" {
+		t.Fatalf("未按渲染后的代码块复制 %q", got)
+	}
+	ch.SetItems(lines[1:])
+	if got := ch.LastCodeBlock(); got != "" {
+		t.Fatalf("没有完整代码时仍复制了 %q", got)
+	}
+}

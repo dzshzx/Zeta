@@ -126,6 +126,8 @@ func TestComposerModelMenuDisabledWhenRelayEmpty(t *testing.T) {
 		t.Fatalf("空列表的中转模型按钮应禁用：%+v", btn)
 	}
 	f.click(t, "模型")
+	f.tt.Key(ui.Alt, ui.KeyM)
+	f.tt.Frame()
 	if items := f.menuItems(ui.RoleMenuItemRadio); len(items) != 0 {
 		t.Fatalf("空列表中转不应打开模型菜单：%+v", items)
 	}
@@ -168,6 +170,8 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 		t.Fatalf("切换账号中模型按钮应禁用：%+v", btn)
 	}
 	f.click(t, "模型")
+	f.tt.Key(ui.Alt, ui.KeyM)
+	f.tt.Frame()
 	if items := f.menuItems(ui.RoleMenuItemRadio); len(items) != 0 {
 		t.Fatalf("切换账号中不应打开模型菜单：%+v", items)
 	}
@@ -427,5 +431,30 @@ func TestComposerCodexModesAndSpeed(t *testing.T) {
 	f.click(t, "高")
 	if got := f.sent("conv.effort"); !slices.Equal(got, []string{`{"conv":"w1","value":"high"}`}) {
 		t.Fatal(got)
+	}
+}
+
+func TestModelShortcutKeepsDraftAndUsesCurrentCatalog(t *testing.T) {
+	f := newChatFixture(t)
+	f.answers["config.models.read"] = `{"relay":"gw","model":"relay-a","models":[{"id":"relay-a","displayName":"Relay A"},{"id":"relay-b","displayName":"Relay B"}]}`
+	f.newChat(t)
+	f.tt.Type("原稿")
+	f.tt.Key(ui.Alt, ui.KeyM)
+	f.tt.Frame()
+	f.see(t, "Relay B")
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	if !f.tt.Focused(locales.ComposerMessage()) || f.app.pane.draft != "原稿" {
+		t.Fatal("关闭模型选择菜单后输入焦点或草稿丢失")
+	}
+	f.tt.SetSize(720, 560)
+	f.tt.Key(ui.Alt, ui.KeyM)
+	f.tt.Frame()
+	f.tt.Key(0, ui.KeyEnd)
+	f.tt.Frame()
+	f.tt.Key(0, ui.KeyEnter)
+	f.tt.Frame()
+	if got := f.sent("conv.model"); !slices.Equal(got, []string{`{"conv":"w1","value":"relay-b"}`}) {
+		t.Fatalf("模型选择请求 %q", got)
 	}
 }

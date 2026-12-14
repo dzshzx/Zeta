@@ -6389,48 +6389,48 @@ func (msgs Messages) ZoomTitle() string {
 	return Catalog.Format(msgs.locale, "zoomTitle", nil)
 }
 
-// ComposerUploadFailed says "上传失败 · {name}"
+// ComposerUploadFailed says "上传失败"
 // in the language the app shows.
 //
 // 输入栏里没传成的附件上的字。
-func ComposerUploadFailed(name string) string { return In(i18n.Locale()).ComposerUploadFailed(name) }
+func ComposerUploadFailed() string { return In(i18n.Locale()).ComposerUploadFailed() }
 
-// ComposerUploadFailed says "上传失败 · {name}"
+// ComposerUploadFailed says "上传失败"
 // in the language of msgs.
 //
 // 输入栏里没传成的附件上的字。
-func (msgs Messages) ComposerUploadFailed(name string) string {
-	return Catalog.Format(msgs.locale, "composerUploadFailed", map[string]any{"name": name})
+func (msgs Messages) ComposerUploadFailed() string {
+	return Catalog.Format(msgs.locale, "composerUploadFailed", nil)
 }
 
-// ComposerUploadingPercent says "正在上传 {percent}% · {name}"
+// ComposerUploadingPercent says "正在上传 {percent}%"
 // in the language the app shows.
 //
 // 输入栏里正在传的附件上的字，带进度。
-func ComposerUploadingPercent(percent int, name string) string {
-	return In(i18n.Locale()).ComposerUploadingPercent(percent, name)
+func ComposerUploadingPercent(percent int) string {
+	return In(i18n.Locale()).ComposerUploadingPercent(percent)
 }
 
-// ComposerUploadingPercent says "正在上传 {percent}% · {name}"
+// ComposerUploadingPercent says "正在上传 {percent}%"
 // in the language of msgs.
 //
 // 输入栏里正在传的附件上的字，带进度。
-func (msgs Messages) ComposerUploadingPercent(percent int, name string) string {
-	return Catalog.Format(msgs.locale, "composerUploadingPercent", map[string]any{"percent": percent, "name": name})
+func (msgs Messages) ComposerUploadingPercent(percent int) string {
+	return Catalog.Format(msgs.locale, "composerUploadingPercent", map[string]any{"percent": percent})
 }
 
-// ComposerUploading says "正在上传 · {name}"
+// ComposerUploading says "正在上传"
 // in the language the app shows.
 //
 // 输入栏里正在传、不知道大小的附件上的字。
-func ComposerUploading(name string) string { return In(i18n.Locale()).ComposerUploading(name) }
+func ComposerUploading() string { return In(i18n.Locale()).ComposerUploading() }
 
-// ComposerUploading says "正在上传 · {name}"
+// ComposerUploading says "正在上传"
 // in the language of msgs.
 //
 // 输入栏里正在传、不知道大小的附件上的字。
-func (msgs Messages) ComposerUploading(name string) string {
-	return Catalog.Format(msgs.locale, "composerUploading", map[string]any{"name": name})
+func (msgs Messages) ComposerUploading() string {
+	return Catalog.Format(msgs.locale, "composerUploading", nil)
 }
 
 // ComposerImagesFilter says "图片"
@@ -12633,6 +12633,34 @@ func ChatCopyCode() string { return In(i18n.Locale()).ChatCopyCode() }
 // 代码块顶栏右边的复制按钮（读屏名字和悬停提示）。
 func (msgs Messages) ChatCopyCode() string {
 	return Catalog.Format(msgs.locale, "chatCopyCode", nil)
+}
+
+// ChatCopyLastCode says "复制最后一个代码块"
+// in the language the app shows.
+//
+// 对话菜单和快捷键列表，复制已载入的回答中最后一个完整代码块。
+func ChatCopyLastCode() string { return In(i18n.Locale()).ChatCopyLastCode() }
+
+// ChatCopyLastCode says "复制最后一个代码块"
+// in the language of msgs.
+//
+// 对话菜单和快捷键列表，复制已载入的回答中最后一个完整代码块。
+func (msgs Messages) ChatCopyLastCode() string {
+	return Catalog.Format(msgs.locale, "chatCopyLastCode", nil)
+}
+
+// ChatNoCode says "已载入的回答中没有完整代码块"
+// in the language the app shows.
+//
+// 复制代码块时没有找到完整代码，保留原有剪贴板内容。
+func ChatNoCode() string { return In(i18n.Locale()).ChatNoCode() }
+
+// ChatNoCode says "已载入的回答中没有完整代码块"
+// in the language of msgs.
+//
+// 复制代码块时没有找到完整代码，保留原有剪贴板内容。
+func (msgs Messages) ChatNoCode() string {
+	return Catalog.Format(msgs.locale, "chatNoCode", nil)
 }
 
 // ChatCopyFilePath says "复制路径"
