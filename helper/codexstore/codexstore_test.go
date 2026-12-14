@@ -7,7 +7,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -570,5 +572,52 @@ INSERT INTO threads (id, name, title) VALUES
 	_ = f.Close()
 	if got := ReadTitle(codexDir, testSID1); got != "" {
 		t.Fatalf("空 thread_name 未覆盖清空旧标题：got %q", got)
+	}
+}
+
+func TestReadIndexSkipsPipe(t *testing.T) {
+	dir := t.TempDir()
+	path := IndexPath(dir)
+	if err := syscall.Mkfifo(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ReadIndex(dir)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		if w, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0); err == nil {
+			_ = w.Close()
+		}
+		t.Fatal("没有写端的管道阻塞了索引读取")
+	}
+}
+
+func TestReadIndexRetriesAfterScanError(t *testing.T) {
+	dir := t.TempDir()
+	path := IndexPath(dir)
+	// 超长单行让扫描中断。修复内容后保留同一文件的大小和时间戳。
+	good := `{"id":"abc","thread_name":"restored"}` + "\n"
+	bad := strings.Repeat("x", 1024*1024+1)
+	write := func(data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		stamp := time.Unix(1000, 0)
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(bad)
+	if got := ReadTitle(dir, "abc"); got != "" {
+		t.Fatal(got)
+	}
+	write(good + strings.Repeat(" ", len(bad)-len(good)))
+	if got := ReadTitle(dir, "abc"); got != "restored" {
+		t.Fatalf("读取失败后没有重试，标题 %q", got)
 	}
 }

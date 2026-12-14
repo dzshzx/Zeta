@@ -87,10 +87,10 @@ func readSQLiteNames(dbPath string) (map[string]string, bool) {
 	return names, true
 }
 
-func readIndexFile(idxPath string) map[string]string {
-	f, err := os.Open(idxPath)
+func readIndexFile(idxPath string) (map[string]string, error) {
+	f, _, err := fsutil.OpenRegularFile(idxPath)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer f.Close()
 	out := map[string]string{}
@@ -107,7 +107,7 @@ func readIndexFile(idxPath string) map[string]string {
 			out[e.ID] = strings.TrimSpace(e.ThreadName)
 		}
 	}
-	return out
+	return out, sc.Err()
 }
 
 func updateSQLiteName(codexDir, id, title string) {
@@ -174,13 +174,14 @@ func ReadIndex(codexDir string) map[string]string {
 	}
 
 	var idxTitles map[string]string
+	var idxErr error
 	switch {
 	case !idxSig.Exists:
 		idxTitles = nil
 	case hasPrev && prev.idx == idxSig:
 		idxTitles = prev.idxTitles
 	default:
-		idxTitles = readIndexFile(IndexPath(codexDir))
+		idxTitles, idxErr = readIndexFile(IndexPath(codexDir))
 	}
 
 	merged := make(map[string]string, len(dbTitles)+len(idxTitles))
@@ -192,6 +193,10 @@ func ReadIndex(codexDir string) map[string]string {
 		}
 	}
 
+	// 扫描失败时可以展示已读到的标题，但不能缓存不完整的索引。
+	if idxErr != nil {
+		return merged
+	}
 	indexCacheMu.Lock()
 	indexCache[codexDir] = cachedIndex{
 		idx:       idxSig,

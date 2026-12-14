@@ -32,7 +32,7 @@ func NewSettingsHandler(store *sysops.SettingsStore) *SettingsHandler {
 func (h *SettingsHandler) Request(c *core.Client, r core.Request) (any, error) {
 	switch r.Method {
 	case "system.settings":
-		return h.store.Read(), nil
+		return h.store.Read()
 	case "system.set_settings":
 		var patch sessionproto.CoreSettingsPatch
 		if err := json.Unmarshal(r.Raw, &patch); err != nil {
@@ -63,10 +63,13 @@ func (h *SettingsHandler) Request(c *core.Client, r core.Request) (any, error) {
 			return map[string]any{}, nil
 		}
 		h.sendMu.Lock()
+		defer h.sendMu.Unlock()
+		snap, err := h.store.Read()
+		if err != nil {
+			return nil, err
+		}
 		h.add(c)
-		snap := h.store.Read()
 		_ = c.Send(sessionproto.CoreSettingsPush{Type: "system.settings", Settings: snap})
-		h.sendMu.Unlock()
 		return map[string]any{}, nil
 	default:
 		return nil, errors.New("unknown method: " + r.Method)
