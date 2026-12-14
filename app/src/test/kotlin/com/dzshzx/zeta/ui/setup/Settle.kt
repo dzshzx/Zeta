@@ -6,8 +6,9 @@ import kotlinx.coroutines.withTimeout
 internal suspend fun Job.settle() =
     withTimeout(10_000) {
         while (true) {
-            val running = children.filter { it.isActive }.toList()
-            if (running.isEmpty()) return@withTimeout
-            running.forEach { it.join() }
+            // 已取到的任务可能正好结束，并在回调里启动了后续任务。等完这一批后重新枚举。
+            val batch = children.toList()
+            if (batch.isEmpty()) return@withTimeout
+            batch.forEach { it.join() }
         }
     }
