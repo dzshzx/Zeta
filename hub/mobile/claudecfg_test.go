@@ -45,6 +45,56 @@ func TestDefaultsReadDoesNotOverwriteNewerSettingsPush(t *testing.T) {
 	}
 }
 
+func TestDefaultsReadKeepsNewAutoCompactValue(t *testing.T) {
+	c, d := newCore(t)
+	id := addDevice(t, c, d)
+	d.Reply("config.defaults.read", `{"autoCompactEnabled":true}`)
+	d.Handle("system.settings", func(_ *hubtest.ChatLink, _ hubtest.Call) (json.RawMessage, error) {
+		c.Do(func() { c.hub.RecordAutoCompact(id, false) })
+		return json.Marshal(sessionproto.DefaultCoreSettings("claude"))
+	})
+	got, err := c.claudeDefaults(id, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := call[claudeLocal](t, c, "claudecfg.local", map[string]string{"backend": id})
+	if got.Defaults.AutoCompactEnabled == nil || *got.Defaults.AutoCompactEnabled || got.Local.AutoCompact || local.AutoCompact {
+		t.Fatal("迟到的默认配置覆盖了已确认的自动压缩开关")
+	}
+}
+
+func TestAutoCompactWriteDoesNotRequireCoreRead(t *testing.T) {
+	c, d := newCore(t)
+	id := addDevice(t, c, d)
+	d.Reply("config.defaults.setAutoCompact", `{"autoCompactEnabled":false}`)
+	d.FailMethod("system.settings", errors.New("settings unavailable"))
+	got, err := c.setClaudeLocal(setLocalParams{Backend: id, AutoCompact: new(false)})
+	if err != nil || got.AutoCompact {
+		t.Fatalf("单独写入开关失败 %+v %v", got, err)
+	}
+}
+
+func TestLocalPatchRetainsSuccessfulWrites(t *testing.T) {
+	for _, failCLI := range []bool{true, false} {
+		c, d := newCore(t)
+		id := addDevice(t, c, d)
+		if failCLI {
+			d.FailMethod("config.defaults.setAutoCompact", errors.New("defaults error"))
+		} else {
+			d.Reply("config.defaults.setAutoCompact", `{"autoCompactEnabled":false}`)
+			d.FailMethod("system.set_settings", errors.New("settings error"))
+		}
+		_, err := c.setClaudeLocal(setLocalParams{Backend: id, AutoCompact: new(false), AutoTitle: new(false)})
+		if err == nil {
+			t.Fatal("未报告部分写入失败")
+		}
+		local := call[claudeLocal](t, c, "claudecfg.local", map[string]string{"backend": id})
+		if local.AutoCompact != failCLI || local.AutoTitle == failCLI {
+			t.Fatalf("本地状态没有保留成功写入的部分，CLI 失败 %v，得到 %+v", failCLI, local)
+		}
+	}
+}
+
 func TestDelayedSettingsWritePreservesNewerSettingsPush(t *testing.T) {
 	c, d := newCore(t)
 	id := addDevice(t, c, d)
