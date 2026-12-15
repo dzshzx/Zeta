@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core
 
 import android.app.Application
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.HubException
@@ -25,6 +26,7 @@ import org.junit.Test
 import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -77,7 +79,7 @@ class EnvControllerTest {
             calls.incrementAndGet()
             started.countDown()
             release.await(10, TimeUnit.SECONDS)
-            SetupState.NoEnvironment to EnvStatus(base = true)
+            EnvController.SetupResult(SetupState.NoEnvironment, EnvStatus(base = true))
         }
         var checked = false
         environment.whenChecked { checked = true }
@@ -92,6 +94,62 @@ class EnvControllerTest {
         assertEquals(1, calls.get())
         assertEquals(SetupState.NoEnvironment, environment.setup)
         assertEquals(true, environment.ownStatus?.base)
+    }
+
+    @Test
+    fun supersededCheckCannotSaveAnOldEnvironmentOrReleaseWaiters() {
+        for (oldFirst in listOf(true, false)) {
+            val rt = newRuntime()
+            val environment = rt.platform.environment
+            val oldStarted = CountDownLatch(1)
+            val oldThread = AtomicReference<Thread>()
+            val releaseOld = CountDownLatch(1)
+            val releaseNew = CountDownLatch(1)
+            val newPath = "/data/local/other/rootfs"
+            val callbacks = mutableListOf<SetupState>()
+            environment.detect = { check ->
+                if (check.rootfs != newPath) {
+                    oldThread.set(Thread.currentThread())
+                    oldStarted.countDown()
+                    releaseOld.await(10, TimeUnit.SECONDS)
+                    EnvController.SetupResult(
+                        SetupState.Ready,
+                        EnvStatus(base = true),
+                        Fixtures.env.copy(rootfs = check.rootfs),
+                    )
+                } else {
+                    releaseNew.await(10, TimeUnit.SECONDS)
+                    EnvController.SetupResult(SetupState.NoRoot, EnvStatus())
+                }
+            }
+            try {
+                environment.redetect("/data/local/old/rootfs")
+                assertTrue(oldStarted.await(10, TimeUnit.SECONDS))
+                environment.whenChecked { callbacks += environment.setup }
+                environment.redetect(newPath)
+                if (!oldFirst) {
+                    releaseNew.countDown()
+                    awaitMain { callbacks.isNotEmpty() }
+                }
+                releaseOld.countDown()
+                oldThread.get().join(10_000)
+                assertFalse(oldThread.get().isAlive)
+                shadowOf(Looper.getMainLooper()).idle()
+                if (oldFirst) {
+                    assertEquals(SetupState.Checking, environment.setup)
+                    assertTrue(callbacks.isEmpty())
+                    releaseNew.countDown()
+                    awaitMain { callbacks.isNotEmpty() }
+                }
+                assertEquals(listOf(SetupState.NoRoot), callbacks)
+                assertEquals(SetupState.NoRoot, environment.setup)
+                assertEquals(false, environment.ownStatus?.base)
+                assertNull(rt.settings.env)
+            } finally {
+                releaseOld.countDown()
+                releaseNew.countDown()
+            }
+        }
     }
 
     @Test
