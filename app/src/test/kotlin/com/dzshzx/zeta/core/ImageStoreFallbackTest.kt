@@ -5,9 +5,12 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -76,24 +79,46 @@ class ImageStoreFallbackTest {
     }
 
     @Test
-    fun brokenPictureIsOnlySkippedAtTheFailedSizeUntilRetry() = runBlocking {
+    fun failedDecodeIsScopedToTheRequestedSizeAndClearedWithMemory() = runBlocking {
         val backend = Backends.LOCAL
         val data = testPicture(32, 32, Color.RED).substringAfter(";base64,")
-        val bytes = Base64.getDecoder().decode(data)
-        val broken =
-            InlineImage("broken", Base64.getEncoder().encodeToString(ByteArray(bytes.size)))
-        suspend fun load(cropPx: Int) =
-            ImageStore.load(null, null, broken, backend, cropPx = cropPx)
-        assertNull(load(0))
-        // 修复缓存中的原图，借此区分是否重新执行了解码。
-        bytes.copyInto(checkNotNull(ImageStore.original(ImageStore.cacheKey(broken, backend))))
-        assertNull(load(0))
-        assertEquals(8, load(8)?.bitmap?.width)
+        val broken = InlineImage("broken", "AAAA")
+        val repaired = InlineImage("broken", data)
+        assertNull(ImageStore.load(null, null, broken, backend))
+        assertNull(ImageStore.load(null, null, repaired, backend))
+        assertEquals(8, ImageStore.load(null, null, repaired, backend, cropPx = 8)?.bitmap?.width)
+        assertEquals(32, ImageStore.load(null, null, repaired, backend)?.bitmap?.width)
         ImageStore.clearMemory()
-        assertEquals(
-            32,
-            ImageStore.load(null, null, InlineImage("broken", data), backend)?.bitmap?.width,
-        )
+        assertNull(ImageStore.load(null, null, broken, backend))
+        ImageStore.clearMemory()
+        assertEquals(32, ImageStore.load(null, null, repaired, backend)?.bitmap?.width)
+    }
+
+    @Test
+    fun allowingRemoteImageAgainFetchesFreshBytesAfterDecodeFailure() = runBlocking {
+        val png =
+            Base64.getDecoder().decode(testPicture(32, 32, Color.RED).substringAfter(";base64,"))
+        val hits = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val body = if (hits.incrementAndGet() == 1) "invalid".toByteArray() else png
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val image = RemoteImage("http://127.0.0.1:${server.address.port}/")
+            suspend fun load() = ImageStore.load(null, null, image, Backends.LOCAL)
+            assertNull(load())
+            assertNull(load())
+            assertEquals(1, hits.get())
+            ImageStore.allow(image)
+            val retried = load()
+            assertEquals(2, hits.get())
+            assertArrayEquals(png, retried?.bytes)
+        } finally {
+            server.stop(0)
+        }
     }
 
     @Test
