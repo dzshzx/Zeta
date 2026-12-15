@@ -164,7 +164,7 @@ func (ch *Chat) QuestionDialog() {
 				b := ui.ButtonBase().KeepFocus().Label(title).Style(s.Height(46), s.Width(s.Fill), s.Gap(10), s.Padding(0, 12), s.Align(s.Center)).OnClick(func() { jump(row) })
 				widget.OptionRow(b, on).Children(func() {
 					ui.Text(func() string { return strconv.Itoa(r.Index() + 1) }).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Tertiary), s.MinWidth(24))
-					ui.Text(title).Style(s.FontSize(widget.SizeBodyM), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+					widget.RowLabel(title, widget.SizeBodyM, k.Text)
 				})
 			}).RowHeight(46)
 			list.Style(widget.ScrollBounds(), s.Height(func() s.Length { return s.Px(min(450, float32(len(rows())*46+12))) }), s.Padding(0, 8, 12, 8)).Role(ui.RoleListBox).Label(locales.ChatQuestions()).Focusable().FocusRing(false)

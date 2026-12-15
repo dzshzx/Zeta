@@ -10,15 +10,29 @@ func PageColumn() ui.Element {
 	return ui.Column().Style(s.Width(s.Fill), s.MaxWidth(PageWidth), s.AlignSelf(s.Center))
 }
 
-// CompactTitle 在紧凑行中占满可用宽度，给行尾的计数或状态留出空间。
-// 分组用 WeightSectionTitle，条目用 WeightItemTitle。
-func CompactTitle(text string, weight s.Weight) ui.Element {
-	return ui.Text(text).Style(s.FontSize(SizeBodyS), s.FontWeight(weight), s.TextColor(Of().Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+// RowLabel 占满行内剩余宽度，长文字只显示一行并在末尾省略，给右侧的值和操作留出空间。
+// 标准行用 SizeBodyM，紧凑行用 SizeBodyS。路径可在返回的元素上设置 TruncateMiddle。
+func RowLabel[V ui.StringValue](text V, size float32, ink s.Color) ui.Element {
+	return ui.Text(text).Style(s.FontSize(size), s.TextColor(ink), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 }
 
-// NumericMeta 在行尾完整显示计数、时间或进度，数字等宽，更新时不挤动相邻文字。
+// CompactTitle 是紧凑行的主标题，分组用 WeightSectionTitle，条目用 WeightItemTitle。
+func CompactTitle(text string, weight s.Weight) ui.Element {
+	return RowLabel(text, SizeBodyS, Of().Text).Style(s.FontWeight(weight))
+}
+
+// NumericMeta 在行尾显示小号计数、时间或进度。
 func NumericMeta[V ui.StringValue](text V, ink s.Color) ui.Element {
-	return ui.Text(text).Style(s.FontSize(SizeBodyXS), s.FontFeatures("tnum"), s.TextColor(ink), s.SingleLine(true), s.NoShrink(true))
+	return numericLabel(text, SizeBodyXS, ink)
+}
+
+// NumericValue 是统计行、进度行使用的常规字号读数。
+func NumericValue[V ui.StringValue](text V, ink s.Color) ui.Element {
+	return numericLabel(text, SizeBodyS, ink)
+}
+
+func numericLabel[V ui.StringValue](text V, size float32, ink s.Color) ui.Element {
+	return ui.Text(text).Style(s.FontSize(size), s.FontFeatures("tnum"), s.TextColor(ink), s.SingleLine(true), s.NoShrink(true))
 }
 
 // OutputSurface 给日志、任务输出和 Markdown 代码块提供相同的底色、描边与连续圆角。

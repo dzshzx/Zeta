@@ -83,8 +83,8 @@ func (ch *Chat) records(recs []Record) {
 		widget.Surface{Shape: widget.ShapeRow, Fill: k.Card, Edge: k.Divider}.PaintInteractive(b)
 		b.Children(func() {
 			ui.Icon(r.Icon).Style(style.Width(16), style.Height(16), style.TextColor(k.Secondary), style.NoShrink(true))
-			ui.Text(r.Title).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
-			ui.Text(r.End).Style(style.FontSize(widget.SizeBodyS), style.FontFeatures("tnum"), style.TextColor(k.Tertiary), style.SingleLine(true), style.NoShrink(true))
+			widget.RowLabel(r.Title, widget.SizeBodyM, k.Text)
+			widget.NumericValue(r.End, k.Tertiary)
 			ui.Icon(iconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary), style.NoShrink(true))
 		})
 	}

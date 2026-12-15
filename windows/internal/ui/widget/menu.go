@@ -155,7 +155,7 @@ func (m *Menu) entry(e Entry, it ui.Element) ui.Element {
 		if e.Icon != nil {
 			ui.Icon(e.Icon).Style(s.Width(16), s.Height(16), s.TextColor(color), s.NoShrink(true))
 		}
-		ui.Text(e.Label).Style(s.FontSize(SizeBodyM), s.TextColor(color), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+		RowLabel(e.Label, SizeBodyM, color)
 		if e.Shortcut != "" {
 			ui.Text(e.Shortcut).Style(s.FontSize(SizeBodyXS), s.TextColor(k.Tertiary), s.SingleLine(true), s.NoShrink(true))
 		}
@@ -178,7 +178,7 @@ func (m *Menu) Sub(label, hint string, build func(m *Menu)) {
 	sub := m.parts.Submenu()
 	it := m.styleItem(sub.Trigger.Label(label).Style(s.Padding(5, 6, 5, 10)), false)
 	it.Children(func() {
-		ui.Text(label).Style(s.FontSize(SizeBodyM), s.TextColor(k.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+		RowLabel(label, SizeBodyM, k.Text)
 		if hint != "" {
 			ui.Text(hint).Style(s.FontSize(SizeBodyS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 		}

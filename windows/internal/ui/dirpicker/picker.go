@@ -354,8 +354,7 @@ func (d *Dialog) checkingStrip() {
 	k := widget.Of()
 	ui.Row().Key("checking").Style(s.Width(s.Fill), s.Padding(10, widget.DialogPadding, 0, widget.DialogPadding), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		widget.Spinner().Style(s.Width(widget.SpinnerXS), s.Height(widget.SpinnerXS))
-		ui.Text(locales.DeviceCwdVerifying(d.host, d.checkingPath)).
-			Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+		widget.RowLabel(locales.DeviceCwdVerifying(d.host, d.checkingPath), widget.SizeBodyS, k.Secondary)
 	})
 }
 

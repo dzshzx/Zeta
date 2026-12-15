@@ -19,7 +19,7 @@ import (
 const workspaceFileRowHeight = 30
 
 func workspacePathLabel(text string, ink style.Color) ui.Element {
-	return ui.Text(text).Style(style.Grow(1), style.MinWidth(0), style.FontSize(widget.SizeBodyS), style.TextColor(ink), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
+	return widget.RowLabel(text, widget.SizeBodyS, ink).TruncateMiddle()
 }
 
 // 每个目录只在首次展开时读取。刷新或换工作目录时整体更换缓存，迟到的应答仍指向旧目录。

@@ -298,7 +298,7 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 	bar.Children(func() {
 		widget.FlatButton(widget.IconBack, locales.WidgetBack(), widget.FlatMD).OnClick(back)
 		agentAvatar(id, agentRowAvatar)
-		ui.Text(name).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightPageTitle)), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).Tooltip(hint)
+		widget.RowLabel(name, widget.SizeBodyM, k.Text).Style(style.FontWeight(style.Weight(widget.WeightPageTitle))).Tooltip(hint)
 		if len(model) > 0 {
 			text := strings.Join(model, " · ")
 			ui.Text(text).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.MaxWidth(style.Percent(46)), style.NoShrink(true), style.SingleLine(true), style.Ellipsis("…")).Tooltip(text)

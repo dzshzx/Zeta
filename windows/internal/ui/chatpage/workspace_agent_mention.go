@@ -160,7 +160,7 @@ func (a *Page) agentMentions(p *chatPane) {
 					b.OnClick(viewstate.Action(func() { a.chooseAgent(p, text, r) }))
 					b.Children(func() {
 						agentAvatar(r.id, 18)
-						ui.Text(r.name).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+						widget.RowLabel(r.name, widget.SizeBodyM, k.Text)
 						ui.Text(r.status).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
 					})
 				}

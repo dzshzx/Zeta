@@ -323,8 +323,8 @@ func line(label, value string, used *float64, sev coreapi.Severity, detail strin
 	k := widget.Of()
 	ui.Column().Style(style.Width(style.Fill)).Children(func() {
 		ui.Row().Style(style.Align(style.Center)).Children(func() {
-			ui.Text(label).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-			ui.Text(value).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.FontFeatures("tnum"), style.TextColor(Color(k, sev, k.Text)), style.SingleLine(true), style.NoShrink(true))
+			widget.RowLabel(label, widget.SizeBodyS, k.Text)
+			widget.NumericValue(value, Color(k, sev, k.Text)).Style(style.FontWeight(style.Weight(widget.WeightItemTitle)))
 		})
 		if used != nil {
 			widget.ProgressBar(float32(*used), Color(k, sev, k.Primary), label).Style(style.Margin(5, 0, 0, 0))

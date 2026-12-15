@@ -146,7 +146,7 @@ func (a *Page) turnStreamStatus(p *chatPane, act chat.TurnActivity) {
 		} else {
 			widget.SpinnerColored(widget.StatusColor(k, tone)).Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
 		}
-		t := ui.Text(status).Style(style.FontSize(widget.SizeBodyS), style.TextColor(textColor), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+		t := widget.RowLabel(status, widget.SizeBodyS, textColor)
 		if act.Prominent {
 			t.Style(style.FontWeight(style.Weight(widget.WeightLabel)))
 		}
@@ -233,7 +233,7 @@ func (a *Page) queueStrip(p *chatPane, act chat.TurnActivity) {
 			}
 			ui.Divider().Style(style.Margin(0, stripContentX))
 			ui.Row().Key("queued/"+m.UUID).Style(style.Width(style.Fill), style.MinHeight(widget.DockRowHeight), style.Padding(0, rightPad, 0, stripContentX), style.Gap(8), style.Align(style.Center)).Children(func() {
-				preview := ui.Text(queuedPreview(m)).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+				preview := widget.RowLabel(queuedPreview(m), widget.SizeBodyS, k.Text)
 				if cancellable {
 					preview.Style(style.Cursor(style.CursorPointer)).Role(ui.RoleButton).Tooltip(locales.ChatUnqueue())
 					preview.OnClick(viewstate.Action(func() {
