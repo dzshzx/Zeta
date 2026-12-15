@@ -20,6 +20,7 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.conv.CrewGroup
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -72,24 +73,13 @@ private fun CrewRecordRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!ongoing) RecordText(record)
+                if (!ongoing) SmallNote(record, maxLines = 1)
             }
             if (ongoing) {
                 Spacer(Modifier.width(10.dp))
-                RecordText(record)
+                SmallNote(record, maxLines = 1)
             }
             RowArrow()
         }
     }
-}
-
-@Composable
-private fun RecordText(text: String) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
 }

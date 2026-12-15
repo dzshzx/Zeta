@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -41,6 +42,9 @@ private class PreferenceGroupScopeImpl : PreferenceGroupScope {
 val CardGroupHorizontalPadding = 12.dp
 
 val CardRowHorizontalPadding = 16.dp
+
+/** 分组卡里自绘内容行的内边距。普通设置行由 Miuix 自带边距，无需再加。 */
+val CardRowPadding = PaddingValues(horizontal = CardRowHorizontalPadding, vertical = 12.dp)
 
 val CardGroupBottomGap = 12.dp
 

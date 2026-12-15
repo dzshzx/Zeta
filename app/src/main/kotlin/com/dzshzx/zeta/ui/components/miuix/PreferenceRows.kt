@@ -49,7 +49,7 @@ fun ActionRow(
         title = title,
         summary = summary,
         enabled = enabled,
-        endActions = { if (busy) LoadingSpinner() },
+        endActions = if (busy) ({ LoadingSpinner() }) else null,
         onClick = onClick,
     )
 }

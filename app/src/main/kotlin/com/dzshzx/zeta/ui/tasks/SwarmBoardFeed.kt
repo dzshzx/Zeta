@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.tasks
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,8 +41,8 @@ import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.FilterPillRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
-import com.dzshzx.zeta.ui.components.miuix.SelectPill
 import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
@@ -151,65 +149,27 @@ private fun SwarmFeedFilterSection(
         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        FilterPillRow(
+            memberFilter,
+            onSelectMember,
+            Modifier.fillMaxWidth(),
+            ignoreCase = true,
+            edgePadding = 12.dp,
         ) {
-            SelectPill(
-                text = Strings.swarmFilterAll(),
-                selected = memberFilter.isEmpty(),
-                onClick = { onSelectMember("") },
-            )
-            members.forEach { name ->
-                SelectPill(
-                    text = name,
-                    selected = memberFilter.equals(name, ignoreCase = true),
-                    onClick = {
-                        val next = if (memberFilter.equals(name, ignoreCase = true)) "" else name
-                        onSelectMember(next)
-                    },
-                )
-            }
+            option("", Strings.swarmFilterAll())
+            members.forEach { option(it) }
         }
         if (channels.isNotEmpty()) {
-            SwarmChannelFilterRow(
-                channels = channels,
-                selectedChannel = channelFilter,
-                onSelectChannel = onSelectChannel,
-            )
-        }
-    }
-}
-
-@Composable
-private fun SwarmChannelFilterRow(
-    channels: List<SwarmChannel>,
-    selectedChannel: String,
-    onSelectChannel: (String) -> Unit,
-) {
-    val scroll = rememberScrollState()
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val mainSelected = selectedChannel.equals("main", ignoreCase = true)
-        SelectPill(
-            text = "#main",
-            selected = mainSelected,
-            onClick = { onSelectChannel(if (mainSelected) "" else "main") },
-        )
-        channels.forEach { channel ->
-            val selected = selectedChannel.equals(channel.name, ignoreCase = true)
-            SelectPill(
-                text = "#${channel.name}",
-                selected = selected,
-                onClick = { onSelectChannel(if (selected) "" else channel.name) },
-            )
+            FilterPillRow(
+                channelFilter,
+                onSelectChannel,
+                Modifier.fillMaxWidth(),
+                ignoreCase = true,
+                edgePadding = 12.dp,
+            ) {
+                option("main", "#main")
+                channels.forEach { option(it.name, "#${it.name}") }
+            }
         }
     }
 }
@@ -302,11 +262,7 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
                 }
             Text(
                 text = sender,
-                style =
-                    MiuixTheme.textStyles.body2.copy(
-                        fontSize = 14.sp,
-                        fontWeight = ZetaFontWeight.ItemTitle,
-                    ),
+                style = boardItemTitleStyle(),
                 color = colors.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -313,26 +312,6 @@ private fun OptionTitleWithBadge(
         onTextLayout = { backdrop?.onTextLayout(it) },
         modifier = Modifier.inlineCodeBackdrop(backdrop),
     )
-}
-
-@Composable
-private fun OptionRecommendBadge(text: String) {
-    val colors = MiuixTheme.colorScheme
-    val bg = colors.onSurface.copy(alpha = if (colors.isDark) 0.14f else 0.08f)
-    Box(
-        modifier =
-            Modifier.heightIn(min = 19.dp)
-                .zetaSquircleSurface(bg, ZetaCorner.Micro)
-                .padding(horizontal = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MiuixTheme.textStyles.footnote2,
-            fontWeight = ZetaFontWeight.Label,
-            color = colors.onSurfaceVariantSummary,
-        )
-    }
 }
 
 @Composable

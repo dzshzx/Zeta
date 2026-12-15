@@ -53,6 +53,8 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
+import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
@@ -483,13 +485,7 @@ private fun TaskPage(
     val conversation = live.firstOrNull { it.key == ref.conversation }
     val task = conversation?.tasks?.list?.firstOrNull { it.id == ref.task }
     if (conversation == null || task == null) {
-        MiuixPage(title = Strings.tasksTitle(), onBack = onBack) {
-            item(key = "gone") {
-                PreferenceGroup {
-                    item { EmptyRow(Strings.tasksGone()) }
-                }
-            }
-        }
+        UnavailablePage(Strings.tasksTitle(), Strings.tasksGone(), onBack)
         return
     }
     TaskDetail(
@@ -780,14 +776,7 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = text,
-            style = MiuixTheme.textStyles.footnote1,
-            color = colors.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        SmallNote(text, Modifier.weight(1f), maxLines = 1)
         RowArrow()
     }
 }

@@ -27,10 +27,9 @@ import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.ConfirmSheet
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -39,7 +38,6 @@ import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
@@ -325,26 +323,13 @@ private fun AddServerDialog(
             }
         }
     }
-    PageBottomSheet(
+    ConfirmSheet(
         show = visible,
-        onDismissRequest = { if (!working) onDismiss() },
+        onDismissRequest = onDismiss,
         title = Strings.setupMcpAdd(),
-        allowDismiss = !working,
-        bottomBar = {
-            ButtonBar(
-                ButtonBarAction(
-                    Strings.commonCancel(),
-                    enabled = !working,
-                    onClick = { if (!working) onDismiss() },
-                ),
-                ButtonBarAction(
-                    if (working) Strings.setupMcpAdding() else Strings.setupAdd(),
-                    enabled = !working,
-                    role = ButtonRole.Primary,
-                    onClick = confirm,
-                ),
-            )
-        },
+        confirmText = if (working) Strings.setupMcpAdding() else Strings.setupAdd(),
+        busy = working,
+        onConfirm = confirm,
     ) {
         ServerTypeTabs(type = type, enabled = !working, onSelect = { type = it })
         DialogTextField(
@@ -703,7 +688,7 @@ internal fun McpToolsGroup(
                 }
             list == null ->
                 item {
-                    BasicComponent(
+                    ActionRow(
                         title = Strings.setupClaudeListTools(),
                         summary =
                             if (oauth) Strings.setupClaudeListToolsOauth()

@@ -20,18 +20,16 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.chat.SubagentScreen
+import com.dzshzx.zeta.ui.chat.SubagentOverlay
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalConversations
-import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TabSwitchMotion
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.mappedJsonSaver
-import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
-import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
+import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.rememberTabSwitchMotion
 import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.coroutines.delay
@@ -50,13 +48,7 @@ fun SwarmBoardScreen(
     val conversations = LocalConversations.current
     val conversation = conversations.liveConversations.firstOrNull { it.key == conversationKey }
     if (conversation == null) {
-        MiuixPage(title = Strings.tasksSwarmTitle(), onBack = onBack) {
-            item(key = "gone") {
-                PreferenceGroup {
-                    item { EmptyRow(Strings.chatChatClosed()) }
-                }
-            }
-        }
+        UnavailablePage(Strings.tasksSwarmTitle(), Strings.chatChatClosed(), onBack)
         return
     }
     var memberFilter by rememberSaveable(conversationKey) { mutableStateOf("") }
@@ -94,14 +86,12 @@ fun SwarmBoardScreen(
         },
     )
 
-    SlideInPage(openedMember, onBack = { openedMember = null }) { convId ->
-        SubagentScreen(
-            conversationKey = conversationKey,
-            toolUseId = convId,
-            onBack = { openedMember = null },
-            onOpenConversation = onOpenConversation,
-        )
-    }
+    SubagentOverlay(
+        conversationKey,
+        openedMember,
+        onBack = { openedMember = null },
+        onOpenConversation,
+    )
 }
 
 private fun locateSwarmMessage(

@@ -34,6 +34,7 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.mappedJsonSaver
+import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.EditorPage
@@ -222,7 +223,7 @@ private fun TimeGroup(form: TaskForm, footer: String?, onDialog: (EditorDialog) 
                 tabs = RuleKind.entries.map { it.label },
                 selectedIndex = kind.ordinal,
                 onSelect = { form.kind = RuleKind.entries[it] },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(CardRowPadding),
             )
         }
         when (kind) {

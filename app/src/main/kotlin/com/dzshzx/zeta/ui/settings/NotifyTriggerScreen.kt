@@ -42,6 +42,7 @@ import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
@@ -484,7 +485,7 @@ private fun TriggerGroup(
             )
         }
         item(key = "keywords") {
-            BasicComponent(
+            ActionRow(
                 title = Strings.notifyKeywords(),
                 summary = keywordsSummary(draft.keywords),
                 onClick = { onDialog(RuleDialog.Keywords) },
@@ -807,7 +808,7 @@ private fun AppRow(entry: AppEntry, cards: AppCards) {
 
 @Composable
 private fun ManualRow(cards: AppCards, prefill: String = "") {
-    BasicComponent(title = Strings.notifyManualPackage(), onClick = { cards.manualRow(prefill) })
+    ActionRow(title = Strings.notifyManualPackage(), onClick = { cards.manualRow(prefill) })
 }
 
 private fun LazyListScope.appCard(

@@ -22,6 +22,7 @@ import com.dzshzx.zeta.core.claude.SkillList
 import com.dzshzx.zeta.core.claude.SyncedSkill
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
@@ -220,12 +221,12 @@ private fun skillDescription(skill: SkillInfo): String =
 private fun ImportGroup(importing: Boolean, enabled: Boolean, onPick: () -> Unit) {
     PreferenceGroup {
         item {
-            BasicComponent(
+            ActionRow(
                 title = Strings.setupSkillsImport(),
                 summary =
                     if (importing) Strings.setupSkillsImporting()
                     else Strings.setupSkillsImportHint(),
-                endActions = if (importing) ({ LoadingSpinner() }) else null,
+                busy = importing,
                 enabled = enabled,
                 onClick = onPick,
             )

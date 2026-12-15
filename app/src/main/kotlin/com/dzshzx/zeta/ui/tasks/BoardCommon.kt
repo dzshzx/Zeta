@@ -16,11 +16,15 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.chat.scrollToEnd
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.alertSeverityTone
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
 internal data class BoardAlertItem(
@@ -85,3 +89,8 @@ internal fun BoardFollowEffects(
         }
     }
 }
+
+/** 看板消息的收发人和标题共用此字号，与正文保持相同行宽。 */
+@Composable
+internal fun boardItemTitleStyle(): TextStyle =
+    MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, fontWeight = ZetaFontWeight.ItemTitle)

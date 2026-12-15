@@ -19,6 +19,7 @@ import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
@@ -31,7 +32,6 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.rememberJsonState
 import com.dzshzx.zeta.ui.components.rememberRetained
-import top.yukonga.miuix.kmp.basic.BasicComponent
 
 private class ModelFetch {
     var fetching by mutableStateOf(false)
@@ -311,7 +311,7 @@ private fun ModelGroup(
         val canFetch = !fetch.fetching && urlReady && (draft.key.isNotBlank() || savedKey)
         PreferenceGroup(footer = Strings.relayModelFooter()) {
             item {
-                BasicComponent(
+                ActionRow(
                     title =
                         if (fetch.fetching) Strings.relayFetchingModels()
                         else Strings.relayFetchModels(),

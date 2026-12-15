@@ -1,10 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,15 +13,12 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalAccounts
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.ConfirmSheet
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
+import com.dzshzx.zeta.ui.components.miuix.FilterPillRow
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
-import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
-import com.dzshzx.zeta.ui.components.miuix.SelectPill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -108,22 +101,14 @@ internal fun LaunchDialog(
             sandbox = initialSandbox
         }
     }
-    PageBottomSheet(
+    ConfirmSheet(
         show = open,
         onDismissRequest = onDismiss,
         title = Strings.composerClaudeLaunchTitle(Harnesses.title(harness)),
-        bottomBar = {
-            ButtonBar(
-                ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
-                ButtonBarAction(
-                    Strings.commonSave(),
-                    role = ButtonRole.Primary,
-                    onClick = {
-                        val dirs = dirsRaw.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                        onSave(agent.trim(), dirs, sandbox)
-                    },
-                ),
-            )
+        confirmText = Strings.commonSave(),
+        onConfirm = {
+            val dirs = dirsRaw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            onSave(agent.trim(), dirs, sandbox)
         },
     ) {
         DialogTextField(
@@ -133,11 +118,14 @@ internal fun LaunchDialog(
             hint = Strings.composerLaunchAgentPlaceholder(),
         )
         if (availableAgents.isNotEmpty()) {
-            AgentCandidateChips(
-                agents = availableAgents,
+            FilterPillRow(
                 selected = agent.trim(),
                 onSelect = { agent = it },
-            )
+                modifier = Modifier.fillMaxWidth(),
+                spacing = 6.dp,
+            ) {
+                availableAgents.forEach { option(it) }
+            }
         }
         DialogTextField(
             value = dirsRaw,
@@ -157,27 +145,6 @@ internal fun LaunchDialog(
                     kind = DialogOptionKind.Switch,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun AgentCandidateChips(
-    agents: List<String>,
-    selected: String,
-    onSelect: (String) -> Unit,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-    ) {
-        agents.forEach { name ->
-            val active = name == selected
-            SelectPill(
-                text = name,
-                selected = active,
-                onClick = { onSelect(if (active) "" else name) },
-            )
         }
     }
 }

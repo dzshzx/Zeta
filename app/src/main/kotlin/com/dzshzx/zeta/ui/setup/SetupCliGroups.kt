@@ -7,12 +7,12 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.InstallCli
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 private fun installCliLabel(cli: InstallCli): String =
@@ -73,7 +73,7 @@ internal fun CliEnvGroup(
         }
         if (missing) {
             item {
-                BasicComponent(
+                ActionRow(
                     title = Strings.setupInstallNow(),
                     summary = Strings.setupInstallNowSummary(),
                     enabled = !maintenanceRunning,
@@ -82,7 +82,7 @@ internal fun CliEnvGroup(
             }
         } else {
             item {
-                BasicComponent(
+                ActionRow(
                     title = Strings.setupUpdate(),
                     summary = Strings.setupUpdateLatest(),
                     enabled = updateEnabled,
@@ -98,7 +98,7 @@ internal fun CliEnvGroup(
             }
             if (onLogout != null && account?.loggedIn == true && account.relay == null) {
                 item {
-                    BasicComponent(
+                    ActionRow(
                         title = Strings.setupLogout(),
                         enabled = !maintenanceRunning,
                         onClick = onLogout,

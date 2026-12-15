@@ -28,10 +28,8 @@ import com.dzshzx.zeta.core.treeUri
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.ConfirmSheet
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -39,7 +37,6 @@ import com.dzshzx.zeta.ui.components.miuix.FolderBrowserContent
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
-import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import kotlinx.coroutines.Dispatchers
@@ -236,21 +233,13 @@ internal fun SharedFoldersScreen(onBack: () -> Unit) {
         title = Strings.setupSharedFolders(),
         onBack = onBack,
         dialogs = {
-            PageBottomSheet(
+            ConfirmSheet(
                 show = picker != null,
                 onDismissRequest = { picker = null },
                 title = Strings.setupSharedAdd(),
-                bottomBar = {
-                    ButtonBar(
-                        ButtonBarAction(Strings.commonCancel(), onClick = { picker = null }),
-                        ButtonBarAction(
-                            Strings.setupAdd(),
-                            enabled = shownPicker?.browseError == null,
-                            role = ButtonRole.Primary,
-                            onClick = { picker?.let(::add) },
-                        ),
-                    )
-                },
+                confirmText = Strings.setupAdd(),
+                confirmEnabled = shownPicker?.browseError == null,
+                onConfirm = { picker?.let(::add) },
             ) {
                 shownPicker?.let { current ->
                     FolderPickerContent(

@@ -32,10 +32,9 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSsh
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.ConfirmSheet
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
@@ -45,7 +44,6 @@ import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
-import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
@@ -266,21 +264,13 @@ private fun TypeAddressDialog(
             keyReady -> Strings.setupRemoteTypeDirect(RemoteHosts.DIRECT_TARGET_HINT)
             else -> Strings.setupRemoteNoKey()
         }
-    PageBottomSheet(
+    ConfirmSheet(
         show = show,
         onDismissRequest = onDismiss,
         title = Strings.setupRemoteTypeAddress(),
-        bottomBar = {
-            ButtonBar(
-                ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
-                ButtonBarAction(
-                    Strings.setupRemoteConnectAndAdd(),
-                    enabled = target != null && idle && (viaDebian || keyReady),
-                    role = ButtonRole.Primary,
-                    onClick = { onConfirm(target) },
-                ),
-            )
-        },
+        confirmText = Strings.setupRemoteConnectAndAdd(),
+        confirmEnabled = target != null && idle && (viaDebian || keyReady),
+        onConfirm = { onConfirm(target) },
     ) {
         DialogSummaryText(summary)
         if (debian) {
@@ -774,7 +764,7 @@ private suspend fun applyViaSwitch(
 private fun CheckGroup(check: String?, checking: Boolean, switching: Boolean, onCheck: () -> Unit) {
     PreferenceGroup(footer = check) {
         item {
-            BasicComponent(
+            ActionRow(
                 title =
                     if (checking) Strings.setupRemoteConnecting() else Strings.setupRemoteCheck(),
                 enabled = !checking && !switching,

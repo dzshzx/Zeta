@@ -56,17 +56,10 @@ import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.copyText
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
-import com.dzshzx.zeta.ui.components.miuix.MenuEntry
-import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
-import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.miuix.scrollableBlurBlocked
@@ -250,55 +243,46 @@ internal fun PdfPreviewPage(target: PdfPreviewTarget, onBack: () -> Unit) {
             )
         },
         actions = {
-            PdfPreviewTopBarMenu(
-                target = target,
-                file = activeFile,
-                pageTitle = pageTitle,
-                onSaveLocal = { pdfFile ->
-                    val name =
-                        FileExport.safeDownloadName(
-                                target.path.ifBlank { pageTitle },
-                                fallback = "document.pdf",
-                            )
-                            .let { if (it.contains('.')) it else "$it.pdf" }
-                    exporter?.saveLocalFile(pdfFile, name, "application/pdf")
-                },
-                onOpenOther = { pdfFile ->
-                    exporter?.openLocalWithOtherApp(pdfFile, "application/pdf")
-                },
-                onShare = { pdfFile ->
-                    exporter?.shareLocalFile(pdfFile, "application/pdf", pageTitle)
-                },
-            )
+            FilePreviewMenu {
+                copyPath(target.path)
+                if (activeFile != null && activeFile.isFile) {
+                    export(
+                        openIcon = MiuixSymbolIcons.GeneratePdf,
+                        onSaveLocal = {
+                            val name =
+                                FileExport.safeDownloadName(
+                                        target.path.ifBlank { pageTitle },
+                                        fallback = "document.pdf",
+                                    )
+                                    .let { if (it.contains('.')) it else "$it.pdf" }
+                            exporter?.saveLocalFile(activeFile, name, "application/pdf")
+                        },
+                        onOpenOther = {
+                            exporter?.openLocalWithOtherApp(activeFile, "application/pdf")
+                        },
+                        onShare = {
+                            exporter?.shareLocalFile(activeFile, "application/pdf", pageTitle)
+                        },
+                    )
+                }
+            }
         },
     ) { scope ->
         when (val current = state) {
             PdfLoadState.Loading ->
                 LoadingPlaceholder(Modifier.padding(scope.contentPadding), fill = true)
             is PdfLoadState.Failed ->
-                PageMessage(
+                FilePreviewFailure(
                     message = current.reason,
                     modifier = Modifier.padding(scope.contentPadding),
-                ) {
-                    val failedFile = current.file
-                    if (failedFile != null && failedFile.isFile) {
-                        ButtonBar(
-                            ButtonBarAction(Strings.commonRetry()) { retryKey += 1 },
-                            ButtonBarAction(
-                                Strings.fileOpenWithOtherApp(),
-                                role = ButtonRole.Primary,
-                            ) {
-                                exporter?.openLocalWithOtherApp(failedFile, "application/pdf")
+                    onRetry = { retryKey += 1 },
+                    onOpenOther =
+                        current.file
+                            ?.takeIf { it.isFile }
+                            ?.let { file ->
+                                { exporter?.openLocalWithOtherApp(file, "application/pdf") }
                             },
-                        )
-                    } else {
-                        ButtonBar(
-                            ButtonBarAction(Strings.commonRetry(), role = ButtonRole.Primary) {
-                                retryKey += 1
-                            },
-                        )
-                    }
-                }
+                )
             is PdfLoadState.Ready -> {
                 if (current.session.pageCount <= 0) {
                     PageMessage(
@@ -444,53 +428,6 @@ private fun PdfPageCard(
             }
         }
     }
-}
-
-@Composable
-private fun PdfPreviewTopBarMenu(
-    target: PdfPreviewTarget,
-    file: File?,
-    pageTitle: String,
-    onSaveLocal: (File) -> Unit,
-    onOpenOther: (File) -> Unit,
-    onShare: (File) -> Unit,
-) {
-    val context = LocalContext.current
-    val items = buildList {
-        if (target.path.isNotBlank()) {
-            add(
-                MenuItem(
-                    text = Strings.chatCopyFilePath(),
-                    icon = MiuixSymbolIcons.Copy,
-                    onClick = { copyText(context, "path", target.path) },
-                ),
-            )
-        }
-        if (file != null && file.isFile) {
-            add(
-                MenuItem(
-                    text = Strings.fileSaveToDevice(),
-                    icon = MiuixSymbolIcons.Download,
-                    onClick = { onSaveLocal(file) },
-                ),
-            )
-            add(
-                MenuItem(
-                    text = Strings.fileOpenWithOtherApp(),
-                    icon = MiuixSymbolIcons.GeneratePdf,
-                    onClick = { onOpenOther(file) },
-                ),
-            )
-            add(
-                MenuItem(
-                    text = Strings.chatShare(),
-                    icon = MiuixSymbolIcons.Share,
-                    onClick = { onShare(file) },
-                ),
-            )
-        }
-    }
-    if (items.isNotEmpty()) TopBarMoreMenu(listOf(MenuEntry(items = items)))
 }
 
 private fun computeCurrentPage(listState: LazyListState, pageCount: Int): Int {

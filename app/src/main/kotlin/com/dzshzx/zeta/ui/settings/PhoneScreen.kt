@@ -13,6 +13,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalSettings
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
@@ -92,7 +93,7 @@ internal fun PhoneScreen(
                 }
                 if (connected) {
                     item {
-                        BasicComponent(
+                        ActionRow(
                             title = Strings.settingsPhoneA11yTurnOff(),
                             onClick = {
                                 thread(isDaemon = true) {
@@ -103,7 +104,7 @@ internal fun PhoneScreen(
                     }
                 } else {
                     item {
-                        BasicComponent(
+                        ActionRow(
                             title = Strings.settingsPhoneA11yTurnOn(),
                             summary = Strings.settingsPhoneA11yTurnOnSummary(),
                             enabled = !working,

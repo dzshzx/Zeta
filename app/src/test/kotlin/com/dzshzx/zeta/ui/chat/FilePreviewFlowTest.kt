@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
+import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ArtifactKind
@@ -38,6 +40,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
@@ -233,6 +236,72 @@ class FilePreviewFlowTest : ComposeUiTest() {
         awaitNodes(hasText(Strings.fileDownloadConfirmTitle()))
         advanceUi()
         compose.onNodeWithText(Strings.fileDownloadAction()).assertIsDisplayed()
+    }
+
+    @Test
+    fun previewWithoutPathOnlyShowsMenuAfterRetryObtainsContent() {
+        val doc =
+            ArtifactInfo(
+                name = "notes.txt",
+                size = 5L,
+                kind = ArtifactKind.TEXT,
+                group = ArtifactGroup.DOCUMENT,
+            )
+        val content =
+            ArtifactContent(
+                name = doc.name,
+                content = "notes",
+                size = doc.size,
+                kind = doc.kind,
+            )
+        val loaded = AtomicBoolean(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ArtifactDocumentPage(
+                    item = doc,
+                    read = { if (loaded.getAndSet(true)) content else null },
+                    onBack = {},
+                )
+            }
+        }
+        awaitNodes(hasText(Strings.commonRetry()))
+        compose.onNodeWithContentDescription(Strings.componentsMore()).assertDoesNotExist()
+        compose.onNodeWithText(Strings.fileOpenWithOtherApp()).assertDoesNotExist()
+        compose.onNodeWithText(Strings.commonRetry()).performClick()
+        awaitNodes(hasText("notes"))
+        advanceUi()
+        compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
+        advanceUi()
+        compose.onNodeWithText(Strings.chatCopyFilePath()).assertDoesNotExist()
+        compose.onNodeWithText(Strings.markdownCopyAll()).assertIsDisplayed()
+    }
+
+    @Test
+    fun failedPreviewKeepsRetryWhenAnotherAppCanOpenTheCachedFile() {
+        val cached = mutableStateOf(false)
+        var retries = 0
+        var opens = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = true, windowBackdrop = false) {
+                FilePreviewFailure(
+                    message = Strings.filePreviewPdfLoadFailed(),
+                    modifier = Modifier,
+                    onRetry = { retries++ },
+                    onOpenOther = if (cached.value) ({ opens++ }) else null,
+                )
+            }
+        }
+        advanceUi()
+        compose.onNodeWithText(Strings.fileOpenWithOtherApp()).assertDoesNotExist()
+        compose.onNodeWithText(Strings.commonRetry()).performClick()
+        cached.value = true
+        advanceUi()
+        compose.onNodeWithText(Strings.commonRetry()).performClick()
+        compose.onNodeWithText(Strings.fileOpenWithOtherApp()).performClick()
+        assertEquals(2, retries)
+        assertEquals(1, opens)
     }
 
     @Test

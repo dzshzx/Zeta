@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.AutoModeConfig
 import com.dzshzx.zeta.core.claude.BulkChange
@@ -34,8 +33,9 @@ import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.ConfirmSheet
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -45,14 +45,13 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
+import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.rememberRetained
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
@@ -381,13 +380,9 @@ private fun BuiltinToolsGroup(
         toolRows(view.builtin.filter { !it.more }, editable, apply)
         if (!showMore) {
             item(key = "more") {
-                BasicComponent(
+                ValueRow(
                     title = Strings.setupToolPermMoreBuiltin(),
-                    endActions = {
-                        PreferenceValue(
-                            Strings.setupToolPermMoreCount(view.builtin.count { it.more }),
-                        )
-                    },
+                    value = Strings.setupToolPermMoreCount(view.builtin.count { it.more }),
                     onClick = onShowMore,
                 )
             }
@@ -589,6 +584,43 @@ private data class RuleDraft(
     val rule: String,
 )
 
+/** 保存期间锁住面板和所有字段。保存失败保留草稿，错误统一放在字段下方。 */
+@Composable
+private fun PermissionEditorSheet(
+    show: Boolean,
+    title: String,
+    onDismiss: () -> Unit,
+    onSave: ((String?) -> Unit) -> Unit,
+    content: @Composable (saving: Boolean) -> Unit,
+) {
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(show) {
+        if (show) {
+            saving = false
+            error = null
+        }
+    }
+    ConfirmSheet(
+        show = show,
+        title = title,
+        confirmText = if (saving) Strings.setupToolPermSaving() else Strings.setupClaudeSave(),
+        busy = saving,
+        onDismissRequest = onDismiss,
+        onConfirm = {
+            saving = true
+            error = null
+            onSave { problem ->
+                saving = false
+                error = problem
+            }
+        },
+    ) {
+        content(saving)
+        error?.let { SmallNote(it, error = true) }
+    }
+}
+
 @Composable
 private fun RuleEditorDialog(
     draft: RuleDraft?,
@@ -599,49 +631,22 @@ private fun RuleEditorDialog(
     val shown = rememberRetained(draft)
     var behavior by remember { mutableStateOf(PermissionBehavior.Ask) }
     var text by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
     LaunchedEffect(draft) {
         if (draft != null) {
             behavior = draft.behavior
             text = draft.rule
-            error = null
-            saving = false
         }
     }
-    PageBottomSheet(
+    PermissionEditorSheet(
         show = draft != null,
-        onDismissRequest = { if (!saving) onDismiss() },
         title =
             if (shown?.original == null) Strings.setupToolPermAddRule()
             else Strings.setupToolPermEditRule(),
-        allowDismiss = !saving,
-        bottomBar = {
-            ButtonBar(
-                ButtonBarAction(
-                    Strings.commonCancel(),
-                    enabled = !saving,
-                    onClick = { if (!saving) onDismiss() },
-                ),
-                ButtonBarAction(
-                    if (saving) Strings.setupToolPermSaving() else Strings.setupClaudeSave(),
-                    enabled = !saving,
-                    role = ButtonRole.Primary,
-                    onClick = {
-                        shown?.let { current ->
-                            saving = true
-                            error = null
-                            onSave(current.copy(behavior = behavior, rule = text.trim())) { problem
-                                ->
-                                saving = false
-                                error = problem
-                            }
-                        }
-                    },
-                ),
-            )
+        onDismiss = onDismiss,
+        onSave = { done ->
+            shown?.let { onSave(it.copy(behavior = behavior, rule = text.trim()), done) }
         },
-    ) {
+    ) { saving ->
         RuleEditorBody(
             behavior = behavior,
             onBehaviorChange = { behavior = it },
@@ -649,7 +654,6 @@ private fun RuleEditorDialog(
             onTextChange = { text = it },
             ruleExample = ruleExample,
             saving = saving,
-            error = error,
         )
     }
 }
@@ -662,7 +666,6 @@ private fun RuleEditorBody(
     onTextChange: (String) -> Unit,
     ruleExample: String,
     saving: Boolean,
-    error: String?,
 ) {
     val behaviors = PermissionBehavior.entries
     SegmentedTabs(
@@ -680,7 +683,6 @@ private fun RuleEditorBody(
         enabled = !saving,
     )
     SmallNote(Strings.setupToolPermRuleHelp(ruleExample))
-    error?.let { SmallNote(it, error = true) }
 }
 
 @Composable
@@ -814,7 +816,7 @@ private fun BulkButtons(
         ) {
             pair?.let { onRequest(false, it.disable) }
         },
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.padding(CardRowPadding),
     )
 }
 
@@ -932,43 +934,17 @@ private fun AdditionalDirsDialog(
     onSave: (List<String>, (String?) -> Unit) -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(show) {
         if (show) {
             text = initial.joinToString("\n")
-            saving = false
-            error = null
         }
     }
-    PageBottomSheet(
+    PermissionEditorSheet(
         show = show,
-        onDismissRequest = { if (!saving) onDismiss() },
         title = Strings.setupToolPermAdditionalDirsTitle(),
-        allowDismiss = !saving,
-        bottomBar = {
-            ButtonBar(
-                ButtonBarAction(
-                    Strings.commonCancel(),
-                    enabled = !saving,
-                    onClick = { if (!saving) onDismiss() },
-                ),
-                ButtonBarAction(
-                    if (saving) Strings.setupToolPermSaving() else Strings.setupClaudeSave(),
-                    enabled = !saving,
-                    role = ButtonRole.Primary,
-                    onClick = {
-                        saving = true
-                        error = null
-                        onSave(parseLines(text)) { problem ->
-                            saving = false
-                            error = problem
-                        }
-                    },
-                ),
-            )
-        },
-    ) {
+        onDismiss = onDismiss,
+        onSave = { done -> onSave(parseLines(text), done) },
+    ) { saving ->
         DialogTextField(
             value = text,
             onValueChange = { text = it },
@@ -979,7 +955,6 @@ private fun AdditionalDirsDialog(
             maxLines = 8,
         )
         SmallNote(Strings.setupToolPermAdditionalDirsSummary())
-        error?.let { SmallNote(it, error = true) }
     }
 }
 
@@ -994,54 +969,30 @@ private fun AutoModeDialog(
     var envText by remember { mutableStateOf("") }
     var hardDenyText by remember { mutableStateOf("") }
     var softDenyText by remember { mutableStateOf("") }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(show) {
         if (show) {
             allowText = initial?.allow.orEmpty().joinToString("\n")
             envText = initial?.environment.orEmpty().joinToString("\n")
             hardDenyText = initial?.hardDeny.orEmpty().joinToString("\n")
             softDenyText = initial?.softDeny.orEmpty().joinToString("\n")
-            saving = false
-            error = null
         }
     }
-    PageBottomSheet(
+    PermissionEditorSheet(
         show = show,
-        onDismissRequest = { if (!saving) onDismiss() },
         title = Strings.setupToolPermAutoModeTitle(),
-        allowDismiss = !saving,
-        bottomBar = {
-            ButtonBar(
-                ButtonBarAction(
-                    Strings.commonCancel(),
-                    enabled = !saving,
-                    onClick = { if (!saving) onDismiss() },
-                ),
-                ButtonBarAction(
-                    if (saving) Strings.setupToolPermSaving() else Strings.setupClaudeSave(),
-                    enabled = !saving,
-                    role = ButtonRole.Primary,
-                    onClick = {
-                        saving = true
-                        error = null
-                        val cfg =
-                            AutoModeConfig(
-                                    allow = parseLines(allowText),
-                                    environment = parseLines(envText),
-                                    hardDeny = parseLines(hardDenyText),
-                                    softDeny = parseLines(softDenyText),
-                                )
-                                .takeUnless { it.isEmpty }
-                        onSave(cfg) { problem ->
-                            saving = false
-                            error = problem
-                        }
-                    },
-                ),
-            )
+        onDismiss = onDismiss,
+        onSave = { done ->
+            val cfg =
+                AutoModeConfig(
+                        allow = parseLines(allowText),
+                        environment = parseLines(envText),
+                        hardDeny = parseLines(hardDenyText),
+                        softDeny = parseLines(softDenyText),
+                    )
+                    .takeUnless { it.isEmpty }
+            onSave(cfg, done)
         },
-    ) {
+    ) { saving ->
         AutoModeDialogBody(
             allowText = allowText,
             onAllowChange = { allowText = it },
@@ -1052,7 +1003,6 @@ private fun AutoModeDialog(
             softDenyText = softDenyText,
             onSoftDenyChange = { softDenyText = it },
             saving = saving,
-            error = error,
         )
     }
 }
@@ -1068,7 +1018,6 @@ private fun AutoModeDialogBody(
     softDenyText: String,
     onSoftDenyChange: (String) -> Unit,
     saving: Boolean,
-    error: String?,
 ) {
     val fields =
         listOf(
@@ -1089,5 +1038,4 @@ private fun AutoModeDialogBody(
             maxLines = 6,
         )
     }
-    error?.let { SmallNote(it, error = true) }
 }

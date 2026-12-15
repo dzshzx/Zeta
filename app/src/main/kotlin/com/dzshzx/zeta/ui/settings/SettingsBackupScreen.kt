@@ -6,7 +6,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -45,9 +44,8 @@ import com.dzshzx.zeta.ui.components.LocalPrompts
 import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
+import com.dzshzx.zeta.ui.components.miuix.ConfirmButtonBar
 import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -280,13 +278,10 @@ private fun ImportPlanSheet(
         bottomBar =
             if (hasChanges) {
                 {
-                    ButtonBar(
-                        ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
-                        ButtonBarAction(
-                            Strings.settingsBackupImportButton(),
-                            role = ButtonRole.Primary,
-                            onClick = onConfirm,
-                        ),
+                    ConfirmButtonBar(
+                        confirmText = Strings.settingsBackupImportButton(),
+                        onConfirm = onConfirm,
+                        onDismissRequest = onDismiss,
                     )
                 }
             } else {
@@ -301,10 +296,9 @@ private fun ImportPlanSheet(
 private fun PlanDetails(plan: ImportPlan) {
     val colors = MiuixTheme.colorScheme
     val body = MiuixTheme.textStyles.body2
-    val cardPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
     if (plan.changes.isNotEmpty()) {
         DialogSectionTitle(Strings.settingsBackupWillOverwrite(plan.changes.size))
-        GlassSectionCard(insideMargin = cardPadding) {
+        GlassSectionCard(insideMargin = CardRowPadding) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (change in plan.changes) {
                     Text(
@@ -318,7 +312,7 @@ private fun PlanDetails(plan: ImportPlan) {
     }
     if (plan.skipped.isNotEmpty()) {
         DialogSectionTitle(Strings.settingsBackupSkipping(plan.skipped.size))
-        GlassSectionCard(insideMargin = cardPadding) {
+        GlassSectionCard(insideMargin = CardRowPadding) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (item in plan.skipped) {
                     SmallNote(Strings.settingsBackupSkipReason(item.label, item.reason))
@@ -327,7 +321,7 @@ private fun PlanDetails(plan: ImportPlan) {
         }
     }
     if (plan.unchanged.isNotEmpty()) {
-        GlassSectionCard(insideMargin = cardPadding) {
+        GlassSectionCard(insideMargin = CardRowPadding) {
             SmallNote(
                 Strings.settingsBackupUnchanged(
                     plan.unchanged.size,

@@ -76,6 +76,36 @@ class PhoneMcpScreenTest : ComposeUiTest() {
         }
     }
 
+    @Test
+    fun peerToolsShowTheSameUpdateActionAndOnlyUpdateTheSelectedHarness() {
+        val updated = CopyOnWriteArrayList<List<String>>()
+        val transport =
+            InMemoryHubTransport()
+                .onCore("config.peer_mcp.status") { Json.parseToJsonElement(INITIAL_STATUS) }
+                .onCore("config.peer_mcp.install") { params ->
+                    updated.add(params["harnesses"]!!.jsonArray.map { it.jsonPrimitive.content })
+                    Json.parseToJsonElement(UPDATED_STATUS)
+                }
+
+        testDeviceHarness(app, transport = transport).use { harness ->
+            harness.settings.env = Fixtures.env
+            compose.setContent {
+                CompositionLocalProvider(
+                    LocalSettings provides harness.settings,
+                    LocalDeviceSettings provides harness.deviceSettings,
+                    LocalHubBridge provides harness.bridge,
+                ) {
+                    PeerMcpScreen(backend = Backends.LOCAL, onBack = {})
+                }
+            }
+            awaitNodes(hasText(Strings.setupPhoneMcpNeedsUpdate()))
+            assertTrue(!present(hasText(Strings.setupPhoneMcpCachedToolsCount(28))))
+            compose.tapNode(compose.onNodeWithText(Strings.setupPhoneMcpUpdate()))
+            awaitNodes(hasText(Strings.setupPhoneMcpNeedsUpdate()), present = false)
+            assertEquals(listOf(Harnesses.AGY), updated.single())
+        }
+    }
+
     private companion object {
         const val INITIAL_STATUS =
             """

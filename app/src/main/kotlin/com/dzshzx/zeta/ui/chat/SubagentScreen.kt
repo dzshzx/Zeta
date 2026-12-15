@@ -52,7 +52,6 @@ import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardTextInset
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
@@ -62,6 +61,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
+import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.textBlock
@@ -96,13 +96,7 @@ fun SubagentScreen(
     val deviceSettings = LocalDeviceSettings.current
     val conversation = conversations.liveConversations.firstOrNull { it.key == conversationKey }
     if (conversation == null) {
-        MiuixPage(title = Strings.chatSubagent(), onBack = onBack) {
-            item(key = "gone") {
-                PreferenceGroup {
-                    item { EmptyRow(Strings.chatChatClosed()) }
-                }
-            }
-        }
+        UnavailablePage(Strings.chatSubagent(), Strings.chatChatClosed(), onBack)
         return
     }
     WatchWhileStarted(
@@ -188,8 +182,19 @@ fun SubagentScreen(
         )
         FilePreviewOverlays(filePreview)
     }
-    SlideInPage(nested, onBack = { nested = null }) {
-        SubagentScreen(conversationKey, it, onBack = { nested = null }, onOpenConversation)
+    SubagentOverlay(conversationKey, nested, onBack = { nested = null }, onOpenConversation)
+}
+
+/** 从当前对话打开一层子代理。手势返回与顶栏返回共用关闭动作，退出动画期间沿用原来的 ID。 */
+@Composable
+internal fun SubagentOverlay(
+    conversationKey: String,
+    agentId: String?,
+    onBack: () -> Unit,
+    onOpenConversation: ((String) -> Unit)?,
+) {
+    SlideInPage(agentId, onBack = onBack) {
+        SubagentScreen(conversationKey, it, onBack, onOpenConversation)
     }
 }
 

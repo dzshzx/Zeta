@@ -81,6 +81,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
@@ -547,10 +548,8 @@ fun NoticeRow(
         ) {
             if (item.error) NoticeBlock(item.said(), StatusTone.Error)
             else
-                Text(
-                    text = item.said(),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onSurfaceVariantSummary,
+                SmallNote(
+                    item.said(),
                     modifier = Modifier.fillMaxWidth(),
                 )
         }

@@ -19,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Attachment
@@ -51,6 +50,7 @@ import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
 import java.util.Base64
@@ -329,14 +329,10 @@ fun EditStrip(turn: Turn, onCancel: () -> Unit, modifier: Modifier = Modifier) {
             color = colors.primary,
         )
         Spacer(Modifier.width(8.dp))
-        Text(
-            text =
-                if (turn.laterTurns > 0) Strings.composerEditReplacesLater()
-                else Strings.composerEditReplacesReply(),
-            style = MiuixTheme.textStyles.footnote1,
-            color = colors.onSurfaceVariantSummary,
+        SmallNote(
+            if (turn.laterTurns > 0) Strings.composerEditReplacesLater()
+            else Strings.composerEditReplacesReply(),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         ChatStripAction(MiuixSymbolIcons.Close1, Strings.composerCancelEdit(), onClick = onCancel)

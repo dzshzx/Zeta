@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -19,11 +21,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.MonoFont
+import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.disabledOnTonalFill
+import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
+import com.dzshzx.zeta.ui.components.tintFill
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -38,6 +47,40 @@ private val SelectPillMaxWidth = 160.dp
 private val PillIconSize = 14.dp
 
 private val TagHeight = 20.dp
+
+/** 横向滚动的可取消单选组。空字符串代表未筛选，选项的标识与显示名可以不同。 */
+@Composable
+fun FilterPillRow(
+    selected: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    ignoreCase: Boolean = false,
+    edgePadding: Dp = 0.dp,
+    spacing: Dp = 8.dp,
+    content: @Composable FilterPillScope.() -> Unit,
+) {
+    Row(
+        modifier =
+            modifier.horizontalScroll(rememberScrollState()).padding(horizontal = edgePadding),
+        horizontalArrangement = Arrangement.spacedBy(spacing),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilterPillScope(selected, ignoreCase, onSelect).content()
+    }
+}
+
+class FilterPillScope
+internal constructor(
+    private val selected: String,
+    private val ignoreCase: Boolean,
+    private val onSelect: (String) -> Unit,
+) {
+    @Composable
+    fun option(value: String, label: String = value) {
+        val active = selected.equals(value, ignoreCase = ignoreCase)
+        SelectPill(label, selected = active, onClick = { onSelect(if (active) "" else value) })
+    }
+}
 
 @Composable
 fun SelectPill(
@@ -137,26 +180,64 @@ fun LabelPill(
     }
 }
 
+/** 普通行内标签，可选择等宽字体显示标识。 */
 @Composable
 fun TextTag(text: String, modifier: Modifier = Modifier, mono: Boolean = false) {
+    val style = MiuixTheme.textStyles.footnote2
+    TagLabel(text, modifier, style = if (mono) style.copy(fontFamily = MonoFont) else style)
+}
+
+/** 带状态色的短标签。无状态时保留标签字重，使用中性底色。 */
+@Composable
+fun StatusTag(text: String, tone: StatusTone?, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
+    TagLabel(
+        text,
+        modifier,
+        fill =
+            if (tone == null) colors.tonalFill
+            else colors.tintFill(statusColor(tone), if (colors.isDark) 0.18f else 0.11f),
+        ink = if (tone == null) colors.onSurfaceVariantSummary else statusTextColor(tone),
+        corner = ZetaCorner.Compact,
+    )
+}
+
+/** 推荐标记嵌在选项标题的行内占位里，高度受行高约束。 */
+@Composable
+internal fun OptionRecommendBadge(text: String) {
+    val colors = MiuixTheme.colorScheme
+    TagLabel(
+        text,
+        Modifier,
+        fill = colors.onSurface.copy(alpha = if (colors.isDark) 0.14f else 0.08f),
+        inline = true,
+    )
+}
+
+@Composable
+private fun TagLabel(
+    text: String,
+    modifier: Modifier,
+    style: TextStyle = MiuixTheme.textStyles.footnote2.copy(fontWeight = ZetaFontWeight.Label),
+    fill: Color = MiuixTheme.colorScheme.tonalFill,
+    ink: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    corner: Dp = ZetaCorner.Micro,
+    inline: Boolean = false,
+) {
     Box(
         modifier =
             modifier
-                .heightIn(min = TagHeight)
-                .zetaSquircleSurface(colors.tonalFill, ZetaCorner.Micro)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .heightIn(min = if (inline) 19.dp else TagHeight)
+                .zetaSquircleSurface(fill, corner)
+                .padding(horizontal = 6.dp, vertical = if (inline) 0.dp else 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            style =
-                MiuixTheme.textStyles.footnote2.let {
-                    if (mono) it.copy(fontFamily = MonoFont) else it
-                },
-            color = colors.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            style = style,
+            color = ink,
+            maxLines = if (inline) Int.MAX_VALUE else 1,
+            overflow = if (inline) TextOverflow.Clip else TextOverflow.Ellipsis,
         )
     }
 }

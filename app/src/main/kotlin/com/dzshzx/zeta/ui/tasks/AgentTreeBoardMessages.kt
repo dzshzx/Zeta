@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.tasks
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,13 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -33,23 +30,20 @@ import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
-import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.FilterPillRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
-import com.dzshzx.zeta.ui.components.miuix.SelectPill
-import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
+import com.dzshzx.zeta.ui.components.miuix.StatusTag
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
-import com.dzshzx.zeta.ui.components.miuix.zetaSquircleSurface
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
-import com.dzshzx.zeta.ui.components.tintFill
-import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -119,25 +113,9 @@ private fun AgentTreeMessageFilterBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val scroll = rememberScrollState()
-        Row(
-            modifier = Modifier.weight(1f).horizontalScroll(scroll),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SelectPill(
-                text = Strings.agentTreeFilterAll(),
-                selected = nodeFilter.isEmpty(),
-                onClick = { onSelectNode("") },
-            )
-            choices.forEach { (id, label) ->
-                val selected = nodeFilter == id
-                SelectPill(
-                    text = label,
-                    selected = selected,
-                    onClick = { onSelectNode(if (selected) "" else id) },
-                )
-            }
+        FilterPillRow(nodeFilter, onSelectNode, Modifier.weight(1f)) {
+            option("", Strings.agentTreeFilterAll())
+            choices.forEach { (id, label) -> option(id, label) }
         }
         FlatIconButton(
             icon = ZetaIcons.ArrowDown,
@@ -193,11 +171,7 @@ private fun AgentTreeMessageCard(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = msg.title,
-                    style =
-                        MiuixTheme.textStyles.body2.copy(
-                            fontSize = 14.sp,
-                            fontWeight = ZetaFontWeight.ItemTitle,
-                        ),
+                    style = boardItemTitleStyle(),
                     color = colors.onBackground,
                 )
             }
@@ -251,7 +225,7 @@ private fun AgentTreeMessageHeader(msg: AgentTreeMessage, accentTone: StatusTone
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            MessageKindBadge(text = msg.kindText.ifBlank { msg.kind }, tone = accentTone)
+            StatusTag(text = msg.kindText.ifBlank { msg.kind }, tone = accentTone)
             val route =
                 remember(from, to, colors.onSurfaceVariantSummary) {
                     buildAnnotatedString {
@@ -271,11 +245,7 @@ private fun AgentTreeMessageHeader(msg: AgentTreeMessage, accentTone: StatusTone
                 }
             Text(
                 text = route,
-                style =
-                    MiuixTheme.textStyles.body2.copy(
-                        fontSize = 14.sp,
-                        fontWeight = ZetaFontWeight.ItemTitle,
-                    ),
+                style = boardItemTitleStyle(),
                 color = colors.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -297,30 +267,6 @@ private fun AgentTreeMessageHeader(msg: AgentTreeMessage, accentTone: StatusTone
 }
 
 @Composable
-private fun MessageKindBadge(text: String, tone: StatusTone?) {
-    val colors = MiuixTheme.colorScheme
-    val bg =
-        if (tone != null) colors.tintFill(statusColor(tone), if (colors.isDark) 0.18f else 0.11f)
-        else colors.tonalFill
-    val fg = if (tone != null) statusTextColor(tone) else colors.onSurfaceVariantSummary
-    Box(
-        modifier =
-            Modifier.heightIn(min = 20.dp)
-                .zetaSquircleSurface(bg, ZetaCorner.Compact)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MiuixTheme.textStyles.footnote2.copy(fontWeight = ZetaFontWeight.Label),
-            color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
 private fun AgentTreeMessageFooter(
     truncated: Boolean,
     expanded: AgentTreeMessageContent?,
@@ -338,13 +284,10 @@ private fun AgentTreeMessageFooter(
         if (expanded != null) {
             ActionPill(text = Strings.agentTreeCollapseMessage(), onClick = onCollapse)
             if (expanded.truncated) {
-                Text(
-                    text = Strings.agentTreeMessageTruncatedNote(),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                SmallNote(
+                    Strings.agentTreeMessageTruncatedNote(),
+                    Modifier.weight(1f),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
                 )
             }
         } else {

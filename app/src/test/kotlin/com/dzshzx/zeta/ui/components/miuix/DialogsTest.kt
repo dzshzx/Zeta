@@ -10,7 +10,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -36,6 +38,31 @@ class DialogsTest : ComposeUiTest() {
 
     private fun SemanticsNodeInteraction.textAlign(): TextAlign =
         layout().layoutInput.style.textAlign
+
+    @Test
+    fun smallNoteWrapsByDefaultAndEllipsizesLimitedRows() {
+        val summary = "一段需要换行才能完整展示的辅助说明"
+        val status = "单行状态摘要在窄屏下保留末尾省略号"
+        val error = "无法读取文件，检查设备连接后请再试一次"
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                Column(Modifier.width(100.dp)) {
+                    SmallNote(summary)
+                    SmallNote(status, maxLines = 1)
+                    SmallNote(error, error = true, maxLines = 2)
+                }
+            }
+        }
+        val wrapped = compose.onNodeWithText(summary).layout()
+        assertTrue(wrapped.lineCount > 1)
+        assertTrue(!wrapped.hasVisualOverflow)
+        val single = compose.onNodeWithText(status).layout()
+        assertEquals(1, single.lineCount)
+        assertTrue(single.isLineEllipsized(0))
+        val twoLines = compose.onNodeWithText(error).layout()
+        assertEquals(2, twoLines.lineCount)
+        assertTrue(twoLines.isLineEllipsized(1))
+    }
 
     @Test
     fun summaryCentersUpToTwoLinesAndStartsLonger() {
@@ -108,6 +135,47 @@ class DialogsTest : ComposeUiTest() {
         show = true
         compose.waitForIdle()
         compose.onNode(hasSetTextAction()).assertIsFocused()
+    }
+
+    @Test
+    fun confirmSheetKeepsCancelAvailableUntilSubmitting() {
+        var valid by mutableStateOf(false)
+        var saving by mutableStateOf(false)
+        var confirmed = 0
+        var dismissed = 0
+        compose.setContent {
+            ZetaTheme(darkTheme = true, windowBackdrop = false) {
+                Scaffold {
+                    ConfirmSheet(
+                        show = true,
+                        title = "编辑规则",
+                        confirmText = if (saving) "保存中" else "保存",
+                        confirmEnabled = valid,
+                        busy = saving,
+                        onConfirm = {
+                            confirmed++
+                            saving = true
+                        },
+                        onDismissRequest = { dismissed++ },
+                    ) {
+                        SmallNote("每行一条规则")
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("保存").assertIsNotEnabled()
+        compose.onNodeWithText("取消").assertIsEnabled()
+        valid = true
+        compose.onNodeWithText("保存").assertIsEnabled().performClick()
+        compose.onNodeWithText("保存中").assertIsNotEnabled()
+        compose.onNodeWithText("取消").assertIsNotEnabled()
+        compose.onNodeWithText("每行一条规则").assertExists()
+        assertEquals(1, confirmed)
+        assertEquals(0, dismissed)
+        saving = false
+        compose.onNodeWithText("保存").assertIsEnabled()
+        compose.onNodeWithText("取消").assertIsEnabled().performClick()
+        assertEquals(1, dismissed)
     }
 
     @Test

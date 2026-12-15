@@ -22,11 +22,8 @@ import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.ConfirmSheet
 import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
-import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.rememberRetained
 import java.time.LocalDate
 import java.time.LocalTime
@@ -103,17 +100,12 @@ private fun WheelDialog(
     summary: String? = null,
     wheels: @Composable RowScope.() -> Unit,
 ) {
-    PageBottomSheet(
+    ConfirmSheet(
         show = visible,
         onDismissRequest = onDismiss,
         title = title,
-        bottomBar = {
-            ButtonBar(
-                ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
-                ButtonBarAction(Strings.commonOk(), role = ButtonRole.Primary, onClick = onConfirm),
-            )
-        },
-        enableNestedScroll = false,
+        confirmText = Strings.commonOk(),
+        onConfirm = onConfirm,
         scrollable = false,
     ) {
         if (summary != null) DialogSummaryText(summary)

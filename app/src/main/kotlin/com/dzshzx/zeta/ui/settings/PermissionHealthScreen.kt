@@ -22,6 +22,7 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
@@ -88,7 +89,7 @@ internal fun PermissionHealthScreen(
         item(key = "grant") {
             PreferenceGroup(footer = Strings.settingsPermGrantFooter()) {
                 item {
-                    BasicComponent(
+                    ActionRow(
                         title = Strings.settingsPermGrantAll(),
                         summary = grantSummary(granting, result, environment.setup, fixable.size),
                         enabled = fixable.isNotEmpty() && !granting && working.isEmpty(),

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.conv.SwarmCrewMember
 import com.dzshzx.zeta.core.conv.SwarmKind
 import com.dzshzx.zeta.core.conv.WorkflowMark
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import top.yukonga.miuix.kmp.basic.Icon
@@ -184,12 +185,9 @@ internal fun SwarmMemberName(member: SwarmCrewMember) {
         )
         if (member.identity.isNotEmpty()) {
             Spacer(Modifier.width(8.dp))
-            Text(
-                text = member.identity,
-                style = MiuixTheme.textStyles.footnote1,
-                color = colors.onSurfaceVariantSummary,
+            SmallNote(
+                member.identity,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
         }

@@ -160,10 +160,8 @@ fun FoldToggleRow(
                 .clickable(role = Role.Button, onClick = onToggle)
                 .padding(contentPadding),
     ) {
-        Text(
-            text = text,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        SmallNote(
+            text,
             modifier = Modifier.weight(1f, fill = false),
         )
         Chevron(expanded)

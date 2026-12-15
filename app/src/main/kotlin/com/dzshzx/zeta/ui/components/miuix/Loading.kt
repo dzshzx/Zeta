@@ -25,7 +25,6 @@ import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.turn
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -72,13 +71,7 @@ fun LoadingPlaceholder(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LoadingSpinner()
-        if (text != null) {
-            Text(
-                text = text,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
+        if (text != null) SmallNote(text)
     }
 }
 
@@ -112,12 +105,6 @@ fun TypingRow(text: String? = null, inset: Dp = 20.dp) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TypingIndicator()
-        if (text != null) {
-            Text(
-                text = text,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
+        if (text != null) SmallNote(text)
     }
 }
