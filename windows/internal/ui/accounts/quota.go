@@ -66,13 +66,15 @@ func quotaDetails(q *acct.Quota) {
 			note(credit.Label)
 		}
 	}
-	note(q.Footnote(c.Now()))
 	label := locales.CommonRefresh()
 	if q.Refreshing() {
 		label = locales.AccountsRefreshing()
 	}
-	widget.SmallButton(label).Key("quota-refresh").Disabled(q.Refreshing()).Style(style.AlignSelf(style.Start)).
-		OnClick(viewstate.Action(func() { q.Refresh(true) }))
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+		note(q.Footnote(c.Now())).Style(style.Grow(1), style.MinWidth(0))
+		widget.SmallButton(label).Key("quota-refresh").Disabled(q.Refreshing()).Style(style.NoShrink(true)).
+			OnClick(viewstate.Action(func() { q.Refresh(true) }))
+	})
 }
 
 func resetCreditRow(v *acct.ResetCreditView, onReset func(string)) {

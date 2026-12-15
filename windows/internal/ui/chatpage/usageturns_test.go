@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/ui"
 )
 
 // 用量弹出框里有各轮明细（同手机版）：新的在上，一行「第 N 轮 · 用时」和费用（估的带 ≈，算不出是 —），下面一行 token 明细；
@@ -202,4 +204,60 @@ func TestUsagePopoverShowsTTFTAndOutputSpeed(t *testing.T) {
 		f.see(t, "本对话累计 · 1 轮", "输入 1K · 输出 200")
 		f.notSee(t, "首字延迟", "输出速度", "tok/s", "首字 ")
 	})
+}
+
+// 新对话的输入框在窗口中间，浮层空间比整个窗口矮得多。展开后再缩放窗口，
+// 系统按钮不能盖住套餐名，底部按钮必须留在浮层内，只有明细滚动。
+func TestUsagePopoverFitsAroundComposer(t *testing.T) {
+	f := newChatFixture(t)
+	f.tt.SetScale(1.75)
+	f.tt.SetTitleBar(uitest.WindowTitleBar)
+	f.tt.Resize(1010, 980)
+	f.answers["quota.get"] = `{"snapshot":{"subscription":"antigravity","plan":"Google AI Ultra","updatedAt":"2099-01-01T00:00:00Z",
+		"windows":[
+			{"label":"每周 · Gemini","used":0.66,"resetsAt":"2099-01-02T00:00:00Z"},
+			{"label":"5 小时 · Gemini","used":0.12,"resetsAt":"2099-01-02T00:00:00Z"},
+			{"label":"每周 · Claude / GPT","used":0.01,"resetsAt":"2099-01-02T00:00:00Z"},
+			{"label":"5 小时 · Claude / GPT","used":0.02,"resetsAt":"2099-01-02T00:00:00Z"}],
+		"extra":{"enabled":true,"balanceMinor":2200,"currency":"credits","decimalPlaces":0}}}`
+	f.newChat(t)
+	f.push(`"harness":"agy"`)
+	f.click(t, "上下文用量")
+	f.see(t, "Google AI Ultra")
+	for _, height := range []float32{980, 660, 480, 860} {
+		f.tt.Resize(1010, height)
+		body, button := f.checkUsagePanel(t, height)
+		if height == 980 {
+			if refresh, ok := f.tt.Find("刷新"); !ok || refresh.Y+refresh.H > body.Y+body.H {
+				t.Errorf("刷新按钮 %v 在滚动区 %v 初始位置显示不全", refresh, body)
+			}
+		}
+		if height == 660 {
+			f.tt.Scroll(body.Center(), 0, 5000)
+			if last, ok := f.tt.Find("首轮后显示"); !ok || last.Y < body.Y || last.Y+last.H > body.Y+body.H {
+				t.Errorf("滚到底时上下文说明 %v 没有完整露在滚动区 %v 内", last, body)
+			}
+			if after, _ := f.tt.Find("压缩上下文"); after != button {
+				t.Errorf("滚动后压缩按钮移动了：%v → %v", button, after)
+			}
+		}
+	}
+}
+
+func (f *chatFixture) checkUsagePanel(t *testing.T, height float32) (body, button ui.Rect) {
+	t.Helper()
+	popups := f.menuItems(ui.RolePopup)
+	if len(popups) != 1 {
+		t.Fatalf("窗口高 %v，找不到用量浮层：%v", height, popups)
+	}
+	panel := popups[0].Bounds
+	if panel.Y < uitest.WindowTitleBar.Bottom || panel.Y+panel.H > height {
+		t.Errorf("窗口高 %v，浮层 %v 侵入标题栏或超出窗口", height, panel)
+	}
+	body, _ = f.tt.Find("用量")
+	button, _ = f.tt.Find("压缩上下文")
+	if body.Empty() || button.Empty() || body.Y < panel.Y || body.Y+body.H > button.Y || button.Y+button.H > panel.Y+panel.H {
+		t.Errorf("窗口高 %v，滚动区 %v 和压缩按钮 %v 没有在浮层 %v 内排开", height, body, button, panel)
+	}
+	return body, button
 }
