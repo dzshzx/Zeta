@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -1041,6 +1042,20 @@ func TestDragSelectScrollsLongUserBubbleAndMarkdownUp(t *testing.T) {
 		tt2.Frame()
 	}
 	rUp, _ := tt2.Find(lastLine)
+	// 每行文字都很短，右侧留白中只有会话列表的滑块。松手后临时滚动区就消失了。
+	img := tt2.Image()
+	hasThumb := func(box ui.Rect) bool {
+		x := int(box.X+box.W) - widget.ScrollbarTrack/2
+		for y := range img.Bounds().Dy() {
+			if img.RGBAAt(x, y) != img.RGBAAt(x-widget.ScrollbarTrack, y) {
+				return true
+			}
+		}
+		return false
+	}
+	if hasThumb(ch2.reading.rows["a1"].Bounds()) || !hasThumb(ch2.list.Bounds()) {
+		t.Error("拖选长回答时应只在会话列表右侧显示滚动条")
+	}
 	tt2.Release(ui.Point{X: rLast.X + 5, Y: 16})
 	if rUp.Y <= yStart {
 		t.Fatalf("长 Markdown 回答向上拖到顶边未自动滚动：yStart=%.1f yUp=%.1f", yStart, rUp.Y)

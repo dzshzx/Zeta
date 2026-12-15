@@ -75,7 +75,11 @@ func (ch *Chat) questionTitle(row int) string {
 
 // QuestionRail 放在列表右边的留白里，不压缩正文。每个问题保留独立的点击范围。
 func (ch *Chat) QuestionRail() {
-	const step = 20
+	const (
+		step = 20
+		// 最窄时右侧留白 48 DIP，外侧留给会话滚动条，导航区内再为自己的滑块让位。
+		side = 48
+	)
 	list := ch.list
 	if list == nil {
 		return
@@ -84,7 +88,7 @@ func (ch *Chat) QuestionRail() {
 	rows := viewstate.Bind(func() []int { ch.revision.Get(); return ch.questions() })
 	ui.Show(func() bool {
 		v := size.Get()
-		return len(rows()) >= 2 && v.Width >= ContentWidth+96 && v.Height >= 144
+		return len(rows()) >= 2 && v.Width >= ContentWidth+2*side && v.Height >= 144
 	}, func() {
 		k := widget.Of()
 		h := func() float32 { return min(float32(len(rows()))*step, size.Get().Height-96) }
@@ -102,13 +106,13 @@ func (ch *Chat) QuestionRail() {
 			title := ch.questionTitle(row)
 			on := func() bool { return active.Get() == place.Index() }
 			b := ui.ButtonBase().Label(func() string { return locales.ChatTurnJump(place.Index() + 1) }).Description(title).KeepFocus().Role(ui.RoleOption).AccessSelected(on).
-				Style(s.Width(s.Fill), s.Height(step), s.Align(s.Center), s.Justify(s.End), s.Padding(0, 6)).OnClick(func() { ch.ScrollToRow(row) })
+				Style(s.Width(s.Fill), s.Height(step), s.Align(s.Center), s.Justify(s.End), s.Padding(0, widget.ScrollbarGutter, 0, 4)).OnClick(func() { ch.ScrollToRow(row) })
 			hover := ui.NewSignal(false)
 			b.OnHover(hover.Set).Children(func() {
 				ui.Box().Style(s.Height(2), s.Radius(1), s.Dynamic(func() s.Attr {
 					switch {
 					case hover.Get() || b.Focused():
-						return s.Of(s.Width(25), s.Background(k.Text))
+						return s.Of(s.Width(24), s.Background(k.Text))
 					case on():
 						return s.Of(s.Width(21), s.Background(k.Text))
 					}
@@ -122,7 +126,7 @@ func (ch *Chat) QuestionRail() {
 				})
 			})
 		}).RowHeight(step)
-		rail.Style(s.Position(s.Absolute), s.Right(12), s.Top(func() s.Length { return s.Px((size.Get().Height - h()) / 2) }), s.Width(36), s.Height(func() s.Length { return s.Px(h()) })).Role(ui.RoleListBox).Label(locales.ChatQuestions())
+		rail.Style(s.Position(s.Absolute), s.Right(widget.ScrollbarTrack), s.Top(func() s.Length { return s.Px((size.Get().Height - h()) / 2) }), s.Width(side-widget.ScrollbarTrack), s.Height(func() s.Length { return s.Px(h()) })).Role(ui.RoleListBox).Label(locales.ChatQuestions())
 		ui.Watch(active.Get, func(i, _ int) {
 			if i >= 0 {
 				rail.Reveal(i, 0, step)
