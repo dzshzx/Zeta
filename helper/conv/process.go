@@ -20,12 +20,13 @@ var errClosed = locales.Err("errConvClosed")
 
 // process 是对话背后接着的那个 Claude Code 进程：托管连接，和这条连接上发出、还在等应答的控制请求。
 type process struct {
-	link         Link
-	events       <-chan host.Event
-	prefix       string
-	seq          int
-	waiting      map[string]func(controlResponse)
-	pluginErrors map[pluginError]bool
+	subagentControl bool
+	link            Link
+	events          <-chan host.Event
+	prefix          string
+	seq             int
+	waiting         map[string]func(controlResponse)
+	pluginErrors    map[pluginError]bool
 	// SessionStart hook 给的、还没轮到显示的附加上下文；hookHeld：里面有压缩时给的，等压缩标记；
 	// hookDue：一轮开头已经到了，等历史载完。见 hookcontext.go
 	hookContext []string
@@ -290,6 +291,9 @@ type initializeResponse struct {
 func (c *Conversation) initialized(r controlResponse) {
 	var body initializeResponse
 	if json.Unmarshal(r.Response, &body) == nil {
+		if c.proc != nil {
+			c.proc.subagentControl = slices.Contains(body.Capabilities, sessionproto.SubagentControlCapability)
+		}
 		if body.Models != nil {
 			c.models = raw(body.Models)
 		}

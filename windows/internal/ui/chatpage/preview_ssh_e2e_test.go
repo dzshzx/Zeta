@@ -40,11 +40,7 @@ func TestHTMLPreviewThroughCore(t *testing.T) {
 	a.openFileLink(a.pane, page)
 	var wp *webPreview
 	f.until(t, "在 SSH 主机上打开 HTML", func() bool {
-		stack := a.pane.pages.stack
-		if len(stack) == 0 {
-			return false
-		}
-		wp = stack[len(stack)-1].web
+		wp = a.pane.ws.current().top().web
 		return wp != nil && !wp.loading
 	})
 	if wp.sess == nil || wp.source != doc {

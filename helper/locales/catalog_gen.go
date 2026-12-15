@@ -8890,6 +8890,22 @@ func (msgs Messages) ErrAgentTreeUnsupported() string {
 	return Catalog.Format(msgs.locale, "errAgentTreeUnsupported", nil)
 }
 
+// ErrSubagentControlUnavailable says "该子代理当前不支持此操作"
+// in the language the app shows.
+//
+// 出错应答：桥接或该子代理当前不支持接收消息、停止等操作。
+func ErrSubagentControlUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).ErrSubagentControlUnavailable() })
+}
+
+// ErrSubagentControlUnavailable says "该子代理当前不支持此操作"
+// in the language of msgs.
+//
+// 出错应答：桥接或该子代理当前不支持接收消息、停止等操作。
+func (msgs Messages) ErrSubagentControlUnavailable() string {
+	return Catalog.Format(msgs.locale, "errSubagentControlUnavailable", nil)
+}
+
 // ErrSubagentNotInTree says "成员不在当前对话的协同工作板名册或执行树中"
 // in the language the app shows.
 //

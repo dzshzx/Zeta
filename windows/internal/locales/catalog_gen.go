@@ -20662,3 +20662,1703 @@ func PreviewPDFHint() string {
 func (msgs Messages) PreviewPDFHint() string {
 	return Catalog.Format(msgs.locale, "previewPDFHint", nil)
 }
+
+// WsShow says "打开工作区"
+// in the language the app shows.
+//
+// 聊天右侧工作区，打开工作区。
+func WsShow() string {
+	return i18n.Say(func(l string) string { return In(l).WsShow() })
+}
+
+// WsShow says "打开工作区"
+// in the language of msgs.
+//
+// 聊天右侧工作区，打开工作区。
+func (msgs Messages) WsShow() string {
+	return Catalog.Format(msgs.locale, "wsShow", nil)
+}
+
+// WsHide says "收起工作区"
+// in the language the app shows.
+//
+// 聊天右侧工作区，收起工作区。
+func WsHide() string {
+	return i18n.Say(func(l string) string { return In(l).WsHide() })
+}
+
+// WsHide says "收起工作区"
+// in the language of msgs.
+//
+// 聊天右侧工作区，收起工作区。
+func (msgs Messages) WsHide() string {
+	return Catalog.Format(msgs.locale, "wsHide", nil)
+}
+
+// WsSummary says "摘要"
+// in the language the app shows.
+//
+// 聊天右侧工作区，摘要。
+func WsSummary() string {
+	return i18n.Say(func(l string) string { return In(l).WsSummary() })
+}
+
+// WsSummary says "摘要"
+// in the language of msgs.
+//
+// 聊天右侧工作区，摘要。
+func (msgs Messages) WsSummary() string {
+	return Catalog.Format(msgs.locale, "wsSummary", nil)
+}
+
+// WsSummaryPin says "固定摘要"
+// in the language the app shows.
+//
+// 聊天右侧工作区，固定摘要。
+func WsSummaryPin() string {
+	return i18n.Say(func(l string) string { return In(l).WsSummaryPin() })
+}
+
+// WsSummaryPin says "固定摘要"
+// in the language of msgs.
+//
+// 聊天右侧工作区，固定摘要。
+func (msgs Messages) WsSummaryPin() string {
+	return Catalog.Format(msgs.locale, "wsSummaryPin", nil)
+}
+
+// WsSummaryUnpin says "取消固定摘要"
+// in the language the app shows.
+//
+// 聊天右侧工作区，取消固定摘要。
+func WsSummaryUnpin() string {
+	return i18n.Say(func(l string) string { return In(l).WsSummaryUnpin() })
+}
+
+// WsSummaryUnpin says "取消固定摘要"
+// in the language of msgs.
+//
+// 聊天右侧工作区，取消固定摘要。
+func (msgs Messages) WsSummaryUnpin() string {
+	return Catalog.Format(msgs.locale, "wsSummaryUnpin", nil)
+}
+
+// WsResetWidth says "重置宽度"
+// in the language the app shows.
+//
+// 聊天右侧工作区，重置宽度。
+func WsResetWidth() string {
+	return i18n.Say(func(l string) string { return In(l).WsResetWidth() })
+}
+
+// WsResetWidth says "重置宽度"
+// in the language of msgs.
+//
+// 聊天右侧工作区，重置宽度。
+func (msgs Messages) WsResetWidth() string {
+	return Catalog.Format(msgs.locale, "wsResetWidth", nil)
+}
+
+// WsBackground says "后台任务"
+// in the language the app shows.
+//
+// 聊天右侧工作区，后台任务。
+func WsBackground() string {
+	return i18n.Say(func(l string) string { return In(l).WsBackground() })
+}
+
+// WsBackground says "后台任务"
+// in the language of msgs.
+//
+// 聊天右侧工作区，后台任务。
+func (msgs Messages) WsBackground() string {
+	return Catalog.Format(msgs.locale, "wsBackground", nil)
+}
+
+// WsOffline says "连接设备后可查看工作区"
+// in the language the app shows.
+//
+// 聊天右侧工作区，连接设备后可查看工作区。
+func WsOffline() string {
+	return i18n.Say(func(l string) string { return In(l).WsOffline() })
+}
+
+// WsOffline says "连接设备后可查看工作区"
+// in the language of msgs.
+//
+// 聊天右侧工作区，连接设备后可查看工作区。
+func (msgs Messages) WsOffline() string {
+	return Catalog.Format(msgs.locale, "wsOffline", nil)
+}
+
+// WsMissing says "此标签页无法恢复"
+// in the language the app shows.
+//
+// 聊天右侧工作区，此标签页无法恢复。
+func WsMissing() string {
+	return i18n.Say(func(l string) string { return In(l).WsMissing() })
+}
+
+// WsMissing says "此标签页无法恢复"
+// in the language of msgs.
+//
+// 聊天右侧工作区，此标签页无法恢复。
+func (msgs Messages) WsMissing() string {
+	return Catalog.Format(msgs.locale, "wsMissing", nil)
+}
+
+// WsSaveError says "无法保存工作区布局"
+// in the language the app shows.
+//
+// 聊天右侧工作区，无法保存工作区布局。
+func WsSaveError() string {
+	return i18n.Say(func(l string) string { return In(l).WsSaveError() })
+}
+
+// WsSaveError says "无法保存工作区布局"
+// in the language of msgs.
+//
+// 聊天右侧工作区，无法保存工作区布局。
+func (msgs Messages) WsSaveError() string {
+	return Catalog.Format(msgs.locale, "wsSaveError", nil)
+}
+
+// WsTabNew says "新建标签页"
+// in the language the app shows.
+//
+// 聊天右侧工作区，新建标签页。
+func WsTabNew() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabNew() })
+}
+
+// WsTabNew says "新建标签页"
+// in the language of msgs.
+//
+// 聊天右侧工作区，新建标签页。
+func (msgs Messages) WsTabNew() string {
+	return Catalog.Format(msgs.locale, "wsTabNew", nil)
+}
+
+// WsTabRestore says "重新打开关闭的标签页"
+// in the language the app shows.
+//
+// 聊天右侧工作区，重新打开关闭的标签页。
+func WsTabRestore() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabRestore() })
+}
+
+// WsTabRestore says "重新打开关闭的标签页"
+// in the language of msgs.
+//
+// 聊天右侧工作区，重新打开关闭的标签页。
+func (msgs Messages) WsTabRestore() string {
+	return Catalog.Format(msgs.locale, "wsTabRestore", nil)
+}
+
+// WsTabMoveLeft says "向左移动标签页"
+// in the language the app shows.
+//
+// 聊天右侧工作区，向左移动标签页。
+func WsTabMoveLeft() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabMoveLeft() })
+}
+
+// WsTabMoveLeft says "向左移动标签页"
+// in the language of msgs.
+//
+// 聊天右侧工作区，向左移动标签页。
+func (msgs Messages) WsTabMoveLeft() string {
+	return Catalog.Format(msgs.locale, "wsTabMoveLeft", nil)
+}
+
+// WsTabMoveRight says "向右移动标签页"
+// in the language the app shows.
+//
+// 聊天右侧工作区，向右移动标签页。
+func WsTabMoveRight() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabMoveRight() })
+}
+
+// WsTabMoveRight says "向右移动标签页"
+// in the language of msgs.
+//
+// 聊天右侧工作区，向右移动标签页。
+func (msgs Messages) WsTabMoveRight() string {
+	return Catalog.Format(msgs.locale, "wsTabMoveRight", nil)
+}
+
+// WsTabClose says "关闭标签页"
+// in the language the app shows.
+//
+// 聊天右侧工作区，关闭标签页。
+func WsTabClose() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabClose() })
+}
+
+// WsTabClose says "关闭标签页"
+// in the language of msgs.
+//
+// 聊天右侧工作区，关闭标签页。
+func (msgs Messages) WsTabClose() string {
+	return Catalog.Format(msgs.locale, "wsTabClose", nil)
+}
+
+// WsTabCloseNamed says "关闭「{title}」"
+// in the language the app shows.
+//
+// 聊天右侧工作区，关闭「{title}」。
+func WsTabCloseNamed(title string) string {
+	return i18n.Say(func(l string) string { return In(l).WsTabCloseNamed(title) })
+}
+
+// WsTabCloseNamed says "关闭「{title}」"
+// in the language of msgs.
+//
+// 聊天右侧工作区，关闭「{title}」。
+func (msgs Messages) WsTabCloseNamed(title string) string {
+	return Catalog.Format(msgs.locale, "wsTabCloseNamed", map[string]any{"title": title})
+}
+
+// WsTabCloseOthers says "关闭其他标签页"
+// in the language the app shows.
+//
+// 聊天右侧工作区，关闭其他标签页。
+func WsTabCloseOthers() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabCloseOthers() })
+}
+
+// WsTabCloseOthers says "关闭其他标签页"
+// in the language of msgs.
+//
+// 聊天右侧工作区，关闭其他标签页。
+func (msgs Messages) WsTabCloseOthers() string {
+	return Catalog.Format(msgs.locale, "wsTabCloseOthers", nil)
+}
+
+// WsTabCloseRight says "关闭右侧标签页"
+// in the language the app shows.
+//
+// 聊天右侧工作区，关闭右侧标签页。
+func WsTabCloseRight() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabCloseRight() })
+}
+
+// WsTabCloseRight says "关闭右侧标签页"
+// in the language of msgs.
+//
+// 聊天右侧工作区，关闭右侧标签页。
+func (msgs Messages) WsTabCloseRight() string {
+	return Catalog.Format(msgs.locale, "wsTabCloseRight", nil)
+}
+
+// WsTabPreview says "预览 · {title}"
+// in the language the app shows.
+//
+// 聊天右侧工作区，预览 · {title}。
+func WsTabPreview(title string) string {
+	return i18n.Say(func(l string) string { return In(l).WsTabPreview(title) })
+}
+
+// WsTabPreview says "预览 · {title}"
+// in the language of msgs.
+//
+// 聊天右侧工作区，预览 · {title}。
+func (msgs Messages) WsTabPreview(title string) string {
+	return Catalog.Format(msgs.locale, "wsTabPreview", map[string]any{"title": title})
+}
+
+// WsTabExpand says "展开工作区"
+// in the language the app shows.
+//
+// 聊天右侧工作区，展开工作区。
+func WsTabExpand() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabExpand() })
+}
+
+// WsTabExpand says "展开工作区"
+// in the language of msgs.
+//
+// 聊天右侧工作区，展开工作区。
+func (msgs Messages) WsTabExpand() string {
+	return Catalog.Format(msgs.locale, "wsTabExpand", nil)
+}
+
+// WsTabCollapse says "恢复分栏"
+// in the language the app shows.
+//
+// 聊天右侧工作区，恢复分栏。
+func WsTabCollapse() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabCollapse() })
+}
+
+// WsTabCollapse says "恢复分栏"
+// in the language of msgs.
+//
+// 聊天右侧工作区，恢复分栏。
+func (msgs Messages) WsTabCollapse() string {
+	return Catalog.Format(msgs.locale, "wsTabCollapse", nil)
+}
+
+// WsTabHide says "隐藏工作区"
+// in the language the app shows.
+//
+// 聊天右侧工作区，隐藏工作区。
+func WsTabHide() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabHide() })
+}
+
+// WsTabHide says "隐藏工作区"
+// in the language of msgs.
+//
+// 聊天右侧工作区，隐藏工作区。
+func (msgs Messages) WsTabHide() string {
+	return Catalog.Format(msgs.locale, "wsTabHide", nil)
+}
+
+// WsTabList says "切换标签页"
+// in the language the app shows.
+//
+// 聊天右侧工作区，切换标签页。
+func WsTabList() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabList() })
+}
+
+// WsTabList says "切换标签页"
+// in the language of msgs.
+//
+// 聊天右侧工作区，切换标签页。
+func (msgs Messages) WsTabList() string {
+	return Catalog.Format(msgs.locale, "wsTabList", nil)
+}
+
+// WsTabFiles says "文件"
+// in the language the app shows.
+//
+// 聊天右侧工作区，文件。
+func WsTabFiles() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabFiles() })
+}
+
+// WsTabFiles says "文件"
+// in the language of msgs.
+//
+// 聊天右侧工作区，文件。
+func (msgs Messages) WsTabFiles() string {
+	return Catalog.Format(msgs.locale, "wsTabFiles", nil)
+}
+
+// WsTabReview says "变更"
+// in the language the app shows.
+//
+// 聊天右侧工作区，变更。
+func WsTabReview() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabReview() })
+}
+
+// WsTabReview says "变更"
+// in the language of msgs.
+//
+// 聊天右侧工作区，变更。
+func (msgs Messages) WsTabReview() string {
+	return Catalog.Format(msgs.locale, "wsTabReview", nil)
+}
+
+// WsTabPlan says "计划"
+// in the language the app shows.
+//
+// 聊天右侧工作区，计划。
+func WsTabPlan() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabPlan() })
+}
+
+// WsTabPlan says "计划"
+// in the language of msgs.
+//
+// 聊天右侧工作区，计划。
+func (msgs Messages) WsTabPlan() string {
+	return Catalog.Format(msgs.locale, "wsTabPlan", nil)
+}
+
+// WsTabAgents says "子代理"
+// in the language the app shows.
+//
+// 聊天右侧工作区，子代理。
+func WsTabAgents() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabAgents() })
+}
+
+// WsTabAgents says "子代理"
+// in the language of msgs.
+//
+// 聊天右侧工作区，子代理。
+func (msgs Messages) WsTabAgents() string {
+	return Catalog.Format(msgs.locale, "wsTabAgents", nil)
+}
+
+// WsFileTree says "文件树"
+// in the language the app shows.
+//
+// 聊天右侧工作区，文件树。
+func WsFileTree() string {
+	return i18n.Say(func(l string) string { return In(l).WsFileTree() })
+}
+
+// WsFileTree says "文件树"
+// in the language of msgs.
+//
+// 聊天右侧工作区，文件树。
+func (msgs Messages) WsFileTree() string {
+	return Catalog.Format(msgs.locale, "wsFileTree", nil)
+}
+
+// WsFileEmpty says "空文件夹"
+// in the language the app shows.
+//
+// 聊天右侧工作区，空文件夹。
+func WsFileEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).WsFileEmpty() })
+}
+
+// WsFileEmpty says "空文件夹"
+// in the language of msgs.
+//
+// 聊天右侧工作区，空文件夹。
+func (msgs Messages) WsFileEmpty() string {
+	return Catalog.Format(msgs.locale, "wsFileEmpty", nil)
+}
+
+// WsFileNoRoot says "当前对话没有工作目录"
+// in the language the app shows.
+//
+// 聊天右侧工作区，当前对话没有工作目录。
+func WsFileNoRoot() string {
+	return i18n.Say(func(l string) string { return In(l).WsFileNoRoot() })
+}
+
+// WsFileNoRoot says "当前对话没有工作目录"
+// in the language of msgs.
+//
+// 聊天右侧工作区，当前对话没有工作目录。
+func (msgs Messages) WsFileNoRoot() string {
+	return Catalog.Format(msgs.locale, "wsFileNoRoot", nil)
+}
+
+// WsFileMore says "当前目录共 {count} 项，仅显示前 2000 项"
+// in the language the app shows.
+//
+// 聊天右侧工作区，当前目录共 {count} 项，仅显示前 2000
+// 项。
+func WsFileMore(count int) string {
+	return i18n.Say(func(l string) string { return In(l).WsFileMore(count) })
+}
+
+// WsFileMore says "当前目录共 {count} 项，仅显示前 2000 项"
+// in the language of msgs.
+//
+// 聊天右侧工作区，当前目录共 {count} 项，仅显示前 2000
+// 项。
+func (msgs Messages) WsFileMore(count int) string {
+	return Catalog.Format(msgs.locale, "wsFileMore", map[string]any{"count": count})
+}
+
+// WsFileCollapse says "折叠所有文件夹"
+// in the language the app shows.
+//
+// 聊天右侧工作区，折叠所有文件夹。
+func WsFileCollapse() string {
+	return i18n.Say(func(l string) string { return In(l).WsFileCollapse() })
+}
+
+// WsFileCollapse says "折叠所有文件夹"
+// in the language of msgs.
+//
+// 聊天右侧工作区，折叠所有文件夹。
+func (msgs Messages) WsFileCollapse() string {
+	return Catalog.Format(msgs.locale, "wsFileCollapse", nil)
+}
+
+// WsFileReveal says "在文件树中定位"
+// in the language the app shows.
+//
+// 聊天右侧工作区，在文件树中定位。
+func WsFileReveal() string {
+	return i18n.Say(func(l string) string { return In(l).WsFileReveal() })
+}
+
+// WsFileReveal says "在文件树中定位"
+// in the language of msgs.
+//
+// 聊天右侧工作区，在文件树中定位。
+func (msgs Messages) WsFileReveal() string {
+	return Catalog.Format(msgs.locale, "wsFileReveal", nil)
+}
+
+// WsFileLine says "第 {line} 行"
+// in the language the app shows.
+//
+// 聊天右侧工作区，第 {line} 行。
+func WsFileLine(line int) string {
+	return i18n.Say(func(l string) string { return In(l).WsFileLine(line) })
+}
+
+// WsFileLine says "第 {line} 行"
+// in the language of msgs.
+//
+// 聊天右侧工作区，第 {line} 行。
+func (msgs Messages) WsFileLine(line int) string {
+	return Catalog.Format(msgs.locale, "wsFileLine", map[string]any{"line": line})
+}
+
+// WsFileLineMissing says "预览范围内没有第 {line} 行"
+// in the language the app shows.
+//
+// 聊天右侧工作区，预览范围内没有第 {line} 行。
+func WsFileLineMissing(line int) string {
+	return i18n.Say(func(l string) string { return In(l).WsFileLineMissing(line) })
+}
+
+// WsFileLineMissing says "预览范围内没有第 {line} 行"
+// in the language of msgs.
+//
+// 聊天右侧工作区，预览范围内没有第 {line} 行。
+func (msgs Messages) WsFileLineMissing(line int) string {
+	return Catalog.Format(msgs.locale, "wsFileLineMissing", map[string]any{"line": line})
+}
+
+// WsFilePreview says "预览文件"
+// in the language the app shows.
+//
+// 聊天右侧工作区，预览文件。
+func WsFilePreview() string {
+	return i18n.Say(func(l string) string { return In(l).WsFilePreview() })
+}
+
+// WsFilePreview says "预览文件"
+// in the language of msgs.
+//
+// 聊天右侧工作区，预览文件。
+func (msgs Messages) WsFilePreview() string {
+	return Catalog.Format(msgs.locale, "wsFilePreview", nil)
+}
+
+// WsFileTab says "在新标签页中打开"
+// in the language the app shows.
+//
+// 聊天右侧工作区，在新标签页中打开。
+func WsFileTab() string {
+	return i18n.Say(func(l string) string { return In(l).WsFileTab() })
+}
+
+// WsFileTab says "在新标签页中打开"
+// in the language of msgs.
+//
+// 聊天右侧工作区，在新标签页中打开。
+func (msgs Messages) WsFileTab() string {
+	return Catalog.Format(msgs.locale, "wsFileTab", nil)
+}
+
+// WsFileKeep says "保留此标签页"
+// in the language the app shows.
+//
+// 聊天右侧工作区，保留此标签页。
+func WsFileKeep() string {
+	return i18n.Say(func(l string) string { return In(l).WsFileKeep() })
+}
+
+// WsFileKeep says "保留此标签页"
+// in the language of msgs.
+//
+// 聊天右侧工作区，保留此标签页。
+func (msgs Messages) WsFileKeep() string {
+	return Catalog.Format(msgs.locale, "wsFileKeep", nil)
+}
+
+// WsFileOutside says "文件不在当前工作目录内"
+// in the language the app shows.
+//
+// 聊天右侧工作区，文件不在当前工作目录内。
+func WsFileOutside() string {
+	return i18n.Say(func(l string) string { return In(l).WsFileOutside() })
+}
+
+// WsFileOutside says "文件不在当前工作目录内"
+// in the language of msgs.
+//
+// 聊天右侧工作区，文件不在当前工作目录内。
+func (msgs Messages) WsFileOutside() string {
+	return Catalog.Format(msgs.locale, "wsFileOutside", nil)
+}
+
+// WsReviewLastTurn says "最近一轮"
+// in the language the app shows.
+//
+// 聊天右侧工作区，最近一轮。
+func WsReviewLastTurn() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewLastTurn() })
+}
+
+// WsReviewLastTurn says "最近一轮"
+// in the language of msgs.
+//
+// 聊天右侧工作区，最近一轮。
+func (msgs Messages) WsReviewLastTurn() string {
+	return Catalog.Format(msgs.locale, "wsReviewLastTurn", nil)
+}
+
+// WsReviewWorking says "未提交"
+// in the language the app shows.
+//
+// 聊天右侧工作区，未提交。
+func WsReviewWorking() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewWorking() })
+}
+
+// WsReviewWorking says "未提交"
+// in the language of msgs.
+//
+// 聊天右侧工作区，未提交。
+func (msgs Messages) WsReviewWorking() string {
+	return Catalog.Format(msgs.locale, "wsReviewWorking", nil)
+}
+
+// WsReviewStaged says "已暂存"
+// in the language the app shows.
+//
+// 聊天右侧工作区，已暂存。
+func WsReviewStaged() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewStaged() })
+}
+
+// WsReviewStaged says "已暂存"
+// in the language of msgs.
+//
+// 聊天右侧工作区，已暂存。
+func (msgs Messages) WsReviewStaged() string {
+	return Catalog.Format(msgs.locale, "wsReviewStaged", nil)
+}
+
+// WsReviewUnstaged says "未暂存"
+// in the language the app shows.
+//
+// 聊天右侧工作区，未暂存。
+func WsReviewUnstaged() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewUnstaged() })
+}
+
+// WsReviewUnstaged says "未暂存"
+// in the language of msgs.
+//
+// 聊天右侧工作区，未暂存。
+func (msgs Messages) WsReviewUnstaged() string {
+	return Catalog.Format(msgs.locale, "wsReviewUnstaged", nil)
+}
+
+// WsReviewBranch says "分支比较"
+// in the language the app shows.
+//
+// 聊天右侧工作区，分支比较。
+func WsReviewBranch() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewBranch() })
+}
+
+// WsReviewBranch says "分支比较"
+// in the language of msgs.
+//
+// 聊天右侧工作区，分支比较。
+func (msgs Messages) WsReviewBranch() string {
+	return Catalog.Format(msgs.locale, "wsReviewBranch", nil)
+}
+
+// WsReviewCommit says "指定提交"
+// in the language the app shows.
+//
+// 聊天右侧工作区，指定提交。
+func WsReviewCommit() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewCommit() })
+}
+
+// WsReviewCommit says "指定提交"
+// in the language of msgs.
+//
+// 聊天右侧工作区，指定提交。
+func (msgs Messages) WsReviewCommit() string {
+	return Catalog.Format(msgs.locale, "wsReviewCommit", nil)
+}
+
+// WsReviewScope says "选择变更范围"
+// in the language the app shows.
+//
+// 聊天右侧工作区，选择变更范围。
+func WsReviewScope() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewScope() })
+}
+
+// WsReviewScope says "选择变更范围"
+// in the language of msgs.
+//
+// 聊天右侧工作区，选择变更范围。
+func (msgs Messages) WsReviewScope() string {
+	return Catalog.Format(msgs.locale, "wsReviewScope", nil)
+}
+
+// WsReviewCompare says "选择基准分支"
+// in the language the app shows.
+//
+// 聊天右侧工作区，选择基准分支。
+func WsReviewCompare() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewCompare() })
+}
+
+// WsReviewCompare says "选择基准分支"
+// in the language of msgs.
+//
+// 聊天右侧工作区，选择基准分支。
+func (msgs Messages) WsReviewCompare() string {
+	return Catalog.Format(msgs.locale, "wsReviewCompare", nil)
+}
+
+// WsReviewSelectCommit says "选择提交"
+// in the language the app shows.
+//
+// 聊天右侧工作区，选择提交。
+func WsReviewSelectCommit() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewSelectCommit() })
+}
+
+// WsReviewSelectCommit says "选择提交"
+// in the language of msgs.
+//
+// 聊天右侧工作区，选择提交。
+func (msgs Messages) WsReviewSelectCommit() string {
+	return Catalog.Format(msgs.locale, "wsReviewSelectCommit", nil)
+}
+
+// WsReviewShowFiles says "显示改动文件"
+// in the language the app shows.
+//
+// 聊天右侧工作区，显示改动文件。
+func WsReviewShowFiles() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewShowFiles() })
+}
+
+// WsReviewShowFiles says "显示改动文件"
+// in the language of msgs.
+//
+// 聊天右侧工作区，显示改动文件。
+func (msgs Messages) WsReviewShowFiles() string {
+	return Catalog.Format(msgs.locale, "wsReviewShowFiles", nil)
+}
+
+// WsReviewHideFiles says "隐藏改动文件"
+// in the language the app shows.
+//
+// 聊天右侧工作区，隐藏改动文件。
+func WsReviewHideFiles() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewHideFiles() })
+}
+
+// WsReviewHideFiles says "隐藏改动文件"
+// in the language of msgs.
+//
+// 聊天右侧工作区，隐藏改动文件。
+func (msgs Messages) WsReviewHideFiles() string {
+	return Catalog.Format(msgs.locale, "wsReviewHideFiles", nil)
+}
+
+// WsReviewOpen says "打开源文件"
+// in the language the app shows.
+//
+// 聊天右侧工作区，打开源文件。
+func WsReviewOpen() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewOpen() })
+}
+
+// WsReviewOpen says "打开源文件"
+// in the language of msgs.
+//
+// 聊天右侧工作区，打开源文件。
+func (msgs Messages) WsReviewOpen() string {
+	return Catalog.Format(msgs.locale, "wsReviewOpen", nil)
+}
+
+// WsReviewEmpty says "没有匹配的改动"
+// in the language the app shows.
+//
+// 聊天右侧工作区，没有匹配的改动。
+func WsReviewEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewEmpty() })
+}
+
+// WsReviewEmpty says "没有匹配的改动"
+// in the language of msgs.
+//
+// 聊天右侧工作区，没有匹配的改动。
+func (msgs Messages) WsReviewEmpty() string {
+	return Catalog.Format(msgs.locale, "wsReviewEmpty", nil)
+}
+
+// WsReviewMissing says "无法读取这次工具调用的改动"
+// in the language the app shows.
+//
+// 聊天右侧工作区，无法读取这次工具调用的改动。
+func WsReviewMissing() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewMissing() })
+}
+
+// WsReviewMissing says "无法读取这次工具调用的改动"
+// in the language of msgs.
+//
+// 聊天右侧工作区，无法读取这次工具调用的改动。
+func (msgs Messages) WsReviewMissing() string {
+	return Catalog.Format(msgs.locale, "wsReviewMissing", nil)
+}
+
+// WsReviewBinary says "二进制文件无法对比"
+// in the language the app shows.
+//
+// 聊天右侧工作区，二进制文件无法对比。
+func WsReviewBinary() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewBinary() })
+}
+
+// WsReviewBinary says "二进制文件无法对比"
+// in the language of msgs.
+//
+// 聊天右侧工作区，二进制文件无法对比。
+func (msgs Messages) WsReviewBinary() string {
+	return Catalog.Format(msgs.locale, "wsReviewBinary", nil)
+}
+
+// WsReviewNoPatch says "没有文本差异"
+// in the language the app shows.
+//
+// 聊天右侧工作区，没有文本差异。
+func WsReviewNoPatch() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewNoPatch() })
+}
+
+// WsReviewNoPatch says "没有文本差异"
+// in the language of msgs.
+//
+// 聊天右侧工作区，没有文本差异。
+func (msgs Messages) WsReviewNoPatch() string {
+	return Catalog.Format(msgs.locale, "wsReviewNoPatch", nil)
+}
+
+// WsReviewNoDirectory says "此对话没有可用的工作目录"
+// in the language the app shows.
+//
+// 聊天右侧工作区，此对话没有可用的工作目录。
+func WsReviewNoDirectory() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewNoDirectory() })
+}
+
+// WsReviewNoDirectory says "此对话没有可用的工作目录"
+// in the language of msgs.
+//
+// 聊天右侧工作区，此对话没有可用的工作目录。
+func (msgs Messages) WsReviewNoDirectory() string {
+	return Catalog.Format(msgs.locale, "wsReviewNoDirectory", nil)
+}
+
+// WsReviewOptions says "对比选项"
+// in the language the app shows.
+//
+// 聊天右侧工作区，对比选项。
+func WsReviewOptions() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewOptions() })
+}
+
+// WsReviewOptions says "对比选项"
+// in the language of msgs.
+//
+// 聊天右侧工作区，对比选项。
+func (msgs Messages) WsReviewOptions() string {
+	return Catalog.Format(msgs.locale, "wsReviewOptions", nil)
+}
+
+// WsReviewUnified says "统一对比"
+// in the language the app shows.
+//
+// 聊天右侧工作区，统一对比。
+func WsReviewUnified() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewUnified() })
+}
+
+// WsReviewUnified says "统一对比"
+// in the language of msgs.
+//
+// 聊天右侧工作区，统一对比。
+func (msgs Messages) WsReviewUnified() string {
+	return Catalog.Format(msgs.locale, "wsReviewUnified", nil)
+}
+
+// WsReviewSplit says "并排对比"
+// in the language the app shows.
+//
+// 聊天右侧工作区，并排对比。
+func WsReviewSplit() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewSplit() })
+}
+
+// WsReviewSplit says "并排对比"
+// in the language of msgs.
+//
+// 聊天右侧工作区，并排对比。
+func (msgs Messages) WsReviewSplit() string {
+	return Catalog.Format(msgs.locale, "wsReviewSplit", nil)
+}
+
+// WsReviewContext says "上下文 {count} 行"
+// in the language the app shows.
+//
+// 聊天右侧工作区，上下文 {count} 行。
+func WsReviewContext(count int) string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewContext(count) })
+}
+
+// WsReviewContext says "上下文 {count} 行"
+// in the language of msgs.
+//
+// 聊天右侧工作区，上下文 {count} 行。
+func (msgs Messages) WsReviewContext(count int) string {
+	return Catalog.Format(msgs.locale, "wsReviewContext", map[string]any{"count": count})
+}
+
+// WsReviewAdded says "新增"
+// in the language the app shows.
+//
+// 聊天右侧工作区，新增。
+func WsReviewAdded() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewAdded() })
+}
+
+// WsReviewAdded says "新增"
+// in the language of msgs.
+//
+// 聊天右侧工作区，新增。
+func (msgs Messages) WsReviewAdded() string {
+	return Catalog.Format(msgs.locale, "wsReviewAdded", nil)
+}
+
+// WsReviewDeleted says "已删除"
+// in the language the app shows.
+//
+// 聊天右侧工作区，已删除。
+func WsReviewDeleted() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewDeleted() })
+}
+
+// WsReviewDeleted says "已删除"
+// in the language of msgs.
+//
+// 聊天右侧工作区，已删除。
+func (msgs Messages) WsReviewDeleted() string {
+	return Catalog.Format(msgs.locale, "wsReviewDeleted", nil)
+}
+
+// WsReviewUntracked says "未跟踪"
+// in the language the app shows.
+//
+// 聊天右侧工作区，未跟踪。
+func WsReviewUntracked() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewUntracked() })
+}
+
+// WsReviewUntracked says "未跟踪"
+// in the language of msgs.
+//
+// 聊天右侧工作区，未跟踪。
+func (msgs Messages) WsReviewUntracked() string {
+	return Catalog.Format(msgs.locale, "wsReviewUntracked", nil)
+}
+
+// WsReviewConflict says "存在冲突"
+// in the language the app shows.
+//
+// 聊天右侧工作区，存在冲突。
+func WsReviewConflict() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewConflict() })
+}
+
+// WsReviewConflict says "存在冲突"
+// in the language of msgs.
+//
+// 聊天右侧工作区，存在冲突。
+func (msgs Messages) WsReviewConflict() string {
+	return Catalog.Format(msgs.locale, "wsReviewConflict", nil)
+}
+
+// WsReviewStep says "第 {index} 次修改"
+// in the language the app shows.
+//
+// 聊天右侧工作区，第 {index} 次修改。
+func WsReviewStep(index int) string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewStep(index) })
+}
+
+// WsReviewStep says "第 {index} 次修改"
+// in the language of msgs.
+//
+// 聊天右侧工作区，第 {index} 次修改。
+func (msgs Messages) WsReviewStep(index int) string {
+	return Catalog.Format(msgs.locale, "wsReviewStep", map[string]any{"index": index})
+}
+
+// WsReviewTruncated says "仅显示部分文件，结果过大"
+// in the language the app shows.
+//
+// 聊天右侧工作区，仅显示部分文件，结果过大。
+func WsReviewTruncated() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewTruncated() })
+}
+
+// WsReviewTruncated says "仅显示部分文件，结果过大"
+// in the language of msgs.
+//
+// 聊天右侧工作区，仅显示部分文件，结果过大。
+func (msgs Messages) WsReviewTruncated() string {
+	return Catalog.Format(msgs.locale, "wsReviewTruncated", nil)
+}
+
+// WsReviewPartial says "仅显示部分改动，差异过大"
+// in the language the app shows.
+//
+// 聊天右侧工作区，仅显示部分改动，差异过大。
+func WsReviewPartial() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewPartial() })
+}
+
+// WsReviewPartial says "仅显示部分改动，差异过大"
+// in the language of msgs.
+//
+// 聊天右侧工作区，仅显示部分改动，差异过大。
+func (msgs Messages) WsReviewPartial() string {
+	return Catalog.Format(msgs.locale, "wsReviewPartial", nil)
+}
+
+// WsReviewTurnHint says "按调用顺序列出每次修改，行数按次数累计"
+// in the language the app shows.
+//
+// 聊天右侧工作区，按调用顺序列出每次修改，行数按次数累计。
+func WsReviewTurnHint() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewTurnHint() })
+}
+
+// WsReviewTurnHint says "按调用顺序列出每次修改，行数按次数累计"
+// in the language of msgs.
+//
+// 聊天右侧工作区，按调用顺序列出每次修改，行数按次数累计。
+func (msgs Messages) WsReviewTurnHint() string {
+	return Catalog.Format(msgs.locale, "wsReviewTurnHint", nil)
+}
+
+// WsAgentList says "查看所有子代理"
+// in the language the app shows.
+//
+// 聊天右侧工作区，查看所有子代理。
+func WsAgentList() string {
+	return i18n.Say(func(l string) string { return In(l).WsAgentList() })
+}
+
+// WsAgentList says "查看所有子代理"
+// in the language of msgs.
+//
+// 聊天右侧工作区，查看所有子代理。
+func (msgs Messages) WsAgentList() string {
+	return Catalog.Format(msgs.locale, "wsAgentList", nil)
+}
+
+// WsAgentOpenTab says "在独立标签页中打开"
+// in the language the app shows.
+//
+// 聊天右侧工作区，在独立标签页中打开。
+func WsAgentOpenTab() string {
+	return i18n.Say(func(l string) string { return In(l).WsAgentOpenTab() })
+}
+
+// WsAgentOpenTab says "在独立标签页中打开"
+// in the language of msgs.
+//
+// 聊天右侧工作区，在独立标签页中打开。
+func (msgs Messages) WsAgentOpenTab() string {
+	return Catalog.Format(msgs.locale, "wsAgentOpenTab", nil)
+}
+
+// WsAgentWorking says "{count} 个工作中"
+// in the language the app shows.
+//
+// 聊天右侧工作区，{count} 个工作中。
+func WsAgentWorking(count int) string {
+	return i18n.Say(func(l string) string { return In(l).WsAgentWorking(count) })
+}
+
+// WsAgentWorking says "{count} 个工作中"
+// in the language of msgs.
+//
+// 聊天右侧工作区，{count} 个工作中。
+func (msgs Messages) WsAgentWorking(count int) string {
+	return Catalog.Format(msgs.locale, "wsAgentWorking", map[string]any{"count": count})
+}
+
+// WsAgentDone says "{count} 个已结束"
+// in the language the app shows.
+//
+// 聊天右侧工作区，{count} 个已结束。
+func WsAgentDone(count int) string {
+	return i18n.Say(func(l string) string { return In(l).WsAgentDone(count) })
+}
+
+// WsAgentDone says "{count} 个已结束"
+// in the language of msgs.
+//
+// 聊天右侧工作区，{count} 个已结束。
+func (msgs Messages) WsAgentDone(count int) string {
+	return Catalog.Format(msgs.locale, "wsAgentDone", map[string]any{"count": count})
+}
+
+// WsAgentStopAll says "全部停止"
+// in the language the app shows.
+//
+// 聊天右侧工作区，全部停止。
+func WsAgentStopAll() string {
+	return i18n.Say(func(l string) string { return In(l).WsAgentStopAll() })
+}
+
+// WsAgentStopAll says "全部停止"
+// in the language of msgs.
+//
+// 聊天右侧工作区，全部停止。
+func (msgs Messages) WsAgentStopAll() string {
+	return Catalog.Format(msgs.locale, "wsAgentStopAll", nil)
+}
+
+// WsAgentStopAllTitle says "停止当前对话的子代理？"
+// in the language the app shows.
+//
+// 聊天右侧工作区，停止当前对话的子代理？。
+func WsAgentStopAllTitle() string {
+	return i18n.Say(func(l string) string { return In(l).WsAgentStopAllTitle() })
+}
+
+// WsAgentStopAllTitle says "停止当前对话的子代理？"
+// in the language of msgs.
+//
+// 聊天右侧工作区，停止当前对话的子代理？。
+func (msgs Messages) WsAgentStopAllTitle() string {
+	return Catalog.Format(msgs.locale, "wsAgentStopAllTitle", nil)
+}
+
+// WsAgentStopAllBody says "将停止以下 {count} 个子代理。主对话会继续运行。"
+// in the language the app shows.
+//
+// 聊天右侧工作区，将停止以下 {count}
+// 个子代理。主对话会继续运行。。
+func WsAgentStopAllBody(count int) string {
+	return i18n.Say(func(l string) string { return In(l).WsAgentStopAllBody(count) })
+}
+
+// WsAgentStopAllBody says "将停止以下 {count} 个子代理。主对话会继续运行。"
+// in the language of msgs.
+//
+// 聊天右侧工作区，将停止以下 {count}
+// 个子代理。主对话会继续运行。。
+func (msgs Messages) WsAgentStopAllBody(count int) string {
+	return Catalog.Format(msgs.locale, "wsAgentStopAllBody", map[string]any{"count": count})
+}
+
+// WsAgentEmptyPlan says "暂无计划"
+// in the language the app shows.
+//
+// 聊天右侧工作区，暂无计划。
+func WsAgentEmptyPlan() string {
+	return i18n.Say(func(l string) string { return In(l).WsAgentEmptyPlan() })
+}
+
+// WsAgentEmptyPlan says "暂无计划"
+// in the language of msgs.
+//
+// 聊天右侧工作区，暂无计划。
+func (msgs Messages) WsAgentEmptyPlan() string {
+	return Catalog.Format(msgs.locale, "wsAgentEmptyPlan", nil)
+}
+
+// WsAgentMention says "@ 选择子代理"
+// in the language the app shows.
+//
+// 聊天右侧工作区，@ 选择子代理。
+func WsAgentMention() string {
+	return i18n.Say(func(l string) string { return In(l).WsAgentMention() })
+}
+
+// WsAgentMention says "@ 选择子代理"
+// in the language of msgs.
+//
+// 聊天右侧工作区，@ 选择子代理。
+func (msgs Messages) WsAgentMention() string {
+	return Catalog.Format(msgs.locale, "wsAgentMention", nil)
+}
+
+// WsAgentSendTo says "发给 {name}"
+// in the language the app shows.
+//
+// 聊天右侧工作区，发给 {name}。
+func WsAgentSendTo(name string) string {
+	return i18n.Say(func(l string) string { return In(l).WsAgentSendTo(name) })
+}
+
+// WsAgentSendTo says "发给 {name}"
+// in the language of msgs.
+//
+// 聊天右侧工作区，发给 {name}。
+func (msgs Messages) WsAgentSendTo(name string) string {
+	return Catalog.Format(msgs.locale, "wsAgentSendTo", map[string]any{"name": name})
+}
+
+// WsAgentSend says "发送给子代理"
+// in the language the app shows.
+//
+// 聊天右侧工作区，发送给子代理。
+func WsAgentSend() string {
+	return i18n.Say(func(l string) string { return In(l).WsAgentSend() })
+}
+
+// WsAgentSend says "发送给子代理"
+// in the language of msgs.
+//
+// 聊天右侧工作区，发送给子代理。
+func (msgs Messages) WsAgentSend() string {
+	return Catalog.Format(msgs.locale, "wsAgentSend", nil)
+}
+
+// WsAgentMessage says "给子代理发消息"
+// in the language the app shows.
+//
+// 聊天右侧工作区，给子代理发消息。
+func WsAgentMessage() string {
+	return i18n.Say(func(l string) string { return In(l).WsAgentMessage() })
+}
+
+// WsAgentMessage says "给子代理发消息"
+// in the language of msgs.
+//
+// 聊天右侧工作区，给子代理发消息。
+func (msgs Messages) WsAgentMessage() string {
+	return Catalog.Format(msgs.locale, "wsAgentMessage", nil)
+}
+
+// WsAgentUnavailable says "该子代理当前无法接收消息"
+// in the language the app shows.
+//
+// 聊天右侧工作区，该子代理当前无法接收消息。
+func WsAgentUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).WsAgentUnavailable() })
+}
+
+// WsAgentUnavailable says "该子代理当前无法接收消息"
+// in the language of msgs.
+//
+// 聊天右侧工作区，该子代理当前无法接收消息。
+func (msgs Messages) WsAgentUnavailable() string {
+	return Catalog.Format(msgs.locale, "wsAgentUnavailable", nil)
+}
+
+// WsReviewNoRepo says "工作目录不在 Git 仓库中"
+// in the language the app shows.
+//
+// 聊天右侧工作区，工作目录不在 Git 仓库中。
+func WsReviewNoRepo() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewNoRepo() })
+}
+
+// WsReviewNoRepo says "工作目录不在 Git 仓库中"
+// in the language of msgs.
+//
+// 聊天右侧工作区，工作目录不在 Git 仓库中。
+func (msgs Messages) WsReviewNoRepo() string {
+	return Catalog.Format(msgs.locale, "wsReviewNoRepo", nil)
+}
+
+// WsReviewBadRef says "找不到可比较的分支或提交"
+// in the language the app shows.
+//
+// 聊天右侧工作区，找不到可比较的分支或提交。
+func WsReviewBadRef() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewBadRef() })
+}
+
+// WsReviewBadRef says "找不到可比较的分支或提交"
+// in the language of msgs.
+//
+// 聊天右侧工作区，找不到可比较的分支或提交。
+func (msgs Messages) WsReviewBadRef() string {
+	return Catalog.Format(msgs.locale, "wsReviewBadRef", nil)
+}
+
+// WsReviewMissingGit says "此主机没有可用的 Git"
+// in the language the app shows.
+//
+// 聊天右侧工作区，此主机没有可用的 Git。
+func WsReviewMissingGit() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewMissingGit() })
+}
+
+// WsReviewMissingGit says "此主机没有可用的 Git"
+// in the language of msgs.
+//
+// 聊天右侧工作区，此主机没有可用的 Git。
+func (msgs Messages) WsReviewMissingGit() string {
+	return Catalog.Format(msgs.locale, "wsReviewMissingGit", nil)
+}
+
+// WsReviewError says "无法读取 Git 变更"
+// in the language the app shows.
+//
+// 聊天右侧工作区，无法读取 Git 变更。
+func WsReviewError() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewError() })
+}
+
+// WsReviewError says "无法读取 Git 变更"
+// in the language of msgs.
+//
+// 聊天右侧工作区，无法读取 Git 变更。
+func (msgs Messages) WsReviewError() string {
+	return Catalog.Format(msgs.locale, "wsReviewError", nil)
+}
+
+// WsReviewPrevHunk says "上一处改动"
+// in the language the app shows.
+//
+// 聊天右侧工作区，上一处改动。
+func WsReviewPrevHunk() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewPrevHunk() })
+}
+
+// WsReviewPrevHunk says "上一处改动"
+// in the language of msgs.
+//
+// 聊天右侧工作区，上一处改动。
+func (msgs Messages) WsReviewPrevHunk() string {
+	return Catalog.Format(msgs.locale, "wsReviewPrevHunk", nil)
+}
+
+// WsReviewNextHunk says "下一处改动"
+// in the language the app shows.
+//
+// 聊天右侧工作区，下一处改动。
+func WsReviewNextHunk() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewNextHunk() })
+}
+
+// WsReviewNextHunk says "下一处改动"
+// in the language of msgs.
+//
+// 聊天右侧工作区，下一处改动。
+func (msgs Messages) WsReviewNextHunk() string {
+	return Catalog.Format(msgs.locale, "wsReviewNextHunk", nil)
+}
+
+// WsReviewDefaultRef says "自动选择"
+// in the language the app shows.
+//
+// 聊天右侧工作区，自动选择。
+func WsReviewDefaultRef() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewDefaultRef() })
+}
+
+// WsReviewDefaultRef says "自动选择"
+// in the language of msgs.
+//
+// 聊天右侧工作区，自动选择。
+func (msgs Messages) WsReviewDefaultRef() string {
+	return Catalog.Format(msgs.locale, "wsReviewDefaultRef", nil)
+}
+
+// WsReviewSHA says "提交哈希"
+// in the language the app shows.
+//
+// 聊天右侧工作区，提交哈希。
+func WsReviewSHA() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewSHA() })
+}
+
+// WsReviewSHA says "提交哈希"
+// in the language of msgs.
+//
+// 聊天右侧工作区，提交哈希。
+func (msgs Messages) WsReviewSHA() string {
+	return Catalog.Format(msgs.locale, "wsReviewSHA", nil)
+}
+
+// WsReviewModified says "已修改"
+// in the language the app shows.
+//
+// 聊天右侧工作区，已修改。
+func WsReviewModified() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewModified() })
+}
+
+// WsReviewModified says "已修改"
+// in the language of msgs.
+//
+// 聊天右侧工作区，已修改。
+func (msgs Messages) WsReviewModified() string {
+	return Catalog.Format(msgs.locale, "wsReviewModified", nil)
+}
+
+// WsReviewSourceHint says "打开当前工作目录中的版本"
+// in the language the app shows.
+//
+// 聊天右侧工作区，打开当前工作目录中的版本。
+func WsReviewSourceHint() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewSourceHint() })
+}
+
+// WsReviewSourceHint says "打开当前工作目录中的版本"
+// in the language of msgs.
+//
+// 聊天右侧工作区，打开当前工作目录中的版本。
+func (msgs Messages) WsReviewSourceHint() string {
+	return Catalog.Format(msgs.locale, "wsReviewSourceHint", nil)
+}
+
+// WsReviewOpenLocation says "打开源文件第 {line} 行"
+// in the language the app shows.
+//
+// 聊天右侧工作区，打开源文件第 {line} 行。
+func WsReviewOpenLocation(line int) string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewOpenLocation(line) })
+}
+
+// WsReviewOpenLocation says "打开源文件第 {line} 行"
+// in the language of msgs.
+//
+// 聊天右侧工作区，打开源文件第 {line} 行。
+func (msgs Messages) WsReviewOpenLocation(line int) string {
+	return Catalog.Format(msgs.locale, "wsReviewOpenLocation", map[string]any{"line": line})
+}
+
+// WsReviewSearch says "筛选文件"
+// in the language the app shows.
+//
+// 聊天右侧工作区，筛选文件。
+func WsReviewSearch() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewSearch() })
+}
+
+// WsReviewSearch says "筛选文件"
+// in the language of msgs.
+//
+// 聊天右侧工作区，筛选文件。
+func (msgs Messages) WsReviewSearch() string {
+	return Catalog.Format(msgs.locale, "wsReviewSearch", nil)
+}
+
+// WsReviewCopyPatch says "复制补丁"
+// in the language the app shows.
+//
+// 聊天右侧工作区，复制补丁。
+func WsReviewCopyPatch() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewCopyPatch() })
+}
+
+// WsReviewCopyPatch says "复制补丁"
+// in the language of msgs.
+//
+// 聊天右侧工作区，复制补丁。
+func (msgs Messages) WsReviewCopyPatch() string {
+	return Catalog.Format(msgs.locale, "wsReviewCopyPatch", nil)
+}
+
+// WsTabToggle says "显示或隐藏工作区"
+// in the language the app shows.
+//
+// 聊天右侧工作区，显示或隐藏工作区。
+func WsTabToggle() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabToggle() })
+}
+
+// WsTabToggle says "显示或隐藏工作区"
+// in the language of msgs.
+//
+// 聊天右侧工作区，显示或隐藏工作区。
+func (msgs Messages) WsTabToggle() string {
+	return Catalog.Format(msgs.locale, "wsTabToggle", nil)
+}
+
+// WsTabLayout says "切换分栏和全宽"
+// in the language the app shows.
+//
+// 聊天右侧工作区，切换分栏和全宽。
+func WsTabLayout() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabLayout() })
+}
+
+// WsTabLayout says "切换分栏和全宽"
+// in the language of msgs.
+//
+// 聊天右侧工作区，切换分栏和全宽。
+func (msgs Messages) WsTabLayout() string {
+	return Catalog.Format(msgs.locale, "wsTabLayout", nil)
+}
+
+// WsTabNavigation says "切换工作区导航"
+// in the language the app shows.
+//
+// 聊天右侧工作区，切换工作区导航。
+func WsTabNavigation() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabNavigation() })
+}
+
+// WsTabNavigation says "切换工作区导航"
+// in the language of msgs.
+//
+// 聊天右侧工作区，切换工作区导航。
+func (msgs Messages) WsTabNavigation() string {
+	return Catalog.Format(msgs.locale, "wsTabNavigation", nil)
+}
+
+// WsTabNext says "下一个标签页"
+// in the language the app shows.
+//
+// 聊天右侧工作区，下一个标签页。
+func WsTabNext() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabNext() })
+}
+
+// WsTabNext says "下一个标签页"
+// in the language of msgs.
+//
+// 聊天右侧工作区，下一个标签页。
+func (msgs Messages) WsTabNext() string {
+	return Catalog.Format(msgs.locale, "wsTabNext", nil)
+}
+
+// WsTabPrevious says "上一个标签页"
+// in the language the app shows.
+//
+// 聊天右侧工作区，上一个标签页。
+func WsTabPrevious() string {
+	return i18n.Say(func(l string) string { return In(l).WsTabPrevious() })
+}
+
+// WsTabPrevious says "上一个标签页"
+// in the language of msgs.
+//
+// 聊天右侧工作区，上一个标签页。
+func (msgs Messages) WsTabPrevious() string {
+	return Catalog.Format(msgs.locale, "wsTabPrevious", nil)
+}
+
+// WsReviewAllFiles says "全部文件"
+// in the language the app shows.
+//
+// 聊天右侧工作区，全部文件。
+func WsReviewAllFiles() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewAllFiles() })
+}
+
+// WsReviewAllFiles says "全部文件"
+// in the language of msgs.
+//
+// 聊天右侧工作区，全部文件。
+func (msgs Messages) WsReviewAllFiles() string {
+	return Catalog.Format(msgs.locale, "wsReviewAllFiles", nil)
+}
+
+// WsReviewChangedCount says "已更改 · {count}"
+// in the language the app shows.
+//
+// 聊天右侧工作区，已更改 · {count}。
+func WsReviewChangedCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewChangedCount(count) })
+}
+
+// WsReviewChangedCount says "已更改 · {count}"
+// in the language of msgs.
+//
+// 聊天右侧工作区，已更改 · {count}。
+func (msgs Messages) WsReviewChangedCount(count int) string {
+	return Catalog.Format(msgs.locale, "wsReviewChangedCount", map[string]any{"count": count})
+}
+
+// WsReviewFileHeading says "文件"
+// in the language the app shows.
+//
+// 聊天右侧工作区，文件。
+func WsReviewFileHeading() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewFileHeading() })
+}
+
+// WsReviewFileHeading says "文件"
+// in the language of msgs.
+//
+// 聊天右侧工作区，文件。
+func (msgs Messages) WsReviewFileHeading() string {
+	return Catalog.Format(msgs.locale, "wsReviewFileHeading", nil)
+}
+
+// WsReviewComment says "在该行评论"
+// in the language the app shows.
+//
+// 聊天右侧工作区，在该行评论。
+func WsReviewComment() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewComment() })
+}
+
+// WsReviewComment says "在该行评论"
+// in the language of msgs.
+//
+// 聊天右侧工作区，在该行评论。
+func (msgs Messages) WsReviewComment() string {
+	return Catalog.Format(msgs.locale, "wsReviewComment", nil)
+}
+
+// WsReviewCommentAt says "在{side}第 {line} 行评论"
+// in the language the app shows.
+//
+// 聊天右侧工作区，在{side}第 {line} 行评论。
+func WsReviewCommentAt(side string, line int) string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewCommentAt(side, line) })
+}
+
+// WsReviewCommentAt says "在{side}第 {line} 行评论"
+// in the language of msgs.
+//
+// 聊天右侧工作区，在{side}第 {line} 行评论。
+func (msgs Messages) WsReviewCommentAt(side string, line int) string {
+	return Catalog.Format(msgs.locale, "wsReviewCommentAt", map[string]any{"side": side, "line": line})
+}
+
+// WsReviewOldSide says "旧版"
+// in the language the app shows.
+//
+// 聊天右侧工作区，旧版。
+func WsReviewOldSide() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewOldSide() })
+}
+
+// WsReviewOldSide says "旧版"
+// in the language of msgs.
+//
+// 聊天右侧工作区，旧版。
+func (msgs Messages) WsReviewOldSide() string {
+	return Catalog.Format(msgs.locale, "wsReviewOldSide", nil)
+}
+
+// WsReviewNewSide says "新版"
+// in the language the app shows.
+//
+// 聊天右侧工作区，新版。
+func WsReviewNewSide() string {
+	return i18n.Say(func(l string) string { return In(l).WsReviewNewSide() })
+}
+
+// WsReviewNewSide says "新版"
+// in the language of msgs.
+//
+// 聊天右侧工作区，新版。
+func (msgs Messages) WsReviewNewSide() string {
+	return Catalog.Format(msgs.locale, "wsReviewNewSide", nil)
+}

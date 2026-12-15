@@ -784,6 +784,7 @@ func AgentTreeBoardFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTre
 				TypeName:    r.TypeName,
 				Role:        r.Role,
 				Label:       r.Label,
+				Model:       r.Model,
 				Status:      r.Status,
 				Killed:      r.Killed,
 				SwarmMember: r.Swarm,

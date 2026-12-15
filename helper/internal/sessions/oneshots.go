@@ -11,10 +11,12 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/internal/files"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/gitreview"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/storage"
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
@@ -23,14 +25,15 @@ import (
 
 // OneShotParams 是一次性 RPC 方法（storage.*、files.*、images.*、system.*、diag.*）的请求参数。
 type OneShotParams struct {
-	Harness  string   `json:"harness"`
-	Keep     []string `json:"keep"`
-	Project  string   `json:"project"`
-	Kind     string   `json:"kind"`
-	Path     string   `json:"path"`
-	DirsOnly bool     `json:"dirs_only"`
-	Bytes    int64    `json:"bytes"`
-	Redact   bool     `json:"redact"`
+	Review   coreapi.ReviewQuery `json:"query"`
+	Harness  string              `json:"harness"`
+	Keep     []string            `json:"keep"`
+	Project  string              `json:"project"`
+	Kind     string              `json:"kind"`
+	Path     string              `json:"path"`
+	DirsOnly bool                `json:"dirs_only"`
+	Bytes    int64               `json:"bytes"`
+	Redact   bool                `json:"redact"`
 	lang     string
 }
 
@@ -43,6 +46,7 @@ var oneShots = map[string]func(e *harness.Env, p OneShotParams) (any, error){
 	"files.ls":           lsMethod,
 	"files.read":         readMethod,
 	"files.stat":         statMethod,
+	"files.review":       func(_ *harness.Env, p OneShotParams) (any, error) { return gitreview.Read(p.Review) },
 	"images.file":        fileImageMethod,
 	"system.cpu":         systemCPUMethod,
 	"system.cli":         systemCLIMethod,

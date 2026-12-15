@@ -34,13 +34,13 @@ func (a *Page) dockTray(p *chatPane) {
 	hasQueued := len(p.state.Queued) > 0
 	hasEdit := !p.blockingPrompt() && !p.state.Blocked && p.acts.editing != nil
 	var sections []func()
-	if !a.inspectorFits() {
+	if !a.crewDetailsVisible(p) {
 		sections = a.crewDock(p)
 	}
-	if agents := p.crews.agents; len(agents.active) > 0 {
+	if rows, count := p.crews.agents.shortcuts(p.state); count > 0 {
 		sections = append(sections, func() {
 			ui.Column().Key("dock-agents").Style(style.Width(style.Fill)).Children(func() {
-				chatBranch(func() bool { return p.agents.dockOpen }, func() { a.agentDock(p, agents) })
+				chatBranch(func() bool { return p.agents.dockOpen }, func() { a.agentDock(p, rows, count) })
 			})
 		})
 	}

@@ -64,6 +64,7 @@ type chatPane struct {
 	inspectorOpen    bool
 	inspectorTouched bool
 	agents           agentPanelState
+	ws               workspace
 	// pages 是盖在聊天窗格上的后台任务页、子代理页（taskpages.go）。
 	pages chatPages
 	// artifactPreview 排对话产物页里各张文档卡片上的正文预览（artifacts.go），第一次打开那一页时才建。
@@ -148,6 +149,7 @@ func (a *Page) leavePane(p *chatPane) {
 		a.reading[key] = pos
 	}
 	a.closePages(p)
+	a.disposeWorkspace(p)
 	p.dialog.close()
 	a.leaveDraft(p)
 }
@@ -187,6 +189,7 @@ func (a *Page) Sync() {
 		}
 		p.list.OpenImages = func(list []items.Image, index int) { a.openImages(p.list, list, index) }
 		p.list.OnOpenFile = func(path string) { a.openFileLink(p, path) }
+		p.list.OnOpenFileAt = func(path string, line int) { a.openFileAt(p, path, line) }
 		p.list.NewSVGWebView = a.newSVGWebView
 		p.list.Files = a.images
 		a.wireStores(p.list, c.Backend, c.ConvID, "", paneSessionFn(p))
@@ -241,6 +244,7 @@ func (a *Page) Sync() {
 	applyConvItemChanges(p, c.Conv, u.Items)
 	p.closeLockedLaunch()
 	p.historyDue = (p.historyDue || p.state.LoadingHistory) && len(p.list.Items()) == 0
+	a.syncWorkspace(p)
 	a.syncMessageActions(p)
 	p.list.Earlier = chatview.Earlier{Skipped: u.State.Earlier, Loading: p.earlier.asked || u.State.EarlierLoading,
 		Failed: clientlocales.ErrorText(p.earlier.failed), Retry: !p.earlier.stale}
@@ -395,7 +399,7 @@ func (a *Page) showChat(p *chatPane) {
 		p.list.QuestionDialog()
 		chatBranch(p.dialog.active, func() { a.paneDialogs(p) })
 		a.chatHeader(p)
-		ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+		a.workspaceLayout(p, func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
 				a.chatStreamArea(p)
 				a.chatBottomArea(p)
@@ -404,7 +408,6 @@ func (a *Page) showChat(p *chatPane) {
 					ui.Box().Style(style.Grow(1.25), style.MinHeight(0))
 				})
 			})
-			ui.Show(viewstate.Bind(func() bool { return a.showInspectorRail(p) }), func() { a.inspectorRail(p) })
 		})
 	})
 }
@@ -495,7 +498,7 @@ func (a *Page) chatBottomArea(p *chatPane) {
 				if len(p.state.Queued) > 0 {
 					act = p.state.TurnActivity(p.list.Items(), ui.Current().Locale())
 				}
-				return trayState{p.revs.Queued, p.crews.key, p.acts.editing, a.inspectorFits(), p.state.Busy, p.state.Blocked, p.blockingPrompt(), p.state.Steering, act}
+				return trayState{p.revs.Queued, p.crews.key, p.acts.editing, a.crewDetailsVisible(p), p.state.Busy, p.state.Blocked, p.blockingPrompt(), p.state.Steering, act}
 			}, func() {
 				if p.src.Conv != nil {
 					a.dockTray(p)
@@ -526,7 +529,7 @@ func (a *Page) chatBottomArea(p *chatPane) {
 }
 
 func (a *Page) inspectorAvailable(p *chatPane) bool {
-	return p.src.Conv != nil && !a.hub.Off(p.src.Backend) && !p.src.Opening && !loadingHistory(p) && (p.railAgent() != nil || hasInspectorContent(p))
+	return p.src.Conv != nil && !a.hub.Off(p.src.Backend) && !p.src.Opening && !loadingHistory(p) && (hasInspectorContent(p) || len(p.state.Artifacts) > 0 || len(p.list.Items()) > 0 && chat.HasLastTurnChanges(p.list.Items()))
 }
 
 func (a *Page) showInspectorRail(p *chatPane) bool {
@@ -583,6 +586,7 @@ func (a *Page) chatHeader(p *chatPane) {
 					widget.IconButton(widget.IconSearch, locales.ChatFindInThread()).KeyShortcuts(ui.Cmd, ui.KeyF).KeepFocus().OnClick(viewstate.Action(p.openFind))
 				})
 				ui.Show(viewstate.Bind(func() bool { return a.inspectorAvailable(p) }), func() { a.inspectorToggleButton(p) })
+				a.workspaceToggleButton(p)
 				a.chatMenuButton(p)
 			})
 		})
@@ -713,7 +717,7 @@ func (a *Page) chatMenuButton(p *chatPane) {
 		}
 		if n := len(p.state.Artifacts); n > 0 {
 			m.Add(widget.Entry{Icon: widget.IconFolder, Label: locales.ChatArtifactsCount(n)}).OnClick(viewstate.Action(func() {
-				p.openArtifacts()
+				a.openWorkspace(p, wsArtifacts)
 			}))
 		}
 		if len(p.list.Items()) > 0 {

@@ -200,8 +200,8 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 	f.tt.Resize(800, 860)
 	f.notSee(t, "任务进度", "收起会话详情")
 	btn, ok = f.tt.AccessByRole(ui.RoleButton, "展开会话详情")
-	if !ok || btn.Expanded || !btn.Disabled {
-		t.Fatalf("窄窗下顶栏开关应退出激活态并禁用：ok=%v info=%+v", ok, btn)
+	if !ok || btn.Expanded || btn.Disabled {
+		t.Fatalf("窄窗下顶栏开关应保留可打开的浮层入口：ok=%v info=%+v", ok, btn)
 	}
 	findInput, ok := f.tt.AccessByRole(ui.RoleTextField, "在对话中查找")
 	if !ok || findInput.Bounds.X < f.shell.width+1 {
@@ -210,6 +210,7 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 
 	// 收起侧栏并将窗口设为恰好 720 DIP：聊天主区保留 420 DIP 与 300 DIP 右轨并存，findBar 宽度扣除右轨且不左溢。
 	f.shell.hidden = true
+	tester.Refresh(f.tt)
 	f.tt.Resize(720, 860)
 	f.see(t, "任务进度", "收起会话详情")
 	railCard, ok := f.tt.Find("任务进度")
@@ -225,8 +226,8 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 	// 再缩窄 1 DIP（719 < 720）：右轨自动隐藏。
 	f.tt.Resize(719, 860)
 	f.notSee(t, "任务进度", "收起会话详情")
-	if btn, ok := f.tt.AccessByRole(ui.RoleButton, "展开会话详情"); !ok || btn.Expanded || !btn.Disabled {
-		t.Fatalf("719 DIP 下顶栏开关应退出激活态并禁用：ok=%v info=%+v", ok, btn)
+	if btn, ok := f.tt.AccessByRole(ui.RoleButton, "展开会话详情"); !ok || btn.Expanded || btn.Disabled {
+		t.Fatalf("719 DIP 下仍然可以打开摘要浮层：ok=%v info=%+v", ok, btn)
 	}
 
 	// 恢复宽窗后自动恢复右轨。
@@ -352,14 +353,14 @@ func TestInspectorAgentTreeAndTodosCoexistToggle(t *testing.T) {
 	f.see(t,
 		"代理 1 · 3/4", "收起会话详情",
 		"任务进度", "子代理",
-		"Go Hub & SSH Transport Adversary", "主会话逐条复跑核验发现", "查看多代理执行树",
+		"1 个工作中", "主会话逐条复跑核验发现", "查看所有子代理",
 		"正在等待子代理 · Go Hub & SSH Transport Adversary · send_message", "18 分", "查看",
 	)
 	f.notSee(t, "上下文与工作区")
 
 	f.click(t, "收起会话详情")
 	f.see(t, "代理 1 · 3/4", "展开会话详情", "正在等待子代理 · Go Hub & SSH Transport Adversary · send_message")
-	f.notSee(t, "任务进度", "查看多代理执行树")
+	f.notSee(t, "任务进度", "查看所有子代理")
 }
 
 func TestWorkingDirectoryRightClickCopiesCwd(t *testing.T) {

@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -63,7 +64,7 @@ func (s *Settings) Hosts() []sshlink.Host {
 	return sshlink.DecodeHosts(text)
 }
 
-// SetHosts 存设备清单；删掉的设备在别的设置里的项（自动压缩）一起去掉，同 Kotlin 版。
+// SetHosts 存设备清单；同时清掉已删除设备的旧配置和会话工作区。
 func (s *Settings) SetHosts(hosts []sshlink.Host) error {
 	if err := s.store.SetString(keyHosts, sshlink.EncodeHosts(hosts)); err != nil {
 		return err
@@ -80,10 +81,11 @@ func (s *Settings) SetHosts(hosts []sshlink.Host) error {
 			left = append(left, entry)
 		}
 	}
-	if len(left) == len(entries) {
-		return nil
+	var err error
+	if len(left) != len(entries) {
+		err = s.store.SetStrings(keyRemoteClaude, left)
 	}
-	return s.store.SetStrings(keyRemoteClaude, left)
+	return errors.Join(err, s.filterWorkspaces(func(k workspaceKey) bool { return kept[k.Backend] }))
 }
 
 // LocalName 是用户给手机本机起的自定义设备名；没起是空。

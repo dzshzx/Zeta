@@ -414,7 +414,7 @@ func TestEffortSpecUltracodeToggle(t *testing.T) {
 func TestStateDeltaFieldsClassifiedForComposer(t *testing.T) {
 	composer := []string{
 		"usage", "queued", "models", "effort", "ultracode", "speed", "speed_inherited", "agent", "extra_dirs", "sandbox", "allow_all", "steering",
-		"process", "model", "reported_model", "mode", "harness", "session", "busy", "loading_history", "earlier",
+		"process", "agent_control", "model", "reported_model", "mode", "harness", "session", "busy", "loading_history", "earlier",
 	}
 	other := []string{
 		"title", "preview", "cwd", "status", "status_code", "status_args", "blocked", "earlier_loading", "recalled", "artifacts",

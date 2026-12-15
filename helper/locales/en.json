@@ -530,6 +530,7 @@
   "cliUpdateError": "{command} update failed",
   "cliUpdateFailed": "Update failed: {reason}",
   "errAgentTreeUnsupported": "This harness doesn't support reading agent tree messages",
+  "errSubagentControlUnavailable": "This action is unavailable for this subagent.",
   "errSubagentNotInTree": "This member isn't in the current conversation's swarm roster or agent tree",
   "errAgentTreeInvalidNode": "Invalid node session ID",
   "errAgentTreeInvalidMessage": "Invalid message ID",

@@ -32,6 +32,7 @@ func (u *tokenBreakdown) tokens() *usage.Tokens {
 }
 
 type bgTask struct {
+	turnID      string
 	id          string
 	description string
 }
@@ -146,14 +147,18 @@ func (b *bridge) otherThreadID(tid string, params json.RawMessage) string {
 // onSubagentTurnCompleted：子代理出错或被停下时 Codex 不发 subAgentActivity，只有它自己这一轮的结束通知。
 func (b *bridge) onSubagentTurnCompleted(threadID string, raw json.RawMessage) {
 	var p struct {
-		Turn struct {
-			Status string `json:"status"`
-		} `json:"turn"`
+		Turn agentTurn `json:"turn"`
 	}
 	if json.Unmarshal(raw, &p) != nil {
 		return
 	}
+	if task := b.activeTasks[threadID]; task != nil && task.turnID != "" && task.turnID != p.Turn.ID {
+		return
+	}
+	b.cancelAgentPrompts(threadID, p.Turn.ID)
 	switch p.Turn.Status {
+	case "completed":
+		b.finishSubagentTask(threadID, "completed")
 	case "failed":
 		b.finishSubagentTask(threadID, "failed")
 	case "interrupted":

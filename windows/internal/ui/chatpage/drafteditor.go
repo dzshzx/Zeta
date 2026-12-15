@@ -167,7 +167,7 @@ func (in *draftEditor) observeInput(ev ui.InputEvent) {
 func (a *Page) handleDraftKey(p *chatPane, svc ui.Clipboard, key ui.Key, mods ui.Modifiers) bool {
 	switch mods {
 	case 0:
-		if a.slashKey(p, key) {
+		if a.agentMentionKey(p, key) || a.slashKey(p, key) {
 			return true
 		}
 		if p.editorExpanded && key == ui.KeyEscape {

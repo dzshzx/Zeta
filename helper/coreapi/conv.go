@@ -545,3 +545,8 @@ func (v Conv) Artifacts(ctx context.Context) ([]ArtifactInfo, error) {
 func (v Conv) ReadArtifact(ctx context.Context, name string) (ArtifactContent, error) {
 	return get[ArtifactContent](ctx, v.c, "conv.artifact_read", v.p(params{"name": name}))
 }
+
+// ControlSubagent 只在当前对话所属的托管进程里查询或操作子线程，不会恢复或切换主会话。
+func (v Conv) ControlSubagent(ctx context.Context, id, operation, text string) (sessionproto.SubagentControls, error) {
+	return get[sessionproto.SubagentControls](ctx, v.c, "conv.subagent_control", v.p(params{"subagent_id": id, "operation": operation, "text": text}))
+}

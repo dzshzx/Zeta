@@ -7135,5 +7135,517 @@
   "previewPDFHint": "PDF 文档 · 点击预览",
   "@previewPDFHint": {
     "description": "对话产物页 PDF 卡片的提示。"
+  },
+  "wsShow": "打开工作区",
+  "@wsShow": {
+    "description": "聊天右侧工作区，打开工作区。"
+  },
+  "wsHide": "收起工作区",
+  "@wsHide": {
+    "description": "聊天右侧工作区，收起工作区。"
+  },
+  "wsSummary": "摘要",
+  "@wsSummary": {
+    "description": "聊天右侧工作区，摘要。"
+  },
+  "wsSummaryPin": "固定摘要",
+  "@wsSummaryPin": {
+    "description": "聊天右侧工作区，固定摘要。"
+  },
+  "wsSummaryUnpin": "取消固定摘要",
+  "@wsSummaryUnpin": {
+    "description": "聊天右侧工作区，取消固定摘要。"
+  },
+  "wsResetWidth": "重置宽度",
+  "@wsResetWidth": {
+    "description": "聊天右侧工作区，重置宽度。"
+  },
+  "wsBackground": "后台任务",
+  "@wsBackground": {
+    "description": "聊天右侧工作区，后台任务。"
+  },
+  "wsOffline": "连接设备后可查看工作区",
+  "@wsOffline": {
+    "description": "聊天右侧工作区，连接设备后可查看工作区。"
+  },
+  "wsMissing": "此标签页无法恢复",
+  "@wsMissing": {
+    "description": "聊天右侧工作区，此标签页无法恢复。"
+  },
+  "wsSaveError": "无法保存工作区布局",
+  "@wsSaveError": {
+    "description": "聊天右侧工作区，无法保存工作区布局。"
+  },
+  "wsTabNew": "新建标签页",
+  "@wsTabNew": {
+    "description": "聊天右侧工作区，新建标签页。"
+  },
+  "wsTabRestore": "重新打开关闭的标签页",
+  "@wsTabRestore": {
+    "description": "聊天右侧工作区，重新打开关闭的标签页。"
+  },
+  "wsTabMoveLeft": "向左移动标签页",
+  "@wsTabMoveLeft": {
+    "description": "聊天右侧工作区，向左移动标签页。"
+  },
+  "wsTabMoveRight": "向右移动标签页",
+  "@wsTabMoveRight": {
+    "description": "聊天右侧工作区，向右移动标签页。"
+  },
+  "wsTabClose": "关闭标签页",
+  "@wsTabClose": {
+    "description": "聊天右侧工作区，关闭标签页。"
+  },
+  "wsTabCloseNamed": "关闭「{title}」",
+  "@wsTabCloseNamed": {
+    "description": "聊天右侧工作区，关闭「{title}」。",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "main.go"
+      }
+    }
+  },
+  "wsTabCloseOthers": "关闭其他标签页",
+  "@wsTabCloseOthers": {
+    "description": "聊天右侧工作区，关闭其他标签页。"
+  },
+  "wsTabCloseRight": "关闭右侧标签页",
+  "@wsTabCloseRight": {
+    "description": "聊天右侧工作区，关闭右侧标签页。"
+  },
+  "wsTabPreview": "预览 · {title}",
+  "@wsTabPreview": {
+    "description": "聊天右侧工作区，预览 · {title}。",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "main.go"
+      }
+    }
+  },
+  "wsTabExpand": "展开工作区",
+  "@wsTabExpand": {
+    "description": "聊天右侧工作区，展开工作区。"
+  },
+  "wsTabCollapse": "恢复分栏",
+  "@wsTabCollapse": {
+    "description": "聊天右侧工作区，恢复分栏。"
+  },
+  "wsTabHide": "隐藏工作区",
+  "@wsTabHide": {
+    "description": "聊天右侧工作区，隐藏工作区。"
+  },
+  "wsTabList": "切换标签页",
+  "@wsTabList": {
+    "description": "聊天右侧工作区，切换标签页。"
+  },
+  "wsTabFiles": "文件",
+  "@wsTabFiles": {
+    "description": "聊天右侧工作区，文件。"
+  },
+  "wsTabReview": "变更",
+  "@wsTabReview": {
+    "description": "聊天右侧工作区，变更。"
+  },
+  "wsTabPlan": "计划",
+  "@wsTabPlan": {
+    "description": "聊天右侧工作区，计划。"
+  },
+  "wsTabAgents": "子代理",
+  "@wsTabAgents": {
+    "description": "聊天右侧工作区，子代理。"
+  },
+  "wsFileTree": "文件树",
+  "@wsFileTree": {
+    "description": "聊天右侧工作区，文件树。"
+  },
+  "wsFileEmpty": "空文件夹",
+  "@wsFileEmpty": {
+    "description": "聊天右侧工作区，空文件夹。"
+  },
+  "wsFileNoRoot": "当前对话没有工作目录",
+  "@wsFileNoRoot": {
+    "description": "聊天右侧工作区，当前对话没有工作目录。"
+  },
+  "wsFileMore": "当前目录共 {count} 项，仅显示前 2000 项",
+  "@wsFileMore": {
+    "description": "聊天右侧工作区，当前目录共 {count} 项，仅显示前 2000 项。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "wsFileCollapse": "折叠所有文件夹",
+  "@wsFileCollapse": {
+    "description": "聊天右侧工作区，折叠所有文件夹。"
+  },
+  "wsFileReveal": "在文件树中定位",
+  "@wsFileReveal": {
+    "description": "聊天右侧工作区，在文件树中定位。"
+  },
+  "wsFileLine": "第 {line} 行",
+  "@wsFileLine": {
+    "description": "聊天右侧工作区，第 {line} 行。",
+    "placeholders": {
+      "line": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "wsFileLineMissing": "预览范围内没有第 {line} 行",
+  "@wsFileLineMissing": {
+    "description": "聊天右侧工作区，预览范围内没有第 {line} 行。",
+    "placeholders": {
+      "line": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "wsFilePreview": "预览文件",
+  "@wsFilePreview": {
+    "description": "聊天右侧工作区，预览文件。"
+  },
+  "wsFileTab": "在新标签页中打开",
+  "@wsFileTab": {
+    "description": "聊天右侧工作区，在新标签页中打开。"
+  },
+  "wsFileKeep": "保留此标签页",
+  "@wsFileKeep": {
+    "description": "聊天右侧工作区，保留此标签页。"
+  },
+  "wsFileOutside": "文件不在当前工作目录内",
+  "@wsFileOutside": {
+    "description": "聊天右侧工作区，文件不在当前工作目录内。"
+  },
+  "wsReviewLastTurn": "最近一轮",
+  "@wsReviewLastTurn": {
+    "description": "聊天右侧工作区，最近一轮。"
+  },
+  "wsReviewWorking": "未提交",
+  "@wsReviewWorking": {
+    "description": "聊天右侧工作区，未提交。"
+  },
+  "wsReviewStaged": "已暂存",
+  "@wsReviewStaged": {
+    "description": "聊天右侧工作区，已暂存。"
+  },
+  "wsReviewUnstaged": "未暂存",
+  "@wsReviewUnstaged": {
+    "description": "聊天右侧工作区，未暂存。"
+  },
+  "wsReviewBranch": "分支比较",
+  "@wsReviewBranch": {
+    "description": "聊天右侧工作区，分支比较。"
+  },
+  "wsReviewCommit": "指定提交",
+  "@wsReviewCommit": {
+    "description": "聊天右侧工作区，指定提交。"
+  },
+  "wsReviewScope": "选择变更范围",
+  "@wsReviewScope": {
+    "description": "聊天右侧工作区，选择变更范围。"
+  },
+  "wsReviewCompare": "选择基准分支",
+  "@wsReviewCompare": {
+    "description": "聊天右侧工作区，选择基准分支。"
+  },
+  "wsReviewSelectCommit": "选择提交",
+  "@wsReviewSelectCommit": {
+    "description": "聊天右侧工作区，选择提交。"
+  },
+  "wsReviewShowFiles": "显示改动文件",
+  "@wsReviewShowFiles": {
+    "description": "聊天右侧工作区，显示改动文件。"
+  },
+  "wsReviewHideFiles": "隐藏改动文件",
+  "@wsReviewHideFiles": {
+    "description": "聊天右侧工作区，隐藏改动文件。"
+  },
+  "wsReviewOpen": "打开源文件",
+  "@wsReviewOpen": {
+    "description": "聊天右侧工作区，打开源文件。"
+  },
+  "wsReviewEmpty": "没有匹配的改动",
+  "@wsReviewEmpty": {
+    "description": "聊天右侧工作区，没有匹配的改动。"
+  },
+  "wsReviewMissing": "无法读取这次工具调用的改动",
+  "@wsReviewMissing": {
+    "description": "聊天右侧工作区，无法读取这次工具调用的改动。"
+  },
+  "wsReviewBinary": "二进制文件无法对比",
+  "@wsReviewBinary": {
+    "description": "聊天右侧工作区，二进制文件无法对比。"
+  },
+  "wsReviewNoPatch": "没有文本差异",
+  "@wsReviewNoPatch": {
+    "description": "聊天右侧工作区，没有文本差异。"
+  },
+  "wsReviewNoDirectory": "此对话没有可用的工作目录",
+  "@wsReviewNoDirectory": {
+    "description": "聊天右侧工作区，此对话没有可用的工作目录。"
+  },
+  "wsReviewOptions": "对比选项",
+  "@wsReviewOptions": {
+    "description": "聊天右侧工作区，对比选项。"
+  },
+  "wsReviewUnified": "统一对比",
+  "@wsReviewUnified": {
+    "description": "聊天右侧工作区，统一对比。"
+  },
+  "wsReviewSplit": "并排对比",
+  "@wsReviewSplit": {
+    "description": "聊天右侧工作区，并排对比。"
+  },
+  "wsReviewContext": "上下文 {count} 行",
+  "@wsReviewContext": {
+    "description": "聊天右侧工作区，上下文 {count} 行。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "wsReviewAdded": "新增",
+  "@wsReviewAdded": {
+    "description": "聊天右侧工作区，新增。"
+  },
+  "wsReviewDeleted": "已删除",
+  "@wsReviewDeleted": {
+    "description": "聊天右侧工作区，已删除。"
+  },
+  "wsReviewUntracked": "未跟踪",
+  "@wsReviewUntracked": {
+    "description": "聊天右侧工作区，未跟踪。"
+  },
+  "wsReviewConflict": "存在冲突",
+  "@wsReviewConflict": {
+    "description": "聊天右侧工作区，存在冲突。"
+  },
+  "wsReviewStep": "第 {index} 次修改",
+  "@wsReviewStep": {
+    "description": "聊天右侧工作区，第 {index} 次修改。",
+    "placeholders": {
+      "index": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "wsReviewTruncated": "仅显示部分文件，结果过大",
+  "@wsReviewTruncated": {
+    "description": "聊天右侧工作区，仅显示部分文件，结果过大。"
+  },
+  "wsReviewPartial": "仅显示部分改动，差异过大",
+  "@wsReviewPartial": {
+    "description": "聊天右侧工作区，仅显示部分改动，差异过大。"
+  },
+  "wsReviewTurnHint": "按调用顺序列出每次修改，行数按次数累计",
+  "@wsReviewTurnHint": {
+    "description": "聊天右侧工作区，按调用顺序列出每次修改，行数按次数累计。"
+  },
+  "wsAgentList": "查看所有子代理",
+  "@wsAgentList": {
+    "description": "聊天右侧工作区，查看所有子代理。"
+  },
+  "wsAgentOpenTab": "在独立标签页中打开",
+  "@wsAgentOpenTab": {
+    "description": "聊天右侧工作区，在独立标签页中打开。"
+  },
+  "wsAgentWorking": "{count} 个工作中",
+  "@wsAgentWorking": {
+    "description": "聊天右侧工作区，{count} 个工作中。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "wsAgentDone": "{count} 个已结束",
+  "@wsAgentDone": {
+    "description": "聊天右侧工作区，{count} 个已结束。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "wsAgentStopAll": "全部停止",
+  "@wsAgentStopAll": {
+    "description": "聊天右侧工作区，全部停止。"
+  },
+  "wsAgentStopAllTitle": "停止当前对话的子代理？",
+  "@wsAgentStopAllTitle": {
+    "description": "聊天右侧工作区，停止当前对话的子代理？。"
+  },
+  "wsAgentStopAllBody": "将停止以下 {count} 个子代理。主对话会继续运行。",
+  "@wsAgentStopAllBody": {
+    "description": "聊天右侧工作区，将停止以下 {count} 个子代理。主对话会继续运行。。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "wsAgentEmptyPlan": "暂无计划",
+  "@wsAgentEmptyPlan": {
+    "description": "聊天右侧工作区，暂无计划。"
+  },
+  "wsAgentMention": "@ 选择子代理",
+  "@wsAgentMention": {
+    "description": "聊天右侧工作区，@ 选择子代理。"
+  },
+  "wsAgentSendTo": "发给 {name}",
+  "@wsAgentSendTo": {
+    "description": "聊天右侧工作区，发给 {name}。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "main.go"
+      }
+    }
+  },
+  "wsAgentSend": "发送给子代理",
+  "@wsAgentSend": {
+    "description": "聊天右侧工作区，发送给子代理。"
+  },
+  "wsAgentMessage": "给子代理发消息",
+  "@wsAgentMessage": {
+    "description": "聊天右侧工作区，给子代理发消息。"
+  },
+  "wsAgentUnavailable": "该子代理当前无法接收消息",
+  "@wsAgentUnavailable": {
+    "description": "聊天右侧工作区，该子代理当前无法接收消息。"
+  },
+  "wsReviewNoRepo": "工作目录不在 Git 仓库中",
+  "@wsReviewNoRepo": {
+    "description": "聊天右侧工作区，工作目录不在 Git 仓库中。"
+  },
+  "wsReviewBadRef": "找不到可比较的分支或提交",
+  "@wsReviewBadRef": {
+    "description": "聊天右侧工作区，找不到可比较的分支或提交。"
+  },
+  "wsReviewMissingGit": "此主机没有可用的 Git",
+  "@wsReviewMissingGit": {
+    "description": "聊天右侧工作区，此主机没有可用的 Git。"
+  },
+  "wsReviewError": "无法读取 Git 变更",
+  "@wsReviewError": {
+    "description": "聊天右侧工作区，无法读取 Git 变更。"
+  },
+  "wsReviewPrevHunk": "上一处改动",
+  "@wsReviewPrevHunk": {
+    "description": "聊天右侧工作区，上一处改动。"
+  },
+  "wsReviewNextHunk": "下一处改动",
+  "@wsReviewNextHunk": {
+    "description": "聊天右侧工作区，下一处改动。"
+  },
+  "wsReviewDefaultRef": "自动选择",
+  "@wsReviewDefaultRef": {
+    "description": "聊天右侧工作区，自动选择。"
+  },
+  "wsReviewSHA": "提交哈希",
+  "@wsReviewSHA": {
+    "description": "聊天右侧工作区，提交哈希。"
+  },
+  "wsReviewModified": "已修改",
+  "@wsReviewModified": {
+    "description": "聊天右侧工作区，已修改。"
+  },
+  "wsReviewSourceHint": "打开当前工作目录中的版本",
+  "@wsReviewSourceHint": {
+    "description": "聊天右侧工作区，打开当前工作目录中的版本。"
+  },
+  "wsReviewOpenLocation": "打开源文件第 {line} 行",
+  "@wsReviewOpenLocation": {
+    "description": "聊天右侧工作区，打开源文件第 {line} 行。",
+    "placeholders": {
+      "line": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "wsReviewSearch": "筛选文件",
+  "@wsReviewSearch": {
+    "description": "聊天右侧工作区，筛选文件。"
+  },
+  "wsReviewCopyPatch": "复制补丁",
+  "@wsReviewCopyPatch": {
+    "description": "聊天右侧工作区，复制补丁。"
+  },
+  "wsTabToggle": "显示或隐藏工作区",
+  "@wsTabToggle": {
+    "description": "聊天右侧工作区，显示或隐藏工作区。"
+  },
+  "wsTabLayout": "切换分栏和全宽",
+  "@wsTabLayout": {
+    "description": "聊天右侧工作区，切换分栏和全宽。"
+  },
+  "wsTabNavigation": "切换工作区导航",
+  "@wsTabNavigation": {
+    "description": "聊天右侧工作区，切换工作区导航。"
+  },
+  "wsTabNext": "下一个标签页",
+  "@wsTabNext": {
+    "description": "聊天右侧工作区，下一个标签页。"
+  },
+  "wsTabPrevious": "上一个标签页",
+  "@wsTabPrevious": {
+    "description": "聊天右侧工作区，上一个标签页。"
+  },
+  "wsReviewAllFiles": "全部文件",
+  "@wsReviewAllFiles": {
+    "description": "聊天右侧工作区，全部文件。"
+  },
+  "wsReviewChangedCount": "已更改 · {count}",
+  "@wsReviewChangedCount": {
+    "description": "聊天右侧工作区，已更改 · {count}。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "wsReviewFileHeading": "文件",
+  "@wsReviewFileHeading": {
+    "description": "聊天右侧工作区，文件。"
+  },
+  "wsReviewComment": "在该行评论",
+  "@wsReviewComment": {
+    "description": "聊天右侧工作区，在该行评论。"
+  },
+  "wsReviewCommentAt": "在{side}第 {line} 行评论",
+  "@wsReviewCommentAt": {
+    "description": "聊天右侧工作区，在{side}第 {line} 行评论。",
+    "placeholders": {
+      "side": {
+        "type": "String",
+        "example": "main.go"
+      },
+      "line": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "wsReviewOldSide": "旧版",
+  "@wsReviewOldSide": {
+    "description": "聊天右侧工作区，旧版。"
+  },
+  "wsReviewNewSide": "新版",
+  "@wsReviewNewSide": {
+    "description": "聊天右侧工作区，新版。"
   }
 }

@@ -23,7 +23,6 @@ import (
 // subpage 是盖着的一页：agent 是子代理页看着的子代理，task 是任务详情页，swarm 是协同工作板看板，
 // agentTree 是多代理执行树与 /boost 流水线看板，workflow 是工作流页，artifacts 是对话产物页，doc 是点开的一份文档产物；都没有时是任务列表。
 type subpage struct {
-	rail      bool // 由右侧栏打开，宽窗下保留主对话。
 	task      *taskView
 	agent     *subagentView
 	swarm     *swarmView
@@ -76,6 +75,10 @@ func (s subpage) watching() (chat.Target, bool) {
 	return chat.Target{}, false
 }
 
+func (s *chatPages) watches(target chat.Target) bool {
+	return slices.ContainsFunc(s.stack, func(page subpage) bool { t, ok := page.watching(); return ok && t == target })
+}
+
 func (a *Page) back(p *chatPane) {
 	s := p.pages.stack
 	if len(s) == 0 {
@@ -93,10 +96,7 @@ func (a *Page) back(p *chatPane) {
 		top.web.close()
 	}
 	target, ok := top.watching()
-	if !ok || slices.ContainsFunc(p.pages.stack, func(below subpage) bool {
-		t, ok := below.watching()
-		return ok && t == target
-	}) {
+	if !ok || p.pages.watches(target) || (p.ws.watched != nil && chat.SubagentTarget(p.ws.watched.toolUseID) == target) {
 		return
 	}
 	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
@@ -127,7 +127,7 @@ func (a *Page) location() chatLocation {
 }
 
 func (a *Page) showSubpage(p *chatPane) bool {
-	return len(p.pages.stack) > 0 && (p.railAgent() == nil || !a.showInspectorRail(p))
+	return len(p.pages.stack) > 0
 }
 
 // SubpageOpen 报告子页是否盖住了主对话。

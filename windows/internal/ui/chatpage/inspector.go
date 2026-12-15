@@ -45,20 +45,32 @@ func (a *Page) chatPageWidth() float32 {
 }
 
 func (a *Page) inspectorFits() bool {
-	return a.chatPageWidth() >= inspectorMainMinWidth+inspectorRailWidth
+	p := a.pane
+	if p == nil || p.ws.visible() {
+		return false
+	}
+	// 常驻的进度也能在较小的分栏里工作。只有子代理时优先给聊天留出阅读宽度。
+	if p.ws.pinned || len(p.state.Todos) > 0 || p.crews.any() || p.crews.boardProblem(p.state) || len(p.crews.agents.other) > 0 {
+		return a.chatPageWidth() >= inspectorRailWidth+inspectorMainMinWidth
+	}
+	return a.chatPageWidth() >= 1096
 }
 
-func (a *Page) inspectorWidth(p *chatPane) float32 {
-	if p.railAgent() != nil || p.crews.agents.any() {
-		return min(420, max(inspectorRailWidth, a.chatPageWidth()*0.4))
-	}
-	return inspectorRailWidth
+func (a *Page) summaryInGutter(p *chatPane) bool {
+	return a.chatPageWidth() >= 936+2*p.ws.summary.Get()
 }
 
 func (a *Page) chatStreamWidth(p *chatPane) float32 {
 	avail := a.chatPageWidth()
-	if a.showInspectorRail(p) {
-		avail = max(avail-a.inspectorWidth(p), 0)
+	if p.ws.visible() {
+		return max(0, avail-a.workspaceWidth(p)-1)
+	}
+	if a.showInspectorRail(p) && p.ws.summary != nil {
+		width := min(p.ws.summary.Get(), avail-inspectorMainMinWidth-1) + 1
+		avail -= width
+		if a.summaryInGutter(p) {
+			avail -= width
+		}
 	}
 	return avail
 }
@@ -137,74 +149,135 @@ func (a *Page) inspectorToggleButton(p *chatPane) {
 		fits, open bool
 	}
 	ui.DynamicOn(viewstate.Bind(func() buttonState {
-		return buttonState{inspectorPillSummary(p.state, len(p.crews.agents.active)), a.inspectorFits(), p.inspectorOpen}
+		return buttonState{inspectorPillSummary(p.state, len(p.crews.agents.active)), a.inspectorFits(), a.showInspectorRail(p) || p.ws.popup}
 	}), func(state buttonState) {
 		k := widget.Of()
 		info, fits := state.info, state.fits
-		active := state.open && fits
+		active := state.open
 		tip := locales.InspectorShow()
 		if active {
 			tip = locales.InspectorHide()
 		}
 		b := ui.ButtonBase().Key("inspector-toggle").Label(tip).Tooltip(tip).
 			Style(style.Height(widget.ControlSM), style.Radius(widget.RadiusPill), style.Padding(0, 10), style.Gap(6), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
-			Expanded(active).Disabled(!fits)
-		if fits {
-			b.Style(style.Cursor(style.CursorPointer))
-		}
+			Expanded(active)
+		b.Style(style.Cursor(style.CursorPointer))
 		fill, ink, edge := k.Card, k.Text, k.Divider
 		if active {
 			fill = k.Chip
 		}
-		if fits {
-			b.Style(style.Hover(style.Background(fill.Mix(k.Text, 0.06))), style.Pressed(style.Background(fill.Mix(k.Text, 0.12))))
-		}
+		b.Style(style.Hover(style.Background(fill.Mix(k.Text, 0.06))), style.Pressed(style.Background(fill.Mix(k.Text, 0.12))))
 		b.Style(style.Background(fill), style.BorderWidth(1), style.BorderColor(edge))
 		b.Children(func() {
 			if info.hasDot {
 				widget.StatusDot(info.tone, widget.StatusDotSM)
 			} else {
-				ui.Icon(widget.IconSidebar).Style(style.Width(14), style.Height(14), style.TextColor(k.Secondary), style.NoShrink(true))
+				ui.Icon(widget.IconTodo).Style(style.Width(14), style.Height(14), style.TextColor(k.Secondary), style.NoShrink(true))
 			}
 			ui.Text(info.text).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(ink), style.SingleLine(true))
 		})
 		b.OnClick(viewstate.Action(func() {
-			if p.inspectorOpen && p.railAgent() != nil {
-				a.closePages(p)
+			if !fits || p.ws.popup {
+				p.ws.popup = !p.ws.popup
+				return
 			}
 			p.inspectorOpen = !p.inspectorOpen
 			p.inspectorTouched = true
+			a.workspaceSave(p)
 		}))
 	})
 }
 
-func (a *Page) inspectorRail(p *chatPane) {
+func (a *Page) inspectorRail(p *chatPane, popup bool) {
 	k := widget.Of()
-	ui.Column().Key("inspector-rail").Style(style.Width(viewstate.Bind(func() style.Length { return style.Px(a.inspectorWidth(p)) })), style.Height(style.Fill), style.NoShrink(true), style.Background(k.Card), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 0, 1)).Children(func() {
-		ui.DynamicOn(viewstate.Bind(p.railAgent), func(v *subagentView) {
-			if v != nil {
-				a.subagentPage(p, v, true)
-				ui.Show(viewstate.Bind(func() bool { return p.pages.stop.open }), func() { a.stopDialog(p) })
-				return
+	panel := ui.Column().Key("inspector-rail").Style(style.Width(inspectorRailWidth), style.NoShrink(true), style.Overflow(style.Clip))
+	if popup {
+		panel.Style(style.Position(style.Absolute), style.Right(12), style.Top(4), style.MaxHeight(style.Percent(94)), style.MaxWidth(style.Percent(96)))
+		widget.Shadow(widget.Surface{Shape: widget.ShapePopup, Fill: k.Card, Edge: k.Divider}.Paint(panel), k)
+	} else {
+		panel.Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(k.Card))
+	}
+	panel.Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Padding(9, 14, 0, 18), style.Align(style.Center), style.Gap(5)).Children(func() {
+			ui.Text(locales.WsSummary()).Style(style.Grow(1), style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text))
+			chatBranch(func() bool { return p.ws.pinned }, func() {
+				label := locales.WsSummaryPin()
+				if p.ws.pinned {
+					label = locales.WsSummaryUnpin()
+				}
+				widget.FlatButton(widget.IconPin, label, 26, 14).Checked(p.ws.pinned).OnClick(viewstate.Action(func() {
+					p.ws.pinned = !p.ws.pinned
+					p.inspectorOpen, p.inspectorTouched = p.ws.pinned, true
+					if p.ws.pinned && a.chatPageWidth() >= 720 {
+						p.ws.popup = false
+						if p.ws.visible() {
+							a.workspaceToggle(p)
+						}
+					}
+					a.workspaceSave(p)
+				}))
+			})
+			if popup {
+				widget.FlatButton(widget.IconClose, locales.CommonClose(), 26, 14).OnClick(viewstate.Action(func() { p.ws.popup = false }))
 			}
-			ui.ScrollView().Key("inspector-scroll").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-				ui.Column().Style(style.Width(style.Fill), style.Padding(12, 12, 20, 12), style.Gap(12)).Children(func() {
-					ui.DynamicOn(viewstate.Changes(), func(uint64) {
-						if len(p.state.Todos) > 0 {
+		})
+		ui.ScrollView().Key("inspector-scroll").Style(style.Width(style.Fill), style.MinHeight(0), style.Shrink(1)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(10, 12, 18, 12), style.Gap(12)).Children(func() {
+				ui.DynamicOn(viewstate.Changes(), func(uint64) {
+					if cwd := a.workspaceRoot(p); cwd != "" {
+						ui.Column().Style(style.Width(style.Fill)).Children(func() {
+							a.summaryLink(locales.WsTabFiles(), cwd, widget.IconFolder, func() { a.openWorkspace(p, wsFiles) })
+							var plus, minus int
+							changes := chat.LastTurnChanges(p.list.Items())
+							for _, f := range changes {
+								plus += f.Added
+								minus += f.Deleted
+							}
+							text := ""
+							if len(changes) > 0 {
+								text = locales.WsReviewLastTurn() + "  +" + strconv.Itoa(plus) + "  −" + strconv.Itoa(minus)
+							}
+							a.summaryLink(locales.WsTabReview(), text, widget.IconBranch, func() {
+								if len(changes) > 0 {
+									a.workspaceLastTurn(p)
+								} else {
+									a.openWorkspace(p, wsReview)
+								}
+							})
+						})
+					}
+					if n := len(p.state.Artifacts); n > 0 {
+						a.summaryLink(locales.ChatArtifactsTitle(), strconv.Itoa(n), widget.IconPuzzle, func() { a.openWorkspace(p, wsArtifacts) })
+					}
+					if len(p.state.Todos) > 0 {
+						ui.Column().Style(style.Width(style.Fill)).Children(func() {
 							inspectorTodoCard(p.state.Todos)
-						}
-						a.crewCards(p)
-						m := p.crews.agents
-						if m.any() {
-							ui.Column().Style(style.Width(style.Fill)).Children(func() { a.agentPanelList(p, m, true) })
-						}
-						if len(m.other) > 0 {
-							a.inspectorBackgroundCard(p, m.other)
-						}
-					})
+							inspectorJumpRow("open-plan", locales.WsTabPlan(), func() { a.openWorkspace(p, wsPlan) })
+						})
+					}
+					a.crewCards(p)
+					a.workspaceAgentSummary(p)
+					if other := p.crews.agents.other; len(other) > 0 {
+						a.inspectorBackgroundCard(p, other)
+					}
 				})
 			})
 		})
+	})
+}
+
+func (a *Page) summaryLink(label, detail string, icon *ui.SVG, open func()) {
+	k := widget.Of()
+	b := ui.ButtonBase().Label(label).Style(style.Width(style.Fill), style.MinHeight(34), style.Padding(3, 6), style.Gap(8), style.Align(style.Center), style.Cursor(style.CursorPointer))
+	widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(b)
+	b.OnClick(viewstate.Action(open)).Children(func() {
+		ui.Icon(icon).Style(style.Width(15), style.Height(15), style.NoShrink(true), style.TextColor(k.Secondary))
+		ui.Text(label).Style(style.FontSize(widget.SizeBodyS), style.NoShrink(true), style.TextColor(k.Text))
+		ui.Spacer()
+		if detail != "" {
+			ui.Text(detail).Style(style.FontSize(widget.SizeBodyXS), style.SingleLine(true), style.Shrink(1), style.MinWidth(0), style.Ellipsis("…"), style.TextColor(k.Secondary)).TruncateMiddle().Tooltip(detail)
+		}
+		ui.Icon(widget.IconForward).Style(style.Width(13), style.Height(13), style.NoShrink(true), style.TextColor(k.Tertiary))
 	})
 }
 
@@ -312,7 +385,7 @@ func (a *Page) inspectorBackgroundCard(p *chatPane, list []tasks.Task) {
 				ui.Text(locales.TasksSummaryFinishedTasks(len(list))).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Width(style.Fill))
 			}
 		})
-		inspectorJumpRow("inspector-all-tasks", locales.TasksView(), p.openTasks)
+		inspectorJumpRow("inspector-all-tasks", locales.TasksView(), func() { a.openWorkspace(p, wsTasks) })
 	})
 }
 

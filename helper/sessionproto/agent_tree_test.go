@@ -4,8 +4,8 @@ import "testing"
 
 func TestAgentTreeStatePerRootActivity(t *testing.T) {
 	snap := NewAgentTreeSnapshot("s", []AgentTreeNode{
-		{ID: "a", ParentID: "s", Depth: 1, Label: "A", Status: AgentNodeRunning, Activity: "A 自己", StartedAt: 100},
-		{ID: "a1", ParentID: "a", Depth: 2, Label: "A1", Status: AgentNodeRunning, Activity: "A1 在跑测试"},
+		{ID: "a", ParentID: "s", Depth: 1, Label: "A", Model: "root-model", Status: AgentNodeRunning, Activity: "A 自己", StartedAt: 100},
+		{ID: "a1", ParentID: "a", Depth: 2, Label: "A1", Model: "child-model", Status: AgentNodeRunning, Activity: "A1 在跑测试"},
 		{ID: "b", ParentID: "s", Depth: 1, Label: "B", Status: AgentNodeRunning, Activity: "B 在读配置", StartedAt: 200},
 		{ID: "c", ParentID: "s", Depth: 1, Label: "C", Status: AgentNodeCompleted, Activity: "C 旧动作", StartedAt: 50},
 		{ID: "c1", ParentID: "c", Depth: 2, Label: "C1", Status: AgentNodeRunning, Killed: true, Activity: "被结束"},
@@ -25,6 +25,9 @@ func TestAgentTreeStatePerRootActivity(t *testing.T) {
 	}
 	for _, r := range st.Roots {
 		w := want[r.ID]
+		if r.ID == "a" && r.Model != "root-model" {
+			t.Errorf("根节点模型 = %q", r.Model)
+		}
 		if r.Activity != w.activity || r.ActiveCount != w.count || r.StartedAt != w.started {
 			t.Errorf("root %s = (%q, %d, %d), want (%q, %d, %d)", r.ID, r.Activity, r.ActiveCount, r.StartedAt, w.activity, w.count, w.started)
 		}

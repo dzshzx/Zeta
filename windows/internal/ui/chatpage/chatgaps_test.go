@@ -201,8 +201,11 @@ func TestTurnActivityStatusBarAndQueueNote(t *testing.T) {
 	f.see(t,
 		"正在等待子代理 · Windows Desktop Researcher · Read hub.go", "18 秒", "查看",
 		"· 等待后台子代理完成后发送",
-		"代理 1", "子代理", "进行中 · 1", "1 个后台代理", "Windows Desktop Researcher", "Read hub.go", "查看多代理执行树",
+		"代理 1", "1 个后台代理",
 	)
+	f.agentList(t)
+	f.see(t, "子代理", "进行中 · 1", "Windows Desktop Researcher", "Read hub.go", "查看多代理执行树")
+	f.click(t, "隐藏工作区")
 	f.link().Took()
 	f.click(t, "查看")
 	got := f.sent(coreapi.MethodConvAgentTree)

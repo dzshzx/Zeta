@@ -83,6 +83,19 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 		t.Errorf("wrapLines（v0.7.35 未设时默认）：false，要 true")
 	}
 	checkDrafts(t, hub)
+	if _, ok := s.Workspace("r-upgrade", "codex", "s1"); ok {
+		t.Error("旧版本不应有右栏布局")
+	}
+	if err := s.SetWorkspace("r-upgrade", "codex", "s1", settings.Workspace{Width: .4, Collapsed: true}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := settings.Load(hub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if right, ok := again.Workspace("r-upgrade", "codex", "s1"); !ok || right.Width != .4 || !right.Collapsed || again.SidebarWidth() != 312 || !again.SidebarHidden() {
+		t.Error("升级后保存右栏时应保留原来的左栏宽度和收起状态")
+	}
 }
 
 func TestUpgradeMigratesBusySendMode(t *testing.T) {

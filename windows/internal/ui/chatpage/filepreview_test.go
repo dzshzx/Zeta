@@ -533,13 +533,18 @@ func TestFileLinkRoutingAndDownloadConfirmation(t *testing.T) {
 		t.Fatalf("右键复制路径 = %q", got)
 	}
 
-	// 2. 点击目录链接：提示不支持预览并复制路径。
-	f.tt.SetClipboard("")
+	// 2. 目录链接直接打开主机文件树，保留剪贴板内容。
+	f.devices.Handle("files.ls", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		return hubtest.JSON(coreapi.Listing{Path: c.Str("path"), Entries: []coreapi.DirEntry{{Name: "inside.txt", Kind: "file"}}})
+	})
+	f.tt.SetClipboard("keep")
 	clickLink(t, f.tt, "src")
-	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), locales.PreviewDirectoryUnsupported()) })
-	if got := f.tt.Clipboard(); got != "/home/box/src" {
-		t.Fatalf("点击目录后未复制路径：%q", got)
+	waitFor(t, f, func() bool { return f.shows("inside.txt") })
+	if got := f.tt.Clipboard(); got != "keep" {
+		t.Fatalf("打开目录意外覆盖剪贴板：%q", got)
 	}
+	f.tt.Key(ui.Cmd, ui.KeyW)
+	f.tt.Frame()
 
 	// 3. 图片与简单 SVG：打开 Viewer。
 	clickLink(t, f.tt, "pic.png")
@@ -570,7 +575,8 @@ func TestFileLinkRoutingAndDownloadConfirmation(t *testing.T) {
 	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "远端文档") })
 	clickLink(t, f.tt, "notes")
 	waitFor(t, f, func() bool {
-		return slices.ContainsFunc(f.tt.Texts(), func(s string) bool { return strings.Contains(s, "line1: ok") })
+		doc := f.app.pane.ws.current().top().doc
+		return doc != nil && doc.code.state != nil && doc.code.state.Buffer.String() == txtContent
 	})
 
 	docDir := t.TempDir()
@@ -622,7 +628,7 @@ func TestFileLinkRoutingAndDownloadConfirmation(t *testing.T) {
 		t.Fatalf("点击完成 toast 后 Reveal = %v, want [%q]", revealed, localDest)
 	}
 
-	// 8. 不存在 / 无权限错误弹出清晰 toast。
+	// 8. 不存在 / 无权限错误在各自标签显示，并可重试。
 	clickLink(t, f.tt, "missing.txt")
 	waitFor(t, f, func() bool {
 		return slices.Contains(f.tt.Texts(), locales.PreviewFileMissing("/home/box/missing.txt"))
@@ -678,7 +684,7 @@ func TestHTMLPreviewModeToggleExternalCSPNavAndLifecycle(t *testing.T) {
 	f.see(t, "report.html", locales.PreviewModeRender(), locales.PreviewModeSource(), locales.PreviewAllowExternal())
 
 	// 1. 默认 CSP 严格阻断外部资源；开启「允许加载外部资源」后放宽 CSP 并 ReloadIgnoringCache。
-	sub := f.app.pane.pages.stack[len(f.app.pane.pages.stack)-1].web
+	sub := f.app.pane.ws.current().top().web
 	if sub == nil || sub.sess == nil || sub.sess.allowExternal.Load() {
 		t.Fatalf("默认应严格阻断外部资源：%v", sub)
 	}
@@ -722,7 +728,13 @@ func TestHTMLPreviewModeToggleExternalCSPNavAndLifecycle(t *testing.T) {
 	if slices.Contains(f.tt.Texts(), locales.PreviewAllowExternal()) {
 		t.Fatal("源码模式不应显示外部资源开关")
 	}
-	f.see(t, "<p>Hello HTML Preview</p>")
+	if sub.code.state == nil || sub.code.state.Buffer.String() != string(htmlData) || !sub.code.state.ReadOnly {
+		t.Fatal("源码视图没有以只读模式完整加载原始 HTML")
+	}
+	f.click(t, locales.ChatCopyAll())
+	if got := f.tt.Clipboard(); got != string(htmlData) {
+		t.Fatalf("复制 HTML 源码：%q", got)
+	}
 
 	f.click(t, locales.PreviewOpenDefault())
 	waitFor(t, f, func() bool {

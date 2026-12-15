@@ -29,6 +29,7 @@ func (a *Page) composer(p *chatPane) {
 	// 输入框常驻，收放侧栏、展开和托盘显隐都不更换正在组字的编辑器。
 	panel := widget.DockShadow(widget.DockSurface(k).Paint(ui.Column().Key("composer")).Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Padding(10, composerPadding), style.Gap(4)), k)
 	panel.Style(style.When(expanded, style.Grow(1), style.MinHeight(0))).Children(func() {
+		a.agentMentions(p)
 		chatBranch(func() slashKeyState {
 			text, caret := p.slashInput()
 			return slashKeyState{text, p.slash.dismissed, p.slash.chosen, caret, p.revs.Commands, p.acts.editing != nil, p.tool()}

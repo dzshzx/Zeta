@@ -99,7 +99,7 @@ func (f *fixture) view() {
 				ui.Show(viewstate.Bind(func() bool { return a.pane != nil }), a.View)
 			})
 		})
-	}).Style(style.Width(style.Fill), style.Height(style.Fill))
+	}).Collapsed(viewstate.Bind(s.SidebarHidden)).Style(style.Width(style.Fill), style.Height(style.Fill))
 	ui.Show(viewstate.Bind(func() bool { return s.saying }), func() {
 		widget.Alert(&s.saying, s.said[0], s.said[1], widget.Action{Label: locales.CommonGotIt(), Style: widget.Recommend})
 	})
