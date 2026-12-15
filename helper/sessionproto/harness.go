@@ -388,3 +388,9 @@ func (h HarnessInfo) ToolLabel(tool string) string {
 	}
 	return tool
 }
+
+// AutoCompactChoice 是目标主机按 Codex 上下文窗口换算的压缩档位。
+type AutoCompactChoice struct {
+	Percent int   `json:"percent"`
+	Tokens  int64 `json:"tokens"`
+}

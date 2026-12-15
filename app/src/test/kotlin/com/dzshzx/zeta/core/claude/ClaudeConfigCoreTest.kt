@@ -108,19 +108,33 @@ class ClaudeConfigCoreTest {
 
         val (codex, codexTransport) = setup(Harnesses.CODEX)
         codexTransport.replyCore { _, _ ->
-            """{"autoCompactTokenLimit":180000,"autoCompactTokenLimitScope":"body_after_prefix"}"""
+            """{"autoCompactPercent":90,"autoCompactChoices":[{"percent":90,"tokens":180000}],"autoCompactTokenLimit":180000,"autoCompactTokenLimitScope":"body_after_prefix"}"""
         }
-        val codexDefaults = codex.setAutoCompactLimit(180_000L, "body_after_prefix")
+        val codexDefaults = codex.setAutoCompactLimit(90, "body_after_prefix")
+        assertEquals(90, codexDefaults.autoCompactPercent)
+        assertEquals(listOf(AutoCompactChoice(90, 180_000L)), codexDefaults.autoCompactChoices)
         assertEquals(180_000L, codexDefaults.autoCompactTokenLimit)
         assertEquals("body_after_prefix", codexDefaults.autoCompactTokenLimitScope)
         val (limitMethod, limitParams) = codexTransport.lastCore()
         assertEquals("config.defaults.setAutoCompactLimit", limitMethod)
         assertEquals(Harnesses.CODEX, limitParams.str("harness"))
-        assertEquals(180_000L, limitParams.long("value"))
+        assertEquals(90L, limitParams.long("percent"))
+        assertEquals(0L, limitParams.long("value"))
         assertEquals("body_after_prefix", limitParams.str("scope"))
+
+        codex.setAutoCompactLimit(90, "total", 180_000L)
+        val (_, percentScope) = codexTransport.lastCore()
+        assertEquals(90L, percentScope.long("percent"))
+        assertEquals(0L, percentScope.long("value"))
+
+        codex.setAutoCompactLimit(null, "total", 180_000L)
+        val (_, fixedScope) = codexTransport.lastCore()
+        assertEquals(0L, fixedScope.long("percent"))
+        assertEquals(180_000L, fixedScope.long("value"))
 
         codex.setAutoCompactLimit(null)
         val (_, clearLimitParams) = codexTransport.lastCore()
+        assertEquals(0L, clearLimitParams.long("percent"))
         assertEquals(0L, clearLimitParams.long("value"))
         assertEquals("", clearLimitParams.str("scope"))
     }

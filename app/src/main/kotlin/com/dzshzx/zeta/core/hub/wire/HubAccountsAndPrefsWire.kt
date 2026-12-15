@@ -110,7 +110,6 @@ internal data class ClaudeLocalWire(
     val compactPercent: Int = 0,
     val compactPercents: List<Int>? = null,
     val compactWindows: List<Long>? = null,
-    val autoCompactLimits: List<Long>? = null,
     val idleChoices: List<Int>? = null,
     val autoTitle: Boolean = false,
     val cwd: String = "",
@@ -158,6 +157,8 @@ internal data class EffortConfigParamsWire(
     val defaults: EffortDefaultsWire,
 )
 
+@Serializable internal data class AutoCompactChoiceWire(val percent: Int, val tokens: Long)
+
 @Serializable
 internal data class ClaudeDefaultsWire(
     val model: String = "",
@@ -167,6 +168,8 @@ internal data class ClaudeDefaultsWire(
     val compactWindow: Long = 0L,
     val autoCompactEnabled: Boolean? = null,
     val toolPermission: String = "",
+    val autoCompactPercent: Int = 0,
+    val autoCompactChoices: List<AutoCompactChoiceWire>? = null,
     val autoCompactTokenLimit: Long = 0L,
     val autoCompactTokenLimitScope: String = "",
     val speed: String = "",

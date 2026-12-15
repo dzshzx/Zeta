@@ -536,7 +536,6 @@ class ClaudeDefaultsTest {
                             "compactPercent": 0,
                             "compactPercents": [50, 70],
                             "compactWindows": [200000, 400000],
-                            "autoCompactLimits": [100000, 200000],
                             "idleChoices": [5, 30, 0],
                             "autoTitle": true,
                             "cwd": "/work"
@@ -556,7 +555,6 @@ class ClaudeDefaultsTest {
             )
         assertEquals(listOf(50, 70), merged.local?.compactPercents)
         assertEquals(listOf(200_000L, 400_000L), merged.local?.compactWindows)
-        assertEquals(listOf(100_000L, 200_000L), merged.local?.autoCompactLimits)
         assertEquals(listOf(5, 30, 0), merged.local?.idleChoices)
         val expectedClaude = listOf("low", "medium", "high", "xhigh", "max")
         val effort = checkNotNull(merged.effort)

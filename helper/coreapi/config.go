@@ -34,6 +34,10 @@ type Defaults struct {
 	// AutoCompactTokenLimit 与 AutoCompactTokenLimitScope 只有 Codex CLI 有。
 	AutoCompactTokenLimit      int64  `json:"autoCompactTokenLimit,omitempty"`
 	AutoCompactTokenLimitScope string `json:"autoCompactTokenLimitScope,omitempty"`
+
+	// 仅 Codex 使用。比例为 0 时使用默认阈值或外部指定的固定值。
+	AutoCompactPercent int                              `json:"autoCompactPercent,omitempty"`
+	AutoCompactChoices []sessionproto.AutoCompactChoice `json:"autoCompactChoices,omitempty"`
 	// Speed 只有 Codex CLI 有：默认速度档（sessionproto.SpeedStandard 等），没设时为空。
 	Speed string `json:"speed,omitempty"`
 }
@@ -88,8 +92,8 @@ func (cl *Client) SetAutoCompactEnabled(ctx context.Context, enabled bool) (Defa
 }
 
 // SetAutoCompactLimit 写入或清除 Codex 的自动压缩阈值与计数范围（config.defaults.setAutoCompactLimit）。
-func (cl *Client) SetAutoCompactLimit(ctx context.Context, tokens int64, scope string) (Defaults, error) {
-	return get[Defaults](ctx, cl.c, "config.defaults.setAutoCompactLimit", params{"value": tokens, "scope": scope})
+func (cl *Client) SetAutoCompactLimit(ctx context.Context, percent int, tokens int64, scope string) (Defaults, error) {
+	return get[Defaults](ctx, cl.c, "config.defaults.setAutoCompactLimit", params{"percent": percent, "value": tokens, "scope": scope})
 }
 
 // ConfigFile 是一个配置文件在不在、多大。

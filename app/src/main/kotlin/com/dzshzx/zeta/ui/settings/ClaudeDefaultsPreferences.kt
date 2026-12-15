@@ -203,14 +203,33 @@ internal fun AutoCompactLimitPreference(
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
     val defaults = deviceSettings.claudeDefaults(backend, harness)
-    TokenChoicePreference(
+    val choices =
+        defaults?.autoCompactChoices.orEmpty().map { (percent, tokens) ->
+            percent.toString() to
+                Strings.settingsDefaultsAutoCompactChoice(percent, formatTokens(tokens))
+        }
+    val current =
+        defaults?.autoCompactPercent?.toString()
+            ?: defaults?.autoCompactTokenLimit?.let { "fixed:$it" }
+    FollowDropdownPreference(
         title = Strings.settingsDefaultsAutoCompactLimit(),
-        presets = deviceSettings.claudeLocal(backend).effectiveAutoCompactLimits(),
-        current = defaults?.autoCompactTokenLimit,
+        unknown = { key ->
+            key.substringAfter("fixed:", "").toLongOrNull()?.let(::formatTokens) ?: "$key%"
+        },
+        choices = choices,
+        value = current,
         followLabel = Strings.settingsDefaultsAutoCompactLimitDefault(),
-    ) { tokens ->
-        val nextScope = if (tokens == null) "" else defaults?.autoCompactTokenLimitScope.orEmpty()
-        write { setAutoCompactLimit(tokens, nextScope) }
+        enabled = choices.isNotEmpty() || current != null,
+        summary =
+            if (choices.isEmpty() && defaults != null)
+                Strings.settingsDefaultsAutoCompactNeedsWindow()
+            else null,
+    ) { value ->
+        if (value != current) {
+            val nextScope =
+                if (value == null) "" else defaults?.autoCompactTokenLimitScope.orEmpty()
+            write { setAutoCompactLimit(value?.toInt(), nextScope) }
+        }
     }
 }
 
@@ -229,7 +248,13 @@ internal fun AutoCompactLimitScopePreference(
         value = defaults?.autoCompactTokenLimitScope?.ifEmpty { null },
         followLabel = Strings.settingsDefaultsAutoCompactScopeDefault(),
     ) { value ->
-        write { setAutoCompactLimit(defaults?.autoCompactTokenLimit, value.orEmpty()) }
+        write {
+            setAutoCompactLimit(
+                defaults?.autoCompactPercent,
+                value.orEmpty(),
+                defaults?.autoCompactTokenLimit,
+            )
+        }
     }
 }
 

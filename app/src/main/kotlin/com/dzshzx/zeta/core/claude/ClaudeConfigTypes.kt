@@ -29,6 +29,9 @@ data class ClaudeDefaults(
     val toolPermission: String? = null,
     /** Claude Code 的 settings.json 中 autoCompactEnabled，null 表示未显式设置。 */
     val autoCompactEnabled: Boolean? = null,
+    /** Codex 的压缩比例。使用默认或外部固定阈值时为 null。 */
+    val autoCompactPercent: Int? = null,
+    val autoCompactChoices: List<AutoCompactChoice> = emptyList(),
     /** 只有 Codex CLI 有：自动压缩阈值（model_auto_compact_token_limit），null 表示未设。 */
     val autoCompactTokenLimit: Long? = null,
     /**
@@ -39,6 +42,8 @@ data class ClaudeDefaults(
     /** 只有 Codex CLI 有：默认速度档（config.toml 的 service_tier），null 是没设，按标准。 */
     val speed: String? = null,
 )
+
+data class AutoCompactChoice(val percent: Int, val tokens: Long)
 
 data class ConfigFile(val path: String, val exists: Boolean, val size: Long)
 

@@ -10,8 +10,9 @@ import (
 )
 
 type object struct {
-	keys []string
-	vals map[string]any
+	compactPercent int // 仅 Codex 配置的文件头注释使用，不写入 CLI 配置键。
+	keys           []string
+	vals           map[string]any
 }
 
 func newObject() *object { return &object{vals: map[string]any{}} }

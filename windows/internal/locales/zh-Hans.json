@@ -6629,6 +6629,22 @@
   "@claudecfgAutoCompactLimit": {
     "description": "新对话默认里的自动压缩阈值下拉。"
   },
+  "claudecfgAutoCompactChoice": "{percent}%（{tokens}）",
+  "@claudecfgAutoCompactChoice": {
+    "description": "按上下文窗口百分比设置的自动压缩阈值，括号中显示换算后的 token 数。",
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      },
+      "tokens": {
+        "type": "String"
+      }
+    }
+  },
+  "claudecfgAutoCompactNeedsWindow": "请先设置上下文窗口，再选择自动压缩百分比。",
+  "@claudecfgAutoCompactNeedsWindow": {
+    "description": "没有可用的上下文窗口时显示在自动压缩阈值下方。"
+  },
   "claudecfgAutoCompactLimitDefault": "默认",
   "@claudecfgAutoCompactLimitDefault": {
     "description": "自动压缩阈值下拉的第一项：恢复工具默认。"

@@ -485,7 +485,7 @@ func TestCoreForwardContract(t *testing.T) {
 		},
 		Local: cfg.LocalSettings{
 			AutoCompact: true, CompactPercent: 70, CompactPercents: cfg.CompactPercents,
-			CompactWindows: cfg.CompactWindows, AutoCompactLimits: cfg.AutoCompactLimits, IdleChoices: cfg.IdleChoices,
+			CompactWindows: cfg.CompactWindows, IdleChoices: cfg.IdleChoices,
 			AutoTitle: true, Cwd: "/work",
 		},
 		Effort: cfg.EffortConfig{
@@ -548,7 +548,7 @@ func contractClaudeCfgDefaults() cfg.DeviceDefaults {
 		},
 		Local: cfg.LocalSettings{
 			AutoCompact: true, CompactPercent: 70, CompactPercents: cfg.CompactPercents,
-			CompactWindows: cfg.CompactWindows, AutoCompactLimits: cfg.AutoCompactLimits, IdleChoices: cfg.IdleChoices,
+			CompactWindows: cfg.CompactWindows, IdleChoices: cfg.IdleChoices,
 			AutoTitle: true, Cwd: "/work",
 		},
 		Effort: cfg.EffortConfig{

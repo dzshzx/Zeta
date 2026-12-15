@@ -41,17 +41,25 @@ func readPositiveInt64(s *object, key string) int64 {
 	return 0
 }
 
-func codexDefaultsOf(s *object) Defaults {
-	return Defaults{
+func (st *Store) codexDefaultsOf(s *object) Defaults {
+	d := Defaults{
+		AutoCompactChoices:         st.codexCompactChoices(s),
 		Model:                      nonBlank(s, "model"),
 		Effort:                     nonBlank(s, "model_reasoning_effort"),
 		CompactWindow:              readCompactWindow(s, "model_context_window"),
 		PermissionMode:             codexModeSetting(s),
-		AutoCompactTokenLimit:      readPositiveInt64(s, "model_auto_compact_token_limit"),
+		AutoCompactTokenLimit:      readPositiveInt64(s, codexLimitKey),
 		AutoCompactTokenLimitScope: nonBlank(s, "model_auto_compact_token_limit_scope"),
 		Speed:                      codexSpeedOf(s),
 		Efforts:                    []ModelEffort{},
 	}
+	for _, choice := range d.AutoCompactChoices {
+		if choice.Percent == s.compactPercent && choice.Tokens == d.AutoCompactTokenLimit {
+			d.AutoCompactPercent = choice.Percent
+			break
+		}
+	}
+	return d
 }
 
 // codexSpeedOf 是配置里的速度档（service_tier）；没设或不是速度档（如 flex）时是空串。
@@ -118,6 +126,7 @@ func (st *Store) setCodexDefaultModel(ctx context.Context, model string) (Defaul
 	model = strings.TrimSpace(model)
 	return st.editDefaults(ctx, func(s *object) error {
 		setOrDelete(s, "model", optional(model))
+		st.refreshCodexLimit(s)
 		return nil
 	})
 }
@@ -142,6 +151,8 @@ func (st *Store) codexModelCatalog(ctx context.Context) ModelCatalog {
 }
 
 type codexCachedModel struct {
+	ContextWindow            int64                     `json:"context_window"`
+	MaxContextWindow         int64                     `json:"max_context_window"`
 	Priority                 int                       `json:"priority"`
 	DefaultEffort            string                    `json:"default_reasoning_level"`
 	Slug                     string                    `json:"slug"`
@@ -153,11 +164,10 @@ type codexCachedModel struct {
 	ServiceTiers             sessionproto.ServiceTiers `json:"service_tiers"`
 }
 
-// CodexCachedModels 是首轮前供对话和模型目录共用的可见模型清单。
-func CodexCachedModels(home string) []RelayModel {
+func codexModelEntries(home string) []codexCachedModel {
 	data, _, ok := readHead(codexModelsCachePath(home), 2<<20)
 	if !ok || len(data) == 0 {
-		return []RelayModel{}
+		return nil
 	}
 	var entries []codexCachedModel
 	var wrapped struct {
@@ -166,9 +176,15 @@ func CodexCachedModels(home string) []RelayModel {
 	if json.Unmarshal(data, &wrapped) == nil && len(wrapped.Models) > 0 {
 		entries = wrapped.Models
 	} else if json.Unmarshal(data, &entries) != nil {
-		return []RelayModel{}
+		return nil
 	}
 	slices.SortStableFunc(entries, func(a, b codexCachedModel) int { return cmp.Compare(a.Priority, b.Priority) })
+	return entries
+}
+
+// CodexCachedModels 是首轮前供对话和模型目录共用的可见模型清单。
+func CodexCachedModels(home string) []RelayModel {
+	entries := codexModelEntries(home)
 	out := make([]RelayModel, 0, len(entries))
 	seen := map[string]bool{}
 	for _, m := range entries {

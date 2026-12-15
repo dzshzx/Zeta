@@ -505,7 +505,7 @@ func TestCodexAutoCompactLimit(t *testing.T) {
 	st := New(home).ForHarness("codex")
 	ctx := context.Background()
 
-	d, err := st.SetAutoCompactLimit(ctx, 180_000, "body_after_prefix")
+	d, err := st.SetAutoCompactLimit(ctx, 0, 180_000, "body_after_prefix")
 	if err != nil {
 		t.Fatalf("SetAutoCompactLimit: %v", err)
 	}
@@ -519,11 +519,11 @@ func TestCodexAutoCompactLimit(t *testing.T) {
 		t.Fatalf("config.toml 写回异常：\n%s", raw)
 	}
 
-	if _, err := st.SetAutoCompactLimit(ctx, 100_000, "invalid_scope"); err == nil {
+	if _, err := st.SetAutoCompactLimit(ctx, 0, 100_000, "invalid_scope"); err == nil {
 		t.Fatal("非法 scope 应报错")
 	}
 
-	d, err = st.SetAutoCompactLimit(ctx, 0, "")
+	d, err = st.SetAutoCompactLimit(ctx, 0, 0, "")
 	if err != nil {
 		t.Fatalf("clear SetAutoCompactLimit: %v", err)
 	}
@@ -733,5 +733,88 @@ func TestCodexUnsupportedApprovalPolicy(t *testing.T) {
 	var doc map[string]any
 	if err := toml.Unmarshal(raw, &doc); err != nil || len(doc) != 1 || doc["model"] != "m" {
 		t.Fatalf("清除后的配置 = %s, err=%v", raw, err)
+	}
+}
+
+func TestCodexPercentFollowsWindowAndModel(t *testing.T) {
+	home := t.TempDir()
+	ctx := t.Context()
+	st := New(home).ForHarness("codex")
+	path := codexSettingsPath(home)
+	write(t, path, "model = 'large'\nmodel_context_window = 800000\n")
+	write(t, codexModelsCachePath(home), `{"models":[{"slug":"large","context_window":272000,"max_context_window":872000},{"slug":"small","context_window":200000,"max_context_window":400000}]}`)
+	check := func(tokens int64) {
+		t.Helper()
+		d, err := New(home).ForHarness("codex").Defaults(ctx)
+		if err != nil || d.AutoCompactPercent != 80 || d.AutoCompactTokenLimit != tokens || d.AutoCompactTokenLimitScope != "total" || len(d.AutoCompactChoices) != 6 {
+			t.Fatalf("期望阈值 %d，读到 %+v, %v", tokens, d, err)
+		}
+	}
+	if _, err := st.SetAutoCompactLimit(ctx, 80, 0, "total"); err != nil {
+		t.Fatal(err)
+	}
+	check(640000)
+	if _, err := st.SetCompactWindow(ctx, 1000000); err != nil {
+		t.Fatal(err)
+	}
+	check(697600)
+	if _, err := st.SetDefaultModel(ctx, "small"); err != nil {
+		t.Fatal(err)
+	}
+	check(320000)
+	if _, err := st.SetCompactWindow(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	check(160000)
+	if _, err := st.SetDefaultModel(ctx, "large"); err != nil {
+		t.Fatal(err)
+	}
+	check(217600)
+	d, err := st.SetDefaultModel(ctx, "unknown")
+	if err != nil || d.AutoCompactTokenLimit != 0 || d.AutoCompactPercent != 0 || len(d.AutoCompactChoices) != 0 || d.AutoCompactTokenLimitScope != "" {
+		t.Fatalf("未知窗口应恢复默认 %+v %v", d, err)
+	}
+	if _, err := st.SetAutoCompactLimit(ctx, 80, 0, ""); err == nil {
+		t.Fatal("缺少窗口")
+	}
+}
+
+func TestCodexPercentExternalEdits(t *testing.T) {
+	home := t.TempDir()
+	st := New(home).ForHarness("codex")
+	path := codexSettingsPath(home)
+	ctx := t.Context()
+	write(t, path, "model_context_window = 800000\nmodel_auto_compact_token_limit = 640000\n")
+	d, err := st.Defaults(ctx)
+	if err != nil || d.AutoCompactPercent != 0 {
+		t.Fatalf("固定值被当成比例 %+v %v", d, err)
+	}
+	for _, p := range []int{-1, 91, 100} {
+		if _, err := st.SetAutoCompactLimit(ctx, p, 0, ""); err == nil {
+			t.Fatalf("接受非法比例 %d", p)
+		}
+	}
+	if _, err := st.SetAutoCompactLimit(ctx, 80, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	raw := read(t, path)
+	write(t, path, strings.Replace(raw, "800000", "400000", 1))
+	d, err = st.Defaults(ctx)
+	if err != nil || d.AutoCompactPercent != 0 || d.AutoCompactTokenLimit != 640000 {
+		t.Fatalf("外部修改窗口后显示错误 %+v %v", d, err)
+	}
+	write(t, path, strings.Replace(raw, "model_auto_compact_token_limit = 640000", "model_auto_compact_token_limit = 123456", 1))
+	d, err = st.SetCompactWindow(ctx, 400000)
+	if err != nil || d.AutoCompactPercent != 0 || d.AutoCompactTokenLimit != 123456 {
+		t.Fatalf("覆盖了外部修改 %+v %v", d, err)
+	}
+	if _, err := st.SetAutoCompactLimit(ctx, 90, 0, "total"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetAutoCompactLimit(ctx, 0, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if raw := read(t, path); strings.Contains(raw, "auto-compact") || strings.Contains(raw, codexLimitKey) {
+		t.Fatalf("残留阈值 %s", raw)
 	}
 }

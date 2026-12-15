@@ -32,6 +32,10 @@ type Defaults struct {
 	AutoCompactTokenLimit      int64  `json:"autoCompactTokenLimit,omitempty"`
 	AutoCompactTokenLimitScope string `json:"autoCompactTokenLimitScope,omitempty"`
 
+	// 仅 Codex 使用。比例为 0 时使用默认阈值或外部指定的固定值。
+	AutoCompactPercent int                              `json:"autoCompactPercent,omitempty"`
+	AutoCompactChoices []sessionproto.AutoCompactChoice `json:"autoCompactChoices,omitempty"`
+
 	// Speed 只有 Codex CLI 有：~/.codex/config.toml 的 service_tier（取值见 sessionproto.SpeedStandard 等），没设时为空
 	Speed string `json:"speed,omitempty"`
 }
@@ -167,6 +171,7 @@ func (st *Store) SetCompactWindow(ctx context.Context, tokens int64) (Defaults, 
 				v = json.Number(strconv.FormatInt(tokens, 10))
 			}
 			setOrDelete(s, key, v)
+			st.refreshCodexLimit(s)
 			return nil
 		})
 	})
@@ -186,12 +191,12 @@ func (st *Store) SetAutoCompactEnabled(ctx context.Context, enabled bool) (Defau
 }
 
 // SetAutoCompactLimit 写入或清除 Codex 的自动压缩阈值（model_auto_compact_token_limit）与计数范围（model_auto_compact_token_limit_scope）。
-// tokens 为 0 表示清除恢复默认；scope 允许为空、"total" 或 "body_after_prefix"。
-func (st *Store) SetAutoCompactLimit(ctx context.Context, tokens int64, scope string) (Defaults, error) {
+// percent 和 tokens 同为 0 恢复默认。固定值只用于保留用户在外部设置的阈值。
+func (st *Store) SetAutoCompactLimit(ctx context.Context, percent int, tokens int64, scope string) (Defaults, error) {
 	if !st.spec.Caps().AutoCompactLimit {
 		return Defaults{}, st.unsupportedConfigErr()
 	}
-	if tokens < 0 {
+	if tokens < 0 || (percent != 0 && tokens != 0) {
 		return Defaults{}, st.unsupportedConfigErr()
 	}
 	scope = strings.TrimSpace(scope)
@@ -200,16 +205,19 @@ func (st *Store) SetAutoCompactLimit(ctx context.Context, tokens int64, scope st
 	}
 	return st.withEffectiveModel(ctx, func() (Defaults, error) {
 		return st.editDefaults(ctx, func(s *object) error {
-			var v any
-			if tokens > 0 {
-				v = json.Number(strconv.FormatInt(tokens, 10))
-			}
-			setOrDelete(s, "model_auto_compact_token_limit", v)
-			if tokens == 0 && scope == "" {
-				s.del("model_auto_compact_token_limit_scope")
+			if percent != 0 {
+				if err := st.setCodexPercent(s, percent); err != nil {
+					return err
+				}
 			} else {
-				setOrDelete(s, "model_auto_compact_token_limit_scope", optional(scope))
+				s.compactPercent = 0
+				if tokens > 0 {
+					s.set(codexLimitKey, json.Number(strconv.FormatInt(tokens, 10)))
+				} else {
+					s.del(codexLimitKey)
+				}
 			}
+			setOrDelete(s, "model_auto_compact_token_limit_scope", optional(scope))
 			return nil
 		})
 	})

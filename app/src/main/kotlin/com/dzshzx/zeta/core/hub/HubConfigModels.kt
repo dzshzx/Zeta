@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core.hub
 
 import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.EffortLevels
+import com.dzshzx.zeta.core.claude.AutoCompactChoice
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.wire.ClaudeDefaultsWire
 import com.dzshzx.zeta.core.hub.wire.ClaudeLocalWire
@@ -65,7 +66,6 @@ data class HubClaudeLocal(
     val cwd: String,
     val compactPercents: List<Int> = emptyList(),
     val compactWindows: List<Long> = emptyList(),
-    val autoCompactLimits: List<Long> = emptyList(),
     val idleChoices: List<Int> = emptyList(),
 ) {
     fun effectiveCompactPercents(): List<Int> =
@@ -74,9 +74,6 @@ data class HubClaudeLocal(
     fun effectiveCompactWindows(): List<Long> =
         compactWindows.filter { it > 0L }.ifEmpty { DEFAULT_COMPACT_WINDOWS }
 
-    fun effectiveAutoCompactLimits(): List<Long> =
-        autoCompactLimits.filter { it > 0L }.ifEmpty { DEFAULT_AUTO_COMPACT_LIMITS }
-
     fun effectiveIdleChoices(): List<Int> =
         idleChoices.filter { it >= 0 }.ifEmpty { DEFAULT_IDLE_CHOICES }
 
@@ -84,8 +81,6 @@ data class HubClaudeLocal(
         private val DEFAULT_COMPACT_PERCENTS = listOf(50, 60, 70, 80, 90)
         private val DEFAULT_COMPACT_WINDOWS =
             listOf(200_000L, 300_000L, 400_000L, 500_000L, 600_000L, 800_000L, 1_000_000L)
-        private val DEFAULT_AUTO_COMPACT_LIMITS =
-            listOf(100_000L, 150_000L, 200_000L, 300_000L, 400_000L, 500_000L)
         private val DEFAULT_IDLE_CHOICES = listOf(5, 10, 30, 60, 120, 0)
     }
 }
@@ -228,7 +223,6 @@ internal object HubConfigDecoder {
             cwd = wire.cwd,
             compactPercents = wire.compactPercents.orEmpty(),
             compactWindows = wire.compactWindows.orEmpty(),
-            autoCompactLimits = wire.autoCompactLimits.orEmpty(),
             idleChoices = wire.idleChoices.orEmpty(),
         )
 
@@ -264,6 +258,9 @@ internal object HubConfigDecoder {
             compactWindow = w.compactWindow.takeIf { it > 0 },
             toolPermission = w.toolPermission.ifEmpty { null },
             autoCompactEnabled = w.autoCompactEnabled,
+            autoCompactPercent = w.autoCompactPercent.takeIf { it > 0 },
+            autoCompactChoices =
+                w.autoCompactChoices.orEmpty().map { AutoCompactChoice(it.percent, it.tokens) },
             autoCompactTokenLimit = w.autoCompactTokenLimit.takeIf { it > 0 },
             autoCompactTokenLimitScope = w.autoCompactTokenLimitScope,
             speed = w.speed.ifEmpty { null },

@@ -17725,6 +17725,20 @@ object Strings {
     fun settingsDefaultsAutoCompactLimitDefault(): String = catalog.say("settingsDefaultsAutoCompactLimitDefault")
 
     /**
+     * 「{percent}%（{tokens}）」
+     *
+     * Codex 自动压缩选项，同时显示窗口比例和对应的 token 数。
+     */
+    fun settingsDefaultsAutoCompactChoice(percent: Int, tokens: String): String = catalog.say("settingsDefaultsAutoCompactChoice", mapOf("percent" to percent, "tokens" to tokens))
+
+    /**
+     * 「请先设置上下文窗口，再选择压缩比例。」
+     *
+     * 无法确定 Codex 模型窗口时，说明如何启用自动压缩比例。
+     */
+    fun settingsDefaultsAutoCompactNeedsWindow(): String = catalog.say("settingsDefaultsAutoCompactNeedsWindow")
+
+    /**
      * 「自动压缩计数范围」
      *
      * 主机页新对话默认里 Codex 自动压缩计数范围（model_auto_compact_token_limit_scope）的标题。

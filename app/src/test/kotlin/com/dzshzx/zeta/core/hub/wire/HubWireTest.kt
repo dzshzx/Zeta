@@ -7,6 +7,7 @@ import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.ServeError
+import com.dzshzx.zeta.core.claude.AutoCompactChoice
 import com.dzshzx.zeta.core.claude.parseDefaults
 import com.dzshzx.zeta.core.hub.BusySendModes
 import com.dzshzx.zeta.core.hub.ChatOmittedField
@@ -49,6 +50,20 @@ import org.junit.Test
 
 class HubWireTest {
     private val fixtureDir = File("../hub/mobile/testdata")
+
+    @Test
+    fun codexCompactChoicesComeFromDeviceDefaults() {
+        val response =
+            HubWireJson.parseObject(
+                """{"defaults":{"compactWindow":800000,"autoCompactPercent":80,"autoCompactTokenLimit":640000,"autoCompactChoices":[{"percent":80,"tokens":640000},{"percent":85,"tokens":680000}]}}""",
+            )
+        val defaults = HubConfigDecoder.decodeDeviceDefaults(response).defaults
+        assertEquals(80, defaults.autoCompactPercent)
+        assertEquals(
+            listOf(AutoCompactChoice(80, 640_000L), AutoCompactChoice(85, 680_000L)),
+            defaults.autoCompactChoices,
+        )
+    }
 
     @Serializable
     private data class OptionalSample(
@@ -440,12 +455,10 @@ class HubWireTest {
             listOf(200_000L, 300_000L, 400_000L, 500_000L, 600_000L, 800_000L, 1_000_000L),
             defaults.local?.compactWindows,
         )
-        assertEquals(
-            listOf(100_000L, 150_000L, 200_000L, 300_000L, 400_000L, 500_000L),
-            defaults.local?.autoCompactLimits,
-        )
         assertEquals(listOf(5, 10, 30, 60, 120, 0), defaults.local?.idleChoices)
         assertEquals(250_000L, defaults.defaults.autoCompactTokenLimit)
+        assertNull(defaults.defaults.autoCompactPercent)
+        assertTrue(defaults.defaults.autoCompactChoices.isEmpty())
         assertEquals("total", defaults.defaults.autoCompactTokenLimitScope)
         assertEquals(true, defaults.defaults.autoCompactEnabled)
         assertEquals("high", defaults.effort?.inlineValue)

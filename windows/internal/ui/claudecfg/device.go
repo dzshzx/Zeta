@@ -457,13 +457,36 @@ func (p *Page) compactWindowRow(l *widget.List, d coreapi.Defaults, disabled boo
 }
 
 func (p *Page) autoCompactLimitRows(l *widget.List, d coreapi.Defaults, disabled bool) {
-	p.tokenChoiceRow(l, "auto-compact-limit", locales.ClaudecfgAutoCompactLimit(), locales.ClaudecfgAutoCompactLimitDefault(), cfg.AutoCompactLimits, d.AutoCompactTokenLimit, disabled, func(tokens int64) {
-		scope := d.AutoCompactTokenLimitScope
-		if tokens == 0 {
-			scope = ""
+	title := locales.ClaudecfgAutoCompactLimit()
+	labels := []string{locales.ClaudecfgAutoCompactLimitDefault()}
+	selected := 0
+	for i, opt := range d.AutoCompactChoices {
+		labels = append(labels, locales.ClaudecfgAutoCompactChoice(opt.Percent, usage.FormatTokens(opt.Tokens)))
+		if opt.Percent == d.AutoCompactPercent {
+			selected = i + 1
 		}
-		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
-			return p.opts.Core.SetAutoCompactLimit(ctx, tokens, scope)
+	}
+	// 外部写入的固定阈值只展示原值，即便它恰好与某一档相等。
+	if selected == 0 && d.AutoCompactTokenLimit > 0 {
+		selected = len(labels)
+		labels = append(labels, usage.FormatTokens(d.AutoCompactTokenLimit))
+	}
+	summary := ""
+	if len(d.AutoCompactChoices) == 0 {
+		summary = locales.ClaudecfgAutoCompactNeedsWindow()
+	}
+	item(l, title, summary, func() {
+		choice("auto-compact-limit", title, labels, selected, disabled || len(labels) == 1, func(i int) {
+			if i > len(d.AutoCompactChoices) {
+				return
+			}
+			percent, scope := 0, ""
+			if i > 0 {
+				percent, scope = d.AutoCompactChoices[i-1].Percent, d.AutoCompactTokenLimitScope
+			}
+			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
+				return p.opts.Core.SetAutoCompactLimit(ctx, percent, 0, scope)
+			})
 		})
 	})
 
@@ -472,7 +495,11 @@ func (p *Page) autoCompactLimitRows(l *widget.List, d coreapi.Defaults, disabled
 		scopeValues, scopeLabels := optionChoices(scopes, locales.ClaudecfgAutoCompactScopeDefault())
 		valueChoice(l, "auto-compact-scope", locales.ClaudecfgAutoCompactScope(), scopeValues, scopeLabels, d.AutoCompactTokenLimitScope, disabled, func(scope string) {
 			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
-				return p.opts.Core.SetAutoCompactLimit(ctx, d.AutoCompactTokenLimit, scope)
+				var tokens int64
+				if d.AutoCompactPercent == 0 {
+					tokens = d.AutoCompactTokenLimit
+				}
+				return p.opts.Core.SetAutoCompactLimit(ctx, d.AutoCompactPercent, tokens, scope)
 			})
 		})
 	}
