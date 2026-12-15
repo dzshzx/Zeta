@@ -492,7 +492,7 @@ func artifactDocBody(d *artifactDoc, wrapLines bool) {
 	if d.scroll == nil {
 		d.scroll = ui.NewScrollState()
 	}
-	ui.ScrollView().TrackScroll(d.scroll).Key("artifact-doc").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+	widget.ScrollPage().TrackScroll(d.scroll).Key("artifact-doc").Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.Padding(8, 32, 32, 32)).Children(func() {
 			d.md.View(d.content.Content).Style(style.Width(style.Fill))
 			if footer != "" {

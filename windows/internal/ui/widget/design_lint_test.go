@@ -22,7 +22,8 @@ import (
 //  5. 业务层直读 Theme：除 widget/ 包内封装外，禁止直接调用 c.Theme()；
 //  6. 按钮链式覆写高度：禁止对 Small*Button / PrimaryButton 设置 style.MinHeight(...)，须传 widget.ButtonHeight；
 //  7. 越界微小字号：禁止显式小于 12 DIP 的 .FontSize(数字字面量)（不误杀公式或大标题）；
-//  8. 新增 PopoverMenu：除侧栏行尾既定白名单（sidebar.go）外，禁止散落新增 PopoverMenu / PopoverMenuButton。
+//  8. 新增 PopoverMenu：除侧栏行尾既定白名单（sidebar.go）外，禁止散落新增 PopoverMenu / PopoverMenuButton；
+//  9. 滚动视图和滑块样式由 widget 统一提供。
 func TestDesignLint(t *testing.T) {
 	uiRoot := filepath.Clean("..")
 	fset := token.NewFileSet()
@@ -101,12 +102,18 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 		out = append(out, fmt.Sprintf("%s:%d: %s", rel, p.Line, msg))
 	}
 	inWidget := strings.HasPrefix(rel, "widget/")
-	stylePkg := ""
+	stylePkg, uiPkg := "", ""
 	for _, imp := range file.Imports {
-		if imp.Path.Value == `"github.com/egoist/mygo/style"` {
+		switch imp.Path.Value {
+		case `"github.com/egoist/mygo/style"`:
 			stylePkg = "style"
 			if imp.Name != nil {
 				stylePkg = imp.Name.Name
+			}
+		case `"github.com/egoist/mygo/ui"`:
+			uiPkg = "ui"
+			if imp.Name != nil {
+				uiPkg = imp.Name.Name
 			}
 		}
 	}
@@ -200,6 +207,15 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 			group := enclosingAttrs(stack)
 			if group != nil && isStandardButtonCall(group.Fun.(*ast.SelectorExpr).X) {
 				add(call.Pos(), "禁止对标准按钮链式覆写 .MinHeight(...)，请传入 widget.ButtonHeight(...)")
+			}
+
+		case "ScrollView":
+			if pkg, ok := sel.X.(*ast.Ident); !inWidget && ok && pkg.Obj == nil && pkg.Name == uiPkg {
+				add(call.Pos(), "滚动区域请使用 widget.ScrollBody / ScrollPage / ScrollRow")
+			}
+		case "ScrollbarStyle":
+			if !inWidget {
+				add(call.Pos(), "滑块外观请在 widget.Theme 统一设置")
 			}
 
 		case "PopoverMenu", "PopoverMenuButton":
@@ -417,4 +433,24 @@ func exprIdentName(expr ast.Expr) string {
 		return e.Sel.Name
 	}
 	return ""
+}
+
+func TestDesignLintRejectsLocalScrollStyle(t *testing.T) {
+	const src = `package p
+import gui "github.com/egoist/mygo/ui"
+func f() {
+	gui.ScrollView().ScrollbarStyle(gui.ScrollbarStyle{})
+	widget.ScrollBody()
+}`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "sample.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lintFile(fset, file, "page/sample.go"); len(got) != 2 {
+		t.Fatalf("应拦截直接创建滚动区和局部覆写样式：%v", got)
+	}
+	if got := lintFile(fset, file, "widget/scroll.go"); len(got) != 0 {
+		t.Fatalf("不应拦截公共滚动组件：%v", got)
+	}
 }

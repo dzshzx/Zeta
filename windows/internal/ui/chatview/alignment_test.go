@@ -106,9 +106,9 @@ func TestBlockMathScrollBottomClearance(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到后续段落：%q", tt.Texts())
 	}
-	// 块公式容器底部至少预留 ScrollbarTrack（12 DIP）加上 Markdown 段落间距。
-	if gap := tail.Y - (fRect.Y + fRect.H); gap < widget.ScrollbarTrack+6 {
-		t.Errorf("块公式底边到后续段落间距 %v 过小，未给滚动条留足空间（ScrollbarTrack=%v）", gap, widget.ScrollbarTrack)
+	// 块公式容器底部至少预留 ScrollbarGutter（12 DIP）加上 Markdown 段落间距。
+	if gap := tail.Y - (fRect.Y + fRect.H); gap < widget.ScrollbarGutter+6 {
+		t.Errorf("块公式底边到后续段落间距 %v 过小，未给滚动条留足空间（ScrollbarGutter=%v）", gap, widget.ScrollbarGutter)
 	}
 }
 

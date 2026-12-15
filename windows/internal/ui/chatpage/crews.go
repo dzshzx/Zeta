@@ -176,7 +176,7 @@ func (a *Page) swarmDock(p *chatPane, crew *chat.SwarmCrew) {
 	if *open {
 		crewHeader(widget.IconTeam, crew.Title, "", open)
 		// 名单最多占窗口的四成，再多在里面滚，上面总还看得见对话
-		ui.ScrollView().Key("dock-crew-list").Style(style.Width(style.Fill), style.MaxHeight(func() style.Length { return style.Px(c.Size().Get().Height * 0.4) })).Children(func() { crewMembers(crew.Members, widget.Of().DockTray, true) })
+		widget.ScrollBody().Key("dock-crew-list").Style(style.MaxHeight(func() style.Length { return style.Px(c.Size().Get().Height * 0.4) })).Children(func() { crewMembers(crew.Members, widget.Of().DockTray, true) })
 		a.swarmJump(p)
 		return
 	}

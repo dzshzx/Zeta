@@ -92,7 +92,7 @@ func (a *Page) launchDialog(p *chatPane) {
 	title := locales.ComposerLaunchTitle(h.Names.Title)
 	widget.Dialog(&s.open, func() {
 		widget.DialogTitle(title, "")
-		ui.ScrollView().Key("launch-body").Style(style.Width(style.Fill), style.MaxHeight(420), style.Shrink(1)).Children(func() {
+		widget.ScrollBody().Key("launch-body").Style(style.MaxHeight(420)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill)).Children(func() {
 				if h.Caps.Sandbox {
 					chatBranch(func() bool { return s.sandbox }, func() {

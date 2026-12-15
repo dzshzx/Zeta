@@ -383,7 +383,7 @@ func (a *Page) agentDock(p *chatPane, rows []agentPanelRow, count int) {
 	if !state.dockOpen {
 		return
 	}
-	ui.ScrollView().Key("dock-agent-list").Style(style.Width(style.Fill), style.MaxHeight(func() style.Length { return style.Px(c.Size().Get().Height * 0.3) })).Children(func() {
+	widget.ScrollBody().Key("dock-agent-list").Style(style.MaxHeight(func() style.Length { return style.Px(c.Size().Get().Height * 0.3) })).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(0, stripContentX, 6, stripContentX)).Children(func() {
 			for _, r := range rows {
 				a.agentShortcut(p, r, "dock")

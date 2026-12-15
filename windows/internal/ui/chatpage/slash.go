@@ -115,7 +115,7 @@ func (a *Page) slashList(p *chatPane) {
 	m.chosen = min(max(m.chosen, 0), len(list)-1)
 	trigger := string(s.TriggerChar())
 	innerShape := widget.ShapeComposer.Inner(10)
-	widget.Surface{Shape: innerShape}.Paint(ui.ScrollView().Key("slash")).Style(style.Width(style.Fill), style.MaxHeight(slashCommandHeight), style.Margin(0, 0, 4, 0)).Label(locales.SlashCommands()).Children(func() {
+	widget.Surface{Shape: innerShape}.Paint(widget.ScrollBody().Key("slash")).Style(style.MaxHeight(slashCommandHeight), style.Margin(0, 0, 4, 0)).Label(locales.SlashCommands()).Children(func() {
 		ui.Column().Style(style.Width(style.Fill)).Children(func() {
 			for i, cmd := range list {
 				row := slashRow(cmd, trigger, i == m.chosen)
@@ -133,7 +133,7 @@ func (a *Page) slashList(p *chatPane) {
 func slashRow(cmd chat.Command, trigger string, chosen bool) ui.Element {
 	k := widget.Of()
 	prefix := trigger + cmd.Name
-	row := ui.Column().Label(prefix).Role(ui.RoleButton).Style(style.Width(style.Fill), style.Padding(7, 6), style.Gap(1), style.Cursor(style.CursorPointer))
+	row := ui.Column().Label(prefix).Role(ui.RoleButton).Style(style.Width(style.Fill), style.Padding(7, widget.ScrollbarGutter, 7, 6), style.Gap(1), style.Cursor(style.CursorPointer))
 	var fill style.Color
 	if chosen {
 		fill = k.Hover

@@ -249,7 +249,7 @@ func (a *Page) mcpListView(p *chatPane, s *mcpPanel) {
 		ui.Text(locales.McpEmpty()).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.Padding(16, widget.DialogPadding))
 	case s.servers != nil:
 		own, zeta := splitMCP(s.servers)
-		ui.ScrollView().Key("mcp-list").Style(style.Width(style.Fill), style.MaxHeight(440), style.Shrink(1)).Children(func() {
+		widget.ScrollBody().Key("mcp-list").Style(style.MaxHeight(440)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(4, 0), style.Gap(12)).Children(func() {
 				a.mcpGroup(p, s, own)
 				a.mcpGroup(p, s, zeta)

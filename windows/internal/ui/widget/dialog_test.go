@@ -102,3 +102,38 @@ func TestAlertDismissesAndReopensFromModel(t *testing.T) {
 		t.Fatalf("再打开并确定后还有偏差：open=%v dismissed=%d confirmed=%d", open, dismissed, confirmed)
 	}
 }
+
+func TestDialogMessageScrollsBetweenTitleAndInput(t *testing.T) {
+	open, value, submitted := true, "新名字", false
+	message := strings.Repeat("检查工作目录与名称。", 180)
+	tt := tester.New(t, func() {
+		ui.Current().SetTheme(Theme(false))
+		InputDialog(&open, "修改名称", message, &value, "名称", "确定", func() bool { return true }, func() { submitted = true })
+	}, 720, 480)
+	tt.SetTitleBar(ui.TitleBar{Height: DesktopBarHeight, Bottom: DesktopBarHeight, Right: 138})
+	tt.Resize(480, 320)
+	dialog, ok := tt.AccessByRole(ui.RoleDialog, "")
+	panel := dialog.Bounds
+	if !ok || panel.Y < DesktopBarHeight || panel.Y+panel.H > 320 {
+		t.Fatalf("弹窗 %v 侵入标题栏或越过窗口底边", panel)
+	}
+	area, ok := tt.AccessByRole(ui.RoleScroll, "")
+	scroll := area.Bounds
+	if !ok || scroll.Empty() || panel.X+panel.W-scroll.X-scroll.W > 1 {
+		t.Fatalf("说明滚动区 %v 未贴住弹窗 %v 内沿", scroll, panel)
+	}
+	in, _ := tt.Find("名称")
+	button, _ := tt.Find("确定")
+	if in.Empty() || button.Empty() || scroll.Y+scroll.H > in.Y || in.Y+in.H > button.Y || button.Y+button.H > panel.Y+panel.H {
+		t.Fatalf("说明 %v、输入框 %v 或确定按钮 %v 被弹窗 %v 裁切", scroll, in, button, panel)
+	}
+	x := scroll.X + scroll.W - ScrollbarTrack/2
+	tt.Drag(ui.Point{X: x, Y: scroll.Y + 8}, ui.Point{X: x, Y: scroll.Y + scroll.H - 2})
+	if r, ok := tt.Find(message); !ok || r.Y+r.H > scroll.Y+scroll.H+1 {
+		t.Fatalf("在右侧拖动后仍看不到说明末尾，正文 %v，视口 %v", r, scroll)
+	}
+	tt.ClickAt(button.Center())
+	if !submitted || open {
+		t.Fatal("滚动后无法在原位置确认")
+	}
+}

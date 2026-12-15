@@ -369,11 +369,13 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 func promptBlock(v *subagentView, prompt string) {
 	k := widget.Of()
 	long := utf8.RuneCountInString(prompt) > 160 || strings.Count(prompt, "\n") > 2
-	chatview.PromptBubble(style.Color{}).
-		Style(style.AlignSelf(style.End), style.Margin(4, 0, 12, 0)).
-		ContextMenu(func(m *ui.Menu) {
-			m.Item(locales.CommonCopy()).OnClick(func() { chatview.CopyMarkdown(prompt) })
-		}).Children(func() {
+	bubble := chatview.PromptBubble(style.Color{}).Style(style.AlignSelf(style.End), style.Margin(4, 0, 12, 0))
+	if long && v.promptOpen {
+		bubble.Style(style.PaddingRight(0))
+	}
+	bubble.ContextMenu(func(m *ui.Menu) {
+		m.Item(locales.CommonCopy()).OnClick(func() { chatview.CopyMarkdown(prompt) })
+	}).Children(func() {
 		text := func() ui.Element {
 			return ui.Text(prompt).Style(style.FontSize(widget.SizeBodyXL), style.LineHeight(1.44), style.TextColor(k.Text))
 		}
@@ -384,7 +386,9 @@ func promptBlock(v *subagentView, prompt string) {
 			text().Style(style.MaxLines(3), style.Ellipsis("…"))
 			widget.TextButton(locales.SubagentExpandPrompt()).Expanded(false).Style(style.AlignSelf(style.Start), style.Margin(4, 0, 0, -10)).OnClick(viewstate.Action(func() { v.promptOpen = true }))
 		default:
-			ui.ScrollView().Key("subagent/prompt").Style(style.Width(style.Fill), style.MaxHeight(240)).Selectable().Children(func() { text() })
+			widget.ScrollBody().Key("subagent/prompt").Style(style.MaxHeight(240)).Selectable().Children(func() {
+				text().Style(style.MarginRight(chatview.PromptBubbleInset))
+			})
 			widget.TextButton(locales.SubagentCollapse()).Expanded(true).Style(style.AlignSelf(style.Start), style.Margin(4, 0, 0, -10)).OnClick(viewstate.Action(func() { v.promptOpen = false }))
 		}
 	})

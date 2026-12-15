@@ -5,7 +5,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// DesktopBarHeight 与系统按钮的高度一致。主窗口的菜单栏占据这一行，只有这里和全屏看图需要避让系统按钮。
+// DesktopBarHeight 与系统按钮的高度一致。主窗口的菜单栏占据这一行，浮层按窗口实际预留的按钮区域避让。
 const DesktopBarHeight = 35
 
 // TitleBarHeight 是对话和各页面自己的顶栏高度。

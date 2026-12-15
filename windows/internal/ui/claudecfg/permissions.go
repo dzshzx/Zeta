@@ -582,7 +582,7 @@ func (p *Page) dirsDialog(e *dirsEdit) {
 func (p *Page) autoModeDialog(e *autoModeEdit) {
 	widget.WideDialog(&e.open, 560, func() {
 		widget.DialogTitle(locales.ClaudecfgPermAutoMode(), "")
-		ui.ScrollView().Key("perm-automode-scroll").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxHeight(520), mygostyle.Shrink(1)).Children(func() {
+		widget.ScrollBody().Key("perm-automode-scroll").Style(mygostyle.MaxHeight(520)).Children(func() {
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, widget.DialogPadding, 8, widget.DialogPadding), mygostyle.Gap(12)).Children(func() {
 				ui.Text(locales.ClaudecfgPermAutoModeHint()).
 					Style(mygostyle.FontSize(widget.SizeBodyXS), mygostyle.LineHeight(1.4), mygostyle.TextColor(widget.Of().Secondary))

@@ -223,3 +223,26 @@ func TestSearchPanelCommandShortcut(t *testing.T) {
 		t.Fatalf("关闭操作搜索后输入内容为 %q", in.Value)
 	}
 }
+
+func TestSearchPanelFitsBelowWindowControls(t *testing.T) {
+	f := newChatFixture(t)
+	f.tt.SetTitleBar(uitest.WindowTitleBar)
+	f.tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
+	for _, height := range []float32{480, 320, 540} {
+		f.tt.Resize(720, height)
+		panel, ok := f.tt.AccessByRole(ui.RoleDialog, "")
+		if !ok || panel.Bounds.Y < uitest.WindowTitleBar.Bottom || panel.Bounds.Y+panel.Bounds.H > height {
+			t.Fatalf("窗口高 %v，搜索弹窗 %v 越界", height, panel.Bounds)
+		}
+		list, ok := f.tt.Find(locales.SearchResults())
+		if !ok || list.Empty() || list.Y+list.H > panel.Bounds.Y+panel.Bounds.H {
+			t.Fatalf("搜索结果 %v 超出弹窗 %v", list, panel.Bounds)
+		}
+		if height >= 390 {
+			hint, ok := f.tt.Find("Esc " + locales.CommonClose())
+			if !ok || hint.Y < list.Y+list.H || hint.Y+hint.H > panel.Bounds.Y+panel.Bounds.H {
+				t.Fatalf("底栏提示 %v 与搜索结果 %v 重叠或被弹窗 %v 裁切", hint, list, panel.Bounds)
+			}
+		}
+	}
+}

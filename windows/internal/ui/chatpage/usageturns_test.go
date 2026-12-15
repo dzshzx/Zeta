@@ -178,7 +178,7 @@ func TestUsagePopoverLeavesRoomForScrollbar(t *testing.T) {
 	if !ok {
 		t.Fatalf("没有上下文那一行：%q", f.tt.Texts())
 	}
-	track := box.Bounds.X + box.Bounds.W - widget.PopupScrollbar().TrackWidth
+	track := box.Bounds.X + box.Bounds.W - widget.ScrollbarTrack
 	if gap := track - (value.X + value.W); gap < 4 {
 		t.Errorf("数字与滚动条之间只剩 %v，需要至少 4 DIP", gap)
 	}
@@ -235,7 +235,7 @@ func TestUsagePopoverFitsAroundComposer(t *testing.T) {
 		}
 		if height == 660 {
 			// 在浮层的右边缘拖动滑块，验证滚动条实际可用的位置。
-			x := body.X + body.W - widget.PopupScrollbar().TrackWidth/2
+			x := body.X + body.W - widget.ScrollbarTrack/2
 			f.tt.Drag(ui.Point{X: x, Y: body.Y + 12}, ui.Point{X: x, Y: body.Y + body.H - 4})
 			if last, ok := f.tt.Find("首轮后显示"); !ok || last.Y < body.Y || last.Y+last.H > body.Y+body.H {
 				t.Errorf("滚到底时上下文说明 %v 没有完整露在滚动区 %v 内", last, body)

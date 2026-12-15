@@ -144,10 +144,10 @@ func (a *Page) agentMentions(p *chatPane) {
 		}
 		m.chosen = min(m.chosen, len(choices)-1)
 		k := widget.Of()
-		ui.ScrollView().Key("agent-mentions").Style(style.Width(style.Fill), style.MaxHeight(slashCommandHeight)).Label(locales.WsAgentMention()).Children(func() {
+		widget.ScrollBody().Key("agent-mentions").Style(style.MaxHeight(slashCommandHeight)).Label(locales.WsAgentMention()).Children(func() {
 			ui.Column().Style(style.Width(style.Fill)).Children(func() {
 				for i, r := range choices {
-					b := ui.ButtonBase().Label(locales.WsAgentSendTo(r.name)).KeepFocus().Style(style.Width(style.Fill), style.Justify(style.Start), style.Align(style.Center), style.Gap(8), style.Padding(7, 8), style.Cursor(style.CursorPointer))
+					b := ui.ButtonBase().Label(locales.WsAgentSendTo(r.name)).KeepFocus().Style(style.Width(style.Fill), style.Justify(style.Start), style.Align(style.Center), style.Gap(8), style.Padding(7, widget.ScrollbarGutter, 7, 8), style.Cursor(style.CursorPointer))
 					var fill style.Color
 					if i == m.chosen {
 						fill = k.Hover

@@ -278,13 +278,13 @@ func detailBlock(text string, wrapLines bool) {
 	}
 	k := widget.Of()
 	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, widget.DialogPadding)).Children(func() {
-		var sc ui.Element
+		sc := widget.ScrollBody()
 		if wrapLines {
-			sc = ui.ScrollView().Key("detail-wrap")
+			sc.Key("detail-wrap")
 		} else {
-			sc = ui.ScrollView().Style(mygostyle.Overflow(mygostyle.ScrollBoth)).Key("detail-nowrap")
+			sc.Style(mygostyle.Overflow(mygostyle.ScrollBoth)).Key("detail-nowrap")
 		}
-		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock, Edge: k.Divider}.Paint(sc).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxHeight(260)).Selectable()
+		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock, Edge: k.Divider}.Paint(sc).Style(mygostyle.MaxHeight(260)).Selectable()
 		box.Children(func() {
 			el := ui.Text(text).Style(mygostyle.FontSize(widget.SizeBodyXS), mygostyle.LineHeight(1.25), mygostyle.Font(widget.Mono), mygostyle.TextColor(k.Secondary), mygostyle.Padding(10, 12))
 			if !wrapLines {

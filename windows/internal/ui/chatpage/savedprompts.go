@@ -55,10 +55,10 @@ func (a *Page) promptList(p *chatPane) {
 			}
 			widget.DialogTitle(locales.SavedPromptsTitle(), summary)
 			if len(list) > 0 {
-				ui.ScrollView().Key("body").Style(s.Width(s.Fill), s.MaxHeight(420), s.Shrink(1)).Children(func() {
+				widget.ScrollBody().Key("body").Style(s.MaxHeight(420)).Children(func() {
 					// 上下留 3 DIP 保护首末行按钮焦点环；左留 12（加 pick 12 对齐 24 标题基线）；
-					// 右留 ScrollbarTrack+4（16），避开滚动条并使 16 DIP 图标右缘对齐 24 基线。
-					ui.Column().Style(s.Width(s.Fill), s.Padding(3, widget.ScrollbarTrack+4, 3, widget.DialogPadding-12), s.Gap(4)).Children(func() {
+					// 右留 ScrollbarGutter+4（16），避开滚动条并使 16 DIP 图标右缘对齐 24 基线。
+					ui.Column().Style(s.Width(s.Fill), s.Padding(3, widget.ScrollbarGutter+4, 3, widget.DialogPadding-12), s.Gap(4)).Children(func() {
 						for i, pr := range list {
 							a.promptRow(p, pr, i == 0, i == len(list)-1)
 						}
@@ -145,9 +145,9 @@ func (a *Page) promptEditor() {
 	}
 	widget.Dialog(&d.open, func() {
 		widget.DialogTitle(title, "")
-		ui.Column().Style(s.Width(s.Fill), s.Padding(0, widget.DialogPadding, 4, widget.DialogPadding), s.Gap(6)).Children(func() {
+		ui.Column().Style(widget.ScrollBounds(), s.Padding(0, widget.DialogPadding, 4, widget.DialogPadding), s.Gap(6)).Children(func() {
 			widget.LineInput(&d.name, 1, locales.SavedPromptsNamePlaceholder()).Label(locales.SavedPromptsName()).AutoFocus()
-			widget.LineInput(&d.text, 8, locales.SavedPromptsText()).Label(locales.SavedPromptsText()).Style(s.MinHeight(96))
+			widget.TextArea(&d.text, 4, 8).Placeholder(locales.SavedPromptsText()).Label(locales.SavedPromptsText()).Style(s.Width(s.Fill), s.Shrink(1))
 			// 空着时不报错，「保存」变灰就够了
 			chatBranch(problem, func() {
 				if why := problem(); why != "" && d.text != "" {

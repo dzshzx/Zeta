@@ -419,7 +419,7 @@ func (p *Page) documentPreview(draft string) {
 		})
 		return
 	}
-	box := ui.ScrollView().Key("preview").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
+	box := widget.ScrollPage().Key("preview")
 	widget.CardSurface(k).Paint(box)
 	box.Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16)).Children(func() { s.md.View(body).Style(style.Width(style.Fill)) })

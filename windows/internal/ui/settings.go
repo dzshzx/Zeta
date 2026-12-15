@@ -80,7 +80,7 @@ func (a *App) settingsNav() {
 				widget.NavItem(widget.IconBack, locales.SettingsBackToApp(), hint, false).Style(style.Width(0), style.Grow(1)).OnClick(viewstate.Action(a.leaveSettings))
 			})
 		})
-		ui.ScrollView().Key("settings-nav").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		widget.ScrollPage().Key("settings-nav").Children(func() {
 			ui.Column().Style(style.Padding(4, 10, 12, 10), style.Gap(2)).Children(a.settingsCategories)
 		})
 	})
