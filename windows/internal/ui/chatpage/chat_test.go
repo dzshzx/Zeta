@@ -43,6 +43,10 @@ func newChatFixture(t *testing.T) *chatFixture {
 	return f
 }
 
+func (f *chatFixture) itemsByRole(role ui.AccessRole) []ui.AccessInfo {
+	return slices.DeleteFunc(f.tt.AccessAll(), func(a ui.AccessInfo) bool { return a.Role != role })
+}
+
 func (f *chatFixture) link() *hubtest.ChatLink { return f.devices.Chat(f.id) }
 
 func (f *chatFixture) replay(name string) {

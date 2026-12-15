@@ -184,7 +184,7 @@ func TestSubagentPromptExpands(t *testing.T) {
 		t.Fatal("展开后没有指令正文")
 	}
 	var viewport ui.Rect
-	for _, area := range f.menuItems(ui.RoleScroll) {
+	for _, area := range f.itemsByRole(ui.RoleScroll) {
 		if area.Bounds.Contains(ui.Point{X: text.X + 1, Y: text.Y + 1}) {
 			viewport = area.Bounds
 		}

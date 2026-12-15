@@ -72,7 +72,7 @@ func TestComposerModelButtonLabels(t *testing.T) {
 	f.push(`"process":true,"reported_model":"claude-opus-5-5","models":` + uitest.ReportedModels)
 	f.see(t, "Opus 5.5")
 	f.click(t, "模型：Opus 5.5")
-	radios := f.menuItems(ui.RoleMenuItemRadio)
+	radios := f.itemsByRole(ui.RoleMenuItemRadio)
 	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "Opus 5.5" }); idx < 0 || !radios[idx].Checked {
 		t.Fatalf("应勾选 Opus：%+v", radios)
 	}
@@ -87,7 +87,7 @@ func TestComposerModelButtonLabels(t *testing.T) {
 	f.notSee(t, "默认（Sonnet 4.6）")
 	f.click(t, "模型：Sonnet 4.6")
 	f.click(t, "更多模型")
-	radios = f.menuItems(ui.RoleMenuItemRadio)
+	radios = f.itemsByRole(ui.RoleMenuItemRadio)
 	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "Sonnet 4.6" }); idx < 0 || !radios[idx].Checked {
 		t.Fatalf("应勾选 Sonnet：%+v", radios)
 	}
@@ -101,7 +101,7 @@ func TestComposerModelButtonLabels(t *testing.T) {
 	f.push(`"model":"opus"`)
 	f.see(t, "Opus 5.5")
 	f.click(t, "模型：Opus 5.5")
-	radios = f.menuItems(ui.RoleMenuItemRadio)
+	radios = f.itemsByRole(ui.RoleMenuItemRadio)
 	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "Opus 5.5" }); idx < 0 || !radios[idx].Checked {
 		t.Fatalf("显式选模型时应勾选 Opus 5.5：%+v", radios)
 	}
@@ -131,7 +131,7 @@ func TestComposerModelMenuDisabledWhenRelayEmpty(t *testing.T) {
 	f.click(t, "模型")
 	f.tt.Key(ui.Alt, ui.KeyM)
 	f.tt.Frame()
-	if items := f.menuItems(ui.RoleMenuItemRadio); len(items) != 0 {
+	if items := f.itemsByRole(ui.RoleMenuItemRadio); len(items) != 0 {
 		t.Fatalf("空列表中转不应打开模型菜单：%+v", items)
 	}
 }
@@ -175,7 +175,7 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 	f.click(t, "模型")
 	f.tt.Key(ui.Alt, ui.KeyM)
 	f.tt.Frame()
-	if items := f.menuItems(ui.RoleMenuItemRadio); len(items) != 0 {
+	if items := f.itemsByRole(ui.RoleMenuItemRadio); len(items) != 0 {
 		t.Fatalf("切换账号中不应打开模型菜单：%+v", items)
 	}
 	deferPost = false
@@ -304,7 +304,7 @@ func TestComposerUltracodeToggle(t *testing.T) {
 	f.newChat(t)
 	f.replay("turn")
 	ultracodeItems := func() []ui.AccessInfo {
-		return slices.DeleteFunc(f.menuItems(ui.RoleMenuItemCheckBox), func(a ui.AccessInfo) bool { return a.Name != "Ultracode" })
+		return slices.DeleteFunc(f.itemsByRole(ui.RoleMenuItemCheckBox), func(a ui.AccessInfo) bool { return a.Name != "Ultracode" })
 	}
 
 	f.push(`"ultracode":null`)
@@ -332,7 +332,7 @@ func TestComposerUltracodeToggle(t *testing.T) {
 	if got := ultracodeItems(); len(got) != 1 || !got[0].Checked {
 		t.Fatalf("开着时：%+v", got)
 	}
-	if n := len(slices.DeleteFunc(f.menuItems(ui.RoleMenuItemRadio), func(a ui.AccessInfo) bool { return !a.Checked })); n != 1 {
+	if n := len(slices.DeleteFunc(f.itemsByRole(ui.RoleMenuItemRadio), func(a ui.AccessInfo) bool { return !a.Checked })); n != 1 {
 		t.Fatalf("档位那组应只有一个勾：%d", n)
 	}
 	f.click(t, "Ultracode")
@@ -353,7 +353,7 @@ func TestComposerUltracodeToggle(t *testing.T) {
 	if got := ultracodeItems(); len(got) != 1 {
 		t.Fatalf("模型不支持思考强度时应仍有 Ultracode 开关：%+v", got)
 	}
-	if radios := f.menuItems(ui.RoleMenuItemRadio); len(radios) != 0 {
+	if radios := f.itemsByRole(ui.RoleMenuItemRadio); len(radios) != 0 {
 		t.Fatalf("模型不支持思考强度时不该列档位：%+v", radios)
 	}
 }
@@ -372,7 +372,7 @@ func TestComposerSpeedChoices(t *testing.T) {
 	const label = "思考强度：中"
 	checked := func() []string {
 		var names []string
-		for _, a := range f.menuItems(ui.RoleMenuItemRadio) {
+		for _, a := range f.itemsByRole(ui.RoleMenuItemRadio) {
 			if a.Checked {
 				names = append(names, a.Name)
 			}
@@ -420,7 +420,7 @@ func TestComposerCodexModesAndSpeed(t *testing.T) {
 	f.push(`"harness":"codex","ultracode":null,"reported_model":"astra","models":[{"value":"astra","supportedEffortLevels":["low","high","ultra","persistent"],"speedTiers":["priority"]}],"effort":"ultra","speed":"priority"`)
 	f.click(t, locales.ComposerEffortSpeed(locales.ComposerEffortChosen("Ultra"), "Fast"))
 	var checked []string
-	for _, row := range f.menuItems(ui.RoleMenuItemRadio) {
+	for _, row := range f.itemsByRole(ui.RoleMenuItemRadio) {
 		if row.Name == "默认" {
 			t.Fatal("不应出现默认项")
 		}

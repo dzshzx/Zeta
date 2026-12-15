@@ -19,13 +19,9 @@ func agyChat(t *testing.T, allowAll string) *chatFixture {
 	return f
 }
 
-func (f *chatFixture) menuItems(role ui.AccessRole) []ui.AccessInfo {
-	return slices.DeleteFunc(f.tt.AccessAll(), func(a ui.AccessInfo) bool { return a.Role != role })
-}
-
 func (f *chatFixture) allowAllItem(t *testing.T) ui.AccessInfo {
 	t.Helper()
-	items := f.menuItems(ui.RoleMenuItemCheckBox)
+	items := f.itemsByRole(ui.RoleMenuItemCheckBox)
 	if len(items) != 1 || items[0].Name != "本对话全部放行" {
 		t.Fatalf("勾选项：%+v", items)
 	}
@@ -39,7 +35,7 @@ func TestAgyModeMenuAllowAll(t *testing.T) {
 	f.see(t, "模式", "工具放行", "仅对此对话生效，不修改设置")
 	f.notSee(t, "完全放行")
 	var modes []string
-	for _, a := range f.menuItems(ui.RoleMenuItemRadio) {
+	for _, a := range f.itemsByRole(ui.RoleMenuItemRadio) {
 		modes = append(modes, a.Name)
 	}
 	if !slices.Equal(modes, []string{"逐项确认", "自动接受编辑", "计划模式", "自动判断"}) {
@@ -93,10 +89,10 @@ func TestClaudeModeMenuUnchanged(t *testing.T) {
 	f.newChat(t)
 	f.replay("turn")
 	f.click(t, "权限模式：逐项确认")
-	if n := len(f.menuItems(ui.RoleMenuItemRadio)); n != 6 {
+	if n := len(f.itemsByRole(ui.RoleMenuItemRadio)); n != 6 {
 		t.Fatalf("模式 %d 项", n)
 	}
-	if items := f.menuItems(ui.RoleMenuItemCheckBox); len(items) != 0 {
+	if items := f.itemsByRole(ui.RoleMenuItemCheckBox); len(items) != 0 {
 		t.Fatalf("勾选项：%+v", items)
 	}
 	f.see(t, "完全放行")
