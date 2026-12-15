@@ -821,14 +821,7 @@ private fun loginAccount(
     }
     val service = accounts.accounts(backend, harness)
     LaunchedEffect(backend, harness) { if (service.state == null) service.refresh() }
-    return service.state?.let { listed ->
-        listed.relay?.let { AccountStatus.relay(it.name, it.baseUrl) }
-            ?: AccountStatus(
-                loggedIn = listed.loggedIn,
-                email = listed.current?.email?.ifBlank { null },
-                plan = listed.current?.plan?.ifBlank { null },
-            )
-    }
+    return service.state?.let { AccountStatus.fromAccounts(it) }
 }
 
 @Composable

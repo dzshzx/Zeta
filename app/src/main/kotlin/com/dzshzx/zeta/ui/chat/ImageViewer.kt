@@ -299,13 +299,13 @@ private fun ViewerPage(
     onTap: () -> Unit,
 ) {
     val waiting = ref is RemoteImage && waitsForTap(ref)
-    val loaded = if (waiting) null else rememberChatImage(ref)
+    val loaded = if (waiting) null else rememberChatImage(ref, keepOriginal = true)
     val bitmap = loaded?.bitmap
     if (bitmap != null) {
         val context = LocalImageContext.current
         val key = context.cacheKey(ref, LocalBackend.current)
-        DisposableEffect(bitmap, key) {
-            ImageStore.original(key)?.let { originals[key] = it }
+        DisposableEffect(loaded, key) {
+            loaded.original?.let { originals[key] = it }
             onDispose { originals.remove(key) }
         }
         ZoomableImage(bitmap, zoom, onTap)

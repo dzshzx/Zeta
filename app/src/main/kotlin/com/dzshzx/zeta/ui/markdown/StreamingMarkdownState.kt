@@ -48,28 +48,29 @@ class StreamingMarkdownState {
     private val targets = MutableStateFlow<Submission?>(null)
     private val session = StreamingGfmParserSession()
     private val sessionLock = Mutex()
-    private var nextSeq = 0L
-
     private var publishedSeq = -1L
 
     internal fun submit(content: String, isStreaming: Boolean, style: MarkdownInlineStyle) {
         val target = Target(content, isStreaming, style)
         // 解析忙时 StateFlow 只保留最新目标。解析完成后直接追到最新正文，不依赖显现动画的下一帧。
-        if (target != targets.value?.target) targets.value = Submission(target, nextSeq++)
+        val previous = targets.value
+        if (target != previous?.target)
+            targets.value = Submission(target, (previous?.seq ?: -1L) + 1)
     }
 
     internal suspend fun runParser() {
         targets.filterNotNull().collect { submission ->
-            if (submission.seq <= publishedSeq) return@collect
-            val target = submission.target
-            val result = sessionLock.withLock {
-                withContext(Dispatchers.Default) {
-                    session.parse(target.content, !target.streaming, target.style)
+            sessionLock.withLock {
+                if (submission.seq <= publishedSeq) return@withLock
+                val target = submission.target
+                val result =
+                    withContext(Dispatchers.Default) {
+                        session.parse(target.content, !target.streaming, target.style)
+                    }
+                if (shouldPublish(target, targets.value?.target)) {
+                    snapshot = result
+                    publishedSeq = submission.seq
                 }
-            }
-            if (submission.seq > publishedSeq && shouldPublish(target, targets.value?.target)) {
-                snapshot = result
-                publishedSeq = submission.seq
             }
         }
     }

@@ -258,7 +258,7 @@ class EnvController(
         for (harness in listOf(Harnesses.AGY, Harnesses.CODEX)) {
             accounts.refreshAccounts(Backends.LOCAL, harness) { state ->
                 if (state != null && settings.env?.rootfs == config.rootfs) {
-                    setAccount(harness, hubAccountStatus(state))
+                    setAccount(harness, AccountStatus.fromAccounts(state))
                 }
             }
         }
@@ -290,14 +290,6 @@ class EnvController(
                     .stdout
             },
         )
-
-    private fun hubAccountStatus(state: AccountsState): AccountStatus =
-        state.relay?.let { AccountStatus.relay(it.name, it.baseUrl) }
-            ?: AccountStatus(
-                loggedIn = state.loggedIn,
-                email = state.current?.email?.ifBlank { null },
-                plan = state.current?.plan?.ifBlank { null },
-            )
 
     fun checkHealth() {
         val config = settings.env ?: return

@@ -266,6 +266,9 @@ class MarkdownParseTest {
         val samples =
             listOf(
                 "第一段 ABC 中英文混排。\n\n第二段 1.2 **加粗** 与 [链接](https://example.org)",
+                "连续追加普通文字 \\(a+b\\)\n\n又一段连续文字**加粗**及后续",
+                "普通文字连续追加[未完成链接](https://example.org)结束",
+                "文本连续追加  两个空格后换行\n---",
                 "普通段落\n---\n\n引用 [文档][a]\n\n[a]: https://example.org",
                 "标题\n\n```kotlin\nval x = 42\n  // 缩进\n\nval s = `value`\n```\n后续内容",
                 "~~~js\n  a\r\n\t b\n~~~\n\n   ```\n    c\n   ```",
