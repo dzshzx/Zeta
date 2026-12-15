@@ -247,8 +247,12 @@ func (a *Page) inspectorToggleButton(p *chatPane) {
 		m.Item(text).OnClick(viewstate.Action(func() { a.pinSummary(!pinned) }))
 		m.Item(locales.WsSummaryDock()).Checked(w.docked).OnClick(viewstate.Action(func() { a.dockSummary(p) }))
 	})
+	ui.Watch(overlay, func(on, _ bool) {
+		if !on {
+			popup.Set(false)
+		}
+	})
 	ui.Show(overlay, func() {
-		ui.OnCleanup(func() { popup.Set(false) })
 		ui.PopoverBase(b, popup, func(panel ui.Element) {
 			widget.Shadow(widget.Surface{Shape: widget.ShapePopup, Fill: k.Card, Edge: k.Divider}.Paint(panel), k)
 			a.inspectorRail(p, true)

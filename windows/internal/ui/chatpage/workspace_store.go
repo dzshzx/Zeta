@@ -68,7 +68,7 @@ func (a *Page) disposeWorkspace(p *chatPane) {
 		}
 	}
 	w.open = false
-	a.syncWorkspaceWatch(p)
+	a.syncAgentWatch(p)
 	for _, t := range w.tabs {
 		a.releaseTab(t)
 	}

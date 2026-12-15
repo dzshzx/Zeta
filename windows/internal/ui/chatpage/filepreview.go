@@ -193,15 +193,19 @@ func (a *Page) openFileAt(p *chatPane, filePath string, line int) {
 		a.toast = clientlocales.HubOffline(a.hub.Name(p.src.Backend))
 		return
 	}
-	if a.shell != nil && a.shell.TasksShown() {
-		a.probeFile(p, nil, filePath)
+	if a.usesPageStack(p) {
+		if resolved := a.resolveWorkspacePath(p, filePath); resolved != "" {
+			a.probeFile(p, nil, resolved, line)
+		}
 	} else {
 		a.workspaceFile(p, filePath, line, false)
 	}
 }
 
 // 先占好标签位置。迟到的探测结果只能更新原来的标签，不能让正在看的标签失去焦点。
-func (a *Page) probeFile(p *chatPane, tab *workspaceTab, filePath string) {
+func (a *Page) probeFile(p *chatPane, tab *workspaceTab, filePath string, line int) {
+	origin := a.location()
+	tasks := a.shell != nil && a.shell.TasksShown()
 	files := a.hub.FileClient(p.src.Backend)
 	a.async(func() func() {
 		ctx, cancel := context.WithTimeout(context.Background(), filePreviewReadTimeout)
@@ -228,7 +232,7 @@ func (a *Page) probeFile(p *chatPane, tab *workspaceTab, filePath string) {
 			}
 		}
 		return func() {
-			if p != a.pane || (tab != nil && p.ws.byID(tab.id) != tab) || (tab == nil && !a.shell.TasksShown()) {
+			if p != a.pane || (tab != nil && p.ws.byID(tab.id) != tab) || (tab == nil && (a.location() != origin || tasks != (a.shell != nil && a.shell.TasksShown()))) {
 				return
 			}
 			// 即时操作（看图、下载确认等）只对仍然选中的请求生效。
@@ -270,11 +274,11 @@ func (a *Page) probeFile(p *chatPane, tab *workspaceTab, filePath string) {
 					a.openImages(p.list, []items.Image{im}, 0)
 				}
 			case web:
-				a.openWebPreview(p, tab, st.Kind, st.Name, st.Path, st.Size)
+				a.openWebPreview(p, tab, st.Kind, st.Name, st.Path, st.Size, line)
 			case st.Kind == coreapi.ArtifactMarkdown || st.Kind == coreapi.ArtifactText:
 				var d *artifactDoc
 				if tab == nil {
-					d = &artifactDoc{byFile: true, backend: p.src.Backend, md: a.newDocRenderer(p)}
+					d = &artifactDoc{byFile: true, backend: p.src.Backend, md: a.newDocRenderer(p), code: workspaceCode{line: line}}
 					p.pages.stack = append(p.pages.stack, subpage{doc: d})
 				} else {
 					d = tab.stack[0].doc
@@ -300,7 +304,7 @@ func (a *Page) newDocRenderer(p *chatPane) *chatview.Document {
 	return md
 }
 
-func (a *Page) openWebPreview(p *chatPane, tab *workspaceTab, fileKind string, name, remotePath string, size int64) {
+func (a *Page) openWebPreview(p *chatPane, tab *workspaceTab, fileKind string, name, remotePath string, size int64, line int) {
 	if p == nil || p.src == nil {
 		return
 	}
@@ -323,13 +327,14 @@ func (a *Page) openWebPreview(p *chatPane, tab *workspaceTab, fileKind string, n
 		backend: p.src.Backend,
 		loading: true,
 	}
+	if tab != nil && tab.top().doc != nil {
+		line = tab.top().doc.code.line
+	}
+	if line > 0 && kind == previewKindHTML {
+		wp.code.line = line
+		wp.mode = 1
+	}
 	if tab != nil {
-		if len(tab.stack) > 0 && tab.stack[0].doc != nil {
-			wp.code.line = tab.stack[0].doc.code.line
-			if wp.code.line > 0 && kind == previewKindHTML {
-				wp.mode = 1
-			}
-		}
 		tab.kind, tab.title, tab.path = wsWeb, name, remotePath
 		tab.stack = []subpage{{web: wp}}
 	} else {

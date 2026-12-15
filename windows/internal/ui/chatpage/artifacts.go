@@ -51,7 +51,7 @@ func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
 		return
 	}
 	var tab *workspaceTab
-	if a.shell == nil || !a.shell.TasksShown() {
+	if !a.usesPageStack(p) {
 		var fresh bool
 		tab, fresh = a.showWorkspaceFile(p, art.Path, art.Name, false, 0)
 		if !fresh {
@@ -59,7 +59,7 @@ func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
 		}
 	}
 	if web {
-		a.openWebPreview(p, tab, art.Kind, art.Name, art.Path, art.Size)
+		a.openWebPreview(p, tab, art.Kind, art.Name, art.Path, art.Size, 0)
 		return
 	}
 	var d *artifactDoc
@@ -149,11 +149,45 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 			if d.path == "" {
 				d.path = got.Path
 			}
-			if tab := p.fileTab(d, nil); tab != nil && tab.path == "" {
-				tab.path = d.path
+			if tab := p.fileTab(d, nil); tab != nil && tab.path == "" && d.path != "" {
+				a.resolveArtifactTab(p, tab, d.path)
 			}
 		})
 	})
+}
+
+// 只有名称的产物拿到路径后，标签和所有指向它的返回路径改用正式标识。
+func (a *Page) resolveArtifactTab(p *chatPane, t *workspaceTab, file string) {
+	w := &p.ws
+	old, id := t.id, wsDoc+":"+file
+	if existing := w.byID(id); existing != nil && existing != t {
+		// 同路径的文件可能已从文件树打开。保留它的阅读位置，尚未加载时直接沿用产物正文。
+		if len(existing.stack) == 0 {
+			existing.stack = t.stack
+		}
+		existing.preview = existing.preview && t.preview
+		i := slices.Index(w.tabs, t)
+		w.tabs = slices.Delete(w.tabs, i, i+1)
+	} else {
+		t.id, t.path = id, file
+	}
+	if w.active == old {
+		w.active = id
+	}
+	for _, other := range w.tabs {
+		if other.opener == old {
+			other.opener = id
+			if other.id == id {
+				other.opener = ""
+			}
+		}
+	}
+	for i := range w.closed {
+		if w.closed[i].Opener == old {
+			w.closed[i].Opener = id
+		}
+	}
+	a.workspaceSave(p)
 }
 
 func paneHasArtifactDoc(p *chatPane, d *artifactDoc) bool {
@@ -429,7 +463,7 @@ func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
 			widget.PageMessage(failure, "", locales.CommonRetry(), func() {
 				if tab != nil && d.byFile && d.kind == "" {
 					d.failed = nil
-					a.probeFile(p, tab, d.path)
+					a.probeFile(p, tab, d.path, d.code.line)
 					return
 				}
 				a.loadArtifactDoc(p, d)

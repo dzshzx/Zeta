@@ -110,7 +110,7 @@ func (a *Page) workspaceLayout(p *chatPane, main func()) {
 			w.autoHidden = true
 			w.tabsMenu = false
 			p.focusInput()
-			a.syncWorkspaceWatch(p)
+			a.syncAgentWatch(p)
 		} else {
 			w.autoHidden = false
 			a.workspaceLoad(p, w.current())

@@ -2,11 +2,9 @@ package chatpage
 
 import (
 	"cmp"
-	"context"
 	"slices"
 	"time"
 
-	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
@@ -56,7 +54,6 @@ type workspace struct {
 	popup              *ui.Signal[bool]
 	key                workspaceKey
 	suspendSave        bool
-	watched            *subagentView
 	repo               workspaceRepo
 }
 
@@ -176,39 +173,7 @@ func (a *Page) workspaceLoad(p *chatPane, t *workspaceTab) {
 		a.workspaceFile(p, t.path, 0, false)
 		return
 	}
-	a.syncWorkspaceWatch(p)
-}
-
-// 只订阅当前子对话。被隐藏的标签留下阅读位置，不在后台反复读取历史。
-func (a *Page) syncWorkspaceWatch(p *chatPane) {
-	w := &p.ws
-	var v *subagentView
-	if w.visible() {
-		v = w.current().top().agent
-	}
-	old := w.watched
-	if old == v {
-		return
-	}
-	w.watched = v
-	if old != nil && (v == nil || old.toolUseID != v.toolUseID) {
-		target := chat.SubagentTarget(old.toolUseID)
-		if !p.pages.watches(target) {
-			a.runOnPane(p, func(ctx context.Context, c *chat.Conversation) error { return c.Watch(ctx, target, false) }, nil)
-		}
-	}
-	if v != nil && (old == nil || v.toolUseID != old.toolUseID) {
-		v.rev = 0
-		v.failed = ""
-		id := v.toolUseID
-		a.runOnPane(p, func(ctx context.Context, c *chat.Conversation) error {
-			return c.Watch(ctx, chat.SubagentTarget(id), true)
-		}, func(err error) {
-			if w.watched == v {
-				v.failed = err.Error()
-			}
-		})
-	}
+	a.syncAgentWatch(p)
 }
 
 func (a *Page) workspaceBack(p *chatPane) {
@@ -219,7 +184,7 @@ func (a *Page) workspaceBack(p *chatPane) {
 	}
 	if t.kind == wsAgents || t.kind == wsTasks {
 		t.stack = t.stack[:len(t.stack)-1]
-		a.syncWorkspaceWatch(p)
+		a.syncAgentWatch(p)
 		a.workspaceSave(p)
 		return
 	}
@@ -243,7 +208,10 @@ func (a *Page) workspaceClose(p *chatPane, id string) {
 	if t == nil {
 		return
 	}
-	w.dismissSummary()
+	foreground := w.visible() && w.active == id
+	if foreground {
+		w.dismissSummary()
+	}
 	idx := slices.Index(w.tabs, t)
 	w.tabs = slices.Delete(w.tabs, idx, idx+1)
 	if !t.preview {
@@ -266,13 +234,20 @@ func (a *Page) workspaceClose(p *chatPane, id string) {
 			if next == nil {
 				next = w.tabs[min(idx, len(w.tabs)-1)]
 			}
-			a.workspaceSelect(p, next.id)
-			return
+			if foreground {
+				a.workspaceSelect(p, next.id)
+				return
+			}
+			// 文件探测回包也会移除占位页。已收起时只更新下一次打开要显示的标签。
+			w.active = next.id
+		} else {
+			w.open, w.full, w.tabsMenu, w.autoHidden = false, false, false, false
+			if foreground {
+				p.focusInput()
+			}
 		}
-		w.open, w.full, w.tabsMenu = false, false, false
-		p.focusInput()
 	}
-	a.syncWorkspaceWatch(p)
+	a.syncAgentWatch(p)
 	a.workspaceSave(p)
 }
 
@@ -320,7 +295,7 @@ func (a *Page) workspaceToggle(p *chatPane) {
 	if w.open {
 		a.workspaceLoad(p, w.current())
 	} else {
-		a.syncWorkspaceWatch(p)
+		a.syncAgentWatch(p)
 	}
 	a.workspaceSave(p)
 }
