@@ -91,9 +91,14 @@ func (cl *Client) SetAutoCompactEnabled(ctx context.Context, enabled bool) (Defa
 	return get[Defaults](ctx, cl.c, "config.defaults.setAutoCompact", params{"value": enabled})
 }
 
-// SetAutoCompactLimit 写入或清除 Codex 的自动压缩阈值与计数范围（config.defaults.setAutoCompactLimit）。
-func (cl *Client) SetAutoCompactLimit(ctx context.Context, percent int, tokens int64, scope string) (Defaults, error) {
-	return get[Defaults](ctx, cl.c, "config.defaults.setAutoCompactLimit", params{"percent": percent, "value": tokens, "scope": scope})
+// SetAutoCompactLimit 设置自动压缩比例，0 表示恢复默认。
+func (cl *Client) SetAutoCompactLimit(ctx context.Context, percent int) (Defaults, error) {
+	return get[Defaults](ctx, cl.c, "config.defaults.setAutoCompactLimit", params{"percent": percent})
+}
+
+// SetAutoCompactScope 只更新计数范围。
+func (cl *Client) SetAutoCompactScope(ctx context.Context, scope string) (Defaults, error) {
+	return get[Defaults](ctx, cl.c, "config.defaults.setAutoCompactLimit", params{"scope": scope})
 }
 
 // ConfigFile 是一个配置文件在不在、多大。

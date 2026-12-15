@@ -505,7 +505,8 @@ func TestCodexAutoCompactLimit(t *testing.T) {
 	st := New(home).ForHarness("codex")
 	ctx := context.Background()
 
-	d, err := st.SetAutoCompactLimit(ctx, 0, 180_000, "body_after_prefix")
+	write(t, cfgPath, "model_auto_compact_token_limit = 180000\n"+read(t, cfgPath))
+	d, err := st.SetAutoCompactLimit(ctx, nil, new("body_after_prefix"))
 	if err != nil {
 		t.Fatalf("SetAutoCompactLimit: %v", err)
 	}
@@ -519,11 +520,11 @@ func TestCodexAutoCompactLimit(t *testing.T) {
 		t.Fatalf("config.toml 写回异常：\n%s", raw)
 	}
 
-	if _, err := st.SetAutoCompactLimit(ctx, 0, 100_000, "invalid_scope"); err == nil {
+	if _, err := st.SetAutoCompactLimit(ctx, nil, new("invalid_scope")); err == nil {
 		t.Fatal("非法 scope 应报错")
 	}
 
-	d, err = st.SetAutoCompactLimit(ctx, 0, 0, "")
+	d, err = st.SetAutoCompactLimit(ctx, new(0), nil)
 	if err != nil {
 		t.Fatalf("clear SetAutoCompactLimit: %v", err)
 	}
@@ -750,7 +751,10 @@ func TestCodexPercentFollowsWindowAndModel(t *testing.T) {
 			t.Fatalf("期望阈值 %d，读到 %+v, %v", tokens, d, err)
 		}
 	}
-	if _, err := st.SetAutoCompactLimit(ctx, 80, 0, "total"); err != nil {
+	if _, err := st.SetAutoCompactLimit(ctx, nil, new("total")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetAutoCompactLimit(ctx, new(80), nil); err != nil {
 		t.Fatal(err)
 	}
 	check(640000)
@@ -774,7 +778,7 @@ func TestCodexPercentFollowsWindowAndModel(t *testing.T) {
 	if err != nil || d.AutoCompactTokenLimit != 0 || d.AutoCompactPercent != 0 || len(d.AutoCompactChoices) != 0 || d.AutoCompactTokenLimitScope != "" {
 		t.Fatalf("未知窗口应恢复默认 %+v %v", d, err)
 	}
-	if _, err := st.SetAutoCompactLimit(ctx, 80, 0, ""); err == nil {
+	if _, err := st.SetAutoCompactLimit(ctx, new(80), nil); err == nil {
 		t.Fatal("缺少窗口")
 	}
 }
@@ -790,11 +794,11 @@ func TestCodexPercentExternalEdits(t *testing.T) {
 		t.Fatalf("固定值被当成比例 %+v %v", d, err)
 	}
 	for _, p := range []int{-1, 91, 100} {
-		if _, err := st.SetAutoCompactLimit(ctx, p, 0, ""); err == nil {
+		if _, err := st.SetAutoCompactLimit(ctx, new(p), nil); err == nil {
 			t.Fatalf("接受非法比例 %d", p)
 		}
 	}
-	if _, err := st.SetAutoCompactLimit(ctx, 80, 0, ""); err != nil {
+	if _, err := st.SetAutoCompactLimit(ctx, new(80), nil); err != nil {
 		t.Fatal(err)
 	}
 	raw := read(t, path)
@@ -808,10 +812,10 @@ func TestCodexPercentExternalEdits(t *testing.T) {
 	if err != nil || d.AutoCompactPercent != 0 || d.AutoCompactTokenLimit != 123456 {
 		t.Fatalf("覆盖了外部修改 %+v %v", d, err)
 	}
-	if _, err := st.SetAutoCompactLimit(ctx, 90, 0, "total"); err != nil {
+	if _, err := st.SetAutoCompactLimit(ctx, new(90), nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetAutoCompactLimit(ctx, 0, 0, ""); err != nil {
+	if _, err := st.SetAutoCompactLimit(ctx, new(0), nil); err != nil {
 		t.Fatal(err)
 	}
 	if raw := read(t, path); strings.Contains(raw, "auto-compact") || strings.Contains(raw, codexLimitKey) {

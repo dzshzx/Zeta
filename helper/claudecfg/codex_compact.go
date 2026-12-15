@@ -79,7 +79,8 @@ func (st *Store) editCodexCompact(edit func(*object, []codexCachedModel) error) 
 	return codexDefaultsOf(s, entries), nil
 }
 
-func setCodexLimit(s *object, entries []codexCachedModel, percent int, tokens int64) bool {
+func setCodexLimit(s *object, entries []codexCachedModel, percent int) bool {
+	var tokens int64
 	if percent != 0 {
 		window := codexWindow(s, entries)
 		if window < 2 || !slices.Contains(codexPercents, percent) {
@@ -89,6 +90,7 @@ func setCodexLimit(s *object, entries []codexCachedModel, percent int, tokens in
 		s.header = compactHeader(percent, tokens)
 	} else {
 		s.header = ""
+		s.del("model_auto_compact_token_limit_scope")
 	}
 	setTokenCount(s, codexLimitKey, tokens)
 	return true
@@ -97,10 +99,9 @@ func setCodexLimit(s *object, entries []codexCachedModel, percent int, tokens in
 func (st *Store) editCodexWindow(edit func(*object)) (Defaults, error) {
 	return st.editCodexCompact(func(s *object, entries []codexCachedModel) error {
 		edit(s)
-		if p := compactPercent(s); p != 0 && !setCodexLimit(s, entries, p, 0) {
+		if p := compactPercent(s); p != 0 && !setCodexLimit(s, entries, p) {
 			// 无法确定新窗口时恢复默认，避免套用旧窗口的阈值。
-			setCodexLimit(s, entries, 0, 0)
-			s.del("model_auto_compact_token_limit_scope")
+			setCodexLimit(s, entries, 0)
 		}
 		return nil
 	})

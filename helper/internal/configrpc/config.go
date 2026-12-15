@@ -263,11 +263,10 @@ func setAutoCompact(ctx context.Context, s *claudecfg.Store, p struct {
 }
 
 func setAutoCompactLimit(ctx context.Context, s *claudecfg.Store, p struct {
-	Percent int    `json:"percent"`
-	Value   int64  `json:"value"`
-	Scope   string `json:"scope"`
+	Percent *int    `json:"percent"`
+	Scope   *string `json:"scope"`
 }) (any, error) {
-	return s.SetAutoCompactLimit(ctx, p.Percent, p.Value, p.Scope)
+	return s.SetAutoCompactLimit(ctx, p.Percent, p.Scope)
 }
 
 type pathParams struct {

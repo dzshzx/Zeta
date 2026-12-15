@@ -224,9 +224,7 @@ internal fun AutoCompactLimitPreference(
             else null,
     ) { value ->
         if (value != current) {
-            val nextScope =
-                if (value == null) "" else defaults?.autoCompactTokenLimitScope.orEmpty()
-            write { setAutoCompactLimit(value?.toInt(), nextScope) }
+            write { setAutoCompactLimit(value?.toInt()) }
         }
     }
 }
@@ -246,13 +244,7 @@ internal fun AutoCompactLimitScopePreference(
         value = defaults?.autoCompactTokenLimitScope?.ifEmpty { null },
         followLabel = Strings.settingsDefaultsAutoCompactScopeDefault(),
     ) { value ->
-        write {
-            setAutoCompactLimit(
-                defaults?.autoCompactPercent,
-                value.orEmpty(),
-                defaults?.autoCompactTokenLimit,
-            )
-        }
+        write { setAutoCompactScope(value.orEmpty()) }
     }
 }
 
