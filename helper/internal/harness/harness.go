@@ -349,7 +349,7 @@ func relayOpsFor(p accounts.RelayProvider, home string) claudecfg.RelayOps {
 		Active:          func() bool { return p.CurrentRelay(home) != "" },
 		ReadCatalog:     func(ctx context.Context) (claudecfg.ModelCatalog, error) { return p.ReadModelCatalog(ctx, home) },
 		DefaultModel:    func(ctx context.Context) (string, error) { return p.RelayDefaultModel(ctx, home) },
-		SetDefaultModel: func(ctx context.Context, v string) (bool, error) { return p.SetRelayDefaultModel(ctx, home, v) },
+		SetDefaultModel: func(ctx context.Context, v string) (string, bool, error) { return p.SetRelayDefaultModel(ctx, home, v) },
 	}
 }
 

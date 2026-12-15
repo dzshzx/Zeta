@@ -32,9 +32,10 @@ func TestStoreRelayDefaultModelOverrideAndCatalogFallback(t *testing.T) {
 					}, nil
 				},
 				DefaultModel: func(context.Context) (string, error) { return relayModel, nil },
-				SetDefaultModel: func(_ context.Context, model string) (bool, error) {
+				SetDefaultModel: func(_ context.Context, model string) (string, bool, error) {
+					previous := relayModel
 					relayModel = strings.TrimSpace(model)
-					return true, nil
+					return previous, true, nil
 				},
 			}
 		},

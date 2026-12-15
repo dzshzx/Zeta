@@ -20,12 +20,13 @@ type harnessPaths struct {
 }
 
 type harnessDefaults struct {
-	read              func(ctx context.Context, st *Store, settings *object) Defaults
-	setModel          func(ctx context.Context, st *Store, model string) (Defaults, error)
-	applyMode         func(settings *object, mode string) error
-	setEffort         func(ctx context.Context, st *Store, model, level string) (Defaults, error)
-	setWindow         func(context.Context, *Store, int64) (Defaults, error)
-	localModelCatalog func(ctx context.Context, st *Store) ModelCatalog
+	onRelayModelChanged func(st *Store, previous string) (Defaults, error)
+	read                func(ctx context.Context, st *Store, settings *object) Defaults
+	setModel            func(ctx context.Context, st *Store, model string) (Defaults, error)
+	applyMode           func(settings *object, mode string) error
+	setEffort           func(ctx context.Context, st *Store, model, level string) (Defaults, error)
+	setWindow           func(context.Context, *Store, int64) (Defaults, error)
+	localModelCatalog   func(ctx context.Context, st *Store) ModelCatalog
 }
 
 type harnessMCP struct {
@@ -213,7 +214,8 @@ var (
 			setModel: func(ctx context.Context, st *Store, model string) (Defaults, error) {
 				return st.setCodexDefaultModel(ctx, model)
 			},
-			applyMode: applyCodexDefaultMode,
+			applyMode:           applyCodexDefaultMode,
+			onRelayModelChanged: func(st *Store, previous string) (Defaults, error) { return st.editCodexWindow(previous, nil) },
 			setEffort: func(ctx context.Context, st *Store, _, level string) (Defaults, error) {
 				return st.setCodexDefaultEffort(ctx, level)
 			},

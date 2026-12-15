@@ -132,37 +132,32 @@ func setOrDelete(o *object, key string, v any) {
 
 // SetDefaultModel 设默认模型；在用中转时改写中转默认模型，否则改写用户级设置（空是删掉，回到内置默认）。
 func (st *Store) SetDefaultModel(ctx context.Context, model string) (Defaults, error) {
-	if ops := st.relayOps(); ops.SetDefaultModel != nil {
-		var previous string
-		if st.spec.Caps().AutoCompactLimit && ops.DefaultModel != nil {
-			var err error
-			previous, err = ops.DefaultModel(ctx)
-			if err != nil {
-				return Defaults{}, err
-			}
-		}
-		s, err := st.readSettings()
-		if err != nil {
-			return Defaults{}, err
-		}
-		changed, err := ops.SetDefaultModel(ctx, model)
-		if err != nil {
-			return Defaults{}, err
-		}
-		if changed {
-			if st.spec.Caps().AutoCompactLimit {
-				scoped := *st
-				scoped.relayModel = strings.TrimSpace(model)
-				return scoped.editCodexWindow(previous, nil)
-			}
-			d := st.spec.defaults.read(ctx, st, s)
-			if trimmed := strings.TrimSpace(model); trimmed != "" {
-				d.Model = trimmed
-			}
-			return d, nil
-		}
+	ops := st.relayOps()
+	if ops.SetDefaultModel == nil {
+		return st.spec.defaults.setModel(ctx, st, model)
 	}
-	return st.spec.defaults.setModel(ctx, st, model)
+	s, err := st.readSettings()
+	if err != nil {
+		return Defaults{}, err
+	}
+	previous, changed, err := ops.SetDefaultModel(ctx, model)
+	if err != nil {
+		return Defaults{}, err
+	}
+	if !changed {
+		return st.spec.defaults.setModel(ctx, st, model)
+	}
+	model = strings.TrimSpace(model)
+	if onChange := st.spec.defaults.onRelayModelChanged; onChange != nil {
+		scoped := *st
+		scoped.relayModel = model
+		return onChange(&scoped, previous)
+	}
+	d := st.spec.defaults.read(ctx, st, s)
+	if model != "" {
+		d.Model = model
+	}
+	return d, nil
 }
 
 func (st *Store) claudeSetDefaultModel(ctx context.Context, model string) (Defaults, error) {

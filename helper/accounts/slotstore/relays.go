@@ -110,9 +110,10 @@ func (s *Store) syncActiveRelayModelLocked(home string, ds *DiskState, model str
 	return nil
 }
 
-// SetRelayDefaultModel 修改当前生效中转的默认模型；未启用中转时返回 false。
-func (s *Store) SetRelayDefaultModel(_ context.Context, home, model string) (bool, error) {
+// SetRelayDefaultModel 修改当前生效中转的默认模型，返回锁内读取的原模型和是否命中中转。
+func (s *Store) SetRelayDefaultModel(_ context.Context, home, model string) (string, bool, error) {
 	var active bool
+	var previous string
 	err := s.withStateLock(home, func() error {
 		snap := s.readStateLocked(home)
 		name := s.activeRelayFromState(home, snap.ds)
@@ -134,13 +135,14 @@ func (s *Store) SetRelayDefaultModel(_ context.Context, home, model string) (boo
 				return err
 			}
 		}
+		previous = strings.TrimSpace(rec.Model)
 		rec.Model = model
 		if err := s.writeRelayRecord(home, rec); err != nil {
 			return err
 		}
 		return s.syncActiveRelayModelLocked(home, &snap.ds, rec.Model)
 	})
-	return active, err
+	return previous, active, err
 }
 
 // ReadModelCatalog 读取生效中转的模型目录；未启用中转时 Relay 为空。
