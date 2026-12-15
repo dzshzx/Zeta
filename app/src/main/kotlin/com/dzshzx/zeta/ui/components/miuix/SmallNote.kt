@@ -11,15 +11,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.noticeIcon
 import com.dzshzx.zeta.ui.components.rememberLineHeight
-import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
-import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -40,19 +38,18 @@ fun SmallNote(
         if (mono) MiuixTheme.textStyles.footnote1.mono() else MiuixTheme.textStyles.footnote1
     val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val overflow = if (maxLines < Int.MAX_VALUE) TextOverflow.Ellipsis else TextOverflow.Clip
-    val selectable = rememberSelectableTextBlock()
-    if (!error) {
-        Text(
+    @Composable
+    fun Note(modifier: Modifier) {
+        SelectableText(
             text = text,
             style = style,
             color = color,
-            modifier = modifier.selectableTextBlock(selectable),
+            modifier = modifier,
             maxLines = maxLines,
             overflow = overflow,
-            onTextLayout = { selectable?.onTextLayout(it) },
         )
-        return
     }
+    if (!error) return Note(modifier)
     Row(modifier) {
         Box(Modifier.height(rememberLineHeight(style)), contentAlignment = Alignment.Center) {
             Icon(
@@ -63,15 +60,7 @@ fun SmallNote(
             )
         }
         Spacer(Modifier.width(4.dp))
-        Text(
-            text = text,
-            style = style,
-            color = color,
-            modifier = Modifier.selectableTextBlock(selectable),
-            maxLines = maxLines,
-            overflow = overflow,
-            onTextLayout = { selectable?.onTextLayout(it) },
-        )
+        Note(Modifier)
     }
 }
 

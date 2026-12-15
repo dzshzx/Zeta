@@ -32,6 +32,7 @@ import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmTextToken
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
@@ -45,11 +46,8 @@ import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
-import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
-import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.withInlineBlock
 import com.dzshzx.zeta.ui.components.withInlineCode
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class SwarmFeedCallbacks(
@@ -258,17 +256,12 @@ private fun SwarmMessageBody(msg: SwarmMessage, onLocateSeq: (Int) -> Unit) {
         }
     val backdrop = rememberInlineCodeBackdrop(annotated)
     TextSelectionContainer(Modifier.fillMaxWidth()) {
-        val selectable = rememberSelectableTextBlock()
-        Text(
+        SelectableText(
             text = annotated,
             style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 21.sp),
             color = colors.onBackground,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .selectableTextBlock(selectable)
-                    .inlineCodeBackdrop(backdrop),
+            modifier = Modifier.fillMaxWidth().inlineCodeBackdrop(backdrop),
             onTextLayout = {
-                selectable?.onTextLayout(it)
                 backdrop?.onTextLayout(it)
             },
         )

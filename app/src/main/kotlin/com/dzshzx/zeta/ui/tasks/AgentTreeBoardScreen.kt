@@ -187,6 +187,9 @@ fun AgentTreeBoardPage(
         title = pageTitle,
         onBack = onBack,
         listState = activeListState,
+        onSelectionChange = {
+            if (it && ui.tab == AgentTreeTab.Messages) ui.followingLatest = false
+        },
     ) {
         agentTreePageItems(
             board = board,

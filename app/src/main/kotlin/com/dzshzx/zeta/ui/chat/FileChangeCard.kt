@@ -54,6 +54,7 @@ import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
+import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.copyText
@@ -76,8 +77,6 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.monoTextStyle
-import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
-import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.success
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -502,7 +501,6 @@ private fun HunkText(
         }
     val body = remember(lines) { lines.joinToString("\n") { displayLine(it.text) } }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val selectable = rememberSelectableTextBlock()
     Row(
         modifier =
             Modifier.fillMaxWidth().drawBehind {
@@ -524,16 +522,15 @@ private fun HunkText(
             modifier = Modifier.weight(1f).horizontalScrollOnOverflow(scroll),
             propagateMinConstraints = true,
         ) {
-            Text(
+            SelectableText(
                 text = body,
                 style = style,
                 color = palette.text,
                 softWrap = false,
                 onTextLayout = {
                     layout = it
-                    selectable?.onTextLayout(it)
                 },
-                modifier = Modifier.padding(end = 10.dp).selectableTextBlock(selectable),
+                modifier = Modifier.padding(end = 10.dp),
             )
         }
     }
@@ -560,7 +557,6 @@ private fun WrappedHunkText(
                     gutterLine(line, numbered, numberWidth, palette)
                 }
             val text = remember(line.text) { displayLine(line.text) }
-            val selectable = rememberSelectableTextBlock()
             Row(
                 modifier =
                     Modifier.fillMaxWidth().let { if (bg != null) it.background(bg) else it },
@@ -574,17 +570,12 @@ private fun WrappedHunkText(
                         modifier = Modifier.alignByBaseline().padding(start = 8.dp, end = 6.dp),
                     )
                 }
-                Text(
+                SelectableText(
                     text = text,
                     style = style,
                     color = palette.text,
                     softWrap = true,
-                    onTextLayout = { selectable?.onTextLayout(it) },
-                    modifier =
-                        Modifier.alignByBaseline()
-                            .weight(1f)
-                            .padding(end = 10.dp)
-                            .selectableTextBlock(selectable),
+                    modifier = Modifier.alignByBaseline().weight(1f).padding(end = 10.dp),
                 )
             }
         }

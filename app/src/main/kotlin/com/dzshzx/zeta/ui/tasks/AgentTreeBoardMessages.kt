@@ -20,6 +20,7 @@ import com.dzshzx.zeta.core.conv.AgentTreeMessage
 import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
@@ -34,8 +35,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
-import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
-import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.Text
@@ -172,8 +171,7 @@ private fun AgentTreeMessageCard(
             if (bodyText.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 TextSelectionContainer(Modifier.fillMaxWidth()) {
-                    val selectable = rememberSelectableTextBlock()
-                    Text(
+                    SelectableText(
                         text = bodyText,
                         style =
                             MiuixTheme.textStyles.body2.copy(
@@ -181,8 +179,7 @@ private fun AgentTreeMessageCard(
                                 lineHeight = 21.sp,
                             ),
                         color = colors.onBackground,
-                        modifier = Modifier.fillMaxWidth().selectableTextBlock(selectable),
-                        onTextLayout = { selectable?.onTextLayout(it) },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }

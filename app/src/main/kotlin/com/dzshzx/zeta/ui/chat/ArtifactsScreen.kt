@@ -78,6 +78,7 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
+import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
@@ -102,8 +103,6 @@ import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.miuix.scrollableBlurBlocked
 import com.dzshzx.zeta.ui.components.miuix.scrollableBlurPositionKey
 import com.dzshzx.zeta.ui.components.mono
-import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
-import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
@@ -945,85 +944,52 @@ internal fun ArtifactPlainTextBody(
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
     val mono = styles.footnote1.mono()
-    if (wrapLines) {
-        ProvideSelectionScrollViewport(
-            scrollable = listState,
-            topInset = padding.calculateTopPadding(),
-            bottomInset = padding.calculateBottomPadding(),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            TextSelectionContainer(Modifier.fillMaxSize()) {
-                LazyColumn(
-                    state = listState,
-                    modifier =
-                        Modifier.miuixPageScroll().invalidateBackdropOnLayoutChange(listState),
-                    contentPadding = padding,
-                ) {
-                    items(lines) { chunk ->
-                        val selectable = rememberSelectableTextBlock()
-                        Text(
-                            text = chunk,
-                            style = mono,
-                            color = colors.onBackground,
-                            modifier = Modifier.fillMaxWidth().selectableTextBlock(selectable),
-                            onTextLayout = { selectable?.onTextLayout(it) },
-                        )
-                    }
-                    if (truncated != null) {
-                        item(key = "truncated") {
-                            SmallNote(
-                                truncated,
-                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        return
+    @Composable
+    fun Chunk(text: String, note: Boolean = false) {
+        val width = if (wrapLines) Modifier.fillMaxWidth() else Modifier
+        SelectableText(
+            text = text,
+            style = if (note) styles.footnote1 else mono,
+            color = if (note) colors.onSurfaceVariantSummary else colors.onBackground,
+            softWrap = wrapLines,
+            modifier = if (note) width.padding(top = 12.dp) else width,
+        )
     }
-    NoWrapDocumentFrame(scope) {
+    @Composable
+    fun Document() {
         ProvideSelectionScrollViewport(
-            scrollable = verticalScrollState,
+            scrollable = if (wrapLines) listState else verticalScrollState,
+            topInset = if (wrapLines) padding.calculateTopPadding() else 0.dp,
+            bottomInset = if (wrapLines) padding.calculateBottomPadding() else 0.dp,
             modifier = Modifier.fillMaxSize(),
         ) {
-            TextSelectionContainer(Modifier.fillMaxSize()) {
-                Box(
-                    modifier =
+            TextSelectionContainer(Modifier.fillMaxSize(), scrollsInternally = true) {
+                if (wrapLines) {
+                    LazyColumn(
+                        state = listState,
+                        modifier =
+                            Modifier.miuixPageScroll().invalidateBackdropOnLayoutChange(listState),
+                        contentPadding = padding,
+                    ) {
+                        items(lines) { Chunk(it) }
+                        if (truncated != null)
+                            item(key = "truncated") { Chunk(truncated, note = true) }
+                    }
+                } else {
+                    Column(
                         Modifier.fillMaxSize()
                             .verticalScroll(verticalScrollState)
-                            .horizontalScroll(horizontalScrollState),
-                    propagateMinConstraints = true,
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                        lines.forEach { chunk ->
-                            val selectable = rememberSelectableTextBlock()
-                            Text(
-                                text = chunk,
-                                style = mono,
-                                color = colors.onBackground,
-                                softWrap = false,
-                                modifier = Modifier.selectableTextBlock(selectable),
-                                onTextLayout = { selectable?.onTextLayout(it) },
-                            )
-                        }
-                        if (truncated != null) {
-                            val selectable = rememberSelectableTextBlock()
-                            Text(
-                                text = truncated,
-                                style = styles.footnote1,
-                                color = colors.onSurfaceVariantSummary,
-                                softWrap = false,
-                                modifier =
-                                    Modifier.padding(top = 12.dp).selectableTextBlock(selectable),
-                                onTextLayout = { selectable?.onTextLayout(it) },
-                            )
-                        }
+                            .horizontalScroll(horizontalScrollState)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                    ) {
+                        lines.forEach { Chunk(it) }
+                        if (truncated != null) Chunk(truncated, note = true)
                     }
                 }
             }
         }
     }
+    if (wrapLines) Document() else NoWrapDocumentFrame(scope) { Document() }
 }
 
 @Composable

@@ -50,6 +50,7 @@ import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.LocalWrapLines
+import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
@@ -72,8 +73,6 @@ import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.textBlock
-import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
-import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.statusTextColor
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -504,14 +503,11 @@ private fun EntryRow(entry: DiagEntry, zone: ZoneId) {
             )
         }
         TextSelectionContainer(Modifier.fillMaxWidth()) {
-            val selectable = rememberSelectableTextBlock()
-            Text(
+            SelectableText(
                 text = entry.message,
                 style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 20.sp),
                 color = colors.onBackground,
-                modifier =
-                    Modifier.fillMaxWidth().padding(top = 4.dp).selectableTextBlock(selectable),
-                onTextLayout = { selectable?.onTextLayout(it) },
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             )
         }
     }

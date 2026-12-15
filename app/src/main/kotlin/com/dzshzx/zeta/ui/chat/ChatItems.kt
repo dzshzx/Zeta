@@ -23,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -431,11 +430,7 @@ fun AnswerBlock(
         else null
     var revealComplete by remember(item.id) { mutableStateOf(false) }
     var hasSelection by remember(item.id) { mutableStateOf(false) }
-    var streamingShown by remember(item.id) { mutableStateOf(false) }
-    val useStreaming =
-        streamingState != null &&
-            (item.streaming || !revealComplete || (streamingShown && hasSelection))
-    SideEffect { streamingShown = useStreaming }
+    val useStreaming = streamingState != null && (item.streaming || !revealComplete || hasSelection)
     Column(
         modifier =
             modifier.fillMaxWidth().padding(start = inset, end = inset, top = 4.dp, bottom = 6.dp),
@@ -445,7 +440,8 @@ fun AnswerBlock(
         } else {
             TextSelectionContainer(
                 modifier = Modifier.fillMaxWidth(),
-                onHasSelectionChange = { hasSelection = it },
+                onHasSelectionChange =
+                    if (useStreaming) { selected -> hasSelection = selected } else null,
             ) {
                 if (useStreaming) {
                     StreamingAnswerContent(

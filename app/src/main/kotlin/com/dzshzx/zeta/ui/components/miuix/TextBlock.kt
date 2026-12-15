@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,12 +20,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalWrapLines
+import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.mono
-import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
-import com.dzshzx.zeta.ui.components.selectableTextBlock
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val ChunkChars = 4000
@@ -127,45 +124,22 @@ private fun BlockText(
     val paddingModifier =
         Modifier.padding(horizontal = 16.dp)
             .padding(top = if (first) 12.dp else 0.dp, bottom = if (last) 12.dp else 0.dp)
-    if (wrap) {
-        TextSelectionContainer(Modifier.fillMaxWidth()) {
-            val selectable = rememberSelectableTextBlock()
-            Text(
-                text = text,
-                style = style,
-                color = MiuixTheme.colorScheme.onBackground,
-                maxLines = maxLines,
-                overflow = TextOverflow.Ellipsis,
-                onTextLayout = {
-                    selectable?.onTextLayout(it)
-                    onTextLayout(it)
-                },
-                modifier =
-                    Modifier.fillMaxWidth().then(paddingModifier).selectableTextBlock(selectable),
-            )
-        }
-        return
-    }
-    val scroll = horizontalScroll ?: rememberScrollState()
     TextSelectionContainer(Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier.fillMaxWidth().horizontalScrollOnOverflow(scroll),
-            propagateMinConstraints = true,
-        ) {
-            val selectable = rememberSelectableTextBlock()
-            Text(
-                text = text,
-                style = style,
-                color = MiuixTheme.colorScheme.onBackground,
-                softWrap = false,
-                maxLines = maxLines,
-                onTextLayout = {
-                    selectable?.onTextLayout(it)
-                    onTextLayout(it)
-                },
-                modifier = paddingModifier.selectableTextBlock(selectable),
-            )
-        }
+        val outer =
+            if (wrap) Modifier.fillMaxWidth()
+            else
+                Modifier.fillMaxWidth()
+                    .horizontalScrollOnOverflow(horizontalScroll ?: rememberScrollState())
+        SelectableText(
+            text = text,
+            style = style,
+            color = MiuixTheme.colorScheme.onBackground,
+            softWrap = wrap,
+            maxLines = maxLines,
+            overflow = if (wrap) TextOverflow.Ellipsis else TextOverflow.Clip,
+            onTextLayout = onTextLayout,
+            modifier = outer.then(paddingModifier),
+        )
     }
 }
 

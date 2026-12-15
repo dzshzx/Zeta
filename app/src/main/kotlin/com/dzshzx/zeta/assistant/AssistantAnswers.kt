@@ -42,6 +42,7 @@ import com.dzshzx.zeta.ui.chat.rememberFollowBottom
 import com.dzshzx.zeta.ui.chat.workIcon
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
+import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
@@ -49,8 +50,6 @@ import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
-import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.userBubble
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import top.yukonga.miuix.kmp.basic.Text
@@ -94,7 +93,7 @@ internal fun ReplyArea(
         ProvideSelectionScrollViewport(
             scrollable = scroll,
             edgeZone = 36.dp,
-            onPauseFollow = follow::pause,
+            onSelectionChange = follow::onSelectionChange,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
             Box(
@@ -214,8 +213,7 @@ private fun QuestionRow(question: ReplyEntry.Question, palette: AssistantPalette
                         .background(bubble)
                         .padding(horizontal = 14.dp, vertical = 9.dp),
             ) {
-                val selectable = rememberSelectableTextBlock()
-                Text(
+                SelectableText(
                     text = question.text,
                     style =
                         MiuixTheme.textStyles.body1.copy(
@@ -223,8 +221,6 @@ private fun QuestionRow(question: ReplyEntry.Question, palette: AssistantPalette
                             lineHeightStyle = EditorialLineHeightStyle,
                         ),
                     color = MiuixTheme.colorScheme.onBackground,
-                    modifier = Modifier.selectableTextBlock(selectable),
-                    onTextLayout = { selectable?.onTextLayout(it) },
                 )
             }
         }

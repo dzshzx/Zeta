@@ -182,7 +182,7 @@ fun MiuixPage(
     bottomBar: (@Composable () -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     listModifier: Modifier = Modifier,
-    onPauseFollow: (() -> Unit)? = null,
+    onSelectionChange: ((Boolean) -> Unit)? = null,
     blurExtraKey: () -> Any? = { null },
     dialogs: @Composable () -> Unit = {},
     titleContent: (@Composable () -> Unit)? = null,
@@ -208,7 +208,7 @@ fun MiuixPage(
                 scrollable = listState,
                 topInset = scope.contentPadding.calculateTopPadding(),
                 bottomInset = scope.contentPadding.calculateBottomPadding(),
-                onPauseFollow = onPauseFollow,
+                onSelectionChange = onSelectionChange,
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyColumn(
