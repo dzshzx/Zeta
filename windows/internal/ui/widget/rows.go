@@ -48,9 +48,18 @@ func ErrorRow(l *List, title, detail string, onRetry func()) {
 
 // PageMessage 是整页为空或整页出错时的居中提示：最多两行文字，可选一个操作按钮（返回该按钮元素，无按钮时为空）。
 func PageMessage(title, detail string, actionLabel string, onAction func()) ui.Element {
+	return message(ui.Column().Style(s.Height(s.Fill), s.Padding(24)), title, detail, actionLabel, onAction)
+}
+
+// ScrollMessage 由外层滚动区限高。最后一项只留焦点环的空间，滚到底时能看见整个按钮。
+func ScrollMessage(title, detail, actionLabel string, onAction func()) ui.Element {
+	return message(ui.Column().Style(s.Padding(3, 24)), title, detail, actionLabel, onAction)
+}
+
+func message(col ui.Element, title, detail, actionLabel string, onAction func()) ui.Element {
 	k := Of()
 	var btn ui.Element
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(24), s.Gap(8)).Children(func() {
+	col.Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 		if title != "" {
 			ui.Text(title).Style(s.FontSize(SizeBodyM), s.FontWeight(s.Weight(WeightSectionTitle)), s.TextColor(k.Text), s.TextAlign(s.Center))
 		}

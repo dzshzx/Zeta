@@ -21,9 +21,19 @@ func TestScrollOutputWrapAndPan(t *testing.T) {
 			t.Fatal("未绘制日志内容")
 		}
 		tt.Scroll(ui.Point{X: 100, Y: 60}, 80, 0)
-		after, _ := tt.Find(text)
+		after, ok := tt.Find(text)
+		if !ok {
+			t.Fatal("滚动后找不到正文")
+		}
 		if wrap && (after.X != before.X || after.H <= 120) {
 			t.Errorf("折行后应竖向滚动：%v → %v", before, after)
+		}
+		if wrap {
+			tt.Scroll(ui.Point{X: 100, Y: 60}, 0, before.H)
+			last, ok := tt.Find(text)
+			if !ok || last.Y >= before.Y || last.Y+last.H > 120.5 || last.Y+last.H <= 0 {
+				t.Errorf("竖向滚动没有露出正文末尾：%v → %v", before, last)
+			}
 		}
 		if !wrap && (after.X >= before.X || after.H >= 120) {
 			t.Errorf("不折行时应能横向滚动：%v → %v", before, after)

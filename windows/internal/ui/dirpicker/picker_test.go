@@ -339,35 +339,56 @@ func TestDirPickerGeometryAlignment(t *testing.T) {
 
 func TestDirPickerCompactWindowKeepsFooterVisible(t *testing.T) {
 	f := newPickerFixture(t)
-	f.tt = tester.New(t, func() {
-		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
-		f.dlg.View()
-	}, 500, 460)
 	stubDirListings(f.devices, map[string]coreapi.Listing{
 		"/home/box/work": {
 			Path:    "/home/box/work",
 			Entries: []coreapi.DirEntry{{Name: "Zeta", Dir: true}},
 		},
 	}, nil)
-	f.open(hubpicker.ModeNewChat, "/home/box/work")
-
 	f.tt.SetTitleBar(uitest.WindowTitleBar)
-	for _, size := range []ui.Size{{Width: 500, Height: 460}, {Width: 480, Height: 320}, {Width: 360, Height: 240}} {
+	for i, size := range []ui.Size{{Width: 500, Height: 460}, {Width: 480, Height: 320}, {Width: 360, Height: 240}} {
 		f.tt.Resize(size.Width, size.Height)
+		f.open(hubpicker.ModeNewChat, "/home/box/work")
 		dialog, ok := f.tt.AccessByRole(ui.RoleDialog, "")
 		if !ok || dialog.Bounds.Y < uitest.WindowTitleBar.Bottom || dialog.Bounds.Y+dialog.Bounds.H > size.Height {
 			t.Fatalf("窗口 %v，弹窗 %v 未避开标题栏或底边", size, dialog.Bounds)
 		}
-		confirm, ok := f.tt.Find("使用此目录")
-		if !ok || confirm.X+confirm.W > dialog.Bounds.X+dialog.Bounds.W || confirm.Y+confirm.H > dialog.Bounds.Y+dialog.Bounds.H {
-			t.Fatalf("窗口 %v，确认按钮 %v 越出弹窗 %v", size, confirm, dialog.Bounds)
+		_, button := f.tt.AccessByRole(ui.RoleButton, "使用此目录")
+		r, ok := f.tt.Find("使用此目录")
+		if !ok || !button || r.Empty() || r.X+r.W > dialog.Bounds.X+dialog.Bounds.W || r.Y+r.H > dialog.Bounds.Y+dialog.Bounds.H {
+			t.Fatalf("窗口 %v，确认按钮 %v 越出弹窗 %v", size, r, dialog.Bounds)
 		}
-		if row, ok := f.tt.Find("Zeta"); !ok || row.Y+row.H/2 >= confirm.Y {
+		if row, ok := f.tt.Find("Zeta"); !ok || row.Y+row.H/2 >= r.Y {
 			t.Fatalf("窗口 %v，首行 %v 被操作栏遮住", size, row)
 		}
+		f.tt.ClickAt(r.Center())
+		f.tt.Frame()
+		if len(f.accepted) != i+1 || f.accepted[i] != "/home/box/work" {
+			t.Fatalf("窗口 %v 无法确认目录：%v", size, f.accepted)
+		}
 	}
-	uitest.Click(t, f.tt, "使用此目录")
-	if len(f.accepted) != 1 || f.accepted[0] != "/home/box/work" {
-		t.Fatalf("最小窗口无法确认目录：%v", f.accepted)
+}
+
+func TestCompactPickerCanRetryTimeout(t *testing.T) {
+	f := newPickerFixture(t)
+	f.tt.SetTitleBar(uitest.WindowTitleBar)
+	f.tt.Resize(360, 240)
+	f.devices.FailMethod("files.ls", context.DeadlineExceeded)
+	f.open(hubpicker.ModeNewChat, "/home/box/work")
+	uitest.See(t, f.tt, "「box」无响应（超时）")
+	stubDirListings(f.devices, map[string]coreapi.Listing{
+		"/home/box/work": {Path: "/home/box/work", Entries: []coreapi.DirEntry{{Name: "Zeta", Dir: true}}},
+	}, nil)
+	area, ok := f.tt.AccessByRole(ui.RoleScroll, "工作目录")
+	if !ok || area.Bounds.Empty() {
+		t.Fatal("离线说明没有可滚动区域")
 	}
+	f.tt.Scroll(area.Bounds.Center(), 0, 1000)
+	retry, ok := f.tt.Find("重试")
+	if !ok || retry.Empty() || retry.Y < area.Bounds.Y || retry.Y+retry.H > area.Bounds.Y+area.Bounds.H {
+		t.Fatalf("重试按钮 %v 在滚动区 %v 外", retry, area.Bounds)
+	}
+	f.tt.ClickAt(retry.Center())
+	f.tt.Frame()
+	uitest.See(t, f.tt, "Zeta")
 }
