@@ -203,9 +203,9 @@ func TestCodexSubscriptionRulesAndPricing(t *testing.T) {
 		t.Fatalf("codex-auto-review = %v (ok=%v), want %v", gotReview, ok, want54)
 	}
 
-	// 6. GPT-6.2 现役模型：gpt-6.2-astra 订阅倍率 1.8x，gpt-6.2-sol 按 1x 计
+	// 6. GPT-6.2 现役模型：gpt-6.2-astra 订阅倍率 1.5x，gpt-6.2-sol 按 1x 计
 	got62Astra, ok := EstimateSubscriptionCost("codex", "gpt-6.2-astra", "standard", solToks, at, false)
-	want62Astra := (1_000_000*8.0 + 1_000_000*0.40 + 100_000*40.0) / 1e6 * 1.8
+	want62Astra := (1_000_000*8.0 + 1_000_000*0.40 + 100_000*40.0) / 1e6 * 1.5
 	if !ok || math.Abs(got62Astra-want62Astra) > 1e-12 {
 		t.Fatalf("gpt-6.2-astra = %v (ok=%v), want %v", got62Astra, ok, want62Astra)
 	}
@@ -215,9 +215,9 @@ func TestCodexSubscriptionRulesAndPricing(t *testing.T) {
 		t.Fatalf("gpt-6.2-sol = %v (ok=%v), want %v", got62Sol, ok, want62Sol)
 	}
 
-	// 7. gpt-6.3-astra 与 6.2 同价，官方称订阅可用量约为 6.2 的 3 倍，倍率按 1.8 / 3 = 0.6x 计
+	// 7. gpt-6.3-astra 与 6.2 的 API 基础单价相同，订阅倍率单独校准
 	got63Astra, ok := EstimateSubscriptionCost("codex", "gpt-6.3-astra", "standard", solToks, at, false)
-	want63Astra := (1_000_000*8.0 + 1_000_000*0.40 + 100_000*40.0) / 1e6 * 0.6
+	want63Astra := (1_000_000*8.0 + 1_000_000*0.40 + 100_000*40.0) / 1e6 * 0.55
 	if !ok || math.Abs(got63Astra-want63Astra) > 1e-12 {
 		t.Fatalf("gpt-6.3-astra = %v (ok=%v), want %v", got63Astra, ok, want63Astra)
 	}
@@ -299,9 +299,9 @@ func TestEstimateCodexCostSplitsSubscriptionAPIAndRelay(t *testing.T) {
 	at := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 	shortToks := TokenCounts{FreshInput: 100_000, CachedInput: 50_000, CacheWrite5m: 10_000, Output: 10_000}
 
-	// 1. 订阅会员：gpt-6.2-astra 乘 1.8x、免缓存写、自动审批归零
+	// 1. 订阅会员：gpt-6.2-astra 乘 1.5x、免缓存写、自动审批归零
 	subCost, ok := EstimateCodexCost(CodexBillingSubscription, "gpt-6.2-astra", "standard", shortToks, at, false)
-	wantSub := (100_000*8.0 + 50_000*0.40 + 10_000*40.0) / 1e6 * 1.8
+	wantSub := (100_000*8.0 + 50_000*0.40 + 10_000*40.0) / 1e6 * 1.5
 	if !ok || math.Abs(subCost-wantSub) > 1e-12 {
 		t.Fatalf("subscription gpt-6.2-astra = %v (ok=%v), want %v", subCost, ok, wantSub)
 	}

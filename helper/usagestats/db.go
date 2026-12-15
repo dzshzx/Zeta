@@ -119,6 +119,10 @@ func openDB(dataDir string) (*DB, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := repriceCodexAstraOnce(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return db, nil
 }
 
@@ -174,6 +178,38 @@ func repriceUltrafastOnce(db *DB) error {
 			return err
 		}
 		return db.setMeta(ultrafastRepriceMetaKey, "1")
+	})
+}
+
+const codexAstraRepriceMetaKey = "usage_codex_astra_reprice_v1"
+
+// repriceCodexAstraOnce 只清空订阅下两代 Astra 的旧估值，报表按原 token 和速度档补算。
+// 沿用计价时的模型名归一化，覆盖带日期、推理档位和展示名的历史记录。
+func repriceCodexAstraOnce(db *DB) error {
+	if v, err := db.meta(codexAstraRepriceMetaKey); err != nil || v != nil {
+		return err
+	}
+	return db.Tx(func() error {
+		const subscription = "tool='codex' AND source LIKE 'codex:%' AND cost IS NOT NULL"
+		rows, err := db.Query("SELECT DISTINCT model FROM events WHERE " + subscription)
+		if err != nil {
+			return err
+		}
+		var models []any
+		for _, row := range rows {
+			model := row.Str("model")
+			switch codexPrimary.ModelKey(model) {
+			case "gpt-6.2-astra", "gpt-6.3-astra":
+				models = append(models, model)
+			}
+		}
+		if len(models) > 0 {
+			q := "UPDATE events SET cost=NULL, price_id=NULL WHERE " + subscription + " AND model IN (" + placeholders(len(models)) + ")"
+			if _, err := db.Exec(q, models...); err != nil {
+				return err
+			}
+		}
+		return db.setMeta(codexAstraRepriceMetaKey, "1")
 	})
 }
 

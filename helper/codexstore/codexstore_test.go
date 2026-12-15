@@ -785,8 +785,8 @@ func TestConversationUsageSplitsSubscriptionAPIAndRelay(t *testing.T) {
 	}
 	trSub, _ := tlSub.ConversationUsage(codexDir)
 	snapSub := trSub.Snapshot(nil)
-	if snapSub.TotalCost == nil || math.Abs(*snapSub.TotalCost-1.44) > 1e-12 {
-		t.Fatalf("subscription cost = %v, want 1.44 (1.8x)", snapSub.TotalCost)
+	if snapSub.TotalCost == nil || math.Abs(*snapSub.TotalCost-1.20) > 1e-12 {
+		t.Fatalf("subscription cost = %v, want 1.20 (1.5x)", snapSub.TotalCost)
 	}
 
 	tlOfficial, err := ReadTimeline(writeSession(sidOfficial, `,"account_scoped":true,"model_provider":"openai"`))
@@ -845,7 +845,7 @@ func TestConversationUsageSplitsSubscriptionAPIAndRelay(t *testing.T) {
 	}
 	trMixed, _ := tlMixed.ConversationUsage(codexDir)
 	snapMixed := trMixed.Snapshot(nil)
-	if len(snapMixed.Turns) != 2 || snapMixed.Turns[0].CostUSD != nil || snapMixed.Turns[1].CostUSD == nil || math.Abs(*snapMixed.Turns[1].CostUSD-1.44) > 1e-12 {
-		t.Fatalf("mixed prefixed->official turns = %+v, want turn0=nil and turn1=1.44", snapMixed.Turns)
+	if len(snapMixed.Turns) != 2 || snapMixed.Turns[0].CostUSD != nil || snapMixed.Turns[1].CostUSD == nil || math.Abs(*snapMixed.Turns[1].CostUSD-1.20) > 1e-12 {
+		t.Fatalf("mixed prefixed->official turns = %+v, want turn0=nil and turn1=1.20", snapMixed.Turns)
 	}
 }
