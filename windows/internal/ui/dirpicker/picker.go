@@ -335,7 +335,7 @@ func (d *Dialog) dirRow(e hubpicker.Entry) {
 	)
 	row.Children(func() {
 		ui.Icon(widget.IconFolder).Style(s.Width(16), s.Height(16), s.TextColor(k.Secondary), s.NoShrink(true))
-		ui.Text(e.Name).Style(s.FontSize(widget.SizeBodyM), s.TextColor(k.Text), s.MaxLines(1), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)).TruncateMiddle().Tooltip(e.Name)
+		widget.PathLabel(e.Name, widget.SizeBodyM, k.Text).Tooltip(e.Name)
 		if e.Target != "" {
 			ui.Text("→ "+e.Target).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Tertiary), s.MaxLines(1), s.Ellipsis("…"), s.MaxWidth(210), s.NoShrink(true)).TruncateMiddle().Tooltip(e.Target)
 		}

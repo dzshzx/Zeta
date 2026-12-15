@@ -16,6 +16,11 @@ func RowLabel[V ui.StringValue](text V, size float32, ink s.Color) ui.Element {
 	return ui.Text(text).Style(s.FontSize(size), s.TextColor(ink), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 }
 
+// PathLabel 只在文件名中间省略，保留首尾与扩展名。MaxLines(1) 沿用路径原有的单词宽度约束。
+func PathLabel(text string, size float32, ink s.Color) ui.Element {
+	return ui.Text(text).Style(s.FontSize(size), s.TextColor(ink), s.MaxLines(1), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)).TruncateMiddle()
+}
+
 // CompactTitle 是紧凑行的主标题，分组用 WeightSectionTitle，条目用 WeightItemTitle。
 func CompactTitle(text string, weight s.Weight) ui.Element {
 	return RowLabel(text, SizeBodyS, Of().Text).Style(s.FontWeight(weight))

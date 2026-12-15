@@ -311,6 +311,16 @@ func TestStreamingSplice(t *testing.T) {
 	}
 }
 
+func TestCollapsedChangesOnlyBuildVisiblePreviews(t *testing.T) {
+	ch := New()
+	ch.SetItems(manyEdits(t, collapsedCards+4))
+	tt := newTester(t, ch, 900, 1200, false)
+	tt.Frame()
+	if len(ch.changes) != collapsedCards {
+		t.Fatalf("折叠时创建了 %d 个差异视图，期望 %d", len(ch.changes), collapsedCards)
+	}
+}
+
 func TestSpliceRecomputesChanges(t *testing.T) {
 	ch := New()
 	ch.SetItems(manyEdits(t, 2))

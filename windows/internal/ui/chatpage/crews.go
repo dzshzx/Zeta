@@ -191,7 +191,7 @@ func (a *Page) swarmDock(p *chatPane, crew *chat.SwarmCrew) {
 				crewAvatar(m, size, k.DockTray)
 			}
 			if rest := len(crew.Members) - shown; rest > 0 {
-				ui.Text("+"+strconv.Itoa(rest)).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true))
+				widget.NumericMeta("+"+strconv.Itoa(rest), k.Secondary)
 			}
 		})
 	})
