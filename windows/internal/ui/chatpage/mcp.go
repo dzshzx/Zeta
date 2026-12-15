@@ -361,7 +361,7 @@ func (a *Page) mcpLoginView(p *chatPane, s *mcpPanel, l *mcpLogin) {
 	c := ui.Current()
 	k := widget.Of()
 	widget.DialogTitle(locales.McpLoginTitle(l.name), "")
-	ui.Column().Style(style.Width(style.Fill), style.Padding(0, widget.DialogPadding, 4, widget.DialogPadding), style.Gap(12)).Children(func() {
+	widget.DialogBody(12, func() {
 		if !l.callback {
 			ui.Text(locales.McpLoginNoCallback()).Style(style.FontSize(widget.SizeBodyM), style.LineHeight(1.5), style.TextColor(k.Text))
 			ui.Row().Style(style.Gap(8)).Children(func() {

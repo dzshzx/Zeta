@@ -589,7 +589,7 @@ func area(value *string, minLines, maxLines int) *ui.TextAreaElement {
 func dialog(open *bool, title string, fn, buttons func()) {
 	widget.Dialog(open, func() {
 		widget.DialogTitle(title, "")
-		ui.Column().Style(s.Width(s.Fill), s.Padding(0, widget.DialogPadding, 8, widget.DialogPadding), s.Gap(12)).Children(fn)
+		widget.DialogBody(12, fn)
 		widget.ButtonBar(buttons)
 	})
 }

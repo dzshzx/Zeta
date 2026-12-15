@@ -58,7 +58,7 @@ func (a *Page) pathDialog(p *chatPane) {
 	close := func() { d.open = false; d.scope.Close() }
 	widget.Dialog(&d.open, func() {
 		widget.DialogTitle(locales.PathDialogTitle(name), locales.PathDialogHint())
-		ui.Column().Style(s.Width(s.Fill), s.Padding(0, widget.DialogPadding, 4, widget.DialogPadding), s.Gap(6)).Children(func() {
+		widget.DialogBody(6, func() {
 			placeholder := strings.TrimRight(a.chatCwd(p), "/") + "/…"
 			in := widget.InputWithEnd("path", &d.input, placeholder, locales.PathDialogPath(), false, func() {
 				chatBranch(func() pathResult { return d.result }, func() {
