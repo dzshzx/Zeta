@@ -61,7 +61,16 @@ class EnvController(
 
     private var setupState by mutableStateOf(SetupState.Checking)
 
-    private var checking = false
+    internal class SetupCheck(val saved: LinuxEnvConfig?, val rootfs: String, val keptCwd: String?)
+
+    internal class SetupResult(
+        val state: SetupState,
+        val own: EnvStatus,
+        val detected: LinuxEnvConfig? = null,
+        val resetCwd: String? = null,
+    )
+
+    private var activeCheck: SetupCheck? = null
 
     private val waiting = ArrayList<() -> Unit>()
 
@@ -73,7 +82,7 @@ class EnvController(
     fun whenChecked(action: () -> Unit) {
         if (checked) return action()
         waiting += action
-        if (!checking) checkSetup()
+        if (activeCheck == null) checkSetup()
     }
 
     private fun runWaiting() {
@@ -88,8 +97,6 @@ class EnvController(
         private set
 
     private var keptCwd: String? = null
-    /** 重新检测后若原目录在新环境中不存在，需要同步回中枢的新默认工作目录。 */
-    @Volatile private var resetLocalCwd: String? = null
 
     /** 安装 Debian 环境、登录 Claude 账号。 */
     val installer =
@@ -150,40 +157,41 @@ class EnvController(
 
     /** Activity 和后台任务都可能触发冷启动，沿用正在进行的检查。显式换环境仍直接调用 [checkSetup]。 */
     internal fun ensureChecked() {
-        if (!ready && !checking) checkSetup()
+        if (!ready && activeCheck == null) checkSetup()
     }
 
     fun checkSetup() {
+        val check = SetupCheck(settings.env, rootfsHint, keptCwd)
+        activeCheck = check
         setup = SetupState.Checking
-        checking = true
         thread(name = "zeta-setup", isDaemon = true) {
-            val saved = settings.env
-            val (state, own) = detect(saved)
-            DiagEvents.setupChecked(
-                state.name,
-                settings.env?.rootfs ?: saved?.rootfs,
-                settings.env?.user,
-            )
+            val result = detect(check)
             main.post {
-                checking = false
-                setup = state
-                ownStatus = own
-                if (state == SetupState.Ready) onSetupReady(own)
+                // 权限重查或切换环境会替换正在执行的检查。旧结果不能写配置或唤醒等待者。
+                if (activeCheck !== check) return@post
+                activeCheck = null
+                result.detected?.let { settings.env = it }
+                val config = result.detected ?: check.saved
+                DiagEvents.setupChecked(result.state.name, config?.rootfs, config?.user)
+                ownStatus = result.own
+                setup = result.state
+                if (result.state == SetupState.Ready) onSetupReady(result.own, result.resetCwd)
             }
         }
     }
 
-    internal var detect: (LinuxEnvConfig?) -> Pair<SetupState, EnvStatus> = ::detectSetupState
+    internal var detect: (SetupCheck) -> SetupResult = ::detectSetupState
 
-    private fun detectSetupState(saved: LinuxEnvConfig?): Pair<SetupState, EnvStatus> {
-        if (saved != null) return installer.checkSaved(saved.rootfs)
-        if (!RootExec.hasRoot()) return SetupState.NoRoot to EnvStatus()
-        return detectFreshEnv() to installer.status()
-    }
-
-    private fun detectFreshEnv(): SetupState {
-        val detected = LinuxEnv.detect(rootfsHint) ?: return SetupState.NoEnvironment
-        val previousKept = keptCwd
+    private fun detectSetupState(check: SetupCheck): SetupResult {
+        if (check.saved != null) {
+            val (state, own) = installer.checkSaved(check.saved.rootfs)
+            return SetupResult(state, own)
+        }
+        if (!RootExec.hasRoot()) return SetupResult(SetupState.NoRoot, EnvStatus())
+        val detected =
+            LinuxEnv.detect(check.rootfs)
+                ?: return SetupResult(SetupState.NoEnvironment, installer.status())
+        val previousKept = check.keptCwd
         val kept = previousKept?.takeIf { cwd ->
             cwd != detected.defaultCwd &&
                 runCatching {
@@ -192,16 +200,17 @@ class EnvController(
                     .getOrDefault(false)
         }
         val effectiveCwd = kept ?: detected.defaultCwd
-        settings.env = detected.copy(defaultCwd = effectiveCwd)
-        resetLocalCwd = kept ?: effectiveCwd.takeIf { previousKept != null && it != previousKept }
-        return SetupState.Ready
+        return SetupResult(
+            SetupState.Ready,
+            installer.status(),
+            detected.copy(defaultCwd = effectiveCwd),
+            resetCwd = kept ?: effectiveCwd.takeIf { previousKept != null && it != previousKept },
+        )
     }
 
-    private fun onSetupReady(own: EnvStatus) {
+    private fun onSetupReady(own: EnvStatus, pendingCwd: String?) {
         keptCwd = null
-        val pendingCwd = resetLocalCwd
         if (pendingCwd != null) {
-            resetLocalCwd = null
             deviceSettings.setDefaultCwd(Backends.LOCAL, pendingCwd)
         } else {
             deviceSettings.migrateLegacyCwd()
@@ -219,7 +228,6 @@ class EnvController(
         rootfsHint = rootfs
         if (conversations.conversationsWorking) return
         if (settings.env != null) keptCwd = deviceSettings.defaultCwd(Backends.LOCAL)
-        resetLocalCwd = null
         settings.env = null
         accounts.clear()
         health = null
