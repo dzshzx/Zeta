@@ -8,19 +8,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.conv.AgentTreeFilterChoice
@@ -29,7 +22,6 @@ import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FilterPillRow
@@ -211,59 +203,15 @@ private fun AgentTreeMessageCard(
 
 @Composable
 private fun AgentTreeMessageHeader(msg: AgentTreeMessage, accentTone: StatusTone?) {
-    val colors = MiuixTheme.colorScheme
     val from = msg.fromLabel.ifBlank { msg.fromId }
     val to = msg.toLabel.ifBlank { msg.toId }
-    val timeText = msg.shortTime.ifBlank { msg.time }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            StatusTag(text = msg.kindText.ifBlank { msg.kind }, tone = accentTone)
-            val route =
-                remember(from, to, colors.onSurfaceVariantSummary) {
-                    buildAnnotatedString {
-                        append(from)
-                        if (to.isNotBlank() && to != from) {
-                            withStyle(
-                                SpanStyle(
-                                    color = colors.onSurfaceVariantSummary,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = ZetaFontWeight.Body,
-                                ),
-                            ) {
-                                append(" → $to")
-                            }
-                        }
-                    }
-                }
-            Text(
-                text = route,
-                style = boardItemTitleStyle(),
-                color = colors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-        }
-        if (timeText.isNotBlank()) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = timeText,
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
-                color = colors.onSurfaceVariantActions,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 96.dp),
-            )
-        }
-    }
+    BoardMessageHeader(
+        sender = from,
+        recipients = to.takeUnless { it.isBlank() || it == from }.orEmpty(),
+        time = msg.shortTime.ifBlank { msg.time },
+        timeWidth = 96.dp,
+        leading = { StatusTag(text = msg.kindText.ifBlank { msg.kind }, tone = accentTone) },
+    )
 }
 
 @Composable

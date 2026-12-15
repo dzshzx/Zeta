@@ -47,7 +47,6 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
-import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
@@ -332,55 +331,47 @@ private val AgentTextStart = CardRowHorizontalPadding + 16.dp + 12.dp
 @Composable
 private fun WorkflowAgentRow(agent: WorkflowAgent, onOpen: (() -> Unit)?) {
     val colors = MiuixTheme.colorScheme
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .then(
-                    if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen)
-                    else Modifier.semantics(mergeDescendants = true) {},
-                )
-                .padding(horizontal = CardRowHorizontalPadding, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.align(Alignment.Top).height(22.dp), contentAlignment = Alignment.Center) {
-            WorkflowMarkIcon(agent.mark)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+    BoardMemberRow(
+        onOpen,
+        leading = {
+            Box(Modifier.align(Alignment.Top).height(22.dp), contentAlignment = Alignment.Center) {
+                WorkflowMarkIcon(agent.mark)
+            }
+        },
+        status = {
             Text(
-                text = agent.label,
-                style = MiuixTheme.textStyles.body1,
-                color = if (onOpen == null) colors.onSurfaceVariantSummary else colors.onBackground,
+                text = agent.status,
+                style = MiuixTheme.textStyles.body2,
+                color = statusTextColor(agent.mark.textTone),
+                maxLines = 1,
+                softWrap = false,
+            )
+        },
+    ) {
+        Text(
+            text = agent.label,
+            style = MiuixTheme.textStyles.body1,
+            color = if (onOpen == null) colors.onSurfaceVariantSummary else colors.onBackground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (agent.detail.isNotEmpty()) {
+            Text(
+                text = agent.detail,
+                style = MiuixTheme.textStyles.body2,
+                color = colors.onBackground,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (agent.detail.isNotEmpty()) {
-                Text(
-                    text = agent.detail,
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onBackground,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (agent.meta.isNotEmpty()) {
-                Text(
-                    text = agent.meta,
-                    style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
-                    color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = agent.status,
-            style = MiuixTheme.textStyles.body2,
-            color = statusTextColor(agent.mark.textTone),
-            maxLines = 1,
-            softWrap = false,
-        )
-        if (onOpen != null) RowArrow() else Spacer(Modifier.width(18.dp))
+        if (agent.meta.isNotEmpty()) {
+            Text(
+                text = agent.meta,
+                style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                color = colors.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
