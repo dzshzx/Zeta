@@ -40,6 +40,7 @@ import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -293,7 +294,7 @@ private fun EnvGroup(
             }
             item {
                 val localCwd = deviceSettings.defaultCwd(Backends.LOCAL)
-                BasicComponent(
+                ActionRow(
                     title = Strings.setupDefaultCwd(),
                     summary = localCwd,
                     onClick = { onEdit(LinuxEdit.Cwd, localCwd) },
@@ -301,7 +302,7 @@ private fun EnvGroup(
             }
         }
         item {
-            BasicComponent(
+            ActionRow(
                 title = Strings.setupRedetect(),
                 summary = Strings.setupRedetectSummary(),
                 onClick = { environment.redetect(current) },
@@ -373,14 +374,14 @@ private fun HealthGroup(health: EnvHealth?, maintenanceRunning: Boolean) {
     val environment = LocalPlatform.current.environment
     PreferenceGroup(title = Strings.setupHealth()) {
         item {
-            BasicComponent(
+            ActionRow(
                 title = Strings.setupCheckEnv(),
                 summary = healthSummary(environment.healthChecking, health),
                 onClick = environment::checkHealth,
             )
         }
         item {
-            BasicComponent(
+            ActionRow(
                 title = Strings.setupRepair(),
                 summary = Strings.setupRepairSummary(),
                 enabled = !maintenanceRunning,
@@ -886,7 +887,7 @@ private fun LazyListScope.loginCodeItems(
                 )
             }
             item {
-                BasicComponent(
+                ActionRow(
                     title = Strings.setupLoginCopyLink(),
                     summary = Strings.setupLoginCopyLinkSummary(),
                     enabled = url != null,

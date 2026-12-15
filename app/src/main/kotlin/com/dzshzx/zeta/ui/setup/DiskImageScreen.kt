@@ -17,6 +17,7 @@ import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -172,7 +173,7 @@ private fun MaintainGroup(
             else Strings.setupImageMaintainFooter(),
     ) {
         item {
-            BasicComponent(
+            ActionRow(
                 title = Strings.setupImageTrim(),
                 summary = Strings.setupImageTrimSummary(),
                 enabled = image.idle && status.mounted,
@@ -180,7 +181,7 @@ private fun MaintainGroup(
             )
         }
         item {
-            BasicComponent(
+            ActionRow(
                 title = Strings.setupImageResize(),
                 summary = Strings.setupImageResizeSummary(),
                 enabled = canStop,
@@ -188,7 +189,7 @@ private fun MaintainGroup(
             )
         }
         item {
-            BasicComponent(
+            ActionRow(
                 title = Strings.setupImageCheck(),
                 summary = Strings.setupImageCheckSummary(),
                 enabled = canStop,
@@ -197,7 +198,7 @@ private fun MaintainGroup(
         }
         if (status.oldDirectory) {
             item {
-                BasicComponent(
+                ActionRow(
                     title = Strings.setupImageDeleteOld(),
                     summary = Strings.setupImageDeleteOldSummary(),
                     enabled = image.idle && status.mounted,
@@ -226,7 +227,7 @@ private fun ConvertGroup(
     ) {
         item { ValueRow(Strings.setupStatus(), Strings.setupImageDirectory()) }
         item {
-            BasicComponent(
+            ActionRow(
                 title = Strings.setupImageConvert(),
                 enabled = image.canStopDebian,
                 onClick = { ask(ImageAsk.Convert) },

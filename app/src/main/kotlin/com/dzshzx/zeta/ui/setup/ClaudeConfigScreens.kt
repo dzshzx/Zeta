@@ -64,6 +64,8 @@ import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.foldEnter
 import com.dzshzx.zeta.ui.components.foldExit
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
+import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
+import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelShape
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DiscardChangesDialog
@@ -626,7 +628,7 @@ private fun DocumentCard(
 ) {
     Card(modifier = modifier.fillMaxWidth()) {
         DocumentCardHeader(fileLabel, sizeLine, overLimit, loading, mode, onModeChange)
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        HorizontalDivider(Modifier.padding(horizontal = CardRowHorizontalPadding))
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             when {
                 loading -> LoadingPlaceholder(fill = true)
@@ -665,7 +667,7 @@ internal fun DocumentCardHeader(
 ) {
     val colors = MiuixTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(CardRowPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

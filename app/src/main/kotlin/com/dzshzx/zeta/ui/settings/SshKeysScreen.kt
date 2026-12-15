@@ -33,6 +33,7 @@ import com.dzshzx.zeta.ui.components.LocalSsh
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -55,7 +56,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 internal class PendingKeyImport(val name: String, val rawText: String)
@@ -337,7 +337,7 @@ fun OwnKeyGroup(key: Result<SshKey>?, onShow: () -> Unit, onOpenKeys: (() -> Uni
         footer = Strings.setupRemoteKeyFooter(),
     ) {
         item {
-            BasicComponent(
+            ActionRow(
                 title = Strings.setupRemotePublicKey(),
                 summary = ownKeySummary(key),
                 enabled = key?.isSuccess == true,
@@ -415,7 +415,7 @@ private fun ImportedKeysGroup(
                 val ok = store.isReadable(entry.id)
                 item(key = entry.id) {
                     if (ok) {
-                        BasicComponent(
+                        ActionRow(
                             title = entry.name,
                             summary =
                                 listOfNotNull(

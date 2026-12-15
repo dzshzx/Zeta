@@ -57,6 +57,7 @@ import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
@@ -70,6 +71,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StepRow
 import com.dzshzx.zeta.ui.components.miuix.StepState
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
@@ -77,7 +79,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import com.dzshzx.zeta.ui.components.miuix.textBlock
-import com.dzshzx.zeta.ui.components.mono
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -474,15 +475,12 @@ private fun LazyListScope.previewItems(
                     .padding(horizontal = 32.dp)
                     .padding(top = 4.dp, bottom = 10.dp),
         ) {
-            Text(
+            SmallNote(
                 text = shown.path,
-                style = MiuixTheme.textStyles.footnote1.mono(),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                mono = true,
             )
-            Text(
+            SmallNote(
                 text = entrySummary(context, shown.entry),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
     }
@@ -636,7 +634,7 @@ private fun TransferGroup(state: TransferState) {
     ) {
         if (state.running) {
             item { TransferProgressRow(state, context) }
-            item { BasicComponent(title = Strings.setupCancel(), onClick = LinuxTransfers::cancel) }
+            item { ActionRow(title = Strings.setupCancel(), onClick = LinuxTransfers::cancel) }
         } else {
             item {
                 BasicComponent(

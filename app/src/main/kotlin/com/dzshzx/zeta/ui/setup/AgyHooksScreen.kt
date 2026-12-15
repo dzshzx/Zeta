@@ -19,10 +19,8 @@ import com.dzshzx.zeta.core.claude.AgyHooksView
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.ConfirmSheet
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownField
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -31,12 +29,11 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.SwitchLoadingPreference
+import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.BasicComponent
 
@@ -248,10 +245,10 @@ private fun HookRow(
             .filter { it.isNotBlank() }
             .joinToString(" · ")
     if (hook.readOnly) {
-        BasicComponent(
+        ValueRow(
             title = hook.name,
             summary = summary,
-            endActions = { PreferenceValue(Strings.setupAgyHookReadOnly()) },
+            value = Strings.setupAgyHookReadOnly(),
         )
         return
     }
@@ -333,33 +330,25 @@ internal fun HookEditorDialog(
         }
     }
     val canSave = (!requireName || name.isNotBlank()) && command.isNotBlank() && !saving
-    PageBottomSheet(
+    ConfirmSheet(
         show = draft != null,
         onDismissRequest = onDismiss,
         title = Strings.setupAgyHooksTitle(),
-        bottomBar = {
-            ButtonBar(
-                ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
-                ButtonBarAction(
-                    Strings.setupClaudeSave(),
-                    enabled = canSave,
-                    role = ButtonRole.Primary,
-                    onClick = {
-                        shown?.let { cur ->
-                            onSave(
-                                cur.copy(
-                                    name = name.trim(),
-                                    scope = scope,
-                                    event = event,
-                                    matcher = matcher.trim(),
-                                    command = command.trim(),
-                                    timeout = timeout.trim().toIntOrNull()?.coerceAtLeast(0) ?: 0,
-                                ),
-                            )
-                        }
-                    },
-                ),
-            )
+        confirmText = Strings.setupClaudeSave(),
+        confirmEnabled = canSave,
+        onConfirm = {
+            shown?.let { cur ->
+                onSave(
+                    cur.copy(
+                        name = name.trim(),
+                        scope = scope,
+                        event = event,
+                        matcher = matcher.trim(),
+                        command = command.trim(),
+                        timeout = timeout.trim().toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                    ),
+                )
+            }
         },
     ) {
         HookEditorBody(

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +29,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,12 +59,15 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TabContent
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.agentTimeText
+import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
+import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.SheetBlockGap
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.dialogOptionSelectedColor
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -271,10 +276,13 @@ private fun SheetTodoRow(entry: TodoEntry, showDivider: Boolean) {
     val completed = entry.status == TodoStatus.Completed
     val rowBg = if (inProgress) Modifier.background(dialogOptionSelectedColor()) else Modifier
     Column(Modifier.fillMaxWidth()) {
-        if (showDivider) PanelRowDivider(startIndent = 44.dp, endIndent = 16.dp)
+        if (showDivider)
+            PanelRowDivider(
+                startIndent = CardRowHorizontalPadding + StatusMarkSize.Regular.diameter + 12.dp,
+                endIndent = CardRowHorizontalPadding,
+            )
         Row(
-            modifier =
-                Modifier.fillMaxWidth().then(rowBg).padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().then(rowBg).padding(CardRowPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TodoRowStatusMark(entry.status, completed)
@@ -710,21 +718,33 @@ private fun screenCard(screen: SheetScreen): SheetCard =
 private fun sheetCardTitleStyle() =
     MiuixTheme.textStyles.body1.copy(fontSize = 16.sp, fontWeight = ZetaFontWeight.SectionTitle)
 
+/** 状态页里整行跳转的入口。没有目标时只展示标题，行尾不留箭头。 */
+@Composable
+private fun SheetNavigationRow(
+    onClick: (() -> Unit)?,
+    dividerStart: Dp? = null,
+    padding: PaddingValues = CardRowPadding,
+    content: @Composable RowScope.() -> Unit,
+) {
+    if (dividerStart != null)
+        PanelRowDivider(startIndent = dividerStart, endIndent = CardRowHorizontalPadding)
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
+                .padding(padding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        content()
+        if (onClick != null) RowArrow()
+    }
+}
+
 @Composable
 private fun SheetCardView(card: SheetCard, onOpen: (SheetTarget) -> Unit) {
     val colors = MiuixTheme.colorScheme
     GlassSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
-        val rowTarget = card.rowTarget
-        Row(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .then(
-                        if (rowTarget != null) Modifier.clickable { onOpen(rowTarget) }
-                        else Modifier,
-                    )
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        SheetNavigationRow(onClick = card.rowTarget?.let { target -> { onOpen(target) } }) {
             card.dotTone?.let { tone ->
                 StatusDot(tone = tone, breathing = tone == StatusTone.Running)
                 Spacer(Modifier.width(10.dp))
@@ -738,27 +758,19 @@ private fun SheetCardView(card: SheetCard, onOpen: (SheetTarget) -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (card.subtitle.isNotBlank()) {
-                    Text(
-                        text = card.subtitle,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = colors.onSurfaceVariantSummary,
+                    SmallNote(
+                        card.subtitle,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            if (rowTarget != null) RowArrow()
         }
         card.rows.forEach { row -> SheetRowView(row = row, onClick = { onOpen(row.target) }) }
         val footerTarget = card.footerTarget
         if (card.footer != null && footerTarget != null) {
-            PanelRowDivider(startIndent = 16.dp, endIndent = 16.dp)
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .clickable { onOpen(footerTarget) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            SheetNavigationRow(
+                onClick = { onOpen(footerTarget) },
+                dividerStart = CardRowHorizontalPadding,
             ) {
                 Text(
                     text = card.footer,
@@ -767,7 +779,6 @@ private fun SheetCardView(card: SheetCard, onOpen: (SheetTarget) -> Unit) {
                     color = statusTextColor(StatusTone.Running),
                     modifier = Modifier.weight(1f),
                 )
-                RowArrow()
             }
         }
     }
@@ -776,13 +787,10 @@ private fun SheetCardView(card: SheetCard, onOpen: (SheetTarget) -> Unit) {
 @Composable
 private fun SheetRowView(row: SheetRow, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    PanelRowDivider(startIndent = 34.dp, endIndent = 16.dp)
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    SheetNavigationRow(
+        onClick = onClick,
+        dividerStart = CardRowHorizontalPadding + 18.dp,
+        padding = PaddingValues(horizontal = CardRowHorizontalPadding, vertical = 11.dp),
     ) {
         StatusDot(tone = row.dotTone, breathing = row.breathing)
         Spacer(Modifier.width(12.dp))
@@ -796,12 +804,9 @@ private fun SheetRowView(row: SheetRow, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
             if (row.detail.isNotBlank()) {
-                Text(
-                    text = row.detail,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onSurfaceVariantSummary,
+                SmallNote(
+                    row.detail,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -816,6 +821,5 @@ private fun SheetRowView(row: SheetRow, onClick: () -> Unit) {
                 modifier = Modifier.padding(start = 8.dp, end = 4.dp),
             )
         }
-        RowArrow()
     }
 }

@@ -321,16 +321,37 @@ fun ConfirmDialog(
         summary = summary,
         customContent = rememberDialogExtras(options, content),
     ) {
-        ButtonBar(
-            ButtonBarAction(cancelText, onClick = onDismissRequest),
-            ButtonBarAction(
-                confirmText,
-                enabled = confirmEnabled,
-                role = if (destructive) ButtonRole.Destructive else ButtonRole.Primary,
-                onClick = onConfirm,
-            ),
+        ConfirmButtonBar(
+            confirmText = confirmText,
+            onConfirm = onConfirm,
+            onDismissRequest = onDismissRequest,
+            cancelText = cancelText,
+            confirmEnabled = confirmEnabled,
+            destructive = destructive,
         )
     }
+}
+
+/** [ConfirmDialog]、[ConfirmSheet] 和有条件显示操作栏的面板共用的取消、确认按钮。 */
+@Composable
+internal fun ConfirmButtonBar(
+    confirmText: String,
+    onConfirm: () -> Unit,
+    onDismissRequest: () -> Unit,
+    cancelText: String = Strings.commonCancel(),
+    confirmEnabled: Boolean = true,
+    cancelEnabled: Boolean = true,
+    destructive: Boolean = false,
+) {
+    ButtonBar(
+        ButtonBarAction(cancelText, enabled = cancelEnabled, onClick = onDismissRequest),
+        ButtonBarAction(
+            confirmText,
+            enabled = confirmEnabled,
+            role = if (destructive) ButtonRole.Destructive else ButtonRole.Primary,
+            onClick = onConfirm,
+        ),
+    )
 }
 
 /**

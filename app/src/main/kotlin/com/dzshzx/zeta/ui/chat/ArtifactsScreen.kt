@@ -52,7 +52,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -80,23 +79,18 @@ import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
-import com.dzshzx.zeta.ui.components.copyText
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
-import com.dzshzx.zeta.ui.components.miuix.MenuEntry
-import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.ScrollableBlurPositionKey
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextTag
-import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
@@ -468,7 +462,7 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
                     else -> null
                 }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(CardRowPadding),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -565,18 +559,12 @@ private fun ArtifactOtherFiles(
     files: List<ArtifactInfo>,
     onDownload: (ArtifactInfo) -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val styles = MiuixTheme.textStyles
     Column(
         modifier =
             Modifier.fillMaxWidth().padding(horizontal = PageInset + 16.dp).padding(top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = Strings.chatArtifactsOther(),
-            style = styles.footnote1,
-            color = colors.onSurfaceVariantSummary,
-        )
+        SmallNote(Strings.chatArtifactsOther())
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -832,39 +820,34 @@ private fun ArtifactDocumentPageContent(
         actions = {
             val exportName = FileExport.safeDownloadName(docPath.ifBlank { title }, "document.txt")
             val exportMime = FileExport.normalizeMimeType(defaultMime, exportName)
-            ArtifactDocumentTopBarMenu(
-                content = ready?.content?.content,
-                docPath = docPath,
-                wrapLines = wrapLines,
-                onToggleWrap = { setWrapLines(!wrapLines) },
-                onSaveLocal =
-                    exporter?.let { exp ->
-                        { text ->
+            FilePreviewMenu {
+                val text = ready?.content?.content
+                if (text != null) copyAll("document", text)
+                copyPath(docPath)
+                if (text != null) wrapToggle(wrapLines) { setWrapLines(!wrapLines) }
+                if (text != null && exporter != null) {
+                    export(
+                        onSaveLocal = {
                             if (docPath.isNotEmpty())
-                                exp.saveRemoteFile(backend, docPath, exportName, exportMime)
+                                exporter.saveRemoteFile(backend, docPath, exportName, exportMime)
                             else
-                                exp.withDocumentFile(backend, docPath, exportName, text) {
-                                    exp.saveLocalFile(it, exportName, exportMime)
+                                exporter.withDocumentFile(backend, docPath, exportName, text) {
+                                    exporter.saveLocalFile(it, exportName, exportMime)
                                 }
-                        }
-                    },
-                onOpenOther =
-                    exporter?.let { exp ->
-                        { text ->
-                            exp.withDocumentFile(backend, docPath, exportName, text) {
-                                exp.openLocalWithOtherApp(it, exportMime)
+                        },
+                        onOpenOther = {
+                            exporter.withDocumentFile(backend, docPath, exportName, text) {
+                                exporter.openLocalWithOtherApp(it, exportMime)
                             }
-                        }
-                    },
-                onShare =
-                    exporter?.let { exp ->
-                        { text ->
-                            exp.withDocumentFile(backend, docPath, exportName, text) {
-                                exp.shareLocalFile(it, exportMime, title)
+                        },
+                        onShare = {
+                            exporter.withDocumentFile(backend, docPath, exportName, text) {
+                                exporter.shareLocalFile(it, exportMime, title)
                             }
-                        }
-                    },
-            )
+                        },
+                    )
+                }
+            }
         },
     ) { scope ->
         when (state) {
@@ -876,16 +859,11 @@ private fun ArtifactDocumentPageContent(
             DocumentState.Loading ->
                 LoadingPlaceholder(Modifier.padding(scope.contentPadding), fill = true)
             is DocumentState.Failed ->
-                PageMessage(
+                FilePreviewFailure(
                     message = state.message,
                     modifier = Modifier.padding(scope.contentPadding),
-                ) {
-                    ButtonBar(
-                        ButtonBarAction(Strings.commonRetry(), role = ButtonRole.Primary) {
-                            onRetry()
-                        },
-                    )
-                }
+                    onRetry = onRetry,
+                )
             is DocumentState.Ready ->
                 ArtifactDocumentBody(
                     state = state,
@@ -972,10 +950,8 @@ internal fun ArtifactPlainTextBody(
             items(lines) { chunk -> Text(text = chunk, style = mono, color = colors.onBackground) }
             if (truncated != null) {
                 item(key = "truncated") {
-                    Text(
-                        text = truncated,
-                        style = styles.footnote1,
-                        color = colors.onSurfaceVariantSummary,
+                    SmallNote(
+                        truncated,
                         modifier = Modifier.padding(top = 12.dp),
                     )
                 }
@@ -1024,77 +1000,6 @@ private fun NoWrapDocumentFrame(scope: MiuixPageContentScope, content: @Composab
     ) {
         Card(modifier = Modifier.fillMaxSize()) { content() }
     }
-}
-
-@Composable
-private fun ArtifactDocumentTopBarMenu(
-    content: String?,
-    docPath: String,
-    wrapLines: Boolean,
-    onToggleWrap: () -> Unit,
-    onSaveLocal: ((String) -> Unit)? = null,
-    onOpenOther: ((String) -> Unit)? = null,
-    onShare: ((String) -> Unit)? = null,
-) {
-    val context = LocalContext.current
-    val items = buildList {
-        if (content != null) {
-            add(
-                MenuItem(
-                    text = Strings.markdownCopyAll(),
-                    icon = MiuixSymbolIcons.Copy,
-                    onClick = { copyText(context, "document", content) },
-                ),
-            )
-        }
-        if (docPath.isNotBlank()) {
-            add(
-                MenuItem(
-                    text = Strings.chatCopyFilePath(),
-                    icon = MiuixSymbolIcons.Copy,
-                    onClick = { copyText(context, "path", docPath) },
-                ),
-            )
-        }
-        if (content != null) {
-            add(
-                MenuItem(
-                    text = Strings.markdownWrapLines(),
-                    icon = ZetaIcons.WrapText,
-                    selected = wrapLines,
-                    onClick = onToggleWrap,
-                ),
-            )
-            if (onSaveLocal != null) {
-                add(
-                    MenuItem(
-                        text = Strings.fileSaveToDevice(),
-                        icon = MiuixSymbolIcons.Download,
-                        onClick = { onSaveLocal(content) },
-                    ),
-                )
-            }
-            if (onOpenOther != null) {
-                add(
-                    MenuItem(
-                        text = Strings.fileOpenWithOtherApp(),
-                        icon = MiuixSymbolIcons.File,
-                        onClick = { onOpenOther(content) },
-                    ),
-                )
-            }
-            if (onShare != null) {
-                add(
-                    MenuItem(
-                        text = Strings.chatShare(),
-                        icon = MiuixSymbolIcons.Share,
-                        onClick = { onShare(content) },
-                    ),
-                )
-            }
-        }
-    }
-    if (items.isNotEmpty()) TopBarMoreMenu(listOf(MenuEntry(items = items)))
 }
 
 @Composable

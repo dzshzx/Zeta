@@ -17,8 +17,10 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
@@ -74,7 +76,7 @@ fun NoticeBlock(
                     else Modifier.noticeSurface(statusColor(tone), CardDefaults.CornerRadius),
                 )
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(CardRowPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -86,13 +88,7 @@ fun NoticeBlock(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(text = text, style = MiuixTheme.textStyles.body2, color = colors.onSurface)
-            if (summary != null) {
-                Text(
-                    text = summary,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onSurfaceVariantSummary,
-                )
-            }
+            if (summary != null) SmallNote(summary)
         }
         if (onClick != null) RowArrow()
     }

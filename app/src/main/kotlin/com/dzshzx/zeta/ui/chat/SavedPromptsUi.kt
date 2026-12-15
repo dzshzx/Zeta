@@ -27,6 +27,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.ConfirmSheet
 import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
@@ -284,23 +285,15 @@ private fun PromptEditorDialog(ui: PromptsUi) {
     var name by remember(current) { mutableStateOf(current?.name.orEmpty()) }
     var text by remember(current) { mutableStateOf(current?.text.orEmpty()) }
     val problem = ui.problem(name, text)
-    PageBottomSheet(
+    ConfirmSheet(
         show = draft != null,
         onDismissRequest = ui::cancelEdit,
         title =
             if (current?.id == null) Strings.composerPromptNewTitle()
             else Strings.composerPromptEditTitle(),
-        bottomBar = {
-            ButtonBar(
-                ButtonBarAction(Strings.commonCancel(), onClick = ui::cancelEdit),
-                ButtonBarAction(
-                    Strings.composerSave(),
-                    enabled = problem == null,
-                    role = ButtonRole.Primary,
-                    onClick = { ui.save(name, text) },
-                ),
-            )
-        },
+        confirmText = Strings.composerSave(),
+        confirmEnabled = problem == null,
+        onConfirm = { ui.save(name, text) },
     ) {
         DialogTextField(
             value = name,

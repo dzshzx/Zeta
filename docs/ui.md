@@ -2,6 +2,25 @@
 
 组件实现与用法见 `ui/components/` 与 `ui/components/miuix/` 的 KDoc；禁用 `stringResource`、业务文件硬编码 `Color(0x...)`、裸调 `TextButton`/`PageDialog`、`remember(colorScheme)` 已由 `scripts/source-rules.sh` 守门。
 
+## Android 公共控件
+
+跨页面的 Compose 控件优先用 `ui/components/miuix/`。只服务于一类业务的组合就近放置，例如文件预览的菜单与重试在 `chat/FilePreviewControls.kt`，手机操作和跨对话工具的安装行在 `setup/McpInstallRows.kt`。
+
+| 场景 | 用法 |
+|---|---|
+| 操作与当前值 | 点击执行操作用 `ActionRow`，展示当前值用 `ValueRow`，进入选择页用 `ValuePickerRow`。卡片内自绘操作行沿用 `CardRowPadding`（水平 16 dp、垂直 12 dp）。 |
+| 表单 | 带取消和提交的底部面板用 `ConfirmSheet`。字段未填完用 `confirmEnabled = false`，提交期间用 `busy = true` 同时锁定提交、取消和手势关闭。滚轮自行滚动时传 `scrollable = false`。 |
+| 筛选 | 横向单选且允许再点清除时用 `FilterPillRow`，未选时值为空串。按标识区分选项，成员名和频道名可传 `ignoreCase = true`。每周多选日期这类独立开关直接用 `SelectPill`。 |
+| 标签与说明 | 中性短标签用 `TextTag`，状态标签用 `StatusTag`。卡内说明用 `SmallNote`，默认换行，限制 `maxLines` 后末尾省略。 |
+| 内容失效 | 会话已关闭或任务已移除用 `UnavailablePage` 保留顶栏和返回入口。页面仍有其他内容时只在对应分组用 `EmptyRow`。 |
+
+```kotlin
+FilterPillRow(nodeFilter, onSelectNode, Modifier.weight(1f)) {
+    option("", Strings.agentTreeFilterAll())
+    choices.forEach { (id, label) -> option(id, label) }
+}
+```
+
 ## 设计与配色判断
 
 - **上游对照**：组件参数以 `compose-miuix-ui/miuix` 源码为准（对照前先 `git pull`）；缺失组件与样式补在 `ui/components/miuix/`。

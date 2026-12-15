@@ -33,9 +33,8 @@ import com.dzshzx.zeta.core.conv.WorkflowPageGroup
 import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.chat.SubagentScreen
+import com.dzshzx.zeta.ui.chat.SubagentOverlay
 import com.dzshzx.zeta.ui.components.LocalConversations
-import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.WorkflowBar
@@ -45,12 +44,11 @@ import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
-import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
+import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.rememberNow
@@ -72,7 +70,7 @@ fun WorkflowScreen(
     val conversations = LocalConversations.current
     val conversation = conversations.liveConversations.firstOrNull { it.key == conversationKey }
     if (conversation == null) {
-        WorkflowNotice(onBack) { EmptyRow(Strings.chatChatClosed()) }
+        UnavailablePage(Strings.workflowTitle(), Strings.chatChatClosed(), onBack)
         return
     }
     var openedAgent by rememberSaveable(conversationKey, runId) { mutableStateOf<String?>(null) }
@@ -87,7 +85,7 @@ fun WorkflowScreen(
     val live = whileStarted { conversation.workflowPage }?.takeIf { it.run.id == runId }
     val page = live ?: conversation.workflows.firstOrNull { it.id == runId }?.let(::workflowPageOf)
     if (page == null) {
-        WorkflowNotice(onBack) { EmptyRow(Strings.workflowGone()) }
+        UnavailablePage(Strings.workflowTitle(), Strings.workflowGone(), onBack)
         return
     }
     WorkflowPageView(
@@ -97,21 +95,12 @@ fun WorkflowScreen(
         onStop = { conversation.stopTask(runId) },
         onOpenAgent = { openedAgent = it },
     )
-    SlideInPage(openedAgent, onBack = { openedAgent = null }) { agentId ->
-        SubagentScreen(
-            conversationKey = conversationKey,
-            toolUseId = agentId,
-            onBack = { openedAgent = null },
-            onOpenConversation = onOpenConversation,
-        )
-    }
-}
-
-@Composable
-private fun WorkflowNotice(onBack: () -> Unit, row: @Composable () -> Unit) {
-    MiuixPage(title = Strings.workflowTitle(), onBack = onBack) {
-        item(key = "notice") { PreferenceGroup { item { row() } } }
-    }
+    SubagentOverlay(
+        conversationKey,
+        openedAgent,
+        onBack = { openedAgent = null },
+        onOpenConversation,
+    )
 }
 
 internal fun workflowPageOf(run: WorkflowRun): WorkflowPage =

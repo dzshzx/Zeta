@@ -11,13 +11,13 @@ import com.dzshzx.zeta.core.SshStatus
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Composable
@@ -92,7 +92,7 @@ private fun SshServiceGroup(status: SshStatus?, busy: Boolean) {
         }
         if (status != null && !status.installed) {
             item {
-                BasicComponent(
+                ActionRow(
                     title = Strings.setupSshInstall(),
                     summary = Strings.setupSshInstallSummary(),
                     enabled = !busy,
@@ -120,7 +120,7 @@ private fun PreferenceGroupScope.installedRows(
         if (status.running) {
             DangerRow(Strings.setupSshStop(), enabled = !busy, onClick = environment::stopSsh)
         } else {
-            BasicComponent(
+            ActionRow(
                 title = Strings.setupSshStart(),
                 enabled = !busy,
                 onClick = environment::startSsh,
@@ -147,7 +147,7 @@ private fun SshLoginGroup(status: SshStatus, user: String?, busy: Boolean, onAdd
             ValueRow(Strings.setupSshAuthorizedKeys(), Strings.setupSshKeyCount(status.keys))
         }
         item {
-            BasicComponent(
+            ActionRow(
                 title = Strings.setupSshAddKey(),
                 summary = Strings.setupSshPasteKey(),
                 enabled = !busy,

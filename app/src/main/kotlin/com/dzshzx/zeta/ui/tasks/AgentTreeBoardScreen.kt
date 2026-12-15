@@ -20,20 +20,18 @@ import com.dzshzx.zeta.core.conv.AgentTreeMessage
 import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.chat.SubagentScreen
+import com.dzshzx.zeta.ui.chat.SubagentOverlay
 import com.dzshzx.zeta.ui.chat.scrollToEnd
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalConversations
-import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TabSwitchMotion
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.mappedJsonSaver
-import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
-import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
+import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.rememberTabSwitchMotion
 import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.coroutines.launch
@@ -52,13 +50,7 @@ fun AgentTreeBoardScreen(
     val conversations = LocalConversations.current
     val conversation = conversations.liveConversations.firstOrNull { it.key == conversationKey }
     if (conversation == null) {
-        MiuixPage(title = Strings.tasksAgentTreeTitle(), onBack = onBack) {
-            item(key = "gone") {
-                PreferenceGroup {
-                    item { EmptyRow(Strings.chatChatClosed()) }
-                }
-            }
-        }
+        UnavailablePage(Strings.tasksAgentTreeTitle(), Strings.chatChatClosed(), onBack)
         return
     }
     var nodeFilter by rememberSaveable(conversationKey) { mutableStateOf("") }
@@ -94,14 +86,7 @@ fun AgentTreeBoardScreen(
         onOpenNode = { nodeId -> openedNode = nodeId },
     )
 
-    SlideInPage(openedNode, onBack = { openedNode = null }) { nodeId ->
-        SubagentScreen(
-            conversationKey = conversationKey,
-            toolUseId = nodeId,
-            onBack = { openedNode = null },
-            onOpenConversation = onOpenConversation,
-        )
-    }
+    SubagentOverlay(conversationKey, openedNode, onBack = { openedNode = null }, onOpenConversation)
 }
 
 internal class AgentTreeBoardUiState(

@@ -65,3 +65,13 @@ fun PageMessage(
         }
     }
 }
+
+/** 目标已失效时保留原页面标题和返回入口，说明沿用分组卡片里的 [EmptyRow]。 */
+@Composable
+fun UnavailablePage(title: String, message: String, onBack: () -> Unit) {
+    MiuixPage(title = title, onBack = onBack) {
+        item(key = "gone") {
+            PreferenceGroup { item { EmptyRow(message) } }
+        }
+    }
+}

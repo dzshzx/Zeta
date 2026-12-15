@@ -22,6 +22,7 @@ import com.dzshzx.zeta.ui.components.LocalPageLeaving
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
@@ -66,7 +67,7 @@ internal fun UnattendedRunGroup(
     onPickCwd: () -> Unit,
     cwdRow: @Composable (cwd: String, defaultCwd: String, onPick: () -> Unit) -> Unit =
         { cwd, defaultCwd, onPick ->
-            BasicComponent(
+            ActionRow(
                 title = Strings.commonWorkingDir(),
                 summary = cwd.ifBlank { Strings.settingsScheduleDefaultCwd(defaultCwd) },
                 onClick = onPick,

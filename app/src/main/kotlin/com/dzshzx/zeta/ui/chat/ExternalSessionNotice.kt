@@ -12,6 +12,7 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -33,11 +34,7 @@ fun ExternalSessionNotice(conversation: Conversation, modifier: Modifier = Modif
             color = colors.onBackground,
         )
         Spacer(Modifier.height(4.dp))
-        Text(
-            text = card.summary,
-            style = MiuixTheme.textStyles.footnote1,
-            color = colors.onSurfaceVariantSummary,
-        )
+        SmallNote(card.summary)
         Spacer(Modifier.height(12.dp))
         OnGlassPanel {
             ButtonBar(

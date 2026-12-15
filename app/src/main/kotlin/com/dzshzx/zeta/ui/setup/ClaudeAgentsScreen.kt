@@ -47,6 +47,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.nullableJsonSaver
@@ -254,10 +255,8 @@ private fun AgentDetail(agent: Subagent, modelLabel: String, showTools: Boolean)
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
+                SmallNote(
                     text = if (showTools) Strings.setupAgentsModelTools(modelLabel) else modelLabel,
-                    style = styles.footnote1,
-                    color = colors.onSurfaceVariantSummary,
                 )
                 if (showTools)
                     FlowRow(
@@ -268,13 +267,11 @@ private fun AgentDetail(agent: Subagent, modelLabel: String, showTools: Boolean)
                     }
             }
             if (agent.extraKeys.isNotEmpty()) {
-                Text(
+                SmallNote(
                     text =
                         Strings.setupAgentsExtraKeys(
                             agent.extraKeys.joinToString(Strings.setupListSeparator()),
                         ),
-                    style = styles.footnote1,
-                    color = colors.onSurfaceVariantSummary,
                 )
             }
         }

@@ -29,6 +29,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
@@ -39,7 +40,6 @@ import com.dzshzx.zeta.ui.components.nullableJsonSaver
 import com.dzshzx.zeta.ui.settings.FollowDropdownPreference
 import com.dzshzx.zeta.ui.settings.harnessFollowLabel
 import kotlinx.serialization.Serializable
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Serializable
@@ -522,7 +522,7 @@ private fun AgyProxyGroup(
         )
         if (hasPassword) {
             if (draft.clearProxyPass) {
-                BasicComponent(
+                ActionRow(
                     title = Strings.setupAgyProxyCancelClearPass(),
                     summary = Strings.setupAgyProxyClearPassPending(),
                     enabled = !working,

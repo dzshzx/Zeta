@@ -42,18 +42,10 @@ import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
-import com.dzshzx.zeta.ui.components.copyText
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
-import com.dzshzx.zeta.ui.components.miuix.MenuEntry
-import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
-import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.scrollableBlurBlocked
 import com.dzshzx.zeta.ui.components.miuix.scrollableBlurPositionKey
@@ -298,13 +290,12 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
                     onClick = { showSource = !showSource },
                 )
             }
-            HtmlPreviewTopBarMenu(
-                target = target,
-                ready = ready,
-                showSource = showSource,
-                wrapLines = wrapLines,
-                allowExternalResources = allowExternalResources,
-                onToggleExternal = {
+            FilePreviewMenu {
+                toggle(
+                    Strings.filePreviewExternalResources(),
+                    ZetaIcons.Globe,
+                    allowExternalResources,
+                ) {
                     val next = !allowExternalResources
                     allowExternalResources = next
                     allowExternalFlag.set(next)
@@ -318,28 +309,32 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
                         if (next) Strings.filePreviewExternalAllowed()
                         else Strings.filePreviewExternalBlocked(),
                     )
-                },
-                onToggleWrap = { setWrapLines(!wrapLines) },
-                onSaveLocal = { file -> exporter?.saveLocalFile(file, name, "text/html") },
-                onOpenOther = { file -> exporter?.openLocalWithOtherApp(file, "text/html") },
-                onShare = { file -> exporter?.shareLocalFile(file, "text/html", pageTitle) },
-            )
+                }
+                if (showSource && ready != null) {
+                    copyAll("html", ready.sourceText)
+                    wrapToggle(wrapLines) { setWrapLines(!wrapLines) }
+                }
+                copyPath(target.path)
+                if (ready != null) {
+                    val file = ready.cacheFile
+                    export(
+                        onSaveLocal = { exporter?.saveLocalFile(file, name, "text/html") },
+                        onOpenOther = { exporter?.openLocalWithOtherApp(file, "text/html") },
+                        onShare = { exporter?.shareLocalFile(file, "text/html", pageTitle) },
+                    )
+                }
+            }
         },
     ) { scope ->
         when (val current = state) {
             HtmlPreviewState.Loading ->
                 LoadingPlaceholder(Modifier.padding(scope.contentPadding), fill = true)
             is HtmlPreviewState.Failed ->
-                PageMessage(
+                FilePreviewFailure(
                     message = Strings.filePreviewLoadFailed(current.reason),
                     modifier = Modifier.padding(scope.contentPadding),
-                ) {
-                    ButtonBar(
-                        ButtonBarAction(Strings.commonRetry(), role = ButtonRole.Primary) {
-                            retryKey += 1
-                        },
-                    )
-                }
+                    onRetry = { retryKey += 1 },
+                )
             is HtmlPreviewState.Ready -> {
                 if (showSource) {
                     if (current.sourceText.isEmpty()) {
@@ -594,82 +589,6 @@ private fun isTextualMime(mime: String): Boolean =
         mime == "image/svg+xml" ||
         mime == "application/json" ||
         mime == "application/javascript"
-
-@Composable
-private fun HtmlPreviewTopBarMenu(
-    target: HtmlPreviewTarget,
-    ready: HtmlPreviewState.Ready?,
-    showSource: Boolean,
-    wrapLines: Boolean,
-    allowExternalResources: Boolean,
-    onToggleExternal: () -> Unit,
-    onToggleWrap: () -> Unit,
-    onSaveLocal: (File) -> Unit,
-    onOpenOther: (File) -> Unit,
-    onShare: (File) -> Unit,
-) {
-    val context = LocalContext.current
-    val items = buildList {
-        add(
-            MenuItem(
-                text = Strings.filePreviewExternalResources(),
-                icon = ZetaIcons.Globe,
-                selected = allowExternalResources,
-                onClick = onToggleExternal,
-            ),
-        )
-        if (showSource && ready != null) {
-            add(
-                MenuItem(
-                    text = Strings.markdownCopyAll(),
-                    icon = MiuixSymbolIcons.Copy,
-                    onClick = { copyText(context, "html", ready.sourceText) },
-                ),
-            )
-            add(
-                MenuItem(
-                    text = Strings.markdownWrapLines(),
-                    icon = ZetaIcons.WrapText,
-                    selected = wrapLines,
-                    onClick = onToggleWrap,
-                ),
-            )
-        }
-        if (target.path.isNotBlank()) {
-            add(
-                MenuItem(
-                    text = Strings.chatCopyFilePath(),
-                    icon = MiuixSymbolIcons.Copy,
-                    onClick = { copyText(context, "path", target.path) },
-                ),
-            )
-        }
-        if (ready != null) {
-            add(
-                MenuItem(
-                    text = Strings.fileSaveToDevice(),
-                    icon = MiuixSymbolIcons.Download,
-                    onClick = { onSaveLocal(ready.cacheFile) },
-                ),
-            )
-            add(
-                MenuItem(
-                    text = Strings.fileOpenWithOtherApp(),
-                    icon = MiuixSymbolIcons.File,
-                    onClick = { onOpenOther(ready.cacheFile) },
-                ),
-            )
-            add(
-                MenuItem(
-                    text = Strings.chatShare(),
-                    icon = MiuixSymbolIcons.Share,
-                    onClick = { onShare(ready.cacheFile) },
-                ),
-            )
-        }
-    }
-    if (items.isNotEmpty()) TopBarMoreMenu(listOf(MenuEntry(items = items)))
-}
 
 private fun loadHtmlPreview(
     context: Context,

@@ -1,36 +1,25 @@
 package com.dzshzx.zeta.ui.setup
 
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.PhoneMcpHarnessStatus
 import com.dzshzx.zeta.core.claude.PhoneMcpStatus
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.rememberRetained
-import com.dzshzx.zeta.ui.components.statusTextColor
-import top.yukonga.miuix.kmp.basic.BasicComponent
 
 private sealed interface UninstallTarget {
     data object All : UninstallTarget
@@ -137,10 +126,10 @@ private fun PhoneMcpOverviewGroup(
             loadPendingItem(loadError, Strings.setupPhoneMcpLoadFailed(), onRetry)
             return@PreferenceGroup
         }
-        item(key = "binary") { BinaryEntryRow(status) }
+        item(key = "binary") { McpBinaryRow(status.binaryReady, status.command) }
         item(key = "cached-tools") { CachedToolsRow(status.cachedTools) }
         item(key = "actions") {
-            OverviewActionButtons(
+            McpInstallButtons(
                 canInstall = canInstallAny(status),
                 canUninstall = status.harnesses.any { it.configured },
                 working = working,
@@ -156,49 +145,12 @@ private fun canInstallAny(status: PhoneMcpStatus): Boolean =
         status.harnesses.any { it.cliInstalled && (!it.configured || !it.upToDate) }
 
 @Composable
-private fun BinaryEntryRow(status: PhoneMcpStatus) {
-    val tone = if (status.binaryReady) StatusTone.Success else StatusTone.Warning
-    ValueRow(
-        title = Strings.setupPhoneMcpBinary(),
-        value =
-            if (status.binaryReady) Strings.setupPhoneMcpReady()
-            else Strings.setupPhoneMcpNotReady(),
-        summary = status.command.ifBlank { null },
-        color = statusTextColor(tone, Color.Unspecified),
-    )
-}
-
-@Composable
 private fun CachedToolsRow(cachedTools: Int) {
     ValueRow(
         title = Strings.setupPhoneMcpCachedTools(),
         value =
             if (cachedTools > 0) Strings.setupPhoneMcpCachedToolsCount(cachedTools)
             else Strings.setupPhoneMcpCachedToolsNone(),
-    )
-}
-
-@Composable
-private fun OverviewActionButtons(
-    canInstall: Boolean,
-    canUninstall: Boolean,
-    working: Boolean,
-    onInstallAll: () -> Unit,
-    onUninstallAll: () -> Unit,
-) {
-    ButtonBar(
-        ButtonBarAction(
-            Strings.setupPhoneMcpInstallAll(),
-            enabled = !working && canInstall,
-            role = ButtonRole.Primary,
-            onClick = onInstallAll,
-        ),
-        ButtonBarAction(
-            Strings.setupPhoneMcpUninstallAll(),
-            enabled = !working && canUninstall,
-            onClick = onUninstallAll,
-        ),
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
     )
 }
 
@@ -213,8 +165,12 @@ private fun PhoneMcpHarnessesGroup(
     PreferenceGroup(title = Strings.setupPhoneMcpHarnessesGroup()) {
         harnesses.forEach { item ->
             item(key = item.harness) {
-                PhoneMcpHarnessRow(
-                    item = item,
+                McpHarnessRow(
+                    harness = item.harness,
+                    cliInstalled = item.cliInstalled,
+                    configured = item.configured,
+                    upToDate = item.upToDate,
+                    error = item.error,
                     working = working,
                     busy = isBusy(item.harness),
                     onInstall = { onInstall(item.harness) },
@@ -224,74 +180,6 @@ private fun PhoneMcpHarnessesGroup(
         }
     }
 }
-
-@Composable
-private fun PhoneMcpHarnessRow(
-    item: PhoneMcpHarnessStatus,
-    working: Boolean,
-    busy: Boolean,
-    onInstall: () -> Unit,
-    onUninstall: () -> Unit,
-) {
-    BasicComponent(
-        title = Harnesses.shortTitle(item.harness),
-        summary = harnessSummary(item),
-        endActions = {
-            HarnessEndAction(
-                item = item,
-                working = working,
-                busy = busy,
-                onInstall = onInstall,
-                onUninstall = onUninstall,
-            )
-        },
-    )
-}
-
-@Composable
-private fun RowScope.HarnessEndAction(
-    item: PhoneMcpHarnessStatus,
-    working: Boolean,
-    busy: Boolean,
-    onInstall: () -> Unit,
-    onUninstall: () -> Unit,
-) {
-    when {
-        !item.configured && !item.cliInstalled -> PreferenceValue(Strings.commonNotInstalled())
-        !item.configured ->
-            ActionPill(
-                text = Strings.setupPhoneMcpInstall(),
-                onClick = onInstall,
-                enabled = !working,
-                loading = busy,
-                primary = true,
-            )
-        !item.upToDate && item.cliInstalled ->
-            ActionPill(
-                text = Strings.setupPhoneMcpUpdate(),
-                onClick = onInstall,
-                enabled = !working,
-                loading = busy,
-                primary = true,
-            )
-        else ->
-            ActionPill(
-                text = Strings.setupPhoneMcpUninstall(),
-                onClick = onUninstall,
-                enabled = !working,
-                loading = busy,
-            )
-    }
-}
-
-private fun harnessSummary(item: PhoneMcpHarnessStatus): String =
-    when {
-        item.error.isNotBlank() -> item.error
-        !item.cliInstalled && !item.configured -> Strings.setupPhoneMcpCliMissing()
-        !item.configured -> Strings.setupPhoneMcpNotConfigured()
-        item.upToDate -> Strings.setupPhoneMcpInstalledLatest()
-        else -> Strings.setupPhoneMcpNeedsUpdate()
-    }
 
 @Composable
 private fun PhoneMcpLegacyGroup(

@@ -33,6 +33,7 @@ import com.dzshzx.zeta.ui.components.miuix.ChatStripItem
 import com.dzshzx.zeta.ui.components.miuix.ChatStripList
 import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -88,12 +89,9 @@ private fun QueueWaitNote(steering: Boolean, waitNote: () -> String?) {
             derivedStateOf { if (steering) null else waitNote()?.takeIf { it.isNotBlank() } }
         }
     val text = note ?: return
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    SmallNote(
+        text,
         maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(start = 14.dp, end = 12.dp, bottom = 6.dp),
     )
 }

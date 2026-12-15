@@ -54,6 +54,8 @@ import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
+import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
+import com.dzshzx.zeta.ui.components.miuix.CardTextInset
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -65,11 +67,11 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.textBlock
-import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.statusTextColor
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -487,12 +489,10 @@ private fun EntryRow(entry: DiagEntry, zone: ZoneId) {
             },
             colors.onSurfaceVariantSummary,
         )
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(CardRowPadding)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
+            SmallNote(
                 text = DiagEntries.shortTime(entry.at, zone) + " · " + entry.topic.label,
-                style = MiuixTheme.textStyles.footnote1,
-                color = colors.onSurfaceVariantSummary,
                 modifier = Modifier.weight(1f),
             )
             Text(
@@ -543,15 +543,14 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
         item(key = "info") {
             Column(
                 Modifier.fillMaxWidth()
-                    .padding(horizontal = 28.dp)
+                    .padding(horizontal = CardTextInset)
                     .padding(top = 4.dp, bottom = 10.dp),
             ) {
-                Text(
+                SmallNote(
                     text = file.path,
-                    style = MiuixTheme.textStyles.footnote1.mono(),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    mono = true,
                 )
-                Text(
+                SmallNote(
                     text =
                         listOf(
                                 file.kind.label,
@@ -562,8 +561,6 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
                             if (file.size > DiagScripts.TAIL_BYTES)
                                 " · " + Strings.diagTailOnly(DiagScripts.TAIL_BYTES / 1024)
                             else "",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
         }

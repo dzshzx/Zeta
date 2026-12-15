@@ -1,35 +1,21 @@
 package com.dzshzx.zeta.ui.setup
 
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.PeerMcpHarnessStatus
 import com.dzshzx.zeta.core.claude.PeerMcpStatus
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.miuix.ActionPill
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.rememberRetained
-import com.dzshzx.zeta.ui.components.statusTextColor
-import top.yukonga.miuix.kmp.basic.BasicComponent
 
 private sealed interface PeerUninstallTarget {
     data object All : PeerUninstallTarget
@@ -126,31 +112,14 @@ private fun PeerMcpOverviewGroup(
             loadPendingItem(loadError, Strings.setupPeerMcpLoadFailed(), onRetry)
             return@PreferenceGroup
         }
-        item(key = "binary") {
-            val tone = if (status.binaryReady) StatusTone.Success else StatusTone.Warning
-            ValueRow(
-                title = Strings.setupPhoneMcpBinary(),
-                value =
-                    if (status.binaryReady) Strings.setupPhoneMcpReady()
-                    else Strings.setupPhoneMcpNotReady(),
-                summary = status.command.ifBlank { null },
-                color = statusTextColor(tone, Color.Unspecified),
-            )
-        }
+        item(key = "binary") { McpBinaryRow(status.binaryReady, status.command) }
         item(key = "actions") {
-            ButtonBar(
-                ButtonBarAction(
-                    Strings.setupPhoneMcpInstallAll(),
-                    enabled = !working && canInstallAnyPeer(status),
-                    role = ButtonRole.Primary,
-                    onClick = onInstallAll,
-                ),
-                ButtonBarAction(
-                    Strings.setupPhoneMcpUninstallAll(),
-                    enabled = !working && status.harnesses.any { it.configured },
-                    onClick = onUninstallAll,
-                ),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            McpInstallButtons(
+                canInstall = canInstallAnyPeer(status),
+                canUninstall = status.harnesses.any { it.configured },
+                working = working,
+                onInstallAll = onInstallAll,
+                onUninstallAll = onUninstallAll,
             )
         }
     }
@@ -171,68 +140,21 @@ private fun PeerMcpHarnessesGroup(
     PreferenceGroup(title = Strings.setupPhoneMcpHarnessesGroup()) {
         harnesses.forEach { item ->
             item(key = item.harness) {
-                BasicComponent(
-                    title = Harnesses.shortTitle(item.harness),
-                    summary = peerHarnessSummary(item),
-                    endActions = {
-                        PeerHarnessEndAction(
-                            item = item,
-                            working = working,
-                            busy = isBusy(item.harness),
-                            onInstall = { onInstall(item.harness) },
-                            onUninstall = { onUninstall(item.harness) },
-                        )
-                    },
+                McpHarnessRow(
+                    harness = item.harness,
+                    cliInstalled = item.cliInstalled,
+                    configured = item.configured,
+                    upToDate = item.upToDate,
+                    error = item.error,
+                    working = working,
+                    busy = isBusy(item.harness),
+                    onInstall = { onInstall(item.harness) },
+                    onUninstall = { onUninstall(item.harness) },
                 )
             }
         }
     }
 }
-
-@Composable
-private fun RowScope.PeerHarnessEndAction(
-    item: PeerMcpHarnessStatus,
-    working: Boolean,
-    busy: Boolean,
-    onInstall: () -> Unit,
-    onUninstall: () -> Unit,
-) {
-    when {
-        !item.configured && !item.cliInstalled -> PreferenceValue(Strings.commonNotInstalled())
-        !item.configured ->
-            ActionPill(
-                text = Strings.setupPhoneMcpInstall(),
-                onClick = onInstall,
-                enabled = !working,
-                loading = busy,
-                primary = true,
-            )
-        !item.upToDate && item.cliInstalled ->
-            ActionPill(
-                text = Strings.setupPhoneMcpUpdate(),
-                onClick = onInstall,
-                enabled = !working,
-                loading = busy,
-                primary = true,
-            )
-        else ->
-            ActionPill(
-                text = Strings.setupPhoneMcpUninstall(),
-                onClick = onUninstall,
-                enabled = !working,
-                loading = busy,
-            )
-    }
-}
-
-private fun peerHarnessSummary(item: PeerMcpHarnessStatus): String =
-    when {
-        item.error.isNotBlank() -> item.error
-        !item.cliInstalled && !item.configured -> Strings.setupPhoneMcpCliMissing()
-        !item.configured -> Strings.setupPhoneMcpNotConfigured()
-        item.upToDate -> Strings.setupPhoneMcpInstalledLatest()
-        else -> Strings.setupPhoneMcpNeedsUpdate()
-    }
 
 @Composable
 private fun UninstallPeerMcpDialog(

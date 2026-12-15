@@ -18,7 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AccountService
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ClaudeAccount
@@ -39,6 +38,8 @@ import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
+import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -346,7 +347,7 @@ private fun QuotaGroup(quota: QuotaService) {
     PreferenceGroup(title = Strings.settingsAccountsQuota(), footer = view.footnote) {
         item(key = "windows") {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(CardRowPadding),
             ) {
                 QuotaWindows(view, quota::consumeResetCredit)
             }
@@ -399,7 +400,7 @@ private fun AccountsGroup(
         }
         if (state?.loggedIn == true && state.relay == null) {
             item(key = "logout") {
-                BasicComponent(
+                ActionRow(
                     title = Strings.setupLogout(),
                     enabled = working == null,
                     onClick = onLogout,
