@@ -314,7 +314,7 @@ func (h *Hub) Delete(list []hostlink.Session, gone func(deleted []hostlink.Sessi
 			}
 		}
 		if saveErr := h.settings.DeleteWorkspaces(deleted); saveErr != nil {
-			log.Printf("zeta: 清理已删会话的右栏布局：%v", saveErr)
+			log.Printf("hub: failed to remove workspace layouts for deleted sessions: %v", saveErr)
 		}
 		var wait func()
 		if gone != nil && len(deleted) > 0 {
