@@ -63,6 +63,7 @@ type chatPane struct {
 	// inspectorOpen 控制右侧「会话详情轨」是否展开；inspectorTouched 记录用户是否手动切换过展开态。
 	inspectorOpen    bool
 	inspectorTouched bool
+	agents           agentPanelState
 	// pages 是盖在聊天窗格上的后台任务页、子代理页（taskpages.go）。
 	pages chatPages
 	// artifactPreview 排对话产物页里各张文档卡片上的正文预览（artifacts.go），第一次打开那一页时才建。
@@ -525,7 +526,7 @@ func (a *Page) chatBottomArea(p *chatPane) {
 }
 
 func (a *Page) inspectorAvailable(p *chatPane) bool {
-	return p.src.Conv != nil && !a.hub.Off(p.src.Backend) && !p.src.Opening && !loadingHistory(p) && hasInspectorContent(p)
+	return p.src.Conv != nil && !a.hub.Off(p.src.Backend) && !p.src.Opening && !loadingHistory(p) && (p.railAgent() != nil || hasInspectorContent(p))
 }
 
 func (a *Page) showInspectorRail(p *chatPane) bool {

@@ -100,6 +100,8 @@ fun ChatScreen(
     // 挂在 Scaffold 外侧：Miuix 弹层（OverlayDialog / BottomSheetOverlayLayout，含计划审批页）
     // 在 Scaffold 的 MiuixPopupHost 内渲染，放内侧会收不到这些会话级上下文。
     val remoteDirTransition = remember(conversation) { MutableTransitionState(false) }
+    val currentOpenAgent by rememberUpdatedState(onOpenSubagent)
+    val currentOpenTask by rememberUpdatedState(onOpenTask)
     val currentOpenWorkflow by rememberUpdatedState(onOpenWorkflow)
     val currentOpenSwarm by rememberUpdatedState(onOpenSwarm)
     val reloginTransition = remember(conversation) { MutableTransitionState(false) }
@@ -116,6 +118,8 @@ fun ChatScreen(
                 CrewPages(
                     openWorkflow = { run -> currentOpenWorkflow(conversation.key, run) },
                     openSwarm = { currentOpenSwarm(conversation.key) },
+                    openSubagent = { id -> currentOpenAgent(conversation.key, id) },
+                    openTask = { id -> currentOpenTask(conversation.key, id) },
                 )
             },
     ) {

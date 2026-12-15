@@ -96,6 +96,7 @@ internal data class ChatAgentTreeRootWire(
     val activity: String = "",
     val activeCount: Int = 0,
     val startedAt: Long = 0L,
+    val endedAt: Long = 0L,
     val statusText: String = "",
     val stageKind: String = "",
     val pureSwarm: Boolean = false,

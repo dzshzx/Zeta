@@ -62,7 +62,6 @@ func TestEditStepPausesAnimationWhileWaitingPrompt(t *testing.T) {
 	fixedNow := time.UnixMilli(100_000)
 	ch := New()
 	ch.Now = func() time.Time { return fixedNow }
-	ch.ExpandWork = true
 	ch.WaitingPrompt = true
 	ch.SetItems([]items.Item{
 		{

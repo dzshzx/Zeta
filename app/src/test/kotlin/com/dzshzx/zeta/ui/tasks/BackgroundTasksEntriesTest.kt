@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.tasks
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -9,17 +10,24 @@ import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.conv.AgentTreeEntrySummary
+import com.dzshzx.zeta.core.conv.AgentTreeNode
+import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.CrewSamples
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
+import com.dzshzx.zeta.ui.TestNow
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackgroundTasksEntriesTest : ComposeUiTest() {
@@ -52,7 +60,11 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
     private val workflow =
         command.copy(id = "wf-1", type = "local_workflow", description = "工作流的后台任务")
 
-    private fun show(workflows: List<WorkflowRun> = emptyList(), scope: (String) -> String) {
+    private fun show(
+        workflows: List<WorkflowRun> = emptyList(),
+        agents: List<BackgroundTask> = emptyList(),
+        scope: (String) -> String,
+    ) {
         val runtime = Fixtures.readyRuntime(app)
         runtime.showChat("修登录页", listOf(UserItem("u1", "开始")))
         val conv = runtime.conversations.current
@@ -60,7 +72,7 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
             it.copy(
                 process = true,
                 agentTree = tree,
-                tasks = listOf(command, workflow),
+                tasks = listOf(command, workflow) + agents,
                 workflows = workflows,
             )
         }
@@ -102,5 +114,128 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
         compose.onAllNodesWithText(Strings.tasksAgentTreeTitle()).assertCountEquals(1)
         compose.onNodeWithText("共 2 个节点").assertExists()
         compose.onAllNodesWithText(Strings.tasksCurrentConversation("修登录页")).assertCountEquals(2)
+    }
+
+    @Test
+    fun agentsShowProgressAndElapsedTimeSeparatelyFromCommands() {
+        val active =
+            command.copy(
+                id = "active",
+                kind = TaskKind.Agent,
+                type = "local_agent",
+                description = "查重连",
+                command = null,
+                progress = "查看计时器",
+                startedAt = TestNow - 75_000L,
+                state = TaskState.Running,
+            )
+        val failed =
+            active.copy(
+                id = "failed",
+                description = "查缓存",
+                progress = "不再显示的进度",
+                startedAt = TestNow - 300_000L,
+                endedAt = TestNow - 120_000L,
+                state = TaskState.Failed,
+            )
+        show(agents = listOf(failed, active)) { it }
+        compose.onNodeWithText("查看计时器").assertExists()
+        compose.onNodeWithText(formatElapsed(75_000L)).assertExists()
+        compose.onNodeWithText(Strings.subagentsAgoMinutes(2)).assertExists()
+        compose.onNodeWithText(Strings.tasksStateFailed()).assertExists()
+        compose.onNodeWithText("不再显示的进度").assertDoesNotExist()
+        compose.onNodeWithText("npm run build").assertExists()
+    }
+
+    @Test
+    fun activeBranchKeepsEndedParentAndOpensWaitingChild() {
+        val parent =
+            AgentTreeNode(
+                id = "parent",
+                depth = 1,
+                displayTitle = "已交接任务",
+                status = "completed",
+                statusText = "已完成",
+                branchActive = true,
+            )
+        val child =
+            AgentTreeNode(
+                id = "child",
+                parentId = "parent",
+                depth = 2,
+                displayTitle = "等待反馈",
+                status = "waiting",
+                statusText = "等待中",
+                branchActive = true,
+                detailText = "确认接口返回值",
+                startedAt = TestNow - 42_000L,
+            )
+        val ended =
+            parent.copy(
+                id = "ended",
+                displayTitle = "历史任务",
+                branchActive = false,
+                updatedAt = TestNow - 240_000L,
+            )
+        val board = AgentTreePage(loaded = true, nodes = listOf(ended, parent, child))
+        var opened: String? = null
+        val runtime = Fixtures.readyRuntime(app)
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    AgentTreeBoardPage(board = board, onBack = {}, onOpenNode = { opened = it })
+                }
+            }
+        }
+        compose.onNodeWithText(Strings.chatStatusTodoInProgress() + " · 1").assertExists()
+        compose.onNodeWithText(Strings.subagentsWaitingCount(1)).assertExists()
+        compose.onNodeWithText(Strings.tasksStateEnded() + " · 1").assertExists()
+        compose.onNodeWithText(Strings.subagentsAgoMinutes(4)).assertExists()
+        compose.onNodeWithText(formatElapsed(42_000L)).assertExists()
+        fun bounds(text: String) =
+            compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val p = bounds("已交接任务")
+        val c = bounds("等待反馈")
+        assertTrue(p.top < c.top && c.top < bounds("历史任务").top)
+        assertTrue(p.left < c.left)
+        compose.onNodeWithText("确认接口返回值").performClick()
+        assertEquals("child", opened)
+    }
+
+    @Test
+    fun englishHistoryRetainsEmptyActiveSectionAndCompletedRows() {
+        val runtime = Fixtures.readyRuntime(app)
+        val node =
+            AgentTreeNode(
+                id = "finished",
+                displayTitle = "Audit startup",
+                status = "completed",
+                statusText = "Completed",
+                updatedAt = TestNow - 120_000L,
+            )
+        val board =
+            AgentTreePage(
+                loaded = true,
+                nodes = listOf(node),
+                subtitle = "1 completed",
+            )
+        val previous = UiLanguage.current
+        UiLanguage.current = UiLanguage.ENGLISH
+        try {
+            compose.setContent {
+                ProvideAppModules(runtime) {
+                    ZetaTheme(windowBackdrop = false) {
+                        AgentTreeBoardPage(board = board, onBack = {})
+                    }
+                }
+            }
+            compose.onNodeWithText("No active subagents").assertExists()
+            compose.onNodeWithText("Audit startup").assertExists()
+            compose.onNodeWithText("2 min ago").assertExists()
+            compose.onNodeWithText(board.subtitle).assertDoesNotExist()
+            compose.onNodeWithText(Strings.agentTreeNodesFooter()).assertDoesNotExist()
+        } finally {
+            UiLanguage.current = previous
+        }
     }
 }

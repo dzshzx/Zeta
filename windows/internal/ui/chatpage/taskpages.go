@@ -23,6 +23,7 @@ import (
 // subpage 是盖着的一页：agent 是子代理页看着的子代理，task 是任务详情页，swarm 是协同工作板看板，
 // agentTree 是多代理执行树与 /boost 流水线看板，workflow 是工作流页，artifacts 是对话产物页，doc 是点开的一份文档产物；都没有时是任务列表。
 type subpage struct {
+	rail      bool // 由右侧栏打开，宽窗下保留主对话。
 	task      *taskView
 	agent     *subagentView
 	swarm     *swarmView
@@ -118,19 +119,23 @@ type chatLocation struct {
 
 func (a *Page) location() chatLocation {
 	p := a.pane
-	if p == nil || len(p.pages.stack) == 0 {
+	if p == nil || !a.showSubpage(p) {
 		return chatLocation{pane: p}
 	}
 	s := p.pages.stack
 	return chatLocation{p, len(s), s[len(s)-1]}
 }
 
-// SubpageOpen 表示当前显示的是带独立返回按钮的详情页。
-func (a *Page) SubpageOpen() bool { return a.pane != nil && len(a.pane.pages.stack) > 0 }
+func (a *Page) showSubpage(p *chatPane) bool {
+	return len(p.pages.stack) > 0 && (p.railAgent() == nil || !a.showInspectorRail(p))
+}
+
+// SubpageOpen 报告子页是否盖住了主对话。
+func (a *Page) SubpageOpen() bool { return a.location().depth > 0 }
 
 func (a *Page) chatSubpage(p *chatPane) bool {
 	s := p.pages.stack
-	if len(s) == 0 {
+	if !a.showSubpage(p) {
 		return false
 	}
 	top := s[len(s)-1]
@@ -138,7 +143,7 @@ func (a *Page) chatSubpage(p *chatPane) bool {
 	ui.Column().Key(len(s)).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(k.Page)).Children(func() {
 		switch {
 		case top.agent != nil:
-			a.subagentPage(p, top.agent)
+			a.subagentPage(p, top.agent, false)
 		case top.task != nil:
 			a.taskPage(p, top.task)
 		case top.swarm != nil:
@@ -211,9 +216,13 @@ func (a *Page) chatTasksBody(p *chatPane, groupTitle string) (running bool) {
 	if hasSwarm {
 		a.swarmEntryCard(p, p.state.Swarm)
 	}
-	list := p.state.ExtraTasks() // 核心给的顺序：在跑的在前，各自按开始时间新的在前；工作流和已归并到执行树或协同工作板的代理任务不再重复列出
+	agents := p.crews.agents
+	if agents.any() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(8, 24, 20, 24)).Children(func() { a.agentPanelList(p, agents, false) })
+	}
+	list := agents.other
 	if len(list) == 0 {
-		if !hasTree && !hasSwarm && len(p.crews.runs) == 0 {
+		if !agents.any() && !hasTree && !hasSwarm && len(p.crews.runs) == 0 {
 			noTasks()
 		}
 		return false
@@ -225,7 +234,7 @@ func (a *Page) chatTasksBody(p *chatPane, groupTitle string) (running bool) {
 }
 
 // taskRows 是一个对话的后台任务，一行一个，点一个看详情（这个对话的列表页和后台任务面板共用）；返回有没有在跑的。
-// 子代理点了直接进子代理页；还不知道是哪一步发起的（task_started 没到）才看任务详情。
+// 子代理单独在 agentPanelList 中列出。
 func (a *Page) taskRows(l *widget.List, p *chatPane, list []tasks.Task) (running bool) {
 	k := widget.Of()
 	now := a.now().UnixMilli()
@@ -241,13 +250,7 @@ func (a *Page) taskRows(l *widget.List, p *chatPane, list []tasks.Task) (running
 			End: func() {
 				ui.Text(state).Style(style.FontSize(widget.SizeBodyS), style.TextColor(widget.StatusTextColor(k, stateTone)), style.SingleLine(true), style.NoShrink(true))
 			},
-			OnClick: func() {
-				if t.Kind == tasks.KindAgent && t.ToolUseID != "" {
-					a.openSubagent(p, t.ToolUseID)
-					return
-				}
-				a.openTask(p, t)
-			},
+			OnClick: func() { a.openTask(p, t) },
 		}
 		l.Row(row)
 	}

@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.tasks
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,6 +30,8 @@ import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentScreen
+import com.dzshzx.zeta.ui.components.AgentListRow
+import com.dzshzx.zeta.ui.components.AgentSectionTitle
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.SlideInPage
@@ -35,11 +39,13 @@ import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.agentTimeText
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.ListRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -56,6 +62,7 @@ import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -93,11 +100,12 @@ private fun AgentTreeEntriesGroup(
     current: Conversation,
     onOpenAgentTree: (Conversation) -> Unit,
 ) {
-    PreferenceGroup(title = Strings.tasksAgentTreeTitle()) {
+    Column {
+        SmallTitle(text = Strings.tasksAgentTreeTitle())
         conversations.forEach { c ->
             val tree = c.agentTree ?: return@forEach
             val entry = tree.entry
-            item(key = "agent-tree:${c.key}") {
+            key("agent-tree:${c.key}") {
                 val root = entry?.primaryRootTitle?.ifBlank { null }
                 val convName = taskGroupTitle(c, all, current = c === current)
                 val title = (root ?: convName).singleLine()
@@ -111,11 +119,18 @@ private fun AgentTreeEntriesGroup(
                         .singleLine()
                 val endText = entry?.entryEndText?.ifBlank { null }
                 val endTone = entry?.let { hubBoardTone(it.entryEndTone) }
-                ListRow(
+                val first = tree.roots.firstOrNull { !it.pureSwarm && it.id.isNotBlank() }
+                AgentListRow(
+                    id = first?.id ?: c.key,
                     title = title,
-                    summary = summary.ifBlank { null },
-                    endText = endText,
-                    endTextColor = statusTextColor(endTone, Color.Unspecified),
+                    preview = summary,
+                    trailing =
+                        if (first != null && tree.totalNodes == 1) {
+                            agentTimeText(first.startedAt, first.endedAt, first.ongoing)
+                        } else "",
+                    status = endText.orEmpty(),
+                    statusTone = endTone,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                     onClick = { onOpenAgentTree(c) },
                 )
             }
@@ -170,7 +185,7 @@ private class OpenedTask {
     /** 点了对话 [conversation] 的 [task]：子代理直接进它的查看页；还不知道是哪一步发起的（task_started 没到）才看任务详情。 */
     fun open(conversation: String, task: BackgroundTask) {
         val use = task.toolUseId
-        if (task.kind == TaskKind.Agent && use != null) steps = TaskRef(conversation, use)
+        if (task.kind == TaskKind.Agent && !use.isNullOrBlank()) steps = TaskRef(conversation, use)
         else viewing = TaskRef(conversation, task.id)
     }
 }
@@ -401,9 +416,59 @@ private fun ConversationTasksGroup(
     footer: String?,
     onOpen: (BackgroundTask) -> Unit,
 ) {
-    PreferenceGroup(title = title, footer = footer) {
+    val (agents, other) = tasks.partition { it.kind == TaskKind.Agent }
+    Column {
+        if (agents.isNotEmpty()) {
+            SmallTitle(text = title)
+            val (active, ended) = agents.partition { it.running }
+            Column(Modifier.padding(horizontal = 12.dp)) {
+                if (active.isNotEmpty()) BackgroundAgentGroup(active, true, onOpen)
+                if (ended.isNotEmpty()) BackgroundAgentGroup(ended, false, onOpen)
+            }
+        }
+        if (other.isNotEmpty()) {
+            PreferenceGroup(title = title.takeIf { agents.isEmpty() }, footer = footer) {
+                other.forEach { task ->
+                    item(key = task.id) { TaskRow(task, onClick = { onOpen(task) }) }
+                }
+            }
+        } else if (footer != null) {
+            FooterHint(footer)
+        }
+    }
+}
+
+@Composable
+private fun BackgroundAgentGroup(
+    tasks: List<BackgroundTask>,
+    active: Boolean,
+    onOpen: (BackgroundTask) -> Unit,
+) {
+    Column(Modifier.padding(bottom = 16.dp)) {
+        AgentSectionTitle(active = active, count = tasks.size)
         tasks.forEach { task ->
-            item(key = task.id) { TaskRow(task, onClick = { onOpen(task) }) }
+            key(task.id) {
+                val time = agentTimeText(task.startedAt, task.endedAt ?: 0, active)
+                val status =
+                    when {
+                        task.stopping || time.isBlank() -> TaskLabels.state(task)
+                        active || task.state == TaskState.Completed -> ""
+                        else -> TaskLabels.state(task)
+                    }
+                AgentListRow(
+                    id = task.toolUseId?.ifBlank { null } ?: task.id,
+                    title = TaskLabels.title(task),
+                    preview =
+                        if (active)
+                            task.progress.orEmpty().singleLine().ifBlank { TaskLabels.kind(task) }
+                        else task.agentType.orEmpty(),
+                    trailing = time,
+                    modifier = Modifier.padding(vertical = 2.dp),
+                    status = status,
+                    statusTone = taskStateTone(task.state),
+                    onClick = { onOpen(task) },
+                )
+            }
         }
     }
 }

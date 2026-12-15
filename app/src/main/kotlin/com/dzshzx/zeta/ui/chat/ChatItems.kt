@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -72,6 +73,7 @@ import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
+import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
@@ -118,8 +120,9 @@ private val UserBubbleShape =
     )
 
 /**
- * 长按菜单：复制，能改写时还有编辑和删除（照 Eta）。[editing] 时描一圈主题色边，表示正在编辑它。 菜单是 [LongPressMenu]（从气泡边上弹出，带长按震动），要在
- * Miuix 的 Scaffold 里才显示。另一个会话发来的消息（[UserItem.peer]）画成会话消息卡片（[PeerMessage]），编辑、删除、收藏都不挂。
+ * 传入 [onExpandText] 时，长消息默认折叠，展开前通知列表暂停贴底。 长按菜单：复制，能改写时还有编辑和删除（照 Eta）。[editing] 时描一圈主题色边，表示正在编辑它。
+ * 菜单是 [LongPressMenu]（从气泡边上弹出，带长按震动），要在 Miuix 的 Scaffold
+ * 里才显示。另一个会话发来的消息（[UserItem.peer]）画成会话消息卡片（[PeerMessage]），编辑、删除、收藏都不挂。
  */
 @Composable
 fun UserBubble(
@@ -130,10 +133,11 @@ fun UserBubble(
     onDelete: (() -> Unit)? = null,
     onSave: (() -> Unit)? = null,
     inset: Dp = LocalChatItemInsets.current.text,
+    onExpandText: (() -> Unit)? = null,
 ) {
     val peer = item.peer
     if (peer != null) PeerMessage(item, peer, modifier, inset)
-    else OwnUserBubble(item, modifier, editing, onEdit, onDelete, onSave, inset)
+    else OwnUserBubble(item, modifier, editing, onEdit, onDelete, onSave, inset, onExpandText)
 }
 
 private const val PeerCollapsedLines = 4
@@ -237,6 +241,7 @@ private fun OwnUserBubble(
     onDelete: (() -> Unit)?,
     onSave: (() -> Unit)?,
     inset: Dp,
+    onExpandText: (() -> Unit)?,
 ) {
     val context = LocalContext.current
     val text by rememberUpdatedState(item.text)
@@ -263,12 +268,17 @@ private fun OwnUserBubble(
             remember(item.files, item.images) {
                 item.files.withoutImageFiles(item.images.take(UserThumbnailMax).map { it.original })
             }
-        LongPressMenu(entries = menu) { OwnUserContent(item, files, editing) }
+        LongPressMenu(entries = menu) { OwnUserContent(item, files, editing, onExpandText) }
     }
 }
 
 @Composable
-private fun OwnUserContent(item: UserItem, files: List<String>, editing: Boolean) {
+private fun OwnUserContent(
+    item: UserItem,
+    files: List<String>,
+    editing: Boolean,
+    onExpandText: (() -> Unit)?,
+) {
     val hasText = item.text.isNotEmpty()
     Column(horizontalAlignment = Alignment.End) {
         if (item.images.isNotEmpty()) {
@@ -283,7 +293,7 @@ private fun OwnUserContent(item: UserItem, files: List<String>, editing: Boolean
             )
         }
         if (hasText) {
-            UserTextBubble(item, editing)
+            UserTextBubble(item, editing, onExpandText)
         }
     }
 }
@@ -310,7 +320,7 @@ private fun UserImages(item: UserItem, last: Boolean) {
 }
 
 @Composable
-private fun UserTextBubble(item: UserItem, editing: Boolean) {
+private fun UserTextBubble(item: UserItem, editing: Boolean, onExpandText: (() -> Unit)?) {
     val colors = MiuixTheme.colorScheme
     val answer = rememberMarkdownStyle(MarkdownTone.Answer)
     val text = remember(item.text, answer) { markdownSourceText(item.text, answer) }
@@ -325,17 +335,41 @@ private fun UserTextBubble(item: UserItem, editing: Boolean) {
                 )
                 .padding(horizontal = 16.dp, vertical = 10.5.dp),
     ) {
-        FindableText(
-            text = text,
-            block = 0,
-            itemId = item.id,
-            style =
-                MiuixTheme.textStyles.body1.copy(
-                    lineHeight = 23.sp,
-                    lineHeightStyle = EditorialLineHeightStyle,
-                ),
-            color = colors.onBackground,
-        )
+        val style =
+            MiuixTheme.textStyles.body1.copy(
+                lineHeight = 23.sp,
+                lineHeightStyle = EditorialLineHeightStyle,
+            )
+        if (onExpandText == null) {
+            FindableText(
+                text = text,
+                block = 0,
+                itemId = item.id,
+                style = style,
+                color = colors.onBackground,
+            )
+        } else {
+            var expanded by rememberSaveable(item.id, item.text) { mutableStateOf(false) }
+            var overflows by remember(item.text) { mutableStateOf(false) }
+            Text(
+                text = text,
+                style = style,
+                color = colors.onBackground,
+                maxLines = if (expanded) Int.MAX_VALUE else 4,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
+            )
+            if (overflows || expanded) {
+                FoldToggleRow(
+                    text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
+                    expanded = expanded,
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp),
+                ) {
+                    if (!expanded) onExpandText()
+                    expanded = !expanded
+                }
+            }
+        }
     }
 }
 

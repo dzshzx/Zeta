@@ -121,7 +121,8 @@ internal fun ChatScreenSheets(
         conversation = conversation,
         onOpen = { target ->
             val key = conversation.key
-            if (target != SheetTarget.ScreenViewer) flow.dismissIf<ChatOverlay.StatusSheet>()
+            if (target != SheetTarget.ScreenViewer && target !is SheetTarget.Subagent)
+                flow.dismissIf<ChatOverlay.StatusSheet>()
             when (target) {
                 is SheetTarget.Subagent -> onOpenSubagent(key, target.id)
                 is SheetTarget.Task -> onOpenTask(key, target.id)

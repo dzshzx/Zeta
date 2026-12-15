@@ -56,8 +56,6 @@ type Chat struct {
 	OpenConversation func(sessionID string)
 	// HarnessShort 把工具标识转成短名（如跨 CLI 对等消息卡片显示对方来源工具）；没给时只显示对话名。
 	HarnessShort func(harness string) string
-	// ExpandWork：思考与工具调用的卡片默认展开（子代理页看它的步骤时）。
-	ExpandWork bool
 	// WaitingPrompt：当前对话正在等待用户回应权限确认或提问；为真时暂停待批工具的呼吸动画与每秒耗时刷新。
 	WaitingPrompt bool
 	// OpenLink：回答里的链接点了调它；没给时 http、https、mailto 的链接交给系统打开。
@@ -105,11 +103,7 @@ type Chat struct {
 	Actions      func(user items.Item, later int)
 	Editing      string
 	// Header 画在第一条上面，和条目一起滚动（没有条目时也画）；「更早的记录」画在它下面。Footer 画在最后一条下面。
-	// Framed：条目连成一张卡片，只有第一段画上面的圆角、最后一段画下面的圆角（Footer 也在卡片里）。
-	// Width 是内容最宽多少，没设时是 ContentWidth。子代理页用它们在步骤上面画概要、把步骤装进卡片。
 	Header, Footer func()
-	Framed         bool
-	Width          float32
 
 	items []items.Item
 	// users 是各条用户消息的下标，按先后；rounds 是各轮操作排挂在哪一项下面（用户消息的 RoundLast → 它在 users 里是第几条）。
@@ -398,7 +392,7 @@ func (ch *Chat) View() ui.Element {
 		return ch.items[:shown.Get()]
 	}
 	list := ui.List(visible, func(it items.Item) string { return it.ID }, func(it items.Item, r ui.ListRow) {
-		col := ch.column()
+		col := chatColumn()
 		ch.noteRow(it.ID, col)
 		col.Children(func() {
 			ui.DynamicOn(func() rowView {
@@ -431,7 +425,7 @@ func (ch *Chat) View() ui.Element {
 			}
 			return Earlier{}
 		}, func(_ Earlier) {
-			ui.Show(func() bool { return len(visible()) == 0 }, func() { ch.column().Children(ch.header) })
+			ui.Show(func() bool { return len(visible()) == 0 }, func() { chatColumn().Children(ch.header) })
 		})
 	})
 	list.Style(style.Padding(listTop+ch.Top, 24, 20, 24)).Label(locales.ChatContent())

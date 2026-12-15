@@ -37,6 +37,13 @@ func (a *Page) dockTray(p *chatPane) {
 	if !a.inspectorFits() {
 		sections = a.crewDock(p)
 	}
+	if agents := p.crews.agents; len(agents.active) > 0 {
+		sections = append(sections, func() {
+			ui.Column().Key("dock-agents").Style(style.Width(style.Fill)).Children(func() {
+				chatBranch(func() bool { return p.agents.dockOpen }, func() { a.agentDock(p, agents) })
+			})
+		})
+	}
 	if hasQueued {
 		act := p.state.TurnActivity(p.list.Items(), c.Locale())
 		sections = append(sections, func() { a.queueStrip(p, act) })

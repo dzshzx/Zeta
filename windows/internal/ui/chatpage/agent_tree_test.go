@@ -65,7 +65,7 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	if count, tip := f.entry(t); count != "1" || tip != "1 个任务在运行" {
 		t.Fatalf("侧栏入口应去重计数：count=%q tip=%q", count, tip)
 	}
-	f.see(t, "代理 1", "后台运行", "1 运行中", "初版实现", "1 分 30 秒", "最近动作：运行单元测试：go test ./windows/internal/ui/chatpage", "1 条告警", "查看多代理执行树")
+	f.see(t, "代理 1", "子代理", "进行中 · 1", "1 个等待中", "多代理执行树可视化改造", "等待中 · 1 分 30 秒", "运行单元测试：go test ./windows/internal/ui/chatpage", "1 条告警", "查看多代理执行树")
 
 	f.click(t, "查看多代理执行树")
 	if got := f.sent(coreapi.MethodConvAgentTree); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
@@ -89,7 +89,7 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	f.see(t, "详情", "展开会话详情")
 	f.notSee(t, "查看多代理执行树")
 	f.click(t, "展开会话详情")
-	f.see(t, "后台运行", "已结束", "多代理执行树可视化改造", "共 4 个节点 · 多代理执行树可视化改造", "查看多代理执行树")
+	f.see(t, "子代理", "已结束 · 1", "暂无活跃的子代理", "多代理执行树可视化改造", "查看多代理执行树")
 	f.click(t, "查看多代理执行树")
 	if got := f.sent(coreapi.MethodConvAgentTree); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
 		t.Fatalf("历史复盘入口应一步直达看板：%v", got)
@@ -115,7 +115,7 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	if count, tip := f.entry(t); count != "3" || tip != "3 个任务在运行" {
 		t.Fatalf("共存侧栏计数应为 3：count=%q tip=%q", count, tip)
 	}
-	f.see(t, "后台 3", "后台运行", "2 运行中", "初版实现", "alpha", "Sample Swarm", "监听构建日志", "查看多代理执行树", "查看后台任务")
+	f.see(t, "后台 3", "后台运行", "1 运行中", "进行中 · 1", "多代理执行树可视化改造", "alpha", "Sample Swarm", "监听构建日志", "查看多代理执行树", "查看后台任务")
 
 	f.click(t, "查看后台任务")
 	f.see(t, "深度编码", "协同工作板", "Sample Swarm", "监听构建日志")
@@ -134,7 +134,7 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	f.push(`"process":false,"tasks":[],"agent_tree":{"totalNodes":4,"activeCount":0,"roots":[{"id":"dc-1","typeName":"DeepCoder","role":"多代理执行树可视化改造","status":"completed"}]},"swarm":{"title":"Sample Swarm","workingCount":0,"members":[{"name":"alpha","role":"worker","status":"killed","conversationId":"conv_alpha"}]}`)
 	f.see(t, "详情", "展开会话详情")
 	f.click(t, "展开会话详情")
-	f.see(t, "后台运行", "已结束", "多代理执行树可视化改造", "查看多代理执行树")
+	f.see(t, "子代理", "已结束 · 1", "多代理执行树可视化改造", "查看多代理执行树")
 	f.notSee(t, "Sample Swarm")
 	f.click(t, "后台任务")
 	f.see(t, "深度编码", "协同工作板", "Sample Swarm")
@@ -268,7 +268,7 @@ func TestAgentTreeGenericTreeMode(t *testing.T) {
 			{"id":"r2","parentId":"r1","depth":2,"typeName":"Explore","role":"检索 hub 调用点","label":"Explore-2","model":"claude-haiku-4-5","status":"running","steps":3,"activity":"Grep AgentTreeBoard","spawnStepIndex":2,"startedAt":1200}
 		],"messages":[]}`)
 
-	f.see(t, "多代理执行树", "执行节点", "最新修复任务", "调研协议层", "检索 hub 调用点", "Grep AgentTreeBoard")
+	f.see(t, "多代理执行树", "进行中 · 3", "1 个等待中", "最新修复任务", "调研协议层", "检索 hub 调用点", "Grep AgentTreeBoard")
 	newest, ok0 := f.tt.Find("Worker-3")
 	top, ok1 := f.tt.Find("Research-1")
 	sub, ok2 := f.tt.Find("Explore-2")

@@ -19,11 +19,12 @@ data class ChatAgentTreeRoot(
     val activeCount: Int = 0,
     /** 根节点开始时刻（主机 Unix 毫秒），未知为 0。 */
     val startedAt: Long = 0L,
+    val endedAt: Long = 0L,
     val statusText: String = "",
     val stageKind: String = "",
     /** 只是协同工作板的成员（中枢算好，含会话 ID 落在工作板成员里的），归工作板卡片，不在执行树卡片里列出。 */
     val pureSwarm: Boolean = false,
-    /** 这一摊活还没完（中枢按进程在不在、是否被结束、在跑或在等算好），「后台与多代理」抽屉只逐行列出这些。 */
+    /** 这一摊活还没完（中枢按进程在不在、是否被结束、在跑或在等算好），面板将它列入进行中。 */
     val ongoing: Boolean = false,
 )
 
@@ -83,6 +84,8 @@ data class AgentTreeNode(
     val waitReason: String = "",
     val killed: Boolean = false,
     val terminated: Boolean = false,
+    /** 根子树中还有运行或等待的节点，按整棵子树分组，避免把子代理同父节点拆开。 */
+    val branchActive: Boolean = false,
     val swarmMember: Boolean = false,
     val stageKind: String = "",
     val stageLabel: String = "",

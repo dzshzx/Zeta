@@ -2,10 +2,12 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
@@ -344,10 +346,12 @@ class ChatEntryTableTest : ComposeUiTest() {
         conv.core { failedRow.state(it) }
         assertNull(buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false))
         val card = buildAgentsSheetCards(conv, null).single()
-        assertTrue("结束了的根节点不逐行列出", card.rows.isEmpty())
-        assertEquals(SheetTarget.AgentTreeBoard, card.rowTarget)
+        assertEquals(listOf("Probe", "Report"), card.rows.map { it.title })
+        assertTrue(card.rows.all { it.agent?.active == false })
+        assertEquals(StatusTone.Error, card.rows.first().statusTone)
+        assertEquals(SheetTarget.AgentTreeBoard, card.footerTarget)
         assertEquals(StatusTone.Warning, card.dotTone)
-        assertEquals("共 2 个节点 · 1 条告警", card.subtitle)
+        assertEquals("1 条告警", card.subtitle)
     }
 
     @Test
@@ -367,13 +371,13 @@ class ChatEntryTableTest : ComposeUiTest() {
     }
 
     @Test
-    fun endedRootsLeaveSheetRows() {
+    fun endedRootsStayReachableAndPureSwarmStaysSeparate() {
         val runtime = Fixtures.readyRuntime(app)
         runtime.showChat("收起", listOf(UserItem("u1", "开始")))
         val conv = runtime.conversations.current
         conv.core { rows.single { r -> r.name == "只有运行中代理" }.state(it) }
         assertEquals(
-            listOf("Android Chat Auditor", "Android Pages Auditor"),
+            listOf("Android Chat Auditor", "Android Pages Auditor", "Windows Hub Auditor"),
             buildAgentsSheetCards(conv, null).single().rows.map { it.title },
         )
         conv.core { s ->
@@ -385,7 +389,7 @@ class ChatEntryTableTest : ComposeUiTest() {
             )
         }
         assertEquals(
-            listOf("Android Pages Auditor"),
+            listOf("Android Pages Auditor", "Windows Hub Auditor"),
             buildAgentsSheetCards(conv, null).single().rows.map { it.title },
         )
         conv.core { s ->
@@ -397,9 +401,12 @@ class ChatEntryTableTest : ComposeUiTest() {
             )
         }
         val card = buildAgentsSheetCards(conv, null).single()
-        assertTrue(card.rows.isEmpty())
-        assertEquals(SheetTarget.AgentTreeBoard, card.rowTarget)
-        assertNull(card.footerTarget)
+        assertEquals(
+            listOf(SheetTarget.Subagent("b"), SheetTarget.Subagent("c")),
+            card.rows.map { it.target },
+        )
+        assertTrue(card.rows.all { it.agent?.active == false })
+        assertEquals(SheetTarget.AgentTreeBoard, card.footerTarget)
     }
 
     @Test
@@ -512,14 +519,79 @@ class ChatEntryTableTest : ComposeUiTest() {
         compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
         compose.onNodeWithText(Strings.chatStatusTabAgents(3)).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(Strings.chatStatusTabAgents(3)).assertIsDisplayed()
+        compose.onNodeWithText(Strings.chatSubagent()).assertIsDisplayed()
+        compose.onNodeWithText("Android Pages Auditor").assertIsDisplayed()
+        compose.onNodeWithText("Windows Hub Auditor").performClick()
+        advanceUi()
+        compose.onNodeWithText(Strings.commonReading()).assertExists()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        advanceUi()
         compose.onNodeWithText("Android Pages Auditor").assertIsDisplayed()
 
         compose.runOnUiThread {
             conv.core { it.copy(agentTree = null, background = BackgroundStatus()) }
         }
         compose.waitForIdle()
-        compose.onAllNodesWithText(Strings.chatStatusTabAgents(3)).assertCountEquals(0)
+        compose.onAllNodesWithText(Strings.chatSubagent()).assertCountEquals(0)
+    }
+
+    @Test
+    fun paginationKeepsWaitingActiveAndOpensOlderAgents() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("排查重连", listOf(UserItem("u1", "开始")))
+        val conv = runtime.conversations.current
+        val entries =
+            List(27) { i ->
+                val ready = i < 6
+                ChatAgentTreeRoot(
+                    id = "n$i",
+                    role = "检查 $i",
+                    label = "worker",
+                    ongoing = ready,
+                    status =
+                        when {
+                            i == 2 -> "waiting"
+                            ready -> "running"
+                            else -> "completed"
+                        },
+                    endedAt = if (ready) 0L else com.dzshzx.zeta.ui.TestNow - i * 60000L,
+                )
+            }
+        conv.core {
+            it.copy(
+                agentTree = tree(*entries.toTypedArray(), running = true),
+                background = runningBg.copy(total = entries.size),
+            )
+        }
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) { ZetaApp(0) }
+            }
+        }
+        compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
+        compose.onNodeWithText(Strings.chatStatusTabAgents(entries.size)).performClick()
+        advanceUi()
+        compose.onNodeWithText(Strings.subagentsWaitingCount(1)).assertExists()
+        compose.onNodeWithText("检查 4").assertDoesNotExist()
+        compose.onNodeWithText("检查 15").assertExists()
+        compose.onNodeWithText("检查 16").assertDoesNotExist()
+        compose.onAllNodesWithText(Strings.subagentsShowMore())[0].performClick()
+        compose.onNodeWithText("检查 5").assertExists()
+        compose.onNodeWithText(Strings.subagentsShowMore()).performScrollTo().performClick()
+        compose.onNodeWithText("检查 25").assertExists()
+        compose.onNodeWithText("检查 26").assertDoesNotExist()
+        compose.onNodeWithText(Strings.subagentsShowMore()).performScrollTo().performClick()
+        compose.onNodeWithText("检查 26").performScrollTo()
+        advanceUi()
+        val before = compose.onNodeWithText("检查 25").getUnclippedBoundsInRoot()
+        compose.onNodeWithText("检查 26").performClick()
+        advanceUi()
+        compose.onNodeWithText("检查 26").assertIsDisplayed()
+        compose.onNodeWithText(Strings.commonReading()).assertExists()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        advanceUi()
+        assertEquals(before, compose.onNodeWithText("检查 25").getUnclippedBoundsInRoot())
+        compose.onNodeWithText("检查 25").assertIsDisplayed()
     }
 
     private fun assertEntriesUnique(name: String, cards: List<SheetCard>) {

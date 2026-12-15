@@ -140,3 +140,21 @@ func TestBackgroundKindOnlyCountsRunning(t *testing.T) {
 		t.Errorf("单独列出的任务：%v", bg.Extra)
 	}
 }
+
+func TestAgentDockCountMatchesActiveRows(t *testing.T) {
+	s := State{Process: true, AgentTree: &coreapi.AgentTreeState{
+		ActiveCount: 3, TotalNodes: 5,
+		Roots: []coreapi.AgentTreeRootSummary{
+			{ID: "a", Status: sessionproto.AgentNodeRunning, ActiveCount: 3},
+			{ID: "b", Status: sessionproto.AgentNodeWaiting},
+			{ID: "c", Status: sessionproto.AgentNodeCompleted},
+		},
+	}}
+	if bg := s.BackgroundStatus(false); bg.Rest != 2 || bg.Running != 3 || bg.Total != 5 {
+		t.Fatalf("运行及等待的根节点各占一行，子节点只计入运行数和总数：%+v", bg)
+	}
+	s.Tasks = []tasks.Task{{ID: "a", Kind: tasks.KindAgent, State: tasks.StateRunning}, {ID: "d", Kind: tasks.KindAgent, State: tasks.StateRunning}}
+	if bg := s.BackgroundStatus(false); bg.Rest != 3 {
+		t.Fatalf("未归入执行树的代理额外占一行：%+v", bg)
+	}
+}

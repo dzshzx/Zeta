@@ -191,6 +191,9 @@ func TestAgentTreePageGenericOrderAndFallback(t *testing.T) {
 	if fb == nil || len(fb.Nodes) != 2 || fb.Nodes[0].ID != "new-1" || fb.Nodes[1].ID != "old-1" {
 		t.Fatalf("兜底看板节点顺序不对：%+v", fb)
 	}
+	if !fb.Nodes[0].BranchActive || fb.Nodes[1].BranchActive {
+		t.Fatalf("兜底看板的活跃子树不对：%+v", fb.Nodes)
+	}
 	if roots := dc.state.ForegroundChat().AgentTree.Value.Roots; len(roots) != 2 || roots[0].ID != "new-1" || roots[1].ID != "old-1" || !roots[0].Ongoing || roots[1].Ongoing {
 		t.Fatalf("根节点顺序不对：%+v", roots)
 	}
@@ -206,6 +209,9 @@ func TestAgentTreePageGenericOrderAndFallback(t *testing.T) {
 	page := call[AgentTreePage](t, c, "agent_tree", nil)
 	if len(page.Nodes) != 3 || page.Nodes[0].ID != "new-1" || page.Nodes[1].ID != "old-1" || page.Nodes[2].ID != "old-child" {
 		t.Fatalf("移动端看板节点顺序不对（应新在上、子节点跟父节点）：%+v", page.Nodes)
+	}
+	if !page.Nodes[0].BranchActive || page.Nodes[1].BranchActive || page.Nodes[2].BranchActive {
+		t.Fatalf("看板的活跃子树不对：%+v", page.Nodes)
 	}
 	if len(page.FilterChoices) != 3 || page.FilterChoices[0].ID != "new-1" {
 		t.Fatalf("移动端筛选芯片顺序不对：%+v", page.FilterChoices)

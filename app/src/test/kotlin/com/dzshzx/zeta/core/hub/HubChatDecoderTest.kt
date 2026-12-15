@@ -744,7 +744,7 @@ class HubChatDecoderTest {
                         """{"conv_id":"r1/w1","backend":"r1","key":"c1","title":"新对话","untitled":true,"connected":true,"active_tasks":3,"watched_rev":7,"background":{"active":true,"running":3,"rest":3,"total":5,"hasEntries":true,"agentsOnly":false,"tone":"warning","activity":"初版实现 · 运行测试"},""" +
                             """"agent_tree":{"mode":"boost","boostKind":"coding","title":"深度编码","hasNonSwarm":true,""" +
                             """"totalNodes":4,"activeCount":2,"alertCount":1,"activeLabel":"初版实现","activeAction":"运行测试",""" +
-                            """"roots":[{"id":"n-root","typeName":"DeepCoder","role":"DeepCoder","status":"running","activity":"运行测试","activeCount":2,"startedAt":1767225600000,"statusText":"运行中","stageKind":"coordinator"}],""" +
+                            """"roots":[{"id":"n-root","typeName":"DeepCoder","role":"DeepCoder","status":"running","activity":"运行测试","activeCount":2,"startedAt":1767225600000,"statusText":"运行中","stageKind":"coordinator"},{"id":"n-done","status":"completed","endedAt":1767225601000}],""" +
                             """"entry":{"title":"深度编码","primaryRootTitle":"DeepCoder","running":true,""" +
                             """"activeDetail":"初版实现 · 运行测试","idleDetail":"DeepCoder",""" +
                             """"entrySummary":"共 4 个节点 · 初版实现 · 运行测试","entryEndText":"1 条告警","entryEndTone":"warning"},""" +
@@ -777,11 +777,13 @@ class HubChatDecoderTest {
         assertEquals(4, tree.totalNodes)
         assertEquals(2, tree.activeCount)
         assertEquals(1, tree.alertCount)
-        assertEquals("n-root", tree.roots.single().id)
+        assertEquals("n-root", tree.roots.first().id)
+        assertEquals(0L, tree.roots.first().endedAt)
+        assertEquals(1767225601000L, tree.roots.last().endedAt)
         assertEquals(true, tree.entry?.running)
-        assertEquals("运行测试", tree.roots.single().activity)
-        assertEquals(2, tree.roots.single().activeCount)
-        assertEquals(1767225600000L, tree.roots.single().startedAt)
+        assertEquals("运行测试", tree.roots.first().activity)
+        assertEquals(2, tree.roots.first().activeCount)
+        assertEquals(1767225600000L, tree.roots.first().startedAt)
         assertEquals("正在读取执行树…", tree.fallback?.subtitle)
         assertEquals("协调调度", tree.fallback?.filterChoices?.single()?.label)
 

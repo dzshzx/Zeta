@@ -1,7 +1,6 @@
 package chatpage
 
 import (
-	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,7 +17,7 @@ import (
 )
 
 const (
-	// inspectorRailWidth 是右侧「会话详情轨」的固定宽度（DIP）。
+	// inspectorRailWidth 是右侧「会话详情轨」的最小宽度（DIP）。
 	inspectorRailWidth float32 = 300
 	// inspectorMainMinWidth 是展开右侧详情轨时左侧聊天主区至少保留的宽度（DIP）。
 	inspectorMainMinWidth float32 = 420
@@ -49,10 +48,17 @@ func (a *Page) inspectorFits() bool {
 	return a.chatPageWidth() >= inspectorMainMinWidth+inspectorRailWidth
 }
 
+func (a *Page) inspectorWidth(p *chatPane) float32 {
+	if p.railAgent() != nil || p.crews.agents.any() {
+		return min(420, max(inspectorRailWidth, a.chatPageWidth()*0.4))
+	}
+	return inspectorRailWidth
+}
+
 func (a *Page) chatStreamWidth(p *chatPane) float32 {
 	avail := a.chatPageWidth()
 	if a.showInspectorRail(p) {
-		avail = max(avail-inspectorRailWidth, 0)
+		avail = max(avail-a.inspectorWidth(p), 0)
 	}
 	return avail
 }
@@ -60,14 +66,14 @@ func (a *Page) chatStreamWidth(p *chatPane) float32 {
 // hasInspectorContent 报告当前对话有没有东西放进右侧详情轨：待办、在跑的工作流、还在的协同队伍、子代理与后台任务。
 // 都没有时隐藏顶栏详情开关，不留空轨；结束了的工作流和队伍从聊天里的记录行或后台任务页进。
 func hasInspectorContent(p *chatPane) bool {
-	return len(p.state.Todos) > 0 || p.crews.any() || p.crews.boardProblem(p.state) || hasInspectorBackground(p.state)
+	return len(p.state.Todos) > 0 || p.crews.any() || p.crews.boardProblem(p.state) || p.crews.agents.any() || len(p.crews.agents.other) > 0
 }
 
 func syncInspectorOpen(p *chatPane) {
 	if p == nil || p.inspectorTouched {
 		return
 	}
-	p.inspectorOpen = len(p.state.Todos) > 0 || p.state.ActiveBackgroundCount() > 0 || p.crews.any()
+	p.inspectorOpen = len(p.state.Todos) > 0 || p.state.ActiveBackgroundCount() > 0 || len(p.crews.agents.active) > 0 || p.crews.any()
 }
 
 type inspectorPillInfo struct {
@@ -81,9 +87,12 @@ func hasInspectorAlert(s chat.State) bool {
 		(s.Swarm != nil && s.Swarm.AlertCount > 0)
 }
 
-func inspectorPillSummary(s chat.State) inspectorPillInfo {
+func inspectorPillSummary(s chat.State, agents int) inspectorPillInfo {
 	status := s.BackgroundStatus(s.Busy)
 	active := status.Running
+	if status.Kind == chat.BackgroundKindAgents && agents > 0 {
+		active = agents
+	}
 	hasTodos := len(s.Todos) > 0
 	var parts []string
 	if active > 0 {
@@ -128,7 +137,7 @@ func (a *Page) inspectorToggleButton(p *chatPane) {
 		fits, open bool
 	}
 	ui.DynamicOn(viewstate.Bind(func() buttonState {
-		return buttonState{inspectorPillSummary(p.state), a.inspectorFits(), p.inspectorOpen}
+		return buttonState{inspectorPillSummary(p.state, len(p.crews.agents.active)), a.inspectorFits(), p.inspectorOpen}
 	}), func(state buttonState) {
 		k := widget.Of()
 		info, fits := state.info, state.fits
@@ -160,6 +169,9 @@ func (a *Page) inspectorToggleButton(p *chatPane) {
 			ui.Text(info.text).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(ink), style.SingleLine(true))
 		})
 		b.OnClick(viewstate.Action(func() {
+			if p.inspectorOpen && p.railAgent() != nil {
+				a.closePages(p)
+			}
 			p.inspectorOpen = !p.inspectorOpen
 			p.inspectorTouched = true
 		}))
@@ -168,17 +180,28 @@ func (a *Page) inspectorToggleButton(p *chatPane) {
 
 func (a *Page) inspectorRail(p *chatPane) {
 	k := widget.Of()
-	ui.Column().Key("inspector-rail").Style(style.Width(inspectorRailWidth), style.Height(style.Fill), style.NoShrink(true), style.Background(k.Sidebar), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 0, 1)).Children(func() {
-		ui.ScrollView().Key("inspector-scroll").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Padding(14, 14, 16, 14), style.Gap(12)).Children(func() {
-				ui.DynamicOn(viewstate.Changes(), func(uint64) {
-					if len(p.state.Todos) > 0 {
-						inspectorTodoCard(p.state.Todos)
-					}
-					a.crewCards(p)
-					if hasInspectorBackground(p.state) {
-						a.inspectorBackgroundCard(p)
-					}
+	ui.Column().Key("inspector-rail").Style(style.Width(viewstate.Bind(func() style.Length { return style.Px(a.inspectorWidth(p)) })), style.Height(style.Fill), style.NoShrink(true), style.Background(k.Card), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 0, 1)).Children(func() {
+		ui.DynamicOn(viewstate.Bind(p.railAgent), func(v *subagentView) {
+			if v != nil {
+				a.subagentPage(p, v, true)
+				ui.Show(viewstate.Bind(func() bool { return p.pages.stop.open }), func() { a.stopDialog(p) })
+				return
+			}
+			ui.ScrollView().Key("inspector-scroll").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(12, 12, 20, 12), style.Gap(12)).Children(func() {
+					ui.DynamicOn(viewstate.Changes(), func(uint64) {
+						if len(p.state.Todos) > 0 {
+							inspectorTodoCard(p.state.Todos)
+						}
+						a.crewCards(p)
+						m := p.crews.agents
+						if m.any() {
+							ui.Column().Style(style.Width(style.Fill)).Children(func() { a.agentPanelList(p, m, true) })
+						}
+						if len(m.other) > 0 {
+							a.inspectorBackgroundCard(p, m.other)
+						}
+					})
 				})
 			})
 		})
@@ -255,28 +278,17 @@ func inspectorTodoMark(s string) {
 	}
 }
 
-func hasInspectorBackground(s chat.State) bool {
-	return hasAgentTreeEntry(s) || hasExtraBackgroundTasks(s)
-}
-
-func (a *Page) inspectorBackgroundCard(p *chatPane) {
+func (a *Page) inspectorBackgroundCard(p *chatPane, list []tasks.Task) {
 	k := widget.Of()
-	s := p.state
-	hasTree := hasAgentTreeEntry(s)
-	// 详情轨只画在跑的后台任务，排位也只按在跑的算，免得刚结束的任务把这一组顶上去
-	var running []tasks.Task
-	for _, t := range s.ExtraTasks() {
+	active := 0
+	for _, t := range list {
 		if t.Running() {
-			running = append(running, t)
+			active++
 		}
 	}
-	active := s.RestActive()
 	tone := widget.StatusNeutral
 	if active > 0 {
 		tone = widget.StatusRunning
-	}
-	if hasTree && s.AgentTree.AlertCount > 0 {
-		tone = widget.StatusWarning
 	}
 	card := widget.CardSurface(k).Paint(ui.Column()).Style(style.Width(style.Fill), style.Overflow(style.Clip))
 	card.Children(func() {
@@ -291,66 +303,16 @@ func (a *Page) inspectorBackgroundCard(p *chatPane) {
 		})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(k.Divider))
 		ui.Column().Style(style.Width(style.Fill), style.Padding(10, 14, 12, 14), style.Gap(10)).Children(func() {
-			// 执行树与在跑的后台任务按中枢的顺序，新开始的在上
-			for _, kind := range s.BackgroundOrder(hasTree, false, running) {
-				switch kind {
-				case chat.BackgroundEntryTree:
-					a.inspectorAgentTreeItem(s)
-				case chat.BackgroundEntryTasks:
-					for _, t := range running {
-						a.inspectorTaskItem(p, t)
-					}
+			for _, t := range list {
+				if t.Running() {
+					a.inspectorTaskItem(p, t)
 				}
 			}
-			if !hasTree && len(running) == 0 {
-				if finished := s.FinishedExtraTasksCount(); finished > 0 {
-					ui.Text(locales.TasksSummaryFinishedTasks(finished)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Width(style.Fill))
-				}
+			if active == 0 {
+				ui.Text(locales.TasksSummaryFinishedTasks(len(list))).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Width(style.Fill))
 			}
 		})
-		if hasTree {
-			inspectorJumpRow("inspector-agent-tree", locales.InspectorViewAgentTree(), func() { a.openAgentTree(p) })
-		}
-		if !hasTree || hasExtraBackgroundTasks(s) {
-			inspectorJumpRow("inspector-all-tasks", locales.TasksView(), p.openTasks)
-		}
-	})
-}
-
-func (a *Page) inspectorAgentTreeItem(s chat.State) {
-	c := ui.Current()
-	k := widget.Of()
-	entry := s.AgentTreeEntry(c.Locale())
-	if entry == nil {
-		return
-	}
-	tree := s.AgentTree
-	if s.Process && tree != nil && tree.ActiveCount > 0 {
-		name := cmp.Or(tasks.SingleLine(tree.ActiveLabel), entry.PrimaryRootTitle, entry.Title)
-		action := tasks.SingleLine(tree.ActiveAction)
-		elapsed := a.formatElapsedSince(agentTreeRunningStartedAt(s))
-		ui.Column().Key("inspector-tree-active").Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
-			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-				widget.SpinnerColored(widget.StatusColor(k, widget.StatusRunning)).Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
-				ui.Text(name).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.MaxLines(2), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
-				if elapsed != "" {
-					ui.Text(elapsed).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
-				}
-			})
-			if action != "" {
-				ui.Text(locales.InspectorRecentAction(action)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Padding(0, 0, 0, 20))
-			}
-			if tree.AlertCount > 0 {
-				ui.Text(locales.SwarmAlertCount(tree.AlertCount)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.StatusTextColor(k, widget.StatusWarning)), style.Padding(0, 0, 0, 20))
-			}
-		})
-		return
-	}
-	ui.Column().Key("inspector-tree-idle").Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
-		ui.Text(cmp.Or(entry.PrimaryRootTitle, entry.Title)).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Width(style.Fill))
-		if entry.EntrySummary != "" {
-			ui.Text(entry.EntrySummary).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Width(style.Fill))
-		}
+		inspectorJumpRow("inspector-all-tasks", locales.TasksView(), p.openTasks)
 	})
 }
 
@@ -379,10 +341,6 @@ func (a *Page) inspectorTaskItem(p *chatPane, t tasks.Task) {
 		})
 	})
 	b.OnClick(viewstate.Action(func() {
-		if t.Kind == tasks.KindAgent && t.ToolUseID != "" {
-			a.openSubagent(p, t.ToolUseID)
-			return
-		}
 		a.openTask(p, t)
 	}))
 }
@@ -412,36 +370,6 @@ func (a *Page) tickSince(startedAt int64) int64 {
 	ms := max(a.now().UnixMilli()-startedAt, 0)
 	ui.OnCleanup(c.After(time.Second-time.Duration(ms%1000)*time.Millisecond, viewstate.Refresh))
 	return ms
-}
-
-func agentTreeRunningStartedAt(s chat.State) int64 {
-	if !s.Process || s.AgentTree == nil || s.AgentTree.ActiveCount <= 0 {
-		return 0
-	}
-	roots := make(map[string]bool, len(s.AgentTree.Roots))
-	for _, r := range s.AgentTree.Roots {
-		if r.ID != "" && (r.Status == sessionproto.AgentNodeRunning || r.Status == sessionproto.AgentNodeWaiting) {
-			roots[r.ID] = true
-		}
-	}
-	var matched, fallback int64
-	for _, t := range s.Tasks {
-		if !t.Running() || t.StartedAt <= 0 {
-			continue
-		}
-		if roots[t.ID] || (t.ToolUseID != "" && roots[t.ToolUseID]) {
-			if matched == 0 || t.StartedAt < matched {
-				matched = t.StartedAt
-			}
-		}
-		if t.Kind == tasks.KindAgent && (fallback == 0 || t.StartedAt < fallback) {
-			fallback = t.StartedAt
-		}
-	}
-	if matched > 0 {
-		return matched
-	}
-	return fallback
 }
 
 func todoPositionCount(l []sessionproto.Todo) int {

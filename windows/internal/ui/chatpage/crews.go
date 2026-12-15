@@ -20,6 +20,7 @@ import (
 // 可展开收起的固定条；聊天流里发起的地方留一行记录。
 
 type paneCrews struct {
+	agents   agentPanel
 	runs     []chat.WorkflowRun
 	active   []chat.WorkflowRun // runs 里还在跑的，新的在前
 	crew     *chat.SwarmCrew
@@ -34,15 +35,17 @@ type crewsKey struct {
 	conv                    *chat.Conversation
 	tasks, agentTree, swarm uint64
 	lang                    string
+	process                 bool
 }
 
 func (w *paneCrews) sync(conv *chat.Conversation, u chat.Update, lang string) {
 	w.groups = u.CrewRecords
-	key := crewsKey{conv, u.Revs.Tasks, u.Revs.AgentTree, u.Revs.Swarm, lang}
+	key := crewsKey{conv, u.Revs.Tasks, u.Revs.AgentTree, u.Revs.Swarm, lang, u.State.Process}
 	if w.key == key {
 		return
 	}
 	w.revision++
+	w.agents = buildAgentPanel(u.State)
 	w.key, w.runs, w.crew = key, u.State.WorkflowRuns(lang), u.State.SwarmCrew(lang)
 	w.active = nil
 	for _, r := range w.runs {

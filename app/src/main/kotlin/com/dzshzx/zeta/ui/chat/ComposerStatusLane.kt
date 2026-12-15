@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
@@ -61,6 +62,7 @@ import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.tintFill
+import com.dzshzx.zeta.ui.tasks.extraBackgroundTasks
 import com.dzshzx.zeta.ui.tasks.hubBoardTone
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
@@ -77,6 +79,7 @@ internal data class LaneAgentSummary(
     val tone: StatusTone,
     val breathing: Boolean,
     val count: Int,
+    val agentsOnly: Boolean,
 )
 
 @Immutable internal data class BackgroundEntries(val total: Int)
@@ -133,7 +136,20 @@ internal fun ComposerStatusLane(
                 )
             }
             summary.agents?.let { agents ->
-                if (summary.todos == null) {
+                if (summary.todos == null && agents.agentsOnly) {
+                    var expanded by rememberSaveable(conversation.key) { mutableStateOf(false) }
+                    AgentDock(
+                        agents,
+                        expanded,
+                        onToggle = { expanded = !expanded },
+                        onAll = openAgents,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        val extra =
+                            extraBackgroundTasks(conversation).filter { it.kind == TaskKind.Agent }
+                        agentRows(conversation.agentTree, extra)
+                    }
+                } else if (summary.todos == null) {
                     AgentStatusRow(
                         agents = agents,
                         onClick = openAgents,
@@ -215,6 +231,7 @@ internal fun buildLaneAgentSummary(
         tone = tone,
         breathing = tone == StatusTone.Running,
         count = count,
+        agentsOnly = bg.agentsOnly && !hasScreen,
     )
 }
 

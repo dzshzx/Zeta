@@ -784,3 +784,35 @@ func TestHasSwarmBoardIgnoresBlankReadError(t *testing.T) {
 		t.Fatal("有读盘错误算有工作板，nil 不算")
 	}
 }
+
+func TestAgentTreeBranchesStayTogether(t *testing.T) {
+	const done, running, waiting = sessionproto.AgentNodeCompleted, sessionproto.AgentNodeRunning, sessionproto.AgentNodeWaiting
+	b := ProjectAgentTree(coreapi.AgentTreePush{Nodes: []coreapi.AgentTreeNode{
+		{ID: "closed", Status: done},
+		{ID: "stopped", ParentID: "closed", Status: running, Killed: true},
+		{ID: "parent", Status: done},
+		{ID: "child", ParentID: "parent", Status: done},
+		{ID: "grandchild", ParentID: "child", Status: waiting},
+		{ID: "sibling", ParentID: "parent", Status: done},
+		{ID: "active", Status: running, StartedAt: 1000, UpdatedAt: 3000},
+		{ID: "active-child", ParentID: "active", Status: done, StartedAt: 1000, UpdatedAt: 3000},
+	}}, 1)
+	if len(b.Nodes) != 8 || b.ActiveCount != 1 {
+		t.Fatalf("分组不应影响节点和运行计数：%+v", b)
+	}
+	for _, n := range b.Nodes {
+		if n.ID == "active" && n.MetaLine("Codex", "en") != "Codex" {
+			t.Error("正在运行的节点有实时计时，元信息不重复显示快照时长")
+		}
+		if n.ID == "active-child" && n.MetaLine("Codex", "en") != "Codex · 2 s" {
+			t.Error("进行中子树的已完成节点仍须保留实际用时")
+		}
+		if want := n.ID != "closed" && n.ID != "stopped"; n.BranchActive != want {
+			t.Errorf("%s 的 BranchActive = %v，期望 %v", n.ID, n.BranchActive, want)
+		}
+	}
+	single := ProjectAgentTree(coreapi.AgentTreePush{Nodes: []coreapi.AgentTreeNode{{ID: "one", Status: waiting}}}, 1)
+	if !single.Nodes[0].BranchActive {
+		t.Error("单个等待中的节点也属于进行中")
+	}
+}

@@ -13045,23 +13045,7 @@ func (msgs Messages) SubagentTitle() string {
 	return Catalog.Format(msgs.locale, "subagentTitle", nil)
 }
 
-// SubagentSteps says "步骤"
-// in the language the app shows.
-//
-// 子代理页步骤一组的标题。
-func SubagentSteps() string {
-	return i18n.Say(func(l string) string { return In(l).SubagentSteps() })
-}
-
-// SubagentSteps says "步骤"
-// in the language of msgs.
-//
-// 子代理页步骤一组的标题。
-func (msgs Messages) SubagentSteps() string {
-	return Catalog.Format(msgs.locale, "subagentSteps", nil)
-}
-
-// SubagentStepsSkipped says "步骤 · 更早的 {count} 条记录未载入"
+// SubagentStepsSkipped says "更早的 {count} 条记录未载入"
 // in the language the app shows.
 //
 // 子代理页步骤一组的标题：更早的记录没载入。
@@ -13069,7 +13053,7 @@ func SubagentStepsSkipped(count int) string {
 	return i18n.Say(func(l string) string { return In(l).SubagentStepsSkipped(count) })
 }
 
-// SubagentStepsSkipped says "步骤 · 更早的 {count} 条记录未载入"
+// SubagentStepsSkipped says "更早的 {count} 条记录未载入"
 // in the language of msgs.
 //
 // 子代理页步骤一组的标题：更早的记录没载入。
@@ -13091,40 +13075,6 @@ func SubagentKind(kind string) string {
 // 子代理页概要的一项：子代理类型。
 func (msgs Messages) SubagentKind(kind string) string {
 	return Catalog.Format(msgs.locale, "subagentKind", map[string]any{"kind": kind})
-}
-
-// SubagentModel says "模型 {model}"
-// in the language the app shows.
-//
-// 子代理页概要的一项：模型。
-func SubagentModel(model string) string {
-	return i18n.Say(func(l string) string { return In(l).SubagentModel(model) })
-}
-
-// SubagentModel says "模型 {model}"
-// in the language of msgs.
-//
-// 子代理页概要的一项：模型。
-func (msgs Messages) SubagentModel(model string) string {
-	return Catalog.Format(msgs.locale, "subagentModel", map[string]any{"model": model})
-}
-
-// SubagentEffort says "思考强度 {level}"
-// in the language the app shows.
-//
-// 子代理页概要的一项：子代理实际用的思考强度，level
-// 是强度的名字（低、中、高等）。
-func SubagentEffort(level string) string {
-	return i18n.Say(func(l string) string { return In(l).SubagentEffort(level) })
-}
-
-// SubagentEffort says "思考强度 {level}"
-// in the language of msgs.
-//
-// 子代理页概要的一项：子代理实际用的思考强度，level
-// 是强度的名字（低、中、高等）。
-func (msgs Messages) SubagentEffort(level string) string {
-	return Catalog.Format(msgs.locale, "subagentEffort", map[string]any{"level": level})
 }
 
 // SubagentToolUses says "工具调用 {count} 次"
@@ -19845,6 +19795,70 @@ func InspectorRunningCount(count int) string {
 // 右侧会话详情轨后台运行白卡标题右侧的活跃数量徽章。
 func (msgs Messages) InspectorRunningCount(count int) string {
 	return Catalog.Format(msgs.locale, "inspectorRunningCount", map[string]any{"count": count})
+}
+
+// SubagentsNoActive says "暂无活跃的子代理"
+// in the language the app shows.
+//
+// 只有已结束的子代理时，进行中分组的空态。
+func SubagentsNoActive() string {
+	return i18n.Say(func(l string) string { return In(l).SubagentsNoActive() })
+}
+
+// SubagentsNoActive says "暂无活跃的子代理"
+// in the language of msgs.
+//
+// 只有已结束的子代理时，进行中分组的空态。
+func (msgs Messages) SubagentsNoActive() string {
+	return Catalog.Format(msgs.locale, "subagentsNoActive", nil)
+}
+
+// SubagentsShowMore says "显示更多"
+// in the language the app shows.
+//
+// 继续显示本组的子代理。
+func SubagentsShowMore() string {
+	return i18n.Say(func(l string) string { return In(l).SubagentsShowMore() })
+}
+
+// SubagentsShowMore says "显示更多"
+// in the language of msgs.
+//
+// 继续显示本组的子代理。
+func (msgs Messages) SubagentsShowMore() string {
+	return Catalog.Format(msgs.locale, "subagentsShowMore", nil)
+}
+
+// SubagentsWaitingCount says "{count} 个等待中"
+// in the language the app shows.
+//
+// 进行中的子代理里正在等待指令的数量。
+func SubagentsWaitingCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).SubagentsWaitingCount(count) })
+}
+
+// SubagentsWaitingCount says "{count} 个等待中"
+// in the language of msgs.
+//
+// 进行中的子代理里正在等待指令的数量。
+func (msgs Messages) SubagentsWaitingCount(count int) string {
+	return Catalog.Format(msgs.locale, "subagentsWaitingCount", map[string]any{"count": count})
+}
+
+// SubagentsBackground says "{count} 个后台代理"
+// in the language the app shows.
+//
+// 输入框上方可展开的后台代理数量。
+func SubagentsBackground(count int) string {
+	return i18n.Say(func(l string) string { return In(l).SubagentsBackground(count) })
+}
+
+// SubagentsBackground says "{count} 个后台代理"
+// in the language of msgs.
+//
+// 输入框上方可展开的后台代理数量。
+func (msgs Messages) SubagentsBackground(count int) string {
+	return Catalog.Format(msgs.locale, "subagentsBackground", map[string]any{"count": count})
 }
 
 // InspectorEnded says "已结束"

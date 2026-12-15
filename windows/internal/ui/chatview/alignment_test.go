@@ -1,7 +1,6 @@
 package chatview
 
 import (
-	"image/color"
 	"strings"
 	"testing"
 
@@ -9,7 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	s "github.com/egoist/mygo/style"
 )
 
 func TestCodeBlockAlignmentAndHeaderButtons(t *testing.T) {
@@ -69,7 +67,6 @@ func TestCodeBlockAlignmentAndHeaderButtons(t *testing.T) {
 func TestThinkingCodeBlockAlignment(t *testing.T) {
 	const codeLine = `return 42`
 	ch := New()
-	ch.ExpandWork = true
 	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"w","steps":[
 		{"kind":"thinking","id":"th","text":"`+"```go\\n"+codeLine+"\\n```"+`","running":false,"seconds":2}
 	]}]`))
@@ -115,50 +112,8 @@ func TestBlockMathScrollBottomClearance(t *testing.T) {
 	}
 }
 
-func TestFramedCardSegmentNoDoubleBorder(t *testing.T) {
-	colors := widget.For(true)
-	sameRGB := func(p color.RGBA, want s.Color) bool {
-		return p.R == want.R && p.G == want.G && p.B == want.B
-	}
-
-	// 单段卡片
-	single := New()
-	single.Framed = true
-	single.SetItems([]items.Item{{Kind: items.Answer, ID: "only", Text: "单段内容"}})
-	ts := newTester(t, single, 800, 400, true)
-	ts.Frame()
-	if r, ok := ts.Find("单段内容"); !ok {
-		t.Fatal("单段 Framed 卡片未渲染内容")
-	} else if p := ts.Image().RGBAAt(int(r.X-8), int(r.Y+r.H/2)); !sameRGB(p, colors.Card) {
-		t.Errorf("单段卡片内底色 = %v，期望 Card %v", p, colors.Card)
-	}
-
-	// 多段卡片：从第一段到最后一段沿卡片内侧左留白（无文字处）纵向扫描，段间不能出现横向分隔边框。
-	multi := New()
-	multi.Framed = true
-	multi.SetItems(longConversation("seg", 2))
-	tm := newTester(t, multi, 900, 1200, true)
-	tm.Frame()
-	img := tm.Image()
-	first, ok := tm.Find("第 seg0 个回答。")
-	if !ok {
-		t.Fatalf("找不到首段回答：%q", tm.Texts())
-	}
-	last, ok := tm.Find("第 seg1 个回答。")
-	if !ok {
-		t.Fatalf("找不到末段回答：%q", tm.Texts())
-	}
-	sampleX := int(first.X - 8)
-	for y := int(first.Y); y <= int(last.Y); y++ {
-		if p := img.RGBAAt(sampleX, y); !sameRGB(p, colors.Card) {
-			t.Fatalf("多段卡片段间 (%d,%d) 出现非卡片底色像素 %v（期望连续 Card %v），疑似残留段间横边", sampleX, y, p, colors.Card)
-		}
-	}
-}
-
 func TestStepDetailFilePathAlignment(t *testing.T) {
 	ch := New()
-	ch.ExpandWork = true
 	ch.SetItems([]items.Item{{
 		Kind: items.Work,
 		ID:   "w-path",
@@ -193,7 +148,6 @@ func TestStepDetailFilePathAlignment(t *testing.T) {
 
 func TestDiffViewBackgroundAndTruncatedGap(t *testing.T) {
 	ch := New()
-	ch.ExpandWork = true
 	ch.SetItems([]items.Item{{
 		Kind: items.Work,
 		ID:   "w-diff",

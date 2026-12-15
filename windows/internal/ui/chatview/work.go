@@ -30,7 +30,7 @@ func (ch *Chat) workGroup(it items.Item, row int) {
 		return
 	}
 	k := widget.Of()
-	open := ch.flag("work:"+it.ID, ch.ExpandWork)
+	open := ch.flag("work:"+it.ID, false)
 	running, tools := items.LastRunningStep(it.Steps)
 	card := widget.Surface{Shape: widget.ShapeRow, Edge: k.Divider}.Paint(ui.Column()).Style(style.Width(style.Fill), style.Margin(4, 0, 4, 0), style.Overflow(style.Clip))
 	card.Children(func() {
@@ -38,7 +38,7 @@ func (ch *Chat) workGroup(it items.Item, row int) {
 		p.Trigger.OnChange(func() { ch.holdOrScrollWork(card, open.Peek(), row) })
 		const summaryHeight = 42
 		trig := p.Trigger.Style(style.Width(style.Fill), style.MinHeight(summaryHeight), style.Padding(0, 14), style.Gap(10), style.Align(style.Center), style.Cursor(style.CursorPointer)).FocusRingOffset(-2)
-		trig.Style(style.When(open, style.Position(style.Sticky), style.Top(ch.Top), style.Background(ch.surface()), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 1, 0)))
+		trig.Style(style.When(open, style.Position(style.Sticky), style.Top(ch.Top), style.Background(k.Window), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 1, 0)))
 		trig.Children(func() {
 			ic := iconDone
 			if running != nil {
@@ -172,7 +172,7 @@ func (ch *Chat) singleStepCard(s items.Step, row int) {
 		p := ui.CollapsibleBase(open)
 		p.Trigger.OnChange(func() { ch.holdOrScrollWork(card, open.Peek(), row) })
 		trig := styleHead(p.Trigger).Style(style.Cursor(style.CursorPointer))
-		trig.Style(style.When(open, style.Position(style.Sticky), style.Top(ch.Top), style.Background(ch.surface()), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 1, 0)))
+		trig.Style(style.When(open, style.Position(style.Sticky), style.Top(ch.Top), style.Background(k.Window), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 1, 0)))
 		headerTitle := func() string {
 			if s.Kind == items.Thinking && s.Thinking && !open.Get() {
 				if preview := sessionproto.ThinkingPreviewLine(s.Text); preview != "" {
@@ -209,7 +209,7 @@ func (ch *Chat) singleEditCard(card ui.Element, s items.Step, v *changeView, row
 	if path != "" {
 		trig.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, path) })
 	}
-	trig.Style(style.When(open, style.Position(style.Sticky), style.Top(ch.Top), style.Background(ch.surface()), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 1, 0)))
+	trig.Style(style.When(open, style.Position(style.Sticky), style.Top(ch.Top), style.Background(k.Window), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 1, 0)))
 	trig.Children(func() {
 		stepLeadIcon(look.icon, s.Running() && !ch.WaitingPrompt)
 		ui.Row().Style(style.Grow(1), style.Gap(8), style.Align(style.Center)).Children(func() {

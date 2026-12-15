@@ -712,7 +712,6 @@ func TestGlobalWrapControlsToolDetailAndDiff(t *testing.T) {
 	longText := strings.Repeat("segment-0123456789-", 14) + "end"
 	globalWrap := true
 	ch := New()
-	ch.ExpandWork = true
 	ch.WrapLines = func() bool { return globalWrap }
 	ch.SetWrapLines = func(on bool) { globalWrap = on }
 	ch.SetItems([]items.Item{{
@@ -745,6 +744,7 @@ func TestGlobalWrapControlsToolDetailAndDiff(t *testing.T) {
 	}})
 	tt := newTester(t, ch, 420, 900, false)
 	tt.Frame()
+	uitest.Click(t, tt, "已完成 2 个步骤")
 	uitest.Click(t, tt, "运行命令")
 	tt.Frame()
 	uitest.Click(t, tt, "编辑 main.go")

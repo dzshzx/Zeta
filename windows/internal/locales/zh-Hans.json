@@ -4534,11 +4534,7 @@
   "@subagentTitle": {
     "description": "子代理页顶栏的标题，也是没有说明时概要的标题。"
   },
-  "subagentSteps": "步骤",
-  "@subagentSteps": {
-    "description": "子代理页步骤一组的标题。"
-  },
-  "subagentStepsSkipped": "步骤 · 更早的 {count} 条记录未载入",
+  "subagentStepsSkipped": "更早的 {count} 条记录未载入",
   "@subagentStepsSkipped": {
     "description": "子代理页步骤一组的标题：更早的记录没载入。",
     "placeholders": {
@@ -4555,26 +4551,6 @@
       "kind": {
         "type": "String",
         "example": "Explore"
-      }
-    }
-  },
-  "subagentModel": "模型 {model}",
-  "@subagentModel": {
-    "description": "子代理页概要的一项：模型。",
-    "placeholders": {
-      "model": {
-        "type": "String",
-        "example": "sonnet"
-      }
-    }
-  },
-  "subagentEffort": "思考强度 {level}",
-  "@subagentEffort": {
-    "description": "子代理页概要的一项：子代理实际用的思考强度，level 是强度的名字（低、中、高等）。",
-    "placeholders": {
-      "level": {
-        "type": "String",
-        "example": "中"
       }
     }
   },
@@ -6812,6 +6788,34 @@
       "count": {
         "type": "int",
         "example": "1"
+      }
+    }
+  },
+  "subagentsNoActive": "暂无活跃的子代理",
+  "@subagentsNoActive": {
+    "description": "只有已结束的子代理时，进行中分组的空态。"
+  },
+  "subagentsShowMore": "显示更多",
+  "@subagentsShowMore": {
+    "description": "继续显示本组的子代理。"
+  },
+  "subagentsWaitingCount": "{count} 个等待中",
+  "@subagentsWaitingCount": {
+    "description": "进行中的子代理里正在等待指令的数量。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "subagentsBackground": "{count} 个后台代理",
+  "@subagentsBackground": {
+    "description": "输入框上方可展开的后台代理数量。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
       }
     }
   },

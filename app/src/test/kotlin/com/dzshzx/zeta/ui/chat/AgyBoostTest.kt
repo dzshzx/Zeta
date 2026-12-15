@@ -27,7 +27,7 @@ import org.junit.Test
 class AgyBoostTest : ComposeUiTest() {
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
 
-    private fun show(runtime: ZetaRuntime) = compose.setContent {
+    private fun show(runtime: ZetaRuntime, onOpen: (String) -> Unit = {}) = compose.setContent {
         ProvideAppModules(runtime) {
             ZetaTheme(windowBackdrop = false) {
                 ChatScreen(
@@ -35,6 +35,7 @@ class AgyBoostTest : ComposeUiTest() {
                     onOpenSettings = {},
                     onOpenInstall = {},
                     onOpenLogin = {},
+                    onOpenSubagent = { _, id -> onOpen(id) },
                 )
             }
         }
@@ -112,13 +113,18 @@ class AgyBoostTest : ComposeUiTest() {
             )
         }
         awaitCore { runtime.conversations.current.tasks.list.any { it.running } }
-        show(runtime)
+        var opened = ""
+        show(runtime) { opened = it }
         compose.onNodeWithText(Strings.chatLaneAgents(1)).assertExists()
         compose.onNodeWithText(Strings.chatLaneAgents(1)).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Zeta Boost Adapter").assertExists()
-        compose.onNodeWithText(Strings.tasksKindAgentType("DeepCoder")).assertExists()
         compose.onNodeWithText(Strings.tasksStateRunning()).assertExists()
+        compose.onNodeWithText("Zeta Boost Adapter").performClick()
+        assertEquals("call_boost_1", opened)
+        compose.onNodeWithText(Strings.chatStatusTabAgents(1)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Layer 0 Coding Worker · Run unit tests").assertExists()
 
         transport.pushChat(conv, full = false, harness = Harnesses.AGY) {
             put("title", "Boost Calc Fix")
@@ -134,8 +140,8 @@ class AgyBoostTest : ComposeUiTest() {
         awaitCore { runtime.conversations.current.tasks.list.none { it.running } }
         compose.waitForIdle()
         compose.onAllNodesWithText(Strings.chatLaneAgents(1)).assertCountEquals(0)
-        compose.onAllNodesWithText("Zeta Boost Adapter").assertCountEquals(0)
-        compose.onNodeWithText(Strings.tasksEntryFinished(1)).assertExists()
+        compose.onNodeWithText("Zeta Boost Adapter").assertExists()
+        compose.onNodeWithText(Strings.subagentsNoActive()).assertExists()
     }
 
     @Test

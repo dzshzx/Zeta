@@ -44,8 +44,10 @@ type AgentTreeBoardMessage struct {
 // AgentTreeBoardNode 是执行树看板中的单个节点视图，补充阶段种类、已终止标记与归并告警严重度。
 type AgentTreeBoardNode struct {
 	coreapi.AgentTreeNode
-	StageKind     string `json:"stageKind,omitempty"` // coordinator | l0 | improve | worker
-	Terminated    bool   `json:"terminated,omitempty"`
+	StageKind  string `json:"stageKind,omitempty"` // coordinator | l0 | improve | worker
+	Terminated bool   `json:"terminated,omitempty"`
+	// BranchActive 标记整棵根子树，父子始终同组；单个节点的状态仍读 Status。
+	BranchActive  bool   `json:"branchActive,omitempty"`
 	AlertSeverity string `json:"alertSeverity,omitempty"`
 	DurationMs    int64  `json:"durationMs,omitempty"`
 	chronOrder    int
@@ -173,10 +175,13 @@ func AgentTreeRootsNewestFirst(s *coreapi.AgentTreeState) []coreapi.AgentTreeRoo
 }
 
 // AgentTreeRootOngoing 报告根节点这一摊活还没完：进程在、没被结束、根节点在跑或在等（等子代理、等工作板）。
-// 已完成、出错、被结束的根节点在「后台与多代理」里不逐行列出。
+// 面板按此分为进行中和已结束两组。
 func AgentTreeRootOngoing(r coreapi.AgentTreeRootSummary, processAlive bool) bool {
-	return processAlive && !r.Killed &&
-		(r.Status == sessionproto.AgentNodeRunning || r.Status == sessionproto.AgentNodeWaiting)
+	return processAlive && agentNodeOngoing(r.Status, r.Killed)
+}
+
+func agentNodeOngoing(status string, killed bool) bool {
+	return !killed && (status == sessionproto.AgentNodeRunning || status == sessionproto.AgentNodeWaiting)
 }
 
 // NonSwarmAgentTreeRoots 返回 conv.state.agent_tree 中除纯 /swarm 成员外的顶层根节点（新节点在前，旧节点在后）。
@@ -408,7 +413,8 @@ func (n AgentTreeBoardNode) MetaLine(modelName, lang string) string {
 	if n.Steps > 0 {
 		parts = append(parts, msgs.AgentTreeNodeSteps(n.Steps))
 	}
-	if n.DurationMs > 0 {
+	// 进行中的行尾有实时计时，最近一次更新时的静态用时会与它冲突。
+	if n.DurationMs > 0 && !(n.BranchActive && agentNodeOngoing(n.Status, n.Killed)) {
 		parts = append(parts, tasks.FormatElapsedIn(lang, n.DurationMs))
 	}
 	if len(parts) == 0 && n.ToolUses > 0 {
@@ -781,10 +787,14 @@ func AgentTreeBoardFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTre
 				Status:      r.Status,
 				Killed:      r.Killed,
 				SwarmMember: r.Swarm,
+				StartedAt:   r.StartedAt,
+				UpdatedAt:   r.EndedAt,
+				Activity:    r.Activity,
 			},
-			StageKind:  BoostStageKindOf(r.TypeName),
-			Terminated: isAgentNodeTerminated(r.Status, r.Killed),
-			chronOrder: len(roots) - i,
+			StageKind:    BoostStageKindOf(r.TypeName),
+			Terminated:   isAgentNodeTerminated(r.Status, r.Killed),
+			BranchActive: AgentTreeRootOngoing(r, processAlive) || (processAlive && r.ActiveCount > 0),
+			chronOrder:   len(roots) - i,
 		})
 	}
 	activeCount := 0
@@ -936,6 +946,9 @@ func projectAgentTreeNodes(raw []coreapi.AgentTreeNode, alertSevByNode map[strin
 
 func orderAgentTreeNodes(nodes []AgentTreeBoardNode) []AgentTreeBoardNode {
 	if len(nodes) <= 1 {
+		if len(nodes) == 1 {
+			nodes[0].BranchActive = agentNodeOngoing(nodes[0].Status, nodes[0].Killed)
+		}
 		return nodes
 	}
 	roots, children := buildAgentTreeAdj(nodes)
@@ -952,11 +965,23 @@ func orderAgentTreeNodes(nodes []AgentTreeBoardNode) []AgentTreeBoardNode {
 			visit(ch)
 		}
 	}
+	visitBranch := func(root int) {
+		start := len(out)
+		visit(root)
+		branch := out[start:]
+		if slices.ContainsFunc(branch, func(n AgentTreeBoardNode) bool {
+			return agentNodeOngoing(n.Status, n.Killed)
+		}) {
+			for i := range branch {
+				branch[i].BranchActive = true
+			}
+		}
+	}
 	for _, r := range roots {
-		visit(r)
+		visitBranch(r)
 	}
 	if len(out) < len(nodes) {
-		visitUnvisitedAgentNodes(nodes, visited, visit)
+		visitUnvisitedAgentNodes(nodes, visited, visitBranch)
 	}
 	return out
 }

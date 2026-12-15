@@ -73,6 +73,7 @@ fun MiuixPageScaffold(
     pageBackdrop: PageLayerBackdrop? = rememberPageBackdrop(),
     blurBlocked: () -> Boolean = { false },
     blurExtraKey: () -> Any? = { null },
+    titleContent: (@Composable () -> Unit)? = null,
     content: @Composable (MiuixPageContentScope) -> Unit,
 ) {
     val windowFocused = LocalWindowInfo.current.isWindowFocused
@@ -105,6 +106,7 @@ fun MiuixPageScaffold(
                 isContentScrolled = isContentScrolled,
                 actions = actions,
                 bottomContent = topBarBottomContent,
+                titleContent = titleContent,
             )
         },
         bottomBar = {
@@ -165,6 +167,7 @@ private fun Modifier.imeInsetBackground(enabled: Boolean): Modifier {
  * 内容是一个列表的 [MiuixPageScaffold]：带页面滚动行为和滚动条，末尾留 32dp。
  *
  * @param subtitle 标题下面的一行小字。
+ * @param titleContent 自定义顶栏标题，传入时替代标题和副标题。
  * @param dialogs 页面的对话框和底部面板。放在这里、和列表并排，才拿得到页面背景，也不会在所在的列表项滚出屏幕时被销毁。
  */
 @Composable
@@ -180,6 +183,7 @@ fun MiuixPage(
     listModifier: Modifier = Modifier,
     blurExtraKey: () -> Any? = { null },
     dialogs: @Composable () -> Unit = {},
+    titleContent: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
@@ -190,6 +194,7 @@ fun MiuixPage(
         onBack = onBack,
         actions = actions,
         topBarBottomContent = topBarBottomContent,
+        titleContent = titleContent,
         bottomBar = bottomBar,
         isContentScrolled = scrolled,
         blurBlocked = { listState.isScrollInProgress },
@@ -310,6 +315,7 @@ private fun MiuixPageTopBar(
     isContentScrolled: Boolean,
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
+    titleContent: (@Composable () -> Unit)?,
 ) {
     PageTopBar(
         title = title,
@@ -328,5 +334,6 @@ private fun MiuixPageTopBar(
         },
         actions = actions,
         bottomContent = bottomContent,
+        titleContent = titleContent,
     )
 }

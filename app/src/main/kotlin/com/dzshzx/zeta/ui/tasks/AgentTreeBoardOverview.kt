@@ -1,34 +1,26 @@
 package com.dzshzx.zeta.ui.tasks
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.conv.AgentTreeNode
 import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.core.conv.BoostPipeline
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.StatusDot
+import com.dzshzx.zeta.ui.components.AgentListRow
+import com.dzshzx.zeta.ui.components.AgentSectionTitle
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.agentTimeText
 import com.dzshzx.zeta.ui.components.alertSeverityTone
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.components.miuix.RowArrow
-import com.dzshzx.zeta.ui.components.miuix.TextTag
-import com.dzshzx.zeta.ui.components.statusTextColor
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -59,14 +51,7 @@ internal fun LazyListScope.agentTreeOverviewItems(
         val (extraNodes, extraFirst) = unpipelined
         fun emitExtra(showFooter: Boolean) {
             if (extraNodes.isEmpty()) return
-            item(key = "tree-extra-nodes") {
-                GenericTreeNodesGroup(
-                    nodes = extraNodes,
-                    loaded = board.loaded,
-                    showFooter = showFooter,
-                    onOpenNode = onOpenNode,
-                )
-            }
+            genericTreeNodes(extraNodes, board.loaded, showFooter, onOpenNode)
         }
         if (extraFirst) emitExtra(showFooter = false)
         boostPipelinesItems(
@@ -77,14 +62,7 @@ internal fun LazyListScope.agentTreeOverviewItems(
         if (!extraFirst) emitExtra(showFooter = true)
         return
     }
-    item(key = "tree-nodes") {
-        GenericTreeNodesGroup(
-            nodes = board.nodes,
-            loaded = board.loaded,
-            showFooter = true,
-            onOpenNode = onOpenNode,
-        )
-    }
+    genericTreeNodes(board.nodes, board.loaded, showFooter = false, onOpenNode)
 }
 
 internal fun partitionUnpipelinedNodes(board: AgentTreePage): Pair<List<AgentTreeNode>, Boolean> {
@@ -156,35 +134,70 @@ private fun LazyListScope.boostPipelinesItems(
     }
 }
 
-@Composable
-private fun GenericTreeNodesGroup(
+private fun LazyListScope.genericTreeNodes(
     nodes: List<AgentTreeNode>,
     loaded: Boolean,
     showFooter: Boolean,
     onOpenNode: (String) -> Unit,
 ) {
-    val hasAny = nodes.isNotEmpty()
-    val footer = if (showFooter && hasAny) Strings.agentTreeNodesFooter() else null
-    PreferenceGroup(title = Strings.agentTreeTreeSection(), footer = footer) {
-        if (!hasAny) {
-            item(key = "empty") {
-                if (loaded) EmptyRow(Strings.agentTreeNodesEmpty())
-                else LoadingRow(Strings.agentTreeLoading())
-            }
-            return@PreferenceGroup
+    if (nodes.isEmpty()) {
+        item(key = "tree-empty") {
+            if (loaded) EmptyRow(Strings.agentTreeNodesEmpty())
+            else LoadingRow(Strings.agentTreeLoading())
         }
-        nodes.forEach { node ->
-            item(key = "node:${node.id}") {
-                AgentTreeNodeRow(
-                    node = node,
-                    showStagePill = node.stageLabel.isNotBlank(),
-                    indentLevel = (node.depth - 1).coerceIn(0, 4),
-                    onOpenNode = onOpenNode,
+        return
+    }
+    // 中枢已经按根子树标记分组。看板保留完整的先序列表，避免分页把父节点和子节点拆开。
+    val (active, ended) = nodes.partition { it.branchActive }
+    if (active.isNotEmpty() || loaded) {
+        item(key = "tree-active") {
+            Column(Modifier.padding(horizontal = 12.dp).padding(top = 12.dp)) {
+                AgentSectionTitle(
+                    active = true,
+                    count =
+                        active.count { it.ongoing }.coerceAtLeast(if (active.isEmpty()) 0 else 1),
+                    waiting = active.count { it.ongoing && it.status == "waiting" },
                 )
+                if (active.isEmpty()) {
+                    Text(
+                        Strings.subagentsNoActive(),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
     }
+    fun emitRows(group: List<AgentTreeNode>) {
+        items(group, key = { "node:" + it.id }) { node ->
+            AgentTreeNodeRow(
+                node = node,
+                showStagePill = node.stageLabel.isNotBlank(),
+                indentLevel = (node.depth - 1).coerceIn(0, 4),
+                onOpenNode = onOpenNode,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            )
+        }
+    }
+    emitRows(active)
+    if (ended.isNotEmpty()) {
+        item(key = "tree-ended") {
+            Column(Modifier.padding(horizontal = 12.dp).padding(top = 20.dp)) {
+                AgentSectionTitle(active = false, count = ended.size)
+            }
+        }
+        emitRows(ended)
+    }
+    if (showFooter) {
+        item(key = "tree-footer") {
+            FooterHint(Strings.agentTreeNodesFooter(), Modifier.padding(top = 12.dp))
+        }
+    }
 }
+
+private val AgentTreeNode.ongoing: Boolean
+    get() = branchActive && !killed && (status == "running" || status == "waiting")
 
 @Composable
 private fun AgentTreeNodeRow(
@@ -192,73 +205,39 @@ private fun AgentTreeNodeRow(
     showStagePill: Boolean,
     indentLevel: Int = 0,
     onOpenNode: (String) -> Unit,
+    modifier: Modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
 ) {
-    val colors = MiuixTheme.colorScheme
-    val isRunning = node.status.equals("running", ignoreCase = true)
-    val indentModifier =
-        if (indentLevel > 0) Modifier.padding(start = (indentLevel * 16).dp) else Modifier
-    val onOpen =
-        remember(node.id, onOpenNode) {
-            node.id.takeIf { it.isNotBlank() }?.let { id -> { onOpenNode(id) } }
+    val (tag, title, secondary) = resolveNodeTitleParts(node, showStagePill)
+    val time = agentTimeText(node.startedAt, node.updatedAt, node.ongoing)
+    val status =
+        when {
+            node.alertSeverity.isNotBlank() -> node.displayStatusText
+            node.killed -> Strings.agentTreeStatusKilled()
+            !node.ongoing && (node.status == "running" || node.status == "waiting") ->
+                Strings.tasksStateEnded()
+            time.isNotEmpty() &&
+                (node.status == "running" || (node.status == "completed" && !node.branchActive)) ->
+                ""
+            else -> node.displayStatusText.ifBlank { node.statusText.ifBlank { node.status } }
         }
-    BasicComponent(
-        endActions = {
-            NodeStatusValue(node)
-            if (onOpen != null) RowArrow()
-        },
-        onClick = onOpen,
-    ) {
-        Column(modifier = indentModifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            NodeTitleRow(node = node, showStagePill = showStagePill)
-            NodeRowBody(
-                detailText = node.detailText,
-                detailColor =
-                    if (isRunning) colors.onBackground else colors.onSurfaceVariantSummary,
-                metaLine = node.metaLine,
-                metaColor = colors.onSurfaceVariantSummary,
-            )
-        }
-    }
-}
-
-@Composable
-private fun NodeRowBody(
-    detailText: String,
-    detailColor: androidx.compose.ui.graphics.Color,
-    metaLine: String,
-    metaColor: androidx.compose.ui.graphics.Color,
-) {
-    if (detailText.isNotBlank()) {
-        Text(
-            text = detailText,
-            style = MiuixTheme.textStyles.body2,
-            color = detailColor,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-    if (metaLine.isNotBlank()) {
-        Text(
-            text = metaLine,
-            style = MiuixTheme.textStyles.footnote1,
-            color = metaColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-private fun resolveNodeDot(node: AgentTreeNode): Pair<StatusTone, Boolean> {
-    val dotTone =
-        hubBoardTone(node.tone)
-            ?: alertSeverityTone(node.alertSeverity)
-            ?: agentNodeDotTone(node.status)
-    val dotHollow =
-        node.toneHollow ||
-            (node.tone.isEmpty() &&
-                node.status.equals("waiting", ignoreCase = true) &&
-                alertSeverityTone(node.alertSeverity) == null)
-    return dotTone to dotHollow
+    val tone = alertSeverityTone(node.alertSeverity) ?: hubBoardTone(node.tone)
+    val preview = node.detailText.ifBlank { secondary }
+    val meta =
+        listOf(secondary.takeUnless { it == preview }.orEmpty(), node.metaLine)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+    AgentListRow(
+        id = node.id,
+        title = title,
+        preview = preview,
+        trailing = time,
+        modifier = modifier.padding(start = (indentLevel * 16).dp),
+        status = status,
+        statusTone = tone.takeIf { it == StatusTone.Error || it == StatusTone.Warning },
+        meta = meta,
+        tag = tag,
+        onClick = if (node.id.isNotBlank()) ({ onOpenNode(node.id) }) else null,
+    )
 }
 
 private fun resolveNodeTitleParts(
@@ -277,48 +256,4 @@ private fun resolveNodeTitleParts(
         else node.secondaryTitle.ifBlank { node.label.takeIf { node.role.isNotBlank() }.orEmpty() }
     val secondaryText = rawSecondary.takeIf { it.isNotBlank() && it != titleText }.orEmpty()
     return Triple(pillText.takeIf { it != titleText }.orEmpty(), titleText, secondaryText)
-}
-
-@Composable
-private fun NodeTitleRow(node: AgentTreeNode, showStagePill: Boolean) {
-    val colors = MiuixTheme.colorScheme
-    val (dotTone, dotHollow) = resolveNodeDot(node)
-    val (pillText, titleText, secondaryText) = resolveNodeTitleParts(node, showStagePill)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        StatusDot(dotTone, hollow = dotHollow)
-        Spacer(Modifier.width(8.dp))
-        if (pillText.isNotBlank()) {
-            TextTag(pillText)
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(
-            text = titleText,
-            style = MiuixTheme.textStyles.body1,
-            color = if (node.terminated) colors.onSurfaceVariantSummary else colors.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        if (secondaryText.isNotBlank()) {
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = secondaryText,
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun RowScope.NodeStatusValue(node: AgentTreeNode) {
-    val hubTone =
-        hubBoardTone(node.tone)?.let { if (it == StatusTone.Disabled) StatusTone.Neutral else it }
-    val tone = hubTone ?: alertSeverityTone(node.alertSeverity) ?: agentNodeTextTone(node.status)
-    PreferenceValue(
-        node.displayStatusText.ifBlank { node.statusText.ifBlank { node.status } },
-        color = statusTextColor(tone),
-    )
 }

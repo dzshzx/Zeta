@@ -79,7 +79,7 @@ func TestActionsGetLaterRounds(t *testing.T) {
 	}
 }
 
-func TestHeaderFooterAndFrame(t *testing.T) {
+func TestChatHeaderAndFooter(t *testing.T) {
 	ch := New()
 	ch.Header = func() { ui.Text("头部") }
 	ch.Footer = func() { ui.Text("尾部") }
@@ -88,7 +88,6 @@ func TestHeaderFooterAndFrame(t *testing.T) {
 	if !tt.HasText("头部") || tt.HasText("尾部") {
 		t.Errorf("没有条目时：%q", tt.Texts())
 	}
-	ch.Framed = true
 	ch.SetItems(longConversation("f", 2))
 	tt.Frame()
 	texts := tt.Texts()
@@ -102,10 +101,9 @@ func TestHeaderFooterAndFrame(t *testing.T) {
 	}
 }
 
-func TestFramedDrawsTheCard(t *testing.T) {
+func TestTranscriptAndFooterUseWindowSurface(t *testing.T) {
 	ch := New()
 	ch.Footer = func() { ui.Text("尾部") }
-	ch.Framed = true
 	ch.SetItems(longConversation("f", 2))
 	tt := newTester(t, ch, 900, 1200, true)
 	tt.Frame()
@@ -121,8 +119,8 @@ func TestFramedDrawsTheCard(t *testing.T) {
 			t.Fatalf("没有 %q：%q", s, tt.Texts())
 		}
 		y := r.Y + r.H/2
-		if !same(r.X-8, y, colors.Card) {
-			t.Errorf("%q 左边不是卡片的底色：%v", s, img.RGBAAt(int(r.X-8), int(y)))
+		if !same(r.X-8, y, colors.Window) {
+			t.Errorf("%q 左边不是窗口的底色：%v", s, img.RGBAAt(int(r.X-8), int(y)))
 		}
 		if !same(4, y, colors.Window) {
 			t.Errorf("%q 那一行最左边不是窗口的底色：%v", s, img.RGBAAt(4, int(y)))

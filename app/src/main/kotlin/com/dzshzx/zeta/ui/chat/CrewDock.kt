@@ -47,7 +47,9 @@ import com.dzshzx.zeta.core.conv.WorkflowMark
 import com.dzshzx.zeta.core.conv.WorkflowPhase
 import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.AgentAvatar
 import com.dzshzx.zeta.ui.components.FoldResize
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.SwarmAvatar
 import com.dzshzx.zeta.ui.components.SwarmMemberName
 import com.dzshzx.zeta.ui.components.SwarmMemberNow
@@ -61,12 +63,19 @@ import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.overflowFade
+import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-@Immutable internal class CrewPages(val openWorkflow: (String) -> Unit, val openSwarm: () -> Unit)
+@Immutable
+internal class CrewPages(
+    val openWorkflow: (String) -> Unit,
+    val openSwarm: () -> Unit,
+    val openSubagent: (String) -> Unit = {},
+    val openTask: (String) -> Unit = {},
+)
 
 internal val LocalCrewPages = staticCompositionLocalOf { CrewPages({}, {}) }
 
@@ -91,6 +100,80 @@ internal fun crewDockContent(conversation: Conversation): CrewDockContent? {
             }
         }
     return whileStarted { content.value }
+}
+
+@Composable
+internal fun AgentDock(
+    summary: LaneAgentSummary,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onAll: () -> Unit,
+    modifier: Modifier,
+    rows: () -> List<SheetRow>,
+) {
+    val pages = LocalCrewPages.current
+    DockPanel(modifier, "agent-dock") {
+        DockHeader(
+            icon = ZetaIcons.Ultra,
+            expanded = expanded,
+            description = Strings.chatLaneAgentsA11y(summary.label),
+            onToggle = onToggle,
+        ) {
+            Text(
+                summary.label,
+                style = dockTextStyle(),
+                color =
+                    if (summary.tone == StatusTone.Warning) statusTextColor(summary.tone)
+                    else MiuixTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (expanded) {
+            val all = rows()
+            val active = all.filter { it.agent?.active == true }
+            // 本轮的最后一个代理做完后，主会话可能仍在收尾。
+            val shown = active.ifEmpty { all.take(summary.count) }
+            DockBody {
+                shown.forEach { row ->
+                    val agent = requireNotNull(row.agent)
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = DockRowHeight)
+                            .clickable(role = Role.Button) {
+                                when (val target = row.target) {
+                                    is SheetTarget.Subagent -> pages.openSubagent(target.id)
+                                    is SheetTarget.Task -> pages.openTask(target.id)
+                                    else -> onAll()
+                                }
+                            }
+                            .padding(horizontal = DockPadding, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AgentAvatar(agent.id, DockIconSize)
+                        Spacer(Modifier.width(DockGap))
+                        DockTitle(row.title, Modifier.weight(1f, fill = false))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            row.status.ifBlank {
+                                if (agent.active) Strings.chatWorking()
+                                else Strings.tasksStateEnded()
+                            },
+                            style = dockTextStyle(),
+                            color =
+                                if (row.statusTone == StatusTone.Error)
+                                    statusTextColor(row.statusTone)
+                                else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            DockFooter(Strings.chatStatusTabAgents(all.size), onAll)
+        }
+    }
 }
 
 @Composable

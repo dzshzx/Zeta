@@ -37,7 +37,7 @@ type ChatAgentTreeRoot struct {
 	StatusText string `json:"statusText"`
 	StageKind  string `json:"stageKind,omitempty"`
 	// PureSwarm：只是协同工作板的成员（见 chat.IsPureSwarmRoot），归工作板卡片；Ongoing：这一摊活还没完（见 chat.AgentTreeRootOngoing）。
-	// 「后台与多代理」抽屉的执行树卡片只逐行列出不是 PureSwarm 且 Ongoing 的根节点。
+	// 普通子代理在面板里按 Ongoing 分组。
 	PureSwarm bool `json:"pureSwarm,omitempty"`
 	Ongoing   bool `json:"ongoing,omitempty"`
 }
@@ -127,6 +127,7 @@ type AgentTreeNodeView struct {
 	ToneHollow        bool   `json:"toneHollow,omitempty"`
 	ModelName         string `json:"modelName,omitempty"`
 	Terminated        bool   `json:"terminated,omitempty"`
+	BranchActive      bool   `json:"branchActive,omitempty"`
 	AlertSeverity     string `json:"alertSeverity,omitempty"`
 	DurationMs        int64  `json:"durationMs,omitempty"`
 }
@@ -238,6 +239,7 @@ func projectAgentTreeNode(n chat.AgentTreeBoardNode, boostKind, locale string, m
 		ToneHollow:        hollow,
 		ModelName:         modelName,
 		Terminated:        n.Terminated,
+		BranchActive:      n.BranchActive,
 		AlertSeverity:     n.AlertSeverity,
 		DurationMs:        n.DurationMs,
 	}
