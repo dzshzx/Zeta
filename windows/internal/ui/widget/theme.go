@@ -129,3 +129,12 @@ func Theme(darkMode bool) *ui.Theme {
 // ScrollbarTrack 是滚动条占的宽（mygo 默认的滑块 6、两边各留 3）。滚动条悬浮在滚动区最右边、盖在内容上面，
 // 内容贴着右边缘的滚动区（比如右对齐的数字）右边要留出这么宽，鼠标移进去时才不被挡住。
 const ScrollbarTrack = 12
+
+// PopupScrollbar 给浮层用细滑块，拖动区域比滑块宽，悬停和拖动时加深。
+func PopupScrollbar() ui.ScrollbarStyle {
+	ink := s.Palette.Scrollbar
+	return ui.ScrollbarStyle{
+		TrackWidth: 8, ThumbWidth: 4,
+		Thumb: ink.Alpha(0.42), Hover: ink.Alpha(0.72), Active: ink,
+	}
+}

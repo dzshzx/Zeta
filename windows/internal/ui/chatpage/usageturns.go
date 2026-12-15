@@ -52,13 +52,18 @@ func (a *Page) usageButton(p *chatPane, spec func() chat.ModelMenuSpec) {
 	// 让滚动区直接参与浮层的高度分配。输入框居中时，锚点一侧的空间
 	// 可能小于按窗口计算的上限，只有明细收缩，压缩按钮留在浮层内。
 	draw := func(panel ui.Element) {
-		panel.Key("usage-panel").Style(s.Width(330), s.Padding(8, 12, 12, 12), s.Gap(10))
-		ui.ScrollView().Key("usage-body").Style(s.Width(s.Fill), s.Shrink(1), s.MaxHeight(func() s.Length { return s.Px(usagePanelHeight(c.Size().Get().Height)) })).Label(locales.ComposerUsage()).Children(func() {
-			// 滚动区内层四周留白：上下左 3 DIP 保护刷新按钮焦点环不被裁切，右留滚动条轨宽避免遮挡数字。
-			ui.Column().Style(s.Width(s.Fill), s.Padding(3, widget.ScrollbarTrack, 3, 3), s.Gap(10)).Children(func() { ui.DynamicOn(viewstate.Changes(), func(uint64) { a.usageDetails(p, spec()) }) })
+		// 滚动区贴浮层内沿。横向留白给内容和底部操作共用，给滑块留出空间。
+		const inset = 15
+		panel.Key("usage-panel").Style(s.Width(330), s.Padding(8, 0, 12, 0), s.Gap(10))
+		ui.ScrollView().Key("usage-body").ScrollbarStyle(widget.PopupScrollbar()).
+			Style(s.Width(s.Fill), s.Shrink(1), s.MaxHeight(func() s.Length { return s.Px(usagePanelHeight(c.Size().Get().Height)) })).
+			Label(locales.ComposerUsage()).Children(func() {
+			// 上下留 3 DIP 保护刷新按钮的焦点环。
+			ui.Column().Style(s.Width(s.Fill), s.Padding(3, inset), s.Gap(10)).Children(func() {
+				ui.DynamicOn(viewstate.Changes(), func(uint64) { a.usageDetails(p, spec()) })
+			})
 		})
-		// 与上方滚动区内容左对齐，右侧不额外扣出滚动条宽，避免分隔线右侧悬空。
-		ui.Column().Style(s.Width(s.Fill), s.Padding(0, 3, 0, 3), s.Gap(10)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(0, inset), s.Gap(10)).Children(func() {
 			ui.Divider()
 			widget.SmallButton(locales.ComposerCompact()).Disabled(viewstate.Bind(func() bool { return !p.connected || p.state.Busy })).OnClick(viewstate.Action(func() {
 				p.usage = false
