@@ -21,6 +21,7 @@ data class ClaudeDefaults(
      * Code 按模型的算。终端里 /autocompact 按模型存的（modelSettings.<模型>.autoCompactWindow）不在这里。
      */
     val compactWindow: Long? = null,
+    val compactWindowMin: Long = 0L,
     /**
      * 只有 Antigravity 有：默认工具放行（settings.json 的
      * toolPermission：request-review、proceed-in-sandbox、always-proceed、strict， 没写时核心答

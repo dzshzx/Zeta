@@ -166,6 +166,7 @@ internal data class ClaudeDefaultsWire(
     val efforts: List<ModelEffortWire?>? = null,
     val effort: String = "",
     val compactWindow: Long = 0L,
+    val compactWindowMin: Long = 0L,
     val autoCompactEnabled: Boolean? = null,
     val toolPermission: String = "",
     val autoCompactPercent: Int = 0,

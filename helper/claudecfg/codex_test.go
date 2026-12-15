@@ -10,6 +10,7 @@ import (
 
 	toml "github.com/pelletier/go-toml/v2"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/testfs"
 )
 
@@ -807,6 +808,10 @@ func TestCodexPercentExternalEdits(t *testing.T) {
 	if err != nil || d.AutoCompactPercent != 0 || d.AutoCompactTokenLimit != 640000 {
 		t.Fatalf("外部修改窗口后显示错误 %+v %v", d, err)
 	}
+	d, err = st.SetCompactWindow(ctx, 600000)
+	if err != nil || d.AutoCompactTokenLimit != 640000 || d.AutoCompactPercent != 0 || strings.Contains(read(t, path), "# Zeta auto-compact") {
+		t.Fatalf("旧注释覆盖固定值 %+v %v", d, err)
+	}
 	write(t, path, strings.Replace(raw, "model_auto_compact_token_limit = 640000", "model_auto_compact_token_limit = 123456", 1))
 	d, err = st.SetCompactWindow(ctx, 400000)
 	if err != nil || d.AutoCompactPercent != 0 || d.AutoCompactTokenLimit != 123456 {
@@ -820,5 +825,50 @@ func TestCodexPercentExternalEdits(t *testing.T) {
 	}
 	if raw := read(t, path); strings.Contains(raw, "auto-compact") || strings.Contains(raw, codexLimitKey) {
 		t.Fatalf("残留阈值 %s", raw)
+	}
+}
+
+func TestCodexWindowMinimumAndRelay(t *testing.T) {
+	home := t.TempDir()
+	ctx := t.Context()
+	path := codexSettingsPath(home)
+	write(t, path, "model = 'local'\n")
+	write(t, codexModelsCachePath(home), `{"models":[{"slug":"local","context_window":800000},{"slug":"relay","context_window":400000},{"slug":"bad","context_window":"272000","max_context_window":false}]}`)
+	if got := CodexCachedModels(home); len(got) != 3 {
+		t.Fatalf("异常窗口不应影响模型目录 %+v", got)
+	}
+	relay := "relay"
+	st := NewWithOptions(home, Options{Relay: func(harnessdef.Harness, string) RelayOps {
+		return RelayOps{DefaultModel: func(context.Context) (string, error) { return relay, nil }, SetDefaultModel: func(_ context.Context, m string) (bool, error) { relay = m; return true, nil }}
+	}}).ForHarness("codex")
+	d, err := st.Defaults(ctx)
+	if err != nil || d.CompactWindowMin != 400000 || d.Model != "relay" {
+		t.Fatalf("中转模型 %+v %v", d, err)
+	}
+	before := read(t, path)
+	if _, err := st.SetCompactWindow(ctx, 399999); err == nil || read(t, path) != before {
+		t.Fatal("允许设置低于中转模型默认值的窗口")
+	}
+	if _, err := st.SetCompactWindow(ctx, 400000); err != nil {
+		t.Fatal(err)
+	}
+	d, err = st.SetAutoCompactLimit(ctx, new(80), nil)
+	if err != nil || d.AutoCompactTokenLimit != 320000 {
+		t.Fatalf("按中转模型换算 %+v %v", d, err)
+	}
+	write(t, path, "\n# 用户注释\n"+read(t, path))
+	d, err = st.SetDefaultModel(ctx, "")
+	if err != nil || d.CompactWindowMin != 800000 || d.CompactWindow != 0 || d.AutoCompactTokenLimit != 640000 || d.AutoCompactPercent != 80 || d.Model != "local" {
+		t.Fatalf("清除中转恢复本地模型 %+v %v", d, err)
+	}
+	if _, err := st.SetCompactWindow(ctx, 600000); err == nil {
+		t.Fatal("允许设置低于本地模型默认值的窗口")
+	}
+	d, err = st.SetDefaultModel(ctx, "bad")
+	if err != nil || d.CompactWindowMin != fallbackCodexWindow || d.Model != "bad" {
+		t.Fatalf("缺少模型窗口时应使用回退下限 %+v %v", d, err)
+	}
+	if _, err := st.SetCompactWindow(ctx, 200000); err == nil {
+		t.Fatal("允许设置低于回退下限的窗口")
 	}
 }

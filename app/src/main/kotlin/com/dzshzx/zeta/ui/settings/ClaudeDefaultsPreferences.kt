@@ -258,11 +258,15 @@ internal fun CompactWindowPreference(
     val defaults = deviceSettings.claudeDefaults(backend, harness)
     TokenChoicePreference(
         title = Strings.settingsDefaultsContextWindow(),
-        presets = deviceSettings.claudeLocal(backend).effectiveCompactWindows(),
+        presets =
+            deviceSettings.claudeLocal(backend).effectiveCompactWindows().filter {
+                it >= (defaults?.compactWindowMin ?: 0L)
+            },
         current = defaults?.compactWindow,
         followLabel = Strings.settingsDefaultsContextWindowModel(),
     ) { tokens ->
-        write { setCompactWindow(tokens) }
+        if (tokens == null || tokens >= (defaults?.compactWindowMin ?: 0L))
+            write { setCompactWindow(tokens) }
     }
 }
 

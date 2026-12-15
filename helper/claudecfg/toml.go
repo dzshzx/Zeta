@@ -141,9 +141,18 @@ func parseTOMLSettingsFor(text []byte, exists bool, displayPath string) (*object
 	if err != nil {
 		return nil, invalidSettingsErr(displayPath)
 	}
-	line, _, _ := bytes.Cut(text, []byte("\n"))
-	o.header = string(bytes.TrimSpace(line))
-	if compactPercent(o) == 0 {
+	for line := range bytes.Lines(text) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		if line[0] != '#' {
+			break
+		}
+		o.header = string(line)
+		if compactPercent(o) != 0 {
+			break
+		}
 		o.header = ""
 	}
 	return o, nil

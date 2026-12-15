@@ -55,9 +55,10 @@ class HubWireTest {
     fun codexCompactChoicesComeFromDeviceDefaults() {
         val response =
             HubWireJson.parseObject(
-                """{"defaults":{"compactWindow":800000,"autoCompactPercent":80,"autoCompactTokenLimit":640000,"autoCompactChoices":[{"percent":80,"tokens":640000},{"percent":85,"tokens":680000}]}}""",
+                """{"defaults":{"compactWindow":800000,"compactWindowMin":272000,"autoCompactPercent":80,"autoCompactTokenLimit":640000,"autoCompactChoices":[{"percent":80,"tokens":640000},{"percent":85,"tokens":680000}]}}""",
             )
         val defaults = HubConfigDecoder.decodeDeviceDefaults(response).defaults
+        assertEquals(272_000L, defaults.compactWindowMin)
         assertEquals(80, defaults.autoCompactPercent)
         assertEquals(
             listOf(AutoCompactChoice(80, 640_000L), AutoCompactChoice(85, 680_000L)),

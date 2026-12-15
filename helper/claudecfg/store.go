@@ -69,12 +69,13 @@ const defaultTimeout = time.Minute
 
 // Store 是家目录 home 下的 Claude Code 或 Antigravity（agy）配置。
 type Store struct {
-	home     string
-	lang     string            // 结果里 Zeta 自己写的说明（工具权限页的工具说明、MCP 遮蔽与批量摘要）用这个语言，见 In
-	spec     *harnessSpec      // specs 里的一份
-	opts     Options           // 外层注入的中转与探测回调
-	agyProbe *agyCatalogProber // 同一 Store 及其派生副本共享的 Antigravity 目录探测去重器
-	permMu   *sync.Mutex       // 同一 Store 及其 In/ForHarness 副本共享的权限读写串行锁
+	relayModel string // 仅 withEffectiveModel 的请求副本持有本次读取的中转模型。
+	home       string
+	lang       string            // 结果里 Zeta 自己写的说明（工具权限页的工具说明、MCP 遮蔽与批量摘要）用这个语言，见 In
+	spec       *harnessSpec      // specs 里的一份
+	opts       Options           // 外层注入的中转与探测回调
+	agyProbe   *agyCatalogProber // 同一 Store 及其派生副本共享的 Antigravity 目录探测去重器
+	permMu     *sync.Mutex       // 同一 Store 及其 In/ForHarness 副本共享的权限读写串行锁
 }
 
 var fallbackPermMu sync.Mutex
