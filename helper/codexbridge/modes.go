@@ -59,37 +59,25 @@ func (b *bridge) loadConfig() {
 }
 
 func (b *bridge) resolveBilling(modelProvider, cfgBaseURL string) string {
-	var attrAcctID string
-	var attrTarget, hasLocalCred bool
-	if b.home != "" {
-		var name string
-		name, attrAcctID, attrTarget = codex.CurrentAttribution(b.home)
-		hasLocalCred = name != "" || attrAcctID != "" || attrTarget
-	}
-	return resolveBridgeBilling(
-		modelProvider,
-		cfgBaseURL,
-		os.Getenv("OPENAI_BASE_URL"),
-		os.Getenv("OPENAI_API_KEY"),
-		attrAcctID,
-		attrTarget,
-		hasLocalCred,
-	)
-}
-
-func resolveBridgeBilling(modelProvider, cfgBaseURL, envBaseURL, envAPIKey, attrAcctID string, attrTarget, hasLocalCred bool) string {
-	baseURL := cmp.Or(strings.TrimSpace(envBaseURL), strings.TrimSpace(cfgBaseURL))
-	provider := strings.TrimSpace(modelProvider)
-	if !sessionproto.IsOfficialOpenAIBaseURL(baseURL) || (provider != "" && !strings.EqualFold(provider, "openai")) {
+	envBase := strings.TrimSpace(os.Getenv("OPENAI_BASE_URL"))
+	baseURL := cmp.Or(envBase, strings.TrimSpace(cfgBaseURL))
+	if !sessionproto.IsOfficialOpenAIBaseURL(baseURL) || !usage.IsOfficialOpenAIProvider(modelProvider) {
 		return usage.CodexBillingRelay
 	}
-	if attrTarget {
-		if strings.HasPrefix(attrAcctID, "apikey:") {
-			return usage.CodexBillingAPI
+	envKey := strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
+	b.localAttrOnce.Do(func() {
+		if b.home != "" {
+			_, b.localAttrAcctID, b.localAttrTarget = codex.CurrentAttribution(b.home)
+			b.localRelay = codex.CurrentRelay(b.home)
 		}
-		return usage.CodexBillingRelay
+	})
+	if b.localRelay != "" && envBase != "" && envKey != "" {
+		return usage.CodexBillingAPI
 	}
-	if !hasLocalCred && strings.TrimSpace(envAPIKey) != "" {
+	if b.localAttrTarget {
+		return usage.CodexTargetBilling(b.localAttrAcctID)
+	}
+	if b.localAttrAcctID == "" && envKey != "" {
 		return usage.CodexBillingAPI
 	}
 	return usage.CodexBillingSubscription

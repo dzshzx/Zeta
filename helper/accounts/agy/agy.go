@@ -227,11 +227,6 @@ func CurrentAccount(home string) (name, accountID string, isRelay bool) {
 	return store.CurrentAccount(home)
 }
 
-// CurrentAttribution 返回当前 Antigravity 会话归属的名称、身份键与是否为非订阅目标。
-func CurrentAttribution(home string) (name, accountID string, isTarget bool) {
-	return store.CurrentAttribution(home)
-}
-
 func fetchGeminiModels(ctx context.Context, baseURL, key string) ([]accounts.RelayModel, error) {
 	body, err := accounts.FetchModelsJSON(ctx, geminiModelsEndpoint(baseURL), map[string]string{
 		"x-goog-api-key": key,

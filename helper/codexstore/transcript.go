@@ -355,11 +355,7 @@ type usageEvent struct {
 const compactBoundary = `{"type":"system","subtype":"compact_boundary"}`
 
 // fullUsage 汇总所有轮次，不受消息列表分页影响。
-func (tl *Timeline) fullUsage(children map[string]childUsage) *usage.Tracker {
-	return tl.fullUsageWithDir(tl.codexDir, children, nil)
-}
-
-func (tl *Timeline) fullUsageWithDir(codexDir string, children map[string]childUsage, resolver *rolloutBillingResolver) *usage.Tracker {
+func (tl *Timeline) fullUsage(codexDir string, children map[string]childUsage, resolver *rolloutBillingResolver) *usage.Tracker {
 	if codexDir == "" {
 		codexDir = tl.codexDir
 	}
@@ -383,13 +379,11 @@ func (tl *Timeline) fullUsageWithDir(codexDir string, children map[string]childU
 			}
 		default:
 			sample := ev.sample
-			if sample.Billing == "" {
-				auth := ev.auth
-				if auth.sessionID == "" {
-					auth = tl.auth
-				}
-				sample.Billing = resolver.resolve(codexDir, auth, sample.Model, sample.AtMs)
+			auth := ev.auth
+			if auth.sessionID == "" {
+				auth = tl.auth
 			}
+			sample.Billing = resolver.resolve(codexDir, auth, sample.AtMs)
 			t.ObserveCodex(sample)
 		}
 	}
@@ -567,11 +561,9 @@ func (b *timelineBuilder) consumeThreadSettings(raw json.RawMessage) {
 	b.tl.Model = cmp.Or(settings.Model, b.tl.Model)
 	b.tl.Effort = settings.ReasoningEffort
 	b.tl.Speed = cmp.Or(settings.ServiceTier, sessionproto.SpeedStandard)
-	if settings.ModelProviderID != "" && b.auth.modelProvider == "" {
-		b.auth.modelProvider = settings.ModelProviderID
-		if b.forkDepth == 0 {
-			b.tl.auth.modelProvider = settings.ModelProviderID
-		}
+	b.auth.applyModelProvider(settings.ModelProviderID)
+	if b.forkDepth == 0 {
+		b.tl.auth.applyModelProvider(settings.ModelProviderID)
 	}
 }
 
@@ -788,10 +780,12 @@ func ReadTimeline(path string) (*Timeline, error) {
 	defer rr.Close()
 
 	codexDir, sid, _ := ParseTranscriptPath(path)
+	initAuth := rolloutAuthMeta{sessionID: sid}
 	b := &timelineBuilder{
 		collectUsage: true,
-		tl:           &Timeline{codexDir: codexDir, sessionID: sid},
+		tl:           &Timeline{codexDir: codexDir, sessionID: sid, auth: initAuth},
 		codexDir:     codexDir,
+		auth:         initAuth,
 	}
 	for {
 		raw, rerr := rr.nextLine()

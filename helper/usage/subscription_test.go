@@ -344,4 +344,8 @@ func TestEstimateCodexCostSplitsSubscriptionAPIAndRelay(t *testing.T) {
 	if got, ok := EstimateCodexCost(CodexBillingSubscription, "cpa/gpt-6.2-astra", "standard", shortToks, at, false); ok || got != 0 {
 		t.Fatalf("prefixed relay model = (%v, %v), want (0, false)", got, ok)
 	}
+	// 无时间戳（at.IsZero()）按永久全价 6x 计，不永久滞留在过期促销价 3x
+	if got, ok := EstimateCodexCost(CodexBillingAPI, "gpt-6.2-astra", "ultrafast", oneM, time.Time{}, false); !ok || math.Abs(got-0.8*6.0) > 1e-12 {
+		t.Fatalf("api gpt-6.2-astra ultrafast zero time = %v (ok=%v), want 4.8", got, ok)
+	}
 }

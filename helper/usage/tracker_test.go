@@ -833,4 +833,13 @@ func TestCodexTrackerBillingModesAndHistoryPrepend(t *testing.T) {
 	if snapRelay.TotalCost != nil || len(snapRelay.Turns) != 1 || snapRelay.Turns[0].CostUSD != nil {
 		t.Fatalf("relay session should have nil CostUSD, got %+v", snapRelay)
 	}
+
+	// 从 API Key / 中转历史切回 ChatGPT 订阅后，显式 CodexBillingSubscription 必须覆盖历史身份恢复 1.8x 倍率（含 AwaitHistory 异步到达场景）
+	resumedSub := New()
+	resumedSub.AwaitHistory()
+	observe(resumedSub, `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"b","model":"gpt-6.2-astra","billing":"subscription","total":{"input":200000}}}}`)
+	resumedSub.PrependHistory(history)
+	snapSubAfterAPI := resumedSub.Snapshot(nil)
+	// turn 0 (API fast 100K): $1.60；turn 1 (Subscription standard 100K delta * $8/1M * 1.8x): $1.44 -> 合计 $3.04
+	near(t, "resumed subscription after api history", snapSubAfterAPI.TotalCost, 3.04, 1e-12)
 }

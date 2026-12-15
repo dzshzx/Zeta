@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -149,6 +150,24 @@ func ReadSwitches(dataDir, tool string) (entries []SwitchEntry, badLines int, er
 		entries = append(entries, e)
 	}
 	return entries, badLines, nil
+}
+
+// LookupAt 在按时间升序排列的记录中查找 ts 时刻已生效的最新一条（即首条 > ts 记录的前驱）；
+// 所有记录均晚于 ts 或切片为空时返回零值与 false。
+func LookupAt[T any](rows []T, ts float64, tsOf func(T) float64) (T, bool) {
+	if len(rows) == 1 {
+		if tsOf(rows[0]) <= ts {
+			return rows[0], true
+		}
+		var zero T
+		return zero, false
+	}
+	i := sort.Search(len(rows), func(i int) bool { return tsOf(rows[i]) > ts })
+	if i > 0 {
+		return rows[i-1], true
+	}
+	var zero T
+	return zero, false
 }
 
 func resolveTS(ts float64, now time.Time) float64 {

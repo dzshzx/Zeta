@@ -180,7 +180,7 @@ func groupRows(groups map[string]*groupAcc, missing *groupAcc, total float64) []
 // cost_parts 按同一价格版本重新拆分，未定价的请求不进拆分。
 func segmentReport(db *DB, book *PriceBook, src Source, start, end float64) (*SegmentReport, error) {
 	rows, err := db.Query(
-		"SELECT ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, "+
+		"SELECT account_id, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, "+
 			"cache_write_1h_tokens, output_tokens, auto_approved, cost, agent, effort FROM events WHERE source=? AND ts>=? AND ts<?",
 		src.Name(), start, end)
 	if err != nil {
@@ -198,7 +198,8 @@ func segmentReport(db *DB, book *PriceBook, src Source, start, end float64) (*Se
 	noAgent, noEffort := newGroupAcc(), newGroupAcc()
 	for _, r := range rows {
 		ev := &Event{
-			Tool: src.Tool(), Ts: r.Float("ts"), File: r.Str("file"), Model: r.StrP("model"), Tier: r.Str("tier"),
+			Source: src.Name(), Tool: src.Tool(), AccountID: r.Str("account_id"),
+			Ts: r.Float("ts"), File: r.Str("file"), Model: r.StrP("model"), Tier: r.Str("tier"),
 			FreshInputTokens: r.Int("fresh_input_tokens"), CachedInputTokens: r.Int("cached_input_tokens"),
 			CacheWrite5mTokens: r.Int("cache_write_5m_tokens"), CacheWrite1hTokens: r.Int("cache_write_1h_tokens"),
 			OutputTokens: r.Int("output_tokens"), AutoApproved: r.Int("auto_approved") != 0,

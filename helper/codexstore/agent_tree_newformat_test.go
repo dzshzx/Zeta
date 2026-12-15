@@ -149,7 +149,7 @@ func TestTimelineAndUsageLinkNewFormatChildren(t *testing.T) {
 		}
 	}
 
-	_, children := summarizeRolloutUsage(codexDir, rootPath)
+	_, children := summarizeRolloutUsage(codexDir, rootPath, "", nil)
 	if strings.Join(children, ",") != strings.Join([]string{newChildA, newChildB, newChildC}, ",") {
 		t.Fatalf("用量汇总应计入 3 个子代理，得到 %v", children)
 	}

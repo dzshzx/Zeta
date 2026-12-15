@@ -54,12 +54,19 @@ var store = slotstore.New(slotstore.Spec{
 	DefaultRelayBaseURL: DefaultOpenAIBaseURL,
 	RelayKeyEnv:         "OPENAI_API_KEY",
 	RelayBaseURLEnv:     "OPENAI_BASE_URL",
-	FetchModels:         fetchOpenAIModels,
-	ActiveCredPath:      authFilePath,
-	ParseCred:           parseCodexCred,
-	MetaDefaults:        codexMetaDefaults,
-	OnAuthChanged:       restartManagedDaemon,
-	ScanProcs:           scanCodexProcs,
+	RelayAccountID: func(name, baseURL, keyFP string) string {
+		if sessionproto.IsOfficialOpenAIBaseURL(baseURL) {
+			return sessionproto.APIKeyAccountID(slotstore.AccountKey("relay:"+name+":"+keyFP, ""))
+		}
+		return ""
+	},
+	NonQuotaAccountID: sessionproto.APIKeyAccountID,
+	FetchModels:       fetchOpenAIModels,
+	ActiveCredPath:    authFilePath,
+	ParseCred:         parseCodexCred,
+	MetaDefaults:      codexMetaDefaults,
+	OnAuthChanged:     restartManagedDaemon,
+	ScanProcs:         scanCodexProcs,
 })
 
 func parseCodexCred(data []byte) slotstore.CredInfo {
@@ -158,9 +165,26 @@ func CurrentAccount(home string) (name, accountID string, isRelay bool) {
 	return store.CurrentAccount(home)
 }
 
-// CurrentAttribution 返回当前 Codex 会话归属的名称、身份键与是否为非订阅目标（中转或 API Key）。
+// CurrentAttribution 返回当前 Codex 默认槽位归属的名称、身份键与是否为非订阅目标（中转或 API Key）。
 func CurrentAttribution(home string) (name, accountID string, isTarget bool) {
 	return store.CurrentAttribution(home)
+}
+
+// CurrentSessionAttribution 返回当前 Codex 会话进程（结合 OPENAI_BASE_URL / OPENAI_API_KEY 环境覆盖）的归属名称、身份键与是否为非订阅目标。
+func CurrentSessionAttribution(home string) (name, accountID string, isTarget bool) {
+	envBase := strings.TrimSpace(os.Getenv("OPENAI_BASE_URL"))
+	if !sessionproto.IsOfficialOpenAIBaseURL(envBase) {
+		return cmp.Or(CurrentRelay(home), "env-relay"), "", true
+	}
+	envKey := strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
+	if envBase != "" && envKey != "" && CurrentRelay(home) != "" {
+		return "apikey", sessionproto.APIKeyAccountID(slotstore.AccountKey("env:openai:"+envKey, "")), true
+	}
+	name, accountID, isTarget = CurrentAttribution(home)
+	if name == "" && accountID == "" && !isTarget && envKey != "" {
+		return "apikey", sessionproto.APIKeyAccountID(slotstore.AccountKey("env:openai:"+envKey, "")), true
+	}
+	return name, accountID, isTarget
 }
 
 // IsNonQuotaSlot 判断已归档 Codex 槽位 name 是否为 API Key 凭据槽位。

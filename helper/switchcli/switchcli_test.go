@@ -388,3 +388,35 @@ func TestAccountSummaryPlanUnknown(t *testing.T) {
 		}
 	}
 }
+
+func TestSwitchCodexAPIKeySlotReportsAccountWhileLoggingTarget(t *testing.T) {
+	home := t.TempDir()
+	dataDir := filepath.Join(home, "usage-data")
+	t.Setenv("HOME", home)
+	t.Setenv("AGENT_USAGE_DATA_DIR", dataDir)
+
+	writeFile(t, filepath.Join(home, ".codex", "auth.json"), `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-sub","access_token":"tok"}}`, 0o600)
+	r := New(home)
+	if code, _, errOut := runCLI(t, r, "codex", "save"); code != 0 {
+		t.Fatalf("save codex-a: %s", errOut)
+	}
+	writeFile(t, filepath.Join(home, ".codex", "auth.json"), `{"auth_mode":"apikey","OPENAI_API_KEY":"sk-slot-dummy"}`, 0o600)
+	if code, _, errOut := runCLI(t, r, "codex", "save"); code != 0 {
+		t.Fatalf("save codex-b: %s", errOut)
+	}
+	if code, _, errOut := runCLI(t, r, "codex", "codex-a"); code != 0 {
+		t.Fatalf("switch codex-a: %s", errOut)
+	}
+	code, out, errOut := runCLI(t, r, "codex", "codex-b")
+	if code != 0 || !strings.Contains(out, "已切换到 codex 账号 codex-b") {
+		t.Fatalf("switch codex-b text = (code=%d, out=%q, err=%q)", code, out, errOut)
+	}
+	switches, bad, err := acctlog.ReadSwitches(dataDir, acctlog.ToolCodex)
+	if err != nil || bad != 0 || len(switches) == 0 {
+		t.Fatalf("ReadSwitches = %+v (bad=%d, err=%v)", switches, bad, err)
+	}
+	last := switches[len(switches)-1]
+	if last.Account != "codex-b" || !last.Target || !strings.HasPrefix(last.AccountID, "apikey:") {
+		t.Fatalf("switch log entry for API key slot = %+v", last)
+	}
+}

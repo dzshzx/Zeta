@@ -79,11 +79,7 @@ func sortAccountRows(rows []accountRow) {
 }
 
 func lookupAccountRow(rows []accountRow, ts float64) (accountRow, bool) {
-	i := sort.Search(len(rows), func(i int) bool { return rows[i].ts > ts })
-	if i > 0 {
-		return rows[i-1], true
-	}
-	return accountRow{}, false
+	return acctlog.LookupAt(rows, ts, func(r accountRow) float64 { return r.ts })
 }
 
 // resolve 返回在 ts 时刻该工具会话（先按 sessionID，再按备用 rootSessionID，最后按全局切换日志）归属的

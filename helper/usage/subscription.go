@@ -3,6 +3,8 @@ package usage
 import (
 	"strings"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // TokenCounts 是一次请求的正交 token 计数（5 类计费 token 与仅作辅助展示的思考 token）。
@@ -81,12 +83,34 @@ type CostParts struct {
 	Output     float64
 }
 
-// Codex 会话计费身份：订阅会员按订阅等值美元计，官方 API Key 按 OpenAI API 标价计，第三方中转仅统计 token 不估价。
+// Codex 会话计费身份：订阅会员按订阅等值美元计，官方 API Key 按 OpenAI API 标价计，第三方中转仅统计 token 不估价；空串保留给省略字段的增量通知沿用上下文。
 const (
-	CodexBillingSubscription = ""
+	CodexBillingSubscription = "subscription"
 	CodexBillingAPI          = "api"
 	CodexBillingRelay        = "relay"
 )
+
+// CodexTargetBilling 将非订阅目标的归属 AccountID 映射为官方 API 或第三方中转计费身份。
+func CodexTargetBilling(accountID string) string {
+	if sessionproto.IsAPIKeyAccountID(accountID) {
+		return CodexBillingAPI
+	}
+	return CodexBillingRelay
+}
+
+// PricingBucketMs 将毫秒时间戳归入不跨越任何阶梯价格切换时刻（如 codexAPIUltrafastFullAt）的日内分桶起点。
+func PricingBucketMs(tsMs int64) int64 {
+	if tsMs <= 0 {
+		return 0
+	}
+	const dayMs = int64(24 * time.Hour / time.Millisecond)
+	day := tsMs - tsMs%dayMs
+	cutoff := codexAPIUltrafastFullAt.UnixMilli()
+	if day < cutoff && tsMs >= cutoff {
+		return cutoff
+	}
+	return day
+}
 
 var (
 	agyCarbonIncreaseAt     = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
@@ -178,22 +202,33 @@ func codexSubscriptionRule(norm, normTier string) SubscriptionRule {
 		// 尚未成对实测：按官方「订阅可用量约为 gpt-6.2-astra 的 3 倍」从 1.8 折算，实测后替换，并清空该模型已记金额重算（见 docs/usage-pricing.md「待实测项」）。
 		rule.ModelFactor = 0.6
 	}
-	switch normTier {
-	case "fast":
-		rule.TierFactor = codexFastFactor(norm)
-	case "ultrafast":
-		rule.TierFactor = codexUltrafastFactor(norm)
-	case "batch", "flex":
-		rule.TierFactor = 0.5
-	}
+	rule.TierFactor = codexTierFactor(norm, normTier, time.Time{}, false)
 	return rule
 }
 
-// codexFastFactor 是 Fast（priority）在订阅内额度的倍率（见 docs/usage-pricing.md「速度档倍率」及历史支持 Fast 的模型）。
+func codexTierFactor(norm, normTier string, at time.Time, api bool) float64 {
+	switch normTier {
+	case "fast":
+		return codexFastFactor(norm, api)
+	case "ultrafast":
+		return codexUltrafastFactor(norm, at, api)
+	case "batch", "flex":
+		return 0.5
+	default:
+		return 1.0
+	}
+}
+
+// codexFastFactor 返回 Fast（priority）在订阅内额度（api=false）或官方 API 价表（api=true）的倍率。
 // 不支持 Fast 的模型（如 -pro、-cyber、-nano 等）Codex 按标准速度跑，会话记录里仍可能写着 priority，按 1 计。
-func codexFastFactor(norm string) float64 {
+func codexFastFactor(norm string, api bool) float64 {
 	switch norm {
-	case "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-5.5":
+	case "gpt-5.5":
+		return 2.5
+	case "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra":
+		if api {
+			return 2.0
+		}
 		return 2.5
 	case "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol",
 		"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
@@ -206,18 +241,29 @@ func codexFastFactor(norm string) float64 {
 		return 1.75
 	case "gpt-4o":
 		return 1.7
+	case "gpt-4o-mini":
+		if api {
+			return 5.0 / 3.0
+		}
+		return 1.0
 	default:
 		return 1.0
 	}
 }
 
-// codexUltrafastFactor 是 Ultrafast 在订阅内额度的倍率，与 API 价目和另购 credit 的倍率不同（见 docs/usage-pricing.md「速度档倍率」）。
-// 模型不支持时 Codex 按标准跑，会话记录里却照写用户设的 ultrafast，所以仅支持的 4 个模型乘倍率，其余统一按 1 计。
-func codexUltrafastFactor(norm string) float64 {
+// codexUltrafastFactor 返回 Ultrafast 在订阅内额度（api=false）或官方 API 价表（api=true）的倍率。
+// 模型不支持时 Codex 按标准跑，会话记录里却照写用户设的 ultrafast，仅支持的 4 个模型乘倍率，其余统一按 1 计。
+func codexUltrafastFactor(norm string, at time.Time, api bool) float64 {
 	switch norm {
 	case "gpt-6-astra", "gpt-6.1-sol":
+		if api {
+			return 6
+		}
 		return 8
 	case "gpt-6.2-astra", "gpt-6.2-sol":
+		if api && !at.IsZero() && at.Before(codexAPIUltrafastFullAt) {
+			return 3
+		}
 		return 6
 	default:
 		return 1
@@ -303,65 +349,19 @@ func EstimateSubscriptionCost(tool, model, tier string, tokens TokenCounts, at t
 
 // CodexAPIRuleForNormalized 按已归一化模型名返回 OpenAI 官方 API 标价规则（无订阅模型倍率，保留长上下文加价与写缓存费用，速度档按官方 API 价表）。
 func CodexAPIRuleForNormalized(norm, tier string, at time.Time) SubscriptionRule {
-	rule := SubscriptionRule{
+	return SubscriptionRule{
 		ModelFactor:        1.0,
-		TierFactor:         1.0,
+		TierFactor:         codexTierFactor(norm, NormalizeTier(tier), at, true),
 		CachedInputFactor:  1.0,
 		CacheWriteFactor:   1.0,
 		LongContextPremium: true,
-	}
-	switch NormalizeTier(tier) {
-	case "fast":
-		rule.TierFactor = codexAPIFastFactor(norm)
-	case "ultrafast":
-		rule.TierFactor = codexAPIUltrafastFactor(norm, at)
-	case "batch", "flex":
-		rule.TierFactor = 0.5
-	}
-	return rule
-}
-
-func codexAPIFastFactor(norm string) float64 {
-	switch norm {
-	case "gpt-5.5":
-		return 2.5
-	case "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol",
-		"gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna",
-		"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
-		"gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex",
-		"gpt-5.2-codex", "gpt-5.2", "gpt-5.1-codex", "gpt-5.1", "gpt-5-codex", "gpt-5":
-		return 2.0
-	case "gpt-5-mini":
-		return 1.8
-	case "gpt-4.1", "gpt-4.1-mini":
-		return 1.75
-	case "gpt-4o":
-		return 1.7
-	case "gpt-4o-mini":
-		return 5.0 / 3.0
-	default:
-		return 1.0
-	}
-}
-
-func codexAPIUltrafastFactor(norm string, at time.Time) float64 {
-	switch norm {
-	case "gpt-6-astra", "gpt-6.1-sol":
-		return 6
-	case "gpt-6.2-astra", "gpt-6.2-sol":
-		if !at.IsZero() && !at.Before(codexAPIUltrafastFullAt) {
-			return 6
-		}
-		return 3
-	default:
-		return 1
 	}
 }
 
 // EstimateCodexCost 按 Codex 会话计费身份（订阅会员、官方 API Key 或第三方中转）折算单次请求美元金额；
 // 第三方中转或未知模型返回 ok 为 false。
 func EstimateCodexCost(billing, model, tier string, tokens TokenCounts, at time.Time, autoApproved bool) (float64, bool) {
-	if billing == CodexBillingRelay || strings.Contains(model, "/") {
+	if billing == CodexBillingRelay || IsCodexRelayModel(model) {
 		return 0, false
 	}
 	norm := NormalizeModel("codex", model)

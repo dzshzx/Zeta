@@ -161,6 +161,8 @@ func TestMainSubcommandsUsageSwitchAndSessionStart(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("AGENT_USAGE_DATA_DIR", home+"/usage-data")
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	t.Setenv("OPENAI_API_KEY", "")
 
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"usage", "version"}, &stdout, &stderr); code != 0 || stdout.Len() == 0 || stderr.Len() != 0 {

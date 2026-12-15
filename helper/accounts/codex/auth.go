@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // AuthMode 表示 ~/.codex/auth.json 中的认证方式。
@@ -93,7 +95,7 @@ func parseCredentialsMeta(mode AuthMode, rawTokens, rawAPIKey json.RawMessage) (
 		if json.Unmarshal(rawAPIKey, &key) == nil {
 			if key = strings.TrimSpace(key); key != "" {
 				sum := sha256.Sum256([]byte(key))
-				return "apikey:" + hex.EncodeToString(sum[:]), ""
+				return sessionproto.APIKeyAccountID(hex.EncodeToString(sum[:])), ""
 			}
 		}
 	}

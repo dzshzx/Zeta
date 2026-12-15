@@ -2,13 +2,11 @@ package acctrpc
 
 import (
 	"cmp"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts/agy"
 	"github.com/dzshzx/Zeta/helper/accounts/codex"
-	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/claudeswitch"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -31,12 +29,19 @@ func NormalizeTool(name string) string {
 func CurrentAccount(home, tool string) (name, accountID string, isTarget bool) {
 	switch NormalizeTool(tool) {
 	case acctlog.ToolCodex:
-		return codex.CurrentAttribution(home)
+		return codex.CurrentAccount(home)
 	case acctlog.ToolAgy:
-		return agy.CurrentAttribution(home)
+		return agy.CurrentAccount(home)
 	default:
 		return claudeswitch.CurrentAccount(home)
 	}
+}
+
+func currentSwitchAttribution(home, tool string) (name, accountID string, isTarget bool) {
+	if NormalizeTool(tool) == acctlog.ToolCodex {
+		return codex.CurrentAttribution(home)
+	}
+	return CurrentAccount(home, tool)
 }
 
 // CurrentSessionAccount 返回当前会话进程（结合环境变量覆盖）所属的账号或中转名称、稳定账号 ID 与是否为非订阅目标。
@@ -44,18 +49,9 @@ func CurrentAccount(home, tool string) (name, accountID string, isTarget bool) {
 func CurrentSessionAccount(home, tool string) (name, accountID string, isTarget bool) {
 	switch NormalizeTool(tool) {
 	case acctlog.ToolCodex:
-		if !sessionproto.IsOfficialOpenAIBaseURL(os.Getenv("OPENAI_BASE_URL")) {
-			return cmp.Or(codex.CurrentRelay(home), "env-relay"), "", true
-		}
-		name, accountID, isTarget := codex.CurrentAttribution(home)
-		if name == "" && accountID == "" && !isTarget {
-			if key := strings.TrimSpace(os.Getenv("OPENAI_API_KEY")); key != "" {
-				return "apikey", "apikey:" + slotstore.AccountKey("env:openai", key), true
-			}
-		}
-		return name, accountID, isTarget
+		return codex.CurrentSessionAttribution(home)
 	case acctlog.ToolAgy:
-		return agy.CurrentAttribution(home)
+		return agy.CurrentAccount(home)
 	default:
 		return claudeswitch.CurrentSessionAccount(home)
 	}
@@ -68,7 +64,7 @@ func RecordSwitch(home, tool, targetName, before, action string, now time.Time) 
 		return nil
 	}
 	tool = NormalizeTool(tool)
-	name, accountID, isTarget := CurrentAccount(home, tool)
+	name, accountID, isTarget := currentSwitchAttribution(home, tool)
 	name = cmp.Or(name, strings.TrimSpace(targetName))
 	if name == "" {
 		return nil

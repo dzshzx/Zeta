@@ -54,7 +54,6 @@ func (b *bridge) onNoticeNotification(method string, raw json.RawMessage) {
 		if b.activeTurn != nil && !b.activeTurn.finished && p.ToModel != "" {
 			b.activeTurn.usage.Model = p.ToModel
 			b.activeTurn.usage.Tier = b.speed.wanted(p.ToModel)
-			b.activeTurn.usage.Billing = b.billingForModel(p.ToModel)
 		}
 		b.Emit(map[string]any{"type": "system", "subtype": "model_fallback", "original_model": p.FromModel, "fallback_model": p.ToModel, "trigger": p.Reason})
 	case "mcpServer/startupStatus/updated":
