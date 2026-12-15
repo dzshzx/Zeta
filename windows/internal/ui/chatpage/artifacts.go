@@ -19,12 +19,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 对话产物（Antigravity 对话写进会话目录的文件）：从顶栏的对话菜单打开，是盖在聊天窗格上的一页（同手机版的对话产物页）。
+// 对话产物（Antigravity 对话写进会话目录的文件）：从对话菜单或工作区的标签菜单打开。
 // 页面不分组、不列图标行，直接露出内容：图片是一格格按比例的大图，点开用聊天里看大图的那一页；Markdown 和文字各是一张带正文开头的卡片，
 // 点开是另一页；认不出的文件缩成末尾的一排小标签。
 
 // artifactDoc 是点开的一份文档产物：name 是文件名，content 是读到的正文，读不到时 failed 是原因，两样都还没有就是在读。
-// chunks 是纯文字按块切好的正文（Markdown 整篇交给 md 排）。
+// 纯文字和带定位的 Markdown 使用只读编辑器，普通 Markdown 按文档预览。
 type artifactDoc struct {
 	name     string
 	path     string
@@ -32,7 +32,8 @@ type artifactDoc struct {
 	backend  string
 	byFile   bool
 	content  *coreapi.ArtifactContent
-	chunks   []string
+	code     workspaceCode
+	scroll   *ui.ScrollState
 	failed   error
 	round    uint64
 	md       *chatview.Document
@@ -40,30 +41,35 @@ type artifactDoc struct {
 	saving   bool
 }
 
-func (p *chatPane) openArtifacts() {
-	p.pages.stack = append(p.pages.stack, subpage{artifacts: true})
-}
-
 func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
-	if p == nil || p.src == nil {
+	if p == nil || p.src == nil || p.src.Conv == nil {
 		return
 	}
-	if (art.Kind == coreapi.ArtifactHTML || art.Kind == coreapi.ArtifactPDF) &&
-		art.Path != "" && (a.hub != nil || art.Size > hub.MaxPreviewFileBytes) {
-		a.openWebPreview(p, art.Kind, art.Name, art.Path, art.Size)
+	web := (art.Kind == coreapi.ArtifactHTML || art.Kind == coreapi.ArtifactPDF) && art.Path != ""
+	if web && art.Size > hub.MaxPreviewFileBytes {
+		a.openDownloadConfirm(p, art.Name, art.Path, art.Size, true)
 		return
 	}
-	if p.src.Conv == nil {
+	var tab *workspaceTab
+	if a.shell == nil || !a.shell.TasksShown() {
+		var fresh bool
+		tab, fresh = a.showWorkspaceFile(p, art.Path, art.Name, false, 0)
+		if !fresh {
+			return
+		}
+	}
+	if web {
+		a.openWebPreview(p, tab, art.Kind, art.Name, art.Path, art.Size)
 		return
 	}
-	d := &artifactDoc{
-		name:    art.Name,
-		path:    art.Path,
-		kind:    art.Kind,
-		backend: p.src.Backend,
-		md:      a.newDocRenderer(p),
+	var d *artifactDoc
+	if tab != nil {
+		d = tab.stack[0].doc
+	} else {
+		d = &artifactDoc{name: art.Name, path: art.Path, backend: p.src.Backend, md: a.newDocRenderer(p)}
+		p.pages.stack = append(p.pages.stack, subpage{doc: d})
 	}
-	p.pages.stack = append(p.pages.stack, subpage{doc: d})
+	d.kind, d.byFile = art.Kind, false
 	a.loadArtifactDoc(p, d)
 }
 
@@ -75,7 +81,7 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 	round := d.round
 	d.failed = nil
 	d.content = nil
-	d.chunks = nil
+	d.code.state = nil
 
 	if d.byFile {
 		if a.hub == nil {
@@ -91,7 +97,7 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 		kind := d.kind
 		a.run(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			got, err := files.ReadText(ctx, remotePath, 0)
+			got, err := files.ReadText(ctx, remotePath, 512<<10)
 			cancel()
 			a.post(func() {
 				if d.round != round || !paneHasArtifactDoc(p, d) {
@@ -102,9 +108,7 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 					return
 				}
 				if got.Binary {
-					if popArtifactDoc(p, d) {
-						a.openDownloadConfirm(p, d.name, remotePath, got.Size, false)
-					}
+					a.binaryDocument(p, d, got.Size)
 					return
 				}
 				docKind := kind
@@ -119,9 +123,6 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 					Content:   got.Text,
 				}
 				d.content = &c
-				if docKind != coreapi.ArtifactMarkdown {
-					d.chunks = textChunks(c.Content)
-				}
 			})
 		})
 		return
@@ -148,8 +149,8 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 			if d.path == "" {
 				d.path = got.Path
 			}
-			if got.Kind != coreapi.ArtifactMarkdown {
-				d.chunks = textChunks(got.Content)
+			if tab := p.fileTab(d, nil); tab != nil && tab.path == "" {
+				tab.path = d.path
 			}
 		})
 	})
@@ -159,7 +160,7 @@ func paneHasArtifactDoc(p *chatPane, d *artifactDoc) bool {
 	if p == nil || d == nil {
 		return false
 	}
-	return slices.ContainsFunc(p.pages.stack, func(s subpage) bool { return s.doc == d })
+	return p.fileTab(d, nil) != nil || slices.ContainsFunc(p.pages.stack, func(s subpage) bool { return s.doc == d })
 }
 
 func popArtifactDoc(p *chatPane, d *artifactDoc) bool {
@@ -173,24 +174,6 @@ func popArtifactDoc(p *chatPane, d *artifactDoc) bool {
 		}
 	}
 	return false
-}
-
-const artifactChunkLines = 200
-
-func textChunks(text string) []string {
-	var chunks []string
-	start, lines := 0, 0
-	for i := 0; i < len(text); i++ {
-		if text[i] != '\n' {
-			continue
-		}
-		lines++
-		if lines == artifactChunkLines {
-			chunks = append(chunks, text[start:i])
-			start, lines = i+1, 0
-		}
-	}
-	return append(chunks, text[start:])
 }
 
 // artifactGroups 按核心给的分组（ArtifactInfo.Group）把产物分成图片、文档、其余三块，组内保持核心给的顺序；
@@ -230,6 +213,10 @@ const artifactPreviewHeight = 164
 func (a *Page) artifactsPage(p *chatPane) {
 	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
 	widget.Header(locales.ChatArtifactsTitle(), func() { a.back(p) })
+	a.artifactsBody(p)
+}
+
+func (a *Page) artifactsBody(p *chatPane) {
 	widget.Body("artifacts", func() {
 		ui.DynamicOn(viewstate.Bind(func() uint64 { return p.revs.Artifacts }), func(uint64) {
 			images, docs, others := artifactGroups(p.state.Artifacts)
@@ -257,7 +244,8 @@ func artifactImages(p *chatPane, images []coreapi.ArtifactInfo) {
 	for i, art := range images {
 		list[i] = items.Image{Kind: items.Session, File: art.Image.File, Ref: art.Image.Ref}
 	}
-	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 16, 16, 16), style.Gap(12), style.Wrap(true)).Children(func() {
+	row := ui.Row().Style(style.Width(style.Fill), style.Padding(0, 16, 16, 16), style.Gap(12), style.Wrap(true))
+	row.Children(func() {
 		for i, art := range images {
 			aspect := p.list.Aspect(chatview.TileThumbnail(list[i]))
 			ui.DynamicOn(func() float32 {
@@ -265,7 +253,7 @@ func artifactImages(p *chatPane, images []coreapi.ArtifactInfo) {
 				if ratio == 0 {
 					ratio = artifactImagePending
 				}
-				return artifactImageHeight * min(max(ratio, artifactImageMinRatio), artifactImageMaxRatio)
+				return min(max(row.Size().Get().Width-32, 120), artifactImageHeight*min(max(ratio, artifactImageMinRatio), artifactImageMaxRatio))
 			}, func(w float32) {
 				p.list.Tile(list, i, w, artifactImageHeight, art.Path, func() {
 					widget.Surface{
@@ -288,23 +276,32 @@ func (a *Page) artifactDocs(p *chatPane, docs []coreapi.ArtifactInfo) {
 		p.artifactPreview.SetWrapLines = a.setWrapLines
 	}
 	p.artifactPreview.OnOpenFile = func(path string) { a.openFileLink(p, path) }
-	ui.Column().Style(style.Width(style.Fill), style.Padding(0, 16, 16, 16), style.Gap(12)).Children(func() {
-		for i := 0; i < len(docs); i += 2 {
-			ui.Row().Key(docs[i].Name).Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-				a.artifactDocCard(p, docs[i])
-				if i+1 < len(docs) {
-					a.artifactDocCard(p, docs[i+1])
-				} else {
-					ui.Box().Style(style.Grow(1), style.Basis(0))
+	col := ui.Column().Style(style.Width(style.Fill), style.Padding(0, 16, 16, 16), style.Gap(12))
+	col.Children(func() {
+		ui.DynamicOn(func() bool { return col.Size().Get().Width < 610 }, func(narrow bool) {
+			if narrow {
+				for _, art := range docs {
+					a.artifactDocCard(p, art).Style(style.Width(style.Fill), style.Grow(0), style.Basis(style.Auto))
 				}
-			})
-		}
+				return
+			}
+			for i := 0; i < len(docs); i += 2 {
+				ui.Row().Key(docs[i].Name).Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+					a.artifactDocCard(p, docs[i])
+					if i+1 < len(docs) {
+						a.artifactDocCard(p, docs[i+1])
+					} else {
+						ui.Box().Style(style.Grow(1), style.Basis(0))
+					}
+				})
+			}
+		})
 	})
 }
 
 // artifactDocCard 是一份文档产物的卡片：上面是正文开头的样子（Markdown 照回答的样子排，别的文字用等宽字），下面一行小字是文件名、
 // 大小和改动时间。整张卡片是一个按钮，盖在最上面：预览里的链接、代码块都点不到，点哪里都是打开这份文档。
-func (a *Page) artifactDocCard(p *chatPane, art coreapi.ArtifactInfo) {
+func (a *Page) artifactDocCard(p *chatPane, art coreapi.ArtifactInfo) ui.Element {
 	k := widget.Of()
 	card := widget.CardSurface(k).Paint(ui.Column().Key(art.Name)).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Overflow(style.Clip))
 	card.Children(func() {
@@ -360,6 +357,7 @@ func (a *Page) artifactDocCard(p *chatPane, art coreapi.ArtifactInfo) {
 		paintRowState(k, open)
 		open.OnClick(viewstate.Action(func() { a.openArtifact(p, art) }))
 	})
+	return card
 }
 
 // artifactOthers 是不能在这里直接浏览的文件（不是图片也不是文档）：一行说明，下面一排写文件名和大小的小标签；
@@ -379,7 +377,7 @@ func (a *Page) artifactOthers(p *chatPane, others []coreapi.ArtifactInfo) {
 			} else {
 				chip = surface.Paint(ui.Row().Key(art.Name))
 			}
-			chip.Style(style.Gap(8), style.Align(style.Center), style.Padding(5, 10)).Children(func() {
+			chip.Style(style.MaxWidth(style.Percent(100)), style.Gap(8), style.Align(style.Center), style.Padding(5, 10)).Children(func() {
 				ui.Text(art.Name).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.MaxLines(1)).TruncateMiddle()
 				ui.Text(attach.FormatBytes(art.Size)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true))
 				if art.Path != "" {
@@ -391,7 +389,7 @@ func (a *Page) artifactOthers(p *chatPane, others []coreapi.ArtifactInfo) {
 }
 
 func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
-	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
+	tab := p.fileTab(d, nil)
 	wrapped := a.wrapLines()
 	var right func()
 	if d.path != "" || d.content != nil {
@@ -415,16 +413,30 @@ func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
 			}
 		}
 	}
-	widget.HeaderWith(d.name, func() { a.back(p) }, right)
+	if tab != nil {
+		a.fileToolbar(p, tab, "", right)
+	} else {
+		ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
+		widget.HeaderWith(d.name, func() { a.back(p) }, right)
+	}
 	switch {
 	case d.failed != nil:
 		ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-			widget.PageMessage(locales.ChatArtifactLoadFailed(clientlocales.ErrorText(d.failed)), "", locales.CommonRetry(), func() {
+			failure := locales.ChatArtifactLoadFailed(clientlocales.ErrorText(d.failed))
+			if d.byFile {
+				failure = formatFileOpenError(d.path, d.failed)
+			}
+			widget.PageMessage(failure, "", locales.CommonRetry(), func() {
+				if tab != nil && d.byFile && d.kind == "" {
+					d.failed = nil
+					a.probeFile(p, tab, d.path)
+					return
+				}
 				a.loadArtifactDoc(p, d)
 			})
 		})
 	case d.content != nil:
-		artifactDocBody(d, wrapped)
+		a.fileContent(p, tab, func() { artifactDocBody(d, wrapped) })
 	default:
 		ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 			widget.LoadingCenter("")
@@ -438,12 +450,15 @@ func artifactDocBody(d *artifactDoc, wrapLines bool) {
 	if d.content.Truncated {
 		footer = locales.ChatArtifactTruncated(attach.FormatBytes(d.content.Size))
 	}
-	if !isMarkdown {
-		renderMonospaceChunks("artifact-doc", d.chunks, wrapLines, footer)
+	if !isMarkdown || d.code.line > 0 {
+		d.code.view(d.name, d.content.Content, wrapLines, footer)
 		return
 	}
 	k := widget.Of()
-	ui.ScrollView().Key("artifact-doc").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+	if d.scroll == nil {
+		d.scroll = ui.NewScrollState()
+	}
+	ui.ScrollView().TrackScroll(d.scroll).Key("artifact-doc").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.Padding(8, 32, 32, 32)).Children(func() {
 			d.md.View(d.content.Content).Style(style.Width(style.Fill))
 			if footer != "" {

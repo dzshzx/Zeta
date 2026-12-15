@@ -136,6 +136,7 @@ func (c *Conversation) fillSubagentFromAgentTree(toolUseID string, s *Subagent, 
 		meta.AgentID = cmp.Or(meta.AgentID, r.ID)
 		meta.Description = cmp.Or(meta.Description, r.Role, r.Label)
 		meta.AgentType = cmp.Or(meta.AgentType, r.TypeName)
+		meta.Model = cmp.Or(meta.Model, r.Model)
 		break
 	}
 }

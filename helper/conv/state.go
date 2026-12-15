@@ -146,6 +146,7 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 		"preview":         raw(c.preview),
 		"cwd":             raw(c.cwd),
 		"process":         raw(c.proc != nil),
+		"agent_control":   raw(c.agentControlMode()),
 		"busy":            raw(c.busy),
 		"turn_started_at": raw(turnStartedAt(c.busy, c.turnStartedAt)),
 		"status":          raw(statusText(c.status)),

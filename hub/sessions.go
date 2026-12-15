@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"maps"
 	"slices"
 	"strings"
@@ -311,6 +312,9 @@ func (h *Hub) Delete(list []hostlink.Session, gone func(deleted []hostlink.Sessi
 			if err != nil {
 				failed(err)
 			}
+		}
+		if saveErr := h.settings.DeleteWorkspaces(deleted); saveErr != nil {
+			log.Printf("zeta: 清理已删会话的右栏布局：%v", saveErr)
 		}
 		var wait func()
 		if gone != nil && len(deleted) > 0 {

@@ -17,18 +17,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestTextChunksPreserveLineBreaks(t *testing.T) {
-	for _, n := range []int{0, 1, artifactChunkLines - 1, artifactChunkLines, 2 * artifactChunkLines} {
-		for _, last := range []string{"", "尾行"} {
-			text := strings.Repeat("正文\r\n", n) + last
-			got := textChunks(text)
-			if len(got) != n/artifactChunkLines+1 || strings.Join(got, "\n") != text {
-				t.Fatalf("分块后换行或末行丢失：换行 %d 次，末行 %q，得到 %d 块", n, last, len(got))
-			}
-		}
-	}
-}
-
 const artifactsStateJSON = `"process":true,"artifacts":[
 	{"name":"mockup_android.png","path":"/brain/s1/mockup_android.png","kind":"image","group":"image","size":368771,"updatedAt":"2026-11-29T05:10:45Z",
 		"image":{"kind":"session","file":"/brain/s1/transcript.jsonl","ref":"agy-artifact:mockup_android.png"}},
@@ -116,6 +104,9 @@ func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 
 	// 右键「其他文件」标签保留复制路径；左键点击改为弹出确认下载到本地弹窗。
 	f.tt.SetClipboard("")
+	// 窄工作区把文档改为单列，滚到底部后仍可对文件标签操作。
+	f.tt.Scroll(ui.Point{X: 1100, Y: 500}, 0, 1400)
+	f.tt.Frame()
 	f.menu(t, "trace.perfetto", "复制路径")
 	if got := f.tt.Clipboard(); got != "/brain/s1/trace.perfetto" {
 		t.Fatalf("不可预览产物右键复制路径 = %q", got)
@@ -130,11 +121,13 @@ func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 
 	f.click(t, "build.log")
 	waitFor(t, f, func() bool {
-		return slices.ContainsFunc(f.tt.Texts(), func(s string) bool { return strings.Contains(s, "compile step 2") })
+		doc := f.app.pane.ws.current().top().doc
+		return doc != nil && doc.code.state != nil && strings.Contains(doc.code.state.Buffer.String(), "compile step 2")
 	})
 	f.see(t, "内容较长，只显示了前 512 KiB（共 48.3 KB）")
 	f.click(t, "返回")
-	f.click(t, "返回")
+	f.tt.Key(ui.Cmd, ui.KeyW)
+	f.tt.Frame()
 	if _, ok := f.tt.AccessNamed("产物（6）"); ok {
 		t.Error("输入栏不该再有产物按钮")
 	}
@@ -309,6 +302,7 @@ func TestArtifactsPageHTMLPDFAndSVG(t *testing.T) {
 	f.click(t, "返回")
 
 	// 点 SVG 产物缩略图进入看大图（Viewer）。
+	f.tt.Frame()
 	f.click(t, "diagram.svg")
 	waitFor(t, f, func() bool { return f.app.viewer != nil })
 	f.tt.Key(0, ui.KeyEscape)

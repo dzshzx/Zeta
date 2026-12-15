@@ -66,7 +66,6 @@ type webPreview struct {
 
 	raw      []byte
 	source   string
-	chunks   []string
 	mode     int  // 0: 渲染预览，1: 源码（仅 HTML）
 	allowExt bool // 允许加载外部资源（仅 HTML 预览模式）
 	copiedAt time.Time
@@ -77,6 +76,7 @@ type webPreview struct {
 
 	round uint64
 	busy  bool
+	code  workspaceCode
 }
 
 type downloadConfirm struct {
@@ -180,137 +180,115 @@ func (a *Page) newSVGWebView(data []byte) (chatview.ViewerWebView, error) {
 	return sess, nil
 }
 
-// openFileLink 响应聊天正文、文档页与计划弹窗里的 file:// 链接点击。
+// 聊天正文、文档和计划中的文件链接共享同一入口。任务中心没有主聊天，仍在自己的页栈里打开。
 func (a *Page) openFileLink(p *chatPane, filePath string) {
-	if p == nil || p.src == nil || a.hub == nil {
+	a.openFileAt(p, filePath, 0)
+}
+
+func (a *Page) openFileAt(p *chatPane, filePath string, line int) {
+	if p == nil || p.src == nil || a.hub == nil || strings.TrimSpace(filePath) == "" || p.src.Backend == "" {
 		return
 	}
-	if strings.TrimSpace(filePath) == "" {
+	if a.hub.Off(p.src.Backend) {
+		a.toast = clientlocales.HubOffline(a.hub.Name(p.src.Backend))
 		return
 	}
-	backend := p.src.Backend
-	if backend == "" {
-		return
+	if a.shell != nil && a.shell.TasksShown() {
+		a.probeFile(p, nil, filePath)
+	} else {
+		a.workspaceFile(p, filePath, line, false)
 	}
-	if a.hub.Off(backend) {
-		a.toast = clientlocales.HubOffline(a.hub.Name(backend))
-		return
-	}
-	files := a.hub.FileClient(backend)
+}
+
+// 先占好标签位置。迟到的探测结果只能更新原来的标签，不能让正在看的标签失去焦点。
+func (a *Page) probeFile(p *chatPane, tab *workspaceTab, filePath string) {
+	files := a.hub.FileClient(p.src.Backend)
 	a.async(func() func() {
 		ctx, cancel := context.WithTimeout(context.Background(), filePreviewReadTimeout)
+		defer cancel()
 		st, err := files.Stat(ctx, filePath)
-		cancel()
-		if err != nil {
-			msg := formatFileOpenError(filePath, err)
-			return func() {
-				if p != a.pane {
-					return
-				}
-				a.toast = msg
+		if st.Path == "" {
+			st.Path = filePath
+		}
+		if st.Name == "" {
+			st.Name = remoteBaseName(st.Path)
+		}
+		image := st.Kind == coreapi.ArtifactImage || st.Kind == coreapi.ArtifactSVG
+		web := st.Kind == coreapi.ArtifactHTML || st.Kind == coreapi.ArtifactPDF
+		tooLarge := (image || web) && st.Size > hub.MaxPreviewFileBytes
+		var im items.Image
+		if err == nil && image && !tooLarge && !st.Dir {
+			var data []byte
+			data, err = files.ReadBytes(ctx, st.Path, hub.MaxPreviewFileBytes)
+			if errors.Is(err, hostlink.ErrTooLarge) {
+				tooLarge, err = true, nil
+			}
+			if err == nil && !tooLarge {
+				im = items.Image{Kind: items.Inline, Key: previewContentKey(st.Path, data), Path: st.Path, Data: base64.StdEncoding.EncodeToString(data)}
 			}
 		}
-		targetPath := st.Path
-		if targetPath == "" {
-			targetPath = filePath
-		}
-		targetName := st.Name
-		if targetName == "" {
-			targetName = remoteBaseName(targetPath)
-		}
-		if st.Dir {
-			return func() {
-				if p != a.pane {
+		return func() {
+			if p != a.pane || (tab != nil && p.ws.byID(tab.id) != tab) || (tab == nil && !a.shell.TasksShown()) {
+				return
+			}
+			// 即时操作（看图、下载确认等）只对仍然选中的请求生效。
+			finish := func() bool {
+				if tab == nil {
+					return true
+				}
+				active := p.ws.current() == tab && p.ws.visible()
+				tab.preview = true
+				a.workspaceClose(p, tab.id)
+				return active
+			}
+			switch {
+			case err != nil:
+				if tab != nil {
+					tab.stack[0].doc.failed = err
+				} else {
+					a.toast = formatFileOpenError(filePath, err)
+				}
+			case st.Dir:
+				if !finish() {
 					return
 				}
-				a.pendingCopy = targetPath
-				a.toast = locales.PreviewDirectoryUnsupported()
-			}
-		}
-
-		switch st.Kind {
-		case coreapi.ArtifactImage, coreapi.ArtifactSVG:
-			if st.Size > hub.MaxPreviewFileBytes {
-				return func() {
-					if p != a.pane {
-						return
-					}
-					a.openDownloadConfirm(p, targetName, targetPath, st.Size, true)
-				}
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), filePreviewReadTimeout)
-			data, err := files.ReadBytes(ctx, targetPath, hub.MaxPreviewFileBytes)
-			cancel()
-			if err != nil {
-				if errors.Is(err, hostlink.ErrTooLarge) {
-					return func() {
-						if p != a.pane {
-							return
-						}
-						a.openDownloadConfirm(p, targetName, targetPath, st.Size, true)
-					}
-				}
-				msg := formatFileOpenError(targetPath, err)
-				return func() {
-					if p != a.pane {
-						return
-					}
-					a.toast = msg
-				}
-			}
-			encoded := base64.StdEncoding.EncodeToString(data)
-			key := previewContentKey(targetPath, data)
-			return func() {
-				if p != a.pane {
+				if tab == nil {
+					a.pendingCopy = st.Path
+					a.toast = locales.PreviewDirectoryUnsupported()
 					return
 				}
-				a.openImages(p.list, []items.Image{{Kind: items.Inline, Key: key, Path: targetPath, Data: encoded}}, 0)
-			}
-
-		case coreapi.ArtifactMarkdown, coreapi.ArtifactText:
-			kind := st.Kind
-			return func() {
-				if p != a.pane {
-					return
+				a.openWorkspace(p, wsFiles)
+				if tree := p.ws.current(); tree != nil && tree.kind == wsFiles {
+					a.newWorkspaceFiles(p, tree, st.Path)
 				}
-				a.openTextFile(p, targetName, targetPath, kind)
-			}
-
-		case coreapi.ArtifactHTML, coreapi.ArtifactPDF:
-			return func() {
-				if p == a.pane {
-					a.openWebPreview(p, st.Kind, targetName, targetPath, st.Size)
+			case tooLarge:
+				if finish() {
+					a.openDownloadConfirm(p, st.Name, st.Path, st.Size, true)
 				}
-			}
-
-		default:
-			return func() {
-				if p != a.pane {
-					return
+			case image:
+				if finish() {
+					a.openImages(p.list, []items.Image{im}, 0)
 				}
-				a.openDownloadConfirm(p, targetName, targetPath, st.Size, false)
+			case web:
+				a.openWebPreview(p, tab, st.Kind, st.Name, st.Path, st.Size)
+			case st.Kind == coreapi.ArtifactMarkdown || st.Kind == coreapi.ArtifactText:
+				var d *artifactDoc
+				if tab == nil {
+					d = &artifactDoc{byFile: true, backend: p.src.Backend, md: a.newDocRenderer(p)}
+					p.pages.stack = append(p.pages.stack, subpage{doc: d})
+				} else {
+					d = tab.stack[0].doc
+					tab.title, tab.path = st.Name, st.Path
+				}
+				d.name, d.path, d.kind = st.Name, st.Path, st.Kind
+				a.loadArtifactDoc(p, d)
+			default:
+				if finish() {
+					a.openDownloadConfirm(p, st.Name, st.Path, st.Size, false)
+				}
 			}
 		}
 	})
-}
-
-func (a *Page) openTextFile(p *chatPane, name, remotePath, kind string) {
-	if p == nil || p.src == nil {
-		return
-	}
-	if name == "" {
-		name = remoteBaseName(remotePath)
-	}
-	d := &artifactDoc{
-		name:    name,
-		path:    remotePath,
-		kind:    kind,
-		backend: p.src.Backend,
-		byFile:  true,
-		md:      a.newDocRenderer(p),
-	}
-	p.pages.stack = append(p.pages.stack, subpage{doc: d})
-	a.loadArtifactDoc(p, d)
 }
 
 func (a *Page) newDocRenderer(p *chatPane) *chatview.Document {
@@ -318,10 +296,11 @@ func (a *Page) newDocRenderer(p *chatPane) *chatview.Document {
 	md.WrapLines = a.wrapLines
 	md.SetWrapLines = a.setWrapLines
 	md.OnOpenFile = func(path string) { a.openFileLink(p, path) }
+	md.OnOpenFileAt = func(path string, line int) { a.openFileAt(p, path, line) }
 	return md
 }
 
-func (a *Page) openWebPreview(p *chatPane, fileKind string, name, remotePath string, size int64) {
+func (a *Page) openWebPreview(p *chatPane, tab *workspaceTab, fileKind string, name, remotePath string, size int64) {
 	if p == nil || p.src == nil {
 		return
 	}
@@ -344,7 +323,18 @@ func (a *Page) openWebPreview(p *chatPane, fileKind string, name, remotePath str
 		backend: p.src.Backend,
 		loading: true,
 	}
-	p.pages.stack = append(p.pages.stack, subpage{web: wp})
+	if tab != nil {
+		if len(tab.stack) > 0 && tab.stack[0].doc != nil {
+			wp.code.line = tab.stack[0].doc.code.line
+			if wp.code.line > 0 && kind == previewKindHTML {
+				wp.mode = 1
+			}
+		}
+		tab.kind, tab.title, tab.path = wsWeb, name, remotePath
+		tab.stack = []subpage{{web: wp}}
+	} else {
+		p.pages.stack = append(p.pages.stack, subpage{web: wp})
+	}
 	a.loadWebPreview(p, wp)
 }
 
@@ -375,10 +365,8 @@ func (a *Page) loadWebPreview(p *chatPane, wp *webPreview) {
 		data, err := files.ReadBytes(ctx, remotePath, hub.MaxPreviewFileBytes)
 		cancel()
 		var source string
-		var chunks []string
 		if err == nil && kind == previewKindHTML {
 			source = string(data)
-			chunks = textChunks(source)
 		}
 		return func() {
 			if wp.round != round || !paneHasWebPreview(p, wp) {
@@ -393,7 +381,7 @@ func (a *Page) loadWebPreview(p *chatPane, wp *webPreview) {
 			if wp.size <= 0 {
 				wp.size = int64(len(data))
 			}
-			wp.source, wp.chunks = source, chunks
+			wp.source = source
 			doc := previewDocument{kind: kind, remotePath: remotePath, fileName: name, data: data}
 			if kind == previewKindHTML {
 				doc.fetch = files.HTMLAssets(remotePath).ReadBytes
@@ -414,7 +402,7 @@ func paneHasWebPreview(p *chatPane, wp *webPreview) bool {
 	if p == nil || wp == nil {
 		return false
 	}
-	return slices.ContainsFunc(p.pages.stack, func(s subpage) bool { return s.web == wp })
+	return p.fileTab(nil, wp) != nil || slices.ContainsFunc(p.pages.stack, func(s subpage) bool { return s.web == wp })
 }
 
 func (wp *webPreview) close() {
@@ -428,11 +416,11 @@ func (wp *webPreview) close() {
 	}
 	wp.raw = nil
 	wp.source = ""
-	wp.chunks = nil
+	wp.code.state = nil
 }
 
 func (a *Page) webPreviewPage(p *chatPane, wp *webPreview) {
-	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
+	tab := p.fileTab(nil, wp)
 	wrapped := a.wrapLines()
 
 	subtitle := ""
@@ -487,28 +475,35 @@ func (a *Page) webPreviewPage(p *chatPane, wp *webPreview) {
 		}
 	}
 
-	widget.HeaderSubtitle(wp.name, subtitle, func() { a.back(p) }, right)
-
-	switch {
-	case wp.failed != nil:
-		ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-			widget.PageMessage(locales.PreviewLoadFailed(formatErrText(wp.path, wp.failed)), "", locales.CommonRetry(), func() {
-				a.loadWebPreview(p, wp)
-			})
-		})
-	case wp.loading:
-		ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-			widget.LoadingCenter("")
-		})
-	case wp.kind == previewKindHTML && wp.mode == 1:
-		renderMonospaceChunks("html-source", wp.chunks, wrapped, "")
-	case wp.webErr != nil || wp.sess == nil:
-		a.webPreviewFallback(wp)
-	default:
-		ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-			ui.WebView(wp.sess.Native()).Style(style.Width(style.Fill), style.Height(style.Fill))
-		})
+	if tab != nil {
+		a.fileToolbar(p, tab, subtitle, right)
+	} else {
+		ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
+		widget.HeaderSubtitle(wp.name, subtitle, func() { a.back(p) }, right)
 	}
+
+	a.fileContent(p, tab, func() {
+		switch {
+		case wp.failed != nil:
+			ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+				widget.PageMessage(locales.PreviewLoadFailed(formatErrText(wp.path, wp.failed)), "", locales.CommonRetry(), func() {
+					a.loadWebPreview(p, wp)
+				})
+			})
+		case wp.loading:
+			ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+				widget.LoadingCenter("")
+			})
+		case wp.kind == previewKindHTML && wp.mode == 1:
+			wp.code.view(wp.name, wp.source, wrapped, "")
+		case wp.webErr != nil || wp.sess == nil:
+			a.webPreviewFallback(wp)
+		default:
+			ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+				ui.WebView(wp.sess.Native()).Style(style.Width(style.Fill), style.Height(style.Fill))
+			})
+		}
+	})
 }
 
 func (a *Page) webPreviewFallback(wp *webPreview) {
@@ -523,42 +518,11 @@ func (a *Page) webPreviewFallback(wp *webPreview) {
 			ui.Text(title).Style(style.FontSize(widget.SizeHeadlineXS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.TextAlign(style.Center))
 			ui.Text(detail).Style(style.FontSize(widget.SizeBodyS), style.LineHeight(1.45), style.TextColor(k.Secondary), style.TextAlign(style.Center))
 		})
-		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Wrap(true), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 			widget.DialogButton(locales.PreviewSaveToLocal(), widget.Plain).Disabled(wp.busy).
 				OnClick(viewstate.Action(func() { a.saveBytesToLocal(wp.name, wp.raw, &wp.busy) }))
 			widget.PrimaryButton(locales.PreviewOpenDefault()).Disabled(wp.busy).
 				OnClick(viewstate.Action(func() { a.openWebPreviewDefault(wp) }))
-		})
-	})
-}
-
-func renderMonospaceChunks(keyPrefix string, chunks []string, wrapLines bool, footer string) {
-	k := widget.Of()
-	renderBody := func() {
-		for i, chunk := range chunks {
-			el := ui.Text(chunk).Key(i).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyS), style.LineHeight(1.5), style.TextColor(k.Text))
-			if !wrapLines {
-				el.Style(style.NoWrap(true))
-			}
-		}
-		if footer != "" {
-			ui.Text(footer).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(12, 0, 0, 0)).Unselectable()
-		}
-	}
-	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.Padding(8, 16, 16, 16)).Children(func() {
-		var box ui.Element
-		if wrapLines {
-			box = ui.ScrollView().Key(keyPrefix).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Selectable()
-		} else {
-			box = ui.ScrollView().Style(style.Overflow(style.ScrollBoth), style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Key(keyPrefix + "-nowrap").Selectable()
-		}
-		widget.CardSurface(k).Paint(box)
-		box.Children(func() {
-			col := ui.Column().Style(style.Padding(16, 20))
-			if wrapLines {
-				col.Style(style.Width(style.Fill))
-			}
-			col.Children(renderBody)
 		})
 	})
 }

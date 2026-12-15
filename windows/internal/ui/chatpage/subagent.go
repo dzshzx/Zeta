@@ -3,6 +3,7 @@ package chatpage
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -31,9 +32,11 @@ type subagentView struct {
 	failed string
 	// promptOpen：交给它的指令展开了。
 	promptOpen bool
+	draft      string
+	sending    bool
 }
 
-func (a *Page) openSubagent(p *chatPane, toolUseID string) {
+func (a *Page) newSubagentView(p *chatPane, toolUseID string) *subagentView {
 	v := &subagentView{toolUseID: toolUseID, conv: p.src.Conv, list: chatview.New()}
 	v.list.Now = a.now
 	v.list.LoadImage, v.list.LoadInlineImage = p.list.LoadImage, p.list.LoadInlineImage
@@ -47,9 +50,19 @@ func (a *Page) openSubagent(p *chatPane, toolUseID string) {
 	v.list.OpenConversation = p.list.OpenConversation
 	v.list.OpenImages = func(list []items.Image, index int) { a.openImages(v.list, list, index) }
 	v.list.OnOpenFile = p.list.OnOpenFile
+	v.list.OnOpenFileAt = p.list.OnOpenFileAt
 	v.list.NewSVGWebView = p.list.NewSVGWebView
 	v.list.Files = a.images
 	a.wireStores(v.list, p.src.Backend, p.convID, toolUseID, paneSessionFn(p))
+	return v
+}
+
+func (a *Page) openSubagent(p *chatPane, toolUseID string) {
+	if !a.shell.TasksShown() && len(p.pages.stack) == 0 {
+		a.workspaceAgent(p, toolUseID, true)
+		return
+	}
+	v := a.newSubagentView(p, toolUseID)
 	p.pages.stack = append(p.pages.stack, subpage{agent: v})
 	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Watch(ctx, chat.SubagentTarget(toolUseID), true)
@@ -125,7 +138,23 @@ func noStepsText(s chat.Subagent, failed string) string {
 // 子代理与主对话共用聊天列表。标题始终可见，交给它的指令随首条消息滚动。
 func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 	back := viewstate.Action(func() { a.back(p) })
-	ui.Shortcut(0, ui.KeyEscape, back)
+	if inRail {
+		back = viewstate.Action(func() { a.workspaceBack(p) })
+	} else {
+		ui.Shortcut(0, ui.KeyEscape, back)
+		a.workspaceAgentDialogs(p)
+	}
+	type controlsKey struct {
+		conv    *chat.Conversation
+		session string
+		enabled bool
+	}
+	ui.Watch(viewstate.Bind(func() controlsKey { return controlsKey{p.src.Conv, p.state.Session, p.state.CanQuerySubagents()} }), func(k, _ controlsKey) {
+		if k.enabled {
+			a.queryAgent(p, v.toolUseID)
+		}
+	})
+
 	current := func() chat.Subagent {
 		if p.src.Conv != nil {
 			s, _ := p.src.Conv.Subagent(v.toolUseID)
@@ -143,6 +172,16 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 		}
 		if s := current(); s.Rev != v.rev {
 			v.follow(s)
+			if t := p.ws.current(); inRail && t != nil && t.kind == wsAgent && t.top().agent == v && s.Meta != nil {
+				name := tasks.SingleLine(s.Meta.Description)
+				if row, ok := p.crews.agents.byID(s.Meta.AgentID); ok {
+					name = row.name
+				}
+				if name != "" && t.title != name {
+					t.title = name
+					viewstate.Refresh()
+				}
+			}
 		}
 	})
 	l.Header = func() {
@@ -182,6 +221,7 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 			a.subagentHeader(p, v, current(), inRail, back)
 		})
 		l.View().Style(style.Grow(1), style.MinHeight(0))
+		a.agentMessageField(p, v)
 	})
 }
 
@@ -191,6 +231,9 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 	if s.Meta != nil {
 		meta = *s.Meta
 	}
+	controls := p.agentControls(v.toolUseID)
+	meta.Model = cmp.Or(meta.Model, controls.Model)
+	meta.Effort = cmp.Or(meta.Effort, controls.Effort)
 	id := v.toolUseID
 	name := cmp.Or(tasks.SingleLine(meta.Description), meta.AgentType, locales.SubagentTitle())
 	task, listed := p.state.AgentTask(id)
@@ -245,7 +288,7 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 	})
 	state, tone := subagentState(s)
 	var facts []string
-	if !inRail && meta.AgentType != "" && meta.AgentType != name {
+	if meta.AgentType != "" && meta.AgentType != name {
 		facts = append(facts, meta.AgentType)
 	}
 	if s.ToolUses > 0 {
@@ -272,9 +315,19 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 		} else {
 			ui.Spacer()
 		}
+		if controls.CanStop && !sessionproto.IsAgentNodeTerminal(s.State) {
+			widget.FlatButton(widget.IconStop, locales.TasksStop(), widget.FlatSM, widget.FlatIconSM).Disabled(p.agents.control.stopping).OnClick(viewstate.Action(func() { p.confirmAgentStop(v.toolUseID) }))
+		}
 		if listed {
-			widget.FlatButton(widget.IconExternal, locales.TasksOwner(), widget.FlatSM, widget.FlatIconSM).Tooltip(a.chatTitle(p)).OnClick(viewstate.Action(func() { a.closePages(p); a.shell.ShowTasks(false) }))
-			if task.Running() {
+			widget.FlatButton(widget.IconExternal, locales.TasksOwner(), widget.FlatSM, widget.FlatIconSM).Tooltip(a.chatTitle(p)).OnClick(viewstate.Action(func() {
+				if inRail {
+					a.workspaceToggle(p)
+				} else {
+					a.closePages(p)
+					a.shell.ShowTasks(false)
+				}
+			}))
+			if task.Running() && !p.state.CanQuerySubagents() && (task.Stopping || slices.Contains(p.state.StoppableSubagents(), task.ID)) {
 				label := locales.TasksStop()
 				if task.Stopping {
 					label = locales.TasksStopping()

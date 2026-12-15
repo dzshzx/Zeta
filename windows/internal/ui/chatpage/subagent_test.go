@@ -36,7 +36,10 @@ func TestSubagentPageFromTheChat(t *testing.T) {
 		t.Fatalf("看：%v", got)
 	}
 	f.see(t, "子代理", "正在读取")
-	f.notSee(t, "查找读配置的地方", "交给它的指令")
+	f.notSee(t, "交给它的指令")
+	if f.shows("查找读配置的地方") {
+		t.Fatal("还没读到记录时不应提前显示子代理名称")
+	}
 	// 记录还没读到：核心先用发起它的 Agent 调用的参数填上说明、类型、指令
 	f.link().Push(`{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","full":true,"items":[],
 		"meta":{"agent_id":"","agent_type":"Explore","description":"查找读配置的地方","model":"","finished":false,"stopped":false,"background":null},
@@ -54,7 +57,7 @@ func TestSubagentPageFromTheChat(t *testing.T) {
 	}
 	f.click(t, "正在处理第 2 步 · 子代理：细看 server.go")
 	f.click(t, "子代理：细看 server.go")
-	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"toolu_n1","watch":true}` {
+	if got := f.sent("conv.subagent"); len(got) != 2 || got[1] != `{"conv":"w1","tool_use_id":"toolu_n1","watch":true}` {
 		t.Fatalf("看里面那个：%v", got)
 	}
 	f.link().Push(`{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_n1","full":true,"items":[],
@@ -63,9 +66,11 @@ func TestSubagentPageFromTheChat(t *testing.T) {
 	f.tt.Frame()
 	f.see(t, "细看 server.go", "读 server.go")
 	f.click(t, "返回")
-	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"toolu_n1","watch":false}` {
+	if got := f.sent("conv.subagent"); len(got) != 2 || got[0] != `{"conv":"w1","tool_use_id":"toolu_n1","watch":false}` {
 		t.Fatalf("离开里面那个：%v", got)
 	}
+	f.link().Push(uitest.ToolLooks(agentLog))
+	f.tt.Frame()
 	f.see(t, "找到 config.go 和 main.go 两处，server.go 交给另一个子代理细看。")
 
 	// 做完了：增量只换状态
@@ -85,7 +90,7 @@ func TestSubagentPageFromATask(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"busy":true,` + twoTasks)
-	f.click(t, "查看后台任务")
+	f.click(t, "后台任务")
 	f.click(t, "查找读配置的地方")
 	f.see(t, "查找读配置的地方", "Explore", "6 秒", "所属对话", "找出所有直接读 config 文件的地方")
 	f.notSee(t, "停止这个任务")
@@ -116,7 +121,7 @@ func TestSubagentHeaderUsesRootNameAndElapsedWithoutTask(t *testing.T) {
 	f.notSee(t, "停止这个任务", "所属对话")
 	name, ok := f.tt.Find("核对配置")
 	model, found := f.tt.Find("Haiku 4.5 · 高")
-	if !ok || !found || name.Y >= widget.TitleBarHeight || model.Y >= widget.TitleBarHeight || name.X+name.W > model.X {
+	if !ok || !found || name.Y >= 3*widget.TitleBarHeight || model.Y >= 3*widget.TitleBarHeight || name.X+name.W > model.X {
 		t.Fatalf("标题和模型应在顶栏并排显示：%v %v", name, model)
 	}
 	f.app.now = func() time.Time { return now.Add(time.Minute) }
@@ -130,10 +135,10 @@ func TestSubagentHeaderUsesRootNameAndElapsedWithoutTask(t *testing.T) {
 func TestSubagentPageStopsATask(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	f.push(`"busy":true,"process":true,"tasks":[
+	f.push(`"busy":true,"process":true,"agent_control":"task","tasks":[
 {"id":"a1","type":"local_agent","kind":"agent","description":"查找读配置的地方","command":"找出所有直接读 config 文件的地方","agent_type":"Explore",
  "tool_use_id":"toolu_a1","started_at":` + ms(now.Add(-65*time.Second)) + `,"state":"running","running":true,"readable":false}]`)
-	f.click(t, "查看后台任务")
+	f.click(t, "后台任务")
 	f.click(t, "查找读配置的地方")
 	f.see(t, "1 分 05 秒", "停止这个任务")
 	f.click(t, "停止这个任务")
@@ -151,7 +156,7 @@ func TestSubagentPageSplicesPushes(t *testing.T) {
 	f.app.openSubagent(f.app.pane, "toolu_a1")
 	f.link().Push(uitest.ToolLooks(agentLog))
 	f.tt.Frame()
-	v := f.app.pane.pages.stack[0].agent
+	v := f.app.pane.ws.current().top().agent
 	f.link().Push(`{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","at":2,"remove":0,"items":[{"kind":"answer","id":"s3","text":"再看 server.go。"}],
 		"meta":null,"prompt":"","tool_uses":2,"running":true,"loaded":true,"file":"x","skipped":0,"state":"running"}`)
 	f.link().Push(`{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","at":3,"remove":0,"items":[{"kind":"answer","id":"s4","text":"看完了。"}],
@@ -301,7 +306,7 @@ func TestSubagentTranscriptFollowsTailAndKeepsHeader(t *testing.T) {
 		t.Fatalf("步骤多：跟到底部时正在工作在 %v", busy)
 	}
 	title, ok := f.tt.Find("查找读配置的地方")
-	if !ok || title.Y+title.H > widget.TitleBarHeight {
+	if !ok || title.Y+title.H > 3*widget.TitleBarHeight {
 		t.Fatalf("跟到底部时标题位置异常：%v（%v）", title, ok)
 	}
 	f.notSee(t, "找出所有直接读 config 文件的地方")
@@ -315,7 +320,7 @@ func TestSubagentTranscriptFollowsTailAndKeepsHeader(t *testing.T) {
 
 func scrollToTop(f *chatFixture) {
 	for range 40 {
-		f.tt.Scroll(ui.Point{X: 800, Y: 400}, 0, -400)
+		f.tt.Scroll(ui.Point{X: 1050, Y: 400}, 0, -400)
 	}
 	f.tt.Frame()
 }

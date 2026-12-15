@@ -65,7 +65,8 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	if count, tip := f.entry(t); count != "1" || tip != "1 个任务在运行" {
 		t.Fatalf("侧栏入口应去重计数：count=%q tip=%q", count, tip)
 	}
-	f.see(t, "代理 1", "子代理", "进行中 · 1", "1 个等待中", "多代理执行树可视化改造", "等待中 · 1 分 30 秒", "运行单元测试：go test ./windows/internal/ui/chatpage", "1 条告警", "查看多代理执行树")
+	f.agentList(t)
+	f.see(t, "子代理", "进行中 · 1", "1 个等待中", "多代理执行树可视化改造", "等待中 · 1 分 30 秒", "运行单元测试：go test ./windows/internal/ui/chatpage", "查看多代理执行树")
 
 	f.click(t, "查看多代理执行树")
 	if got := f.sent(coreapi.MethodConvAgentTree); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
@@ -86,9 +87,7 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	if count, _ := f.entry(t); count != "" {
 		t.Fatalf("历史会话不应有活跃计数：count=%q", count)
 	}
-	f.see(t, "详情", "展开会话详情")
-	f.notSee(t, "查看多代理执行树")
-	f.click(t, "展开会话详情")
+
 	f.see(t, "子代理", "已结束 · 1", "暂无活跃的子代理", "多代理执行树可视化改造", "查看多代理执行树")
 	f.click(t, "查看多代理执行树")
 	if got := f.sent(coreapi.MethodConvAgentTree); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
@@ -115,9 +114,11 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	if count, tip := f.entry(t); count != "3" || tip != "3 个任务在运行" {
 		t.Fatalf("共存侧栏计数应为 3：count=%q tip=%q", count, tip)
 	}
-	f.see(t, "后台 3", "后台运行", "1 运行中", "进行中 · 1", "多代理执行树可视化改造", "alpha", "Sample Swarm", "监听构建日志", "查看多代理执行树", "查看后台任务")
-
-	f.click(t, "查看后台任务")
+	if !f.shows("查看所有子代理") {
+		f.click(t, "展开会话详情")
+	}
+	f.see(t, "子代理", "1 个等待中", "alpha", "Sample Swarm", "监听构建日志")
+	f.click(t, "后台任务")
 	f.see(t, "深度编码", "协同工作板", "Sample Swarm", "监听构建日志")
 	f.notSee(t, "暂无后台任务", "子代理 · DeepCoder")
 
@@ -132,8 +133,7 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	f.tt.Frame()
 
 	f.push(`"process":false,"tasks":[],"agent_tree":{"totalNodes":4,"activeCount":0,"roots":[{"id":"dc-1","typeName":"DeepCoder","role":"多代理执行树可视化改造","status":"completed"}]},"swarm":{"title":"Sample Swarm","workingCount":0,"members":[{"name":"alpha","role":"worker","status":"killed","conversationId":"conv_alpha"}]}`)
-	f.see(t, "详情", "展开会话详情")
-	f.click(t, "展开会话详情")
+	f.agentList(t)
 	f.see(t, "子代理", "已结束 · 1", "多代理执行树可视化改造", "查看多代理执行树")
 	f.notSee(t, "Sample Swarm")
 	f.click(t, "后台任务")
@@ -144,6 +144,7 @@ func TestAgentTreeSwitchConversationUnwatches(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,` + sampleBoostStateJSON)
+	f.agentList(t)
 	f.click(t, "查看多代理执行树")
 	if got := f.sent(coreapi.MethodConvAgentTree); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
 		t.Fatalf("进看板应订阅 conv.agent_tree：%v", got)
@@ -195,6 +196,7 @@ func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 
 	f.newChat(t)
 	f.push(`"process":true,` + sampleBoostStateJSON)
+	f.agentList(t)
 	f.click(t, "查看多代理执行树")
 	f.pushEvent(sampleBoostPushJSON)
 
@@ -260,6 +262,7 @@ func TestAgentTreeGenericTreeMode(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"key":"k-tree","agent_tree":{"totalNodes":3,"activeCount":1,"roots":[{"id":"r1","typeName":"research","role":"调研协议层","label":"Research-1","status":"waiting"},{"id":"r3","typeName":"worker","role":"最新修复任务","label":"Worker-3","status":"running"}]}`)
+	f.agentList(t)
 	f.click(t, "查看多代理执行树")
 	f.pushEvent(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":3,"activeCount":1,"totalMessages":0,
 		"nodes":[
@@ -287,6 +290,7 @@ func TestAgentTreeMixedBoostAndSubsequentSubagents(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"key":"k-mix","agent_tree":{"totalNodes":4,"activeCount":1,"roots":[{"id":"dc-1","typeName":"DeepInvestigator","role":"旧调查","label":"DeepInvestigator","status":"completed"},{"id":"gen-1","typeName":"worker","role":"后续修复任务","label":"Worker-New","status":"running"}]}`)
+	f.agentList(t)
 	f.click(t, "查看多代理执行树")
 	f.pushEvent(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":4,"activeCount":1,"totalMessages":0,
 		"nodes":[

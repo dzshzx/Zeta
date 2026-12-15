@@ -118,7 +118,7 @@ type bridge struct {
 	nameSetMu    sync.Mutex
 }
 
-var bridgeCapabilities = []string{"step_inject_non_cancellable_v1"}
+var bridgeCapabilities = []string{"step_inject_non_cancellable_v1", sessionproto.SubagentControlCapability}
 
 func (b *bridge) rpcDone() <-chan struct{} {
 	return b.rpc.Done()
@@ -471,6 +471,8 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	switch req.Subtype {
 	case "initialize":
 		b.PostConfigRPC(func() { b.controlInitialize(reqID) })
+	case "subagent_control":
+		b.controlSubagent(reqID, rawReq)
 	case "get_context_usage":
 		b.AfterConfigOnLoop(func() {
 			b.ReplyContextUsage(reqID, b.currentModel, b.windowSize, b.contextTokens)
@@ -615,7 +617,7 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 }
 
 func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
-	b.cancelPendingPrompts()
+	b.cancelAgentPrompts("", "")
 	if cancelQueued {
 		b.queue.CancelAll(b.Emit)
 		b.cancelPendingSteersLocked(b.activeTurn)
@@ -1086,7 +1088,7 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 		}
 	}
 	if status == "failed" || status == "interrupted" {
-		b.cancelPendingPrompts()
+		b.cancelAgentPrompts("", "")
 	} else {
 		b.clearAsyncQuestions(nil)
 	}

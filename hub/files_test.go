@@ -31,7 +31,17 @@ func TestHubFileClientStatReadAndDownload(t *testing.T) {
 		})
 	})
 
+	f.devices.Handle("files.ls", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if c.Params["dirs_only"] == true {
+			return nil, errors.New("文件树不应只请求目录")
+		}
+		return json.Marshal(coreapi.Listing{Path: c.Str("path"), Total: 2001, Truncated: true, Entries: []coreapi.DirEntry{{Name: "src", Dir: true, Kind: "dir"}, {Name: "report.pdf", Kind: "file"}}})
+	})
 	fc := f.hub.FileClient(f.id)
+	list, err := fc.ListDir(t.Context(), "/home/box")
+	if err != nil || list.Path != "/home/box" || len(list.Entries) != 2 || !list.Entries[0].Dir || list.Entries[1].Name != "report.pdf" || !list.Truncated || list.Total != 2001 {
+		t.Fatalf("主机目录内容或截断状态丢失：%+v %v", list, err)
+	}
 	stat, err := fc.Stat(context.Background(), "/home/box/report.pdf")
 	if err != nil {
 		t.Fatalf("Stat: %v", err)

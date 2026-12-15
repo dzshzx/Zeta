@@ -24,7 +24,8 @@ type State struct {
 	Cwd     string `json:"cwd"`
 	Harness string `json:"harness"`
 	// Process：接着 Claude Code 或 Antigravity 进程。
-	Process bool `json:"process"`
+	Process      bool   `json:"process"`
+	AgentControl string `json:"agent_control"`
 	// Busy：在回答。
 	Busy bool `json:"busy"`
 	// Status 是等待指示旁的一句，比如正在重试（源语言）；StatusCode、StatusArgs 是它的种类码和参数，按界面语言出字用 StatusIn。

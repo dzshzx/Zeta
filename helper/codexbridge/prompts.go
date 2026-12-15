@@ -68,12 +68,13 @@ type mcpElicitationParams struct {
 }
 
 type pendingPrompt struct {
-	rpcID       json.RawMessage
-	kind        string
-	permissions json.RawMessage
-	questions   []userInputQuestion
-	async       []codexitem.AsyncQuestion
-	itemID      string
+	agentID, turnID string
+	rpcID           json.RawMessage
+	kind            string
+	permissions     json.RawMessage
+	questions       []userInputQuestion
+	async           []codexitem.AsyncQuestion
+	itemID          string
 }
 
 func (b *bridge) handleServerRequest(rpcID json.RawMessage, method string, params json.RawMessage) {
@@ -126,6 +127,11 @@ func (b *bridge) registerPermissionPrompt(rpcID, rawParams json.RawMessage, kind
 func (b *bridge) registerPrompt(reqID string, rawParams json.RawMessage, reqBody map[string]any, pp pendingPrompt) {
 	if agent := b.otherThread(rawParams); agent != "" {
 		reqBody["agent_id"] = agent
+		var ids struct {
+			TurnID string `json:"turnId"`
+		}
+		_ = json.Unmarshal(rawParams, &ids)
+		pp.agentID, pp.turnID = agent, ids.TurnID
 	}
 	b.prompts.Register(reqID, reqBody, pp, b.EmitRaw)
 }
@@ -157,7 +163,7 @@ func (b *bridge) onFileChangeApproval(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "decline"})
 		return
 	}
-	if b.autoAccept(rpcID, map[string]any{"decision": "accept"}) {
+	if b.otherThread(rawParams) == "" && b.autoAccept(rpcID, map[string]any{"decision": "accept"}) {
 		return
 	}
 	input := map[string]any{}
@@ -173,7 +179,7 @@ func (b *bridge) onPermissionsApproval(rpcID json.RawMessage, rawParams json.Raw
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	if len(p.Permissions) > 0 && b.autoAccept(rpcID, map[string]any{"permissions": p.Permissions, "scope": "turn"}) {
+	if len(p.Permissions) > 0 && b.otherThread(rawParams) == "" && b.autoAccept(rpcID, map[string]any{"permissions": p.Permissions, "scope": "turn"}) {
 		return
 	}
 	input := map[string]any{"cwd": p.Cwd}
@@ -223,7 +229,7 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	if p.Meta.ApprovalKind == "mcp_tool_call" && b.autoAccept(rpcID, map[string]any{"action": "accept", "content": map[string]any{}}) {
+	if p.Meta.ApprovalKind == "mcp_tool_call" && b.otherThread(rawParams) == "" && b.autoAccept(rpcID, map[string]any{"action": "accept", "content": map[string]any{}}) {
 		return
 	}
 	reqID := b.ids.Next("codex-elicit-")
@@ -355,7 +361,17 @@ func (b *bridge) replyUserInput(pp *pendingPrompt, resp json.RawMessage) {
 }
 
 func (b *bridge) cancelPendingPrompts() {
-	list := b.prompts.DrainAll()
+	b.cancelPrompts(b.prompts.DrainAll())
+}
+
+// 子轮和主轮共用同一连接。单独结束一轮只收回对应线程的请求，不能代答另一边的审批。
+func (b *bridge) cancelAgentPrompts(agentID, turnID string) {
+	b.cancelPrompts(b.prompts.TakeWhere(func(p pendingPrompt) bool {
+		return p.agentID == agentID && (turnID == "" || p.turnID == "" || p.turnID == turnID)
+	}))
+}
+
+func (b *bridge) cancelPrompts(list []bridgekit.RegisteredPrompt[pendingPrompt]) {
 	for _, reg := range list {
 		pp := reg.Data
 		b.EmitPromptCancel(reg.ReqID, "")

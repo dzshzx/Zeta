@@ -69,6 +69,15 @@ const maxLineRunes = 400
 
 // toPatch 把各段对比写成 mygo 对比视图认的补丁：每段一个 hunk，行带 +、-、空格前缀。
 func toPatch(hunks []items.Hunk) editor.FilePatch {
+	return patchLines(hunks, displayLine)
+}
+
+// ReviewPatch 供工作区整页审查，保留聊天卡片为控制长度而省略的行尾。
+func ReviewPatch(hunks []items.Hunk) editor.FilePatch {
+	return patchLines(hunks, func(text string) string { return text })
+}
+
+func patchLines(hunks []items.Hunk, lineText func(string) string) editor.FilePatch {
 	var p editor.FilePatch
 	for _, h := range hunks {
 		ph := editor.PatchHunk{}
@@ -88,7 +97,7 @@ func toPatch(hunks []items.Hunk) editor.FilePatch {
 				ph.NewLines++
 				ph.NewStart = firstNumber(ph.NewStart, l.New)
 			}
-			ph.Lines = append(ph.Lines, prefix+displayLine(l.Text))
+			ph.Lines = append(ph.Lines, prefix+lineText(l.Text))
 		}
 		p.Hunks = append(p.Hunks, ph)
 	}

@@ -154,7 +154,7 @@ var shortcuts = []shortcut{
 	{ui.Cmd, ui.KeyComma, "Ctrl+,", locales.CommonSettings, 0, func(a *App, _ hostlink.Session) { a.open(pageSettings) }},
 	{ui.Cmd, ui.KeyB, "Ctrl+B / Ctrl+Shift+S", locales.ShortcutToggleSidebar, 0, func(a *App, _ hostlink.Session) { a.toggleSidebar() }},
 	{ui.Cmd | ui.Shift, ui.KeyS, "", nil, 0, func(a *App, _ hostlink.Session) { a.toggleSidebar() }},
-	// ChatGPT 的上一个、下一个对话是 Ctrl+Alt+[ ] 和 Ctrl+Alt+← →，它的 Ctrl+Tab 切标签页；Zeta 没有标签页，Ctrl+Tab 也切对话
+	// ChatGPT 的上一个、下一个对话是 Ctrl+Alt+[ ] 和 Ctrl+Alt+← →，Zeta 保留 Ctrl+Tab 切对话，Ctrl+PageUp、Ctrl+PageDown 切换工作区标签
 	{ui.Ctrl | ui.Alt, ui.KeyBracketRight, "Ctrl+Alt+] / Ctrl+Alt+→ / Ctrl+Tab", locales.ShortcutNextChat, needHosts, step(1)},
 	{ui.Ctrl | ui.Alt, ui.KeyRight, "", nil, needHosts, step(1)},
 	{ui.Ctrl, ui.KeyTab, "", nil, needHosts, step(1)},
@@ -206,6 +206,16 @@ var chatKeys = []struct {
 	{"Ctrl+F", locales.ShortcutFind},
 	{"Enter / Shift+Enter", locales.ShortcutFindStep},
 	{"Ctrl+A", locales.ShortcutSelectAll},
+	{"Ctrl+Alt+B", locales.WsTabToggle},
+	{"Ctrl+Shift+B", locales.WsTabLayout},
+	{"Ctrl+T", locales.WsTabNew},
+	{"Ctrl+W", locales.WsTabClose},
+	{"Ctrl+Alt+W", locales.WsTabCloseOthers},
+	{"Ctrl+Shift+T", locales.WsTabRestore},
+	{"Ctrl+PageUp / Ctrl+Shift+[", locales.WsTabPrevious},
+	{"Ctrl+PageDown / Ctrl+Shift+]", locales.WsTabNext},
+	{"Ctrl+Shift+G", locales.WsTabReview},
+	{"Ctrl+Shift+E", locales.WsTabNavigation},
 }
 
 func (a *App) shortcuts() {

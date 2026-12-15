@@ -160,7 +160,7 @@ func (c *Conversation) answer(requestID string, reply prompt.Reply) error {
 		return err
 	}
 	// 不写理由的拒绝和终端里按 Esc 一样叫停这一轮：结局算已停止，不算出错
-	if reply.StopsTurn() {
+	if reply.StopsTurn() && p.AgentID == "" {
 		c.interruptRequested = true
 	}
 	c.respond(requestID, response)
@@ -223,6 +223,10 @@ func (c *Conversation) respond(requestID string, response any) {
 // dismissPrompts：停止时把在等的工具确认按 Esc 拒绝、MCP 表单取消；跨对话入站扣留（KindPeerHold）不受本轮打断影响，继续保留待用户决定。
 func (c *Conversation) dismissPrompts() {
 	for _, p := range slices.Clone(c.prompts) {
+		// 有独立子线程控制的进程里，主轮被打断也不能替用户答掉子线程的请求。
+		if p.AgentID != "" && c.proc != nil && c.proc.subagentControl {
+			continue
+		}
 		switch p.Kind {
 		case prompt.KindPermission:
 			_ = c.answer(p.RequestID, prompt.Reply{Kind: prompt.ReplyDeny})

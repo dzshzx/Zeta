@@ -20,15 +20,20 @@ import (
 )
 
 type agentPanelState struct {
-	showActive bool
-	extraDone  int
-	dockOpen   bool
+	showActive         bool
+	extraDone          int
+	dockOpen           bool
+	scroll, planScroll *ui.ScrollState
+	control            agentControlState
 }
 
 type agentPanelRow struct {
 	id, name, preview, status          string
 	started, ended                     int64
 	active, waiting, failed, completed bool
+	root                               bool
+	taskID                             string
+	role, model                        string
 	task                               *tasks.Task // 没有发起调用 ID 时只能开任务详情。
 }
 
@@ -57,6 +62,22 @@ func (m *agentPanel) add(r agentPanelRow) {
 	}
 }
 
+// 只在目标与标题不同的时候展示委派原文；原始指令在详情里仍能完整查看。
+func agentObjective(t tasks.Task, name string) string {
+	text := tasks.SingleLine(t.Command)
+	if name == text {
+		return ""
+	}
+	n := 0
+	for i := range text {
+		if n == 60 {
+			return text[:i] + "…"
+		}
+		n++
+	}
+	return text
+}
+
 // 根节点与中枢去重后剩下的后台子代理合成一份列表。普通命令仍走后台任务页。
 func buildAgentPanel(s chat.State) agentPanel {
 	var m agentPanel
@@ -64,7 +85,7 @@ func buildAgentPanel(s chat.State) agentPanel {
 	for _, root := range roots {
 		t, _ := s.AgentTask(root.ID)
 		r := agentPanelRow{
-			id:        root.ID,
+			id: root.ID, root: true, role: root.TypeName, model: root.Model, taskID: t.ID,
 			name:      tasks.SingleLine(cmp.Or(root.Role, root.Label, t.Description, root.TypeName, locales.SubagentTitle())),
 			status:    chat.AgentTreeStatusText(root.Status, i18n.Locale()),
 			active:    chat.AgentTreeRootOngoing(root, s.Process),
@@ -75,7 +96,7 @@ func buildAgentPanel(s chat.State) agentPanel {
 		}
 		if r.active {
 			r.waiting = root.Status == sessionproto.AgentNodeWaiting
-			r.preview = cmp.Or(root.Activity, t.Progress)
+			r.preview = cmp.Or(agentObjective(t, r.name), root.Activity, t.Progress)
 			if len(roots) == 1 && r.preview == "" {
 				r.preview = s.AgentTree.ActiveAction
 			}
@@ -94,11 +115,11 @@ func buildAgentPanel(s chat.State) agentPanel {
 		}
 		label, _ := taskState(t.State, t.Stopping)
 		r := agentPanelRow{
-			id: cmp.Or(t.ToolUseID, t.ID), name: taskTitle(t), status: label, started: t.StartedAt,
+			id: cmp.Or(t.ToolUseID, t.ID), taskID: t.ID, name: taskTitle(t), role: t.AgentType, status: label, started: t.StartedAt,
 			active: t.Running(), failed: t.State == tasks.StateFailed, completed: t.State == tasks.StateCompleted,
 		}
 		if r.active && !t.Stopping {
-			r.preview = t.Progress
+			r.preview = cmp.Or(agentObjective(t, r.name), t.Progress)
 		}
 		if !r.active && t.EndedAt != nil {
 			r.ended = *t.EndedAt
@@ -128,31 +149,10 @@ func (a *Page) openPanelRow(p *chatPane, r agentPanelRow, side bool) {
 		return
 	}
 	if side {
-		// 在输入框上方切换代理时替换右边的内容，返回仍回名单；仅从详情进入下级才递进。
-		for v := p.railAgent(); v != nil; v = p.railAgent() {
-			if v.toolUseID == r.id {
-				return
-			}
-			a.back(p)
-		}
-		p.inspectorOpen, p.inspectorTouched = true, true
+		a.workspaceAgent(p, r.id, false)
+		return
 	}
 	a.openSubagent(p, r.id)
-	p.pages.stack[len(p.pages.stack)-1].rail = side
-}
-
-// 聊天栏和侧栏打开的子代理共用页栈。窗口变窄时同一页切到整屏，watch 和列表状态保持不变。
-func (p *chatPane) railAgent() *subagentView {
-	stack := p.pages.stack
-	if len(stack) == 0 || !stack[0].rail {
-		return nil
-	}
-	for _, page := range stack {
-		if page.agent == nil {
-			return nil
-		}
-	}
-	return stack[len(stack)-1].agent
 }
 
 func agentGroupHeading(active bool, count, waiting int) {
@@ -186,13 +186,15 @@ func (a *Page) agentClock(interval time.Duration) func() time.Time {
 func (a *Page) agentPanelList(p *chatPane, m agentPanel, side bool) {
 	k := widget.Of()
 	state := &p.agents
-	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(4, 8, 18, 8)).Children(func() {
-		ui.Icon(widget.IconTeam).Style(style.Width(16), style.Height(16), style.TextColor(k.Text))
-		ui.Text(locales.SubagentTitle()).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.Grow(1))
-		if tree := p.state.AgentTree; tree != nil && tree.AlertCount > 0 {
-			widget.Badge(locales.SwarmAlertCount(tree.AlertCount), widget.StatusWarning)
-		}
-	})
+	if !side {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(4, 8, 18, 8)).Children(func() {
+			ui.Icon(widget.IconTeam).Style(style.Width(16), style.Height(16), style.TextColor(k.Text))
+			ui.Text(locales.SubagentTitle()).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.Grow(1))
+			if tree := p.state.AgentTree; tree != nil && tree.AlertCount > 0 {
+				widget.Badge(locales.SwarmAlertCount(tree.AlertCount), widget.StatusWarning)
+			}
+		})
+	}
 	agentGroupHeading(true, len(m.active), m.waiting)
 	if len(m.active) == 0 {
 		ui.Text(locales.SubagentsNoActive()).Style(style.Padding(4, 8), style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary))
@@ -216,7 +218,7 @@ func (a *Page) agentPanelList(p *chatPane, m agentPanel, side bool) {
 				if all {
 					state.extraDone = 0
 				} else {
-					state.extraDone += doneLimit
+					state.extraDone += 50
 				}
 			})
 		}
@@ -227,8 +229,6 @@ func (a *Page) agentPanelList(p *chatPane, m agentPanel, side bool) {
 	if hasAgentTreeEntry(p.state) {
 		ui.Box().Style(style.Height(12))
 		inspectorJumpRow("inspector-agent-tree", locales.InspectorViewAgentTree(), func() { a.openAgentTree(p) })
-	} else if len(m.other) == 0 {
-		inspectorJumpRow("inspector-all-tasks", locales.TasksView(), p.openTasks)
 	}
 }
 
@@ -256,6 +256,14 @@ func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side
 			b := ui.ButtonBase().Key("agent/"+r.id).Label(r.name).Description(r.status).Style(style.Width(style.Fill), style.MinHeight(40), style.Gap(12), style.Padding(8), style.Align(style.Start), style.Cursor(style.CursorPointer))
 			widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(b)
 			b.OnClick(viewstate.Action(func() { a.openPanelRow(p, r, side) }))
+			if side && r.id != "" && r.task == nil {
+				b.ContextMenu(func(menu *ui.Menu) {
+					menu.Item(locales.WsAgentOpenTab()).OnClick(viewstate.Action(func() { a.workspaceAgent(p, r.id, true) }))
+				})
+			}
+			if tip := a.agentTooltip(p, r); tip != "" {
+				b.Tooltip(tip)
+			}
 			b.Children(func() {
 				agentAvatar(r.id, 24)
 				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
@@ -294,35 +302,84 @@ func agentPanelEnd(r agentPanelRow, now time.Time) string {
 	return strings.Join(parts, " · ")
 }
 
-func (a *Page) agentDock(p *chatPane, m agentPanel) {
+// 快捷行随本轮派出记录收放。较早轮次仍在工作的代理计入总数，完整名单里随时可查。
+func (m agentPanel) shortcuts(s chat.State) (rows []agentPanelRow, count int) {
+	start := s.TurnStartedAt
+	for _, r := range m.active {
+		if start == 0 || r.started == 0 || r.started >= start || r.started == start-start%1000 {
+			rows = append(rows, r)
+		}
+	}
+	if s.Busy && start > 0 {
+		for _, r := range m.done {
+			if r.started >= start || r.started > 0 && r.started == start-start%1000 {
+				rows = append(rows, r)
+			}
+		}
+	}
+	return rows, max(len(rows), len(m.active))
+}
+
+func (a *Page) agentTooltip(p *chatPane, r agentPanelRow) string {
+	tooltip := r.role
+	if tooltip == r.name {
+		tooltip = ""
+	}
+	if model := cmp.Or(r.model, p.agentControls(r.id).Model); model != "" {
+		tooltip = strings.TrimSpace(tooltip + "\n" + a.modelDisplayName(p, model))
+	}
+	return tooltip
+}
+
+func (a *Page) agentShortcut(p *chatPane, r agentPanelRow, prefix string) {
+	k := widget.Of()
+	b := ui.ButtonBase().Key(prefix+"/agent/"+r.id).Label(r.name).Description(r.status).Style(style.Width(style.Fill), style.MinHeight(28), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), style.Padding(3, 6), style.Cursor(style.CursorPointer))
+	widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(b)
+	title := a.agentTooltip(p, r)
+	if title != "" {
+		b.Tooltip(title)
+	}
+	b.OnClick(viewstate.Action(func() { a.openPanelRow(p, r, false) }))
+	b.Children(func() {
+		agentAvatar(r.id, 16)
+		ui.Text(r.name).Style(style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(k.Text), style.FontSize(widget.SizeBodyS))
+		ui.Text(r.status).Style(style.NoShrink(true), style.SingleLine(true), style.TextColor(k.Secondary), style.FontSize(widget.SizeBodyS))
+	})
+}
+
+func (a *Page) agentDock(p *chatPane, rows []agentPanelRow, count int) {
 	c := ui.Current()
 	k := widget.Of()
-	open := &p.agents.dockOpen
-	title := locales.SubagentsBackground(len(m.active))
+	state := &p.agents
+	title := locales.SubagentsBackground(count)
 	icon := widget.IconChevronUp
-	if *open {
+	if state.dockOpen {
 		icon = widget.IconChevronDown
 	}
-	foldButton(title, open).Style(style.MinHeight(widget.DockRowHeight), style.Gap(8)).Children(func() {
-		ui.Icon(widget.IconTeam).Style(style.Width(16), style.Height(16), style.TextColor(k.Secondary), style.NoShrink(true))
-		ui.Text(title).Style(style.Grow(1), style.MinWidth(0), style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
-		ui.Icon(icon).Style(style.Width(14), style.Height(14), style.TextColor(k.Secondary), style.NoShrink(true))
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 8, 0, 0)).Children(func() {
+		b := foldButton(title, &state.dockOpen).Style(style.Width(style.Auto), style.Grow(1), style.MinWidth(0), style.MinHeight(widget.DockRowHeight), style.Gap(8))
+		b.Children(func() {
+			ui.Icon(widget.IconTeam).Style(style.Width(16), style.Height(16), style.TextColor(k.Secondary), style.NoShrink(true))
+			ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+			if state.dockOpen && p.state.CanQuerySubagents() {
+				ui.Text(locales.WsAgentMention()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+			}
+			ui.Spacer()
+			ui.Icon(icon).Style(style.Width(14), style.Height(14), style.TextColor(k.Secondary), style.NoShrink(true))
+		})
+		if len(p.state.StoppableSubagents()) > 0 {
+			widget.FlatButton(widget.IconStop, locales.WsAgentStopAll(), widget.FlatSM, widget.FlatIconSM).Disabled(viewstate.Bind(func() bool { return state.control.stopping })).OnClick(viewstate.Action(func() { p.confirmAgentStop("") }))
+		}
 	})
-	if !*open {
+	if !state.dockOpen {
 		return
 	}
 	ui.ScrollView().Key("dock-agent-list").Style(style.Width(style.Fill), style.MaxHeight(func() style.Length { return style.Px(c.Size().Get().Height * 0.3) })).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(0, stripContentX, 6, stripContentX)).Children(func() {
-			for _, r := range m.active {
-				b := ui.ButtonBase().Key("dock-agent/"+r.id).Label(r.name).Description(r.status).Style(style.Width(style.Fill), style.MinHeight(28), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), style.Padding(3, 6), style.Cursor(style.CursorPointer))
-				widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(b)
-				b.OnClick(viewstate.Action(func() { a.openPanelRow(p, r, a.inspectorFits()) }))
-				b.Children(func() {
-					agentAvatar(r.id, 16)
-					ui.Text(r.name).Style(style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(k.Text), style.FontSize(widget.SizeBodyS))
-					ui.Text(r.status).Style(style.NoShrink(true), style.SingleLine(true), style.TextColor(k.Secondary), style.FontSize(widget.SizeBodyS))
-				})
+			for _, r := range rows {
+				a.agentShortcut(p, r, "dock")
 			}
+			widget.TextButton(locales.WsAgentList()).Style(style.AlignSelf(style.Start)).OnClick(viewstate.Action(func() { a.openWorkspace(p, wsAgents) }))
 		})
 	})
 }

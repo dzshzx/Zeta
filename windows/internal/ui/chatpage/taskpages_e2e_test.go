@@ -43,7 +43,12 @@ func TestBackgroundTaskThroughServe(t *testing.T) {
 	if !strings.Contains(strings.Join(f.tt.Texts(), "\n"), "后台命令 · 已运行") {
 		t.Fatalf("列表：%q", f.tt.Texts())
 	}
-	f.click(t, "每秒报时")
+	// 聊天步骤也叫“每秒报时”，从工作区的后台命令行进入。
+	rows := f.buttons("每秒报时")
+	if len(rows) == 0 {
+		t.Fatal("缺少后台任务按钮")
+	}
+	f.tt.ClickAt(rows[len(rows)-1].Bounds.Center())
 	f.until(t, "读到输出", func() bool { return f.shows("tick\ntick") })
 	f.see(t, "运行中", "while :; do echo tick; sleep 1; done", "输出 · 10 B")
 	// 输出变了：看着时核心每秒问一次，变了推来，页面跟着变

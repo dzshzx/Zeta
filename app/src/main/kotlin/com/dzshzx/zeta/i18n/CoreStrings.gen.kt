@@ -3718,6 +3718,13 @@ object CoreStrings {
     fun errAgentTreeUnsupported(): String = catalog.say("errAgentTreeUnsupported")
 
     /**
+     * 「该子代理当前不支持此操作」
+     *
+     * 出错应答：桥接或该子代理当前不支持接收消息、停止等操作。
+     */
+    fun errSubagentControlUnavailable(): String = catalog.say("errSubagentControlUnavailable")
+
+    /**
      * 「成员不在当前对话的协同工作板名册或执行树中」
      *
      * 出错应答：直开子代理查看页时，目标会话号不属于当前对话的协同工作板名册或执行树。

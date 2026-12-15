@@ -546,6 +546,9 @@ func (c *Conversation) handleInit(e event, lf host.LifecycleFrame) {
 	}
 	c.observeAllowAllLocked(e.AllowAllLocked)
 	if e.Capabilities != nil {
+		if c.proc != nil {
+			c.proc.subagentControl = slices.Contains(e.Capabilities, sessionproto.SubagentControlCapability)
+		}
 		c.stepInjectNonCancellable = slices.Contains(e.Capabilities, "step_inject_non_cancellable_v1")
 	}
 	c.inited = true

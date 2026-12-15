@@ -38,6 +38,14 @@ func (h *Hub) FileClient(backend string) FileClient {
 	}
 }
 
+// ListDir 列出主机目录内的文件和子目录，保留核心的排序和截断提示。
+func (f FileClient) ListDir(ctx context.Context, path string) (coreapi.Listing, error) {
+	if !f.ok || f.core == nil {
+		return coreapi.Listing{}, errors.New(locales.HubDeletedDevice())
+	}
+	return f.core.ListDir(ctx, path, false)
+}
+
 // Stat 查看主机上路径 path 的元信息与预览种类（files.stat）。
 func (f FileClient) Stat(ctx context.Context, path string) (coreapi.FileStat, error) {
 	if !f.ok || f.core == nil {

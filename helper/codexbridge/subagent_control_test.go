@@ -1,0 +1,112 @@
+package codexbridge
+
+import (
+	"encoding/json"
+	"reflect"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+)
+
+func TestAgentThreadControls(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, op string
+		direct           bool
+		parent           string
+		want             string
+	}{
+		{"追问空闲线程", "idle", "send", true, "thr-1", "turn/start"},
+		{"插话到孙线程", "active", "send", true, "middle", "turn/steer"},
+		{"原生限制直发", "active", "send", false, "thr-1", ""},
+		{"不能唤醒受限代理", "idle", "send", false, "thr-1", ""},
+		{"原生允许停止", "active", "stop", false, "thr-1", "turn/interrupt"},
+		{"不恢复历史", "notLoaded", "send", true, "thr-1", ""},
+		{"不是后代", "active", "stop", true, "elsewhere", ""},
+		{"循环归属", "active", "send", true, "child", ""},
+		{"空闲不发中断", "idle", "stop", true, "thr-1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTestHarness(t, RunOptions{})
+			h.control("initialize", nil)
+			h.srv.on("thread/read", func(id, raw json.RawMessage) {
+				var p struct {
+					ThreadID     string `json:"threadId"`
+					IncludeTurns bool   `json:"includeTurns"`
+				}
+				if json.Unmarshal(raw, &p) != nil || p.IncludeTurns || p.ThreadID == "thr-1" {
+					t.Errorf("读取线程 %s", raw)
+				}
+				parent := map[string]string{"child": tc.parent, "middle": "thr-1"}[p.ThreadID]
+				h.srv.reply(id, map[string]any{"thread": map[string]any{"id": p.ThreadID, "parentThreadId": parent, "status": map[string]string{"type": tc.status}, "canAcceptDirectInput": tc.direct, "model": "demo", "reasoningEffort": "high"}})
+			})
+			h.srv.on("thread/turns/list", func(id, raw json.RawMessage) {
+				var p map[string]any
+				if json.Unmarshal(raw, &p) != nil || p["threadId"] != "child" || p["limit"] != float64(1) || p["itemsView"] != "notLoaded" {
+					t.Errorf("查询轮次 %s", raw)
+				}
+				h.srv.reply(id, map[string]any{"data": []agentTurn{{ID: "t1", Status: "inProgress"}}})
+			})
+			for _, method := range []string{"turn/start", "turn/steer", "turn/interrupt"} {
+				h.srv.on(method, func(id, raw json.RawMessage) {
+					if method != tc.want {
+						t.Errorf("意外操作 %s", method)
+					}
+					var got map[string]any
+					want := map[string]any{"threadId": "child"}
+					if method == "turn/interrupt" {
+						want["turnId"] = "t1"
+					} else {
+						want["input"] = []any{map[string]any{"type": "text", "text": "hello", "text_elements": []any{}}}
+						if method == "turn/steer" {
+							want["expectedTurnId"] = "t1"
+						}
+					}
+					if json.Unmarshal(raw, &got) != nil || !reflect.DeepEqual(got, want) {
+						t.Errorf("参数 %s", raw)
+					}
+					h.srv.reply(id, map[string]any{"turn": agentTurn{ID: "next", Status: "inProgress"}})
+				})
+			}
+			request := map[string]any{"operation": tc.op, "subagent_id": "child", "session_id": "thr-1", "text": "hello"}
+			got := h.control("subagent_control", request)
+			if (got["subtype"] == "success") != (tc.want != "") {
+				t.Fatalf("操作应答 %v", got)
+			}
+			if tc.want == "turn/start" {
+				h.notifyRaw("turn/completed", `{"threadId":"child","turn":{"id":"old","status":"interrupted"}}`)
+				h.b.RunOnLoop(func() {
+					if h.b.activeTasks["child"] == nil || h.b.activeTurn != nil || h.b.SessionID() != "thr-1" {
+						t.Error("子代理被旧轮次结束或污染了主会话")
+					}
+				})
+				h.notifyRaw("turn/completed", `{"threadId":"child","turn":{"id":"next","status":"completed"}}`)
+				h.waitEvent(func(m map[string]any) bool {
+					return m["subtype"] == "task_notification" && m["task_id"] == "child" && m["status"] == "completed"
+				})
+			}
+		})
+	}
+}
+
+func TestChildPermissionRemainsIndependent(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{PermissionMode: harnessdef.CodexModeFullAccess}})
+	h.control("initialize", nil)
+	h.b.RunOnLoop(func() {
+		h.b.handleServerRequest(json.RawMessage("7"), "item/fileChange/requestApproval", json.RawMessage(`{"threadId":"child","turnId":"child-turn","itemId":"edit"}`))
+		h.b.handleServerRequest(json.RawMessage("8"), "item/commandExecution/requestApproval", json.RawMessage(`{"threadId":"thr-1","turnId":"main-turn","itemId":"exec"}`))
+		h.b.handleServerRequest(json.RawMessage("9"), "item/commandExecution/requestApproval", json.RawMessage(`{"threadId":"sibling","turnId":"sibling-turn","itemId":"exec-other"}`))
+		all := h.b.prompts.Pending()
+		if len(all) != 3 || all[0].Data.agentID != "child" {
+			t.Errorf("主线程权限覆盖了子线程或吞了请求：%d", len(all))
+		}
+		h.b.onSubagentTurnCompleted("child", json.RawMessage(`{"turn":{"id":"child-turn","status":"interrupted"}}`))
+		if len(h.b.prompts.Pending()) != 2 {
+			t.Error("停止时未隔离审批")
+		}
+		h.b.cancelAgentPrompts("", "")
+		if pending := h.b.prompts.Pending(); len(pending) != 1 || pending[0].Data.agentID != "sibling" {
+			t.Error("主线程停止时撤掉了其他子线程的审批")
+		}
+	})
+}

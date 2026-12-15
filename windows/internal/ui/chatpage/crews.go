@@ -36,11 +36,14 @@ type crewsKey struct {
 	tasks, agentTree, swarm uint64
 	lang                    string
 	process                 bool
+	turnStartedAt           int64
+	canQuery                bool
+	control                 string
 }
 
 func (w *paneCrews) sync(conv *chat.Conversation, u chat.Update, lang string) {
 	w.groups = u.CrewRecords
-	key := crewsKey{conv, u.Revs.Tasks, u.Revs.AgentTree, u.Revs.Swarm, lang, u.State.Process}
+	key := crewsKey{conv, u.Revs.Tasks, u.Revs.AgentTree, u.Revs.Swarm, lang, u.State.Process, u.State.TurnStartedAt, u.State.CanQuerySubagents(), u.State.AgentControl}
 	if w.key == key {
 		return
 	}

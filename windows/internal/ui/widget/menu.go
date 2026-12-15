@@ -16,20 +16,27 @@ type Menu struct {
 // MenuButton 是点开一个菜单的按钮：trigger 给按钮样子和内容（比如 Pill、Chip 那样的），build 加菜单项。
 // 菜单开着没有，由它自己记。
 func MenuButton(trigger func(t ui.Element), build func(m *Menu)) ui.Element {
-	return MenuButtonShortcut(0, ui.KeyUnknown, trigger, build)
+	return MenuButtonOpen(ui.NewSignal(false), trigger, build)
 }
 
 // MenuButtonShortcut 让快捷键和点击打开同一个菜单。
 func MenuButtonShortcut(mods ui.Modifiers, key ui.Key, trigger func(ui.Element), build func(*Menu)) ui.Element {
-	holder := ui.Box().Style(s.NoShrink(true))
 	open := ui.NewSignal(false)
+	return MenuButtonOpen(open, func(button ui.Element) {
+		trigger(button)
+		if key != ui.KeyUnknown {
+			button.KeyShortcuts(mods, key)
+			ui.Shortcut(mods, key, func() { open.Set(true) })
+		}
+	}, build)
+}
+
+// MenuButtonOpen 允许外部打开菜单，例如同一个快捷键先显示所在面板，再打开其中的菜单。
+func MenuButtonOpen(open *ui.Signal[bool], trigger func(ui.Element), build func(*Menu)) ui.Element {
+	holder := ui.Box().Style(s.NoShrink(true))
 	holder.Children(func() {
 		parts := ui.MenuBase(open)
 		trigger(parts.Trigger)
-		if key != ui.KeyUnknown {
-			parts.Trigger.KeyShortcuts(mods, key)
-			ui.Shortcut(mods, key, func() { open.Set(true) })
-		}
 		parts.Popup(func(panel ui.Element) {
 			menuPanel(panel)
 			build(&Menu{parts: parts})

@@ -128,6 +128,11 @@ func TestOperationsOnTheOpenChat(t *testing.T) {
 func TestDeletingAnActiveSessionIsRefusedByTheCore(t *testing.T) {
 	f := newChatFixture(t)
 	f.listed()
+	for _, id := range []string{"s1", "s3"} {
+		if err := f.hub.Settings().SetWorkspace(f.id, "claude", id, settings.Workspace{Pinned: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "answering"}})
 	f.hub.OpenSession(find(f.hub, "s1"))
 	errBySession := map[string]error{"s1": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)}
@@ -152,9 +157,18 @@ func TestDeletingAnActiveSessionIsRefusedByTheCore(t *testing.T) {
 	if got := ids(f.hub.Sessions()); !reflect.DeepEqual(got, []string{"s1", "s2"}) || find(f.hub, "s1").Title != "修登录页" {
 		t.Errorf("放回去的列表 %v", f.hub.Sessions())
 	}
+	if _, ok := f.hub.Settings().Workspace(f.id, "claude", "s3"); ok {
+		t.Error("删除成功的会话仍有右栏")
+	}
+	if _, ok := f.hub.Settings().Workspace(f.id, "claude", "s1"); !ok {
+		t.Error("被拒绝删除的会话丢了右栏")
+	}
 	errBySession = map[string]error{"s1": hubtest.Refuse("没有这个会话", sessionproto.CodeNoSession)}
 	why = nil
 	f.hub.Delete([]hostlink.Session{{Backend: f.id, ID: "s1"}}, nil, func(err error) { why = err })
+	if _, ok := f.hub.Settings().Workspace(f.id, "claude", "s1"); ok {
+		t.Error("不存在的会话仍有右栏")
+	}
 	if why != nil || f.hub.ForegroundID() != "" {
 		t.Errorf("已经没有的：%v，开着 %v", why, f.hub.ForegroundID() != "")
 	}

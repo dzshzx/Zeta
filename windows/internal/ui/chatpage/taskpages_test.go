@@ -33,7 +33,7 @@ func TestBackgroundTasksPage(t *testing.T) {
 	f.notSee(t, "1 运行中", "后台运行")
 	f.push(twoTasks)
 	f.see(t, "后台 1", "后台运行", "1 运行中", "监听构建日志", "查看后台任务")
-	f.see(t, "查找读配置的地方", "已结束 · 1")
+	f.see(t, "查找读配置的地方", "查看所有子代理")
 	f.click(t, "查看后台任务")
 	f.see(t, "后台任务", "监听构建日志", "后台命令 · 已运行 2 分 05 秒", "查找读配置的地方", "4 分钟前")
 	if got := f.sent("conv.task_output"); got != nil {
@@ -116,7 +116,7 @@ func TestTaskPageWhenGone(t *testing.T) {
 	f.see(t, "该任务已不存在")
 	f.click(t, "返回")
 	f.see(t, "暂无后台任务")
-	f.click(t, "返回")
+	f.click(t, "隐藏工作区")
 	f.see(t, "消息")
 }
 
@@ -194,5 +194,7 @@ func TestInspectorShowsLiveTaskProgress(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"tasks":[{"id":"a1","type":"local_agent","kind":"agent","description":"Zeta Boost\nAdapter","agent_type":"DeepCoder","tool_use_id":"call_1","started_at":` + ms(now) + `,"state":"running","progress":"Layer 0 Coding Worker\nRun unit tests","running":true,"readable":false}]`)
-	f.see(t, "代理 1", "子代理", "进行中 · 1", "Zeta Boost Adapter", "Layer 0 Coding Worker Run unit tests", "查看后台任务")
+	f.click(t, "展开会话详情")
+	f.click(t, "查看所有子代理")
+	f.see(t, "代理 1", "子代理", "进行中 · 1", "Zeta Boost Adapter", "Layer 0 Coding Worker Run unit tests")
 }

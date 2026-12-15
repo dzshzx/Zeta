@@ -102,6 +102,7 @@ type request struct {
 	Key         string                 `json:"key"`   // conv.open：重新打开核心里标识为 key 的对话（conv.state 的 key）；conv.image / conv.tool_detail：在哪个对话里
 	Image       string                 `json:"image"` // conv.image：图的 key
 	StepID      string                 `json:"step_id"`
+	Operation   string                 `json:"operation"`
 	SubagentID  string                 `json:"subagent_id"`
 	PromptID    string                 `json:"prompt_id"`
 	Lang        string                 `json:"lang"`
@@ -287,6 +288,18 @@ type askSpec struct {
 const mcpWait = 2 * time.Minute
 
 var asks = map[string]askSpec{
+	"conv.stop_task": {ask: func(c *Conversation, _ int, r request) <-chan answer {
+		if c.harness == sessionproto.HarnessCodex {
+			return c.controlSubagent(r.Task, "stop", "")
+		}
+		c.stopTask(r.Task)
+		out := make(chan answer, 1)
+		out <- answer{}
+		return out
+	}},
+	"conv.subagent_control": {wait: 45 * time.Second, ask: func(c *Conversation, _ int, r request) <-chan answer {
+		return c.controlSubagent(r.SubagentID, r.Operation, r.Text)
+	}},
 	"conv.task_output":  {ask: func(c *Conversation, _ int, r request) <-chan answer { return c.taskOutput(r.Task) }},
 	"conv.quota":        {ask: func(c *Conversation, _ int, _ request) <-chan answer { return c.queryQuota() }},
 	"conv.code_changes": {ask: func(c *Conversation, client int, r request) <-chan answer { return c.codeChanges(client, r.Target) }},
@@ -362,10 +375,6 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 	},
 	"conv.compact": func(c *Conversation, client int, _ request) (any, error) { return nil, c.compact(client) },
 	"conv.prepare": func(c *Conversation, client int, _ request) (any, error) { c.prepare(client); return nil, nil },
-	"conv.stop_task": func(c *Conversation, _ int, r request) (any, error) {
-		c.stopTask(r.Task)
-		return nil, nil
-	},
 	"conv.rewrite": func(c *Conversation, client int, r request) (any, error) {
 		return nil, c.rewrite(client, r.Target, r.Message)
 	},
