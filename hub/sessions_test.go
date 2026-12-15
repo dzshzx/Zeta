@@ -129,7 +129,7 @@ func TestDeletingAnActiveSessionIsRefusedByTheCore(t *testing.T) {
 	f := newChatFixture(t)
 	f.listed()
 	for _, id := range []string{"s1", "s3"} {
-		if err := f.hub.Settings().SetWorkspace(f.id, "claude", id, settings.Workspace{Pinned: true}); err != nil {
+		if err := f.hub.Settings().SetWorkspace(f.id, "claude", id, settings.Workspace{Docked: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
