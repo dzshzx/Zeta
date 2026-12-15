@@ -207,11 +207,12 @@ func ingestCodexEvent(ctx *Context, attrib *toolAttribution, known *codexAccount
 	} else {
 		dst = toolSource(acctlog.ToolCodex, acct)
 	}
-	pool := usage.PoolOf(acctlog.ToolCodex, re.Model, re.Tier)
-	tier := re.Tier
-	if tier == "" {
-		tier = "standard"
+	tier := usage.NormalizeTier(re.Tier)
+	book, err := ctx.bookForTool(acctlog.ToolCodex)
+	if err != nil {
+		return err
 	}
+	pool := usage.PoolOfNormalized(acctlog.ToolCodex, book.normalizedModel(acctlog.ToolCodex, re.Model), tier)
 	file := re.File
 	if re.ParentThreadID != "" && re.RootSessionID != "" && re.RootSessionID != re.ThreadID {
 		file = re.RootSessionID + "/subagents/" + re.File

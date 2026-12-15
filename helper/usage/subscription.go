@@ -30,10 +30,14 @@ type PoolInfo struct {
 // PoolOf 返回 (工具, 模型, 档位) 对应的额度池与是否计入订阅池。
 func PoolOf(tool, model, tier string) PoolInfo {
 	t := normTool(tool)
-	norm := NormalizeModel(t, model)
-	switch t {
+	return PoolOfNormalized(t, NormalizeModel(t, model), tier)
+}
+
+// PoolOfNormalized 按已归一化的模型名返回 (工具, 模型, 档位) 对应的额度池与是否计入订阅池。
+func PoolOfNormalized(tool, norm, tier string) PoolInfo {
+	switch normTool(tool) {
 	case "claude":
-		if strings.EqualFold(strings.TrimSpace(tier), "fast") {
+		if NormalizeTier(tier) == "fast" {
 			return PoolInfo{LimitID: "extra_usage", InSubscriptionPool: false}
 		}
 		return PoolInfo{LimitID: "seven_day", InSubscriptionPool: true}
@@ -166,14 +170,7 @@ func codexSubscriptionRule(norm, normTier string) SubscriptionRule {
 	}
 	switch normTier {
 	case "fast":
-		switch {
-		case isCodexGen6Or61(norm), norm == "gpt-5.5", strings.HasPrefix(norm, "gpt-5.5-"):
-			rule.TierFactor = 2.5
-		case norm == "gpt-5-mini":
-			rule.TierFactor = 1.8
-		default:
-			rule.TierFactor = 2.0
-		}
+		rule.TierFactor = codexFastFactor(norm)
 	case "ultrafast":
 		rule.TierFactor = codexUltrafastFactor(norm)
 	case "batch", "flex":
@@ -182,26 +179,39 @@ func codexSubscriptionRule(norm, normTier string) SubscriptionRule {
 	return rule
 }
 
+// codexFastFactor 是 Fast（priority）在订阅内额度的倍率（见 docs/usage-pricing.md「速度档倍率」及历史支持 Fast 的模型）。
+// 不支持 Fast 的模型（如 -pro、-cyber、-nano 等）Codex 按标准速度跑，会话记录里仍可能写着 priority，按 1 计。
+func codexFastFactor(norm string) float64 {
+	switch norm {
+	case "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-5.5":
+		return 2.5
+	case "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol",
+		"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
+		"gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex",
+		"gpt-5.2-codex", "gpt-5.2", "gpt-5.1-codex", "gpt-5.1", "gpt-5-codex", "gpt-5":
+		return 2.0
+	case "gpt-5-mini":
+		return 1.8
+	case "gpt-4.1", "gpt-4.1-mini":
+		return 1.75
+	case "gpt-4o":
+		return 1.7
+	default:
+		return 1.0
+	}
+}
+
 // codexUltrafastFactor 是 Ultrafast 在订阅内额度的倍率，与 API 价目和另购 credit 的倍率不同（见 docs/usage-pricing.md「速度档倍率」）。
-// 模型不支持时 Codex 按标准跑，会话记录里却照写用户设的 ultrafast，所以是 1。
+// 模型不支持时 Codex 按标准跑，会话记录里却照写用户设的 ultrafast，所以仅支持的 4 个模型乘倍率，其余统一按 1 计。
 func codexUltrafastFactor(norm string) float64 {
 	switch norm {
 	case "gpt-6-astra", "gpt-6.1-sol":
 		return 8
-	case "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna":
+	case "gpt-6.2-astra", "gpt-6.2-sol":
+		return 6
+	default:
 		return 1
 	}
-	if strings.HasPrefix(norm, "gpt-5") {
-		return 1
-	}
-	return 6
-}
-
-func isCodexGen6Or61(norm string) bool {
-	return norm == "gpt-6" ||
-		strings.HasPrefix(norm, "gpt-6-") ||
-		strings.HasPrefix(norm, "gpt-6.0") ||
-		strings.HasPrefix(norm, "gpt-6.1")
 }
 
 func agySubscriptionRule(norm, normTier string, at time.Time) SubscriptionRule {
@@ -271,10 +281,12 @@ func ApplySubscriptionCost(base ModelPrice, rule SubscriptionRule, tokens TokenC
 // EstimateSubscriptionCost 按「带生效日期的官方 API 基础单价 × 订阅倍率/覆盖表」一步算出订阅等值美元；
 // 找不到模型基础单价时 ok 为 false。
 func EstimateSubscriptionCost(tool, model, tier string, tokens TokenCounts, at time.Time, autoApproved bool) (float64, bool) {
-	base, ok := LookupBasePrice(tool, model, at)
+	t := normTool(tool)
+	norm := NormalizeModel(t, model)
+	base, ok := LookupBasePriceNormalized(norm, at)
 	if !ok {
 		return 0, false
 	}
-	rule := SubscriptionRuleFor(tool, model, tier, at)
+	rule := SubscriptionRuleForNormalized(t, norm, tier, at)
 	return ApplySubscriptionCost(base, rule, tokens, autoApproved), true
 }

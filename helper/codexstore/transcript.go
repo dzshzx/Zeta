@@ -64,6 +64,7 @@ type sessionMetaPayload struct {
 	Timestamp     string          `json:"timestamp"`
 	AgentNickname string          `json:"agent_nickname"`
 	AgentRole     string          `json:"agent_role"`
+	ThreadSource  string          `json:"thread_source"`
 	Source        json.RawMessage `json:"source"`
 	CLIVersion    string          `json:"cli_version"`
 	HistoryMode   string          `json:"history_mode"`
@@ -320,8 +321,6 @@ type timelineBuilder struct {
 	codexDir        string
 	threads         subAgentThreads
 	seq             int
-	currentModel    string
-	currentEffort   string
 	turnID          string
 	pendingSubagent map[string]subagentCallSpec
 	own             ownLines
@@ -329,6 +328,7 @@ type timelineBuilder struct {
 	line            int
 	refPrefix       string
 	forkDepth       int
+	autoReview      bool
 }
 
 // 用量与可见消息分开记录。请求可能只调用工具，也可能在最后一条文字回复之后才上报用量。
@@ -350,11 +350,11 @@ func (tl *Timeline) fullUsage(children map[string]childUsage) *usage.Tracker {
 		case ev.childCall != "":
 			samples := children[ev.childCall]
 			keys := slices.SortedFunc(maps.Keys(samples), func(a, b childUsageKey) int {
-				return cmp.Or(cmp.Compare(a.model, b.model), cmp.Compare(a.tier, b.tier), cmp.Compare(a.dayMs, b.dayMs))
+				return cmp.Or(cmp.Compare(a.model, b.model), cmp.Compare(a.tier, b.tier), cmp.Compare(a.dayMs, b.dayMs), boolCmp(a.autoReview, b.autoReview))
 			})
 			for _, k := range keys {
 				v := samples[k]
-				sample := usage.CodexUsage{TurnID: ev.sample.TurnID, Model: k.model, Tier: k.tier, AtMs: k.dayMs}
+				sample := usage.CodexUsage{TurnID: ev.sample.TurnID, Model: k.model, Tier: k.tier, AtMs: k.dayMs, AutoApproved: k.autoReview}
 				t.AddCodexChild(sample, usage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]})
 			}
 		default:
@@ -390,10 +390,10 @@ func (b *timelineBuilder) addAssistantBlock(ts int64, at int, blk transcript.Blo
 	b.insertEvent(conv.HistoryEvent{
 		Type:      "assistant",
 		Timestamp: ts,
-		Effort:    b.currentEffort,
+		Effort:    b.tl.Effort,
 		Message: &transcript.Message{
 			ID:      fmt.Sprintf("codex-msg-%d", b.seq+1),
-			Model:   b.currentModel,
+			Model:   b.tl.Model,
 			Content: transcript.Content{Blocks: []transcript.Block{blk}},
 		},
 	}, at)
@@ -432,16 +432,17 @@ func (b *timelineBuilder) consumeRaw(raw []byte, end int) bool {
 }
 
 func (b *timelineBuilder) consumeLine(rl rolloutLine) {
-	ts := parseTimestampMillis(rl.Timestamp)
 	if b.own.skips(rl) {
 		return
 	}
+	ts := parseTimestampMillis(rl.Timestamp)
 	switch rl.Type {
 	case "session_meta":
 		var m sessionMetaPayload
 		if json.Unmarshal(rl.Payload, &m) != nil {
 			return
 		}
+		b.autoReview = b.autoReview || m.isAutoReview()
 		if m.HistoryBase != nil {
 			b.consumeBase(*m.HistoryBase)
 		}
@@ -453,14 +454,9 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 				b.turnID = tc.TurnID
 				b.tl.openTurnID = tc.TurnID
 			}
-			if tc.Model != "" {
-				b.currentModel = tc.Model
-				b.tl.Model = tc.Model
-			}
-			if tc.ServiceTier != "" {
-				b.tl.Speed = tc.ServiceTier
-			}
-			b.currentEffort, b.tl.Effort = tc.Effort, tc.Effort
+			b.tl.Model = cmp.Or(tc.Model, b.tl.Model)
+			b.tl.Speed = cmp.Or(tc.ServiceTier, b.tl.Speed)
+			b.tl.Effort = tc.Effort
 		}
 	case "compacted":
 		if b.collectUsage {
@@ -527,16 +523,19 @@ func readThreadUsageSettings(raw json.RawMessage) *threadUsageSettings {
 }
 
 func (b *timelineBuilder) consumeThreadSettings(raw json.RawMessage) {
-	if settings := readThreadUsageSettings(raw); settings != nil {
-		if model := settings.Model; model != "" {
-			b.tl.Model, b.currentModel = model, model
-		}
-		b.tl.Effort, b.currentEffort = settings.ReasoningEffort, settings.ReasoningEffort
-		b.tl.Speed = cmp.Or(settings.ServiceTier, sessionproto.SpeedStandard)
+	settings := readThreadUsageSettings(raw)
+	if settings == nil {
+		return
 	}
+	b.tl.Model = cmp.Or(settings.Model, b.tl.Model)
+	b.tl.Effort = settings.ReasoningEffort
+	b.tl.Speed = cmp.Or(settings.ServiceTier, sessionproto.SpeedStandard)
 }
 
 func (b *timelineBuilder) consumeTokenCount(ts int64, raw json.RawMessage) {
+	if !fsutil.HasAny(raw, `"token_count"`, `"task_started"`, `"turn_aborted"`, `"task_complete"`) {
+		return
+	}
 	var ev eventMsgPayload
 	if json.Unmarshal(raw, &ev) != nil {
 		return
@@ -554,8 +553,8 @@ func (b *timelineBuilder) consumeTokenCount(ts int64, raw json.RawMessage) {
 		return
 	}
 	sample := usage.CodexUsage{
-		TurnID: cmp.Or(ev.TurnID, b.turnID), Model: b.currentModel, Window: ev.Info.ModelContextWindow,
-		Tier: b.tl.Speed, AtMs: ts,
+		TurnID: cmp.Or(ev.TurnID, b.turnID), Model: b.tl.Model, Window: ev.Info.ModelContextWindow,
+		Tier: b.tl.Speed, AtMs: ts, AutoApproved: b.autoReview,
 		Last: ev.Info.LastTokenUsage.tokens(), Total: ev.Info.TotalTokenUsage.tokens(),
 	}
 	if sample.Total != nil {

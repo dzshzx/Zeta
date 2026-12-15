@@ -803,3 +803,11 @@ func TestCodexLegacyAdoptBeforeFirstUsage(t *testing.T) {
 		t.Fatalf("未收到读数的进行中轮次并入了上一轮：%+v", got)
 	}
 }
+
+func TestCodexAutoReviewFreeInTracker(t *testing.T) {
+	meter := New()
+	meter.ObserveCodex(CodexUsage{TurnID: "a", Model: "codex-auto-review", Tier: "priority", Total: &Tokens{Input: 100000, Output: 10000}})
+	meter.AddCodexChild(CodexUsage{TurnID: "a", Model: "gpt-5.4", Tier: "priority", AutoApproved: true}, Tokens{Input: 50000, Output: 5000})
+	snap := meter.Snapshot(nil)
+	near(t, "auto review cost", snap.TotalCost, 0, 1e-12)
+}

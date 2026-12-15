@@ -260,3 +260,30 @@ func TestReadRolloutUsageTierClearedBySettings(t *testing.T) {
 		t.Fatalf("速度档：%+v（%v）", res.Events, err)
 	}
 }
+
+func TestReadRolloutUsageSkipsSubagentInheritedPrefixAndKeepsSettings(t *testing.T) {
+	p := filepath.Join(Dir(t.TempDir()), "sessions", "2026", "12", "10", "rollout-2026-12-10T08-00-00-"+testSID2+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := strings.Join([]string{
+		`{"ordinal":0,"timestamp":"2026-12-10T08:00:00Z","type":"session_meta","payload":{"id":"` + testSID2 + `","session_id":"` + testSID1 + `","subagent_history_start_ordinal":4,"source":{"subagent":{"thread_spawn":{"parent_thread_id":"` + testSID1 + `","agent_role":"worker"}}}}}`,
+		`{"ordinal":1,"timestamp":"2026-12-10T08:00:00Z","type":"session_meta","payload":{"id":"` + testSID1 + `","session_id":"` + testSID1 + `","thread_source":"user"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-10T08:00:01Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol","service_tier":"ultrafast"}}}`,
+		// 父会话历史累计 1000，属于继承前缀（ordinal < 4），不得入库且不得污染子会话从 0 开始计数的 PrevTotal
+		`{"ordinal":3,"timestamp":"2026-12-10T08:00:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"output_tokens":100,"total_tokens":1100}}}}`,
+		// 子会话自身的首笔请求（ordinal == 4），从 0 独立累计且无 last_token_usage
+		`{"ordinal":4,"timestamp":"2026-12-10T08:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":300,"cached_input_tokens":100,"output_tokens":40,"total_tokens":340}}}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := ReadRolloutUsage(p, RolloutUsageState{})
+	if err != nil || len(res.Events) != 1 {
+		t.Fatalf("subagent inherited prefix events = (%+v, %v), want 1 event", res.Events, err)
+	}
+	ev := res.Events[0]
+	if ev.Model != "gpt-6.2-sol" || ev.Tier != "ultrafast" || ev.FreshInputTokens != 200 || ev.CachedInputTokens != 100 || ev.OutputTokens != 40 {
+		t.Fatalf("unexpected subagent event: %+v", ev)
+	}
+}

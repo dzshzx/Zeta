@@ -547,6 +547,72 @@ func TestConversationUsagePricesEachRecordedSpeed(t *testing.T) {
 	}
 }
 
+func TestConversationUsageSubagentInheritedSpeedAndForkSpeedReset(t *testing.T) {
+	codexDir := Dir(t.TempDir())
+	const guardID = "019b1234-5678-7abc-def0-555555555555"
+	const forkID = "019b1234-5678-7abc-def0-666666666666"
+	write := func(sid string, lines ...string) string {
+		p := filepath.Join(codexDir, "sessions", "2026", "12", "10", "rollout-2026-12-10T10-00-00-"+sid+".jsonl")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// 子代理 1：通过 subagent_history_start_ordinal 继承父会话 thread_settings_applied 的 ultrafast（6×），随后切回标准（1×）
+	write(testSID2,
+		`{"ordinal":0,"timestamp":"2026-12-10T10:00:01Z","type":"session_meta","payload":{"id":"`+testSID2+`","subagent_history_start_ordinal":2,"source":{"subagent":{"thread_spawn":{"parent_thread_id":"`+testSID1+`","agent_role":"worker"}}}}}`,
+		`{"ordinal":1,"timestamp":"2026-12-10T10:00:01Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol","service_tier":"ultrafast"}}}`,
+		`{"ordinal":2,"timestamp":"2026-12-10T10:00:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000000,"output_tokens":100000}}}}`,
+		`{"ordinal":3,"timestamp":"2026-12-10T10:00:03Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol"}}}`,
+		`{"ordinal":4,"timestamp":"2026-12-10T10:00:04Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":2000000,"output_tokens":200000}}}}`,
+	)
+	// 子代理 2：guardian_review（自动审批免费 $0）
+	write(guardID,
+		`{"ordinal":0,"timestamp":"2026-12-10T10:00:01Z","type":"session_meta","payload":{"id":"`+guardID+`","thread_source":"guardian_review","source":{"subagent":{"other":"guardian"}}}}`,
+		`{"ordinal":1,"timestamp":"2026-12-10T10:00:01Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"codex-auto-review","service_tier":"priority"}}}`,
+		`{"ordinal":2,"timestamp":"2026-12-10T10:00:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":500000,"output_tokens":50000}}}}`,
+	)
+	parentPath := write(testSID1,
+		`{"ordinal":0,"timestamp":"2026-12-10T10:00:00Z","type":"session_meta","payload":{"id":"`+testSID1+`"}}`,
+		`{"ordinal":1,"timestamp":"2026-12-10T10:00:00Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-10T10:00:00Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol","service_tier":"ultrafast"}}}`,
+		`{"ordinal":3,"timestamp":"2026-12-10T10:00:01Z","type":"response_item","payload":{"type":"function_call","call_id":"c1","name":"spawn_agent","arguments":"{}"}}`,
+		`{"ordinal":4,"timestamp":"2026-12-10T10:00:05Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"{\"agent_id\":\"`+testSID2+`\"}"}}`,
+		`{"ordinal":5,"timestamp":"2026-12-10T10:00:05Z","type":"response_item","payload":{"type":"function_call","call_id":"c2","name":"spawn_agent","arguments":"{}"}}`,
+		`{"ordinal":6,"timestamp":"2026-12-10T10:00:06Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c2","output":"{\"agent_id\":\"`+guardID+`\"}"}}`,
+	)
+	tl, err := ReadTimeline(parentPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker, _ := tl.ConversationUsage(codexDir)
+	// 子代理 1 第一笔：(1M*2 + 0.1M*10)/1e6 * 6 = 3 * 6 = 18.0；第二笔：3 * 1 = 3.0；guardian = 0；合计 21.0
+	if got := tracker.Snapshot(nil).TotalCost; got == nil || math.Abs(*got-21.0) > 1e-9 {
+		t.Fatalf("子代理速度档与自动审批免费折算总价 = %v，应为 21.0", got)
+	}
+
+	// 分叉会话通过 history_base 重放父会话前缀后，自身不应沿用父会话的 ultrafast 速度档
+	forkPath := write(forkID,
+		`{"ordinal":7,"timestamp":"2026-12-10T10:01:00Z","type":"session_meta","payload":{"id":"`+forkID+`","forked_from_id":"`+testSID1+`","history_base":{"thread_id":"`+testSID1+`","end_ordinal_exclusive":3}}}`,
+		`{"ordinal":8,"timestamp":"2026-12-10T10:01:01Z","type":"turn_context","payload":{"turn_id":"t2","model":"gpt-6.2-sol"}}`,
+		`{"ordinal":9,"timestamp":"2026-12-10T10:01:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000000,"output_tokens":100000}}}}`,
+	)
+	forkTL, err := ReadTimeline(forkPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if forkTL.Speed != "" {
+		t.Fatalf("分叉会话未设速度档时 Speed = %q，不应继承父会话 ultrafast", forkTL.Speed)
+	}
+	forkTracker, _ := forkTL.ConversationUsage(codexDir)
+	if got := forkTracker.Snapshot(nil).TotalCost; got == nil || math.Abs(*got-3.0) > 1e-9 {
+		t.Fatalf("分叉新轮次费用 = %v，应按标准速度 3.0 计", got)
+	}
+}
+
 func TestReadTimelineEffortModes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rollout-2026-12-05T10-00-00-"+testSID1+".jsonl")
 	lines := sampleRolloutLines(testSID1, "/w", "问", "答")

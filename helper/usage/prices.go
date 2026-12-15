@@ -206,6 +206,9 @@ func stripEffortSuffix(name string) string {
 }
 
 func collapseHyphens(s string) string {
+	if !strings.ContainsAny(s, " \t_") && !strings.Contains(s, "--") && !strings.HasPrefix(s, "-") && !strings.HasSuffix(s, "-") {
+		return s
+	}
 	s = strings.Map(func(r rune) rune {
 		if r == ' ' || r == '\t' || r == '_' {
 			return '-'
@@ -241,7 +244,10 @@ func NormalizeModel(tool, model string) string {
 	if t == "agy" && strings.Contains(lower, "claude") {
 		t = "claude"
 	}
-	stripped := strings.TrimSpace(reBracketSuffix.ReplaceAllString(lower, ""))
+	stripped := lower
+	if strings.ContainsAny(lower, "[(") {
+		stripped = strings.TrimSpace(reBracketSuffix.ReplaceAllString(lower, ""))
+	}
 	if t == "claude" {
 		return normalizeClaudeModel(stripped)
 	}
@@ -262,15 +268,17 @@ func NormalizeModel(tool, model string) string {
 	if resolved, ok := resolveKnown(name); ok {
 		return resolved
 	}
-	if trimmed := reTrailingDate.ReplaceAllString(name, ""); trimmed != "" {
-		name = trimmed
-	}
-	if resolved, ok := resolveKnown(name); ok {
-		return resolved
-	}
-	name = stripEffortSuffix(name)
-	if resolved, ok := resolveKnown(name); ok {
-		return resolved
+	if n := len(name); n >= 9 && name[n-1] >= '0' && name[n-1] <= '9' {
+		if trimmed := reTrailingDate.ReplaceAllString(name, ""); trimmed != "" {
+			name = trimmed
+		}
+		if resolved, ok := resolveKnown(name); ok {
+			return resolved
+		}
+		name = stripEffortSuffix(name)
+		if resolved, ok := resolveKnown(name); ok {
+			return resolved
+		}
 	}
 	return name
 }

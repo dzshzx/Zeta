@@ -27,9 +27,9 @@ func (c *Conversation) speedView() (value *string, inherited bool) {
 		return nil, false
 	}
 	v := c.speed.shown(c.proc != nil)
-	if f := c.tool().DefaultSpeed; v == "" && f != nil {
+	if f := c.tool().DefaultSpeed; v == "" && f != nil && !c.resumed() {
 		v = f()
-		inherited = v == sessionproto.SpeedUltrafast && !c.resumed()
+		inherited = v == sessionproto.SpeedUltrafast
 	}
 	v = cmp.Or(v, sessionproto.SpeedStandard)
 	return &v, inherited
@@ -64,7 +64,7 @@ func (c *Conversation) applySpeed(p *process) {
 
 func (c *Conversation) restoreSpeed(recorded string) {
 	if c.speed.known == "" {
-		c.speed.known = shownSpeed(recorded)
+		c.speed.known = cmp.Or(shownSpeed(recorded), sessionproto.SpeedStandard)
 	}
 }
 

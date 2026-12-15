@@ -43,7 +43,7 @@ func (b *bridge) loadConfig() {
 	b.RunOnLoop(func() {
 		b.configRead = err == nil
 		b.defaultModel = cmp.Or(strings.TrimSpace(res.Config.Model), b.defaultModel)
-		b.speed.config = res.Config.ServiceTier
+		b.speed.setConfig(res.Config.ServiceTier)
 		if !b.modeChosen {
 			b.userMode = mode
 		}
