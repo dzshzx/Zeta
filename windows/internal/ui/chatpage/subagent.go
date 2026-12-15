@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"context"
 	"strings"
-	"time"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
@@ -50,9 +50,6 @@ func (a *Page) openSubagent(p *chatPane, toolUseID string) {
 	v.list.NewSVGWebView = p.list.NewSVGWebView
 	v.list.Files = a.images
 	a.wireStores(v.list, p.src.Backend, p.convID, toolUseID, paneSessionFn(p))
-	v.list.ExpandWork = true
-	// 内容最宽同设置页，步骤连成一张卡片
-	v.list.Width, v.list.Framed = widget.PageWidth, true
 	p.pages.stack = append(p.pages.stack, subpage{agent: v})
 	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Watch(ctx, chat.SubagentTarget(toolUseID), true)
@@ -77,7 +74,7 @@ func (v *subagentView) follow(s chat.Subagent) {
 	v.rev = s.Rev
 }
 
-// subagentState 是概要卡片上的状态：核心给的结论（conv.subagent 的 state）换成文案，在跑和结局照任务的说法（taskState）。
+// subagentState 是对话标题下的状态：核心给的结论（conv.subagent 的 state）换成文案，在跑和结局照任务的说法（taskState）。
 // 还没推来时是正在读取。协同工作板的成员照看板的说法（工作中、等待、已终止）。
 func subagentState(s chat.Subagent) (string, widget.StatusTone) {
 	if s.SwarmStatus != "" {
@@ -120,18 +117,15 @@ func noStepsText(s chat.Subagent, failed string) string {
 	case s.State == sessionproto.SubagentReadFailed:
 		return s.Failure
 	case s.State == sessionproto.SubagentLoading, s.State == "":
-		return locales.CommonLoading()
+		return ""
 	}
 	return locales.SubagentNoSteps()
 }
 
-// subagentPage 是子代理页：顶上是概要（说明、状态、类型、模型、工具调用；它在后台任务清单里时另有用时、所属对话和停止）
-// 和交给它的指令，下面是它的步骤，
-// 和聊天里的条目一样画，装在一张白色卡片里，卡片跟着步骤的多少长；运行中最后一行在转。整页一起滚动（同手机版）：
-// 概要和指令是聊天列表的头部（Header），还没有步骤时头部下面是说明卡片。
-func (a *Page) subagentPage(p *chatPane, v *subagentView) {
-	c := ui.Current()
-	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
+// 子代理与主对话共用聊天列表。标题始终可见，交给它的指令随首条消息滚动。
+func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
+	back := viewstate.Action(func() { a.back(p) })
+	ui.Shortcut(0, ui.KeyEscape, back)
 	current := func() chat.Subagent {
 		if p.src.Conv != nil {
 			s, _ := p.src.Conv.Subagent(v.toolUseID)
@@ -139,138 +133,198 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView) {
 		}
 		return chat.Subagent{}
 	}
-	syncList := func() {
+	l := v.list
+	ui.Watch(viewstate.Changes(), func(uint64, uint64) {
 		if p.src.Conv != v.conv {
 			v.conv = p.src.Conv
-			v.list.LoadInlineImage = p.list.LoadInlineImage
-			v.list.LoadMarkdownImage = a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, v.toolUseID)
-			v.list.LoadToolDetail = a.toolDetailLoader(p.src.Backend, p.src.Conv, v.toolUseID)
+			l.LoadInlineImage = p.list.LoadInlineImage
+			l.LoadMarkdownImage = a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, v.toolUseID)
+			l.LoadToolDetail = a.toolDetailLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 		}
-		s := current()
-		if s.Rev != v.rev {
+		if s := current(); s.Rev != v.rev {
 			v.follow(s)
 		}
-	}
-	ui.Watch(viewstate.Changes(), func(uint64, uint64) { syncList() })
-	widget.Header(locales.SubagentTitle(), func() { a.back(p) })
-	l := v.list
+	})
 	l.Header = func() {
-		ui.DynamicOn(viewstate.Changes(), func(uint64) {
+		// 计时和流式更新不能重建指令气泡，否则读长指令时选区和滚动位置会丢失。
+		type head struct {
+			prompt, problem, state, failure, watchFailure string
+			skipped                                       int
+			empty, open                                   bool
+		}
+		ui.DynamicOn(viewstate.Bind(func() head {
 			s := current()
-			var task *tasks.Task
-			if t, listed := p.state.AgentTask(v.toolUseID); listed {
-				task = &t
-				if t.Running() {
-					ui.OnCleanup(c.After(time.Second, viewstate.Refresh))
-				}
+			prompt := s.Prompt
+			if len(s.Items) != 0 && s.Items[0].Kind == items.User && s.Items[0].Peer == "" && s.Items[0].Text == prompt {
+				prompt = ""
 			}
-			a.subagentHead(p, v, s, task)
-			if len(l.Items()) == 0 {
-				noSteps(v, s)
+			return head{prompt, s.Error, s.State, s.Failure, v.failed, s.Skipped, len(s.Items) == 0, v.promptOpen}
+		}), func(h head) {
+			if h.problem != "" {
+				textBlock(locales.TasksError(), h.problem, false, true)
+			}
+			if h.prompt != "" {
+				promptBlock(v, h.prompt)
+			}
+			if h.skipped > 0 {
+				widget.Footnote(locales.SubagentStepsSkipped(h.skipped)).Style(style.Padding(8, 0))
+			}
+			if h.empty {
+				noSteps(v, current())
 			}
 		})
 	}
 	l.Footer = func() {
 		ui.Show(viewstate.Bind(func() bool { return current().State == sessionproto.SubagentRunning }), func() { working().Style(style.Padding(10, 0, 14, 0)) })
 	}
-	l.View().Style(style.Grow(1), style.MinHeight(0))
+	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Background(widget.Of().Window)).Children(func() {
+		ui.DynamicOn(viewstate.Changes(), func(uint64) {
+			a.subagentHeader(p, v, current(), inRail, back)
+		})
+		l.View().Style(style.Grow(1), style.MinHeight(0))
+	})
 }
 
-func (a *Page) subagentHead(p *chatPane, v *subagentView, s chat.Subagent, task *tasks.Task) {
-	// 概要由核心给：记录旁的 meta 还没读到时它先用发起子代理的 Agent 调用的参数填上；核心的第一份还没推到时中枢用任务清单里的垫上
+func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inRail bool, back func()) {
+	k := widget.Of()
 	var meta chat.SubagentMeta
 	if s.Meta != nil {
 		meta = *s.Meta
 	}
-	meta.Description = cmp.Or(meta.Description, locales.SubagentTitle())
-	a.subagentSummary(p, s, meta, task)
-	if s.Error != "" {
-		textBlock(locales.TasksError(), s.Error, false, true)
+	id := v.toolUseID
+	name := cmp.Or(tasks.SingleLine(meta.Description), meta.AgentType, locales.SubagentTitle())
+	task, listed := p.state.AgentTask(id)
+	started, running := task.StartedAt, task.Running()
+	var ended int64
+	if task.EndedAt != nil {
+		ended = *task.EndedAt
 	}
-	if s.Prompt != "" {
-		promptBlock(v, s.Prompt)
+	if tree := p.state.AgentTree; tree != nil {
+		for _, r := range tree.Roots {
+			if r.ID != "" && (r.ID == id || r.ID == meta.AgentID) {
+				id = r.ID
+				name = cmp.Or(tasks.SingleLine(r.Role), tasks.SingleLine(r.Label), name)
+				if !listed {
+					started, ended = r.StartedAt, r.EndedAt
+					running = chat.AgentTreeRootOngoing(r, p.state.Process)
+				}
+				break
+			}
+		}
 	}
-	title := locales.SubagentSteps()
-	if s.Skipped > 0 {
-		title = locales.SubagentStepsSkipped(s.Skipped)
-	}
-	widget.SectionHeading(title).Style(style.Padding(8, 32, 8, 32))
-}
-
-// subagentSummary 是概要卡片：第一行说明和状态，第二行类型、模型、思考强度、工具调用次数（知道的才列）。手机版一项一行，
-// 桌面版宽，压成两行。它在后台任务清单里（task 不为 nil）时下面另有用时、所属对话，运行中最后是停止。
-func (a *Page) subagentSummary(p *chatPane, s chat.Subagent, meta chat.SubagentMeta, task *tasks.Task) {
-	k := widget.Of()
-	description := meta.Description
-	var facts []string
-	if meta.AgentType != "" {
-		facts = append(facts, locales.SubagentKind(meta.AgentType))
-	}
+	var model []string
 	if meta.Model != "" {
-		facts = append(facts, locales.SubagentModel(a.modelDisplayName(p, meta.Model)))
+		model = append(model, a.modelDisplayName(p, meta.Model))
 	}
 	if meta.Effort != "" {
-		facts = append(facts, locales.SubagentEffort(claudecfg.EffortLabel(meta.Effort)))
+		model = append(model, claudecfg.EffortLabel(meta.Effort))
+	}
+	hint := name
+	if meta.AgentType != "" && meta.AgentType != name {
+		hint += "\n" + locales.SubagentKind(meta.AgentType)
+	}
+	if s.ToolUses > 0 {
+		hint += "\n" + locales.SubagentToolUses(s.ToolUses)
+	}
+	bar := ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.NoShrink(true))
+	if inRail {
+		bar.Style(style.Height(44), style.Padding(0, 16, 0, 8))
+	} else {
+		bar.Style(style.Height(widget.TitleBarHeight), style.Padding(func() style.Edges {
+			return style.Pad(0, widget.EndInset(24), 0, 16)
+		})).DragWindow()
+	}
+	bar.Children(func() {
+		widget.FlatButton(widget.IconBack, locales.WidgetBack(), widget.FlatMD, widget.FlatIconMD).OnClick(back)
+		agentAvatar(id, 24)
+		ui.Text(name).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightPageTitle)), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).Tooltip(hint)
+		if len(model) > 0 {
+			text := strings.Join(model, " · ")
+			ui.Text(text).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.MaxWidth(style.Percent(46)), style.NoShrink(true), style.SingleLine(true), style.Ellipsis("…")).Tooltip(text)
+		}
+	})
+	state, tone := subagentState(s)
+	var facts []string
+	if !inRail && meta.AgentType != "" && meta.AgentType != name {
+		facts = append(facts, meta.AgentType)
 	}
 	if s.ToolUses > 0 {
 		facts = append(facts, locales.SubagentToolUses(s.ToolUses))
 	}
-	widget.Group("", "", func(l *widget.List) {
-		l.Custom(func() {
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2), style.Padding(4, 0)).Children(func() {
-				ui.Text(description).Style(style.FontSize(widget.SizeHeadlineXS), style.TextColor(k.Text), style.MaxLines(2), style.Ellipsis("…")).Selectable()
-				if len(facts) > 0 {
-					ui.Text(strings.Join(facts, " · ")).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
-				}
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.MinHeight(26), style.Gap(8), style.Padding(0, 16, 6, 24), style.NoShrink(true)).Children(func() {
+		ui.Text(state).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.StatusTextColor(k, tone)), style.SingleLine(true), style.NoShrink(true))
+		if started > 0 && (running || ended >= started) {
+			elapsed := ended - started
+			if running {
+				elapsed = a.tickSince(started)
+			}
+			ui.Text(tasks.FormatElapsedIn(i18n.Locale(), elapsed)).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
+		}
+		if len(facts) > 0 {
+			text := strings.Join(facts, " · ")
+			// 侧栏过窄时不留半截工具计数，悬停标题仍能读到完整的类型与调用次数。
+			space := ui.Box().Style(style.Grow(1), style.MinWidth(0))
+			space.Children(func() {
+				ui.Show(func() bool { return !inRail || space.Size().Get().Width >= 98 }, func() {
+					ui.Text(text).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(style.Percent(100))).Tooltip(text)
+				})
 			})
-			state, stateTone := subagentState(s)
-			ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-				if stateTone == widget.StatusRunning {
-					widget.Spinner().Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
+		} else {
+			ui.Spacer()
+		}
+		if listed {
+			widget.FlatButton(widget.IconExternal, locales.TasksOwner(), widget.FlatSM, widget.FlatIconSM).Tooltip(a.chatTitle(p)).OnClick(viewstate.Action(func() { a.closePages(p); a.shell.ShowTasks(false) }))
+			if task.Running() {
+				label := locales.TasksStop()
+				if task.Stopping {
+					label = locales.TasksStopping()
 				}
-				ui.Text(state).Style(style.FontSize(widget.SizeBodyM), style.TextColor(widget.StatusTextColor(k, stateTone)), style.SingleLine(true), style.NoShrink(true))
-			})
-		})
-		if task != nil {
-			a.elapsedRow(l, *task)
-			a.ownerAndStopRows(l, p, *task)
+				widget.FlatButton(widget.IconStop, label, widget.FlatSM, widget.FlatIconSM).Disabled(task.Stopping || !p.state.Process).OnClick(viewstate.Action(func() {
+					p.pages.stop.open, p.pages.stop.task = true, task
+				}))
+			}
 		}
 	})
+	ui.Box().Style(style.Width(style.Fill), style.Height(1), style.NoShrink(true), style.Background(k.Divider))
 }
 
 func promptBlock(v *subagentView, prompt string) {
 	k := widget.Of()
-	long := len([]rune(prompt)) > 160 || strings.Count(prompt, "\n") > 2
-	widget.Group(locales.CommonPrompt(), "", func(*widget.List) {
+	long := utf8.RuneCountInString(prompt) > 160 || strings.Count(prompt, "\n") > 2
+	widget.Surface{Shape: widget.ShapeBubble, Fill: k.Bubble}.Paint(ui.Column()).
+		Style(style.AlignSelf(style.End), style.MaxWidth(style.Percent(80)), style.Padding(10.5, 16), style.Margin(4, 0, 12, 0)).
+		ContextMenu(func(m *ui.Menu) {
+			m.Item(locales.CommonCopy()).OnClick(func() { chatview.CopyMarkdown(prompt) })
+		}).Children(func() {
 		text := func() ui.Element {
-			return ui.Text(prompt).Style(style.FontSize(widget.SizeBodyM), style.LineHeight(1.5), style.TextColor(k.Text), style.Width(style.Fill), style.Padding(12, 16))
+			return ui.Text(prompt).Style(style.FontSize(widget.SizeBodyXL), style.LineHeight(1.44), style.TextColor(k.Text))
 		}
 		switch {
 		case !long:
-			ui.Box().Style(style.Width(style.Fill)).Selectable().Children(func() { text() })
+			ui.Box().Selectable().Children(func() { text() })
 		case !v.promptOpen:
-			text().Style(style.MaxLines(3), style.Ellipsis("…"), style.Cursor(style.CursorPointer)).Role(ui.RoleButton).Label(locales.SubagentExpandPrompt()).
-				OnClick(viewstate.Action(func() { v.promptOpen = true }))
+			text().Style(style.MaxLines(3), style.Ellipsis("…"))
+			widget.TextButton(locales.SubagentExpandPrompt()).Expanded(false).Style(style.AlignSelf(style.Start), style.Margin(4, 0, 0, -10)).OnClick(viewstate.Action(func() { v.promptOpen = true }))
 		default:
 			ui.ScrollView().Key("subagent/prompt").Style(style.Width(style.Fill), style.MaxHeight(240)).Selectable().Children(func() { text() })
-			widget.SmallButton(locales.SubagentCollapse()).OnClick(viewstate.Action(func() { v.promptOpen = false })).Style(style.Margin(0, 16, 10, 16), style.AlignSelf(style.Start))
+			widget.TextButton(locales.SubagentCollapse()).Expanded(true).Style(style.AlignSelf(style.Start), style.Margin(4, 0, 0, -10)).OnClick(viewstate.Action(func() { v.promptOpen = false }))
 		}
 	})
 }
 
 func noSteps(v *subagentView, s chat.Subagent) {
-	widget.Group("", "", func(l *widget.List) {
-		switch {
-		case s.State == sessionproto.SubagentRunning:
-			widget.LoadingRow(l, locales.SubagentWorking())
-		case v.failed != "", s.State == sessionproto.SubagentReadFailed:
-			widget.ErrorRow(l, noStepsText(s, v.failed), "", nil)
-		case s.State == sessionproto.SubagentLoading, s.State == "":
-			widget.LoadingRow(l, locales.CommonLoading())
-		default:
-			widget.EmptyRow(l, noStepsText(s, v.failed))
-		}
-	})
+	if s.State == sessionproto.SubagentRunning && v.failed == "" {
+		working().Style(style.Padding(10, 0, 14, 0))
+		return
+	}
+	text := noStepsText(s, v.failed)
+	if v.failed != "" || s.State == sessionproto.SubagentReadFailed {
+		widget.Group("", "", func(l *widget.List) { widget.ErrorRow(l, text, "", nil) })
+		return
+	}
+	if text != "" {
+		widget.Footnote(text).Style(style.Padding(10, 0))
+	}
 }
 
 func working() ui.Element {

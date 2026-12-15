@@ -35,19 +35,24 @@ func TestSubagentPageFromTheChat(t *testing.T) {
 	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"toolu_a1","watch":true}` {
 		t.Fatalf("看：%v", got)
 	}
-	f.see(t, "子代理", "正在读取", "正在读取…")
+	f.see(t, "子代理", "正在读取")
 	f.notSee(t, "查找读配置的地方", "交给它的指令")
 	// 记录还没读到：核心先用发起它的 Agent 调用的参数填上说明、类型、指令
 	f.link().Push(`{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","full":true,"items":[],
 		"meta":{"agent_id":"","agent_type":"Explore","description":"查找读配置的地方","model":"","finished":false,"stopped":false,"background":null},
 		"prompt":"找出所有直接读 config 文件的地方，列出文件和行号","tool_uses":0,"running":false,"loaded":false,"missing":false,"file":"","skipped":0,"state":"loading"}`)
 	f.tt.Frame()
-	f.see(t, "查找读配置的地方", "正在读取", "子代理类型 Explore", "交给它的指令", "正在读取…")
+	f.see(t, "查找读配置的地方", "正在读取", "Explore", "找出所有直接读 config 文件的地方，列出文件和行号")
+	f.notSee(t, "交给它的指令")
 	f.link().Push(uitest.ToolLooks(agentLog))
 	f.tt.Frame()
-	f.see(t, "运行中", "子代理类型 Explore · 模型 Haiku 4.5 · 工具调用 2 次", "找到 config.go 和 main.go 两处，server.go 交给另一个子代理细看。", "正在工作")
-	f.notSee(t, "正在读取…")
+	f.see(t, "运行中", "Haiku 4.5", "Explore · 工具调用 2 次", "找到 config.go 和 main.go 两处，server.go 交给另一个子代理细看。", "正在工作")
+	f.notSee(t, "正在读取")
 
+	if f.shows("子代理：细看 server.go") {
+		t.Fatal("对话默认应收起多步工具组")
+	}
+	f.click(t, "正在处理第 2 步 · 子代理：细看 server.go")
 	f.click(t, "子代理：细看 server.go")
 	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"toolu_n1","watch":true}` {
 		t.Fatalf("看里面那个：%v", got)
@@ -67,7 +72,7 @@ func TestSubagentPageFromTheChat(t *testing.T) {
 	f.link().Push(`{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","at":0,"remove":0,"items":[],"meta":null,
 		"prompt":"找出所有直接读 config 文件的地方，列出文件和行号","tool_uses":3,"running":false,"loaded":true,"outcome":"completed","file":"x","skipped":4,"state":"completed"}`)
 	f.tt.Frame()
-	f.see(t, "已完成", "步骤 · 更早的 4 条记录未载入")
+	f.see(t, "已完成", "更早的 4 条记录未载入")
 	f.notSee(t, "正在工作")
 	f.click(t, "返回")
 	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"toolu_a1","watch":false}` {
@@ -82,7 +87,7 @@ func TestSubagentPageFromATask(t *testing.T) {
 	f.push(`"busy":true,` + twoTasks)
 	f.click(t, "查看后台任务")
 	f.click(t, "查找读配置的地方")
-	f.see(t, "查找读配置的地方", "子代理类型 Explore", "用时", "6 秒", "所属对话", "交给它的指令", "找出所有直接读 config 文件的地方")
+	f.see(t, "查找读配置的地方", "Explore", "6 秒", "所属对话", "找出所有直接读 config 文件的地方")
 	f.notSee(t, "停止这个任务")
 	if got := f.sent("conv.subagent"); len(got) != 1 || !strings.Contains(got[0], `"tool_use_id":"toolu_a1","watch":true`) {
 		t.Fatalf("看：%v", got)
@@ -93,7 +98,33 @@ func TestSubagentPageFromATask(t *testing.T) {
 	f.tt.Frame()
 	f.see(t, "未找到该子代理的记录：可能尚未写入，或对话已被删除")
 	f.click(t, "返回")
-	f.see(t, "子代理 · Explore · 已完成 · 用时 6 秒")
+	f.see(t, "查找读配置的地方", "已结束 · 1", "4 分钟前")
+}
+
+// 聊天步骤用工具调用 ID，执行树用子会话 ID。从两个入口打开时，名字和耗时都要对得上树里的同一个根节点。
+func TestSubagentHeaderUsesRootNameAndElapsedWithoutTask(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.pushItems(agentItems)
+	tree := `"process":true,"agent_tree":{"totalNodes":1,"roots":[{"id":"ag1","role":"核对配置","label":"Explore","startedAt":` + ms(now.Add(-65*time.Second))
+	f.push(tree + `,"status":"running"}]}`)
+	f.app.openSubagent(f.app.pane, "toolu_a1")
+	log := strings.Replace(agentLog, `"model":"claude-haiku-4-5"`, `"model":"claude-haiku-4-5","effort":"high"`, 1)
+	f.link().Push(uitest.ToolLooks(log))
+	f.tt.Frame()
+	f.see(t, "核对配置", "Haiku 4.5 · 高", "1 分 05 秒")
+	f.notSee(t, "停止这个任务", "所属对话")
+	name, ok := f.tt.Find("核对配置")
+	model, found := f.tt.Find("Haiku 4.5 · 高")
+	if !ok || !found || name.Y >= widget.TitleBarHeight || model.Y >= widget.TitleBarHeight || name.X+name.W > model.X {
+		t.Fatalf("标题和模型应在顶栏并排显示：%v %v", name, model)
+	}
+	f.app.now = func() time.Time { return now.Add(time.Minute) }
+	f.push(tree + `,"status":"completed","endedAt":` + ms(now.Add(-10*time.Second)) + `}]}`)
+	f.link().Push(uitest.ToolLooks(strings.Replace(log, `"state":"running"`, `"state":"completed"`, 1)))
+	f.tt.Frame()
+	f.see(t, "已完成", "55 秒")
+	f.notSee(t, "2 分 05 秒", "正在工作")
 }
 
 func TestSubagentPageStopsATask(t *testing.T) {
@@ -104,7 +135,7 @@ func TestSubagentPageStopsATask(t *testing.T) {
  "tool_use_id":"toolu_a1","started_at":` + ms(now.Add(-65*time.Second)) + `,"state":"running","running":true,"readable":false}]`)
 	f.click(t, "查看后台任务")
 	f.click(t, "查找读配置的地方")
-	f.see(t, "已运行", "1 分 05 秒")
+	f.see(t, "1 分 05 秒", "停止这个任务")
 	f.click(t, "停止这个任务")
 	f.see(t, "停止这个任务？")
 	f.clickButton(t, "停止", 0)
@@ -151,8 +182,8 @@ func TestSubagentStateText(t *testing.T) {
 		state, want, empty string
 		tone               widget.StatusTone
 	}{
-		{"", "正在读取", "正在读取…", widget.StatusDisabled},
-		{"loading", "正在读取", "正在读取…", widget.StatusDisabled},
+		{"", "正在读取", "", widget.StatusDisabled},
+		{"loading", "正在读取", "", widget.StatusDisabled},
 		{"read_failed", "读取失败", "读不了", widget.StatusError},
 		{"missing", "暂无记录", "未找到该子代理的记录：可能尚未写入，或对话已被删除", widget.StatusDisabled},
 		{"running", "运行中", "暂无步骤", widget.StatusRunning},
@@ -254,7 +285,7 @@ func (f *chatFixture) openSubagentWith(t *testing.T, log string) {
 	f.tt.Frame()
 }
 
-func TestSubagentStepsCardFitsItsContent(t *testing.T) {
+func TestSubagentTranscriptFollowsTailAndKeepsHeader(t *testing.T) {
 	f := newChatFixture(t)
 	f.openSubagentWith(t, agentLog)
 	answer, _ := f.tt.Find("找到 config.go 和 main.go 两处，server.go 交给另一个子代理细看。")
@@ -269,13 +300,16 @@ func TestSubagentStepsCardFitsItsContent(t *testing.T) {
 	if !ok || busy.Y+busy.H > 860 {
 		t.Fatalf("步骤多：跟到底部时正在工作在 %v", busy)
 	}
-	if r, ok := f.tt.Find("查找读配置的地方"); ok && r.Y+r.H > 60 {
-		t.Fatalf("步骤多：跟到底部时概要还在 %v，应已滚上去", r)
+	title, ok := f.tt.Find("查找读配置的地方")
+	if !ok || title.Y+title.H > widget.TitleBarHeight {
+		t.Fatalf("跟到底部时标题位置异常：%v（%v）", title, ok)
 	}
+	f.notSee(t, "找出所有直接读 config 文件的地方")
 	scrollToTop(f)
-	if r, ok := f.tt.Find("查找读配置的地方"); !ok || r.Y > 120 {
-		t.Fatalf("步骤多：翻到顶上时概要在 %v（%v）", r, ok)
+	if r, ok := f.tt.Find("查找读配置的地方"); !ok || r != title {
+		t.Fatalf("翻到顶上时标题移动了：%v → %v（%v）", title, r, ok)
 	}
+	f.see(t, "找出所有直接读 config 文件的地方")
 	f.notSee(t, "正在工作")
 }
 

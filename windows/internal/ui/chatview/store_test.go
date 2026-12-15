@@ -379,7 +379,6 @@ func TestBackgroundMCPNoticeDetailVerInvalidatesToolDetailCache(t *testing.T) {
 
 	makeChat := func() *Chat {
 		ch := New()
-		ch.ExpandWork = true
 		ch.ToolDetails = store
 		ch.ToolDetailScope = func() string { return "srv/s-mcp" }
 		ch.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {
@@ -486,7 +485,6 @@ func TestDeferredDiffRunningPreviewReFetchesAfterCompletion(t *testing.T) {
 			var curDiff *items.Diff
 
 			ch := New()
-			ch.ExpandWork = true
 			ch.ToolDetails = store
 			ch.ToolDetailScope = func() string { return "srv/s-diff" }
 			ch.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {

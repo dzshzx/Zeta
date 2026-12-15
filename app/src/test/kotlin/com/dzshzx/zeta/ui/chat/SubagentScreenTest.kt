@@ -1,20 +1,27 @@
 package com.dzshzx.zeta.ui.chat
 
 import android.os.Looper
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.ThinkingStep
+import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.ConvSubagent
+import com.dzshzx.zeta.core.conv.SubagentMeta
 import com.dzshzx.zeta.core.conv.SubagentState
+import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
@@ -76,6 +83,75 @@ class SubagentScreenTest : ComposeUiTest() {
             subagentErrorText(ConvSubagent("a1"), task(TaskState.Completed, summary = "完成摘要")),
         )
         assertNull(subagentErrorText(ConvSubagent("a1"), null))
+    }
+
+    @Test
+    fun agentTitleAndConversationLeadWithAttributesInMore() {
+        val runtime = Fixtures.readyRuntime(app)
+        val prompt = (1..8).joinToString("\n") { "核对第 $it 个文件" }
+        val log =
+            ConvSubagent(
+                toolUseId = "root-id",
+                meta = SubagentMeta("root-id", agentType = "explorer", description = "读取文件"),
+                state = SubagentState.Completed,
+                modelName = "Code Model",
+                prompt = prompt,
+                toolUses = 3,
+                items =
+                    listOf(UserItem("u1", prompt), AnswerItem("a1", "已核对全部文件", streaming = false)),
+            )
+        val root =
+            ChatAgentTreeRoot(
+                id = "root-id",
+                role = "校对员",
+                label = "检查文件",
+                startedAt = 1000,
+                endedAt = 66000,
+            )
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) { SubagentPage(log, onBack = {}, root = root) }
+            }
+        }
+        compose.onNodeWithText("校对员").assertExists()
+        compose.onNodeWithText("Code Model").assertExists()
+        compose.onNodeWithText(formatElapsed(65000)).assertExists()
+        compose.onAllNodesWithText(prompt).assertCountEquals(1)
+        compose.onNodeWithText("已核对全部文件").assertExists()
+        compose.onNodeWithText(Strings.chatSteps()).assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatToolCalls()).assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatExpand()).performClick()
+        compose.onNodeWithText(Strings.chatCollapse()).performClick()
+        compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
+        advanceUi()
+        compose.onNodeWithText(Strings.chatToolCalls()).assertExists()
+        compose.onNodeWithText("explorer").assertExists()
+        compose.onNodeWithText(Strings.chatTimes(3)).assertExists()
+    }
+
+    @Test
+    fun stopFromMoreNeedsConfirmation() {
+        val runtime = Fixtures.readyRuntime(app)
+        var stopped = false
+        val entry = SubagentTask(task(TaskState.Running).task, canStop = true) { stopped = true }
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    SubagentPage(
+                        log = ConvSubagent("task-1", state = SubagentState.Running),
+                        onBack = {},
+                        task = entry,
+                    )
+                }
+            }
+        }
+        compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
+        advanceUi()
+        compose.onNodeWithText(Strings.tasksStopThis()).performClick()
+        advanceUi()
+        assertEquals(false, stopped)
+        compose.onNodeWithText(Strings.tasksStop()).performClick()
+        assertEquals(true, stopped)
     }
 
     @Test
@@ -203,6 +279,8 @@ class SubagentScreenTest : ComposeUiTest() {
                     as ThinkingStep)
                 .text
         assertEquals("开始思考，继续分析渲染路径", liveAfterAppend)
+        // 工具组收起时只显示最新一句。展开组之后，还要点进思考步骤才能看到正文。
+        compose.onNodeWithText("开始思考，继续分析渲染路径").performClick()
         compose.onNodeWithText("开始思考，继续分析渲染路径").assertDoesNotExist()
 
         compose.onAllNodesWithText(Strings.chatThinking())[1].performClick()

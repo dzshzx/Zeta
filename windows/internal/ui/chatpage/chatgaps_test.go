@@ -192,7 +192,7 @@ func TestTurnActivityStatusBarAndQueueNote(t *testing.T) {
 	f.see(t, "正在处理第 2 步 · 跑单测", "6 秒", "· 等待当前命令完成后发送")
 	f.notSee(t, "正在执行第 2 步 · 跑单测", "定位")
 
-	// 工具完成、主代理说完话后挂着等子代理：流尾状态行展示等待子代理与秒表，右侧详情轨展示执行树卡片，底部输入框上方仅留排队条。
+	// 工具完成、主代理说完话后挂着等子代理：流尾状态行展示等待子代理与秒表，右侧详情轨展示代理列表，输入框上方保留可展开的代理和排队条。
 	subStarted := now.Add(-18 * time.Second).UnixMilli()
 	f.pushItems(`[{"kind":"answer","id":"a1","text":"正在等子代理回报。"}]`)
 	f.push(fmt.Sprintf(`"process":true,"busy":true,"key":"k-tree","queued":[{"uuid":"q1","text":"查一下全部Agent"}],`+
@@ -201,7 +201,7 @@ func TestTurnActivityStatusBarAndQueueNote(t *testing.T) {
 	f.see(t,
 		"正在等待子代理 · Windows Desktop Researcher · Read hub.go", "18 秒", "查看",
 		"· 等待后台子代理完成后发送",
-		"代理 1", "后台运行", "1 运行中", "Windows Desktop Researcher", "最近动作：Read hub.go", "查看多代理执行树",
+		"代理 1", "子代理", "进行中 · 1", "1 个后台代理", "Windows Desktop Researcher", "Read hub.go", "查看多代理执行树",
 	)
 	f.link().Took()
 	f.click(t, "查看")

@@ -17795,13 +17795,6 @@ object Strings {
     fun agentTreeCoordinatorSection(): String = catalog.say("agentTreeCoordinatorSection")
 
     /**
-     * 「执行节点」
-     *
-     * 普通多层子代理树模式下的节点列表分组标题。
-     */
-    fun agentTreeTreeSection(): String = catalog.say("agentTreeTreeSection")
-
-    /**
      * 「点击任意节点进入子代理查看页，查看完整步骤。」
      *
      * 执行树看板总览页节点分组底部的操作提示。
@@ -17893,9 +17886,58 @@ object Strings {
     fun agentTreeStatusKilled(): String = catalog.say("agentTreeStatusKilled")
 
     /**
-     * 「代理 {count}」
+     * 「暂无活跃的子代理」
      *
-     * 输入栏上方双胶囊泳道左侧蓝色代理胶囊的简短计数文案。
+     * 只有已结束的子代理时，进行中分组的空态。
+     */
+    fun subagentsNoActive(): String = catalog.say("subagentsNoActive")
+
+    /**
+     * 「显示更多」
+     *
+     * 继续显示本组的子代理。
+     */
+    fun subagentsShowMore(): String = catalog.say("subagentsShowMore")
+
+    /**
+     * 「{count} 个等待中」
+     *
+     * 进行中的子代理里正在等待指令的数量。
+     */
+    fun subagentsWaitingCount(count: Int): String = catalog.say("subagentsWaitingCount", mapOf("count" to count))
+
+    /**
+     * 「刚刚」
+     *
+     * 子代理刚刚结束。
+     */
+    fun subagentsJustNow(): String = catalog.say("subagentsJustNow")
+
+    /**
+     * 「{count} 分钟前」
+     *
+     * 子代理上次结束距今的时间，单位为分钟。
+     */
+    fun subagentsAgoMinutes(count: Int): String = catalog.say("subagentsAgoMinutes", mapOf("count" to count))
+
+    /**
+     * 「{count} 小时前」
+     *
+     * 子代理上次结束距今的时间，单位为小时。
+     */
+    fun subagentsAgoHours(count: Int): String = catalog.say("subagentsAgoHours", mapOf("count" to count))
+
+    /**
+     * 「{count} 天前」
+     *
+     * 子代理上次结束距今的时间，单位为天。
+     */
+    fun subagentsAgoDays(count: Int): String = catalog.say("subagentsAgoDays", mapOf("count" to count))
+
+    /**
+     * 「{count} 个后台代理」
+     *
+     * 输入框上方可展开的后台代理数量。
      */
     fun chatLaneAgents(count: Int): String = catalog.say("chatLaneAgents", mapOf("count" to count))
 
@@ -17928,14 +17970,14 @@ object Strings {
     fun chatStatusTabAgents(count: Int): String = catalog.say("chatStatusTabAgents", mapOf("count" to count))
 
     /**
-     * 「进入多代理执行树看板」
+     * 「查看执行树」
      *
      * 统一状态抽屉底部跳转行：进入多代理执行树看板。
      */
     fun chatStatusOpenAgentTree(): String = catalog.say("chatStatusOpenAgentTree")
 
     /**
-     * 「进入后台任务面板」
+     * 「查看后台任务」
      *
      * 统一状态抽屉底部或列表跳转行：进入后台任务面板。
      */

@@ -130,6 +130,8 @@ type AgentTreeRootSummary struct {
 	ActiveCount int `json:"activeCount,omitempty"`
 	// StartedAt 是根节点的开始时刻（主机 Unix 毫秒，取自工具记录），未知时为 0。
 	StartedAt int64 `json:"startedAt,omitempty"`
+	// 仅在终态下报告最后活动时刻，避免运行中每一步都更新摘要。
+	EndedAt int64 `json:"endedAt,omitempty"`
 }
 
 // WorkflowRunSummary 是执行树里一次工作流的摘要：它单列，不算在 AgentTreeState 的根节点和计数里。
@@ -415,7 +417,12 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 	for _, n := range ordered {
 		id := strings.TrimSpace(n.ID)
 		count, _, action := summarizeActiveAgentNodes(subtrees[id])
+		var endedAt int64
+		if IsAgentNodeTerminal(n.Status) {
+			endedAt = n.UpdatedAt
+		}
 		roots = append(roots, AgentTreeRootSummary{
+			EndedAt:          endedAt,
 			ID:               n.ID,
 			TypeName:         n.TypeName,
 			Role:             n.Role,

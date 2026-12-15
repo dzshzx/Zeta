@@ -1,7 +1,12 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -13,9 +18,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.BackgroundTask
@@ -27,41 +34,51 @@ import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
+import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.effortLabel
+import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.showToast
+import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.AgentAvatar
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardTextInset
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
+import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.textBlock
+import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
-import com.dzshzx.zeta.ui.tasks.ElapsedRow
 import com.dzshzx.zeta.ui.tasks.StopTaskRow
 import com.dzshzx.zeta.ui.tasks.TaskLabels
 import com.dzshzx.zeta.ui.tasks.label
 import com.dzshzx.zeta.ui.tasks.stopSummary
 import com.dzshzx.zeta.ui.tasks.taskStateColor
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 子代理查看页：聊天里点开发起子代理的那一步、后台任务面板里点子代理进来。[conversationKey] 是所在对话的 key， [toolUseId]
@@ -98,16 +115,23 @@ fun SubagentScreen(
         onDispose { conversation.clearSubagent(toolUseId) }
     }
     var nested by remember { mutableStateOf<String?>(null) }
-    val task =
-        conversation.tasks.list.firstOrNull {
-            it.kind == TaskKind.Agent && (it.toolUseId == toolUseId || it.id == toolUseId)
-        }
     LaunchedEffect(conversation.backend, conversation.harness) {
         deviceSettings.ensureModelChoices(conversation.backend, conversation.harness)
     }
     val models = deviceSettings.modelChoices(conversation.backend, conversation.harness)
     val context = LocalContext.current
     val log = whileStarted { conversation.subagentListView(toolUseId) } ?: ConvSubagent(toolUseId)
+    // 聊天步骤传调用 ID，执行树传代理 ID。拿到记录后用规范 ID 找回同一行的名字、头像与计时。
+    val agentId = log.meta?.agentId?.takeIf { it.isNotBlank() }
+    val root = whileStarted {
+        conversation.agentTree?.roots?.firstOrNull { it.id == toolUseId || it.id == agentId }
+    }
+    val task = whileStarted {
+        conversation.tasks.list.firstOrNull {
+            it.kind == TaskKind.Agent &&
+                (it.toolUseId == toolUseId || it.id == toolUseId || it.id == agentId)
+        }
+    }
     val liveThinkingText =
         remember(conversation, toolUseId) {
             { workId: String, step: ThinkingStep ->
@@ -140,6 +164,7 @@ fun SubagentScreen(
             log,
             onBack,
             onOpenSubagent = { nested = it },
+            root = root,
             modelName = models::idName,
             onRetry = {
                 conversation.clearSubagent(toolUseId)
@@ -173,10 +198,7 @@ class SubagentTask(val task: BackgroundTask, val canStop: Boolean, val onStop: (
 
 class SubagentOwner(val label: String, val onOpen: () -> Unit)
 
-/**
- * 页面本身：概要、交给它的指令、它的步骤（和聊天里一样的条目），运行中最后一行在动。记录还没读到时，说明、类型和指令由核心先用发起它的 Agent 调用的参数填上（conv.subagent 的
- * meta、prompt）。[task] 是它在后台任务清单里的那一项（用时、停止、出错的原因），[owner] 是所属对话，没有就不列。
- */
+/** 子代理的对话记录。指令和后续消息共用聊天气泡，工具步骤默认收起。更多面板里可以查看代理属性、回到所属对话或停止后台任务。 */
 @Composable
 fun SubagentPage(
     log: ConvSubagent,
@@ -188,26 +210,76 @@ fun SubagentPage(
     onRetry: (() -> Unit)? = null,
     liveThinkingText: ((String, ThinkingStep) -> String)? = null,
     liveBlurVersion: (() -> Int)? = null,
+    root: ChatAgentTreeRoot? = null,
 ) {
-    var confirmStop by remember { mutableStateOf(false) }
-    val prompt = log.prompt.ifEmpty { task?.task?.command }
+    var showDetails by remember(log.toolUseId) { mutableStateOf(false) }
+    var confirmStop by remember(log.toolUseId) { mutableStateOf(false) }
+    val prompt = log.prompt.ifBlank { task?.task?.command.orEmpty() }
+    val title =
+        root?.role?.ifBlank { root.label.ifBlank { root.typeName } }?.takeIf { it.isNotBlank() }
+            ?: log.meta?.description?.takeIf { it.isNotBlank() }
+            ?: task?.task?.let(TaskLabels::title)
+            ?: log.meta?.agentType?.takeIf { it.isNotBlank() }
+            ?: Strings.chatSubagent()
+    val model = log.modelName.ifBlank { log.meta?.model?.let(modelName).orEmpty() }
+    val effort = effortLabel(log.meta?.effort).orEmpty()
     val listState = rememberLazyListState()
     val markdownCache = remember { StreamingMarkdownStateCache() }
     val expandedThinking = remember { ExpandedThinkingTracker() }
-    val follow = rememberFollowBottom(listState, following = false)
+    val follow = rememberFollowBottom(listState)
     val items = whileStarted { log.items }
+    // 有些记录的第一条就是委派指令。优先沿用它的附件，避免同一条指令显示两次。
+    val promptInLog =
+        (items.firstOrNull() as? UserItem)?.takeIf {
+            it.peer == null && it.text == prompt && prompt.isNotBlank()
+        }
     DiscardFinishedMarkdownStates(markdownCache, items)
     val subagentInsets = ChatItemInsets(text = CardTextInset, card = CardGroupHorizontalPadding)
     CompositionLocalProvider(LocalChatItemInsets provides subagentInsets) {
         MiuixPage(
-            title = Strings.chatSubagent(),
+            title = title,
+            titleContent = {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AgentAvatar(root?.id ?: log.toolUseId)
+                    Text(
+                        text = title.singleLine(),
+                        style = MiuixTheme.textStyles.headline2,
+                        fontWeight = ZetaFontWeight.PageTitle,
+                        color = MiuixTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
             onBack = onBack,
+            actions = {
+                IconActionButton(
+                    MiuixSymbolIcons.More,
+                    Strings.componentsMore(),
+                    onClick = { showDetails = true },
+                )
+            },
+            topBarBottomContent = { SubagentInfoLine(log, root, task?.task, model, effort) },
             listState = listState,
             listModifier = Modifier.followBottom(follow, listState),
             blurExtraKey = {
                 if (expandedThinking.hasAnyExpanded) liveBlurVersion?.invoke() else null
             },
             dialogs = {
+                PageBottomSheet(
+                    show = showDetails,
+                    title = Strings.chatSubagent(),
+                    onDismissRequest = { showDetails = false },
+                ) {
+                    SubagentSummary(log, root, title, model, effort, task, owner) {
+                        showDetails = false
+                        confirmStop = true
+                    }
+                }
                 SubagentStopDialog(task, confirmStop) { confirmStop = false }
                 val previewHost = LocalFilePreviewHost.current
                 if (previewHost != null && !previewHost.hasOverlayOpen) {
@@ -215,23 +287,18 @@ fun SubagentPage(
                 }
             },
         ) {
-            item(key = "info") {
-                SubagentSummary(log, task, owner, modelName) { confirmStop = true }
-            }
             subagentErrorText(log, task)?.let { error ->
                 textBlock("error", error, title = Strings.tasksError())
             }
-            prompt?.let {
-                textBlock(
-                    "prompt",
-                    it,
-                    title = Strings.chatInstructions(),
-                    collapsible = true,
-                )
+            if (prompt.isNotBlank()) {
+                item(key = "prompt") {
+                    val message = promptInLog ?: UserItem("prompt", prompt)
+                    UserBubble(message, onExpandText = follow::pause)
+                }
             }
             subagentStepsContent(
                 log = log,
-                items = items,
+                items = if (promptInLog != null) items.subList(1, items.size) else items,
                 markdownCache = markdownCache,
                 onOpenSubagent = onOpenSubagent,
                 onRetry = onRetry,
@@ -273,7 +340,6 @@ private fun LazyListScope.subagentStepsContent(
     expandedThinking: ExpandedThinkingTracker,
     liveThinkingText: ((String, ThinkingStep) -> String)?,
 ) {
-    item(key = "steps-title") { SmallTitle(text = Strings.chatSteps()) }
     if (log.skipped > 0) {
         item(key = "skipped") {
             NoticeRow(
@@ -287,7 +353,7 @@ private fun LazyListScope.subagentStepsContent(
     }
     val tail = log.state == SubagentState.Running
     val count = items.size + if (tail) 1 else 0
-    if (count == 0) {
+    if (count == 0 && log.state != SubagentState.Loading) {
         item(key = "empty") { NoSteps(log, onRetry) }
     }
     itemsIndexed(
@@ -313,50 +379,101 @@ private fun LazyListScope.subagentStepsContent(
 }
 
 @Composable
-private fun SubagentSummary(
+private fun elapsed(log: ConvSubagent, root: ChatAgentTreeRoot?, task: BackgroundTask?): String? {
+    val start =
+        root?.startedAt?.takeIf { it > 0 } ?: task?.startedAt?.takeIf { it > 0 } ?: return null
+    val end = root?.endedAt?.takeIf { it > 0 } ?: task?.endedAt
+    val now =
+        when {
+            end != null -> end
+            log.state == SubagentState.Running || log.state == SubagentState.Waiting ->
+                rememberNow()
+            else -> return null
+        }
+    return formatElapsed(now - start)
+}
+
+@Composable
+private fun SubagentInfoLine(
     log: ConvSubagent,
-    task: SubagentTask?,
-    owner: SubagentOwner?,
-    modelName: (String) -> String,
-    onStop: () -> Unit,
+    root: ChatAgentTreeRoot?,
+    task: BackgroundTask?,
+    model: String,
+    effort: String,
 ) {
-    val meta = log.meta
-    val entry = task?.task
-    PreferenceGroup {
-        item(key = "title") {
-            BasicComponent(
-                title =
-                    meta?.description?.takeIf { it.isNotBlank() }
-                        ?: entry?.description?.takeIf { it.isNotBlank() }
-                        ?: Strings.chatSubagent(),
+    val colors = MiuixTheme.colorScheme
+    val secondary = colors.onSurfaceVariantSummary
+    val (state, color) = stateLabel(log)
+    val modelLabel = listOf(model, effort).filter(String::isNotBlank).joinToString(" · ")
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = CardTextInset),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (modelLabel.isNotEmpty())
+            Text(
+                text = modelLabel,
+                style = MiuixTheme.textStyles.footnote1,
+                color = secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        Text(
+            text = state,
+            style = MiuixTheme.textStyles.footnote1,
+            color = if (color == Color.Unspecified) secondary else color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (modelLabel.isEmpty()) Spacer(Modifier.weight(1f))
+        elapsed(log, root, task)?.let {
+            Text(
+                text = it,
+                style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                color = secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        item(key = "state") {
-            val (text, color) = stateLabel(log)
-            ValueRow(Strings.chatStatus(), text, color = color)
+    }
+}
+
+@Composable
+private fun SubagentSummary(
+    log: ConvSubagent,
+    root: ChatAgentTreeRoot?,
+    title: String,
+    model: String,
+    effort: String,
+    task: SubagentTask?,
+    owner: SubagentOwner?,
+    onStop: () -> Unit,
+) {
+    val entry = task?.task
+    val (state, color) = stateLabel(log)
+    val description = log.meta?.description?.takeIf { it.isNotBlank() } ?: entry?.description
+    GlassSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
+        BasicComponent(
+            title = title,
+            summary = description?.takeIf { it.isNotBlank() && it != title },
+        )
+        ValueRow(Strings.chatStatus(), state, color = color)
+        elapsed(log, root, entry)?.let {
+            val active = log.state == SubagentState.Running || log.state == SubagentState.Waiting
+            ValueRow(if (active) Strings.tasksElapsedRunning() else Strings.tasksElapsedTook(), it)
         }
-        entry?.let { item(key = "elapsed") { ElapsedRow(it) } }
-        (meta?.agentType ?: entry?.agentType)?.let { value ->
-            item(key = "type") { ValueRow(Strings.chatSubagentType(), value) }
-        }
-        (log.modelName.takeIf { it.isNotBlank() } ?: meta?.model?.let(modelName))?.let { value ->
-            item(key = "model") { ValueRow(Strings.chatModel(), value) }
-        }
-        effortLabel(meta?.effort)?.let { value ->
-            item(key = "effort") { ValueRow(Strings.chatEffort(), value) }
-        }
-        if (log.toolUses > 0)
-            item(key = "tools") {
-                ValueRow(Strings.chatToolCalls(), Strings.chatTimes(log.toolUses))
+        (log.meta?.agentType ?: entry?.agentType ?: root?.typeName)
+            ?.takeIf { it.isNotBlank() }
+            ?.let {
+                ValueRow(Strings.chatSubagentType(), it)
             }
-        owner?.let {
-            item(key = "conversation") {
-                ValuePickerRow(Strings.tasksConversation(), it.label, it.onOpen)
-            }
-        }
-        if (entry?.running == true) {
-            item(key = "stop") { StopTaskRow(entry, task.canStop, onStop) }
-        }
+        if (model.isNotBlank()) ValueRow(Strings.chatModel(), model)
+        if (effort.isNotBlank()) ValueRow(Strings.chatEffort(), effort)
+        val uses = log.toolUses.takeIf { it > 0 } ?: entry?.toolUses
+        if (uses != null) ValueRow(Strings.chatToolCalls(), Strings.chatTimes(uses))
+        owner?.let { ValuePickerRow(Strings.tasksConversation(), it.label, it.onOpen) }
+        if (entry?.running == true) StopTaskRow(entry, task.canStop, onStop)
     }
 }
 
@@ -408,7 +525,6 @@ private fun NoSteps(log: ConvSubagent, onRetry: (() -> Unit)?) {
 private fun noStepsText(log: ConvSubagent): String =
     when (log.state) {
         SubagentState.Missing -> Strings.chatSubagentMissing()
-        SubagentState.Loading -> Strings.commonReading()
         else -> Strings.chatNoStepsYet()
     }
 
@@ -438,7 +554,6 @@ private fun SubagentStep(
                 }
             WorkGroup(
                 item,
-                expandedByDefault = true,
                 onOpenSubagent = onOpenSubagent,
                 liveThinkingText = stepLiveText,
                 onThinkingExpandedChange = onThinkingExpanded,

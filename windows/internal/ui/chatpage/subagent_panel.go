@@ -1,0 +1,328 @@
+package chatpage
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/dzshzx/Zeta/hub/accounts"
+	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+type agentPanelState struct {
+	showActive bool
+	extraDone  int
+	dockOpen   bool
+}
+
+type agentPanelRow struct {
+	id, name, preview, status          string
+	started, ended                     int64
+	active, waiting, failed, completed bool
+	task                               *tasks.Task // 没有发起调用 ID 时只能开任务详情。
+}
+
+type agentPanel struct {
+	active, done []agentPanelRow
+	waiting      int
+	other        []tasks.Task
+}
+
+func (m *agentPanel) add(r agentPanelRow) {
+	if r.active {
+		if r.waiting {
+			m.waiting++
+		}
+		r.preview = tasks.SingleLine(r.preview)
+		if r.preview == "" || r.preview == r.name {
+			if r.waiting {
+				r.preview = ""
+			} else {
+				r.preview = r.status
+			}
+		}
+		m.active = append(m.active, r)
+	} else {
+		m.done = append(m.done, r)
+	}
+}
+
+// 根节点与中枢去重后剩下的后台子代理合成一份列表。普通命令仍走后台任务页。
+func buildAgentPanel(s chat.State) agentPanel {
+	var m agentPanel
+	roots := chat.NonSwarmAgentTreeRoots(s.AgentTree, s.Swarm)
+	for _, root := range roots {
+		t, _ := s.AgentTask(root.ID)
+		r := agentPanelRow{
+			id:        root.ID,
+			name:      tasks.SingleLine(cmp.Or(root.Role, root.Label, t.Description, root.TypeName, locales.SubagentTitle())),
+			status:    chat.AgentTreeStatusText(root.Status, i18n.Locale()),
+			active:    chat.AgentTreeRootOngoing(root, s.Process),
+			failed:    root.Status == sessionproto.AgentNodeFailed,
+			completed: root.Status == sessionproto.AgentNodeCompleted,
+			started:   cmp.Or(root.StartedAt, t.StartedAt),
+			ended:     root.EndedAt,
+		}
+		if r.active {
+			r.waiting = root.Status == sessionproto.AgentNodeWaiting
+			r.preview = cmp.Or(root.Activity, t.Progress)
+			if len(roots) == 1 && r.preview == "" {
+				r.preview = s.AgentTree.ActiveAction
+			}
+		} else if !sessionproto.IsAgentNodeTerminal(root.Status) {
+			r.status = locales.TasksStateEnded()
+		}
+		if !r.active && r.ended == 0 && t.EndedAt != nil {
+			r.ended = *t.EndedAt
+		}
+		m.add(r)
+	}
+	for _, t := range s.ExtraTasks() {
+		if t.Kind != tasks.KindAgent {
+			m.other = append(m.other, t)
+			continue
+		}
+		label, _ := taskState(t.State, t.Stopping)
+		r := agentPanelRow{
+			id: cmp.Or(t.ToolUseID, t.ID), name: taskTitle(t), status: label, started: t.StartedAt,
+			active: t.Running(), failed: t.State == tasks.StateFailed, completed: t.State == tasks.StateCompleted,
+		}
+		if r.active && !t.Stopping {
+			r.preview = t.Progress
+		}
+		if !r.active && t.EndedAt != nil {
+			r.ended = *t.EndedAt
+		}
+		if t.ToolUseID == "" {
+			r.task = &t
+		}
+		m.add(r)
+	}
+	recent := func(a, b agentPanelRow) int {
+		return cmp.Compare(cmp.Or(b.ended, b.started), cmp.Or(a.ended, a.started))
+	}
+	slices.SortStableFunc(m.active, recent)
+	slices.SortStableFunc(m.done, recent)
+	return m
+}
+
+func (m agentPanel) any() bool { return len(m.active)+len(m.done) > 0 }
+
+func (a *Page) openPanelRow(p *chatPane, r agentPanelRow, side bool) {
+	if r.task != nil {
+		a.openTask(p, *r.task)
+		return
+	}
+	if r.id == "" {
+		a.openAgentTree(p)
+		return
+	}
+	if side {
+		// 在输入框上方切换代理时替换右边的内容，返回仍回名单；仅从详情进入下级才递进。
+		for v := p.railAgent(); v != nil; v = p.railAgent() {
+			if v.toolUseID == r.id {
+				return
+			}
+			a.back(p)
+		}
+		p.inspectorOpen, p.inspectorTouched = true, true
+	}
+	a.openSubagent(p, r.id)
+	p.pages.stack[len(p.pages.stack)-1].rail = side
+}
+
+// 聊天栏和侧栏打开的子代理共用页栈。窗口变窄时同一页切到整屏，watch 和列表状态保持不变。
+func (p *chatPane) railAgent() *subagentView {
+	stack := p.pages.stack
+	if len(stack) == 0 || !stack[0].rail {
+		return nil
+	}
+	for _, page := range stack {
+		if page.agent == nil {
+			return nil
+		}
+	}
+	return stack[len(stack)-1].agent
+}
+
+func agentGroupHeading(active bool, count, waiting int) {
+	k := widget.Of()
+	title := locales.TasksStateEnded()
+	if active {
+		title = locales.TodoInProgress()
+	}
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 8, 8, 8), style.Gap(12)).Children(func() {
+		ui.Text(title+" · "+strconv.Itoa(count)).Style(style.Grow(1), style.MinWidth(0), style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
+		if waiting > 0 {
+			ui.Text(locales.SubagentsWaitingCount(waiting)).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
+		}
+	})
+}
+
+// 同一组时间共用一个计时器。只使时间文字失效，避免每秒重建侧栏、主对话和输入框。
+func (a *Page) agentClock(interval time.Duration) func() time.Time {
+	c := ui.Current()
+	clock := ui.NewSignal(a.now())
+	var tick, cancel func()
+	tick = func() {
+		clock.Set(a.now())
+		cancel = c.After(interval, tick)
+	}
+	cancel = c.After(interval, tick)
+	ui.OnCleanup(func() { cancel() })
+	return clock.Get
+}
+
+func (a *Page) agentPanelList(p *chatPane, m agentPanel, side bool) {
+	k := widget.Of()
+	state := &p.agents
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(4, 8, 18, 8)).Children(func() {
+		ui.Icon(widget.IconTeam).Style(style.Width(16), style.Height(16), style.TextColor(k.Text))
+		ui.Text(locales.SubagentTitle()).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.Grow(1))
+		if tree := p.state.AgentTree; tree != nil && tree.AlertCount > 0 {
+			widget.Badge(locales.SwarmAlertCount(tree.AlertCount), widget.StatusWarning)
+		}
+	})
+	agentGroupHeading(true, len(m.active), m.waiting)
+	if len(m.active) == 0 {
+		ui.Text(locales.SubagentsNoActive()).Style(style.Padding(4, 8), style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary))
+	}
+	const activeLimit, doneLimit = 4, 10
+	limit := activeLimit
+	if state.showActive {
+		limit = len(m.active)
+	}
+	a.agentPanelRows(p, m.active, limit, side)
+	if len(m.active) > activeLimit {
+		agentPanelMore(state.showActive, func() { state.showActive = !state.showActive })
+	}
+	if len(m.done) > 0 {
+		ui.Box().Style(style.Height(24))
+		agentGroupHeading(false, len(m.done), 0)
+		a.agentPanelRows(p, m.done, doneLimit+state.extraDone, side)
+		if len(m.done) > doneLimit {
+			all := doneLimit+state.extraDone >= len(m.done)
+			agentPanelMore(all, func() {
+				if all {
+					state.extraDone = 0
+				} else {
+					state.extraDone += doneLimit
+				}
+			})
+		}
+	}
+	if !side {
+		return
+	}
+	if hasAgentTreeEntry(p.state) {
+		ui.Box().Style(style.Height(12))
+		inspectorJumpRow("inspector-agent-tree", locales.InspectorViewAgentTree(), func() { a.openAgentTree(p) })
+	} else if len(m.other) == 0 {
+		inspectorJumpRow("inspector-all-tasks", locales.TasksView(), p.openTasks)
+	}
+}
+
+func agentPanelMore(all bool, onClick func()) {
+	label := locales.SubagentsShowMore()
+	if all {
+		label = locales.SubagentCollapse()
+	}
+	widget.TextButton(label).Style(style.Margin(8, 0, 0, 36), style.AlignSelf(style.Start)).OnClick(viewstate.Action(onClick))
+}
+
+func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side bool) {
+	k := widget.Of()
+	rows = rows[:min(len(rows), limit)]
+	if len(rows) == 0 {
+		return
+	}
+	interval := time.Minute
+	if rows[0].active {
+		interval = time.Second
+	}
+	now := a.agentClock(interval)
+	ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+		for _, r := range rows {
+			b := ui.ButtonBase().Key("agent/"+r.id).Label(r.name).Description(r.status).Style(style.Width(style.Fill), style.MinHeight(40), style.Gap(12), style.Padding(8), style.Align(style.Start), style.Cursor(style.CursorPointer), style.Radius(8))
+			paintRowState(k, b)
+			b.OnClick(viewstate.Action(func() { a.openPanelRow(p, r, side) }))
+			b.Children(func() {
+				agentAvatar(r.id, 24)
+				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.MinHeight(24), style.Align(style.Center), style.Gap(8)).Children(func() {
+						ui.Text(r.name).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(widget.SizeBodyM), style.TextColor(k.Text))
+						if r.waiting || !r.active || r.started > 0 {
+							ink := k.Secondary
+							if r.failed {
+								ink = widget.StatusTextColor(k, widget.StatusError)
+							}
+							ui.Text(func() string { return agentPanelEnd(r, now()) }).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(ink), style.FontFeatures("tnum"), style.SingleLine(true), style.NoShrink(true))
+						}
+					})
+					if r.preview != "" {
+						ui.Text(r.preview).Style(style.Width(style.Fill), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.LineHeight(1.43))
+					}
+				})
+			})
+		}
+	})
+}
+
+func agentPanelEnd(r agentPanelRow, now time.Time) string {
+	var parts []string
+	if r.waiting || (!r.active && !r.completed) {
+		parts = append(parts, r.status)
+	}
+	if r.active && r.started > 0 {
+		parts = append(parts, tasks.FormatElapsedIn(i18n.Locale(), max(now.UnixMilli()-r.started, 0)))
+	} else if !r.active && r.ended > 0 {
+		parts = append(parts, accounts.AgeText(time.UnixMilli(r.ended), now))
+	}
+	if len(parts) == 0 && !r.active {
+		return r.status
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (a *Page) agentDock(p *chatPane, m agentPanel) {
+	c := ui.Current()
+	k := widget.Of()
+	open := &p.agents.dockOpen
+	title := locales.SubagentsBackground(len(m.active))
+	icon := widget.IconChevronUp
+	if *open {
+		icon = widget.IconChevronDown
+	}
+	foldButton(title, open).Style(style.MinHeight(widget.DockRowHeight), style.Gap(8)).Children(func() {
+		ui.Icon(widget.IconTeam).Style(style.Width(16), style.Height(16), style.TextColor(k.Secondary), style.NoShrink(true))
+		ui.Text(title).Style(style.Grow(1), style.MinWidth(0), style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
+		ui.Icon(icon).Style(style.Width(14), style.Height(14), style.TextColor(k.Secondary), style.NoShrink(true))
+	})
+	if !*open {
+		return
+	}
+	ui.ScrollView().Key("dock-agent-list").Style(style.Width(style.Fill), style.MaxHeight(func() style.Length { return style.Px(c.Size().Get().Height * 0.3) })).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(0, stripContentX, 6, stripContentX)).Children(func() {
+			for _, r := range m.active {
+				b := ui.ButtonBase().Key("dock-agent/"+r.id).Label(r.name).Description(r.status).Style(style.Width(style.Fill), style.MinHeight(28), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), style.Padding(3, 6), style.Cursor(style.CursorPointer), style.Radius(6))
+				paintRowState(k, b)
+				b.OnClick(viewstate.Action(func() { a.openPanelRow(p, r, a.inspectorFits()) }))
+				b.Children(func() {
+					agentAvatar(r.id, 16)
+					ui.Text(r.name).Style(style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(k.Text), style.FontSize(widget.SizeBodyS))
+					ui.Text(r.status).Style(style.NoShrink(true), style.SingleLine(true), style.TextColor(k.Secondary), style.FontSize(widget.SizeBodyS))
+				})
+			}
+		})
+	})
+}

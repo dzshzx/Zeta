@@ -39,22 +39,22 @@ type BackgroundStatus struct {
 	// Active：后台活跃。执行树、工作板或普通后台任务有东西在跑，有根节点在等子代理或工作板，或本轮派出过子代理且本轮未结束。
 	// 失败只影响 Tone，不影响 Active。
 	Active bool `json:"active"`
-	// Running 是正在跑的个数（桌面端标题栏胶囊上的数字），按代理去重，同 State.ActiveBackgroundCount。
+	// Running 是正在跑的个数，按代理去重，同 State.ActiveBackgroundCount。
 	Running int `json:"running"`
-	// Rest 是手机泳道上的数字，不算工作流和协同队伍（它们另有进度条）：有在跑的就是在跑的个数；没有时依次取本轮派出的根节点数、
-	// 在等待的根节点数；为 0 时不显示。
+	// Rest 是手机输入框上方的数量。纯代理时按展开后的进行中行数（含等待）计，混合任务按实际运行数计。
+	// 本轮派出过且全部结束时保留本轮的根节点数，直到主会话收尾。
 	Rest int `json:"rest"`
 	// Total 是菜单项「后台与多代理 · N」与抽屉标题的 N：执行树节点数 + 工作板成员数 + 普通后台任务数，运行与否都不变口径。
 	Total int `json:"total"`
 	// HasEntries：对话里有执行树、工作板或普通后台任务，菜单项据此出现。
 	HasEntries bool `json:"hasEntries"`
-	// AgentsOnly：除工作流和协同队伍外都是代理（执行树、代理类后台任务），泳道写「代理 N」，否则写「后台 N」；有在跑的时只看在跑的，同 Rest。
+	// AgentsOnly：除工作流和协同队伍外都是代理（执行树、代理类后台任务），输入框上方写「N 个后台代理」，否则写「后台 N」；有在跑的时只看在跑的，同 Rest。
 	AgentsOnly bool `json:"agentsOnly"`
 	// Kind 是在跑的是哪一类（BackgroundKind*）：只有一类时写那一类，混着时看在跑的里有没有不是代理的，写代理或后台。
 	Kind string `json:"kind"`
 	// Tone 是泳道胶囊颜色：running、warning（在跑且有失败）或 neutral。
 	Tone string `json:"tone"`
-	// Activity 是泳道「代理 N」后面那句当前在做的事（单行），没有时为空。
+	// Activity 是混合任务条上当前在做的事（单行），没有时为空。
 	Activity string `json:"activity,omitempty"`
 	// Order 是对话里有的几类入口（BackgroundEntry*）从上到下的顺序：按各自最近开始的时刻排，新的在上，不知道时刻的沉底。
 	// 端上只按它排，本机后台虚拟屏不是代理，手机端固定放在最后。
@@ -88,14 +88,30 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 	waiting := s.waitingRoots(roots)
 	active := running > 0 || dispatched > 0 || waiting > 0
 	restActive := s.restActive(extra)
+	agentsOnly := !slices.ContainsFunc(extra, func(t tasks.Task) bool { return isNonAgentTask(t) && (restActive == 0 || t.Running()) })
 	rest := cmp.Or(restActive, dispatched, waiting)
+	if agentsOnly && active {
+		// 一棵子树在聊天条里只有一行，等待指令的根节点也仍在列表里。
+		rows := 0
+		for _, root := range roots {
+			if AgentTreeRootOngoing(root, s.Process) {
+				rows++
+			}
+		}
+		for _, t := range extra {
+			if t.Running() {
+				rows++
+			}
+		}
+		rest = cmp.Or(rows, rest)
+	}
 	out := BackgroundStatus{
 		Active:     active,
 		Running:    running,
 		Rest:       rest,
 		Total:      total,
 		HasEntries: workflows.total > 0 || hasTree || hasSwarm || len(extra) > 0,
-		AgentsOnly: !slices.ContainsFunc(extra, func(t tasks.Task) bool { return isNonAgentTask(t) && (restActive == 0 || t.Running()) }),
+		AgentsOnly: agentsOnly,
 		Kind:       s.backgroundKind(workflows.running > 0, restActive, extra),
 		Tone:       BackgroundToneNeutral,
 		Activity:   s.backgroundActivity(roots, extra),

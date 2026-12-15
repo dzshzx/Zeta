@@ -73,7 +73,6 @@ func TestUnsafeLinksBlockedWithoutOpenLink(t *testing.T) {
 
 func TestStepAndDiffCopyFilePath(t *testing.T) {
 	ch := New()
-	ch.ExpandWork = true
 	ch.SetItems([]items.Item{{
 		Kind: items.Work,
 		ID:   "w1",
@@ -110,6 +109,7 @@ func TestStepAndDiffCopyFilePath(t *testing.T) {
 	}})
 	tt := newTester(t, ch, 700, 600, false)
 	tt.SetClipboard("")
+	uitest.Click(t, tt, "已完成 2 个步骤")
 
 	uitest.Click(t, tt, "读取 app.go")
 	uitest.Click(t, tt, "复制路径")

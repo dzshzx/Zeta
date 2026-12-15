@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 )
 
@@ -12,7 +13,6 @@ func TestWorkStepElapsedDisplay(t *testing.T) {
 	now := time.UnixMilli(100_000)
 	ch := New()
 	ch.Now = func() time.Time { return now }
-	ch.ExpandWork = true
 	ch.SetItems([]items.Item{
 		{
 			ID:   "w1",
@@ -36,6 +36,7 @@ func TestWorkStepElapsedDisplay(t *testing.T) {
 	if !tt.HasText("1 分 23 秒") {
 		t.Fatalf("运行中步骤应显示 1 分 23 秒，实际文字：%q", tt.Texts())
 	}
+	uitest.Click(t, tt, "正在处理第 4 步 · 等待部署")
 	if !tt.HasText("5 秒") {
 		t.Fatalf("耗时 5 秒的已完成步骤应显示「5 秒」，实际文字：%q", tt.Texts())
 	}

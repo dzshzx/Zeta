@@ -351,7 +351,7 @@ func TestInspectorAgentTreeAndTodosCoexistToggle(t *testing.T) {
 
 	f.see(t,
 		"代理 1 · 3/4", "收起会话详情",
-		"任务进度", "后台运行",
+		"任务进度", "子代理",
 		"Go Hub & SSH Transport Adversary", "主会话逐条复跑核验发现", "查看多代理执行树",
 		"正在等待子代理 · Go Hub & SSH Transport Adversary · send_message", "18 分", "查看",
 	)

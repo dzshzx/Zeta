@@ -33,9 +33,9 @@ func TestBackgroundTasksPage(t *testing.T) {
 	f.notSee(t, "1 运行中", "后台运行")
 	f.push(twoTasks)
 	f.see(t, "后台 1", "后台运行", "1 运行中", "监听构建日志", "查看后台任务")
-	f.notSee(t, "查找读配置的地方")
+	f.see(t, "查找读配置的地方", "已结束 · 1")
 	f.click(t, "查看后台任务")
-	f.see(t, "后台任务", "监听构建日志", "后台命令 · 已运行 2 分 05 秒", "查找读配置的地方", "子代理 · Explore · 已完成 · 用时 6 秒")
+	f.see(t, "后台任务", "监听构建日志", "后台命令 · 已运行 2 分 05 秒", "查找读配置的地方", "4 分钟前")
 	if got := f.sent("conv.task_output"); got != nil {
 		t.Fatalf("列表页就读了输出：%v", got)
 	}
@@ -83,18 +83,18 @@ func TestBackgroundTasksPage(t *testing.T) {
 		t.Fatalf("离开后：%v", got)
 	}
 
-	// 子代理：点副标题那一行也能直接进子代理页（说明、类型、用时、交给它的指令），没有输出，也不看输出
-	summaryRect, ok := f.tt.Find("子代理 · Explore · 已完成 · 用时 6 秒")
+	// 子代理：点结束时间那一行也能直接进子代理页（说明、类型、用时、交给它的指令），没有输出，也不看输出
+	summaryRect, ok := f.tt.Find("4 分钟前")
 	if !ok {
-		t.Fatalf("没找到子代理行的副标题：%q", f.tt.Texts())
+		t.Fatalf("没找到子代理行的结束时间：%q", f.tt.Texts())
 	}
 	sx, sy := summaryRect.X+summaryRect.W/2, summaryRect.Y+summaryRect.H/2
 	f.tt.MoveTo(ui.Point{X: sx, Y: sy})
 	if got := f.tt.Cursor(); got != s.CursorPointer {
-		t.Fatalf("悬停在子代理副标题上光标 = %v，应为 %v", got, s.CursorPointer)
+		t.Fatalf("悬停在子代理结束时间上光标 = %v，应为 %v", got, s.CursorPointer)
 	}
 	f.tt.ClickAt(ui.Point{X: sx, Y: sy})
-	f.see(t, "子代理", "子代理类型 Explore", "用时", "6 秒", "交给它的指令", "找出所有直接读 config 文件的地方")
+	f.see(t, "查找读配置的地方", "6 秒", "所属对话", "找出所有直接读 config 文件的地方")
 	f.notSee(t, "输出", "报告")
 	if got := f.sent("conv.task_output"); got != nil {
 		t.Fatalf("子代理也看输出：%v", got)
@@ -194,5 +194,5 @@ func TestInspectorShowsLiveTaskProgress(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"tasks":[{"id":"a1","type":"local_agent","kind":"agent","description":"Zeta Boost\nAdapter","agent_type":"DeepCoder","tool_use_id":"call_1","started_at":` + ms(now) + `,"state":"running","progress":"Layer 0 Coding Worker\nRun unit tests","running":true,"readable":false}]`)
-	f.see(t, "代理 1", "后台运行", "1 运行中", "Zeta Boost Adapter", "Layer 0 Coding Worker Run unit tests", "查看后台任务")
+	f.see(t, "代理 1", "子代理", "进行中 · 1", "Zeta Boost Adapter", "Layer 0 Coding Worker Run unit tests", "查看后台任务")
 }

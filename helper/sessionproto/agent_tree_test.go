@@ -30,3 +30,18 @@ func TestAgentTreeStatePerRootActivity(t *testing.T) {
 		}
 	}
 }
+
+func TestRootEndTimeOnlyWhileTerminal(t *testing.T) {
+	for _, status := range []string{AgentNodeRunning, AgentNodeWaiting, AgentNodeCompleted, AgentNodeFailed, AgentNodeKilled, AgentNodeStopped} {
+		snap := NewAgentTreeSnapshot("s", []AgentTreeNode{
+			{ID: "a", ParentID: "s", Depth: 1, Status: status, StartedAt: 100, UpdatedAt: 350},
+		}, nil, nil, 0)
+		want := int64(350)
+		if status == AgentNodeRunning || status == AgentNodeWaiting {
+			want = 0
+		}
+		if got := snap.State().Roots[0].EndedAt; got != want {
+			t.Errorf("%s: endedAt = %d, want %d", status, got, want)
+		}
+	}
+}

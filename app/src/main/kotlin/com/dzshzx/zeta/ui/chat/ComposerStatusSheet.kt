@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,15 +9,19 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +44,9 @@ import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.AgentListRow
+import com.dzshzx.zeta.ui.components.AgentSectionTitle
+import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusMark
@@ -47,6 +55,7 @@ import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TabContent
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.agentTimeText
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
@@ -54,6 +63,7 @@ import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.SheetBlockGap
 import com.dzshzx.zeta.ui.components.miuix.dialogOptionSelectedColor
+import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.textTone
 import com.dzshzx.zeta.ui.tasks.TaskLabels
@@ -82,6 +92,16 @@ internal sealed interface SheetTarget {
 }
 
 @Immutable
+internal data class AgentTiming(
+    val id: String,
+    val active: Boolean,
+    val waiting: Boolean,
+    val startedAt: Long,
+    val endedAt: Long,
+    val completed: Boolean,
+)
+
+@Immutable
 internal data class SheetRow(
     val title: String,
     val detail: String,
@@ -90,6 +110,7 @@ internal data class SheetRow(
     val dotTone: StatusTone,
     val breathing: Boolean,
     val target: SheetTarget,
+    val agent: AgentTiming? = null,
 )
 
 internal enum class SheetCardKind {
@@ -155,6 +176,16 @@ private fun buildStatusSheetModel(
     )
 }
 
+private const val ActiveLimit = 4
+private const val DonePageSize = 10
+
+private class AgentPanelState {
+    val scroll = ScrollState(0)
+    val todosScroll = ScrollState(0)
+    var activeLimit by mutableIntStateOf(ActiveLimit)
+    var doneLimit by mutableIntStateOf(DonePageSize)
+}
+
 @Composable
 internal fun ComposerStatusSheet(
     show: Boolean,
@@ -163,28 +194,44 @@ internal fun ComposerStatusSheet(
     onOpen: (SheetTarget) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
-    var selectedTab by remember { mutableStateOf(initialTab) }
-    LaunchedEffect(show, initialTab) { if (show) selectedTab = initialTab }
+    var selectedTab by rememberSaveable(show, initialTab) { mutableStateOf(initialTab) }
 
     val summary = rememberComposerStatusSummary(conversation)
     val hasContent = summary.todos != null || summary.background != null
     LaunchedEffect(show, hasContent) { if (show && !hasContent) onDismissRequest() }
 
     val model = buildStatusSheetModel(summary, selectedTab)
+    val onlyAgents =
+        show &&
+            !model.showBothTabs &&
+            summary.todos == null &&
+            conversation.background.agentsOnly &&
+            conversation.workflows.isEmpty() &&
+            conversation.swarm?.hasBoard != true &&
+            conversation.phoneTools?.agentDisplay == null &&
+            extraBackgroundTasks(conversation).all { it.kind == TaskKind.Agent }
     val headerTabs = statusSheetHeaderTabs(model) { selectedTab = it }
 
+    // 抽屉由弹层宿主绘制。详情覆盖后让出返回键，把分页和滚动位置留在聊天这一层。
+    val panel = remember(conversation, show) { AgentPanelState() }
+    if (LocalPageOccluded.current) return
     PageBottomSheet(
+        scrollable = false,
         show = show,
         onDismissRequest = onDismissRequest,
-        title = model.sheetTitle,
+        title = if (onlyAgents) Strings.chatSubagent() else model.sheetTitle,
         headerBottomContent = headerTabs,
     ) {
         TabContent(tab = model.effectiveTab, label = "status-sheet-tab") { tab ->
-            Column(verticalArrangement = Arrangement.spacedBy(SheetBlockGap)) {
+            val scroll = if (tab == StatusSheetTab.Agents) panel.scroll else panel.todosScroll
+            Column(
+                Modifier.overflowFade(scroll).verticalScroll(scroll),
+                verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
+            ) {
                 when (tab) {
                     StatusSheetTab.Todos -> summary.todos?.let { TodoSheetBody(it) }
                     StatusSheetTab.Agents ->
-                        AgentsSheetBody(conversation = conversation, onOpen = onOpen)
+                        AgentsSheetBody(conversation = conversation, panel = panel, onOpen = onOpen)
                 }
             }
         }
@@ -287,7 +334,11 @@ private fun TodoInProgressTag() {
 }
 
 @Composable
-private fun AgentsSheetBody(conversation: Conversation, onOpen: (SheetTarget) -> Unit) {
+private fun AgentsSheetBody(
+    conversation: Conversation,
+    panel: AgentPanelState,
+    onOpen: (SheetTarget) -> Unit,
+) {
     val alerts = LocalPlatform.current.alerts
     val phone =
         conversation.phoneTools?.takeIf {
@@ -299,7 +350,13 @@ private fun AgentsSheetBody(conversation: Conversation, onOpen: (SheetTarget) ->
             conversation = conversation,
             screen = phone?.let { SheetScreen(asleep = asleep, app = it.agentDisplayApp) },
         )
-    cards.forEach { card -> SheetCardView(card = card, onOpen = onOpen) }
+    cards.forEach { card ->
+        if (card.kind == SheetCardKind.AgentTree && card.rows.isNotEmpty()) {
+            AgentGroups(card, panel, onOpen)
+        } else {
+            SheetCardView(card = card, onOpen = onOpen)
+        }
+    }
 }
 
 @Immutable internal data class SheetScreen(val asleep: Boolean, val app: String?)
@@ -308,22 +365,27 @@ internal fun buildAgentsSheetCards(
     conversation: Conversation,
     screen: SheetScreen?,
 ): List<SheetCard> {
-    val extra = extraBackgroundTasks(conversation)
+    val (agents, extra) = extraBackgroundTasks(conversation).partition { it.kind == TaskKind.Agent }
+    val tree = conversation.agentTree?.takeIf { it.hasNonSwarm }
     val byKind =
         listOfNotNull(
                 conversation.workflows
                     .takeIf { it.isNotEmpty() }
                     ?.let { "workflow" to workflowCard(it) },
-                conversation.agentTree
-                    ?.takeIf { it.hasNonSwarm }
-                    ?.let { "tree" to agentTreeCard(it) },
+                if (tree != null || agents.isNotEmpty()) {
+                    (if (tree != null) "tree" else "agents") to
+                        agentTreeCard(tree, agents, extra.isEmpty())
+                } else null,
                 conversation.swarm
                     ?.takeIf { it.hasBoard }
                     ?.let { "swarm" to swarmCard(it, conversation.isProcessAlive) },
                 extra.takeIf { it.isNotEmpty() }?.let { "tasks" to tasksCard(it) },
             )
             .toMap()
-    val order = conversation.background.order
+    val order =
+        conversation.background.order.flatMap {
+            if (it == "tasks") listOf("agents", "tasks") else listOf(it)
+        }
     return order.mapNotNull(byKind::get) +
         byKind.filterKeys { it !in order }.values +
         listOfNotNull(screen?.let(::screenCard))
@@ -357,52 +419,204 @@ private fun workflowCard(runs: List<WorkflowRun>): SheetCard {
     )
 }
 
-private fun agentTreeCard(tree: ChatAgentTree): SheetCard {
-    val entry = tree.entry
-    val title =
-        entry?.title?.ifBlank { null } ?: tree.title.ifBlank { Strings.tasksAgentTreeTitle() }
-    val rows = tree.roots.filter { !it.pureSwarm && it.ongoing }.map(::agentRootRow)
-    val collapsed = rows.isEmpty()
+/** 执行树已覆盖的任务由中枢从 extra 中剔除。两种来源共用一个子代理列表。 */
+internal fun agentRows(tree: ChatAgentTree?, agents: List<BackgroundTask>): List<SheetRow> =
+    buildList {
+        tree?.roots?.filterNot { it.pureSwarm || it.id.isBlank() }?.mapTo(this, ::agentRootRow)
+        agents.mapTo(this, ::agentTaskRow)
+    }
+    .sortedByDescending { it.agent?.let { a -> maxOf(a.startedAt, a.endedAt) } }
+
+private fun agentTreeCard(
+    tree: ChatAgentTree?,
+    agents: List<BackgroundTask>,
+    includeTasksLink: Boolean,
+): SheetCard {
+    val entry = tree?.entry
+    val rows = agentRows(tree, agents)
     val alertTone =
         entry
             ?.let { hubBoardTone(it.entryEndTone) }
             ?.takeIf { it == StatusTone.Warning || it == StatusTone.Error }
-    val alertText = entry?.entryEndText?.takeIf { alertTone != null }.orEmpty()
-    val subtitle =
-        listOf(entry?.cardSubtitle.orEmpty(), alertText)
-            .filter { it.isNotBlank() }
-            .joinToString(" · ")
+    val board = tree != null
+    val target =
+        when {
+            board -> SheetTarget.AgentTreeBoard
+            includeTasksLink -> SheetTarget.TasksPanel
+            else -> null
+        }
     return SheetCard(
         kind = SheetCardKind.AgentTree,
-        title = title.singleLine(),
-        subtitle = subtitle.takeIf { it != title }.orEmpty(),
-        dotTone = alertTone ?: StatusTone.Neutral.takeIf { collapsed },
-        rowTarget = SheetTarget.AgentTreeBoard.takeIf { collapsed },
+        title = Strings.chatSubagent(),
+        subtitle = entry?.entryEndText?.takeIf { alertTone != null }.orEmpty(),
+        dotTone = alertTone,
+        rowTarget = target.takeIf { rows.isEmpty() },
         rows = rows,
-        footer = Strings.chatStatusOpenAgentTree().takeIf { !collapsed },
-        footerTarget = SheetTarget.AgentTreeBoard.takeIf { !collapsed },
+        footer =
+            if (rows.isEmpty() || target == null) null
+            else if (board) Strings.chatStatusOpenAgentTree() else Strings.chatStatusOpenTasks(),
+        footerTarget = target.takeIf { rows.isNotEmpty() },
     )
 }
 
 private fun agentRootRow(root: ChatAgentTreeRoot): SheetRow {
     val title =
-        root.label
-            .ifBlank { root.role.ifBlank { root.typeName } }
-            .ifBlank { Strings.tasksAgentTreeTitle() }
+        root.role
+            .ifBlank { root.label }
+            .ifBlank { root.typeName }
+            .ifBlank { Strings.chatSubagent() }
             .singleLine()
-    val running = root.status.trim().lowercase() == "running"
-    val detail =
-        if (running && root.activity.isNotBlank()) root.activity
-        else root.typeName.takeIf { it.isNotBlank() && it != title }.orEmpty()
+    val active = root.ongoing
+    val waiting = active && root.status == "waiting"
+    val running = active && !waiting
+    val status =
+        if (!active && (root.status == "running" || root.status == "waiting"))
+            Strings.tasksStateEnded()
+        else root.statusText
     return SheetRow(
         title = title,
-        detail = detail.singleLine().takeIf { it != title }.orEmpty(),
-        status = root.statusText,
-        statusTone = agentNodeTextTone(root.status),
+        detail = if (active) root.activity.singleLine().takeIf { it != title }.orEmpty() else "",
+        status = status,
+        statusTone =
+            if (!active && root.status == "running") StatusTone.Neutral
+            else agentNodeTextTone(root.status),
         dotTone = agentNodeDotTone(root.status),
         breathing = running,
         target = SheetTarget.Subagent(root.id),
+        agent =
+            AgentTiming(
+                root.id,
+                active,
+                waiting,
+                root.startedAt,
+                root.endedAt,
+                root.status == "completed",
+            ),
     )
+}
+
+private fun agentTaskRow(task: BackgroundTask): SheetRow {
+    val title = TaskLabels.title(task)
+    val tone = taskStateTone(task.state) ?: StatusTone.Neutral
+    return SheetRow(
+        title = title,
+        detail =
+            if (task.stopping) Strings.tasksStopping()
+            else if (task.running)
+                task.progress.orEmpty().singleLine().takeIf { it != title }.orEmpty()
+            else "",
+        status = TaskLabels.state(task),
+        statusTone = tone,
+        dotTone = tone,
+        breathing = task.running,
+        target = taskTarget(task),
+        agent =
+            AgentTiming(
+                task.toolUseId?.ifBlank { null } ?: task.id,
+                task.running,
+                false,
+                task.startedAt,
+                task.endedAt ?: 0,
+                task.state == TaskState.Completed,
+            ),
+    )
+}
+
+@Composable
+private fun AgentGroups(card: SheetCard, panel: AgentPanelState, onOpen: (SheetTarget) -> Unit) {
+    val (active, done) = remember(card.rows) { card.rows.partition { it.agent?.active == true } }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
+        AgentGroup(active, true, panel, onOpen)
+        if (done.isNotEmpty()) {
+            Spacer(Modifier.height(24.dp))
+            AgentGroup(done, false, panel, onOpen)
+        }
+        if (card.footer != null && card.footerTarget != null) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable { onOpen(card.footerTarget) }
+                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    card.footer,
+                    style = MiuixTheme.textStyles.body2,
+                    modifier = Modifier.weight(1f),
+                )
+                if (card.subtitle.isNotBlank()) {
+                    Text(
+                        card.subtitle,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color =
+                            statusTextColor(
+                                card.dotTone,
+                                MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            ),
+                    )
+                }
+                RowArrow()
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentGroup(
+    rows: List<SheetRow>,
+    active: Boolean,
+    panel: AgentPanelState,
+    onOpen: (SheetTarget) -> Unit,
+) {
+    val base = if (active) ActiveLimit else DonePageSize
+    val limit = if (active) panel.activeLimit else panel.doneLimit
+    val colors = MiuixTheme.colorScheme
+    AgentSectionTitle(active, rows.size, rows.count { it.agent?.waiting == true })
+    if (rows.isEmpty()) {
+        Text(
+            Strings.subagentsNoActive(),
+            style = MiuixTheme.textStyles.body2,
+            color = colors.onSurfaceVariantSummary,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        rows.take(limit).forEach { row ->
+            val a = requireNotNull(row.agent)
+            val time = agentTimeText(a.startedAt, a.endedAt, active)
+            val status =
+                when {
+                    a.waiting -> Strings.agentTreeStatusWaiting()
+                    row.statusTone == StatusTone.Error || row.statusTone == StatusTone.Warning ->
+                        row.status
+                    !active && (!a.completed || time.isBlank()) -> row.status
+                    else -> ""
+                }
+            AgentListRow(
+                id = a.id,
+                title = row.title,
+                preview = row.detail.ifBlank { if (row.breathing) Strings.chatWorking() else "" },
+                trailing = time,
+                status = status,
+                statusTone = row.statusTone,
+                onClick = { onOpen(row.target) },
+            )
+        }
+    }
+    if (rows.size > base) {
+        val more = rows.size > limit
+        Text(
+            if (more) Strings.subagentsShowMore() else Strings.chatCollapse(),
+            style = MiuixTheme.textStyles.body2,
+            color = colors.onSurfaceVariantSummary,
+            modifier =
+                Modifier.padding(start = 36.dp)
+                    .clickable {
+                        if (active) panel.activeLimit = if (more) Int.MAX_VALUE else base
+                        else panel.doneLimit = if (more) limit + base else base
+                    }
+                    .padding(horizontal = 8.dp, vertical = 12.dp),
+        )
+    }
 }
 
 private fun swarmCard(swarm: SwarmState, processAlive: Boolean): SheetCard {

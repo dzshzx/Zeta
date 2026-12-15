@@ -602,7 +602,7 @@ data class BackgroundStatus(
     val active: Boolean = false,
     val running: Int = 0,
     val total: Int = 0,
-    /** 泳道胶囊上的数字：有在跑的是在跑的个数，都跑完了但本轮派出过时是本轮派出的根节点数。工作流和协同队伍有自己的进度条，不算在内；为 0 时不显示胶囊。 */
+    /** 泳道胶囊上的数字：纯代理按进行中行数（含等待），混合任务按运行数，本轮收尾时按本轮派出的根节点数。工作流和协同队伍有自己的进度条，不算在内；为 0 时不显示胶囊。 */
     val rest: Int = 0,
     val hasEntries: Boolean = false,
     val agentsOnly: Boolean = true,
