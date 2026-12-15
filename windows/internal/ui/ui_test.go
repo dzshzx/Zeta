@@ -134,7 +134,9 @@ func TestSidebarGroupsAndPins(t *testing.T) {
 		{ID: "s3", Title: "归档的", Updated: at(13), Archived: true},
 	}})
 	tester.Refresh(f.tt)
-	f.see(t, "对话", "修登录页", "看看日志", "别处运行中")
+	// 「新对话」和「搜索对话」也含有「对话」，需要按按钮全名找分组。
+	f.rowBox(t, locales.SidebarGroupChats())
+	f.see(t, "修登录页", "看看日志", "别处运行中")
 	f.notSee(t, "置顶", "归档的")
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
@@ -142,7 +144,8 @@ func TestSidebarGroupsAndPins(t *testing.T) {
 	if err := uitest.ChooseMenuItem(f.tt, "置顶"); err != nil {
 		t.Fatalf("menu %v: %v", uitest.MenuItems(f.tt), err)
 	}
-	f.see(t, "置顶", "对话")
+	f.rowBox(t, locales.SidebarGroupPinned())
+	f.rowBox(t, locales.SidebarGroupChats())
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +153,7 @@ func TestSidebarGroupsAndPins(t *testing.T) {
 		t.Fatalf("menu %v: %v", uitest.MenuItems(f.tt), err)
 	}
 	f.notSee(t, "置顶")
-	f.see(t, "对话")
+	f.rowBox(t, locales.SidebarGroupChats())
 }
 
 func TestHostSwitcherListsAllDevices(t *testing.T) {
