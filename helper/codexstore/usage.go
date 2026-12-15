@@ -108,12 +108,13 @@ type RolloutUsageState struct {
 	ApprovalPolicy    string `json:"approval_policy,omitempty"`
 	ApprovalsReviewer string `json:"approvals_reviewer,omitempty"`
 
-	ReplayUntil   *float64 `json:"replay_until,omitempty"`
-	CumTotal      *int64   `json:"cum_total,omitempty"`
-	PrevTotal     [3]int64 `json:"prev_total,omitempty"`
-	HasPrevTotal  bool     `json:"has_prev_total,omitempty"`
-	PrevReasoning int64    `json:"prev_reasoning,omitempty"`
-	HasOwnMeta    bool     `json:"has_own_meta,omitempty"`
+	ReplayUntil          *float64 `json:"replay_until,omitempty"`
+	CumTotal             *int64   `json:"cum_total,omitempty"`
+	PrevTotal            [3]int64 `json:"prev_total,omitempty"`
+	HasPrevTotal         bool     `json:"has_prev_total,omitempty"`
+	PrevReasoning        int64    `json:"prev_reasoning,omitempty"`
+	HasOwnMeta           bool     `json:"has_own_meta,omitempty"`
+	SubagentHistoryStart int64    `json:"subagent_history_start,omitempty"`
 }
 
 // RolloutUsageResult 是单次增量扫描 rollout 文件的返回结果。
@@ -307,6 +308,27 @@ func consumeCodexUsageLine(
 		*badLines = append(*badLines, RolloutLineError{Line: lineNo, Err: err.Error()})
 		return
 	}
+	if state.HasOwnMeta && state.SubagentHistoryStart > 0 {
+		ord, hasOrd, oerr := optNumber(rec, "ordinal")
+		if oerr != nil {
+			*badLines = append(*badLines, RolloutLineError{Line: lineNo, Err: oerr.Error()})
+			return
+		}
+		if hasOrd && int64(ord) < state.SubagentHistoryStart {
+			switch optStrOr(rec, "type") {
+			case "turn_context":
+				err = applyUsageTurnContext(payload, state)
+			case "event_msg":
+				if optStrOr(payload, "type") == "thread_settings_applied" {
+					err = applyUsageThreadSettings(payload, state)
+				}
+			}
+			if err != nil {
+				*badLines = append(*badLines, RolloutLineError{Line: lineNo, Err: err.Error()})
+			}
+			return
+		}
+	}
 	switch optStrOr(rec, "type") {
 	case "session_meta":
 		err = applyUsageSessionMeta(rec, payload, state)
@@ -352,6 +374,11 @@ func applyUsageSessionMeta(rec, payload map[string]any, state *RolloutUsageState
 	}
 	if b, ok := payload["account_scoped"].(bool); ok {
 		state.AccountScoped = b
+	}
+	if start, hasStart, err := optNumber(payload, "subagent_history_start_ordinal"); err != nil {
+		return err
+	} else if hasStart && int64(start) > 0 {
+		state.SubagentHistoryStart = int64(start)
 	}
 	if state.SessionTS == 0 {
 		if ts, ok := firstValidTimestamp(rec, payload); ok {

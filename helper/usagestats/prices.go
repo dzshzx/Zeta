@@ -326,7 +326,8 @@ func (b *PriceBook) lookup(ev *Event) (base usage.ModelPrice, rule usage.Subscri
 	}
 	at := evTime(ev.Ts)
 	norm := b.normalizedModel(tool, *ev.Model)
-	rule = usage.SubscriptionRuleForNormalized(tool, norm, ev.Tier, at)
+	normTier := usage.NormalizeTier(ev.Tier)
+	rule = usage.SubscriptionRuleForNormalized(tool, norm, normTier, at)
 
 	if b.src.BuiltInPricing() {
 		base, ok = usage.LookupBasePriceNormalized(norm, at)
@@ -336,7 +337,7 @@ func (b *PriceBook) lookup(ev *Event) (base usage.ModelPrice, rule usage.Subscri
 	if name == nil {
 		return base, rule, nil, false
 	}
-	versions := b.versions[[2]string{*name, ev.Tier}]
+	versions := b.versions[[2]string{*name, normTier}]
 	exactTier := len(versions) > 0
 	if !exactTier {
 		versions = b.versions[[2]string{*name, "standard"}]
@@ -351,7 +352,7 @@ func (b *PriceBook) lookup(ev *Event) (base usage.ModelPrice, rule usage.Subscri
 		}
 	}
 	// 数据库价格行已包含档位价（如官方 fast 价表）时，不再重复乘以 TierFactor。
-	if exactTier && ev.Tier != "" && ev.Tier != "standard" {
+	if exactTier && normTier != "standard" {
 		rule.TierFactor = 1.0
 	}
 	return p.modelPrice(), rule, intp(p.id), true

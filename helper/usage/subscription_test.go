@@ -139,12 +139,12 @@ func TestCodexSubscriptionRulesAndPricing(t *testing.T) {
 	if !ok || math.Abs(gotAstraFast-wantAstra*2.5) > 1e-12 {
 		t.Fatalf("gpt-6-astra fast = %v (ok=%v), want %v", gotAstraFast, ok, wantAstra*2.5)
 	}
-	rule61 := SubscriptionRuleFor("codex", "gpt-6.1-mini", "fast", at)
+	rule61 := SubscriptionRuleFor("codex", "gpt-6.1-terra", "fast", at)
 	if rule61.TierFactor != 2.5 || rule61.LongContextPremium || rule61.CacheWriteFactor != 0 {
 		t.Fatalf("gpt-6.1 fast rule = %+v, want TierFactor=2.5 LongContextPremium=false CacheWriteFactor=0", rule61)
 	}
 
-	// 速度档倍率照官方订阅内额度一栏：6.2、6.3 代 fast 2x，6.2 代 ultrafast 6x，6、6.1 代 ultrafast 8x，不支持的模型 1x
+	// 速度档倍率照官方订阅内额度一栏：6.2、6.3 代 fast 2x，6.2 代 ultrafast 6x，6、6.1 代 ultrafast 8x，不支持的模型统一 1x
 	for _, tc := range []struct {
 		model, tier string
 		want        float64
@@ -152,18 +152,34 @@ func TestCodexSubscriptionRulesAndPricing(t *testing.T) {
 		{"gpt-6.3-astra", "priority", 2},
 		{"gpt-6.2-sol", "fast", 2},
 		{"gpt-6.1-terra", "priority", 2.5},
+		{"gpt-5.5", "priority", 2.5},
+		{"gpt-5-mini", "priority", 1.8},
+		{"gpt-4.1", "priority", 1.75},
+		{"gpt-4o", "priority", 1.7},
+		{"gpt-6-cyber", "priority", 1},
+		{"gpt-5.5-pro", "priority", 1},
+		{"gpt-5.4-nano", "priority", 1},
+		{"o3-pro", "priority", 1},
+		{"gpt-6.3-sol", "priority", 1},
 		{"gpt-6.2-astra", "ultrafast", 6},
 		{"gpt-6.2-sol", "Ultrafast", 6},
 		{"gpt-6-astra", "ultrafast", 8},
 		{"gpt-6.1-sol", "ultrafast", 8},
 		{"gpt-6.3-astra", "ultrafast", 1},
 		{"gpt-6.1-terra", "ultrafast", 1},
+		{"gpt-6-cyber", "ultrafast", 1},
+		{"gpt-4o", "ultrafast", 1},
+		{"o3", "ultrafast", 1},
+		{"gpt-6.3-sol", "ultrafast", 1},
 		{"gpt-5.6-luna", "ultrafast", 1},
 		{"gpt-6.2-sol", "default", 1},
 	} {
 		if got := SubscriptionRuleFor("codex", tc.model, tc.tier, at).TierFactor; got != tc.want {
 			t.Errorf("%s %s 倍率 = %v，应为 %v", tc.model, tc.tier, got, tc.want)
 		}
+	}
+	if gotAutoUltra, ok := EstimateSubscriptionCost("codex", "gpt-6.2-astra", "ultrafast", longToks, at, true); !ok || gotAutoUltra != 0 {
+		t.Fatalf("codex ultrafast autoApproved = (%v, %v), want (0, true)", gotAutoUltra, ok)
 	}
 
 	// 3. gpt-5.6-sol 修正单价为 5 / 0.5 / 30（非旧 4 / 0.4 / 20）

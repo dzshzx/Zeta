@@ -1,6 +1,7 @@
 package codexstore
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -47,9 +48,12 @@ func (o *ownLines) inherited(rl rolloutLine) bool {
 	return false
 }
 
-// skips 报告 rl 是不是该略过：从父会话带来的行只有 turn_context 有用，它给出接着用的模型与思考强度。
+// skips 报告 rl 是不是该略过：从父会话带来的行只有 turn_context 与 thread_settings_applied 有用，用于还原继承的模型、思考强度与速度档。
 func (o *ownLines) skips(rl rolloutLine) bool {
-	return o.inherited(rl) && rl.Type != "turn_context"
+	if !o.inherited(rl) {
+		return false
+	}
+	return rl.Type != "turn_context" && !(rl.Type == "event_msg" && bytes.Contains(rl.Payload, []byte(`"thread_settings_applied"`)))
 }
 
 type pendingCall struct {
@@ -86,10 +90,23 @@ func (m sessionMetaPayload) nestedItems() bool {
 }
 
 func (m sessionMetaPayload) isSubagent() bool {
+	if m.ThreadSource == "subagent" || m.ThreadSource == "guardian_review" {
+		return true
+	}
 	var src any
 	_ = json.Unmarshal(m.Source, &src)
 	_, _, sub, _ := parseUsageSource(src)
 	return sub
+}
+
+func (m sessionMetaPayload) isAutoReview() bool {
+	if m.ThreadSource == "guardian_review" {
+		return true
+	}
+	var src any
+	_ = json.Unmarshal(m.Source, &src)
+	_, _, _, isGuardian := parseUsageSource(src)
+	return isGuardian
 }
 
 var subagentRecords sync.Map
@@ -509,8 +526,9 @@ func (b *timelineBuilder) consumeBase(base historyBase) {
 	b.line, b.refPrefix, b.items, b.forkDepth = 0, base.ThreadID+":", itemState{}, depth
 	b.own = ownLines{}
 	defer func() {
-		b.line, b.refPrefix, b.items, b.forkDepth, b.own = own.line, own.refPrefix, own.items, own.forkDepth, own.own
+		b.line, b.refPrefix, b.items, b.forkDepth, b.own, b.autoReview = own.line, own.refPrefix, own.items, own.forkDepth, own.own, own.autoReview
 		b.tl.openTurnID = ""
+		b.tl.Speed = ""
 	}()
 	for {
 		raw, err := rr.nextLine()

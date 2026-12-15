@@ -2,19 +2,21 @@ package usage
 
 import (
 	"strconv"
+	"strings"
 	"time"
 )
 
 // CodexUsage 是同一次请求的会话累计和最近用量。历史记录和实时通知共用同一套分轮与计价逻辑。
 type CodexUsage struct {
-	TurnID string      `json:"turn_id"`
-	Model  string      `json:"model"`
-	Tier   string      `json:"tier,omitempty"`
-	AtMs   int64       `json:"at_ms,omitempty"`
-	Window int64       `json:"window,omitempty"`
-	Last   *Tokens     `json:"last,omitempty"`
-	Total  *Tokens     `json:"total,omitempty"`
-	Timing *StepTiming `json:"timing,omitempty"`
+	TurnID       string      `json:"turn_id"`
+	Model        string      `json:"model"`
+	Tier         string      `json:"tier,omitempty"`
+	AtMs         int64       `json:"at_ms,omitempty"`
+	AutoApproved bool        `json:"auto_approved,omitempty"`
+	Window       int64       `json:"window,omitempty"`
+	Last         *Tokens     `json:"last,omitempty"`
+	Total        *Tokens     `json:"total,omitempty"`
+	Timing       *StepTiming `json:"timing,omitempty"`
 }
 
 // AwaitHistory 在异步加载历史前调用。读盘期间收到的会话累计要等历史基线到齐才能相减。
@@ -115,7 +117,8 @@ func (t *Tracker) addCodexTokens(s CodexUsage, tokens Tokens) {
 		at = time.UnixMilli(s.AtMs)
 	}
 	counts := TokenCounts{FreshInput: tokens.Input, CachedInput: tokens.CacheRead, CacheWrite1h: tokens.CacheWrite, Output: tokens.Output}
-	if usd, ok := EstimateSubscriptionCost("codex", s.Model, s.Tier, counts, at, false); ok && turn.CostUSD != nil {
+	autoApproved := s.AutoApproved || strings.EqualFold(strings.TrimSpace(s.Model), "codex-auto-review")
+	if usd, ok := EstimateSubscriptionCost("codex", s.Model, s.Tier, counts, at, autoApproved); ok && turn.CostUSD != nil {
 		turn.CostUSD = ptr(*turn.CostUSD + usd)
 	} else {
 		turn.CostUSD, turn.CostEstimated = nil, false

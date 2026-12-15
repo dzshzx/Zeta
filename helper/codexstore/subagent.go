@@ -3,6 +3,7 @@ package codexstore
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"io"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -68,12 +70,12 @@ func (m *subAgentThreads) record(act subAgentActivity) {
 	(*m)[act.callID] = act.threadID
 }
 
-// childOf 给出调用 callID 指向的子会话：旧格式从工具输出里读，新格式查 SubAgentActivity 记下的对应。
+// childOf 给出调用 callID 指向的子会话：新格式查 SubAgentActivity 记下的对应，旧格式从工具输出里读。
 func (m subAgentThreads) childOf(codexDir, callID, output string) string {
-	if cid := extractChildThreadID(codexDir, output); cid != "" {
+	if cid := m[callID]; cid != "" {
 		return cid
 	}
-	return m[callID]
+	return extractChildThreadID(codexDir, output)
 }
 
 type subagentCallRecord struct {
@@ -411,14 +413,6 @@ func HistoryUsage(codexDir, parentPath string) conv.SessionHistoryUsage {
 	if err != nil {
 		return emptyHistoryUsage()
 	}
-	return tl.HistoryUsage(codexDir, parentPath)
-}
-
-// HistoryUsage 复用 ReadTimeline 已读解的父会话信息统计子线程用量。
-func (tl *Timeline) HistoryUsage(codexDir, parentPath string) conv.SessionHistoryUsage {
-	if tl == nil {
-		return HistoryUsage(codexDir, parentPath)
-	}
 	stats, _ := tl.historyUsage(codexDir)
 	return stats
 }
@@ -432,6 +426,17 @@ func (tl *Timeline) ConversationUsage(codexDir string) (*usage.Tracker, conv.Ses
 type childUsageKey struct {
 	model, tier string
 	dayMs       int64
+	autoReview  bool
+}
+
+func boolCmp(a, b bool) int {
+	if a == b {
+		return 0
+	}
+	if !a {
+		return -1
+	}
+	return 1
 }
 
 type childUsage map[childUsageKey][3]int64
@@ -445,13 +450,22 @@ func (tl *Timeline) historyUsage(codexDir string) (conv.SessionHistoryUsage, map
 	if codexDir == "" || len(tl.subagentCalls) == 0 {
 		return out, nil
 	}
+	files := make(map[string][]string, len(tl.subagentCalls))
+	for _, call := range tl.subagentCalls {
+		if call.childID != "" && call.childID != tl.sessionID {
+			files[call.childID] = nil
+		}
+	}
+	if len(files) > 0 {
+		AppendRecordsNamed(context.Background(), codexDir, files)
+	}
 	children := make(map[string]childUsage, len(tl.subagentCalls))
 	claimed := map[string]bool{tl.sessionID: true}
 	for _, call := range tl.subagentCalls {
 		if claimed[call.childID] {
 			continue
 		}
-		totals := sumSubagentTreeUsage(codexDir, call.childID, claimed)
+		totals := sumSubagentTreeUsage(codexDir, call.childID, claimed, files)
 		if len(totals) > 0 {
 			children[call.callID] = totals
 			byModel := make(map[string][3]int64)
@@ -473,18 +487,33 @@ func emptyHistoryUsage() conv.SessionHistoryUsage {
 	}
 }
 
-func sumSubagentTreeUsage(codexDir, rootID string, seen map[string]bool) childUsage {
+func sumSubagentTreeUsage(codexDir, rootID string, seen map[string]bool, files map[string][]string) childUsage {
 	totals := childUsage{}
 	queue := []string{rootID}
 	seen[rootID] = true
 	for len(queue) > 0 {
+		var missing map[string][]string
+		for _, id := range queue {
+			if _, ok := files[id]; !ok {
+				if missing == nil {
+					missing = map[string][]string{}
+				}
+				missing[id] = nil
+			}
+		}
+		if len(missing) > 0 {
+			AppendRecordsNamed(context.Background(), codexDir, missing)
+			for id, paths := range missing {
+				files[id] = paths
+			}
+		}
 		cid := queue[0]
 		queue = queue[1:]
-		files := RecordsNamed(codexDir, cid)
-		if len(files) == 0 {
+		paths := files[cid]
+		if len(paths) == 0 {
 			continue
 		}
-		samples, children := summarizeRolloutUsage(codexDir, files[0])
+		samples, children := summarizeRolloutUsage(codexDir, paths[0])
 		for k, tokens := range samples {
 			totals[k] = addTriplet(totals[k], tokens)
 		}
@@ -499,16 +528,17 @@ func sumSubagentTreeUsage(codexDir, rootID string, seen map[string]bool) childUs
 }
 
 type rolloutUsageAcc struct {
-	own       ownLines
-	codexDir  string
-	samples   childUsage
-	pending   map[string]bool
-	children  []string
-	threads   subAgentThreads
-	model     string
-	tier      string
-	prevTotal [3]int64
-	hasPrev   bool
+	own        ownLines
+	codexDir   string
+	samples    childUsage
+	pending    map[string]bool
+	children   []string
+	threads    subAgentThreads
+	model      string
+	tier       string
+	autoReview bool
+	prevTotal  [3]int64
+	hasPrev    bool
 }
 
 func (a *rolloutUsageAcc) consume(rl rolloutLine) {
@@ -516,6 +546,11 @@ func (a *rolloutUsageAcc) consume(rl rolloutLine) {
 		return
 	}
 	switch rl.Type {
+	case "session_meta":
+		var m sessionMetaPayload
+		if json.Unmarshal(rl.Payload, &m) == nil {
+			a.autoReview = a.autoReview || m.isAutoReview()
+		}
 	case "turn_context":
 		var tc turnContextPayload
 		if json.Unmarshal(rl.Payload, &tc) == nil {
@@ -548,8 +583,11 @@ func (a *rolloutUsageAcc) consumeTokenCount(rl rolloutLine) {
 	}
 	if delta != [3]int64{} && a.model != "" {
 		const dayMs = int64(24 * time.Hour / time.Millisecond)
-		ts := parseTimestampMillis(rl.Timestamp)
-		k := childUsageKey{a.model, a.tier, ts - ts%dayMs}
+		var day int64
+		if ts := parseTimestampMillis(rl.Timestamp); ts > 0 {
+			day = ts - ts%dayMs
+		}
+		k := childUsageKey{a.model, usage.NormalizeTier(a.tier), day, a.autoReview}
 		a.samples[k] = addTriplet(a.samples[k], delta)
 	}
 }
@@ -590,6 +628,9 @@ func summarizeRolloutUsage(codexDir, path string) (childUsage, []string) {
 		raw, rerr := rr.nextLine()
 		if rerr != nil {
 			break
+		}
+		if !fsutil.HasAny(raw, `"session_meta"`, `"turn_context"`, `"SubAgentActivity"`, `"token_count"`, `"thread_settings_applied"`, `"function_call"`, `"function_call_output"`, `"custom_tool_call"`, `"custom_tool_call_output"`) {
+			continue
 		}
 		var rl rolloutLine
 		if json.Unmarshal(raw, &rl) == nil {

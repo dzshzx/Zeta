@@ -85,6 +85,49 @@ func TestCodexUpgradeReplaysInheritedServiceTier(t *testing.T) {
 	if next := syncFiles(); next.FilesRead != 0 || next.EventsAdded != 0 {
 		t.Fatalf("修复后不应重复扫描 %+v", next)
 	}
+
+	// 验证子代理 /subagents/ 游标重置与原始日志已删时的存量 ultrafast 金额重算
+	const childSID = "22222222-2222-4222-8222-222222222222"
+	childPath := filepath.Join(ctx.Args.CodexHome, "archived_sessions", "rollout-2026-12-06T09-00-00-"+childSID+".jsonl.zst")
+	writeZstFile(t, childPath, strings.Join([]string{
+		`{"timestamp":"2026-12-06T09:00:00Z","type":"session_meta","payload":{"id":"` + childSID + `","session_id":"` + sid + `","parent_thread_id":"` + sid + `","thread_source":"subagent"}}`,
+		`{"timestamp":"2026-12-06T09:00:01Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol","service_tier":"priority"}}}`,
+		tokens(1000),
+		`{"timestamp":"2026-12-06T09:00:06Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol"}}}`,
+		tokens(2000),
+	}, "\n")+"\n")
+	syncFiles()
+	// 删掉主会话原始日志，模拟旧库里主会话 ultrafast 按 1× 错价且子代理第二条误继承为 fast
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.DB.Exec("UPDATE events SET cost=0.001 WHERE ukey=?", got[0].Str("ukey")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.DB.Exec("UPDATE events SET tier='fast', cost=99 WHERE file LIKE '%/subagents/%'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.DB.Exec("UPDATE files SET state='{}' WHERE name=?", filepath.Base(childPath)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.DB.Exec("DELETE FROM meta WHERE key=?", ultrafastRepriceMetaKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := repriceUltrafastOnce(ctx.DB); err != nil {
+		t.Fatal(err)
+	}
+	syncFiles()
+	if err := ctx.RepriceMissing(toolSource(acctlog.ToolCodex, initial[0].Str("account"))); err != nil {
+		t.Fatal(err)
+	}
+	repairedMain := mustQuery(t, ctx, "SELECT cost FROM events WHERE ukey=?", got[0].Str("ukey"))
+	if len(repairedMain) != 1 || !approx(repairedMain[0].Float("cost"), got[0].Float("cost")) {
+		t.Fatalf("原始日志已删的存量 ultrafast 未按 6× 重算：%v vs %v", repairedMain, got[0].Float("cost"))
+	}
+	repairedSub := mustQuery(t, ctx, "SELECT tier FROM events WHERE file LIKE '%/subagents/%' ORDER BY id")
+	if len(repairedSub) != 2 || repairedSub[0].Str("tier") != "fast" || repairedSub[1].Str("tier") != "standard" {
+		t.Fatalf("子代理游标未重置纠正档位：%v", repairedSub)
+	}
 }
 
 func TestCodexSyncedTierCorrectionRequiresNewerSequence(t *testing.T) {

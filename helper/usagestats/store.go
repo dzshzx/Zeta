@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/acctlog"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 // fileState 是一个会话文件的解析状态，随读取进度存在 files.state 里（JSON）。
@@ -279,6 +280,7 @@ func (ctx *Context) writeEvents(evs []*Event, merge bool) (int, error) {
 	boxed := map[string]any{}
 	for _, ev := range evs {
 		fillEventToolAccount(ev)
+		ev.Tier = usage.NormalizeTier(ev.Tier)
 		book, err := ctx.bookForTool(ev.Tool)
 		if err != nil {
 			return 0, err

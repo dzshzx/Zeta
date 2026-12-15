@@ -139,6 +139,16 @@ func TestConfiguredSpeedFollowsModel(t *testing.T) {
 			}
 		})
 	}
+	// 配置默认 Fast（priority）在仅支持标准的模型上开新会话后，换到支持 Fast 的模型同样恢复 priority。
+	hFast, turnFast := newConfiguredSpeedHarness(t, bridgekit.Options{}, "plain", "default", map[string]any{"service_tier": "priority"})
+	for _, step := range []struct{ model, want string }{
+		{"plain", "default"}, {"fast-only", "priority"}, {"both", "priority"},
+	} {
+		hFast.control("set_model", map[string]any{"model": step.model})
+		if applied, sent := hFast.appliedSpeed(), turnFast(); applied != step.want || sent != step.want {
+			t.Fatalf("默认 Fast 模型 %s 报的是 %v、带的是 %v，应为 %s", step.model, applied, sent, step.want)
+		}
+	}
 }
 
 func TestChosenSpeedSentEveryTurn(t *testing.T) {
@@ -181,6 +191,30 @@ func TestTokenUsageCarriesSpeedSentForTurn(t *testing.T) {
 	sample := event["event"].(map[string]any)["codex_usage"].(map[string]any)
 	if sample["tier"] != "priority" {
 		t.Fatalf("本轮用量应按开轮时退到的 Fast 计价：%v", sample)
+	}
+}
+
+func TestModelReroutedUpdatesActiveTurnUsageModelAndTier(t *testing.T) {
+	h, _ := newSpeedHarness(t, bridgekit.Options{}, "both", "")
+	h.setSpeed("ultrafast")
+	started := make(chan struct{}, 1)
+	h.srv.on("turn/start", func(id, _ json.RawMessage) {
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-r", "status": "inProgress"}})
+		started <- struct{}{}
+	})
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u", "message": map[string]any{"content": "hi"}})
+	<-started
+	h.srv.notify("model/rerouted", map[string]any{"fromModel": "both", "toModel": "plain", "reason": "capacity"})
+	h.srv.notify("thread/tokenUsage/updated", map[string]any{
+		"threadId": "thr-1", "turnId": "turn-r", "tokenUsage": map[string]any{"total": map[string]any{"inputTokens": 500}},
+	})
+	event := h.waitEvent(func(m map[string]any) bool {
+		e, _ := m["event"].(map[string]any)
+		return e["codex_usage"] != nil
+	})
+	sample := event["event"].(map[string]any)["codex_usage"].(map[string]any)
+	if sample["model"] != "plain" || sample["tier"] != "default" {
+		t.Fatalf("model/rerouted 后本轮用量应同步更新为目标模型与对应档位：%v", sample)
 	}
 }
 

@@ -169,11 +169,12 @@ func TestSpeedRestoredFromHistory(t *testing.T) {
 }
 
 func TestStandardRestoredFromHistoryBeatsDefault(t *testing.T) {
-	for _, recorded := range []string{sessionproto.SpeedStandard, "flex"} {
+	for _, recorded := range []string{"", sessionproto.SpeedStandard, "flex"} {
 		h := newHarness(t)
-		toolOf(&h.m.deps, sessionproto.HarnessCodex).DefaultSpeed = func() string { return "priority" }
+		toolOf(&h.m.deps, sessionproto.HarnessCodex).DefaultSpeed = func() string { return "ultrafast" }
 		h.history = HistoryResult{Speed: recorded, Events: []HistoryEvent{histUser("u1", "旧问题"), histAnswer("m1", "旧回答")}}
 		h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/s.jsonl", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+		wantSpeed(t, h, sessionproto.SpeedStandard)
 		c := h.conv(1, "a")
 		waitLoaded(t, h, c)
 		h.settle(c)

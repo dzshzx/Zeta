@@ -2,11 +2,17 @@ package codexbridge
 
 import (
 	"cmp"
-	"maps"
 	"slices"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
+
+func normOrRawSpeed(raw string) string {
+	if v, ok := sessionproto.NormalizeSpeed(raw); ok {
+		return v
+	}
+	return raw
+}
 
 // speedState 是会话的速度档（Codex 的 service_tier）。
 type speedState struct {
@@ -18,23 +24,24 @@ type speedState struct {
 	tiers     map[string][]string
 }
 
+func (s *speedState) setConfig(raw string) {
+	s.config = normOrRawSpeed(raw)
+}
+
 func (s *speedState) openThread(reported string, fresh bool) {
-	s.thread, s.inherited = reported, fresh
+	s.thread, s.inherited = normOrRawSpeed(reported), fresh
 	if fresh {
-		s.thread = cmp.Or(reported, s.config)
+		s.thread = cmp.Or(s.thread, s.config)
 		// Codex 打开会话时可能已经按当前模型降档，保留配置里的首选档位供后续换模型使用。
-		if configured, _ := sessionproto.NormalizeSpeed(s.config); configured == sessionproto.SpeedUltrafast {
-			s.thread = configured
+		if slices.Contains(sessionproto.KnownSpeedTiers, s.config) {
+			s.thread = s.config
 		}
 	}
 }
 
 // wanted 是当前模型实际使用的速度档。清单里没有的模型保留首选档位，由 Codex 判断。
 func (s speedState) wanted(model string) string {
-	want := cmp.Or(s.chosen, s.thread, sessionproto.SpeedStandard)
-	if v, ok := sessionproto.NormalizeSpeed(want); ok {
-		want = v
-	}
+	want := normOrRawSpeed(cmp.Or(s.chosen, s.thread, sessionproto.SpeedStandard))
 	tiers, listed := s.tiers[model]
 	if listed && slices.Contains(sessionproto.KnownSpeedTiers, want) {
 		return sessionproto.SpeedForModel(want, tiers, s.inherited && s.chosen == "")
@@ -46,10 +53,15 @@ func (s speedState) wanted(model string) string {
 // 会话的首选速度档保存在桥接里，换模型时重新按模型支持的档位计算。
 // 没有一个模型有速度档（旧版 Codex、不支持的服务商）又没选过时不发：旧版认不得 default。
 func (s speedState) override(model string) string {
-	_, listed := s.tiers[model]
-	explicit := listed && slices.ContainsFunc(slices.Collect(maps.Values(s.tiers)), func(t []string) bool { return len(t) > 0 })
-	if !explicit && s.chosen == "" && (s.thread == "" || s.thread == sessionproto.SpeedStandard) {
-		return ""
+	if s.chosen != "" || (s.thread != "" && s.thread != sessionproto.SpeedStandard) {
+		return s.wanted(model)
 	}
-	return s.wanted(model)
+	if _, listed := s.tiers[model]; listed {
+		for _, tiers := range s.tiers {
+			if len(tiers) > 0 {
+				return s.wanted(model)
+			}
+		}
+	}
+	return ""
 }
