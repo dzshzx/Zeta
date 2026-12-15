@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,7 +39,9 @@ import com.dzshzx.zeta.core.QuestionDrafts
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -372,17 +373,20 @@ private fun PlanSheet(
     ) {
         if (plan.isNotBlank()) {
             val scroll = rememberScrollState()
-            Box(
-                Modifier.fillMaxWidth()
-                    .heightIn(max = PlanBlockMaxHeight)
-                    .overflowFade(scroll)
-                    .verticalScroll(scroll),
+            ProvideSelectionScrollViewport(
+                scrollable = scroll,
+                edgeZone = 28.dp,
+                modifier = Modifier.fillMaxWidth().heightIn(max = PlanBlockMaxHeight),
             ) {
-                StaticMarkdown(
-                    content = plan,
-                    tone = MarkdownTone.Thinking,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                TextSelectionContainer(
+                    Modifier.fillMaxWidth().overflowFade(scroll).verticalScroll(scroll),
+                ) {
+                    StaticMarkdown(
+                        content = plan,
+                        tone = MarkdownTone.Thinking,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
         GlassSectionCard {

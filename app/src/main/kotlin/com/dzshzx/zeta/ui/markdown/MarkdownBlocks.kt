@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -197,15 +198,17 @@ private fun AlertView(block: MarkdownAlert, scope: MarkdownScope, modifier: Modi
             .noticeSurface(colors.accent, ZetaCorner.Nested)
             .padding(horizontal = 14.dp, vertical = 11.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = alertIcon(block.kind),
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint = colors.accent,
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(text = alertTitle(block.kind), style = style.alertTitle, color = colors.title)
+        DisableSelection {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = alertIcon(block.kind),
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    tint = colors.accent,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(text = alertTitle(block.kind), style = style.alertTitle, color = colors.title)
+            }
         }
         if (block.blocks.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))

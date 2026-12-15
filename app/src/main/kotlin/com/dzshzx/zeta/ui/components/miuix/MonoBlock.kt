@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -14,9 +13,12 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.LocalWrapLines
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.overflowFade
+import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
+import com.dzshzx.zeta.ui.components.selectableTextBlock
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -49,7 +51,8 @@ fun MonoBlock(
             .let { if (wrap) it.fillMaxWidth() else it.horizontalScrollOnOverflow(horizontal) }
             .padding(horizontal = 14.dp, vertical = 11.dp)
     Box(modifier.fillMaxWidth().heightIn(max = MonoBlockMaxHeight).nestedBlock()) {
-        SelectionContainer {
+        TextSelectionContainer(Modifier.fillMaxWidth()) {
+            val selectable = rememberSelectableTextBlock()
             Text(
                 text =
                     if (text.length > MONO_BLOCK_MAX_CHARS) text.take(MONO_BLOCK_MAX_CHARS) + "\n…"
@@ -57,7 +60,8 @@ fun MonoBlock(
                 style = MiuixTheme.textStyles.footnote1.mono(fontSize = 12.sp),
                 color = MiuixTheme.colorScheme.onBackground,
                 softWrap = wrap,
-                modifier = textModifier,
+                onTextLayout = { selectable?.onTextLayout(it) },
+                modifier = textModifier.selectableTextBlock(selectable),
             )
         }
     }

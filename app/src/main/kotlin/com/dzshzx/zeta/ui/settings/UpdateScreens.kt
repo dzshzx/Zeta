@@ -16,6 +16,7 @@ import com.dzshzx.zeta.core.update.UpdateState
 import com.dzshzx.zeta.core.update.UpdateStep
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.miuix.CapsuleLook
 import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -97,13 +98,16 @@ internal fun UpdateScreen(onBack: () -> Unit) {
             item(key = "notes") {
                 PreferenceGroup(title = Strings.updateNotes()) {
                     item {
-                        StaticMarkdown(
-                            content = available.manifest.notes.ifBlank { Strings.updateNoNotes() },
-                            tone = MarkdownTone.Answer,
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                        )
+                        TextSelectionContainer(Modifier.fillMaxWidth()) {
+                            StaticMarkdown(
+                                content =
+                                    available.manifest.notes.ifBlank { Strings.updateNoNotes() },
+                                tone = MarkdownTone.Answer,
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                            )
+                        }
                     }
                 }
             }

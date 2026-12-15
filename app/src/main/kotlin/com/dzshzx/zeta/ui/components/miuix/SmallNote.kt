@@ -15,6 +15,8 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.noticeIcon
 import com.dzshzx.zeta.ui.components.rememberLineHeight
+import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
+import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -38,14 +40,16 @@ fun SmallNote(
         if (mono) MiuixTheme.textStyles.footnote1.mono() else MiuixTheme.textStyles.footnote1
     val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val overflow = if (maxLines < Int.MAX_VALUE) TextOverflow.Ellipsis else TextOverflow.Clip
+    val selectable = rememberSelectableTextBlock()
     if (!error) {
         Text(
             text = text,
             style = style,
             color = color,
-            modifier = modifier,
+            modifier = modifier.selectableTextBlock(selectable),
             maxLines = maxLines,
             overflow = overflow,
+            onTextLayout = { selectable?.onTextLayout(it) },
         )
         return
     }
@@ -59,7 +63,15 @@ fun SmallNote(
             )
         }
         Spacer(Modifier.width(4.dp))
-        Text(text = text, style = style, color = color, maxLines = maxLines, overflow = overflow)
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            modifier = Modifier.selectableTextBlock(selectable),
+            maxLines = maxLines,
+            overflow = overflow,
+            onTextLayout = { selectable?.onTextLayout(it) },
+        )
     }
 }
 

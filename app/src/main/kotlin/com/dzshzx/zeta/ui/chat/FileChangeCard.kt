@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -53,6 +54,7 @@ import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.diffAdded
@@ -74,6 +76,8 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.monoTextStyle
+import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
+import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.success
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -386,10 +390,12 @@ private fun HunkList(
     numberWidth: Int,
     palette: DiffPalette,
 ) {
-    Column(modifier = Modifier.padding(vertical = 4.dp)) {
-        shown.forEachIndexed { index, hunk ->
-            if (index > 0) HunkGap(palette)
-            HunkText(hunk.lines, numbered, numberWidth, palette)
+    TextSelectionContainer(Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            shown.forEachIndexed { index, hunk ->
+                if (index > 0) HunkGap(palette)
+                HunkText(hunk.lines, numbered, numberWidth, palette)
+            }
         }
     }
 }
@@ -458,21 +464,23 @@ private fun kindLabel(diff: FileDiff): String? =
 
 @Composable
 private fun HunkGap(palette: DiffPalette) {
-    Box(
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(vertical = 2.dp)
-                .heightIn(min = 18.dp)
-                .background(palette.gap)
-                .padding(vertical = 2.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Text(
-            text = "⋯",
-            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
-            color = palette.number,
-            modifier = Modifier.padding(start = 10.dp),
-        )
+    DisableSelection {
+        Box(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(vertical = 2.dp)
+                    .heightIn(min = 18.dp)
+                    .background(palette.gap)
+                    .padding(vertical = 2.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                text = "⋯",
+                style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                color = palette.number,
+                modifier = Modifier.padding(start = 10.dp),
+            )
+        }
     }
 }
 
@@ -494,6 +502,7 @@ private fun HunkText(
         }
     val body = remember(lines) { lines.joinToString("\n") { displayLine(it.text) } }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val selectable = rememberSelectableTextBlock()
     Row(
         modifier =
             Modifier.fillMaxWidth().drawBehind {
@@ -501,22 +510,30 @@ private fun HunkText(
                 drawLineBackgrounds(lines, result, palette)
             },
     ) {
-        Text(
-            gutter,
-            style = style,
-            color = palette.text,
-            softWrap = false,
-            modifier = Modifier.padding(start = 8.dp, end = 6.dp),
-        )
+        DisableSelection {
+            Text(
+                gutter,
+                style = style,
+                color = palette.text,
+                softWrap = false,
+                modifier = Modifier.padding(start = 8.dp, end = 6.dp),
+            )
+        }
         val scroll = rememberScrollState()
-        Box(modifier = Modifier.weight(1f).horizontalScrollOnOverflow(scroll)) {
+        Box(
+            modifier = Modifier.weight(1f).horizontalScrollOnOverflow(scroll),
+            propagateMinConstraints = true,
+        ) {
             Text(
                 text = body,
                 style = style,
                 color = palette.text,
                 softWrap = false,
-                onTextLayout = { layout = it },
-                modifier = Modifier.padding(end = 10.dp),
+                onTextLayout = {
+                    layout = it
+                    selectable?.onTextLayout(it)
+                },
+                modifier = Modifier.padding(end = 10.dp).selectableTextBlock(selectable),
             )
         }
     }
@@ -543,23 +560,31 @@ private fun WrappedHunkText(
                     gutterLine(line, numbered, numberWidth, palette)
                 }
             val text = remember(line.text) { displayLine(line.text) }
+            val selectable = rememberSelectableTextBlock()
             Row(
                 modifier =
                     Modifier.fillMaxWidth().let { if (bg != null) it.background(bg) else it },
             ) {
-                Text(
-                    gutter,
-                    style = style,
-                    color = palette.text,
-                    softWrap = false,
-                    modifier = Modifier.alignByBaseline().padding(start = 8.dp, end = 6.dp),
-                )
+                DisableSelection {
+                    Text(
+                        gutter,
+                        style = style,
+                        color = palette.text,
+                        softWrap = false,
+                        modifier = Modifier.alignByBaseline().padding(start = 8.dp, end = 6.dp),
+                    )
+                }
                 Text(
                     text = text,
                     style = style,
                     color = palette.text,
                     softWrap = true,
-                    modifier = Modifier.alignByBaseline().weight(1f).padding(end = 10.dp),
+                    onTextLayout = { selectable?.onTextLayout(it) },
+                    modifier =
+                        Modifier.alignByBaseline()
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                            .selectableTextBlock(selectable),
                 )
             }
         }

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import com.dzshzx.zeta.core.fileUrlPath
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalClearTextSelection
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
@@ -70,12 +71,14 @@ internal fun MarkdownLinkMenuHost(
     }
     val layoutHolder = remember { LayoutHolder() }
     val hapticState = rememberUpdatedState(LocalHapticFeedback.current)
+    val clearSelectionState = rememberUpdatedState(LocalClearTextSelection.current)
     var nextSeq by remember { mutableIntStateOf(0) }
     var activeMenu by remember { mutableStateOf<ActiveLinkMenu?>(null) }
     var showMenu by remember { mutableStateOf(false) }
     val onOpen =
-        remember(hapticState) {
+        remember(hapticState, clearSelectionState) {
             { hit: LinkHit, longPress: Boolean ->
+                clearSelectionState.value?.invoke()
                 if (longPress) {
                     hapticState.value.performHapticFeedback(HapticFeedbackType.LongPress)
                 }

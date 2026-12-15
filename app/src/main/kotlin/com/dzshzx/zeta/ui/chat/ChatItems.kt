@@ -19,11 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -68,6 +68,7 @@ import com.dzshzx.zeta.ui.components.FoldResize
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
@@ -428,21 +429,31 @@ fun AnswerBlock(
         if (item.streaming || cache.states.containsKey(item.id)) cache.getOrCreate(item.id)
         else null
     var revealComplete by remember(item.id) { mutableStateOf(false) }
+    var hasSelection by remember(item.id) { mutableStateOf(false) }
+    var streamingShown by remember(item.id) { mutableStateOf(false) }
+    val useStreaming =
+        streamingState != null &&
+            (item.streaming || !revealComplete || (streamingShown && hasSelection))
+    SideEffect { streamingShown = useStreaming }
     Column(
         modifier =
             modifier.fillMaxWidth().padding(start = inset, end = inset, top = 4.dp, bottom = 6.dp),
     ) {
-        when {
-            item.text.isBlank() && item.streaming -> TypingIndicator(Modifier.padding(top = 4.dp))
-            streamingState != null && (item.streaming || !revealComplete) ->
-                StreamingAnswerContent(
-                    streamingState = streamingState,
-                    displayText = displayText,
-                    isStreaming = item.streaming,
-                    onRevealCompleteChange = { revealComplete = it },
-                )
-            else ->
-                SelectionContainer {
+        if (item.text.isBlank() && item.streaming) {
+            TypingIndicator(Modifier.padding(top = 4.dp))
+        } else {
+            TextSelectionContainer(
+                modifier = Modifier.fillMaxWidth(),
+                onHasSelectionChange = { hasSelection = it },
+            ) {
+                if (useStreaming) {
+                    StreamingAnswerContent(
+                        streamingState = streamingState,
+                        displayText = displayText,
+                        isStreaming = item.streaming,
+                        onRevealCompleteChange = { revealComplete = it },
+                    )
+                } else {
                     StaticMarkdown(
                         content = displayText,
                         tone = MarkdownTone.Answer,
@@ -450,6 +461,7 @@ fun AnswerBlock(
                         findItem = item.id,
                     )
                 }
+            }
         }
         AnswerImageGroups(imageGroups)
         if (copyable && !item.streaming && item.text.isNotBlank()) {
@@ -543,7 +555,7 @@ fun NoticeRow(
     val colors = MiuixTheme.colorScheme
     if (item.error || item.code == "noticeHookContext") {
         val horizontal = if (item.error) cardInset else inset
-        SelectionContainer(
+        TextSelectionContainer(
             modifier = modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = 6.dp),
         ) {
             if (item.error) NoticeBlock(item.said(), StatusTone.Error)
@@ -824,7 +836,7 @@ fun WorkStepRow(
             LinkText(Strings.chatViewSubagentSteps(), onClick = { subagent(step.id) })
         }
         if (filePath.isNotBlank()) FilePathBar(path = filePath, inset = 0.dp)
-        if (detail.isNotBlank()) SelectionContainer { WorkStepDetail(step, detail) }
+        if (detail.isNotBlank()) WorkStepDetail(step, detail)
         images.forEach { image -> ChatImage(image) }
     }
 }
@@ -1019,11 +1031,13 @@ private fun SubagentOpener() {
 @Composable
 private fun WorkStepDetail(step: WorkStep, detail: String) {
     if (step is ThinkingStep) {
-        StaticMarkdown(
-            content = detail,
-            tone = MarkdownTone.Thinking,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        TextSelectionContainer(Modifier.fillMaxWidth()) {
+            StaticMarkdown(
+                content = detail,
+                tone = MarkdownTone.Thinking,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     } else {
         MonoBlock(detail, containerColor = cardSurfaceColor())
     }

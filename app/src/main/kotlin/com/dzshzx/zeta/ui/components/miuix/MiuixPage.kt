@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.layout.WidePageContent
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
@@ -181,6 +182,7 @@ fun MiuixPage(
     bottomBar: (@Composable () -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     listModifier: Modifier = Modifier,
+    onPauseFollow: (() -> Unit)? = null,
     blurExtraKey: () -> Any? = { null },
     dialogs: @Composable () -> Unit = {},
     titleContent: (@Composable () -> Unit)? = null,
@@ -202,16 +204,24 @@ fun MiuixPage(
     ) { scope ->
         KeepTopOnPrepend(listState)
         Box(Modifier.fillMaxSize()) {
-            LazyColumn(
-                state = listState,
-                modifier =
-                    Modifier.miuixPageScroll()
-                        .invalidateBackdropOnLayoutChange(listState)
-                        .then(listModifier),
-                contentPadding = scope.contentPadding,
+            ProvideSelectionScrollViewport(
+                scrollable = listState,
+                topInset = scope.contentPadding.calculateTopPadding(),
+                bottomInset = scope.contentPadding.calculateBottomPadding(),
+                onPauseFollow = onPauseFollow,
+                modifier = Modifier.fillMaxSize(),
             ) {
-                content()
-                item(key = "miuix_page_tail") { Spacer(Modifier.height(32.dp)) }
+                LazyColumn(
+                    state = listState,
+                    modifier =
+                        Modifier.miuixPageScroll()
+                            .invalidateBackdropOnLayoutChange(listState)
+                            .then(listModifier),
+                    contentPadding = scope.contentPadding,
+                ) {
+                    content()
+                    item(key = "miuix_page_tail") { Spacer(Modifier.height(32.dp)) }
+                }
             }
             VerticalScrollBar(
                 adapter = rememberScrollBarAdapter(listState),
