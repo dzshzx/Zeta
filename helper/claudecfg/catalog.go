@@ -20,10 +20,11 @@ type ModelCatalog = sessionproto.ModelCatalog
 // RelayOps 注入当前工具的中转状态与模型操作（由外层按工具绑定，避免 claudecfg 反向依赖 accounts）。
 // 任一回调为空时按无中转处理。
 type RelayOps struct {
+	WithModelLock   func(func() error) error
 	Active          func() bool
 	ReadCatalog     func(ctx context.Context) (ModelCatalog, error)
 	DefaultModel    func(ctx context.Context) (string, error)
-	SetDefaultModel func(ctx context.Context, model string) (string, bool, error)
+	SetDefaultModel func(ctx context.Context, model string) (bool, error)
 }
 
 // Options 是建 Store 时由外层注入的可选能力（中转读写与 Antigravity 模型目录探测）。

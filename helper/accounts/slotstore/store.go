@@ -90,6 +90,7 @@ type Spec struct {
 	InspectCred    func(home string) CredInfo
 	MetaDefaults   func(authMode string) (displayName, planLabel string)
 
+	WithRelayModel      func(home, previous, current string, commit func() error) error
 	CheckRelaySettings  func(home string) error
 	EnableRelaySettings func(home, model string, recordPrev bool) (prevModel string, setModel bool, err error)
 	ClearRelaySettings  func(home string, clearMode, clearModel bool, prevModel string) error
@@ -1046,75 +1047,79 @@ func (h *Host) Switch(ctx context.Context, name string) error {
 }
 
 func (s *Store) activateAccountLocked(home, name string, ds *DiskState) error {
-	data, err := os.ReadFile(s.SlotPath(home, name))
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return accounts.ErrMissing
-		}
-		return err
-	}
-	if err := atomicfile.Write(s.spec.ActiveCredPath(home), data, 0o600); err != nil {
-		return err
-	}
-	if s.spec.ClearRelaySettings != nil {
-		if err := s.spec.ClearRelaySettings(home, ds.RelaySetMode, ds.RelaySetModel, ds.RelayPrevModel); err != nil {
+	return s.changeRelayModel(home, ds.CurrentRelay, "", func() error {
+		data, err := os.ReadFile(s.SlotPath(home, name))
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return accounts.ErrMissing
+			}
 			return err
 		}
-	}
-	ds.Current = name
-	ds.CurrentRelay = ""
-	ds.PendingLogin = ""
-	ds.PrevAccount = ""
-	ds.PrevRelay = ""
-	ds.RelaySetMode = false
-	ds.RelaySetModel = false
-	ds.RelayPrevModel = ""
-	if err := s.saveDiskState(home, *ds); err != nil {
-		return err
-	}
-	if s.spec.OnAuthChanged != nil {
-		s.spec.OnAuthChanged(home)
-	}
-	s.syncQuotaCache(home)
-	return nil
+		if err := atomicfile.Write(s.spec.ActiveCredPath(home), data, 0o600); err != nil {
+			return err
+		}
+		if s.spec.ClearRelaySettings != nil {
+			if err := s.spec.ClearRelaySettings(home, ds.RelaySetMode, ds.RelaySetModel, ds.RelayPrevModel); err != nil {
+				return err
+			}
+		}
+		ds.Current = name
+		ds.CurrentRelay = ""
+		ds.PendingLogin = ""
+		ds.PrevAccount = ""
+		ds.PrevRelay = ""
+		ds.RelaySetMode = false
+		ds.RelaySetModel = false
+		ds.RelayPrevModel = ""
+		if err := s.saveDiskState(home, *ds); err != nil {
+			return err
+		}
+		if s.spec.OnAuthChanged != nil {
+			s.spec.OnAuthChanged(home)
+		}
+		s.syncQuotaCache(home)
+		return nil
+	})
 }
 
 func (s *Store) activateRelayLocked(home string, r accounts.Relay, ds *DiskState) error {
-	if s.spec.CheckRelaySettings != nil {
-		if err := s.spec.CheckRelaySettings(home); err != nil {
-			return err
-		}
-	}
-	activePath := s.spec.ActiveCredPath(home)
-	if !accounts.Removed(activePath) {
-		return locales.Err("errRelayWrite", "path", activePath)
-	}
-	if s.spec.EnableRelaySettings != nil {
-		prevModel, setModel, err := s.spec.EnableRelaySettings(home, r.Model, !ds.RelaySetModel)
-		if err != nil {
-			return err
-		}
-		ds.RelaySetMode = true
-		if setModel {
-			if !ds.RelaySetModel {
-				ds.RelayPrevModel = prevModel
+	return s.changeRelayModel(home, ds.CurrentRelay, r.Model, func() error {
+		if s.spec.CheckRelaySettings != nil {
+			if err := s.spec.CheckRelaySettings(home); err != nil {
+				return err
 			}
-			ds.RelaySetModel = true
 		}
-	}
-	ds.Current = ""
-	ds.CurrentRelay = r.Name
-	ds.PendingLogin = ""
-	ds.PrevAccount = ""
-	ds.PrevRelay = ""
-	if err := s.saveDiskState(home, *ds); err != nil {
-		return err
-	}
-	if s.spec.OnAuthChanged != nil {
-		s.spec.OnAuthChanged(home)
-	}
-	s.syncQuotaCache(home)
-	return nil
+		activePath := s.spec.ActiveCredPath(home)
+		if !accounts.Removed(activePath) {
+			return locales.Err("errRelayWrite", "path", activePath)
+		}
+		if s.spec.EnableRelaySettings != nil {
+			prevModel, setModel, err := s.spec.EnableRelaySettings(home, r.Model, !ds.RelaySetModel)
+			if err != nil {
+				return err
+			}
+			ds.RelaySetMode = true
+			if setModel {
+				if !ds.RelaySetModel {
+					ds.RelayPrevModel = prevModel
+				}
+				ds.RelaySetModel = true
+			}
+		}
+		ds.Current = ""
+		ds.CurrentRelay = r.Name
+		ds.PendingLogin = ""
+		ds.PrevAccount = ""
+		ds.PrevRelay = ""
+		if err := s.saveDiskState(home, *ds); err != nil {
+			return err
+		}
+		if s.spec.OnAuthChanged != nil {
+			s.spec.OnAuthChanged(home)
+		}
+		s.syncQuotaCache(home)
+		return nil
+	})
 }
 
 // PrepareLogin 为登录新账号做准备：归档在用凭据、移走活跃凭据、清除中转，返回新账号将使用的名字。
@@ -1130,52 +1135,54 @@ func (h *Host) PrepareLogin(ctx context.Context) (string, error) {
 	var name string
 	err = h.Store.withFileLock(h.Home, func() error {
 		snap := h.Store.readStateLocked(h.Home)
-		archived, err := h.Store.archiveActiveCredLocked(h.Home, &snap, "")
-		if err != nil {
-			return err
-		}
-		prevAcct := cmp.Or(archived, snap.ds.Current)
-		prevRelay := h.Store.activeRelayFromState(h.Home, snap.ds)
-		if h.Store.spec.CheckRelaySettings != nil && (snap.ds.RelaySetMode || snap.ds.RelaySetModel) {
-			if err := h.Store.spec.CheckRelaySettings(h.Home); err != nil {
+		return h.Store.changeRelayModel(h.Home, snap.ds.CurrentRelay, "", func() error {
+			archived, err := h.Store.archiveActiveCredLocked(h.Home, &snap, "")
+			if err != nil {
 				return err
 			}
-		}
-		activePath := h.Store.spec.ActiveCredPath(h.Home)
-		origCred, readErr := os.ReadFile(activePath)
-		hadCred := readErr == nil
-		restoreCred := func() {
-			if hadCred {
-				_ = atomicfile.Write(activePath, origCred, 0o600)
+			prevAcct := cmp.Or(archived, snap.ds.Current)
+			prevRelay := h.Store.activeRelayFromState(h.Home, snap.ds)
+			if h.Store.spec.CheckRelaySettings != nil && (snap.ds.RelaySetMode || snap.ds.RelaySetModel) {
+				if err := h.Store.spec.CheckRelaySettings(h.Home); err != nil {
+					return err
+				}
 			}
-		}
-		if !accounts.Removed(activePath) {
-			return locales.Err("errRelayWrite", "path", activePath)
-		}
-		if h.Store.spec.ClearRelaySettings != nil {
-			if err := h.Store.spec.ClearRelaySettings(h.Home, snap.ds.RelaySetMode, snap.ds.RelaySetModel, snap.ds.RelayPrevModel); err != nil {
+			activePath := h.Store.spec.ActiveCredPath(h.Home)
+			origCred, readErr := os.ReadFile(activePath)
+			hadCred := readErr == nil
+			restoreCred := func() {
+				if hadCred {
+					_ = atomicfile.Write(activePath, origCred, 0o600)
+				}
+			}
+			if !accounts.Removed(activePath) {
+				return locales.Err("errRelayWrite", "path", activePath)
+			}
+			if h.Store.spec.ClearRelaySettings != nil {
+				if err := h.Store.spec.ClearRelaySettings(h.Home, snap.ds.RelaySetMode, snap.ds.RelaySetModel, snap.ds.RelayPrevModel); err != nil {
+					restoreCred()
+					return err
+				}
+			}
+			name = h.Store.FreeName(snap.taken)
+			snap.ds.Current = ""
+			snap.ds.CurrentRelay = ""
+			snap.ds.PendingLogin = name
+			snap.ds.PrevAccount = prevAcct
+			snap.ds.PrevRelay = prevRelay
+			snap.ds.RelaySetMode = false
+			snap.ds.RelaySetModel = false
+			snap.ds.RelayPrevModel = ""
+			if err := h.Store.saveDiskState(h.Home, snap.ds); err != nil {
 				restoreCred()
 				return err
 			}
-		}
-		name = h.Store.FreeName(snap.taken)
-		snap.ds.Current = ""
-		snap.ds.CurrentRelay = ""
-		snap.ds.PendingLogin = name
-		snap.ds.PrevAccount = prevAcct
-		snap.ds.PrevRelay = prevRelay
-		snap.ds.RelaySetMode = false
-		snap.ds.RelaySetModel = false
-		snap.ds.RelayPrevModel = ""
-		if err := h.Store.saveDiskState(h.Home, snap.ds); err != nil {
-			restoreCred()
-			return err
-		}
-		if h.Store.spec.OnAuthChanged != nil {
-			h.Store.spec.OnAuthChanged(h.Home)
-		}
-		h.Store.syncQuotaCache(h.Home)
-		return nil
+			if h.Store.spec.OnAuthChanged != nil {
+				h.Store.spec.OnAuthChanged(h.Home)
+			}
+			h.Store.syncQuotaCache(h.Home)
+			return nil
+		})
 	})
 	return name, err
 }
@@ -1221,30 +1228,32 @@ func (h *Host) FinishLogin(ctx context.Context, preferred string) (string, error
 	var name string
 	err = h.Store.withFileLock(h.Home, func() error {
 		snap := h.Store.readStateLocked(h.Home)
-		if _, info := h.Store.inspectActiveCred(h.Home); !info.Valid {
-			return h.Store.spec.LoginMissingErr
-		}
-		archived, err := h.Store.archiveActiveCredLocked(h.Home, &snap, cmp.Or(preferred, snap.ds.PendingLogin))
-		if err != nil {
-			return err
-		}
-		if archived == "" {
-			return h.Store.spec.LoginMissingErr
-		}
-		snap.ds.Current = archived
-		snap.ds.CurrentRelay = ""
-		snap.ds.PendingLogin = ""
-		snap.ds.PrevAccount = ""
-		snap.ds.PrevRelay = ""
-		if err := h.Store.saveDiskState(h.Home, snap.ds); err != nil {
-			return err
-		}
-		if h.Store.spec.OnAuthChanged != nil {
-			h.Store.spec.OnAuthChanged(h.Home)
-		}
-		h.Store.syncQuotaCache(h.Home)
-		name = archived
-		return nil
+		return h.Store.changeRelayModel(h.Home, snap.ds.CurrentRelay, "", func() error {
+			if _, info := h.Store.inspectActiveCred(h.Home); !info.Valid {
+				return h.Store.spec.LoginMissingErr
+			}
+			archived, err := h.Store.archiveActiveCredLocked(h.Home, &snap, cmp.Or(preferred, snap.ds.PendingLogin))
+			if err != nil {
+				return err
+			}
+			if archived == "" {
+				return h.Store.spec.LoginMissingErr
+			}
+			snap.ds.Current = archived
+			snap.ds.CurrentRelay = ""
+			snap.ds.PendingLogin = ""
+			snap.ds.PrevAccount = ""
+			snap.ds.PrevRelay = ""
+			if err := h.Store.saveDiskState(h.Home, snap.ds); err != nil {
+				return err
+			}
+			if h.Store.spec.OnAuthChanged != nil {
+				h.Store.spec.OnAuthChanged(h.Home)
+			}
+			h.Store.syncQuotaCache(h.Home)
+			name = archived
+			return nil
+		})
 	})
 	return name, err
 }
@@ -1261,31 +1270,33 @@ func (h *Host) Logout(ctx context.Context) error {
 	}
 	return h.Store.withFileLock(h.Home, func() error {
 		snap := h.Store.readStateLocked(h.Home)
-		activePath := h.Store.spec.ActiveCredPath(h.Home)
-		if !accounts.Removed(activePath) {
-			return locales.Err("errRelayWrite", "path", activePath)
-		}
-		if h.Store.spec.ClearRelaySettings != nil {
-			if err := h.Store.spec.ClearRelaySettings(h.Home, snap.ds.RelaySetMode, snap.ds.RelaySetModel, snap.ds.RelayPrevModel); err != nil {
+		return h.Store.changeRelayModel(h.Home, snap.ds.CurrentRelay, "", func() error {
+			activePath := h.Store.spec.ActiveCredPath(h.Home)
+			if !accounts.Removed(activePath) {
+				return locales.Err("errRelayWrite", "path", activePath)
+			}
+			if h.Store.spec.ClearRelaySettings != nil {
+				if err := h.Store.spec.ClearRelaySettings(h.Home, snap.ds.RelaySetMode, snap.ds.RelaySetModel, snap.ds.RelayPrevModel); err != nil {
+					return err
+				}
+			}
+			snap.ds.Current = ""
+			snap.ds.CurrentRelay = ""
+			snap.ds.PendingLogin = ""
+			snap.ds.PrevAccount = ""
+			snap.ds.PrevRelay = ""
+			snap.ds.RelaySetMode = false
+			snap.ds.RelaySetModel = false
+			snap.ds.RelayPrevModel = ""
+			if err := h.Store.saveDiskState(h.Home, snap.ds); err != nil {
 				return err
 			}
-		}
-		snap.ds.Current = ""
-		snap.ds.CurrentRelay = ""
-		snap.ds.PendingLogin = ""
-		snap.ds.PrevAccount = ""
-		snap.ds.PrevRelay = ""
-		snap.ds.RelaySetMode = false
-		snap.ds.RelaySetModel = false
-		snap.ds.RelayPrevModel = ""
-		if err := h.Store.saveDiskState(h.Home, snap.ds); err != nil {
-			return err
-		}
-		if h.Store.spec.OnAuthChanged != nil {
-			h.Store.spec.OnAuthChanged(h.Home)
-		}
-		h.Store.syncQuotaCache(h.Home)
-		return nil
+			if h.Store.spec.OnAuthChanged != nil {
+				h.Store.spec.OnAuthChanged(h.Home)
+			}
+			h.Store.syncQuotaCache(h.Home)
+			return nil
+		})
 	})
 }
 

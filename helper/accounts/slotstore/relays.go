@@ -110,13 +110,24 @@ func (s *Store) syncActiveRelayModelLocked(home string, ds *DiskState, model str
 	return nil
 }
 
-// SetRelayDefaultModel 修改当前生效中转的默认模型，返回锁内读取的原模型和是否命中中转。
-func (s *Store) SetRelayDefaultModel(_ context.Context, home, model string) (string, bool, error) {
+// WithModelLock 让配置更新与账号和中转切换共用状态锁。
+func (s *Store) WithModelLock(home string, fn func() error) error { return s.withStateLock(home, fn) }
+
+// changeRelayModel 由已持有状态锁的写入路径调用。
+func (s *Store) changeRelayModel(home, previousName, current string, commit func() error) error {
+	if s.spec.WithRelayModel == nil {
+		return commit()
+	}
+	previous, _ := s.readRelayRecord(home, previousName)
+	return s.spec.WithRelayModel(home, strings.TrimSpace(previous.Model), current, commit)
+}
+
+// SetRelayDefaultModel 修改当前生效中转的默认模型；未启用中转时返回 false。
+func (s *Store) SetRelayDefaultModel(_ context.Context, home, model string) (bool, error) {
 	var active bool
-	var previous string
 	err := s.withStateLock(home, func() error {
 		snap := s.readStateLocked(home)
-		name := s.activeRelayFromState(home, snap.ds)
+		name := snap.ds.CurrentRelay
 		if name == "" {
 			return nil
 		}
@@ -135,14 +146,15 @@ func (s *Store) SetRelayDefaultModel(_ context.Context, home, model string) (str
 				return err
 			}
 		}
-		previous = strings.TrimSpace(rec.Model)
-		rec.Model = model
-		if err := s.writeRelayRecord(home, rec); err != nil {
-			return err
-		}
-		return s.syncActiveRelayModelLocked(home, &snap.ds, rec.Model)
+		return s.changeRelayModel(home, name, model, func() error {
+			rec.Model = model
+			if err := s.writeRelayRecord(home, rec); err != nil {
+				return err
+			}
+			return s.syncActiveRelayModelLocked(home, &snap.ds, rec.Model)
+		})
 	})
-	return previous, active, err
+	return active, err
 }
 
 // ReadModelCatalog 读取生效中转的模型目录；未启用中转时 Relay 为空。
@@ -201,20 +213,26 @@ func (h *Host) SaveRelay(ctx context.Context, in accounts.RelayInput) error {
 				return err
 			}
 		}
-		if in.Key != "" {
-			kp := h.Store.RelayKeyPath(h.Home, in.Name)
-			if err := atomicfile.Write(kp, []byte(in.Key+"\n"), 0o600); err != nil {
-				return locales.Err("errRelayWrite", "path", kp)
+		save := func() error {
+			if in.Key != "" {
+				kp := h.Store.RelayKeyPath(h.Home, in.Name)
+				if err := atomicfile.Write(kp, []byte(in.Key+"\n"), 0o600); err != nil {
+					return locales.Err("errRelayWrite", "path", kp)
+				}
 			}
-		}
-		rec := RelayRecord{Name: in.Name, BaseURL: in.BaseURL, Model: in.Model}
-		if err := h.Store.writeRelayRecord(h.Home, rec); err != nil {
-			return err
+			rec := RelayRecord{Name: in.Name, BaseURL: in.BaseURL, Model: in.Model}
+			if err := h.Store.writeRelayRecord(h.Home, rec); err != nil {
+				return err
+			}
+			if snap.ds.CurrentRelay == in.Name {
+				return h.Store.syncActiveRelayModelLocked(h.Home, &snap.ds, rec.Model)
+			}
+			return nil
 		}
 		if snap.ds.CurrentRelay == in.Name {
-			return h.Store.syncActiveRelayModelLocked(h.Home, &snap.ds, rec.Model)
+			return h.Store.changeRelayModel(h.Home, in.Name, in.Model, save)
 		}
-		return nil
+		return save()
 	})
 }
 
