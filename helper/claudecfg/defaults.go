@@ -155,25 +155,25 @@ func (st *Store) claudeSetDefaultModel(ctx context.Context, model string) (Defau
 	})
 }
 
+func setTokenCount(s *object, key string, tokens int64) {
+	if tokens == 0 {
+		s.del(key)
+		return
+	}
+	s.set(key, json.Number(strconv.FormatInt(tokens, 10)))
+}
+
 // SetCompactWindow 设上下文窗口（token 数）；0 是删掉，按模型本身的窗口。
 func (st *Store) SetCompactWindow(ctx context.Context, tokens int64) (Defaults, error) {
-	key := st.spec.defaults.compactWindowKey
-	if !st.spec.Caps().ContextWindow || key == "" {
+	setWindow := st.spec.defaults.setWindow
+	if !st.spec.Caps().ContextWindow || setWindow == nil {
 		return Defaults{}, st.unsupportedConfigErr()
 	}
 	if tokens != 0 && tokens < MinCompactWindow {
 		return Defaults{}, locales.Err("cfgCompactWindowMin", "min", usage.FormatTokens(MinCompactWindow))
 	}
 	return st.withEffectiveModel(ctx, func() (Defaults, error) {
-		return st.editDefaults(ctx, func(s *object) error {
-			var v any
-			if tokens != 0 {
-				v = json.Number(strconv.FormatInt(tokens, 10))
-			}
-			setOrDelete(s, key, v)
-			st.refreshCodexLimit(s)
-			return nil
-		})
+		return setWindow(ctx, st, tokens)
 	})
 }
 
@@ -204,18 +204,9 @@ func (st *Store) SetAutoCompactLimit(ctx context.Context, percent int, tokens in
 		return Defaults{}, st.unsupportedConfigErr()
 	}
 	return st.withEffectiveModel(ctx, func() (Defaults, error) {
-		return st.editDefaults(ctx, func(s *object) error {
-			if percent != 0 {
-				if err := st.setCodexPercent(s, percent); err != nil {
-					return err
-				}
-			} else {
-				s.compactPercent = 0
-				if tokens > 0 {
-					s.set(codexLimitKey, json.Number(strconv.FormatInt(tokens, 10)))
-				} else {
-					s.del(codexLimitKey)
-				}
+		return st.editCodexCompact(func(s *object, entries []codexCachedModel) error {
+			if !setCodexLimit(s, entries, percent, tokens) {
+				return st.unsupportedConfigErr()
 			}
 			setOrDelete(s, "model_auto_compact_token_limit_scope", optional(scope))
 			return nil

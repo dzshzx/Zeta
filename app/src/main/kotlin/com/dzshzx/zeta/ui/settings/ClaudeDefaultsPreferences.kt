@@ -210,12 +210,10 @@ internal fun AutoCompactLimitPreference(
         }
     val current =
         defaults?.autoCompactPercent?.toString()
-            ?: defaults?.autoCompactTokenLimit?.let { "fixed:$it" }
+            ?: defaults?.autoCompactTokenLimit?.let { "fixed:${formatTokens(it)}" }
     FollowDropdownPreference(
         title = Strings.settingsDefaultsAutoCompactLimit(),
-        unknown = { key ->
-            key.substringAfter("fixed:", "").toLongOrNull()?.let(::formatTokens) ?: "$key%"
-        },
+        unknown = { it.removePrefix("fixed:") },
         choices = choices,
         value = current,
         followLabel = Strings.settingsDefaultsAutoCompactLimitDefault(),
