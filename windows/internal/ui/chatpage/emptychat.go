@@ -84,39 +84,45 @@ func (a *Page) startActions(p *chatPane) {
 	})
 }
 
-// 右键始终复制完整路径。新对话还没发消息时可单击换目录。
-func (a *Page) workingDirectory(p *chatPane, below bool) {
-	k := widget.Of()
-	sub := viewstate.Bind(func() string {
-		return a.hub.Name(p.src.Backend) + " · " + a.harness(p).Names.Title + " · " + a.chatCwd(p)
-	})
-	copyPath := func() { chatview.CopyFilePath(a.chatCwd(p)) }
-	menu := func(m *ui.Menu) {
+func (a *Page) locationText(p *chatPane) string {
+	return a.hub.Name(p.src.Backend) + " · " + a.harness(p).Names.Title + " · " + a.chatCwd(p)
+}
+
+func (a *Page) copyDirectory(p *chatPane) {
+	if cwd := a.chatCwd(p); cwd != "" {
+		chatview.CopyFilePath(cwd)
+	}
+}
+
+func (a *Page) directoryMenu(p *chatPane) func(*ui.Menu) {
+	return func(m *ui.Menu) {
 		if a.chatCwd(p) != "" {
-			m.Item(locales.ChatCopyFilePath()).Shortcut(ui.Cmd|ui.Shift, ui.KeyC).OnClick(copyPath)
+			m.Item(locales.ChatCopyFilePath()).Shortcut(ui.Cmd|ui.Shift, ui.KeyC).OnClick(func() { a.copyDirectory(p) })
 		}
 	}
-	ui.Show(viewstate.Bind(func() bool { return newChat(p) }), func() {
-		b := ui.ButtonBase().Label(locales.ChatChangeCwd()).Tooltip(viewstate.Bind(func() string { return locales.ChatChangeCwd() + "\n" + a.chatCwd(p) })).ContextMenu(menu)
-		b.Style(s.Align(s.Center), s.MaxWidth(s.Percent(100)), s.MinWidth(0), s.Gap(6))
-		size := float32(widget.SizeBodyXS)
+}
+
+// 新对话的目录入口随可用空间放在标题栏或输入框下面。
+func (a *Page) workingDirectory(p *chatPane, below bool) {
+	k := widget.Of()
+	sub := viewstate.Bind(func() string { return a.locationText(p) })
+	b := ui.ButtonBase().Label(locales.ChatChangeCwd()).Tooltip(viewstate.Bind(func() string { return locales.ChatChangeCwd() + "\n" + a.chatCwd(p) })).ContextMenu(a.directoryMenu(p))
+	b.Style(s.Align(s.Center), s.MaxWidth(s.Percent(100)), s.MinWidth(0), s.Gap(6))
+	size := float32(widget.SizeBodyXS)
+	if below {
+		b.Style(s.Height(widget.ControlMD), s.Padding(0, 10), s.Shrink(1))
+		size = widget.SizeBodyS
+	} else {
+		b.Style(s.Padding(0, 3), s.Margin(0, 0, 0, -3), s.AlignSelf(s.Start))
+	}
+	widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(b).Children(func() {
 		if below {
-			b.Style(s.Height(widget.ControlMD), s.Padding(0, 10), s.Shrink(1))
-			size = widget.SizeBodyS
-		} else {
-			b.Style(s.Padding(0, 3), s.Margin(0, 0, 0, -3), s.AlignSelf(s.Start))
+			ui.Icon(widget.IconFolder).Style(s.Width(16), s.Height(16), s.TextColor(k.Secondary), s.NoShrink(true))
 		}
-		widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(b).Children(func() {
-			if below {
-				ui.Icon(widget.IconFolder).Style(s.Width(16), s.Height(16), s.TextColor(k.Secondary), s.NoShrink(true))
-			}
-			ui.Text(sub).Style(s.FontSize(size), s.TextColor(k.Secondary), s.MaxLines(1), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0)).TruncateMiddle()
-			ui.Icon(widget.IconChevronDown).Style(s.Width(14), s.Height(14), s.TextColor(k.Secondary), s.NoShrink(true))
-		})
-		b.OnClick(viewstate.Action(func() { a.openCwdPicker(p, a.chatCwd(p)) }))
-	}, func() {
-		ui.Text(sub).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary), s.MaxLines(1), s.Ellipsis("…"), s.MaxWidth(s.Percent(100))).TruncateMiddle().Tooltip(sub).ContextMenu(menu)
+		ui.Text(sub).Style(s.FontSize(size), s.TextColor(k.Secondary), s.MaxLines(1), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0)).TruncateMiddle()
+		ui.Icon(widget.IconChevronDown).Style(s.Width(14), s.Height(14), s.TextColor(k.Secondary), s.NoShrink(true))
 	})
+	b.OnClick(viewstate.Action(func() { a.openCwdPicker(p, a.chatCwd(p)) }))
 }
 
 // newChatHost 是新对话开在哪台设备的切换按钮（用于这台已断开、打不开时的说明下面）：只在侧栏列着全部设备、

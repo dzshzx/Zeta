@@ -103,7 +103,7 @@ func (a *Page) workspacePlanBody(p *chatPane) {
 	}
 	ui.ScrollView().TrackScroll(p.agents.planScroll).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.Padding(20), style.Gap(16)).Children(func() {
-			ui.DynamicOn(viewstate.Changes(), func(uint64) {
+			chatBranch(func() summaryKey { return p.summaryKey(p.revs.Todos) }, func() {
 				todos := p.state.Todos
 				if len(todos) == 0 {
 					widget.Footnote(locales.WsAgentEmptyPlan())

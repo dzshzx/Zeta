@@ -42,7 +42,7 @@ func (a *Page) workspaceFromRoute(p *chatPane, r settings.WorkspaceTab) *workspa
 func (a *Page) workspaceSave(p *chatPane) {
 	w := &p.ws
 	k := w.key
-	if w.restoring || k.session == "" || p != a.pane || a.hub == nil {
+	if w.suspendSave || k.session == "" || p != a.pane || a.hub == nil {
 		return
 	}
 	state := settings.Workspace{Open: w.open, Collapsed: !w.open, Full: w.full, Width: w.ratio, SummaryWidth: w.summarySize, Active: w.active, Docked: w.docked}
@@ -105,8 +105,8 @@ func (a *Page) syncWorkspace(p *chatPane) {
 	if !ok {
 		return
 	}
-	w.restoring = true
-	defer func() { w.restoring = false }()
+	w.suspendSave = true
+	defer func() { w.suspendSave = false }()
 	w.docked, w.ratio, w.full, w.summarySize = s.Docked, s.Width, s.Full, s.SummaryWidth
 	if w.summary != nil {
 		w.summary.Set(w.summaryWidth())

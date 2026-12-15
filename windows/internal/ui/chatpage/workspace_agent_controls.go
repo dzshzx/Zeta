@@ -20,10 +20,13 @@ type agentControlState struct {
 	stopIDs           []string
 	single            bool
 	// 在同一个会话里，@ 菜单与详情共用查询结果。查不到权限时不显示发送按钮。
-	queries map[string]*agentQuery
-	version uint64
-	mention slashMenu
-	focus   string
+	queries          map[string]*agentQuery
+	version          uint64
+	mention          slashMenu
+	candidates       map[string]bool
+	candidateRev     uint64
+	candidateSession string
+	focus            string
 }
 
 type agentQuery struct {
@@ -54,9 +57,9 @@ func (p *chatPane) agentControls(id string) chat.SubagentControls {
 }
 
 // 仅在用户打开详情或开始选收件人时读能力。会话重新接入后，即使旧请求晚到也不能覆盖新线程。
-func (a *Page) queryAgent(p *chatPane, id string) {
+func (a *Page) queryAgent(p *chatPane, id string) bool {
 	if id == "" || p.src.Conv == nil || !p.state.CanQuerySubagents() {
-		return
+		return false
 	}
 	s := &p.agents.control
 	if s.queries == nil {
@@ -66,7 +69,7 @@ func (a *Page) queryAgent(p *chatPane, id string) {
 	q := &agentQuery{conv: p.src.Conv, session: p.state.Session, pending: true}
 	if old != nil && old.conv == q.conv && old.session == q.session {
 		if old.pending || a.now().Sub(old.at) < 30*time.Second {
-			return
+			return false
 		}
 		q.result = old.result
 	}
@@ -85,6 +88,7 @@ func (a *Page) queryAgent(p *chatPane, id string) {
 		}
 		return func() { finish(result) }
 	}, func(error) { finish(chat.SubagentControls{}) })
+	return true
 }
 
 func (a *Page) workspaceAgentDialogs(p *chatPane) {

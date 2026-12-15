@@ -42,7 +42,7 @@ func (ch *Chat) changeView(s items.Step) *changeView {
 		}
 	}
 	v := &changeView{change: diff, expanded: ui.NewSignal(false)}
-	v.added, v.removed, v.total = diffCounts(diff)
+	v.added, v.removed, v.total = diff.Counts()
 	ch.changes[s.ID] = v
 	return v
 }
@@ -52,7 +52,7 @@ func (v *changeView) applyDiff(d *items.Diff) {
 		return
 	}
 	v.change = d
-	v.added, v.removed, v.total = diffCounts(d)
+	v.added, v.removed, v.total = d.Counts()
 	v.diff = nil
 	v.shown = 0
 }

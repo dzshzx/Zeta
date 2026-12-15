@@ -68,21 +68,9 @@ func LastTurnChanges(list []items.Item) []TurnChange {
 			}
 			f := &changes[i]
 			f.Edits = append(f.Edits, TurnEdit{ID: step.ID, Version: step.DetailVer, Diff: d})
-			if len(d.Hunks) == 0 {
-				f.Added += d.Added
-				f.Deleted += d.Removed
-				continue
-			}
-			for _, h := range d.Hunks {
-				for _, line := range h.Lines {
-					switch line.Kind {
-					case items.Added:
-						f.Added++
-					case items.Removed:
-						f.Deleted++
-					}
-				}
-			}
+			added, removed, _ := d.Counts()
+			f.Added += added
+			f.Deleted += removed
 		}
 	}
 	return changes

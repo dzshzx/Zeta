@@ -33,7 +33,7 @@ func TestDiffDrawn(t *testing.T) {
 	if p == nil || diffLabel(p) != "" || lineKinds(p.Hunks) != " -+" {
 		t.Fatalf("带真实行号的改动：%+v", p)
 	}
-	added, removed, total := diffCounts(p)
+	added, removed, total := p.Counts()
 	if added != 1 || removed != 1 || total != 3 {
 		t.Errorf("增删 %d %d 共 %d", added, removed, total)
 	}
@@ -67,7 +67,7 @@ func TestDiffNewFile(t *testing.T) {
 		t.Error("新建文件的两边文字不对")
 	}
 	empty := step(t, `{"kind":"tool","id":"w","name":"tool","status":"success","diff":{"path":"/w/e.txt","created":true,"hunks":[]}}`).Diff
-	if _, _, total := diffCounts(empty); total != 0 || diffLabel(empty) != "新文件" {
+	if _, _, total := empty.Counts(); total != 0 || diffLabel(empty) != "新文件" {
 		t.Errorf("空文件：%+v", empty)
 	}
 }
@@ -110,7 +110,7 @@ func TestDisplayLineAndHunkStart(t *testing.T) {
 
 func TestDiffCountsUsesDeferredPrecomputedTotals(t *testing.T) {
 	d := step(t, `{"kind":"tool","id":"d1","name":"Edit","status":"success","has_detail":true,"diff":{"path":"/w/big.go","numbered":true,"added":17,"removed":9,"line_count":26,"deferred":true,"hunks":null}}`).Diff
-	added, removed, total := diffCounts(d)
+	added, removed, total := d.Counts()
 	if added != 17 || removed != 9 || total != 26 {
 		t.Fatalf("deferred diffCounts = (%d,%d,%d), want (17,9,26)", added, removed, total)
 	}

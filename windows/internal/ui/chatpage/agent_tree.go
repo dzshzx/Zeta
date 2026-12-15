@@ -306,13 +306,13 @@ func (a *Page) agentTreeNodesCard(p *chatPane, nodes []chat.AgentTreeBoardNode, 
 				key := cmp.Or(n.ID, n.Label, n.Role, n.TypeName)
 				primary, tag, secondary := n.TitleParts("")
 				depth := min(max(n.Depth-1, 0), 4)
-				b := ui.ButtonBase().Key("node/"+key).Label(primary).Style(style.Width(style.Fill), style.Align(style.Start), style.Gap(12), style.Padding(8, 8, 8, 8+float32(depth)*20), style.Margin(0, 0, 4, 0)).Disabled(n.ID == "")
+				b := ui.ButtonBase().Key("node/"+key).Label(primary).Style(style.Width(style.Fill), style.Align(style.Start), style.Gap(agentRowGap), style.Padding(8, 8, 8, 8+float32(depth)*20), style.Margin(0, 0, 4, 0)).Disabled(n.ID == "")
 				if n.ID != "" {
 					widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(b)
 					b.Style(style.Cursor(style.CursorPointer)).OnClick(viewstate.Action(func() { a.openSubagent(p, n.ID) }))
 				}
 				b.Children(func() {
-					agentAvatar(key, 24)
+					agentAvatar(key, agentRowAvatar)
 					agentTreeNodeLeft(n, primary, tag, secondary, models)
 					a.agentTreeNodeRight(n, false)
 				})

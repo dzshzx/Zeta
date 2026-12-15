@@ -155,6 +155,11 @@ func (a *Page) openPanelRow(p *chatPane, r agentPanelRow, side bool) {
 	a.openSubagent(p, r.id)
 }
 
+const (
+	agentRowAvatar = 24
+	agentRowGap    = 12
+)
+
 func agentGroupHeading(active bool, count, waiting int) {
 	k := widget.Of()
 	title := locales.TasksStateEnded()
@@ -171,6 +176,10 @@ func agentGroupHeading(active bool, count, waiting int) {
 
 // 同一组时间共用一个计时器。只使时间文字失效，避免每秒重建侧栏、主对话和输入框。
 func (a *Page) agentClock(interval time.Duration) func() time.Time {
+	return a.agentClockAfter(interval, interval)
+}
+
+func (a *Page) agentClockAfter(first, interval time.Duration) func() time.Time {
 	c := ui.Current()
 	clock := ui.NewSignal(a.now())
 	var tick, cancel func()
@@ -178,7 +187,7 @@ func (a *Page) agentClock(interval time.Duration) func() time.Time {
 		clock.Set(a.now())
 		cancel = c.After(interval, tick)
 	}
-	cancel = c.After(interval, tick)
+	cancel = c.After(first, tick)
 	ui.OnCleanup(func() { cancel() })
 	return clock.Get
 }
@@ -237,7 +246,7 @@ func agentPanelMore(all bool, onClick func()) {
 	if all {
 		label = locales.SubagentCollapse()
 	}
-	widget.TextButton(label).Style(style.Margin(8, 0, 0, 36), style.AlignSelf(style.Start)).OnClick(viewstate.Action(onClick))
+	widget.TextButton(label).Style(style.Margin(8, 0, 0, agentRowAvatar+agentRowGap), style.AlignSelf(style.Start)).OnClick(viewstate.Action(onClick))
 }
 
 func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side bool) {
@@ -253,7 +262,7 @@ func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side
 	now := a.agentClock(interval)
 	ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 		for _, r := range rows {
-			b := ui.ButtonBase().Key("agent/"+r.id).Label(r.name).Description(r.status).Style(style.Width(style.Fill), style.MinHeight(40), style.Gap(12), style.Padding(8), style.Align(style.Start), style.Cursor(style.CursorPointer))
+			b := ui.ButtonBase().Key("agent/"+r.id).Label(r.name).Description(r.status).Style(style.Width(style.Fill), style.MinHeight(agentRowAvatar+2*8), style.Gap(agentRowGap), style.Padding(8), style.Align(style.Start), style.Cursor(style.CursorPointer))
 			widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(b)
 			b.OnClick(viewstate.Action(func() { a.openPanelRow(p, r, side) }))
 			if side && r.id != "" && r.task == nil {
@@ -265,9 +274,9 @@ func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side
 				b.Tooltip(tip)
 			}
 			b.Children(func() {
-				agentAvatar(r.id, 24)
+				agentAvatar(r.id, agentRowAvatar)
 				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-					ui.Row().Style(style.Width(style.Fill), style.MinHeight(24), style.Align(style.Center), style.Gap(8)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.MinHeight(agentRowAvatar), style.Align(style.Center), style.Gap(8)).Children(func() {
 						ui.Text(r.name).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(widget.SizeBodyM), style.TextColor(k.Text))
 						if r.waiting || !r.active || r.started > 0 {
 							ink := k.Secondary

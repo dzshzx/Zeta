@@ -144,11 +144,19 @@ func (a *App) desktopGo(step int) {
 	}
 }
 
+const (
+	desktopBarStart      = 2
+	desktopBarEnd        = 6
+	desktopIconWidth     = 34
+	desktopMenuWidth     = 51
+	desktopControlHeight = 29
+)
+
 // 桌面菜单和原生窗口按钮共用一条拖动区域。缩窄时把四个菜单收入同一个入口。
 func (a *App) desktopBar() {
 	c := ui.Current()
 	k := widget.Of()
-	available := func() float32 { return c.Size().Get().Width - widget.EndInset(6) - 2 }
+	available := func() float32 { return c.Size().Get().Width - widget.EndInset(desktopBarEnd) - desktopBarStart }
 	hidden := viewstate.Bind(func() bool { return !a.inSettings() && a.layout.sidebarHidden() })
 	for _, step := range []int{-1, 1} {
 		key := ui.KeyLeft
@@ -157,8 +165,8 @@ func (a *App) desktopBar() {
 		}
 		ui.Shortcut(ui.Alt, key, viewstate.Action(func() { a.desktopGo(step) }))
 	}
-	ui.Row().Key("desktop-bar").DragWindow().Style(style.Width(style.Fill), style.Height(widget.DesktopBarHeight), style.NoShrink(true), style.Align(style.Center), style.Background(k.Sidebar), style.Padding(func() style.Edges { return style.Pad(0, widget.EndInset(6), 0, 2) })).Children(func() {
-		ui.Show(func() bool { return available() >= 68 }, func() {
+	ui.Row().Key("desktop-bar").DragWindow().Style(style.Width(style.Fill), style.Height(widget.DesktopBarHeight), style.NoShrink(true), style.Align(style.Center), style.Background(k.Sidebar), style.Padding(func() style.Edges { return style.Pad(0, widget.EndInset(desktopBarEnd), 0, desktopBarStart) })).Children(func() {
+		ui.Show(func() bool { return available() >= 2*desktopIconWidth }, func() {
 			ui.DynamicOn(hidden, func(collapsed bool) {
 				label := locales.SidebarCollapse()
 				if collapsed {
@@ -167,13 +175,13 @@ func (a *App) desktopBar() {
 				desktopIcon(widget.IconSidebar, label, 18, viewstate.Bind(func() bool { return !a.inSettings() }), a.toggleSidebar)
 			})
 		})
-		ui.Show(func() bool { return available() >= 136 }, func() {
+		ui.Show(func() bool { return available() >= 4*desktopIconWidth }, func() {
 			back := ui.NewMemo(viewstate.Bind(func() bool { return a.desktopCanGo(-1) }))
 			forward := ui.NewMemo(viewstate.Bind(func() bool { return a.desktopCanGo(1) }))
 			desktopIcon(widget.IconChevronBack, locales.DesktopBack(), 16, back.Get, func() { a.desktopGo(-1) })
 			desktopIcon(widget.IconForward, locales.DesktopForward(), 16, forward.Get, func() { a.desktopGo(1) })
 		})
-		newChat := viewstate.Bind(func() bool { return hidden() && a.hub.HostCount() > 0 && available() >= 170 })
+		newChat := viewstate.Bind(func() bool { return hidden() && a.hub.HostCount() > 0 && available() >= 5*desktopIconWidth })
 		ui.Show(newChat, func() {
 			desktopIcon(widget.IconNewChat, locales.LayoutNewChat(), 17, func() bool { return true }, a.newChat)
 		})
@@ -190,20 +198,20 @@ func (a *App) desktopBar() {
 		ui.Show(func() bool {
 			width := available()
 			if newChat() {
-				width -= 34
+				width -= desktopIconWidth
 			}
-			return width >= 3*34+4*51
+			return width >= 3*desktopIconWidth+float32(len(menus))*desktopMenuWidth
 		}, func() {
 			for _, item := range menus {
 				widget.MenuButtonShortcut(ui.Alt, item.key, func(t ui.Element) {
-					widget.Surface{Shape: widget.ShapeCompact}.PaintSidebarInteractive(t).Label(item.label).KeepFocus().Style(style.Width(51), style.Height(29), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					widget.Surface{Shape: widget.ShapeCompact}.PaintSidebarInteractive(t).Label(item.label).KeepFocus().Style(style.Width(desktopMenuWidth), style.Height(desktopControlHeight), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 						ui.Text(item.label).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.SingleLine(true))
 					})
 				}, item.build)
 			}
 		}, func() {
 			widget.MenuButton(func(t ui.Element) { widget.FlatButtonOf(t, widget.IconMore, locales.DesktopMenu(), 30, 17).KeepFocus() }, func(m *widget.Menu) {
-				if available() < 136 {
+				if available() < 4*desktopIconWidth {
 					desktopAction(m, locales.DesktopBack(), "Alt+←", a.desktopCanGo(-1), func() { a.desktopGo(-1) })
 					desktopAction(m, locales.DesktopForward(), "Alt+→", a.desktopCanGo(1), func() { a.desktopGo(1) })
 					m.Separator()
@@ -218,7 +226,7 @@ func (a *App) desktopBar() {
 
 func desktopIcon(icon *ui.SVG, label string, size float32, enabled func() bool, run func()) {
 	k := widget.Of()
-	b := ui.ButtonBase().KeepFocus().Label(label).Tooltip(label).Disabled(func() bool { return !enabled() }).Style(style.Width(34), style.Height(29), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
+	b := ui.ButtonBase().KeepFocus().Label(label).Tooltip(label).Disabled(func() bool { return !enabled() }).Style(style.Width(desktopIconWidth), style.Height(desktopControlHeight), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
 	widget.Surface{Shape: widget.ShapeCompact}.PaintSidebarInteractive(b)
 	b.OnClick(viewstate.Action(run)).Children(func() {
 		ui.Icon(icon).Style(style.Width(size), style.Height(size), style.TextColor(func() style.Color {

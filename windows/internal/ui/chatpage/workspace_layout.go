@@ -3,6 +3,7 @@ package chatpage
 import (
 	"time"
 
+	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -31,8 +32,10 @@ func (w *workspace) summaryWidth() float32 {
 
 func (w *workspace) visible() bool { return w.open && !w.autoHidden }
 
+func (a *Page) canSplitWorkspace() bool { return a.chatPageWidth() >= workspaceMin+workspaceChatMin+1 }
+
 func (a *Page) workspaceFull(p *chatPane) bool {
-	return p.ws.visible() && (p.ws.full || a.chatPageWidth() < workspaceMin+workspaceChatMin+1)
+	return p.ws.visible() && (p.ws.full || !a.canSplitWorkspace())
 }
 func (a *Page) workspaceWidth(p *chatPane) float32 {
 	width := a.chatPageWidth()
@@ -72,7 +75,7 @@ func (a *Page) workspaceNarrow() bool {
 	if !a.shell.SidebarHidden() {
 		bound = 960
 	}
-	return ui.Current().Size().Get().Width <= bound || a.chatPageWidth() < workspaceMin+workspaceChatMin+1
+	return ui.Current().Size().Get().Width <= bound || !a.canSplitWorkspace()
 }
 
 func (a *Page) workspaceLayout(p *chatPane, main func()) {
@@ -152,10 +155,10 @@ func (a *Page) workspaceLayout(p *chatPane, main func()) {
 				split.Collapsed(func() bool { return !show() }).Style(style.Width(style.Fill), style.Height(style.Fill)).OnChange(resized)
 				// 用户拖宽摘要时不能越过摘要自身的显示门槛，否则拖柄会在鼠标下消失。
 				ui.Watch(viewstate.Bind(func() ui.SplitLimits {
-					limits := ui.SplitLimits{FirstMin: summaryMinRoom - 1, SecondMin: 240, SecondMax: 480}
+					limits := ui.SplitLimits{FirstMin: summaryMinRoom - 1, SecondMin: settings.MinSummaryWidth, SecondMax: settings.MaxSummaryWidth}
 					if w.docked {
 						limits.FirstMin = inspectorMainMinWidth
-						limits.SecondMax = max(240, min(480, a.transcriptRoom(p)/2))
+						limits.SecondMax = max(limits.SecondMin, min(limits.SecondMax, a.transcriptRoom(p)/2))
 					}
 					return limits
 				}), func(limits, _ ui.SplitLimits) { split.Limits(limits) })

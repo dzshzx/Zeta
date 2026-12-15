@@ -33,14 +33,10 @@ func workspaceTabTitle(kind string) string {
 	return ""
 }
 
-var workspaceRobot = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
-<path d="M12 2v2M5 4.5h14V9a5 5 0 0 1-5 5h-4a5 5 0 0 1-5-5ZM4.5 22a8 8 0 0 1 15 0M9.5 8.5v1M14.5 8.5v1"/>
-</svg>`))
-
 func workspaceTabIcon(kind, path string) *ui.SVG {
 	switch kind {
 	case wsAgents, wsAgent:
-		return workspaceRobot
+		return widget.IconSubagent
 	case wsFiles:
 		return widget.IconFolder
 	case wsReview:
@@ -107,17 +103,28 @@ func (a *Page) workspaceShortcuts(p *chatPane) {
 	})
 }
 
+const (
+	tabBarInset  = 8
+	tabBarGap    = 3
+	tabEndInset  = 5
+	tabCloseSize = 20
+	// 新建、溢出、全宽和收起按钮。
+	tabActionsWidth = 4 * widget.ControlSM
+)
+
 // 收起和关闭是两种操作，前者保留当前页和所有标签。窄栏中仅标签滚动，操作按钮留在视口里。
 func (a *Page) workspaceBar(p *chatPane) {
 	k := widget.Of()
-	bar := ui.Row().Key("workspace-bar").Style(style.Width(style.Fill), style.Height(46), style.NoShrink(true), style.Align(style.Center), style.Padding(0, 8), style.Gap(3), style.BorderWidth(0, 0, 1, 0), style.BorderColor(k.Divider))
+	bar := ui.Row().Key("workspace-bar").Style(style.Width(style.Fill), style.Height(widget.TitleBarHeight), style.NoShrink(true), style.Align(style.Center), style.Padding(0, tabBarInset), style.Gap(tabBarGap), style.BorderWidth(0, 0, 1, 0), style.BorderColor(k.Divider))
 	bar.Children(func() {
 		// 预留左右内边距、操作区、标签内的关闭键以及间距。
-		maxLabelWidth := ui.NewMemo(func() float32 { return max(70, min(210, bar.Size().Get().Width-16-4*28-25-6*3)) })
+		maxLabelWidth := ui.NewMemo(func() float32 {
+			return max(70, min(210, bar.Size().Get().Width-2*tabBarInset-tabActionsWidth-tabCloseSize-tabEndInset-6*tabBarGap))
+		})
 		// 空间紧张时只给活动标签留关闭键，避免在最左侧露出孤立的关闭图标。
-		compact := ui.NewMemo(viewstate.Bind(func() bool { return bar.Size().Get().Width < 112+float32(len(p.ws.tabs))*108 }))
+		compact := ui.NewMemo(viewstate.Bind(func() bool { return bar.Size().Get().Width < tabActionsWidth+float32(len(p.ws.tabs))*108 }))
 		scroll := ui.NewScrollState()
-		strip := ui.Row().Role(ui.RoleTabList).TrackScroll(scroll).Scrollbars(false).Style(style.Overflow(style.ScrollX), style.MinWidth(0), style.Shrink(1), style.Height(32), style.Align(style.Center), style.Gap(3))
+		strip := ui.Row().Role(ui.RoleTabList).TrackScroll(scroll).Scrollbars(false).Style(style.Overflow(style.ScrollX), style.MinWidth(0), style.Shrink(1), style.Height(widget.ControlMD), style.Align(style.Center), style.Gap(tabBarGap))
 		strip.Children(func() {
 			ui.For(viewstate.Bind(func() []*workspaceTab { return p.ws.tabs }), func(t *workspaceTab) string { return t.id }, func(t *workspaceTab) {
 				a.workspaceTabButton(p, t, strip, maxLabelWidth, compact)
@@ -127,7 +134,7 @@ func (a *Page) workspaceBar(p *chatPane) {
 		ui.Spacer()
 		ui.Show(func() bool { return scroll.MaxX() > .5 }, func() {
 			widget.MenuButton(func(trigger ui.Element) {
-				widget.FlatButtonOf(trigger, widget.IconChevronDown, locales.WsTabList(), 28, 15)
+				widget.FlatButtonOf(trigger, widget.IconChevronDown, locales.WsTabList(), widget.ControlSM, 15)
 			}, func(m *widget.Menu) {
 				for _, t := range p.ws.tabs {
 					m.Choice(workspaceLabel(t), t.id == p.ws.active).Key(t.id).Tooltip(cmp.Or(t.path, workspaceLabel(t))).OnClick(viewstate.Action(func() { a.workspaceSelect(p, t.id) }))
@@ -135,17 +142,17 @@ func (a *Page) workspaceBar(p *chatPane) {
 			})
 		})
 		// 窗口窄到只能显示一个面板时，工作区已自动占满，不能再分栏。
-		ui.Show(viewstate.Bind(func() bool { return a.chatPageWidth() >= workspaceMin+workspaceChatMin+1 }), func() {
+		ui.Show(viewstate.Bind(a.canSplitWorkspace), func() {
 			ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyB, viewstate.Action(func() { a.workspaceExpand(p) }))
 			ui.DynamicOn(viewstate.Bind(func() bool { return p.ws.full }), func(full bool) {
 				icon, text := widget.IconExpand, locales.WsTabExpand()
 				if full {
 					icon, text = widget.IconCollapse, locales.WsTabCollapse()
 				}
-				widget.FlatButton(icon, text, 28, 17).KeyShortcuts(ui.Cmd|ui.Shift, ui.KeyB).Tooltip(text + "  Ctrl+Shift+B").OnClick(viewstate.Action(func() { a.workspaceExpand(p) }))
+				widget.FlatButton(icon, text, widget.ControlSM, 17).KeyShortcuts(ui.Cmd|ui.Shift, ui.KeyB).Tooltip(text + "  Ctrl+Shift+B").OnClick(viewstate.Action(func() { a.workspaceExpand(p) }))
 			})
 		})
-		widget.FlatButton(widget.IconSidebar, locales.WsTabHide(), 28, 17).Style(style.ScaleX(-1)).KeyShortcuts(ui.Ctrl|ui.Alt, ui.KeyB).Tooltip(locales.WsTabHide() + "  Ctrl+Alt+B").OnClick(viewstate.Action(func() { a.workspaceToggle(p) }))
+		widget.FlatButton(widget.IconSidebar, locales.WsTabHide(), widget.ControlSM, 17).Style(style.ScaleX(-1)).KeyShortcuts(ui.Ctrl|ui.Alt, ui.KeyB).Tooltip(locales.WsTabHide() + "  Ctrl+Alt+B").OnClick(viewstate.Action(func() { a.workspaceToggle(p) }))
 	})
 }
 
@@ -161,7 +168,7 @@ func (a *Page) workspaceTabButton(p *chatPane, t *workspaceTab, strip ui.Element
 		return title
 	})
 	over := ui.NewSignal(false)
-	box := ui.Row().Key("workspace-tab/"+t.id).Style(style.Height(32), style.NoShrink(true), style.Align(style.Center), style.Padding(0, 5, 0, 0))
+	box := ui.Row().Key("workspace-tab/"+t.id).Style(style.Height(widget.ControlMD), style.NoShrink(true), style.Align(style.Center), style.Padding(0, tabEndInset, 0, 0))
 	ui.Watch(func() style.Color {
 		if over.Get() {
 			return k.Press
@@ -185,7 +192,7 @@ func (a *Page) workspaceTabButton(p *chatPane, t *workspaceTab, strip ui.Element
 	})
 	box.Children(func() {
 		tab := ui.ButtonBase().Role(ui.RoleTab).Label(label).Checked(selected).Tooltip(tooltip).Drag(t).
-			Style(style.Height(32), style.MinWidth(0), style.Align(style.Center), style.Gap(6), style.Padding(0, 5, 0, 8), style.MaxWidth(maxLabelWidth), style.Cursor(style.CursorPointer)).
+			Style(style.Height(widget.ControlMD), style.MinWidth(0), style.Align(style.Center), style.Gap(6), style.Padding(0, tabEndInset, 0, tabBarInset), style.MaxWidth(maxLabelWidth), style.Cursor(style.CursorPointer)).
 			OnClick(viewstate.Action(func() { a.workspaceSelect(p, t.id) }))
 		widget.Surface{Shape: widget.ShapeCompact}.Paint(tab)
 		tab.OnPointer(func(e ui.PointerEvent) {
@@ -208,7 +215,7 @@ func (a *Page) workspaceTabButton(p *chatPane, t *workspaceTab, strip ui.Element
 		})
 		ui.Show(func() bool { return selected() || !compact.Get() }, func() {
 			closeLabel := ui.NewMemo(func() string { return locales.WsTabCloseNamed(label()) }).Get
-			widget.FlatButton(widget.IconClose, closeLabel(), 20, 11).Label(closeLabel).Tooltip(closeLabel).OnClick(viewstate.Action(func() { a.workspaceClose(p, t.id) }))
+			widget.FlatButton(widget.IconClose, closeLabel(), tabCloseSize, 11).Label(closeLabel).Tooltip(closeLabel).OnClick(viewstate.Action(func() { a.workspaceClose(p, t.id) }))
 		})
 	})
 	// 标题和队列次序也可能在后台加载结束后改变。不要在每帧刷新时把用户手动滚动的位置拉回去。
@@ -253,6 +260,13 @@ func (a *Page) closeWorkspaceSiblings(p *chatPane, t *workspaceTab, rightOnly bo
 	if index < 0 {
 		return
 	}
+	if rightOnly && index == len(p.ws.tabs)-1 || len(p.ws.tabs) == 1 {
+		return
+	}
+	// 保留逐项释放和撤销顺序，等批量关闭完成后再写一次布局。
+	previous := p.ws.suspendSave
+	p.ws.suspendSave = true
+	defer func() { p.ws.suspendSave = previous; a.workspaceSave(p) }()
 	// 先切到保留页，避免逐个关闭时依次加载即将移除的文档。
 	if current := slices.Index(p.ws.tabs, p.ws.current()); current != index && (!rightOnly || current > index) {
 		a.workspaceSelect(p, t.id)
@@ -271,7 +285,7 @@ func (a *Page) closeWorkspaceSiblings(p *chatPane, t *workspaceTab, rightOnly bo
 func (a *Page) workspaceNewButton(p *chatPane) {
 	open := ui.NewSignal(false)
 	widget.MenuButtonOpen(open, func(trigger ui.Element) {
-		widget.FlatButtonOf(trigger, widget.IconPlus, locales.WsTabNew(), 28, 16).Tooltip(locales.WsTabNew()+"  Ctrl+T").KeyShortcuts(ui.Cmd, ui.KeyT)
+		widget.FlatButtonOf(trigger, widget.IconPlus, locales.WsTabNew(), widget.ControlSM, widget.FlatIconMD).Tooltip(locales.WsTabNew()+"  Ctrl+T").KeyShortcuts(ui.Cmd, ui.KeyT)
 	}, func(m *widget.Menu) {
 		for _, kind := range a.workspaceChoices(p) {
 			item := widget.Entry{Label: workspaceTabTitle(kind), Icon: workspaceTabIcon(kind, "")}
