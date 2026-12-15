@@ -77,7 +77,9 @@ import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
+import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
@@ -100,6 +102,8 @@ import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.miuix.scrollableBlurBlocked
 import com.dzshzx.zeta.ui.components.miuix.scrollableBlurPositionKey
 import com.dzshzx.zeta.ui.components.mono
+import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
+import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
@@ -942,42 +946,80 @@ internal fun ArtifactPlainTextBody(
     val styles = MiuixTheme.textStyles
     val mono = styles.footnote1.mono()
     if (wrapLines) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.miuixPageScroll().invalidateBackdropOnLayoutChange(listState),
-            contentPadding = padding,
+        ProvideSelectionScrollViewport(
+            scrollable = listState,
+            topInset = padding.calculateTopPadding(),
+            bottomInset = padding.calculateBottomPadding(),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            items(lines) { chunk -> Text(text = chunk, style = mono, color = colors.onBackground) }
-            if (truncated != null) {
-                item(key = "truncated") {
-                    SmallNote(
-                        truncated,
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
+            TextSelectionContainer(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier =
+                        Modifier.miuixPageScroll().invalidateBackdropOnLayoutChange(listState),
+                    contentPadding = padding,
+                ) {
+                    items(lines) { chunk ->
+                        val selectable = rememberSelectableTextBlock()
+                        Text(
+                            text = chunk,
+                            style = mono,
+                            color = colors.onBackground,
+                            modifier = Modifier.fillMaxWidth().selectableTextBlock(selectable),
+                            onTextLayout = { selectable?.onTextLayout(it) },
+                        )
+                    }
+                    if (truncated != null) {
+                        item(key = "truncated") {
+                            SmallNote(
+                                truncated,
+                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
         return
     }
     NoWrapDocumentFrame(scope) {
-        Box(
-            modifier =
-                Modifier.fillMaxSize()
-                    .verticalScroll(verticalScrollState)
-                    .horizontalScroll(horizontalScrollState),
+        ProvideSelectionScrollViewport(
+            scrollable = verticalScrollState,
+            modifier = Modifier.fillMaxSize(),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                lines.forEach { chunk ->
-                    Text(text = chunk, style = mono, color = colors.onBackground, softWrap = false)
-                }
-                if (truncated != null) {
-                    Text(
-                        text = truncated,
-                        style = styles.footnote1,
-                        color = colors.onSurfaceVariantSummary,
-                        softWrap = false,
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
+            TextSelectionContainer(Modifier.fillMaxSize()) {
+                Box(
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .verticalScroll(verticalScrollState)
+                            .horizontalScroll(horizontalScrollState),
+                    propagateMinConstraints = true,
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        lines.forEach { chunk ->
+                            val selectable = rememberSelectableTextBlock()
+                            Text(
+                                text = chunk,
+                                style = mono,
+                                color = colors.onBackground,
+                                softWrap = false,
+                                modifier = Modifier.selectableTextBlock(selectable),
+                                onTextLayout = { selectable?.onTextLayout(it) },
+                            )
+                        }
+                        if (truncated != null) {
+                            val selectable = rememberSelectableTextBlock()
+                            Text(
+                                text = truncated,
+                                style = styles.footnote1,
+                                color = colors.onSurfaceVariantSummary,
+                                softWrap = false,
+                                modifier =
+                                    Modifier.padding(top = 12.dp).selectableTextBlock(selectable),
+                                onTextLayout = { selectable?.onTextLayout(it) },
+                            )
+                        }
+                    }
                 }
             }
         }

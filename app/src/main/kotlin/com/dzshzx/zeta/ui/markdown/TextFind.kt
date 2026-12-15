@@ -19,6 +19,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
+import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.textHighlight
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -126,14 +128,16 @@ fun FindableText(
     val finder = LocalTextFinder.current
     val query = finder?.query.orEmpty()
     val backdrop = rememberInlineCodeBackdrop(text)
+    val selectable = rememberSelectableTextBlock()
     if (finder == null || itemId == null || query.isEmpty()) {
         Text(
             text = text,
-            modifier = modifier.inlineCodeBackdrop(backdrop),
+            modifier = modifier.selectableTextBlock(selectable).inlineCodeBackdrop(backdrop),
             color = color,
             softWrap = softWrap,
             inlineContent = inlineContent,
             onTextLayout = {
+                selectable?.onTextLayout(it)
                 backdrop?.onTextLayout(it)
                 onTextLayout?.invoke(it)
             },
@@ -159,6 +163,7 @@ fun FindableText(
         text = shown,
         modifier =
             modifier
+                .selectableTextBlock(selectable)
                 .onGloballyPositioned {
                     place[1] = it
                     report()
@@ -169,6 +174,7 @@ fun FindableText(
         inlineContent = inlineContent,
         onTextLayout = {
             place[0] = it
+            selectable?.onTextLayout(it)
             backdrop?.onTextLayout(it)
             onTextLayout?.invoke(it)
             report()

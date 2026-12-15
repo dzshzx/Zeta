@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,8 +21,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalWrapLines
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.mono
+import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
+import com.dzshzx.zeta.ui.components.selectableTextBlock
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -126,30 +128,42 @@ private fun BlockText(
         Modifier.padding(horizontal = 16.dp)
             .padding(top = if (first) 12.dp else 0.dp, bottom = if (last) 12.dp else 0.dp)
     if (wrap) {
-        SelectionContainer {
+        TextSelectionContainer(Modifier.fillMaxWidth()) {
+            val selectable = rememberSelectableTextBlock()
             Text(
                 text = text,
                 style = style,
                 color = MiuixTheme.colorScheme.onBackground,
                 maxLines = maxLines,
                 overflow = TextOverflow.Ellipsis,
-                onTextLayout = onTextLayout,
-                modifier = Modifier.fillMaxWidth().then(paddingModifier),
+                onTextLayout = {
+                    selectable?.onTextLayout(it)
+                    onTextLayout(it)
+                },
+                modifier =
+                    Modifier.fillMaxWidth().then(paddingModifier).selectableTextBlock(selectable),
             )
         }
         return
     }
     val scroll = horizontalScroll ?: rememberScrollState()
-    Box(Modifier.fillMaxWidth().horizontalScrollOnOverflow(scroll)) {
-        SelectionContainer {
+    TextSelectionContainer(Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier.fillMaxWidth().horizontalScrollOnOverflow(scroll),
+            propagateMinConstraints = true,
+        ) {
+            val selectable = rememberSelectableTextBlock()
             Text(
                 text = text,
                 style = style,
                 color = MiuixTheme.colorScheme.onBackground,
                 softWrap = false,
                 maxLines = maxLines,
-                onTextLayout = onTextLayout,
-                modifier = paddingModifier,
+                onTextLayout = {
+                    selectable?.onTextLayout(it)
+                    onTextLayout(it)
+                },
+                modifier = paddingModifier.selectableTextBlock(selectable),
             )
         }
     }

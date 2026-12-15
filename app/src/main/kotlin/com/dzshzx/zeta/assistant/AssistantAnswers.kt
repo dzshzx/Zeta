@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,12 +41,16 @@ import com.dzshzx.zeta.ui.chat.WorkStepRow
 import com.dzshzx.zeta.ui.chat.rememberFollowBottom
 import com.dzshzx.zeta.ui.chat.workIcon
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
+import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
+import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.userBubble
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import top.yukonga.miuix.kmp.basic.Text
@@ -88,30 +91,37 @@ internal fun ReplyArea(
                 translationY = (1f - appear.value) * 14.dp.toPx()
             },
     ) {
-        Box(
-            modifier =
-                Modifier.weight(1f)
-                    .fillMaxWidth()
-                    .onSizeChanged { sheet.viewport = it.height }
-                    .sheetDrag(sheet, scroll, onRelease)
-                    .verticalScroll(scroll),
+        ProvideSelectionScrollViewport(
+            scrollable = scroll,
+            edgeZone = 36.dp,
+            onPauseFollow = follow::pause,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            val replyInsets = ChatItemInsets(text = ReplyInset, card = ReplyInset)
-            CompositionLocalProvider(LocalChatItemInsets provides replyInsets) {
-                Column(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .layout { measurable, constraints ->
-                                // 滚动区会把视口高度当最小高度传下来，放开它量到的才是回答本身的高度
-                                val placeable = measurable.measure(constraints.copy(minHeight = 0))
-                                sheet.content = placeable.height
-                                val height = maxOf(placeable.height, constraints.minHeight)
-                                layout(placeable.width, height) { placeable.place(0, 0) }
-                            }
-                            .padding(top = 2.dp, bottom = 8.dp),
-                ) {
-                    view?.entries?.forEach { entry ->
-                        key(entry.key) { ReplyRow(entry, cache, palette) }
+            Box(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .onSizeChanged { sheet.viewport = it.height }
+                        .sheetDrag(sheet, scroll, onRelease)
+                        .verticalScroll(scroll),
+            ) {
+                val replyInsets = ChatItemInsets(text = ReplyInset, card = ReplyInset)
+                CompositionLocalProvider(LocalChatItemInsets provides replyInsets) {
+                    Column(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .layout { measurable, constraints ->
+                                    // 滚动区会把视口高度当最小高度传下来，放开它量到的才是回答本身的高度
+                                    val placeable =
+                                        measurable.measure(constraints.copy(minHeight = 0))
+                                    sheet.content = placeable.height
+                                    val height = maxOf(placeable.height, constraints.minHeight)
+                                    layout(placeable.width, height) { placeable.place(0, 0) }
+                                }
+                                .padding(top = 2.dp, bottom = 8.dp),
+                    ) {
+                        view?.entries?.forEach { entry ->
+                            key(entry.key) { ReplyRow(entry, cache, palette) }
+                        }
                     }
                 }
             }
@@ -197,13 +207,14 @@ private fun QuestionRow(question: ReplyEntry.Question, palette: AssistantPalette
             }
         }
         if (question.text.isNotEmpty()) {
-            SelectionContainer(
+            TextSelectionContainer(
                 modifier =
                     Modifier.widthIn(max = 316.dp)
                         .clip(QuestionShape)
                         .background(bubble)
                         .padding(horizontal = 14.dp, vertical = 9.dp),
             ) {
+                val selectable = rememberSelectableTextBlock()
                 Text(
                     text = question.text,
                     style =
@@ -212,6 +223,8 @@ private fun QuestionRow(question: ReplyEntry.Question, palette: AssistantPalette
                             lineHeightStyle = EditorialLineHeightStyle,
                         ),
                     color = MiuixTheme.colorScheme.onBackground,
+                    modifier = Modifier.selectableTextBlock(selectable),
+                    onTextLayout = { selectable?.onTextLayout(it) },
                 )
             }
         }

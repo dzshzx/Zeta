@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.markdown
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -21,6 +22,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
+import com.dzshzx.zeta.ui.components.selectableTextBlock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -37,7 +42,13 @@ fun StaticMarkdown(
     val style = rememberMarkdownStyle(tone)
     val document = rememberStaticDocument(content, style.inline)
     if (document == null) {
-        Text(text = content, modifier = modifier, style = style.body)
+        val selectable = rememberSelectableTextBlock()
+        Text(
+            text = content,
+            modifier = modifier.selectableTextBlock(selectable),
+            style = style.body,
+            onTextLayout = { selectable?.onTextLayout(it) },
+        )
         return
     }
     val scope = remember(style) { MarkdownScope(style, null) }
@@ -62,14 +73,23 @@ fun LazyStaticMarkdown(
     val entries = remember(document, style) { lazyEntries(document, style) }
     ProvideMarkdownLinks {
         CompositionLocalProvider(LocalFindItem provides null) {
-            LazyColumn(
-                modifier = modifier,
-                state = listState,
-                contentPadding = contentPadding,
-                overscrollEffect = null,
+            ProvideSelectionScrollViewport(
+                scrollable = listState,
+                topInset = contentPadding.calculateTopPadding(),
+                bottomInset = contentPadding.calculateBottomPadding(),
             ) {
-                items(entries, key = { it.key }, contentType = { it.contentType }) { entry ->
-                    LazyEntryView(entry, scope)
+                TextSelectionContainer {
+                    LazyColumn(
+                        modifier = modifier,
+                        state = listState,
+                        contentPadding = contentPadding,
+                        overscrollEffect = null,
+                    ) {
+                        items(entries, key = { it.key }, contentType = { it.contentType }) { entry
+                            ->
+                            LazyEntryView(entry, scope)
+                        }
+                    }
                 }
             }
         }
@@ -222,7 +242,7 @@ private fun lazyEntries(document: MarkdownDocument, style: MarkdownStyle): List<
 
 @Composable
 private fun LazyEntryView(entry: LazyEntry, scope: MarkdownScope) {
-    Column {
+    Column(Modifier.fillMaxWidth()) {
         entry.gapDp?.let { Spacer(Modifier.height(it)) }
         GapSpacer(entry.gapSp)
         val block = entry.block

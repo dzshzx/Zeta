@@ -12,6 +12,8 @@ import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.Dp
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
+import com.dzshzx.zeta.ui.components.selectableTextBlock
 import top.yukonga.miuix.kmp.basic.Text
 
 @Immutable
@@ -75,7 +77,14 @@ internal fun MarkdownPlainText(
 ) {
     val reveal = scope.reveal
     if (reveal == null) {
-        Text(text = text, modifier = modifier, softWrap = softWrap, style = style)
+        val selectable = rememberSelectableTextBlock()
+        Text(
+            text = text,
+            modifier = modifier.selectableTextBlock(selectable),
+            softWrap = softWrap,
+            onTextLayout = { selectable?.onTextLayout(it) },
+            style = style,
+        )
     } else {
         RevealingText(text, key, emptyList(), style, reveal, modifier, softWrap, emptyMap())
     }
@@ -95,14 +104,20 @@ private fun RevealingText(
 ) {
     val tracker = reveal.tracker(key)
     val backdrop = rememberInlineCodeBackdrop(text)
+    val selectable = rememberSelectableTextBlock()
     val animated = remember(style) { style.copy(textMotion = TextMotion.Animated) }
     Text(
         text = text,
-        modifier = modifier.revealText(tracker, text.text, atoms).inlineCodeBackdrop(backdrop),
+        modifier =
+            modifier
+                .selectableTextBlock(selectable)
+                .revealText(tracker, text.text, atoms)
+                .inlineCodeBackdrop(backdrop),
         softWrap = softWrap,
         inlineContent = inlineContent,
         onTextLayout = {
             tracker.layout = it
+            selectable?.onTextLayout(it)
             backdrop?.onTextLayout(it)
             onTextLayout?.invoke(it)
         },

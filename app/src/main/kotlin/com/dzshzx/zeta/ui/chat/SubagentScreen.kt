@@ -271,6 +271,7 @@ fun SubagentPage(
             topBarBottomContent = { SubagentInfoLine(log, root, task?.task, model, effort) },
             listState = listState,
             listModifier = Modifier.followBottom(follow, listState),
+            onPauseFollow = follow::pause,
             blurExtraKey = {
                 if (expandedThinking.hasAnyExpanded) liveBlurVersion?.invoke() else null
             },

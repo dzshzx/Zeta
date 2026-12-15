@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.drawSquircleRect
+import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
+import com.dzshzx.zeta.ui.components.selectableTextBlock
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -92,11 +94,13 @@ internal fun ListItemRow(
     Row(modifier.fillMaxWidth()) {
         val slot = Modifier.widthIn(min = markerSlot(list)).then(markerModifier)
         if (byBaseline) {
+            val selectable = rememberSelectableTextBlock()
             Text(
                 text = "${item.number}.",
-                modifier = slot.alignByBaseline(),
+                modifier = slot.alignByBaseline().selectableTextBlock(selectable),
                 style = style.orderedMarker,
                 maxLines = 1,
+                onTextLayout = { selectable?.onTextLayout(it) },
             )
         } else {
             GraphicMarker(item, scope, slot)

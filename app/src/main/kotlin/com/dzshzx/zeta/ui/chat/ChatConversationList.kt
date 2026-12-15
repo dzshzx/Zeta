@@ -35,6 +35,7 @@ import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
+import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
@@ -136,36 +137,46 @@ private fun ConversationList(
     val hasWaitingHint = conversation.status != null || idleReached || waitingText != null
     val waiting = showsWaiting(conversation, items.lastOrNull(), hasWaitingHint, activityProminent)
     val pageBackdrop = LocalPageBackdrop.current as? PageLayerBackdrop
-    LazyColumn(
-        state = listState,
-        modifier =
-            Modifier.fillMaxSize()
-                .nestedScroll(earlierPaging)
-                .nestedScroll(swipeKeyboard)
-                .followBottom(follow, listState)
-                .invalidateBackdropOnLayoutChange(pageBackdrop, listState),
-        contentPadding = contentPadding,
+    ProvideSelectionScrollViewport(
+        scrollable = listState,
+        topInset = contentPadding.calculateTopPadding(),
+        bottomInset = contentPadding.calculateBottomPadding(),
+        onPauseFollow = follow::pause,
+        modifier = Modifier.fillMaxSize(),
     ) {
-        conversation.earlier?.let { earlier ->
-            item(key = EarlierRowKey, contentType = EarlierRowKey) {
-                EarlierHistoryRow(
-                    skipped = earlier,
-                    state = conversation.earlierState,
-                    onLoad = {
-                        follow.pause()
-                        conversation.loadEarlier()
-                    },
-                )
+        LazyColumn(
+            state = listState,
+            modifier =
+                Modifier.fillMaxSize()
+                    .nestedScroll(earlierPaging)
+                    .nestedScroll(swipeKeyboard)
+                    .followBottom(follow, listState)
+                    .invalidateBackdropOnLayoutChange(pageBackdrop, listState),
+            contentPadding = contentPadding,
+        ) {
+            conversation.earlier?.let { earlier ->
+                item(key = EarlierRowKey, contentType = EarlierRowKey) {
+                    EarlierHistoryRow(
+                        skipped = earlier,
+                        state = conversation.earlierState,
+                        onLoad = {
+                            follow.pause()
+                            conversation.loadEarlier()
+                        },
+                    )
+                }
             }
-        }
-        items(shown, key = { it.id }, contentType = { it::class }) { item -> ChatRow(item, rows) }
-        if (waiting) {
-            item(key = CHAT_WAITING_ITEM_KEY) {
-                ConversationWaitingRow(
-                    conversation = conversation,
-                    waitingText = waitingText,
-                    idleReached = idleReached,
-                )
+            items(shown, key = { it.id }, contentType = { it::class }) { item ->
+                ChatRow(item, rows)
+            }
+            if (waiting) {
+                item(key = CHAT_WAITING_ITEM_KEY) {
+                    ConversationWaitingRow(
+                        conversation = conversation,
+                        waitingText = waitingText,
+                        idleReached = idleReached,
+                    )
+                }
             }
         }
     }

@@ -87,7 +87,14 @@ fun NoticeBlock(
         )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(text = text, style = MiuixTheme.textStyles.body2, color = colors.onSurface)
+            val selectable = rememberSelectableTextBlock()
+            Text(
+                text = text,
+                style = MiuixTheme.textStyles.body2,
+                color = colors.onSurface,
+                modifier = Modifier.fillMaxWidth().selectableTextBlock(selectable),
+                onTextLayout = { selectable?.onTextLayout(it) },
+            )
             if (summary != null) SmallNote(summary)
         }
         if (onClick != null) RowArrow()

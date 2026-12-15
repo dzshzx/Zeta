@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,6 +52,7 @@ import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.CardTextInset
@@ -72,6 +72,8 @@ import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.textBlock
+import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
+import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.statusTextColor
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -501,12 +503,15 @@ private fun EntryRow(entry: DiagEntry, zone: ZoneId) {
                 color = levelColor,
             )
         }
-        SelectionContainer {
+        TextSelectionContainer(Modifier.fillMaxWidth()) {
+            val selectable = rememberSelectableTextBlock()
             Text(
                 text = entry.message,
                 style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 20.sp),
                 color = colors.onBackground,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier =
+                    Modifier.fillMaxWidth().padding(top = 4.dp).selectableTextBlock(selectable),
+                onTextLayout = { selectable?.onTextLayout(it) },
             )
         }
     }
