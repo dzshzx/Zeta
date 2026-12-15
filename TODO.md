@@ -9,6 +9,11 @@
 
 ## 接下来做
 
+- [ ] **代码与文件引用（链接、反引号路径、带 `:行号` 裸路径）在流式、定稿、弹窗与产物文档中全可点击，两端支持目标行范围自动跳转标亮并补齐 Android 行号列与语法高亮。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
+- [ ] **补齐 Windows WebP/BMP 图片解码、聊天本地 SVG 与产物文档内嵌图片直接渲染，并支持本地音视频在应用内直接播放。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
+- [ ] **对话与文档原生渲染 Mermaid 图表（支持缩放、保存与切源码）及 `carousel` 左右翻页轮播卡片。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
+- [ ] **识别内嵌交互小网页标记展示为预览卡片，并在沙盒网页预览默认白名单放行常用公共前端库 CDN。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
+- [ ] **支持 CSV/TSV 固定表头表格预览、`.zip`/`.tar.gz` 目录树直接浏览，以及 Office 等二进制文件一键用外部默认应用打开。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
 - [ ] **重点研究 Claude Code、Codex、Antigravity 的主会话互通与跨工具子代理委派，验证从派发、跟进到取消和收回结果的全过程。** [研究方案](docs/task/26-12-13-agent-coordination.md)
 
 ## 先核实
@@ -54,7 +59,6 @@
 - [ ] **Antigravity 在用的号套餐未知时自己补问套餐名，不只靠网页登录收尾问一次（终端存档、主机上直接登录、换到从没开过会话的旧号、收尾时没问到）。**（起点 `helper/accounts/agy/agy.go`）
 - [ ] **设备页工具列表的 CLI 版本与「版本 · 额度」摘要收进中枢按设备与工具缓存，两端只渲染（现为 Android、桌面各读各拼）。**（起点 `hub/harnesses.go`）
 - [ ] **Android 设备页按那台设备下发的工具描述列工具（现按编进包的 `Harnesses.DISPLAY` 列，那台的 Zeta 服务较旧时会多列它不认的工具，桌面版已按设备列；改用状态里的 `devices[].harnesses`，还没有设备时调中枢 `harnesses` 路由、不带 `backend` 取中枢编进去的那份）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/HostSettingsScreen.kt`）
-- [ ] **正常渲染产物文档中嵌入的图片。** [docs/task/26-12-07-images-and-artifacts-rendering.md](docs/task/26-12-07-images-and-artifacts-rendering.md)
 - [ ] **在聊天中显示 MCP 工具返回结果里的图片。** [docs/task/26-12-07-images-and-artifacts-rendering.md](docs/task/26-12-07-images-and-artifacts-rendering.md)
 - [ ] **收敛 Windows 桌面端控件禁用态传入时机，避免禁用控件仍显手型光标与悬停高亮。**（起点 `windows/internal/ui/widget/`）
 - [ ] **启动项 `--add-dir` 与 Android 定时任务、通知触发器的工作目录改用远程主机目录选择器。** [docs/task/26-12-07-dirpicker-adoption-and-sync.md](docs/task/26-12-07-dirpicker-adoption-and-sync.md)
