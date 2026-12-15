@@ -198,12 +198,6 @@ func New() *Chat {
 // Items 返回现在显示的条目。
 func (ch *Chat) Items() []items.Item { return ch.items }
 
-// Empty 跟踪列表自身是否为空。重新订阅时，首批消息到达前仍能显示本地已有的记录。
-func (ch *Chat) Empty() bool {
-	ch.revision.Get()
-	return len(ch.items) == 0
-}
-
 func (ch *Chat) wrapLines() bool {
 	if ch.WrapLines != nil {
 		return ch.WrapLines()
@@ -431,7 +425,7 @@ func (ch *Chat) View() ui.Element {
 			ui.Show(func() bool { return len(visible()) == 0 }, func() { chatColumn().Children(ch.header) })
 		})
 	})
-	list.Style(style.Padding(listTop+ch.Top, ContentInset, 24, ContentInset)).Label(locales.ChatContent())
+	list.Style(ch.listPadding()).Label(locales.ChatContent())
 	if ch.pendingRow >= 0 {
 		list.ScrollTo(ch.pendingRow, style.Start)
 		ch.pendingRow = -1

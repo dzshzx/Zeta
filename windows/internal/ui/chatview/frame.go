@@ -14,16 +14,34 @@ const (
 	ContentFrameWidth = ContentWidth + 2*ContentInset
 )
 
-// PromptBubbleInset 是气泡两侧的文字留白。
-const PromptBubbleInset = 16
-
 // PromptBubble 共用主对话和子代理任务的气泡外形，文本排版由各自的内容决定。
 func PromptBubble(edge s.Color) ui.Element {
-	return widget.Surface{Shape: widget.ShapeBubble, Fill: widget.Of().Bubble, Edge: edge}.Paint(ui.Column()).Style(s.MaxWidth(s.Percent(bubbleWidthPercent)), s.Padding(10.5, PromptBubbleInset))
+	return widget.Surface{Shape: widget.ShapeBubble, Fill: widget.Of().Bubble, Edge: edge}.Paint(ui.Column()).Style(s.MaxWidth(s.Percent(bubbleWidthPercent)), s.Padding(10.5, 16))
 }
 
 func chatColumn() ui.Element {
 	return ui.Column().Style(s.Width(s.Fill), s.MaxWidth(ContentWidth), s.AlignSelf(s.Center))
+}
+
+func (ch *Chat) listPadding() s.Attr {
+	return s.Padding(listTop+ch.Top, ContentInset, 24, ContentInset)
+}
+
+// ViewWithEmptyState 在首条消息到达前让页头与等待提示一起滚动。重新订阅时保留已有记录。
+func (ch *Chat) ViewWithEmptyState(empty func()) {
+	ui.Show(func() bool {
+		ch.revision.Get()
+		return len(ch.items) == 0
+	}, func() {
+		widget.ScrollPage().Style(ch.listPadding()).Children(func() {
+			chatColumn().Children(func() {
+				ch.header()
+				empty()
+			})
+		})
+	}, func() {
+		ch.View().Style(s.Grow(1), s.MinHeight(0))
+	})
 }
 
 func (ch *Chat) row(row, rows int) {
