@@ -238,7 +238,7 @@ private fun TimeGroup(form: TaskForm, footer: String?, onDialog: (EditorDialog) 
                     }
                 }
             RuleKind.Daily -> Unit
-            RuleKind.Weekly -> item(key = "days") { DayPills(form.days) { form.days = it } }
+            RuleKind.Weekly -> item(key = "days") { DayPills({ form.days }) { form.days = it } }
             RuleKind.Interval -> {
                 item(key = "every") {
                     ValuePickerRow(
@@ -272,18 +272,22 @@ private fun TimeGroup(form: TaskForm, footer: String?, onDialog: (EditorDialog) 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DayPills(days: Set<DayOfWeek>, onChange: (Set<DayOfWeek>) -> Unit) {
+internal fun DayPills(selectedDays: () -> Set<DayOfWeek>, onChange: (Set<DayOfWeek>) -> Unit) {
     FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        val days = selectedDays()
         DayOfWeek.entries.forEach { day ->
-            val selected = day in days
             SelectPill(
                 text = Schedules.dayShort(day),
-                selected = selected,
-                onClick = { onChange(if (selected) days - day else days + day) },
+                selected = day in days,
+                onClick = {
+                    // 两次点按之间可能还没重组，按这一刻的选择切换。
+                    val current = selectedDays()
+                    onChange(if (day in current) current - day else current + day)
+                },
             )
         }
     }
