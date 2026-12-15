@@ -16,45 +16,41 @@ import (
 
 func (a *App) searchField() {
 	l := &a.layout
-	ui.Show(viewstate.Bind(func() bool { return l.panel == nil && (l.searchOpen || a.query != "") }), func() {
-		ui.Row().Style(style.Width(style.Fill)).Children(func() {
-			in := widget.SearchField(&a.query, locales.ShortcutSearch(), a.syncSidebarQuery)
-			ui.Watch(viewstate.Changes(), func(_, _ uint64) {
-				if l.searchFocus {
-					l.searchFocus = false
-					in.Focus()
-					in.SetTextSelection(0, utf8.RuneCountInString(a.query))
-				}
-			})
-			in.OnFocus(func(focused bool) {
-				l.searchActive = focused
-				if !focused {
-					l.searchCursor = ""
-					if a.query == "" && l.panel == nil {
-						l.searchOpen = false
-						l.searchReturn = nil
-					}
-				}
-				viewstate.Refresh()
-			})
-			in.OnTextKey(func(key ui.TextKey) bool {
-				if a.searchKey(key) {
-					viewstate.Refresh()
-					return true
-				}
-				return false
-			})
-			in.OnShortcut(0, ui.KeyEscape, viewstate.Action(func() {
-				back := l.searchReturn
-				a.clearSearch()
-				a.clearSelection()
-				if back != nil {
-					back()
-				}
-			}))
+	ui.Row().Style(style.Width(style.Fill)).Children(func() {
+		in := widget.SearchField(&a.query, locales.ShortcutSearch(), a.syncSidebarQuery)
+		ui.Watch(viewstate.Changes(), func(_, _ uint64) {
+			if l.searchFocus {
+				l.searchFocus = false
+				in.Focus()
+				in.SetTextSelection(0, utf8.RuneCountInString(a.query))
+			}
 		})
-	}, func() {
-		widget.NavItem(widget.IconSearch, locales.ShortcutSearch(), "Ctrl+K", false).KeepFocus().OnClick(viewstate.Action(a.focusSearch))
+		in.OnFocus(func(focused bool) {
+			l.searchActive = focused
+			if !focused {
+				l.searchCursor = ""
+				if a.query == "" && l.panel == nil {
+					l.searchOpen = false
+					l.searchReturn = nil
+				}
+			}
+			viewstate.Refresh()
+		})
+		in.OnTextKey(func(key ui.TextKey) bool {
+			if a.searchKey(key) {
+				viewstate.Refresh()
+				return true
+			}
+			return false
+		})
+		in.OnShortcut(0, ui.KeyEscape, viewstate.Action(func() {
+			back := l.searchReturn
+			a.clearSearch()
+			a.clearSelection()
+			if back != nil {
+				back()
+			}
+		}))
 	})
 }
 
