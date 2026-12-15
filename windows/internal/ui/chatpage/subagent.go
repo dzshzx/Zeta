@@ -199,7 +199,7 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 			if len(s.Items) != 0 && s.Items[0].Kind == items.User && s.Items[0].Peer == "" && s.Items[0].Text == prompt {
 				prompt = ""
 			}
-			return head{prompt, s.Error, s.State, s.Failure, v.failed, s.Skipped, len(s.Items) == 0, v.promptOpen}
+			return head{prompt, s.Error, s.State, s.Failure, v.failed, s.Skipped, l.Empty(), v.promptOpen}
 		}), func(h head) {
 			if h.problem != "" {
 				textBlock(locales.TasksError(), h.problem, false, true)
@@ -238,7 +238,14 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 			}
 			return headerKey{p.crews.key, s.Rev, controls, model, p.agents.control.stopping}
 		}, func() { a.subagentHeader(p, v, current(), inRail, back) })
-		l.View().Style(style.Grow(1), style.MinHeight(0))
+		// 还没有记录时虚拟列表没有首行可承载指令，先让指令和等待状态共用一个滚动区。
+		ui.Show(l.Empty, func() {
+			widget.ScrollPage().Style(style.Padding(18, chatview.ContentInset, 24, chatview.ContentInset)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(chatview.ContentWidth), style.AlignSelf(style.Center)).Children(l.Header)
+			})
+		}, func() {
+			l.View().Style(style.Grow(1), style.MinHeight(0))
+		})
 		a.agentMessageField(p, v)
 	})
 }
@@ -376,19 +383,24 @@ func promptBlock(v *subagentView, prompt string) {
 		text := func() ui.Element {
 			return ui.Text(prompt).Style(style.FontSize(widget.SizeBodyXL), style.LineHeight(1.44), style.TextColor(k.Text))
 		}
-		switch {
-		case !long:
-			ui.Box().Selectable().Children(func() { text() })
-		case !v.promptOpen:
+		if long && !v.promptOpen {
 			text().Style(style.MaxLines(3), style.Ellipsis("…"))
-			widget.TextButton(locales.SubagentExpandPrompt()).Expanded(false).Style(style.AlignSelf(style.Start), style.Margin(4, 0, 0, -10)).OnClick(viewstate.Action(func() { v.promptOpen = true }))
-		default:
-			bubble.Style(style.PaddingRight(0))
-			widget.ScrollBody().Key("subagent/prompt").Style(style.MaxHeight(240)).Selectable().Children(func() {
-				text().Style(style.MarginRight(chatview.PromptBubbleInset))
+		} else {
+			v.list.SelectableContent(func() ui.Element {
+				return ui.Box().Selectable().Children(func() { text() })
 			})
-			widget.TextButton(locales.SubagentCollapse()).Expanded(true).Style(style.AlignSelf(style.Start), style.Margin(4, 0, 0, -10)).OnClick(viewstate.Action(func() { v.promptOpen = false }))
 		}
+		if !long {
+			return
+		}
+		label := locales.SubagentExpandPrompt()
+		if v.promptOpen {
+			label = locales.SubagentCollapse()
+		}
+		widget.TextButton(label).Expanded(v.promptOpen).KeepFocus().Style(style.AlignSelf(style.Start), style.Margin(4, 0, 0, -10)).OnClick(viewstate.Action(func() {
+			v.promptOpen = !v.promptOpen
+			v.list.ScrollToRow(0)
+		}))
 	})
 }
 

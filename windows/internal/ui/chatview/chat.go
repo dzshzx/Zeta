@@ -198,6 +198,12 @@ func New() *Chat {
 // Items 返回现在显示的条目。
 func (ch *Chat) Items() []items.Item { return ch.items }
 
+// Empty 跟踪列表自身是否为空。重新订阅时，首批消息到达前仍能显示本地已有的记录。
+func (ch *Chat) Empty() bool {
+	ch.revision.Get()
+	return len(ch.items) == 0
+}
+
 func (ch *Chat) wrapLines() bool {
 	if ch.WrapLines != nil {
 		return ch.WrapLines()

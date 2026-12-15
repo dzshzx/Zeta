@@ -5,10 +5,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// selectableContent 在拖选期间把长消息可见的那一段交给普通滚动容器。
+// SelectableContent 在拖选期间把长消息可见的那一段交给普通滚动容器。
 // mygo 的文字选区在视口边缘会继续滚动普通容器。虚拟列表另有行偏移，
 // 松开鼠标时将实际滚过的距离交还列表，用户可以从选区结束的位置继续阅读。
-func (ch *Chat) selectableContent(build func() ui.Element) {
+func (ch *Chat) SelectableContent(build func() ui.Element) {
 	type clip struct{ top, height, full float32 }
 	active := ui.NewSignal(clip{})
 	frame := ui.Column()

@@ -56,7 +56,7 @@ func (ch *Chat) peerMessage(it items.Item) {
 					widget.FoldChevron(expanded, 16)
 				}
 			})
-			ch.selectableContent(func() ui.Element {
+			ch.SelectableContent(func() ui.Element {
 				return ui.Box().Style(s.Width(s.Fill), s.Padding(0, 14, 10, 14)).Selectable().ContextMenu(func(m *ui.Menu) { widget.CopyItem(m, text) }).Children(func() {
 					body := ch.bubbleText(it).Style(s.FontSize(widget.SizeBodyL), s.LineHeight(1.44), s.TextColor(k.Text))
 					if long {
