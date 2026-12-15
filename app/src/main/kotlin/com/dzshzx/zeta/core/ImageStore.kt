@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core
 
 import androidx.collection.LruCache
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.dzshzx.zeta.core.hub.HubBridge
 import java.util.Base64
@@ -27,7 +26,7 @@ object ImageStore {
     private const val ORIGINAL_BUDGET = 32 * 1024 * 1024
 
     /** 同一来源只缓存一份位图。大图能用作缩略图，反过来须从原始字节重新解码。 */
-    private class Picture(decoded: Images.Decoded, val bytes: ByteArray, request: Int) {
+    internal class Picture(decoded: Images.Decoded, val bytes: ByteArray, request: Int) {
         val bitmap = decoded.bitmap.asImageBitmap()
         val size = decoded.bitmap.allocationByteCount + bytes.size
         private val cropPx = if (decoded.fullSize) 0 else request
@@ -56,6 +55,8 @@ object ImageStore {
         }
 
     private val failed = Collections.synchronizedSet(HashSet<CacheKey>())
+    // 解码失败只影响当前请求尺寸，不能挡住同一来源的其他尺寸。
+    private val failedDecodes = LruCache<CacheKey, Set<Int>>(128)
     private val json = Json { ignoreUnknownKeys = true }
 
     private val allowed = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
@@ -63,7 +64,9 @@ object ImageStore {
     fun isAllowed(ref: ImageRef): Boolean = allowed[ref.key] == true
 
     fun allow(ref: ImageRef) {
-        failed.remove(cacheKey(ref, ""))
+        val key = cacheKey(ref, "")
+        failed.remove(key)
+        failedDecodes.remove(key)
         allowed[ref.key] = true
     }
 
@@ -91,8 +94,8 @@ object ImageStore {
             is InlineImage -> CacheKey(ref.key, backend, convId, subagentId, conversationKey)
         }
 
-    internal fun cached(key: CacheKey, cropPx: Int = 0): ImageBitmap? =
-        cache.get(key)?.takeIf { it.fits(cropPx) }?.bitmap
+    internal fun cached(key: CacheKey, cropPx: Int = 0): Picture? =
+        cache.get(key)?.takeIf { it.fits(cropPx) }
 
     /** 取到过的这张图的原始字节；没取过、没取到或已被挤出缓存时为 null。 */
     internal fun original(key: CacheKey): ByteArray? = cache.get(key)?.bytes ?: originals.get(key)
@@ -115,13 +118,14 @@ object ImageStore {
         cache.evictAll()
         originals.evictAll()
         failed.clear()
+        failedDecodes.evictAll()
     }
 
     /**
      * 取一张图。取不到的记在 [failed] 里，之后不再重取。加载 [FileImage] 时传入 [convId] 与 [subagentId]，由中枢统一在文件缺失时回退到
      * ReadFrom 工具图。
      */
-    suspend fun load(
+    internal suspend fun load(
         bridge: HubBridge?,
         platform: PlatformCoordinator?,
         ref: ImageRef,
@@ -130,35 +134,38 @@ object ImageStore {
         subagentId: String = "",
         conversationKey: String = "",
         cropPx: Int = 0,
-    ): ImageBitmap? {
+    ): Picture? {
         val key = cacheKey(ref, backend, convId, subagentId, conversationKey)
         // 大小图并发时共享同一次取图。若先解出的是缩略图，只有需要更大尺寸的调用会再解码。
         while (true) {
             cached(key, cropPx)?.let {
                 return it
             }
-            if (key in failed) return null
+            if (key in failed || failedDecodes.get(key)?.contains(cropPx) == true) return null
             val job =
                 loading.computeIfAbsent(key) {
-                    Load(
-                        cropPx,
-                        scope.async(start = CoroutineStart.LAZY) {
-                            try {
-                                fetchAndKeep(key, ref, cropPx) {
-                                    fetchBytes(bridge, platform, ref, backend, convId, subagentId)
-                                }
-                            } finally {
-                                loading.remove(key)
-                            }
-                        },
-                    )
+                    newLoad(key, ref, cropPx) {
+                        fetchBytes(bridge, platform, ref, backend, convId, subagentId)
+                    }
                 }
             val picture = job.result.await()
             if (picture == null) {
                 if (job.cropPx == cropPx) return null
-            } else if (picture.fits(cropPx)) return picture.bitmap
+            } else if (picture.fits(cropPx)) return picture
         }
     }
+
+    private fun newLoad(key: CacheKey, ref: ImageRef, cropPx: Int, fetch: () -> ByteArray?): Load =
+        Load(
+            cropPx,
+            scope.async(start = CoroutineStart.LAZY) {
+                try {
+                    fetchAndKeep(key, ref, cropPx, fetch)
+                } finally {
+                    loading.remove(key)
+                }
+            },
+        )
 
     private inline fun fetchAndKeep(
         key: CacheKey,
@@ -176,6 +183,10 @@ object ImageStore {
         val loaded = runCatching {
             Picture(Images.decodeWithin(bytes, decodeMaxEdge(ref), cropPx), bytes, cropPx)
         }
+            .onFailure {
+                if (it is Exception)
+                    failedDecodes.put(key, failedDecodes.get(key).orEmpty() + cropPx)
+            }
             .getOrNull()
         // 大图解码失败不影响已有缩略图；超出预算的单张图不能把整批其他位图挤掉。
         if (loaded != null && loaded.size <= PICTURE_BUDGET) {

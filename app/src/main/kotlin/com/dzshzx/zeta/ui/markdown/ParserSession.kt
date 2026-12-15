@@ -51,17 +51,20 @@ class StreamingGfmParserSession {
         isComplete: Boolean,
         style: MarkdownInlineStyle,
     ): MarkdownDocument {
+        val canExtend = !isComplete && previousStyle == style && previousLinks.isEmpty()
+        // 上次原文没有补尾，新增的普通文字也不可能闭合公式或改变 Markdown 定界符。
+        if (canExtend && plainTail) {
+            extendTail(source, StreamingEnd(source.length, ""))?.let {
+                return it
+            }
+        }
         val normalized = TexMathDelimiters.normalize(source)
         val projection = if (isComplete) null else streamingEnd(normalized)
         val original = projection?.applyTo(source) ?: source
-        if (
-            projection != null &&
-                normalized === source &&
-                previousStyle == style &&
-                previousLinks.isEmpty()
-        ) {
+        if (canExtend && projection != null && normalized === source) {
             if (original == previousSource) return MarkdownDocument(previousBlocks)
             extendTail(original, projection)?.let {
+                if (original !== source) plainTail = false
                 return it
             }
         }

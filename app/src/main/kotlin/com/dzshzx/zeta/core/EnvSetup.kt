@@ -575,6 +575,14 @@ data class AccountStatus(
     val relayUrl: String? = null,
 ) {
     companion object {
+        fun fromAccounts(state: AccountsState): AccountStatus =
+            state.relay?.let { relay(it.name, it.baseUrl) }
+                ?: AccountStatus(
+                    loggedIn = state.loggedIn,
+                    email = state.current?.email?.ifBlank { null },
+                    plan = state.current?.plan?.ifBlank { null },
+                )
+
         fun relay(name: String, baseUrl: String) =
             AccountStatus(
                 loggedIn = true,

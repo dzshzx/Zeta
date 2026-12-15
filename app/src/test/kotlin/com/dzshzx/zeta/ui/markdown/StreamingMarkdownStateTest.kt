@@ -107,6 +107,29 @@ class StreamingMarkdownStateTest {
     }
 
     @Test
+    fun overlappingConsumersOnlyParseTheSameSubmissionOnce() = runBlocking {
+        val state = StreamingMarkdownState()
+        val lock = sessionLock(state)
+        lock.lock()
+        state.submit("两处同时显示同一段", true, TestInlineStyle)
+        val first = launch(start = CoroutineStart.UNDISPATCHED) { state.runParser() }
+        val stepped = SteppedDispatcher()
+        val second = launch(stepped, start = CoroutineStart.UNDISPATCHED) { state.runParser() }
+        lock.unlock()
+        try {
+            until("首个消费者发布正文") { state.snapshot != null }
+            val published = state.snapshot
+            stepped.runNext("第二个消费者拿到锁")
+            while (lock.isLocked) stepped.runNext("等待第二个消费者释放锁")
+            assertSame(published, state.snapshot)
+        } finally {
+            first.cancel()
+            second.cancel()
+            stepped.runNext("结束第二个消费者")
+        }
+    }
+
+    @Test
     fun unusedStatesAreDiscardedIntoTheStaticCache() = runBlocking {
         val cache = StreamingMarkdownStateCache()
         val text = "写完的回答 ${System.nanoTime()}"

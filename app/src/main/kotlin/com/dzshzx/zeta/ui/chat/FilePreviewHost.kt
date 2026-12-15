@@ -103,11 +103,7 @@ internal class FilePreviewHostState(
                             context.showToast(Strings.filePreviewDirCantPreview())
                         }
                         FileOpenAction.Image -> {
-                            viewingImage =
-                                FileImage(
-                                    path = stat.path,
-                                    version = "${stat.mtime}:${stat.size}",
-                                )
+                            viewingImage = FileImage(stat.path, stat.mtime, stat.size)
                         }
                         FileOpenAction.Document -> {
                             openDocument =

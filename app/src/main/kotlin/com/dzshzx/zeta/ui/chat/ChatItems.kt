@@ -490,8 +490,6 @@ private fun StreamingAnswerContent(
         streamingState.attachContent()
         onDispose { streamingState.detachContent() }
     }
-    val latestDisplayText = rememberUpdatedState(displayText)
-    val contentProvider = remember(latestDisplayText) { { latestDisplayText.value } }
     val latestRevealCompleteChange by rememberUpdatedState(onRevealCompleteChange)
     val onRevealComplete =
         remember(streamingState) {
@@ -504,7 +502,7 @@ private fun StreamingAnswerContent(
         }
     StreamingMarkdown(
         state = streamingState,
-        contentProvider = liveText ?: contentProvider,
+        contentProvider = liveText ?: { displayText },
         isStreaming = isStreaming,
         tone = MarkdownTone.Answer,
         modifier = Modifier.fillMaxWidth(),
