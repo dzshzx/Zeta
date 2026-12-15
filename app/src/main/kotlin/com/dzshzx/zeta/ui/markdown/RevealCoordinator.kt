@@ -20,9 +20,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-private const val MIN_UNITS_PER_SECOND = 36f
+private const val MIN_UNITS_PER_SECOND = 72f
 
-private const val CATCH_UP_SECONDS = 0.2f
+private const val CATCH_UP_SECONDS = 0.1f
 
 private const val MAX_FRAME_SECONDS = 0.1f
 
@@ -81,7 +81,10 @@ class RevealCoordinator internal constructor() {
         if (started[key] != true) started[key] = true
     }
 
-    internal fun retain(keys: Set<Int>) {
+    internal fun retain(document: MarkdownDocument) {
+        // 持续给同一段追加时没有任何节点离开，避免每个分片都遍历文档并构造键集合。
+        if (ordered.none { !it.attached }) return
+        val keys = leafKeys(document)
         val iterator = trackers.entries.iterator()
         var removed = false
         while (iterator.hasNext()) {
@@ -314,26 +317,27 @@ private val graphemeBreakIterator = ThreadLocal.withInitial {
  */
 internal fun graphemeEnds(old: String, oldEnds: IntArray, new: String): IntArray {
     val prefix = commonPrefixLength(old, new)
-    var keep = 0
-    while (keep < oldEnds.size && oldEnds[keep] < prefix) keep++
+    val position = oldEnds.binarySearch(prefix)
+    val keep = if (position >= 0) position else position.inv()
     val from = if (keep == 0) 0 else oldEnds[keep - 1]
-    val out = IntArrayBuilder(keep + (new.length - from) + 1)
-    for (i in 0 until keep) out.add(oldEnds[i])
+    // 每个新增 UTF-16 单元至多产生一个边界。常见的中英文追加只分配一次，旧边界整段拷入。
+    val out = IntArray(keep + (new.length - from))
+    oldEnds.copyInto(out, endIndex = keep)
+    var size = keep
     if (from < new.length) {
         val iterator = graphemeBreakIterator.get()!!
         iterator.setText(new)
-        var boundary = from
-        while (boundary < new.length) {
-            val next = iterator.following(boundary)
-            if (next == BreakIterator.DONE || next <= boundary) break
-            out.add(next)
-            boundary = next
+        var boundary = iterator.following(from)
+        while (boundary != BreakIterator.DONE) {
+            out[size++] = boundary
+            boundary = iterator.next()
         }
     }
-    return out.toArray()
+    return if (size == out.size) out else out.copyOf(size)
 }
 
 private fun commonPrefixLength(a: String, b: String): Int {
+    if (b.startsWith(a)) return a.length
     val limit = min(a.length, b.length)
     var i = 0
     while (i < limit && a[i] == b[i]) i++

@@ -27,7 +27,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -218,7 +217,6 @@ class ChatBlurFreezeTest {
 
     @Test
     fun indicatorInGlassBandDetectsTopAndBottomOverlap() {
-        val keys = setOf<Any>(CHAT_WAITING_ITEM_KEY)
         val baseLayout =
             ChatLayoutSnapshot(
                 totalItemsCount = 2,
@@ -240,7 +238,8 @@ class ChatBlurFreezeTest {
                             VisibleItemGeometry(CHAT_WAITING_ITEM_KEY, 1, offset = 120, size = 80),
                         ),
                 ),
-                keys,
+                emptyList(),
+                busy = true,
             ),
         )
         assertFalse(
@@ -251,7 +250,8 @@ class ChatBlurFreezeTest {
                             VisibleItemGeometry(CHAT_WAITING_ITEM_KEY, 1, offset = 1820, size = 80),
                         ),
                 ),
-                keys,
+                emptyList(),
+                busy = true,
             ),
         )
 
@@ -263,7 +263,8 @@ class ChatBlurFreezeTest {
                             VisibleItemGeometry(CHAT_WAITING_ITEM_KEY, 1, offset = -12, size = 80),
                         ),
                 ),
-                keys,
+                emptyList(),
+                busy = true,
             ),
         )
 
@@ -275,49 +276,51 @@ class ChatBlurFreezeTest {
                             VisibleItemGeometry(CHAT_WAITING_ITEM_KEY, 1, offset = 1850, size = 80),
                         ),
                 ),
-                keys,
+                emptyList(),
+                busy = true,
             ),
         )
     }
 
     @Test
-    fun activeIndicatorKeysIncludesBlankStreamingTailItem() {
+    fun glassChecksOnlyTheVisibleRowsAndAccountsForEarlierHistory() {
         val user = UserItem("u1", "你好")
-        assertEquals(emptySet<Any>(), activeIndicatorKeys(listOf(user), busy = false))
-        assertEquals(
-            setOf<Any>(CHAT_WAITING_ITEM_KEY),
-            activeIndicatorKeys(listOf(user), busy = true),
-        )
-        assertEquals(
-            setOf<Any>(CHAT_WAITING_ITEM_KEY, "a1"),
-            activeIndicatorKeys(listOf(user, AnswerItem("a1", "", streaming = true)), busy = true),
-        )
-        assertEquals(
-            setOf<Any>(CHAT_WAITING_ITEM_KEY, "t1"),
-            activeIndicatorKeys(
-                listOf(user, ThoughtItem("t1", "   ", streaming = true)),
-                busy = true,
-            ),
-        )
-        assertEquals(
-            setOf<Any>(CHAT_WAITING_ITEM_KEY),
-            activeIndicatorKeys(
-                listOf(user, AnswerItem("a1", "已有内容", streaming = true)),
-                busy = true,
-            ),
-        )
-        val runningWork =
-            WorkItem("w1", listOf(ThinkingStep("s1", "思考中", running = true, seconds = 3)))
-        val doneWork =
-            WorkItem("w2", listOf(ThinkingStep("s2", "已完成", running = false, seconds = 2)))
-        assertEquals(
-            setOf<Any>(EarlierRowKey, "w1", CHAT_WAITING_ITEM_KEY),
-            activeIndicatorKeys(
-                listOf(user, doneWork, runningWork),
-                busy = true,
+        val running = WorkItem("w1", listOf(ThinkingStep("s1", "思考中", running = true, seconds = 3)))
+        val done = WorkItem("w2", listOf(ThinkingStep("s2", "已完成", running = false, seconds = 2)))
+        fun visible(
+            tail: ChatItem,
+            key: Any = tail.id,
+            index: Int = 2,
+            busy: Boolean = true,
+            waiting: Boolean = busy,
+        ): Boolean {
+            val layout =
+                baseSignal()
+                    .layout
+                    .copy(
+                        visibleItems =
+                            listOf(VisibleItemGeometry(key, index, offset = -12, size = 80)),
+                    )
+            return isIndicatorItemInGlassBand(
+                layout,
+                listOf(user, tail),
+                busy,
+                hasEarlier = true,
                 earlierState = EarlierState.Loading,
-            ),
-        )
+                includeWaitingRow = waiting,
+            )
+        }
+        assertTrue(visible(running, busy = false))
+        assertFalse(visible(done))
+        assertFalse(visible(running, user.id, 1))
+        assertTrue(visible(done, EarlierRowKey, 0))
+        assertTrue(visible(done, CHAT_WAITING_ITEM_KEY, 3))
+        assertFalse(visible(done, CHAT_WAITING_ITEM_KEY, 3, waiting = false))
+        assertTrue(visible(AnswerItem("a", "", streaming = true)))
+        assertFalse(visible(AnswerItem("a", "", streaming = true), busy = false))
+        assertTrue(visible(ThoughtItem("t", "   ", streaming = true)))
+        assertFalse(visible(AnswerItem("a", "已有内容", streaming = true)))
+        assertTrue(visible(done, "stale", 2))
     }
 
     private fun baseSignal(

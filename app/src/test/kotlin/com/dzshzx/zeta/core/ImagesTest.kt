@@ -32,6 +32,14 @@ class ImagesTest {
     }
 
     @Test
+    fun squareCropKeepsTheShortEdgeWithoutUpscalingOrExceedingTheLimit() {
+        assertEquals(320 to 240, Images.fitWithin(1600, 1200, 2048, cropPx = 240))
+        assertEquals(240 to 320, Images.fitWithin(1200, 1600, 2048, cropPx = 240))
+        assertEquals(64 to 48, Images.fitWithin(64, 48, 2048, cropPx = 240))
+        assertEquals(2048 to 128, Images.fitWithin(4096, 256, 2048, cropPx = 240))
+    }
+
+    @Test
     fun decodesStraightToTheTargetSize() {
         val decoded =
             Images.decodeWithin(
@@ -122,6 +130,10 @@ class ImagesTest {
         assertFalse(Images.isSvg(byteArrayOf('<'.code.toByte(), 's'.code.toByte(), 0)))
 
         val decoded = Images.decodeWithin(svg, 200)
+        val thumb = Images.decodeWithin(svg, 200, cropPx = 10)
+        assertEquals(20 to 10, thumb.bitmap.width to thumb.bitmap.height)
+        assertFalse(thumb.fullSize)
+        assertTrue(decoded.fullSize)
         assertEquals(20, decoded.sourceWidth)
         assertEquals(10, decoded.sourceHeight)
         assertEquals(200, decoded.bitmap.width)

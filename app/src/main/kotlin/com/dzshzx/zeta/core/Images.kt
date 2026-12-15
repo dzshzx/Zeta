@@ -14,19 +14,28 @@ import kotlin.math.roundToInt
  */
 object Images {
     /** 解出来的位图（软件位图，能直接压缩），[sourceWidth]×[sourceHeight] 是原图的大小。 */
-    class Decoded(val bitmap: Bitmap, val sourceWidth: Int, val sourceHeight: Int)
+    class Decoded(
+        val bitmap: Bitmap,
+        val sourceWidth: Int,
+        val sourceHeight: Int,
+        /** 这张位图是否也达到了不裁切时的解码尺寸。矢量图的原始宽高不限制放大。 */
+        val fullSize: Boolean = true,
+    )
 
-    /** 把 [width]×[height] 等比缩到最长边不超过 [edge]，不放大；四舍五入，至少 1。 */
-    fun fitWithin(width: Int, height: Int, edge: Int): Pair<Int, Int> {
+    /** 等比缩小。方形缩略图按短边 [cropPx] 取样，裁切时仍能填满；最长边始终不超过 [edge]。 */
+    fun fitWithin(width: Int, height: Int, edge: Int, cropPx: Int = 0): Pair<Int, Int> {
         val longest = maxOf(width, height)
-        if (longest <= edge || longest <= 0) return width to height
-        val scale = edge.toDouble() / longest
+        val shortest = minOf(width, height)
+        if (shortest <= 0) return width to height
+        val scale =
+            minOf(edge.toDouble() / longest, if (cropPx > 0) cropPx.toDouble() / shortest else 1.0)
+        if (scale >= 1.0) return width to height
         return (width * scale).roundToInt().coerceAtLeast(1) to
             (height * scale).roundToInt().coerceAtLeast(1)
     }
 
     /** 解码并缩到最长边不超过 [edge]：解码时就按目标大小解，不先解出整张原图。动图取第一帧。解不开抛出异常。 */
-    fun decodeWithin(source: ImageDecoder.Source, edge: Int): Decoded {
+    fun decodeWithin(source: ImageDecoder.Source, edge: Int, cropPx: Int = 0): Decoded {
         var width = 0
         var height = 0
         val bitmap =
@@ -34,17 +43,21 @@ object Images {
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 width = info.size.width
                 height = info.size.height
-                val (w, h) = fitWithin(width, height, edge)
+                val (w, h) = fitWithin(width, height, edge, cropPx)
                 if (w != width || h != height) decoder.setTargetSize(w, h)
             }
-        return Decoded(bitmap, width, height)
+        val full =
+            cropPx == 0 ||
+                maxOf(bitmap.width, bitmap.height) >= edge ||
+                (bitmap.width == width && bitmap.height == height)
+        return Decoded(bitmap, width, height, full)
     }
 
     fun isSvg(bytes: ByteArray): Boolean = SvgDecoder.isSvg(bytes)
 
-    fun decodeWithin(bytes: ByteArray, edge: Int): Decoded =
-        if (SvgDecoder.isSvg(bytes)) SvgDecoder.decodeWithin(bytes, edge)
-        else decodeWithin(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), edge)
+    fun decodeWithin(bytes: ByteArray, edge: Int, cropPx: Int = 0): Decoded =
+        if (SvgDecoder.isSvg(bytes)) SvgDecoder.decodeWithin(bytes, edge, cropPx)
+        else decodeWithin(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), edge, cropPx)
 
     /** 已经在内存里的位图等比缩到最长边不超过 [edge]；本来就不大的原样返回。 */
     fun scaleWithin(bitmap: Bitmap, edge: Int): Bitmap {

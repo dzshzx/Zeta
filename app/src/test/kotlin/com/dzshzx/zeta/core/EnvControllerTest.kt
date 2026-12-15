@@ -10,6 +10,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.Fixtures
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.Json
@@ -62,6 +63,35 @@ class EnvControllerTest {
         assertEquals(SetupState.Checking, environment.setup)
         awaitMain { environment.setup != SetupState.Checking }
         assertEquals(SetupState.NoRoot, environment.setup)
+    }
+
+    @Test
+    fun concurrentStartupRequestsShareTheEnvironmentCheck() {
+        val platform = newRuntime().platform
+        val environment = platform.environment
+        val calls = AtomicInteger()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        environment.setup = SetupState.Checking
+        environment.detect = {
+            calls.incrementAndGet()
+            started.countDown()
+            release.await(10, TimeUnit.SECONDS)
+            SetupState.NoEnvironment to EnvStatus(base = true)
+        }
+        var checked = false
+        environment.whenChecked { checked = true }
+        try {
+            assertTrue(started.await(10, TimeUnit.SECONDS))
+            platform.ensureEnvironmentChecked()
+            platform.ensureEnvironmentChecked()
+        } finally {
+            release.countDown()
+        }
+        awaitMain { checked }
+        assertEquals(1, calls.get())
+        assertEquals(SetupState.NoEnvironment, environment.setup)
+        assertEquals(true, environment.ownStatus?.base)
     }
 
     @Test

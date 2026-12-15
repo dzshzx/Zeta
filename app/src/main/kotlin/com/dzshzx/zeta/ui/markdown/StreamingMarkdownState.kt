@@ -8,7 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -43,47 +44,34 @@ class StreamingMarkdownState {
 
     private class Submission(val target: Target, val seq: Long)
 
-    private val targets = Channel<Submission>(Channel.CONFLATED)
+    // 滚出屏幕时解析可能刚取走一项就被取消。保留最新目标，重新挂载时只补尚未发布的那一项。
+    private val targets = MutableStateFlow<Submission?>(null)
     private val session = StreamingGfmParserSession()
     private val sessionLock = Mutex()
     private var nextSeq = 0L
 
-    private var lastTarget: Target? = null
-    private var publishedTarget: Target? = null
     private var publishedSeq = -1L
 
     internal fun submit(content: String, isStreaming: Boolean, style: MarkdownInlineStyle) {
         val target = Target(content, isStreaming, style)
-        if (target == lastTarget) return
-        lastTarget = target
-        targets.trySend(Submission(target, nextSeq++))
+        // 解析忙时 StateFlow 只保留最新目标。解析完成后直接追到最新正文，不依赖显现动画的下一帧。
+        if (target != targets.value?.target) targets.value = Submission(target, nextSeq++)
     }
 
     internal suspend fun runParser() {
-        try {
-            var next: Submission? = null
-            while (true) {
-                val submission = next ?: targets.receive()
-                val target = submission.target
-                val result = sessionLock.withLock {
-                    withContext(Dispatchers.Default) {
-                        session.parse(target.content, !target.streaming, target.style)
-                    }
+        targets.filterNotNull().collect { submission ->
+            if (submission.seq <= publishedSeq) return@collect
+            val target = submission.target
+            val result = sessionLock.withLock {
+                withContext(Dispatchers.Default) {
+                    session.parse(target.content, !target.streaming, target.style)
                 }
-                val newer = targets.tryReceive().getOrNull()
-                if (shouldPublish(target, newer?.target)) publish(submission.seq, target, result)
-                next = newer
             }
-        } finally {
-            lastTarget = publishedTarget
+            if (submission.seq > publishedSeq && shouldPublish(target, targets.value?.target)) {
+                snapshot = result
+                publishedSeq = submission.seq
+            }
         }
-    }
-
-    private fun publish(seq: Long, target: Target, result: StreamingGfmSnapshot) {
-        if (seq <= publishedSeq) return
-        snapshot = result
-        publishedTarget = target
-        publishedSeq = seq
     }
 
     private fun shouldPublish(target: Target, newer: Target?): Boolean =

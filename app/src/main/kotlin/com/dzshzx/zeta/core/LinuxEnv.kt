@@ -116,17 +116,6 @@ object LinuxEnv {
         timeoutMs: Long = 30_000,
     ): CommandResult = EnvShell(config).run(command, stdin, timeoutMs)
 
-    internal fun existsScript(rootfs: String): String =
-        FIND_BUSYBOX_MOUNTED +
-            "exec \"\$BB\" nsenter -t 1 -m -- \"\$BB\" test -x " +
-            RootExec.quote("$rootfs/bin/bash")
-
-    /** [rootfs] 那里是不是真有一个系统。 */
-    fun exists(rootfs: String): Boolean = runCatching {
-        RootExec.run(existsScript(rootfs)).exitCode == 0
-    }
-        .getOrDefault(false)
-
     internal fun detectScript(rootfs: String): String =
         FIND_BUSYBOX_MOUNTED +
             "exec \"\$BB\" nsenter -t 1 -m -- \"\$BB\" sh -c " +

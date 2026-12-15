@@ -422,6 +422,7 @@ fun AnswerBlock(
     actions: (@Composable () -> Unit)? = null,
     inset: Dp = LocalChatItemInsets.current.text,
     copyable: Boolean = true,
+    liveText: (() -> String)? = null,
 ) {
     val displayText = item.displayText
     val imageGroups = item.answerImages?.groups.orEmpty()
@@ -450,6 +451,7 @@ fun AnswerBlock(
                     StreamingAnswerContent(
                         streamingState = streamingState,
                         displayText = displayText,
+                        liveText = liveText,
                         isStreaming = item.streaming,
                         onRevealCompleteChange = { revealComplete = it },
                     )
@@ -484,6 +486,7 @@ fun AnswerBlock(
 private fun StreamingAnswerContent(
     streamingState: StreamingMarkdownState,
     displayText: String,
+    liveText: (() -> String)?,
     isStreaming: Boolean,
     onRevealCompleteChange: (Boolean) -> Unit,
 ) {
@@ -505,7 +508,7 @@ private fun StreamingAnswerContent(
         }
     StreamingMarkdown(
         state = streamingState,
-        contentProvider = contentProvider,
+        contentProvider = liveText ?: contentProvider,
         isStreaming = isStreaming,
         tone = MarkdownTone.Answer,
         modifier = Modifier.fillMaxWidth(),
@@ -519,6 +522,7 @@ fun ThoughtBlock(
     cache: StreamingMarkdownStateCache,
     modifier: Modifier = Modifier,
     inset: Dp = LocalChatItemInsets.current.text,
+    liveText: (() -> String)? = null,
 ) {
     AnswerBlock(
         AnswerItem(
@@ -532,6 +536,7 @@ fun ThoughtBlock(
         modifier,
         inset = inset,
         copyable = false,
+        liveText = liveText,
     )
 }
 
@@ -713,7 +718,6 @@ private val ThinkingLinkRegex = Regex("""\[([^\]\n]*)]\([^)\n]*\)""")
 private val ThinkingQuotePrefixRegex = Regex("""^(?:>\s*)+""")
 private val ThinkingHeadingPrefixRegex = Regex("""^#{1,6}(?:\s+|$)""")
 private val ThinkingListPrefixRegex = Regex("""^(?:[-*+]|\d+[.)])(?:\s+|$)""")
-private val ThinkingSentenceSplitRegex = Regex("""(?<=[。！？])\s*|(?<=[.!?])\s+""")
 
 private const val THINKING_MIN_LAST_LINE_CODE_POINTS = 12
 private const val THINKING_MIN_LAST_SENTENCE_CODE_POINTS = 16
@@ -742,26 +746,28 @@ private fun latestThinkingLine(text: String): String? {
 }
 
 private fun latestThinkingSentence(line: String): String {
-    var prev: String? = null
-    var last: String? = null
-    fun push(seg: String) {
-        val trimmed = seg.trim()
-        if (trimmed.isEmpty()) return
-        prev = last
-        last = trimmed
+    // 只显示末句或倒数第二句。行内空白已压成一个空格，英文标点后有空格才断句。
+    var end = line.length
+    for (i in line.lastIndex - 1 downTo 0) {
+        when (line[i]) {
+            '。',
+            '！',
+            '？' -> Unit
+            '.',
+            '!',
+            '?' -> if (line[i + 1] != ' ') continue
+            else -> continue
+        }
+        val sentence = line.substring(i + 1, end).trim()
+        if (sentence.isEmpty()) continue
+        if (
+            end < line.length || sentence.codePointCount() >= THINKING_MIN_LAST_SENTENCE_CODE_POINTS
+        ) {
+            return sentence
+        }
+        end = i + 1
     }
-    var start = 0
-    for (m in ThinkingSentenceSplitRegex.findAll(line)) {
-        push(line.substring(start, m.range.first))
-        start = m.range.last + 1
-    }
-    if (start <= line.length) push(line.substring(start))
-    val current = last ?: return line
-    return if (prev != null && current.codePointCount() < THINKING_MIN_LAST_SENTENCE_CODE_POINTS) {
-        prev!!
-    } else {
-        current
-    }
+    return line.substring(0, end)
 }
 
 private fun String.codePointCount(): Int = codePointCount(0, length)
@@ -769,17 +775,16 @@ private fun String.codePointCount(): Int = codePointCount(0, length)
 private fun cleanThinkingPreviewLine(rawLine: String): String? {
     var s = rawLine.trim()
     if (s.isEmpty() || isThinkingFenceOrDivider(s)) return null
-    s = stripThinkingBlockPrefixes(s)
-    if (s.isEmpty() || isThinkingFenceOrDivider(s)) return null
-    s =
-        s.replace(ThinkingImageRegex, "$1")
-            .replace(ThinkingLinkRegex, "$1")
-            .replace("**", "")
-            .replace("__", "")
-            .replace("`", "")
-            .replace(ThinkingWhitespaceRegex, " ")
-            .trim()
-    return s.ifEmpty { null }
+    if (s.first() in ">#-*+" || s.first().isDigit()) {
+        s = stripThinkingBlockPrefixes(s)
+        if (s.isEmpty() || isThinkingFenceOrDivider(s)) return null
+    }
+    if ('[' in s) s = s.replace(ThinkingImageRegex, "$1").replace(ThinkingLinkRegex, "$1")
+    s = s.replace("**", "").replace("__", "").replace("`", "")
+    if ("  " in s || s.any { it != ' ' && (it.isWhitespace() || it == '\u0085') }) {
+        s = s.replace(ThinkingWhitespaceRegex, " ")
+    }
+    return s.trim().ifEmpty { null }
 }
 
 private fun isThinkingFenceOrDivider(trimmed: String): Boolean =

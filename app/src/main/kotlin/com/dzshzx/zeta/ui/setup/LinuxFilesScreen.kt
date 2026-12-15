@@ -489,7 +489,10 @@ private fun LazyListScope.previewItems(
             if (shown.entry.size > LinuxFiles.MAX_PREVIEW_IMAGE) {
                 FooterHint(Strings.setupLinuxFilesImageTooLarge())
             } else {
-                ChatImage(FileImage(shown.path), modifier = Modifier.padding(horizontal = 16.dp))
+                ChatImage(
+                    FileImage(shown.path, version = "${shown.entry.mtime}:${shown.entry.size}"),
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
         }
         return

@@ -4,8 +4,9 @@ package com.dzshzx.zeta.ui.markdown
  * 流式中途的「虚拟结尾」：文本末尾常停在半截语法上，解析前先把末尾补齐或藏起，免得半截语法先按原文闪一下、闭合后再变样子。 结果是保留前 [keep] 个字符、再接上
  * [append]；改动只在末尾，前面的偏移不变，所以同样的处理可以原样作用在调用方的原文上。
  */
-internal class StreamingEnd(val keep: Int, val append: String) {
-    fun applyTo(text: String): String = text.substring(0, keep) + append
+internal class StreamingEnd(val keep: Int, val append: String, val openFence: Int = -1) {
+    fun applyTo(text: String): String =
+        if (append.isEmpty()) text.substring(0, keep) else text.substring(0, keep) + append
 }
 
 /**
@@ -15,10 +16,14 @@ internal class StreamingEnd(val keep: Int, val append: String) {
  * 取的是全长，直接返回原串，不拷贝。
  */
 internal fun streamingEnd(text: String): StreamingEnd {
+    // 只有表格、围栏、链接、行内代码或强调可能改变结尾。
+    if (text.none { it == '|' || it == '`' || it == '~' || it == '[' || it == '*' || it == '_' }) {
+        return StreamingEnd(text.length, "")
+    }
     val lines = TailLines(text)
     if (lines.fence.isOpen) {
         val newline = if (text.isEmpty() || text.endsWith('\n')) "" else "\n"
-        return StreamingEnd(text.length, newline + lines.fence.marker())
+        return StreamingEnd(text.length, newline + lines.fence.marker(), lines.openFence)
     }
     val cut = lines.tableCut()
     val kept = text.substring(0, cut)
@@ -148,6 +153,9 @@ private class TailLines(private val text: String) {
     var fence = Fence.NONE
         private set
 
+    var openFence = -1
+        private set
+
     private var openMath = false
     private var mathPending = false
     private var bracketWhilePending = false
@@ -173,6 +181,7 @@ private class TailLines(private val text: String) {
         val content = contentStart(text, start, end)
         val before = fence
         fence = fenceAfter(before, text, start, end)
+        if (!before.isOpen && fence.isOpen) openFence = start
         if (!openMath) math(start, end, content, inFence = before.isOpen || fence.isOpen)
         if (previousHasPipe && isCompleteDelimiterRow(text, content, end)) confirmedTable = true
         if (isLast) {

@@ -111,30 +111,34 @@ internal fun LazyListLayoutInfo.toChatLayoutSnapshot(): ChatLayoutSnapshot =
             },
     )
 
+/** 只有伸入顶栏或底栏下方的可见行会影响玻璃取样。行号要扣掉可选的历史加载行。 */
 internal fun isIndicatorItemInGlassBand(
     layout: ChatLayoutSnapshot,
-    indicatorKeys: Set<Any>,
-): Boolean {
-    if (indicatorKeys.isEmpty() || layout.visibleItems.isEmpty()) return false
-    val safeBottom = layout.viewportEndOffset - layout.afterContentPadding
-    return layout.visibleItems.any { item ->
-        item.key in indicatorKeys && (item.offset < 0 || item.offset + item.size > safeBottom)
-    }
-}
-
-internal fun activeIndicatorKeys(
     shown: List<ChatItem>,
     busy: Boolean,
+    hasEarlier: Boolean = false,
     earlierState: EarlierState = EarlierState.Idle,
     includeWaitingRow: Boolean = busy,
-): Set<Any> = buildSet {
-    if (earlierState == EarlierState.Loading) add(EarlierRowKey)
-    shown.filterIsInstance<WorkItem>().forEach { item ->
-        if (item.steps.any { it.running }) add(item.id)
+): Boolean {
+    val safeBottom = layout.viewportEndOffset - layout.afterContentPadding
+    val leading = if (hasEarlier) 1 else 0
+    return layout.visibleItems.any { row ->
+        if (row.offset >= 0 && row.offset + row.size <= safeBottom) return@any false
+        when (row.key) {
+            EarlierRowKey -> earlierState == EarlierState.Loading
+            CHAT_WAITING_ITEM_KEY -> busy && includeWaitingRow
+            else -> {
+                val index = row.index - leading
+                val item = shown.getOrNull(index)
+                when {
+                    // 数据刚换过、布局还没追上时先别冻结。
+                    item == null || item.id != row.key -> true
+                    item is WorkItem -> item.running
+                    else -> busy && index == shown.lastIndex && blankStreamingKey(item) != null
+                }
+            }
+        }
     }
-    if (!busy) return@buildSet
-    if (includeWaitingRow) add(CHAT_WAITING_ITEM_KEY)
-    blankStreamingKey(shown.lastOrNull())?.let(::add)
 }
 
 private fun blankStreamingKey(last: ChatItem?): String? =
@@ -264,19 +268,20 @@ internal fun rememberChatBlurFrozen(
                 conversation.busy &&
                     conversation.pending?.asyncQuestion != false &&
                     !activityProminent
-            val indicatorKeys =
-                activeIndicatorKeys(
-                    shown = shown,
-                    busy = conversation.busy,
-                    earlierState = conversation.earlierState,
-                    includeWaitingRow = waitingRowShown,
-                )
             ChatBlurFreezeSignal(
                 isScrolling = false,
                 overlayOpen = false,
                 loadingHistory = false,
                 revealingMarkdown = false,
-                indicatorInGlassBand = isIndicatorItemInGlassBand(layout, indicatorKeys),
+                indicatorInGlassBand =
+                    isIndicatorItemInGlassBand(
+                        layout = layout,
+                        shown = shown,
+                        busy = conversation.busy,
+                        hasEarlier = conversation.earlier != null,
+                        earlierState = conversation.earlierState,
+                        includeWaitingRow = waitingRowShown,
+                    ),
                 layout = layout,
                 items = items,
                 shown = shown,

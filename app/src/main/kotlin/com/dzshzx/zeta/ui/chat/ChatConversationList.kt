@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -45,6 +45,7 @@ import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
 
 private const val IdleHintSeconds = 15
 
@@ -166,8 +167,12 @@ private fun ConversationList(
                     )
                 }
             }
-            items(shown, key = { it.id }, contentType = { it::class }) { item ->
-                ChatRow(item, rows)
+            itemsIndexed(
+                shown,
+                key = { _, item -> item.id },
+                contentType = { _, item -> item::class },
+            ) { index, item ->
+                ChatRow(index, item, rows)
             }
             if (waiting) {
                 item(key = CHAT_WAITING_ITEM_KEY) {
@@ -193,24 +198,32 @@ private fun rememberIdleReached(conversation: Conversation): Boolean {
             return@LaunchedEffect
         }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            snapshotFlow { conversation.busy to conversation.lastActivityAt }
-                .collectLatest { (busy, lastAt) ->
-                    idleReached = false
-                    if (!busy || lastAt == null) return@collectLatest
-                    awaitIdleThreshold(lastAt)
-                    idleReached = true
-                }
+            var previous: Long? = null
+            try {
+                snapshotFlow { if (conversation.busy) conversation.lastActivityAt else null }
+                    .filter { next ->
+                        val old = previous
+                        previous = next
+                        // 连续出字只会延后提示，醒来再核对。校时导致时间戳倒退时立即重算。
+                        next == null || old == null || next < old || idleReached
+                    }
+                    .collectLatest { last ->
+                        idleReached = false
+                        if (last == null) return@collectLatest
+                        while (true) {
+                            val at = conversation.lastActivityAt ?: return@collectLatest
+                            val remaining = IdleHintSeconds * 1_000L - (WallClock.millis() - at)
+                            if (remaining <= 0L) break
+                            delay(remaining)
+                        }
+                        idleReached = true
+                    }
+            } finally {
+                idleReached = false
+            }
         }
     }
     return idleReached
-}
-
-private suspend fun awaitIdleThreshold(lastAt: Long) {
-    while (true) {
-        val remaining = IdleHintSeconds * 1_000L - (WallClock.millis() - lastAt)
-        if (remaining <= 0L) return
-        delay(remaining)
-    }
 }
 
 @Composable
@@ -256,8 +269,12 @@ private fun showsWaiting(
     return !producing
 }
 
+// 编辑时只截去末尾，行号不变。翻页或重排时旧组合不能读到占据同一下标的别条消息。
+private inline fun <reified T : ChatItem> Conversation.liveRow(index: Int, item: T): T =
+    (liveMessageAt(index) as? T)?.takeIf { it.id == item.id } ?: item
+
 @Composable
-private fun ChatRow(item: ChatItem, rows: ChatRows) {
+private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
     val conversation = rows.conversation
     val turns = rows.turns
     val actions = rows.actions
@@ -285,6 +302,10 @@ private fun ChatRow(item: ChatItem, rows: ChatRows) {
             AnswerBlock(
                 item,
                 rows.markdownCache,
+                liveText =
+                    if (item.streaming) {
+                        { conversation.liveRow(index, item).displayText }
+                    } else null,
                 actions = {
                     ReadAloudButton(item)
                     TurnActionButtons(item.id, turns, conversation, actions)
@@ -292,7 +313,14 @@ private fun ChatRow(item: ChatItem, rows: ChatRows) {
             )
         is ThoughtItem ->
             Column {
-                ThoughtBlock(item, rows.markdownCache)
+                ThoughtBlock(
+                    item,
+                    rows.markdownCache,
+                    liveText =
+                        if (item.streaming) {
+                            { conversation.liveRow(index, item).displayText }
+                        } else null,
+                )
                 TurnActionRow(item.id, turns, conversation, actions)
             }
         is WorkItem ->

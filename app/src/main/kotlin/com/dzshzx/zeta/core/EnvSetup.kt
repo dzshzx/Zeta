@@ -191,13 +191,36 @@ class EnvInstaller(
 
     /** 读出 [base] 这个位置的安装情况。耗时，别在主线程调用。 */
     fun status(base: String = LinuxEnv.OWN_BASE): EnvStatus {
-        val result =
+        val output =
             runCatching {
-                RootExec.run(LinuxEnv.androidScript(androidScript, "status", base), 30_000)
+                RootExec.run(LinuxEnv.androidScript(androidScript, "status", base), 30_000).stdout
             }
                 .getOrNull() ?: return EnvStatus()
+        return parseStatus(output)
+    }
+
+    /** 冷启动只起一次 su。进入挂载命名空间前单独确认身份，仍能区分未授权和环境不可用。 */
+    internal fun checkSaved(rootfs: String): Pair<SetupState, EnvStatus> {
+        val output = runCatching {
+            val script =
+                "[ \"\$(id -u)\" = 0 ] || exit 1; echo root=1; " +
+                    LinuxEnv.androidScript(androidScript, "status", LinuxEnv.OWN_BASE, rootfs)
+            RootExec.run(script, 30_000).stdout
+        }
+            .getOrNull()
+            .orEmpty()
+        val state =
+            when {
+                !output.lineSequence().contains("root=1") -> SetupState.NoRoot
+                output.lineSequence().contains("saved=1") -> SetupState.Ready
+                else -> SetupState.NoEnvironment
+            }
+        return state to parseStatus(output)
+    }
+
+    private fun parseStatus(output: String): EnvStatus {
         var status = EnvStatus()
-        for (line in result.stdout.lineSequence()) {
+        for (line in output.lineSequence()) {
             val value = line.substringAfter('=', "")
             when (line.substringBefore('=')) {
                 "base" -> status = status.copy(base = value == "1")

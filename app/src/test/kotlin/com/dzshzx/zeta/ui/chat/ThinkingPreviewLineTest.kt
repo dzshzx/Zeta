@@ -110,6 +110,15 @@ class ThinkingPreviewLineTest {
     }
 
     @Test
+    fun onlyTheLastTwoSentencesMatterEvenWithRepeatedPunctuation() {
+        assertEquals("怎么了！", thinkingPreviewLine("之前的说明。怎么了！？"))
+        assertEquals("中间一句。", thinkingPreviewLine("前文！  中间一句。\t 还没说完"))
+        assertEquals("Check v1.2!", thinkingPreviewLine("Note. Check v1.2!\tShort."))
+        assertEquals("保留上句。", thinkingPreviewLine("保留上句。🔍12345678901234"))
+        assertEquals("🔍123456789012345", thinkingPreviewLine("保留上句。🔍123456789012345"))
+    }
+
+    @Test
     fun splitsSentencesAndAvoidsBreakingFilenamesOrNumbers() {
         assertEquals(
             "先核对 BusySendModes 的三种常量与默认导出格式。",

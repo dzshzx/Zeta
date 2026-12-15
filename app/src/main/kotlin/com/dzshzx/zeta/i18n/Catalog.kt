@@ -2,6 +2,7 @@ package com.dzshzx.zeta.i18n
 
 import com.dzshzx.zeta.core.platformService
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -9,12 +10,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 
 /**
  * 一份文字表（docs/i18n.md）：包里的 Java 资源 `locales/<name>/<语言>.json`（构建时从文字表目录放进去，见 app/build.gradle.kts 的
- * catalogResources），ARB 格式，值是 ICU MessageFormat 消息。按语言出字，那种语言缺的句子用源语言的；某种语言的文件第一次用到时读一次。
+ * catalogResources），只留消息键和 ICU MessageFormat 消息。按语言出字，那种语言缺的句子用源语言的；某种语言的文件第一次用到时读一次。
  * 代码里调生成的取字函数（[Strings]、[CoreStrings]），不直接用它；按核心给的种类码出字时用 [sayOrNull]。
  */
 class Catalog(private val name: String) {
@@ -33,30 +35,26 @@ class Catalog(private val name: String) {
         args: Map<String, Any?> = emptyMap(),
         lang: String = UiLanguage.current,
     ): String? {
-        val inLang = if (lang in UiLanguage.supported) lang else UiLanguage.SOURCE
-        val found =
-            messages(inLang)[key]?.let { it to inLang }
-                ?: messages(UiLanguage.SOURCE)[key]?.let { it to UiLanguage.SOURCE }
-                ?: return null
-        val (pattern, patternLang) = found
-        if (args.isEmpty() && pattern.none { it == '{' || it == '\'' }) return pattern
+        val localized =
+            if (lang != UiLanguage.SOURCE && lang in UiLanguage.supported) messages(lang)[key]
+            else null
+        val pattern = localized ?: messages(UiLanguage.SOURCE)[key] ?: return null
+        if (args.isEmpty() && '{' !in pattern && '\'' !in pattern) return pattern
+        val patternLang = if (localized != null) lang else UiLanguage.SOURCE
         return MessageFormatter.current.format(pattern, patternLang, args)
     }
 
     /** 语言 [lang] 的全部消息，键 → 消息（不含 @ 开头的说明）。 */
-    fun messages(lang: String): Map<String, String> = files.getOrPut(lang) { load(lang) }
+    fun messages(lang: String): Map<String, String> =
+        files[lang] ?: files.computeIfAbsent(lang, ::load)
 
+    @OptIn(ExperimentalSerializationApi::class)
     private fun load(lang: String): Map<String, String> {
         val path = "locales/$name/$lang.json"
-        val text =
-            Catalog::class.java.classLoader?.getResourceAsStream(path)?.use {
-                it.readBytes().decodeToString()
-            } ?: error("包里没有文字表 $path（app/build.gradle.kts 的 catalogResources 放进去）")
-        val o = Json.parseToJsonElement(text) as JsonObject
-        return o.filterKeys { !it.startsWith("@") }
-            .mapValues { (key, v) ->
-                (v as? JsonPrimitive)?.contentOrNull ?: error("$path 里 $key 的值不是字符串")
-            }
+        val stream =
+            Catalog::class.java.classLoader?.getResourceAsStream(path)
+                ?: error("包里没有文字表 $path（app/build.gradle.kts 的 catalogResources 放进去）")
+        return stream.use { Json.decodeFromStream<Map<String, String>>(it) }
     }
 }
 

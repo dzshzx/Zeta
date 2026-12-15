@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.markdown
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.AnnotatedString
+import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.parser.MarkdownParser
 
 /** 一次解析的结果。[originalSource] 是调用方给的原文，一字不改；[isComplete] 表示按终态解析。 */
@@ -15,7 +16,7 @@ internal constructor(
 )
 
 /**
- * 解析会话：在调用线程上同步解析整段原文。同一个会话连续解析时，起始位置相同、原文片段没变的顶层块返回上一次的同一个对象；
+ * 解析会话：先解析块结构，只对不能复用的块展开行内语法。同一个会话连续解析时，起始位置相同、原文片段没变的顶层块返回上一次的同一个对象；
  * 行内样式或引用式链接定义变了时全部重建。不要求线程安全，调用方保证串行使用。不碰静态缓存。
  *
  * [isComplete] 为 false 表示流式中途：解析的是在原文末尾补齐或藏起半截语法之后的文本，且不解析引用式链接。
@@ -25,6 +26,7 @@ class StreamingGfmParserSession {
     private var previousEnds = IntArrayList()
     private var previousBlocks = ArrayList<MarkdownBlock>()
     private var previousSource = ""
+    private var plainTail = false
     private var previousStyle: MarkdownInlineStyle? = null
     private var previousLinks: Map<String, String> = emptyMap()
 
@@ -50,20 +52,31 @@ class StreamingGfmParserSession {
         style: MarkdownInlineStyle,
     ): MarkdownDocument {
         val normalized = TexMathDelimiters.normalize(source)
-        val (text, original) =
-            if (isComplete) {
-                normalized to source
-            } else {
-                val end = streamingEnd(normalized)
-                end.applyTo(normalized) to end.applyTo(source)
+        val projection = if (isComplete) null else streamingEnd(normalized)
+        val original = projection?.applyTo(source) ?: source
+        if (
+            projection != null &&
+                normalized === source &&
+                previousStyle == style &&
+                previousLinks.isEmpty()
+        ) {
+            if (original == previousSource) return MarkdownDocument(previousBlocks)
+            extendTail(original, projection)?.let {
+                return it
             }
-        val root =
-            MarkdownParser(ChatGfmFlavourDescriptor(originalSource = original))
-                .buildMarkdownTreeFromString(text)
+        }
+        val text =
+            if (normalized === source) original else projection?.applyTo(normalized) ?: normalized
+        val parser = MarkdownParser(ChatGfmFlavourDescriptor(originalSource = original))
+        val root = parser.parse(MarkdownElementTypes.MARKDOWN_FILE, text, parseInlines = false)
         val links = if (isComplete) collectLinkDefinitions(root, original) else emptyMap()
         val reusable = style == previousStyle && links == previousLinks
         val builder =
-            DocumentBuilder(InlineContext(original, style, if (isComplete) links else null))
+            DocumentBuilder(
+                InlineContext(original, style, if (isComplete) links else null),
+                parser,
+                text,
+            )
         val starts = IntArrayList()
         val ends = IntArrayList()
         val blocks = ArrayList<MarkdownBlock>()
@@ -89,6 +102,68 @@ class StreamingGfmParserSession {
         return MarkdownDocument(blocks)
     }
 
+    /** 尾段仍是单行普通文字，或还在同一顶格代码围栏里时，前面已排好的块和行内样式都不需要重算。 */
+    private fun extendTail(original: String, projection: StreamingEnd): MarkdownDocument? {
+        val index = previousBlocks.lastIndex
+        if (index < 0 || previousEnds[index] != previousSource.length) return null
+        val last = previousBlocks[index]
+        val start = previousStarts[index]
+        val next =
+            when (last) {
+                is MarkdownParagraph -> {
+                    if (
+                        original.length <= previousSource.length ||
+                            !original.startsWith(previousSource)
+                    )
+                        return null
+                    if (
+                        !isPlainLine(
+                            original,
+                            start,
+                            if (plainTail) previousSource.length else start,
+                        )
+                    )
+                        return null
+                    val end = if (original.last() == ' ') original.length - 1 else original.length
+                    MarkdownParagraph(
+                        start,
+                        AnnotatedString(original.substring(start, end)),
+                        emptyList(),
+                    )
+                }
+                is MarkdownCodeBlock -> {
+                    if (projection.openFence != start || original[start] !in "`~") return null
+                    val body = original.indexOf('\n', start) + 1
+                    if (body == 0 || !original.regionMatches(0, previousSource, 0, body))
+                        return null
+                    // 围栏必须有真实的第一行，且代码中没有可能提前关闭围栏的记号。
+                    if (body > projection.keep || original.indexOf('\r', start) >= 0) return null
+                    val end = original.lastIndexOf('\n').coerceAtLeast(body)
+                    val marker = original[start]
+                    if (original.indexOf(marker, body) < end) return null
+                    MarkdownCodeBlock(start, last.language, original.substring(body, end))
+                }
+                else -> return null
+            }
+        previousEnds[index] = original.length
+        plainTail = next is MarkdownParagraph
+        previousSource = original
+        previousBlocks = ArrayList(previousBlocks).also { it[index] = next }
+        return MarkdownDocument(previousBlocks)
+    }
+
+    /** 只放行不会产生块记号、行内格式、自动链接、转义或折叠空白的字符；拿不准就交还 GFM。 */
+    private fun isPlainLine(source: String, start: Int, from: Int): Boolean {
+        if (!source[start].isLetterOrDigit()) return false
+        for (i in from until source.length) {
+            val c = source[i]
+            if (c == ' ' && source[i - 1] != ' ') continue
+            if (c in '\u3001'..'\u303f' || c in '\uff01'..'\uff60' || c.isLetterOrDigit()) continue
+            return false
+        }
+        return true
+    }
+
     private fun sameSlice(k: Int, source: String, start: Int, end: Int): Boolean =
         previousStarts[k] == start &&
             previousEnds[k] == end &&
@@ -104,6 +179,7 @@ class StreamingGfmParserSession {
         previousEnds = ends
         previousBlocks = blocks
         previousSource = source
+        plainTail = false
     }
 
     private fun fallback(source: String): MarkdownDocument {

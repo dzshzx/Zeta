@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016
 # Zeta 安装 Debian 环境时在 Android 一侧执行的部分（root，管理器自带的 BusyBox ash）。
 #
-#   status   <目录>                         这个目录里的环境装到哪一步了
+#   status   <目录> [已选 rootfs]           这个目录里的安装情况，并可同时检查已选环境
 #   check    <目录>                         安装前的检查
 #   download <目录> <sha256> <字节数> <地址…>  下载 rootfs 压缩包（逐个地址尝试）
 #   extract  <目录> <sha256> <版本>          解压并做基础配置
@@ -23,6 +23,8 @@ sha_of() { "$BB" sha256sum "$1" 2>/dev/null | "$BB" awk '{print $1}'; }
 
 case "$cmd" in
 status)
+  # 已选的环境可以在别处，只要求有可执行的 bash。安装向导另查自带环境的 setpriv 等条件。
+  if [ "$#" -gt 0 ] && [ -x "$1/bin/bash" ]; then echo "saved=1"; fi
   # 只认通用的迹象，不认 Zeta 自己的标记：不是安装向导解压出来的环境（自己放到这个位置的）也要认得
   [ -x "$R/bin/bash" ] && [ -e "$R/usr/bin/setpriv" ] || { echo "base=0"; exit 0; }
   echo "base=1"

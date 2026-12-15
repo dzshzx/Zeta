@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationStore
@@ -32,6 +33,8 @@ import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.fromIntent
 import com.dzshzx.zeta.core.offerIntake
 import com.dzshzx.zeta.core.update.AppUpdates
+import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.app.SystemBarsFollowTheme
 import com.dzshzx.zeta.ui.app.ZetaWindowRoot
 import com.dzshzx.zeta.ui.chat.ArtifactsScreen
@@ -65,6 +68,8 @@ import com.dzshzx.zeta.ui.tasks.BackgroundTasksScreen
 import com.dzshzx.zeta.ui.tasks.SwarmBoardScreen
 import com.dzshzx.zeta.ui.tasks.WorkflowScreen
 import java.lang.ref.WeakReference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var runtime: ZetaRuntime
@@ -74,6 +79,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 首屏一定会用到界面文字。和运行时装配并行读取，纯后台拉起不预加载。
+        lifecycleScope.launch(Dispatchers.IO) { Strings.catalog.messages(UiLanguage.current) }
         enableEdgeToEdge()
         runtime = ZetaRuntime.get(application)
         conversations = runtime.conversations

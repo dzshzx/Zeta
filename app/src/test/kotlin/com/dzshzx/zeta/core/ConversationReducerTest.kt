@@ -556,6 +556,47 @@ class ConversationReducerTest {
     }
 
     @Test
+    fun streamingRowsKeepTheirIdentityWhileVisibleTextAndBlurAdvance() {
+        for (answer in listOf(true, false)) {
+            val conv =
+                Conversation(
+                    ConversationStore(DeviceSettingsStore(testSettings())),
+                    "/workspace",
+                    null,
+                    "",
+                )
+            fun row(text: String, streaming: Boolean): ChatItem =
+                if (answer) AnswerItem("a", text, streaming) else ThoughtItem("a", text, streaming)
+            var seq = 0L
+            fun push(change: ItemsChange) {
+                assertTrue(
+                    conv.applyHubProjection(chatState(items = listOf(change)), ++seq, change.full),
+                )
+            }
+            fun append(text: String) =
+                push(
+                    ItemsChange(false, 1, 0, emptyList(), append = ItemAppend("a", text = text)),
+                )
+            push(ItemsChange(true, 0, 0, listOf(UserItem("u", "问题"), row("", true))))
+            val blank = conv.messageRows
+            append("首")
+            val rows = conv.messageRows
+            assertNotSame(blank, rows)
+            append("段")
+            append("文字")
+            assertSame(rows, conv.messageRows)
+            assertEquals(row("首段文字", true), conv.listItems[1])
+            assertEquals(row("首段文字", true), conv.items[1])
+            push(ItemsChange(false, 1, 1, listOf(row("最终正文", false))))
+            assertEquals(row("最终正文", false), conv.messageRows[1])
+            append("补充")
+            assertEquals(row("最终正文补充", false), conv.messageRows[1])
+            push(ItemsChange(false, 0, 0, listOf(UserItem("older", "前文"))))
+            assertEquals(conv.items, conv.messageRows)
+        }
+    }
+
+    @Test
     fun collapsedThinkingAppendsKeepListItemsReferenceUntilStatusOrToolChanges() {
         val conv =
             Conversation(
