@@ -117,7 +117,7 @@ func TestSidebarDragUpdatesChatAndSavesWidth(t *testing.T) {
 	if _, ok := f.hub.Settings().Store().Int("desktopSidebarWidth"); ok {
 		t.Fatal("没拖过也存了宽度")
 	}
-	f.tt.Resize(1100, 800)
+	f.tt.Resize(1440, 800)
 	f.click(t, "修登录页")
 	f.push(`"todos":[{"key":"todo","content":"修表单校验","status":"in_progress"}]`)
 	f.see(t, "任务进度")

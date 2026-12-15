@@ -83,17 +83,26 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 		t.Errorf("wrapLines（v0.7.35 未设时默认）：false，要 true")
 	}
 	checkDrafts(t, hub)
+	if !s.SummaryPinned() {
+		t.Error("升级后默认固定摘要")
+	}
+	if err := s.SetSummaryPinned(false); err != nil {
+		t.Fatal(err)
+	}
 	if _, ok := s.Workspace("r-upgrade", "codex", "s1"); ok {
 		t.Error("旧版本不应有右栏布局")
 	}
-	if err := s.SetWorkspace("r-upgrade", "codex", "s1", settings.Workspace{Width: .4, Collapsed: true}); err != nil {
+	if err := s.SetWorkspace("r-upgrade", "codex", "s1", settings.Workspace{Width: .4, Collapsed: true, Docked: true}); err != nil {
 		t.Fatal(err)
 	}
 	again, err := settings.Load(hub)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if right, ok := again.Workspace("r-upgrade", "codex", "s1"); !ok || right.Width != .4 || !right.Collapsed || again.SidebarWidth() != 312 || !again.SidebarHidden() {
+	if again.SummaryPinned() || again.Zoom() != 110 {
+		t.Error("摘要偏好和原来的界面缩放应分别保存")
+	}
+	if right, ok := again.Workspace("r-upgrade", "codex", "s1"); !ok || !right.Docked || right.Width != .4 || !right.Collapsed || again.SidebarWidth() != 312 || !again.SidebarHidden() {
 		t.Error("升级后保存右栏时应保留原来的左栏宽度和收起状态")
 	}
 }

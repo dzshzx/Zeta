@@ -102,6 +102,8 @@ func TestWorkspaceAndDockedSummaryKeepSeparateWidths(t *testing.T) {
 	f.click(t, "修登录页")
 	f.push(`"session":"s1","loading_history":false,` + todoList)
 	f.pushItems(todoItems)
+	f.click(t, "显示摘要")
+	f.click(t, "停靠摘要")
 	p := f.app.pane
 	f.see(t, "任务进度")
 	f.tt.Drag(ui.Point{X: 1280 - 300.5, Y: 462}, ui.Point{X: 1280 - 266.5, Y: 462})

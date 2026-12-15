@@ -59,12 +59,9 @@ type chatPane struct {
 	att    comp.Attachments
 	insert string
 	// acts 是消息操作（编辑、确认框，msgactions.go）。
-	acts msgActions
-	// inspectorOpen 控制右侧「会话详情轨」是否展开；inspectorTouched 记录用户是否手动切换过展开态。
-	inspectorOpen    bool
-	inspectorTouched bool
-	agents           agentPanelState
-	ws               workspace
+	acts   msgActions
+	agents agentPanelState
+	ws     workspace
 	// pages 是盖在聊天窗格上的后台任务页、子代理页（taskpages.go）。
 	pages chatPages
 	// artifactPreview 排对话产物页里各张文档卡片上的正文预览（artifacts.go），第一次打开那一页时才建。
@@ -239,7 +236,6 @@ func (a *Page) Sync() {
 		p.editorExpanded = false
 	}
 	p.crews.sync(p.conv, u, i18n.Locale())
-	syncInspectorOpen(p)
 	a.trackDraft(p)
 	applyConvItemChanges(p, c.Conv, u.Items)
 	p.closeLockedLaunch()
@@ -529,11 +525,11 @@ func (a *Page) chatBottomArea(p *chatPane) {
 }
 
 func (a *Page) inspectorAvailable(p *chatPane) bool {
-	return p.src.Conv != nil && !a.hub.Off(p.src.Backend) && !p.src.Opening && !loadingHistory(p) && (hasInspectorContent(p) || len(p.state.Artifacts) > 0 || len(p.list.Items()) > 0 && chat.HasLastTurnChanges(p.list.Items()))
-}
-
-func (a *Page) showInspectorRail(p *chatPane) bool {
-	return p.inspectorOpen && a.inspectorAvailable(p) && a.inspectorFits()
+	if p.src.Conv == nil || a.hub.Off(p.src.Backend) || p.src.Opening || loadingHistory(p) {
+		return false
+	}
+	// 普通会话有工作目录就能从摘要打开文件和变更。空白新对话没有可供查看的会话。
+	return hasInspectorContent(p) || len(p.state.Artifacts) > 0 || !emptyChat(p) && (a.workspaceRoot(p) != "" || chat.HasLastTurnChanges(p.list.Items()))
 }
 
 // backToBottom 是往上翻看历史时浮在聊天列表底边、输入栏上方居中的「回到底部」（照 ChatGPT 客户端：一圈细边的白色小圆钮，
@@ -557,7 +553,7 @@ const chatWidth = chatview.ContentWidth + 2*(12+composerPadding+draftPadding)
 const headerHeight = widget.TitleBarHeight
 
 // chatHeader 是顶上的标题（照 Codex 客户端）：左上角的对话标题，下面一行小字是设备和工作目录（模型在输入栏右下）；
-// 右侧是会话详情轨开关胶囊与对话菜单「…」，在系统按钮左侧让出空间。
+// 右侧是摘要、工作区开关与对话菜单「…」，在系统按钮左侧让出空间。
 func (a *Page) chatHeader(p *chatPane) {
 	k := widget.Of()
 	hasActions := func() bool { return p.src.Conv != nil && !a.hub.Off(p.src.Backend) }

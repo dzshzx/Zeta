@@ -13,9 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 新建菜单和空白工作区共用这些入口。文件预览、网页和独立子代理从已有内容打开。
-var workspaceChoices = []string{wsAgents, wsFiles, wsReview, wsArtifacts, wsPlan, wsTasks}
-
 func workspaceTabTitle(kind string) string {
 	switch kind {
 	case wsAgents:
@@ -74,15 +71,16 @@ func workspaceLabel(t *workspaceTab) string {
 }
 
 func (a *Page) workspaceShortcuts(p *chatPane) {
-	ui.Shortcut(ui.Ctrl|ui.Alt, ui.KeyB, viewstate.Action(func() { a.workspaceToggle(p) }))
+	ui.Shortcut(ui.Ctrl|ui.Alt, ui.KeyB, viewstate.Action(func() { a.workspaceLaunch(p) }))
 	ui.Shortcut(ui.Cmd, ui.KeyT, viewstate.Action(func() {
+		p.ws.dismissSummary()
 		if !p.ws.visible() {
 			a.workspaceToggle(p)
 		}
 		p.ws.tabsMenu = true
 	}))
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyT, viewstate.Action(func() { a.workspaceRestore(p) }))
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyG, viewstate.Action(func() { a.openWorkspace(p, wsReview) }))
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyG, viewstate.Action(func() { a.launchChoice(p, wsReview) }))
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyE, viewstate.Action(func() { a.workspaceNavigation(p) }))
 	ui.Show(viewstate.Bind(p.ws.visible), func() {
 		ui.Shortcut(ui.Cmd, ui.KeyW, viewstate.Action(func() {
@@ -275,12 +273,12 @@ func (a *Page) workspaceNewButton(p *chatPane) {
 	widget.MenuButtonOpen(open, func(trigger ui.Element) {
 		widget.FlatButtonOf(trigger, widget.IconPlus, locales.WsTabNew(), 28, 16).Tooltip(locales.WsTabNew()+"  Ctrl+T").KeyShortcuts(ui.Cmd, ui.KeyT)
 	}, func(m *widget.Menu) {
-		for _, kind := range workspaceChoices {
+		for _, kind := range a.workspaceChoices(p) {
 			item := widget.Entry{Label: workspaceTabTitle(kind), Icon: workspaceTabIcon(kind, "")}
 			if kind == wsReview {
 				item.Shortcut = "Ctrl+Shift+G"
 			}
-			m.Add(item).OnClick(viewstate.Action(func() { a.openWorkspace(p, kind) }))
+			m.Add(item).OnClick(viewstate.Action(func() { a.launchChoice(p, kind) }))
 		}
 		m.Separator()
 		m.Add(widget.Entry{Label: locales.WsTabRestore(), Shortcut: "Ctrl+Shift+T", Disabled: len(p.ws.closed) == 0}).OnClick(viewstate.Action(func() { a.workspaceRestore(p) }))
@@ -299,15 +297,16 @@ func (a *Page) workspaceEmpty(p *chatPane) {
 		ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(28, 16)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(348), style.Gap(3)).Children(func() {
 				ui.Text(locales.WsTabNew()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary), style.Padding(6, 12))
-				for _, kind := range workspaceChoices {
+				ui.Show(viewstate.Bind(func() bool { return len(a.workspaceChoices(p)) == 0 }), func() { widget.Footnote(locales.WsFileNoRoot()) })
+				ui.For(viewstate.Bind(func() []string { return a.workspaceChoices(p) }), func(kind string) string { return kind }, func(kind string) {
 					title := workspaceTabTitle(kind)
 					b := ui.ButtonBase().Label(title).Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Start), style.Height(40), style.Padding(0, 12), style.Gap(10), style.Cursor(style.CursorPointer))
 					widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(b)
-					b.OnClick(viewstate.Action(func() { a.openWorkspace(p, kind) })).Children(func() {
+					b.OnClick(viewstate.Action(func() { a.launchChoice(p, kind) })).Children(func() {
 						ui.Icon(workspaceTabIcon(kind, "")).Style(style.Width(17), style.Height(17), style.TextColor(k.Secondary))
 						ui.Text(title).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Text))
 					})
-				}
+				})
 			})
 		})
 	})

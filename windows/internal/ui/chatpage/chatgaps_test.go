@@ -297,7 +297,7 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 
 	// 3. TurnTargetSwarm：流尾展示等待协同成员与秒表及「查看」，右侧轨展示成员卡片；点击「查看」打开协同工作板看板。
 	t.Run("swarm_stream_status_and_inspector", func(t *testing.T) {
-		f := newChatFixture(t)
+		f := newWideChatFixture(t)
 		f.newChat(t)
 		started := now.Add(-12 * time.Second).UnixMilli()
 		f.pushItems(`[{"kind":"answer","id":"a1","text":"协同中。"}]`)
@@ -321,7 +321,7 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 
 	// 5. TurnTargetTasks：流尾展示等待后台命令与秒表及「查看」，右侧轨展示运行中命令。
 	t.Run("tasks_stream_status_and_inspector", func(t *testing.T) {
-		f := newChatFixture(t)
+		f := newWideChatFixture(t)
 		f.newChat(t)
 		started := now.Add(-11 * time.Second).UnixMilli()
 		f.pushItems(`[{"kind":"answer","id":"a1","text":"等待命令。"}]`)
@@ -346,7 +346,7 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 //     并与流尾状态行及右侧会话详情轨互不重叠。
 func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 	// 1. 纯忙碌态（无排队/编辑）：输入栏上方无堆叠，流尾状态位于回复与输入栏之间，右侧轨位于右侧。
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.pushItems(`[{"kind":"user","id":"u1","text":"核对几何布局"},{"kind":"answer","id":"a1","text":"已完成布局重整。"}]`)
 	f.push(`"process":true,"busy":true,"status":"正在压缩上下文",` +
@@ -367,7 +367,7 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 	}
 
 	// 2. dockTray 满载（排队 + 编辑同时存在）：仅 1px Divider 间隔，紧贴底座，居中对齐，衔接处无窗口底色透缝。
-	f = newChatFixture(t)
+	f = newWideChatFixture(t)
 	f.newChat(t)
 	f.pushItems(`[` +
 		`{"kind":"user","id":"u1","uuid":"uu1","rewindable":true,"text":"先收口底部输入区设计"},` +

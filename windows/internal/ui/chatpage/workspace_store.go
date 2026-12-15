@@ -45,7 +45,7 @@ func (a *Page) workspaceSave(p *chatPane) {
 	if w.restoring || k.session == "" || p != a.pane || a.hub == nil {
 		return
 	}
-	state := settings.Workspace{Open: w.open, Collapsed: !w.open, Full: w.full, Width: w.ratio, SummaryWidth: w.summarySize, Active: w.active, Pinned: w.pinned, SummaryTouched: p.inspectorTouched, SummaryHidden: !p.inspectorOpen}
+	state := settings.Workspace{Open: w.open, Collapsed: !w.open, Full: w.full, Width: w.ratio, SummaryWidth: w.summarySize, Active: w.active, Docked: w.docked}
 	for _, t := range w.tabs {
 		if !t.preview {
 			state.Tabs = append(state.Tabs, workspaceRoute(t))
@@ -73,7 +73,8 @@ func (a *Page) disposeWorkspace(p *chatPane) {
 		a.releaseTab(t)
 	}
 	// 令所有迟到的文件查询、网页回调和变更请求失效。
-	*w = workspace{width: w.width, summary: w.summary}
+	w.dismissSummary()
+	*w = workspace{width: w.width, summary: w.summary, popup: w.popup}
 }
 
 // 在会话已有正式编号、加载历史完成后还原。第一次发送才得到编号时，先保留新对话里打开的内容。
@@ -94,10 +95,9 @@ func (a *Page) syncWorkspace(p *chatPane) {
 		if w.summary != nil {
 			w.summary.Set(w.summaryWidth())
 		}
-		p.inspectorOpen, p.inspectorTouched = false, false
 	}
 	w.key = k
-	if len(w.tabs) > 0 || w.open || p.inspectorTouched {
+	if len(w.tabs) > 0 || w.open || w.docked {
 		a.workspaceSave(p)
 		return
 	}
@@ -107,13 +107,9 @@ func (a *Page) syncWorkspace(p *chatPane) {
 	}
 	w.restoring = true
 	defer func() { w.restoring = false }()
-	w.pinned, w.ratio, w.full, w.summarySize = s.Pinned, s.Width, s.Full, s.SummaryWidth
+	w.docked, w.ratio, w.full, w.summarySize = s.Docked, s.Width, s.Full, s.SummaryWidth
 	if w.summary != nil {
 		w.summary.Set(w.summaryWidth())
-	}
-	p.inspectorTouched = s.SummaryTouched
-	if p.inspectorTouched {
-		p.inspectorOpen = !s.SummaryHidden
 	}
 	if w.width != nil {
 		w.width.Set(w.percentage())
@@ -123,7 +119,9 @@ func (a *Page) syncWorkspace(p *chatPane) {
 	}
 	w.active = s.Active
 	w.open = s.Open && !s.Collapsed && len(w.tabs) > 0
-	if w.open {
+	// 打开旧会话时也先看窗口能不能放下，避免在窄窗里抢走聊天区或白订阅一次。
+	w.autoHidden = w.open && a.workspaceNarrow()
+	if w.visible() {
 		a.workspaceLoad(p, w.current())
 	}
 }

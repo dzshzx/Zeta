@@ -25,6 +25,7 @@ const bgScenario = `{"steps":[{"tool":"Bash","input":{"command":"while :; do ech
 // 停止以后变成已停止。
 func TestBackgroundTaskThroughServe(t *testing.T) {
 	f := newCoreFixture(t, 900)
+	f.tt.Resize(summaryWindowWidth, 900)
 	f.fakeClaude(t, bgScenario)
 	h, app := f.hub, f.app
 	h.Start()

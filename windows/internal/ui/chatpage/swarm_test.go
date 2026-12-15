@@ -44,7 +44,7 @@ const sampleSwarmPushJSON = `{"type":"conv.swarm","conv":"w1","full":true,"id":"
 	]}`
 
 func TestSwarmEntryAndNoEmptyGroup(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,` + sampleSwarmStateJSON)
 
@@ -82,7 +82,7 @@ func TestSwarmEntryAndNoEmptyGroup(t *testing.T) {
 }
 
 func TestSwarmWithOrdinaryTasks(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "answering", Tasks: 1}})
 	f.push(twoTasks + `,` + sampleSwarmStateJSON)
@@ -103,7 +103,7 @@ func TestSwarmWithOrdinaryTasks(t *testing.T) {
 }
 
 func TestSwarmOverviewInteractions(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,` + sampleSwarmStateJSON)
 	f.click(t, "打开消息板与分工")
@@ -151,7 +151,7 @@ func TestSwarmOverviewInteractions(t *testing.T) {
 }
 
 func TestSwarmMessagesFilterAndLocateSeq(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,` + sampleSwarmStateJSON)
 	f.click(t, "打开消息板与分工")
@@ -215,7 +215,7 @@ func TestSwarmMessagesFilterAndLocateSeq(t *testing.T) {
 }
 
 func TestSwarmLocateSeqFailureShowsLocateError(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,` + sampleSwarmStateJSON)
 	f.click(t, "打开消息板与分工")
@@ -242,7 +242,7 @@ func TestSwarmLocateSeqFailureShowsLocateError(t *testing.T) {
 }
 
 func TestSwarmPendingScrollClearedByFilter(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,` + sampleSwarmStateJSON)
 	f.click(t, "打开消息板与分工")
@@ -273,7 +273,7 @@ func (f *chatFixture) filterSwarm(t *testing.T, name string) {
 }
 
 func TestSwarmRemoteUnsupportedAndReadError(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"swarm":{"title":"Cloud Swarm","remoteUnsupported":true,"backend":"cloud-vm","members":[]}`)
 	f.click(t, "后台任务")
@@ -287,7 +287,7 @@ func TestSwarmRemoteUnsupportedAndReadError(t *testing.T) {
 }
 
 func TestSwarmLoadEarlier(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,` + sampleSwarmStateJSON)
 	f.click(t, "打开消息板与分工")
@@ -319,7 +319,7 @@ func TestSwarmLoadEarlier(t *testing.T) {
 
 // 连续点击不同 #序号 定位，或中途切换筛选时，晚到的旧定位回调应被序号保护忽略。
 func TestLocateSwarmSeqIgnoresStaleCallback(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,` + sampleSwarmStateJSON)
 	f.click(t, "打开消息板与分工")

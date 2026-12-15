@@ -19,7 +19,7 @@ func TestWorkspaceRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := Workspace{Width: .42, SummaryWidth: 316, Open: true, Full: true, Pinned: true, SummaryTouched: true, SummaryHidden: true, Active: "doc:/repo/文 档.md", Tabs: []WorkspaceTab{
+	w := Workspace{Width: .42, SummaryWidth: 316, Open: true, Full: true, Docked: true, Active: "doc:/repo/文 档.md", Tabs: []WorkspaceTab{
 		{Kind: "files", ID: "files"},
 		{Kind: "doc", ID: "doc:~/notes.md", Path: "~/notes.md", Opener: "files"},
 		{Kind: "doc", ID: "doc:/repo/文 档.md", Path: "/repo/文 档.md", Opener: "files"},
@@ -87,7 +87,7 @@ func TestWorkspaceRejectsInvalidRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, k := range []workspaceKey{{"", "codex", "1"}, {"a", "codex", ""}, {"a", "unknown", "1"}, {"a\n", "codex", "1"}} {
-		if err := s.SetWorkspace(k.Backend, k.Harness, k.Session, Workspace{Pinned: true}); err != nil {
+		if err := s.SetWorkspace(k.Backend, k.Harness, k.Session, Workspace{Docked: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -140,7 +140,7 @@ func TestWorkspaceEvictsBySaveOrderAndKeepsSelectedTab(t *testing.T) {
 		}
 	}
 	for i := range maxWorkspaces {
-		save(fmt.Sprint(i), Workspace{Pinned: true})
+		save(fmt.Sprint(i), Workspace{Docked: true})
 	}
 	save("0", Workspace{Collapsed: true})
 	var w Workspace

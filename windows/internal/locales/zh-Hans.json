@@ -6751,21 +6751,17 @@
   "@chatStatusView": {
     "description": "聊天页对话流末尾状态条右端的短动作词：点击查看正在等待的子代理、协同工作板或后台任务。"
   },
-  "inspectorToggle": "详情",
-  "@inspectorToggle": {
-    "description": "聊天页顶栏右侧会话详情轨开关胶囊在无活跃后台任务和待办时的短标签。"
-  },
-  "inspectorShow": "展开会话详情",
+  "inspectorShow": "显示摘要",
   "@inspectorShow": {
-    "description": "聊天页顶栏右侧会话详情轨开关按钮在收起态的读屏名字和悬停提示。"
+    "description": "聊天页顶栏右侧摘要按钮在收起态的读屏名字和悬停提示。"
   },
-  "inspectorHide": "收起会话详情",
+  "inspectorHide": "隐藏摘要",
   "@inspectorHide": {
-    "description": "聊天页顶栏右侧会话详情轨开关按钮在展开态的读屏名字和悬停提示。"
+    "description": "聊天页顶栏右侧摘要按钮在展开态的读屏名字和悬停提示。"
   },
   "inspectorPillTodos": "待办 {progress}",
   "@inspectorPillTodos": {
-    "description": "聊天页顶栏右侧会话详情轨开关胶囊上仅有待办进度时的短标签。",
+    "description": "聊天页顶栏右侧摘要按钮上仅有待办进度时的短标签。",
     "placeholders": {
       "progress": {
         "type": "String",
@@ -7155,6 +7151,14 @@
   "wsSummaryUnpin": "取消固定摘要",
   "@wsSummaryUnpin": {
     "description": "聊天右侧工作区，取消固定摘要。"
+  },
+  "wsSummaryDock": "停靠摘要",
+  "@wsSummaryDock": {
+    "description": "让此对话的摘要单独占用一栏，或恢复随宽度浮动。"
+  },
+  "wsSummaryUndock": "取消停靠摘要",
+  "@wsSummaryUndock": {
+    "description": "让此对话的摘要单独占用一栏，或恢复随宽度浮动。"
   },
   "wsResetWidth": "重置宽度",
   "@wsResetWidth": {

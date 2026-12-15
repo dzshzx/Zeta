@@ -359,9 +359,13 @@ func (s Surface) PaintInteractive(e ui.Element) ui.Element {
 
 // OptionRow 让列表里由键盘选中的一行始终可见，悬停其他行时保留选择。
 func OptionRow(e ui.Element, selected func() bool) ui.Element {
-	k := Of()
 	e.Role(ui.RoleOption).AccessSelected(selected)
-	row := Surface{Shape: ShapeRow}
+	return Surface{Shape: ShapeRow}.PaintToggle(e, selected)
+}
+
+// PaintToggle 只在选中状态变化时换底色，保持按钮和锚定在它上面的弹层。
+func (row Surface) PaintToggle(e ui.Element, selected func() bool) ui.Element {
+	k := Of()
 	row.PaintInteractive(e)
 	ui.Watch(selected, func(on, _ bool) {
 		fill := row

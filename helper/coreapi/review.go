@@ -10,10 +10,13 @@ const (
 	ReviewError      = "review_error"
 )
 
-// ReviewQuery 以指定主机上的 Cwd 定位仓库。Path 为空取总览，非空只取仓库内该相对路径的补丁。
+// ReviewRepository 只查工作区根目录和分支，不读文件清单、提交或补丁。
+const ReviewRepository = "repository"
+
+// ReviewQuery 以指定主机上的 Cwd 定位仓库。比较时 Path 为空取总览，非空只取仓库内该相对路径的补丁。
 type ReviewQuery struct {
 	Cwd     string `json:"cwd"`
-	Scope   string `json:"scope"`            // uncommitted、unstaged、staged、branch、commit
+	Scope   string `json:"scope"`            // repository、uncommitted、unstaged、staged、branch、commit
 	Base    string `json:"base,omitempty"`   // branch 的比较基线
 	Commit  string `json:"commit,omitempty"` // commit 的十六进制提交号
 	Path    string `json:"path,omitempty"`

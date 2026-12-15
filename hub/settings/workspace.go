@@ -14,25 +14,29 @@ import (
 
 const (
 	keyWorkspaces     = "desktopWorkspaces"
+	keySummaryPinned  = "desktopSummaryPinned"
 	maxWorkspaces     = 128
 	maxWorkspaceTabs  = 40
 	maxWorkspaceBytes = 2 << 20
 )
 
 // Workspace 只记右栏布局。Width 是分栏时右侧宽度的比例，0 由界面按窗口大小选取。
-// Collapsed 是手动收起工作区，SummaryTouched 和 SummaryHidden 单独记摘要的开关。
+// Collapsed 是手动收起工作区。Docked 记录这个会话是否让摘要独占一栏。
 type Workspace struct {
-	SummaryWidth   float32        `json:"summaryWidth,omitempty"`
-	Width          float32        `json:"width,omitempty"`
-	Open           bool           `json:"open,omitempty"`
-	Collapsed      bool           `json:"collapsed,omitempty"`
-	Full           bool           `json:"full,omitempty"`
-	Pinned         bool           `json:"pinned,omitempty"`
-	SummaryHidden  bool           `json:"summaryHidden,omitempty"`
-	SummaryTouched bool           `json:"summaryTouched,omitempty"`
-	Active         string         `json:"active,omitempty"`
-	Tabs           []WorkspaceTab `json:"tabs,omitempty"`
+	SummaryWidth float32        `json:"summaryWidth,omitempty"`
+	Width        float32        `json:"width,omitempty"`
+	Open         bool           `json:"open,omitempty"`
+	Collapsed    bool           `json:"collapsed,omitempty"`
+	Full         bool           `json:"full,omitempty"`
+	Docked       bool           `json:"docked,omitempty"`
+	Active       string         `json:"active,omitempty"`
+	Tabs         []WorkspaceTab `json:"tabs,omitempty"`
 }
+
+// SummaryPinned 是桌面端所有普通对话共用的偏好。临时弹出或收起摘要不改这个值。
+func (s *Settings) SummaryPinned() bool { return s.store.BoolOr(keySummaryPinned, true) }
+
+func (s *Settings) SetSummaryPinned(on bool) error { return s.store.SetBool(keySummaryPinned, on) }
 
 // WorkspaceTab 按显示顺序保存重开标签所需的标识。预览不写盘，标题、内容和运行状态由界面重新读取。
 type WorkspaceTab struct {

@@ -115,7 +115,7 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 		t.Fatalf("共存侧栏计数应为 3：count=%q tip=%q", count, tip)
 	}
 	if !f.shows("查看所有子代理") {
-		f.click(t, "展开会话详情")
+		f.click(t, "显示摘要")
 	}
 	f.see(t, "子代理", "1 个等待中", "alpha", "Sample Swarm", "监听构建日志")
 	f.click(t, "后台任务")

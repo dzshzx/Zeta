@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
@@ -17,6 +19,9 @@ import (
 func workspaceBarFixture(t *testing.T, width int) (*ui.Tester, *chatPane) {
 	t.Helper()
 	a, p := &Page{}, &chatPane{}
+	p.state.Todos = []sessionproto.Todo{{Content: "检查"}}
+	p.state.Artifacts = []coreapi.ArtifactInfo{{}}
+	p.crews.agents.active = []agentPanelRow{{id: "a1"}}
 	tt := tester.New(t, func() {
 		ui.Current().SetTheme(widget.Theme(false))
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
@@ -158,6 +163,7 @@ func TestWorkspaceTabsNarrowBarRevealsActive(t *testing.T) {
 func TestWorkspaceTabsShortcutsKeepDraft(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
+	f.push(todoList)
 	f.clickField(t, locales.ComposerMessage())
 	f.tt.Type("未发出的草稿")
 	f.tt.Key(ui.Cmd, ui.KeyT)

@@ -57,7 +57,7 @@ func (a *Page) workspaceToggleButton(p *chatPane) {
 		if open {
 			label = locales.WsHide()
 		}
-		widget.IconButton(widget.IconSidebar, label).Style(style.ScaleX(-1)).Key("workspace-toggle").Expanded(open).KeepFocus().Tooltip(label + "  Ctrl+Alt+B").OnClick(viewstate.Action(func() { a.workspaceToggle(p) })).ContextMenu(func(m *ui.Menu) {
+		widget.ToggleIconButton(widget.IconSidebar, label, open).Style(style.ScaleX(-1)).Key("workspace-toggle").Expanded(open).KeepFocus().Tooltip(label + "  Ctrl+Alt+B").OnClick(viewstate.Action(func() { a.workspaceLaunch(p) })).ContextMenu(func(m *ui.Menu) {
 			m.Item(locales.WsResetWidth()).OnClick(viewstate.Action(func() {
 				p.ws.ratio = 0
 				p.ws.width.Set(workspaceDefaultPercent)
@@ -65,6 +65,14 @@ func (a *Page) workspaceToggleButton(p *chatPane) {
 			}))
 		})
 	})
+}
+
+func (a *Page) workspaceNarrow() bool {
+	bound := float32(720)
+	if !a.shell.SidebarHidden() {
+		bound = 960
+	}
+	return ui.Current().Size().Get().Width <= bound || a.chatPageWidth() < workspaceMin+workspaceChatMin+1
 }
 
 func (a *Page) workspaceLayout(p *chatPane, main func()) {
@@ -84,25 +92,23 @@ func (a *Page) workspaceLayout(p *chatPane, main func()) {
 		}
 		w.cancelSave = c.After(180*time.Millisecond, func() { w.cancelSave = nil; a.workspaceSave(p) })
 	}
+	a.watchWorkspaceRepo(p)
 	a.workspaceShortcuts(p)
 	a.workspaceAgentDialogs(p)
 	ui.Show(viewstate.Bind(func() bool { return p.pages.stop.open }), func() { a.stopDialog(p) })
 	// 缩窄窗口时暂时收起，手动打开窄窗则占满主区域。只有自动收起才自动恢复。
-	narrow := viewstate.Bind(func() bool {
-		bound := float32(720)
-		if !a.shell.SidebarHidden() {
-			bound = 960
-		}
-		return c.Size().Get().Width <= bound || a.chatPageWidth() < workspaceMin+workspaceChatMin+1
-	})
-	ui.Watch(narrow, func(now, old bool) {
-		if now == old || !w.open || w.full {
+	narrow := viewstate.Bind(a.workspaceNarrow)
+	ui.Watch(narrow, func(now, _ bool) {
+		if !w.open || now == w.autoHidden {
 			return
 		}
+		w.dismissSummary()
 		if now {
 			w.autoHidden = true
+			w.tabsMenu = false
+			p.focusInput()
 			a.syncWorkspaceWatch(p)
-		} else if w.autoHidden {
+		} else {
 			w.autoHidden = false
 			a.workspaceLoad(p, w.current())
 		}
@@ -133,30 +139,34 @@ func (a *Page) workspaceLayout(p *chatPane, main func()) {
 			ui.SplitPercent(w.width, func() {
 				// 摘要和工作区独立记宽度。两者都收起时主聊天保持挂载，输入和选区不丢。
 				show := viewstate.Bind(func() bool { return a.showInspectorRail(p) })
-				ui.Split(w.summary, func() {
+				split := ui.Split(w.summary, func() {
 					ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(viewstate.Bind(func() style.Edges {
-						left := float32(0)
-						if show() && a.summaryInGutter(p) {
-							left = w.summary.Get() + 1
+						if !show() {
+							return style.Pad(0)
 						}
-						return style.Pad(0, 0, 0, left)
+						left, right := a.summaryInsets(p)
+						return style.Pad(0, right, 0, left)
 					}))).Children(main)
-				}, func() { ui.Show(show, func() { a.inspectorRail(p, false) }) }).Second().
-					Limits(ui.SplitLimits{FirstMin: inspectorMainMinWidth, SecondMin: 240, SecondMax: 480}).Reset(inspectorRailWidth).
-					Collapsed(func() bool { return !show() }).Style(style.Width(style.Fill), style.Height(style.Fill)).OnChange(resized)
+				}, func() { ui.Show(show, func() { a.inlineSummary(p) }) }).Second().Gap(1).
+					Reset(inspectorRailWidth)
+				split.Collapsed(func() bool { return !show() }).Style(style.Width(style.Fill), style.Height(style.Fill)).OnChange(resized)
+				// 用户拖宽摘要时不能越过摘要自身的显示门槛，否则拖柄会在鼠标下消失。
+				ui.Watch(viewstate.Bind(func() ui.SplitLimits {
+					limits := ui.SplitLimits{FirstMin: summaryMinRoom - 1, SecondMin: 240, SecondMax: 480}
+					if w.docked {
+						limits.FirstMin = inspectorMainMinWidth
+						limits.SecondMax = max(240, min(480, a.transcriptRoom(p)/2))
+					}
+					return limits
+				}), func(limits, _ ui.SplitLimits) { split.Limits(limits) })
 			}, func() { ui.Show(viewstate.Bind(w.visible), panel) }).Second().
 				Limits(ui.SplitLimits{FirstMin: workspaceChatMin, SecondMin: workspaceMin}).Reset(workspaceDefaultPercent).
 				Collapsed(viewstate.Bind(func() bool { return !w.visible() })).
 				Style(style.Width(style.Fill), style.Height(style.Fill)).OnChange(resized)
 		})
-		ui.Show(viewstate.Bind(func() bool { return w.popup && a.inspectorAvailable(p) }), func() {
-			ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { w.popup = false }))
-			ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(0), style.Right(0)).OnClick(viewstate.Action(func() { w.popup = false }))
-			a.inspectorRail(p, true)
-		})
 	})
 }
 
 func (a *Page) crewDetailsVisible(p *chatPane) bool {
-	return a.inspectorFits() || (p.ws.visible() && p.ws.active == wsTasks)
+	return a.showInspectorRail(p) || (p.ws.visible() && p.ws.active == wsTasks)
 }

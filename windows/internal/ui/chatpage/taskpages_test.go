@@ -28,7 +28,7 @@ func (f *chatFixture) pushOutput(task, fields string) {
 }
 
 func TestBackgroundTasksPage(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.notSee(t, "1 运行中", "后台运行")
 	f.push(twoTasks)
@@ -108,6 +108,7 @@ func TestTaskPageWhenGone(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(twoTasks)
+	f.click(t, "显示摘要")
 	f.click(t, "查看后台任务")
 	f.click(t, "监听构建日志")
 	f.pushOutput("b1", `"text":"","total_bytes":0,"truncated":false,"error":"get_task_output: no shell or Monitor task with that task_id in this session"`)
@@ -194,7 +195,7 @@ func TestInspectorShowsLiveTaskProgress(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"tasks":[{"id":"a1","type":"local_agent","kind":"agent","description":"Zeta Boost\nAdapter","agent_type":"DeepCoder","tool_use_id":"call_1","started_at":` + ms(now) + `,"state":"running","progress":"Layer 0 Coding Worker\nRun unit tests","running":true,"readable":false}]`)
-	f.click(t, "展开会话详情")
+	f.click(t, "显示摘要")
 	f.click(t, "查看所有子代理")
 	f.see(t, "代理 1", "子代理", "进行中 · 1", "Zeta Boost Adapter", "Layer 0 Coding Worker Run unit tests")
 }
