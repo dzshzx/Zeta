@@ -249,7 +249,7 @@ func TestUsagePopoverFitsAroundComposer(t *testing.T) {
 
 func (f *chatFixture) checkUsagePanel(t *testing.T, height float32) (body, button ui.Rect) {
 	t.Helper()
-	popups := f.menuItems(ui.RolePopup)
+	popups := f.itemsByRole(ui.RolePopup)
 	if len(popups) != 1 {
 		t.Fatalf("窗口高 %v，找不到用量浮层：%v", height, popups)
 	}

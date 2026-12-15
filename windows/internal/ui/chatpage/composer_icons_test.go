@@ -256,7 +256,7 @@ func TestComposerShortcuts(t *testing.T) {
 	f.tt.Type("继续")
 	f.tt.Key(ui.Ctrl|ui.Shift, ui.KeyM)
 	f.tt.Frame()
-	if len(f.menuItems(ui.RoleMenuItemRadio)) == 0 {
+	if len(f.itemsByRole(ui.RoleMenuItemRadio)) == 0 {
 		t.Fatal("Ctrl+Shift+M 没有打开思考强度菜单")
 	}
 	f.tt.Key(0, ui.KeyEscape)
