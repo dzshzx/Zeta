@@ -40,14 +40,15 @@ func defaultHookEvent(events []string) string {
 }
 
 type hooksState struct {
-	view      *coreapi.AgyHooksView
-	load      loadState
-	working   bool
-	editOpen  bool
-	draft     coreapi.AgyHookDraft
-	timeoutIn string
-	deleting  *coreapi.AgyHookEntry
-	deleteAsk bool
+	view        *coreapi.AgyHooksView
+	load        loadState
+	working     bool
+	editProblem string
+	editOpen    bool
+	draft       coreapi.AgyHookDraft
+	timeoutIn   string
+	deleting    *coreapi.AgyHookEntry
+	deleteAsk   bool
 }
 
 func (p *Page) openHooks() {
@@ -78,7 +79,7 @@ func (p *Page) hooksPage() {
 		widget.SmallPrimaryButton(locales.ClaudecfgAgyHookAdd()).Disabled(s.working).OnClick(viewstate.Action(func() {
 			s.draft = coreapi.AgyHookDraft{Scope: "user", Enabled: true, Event: defaultHookEvent(hookEvents(h))}
 			s.timeoutIn = ""
-			s.editOpen = true
+			s.editOpen, s.editProblem = true, ""
 		}))
 	})
 	widget.Body("agy-hooks", func() {
@@ -160,7 +161,7 @@ func (p *Page) hookRow(l *widget.List, h coreapi.AgyHookEntry, globalToggle bool
 			if h.Timeout > 0 {
 				s.timeoutIn = strconv.Itoa(h.Timeout)
 			}
-			s.editOpen = true
+			s.editOpen, s.editProblem = true, ""
 		}))
 		deleteItemButton(h.Name, s.working, func() {
 			cp := h
@@ -183,13 +184,18 @@ func (p *Page) hookCall(do func(ctx context.Context) (coreapi.AgyHooksView, erro
 			}
 			p.hooks.working = false
 			if err != nil {
-				p.failed(locales.ClaudecfgChangeFailed(), err)
+				if p.hooks.editOpen {
+					p.hooks.editProblem = err.Error()
+				} else {
+					p.failed(locales.ClaudecfgChangeFailed(), err)
+				}
 				if p.hooks.load.pending() {
 					p.reloadHooks()
 				}
 				return
 			}
 			p.hooks.view = &v
+			p.hooks.editOpen = false
 			p.hooks.load.succeed()
 		}
 	})
@@ -232,7 +238,7 @@ func (p *Page) saveHook() {
 		return
 	}
 	d.Timeout = t
-	s.editOpen = false
+	s.editProblem = ""
 	p.hookCall(func(ctx context.Context) (coreapi.AgyHooksView, error) {
 		return p.opts.Core.SaveHook(ctx, p.opts.Cwd, d)
 	})
@@ -250,7 +256,7 @@ func (p *Page) hookDialogs() {
 	globalToggle := h.Caps.HookToggle == sessionproto.HookToggleGlobal
 	events := hookEvents(h)
 	if s.editOpen {
-		dialog(&s.editOpen, locales.ClaudecfgAgyHooks(), func() {
+		widget.FormDialog(&s.editOpen, &s.working, widget.DialogWidth, locales.ClaudecfgAgyHooks(), func() {
 			if !globalToggle {
 				widget.InputField("hk-name", &s.draft.Name, locales.ClaudecfgAgyHookFieldName(), locales.ClaudecfgAgyHookFieldNameHint(), "", 1).Disabled(s.working)
 			}
@@ -269,6 +275,9 @@ func (p *Page) hookDialogs() {
 			}
 			widget.InputField("hk-cmd", &s.draft.Command, locales.ClaudecfgAgyHookFieldCommand(), locales.ClaudecfgAgyHookFieldCommandHint(), "", 1).Disabled(s.working)
 			widget.InputField("hk-timeout", &s.timeoutIn, locales.ClaudecfgAgyHookFieldTimeout(), locales.ClaudecfgAgyHookOptionalHint(), "", 1).Disabled(s.working)
+			if s.editProblem != "" {
+				problemText(s.editProblem)
+			}
 		}, func() {
 			widget.DialogButton(locales.CommonCancel(), widget.Plain).Disabled(s.working).OnClick(viewstate.Action(func() { s.editOpen = false }))
 			widget.DialogButton(locales.CommonSave(), widget.Recommend).Disabled(viewstate.Bind(func() bool {

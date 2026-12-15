@@ -46,6 +46,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 bash windows/installer/with-mygo.sh go t
 |---|---|
 | 页面与分隔 | 普通设置页用 `Body`。已有滚动区或固定顶栏时用 `PageColumn()`，最大宽度为 `PageWidth`。横线用 `ui.Divider()`，缩进交给外边距。 |
 | 设置与输入 | 行尾菜单用 `l.SelectRow`。当前值可能不在选项里时用 `l.SelectRowWithValue`，如自定义缩放。卡片单行输入用 `l.InputRow`，表单用 `InputField` 或 `PasswordField`。标题兼作读屏名。 |
+| 编辑弹窗 | `FormDialog` 固定标题和操作栏，字段和错误提示在中间滚动。传入提交状态，等待结果时禁用操作按钮并阻止 Esc 和遮罩关闭。保存失败保留草稿，允许原地重试。 |
 | 确认 | 标准取消与确认用 `Confirm`，传入确认动作和样式。只有「知道了」或多个自定义操作时用 `Alert`。 |
 | 圆形图标键 | `FlatButton`、`FlatButtonOf`、`FlatToggleButton`、`FlatCopyButton` 共用尺寸。外框和图标分别为 `FlatSM` 24/14、`FlatPanel` 26/16、`FlatToolbar` 28/16、`FlatMD` 32/16 DIP。只需调整图形时用 `WithIcon`。 |
 | 紧凑标题和输出 | `RowLabel` 和 `CompactTitle` 让出行尾位置。需要保留路径首尾时用 `PathLabel`。`NumericMeta`（12 DIP）和 `NumericValue`（13 DIP）保持时间和计数完整。日志和任务输出用 `OutputSurface`、`OutputText`，换行与滚动由容器决定。 |
