@@ -25,6 +25,19 @@ internal fun PhoneMcpScreen(
         load = { client.phoneMcpStatus().installStatus() },
         install = { client.installPhoneMcp(it).installStatus() },
         uninstall = { client.uninstallPhoneMcp(it).installStatus() },
+        uninstallPrompt = { tool ->
+            if (tool == null) {
+                ConfigNotice(
+                    Strings.setupPhoneMcpUninstallAllTitle(),
+                    Strings.setupPhoneMcpUninstallAllSummary(),
+                )
+            } else {
+                ConfigNotice(
+                    Strings.setupPhoneMcpUninstallOneTitle(tool),
+                    Strings.setupPhoneMcpUninstallOneSummary(tool),
+                )
+            }
+        },
     ) { status ->
         val legacy = status.harnesses.filter { it.legacyRulesCount > 0 }
         if (legacy.isNotEmpty()) {
