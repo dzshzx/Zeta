@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.setup
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -108,13 +109,17 @@ class PhoneMcpScreenTest : ComposeUiTest() {
         }
     }
 
-    @Test
-    fun uninstallOnlyChangesTheConfirmedTarget() {
+    @Test fun peerUninstallConfirmsPeerTools() = checkUninstall(peer = true)
+
+    @Test fun phoneUninstallConfirmsPhoneTools() = checkUninstall(peer = false)
+
+    private fun checkUninstall(peer: Boolean) {
+        val method = if (peer) "config.peer_mcp" else "config.phone_mcp"
         val removed = CopyOnWriteArrayList<List<String>>()
         val transport =
             InMemoryHubTransport()
-                .onCore("config.peer_mcp.status") { Json.parseToJsonElement(INITIAL_STATUS) }
-                .onCore("config.peer_mcp.uninstall") { params ->
+                .onCore("$method.status") { Json.parseToJsonElement(INITIAL_STATUS) }
+                .onCore("$method.uninstall") { params ->
                     removed.add(
                         params["harnesses"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty(),
                     )
@@ -128,27 +133,43 @@ class PhoneMcpScreenTest : ComposeUiTest() {
                     LocalDeviceSettings provides harness.deviceSettings,
                     LocalHubBridge provides harness.bridge,
                 ) {
-                    PeerMcpScreen(backend = Backends.LOCAL, onBack = {})
+                    if (peer) PeerMcpScreen(backend = Backends.LOCAL, onBack = {})
+                    else PhoneMcpScreen(Backends.LOCAL, {}, {})
                 }
             }
             val uninstall = Strings.setupPhoneMcpUninstall()
-            val one = Strings.setupPhoneMcpUninstallOneTitle(Harnesses.shortTitle(Harnesses.CLAUDE))
-            val all = Strings.setupPhoneMcpUninstallAllTitle()
+            val name = Harnesses.shortTitle(Harnesses.CLAUDE)
+            val one =
+                if (peer) Strings.setupPeerMcpUninstallOneTitle(name)
+                else Strings.setupPhoneMcpUninstallOneTitle(name)
+            val oneSummary =
+                if (peer) Strings.setupPeerMcpUninstallOneSummary(name)
+                else Strings.setupPhoneMcpUninstallOneSummary(name)
+            val all =
+                if (peer) Strings.setupPeerMcpUninstallAllTitle()
+                else Strings.setupPhoneMcpUninstallAllTitle()
+            val allSummary =
+                if (peer) Strings.setupPeerMcpUninstallAllSummary()
+                else Strings.setupPhoneMcpUninstallAllSummary()
+            val ready = hasText(Strings.setupPhoneMcpUninstallAll()) and isEnabled() and IsPlaced
             awaitNodes(hasText(uninstall))
             compose.tap(uninstall)
             awaitNodes(hasText(one))
+            awaitNodes(hasText(oneSummary))
             compose.onAllNodes(hasText(uninstall)).onLast().performClick()
-            awaitUi { removed.size == 1 && !present(hasText(one)) }
+            awaitUi { removed.size == 1 && !present(hasText(one)) && present(ready) }
             assertEquals(listOf(Harnesses.CLAUDE), removed.single())
             compose.tap(Strings.setupPhoneMcpUninstallAll())
             awaitNodes(hasText(all))
+            awaitNodes(hasText(allSummary))
             compose.tap(Strings.commonCancel())
             awaitNodes(hasText(all), present = false)
             assertEquals(1, removed.size)
             compose.tap(Strings.setupPhoneMcpUninstallAll())
             awaitNodes(hasText(all))
+            awaitNodes(hasText(allSummary))
             compose.onAllNodes(hasText(uninstall)).onLast().performClick()
-            awaitUi { removed.size == 2 }
+            awaitUi { removed.size == 2 && !present(hasText(all)) && present(ready) }
             assertTrue(removed.last().isEmpty())
         }
     }

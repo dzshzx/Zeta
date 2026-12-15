@@ -16,6 +16,19 @@ internal fun PeerMcpScreen(backend: String, onBack: () -> Unit) {
         load = { client.peerMcpStatus().installStatus() },
         install = { client.installPeerMcp(it).installStatus() },
         uninstall = { client.uninstallPeerMcp(it).installStatus() },
+        uninstallPrompt = { tool ->
+            if (tool == null) {
+                ConfigNotice(
+                    Strings.setupPeerMcpUninstallAllTitle(),
+                    Strings.setupPeerMcpUninstallAllSummary(),
+                )
+            } else {
+                ConfigNotice(
+                    Strings.setupPeerMcpUninstallOneTitle(tool),
+                    Strings.setupPeerMcpUninstallOneSummary(tool),
+                )
+            }
+        },
     )
 }
 

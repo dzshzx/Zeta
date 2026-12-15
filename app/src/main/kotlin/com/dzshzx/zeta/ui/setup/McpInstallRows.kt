@@ -49,7 +49,7 @@ internal data class McpInstallStatus(
     val cachedTools: Int? = null,
 )
 
-// 空列表让核心操作全部工具，null 只表示当前没有待确认的目标。
+// McpTarget() 指全部工具，外层的 null 表示没有待确认的卸载。
 private data class McpTarget(val harness: String? = null) {
     val key
         get() = harness ?: "all"
@@ -68,6 +68,7 @@ internal fun McpInstallPage(
     load: () -> McpInstallStatus,
     install: (List<String>) -> McpInstallStatus,
     uninstall: (List<String>) -> McpInstallStatus,
+    uninstallPrompt: (toolName: String?) -> ConfigNotice,
     extra: LazyListScope.(McpInstallStatus) -> Unit = {},
 ) =
     key(backend) {
@@ -96,6 +97,7 @@ internal fun McpInstallPage(
                 ConfigNoticeDialog(state.notice) { state.notice = null }
                 McpUninstallDialog(
                     target = uninstalling,
+                    prompt = uninstallPrompt,
                     onDismiss = { uninstalling = null },
                     onConfirm = { target ->
                         uninstalling = null
@@ -149,18 +151,18 @@ internal fun McpInstallPage(
 @Composable
 private fun McpUninstallDialog(
     target: McpTarget?,
+    prompt: (String?) -> ConfigNotice,
     onDismiss: () -> Unit,
     onConfirm: (McpTarget) -> Unit,
 ) {
-    val name = rememberRetained(target)?.harness?.let { Harnesses.shortTitle(it) }
+    val notice =
+        rememberRetained(target)?.let { shown ->
+            prompt(shown.harness?.let { Harnesses.shortTitle(it) })
+        }
     ConfirmDialog(
         show = target != null,
-        title =
-            if (name == null) Strings.setupPhoneMcpUninstallAllTitle()
-            else Strings.setupPhoneMcpUninstallOneTitle(name),
-        summary =
-            if (name == null) Strings.setupPhoneMcpUninstallAllSummary()
-            else Strings.setupPhoneMcpUninstallOneSummary(name),
+        title = notice?.title,
+        summary = notice?.message,
         confirmText = Strings.setupPhoneMcpUninstall(),
         destructive = true,
         onConfirm = { target?.let(onConfirm) },
