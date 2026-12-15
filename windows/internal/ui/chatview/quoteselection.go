@@ -85,7 +85,7 @@ func (ch *Chat) selectionAction(port ui.Element) {
 	hasSelection := ui.NewMemo(func() bool {
 		return !port.Selecting() && len(port.SelectedTexts()) > 0
 	})
-	ui.DynamicOn(func() point {
+	position := ui.NewMemo(func() point {
 		if !active() || !port.FocusWithin() || !hasSelection.Get() || ch.list == nil {
 			return point{}
 		}
@@ -104,12 +104,13 @@ func (ch *Chat) selectionAction(port ui.Element) {
 			top = y + 18
 		}
 		return point{left, top}
-	}, func(p point) {
-		if p == (point{}) {
-			return
-		}
+	})
+	ui.Show(func() bool { return position.Get() != (point{}) }, func() {
 		ui.Overlay(func() {
-			btn := ui.ButtonBase().Style(s.Position(s.Absolute), s.Left(p.x), s.Top(p.y), s.Width(width), s.Height(height), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).
+			btn := ui.ButtonBase().Style(s.Position(s.Absolute),
+				s.Left(func() s.Length { return s.Px(position.Get().x) }),
+				s.Top(func() s.Length { return s.Px(position.Get().y) }),
+				s.Width(width), s.Height(height), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).
 				Label(locales.ChatQuoteSelection()).KeepFocus().OnClick(viewstate.Action(func() {
 				if ch.Quote != nil {
 					if text := selectedAnswer(port.SelectedTexts()); strings.TrimSpace(text) != "" {

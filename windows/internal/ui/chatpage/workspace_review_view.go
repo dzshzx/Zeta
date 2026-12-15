@@ -262,7 +262,7 @@ func (a *Page) reviewTree(p *chatPane, t *workspaceTab, wide bool) {
 						}
 					})
 				}).RowHeight(workspaceFileRowHeight).RowLabel(func(f coreapi.ReviewFile) string { return f.Path })
-				list.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.MaxHeight(float32(len(files))*workspaceFileRowHeight)).TrackScroll(r.scroll)
+				list.Style(widget.ScrollBounds(), s.Grow(1), s.MaxHeight(float32(len(files))*workspaceFileRowHeight)).TrackScroll(r.scroll)
 			})
 			if r.overview.Truncated {
 				widget.Footnote(locales.WsReviewTruncated())
