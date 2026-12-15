@@ -60,7 +60,8 @@ private class RevealNode(
     private var text: String?,
     private var atoms: List<IntRange>,
 ) : Modifier.Node(), LayoutModifierNode, DrawModifierNode, RevealTarget {
-    private var measuredLine = LINE_NONE
+    private var contentHeight = 0
+    private var measuredHeight = -1
     private val clip = Path()
 
     override fun onAttach() {
@@ -96,7 +97,8 @@ private class RevealNode(
     override fun onRevealProgress() {
         if (!isAttached) return
         invalidateDraw()
-        if (visibleLine() != measuredLine) invalidateMeasurement()
+        // 末行从部分显现到全部显现往往不改变高度，无需再测一次整条消息。
+        if (visibleHeight() != measuredHeight) invalidateMeasurement()
     }
 
     private fun visibleLine(): Int {
@@ -117,21 +119,19 @@ private class RevealNode(
         constraints: Constraints,
     ): MeasureResult {
         val placeable = measurable.measure(constraints)
-        val line = visibleLine()
-        measuredLine = line
-        val height =
-            when (line) {
-                LINE_ALL -> placeable.height
-                LINE_NONE -> 0
-                else -> {
-                    val bottom = tracker.layout?.getLineBottom(line) ?: 0f
-                    min(ceil(bottom).toInt(), placeable.height)
-                }
-            }
-        return layout(placeable.width, constraints.constrainHeight(height)) {
+        contentHeight = placeable.height
+        measuredHeight = visibleHeight()
+        return layout(placeable.width, constraints.constrainHeight(measuredHeight)) {
             placeable.place(0, 0)
         }
     }
+
+    private fun visibleHeight(): Int =
+        when (val line = visibleLine()) {
+            LINE_ALL -> contentHeight
+            LINE_NONE -> 0
+            else -> min(ceil(tracker.layout?.getLineBottom(line) ?: 0f).toInt(), contentHeight)
+        }
 
     override fun IntrinsicMeasureScope.minIntrinsicWidth(
         measurable: IntrinsicMeasurable,

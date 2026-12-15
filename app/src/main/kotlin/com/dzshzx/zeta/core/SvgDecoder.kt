@@ -96,7 +96,7 @@ internal object SvgDecoder {
         return null
     }
 
-    fun decodeWithin(bytes: ByteArray, edge: Int): Images.Decoded {
+    fun decodeWithin(bytes: ByteArray, edge: Int, cropPx: Int = 0): Images.Decoded {
         val targetEdge = edge.coerceAtLeast(1)
         return synchronized(renderLock) {
             SVG.registerExternalFileResolver(disabledExternalResolver)
@@ -128,7 +128,8 @@ internal object SvgDecoder {
                 svg.setDocumentViewBox(0f, 0f, srcW, srcH)
             }
             val longest = maxOf(srcW, srcH).coerceAtLeast(1f)
-            val scale = targetEdge.toFloat() / longest
+            val fullScale = targetEdge.toFloat() / longest
+            val scale = if (cropPx > 0) minOf(fullScale, cropPx / minOf(srcW, srcH)) else fullScale
             val outW = (srcW * scale).roundToInt().coerceAtLeast(1)
             val outH = (srcH * scale).roundToInt().coerceAtLeast(1)
             svg.setDocumentWidth(outW.toFloat())
@@ -142,6 +143,7 @@ internal object SvgDecoder {
                 bitmap = bitmap,
                 sourceWidth = srcW.roundToInt().coerceAtLeast(1),
                 sourceHeight = srcH.roundToInt().coerceAtLeast(1),
+                fullSize = scale == fullScale,
             )
         }
     }

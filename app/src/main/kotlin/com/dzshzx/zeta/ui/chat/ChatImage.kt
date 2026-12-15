@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -63,15 +64,15 @@ data class ImageLoadContext(
 val LocalImageContext = staticCompositionLocalOf { ImageLoadContext() }
 
 @Composable
-fun rememberChatImage(ref: ImageRef): Loaded? {
+fun rememberChatImage(ref: ImageRef, cropPx: Int = 0): Loaded? {
     val bridge = LocalHubBridge.current
     val platform = LocalOptionalPlatform.current
     val backend = LocalBackend.current
     val imageContext = LocalImageContext.current
     val convId = imageContext.conversation?.hubConvId.orEmpty()
     val cacheKey = imageContext.cacheKey(ref, backend, convId)
-    return key(cacheKey) {
-        produceState(initialValue = ImageStore.cached(cacheKey)?.let(::Loaded)) {
+    return key(cacheKey, cropPx) {
+        produceState(initialValue = ImageStore.cached(cacheKey, cropPx)?.let(::Loaded)) {
                 if (value == null) {
                     value =
                         Loaded(
@@ -83,6 +84,7 @@ fun rememberChatImage(ref: ImageRef): Loaded? {
                                 convId,
                                 imageContext.subagentId,
                                 imageContext.conversation?.key.orEmpty(),
+                                cropPx,
                             ),
                         )
                 }
@@ -118,7 +120,7 @@ fun ChatThumbnail(
     modifier: Modifier = Modifier,
     onRemove: (() -> Unit)? = null,
 ) {
-    val loaded = rememberChatImage(ref)
+    val loaded = rememberChatImage(ref, cropPx = with(LocalDensity.current) { size.roundToPx() })
     var viewing by remember { mutableStateOf(false) }
     Thumbnail(
         image = loaded?.bitmap,

@@ -65,6 +65,7 @@ import com.dzshzx.zeta.core.hub.wire.StepPatchWire
 import com.dzshzx.zeta.core.hub.wire.TodoWire
 import com.dzshzx.zeta.core.hub.wire.TurnActivityWire
 import com.dzshzx.zeta.core.workStepOf
+import java.util.EnumSet
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -286,21 +287,20 @@ internal object HubChatDecoder {
     }
 
     private fun detectOmittedFields(wire: ChatWire): Set<ChatOmittedField> =
-        listOf(
-                wire.commands to ChatOmittedField.Commands,
-                wire.composer to ChatOmittedField.Composer,
-                wire.tasks to ChatOmittedField.Tasks,
-                wire.todos to ChatOmittedField.Todos,
-                wire.artifacts to ChatOmittedField.Artifacts,
-                wire.swarm to ChatOmittedField.Swarm,
-                wire.agentTree to ChatOmittedField.AgentTree,
-                wire.workflows to ChatOmittedField.Workflows,
-                wire.crewRecords to ChatOmittedField.CrewRecords,
-                wire.swarmCrew to ChatOmittedField.SwarmCrew,
-                wire.prompts to ChatOmittedField.Prompts,
-                wire.rawQueued to ChatOmittedField.RawQueued,
-            )
-            .mapNotNullTo(LinkedHashSet()) { (opt, field) -> field.takeIf { opt.isAbsent } }
+        EnumSet.noneOf(ChatOmittedField::class.java).apply {
+            if (wire.commands.isAbsent) add(ChatOmittedField.Commands)
+            if (wire.composer.isAbsent) add(ChatOmittedField.Composer)
+            if (wire.tasks.isAbsent) add(ChatOmittedField.Tasks)
+            if (wire.todos.isAbsent) add(ChatOmittedField.Todos)
+            if (wire.artifacts.isAbsent) add(ChatOmittedField.Artifacts)
+            if (wire.swarm.isAbsent) add(ChatOmittedField.Swarm)
+            if (wire.agentTree.isAbsent) add(ChatOmittedField.AgentTree)
+            if (wire.workflows.isAbsent) add(ChatOmittedField.Workflows)
+            if (wire.crewRecords.isAbsent) add(ChatOmittedField.CrewRecords)
+            if (wire.swarmCrew.isAbsent) add(ChatOmittedField.SwarmCrew)
+            if (wire.prompts.isAbsent) add(ChatOmittedField.Prompts)
+            if (wire.rawQueued.isAbsent) add(ChatOmittedField.RawQueued)
+        }
 
     fun decodePrompts(array: JsonArray?): List<UserPrompt> =
         array.orEmpty().filterIsInstance<JsonObject>().mapNotNull(::userPromptOf)

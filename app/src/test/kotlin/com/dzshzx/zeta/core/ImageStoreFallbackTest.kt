@@ -1,12 +1,19 @@
 package com.dzshzx.zeta.core
 
 import android.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -25,6 +32,102 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [37])
 class ImageStoreFallbackTest {
     @After fun clear() = ImageStore.clearMemory()
+
+    @Test
+    fun thumbnailDecodesAtDisplaySizeAndOpensTheOriginalWithoutRefetching() = runBlocking {
+        ImageStore.clearMemory()
+        val data = testPicture(1600, 1200, Color.RED).substringAfter(";base64,")
+        val transport =
+            InMemoryHubTransport().onCall("image") {
+                Json.parseToJsonElement("""{"data":"$data"}""")
+            }
+        val bridge = HubBridge { transport }
+        val file = FileImage("/workspace/photo.png")
+        val key = ImageStore.cacheKey(file, Backends.LOCAL, "conv")
+        try {
+            suspend fun load(cropPx: Int) =
+                checkNotNull(
+                    ImageStore.load(bridge, null, file, Backends.LOCAL, "conv", cropPx = cropPx),
+                )
+            val thumb = load(240)
+            assertEquals(320 to 240, thumb.width to thumb.height)
+            assertSame(thumb, load(160))
+            assertNull(ImageStore.cached(key))
+            val source = checkNotNull(ImageStore.original(key))
+            assertArrayEquals(Base64.getDecoder().decode(data), source)
+            assertEquals(320L * 240 * 4 + source.size, ImageStore.memoryBytes())
+
+            val full = load(0)
+            assertEquals(1600 to 1200, full.width to full.height)
+            assertTrue(
+                thumb.asAndroidBitmap().allocationByteCount * 20 <
+                    full.asAndroidBitmap().allocationByteCount,
+            )
+            assertSame(full, load(240))
+            assertSame(source, ImageStore.original(key))
+            assertEquals(1, transport.calls("image").size)
+        } finally {
+            bridge.close()
+            transport.shutdown()
+        }
+    }
+
+    @Test
+    fun oversizedPreviewDoesNotEvictOtherThumbnails() = runBlocking {
+        val backend = Backends.LOCAL
+        val small = InlineImage("thumb", testPicture(8, 8, Color.BLUE).substringAfter(";base64,"))
+        val retained = checkNotNull(ImageStore.load(null, null, small, backend))
+        val svg =
+            """<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>""".toByteArray()
+        val data = Base64.getEncoder().encodeToString(svg)
+        val transport =
+            InMemoryHubTransport().onCore("sessions.image") {
+                Json.parseToJsonElement("""{"data":"$data"}""")
+            }
+        val bridge = HubBridge { transport }
+        val image = SessionImage("/test", "large", minEdge = 4096)
+        try {
+            val full = checkNotNull(ImageStore.load(bridge, null, image, backend))
+            assertEquals(4096, full.width)
+            assertSame(retained, ImageStore.cached(ImageStore.cacheKey(small, backend)))
+            assertArrayEquals(svg, ImageStore.original(ImageStore.cacheKey(image, backend)))
+        } finally {
+            bridge.close()
+            transport.shutdown()
+        }
+    }
+
+    @Test
+    fun fullImageJoiningAnInflightThumbnailGetsItsOwnResolution() = runBlocking {
+        val data = testPicture(400, 300, Color.BLUE).substringAfter(";base64,")
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val transport =
+            InMemoryHubTransport().onCall("image") {
+                started.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+                Json.parseToJsonElement("""{"data":"$data"}""")
+            }
+        val bridge = HubBridge { transport }
+        val file = FileImage("/workspace/inflight.png")
+        try {
+            fun load(cropPx: Int) =
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    ImageStore.load(bridge, null, file, Backends.LOCAL, "conv", cropPx = cropPx)
+                }
+            val thumb = load(120)
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            val full = load(0)
+            release.countDown()
+            assertEquals(160, thumb.await()?.width)
+            assertEquals(400, full.await()?.width)
+            assertEquals(1, transport.calls("image").size)
+        } finally {
+            release.countDown()
+            bridge.close()
+            transport.shutdown()
+        }
+    }
 
     @Test
     fun missingLocalFileDelegatesToHubImageRpcWithConvAndSubagent() = runBlocking {

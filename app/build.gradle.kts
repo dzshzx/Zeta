@@ -1,3 +1,5 @@
+import groovy.json.JsonGenerator
+import groovy.json.JsonSlurper
 import java.time.Duration
 import javax.inject.Inject
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
@@ -606,9 +608,8 @@ androidComponents {
 }
 
 /**
- * 文字表（docs/i18n.md）放进包里：[catalogs] 的每个目录里的 <语言>.json 放成 Java 资源 locales/<名字>/<语言>.json， Catalog
- * 经类加载器读。两份文字表的文件同名（zh-Hans.json、en.json），所以按名字分目录放，不能把两个目录直接设成资源目录。用 Java 资源而不用 assets：读它不要
- * Context，不带 Robolectric 的单元测试里也读得到（类路径上有）。
+ * 把文字表（docs/i18n.md）放成 Java 资源 locales/<名字>/<语言>.json。构建时去掉 ARB 的翻译说明，手机首次取字时只解码键和消息。
+ * 按名字分目录避免两份文字表的同名文件冲突。用 Java 资源可以经类加载器读取，不需要 Context，纯 JVM 单元测试也能用。
  */
 abstract class CatalogResourcesTask : DefaultTask() {
     /** 名字 → 文字表目录（只取其中的 .json；Go 代码等别的文件不放进去）。 */
@@ -630,10 +631,19 @@ abstract class CatalogResourcesTask : DefaultTask() {
         val out = outputDir.get().asFile
         out.deleteRecursively()
         harnesses.get().asFile.copyTo(File(out, "harnesses.json"))
+        val generator = JsonGenerator.Options().disableUnicodeEscaping().build()
         for ((name, dir) in catalogs.get()) {
             val json = dir.asFile.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
             check(json.isNotEmpty()) { "文字表目录 $dir 里没有 .json" }
-            json.forEach { it.copyTo(File(out, "locales/$name/${it.name}")) }
+            val target = out.resolve("locales/$name").apply { mkdirs() }
+            for (file in json) {
+                val arb = JsonSlurper().parse(file, "UTF-8") as Map<*, *>
+                val messages = arb.filterKeys { it is String && !it.startsWith('@') }
+                for ((key, value) in messages) {
+                    check(value is String) { "$file 里 $key 的值不是字符串" }
+                }
+                target.resolve(file.name).writeText(generator.toJson(messages))
+            }
         }
     }
 }
@@ -646,6 +656,14 @@ val catalogResources =
         harnesses.set(helperModule.file("harnessdef/harnesses.json"))
         outputDir.set(layout.buildDirectory.dir("generated/catalogs"))
     }
+
+// CatalogTest 对照原始 ARB 核对包里的每条消息。
+tasks.withType<Test>().configureEach {
+    inputs
+        .files(catalogResources.map { it.files })
+        .withPropertyName("catalogSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
 
 androidComponents {
     onVariants { variant ->

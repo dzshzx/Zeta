@@ -148,9 +148,7 @@ internal constructor(
         get() = environment.working
 
     /** 若尚未就绪则启动一次本机环境检查。 */
-    fun ensureEnvironmentChecked() {
-        environment.takeIf { !it.ready }?.checkSetup()
-    }
+    fun ensureEnvironmentChecked() = environment.ensureChecked()
 
     /** 本机默认家目录（来自 Debian 环境配置）。 */
     val localHome: String?

@@ -107,6 +107,7 @@ class ImageViewerLoadingTest : ComposeUiTest() {
             compose.onNodeWithContentDescription(Strings.chatShare()).assertIsEnabled()
         }
         checkExport()
+        ImageStore.clearMemory()
         refs.value = listOf(first, first.copy(image = "second-$tag"))
         compose.waitForIdle()
         compose.onAllNodesWithText("1 / 2").assertCountEquals(1)

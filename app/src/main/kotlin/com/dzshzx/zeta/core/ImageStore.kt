@@ -23,15 +23,35 @@ object ImageStore {
     private const val MAX_EDGE = 2048
     private const val MAX_DECODE_EDGE = 4096
     private const val MAX_DOWNLOAD = 12L * 1024 * 1024
+    private const val PICTURE_BUDGET = 64 * 1024 * 1024
+    private const val ORIGINAL_BUDGET = 32 * 1024 * 1024
 
+    /** 同一来源只缓存一份位图。大图能用作缩略图，反过来须从原始字节重新解码。 */
+    private class Picture(decoded: Images.Decoded, val bytes: ByteArray, request: Int) {
+        val bitmap = decoded.bitmap.asImageBitmap()
+        val size = decoded.bitmap.allocationByteCount + bytes.size
+        private val cropPx = if (decoded.fullSize) 0 else request
+
+        fun fits(request: Int) = cropPx == 0 || request in 1..cropPx
+    }
+
+    // 可见的缓存位图必须能取回对应原图供保存、分享。位图淘汰后才把原图移到单独的缓存，滚回去时免得再下载。
     private val cache =
-        object : LruCache<CacheKey, ImageBitmap>(64 * 1024 * 1024) {
-            override fun sizeOf(key: CacheKey, value: ImageBitmap): Int =
-                value.width * value.height * 4
+        object : LruCache<CacheKey, Picture>(PICTURE_BUDGET) {
+            override fun sizeOf(key: CacheKey, value: Picture): Int = value.size
+
+            override fun entryRemoved(
+                evicted: Boolean,
+                key: CacheKey,
+                oldValue: Picture,
+                newValue: Picture?,
+            ) {
+                if (evicted) keepOriginal(key, oldValue.bytes)
+            }
         }
 
     private val originals =
-        object : LruCache<CacheKey, ByteArray>(32 * 1024 * 1024) {
+        object : LruCache<CacheKey, ByteArray>(ORIGINAL_BUDGET) {
             override fun sizeOf(key: CacheKey, value: ByteArray): Int = value.size
         }
 
@@ -71,12 +91,19 @@ object ImageStore {
             is InlineImage -> CacheKey(ref.key, backend, convId, subagentId, conversationKey)
         }
 
-    internal fun cached(key: CacheKey): ImageBitmap? = cache.get(key)
+    internal fun cached(key: CacheKey, cropPx: Int = 0): ImageBitmap? =
+        cache.get(key)?.takeIf { it.fits(cropPx) }?.bitmap
 
     /** 取到过的这张图的原始字节；没取过、没取到或已被挤出缓存时为 null。 */
-    internal fun original(key: CacheKey): ByteArray? = originals.get(key)
+    internal fun original(key: CacheKey): ByteArray? = cache.get(key)?.bytes ?: originals.get(key)
 
-    private val loading = ConcurrentHashMap<CacheKey, Deferred<ImageBitmap?>>()
+    private fun keepOriginal(key: CacheKey, bytes: ByteArray) {
+        if (bytes.size <= ORIGINAL_BUDGET) originals.put(key, bytes)
+    }
+
+    private class Load(val cropPx: Int, val result: Deferred<Picture?>)
+
+    private val loading = ConcurrentHashMap<CacheKey, Load>()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -102,48 +129,62 @@ object ImageStore {
         convId: String = "",
         subagentId: String = "",
         conversationKey: String = "",
+        cropPx: Int = 0,
     ): ImageBitmap? {
         val key = cacheKey(ref, backend, convId, subagentId, conversationKey)
-        cache.get(key)?.let {
-            return it
-        }
-        if (key in failed) return null
-        val job =
-            loading.computeIfAbsent(key) {
-                scope.async(start = CoroutineStart.LAZY) {
-                    try {
-                        fetchAndKeep(bridge, platform, ref, backend, key, convId, subagentId)
-                    } finally {
-                        loading.remove(key)
-                    }
-                }
+        // 大小图并发时共享同一次取图。若先解出的是缩略图，只有需要更大尺寸的调用会再解码。
+        while (true) {
+            cached(key, cropPx)?.let {
+                return it
             }
-        job.start()
-        return job.await()
+            if (key in failed) return null
+            val job =
+                loading.computeIfAbsent(key) {
+                    Load(
+                        cropPx,
+                        scope.async(start = CoroutineStart.LAZY) {
+                            try {
+                                fetchAndKeep(key, ref, cropPx) {
+                                    fetchBytes(bridge, platform, ref, backend, convId, subagentId)
+                                }
+                            } finally {
+                                loading.remove(key)
+                            }
+                        },
+                    )
+                }
+            val picture = job.result.await()
+            if (picture == null) {
+                if (job.cropPx == cropPx) return null
+            } else if (picture.fits(cropPx)) return picture.bitmap
+        }
     }
 
-    private fun fetchAndKeep(
-        bridge: HubBridge?,
-        platform: PlatformCoordinator?,
-        ref: ImageRef,
-        backend: String,
+    private inline fun fetchAndKeep(
         key: CacheKey,
-        convId: String,
-        subagentId: String,
-    ): ImageBitmap? {
-        val loaded = runCatching {
-            fetchBytes(bridge, platform, ref, backend, convId, subagentId)?.let {
-                it to decode(it, ref)
-            }
-        }
-            .getOrNull()
-        if (loaded == null) {
+        ref: ImageRef,
+        cropPx: Int,
+        fetch: () -> ByteArray?,
+    ): Picture? {
+        val previous = cache.get(key)
+        if (previous != null && previous.fits(cropPx)) return previous
+        val bytes = previous?.bytes ?: originals.get(key) ?: runCatching { fetch() }.getOrNull()
+        if (bytes == null) {
             failed.add(key)
             return null
         }
-        originals.put(key, loaded.first)
-        cache.put(key, loaded.second)
-        return loaded.second
+        val loaded = runCatching {
+            Picture(Images.decodeWithin(bytes, decodeMaxEdge(ref), cropPx), bytes, cropPx)
+        }
+            .getOrNull()
+        // 大图解码失败不影响已有缩略图；超出预算的单张图不能把整批其他位图挤掉。
+        if (loaded != null && loaded.size <= PICTURE_BUDGET) {
+            originals.remove(key)
+            cache.put(key, loaded)
+        } else if (previous == null) {
+            keepOriginal(key, bytes)
+        }
+        return loaded
     }
 
     private fun fetchBytes(
@@ -313,7 +354,4 @@ object ImageStore {
         } else {
             MAX_EDGE
         }
-
-    private fun decode(bytes: ByteArray, ref: ImageRef): ImageBitmap =
-        Images.decodeWithin(bytes, decodeMaxEdge(ref)).bitmap.asImageBitmap()
 }

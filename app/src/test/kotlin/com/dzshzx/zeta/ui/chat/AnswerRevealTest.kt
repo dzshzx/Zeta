@@ -4,13 +4,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasText
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.ThoughtItem
+import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.conv.ItemAppend
+import com.dzshzx.zeta.core.conv.ItemsChange
+import com.dzshzx.zeta.core.coreItems
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,6 +96,50 @@ class AnswerRevealTest : AnswerRevealHarness(motionScale = 1f) {
 }
 
 class AnswerRevealNoMotionTest : AnswerRevealHarness(motionScale = 0f) {
+    @Test
+    fun visibleRowsReceiveNewTextWithoutRebuildingTheConversation() {
+        val runtime = Fixtures.readyRuntime(app)
+        val conversation = runtime.conversations.current
+        val user = UserItem("u", "问题")
+        runtime.showChat(
+            "对话",
+            listOf(user, ThoughtItem("t", "准备", true), AnswerItem("a", "第一段", true)),
+        )
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
+            }
+        }
+        awaitNodes(hasText("第一段"))
+        fun append(index: Int, id: String, text: String) {
+            compose.runOnUiThread {
+                val change =
+                    ItemsChange(false, index, 0, emptyList(), append = ItemAppend(id, text = text))
+                conversation.coreItems(checkNotNull(change.applyTo(conversation.items)))
+            }
+        }
+        val rows = conversation.messageRows
+        append(2, "a", "继续")
+        awaitNodes(hasText("第一段继续"))
+        assertSame(rows, conversation.messageRows)
+        append(1, "t", "完成")
+        awaitNodes(hasText("准备完成"))
+        append(1, "t", "，继续")
+        awaitNodes(hasText("准备完成，继续"))
+        compose.runOnUiThread {
+            conversation.coreItems(listOf(user, AnswerItem("a", "最后一段", false)))
+        }
+        awaitNodes(hasText("最后一段"))
+        awaitNodes(hasText("第一段继续"), present = false)
+    }
+
     @Test
     fun newTextIsShownAtOnce() {
         streamThenFinishWithTail()

@@ -30,6 +30,7 @@ import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.conv.WorkflowPage
 import com.dzshzx.zeta.core.conv.WorkflowRun
+import com.dzshzx.zeta.core.conv.singleChangeFrom
 import com.dzshzx.zeta.core.hub.HubBackgroundInfo
 import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
 import com.dzshzx.zeta.core.hub.HubChatState
@@ -150,26 +151,32 @@ class Conversation(
         get() = store.convOps
 
     val items: List<ChatItem>
-        get() {
-            val notices = slots.localNotices
-            val base = slots.viewItems
-            return if (notices.isEmpty()) base else base + notices
-        }
+        get() = withNotices(slots.viewItems)
 
-    /** 供聊天列表与毛玻璃冻结订阅的条目快照：过滤未展开工作组内非空白 [ThinkingStep] 的纯正文流式追加。 */
+    /** 毛玻璃冻结需要跟着正文变化，但折叠工作组内的非空白思考追加不影响它。 */
     internal val listItems: List<ChatItem>
-        get() {
-            val notices = slots.localNotices
-            val base = slots.listItems
-            return if (notices.isEmpty()) base else base + notices
-        }
+        get() = withNotices(slots.listItems)
+
+    /** 列表只订阅行结构。正在出字的回答和中间说明由可见行从 [listItems] 单独取最新正文。 */
+    internal val messageRows: List<ChatItem>
+        get() = withNotices(slots.messageRows)
+
+    /** 本地通知只追加在末尾，取流式行时不用拼接通知列表。 */
+    internal fun liveMessageAt(index: Int): ChatItem? = slots.listItems.getOrNull(index)
+
+    private fun withNotices(base: List<ChatItem>): List<ChatItem> {
+        val notices = slots.localNotices
+        return if (notices.isEmpty()) base else base + notices
+    }
 
     /** 按工作组与思考步骤 id 取完整实时思考正文（包含被 [listItems] 隔离的流式追加），仅在思考行展开且运行中时订阅。 */
     internal fun liveThinkingText(workId: String, stepId: String, fallback: String): String =
-        items.findThinkingText(workId, stepId, fallback)
+        slots.viewItems.findThinkingText(workId, stepId, fallback)
 
     /** 有没有条目。只在空和非空之间翻转时变：界面上只看有没有的地方读它，不随流式回答的每次更新重组。 */
-    val hasItems by derivedStateOf { listItems.isNotEmpty() }
+    val hasItems by derivedStateOf {
+        slots.messageRows.isNotEmpty() || slots.localNotices.isNotEmpty()
+    }
 
     /** 在回答：核心说的，加上刚发出还没答的、这一轮的结束还没处理完的。 */
     val busy: Boolean
@@ -1160,6 +1167,8 @@ class Conversation(
             mutableStateOf<List<ChatItem>>(initial.view.items, referentialEqualityPolicy())
         var listItems by
             mutableStateOf<List<ChatItem>>(initial.view.items, referentialEqualityPolicy())
+        var messageRows by
+            mutableStateOf<List<ChatItem>>(initial.view.items, referentialEqualityPolicy())
         var localNotices by mutableStateOf(initial.localNotices)
         var localRecalled by mutableStateOf(initial.localRecalled)
 
@@ -1233,12 +1242,13 @@ class Conversation(
         var sandbox by mutableStateOf(initial.view.state.sandbox)
 
         fun publish(before: ConversationSnapshot, next: ConversationSnapshot) {
-            if (next.view.items !== before.view.items) viewItems = next.view.items
-            if (
-                next.view.items !== listItems &&
-                    !isNonBlankThinkingTextUpdateOnly(listItems, next.view.items)
-            ) {
-                listItems = next.view.items
+            val items = next.view.items
+            if (items !== before.view.items) {
+                viewItems = items
+                if (!isNonBlankThinkingTextUpdateOnly(listItems, items)) {
+                    listItems = items
+                    if (!items.isStreamingTextOnlySince(messageRows)) messageRows = items
+                }
             }
             publishLifecycle(next)
             if (next.view.state !== before.view.state) {
@@ -1384,37 +1394,64 @@ internal fun isNonBlankThinkingTextUpdateOnly(
         previous.swarmStatusText == current.swarmStatusText &&
         previous.modelName == current.modelName
 
-/** 判断列表变化是否仅由工作组内已显露 [ThinkingStep] 的纯正文追加引起，用于隔离折叠态思考流式刷新（逆序扫描以在尾部回答流式时 O(1) 失败）。 */
-internal fun isNonBlankThinkingTextUpdateOnly(
-    previous: List<ChatItem>,
-    current: List<ChatItem>,
+/** 只有 append 能单独替换回答或中间说明。空白占位切成正文时，列表仍须更新等待提示和排版。 */
+private fun List<ChatItem>.isStreamingTextOnlySince(rows: List<ChatItem>): Boolean {
+    val index = singleChangeFrom(rows)
+    if (index < 0) return false
+    val old = rows[index]
+    val next = this[index]
+    return when {
+        old is AnswerItem && next is AnswerItem ->
+            old.streaming &&
+                next.streaming &&
+                old.id == next.id &&
+                old.text.isNotBlank() &&
+                next.text.isNotBlank()
+        old is ThoughtItem && next is ThoughtItem ->
+            old.streaming &&
+                next.streaming &&
+                old.id == next.id &&
+                old.text.isNotBlank() &&
+                next.text.isNotBlank()
+        else -> false
+    }
+}
+
+/** 同一位置的连续追加只检查那一项。整份快照和多处更新仍逐项核对。 */
+private inline fun <T> onlyChanges(
+    previous: List<T>,
+    current: List<T>,
+    matches: (T, T) -> Boolean,
 ): Boolean {
-    if (previous.size != current.size || previous.isEmpty()) return false
+    if (previous === current || previous.size != current.size) return false
+    val index = current.singleChangeFrom(previous)
+    if (index >= 0) {
+        val old = previous[index]
+        val new = current[index]
+        return old !== new && matches(old, new)
+    }
     var changed = false
     for (i in previous.lastIndex downTo 0) {
-        val p = previous[i]
-        val c = current[i]
-        if (p === c) continue
-        if (p !is WorkItem || c !is WorkItem || !isSameWorkExceptNonBlankThinkingText(p, c)) {
-            return false
-        }
+        val old = previous[i]
+        val new = current[i]
+        if (old === new) continue
+        if (!matches(old, new)) return false
         changed = true
     }
     return changed
 }
 
-private fun isSameWorkExceptNonBlankThinkingText(prev: WorkItem, curr: WorkItem): Boolean {
-    if (prev.id != curr.id || prev.steps.size != curr.steps.size) return false
-    var changed = false
-    for (i in prev.steps.lastIndex downTo 0) {
-        val ps = prev.steps[i]
-        val cs = curr.steps[i]
-        if (ps === cs) continue
-        if (!isNonBlankThinkingTextAppend(ps, cs)) return false
-        changed = true
+/** 判断列表变化是否仅由工作组内已显露 [ThinkingStep] 的纯正文追加引起。 */
+internal fun isNonBlankThinkingTextUpdateOnly(
+    previous: List<ChatItem>,
+    current: List<ChatItem>,
+): Boolean =
+    onlyChanges(previous, current) { old, new ->
+        old is WorkItem &&
+            new is WorkItem &&
+            old.id == new.id &&
+            onlyChanges(old.steps, new.steps, ::isNonBlankThinkingTextAppend)
     }
-    return changed
-}
 
 private fun isNonBlankThinkingTextAppend(a: WorkStep, b: WorkStep): Boolean =
     a is ThinkingStep &&

@@ -1,8 +1,11 @@
 package com.dzshzx.zeta.i18n
 
 import com.dzshzx.zeta.core.NoticeItem
+import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -42,6 +45,23 @@ class CatalogTest {
     fun quotesFollowIcu() {
         assertEquals("写成 {名字} 的是字面", test.say("quoted"))
         assertEquals("{name} is literal", test.say("quoted", lang = "en"))
+    }
+
+    @Test
+    fun packagedCatalogsMatchEverySourceMessage() {
+        val catalogs =
+            mapOf(Strings.catalog to "src/main/locales", CoreStrings.catalog to "../helper/locales")
+        for ((catalog, dir) in catalogs) {
+            for (lang in UiLanguage.supported) {
+                val file = File(dir, "$lang.json")
+                val source = Json.parseToJsonElement(file.readText()).jsonObject
+                val expected =
+                    source
+                        .filterKeys { !it.startsWith('@') }
+                        .mapValues { it.value.jsonPrimitive.content }
+                assertEquals(file.path, expected, catalog.messages(lang))
+            }
+        }
     }
 
     @Test

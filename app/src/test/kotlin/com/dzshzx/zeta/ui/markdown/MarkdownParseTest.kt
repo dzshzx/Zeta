@@ -262,6 +262,47 @@ class MarkdownParseTest {
     }
 
     @Test
+    fun everyStreamingPrefixMatchesAFreshParseIncludingMarkupAndOffsets() {
+        val samples =
+            listOf(
+                "第一段 ABC 中英文混排。\n\n第二段 1.2 **加粗** 与 [链接](https://example.org)",
+                "普通段落\n---\n\n引用 [文档][a]\n\n[a]: https://example.org",
+                "标题\n\n```kotlin\nval x = 42\n  // 缩进\n\nval s = `value`\n```\n后续内容",
+                "~~~js\n  a\r\n\t b\n~~~\n\n   ```\n    c\n   ```",
+                "一段\n\n- **列表**\n- 带有 `代码` 的一行\n\n| 甲 | 乙 |\n|---|---|\n| 值 | 数 |",
+                "前文\n\n\\(x + 1\\) 后面还有补充\n\n# 标题\n\n> 可见正文",
+            )
+        val session = StreamingGfmParserSession()
+        for (source in samples) {
+            for (i in 1..source.length) {
+                val prefix = source.take(i)
+                val expected =
+                    StreamingGfmParserSession().parse(prefix, false, TestInlineStyle).document
+                val actual = session.parse(prefix, false, TestInlineStyle).document
+                assertEquals(prefix, describe(expected.blocks), describe(actual.blocks))
+                assertEquals(prefix, expected.findSegments(), actual.findSegments())
+                assertEquals(
+                    prefix,
+                    expected.blocks.filterIsInstance<MarkdownTextBlock>().map { it.text },
+                    actual.blocks.filterIsInstance<MarkdownTextBlock>().map { it.text },
+                )
+            }
+            val finished = session.parse(source, true, TestInlineStyle)
+            assertEquals(describe(parseBlocks(source)), describe(finished.document.blocks))
+        }
+    }
+
+    @Test
+    fun addingARealNewlineBeforeTheVirtualFenceReusesTheBlock() {
+        val parser = StreamingGfmParserSession()
+        val code = "```kt\nval x = 1"
+        val first = parser.parse(code, false, TestInlineStyle)
+        val next = parser.parse("$code\n", false, TestInlineStyle)
+        assertSame(first.document.blocks.single(), next.document.blocks.single())
+        assertEquals("$code\n", next.originalSource)
+    }
+
+    @Test
     fun unchangedBlocksAreReusedUntilTheStyleChanges() {
         val session = StreamingGfmParserSession()
         val first = session.parse("第一段\n\n第二", false, TestInlineStyle).document.blocks

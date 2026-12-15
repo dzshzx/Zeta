@@ -32,6 +32,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -117,7 +118,7 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
     }
     val imageContext = LocalImageContext.current
     val backend = LocalBackend.current
-    // 页码会随产物增删而变。原图跟随图片来源，追加图片时仍可导出当前页。
+    // 只保留还在组合中的页面所需的原图。按来源而非页码找，增删产物时也能导出当前页。
     val originals = remember { mutableStateMapOf<ImageStore.CacheKey, ByteArray>() }
     var chrome by remember { mutableStateOf(true) }
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
@@ -159,7 +160,7 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
                             ViewerPage(
                                 ref,
                                 zooms.getOrPut(page) { ZoomState() },
-                                onBytes = { key, bytes -> originals[key] = bytes },
+                                originals = originals,
                                 onTap = { chrome = !chrome },
                             )
                         }
@@ -294,7 +295,7 @@ private fun BarAction(icon: ImageVector, label: String, enabled: Boolean, onClic
 private fun ViewerPage(
     ref: ImageRef,
     zoom: ZoomState,
-    onBytes: (ImageStore.CacheKey, ByteArray) -> Unit,
+    originals: MutableMap<ImageStore.CacheKey, ByteArray>,
     onTap: () -> Unit,
 ) {
     val waiting = ref is RemoteImage && waitsForTap(ref)
@@ -303,7 +304,10 @@ private fun ViewerPage(
     if (bitmap != null) {
         val context = LocalImageContext.current
         val key = context.cacheKey(ref, LocalBackend.current)
-        LaunchedEffect(bitmap, key) { ImageStore.original(key)?.let { onBytes(key, it) } }
+        DisposableEffect(bitmap, key) {
+            ImageStore.original(key)?.let { originals[key] = it }
+            onDispose { originals.remove(key) }
+        }
         ZoomableImage(bitmap, zoom, onTap)
         return
     }

@@ -148,14 +148,17 @@ class EnvController(
     val working: Boolean
         get() = installer.running || maintenance?.running == true
 
-    /** 还没检查或没就绪时去检查一次。 */
+    /** Activity 和后台任务都可能触发冷启动，沿用正在进行的检查。显式换环境仍直接调用 [checkSetup]。 */
+    internal fun ensureChecked() {
+        if (!ready && !checking) checkSetup()
+    }
+
     fun checkSetup() {
         setup = SetupState.Checking
         checking = true
         thread(name = "zeta-setup", isDaemon = true) {
             val saved = settings.env
-            val state = detect(saved)
-            val own = installer.status()
+            val (state, own) = detect(saved)
             DiagEvents.setupChecked(
                 state.name,
                 settings.env?.rootfs ?: saved?.rootfs,
@@ -170,15 +173,13 @@ class EnvController(
         }
     }
 
-    internal var detect: (LinuxEnvConfig?) -> SetupState = ::detectSetupState
+    internal var detect: (LinuxEnvConfig?) -> Pair<SetupState, EnvStatus> = ::detectSetupState
 
-    private fun detectSetupState(saved: LinuxEnvConfig?): SetupState =
-        when {
-            !RootExec.hasRoot() -> SetupState.NoRoot
-            saved != null ->
-                if (LinuxEnv.exists(saved.rootfs)) SetupState.Ready else SetupState.NoEnvironment
-            else -> detectFreshEnv()
-        }
+    private fun detectSetupState(saved: LinuxEnvConfig?): Pair<SetupState, EnvStatus> {
+        if (saved != null) return installer.checkSaved(saved.rootfs)
+        if (!RootExec.hasRoot()) return SetupState.NoRoot to EnvStatus()
+        return detectFreshEnv() to installer.status()
+    }
 
     private fun detectFreshEnv(): SetupState {
         val detected = LinuxEnv.detect(rootfsHint) ?: return SetupState.NoEnvironment
@@ -246,26 +247,20 @@ class EnvController(
     /** 重新查一次登录着的账号。 */
     fun refreshAccount() {
         val config = settings.env ?: return
-        loadAccount("zeta-account", config, { readClaudeAccount(config) }) {
-            setAccount(Harnesses.CLAUDE, it)
+        thread(name = "zeta-account", isDaemon = true) {
+            val status = readClaudeAccount(config) ?: return@thread
+            main.post {
+                if (settings.env?.rootfs == config.rootfs) setAccount(Harnesses.CLAUDE, status)
+            }
         }
-        loadAccount("zeta-agy-account", config, { readHubAccount(Harnesses.AGY) }) {
-            setAccount(Harnesses.AGY, it)
-        }
-        loadAccount("zeta-codex-account", config, { readHubAccount(Harnesses.CODEX) }) {
-            setAccount(Harnesses.CODEX, it)
-        }
-    }
-
-    private fun loadAccount(
-        name: String,
-        config: LinuxEnvConfig,
-        read: () -> AccountStatus?,
-        apply: (AccountStatus) -> Unit,
-    ) {
-        thread(name = name, isDaemon = true) {
-            val shown = read() ?: return@thread
-            main.post { if (settings.env?.rootfs == config.rootfs) apply(shown) }
+        // 这两种账号只读中枢，refreshAccounts 已在工作线程查询、回到主线程交付。
+        val accounts = bridgeProvider()?.accounts ?: return
+        for (harness in listOf(Harnesses.AGY, Harnesses.CODEX)) {
+            accounts.refreshAccounts(Backends.LOCAL, harness) { state ->
+                if (state != null && settings.env?.rootfs == config.rootfs) {
+                    setAccount(harness, hubAccountStatus(state))
+                }
+            }
         }
     }
 
@@ -296,15 +291,13 @@ class EnvController(
             },
         )
 
-    private fun readHubAccount(harness: String): AccountStatus? {
-        val state = runCatching { requestAccountState(harness)() }.getOrNull() ?: return null
-        return state.relay?.let { AccountStatus.relay(it.name, it.baseUrl) }
+    private fun hubAccountStatus(state: AccountsState): AccountStatus =
+        state.relay?.let { AccountStatus.relay(it.name, it.baseUrl) }
             ?: AccountStatus(
                 loggedIn = state.loggedIn,
                 email = state.current?.email?.ifBlank { null },
                 plan = state.current?.plan?.ifBlank { null },
             )
-    }
 
     fun checkHealth() {
         val config = settings.env ?: return

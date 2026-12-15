@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -51,6 +52,58 @@ class StreamingMarkdownStateTest {
         delay(50)
         assertSame(published, state.snapshot)
         again.cancel()
+    }
+
+    @Test
+    fun appendsAndCompletionReachTheParserEvenIfTheRevealClockIsPaused() = runBlocking {
+        val state = StreamingMarkdownState()
+        val consumer = launch { state.runParser() }
+        val reveal = state.revealCoordinator
+        reveal.onResume("")
+        reveal.onDocumentShown("", reveal.epoch, "")
+        fun append(text: String) = state.submit(text, true, TestInlineStyle)
+        append("首段")
+        until("首段") { state.snapshot?.originalSource == "首段" }
+        val tracker = reveal.tracker(0)
+        tracker.attach(
+            object : RevealTarget {
+                override val ready = true
+
+                override fun onRevealProgress() = Unit
+            },
+        )
+        tracker.setText("首段", emptyList())
+        assertFalse(reveal.drained.value)
+        append("首段继续")
+        append("首段继续写")
+        until("显现暂停时的最后一个分片") { state.snapshot?.originalSource == "首段继续写" }
+        assertEquals(0f, tracker.revealed)
+        append("首段继续写完")
+        append("改写")
+        until("改写") { state.snapshot?.originalSource == "改写" }
+        append("改写中")
+        state.submit("改写完成", false, TestInlineStyle)
+        until("终态") { state.snapshot?.isComplete == true }
+        assertEquals("改写完成", state.snapshot?.originalSource)
+        consumer.cancel()
+    }
+
+    @Test
+    fun remountResumesAnUnpublishedTargetEvenBeforeTheOldParserIsCancelled() = runBlocking {
+        val state = StreamingMarkdownState()
+        val lock = sessionLock(state)
+        lock.lock()
+        state.submit("等着排版的正文", true, TestInlineStyle)
+        val first = launch(start = CoroutineStart.UNDISPATCHED) { state.runParser() }
+        state.submit("等着排版的正文", true, TestInlineStyle)
+        val second = launch(start = CoroutineStart.UNDISPATCHED) { state.runParser() }
+        first.cancel()
+        lock.unlock()
+        try {
+            until("重新挂载后补上未发布的正文") { state.snapshot?.originalSource == "等着排版的正文" }
+        } finally {
+            second.cancel()
+        }
     }
 
     @Test

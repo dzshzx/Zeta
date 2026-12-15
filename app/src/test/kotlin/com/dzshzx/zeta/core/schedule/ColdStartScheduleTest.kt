@@ -5,6 +5,7 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.EnvStatus
 import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SetupState
@@ -60,7 +61,7 @@ class ColdStartScheduleTest {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime = testRuntime(app, transport = transport).also(runtimes::add)
         runtime.platform.environment.setup = SetupState.Checking
-        runtime.platform.environment.detect = { result }
+        runtime.platform.environment.detect = { result to EnvStatus() }
         return runtime to transport
     }
 

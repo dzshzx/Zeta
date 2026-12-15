@@ -234,7 +234,8 @@ class SessionList(
             val touchedKeys = incoming.mapTo(HashSet()) { it.pinKey }
             hubPinnedKeys = (hubPinnedKeys - touchedKeys) + patch.pinnedKeys.orEmpty()
         } else {
-            listed(incoming)
+            // 解码器已交出独立的只读快照。没有待确认的改名时无需为每个会话再构造键、复制列表。
+            if (freshTitles.isEmpty()) sessions = incoming else listed(incoming)
             hubPinnedKeys = patch.pinnedKeys.orEmpty()
         }
     }
@@ -284,12 +285,10 @@ class SessionList(
         base: Map<String, Map<String, SessionActivity>>,
         overlay: Map<String, Map<String, SessionActivity>>,
     ): Map<String, Map<String, SessionActivity>> {
-        val out = LinkedHashMap<String, MutableMap<String, SessionActivity>>()
-        for ((backend, map) in base) {
-            out[backend] = LinkedHashMap(map)
-        }
+        val out = LinkedHashMap(base)
         for ((backend, map) in overlay) {
-            val bucket = out.getOrPut(backend) { LinkedHashMap() }
+            val bucket = LinkedHashMap(base[backend].orEmpty())
+            out[backend] = bucket
             for ((id, next) in map) {
                 val prev = bucket[id]
                 bucket[id] =

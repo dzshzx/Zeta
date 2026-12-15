@@ -607,7 +607,7 @@ private fun ConversationMessagesLayer(
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
 ) {
-    val items = whileStarted { conversation.listItems }
+    val items = whileStarted { conversation.messageRows }
     DiscardFinishedMarkdownStates(markdownCache, items)
     val turnList = remember(items) { userTurns(items) }
     val turns = remember(turnList) { TurnIndex(turnList) }

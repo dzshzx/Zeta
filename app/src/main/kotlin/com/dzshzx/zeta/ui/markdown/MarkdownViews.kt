@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,7 @@ import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
 import com.dzshzx.zeta.ui.components.selectableTextBlock
+import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -112,11 +114,7 @@ fun StreamingMarkdown(
     val style = rememberMarkdownStyle(tone)
     val reveal = state.revealCoordinator.takeIf { tone == MarkdownTone.Answer }
     val latestContentProvider = rememberUpdatedState(contentProvider)
-    val latestStreamingState = rememberUpdatedState(isStreaming)
-    LaunchedEffect(state, style.inline) {
-        snapshotFlow { latestContentProvider.value() to latestStreamingState.value }
-            .collect { (text, streaming) -> state.submit(text, streaming, style.inline) }
-    }
+    SubmitMarkdown(state, contentProvider, isStreaming, style.inline)
     LaunchedEffect(state) { state.runParser() }
     if (reveal != null) {
         LifecycleResumeEffect(reveal) {
@@ -130,9 +128,9 @@ fun StreamingMarkdown(
     if (snapshot == null) return
     if (reveal != null) {
         val epoch = reveal.epoch
-        LaunchedEffect(snapshot, epoch) {
-            reveal.retain(leafKeys(snapshot.document))
-            if (reveal.catchingUp) {
+        SideEffect { reveal.retain(snapshot.document) }
+        if (reveal.catchingUp) {
+            LaunchedEffect(snapshot, epoch) {
                 withFrameNanos {}
                 reveal.onDocumentShown(
                     snapshot.originalSource,
@@ -149,6 +147,18 @@ fun StreamingMarkdown(
     ProvideMarkdownLinks {
         MarkdownBlocks(snapshot.document.blocks, scope, modifier, layered = reveal != null)
     }
+}
+
+@Composable
+private fun SubmitMarkdown(
+    state: StreamingMarkdownState,
+    contentProvider: () -> String,
+    streaming: Boolean,
+    inline: MarkdownInlineStyle,
+) {
+    // 只有这个无界面的订阅者随正文追加重组。解析完成后再更新排版，后台和被遮住时暂停读正文。
+    val content = whileStarted(contentProvider)
+    SideEffect { state.submit(content, streaming, inline) }
 }
 
 @Composable
@@ -255,7 +265,7 @@ private fun LazyEntryView(entry: LazyEntry, scope: MarkdownScope) {
     }
 }
 
-private fun leafKeys(document: MarkdownDocument): Set<Int> =
+internal fun leafKeys(document: MarkdownDocument): Set<Int> =
     HashSet<Int>().also { collectLeafKeys(document.blocks, it) }
 
 private fun collectLeafKeys(blocks: List<MarkdownBlock>, into: MutableSet<Int>) {
@@ -266,7 +276,10 @@ private fun collectLeafKeys(blocks: List<MarkdownBlock>, into: MutableSet<Int>) 
             is MarkdownQuote -> collectLeafKeys(block.blocks, into)
             is MarkdownAlert -> collectLeafKeys(block.blocks, into)
             is MarkdownList -> block.items.forEach { collectLeafKeys(it.blocks, into) }
-            is MarkdownTable -> (block.header + block.rows.flatten()).forEach { into += it.start }
+            is MarkdownTable -> {
+                block.header.forEach { into += it.start }
+                block.rows.forEach { row -> row.forEach { into += it.start } }
+            }
             is MarkdownRule -> Unit
         }
     }

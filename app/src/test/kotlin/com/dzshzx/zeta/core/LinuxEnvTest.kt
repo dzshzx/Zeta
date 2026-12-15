@@ -33,7 +33,12 @@ class LinuxEnvTest {
             listOf(
                 LinuxEnv.enterScript(config, "true"),
                 LinuxEnv.androidScript("echo \"\$2\"", "arg"),
-                LinuxEnv.existsScript(LinuxEnv.OWN_ROOTFS),
+                LinuxEnv.androidScript(
+                    "echo \"\$4\"",
+                    "status",
+                    LinuxEnv.OWN_BASE,
+                    LinuxEnv.OWN_ROOTFS,
+                ),
                 LinuxEnv.detectScript(LinuxEnv.OWN_ROOTFS),
             )
         for (script in scripts) {
@@ -60,6 +65,35 @@ class LinuxEnvTest {
                 "$name 不应使用 --propagation private",
                 script.contains("--propagation private"),
             )
+        }
+    }
+
+    @Test
+    fun setupStatusDistinguishesTheSelectedRootFromTheInstallerDirectory() {
+        withTestDir("env-status") { dir ->
+            val saved = dir.resolve("my root's files")
+            fun status(vararg args: String): List<String> {
+                val process =
+                    ProcessBuilder(
+                            "sh",
+                            "src/main/assets/zeta_setup_android.sh",
+                            "busybox",
+                            "status",
+                            dir.path,
+                            *args,
+                        )
+                        .start()
+                val lines = process.inputStream.bufferedReader().use { it.readLines() }
+                assertEquals(0, process.waitFor())
+                return lines
+            }
+            assertEquals(listOf("base=0"), status(saved.path))
+            val bash = saved.resolve("bin/bash")
+            bash.parentFile.mkdirs()
+            bash.writeText("")
+            assertTrue(bash.setExecutable(true))
+            assertEquals(listOf("saved=1", "base=0"), status(saved.path))
+            assertEquals(listOf("base=0"), status())
         }
     }
 

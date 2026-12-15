@@ -7,6 +7,7 @@ import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
+import org.intellij.markdown.parser.MarkdownParser
 
 private val HeadingLevels: Map<IElementType, Int> =
     mapOf(
@@ -43,7 +44,11 @@ private val Containers: Set<IElementType> =
 private val AlertKinds = MarkdownAlertKind.entries.associateBy { it.name.uppercase() }
 
 /** 语法树转成文档模型。[context] 的原文与解析文本等长，块的偏移、公式原文都按它取。 */
-internal class DocumentBuilder(private val context: InlineContext) {
+internal class DocumentBuilder(
+    private val context: InlineContext,
+    private val parser: MarkdownParser,
+    private val normalized: String,
+) {
     private val source = context.source
 
     private var depth = 0
@@ -67,7 +72,9 @@ internal class DocumentBuilder(private val context: InlineContext) {
         }
     }
 
-    private fun inline(nodes: List<ASTNode>) = buildInline(nodes, context)
+    /** 与 GFM 的行内展开范围一致。保留整段上下文和绝对偏移，公式和链接仍从原文取字。 */
+    private fun inlines(node: ASTNode): List<ASTNode> =
+        parser.parseInline(node.type, normalized, node.startOffset, node.endOffset).children
 
     private fun container(node: ASTNode): MarkdownBlock? {
         if (depth >= MAX_NESTING) return rawParagraph(node)
@@ -93,8 +100,8 @@ internal class DocumentBuilder(private val context: InlineContext) {
     }
 
     private fun paragraph(node: ASTNode): MarkdownBlock? {
-        val significant = node.children.filter { it.type !in Separators }
-        val only = significant.singleOrNull()
+        val children = inlines(node)
+        val only = children.singleOrNull { it.type !in Separators }
         if (only != null && only.type == GFMElementTypes.BLOCK_MATH && !isFromParenthesis(only)) {
             val raw = source.substring(only.startOffset, only.endOffset)
             val open = only.children.first()
@@ -102,7 +109,7 @@ internal class DocumentBuilder(private val context: InlineContext) {
             val latex = source.substring(open.endOffset, close.startOffset).trim('\n', ' ', '\t')
             return MarkdownMath(node.startOffset, latex, raw, MathTypesetter.layout(latex, true))
         }
-        val built = inline(node.children)
+        val built = buildInline(children, context)
         if (built.text.isEmpty()) return null
         return MarkdownParagraph(node.startOffset, built.text, built.maths)
     }
@@ -115,7 +122,7 @@ internal class DocumentBuilder(private val context: InlineContext) {
                 it.type == MarkdownTokenTypes.ATX_CONTENT ||
                     it.type == MarkdownTokenTypes.SETEXT_CONTENT
             }
-        val built = inline(content?.children.orEmpty())
+        val built = buildInline(content?.let(::inlines).orEmpty(), context)
         return MarkdownHeading(node.startOffset, level, built.text, built.maths)
     }
 
@@ -245,7 +252,7 @@ internal class DocumentBuilder(private val context: InlineContext) {
     }
 
     private fun cell(node: ASTNode): MarkdownTableCell {
-        val built = inline(node.children)
+        val built = buildInline(inlines(node), context)
         return MarkdownTableCell(node.startOffset, built.text, built.maths)
     }
 
