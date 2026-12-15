@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
@@ -39,7 +40,7 @@ class DayPillsTest : ComposeUiTest() {
             compose.setContent {
                 ZetaTheme(windowBackdrop = false) {
                     CompositionLocalProvider(LocalDensity provides Density(2f, fontScale = 1.8f)) {
-                        Box(Modifier.width(280.dp)) { DayPills(days) { days = it } }
+                        Box(Modifier.width(280.dp)) { DayPills({ days }) { days = it } }
                     }
                 }
             }
@@ -58,6 +59,14 @@ class DayPillsTest : ComposeUiTest() {
             options.last().assertIsOn()
             options.first().assertIsOn().performClick()
             assertEquals(setOf(DayOfWeek.SUNDAY), days)
+
+            // 两个点击之间不推进一帧，第二个点击必须保留第一个刚选中的日期。
+            val clicks =
+                options.slice(1..2).map {
+                    it.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+                }
+            compose.runOnIdle { clicks.forEach { it() } }
+            assertEquals(setOf(DayOfWeek.SUNDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY), days)
         } finally {
             UiLanguage.current = language
         }
