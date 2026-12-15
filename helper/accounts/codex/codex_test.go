@@ -541,3 +541,50 @@ func TestRelayWindowTransitions(t *testing.T) {
 	}
 	check(320000)
 }
+
+func TestCodexCurrentAttributionSplitsSubscriptionAPIKeyAndRelay(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	h := NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
+
+	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-sub-1","access_token":"tok"}}`)
+	if _, err := h.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	name, id, isTarget := CurrentAttribution(home)
+	if name != "codex-a" || isTarget || id == "" || strings.HasPrefix(id, "apikey:") || IsNonQuotaSlot(home, "codex-a") {
+		t.Fatalf("ChatGPT OAuth attribution = (%q, %q, %v)", name, id, isTarget)
+	}
+
+	writeAuthFile(t, home, `{"auth_mode":"apikey","OPENAI_API_KEY":"sk-dummy-official"}`)
+	slotKey, err := h.Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, id, isTarget = CurrentAttribution(home)
+	if name != slotKey || !isTarget || !strings.HasPrefix(id, "apikey:") || !IsNonQuotaSlot(home, slotKey) {
+		t.Fatalf("API Key slot attribution = (%q, %q, %v)", name, id, isTarget)
+	}
+
+	if err := h.SaveRelay(ctx, accounts.RelayInput{Name: "official-key", Key: "sk-relay-official", BaseURL: "https://api.openai.com/v1", Create: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Switch(ctx, "official-key"); err != nil {
+		t.Fatal(err)
+	}
+	name, id, isTarget = CurrentAttribution(home)
+	if name != "official-key" || !isTarget || !strings.HasPrefix(id, "apikey:") {
+		t.Fatalf("official relay attribution = (%q, %q, %v)", name, id, isTarget)
+	}
+
+	if err := h.SaveRelay(ctx, accounts.RelayInput{Name: "third-party", Key: "sk-cpa", BaseURL: "https://cpa.example.com/v1", Create: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Switch(ctx, "third-party"); err != nil {
+		t.Fatal(err)
+	}
+	name, id, isTarget = CurrentAttribution(home)
+	if name != "third-party" || !isTarget || id != "" {
+		t.Fatalf("third-party relay attribution = (%q, %q, %v)", name, id, isTarget)
+	}
+}

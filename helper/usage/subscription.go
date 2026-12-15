@@ -81,7 +81,17 @@ type CostParts struct {
 	Output     float64
 }
 
-var agyCarbonIncreaseAt = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+// Codex 会话计费身份：订阅会员按订阅等值美元计，官方 API Key 按 OpenAI API 标价计，第三方中转仅统计 token 不估价。
+const (
+	CodexBillingSubscription = ""
+	CodexBillingAPI          = "api"
+	CodexBillingRelay        = "relay"
+)
+
+var (
+	agyCarbonIncreaseAt     = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	codexAPIUltrafastFullAt = time.Date(2027, 3, 1, 8, 0, 0, 0, time.UTC)
+)
 
 // SubscriptionRuleFor 返回 (工具, 模型, 档位) 在时刻 at 生效的订阅折算规则。
 func SubscriptionRuleFor(tool, model, tier string, at time.Time) SubscriptionRule {
@@ -288,5 +298,82 @@ func EstimateSubscriptionCost(tool, model, tier string, tokens TokenCounts, at t
 		return 0, false
 	}
 	rule := SubscriptionRuleForNormalized(t, norm, tier, at)
+	return ApplySubscriptionCost(base, rule, tokens, autoApproved), true
+}
+
+// CodexAPIRuleForNormalized 按已归一化模型名返回 OpenAI 官方 API 标价规则（无订阅模型倍率，保留长上下文加价与写缓存费用，速度档按官方 API 价表）。
+func CodexAPIRuleForNormalized(norm, tier string, at time.Time) SubscriptionRule {
+	rule := SubscriptionRule{
+		ModelFactor:        1.0,
+		TierFactor:         1.0,
+		CachedInputFactor:  1.0,
+		CacheWriteFactor:   1.0,
+		LongContextPremium: true,
+	}
+	switch NormalizeTier(tier) {
+	case "fast":
+		rule.TierFactor = codexAPIFastFactor(norm)
+	case "ultrafast":
+		rule.TierFactor = codexAPIUltrafastFactor(norm, at)
+	case "batch", "flex":
+		rule.TierFactor = 0.5
+	}
+	return rule
+}
+
+func codexAPIFastFactor(norm string) float64 {
+	switch norm {
+	case "gpt-5.5":
+		return 2.5
+	case "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol",
+		"gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna",
+		"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
+		"gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex",
+		"gpt-5.2-codex", "gpt-5.2", "gpt-5.1-codex", "gpt-5.1", "gpt-5-codex", "gpt-5":
+		return 2.0
+	case "gpt-5-mini":
+		return 1.8
+	case "gpt-4.1", "gpt-4.1-mini":
+		return 1.75
+	case "gpt-4o":
+		return 1.7
+	case "gpt-4o-mini":
+		return 5.0 / 3.0
+	default:
+		return 1.0
+	}
+}
+
+func codexAPIUltrafastFactor(norm string, at time.Time) float64 {
+	switch norm {
+	case "gpt-6-astra", "gpt-6.1-sol":
+		return 6
+	case "gpt-6.2-astra", "gpt-6.2-sol":
+		if !at.IsZero() && !at.Before(codexAPIUltrafastFullAt) {
+			return 6
+		}
+		return 3
+	default:
+		return 1
+	}
+}
+
+// EstimateCodexCost 按 Codex 会话计费身份（订阅会员、官方 API Key 或第三方中转）折算单次请求美元金额；
+// 第三方中转或未知模型返回 ok 为 false。
+func EstimateCodexCost(billing, model, tier string, tokens TokenCounts, at time.Time, autoApproved bool) (float64, bool) {
+	if billing == CodexBillingRelay || strings.Contains(model, "/") {
+		return 0, false
+	}
+	norm := NormalizeModel("codex", model)
+	base, ok := LookupBasePriceNormalized(norm, at)
+	if !ok {
+		return 0, false
+	}
+	var rule SubscriptionRule
+	if billing == CodexBillingAPI {
+		rule = CodexAPIRuleForNormalized(norm, tier, at)
+	} else {
+		rule = SubscriptionRuleForNormalized("codex", norm, tier, at)
+	}
 	return ApplySubscriptionCost(base, rule, tokens, autoApproved), true
 }

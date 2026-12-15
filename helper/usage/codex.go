@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ type CodexUsage struct {
 	TurnID       string      `json:"turn_id"`
 	Model        string      `json:"model"`
 	Tier         string      `json:"tier,omitempty"`
+	Billing      string      `json:"billing,omitempty"`
 	AtMs         int64       `json:"at_ms,omitempty"`
 	AutoApproved bool        `json:"auto_approved,omitempty"`
 	Window       int64       `json:"window,omitempty"`
@@ -79,6 +81,9 @@ func (t *Tracker) ObserveCodex(s CodexUsage) bool {
 	if s.Model != "" {
 		t.model = s.Model
 	}
+	if s.Billing != "" {
+		t.codexBilling = s.Billing
+	}
 	if s.Window > 0 {
 		t.modelWindow = ptr(s.Window)
 	}
@@ -118,7 +123,8 @@ func (t *Tracker) addCodexTokens(s CodexUsage, tokens Tokens) {
 	}
 	counts := TokenCounts{FreshInput: tokens.Input, CachedInput: tokens.CacheRead, CacheWrite1h: tokens.CacheWrite, Output: tokens.Output}
 	autoApproved := s.AutoApproved || strings.EqualFold(strings.TrimSpace(s.Model), "codex-auto-review")
-	if usd, ok := EstimateSubscriptionCost("codex", s.Model, s.Tier, counts, at, autoApproved); ok && turn.CostUSD != nil {
+	billing := cmp.Or(s.Billing, t.codexBilling)
+	if usd, ok := EstimateCodexCost(billing, s.Model, s.Tier, counts, at, autoApproved); ok && turn.CostUSD != nil {
 		turn.CostUSD = ptr(*turn.CostUSD + usd)
 	} else {
 		turn.CostUSD, turn.CostEstimated = nil, false

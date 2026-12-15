@@ -24,6 +24,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 var accountNamePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
@@ -239,6 +240,39 @@ func (s *Store) CurrentAccount(home string) (name, accountID string, isRelay boo
 		return "", "", false
 	}
 	return s.resolveAccountName(home, ds, ref), ref.key, false
+}
+
+// CurrentAttribution 返回写入会话与切换归属日志的当前名称、匿名账号键与是否为非订阅目标（中转或 API Key）。
+// 官方 API Key（及指向官方地址的 Codex Relay）标记 isTarget=true 并带 "apikey:" 前缀，以便与未知费率的第三方中转区分。
+func (s *Store) CurrentAttribution(home string) (name, accountID string, isTarget bool) {
+	ds := s.LoadDiskState(home)
+	if relay := s.activeRelayFromState(home, ds); relay != "" {
+		if s.spec.RelayBaseURLEnv == "OPENAI_BASE_URL" {
+			if rec, ok := s.readRelayRecord(home, relay); ok && sessionproto.IsOfficialOpenAIBaseURL(rec.BaseURL) {
+				keyFP, _ := s.FileFingerprint(s.RelayKeyPath(home, relay))
+				return relay, "apikey:" + AccountKey("relay:"+relay, keyFP), true
+			}
+		}
+		return relay, "", true
+	}
+	ref, info := s.inspectActiveCred(home)
+	if !info.Valid {
+		return "", "", false
+	}
+	slot := s.resolveAccountName(home, ds, ref)
+	if !info.QuotaEligible {
+		return cmp.Or(slot, "apikey"), "apikey:" + ref.key, true
+	}
+	return slot, ref.key, false
+}
+
+// IsNonQuotaSlot 判断已归档槽位 name 是否为不含订阅额度的 API Key 凭据槽位。
+func (s *Store) IsNonQuotaSlot(home, name string) bool {
+	if !ValidAccountName(name) {
+		return false
+	}
+	_, info := s.inspectCredFile(s.SlotPath(home, name))
+	return info.Valid && !info.QuotaEligible
 }
 
 // resolveAccountName 先检验 ds.Current 对应单个槽位，未命中时再回退扫描 slots/ 目录；

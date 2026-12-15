@@ -158,6 +158,16 @@ func CurrentAccount(home string) (name, accountID string, isRelay bool) {
 	return store.CurrentAccount(home)
 }
 
+// CurrentAttribution 返回当前 Codex 会话归属的名称、身份键与是否为非订阅目标（中转或 API Key）。
+func CurrentAttribution(home string) (name, accountID string, isTarget bool) {
+	return store.CurrentAttribution(home)
+}
+
+// IsNonQuotaSlot 判断已归档 Codex 槽位 name 是否为 API Key 凭据槽位。
+func IsNonQuotaSlot(home, name string) bool {
+	return store.IsNonQuotaSlot(home, name)
+}
+
 func fetchOpenAIModels(ctx context.Context, baseURL, key string) ([]accounts.RelayModel, error) {
 	body, err := accounts.FetchModelsJSON(ctx, openaiModelsEndpoint(baseURL), map[string]string{
 		"Authorization": "Bearer " + key,

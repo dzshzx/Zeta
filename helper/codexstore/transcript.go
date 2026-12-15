@@ -48,6 +48,15 @@ type Timeline struct {
 	usageEvents   []usageEvent
 	openTurnID    string
 	subagentCalls []subagentCallRecord
+	auth          rolloutAuthMeta
+}
+
+type rolloutAuthMeta struct {
+	sessionID        string
+	rootID           string
+	accountScoped    bool
+	creatorAccountID string
+	modelProvider    string
 }
 
 type rolloutLine struct {
@@ -58,17 +67,20 @@ type rolloutLine struct {
 }
 
 type sessionMetaPayload struct {
-	ID            string          `json:"id"`
-	SessionID     string          `json:"session_id"`
-	Cwd           string          `json:"cwd"`
-	Timestamp     string          `json:"timestamp"`
-	AgentNickname string          `json:"agent_nickname"`
-	AgentRole     string          `json:"agent_role"`
-	ThreadSource  string          `json:"thread_source"`
-	Source        json.RawMessage `json:"source"`
-	CLIVersion    string          `json:"cli_version"`
-	HistoryMode   string          `json:"history_mode"`
-	HistoryBase   *historyBase    `json:"history_base"`
+	ID               string          `json:"id"`
+	SessionID        string          `json:"session_id"`
+	Cwd              string          `json:"cwd"`
+	Timestamp        string          `json:"timestamp"`
+	AccountScoped    bool            `json:"account_scoped"`
+	CreatorAccountID string          `json:"creator_account_id"`
+	ModelProvider    string          `json:"model_provider"`
+	AgentNickname    string          `json:"agent_nickname"`
+	AgentRole        string          `json:"agent_role"`
+	ThreadSource     string          `json:"thread_source"`
+	Source           json.RawMessage `json:"source"`
+	CLIVersion       string          `json:"cli_version"`
+	HistoryMode      string          `json:"history_mode"`
+	HistoryBase      *historyBase    `json:"history_base"`
 	// SubagentHistoryStart 是子代理自己的第一行的编号，前面的行是从父会话带来的上下文
 	SubagentHistoryStart int `json:"subagent_history_start_ordinal"`
 }
@@ -329,11 +341,13 @@ type timelineBuilder struct {
 	refPrefix       string
 	forkDepth       int
 	autoReview      bool
+	auth            rolloutAuthMeta
 }
 
 // 用量与可见消息分开记录。请求可能只调用工具，也可能在最后一条文字回复之后才上报用量。
 type usageEvent struct {
 	sample    usage.CodexUsage
+	auth      rolloutAuthMeta
 	childCall string
 	compact   bool
 }
@@ -342,6 +356,16 @@ const compactBoundary = `{"type":"system","subtype":"compact_boundary"}`
 
 // fullUsage 汇总所有轮次，不受消息列表分页影响。
 func (tl *Timeline) fullUsage(children map[string]childUsage) *usage.Tracker {
+	return tl.fullUsageWithDir(tl.codexDir, children, nil)
+}
+
+func (tl *Timeline) fullUsageWithDir(codexDir string, children map[string]childUsage, resolver *rolloutBillingResolver) *usage.Tracker {
+	if codexDir == "" {
+		codexDir = tl.codexDir
+	}
+	if resolver == nil {
+		resolver = &rolloutBillingResolver{}
+	}
 	t := usage.New()
 	for _, ev := range tl.usageEvents {
 		switch {
@@ -350,15 +374,23 @@ func (tl *Timeline) fullUsage(children map[string]childUsage) *usage.Tracker {
 		case ev.childCall != "":
 			samples := children[ev.childCall]
 			keys := slices.SortedFunc(maps.Keys(samples), func(a, b childUsageKey) int {
-				return cmp.Or(cmp.Compare(a.model, b.model), cmp.Compare(a.tier, b.tier), cmp.Compare(a.dayMs, b.dayMs), boolCmp(a.autoReview, b.autoReview))
+				return cmp.Or(cmp.Compare(a.model, b.model), cmp.Compare(a.tier, b.tier), cmp.Compare(a.billing, b.billing), cmp.Compare(a.dayMs, b.dayMs), boolCmp(a.autoReview, b.autoReview))
 			})
 			for _, k := range keys {
 				v := samples[k]
-				sample := usage.CodexUsage{TurnID: ev.sample.TurnID, Model: k.model, Tier: k.tier, AtMs: k.dayMs, AutoApproved: k.autoReview}
+				sample := usage.CodexUsage{TurnID: ev.sample.TurnID, Model: k.model, Tier: k.tier, Billing: k.billing, AtMs: k.dayMs, AutoApproved: k.autoReview}
 				t.AddCodexChild(sample, usage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]})
 			}
 		default:
-			t.ObserveCodex(ev.sample)
+			sample := ev.sample
+			if sample.Billing == "" {
+				auth := ev.auth
+				if auth.sessionID == "" {
+					auth = tl.auth
+				}
+				sample.Billing = resolver.resolve(codexDir, auth, sample.Model, sample.AtMs)
+			}
+			t.ObserveCodex(sample)
 		}
 	}
 	t.ResumeCodexTurn(tl.openTurnID)
@@ -443,6 +475,10 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 			return
 		}
 		b.autoReview = b.autoReview || m.isAutoReview()
+		b.auth.applySessionMeta(m, b.tl.sessionID)
+		if b.forkDepth == 0 {
+			b.tl.auth = b.auth
+		}
 		if m.HistoryBase != nil {
 			b.consumeBase(*m.HistoryBase)
 		}
@@ -504,6 +540,7 @@ func (tu *tokenUsageFields) tokens() *usage.Tokens {
 // 里面是完整的设置，没有 service_tier 就是标准。
 type threadUsageSettings struct {
 	Model           string `json:"model"`
+	ModelProviderID string `json:"model_provider_id"`
 	ReasoningEffort string `json:"reasoning_effort"`
 	ServiceTier     string `json:"service_tier"`
 }
@@ -530,6 +567,12 @@ func (b *timelineBuilder) consumeThreadSettings(raw json.RawMessage) {
 	b.tl.Model = cmp.Or(settings.Model, b.tl.Model)
 	b.tl.Effort = settings.ReasoningEffort
 	b.tl.Speed = cmp.Or(settings.ServiceTier, sessionproto.SpeedStandard)
+	if settings.ModelProviderID != "" && b.auth.modelProvider == "" {
+		b.auth.modelProvider = settings.ModelProviderID
+		if b.forkDepth == 0 {
+			b.tl.auth.modelProvider = settings.ModelProviderID
+		}
+	}
 }
 
 func (b *timelineBuilder) consumeTokenCount(ts int64, raw json.RawMessage) {
@@ -562,7 +605,7 @@ func (b *timelineBuilder) consumeTokenCount(ts int64, raw json.RawMessage) {
 	} else if sample.Last != nil {
 		b.tl.mainTokens = b.tl.mainTokens.Add(*sample.Last)
 	}
-	b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{sample: sample})
+	b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{sample: sample, auth: b.auth})
 }
 
 func (b *timelineBuilder) consumeMessage(ts int64, ri responseItemPayload) {

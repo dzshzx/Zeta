@@ -3,6 +3,8 @@ package codexbridge
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -259,4 +261,65 @@ func TestThreadSettingsSyncedBeforeCompactAndReview(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTokenUsageCarriesBillingIdentity(t *testing.T) {
+	runCase := func(t *testing.T, authJSON string, cfg map[string]any) any {
+		t.Helper()
+		home := t.TempDir()
+		if authJSON != "" {
+			if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(home, ".codex", "auth.json"), []byte(authJSON), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h, _ := newConfiguredSpeedHarness(t, bridgekit.Options{Home: home}, "both", "", cfg)
+		started := make(chan struct{}, 1)
+		h.srv.on("turn/start", func(id, _ json.RawMessage) {
+			h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-b", "status": "inProgress"}})
+			started <- struct{}{}
+		})
+		h.sendInbound(map[string]any{"type": "user", "uuid": "u", "message": map[string]any{"content": "hi"}})
+		<-started
+		h.srv.notify("thread/tokenUsage/updated", map[string]any{
+			"threadId": "thr-1", "turnId": "turn-b", "tokenUsage": map[string]any{"total": map[string]any{"inputTokens": 500}},
+		})
+		event := h.waitEvent(func(m map[string]any) bool {
+			e, _ := m["event"].(map[string]any)
+			return e["codex_usage"] != nil
+		})
+		sample := event["event"].(map[string]any)["codex_usage"].(map[string]any)
+		return sample["billing"]
+	}
+
+	t.Run("chatgpt_oauth", func(t *testing.T) {
+		t.Setenv("OPENAI_BASE_URL", "")
+		t.Setenv("OPENAI_API_KEY", "")
+		if got := runCase(t, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-1","access_token":"tok"}}`, nil); got != nil {
+			t.Fatalf("ChatGPT OAuth billing = %v, want nil", got)
+		}
+	})
+	t.Run("api_key_auth", func(t *testing.T) {
+		t.Setenv("OPENAI_BASE_URL", "")
+		t.Setenv("OPENAI_API_KEY", "")
+		if got := runCase(t, `{"auth_mode":"apikey","OPENAI_API_KEY":"sk-dummy"}`, nil); got != "api" {
+			t.Fatalf("API Key auth billing = %v, want api", got)
+		}
+	})
+	t.Run("custom_model_provider", func(t *testing.T) {
+		t.Setenv("OPENAI_BASE_URL", "")
+		t.Setenv("OPENAI_API_KEY", "")
+		if got := runCase(t, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-1","access_token":"tok"}}`, map[string]any{"model_provider": "cpa"}); got != "relay" {
+			t.Fatalf("custom model_provider billing = %v, want relay", got)
+		}
+	})
+	t.Run("third_party_base_url", func(t *testing.T) {
+		t.Setenv("OPENAI_BASE_URL", "https://cpa.example.com/v1")
+		t.Setenv("OPENAI_API_KEY", "sk-cpa")
+		if got := runCase(t, "", nil); got != "relay" {
+			t.Fatalf("third-party OPENAI_BASE_URL billing = %v, want relay", got)
+		}
+	})
 }

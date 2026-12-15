@@ -525,8 +525,9 @@ func (b *timelineBuilder) consumeBase(base historyBase) {
 	own := *b
 	b.line, b.refPrefix, b.items, b.forkDepth = 0, base.ThreadID+":", itemState{}, depth
 	b.own = ownLines{}
+	b.auth = rolloutAuthMeta{sessionID: base.ThreadID}
 	defer func() {
-		b.line, b.refPrefix, b.items, b.forkDepth, b.own, b.autoReview = own.line, own.refPrefix, own.items, own.forkDepth, own.own, own.autoReview
+		b.line, b.refPrefix, b.items, b.forkDepth, b.own, b.autoReview, b.auth = own.line, own.refPrefix, own.items, own.forkDepth, own.own, own.autoReview, own.auth
 		b.tl.openTurnID = ""
 		b.tl.Speed = ""
 	}()

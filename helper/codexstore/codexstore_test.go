@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
@@ -744,5 +745,80 @@ func TestReadIndexRetriesAfterScanError(t *testing.T) {
 	write(good + strings.Repeat(" ", len(bad)-len(good)))
 	if got := ReadTitle(dir, "abc"); got != "restored" {
 		t.Fatalf("读取失败后没有重试，标题 %q", got)
+	}
+}
+
+func TestConversationUsageSplitsSubscriptionAPIAndRelay(t *testing.T) {
+	t.Setenv("AGENT_USAGE_DATA_DIR", "")
+	home := t.TempDir()
+	codexDir := Dir(home)
+
+	writeSession := func(sid, metaExtra string) string {
+		path := filepath.Join(codexDir, "sessions", "2026", "12", "15", "rollout-2026-12-15T10-00-00-"+sid+".jsonl")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		lines := []string{
+			`{"timestamp":"2026-12-15T10:00:00Z","type":"session_meta","payload":{"id":"` + sid + `","session_id":"` + sid + `"` + metaExtra + `}}`,
+			`{"timestamp":"2026-12-15T10:00:01Z","type":"turn_context","payload":{"turn_id":"t1","model":"gpt-6.2-astra"}}`,
+			`{"timestamp":"2026-12-15T10:00:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}}`,
+			`{"timestamp":"2026-12-15T10:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100000,"cached_input_tokens":0,"output_tokens":0,"total_tokens":100000}}}}`,
+		}
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	const (
+		sidSub      = "33333333-3333-4333-8333-333333333301"
+		sidOfficial = "33333333-3333-4333-8333-333333333302"
+		sidProvider = "33333333-3333-4333-8333-333333333303"
+		sidRelayLog = "33333333-3333-4333-8333-333333333304"
+	)
+
+	tlSub, err := ReadTimeline(writeSession(sidSub, `,"account_scoped":true,"creator_account_id":"acct-sub","model_provider":"openai"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	trSub, _ := tlSub.ConversationUsage(codexDir)
+	snapSub := trSub.Snapshot(nil)
+	if snapSub.TotalCost == nil || math.Abs(*snapSub.TotalCost-1.44) > 1e-12 {
+		t.Fatalf("subscription cost = %v, want 1.44 (1.8x)", snapSub.TotalCost)
+	}
+
+	tlOfficial, err := ReadTimeline(writeSession(sidOfficial, `,"account_scoped":true,"model_provider":"openai"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	trOfficial, _ := tlOfficial.ConversationUsage(codexDir)
+	snapOfficial := trOfficial.Snapshot(nil)
+	if snapOfficial.TotalCost == nil || math.Abs(*snapOfficial.TotalCost-0.80) > 1e-12 {
+		t.Fatalf("official billing cost = %v, want 0.80 (1.0x)", snapOfficial.TotalCost)
+	}
+
+	tlProvider, err := ReadTimeline(writeSession(sidProvider, `,"account_scoped":true,"creator_account_id":"acct-sub","model_provider":"cpa"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	trProvider, _ := tlProvider.ConversationUsage(codexDir)
+	snapProvider := trProvider.Snapshot(nil)
+	if snapProvider.Total.Input != 100000 || snapProvider.TotalCost != nil {
+		t.Fatalf("custom model_provider should keep tokens without cost, got %+v", snapProvider)
+	}
+
+	if err := acctlog.AppendSession(acctlog.DataDir(home), acctlog.SessionEntry{
+		TS: 1797000000, Tool: acctlog.ToolCodex, SessionID: sidRelayLog, Account: "cpa-relay", Target: true,
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	tlRelayLog, err := ReadTimeline(writeSession(sidRelayLog, `,"account_scoped":true,"creator_account_id":"acct-sub","model_provider":"openai"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	trRelayLog, _ := tlRelayLog.ConversationUsage(codexDir)
+	snapRelayLog := trRelayLog.Snapshot(nil)
+	if snapRelayLog.Total.Input != 100000 || snapRelayLog.TotalCost != nil {
+		t.Fatalf("acctlog relay session should keep tokens without cost, got %+v", snapRelayLog)
 	}
 }

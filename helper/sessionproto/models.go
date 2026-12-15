@@ -1,6 +1,7 @@
 package sessionproto
 
 import (
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -82,4 +83,18 @@ func (ts ServiceTiers) Speeds() []string {
 		ids[i] = t.ID
 	}
 	return SpeedTiersOf(ids)
+}
+
+// IsOfficialOpenAIBaseURL 判断上游地址是否指向 OpenAI 官方接口（空串表示沿用官方默认地址）。
+func IsOfficialOpenAIBaseURL(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return true
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "api.openai.com" || host == "chatgpt.com"
 }
