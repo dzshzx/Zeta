@@ -371,6 +371,10 @@ const listTop = 18
 
 // View 画聊天列表，返回列表的元素，由调用方定大小（通常 Grow(1)）。
 func (ch *Chat) View() ui.Element {
+	return ch.view(nil)
+}
+
+func (ch *Chat) view(empty func()) ui.Element {
 	c := ui.Current()
 	dark := func() bool { return widget.SystemDark(c) }
 	ui.Watch(dark, func(_, _ bool) { styleMarkdown(&ch.answerTheme, &ch.thinkingTheme) })
@@ -388,10 +392,25 @@ func (ch *Chat) View() ui.Element {
 		ch.revision.Get()
 		return ch.items[:shown.Get()]
 	}
-	list := ui.List(visible, func(it items.Item) string { return it.ID }, func(it items.Item, r ui.ListRow) {
+	// 有等待提示时首行以固定内容挂载。页头和第一条消息共用行号，消息替换不打断指令选区。
+	rows := visible
+	if empty != nil {
+		// 首行固定，后续条目沿用原下标。复用行切片，避免每次推送都分配整份列表。
+		slots := []items.Item{{}}
+		rows = func() []items.Item {
+			all := visible()
+			if n := max(1, len(all)); n < len(slots) {
+				clear(slots[n:])
+			}
+			slots = append(slots[:1], all[min(1, len(all)):]...)
+			return slots
+		}
+	}
+	key := func(it items.Item) string { return it.ID }
+	list := ui.List(rows, key, func(it items.Item, r ui.ListRow) {
 		col := chatColumn()
-		ch.noteRow(it.ID, col)
-		col.Children(func() {
+		message := func(it items.Item) {
+			ch.noteRow(it.ID, col)
 			ui.DynamicOn(func() rowView {
 				ch.revision.Get()
 				window()
@@ -401,9 +420,24 @@ func (ch *Chat) View() ui.Element {
 				return v
 			}, func(v rowView) {
 				if v.valid {
+					if v.row == 0 && empty == nil {
+						ch.header()
+					}
 					ch.row(v.row, shown.Peek())
 				}
 			})
+		}
+		col.Children(func() {
+			if empty != nil && r.Index() == 0 {
+				ch.header()
+				ui.Show(func() bool { return shown.Get() == 0 }, empty)
+				ui.For(func() []items.Item {
+					all := visible()
+					return all[:min(1, len(all))]
+				}, key, message)
+				return
+			}
+			message(it)
 		})
 	}).FollowEnd()
 	ch.list = list
@@ -414,18 +448,20 @@ func (ch *Chat) View() ui.Element {
 		}
 	})
 	list.TrackScroll(ch.scroll)
-	list.Children(func() {
-		ui.DynamicOn(func() Earlier {
-			window()
-			if shown.Get() == 0 {
-				return ch.Earlier
-			}
-			return Earlier{}
-		}, func(_ Earlier) {
-			ui.Show(func() bool { return len(visible()) == 0 }, func() { chatColumn().Children(ch.header) })
+	if empty == nil {
+		list.Children(func() {
+			ui.DynamicOn(func() Earlier {
+				window()
+				if shown.Get() == 0 {
+					return ch.Earlier
+				}
+				return Earlier{}
+			}, func(_ Earlier) {
+				ui.Show(func() bool { return len(visible()) == 0 }, func() { chatColumn().Children(ch.header) })
+			})
 		})
-	})
-	list.Style(ch.listPadding()).Label(locales.ChatContent())
+	}
+	list.Style(style.Padding(listTop+ch.Top, ContentInset, 24, ContentInset)).Label(locales.ChatContent())
 	if ch.pendingRow >= 0 {
 		list.ScrollTo(ch.pendingRow, style.Start)
 		ch.pendingRow = -1
