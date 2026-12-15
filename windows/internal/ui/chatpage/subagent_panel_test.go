@@ -14,7 +14,7 @@ import (
 func (f *chatFixture) agentList(t *testing.T) {
 	t.Helper()
 	if !f.shows("查看所有子代理") {
-		f.click(t, "展开会话详情")
+		f.click(t, "显示摘要")
 	}
 	f.click(t, "查看所有子代理")
 }
@@ -188,9 +188,12 @@ func TestAgentMentionOpensInteractiveThread(t *testing.T) {
 func TestWorkspaceAgentFromNewTab(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
+	f.push(`"process":true,"agent_tree":{"roots":[{"id":"child","role":"验证回放","status":"running"}]}`)
 	f.tt.Key(ui.Cmd, ui.KeyT)
 	f.tt.Frame()
 	f.clickMenuItem(t, "子代理")
+	f.see(t, "进行中 · 1")
+	f.push(`"agent_tree":{"roots":[]}`)
 	f.see(t, "暂无活跃的子代理", "进行中 · 0")
 	f.push(`"process":true,"agent_tree":{"roots":[{"id":"child","role":"验证回放","status":"running"}]}`)
 	f.click(t, "验证回放")

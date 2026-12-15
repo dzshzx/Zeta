@@ -57,6 +57,13 @@ func Read(q coreapi.ReviewQuery) (coreapi.ReviewResult, error) {
 		return result, err
 	}
 	result.Root = r.dir
+	if q.Scope == coreapi.ReviewRepository {
+		if q.Path != "" || q.Base != "" || q.Commit != "" {
+			return coreapi.ReviewResult{}, readError
+		}
+		result.Branch, _ = r.text("symbolic-ref", "--short", "-q", "HEAD")
+		return result, nil
+	}
 	args, err := r.comparison(q, &result)
 	if err != nil {
 		return result, err

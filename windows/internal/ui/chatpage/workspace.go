@@ -50,12 +50,20 @@ type workspace struct {
 	active               string
 	open, full, tabsMenu bool
 	// 宽度按可用区域的比例记。自动收起不覆盖用户上次手动打开的状态。
-	ratio, summarySize        float32
-	width, summary            *ui.Signal[float32]
-	autoHidden, popup, pinned bool
-	key                       workspaceKey
-	restoring                 bool
-	watched                   *subagentView
+	ratio, summarySize float32
+	width, summary     *ui.Signal[float32]
+	autoHidden, docked bool
+	popup              *ui.Signal[bool]
+	key                workspaceKey
+	restoring          bool
+	watched            *subagentView
+	repo               workspaceRepo
+}
+
+func (w *workspace) dismissSummary() {
+	if w.popup != nil {
+		w.popup.Set(false)
+	}
 }
 
 func (w *workspace) byID(id string) *workspaceTab {
@@ -132,7 +140,8 @@ func (a *Page) workspaceSelect(p *chatPane, id string) {
 	if t == nil {
 		return
 	}
-	w.open, w.active, w.autoHidden, w.popup = true, t.id, false, false
+	w.dismissSummary()
+	w.open, w.active, w.autoHidden = true, t.id, false
 	w.tabsMenu = false
 	a.workspaceLoad(p, t)
 	a.workspaceSave(p)
@@ -174,7 +183,7 @@ func (a *Page) workspaceLoad(p *chatPane, t *workspaceTab) {
 func (a *Page) syncWorkspaceWatch(p *chatPane) {
 	w := &p.ws
 	var v *subagentView
-	if w.open && !w.autoHidden {
+	if w.visible() {
 		v = w.current().top().agent
 	}
 	old := w.watched
@@ -234,6 +243,7 @@ func (a *Page) workspaceClose(p *chatPane, id string) {
 	if t == nil {
 		return
 	}
+	w.dismissSummary()
 	idx := slices.Index(w.tabs, t)
 	w.tabs = slices.Delete(w.tabs, idx, idx+1)
 	if !t.preview {
@@ -301,7 +311,8 @@ func (a *Page) workspaceKeep(p *chatPane, id string) {
 
 func (a *Page) workspaceToggle(p *chatPane) {
 	w := &p.ws
-	w.open, w.autoHidden, w.popup = !w.open || w.autoHidden, false, false
+	w.dismissSummary()
+	w.open, w.autoHidden = !w.visible(), false
 	if !w.open {
 		w.tabsMenu = false
 		p.focusInput()
@@ -317,18 +328,19 @@ func (a *Page) workspaceToggle(p *chatPane) {
 func (a *Page) workspaceExpand(p *chatPane) {
 	w := &p.ws
 	w.full = !w.full
-	w.open, w.autoHidden, w.popup = true, false, false
+	w.dismissSummary()
+	w.open, w.autoHidden = true, false
 	a.workspaceLoad(p, w.current())
 	a.workspaceSave(p)
 }
 
 func (a *Page) workspaceNavigation(p *chatPane) {
 	t := p.ws.current()
-	if t != nil && t.kind == wsReview && p.ws.open && !p.ws.autoHidden {
+	if t != nil && t.kind == wsReview && p.ws.visible() {
 		a.workspaceReviewNavigation(p, t)
 		return
 	}
-	if p.ws.open && !p.ws.autoHidden {
+	if p.ws.visible() {
 		a.workspaceFileNavigation(p, t)
 		return
 	}

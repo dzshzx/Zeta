@@ -97,7 +97,7 @@ const powerChat = `[{"kind":"user","id":"u1","text":"组个 swarm 治理前后�
 func (f *chatFixture) rows(name string) int { return len(uitest.Buttons(f.tt, name)) }
 
 func TestWorkflowRunInRailAndStream(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.pushItems(cleanupChat)
 	f.push(`"process":true,"tasks":[` + cleanupRun + `]`)
@@ -137,7 +137,7 @@ func TestWorkflowRunInRailAndStream(t *testing.T) {
 }
 
 func TestWorkflowPageFoldsAgentsAndStop(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"tasks":[` + cleanupRun + `]`)
 	f.click(t, "查看每个子代理")
@@ -176,7 +176,7 @@ func TestWorkflowPageFoldsAgentsAndStop(t *testing.T) {
 }
 
 func TestWorkflowRepeatedPhaseFoldsAreIndependent(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"tasks":[{"id":"wf1","type":"local_workflow","kind":"agent","state":"running","running":true,"description":"重复核对","workflow":{"name":"check","phases":[
 		{"key":"0","title":"核对","agentIds":["a"],"total":1,"done":1},
@@ -195,7 +195,7 @@ func TestWorkflowRepeatedPhaseFoldsAreIndependent(t *testing.T) {
 }
 
 func TestSwarmCrewInRailAndStream(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.pushItems(powerChat)
 	f.push(powerState)
@@ -215,7 +215,7 @@ func TestSwarmCrewInRailAndStream(t *testing.T) {
 }
 
 func TestCrewDockWhenRailDoesNotFit(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"tasks":[` + cleanupRun + `],` + strings.TrimPrefix(powerState, `"process":true,`))
 	f.see(t, "查看每个子代理", "打开消息板与分工")
@@ -242,12 +242,12 @@ func TestCrewDockWhenRailDoesNotFit(t *testing.T) {
 	f.clickRole(t, ui.RoleButton, "2 个工作流正在运行")
 	f.see(t, "按清单清理四个仓并审查返修", "核对三份手册")
 
-	f.tt.Resize(1280, 860)
+	f.tt.Resize(summaryWindowWidth, 860)
 	f.notSee(t, "2 个工作流正在运行")
 }
 
 func TestSwarmBoardLayoutAndOrder(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.push(powerState)
 	f.click(t, "打开消息板与分工")
@@ -281,7 +281,7 @@ func TestSwarmBoardLayoutAndOrder(t *testing.T) {
 }
 
 func TestSwarmNewMessageKeepsPlace(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.push(powerState)
 	f.click(t, "打开消息板与分工")
@@ -319,7 +319,7 @@ func TestSwarmBoardWithoutMembersStaysReachable(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"swarm":{"title":"Broken Swarm","readError":"invalid json","members":[]}`)
-	f.click(t, "展开会话详情")
+	f.click(t, "显示摘要")
 	f.see(t, "Broken Swarm", "invalid json")
 	f.click(t, "打开消息板与分工")
 	f.see(t, "Broken Swarm")

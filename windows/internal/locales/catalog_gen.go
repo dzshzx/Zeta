@@ -19685,50 +19685,34 @@ func (msgs Messages) ChatStatusView() string {
 	return Catalog.Format(msgs.locale, "chatStatusView", nil)
 }
 
-// InspectorToggle says "详情"
+// InspectorShow says "显示摘要"
 // in the language the app shows.
 //
-// 聊天页顶栏右侧会话详情轨开关胶囊在无活跃后台任务和待办时的短标签。
-func InspectorToggle() string {
-	return i18n.Say(func(l string) string { return In(l).InspectorToggle() })
-}
-
-// InspectorToggle says "详情"
-// in the language of msgs.
-//
-// 聊天页顶栏右侧会话详情轨开关胶囊在无活跃后台任务和待办时的短标签。
-func (msgs Messages) InspectorToggle() string {
-	return Catalog.Format(msgs.locale, "inspectorToggle", nil)
-}
-
-// InspectorShow says "展开会话详情"
-// in the language the app shows.
-//
-// 聊天页顶栏右侧会话详情轨开关按钮在收起态的读屏名字和悬停提示。
+// 聊天页顶栏右侧摘要按钮在收起态的读屏名字和悬停提示。
 func InspectorShow() string {
 	return i18n.Say(func(l string) string { return In(l).InspectorShow() })
 }
 
-// InspectorShow says "展开会话详情"
+// InspectorShow says "显示摘要"
 // in the language of msgs.
 //
-// 聊天页顶栏右侧会话详情轨开关按钮在收起态的读屏名字和悬停提示。
+// 聊天页顶栏右侧摘要按钮在收起态的读屏名字和悬停提示。
 func (msgs Messages) InspectorShow() string {
 	return Catalog.Format(msgs.locale, "inspectorShow", nil)
 }
 
-// InspectorHide says "收起会话详情"
+// InspectorHide says "隐藏摘要"
 // in the language the app shows.
 //
-// 聊天页顶栏右侧会话详情轨开关按钮在展开态的读屏名字和悬停提示。
+// 聊天页顶栏右侧摘要按钮在展开态的读屏名字和悬停提示。
 func InspectorHide() string {
 	return i18n.Say(func(l string) string { return In(l).InspectorHide() })
 }
 
-// InspectorHide says "收起会话详情"
+// InspectorHide says "隐藏摘要"
 // in the language of msgs.
 //
-// 聊天页顶栏右侧会话详情轨开关按钮在展开态的读屏名字和悬停提示。
+// 聊天页顶栏右侧摘要按钮在展开态的读屏名字和悬停提示。
 func (msgs Messages) InspectorHide() string {
 	return Catalog.Format(msgs.locale, "inspectorHide", nil)
 }
@@ -19736,7 +19720,7 @@ func (msgs Messages) InspectorHide() string {
 // InspectorPillTodos says "待办 {progress}"
 // in the language the app shows.
 //
-// 聊天页顶栏右侧会话详情轨开关胶囊上仅有待办进度时的短标签。
+// 聊天页顶栏右侧摘要按钮上仅有待办进度时的短标签。
 func InspectorPillTodos(progress string) string {
 	return i18n.Say(func(l string) string { return In(l).InspectorPillTodos(progress) })
 }
@@ -19744,7 +19728,7 @@ func InspectorPillTodos(progress string) string {
 // InspectorPillTodos says "待办 {progress}"
 // in the language of msgs.
 //
-// 聊天页顶栏右侧会话详情轨开关胶囊上仅有待办进度时的短标签。
+// 聊天页顶栏右侧摘要按钮上仅有待办进度时的短标签。
 func (msgs Messages) InspectorPillTodos(progress string) string {
 	return Catalog.Format(msgs.locale, "inspectorPillTodos", map[string]any{"progress": progress})
 }
@@ -20741,6 +20725,38 @@ func WsSummaryUnpin() string {
 // 聊天右侧工作区，取消固定摘要。
 func (msgs Messages) WsSummaryUnpin() string {
 	return Catalog.Format(msgs.locale, "wsSummaryUnpin", nil)
+}
+
+// WsSummaryDock says "停靠摘要"
+// in the language the app shows.
+//
+// 让此对话的摘要单独占用一栏，或恢复随宽度浮动。
+func WsSummaryDock() string {
+	return i18n.Say(func(l string) string { return In(l).WsSummaryDock() })
+}
+
+// WsSummaryDock says "停靠摘要"
+// in the language of msgs.
+//
+// 让此对话的摘要单独占用一栏，或恢复随宽度浮动。
+func (msgs Messages) WsSummaryDock() string {
+	return Catalog.Format(msgs.locale, "wsSummaryDock", nil)
+}
+
+// WsSummaryUndock says "取消停靠摘要"
+// in the language the app shows.
+//
+// 让此对话的摘要单独占用一栏，或恢复随宽度浮动。
+func WsSummaryUndock() string {
+	return i18n.Say(func(l string) string { return In(l).WsSummaryUndock() })
+}
+
+// WsSummaryUndock says "取消停靠摘要"
+// in the language of msgs.
+//
+// 让此对话的摘要单独占用一栏，或恢复随宽度浮动。
+func (msgs Messages) WsSummaryUndock() string {
+	return Catalog.Format(msgs.locale, "wsSummaryUndock", nil)
 }
 
 // WsResetWidth says "重置宽度"

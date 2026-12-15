@@ -81,6 +81,27 @@ func (f fixture) read(q coreapi.ReviewQuery) coreapi.ReviewResult {
 	return r
 }
 
+func TestRepositorySummary(t *testing.T) {
+	f := checkout(t)
+	f.write("src/a", "one")
+	f.git("add", ".")
+	f.git("commit", "-qm", "first")
+	f.write("src/a", "two")
+	f.write("untracked", "three")
+	q := coreapi.ReviewQuery{Scope: coreapi.ReviewRepository, Cwd: filepath.Join(f.dir, "src")}
+	if got := f.read(q); !reflect.DeepEqual(got, coreapi.ReviewResult{Root: f.dir, Branch: "main"}) {
+		t.Fatalf("摘要只需要目录和当前分支：%+v", got)
+	}
+	f.git("checkout", "--detach", "-q")
+	if got := f.read(q); got.Root != f.dir || got.Branch != "" {
+		t.Fatalf("未检出分支时仍在仓库内：%+v", got)
+	}
+	q.Cwd = filepath.Dir(f.dir)
+	if _, err := Read(q); !errors.Is(err, noRepo) {
+		t.Fatalf("非仓库目录：%v", err)
+	}
+}
+
 func TestScopesAndPatches(t *testing.T) {
 	f := checkout(t)
 	f.write("a", "1\n")

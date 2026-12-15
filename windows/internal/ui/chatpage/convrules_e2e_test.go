@@ -12,6 +12,7 @@ import (
 // 假 Claude 调 TodoWrite 列出清单：核心归并成 conv.state 的 todos，右侧会话详情轨自动展开并展示完整任务进度。
 func TestTodosThroughCore(t *testing.T) {
 	f := newCoreFixture(t, 860)
+	f.tt.Resize(summaryWindowWidth, 860)
 	f.fakeClaude(t, `{"steps":[{"tool":"TodoWrite","input":{"todos":[`+
 		`{"content":"读登录页的代码","status":"completed","activeForm":"正在读登录页的代码"},`+
 		`{"content":"修表单校验","status":"in_progress","activeForm":"正在修表单校验"},`+
@@ -33,10 +34,10 @@ func TestTodosThroughCore(t *testing.T) {
 	f.see(t, "读登录页的代码", "跑测试")
 	// 等这一轮答完再点击顶栏胶囊验证收起与重新展开：回答和状态行还在推来时布局会挪。
 	f.until(t, "这一轮答完", func() bool { return !app.pane.state.Busy && f.shows("先列了清单") })
-	f.click(t, "收起会话详情")
+	f.click(t, "隐藏摘要")
 	f.notSee(t, "任务进度", "读登录页的代码", "跑测试")
-	f.see(t, "待办 2/3", "展开会话详情")
-	f.click(t, "展开会话详情")
+	f.see(t, "待办 2/3", "显示摘要")
+	f.click(t, "显示摘要")
 	f.see(t, "任务进度", "读登录页的代码", "跑测试")
 }
 

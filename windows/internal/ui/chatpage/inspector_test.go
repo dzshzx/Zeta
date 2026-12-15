@@ -28,25 +28,36 @@ const todoItems = `[{"kind":"user","id":"u1","text":"把登录页修好"},
  {"content":"修表单校验","status":"in_progress","activeForm":"正在修表单校验"},
  {"content":"跑测试","status":"pending","activeForm":"正在跑测试"}]}}]}]`
 
-func TestInspectorTodosFollowState(t *testing.T) {
+const summaryWindowWidth = 1440
+
+// 默认 1280 的测试窗扣除左栏后只够弹出摘要。要检查常驻摘要里的交互时，给它留足空间。
+func newWideChatFixture(t *testing.T) *chatFixture {
+	t.Helper()
 	f := newChatFixture(t)
+	f.tt.Resize(summaryWindowWidth, 860)
+	return f
+}
+
+func TestInspectorTodosFollowState(t *testing.T) {
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.pushItems(todoItems)
-	f.notSee(t, "详情", "展开会话详情", "收起会话详情", "任务进度", "正在修表单校验")
+	f.see(t, "隐藏摘要", "文件", "变更")
+	f.notSee(t, "任务进度", "正在修表单校验")
 
 	f.push(`"busy":true,` + todoList)
-	f.see(t, "待办 2/3", "收起会话详情", "任务进度", "2/3", "读登录页的代码", "正在修表单校验", "跑测试")
+	f.see(t, "待办 2/3", "隐藏摘要", "任务进度", "2/3", "读登录页的代码", "正在修表单校验", "跑测试")
 
-	f.click(t, "收起会话详情")
-	f.see(t, "待办 2/3", "展开会话详情")
+	f.click(t, "隐藏摘要")
+	f.see(t, "待办 2/3", "显示摘要")
 	f.notSee(t, "任务进度", "读登录页的代码", "正在修表单校验", "跑测试")
 	f.push(`"todos":[{"key":"todo-0","content":"读登录页的代码","active_form":"读登录页的代码","status":"completed"},
 		{"key":"todo-1","content":"修表单校验","active_form":"修表单校验","status":"completed"},
 		{"key":"todo-2","content":"跑测试","active_form":"跑测试","status":"pending"}]`)
-	f.see(t, "待办 2/3", "展开会话详情")
+	f.see(t, "待办 2/3", "显示摘要")
 	f.notSee(t, "任务进度", "跑测试")
 
-	f.click(t, "展开会话详情")
+	f.click(t, "显示摘要")
 	f.see(t, "任务进度", "2/3", "读登录页的代码", "修表单校验", "跑测试")
 
 	f.push(`"todos":[{"key":"1","content":"读登录页的代码","active_form":"读登录页的代码","status":"completed"},
@@ -56,16 +67,17 @@ func TestInspectorTodosFollowState(t *testing.T) {
 	f.see(t, "待办 2/2", "任务进度")
 
 	f.push(`"busy":true,"todos":[]`)
-	f.notSee(t, "详情", "展开会话详情", "收起会话详情", "任务进度", "待办 2/2")
+	f.see(t, "隐藏摘要", "文件")
+	f.notSee(t, "任务进度", "待办 2/2")
 }
 
 func TestInspectorRailToggleAndGeometry(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.tt.SetTitleBar(uitest.WindowTitleBar)
 	f.tt.Frame()
 
-	f.notSee(t, "详情", "展开会话详情", "收起会话详情", "任务进度")
+	f.notSee(t, "详情", "显示摘要", "隐藏摘要", "任务进度")
 	composerClosed, ok := f.tt.Find("消息")
 	if !ok {
 		t.Fatalf("找不到输入栏：%q", f.tt.Texts())
@@ -73,7 +85,7 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 	closedMid := composerClosed.X + composerClosed.W/2
 
 	f.push(`"busy":true,` + todoList)
-	f.see(t, "收起会话详情", "任务进度")
+	f.see(t, "隐藏摘要", "任务进度")
 	composerOpen, ok := f.tt.Find("消息")
 	if !ok {
 		t.Fatalf("展开后找不到输入栏：%q", f.tt.Texts())
@@ -82,20 +94,20 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到任务进度卡：%q", f.tt.Texts())
 	}
-	railLeft := float32(uitest.WindowWidth) - inspectorRailWidth
-	if railCard.X < railLeft || railCard.X+railCard.W > uitest.WindowWidth {
-		t.Errorf("详情轨卡片 %v 未落在右边缘 [%.1f, %d] 内", railCard, railLeft, uitest.WindowWidth)
+	railLeft := float32(summaryWindowWidth) - inspectorRailWidth
+	if railCard.X < railLeft || railCard.X+railCard.W > summaryWindowWidth {
+		t.Errorf("详情轨卡片 %v 未落在右边缘 [%.1f, %d] 内", railCard, railLeft, summaryWindowWidth)
 	}
 	if composerOpen.X+composerOpen.W > railLeft {
 		t.Errorf("展开详情轨后输入栏 %v 越过右轨边界 %.1f", composerOpen, railLeft)
 	}
 	openMid := composerOpen.X + composerOpen.W/2
-	if math.Abs(float64((closedMid-openMid)-inspectorRailWidth/2)) > 4 {
-		t.Errorf("展开 300 DIP 右轨后输入栏中心应左移约 150 DIP：closedMid=%.1f openMid=%.1f", closedMid, openMid)
+	if math.Abs(float64((closedMid-openMid)-(inspectorRailWidth+8)/2)) > 4 {
+		t.Errorf("展开 300 DIP 右轨后输入栏中心应左移约 154 DIP：closedMid=%.1f openMid=%.1f", closedMid, openMid)
 	}
 
 	// 顶栏开关胶囊与「…」按钮垂直居中、互不重叠，且位于系统标题栏按钮左侧。
-	toggleBtn, ok := f.tt.Find("收起会话详情")
+	toggleBtn, ok := f.tt.Find("隐藏摘要")
 	if !ok {
 		t.Fatalf("找不到顶栏开关胶囊：%q", f.tt.Texts())
 	}
@@ -109,7 +121,7 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 	if toggleBtn.X+toggleBtn.W > moreBtn.X {
 		t.Errorf("开关胶囊 %v 与对话操作 %v 发生重叠", toggleBtn, moreBtn)
 	}
-	if moreBtn.X+moreBtn.W > uitest.WindowWidth-uitest.WindowTitleBar.Right {
+	if moreBtn.X+moreBtn.W > summaryWindowWidth-uitest.WindowTitleBar.Right {
 		t.Errorf("顶栏按钮 %v 侵入系统标题栏按钮区域", moreBtn)
 	}
 
@@ -126,13 +138,13 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 	// 先移开指针再重新悬停开关胶囊，1 秒后出现悬停提示。
 	f.tt.MoveTo(ui.Point{X: 1, Y: 1})
 	f.tt.Frame()
-	if before := countText("收起会话详情"); before != 1 {
+	if before := countText("隐藏摘要"); before != 1 {
 		t.Fatalf("悬停前收起按钮文本数 = %d，期望 1：%q", before, f.tt.Texts())
 	}
 	f.tt.MoveTo(toggleBtn.Center())
 	f.tt.Advance(time.Second)
 	f.tt.Frame()
-	if after := countText("收起会话详情"); after < 2 {
+	if after := countText("隐藏摘要"); after < 2 {
 		t.Fatalf("悬停开关胶囊后未出现提示文本：%q", f.tt.Texts())
 	}
 
@@ -150,14 +162,14 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 		t.Errorf("任务进度卡状态图标中心未对齐：done=%.1f prog=%.1f pend=%.1f", doneCx, progCx, pendCx)
 	}
 
-	f.click(t, "收起会话详情")
+	f.click(t, "隐藏摘要")
 	f.notSee(t, "任务进度")
 	composerReclosed, _ := f.tt.Find("消息")
 	if math.Abs(float64((composerReclosed.X+composerReclosed.W/2)-closedMid)) > 2 {
 		t.Errorf("收起详情轨后输入栏未恢复原中心 %.1f：%v", closedMid, composerReclosed)
 	}
-	f.click(t, "展开会话详情")
-	f.see(t, "收起会话详情", "任务进度")
+	f.click(t, "显示摘要")
+	f.see(t, "隐藏摘要", "任务进度")
 }
 
 func TestTodoPositionAndRingFraction(t *testing.T) {
@@ -184,22 +196,23 @@ func TestTodoPositionAndRingFraction(t *testing.T) {
 
 // 窄窗下自动隐藏右侧详情轨（同时考虑侧栏占用宽度确保聊天主区保留 >= 420 DIP），顶栏按钮同步退出激活态；findBar 宽度扣除展开的右轨避免左溢。
 func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.showTurn(t)
 	f.push(`"busy":true,` + todoList)
+	f.click(t, "停靠摘要")
 	f.tt.Key(ui.Cmd, ui.KeyF)
 	f.tt.Frame()
 
-	f.see(t, "任务进度", "收起会话详情")
-	btn, ok := f.tt.AccessByRole(ui.RoleButton, "收起会话详情")
+	f.see(t, "任务进度", "隐藏摘要")
+	btn, ok := f.tt.AccessByRole(ui.RoleButton, "隐藏摘要")
 	if !ok || !btn.Expanded || btn.Disabled {
 		t.Fatalf("宽窗下顶栏开关状态异常：ok=%v info=%+v", ok, btn)
 	}
 
 	// 侧栏展开（280 DIP）并将窗口缩窄到 800：聊天页仅余 519 DIP < 720 DIP，自动隐藏右轨且 findBar 不向左溢出到侧栏区域。
 	f.tt.Resize(800, 860)
-	f.notSee(t, "任务进度", "收起会话详情")
-	btn, ok = f.tt.AccessByRole(ui.RoleButton, "展开会话详情")
+	f.notSee(t, "任务进度", "隐藏摘要")
+	btn, ok = f.tt.AccessByRole(ui.RoleButton, "显示摘要")
 	if !ok || btn.Expanded || btn.Disabled {
 		t.Fatalf("窄窗下顶栏开关应保留可打开的浮层入口：ok=%v info=%+v", ok, btn)
 	}
@@ -212,7 +225,7 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 	f.shell.hidden = true
 	tester.Refresh(f.tt)
 	f.tt.Resize(720, 860)
-	f.see(t, "任务进度", "收起会话详情")
+	f.see(t, "任务进度", "隐藏摘要")
 	railCard, ok := f.tt.Find("任务进度")
 	if !ok || railCard.X < inspectorMainMinWidth {
 		t.Fatalf("720 DIP 下未给聊天主区保留至少 %.0f DIP：ok=%v rail=%+v", inspectorMainMinWidth, ok, railCard)
@@ -225,14 +238,14 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 
 	// 再缩窄 1 DIP（719 < 720）：右轨自动隐藏。
 	f.tt.Resize(719, 860)
-	f.notSee(t, "任务进度", "收起会话详情")
-	if btn, ok := f.tt.AccessByRole(ui.RoleButton, "展开会话详情"); !ok || btn.Expanded || btn.Disabled {
+	f.notSee(t, "任务进度", "隐藏摘要")
+	if btn, ok := f.tt.AccessByRole(ui.RoleButton, "显示摘要"); !ok || btn.Expanded || btn.Disabled {
 		t.Fatalf("719 DIP 下仍然可以打开摘要浮层：ok=%v info=%+v", ok, btn)
 	}
 
 	// 恢复宽窗后自动恢复右轨。
 	f.tt.Resize(1280, 860)
-	f.see(t, "任务进度", "收起会话详情")
+	f.see(t, "任务进度", "隐藏摘要")
 }
 
 func TestInspectorRetainsEndedExtraTasksWithoutAutoOpen(t *testing.T) {
@@ -241,17 +254,17 @@ func TestInspectorRetainsEndedExtraTasksWithoutAutoOpen(t *testing.T) {
 	f.push(fmt.Sprintf(`"process":false,"busy":false,"tasks":[{"id":"cmd1","kind":"command","description":"go test ./...","state":"completed","started_at":%d,"ended_at":%d}]`,
 		at(14), at(14)+5000))
 
-	f.see(t, "详情", "展开会话详情")
+	f.see(t, "显示摘要")
 	f.notSee(t, "后台运行", "查看后台任务")
 
-	f.click(t, "展开会话详情")
+	f.click(t, "显示摘要")
 	f.see(t, "后台运行", "已结束", "1 个任务已结束", "查看后台任务")
 	f.click(t, "查看后台任务")
 	f.see(t, "后台任务", "go test ./...", "已完成")
 }
 
 func TestInspectorToggleHiddenWhileOpeningOrLoadingHistory(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.devices.OnChat = func(l *hubtest.ChatLink) {
 		l.Connect()
 		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
@@ -264,14 +277,14 @@ func TestInspectorToggleHiddenWhileOpeningOrLoadingHistory(t *testing.T) {
 	}
 	f.click(t, "修登录页")
 	f.see(t, locales.ChatLoadingHistory(), "对话操作")
-	f.notSee(t, "任务进度", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
+	f.notSee(t, "任务进度", "待办 2/3", "详情", "显示摘要", "隐藏摘要")
 
 	f.push(`"loading_history":false,"earlier":120`)
 	f.see(t, locales.ChatLoadingHistory(), "对话操作")
-	f.notSee(t, "任务进度", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
+	f.notSee(t, "任务进度", "待办 2/3", "详情", "显示摘要", "隐藏摘要")
 
 	f.pushItems(`[{"kind":"user","id":"u1","text":"把登录页修好"}]`)
-	f.see(t, "待办 2/3", "收起会话详情", "任务进度")
+	f.see(t, "待办 2/3", "隐藏摘要", "任务进度")
 
 	// 处于 Opening（如断线重开阶段 Conv 仍保留）时，顶栏详情开关与右轨同样同步隐藏。
 	src := *f.app.pane.src
@@ -281,9 +294,9 @@ func TestInspectorToggleHiddenWhileOpeningOrLoadingHistory(t *testing.T) {
 		c := ui.Current()
 		c.SetTheme(widget.Theme(false))
 		f.app.View()
-	}, uitest.WindowWidth, 860, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, summaryWindowWidth, 860, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	uitest.See(t, openingTester, locales.ChatOpening(), "对话操作")
-	uitest.NotSee(t, openingTester, "任务进度", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
+	uitest.NotSee(t, openingTester, "任务进度", "待办 2/3", "详情", "显示摘要", "隐藏摘要")
 }
 
 func TestInspectorShowsOnlyLiveSwarm(t *testing.T) {
@@ -297,20 +310,20 @@ func TestInspectorShowsOnlyLiveSwarm(t *testing.T) {
 		{"都在等", `"process":true,"swarm":{"title":"核心重构","members":[{"name":"worker-1","role":"worker","status":"waiting"}]}`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newChatFixture(t)
+			f := newWideChatFixture(t)
 			f.newChat(t)
 			f.push(tc.state)
 			if tc.live {
-				f.see(t, "核心重构", "worker-1", "打开消息板与分工", "收起会话详情")
+				f.see(t, "核心重构", "worker-1", "打开消息板与分工", "隐藏摘要")
 			} else {
-				f.notSee(t, "核心重构", "打开消息板与分工", "展开会话详情", "收起会话详情")
+				f.notSee(t, "核心重构", "打开消息板与分工", "显示摘要", "隐藏摘要")
 			}
 		})
 	}
 }
 
 func TestInspectorAgentTreeAndTodosCoexistToggle(t *testing.T) {
-	f := newChatFixture(t)
+	f := newWideChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
 		{ID: "s2", Title: "排查 SSH 隧道超时", Cwd: "/home/box/Zeta", Updated: at(12)},
 	}})
@@ -351,15 +364,15 @@ func TestInspectorAgentTreeAndTodosCoexistToggle(t *testing.T) {
 	f.push(stateJSON)
 
 	f.see(t,
-		"代理 1 · 3/4", "收起会话详情",
+		"代理 1 · 3/4", "隐藏摘要",
 		"任务进度", "子代理",
 		"1 个工作中", "主会话逐条复跑核验发现", "查看所有子代理",
 		"正在等待子代理 · Go Hub & SSH Transport Adversary · send_message", "18 分", "查看",
 	)
 	f.notSee(t, "上下文与工作区")
 
-	f.click(t, "收起会话详情")
-	f.see(t, "代理 1 · 3/4", "展开会话详情", "正在等待子代理 · Go Hub & SSH Transport Adversary · send_message")
+	f.click(t, "隐藏摘要")
+	f.see(t, "代理 1 · 3/4", "显示摘要", "正在等待子代理 · Go Hub & SSH Transport Adversary · send_message")
 	f.notSee(t, "任务进度", "查看所有子代理")
 }
 
