@@ -131,7 +131,7 @@ internal fun AgentDock(
             )
         }
         if (expanded) {
-            val all = rows()
+            val all = whileStarted(rows)
             val active = all.filter { it.agent?.active == true }
             // 本轮的最后一个代理做完后，主会话可能仍在收尾。
             val shown = active.ifEmpty { all.take(summary.count) }

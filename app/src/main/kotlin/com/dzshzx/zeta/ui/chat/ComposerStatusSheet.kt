@@ -16,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +30,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.TaskKind
@@ -67,6 +67,7 @@ import com.dzshzx.zeta.ui.components.miuix.dialogOptionSelectedColor
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.textTone
+import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.tasks.TaskLabels
 import com.dzshzx.zeta.ui.tasks.agentNodeDotTone
 import com.dzshzx.zeta.ui.tasks.agentNodeTextTone
@@ -197,12 +198,15 @@ internal fun ComposerStatusSheet(
 ) {
     var selectedTab by rememberSaveable(show, initialTab) { mutableStateOf(initialTab) }
 
+    // 抽屉由弹层宿主绘制。详情覆盖后让出返回键，把分页和滚动位置留在聊天这一层。
+    val panel = remember(conversation, show) { AgentPanelState() }
+    if (LocalPageOccluded.current) return
     val summary = rememberComposerStatusSummary(conversation)
     val hasContent = summary.todos != null || summary.background != null
     LaunchedEffect(show, hasContent) { if (show && !hasContent) onDismissRequest() }
 
     val model = buildStatusSheetModel(summary, selectedTab)
-    val onlyAgents =
+    val onlyAgents = whileStarted {
         show &&
             !model.showBothTabs &&
             summary.todos == null &&
@@ -211,11 +215,9 @@ internal fun ComposerStatusSheet(
             conversation.swarm?.hasBoard != true &&
             conversation.phoneTools?.agentDisplay == null &&
             extraBackgroundTasks(conversation).all { it.kind == TaskKind.Agent }
+    }
     val headerTabs = statusSheetHeaderTabs(model) { selectedTab = it }
 
-    // 抽屉由弹层宿主绘制。详情覆盖后让出返回键，把分页和滚动位置留在聊天这一层。
-    val panel = remember(conversation, show) { AgentPanelState() }
-    if (LocalPageOccluded.current) return
     PageBottomSheet(
         scrollable = false,
         show = show,
@@ -341,16 +343,21 @@ private fun AgentsSheetBody(
     onOpen: (SheetTarget) -> Unit,
 ) {
     val alerts = LocalPlatform.current.alerts
-    val phone =
+    val phone = whileStarted {
         conversation.phoneTools?.takeIf {
             alerts.overlayFocus !== conversation.overlay && it.agentDisplay != null
         }
-    val asleep = phone?.agentDisplay?.asleep?.collectAsState()?.value == true
-    val cards =
+    }
+    val asleep = phone?.agentDisplay?.asleep?.collectAsStateWithLifecycle()
+    val cards = whileStarted {
         buildAgentsSheetCards(
             conversation = conversation,
-            screen = phone?.let { SheetScreen(asleep = asleep, app = it.agentDisplayApp) },
+            screen =
+                phone?.let {
+                    SheetScreen(asleep = asleep?.value == true, app = it.agentDisplayApp)
+                },
         )
+    }
     cards.forEach { card ->
         if (card.kind == SheetCardKind.AgentTree && card.rows.isNotEmpty()) {
             AgentGroups(card, panel, onOpen)
