@@ -4,7 +4,7 @@
 
 ## Android 公共控件
 
-跨页面的 Compose 控件优先用 `ui/components/miuix/`。只服务于一类业务的组合就近放置，例如文件预览的菜单与重试在 `chat/FilePreviewControls.kt`，手机操作和跨对话工具的安装行在 `setup/McpInstallRows.kt`。
+跨页面的 Compose 控件优先用 `ui/components/miuix/`。只服务于一类业务的组合就近放置，例如文件预览的菜单与重试在 `chat/FilePreviewControls.kt`，手机操作和跨对话工具共用 `setup/McpInstallRows.kt` 中的 `McpInstallPage`，各自的页面只负责连接数据源和提供附加内容。看板收发人、时间、成员行的读屏与跳转由 `tasks/BoardCommon.kt` 统一处理。
 
 | 场景 | 用法 |
 |---|---|

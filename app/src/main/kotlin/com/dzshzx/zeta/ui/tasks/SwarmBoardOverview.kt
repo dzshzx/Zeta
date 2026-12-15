@@ -1,19 +1,11 @@
 package com.dzshzx.zeta.ui.tasks
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.conv.SwarmCrewMember
@@ -30,7 +22,6 @@ import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import top.yukonga.miuix.kmp.basic.Card
@@ -154,31 +145,22 @@ private val MemberTextStart = CardRowHorizontalPadding + MemberAvatar + 12.dp
 
 @Composable
 private fun SwarmMemberRow(member: SwarmCrewMember, second: String, onOpen: (() -> Unit)?) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .then(
-                    if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen)
-                    else Modifier.semantics(mergeDescendants = true) {},
-                )
-                .padding(horizontal = CardRowHorizontalPadding, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    BoardMemberRow(
+        onOpen,
+        leading = {
+            SwarmAvatar(member, diameter = MemberAvatar)
+        },
     ) {
-        SwarmAvatar(member, diameter = MemberAvatar)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            SwarmMemberName(member)
-            if (second.isNotEmpty()) {
-                Text(
-                    text = second,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onBackground,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            SwarmMemberNow(member)
+        SwarmMemberName(member)
+        if (second.isNotEmpty()) {
+            Text(
+                text = second,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        if (onOpen != null) RowArrow()
+        SwarmMemberNow(member)
     }
 }

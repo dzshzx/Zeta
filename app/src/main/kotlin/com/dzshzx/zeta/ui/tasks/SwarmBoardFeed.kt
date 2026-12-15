@@ -4,12 +4,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -25,7 +23,6 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -220,7 +217,6 @@ private fun SwarmPostCard(
 
 @Composable
 private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
-    val colors = MiuixTheme.colorScheme
     val recipients = formatRecipients(msg)
     val customChannel =
         msg.channel.takeIf { it.isNotBlank() && !it.equals("main", ignoreCase = true) }
@@ -234,57 +230,16 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
         }
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            val sender =
-                remember(msg.agent, recipients, colors.onSurfaceVariantSummary) {
-                    buildAnnotatedString {
-                        append(msg.agent)
-                        if (recipients.isNotEmpty()) {
-                            withStyle(
-                                SpanStyle(
-                                    color = colors.onSurfaceVariantSummary,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = ZetaFontWeight.Body,
-                                ),
-                            ) {
-                                append("  → $recipients")
-                            }
-                        }
-                    }
-                }
-            Text(
-                text = sender,
-                style = boardItemTitleStyle(),
-                color = colors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (isBrief) {
-                TextTag(Strings.swarmBriefTag())
-            }
-            if (customChannel != null) {
-                TextTag("#$customChannel", Modifier.widthIn(max = 120.dp))
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = seqTime,
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
-            color = colors.onSurfaceVariantActions,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 120.dp),
-        )
-    }
+    BoardMessageHeader(
+        sender = msg.agent,
+        recipients = recipients,
+        time = seqTime,
+        timeWidth = 120.dp,
+        trailing = {
+            if (isBrief) TextTag(Strings.swarmBriefTag())
+            if (customChannel != null) TextTag("#$customChannel", Modifier.widthIn(max = 120.dp))
+        },
+    )
 }
 
 @Composable

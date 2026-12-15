@@ -1,22 +1,37 @@
 package com.dzshzx.zeta.ui.tasks
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.chat.scrollToEnd
@@ -24,6 +39,9 @@ import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.alertSeverityTone
+import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
+import com.dzshzx.zeta.ui.components.miuix.RowArrow
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
@@ -94,3 +112,89 @@ internal fun BoardFollowEffects(
 @Composable
 internal fun boardItemTitleStyle(): TextStyle =
     MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, fontWeight = ZetaFontWeight.ItemTitle)
+
+/** 看板先给时间、类型和频道留出位置，收发人过长时在行尾省略。 */
+@Composable
+internal fun BoardMessageHeader(
+    sender: String,
+    recipients: String,
+    time: String,
+    timeWidth: Dp,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val colors = MiuixTheme.colorScheme
+    val secondary = colors.onSurfaceVariantSummary
+    val route =
+        remember(sender, recipients, secondary) {
+            buildAnnotatedString {
+                append(sender)
+                if (recipients.isNotEmpty()) {
+                    withStyle(
+                        SpanStyle(
+                            color = secondary,
+                            fontSize = 12.5.sp,
+                            fontWeight = ZetaFontWeight.Body,
+                        ),
+                    ) {
+                        append(" → $recipients")
+                    }
+                }
+            }
+        }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            leading?.invoke()
+            Text(
+                text = route,
+                style = boardItemTitleStyle(),
+                color = colors.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            trailing?.invoke()
+        }
+        if (time.isNotBlank()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = time,
+                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+                color = colors.onSurfaceVariantActions,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = timeWidth),
+            )
+        }
+    }
+}
+
+/** 只有能打开详情的成员才提供按钮语义。带状态的行保留箭头位，保持各行状态对齐。 */
+@Composable
+internal fun BoardMemberRow(
+    onOpen: (() -> Unit)?,
+    leading: @Composable RowScope.() -> Unit,
+    status: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val interaction =
+        if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen)
+        else Modifier.semantics(mergeDescendants = true) {}
+    Row(
+        Modifier.fillMaxWidth().then(interaction).padding(CardRowPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        leading()
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) { content() }
+        if (status != null) {
+            Spacer(Modifier.width(8.dp))
+            status()
+        }
+        if (onOpen != null) RowArrow() else if (status != null) Spacer(Modifier.width(18.dp))
+    }
+}

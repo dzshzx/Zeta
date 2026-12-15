@@ -3,7 +3,9 @@ package com.dzshzx.zeta.ui.setup
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
@@ -103,6 +105,51 @@ class PhoneMcpScreenTest : ComposeUiTest() {
             compose.tapNode(compose.onNodeWithText(Strings.setupPhoneMcpUpdate()))
             awaitNodes(hasText(Strings.setupPhoneMcpNeedsUpdate()), present = false)
             assertEquals(listOf(Harnesses.AGY), updated.single())
+        }
+    }
+
+    @Test
+    fun uninstallOnlyChangesTheConfirmedTarget() {
+        val removed = CopyOnWriteArrayList<List<String>>()
+        val transport =
+            InMemoryHubTransport()
+                .onCore("config.peer_mcp.status") { Json.parseToJsonElement(INITIAL_STATUS) }
+                .onCore("config.peer_mcp.uninstall") { params ->
+                    removed.add(
+                        params["harnesses"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty(),
+                    )
+                    Json.parseToJsonElement(INITIAL_STATUS)
+                }
+        testDeviceHarness(app, transport = transport).use { harness ->
+            harness.settings.env = Fixtures.env
+            compose.setContent {
+                CompositionLocalProvider(
+                    LocalSettings provides harness.settings,
+                    LocalDeviceSettings provides harness.deviceSettings,
+                    LocalHubBridge provides harness.bridge,
+                ) {
+                    PeerMcpScreen(backend = Backends.LOCAL, onBack = {})
+                }
+            }
+            val uninstall = Strings.setupPhoneMcpUninstall()
+            val one = Strings.setupPhoneMcpUninstallOneTitle(Harnesses.shortTitle(Harnesses.CLAUDE))
+            val all = Strings.setupPhoneMcpUninstallAllTitle()
+            awaitNodes(hasText(uninstall))
+            compose.tap(uninstall)
+            awaitNodes(hasText(one))
+            compose.onAllNodes(hasText(uninstall)).onLast().performClick()
+            awaitUi { removed.size == 1 && !present(hasText(one)) }
+            assertEquals(listOf(Harnesses.CLAUDE), removed.single())
+            compose.tap(Strings.setupPhoneMcpUninstallAll())
+            awaitNodes(hasText(all))
+            compose.tap(Strings.commonCancel())
+            awaitNodes(hasText(all), present = false)
+            assertEquals(1, removed.size)
+            compose.tap(Strings.setupPhoneMcpUninstallAll())
+            awaitNodes(hasText(all))
+            compose.onAllNodes(hasText(uninstall)).onLast().performClick()
+            awaitUi { removed.size == 2 }
+            assertTrue(removed.last().isEmpty())
         }
     }
 
