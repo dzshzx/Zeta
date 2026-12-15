@@ -71,7 +71,7 @@ func TestUnifiedManualSortDragsAndCrossGroupPins(t *testing.T) {
 	if _, ok := f.tt.AccessByRole(ui.RoleMenuButton, "排序"); ok {
 		t.Error("不再应有排序菜单按钮")
 	}
-	f.see(t, "对话")
+	f.rowBox(t, "对话")
 	f.notSee(t, "今天", "更早")
 	if got := f.rowOrder(t, "修登录页", "看看日志", "部署脚本"); got != "修登录页 看看日志 部署脚本" {
 		t.Errorf("初始顺序：%s", got)
