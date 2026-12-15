@@ -180,9 +180,9 @@ func (d *Dialog) shortcutBar() {
 		ui.Box().Key("shortcuts-gap").Style(s.Height(10), s.NoShrink(true))
 		return
 	}
-	// 上下左右各退 3 DIP 交给 ScrollHorizontal 内 Row 的 Padding(3, 3)，使芯片对齐 DialogPadding 与 10 DIP 上下间距的同时，3 DIP 焦点环不被裁切。
+	// 行内留 3 DIP 保护焦点环，按钮与路径栏对齐。
 	ui.Box().Key("shortcuts-wrap").Style(s.Width(s.Fill), s.Padding(7, widget.DialogPadding-3, 7, widget.DialogPadding-3), s.When(widget.CompactDialog(), s.PaddingY(0)), s.NoShrink(true)).Children(func() {
-		widget.ScrollRow().Style(s.Width(s.Fill)).Key("shortcuts").Children(func() {
+		widget.ScrollStrip().Key("shortcuts").Children(func() {
 			d.shortcutRow()
 		})
 	})

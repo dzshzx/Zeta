@@ -32,6 +32,13 @@ func ScrollRow() ui.Element {
 	return ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX))
 }
 
+// ScrollStrip 用于一排可点击的控件。只有横向溢出时才在控件下方留出滑轨的命中区。
+func ScrollStrip() ui.Element {
+	scroll := ui.NewScrollState()
+	return ScrollRow().TrackScroll(scroll).Style(s.Width(s.Fill),
+		s.When(func() bool { return scroll.MaxX() > 0 }, s.PaddingBottom(ScrollbarTrack)))
+}
+
 // ScrollHeightLimit 随窗口高度限制滚动区，窗口尚未测量时只用绝对上限。
 func ScrollHeightLimit(maximum, fraction float32) s.Attr {
 	c := ui.Current()

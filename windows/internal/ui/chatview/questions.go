@@ -87,6 +87,18 @@ func (ch *Chat) questionTitle(row int) string {
 	return title
 }
 
+// 消息 ID 和行号不变时虚拟列表会复用原行，标题仍须跟随正文替换。
+func (ch *Chat) boundQuestionTitle(row int) func() string {
+	id := ch.items[row].ID
+	return ui.NewMemo(func() string {
+		ch.revision.Get()
+		if row >= len(ch.items) || ch.items[row].ID != id {
+			return ""
+		}
+		return ch.questionTitle(row)
+	}).Get
+}
+
 // QuestionRail 放在列表右边的留白里，不压缩正文。每个问题保留独立的点击范围。
 func (ch *Chat) QuestionRail() {
 	const (
@@ -117,9 +129,9 @@ func (ch *Chat) QuestionRail() {
 			return ch.currentQuestion(rr)
 		})
 		rail := ui.List(rows, func(row int) string { return ch.items[row].ID }, func(row int, place ui.ListRow) {
-			title := ch.questionTitle(row)
+			title := ch.boundQuestionTitle(row)
 			on := func() bool { return active.Get() == place.Index() }
-			b := ui.ButtonBase().Label(func() string { return locales.ChatTurnJump(place.Index() + 1) }).Description(title).KeepFocus().Role(ui.RoleOption).AccessSelected(on).
+			b := ui.ButtonBase().Label(func() string { return locales.ChatTurnJump(place.Index() + 1) }).KeepFocus().Role(ui.RoleOption).AccessSelected(on).
 				Style(s.Width(s.Fill), s.Height(step), s.Align(s.Center), s.Justify(s.End), s.Padding(0, widget.ScrollbarGutter, 0, 4)).OnClick(func() { ch.ScrollToRow(row) })
 			hover := ui.NewSignal(false)
 			b.OnHover(hover.Set).Children(func() {
@@ -177,7 +189,7 @@ func (ch *Chat) QuestionDialog() {
 			rows := ch.questionRows()
 			jump := func(row int) { closeDialog(); ch.ScrollToRow(row) }
 			list := ui.List(rows, func(row int) string { return ch.items[row].ID }, func(row int, r ui.ListRow) {
-				title := ch.questionTitle(row)
+				title := ch.boundQuestionTitle(row)
 				on := func() bool { return r.Index() == d.index.Get() }
 				b := ui.ButtonBase().KeepFocus().Label(title).Style(s.Height(46), s.Width(s.Fill), s.Gap(10), s.Padding(0, 12), s.Align(s.Center)).OnClick(func() { jump(row) })
 				widget.OptionRow(b, on).Children(func() {
