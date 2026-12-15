@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub"
@@ -36,8 +37,59 @@ func TestProjectGroupsUseHostAndWholePath(t *testing.T) {
 	}
 }
 
+// 同一项目的两个对话中间可以夹着其他目录的对话。切换显示方式不应修改手动排序或置顶。
+func TestDefaultSessionOrderAcrossProjects(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "s1", Title: "修登录页", Cwd: "/src/web", Rank: 400, Updated: at(10)},
+		{ID: "s2", Title: "排查日志", Cwd: "/srv/tools", Rank: 300, Updated: at(12)},
+		{ID: "s3", Title: "写前端测试", Cwd: "/src/web", Rank: 200, Updated: at(14)},
+		{ID: "s4", Title: "整理手册", Cwd: "/src/docs", Rank: 100, Updated: at(13)},
+		{ID: "pin", Title: "发布清单", Cwd: "/src/docs", Rank: 50, Updated: at(9), Pinned: true},
+	}})
+	tester.Refresh(f.tt)
+	check := func(want string) {
+		t.Helper()
+		f.tt.Advance(350 * time.Millisecond)
+		titles := []string{"修登录页", "排查日志", "写前端测试", "整理手册", "发布清单"}
+		if got := f.rowOrder(t, titles...); got != want {
+			t.Fatalf("左栏显示顺序 %q，期望 %q", got, want)
+		}
+		var visible []string
+		for _, s := range f.app.visible() {
+			visible = append(visible, s.Title)
+		}
+		if got := strings.Join(visible, " "); got != want {
+			t.Fatalf("键盘导航顺序 %q，期望 %q", got, want)
+		}
+	}
+	check("发布清单 修登录页 排查日志 写前端测试 整理手册")
+	f.drag(t, "整理手册", "修登录页", true)
+	if calls := f.devices.TakeCallStrings("sessions."); len(calls) != 1 || !strings.Contains(calls[0], `sessions.order {"rank":350,"session":"s4"}`) {
+		t.Fatalf("跨项目拖动没有保存位置：%q", calls)
+	}
+	const manual = "发布清单 修登录页 整理手册 排查日志 写前端测试"
+	check(manual)
+	f.click(t, locales.SidebarViewOptions())
+	f.clickMenuItem(t, locales.SidebarProjectView())
+	check("发布清单 修登录页 写前端测试 整理手册 排查日志")
+	f.click(t, locales.SidebarViewOptions())
+	f.clickMenuItem(t, locales.SidebarChatView())
+	check(manual)
+	if calls := f.devices.TakeCallStrings("sessions."); len(calls) > 0 {
+		t.Fatalf("切换视图改写了顺序或置顶：%q", calls)
+	}
+	f.tt.Key(ui.Cmd, ui.Key3)
+	f.tt.Frame()
+	if got := f.opened(); got != "s4" {
+		t.Fatalf("Ctrl+3 打开了 %q，期望整理手册", got)
+	}
+}
+
 func TestProjectFoldingAndVisibleOrder(t *testing.T) {
 	f := newChatFixture(t)
+	f.click(t, locales.SidebarViewOptions())
+	f.clickMenuItem(t, locales.SidebarProjectView())
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "a", Title: "核对启动参数", Cwd: "/home/box/web", Updated: at(15)},
 		{ID: "b", Title: "排查日志", Cwd: "/srv/tools", Updated: at(14)},
@@ -86,6 +138,8 @@ func TestProjectFoldingAndVisibleOrder(t *testing.T) {
 
 func TestProjectViewMenuAndLiveStatus(t *testing.T) {
 	f := newChatFixture(t)
+	f.click(t, locales.SidebarViewOptions())
+	f.clickMenuItem(t, locales.SidebarProjectView())
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "answering"}})
 	tester.Refresh(f.tt)
 	check := func(want string) {

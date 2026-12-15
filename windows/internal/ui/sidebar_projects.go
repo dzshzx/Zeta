@@ -126,8 +126,8 @@ func (a *App) sidebarFilterButton() {
 				}
 			}))
 		}
-		choice(locales.SidebarProjectView(), true)
 		choice(locales.SidebarChatView(), false)
+		choice(locales.SidebarProjectView(), true)
 	})
 }
 
