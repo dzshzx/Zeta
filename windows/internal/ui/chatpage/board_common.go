@@ -118,11 +118,3 @@ func boardBackToLatestOverlay(label string, onJump func()) {
 func boardLoadingGroup() {
 	widget.Group("", "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
 }
-
-func boardStatusDot(tone widget.StatusTone, hollow bool) {
-	if hollow {
-		widget.StatusDotHollow(tone, widget.StatusDotMD)
-		return
-	}
-	widget.StatusDot(tone, widget.StatusDotMD)
-}
