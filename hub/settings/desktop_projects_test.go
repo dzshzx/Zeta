@@ -8,8 +8,8 @@ func TestGroupSessionsByProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !s.GroupSessionsByProject() {
-		t.Fatal("未设置时应按项目分组")
+	if s.GroupSessionsByProject() {
+		t.Fatal("未设置时应沿用手动排序的对话列表")
 	}
 	for _, on := range []bool{false, true} {
 		if err := s.SetGroupSessionsByProject(on); err != nil {

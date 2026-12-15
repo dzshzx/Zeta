@@ -58,7 +58,7 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 			Via: sshlink.ViaDebian, Off: true}}},
 		{"backend", s.Backend(), settings.Local},
 		{"paneAll", s.PaneAll(), true},
-		{"默认按项目分组", s.GroupSessionsByProject(), true},
+		{"升级后沿用对话列表", s.GroupSessionsByProject(), false},
 		{"dark", [2]bool{dark, darkSet}, [2]bool{true, true}},
 		{"autoLoadRemoteImages", s.AutoLoadRemoteImages(), true},
 		{"autoUpdateCheck", s.AutoUpdateCheck(), false},
@@ -87,7 +87,7 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 	if !s.SummaryPinned() {
 		t.Error("升级后默认固定摘要")
 	}
-	if err := s.SetGroupSessionsByProject(false); err != nil {
+	if err := s.SetGroupSessionsByProject(true); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetSummaryPinned(false); err != nil {
@@ -103,7 +103,7 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.GroupSessionsByProject() {
+	if !again.GroupSessionsByProject() {
 		t.Error("重新打开时丢失了会话列表的分组偏好")
 	}
 	if again.SummaryPinned() || again.Zoom() != 110 {
