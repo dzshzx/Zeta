@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"slices"
@@ -9,29 +10,28 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub/chat"
-	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
-	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestPromptDetailSharesPanelScroll(t *testing.T) {
 	text := strings.Repeat("目录/文件名/", 18) + strings.Repeat("\n逐行确认", 40)
+	command, err := json.Marshal(text)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, wrap := range []bool{true, false} {
-		tt := tester.New(t, func() {
-			ui.Column().Style(s.Width(s.Fill)).Children(func() {
-				widget.Panel("确认", "", 460, func() {
-					detailBlock(text, wrap)
-					ui.Text("补充说明")
-				}, func() { widget.DialogButton("继续", widget.Recommend) })
-			})
-		}, 480, 320)
+		f := newChatFixture(t)
+		f.newChat(t)
+		f.app.setWrapLines(wrap)
+		tt := f.tt
+		tt.Resize(1280, 720)
+		f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"Bash","input":{"command":` + string(command) + `,"description":"检查目录"},"suggestion_lines":["仅对当前项目应用这个选择"]}]`)
 		tt.Frame()
 		block, ok := tt.Find(text)
 		if !ok {
 			t.Fatal("没有详情")
 		}
-		at := ui.Point{X: 160, Y: block.Y + 22}
+		at := ui.Point{X: block.X + 80, Y: block.Y + 22}
 		tt.Scroll(at, 80, 0)
 		panned, _ := tt.Find(text)
 		if (panned.X < block.X) == wrap {
@@ -39,10 +39,10 @@ func TestPromptDetailSharesPanelScroll(t *testing.T) {
 		}
 		tt.Scroll(at, 0, 3000)
 		tt.Frame()
-		last, ok := tt.Find("补充说明")
-		button, found := tt.Find("继续")
-		if !ok || !found || last.Y < 0 || last.Y+last.H > button.Y || button.Y+button.H > 320 {
-			t.Fatalf("折行 %v 时在详情内滚到底仍看不到下方说明 %v，按钮 %v", wrap, last, button)
+		last, ok := tt.Find("拒绝的理由")
+		button, found := tt.Find("允许")
+		if !ok || !found || last.Y < 0 || last.Y+last.H > button.Y || button.Y+button.H > 720 {
+			t.Fatalf("折行 %v 时在详情内滚到底仍看不到反馈框 %v，按钮 %v", wrap, last, button)
 		}
 	}
 }
