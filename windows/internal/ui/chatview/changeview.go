@@ -132,7 +132,7 @@ func (ch *Chat) collapsedChanges(steps []items.Step, groupOpen *ui.Signal[bool])
 	var shown []items.Step
 	count := 0
 	for _, s := range steps {
-		if ch.changeView(s) == nil {
+		if s.Diff == nil {
 			continue
 		}
 		count++

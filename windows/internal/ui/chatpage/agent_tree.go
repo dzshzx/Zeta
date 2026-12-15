@@ -388,7 +388,7 @@ func (a *Page) agentTreeNodeRight(n chat.AgentTreeBoardNode, clickable bool) {
 		if n.BranchActive && !n.Killed && n.StartedAt > 0 && (n.Status == sessionproto.AgentNodeRunning || n.Status == sessionproto.AgentNodeWaiting) {
 			now := a.agentClock(time.Second)
 			lang := c.Locale()
-			ui.Text(func() string { return tasks.FormatElapsedIn(lang, max(now().UnixMilli()-n.StartedAt, 0)) }).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true))
+			widget.NumericMeta(func() string { return tasks.FormatElapsedIn(lang, max(now().UnixMilli()-n.StartedAt, 0)) }, k.Secondary)
 		}
 		if clickable {
 			ui.Icon(widget.IconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary), style.NoShrink(true))

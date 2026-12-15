@@ -583,7 +583,7 @@ func (p *Page) autoModeDialog(e *autoModeEdit) {
 				}
 				for _, f := range fields {
 					widget.FormField(f.label, "", "", func() {
-						area(f.val, 2, 5).Placeholder(locales.ClaudecfgPermAutoModeLineHint()).Label(f.label).
+						area(f.val, 2, 5).Placeholder(locales.ClaudecfgPermAutoModeLineHint()).Key(f.key).Label(f.label).
 							Disabled(e.saving).
 							Style(mygostyle.Width(mygostyle.Fill))
 					})

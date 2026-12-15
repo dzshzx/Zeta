@@ -365,7 +365,7 @@ func (a *Page) artifactDocCard(p *chatPane, art coreapi.ArtifactInfo) ui.Element
 					ui.Column().Style(style.Width(style.Fill), style.Gap(8), style.NoShrink(true)).Children(func() {
 						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 							widget.Tag("PDF", widget.StatusWarning)
-							ui.Text(art.Name).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.MaxLines(1), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0)).TruncateMiddle()
+							widget.PathLabel(art.Name, widget.SizeBodyS, k.Text).Style(style.FontWeight(style.Weight(widget.WeightSectionTitle)))
 						})
 						hint := strings.TrimSpace(art.Summary)
 						if hint == "" {
@@ -381,7 +381,7 @@ func (a *Page) artifactDocCard(p *chatPane, art coreapi.ArtifactInfo) ui.Element
 				}
 			})
 		ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center), style.Padding(10, 18, 12, 18)).Children(func() {
-			ui.Text(art.Name).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.MaxLines(1), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0)).TruncateMiddle()
+			widget.PathLabel(art.Name, widget.SizeBodyS, k.Text).Style(style.FontWeight(style.Weight(widget.WeightItemTitle)), style.Shrink(1))
 			ui.Text(artifactMeta(art)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
 		})
 		open := ui.ButtonBase().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Cursor(style.CursorPointer)).Label(art.Name).FocusRingOffset(-2)

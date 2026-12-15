@@ -271,7 +271,7 @@ func swarmGroupToggle(title string, open *bool) {
 func swarmNameLine(m chat.SwarmCrewMember, size float32, ink style.Color) {
 	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 		ui.Text(m.Name).Style(style.FontSize(size), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(ink), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(style.Percent(60)), style.NoShrink(true))
-		ui.Text(m.Identity).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.Of().Tertiary), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+		widget.RowLabel(m.Identity, widget.SizeBodyXS, widget.Of().Tertiary)
 		crewAlert(m)
 	})
 }

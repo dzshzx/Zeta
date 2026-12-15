@@ -112,8 +112,8 @@ func (a *Page) workspacePlanBody(p *chatPane) {
 				k := widget.Of()
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 					inspectorTodoRing(todos)
-					ui.Text(locales.InspectorTodoTitle()).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Text), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.Grow(1))
-					ui.Text(todoPosition(todos)).Style(style.FontSize(widget.SizeBodyS), style.FontFeatures("tnum"), style.TextColor(k.Secondary))
+					widget.RowLabel(locales.InspectorTodoTitle(), widget.SizeBodyM, k.Text).Style(style.FontWeight(style.Weight(widget.WeightSectionTitle)))
+					widget.NumericValue(todoPosition(todos), k.Secondary)
 				})
 				for _, todo := range todos {
 					inspectorTodoRow(todo)
