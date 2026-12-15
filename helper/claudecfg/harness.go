@@ -24,7 +24,7 @@ type harnessDefaults struct {
 	setModel          func(ctx context.Context, st *Store, model string) (Defaults, error)
 	applyMode         func(settings *object, mode string) error
 	setEffort         func(ctx context.Context, st *Store, model, level string) (Defaults, error)
-	compactWindowKey  string
+	setWindow         func(context.Context, *Store, int64) (Defaults, error)
 	localModelCatalog func(ctx context.Context, st *Store) ModelCatalog
 }
 
@@ -96,7 +96,9 @@ var (
 			setEffort: func(ctx context.Context, st *Store, model, level string) (Defaults, error) {
 				return st.claudeSetDefaultEffort(ctx, model, level)
 			},
-			compactWindowKey: "autoCompactWindow",
+			setWindow: func(ctx context.Context, st *Store, tokens int64) (Defaults, error) {
+				return st.editDefaults(ctx, func(s *object) error { setTokenCount(s, "autoCompactWindow", tokens); return nil })
+			},
 		},
 		mcp: harnessMCP{
 			scan:       (*Store).claudeScanMcp,
@@ -205,7 +207,9 @@ var (
 			workspaceAgentsRel: ".codex/agents",
 		},
 		defaults: harnessDefaults{
-			read: func(_ context.Context, st *Store, s *object) Defaults { return st.codexDefaultsOf(s) },
+			read: func(_ context.Context, st *Store, s *object) Defaults {
+				return codexDefaultsOf(s, codexModelEntries(st.Home()))
+			},
 			setModel: func(ctx context.Context, st *Store, model string) (Defaults, error) {
 				return st.setCodexDefaultModel(ctx, model)
 			},
@@ -213,7 +217,9 @@ var (
 			setEffort: func(ctx context.Context, st *Store, _, level string) (Defaults, error) {
 				return st.setCodexDefaultEffort(ctx, level)
 			},
-			compactWindowKey:  "model_context_window",
+			setWindow: func(_ context.Context, st *Store, tokens int64) (Defaults, error) {
+				return st.editCodexWindow(func(s *object) { setTokenCount(s, "model_context_window", tokens) })
+			},
 			localModelCatalog: func(ctx context.Context, st *Store) ModelCatalog { return st.codexModelCatalog(ctx) },
 		},
 		mcp: harnessMCP{

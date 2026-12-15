@@ -41,9 +41,9 @@ func readPositiveInt64(s *object, key string) int64 {
 	return 0
 }
 
-func (st *Store) codexDefaultsOf(s *object) Defaults {
+func codexDefaultsOf(s *object, entries []codexCachedModel) Defaults {
 	d := Defaults{
-		AutoCompactChoices:         st.codexCompactChoices(s),
+		AutoCompactChoices:         codexCompactChoices(codexWindow(s, entries)),
 		Model:                      nonBlank(s, "model"),
 		Effort:                     nonBlank(s, "model_reasoning_effort"),
 		CompactWindow:              readCompactWindow(s, "model_context_window"),
@@ -53,8 +53,9 @@ func (st *Store) codexDefaultsOf(s *object) Defaults {
 		Speed:                      codexSpeedOf(s),
 		Efforts:                    []ModelEffort{},
 	}
+	percent := compactPercent(s)
 	for _, choice := range d.AutoCompactChoices {
-		if choice.Percent == s.compactPercent && choice.Tokens == d.AutoCompactTokenLimit {
+		if choice.Percent == percent && choice.Tokens == d.AutoCompactTokenLimit {
 			d.AutoCompactPercent = choice.Percent
 			break
 		}
@@ -124,10 +125,8 @@ func applyCodexDefaultMode(s *object, mode string) error {
 
 func (st *Store) setCodexDefaultModel(ctx context.Context, model string) (Defaults, error) {
 	model = strings.TrimSpace(model)
-	return st.editDefaults(ctx, func(s *object) error {
+	return st.editCodexWindow(func(s *object) {
 		setOrDelete(s, "model", optional(model))
-		st.refreshCodexLimit(s)
-		return nil
 	})
 }
 
@@ -142,12 +141,13 @@ func (st *Store) setCodexDefaultEffort(ctx context.Context, level string) (Defau
 // codexModelCatalog 从 ~/.codex/models_cache.json 读取本地缓存的模型清单。
 func (st *Store) codexModelCatalog(ctx context.Context) ModelCatalog {
 	models := CodexCachedModels(st.Home())
-	d, _ := st.localDefaults(ctx)
+	s, _ := st.readSettings()
+	d := ModelCatalog{Models: models, Model: nonBlank(s, "model"), Effort: nonBlank(s, "model_reasoning_effort")}
 	// 与 Codex 的 mark_default_by_picker_visibility 一致，未配置时取首个可见模型。
 	if d.Model == "" && len(models) != 0 {
 		d.Model = models[0].ID
 	}
-	return ModelCatalog{Models: models, Model: d.Model, Effort: d.Effort}
+	return d
 }
 
 type codexCachedModel struct {
@@ -162,6 +162,14 @@ type codexCachedModel struct {
 	Visibility               string                    `json:"visibility"`
 	SupportedReasoningLevels []json.RawMessage         `json:"supported_reasoning_levels"`
 	ServiceTiers             sessionproto.ServiceTiers `json:"service_tiers"`
+}
+
+func (m codexCachedModel) modelID() string {
+	return cmp.Or(strings.TrimSpace(m.Slug), strings.TrimSpace(m.ID))
+}
+func (m codexCachedModel) visible() bool {
+	v := strings.TrimSpace(m.Visibility)
+	return v == "" || strings.EqualFold(v, "list")
 }
 
 func codexModelEntries(home string) []codexCachedModel {
@@ -188,10 +196,10 @@ func CodexCachedModels(home string) []RelayModel {
 	out := make([]RelayModel, 0, len(entries))
 	seen := map[string]bool{}
 	for _, m := range entries {
-		if v := strings.TrimSpace(m.Visibility); v != "" && !strings.EqualFold(v, "list") {
+		if !m.visible() {
 			continue
 		}
-		id := cmp.Or(strings.TrimSpace(m.Slug), strings.TrimSpace(m.ID))
+		id := m.modelID()
 		if id == "" || seen[id] {
 			continue
 		}

@@ -122,10 +122,13 @@ func renderTOML(root *object) ([]byte, error) {
 	if root == nil || root.len() == 0 {
 		return []byte{}, nil
 	}
-	data, err := toml.Marshal(objectToMap(root))
-	if err == nil && root.compactPercent != 0 {
-		header := compactHeader(root.compactPercent, readPositiveInt64(root, codexLimitKey))
-		data = append([]byte(header+"\n"), data...)
+	return toml.Marshal(objectToMap(root))
+}
+
+func renderTOMLSettings(root *object) ([]byte, error) {
+	data, err := renderTOML(root)
+	if err == nil && root.header != "" {
+		data = append([]byte(root.header+"\n"), data...)
 	}
 	return data, err
 }
@@ -139,10 +142,13 @@ func parseTOMLSettingsFor(text []byte, exists bool, displayPath string) (*object
 		return nil, invalidSettingsErr(displayPath)
 	}
 	line, _, _ := bytes.Cut(text, []byte("\n"))
-	readCompactHeader(o, string(line))
+	o.header = string(bytes.TrimSpace(line))
+	if compactPercent(o) == 0 {
+		o.header = ""
+	}
 	return o, nil
 }
 
 func updateTOMLFile(path, displayPath string, mu *sync.Mutex, edit func(*object) error) (*object, error) {
-	return updateObjectFile(path, displayPath, mu, parseTOMLSettingsFor, renderTOML, edit)
+	return updateObjectFile(path, displayPath, mu, parseTOMLSettingsFor, renderTOMLSettings, edit)
 }

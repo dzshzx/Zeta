@@ -2,11 +2,8 @@ package claudecfg
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -20,27 +17,29 @@ func compactHeader(percent int, tokens int64) string {
 	return fmt.Sprintf("# Zeta auto-compact: %d%% = %d", percent, tokens)
 }
 
-func readCompactHeader(s *object, line string) {
-	tokens := readPositiveInt64(s, codexLimitKey)
-	if tokens == 0 {
-		return
+func compactPercent(s *object) int {
+	if s.header == "" {
+		return 0
 	}
-	for _, p := range codexPercents {
-		if strings.TrimSpace(line) == compactHeader(p, tokens) {
-			s.compactPercent = p
-			return
+	tokens := readPositiveInt64(s, codexLimitKey)
+	if tokens > 0 {
+		for _, p := range codexPercents {
+			if s.header == compactHeader(p, tokens) {
+				return p
+			}
 		}
 	}
+	return 0
 }
 
 // Codex 先用显式窗口覆盖模型默认值，再按 max_context_window 截断。
 // 未指定模型时按缓存优先级取首个可见模型。
-func (st *Store) codexWindow(s *object) int64 {
+func codexWindow(s *object, entries []codexCachedModel) int64 {
 	window := readPositiveInt64(s, "model_context_window")
 	model := nonBlank(s, "model")
-	for _, m := range codexModelEntries(st.Home()) {
-		id := cmp.Or(strings.TrimSpace(m.Slug), strings.TrimSpace(m.ID))
-		if id == "" || (model != "" && model != id) || (model == "" && m.Visibility != "" && m.Visibility != "list") {
+	for _, m := range entries {
+		id := m.modelID()
+		if id == "" || (model != "" && model != id) || (model == "" && !m.visible()) {
 			continue
 		}
 		if window == 0 {
@@ -59,8 +58,7 @@ func compactTokens(window int64, percent int) int64 {
 	return window/100*p + window%100*p/100
 }
 
-func (st *Store) codexCompactChoices(s *object) []sessionproto.AutoCompactChoice {
-	window := st.codexWindow(s)
+func codexCompactChoices(window int64) []sessionproto.AutoCompactChoice {
 	if window < 2 {
 		return nil
 	}
@@ -71,24 +69,39 @@ func (st *Store) codexCompactChoices(s *object) []sessionproto.AutoCompactChoice
 	return choices
 }
 
-func (st *Store) setCodexPercent(s *object, percent int) error {
-	if !slices.Contains(codexPercents, percent) {
-		return st.unsupportedConfigErr()
+// 写入和回读共用一次模型快照，避免在设置锁内读模型缓存。
+func (st *Store) editCodexCompact(edit func(*object, []codexCachedModel) error) (Defaults, error) {
+	entries := codexModelEntries(st.Home())
+	s, err := st.updateSettings(func(s *object) error { return edit(s, entries) })
+	if err != nil {
+		return Defaults{}, err
 	}
-	window := st.codexWindow(s)
-	if window < 2 {
-		return st.unsupportedConfigErr()
-	}
-	s.compactPercent = percent
-	s.set(codexLimitKey, json.Number(strconv.FormatInt(compactTokens(window, percent), 10)))
-	return nil
+	return codexDefaultsOf(s, entries), nil
 }
 
-// 切到无法确定窗口的模型时恢复 CLI 默认值，避免套用上一个窗口的阈值。
-func (st *Store) refreshCodexLimit(s *object) {
-	if s.compactPercent != 0 && st.setCodexPercent(s, s.compactPercent) != nil {
-		s.compactPercent = 0
-		s.del(codexLimitKey)
-		s.del("model_auto_compact_token_limit_scope")
+func setCodexLimit(s *object, entries []codexCachedModel, percent int, tokens int64) bool {
+	if percent != 0 {
+		window := codexWindow(s, entries)
+		if window < 2 || !slices.Contains(codexPercents, percent) {
+			return false
+		}
+		tokens = compactTokens(window, percent)
+		s.header = compactHeader(percent, tokens)
+	} else {
+		s.header = ""
 	}
+	setTokenCount(s, codexLimitKey, tokens)
+	return true
+}
+
+func (st *Store) editCodexWindow(edit func(*object)) (Defaults, error) {
+	return st.editCodexCompact(func(s *object, entries []codexCachedModel) error {
+		edit(s)
+		if p := compactPercent(s); p != 0 && !setCodexLimit(s, entries, p, 0) {
+			// 无法确定新窗口时恢复默认，避免套用旧窗口的阈值。
+			setCodexLimit(s, entries, 0, 0)
+			s.del("model_auto_compact_token_limit_scope")
+		}
+		return nil
+	})
 }
