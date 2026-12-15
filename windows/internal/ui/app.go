@@ -35,6 +35,7 @@ const (
 
 // App 是窗口的状态：中枢，和界面自己的（在看哪一页、对话框、输入框里的字）。
 type App struct {
+	navigation    desktopHistory
 	startupDevice string // 启动时已明确选定的设备，第一屏打开后清空。
 	hub           *hub.Hub
 	run           func(func()) // 在后台跑
@@ -217,6 +218,7 @@ func (a *App) syncModel() {
 		a.syncSidebarQuery()
 	}
 	a.chat.Sync()
+	a.syncDesktopHistory()
 	a.syncSettingsModels()
 	a.chat.SaveDraftsWhenDue()
 	if a.shown == pageTasks && a.page != pageTasks {
@@ -251,7 +253,10 @@ func (a *App) startComposer() {
 
 func (a *App) mainPage() {
 	k := widget.Of()
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(viewstate.Bind(func() s.Color {
+	// 内容区与左侧导航、顶栏之间只保留一条细边，右侧贴着窗口。
+	panel := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip))
+	widget.Surface{Shape: widget.Shape{Radii: [4]float32{widget.RadiusCard, 0, 0, widget.RadiusCard}}, Edge: k.Text.Alpha(.07)}.Paint(panel)
+	panel.Style(s.Background(viewstate.Bind(func() s.Color {
 		if a.page == pageHome {
 			return k.Window
 		}
@@ -282,7 +287,6 @@ func (a *App) mainPage() {
 					a.chat.View()
 				} else {
 					a.home()
-					widget.DragStrip()
 				}
 			}
 		})

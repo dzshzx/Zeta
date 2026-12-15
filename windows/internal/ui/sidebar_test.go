@@ -205,7 +205,7 @@ func TestRowMoreMenuStaysOpenOffRow(t *testing.T) {
 }
 
 func TestRowHoverCard(t *testing.T) {
-	f := newChatFixture(t)
+	f := newFlatChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
 		{ID: "s4", File: "/home/box/.claude/projects/-w/s4.jsonl", Title: "终端里的对话", Cwd: "/srv/term", Updated: at(13), External: true},
 	}})
@@ -378,7 +378,7 @@ func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 }
 
 func TestSidebarHarnessIconGeometry(t *testing.T) {
-	f := newChatFixture(t)
+	f := newFlatChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "s1", Harness: sessionproto.HarnessAgy, Title: "工具图标几何", Cwd: "/home/box/project", Updated: at(14)},
 	}})

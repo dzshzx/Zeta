@@ -47,3 +47,14 @@ func navRow(icon *ui.SVG, label string, selected bool, end func()) ui.Element {
 	})
 	return row
 }
+
+// SidebarAction 让按钮与菜单触发器共用左栏项目行的高度和图文起点。
+func SidebarAction(button ui.Element, icon *ui.SVG, label string) ui.Element {
+	k := Of()
+	button.Label(label).Style(s.Width(s.Fill), s.Height(31), s.NoShrink(true), s.Padding(0, 8), s.Gap(7), s.Align(s.Center))
+	Surface{Shape: ShapeRow}.PaintSidebarInteractive(button).Children(func() {
+		ui.Icon(icon).Style(s.Width(17), s.Height(17), s.TextColor(k.Secondary), s.NoShrink(true))
+		ui.Text(label).Style(s.FontSize(SizeBodyM), s.TextColor(k.Secondary), s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.Ellipsis("…"))
+	})
+	return button
+}

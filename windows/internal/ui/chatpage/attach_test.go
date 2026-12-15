@@ -453,3 +453,21 @@ func TestDraftFileNameKeepsSuffix(t *testing.T) {
 		t.Fatal("附件标签看不出版本号的变化")
 	}
 }
+
+func TestComposerPictureGeometry(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.pushItems(`[{"kind":"answer","id":"a1","text":"这是一行回答"}]`)
+	f.pickReturns(localFiles(t)["截图.png"])
+	f.attach(t, "图片")
+	for _, size := range []struct{ width, height, thumb float32 }{{1302, 767, 122}, {840, 450, 48}, {1302, 767, 122}} {
+		f.tt.Resize(size.width, size.height)
+		f.tt.Frame()
+		pic, ok := f.tt.AccessByRole(ui.RoleButton, fileText(f.app.pane.att.Files[0]).label)
+		send, ready := f.tt.AccessByRole(ui.RoleButton, "发送")
+		input, found := f.tt.Find("消息")
+		if !ok || !found || !ready || pic.Bounds.W != size.thumb || pic.Bounds.H != size.thumb || absDiff(input.X, pic.Bounds.X) > 1 || pic.Bounds.Y+pic.Bounds.H > input.Y || input.Y+input.H > send.Bounds.Y || send.Bounds.W != 28 || absDiff(size.height-send.Bounds.Center().Y, 36) > 1 {
+			t.Fatalf("窗口 %v 的缩略图、输入框和发送按钮布局 %v %v %v", size, pic.Bounds, input, send.Bounds)
+		}
+	}
+}

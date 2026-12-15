@@ -7553,6 +7553,310 @@ func (msgs Messages) CommonSettings() string {
 	return Catalog.Format(msgs.locale, "commonSettings", nil)
 }
 
+// DesktopFile says "文件"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，文件。
+func DesktopFile() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopFile() })
+}
+
+// DesktopFile says "文件"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，文件。
+func (msgs Messages) DesktopFile() string {
+	return Catalog.Format(msgs.locale, "desktopFile", nil)
+}
+
+// DesktopView says "视图"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，视图。
+func DesktopView() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopView() })
+}
+
+// DesktopView says "视图"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，视图。
+func (msgs Messages) DesktopView() string {
+	return Catalog.Format(msgs.locale, "desktopView", nil)
+}
+
+// DesktopHelp says "帮助"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，帮助。
+func DesktopHelp() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopHelp() })
+}
+
+// DesktopHelp says "帮助"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，帮助。
+func (msgs Messages) DesktopHelp() string {
+	return Catalog.Format(msgs.locale, "desktopHelp", nil)
+}
+
+// DesktopMenu says "主菜单"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，主菜单。
+func DesktopMenu() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopMenu() })
+}
+
+// DesktopMenu says "主菜单"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，主菜单。
+func (msgs Messages) DesktopMenu() string {
+	return Catalog.Format(msgs.locale, "desktopMenu", nil)
+}
+
+// DesktopBack says "后退"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，后退。
+func DesktopBack() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopBack() })
+}
+
+// DesktopBack says "后退"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，后退。
+func (msgs Messages) DesktopBack() string {
+	return Catalog.Format(msgs.locale, "desktopBack", nil)
+}
+
+// DesktopForward says "前进"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，前进。
+func DesktopForward() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopForward() })
+}
+
+// DesktopForward says "前进"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，前进。
+func (msgs Messages) DesktopForward() string {
+	return Catalog.Format(msgs.locale, "desktopForward", nil)
+}
+
+// DesktopCut says "剪切"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，剪切。
+func DesktopCut() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopCut() })
+}
+
+// DesktopCut says "剪切"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，剪切。
+func (msgs Messages) DesktopCut() string {
+	return Catalog.Format(msgs.locale, "desktopCut", nil)
+}
+
+// DesktopPaste says "粘贴"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，粘贴。
+func DesktopPaste() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopPaste() })
+}
+
+// DesktopPaste says "粘贴"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，粘贴。
+func (msgs Messages) DesktopPaste() string {
+	return Catalog.Format(msgs.locale, "desktopPaste", nil)
+}
+
+// DesktopUndo says "撤销"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，撤销。
+func DesktopUndo() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopUndo() })
+}
+
+// DesktopUndo says "撤销"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，撤销。
+func (msgs Messages) DesktopUndo() string {
+	return Catalog.Format(msgs.locale, "desktopUndo", nil)
+}
+
+// DesktopRedo says "重做"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，重做。
+func DesktopRedo() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopRedo() })
+}
+
+// DesktopRedo says "重做"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，重做。
+func (msgs Messages) DesktopRedo() string {
+	return Catalog.Format(msgs.locale, "desktopRedo", nil)
+}
+
+// SidebarProjects says "项目"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，项目。
+func SidebarProjects() string {
+	return i18n.Say(func(l string) string { return In(l).SidebarProjects() })
+}
+
+// SidebarProjects says "项目"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，项目。
+func (msgs Messages) SidebarProjects() string {
+	return Catalog.Format(msgs.locale, "sidebarProjects", nil)
+}
+
+// SidebarProjectView says "按项目分组"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，按项目分组。
+func SidebarProjectView() string {
+	return i18n.Say(func(l string) string { return In(l).SidebarProjectView() })
+}
+
+// SidebarProjectView says "按项目分组"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，按项目分组。
+func (msgs Messages) SidebarProjectView() string {
+	return Catalog.Format(msgs.locale, "sidebarProjectView", nil)
+}
+
+// SidebarChatView says "对话列表"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，对话列表。
+func SidebarChatView() string {
+	return i18n.Say(func(l string) string { return In(l).SidebarChatView() })
+}
+
+// SidebarChatView says "对话列表"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，对话列表。
+func (msgs Messages) SidebarChatView() string {
+	return Catalog.Format(msgs.locale, "sidebarChatView", nil)
+}
+
+// SidebarViewOptions says "侧栏显示方式"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，侧栏显示方式。
+func SidebarViewOptions() string {
+	return i18n.Say(func(l string) string { return In(l).SidebarViewOptions() })
+}
+
+// SidebarViewOptions says "侧栏显示方式"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，侧栏显示方式。
+func (msgs Messages) SidebarViewOptions() string {
+	return Catalog.Format(msgs.locale, "sidebarViewOptions", nil)
+}
+
+// SidebarOtherChats says "其他对话"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，其他对话。
+func SidebarOtherChats() string {
+	return i18n.Say(func(l string) string { return In(l).SidebarOtherChats() })
+}
+
+// SidebarOtherChats says "其他对话"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，其他对话。
+func (msgs Messages) SidebarOtherChats() string {
+	return Catalog.Format(msgs.locale, "sidebarOtherChats", nil)
+}
+
+// SidebarMore says "更多"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，更多。
+func SidebarMore() string {
+	return i18n.Say(func(l string) string { return In(l).SidebarMore() })
+}
+
+// SidebarMore says "更多"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，更多。
+func (msgs Messages) SidebarMore() string {
+	return Catalog.Format(msgs.locale, "sidebarMore", nil)
+}
+
+// SidebarEmptyArchive says "暂无已归档的对话"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，暂无已归档的对话。
+func SidebarEmptyArchive() string {
+	return i18n.Say(func(l string) string { return In(l).SidebarEmptyArchive() })
+}
+
+// SidebarEmptyArchive says "暂无已归档的对话"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，暂无已归档的对话。
+func (msgs Messages) SidebarEmptyArchive() string {
+	return Catalog.Format(msgs.locale, "sidebarEmptyArchive", nil)
+}
+
+// SidebarZetaMenu says "Zeta 菜单"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，Zeta 菜单。
+func SidebarZetaMenu() string {
+	return i18n.Say(func(l string) string { return In(l).SidebarZetaMenu() })
+}
+
+// SidebarZetaMenu says "Zeta 菜单"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，Zeta 菜单。
+func (msgs Messages) SidebarZetaMenu() string {
+	return Catalog.Format(msgs.locale, "sidebarZetaMenu", nil)
+}
+
+// ChatLocation says "会话信息"
+// in the language the app shows.
+//
+// 桌面窗口的菜单和导航控件，会话信息。
+func ChatLocation() string {
+	return i18n.Say(func(l string) string { return In(l).ChatLocation() })
+}
+
+// ChatLocation says "会话信息"
+// in the language of msgs.
+//
+// 桌面窗口的菜单和导航控件，会话信息。
+func (msgs Messages) ChatLocation() string {
+	return Catalog.Format(msgs.locale, "chatLocation", nil)
+}
+
 // SidebarCollapse says "收起侧栏 (Ctrl+B)"
 // in the language the app shows.
 //

@@ -134,7 +134,7 @@ func TestSidebarGroupsAndPins(t *testing.T) {
 		{ID: "s3", Title: "归档的", Updated: at(13), Archived: true},
 	}})
 	tester.Refresh(f.tt)
-	f.see(t, "对话", "修登录页", "看看日志", "别处运行中")
+	f.see(t, "项目", "修登录页", "看看日志", "别处运行中")
 	f.notSee(t, "置顶", "归档的")
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
@@ -142,7 +142,7 @@ func TestSidebarGroupsAndPins(t *testing.T) {
 	if err := uitest.ChooseMenuItem(f.tt, "置顶"); err != nil {
 		t.Fatalf("menu %v: %v", uitest.MenuItems(f.tt), err)
 	}
-	f.see(t, "置顶", "对话")
+	f.see(t, "置顶", "项目")
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestSidebarGroupsAndPins(t *testing.T) {
 		t.Fatalf("menu %v: %v", uitest.MenuItems(f.tt), err)
 	}
 	f.notSee(t, "置顶")
-	f.see(t, "对话")
+	f.see(t, "项目")
 }
 
 func TestHostSwitcherListsAllDevices(t *testing.T) {
@@ -159,7 +159,7 @@ func TestHostSwitcherListsAllDevices(t *testing.T) {
 	f.devices.Push(hosts[0].ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "a", Title: "盒子上的", Cwd: "/w/proj", Updated: at(10)}}})
 	tester.Refresh(f.tt)
 	f.see(t, "盒子上的")
-	f.click(t, "box")
+	f.press(t, "box")
 	f.click(t, "全部设备")
 	if !f.hub.AllHosts() {
 		t.Fatal("not listing all hosts")

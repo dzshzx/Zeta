@@ -80,6 +80,7 @@ func (f *chatFixture) newChat(t *testing.T) {
 
 func TestOpeningASessionShowsItsHistory(t *testing.T) {
 	f := newChatFixture(t)
+	f.tt.Resize(1280, 1100) // 同一屏校验前后五轮，避开虚拟列表的可见行裁剪。
 	f.click(t, "修登录页")
 	open := f.sent("conv.open")
 	if len(open) != 1 || !strings.Contains(open[0], `"session":"s1"`) || !strings.Contains(open[0], `"file":"/home/box/.claude/projects/-w/s1.jsonl"`) {

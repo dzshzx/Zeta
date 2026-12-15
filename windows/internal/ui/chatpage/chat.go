@@ -472,7 +472,7 @@ func (a *Page) chatBottomArea(p *chatPane) {
 	grow := style.When(expanded, style.Grow(1), style.MinHeight(0))
 	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(chatWidth), style.AlignSelf(style.Center), style.Gap(6), grow,
 		style.Padding(func() style.Edges {
-			bottom := float32(16)
+			bottom := float32(14)
 			if c.Size().Get().Height < 320 {
 				bottom = 4
 			}
@@ -548,45 +548,71 @@ func backToBottom(p *chatPane) {
 
 const backToBottomGap = 8
 
-const chatWidth = chatview.ContentWidth + 2*(12+composerPadding+draftPadding)
+const chatWidth = chatview.ContentWidth + 2*12
 
 const headerHeight = widget.TitleBarHeight
 
-// chatHeader 是顶上的标题（照 Codex 客户端）：左上角的对话标题，下面一行小字是设备和工作目录（模型在输入栏右下）；
-// 右侧是摘要、工作区开关与对话菜单「…」，在系统按钮左侧让出空间。
+// 聊天标题和操作在系统菜单栏下方单独占一行，左右入口始终贴着内容区的边。
 func (a *Page) chatHeader(p *chatPane) {
-	k := widget.Of()
-	hasActions := func() bool { return p.src.Conv != nil && !a.hub.Off(p.src.Backend) }
-	padding := viewstate.Bind(func() style.Edges {
-		start := float32(20)
-		if a.shell.SidebarHidden() {
-			start = 96
-		} // 给浮动的侧栏和新对话按钮留出空间。
-		end := float32(20)
-		if hasActions() {
-			end = chatMenuInset
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyC, func() {
+		if cwd := a.chatCwd(p); cwd != "" {
+			chatview.CopyFilePath(cwd)
 		}
-		return style.Pad(0, widget.EndInset(end), 0, start)
 	})
-	bar := ui.Row().Style(style.Width(style.Fill), style.Height(headerHeight), style.NoShrink(true), style.Padding(padding), style.Gap(12), style.Align(style.Center)).DragWindow()
-	bar.Children(func() {
-		ui.Show(viewstate.Bind(func() bool { return a.centerComposer(p) && strings.TrimSpace(p.state.DisplayTitle()) == "" }), func() { ui.Spacer() }, func() {
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Justify(style.Center), style.Gap(1)).Children(func() {
-				ui.Text(viewstate.Bind(func() string { return a.chatTitle(p) })).Style(style.FontSize(widget.SizeHeadlineXS), style.FontWeight(style.Weight(widget.WeightPageTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(style.Percent(100)))
-				a.workingDirectory(p, false)
-			})
+	ui.Row().Key("thread-header").Style(style.Width(style.Fill), style.Height(headerHeight), style.NoShrink(true), style.Padding(0, 12, 0, 15), style.Align(style.Center), style.Gap(6)).DragWindow().Children(func() {
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center)).Children(func() {
+			ui.Show(viewstate.Bind(func() bool { return emptyChat(p) && strings.TrimSpace(p.state.DisplayTitle()) == "" }), func() {
+				ui.Show(viewstate.Bind(func() bool { return !a.centerComposer(p) }), func() { a.workingDirectory(p, false) })
+			}, func() { a.conversationTitle(p) })
 		})
-		ui.Show(viewstate.Bind(hasActions), func() {
-			ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-				ui.Show(viewstate.Bind(func() bool { return !emptyChat(p) && a.chatStreamWidth(p) >= 440 }), func() {
-					widget.IconButton(widget.IconSearch, locales.ChatFindInThread()).KeyShortcuts(ui.Cmd, ui.KeyF).KeepFocus().OnClick(viewstate.Action(p.openFind))
-				})
+		ui.Show(viewstate.Bind(func() bool { return p.src.Conv != nil && !a.hub.Off(p.src.Backend) }), func() {
+			ui.Row().Style(style.Gap(3), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+				a.chatMenuButton(p)
 				ui.Show(viewstate.Bind(func() bool { return a.inspectorAvailable(p) }), func() { a.inspectorToggleButton(p) })
 				a.workspaceToggleButton(p)
-				a.chatMenuButton(p)
 			})
 		})
 	})
+}
+
+// 鼠标悬停可查看主机、工具和完整目录，标题菜单保留路径操作，右键可直接复制。
+func (a *Page) conversationTitle(p *chatPane) {
+	k := widget.Of()
+	info := viewstate.Bind(func() string {
+		return a.hub.Name(p.src.Backend) + " · " + a.harness(p).Names.Title + " · " + a.chatCwd(p)
+	})
+	copyPath := func() {
+		if cwd := a.chatCwd(p); cwd != "" {
+			chatview.CopyFilePath(cwd)
+		}
+	}
+	widget.MenuButton(func(t ui.Element) {
+		t.Key("thread-title").Label(info).Description(locales.ChatLocation()).Tooltip(info).Style(style.Height(32), style.MaxWidth(style.Percent(100)), style.Align(style.Center), style.Gap(6), style.Padding(0, 6), style.MinWidth(0), style.Shrink(1))
+		t.ContextMenu(func(m *ui.Menu) {
+			if a.chatCwd(p) != "" {
+				m.Item(locales.ChatCopyFilePath()).Shortcut(ui.Cmd|ui.Shift, ui.KeyC).OnClick(copyPath)
+			}
+		})
+		widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(t).Children(func() {
+			ui.Icon(widget.IconGlobe).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(viewstate.Bind(func() style.Color {
+				if a.hub.Off(p.src.Backend) {
+					return k.Tertiary
+				}
+				return k.Green.Mix(k.Window, .3)
+			})))
+			ui.Text(viewstate.Bind(func() string { return a.chatTitle(p) })).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightPageTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+			ui.Icon(widget.IconChevronDown).Style(style.Width(12), style.Height(12), style.TextColor(k.Secondary), style.NoShrink(true))
+		})
+	}, func(m *widget.Menu) {
+		m.Heading(a.hub.Name(p.src.Backend) + " · " + a.harness(p).Names.Title)
+		if cwd := a.chatCwd(p); cwd != "" {
+			m.Add(widget.Entry{Icon: widget.IconFolder, Label: cwd}).Tooltip(cwd).OnClick(copyPath)
+			m.Add(widget.Entry{Icon: widget.IconCopy, Label: locales.ChatCopyFilePath(), Shortcut: "Ctrl+Shift+C"}).OnClick(copyPath)
+		}
+		if newChat(p) {
+			m.Item(locales.ChatChangeCwd()).OnClick(viewstate.Action(func() { a.openCwdPicker(p, a.chatCwd(p)) }))
+		}
+	}).Style(style.MinWidth(0), style.Shrink(1), style.MaxWidth(style.Percent(100)))
 }
 
 func waiting(text string) {
@@ -650,8 +676,7 @@ func (a *Page) loadEarlier(p *chatPane, rest bool) bool {
 	return true
 }
 
-// chatMenuInset 是顶栏右侧操作区离右边（或系统按钮）多远。
-const chatMenuInset = 12
+var threadMoreIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.65"/><circle cx="12" cy="12" r="1.65"/><circle cx="19" cy="12" r="1.65"/></svg>`))
 
 // chatMenuButton 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，新对话还有启动项，Claude Code 对话还有 MCP 服务器，有对话产物时还有产物，有会话号时还有复制对话链接。
 func (a *Page) chatMenuButton(p *chatPane) {
@@ -679,7 +704,7 @@ func (a *Page) chatMenuButton(p *chatPane) {
 	var trigger ui.Element
 	widget.MenuButton(func(t ui.Element) {
 		trigger = t
-		widget.IconButtonOf(t, widget.IconMore, locales.ChatActions())
+		widget.IconButtonOf(t, threadMoreIcon, locales.ChatActions())
 	}, func(m *widget.Menu) {
 		m.Add(widget.Entry{Icon: widget.IconNewChat, Label: locales.CommonNewChat(), Shortcut: "Ctrl+N"}).OnClick(viewstate.Action(func() {
 			a.shell.NewChat()

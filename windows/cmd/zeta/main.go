@@ -100,7 +100,7 @@ func main() {
 		// 最大化记在 StateKey 下，下次打开时照旧；1280×860 只是第一次打开的大小。标题（任务栏、Alt+Tab 里的名字）测试版是 Zeta Dev
 		win := mygo.NewWindow(mygo.WindowOptions{Title: version.AppName(), Width: 1280, Height: 860, MinWidth: 720, MinHeight: 480,
 			StateKey: "main", BackgroundColor: windowBackground(prefs), TitleBarStyle: mygo.TitleBarHidden,
-			TitleBarHeight: widget.TitleBarHeight, Content: ui.View(app.View)})
+			TitleBarHeight: widget.DesktopBarHeight, Content: ui.View(app.View)})
 		uiPost.attach(func(fn func()) {
 			win.Update(func() {
 				fn()

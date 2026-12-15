@@ -71,7 +71,7 @@ func (ch *Chat) userBubble(it items.Item, row int) {
 						} else {
 							body = ch.bubbleText(it)
 						}
-						body.Style(s.FontSize(widget.SizeBodyXL), s.LineHeight(1.44), s.TextColor(k.Text))
+						body.Style(s.FontSize(widget.SizeBodyM), s.LineHeight(1.5), s.TextColor(k.Text))
 					})
 				})
 			}

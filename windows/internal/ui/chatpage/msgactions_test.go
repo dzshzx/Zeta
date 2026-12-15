@@ -23,6 +23,7 @@ import (
 func openedForActions(t *testing.T) *chatFixture {
 	t.Helper()
 	f := newChatFixture(t)
+	f.tt.Resize(1280, 1100) // 后面的用例要点到第一轮和最后一轮的操作。
 	f.click(t, "修登录页")
 	f.push(`"can_rewind":true`)
 	f.link().Took()
@@ -429,7 +430,11 @@ func TestViewAndSaveImage(t *testing.T) {
 	// 存好了能在资源管理器里选中它；用默认应用打开的是写进临时目录、照同样规则起名的文件
 	calls := testSystem(f.app)
 	f.click(t, "在文件夹中显示")
-	f.tt.RightClickAt(ui.Point{X: 640, Y: 400}) // 看大图里图的中心
+	images := uitest.ImageBounds(f.tt)
+	if len(images) == 0 {
+		t.Fatal("没有找到打开的大图")
+	}
+	f.tt.RightClickAt(images[len(images)-1].Center())
 	if err := uitest.ChooseMenuItem(f.tt, "用默认应用打开"); err != nil {
 		t.Fatal(err)
 	}

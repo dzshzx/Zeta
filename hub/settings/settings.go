@@ -244,7 +244,7 @@ const (
 )
 
 // DefaultSidebarWidth 是侧栏没拖过时的宽度。
-const DefaultSidebarWidth = 280
+const DefaultSidebarWidth = 260
 
 // SidebarWidth 是侧栏的宽度，没拖过时是 DefaultSidebarWidth。
 func (s *Settings) SidebarWidth() float32 {

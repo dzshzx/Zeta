@@ -2655,6 +2655,82 @@
   "@commonSettings": {
     "description": "打开设置：侧栏底部的一项、快捷键一览里的一行。"
   },
+  "desktopFile": "文件",
+  "@desktopFile": {
+    "description": "桌面窗口的菜单和导航控件，文件。"
+  },
+  "desktopView": "视图",
+  "@desktopView": {
+    "description": "桌面窗口的菜单和导航控件，视图。"
+  },
+  "desktopHelp": "帮助",
+  "@desktopHelp": {
+    "description": "桌面窗口的菜单和导航控件，帮助。"
+  },
+  "desktopMenu": "主菜单",
+  "@desktopMenu": {
+    "description": "桌面窗口的菜单和导航控件，主菜单。"
+  },
+  "desktopBack": "后退",
+  "@desktopBack": {
+    "description": "桌面窗口的菜单和导航控件，后退。"
+  },
+  "desktopForward": "前进",
+  "@desktopForward": {
+    "description": "桌面窗口的菜单和导航控件，前进。"
+  },
+  "desktopCut": "剪切",
+  "@desktopCut": {
+    "description": "桌面窗口的菜单和导航控件，剪切。"
+  },
+  "desktopPaste": "粘贴",
+  "@desktopPaste": {
+    "description": "桌面窗口的菜单和导航控件，粘贴。"
+  },
+  "desktopUndo": "撤销",
+  "@desktopUndo": {
+    "description": "桌面窗口的菜单和导航控件，撤销。"
+  },
+  "desktopRedo": "重做",
+  "@desktopRedo": {
+    "description": "桌面窗口的菜单和导航控件，重做。"
+  },
+  "sidebarProjects": "项目",
+  "@sidebarProjects": {
+    "description": "桌面窗口的菜单和导航控件，项目。"
+  },
+  "sidebarProjectView": "按项目分组",
+  "@sidebarProjectView": {
+    "description": "桌面窗口的菜单和导航控件，按项目分组。"
+  },
+  "sidebarChatView": "对话列表",
+  "@sidebarChatView": {
+    "description": "桌面窗口的菜单和导航控件，对话列表。"
+  },
+  "sidebarViewOptions": "侧栏显示方式",
+  "@sidebarViewOptions": {
+    "description": "桌面窗口的菜单和导航控件，侧栏显示方式。"
+  },
+  "sidebarOtherChats": "其他对话",
+  "@sidebarOtherChats": {
+    "description": "桌面窗口的菜单和导航控件，其他对话。"
+  },
+  "sidebarMore": "更多",
+  "@sidebarMore": {
+    "description": "桌面窗口的菜单和导航控件，更多。"
+  },
+  "sidebarEmptyArchive": "暂无已归档的对话",
+  "@sidebarEmptyArchive": {
+    "description": "桌面窗口的菜单和导航控件，暂无已归档的对话。"
+  },
+  "sidebarZetaMenu": "Zeta 菜单",
+  "@sidebarZetaMenu": {
+    "description": "桌面窗口的菜单和导航控件，Zeta 菜单。"
+  },
+  "chatLocation": "会话信息",
+  "@chatLocation": {
+    "description": "桌面窗口的菜单和导航控件，会话信息。"
+  },
   "sidebarCollapse": "收起侧栏 (Ctrl+B)",
   "@sidebarCollapse": {
     "description": "侧栏顶上收起侧栏的按钮的读屏名字和悬停提示。"

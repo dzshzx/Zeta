@@ -15,9 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// sidebar 是左边的侧栏（布局照 ChatGPT 的 Windows 客户端）：灰底铺到窗口顶边，顶上一行品牌和收起侧栏的按钮同时是
-// 标题栏（空白处拖动窗口）；然后是「新对话」、搜索、后台任务，固定分「置顶 / 对话」两组的会话列表
-// （支持常态左键拖拽改顺序与跨组置顶，见 sidebarsort.go；搜索时换成结果，看归档时换成归档的）；底下是设备、设置和归档的入口。宽度能拖（App.View 里的 ui.Split）。多选照资源管理器，操作在右键菜单里（sessionops.go）。
+// 左栏的设备、搜索和导航入口留在原位，项目列表独立滚动。搜索和归档共用同一列表。
 func (a *App) sidebar() {
 	ui.Show(viewstate.Bind(a.inSettings), a.settingsNav, a.sessionSidebar)
 }
@@ -27,44 +25,60 @@ func (a *App) sessionSidebar() {
 	hasHosts := viewstate.Bind(func() bool { return a.hub.HostCount() > 0 })
 	selecting := viewstate.Bind(a.ops.selecting)
 	size := ui.Current().Size()
-	// 大幅放大时，优先为搜索结果留出高度。
-	full := viewstate.Bind(func() bool { return size.Get().Height >= 320 || !a.layout.searchOpen })
+	// 窗口较矮时收起次要操作，给会话和搜索结果留出位置。
+	full := viewstate.Bind(func() bool { return size.Get().Height >= 430 })
+	filtering := viewstate.Bind(func() bool { return a.layout.panel == nil && (a.layout.searchOpen || a.query != "") })
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(k.Sidebar)).Children(func() {
 		a.sidebarTop()
 		ui.Show(hasHosts, func() {
 			ui.Show(selecting, func() {
 				ui.DynamicOn(viewstate.Changes(), func(uint64) { a.selectionHeader(a.visible()) })
-				ui.Show(viewstate.Bind(func() bool { return a.layout.panel == nil && (a.query != "" || a.layout.searchOpen) }), func() {
-					ui.Column().Style(style.Padding(6, 10, 4, 10), style.NoShrink(true)).Children(a.searchField)
-				})
 			}, func() {
-				ui.Column().Style(style.Padding(0, 10, 8, 10), style.Gap(2), style.NoShrink(true)).Children(func() {
-					ui.Show(full, func() {
-						widget.NavItem(widget.IconNewChat, locales.CommonNewChat(), "Ctrl+N", false).OnClick(viewstate.Action(a.newChat))
+				ui.Show(viewstate.Bind(func() bool { return !filtering() || full() }), func() {
+					ui.Column().Style(style.Padding(7, 7, 11, 7), style.NoShrink(true)).Children(func() {
+						widget.SidebarAction(ui.ButtonBase(), sidebarNewIcon, locales.CommonNewChat()).Tooltip(locales.LayoutNewChat()).KeyShortcuts(ui.Cmd, ui.KeyN).OnClick(viewstate.Action(a.newChat))
+						a.chat.TasksEntry()
+						ui.Show(full, func() {
+							ui.Show(viewstate.Bind(func() bool { return a.layout.panel != nil || !a.hub.Searching() }), a.archiveToggle)
+							a.sidebarMore()
+						})
 					})
-					a.searchField()
-					ui.Show(full, a.chat.TasksEntry)
 				})
 			})
+			ui.Show(filtering, func() { ui.Column().Style(style.Padding(0, 10, 6, 10), style.NoShrink(true)).Children(a.searchField) })
 		})
 		a.sessionsList()
 		ui.Show(selecting, func() {
 			ui.DynamicOn(viewstate.Changes(), func(uint64) { a.selectionActions(a.visible()) })
 		}, func() {
-			ui.Show(full, func() {
-				ui.Row().Style(style.Padding(8, 10), style.Gap(4), style.NoShrink(true), style.Align(style.Center), style.BorderColor(k.Divider), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-					ui.Show(hasHosts, func() {
-						ui.Icon(widget.IconServer).Style(style.Width(18), style.Height(18), style.TextColor(k.Secondary), style.Margin(0, 0, 0, 8), style.NoShrink(true))
-						a.hostSwitcher()
-						widget.IconButtonTip(widget.IconSettings, locales.CommonSettings(), 8).Style(style.NoShrink(true)).OnClick(viewstate.Action(func() { a.open(pageSettings) }))
-						ui.Show(viewstate.Bind(func() bool { return a.layout.panel != nil || !a.hub.Searching() }), a.archiveToggle)
-					}, func() {
-						widget.NavItem(widget.IconSettings, locales.CommonSettings(), "Ctrl+,", false).OnClick(viewstate.Action(func() { a.open(pageSettings) }))
-					})
+			ui.Row().Style(style.Height(44), style.Padding(0, 12, 0, 15), style.Gap(9), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+				ui.Show(hasHosts, func() {
+					brand(18)
+					a.hostSwitcher()
+					widget.IconButtonTip(widget.IconSettings, locales.CommonSettings(), 8).OnClick(viewstate.Action(func() { a.open(pageSettings) }))
+				}, func() {
+					widget.NavItem(widget.IconSettings, locales.CommonSettings(), "Ctrl+,", false).OnClick(viewstate.Action(func() { a.open(pageSettings) }))
 				})
 			})
 		})
 	})
+}
+
+var (
+	sidebarNewIcon  = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H7a4 4 0 0 0-4 4v9a4 4 0 0 0 4 4h9a4 4 0 0 0 4-4v-4M9 12l8-8a2.4 2.4 0 1 1 3.4 3.4l-8 8L8 16z"/></svg>`))
+	sidebarMoreIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="7" cy="7" r="3.4"/><circle cx="7" cy="17" r="3.4"/><circle cx="17" cy="7" r="3.4"/><circle cx="17" cy="17" r="3.4"/></svg>`))
+)
+
+func (a *App) sidebarMore() {
+	widget.MenuButton(func(t ui.Element) {
+		widget.SidebarAction(t, sidebarMoreIcon, locales.SidebarMore())
+	}, func(m *widget.Menu) {
+		m.Add(widget.Entry{Icon: widget.IconServer, Label: locales.SidebarManageDevices()}).OnClick(viewstate.Action(func() { a.open(pageSettings) }))
+		m.Add(widget.Entry{Icon: widget.IconPlus, Label: locales.SettingsAddDevice()}).OnClick(viewstate.Action(func() { a.open(pageDevices) }))
+		m.Separator()
+		m.Add(widget.Entry{Icon: widget.IconWrench, Label: locales.SettingsDiagnostics()}).OnClick(viewstate.Action(func() { a.open(pageDiag) }))
+		m.Add(widget.Entry{Icon: widget.IconInfo, Label: locales.SettingsAbout()}).OnClick(viewstate.Action(func() { a.open(pageAbout) }))
+	}).Style(style.Width(style.Fill))
 }
 
 func (a *App) sessionsList() {
@@ -123,17 +137,25 @@ func (a *App) sessionsList() {
 
 func (a *App) sidebarTop() {
 	k := widget.Of()
-	ui.Row().Style(style.Height(widget.TitleBarHeight), style.Padding(viewstate.Bind(func() style.Edges {
-		end := float32(10)
-		if a.layout.narrow {
-			end = widget.EndInset(end)
-		}
-		return style.Pad(0, end, 0, 20)
-	})), style.Gap(8), style.Align(style.Center), style.NoShrink(true)).DragWindow().Children(func() {
-		brand(22)
-		ui.Text("Zeta").Style(style.NoShrink(true), style.FontSize(widget.SizeHeadlineXS), style.FontWeight(style.Weight(widget.WeightStrong)), style.TextColor(k.Text))
+	ui.Row().Style(style.Height(widget.TitleBarHeight), style.Padding(0, 16, 0, 9), style.Align(style.Center), style.NoShrink(true), style.Gap(2)).DragWindow().Children(func() {
+		widget.MenuButton(func(t ui.Element) {
+			t.Label(locales.SidebarZetaMenu()).Style(style.Align(style.Center), style.Height(34), style.Padding(0, 6), style.Gap(6))
+			widget.Surface{Shape: widget.ShapeControl}.PaintSidebarInteractive(t).Children(func() {
+				ui.Text("Zeta").Style(style.FontWeight(style.Weight(widget.WeightStrong)), style.FontSize(19), style.TextColor(k.Secondary), style.SingleLine(true))
+				ui.Icon(widget.IconChevronDown).Style(style.Width(12), style.Height(12), style.TextColor(k.Tertiary))
+			})
+		}, func(m *widget.Menu) {
+			if a.hub.HostCount() > 0 {
+				a.hostMenu(m)
+			} else {
+				m.Item(locales.SettingsAddDevice()).OnClick(viewstate.Action(func() { a.open(pageDevices) }))
+			}
+		})
 		ui.Spacer()
-		widget.IconButton(widget.IconSidebar, locales.SidebarCollapse()).OnClick(viewstate.Action(a.toggleSidebar))
+		ui.Show(viewstate.Bind(func() bool { return a.hub.HostCount() > 0 && !a.ops.selecting() }), func() {
+			a.sidebarFilterButton()
+			widget.IconButton(widget.IconSearch, locales.ShortcutSearch()).Tooltip(locales.ShortcutSearch()+"  Ctrl+K").KeyShortcuts(ui.Cmd, ui.KeyK).KeepFocus().OnClick(viewstate.Action(a.focusSearch))
+		})
 	})
 }
 
@@ -156,33 +178,37 @@ func (a *App) hostSwitcher() {
 		return h.Name(h.Backend())
 	}), func(label string) {
 		widget.MenuButton(func(t ui.Element) {
-			widget.Pill(t, nil, label)
-			t.Style(style.MinWidth(0), style.Width(style.Fill), style.Justify(style.Start), style.Padding(0, 4)).Tooltip(label)
-		}, func(m *widget.Menu) {
-			all := h.AllHosts()
-			m.Choice(locales.SidebarAllHosts(), all).OnClick(viewstate.Action(func() {
-				a.clearSelection()
-				h.ListAll()
-			}))
-			m.Separator()
-			for _, x := range h.Hosts() {
-				name := x.Name()
-				if off := chatpage.OffLabel(x); off != "" {
-					name += " · " + off
-				}
-				m.Choice(name, !all && x.ID == h.Backend()).OnClick(viewstate.Action(func() {
-					a.clearSelection()
-					h.ListOnly(x.ID)
-				}))
-			}
-			m.Separator()
-			m.Item(locales.SidebarManageDevices()).OnClick(viewstate.Action(func() { a.open(pageSettings) }))
-		}).Style(style.NoShrink(false), style.Width(0), style.Grow(1), style.MinWidth(0))
+			t.Style(style.Height(widget.ControlMD), style.MinWidth(0), style.Width(style.Fill), style.Justify(style.Start), style.Align(style.Center)).Label(label).Tooltip(label)
+			widget.Surface{Shape: widget.ShapeControl}.PaintSidebarInteractive(t).Children(func() {
+				ui.Text(label).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1), style.FontSize(widget.SizeBodyM), style.TextColor(widget.Of().Tertiary))
+			})
+		}, a.hostMenu).Style(style.NoShrink(false), style.Width(0), style.Grow(1), style.MinWidth(0))
 	})
 }
 
-// sessionGroups 是侧栏的会话：列不出来时说原因，没有时说一声；否则固定分「置顶」与「对话」两组（见 hub.Groups）。
-// 正开着的会话一直在里面；常态下各行可拖动改位置或跨组置顶/取消置顶（sidebarsort.go）。
+func (a *App) hostMenu(m *widget.Menu) {
+	h := a.hub
+	all := h.AllHosts()
+	m.Choice(locales.SidebarAllHosts(), all).OnClick(viewstate.Action(func() {
+		a.clearSelection()
+		h.ListAll()
+	}))
+	m.Separator()
+	for _, x := range h.Hosts() {
+		name := x.Name()
+		if off := chatpage.OffLabel(x); off != "" {
+			name += " · " + off
+		}
+		m.Choice(name, !all && x.ID == h.Backend()).OnClick(viewstate.Action(func() {
+			a.clearSelection()
+			h.ListOnly(x.ID)
+		}))
+	}
+	m.Separator()
+	m.Item(locales.SidebarManageDevices()).OnClick(viewstate.Action(func() { a.open(pageSettings) }))
+}
+
+// 置顶始终单列。项目模式在每个工作目录下列会话，平铺模式支持全局拖动重排和跨组置顶。
 func (a *App) sessionGroups(add addRow) {
 	h := a.hub
 	if h.HostCount() == 0 {
@@ -196,7 +222,8 @@ func (a *App) sessionGroups(add addRow) {
 		add(sideRow{key: "problem", text: why})
 	}
 	groups := h.VisibleGroups(a.now(), a.currentSession())
-	movable := a.canDrag()
+	projects := h.Settings().GroupSessionsByProject()
+	movable := !projects && a.canDrag()
 	a.sort.syncView(movable, h.AllHosts(), h.Backend(), hasProblem, groups)
 	if len(groups) == 0 {
 		if h.Problem() == "" {
@@ -213,10 +240,17 @@ func (a *App) sessionGroups(add addRow) {
 	for i, group := range groups {
 		kind := group.Kind
 		title := groupKindTitle(kind)
+		if projects && kind == hub.GroupChats {
+			title = locales.SidebarProjects()
+		}
 		isFirst := i == 0
 		pinned := kind == hub.GroupPinned
 		add(sideRow{key: groupHeaderKey(kind), text: title, group: kind, first: isFirst, movable: movable})
 		if a.layout.folded[kind] {
+			continue
+		}
+		if projects && !pinned {
+			a.projectRows(group.Sessions, add)
 			continue
 		}
 		for _, s := range group.Sessions {
@@ -239,6 +273,9 @@ type sideRow struct {
 	session                     hostlink.Session
 	group                       hub.SessionGroupKind
 	first, movable, pinnedGroup bool
+	inProject                   bool
+	project                     sidebarProjectKey
+	status                      hub.Status
 }
 
 type addRow func(sideRow)
@@ -260,6 +297,10 @@ func (a *App) sideRows() []sideRow {
 }
 
 func (a *App) sideHeading(it sideRow) {
+	if strings.HasPrefix(it.key, "project:") {
+		a.projectHeading(it)
+		return
+	}
 	switch it.key {
 	case sortPinnedHeaderKey, sortChatsHeaderKey:
 		a.groupTitle(it.group, it.text, it.first, it.movable)
@@ -306,8 +347,7 @@ func (a *App) currentSession() hostlink.Session {
 	return hub.MergeCurrentSession(c, nil)
 }
 
-// sessionRow 是一行会话（与移动端 SessionRow 对齐）：左侧工具图标（活跃用正文色、已结束用弱化图标色）；中间两行——标题与副标题
-// （搜索命中片段、警告色草稿开头，或目录名——全部设备时前缀设备名，别处运行与搜索中的已归档追加在后）；
+// 项目下的会话与文件夹名称左对齐，设备与目录由项目行显示。平铺与搜索行保留工具图标和副标题。
 // 行尾为固定 24×24 槽位：多选态画标准方框勾选标记，非多选态默认放状态记号（搜索结果中无状态时显示置顶图钉），
 // 悬停、菜单展开或键盘聚焦时原地切换为操作键（等确认态不因悬停遮挡提示）。
 // movable 时能拖动改位置或跨组置顶（sidebarsort.go）。
@@ -315,6 +355,7 @@ type sessionLook struct {
 	session                                                                 hostlink.Session
 	title, needle, snippet, place, draft, description, harnessTitle, age    string
 	hasDraft, selecting, chosen, emphasized, pinned, subtitle, searchOption bool
+	inProject                                                               bool
 	status                                                                  hub.Status
 }
 
@@ -345,13 +386,13 @@ func (a *App) sessionLook(it sideRow) sessionLook {
 		emphasized = it.key == a.layout.searchCursor
 	}
 	age := ""
-	if needle == "" && s.Updated > 0 {
+	if !it.inProject && needle == "" && s.Updated > 0 {
 		age = shortAge(time.UnixMilli(s.Updated), a.now())
 	}
 	return sessionLook{
 		emphasized: emphasized, searchOption: searchOption, age: age,
-		subtitle: hasDraft || needle != "" || s.External || a.hub.AllHosts(),
-		session:  s, title: chatpage.RowTitle(s), needle: needle, snippet: it.text, place: place, draft: draft, description: desc,
+		inProject: it.inProject, subtitle: hasDraft || !it.inProject && (needle != "" || s.External || a.hub.AllHosts()),
+		session: s, title: chatpage.RowTitle(s), needle: needle, snippet: it.text, place: place, draft: draft, description: desc,
 		harnessTitle: chatpage.Harness(a.hub, s.Backend, s.Harness).Names.Title, hasDraft: hasDraft,
 		selecting: a.ops.selecting(), chosen: a.ops.selected[it.key], pinned: a.hub.Pinned(s), status: a.rowStatus(s, current),
 	}
@@ -361,7 +402,9 @@ func (a *App) sessionRow(key string, item func() sideRow) {
 	c := ui.Current()
 	k := widget.Of()
 	look := ui.NewMemo(viewstate.Bind(func() sessionLook { return a.sessionLook(item()) }))
-	row := ui.Row().Key(key).Style(style.Margin(sortRowMarginY, 10), style.MinHeight(sortDefaultRowH), style.Padding(4, 8), style.Gap(10), style.Align(style.Center)).
+	project := func() bool { return look.Get().inProject }
+	row := ui.Row().Key(key).Style(style.Margin(sortRowMarginY, 10), style.MinHeight(sortDefaultRowH), style.Padding(4, 8), style.Gap(10), style.Align(style.Center),
+		style.When(project, style.Margin(0.5, 7), style.MinHeight(30), style.Padding(3, 6, 3, 32), style.Gap(3))).
 		Focusable().FocusRingOffset(-2).Role(ui.RoleButton).
 		Label(func() string { return look.Get().title }).Description(func() string { return look.Get().description })
 	hover := ui.NewSignal(false)
@@ -389,7 +432,7 @@ func (a *App) sessionRow(key string, item func() sideRow) {
 	ui.Watch(viewstate.Bind(func() [2]style.Color {
 		v := look.Get()
 		if v.emphasized {
-			return [2]style.Color{k.Press}
+			return [2]style.Color{k.Selected}
 		}
 		if hover.Get() && !a.sort.dragging() {
 			return [2]style.Color{k.SidebarHover}
@@ -416,12 +459,17 @@ func (a *App) sessionRow(key string, item func() sideRow) {
 func sessionRowText(v sessionLook) {
 	k := widget.Of()
 	titleWeight := 0
-	if v.emphasized {
+	if v.emphasized && !v.inProject {
 		titleWeight = widget.WeightSelected
 	}
-	harnessMark(v.session.Harness, v.harnessTitle, v.session.Ended)
+	ink := k.Text
+	if !v.inProject {
+		harnessMark(v.session.Harness, v.harnessTitle, v.session.Ended)
+	} else if !v.emphasized {
+		ink = k.Secondary
+	}
 	ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-		highlighted(v.title, v.needle, widget.SizeBodyM, titleWeight, k.Text).Style(style.SingleLine(true), style.Ellipsis("…"))
+		highlighted(v.title, v.needle, widget.SizeBodyM, titleWeight, ink).Style(style.SingleLine(true), style.Ellipsis("…"))
 		if v.subtitle {
 			sessionSubtitle(v.place, v.snippet, v.needle, v.draft, v.hasDraft)
 		}
@@ -440,7 +488,15 @@ func sessionMark(v sessionLook) {
 	case v.selecting:
 		widget.MarkLook(widget.MarkCheck, v.chosen)
 	case v.status.Activity != hub.Quiet:
-		ui.Box().Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() { statusLabel(v.status) })
+		ui.Box().Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			if v.inProject && v.status.Activity == hub.Answering {
+				widget.SpinnerColored(widget.Of().Tertiary).Style(style.Width(12), style.Height(12)).Label(statusText(v.status))
+				return
+			}
+			statusLabel(v.status)
+		})
+	case v.inProject && v.session.External:
+		ui.Icon(widget.IconTerminal).Style(style.Width(14), style.Height(14), style.TextColor(widget.Of().Tertiary)).Label(locales.SidebarRunningElsewhere())
 	case v.age != "":
 		ui.Text(v.age).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.Of().Tertiary), style.SingleLine(true), style.Ellipsis("…"))
 	case v.needle != "" && v.pinned:

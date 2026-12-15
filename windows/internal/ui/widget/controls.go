@@ -315,27 +315,27 @@ func FlatButtonOf(b ui.Element, icon *ui.SVG, label string, size, iconSize float
 	return tintedIconButton(b, icon, label, size, size/2, iconSize, Of().Secondary, false, s.Color{}, 0)
 }
 
-// SendButton 是输入栏右下的发送键（照 ChatGPT）：36 的圆，能发时黑底白箭头（深色里白底黑箭头），不能发时浅灰底。
+// SendButton 是输入栏右下的发送键（照 ChatGPT）：28 的圆，能发时黑底白箭头（深色里白底黑箭头），不能发时浅灰底。
 func SendButton(label string, ready bool) ui.Element {
 	k := Of()
 	fill, ink := k.Primary, k.OnPrimary
 	if !ready {
 		fill = k.Quaternary
 	}
-	b := ui.ButtonBase().Style(s.Width(36), s.Height(36), s.Radius(18), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Label(label).Tooltip(label).
+	b := ui.ButtonBase().Style(s.Width(BarButtonSize), s.Height(BarButtonSize), s.Radius(BarButtonSize/2), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Label(label).Tooltip(label).
 		Disabled(!ready).DimDisabled(false)
 	b.Style(buttonFeedback(fill, fill.Mix(k.OnPrimary, 0.12), fill.Mix(k.OnPrimary, 0.18)))
 	b.Children(func() {
-		ui.Icon(IconArrowUp).Style(s.Width(18), s.Height(18), s.TextColor(ink))
+		ui.Icon(IconArrowUp).Style(s.Width(16), s.Height(16), s.TextColor(ink))
 	})
 	return b
 }
 
-// StopButton 是回答中的停止键：36 的圆，主按钮色底，里面一个小方块（同 ChatGPT）。
+// StopButton 是回答中的停止键：28 的圆，主按钮色底，里面一个小方块（同 ChatGPT）。
 func StopButton(label string) ui.Element {
 	k := Of()
 	fill := k.Primary
-	b := ui.ButtonBase().Style(s.Width(36), s.Height(36), s.Radius(18), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Label(label).Tooltip(label)
+	b := ui.ButtonBase().Style(s.Width(BarButtonSize), s.Height(BarButtonSize), s.Radius(BarButtonSize/2), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Label(label).Tooltip(label)
 
 	b.Style(buttonFeedback(fill, fill.Mix(k.OnPrimary, 0.12), fill.Mix(k.OnPrimary, 0.18)))
 	b.Children(func() {

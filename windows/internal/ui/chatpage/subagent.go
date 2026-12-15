@@ -274,7 +274,7 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 		bar.Style(style.Height(44), style.Padding(0, 16, 0, 8))
 	} else {
 		bar.Style(style.Height(widget.TitleBarHeight), style.Padding(func() style.Edges {
-			return style.Pad(0, widget.EndInset(24), 0, 16)
+			return style.Pad(0, 24, 0, 16)
 		})).DragWindow()
 	}
 	bar.Children(func() {

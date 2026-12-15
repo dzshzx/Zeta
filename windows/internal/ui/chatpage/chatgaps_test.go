@@ -14,8 +14,10 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 func (f *chatFixture) longChat() {
@@ -368,6 +370,8 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 
 	// 2. dockTray 满载（排队 + 编辑同时存在）：仅 1px Divider 间隔，紧贴底座，居中对齐，衔接处无窗口底色透缝。
 	f = newWideChatFixture(t)
+	// 浅色下底座和窗口同为白色。用深色底明确区分托盘、窗口与输入卡片。
+	tester.Update(f.tt, func() { ui.Current().SetTheme(widget.Theme(true)) })
 	f.newChat(t)
 	f.pushItems(`[` +
 		`{"kind":"user","id":"u1","uuid":"uu1","rewindable":true,"text":"先收口底部输入区设计"},` +
@@ -442,11 +446,14 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 	}
 	// 校验托盘左右边框（内缩 DockTrayInset 后）与底座顶角衔接处像素连续（无窗口底色悬空缝隙）。
 	img := f.tt.Image()
-	bg := widget.For(false).Window
+	bg := widget.For(true).Window
 	trayLeftX := int(queueItem.X)
 	trayRightX := int(editCancel.X + editCancel.W)
 	seamStartY := int(editCancel.Y + editCancel.H)
 	seamEndY := int(composerInput.Y)
+	if got := img.RGBAAt(int(f.shell.width+8), seamStartY); got.R != bg.R || got.G != bg.G || got.B != bg.B {
+		t.Fatalf("对照位置应为窗口底色，实际 %v", got)
+	}
 	for _, x := range []int{trayLeftX, trayRightX} {
 		for y := seamStartY; y < seamEndY; y++ {
 			p := img.RGBAAt(x, y)

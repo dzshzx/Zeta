@@ -42,15 +42,15 @@ func contrastRatio(fg, bg style.Color) float64 {
 // TestSidebarHoverSelectedHierarchy 锁定浅/深色下侧栏底色、悬停合成色与选中底色的明度关系与区分度，
 // 防止浅色悬停比选中更暗或二者撞色回潮。
 func TestSidebarHoverSelectedHierarchy(t *testing.T) {
-	// 浅色：Selected（白底微浮起） > Sidebar > SidebarHover（悬停微沉），选中与悬停位于底色两侧，一眼可辨。
+	// 浅色：悬停轻微加深，选中再深一级。
 	l := widget.For(false)
 	lBase := relLuminance(l.Sidebar)
 	lHover := relLuminance(blendOver(l.SidebarHover, l.Sidebar))
 	lSel := relLuminance(l.Selected)
-	if !(lSel > lBase && lBase > lHover) {
-		t.Fatalf("浅色侧栏明度层级错乱：Selected=%.4f Sidebar=%.4f Hover=%.4f（期望 Selected > Sidebar > Hover）", lSel, lBase, lHover)
+	if !(lBase > lHover && lHover > lSel) {
+		t.Fatalf("浅色侧栏明度层级错乱：Selected=%.4f Sidebar=%.4f Hover=%.4f（期望 Sidebar > Hover > Selected）", lSel, lBase, lHover)
 	}
-	if lSel-lBase < 0.05 || lBase-lHover < 0.05 {
+	if lHover-lSel < 0.05 || lBase-lHover < 0.05 {
 		t.Fatalf("浅色侧栏层间明度差过小：Selected=%.4f Sidebar=%.4f Hover=%.4f", lSel, lBase, lHover)
 	}
 

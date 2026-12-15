@@ -32,21 +32,28 @@ func (ch *Chat) workGroup(it items.Item, row int) {
 	k := widget.Of()
 	open := ch.flag("work:"+it.ID, false)
 	running, tools := items.LastRunningStep(it.Steps)
-	card := widget.Surface{Shape: widget.ShapeRow, Edge: k.Divider}.Paint(ui.Column()).Style(style.Width(style.Fill), style.Margin(4, 0, 4, 0), style.Overflow(style.Clip))
+	// 已结束的步骤折成正文左边的一行，展开后才用边框划出整组范围。
+	compact := func() bool { return running == nil && !open.Get() }
+	card := widget.Surface{Shape: widget.ShapeRow}.PaintFocused(ui.Column(), func() bool { return !compact() }, k.Divider).Style(style.Width(style.Fill), style.Margin(4, 0, 4, 0), style.Overflow(style.Clip))
 	card.Children(func() {
 		p := ui.CollapsibleBase(open)
 		p.Trigger.OnChange(func() { ch.holdOrScrollWork(card, open.Peek(), row) })
 		const summaryHeight = 42
 		trig := p.Trigger.Style(style.Width(style.Fill), style.MinHeight(summaryHeight), style.Padding(0, 14), style.Gap(10), style.Align(style.Center), style.Cursor(style.CursorPointer)).FocusRingOffset(-2)
+		trig.Style(style.When(compact, style.Padding(0), style.Gap(4)))
 		trig.Style(style.When(open, style.Position(style.Sticky), style.Top(ch.Top), style.Background(k.Window), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 1, 0)))
 		trig.Children(func() {
-			ic := iconDone
-			if running != nil {
-				ic = stepIcon(*running)
-			}
-			stepLeadIcon(ic, running != nil && !ch.WaitingPrompt)
-			stepTitleText(func() string { return workTitle(tools, running, c.Locale(), !open.Get()) }).Style(style.Grow(1))
-			ch.runningStepElapsed(running)
+			ui.Show(compact, func() {
+				stepTitleText(workTitle(tools, nil, c.Locale(), true)).Style(style.TextColor(k.Tertiary))
+			}, func() {
+				ic := iconDone
+				if running != nil {
+					ic = stepIcon(*running)
+				}
+				stepLeadIcon(ic, running != nil && !ch.WaitingPrompt)
+				stepTitleText(func() string { return workTitle(tools, running, c.Locale(), !open.Get()) }).Style(style.Grow(1))
+				ch.runningStepElapsed(running)
+			})
 			widget.FoldChevron(open.Get, 16)
 		})
 		ui.Show(func() bool { return !open.Get() }, func() {

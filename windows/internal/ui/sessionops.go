@@ -174,6 +174,8 @@ func (a *App) visible() []hostlink.Session {
 	}
 	if a.layout.folded[hub.GroupChats] {
 		g.Chats = nil
+	} else if h.Settings().GroupSessionsByProject() {
+		g.Chats = a.projectSessions(g.Chats)
 	}
 	switch {
 	case len(g.Pinned) == 0:
@@ -443,18 +445,22 @@ func (a *App) archiveToggle() {
 		}
 		return len(a.hub.Archived(a.now(), a.currentSession()))
 	}), func(n int) {
-		switch {
-		case n < 0:
-			widget.IconButtonTip(widget.IconBack, locales.SessionBackToAll(), 9).OnClick(viewstate.Action(func() {
+		if n < 0 {
+			widget.SidebarAction(ui.ButtonBase(), widget.IconBack, locales.SessionBackToAll()).OnClick(viewstate.Action(func() {
 				a.clearSelection()
 				a.ops.archived = false
 			}))
-		case n > 0:
-			widget.IconButtonTip(widget.IconArchive, locales.SessionArchivedCount(n), 9).OnClick(viewstate.Action(func() {
-				a.clearSelection()
-				a.ops.archived = true
-			}))
+			return
 		}
+		row := widget.SidebarAction(ui.ButtonBase(), widget.IconArchive, locales.SessionArchive())
+		if n == 0 {
+			row.Disabled(true).Tooltip(locales.SidebarEmptyArchive())
+			return
+		}
+		row.Label(locales.SessionArchivedCount(n)).Tooltip(locales.SessionArchivedCount(n)).OnClick(viewstate.Action(func() {
+			a.clearSelection()
+			a.ops.archived = true
+		}))
 	})
 }
 

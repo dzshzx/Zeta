@@ -17,7 +17,10 @@ import (
 
 func styleMarkdown(answer, thinking *markdown.Theme) {
 	k := widget.Of()
-	*answer = widget.MarkdownBaseTheme(widget.SizeBodyXL)
+	*answer = widget.MarkdownBaseTheme(widget.SizeBodyM)
+	answer.LineHeight = 22.0 / widget.SizeBodyM
+	answer.BlockSpacing = 0.85
+	answer.ItemSpacing = 0.1
 	if thinking == nil {
 		return
 	}

@@ -16,7 +16,7 @@ const WindowWidth = 1280
 const captionButtonWidth = 46
 
 // WindowTitleBar 是真窗口里 Context.TitleBar 的数值：最小化、最大化、关闭三个按钮，和标题栏一样高。
-var WindowTitleBar = ui.TitleBar{Height: widget.TitleBarHeight, Right: 3 * captionButtonWidth, Bottom: widget.TitleBarHeight}
+var WindowTitleBar = ui.TitleBar{Height: widget.DesktopBarHeight, Right: 3 * captionButtonWidth, Bottom: widget.DesktopBarHeight}
 
 // Click 点界面上写着 text 的那处。
 func Click(t testing.TB, tt *ui.Tester, text string) {

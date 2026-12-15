@@ -369,10 +369,10 @@ func (ch *Chat) WorkRunningVisible(row int) bool {
 	return bot-top >= min(r.H*0.5, 24)
 }
 
-const listTop = 12
+const listTop = 18
 
-// 内容最宽这么多，窗口再宽也居中，免得一行字太长。
-const ContentWidth = 768
+// 正文与底部输入卡片共用外边线。宽窗在中央留出同宽的阅读列，窄窗两侧各留 12 DIP。
+const ContentWidth = 736
 
 // View 画聊天列表，返回列表的元素，由调用方定大小（通常 Grow(1)）。
 func (ch *Chat) View() ui.Element {
@@ -430,7 +430,7 @@ func (ch *Chat) View() ui.Element {
 			ui.Show(func() bool { return len(visible()) == 0 }, func() { chatColumn().Children(ch.header) })
 		})
 	})
-	list.Style(style.Padding(listTop+ch.Top, 24, 20, 24)).Label(locales.ChatContent())
+	list.Style(style.Padding(listTop+ch.Top, 12, 24, 12)).Label(locales.ChatContent())
 	if ch.pendingRow >= 0 {
 		list.ScrollTo(ch.pendingRow, style.Start)
 		ch.pendingRow = -1
