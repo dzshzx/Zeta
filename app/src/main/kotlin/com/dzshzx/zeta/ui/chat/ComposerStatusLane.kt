@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,12 +35,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
+import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusMark
@@ -62,6 +63,7 @@ import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.tintFill
+import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.tasks.extraBackgroundTasks
 import com.dzshzx.zeta.ui.tasks.hubBoardTone
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -166,16 +168,20 @@ internal fun ComposerStatusLane(
 @Composable
 internal fun rememberComposerStatusSummary(conversation: Conversation): ComposerStatusSummary {
     val alerts = LocalPlatform.current.alerts
-    val screen =
+    val screen = whileStarted {
         if (alerts.overlayFocus !== conversation.overlay) conversation.phoneTools?.agentDisplay
         else null
-    val screenAsleep = screen?.asleep?.collectAsState()?.value == true
-    return buildComposerStatusSummary(
-        conversation = conversation,
-        hasScreen = screen != null,
-        screenAsleep = screenAsleep,
-        screenApp = conversation.phoneTools?.agentDisplayApp.takeIf { screen != null },
-    )
+    }
+    val asleep =
+        if (LocalPageOccluded.current) null else screen?.asleep?.collectAsStateWithLifecycle()
+    return whileStarted {
+        buildComposerStatusSummary(
+            conversation = conversation,
+            hasScreen = screen != null,
+            screenAsleep = asleep?.value == true,
+            screenApp = conversation.phoneTools?.agentDisplayApp.takeIf { screen != null },
+        )
+    }
 }
 
 internal fun buildComposerStatusSummary(

@@ -62,6 +62,7 @@ import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.TestNow
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.newFakeScreen
@@ -78,6 +79,42 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ComposerStatusLaneTest : ComposeUiTest() {
+    @Test
+    fun coveredAgentDockKeepsItsRowsUntilVisibleAgain() {
+        val runtime = Fixtures.readyRuntime(app)
+        var covered by mutableStateOf(false)
+        var revision by mutableStateOf(1)
+        var lastRead = 0
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    CompositionLocalProvider(LocalPageOccluded provides covered) {
+                        AgentDock(
+                            LaneAgentSummary("代理", "", StatusTone.Running, false, 1, true),
+                            true,
+                            {},
+                            {},
+                            Modifier,
+                        ) {
+                            lastRead = revision
+                            emptyList()
+                        }
+                    }
+                }
+            }
+        }
+        compose.runOnIdle {
+            assertEquals(1, lastRead)
+            covered = true
+        }
+        compose.runOnIdle { revision = 2 }
+        compose.runOnIdle {
+            assertEquals(1, lastRead)
+            covered = false
+        }
+        compose.runOnIdle { assertEquals(2, lastRead) }
+    }
+
     @Test
     fun todoProgressFractionMatchesPositionOverTotal() {
         assertEquals(0f, todoProgressFraction(0, 0), 0.0001f)
