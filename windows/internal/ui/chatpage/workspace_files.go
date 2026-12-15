@@ -103,7 +103,7 @@ func (a *Page) workspaceFilesBody(p *chatPane, t *workspaceTab) {
 				return r.file
 			}, func(r workspaceFileRow, _ ui.ListRow) {
 				a.workspaceTreeRow(p, t, r, activate)
-			}).RowHeight(workspaceFileRowHeight).RowLabel(func(r workspaceFileRow) string { return r.name }).Label(locales.WsFileTree()).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(4, 6, 16, 6))
+			}).RowHeight(workspaceFileRowHeight).RowLabel(func(r workspaceFileRow) string { return r.name }).Label(locales.WsFileTree()).Style(widget.ScrollBounds(), style.Grow(1), style.Padding(4, 6, 16, 6))
 			list.Select(f.cursor).SelectionColor(k.Chip).OnActivate(func(row workspaceFileRow) {
 				activate(row)
 				viewstate.Refresh()
