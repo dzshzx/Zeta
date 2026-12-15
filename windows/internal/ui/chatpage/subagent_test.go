@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"errors"
 	"reflect"
 	"strconv"
 	"strings"
@@ -228,6 +229,67 @@ func TestSubagentPromptBeforeFirstStep(t *testing.T) {
 	f.see(t, "展开指令", "第 1 个包看完了：读配置都经 config.Load。")
 }
 
+func TestSubagentRewatchErrorKeepsTranscript(t *testing.T) {
+	f := newChatFixture(t)
+	f.openSubagentWith(t, agentLog)
+	f.click(t, "隐藏工作区")
+	f.devices.FailMethod("conv.subagent", errors.New("订阅超时"))
+	f.click(t, "打开工作区")
+	f.tt.Frame()
+	f.see(t, "找到 config.go 和 main.go 两处，server.go 交给另一个子代理细看。", "无法读取进度：订阅超时")
+	f.notSee(t, "正在读取")
+	f.devices.FailMethod("conv.subagent", nil)
+	f.link().Push(uitest.ToolLooks(longAgentLog(1)))
+	f.tt.Frame()
+	f.see(t, "第 1 个包看完了：读配置都经 config.Load。", "运行中")
+	f.notSee(t, "无法读取进度：订阅超时", "读取失败")
+}
+
+func TestFirstSubagentStepKeepsPromptReading(t *testing.T) {
+	f := newChatFixture(t)
+	long := strings.Repeat("逐一核对每个包，标明对应的文件。", 60)
+	log := func(n int) string {
+		return strings.Replace(longAgentLog(n), "找出所有直接读 config 文件的地方，列出文件和行号", long, 1)
+	}
+	f.openSubagentWith(t, log(0))
+	f.click(t, "展开指令")
+	r, ok := f.tt.Find(long)
+	if !ok || r.Y < 0 {
+		t.Fatalf("展开后没有停在指令开头 %v", r)
+	}
+	start := ui.Point{X: r.X + 8, Y: r.Y + 100}
+	f.tt.Scroll(start, 0, 240)
+	f.tt.Frame()
+	before, _ := f.tt.Find(long)
+	if before.Y >= r.Y {
+		t.Fatal("没有滚到指令中段")
+	}
+	end := ui.Point{X: start.X + 86, Y: start.Y}
+	f.tt.Press(start, 0)
+	f.tt.MoveTo(end)
+	f.tt.Release(end)
+	f.tt.Key(ui.Cmd, ui.KeyC)
+	selected := f.tt.Clipboard()
+	if selected == "" {
+		t.Fatal("没能选中指令")
+	}
+	f.tt.SetClipboard("")
+	f.link().Push(uitest.ToolLooks(log(5)))
+	f.tt.Frame()
+	f.tt.Frame()
+	after, ok := f.tt.Find(long)
+	if !ok || absDiff(before.Y, after.Y) > 1 {
+		t.Errorf("首条记录到达时指令位置跳动 %v → %v", before, after)
+	}
+	f.tt.Key(ui.Cmd, ui.KeyC)
+	if got := f.tt.Clipboard(); got != selected {
+		t.Errorf("首条记录到达时选区从 %q 变成了 %q", selected, got)
+	}
+	f.tt.Scroll(start, 0, before.H+2000)
+	f.tt.Frame()
+	f.see(t, "第 5 个包看完了：读配置都经 config.Load。")
+}
+
 func TestSubagentStatusPreservesPromptSelection(t *testing.T) {
 	f := newChatFixture(t)
 	log := longAgentLog(0)
@@ -280,12 +342,9 @@ func TestSubagentStateText(t *testing.T) {
 		if got, tone := subagentState(s); got != c.want || tone != c.tone {
 			t.Errorf("subagentState(%q) = %q %d，应为 %q %d", c.state, got, tone, c.want, c.tone)
 		}
-		if got := noStepsText(s, ""); got != c.empty {
+		if got := noStepsText(s); got != c.empty {
 			t.Errorf("noStepsText(%q) = %q，应为 %q", c.state, got, c.empty)
 		}
-	}
-	if got := noStepsText(chat.Subagent{State: "missing"}, "断了"); got != "无法读取进度：断了" {
-		t.Errorf("没看上：%q", got)
 	}
 }
 

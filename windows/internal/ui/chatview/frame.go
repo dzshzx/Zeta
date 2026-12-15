@@ -23,31 +23,19 @@ func chatColumn() ui.Element {
 	return ui.Column().Style(s.Width(s.Fill), s.MaxWidth(ContentWidth), s.AlignSelf(s.Center))
 }
 
-func (ch *Chat) listPadding() s.Attr {
-	return s.Padding(listTop+ch.Top, ContentInset, 24, ContentInset)
+// ViewWithEmptyState 让页头始终留在首行，第一条记录到达时只替换等待提示。
+func (ch *Chat) ViewWithEmptyState(empty func()) {
+	ch.view(empty).Style(s.Grow(1), s.MinHeight(0))
 }
 
-// ViewWithEmptyState 在首条消息到达前让页头与等待提示一起滚动。重新订阅时保留已有记录。
-func (ch *Chat) ViewWithEmptyState(empty func()) {
-	ui.Show(func() bool {
-		ch.revision.Get()
-		return len(ch.items) == 0
-	}, func() {
-		widget.ScrollPage().Style(ch.listPadding()).Children(func() {
-			chatColumn().Children(func() {
-				ch.header()
-				empty()
-			})
-		})
-	}, func() {
-		ch.View().Style(s.Grow(1), s.MinHeight(0))
-	})
+// ScrollToHeader 定位到指令开头，尚无消息时也能使用。
+func (ch *Chat) ScrollToHeader() {
+	if ch.list != nil {
+		ch.list.ScrollTo(0, s.Start)
+	}
 }
 
 func (ch *Chat) row(row, rows int) {
-	if row == 0 {
-		ch.header()
-	}
 	ch.item(row)
 	if row == rows-1 && ch.Footer != nil {
 		ch.Footer()

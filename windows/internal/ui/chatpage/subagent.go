@@ -123,10 +123,8 @@ func subagentState(s chat.Subagent) (string, widget.StatusTone) {
 	return locales.SubagentStateUnfinished(), widget.StatusDisabled
 }
 
-func noStepsText(s chat.Subagent, failed string) string {
+func noStepsText(s chat.Subagent) string {
 	switch {
-	case failed != "":
-		return locales.SubagentWatchFailed(failed)
 	case s.State == sessionproto.SubagentMissing:
 		return locales.SubagentMissing()
 	case s.State == sessionproto.SubagentReadFailed:
@@ -174,6 +172,11 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 			l.LoadToolDetail = a.toolDetailLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 		}
 		if s := current(); s.Rev != v.rev {
+			if s.Rev > 0 && v.failed != "" {
+				// 重连后核心会自动恢复订阅。收到记录即可撤掉上次的失败提示。
+				v.failed = ""
+				viewstate.Refresh()
+			}
 			v.follow(s)
 			if t := p.ws.current(); inRail && t != nil && t.kind == wsAgent && t.top().agent == v && s.Meta != nil {
 				name := tasks.SingleLine(s.Meta.Description)
@@ -223,13 +226,13 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 			agentID, kind, description, effort string
 			model, state, swarmStatus          string
 			toolUses                           int
-			stopping                           bool
+			stopping, watchFailed              bool
 		}
 		chatBranch(func() headerKey {
 			s := current()
 			key := headerKey{
 				crews: p.crews.key, controls: p.agentControls(v.toolUseID), stopping: p.agents.control.stopping,
-				state: s.State, swarmStatus: s.SwarmStatus, toolUses: s.ToolUses,
+				state: s.State, swarmStatus: s.SwarmStatus, toolUses: s.ToolUses, watchFailed: v.failed != "",
 			}
 			model := key.controls.Model
 			if m := s.Meta; m != nil {
@@ -241,12 +244,24 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 			}
 			return key
 		}, func() { a.subagentHeader(p, v, current(), inRail, back) })
+		ui.DynamicOn(viewstate.Bind(func() string { return v.failed }), func(failure string) {
+			if failure != "" {
+				widget.Notice(locales.SubagentWatchFailed(failure), widget.Failure)
+			}
+		})
 		l.ViewWithEmptyState(func() {
-			type status struct{ state, failure, watchFailure string }
+			type status struct {
+				state, failure string
+				watchFailed    bool
+			}
 			chatBranch(func() status {
 				s := current()
-				return status{s.State, s.Failure, v.failed}
-			}, func() { noSteps(v, current()) })
+				return status{s.State, s.Failure, v.failed != ""}
+			}, func() {
+				if v.failed == "" {
+					noSteps(current())
+				}
+			})
 		})
 		a.agentMessageField(p, v)
 	})
@@ -314,6 +329,9 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 		}
 	})
 	state, tone := subagentState(s)
+	if v.failed != "" {
+		state, tone = locales.SubagentStateReadFailed(), widget.StatusError
+	}
 	var facts []string
 	if meta.AgentType != "" && meta.AgentType != name {
 		facts = append(facts, meta.AgentType)
@@ -400,18 +418,18 @@ func promptBlock(v *subagentView, prompt string) {
 		}
 		widget.TextButton(label).Expanded(v.promptOpen).KeepFocus().Style(style.AlignSelf(style.Start), style.Margin(4, 0, 0, -10)).OnClick(viewstate.Action(func() {
 			v.promptOpen = !v.promptOpen
-			v.list.ScrollToRow(0)
+			v.list.ScrollToHeader()
 		}))
 	})
 }
 
-func noSteps(v *subagentView, s chat.Subagent) {
-	if s.State == sessionproto.SubagentRunning && v.failed == "" {
+func noSteps(s chat.Subagent) {
+	if s.State == sessionproto.SubagentRunning {
 		working().Style(style.Padding(10, 0, 14, 0))
 		return
 	}
-	text := noStepsText(s, v.failed)
-	if v.failed != "" || s.State == sessionproto.SubagentReadFailed {
+	text := noStepsText(s)
+	if s.State == sessionproto.SubagentReadFailed {
 		widget.Group("", "", func(l *widget.List) { widget.ErrorRow(l, text, "", nil) })
 		return
 	}
