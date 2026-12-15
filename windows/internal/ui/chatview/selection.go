@@ -36,7 +36,8 @@ func (ch *Chat) selectableContent(build func() ui.Element) {
 					top := shown.Y - box.Y
 					if scroll == nil {
 						scroll = ui.NewScrollState()
-						port.TrackScroll(scroll)
+						// 临时滚动区只负责拖选时翻页，避免在正文上再画一条滚动条。
+						port.TrackScroll(scroll).Scrollbars(false)
 					}
 					active.Set(clip{top: top, height: shown.H, full: box.H})
 					scroll.ScrollTo(0, top)
