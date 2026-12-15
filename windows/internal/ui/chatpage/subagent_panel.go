@@ -169,7 +169,7 @@ func agentGroupHeading(active bool, count, waiting int) {
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 8, 8, 8), style.Gap(12)).Children(func() {
 		ui.Text(title+" · "+strconv.Itoa(count)).Style(style.Grow(1), style.MinWidth(0), style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
 		if waiting > 0 {
-			ui.Text(locales.SubagentsWaitingCount(waiting)).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
+			widget.NumericMeta(locales.SubagentsWaitingCount(waiting), k.Secondary)
 		}
 	})
 }
@@ -283,7 +283,7 @@ func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side
 							if r.failed {
 								ink = widget.StatusTextColor(k, widget.StatusError)
 							}
-							ui.Text(func() string { return agentPanelEnd(r, now()) }).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(ink), style.FontFeatures("tnum"), style.SingleLine(true), style.NoShrink(true))
+							widget.NumericMeta(func() string { return agentPanelEnd(r, now()) }, ink)
 						}
 					})
 					if r.preview != "" {
@@ -377,7 +377,7 @@ func (a *Page) agentDock(p *chatPane, rows []agentPanelRow, count int) {
 			ui.Icon(icon).Style(style.Width(14), style.Height(14), style.TextColor(k.Secondary), style.NoShrink(true))
 		})
 		if len(p.state.StoppableSubagents()) > 0 {
-			widget.FlatButton(widget.IconStop, locales.WsAgentStopAll(), widget.FlatSM, widget.FlatIconSM).Disabled(viewstate.Bind(func() bool { return state.control.stopping })).OnClick(viewstate.Action(func() { p.confirmAgentStop("") }))
+			widget.FlatButton(widget.IconStop, locales.WsAgentStopAll(), widget.FlatSM).Disabled(viewstate.Bind(func() bool { return state.control.stopping })).OnClick(viewstate.Action(func() { p.confirmAgentStop("") }))
 		}
 	})
 	if !state.dockOpen {

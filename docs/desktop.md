@@ -38,6 +38,23 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 bash windows/installer/with-mygo.sh go t
 .\preview.test.exe -test.run '^TestWebView2Preview$' -test.v
 ```
 
+## 桌面公共控件
+
+通用控件放在 `windows/internal/ui/widget`，交互仍交给 mygo。只在同一功能中复用的组合放在对应包里，例如 `chatview` 中的工作步骤和 `claudecfg` 中的异步提交栏。
+
+| 场景 | 用法 |
+|---|---|
+| 页面与分隔 | 普通设置页用 `Body`。已有滚动区或固定顶栏时用 `PageColumn()`，最大宽度为 `PageWidth`。横线用 `ui.Divider()`，缩进交给外边距。 |
+| 设置与输入 | 行尾菜单用 `l.SelectRow`。当前值可能不在选项里时用 `l.SelectRowWithValue`，如自定义缩放。卡片单行输入用 `l.InputRow`，表单用 `InputField` 或 `PasswordField`。标题兼作读屏名。 |
+| 确认 | 标准取消与确认用 `Confirm`，传入确认动作和样式。只有「知道了」或多个自定义操作时用 `Alert`。 |
+| 圆形图标键 | `FlatButton`、`FlatButtonOf`、`FlatToggleButton`、`FlatCopyButton` 共用尺寸。外框和图标分别为 `FlatSM` 24/14、`FlatPanel` 26/16、`FlatToolbar` 28/16、`FlatMD` 32/16 DIP。只需调整图形时用 `WithIcon`。 |
+| 紧凑标题和输出 | `CompactTitle` 让出行尾位置，`NumericMeta` 保持时间和计数完整。日志和任务输出用 `OutputSurface`、`OutputText`，换行与滚动由容器决定。 |
+
+```go
+l.SelectRow("theme", widget.Row{Icon: widget.IconTheme, Title: locales.SettingsTheme()}, labels, selected, false, a.setTheme)
+widget.FlatButton(widget.IconClose, locales.CommonClose(), widget.FlatPanel).OnClick(closePanel)
+```
+
 ## 界面与测试判断
 
 - **快捷键对齐 ChatGPT 桌面版**：新增快捷键先核对 ChatGPT 客户端默认键（`resources/app.asar` 的 `platformDefaultKeybindings.default`），同功能保持一致，Zeta 独有功能避让其键位。小键盘 `+` 不被 mygo 识别。

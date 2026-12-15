@@ -21,11 +21,11 @@ func (a *App) searchDialog() {
 		}
 		open := true
 		widget.WideDialog(&open, 660, func() {
-			c, k := ui.Current(), widget.Of()
+			c := ui.Current()
 			small := func() bool { return c.Size().Get().Height < 390 }
 			p.input(a, small)
 			p.tabs(a)
-			ui.Box().Style(s.Height(1), s.NoShrink(true), s.Width(s.Fill), s.Background(k.Divider))
+			ui.Divider().Style(s.NoShrink(true))
 			ui.DynamicOn(small, func(short bool) {
 				p.showResults(a, short)
 				if !short {

@@ -108,9 +108,9 @@ func (a *Page) reviewToolbar(p *chatPane, t *workspaceTab, wide bool) {
 			}
 			widget.TextButton(label).OnClick(viewstate.Action(func() { r.split = !r.split; r.revision++ }))
 		}
-		widget.FlatButton(widget.IconRefresh, locales.CommonRefresh(), 26, 15).OnClick(viewstate.Action(func() { a.refreshReview(p, t) }))
+		widget.FlatButton(widget.IconRefresh, locales.CommonRefresh(), widget.FlatPanel.WithIcon(15)).OnClick(viewstate.Action(func() { a.refreshReview(p, t) }))
 		widget.MenuButton(func(b ui.Element) {
-			widget.FlatButtonOf(b, widget.IconMore, locales.WsReviewOptions(), 26, 16)
+			widget.FlatButtonOf(b, widget.IconMore, locales.WsReviewOptions(), widget.FlatPanel)
 		}, func(m *widget.Menu) {
 			for _, split := range []bool{false, true} {
 				text := locales.WsReviewUnified()
@@ -150,7 +150,7 @@ func (a *Page) reviewNavButton(p *chatPane, t *workspaceTab) {
 	if t.review.hidden {
 		label = locales.WsReviewShowFiles()
 	}
-	widget.FlatButton(widget.IconSidebar, label, 26, 16).OnClick(viewstate.Action(func() { a.workspaceReviewNavigation(p, t) }))
+	widget.FlatButton(widget.IconSidebar, label, widget.FlatPanel).OnClick(viewstate.Action(func() { a.workspaceReviewNavigation(p, t) }))
 }
 
 func reviewMenu(title, hint string, build func(*widget.Menu)) {
@@ -295,7 +295,7 @@ func (a *Page) reviewPatch(p *chatPane, t *workspaceTab) {
 			if len(r.diff.ranges) == 1 && r.diff.line > 0 {
 				label = locales.WsReviewOpenLocation(r.diff.line)
 			}
-			widget.FlatButton(widget.IconExternal, label, 24, 15).Tooltip(locales.WsReviewSourceHint()).OnClick(viewstate.Action(func() { a.workspaceFile(p, fullPath, r.diff.sourceLine(), false) }))
+			widget.FlatButton(widget.IconExternal, label, widget.FlatSM.WithIcon(15)).Tooltip(locales.WsReviewSourceHint()).OnClick(viewstate.Action(func() { a.workspaceFile(p, fullPath, r.diff.sourceLine(), false) }))
 		}
 	})
 	if len(edits) > 1 {
@@ -358,8 +358,8 @@ func (a *Page) reviewPatch(p *chatPane, t *workspaceTab) {
 						v.Focus()
 					}
 				}
-				widget.FlatButton(widget.IconChevronUp, locales.WsReviewPrevHunk(), 24, 14).OnClick(jump(-1))
-				widget.FlatButton(widget.IconChevronDown, locales.WsReviewNextHunk(), 24, 14).OnClick(jump(1))
+				widget.FlatButton(widget.IconChevronUp, locales.WsReviewPrevHunk(), widget.FlatSM).OnClick(jump(-1))
+				widget.FlatButton(widget.IconChevronDown, locales.WsReviewNextHunk(), widget.FlatSM).OnClick(jump(1))
 			})
 		}
 	}

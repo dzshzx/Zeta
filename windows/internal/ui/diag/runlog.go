@@ -94,7 +94,7 @@ func (p *Page) logView() {
 			return a.empty == b.empty && sameProblem(a.err, b.err) && slices.Equal(a.rows, b.rows)
 		})
 	})
-	widget.Alert(&st.clearing, locales.DiagClearTitle(), locales.DiagClearMessage(), widget.Action{Label: locales.CommonCancel()},
+	widget.Confirm(&st.clearing, locales.DiagClearTitle(), locales.DiagClearMessage(),
 		widget.Action{Label: locales.DiagClear(), Style: widget.Destructive, Run: func() { st.clearErr = p.o.Log.Clear() }})
 }
 
@@ -121,13 +121,13 @@ func (p *Page) logFilters() {
 			topics = append(topics, t.Name())
 		}
 		category := locales.DiagCategory()
-		l.Row(widget.Row{Title: category, End: func() { widget.SelectMenu(category, category, topics, s.topic, false, func(i int) { s.topic = i }) }})
+		l.SelectRow(category, widget.Row{Title: category}, topics, s.topic, false, func(i int) { s.topic = i })
 		var levels []string
 		for _, lv := range levelChoices {
 			levels = append(levels, lv.label())
 		}
 		severity := locales.DiagSeverity()
-		l.Row(widget.Row{Title: severity, End: func() { widget.SelectMenu(severity, severity, levels, s.level, false, func(i int) { s.level = i }) }})
+		l.SelectRow(severity, widget.Row{Title: severity}, levels, s.level, false, func(i int) { s.level = i })
 	})
 }
 

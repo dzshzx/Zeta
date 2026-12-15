@@ -70,7 +70,7 @@ const actionGap = 4
 
 // ActionButton 是回答下面那排的一个操作键，和复制键一个样子：标准中号平圆钮、次要色图标。
 func ActionButton(icon *ui.SVG, label string, enabled bool) ui.Element {
-	return widget.FlatButton(icon, label, widget.FlatMD, widget.FlatIconMD).Disabled(!enabled)
+	return widget.FlatButton(icon, label, widget.FlatMD).Disabled(!enabled)
 }
 
 // opensImage 让 e（聊天里 list 的第 index 张图）点了交给 OpenImages 打开看大图，从这张看起，左右能翻到同一组的别的图；

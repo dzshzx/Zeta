@@ -542,16 +542,18 @@ func drawNotice(n **notice) {
 	})
 }
 
-func pageTitle(title string, back func(), actions func()) {
-	widget.HeaderWith(title, back, actions)
-}
-
-func body(key string, fn func()) {
-	widget.Body(key, fn)
-}
-
 func item(l *widget.List, label, summary string, fn func()) {
 	l.Row(widget.Row{Title: label, Summary: summary, End: fn})
+}
+
+// itemSwitch 切换列表项的副本，实际配置由调用方提交，保存期间由页面禁用。
+func itemSwitch(label string, on, disabled bool, set func(bool)) ui.Element {
+	return widget.Switch(&on).Label(label).Disabled(disabled).OnChange(viewstate.Action(func() { set(on) }))
+}
+
+// deleteItemButton 用条目名区分同一列表中的多个删除按钮。
+func deleteItemButton(name string, disabled bool, ask func()) ui.Element {
+	return widget.SmallDangerButton(locales.CommonDelete()).Label(locales.ClaudecfgDeleteItem(name)).Disabled(disabled).OnClick(viewstate.Action(ask))
 }
 
 func valueItem(l *widget.List, label, value string) {
@@ -574,26 +576,8 @@ func emptyRow(l *widget.List, title, summary string) {
 	l.Row(widget.Row{Title: title, Summary: summary})
 }
 
-func loadingRow(l *widget.List, text string) {
-	widget.LoadingRow(l, text)
-}
-
-func choice(key, name string, labels []string, selected int, disabled bool, pick func(int)) {
-	widget.SelectMenu(key, name, labels, selected, disabled, pick)
-}
-
 func muted(text string) ui.Element {
 	return widget.Footnote(text).Style(s.Padding(0, 32, 12, 32))
-}
-
-func field(l *widget.List, key string, value *string, label, placeholder string, disabled bool) ui.Element {
-	var in ui.Element
-	l.Block(func() {
-		widget.FormField(label, "", "", func() {
-			in = widget.LineInput(value, 1, placeholder).Key(key).Label(label).Disabled(disabled)
-		})
-	})
-	return in
 }
 
 func area(value *string, minLines, maxLines int) *ui.TextAreaElement {
@@ -610,6 +594,15 @@ func dialog(open *bool, title string, fn, buttons func()) {
 	})
 }
 
+// 提交时禁用两侧操作，成功后由调用方关闭，失败时保留草稿和错误提示。
+func submitButtons(open *bool, busy bool, label, busyLabel string, submit func()) {
+	widget.DialogButton(locales.CommonCancel(), widget.Plain).Disabled(busy).OnClick(viewstate.Action(func() { *open = false }))
+	if busy {
+		label = busyLabel
+	}
+	widget.DialogButton(label, widget.Recommend).Disabled(busy).OnClick(viewstate.Action(submit))
+}
+
 func labeled(label string, fn func()) {
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Text(label).Style(s.FontSize(widget.SizeBodyM), s.TextColor(widget.Of().Text), s.Grow(1))
@@ -621,8 +614,4 @@ func problemText(text string) ui.Element {
 	return ui.Box().Style(s.Width(s.Fill)).Children(func() {
 		widget.InlineError(text)
 	})
-}
-
-func confirm(open *bool, title, message string, style widget.Style, cancel, accept string, run func()) {
-	widget.Alert(open, title, message, widget.Action{Label: cancel}, widget.Action{Label: accept, Style: style, Run: run})
 }

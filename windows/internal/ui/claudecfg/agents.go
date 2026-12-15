@@ -140,10 +140,10 @@ func (p *Page) reloadAgents() {
 
 func (p *Page) agentsPage() {
 	a := &p.agents
-	pageTitle(locales.ClaudecfgSubagents(), p.back, func() {
+	widget.HeaderWith(locales.ClaudecfgSubagents(), p.back, func() {
 		widget.SmallPrimaryButton(locales.CommonNew()).Label(locales.ClaudecfgAgentNew()).OnClick(viewstate.Action(func() { p.openAgent(nil) }))
 	})
-	body("agents", func() {
+	widget.Body("agents", func() {
 		h := p.harness()
 		footer := locales.ClaudecfgAgentsFooter(h.Files.Agents, h.Names.Short)
 		widget.Group(locales.ClaudecfgAgentsCount(len(a.list)), footer, func(l *widget.List) {
@@ -221,7 +221,7 @@ func (p *Page) agentPage() {
 	if a.editing != nil {
 		title = locales.ClaudecfgAgentEdit()
 	}
-	pageTitle(title, p.leaveAgent, func() {
+	widget.HeaderWith(title, p.leaveAgent, func() {
 		if a.editing != nil {
 			widget.SmallDangerButton(locales.CommonDelete()).Disabled(a.saving).OnClick(viewstate.Action(func() { a.delete = true }))
 		}
@@ -231,7 +231,7 @@ func (p *Page) agentPage() {
 		}
 		widget.SmallPrimaryButton(label).Disabled(viewstate.Bind(func() bool { return a.saving || d.missing() != "" })).OnClick(viewstate.Action(p.saveAgent))
 	})
-	body("agent", func() {
+	widget.Body("agent", func() {
 		widget.Group(locales.ClaudecfgName(), locales.ClaudecfgAgentNameFooter(), func(l *widget.List) {
 			l.Block(func() {
 				widget.LineInput(&d.name, 1, "code-reviewer").Key("name").Label(locales.ClaudecfgName()).Disabled(a.saving)
@@ -365,16 +365,17 @@ func (p *Page) agentToolsSection() {
 
 func (p *Page) agentDialogs() {
 	a := &p.agents
-	confirm(&a.leaving, locales.ClaudecfgDiscardTitle(), "", widget.Destructive, locales.CommonCancel(), locales.ClaudecfgDiscard(), func() {
-		p.back()
-	})
+	widget.Confirm(&a.leaving, locales.ClaudecfgDiscardTitle(), "",
+		widget.Action{Label: locales.ClaudecfgDiscard(), Style: widget.Destructive, Run: func() {
+			p.back()
+		}})
 
 	if a.editing == nil {
 		return
 	}
 	file, name := a.editing.File, a.editing.Name
-	confirm(&a.delete, locales.ClaudecfgAgentDeleteTitle(), locales.ClaudecfgAgentDeleteMessage(name), widget.Destructive,
-		locales.CommonCancel(), locales.CommonDelete(), func() {
+	widget.Confirm(&a.delete, locales.ClaudecfgAgentDeleteTitle(), locales.ClaudecfgAgentDeleteMessage(name),
+		widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
 			stay := a.editScope
 			a.saving = true
 			p.async(func(ctx context.Context) func() {
@@ -391,5 +392,5 @@ func (p *Page) agentDialogs() {
 					p.reloadAgents()
 				}
 			})
-		})
+		}})
 }

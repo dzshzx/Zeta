@@ -166,13 +166,13 @@ func (a *Page) fileContent(p *chatPane, t *workspaceTab, body func()) {
 func (a *Page) fileToolbar(p *chatPane, t *workspaceTab, subtitle string, actions func()) {
 	k := widget.Of()
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(6, 10), style.Gap(6), style.Wrap(true), style.BorderWidth(0, 0, 1, 0), style.BorderColor(k.Divider), style.NoShrink(true)).Children(func() {
-		widget.FlatButton(widget.IconBack, locales.WidgetBack(), widget.ControlSM, widget.FlatIconMD).OnClick(viewstate.Action(func() { a.workspaceBack(p) }))
+		widget.FlatButton(widget.IconBack, locales.WidgetBack(), widget.FlatToolbar).OnClick(viewstate.Action(func() { a.workspaceBack(p) }))
 		if t.path != "" {
-			widget.FlatButton(widget.IconFolder, locales.WsFileReveal(), widget.ControlSM, widget.FlatIconMD).OnClick(viewstate.Action(func() { a.workspaceFileNavigation(p, t) }))
+			widget.FlatButton(widget.IconFolder, locales.WsFileReveal(), widget.FlatToolbar).OnClick(viewstate.Action(func() { a.workspaceFileNavigation(p, t) }))
 		}
 		ui.DynamicOn(viewstate.Bind(func() bool { return t.preview }), func(preview bool) {
 			if preview {
-				widget.FlatButton(widget.IconPin, locales.WsFileKeep(), widget.ControlSM, widget.FlatIconMD).OnClick(viewstate.Action(func() { a.workspaceKeep(p, t.id) }))
+				widget.FlatButton(widget.IconPin, locales.WsFileKeep(), widget.FlatToolbar).OnClick(viewstate.Action(func() { a.workspaceKeep(p, t.id) }))
 			}
 		})
 		if subtitle != "" {
@@ -180,9 +180,9 @@ func (a *Page) fileToolbar(p *chatPane, t *workspaceTab, subtitle string, action
 		}
 		ui.Spacer()
 		if d := t.top().doc; d != nil && d.content != nil {
-			widget.FlatButton(widget.IconRefresh, locales.CommonRefresh(), widget.ControlSM, widget.FlatIconMD).Disabled(d.saving).OnClick(viewstate.Action(func() { a.loadArtifactDoc(p, d) }))
+			widget.FlatButton(widget.IconRefresh, locales.CommonRefresh(), widget.FlatToolbar).Disabled(d.saving).OnClick(viewstate.Action(func() { a.loadArtifactDoc(p, d) }))
 		} else if w := t.top().web; w != nil && !w.loading {
-			widget.FlatButton(widget.IconRefresh, locales.CommonRefresh(), widget.ControlSM, widget.FlatIconMD).Disabled(w.busy).OnClick(viewstate.Action(func() { a.loadWebPreview(p, w) }))
+			widget.FlatButton(widget.IconRefresh, locales.CommonRefresh(), widget.FlatToolbar).Disabled(w.busy).OnClick(viewstate.Action(func() { a.loadWebPreview(p, w) }))
 		}
 		if actions != nil {
 			actions()

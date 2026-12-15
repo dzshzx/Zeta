@@ -353,7 +353,7 @@ func (a *Page) artifactDocCard(p *chatPane, art coreapi.ArtifactInfo) ui.Element
 							if title == "" {
 								title = art.Name
 							}
-							ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+							widget.CompactTitle(title, widget.WeightSectionTitle)
 						})
 						hint := strings.TrimSpace(art.Summary)
 						if hint == "" {
@@ -493,7 +493,7 @@ func artifactDocBody(d *artifactDoc, wrapLines bool) {
 		d.scroll = ui.NewScrollState()
 	}
 	widget.ScrollPage().TrackScroll(d.scroll).Key("artifact-doc").Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.Padding(8, 32, 32, 32)).Children(func() {
+		widget.PageColumn().Style(style.Padding(8, 32, 32, 32)).Children(func() {
 			d.md.View(d.content.Content).Style(style.Width(style.Fill))
 			if footer != "" {
 				ui.Text(footer).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(12, 0, 0, 0)).Unselectable()

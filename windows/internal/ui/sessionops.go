@@ -490,8 +490,8 @@ func (a *App) sessionDialogs() {
 	})
 	ui.Show(viewstate.Bind(func() bool { return o.deleting.open }), func() {
 		d := &o.deleting
-		widget.Alert(&d.open, locales.SessionDeleteTitle(), locales.SessionDeleteMessage(deleteName(d.target)),
-			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
+		widget.Confirm(&d.open, locales.SessionDeleteTitle(), locales.SessionDeleteMessage(deleteName(d.target)),
+			widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
 				list := []hostlink.Session{d.target}
 				a.hub.Delete(list, a.forgetDeletedDrafts, a.deleteFailed)
 				a.dropFromSelection(list)
@@ -499,15 +499,16 @@ func (a *App) sessionDialogs() {
 	})
 	ui.Show(viewstate.Bind(func() bool { return o.batch.open }), func() {
 		b := &o.batch
-		widget.Alert(&b.open, locales.SessionBatchDeleteTitle(len(b.list)), locales.SessionBatchDeleteMessage(),
-			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
+		widget.Confirm(&b.open, locales.SessionBatchDeleteTitle(len(b.list)), locales.SessionBatchDeleteMessage(),
+			widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
 				a.hub.Delete(b.list, a.forgetDeletedDrafts, a.deleteFailed)
 				a.clearSelection()
 			}})
 	})
 	ui.Show(viewstate.Bind(func() bool { return o.confirming.open }), func() {
 		p := &o.confirming
-		widget.Alert(&p.open, p.title, p.summary, widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: p.button, Style: widget.Destructive, Run: p.action})
+		widget.Confirm(&p.open, p.title, p.summary,
+			widget.Action{Label: p.button, Style: widget.Destructive, Run: p.action})
 		ui.OnCleanup(func() { p.action = nil })
 	})
 }

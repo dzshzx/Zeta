@@ -196,13 +196,11 @@ func percentText(n int) string { return strconv.Itoa(n) + "%" }
 func (a *App) appearanceSection() {
 	s := a.hub.Settings()
 	widget.Group(locales.SettingsAppearance(), "", func(l *widget.List) {
-		l.Row(widget.Row{Icon: widget.IconTheme, Title: locales.SettingsTheme(), End: func() {
-			labels := make([]string, len(themeLabels))
-			for i, fn := range themeLabels {
-				labels[i] = fn()
-			}
-			widget.SelectMenu("theme", locales.SettingsTheme(), labels, themeOf(s.Dark()), false, a.setTheme)
-		}})
+		labels := make([]string, len(themeLabels))
+		for i, fn := range themeLabels {
+			labels[i] = fn()
+		}
+		l.SelectRow("theme", widget.Row{Icon: widget.IconTheme, Title: locales.SettingsTheme()}, labels, themeOf(s.Dark()), false, a.setTheme)
 		// 半透明：毛玻璃（看大图的遮罩、聊天顶栏）透不透出底下的界面
 		a.switchRow(l, "translucent", widget.Row{Icon: widget.IconSparkle, Title: locales.SettingsTranslucent(),
 			Summary: locales.SettingsTranslucentSummary()}, s.Translucent, s.SetTranslucent)
@@ -239,11 +237,9 @@ func (a *App) languageRow(l *widget.List) {
 			selected = i
 		}
 	}
-	l.Row(widget.Row{Icon: widget.IconGlobe, Title: locales.SettingsLanguage(), End: func() {
-		widget.SelectMenu("language", locales.SettingsLanguage(), labels, selected, false, func(i int) {
-			a.Language.Choose(tags[i])
-		})
-	}})
+	l.SelectRow("language", widget.Row{Icon: widget.IconGlobe, Title: locales.SettingsLanguage()}, labels, selected, false, func(i int) {
+		a.Language.Choose(tags[i])
+	})
 }
 
 func themeOf(dark, set bool) int {
@@ -413,7 +409,7 @@ func (a *App) drawUpdateBar(version string) {
 			a.updateVersion = ""
 			a.open(pageAbout)
 		}))
-		widget.FlatButtonTip(widget.IconClose, locales.SettingsUpdateDismiss(), widget.FlatMD, widget.FlatIconMD, 8).OnClick(viewstate.Action(func() { a.updateVersion = "" }))
+		widget.FlatButtonTip(widget.IconClose, locales.SettingsUpdateDismiss(), widget.FlatMD, 8).OnClick(viewstate.Action(func() { a.updateVersion = "" }))
 	})
 }
 
@@ -439,21 +435,19 @@ func (a *App) chatSection() {
 			Summary: locales.SettingsAutoLoadImagesSummary()}, s.AutoLoadRemoteImages, s.SetAutoLoadRemoteImages)
 		a.switchRow(l, "wrap-lines", widget.Row{Icon: widget.IconWrapText, Title: locales.SettingsWrapLines(),
 			Summary: locales.SettingsWrapLinesSummary()}, s.WrapLines, s.SetWrapLines)
-		l.Row(widget.Row{Icon: widget.IconBolt, Title: locales.SettingsBusySendMode(), End: func() {
-			cur := s.BusySendMode()
-			labels := make([]string, len(busySendOptions))
-			selected := 0
-			for i, opt := range busySendOptions {
-				labels[i] = opt.label()
-				if opt.mode == cur {
-					selected = i
-				}
+		cur := s.BusySendMode()
+		labels := make([]string, len(busySendOptions))
+		selected := 0
+		for i, opt := range busySendOptions {
+			labels[i] = opt.label()
+			if opt.mode == cur {
+				selected = i
 			}
-			widget.SelectMenu("busy-send-mode", locales.SettingsBusySendMode(), labels, selected, false, func(i int) {
-				if err := s.SetBusySendMode(busySendOptions[i].mode); err != nil {
-					a.say(locales.CommonSaveFailed(), err.Error())
-				}
-			})
-		}})
+		}
+		l.SelectRow("busy-send-mode", widget.Row{Icon: widget.IconBolt, Title: locales.SettingsBusySendMode()}, labels, selected, false, func(i int) {
+			if err := s.SetBusySendMode(busySendOptions[i].mode); err != nil {
+				a.say(locales.CommonSaveFailed(), err.Error())
+			}
+		})
 	})
 }

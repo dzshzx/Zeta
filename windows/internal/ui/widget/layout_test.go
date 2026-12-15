@@ -289,3 +289,38 @@ func TestChoiceControlsTrackModel(t *testing.T) {
 		t.Fatalf("回填后单选=%v，开关=%v，用户选中的索引=%d，开关回调次数=%d", first.Checked, sw.Checked, chosen, toggles)
 	}
 }
+
+// 同一档圆钮换成菜单触发器、开关或复制操作后，点击区仍应等大。
+func TestFlatButtonVariantsKeepTarget(t *testing.T) {
+	var copied time.Time
+	tt := tester.New(t, func() {
+		ui.Row().Children(func() {
+			FlatButton(IconClose, "关闭", FlatSM)
+			FlatButtonOf(ui.ButtonBase(), IconMore, "更多", FlatPanel.WithIcon(14))
+			FlatToggleButton(IconWrapText, "折行", FlatToolbar, true)
+			FlatCopyButton(&copied, "复制内容", func() string { return "正文" }, FlatMD, true)
+			SendButton("发送", false)
+			StopButton("停止")
+		})
+	}, 340, 80)
+	tt.Frame()
+	check := func(label string, want float32, disabled bool) {
+		t.Helper()
+		b, ok := tt.AccessByRole(ui.RoleButton, label)
+		if !ok || b.Disabled != disabled || b.Bounds.W != want || b.Bounds.H != want {
+			t.Errorf("%s 找到 %t，禁用 %t，点击区 %v，期望边长 %v", label, ok, b.Disabled, b.Bounds, want)
+		}
+	}
+	check("关闭", 24, false)
+	check("更多", 26, false)
+	check("折行", 28, false)
+	check("复制内容", 32, false)
+	check("发送", 28, true)
+	check("停止", 28, false)
+	if err := tt.Click("复制内容"); err != nil {
+		t.Fatal(err)
+	}
+	check(locales.CommonCopied(), 32, false)
+	tt.Advance(copiedFeedback)
+	check("复制内容", 32, false)
+}

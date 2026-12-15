@@ -238,7 +238,7 @@ func (p *Page) license(l *widget.List, key, title string, text func() string) {
 				})
 			parts.Panel(func(panel ui.Element) {
 				panel.Style(style.Width(style.Fill), style.Padding(4, 0, 8, 0)).Selectable()
-				ui.Text(text()).Style(style.FontSize(widget.SizeBodyXS), style.LineHeight(1.4), style.TextColor(k.Secondary))
+				widget.Footnote(text())
 			})
 		})
 	})

@@ -112,7 +112,7 @@ func (a *Page) workspaceAgentDialogs(p *chatPane) {
 			title, body = locales.TasksStopTitle(), strings.Join(names, "\n")
 		}
 		owner, session := p.src.Conv, p.state.Session
-		widget.Alert(&s.confirm, title, body, widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonStop(), Style: widget.Destructive, Run: func() {
+		widget.Confirm(&s.confirm, title, body, widget.Action{Label: locales.CommonStop(), Style: widget.Destructive, Run: func() {
 			if s.stopping || p.src.Conv != owner || p.state.Session != session || len(ids) == 0 {
 				return
 			}

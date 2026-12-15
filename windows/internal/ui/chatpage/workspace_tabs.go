@@ -134,7 +134,7 @@ func (a *Page) workspaceBar(p *chatPane) {
 		ui.Spacer()
 		ui.Show(func() bool { return scroll.MaxX() > .5 }, func() {
 			widget.MenuButton(func(trigger ui.Element) {
-				widget.FlatButtonOf(trigger, widget.IconChevronDown, locales.WsTabList(), widget.ControlSM, 15)
+				widget.FlatButtonOf(trigger, widget.IconChevronDown, locales.WsTabList(), widget.FlatToolbar.WithIcon(15))
 			}, func(m *widget.Menu) {
 				for _, t := range p.ws.tabs {
 					m.Choice(workspaceLabel(t), t.id == p.ws.active).Key(t.id).Tooltip(cmp.Or(t.path, workspaceLabel(t))).OnClick(viewstate.Action(func() { a.workspaceSelect(p, t.id) }))
@@ -149,10 +149,10 @@ func (a *Page) workspaceBar(p *chatPane) {
 				if full {
 					icon, text = widget.IconCollapse, locales.WsTabCollapse()
 				}
-				widget.FlatButton(icon, text, widget.ControlSM, 17).KeyShortcuts(ui.Cmd|ui.Shift, ui.KeyB).Tooltip(text + "  Ctrl+Shift+B").OnClick(viewstate.Action(func() { a.workspaceExpand(p) }))
+				widget.FlatButton(icon, text, widget.FlatToolbar.WithIcon(17)).KeyShortcuts(ui.Cmd|ui.Shift, ui.KeyB).Tooltip(text + "  Ctrl+Shift+B").OnClick(viewstate.Action(func() { a.workspaceExpand(p) }))
 			})
 		})
-		widget.FlatButton(widget.IconSidebar, locales.WsTabHide(), widget.ControlSM, 17).Style(style.ScaleX(-1)).KeyShortcuts(ui.Ctrl|ui.Alt, ui.KeyB).Tooltip(locales.WsTabHide() + "  Ctrl+Alt+B").OnClick(viewstate.Action(func() { a.workspaceToggle(p) }))
+		widget.FlatButton(widget.IconSidebar, locales.WsTabHide(), widget.FlatToolbar.WithIcon(17)).Style(style.ScaleX(-1)).KeyShortcuts(ui.Ctrl|ui.Alt, ui.KeyB).Tooltip(locales.WsTabHide() + "  Ctrl+Alt+B").OnClick(viewstate.Action(func() { a.workspaceToggle(p) }))
 	})
 }
 
@@ -215,7 +215,7 @@ func (a *Page) workspaceTabButton(p *chatPane, t *workspaceTab, strip ui.Element
 		})
 		ui.Show(func() bool { return selected() || !compact.Get() }, func() {
 			closeLabel := ui.NewMemo(func() string { return locales.WsTabCloseNamed(label()) }).Get
-			widget.FlatButton(widget.IconClose, closeLabel(), tabCloseSize, 11).Label(closeLabel).Tooltip(closeLabel).OnClick(viewstate.Action(func() { a.workspaceClose(p, t.id) }))
+			widget.FlatButton(widget.IconClose, closeLabel(), widget.FlatSize{Box: tabCloseSize, Icon: 11}).Label(closeLabel).Tooltip(closeLabel).OnClick(viewstate.Action(func() { a.workspaceClose(p, t.id) }))
 		})
 	})
 	// 标题和队列次序也可能在后台加载结束后改变。不要在每帧刷新时把用户手动滚动的位置拉回去。
@@ -285,7 +285,7 @@ func (a *Page) closeWorkspaceSiblings(p *chatPane, t *workspaceTab, rightOnly bo
 func (a *Page) workspaceNewButton(p *chatPane) {
 	open := ui.NewSignal(false)
 	widget.MenuButtonOpen(open, func(trigger ui.Element) {
-		widget.FlatButtonOf(trigger, widget.IconPlus, locales.WsTabNew(), widget.ControlSM, widget.FlatIconMD).Tooltip(locales.WsTabNew()+"  Ctrl+T").KeyShortcuts(ui.Cmd, ui.KeyT)
+		widget.FlatButtonOf(trigger, widget.IconPlus, locales.WsTabNew(), widget.FlatToolbar).Tooltip(locales.WsTabNew()+"  Ctrl+T").KeyShortcuts(ui.Cmd, ui.KeyT)
 	}, func(m *widget.Menu) {
 		for _, kind := range a.workspaceChoices(p) {
 			item := widget.Entry{Label: workspaceTabTitle(kind), Icon: workspaceTabIcon(kind, "")}

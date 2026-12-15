@@ -62,7 +62,7 @@ func pendingRow(l *widget.List, failTitle, errMsg string, onRetry func()) {
 		widget.ErrorRow(l, failTitle, errMsg, onRetry)
 		return
 	}
-	loadingRow(l, locales.CommonLoading())
+	widget.LoadingRow(l, locales.CommonLoading())
 }
 
 func (s *loadState) render(l *widget.List, failTitle string, onRetry func()) bool {

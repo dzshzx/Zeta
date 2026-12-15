@@ -106,7 +106,7 @@ func (a *Page) promptRow(p *chatPane, pr settings.SavedPrompt, first, last bool)
 			})
 		})
 		widget.MenuButton(func(t ui.Element) {
-			widget.FlatButtonOf(t, widget.IconMore, locales.SavedPromptsMore(), widget.FlatMD, widget.FlatIconMD)
+			widget.FlatButtonOf(t, widget.IconMore, locales.SavedPromptsMore(), widget.FlatMD)
 		}, func(m *widget.Menu) {
 			a.promptActions(m, pr, first, last)
 		})

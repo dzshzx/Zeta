@@ -210,7 +210,9 @@ func (a *App) desktopBar() {
 				}, item.build)
 			}
 		}, func() {
-			widget.MenuButton(func(t ui.Element) { widget.FlatButtonOf(t, widget.IconMore, locales.DesktopMenu(), 30, 17).KeepFocus() }, func(m *widget.Menu) {
+			widget.MenuButton(func(t ui.Element) {
+				widget.FlatButtonOf(t, widget.IconMore, locales.DesktopMenu(), widget.FlatSize{Box: 30, Icon: 17}).KeepFocus()
+			}, func(m *widget.Menu) {
 				if available() < 4*desktopIconWidth {
 					desktopAction(m, locales.DesktopBack(), "Alt+←", a.desktopCanGo(-1), func() { a.desktopGo(-1) })
 					desktopAction(m, locales.DesktopForward(), "Alt+→", a.desktopCanGo(1), func() { a.desktopGo(1) })

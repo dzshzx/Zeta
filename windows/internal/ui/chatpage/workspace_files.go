@@ -60,17 +60,17 @@ func (a *Page) workspaceFilesBody(p *chatPane, t *workspaceTab) {
 			k := widget.Of()
 			ui.Row().Style(style.Width(style.Fill), style.Padding(6, 10, 6, 14), style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
 				if f.root != cwd && cwd != "" {
-					widget.FlatButton(widget.IconBack, locales.ChatCwdTitle(), 26, 16).OnClick(viewstate.Action(func() { a.resetWorkspaceFiles(p, t, cwd) }))
+					widget.FlatButton(widget.IconBack, locales.ChatCwdTitle(), widget.FlatPanel).OnClick(viewstate.Action(func() { a.resetWorkspaceFiles(p, t, cwd) }))
 				}
 				workspacePathLabel(f.root, k.Text).Style(style.FontWeight(widget.WeightItemTitle)).Tooltip(f.root).ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(m, f.root) })
-				widget.FlatButton(widget.IconCollapse, locales.WsFileCollapse(), 26, 16).OnClick(viewstate.Action(func() {
+				widget.FlatButton(widget.IconCollapse, locales.WsFileCollapse(), widget.FlatPanel).OnClick(viewstate.Action(func() {
 					for dir, d := range f.dirs {
 						d.open = dir == f.root
 					}
 					f.reveal = ""
 					f.revision++
 				}))
-				widget.FlatButton(widget.IconRefresh, locales.CommonRefresh(), 26, 16).OnClick(viewstate.Action(func() { a.resetWorkspaceFiles(p, t, f.root) }))
+				widget.FlatButton(widget.IconRefresh, locales.CommonRefresh(), widget.FlatPanel).OnClick(viewstate.Action(func() { a.resetWorkspaceFiles(p, t, f.root) }))
 			})
 			if f.root == "" {
 				widget.PageMessage(locales.WsFileNoRoot(), "", "", nil)

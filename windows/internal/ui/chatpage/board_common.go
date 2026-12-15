@@ -45,7 +45,7 @@ func boardAlertsCard(keyPrefix string, alerts []boardAlertItem, onClick func(tar
 	card.Children(func() {
 		for i, alert := range alerts {
 			if i > 0 {
-				ui.Box().Style(s.Height(1), s.Margin(0, 16), s.Background(widget.StatusEdge(k, cardTone)))
+				ui.Divider().Style(s.Margin(0, 16), s.Background(widget.StatusEdge(k, cardTone)))
 			}
 			boardAlertRow(keyPrefix, alert, onClick)
 		}
@@ -102,7 +102,7 @@ func boardMessageSegment(key string, fill s.Color, first, last bool, body func()
 	seg := widget.CardSegment(ui.Column().Key(key), k, fill, first, last)
 	seg.Children(func() {
 		if !first {
-			ui.Box().Style(s.Height(1), s.Margin(0, 16), s.Background(k.Divider))
+			ui.Divider().Style(s.Margin(0, 16))
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(6)).Children(body)
 	})

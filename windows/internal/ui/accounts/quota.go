@@ -89,7 +89,8 @@ func resetCreditRow(v *acct.ResetCreditView, onReset func(string)) {
 			}
 		})
 		if v.Key != "" {
-			widget.Alert(&open, v.Title, v.Confirm, widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: v.Action, Style: widget.Recommend, Run: func() { onReset(v.Key) }})
+			widget.Confirm(&open, v.Title, v.Confirm,
+				widget.Action{Label: v.Action, Style: widget.Recommend, Run: func() { onReset(v.Key) }})
 		}
 	}
 	if v.Note != "" {

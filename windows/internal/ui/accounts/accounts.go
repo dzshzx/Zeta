@@ -129,20 +129,18 @@ func (p *Page) dialogTitles() dialogTitles {
 }
 
 func (p *Page) dialogs() {
-	widget.Alert(&p.askSwitch, locales.AccountsSwitchTitle(p.switching.Title()), locales.AccountsSwitchMessage(p.Harness.Names.Command),
-		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.AccountsSwitch(), Style: widget.Recommend, Run: func() {
+	widget.Confirm(&p.askSwitch, locales.AccountsSwitchTitle(p.switching.Title()), locales.AccountsSwitchMessage(p.Harness.Names.Command),
+		widget.Action{Label: locales.AccountsSwitch(), Style: widget.Recommend, Run: func() {
 			p.Accounts.Switch(p.switching)
 		}})
 
-	widget.Alert(&p.askRemove, locales.AccountsRemoveTitle(p.removing.Title()), locales.AccountsRemoveMessage(),
-		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonRemove(), Style: widget.Destructive, Run: func() {
+	widget.Confirm(&p.askRemove, locales.AccountsRemoveTitle(p.removing.Title()), locales.AccountsRemoveMessage(),
+		widget.Action{Label: locales.CommonRemove(), Style: widget.Destructive, Run: func() {
 			p.Accounts.Remove(p.removing)
 		}})
 
-	widget.Alert(&p.askLogout, locales.AccountsLogout(), locales.AccountsLogoutMessage(p.Harness.Names.CLI),
-		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.AccountsLogout(), Style: widget.Destructive, Run: func() {
-			p.runLogout()
-		}})
+	widget.Confirm(&p.askLogout, locales.AccountsLogout(), locales.AccountsLogoutMessage(p.Harness.Names.CLI),
+		widget.Action{Label: locales.AccountsLogout(), Style: widget.Destructive, Run: p.runLogout})
 
 	p.relayAlerts()
 }
@@ -295,7 +293,7 @@ func summary(a coreapi.Account, locale string, now time.Time) string {
 }
 
 func note(text string) ui.Element {
-	return ui.Text(text).Style(style.FontSize(widget.SizeBodyXS), style.LineHeight(1.35), style.TextColor(widget.Of().Secondary))
+	return widget.Footnote(text).Style(style.LineHeight(1.35))
 }
 
 // Windows 画各个额度窗口（同手机版 QuotaControls 的 QuotaWindows）：名字、已用比例、细进度条、什么时候重置；

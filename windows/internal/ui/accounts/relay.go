@@ -92,13 +92,13 @@ func (p *Page) relays(rows accountRows) {
 }
 
 func (p *Page) relayAlerts() {
-	widget.Alert(&p.askSwitchRelay, locales.AccountsRelaySwitchTitle(p.switchingRelay.Name), locales.AccountsRelaySwitchMessage(p.Harness.Names.Command),
-		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.AccountsSwitch(), Style: widget.Recommend, Run: func() {
+	widget.Confirm(&p.askSwitchRelay, locales.AccountsRelaySwitchTitle(p.switchingRelay.Name), locales.AccountsRelaySwitchMessage(p.Harness.Names.Command),
+		widget.Action{Label: locales.AccountsSwitch(), Style: widget.Recommend, Run: func() {
 			p.Accounts.SwitchRelay(p.switchingRelay)
 		}})
 
-	widget.Alert(&p.askRemoveRelay, locales.AccountsRelayRemoveTitle(p.removingRelay), locales.AccountsRelayRemoveMessage(),
-		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
+	widget.Confirm(&p.askRemoveRelay, locales.AccountsRelayRemoveTitle(p.removingRelay), locales.AccountsRelayRemoveMessage(),
+		widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
 			d := p.edit
 			p.Accounts.RemoveRelay(p.removingRelay, func() {
 				if p.edit == d {
@@ -111,10 +111,7 @@ func (p *Page) relayAlerts() {
 func (p *Page) editor(d *acct.RelayDraft) {
 	widget.Group("", "", func(l *widget.List) {
 		if d.Create {
-			field(l, locales.AccountsRelayName(), "", func() {
-				widget.LineInput(&d.Name, 1, locales.AccountsRelayNameHint()).Key("relay-name").
-					Label(locales.AccountsRelayName()).AutoFocus()
-			})
+			l.InputRow("relay-name", &d.Name, locales.AccountsRelayName(), locales.AccountsRelayNameHint(), "").AutoFocus()
 		} else {
 			l.Row(widget.Row{Title: locales.AccountsRelayName(), Summary: locales.AccountsRelayNameFixed(), Value: d.Name})
 		}
@@ -122,9 +119,7 @@ func (p *Page) editor(d *acct.RelayDraft) {
 		if d.OptionalURL {
 			urlNote = locales.AccountsRelayUrlOptionalNote(p.Harness.Relay.Protocol)
 		}
-		field(l, locales.AccountsRelayUrl(), urlNote, func() {
-			widget.LineInput(&d.BaseURL, 1, "https://").Key("relay-url").Label(locales.AccountsRelayUrl())
-		})
+		l.InputRow("relay-url", &d.BaseURL, locales.AccountsRelayUrl(), "https://", urlNote)
 		p.keyField(l, d)
 	})
 	ui.DynamicOn(viewstate.Bind(func() relayModels {
@@ -194,8 +189,8 @@ func (p *Page) keyField(l *widget.List, d *acct.RelayDraft) {
 	if !d.Create && d.HasKey {
 		placeholder = locales.AccountsRelayKeyKeep()
 	}
-	field(l, locales.AccountsRelayKey(), note, func() {
-		widget.PasswordInput("relay-key", &d.Key, &p.showKey, locales.AccountsRelayKey(), placeholder, !d.KeyEditable)
+	l.Block(func() {
+		widget.PasswordField("relay-key", &d.Key, &p.showKey, locales.AccountsRelayKey(), placeholder, note, !d.KeyEditable)
 	})
 }
 
@@ -268,10 +263,4 @@ func modelRows(l *widget.List, models []coreapi.RelayModel, filter, selected str
 	if more := len(shown) - shownModels; more > 0 {
 		l.Message(locales.AccountsRelayModelsMore(more))
 	}
-}
-
-func field(l *widget.List, label, note string, fn func()) {
-	l.Block(func() {
-		widget.FormField(label, note, "", fn)
-	})
 }

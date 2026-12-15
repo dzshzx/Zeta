@@ -8,7 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/style"
 )
 
 type pluginsState struct {
@@ -43,12 +42,12 @@ func (p *Page) reloadPlugins() {
 
 func (p *Page) pluginsPage() {
 	s := &p.plugins
-	pageTitle(locales.ClaudecfgAgyPlugins(), p.back, func() {
+	widget.HeaderWith(locales.ClaudecfgAgyPlugins(), p.back, func() {
 		widget.SmallPrimaryButton(locales.ClaudecfgAgyPluginInstall()).Disabled(s.working).OnClick(viewstate.Action(func() {
 			s.addOpen, s.addTarget = true, ""
 		}))
 	})
-	body("agy-plugins", func() {
+	widget.Body("agy-plugins", func() {
 		widget.Group(locales.ClaudecfgAgyPlugins(), locales.ClaudecfgAgyPluginsFooter(), func(l *widget.List) {
 			if s.load.render(l, locales.ClaudecfgAgyPluginsLoadFailed(), func() {
 				if !s.working {
@@ -80,14 +79,11 @@ func (p *Page) pluginRow(l *widget.List, pl coreapi.AgyPlugin) {
 		}
 	}
 	item(l, pl.Name, summary, func() {
-		on := pl.Enabled
-		widget.Switch(&on).Key("pl-" + pl.Name).Label(locales.ClaudecfgEnableItem(pl.Name)).Disabled(s.working).OnChange(viewstate.Action(func() {
-			p.togglePlugin(pl.Name, on)
-		}))
-		widget.SmallDangerButton(locales.CommonDelete()).Key("rm-" + pl.Name).Label(locales.ClaudecfgDeleteItem(pl.Name)).Disabled(s.working).OnClick(viewstate.Action(func() {
+		itemSwitch(locales.ClaudecfgEnableItem(pl.Name), pl.Enabled, s.working, func(on bool) { p.togglePlugin(pl.Name, on) }).Key("pl-" + pl.Name)
+		deleteItemButton(pl.Name, s.working, func() {
 			cp := pl
 			s.removing, s.removeAsk = &cp, true
-		}))
+		}).Key("rm-" + pl.Name)
 	})
 }
 
@@ -147,11 +143,7 @@ func (p *Page) pluginDialogs() {
 	s := &p.plugins
 	if s.addOpen {
 		dialog(&s.addOpen, locales.ClaudecfgAgyPluginInstall(), func() {
-			widget.FormField(locales.ClaudecfgAgyPluginTarget(), "", "", func() {
-				widget.Input(&s.addTarget).Placeholder(locales.ClaudecfgAgyPluginTargetHint()).Key("pl-target").Label(locales.ClaudecfgAgyPluginTarget()).
-					Disabled(s.working).
-					Style(style.Width(style.Fill))
-			})
+			widget.InputField("pl-target", &s.addTarget, locales.ClaudecfgAgyPluginTarget(), locales.ClaudecfgAgyPluginTargetHint(), "", 1).Disabled(s.working)
 		}, func() {
 			widget.DialogButton(locales.CommonCancel(), widget.Plain).Disabled(s.working).OnClick(viewstate.Action(func() { s.addOpen = false }))
 			widget.DialogButton(locales.ClaudecfgAgyPluginInstall(), widget.Recommend).
@@ -159,11 +151,12 @@ func (p *Page) pluginDialogs() {
 		})
 	}
 	if s.removing != nil {
-		confirm(&s.removeAsk, locales.ClaudecfgAgyPluginUninstall(), s.removing.Name, widget.Destructive, locales.CommonCancel(), locales.CommonDelete(), func() {
-			name := s.removing.Name
-			s.removing = nil
-			p.uninstallPlugin(name)
-		})
+		widget.Confirm(&s.removeAsk, locales.ClaudecfgAgyPluginUninstall(), s.removing.Name,
+			widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
+				name := s.removing.Name
+				s.removing = nil
+				p.uninstallPlugin(name)
+			}})
 
 		if !s.removeAsk {
 			s.removing = nil

@@ -307,7 +307,7 @@ func attachedFile(f *comp.QueuedFile, remove func()) {
 				ui.Text(text.detail).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(detail), style.SingleLine(true))
 			}
 		})
-		widget.FlatButtonTip(widget.IconClose, locales.CommonRemove(), widget.FlatSM, widget.FlatIconSM, 16).Description(text.label).KeepFocus().OnClick(viewstate.Action(remove))
+		widget.FlatButtonTip(widget.IconClose, locales.CommonRemove(), widget.FlatSM, 16).Description(text.label).KeepFocus().OnClick(viewstate.Action(remove))
 	})
 }
 

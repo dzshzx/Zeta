@@ -140,11 +140,9 @@ type Chat struct {
 	// thumbnails 是仍挂在虚拟列表里的缩略图，打开或收起看图器时读取它当前的窗口坐标。
 	thumbnails map[string]ui.Element
 	// workLen 记录各工作组最近一次渲染时的步数，用于在流式 1→2 步增长时迁移展开状态键；
-	// workRunning 保留当前工作组的运行区元素，查询时读取它在窗口中的位置；
-	// workRow 是当前正在构建的工作组行号（非工作组渲染期为 -1）。
+	// workRunning 保留当前工作组的运行区元素，查询时读取它在窗口中的位置。
 	workLen     map[string]int
 	workRunning map[int]ui.Element
-	workRow     int
 	// hidden 是看图器正在从中放大或缩回去的缩略图。
 	hidden *ui.Signal[string]
 	// marks 是各条用户消息按 Markdown 着色的区间（按条目 id，usertext.go），原文或配色变了时重算。
@@ -162,7 +160,7 @@ const loadAhead = 3
 func New() *Chat {
 	ch := &Chat{open: map[string]*ui.Signal[bool]{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
 		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, marks: map[string]*widget.MarkdownCache{},
-		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{}, workRow: -1,
+		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{},
 		wrapFallback: true, scroll: ui.NewScrollState(), streams: map[string]*ui.Signal[string]{}, revision: ui.NewSignal(uint64(0)), hidden: ui.NewSignal(""), pendingRow: -1}
 	ch.turns.dialog = ui.NewSignal[*outline](nil)
 	ch.reading.rows = make(map[string]ui.Element)

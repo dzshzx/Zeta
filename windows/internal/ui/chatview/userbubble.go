@@ -41,13 +41,13 @@ func (ch *Chat) userBubble(it items.Item, row int) {
 		ui.Show(func() bool { return hover.Get() || line.FocusWithin() }, func() {
 			ui.Row().Style(s.Align(s.Center), s.Margin(6, 0, 0, 0)).Children(func() {
 				ui.Show(viewstate.Bind(func() bool { return it.Rewindable && ch.EditUser != nil && line.Size().Get().Width >= 360 }), func() {
-					widget.FlatButtonTip(widget.IconEdit, locales.ChatEditMessage(), widget.FlatMD, widget.FlatIconMD, 6).KeepFocus().OnClick(viewstate.Action(func() {
+					widget.FlatButtonTip(widget.IconEdit, locales.ChatEditMessage(), widget.FlatMD, 6).KeepFocus().OnClick(viewstate.Action(func() {
 						if ch.EditUser != nil {
 							ch.EditUser(it, ch.laterThan(row))
 						}
 					}))
 				})
-				widget.FlatCopyAction(new(time.Time), locales.ChatCopyMessage(), func() { copyMessage(it.Text, ch.FormatPrompt) }, widget.FlatMD, widget.FlatIconMD, true).KeepFocus()
+				widget.FlatCopyAction(new(time.Time), locales.ChatCopyMessage(), func() { copyMessage(it.Text, ch.FormatPrompt) }, widget.FlatMD, true).KeepFocus()
 			})
 		})
 		menu := func(m *ui.Menu) {

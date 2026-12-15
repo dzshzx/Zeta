@@ -126,33 +126,6 @@ func hunkGap(sep ui.Element, s *editor.DiffSeparator, numbered bool) {
 	})
 }
 
-func (ch *Chat) editStepRow(s items.Step, v *changeView) {
-	c := ui.Current()
-	look := lookOf(s, c.Locale())
-	open := ch.editOpen(s.ID)
-	p := ui.CollapsibleBase(open)
-	p.Trigger.OnChange(ch.list.HoldPlace)
-	path := s.Path
-	trigger := widget.Surface{Shape: widget.ShapeControl}.Paint(p.Trigger).Style(style.Width(style.Fill), style.MinHeight(34), style.Gap(10), style.Align(style.Center), style.Cursor(style.CursorPointer))
-	if path != "" {
-		trigger.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, path) })
-	}
-	trigger.Children(func() {
-		stepLeadIcon(look.icon, s.Running() && !ch.WaitingPrompt)
-		ui.Row().Style(style.Grow(1), style.Gap(8), style.Align(style.Center)).Children(func() {
-			stepTitleText(look.title)
-			changeCounts(v)
-		})
-		ch.statusMark(s)
-		widget.FoldChevron(open.Get, 16)
-	})
-	ch.recordRunningStep(s, trigger)
-	p.Panel(func(panel ui.Element) {
-		panel.Style(style.Width(style.Fill), style.Padding(0, 0, 8, 25))
-		ch.changeCard(s, v, false)
-	})
-}
-
 func (ch *Chat) editOpen(id string) *ui.Signal[bool] { return ch.flag("edit:"+id, false) }
 
 func (ch *Chat) collapsedChanges(steps []items.Step, groupOpen *ui.Signal[bool]) {
@@ -238,7 +211,7 @@ func (ch *Chat) changeCard(s items.Step, v *changeView, header bool) {
 		changeHeader(p.Trigger, v, open)
 		p.Panel(func(panel ui.Element) {
 			panel.Style(style.Width(style.Fill))
-			ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(k.Divider))
+			ui.Divider()
 			ui.Dynamic(func() { body("") })
 		})
 	})

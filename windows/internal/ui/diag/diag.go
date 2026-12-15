@@ -418,7 +418,7 @@ func (p *Page) fileView() {
 		widget.CopyIconButton(&v.copiedAt, locales.CommonCopy(), func() string { return v.tail.Text }, !v.loading && v.err == nil && v.tail.Text != "")
 		widget.SmallButton(locales.CommonRefresh(), widget.ButtonHeight(widget.ControlMD)).Disabled(v.loading).OnClick(viewstate.Action(p.reload))
 	})
-	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.Padding(8, 0, 16, 0), style.Gap(8)).
+	widget.PageColumn().Style(style.Grow(1), style.MinHeight(0), style.Padding(8, 0, 16, 0), style.Gap(8)).
 		Children(func() {
 			info := v.dev.Name + " · " + v.f.Path
 			if v.err == nil && !v.loading {
@@ -444,9 +444,9 @@ func (p *Page) fileView() {
 				} else {
 					box.Style(style.Overflow(style.ScrollBoth)).Key("diag-tail-nowrap/" + v.f.Path)
 				}
-				widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.Paint(box)
+				widget.OutputSurface(k).Paint(box)
 				box.Children(func() {
-					el := ui.Text(v.tail.Text).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.35), style.TextColor(k.Text), style.Padding(12, 16))
+					el := widget.OutputText(v.tail.Text).Style(style.Padding(12, 16))
 					if !wrapped {
 						el.Style(style.NoWrap(true))
 					}
