@@ -1,8 +1,14 @@
 package com.dzshzx.zeta.ui.chat
 
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
@@ -13,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -29,6 +36,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.DiffHunk
@@ -47,11 +56,22 @@ import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.app.ZetaWindowRoot
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
+import com.dzshzx.zeta.ui.components.SelectableText
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.miuix.MonoBlock
+import com.dzshzx.zeta.ui.components.resolveDragOffset
+import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
+import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -106,12 +126,14 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         }
     }
 
-    private fun clearClipboard() {
-        val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
-    }
-
-    private fun clipboardText(): String {
+    private fun RecordingToolbarProvider.copySelection(selectAll: Boolean = false): String {
+        copyText(app, "", "")
+        if (selectAll) {
+            assertTrue("全选菜单应可用", clickSelectAll())
+            advanceUi(200)
+        }
+        assertTrue("复制菜单应可用", clickCopy())
+        advanceUi(200)
         val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         return clipboard.primaryClip?.getItemAt(0)?.coerceToText(app)?.toString().orEmpty()
     }
@@ -156,7 +178,6 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         val density = compose.density
 
         // 1) 长按第一段句末标点右侧空白处（旧行为：BasicText 未撑满行宽 + 标点词边界坍缩为空选区）
-        clearClipboard()
         val p1RightBlank =
             with(density) {
                 Offset(
@@ -164,15 +185,14 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
                     y = ((p1Bounds.top + p1Bounds.bottom) / 2 - answerBounds.top).toPx(),
                 )
             }
-        compose.onNodeWithTag("answer").performTouchInput { longClick(p1RightBlank) }
-        advanceUi(300)
-        assertTrue("长按句末标点右侧空白应弹出复制菜单", toolbar.hasCopy)
-        assertTrue(toolbar.clickCopy())
-        advanceUi(200)
-        assertTrue("句末标点右侧长按复制内容不应为空", clipboardText().isNotBlank())
+        repeat(4) {
+            compose.onNodeWithTag("answer").performTouchInput { longClick(p1RightBlank) }
+            advanceUi(300)
+            assertTrue("长按句末标点右侧空白应弹出复制菜单", toolbar.hasCopy)
+            assertTrue("句末标点右侧长按复制内容不应为空", toolbar.copySelection().isNotBlank())
+        }
 
         // 2) 长按两段之间的段落间距空白区（GapSpacer）
-        clearClipboard()
         val gapPoint =
             with(density) {
                 Offset(
@@ -183,12 +203,9 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         compose.onNodeWithTag("answer").performTouchInput { longClick(gapPoint) }
         advanceUi(300)
         assertTrue("长按段间空白区应就近选中文字并弹出复制菜单", toolbar.hasCopy)
-        assertTrue(toolbar.clickCopy())
-        advanceUi(200)
-        assertTrue("段间空白区长按复制内容不应为空", clipboardText().isNotBlank())
+        assertTrue("段间空白区长按复制内容不应为空", toolbar.copySelection().isNotBlank())
 
         // 3) 长按短代码块右侧空白处，且全选复制不应混入代码块顶栏语言名 "kotlin"
-        clearClipboard()
         val codeRightBlank =
             with(density) {
                 Offset(
@@ -199,11 +216,7 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         compose.onNodeWithTag("answer").performTouchInput { longClick(codeRightBlank) }
         advanceUi(300)
         assertTrue("长按短代码块右侧空白应弹出复制菜单", toolbar.hasCopy)
-        toolbar.clickSelectAll()
-        advanceUi(200)
-        assertTrue(toolbar.clickCopy())
-        advanceUi(200)
-        val allCopied = clipboardText()
+        val allCopied = toolbar.copySelection(selectAll = true)
         assertTrue("全选复制应包含代码块正文: $allCopied", allCopied.contains("val ok = 1"))
         assertFalse("全选复制不应混入代码块顶栏语言标签 kotlin: $allCopied", allCopied.contains("kotlin"))
     }
@@ -240,7 +253,6 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         awaitNodes(hasText("流式阶段已经输出的段落内容", substring = true))
         advanceUi()
 
-        clearClipboard()
         compose.onNodeWithText("流式阶段已经输出的段落内容", substring = true).performTouchInput {
             longClick(Offset(36f, 16f))
         }
@@ -251,9 +263,7 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         compose.runOnUiThread { item = item.copy(streaming = false) }
         advanceUi(400)
         assertTrue("流式结束时已有选区不应被卸载清空", toolbar.hasCopy)
-        assertTrue(toolbar.clickCopy())
-        advanceUi(300)
-        assertTrue("流式结束复制内容不应为空", clipboardText().isNotBlank())
+        assertTrue("流式结束复制内容不应为空", toolbar.copySelection().isNotBlank())
         awaitUi { !cache.states.containsKey("stream-1") }
     }
 
@@ -307,7 +317,6 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         val p36BeforeTop =
             compose.onNode(hasText("第36段标记", substring = true)).getUnclippedBoundsInRoot().top
         assertTrue("初始贴底态第36段应在屏幕内 ($p36BeforeTop)", p36BeforeTop < 800.dp)
-        clearClipboard()
         val p35Node = compose.onNode(hasText("第35段标记", substring = true))
         val p35Bounds = p35Node.getBoundsInRoot()
         val startBottomDrag =
@@ -331,9 +340,7 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
             p36AfterTop > p36BeforeTop + 240.dp,
         )
         assertTrue("向上边缘自动滚动选字后应弹出复制菜单", toolbar.hasCopy)
-        assertTrue(toolbar.clickCopy())
-        advanceUi(200)
-        val upwardCopied = clipboardText()
+        val upwardCopied = toolbar.copySelection()
         assertTrue("向上跨屏选字应包含起点第35段: $upwardCopied", upwardCopied.contains("第35段标记"))
         assertTrue(
             "向上跨屏选字应扩展到滚入视口的更早段落: $upwardCopied",
@@ -344,7 +351,6 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         listNode.performScrollToIndex(0)
         advanceUi(400)
         awaitNodes(hasText("第02段标记", substring = true))
-        clearClipboard()
 
         val p02Node = compose.onNode(hasText("第02段标记", substring = true))
         val p02BeforeTop = p02Node.getUnclippedBoundsInRoot().top
@@ -369,13 +375,142 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
             p02AfterTop < p02BeforeTop - 240.dp,
         )
         assertTrue("向下边缘自动滚动选字后应弹出复制菜单", toolbar.hasCopy)
-        assertTrue(toolbar.clickCopy())
-        advanceUi(200)
-        val downwardCopied = clipboardText()
+        val downwardCopied = toolbar.copySelection()
         assertTrue("向下跨屏选字应包含起点第02段: $downwardCopied", downwardCopied.contains("第02段标记"))
         assertTrue(
             "向下跨屏选字应扩展到下方新滚入视口的段落: $downwardCopied",
             (10..36).any { downwardCopied.contains("第%02d段标记".format(it)) },
+        )
+    }
+
+    @Test
+    fun selectingInScrollableMonoBlockExtendsPastItsVisibleLines() {
+        val toolbar = RecordingToolbarProvider()
+        val body = (1..90).joinToString("\n") { "line%02d sample text".format(it) }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
+                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                    MonoBlock(body, Modifier.testTag("code"))
+                }
+            }
+        }
+        advanceUi()
+        val code = compose.onNodeWithTag("code")
+        code.performTouchInput { down(Offset(28.dp.toPx(), 80.dp.toPx())) }
+        advanceUi(600)
+        code.performTouchInput { moveTo(Offset(48.dp.toPx(), height - 4.dp.toPx())) }
+        repeat(36) { advanceUi(32) }
+        code.performTouchInput { up() }
+        advanceUi()
+        val copied = toolbar.copySelection()
+        assertTrue(
+            "应包含起点后的第 8 行和初始视口外的第 25 行，实际复制了 $copied",
+            "line08" in copied && "line25" in copied,
+        )
+    }
+
+    @Test
+    fun dragToVisualEdgesRespectsRightToLeftText() {
+        val body = "שלום עולם"
+        lateinit var layout: TextLayoutResult
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                SelectableText(body, TextStyle.Default, onTextLayout = { layout = it })
+            }
+        }
+        compose.waitForIdle()
+        val y = layout.getLineBottom(0) / 2
+        assertEquals(body.length, resolveDragOffset(layout, Offset(-20f, y)))
+        assertEquals(0, resolveDragOffset(layout, Offset(layout.size.width + 20f, y)))
+    }
+
+    @Test
+    fun edgeDragStopsAtTheEndOfAShortReply() {
+        val toolbar = RecordingToolbarProvider()
+        lateinit var list: LazyListState
+        val body = "short reply stays visible"
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
+                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                    list = rememberLazyListState()
+                    ProvideSelectionScrollViewport(list, modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = list,
+                            modifier = Modifier.fillMaxSize().testTag("list"),
+                        ) {
+                            item { Spacer(Modifier.height(100.dp)) }
+                            item {
+                                TextSelectionContainer { SelectableText(body, TextStyle.Default) }
+                            }
+                            item { Spacer(Modifier.height(2000.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+        advanceUi()
+        val node = compose.onNodeWithTag("list")
+        val bounds = compose.onNodeWithText(body).getBoundsInRoot()
+        val start =
+            with(compose.density) { Offset(8.dp.toPx(), ((bounds.top + bounds.bottom) / 2).toPx()) }
+        node.performTouchInput { down(start) }
+        advanceUi(600)
+        node.performTouchInput { moveTo(Offset(start.x, height - 4.dp.toPx())) }
+        repeat(20) { advanceUi(32) }
+        node.performTouchInput { up() }
+        advanceUi()
+        assertFalse(
+            "整条回复都在屏幕内时不应滚到下一条 (index=${list.firstVisibleItemIndex}, offset=${list.firstVisibleItemScrollOffset})",
+            list.canScrollBackward,
+        )
+        assertTrue("应能复制到这条回复的末尾", toolbar.copySelection().endsWith("visible"))
+    }
+
+    @Test
+    fun upwardDragInLazyDocumentKeepsOriginalParagraph() {
+        lateinit var list: LazyListState
+        lateinit var scope: CoroutineScope
+        val toolbar = RecordingToolbarProvider()
+        val body =
+            (1..80).joinToString("\n\n") { "paragraph%02d sample text for selection".format(it) }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
+                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                    list = rememberLazyListState()
+                    scope = rememberCoroutineScope()
+                    LazyStaticMarkdown(
+                        body,
+                        MarkdownTone.Answer,
+                        Modifier.fillMaxSize(),
+                        listState = list,
+                    )
+                }
+            }
+        }
+        awaitNodes(hasText("paragraph01", substring = true))
+        val doc = compose.onAllNodes(hasScrollToIndexAction()).onFirst()
+        doc.performScrollToIndex(79)
+        advanceUi()
+        val start = compose.onNodeWithText("paragraph76", substring = true).getBoundsInRoot()
+        val startPos =
+            with(compose.density) { Offset(100.dp.toPx(), ((start.top + start.bottom) / 2).toPx()) }
+        doc.performTouchInput { down(startPos) }
+        advanceUi(600)
+        doc.performTouchInput { moveTo(Offset(startPos.x, 2.dp.toPx())) }
+        repeat(6) { advanceUi(32) }
+        val beforeInterruption = list.firstVisibleItemIndex
+        scope.launch { list.scroll(MutatePriority.UserInput) {} }
+        repeat(46) { advanceUi(32) }
+        assertTrue("滚动被抢占后手指不动也要继续滚", list.firstVisibleItemIndex < beforeInterruption - 4)
+        doc.performTouchInput { up() }
+        advanceUi()
+        val copied = toolbar.copySelection()
+        assertTrue(
+            "跨屏往上拖选应保留从第 55 段到第 75 段的所有内容，实际复制了 $copied",
+            (55..75).all { "paragraph$it" in copied },
         )
     }
 
@@ -458,40 +593,29 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         awaitNodes(hasContentDescription(Strings.markdownUnwrapLines()))
         advanceUi()
 
-        clearClipboard()
         compose.onNodeWithText("产物文档正文段落可长按选字。").performTouchInput { longClick(Offset(32f, 16f)) }
         advanceUi(300)
         assertTrue("Artifact Markdown 文档页长按正文应弹出选字复制菜单", toolbar.hasCopy)
-        assertTrue(toolbar.clickCopy())
-        advanceUi(200)
-        assertTrue("Artifact 文档页长按复制内容不应为空", clipboardText().isNotBlank())
+        assertTrue("Artifact 文档页长按复制内容不应为空", toolbar.copySelection().isNotBlank())
 
         compose.runOnUiThread { mode = 1 }
         awaitNodes(hasText("firstPlainConfig = 100", substring = true))
         advanceUi()
-        clearClipboard()
         compose.onNodeWithText("firstPlainConfig = 100", substring = true).performTouchInput {
             longClick(Offset(24f, 10f))
         }
         advanceUi(300)
         assertTrue("Artifact 纯文本预览页长按正文应弹出选字复制菜单", toolbar.hasCopy)
-        assertTrue(toolbar.clickCopy())
-        advanceUi(200)
-        assertTrue("Artifact 纯文本预览页复制应包含选中词", clipboardText().contains("firstPlainConfig"))
+        assertTrue("Artifact 纯文本预览页复制应包含选中词", toolbar.copySelection().contains("firstPlainConfig"))
 
         compose.runOnUiThread { mode = 2 }
         advanceUi(300)
-        clearClipboard()
         compose.onNodeWithText("val fixedSelection = true", substring = true).performTouchInput {
             longClick(Offset(24f, 10f))
         }
         advanceUi(300)
         assertTrue("FileChangeCard 长按代码改动行应弹出选字复制菜单", toolbar.hasCopy)
-        toolbar.clickSelectAll()
-        advanceUi(200)
-        assertTrue(toolbar.clickCopy())
-        advanceUi(200)
-        val diffCopied = clipboardText()
+        val diffCopied = toolbar.copySelection(selectAll = true)
         assertTrue(
             "FileChangeCard 复制应包含代码行: $diffCopied",
             diffCopied.contains("val fixedSelection = true"),

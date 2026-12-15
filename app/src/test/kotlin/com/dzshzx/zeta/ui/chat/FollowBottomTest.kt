@@ -98,6 +98,44 @@ class FollowBottomTest : ComposeUiTest() {
     }
 
     @Test
+    fun copyingAtBottomRestoresFollowingWithoutAnotherScroll() {
+        show(following = true)
+        add(30)
+        compose.runOnUiThread { follow.onSelectionChange(true) }
+        compose.waitForIdle()
+        assertFalse(follow.following)
+        compose.runOnUiThread { follow.onSelectionChange(false) }
+        add(5)
+        assertFalse("原地复制后应继续跟随新内容", list.canScrollForward)
+
+        compose.runOnUiThread {
+            follow.pause()
+            follow.onSelectionChange(true)
+            follow.onSelectionChange(false)
+        }
+        assertFalse("原先暂停时不应自动跟随", follow.following)
+    }
+
+    @Test
+    fun settlingAtEndDuringSelectionDoesNotResumeFollowing() {
+        show(following = true)
+        add(30)
+        compose.runOnUiThread { follow.onSelectionChange(true) }
+        val node = compose.onNodeWithTag("list")
+        node.performScrollToIndex(0)
+        compose.waitForIdle()
+        node.performScrollToIndex(rows.lastIndex)
+        compose.waitForIdle()
+        assertFalse("选区仍在时即使滚到底也不能恢复跟随", follow.following)
+        add(5)
+        assertTrue("新内容不应挤走选区", list.canScrollForward)
+        compose.runOnUiThread { follow.onSelectionChange(false) }
+        node.performScrollToIndex(rows.lastIndex)
+        compose.waitForIdle()
+        assertTrue("清空选区后再滚到底可恢复跟随", follow.following)
+    }
+
+    @Test
     fun scrollStateFollowsOnlyWhileActiveAndFollowing() {
         lateinit var scroll: ScrollState
         var active by mutableStateOf(true)

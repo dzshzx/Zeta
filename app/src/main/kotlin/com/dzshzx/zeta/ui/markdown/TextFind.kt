@@ -17,10 +17,9 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
-import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
-import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.textHighlight
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -128,53 +127,47 @@ fun FindableText(
     val finder = LocalTextFinder.current
     val query = finder?.query.orEmpty()
     val backdrop = rememberInlineCodeBackdrop(text)
-    val selectable = rememberSelectableTextBlock()
-    if (finder == null || itemId == null || query.isEmpty()) {
-        Text(
-            text = text,
-            modifier = modifier.selectableTextBlock(selectable).inlineCodeBackdrop(backdrop),
-            color = color,
-            softWrap = softWrap,
-            inlineContent = inlineContent,
-            onTextLayout = {
-                selectable?.onTextLayout(it)
-                backdrop?.onTextLayout(it)
-                onTextLayout?.invoke(it)
-            },
-            style = style,
-        )
-        return
-    }
-    val ranges = remember(text, query) { findOccurrences(text.searchableText(), query) }
-    val current = ranges.firstOrNull { finder.isCurrent(itemId, block, it.first) }
-    val (soft, strong) = findStyles()
+    val searching = finder != null && itemId != null && query.isNotEmpty()
+    val ranges =
+        if (searching)
+            remember(text, query) {
+                findOccurrences(text.searchableText(), query)
+            }
+        else emptyList()
+    val current =
+        if (finder != null && itemId != null) {
+            ranges.firstOrNull { finder.isCurrent(itemId, block, it.first) }
+        } else null
     val shown =
-        remember(text, ranges, current, soft, strong) {
-            highlightOccurrences(text, ranges, current, soft, strong)
+        if (ranges.isEmpty()) text
+        else {
+            val (soft, strong) = findStyles()
+            remember(text, ranges, current, soft, strong) {
+                highlightOccurrences(text, ranges, current, soft, strong)
+            }
         }
-    val place = remember { arrayOfNulls<Any>(2) }
+    val place = if (searching) remember { arrayOfNulls<Any>(2) } else null
     fun report() {
         val start = current?.first ?: return
-        val layout = place[0] as? TextLayoutResult ?: return
+        val layout = place?.get(0) as? TextLayoutResult ?: return
         val coordinates = place[1] as? LayoutCoordinates ?: return
-        currentMatchBounds(start, layout, coordinates)?.let(finder::placeCurrent)
+        currentMatchBounds(start, layout, coordinates)?.let { finder?.placeCurrent(it) }
     }
-    Text(
+    val positioned =
+        if (place == null) modifier
+        else
+            modifier.onGloballyPositioned {
+                place[1] = it
+                report()
+            }
+    SelectableText(
         text = shown,
-        modifier =
-            modifier
-                .selectableTextBlock(selectable)
-                .onGloballyPositioned {
-                    place[1] = it
-                    report()
-                }
-                .inlineCodeBackdrop(backdrop),
+        modifier = positioned.inlineCodeBackdrop(backdrop),
         color = color,
         softWrap = softWrap,
         inlineContent = inlineContent,
         onTextLayout = {
-            place[0] = it
-            selectable?.onTextLayout(it)
+            place?.set(0, it)
             backdrop?.onTextLayout(it)
             onTextLayout?.invoke(it)
             report()

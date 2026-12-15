@@ -28,7 +28,6 @@ import com.dzshzx.zeta.ui.components.miuix.zetaSquircleBorder
 import com.dzshzx.zeta.ui.components.miuix.zetaSquircleSurface
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -87,13 +86,11 @@ fun NoticeBlock(
         )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val selectable = rememberSelectableTextBlock()
-            Text(
+            SelectableText(
                 text = text,
                 style = MiuixTheme.textStyles.body2,
                 color = colors.onSurface,
-                modifier = Modifier.fillMaxWidth().selectableTextBlock(selectable),
-                onTextLayout = { selectable?.onTextLayout(it) },
+                modifier = Modifier.fillMaxWidth(),
             )
             if (summary != null) SmallNote(summary)
         }

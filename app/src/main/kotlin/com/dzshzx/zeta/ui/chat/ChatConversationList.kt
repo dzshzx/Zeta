@@ -142,7 +142,7 @@ private fun ConversationList(
         scrollable = listState,
         topInset = contentPadding.calculateTopPadding(),
         bottomInset = contentPadding.calculateBottomPadding(),
-        onPauseFollow = follow::pause,
+        onSelectionChange = follow::onSelectionChange,
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(

@@ -44,14 +44,12 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
-import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
-import com.dzshzx.zeta.ui.components.selectableTextBlock
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
-import top.yukonga.miuix.kmp.basic.Text
 
 private const val INLINE_MATH_SCALE = 1.06f
 
@@ -232,22 +230,19 @@ internal fun BlockMathView(
     val revealModifier =
         if (reveal != null) Modifier.revealAtomic(reveal.tracker(block.start)) else Modifier
     val firstLine = remember { FirstLineHeight() }
-    val selectable = rememberSelectableTextBlock()
     Box(
         modifier.fillMaxWidth().then(revealModifier),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.horizontalScrollOnOverflow(rememberScrollState())) {
-            Text(
+            SelectableText(
                 text = text,
                 modifier =
                     Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        .selectableTextBlock(selectable)
                         .then(if ('\n' in text.text) firstLine.modifier else Modifier),
                 inlineContent = inline,
                 softWrap = false,
                 onTextLayout = {
-                    selectable?.onTextLayout(it)
                     firstLine.onTextLayout(it)
                 },
                 style = PlaceholderOnly,

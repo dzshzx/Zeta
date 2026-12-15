@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,12 +37,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 
 private val DefaultSelectionEdgeZone = 56.dp
@@ -59,39 +62,17 @@ internal val LocalSelectionScrollViewport =
 internal val LocalSelectableBlockRegistry =
     staticCompositionLocalOf<SelectableBlockRegistry?> { null }
 
-@Stable
-class SelectableTextBlock internal constructor() {
-    internal var coordinates: LayoutCoordinates? = null
-    internal var layout: TextLayoutResult? = null
-
-    fun onTextLayout(result: TextLayoutResult) {
-        layout = result
-    }
-}
-
-@Composable
-fun rememberSelectableTextBlock(): SelectableTextBlock? {
-    val registry = LocalSelectableBlockRegistry.current ?: return null
-    val block = remember { SelectableTextBlock() }
-    DisposableEffect(registry, block) {
-        registry.register(block)
-        onDispose { registry.unregister(block) }
-    }
-    return block
-}
-
-fun Modifier.selectableTextBlock(block: SelectableTextBlock?): Modifier =
-    if (block == null) this else this.onGloballyPositioned { block.coordinates = it }
-
 internal class ActiveSelectionDrag(
     val token: Any,
+    val selectionBounds: LayoutCoordinates?,
     var windowPosition: Offset,
     var onAutoScrollFrame: (Offset) -> Unit,
 )
 
 @Stable
 internal class SelectionScrollViewport(
-    var scrollable: ScrollableState,
+    val scrollable: ScrollableState,
+    private val parent: SelectionScrollViewport?,
 ) {
     var coordinates: LayoutCoordinates? = null
     var topInsetPx: Float = 0f
@@ -100,29 +81,43 @@ internal class SelectionScrollViewport(
     var handleMarginPx: Float = 0f
     var minSpeedPxPerSec: Float = 0f
     var maxSpeedPxPerSec: Float = 0f
-    var onPauseFollow: (() -> Unit)? = null
+    var onSelectionChange: ((Boolean) -> Unit)? = null
+    private var activeSelections = 0
 
     private var activeDrag: ActiveSelectionDrag? = null
     var autoScrollActive by mutableStateOf(false)
         private set
 
-    fun onSelectionActive() {
-        onPauseFollow?.invoke()
+    // 同一页可能有多个选区容器。旧选区释放之前，新选区已经可以生效。
+    fun selectionChanged(active: Boolean) {
+        val wasActive = activeSelections > 0
+        activeSelections += if (active) 1 else -1
+        if (wasActive != (activeSelections > 0)) {
+            onSelectionChange?.invoke(active)
+            parent?.selectionChanged(active)
+        }
     }
+
+    fun scrollTarget(): SelectionScrollViewport =
+        if (scrollable.canScrollBackward || scrollable.canScrollForward) this
+        else parent?.scrollTarget() ?: this
 
     fun updateActiveDrag(
         token: Any,
+        selectionBounds: LayoutCoordinates?,
         windowPosition: Offset,
         onAutoScrollFrame: (Offset) -> Unit,
-    ) {
+    ): Boolean {
         val current = activeDrag
         if (current != null && current.token === token) {
             current.windowPosition = windowPosition
             current.onAutoScrollFrame = onAutoScrollFrame
         } else {
-            activeDrag = ActiveSelectionDrag(token, windowPosition, onAutoScrollFrame)
+            activeDrag =
+                ActiveSelectionDrag(token, selectionBounds, windowPosition, onAutoScrollFrame)
         }
         autoScrollActive = abs(edgeVelocityPxPerSec(windowPosition.y)) >= 0.5f
+        return autoScrollActive
     }
 
     fun endActiveDrag(token: Any) {
@@ -162,7 +157,35 @@ internal class SelectionScrollViewport(
         return minSpeedPxPerSec + (maxSpeedPxPerSec - minSpeedPxPerSec) * eased
     }
 
+    // 聊天列表里的选区只属于一条消息。文档自身在选区内部滚动，交给滚动状态限制范围。
+    private fun limitToSelection(step: Float, bounds: LayoutCoordinates?): Float {
+        if (bounds == null) return step
+        val viewport = coordinates ?: return 0f
+        if (!bounds.isAttached || !viewport.isAttached) return 0f
+        val top = viewport.localPositionOf(bounds, Offset.Zero).y
+        val bottom = top + bounds.size.height
+        return step.coerceIn(
+            min(0f, top - topInsetPx - handleMarginPx),
+            max(0f, bottom - viewport.size.height + bottomInsetPx + handleMarginPx),
+        )
+    }
+
     suspend fun runAutoScrollLoop() {
+        while (autoScrollActive) {
+            try {
+                coroutineScope { scrollAtEdge() }
+                return
+            } catch (_: CancellationException) {
+                // 同优先级的滚动会取消本次 scroll，手指仍停在边缘时等它结束再接着滚。
+                currentCoroutineContext().ensureActive()
+                do {
+                    withFrameNanos {}
+                } while (autoScrollActive && scrollable.isScrollInProgress)
+            }
+        }
+    }
+
+    private suspend fun scrollAtEdge() {
         var lastFrameNanos = -1L
         scrollable.scroll(MutatePriority.UserInput) {
             while (currentCoroutineContext().isActive) {
@@ -177,14 +200,13 @@ internal class SelectionScrollViewport(
                                 1_000_000_000f
                         }
                     lastFrameNanos = frameNanos
-                    velocity * dtSec
+                    limitToSelection(velocity * dtSec, drag.selectionBounds)
                 }
                 val drag = activeDrag ?: break
                 if (abs(stepPx) < 0.25f) {
                     autoScrollActive = false
                     break
                 }
-                if (stepPx < 0f) onPauseFollow?.invoke()
                 val consumed = scrollBy(stepPx)
                 drag.onAutoScrollFrame(drag.windowPosition)
                 if (abs(consumed) < 0.05f) {
@@ -203,7 +225,11 @@ internal class SelectionScrollViewport(
     ): Float {
         val coords = coordinates?.takeIf { it.isAttached }
         val viewportHeight = coords?.size?.height?.toFloat() ?: -1f
-        if (viewportHeight <= 1f || abs(containerSize - viewportHeight) > 2f) {
+        if (
+            activeSelections == 0 ||
+                viewportHeight <= 1f ||
+                abs(containerSize - viewportHeight) > 2f
+        ) {
             return fallback.calculateScrollDistance(offset, size, containerSize)
         }
         val visibleStart = topInsetPx + handleMarginPx
@@ -214,15 +240,12 @@ internal class SelectionScrollViewport(
         }
         val leading = offset - visibleStart
         val trailing = leading + size
-        val distance =
-            when {
-                leading >= 0f && trailing <= visibleSize -> 0f
-                leading < 0f && trailing > visibleSize -> 0f
-                abs(leading) < abs(trailing - visibleSize) -> leading
-                else -> trailing - visibleSize
-            }
-        if (distance < -0.5f) onPauseFollow?.invoke()
-        return distance
+        return when {
+            leading >= 0f && trailing <= visibleSize -> 0f
+            leading < 0f && trailing > visibleSize -> 0f
+            abs(leading) < abs(trailing - visibleSize) -> leading
+            else -> trailing - visibleSize
+        }
     }
 }
 
@@ -232,13 +255,14 @@ fun ProvideSelectionScrollViewport(
     topInset: Dp = 0.dp,
     bottomInset: Dp = 0.dp,
     edgeZone: Dp = DefaultSelectionEdgeZone,
-    onPauseFollow: (() -> Unit)? = null,
+    onSelectionChange: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val parentBringSpec = LocalBringIntoViewSpec.current
-    val viewport = remember(scrollable) { SelectionScrollViewport(scrollable) }
+    val parent = LocalSelectionScrollViewport.current
+    val viewport = remember(scrollable, parent) { SelectionScrollViewport(scrollable, parent) }
     val topPx = with(density) { topInset.coerceAtLeast(0.dp).toPx() }
     val bottomPx = with(density) { bottomInset.coerceAtLeast(0.dp).toPx() }
     val edgePx = with(density) { edgeZone.coerceAtLeast(16.dp).toPx() }
@@ -246,19 +270,16 @@ fun ProvideSelectionScrollViewport(
     val minSpeed = with(density) { MinAutoScrollSpeed.toPx() }
     val maxSpeed = with(density) { MaxAutoScrollSpeed.toPx() }
     SideEffect {
-        viewport.scrollable = scrollable
         viewport.topInsetPx = topPx
         viewport.bottomInsetPx = bottomPx
         viewport.edgeZonePx = edgePx
         viewport.handleMarginPx = marginPx
         viewport.minSpeedPxPerSec = minSpeed
         viewport.maxSpeedPxPerSec = maxSpeed
-        viewport.onPauseFollow = onPauseFollow
+        viewport.onSelectionChange = onSelectionChange
     }
-    LaunchedEffect(viewport, viewport.autoScrollActive) {
-        if (viewport.autoScrollActive) {
-            viewport.runAutoScrollLoop()
-        }
+    if (viewport.autoScrollActive) {
+        LaunchedEffect(viewport) { viewport.runAutoScrollLoop() }
     }
     val bringSpec =
         remember(viewport, parentBringSpec) {
@@ -295,12 +316,12 @@ internal data class SelectionAnchor(
     val globalFallbackRange: TextRange,
 )
 
-private data class AlignedBlock(
+private class AlignedBlock(
     val block: SelectableTextBlock,
     val layout: TextLayoutResult,
     val coordinates: LayoutCoordinates?,
     val boundsInContainer: Rect,
-    val globalStart: Int,
+    var globalStart: Int = 0,
 )
 
 internal class SelectableBlockRegistry {
@@ -313,8 +334,6 @@ internal class SelectableBlockRegistry {
     fun unregister(block: SelectableTextBlock) {
         blocks.remove(block)
     }
-
-    fun isRegistered(block: SelectableTextBlock): Boolean = block in blocks
 
     fun resolveAnchor(
         containerCoords: LayoutCoordinates,
@@ -369,34 +388,32 @@ internal class SelectableBlockRegistry {
     }
 
     private fun alignedBlocks(containerCoords: LayoutCoordinates): List<AlignedBlock> {
-        val raw = blocks.mapNotNull { block ->
-            val layout = block.layout ?: return@mapNotNull null
+        val aligned = ArrayList<AlignedBlock>(blocks.size)
+        for (block in blocks) {
+            val layout = block.layout ?: continue
             val coords = block.coordinates?.takeIf { it.isAttached }
-            val rect =
-                if (coords != null) {
-                    val topLeft = containerCoords.localPositionOf(coords, Offset.Zero)
+            val bounds =
+                if (coords == null) Rect.Zero
+                else {
+                    val origin = containerCoords.localPositionOf(coords, Offset.Zero)
                     Rect(
-                        left = topLeft.x,
-                        top = topLeft.y,
-                        right = topLeft.x + coords.size.width.toFloat(),
-                        bottom = topLeft.y + coords.size.height.toFloat(),
+                        origin.x,
+                        origin.y,
+                        origin.x + coords.size.width,
+                        origin.y + coords.size.height,
                     )
-                } else {
-                    Rect.Zero
                 }
-            Triple(block, layout, coords to rect)
+            aligned.add(AlignedBlock(block, layout, coords, bounds))
         }
-        if (raw.isEmpty()) return emptyList()
-        val sorted = raw.sortedWith { a, b ->
-            compareSelectionBounds(a.third.second, b.third.second)
+        aligned.sortWith { a, b ->
+            compareSelectionBounds(a.boundsInContainer, b.boundsInContainer)
         }
-        val out = ArrayList<AlignedBlock>(sorted.size)
-        var globalCursor = 0
-        for ((block, layout, pair) in sorted) {
-            out += AlignedBlock(block, layout, pair.first, pair.second, globalCursor)
-            globalCursor += layout.layoutInput.text.length
+        var cursor = 0
+        for (entry in aligned) {
+            entry.globalStart = cursor
+            cursor += entry.layout.layoutInput.text.length
         }
-        return out
+        return aligned
     }
 
     private fun findClosestPlacedBlock(
@@ -554,7 +571,7 @@ private fun codePointRangeAt(text: String, index: Int): TextRange {
 private fun Char.isSelectionPadding(): Boolean =
     isWhitespace() || this == '\u200B' || this == '\u00A0' || this == '\uFEFF'
 
-private fun resolveDragOffset(layout: TextLayoutResult, localPos: Offset): Int {
+internal fun resolveDragOffset(layout: TextLayoutResult, localPos: Offset): Int {
     val text = layout.layoutInput.text.text
     if (text.isEmpty() || layout.lineCount <= 0) return 0
     val firstLineHeight = (layout.getLineBottom(0) - layout.getLineTop(0)).coerceAtLeast(1f)
@@ -569,24 +586,32 @@ private fun resolveDragOffset(layout: TextLayoutResult, localPos: Offset): Int {
     val line = layout.getLineForVerticalPosition(clampedY).coerceIn(0, lastLine)
     val lineLeft = min(layout.getLineLeft(line), layout.getLineRight(line))
     val lineRight = max(layout.getLineLeft(line), layout.getLineRight(line))
-    return when {
-        localPos.x <= lineLeft -> layout.getLineStart(line)
-        localPos.x >= lineRight -> layout.getLineEnd(line, visibleEnd = true)
-        else -> {
-            val midY = (layout.getLineTop(line) + layout.getLineBottom(line)) * 0.5f
-            layout.getOffsetForPosition(Offset(localPos.x, midY)).coerceIn(0, text.length)
-        }
+    if (localPos.x <= lineLeft || localPos.x >= lineRight) {
+        val lineStart = layout.getLineStart(line)
+        val lineEnd = layout.getLineEnd(line, visibleEnd = true)
+        if (lineEnd <= lineStart) return lineStart
+        // 界面可能指定了从左到右的段落方向，行内文字仍可以整行从右到左排。
+        val startDirection = layout.getBidiRunDirection(lineStart)
+        val direction =
+            if (startDirection == layout.getBidiRunDirection(lineEnd - 1)) startDirection
+            else layout.getParagraphDirection(lineStart)
+        val atStart =
+            if (direction == ResolvedTextDirection.Rtl) localPos.x >= lineRight
+            else localPos.x <= lineLeft
+        return if (atStart) lineStart else lineEnd
     }
+    val midY = (layout.getLineTop(line) + layout.getLineBottom(line)) * 0.5f
+    return layout.getOffsetForPosition(Offset(localPos.x, midY)).coerceIn(0, text.length)
 }
 
 @Composable
 fun TextSelectionContainer(
     modifier: Modifier = Modifier,
-    selectionState: SelectionState? = null,
+    scrollsInternally: Boolean = false,
     onHasSelectionChange: ((Boolean) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val state = selectionState ?: rememberSelectionState()
+    val state = rememberSelectionState()
     val registry = remember { SelectableBlockRegistry() }
     val viewport = LocalSelectionScrollViewport.current
     val haptic = LocalHapticFeedback.current
@@ -594,25 +619,25 @@ fun TextSelectionContainer(
         remember(state) {
             derivedStateOf { state.selectedTexts.any { it.isNotEmpty() } }
         }
-    val latestOnHasSelectionChange by rememberUpdatedState(onHasSelectionChange)
-    LaunchedEffect(hasSelection) {
-        latestOnHasSelectionChange?.invoke(hasSelection)
-        if (hasSelection) {
-            viewport?.onSelectionActive()
+    if (hasSelection) {
+        val latestOnHasSelectionChange by rememberUpdatedState(onHasSelectionChange)
+        DisposableEffect(viewport, state) {
+            latestOnHasSelectionChange?.invoke(true)
+            viewport?.selectionChanged(true)
+            onDispose {
+                viewport?.selectionChanged(false)
+                latestOnHasSelectionChange?.invoke(false)
+            }
         }
     }
     val containerCoordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val dragToken = remember { Any() }
-    DisposableEffect(viewport, dragToken) {
-        onDispose { viewport?.endActiveDrag(dragToken) }
-    }
+    val dragToken = remember(scrollsInternally) { Any() }
     val clearAction = remember(state) { { state.clear() } }
-    val latestViewport = rememberUpdatedState(viewport)
     val latestHaptic = rememberUpdatedState(haptic)
     val gestureModifier =
         modifier
             .onGloballyPositioned { containerCoordsHolder[0] = it }
-            .pointerInput(state, registry, dragToken) {
+            .pointerInput(state, viewport, dragToken) {
                 awaitEachGesture {
                     val down =
                         awaitFirstDown(
@@ -625,7 +650,6 @@ fun TextSelectionContainer(
                         containerCoordsHolder[0]?.takeIf { it.isAttached }
                             ?: return@awaitEachGesture
                     val downWindowPos = downCoords.localToWindow(downPosInContainer)
-                    val anchorAtDown = registry.resolveAnchor(downCoords, downWindowPos)
 
                     val longPressed =
                         awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
@@ -634,61 +658,40 @@ fun TextSelectionContainer(
                         containerCoordsHolder[0]?.takeIf { it.isAttached }
                             ?: return@awaitEachGesture
                     val anchor =
-                        anchorAtDown?.takeIf { registry.isRegistered(it.block) }
-                            ?: registry.resolveAnchor(coordsAtLongPress, downWindowPos)
+                        registry.resolveAnchor(coordsAtLongPress, downWindowPos)
                             ?: return@awaitEachGesture
                     val nativeSelected = state.selectedTexts.any { it.isNotEmpty() }
                     var tookOverDrag = !nativeSelected
                     var lastAppliedRange: TextRange? = null
+                    fun applySelection(range: TextRange?) {
+                        if (range == null || range.collapsed || range == lastAppliedRange) return
+                        lastAppliedRange = range
+                        state.select(range)
+                    }
                     if (!nativeSelected) {
                         latestHaptic.value.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val initialRange =
-                            registry.globalRangeFor(coordsAtLongPress, anchor, downWindowPos)
-                        if (initialRange != null && !initialRange.collapsed) {
-                            lastAppliedRange = initialRange
-                            state.select(initialRange)
-                        }
+                        applySelection(anchor.globalFallbackRange)
                     }
-                    latestViewport.value?.onSelectionActive()
                     if (!longPressed.pressed) return@awaitEachGesture
 
-                    val onAutoScrollFrame: (Offset) -> Unit = { fingerWindowPos ->
-                        val activeCoords = containerCoordsHolder[0]?.takeIf { it.isAttached }
-                        if (activeCoords != null) {
+                    val extendSelection: (Offset) -> Unit = { position ->
+                        val coords = containerCoordsHolder[0]
+                        if (coords != null && coords.isAttached) {
                             tookOverDrag = true
-                            val nextRange =
-                                registry.globalRangeFor(activeCoords, anchor, fingerWindowPos)
-                            if (
-                                nextRange != null &&
-                                    !nextRange.collapsed &&
-                                    nextRange != lastAppliedRange
-                            ) {
-                                lastAppliedRange = nextRange
-                                state.select(nextRange)
-                            }
+                            applySelection(registry.globalRangeFor(coords, anchor, position))
                         }
                     }
 
+                    val scrollTarget = viewport?.scrollTarget()
                     try {
-                        val startWinPos = coordsAtLongPress.localToWindow(longPressed.position)
-                        val vp = latestViewport.value
-                        if (vp != null && abs(vp.edgeVelocityPxPerSec(startWinPos.y)) >= 0.5f) {
-                            tookOverDrag = true
-                        }
-                        vp?.updateActiveDrag(dragToken, startWinPos, onAutoScrollFrame)
-
                         while (true) {
-                            val pass =
-                                if (tookOverDrag) PointerEventPass.Initial
-                                else PointerEventPass.Final
-                            val event = awaitPointerEvent(pass)
+                            // 首次进入边缘时也要先于原生拖选处理，否则它会把指尖而非文字滚进视口。
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
-                                latestViewport.value?.endActiveDrag(dragToken)
+                                scrollTarget?.endActiveDrag(dragToken)
                                 if (tookOverDrag) {
-                                    if (pass == PointerEventPass.Initial) {
-                                        awaitPointerEvent(PointerEventPass.Final)
-                                    }
+                                    awaitPointerEvent(PointerEventPass.Final)
                                     lastAppliedRange?.let { finalRange ->
                                         if (!finalRange.collapsed) state.select(finalRange)
                                     }
@@ -698,38 +701,25 @@ fun TextSelectionContainer(
                             val liveCoords =
                                 containerCoordsHolder[0]?.takeIf { it.isAttached } ?: break
                             val fingerWindowPos = liveCoords.localToWindow(change.position)
-                            val currentVp = latestViewport.value
                             if (
-                                currentVp != null &&
-                                    abs(currentVp.edgeVelocityPxPerSec(fingerWindowPos.y)) >= 0.5f
+                                scrollTarget?.updateActiveDrag(
+                                    dragToken,
+                                    liveCoords.takeUnless {
+                                        scrollsInternally && viewport === scrollTarget
+                                    },
+                                    fingerWindowPos,
+                                    extendSelection,
+                                ) == true
                             ) {
                                 tookOverDrag = true
                             }
-                            currentVp?.updateActiveDrag(
-                                dragToken,
-                                fingerWindowPos,
-                                onAutoScrollFrame,
-                            )
                             if (tookOverDrag) {
                                 change.consume()
-                                val nextRange =
-                                    registry.globalRangeFor(
-                                        liveCoords,
-                                        anchor,
-                                        fingerWindowPos,
-                                    )
-                                if (
-                                    nextRange != null &&
-                                        !nextRange.collapsed &&
-                                        nextRange != lastAppliedRange
-                                ) {
-                                    lastAppliedRange = nextRange
-                                    state.select(nextRange)
-                                }
+                                extendSelection(fingerWindowPos)
                             }
                         }
                     } finally {
-                        latestViewport.value?.endActiveDrag(dragToken)
+                        scrollTarget?.endActiveDrag(dragToken)
                     }
                 }
             }

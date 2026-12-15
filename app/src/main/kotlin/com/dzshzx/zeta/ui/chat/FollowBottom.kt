@@ -72,7 +72,27 @@ class FollowBottom(
 
     internal fun shouldPinNow(): Boolean = following && active()
 
+    private var selecting = false
+    private var resumeAfterSelection = false
+
+    fun onSelectionChange(active: Boolean) {
+        if (selecting == active) return
+        selecting = active
+        if (active) {
+            resumeAfterSelection = following
+            following = false
+        } else if (
+            resumeAfterSelection &&
+                !scrollable.isScrollInProgress &&
+                !scrollable.canScrollForward &&
+                canAutoResume()
+        ) {
+            following = true
+        }
+    }
+
     fun pause() {
+        resumeAfterSelection = false
         following = false
     }
 
@@ -89,10 +109,11 @@ class FollowBottom(
     private suspend fun watchDrags() {
         interactions.interactions.collect { interaction ->
             when (interaction) {
-                is DragInteraction.Start -> following = false
+                is DragInteraction.Start -> pause()
                 is DragInteraction.Stop,
                 is DragInteraction.Cancel ->
-                    if (!scrollable.canScrollForward && canAutoResume()) following = true
+                    if (!scrollable.canScrollForward && !selecting && canAutoResume())
+                        following = true
             }
         }
     }
@@ -103,7 +124,9 @@ class FollowBottom(
                 !scrollable.canScrollForward &&
                 scrollable.canScrollBackward
         }
-            .collect { settledAtEnd -> if (settledAtEnd && canAutoResume()) following = true }
+            .collect { settledAtEnd ->
+                if (settledAtEnd && !selecting && canAutoResume()) following = true
+            }
     }
 
     private suspend fun scrollWhileFollowing() {

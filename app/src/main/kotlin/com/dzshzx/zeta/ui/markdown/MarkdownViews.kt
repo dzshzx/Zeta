@@ -24,15 +24,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
+import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
-import com.dzshzx.zeta.ui.components.rememberSelectableTextBlock
-import com.dzshzx.zeta.ui.components.selectableTextBlock
 import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Text
 
 @Composable
 fun StaticMarkdown(
@@ -44,12 +42,10 @@ fun StaticMarkdown(
     val style = rememberMarkdownStyle(tone)
     val document = rememberStaticDocument(content, style.inline)
     if (document == null) {
-        val selectable = rememberSelectableTextBlock()
-        Text(
+        SelectableText(
             text = content,
-            modifier = modifier.selectableTextBlock(selectable),
+            modifier = modifier,
             style = style.body,
-            onTextLayout = { selectable?.onTextLayout(it) },
         )
         return
     }
@@ -77,12 +73,12 @@ fun LazyStaticMarkdown(
         CompositionLocalProvider(LocalFindItem provides null) {
             ProvideSelectionScrollViewport(
                 scrollable = listState,
+                modifier = modifier,
                 topInset = contentPadding.calculateTopPadding(),
                 bottomInset = contentPadding.calculateBottomPadding(),
             ) {
-                TextSelectionContainer {
+                TextSelectionContainer(scrollsInternally = true) {
                     LazyColumn(
-                        modifier = modifier,
                         state = listState,
                         contentPadding = contentPadding,
                         overscrollEffect = null,
