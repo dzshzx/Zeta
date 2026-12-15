@@ -2,6 +2,7 @@ package claudecfg
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -839,10 +840,8 @@ func TestCodexWindowMinimumAndRelay(t *testing.T) {
 	}
 	relay := "relay"
 	st := NewWithOptions(home, Options{Relay: func(harnessdef.Harness, string) RelayOps {
-		return RelayOps{DefaultModel: func(context.Context) (string, error) { return relay, nil }, SetDefaultModel: func(_ context.Context, m string) (string, bool, error) {
-			previous := relay
-			relay = m
-			return previous, true, nil
+		return RelayOps{WithModelLock: func(fn func() error) error { return fn() }, DefaultModel: func(context.Context) (string, error) { return relay, nil }, SetDefaultModel: func(_ context.Context, m string) (bool, error) {
+			return true, WithCodexRelayModel(home, relay, m, func() error { relay = m; return nil })
 		}}
 	}}).ForHarness("codex")
 	d, err := st.Defaults(ctx)
@@ -874,5 +873,28 @@ func TestCodexWindowMinimumAndRelay(t *testing.T) {
 	}
 	if _, err := st.SetCompactWindow(ctx, 200000); err == nil {
 		t.Fatal("允许设置低于回退下限的窗口")
+	}
+}
+
+func TestCodexRelayRollbackAndSmallWindow(t *testing.T) {
+	home := t.TempDir()
+	path := codexSettingsPath(home)
+	write(t, codexModelsCachePath(home), `{"models":[{"slug":"small","context_window":64000},{"slug":"large","context_window":400000}]}`)
+	original := "# Zeta auto-compact: 80% = 51200\nmodel='small'\nmodel_auto_compact_token_limit=51200\n"
+	write(t, path, original)
+	st := New(home).ForHarness("codex")
+	d, err := st.Defaults(t.Context())
+	if err != nil || d.CompactWindowMin != MinCompactWindow || d.AutoCompactPercent != 80 {
+		t.Fatalf("小窗口下限 %+v %v", d, err)
+	}
+	failed := os.ErrPermission
+	err = WithCodexRelayModel(home, "", "large", func() error {
+		if !strings.Contains(read(t, path), "model_auto_compact_token_limit = 320000") {
+			t.Fatal("中转提交前未同步阈值")
+		}
+		return failed
+	})
+	if !errors.Is(err, failed) || read(t, path) != original {
+		t.Fatalf("中转失败后未恢复原配置 %v", err)
 	}
 }

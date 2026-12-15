@@ -121,7 +121,7 @@ func applyCodexDefaultMode(s *object, mode string) error {
 
 func (st *Store) setCodexDefaultModel(ctx context.Context, model string) (Defaults, error) {
 	model = strings.TrimSpace(model)
-	return st.editCodexWindow(st.relayModel, func(s *object, _ int64) error {
+	return st.editCodexWindow(func(s *object, _ int64) error {
 		setOrDelete(s, "model", optional(model))
 		return nil
 	})

@@ -1,9 +1,13 @@
 package claudecfg
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -60,7 +64,7 @@ func codexWindow(s *object, entries []codexCachedModel, relay string) codexWindo
 		base = cmp.Or(cachedWindow(m.ContextWindow), limit)
 		break
 	}
-	w := codexWindowInfo{minimum: cmp.Or(base, int64(fallbackCodexWindow)), configured: readCompactWindow(s, "model_context_window")}
+	w := codexWindowInfo{minimum: max(MinCompactWindow, cmp.Or(base, int64(fallbackCodexWindow))), configured: readCompactWindow(s, "model_context_window")}
 	w.effective = cmp.Or(w.configured, base)
 	if limit > 0 {
 		w.effective = min(w.effective, limit)
@@ -105,7 +109,6 @@ func (st *Store) editCodexCompact(edit func(*object, []codexCachedModel) error) 
 func setCodexLimit(s *object, window int64, percent int) bool {
 	var tokens int64
 	if percent != 0 {
-
 		if window < 2 || !slices.Contains(codexPercents, percent) {
 			return false
 		}
@@ -120,7 +123,7 @@ func setCodexLimit(s *object, window int64, percent int) bool {
 }
 
 func (st *Store) setCodexWindow(tokens int64) (Defaults, error) {
-	return st.editCodexWindow(st.relayModel, func(s *object, minimum int64) error {
+	return st.editCodexWindow(func(s *object, minimum int64) error {
 		if tokens != 0 && tokens < minimum {
 			return locales.Err("cfgCompactWindowMin", "min", usage.FormatTokens(minimum))
 		}
@@ -129,28 +132,81 @@ func (st *Store) setCodexWindow(tokens int64) (Defaults, error) {
 	})
 }
 
-func (st *Store) editCodexWindow(previousRelay string, edit func(*object, int64) error) (Defaults, error) {
+func (st *Store) editCodexWindow(edit func(*object, int64) error) (Defaults, error) {
 	return st.editCodexCompact(func(s *object, entries []codexCachedModel) error {
-		old := codexWindow(s, entries, previousRelay)
-		p := validCompactPercent(s, old.effective)
-		if edit != nil {
-			if err := edit(s, old.minimum); err != nil {
-				return err
-			}
-		}
-		next := codexWindow(s, entries, st.relayModel)
-		// 切换模型后，旧窗口可能低于新模型默认值。
-		if n := readPositiveInt64(s, "model_context_window"); n > 0 && n < next.minimum {
-			s.del("model_context_window")
-			next = codexWindow(s, entries, st.relayModel)
-		}
-		if p == 0 {
-			s.header = ""
-			return nil
-		}
-		if !setCodexLimit(s, next.effective, p) {
-			setCodexLimit(s, 0, 0)
-		}
-		return nil
+		return applyCodexWindow(s, entries, st.relayModel, st.relayModel, edit)
 	})
+}
+
+func applyCodexWindow(s *object, entries []codexCachedModel, previous, current string, edit func(*object, int64) error) error {
+	old := codexWindow(s, entries, previous)
+	p := validCompactPercent(s, old.effective)
+	if edit != nil {
+		if err := edit(s, old.minimum); err != nil {
+			return err
+		}
+	}
+	next := codexWindow(s, entries, current)
+	if n := readPositiveInt64(s, "model_context_window"); n > 0 && n < next.minimum {
+		s.del("model_context_window")
+		next = codexWindow(s, entries, current)
+	}
+	if p == 0 {
+		s.header = ""
+		return nil
+	}
+	if !setCodexLimit(s, next.effective, p) {
+		setCodexLimit(s, 0, 0)
+	}
+	return nil
+}
+
+// WithCodexRelayModel 在账号状态锁内同步压缩配置。提交失败时仅恢复本次写入的版本。
+func WithCodexRelayModel(home, previous, current string, commit func() error) error {
+	if previous == current {
+		return commit()
+	}
+	path := codexSettingsPath(home)
+	settingsMu.Lock()
+	defer settingsMu.Unlock()
+	doc, err := load(path, MaxText)
+	if err != nil {
+		return err
+	}
+	if !doc.Exists {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			return locales.Err("cfgCantRead", "name", filepath.Base(path))
+		}
+		return commit()
+	}
+	root, err := parseTOMLSettingsFor([]byte(doc.Content), true, "~/.codex/config.toml")
+	if err != nil {
+		return err
+	}
+	if root.header == "" && readPositiveInt64(root, "model_context_window") == 0 {
+		return commit()
+	}
+	before, err := renderTOMLSettings(root)
+	if err != nil {
+		return err
+	}
+	if err := applyCodexWindow(root, codexModelEntries(home), previous, current, nil); err != nil {
+		return err
+	}
+	after, err := renderTOMLSettings(root)
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(before, after) {
+		return commit()
+	}
+	sha, err := storeFile(path, after, writeOptions{expectedSHA: doc.SHA, private: true})
+	if err != nil {
+		return err
+	}
+	if err := commit(); err != nil {
+		_, rollback := storeFile(path, []byte(doc.Content), writeOptions{expectedSHA: sha, private: true})
+		return errors.Join(err, rollback)
+	}
+	return nil
 }

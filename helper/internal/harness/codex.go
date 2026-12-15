@@ -56,7 +56,9 @@ func (codexHarness) Launch(e *Env, args []string, env map[string]string) ([]stri
 }
 
 func (codexHarness) RelayOps(home string) claudecfg.RelayOps {
-	return relayOpsFor(codex.RelayProvider(), home)
+	ops := relayOpsFor(codex.RelayProvider(), home)
+	ops.WithModelLock = func(fn func() error) error { return codex.WithModelLock(home, fn) }
+	return ops
 }
 
 func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {

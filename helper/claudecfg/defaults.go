@@ -89,8 +89,22 @@ func (st *Store) localDefaults(ctx context.Context) (Defaults, error) {
 }
 
 func (st *Store) withEffectiveModel(ctx context.Context, fn func(*Store) (Defaults, error)) (Defaults, error) {
+	ops := st.relayOps()
+	if ops.WithModelLock != nil {
+		var result Defaults
+		err := ops.WithModelLock(func() error {
+			var err error
+			result, err = st.withRelaySnapshot(ctx, ops, fn)
+			return err
+		})
+		return result, err
+	}
+	return st.withRelaySnapshot(ctx, ops, fn)
+}
+
+func (st *Store) withRelaySnapshot(ctx context.Context, ops RelayOps, fn func(*Store) (Defaults, error)) (Defaults, error) {
 	var model string
-	if ops := st.relayOps(); ops.DefaultModel != nil {
+	if ops.DefaultModel != nil {
 		var err error
 		model, err = ops.DefaultModel(ctx)
 		if err != nil {
@@ -140,18 +154,24 @@ func (st *Store) SetDefaultModel(ctx context.Context, model string) (Defaults, e
 	if err != nil {
 		return Defaults{}, err
 	}
-	previous, changed, err := ops.SetDefaultModel(ctx, model)
+	changed, err := ops.SetDefaultModel(ctx, model)
 	if err != nil {
 		return Defaults{}, err
 	}
 	if !changed {
-		return st.spec.defaults.setModel(ctx, st, model)
+		if ops.WithModelLock == nil {
+			return st.spec.defaults.setModel(ctx, st, model)
+		}
+		return st.withEffectiveModel(ctx, func(scoped *Store) (Defaults, error) {
+			if ops.Active != nil && ops.Active() {
+				return Defaults{}, ErrConflict
+			}
+			return scoped.spec.defaults.setModel(ctx, scoped, model)
+		})
 	}
 	model = strings.TrimSpace(model)
-	if onChange := st.spec.defaults.onRelayModelChanged; onChange != nil {
-		scoped := *st
-		scoped.relayModel = model
-		return onChange(&scoped, previous)
+	if ops.WithModelLock != nil {
+		return st.Defaults(ctx)
 	}
 	d := st.spec.defaults.read(ctx, st, s)
 	if model != "" {

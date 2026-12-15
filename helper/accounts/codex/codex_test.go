@@ -465,3 +465,79 @@ func TestManagedDaemonRestartedOnSwitch(t *testing.T) {
 		t.Fatalf("不应重启别的家目录下的后台服务：%v", err)
 	}
 }
+
+func TestRelayWindowTransitions(t *testing.T) {
+	home := t.TempDir()
+	ctx := t.Context()
+	h := NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
+	dir := CodexDir(home)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config.toml")
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(dir, "models_cache.json"), `{"models":[{"slug":"local","context_window":400000},{"slug":"large","context_window":800000},{"slug":"medium","context_window":600000}]}`)
+	write(path, "# Zeta auto-compact: 80% = 320000\nmodel='local'\nmodel_auto_compact_token_limit=320000\n")
+	check := func(n int) {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil || !strings.Contains(string(data), fmt.Sprintf("# Zeta auto-compact: 80%% = %d", n)) || !strings.Contains(string(data), fmt.Sprintf("model_auto_compact_token_limit = %d", n)) {
+			t.Fatalf("压缩阈值未同步至 %d, err=%v", n, err)
+		}
+	}
+	for _, name := range []string{"large", "medium"} {
+		if err := h.SaveRelay(ctx, accounts.RelayInput{Name: name, Key: "test", Model: name, Create: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.Switch(ctx, "large"); err != nil {
+		t.Fatal(err)
+	}
+	check(640000)
+	if err := h.Switch(ctx, "medium"); err != nil {
+		t.Fatal(err)
+	}
+	check(480000)
+	if err := h.SaveRelay(ctx, accounts.RelayInput{Name: "medium", Model: "large"}); err != nil {
+		t.Fatal(err)
+	}
+	check(640000)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(path, "model = [")
+	if _, err := store.SetRelayDefaultModel(ctx, home, "medium"); err == nil {
+		t.Fatal("配置无效时不应切换模型")
+	}
+	if model, err := store.RelayDefaultModel(ctx, home); err != nil || model != "large" {
+		t.Fatalf("失败后中转模型被修改 %q %v", model, err)
+	}
+	write(path, string(data))
+	results := make(chan error, 12)
+	for i := range 12 {
+		go func() {
+			_, err := store.SetRelayDefaultModel(ctx, home, []string{"medium", "large"}[i%2])
+			results <- err
+		}()
+	}
+	for range 12 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	model, err := store.RelayDefaultModel(ctx, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(map[string]int{"large": 640000, "medium": 480000}[model])
+	if err := h.Logout(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check(320000)
+}
