@@ -813,14 +813,14 @@ func TestCodexAutoReviewFreeInTracker(t *testing.T) {
 }
 
 func TestCodexTrackerBillingModesAndHistoryPrepend(t *testing.T) {
-	// API Key 会话：增量通知不重复传 Billing 时沿用已记身份，PrependHistory 后继续按官方 API 计费（无 1.8x 倍率）
+	// API Key 会话：增量通知不重复传 Billing 时沿用已记身份，PrependHistory 后继续按官方 API 计费（无 1.5x 倍率）
 	history := New()
 	history.ObserveCodex(CodexUsage{TurnID: "a", Model: "gpt-6.2-astra", Tier: "priority", Billing: CodexBillingAPI, Total: &Tokens{Input: 100_000}})
 	live := New()
 	live.PrependHistory(history)
 	live.ObserveCodex(CodexUsage{TurnID: "b", Tier: "priority", Total: &Tokens{Input: 150_000}})
 	snapAPI := live.Snapshot(nil)
-	// 150K input * $8/1M * API fast 2.0x = $2.40（若误套订阅 1.8x 则为 $4.32）
+	// 150K input * $8/1M * API fast 2.0x = $2.40（若误套订阅 1.5x 则为 $3.60）
 	near(t, "api total cost", snapAPI.TotalCost, 2.4, 1e-12)
 
 	// 无前缀第三方中转：保留 token 统计，不生成虚假订阅美元
@@ -834,12 +834,12 @@ func TestCodexTrackerBillingModesAndHistoryPrepend(t *testing.T) {
 		t.Fatalf("relay session should have nil CostUSD, got %+v", snapRelay)
 	}
 
-	// 从 API Key / 中转历史切回 ChatGPT 订阅后，显式 CodexBillingSubscription 必须覆盖历史身份恢复 1.8x 倍率（含 AwaitHistory 异步到达场景）
+	// 从 API Key / 中转历史切回 ChatGPT 订阅后，显式 CodexBillingSubscription 必须覆盖历史身份恢复 1.5x 倍率（含 AwaitHistory 异步到达场景）
 	resumedSub := New()
 	resumedSub.AwaitHistory()
 	observe(resumedSub, `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"b","model":"gpt-6.2-astra","billing":"subscription","total":{"input":200000}}}}`)
 	resumedSub.PrependHistory(history)
 	snapSubAfterAPI := resumedSub.Snapshot(nil)
-	// turn 0 (API fast 100K): $1.60；turn 1 (Subscription standard 100K delta * $8/1M * 1.8x): $1.44 -> 合计 $3.04
-	near(t, "resumed subscription after api history", snapSubAfterAPI.TotalCost, 3.04, 1e-12)
+	// turn 0 (API fast 100K): $1.60；turn 1 (Subscription standard 100K delta * $8/1M * 1.5x): $1.20 -> 合计 $2.80
+	near(t, "resumed subscription after api history", snapSubAfterAPI.TotalCost, 2.80, 1e-12)
 }

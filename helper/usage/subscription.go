@@ -197,10 +197,9 @@ func codexSubscriptionRule(norm, normTier string) SubscriptionRule {
 	}
 	switch norm {
 	case "gpt-6.2-astra":
-		rule.ModelFactor = 1.8
+		rule.ModelFactor = 1.5
 	case "gpt-6.3-astra":
-		// 尚未成对实测：按官方「订阅可用量约为 gpt-6.2-astra 的 3 倍」从 1.8 折算，实测后替换，并清空该模型已记金额重算（见 docs/usage-pricing.md「待实测项」）。
-		rule.ModelFactor = 0.6
+		rule.ModelFactor = 0.55
 	}
 	rule.TierFactor = codexTierFactor(norm, normTier, time.Time{}, false)
 	return rule

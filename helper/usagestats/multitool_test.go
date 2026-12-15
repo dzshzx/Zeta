@@ -33,6 +33,57 @@ func writeZstFile(t *testing.T, path, content string) {
 	}
 }
 
+func TestCodexAstraRepriceOnce(t *testing.T) {
+	ctx := newTestContext(t)
+	src := toolSource(acctlog.ToolCodex, "codex-a")
+	cases := []struct {
+		key, model, tier string
+		source           Source
+		old, want        float64
+	}{
+		{"astra62", "gpt-6.2-astra-2026-11-17", "ultrafast", src, 8.64, 7.20},
+		{"astra63", "GPT-6.3 Astra", "fast", src, 0.96, 0.88},
+		{"sol", "gpt-6.2-sol", "standard", src, 0.20, 0.20},
+		{"api", "gpt-6.2-astra", "standard", codexTargetSrc, 0.80, 0.80},
+	}
+	for _, tc := range cases {
+		ev := Event{Ukey: tc.key, Model: strp(tc.model), Tier: tc.tier, Ts: 1797291900, FreshInputTokens: 100_000}
+		if tc.source == codexTargetSrc {
+			ev.AccountID = "apikey:test"
+		}
+		if _, err := ctx.AddEvent(tc.source, &ev); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctx.DB.Exec("UPDATE events SET cost=? WHERE ukey=?", tc.old, tc.key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := ctx.DB.Exec("DELETE FROM meta WHERE key=?", codexAstraRepriceMetaKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := repriceCodexAstraOnce(ctx.DB); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		row := mustQuery(t, ctx, "SELECT cost FROM events WHERE ukey=?", tc.key)[0]
+		if row.IsNull("cost") != (tc.old != tc.want) {
+			t.Fatalf("%s 旧金额清理范围错误：%v", tc.key, row)
+		}
+	}
+	if _, err := alignPrices(ctx.DB, ctx, src, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := repriceCodexAstraOnce(ctx.DB); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		row := mustQuery(t, ctx, "SELECT cost, fresh_input_tokens FROM events WHERE ukey=?", tc.key)[0]
+		if row.Int("fresh_input_tokens") != 100_000 || row.IsNull("cost") || !approx(row.Float("cost"), tc.want) {
+			t.Fatalf("%s 重算后为 %v，期望 %v", tc.key, row, tc.want)
+		}
+	}
+}
+
 func TestCodexUpgradeReplaysInheritedServiceTier(t *testing.T) {
 	ctx := newTestContext(t)
 	const sid = "11111111-1111-4111-8111-111111111111"
@@ -1085,7 +1136,7 @@ func TestCodexSyncSplitsSubscriptionAPIKeyAndUnprefixedRelay(t *testing.T) {
 		sidReLogin  = "88888888-8888-4888-8888-888888888805"
 	)
 
-	// 1. 正常 ChatGPT 订阅（creator_account_id 非空）-> codex:codex-a，按 1.8x 计 $1.44
+	// 1. 正常 ChatGPT 订阅（creator_account_id 非空）-> codex:codex-a，按 1.5x 计 $1.20
 	writeRollout("01", sidSub, `,"account_scoped":true,"creator_account_id":"acct-sub-1","model_provider":"openai"`)
 	// 2. 终端 API Key 会话（account_scoped=true 且无 creator_account_id）-> @target:codex，按官方 API 1.0x 计 $0.80
 	writeRollout("02", sidAPI, `,"account_scoped":true,"model_provider":"openai"`)
@@ -1098,7 +1149,7 @@ func TestCodexSyncSplitsSubscriptionAPIKeyAndUnprefixedRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeRollout("04", sidRelay, `,"account_scoped":true,"model_provider":"openai"`)
-	// 5. 曾切过中转但后续外部重新 codex login（带 creator_account_id）-> 按 creator_account_id 回到 codex:codex-a，计 $1.44
+	// 5. 曾切过中转但后续外部重新 codex login（带 creator_account_id）-> 按 creator_account_id 回到 codex:codex-a，计 $1.20
 	if err := acctlog.AppendSwitch(ctx.Args.DataDir, acctlog.SwitchEntry{
 		TS: 1796300000, Tool: acctlog.ToolCodex, Account: "cpa-relay", Action: "switch", Target: true,
 	}, time.Time{}); err != nil {
@@ -1134,12 +1185,12 @@ func TestCodexSyncSplitsSubscriptionAPIKeyAndUnprefixedRelay(t *testing.T) {
 		}
 	}
 	subID := slotstore.AccountKey("acct-sub-1", "")
-	c144, c080 := 1.44, 0.80
-	checkRow(rows[0], "codex:codex-a", subID, &c144)
-	checkRow(rows[1], "@target:codex", "apikey:", &c080)
+	subCost, apiCost := 1.20, 0.80
+	checkRow(rows[0], "codex:codex-a", subID, &subCost)
+	checkRow(rows[1], "@target:codex", "apikey:", &apiCost)
 	checkRow(rows[2], "@target:codex", "", nil)
 	checkRow(rows[3], "@target:codex", "", nil)
-	checkRow(rows[4], "codex:codex-a", subID, &c144)
+	checkRow(rows[4], "codex:codex-a", subID, &subCost)
 
 	// segmentReport 对 @target:codex 的 CostParts 拆分必须按官方 API 1.0x 计算，与总花费一致
 	book, err := ctx.Book(codexTargetSrc, false)
@@ -1177,5 +1228,5 @@ func TestCodexSyncSplitsSubscriptionAPIKeyAndUnprefixedRelay(t *testing.T) {
 	if len(slotRows) != 1 {
 		t.Fatalf("期望 1 条事件，实际 %v", slotRows)
 	}
-	checkRow(slotRows[0], "codex:codex-b", subBID, &c144)
+	checkRow(slotRows[0], "codex:codex-b", subBID, &subCost)
 }
