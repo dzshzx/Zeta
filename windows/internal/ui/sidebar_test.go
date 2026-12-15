@@ -47,7 +47,8 @@ func TestSidebarSearch(t *testing.T) {
 	f.see(t, "没有匹配的对话")
 	f.clickButton(t, "清除", 0)
 	f.tt.Frame()
-	f.see(t, "对话", "看看日志")
+	f.rowBox(t, "对话")
+	f.see(t, "看看日志")
 	f.notSee(t, "搜索结果")
 	// 点开一个结果：搜索框清空
 	f.app.query = "日志"
