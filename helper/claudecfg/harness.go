@@ -205,7 +205,7 @@ var (
 			workspaceAgentsRel: ".codex/agents",
 		},
 		defaults: harnessDefaults{
-			read: func(_ context.Context, _ *Store, s *object) Defaults { return codexDefaultsOf(s) },
+			read: func(_ context.Context, st *Store, s *object) Defaults { return st.codexDefaultsOf(s) },
 			setModel: func(ctx context.Context, st *Store, model string) (Defaults, error) {
 				return st.setCodexDefaultModel(ctx, model)
 			},

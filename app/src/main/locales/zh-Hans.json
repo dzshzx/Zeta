@@ -12974,6 +12974,24 @@
   "@settingsDefaultsAutoCompactLimitDefault": {
     "description": "自动压缩阈值未显式配置（清除覆盖、使用默认）的选项名。"
   },
+  "settingsDefaultsAutoCompactChoice": "{percent}%（{tokens}）",
+  "@settingsDefaultsAutoCompactChoice": {
+    "description": "Codex 自动压缩选项，同时显示窗口比例和对应的 token 数。",
+    "placeholders": {
+      "percent": {
+        "type": "int",
+        "example": "80"
+      },
+      "tokens": {
+        "type": "String",
+        "example": "640K"
+      }
+    }
+  },
+  "settingsDefaultsAutoCompactNeedsWindow": "请先设置上下文窗口，再选择压缩比例。",
+  "@settingsDefaultsAutoCompactNeedsWindow": {
+    "description": "无法确定 Codex 模型窗口时，说明如何启用自动压缩比例。"
+  },
   "settingsDefaultsAutoCompactScope": "自动压缩计数范围",
   "@settingsDefaultsAutoCompactScope": {
     "description": "主机页新对话默认里 Codex 自动压缩计数范围（model_auto_compact_token_limit_scope）的标题。"

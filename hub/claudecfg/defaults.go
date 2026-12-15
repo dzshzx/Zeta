@@ -50,14 +50,13 @@ func shouldRetryDefaults(ctx context.Context, err error) bool {
 
 // LocalSettings 是单台主机上与工具配置页共同展示的核心设置视图及跨端预设档位（真值来自目标主机核心与 CLI 原生配置）。
 type LocalSettings struct {
-	AutoCompact       bool    `json:"autoCompact"`
-	CompactPercent    int     `json:"compactPercent"` // 0 是工具自带默认点（接近上限时）
-	CompactPercents   []int   `json:"compactPercents"`
-	CompactWindows    []int64 `json:"compactWindows,omitempty"`
-	AutoCompactLimits []int64 `json:"autoCompactLimits,omitempty"`
-	IdleChoices       []int   `json:"idleChoices,omitempty"`
-	AutoTitle         bool    `json:"autoTitle"`
-	Cwd               string  `json:"cwd"`
+	AutoCompact     bool    `json:"autoCompact"`
+	CompactPercent  int     `json:"compactPercent"` // 0 是工具自带默认点（接近上限时）
+	CompactPercents []int   `json:"compactPercents"`
+	CompactWindows  []int64 `json:"compactWindows,omitempty"`
+	IdleChoices     []int   `json:"idleChoices,omitempty"`
+	AutoTitle       bool    `json:"autoTitle"`
+	Cwd             string  `json:"cwd"`
 }
 
 // LocalPatch 是修改主机核心设置与自动压缩开关的局部参数；nil 字段不改。
@@ -82,14 +81,13 @@ func ProjectLocal(cs sessionproto.CoreSettings, autoCompactEnabled *bool, fallba
 		autoCompact = *autoCompactEnabled
 	}
 	return LocalSettings{
-		AutoCompact:       autoCompact,
-		CompactPercent:    cs.AutoCompactPercent,
-		CompactPercents:   slices.Clone(CompactPercents),
-		CompactWindows:    slices.Clone(CompactWindows),
-		AutoCompactLimits: slices.Clone(AutoCompactLimits),
-		IdleChoices:       slices.Clone(IdleChoices),
-		AutoTitle:         cs.AutoTitle,
-		Cwd:               cmp.Or(cs.DefaultCwd, fallbackCwd),
+		AutoCompact:     autoCompact,
+		CompactPercent:  cs.AutoCompactPercent,
+		CompactPercents: slices.Clone(CompactPercents),
+		CompactWindows:  slices.Clone(CompactWindows),
+		IdleChoices:     slices.Clone(IdleChoices),
+		AutoTitle:       cs.AutoTitle,
+		Cwd:             cmp.Or(cs.DefaultCwd, fallbackCwd),
 	}
 }
 

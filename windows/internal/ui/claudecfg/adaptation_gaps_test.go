@@ -284,24 +284,36 @@ func TestCodexAutoCompactLimit(t *testing.T) {
 	f := newFixture(t, Options{Harness: sessionproto.HarnessCodex})
 	f.see(locales.ClaudecfgAutoCompactLimit(), locales.ClaudecfgAutoCompactScope())
 
-	// 选择阈值 200K 与计数范围 body_after_prefix
-	f.pick(locales.ClaudecfgAutoCompactLimit(), "200K")
-	if raw := f.serve.Read(".codex/config.toml"); !strings.Contains(raw, "model_auto_compact_token_limit = 200000") {
+	f.see(locales.ClaudecfgAutoCompactNeedsWindow())
+	f.pick(locales.ClaudecfgContextWindow(), "800K")
+	f.pick(locales.ClaudecfgAutoCompactLimit(), locales.ClaudecfgAutoCompactChoice(80, "640K"))
+	if raw := f.serve.Read(".codex/config.toml"); !strings.Contains(raw, "model_auto_compact_token_limit = 640000") {
 		t.Fatalf("未写入自动压缩阈值：%s", raw)
 	}
 
 	f.pick(locales.ClaudecfgAutoCompactScope(), corelocales.HarnessCodexCompactScopeBodyAfterPrefix())
 	raw := f.serve.Read(".codex/config.toml")
-	if !strings.Contains(raw, "model_auto_compact_token_limit = 200000") ||
+	if !strings.Contains(raw, "model_auto_compact_token_limit = 640000") ||
 		!strings.Contains(raw, "model_auto_compact_token_limit_scope = ") ||
 		!strings.Contains(raw, "body_after_prefix") {
 		t.Fatalf("未写入自动压缩计数范围或丢失阈值：%s", raw)
+	}
+
+	// 修改计数范围后，阈值仍随窗口大小变化。
+	f.pick(locales.ClaudecfgContextWindow(), "400K")
+	f.see(locales.ClaudecfgAutoCompactChoice(80, "320K"))
+	if raw := f.serve.Read(".codex/config.toml"); !strings.Contains(raw, "model_auto_compact_token_limit = 320000") {
+		t.Fatalf("窗口变化后没有按比例更新阈值：%s", raw)
 	}
 
 	// 非预设阈值（如 275000）也应展示原值 275K
 	f.serve.Write(t, ".codex/config.toml", "model_auto_compact_token_limit = 275000\nmodel_auto_compact_token_limit_scope = \"total\"\n")
 	f.page.Load()
 	f.see("275K", corelocales.HarnessCodexCompactScopeTotal())
+	f.pick(locales.ClaudecfgAutoCompactScope(), corelocales.HarnessCodexCompactScopeBodyAfterPrefix())
+	if raw := f.serve.Read(".codex/config.toml"); !strings.Contains(raw, "model_auto_compact_token_limit = 275000") {
+		t.Fatalf("修改计数范围后丢失固定阈值：%s", raw)
+	}
 
 	f.press(locales.ClaudecfgAutoCompactLimit())
 	f.press(locales.ClaudecfgAutoCompactLimitDefault())

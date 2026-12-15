@@ -19301,6 +19301,40 @@ func (msgs Messages) ClaudecfgAutoCompactLimit() string {
 	return Catalog.Format(msgs.locale, "claudecfgAutoCompactLimit", nil)
 }
 
+// ClaudecfgAutoCompactChoice says "{percent}%（{tokens}）"
+// in the language the app shows.
+//
+// 按上下文窗口百分比设置的自动压缩阈值，括号中显示换算后的
+// token 数。
+func ClaudecfgAutoCompactChoice(percent int, tokens string) string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoCompactChoice(percent, tokens) })
+}
+
+// ClaudecfgAutoCompactChoice says "{percent}%（{tokens}）"
+// in the language of msgs.
+//
+// 按上下文窗口百分比设置的自动压缩阈值，括号中显示换算后的
+// token 数。
+func (msgs Messages) ClaudecfgAutoCompactChoice(percent int, tokens string) string {
+	return Catalog.Format(msgs.locale, "claudecfgAutoCompactChoice", map[string]any{"percent": percent, "tokens": tokens})
+}
+
+// ClaudecfgAutoCompactNeedsWindow says "请先设置上下文窗口，再选择自动压缩百分比。"
+// in the language the app shows.
+//
+// 没有可用的上下文窗口时显示在自动压缩阈值下方。
+func ClaudecfgAutoCompactNeedsWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoCompactNeedsWindow() })
+}
+
+// ClaudecfgAutoCompactNeedsWindow says "请先设置上下文窗口，再选择自动压缩百分比。"
+// in the language of msgs.
+//
+// 没有可用的上下文窗口时显示在自动压缩阈值下方。
+func (msgs Messages) ClaudecfgAutoCompactNeedsWindow() string {
+	return Catalog.Format(msgs.locale, "claudecfgAutoCompactNeedsWindow", nil)
+}
+
 // ClaudecfgAutoCompactLimitDefault says "默认"
 // in the language the app shows.
 //
