@@ -324,13 +324,14 @@ func (b *PriceBook) lookup(ev *Event) (base usage.ModelPrice, rule usage.Subscri
 	if tool == "" {
 		tool = b.src.Tool()
 	}
+	isCodexTarget := tool == "codex" && isTargetSource(ev.Source)
+	if isCodexTarget && (usage.CodexTargetBilling(ev.AccountID) != usage.CodexBillingAPI || usage.IsCodexRelayModel(*ev.Model)) {
+		return base, rule, nil, false
+	}
 	at := evTime(ev.Ts)
 	norm := b.normalizedModel(tool, *ev.Model)
 	normTier := usage.NormalizeTier(ev.Tier)
-	if tool == "codex" && isTargetSource(ev.Source) {
-		if !strings.HasPrefix(ev.AccountID, "apikey:") || strings.Contains(*ev.Model, "/") {
-			return base, rule, nil, false
-		}
+	if isCodexTarget {
 		rule = usage.CodexAPIRuleForNormalized(norm, normTier, at)
 		base, ok = usage.LookupBasePriceNormalized(norm, at)
 		return base, rule, nil, ok

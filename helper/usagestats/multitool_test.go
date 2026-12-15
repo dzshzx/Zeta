@@ -1140,4 +1140,42 @@ func TestCodexSyncSplitsSubscriptionAPIKeyAndUnprefixedRelay(t *testing.T) {
 	checkRow(rows[2], "@target:codex", "", nil)
 	checkRow(rows[3], "@target:codex", "", nil)
 	checkRow(rows[4], "codex:codex-a", subID, &c144)
+
+	// segmentReport 对 @target:codex 的 CostParts 拆分必须按官方 API 1.0x 计算，与总花费一致
+	book, err := ctx.Book(codexTargetSrc, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seg, err := segmentReport(ctx.DB, book, codexTargetSrc, 0, 2e9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(seg.Cost-0.80) > 1e-9 || math.Abs(seg.CostParts.FreshInput-0.80) > 1e-9 {
+		t.Fatalf("target segmentReport cost=%v parts=%+v, want 0.80", seg.Cost, seg.CostParts)
+	}
+
+	// 即使默认槽位 codex-a 是已归档 API Key 槽位，携带 creator_account_id 的其他订阅槽位会话也应正常反查回 codex-b
+	ctxSlot := newTestContext(t)
+	homeSlot := filepath.Dir(filepath.Clean(ctxSlot.Args.CodexHome))
+	writeFile(t, filepath.Join(homeSlot, ".local/state/zeta-codex-accounts/auths/codex-a.json"), `{"auth_mode":"apikey","OPENAI_API_KEY":"sk-slot-a"}`)
+	subBID := slotstore.AccountKey("acct-sub-b", "")
+	if err := acctlog.AppendSwitch(ctxSlot.Args.DataDir, acctlog.SwitchEntry{
+		TS: 1796500000, Tool: acctlog.ToolCodex, Account: "codex-b", AccountID: subBID, Action: "switch",
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	pSubB := filepath.Join(ctxSlot.Args.CodexHome, "sessions", "2026", "12", "01", "rollout-2026-12-01T10-00-00-88888888-8888-4888-8888-888888888806.jsonl")
+	writeFile(t, pSubB, strings.Join([]string{
+		`{"timestamp":"2026-12-01T10:00:00Z","type":"session_meta","payload":{"id":"88888888-8888-4888-8888-888888888806","session_id":"88888888-8888-4888-8888-888888888806","account_scoped":true,"creator_account_id":"acct-sub-b","model_provider":"openai"}}`,
+		`{"timestamp":"2026-12-01T10:00:01Z","type":"turn_context","payload":{"model":"gpt-6.2-astra"}}`,
+		`{"timestamp":"2026-12-01T10:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100000,"output_tokens":0,"total_tokens":100000}}}}`,
+	}, "\n")+"\n")
+	if _, err := codexPrimary.Sync(ctxSlot); err != nil {
+		t.Fatal(err)
+	}
+	slotRows := mustQuery(t, ctxSlot, "SELECT file, source, COALESCE(account_id, '') AS account_id, cost FROM events WHERE tool='codex'")
+	if len(slotRows) != 1 {
+		t.Fatalf("期望 1 条事件，实际 %v", slotRows)
+	}
+	checkRow(slotRows[0], "codex:codex-b", subBID, &c144)
 }

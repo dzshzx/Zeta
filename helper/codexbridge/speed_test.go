@@ -297,8 +297,8 @@ func TestTokenUsageCarriesBillingIdentity(t *testing.T) {
 	t.Run("chatgpt_oauth", func(t *testing.T) {
 		t.Setenv("OPENAI_BASE_URL", "")
 		t.Setenv("OPENAI_API_KEY", "")
-		if got := runCase(t, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-1","access_token":"tok"}}`, nil); got != nil {
-			t.Fatalf("ChatGPT OAuth billing = %v, want nil", got)
+		if got := runCase(t, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-1","access_token":"tok"}}`, nil); got != "subscription" {
+			t.Fatalf("ChatGPT OAuth billing = %v, want subscription", got)
 		}
 	})
 	t.Run("api_key_auth", func(t *testing.T) {

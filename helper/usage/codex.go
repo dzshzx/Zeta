@@ -21,6 +21,22 @@ type CodexUsage struct {
 	Timing       *StepTiming `json:"timing,omitempty"`
 }
 
+// IsCodexRelayModel 判断 Codex 模型名是否带第三方 provider 前缀（含 "/"）。
+func IsCodexRelayModel(model string) bool {
+	return strings.Contains(model, "/")
+}
+
+// IsOfficialOpenAIProvider 判断 Codex model_provider 是否为官方默认（空串或 openai）。
+func IsOfficialOpenAIProvider(provider string) bool {
+	p := strings.TrimSpace(provider)
+	return p == "" || strings.EqualFold(p, "openai")
+}
+
+// IsCodexRelay 判断 Codex 请求是否根据模型名或 model_provider 明确走第三方中转。
+func IsCodexRelay(model, provider string) bool {
+	return IsCodexRelayModel(model) || !IsOfficialOpenAIProvider(provider)
+}
+
 // AwaitHistory 在异步加载历史前调用。读盘期间收到的会话累计要等历史基线到齐才能相减。
 func (t *Tracker) AwaitHistory() {
 	t.pendingCodex = []event{}

@@ -85,14 +85,34 @@ func (ts ServiceTiers) Speeds() []string {
 	return SpeedTiersOf(ids)
 }
 
-// IsOfficialOpenAIBaseURL 判断上游地址是否指向 OpenAI 官方接口（空串表示沿用官方默认地址）。
+// APIKeyAccountPrefix 标识官方 API Key（及指向官方地址的中转）的匿名归属键前缀，用于与未知费率的第三方中转区分。
+const APIKeyAccountPrefix = "apikey:"
+
+// APIKeyAccountID 为非空身份键幂等补齐 APIKeyAccountPrefix 前缀。
+func APIKeyAccountID(id string) string {
+	id = strings.TrimSpace(id)
+	if id == "" || strings.HasPrefix(id, APIKeyAccountPrefix) {
+		return id
+	}
+	return APIKeyAccountPrefix + id
+}
+
+// IsAPIKeyAccountID 判断身份键是否携带官方 API Key 前缀。
+func IsAPIKeyAccountID(id string) bool {
+	return strings.HasPrefix(strings.TrimSpace(id), APIKeyAccountPrefix)
+}
+
+// IsOfficialOpenAIBaseURL 判断上游地址是否指向 OpenAI 官方 HTTPS 默认端口接口（空串表示沿用官方默认地址）。
 func IsOfficialOpenAIBaseURL(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return true
 	}
 	u, err := url.Parse(trimmed)
-	if err != nil || u.Host == "" {
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.User != nil || u.Host == "" {
+		return false
+	}
+	if port := u.Port(); port != "" && port != "443" {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())

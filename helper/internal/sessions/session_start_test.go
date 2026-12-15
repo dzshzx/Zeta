@@ -18,6 +18,8 @@ func TestCmdSessionStartRegistersThreeToolsAndErrorsSilently(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("AGENT_USAGE_DATA_DIR", dataDir)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	t.Setenv("OPENAI_API_KEY", "")
 
 	write := func(rel, body string) {
 		t.Helper()

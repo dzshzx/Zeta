@@ -24,7 +24,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/locales"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 var accountNamePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
@@ -84,6 +83,8 @@ type Spec struct {
 	DefaultRelayBaseURL string
 	RelayKeyEnv         string
 	RelayBaseURLEnv     string
+	RelayAccountID      func(name, baseURL, keyFP string) string
+	NonQuotaAccountID   func(accountKey string) string
 	FetchModels         func(ctx context.Context, baseURL, key string) ([]accounts.RelayModel, error)
 
 	ActiveCredPath func(home string) string
@@ -242,18 +243,17 @@ func (s *Store) CurrentAccount(home string) (name, accountID string, isRelay boo
 	return s.resolveAccountName(home, ds, ref), ref.key, false
 }
 
-// CurrentAttribution 返回写入会话与切换归属日志的当前名称、匿名账号键与是否为非订阅目标（中转或 API Key）。
-// 官方 API Key（及指向官方地址的 Codex Relay）标记 isTarget=true 并带 "apikey:" 前缀，以便与未知费率的第三方中转区分。
+// CurrentAttribution 返回写入会话与切换归属日志的当前名称、匿名账号键与是否为非订阅目标（中转或非额度凭据）。
 func (s *Store) CurrentAttribution(home string) (name, accountID string, isTarget bool) {
 	ds := s.LoadDiskState(home)
-	if relay := s.activeRelayFromState(home, ds); relay != "" {
-		if s.spec.RelayBaseURLEnv == "OPENAI_BASE_URL" {
-			if rec, ok := s.readRelayRecord(home, relay); ok && sessionproto.IsOfficialOpenAIBaseURL(rec.BaseURL) {
-				keyFP, _ := s.FileFingerprint(s.RelayKeyPath(home, relay))
-				return relay, "apikey:" + AccountKey("relay:"+relay, keyFP), true
+	if ds.CurrentRelay != "" {
+		if rec, ok := s.readRelayRecord(home, ds.CurrentRelay); ok {
+			if s.spec.RelayAccountID != nil {
+				keyFP, _ := s.FileFingerprint(s.RelayKeyPath(home, ds.CurrentRelay))
+				accountID = s.spec.RelayAccountID(ds.CurrentRelay, rec.BaseURL, keyFP)
 			}
+			return ds.CurrentRelay, accountID, true
 		}
-		return relay, "", true
 	}
 	ref, info := s.inspectActiveCred(home)
 	if !info.Valid {
@@ -261,17 +261,30 @@ func (s *Store) CurrentAttribution(home string) (name, accountID string, isTarge
 	}
 	slot := s.resolveAccountName(home, ds, ref)
 	if !info.QuotaEligible {
-		return cmp.Or(slot, "apikey"), "apikey:" + ref.key, true
+		id := ref.key
+		if s.spec.NonQuotaAccountID != nil {
+			id = s.spec.NonQuotaAccountID(ref.key)
+		}
+		return cmp.Or(slot, "apikey"), id, true
 	}
 	return slot, ref.key, false
 }
 
-// IsNonQuotaSlot 判断已归档槽位 name 是否为不含订阅额度的 API Key 凭据槽位。
+// IsNonQuotaSlot 判断已归档槽位 name 是否为不含订阅额度的凭据槽位。
 func (s *Store) IsNonQuotaSlot(home, name string) bool {
-	if !ValidAccountName(name) {
+	if s.spec.ParseCred == nil || !ValidAccountName(name) {
 		return false
 	}
-	_, info := s.inspectCredFile(s.SlotPath(home, name))
+	path := s.SlotPath(home, name)
+	fi, err := os.Stat(path)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	info := s.spec.ParseCred(data)
 	return info.Valid && !info.QuotaEligible
 }
 

@@ -160,7 +160,7 @@ func TestSummarizeTimelineSearchRenameDelete(t *testing.T) {
 		if len(tl.Events) != 6 || len(tl.Owners) != 6 {
 			t.Fatalf("got %d events (owners %d), want 6: %+v", len(tl.Events), len(tl.Owners), tl.Events)
 		}
-		u := tl.fullUsage(nil).Snapshot(nil)
+		u := tl.fullUsage("", nil, nil).Snapshot(nil)
 		if u.Total != (usage.Tokens{Input: 900, CacheRead: 300, Output: 150}) || u.Compactions != 1 {
 			t.Fatalf("unexpected usage: %+v", u)
 		}
@@ -259,6 +259,7 @@ func TestReadTimelineSpecialItemsAndRawTools(t *testing.T) {
 }
 
 func TestSubagentIncrementalSeedZstAndUsage(t *testing.T) {
+	t.Setenv("AGENT_USAGE_DATA_DIR", "")
 	home := t.TempDir()
 	codexDir := Dir(home)
 	parentID := testSID1
@@ -549,6 +550,7 @@ func TestConversationUsagePricesEachRecordedSpeed(t *testing.T) {
 }
 
 func TestConversationUsageSubagentInheritedSpeedAndForkSpeedReset(t *testing.T) {
+	t.Setenv("AGENT_USAGE_DATA_DIR", "")
 	codexDir := Dir(t.TempDir())
 	const guardID = "019b1234-5678-7abc-def0-555555555555"
 	const forkID = "019b1234-5678-7abc-def0-666666666666"
@@ -820,5 +822,30 @@ func TestConversationUsageSplitsSubscriptionAPIAndRelay(t *testing.T) {
 	snapRelayLog := trRelayLog.Snapshot(nil)
 	if snapRelayLog.Total.Input != 100000 || snapRelayLog.TotalCost != nil {
 		t.Fatalf("acctlog relay session should keep tokens without cost, got %+v", snapRelayLog)
+	}
+
+	// 订阅会话中途某一轮使用带 "/" 前缀的中转模型后切回官方模型，下一轮不应粘滞在 relay 而漏算费用
+	const sidMixed = "33333333-3333-4333-8333-333333333305"
+	mixedPath := filepath.Join(codexDir, "sessions", "2026", "12", "15", "rollout-2026-12-15T11-00-00-"+sidMixed+".jsonl")
+	mixedLines := []string{
+		`{"timestamp":"2026-12-15T11:00:00Z","type":"session_meta","payload":{"id":"` + sidMixed + `","session_id":"` + sidMixed + `","account_scoped":true,"creator_account_id":"acct-sub","model_provider":"openai"}}`,
+		`{"timestamp":"2026-12-15T11:00:01Z","type":"turn_context","payload":{"turn_id":"t1","model":"cpa/gpt-6.2-astra"}}`,
+		`{"timestamp":"2026-12-15T11:00:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"turn1"}]}}`,
+		`{"timestamp":"2026-12-15T11:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":50000,"output_tokens":0,"total_tokens":50000}}}}`,
+		`{"timestamp":"2026-12-15T11:01:01Z","type":"turn_context","payload":{"turn_id":"t2","model":"gpt-6.2-astra"}}`,
+		`{"timestamp":"2026-12-15T11:01:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"turn2"}]}}`,
+		`{"timestamp":"2026-12-15T11:01:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":150000,"output_tokens":0,"total_tokens":150000}}}}`,
+	}
+	if err := os.WriteFile(mixedPath, []byte(strings.Join(mixedLines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tlMixed, err := ReadTimeline(mixedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trMixed, _ := tlMixed.ConversationUsage(codexDir)
+	snapMixed := trMixed.Snapshot(nil)
+	if len(snapMixed.Turns) != 2 || snapMixed.Turns[0].CostUSD != nil || snapMixed.Turns[1].CostUSD == nil || math.Abs(*snapMixed.Turns[1].CostUSD-1.44) > 1e-12 {
+		t.Fatalf("mixed prefixed->official turns = %+v, want turn0=nil and turn1=1.44", snapMixed.Turns)
 	}
 }

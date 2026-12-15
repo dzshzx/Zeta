@@ -192,7 +192,7 @@ func TestForkShowsHistoryBeforeIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantOutline(t, tl.Events, "user 原来的问题", "图 "+testSID1+":1.0", "assistant 原来的回答", "user 新的问题")
-	if u := tl.fullUsage(nil).Snapshot(nil); u.Total != (usage.Tokens{Input: 130, Output: 15}) || len(u.Turns) != 2 {
+	if u := tl.fullUsage("", nil, nil).Snapshot(nil); u.Total != (usage.Tokens{Input: 130, Output: 15}) || len(u.Turns) != 2 {
 		t.Errorf("用量 = %+v", u)
 	}
 	if _, data, err := ReadSessionImage(fork, testSID1+":1.0"); err != nil || data != png1 {
@@ -312,7 +312,7 @@ func TestSubagentUsageExcludesInherited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u := tl.fullUsage(nil).Snapshot(nil); u.Total != (usage.Tokens{Input: 30, Output: 5}) {
+	if u := tl.fullUsage("", nil, nil).Snapshot(nil); u.Total != (usage.Tokens{Input: 30, Output: 5}) {
 		t.Errorf("用量 = %+v", u)
 	}
 }
