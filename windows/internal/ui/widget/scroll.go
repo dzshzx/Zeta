@@ -31,3 +31,26 @@ func ScrollPage() ui.Element {
 func ScrollRow() ui.Element {
 	return ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX))
 }
+
+// ScrollHeightLimit 随窗口高度限制滚动区，窗口尚未测量时只用绝对上限。
+func ScrollHeightLimit(maximum, fraction float32) s.Attr {
+	c := ui.Current()
+	return s.MaxHeight(func() s.Length {
+		if h := c.Size().Get().Height; h > 0 {
+			return s.Px(min(maximum, h*fraction))
+		}
+		return s.Px(maximum)
+	})
+}
+
+// ScrollOutput 让输出的折行、滚动方向和视口键一起切换，避免沿用另一种排版的滚动位置。
+func ScrollOutput(box ui.Element, text string, wrap bool, wrapKey, noWrapKey string, attrs ...s.Attr) {
+	if wrap {
+		box.Key(wrapKey)
+	} else {
+		box.Key(noWrapKey).Style(s.Overflow(s.ScrollBoth))
+	}
+	box.Selectable().Children(func() {
+		OutputText(text).Style(s.NoWrap(!wrap)).Style(attrs...)
+	})
+}

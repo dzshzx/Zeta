@@ -593,8 +593,9 @@ func TestUsagePanelStaysShort(t *testing.T) {
 	f.click(t, "上下文用量：40%")
 	const winH = 860 // fixture 的窗口高
 	body, button := f.checkUsagePanel(t, winH)
-	if body.H > usagePanelHeight(winH)+0.5 {
-		t.Fatalf("滚动区 %v 高过 %v", body.H, usagePanelHeight(winH))
+	const limit = winH * 0.6
+	if body.H > limit+0.5 {
+		t.Fatalf("滚动区 %v 高过 %v", body.H, limit)
 	}
 	if latest, ok := f.tt.Find("第 30 轮 · 44 秒"); !ok || !body.Contains(latest.Center()) {
 		t.Fatalf("最新一轮 %v 不在滚动区 %v 内", latest, body)

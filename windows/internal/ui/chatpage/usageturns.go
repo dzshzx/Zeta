@@ -56,7 +56,7 @@ func (a *Page) usageButton(p *chatPane, spec func() chat.ModelMenuSpec) {
 		const inset = 15
 		panel.Key("usage-panel").Style(s.Width(330), s.Padding(8, 0, 12, 0), s.Gap(10))
 		widget.ScrollBody().Key("usage-body").
-			Style(s.MaxHeight(func() s.Length { return s.Px(usagePanelHeight(c.Size().Get().Height)) })).
+			Style(widget.ScrollHeightLimit(520, 0.6)).
 			Label(locales.ComposerUsage()).Children(func() {
 			// 上下留 3 DIP 保护刷新按钮的焦点环。
 			ui.Column().Style(s.Width(s.Fill), s.Padding(3, inset), s.Gap(10)).Children(func() {
@@ -76,13 +76,6 @@ func (a *Page) usageButton(p *chatPane, spec func() chat.ModelMenuSpec) {
 		// 系统按钮覆盖在应用之上，除去它们占用的高度后再留出浮层的边距。
 		ui.Popover(button, open, draw, ui.Placement{EdgeMargin: bar.Bottom + 4})
 	})
-}
-
-func usagePanelHeight(winH float32) float32 {
-	if winH <= 0 {
-		return 520
-	}
-	return min(520, winH*0.6)
 }
 
 func contextColor(k *widget.Colors, l usage.Level) s.Color {
@@ -209,7 +202,7 @@ func totalsNote(u usage.Usage, earlier int) string {
 const usageTurnsShown = 50
 
 // usageTurns 是用量弹出框里的各轮明细（同手机版用量弹框的「各轮」）：新的在上，每轮一行「第 N 轮 · 用时」和费用，
-// 下面一行按本对话是否产生缓存动态展示的 token 明细（全 0 轮次省略明细行）。不单独滚动：整个弹出框的内容一起滚（usagePanelHeight）。
+// 下面一行按本对话是否产生缓存动态展示的 token 明细（全 0 轮次省略明细行）。不单独滚动：整个弹出框的内容一起滚。
 func usageTurns(turns []usage.Turn, showCacheRead, showCacheWrite bool) {
 	k := widget.Of()
 	ui.Text(locales.UsageTurns()).Style(s.FontSize(widget.SizeBodyS), s.FontWeight(s.Weight(widget.WeightSectionTitle)))

@@ -104,9 +104,7 @@ func DialogTitleWith[V ui.StringValue](title string, message V, right func()) {
 		// 说明直接和输入框、按钮分配高度。留白放在文字上，滑轨贴着弹窗内沿。
 		messageStyle := s.Of(s.FontSize(SizeBodyS), s.LineHeight(1.45), s.TextColor(k.Secondary))
 		line := c.ShapeText("M", messageStyle, 0).Height
-		ScrollBody().Key("dialog-message").Style(s.MinHeight(line), s.MarginBottom(12), s.MaxHeight(func() s.Length {
-			return heightLimit(c, 360, 0.55)
-		})).Selectable().Children(func() {
+		ScrollBody().Key("dialog-message").Style(s.MinHeight(line), s.MarginBottom(12), ScrollHeightLimit(360, 0.55)).Selectable().Children(func() {
 			ui.Text(message).Style(messageStyle, s.Width(s.Fill), s.Padding(0, DialogPadding))
 		})
 	}
@@ -157,13 +155,6 @@ func dialog(open *bool, width float32, fn func(close func()), dismissed func()) 
 			show.Set(false)
 		})
 	})
-}
-
-func heightLimit(c *ui.Context, maximum, fraction float32) s.Length {
-	if h := c.Size().Get().Height; h > 0 {
-		return s.Px(min(maximum, h*fraction))
-	}
-	return s.Px(maximum)
 }
 
 // DialogList 是居中对话框内嵌的列表卡片容器：左右对齐 DialogPadding，避免在弹窗内嵌套整页级 Group。
@@ -228,11 +219,10 @@ func Panel(title, summary string, maxBody float32, body, buttons func()) {
 
 // PanelWithAction 在卡片标题右侧放一个操作按钮。
 func PanelWithAction(title, summary string, maxBody float32, right, body, buttons func()) {
-	c := ui.Current()
 	k := Of()
 	DockShadow(DockSurface(k).Paint(ui.Column()).Style(s.Width(s.Fill), s.Overflow(s.Clip)), k).Children(func() {
 		DialogTitleWith(title, summary, right)
-		ScrollBody().Key("body").Style(s.MaxHeight(func() s.Length { return heightLimit(c, maxBody, 0.45) })).Children(func() {
+		ScrollBody().Key("body").Style(ScrollHeightLimit(maxBody, 0.45)).Children(func() {
 			// 上下留 3 DIP 安全区，避免首/末行控件默认外扩 3 DIP 的焦点环被滚动视口裁平。
 			ui.Column().Style(s.Width(s.Fill), s.Padding(3, 0), s.Gap(4)).Children(body)
 		})
