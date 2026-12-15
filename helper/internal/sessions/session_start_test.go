@@ -145,3 +145,52 @@ func TestCmdSessionStartUsesConfigDirAccountID(t *testing.T) {
 		t.Fatalf("未登录独立目录不得串用主号 accountUuid：%+v", entries[1])
 	}
 }
+
+func TestCmdSessionStartCodexHonorsRelayEnvAndAPIKey(t *testing.T) {
+	home := t.TempDir()
+	dataDir := filepath.Join(home, "usage-data")
+	t.Setenv("HOME", home)
+	t.Setenv("AGENT_USAGE_DATA_DIR", dataDir)
+	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".codex", "auth.json"), []byte(`{"auth_mode":"chatgpt","tokens":{"account_id":"acct-sub","access_token":"tok"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := harness.NewEnvAt(home, "zeta-test")
+
+	const (
+		sEnvRelay = "44444444-4444-4444-8444-444444444441"
+		sEnvAPI   = "44444444-4444-4444-8444-444444444442"
+	)
+
+	// 即使磁盘上仍有 ChatGPT auth.json，进程带第三方 OPENAI_BASE_URL 时也应登记为非订阅中转目标
+	t.Setenv("OPENAI_BASE_URL", "https://cpa.example.com/v1")
+	t.Setenv("OPENAI_API_KEY", "sk-cpa")
+	var out, errBuf bytes.Buffer
+	o := fsutil.NewEmitter(&out)
+	if err := CmdSessionStartWithStderr(e, o, strings.NewReader(`{"thread_id":"`+sEnvRelay+`","source":"startup"}`), &errBuf); err != nil {
+		t.Fatal(err)
+	}
+
+	// 无 auth.json 且仅通过环境变量设置官方 OPENAI_API_KEY 时登记为 apikey:* 目标
+	if err := os.Remove(filepath.Join(home, ".codex", "auth.json")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OPENAI_BASE_URL", "")
+	t.Setenv("OPENAI_API_KEY", "sk-official-env")
+	if err := CmdSessionStartWithStderr(e, o, strings.NewReader(`{"thread_id":"`+sEnvAPI+`","source":"startup"}`), &errBuf); err != nil {
+		t.Fatal(err)
+	}
+
+	entries, bad, err := acctlog.ReadSessions(dataDir, acctlog.ToolCodex)
+	if err != nil || bad != 0 || len(entries) != 2 {
+		t.Fatalf("ReadSessions = %d (bad=%d err=%v): %+v", len(entries), bad, err, entries)
+	}
+	if !entries[0].Target || entries[0].AccountID != "" {
+		t.Fatalf("env relay session should be target with empty AccountID: %+v", entries[0])
+	}
+	if !entries[1].Target || !strings.HasPrefix(entries[1].AccountID, "apikey:") || strings.Contains(entries[1].AccountID, "sk-official-env") {
+		t.Fatalf("env official API key session should be target with hashed apikey: ID: %+v", entries[1])
+	}
+}

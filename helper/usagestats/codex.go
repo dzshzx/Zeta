@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/codexstore"
@@ -190,9 +192,35 @@ type pendingCodexReading struct {
 
 func ingestCodexEvent(ctx *Context, attrib *toolAttribution, known *codexAccountIndex, re codexstore.RolloutUsageEvent, addedBySource map[string]int, pending *[]pendingCodexReading) error {
 	acct, acctID, isTarget, exactSession := attrib.resolveWithSource(re.ThreadID, re.RootSessionID, re.Ts)
-	if strings.Contains(re.Model, "/") {
-		// 带 provider 前缀的模型（如 anthropic/*、cpa/*、deepseek/*）来自第三方中转，不计入 Codex 订阅账号。
+	isRelay := strings.Contains(re.Model, "/") || (re.ModelProvider != "" && !strings.EqualFold(re.ModelProvider, "openai"))
+	if isRelay {
+		// 带 provider 前缀的模型或非 openai 的自定义 model_provider 来自第三方中转，不计入 Codex 订阅账号且不套用订阅或 API 估价。
 		isTarget = true
+		acctID = ""
+	} else if !exactSession && isTarget && re.CreatorAccountID != "" {
+		// 仅命中过往切换日志但 rollout 自带 ChatGPT OAuth 的 creator_account_id（外部重新 codex login），回退按订阅槽位反查。
+		isTarget = false
+		acct = ctx.defaultAccountFor(acctlog.ToolCodex, re.Ts)
+		acctID = ""
+	} else if !isTarget {
+		home := ""
+		if ctx.Args.CodexHome != "" {
+			home = filepath.Dir(filepath.Clean(ctx.Args.CodexHome))
+		}
+		if re.AccountScoped && re.CreatorAccountID == "" {
+			isTarget = true
+			if !strings.HasPrefix(acctID, "apikey:") {
+				acctID = "apikey:rollout"
+			}
+		} else if home != "" && codex.IsNonQuotaSlot(home, acct) {
+			isTarget = true
+			if !strings.HasPrefix(acctID, "apikey:") {
+				acctID = "apikey:" + cmp.Or(acctID, acct)
+			}
+		}
+	} else if !strings.HasPrefix(acctID, "apikey:") {
+		// 经归属日志登记的第三方中转目标（非官方 API Key）清空 AccountID，确保计价层不误按官方 API 估价。
+		acctID = ""
 	}
 	if !isTarget && re.CreatorAccountID != "" && (!exactSession || acctID == "") {
 		var err error

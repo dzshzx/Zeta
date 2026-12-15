@@ -811,3 +811,26 @@ func TestCodexAutoReviewFreeInTracker(t *testing.T) {
 	snap := meter.Snapshot(nil)
 	near(t, "auto review cost", snap.TotalCost, 0, 1e-12)
 }
+
+func TestCodexTrackerBillingModesAndHistoryPrepend(t *testing.T) {
+	// API Key 会话：增量通知不重复传 Billing 时沿用已记身份，PrependHistory 后继续按官方 API 计费（无 1.8x 倍率）
+	history := New()
+	history.ObserveCodex(CodexUsage{TurnID: "a", Model: "gpt-6.2-astra", Tier: "priority", Billing: CodexBillingAPI, Total: &Tokens{Input: 100_000}})
+	live := New()
+	live.PrependHistory(history)
+	live.ObserveCodex(CodexUsage{TurnID: "b", Tier: "priority", Total: &Tokens{Input: 150_000}})
+	snapAPI := live.Snapshot(nil)
+	// 150K input * $8/1M * API fast 2.0x = $2.40（若误套订阅 1.8x 则为 $4.32）
+	near(t, "api total cost", snapAPI.TotalCost, 2.4, 1e-12)
+
+	// 无前缀第三方中转：保留 token 统计，不生成虚假订阅美元
+	relay := New()
+	relay.ObserveCodex(CodexUsage{TurnID: "r1", Model: "gpt-6.2-astra", Tier: "priority", Billing: CodexBillingRelay, Total: &Tokens{Input: 100_000, Output: 20_000}})
+	snapRelay := relay.Snapshot(nil)
+	if snapRelay.Total != (Tokens{Input: 100_000, Output: 20_000}) {
+		t.Fatalf("relay tokens = %+v", snapRelay.Total)
+	}
+	if snapRelay.TotalCost != nil || len(snapRelay.Turns) != 1 || snapRelay.Turns[0].CostUSD != nil {
+		t.Fatalf("relay session should have nil CostUSD, got %+v", snapRelay)
+	}
+}

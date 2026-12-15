@@ -36,6 +36,7 @@ type Tracker struct {
 	turns             []Turn
 	codexTotal        Tokens
 	codexTurn         string
+	codexBilling      string
 	legacyResumeTurn  string
 	pendingCodex      []event
 	compactions       int
@@ -843,6 +844,9 @@ func (t *Tracker) PrependHistory(history *Tracker) {
 	}
 	if t.model == "" {
 		t.model = history.model
+	}
+	if t.codexBilling == "" {
+		t.codexBilling = history.codexBilling
 	}
 	t.compactions += history.compactions
 	for _, e := range t.pendingCodex {

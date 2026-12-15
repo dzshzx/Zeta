@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1063,4 +1064,80 @@ func TestOpenDBRebuildsCorruptAndKeepsLocked(t *testing.T) {
 	if !isCorruptSQLiteErr(errors.New("file is not a database")) {
 		t.Errorf("file is not a database 应被判为损坏")
 	}
+}
+
+func TestCodexSyncSplitsSubscriptionAPIKeyAndUnprefixedRelay(t *testing.T) {
+	ctx := newTestContext(t)
+	writeRollout := func(day, sid, metaExtra string) {
+		p := filepath.Join(ctx.Args.CodexHome, "sessions", "2026", "12", day, "rollout-2026-12-"+day+"T10-00-00-"+sid+".jsonl")
+		writeFile(t, p, strings.Join([]string{
+			`{"timestamp":"2026-12-` + day + `T10:00:00Z","type":"session_meta","payload":{"id":"` + sid + `","session_id":"` + sid + `"` + metaExtra + `}}`,
+			`{"timestamp":"2026-12-` + day + `T10:00:01Z","type":"turn_context","payload":{"model":"gpt-6.2-astra"}}`,
+			`{"timestamp":"2026-12-` + day + `T10:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100000,"cached_input_tokens":0,"output_tokens":0,"total_tokens":100000}}}}`,
+		}, "\n")+"\n")
+	}
+
+	const (
+		sidSub      = "88888888-8888-4888-8888-888888888801"
+		sidAPI      = "88888888-8888-4888-8888-888888888802"
+		sidProvider = "88888888-8888-4888-8888-888888888803"
+		sidRelay    = "88888888-8888-4888-8888-888888888804"
+		sidReLogin  = "88888888-8888-4888-8888-888888888805"
+	)
+
+	// 1. 正常 ChatGPT 订阅（creator_account_id 非空）-> codex:codex-a，按 1.8x 计 $1.44
+	writeRollout("01", sidSub, `,"account_scoped":true,"creator_account_id":"acct-sub-1","model_provider":"openai"`)
+	// 2. 终端 API Key 会话（account_scoped=true 且无 creator_account_id）-> @target:codex，按官方 API 1.0x 计 $0.80
+	writeRollout("02", sidAPI, `,"account_scoped":true,"model_provider":"openai"`)
+	// 3. 自定义 model_provider 无前缀模型 -> @target:codex，不估价（cost IS NULL）
+	writeRollout("03", sidProvider, `,"account_scoped":true,"creator_account_id":"acct-sub-1","model_provider":"cpa"`)
+	// 4. 经会话归属日志登记的第三方无前缀中转 -> @target:codex，不估价（cost IS NULL）
+	if err := acctlog.AppendSession(ctx.Args.DataDir, acctlog.SessionEntry{
+		TS: 1796000000, Tool: acctlog.ToolCodex, SessionID: sidRelay, Account: "cpa-relay", Target: true,
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	writeRollout("04", sidRelay, `,"account_scoped":true,"model_provider":"openai"`)
+	// 5. 曾切过中转但后续外部重新 codex login（带 creator_account_id）-> 按 creator_account_id 回到 codex:codex-a，计 $1.44
+	if err := acctlog.AppendSwitch(ctx.Args.DataDir, acctlog.SwitchEntry{
+		TS: 1796300000, Tool: acctlog.ToolCodex, Account: "cpa-relay", Action: "switch", Target: true,
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	writeRollout("10", sidReLogin, `,"account_scoped":true,"creator_account_id":"acct-sub-1","model_provider":"openai"`)
+
+	if _, err := codexPrimary.Sync(ctx); err != nil {
+		t.Fatalf("codex sync: %v", err)
+	}
+
+	rows := mustQuery(t, ctx, "SELECT file, source, COALESCE(account_id, '') AS account_id, cost FROM events WHERE tool='codex' ORDER BY file")
+	if len(rows) != 5 {
+		t.Fatalf("期望 5 条事件，实际 %v", rows)
+	}
+	checkRow := func(r Row, wantSource, wantPrefix string, wantCost *float64) {
+		t.Helper()
+		if r.Str("source") != wantSource {
+			t.Fatalf("%s source = %q, want %q (%v)", r.Str("file"), r.Str("source"), wantSource, r)
+		}
+		if wantPrefix == "" && r.Str("account_id") != "" {
+			t.Fatalf("%s account_id = %q, want empty", r.Str("file"), r.Str("account_id"))
+		}
+		if wantPrefix != "" && !strings.HasPrefix(r.Str("account_id"), wantPrefix) {
+			t.Fatalf("%s account_id = %q, want prefix %q", r.Str("file"), r.Str("account_id"), wantPrefix)
+		}
+		if wantCost == nil {
+			if !r.IsNull("cost") {
+				t.Fatalf("%s cost = %v, want NULL", r.Str("file"), r["cost"])
+			}
+		} else if r.IsNull("cost") || math.Abs(r.Float("cost")-*wantCost) > 1e-9 {
+			t.Fatalf("%s cost = %v, want %v", r.Str("file"), r["cost"], *wantCost)
+		}
+	}
+	subID := slotstore.AccountKey("acct-sub-1", "")
+	c144, c080 := 1.44, 0.80
+	checkRow(rows[0], "codex:codex-a", subID, &c144)
+	checkRow(rows[1], "@target:codex", "apikey:", &c080)
+	checkRow(rows[2], "@target:codex", "", nil)
+	checkRow(rows[3], "@target:codex", "", nil)
+	checkRow(rows[4], "codex:codex-a", subID, &c144)
 }

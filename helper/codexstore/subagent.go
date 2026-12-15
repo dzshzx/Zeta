@@ -6,11 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -419,14 +422,18 @@ func HistoryUsage(codexDir, parentPath string) conv.SessionHistoryUsage {
 
 // ConversationUsage 汇总会话的各轮费用，并提供按模型归集的子代理 token 统计。
 func (tl *Timeline) ConversationUsage(codexDir string) (*usage.Tracker, conv.SessionHistoryUsage) {
-	stats, children := tl.historyUsage(codexDir)
-	return tl.fullUsage(children), stats
+	if codexDir == "" {
+		codexDir = tl.codexDir
+	}
+	resolver := &rolloutBillingResolver{}
+	stats, children := tl.historyUsageWithResolver(codexDir, resolver)
+	return tl.fullUsageWithDir(codexDir, children, resolver), stats
 }
 
 type childUsageKey struct {
-	model, tier string
-	dayMs       int64
-	autoReview  bool
+	model, tier, billing string
+	dayMs                int64
+	autoReview           bool
 }
 
 func boolCmp(a, b bool) int {
@@ -442,6 +449,10 @@ func boolCmp(a, b bool) int {
 type childUsage map[childUsageKey][3]int64
 
 func (tl *Timeline) historyUsage(codexDir string) (conv.SessionHistoryUsage, map[string]childUsage) {
+	return tl.historyUsageWithResolver(codexDir, &rolloutBillingResolver{})
+}
+
+func (tl *Timeline) historyUsageWithResolver(codexDir string, resolver *rolloutBillingResolver) (conv.SessionHistoryUsage, map[string]childUsage) {
 	if codexDir == "" {
 		codexDir = tl.codexDir
 	}
@@ -465,7 +476,7 @@ func (tl *Timeline) historyUsage(codexDir string) (conv.SessionHistoryUsage, map
 		if claimed[call.childID] {
 			continue
 		}
-		totals := sumSubagentTreeUsage(codexDir, call.childID, claimed, files)
+		totals := sumSubagentTreeUsage(codexDir, call.childID, tl.sessionID, claimed, files, resolver)
 		if len(totals) > 0 {
 			children[call.callID] = totals
 			byModel := make(map[string][3]int64)
@@ -487,7 +498,7 @@ func emptyHistoryUsage() conv.SessionHistoryUsage {
 	}
 }
 
-func sumSubagentTreeUsage(codexDir, rootID string, seen map[string]bool, files map[string][]string) childUsage {
+func sumSubagentTreeUsage(codexDir, rootID, mainSessionID string, seen map[string]bool, files map[string][]string, resolver *rolloutBillingResolver) childUsage {
 	totals := childUsage{}
 	queue := []string{rootID}
 	seen[rootID] = true
@@ -513,7 +524,7 @@ func sumSubagentTreeUsage(codexDir, rootID string, seen map[string]bool, files m
 		if len(paths) == 0 {
 			continue
 		}
-		samples, children := summarizeRolloutUsage(codexDir, paths[0])
+		samples, children := summarizeRolloutUsageWithResolver(codexDir, paths[0], mainSessionID, resolver)
 		for k, tokens := range samples {
 			totals[k] = addTriplet(totals[k], tokens)
 		}
@@ -530,6 +541,8 @@ func sumSubagentTreeUsage(codexDir, rootID string, seen map[string]bool, files m
 type rolloutUsageAcc struct {
 	own        ownLines
 	codexDir   string
+	resolver   *rolloutBillingResolver
+	auth       rolloutAuthMeta
 	samples    childUsage
 	pending    map[string]bool
 	children   []string
@@ -550,6 +563,7 @@ func (a *rolloutUsageAcc) consume(rl rolloutLine) {
 		var m sessionMetaPayload
 		if json.Unmarshal(rl.Payload, &m) == nil {
 			a.autoReview = a.autoReview || m.isAutoReview()
+			a.auth.applySessionMeta(m, a.auth.sessionID)
 		}
 	case "turn_context":
 		var tc turnContextPayload
@@ -562,6 +576,9 @@ func (a *rolloutUsageAcc) consume(rl rolloutLine) {
 			a.consumeTokenCount(rl)
 		} else if settings := readThreadUsageSettings(rl.Payload); settings != nil {
 			a.model, a.tier = cmp.Or(settings.Model, a.model), settings.ServiceTier
+			if settings.ModelProviderID != "" && a.auth.modelProvider == "" {
+				a.auth.modelProvider = settings.ModelProviderID
+			}
 		}
 	case "response_item":
 		a.consumeResponseItem(rl.Payload)
@@ -583,11 +600,16 @@ func (a *rolloutUsageAcc) consumeTokenCount(rl rolloutLine) {
 	}
 	if delta != [3]int64{} && a.model != "" {
 		const dayMs = int64(24 * time.Hour / time.Millisecond)
+		ts := parseTimestampMillis(rl.Timestamp)
 		var day int64
-		if ts := parseTimestampMillis(rl.Timestamp); ts > 0 {
+		if ts > 0 {
 			day = ts - ts%dayMs
 		}
-		k := childUsageKey{a.model, usage.NormalizeTier(a.tier), day, a.autoReview}
+		var billing string
+		if a.resolver != nil {
+			billing = a.resolver.resolve(a.codexDir, a.auth, a.model, ts)
+		}
+		k := childUsageKey{a.model, usage.NormalizeTier(a.tier), billing, day, a.autoReview}
 		a.samples[k] = addTriplet(a.samples[k], delta)
 	}
 }
@@ -613,14 +635,21 @@ func (a *rolloutUsageAcc) consumeResponseItem(payload json.RawMessage) {
 }
 
 func summarizeRolloutUsage(codexDir, path string) (childUsage, []string) {
+	return summarizeRolloutUsageWithResolver(codexDir, path, "", &rolloutBillingResolver{})
+}
+
+func summarizeRolloutUsageWithResolver(codexDir, path, rootSessionID string, resolver *rolloutBillingResolver) (childUsage, []string) {
 	rr, err := openRollout(path)
 	if err != nil {
 		return nil, nil
 	}
 	defer rr.Close()
 
+	_, sid, _ := ParseTranscriptPath(path)
 	acc := &rolloutUsageAcc{
 		codexDir: codexDir,
+		resolver: resolver,
+		auth:     rolloutAuthMeta{sessionID: sid, rootID: rootSessionID},
 		samples:  childUsage{},
 		pending:  map[string]bool{},
 	}
@@ -638,6 +667,100 @@ func summarizeRolloutUsage(codexDir, path string) (childUsage, []string) {
 		}
 	}
 	return acc.samples, acc.children
+}
+
+func (a *rolloutAuthMeta) applySessionMeta(m sessionMetaPayload, fallbackID string) {
+	if a.sessionID != "" && m.ID != "" && !strings.EqualFold(m.ID, a.sessionID) {
+		return
+	}
+	a.sessionID = cmp.Or(a.sessionID, m.ID, fallbackID)
+	a.rootID = cmp.Or(a.rootID, m.SessionID)
+	if m.AccountScoped {
+		a.accountScoped = true
+	}
+	if m.CreatorAccountID != "" {
+		a.creatorAccountID = strings.TrimSpace(m.CreatorAccountID)
+	}
+	if m.ModelProvider != "" {
+		a.modelProvider = strings.TrimSpace(m.ModelProvider)
+	}
+}
+
+type rolloutBillingResolver struct {
+	loaded   bool
+	sessions map[string][]acctlog.SessionEntry
+	switches []acctlog.SwitchEntry
+}
+
+func (r *rolloutBillingResolver) ensure(codexDir string) {
+	if r.loaded || codexDir == "" {
+		return
+	}
+	r.loaded = true
+	home := filepath.Dir(filepath.Clean(codexDir))
+	dataDir := acctlog.DataDir(home)
+	sessions, _, err := acctlog.ReadSessions(dataDir, acctlog.ToolCodex)
+	if err == nil && len(sessions) > 0 {
+		r.sessions = map[string][]acctlog.SessionEntry{}
+		for _, e := range sessions {
+			r.sessions[e.SessionID] = append(r.sessions[e.SessionID], e)
+		}
+		for _, rows := range r.sessions {
+			sort.SliceStable(rows, func(i, j int) bool { return rows[i].TS < rows[j].TS })
+		}
+	}
+	switches, _, err := acctlog.ReadSwitches(dataDir, acctlog.ToolCodex)
+	if err == nil && len(switches) > 0 {
+		sort.SliceStable(switches, func(i, j int) bool { return switches[i].TS < switches[j].TS })
+		r.switches = switches
+	}
+}
+
+func (r *rolloutBillingResolver) resolve(codexDir string, auth rolloutAuthMeta, model string, tsMs int64) string {
+	if strings.Contains(model, "/") || (auth.modelProvider != "" && !strings.EqualFold(auth.modelProvider, "openai")) {
+		return usage.CodexBillingRelay
+	}
+	r.ensure(codexDir)
+	tsSec := float64(tsMs) / 1000
+	for _, sid := range []string{auth.sessionID, auth.rootID} {
+		if sid == "" {
+			continue
+		}
+		if rows := r.sessions[sid]; len(rows) > 0 {
+			idx := len(rows) - 1
+			if tsSec > 0 {
+				if i := sort.Search(len(rows), func(i int) bool { return rows[i].TS > tsSec }); i > 0 {
+					idx = i - 1
+				}
+			}
+			row := rows[idx]
+			if row.Target {
+				if strings.HasPrefix(row.AccountID, "apikey:") {
+					return usage.CodexBillingAPI
+				}
+				return usage.CodexBillingRelay
+			}
+			if auth.accountScoped && auth.creatorAccountID == "" {
+				return usage.CodexBillingAPI
+			}
+			return usage.CodexBillingSubscription
+		}
+	}
+	if len(r.switches) > 0 && tsSec > 0 && auth.creatorAccountID == "" {
+		if i := sort.Search(len(r.switches), func(i int) bool { return r.switches[i].TS > tsSec }); i > 0 {
+			sw := r.switches[i-1]
+			if sw.Target {
+				if strings.HasPrefix(sw.AccountID, "apikey:") {
+					return usage.CodexBillingAPI
+				}
+				return usage.CodexBillingRelay
+			}
+		}
+	}
+	if auth.accountScoped && auth.creatorAccountID == "" {
+		return usage.CodexBillingAPI
+	}
+	return usage.CodexBillingSubscription
 }
 
 func normalizeCodexTokens(tu *tokenUsageFields) [3]int64 {

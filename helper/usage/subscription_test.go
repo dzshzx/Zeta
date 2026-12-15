@@ -294,3 +294,54 @@ func TestClaudeSubscriptionMultipliersAndExtraUsage(t *testing.T) {
 		t.Fatalf("Haiku 5.5 >100K = %v (ok=%v), want %v", gotHaiku, ok, wantHaiku)
 	}
 }
+
+func TestEstimateCodexCostSplitsSubscriptionAPIAndRelay(t *testing.T) {
+	at := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	shortToks := TokenCounts{FreshInput: 100_000, CachedInput: 50_000, CacheWrite5m: 10_000, Output: 10_000}
+
+	// 1. 订阅会员：gpt-6.2-astra 乘 1.8x、免缓存写、自动审批归零
+	subCost, ok := EstimateCodexCost(CodexBillingSubscription, "gpt-6.2-astra", "standard", shortToks, at, false)
+	wantSub := (100_000*8.0 + 50_000*0.40 + 10_000*40.0) / 1e6 * 1.8
+	if !ok || math.Abs(subCost-wantSub) > 1e-12 {
+		t.Fatalf("subscription gpt-6.2-astra = %v (ok=%v), want %v", subCost, ok, wantSub)
+	}
+	if freeSub, ok := EstimateCodexCost(CodexBillingSubscription, "gpt-6.2-astra", "standard", shortToks, at, true); !ok || freeSub != 0 {
+		t.Fatalf("subscription autoApproved = %v (ok=%v), want 0", freeSub, ok)
+	}
+
+	// 2. 官方 API Key：1.0x 基础单价、计入缓存写、自动审批不免除、超过 272K 启用长上下文加价
+	apiCost, ok := EstimateCodexCost(CodexBillingAPI, "gpt-6.2-astra", "standard", shortToks, at, true)
+	wantAPI := (100_000*8.0 + 50_000*0.40 + 10_000*10.0 + 10_000*40.0) / 1e6
+	if !ok || math.Abs(apiCost-wantAPI) > 1e-12 {
+		t.Fatalf("api gpt-6.2-astra = %v (ok=%v), want %v", apiCost, ok, wantAPI)
+	}
+	longToks := TokenCounts{FreshInput: 300_000, Output: 10_000}
+	apiLong, ok := EstimateCodexCost(CodexBillingAPI, "gpt-6.2-astra", "standard", longToks, at, false)
+	wantAPILong := (300_000*16.0 + 10_000*60.0) / 1e6
+	if !ok || math.Abs(apiLong-wantAPILong) > 1e-12 {
+		t.Fatalf("api >272K = %v (ok=%v), want %v", apiLong, ok, wantAPILong)
+	}
+
+	// 3. API 速度档倍率：gpt-6-astra Fast 为 2x（订阅为 2.5x）、Ultrafast 为 6x（订阅为 8x）；gpt-6.2-astra Ultrafast 2027-03-01T08:00:00Z 前 3x、后 6x
+	oneM := TokenCounts{FreshInput: 100_000}
+	if got, ok := EstimateCodexCost(CodexBillingAPI, "gpt-6-astra", "priority", oneM, at, false); !ok || math.Abs(got-1.0*2.0) > 1e-12 {
+		t.Fatalf("api gpt-6-astra fast = %v (ok=%v), want 2.0", got, ok)
+	}
+	if got, ok := EstimateCodexCost(CodexBillingAPI, "gpt-6-astra", "ultrafast", oneM, at, false); !ok || math.Abs(got-1.0*6.0) > 1e-12 {
+		t.Fatalf("api gpt-6-astra ultrafast = %v (ok=%v), want 6.0", got, ok)
+	}
+	if got, ok := EstimateCodexCost(CodexBillingAPI, "gpt-6.2-astra", "ultrafast", oneM, time.Date(2027, 3, 1, 7, 59, 59, 0, time.UTC), false); !ok || math.Abs(got-0.8*3.0) > 1e-12 {
+		t.Fatalf("api gpt-6.2-astra ultrafast promo = %v (ok=%v), want 2.4", got, ok)
+	}
+	if got, ok := EstimateCodexCost(CodexBillingAPI, "gpt-6.2-astra", "ultrafast", oneM, time.Date(2027, 3, 1, 8, 0, 0, 0, time.UTC), false); !ok || math.Abs(got-0.8*6.0) > 1e-12 {
+		t.Fatalf("api gpt-6.2-astra ultrafast full = %v (ok=%v), want 4.8", got, ok)
+	}
+
+	// 4. 第三方中转：无论模型名是否带前缀均不估价
+	if got, ok := EstimateCodexCost(CodexBillingRelay, "gpt-6.2-astra", "priority", shortToks, at, false); ok || got != 0 {
+		t.Fatalf("relay unprefixed = (%v, %v), want (0, false)", got, ok)
+	}
+	if got, ok := EstimateCodexCost(CodexBillingSubscription, "cpa/gpt-6.2-astra", "standard", shortToks, at, false); ok || got != 0 {
+		t.Fatalf("prefixed relay model = (%v, %v), want (0, false)", got, ok)
+	}
+}

@@ -93,6 +93,7 @@ type bridge struct {
 	currentEffort    string
 	effortOverridden bool
 	speed            speedState
+	billing          string
 	userMode         string
 	modeChosen       bool
 	configRead       bool
@@ -959,6 +960,13 @@ func (b *bridge) rememberEffort(c turnChoices) {
 	}
 }
 
+func (b *bridge) billingForModel(model string) string {
+	if strings.Contains(model, "/") {
+		return usage.CodexBillingRelay
+	}
+	return b.billing
+}
+
 // runStreamTurn 发出开轮请求（普通、审查或压缩）。call 须用 CallOrdered 并把 onReply 原样传入：
 // 应答由读 app-server 输出的协程按到达顺序投进事件循环，不会落到紧随其后的 turn/completed 等通知之后。
 func (b *bridge) runStreamTurn(t *turnState, call func(c turnChoices, onReply func(json.RawMessage, error))) {
@@ -991,6 +999,7 @@ func (b *bridge) runStreamTurn(t *turnState, call func(c turnChoices, onReply fu
 		t.sid = c.sid
 		t.usage.Model = c.model
 		t.usage.Tier = b.speed.wanted(c.model)
+		t.usage.Billing = b.billingForModel(c.model)
 		b.Emit(map[string]any{
 			"type":           "system",
 			"subtype":        "init",

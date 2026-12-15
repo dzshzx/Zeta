@@ -5,7 +5,7 @@ import "math"
 // Turn 是一轮（用户发一次、到 result 为止）的用量。
 type Turn struct {
 	Tokens Tokens `json:"tokens"`
-	// CostUSD 是实际费用或按价目表折算的费用，算不出来时没有。Codex 用订阅等值美元。
+	// CostUSD 是实际费用或按价目表折算的费用，算不出来时没有。Codex 订阅号用订阅等值美元，官方 API Key 用 API 标价，第三方中转不估价。
 	CostUSD    *float64 `json:"cost_usd,omitempty"`
 	DurationMs *int64   `json:"duration_ms,omitempty"`
 	// CostEstimated：费用不是 Claude Code 报的，是按 token 数和价目表估的。从会话记录恢复的含子代理（各按自己的模型估）；
