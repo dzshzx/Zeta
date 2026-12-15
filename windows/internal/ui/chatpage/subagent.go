@@ -157,13 +157,14 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 		}
 	})
 
-	current := func() chat.Subagent {
+	// 同一次窗口更新只向会话取一次快照，供列表、页头和状态栏共用。
+	current := ui.NewMemoFunc(viewstate.Bind(func() chat.Subagent {
 		if p.src.Conv != nil {
 			s, _ := p.src.Conv.Subagent(v.toolUseID)
 			return s
 		}
 		return chat.Subagent{}
-	}
+	}), nil).Get
 	l := v.list
 	ui.Watch(viewstate.Changes(), func(uint64, uint64) {
 		if p.src.Conv != v.conv {
@@ -189,9 +190,9 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 	l.Header = func() {
 		// 计时和流式更新不能重建指令气泡，否则读长指令时选区和滚动位置会丢失。
 		type head struct {
-			prompt, problem, state, failure, watchFailure string
-			skipped                                       int
-			empty, open                                   bool
+			prompt, problem string
+			skipped         int
+			open            bool
 		}
 		ui.DynamicOn(viewstate.Bind(func() head {
 			s := current()
@@ -199,7 +200,7 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 			if len(s.Items) != 0 && s.Items[0].Kind == items.User && s.Items[0].Peer == "" && s.Items[0].Text == prompt {
 				prompt = ""
 			}
-			return head{prompt, s.Error, s.State, s.Failure, v.failed, s.Skipped, l.Empty(), v.promptOpen}
+			return head{prompt, s.Error, s.Skipped, v.promptOpen}
 		}), func(h head) {
 			if h.problem != "" {
 				textBlock(locales.TasksError(), h.problem, false, true)
@@ -210,41 +211,42 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 			if h.skipped > 0 {
 				widget.Footnote(locales.SubagentStepsSkipped(h.skipped)).Style(style.Padding(8, 0))
 			}
-			if h.empty {
-				noSteps(v, current())
-			}
 		})
 	}
 	l.Footer = func() {
-		ui.Show(viewstate.Bind(func() bool { return current().State == sessionproto.SubagentRunning }), func() { working().Style(style.Padding(10, 0, 14, 0)) })
+		ui.Show(func() bool { return current().State == sessionproto.SubagentRunning }, func() { working().Style(style.Padding(10, 0, 14, 0)) })
 	}
 	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Background(widget.Of().Window)).Children(func() {
 		type headerKey struct {
-			crews    crewsKey
-			rev      int
-			controls chat.SubagentControls
-			model    string
-			stopping bool
+			crews                              crewsKey
+			controls                           chat.SubagentControls
+			agentID, kind, description, effort string
+			model, state, swarmStatus          string
+			toolUses                           int
+			stopping                           bool
 		}
 		chatBranch(func() headerKey {
 			s := current()
-			controls := p.agentControls(v.toolUseID)
-			model := controls.Model
-			if s.Meta != nil {
-				model = cmp.Or(s.Meta.Model, model)
+			key := headerKey{
+				crews: p.crews.key, controls: p.agentControls(v.toolUseID), stopping: p.agents.control.stopping,
+				state: s.State, swarmStatus: s.SwarmStatus, toolUses: s.ToolUses,
+			}
+			model := key.controls.Model
+			if m := s.Meta; m != nil {
+				key.agentID, key.kind, key.description, key.effort = m.AgentID, m.AgentType, m.Description, m.Effort
+				model = cmp.Or(m.Model, model)
 			}
 			if model != "" {
-				model = a.modelDisplayName(p, model)
+				key.model = a.modelDisplayName(p, model)
 			}
-			return headerKey{p.crews.key, s.Rev, controls, model, p.agents.control.stopping}
+			return key
 		}, func() { a.subagentHeader(p, v, current(), inRail, back) })
-		// 还没有记录时虚拟列表没有首行可承载指令，先让指令和等待状态共用一个滚动区。
-		ui.Show(l.Empty, func() {
-			widget.ScrollPage().Style(style.Padding(18, chatview.ContentInset, 24, chatview.ContentInset)).Children(func() {
-				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(chatview.ContentWidth), style.AlignSelf(style.Center)).Children(l.Header)
-			})
-		}, func() {
-			l.View().Style(style.Grow(1), style.MinHeight(0))
+		l.ViewWithEmptyState(func() {
+			type status struct{ state, failure, watchFailure string }
+			chatBranch(func() status {
+				s := current()
+				return status{s.State, s.Failure, v.failed}
+			}, func() { noSteps(v, current()) })
 		})
 		a.agentMessageField(p, v)
 	})
@@ -376,8 +378,7 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 func promptBlock(v *subagentView, prompt string) {
 	k := widget.Of()
 	long := utf8.RuneCountInString(prompt) > 160 || strings.Count(prompt, "\n") > 2
-	bubble := chatview.PromptBubble(style.Color{}).Style(style.AlignSelf(style.End), style.Margin(4, 0, 12, 0))
-	bubble.ContextMenu(func(m *ui.Menu) {
+	chatview.PromptBubble(style.Color{}).Style(style.AlignSelf(style.End), style.Margin(4, 0, 12, 0)).ContextMenu(func(m *ui.Menu) {
 		m.Item(locales.CommonCopy()).OnClick(func() { chatview.CopyMarkdown(prompt) })
 	}).Children(func() {
 		text := func() ui.Element {

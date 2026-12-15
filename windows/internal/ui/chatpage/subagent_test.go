@@ -228,6 +228,35 @@ func TestSubagentPromptBeforeFirstStep(t *testing.T) {
 	f.see(t, "展开指令", "第 1 个包看完了：读配置都经 config.Load。")
 }
 
+func TestSubagentStatusPreservesPromptSelection(t *testing.T) {
+	f := newChatFixture(t)
+	log := longAgentLog(0)
+	f.openSubagentWith(t, log)
+	r, ok := f.tt.Find("找出所有直接读 config 文件的地方，列出文件和行号")
+	if !ok || r.Empty() {
+		t.Fatal("没有可选的指令正文")
+	}
+	start := ui.Point{X: r.X + 1, Y: r.Y + 10}
+	end := ui.Point{X: start.X + 48, Y: start.Y}
+	f.tt.Press(start, 0)
+	f.tt.MoveTo(end)
+	f.tt.Release(end)
+	f.tt.Key(ui.Cmd, ui.KeyC)
+	selected := f.tt.Clipboard()
+	if !strings.HasPrefix(selected, "找出") {
+		t.Fatalf("没有选中指令开头 %q", selected)
+	}
+	f.tt.SetClipboard("")
+	done := strings.NewReplacer(`"state":"running"`, `"state":"completed"`, `"running":true`, `"running":false`).Replace(log)
+	f.link().Push(uitest.ToolLooks(done))
+	f.tt.Frame()
+	f.see(t, "已完成", "暂无步骤")
+	f.tt.Key(ui.Cmd, ui.KeyC)
+	if got := f.tt.Clipboard(); got != selected {
+		t.Fatalf("状态变化后指令选区从 %q 变成了 %q", selected, got)
+	}
+}
+
 func TestSubagentStateText(t *testing.T) {
 	for _, c := range []struct {
 		state, want, empty string
