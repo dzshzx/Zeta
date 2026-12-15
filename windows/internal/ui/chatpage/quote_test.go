@@ -218,6 +218,20 @@ func TestQuoteFollowsKeyboardSelection(t *testing.T) {
 	}
 }
 
+func TestQuoteFollowsScroll(t *testing.T) {
+	const line = "需要继续确认的内容"
+	f := selectAnswerStart(t, strings.Repeat("上文\n\n", 40)+line+strings.Repeat("\n\n下文", 5), line)
+	before, _ := f.tt.Find(line)
+	btn, _ := f.tt.AccessByRole(ui.RoleButton, locales.ChatQuoteSelection())
+	f.tt.Scroll(before.Center(), 0, -60)
+	f.tt.Frame()
+	after, _ := f.tt.Find(line)
+	moved, ok := f.tt.AccessByRole(ui.RoleButton, locales.ChatQuoteSelection())
+	if !ok || after.Y <= before.Y || absDiff(moved.Bounds.Y-btn.Bounds.Y, after.Y-before.Y) > 1 {
+		t.Fatalf("追问入口没有随选区滚动，正文 %v → %v，按钮 %v → %v", before, after, btn.Bounds, moved.Bounds)
+	}
+}
+
 func TestQuoteHidesAfterFocusMoves(t *testing.T) {
 	f := selectAnswerStart(t, "先看这句，再输入后续问题。", "先看这句")
 	f.click(t, locales.ComposerMessage())

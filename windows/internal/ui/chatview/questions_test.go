@@ -75,13 +75,21 @@ func TestQuestionRailTracksEditsAndReplacement(t *testing.T) {
 	if _, ok := uitest.Option(tt, locales.ChatTurnJump(3)); !ok {
 		t.Fatal("取消编辑后导航未恢复")
 	}
-	if err := ch.Splice(4, 1, []items.Item{{ID: "new", Kind: items.User, Text: "新的第三问"}}); err != nil {
+	if err := ch.Splice(4, 1, []items.Item{{ID: "q3", Kind: items.User, Text: "新的第三问"}}); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if last, ok := uitest.Option(tt, locales.ChatTurnJump(3)); !ok || !strings.Contains(last.Description, "新的第三问") {
-		t.Fatalf("提问数不变时导航没有更新 %+v", last)
+	if last, ok := uitest.Option(tt, locales.ChatTurnJump(3)); !ok || last.Description != "新的第三问" {
+		t.Fatalf("导航应只读一次更新后的标题 %+v", last)
 	}
+	ch.OpenOutline()
+	tt.Frame()
+	if err := ch.Splice(4, 1, []items.Item{{ID: "q3", Kind: items.User, Text: "再次更新第三问"}}); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	uitest.See(t, tt, "再次更新第三问")
+	uitest.NotSee(t, tt, "新的第三问")
 }
 
 func TestQuestionRailKeepsEveryQuestion(t *testing.T) {

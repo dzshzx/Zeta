@@ -278,9 +278,17 @@ func detailBlock(text string, wrapLines bool) {
 	}
 	k := widget.Of()
 	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, widget.DialogPadding)).Children(func() {
-		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock, Edge: k.Divider}.Paint(widget.ScrollBody()).Style(mygostyle.MaxHeight(260))
-		widget.ScrollOutput(box, text, wrapLines, "detail-wrap", "detail-nowrap",
-			mygostyle.LineHeight(1.25), mygostyle.TextColor(k.Secondary), mygostyle.Padding(10, 12))
+		// 详情与下方的选项、反馈框随卡片一起上下滚动。
+		var box ui.Element
+		if wrapLines {
+			box = ui.Box().Key("detail-wrap")
+		} else {
+			box = widget.ScrollRow().Key("detail-nowrap")
+		}
+		widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock, Edge: k.Divider}.Paint(box).
+			Style(mygostyle.Width(mygostyle.Fill)).Selectable().Children(func() {
+			widget.OutputText(text).Style(mygostyle.NoWrap(!wrapLines), mygostyle.LineHeight(1.25), mygostyle.TextColor(k.Secondary), mygostyle.Padding(10, 12))
+		})
 	})
 }
 

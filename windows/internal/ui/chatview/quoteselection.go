@@ -28,8 +28,9 @@ func (ch *Chat) answerContent(build func() ui.Element) {
 			}
 			return false
 		})
-		port.Children(func() { build() })
-		ch.selectionAction(port)
+		var body ui.Element
+		port.Children(func() { body = build() })
+		ch.selectionAction(port, body)
 		return port
 	})
 }
@@ -68,12 +69,14 @@ func runeOffset(text string, n int) int {
 func emptySelection(p ui.SelectedText) bool { return p.Start == p.End && p.Text != "" }
 
 // 选完文字才显示追问入口。锚点跟着正文滚动，引用时读取最新选区，键盘扩选后也一样。
-func (ch *Chat) selectionAction(port ui.Element) {
+func (ch *Chat) selectionAction(port, body ui.Element) {
 	type point struct{ x, y float32 }
 	at := ui.NewSignal(point{})
 	port.ObserveInput(func(ev ui.InputEvent) {
 		if ev.Kind == ui.InputPointerUp && !ev.Canceled {
-			at.Set(point{ev.X, ev.Y})
+			// 松手时 port 可能只是临时视口。把指针位置换算到正文内，恢复全高后锚点不变。
+			v, b := port.Bounds(), body.Bounds()
+			at.Set(point{v.X + ev.X - b.X, v.Y + ev.Y - b.Y})
 		}
 	})
 	k := widget.Of()
@@ -93,7 +96,7 @@ func (ch *Chat) selectionAction(port ui.Element) {
 		ch.list.Size().Get()
 		p := at.Get()
 		v := ch.viewportBounds()
-		b := port.Bounds()
+		b := body.Bounds()
 		y := b.Y + p.y
 		if y < v.Y || y > v.Y+v.H || v.H < 88 {
 			return point{}

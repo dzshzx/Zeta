@@ -9,8 +9,43 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestPromptDetailSharesPanelScroll(t *testing.T) {
+	text := strings.Repeat("目录/文件名/", 18) + strings.Repeat("\n逐行确认", 40)
+	for _, wrap := range []bool{true, false} {
+		tt := tester.New(t, func() {
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				widget.Panel("确认", "", 460, func() {
+					detailBlock(text, wrap)
+					ui.Text("补充说明")
+				}, func() { widget.DialogButton("继续", widget.Recommend) })
+			})
+		}, 480, 320)
+		tt.Frame()
+		block, ok := tt.Find(text)
+		if !ok {
+			t.Fatal("没有详情")
+		}
+		at := ui.Point{X: 160, Y: block.Y + 22}
+		tt.Scroll(at, 80, 0)
+		panned, _ := tt.Find(text)
+		if (panned.X < block.X) == wrap {
+			t.Errorf("折行 %v 时横滚结果错误 %v → %v", wrap, block, panned)
+		}
+		tt.Scroll(at, 0, 3000)
+		tt.Frame()
+		last, ok := tt.Find("补充说明")
+		button, found := tt.Find("继续")
+		if !ok || !found || last.Y < 0 || last.Y+last.H > button.Y || button.Y+button.H > 320 {
+			t.Fatalf("折行 %v 时在详情内滚到底仍看不到下方说明 %v，按钮 %v", wrap, last, button)
+		}
+	}
+}
 
 func TestAsyncQuestionCard(t *testing.T) {
 	f := newChatFixture(t)
