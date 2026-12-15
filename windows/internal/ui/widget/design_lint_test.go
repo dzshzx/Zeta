@@ -95,6 +95,30 @@ func f() {
 	}
 }
 
+// uiReference 识别界面包的限定名、别名和点导入。排除本地声明和选择器右侧的同名字段。
+func uiReference(n ast.Node, pkg string) string {
+	var ref ast.Expr
+	switch x := n.(type) {
+	case *ast.CallExpr:
+		ref = x.Fun
+	case *ast.CompositeLit:
+		ref = x.Type
+	case *ast.ValueSpec:
+		ref = x.Type
+	}
+	switch x := ref.(type) {
+	case *ast.SelectorExpr:
+		if id, ok := x.X.(*ast.Ident); ok && id.Obj == nil && id.Name == pkg {
+			return x.Sel.Name
+		}
+	case *ast.Ident:
+		if pkg == "." && x.Obj == nil {
+			return x.Name
+		}
+	}
+	return ""
+}
+
 func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 	var out []string
 	add := func(pos token.Pos, msg string) {
@@ -119,6 +143,15 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 	}
 
 	ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
+		if !inWidget && uiPkg != "" {
+			// 只检查 mygo/ui 的构造器与样式类型，不依赖其他对象的方法名。
+			switch uiReference(n, uiPkg) {
+			case "ScrollView":
+				add(n.Pos(), "滚动区域请使用 widget.ScrollBody / ScrollPage / ScrollRow")
+			case "ScrollbarStyle":
+				add(n.Pos(), "滑块外观请在 widget.Theme 统一设置")
+			}
+		}
 		switch node := n.(type) {
 		case *ast.CompositeLit:
 			checkWeightCompositeLit(node, add)
@@ -207,15 +240,6 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 			group := enclosingAttrs(stack)
 			if group != nil && isStandardButtonCall(group.Fun.(*ast.SelectorExpr).X) {
 				add(call.Pos(), "禁止对标准按钮链式覆写 .MinHeight(...)，请传入 widget.ButtonHeight(...)")
-			}
-
-		case "ScrollView":
-			if pkg, ok := sel.X.(*ast.Ident); !inWidget && ok && pkg.Obj == nil && pkg.Name == uiPkg {
-				add(call.Pos(), "滚动区域请使用 widget.ScrollBody / ScrollPage / ScrollRow")
-			}
-		case "ScrollbarStyle":
-			if !inWidget {
-				add(call.Pos(), "滑块外观请在 widget.Theme 统一设置")
 			}
 
 		case "PopoverMenu", "PopoverMenuButton":
@@ -452,5 +476,24 @@ func f() {
 	}
 	if got := lintFile(fset, file, "widget/scroll.go"); len(got) != 0 {
 		t.Fatalf("不应拦截公共滚动组件：%v", got)
+	}
+}
+
+func TestDesignLintScrollNames(t *testing.T) {
+	const src = `package p
+import . "github.com/egoist/mygo/ui"
+type other struct{}
+func (other) ScrollbarStyle(n int) {}
+func f() {
+	ScrollView()
+	other{}.ScrollbarStyle(1)
+}`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "sample.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lintFile(fset, file, "page/sample.go"); len(got) != 1 || !strings.Contains(got[0], "ScrollBody") {
+		t.Fatalf("应识别点导入的 ScrollView 且放行其他类型的同名方法：%v", got)
 	}
 }

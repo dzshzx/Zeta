@@ -228,8 +228,8 @@ func shortcutLabel(sc hubpicker.Shortcut) string {
 func (d *Dialog) listArea() {
 	k := widget.Of()
 	ui.Box().Key("list-wrap").Style(widget.ScrollBounds(), s.Padding(0, widget.DialogPadding)).Children(func() {
-		widget.CardSurface(k).Paint(ui.Column().Key("list-box")).Style(widget.ScrollBounds(), s.Height(listBoxHeight), s.Overflow(s.Clip)).Children(func() {
-			ui.DynamicOn(viewstate.Bind(d.listKey), func(listing) { d.listContent() })
+		widget.CardSurface(k).Paint(ui.Column().Key("list-box")).Style(widget.ScrollBounds(), s.Height(listBoxHeight), s.Overflow(s.Clip), s.Justify(s.Center)).Children(func() {
+			ui.DynamicOn(viewstate.Bind(d.listKey), d.listContent)
 		})
 	})
 }
@@ -250,26 +250,34 @@ func (d *Dialog) listKey() listing {
 	}
 }
 
-func (d *Dialog) listContent() {
-	if d.state.Loading {
-		ui.Column().Key("loading").Children(func() {
-			widget.LoadingCenter(locales.DirPickerLoading())
-		})
+func (d *Dialog) listContent(key listing) {
+	if !key.loading && key.problem == "" && key.unreachable == "" && !key.empty {
+		d.entriesBody()
 		return
 	}
-	status := d.state.Status()
-	switch {
-	case status == hubpicker.StatusUnreachable:
-		d.unreachableBody()
-	case status == hubpicker.StatusProblem, status == hubpicker.StatusEditing && d.state.Problem != "":
-		d.problemBody()
-	default:
-		d.entriesBody()
-	}
+	// 正常目录有自己的虚拟列表；空目录和错误页也要能在矮窗口里滚到最后。
+	widget.ScrollBody().Label(textOf(d.opt.Title)).Children(func() {
+		switch {
+		case key.loading:
+			widget.LoadingCenter(locales.DirPickerLoading())
+		case key.unreachable != "":
+			d.unreachableBody()
+		case key.problem != "":
+			d.problemBody()
+		default:
+			msg := locales.DirPickerEmpty()
+			if key.onlyHidden {
+				msg = locales.DirPickerEmptyHidden()
+			}
+			ui.Box().Key("empty").Style(s.Width(s.Fill), s.Opacity(viewstate.Bind(d.listOpacity))).Children(func() {
+				widget.ScrollMessage("", msg, "", nil)
+			})
+		}
+	})
 }
 
 func (d *Dialog) unreachableBody() {
-	widget.PageMessage(d.state.Unreachable, locales.DirPickerOfflineHint(), locales.CommonRetry(), func() {
+	widget.ScrollMessage(d.state.Unreachable, locales.DirPickerOfflineHint(), locales.CommonRetry(), func() {
 		if !d.state.Checking {
 			d.startLoad(d.state.Reload())
 		}
@@ -277,7 +285,7 @@ func (d *Dialog) unreachableBody() {
 }
 
 func (d *Dialog) problemBody() {
-	col := ui.Column().Key("problem").Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(24))
+	col := ui.Column().Key("problem").Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(3, 24))
 	col.Style(s.Opacity(viewstate.Bind(func() float32 {
 		if d.state.Status() == hubpicker.StatusEditing {
 			return 0.45
@@ -289,26 +297,15 @@ func (d *Dialog) problemBody() {
 	})
 }
 
+func (d *Dialog) listOpacity() float32 {
+	if d.state.DimList() {
+		return 0.45
+	}
+	return 1
+}
+
 func (d *Dialog) entriesBody() {
 	k := widget.Of()
-	opacity := viewstate.Bind(func() float32 {
-		if d.state.DimList() {
-			return 0.45
-		}
-		return 1
-	})
-	if len(d.state.VisibleEntries()) == 0 {
-		msg := locales.DirPickerEmpty()
-		if len(d.state.Entries) > 0 && !d.state.ShowHidden {
-			msg = locales.DirPickerEmptyHidden()
-		}
-		box := ui.Box().Key("empty").Style(s.Grow(1), s.Width(s.Fill))
-		box.Style(s.Opacity(opacity))
-		box.Children(func() {
-			widget.PageMessage("", msg, "", nil)
-		})
-		return
-	}
 	items := viewstate.Bind(func() []hubpicker.Entry {
 		entries := d.state.VisibleEntries()
 		if d.state.Truncated {
@@ -327,7 +324,7 @@ func (d *Dialog) entriesBody() {
 		})
 	}).Key("entries").
 		Style(s.Grow(1), s.Width(s.Fill), s.Padding(6, widget.ScrollbarGutter, 6, 6), s.Gap(2))
-	list.Style(s.Opacity(opacity)).IgnoreInput(viewstate.Bind(d.state.DimList))
+	list.Style(s.Opacity(viewstate.Bind(d.listOpacity))).IgnoreInput(viewstate.Bind(d.state.DimList))
 }
 
 func (d *Dialog) dirRow(e hubpicker.Entry) {
