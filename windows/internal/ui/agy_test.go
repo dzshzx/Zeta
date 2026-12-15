@@ -15,9 +15,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 侧栏对等显示 Claude Code 与 Antigravity 图标标识；未开始的新对话可在输入栏切换 Claude Code / Antigravity、选模型和超高（xhigh）思考强度，对话开始后隐藏工具胶囊。
+// 平铺对话列表对等显示 Claude Code 与 Antigravity 图标标识；未开始的新对话可在输入栏切换 Claude Code / Antigravity、选模型和超高（xhigh）思考强度，对话开始后隐藏工具胶囊。
 func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
-	f := newChatFixture(t)
+	f := newFlatChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: false, Upsert: []hostlink.Session{
 		{ID: "s-agy", File: "/home/box/.gemini/antigravity/s-agy.pb", Title: "重构路由", Cwd: "/home/box/web", Harness: "agy", Updated: at(14)},
 		{ID: "s-cc", File: "/home/box/.claude/projects/web/s-cc.jsonl", Title: "修复测试", Cwd: "/home/box/web", Harness: "claude", Updated: at(13)},

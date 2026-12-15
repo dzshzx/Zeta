@@ -19,7 +19,7 @@ import (
 
 func (ch *Chat) userMessage(it items.Item, row int) {
 	shown := it.Images[:min(len(it.Images), 4)]
-	ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(6), s.Padding(16, 0, 6, 0)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(6), s.Padding(16, 0, 24, 0)).Children(func() {
 		if len(it.Images) > 0 {
 			size := float32(76)
 			if len(it.Images) == 1 {

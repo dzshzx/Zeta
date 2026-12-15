@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestComposerTextAlignsWithAnswer(t *testing.T) {
+func TestComposerCardAlignsWithAnswer(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.pushItems(`[{"kind":"answer","id":"a1","text":"这是一行回答"}]`)
@@ -21,10 +21,23 @@ func TestComposerTextAlignsWithAnswer(t *testing.T) {
 	f.tt.Frame()
 	answer, ok := f.tt.Find("这是一行回答")
 	caret, visible := f.tt.TextCaret()
-	if !ok || !visible || answer.X-caret.X > 1 || caret.X-answer.X > 1 {
-		t.Fatalf("宽窗口下输入栏光标 %v 与回答 %v 左边线不齐", caret, answer)
+	if !ok || !visible || absDiff(caret.X-answer.X, composerPadding+draftPadding) > 1 {
+		t.Fatalf("回答 %v 应与输入卡片左边线对齐，光标 %v 留出卡片内边距", answer, caret)
+	}
+	for _, win := range []float32{1302, 980, 700} {
+		f.tt.Resize(win, 802)
+		f.tt.Frame()
+		field, exists := f.tt.Find("消息")
+		ans, shown := f.tt.Find("这是一行回答")
+		width := min(float32(736), win-f.shell.width-1-2*12)
+		left := (win + f.shell.width + 1 - width) / 2
+		if !exists || !shown || absDiff(ans.X, left) > 1 || absDiff(field.X, left+12) > 1 || absDiff(field.W, width-24) > 1 {
+			t.Fatalf("窗口 %.0f 下正文和输入卡片应共用 %.0f 宽居中列，正文 %v，输入框 %v", win, width, ans, field)
+		}
 	}
 }
+
+func absDiff(a, b float32) float32 { return max(a-b, b-a) }
 
 func TestComposerHeight(t *testing.T) {
 	f := newChatFixture(t)

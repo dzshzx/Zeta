@@ -27,7 +27,7 @@ func (a *Page) composer(p *chatPane) {
 	p.syncDraft()
 	line := max(c.ShapeText("M", style.FontSize(composerFontSize), 0).Height, composerFontSize*composerLeading)
 	// 输入框常驻，收放侧栏、展开和托盘显隐都不更换正在组字的编辑器。
-	panel := widget.DockShadow(widget.DockSurface(k).Paint(ui.Column().Key("composer")).Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Padding(10, composerPadding), style.Gap(4)), k)
+	panel := widget.DockShadow(widget.DockSurface(k).Paint(ui.Column().Key("composer")).Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Padding(10, composerPadding, 8, composerPadding), style.Gap(2)), k)
 	panel.Style(style.When(expanded, style.Grow(1), style.MinHeight(0))).Children(func() {
 		a.agentMentions(p)
 		chatBranch(func() slashKeyState {
@@ -357,11 +357,11 @@ func (a *Page) setChatHarness(p *chatPane, h string) {
 // 输入框的行数：空着时就有 composerMinLines 行高（桌面上地方够，一行高的框看着像单行输入、长消息也不好写），
 // 随内容长高，到 composerMaxLines 后在框里滚动。
 const (
-	composerPadding  = 12
-	draftPadding     = 6
+	composerPadding  = 8
+	draftPadding     = 4
 	composerMinLines = 2
-	composerFontSize = widget.SizeBodyXL
-	composerLeading  = 1.35
+	composerFontSize = widget.SizeBodyM
+	composerLeading  = 1.45
 )
 
 // 常规窗口按高度的三分之一算行数，上限至少为六行。大幅放大后，先给顶栏、

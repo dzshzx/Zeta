@@ -56,8 +56,8 @@ func TestSummaryFollowsChatWidthAndGlobalPin(t *testing.T) {
 	f.tt.Frame()
 	f.notSee(t, "停靠摘要")
 	f.click(t, "显示摘要")
-	// 左栏占 281，剩余宽度刚好 1096，常驻后不能同时出现两份摘要。
-	f.tt.Resize(1377, 860)
+	// 左栏占 261，剩余宽度刚好 1096，常驻后不能同时出现两份摘要。
+	f.tt.Resize(1357, 860)
 	f.see(t, "停靠摘要", "隐藏摘要", "任务进度")
 	if f.app.pane.ws.popup.Peek() || f.rows("停靠摘要") != 1 {
 		t.Fatal("切到常驻时浮层未退场")
@@ -74,12 +74,12 @@ func TestSummaryFollowsChatWidthAndGlobalPin(t *testing.T) {
 	f.tt.Resize(1120, 860)
 	f.click(t, "显示摘要")
 	f.see(t, "停靠摘要", "隐藏摘要")
-	f.tt.Resize(1817, 860)
+	f.tt.Resize(1797, 860)
 	f.notSee(t, "停靠摘要", "隐藏摘要")
 	f.click(t, "显示摘要")
 	f.see(t, "停靠摘要", "隐藏摘要")
 	field, ok := f.tt.Find("消息")
-	if !ok || math.Abs(float64(field.Center().X-1049)) > 2 {
+	if !ok || math.Abs(float64(field.Center().X-1029)) > 2 {
 		t.Fatalf("留白充足时输入框没有居中：%v", field)
 	}
 	f.tt.Resize(1120, 860)
@@ -224,7 +224,7 @@ func TestSummaryDragStopsBeforeOverlay(t *testing.T) {
 	f.tt.Drag(start, ui.Point{X: start.X - 168, Y: start.Y})
 	f.tt.Frame()
 	f.see(t, "隐藏摘要", "停靠摘要")
-	if width := f.app.pane.ws.summary.Peek(); width < 362 || width > 363 {
+	if width := f.app.pane.ws.summary.Peek(); width < 382 || width > 383 {
 		t.Fatalf("拖动时摘要应留在聊天区旁，宽度 %v", width)
 	}
 	f.tt.Resize(1100, 860)

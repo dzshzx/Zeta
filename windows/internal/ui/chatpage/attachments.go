@@ -24,7 +24,12 @@ import (
 // 输入栏的附件：上传、缩图编码与待发队列复用 hub/composer.Attachments，
 // 这里只保留桌面端的缩略图解码（*ui.Bitmap）、标签文案、看原图、剪贴板粘贴与系统对话框适配。
 
-const thumbSide = 128
+// 常规窗口中给图片留足预览空间。缩短窗口时优先保住输入区和发送按钮。
+const thumbSide = 256
+
+func draftThumbSize() style.Length {
+	return style.Px(min(122, max(48, ui.Current().Size().Get().Height-420)))
+}
 
 func decodeDraftThumb(img coreapi.Image) any {
 	thumb, _ := ui.DecodeBitmapScaled(img.Data, thumbSide)
@@ -241,7 +246,7 @@ func (a *Page) composerAttachments(p *chatPane) {
 	at := &p.att
 	ui.Show(viewstate.Bind(func() bool { return len(at.Files)+len(at.Images)+at.Loading > 0 }), func() {
 		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill)).Key("attachments").Children(func() {
-			ui.Row().Style(style.Padding(2, 4, 6, 4), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Padding(2, 4, 1, 4), style.Gap(8), style.Align(style.Center)).Children(func() {
 				type fileTile struct {
 					file           *comp.QueuedFile
 					thumb          *comp.InlineImage
@@ -268,7 +273,7 @@ func (a *Page) composerAttachments(p *chatPane) {
 				})
 				chatBranch(func() int { return at.Loading }, func() {
 					for i := range at.Loading {
-						widget.Surface{Shape: widget.ShapeBlock, Fill: widget.Of().Chip}.Paint(ui.Box().Key("loading/"+strconv.Itoa(i))).Style(style.Width(64), style.Height(64), style.Align(style.Center), style.Justify(style.Center)).
+						widget.Surface{Shape: widget.ShapeRow, Fill: widget.Of().Chip}.Paint(ui.Box().Key("loading/"+strconv.Itoa(i))).Style(style.Width(draftThumbSize), style.Height(draftThumbSize), style.Align(style.Center), style.Justify(style.Center)).
 							Children(func() { widget.Spinner().Style(style.Width(widget.SpinnerMD), style.Height(widget.SpinnerMD)) })
 					}
 				})
@@ -327,8 +332,11 @@ func attachedPicture(f *comp.QueuedFile, view, remove func()) {
 
 func thumbTile(thumb *ui.Bitmap, label, tooltip string, overlay func(), view, remove func()) {
 	k := widget.Of()
-	ui.Box().Style(style.Width(64), style.Height(64), style.NoShrink(true)).Children(func() {
-		box := widget.PaintImage(ui.Box().Style(style.Width(64), style.Height(64)).Label(label), widget.ShapeBlock, thumb, ui.Cover, 0.5, k.Chip)
+	hover := ui.NewSignal(false)
+	tile := ui.Box().Style(style.Width(draftThumbSize), style.Height(draftThumbSize), style.NoShrink(true)).OnHover(hover.Set)
+	tile.Children(func() {
+		box := widget.PaintImage(ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Label(label), widget.ShapeRow, thumb, ui.Cover, 0.5, k.Chip)
+		widget.Surface{Shape: widget.ShapeRow, Edge: k.Divider}.Paint(box)
 		if thumb != nil {
 			box.Style(style.Cursor(style.CursorPointer)).Role(ui.RoleButton).OnClick(viewstate.Action(view))
 		}
@@ -337,10 +345,15 @@ func thumbTile(thumb *ui.Bitmap, label, tooltip string, overlay func(), view, re
 		}
 		if overlay != nil {
 			box.Children(func() {
-				widget.Surface{Shape: widget.ShapeBlock, Fill: k.Mask}.Paint(ui.Box()).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(64), style.Height(64), style.Align(style.Center), style.Justify(style.Center)).Children(overlay)
+				widget.Surface{Shape: widget.ShapeRow, Fill: k.Mask}.Paint(ui.Box()).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(overlay)
 			})
 		}
-		x := ui.ButtonBase().Label(locales.CommonRemove()).Style(style.Position(style.Absolute), style.Top(3), style.Right(3), style.Width(20), style.Height(20), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.Background(k.Mask), style.Cursor(style.CursorPointer))
+		x := ui.ButtonBase().Label(locales.CommonRemove()).Description(label).KeepFocus().Style(style.Position(style.Absolute), style.Top(4), style.Right(4), style.Opacity(func() float32 {
+			if hover.Get() || tile.FocusWithin() {
+				return 1
+			}
+			return 0
+		}), style.Width(20), style.Height(20), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.Background(k.Mask), style.Cursor(style.CursorPointer))
 		x.Children(func() {
 			ui.Icon(widget.IconClose).Style(style.Width(13), style.Height(13), style.TextColor(k.OnDanger))
 		})

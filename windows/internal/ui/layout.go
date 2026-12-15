@@ -23,6 +23,7 @@ const (
 )
 
 type layout struct {
+	projects sidebarProjects
 	width    *ui.Signal[float32] // 保存用户拖动的宽度，Split 会按当前窗口大小限制显示宽度。
 	hidden   bool                // 宽窗口保存的收起偏好
 	narrow   bool                // 两栏的最小宽度之和放不下
@@ -102,9 +103,14 @@ func (a *App) frame(main func()) {
 		}
 		viewstate.Refresh()
 	})
-	// 自动收放侧栏只改变 Split 的第一栏，保持右侧正文、编辑器、选区及输入法组字。
-	ui.Show(viewstate.Bind(func() bool { return l.narrow && !l.sidebarHidden() && !a.inSettings() }), a.sidebar, func() {
-		a.splitPage(main)
+	// 标题栏独占一行。收放左栏只改变分栏布局，正文和输入法组字保持挂载。
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(widget.Of().Sidebar)).Children(func() {
+		a.desktopBar()
+		ui.Box().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Children(func() {
+			ui.Show(viewstate.Bind(func() bool { return l.narrow && !l.sidebarHidden() && !a.inSettings() }), a.sidebar, func() {
+				a.splitPage(main)
+			})
+		})
 	})
 }
 
@@ -112,18 +118,8 @@ func (a *App) splitPage(main func()) {
 	width := a.layout.width
 	hidden := viewstate.Bind(func() bool { return a.layout.sidebarHidden() && !a.inSettings() })
 	ui.Split(width, func() { ui.Show(func() bool { return !hidden() }, a.sidebar) }, func() {
-		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(main)
-			ui.Show(viewstate.Bind(func() bool { return hidden() && a.page != pageTasks && !a.chat.SubpageOpen() }), func() {
-				ui.Row().Style(style.Position(style.Absolute), style.Top(10), style.Left(10), style.Gap(2)).Children(func() {
-					widget.IconButton(widget.IconSidebar, locales.LayoutShowSidebar()).OnClick(viewstate.Action(a.toggleSidebar))
-					ui.Show(viewstate.Bind(func() bool { return a.hub.HostCount() > 0 }), func() {
-						widget.IconButton(widget.IconNewChat, locales.LayoutNewChat()).OnClick(viewstate.Action(a.newChat))
-					})
-				})
-			})
-		})
-	}).Limits(ui.SplitLimits{FirstMin: sidebarMin, FirstMax: sidebarMax, SecondMin: chatMin}).Reset(settings.DefaultSidebarWidth).Collapsed(hidden).
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(main)
+	}).Gap(dividerWidth).Limits(ui.SplitLimits{FirstMin: sidebarMin, FirstMax: sidebarMax, SecondMin: chatMin}).Reset(settings.DefaultSidebarWidth).Collapsed(hidden).
 		Style(style.Width(style.Fill), style.Height(style.Fill)).OnChange(func() {
 		a.layout.dirty = true
 	})
@@ -258,6 +254,7 @@ func (a *App) openSession(s hostlink.Session) {
 		group = hub.GroupPinned
 	}
 	delete(a.layout.folded, group)
+	a.revealProject(s)
 	a.hub.OpenSession(s)
 }
 

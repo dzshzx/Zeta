@@ -176,8 +176,8 @@ func inspectorPillSummary(s chat.State, agents int) inspectorPillInfo {
 	}
 }
 
-// 圆圈列表图标始终靠右，进度文字在它左侧更新，不移动浮层的锚点。
-var summaryIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9.4"/><path d="M8 9h.1M11.5 9H16M8 12h.1M11.5 12H16M8 15h.1M11.5 15H16"/></svg>`))
+// 进度文字在图标左侧更新，不移动弹层的锚点。
+var summaryIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="5" cy="6.5" r="2.7"/><circle cx="5" cy="17.5" r="2.7"/><path d="M12 6.5h9M12 17.5h9"/></svg>`))
 
 func (a *Page) pinSummary(on bool) {
 	if err := a.hub.Settings().SetSummaryPinned(on); err != nil {
@@ -278,7 +278,9 @@ func (a *Page) inspectorRail(p *chatPane, popup bool) {
 	panel := ui.Column().Key("inspector-rail").Style(style.Width(style.Fill), style.Overflow(style.Clip))
 	if popup {
 		panel.Style(style.Width(func() style.Length { return style.Px(min(p.ws.summaryTarget(), max(0, c.Size().Get().Width-24))) }),
-			style.MaxHeight(func() style.Length { return style.Px(max(0, c.Size().Get().Height-headerHeight-28)) }))
+			style.MaxHeight(func() style.Length {
+				return style.Px(max(0, c.Size().Get().Height-widget.DesktopBarHeight-headerHeight-28))
+			}))
 	} else if p.ws.docked {
 		panel.Style(style.Height(style.Fill), style.Background(k.Card), style.BorderWidth(0, 0, 0, 1), style.BorderColor(k.Divider))
 	} else {

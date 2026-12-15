@@ -58,17 +58,17 @@ type Colors struct {
 	PopupGlass s.Color
 }
 
-// light、dark 为黑白灰两套配色，主区与侧栏拉开一层轻微明度差：浅色主区 #FCFCFC、侧栏 #F6F6F6，
+// light、dark 为黑白灰两套配色，主区与侧栏拉开一层轻微明度差：浅色主区 #FFFFFF、侧栏 #FAFAFA，
 // 深色主区 #202020、侧栏 #171717；主按钮、开关、勾选是黑（深色里是 #EDEDED），蓝色只给链接和主题色的字。
 var (
 	light = &Colors{
-		Window:       s.Hex("#FCFCFC"),
+		Window:       s.Hex("#FFFFFF"),
 		Page:         s.Hex("#FCFCFC"),
-		Sidebar:      s.Hex("#F6F6F6"),
+		Sidebar:      s.Hex("#FAFAFA"),
 		Card:         s.Hex("#FFFFFF"),
 		NestedBlock:  s.Hex("#F5F5F5"),
-		Selected:     s.Hex("#FFFFFF"),
-		SidebarHover: argb(0x0A000000),
+		Selected:     s.Hex("#EDEDED"),
+		SidebarHover: argb(0x06000000),
 		Dialog:       s.Hex("#FFFFFF"),
 		PopupEdge:    argb(0x14000000),
 
@@ -84,11 +84,11 @@ var (
 		DockTray: s.Hex("#F5F5F5"),
 		CodeBody: s.Hex("#F9F9F9"),
 		CodeEdge: argb(0x0F000000),
-		Bubble:   argb(0x80E9E9E9),
+		Bubble:   s.Hex("#F4F4F4"),
 		Divider:  argb(0x1A000000),
 
-		Text:         s.Hex("#0D0D0D"),
-		Secondary:    s.Hex("#525252"),
+		Text:         s.Hex("#202428"),
+		Secondary:    s.Hex("#4D5255"),
 		Tertiary:     s.Hex("#696969"),
 		Quaternary:   s.Hex("#CDCDCD"),
 		DisabledText: s.Hex("#9A9A9A"),

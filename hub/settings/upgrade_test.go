@@ -58,6 +58,7 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 			Via: sshlink.ViaDebian, Off: true}}},
 		{"backend", s.Backend(), settings.Local},
 		{"paneAll", s.PaneAll(), true},
+		{"默认按项目分组", s.GroupSessionsByProject(), true},
 		{"dark", [2]bool{dark, darkSet}, [2]bool{true, true}},
 		{"autoLoadRemoteImages", s.AutoLoadRemoteImages(), true},
 		{"autoUpdateCheck", s.AutoUpdateCheck(), false},
@@ -86,6 +87,9 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 	if !s.SummaryPinned() {
 		t.Error("升级后默认固定摘要")
 	}
+	if err := s.SetGroupSessionsByProject(false); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.SetSummaryPinned(false); err != nil {
 		t.Fatal(err)
 	}
@@ -99,10 +103,14 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if again.GroupSessionsByProject() {
+		t.Error("重新打开时丢失了会话列表的分组偏好")
+	}
 	if again.SummaryPinned() || again.Zoom() != 110 {
 		t.Error("摘要偏好和原来的界面缩放应分别保存")
 	}
-	if right, ok := again.Workspace("r-upgrade", "codex", "s1"); !ok || !right.Docked || right.Width != .4 || !right.Collapsed || again.SidebarWidth() != 312 || !again.SidebarHidden() {
+	// 旧版保存的 280 即使恰好是当时默认值，也不能跟着新版默认宽度改成 260。
+	if right, ok := again.Workspace("r-upgrade", "codex", "s1"); !ok || !right.Docked || right.Width != .4 || !right.Collapsed || again.SidebarWidth() != 280 || !again.SidebarHidden() {
 		t.Error("升级后保存右栏时应保留原来的左栏宽度和收起状态")
 	}
 }

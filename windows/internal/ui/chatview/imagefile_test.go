@@ -14,15 +14,16 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
-// 300×200 的图在 900×700 的测试窗里看大图：放大两倍成 600×400，在标题栏（52）和底栏（128）之间、翻页键让出的两边之间居中，
+// 300×200 的图在 900×700 的测试窗里看大图：放大两倍成 600×400，在标题栏和底栏之间、翻页键让出的两边之间居中，
 // 在 imageRect；imageX、imageY 是它的中心。
-var imageRect = ui.Rect{X: 150, Y: 112, W: 600, H: 400}
+var imageRect = ui.Rect{X: imageX - 300, Y: imageY - 200, W: 600, H: 400}
 
-const imageX, imageY float32 = 450, 312
+const imageX, imageY float32 = 450, (700 + widget.TitleBarHeight - viewerBottom) / 2
 
 type savedImage struct {
 	data       []byte

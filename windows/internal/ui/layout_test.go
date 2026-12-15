@@ -197,9 +197,9 @@ func TestNarrowSidebarWithLongHostName(t *testing.T) {
 	f.app.layout.width.Set(sidebarMin)
 	f.withHosts(t, host)
 	name, ok := f.tt.AccessByRole(ui.RoleMenuButton, host)
-	collapse, found := f.tt.AccessByRole(ui.RoleButton, locales.SidebarCollapse())
-	if !ok || !found || name.Bounds.X+name.Bounds.W > collapse.Bounds.X || collapse.Bounds.X+collapse.Bounds.W > sidebarMin {
-		t.Fatalf("设备选择与收起侧栏按钮重叠或不可见，设备 %v，收起 %v", name.Bounds, collapse.Bounds)
+	gear, found := f.tt.AccessByRole(ui.RoleButton, locales.CommonSettings())
+	if !ok || !found || name.Bounds.W <= 0 || name.Bounds.X+name.Bounds.W > gear.Bounds.X || gear.Bounds.X+gear.Bounds.W > sidebarMin {
+		t.Fatalf("左下角设备选择与设置按钮重叠或不可见，设备 %v，设置 %v", name.Bounds, gear.Bounds)
 	}
 	f.click(t, host)
 	f.see(t, locales.SidebarAllHosts())
@@ -325,7 +325,11 @@ func TestNarrowNavigationReturnsToChat(t *testing.T) {
 	f.tt.Key(ui.Cmd, ui.KeyB)
 	f.click(t, locales.TasksTitle())
 	f.tt.Frame()
-	f.notSee(t, locales.LayoutShowSidebar())
+	toggle, hasToggle := f.tt.Find(locales.LayoutShowSidebar())
+	back, hasBack := f.tt.Find(locales.WidgetBack())
+	if !hasToggle || !hasBack || toggle.Y+toggle.H > back.Y {
+		t.Fatalf("系统菜单和后台任务返回按钮重叠：%v %v", toggle, back)
+	}
 	f.click(t, locales.WidgetBack())
 	f.tt.Frame()
 	f.see(t, locales.ComposerSend())

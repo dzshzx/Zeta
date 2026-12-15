@@ -236,6 +236,10 @@ func TestDiagnosticsExportCarriesRunLog(t *testing.T) {
 		return `C:\Users\someone\Downloads\` + name, nil
 	}
 	openDiag(t, f)
+	// 带运行日志时导出项位于首屏下方。
+	f.tt.Scroll(ui.Point{X: 800, Y: 520}, 0, 1200)
+	f.tt.Advance(time.Second)
+	f.tt.Frame()
 	f.click(t, "导出诊断包")
 	f.until(t, "存好", func() bool { return f.showsPrefix(`已保存到 `) })
 	got := unzip(t, saved)["本机/"+runlog.FileName]

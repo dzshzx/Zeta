@@ -303,7 +303,13 @@ func (s *sidebarSort) displayGroups(source []hub.SessionGroup) []hub.SessionGrou
 func (s *sidebarSort) trackRow(row ui.Element, item func() sideRow, a *App) {
 	key := item().key
 	size := row.Size()
-	ui.Watch(size.Get, func(sz, _ ui.Size) { s.recordRowHeight(key, sz.Height) })
+	// 项目视图的行更紧凑，不能用来估算平铺列表里尚未进入视口的行高。
+	ui.Watch(func() float32 {
+		if !item().movable {
+			return 0
+		}
+		return size.Get().Height
+	}, func(height, _ float32) { s.recordRowHeight(key, height) })
 	ui.OnCleanup(func() {
 		if s.key == key || s.pendingKey == key {
 			s.cancel()
@@ -768,7 +774,11 @@ func (s *sidebarSort) floatingTopY() float32 {
 
 func (a *App) groupTitle(kind hub.SessionGroupKind, title string, first, movable bool) {
 	// 将 first 编入内层节点键，避免置顶组有无切换首帧用上一帧旧规格的 LayoutBounds 污染高度缓存。
+	projects := a.hub.Settings().GroupSessionsByProject()
 	header := ui.Box().Key(fmt.Sprintf("%s:%t", groupHeaderKey(kind), first)).Style(style.Margin(0, 10), style.Padding(sectionTopPadding(first), 10, 4, 10))
+	if projects {
+		header.Style(style.Margin(0, 7), style.Padding(7, 8, 6, 8))
+	}
 	if movable {
 		sz := header.Size()
 		ui.Watch(sz.Get, func(size, _ ui.Size) { a.sort.recordHeaderHeight(first, size.Height) })
@@ -777,8 +787,14 @@ func (a *App) groupTitle(kind hub.SessionGroupKind, title string, first, movable
 		expanded := viewstate.Bind(func() bool { return !a.layout.folded[kind] })
 		b := ui.ButtonBase().Label(title).Expanded(expanded).KeepFocus().Style(style.Align(style.Center), style.Justify(style.Start), style.Gap(5))
 		b.Children(func() {
-			widget.SectionHeading(title).Style(style.FontWeight(style.Weight(widget.WeightLabel)))
+			heading := widget.SectionHeading(title).Style(style.FontWeight(style.Weight(widget.WeightLabel)))
+			if projects {
+				heading.Style(style.FontSize(widget.SizeBodyM), style.TextColor(widget.Of().Tertiary))
+			}
 			ui.DynamicOn(expanded, func(on bool) {
+				if projects && on {
+					return
+				}
 				arrow := widget.IconChevronDown
 				if !on {
 					arrow = widget.IconForward

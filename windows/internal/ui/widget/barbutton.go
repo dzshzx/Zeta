@@ -9,7 +9,7 @@ import (
 
 // 输入栏按钮共用同一高度，窄窗只保留图标。
 const (
-	BarButtonSize float32 = ControlMD
+	BarButtonSize float32 = ControlSM
 	BarIconSize   float32 = 18
 )
 

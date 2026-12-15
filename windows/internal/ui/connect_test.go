@@ -57,6 +57,13 @@ func TestConnectSwitch(t *testing.T) {
 	if open := f.sent("conv.open"); len(open) != 1 {
 		t.Fatalf("连上后打开：%v", open)
 	}
+	// 重连后默认回到最新消息，向上滚到首轮核对历史也已恢复。
+	list, ok := f.tt.Find("对话内容")
+	if !ok {
+		t.Fatal("重连后没有恢复消息列表")
+	}
+	f.tt.Scroll(list.Center(), 0, -3000)
+	f.tt.Frame()
 	f.see(t, "你好，介绍一下自己")
 	f.notSee(t, "「box」已断开")
 }

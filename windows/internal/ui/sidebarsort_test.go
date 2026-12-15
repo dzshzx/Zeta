@@ -16,6 +16,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func newFlatChatFixture(t *testing.T) *chatFixture {
+	t.Helper()
+	f := newChatFixture(t)
+	if err := f.hub.Settings().SetGroupSessionsByProject(false); err != nil {
+		t.Fatal(err)
+	}
+	tester.Refresh(f.tt)
+	return f
+}
+
 func (f *chatFixture) sortSample() {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "s1", Title: "修登录页", Cwd: "/home/box/web", Updated: at(14), Created: at(1), Replied: at(14), Rank: 400},
@@ -64,7 +74,7 @@ func (f *fixture) drag(t *testing.T, from, to string, below bool) {
 }
 
 func TestUnifiedManualSortDragsAndCrossGroupPins(t *testing.T) {
-	f := newChatFixture(t)
+	f := newFlatChatFixture(t)
 	f.sortSample()
 	f.tt.MoveTo(ui.Point{X: 120, Y: 500})
 	f.tt.Frame()
@@ -205,7 +215,7 @@ func TestSidebarSortPreviewKeysFollowMoves(t *testing.T) {
 }
 
 func TestSidebarSortLiveReorderPreviewAndCancel(t *testing.T) {
-	f := newChatFixture(t)
+	f := newFlatChatFixture(t)
 	f.sortSample()
 	f.tt.MoveTo(ui.Point{X: 400, Y: 500})
 	f.tt.Frame()
@@ -269,7 +279,7 @@ func TestSidebarSortLiveReorderPreviewAndCancel(t *testing.T) {
 
 // 回归：拖动时鼠标移到侧栏外或落在两行缝隙之间，依然按连续纵坐标精准定位；拖回原位松手不误打开会话。
 func TestSidebarSortGapOffAxisAndNoClickAfterDrag(t *testing.T) {
-	f := newChatFixture(t)
+	f := newFlatChatFixture(t)
 	f.sortSample()
 	f.tt.Frame()
 
@@ -307,7 +317,7 @@ func TestSidebarSortGapOffAxisAndNoClickAfterDrag(t *testing.T) {
 
 // 回归：长列表拖动到边缘后指针保持静止时，仍应随时间推进持续自动滚动（不被 layoutList 覆写停滞）。
 func TestSidebarSortEdgeAutoScroll(t *testing.T) {
-	f := newChatFixture(t)
+	f := newFlatChatFixture(t)
 	var list []hostlink.Session
 	for i := range 30 {
 		id := fmt.Sprintf("s%02d", i)
@@ -351,7 +361,7 @@ func TestSidebarSortEdgeAutoScroll(t *testing.T) {
 
 // 回归：按 Esc 取消拖动后，未松开左键继续移动不会重新起拖，松手时也不误打开会话，随后再次单击正常打开。
 func TestSidebarSortEscapeBlocksReDragAndClick(t *testing.T) {
-	f := newChatFixture(t)
+	f := newFlatChatFixture(t)
 	f.sortSample()
 	f.tt.Frame()
 
@@ -405,7 +415,7 @@ func TestSidebarSortEscapeBlocksReDragAndClick(t *testing.T) {
 
 // 回归：拖回原位并在行外停顿松手，被拖行立刻恢复可见，不卡在 Opacity(0) 透明隐身。
 func TestSidebarSortOffRowReleaseRestoresVisibility(t *testing.T) {
-	f := newChatFixture(t)
+	f := newFlatChatFixture(t)
 	f.sortSample()
 	f.tt.Frame()
 
@@ -424,7 +434,7 @@ func TestSidebarSortOffRowReleaseRestoresVisibility(t *testing.T) {
 
 // 回归：仅有 1 条置顶会话时向下拖过「对话」标题，能稳稳取消置顶并落到普通对话第 0 位，不跳过首位。
 func TestSidebarSortSinglePinnedUnpinLandsAtTop(t *testing.T) {
-	f := newChatFixture(t)
+	f := newFlatChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "p1", Title: "重点对话", Cwd: "/srv/p1", Updated: at(14), Rank: 500, Pinned: true},
 		{ID: "c1", Title: "普通第一", Cwd: "/srv/c1", Updated: at(13), Rank: 400},
@@ -453,7 +463,7 @@ func TestSidebarSortSinglePinnedUnpinLandsAtTop(t *testing.T) {
 
 // 回归：存在顶部 Problem 横幅且列表向下滚出横幅后，拖动会话依然按缓存的横幅高度精准定位。
 func TestSidebarSortScrolledPastProblemBanner(t *testing.T) {
-	f := newChatFixture(t)
+	f := newFlatChatFixture(t)
 	f.devices.Fail(f.id, "连接暂时中断")
 	var list []hostlink.Session
 	for i := range 25 {

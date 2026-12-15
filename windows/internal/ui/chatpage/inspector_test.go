@@ -106,7 +106,7 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 		t.Errorf("展开 300 DIP 右轨后输入栏中心应左移约 154 DIP：closedMid=%.1f openMid=%.1f", closedMid, openMid)
 	}
 
-	// 顶栏开关胶囊与「…」按钮垂直居中、互不重叠，且位于系统标题栏按钮左侧。
+	// 会话操作、摘要和工作区依次排列在第二行，和系统菜单栏分开。
 	toggleBtn, ok := f.tt.Find("隐藏摘要")
 	if !ok {
 		t.Fatalf("找不到顶栏开关胶囊：%q", f.tt.Texts())
@@ -118,11 +118,11 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 	if math.Abs(float64((toggleBtn.Y+toggleBtn.H/2)-(moreBtn.Y+moreBtn.H/2))) > 1 {
 		t.Errorf("开关胶囊 %v 与对话操作 %v 垂直中线未对齐", toggleBtn, moreBtn)
 	}
-	if toggleBtn.X+toggleBtn.W > moreBtn.X {
+	if moreBtn.X+moreBtn.W > toggleBtn.X {
 		t.Errorf("开关胶囊 %v 与对话操作 %v 发生重叠", toggleBtn, moreBtn)
 	}
-	if moreBtn.X+moreBtn.W > summaryWindowWidth-uitest.WindowTitleBar.Right {
-		t.Errorf("顶栏按钮 %v 侵入系统标题栏按钮区域", moreBtn)
+	if ws, ok := f.tt.Find(locales.WsShow()); !ok || toggleBtn.X+toggleBtn.W > ws.X || ws.X+ws.W > summaryWindowWidth {
+		t.Errorf("顶栏按钮 %v 与工作区按钮重叠或越界", moreBtn)
 	}
 
 	// 悬停开关胶囊 1 秒后出现悬停提示，且提示框不压出顶栏或右侧。
@@ -209,7 +209,7 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 		t.Fatalf("宽窗下顶栏开关状态异常：ok=%v info=%+v", ok, btn)
 	}
 
-	// 侧栏展开（280 DIP）并将窗口缩窄到 800：聊天页仅余 519 DIP < 720 DIP，自动隐藏右轨且 findBar 不向左溢出到侧栏区域。
+	// 侧栏展开（260 DIP）并将窗口缩窄到 800：聊天页仅余 539 DIP < 720 DIP，自动隐藏右轨且 findBar 不向左溢出到侧栏区域。
 	f.tt.Resize(800, 860)
 	f.notSee(t, "任务进度", "隐藏摘要")
 	btn, ok = f.tt.AccessByRole(ui.RoleButton, "显示摘要")

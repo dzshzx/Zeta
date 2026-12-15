@@ -11,7 +11,11 @@ import (
 // 个数用次要文字色，比 NavItem 行尾的快捷键提示显眼一档。
 func NavCount(icon *ui.SVG, label string, count int, tip string, selected bool) ui.Element {
 	k := Of()
-	row := navRow(icon, label, selected, func() {
+	row := SidebarAction(ui.ButtonBase(), icon, label)
+	if selected {
+		Surface{Shape: ShapeRow, Fill: k.Selected}.PaintSidebarInteractive(row)
+	}
+	row.Children(func() {
 		if count > 0 {
 			ui.Box().Style(s.MinWidth(20), s.Height(20), s.Padding(0, 6), s.Radius(RadiusPill), s.Background(k.Chip), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).
 				Children(func() {

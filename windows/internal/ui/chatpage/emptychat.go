@@ -91,11 +91,6 @@ func (a *Page) workingDirectory(p *chatPane, below bool) {
 		return a.hub.Name(p.src.Backend) + " · " + a.harness(p).Names.Title + " · " + a.chatCwd(p)
 	})
 	copyPath := func() { chatview.CopyFilePath(a.chatCwd(p)) }
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyC, func() {
-		if a.chatCwd(p) != "" {
-			copyPath()
-		}
-	})
 	menu := func(m *ui.Menu) {
 		if a.chatCwd(p) != "" {
 			m.Item(locales.ChatCopyFilePath()).Shortcut(ui.Cmd|ui.Shift, ui.KeyC).OnClick(copyPath)

@@ -39,9 +39,9 @@ const (
 	RadiusRow      float32 = 10  // 侧栏会话行、步骤卡
 	RadiusCard     float32 = 12  // 分组卡片、弹出菜单、文件标签、图片缩略图
 	RadiusBlock    float32 = 16  // 代码块、命令块、提示预览块
-	RadiusBubble   float32 = 18  // 用户消息气泡
+	RadiusBubble   float32 = 21  // 用户消息气泡
 	RadiusDialog   float32 = 20  // 居中对话框
-	RadiusComposer float32 = 28  // 输入栏、排队条与贴输入栏的确认卡片
+	RadiusComposer float32 = 22  // 输入栏、排队条与贴输入栏的确认卡片
 	RadiusPill     float32 = 999 // 胶囊按钮、徽章、筛选胶囊
 )
 

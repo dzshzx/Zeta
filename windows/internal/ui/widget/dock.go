@@ -6,9 +6,8 @@ import (
 )
 
 // 聊天底部停靠区几何参数：
-// 托盘左右内缩 DockTrayInset，并通过 DockTrayOverlap 向下延展至底座顶角 G2 连续圆角弯弧之下
-// （ShapeComposer r=28 在 x=16 处弯弧纵深约 2.4 DIP，远小于 8 DIP），由上层不透明底座遮盖衔接区，
-// 避免底角悬空断线。
+// 托盘左右内缩 DockTrayInset，底部延伸到输入卡片顶角下方 DockTrayOverlap。
+// 两者重叠的部分由不透明的底座遮盖，避免底角悬空断线。
 
 const (
 	DockTrayInset   float32 = 20
@@ -23,7 +22,7 @@ func DockSurface(k *Colors) Surface {
 
 // DockShadow 为聊天底部主底座施加统一投影（全底部仅主底座带阴影，附着托盘不加阴影）。
 func DockShadow(e ui.Element, k *Colors) ui.Element {
-	return e.Style(s.Shadow(s.BoxShadow{Y: 2, Blur: 16, Color: k.PanelShadow}))
+	return e.Style(s.Shadow(s.BoxShadow{Y: 2, Blur: 24, Color: k.PanelShadow}))
 }
 
 // DockTraySurface 返回紧贴主底座上方的无阴影附着托盘表面：仅保留顶角连续圆角，底边开放。

@@ -83,13 +83,13 @@ func (f *fixture) view() {
 		}
 		s.shown = s.tasks
 	})
-	k := widget.Of()
 	width := ui.NewSignal(s.width)
 	ui.Split(width, func() {
 		// 外壳只展示测试中用到的侧栏控件和会话。设备和会话清单变化才重建。
 		chatBranch(func() hub.StateRevs { return f.hub.StateRevs() }, f.sidebar)
 	}, func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(viewstate.Bind(func() style.Color {
+			k := widget.Of()
 			if s.tasks {
 				return k.Page
 			}
