@@ -470,17 +470,18 @@ func (p *Page) pageControls() any {
 		return struct {
 			load                      loadState
 			working, adding, deleting bool
+			problem                   string
 			target                    *coreapi.AgyPlugin
-		}{s.load, s.working, s.addOpen, s.removeAsk, s.removing}
+		}{s.load, s.working, s.addOpen, s.removeAsk, s.addProblem, s.removing}
 	case viewHooks:
 		h := &p.hooks
 		return struct {
 			load                       loadState
 			working, editing, deleting bool
-			event, scope               string
+			event, scope, problem      string
 			target                     *coreapi.AgyHookEntry
 		}{
-			h.load, h.working, h.editOpen, h.deleteAsk, h.draft.Event, h.draft.Scope, h.deleting,
+			h.load, h.working, h.editOpen, h.deleteAsk, h.draft.Event, h.draft.Scope, h.editProblem, h.deleting,
 		}
 	case viewSidecars:
 		return struct {
@@ -584,14 +585,6 @@ func area(value *string, minLines, maxLines int) *ui.TextAreaElement {
 	in := widget.TextArea(value, minLines, maxLines)
 	in.Style(s.LineHeight(1.5))
 	return in
-}
-
-func dialog(open *bool, title string, fn, buttons func()) {
-	widget.Dialog(open, func() {
-		widget.DialogTitle(title, "")
-		widget.DialogBody(12, fn)
-		widget.ButtonBar(buttons)
-	})
 }
 
 // 提交时禁用两侧操作，成功后由调用方关闭，失败时保留草稿和错误提示。

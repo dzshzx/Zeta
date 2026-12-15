@@ -48,7 +48,7 @@ func Alert(open *bool, title, message string, actions ...Action) {
 
 // AlertWithDismiss 在用户按 Esc 或点遮罩时额外执行 dismiss，供调用方清理待确认事项。
 func AlertWithDismiss(open *bool, title, message string, dismiss func(), actions ...Action) {
-	dialog(open, DialogWidth, func(close func()) {
+	dialog(open, DialogWidth, nil, func(close func()) {
 		DialogTitle(title, message)
 		focus := -1
 		for i, a := range actions {
@@ -119,14 +119,28 @@ func WideDialog(open *bool, width float32, fn func(), dismiss ...func()) {
 	if len(dismiss) > 0 {
 		dismissed = dismiss[0]
 	}
-	dialog(open, width, func(func()) { fn() }, dismissed)
+	dialog(open, width, nil, func(func()) { fn() }, dismissed)
 }
 
-func dialog(open *bool, width float32, fn func(close func()), dismissed func()) {
+// FormDialog 固定标题和按钮，只让表单内容滚动。提交期间拒绝 Esc 和遮罩关闭，
+// 请求完成后调用方仍可直接修改 open。无需等待结果的表单可传 nil。
+func FormDialog(open, busy *bool, width float32, title string, fields, buttons func()) {
+	dialog(open, width, busy, func(func()) {
+		DialogTitle(title, "")
+		DialogBody(12, fields).Key("form-body").Style(s.MaxHeight(520))
+		ButtonBar(buttons)
+	}, nil)
+}
+
+func dialog(open *bool, width float32, busy *bool, fn func(close func()), dismissed func()) {
 	c := ui.Current()
 	show := modelSignal(open)
 	ui.Watch(show.Get, func(on, _ bool) {
 		if !on && *open {
+			if busy != nil && *busy {
+				show.Set(true)
+				return
+			}
 			*open = false
 			if dismissed != nil {
 				dismissed()
@@ -159,8 +173,8 @@ func dialog(open *bool, width float32, fn func(close func()), dismissed func()) 
 
 // DialogBody 只滚动标题与操作栏之间的内容。横向留白放在滚动区内，
 // 顶部留 3 DIP，防止首个控件的焦点环被截断。
-func DialogBody(gap float32, fn func()) {
-	ScrollBody().Children(func() {
+func DialogBody(gap float32, fn func()) ui.Element {
+	return ScrollBody().Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(3, DialogPadding, 8, DialogPadding), s.Gap(gap)).Children(fn)
 	})
 }
@@ -200,7 +214,7 @@ func ButtonBarWith(left, right func()) {
 
 // InputDialog 收集单行文字。输入满足 valid 时，点击确认或在输入框按 Enter 会关闭并提交。
 func InputDialog[V ui.StringValue](open *bool, title string, summary V, value *string, label, confirm string, valid func() bool, submit func()) {
-	dialog(open, DialogWidth, func(close func()) {
+	dialog(open, DialogWidth, nil, func(close func()) {
 		commit := viewstate.Action(func() {
 			if valid() {
 				close()

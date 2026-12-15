@@ -11,13 +11,14 @@ import (
 )
 
 type pluginsState struct {
-	list      []coreapi.AgyPlugin
-	load      loadState
-	working   bool
-	addOpen   bool
-	addTarget string
-	removing  *coreapi.AgyPlugin
-	removeAsk bool
+	list       []coreapi.AgyPlugin
+	load       loadState
+	working    bool
+	addProblem string
+	addOpen    bool
+	addTarget  string
+	removing   *coreapi.AgyPlugin
+	removeAsk  bool
 }
 
 func (p *Page) openPlugins() {
@@ -44,7 +45,7 @@ func (p *Page) pluginsPage() {
 	s := &p.plugins
 	widget.HeaderWith(locales.ClaudecfgAgyPlugins(), p.back, func() {
 		widget.SmallPrimaryButton(locales.ClaudecfgAgyPluginInstall()).Disabled(s.working).OnClick(viewstate.Action(func() {
-			s.addOpen, s.addTarget = true, ""
+			s.addOpen, s.addTarget, s.addProblem = true, "", ""
 		}))
 	})
 	widget.Body("agy-plugins", func() {
@@ -101,13 +102,18 @@ func (p *Page) pluginCall(do func(ctx context.Context) ([]coreapi.AgyPlugin, err
 			}
 			p.plugins.working = false
 			if err != nil {
-				p.failed(locales.ClaudecfgChangeFailed(), err)
+				if p.plugins.addOpen {
+					p.plugins.addProblem = err.Error()
+				} else {
+					p.failed(locales.ClaudecfgChangeFailed(), err)
+				}
 				if p.plugins.load.pending() {
 					p.reloadPlugins()
 				}
 				return
 			}
 			p.plugins.list = list
+			p.plugins.addOpen = false
 			p.plugins.load.succeed()
 		}
 	})
@@ -127,7 +133,7 @@ func (p *Page) installPlugin() {
 	if target == "" {
 		return
 	}
-	p.plugins.addOpen = false
+	p.plugins.addProblem = ""
 	p.pluginCall(func(ctx context.Context) ([]coreapi.AgyPlugin, error) {
 		return p.opts.Core.InstallPlugin(ctx, target)
 	})
@@ -142,8 +148,11 @@ func (p *Page) uninstallPlugin(name string) {
 func (p *Page) pluginDialogs() {
 	s := &p.plugins
 	if s.addOpen {
-		dialog(&s.addOpen, locales.ClaudecfgAgyPluginInstall(), func() {
+		widget.FormDialog(&s.addOpen, &s.working, widget.DialogWidth, locales.ClaudecfgAgyPluginInstall(), func() {
 			widget.InputField("pl-target", &s.addTarget, locales.ClaudecfgAgyPluginTarget(), locales.ClaudecfgAgyPluginTargetHint(), "", 1).Disabled(s.working)
+			if s.addProblem != "" {
+				problemText(s.addProblem)
+			}
 		}, func() {
 			widget.DialogButton(locales.CommonCancel(), widget.Plain).Disabled(s.working).OnClick(viewstate.Action(func() { s.addOpen = false }))
 			widget.DialogButton(locales.ClaudecfgAgyPluginInstall(), widget.Recommend).

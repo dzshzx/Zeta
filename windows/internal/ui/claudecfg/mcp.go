@@ -181,7 +181,7 @@ func (p *Page) mcpPage() {
 	m := &p.mcp
 	widget.HeaderWith(locales.ClaudecfgMcpServers(), p.back, func() {
 		widget.SmallButton(locales.ClaudecfgMcpRecheck()).Disabled(m.checking).OnClick(viewstate.Action(p.checkMcp))
-		widget.SmallPrimaryButton(locales.ClaudecfgMcpAdd()).OnClick(viewstate.Action(func() { m.adding, m.form = true, serverForm{typ: "http"} }))
+		widget.SmallPrimaryButton(locales.ClaudecfgMcpAdd()).Disabled(m.form.working).OnClick(viewstate.Action(func() { m.adding, m.form = true, serverForm{typ: "http"} }))
 	})
 	widget.Body("mcp", func() {
 		footer := locales.ClaudecfgMcpFooter()
@@ -253,7 +253,7 @@ func formProblem(f serverForm) string {
 func (p *Page) addServerDialog() {
 	m := &p.mcp
 	f := &m.form
-	dialog(&m.adding, locales.ClaudecfgMcpAdd(), func() {
+	widget.FormDialog(&m.adding, &f.working, widget.DialogWidth, locales.ClaudecfgMcpAdd(), func() {
 		labels := []string{}
 		selected := 0
 		for i, st := range serverTypes {
@@ -287,10 +287,14 @@ func (p *Page) addServerDialog() {
 func (p *Page) addServer() {
 	m := &p.mcp
 	f := m.form
+	if !m.adding || f.working {
+		return
+	}
 	if m.form.problem = formProblem(f); m.form.problem != "" {
 		return
 	}
 	m.form.working = true
+	stay := p.topScope()
 	p.async(func(ctx context.Context) func() {
 		name := strings.TrimSpace(f.name)
 		var err error
@@ -305,6 +309,12 @@ func (p *Page) addServer() {
 			err = p.opts.Core.AddHTTPMcp(ctx, coreapi.HTTPMcp{Name: name, Type: f.typ, URL: strings.TrimSpace(f.url), Token: strings.TrimSpace(f.token)})
 		}
 		return func() {
+			if !stay.Alive() {
+				if err != nil {
+					p.failed(locales.ClaudecfgChangeFailed(), err)
+				}
+				return
+			}
 			m.form.working = false
 			if err != nil {
 				m.form.problem = err.Error()
@@ -445,7 +455,7 @@ func (p *Page) toolsSection() {
 func (p *Page) mcpServerDialogs() {
 	m := &p.mcp
 	s := m.detail
-	dialog(&m.tokenOpen, locales.ClaudecfgMcpAuth(), func() {
+	widget.FormDialog(&m.tokenOpen, nil, widget.DialogWidth, locales.ClaudecfgMcpAuth(), func() {
 		ui.Text(locales.ClaudecfgMcpTokenHint()).Style(style.FontSize(widget.SizeBodyS), style.LineHeight(1.45), style.TextColor(widget.Of().Secondary), style.Width(style.Fill))
 		widget.PasswordField("token", &m.token, &m.showToken, "Bearer Token", "Bearer Token", "", false).AutoFocus()
 	}, func() {

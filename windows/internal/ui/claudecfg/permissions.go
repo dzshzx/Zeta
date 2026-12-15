@@ -525,7 +525,7 @@ func (p *Page) ruleDialog(e *ruleEdit) {
 	if e.original != nil {
 		title = locales.ClaudecfgPermEditRuleTitle()
 	}
-	dialog(&e.open, title, func() {
+	widget.FormDialog(&e.open, &e.saving, widget.DialogWidth, title, func() {
 		labels := []string{}
 		selected := 0
 		for i, b := range behaviors {
@@ -550,7 +550,7 @@ func (p *Page) ruleDialog(e *ruleEdit) {
 }
 
 func (p *Page) dirsDialog(e *dirsEdit) {
-	dialog(&e.open, locales.ClaudecfgPermAdditionalDirs(), func() {
+	widget.FormDialog(&e.open, &e.saving, widget.DialogWidth, locales.ClaudecfgPermAdditionalDirs(), func() {
 		widget.FormField(locales.ClaudecfgPermAdditionalDirs(), locales.ClaudecfgPermAdditionalDirsHint(), "", func() {
 			area(&e.text, 4, 10).
 				Placeholder(locales.ClaudecfgPermAdditionalDirsPlaceholder()).
@@ -567,35 +567,29 @@ func (p *Page) dirsDialog(e *dirsEdit) {
 }
 
 func (p *Page) autoModeDialog(e *autoModeEdit) {
-	widget.WideDialog(&e.open, 560, func() {
-		widget.DialogTitle(locales.ClaudecfgPermAutoMode(), "")
-		widget.ScrollBody().Key("perm-automode-scroll").Style(mygostyle.MaxHeight(520)).Children(func() {
-			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, widget.DialogPadding, 8, widget.DialogPadding), mygostyle.Gap(12)).Children(func() {
-				widget.Footnote(locales.ClaudecfgPermAutoModeHint())
-				fields := []struct {
-					key, label string
-					val        *string
-				}{
-					{"am-allow", locales.ClaudecfgPermAutoModeAllow(), &e.allow},
-					{"am-env", locales.ClaudecfgPermAutoModeEnv(), &e.environment},
-					{"am-hard-deny", locales.ClaudecfgPermAutoModeHardDeny(), &e.hardDeny},
-					{"am-soft-deny", locales.ClaudecfgPermAutoModeSoftDeny(), &e.softDeny},
-				}
-				for _, f := range fields {
-					widget.FormField(f.label, "", "", func() {
-						area(f.val, 2, 5).Placeholder(locales.ClaudecfgPermAutoModeLineHint()).Key(f.key).Label(f.label).
-							Disabled(e.saving).
-							Style(mygostyle.Width(mygostyle.Fill))
-					})
-				}
-				if e.problem != "" {
-					problemText(e.problem)
-				}
+	widget.FormDialog(&e.open, &e.saving, 560, locales.ClaudecfgPermAutoMode(), func() {
+		widget.Footnote(locales.ClaudecfgPermAutoModeHint())
+		fields := []struct {
+			key, label string
+			val        *string
+		}{
+			{"am-allow", locales.ClaudecfgPermAutoModeAllow(), &e.allow},
+			{"am-env", locales.ClaudecfgPermAutoModeEnv(), &e.environment},
+			{"am-hard-deny", locales.ClaudecfgPermAutoModeHardDeny(), &e.hardDeny},
+			{"am-soft-deny", locales.ClaudecfgPermAutoModeSoftDeny(), &e.softDeny},
+		}
+		for _, f := range fields {
+			widget.FormField(f.label, "", "", func() {
+				area(f.val, 2, 5).Placeholder(locales.ClaudecfgPermAutoModeLineHint()).Key(f.key).Label(f.label).
+					Disabled(e.saving).
+					Style(mygostyle.Width(mygostyle.Fill))
 			})
-		})
-		widget.ButtonBar(func() {
-			submitButtons(&e.open, e.saving, locales.CommonSave(), locales.ClaudecfgPermSaving(), p.saveAutoMode)
-		})
+		}
+		if e.problem != "" {
+			problemText(e.problem)
+		}
+	}, func() {
+		submitButtons(&e.open, e.saving, locales.CommonSave(), locales.ClaudecfgPermSaving(), p.saveAutoMode)
 	})
 }
 
