@@ -190,25 +190,24 @@ func (st *Store) SetAutoCompactEnabled(ctx context.Context, enabled bool) (Defau
 	})
 }
 
-// SetAutoCompactLimit 写入或清除 Codex 的自动压缩阈值（model_auto_compact_token_limit）与计数范围（model_auto_compact_token_limit_scope）。
-// percent 和 tokens 同为 0 恢复默认。固定值只用于保留用户在外部设置的阈值。
-func (st *Store) SetAutoCompactLimit(ctx context.Context, percent int, tokens int64, scope string) (Defaults, error) {
-	if !st.spec.Caps().AutoCompactLimit {
-		return Defaults{}, st.unsupportedConfigErr()
-	}
-	if tokens < 0 || (percent != 0 && tokens != 0) {
-		return Defaults{}, st.unsupportedConfigErr()
-	}
-	scope = strings.TrimSpace(scope)
-	if scope != "" && !hasOptionValue(st.spec.Info().AutoCompactLimitScopes, scope) {
+// SetAutoCompactLimit 只修改传入的字段，避免旧页面回写另一端刚改的值。比例为零时恢复默认。
+func (st *Store) SetAutoCompactLimit(ctx context.Context, percent *int, scope *string) (Defaults, error) {
+	if !st.spec.Caps().AutoCompactLimit || (percent == nil) == (scope == nil) {
 		return Defaults{}, st.unsupportedConfigErr()
 	}
 	return st.withEffectiveModel(ctx, func() (Defaults, error) {
 		return st.editCodexCompact(func(s *object, entries []codexCachedModel) error {
-			if !setCodexLimit(s, entries, percent, tokens) {
+			if scope != nil {
+				v := strings.TrimSpace(*scope)
+				if v != "" && !hasOptionValue(st.spec.Info().AutoCompactLimitScopes, v) {
+					return st.unsupportedConfigErr()
+				}
+				setOrDelete(s, "model_auto_compact_token_limit_scope", optional(v))
+				return nil
+			}
+			if !setCodexLimit(s, entries, *percent) {
 				return st.unsupportedConfigErr()
 			}
-			setOrDelete(s, "model_auto_compact_token_limit_scope", optional(scope))
 			return nil
 		})
 	})

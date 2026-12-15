@@ -480,12 +480,12 @@ func (p *Page) autoCompactLimitRows(l *widget.List, d coreapi.Defaults, disabled
 			if i > len(d.AutoCompactChoices) {
 				return
 			}
-			percent, scope := 0, ""
+			percent := 0
 			if i > 0 {
-				percent, scope = d.AutoCompactChoices[i-1].Percent, d.AutoCompactTokenLimitScope
+				percent = d.AutoCompactChoices[i-1].Percent
 			}
 			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
-				return p.opts.Core.SetAutoCompactLimit(ctx, percent, 0, scope)
+				return p.opts.Core.SetAutoCompactLimit(ctx, percent)
 			})
 		})
 	})
@@ -495,11 +495,7 @@ func (p *Page) autoCompactLimitRows(l *widget.List, d coreapi.Defaults, disabled
 		scopeValues, scopeLabels := optionChoices(scopes, locales.ClaudecfgAutoCompactScopeDefault())
 		valueChoice(l, "auto-compact-scope", locales.ClaudecfgAutoCompactScope(), scopeValues, scopeLabels, d.AutoCompactTokenLimitScope, disabled, func(scope string) {
 			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
-				var tokens int64
-				if d.AutoCompactPercent == 0 {
-					tokens = d.AutoCompactTokenLimit
-				}
-				return p.opts.Core.SetAutoCompactLimit(ctx, d.AutoCompactPercent, tokens, scope)
+				return p.opts.Core.SetAutoCompactScope(ctx, scope)
 			})
 		})
 	}

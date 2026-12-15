@@ -113,19 +113,13 @@ class ClaudeConfigCore(
     fun setCompactWindow(tokens: Long?): ClaudeDefaults =
         parseDefaults(result("config.defaults.setCompactWindow") { put("value", tokens ?: 0L) })
 
-    /** Codex 的自动压缩比例与计数范围。只改计数范围时保留已有的固定阈值。 */
-    fun setAutoCompactLimit(
-        percent: Int?,
-        scope: String = "",
-        fixedTokens: Long? = null,
-    ): ClaudeDefaults =
+    fun setAutoCompactLimit(percent: Int?): ClaudeDefaults =
         parseDefaults(
-            result("config.defaults.setAutoCompactLimit") {
-                put("percent", percent ?: 0)
-                put("value", if (percent == null) fixedTokens ?: 0L else 0L)
-                put("scope", scope)
-            },
+            result("config.defaults.setAutoCompactLimit") { put("percent", percent ?: 0) },
         )
+
+    fun setAutoCompactScope(scope: String): ClaudeDefaults =
+        parseDefaults(result("config.defaults.setAutoCompactLimit") { put("scope", scope) })
 
     /** 设置这台设备上新对话的默认权限模式。 */
     fun setDefaultPermissionMode(mode: String): ClaudeDefaults =
