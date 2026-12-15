@@ -175,21 +175,25 @@ object ImageStore {
     ): Picture? {
         val previous = cache.get(key)
         if (previous != null && previous.fits(cropPx)) return previous
-        val bytes = previous?.bytes ?: originals.get(key) ?: runCatching { fetch() }.getOrNull()
+        val cachedBytes = previous?.bytes ?: originals.get(key)
+        val bytes = cachedBytes ?: runCatching { fetch() }.getOrNull()
         if (bytes == null) {
             failed.add(key)
             return null
         }
-        val loaded = runCatching {
-            Picture(Images.decodeWithin(bytes, decodeMaxEdge(ref), cropPx), bytes, cropPx)
-        }
-            .onFailure {
-                if (it is Exception)
-                    failedDecodes.put(key, failedDecodes.get(key).orEmpty() + cropPx)
+        val loaded =
+            runCatching {
+                Picture(Images.decodeWithin(bytes, decodeMaxEdge(ref), cropPx), bytes, cropPx)
             }
-            .getOrNull()
+                .onFailure {
+                    if (it is Exception)
+                        failedDecodes.put(key, failedDecodes.get(key).orEmpty() + cropPx)
+                }
+                .getOrNull() ?: return null
+        // 新取得的原图已经能解码，先前损坏响应留下的失败记录不再适用。
+        if (cachedBytes == null) failedDecodes.remove(key)
         // 大图解码失败不影响已有缩略图；超出预算的单张图不能把整批其他位图挤掉。
-        if (loaded != null && loaded.size <= PICTURE_BUDGET) {
+        if (loaded.size <= PICTURE_BUDGET) {
             originals.remove(key)
             cache.put(key, loaded)
         } else if (previous == null) {
