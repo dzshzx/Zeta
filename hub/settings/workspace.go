@@ -12,6 +12,12 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
+// 摘要的拖动范围与落盘校验使用同一组 DIP 限制。
+const (
+	MinSummaryWidth = 240
+	MaxSummaryWidth = 480
+)
+
 const (
 	keyWorkspaces     = "desktopWorkspaces"
 	keySummaryPinned  = "desktopSummaryPinned"
@@ -155,7 +161,7 @@ func keepWorkspaces(rows, out []string, keep func(workspaceKey) bool) []string {
 }
 
 func (w Workspace) clean() Workspace {
-	if !(w.SummaryWidth >= 240 && w.SummaryWidth <= 480) {
+	if !(w.SummaryWidth >= MinSummaryWidth && w.SummaryWidth <= MaxSummaryWidth) {
 		w.SummaryWidth = 0
 	}
 	if !(w.Width > 0 && w.Width < 1) {

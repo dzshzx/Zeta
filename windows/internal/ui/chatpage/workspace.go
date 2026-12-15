@@ -55,7 +55,7 @@ type workspace struct {
 	autoHidden, docked bool
 	popup              *ui.Signal[bool]
 	key                workspaceKey
-	restoring          bool
+	suspendSave        bool
 	watched            *subagentView
 	repo               workspaceRepo
 }

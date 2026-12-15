@@ -2,7 +2,6 @@ package chatpage
 
 import (
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -45,22 +44,25 @@ func (a *Page) mentionChoices(p *chatPane, text string, load bool) (choices []ag
 			budget--
 		}
 	}
-	ids := map[string]bool{}
-	for _, id := range p.state.SubagentCandidates() {
-		ids[id] = true
+	// 候选身份随代理数据更新，能否发送仍逐项读取实时权限。
+	if s.candidates == nil || s.candidateRev != p.crews.revision || s.candidateSession != p.state.Session {
+		s.candidates = make(map[string]bool)
+		for _, id := range p.state.SubagentCandidates() {
+			s.candidates[id] = true
+		}
+		s.candidateRev, s.candidateSession = p.crews.revision, p.state.Session
 	}
+	ids := s.candidates
 	for _, rows := range [][]agentPanelRow{p.crews.agents.active, p.crews.agents.done} {
 		for _, r := range rows {
 			if (!ids[r.id] && !ids[r.taskID]) || !strings.Contains(strings.ToLower(r.name), prefix) {
 				continue
 			}
 			id := r.id
-			q := s.queries[id]
-			if load && budget > 0 && (q == nil || q.conv != p.src.Conv || q.session != p.state.Session || (!q.pending && a.now().Sub(q.at) >= 30*time.Second)) {
-				a.queryAgent(p, id)
-				q = s.queries[id]
+			if load && budget > 0 && a.queryAgent(p, id) {
 				budget--
 			}
+			q := s.queries[id]
 			if q != nil && q.pending {
 				pending = true
 			}

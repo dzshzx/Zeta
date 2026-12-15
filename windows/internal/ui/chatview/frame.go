@@ -2,9 +2,22 @@ package chatview
 
 import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+// 正文和输入卡片对齐。窄窗各留一份内边距，摘要按正文目标宽度计算让位距离。
+const (
+	ContentWidth      = 736
+	ContentInset      = 12
+	ContentFrameWidth = ContentWidth + 2*ContentInset
+)
+
+// PromptBubble 共用主对话和子代理任务的气泡外形，文本排版由各自的内容决定。
+func PromptBubble(edge s.Color) ui.Element {
+	return widget.Surface{Shape: widget.ShapeBubble, Fill: widget.Of().Bubble, Edge: edge}.Paint(ui.Column()).Style(s.MaxWidth(s.Percent(bubbleWidthPercent)), s.Padding(10.5, 16))
+}
 
 func chatColumn() ui.Element {
 	return ui.Column().Style(s.Width(s.Fill), s.MaxWidth(ContentWidth), s.AlignSelf(s.Center))

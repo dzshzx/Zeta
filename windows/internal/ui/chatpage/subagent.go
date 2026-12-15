@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -217,9 +218,25 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 		ui.Show(viewstate.Bind(func() bool { return current().State == sessionproto.SubagentRunning }), func() { working().Style(style.Padding(10, 0, 14, 0)) })
 	}
 	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Background(widget.Of().Window)).Children(func() {
-		ui.DynamicOn(viewstate.Changes(), func(uint64) {
-			a.subagentHeader(p, v, current(), inRail, back)
-		})
+		type headerKey struct {
+			crews    crewsKey
+			rev      int
+			controls chat.SubagentControls
+			model    string
+			stopping bool
+		}
+		chatBranch(func() headerKey {
+			s := current()
+			controls := p.agentControls(v.toolUseID)
+			model := controls.Model
+			if s.Meta != nil {
+				model = cmp.Or(s.Meta.Model, model)
+			}
+			if model != "" {
+				model = a.modelDisplayName(p, model)
+			}
+			return headerKey{p.crews.key, s.Rev, controls, model, p.agents.control.stopping}
+		}, func() { a.subagentHeader(p, v, current(), inRail, back) })
 		l.View().Style(style.Grow(1), style.MinHeight(0))
 		a.agentMessageField(p, v)
 	})
@@ -279,7 +296,7 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 	}
 	bar.Children(func() {
 		widget.FlatButton(widget.IconBack, locales.WidgetBack(), widget.FlatMD, widget.FlatIconMD).OnClick(back)
-		agentAvatar(id, 24)
+		agentAvatar(id, agentRowAvatar)
 		ui.Text(name).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightPageTitle)), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).Tooltip(hint)
 		if len(model) > 0 {
 			text := strings.Join(model, " · ")
@@ -297,11 +314,18 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.MinHeight(26), style.Gap(8), style.Padding(0, 16, 6, 24), style.NoShrink(true)).Children(func() {
 		ui.Text(state).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.StatusTextColor(k, tone)), style.SingleLine(true), style.NoShrink(true))
 		if started > 0 && (running || ended >= started) {
-			elapsed := ended - started
+			var clock func() time.Time
 			if running {
-				elapsed = a.tickSince(started)
+				elapsed := max(a.now().UnixMilli()-started, 0)
+				clock = a.agentClockAfter(time.Second-time.Duration(elapsed%1000)*time.Millisecond, time.Second)
 			}
-			ui.Text(tasks.FormatElapsedIn(i18n.Locale(), elapsed)).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
+			ui.Text(func() string {
+				elapsed := ended - started
+				if clock != nil {
+					elapsed = max(clock().UnixMilli()-started, 0)
+				}
+				return tasks.FormatElapsedIn(i18n.Locale(), elapsed)
+			}).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
 		}
 		if len(facts) > 0 {
 			text := strings.Join(facts, " · ")
@@ -344,8 +368,8 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 func promptBlock(v *subagentView, prompt string) {
 	k := widget.Of()
 	long := utf8.RuneCountInString(prompt) > 160 || strings.Count(prompt, "\n") > 2
-	widget.Surface{Shape: widget.ShapeBubble, Fill: k.Bubble}.Paint(ui.Column()).
-		Style(style.AlignSelf(style.End), style.MaxWidth(style.Percent(80)), style.Padding(10.5, 16), style.Margin(4, 0, 12, 0)).
+	chatview.PromptBubble(style.Color{}).
+		Style(style.AlignSelf(style.End), style.Margin(4, 0, 12, 0)).
 		ContextMenu(func(m *ui.Menu) {
 			m.Item(locales.CommonCopy()).OnClick(func() { chatview.CopyMarkdown(prompt) })
 		}).Children(func() {

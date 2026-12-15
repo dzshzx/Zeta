@@ -24,6 +24,10 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+internal val AgentRowAvatarSize = 24.dp
+private val AgentRowGap = 12.dp
+internal val AgentRowTextInset = AgentRowAvatarSize + AgentRowGap
+
 /** 聊天面板、执行树和后台任务共用同一行。头像与名称对齐，摘要从名称左边起，能用到行尾。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -54,14 +58,14 @@ internal fun AgentListRow(
                 )
                 .heightIn(min = 44.dp)
                 .padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(AgentRowGap),
         verticalAlignment =
             if (preview.isBlank() && meta.isBlank()) Alignment.CenterVertically else Alignment.Top,
     ) {
         AgentAvatar(id)
         Column(Modifier.weight(1f)) {
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = AgentRowAvatarSize),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {

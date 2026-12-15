@@ -42,6 +42,8 @@
 
 ### 跨端界面、侧栏与交互
 
+- [ ] **让 Android 和 Windows 的子代理头像共用一份图案和配色定义，确保同一代理在两端显示一致。**（起点 `windows/internal/ui/chatpage/agent_avatar.go`）
+
 - [ ] **缩短 Android 长篇 PDF 首屏等待时间，确保混合纸张尺寸的文档滚动时不跳页。**（起点 `PdfPreviewPage.kt` 的 `openPdfSession`）
 
 - [ ] **页面更换生命周期所有者时，让毛玻璃背景跟随新的页面暂停和恢复。**（起点 `ui/components/miuix/MiuixBlur.kt`）

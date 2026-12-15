@@ -42,8 +42,12 @@ func (s State) agentIDs(stopping bool) []string {
 		}
 	}
 	for _, r := range NonSwarmAgentTreeRoots(s.AgentTree, s.Swarm) {
+		if !stopping {
+			add(r.ID)
+			continue
+		}
 		t, listed := s.AgentTask(r.ID)
-		if stopping && (!AgentTreeRootOngoing(r, s.Process) || listed && t.Stopping) {
+		if !AgentTreeRootOngoing(r, s.Process) || listed && t.Stopping {
 			continue
 		}
 		if s.CanQuerySubagents() {

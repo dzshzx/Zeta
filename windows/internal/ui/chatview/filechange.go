@@ -10,27 +10,6 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-func diffCounts(d *items.Diff) (added, removed, total int) {
-	if d == nil {
-		return 0, 0, 0
-	}
-	if len(d.Hunks) == 0 && (d.Deferred || d.Added > 0 || d.Removed > 0 || d.LineCount > 0) {
-		return d.Added, d.Removed, d.LineCount
-	}
-	for _, h := range d.Hunks {
-		for _, l := range h.Lines {
-			switch l.Kind {
-			case items.Added:
-				added++
-			case items.Removed:
-				removed++
-			}
-		}
-		total += len(h.Lines)
-	}
-	return added, removed, total
-}
-
 func diffLabel(d *items.Diff) string {
 	switch {
 	case d.Created:

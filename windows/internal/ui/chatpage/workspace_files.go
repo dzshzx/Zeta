@@ -16,6 +16,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const workspaceFileRowHeight = 30
+
+func workspacePathLabel(text string, ink style.Color) ui.Element {
+	return ui.Text(text).Style(style.Grow(1), style.MinWidth(0), style.FontSize(widget.SizeBodyS), style.TextColor(ink), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
+}
+
 // 每个目录只在首次展开时读取。刷新或换工作目录时整体更换缓存，迟到的应答仍指向旧目录。
 type workspaceFiles struct {
 	conv                        *chat.Conversation
@@ -56,7 +62,7 @@ func (a *Page) workspaceFilesBody(p *chatPane, t *workspaceTab) {
 				if f.root != cwd && cwd != "" {
 					widget.FlatButton(widget.IconBack, locales.ChatCwdTitle(), 26, 16).OnClick(viewstate.Action(func() { a.resetWorkspaceFiles(p, t, cwd) }))
 				}
-				ui.Text(f.root).Style(style.Grow(1), style.MinWidth(0), style.FontSize(widget.SizeBodyS), style.FontWeight(widget.WeightItemTitle), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle().Tooltip(f.root).ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(m, f.root) })
+				workspacePathLabel(f.root, k.Text).Style(style.FontWeight(widget.WeightItemTitle)).Tooltip(f.root).ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(m, f.root) })
 				widget.FlatButton(widget.IconCollapse, locales.WsFileCollapse(), 26, 16).OnClick(viewstate.Action(func() {
 					for dir, d := range f.dirs {
 						d.open = dir == f.root
@@ -97,7 +103,7 @@ func (a *Page) workspaceFilesBody(p *chatPane, t *workspaceTab) {
 				return r.file
 			}, func(r workspaceFileRow, _ ui.ListRow) {
 				a.workspaceTreeRow(p, t, r, activate)
-			}).RowHeight(30).RowLabel(func(r workspaceFileRow) string { return r.name }).Label(locales.WsFileTree()).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(4, 6, 16, 6))
+			}).RowHeight(workspaceFileRowHeight).RowLabel(func(r workspaceFileRow) string { return r.name }).Label(locales.WsFileTree()).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(4, 6, 16, 6))
 			list.Select(f.cursor).SelectionColor(k.Chip).OnActivate(func(row workspaceFileRow) {
 				activate(row)
 				viewstate.Refresh()
@@ -226,7 +232,7 @@ func (a *Page) workspaceTreeRow(p *chatPane, t *workspaceTab, r workspaceFileRow
 	if t.kind == wsReview {
 		indent = min(r.depth, 4) * 10
 	}
-	row.Style(style.Width(style.Fill), style.Height(30), style.Align(style.Center), style.Gap(6), style.Padding(0, 6, 0, float32(6+indent))).Children(func() {
+	row.Style(style.Width(style.Fill), style.Height(workspaceFileRowHeight), style.Align(style.Center), style.Gap(6), style.Padding(0, 6, 0, float32(6+indent))).Children(func() {
 		if r.folder {
 			chevron := widget.IconForward
 			if r.open {
@@ -249,7 +255,7 @@ func (a *Page) workspaceTreeRow(p *chatPane, t *workspaceTab, r workspaceFileRow
 			}
 			ui.Icon(icon).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(k.Secondary))
 		}
-		ui.Text(r.name).Style(style.Grow(1), style.MinWidth(0), style.FontSize(widget.SizeBodyS), style.TextColor(ink), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
+		workspacePathLabel(r.name, ink)
 		if r.retry {
 			ui.Text(locales.CommonRetry()).Style(style.FontSize(widget.SizeBodyXS), style.NoShrink(true), style.TextColor(k.PrimaryText))
 		}

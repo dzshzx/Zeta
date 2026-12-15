@@ -197,9 +197,14 @@ func (a *Page) reviewRefs(p *chatPane, t *workspaceTab) {
 	})
 }
 
+const (
+	reviewSectionHeight = 29
+	reviewTreeInset     = 6
+)
+
 func reviewSection(label string, expanded bool, onClick func()) {
 	k := widget.Of()
-	b := ui.ButtonBase().Label(label).Expanded(expanded).Style(s.Width(s.Fill), s.MinHeight(29), s.Padding(0, 6), s.Gap(5), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer), s.NoShrink(true))
+	b := ui.ButtonBase().Label(label).Expanded(expanded).Style(s.Width(s.Fill), s.MinHeight(reviewSectionHeight), s.Padding(0, 6), s.Gap(5), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer), s.NoShrink(true))
 	widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(b)
 	b.OnClick(viewstate.Action(onClick)).Children(func() {
 		widget.FoldChevron(func() bool { return expanded }, 13)
@@ -209,13 +214,13 @@ func reviewSection(label string, expanded bool, onClick func()) {
 
 func (a *Page) reviewTree(p *chatPane, t *workspaceTab, wide bool) {
 	r, k := t.review, widget.Of()
-	box := ui.Column().Style(s.NoShrink(true), s.Padding(0, 6, 6, 6), s.BorderColor(k.Divider))
+	box := ui.Column().Style(s.NoShrink(true), s.Padding(0, reviewTreeInset, reviewTreeInset, reviewTreeInset), s.BorderColor(k.Divider))
 	if wide {
 		box.Style(s.Width(176), s.BorderWidth(0, 1, 0, 0))
 	} else {
 		h := float32(165)
 		if !r.allFiles && len(r.overview.Files) < 4 {
-			h = 64 + 30*float32(len(r.overview.Files))
+			h = 2*reviewSectionHeight + reviewTreeInset + workspaceFileRowHeight*float32(len(r.overview.Files))
 		}
 		box.Style(s.Width(s.Fill), s.Height(h), s.BorderWidth(0, 0, 1, 0))
 	}
@@ -240,7 +245,7 @@ func (a *Page) reviewTree(p *chatPane, t *workspaceTab, wide bool) {
 					r.scroll = ui.NewScrollState()
 				}
 				list := ui.List(files, func(f coreapi.ReviewFile) string { return f.Path }, func(f coreapi.ReviewFile, _ ui.ListRow) {
-					b := ui.ButtonBase().Label(f.Path).Tooltip(f.Path+" · "+reviewStatus(f.Status)).Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 10), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer))
+					b := ui.ButtonBase().Label(f.Path).Tooltip(f.Path+" · "+reviewStatus(f.Status)).Style(s.Width(s.Fill), s.Height(workspaceFileRowHeight), s.Padding(0, 10), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer))
 					shape := widget.Surface{Shape: widget.ShapeCompact}
 					if r.selected == f.Path {
 						shape.Fill = k.Chip
@@ -251,13 +256,13 @@ func (a *Page) reviewTree(p *chatPane, t *workspaceTab, wide bool) {
 							a.selectReviewFile(p, t, f, -1)
 						}
 					})).Children(func() {
-						ui.Text(f.Path).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(widget.SizeBodyS), s.TextColor(k.Text)).TruncateMiddle()
+						workspacePathLabel(f.Path, k.Text)
 						if f.Status != "M" {
 							ui.Text(f.Status).Style(s.NoShrink(true), s.FontSize(widget.SizeBodyXS), s.Font(widget.Mono), s.TextColor(k.Secondary))
 						}
 					})
-				}).RowHeight(30).RowLabel(func(f coreapi.ReviewFile) string { return f.Path })
-				list.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.MaxHeight(float32(len(files))*30)).TrackScroll(r.scroll)
+				}).RowHeight(workspaceFileRowHeight).RowLabel(func(f coreapi.ReviewFile) string { return f.Path })
+				list.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.MaxHeight(float32(len(files))*workspaceFileRowHeight)).TrackScroll(r.scroll)
 			})
 			if r.overview.Truncated {
 				widget.Footnote(locales.WsReviewTruncated())
@@ -279,7 +284,7 @@ func (a *Page) reviewPatch(p *chatPane, t *workspaceTab) {
 	edits := r.selectedEdits()
 	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12), s.NoShrink(true), s.Align(s.Center), s.Gap(6), s.BorderColor(k.Divider), s.BorderWidth(1, 0)).Children(func() {
 		fullPath := r.absolute(file.Path)
-		title := ui.Text(file.Path).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(widget.SizeBodyS), s.TextColor(k.Text)).TruncateMiddle().Tooltip(fullPath)
+		title := workspacePathLabel(file.Path, k.Text).Tooltip(fullPath)
 		title.ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(m, fullPath) })
 		if !file.Binary {
 			ui.Text("+"+strconv.Itoa(file.Added)).Style(s.TextColor(k.Success), s.FontSize(widget.SizeBodyXS), s.Font(widget.Mono), s.NoShrink(true)).Tooltip(locales.WsReviewAdded())

@@ -50,17 +50,7 @@ func (a *Page) DesktopViewMenu(m *widget.Menu) {
 		return
 	}
 	if a.inspectorAvailable(p) {
-		w := &p.ws
-		visible := a.showInspectorRail(p) || w.popup != nil && w.popup.Peek()
-		m.Add(widget.Entry{Label: locales.WsSummary(), On: visible}).OnClick(viewstate.Action(func() {
-			if a.summaryMode(p) == summaryOverlay {
-				if w.popup != nil {
-					w.popup.Set(!w.popup.Peek())
-				}
-			} else {
-				a.pinSummary(!a.hub.Settings().SummaryPinned())
-			}
-		}))
+		m.Add(widget.Entry{Label: locales.WsSummary(), On: a.summaryVisible(p)}).OnClick(viewstate.Action(func() { a.toggleSummary(p) }))
 	}
 	m.Add(widget.Entry{Label: locales.WsTabToggle(), On: p.ws.visible(), Shortcut: "Ctrl+Alt+B"}).OnClick(viewstate.Action(func() { a.workspaceLaunch(p) }))
 }

@@ -24,6 +24,16 @@ func icon(name string) *ui.SVG {
 	return ui.MustParseSVG(data)
 }
 
+// 桌面窗口和工作区。
+var (
+	IconSidebarNew    = icon("sidebar-new")
+	IconSidebarMore   = icon("sidebar-more")
+	IconSidebarFilter = icon("sidebar-filter")
+	IconThreadMore    = icon("thread-more")
+	IconSummary       = icon("summary")
+	IconSubagent      = icon("subagent")
+)
+
 // 图标。COUI 2 自带的：
 var (
 	IconUltra      = icon("ultra")

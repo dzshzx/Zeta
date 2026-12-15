@@ -45,6 +45,7 @@ import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AgentListRow
+import com.dzshzx.zeta.ui.components.AgentRowTextInset
 import com.dzshzx.zeta.ui.components.AgentSectionTitle
 import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.LocalPlatform
@@ -609,7 +610,7 @@ private fun AgentGroup(
             style = MiuixTheme.textStyles.body2,
             color = colors.onSurfaceVariantSummary,
             modifier =
-                Modifier.padding(start = 36.dp)
+                Modifier.padding(start = AgentRowTextInset)
                     .clickable {
                         if (active) panel.activeLimit = if (more) Int.MAX_VALUE else base
                         else panel.doneLimit = if (more) limit + base else base

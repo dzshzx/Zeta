@@ -235,10 +235,19 @@ func sameTurnChanges(a, b []chat.TurnChange) bool {
 	})
 }
 
+// 摘要与审查页共享同一份只读数据，避免逐次重算大补丁的行数。
+func (p *chatPane) lastTurnChanges() []chat.TurnChange {
+	if p.turnChanges == nil {
+		changes := chat.LastTurnChanges(p.list.Items())
+		p.turnChanges = &changes
+	}
+	return *p.turnChanges
+}
+
 func (a *Page) reviewTurn(p *chatPane, t *workspaceTab, force bool) {
 	r := t.review
 	r.seq = p.itemSeq
-	changes := chat.LastTurnChanges(p.list.Items())
+	changes := p.lastTurnChanges()
 	if !force && sameTurnChanges(r.changes, changes) {
 		return
 	}

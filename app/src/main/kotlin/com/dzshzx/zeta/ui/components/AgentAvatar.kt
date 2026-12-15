@@ -14,12 +14,11 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.toPath
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 身份取自子代理 ID，列表顺序和运行状态改变时仍用同一图案。 */
 @Composable
-internal fun AgentAvatar(id: String, size: Dp = 24.dp) {
+internal fun AgentAvatar(id: String, size: Dp = AgentRowAvatarSize) {
     val shape = remember(id) { agentShapes[agentAvatarIndex(id)] }
     val dark = MiuixTheme.colorScheme.isDark
     val fill = agentAvatarColors[shape.color].copy(alpha = if (dark) 0.9f else 0.74f)

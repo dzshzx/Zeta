@@ -36,7 +36,7 @@ func (a *App) sessionSidebar() {
 			}, func() {
 				ui.Show(viewstate.Bind(func() bool { return !filtering() || full() }), func() {
 					ui.Column().Style(style.Padding(7, 7, 11, 7), style.NoShrink(true)).Children(func() {
-						widget.SidebarAction(ui.ButtonBase(), sidebarNewIcon, locales.CommonNewChat()).Tooltip(locales.LayoutNewChat()).KeyShortcuts(ui.Cmd, ui.KeyN).OnClick(viewstate.Action(a.newChat))
+						widget.SidebarAction(ui.ButtonBase(), widget.IconSidebarNew, locales.CommonNewChat()).Tooltip(locales.LayoutNewChat()).KeyShortcuts(ui.Cmd, ui.KeyN).OnClick(viewstate.Action(a.newChat))
 						a.chat.TasksEntry()
 						ui.Show(full, func() {
 							ui.Show(viewstate.Bind(func() bool { return a.layout.panel != nil || !a.hub.Searching() }), a.archiveToggle)
@@ -64,14 +64,9 @@ func (a *App) sessionSidebar() {
 	})
 }
 
-var (
-	sidebarNewIcon  = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H7a4 4 0 0 0-4 4v9a4 4 0 0 0 4 4h9a4 4 0 0 0 4-4v-4M9 12l8-8a2.4 2.4 0 1 1 3.4 3.4l-8 8L8 16z"/></svg>`))
-	sidebarMoreIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="7" cy="7" r="3.4"/><circle cx="7" cy="17" r="3.4"/><circle cx="17" cy="7" r="3.4"/><circle cx="17" cy="17" r="3.4"/></svg>`))
-)
-
 func (a *App) sidebarMore() {
 	widget.MenuButton(func(t ui.Element) {
-		widget.SidebarAction(t, sidebarMoreIcon, locales.SidebarMore())
+		widget.SidebarAction(t, widget.IconSidebarMore, locales.SidebarMore())
 	}, func(m *widget.Menu) {
 		m.Add(widget.Entry{Icon: widget.IconServer, Label: locales.SidebarManageDevices()}).OnClick(viewstate.Action(func() { a.open(pageSettings) }))
 		m.Add(widget.Entry{Icon: widget.IconPlus, Label: locales.SettingsAddDevice()}).OnClick(viewstate.Action(func() { a.open(pageDevices) }))

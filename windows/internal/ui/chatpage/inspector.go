@@ -10,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/style"
@@ -22,7 +23,7 @@ const (
 	// inspectorMainMinWidth 是展开右侧详情轨时左侧聊天主区至少保留的宽度（DIP）。
 	inspectorMainMinWidth float32 = 420
 	// 浮动摘要能常驻时，除摘要以外的最小可用宽度。由正文目标宽度和两侧留白推得。
-	summaryMinRoom float32 = 736 + 2*180 - inspectorRailWidth
+	summaryMinRoom float32 = chatview.ContentWidth + 2*180 - inspectorRailWidth
 )
 
 func (a *Page) chatPageWidth() float32 {
@@ -66,7 +67,7 @@ func summaryPlacement(room, width float32, docked, workspaceOpen bool) summaryMo
 	if room < summaryMinRoom+width {
 		return summaryOverlay
 	}
-	if room < 736+2*(width+8+92) {
+	if room < chatview.ContentWidth+2*(width+8+92) {
 		return summaryShift
 	}
 	return summaryGutter
@@ -176,13 +177,27 @@ func inspectorPillSummary(s chat.State, agents int) inspectorPillInfo {
 	}
 }
 
-// 进度文字在图标左侧更新，不移动弹层的锚点。
-var summaryIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="5" cy="6.5" r="2.7"/><circle cx="5" cy="17.5" r="2.7"/><path d="M12 6.5h9M12 17.5h9"/></svg>`))
-
 func (a *Page) pinSummary(on bool) {
 	if err := a.hub.Settings().SetSummaryPinned(on); err != nil {
 		a.toast = locales.WsSaveError()
 	}
+}
+
+func (a *Page) summaryVisible(p *chatPane) bool {
+	if a.summaryMode(p) == summaryOverlay {
+		return p.ws.popup != nil && p.ws.popup.Get()
+	}
+	return a.hub.Settings().SummaryPinned()
+}
+
+func (a *Page) toggleSummary(p *chatPane) {
+	if a.summaryMode(p) == summaryOverlay {
+		if popup := p.ws.popup; popup != nil {
+			popup.Set(!popup.Peek())
+		}
+		return
+	}
+	a.pinSummary(!a.hub.Settings().SummaryPinned())
 }
 
 func (a *Page) inspectorToggleButton(p *chatPane) {
@@ -196,12 +211,7 @@ func (a *Page) inspectorToggleButton(p *chatPane) {
 		}
 	})
 	overlay := viewstate.Bind(func() bool { return a.summaryMode(p) == summaryOverlay })
-	active := viewstate.Bind(func() bool {
-		if overlay() {
-			return popup.Get()
-		}
-		return a.hub.Settings().SummaryPinned()
-	})
+	active := viewstate.Bind(func() bool { return a.summaryVisible(p) })
 	label := func() string {
 		if active() {
 			return locales.InspectorHide()
@@ -226,15 +236,9 @@ func (a *Page) inspectorToggleButton(p *chatPane) {
 				ui.Text(info.text).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Text), style.SingleLine(true))
 			})
 		})
-		ui.Icon(summaryIcon).Style(style.Width(19), style.Height(19), style.Margin(0, (widget.ControlMD-19)/2), style.TextColor(k.Text))
+		ui.Icon(widget.IconSummary).Style(style.Width(19), style.Height(19), style.Margin(0, (widget.ControlMD-19)/2), style.TextColor(k.Text))
 	})
-	b.OnClick(viewstate.Action(func() {
-		if overlay() {
-			popup.Set(!popup.Peek())
-			return
-		}
-		a.pinSummary(!a.hub.Settings().SummaryPinned())
-	})).ContextMenu(func(m *ui.Menu) {
+	b.OnClick(viewstate.Action(func() { a.toggleSummary(p) })).ContextMenu(func(m *ui.Menu) {
 		pinned := a.hub.Settings().SummaryPinned()
 		text := locales.WsSummaryPin()
 		if pinned {
@@ -272,6 +276,16 @@ func (a *Page) inlineSummary(p *chatPane) {
 	})
 }
 
+type summaryKey struct {
+	conv     *chat.Conversation
+	revision uint64
+	lang     string
+}
+
+func (p *chatPane) summaryKey(rev uint64) summaryKey {
+	return summaryKey{p.conv, rev, p.crews.key.lang}
+}
+
 func (a *Page) inspectorRail(p *chatPane, popup bool) {
 	k := widget.Of()
 	c := ui.Current()
@@ -304,19 +318,30 @@ func (a *Page) inspectorRail(p *chatPane, popup bool) {
 		})
 		ui.ScrollView().Key("inspector-scroll").Style(style.Width(style.Fill), style.MinHeight(0), style.Shrink(1)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(10, 12, 18, 12), style.Gap(12)).Children(func() {
-				ui.DynamicOn(viewstate.Changes(), func(uint64) {
-					a.summaryFiles(p)
+				type fileKey struct {
+					conv      *chat.Conversation
+					seq       uint64
+					cwd, lang string
+					repo      workspaceRepo
+				}
+				chatBranch(func() fileKey { return fileKey{p.conv, p.itemSeq, a.workspaceRoot(p), p.crews.key.lang, p.ws.repo} }, func() { a.summaryFiles(p) })
+				chatBranch(func() summaryKey { return p.summaryKey(p.revs.Artifacts) }, func() {
 					if n := len(p.state.Artifacts); n > 0 {
 						a.summaryLink(locales.ChatArtifactsTitle(), strconv.Itoa(n), widget.IconPuzzle, func() { a.openWorkspace(p, wsArtifacts) })
 					}
+				})
+				chatBranch(func() summaryKey { return p.summaryKey(p.revs.Todos) }, func() {
 					if len(p.state.Todos) > 0 {
 						ui.Column().Style(style.Width(style.Fill)).Children(func() {
 							inspectorTodoCard(p.state.Todos)
 							inspectorJumpRow("open-plan", locales.WsTabPlan(), func() { a.openWorkspace(p, wsPlan) })
 						})
 					}
-					a.crewCards(p)
-					a.workspaceAgentSummary(p)
+				})
+				// 工作流与后台命令有运行计时，保持原来的刷新周期。
+				ui.DynamicOn(viewstate.Changes(), func(uint64) { a.crewCards(p) })
+				chatBranch(func() crewsKey { return p.crews.key }, func() { a.workspaceAgentSummary(p) })
+				ui.DynamicOn(viewstate.Changes(), func(uint64) {
 					if other := p.crews.agents.other; len(other) > 0 {
 						a.inspectorBackgroundCard(p, other)
 					}
@@ -329,7 +354,7 @@ func (a *Page) inspectorRail(p *chatPane, popup bool) {
 // 本轮记录在没有 Git 或工作目录时也可读。
 func (a *Page) summaryFiles(p *chatPane) {
 	cwd := a.workspaceRoot(p)
-	changes := chat.LastTurnChanges(p.list.Items())
+	changes := p.lastTurnChanges()
 	if cwd == "" && len(changes) == 0 {
 		return
 	}

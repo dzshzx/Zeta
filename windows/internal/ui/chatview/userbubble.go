@@ -50,14 +50,13 @@ func (ch *Chat) userBubble(it items.Item, row int) {
 				widget.FlatCopyAction(new(time.Time), locales.ChatCopyMessage(), func() { copyMessage(it.Text, ch.FormatPrompt) }, widget.FlatMD, widget.FlatIconMD, true).KeepFocus()
 			})
 		})
-		bubble := widget.Surface{Shape: widget.ShapeBubble, Fill: k.Bubble, Edge: ch.editingEdge(it)}
 		menu := func(m *ui.Menu) {
 			m.Item(locales.CommonCopy()).OnClick(func() { copyMessage(it.Text, ch.FormatPrompt) })
 			if ch.UserMenu != nil {
 				ch.UserMenu(m, it, ch.laterThan(row))
 			}
 		}
-		bubble.Paint(ui.Column()).Style(s.MaxWidth(s.Percent(bubbleWidthPercent)), s.Padding(10.5, 16)).ContextMenu(menu).Children(func() {
+		PromptBubble(ch.editingEdge(it)).ContextMenu(menu).Children(func() {
 			render := func(open bool) {
 				ch.selectableContent(func() ui.Element {
 					return ui.Box().Selectable().ContextMenu(menu).Children(func() {

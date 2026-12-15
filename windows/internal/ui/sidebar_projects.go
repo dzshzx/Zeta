@@ -103,11 +103,9 @@ func (a *App) projectRows(chats []hostlink.Session, add addRow) {
 	}
 }
 
-var sidebarViewIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 5h16M5 10h10M8 15h4"/></svg>`))
-
 func (a *App) sidebarFilterButton() {
 	widget.MenuButton(func(t ui.Element) {
-		widget.IconButtonOf(t, sidebarViewIcon, locales.SidebarViewOptions())
+		widget.IconButtonOf(t, widget.IconSidebarFilter, locales.SidebarViewOptions())
 	}, func(m *widget.Menu) {
 		prefs := a.hub.Settings()
 		projects := prefs.GroupSessionsByProject()

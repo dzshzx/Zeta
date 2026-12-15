@@ -25,15 +25,16 @@ import (
 // chatPane 是聊天窗格的界面状态：跟着中枢的一个对话（src），换了对话就换一个新的。收到窗口更新通知后，按本地游标
 // 从协议层 ReadSince 读出（主线程上），条目的变化依次套给聊天列表。
 type chatPane struct {
-	convID  string
-	src     *hub.Chat
-	conv    *chat.Conversation
-	revs    chat.Revs
-	itemSeq uint64
-	turnSeq uint64
-	synced  bool
-	list    *chatview.Chat
-	state   chat.State
+	convID      string
+	src         *hub.Chat
+	conv        *chat.Conversation
+	revs        chat.Revs
+	itemSeq     uint64
+	turnChanges *[]chat.TurnChange
+	turnSeq     uint64
+	synced      bool
+	list        *chatview.Chat
+	state       chat.State
 	// harness 是第一次看到这份对话状态时那台设备的工具模型清单；还是它时才拿对话报的清单去更新。
 	harness *hub.ModelHarness
 	// modelMenu 缓存按当前模型来源与对话状态算好的 ModelMenuSpec，输入不变时直接复用。
@@ -211,6 +212,7 @@ func (a *Page) Sync() {
 	}
 	if p.conv != c.Conv {
 		p.conv = c.Conv
+		p.turnChanges = nil
 		p.itemSeq, p.turnSeq, p.synced = 0, 0, false
 		p.list.LoadInlineImage = a.hub.InlineImageLoader(c.Backend, c.Conv)
 		p.list.LoadMarkdownImage = a.hub.MarkdownImageLoader(c.Backend, c.Conv, "")
@@ -218,6 +220,9 @@ func (a *Page) Sync() {
 	}
 	u := c.Conv.ReadSince(p.itemSeq, p.turnSeq, !p.synced)
 	p.revs = u.Revs
+	if p.itemSeq != u.ItemSeq {
+		p.turnChanges = nil
+	}
 	p.itemSeq, p.turnSeq, p.synced = u.ItemSeq, u.TurnSeq, true
 	if p.state.Busy != u.State.Busy || p.state.LastActivity != u.State.LastActivity || len(p.state.Prompts) != len(u.State.Prompts) {
 		p.waitSince = time.Time{}
@@ -476,7 +481,7 @@ func (a *Page) chatBottomArea(p *chatPane) {
 			if c.Size().Get().Height < 320 {
 				bottom = 4
 			}
-			return style.Pad(4, 12, bottom, 12)
+			return style.Pad(4, chatview.ContentInset, bottom, chatview.ContentInset)
 		}), style.When(expanded, style.MaxWidth(1024))).Children(func() {
 		chatBranch(func() [3]string {
 			return [3]string{clientlocales.ErrorText(p.src.CwdProblem), a.hub.ConvLinkProblem(p.convID), clientlocales.ErrorText(p.failed)}
@@ -548,17 +553,13 @@ func backToBottom(p *chatPane) {
 
 const backToBottomGap = 8
 
-const chatWidth = chatview.ContentWidth + 2*12
+const chatWidth = chatview.ContentFrameWidth
 
 const headerHeight = widget.TitleBarHeight
 
 // 聊天标题和操作在系统菜单栏下方单独占一行，左右入口始终贴着内容区的边。
 func (a *Page) chatHeader(p *chatPane) {
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyC, func() {
-		if cwd := a.chatCwd(p); cwd != "" {
-			chatview.CopyFilePath(cwd)
-		}
-	})
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyC, func() { a.copyDirectory(p) })
 	ui.Row().Key("thread-header").Style(style.Width(style.Fill), style.Height(headerHeight), style.NoShrink(true), style.Padding(0, 12, 0, 15), style.Align(style.Center), style.Gap(6)).DragWindow().Children(func() {
 		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center)).Children(func() {
 			ui.Show(viewstate.Bind(func() bool { return emptyChat(p) && strings.TrimSpace(p.state.DisplayTitle()) == "" }), func() {
@@ -578,21 +579,11 @@ func (a *Page) chatHeader(p *chatPane) {
 // 鼠标悬停可查看主机、工具和完整目录，标题菜单保留路径操作，右键可直接复制。
 func (a *Page) conversationTitle(p *chatPane) {
 	k := widget.Of()
-	info := viewstate.Bind(func() string {
-		return a.hub.Name(p.src.Backend) + " · " + a.harness(p).Names.Title + " · " + a.chatCwd(p)
-	})
-	copyPath := func() {
-		if cwd := a.chatCwd(p); cwd != "" {
-			chatview.CopyFilePath(cwd)
-		}
-	}
+	info := viewstate.Bind(func() string { return a.locationText(p) })
+	copyPath := func() { a.copyDirectory(p) }
 	widget.MenuButton(func(t ui.Element) {
 		t.Key("thread-title").Label(info).Description(locales.ChatLocation()).Tooltip(info).Style(style.Height(32), style.MaxWidth(style.Percent(100)), style.Align(style.Center), style.Gap(6), style.Padding(0, 6), style.MinWidth(0), style.Shrink(1))
-		t.ContextMenu(func(m *ui.Menu) {
-			if a.chatCwd(p) != "" {
-				m.Item(locales.ChatCopyFilePath()).Shortcut(ui.Cmd|ui.Shift, ui.KeyC).OnClick(copyPath)
-			}
-		})
+		t.ContextMenu(a.directoryMenu(p))
 		widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(t).Children(func() {
 			ui.Icon(widget.IconGlobe).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(viewstate.Bind(func() style.Color {
 				if a.hub.Off(p.src.Backend) {
@@ -676,8 +667,6 @@ func (a *Page) loadEarlier(p *chatPane, rest bool) bool {
 	return true
 }
 
-var threadMoreIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.65"/><circle cx="12" cy="12" r="1.65"/><circle cx="19" cy="12" r="1.65"/></svg>`))
-
 // chatMenuButton 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，新对话还有启动项，Claude Code 对话还有 MCP 服务器，有对话产物时还有产物，有会话号时还有复制对话链接。
 func (a *Page) chatMenuButton(p *chatPane) {
 	c := ui.Current()
@@ -704,7 +693,7 @@ func (a *Page) chatMenuButton(p *chatPane) {
 	var trigger ui.Element
 	widget.MenuButton(func(t ui.Element) {
 		trigger = t
-		widget.IconButtonOf(t, threadMoreIcon, locales.ChatActions())
+		widget.IconButtonOf(t, widget.IconThreadMore, locales.ChatActions())
 	}, func(m *widget.Menu) {
 		m.Add(widget.Entry{Icon: widget.IconNewChat, Label: locales.CommonNewChat(), Shortcut: "Ctrl+N"}).OnClick(viewstate.Action(func() {
 			a.shell.NewChat()
