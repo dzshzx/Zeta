@@ -586,31 +586,24 @@ func manyTurnsUsage(n int) string {
 
 func TestUsagePanelStaysShort(t *testing.T) {
 	f := newChatFixture(t)
+	f.tt.SetTitleBar(uitest.WindowTitleBar)
 	f.newChat(t)
 	f.replay("turn")
 	f.push(manyTurnsUsage(30))
 	f.click(t, "上下文用量：40%")
-	body, ok := f.tt.Find("用量")
-	if !ok {
-		t.Fatal("没有用量的滚动区")
-	}
 	const winH = 860 // fixture 的窗口高
+	body, button := f.checkUsagePanel(t, winH)
 	if body.H > usagePanelHeight(winH)+0.5 {
 		t.Fatalf("滚动区 %v 高过 %v", body.H, usagePanelHeight(winH))
 	}
-	button, ok := f.tt.Find("压缩上下文")
-	if !ok || button.Y < body.Y+body.H || button.Y+button.H > winH {
-		t.Fatalf("压缩按钮 %v，滚动区 %v，窗口高 %v", button, body, winH)
+	if latest, ok := f.tt.Find("第 30 轮 · 44 秒"); !ok || !body.Contains(latest.Center()) {
+		t.Fatalf("最新一轮 %v 不在滚动区 %v 内", latest, body)
 	}
-	if !f.tt.HasText("第 30 轮 · 44 秒") {
-		t.Fatalf("最新一轮不在顶上：%q", f.tt.Texts())
-	}
-	f.tt.Scroll(body.Center(), 0, -5000)
-	f.tt.Frame()
+	f.tt.Scroll(body.Center(), 0, 5000)
 	if after, _ := f.tt.Find("压缩上下文"); after != button {
 		t.Fatalf("滚动后压缩按钮挪了：%v → %v", button, after)
 	}
-	if !f.tt.HasText("第 1 轮 · 44 秒") {
-		t.Fatal("滚到底看不到第 1 轮")
+	if first, ok := f.tt.Find("第 1 轮 · 44 秒"); !ok || !body.Contains(first.Center()) {
+		t.Fatalf("滚到底时第 1 轮 %v 不在滚动区 %v 内", first, body)
 	}
 }

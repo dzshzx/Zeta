@@ -49,23 +49,27 @@ func (a *Page) usageButton(p *chatPane, spec func() chat.ModelMenuSpec) {
 			r.QuotaFor(p.tool()).Refresh(false)
 		}
 	}))
-	ui.Popover(button, open, func(panel ui.Element) {
-		panel.Key("usage-panel")
-		ui.Column().Style(s.Width(320), s.Padding(4, 8, 8, 8), s.Gap(10)).Children(func() {
-			ui.ScrollView().Key("usage-body").Style(s.Width(s.Fill), s.MaxHeight(func() s.Length { return s.Px(usagePanelHeight(c.Size().Get().Height)) })).Label(locales.ComposerUsage()).Children(func() {
-				// 滚动区内层四周留白：上下左 3 DIP 保护刷新按钮焦点环不被裁切，右留滚动条轨宽避免遮挡数字。
-				ui.Column().Style(s.Width(s.Fill), s.Padding(3, widget.ScrollbarTrack, 3, 3), s.Gap(10)).Children(func() { ui.DynamicOn(viewstate.Changes(), func(uint64) { a.usageDetails(p, spec()) }) })
-			})
-			// 与上方滚动区内容左对齐，右侧不额外扣出滚动条宽，避免分隔线右侧悬空。
-			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 3, 0, 3), s.Gap(10)).Children(func() {
-				ui.Divider()
-				widget.SmallButton(locales.ComposerCompact()).Disabled(viewstate.Bind(func() bool { return !p.connected || p.state.Busy })).OnClick(viewstate.Action(func() {
-					p.usage = false
-					open.Set(false)
-					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Compact(ctx) })
-				}))
-			})
+	// 让滚动区直接参与浮层的高度分配。输入框居中时，锚点一侧的空间
+	// 可能小于按窗口计算的上限，只有明细收缩，压缩按钮留在浮层内。
+	draw := func(panel ui.Element) {
+		panel.Key("usage-panel").Style(s.Width(330), s.Padding(8, 12, 12, 12), s.Gap(10))
+		ui.ScrollView().Key("usage-body").Style(s.Width(s.Fill), s.Shrink(1), s.MaxHeight(func() s.Length { return s.Px(usagePanelHeight(c.Size().Get().Height)) })).Label(locales.ComposerUsage()).Children(func() {
+			// 滚动区内层四周留白：上下左 3 DIP 保护刷新按钮焦点环不被裁切，右留滚动条轨宽避免遮挡数字。
+			ui.Column().Style(s.Width(s.Fill), s.Padding(3, widget.ScrollbarTrack, 3, 3), s.Gap(10)).Children(func() { ui.DynamicOn(viewstate.Changes(), func(uint64) { a.usageDetails(p, spec()) }) })
 		})
+		// 与上方滚动区内容左对齐，右侧不额外扣出滚动条宽，避免分隔线右侧悬空。
+		ui.Column().Style(s.Width(s.Fill), s.Padding(0, 3, 0, 3), s.Gap(10)).Children(func() {
+			ui.Divider()
+			widget.SmallButton(locales.ComposerCompact()).Disabled(viewstate.Bind(func() bool { return !p.connected || p.state.Busy })).OnClick(viewstate.Action(func() {
+				p.usage = false
+				open.Set(false)
+				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Compact(ctx) })
+			}))
+		})
+	}
+	ui.DynamicOn(c.TitleBar().Get, func(bar ui.TitleBar) {
+		// 系统按钮覆盖在应用之上，除去它们占用的高度后再留出浮层的边距。
+		ui.Popover(button, open, draw, ui.Placement{EdgeMargin: bar.Bottom + 4})
 	})
 }
 
