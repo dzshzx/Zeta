@@ -451,7 +451,11 @@ func (p *Page) tokenChoiceRow(l *widget.List, key, title, defaultLabel string, p
 }
 
 func (p *Page) compactWindowRow(l *widget.List, d coreapi.Defaults, disabled bool) {
-	p.tokenChoiceRow(l, "context-window", locales.ClaudecfgContextWindow(), locales.ClaudecfgContextWindowModel(), cfg.CompactWindows, d.CompactWindow, disabled, func(tokens int64) {
+	presets := slices.DeleteFunc(slices.Clone(cfg.CompactWindows), func(n int64) bool { return n < d.CompactWindowMin })
+	p.tokenChoiceRow(l, "context-window", locales.ClaudecfgContextWindow(), locales.ClaudecfgContextWindowModel(), presets, d.CompactWindow, disabled, func(tokens int64) {
+		if tokens != 0 && tokens < d.CompactWindowMin {
+			return
+		}
 		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) { return p.opts.Core.SetCompactWindow(ctx, tokens) })
 	})
 }

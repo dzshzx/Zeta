@@ -256,6 +256,7 @@ internal object HubConfigDecoder {
                     .toMap(),
             effort = w.effort.ifEmpty { null },
             compactWindow = w.compactWindow.takeIf { it > 0 },
+            compactWindowMin = w.compactWindowMin,
             toolPermission = w.toolPermission.ifEmpty { null },
             autoCompactEnabled = w.autoCompactEnabled,
             autoCompactPercent = w.autoCompactPercent.takeIf { it > 0 },

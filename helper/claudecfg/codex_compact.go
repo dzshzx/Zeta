@@ -2,10 +2,13 @@ package claudecfg
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"slices"
 
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 const codexLimitKey = "model_auto_compact_token_limit"
@@ -32,25 +35,45 @@ func compactPercent(s *object) int {
 	return 0
 }
 
-// Codex 先用显式窗口覆盖模型默认值，再按 max_context_window 截断。
-// 未指定模型时按缓存优先级取首个可见模型。
-func codexWindow(s *object, entries []codexCachedModel) int64 {
-	window := readPositiveInt64(s, "model_context_window")
-	model := nonBlank(s, "model")
+// Codex CLI 0.177.4 的回退模型窗口。缓存明确给出默认窗口时优先用模型自己的值。
+const fallbackCodexWindow = 272_000
+
+type codexWindowInfo struct{ minimum, configured, effective int64 }
+
+func cachedWindow(raw json.RawMessage) int64 {
+	var n int64
+	if json.Unmarshal(raw, &n) != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+func codexWindow(s *object, entries []codexCachedModel, relay string) codexWindowInfo {
+	model := cmp.Or(relay, nonBlank(s, "model"))
+	var base, limit int64
 	for _, m := range entries {
 		id := m.modelID()
 		if id == "" || (model != "" && model != id) || (model == "" && !m.visible()) {
 			continue
 		}
-		if window == 0 {
-			return cmp.Or(m.ContextWindow, m.MaxContextWindow)
-		}
-		if m.MaxContextWindow > 0 {
-			return min(window, m.MaxContextWindow)
-		}
+		limit = cachedWindow(m.MaxContextWindow)
+		base = cmp.Or(cachedWindow(m.ContextWindow), limit)
 		break
 	}
-	return window
+	w := codexWindowInfo{minimum: cmp.Or(base, int64(fallbackCodexWindow)), configured: readCompactWindow(s, "model_context_window")}
+	w.effective = cmp.Or(w.configured, base)
+	if limit > 0 {
+		w.effective = min(w.effective, limit)
+	}
+	return w
+}
+
+func validCompactPercent(s *object, window int64) int {
+	p := compactPercent(s)
+	if p != 0 && compactTokens(window, p) == readPositiveInt64(s, codexLimitKey) {
+		return p
+	}
+	return 0
 }
 
 func compactTokens(window int64, percent int) int64 {
@@ -76,13 +99,13 @@ func (st *Store) editCodexCompact(edit func(*object, []codexCachedModel) error) 
 	if err != nil {
 		return Defaults{}, err
 	}
-	return codexDefaultsOf(s, entries), nil
+	return codexDefaultsOf(s, entries, st.relayModel), nil
 }
 
-func setCodexLimit(s *object, entries []codexCachedModel, percent int) bool {
+func setCodexLimit(s *object, window int64, percent int) bool {
 	var tokens int64
 	if percent != 0 {
-		window := codexWindow(s, entries)
+
 		if window < 2 || !slices.Contains(codexPercents, percent) {
 			return false
 		}
@@ -96,12 +119,37 @@ func setCodexLimit(s *object, entries []codexCachedModel, percent int) bool {
 	return true
 }
 
-func (st *Store) editCodexWindow(edit func(*object)) (Defaults, error) {
+func (st *Store) setCodexWindow(tokens int64) (Defaults, error) {
+	return st.editCodexWindow(st.relayModel, func(s *object, minimum int64) error {
+		if tokens != 0 && tokens < minimum {
+			return locales.Err("cfgCompactWindowMin", "min", usage.FormatTokens(minimum))
+		}
+		setTokenCount(s, "model_context_window", tokens)
+		return nil
+	})
+}
+
+func (st *Store) editCodexWindow(previousRelay string, edit func(*object, int64) error) (Defaults, error) {
 	return st.editCodexCompact(func(s *object, entries []codexCachedModel) error {
-		edit(s)
-		if p := compactPercent(s); p != 0 && !setCodexLimit(s, entries, p) {
-			// 无法确定新窗口时恢复默认，避免套用旧窗口的阈值。
-			setCodexLimit(s, entries, 0)
+		old := codexWindow(s, entries, previousRelay)
+		p := validCompactPercent(s, old.effective)
+		if edit != nil {
+			if err := edit(s, old.minimum); err != nil {
+				return err
+			}
+		}
+		next := codexWindow(s, entries, st.relayModel)
+		// 切换模型后，旧窗口可能低于新模型默认值。
+		if n := readPositiveInt64(s, "model_context_window"); n > 0 && n < next.minimum {
+			s.del("model_context_window")
+			next = codexWindow(s, entries, st.relayModel)
+		}
+		if p == 0 {
+			s.header = ""
+			return nil
+		}
+		if !setCodexLimit(s, next.effective, p) {
+			setCodexLimit(s, 0, 0)
 		}
 		return nil
 	})

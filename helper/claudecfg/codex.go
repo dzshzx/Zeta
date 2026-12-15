@@ -41,25 +41,21 @@ func readPositiveInt64(s *object, key string) int64 {
 	return 0
 }
 
-func codexDefaultsOf(s *object, entries []codexCachedModel) Defaults {
+func codexDefaultsOf(s *object, entries []codexCachedModel, relay string) Defaults {
+	w := codexWindow(s, entries, relay)
 	d := Defaults{
-		AutoCompactChoices:         codexCompactChoices(codexWindow(s, entries)),
-		Model:                      nonBlank(s, "model"),
+		AutoCompactChoices:         codexCompactChoices(w.effective),
+		Model:                      cmp.Or(relay, nonBlank(s, "model")),
 		Effort:                     nonBlank(s, "model_reasoning_effort"),
-		CompactWindow:              readCompactWindow(s, "model_context_window"),
+		CompactWindow:              w.configured,
+		CompactWindowMin:           w.minimum,
 		PermissionMode:             codexModeSetting(s),
 		AutoCompactTokenLimit:      readPositiveInt64(s, codexLimitKey),
 		AutoCompactTokenLimitScope: nonBlank(s, "model_auto_compact_token_limit_scope"),
 		Speed:                      codexSpeedOf(s),
 		Efforts:                    []ModelEffort{},
 	}
-	percent := compactPercent(s)
-	for _, choice := range d.AutoCompactChoices {
-		if choice.Percent == percent && choice.Tokens == d.AutoCompactTokenLimit {
-			d.AutoCompactPercent = choice.Percent
-			break
-		}
-	}
+	d.AutoCompactPercent = validCompactPercent(s, w.effective)
 	return d
 }
 
@@ -125,8 +121,9 @@ func applyCodexDefaultMode(s *object, mode string) error {
 
 func (st *Store) setCodexDefaultModel(ctx context.Context, model string) (Defaults, error) {
 	model = strings.TrimSpace(model)
-	return st.editCodexWindow(func(s *object) {
+	return st.editCodexWindow(st.relayModel, func(s *object, _ int64) error {
 		setOrDelete(s, "model", optional(model))
+		return nil
 	})
 }
 
@@ -151,8 +148,8 @@ func (st *Store) codexModelCatalog(ctx context.Context) ModelCatalog {
 }
 
 type codexCachedModel struct {
-	ContextWindow            int64                     `json:"context_window"`
-	MaxContextWindow         int64                     `json:"max_context_window"`
+	ContextWindow            json.RawMessage           `json:"context_window"`
+	MaxContextWindow         json.RawMessage           `json:"max_context_window"`
 	Priority                 int                       `json:"priority"`
 	DefaultEffort            string                    `json:"default_reasoning_level"`
 	Slug                     string                    `json:"slug"`

@@ -208,7 +208,7 @@ var (
 		},
 		defaults: harnessDefaults{
 			read: func(_ context.Context, st *Store, s *object) Defaults {
-				return codexDefaultsOf(s, codexModelEntries(st.Home()))
+				return codexDefaultsOf(s, codexModelEntries(st.Home()), st.relayModel)
 			},
 			setModel: func(ctx context.Context, st *Store, model string) (Defaults, error) {
 				return st.setCodexDefaultModel(ctx, model)
@@ -218,7 +218,7 @@ var (
 				return st.setCodexDefaultEffort(ctx, level)
 			},
 			setWindow: func(_ context.Context, st *Store, tokens int64) (Defaults, error) {
-				return st.editCodexWindow(func(s *object) { setTokenCount(s, "model_context_window", tokens) })
+				return st.setCodexWindow(tokens)
 			},
 			localModelCatalog: func(ctx context.Context, st *Store) ModelCatalog { return st.codexModelCatalog(ctx) },
 		},

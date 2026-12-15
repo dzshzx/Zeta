@@ -36,6 +36,7 @@ type Defaults struct {
 	AutoCompactTokenLimitScope string `json:"autoCompactTokenLimitScope,omitempty"`
 
 	// 仅 Codex 使用。比例为 0 时使用默认阈值或外部指定的固定值。
+	CompactWindowMin   int64                            `json:"compactWindowMin,omitempty"`
 	AutoCompactPercent int                              `json:"autoCompactPercent,omitempty"`
 	AutoCompactChoices []sessionproto.AutoCompactChoice `json:"autoCompactChoices,omitempty"`
 	// Speed 只有 Codex CLI 有：默认速度档（sessionproto.SpeedStandard 等），没设时为空。

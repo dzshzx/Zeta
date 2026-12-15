@@ -33,6 +33,7 @@ type Defaults struct {
 	AutoCompactTokenLimitScope string `json:"autoCompactTokenLimitScope,omitempty"`
 
 	// 仅 Codex 使用。比例为 0 时使用默认阈值或外部指定的固定值。
+	CompactWindowMin   int64                            `json:"compactWindowMin,omitempty"`
 	AutoCompactPercent int                              `json:"autoCompactPercent,omitempty"`
 	AutoCompactChoices []sessionproto.AutoCompactChoice `json:"autoCompactChoices,omitempty"`
 
@@ -87,7 +88,7 @@ func (st *Store) localDefaults(ctx context.Context) (Defaults, error) {
 	return st.spec.defaults.read(ctx, st, s), nil
 }
 
-func (st *Store) withEffectiveModel(ctx context.Context, fn func() (Defaults, error)) (Defaults, error) {
+func (st *Store) withEffectiveModel(ctx context.Context, fn func(*Store) (Defaults, error)) (Defaults, error) {
 	var model string
 	if ops := st.relayOps(); ops.DefaultModel != nil {
 		var err error
@@ -96,7 +97,9 @@ func (st *Store) withEffectiveModel(ctx context.Context, fn func() (Defaults, er
 			return Defaults{}, err
 		}
 	}
-	d, err := fn()
+	scoped := *st
+	scoped.relayModel = model
+	d, err := fn(&scoped)
 	if err != nil {
 		return Defaults{}, err
 	}
@@ -108,7 +111,7 @@ func (st *Store) withEffectiveModel(ctx context.Context, fn func() (Defaults, er
 
 // Defaults 读真实生效的新对话默认值（在用中转且中转设了默认模型时覆盖 Model）。
 func (st *Store) Defaults(ctx context.Context) (Defaults, error) {
-	return st.withEffectiveModel(ctx, func() (Defaults, error) { return st.localDefaults(ctx) })
+	return st.withEffectiveModel(ctx, func(st *Store) (Defaults, error) { return st.localDefaults(ctx) })
 }
 
 func (st *Store) editDefaults(ctx context.Context, edit func(*object) error) (Defaults, error) {
@@ -130,7 +133,15 @@ func setOrDelete(o *object, key string, v any) {
 // SetDefaultModel 设默认模型；在用中转时改写中转默认模型，否则改写用户级设置（空是删掉，回到内置默认）。
 func (st *Store) SetDefaultModel(ctx context.Context, model string) (Defaults, error) {
 	if ops := st.relayOps(); ops.SetDefaultModel != nil {
-		d, err := st.localDefaults(ctx)
+		var previous string
+		if st.spec.Caps().AutoCompactLimit && ops.DefaultModel != nil {
+			var err error
+			previous, err = ops.DefaultModel(ctx)
+			if err != nil {
+				return Defaults{}, err
+			}
+		}
+		s, err := st.readSettings()
 		if err != nil {
 			return Defaults{}, err
 		}
@@ -139,6 +150,12 @@ func (st *Store) SetDefaultModel(ctx context.Context, model string) (Defaults, e
 			return Defaults{}, err
 		}
 		if changed {
+			if st.spec.Caps().AutoCompactLimit {
+				scoped := *st
+				scoped.relayModel = strings.TrimSpace(model)
+				return scoped.editCodexWindow(previous, nil)
+			}
+			d := st.spec.defaults.read(ctx, st, s)
 			if trimmed := strings.TrimSpace(model); trimmed != "" {
 				d.Model = trimmed
 			}
@@ -172,7 +189,7 @@ func (st *Store) SetCompactWindow(ctx context.Context, tokens int64) (Defaults, 
 	if tokens != 0 && tokens < MinCompactWindow {
 		return Defaults{}, locales.Err("cfgCompactWindowMin", "min", usage.FormatTokens(MinCompactWindow))
 	}
-	return st.withEffectiveModel(ctx, func() (Defaults, error) {
+	return st.withEffectiveModel(ctx, func(st *Store) (Defaults, error) {
 		return setWindow(ctx, st, tokens)
 	})
 }
@@ -182,7 +199,7 @@ func (st *Store) SetAutoCompactEnabled(ctx context.Context, enabled bool) (Defau
 	if !st.spec.Caps().AutoCompact {
 		return Defaults{}, st.unsupportedConfigErr()
 	}
-	return st.withEffectiveModel(ctx, func() (Defaults, error) {
+	return st.withEffectiveModel(ctx, func(st *Store) (Defaults, error) {
 		return st.editDefaults(ctx, func(s *object) error {
 			s.set("autoCompactEnabled", enabled)
 			return nil
@@ -195,7 +212,7 @@ func (st *Store) SetAutoCompactLimit(ctx context.Context, percent *int, scope *s
 	if !st.spec.Caps().AutoCompactLimit || (percent == nil) == (scope == nil) {
 		return Defaults{}, st.unsupportedConfigErr()
 	}
-	return st.withEffectiveModel(ctx, func() (Defaults, error) {
+	return st.withEffectiveModel(ctx, func(st *Store) (Defaults, error) {
 		return st.editCodexCompact(func(s *object, entries []codexCachedModel) error {
 			if scope != nil {
 				v := strings.TrimSpace(*scope)
@@ -205,7 +222,7 @@ func (st *Store) SetAutoCompactLimit(ctx context.Context, percent *int, scope *s
 				setOrDelete(s, "model_auto_compact_token_limit_scope", optional(v))
 				return nil
 			}
-			if !setCodexLimit(s, entries, *percent) {
+			if !setCodexLimit(s, codexWindow(s, entries, st.relayModel).effective, *percent) {
 				return st.unsupportedConfigErr()
 			}
 			return nil
@@ -215,7 +232,7 @@ func (st *Store) SetAutoCompactLimit(ctx context.Context, percent *int, scope *s
 
 // SetDefaultPermissionMode 设默认权限模式（permissions.defaultMode；agy 只写 agentMode，取值见 applyAgyDefaultMode；Codex 见 applyCodexDefaultMode），其余键原样留着。
 func (st *Store) SetDefaultPermissionMode(ctx context.Context, mode string) (Defaults, error) {
-	return st.withEffectiveModel(ctx, func() (Defaults, error) {
+	return st.withEffectiveModel(ctx, func(st *Store) (Defaults, error) {
 		return st.editDefaults(ctx, func(s *object) error { return st.spec.defaults.applyMode(s, mode) })
 	})
 }
@@ -239,7 +256,7 @@ func (st *Store) SetDefaultToolPermission(ctx context.Context, value string) (De
 	if !hasOptionValue(st.spec.Info().ToolPermissionOptions, value) {
 		return Defaults{}, st.unsupportedConfigErr()
 	}
-	return st.withEffectiveModel(ctx, func() (Defaults, error) {
+	return st.withEffectiveModel(ctx, func(st *Store) (Defaults, error) {
 		return st.editDefaults(ctx, func(s *object) error {
 			s.set("toolPermission", value)
 			return nil
@@ -253,7 +270,7 @@ func (st *Store) SetDefaultSpeed(ctx context.Context, value string) (Defaults, e
 	if !st.spec.Caps().Speed || !ok {
 		return Defaults{}, st.unsupportedConfigErr()
 	}
-	return st.withEffectiveModel(ctx, func() (Defaults, error) {
+	return st.withEffectiveModel(ctx, func(st *Store) (Defaults, error) {
 		return st.editDefaults(ctx, func(s *object) error {
 			setOrDelete(s, "service_tier", optional(speed))
 			return nil
@@ -273,7 +290,7 @@ func hasOptionValue(opts []sessionproto.HarnessOption, value string) bool {
 // SetDefaultEffort 设默认思考强度（level 为空是删掉）。model 是完整模型 ID 时改 modelSettings.<model>.effortLevel，和 /effort
 // 存为默认一样，这个模型下别的键原样留着，删空了连这个模型一起删，modelSettings 空了也删；model 为空时改顶层的 effortLevel。
 func (st *Store) SetDefaultEffort(ctx context.Context, model, level string) (Defaults, error) {
-	return st.withEffectiveModel(ctx, func() (Defaults, error) {
+	return st.withEffectiveModel(ctx, func(st *Store) (Defaults, error) {
 		return st.spec.defaults.setEffort(ctx, st, model, level)
 	})
 }
