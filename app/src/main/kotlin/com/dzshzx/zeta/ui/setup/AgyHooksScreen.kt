@@ -32,6 +32,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.SwitchLoadingPreference
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.rememberRetained
@@ -63,6 +64,12 @@ internal fun AgyHooksScreen(
     val view = state.value
     var editing by remember { mutableStateOf<AgyHookDraft?>(null) }
     var editingKey by remember { mutableStateOf<String?>(null) }
+    var editorProblem by remember { mutableStateOf<String?>(null) }
+    val closeEditor: () -> Unit = {
+        editing = null
+        editingKey = null
+        editorProblem = null
+    }
     var deleting by remember { mutableStateOf<AgyHookEntry?>(null) }
 
     LaunchedEffect(backend, harness, cwd) {
@@ -92,15 +99,20 @@ internal fun AgyHooksScreen(
                 saving = editorBusy,
                 events = hookEvents,
                 requireName = !isGlobalToggle,
-                onDismiss = {
-                    editing = null
-                    editingKey = null
-                },
+                problem = editorProblem,
+                onDismiss = closeEditor,
                 onSave = { draft ->
                     val key = editingKey ?: CreateHookKey
-                    editing = null
-                    editingKey = null
-                    state.change(key = key) { client.saveHook(cwd, draft) }
+                    if (!state.isBusy(key)) {
+                        editorProblem = null
+                        state.change(
+                            key = key,
+                            done = closeEditor,
+                            onError = { editorProblem = it },
+                        ) {
+                            client.saveHook(cwd, draft)
+                        }
+                    }
                 },
             )
             ConfirmDialog(
@@ -311,6 +323,7 @@ internal fun HookEditorDialog(
     onSave: (AgyHookDraft) -> Unit,
     events: List<String> = emptyList(),
     requireName: Boolean = true,
+    problem: String? = null,
 ) {
     val shown = rememberRetained(draft)
     var name by remember { mutableStateOf("") }
@@ -329,13 +342,14 @@ internal fun HookEditorDialog(
             timeout = if (draft.timeout > 0) draft.timeout.toString() else ""
         }
     }
-    val canSave = (!requireName || name.isNotBlank()) && command.isNotBlank() && !saving
+    val canSave = (!requireName || name.isNotBlank()) && command.isNotBlank()
     ConfirmSheet(
         show = draft != null,
         onDismissRequest = onDismiss,
         title = Strings.setupAgyHooksTitle(),
         confirmText = Strings.setupClaudeSave(),
         confirmEnabled = canSave,
+        busy = saving,
         onConfirm = {
             shown?.let { cur ->
                 onSave(
@@ -369,6 +383,7 @@ internal fun HookEditorDialog(
             onTimeoutChange = { timeout = it },
             saving = saving,
         )
+        problem?.let { SmallNote(it, error = true) }
     }
 }
 

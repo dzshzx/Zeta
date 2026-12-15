@@ -2,7 +2,8 @@ package com.dzshzx.zeta.ui.settings
 
 import android.app.Application
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -237,7 +238,7 @@ private fun TimeGroup(form: TaskForm, footer: String?, onDialog: (EditorDialog) 
                     }
                 }
             RuleKind.Daily -> Unit
-            RuleKind.Weekly -> item(key = "days") { DayPills(form) }
+            RuleKind.Weekly -> item(key = "days") { DayPills(form.days) { form.days = it } }
             RuleKind.Interval -> {
                 item(key = "every") {
                     ValuePickerRow(
@@ -269,18 +270,20 @@ private fun TimeGroup(form: TaskForm, footer: String?, onDialog: (EditorDialog) 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DayPills(form: TaskForm) {
-    Row(
+internal fun DayPills(days: Set<DayOfWeek>, onChange: (Set<DayOfWeek>) -> Unit) {
+    FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         DayOfWeek.entries.forEach { day ->
-            val selected = day in form.days
+            val selected = day in days
             SelectPill(
                 text = Schedules.dayShort(day),
                 selected = selected,
-                onClick = { form.days = if (selected) form.days - day else form.days + day },
+                onClick = { onChange(if (selected) days - day else days + day) },
             )
         }
     }

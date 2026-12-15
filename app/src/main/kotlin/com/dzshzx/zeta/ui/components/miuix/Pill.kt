@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -21,10 +23,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
@@ -61,7 +66,10 @@ fun FilterPillRow(
 ) {
     Row(
         modifier =
-            modifier.horizontalScroll(rememberScrollState()).padding(horizontal = edgePadding),
+            modifier
+                .selectableGroup()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = edgePadding),
         horizontalArrangement = Arrangement.spacedBy(spacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -78,10 +86,19 @@ internal constructor(
     @Composable
     fun option(value: String, label: String = value) {
         val active = selected.equals(value, ignoreCase = ignoreCase)
-        SelectPill(label, selected = active, onClick = { onSelect(if (active) "" else value) })
+        val clearLabel = if (active && value.isNotEmpty()) Strings.commonClear() else null
+        val action =
+            Modifier.semantics {
+                    if (clearLabel != null) onClick(label = clearLabel, action = null)
+                }
+                .selectable(selected = active, role = Role.RadioButton) {
+                    onSelect(if (active) "" else value)
+                }
+        ChoicePill(label, active, Modifier, action)
     }
 }
 
+/** 可独立勾选的胶囊。互斥筛选使用 [FilterPillRow]。 */
 @Composable
 fun SelectPill(
     text: String,
@@ -89,12 +106,21 @@ fun SelectPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    ChoicePill(
+        text,
+        selected,
+        modifier,
+        Modifier.toggleable(value = selected, role = Role.Checkbox) { onClick() },
+    )
+}
+
+@Composable
+private fun ChoicePill(text: String, selected: Boolean, modifier: Modifier, interaction: Modifier) {
     val colors = MiuixTheme.colorScheme
     val tint = if (selected) colors.onPrimary else null
     PillFrame(
         modifier = modifier,
-        interaction =
-            Modifier.selectable(selected = selected, role = Role.Checkbox, onClick = onClick),
+        interaction = interaction,
         background = if (selected) colors.primary else colors.tonalFill,
         hasIcon = false,
         hasTrailing = false,
