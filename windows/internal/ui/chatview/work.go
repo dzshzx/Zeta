@@ -537,17 +537,20 @@ func (ch *Chat) stepDetailView(s items.Step, detail string) {
 
 func (ch *Chat) stepDetailText(detail string) {
 	k := widget.Of()
+	output := func() ui.Element {
+		return widget.OutputText(detail).Style(style.LineHeight(1.2), style.TextColor(k.Secondary))
+	}
 	if ch.wrapLines() {
 		ch.selectableContent(func() ui.Element {
 			return widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Box()).Style(style.Width(style.Fill), style.Padding(8, 10)).Selectable().Children(func() {
-				ui.Text(detail).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.2), style.TextColor(k.Secondary), style.Width(style.Fill))
+				output().Style(style.Width(style.Fill))
 			})
 		})
 		return
 	}
 	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(widget.ScrollRow().Key("step-detail")).Style(style.Width(style.Fill)).Selectable().Children(func() {
 		ui.Box().Style(style.Padding(8, 10)).Children(func() {
-			ui.Text(detail).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.2), style.TextColor(k.Secondary), style.NoWrap(true))
+			output().Style(style.NoWrap(true))
 		})
 	})
 }

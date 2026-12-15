@@ -30,6 +30,20 @@ func (ch *Chat) questions() []int {
 	return ch.turns.rows[:n]
 }
 
+// 滚动时复用可见提问数。即使数量不变，替换历史后列表也要重新读取行号。
+func (ch *Chat) questionRows() func() []int {
+	editing := ui.NewMemo(viewstate.Bind(func() string { return ch.Editing }))
+	count := ui.NewMemo(func() int {
+		ch.revision.Get()
+		editing.Get()
+		return len(ch.questions())
+	})
+	return func() []int {
+		ch.revision.Get()
+		return ch.turns.rows[:count.Get()]
+	}
+}
+
 // HasOutline 报告当前可见的历史里有没有多个问题。
 func (ch *Chat) HasOutline() bool { return len(ch.questions()) > 1 }
 
@@ -85,7 +99,7 @@ func (ch *Chat) QuestionRail() {
 		return
 	}
 	size := list.Size()
-	rows := viewstate.Bind(func() []int { ch.revision.Get(); return ch.questions() })
+	rows := ch.questionRows()
 	ui.Show(func() bool {
 		v := size.Get()
 		return len(rows()) >= 2 && v.Width >= ContentWidth+2*side && v.Height >= 144
@@ -112,7 +126,7 @@ func (ch *Chat) QuestionRail() {
 				ui.Box().Style(s.Height(2), s.Radius(1), s.Dynamic(func() s.Attr {
 					switch {
 					case hover.Get() || b.Focused():
-						return s.Of(s.Width(24), s.Background(k.Text))
+						return s.Of(s.Width(s.Fill), s.Background(k.Text))
 					case on():
 						return s.Of(s.Width(21), s.Background(k.Text))
 					}
@@ -160,7 +174,7 @@ func (ch *Chat) QuestionDialog() {
 				ui.Spacer()
 				widget.IconButton(widget.IconClose, locales.CommonClose()).OnClick(closeDialog)
 			})
-			rows := viewstate.Bind(func() []int { ch.revision.Get(); return ch.questions() })
+			rows := ch.questionRows()
 			jump := func(row int) { closeDialog(); ch.ScrollToRow(row) }
 			list := ui.List(rows, func(row int) string { return ch.items[row].ID }, func(row int, r ui.ListRow) {
 				title := ch.questionTitle(row)

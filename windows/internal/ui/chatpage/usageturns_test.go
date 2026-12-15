@@ -43,8 +43,11 @@ func TestUsagePopoverUpdatesWhileOpen(t *testing.T) {
 	f.push(`"usage":{"context_tokens":20,"context_window":100,"fraction":0.2}`)
 	f.click(t, locales.ComposerContextPercent(20))
 	f.see(t, "20 / 100 · 20.0%")
-	f.push(`"usage":{"context_tokens":40,"context_window":100,"fraction":0.4}`)
-	f.see(t, "40 / 100 · 40.0%", locales.ComposerCompact())
+	f.push(`"usage":{"context_tokens":40,"context_window":100,"fraction":0.4,"turns":[{"tokens":{"input":18,"output":22}}]}`)
+	f.see(t, "40 / 100 · 40.0%", "输入 18 · 输出 22", locales.ComposerCompact())
+	f.push(`"usage":{"context_tokens":40,"context_window":100,"fraction":0.4,"turns":[{"tokens":{"input":19,"output":21}}]}`)
+	f.see(t, "输入 19 · 输出 21")
+	f.notSee(t, "输入 18 · 输出 22")
 	if _, ok := f.tt.AccessNamed(locales.ComposerContextPercent(40)); !ok {
 		t.Fatal("弹出框打开期间，底栏按钮也应显示最新用量")
 	}

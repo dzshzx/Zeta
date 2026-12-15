@@ -65,6 +65,25 @@ func TestQuestionRailJumpsAndYieldsSpace(t *testing.T) {
 	}
 }
 
+func TestQuestionRailTracksEditsAndReplacement(t *testing.T) {
+	ch, tt := questionTester(t, 3)
+	tester.Update(tt, func() { ch.Editing = "q2" })
+	if _, ok := uitest.Option(tt, locales.ChatTurnJump(3)); ok {
+		t.Fatal("编辑第二问时导航仍展示第三问")
+	}
+	tester.Update(tt, func() { ch.Editing = "" })
+	if _, ok := uitest.Option(tt, locales.ChatTurnJump(3)); !ok {
+		t.Fatal("取消编辑后导航未恢复")
+	}
+	if err := ch.Splice(4, 1, []items.Item{{ID: "new", Kind: items.User, Text: "新的第三问"}}); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if last, ok := uitest.Option(tt, locales.ChatTurnJump(3)); !ok || !strings.Contains(last.Description, "新的第三问") {
+		t.Fatalf("提问数不变时导航没有更新 %+v", last)
+	}
+}
+
 func TestQuestionRailKeepsEveryQuestion(t *testing.T) {
 	ch, tt := questionTester(t, 100)
 	if _, ok := uitest.Option(tt, locales.ChatTurnJump(100)); !ok {

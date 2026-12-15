@@ -61,6 +61,12 @@ func (a *Page) usageButton(p *chatPane, spec func() chat.ModelMenuSpec) {
 			// 上下留 3 DIP 保护刷新按钮的焦点环。
 			ui.Column().Style(s.Width(s.Fill), s.Padding(3, inset), s.Gap(10)).Children(func() {
 				ui.DynamicOn(viewstate.Changes(), func(uint64) { a.usageDetails(p, spec()) })
+				chatBranch(func() summaryKey { return p.summaryKey(p.revs.Usage) }, func() {
+					if u := p.state.Usage; len(u.Turns) > 0 {
+						ui.Divider()
+						usageTurns(u.Turns, u.Total.CacheRead > 0, u.Total.CacheWrite > 0)
+					}
+				})
 			})
 		})
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, inset), s.Gap(10)).Children(func() {
@@ -105,8 +111,6 @@ func (a *Page) usageDetails(p *chatPane, spec chat.ModelMenuSpec) {
 	if notes := contextNotes(u, a.harness(p).Caps.AutoCompact, p.state.Models, spec.LatestOptions, spec.OlderOptions); len(notes) > 0 {
 		ui.Text(strings.Join(notes, "\n")).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary))
 	}
-	showCacheRead := u.Total.CacheRead > 0
-	showCacheWrite := u.Total.CacheWrite > 0
 	if comp.ShowUsageTotals(u, p.state.Earlier) {
 		ui.Divider()
 		totalsTitle := locales.ComposerTotalsNoTurns()
@@ -115,11 +119,11 @@ func (a *Page) usageDetails(p *chatPane, spec chat.ModelMenuSpec) {
 		}
 		ui.Text(totalsTitle).Style(s.FontSize(widget.SizeBodyS), s.FontWeight(s.Weight(widget.WeightSectionTitle)))
 		widget.StatLine(locales.ComposerInput(), usage.FormatTokens(u.Total.Input))
-		if showCacheRead {
+		if u.Total.CacheRead > 0 {
 			widget.StatLine(locales.ComposerCacheRead(), usage.FormatTokens(u.Total.CacheRead))
 			widget.StatLine(locales.ComposerCacheRate(), usage.FormatCacheHitRate(u.Total))
 		}
-		if showCacheWrite {
+		if u.Total.CacheWrite > 0 {
 			widget.StatLine(locales.ComposerCacheWrite(), usage.FormatTokens(u.Total.CacheWrite))
 		}
 		widget.StatLine(locales.ComposerOutput(), usage.FormatTokens(u.Total.Output))
@@ -137,10 +141,6 @@ func (a *Page) usageDetails(p *chatPane, spec chat.ModelMenuSpec) {
 		if note := totalsNote(u, p.state.Earlier); note != "" {
 			ui.Text(note).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary))
 		}
-	}
-	if len(u.Turns) > 0 {
-		ui.Divider()
-		usageTurns(u.Turns, showCacheRead, showCacheWrite)
 	}
 }
 

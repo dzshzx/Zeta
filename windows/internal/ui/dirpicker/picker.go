@@ -116,7 +116,7 @@ func (d *Dialog) View() {
 			}, func() { widget.DialogTitle(title, summary) })
 			d.pathBar()
 			ui.DynamicOn(viewstate.Bind(func() shortcutState {
-				return shortcutState{state.Path, len(state.Shortcuts), state.DimList(), state.Checking}
+				return shortcutState{state.Path, len(state.Shortcuts), state.DimList()}
 			}), func(shortcutState) { d.shortcutBar() })
 			d.listArea()
 			ui.DynamicOn(viewstate.Bind(func() string { return d.checkingPath }), func(string) { d.checkingStrip() })
@@ -126,9 +126,9 @@ func (d *Dialog) View() {
 }
 
 type shortcutState struct {
-	path          string
-	count         int
-	dim, checking bool
+	path  string
+	count int
+	dim   bool
 }
 
 func (d *Dialog) pathBar() {
@@ -306,14 +306,17 @@ func (d *Dialog) listOpacity() float32 {
 
 func (d *Dialog) entriesBody() {
 	k := widget.Of()
-	items := viewstate.Bind(func() []hubpicker.Entry {
+	// 换目录时外层按 listKey 重建。输入路径等无关刷新不必重新复制截断列表。
+	showHidden := ui.NewMemo(viewstate.Bind(func() bool { return d.state.ShowHidden }))
+	items := func() []hubpicker.Entry {
+		showHidden.Get()
 		entries := d.state.VisibleEntries()
 		if d.state.Truncated {
 			// 文件名不会为空。虚拟列表的最后一行显示截断提示。
 			return append(entries[:len(entries):len(entries)], hubpicker.Entry{})
 		}
 		return entries
-	})
+	}
 	list := ui.List(items, func(e hubpicker.Entry) string { return e.Name }, func(e hubpicker.Entry, _ ui.ListRow) {
 		if e.Name != "" {
 			d.dirRow(e)
