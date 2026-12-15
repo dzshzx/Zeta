@@ -27,12 +27,7 @@ func (a *App) searchDialog() {
 			p.tabs(a)
 			ui.Box().Style(s.Height(1), s.NoShrink(true), s.Width(s.Fill), s.Background(k.Divider))
 			ui.DynamicOn(small, func(short bool) {
-				pad, footer := float32(12), float32(38)
-				if short {
-					pad, footer = 5, 0
-				}
-				maxH := func() float32 { return max(1, min(430, c.Size().Get().Height*.9-2*pad-32-44-footer)) }
-				p.showResults(a, maxH, short)
+				p.showResults(a, short)
 				if !short {
 					p.footer(a)
 				}
@@ -90,10 +85,10 @@ func (p *searchPanel) tabs(a *App) {
 	})
 }
 
-func (p *searchPanel) showResults(a *App, maxH func() float32, small bool) {
+func (p *searchPanel) showResults(a *App, small bool) {
 	k := widget.Of()
 	ui.Show(viewstate.Bind(func() bool { return len(p.entries) == 0 }), func() {
-		ui.Column().Style(s.Height(func() s.Length { return s.Px(min(116, maxH())) }), s.Align(s.Center), s.Justify(s.Center), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(widget.ScrollBounds(), s.Height(116), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Text(viewstate.Bind(func() string {
 				if a.hub.SearchProgress() == hub.SearchRunning {
 					return locales.SearchSearching()
@@ -110,7 +105,8 @@ func (p *searchPanel) showResults(a *App, maxH func() float32, small bool) {
 			top, bottom = 2, 4
 		}
 		height := viewstate.Bind(func() s.Length {
-			total, limit := top+bottom, maxH()
+			const limit = 430
+			total := top + bottom
 			for _, e := range p.entries {
 				total += e.rowHeight(small)
 				if total >= limit {
@@ -127,7 +123,7 @@ func (p *searchPanel) showResults(a *App, maxH func() float32, small bool) {
 				p.option(a, e, row, small)
 			})
 		})
-		list.Role(ui.RoleListBox).Label(locales.SearchResults()).Style(s.Height(height), s.Width(s.Fill), s.Padding(top, 8, bottom, 8))
+		list.Role(ui.RoleListBox).Label(locales.SearchResults()).Style(widget.ScrollBounds(), s.Height(height), s.Padding(top, 8, bottom, 8))
 		ui.Watch(p.index.Get, func(i, _ int) {
 			if i >= 0 && i < len(p.entries) {
 				list.Reveal(i, 0, p.entries[i].rowHeight(small))

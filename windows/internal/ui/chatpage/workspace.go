@@ -351,7 +351,7 @@ func (a *Page) workspaceBody(p *chatPane, t *workspaceTab) {
 
 func (a *Page) workspaceTasksBody(p *chatPane) {
 	c := ui.Current()
-	ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Children(func() {
+	widget.ScrollPage().Children(func() {
 		ui.Column().Style(style.Width(style.Fill)).Children(func() {
 			ui.DynamicOn(viewstate.Changes(), func(uint64) {
 				if a.chatTasksBody(p, a.chatTitle(p)) {

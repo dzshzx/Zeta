@@ -307,7 +307,7 @@ func (a *Page) workspaceNewButton(p *chatPane) {
 
 func (a *Page) workspaceEmpty(p *chatPane) {
 	k := widget.Of()
-	ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Children(func() {
+	widget.ScrollPage().Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(28, 16)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(348), style.Gap(3)).Children(func() {
 				ui.Text(locales.WsTabNew()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary), style.Padding(6, 12))

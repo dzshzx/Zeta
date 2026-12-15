@@ -55,13 +55,15 @@ const (
 
 // DialogButton 是对话框底下的按钮：Recommend 是主按钮，Destructive 是红底白字，Plain 是细边的次按钮。
 func DialogButton(label string, style Style) ui.Element {
+	kind := kindPlain
 	switch style {
 	case Recommend:
-		return button(label, kindPrimary, true)
+		kind = kindPrimary
 	case Destructive:
-		return button(label, kindDialogDanger, true)
+		kind = kindDialogDanger
 	}
-	return button(label, kindPlain, true)
+	c := ui.Current()
+	return button(label, kind, true).Style(s.When(func() bool { return c.Size().Get().Width < DialogWidth }, s.MinWidth(48), s.PaddingX(8)))
 }
 
 func button(label string, kind buttonKind, large bool, opts ...ButtonOption) ui.Element {

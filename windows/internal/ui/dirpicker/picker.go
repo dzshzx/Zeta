@@ -107,7 +107,13 @@ func (d *Dialog) View() {
 			return
 		}
 		widget.WideDialog(&d.open, dialogWidth, func() {
-			widget.DialogTitle(textOf(d.opt.Title), textOf(d.opt.Summary))
+			title, summary := textOf(d.opt.Title), textOf(d.opt.Summary)
+			ui.Show(widget.CompactDialog(), func() {
+				// 路径和操作栏常驻，矮窗将主机说明移至标题右侧，给目录行留出空间。
+				widget.DialogTitleWith(title, "", func() {
+					widget.Footnote(summary).Style(s.MaxWidth(160), s.SingleLine(true), s.Ellipsis("…")).Tooltip(summary)
+				})
+			}, func() { widget.DialogTitle(title, summary) })
 			d.pathBar()
 			ui.DynamicOn(viewstate.Bind(func() shortcutState {
 				return shortcutState{state.Path, len(state.Shortcuts), state.DimList(), state.Checking}
@@ -175,8 +181,8 @@ func (d *Dialog) shortcutBar() {
 		return
 	}
 	// 上下左右各退 3 DIP 交给 ScrollHorizontal 内 Row 的 Padding(3, 3)，使芯片对齐 DialogPadding 与 10 DIP 上下间距的同时，3 DIP 焦点环不被裁切。
-	ui.Box().Key("shortcuts-wrap").Style(s.Width(s.Fill), s.Padding(7, widget.DialogPadding-3, 7, widget.DialogPadding-3), s.NoShrink(true)).Children(func() {
-		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill)).Key("shortcuts").Children(func() {
+	ui.Box().Key("shortcuts-wrap").Style(s.Width(s.Fill), s.Padding(7, widget.DialogPadding-3, 7, widget.DialogPadding-3), s.When(widget.CompactDialog(), s.PaddingY(0)), s.NoShrink(true)).Children(func() {
+		widget.ScrollRow().Style(s.Width(s.Fill)).Key("shortcuts").Children(func() {
 			d.shortcutRow()
 		})
 	})
@@ -221,8 +227,8 @@ func shortcutLabel(sc hubpicker.Shortcut) string {
 
 func (d *Dialog) listArea() {
 	k := widget.Of()
-	ui.Box().Key("list-wrap").Style(s.Width(s.Fill), s.Padding(0, widget.DialogPadding), s.Shrink(1), s.MinHeight(120)).Children(func() {
-		widget.CardSurface(k).Paint(ui.Column().Key("list-box")).Style(s.Width(s.Fill), s.Height(listBoxHeight), s.MinHeight(120), s.Shrink(1), s.Overflow(s.Clip)).Children(func() {
+	ui.Box().Key("list-wrap").Style(widget.ScrollBounds(), s.Padding(0, widget.DialogPadding)).Children(func() {
+		widget.CardSurface(k).Paint(ui.Column().Key("list-box")).Style(widget.ScrollBounds(), s.Height(listBoxHeight), s.Overflow(s.Clip)).Children(func() {
 			ui.DynamicOn(viewstate.Bind(d.listKey), func(listing) { d.listContent() })
 		})
 	})
@@ -320,7 +326,7 @@ func (d *Dialog) entriesBody() {
 			ui.Text(locales.DirPickerTruncated()).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Tertiary), s.TextAlign(s.Center))
 		})
 	}).Key("entries").
-		Style(s.Grow(1), s.Width(s.Fill), s.Padding(6, widget.ScrollbarTrack, 6, 6), s.Gap(2))
+		Style(s.Grow(1), s.Width(s.Fill), s.Padding(6, widget.ScrollbarGutter, 6, 6), s.Gap(2))
 	list.Style(s.Opacity(opacity)).IgnoreInput(viewstate.Bind(d.state.DimList))
 }
 
@@ -357,11 +363,11 @@ func (d *Dialog) footerBar() {
 	k := widget.Of()
 	widget.ButtonBarWith(func() {
 		show := d.state.ShowHidden
-		widget.Switch(&show).Key("show-hidden").Label(locales.DirPickerShowHidden()).
+		widget.Switch(&show).Key("show-hidden").Label(locales.DirPickerShowHidden()).Tooltip(locales.DirPickerShowHidden()).
 			Disabled(viewstate.Bind(func() bool { return d.state.Checking })).OnChange(viewstate.Action(func() {
 			d.state.SetShowHidden(show)
 		}))
-		ui.Text(locales.DirPickerShowHidden()).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.SingleLine(true))
+		ui.Text(locales.DirPickerShowHidden()).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.MaxLines(2), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 	}, func() {
 		widget.DialogButton(locales.CommonCancel(), widget.Plain).Key("cancel").OnClick(viewstate.Action(func() {
 			d.Close()

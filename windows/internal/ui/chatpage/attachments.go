@@ -245,7 +245,7 @@ func (a *Page) attachProblems(p *chatPane) {
 func (a *Page) composerAttachments(p *chatPane) {
 	at := &p.att
 	ui.Show(viewstate.Bind(func() bool { return len(at.Files)+len(at.Images)+at.Loading > 0 }), func() {
-		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill)).Key("attachments").Children(func() {
+		widget.ScrollRow().Style(style.Width(style.Fill)).Key("attachments").Children(func() {
 			ui.Row().Style(style.Padding(2, 4, 1, 4), style.Gap(8), style.Align(style.Center)).Children(func() {
 				type fileTile struct {
 					file           *comp.QueuedFile

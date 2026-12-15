@@ -70,7 +70,7 @@ func Footnote(text string) ui.Element {
 
 // Body 是设置页的内容：卡片后面的浅灰底，居中、最宽 PageWidth，竖着排、能滚动。
 func Body(key string, fn func()) ui.Element {
-	return ui.ScrollView().Key(key).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+	return ScrollPage().Key(key).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(PageWidth), s.AlignSelf(s.Center), s.Padding(8, 0, 32, 0)).Children(fn)
 	})
 }

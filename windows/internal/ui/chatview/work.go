@@ -594,7 +594,7 @@ func (ch *Chat) stepDetailText(detail string) {
 		})
 		return
 	}
-	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX)).Key("step-detail")).Style(style.Width(style.Fill)).Selectable().Children(func() {
+	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(widget.ScrollRow().Key("step-detail")).Style(style.Width(style.Fill)).Selectable().Children(func() {
 		ui.Box().Style(style.Padding(8, 10)).Children(func() {
 			ui.Text(detail).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.2), style.TextColor(k.Secondary), style.NoWrap(true))
 		})

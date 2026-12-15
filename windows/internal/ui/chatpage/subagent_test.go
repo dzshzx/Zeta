@@ -172,12 +172,30 @@ func TestSubagentPageSplicesPushes(t *testing.T) {
 func TestSubagentPromptExpands(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	long := strings.Repeat("一行很长的指令。", 30)
+	f.tt.Resize(1000, 710)
+	long := strings.Repeat("一行很长的指令。", 120)
 	f.pushItems(agentItems)
 	f.app.openSubagent(f.app.pane, "toolu_a1")
 	f.link().Push(uitest.ToolLooks(strings.Replace(agentLog, "找出所有直接读 config 文件的地方，列出文件和行号", long, 1)))
 	f.tt.Frame()
 	f.click(t, "展开指令")
+	text, ok := f.tt.Find(long)
+	if !ok {
+		t.Fatal("展开后没有指令正文")
+	}
+	var viewport ui.Rect
+	for _, area := range f.menuItems(ui.RoleScroll) {
+		if area.Bounds.Contains(ui.Point{X: text.X + 1, Y: text.Y + 1}) {
+			viewport = area.Bounds
+		}
+	}
+	if viewport.Empty() || viewport.X+viewport.W-text.X-text.W < widget.ScrollbarGutter-0.5 {
+		t.Fatalf("指令正文 %v 没给滚动条留白，滚动区 %v", text, viewport)
+	}
+	f.tt.Scroll(viewport.Center(), 0, 5000)
+	if last, ok := f.tt.Find(long); !ok || last.Y >= text.Y || last.Y+last.H > viewport.Y+viewport.H+1 {
+		t.Fatalf("无法滚到指令末尾：正文 %v，滚动区 %v", last, viewport)
+	}
 	f.click(t, "收起")
 	f.see(t, "展开指令")
 }

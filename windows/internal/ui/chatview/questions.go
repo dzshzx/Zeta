@@ -143,7 +143,6 @@ func (ch *Chat) OpenOutline() {
 
 // QuestionDialog 补入更早记录后仍按标识跳到原来选中的问题。
 func (ch *Chat) QuestionDialog() {
-	c := ui.Current()
 	ui.DynamicOn(ch.turns.dialog.Get, func(d *outline) {
 		if d == nil {
 			return
@@ -168,7 +167,7 @@ func (ch *Chat) QuestionDialog() {
 					ui.Text(title).Style(s.FontSize(widget.SizeBodyM), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 				})
 			}).RowHeight(46)
-			list.Style(s.Width(s.Fill), s.Height(func() s.Length { return s.Px(min(c.Size().Get().Height*.9-58, 450, float32(len(rows())*46+12))) }), s.Padding(0, 8, 12, 8)).Role(ui.RoleListBox).Label(locales.ChatQuestions()).Focusable().FocusRing(false)
+			list.Style(widget.ScrollBounds(), s.Height(func() s.Length { return s.Px(min(450, float32(len(rows())*46+12))) }), s.Padding(0, 8, 12, 8)).Role(ui.RoleListBox).Label(locales.ChatQuestions()).Focusable().FocusRing(false)
 			choose := func(i int, rr []int) {
 				d.cursor = ch.items[rr[i]].ID
 				d.index.Set(i)

@@ -320,7 +320,7 @@ func (a *Page) inspectorRail(p *chatPane, popup bool) {
 				widget.FlatButton(widget.IconClose, locales.CommonClose(), 26, 14).OnClick(viewstate.Action(p.ws.dismissSummary))
 			}
 		})
-		ui.ScrollView().Key("inspector-scroll").Style(style.Width(style.Fill), style.MinHeight(0), style.Shrink(1)).Children(func() {
+		widget.ScrollBody().Key("inspector-scroll").Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(10, 12, 18, 12), style.Gap(12)).Children(func() {
 				type fileKey struct {
 					conv      *chat.Conversation

@@ -55,8 +55,8 @@ func (a *Page) usageButton(p *chatPane, spec func() chat.ModelMenuSpec) {
 		// 滚动区贴浮层内沿。横向留白给内容和底部操作共用，给滑块留出空间。
 		const inset = 15
 		panel.Key("usage-panel").Style(s.Width(330), s.Padding(8, 0, 12, 0), s.Gap(10))
-		ui.ScrollView().Key("usage-body").ScrollbarStyle(widget.PopupScrollbar()).
-			Style(s.Width(s.Fill), s.Shrink(1), s.MaxHeight(func() s.Length { return s.Px(usagePanelHeight(c.Size().Get().Height)) })).
+		widget.ScrollBody().Key("usage-body").
+			Style(s.MaxHeight(func() s.Length { return s.Px(usagePanelHeight(c.Size().Get().Height)) })).
 			Label(locales.ComposerUsage()).Children(func() {
 			// 上下留 3 DIP 保护刷新按钮的焦点环。
 			ui.Column().Style(s.Width(s.Fill), s.Padding(3, inset), s.Gap(10)).Children(func() {

@@ -442,7 +442,7 @@ func textBlock(title, text string, mono, wrapLines bool) {
 			})
 		} else {
 			widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.
-				Paint(ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX)).Key("mono-nowrap")).Style(style.Margin(0, 16), style.Overflow(style.Clip)).Selectable().Children(func() {
+				Paint(widget.ScrollRow().Key("mono-nowrap")).Style(style.Margin(0, 16)).Selectable().Children(func() {
 				ui.Box().Style(style.Padding(12, 16)).Children(func() {
 					ui.Text(text).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.35), style.TextColor(k.Text), style.NoWrap(true))
 				})

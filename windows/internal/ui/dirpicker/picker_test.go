@@ -351,11 +351,23 @@ func TestDirPickerCompactWindowKeepsFooterVisible(t *testing.T) {
 	}, nil)
 	f.open(hubpicker.ModeNewChat, "/home/box/work")
 
-	confirm, ok := f.tt.AccessByRole(ui.RoleButton, "使用此目录")
-	if !ok {
-		t.Fatalf("矮窄窗口下未找到确认按钮：%q", f.tt.Texts())
+	f.tt.SetTitleBar(uitest.WindowTitleBar)
+	for _, size := range []ui.Size{{Width: 500, Height: 460}, {Width: 480, Height: 320}, {Width: 360, Height: 240}} {
+		f.tt.Resize(size.Width, size.Height)
+		dialog, ok := f.tt.AccessByRole(ui.RoleDialog, "")
+		if !ok || dialog.Bounds.Y < uitest.WindowTitleBar.Bottom || dialog.Bounds.Y+dialog.Bounds.H > size.Height {
+			t.Fatalf("窗口 %v，弹窗 %v 未避开标题栏或底边", size, dialog.Bounds)
+		}
+		confirm, ok := f.tt.Find("使用此目录")
+		if !ok || confirm.X+confirm.W > dialog.Bounds.X+dialog.Bounds.W || confirm.Y+confirm.H > dialog.Bounds.Y+dialog.Bounds.H {
+			t.Fatalf("窗口 %v，确认按钮 %v 越出弹窗 %v", size, confirm, dialog.Bounds)
+		}
+		if row, ok := f.tt.Find("Zeta"); !ok || row.Y+row.H/2 >= confirm.Y {
+			t.Fatalf("窗口 %v，首行 %v 被操作栏遮住", size, row)
+		}
 	}
-	if confirm.Bounds.X+confirm.Bounds.W > 500 || confirm.Bounds.Y+confirm.Bounds.H > 460 {
-		t.Errorf("矮窄窗口（500×460）下底部确认按钮越出窗口边界：%v", confirm.Bounds)
+	uitest.Click(t, f.tt, "使用此目录")
+	if len(f.accepted) != 1 || f.accepted[0] != "/home/box/work" {
+		t.Fatalf("最小窗口无法确认目录：%v", f.accepted)
 	}
 }

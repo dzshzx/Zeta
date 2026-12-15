@@ -14,9 +14,12 @@ const (
 	ContentFrameWidth = ContentWidth + 2*ContentInset
 )
 
+// PromptBubbleInset 是气泡两侧的文字留白。
+const PromptBubbleInset = 16
+
 // PromptBubble 共用主对话和子代理任务的气泡外形，文本排版由各自的内容决定。
 func PromptBubble(edge s.Color) ui.Element {
-	return widget.Surface{Shape: widget.ShapeBubble, Fill: widget.Of().Bubble, Edge: edge}.Paint(ui.Column()).Style(s.MaxWidth(s.Percent(bubbleWidthPercent)), s.Padding(10.5, 16))
+	return widget.Surface{Shape: widget.ShapeBubble, Fill: widget.Of().Bubble, Edge: edge}.Paint(ui.Column()).Style(s.MaxWidth(s.Percent(bubbleWidthPercent)), s.Padding(10.5, PromptBubbleInset))
 }
 
 func chatColumn() ui.Element {
