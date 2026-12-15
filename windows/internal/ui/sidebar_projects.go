@@ -176,7 +176,7 @@ func (a *App) projectHeading(it sideRow) {
 		}, func(icon *ui.SVG) {
 			ui.Icon(icon).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(k.Secondary))
 		})
-		ui.Text(name).Style(style.FontSize(widget.SizeBodyM), style.Grow(1), style.MinWidth(0), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
+		widget.RowLabel(name, widget.SizeBodyM, k.Secondary)
 		ui.Text(device).Style(style.FontSize(widget.SizeBodyS), style.MaxWidth(style.Percent(42)), style.MinWidth(0), style.Shrink(1), style.TextColor(k.Tertiary), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
 		if it.status.Activity != hub.Quiet && it.status.Activity != hub.Idle {
 			tone := widget.StatusSuccess

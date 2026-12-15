@@ -378,7 +378,7 @@ func (a *App) selectionHeader(vis []hostlink.Session) {
 		allTip = locales.SessionSelectNone()
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Padding(6, 10, 6, 20), style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.BorderColor(k.Divider), style.BorderWidth(1, 0, 1, 0)).Children(func() {
-		ui.Text(title).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightPageTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+		widget.RowLabel(title, widget.SizeBodyM, k.Text).Style(style.FontWeight(style.Weight(widget.WeightPageTitle)))
 		allBtn := widget.ToggleIconButton(widget.IconTodo, allTip, all).Disabled(!canAll)
 		allBtn.OnClick(viewstate.Action(func() {
 			a.toggleSelectAll(vis, all)

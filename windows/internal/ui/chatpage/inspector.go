@@ -540,7 +540,7 @@ func inspectorJumpRow(key, label string, onClick func()) {
 	b := ui.ButtonBase().Key(key).Label(label).Style(style.Width(style.Fill), style.MinHeight(36), style.Padding(6, 14), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer)).FocusRingOffset(-2)
 	paintRowState(k, b)
 	b.Children(func() {
-		ui.Text(label).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+		widget.RowLabel(label, widget.SizeBodyS, k.Text)
 		ui.Icon(widget.IconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary), style.Margin(0, -3, 0, 0), style.NoShrink(true))
 	})
 	b.OnClick(viewstate.Action(onClick))

@@ -182,7 +182,7 @@ func (a *Page) workflowGroup(p *chatPane, v *workflowView, g chat.WorkflowPageGr
 		if g.Elapsed != "" {
 			progress += " · " + g.Elapsed
 		}
-		ui.Text(progress).Style(s.FontSize(widget.SizeBodyS), s.FontFeatures("tnum"), s.TextColor(phaseInk(k, g.WorkflowPhase, k.Secondary)), s.SingleLine(true), s.NoShrink(true))
+		widget.NumericValue(progress, phaseInk(k, g.WorkflowPhase, k.Secondary))
 		if foldable {
 			ui.Spacer()
 			widget.FoldChevron(viewstate.Bind(func() bool {

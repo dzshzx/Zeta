@@ -166,7 +166,7 @@ func (a *Page) workflowDock(p *chatPane, runs []chat.WorkflowRun) {
 		phase := r.Phases[r.Current]
 		ui.Text(phase.Title).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(style.Percent(45)), style.Shrink(1), style.MinWidth(0))
 		ui.Box().Style(style.Grow(1), style.MinWidth(40)).Children(func() { widget.CountBar(phase.Ended, phase.Failed, phase.Total, phaseBarHeight) })
-		ui.Text(phase.Progress).Style(style.FontSize(widget.SizeBodyS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
+		widget.NumericValue(phase.Progress, k.Secondary)
 	})
 }
 

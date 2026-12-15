@@ -306,7 +306,7 @@ func (a *Page) editStrip(p *chatPane) {
 		if r.later > 0 {
 			hint = locales.MessageEditHintLater()
 		}
-		ui.Text(hint).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0), s.Margin(0, 0, 0, 2))
+		widget.RowLabel(hint, widget.SizeBodyS, k.Secondary).Style(s.Margin(0, 0, 0, 2))
 		widget.FlatButtonTip(widget.IconClose, locales.MessageCancelEdit(), widget.FlatSM, 4).Disabled(viewstate.Bind(func() bool { return r.submitting })).OnClick(viewstate.Action(p.cancelEdit))
 	})
 }

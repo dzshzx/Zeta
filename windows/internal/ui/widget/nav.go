@@ -37,7 +37,7 @@ func navRow(icon *ui.SVG, label string, selected bool, end func()) ui.Element {
 		if icon != nil {
 			ui.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(k.Text), s.NoShrink(true))
 		}
-		t := ui.Text(label).Style(s.FontSize(SizeBodyM), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+		t := RowLabel(label, SizeBodyM, k.Text)
 		if selected {
 			t.Style(s.FontWeight(s.Weight(WeightSelected)))
 		}
@@ -54,7 +54,7 @@ func SidebarAction(button ui.Element, icon *ui.SVG, label string) ui.Element {
 	button.Label(label).Style(s.Width(s.Fill), s.Height(31), s.NoShrink(true), s.Padding(0, 8), s.Gap(7), s.Align(s.Center))
 	Surface{Shape: ShapeRow}.PaintSidebarInteractive(button).Children(func() {
 		ui.Icon(icon).Style(s.Width(17), s.Height(17), s.TextColor(k.Secondary), s.NoShrink(true))
-		ui.Text(label).Style(s.FontSize(SizeBodyM), s.TextColor(k.Secondary), s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.Ellipsis("…"))
+		RowLabel(label, SizeBodyM, k.Secondary)
 	})
 	return button
 }

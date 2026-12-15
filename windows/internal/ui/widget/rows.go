@@ -102,7 +102,7 @@ func ProgressBar(fraction float32, fill s.Color, label string) ui.Element {
 func StatLine(label, value string) {
 	k := Of()
 	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
-		ui.Text(label).Style(s.FontSize(SizeBodyS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
-		ui.Text(value).Style(s.FontSize(SizeBodyS), s.FontFeatures("tnum"), s.TextColor(k.Text), s.SingleLine(true), s.NoShrink(true))
+		RowLabel(label, SizeBodyS, k.Secondary)
+		NumericValue(value, k.Text)
 	})
 }

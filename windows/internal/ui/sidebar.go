@@ -581,7 +581,7 @@ func (a *App) rowCard(row ui.Element, look func() sessionLook) {
 		tip.Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					ui.Text(chatpage.RowTitle(s)).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+					widget.RowLabel(chatpage.RowTitle(s), widget.SizeBodyM, k.Text).Style(style.FontWeight(style.Weight(widget.WeightSectionTitle)))
 					if s.Updated > 0 {
 						ui.Text(ago(time.UnixMilli(s.Updated), a.now())).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true), style.NoShrink(true))
 					}

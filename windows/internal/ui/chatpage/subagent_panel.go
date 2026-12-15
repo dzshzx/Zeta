@@ -167,7 +167,7 @@ func agentGroupHeading(active bool, count, waiting int) {
 		title = locales.TodoInProgress()
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 8, 8, 8), style.Gap(12)).Children(func() {
-		ui.Text(title+" · "+strconv.Itoa(count)).Style(style.Grow(1), style.MinWidth(0), style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
+		widget.RowLabel(title+" · "+strconv.Itoa(count), widget.SizeBodyM, k.Secondary)
 		if waiting > 0 {
 			widget.NumericMeta(locales.SubagentsWaitingCount(waiting), k.Secondary)
 		}
@@ -277,7 +277,7 @@ func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side
 				agentAvatar(r.id, agentRowAvatar)
 				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.MinHeight(agentRowAvatar), style.Align(style.Center), style.Gap(8)).Children(func() {
-						ui.Text(r.name).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(widget.SizeBodyM), style.TextColor(k.Text))
+						widget.RowLabel(r.name, widget.SizeBodyM, k.Text)
 						if r.waiting || !r.active || r.started > 0 {
 							ink := k.Secondary
 							if r.failed {
