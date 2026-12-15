@@ -370,9 +370,6 @@ func promptBlock(v *subagentView, prompt string) {
 	k := widget.Of()
 	long := utf8.RuneCountInString(prompt) > 160 || strings.Count(prompt, "\n") > 2
 	bubble := chatview.PromptBubble(style.Color{}).Style(style.AlignSelf(style.End), style.Margin(4, 0, 12, 0))
-	if long && v.promptOpen {
-		bubble.Style(style.PaddingRight(0))
-	}
 	bubble.ContextMenu(func(m *ui.Menu) {
 		m.Item(locales.CommonCopy()).OnClick(func() { chatview.CopyMarkdown(prompt) })
 	}).Children(func() {
@@ -386,6 +383,7 @@ func promptBlock(v *subagentView, prompt string) {
 			text().Style(style.MaxLines(3), style.Ellipsis("…"))
 			widget.TextButton(locales.SubagentExpandPrompt()).Expanded(false).Style(style.AlignSelf(style.Start), style.Margin(4, 0, 0, -10)).OnClick(viewstate.Action(func() { v.promptOpen = true }))
 		default:
+			bubble.Style(style.PaddingRight(0))
 			widget.ScrollBody().Key("subagent/prompt").Style(style.MaxHeight(240)).Selectable().Children(func() {
 				text().Style(style.MarginRight(chatview.PromptBubbleInset))
 			})

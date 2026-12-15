@@ -438,19 +438,8 @@ func (p *Page) fileView() {
 			case v.tail.Text == "":
 				widget.Group("", "", func(l *widget.List) { widget.EmptyRow(l, locales.DiagEmptyFile()) })
 			default:
-				box := widget.ScrollPage().Style(style.Margin(0, 16)).Selectable()
-				if wrapped {
-					box.Key("diag-tail/" + v.f.Path)
-				} else {
-					box.Style(style.Overflow(style.ScrollBoth)).Key("diag-tail-nowrap/" + v.f.Path)
-				}
-				widget.OutputSurface(k).Paint(box)
-				box.Children(func() {
-					el := widget.OutputText(v.tail.Text).Style(style.Padding(12, 16))
-					if !wrapped {
-						el.Style(style.NoWrap(true))
-					}
-				})
+				box := widget.OutputSurface(k).Paint(widget.ScrollPage()).Style(style.Margin(0, 16))
+				widget.ScrollOutput(box, v.tail.Text, wrapped, "diag-tail/"+v.f.Path, "diag-tail-nowrap/"+v.f.Path, style.Padding(12, 16))
 			}
 		})
 }

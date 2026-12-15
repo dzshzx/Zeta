@@ -361,12 +361,11 @@ func (d *Dialog) checkingStrip() {
 func (d *Dialog) footerBar() {
 	k := widget.Of()
 	widget.ButtonBarWith(func() {
-		show := d.state.ShowHidden
-		widget.Switch(&show).Key("show-hidden").Label(locales.DirPickerShowHidden()).Tooltip(locales.DirPickerShowHidden()).
-			Disabled(viewstate.Bind(func() bool { return d.state.Checking })).OnChange(viewstate.Action(func() {
-			d.state.SetShowHidden(show)
-		}))
-		ui.Text(locales.DirPickerShowHidden()).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.MaxLines(2), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		state := d.state
+		label := locales.DirPickerShowHidden()
+		widget.SettingSwitch(func() bool { return state.ShowHidden }, state.SetShowHidden).
+			Key("show-hidden").Label(label).Tooltip(label).Disabled(viewstate.Bind(func() bool { return state.Checking }))
+		ui.Text(label).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.MaxLines(2), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 	}, func() {
 		widget.DialogButton(locales.CommonCancel(), widget.Plain).Key("cancel").OnClick(viewstate.Action(func() {
 			d.Close()
