@@ -690,11 +690,14 @@ fun TextSelectionContainer(
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
                                 scrollTarget?.endActiveDrag(dragToken)
-                                if (tookOverDrag) {
-                                    awaitPointerEvent(PointerEventPass.Final)
-                                    lastAppliedRange?.let { finalRange ->
-                                        if (!finalRange.collapsed) state.select(finalRange)
-                                    }
+                                // 原生拖选会在 Main 阶段收尾。它可能把句末标点处的选区收成空区间，
+                                // 抬手后再核对一次，保留有效的原生选区，只给空选区补回长按命中的词。
+                                awaitPointerEvent(PointerEventPass.Final)
+                                val finalRange = lastAppliedRange
+                                if (finalRange != null) {
+                                    state.select(finalRange)
+                                } else if (state.selectedTexts.none { it.isNotEmpty() }) {
+                                    state.select(anchor.globalFallbackRange)
                                 }
                                 break
                             }

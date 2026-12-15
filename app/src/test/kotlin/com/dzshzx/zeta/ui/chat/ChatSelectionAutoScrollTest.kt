@@ -185,10 +185,17 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
                     y = ((p1Bounds.top + p1Bounds.bottom) / 2 - answerBounds.top).toPx(),
                 )
             }
-        repeat(4) {
-            compose.onNodeWithTag("answer").performTouchInput { longClick(p1RightBlank) }
+        repeat(4) { attempt ->
+            val answer = compose.onNodeWithTag("answer")
+            if (attempt % 2 == 0) {
+                answer.performTouchInput { longClick(p1RightBlank) }
+            } else {
+                answer.performTouchInput { down(p1RightBlank) }
+                advanceUi(600)
+                answer.performTouchInput { up() }
+            }
             advanceUi(300)
-            assertTrue("长按句末标点右侧空白应弹出复制菜单", toolbar.hasCopy)
+            assertTrue("第 ${attempt + 1} 次长按句末标点右侧空白应弹出复制菜单", toolbar.hasCopy)
             assertTrue("句末标点右侧长按复制内容不应为空", toolbar.copySelection().isNotBlank())
         }
 
