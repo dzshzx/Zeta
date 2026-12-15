@@ -178,8 +178,9 @@ func TestUsagePopoverLeavesRoomForScrollbar(t *testing.T) {
 	if !ok {
 		t.Fatalf("没有上下文那一行：%q", f.tt.Texts())
 	}
-	if right, limit := value.X+value.W, box.Bounds.X+box.Bounds.W-widget.ScrollbarTrack; right > limit+0.5 {
-		t.Errorf("数字右边到 %v，滚动条从 %v 起：会被挡住", right, limit)
+	track := box.Bounds.X + box.Bounds.W - widget.PopupScrollbar().TrackWidth
+	if gap := track - (value.X + value.W); gap < 4 {
+		t.Errorf("数字与滚动条之间只剩 %v，需要至少 4 DIP", gap)
 	}
 }
 
@@ -233,7 +234,9 @@ func TestUsagePopoverFitsAroundComposer(t *testing.T) {
 			}
 		}
 		if height == 660 {
-			f.tt.Scroll(body.Center(), 0, 5000)
+			// 在浮层的右边缘拖动滑块，验证滚动条实际可用的位置。
+			x := body.X + body.W - widget.PopupScrollbar().TrackWidth/2
+			f.tt.Drag(ui.Point{X: x, Y: body.Y + 12}, ui.Point{X: x, Y: body.Y + body.H - 4})
 			if last, ok := f.tt.Find("首轮后显示"); !ok || last.Y < body.Y || last.Y+last.H > body.Y+body.H {
 				t.Errorf("滚到底时上下文说明 %v 没有完整露在滚动区 %v 内", last, body)
 			}
@@ -255,6 +258,9 @@ func (f *chatFixture) checkUsagePanel(t *testing.T, height float32) (body, butto
 		t.Errorf("窗口高 %v，浮层 %v 侵入标题栏或超出窗口", height, panel)
 	}
 	body, _ = f.tt.Find("用量")
+	if gap := panel.X + panel.W - (body.X + body.W); gap < 0 || gap > 1.5 {
+		t.Errorf("滚动区右侧应贴着浮层内沿，实际间距 %v", gap)
+	}
 	button, _ = f.tt.Find("压缩上下文")
 	if body.Empty() || button.Empty() || body.Y < panel.Y || body.Y+body.H > button.Y || button.Y+button.H > panel.Y+panel.H {
 		t.Errorf("窗口高 %v，滚动区 %v 和压缩按钮 %v 没有在浮层 %v 内排开", height, body, button, panel)
