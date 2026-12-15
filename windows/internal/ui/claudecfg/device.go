@@ -426,12 +426,14 @@ func valueChoice(l *widget.List, key, title string, values, labels []string, cur
 	})
 }
 
-func (p *Page) tokenChoiceRow(l *widget.List, key, title, defaultLabel string, presets []int64, current int64, disabled bool, apply func(int64)) {
-	values := slices.Clone(presets)
+func (p *Page) compactWindowRow(l *widget.List, d coreapi.Defaults, disabled bool) {
+	title := locales.ClaudecfgContextWindow()
+	current := d.CompactWindow
+	values := slices.DeleteFunc(slices.Clone(cfg.CompactWindows), func(n int64) bool { return n < d.CompactWindowMin })
 	if current > 0 && !slices.Contains(values, current) {
 		values = append(values, current)
 	}
-	labels := []string{defaultLabel}
+	labels := []string{locales.ClaudecfgContextWindowModel()}
 	selected := 0
 	for i, v := range values {
 		labels = append(labels, usage.FormatTokens(v))
@@ -440,23 +442,16 @@ func (p *Page) tokenChoiceRow(l *widget.List, key, title, defaultLabel string, p
 		}
 	}
 	item(l, title, "", func() {
-		choice(key, title, labels, selected, disabled, func(i int) {
+		choice("context-window", title, labels, selected, disabled, func(i int) {
 			var tokens int64
 			if i > 0 {
 				tokens = values[i-1]
 			}
-			apply(tokens)
+			if tokens != 0 && tokens < d.CompactWindowMin {
+				return
+			}
+			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) { return p.opts.Core.SetCompactWindow(ctx, tokens) })
 		})
-	})
-}
-
-func (p *Page) compactWindowRow(l *widget.List, d coreapi.Defaults, disabled bool) {
-	presets := slices.DeleteFunc(slices.Clone(cfg.CompactWindows), func(n int64) bool { return n < d.CompactWindowMin })
-	p.tokenChoiceRow(l, "context-window", locales.ClaudecfgContextWindow(), locales.ClaudecfgContextWindowModel(), presets, d.CompactWindow, disabled, func(tokens int64) {
-		if tokens != 0 && tokens < d.CompactWindowMin {
-			return
-		}
-		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) { return p.opts.Core.SetCompactWindow(ctx, tokens) })
 	})
 }
 

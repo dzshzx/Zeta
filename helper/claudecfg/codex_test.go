@@ -839,7 +839,11 @@ func TestCodexWindowMinimumAndRelay(t *testing.T) {
 	}
 	relay := "relay"
 	st := NewWithOptions(home, Options{Relay: func(harnessdef.Harness, string) RelayOps {
-		return RelayOps{DefaultModel: func(context.Context) (string, error) { return relay, nil }, SetDefaultModel: func(_ context.Context, m string) (bool, error) { relay = m; return true, nil }}
+		return RelayOps{DefaultModel: func(context.Context) (string, error) { return relay, nil }, SetDefaultModel: func(_ context.Context, m string) (string, bool, error) {
+			previous := relay
+			relay = m
+			return previous, true, nil
+		}}
 	}}).ForHarness("codex")
 	d, err := st.Defaults(ctx)
 	if err != nil || d.CompactWindowMin != 400000 || d.Model != "relay" {

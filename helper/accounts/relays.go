@@ -78,7 +78,7 @@ type RelayProvider interface {
 	CurrentRelay(home string) string
 	ReadModelCatalog(ctx context.Context, home string) (ModelCatalog, error)
 	RelayDefaultModel(ctx context.Context, home string) (string, error)
-	SetRelayDefaultModel(ctx context.Context, home, model string) (bool, error)
+	SetRelayDefaultModel(ctx context.Context, home, model string) (string, bool, error)
 }
 
 // ClaudeRelayProvider 返回 Claude Code 引擎的 RelayProvider 实现。
@@ -98,7 +98,7 @@ func (claudeRelayProvider) RelayDefaultModel(ctx context.Context, home string) (
 	s, _ := readTarget(home, name)
 	return strings.TrimSpace(s.Model), nil
 }
-func (claudeRelayProvider) SetRelayDefaultModel(ctx context.Context, home, model string) (bool, error) {
+func (claudeRelayProvider) SetRelayDefaultModel(ctx context.Context, home, model string) (string, bool, error) {
 	return SetRelayDefaultModel(ctx, home, model)
 }
 
@@ -148,34 +148,36 @@ func effectiveRelay(ctx context.Context, home string) (string, error) {
 	return "", locales.Err("errRelayUnknown")
 }
 
-// SetRelayDefaultModel 只改生效目标的 model。没有生效目标时返回 false，由调用方改用户级配置。
-func SetRelayDefaultModel(ctx context.Context, home, model string) (bool, error) {
+// SetRelayDefaultModel 只改生效目标的 model，返回锁内读取的原模型和是否命中中转。没有生效目标时返回 false，由调用方改用户级配置。
+func SetRelayDefaultModel(ctx context.Context, home, model string) (string, bool, error) {
 	changing.Lock()
 	defer changing.Unlock()
 	name, err := effectiveRelay(ctx, home)
 	if err != nil || name == "" {
-		return false, err
+		return "", false, err
 	}
 	model = strings.TrimSpace(model)
 	if err := ValidRelayModel(model); err != nil {
-		return true, err
+		return "", true, err
 	}
 	unlock, err := lockRelayFiles(home)
 	if err != nil {
-		return true, err
+		return "", true, err
 	}
 	defer unlock()
 	path := targetPath(home, name)
 	settings, err := readTargetObject[json.RawMessage](path)
 	if err != nil {
-		return true, err
+		return "", true, err
 	}
+	var previous string
+	_ = json.Unmarshal(settings["model"], &previous)
 	if model == "" {
 		delete(settings, "model")
 	} else {
 		settings["model"], _ = json.Marshal(model)
 	}
-	return true, writeTarget(path, settings)
+	return strings.TrimSpace(previous), true, writeTarget(path, settings)
 }
 
 func lockRelayFiles(home string) (func(), error) {

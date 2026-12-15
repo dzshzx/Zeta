@@ -171,7 +171,7 @@ func TestRelayRefusedWhenAgySettingsInvalidOrUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeAgySettings(t, home, "{broken")
-	_, err := store.SetRelayDefaultModel(ctx, home, "gemini-2.5-flash")
+	_, _, err := store.SetRelayDefaultModel(ctx, home, "gemini-2.5-flash")
 	wantInvalid("改在用中转的默认模型", err)
 	wantInvalid("改在用中转", h.SaveRelay(ctx, accounts.RelayInput{Name: "r1", BaseURL: "https://relay.example.com", Model: "gemini-2.5-flash"}))
 	if got, _ := store.RelayDefaultModel(ctx, home); got != "gemini-2.5-pro" {
@@ -453,7 +453,7 @@ func TestActiveRelayModelSyncAndRestore(t *testing.T) {
 		t.Fatalf("切到无模型中转后 model = %q, want oauth-orig-model", got)
 	}
 
-	if active, err := h.Store.SetRelayDefaultModel(ctx, home, "gemini-2.5-pro"); err != nil || !active {
+	if _, active, err := h.Store.SetRelayDefaultModel(ctx, home, "gemini-2.5-pro"); err != nil || !active {
 		t.Fatalf("SetRelayDefaultModel: active=%v err=%v", active, err)
 	}
 	if got := readModel(); got != "gemini-2.5-pro" {
@@ -463,7 +463,7 @@ func TestActiveRelayModelSyncAndRestore(t *testing.T) {
 		t.Fatalf("settings.json 权限应保持 0600，得到 %v (err=%v)", info.Mode().Perm(), err)
 	}
 
-	if active, err := h.Store.SetRelayDefaultModel(ctx, home, ""); err != nil || !active {
+	if previous, active, err := h.Store.SetRelayDefaultModel(ctx, home, ""); previous != "gemini-2.5-pro" || err != nil || !active {
 		t.Fatalf("清空 SetRelayDefaultModel: active=%v err=%v", active, err)
 	}
 	if got := readModel(); got != "oauth-orig-model" {

@@ -23,7 +23,7 @@ type RelayOps struct {
 	Active          func() bool
 	ReadCatalog     func(ctx context.Context) (ModelCatalog, error)
 	DefaultModel    func(ctx context.Context) (string, error)
-	SetDefaultModel func(ctx context.Context, model string) (bool, error)
+	SetDefaultModel func(ctx context.Context, model string) (string, bool, error)
 }
 
 // Options 是建 Store 时由外层注入的可选能力（中转读写与 Antigravity 模型目录探测）。

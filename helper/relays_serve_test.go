@@ -186,9 +186,9 @@ func TestModelCatalogDoesNotBlockModelWrite(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("模型列表请求未开始")
 	}
-	changed, err := accounts.SetRelayDefaultModel(ctx, home, "newer")
+	previous, changed, err := accounts.SetRelayDefaultModel(ctx, home, "newer")
 	close(reply)
-	if err != nil || !changed || ctx.Err() != nil {
+	if previous != "older" || err != nil || !changed || ctx.Err() != nil {
 		t.Fatalf("模型列表请求未完成时应能改默认模型：%t %v", changed, err)
 	}
 	if got := <-catalog; got.Model != "older" || len(got.Models) != 1 || got.Models[0].ID != "older" {
