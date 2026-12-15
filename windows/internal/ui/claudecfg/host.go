@@ -98,15 +98,12 @@ func (h *Host) Group(title, footer string) {
 func (h *Host) peerMcpRow(l *widget.List) {
 	summary, installed, needsUpdate := peerMcpSummary(h.peerMcp)
 	item(l, locales.ClaudecfgPeerMcp(), summary, func() {
-		on := installed
 		if needsUpdate && installed {
 			widget.SmallButton(locales.ClaudecfgClaudeUpdate()).Disabled(h.peerMcpWorking).OnClick(viewstate.Action(func() {
 				h.applyPeerMcp(true)
 			}))
 		}
-		widget.Switch(&on).Key("peer-mcp").Label(locales.ClaudecfgPeerMcp()).Disabled(h.peerMcp == nil || h.peerMcpWorking).OnChange(viewstate.Action(func() {
-			h.applyPeerMcp(on)
-		}))
+		itemSwitch(locales.ClaudecfgPeerMcp(), installed, h.peerMcp == nil || h.peerMcpWorking, h.applyPeerMcp).Key("peer-mcp")
 	})
 }
 
@@ -189,31 +186,29 @@ func (h *Host) idleRow(l *widget.List) {
 	for _, m := range points {
 		labels = append(labels, idleLabel(m))
 	}
-	item(l, locales.ClaudecfgIdleTimeout(), "", func() {
-		value := "—"
-		if selected >= 0 && selected < len(labels) {
-			value = labels[selected]
+	value := "—"
+	if selected >= 0 && selected < len(labels) {
+		value = labels[selected]
+	}
+	l.SelectRowWithValue("idle-timeout", widget.Row{Title: locales.ClaudecfgIdleTimeout()}, value, labels, selected, !idleReady || h.idleWorking, func(i int) {
+		if h.idleWorking {
+			return
 		}
-		widget.SelectMenuWithValue("idle-timeout", locales.ClaudecfgIdleTimeout(), value, labels, selected, !idleReady || h.idleWorking, func(i int) {
-			if h.idleWorking {
-				return
-			}
-			minutes := points[i]
-			h.idleWorking = true
-			finishWrite := h.settings.BeginWrite()
-			h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
-				cs, err := h.core.SetSettings(ctx, sessionproto.CoreSettingsPatch{IdleMinutes: &minutes})
-				return func() {
-					h.idleWorking = false
-					if err != nil {
-						h.notice = &notice{title: locales.ClaudecfgChangeFailed(), message: err.Error(), open: true}
-						return
-					}
-					if current, ok := finishWrite(cs); ok {
-						h.idle = &current.IdleMinutes
-					}
+		minutes := points[i]
+		h.idleWorking = true
+		finishWrite := h.settings.BeginWrite()
+		h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
+			cs, err := h.core.SetSettings(ctx, sessionproto.CoreSettingsPatch{IdleMinutes: &minutes})
+			return func() {
+				h.idleWorking = false
+				if err != nil {
+					h.notice = &notice{title: locales.ClaudecfgChangeFailed(), message: err.Error(), open: true}
+					return
 				}
-			})
+				if current, ok := finishWrite(cs); ok {
+					h.idle = &current.IdleMinutes
+				}
+			}
 		})
 	})
 }

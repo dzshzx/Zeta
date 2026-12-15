@@ -92,7 +92,7 @@ func (ch *Chat) answerBlock(it items.Item, row int) {
 			rowEl.Children(func() {
 				copyButton(it.Text)
 				ui.Show(viewstate.Bind(func() bool { return ch.Quote != nil }), func() {
-					widget.FlatButtonTip(widget.IconAsk, locales.ChatQuoteAnswer(), widget.FlatMD, widget.FlatIconMD, 6).KeepFocus().OnClick(viewstate.Action(func() {
+					widget.FlatButtonTip(widget.IconAsk, locales.ChatQuoteAnswer(), widget.FlatMD, 6).KeepFocus().OnClick(viewstate.Action(func() {
 						if ch.Quote != nil {
 							ch.Quote(strings.Trim(it.Text, "\r\n"))
 						}
@@ -141,7 +141,7 @@ func (ch *Chat) scrollToMatch(view *markdown.ViewElement, id string) {
 }
 
 func copyButton(text string) {
-	widget.FlatCopyAction(new(time.Time), locales.CommonCopy(), func() { copyMessage(text, richtext.ParseMarkdown) }, widget.FlatMD, widget.FlatIconMD, true)
+	widget.FlatCopyAction(new(time.Time), locales.CommonCopy(), func() { copyMessage(text, richtext.ParseMarkdown) }, widget.FlatMD, true)
 }
 
 func typingDots() {

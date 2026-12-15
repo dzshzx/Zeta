@@ -63,9 +63,7 @@ func (a *App) zoomRow(l *widget.List) {
 			selected = i
 		}
 	}
-	l.Row(widget.Row{Icon: widget.IconSearch, Title: locales.ZoomTitle(), End: func() {
-		widget.SelectMenuWithValue("zoom", locales.ZoomTitle(), percentText(a.zoom), labels, selected, false, func(i int) {
-			a.setZoom(zoomLevels[i])
-		})
-	}})
+	l.SelectRowWithValue("zoom", widget.Row{Icon: widget.IconSearch, Title: locales.ZoomTitle()}, percentText(a.zoom), labels, selected, false, func(i int) {
+		a.setZoom(zoomLevels[i])
+	})
 }

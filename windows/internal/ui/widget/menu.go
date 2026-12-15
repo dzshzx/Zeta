@@ -63,7 +63,7 @@ func (m *Menu) Pick(icon *ui.SVG, label string, on bool) ui.Element {
 
 // Separator 加一条分隔线。
 func (m *Menu) Separator() {
-	ui.Box().Style(s.Height(1), s.Margin(4, 10), s.Background(Of().Divider))
+	ui.Divider().Style(s.Margin(4, 10))
 }
 
 // Heading 加一组的小标题（「模式」「工具放行」这种）：小号灰字，和菜单项的字左对齐，点不了，键盘也不停在它上面。

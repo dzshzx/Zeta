@@ -86,7 +86,7 @@ func (a *Page) workspaceAgentsBody(p *chatPane, _ *workspaceTab) {
 		p.agents.scroll = ui.NewScrollState()
 	}
 	widget.ScrollPage().TrackScroll(p.agents.scroll).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.Padding(20, 12)).Children(func() {
+		widget.PageColumn().Style(style.Padding(20, 12)).Children(func() {
 			type state struct {
 				key    crewsKey
 				active bool
@@ -102,7 +102,7 @@ func (a *Page) workspacePlanBody(p *chatPane) {
 		p.agents.planScroll = ui.NewScrollState()
 	}
 	widget.ScrollPage().TrackScroll(p.agents.planScroll).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.Padding(20), style.Gap(16)).Children(func() {
+		widget.PageColumn().Style(style.Padding(20), style.Gap(16)).Children(func() {
 			chatBranch(func() summaryKey { return p.summaryKey(p.revs.Todos) }, func() {
 				todos := p.state.Todos
 				if len(todos) == 0 {

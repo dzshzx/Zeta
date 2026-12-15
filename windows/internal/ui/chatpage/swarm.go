@@ -129,7 +129,7 @@ func (a *Page) swarmPage(p *chatPane, v *swarmView) {
 	k := widget.Of()
 	ui.DynamicOn(viewstate.Bind(func() bool { return a.chatPageWidth() >= swarmSplitMinWidth }), func(split bool) {
 		if split {
-			ui.Box().Style(style.Width(style.Fill), style.Height(1), style.NoShrink(true), style.Background(k.Divider))
+			ui.Divider().Style(style.NoShrink(true))
 			ui.Row().Key("swarm-split").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 				ui.Column().Style(style.Width(viewstate.Bind(func() style.Length { return style.Px(min(a.chatPageWidth()*0.43, swarmLineupMaxWidth)) })), style.Height(style.Fill), style.NoShrink(true), style.BorderColor(k.Divider), style.BorderWidth(0, 1, 0, 0)).Children(func() { a.swarmOverviewBody(p, v, board) })
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() { a.swarmMessagesBody(p, v, board, false) })
@@ -152,7 +152,7 @@ func (a *Page) swarmPage(p *chatPane, v *swarmView) {
 }
 
 func swarmTabBar(v *swarmView, msgCount int) {
-	ui.Box().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.NoShrink(true)).Children(func() {
+	widget.PageColumn().Style(style.NoShrink(true)).Children(func() {
 		widget.TabBar(v.tab, []widget.TabItem{
 			{Key: "overview", Label: locales.SwarmTabOverview()},
 			{Key: "messages", Label: locales.SwarmTabMessages(), Count: msgCount},

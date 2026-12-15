@@ -108,8 +108,8 @@ func (p *Page) memoryPage() {
 	m := p.memory.data
 	h := p.harness()
 	title, instFooter, secondTitle, secondFooter := memoryHeaders(h)
-	pageTitle(title, p.back, nil)
-	body("memory", func() {
+	widget.Header(title, p.back)
+	widget.Body("memory", func() {
 		widget.Group(locales.ClaudecfgMemoryInstructions(), instFooter, func(l *widget.List) {
 			if p.memory.load.render(l, locales.ClaudecfgMemoryLoadFailed(), p.reloadMemory) || m == nil {
 				return
@@ -129,7 +129,7 @@ func (p *Page) memoryPage() {
 		}
 		widget.Group(secondTitle, secondFooter, func(l *widget.List) {
 			if m == nil {
-				loadingRow(l, locales.CommonLoading())
+				widget.LoadingRow(l, locales.CommonLoading())
 				return
 			}
 			p.autoMemoryRows(l, *m, h)
@@ -207,11 +207,9 @@ func (p *Page) memoryProjectRow(l *widget.List, m coreapi.Memory) {
 				selected = i
 			}
 		}
-		item(l, locales.ClaudecfgMemoryProject(), "", func() {
-			choice("project", locales.ClaudecfgMemoryProject(), labels, selected, false, func(i int) {
-				p.memory.project = m.Projects[i].Key
-				p.reloadMemory()
-			})
+		l.SelectRow("project", widget.Row{Title: locales.ClaudecfgMemoryProject()}, labels, selected, false, func(i int) {
+			p.memory.project = m.Projects[i].Key
+			p.reloadMemory()
 		})
 	}
 }
@@ -330,14 +328,14 @@ func (p *Page) leaveDocument() {
 func (p *Page) documentPage() {
 	s := &p.doc
 	k := widget.Of()
-	pageTitle(s.doc.title, p.leaveDocument, func() { p.documentTitleActions() })
-	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.Padding(8, 16, 16, 16), style.Gap(8)).
+	widget.HeaderWith(s.doc.title, p.leaveDocument, func() { p.documentTitleActions() })
+	widget.PageColumn().Style(style.Grow(1), style.MinHeight(0), style.Padding(8, 16, 16, 16), style.Gap(8)).
 		Children(func() {
 			p.documentHeaderRow()
 			if s.loading {
 				// 外层 Column 已有 16 DIP 左右留白，直接用无外边距 Card 避免 widget.Group 叠加 16 DIP 导致加载态窄 32 DIP。
 				widget.Card(func(l *widget.List) {
-					loadingRow(l, locales.CommonLoading())
+					widget.LoadingRow(l, locales.CommonLoading())
 				}).Key("loading").
 					Style(style.Width(style.Fill))
 				return
@@ -467,31 +465,33 @@ func stripFrontmatter(text string) string {
 
 func (p *Page) documentDialogs() {
 	s := &p.doc
-	confirm(&s.conflict, locales.ClaudecfgConflictTitle(), locales.ClaudecfgConflictMessage(),
-		widget.Destructive, locales.CommonCancel(), locales.CommonSaveAnyway(), func() {
+	widget.Confirm(&s.conflict, locales.ClaudecfgConflictTitle(), locales.ClaudecfgConflictMessage(),
+		widget.Action{Label: locales.CommonSaveAnyway(), Style: widget.Destructive, Run: func() {
 			p.saveDocument(true)
-		})
-	confirm(&s.leaving, locales.ClaudecfgDiscardTitle(), "", widget.Destructive, locales.CommonCancel(), locales.ClaudecfgDiscard(), func() {
-		p.back()
-	})
+		}})
+	widget.Confirm(&s.leaving, locales.ClaudecfgDiscardTitle(), "",
+		widget.Action{Label: locales.ClaudecfgDiscard(), Style: widget.Destructive, Run: func() {
+			p.back()
+		}})
 
 	message := locales.ClaudecfgMemoryDeleteMessage(s.doc.file)
-	confirm(&s.deleting, locales.ClaudecfgMemoryDeleteTitle(), message, widget.Destructive, locales.CommonCancel(), locales.CommonDelete(), func() {
-		path, stay := s.doc.path, s.scope
-		s.saving = true
-		p.async(func(ctx context.Context) func() {
-			err := p.opts.Core.DeleteMemory(ctx, path)
-			return func() {
-				if stay.Alive() {
-					p.doc.saving = false
+	widget.Confirm(&s.deleting, locales.ClaudecfgMemoryDeleteTitle(), message,
+		widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
+			path, stay := s.doc.path, s.scope
+			s.saving = true
+			p.async(func(ctx context.Context) func() {
+				err := p.opts.Core.DeleteMemory(ctx, path)
+				return func() {
+					if stay.Alive() {
+						p.doc.saving = false
+					}
+					if err != nil {
+						p.failed(locales.ClaudecfgDeleteFailed(), err)
+					} else {
+						p.backScope(stay)
+					}
+					p.reloadMemory()
 				}
-				if err != nil {
-					p.failed(locales.ClaudecfgDeleteFailed(), err)
-				} else {
-					p.backScope(stay)
-				}
-				p.reloadMemory()
-			}
-		})
-	})
+			})
+		}})
 }

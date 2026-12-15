@@ -381,8 +381,8 @@ func (a *Page) stopDialog(p *chatPane) {
 		return
 	}
 	t := s.task
-	widget.Alert(&s.open, locales.TasksStopTitle(), stopSummary(t),
-		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonStop(), Style: widget.Destructive, Run: func() {
+	widget.Confirm(&s.open, locales.TasksStopTitle(), stopSummary(t),
+		widget.Action{Label: locales.CommonStop(), Style: widget.Destructive, Run: func() {
 			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.StopTask(ctx, t.ID) })
 		}})
 }
@@ -436,15 +436,15 @@ func textBlock(title, text string, mono, wrapLines bool) {
 			})
 		}
 		if wrapLines {
-			widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.
+			widget.OutputSurface(k).
 				Paint(ui.Box()).Style(style.Margin(0, 16), style.Overflow(style.Clip), style.Padding(12, 16)).Selectable().Children(func() {
-				ui.Text(text).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.35), style.TextColor(k.Text), style.Width(style.Fill))
+				widget.OutputText(text).Style(style.Width(style.Fill))
 			})
 		} else {
-			widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.
+			widget.OutputSurface(k).
 				Paint(widget.ScrollRow().Key("mono-nowrap")).Style(style.Margin(0, 16)).Selectable().Children(func() {
 				ui.Box().Style(style.Padding(12, 16)).Children(func() {
-					ui.Text(text).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.35), style.TextColor(k.Text), style.NoWrap(true))
+					widget.OutputText(text).Style(style.NoWrap(true))
 				})
 			})
 		}

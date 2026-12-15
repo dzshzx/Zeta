@@ -172,20 +172,20 @@ func CopyIconButton(copiedAt *time.Time, label string, getText func() string, en
 }
 
 // FlatCopyButton 是圆形复制按钮，只在点击时读取要复制的文字。
-func FlatCopyButton(copiedAt *time.Time, label string, getText func() string, size, iconSize float32, enabled bool) ui.Element {
-	return FlatCopyAction(copiedAt, label, func() { ui.Current().WriteClipboard(getText()) }, size, iconSize, enabled)
+func FlatCopyButton(copiedAt *time.Time, label string, getText func() string, size FlatSize, enabled bool) ui.Element {
+	return FlatCopyAction(copiedAt, label, func() { ui.Current().WriteClipboard(getText()) }, size, enabled)
 }
 
 // FlatCopyAction 支持一次写入多种剪贴板格式，反馈与文字复制一致。
-func FlatCopyAction(copiedAt *time.Time, label string, write func(), size, iconSize float32, enabled bool) ui.Element {
-	return copyIconButton(copiedAt, label, write, size, size/2, iconSize, Of().Secondary, enabled)
+func FlatCopyAction(copiedAt *time.Time, label string, write func(), size FlatSize, enabled bool) ui.Element {
+	return copyIconButton(copiedAt, label, write, size.Box, size.Box/2, size.Icon, Of().Secondary, enabled)
 }
 
 func copyIconButton(copiedAt *time.Time, label string, write func(), size, radius, iconSize float32, ink s.Color, enabled bool) ui.Element {
 	k := Of()
 	b, copied := copyFeedback(copiedAt, write, enabled)
 	shown := copyLabel(label, copied)
-	b.Label(shown).Tooltip(shown).Style(s.Width(size), s.Height(size), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true))
+	b.Label(shown).Tooltip(shown).Style(iconBox(size))
 	fill := k.Primary.Alpha(chipTint(k))
 	ui.Watch(copied.Get, func(active, _ bool) {
 		base := s.Transparent
@@ -253,7 +253,7 @@ func tintedIconButton(b ui.Element, icon *ui.SVG, label string, size, radius, ic
 	if active && tint.IsSet() {
 		ink, fill = tint, tint.Alpha(chipTint(Of()))
 	}
-	b.Style(s.Width(size), s.Height(size), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Label(label)
+	b.Style(iconBox(size)).Label(label)
 	Tooltip(b, label, tipOffset)
 	iconSurface(b, size, radius, fill)
 	b.Children(func() {
@@ -265,6 +265,10 @@ func tintedIconButton(b ui.Element, icon *ui.SVG, label string, size, radius, ic
 func buttonFeedback(fill, hover, press s.Color) s.Attr {
 	return s.Of(s.Cursor(s.CursorPointer), s.Background(fill), s.Hover(s.Background(hover)), s.Pressed(s.Background(press)),
 		s.Disabled(s.Cursor(s.CursorDefault), s.Background(fill)))
+}
+
+func iconBox(size float32) s.Attr {
+	return s.Of(s.Width(size), s.Height(size), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true))
 }
 
 func iconSurface(b ui.Element, size, radius float32, fill s.Color) {
@@ -287,61 +291,69 @@ func chipTint(k *Colors) float32 {
 	return 0.15
 }
 
-// Flat* 是 FlatButton、FlatToggleButton 与 FlatCopyButton 的两档标准尺寸。
-const (
-	FlatSM     float32 = 24
-	FlatIconSM float32 = 14
-	FlatMD     float32 = 32
-	FlatIconMD float32 = 16
+// FlatSize 把圆钮直径与图标边长配成一档，单位为 DIP。菜单触发器、开关和复制键使用同一套尺寸。
+type FlatSize struct {
+	Box, Icon float32
+}
+
+var (
+	FlatSM      = FlatSize{24, 14}        // 行内操作
+	FlatPanel   = FlatSize{26, 16}        // 工作区面板
+	FlatToolbar = FlatSize{ControlSM, 16} // 工具栏
+	FlatMD      = FlatSize{ControlMD, 16} // 消息操作与查找
 )
 
-// FlatButton 是平的圆形图标按钮（消息下面的复制这类，FlatIconButton）：size 的圆，没有底色，悬停时淡淡一层；
-// 图标 icon 大小 iconSize、次要文字色。
-func FlatButton(icon *ui.SVG, label string, size, iconSize float32) ui.Element {
-	return FlatButtonOf(ui.ButtonBase(), icon, label, size, iconSize)
+// WithIcon 只补偿图形的视觉大小，不改变同排按钮的点击区域。
+func (size FlatSize) WithIcon(icon float32) FlatSize {
+	size.Icon = icon
+	return size
 }
 
-// FlatButtonTip 同 FlatButton，额外抬高提示气泡 extraGap DIP，避免位于卡片或浮条顶部时气泡压住上边框。
-func FlatButtonTip(icon *ui.SVG, label string, size, iconSize, extraGap float32) ui.Element {
-	return tintedIconButton(ui.ButtonBase(), icon, label, size, size/2, iconSize, Of().Secondary, false, s.Color{}, extraGap)
+// FlatButton 是平的圆形图标按钮，平时没有底色，悬停时淡淡一层。
+func FlatButton(icon *ui.SVG, label string, size FlatSize) ui.Element {
+	return FlatButtonOf(ui.ButtonBase(), icon, label, size)
 }
 
-// FlatToggleButton 是平的圆形开关按钮（代码块顶栏折行开关）：active 时图标用主题色并带浅主题色圆底。
-func FlatToggleButton(icon *ui.SVG, label string, size, iconSize float32, active bool) ui.Element {
+// FlatButtonTip 额外抬高提示气泡，避免气泡压住浮条边框。
+func FlatButtonTip(icon *ui.SVG, label string, size FlatSize, extraGap float32) ui.Element {
+	return size.button(ui.ButtonBase(), icon, label, false, extraGap)
+}
+
+// FlatToggleButton 选中时使用主题色图标与浅色圆底。
+func FlatToggleButton(icon *ui.SVG, label string, size FlatSize, active bool) ui.Element {
+	return size.button(ui.ButtonBase(), icon, label, active, 0)
+}
+
+// FlatButtonOf 给已有按钮（如菜单触发器）套用圆形图标按钮样式。
+func FlatButtonOf(b ui.Element, icon *ui.SVG, label string, size FlatSize) ui.Element {
+	return size.button(b, icon, label, false, 0)
+}
+
+func (size FlatSize) button(b ui.Element, icon *ui.SVG, label string, active bool, tipOffset float32) ui.Element {
 	k := Of()
-	return tintedIconButton(ui.ButtonBase(), icon, label, size, size/2, iconSize, k.Secondary, active, k.Primary, 0)
-}
-
-// FlatButtonOf 给按钮 b（ButtonBase，或菜单的触发器）FlatButton 的样子和图标。
-func FlatButtonOf(b ui.Element, icon *ui.SVG, label string, size, iconSize float32) ui.Element {
-	return tintedIconButton(b, icon, label, size, size/2, iconSize, Of().Secondary, false, s.Color{}, 0)
+	return tintedIconButton(b, icon, label, size.Box, size.Box/2, size.Icon, k.Secondary, active, k.Primary, tipOffset)
 }
 
 // SendButton 是输入栏右下的发送键（照 ChatGPT）：28 的圆，能发时黑底白箭头（深色里白底黑箭头），不能发时浅灰底。
 func SendButton(label string, ready bool) ui.Element {
+	return composerButton(IconArrowUp, 16, label, ready).DimDisabled(false)
+}
+
+// StopButton 是回答中的停止键，圆形底色与发送键相同。
+func StopButton(label string) ui.Element {
+	return composerButton(IconStop, 12, label, true)
+}
+
+func composerButton(icon *ui.SVG, iconSize float32, label string, ready bool) ui.Element {
 	k := Of()
-	fill, ink := k.Primary, k.OnPrimary
+	fill := k.Primary
 	if !ready {
 		fill = k.Quaternary
 	}
-	b := ui.ButtonBase().Style(s.Width(BarButtonSize), s.Height(BarButtonSize), s.Radius(BarButtonSize/2), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Label(label).Tooltip(label).
-		Disabled(!ready).DimDisabled(false)
-	b.Style(buttonFeedback(fill, fill.Mix(k.OnPrimary, 0.12), fill.Mix(k.OnPrimary, 0.18)))
+	b := ui.ButtonBase().Label(label).Tooltip(label).Disabled(!ready)
+	b.Style(iconBox(BarButtonSize), s.Radius(RadiusPill), buttonFeedback(fill, fill.Mix(k.OnPrimary, 0.12), fill.Mix(k.OnPrimary, 0.18)))
 	b.Children(func() {
-		ui.Icon(IconArrowUp).Style(s.Width(16), s.Height(16), s.TextColor(ink))
-	})
-	return b
-}
-
-// StopButton 是回答中的停止键：28 的圆，主按钮色底，里面一个小方块（同 ChatGPT）。
-func StopButton(label string) ui.Element {
-	k := Of()
-	fill := k.Primary
-	b := ui.ButtonBase().Style(s.Width(BarButtonSize), s.Height(BarButtonSize), s.Radius(BarButtonSize/2), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Label(label).Tooltip(label)
-
-	b.Style(buttonFeedback(fill, fill.Mix(k.OnPrimary, 0.12), fill.Mix(k.OnPrimary, 0.18)))
-	b.Children(func() {
-		ui.Icon(IconStop).Style(s.Width(12), s.Height(12), s.TextColor(k.OnPrimary))
+		ui.Icon(icon).Style(s.Width(iconSize), s.Height(iconSize), s.TextColor(k.OnPrimary))
 	})
 	return b
 }
@@ -499,7 +511,7 @@ func SearchField(value *string, label string, search func()) *ui.TextInputElemen
 		in.Style(s.Grow(1), s.MinWidth(0), s.FontSize(SizeBodyM), s.PlaceholderColor(k.Tertiary), s.TextColor(k.Text)).
 			Label(label).FocusRing(false)
 		ui.Show(func() bool { return sig.Get() != "" }, func() {
-			tintedIconButton(ui.ButtonBase(), IconClose, locales.WidgetClear(), FlatSM, RadiusMicro, 12, k.Secondary, false, s.Color{}, 6).
+			tintedIconButton(ui.ButtonBase(), IconClose, locales.WidgetClear(), FlatSM.Box, RadiusMicro, 12, k.Secondary, false, s.Color{}, 6).
 				OnClick(func() {
 					sig.Set("")
 					in.SetChanged()

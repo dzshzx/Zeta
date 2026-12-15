@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// FormField 是卡片或对话框里的标准表单字段：标题一律在框上方（13 次要色或 14 正文色），中间由 fn 放输入框，
+// FormField 是卡片或对话框里的标准表单字段。标题位于输入框上方，使用 SizeBodyS 和 WeightLabel，
 // 下方可选灰色说明（note）或行内报错（problem，红警示图标加默认字色，不整句染红）。
 func FormField(label, note, problem string, fn func()) {
 	k := Of()
@@ -18,9 +18,36 @@ func FormField(label, note, problem string, fn func()) {
 		if problem != "" {
 			InlineError(problem)
 		} else if note != "" {
-			ui.Text(note).Style(s.FontSize(SizeBodyXS), s.LineHeight(1.4), s.TextColor(k.Secondary))
+			Footnote(note)
 		}
 	})
+}
+
+// InputField 是带标题的整行输入框。标题同时用作读屏名，返回输入框以便设置焦点和禁用状态。
+func InputField(key string, value *string, label, placeholder, note string, lines int) ui.Element {
+	var in ui.Element
+	FormField(label, note, "", func() {
+		in = LineInput(value, lines, placeholder).Key(key).Label(label)
+	})
+	return in
+}
+
+// InputRow 将单行输入字段放入设置卡片，沿用列表的分隔线和留白。
+func (l *List) InputRow(key string, value *string, label, placeholder, note string) ui.Element {
+	var in ui.Element
+	l.Block(func() {
+		in = InputField(key, value, label, placeholder, note, 1)
+	})
+	return in
+}
+
+// PasswordField 为密码框和显示开关加上与普通输入框相同的标题及说明。
+func PasswordField(key string, value *string, show *bool, label, placeholder, note string, disabled bool) *ui.TextInputElement {
+	var in *ui.TextInputElement
+	FormField(label, note, "", func() {
+		in = PasswordInput(key, value, show, label, placeholder, disabled)
+	})
+	return in
 }
 
 // InlineError 是表单下方的一行小号报错：行首红色警示图标，正文保持默认字色、可选中复制，返回文本元素供调用方限制行数。

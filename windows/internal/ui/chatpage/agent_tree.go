@@ -148,7 +148,7 @@ func (a *Page) agentTreePage(p *chatPane, v *agentTreeView) {
 			subtitle = head.Subtitle(c.Locale())
 		}
 		widget.HeaderSubtitle(title, subtitle, func() { a.back(p) }, right)
-		ui.Box().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.NoShrink(true)).Children(func() {
+		widget.PageColumn().Style(style.NoShrink(true)).Children(func() {
 			widget.TabBar(v.tab, []widget.TabItem{
 				{Key: "overview", Label: locales.AgentTreeTabOverview(max(head.TotalNodes, len(head.Nodes)))},
 				{Key: "messages", Label: locales.AgentTreeTabMessages(max(b.TotalMessages, len(b.Messages)))},
@@ -405,7 +405,7 @@ func agentTreeStageTagTone(n chat.AgentTreeBoardNode) widget.StatusTone {
 
 func (a *Page) agentTreeMessagesBody(p *chatPane, v *agentTreeView, board func() chat.AgentTreeBoard) {
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.NoShrink(true)).Children(func() {
+		widget.PageColumn().Style(style.NoShrink(true)).Children(func() {
 			type filters struct {
 				board        int
 				node, failed string
@@ -500,7 +500,7 @@ func (a *Page) agentTreeMessagesStream(p *chatPane, v *agentTreeView, board func
 		return out
 	}, nil)
 	list := ui.List(rows, func(r treeMessageRow) string { return r.key }, func(r treeMessageRow, place ui.ListRow) {
-		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center)).Children(func() {
+		widget.PageColumn().Children(func() {
 			ui.DynamicOn(viewstate.Bind(func() expandedTreeMsg {
 				if x := v.expanded[r.key]; x != nil {
 					return *x
@@ -534,7 +534,7 @@ func (a *Page) agentTreeMessagesStream(p *chatPane, v *agentTreeView, board func
 	})
 	list.Children(func() {
 		ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
-			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center)).Children(func() {
+			widget.PageColumn().Children(func() {
 				emptyText := locales.AgentTreeMessagesEmpty()
 				if v.filterNode != "" {
 					emptyText = locales.AgentTreeMessagesFilteredEmpty()
@@ -589,7 +589,7 @@ func agentTreeMessageHeader(m chat.AgentTreeBoardMessage) {
 			}
 		})
 		if t := strings.TrimSpace(m.ShortTime); t != "" {
-			ui.Text(t).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Tertiary), style.SingleLine(true), style.NoShrink(true))
+			widget.NumericMeta(t, k.Tertiary)
 		}
 	})
 }

@@ -276,11 +276,10 @@ func (a *Page) mcpGroup(p *chatPane, s *mcpPanel, list []coreapi.MCPServer) {
 	if len(list) == 0 {
 		return
 	}
-	k := widget.Of()
 	widget.DialogList(func() {
 		for i, srv := range list {
 			if i > 0 {
-				ui.Box().Style(style.Height(1), style.Margin(0, 16), style.Background(k.Divider))
+				ui.Divider().Style(style.Margin(0, 16))
 			}
 			a.mcpRow(p, s, srv)
 		}

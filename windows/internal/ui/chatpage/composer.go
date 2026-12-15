@@ -79,7 +79,7 @@ func (a *Page) composer(p *chatPane) {
 					if open {
 						label, icon = locales.ComposerCollapse(), widget.IconCollapse
 					}
-					widget.FlatButtonTip(icon, label, widget.FlatMD, widget.BarIconSize, 6).KeepFocus().Expanded(open).OnClick(viewstate.Action(func() {
+					widget.FlatButtonTip(icon, label, widget.FlatMD.WithIcon(widget.BarIconSize), 6).KeepFocus().Expanded(open).OnClick(viewstate.Action(func() {
 						if p.find.open {
 							p.closeFind()
 						}

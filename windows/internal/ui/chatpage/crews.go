@@ -145,7 +145,7 @@ func (a *Page) workflowDock(p *chatPane, runs []chat.WorkflowRun) {
 			ui.Column().Key(r.ID).Style(style.Width(style.Fill)).Children(func() {
 				fold := open
 				if i > 0 {
-					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(k.Divider))
+					ui.Divider()
 					fold = nil // 收起是整段一起的，箭头只在第一行
 				}
 				crewHeader(widget.IconFlow, r.Title, a.runClock(r), fold)
@@ -160,7 +160,7 @@ func (a *Page) workflowDock(p *chatPane, runs []chat.WorkflowRun) {
 	}
 	dockRow(label, widget.IconFlow, open, func() {
 		if len(runs) > 1 || r.Current < 0 || r.Current >= len(r.Phases) {
-			ui.Text(label).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+			widget.CompactTitle(label, widget.WeightItemTitle)
 			return
 		}
 		phase := r.Phases[r.Current]
@@ -227,7 +227,7 @@ func crewHeader(icon *ui.SVG, title, end string, open *bool) {
 		ui.Icon(icon).Style(style.Width(16), style.Height(16), style.TextColor(k.Secondary), style.NoShrink(true))
 		ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.MaxLines(2), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 		if end != "" {
-			ui.Text(end).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
+			widget.NumericMeta(end, k.Secondary)
 		}
 		if open != nil {
 			ui.Icon(widget.IconChevronDown).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary), style.NoShrink(true))
@@ -290,7 +290,7 @@ func phaseTable(phases []chat.WorkflowPhase) {
 		}).Style(style.Grow(1), style.MinWidth(40))
 		column("count", func(ph chat.WorkflowPhase) {
 			ui.Spacer()
-			ui.Text(ph.Progress).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(phaseInk(k, ph, k.Secondary)), style.SingleLine(true), style.NoShrink(true))
+			widget.NumericMeta(ph.Progress, phaseInk(k, ph, k.Secondary))
 		}).Style(style.NoShrink(true))
 	})
 }
@@ -327,7 +327,7 @@ func crewMembers(members []chat.SwarmCrewMember, behind style.Color, wide bool) 
 						swarmNameLine(m, widget.SizeBodyS, k.Text)
 					} else {
 						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-							ui.Text(m.Name).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+							widget.CompactTitle(m.Name, widget.WeightItemTitle)
 							crewAlert(m)
 						})
 						if m.Identity != "" {

@@ -203,10 +203,10 @@ func (p *Page) saveAgySettings() {
 
 func (p *Page) agySettingsPage() {
 	s := &p.agySet
-	pageTitle(locales.ClaudecfgAgySettings(), p.leaveAgySettings, func() {
+	widget.HeaderWith(locales.ClaudecfgAgySettings(), p.leaveAgySettings, func() {
 		widget.SmallPrimaryButton(locales.CommonSave()).Disabled(viewstate.Bind(func() bool { return !p.agySettingsDirty() || s.working })).OnClick(viewstate.Action(p.saveAgySettings))
 	})
-	body("agy-settings", func() {
+	widget.Body("agy-settings", func() {
 		if s.data == nil {
 			widget.Group("", "", func(l *widget.List) {
 				s.load.render(l, locales.ClaudecfgAgySettingsLoadFailed(), p.reloadAgySettings)
@@ -219,10 +219,11 @@ func (p *Page) agySettingsPage() {
 		p.agyProxyGroup(*s.data)
 		p.agyWorkspacesGroup()
 	})
-	confirm(&s.leaving, locales.ClaudecfgDiscardTitle(), "", widget.Destructive, locales.CommonCancel(), locales.ClaudecfgDiscard(), func() {
-		s.working = false
-		p.back()
-	})
+	widget.Confirm(&s.leaving, locales.ClaudecfgDiscardTitle(), "",
+		widget.Action{Label: locales.ClaudecfgDiscard(), Style: widget.Destructive, Run: func() {
+			s.working = false
+			p.back()
+		}})
 }
 
 func (p *Page) agyPolicyGroup() {
@@ -293,15 +294,13 @@ func (p *Page) agyOrchestratorModelRow(l *widget.List, r orchestratorRole) *cfg.
 		}
 	}
 
-	item(l, r.modelTitle, "", func() {
-		choice(r.keyPrefix+"-model", r.modelTitle, labels, selected, p.agySet.working, func(i int) {
-			picked := values[i]
-			if picked == shown {
-				return
-			}
-			*r.model = picked
-			*r.effort = cfg.ResolveOrchestratorEffort(p.orchModels, picked, *r.effort)
-		})
+	l.SelectRow(r.keyPrefix+"-model", widget.Row{Title: r.modelTitle}, labels, selected, p.agySet.working, func(i int) {
+		picked := values[i]
+		if picked == shown {
+			return
+		}
+		*r.model = picked
+		*r.effort = cfg.ResolveOrchestratorEffort(p.orchModels, picked, *r.effort)
 	})
 	return matched
 }
@@ -309,9 +308,9 @@ func (p *Page) agyOrchestratorModelRow(l *widget.List, r orchestratorRole) *cfg.
 func (p *Page) agyModelsAndGCPGroup() {
 	s := &p.agySet
 	widget.Group(locales.ClaudecfgAgyModelsGCPGroup(), "", func(l *widget.List) {
-		field(l, "agy-custom-models", &s.customModels, locales.ClaudecfgAgyCustomModels(), "/path/to/models.json", s.working)
-		field(l, "agy-gcp-project", &s.gcpProject, locales.ClaudecfgAgyGCPProject(), "my-project-id", s.working)
-		field(l, "agy-gcp-location", &s.gcpLocation, locales.ClaudecfgAgyGCPLocation(), "us-central1", s.working)
+		l.InputRow("agy-custom-models", &s.customModels, locales.ClaudecfgAgyCustomModels(), "/path/to/models.json", "").Disabled(s.working)
+		l.InputRow("agy-gcp-project", &s.gcpProject, locales.ClaudecfgAgyGCPProject(), "my-project-id", "").Disabled(s.working)
+		l.InputRow("agy-gcp-location", &s.gcpLocation, locales.ClaudecfgAgyGCPLocation(), "us-central1", "").Disabled(s.working)
 	})
 }
 
@@ -324,18 +323,16 @@ func (p *Page) agyProxyGroup(d coreapi.AgySettings) {
 		passPlaceholder = locales.ClaudecfgAgyProxyPassSet()
 	}
 	widget.Group(locales.ClaudecfgAgyProxyGroup(), "", func(l *widget.List) {
-		field(l, "agy-proxy-http", &s.proxyHTTP, locales.ClaudecfgAgyProxyHTTP(), "http://127.0.0.1:7890", s.working)
-		field(l, "agy-proxy-https", &s.proxyHTTPS, locales.ClaudecfgAgyProxyHTTPS(), "https://127.0.0.1:7890", s.working)
-		field(l, "agy-proxy-no", &s.proxyNo, locales.ClaudecfgAgyProxyBypass(), "localhost,127.0.0.1", s.working)
-		field(l, "agy-proxy-user", &s.proxyUser, locales.ClaudecfgAgyProxyUser(), locales.ClaudecfgAgyProxyOptional(), s.working)
+		l.InputRow("agy-proxy-http", &s.proxyHTTP, locales.ClaudecfgAgyProxyHTTP(), "http://127.0.0.1:7890", "").Disabled(s.working)
+		l.InputRow("agy-proxy-https", &s.proxyHTTPS, locales.ClaudecfgAgyProxyHTTPS(), "https://127.0.0.1:7890", "").Disabled(s.working)
+		l.InputRow("agy-proxy-no", &s.proxyNo, locales.ClaudecfgAgyProxyBypass(), "localhost,127.0.0.1", "").Disabled(s.working)
+		l.InputRow("agy-proxy-user", &s.proxyUser, locales.ClaudecfgAgyProxyUser(), locales.ClaudecfgAgyProxyOptional(), "").Disabled(s.working)
 		l.Block(func() {
-			widget.FormField(locales.ClaudecfgAgyProxyPassword(), "", "", func() {
-				widget.PasswordInput("agy-proxy-pass", &s.proxyPass, &s.showProxyPass, locales.ClaudecfgAgyProxyPassword(), passPlaceholder, s.working).OnChange(viewstate.Action(func() {
-					if s.proxyPass != "" {
-						s.clearProxyPass = false
-					}
-				}))
-			})
+			widget.PasswordField("agy-proxy-pass", &s.proxyPass, &s.showProxyPass, locales.ClaudecfgAgyProxyPassword(), passPlaceholder, "", s.working).OnChange(viewstate.Action(func() {
+				if s.proxyPass != "" {
+					s.clearProxyPass = false
+				}
+			}))
 		})
 		if d.SandboxProxy.HasPassword {
 			if s.clearProxyPass {

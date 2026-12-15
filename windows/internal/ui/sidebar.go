@@ -509,7 +509,7 @@ func (a *App) rowTrailingSlot(row ui.Element, look func() sessionLook, hover *ui
 	ui.Row().Style(style.Width(func() style.Length { return style.Px(look().trailingWidth()) }), style.Height(24), style.NoShrink(true), style.Align(style.Center), style.Justify(style.End)).Children(func() {
 		open := ui.NewSignal(false)
 		more := ui.ButtonBase().Key("more").PopoverMenuButton(menu, ui.PopoverMenuButtonOptions{Open: open})
-		widget.FlatButtonOf(more, widget.IconMore, locales.SidebarRowActions(), 24, 16)
+		widget.FlatButtonOf(more, widget.IconMore, locales.SidebarRowActions(), widget.FlatSM.WithIcon(16))
 		show := viewstate.Bind(func() bool {
 			v := look()
 			return !v.selecting && !a.sort.dragging() && (open.Get() || v.status.Activity != hub.Waiting && (hover.Get() || row.FocusVisible() || more.Focused()))

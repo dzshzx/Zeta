@@ -71,7 +71,7 @@ func Footnote(text string) ui.Element {
 // Body 是设置页的内容：卡片后面的浅灰底，居中、最宽 PageWidth，竖着排、能滚动。
 func Body(key string, fn func()) ui.Element {
 	return ScrollPage().Key(key).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(PageWidth), s.AlignSelf(s.Center), s.Padding(8, 0, 32, 0)).Children(fn)
+		PageColumn().Style(s.Padding(8, 0, 32, 0)).Children(fn)
 	})
 }
 
@@ -122,7 +122,7 @@ type List struct {
 
 func (l *List) divider(start float32) {
 	if l.n > 0 {
-		ui.Box().Style(s.Height(1), s.Margin(0, 16, 0, start), s.Background(Of().Divider))
+		ui.Divider().Style(s.Margin(0, 16, 0, start))
 	}
 	l.n++
 }

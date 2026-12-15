@@ -25,23 +25,20 @@ const collapsedCards = 3
 // 含多步时默认折叠成一行摘要（折叠时露出改了哪些文件），展开后顶行整行吸顶。
 func (ch *Chat) workGroup(it items.Item, row int) {
 	c := ui.Current()
+	k := widget.Of()
 	if len(it.Steps) == 1 {
-		ch.singleStepCard(it.Steps[0], row)
+		card := widget.Surface{Shape: widget.ShapeRow, Edge: k.Divider}.Paint(ui.Column()).Style(style.Width(style.Fill), style.Margin(4, 0, 4, 0), style.Overflow(style.Clip))
+		card.Children(func() { ch.stepRow(it.Steps[0], row, card) })
 		return
 	}
-	k := widget.Of()
 	open := ch.flag("work:"+it.ID, false)
 	running, tools := items.LastRunningStep(it.Steps)
 	// 已结束的步骤折成正文左边的一行，展开后才用边框划出整组范围。
 	compact := func() bool { return running == nil && !open.Get() }
 	card := widget.Surface{Shape: widget.ShapeRow}.PaintFocused(ui.Column(), func() bool { return !compact() }, k.Divider).Style(style.Width(style.Fill), style.Margin(4, 0, 4, 0), style.Overflow(style.Clip))
 	card.Children(func() {
-		p := ui.CollapsibleBase(open)
-		p.Trigger.OnChange(func() { ch.holdOrScrollWork(card, open.Peek(), row) })
-		const summaryHeight = 42
-		trig := p.Trigger.Style(style.Width(style.Fill), style.MinHeight(summaryHeight), style.Padding(0, 14), style.Gap(10), style.Align(style.Center), style.Cursor(style.CursorPointer)).FocusRingOffset(-2)
-		trig.Style(style.When(compact, style.Padding(0), style.Gap(4)))
-		trig.Style(style.When(open, style.Position(style.Sticky), style.Top(ch.Top), style.Background(k.Window), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 1, 0)))
+		p := ch.workFold(open, row, card)
+		trig := p.Trigger.Style(style.When(compact, style.Padding(0), style.Gap(4)))
 		trig.Children(func() {
 			ui.Show(compact, func() {
 				stepTitleText(workTitle(tools, nil, c.Locale(), true)).Style(style.TextColor(k.Tertiary))
@@ -62,11 +59,9 @@ func (ch *Chat) workGroup(it items.Item, row int) {
 		})
 		p.Panel(func(panel ui.Element) {
 			panel.Style(style.Width(style.Fill), style.Padding(4, 14, 8, 14))
-			ch.workRow = row
 			for _, s := range it.Steps {
-				ui.Column().Key(s.ID).Style(style.Width(style.Fill)).Children(func() { ch.stepRow(s) })
+				ui.Column().Key(s.ID).Style(style.Width(style.Fill)).Children(func() { ch.stepRow(s, row, ui.Element{}) })
 			}
-			ch.workRow = -1
 		})
 	})
 }
@@ -84,7 +79,7 @@ type Record struct {
 func (ch *Chat) records(recs []Record) {
 	k := widget.Of()
 	for i, r := range recs {
-		b := ui.ButtonBase().Key("record/"+strconv.Itoa(i)).Label(r.Title).Description(r.End).Style(style.Width(style.Fill), style.MinHeight(42), style.Padding(0, 14), style.Gap(10), style.Align(style.Center), style.Margin(4, 0, 4, 0), style.Cursor(style.CursorPointer)).FocusRingOffset(-2).OnClick(r.Open)
+		b := workHeader(ui.ButtonBase()).Key("record/"+strconv.Itoa(i)).Label(r.Title).Description(r.End).Style(style.Margin(4, 0), style.Cursor(style.CursorPointer)).OnClick(r.Open)
 		widget.Surface{Shape: widget.ShapeRow, Fill: k.Card, Edge: k.Divider}.PaintInteractive(b)
 		b.Children(func() {
 			ui.Icon(r.Icon).Style(style.Width(16), style.Height(16), style.TextColor(k.Secondary), style.NoShrink(true))
@@ -131,106 +126,22 @@ func (ch *Chat) opensSubagentDirectly(s *items.Step) bool {
 	return s.Subagent && ch.OpenSubagent != nil && len(s.Images) == 0
 }
 
-func (ch *Chat) singleStepCard(s items.Step, row int) {
-	c := ui.Current()
-	k := widget.Of()
-	const singleHeight = 42
-	card := widget.Surface{Shape: widget.ShapeRow, Edge: k.Divider}.Paint(ui.Column()).Style(style.Width(style.Fill), style.Margin(4, 0, 4, 0), style.Overflow(style.Clip))
-	card.Children(func() {
-		if v := ch.changeView(s); v != nil {
-			ch.singleEditCard(card, s, v, row, singleHeight)
-			return
-		}
-		locale := c.Locale()
-		title, expandable := stepText(s, locale)
-		path := s.Path
-		styleHead := func(e ui.Element) ui.Element {
-			e = e.Style(style.Width(style.Fill), style.MinHeight(singleHeight), style.Padding(0, 14), style.Gap(10), style.Align(style.Center)).FocusRingOffset(-2)
-			if path != "" {
-				e.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, path) })
-			}
-			return e
-		}
-		if ch.opensSubagentDirectly(&s) {
-			open := ch.OpenSubagent
-			b := styleHead(ui.ButtonBase()).Label(title).Description(locales.ChatViewSubagentSteps()).Style(style.Cursor(style.CursorPointer))
-			widget.Surface{Shape: widget.ShapeRow}.PaintInteractive(b)
-			b.Children(func() {
-				stepLeadIcon(stepIcon(s), s.Running() && !ch.WaitingPrompt)
-				stepTitleText(title).Style(style.Grow(1))
-				ch.statusMark(s)
-				ui.Icon(iconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.PrimaryText), style.NoShrink(true))
-			})
-			b.OnClick(viewstate.Action(func() { open(s.ID) }))
-			ch.workRunning[row] = b
-			return
-		}
-		if !expandable {
-			r := styleHead(ui.Row())
-			r.Children(func() {
-				stepLeadIcon(stepIcon(s), s.Running() && !ch.WaitingPrompt)
-				stepTitleText(title).Style(style.Grow(1))
-				ch.statusMark(s)
-			})
-			ch.workRunning[row] = r
-			return
-		}
-		open := ch.flag("step:"+s.ID, false)
-		p := ui.CollapsibleBase(open)
-		p.Trigger.OnChange(func() { ch.holdOrScrollWork(card, open.Peek(), row) })
-		trig := styleHead(p.Trigger).Style(style.Cursor(style.CursorPointer))
-		trig.Style(style.When(open, style.Position(style.Sticky), style.Top(ch.Top), style.Background(k.Window), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 1, 0)))
-		headerTitle := func() string {
-			if s.Kind == items.Thinking && s.Thinking && !open.Get() {
-				if preview := sessionproto.ThinkingPreviewLine(s.Text); preview != "" {
-					return preview
-				}
-			}
-			return title
-		}
-		trig.Children(func() {
-			stepLeadIcon(stepIcon(s), s.Running() && !ch.WaitingPrompt)
-			stepTitleText(headerTitle).Style(style.Grow(1))
-			ch.statusMark(s)
-			widget.FoldChevron(open.Get, 16)
-		})
-		ch.workRunning[row] = trig
-		p.Panel(func(panel ui.Element) {
-			// 单步卡片触发行左内边距 14 + 图标 15 + 间距 10 = 39 DIP，展开详情左缘与之对齐。
-			panel.Style(style.Width(style.Fill), style.Gap(4), style.Padding(6, 14, 10, 39))
-			ui.DynamicOn(func() string { return ch.stepBody(s, locale) }, func(text string) { ch.stepDetailView(s, text) })
-		})
-	})
+func workHeader(e ui.Element) ui.Element {
+	return e.Style(style.Width(style.Fill), style.MinHeight(42), style.Padding(0, 14), style.Gap(10), style.Align(style.Center)).FocusRingOffset(-2)
 }
 
-// singleEditCard 是单步文件改动工作组的单层卡片：触发行直接展示编辑标题、增删行数、耗时/状态与折叠箭头，展开直接渲染对比。
-func (ch *Chat) singleEditCard(card ui.Element, s items.Step, v *changeView, row int, minH float32) {
-	c := ui.Current()
-	k := widget.Of()
-	look := lookOf(s, c.Locale())
-	open := ch.editOpen(s.ID)
+// 工作组和独立步骤共用吸顶标题，组内各步只在原位展开。
+func (ch *Chat) workFold(open *ui.Signal[bool], row int, card ui.Element) *ui.CollapsibleParts {
 	p := ui.CollapsibleBase(open)
-	p.Trigger.OnChange(func() { ch.holdOrScrollWork(card, open.Peek(), row) })
-	path := s.Path
-	trig := p.Trigger.Style(style.Width(style.Fill), style.MinHeight(minH), style.Padding(0, 14), style.Gap(10), style.Align(style.Center), style.Cursor(style.CursorPointer)).FocusRingOffset(-2)
-	if path != "" {
-		trig.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, path) })
+	p.Trigger.Style(style.Cursor(style.CursorPointer))
+	if !card.Valid() {
+		p.Trigger.OnChange(ch.list.HoldPlace)
+		return p
 	}
-	trig.Style(style.When(open, style.Position(style.Sticky), style.Top(ch.Top), style.Background(k.Window), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 1, 0)))
-	trig.Children(func() {
-		stepLeadIcon(look.icon, s.Running() && !ch.WaitingPrompt)
-		ui.Row().Style(style.Grow(1), style.Gap(8), style.Align(style.Center)).Children(func() {
-			stepTitleText(look.title)
-			changeCounts(v)
-		})
-		ch.statusMark(s)
-		widget.FoldChevron(open.Get, 16)
-	})
-	ch.workRunning[row] = trig
-	p.Panel(func(panel ui.Element) {
-		panel.Style(style.Width(style.Fill), style.Padding(6, 14, 10, 14))
-		ch.changeCard(s, v, false)
-	})
+	k := widget.Of()
+	p.Trigger.OnChange(func() { ch.holdOrScrollWork(card, open.Peek(), row) })
+	workHeader(p.Trigger).Style(style.When(open, style.Position(style.Sticky), style.Top(ch.Top), style.Background(k.Window), style.BorderColor(k.Divider), style.BorderWidth(0, 0, 1, 0)))
+	return p
 }
 
 func (ch *Chat) stepImages(images []items.Image) {
@@ -263,63 +174,103 @@ func stepIcon(s items.Step) *ui.SVG {
 	return toolIcon(s.Icon)
 }
 
-func (ch *Chat) stepRow(s items.Step) {
-	c := ui.Current()
-	if v := ch.changeView(s); v != nil {
-		ch.editStepRow(s, v)
-		return
-	}
-	k := widget.Of()
-	locale := c.Locale()
+// stepRow 画思考、工具或文件编辑这一步。单步卡片传入 card，组内行传空元素。
+func (ch *Chat) stepRow(s items.Step, row int, card ui.Element) {
+	locale := ui.Current().Locale()
+	standalone := card.Valid()
+	change := ch.changeView(s)
 	title, expandable := stepText(s, locale)
-	header := func(open *ui.Signal[bool]) {
+	jump := change == nil && ch.opensSubagentDirectly(&s)
+	var header ui.Element
+	var fold *ui.CollapsibleParts
+	var open *ui.Signal[bool]
+	switch {
+	case jump:
+		visit := ch.OpenSubagent
+		header = ui.ButtonBase().Label(title).Description(locales.ChatViewSubagentSteps()).Style(style.Cursor(style.CursorPointer))
+		header.OnClick(viewstate.Action(func() { visit(s.ID) }))
+		if standalone {
+			widget.Surface{Shape: widget.ShapeRow}.PaintInteractive(header)
+		}
+	case expandable:
+		if change != nil {
+			open = ch.editOpen(s.ID)
+		} else {
+			open = ch.flag("step:"+s.ID, false)
+		}
+		fold = ch.workFold(open, row, card)
+		header = fold.Trigger
+	default:
+		header = ui.Row()
+	}
+	if !standalone {
+		widget.Surface{Shape: widget.ShapeControl}.Paint(header).Style(style.Width(style.Fill), style.MinHeight(34), style.Gap(10), style.Align(style.Center))
+	} else if fold == nil {
+		workHeader(header)
+	}
+	if path := s.Path; path != "" {
+		header.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, path) })
+	}
+	header.Children(func() {
 		stepLeadIcon(stepIcon(s), s.Running() && !ch.WaitingPrompt)
-		stepTitleText(title).Style(style.Grow(1))
+		stepLabel(s, title, change, standalone, open)
 		ch.statusMark(s)
-		if open != nil {
+		if jump {
+			ui.Icon(iconForward).Style(style.Width(16), style.Height(16), style.TextColor(widget.Of().PrimaryText), style.NoShrink(standalone))
+		} else if open != nil {
 			widget.FoldChevron(open.Get, 16)
 		}
-	}
-	path := s.Path
-	rowStyle := func(e ui.Element) ui.Element {
-		e = widget.Surface{Shape: widget.ShapeControl}.Paint(e).Style(style.Width(style.Fill), style.MinHeight(34), style.Gap(10), style.Align(style.Center))
-		if path != "" {
-			e.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, path) })
-		}
-		return e
-	}
-	if ch.opensSubagentDirectly(&s) {
-		open := ch.OpenSubagent
-		b := rowStyle(ui.ButtonBase()).Label(title).Description(locales.ChatViewSubagentSteps()).Style(style.Cursor(style.CursorPointer))
-		b.Children(func() {
-			header(nil)
-			ui.Icon(iconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.PrimaryText))
-		})
-		b.OnClick(viewstate.Action(func() { open(s.ID) }))
-		ch.recordRunningStep(s, b)
-		return
-	}
-	if !expandable {
-		r := rowStyle(ui.Row())
-		r.Children(func() { header(nil) })
-		ch.recordRunningStep(s, r)
-		return
-	}
-	open := ch.flag("step:"+s.ID, false)
-	p := ui.CollapsibleBase(open)
-	p.Trigger.OnChange(ch.list.HoldPlace)
-	trig := rowStyle(p.Trigger).Style(style.Cursor(style.CursorPointer))
-	trig.Children(func() {
-		header(open)
 	})
-	ch.recordRunningStep(s, trig)
-	p.Panel(func(panel ui.Element) {
-		panel.Style(style.Width(style.Fill), style.Gap(4), style.Padding(0, 0, 8, 25))
-		ui.DynamicOn(func() string { return ch.stepBody(s, locale) }, func(text string) { ch.stepDetailView(s, text) })
+	if standalone || s.Running() {
+		ch.workRunning[row] = header
+	}
+	if fold == nil {
+		return
+	}
+	fold.Panel(func(panel ui.Element) {
+		panel.Style(style.Width(style.Fill))
+		if !standalone {
+			panel.Style(style.Padding(0, 0, 8, 25))
+		} else if change != nil {
+			panel.Style(style.Padding(6, 14, 10, 14))
+		} else {
+			// 左内边距 14 + 图标 15 + 间距 10 = 39 DIP，详情与标题左缘对齐。
+			panel.Style(style.Padding(6, 14, 10, 39))
+		}
+		if change != nil {
+			ch.changeCard(s, change, false)
+		} else {
+			panel.Style(style.Gap(4))
+			ui.DynamicOn(func() string { return ch.stepBody(s, locale) }, func(text string) { ch.stepDetailView(s, text) })
+		}
 	})
 }
 
+func stepLabel(s items.Step, title string, change *changeView, standalone bool, open *ui.Signal[bool]) {
+	switch {
+	case change != nil:
+		ui.Row().Style(style.Grow(1), style.Gap(8), style.Align(style.Center)).Children(func() {
+			stepTitleText(title)
+			changeCounts(change)
+		})
+	case standalone && s.Kind == items.Thinking && s.Thinking && open != nil:
+		stepTitleText(func() string {
+			if !open.Get() {
+				if preview := sessionproto.ThinkingPreviewLine(s.Text); preview != "" {
+					return preview
+				}
+			}
+			return title
+		}).Style(style.Grow(1))
+	default:
+		stepTitleText(title).Style(style.Grow(1))
+	}
+}
+
 func stepText(s items.Step, locale string) (title string, expandable bool) {
+	if s.Diff != nil {
+		return lookOf(s, locale).title, true
+	}
 	if s.Kind == items.Thinking {
 		switch {
 		case s.Thinking:
@@ -612,7 +563,7 @@ func (ch *Chat) statusMark(s items.Step) {
 	switch s.Status {
 	case items.ToolSuccess:
 		if elapsed := ch.stepElapsedText(s); elapsed != "" {
-			stepElapsedLabel(elapsed)
+			widget.NumericMeta(elapsed, widget.Of().Secondary)
 		}
 	case items.ToolFailed:
 		label := locales.ChatStepFailed()
@@ -648,7 +599,7 @@ func (ch *Chat) runningStepElapsed(running *items.Step) {
 		cancel = c.After(time.Second-time.Duration(ms%1000)*time.Millisecond, tick)
 		ui.OnCleanup(func() { cancel() })
 	}
-	stepElapsedLabel(func() string { return tasks.FormatElapsedIn(c.Locale(), elapsed.Get()) })
+	widget.NumericMeta(func() string { return tasks.FormatElapsedIn(c.Locale(), elapsed.Get()) }, widget.Of().Secondary)
 }
 
 func (ch *Chat) nowMs() int64 {
@@ -668,16 +619,6 @@ func (ch *Chat) stepElapsedText(s items.Step) string {
 		return ""
 	}
 	return tasks.FormatElapsedIn(c.Locale(), ms)
-}
-
-func (ch *Chat) recordRunningStep(s items.Step, el ui.Element) {
-	if ch.workRow >= 0 && s.Running() {
-		ch.workRunning[ch.workRow] = el
-	}
-}
-
-func stepElapsedLabel[V ui.StringValue](text V) {
-	ui.Text(text).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(widget.Of().Secondary), style.SingleLine(true), style.NoShrink(true))
 }
 
 func stepLeadIcon(ic *ui.SVG, active bool) {

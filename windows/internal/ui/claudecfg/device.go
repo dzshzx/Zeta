@@ -249,9 +249,7 @@ func effortChoiceRow(l *widget.List, key, title string, allowed []string, curren
 		return
 	}
 
-	item(l, title, "", func() {
-		choice(key, title, labels, selected, disabled, func(i int) { onPick(values[i]) })
-	})
+	l.SelectRow(key, widget.Row{Title: title}, labels, selected, disabled, func(i int) { onPick(values[i]) })
 }
 
 // modelChoice 是默认模型的下拉（同手机版的 DefaultModelPreference）：第一项是不设（Claude Code 内置的默认，default 也算不设），
@@ -417,12 +415,10 @@ func valueChoice(l *widget.List, key, title string, values, labels []string, cur
 		labels = append(slices.Clip(labels), current)
 		selected = len(labels) - 1
 	}
-	item(l, title, "", func() {
-		choice(key, title, labels, selected, disabled, func(i int) {
-			if i < len(values) {
-				set(values[i])
-			}
-		})
+	l.SelectRow(key, widget.Row{Title: title}, labels, selected, disabled, func(i int) {
+		if i < len(values) {
+			set(values[i])
+		}
 	})
 }
 
@@ -441,17 +437,15 @@ func (p *Page) compactWindowRow(l *widget.List, d coreapi.Defaults, disabled boo
 			selected = i + 1
 		}
 	}
-	item(l, title, "", func() {
-		choice("context-window", title, labels, selected, disabled, func(i int) {
-			var tokens int64
-			if i > 0 {
-				tokens = values[i-1]
-			}
-			if tokens != 0 && tokens < d.CompactWindowMin {
-				return
-			}
-			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) { return p.opts.Core.SetCompactWindow(ctx, tokens) })
-		})
+	l.SelectRow("context-window", widget.Row{Title: title}, labels, selected, disabled, func(i int) {
+		var tokens int64
+		if i > 0 {
+			tokens = values[i-1]
+		}
+		if tokens != 0 && tokens < d.CompactWindowMin {
+			return
+		}
+		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) { return p.opts.Core.SetCompactWindow(ctx, tokens) })
 	})
 }
 
@@ -474,18 +468,16 @@ func (p *Page) autoCompactLimitRows(l *widget.List, d coreapi.Defaults, disabled
 	if len(d.AutoCompactChoices) == 0 {
 		summary = locales.ClaudecfgAutoCompactNeedsWindow()
 	}
-	item(l, title, summary, func() {
-		choice("auto-compact-limit", title, labels, selected, disabled || len(labels) == 1, func(i int) {
-			if i > len(d.AutoCompactChoices) {
-				return
-			}
-			percent := 0
-			if i > 0 {
-				percent = d.AutoCompactChoices[i-1].Percent
-			}
-			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
-				return p.opts.Core.SetAutoCompactLimit(ctx, percent)
-			})
+	l.SelectRow("auto-compact-limit", widget.Row{Title: title, Summary: summary}, labels, selected, disabled || len(labels) == 1, func(i int) {
+		if i > len(d.AutoCompactChoices) {
+			return
+		}
+		percent := 0
+		if i > 0 {
+			percent = d.AutoCompactChoices[i-1].Percent
+		}
+		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
+			return p.opts.Core.SetAutoCompactLimit(ctx, percent)
 		})
 	})
 
@@ -589,11 +581,9 @@ func (p *Page) compactRows(l *widget.List, cs sessionproto.CoreSettings, csReady
 	for _, pt := range points {
 		labels = append(labels, compactPercentLabel(pt))
 	}
-	item(l, locales.ClaudecfgCompactAt(), "", func() {
-		choice("compact-at", locales.ClaudecfgCompactAt(), labels, slices.Index(points, percent), !on || !csReady || p.compactWorking || p.settingsWorking, func(i int) {
-			next := points[i]
-			p.updateCoreSettings(sessionproto.CoreSettingsPatch{AutoCompactPercent: &next})
-		})
+	l.SelectRow("compact-at", widget.Row{Title: locales.ClaudecfgCompactAt()}, labels, slices.Index(points, percent), !on || !csReady || p.compactWorking || p.settingsWorking, func(i int) {
+		next := points[i]
+		p.updateCoreSettings(sessionproto.CoreSettingsPatch{AutoCompactPercent: &next})
 	})
 }
 
@@ -616,8 +606,8 @@ func effortFooter(h sessionproto.HarnessInfo) string {
 // effortPage 是默认思考强度（工具描述的 effort 为 fixed 时）：行列表、过滤与按模型分档统一取自 hub/claudecfg.BuildEffortConfig，
 // 写进 modelSettings.<模型>.effortLevel，「其他模型」是顶层的 effortLevel；已配置值不在可选档位里时也列在末尾并选中。
 func (p *Page) effortPage() {
-	pageTitle(locales.ClaudecfgDefaultEffort(), p.back, nil)
-	body("effort", func() {
+	widget.Header(locales.ClaudecfgDefaultEffort(), p.back)
+	widget.Body("effort", func() {
 		widget.Group("", effortFooter(p.harness()), func(l *widget.List) {
 			if p.defaults == nil {
 				p.defaultsPendingRow(l, p.harness().Names.Title)
@@ -645,15 +635,13 @@ func (p *Page) effortPage() {
 					selected = slices.Index(levels, row.Value) + 1
 				}
 				modelID := row.Model
-				item(l, title, "", func() {
-					choice("effort-"+modelID, title, labels, selected, p.working, func(i int) {
-						level := ""
-						if i > 0 {
-							level = levels[i-1]
-						}
-						p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
-							return p.opts.Core.SetDefaultEffort(ctx, modelID, level)
-						})
+				l.SelectRow("effort-"+modelID, widget.Row{Title: title}, labels, selected, p.working, func(i int) {
+					level := ""
+					if i > 0 {
+						level = levels[i-1]
+					}
+					p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
+						return p.opts.Core.SetDefaultEffort(ctx, modelID, level)
 					})
 				})
 			}

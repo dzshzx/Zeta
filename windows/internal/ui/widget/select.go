@@ -8,11 +8,28 @@ import (
 // SelectMenu 是行尾的单选下拉菜单（Dropdown + MenuButton + Choice）：labels 为各选项显示文案，
 // selected 为当前选中索引（超出范围时显示空串，不强行冒充第一项），选中变化时回调 pick。
 func SelectMenu(key, name string, labels []string, selected int, disabled bool, pick func(int)) ui.Element {
-	cur := ""
+	return SelectMenuWithValue(key, name, selectedLabel(labels, selected), labels, selected, disabled, pick)
+}
+
+func selectedLabel(labels []string, selected int) string {
 	if selected >= 0 && selected < len(labels) {
-		cur = labels[selected]
+		return labels[selected]
 	}
-	return SelectMenuWithValue(key, name, cur, labels, selected, disabled, pick)
+	return ""
+}
+
+// SelectRow 在设置行末尾放单选下拉菜单，按钮沿用行标题作读屏名。key 标识按钮，row.Key 单独标识行。
+func (l *List) SelectRow(key string, row Row, labels []string, selected int, disabled bool, pick func(int)) {
+	l.SelectRowWithValue(key, row, selectedLabel(labels, selected), labels, selected, disabled, pick)
+}
+
+// SelectRowWithValue 允许触发器显示选项之外的值，例如尚未读取时的占位符。
+func (l *List) SelectRowWithValue(key string, row Row, current string, labels []string, selected int, disabled bool, pick func(int)) {
+	name := row.Title
+	row.End = func() {
+		SelectMenuWithValue(key, name, current, labels, selected, disabled, pick)
+	}
+	l.Row(row)
 }
 
 // SelectMenuWithValue 同 SelectMenu，允许调用方显式指定触发器显示文字（例如未知枚举原样保留）。

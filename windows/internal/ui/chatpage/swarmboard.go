@@ -18,7 +18,7 @@ const swarmHighlightDuration = 2 * time.Second
 
 func (a *Page) swarmMessagesBody(p *chatPane, v *swarmView, current func() chat.SwarmBoard, notices bool) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(widget.PageWidth), s.AlignSelf(s.Center), s.NoShrink(true)).Children(func() {
+		widget.PageColumn().Style(s.NoShrink(true)).Children(func() {
 			ui.DynamicOn(viewstate.Changes(), func(uint64) {
 				board := current()
 				if notices {
@@ -210,7 +210,7 @@ func (a *Page) swarmMessagesStream(p *chatPane, v *swarmView, board func() chat.
 	}, nil)
 	scroll := ui.NewScrollState()
 	list := ui.List(rows, func(r swarmMessageRow) string { return r.key }, func(r swarmMessageRow, _ ui.ListRow) {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(widget.PageWidth), s.AlignSelf(s.Center)).Children(func() {
+		widget.PageColumn().Children(func() {
 			ui.DynamicOn(viewstate.Bind(func() bool { return r.msg.Seq > 0 && r.msg.Seq == v.highlightSeq && a.now().Before(v.highlightUntil) }), func(bool) {
 				a.swarmMessageCard(p, v, r.msg, r.index)
 			})
@@ -238,7 +238,7 @@ func (a *Page) swarmMessagesStream(p *chatPane, v *swarmView, board func() chat.
 	ui.Watch(viewstate.Changes(), func(uint64, uint64) { locate() })
 	list.Children(func() {
 		ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
-			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(widget.PageWidth), s.AlignSelf(s.Center)).Children(func() {
+			widget.PageColumn().Children(func() {
 				ui.DynamicOn(viewstate.Changes(), func(uint64) {
 					emptyText := locales.SwarmMessagesEmpty()
 					if v.filterMember != "" || v.filterChannel != "" {
@@ -303,7 +303,7 @@ func swarmMessageHeader(m chat.SwarmBoardMessage) {
 		if t := strings.TrimSpace(m.ShortTime); t != "" {
 			seqLabel += " · " + t
 		}
-		ui.Text(seqLabel).Style(s.FontSize(widget.SizeBodyXS), s.FontFeatures("tnum"), s.TextColor(k.Tertiary), s.SingleLine(true), s.NoShrink(true))
+		widget.NumericMeta(seqLabel, k.Tertiary)
 	})
 }
 

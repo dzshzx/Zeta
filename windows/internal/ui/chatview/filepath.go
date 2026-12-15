@@ -122,7 +122,7 @@ func filePathBar(path, label string) ui.Element {
 		}
 		if path != "" {
 			ui.Text(path).Style(s.Font(widget.Mono), s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary), s.MaxLines(1), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)).TruncateMiddle().Tooltip(path)
-			widget.FlatButton(widget.IconCopy, locales.ChatCopyFilePath(), widget.FlatSM, widget.FlatIconSM).OnClick(func() {
+			widget.FlatButton(widget.IconCopy, locales.ChatCopyFilePath(), widget.FlatSM).OnClick(func() {
 				CopyFilePath(path)
 			})
 		}

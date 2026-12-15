@@ -110,7 +110,6 @@ func (a *Page) slashList(p *chatPane) {
 		p.slash.chosen = 0
 		return
 	}
-	k := widget.Of()
 	m := &p.slash
 	m.chosen = min(max(m.chosen, 0), len(list)-1)
 	trigger := string(s.TriggerChar())
@@ -127,7 +126,7 @@ func (a *Page) slashList(p *chatPane) {
 			}
 		})
 	})
-	ui.Box().Style(style.Height(1), style.Margin(0, 6, 4, 6), style.Background(k.Divider))
+	ui.Divider().Style(style.Margin(0, 6, 4, 6))
 }
 
 func slashRow(cmd chat.Command, trigger string, chosen bool) ui.Element {

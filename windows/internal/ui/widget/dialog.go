@@ -36,6 +36,11 @@ const DialogWidth = 440
 // DialogPadding 是对话框里内容离两边的距离。
 const DialogPadding = 24
 
+// Confirm 在确认动作前放置标准取消按钮。取消、Esc 和点击遮罩都只关闭对话框。
+func Confirm(open *bool, title, message string, accept Action) {
+	Alert(open, title, message, Action{Label: locales.CommonCancel()}, accept)
+}
+
 // Alert 打开确认对话框。选择按钮后关上对话框并执行该按钮的动作；点击遮罩或按 Esc 只关闭。
 func Alert(open *bool, title, message string, actions ...Action) {
 	AlertWithDismiss(open, title, message, nil, actions...)

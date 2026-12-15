@@ -54,11 +54,10 @@ func (a *Page) dockTray(p *chatPane) {
 	if len(sections) == 0 {
 		return
 	}
-	k := widget.Of()
 	widget.DockTray(func() {
 		for i, build := range sections {
 			if i > 0 {
-				ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(k.Divider))
+				ui.Divider()
 			}
 			build()
 		}
@@ -152,10 +151,10 @@ func (a *Page) turnStreamStatus(p *chatPane, act chat.TurnActivity) {
 			t.Style(style.FontWeight(style.Weight(widget.WeightLabel)))
 		}
 		if !waiting && act.StartedAt > 0 {
-			ui.Text(func() string {
+			widget.NumericMeta(func() string {
 				clock.Get()
 				return tasks.FormatElapsedIn(locale, max(a.now().UnixMilli()-act.StartedAt, 0))
-			}).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
+			}, k.Secondary).Style(style.Font(widget.Mono))
 		}
 		if actionText != "" && onClick != nil {
 			b := ui.ButtonBase().Key("turn-stream-action").Label(actionText).Style(style.Padding(3, 8), style.Radius(widget.RadiusPill), style.Gap(2), style.Align(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true))
@@ -232,7 +231,7 @@ func (a *Page) queueStrip(p *chatPane, act chat.TurnActivity) {
 			if cancellable {
 				rightPad = stripEdgeX
 			}
-			ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Margin(0, stripContentX), style.Background(k.Divider))
+			ui.Divider().Style(style.Margin(0, stripContentX))
 			ui.Row().Key("queued/"+m.UUID).Style(style.Width(style.Fill), style.MinHeight(widget.DockRowHeight), style.Padding(0, rightPad, 0, stripContentX), style.Gap(8), style.Align(style.Center)).Children(func() {
 				preview := ui.Text(queuedPreview(m)).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 				if cancellable {
@@ -240,7 +239,7 @@ func (a *Page) queueStrip(p *chatPane, act chat.TurnActivity) {
 					preview.OnClick(viewstate.Action(func() {
 						a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, m.UUID, true) })
 					}))
-					widget.FlatButton(widget.IconDelete, locales.CommonDelete(), widget.FlatSM, widget.FlatIconSM).OnClick(viewstate.Action(func() {
+					widget.FlatButton(widget.IconDelete, locales.CommonDelete(), widget.FlatSM).OnClick(viewstate.Action(func() {
 						a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, m.UUID, false) })
 					}))
 				}

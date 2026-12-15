@@ -179,11 +179,11 @@ func (p *Page) checkMcp() {
 
 func (p *Page) mcpPage() {
 	m := &p.mcp
-	pageTitle(locales.ClaudecfgMcpServers(), p.back, func() {
+	widget.HeaderWith(locales.ClaudecfgMcpServers(), p.back, func() {
 		widget.SmallButton(locales.ClaudecfgMcpRecheck()).Disabled(m.checking).OnClick(viewstate.Action(p.checkMcp))
 		widget.SmallPrimaryButton(locales.ClaudecfgMcpAdd()).OnClick(viewstate.Action(func() { m.adding, m.form = true, serverForm{typ: "http"} }))
 	})
-	body("mcp", func() {
+	widget.Body("mcp", func() {
 		footer := locales.ClaudecfgMcpFooter()
 		if m.statusErr != "" {
 			footer += "\n\n" + locales.ClaudecfgMcpStatusFailed(m.statusErr)
@@ -263,41 +263,24 @@ func (p *Page) addServerDialog() {
 			}
 		}
 		labeled(locales.ClaudecfgMcpType(), func() {
-			choice("type", locales.ClaudecfgMcpType(), labels, selected, f.working, func(i int) { f.typ = serverTypes[i].Value })
+			widget.SelectMenu("type", locales.ClaudecfgMcpType(), labels, selected, f.working, func(i int) { f.typ = serverTypes[i].Value })
 		})
 		ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-			widget.FormField(locales.ClaudecfgName(), "", "", func() {
-				widget.LineInput(&f.name, 1, locales.ClaudecfgMcpNamePlaceholder()).Key("name").Label(locales.ClaudecfgName()).Disabled(f.working)
-			})
+			widget.InputField("name", &f.name, locales.ClaudecfgName(), locales.ClaudecfgMcpNamePlaceholder(), "", 1).Disabled(f.working)
 			if f.typ == "stdio" {
-				widget.FormField(locales.ClaudecfgMcpTypeCommand(), "", "", func() {
-					widget.LineInput(&f.command, 1, locales.ClaudecfgMcpCommandPlaceholder()).Key("command").Label(locales.ClaudecfgMcpTypeCommand()).Disabled(f.working)
-				})
-				widget.FormField(locales.ClaudecfgMcpArgs(), "", "", func() {
-					widget.LineInput(&f.args, 1, locales.ClaudecfgMcpArgsPlaceholder()).Key("args").Label(locales.ClaudecfgMcpArgs()).Disabled(f.working)
-				})
-				widget.FormField(locales.ClaudecfgMcpEnv(), "", "", func() {
-					widget.LineInput(&f.env, 5, locales.ClaudecfgMcpEnvPlaceholder()).Key("env").Label(locales.ClaudecfgMcpEnv()).Disabled(f.working)
-				})
+				widget.InputField("command", &f.command, locales.ClaudecfgMcpTypeCommand(), locales.ClaudecfgMcpCommandPlaceholder(), "", 1).Disabled(f.working)
+				widget.InputField("args", &f.args, locales.ClaudecfgMcpArgs(), locales.ClaudecfgMcpArgsPlaceholder(), "", 1).Disabled(f.working)
+				widget.InputField("env", &f.env, locales.ClaudecfgMcpEnv(), locales.ClaudecfgMcpEnvPlaceholder(), "", 5).Disabled(f.working)
 			} else {
-				widget.FormField(locales.ClaudecfgMcpURL(), "", "", func() {
-					widget.LineInput(&f.url, 1, locales.ClaudecfgMcpURLPlaceholder()).Key("url").Label(locales.ClaudecfgMcpURL()).Disabled(f.working)
-				})
-				widget.FormField("Bearer Token", "", "", func() {
-					widget.PasswordInput("token", &f.token, &f.showToken, "Bearer Token", locales.ClaudecfgMcpTokenOptional(), f.working)
-				})
+				widget.InputField("url", &f.url, locales.ClaudecfgMcpURL(), locales.ClaudecfgMcpURLPlaceholder(), "", 1).Disabled(f.working)
+				widget.PasswordField("token", &f.token, &f.showToken, "Bearer Token", locales.ClaudecfgMcpTokenOptional(), "", f.working)
 			}
 		})
 		if f.problem != "" {
 			problemText(f.problem)
 		}
 	}, func() {
-		widget.DialogButton(locales.CommonCancel(), widget.Plain).Disabled(f.working).OnClick(viewstate.Action(func() { m.adding = false }))
-		label := locales.CommonAdd()
-		if f.working {
-			label = locales.ClaudecfgMcpAdding()
-		}
-		widget.DialogButton(label, widget.Recommend).Disabled(f.working).OnClick(viewstate.Action(p.addServer))
+		submitButtons(&m.adding, f.working, locales.CommonAdd(), locales.ClaudecfgMcpAdding(), p.addServer)
 	})
 }
 
@@ -367,10 +350,10 @@ func (p *Page) loadTools() {
 func (p *Page) mcpServerPage() {
 	m := &p.mcp
 	s := m.detail
-	pageTitle(s.Name, p.back, func() {
+	widget.HeaderWith(s.Name, p.back, func() {
 		widget.SmallButton(locales.ClaudecfgMcpRefreshTools()).Disabled(m.toolsBusy || s.OAuth).OnClick(viewstate.Action(p.loadTools))
 	})
-	body("mcp-server", func() {
+	widget.Body("mcp-server", func() {
 		widget.Group(locales.ClaudecfgMcpServer(), "", func(l *widget.List) {
 			st := m.stateOf(s)
 			l.Row(widget.Row{Title: locales.ClaudecfgMcpStatus(), Summary: issueOf(st), Value: stateLabel(st)})
@@ -438,7 +421,7 @@ func (p *Page) toolsSection() {
 	widget.Group(title, "", func(l *widget.List) {
 		switch {
 		case m.toolsBusy:
-			loadingRow(l, locales.CommonConnecting())
+			widget.LoadingRow(l, locales.CommonConnecting())
 		case m.toolsErr != "":
 			item(l, locales.ClaudecfgToolsListFailed(), m.toolsErr, func() { widget.SmallButton(locales.CommonRetry()).OnClick(viewstate.Action(p.loadTools)) })
 		case m.tools == nil:
@@ -464,9 +447,7 @@ func (p *Page) mcpServerDialogs() {
 	s := m.detail
 	dialog(&m.tokenOpen, locales.ClaudecfgMcpAuth(), func() {
 		ui.Text(locales.ClaudecfgMcpTokenHint()).Style(style.FontSize(widget.SizeBodyS), style.LineHeight(1.45), style.TextColor(widget.Of().Secondary), style.Width(style.Fill))
-		widget.FormField("Bearer Token", "", "", func() {
-			widget.PasswordInput("token", &m.token, &m.showToken, "Bearer Token", "Bearer Token", false).AutoFocus()
-		})
+		widget.PasswordField("token", &m.token, &m.showToken, "Bearer Token", "Bearer Token", "", false).AutoFocus()
 	}, func() {
 		widget.DialogButton(locales.CommonCancel(), widget.Plain).OnClick(viewstate.Action(func() { m.tokenOpen, m.token, m.showToken = false, "", false }))
 		widget.DialogButton(locales.CommonSave(), widget.Recommend).OnClick(viewstate.Action(func() {
@@ -494,8 +475,8 @@ func (p *Page) mcpServerDialogs() {
 	if !m.tokenOpen {
 		m.token, m.showToken = "", false
 	}
-	confirm(&m.removing, locales.ClaudecfgMcpDelete(), locales.ClaudecfgMcpDeleteMessage(s.Name), widget.Destructive,
-		locales.CommonCancel(), locales.CommonDelete(), func() {
+	widget.Confirm(&m.removing, locales.ClaudecfgMcpDelete(), locales.ClaudecfgMcpDeleteMessage(s.Name),
+		widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
 			stay := m.detailScope
 			m.working = true
 			p.async(func(ctx context.Context) func() {
@@ -512,5 +493,5 @@ func (p *Page) mcpServerDialogs() {
 					p.reloadMcp(true)
 				}
 			})
-		})
+		}})
 }

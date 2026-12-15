@@ -296,7 +296,7 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 		})).DragWindow()
 	}
 	bar.Children(func() {
-		widget.FlatButton(widget.IconBack, locales.WidgetBack(), widget.FlatMD, widget.FlatIconMD).OnClick(back)
+		widget.FlatButton(widget.IconBack, locales.WidgetBack(), widget.FlatMD).OnClick(back)
 		agentAvatar(id, agentRowAvatar)
 		ui.Text(name).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightPageTitle)), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).Tooltip(hint)
 		if len(model) > 0 {
@@ -320,13 +320,13 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 				elapsed := max(a.now().UnixMilli()-started, 0)
 				clock = a.agentClockAfter(time.Second-time.Duration(elapsed%1000)*time.Millisecond, time.Second)
 			}
-			ui.Text(func() string {
+			widget.NumericMeta(func() string {
 				elapsed := ended - started
 				if clock != nil {
 					elapsed = max(clock().UnixMilli()-started, 0)
 				}
 				return tasks.FormatElapsedIn(i18n.Locale(), elapsed)
-			}).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
+			}, k.Secondary)
 		}
 		if len(facts) > 0 {
 			text := strings.Join(facts, " · ")
@@ -341,10 +341,10 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 			ui.Spacer()
 		}
 		if controls.CanStop && !sessionproto.IsAgentNodeTerminal(s.State) {
-			widget.FlatButton(widget.IconStop, locales.TasksStop(), widget.FlatSM, widget.FlatIconSM).Disabled(p.agents.control.stopping).OnClick(viewstate.Action(func() { p.confirmAgentStop(v.toolUseID) }))
+			widget.FlatButton(widget.IconStop, locales.TasksStop(), widget.FlatSM).Disabled(p.agents.control.stopping).OnClick(viewstate.Action(func() { p.confirmAgentStop(v.toolUseID) }))
 		}
 		if listed {
-			widget.FlatButton(widget.IconExternal, locales.TasksOwner(), widget.FlatSM, widget.FlatIconSM).Tooltip(a.chatTitle(p)).OnClick(viewstate.Action(func() {
+			widget.FlatButton(widget.IconExternal, locales.TasksOwner(), widget.FlatSM).Tooltip(a.chatTitle(p)).OnClick(viewstate.Action(func() {
 				if inRail {
 					a.workspaceToggle(p)
 				} else {
@@ -357,13 +357,13 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 				if task.Stopping {
 					label = locales.TasksStopping()
 				}
-				widget.FlatButton(widget.IconStop, label, widget.FlatSM, widget.FlatIconSM).Disabled(task.Stopping || !p.state.Process).OnClick(viewstate.Action(func() {
+				widget.FlatButton(widget.IconStop, label, widget.FlatSM).Disabled(task.Stopping || !p.state.Process).OnClick(viewstate.Action(func() {
 					p.pages.stop.open, p.pages.stop.task = true, task
 				}))
 			}
 		}
 	})
-	ui.Box().Style(style.Width(style.Fill), style.Height(1), style.NoShrink(true), style.Background(k.Divider))
+	ui.Divider().Style(style.NoShrink(true))
 }
 
 func promptBlock(v *subagentView, prompt string) {

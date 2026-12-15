@@ -96,8 +96,8 @@ func (p *Page) installed(file string, data []byte, res coreapi.SkillImport, err 
 
 func (p *Page) skillsPage() {
 	s := &p.skills
-	pageTitle("Skills", p.back, nil)
-	body("skills", func() {
+	widget.Header("Skills", p.back)
+	widget.Body("skills", func() {
 		widget.Group("", "", func(l *widget.List) {
 			summary := locales.ClaudecfgSkillPick()
 			if s.importing {
@@ -195,12 +195,9 @@ func (p *Page) skillRow(l *widget.List, sk coreapi.Skill) {
 			description = locales.ClaudecfgSkillMissingFileDetail()
 		}
 		widget.SmallButton(locales.ClaudecfgSkillDetails()).Label(locales.ClaudecfgSkillDetailsOf(sk.Name)).OnClick(viewstate.Action(func() { p.skills.showing = &notice{title: sk.Name, message: description, open: true} }))
-		widget.SmallDangerButton(locales.CommonDelete()).Label(locales.ClaudecfgDeleteItem(sk.Name)).Disabled(p.skills.working).OnClick(viewstate.Action(func() { p.skills.deleting, p.skills.deleteAsk = &sk, true }))
+		deleteItemButton(sk.Name, p.skills.working, func() { p.skills.deleting, p.skills.deleteAsk = &sk, true })
 		if p.harness().Caps.SkillToggle {
-			on := sk.Enabled
-			widget.Switch(&on).Label(locales.ClaudecfgEnableItem(sk.Name)).Disabled(p.skills.working).OnChange(viewstate.Action(func() {
-				p.toggleSkill(sk, on)
-			}))
+			itemSwitch(locales.ClaudecfgEnableItem(sk.Name), sk.Enabled, p.skills.working, func(on bool) { p.toggleSkill(sk, on) })
 		}
 	})
 }
@@ -233,21 +230,22 @@ func (p *Page) skillDialogs() {
 	s := &p.skills
 	if pz := s.pending; pz != nil {
 		message := locales.ClaudecfgSkillReplaceMessage(pz.name)
-		confirm(&pz.open, locales.ClaudecfgSkillReplaceTitle(), message, widget.Destructive, locales.CommonCancel(), locales.ClaudecfgSkillReplace(), func() {
-			s.importing = true
-			p.async(func(ctx context.Context) func() {
-				res, err := p.opts.Core.ImportSkill(ctx, pz.file, pz.data, true)
-				return func() { p.installed(pz.file, pz.data, res, err) }
-			})
-		})
+		widget.Confirm(&pz.open, locales.ClaudecfgSkillReplaceTitle(), message,
+			widget.Action{Label: locales.ClaudecfgSkillReplace(), Style: widget.Destructive, Run: func() {
+				s.importing = true
+				p.async(func(ctx context.Context) func() {
+					res, err := p.opts.Core.ImportSkill(ctx, pz.file, pz.data, true)
+					return func() { p.installed(pz.file, pz.data, res, err) }
+				})
+			}})
 
 		if !pz.open {
 			s.pending = nil
 		}
 	}
 	if d := s.deleting; d != nil {
-		confirm(&s.deleteAsk, locales.ClaudecfgSkillDeleteTitle(), locales.ClaudecfgSkillDeleteMessage(d.Name), widget.Destructive,
-			locales.CommonCancel(), locales.CommonDelete(), func() {
+		widget.Confirm(&s.deleteAsk, locales.ClaudecfgSkillDeleteTitle(), locales.ClaudecfgSkillDeleteMessage(d.Name),
+			widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
 				if s.working {
 					return
 				}
@@ -266,7 +264,7 @@ func (p *Page) skillDialogs() {
 						p.reloadSkills()
 					}
 				})
-			})
+			}})
 		if !s.deleteAsk {
 			s.deleting = nil
 		}

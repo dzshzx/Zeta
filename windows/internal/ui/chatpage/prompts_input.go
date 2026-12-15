@@ -146,7 +146,7 @@ func (a *Page) questionCard(p *chatPane, pr prompt.Prompt, qsState *questionProm
 			return
 		}
 		right = func() {
-			widget.FlatButtonTip(widget.IconChevronDown, locales.ChatCollapse(), widget.FlatMD, widget.FlatIconMD, 7).OnClick(viewstate.Action(func() { f.minimized = true }))
+			widget.FlatButtonTip(widget.IconChevronDown, locales.ChatCollapse(), widget.FlatMD, 7).OnClick(viewstate.Action(func() { f.minimized = true }))
 		}
 		height := c.Size().Peek().Height
 		maxBody = min(maxBody, max(84, height*0.33))

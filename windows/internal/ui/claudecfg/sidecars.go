@@ -6,7 +6,6 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
-	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 )
 
@@ -38,8 +37,8 @@ func (p *Page) reloadSidecars() {
 
 func (p *Page) sidecarsPage() {
 	s := &p.sidecars
-	pageTitle("Sidecars", p.back, nil)
-	body("agy-sidecars", func() {
+	widget.Header("Sidecars", p.back)
+	widget.Body("agy-sidecars", func() {
 		footer := ""
 		if file := p.harness().Files.Sidecars; file != "" { // 启停写的配置文件照工具描述（files.sidecars）
 			footer = locales.ClaudecfgAgySidecarsFooter(file)
@@ -58,10 +57,7 @@ func (p *Page) sidecarsPage() {
 					summary = sc.ID
 				}
 				item(l, sc.DisplayName, summary, func() {
-					on := sc.Enabled
-					widget.Switch(&on).Key("sc-" + sc.ID).Label(locales.ClaudecfgEnableItem(cmp.Or(sc.DisplayName, sc.ID))).Disabled(s.working).OnChange(viewstate.Action(func() {
-						p.toggleSidecar(sc.ID, on)
-					}))
+					itemSwitch(locales.ClaudecfgEnableItem(cmp.Or(sc.DisplayName, sc.ID)), sc.Enabled, s.working, func(on bool) { p.toggleSidecar(sc.ID, on) }).Key("sc-" + sc.ID)
 				})
 			}
 		})

@@ -291,12 +291,10 @@ func (a *App) defaultHarnessRow(l *widget.List, x sshlink.Host) {
 			selected = i
 		}
 	}
-	l.Row(widget.Row{Title: locales.DeviceDefaultHarness(), Summary: locales.DeviceDefaultHarnessSummary(), End: func() {
-		widget.SelectMenuWithValue("default-harness", locales.DeviceDefaultHarness(), chatpage.Harness(a.hub, x.ID, cur).Names.Title, labels, selected, a.edit.remote == nil, func(i int) {
-			next := harnesses[i].Name
-			a.saveCoreSettings(x.ID, sessionproto.CoreSettingsPatch{DefaultHarness: &next})
-		})
-	}})
+	l.SelectRowWithValue("default-harness", widget.Row{Title: locales.DeviceDefaultHarness(), Summary: locales.DeviceDefaultHarnessSummary()}, chatpage.Harness(a.hub, x.ID, cur).Names.Title, labels, selected, a.edit.remote == nil, func(i int) {
+		next := harnesses[i].Name
+		a.saveCoreSettings(x.ID, sessionproto.CoreSettingsPatch{DefaultHarness: &next})
+	})
 }
 
 // toolsSection 是「编程工具」：那台的工具描述里每种工具一行（按中枢给的顺序），图标、名字、版本与额度，新对话默认的那种带「默认」，
@@ -479,7 +477,7 @@ func (a *App) deviceDialogs(x sshlink.Host) {
 	ui.Show(viewstate.Bind(func() bool { return e.trusting }), func() {
 		current, _ := a.hub.Host(x.ID)
 		message := locales.DeviceFingerprintMessage(current.Fingerprint(), sshlink.Fingerprint(e.changedKey))
-		widget.Alert(&e.trusting, locales.DeviceFingerprintTitle(), message, widget.Action{Label: locales.CommonCancel()},
+		widget.Confirm(&e.trusting, locales.DeviceFingerprintTitle(), message,
 			widget.Action{Label: locales.DeviceTrustNew(), Style: widget.Recommend, Run: func() {
 				key := e.changedKey
 				a.updateHost(x.ID, func(h *sshlink.Host) { h.HostKey = key })
@@ -489,13 +487,13 @@ func (a *App) deviceDialogs(x sshlink.Host) {
 	})
 	ui.Show(viewstate.Bind(func() bool { return e.cutting }), func() {
 		current, _ := a.hub.Host(x.ID)
-		widget.Alert(&e.cutting, locales.DeviceDisconnectTitle(current.Name()), locales.DeviceDisconnectMessage(),
-			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.DeviceDisconnect(), Style: widget.Recommend, Run: func() { a.setConnected(x.ID, false) }})
+		widget.Confirm(&e.cutting, locales.DeviceDisconnectTitle(current.Name()), locales.DeviceDisconnectMessage(),
+			widget.Action{Label: locales.DeviceDisconnect(), Style: widget.Recommend, Run: func() { a.setConnected(x.ID, false) }})
 	})
 	ui.Show(viewstate.Bind(func() bool { return e.removing }), func() {
 		current, _ := a.hub.Host(x.ID)
-		widget.Alert(&e.removing, locales.DeviceRemoveTitle(current.Name()), locales.DeviceRemoveMessage(),
-			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.DeviceRemoveConfirm(), Style: widget.Destructive, Run: func() {
+		widget.Confirm(&e.removing, locales.DeviceRemoveTitle(current.Name()), locales.DeviceRemoveMessage(),
+			widget.Action{Label: locales.DeviceRemoveConfirm(), Style: widget.Destructive, Run: func() {
 				if err := a.hub.RemoveHost(x.ID); err != nil {
 					a.say(locales.CommonSaveFailed(), err.Error())
 				}
@@ -527,7 +525,7 @@ func (a *App) cwdDialogs(x sshlink.Host) {
 	e.cwdPicker.View()
 	ui.Show(viewstate.Bind(func() bool { return e.unchecked }), func() {
 		message := locales.DeviceCwdUncheckedMessage(x.Name(), e.pendingCwd, e.uncheckedWhy)
-		widget.Alert(&e.unchecked, locales.DeviceCwdUncheckedTitle(), message, widget.Action{Label: locales.CommonCancel()},
+		widget.Confirm(&e.unchecked, locales.DeviceCwdUncheckedTitle(), message,
 			widget.Action{Label: locales.CommonSaveAnyway(), Style: widget.Recommend, Run: func() { a.setCwd(x.ID, e.pendingCwd) }})
 	})
 }

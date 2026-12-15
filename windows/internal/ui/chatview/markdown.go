@@ -37,7 +37,7 @@ func styleMarkdown(answer, thinking *markdown.Theme) {
 func CodeBlockHandler(opts *markdown.Options, getWrap func() bool, setWrap func(bool)) func(*markdown.CodeBlockView) {
 	return func(b *markdown.CodeBlockView) {
 		k := widget.Of()
-		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.Paint(ui.Column()).Style(s.AlignSelf(s.Stretch), s.Overflow(s.Clip), s.Margin(2, 0, 2, 0))
+		box := widget.OutputSurface(k).Paint(ui.Column()).Style(s.AlignSelf(s.Stretch), s.Overflow(s.Clip), s.Margin(2, 0, 2, 0))
 		box.Role(ui.RoleGroup).Label(locales.ChatCode())
 		copiedAt := new(time.Time)
 		box.Children(func() {
@@ -54,7 +54,7 @@ func CodeBlockHandler(opts *markdown.Options, getWrap func() bool, setWrap func(
 					if wrapped {
 						wrapLabel = locales.ChatUnwrapLines()
 					}
-					widget.FlatToggleButton(widget.IconWrapText, wrapLabel, widget.FlatSM, widget.FlatIconSM, wrapped).OnClick(viewstate.Action(func() {
+					widget.FlatToggleButton(widget.IconWrapText, wrapLabel, widget.FlatSM, wrapped).OnClick(viewstate.Action(func() {
 						wrapped = !wrapped
 						if setWrap != nil {
 							setWrap(wrapped)
@@ -62,9 +62,9 @@ func CodeBlockHandler(opts *markdown.Options, getWrap func() bool, setWrap func(
 							opts.WrapCode = wrapped
 						}
 					}))
-					widget.FlatCopyButton(copiedAt, locales.ChatCopyCode(), b.Code, widget.FlatSM, widget.FlatIconSM, !b.Open())
+					widget.FlatCopyButton(copiedAt, locales.ChatCopyCode(), b.Code, widget.FlatSM, !b.Open())
 				})
-				ui.Box().Style(s.Height(1), s.Background(k.CodeEdge))
+				ui.Divider().Style(s.Background(k.CodeEdge))
 				opts.WrapCode = wrapped
 				// b.Body 内层列已带 (0.25em, 14, 14, 14) 内边距与 CodeSize 字号，这里仅按当前正文字号补齐顶距到 14 DIP。
 				bodyFont := float32(widget.SizeBodyXL)
