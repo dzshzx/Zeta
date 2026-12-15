@@ -20,13 +20,15 @@ func (a *App) sidebar() {
 	ui.Show(viewstate.Bind(a.inSettings), a.settingsNav, a.sessionSidebar)
 }
 
+const sidebarFullHeight = 430
+
 func (a *App) sessionSidebar() {
 	k := widget.Of()
 	hasHosts := viewstate.Bind(func() bool { return a.hub.HostCount() > 0 })
 	selecting := viewstate.Bind(a.ops.selecting)
 	size := ui.Current().Size()
 	// 窗口较矮时收起次要操作，给会话和搜索结果留出位置。
-	full := viewstate.Bind(func() bool { return size.Get().Height >= 430 })
+	full := viewstate.Bind(func() bool { return size.Get().Height >= sidebarFullHeight })
 	filtering := viewstate.Bind(func() bool { return a.layout.panel == nil && (a.layout.searchOpen || a.query != "") })
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(k.Sidebar)).Children(func() {
 		a.sidebarTop()
@@ -38,10 +40,8 @@ func (a *App) sessionSidebar() {
 					ui.Column().Style(style.Padding(7, 7, 11, 7), style.NoShrink(true)).Children(func() {
 						widget.SidebarAction(ui.ButtonBase(), widget.IconSidebarNew, locales.CommonNewChat()).Tooltip(locales.LayoutNewChat()).KeyShortcuts(ui.Cmd, ui.KeyN).OnClick(viewstate.Action(a.newChat))
 						a.chat.TasksEntry()
-						ui.Show(full, func() {
-							ui.Show(viewstate.Bind(func() bool { return a.layout.panel != nil || !a.hub.Searching() }), a.archiveToggle)
-							a.sidebarMore()
-						})
+						ui.Show(viewstate.Bind(func() bool { return (full() || a.ops.archived) && (a.layout.panel != nil || !a.hub.Searching()) }), a.archiveToggle)
+						ui.Show(full, a.sidebarMore)
 					})
 				})
 			})
@@ -142,6 +142,11 @@ func (a *App) sidebarTop() {
 		}, func(m *widget.Menu) {
 			if a.hub.HostCount() > 0 {
 				a.hostMenu(m)
+				if ui.Current().Size().Get().Height < sidebarFullHeight && !a.ops.archived && !a.hub.Searching() {
+					m.Separator()
+					n := len(a.hub.Archived(a.now(), a.currentSession()))
+					m.Add(widget.Entry{Label: locales.SessionArchive(), Icon: widget.IconArchive, Disabled: n == 0}).OnClick(viewstate.Action(a.showArchives))
+				}
 			} else {
 				m.Item(locales.SettingsAddDevice()).OnClick(viewstate.Action(func() { a.open(pageDevices) }))
 			}

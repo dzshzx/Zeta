@@ -65,12 +65,13 @@ type Window interface {
 // Page 是聊天页的状态：跟着中枢的对话的窗格，和窗格以外、跟着整个窗口的（各对话的草稿、各台设备的模型来源、看大图、通知）。
 // 接收者叫 a，同 ui 包的 App。
 type Page struct {
-	hub   *hub.Hub
-	run   func(func()) // 在后台跑
-	post  func(func()) // 交回主线程跑（窗口的 Update）
-	scope *async.Scope // 页面级异步作用域
-	now   func() time.Time
-	shell Shell
+	agentFeeds map[string]*agentFeed
+	hub        *hub.Hub
+	run        func(func()) // 在后台跑
+	post       func(func()) // 交回主线程跑（窗口的 Update）
+	scope      *async.Scope // 页面级异步作用域
+	now        func() time.Time
+	shell      Shell
 
 	pane            *chatPane // 聊天窗格，跟着中枢的对话
 	questionDrafts  map[sessionKey]promptForm

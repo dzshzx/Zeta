@@ -438,6 +438,11 @@ func selectionActionButton(icon *ui.SVG, label string, enabled, danger bool, onC
 	})
 }
 
+func (a *App) showArchives() {
+	a.clearSelection()
+	a.ops.archived = true
+}
+
 func (a *App) archiveToggle() {
 	ui.DynamicOn(viewstate.Bind(func() int {
 		if a.ops.archived {
@@ -457,10 +462,7 @@ func (a *App) archiveToggle() {
 			row.Disabled(true).Tooltip(locales.SidebarEmptyArchive())
 			return
 		}
-		row.Label(locales.SessionArchivedCount(n)).Tooltip(locales.SessionArchivedCount(n)).OnClick(viewstate.Action(func() {
-			a.clearSelection()
-			a.ops.archived = true
-		}))
+		row.Label(locales.SessionArchivedCount(n)).Tooltip(locales.SessionArchivedCount(n)).OnClick(viewstate.Action(a.showArchives))
 	})
 }
 

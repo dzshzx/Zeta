@@ -2,7 +2,6 @@ package chatpage
 
 import (
 	"cmp"
-	"context"
 	"slices"
 	"strings"
 	"time"
@@ -58,16 +57,18 @@ func (a *Page) newSubagentView(p *chatPane, toolUseID string) *subagentView {
 	return v
 }
 
+func (a *Page) usesPageStack(p *chatPane) bool {
+	return a.showSubpage(p) || a.shell != nil && a.shell.TasksShown()
+}
+
 func (a *Page) openSubagent(p *chatPane, toolUseID string) {
-	if !a.shell.TasksShown() && len(p.pages.stack) == 0 {
+	if !a.usesPageStack(p) {
 		a.workspaceAgent(p, toolUseID, true)
 		return
 	}
 	v := a.newSubagentView(p, toolUseID)
 	p.pages.stack = append(p.pages.stack, subpage{agent: v})
-	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
-		return conv.Watch(ctx, chat.SubagentTarget(toolUseID), true)
-	}, func(err error) { v.failed = err.Error() })
+	a.syncAgentWatch(p)
 }
 
 // follow 把列表跟到子代理 s 这一版：照协议层收到的增量一段段换（文件改动的对比只丢换掉的那几步），

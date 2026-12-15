@@ -26,8 +26,8 @@ type findBar struct {
 	asked bool
 }
 
-func (a *Page) findShortcuts(p *chatPane) {
-	ui.Shortcut(ui.Cmd, ui.KeyF, viewstate.Action(p.openFind))
+func (a *Page) findShortcuts() {
+	ui.Shortcut(ui.Cmd, ui.KeyF, viewstate.Action(a.OpenFind))
 }
 
 // HasOutline 报告当前页面是否有多轮可以跳转的问题。
@@ -38,6 +38,7 @@ func (a *Page) HasOutline() bool {
 // OpenOutline 打开当前对话的提纲。
 func (a *Page) OpenOutline() {
 	if a.HasOutline() {
+		a.revealTranscript(a.pane)
 		a.pane.list.OpenOutline()
 	}
 }
@@ -45,13 +46,26 @@ func (a *Page) OpenOutline() {
 // OpenFind 把焦点交给当前对话内的查找框。
 func (a *Page) OpenFind() {
 	if p := a.pane; p != nil {
+		a.revealTranscript(p)
 		p.openFind()
+	}
+}
+
+func (a *Page) revealTranscript(p *chatPane) {
+	p.ws.dismissSummary()
+	if !a.workspaceFull(p) {
+		return
+	}
+	if a.canSplitWorkspace() {
+		a.workspaceExpand(p)
+	} else {
+		a.workspaceToggle(p)
 	}
 }
 
 func (p *chatPane) openFind() {
 	if !p.find.open {
-		p.find.fromDraft = p.input.field.Focused() || p.editorExpanded
+		p.find.fromDraft = p.input.field.Valid() && p.input.field.Focused() || p.editorExpanded
 	}
 	p.editorExpanded = false
 	p.find.open = true

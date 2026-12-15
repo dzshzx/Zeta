@@ -233,7 +233,7 @@ func (a *Page) reviewTree(p *chatPane, t *workspaceTab, wide bool) {
 		}
 		reviewSection(locales.WsReviewChangedCount(len(r.overview.Files)), !r.allFiles, func() { r.allFiles = !r.allFiles; r.revision++ })
 		if !r.allFiles {
-			if len(r.overview.Files) > 12 {
+			if len(r.overview.Files) > reviewSearchThreshold {
 				ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(4)).Children(func() { widget.SearchField(&r.search, locales.WsReviewSearch(), func() { r.scroll = nil }) })
 			}
 			chatBranch(func() string { return r.search }, func() {

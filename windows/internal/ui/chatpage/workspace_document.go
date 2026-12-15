@@ -21,6 +21,17 @@ func (a *Page) workspaceFile(p *chatPane, file string, line int, preview bool) {
 	if p == nil || p.src == nil || a.hub == nil || file == "" {
 		return
 	}
+	file = a.resolveWorkspacePath(p, file)
+	if file == "" {
+		return
+	}
+	tab, fresh := a.showWorkspaceFile(p, file, remoteBaseName(file), preview, line)
+	if fresh {
+		a.probeFile(p, tab, file, line)
+	}
+}
+
+func (a *Page) resolveWorkspacePath(p *chatPane, file string) string {
 	if file == "~" || strings.HasPrefix(file, "~/") {
 		if x, ok := a.hub.Host(p.src.Backend); ok {
 			if abs, ok := hub.NormalizeCwd(file, x.Home); ok {
@@ -31,15 +42,11 @@ func (a *Page) workspaceFile(p *chatPane, file string, line int, preview bool) {
 		root := a.workspaceRoot(p)
 		if root == "" {
 			a.toast = locales.WsFileNoRoot()
-			return
+			return ""
 		}
 		file = path.Join(root, file)
 	}
-	file = path.Clean(file)
-	tab, fresh := a.showWorkspaceFile(p, file, remoteBaseName(file), preview, line)
-	if fresh {
-		a.probeFile(p, tab, file)
-	}
+	return path.Clean(file)
 }
 
 func (a *Page) showWorkspaceFile(p *chatPane, file, name string, preview bool, line int) (*workspaceTab, bool) {
@@ -48,6 +55,14 @@ func (a *Page) showWorkspaceFile(p *chatPane, file, name string, preview bool, l
 		id = wsDoc + ":artifact:" + name
 	}
 	tab := p.ws.byID(id)
+	if tab == nil && file == "" {
+		for _, candidate := range p.ws.tabs {
+			if d := candidate.top().doc; d != nil && !d.byFile && d.name == name {
+				tab = candidate
+				break
+			}
+		}
+	}
 	// 旧产物列表可能只报文件名，读正文才得到绝对路径。之后从聊天打开同一文件也复用原标签。
 	if tab == nil && file != "" {
 		for _, candidate := range p.ws.tabs {

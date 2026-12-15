@@ -246,6 +246,7 @@ func (a *Page) Sync() {
 	p.closeLockedLaunch()
 	p.historyDue = (p.historyDue || p.state.LoadingHistory) && len(p.list.Items()) == 0
 	a.syncWorkspace(p)
+	a.syncAgentWatch(p)
 	a.syncMessageActions(p)
 	p.list.Earlier = chatview.Earlier{Skipped: u.State.Earlier, Loading: p.earlier.asked || u.State.EarlierLoading,
 		Failed: clientlocales.ErrorText(p.earlier.failed), Retry: !p.earlier.stale}
@@ -394,7 +395,7 @@ func (a *Page) showChat(p *chatPane) {
 	})
 	page.Children(func() {
 		chatBranch(func() string { return strings.Join(p.att.Problems, "\n") }, func() { a.attachProblems(p) })
-		a.findShortcuts(p)
+		a.findShortcuts()
 		ui.Show(viewstate.Bind(func() bool { return a.path.open }), func() { a.pathDialog(p) })
 		a.savedPrompts(p)
 		p.list.QuestionDialog()
@@ -704,7 +705,7 @@ func (a *Page) chatMenuButton(p *chatPane) {
 				a.endChat(p, false)
 			}))
 		}
-		m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}).OnClick(viewstate.Action(p.openFind))
+		m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}).OnClick(viewstate.Action(a.OpenFind))
 		if a.HasOutline() {
 			m.Add(widget.Entry{Icon: widget.IconOutline, Label: locales.ChatQuestions()}).OnClick(viewstate.Action(a.OpenOutline))
 		}

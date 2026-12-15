@@ -95,8 +95,12 @@ func (a *Page) back(p *chatPane) {
 	if top.web != nil {
 		top.web.close()
 	}
+	if top.agent != nil {
+		a.syncAgentWatch(p)
+		return
+	}
 	target, ok := top.watching()
-	if !ok || p.pages.watches(target) || (p.ws.watched != nil && chat.SubagentTarget(p.ws.watched.toolUseID) == target) {
+	if !ok || p.pages.watches(target) {
 		return
 	}
 	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {

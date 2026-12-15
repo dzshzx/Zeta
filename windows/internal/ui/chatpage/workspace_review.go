@@ -220,10 +220,7 @@ func (a *Page) refreshReview(p *chatPane, t *workspaceTab) {
 			r.problem = reviewError(err)
 			return
 		}
-		r.overview = res
-		if len(res.Files) <= 12 {
-			r.search = ""
-		}
+		r.setOverview(res)
 		a.reviewSelectInitial(p, t)
 	})
 }
@@ -256,14 +253,15 @@ func (a *Page) reviewTurn(p *chatPane, t *workspaceTab, force bool) {
 		before = prev[r.edit]
 	}
 	r.changes = changes
-	r.overview = coreapi.ReviewResult{Root: r.cwd}
+	overview := coreapi.ReviewResult{Root: r.cwd}
 	for _, c := range changes {
 		status := "M"
 		if c.Edits[0].Diff.Created {
 			status = "A"
 		}
-		r.overview.Files = append(r.overview.Files, coreapi.ReviewFile{Path: c.Path, Status: status, Added: c.Added, Deleted: c.Deleted})
+		overview.Files = append(overview.Files, coreapi.ReviewFile{Path: c.Path, Status: status, Added: c.Added, Deleted: c.Deleted})
 	}
+	r.setOverview(overview)
 	r.revision++
 	if !force {
 		if after := r.selectedEdits(); r.edit >= 0 && r.edit < len(after) && before == after[r.edit] {
@@ -271,6 +269,16 @@ func (a *Page) reviewTurn(p *chatPane, t *workspaceTab, force bool) {
 		}
 	}
 	a.reviewSelectInitial(p, t)
+}
+
+const reviewSearchThreshold = 12
+
+func (r *workspaceReview) setOverview(overview coreapi.ReviewResult) {
+	r.overview = overview
+	if len(overview.Files) <= reviewSearchThreshold {
+		r.search = ""
+		r.scroll = nil
+	}
 }
 
 func (r *workspaceReview) selectedEdits() []chat.TurnEdit {

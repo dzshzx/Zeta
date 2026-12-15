@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
@@ -650,4 +651,19 @@ func TestSessionMenuShortcutTargets(t *testing.T) {
 	if slices.Contains(f.tt.Texts(), "Ctrl+Alt+L") || !slices.Contains(uitest.MenuItems(f.tt), "复制对话链接") {
 		t.Fatal("窄窗中仍提示了隐藏对话的快捷键或丢失行操作")
 	}
+}
+
+func TestArchiveCanReturnAfterZoom(t *testing.T) {
+	f := newOpsFixture(t)
+	f.menu(t, "部署脚本", "归档")
+	f.click(t, "已归档 · 1")
+	f.tt.Resize(960, 720)
+	f.app.setZoom(200)
+	tester.Refresh(f.tt)
+	f.click(t, locales.LayoutShowSidebar())
+	f.click(t, locales.SessionBackToAll())
+	f.see(t, "修登录页")
+	f.click(t, locales.SidebarZetaMenu())
+	f.clickMenuItem(t, locales.SessionArchive())
+	f.see(t, "部署脚本", locales.SessionBackToAll())
 }
