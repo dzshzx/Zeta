@@ -58,7 +58,7 @@ func (ch *Chat) userBubble(it items.Item, row int) {
 		}
 		PromptBubble(ch.editingEdge(it)).ContextMenu(menu).Children(func() {
 			render := func(open bool) {
-				ch.selectableContent(func() ui.Element {
+				ch.SelectableContent(func() ui.Element {
 					return ui.Box().Selectable().ContextMenu(menu).Children(func() {
 						if formatted := ch.formattedPrompt(it, long); formatted != "" {
 							markdown.View(formatted, &ch.prompt)

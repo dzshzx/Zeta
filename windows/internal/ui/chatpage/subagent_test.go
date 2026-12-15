@@ -172,19 +172,20 @@ func TestSubagentPageSplicesPushes(t *testing.T) {
 func TestSubagentPromptExpands(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	f.tt.Resize(1000, 710)
+	f.tt.Resize(1280, 720)
 	long := strings.Repeat("一行很长的指令。", 120)
 	f.pushItems(agentItems)
 	f.app.openSubagent(f.app.pane, "toolu_a1")
-	f.link().Push(uitest.ToolLooks(strings.Replace(agentLog, "找出所有直接读 config 文件的地方，列出文件和行号", long, 1)))
+	f.link().Push(uitest.ToolLooks(strings.Replace(longAgentLog(5), "找出所有直接读 config 文件的地方，列出文件和行号", long, 1)))
 	f.tt.Frame()
+	scrollToTop(f)
 	f.click(t, "展开指令")
 	text, ok := f.tt.Find(long)
 	if !ok {
 		t.Fatal("展开后没有指令正文")
 	}
 	var viewport ui.Rect
-	for _, area := range f.itemsByRole(ui.RoleScroll) {
+	for _, area := range f.itemsByRole(ui.RoleList) {
 		if area.Bounds.Contains(ui.Point{X: text.X + 1, Y: text.Y + 1}) {
 			viewport = area.Bounds
 		}
@@ -192,12 +193,39 @@ func TestSubagentPromptExpands(t *testing.T) {
 	if viewport.Empty() || viewport.X+viewport.W-text.X-text.W < widget.ScrollbarGutter-0.5 {
 		t.Fatalf("指令正文 %v 没给滚动条留白，滚动区 %v", text, viewport)
 	}
-	f.tt.Scroll(viewport.Center(), 0, 5000)
+	for _, area := range f.itemsByRole(ui.RoleScroll) {
+		if area.Bounds.Contains(ui.Point{X: text.X + 1, Y: text.Y + 1}) {
+			t.Fatalf("展开指令后多出内层滚动区 %v", area.Bounds)
+		}
+	}
+	f.tt.Scroll(viewport.Center(), 0, text.Y+text.H-viewport.Y-viewport.H+80)
 	if last, ok := f.tt.Find(long); !ok || last.Y >= text.Y || last.Y+last.H > viewport.Y+viewport.H+1 {
 		t.Fatalf("无法滚到指令末尾：正文 %v，滚动区 %v", last, viewport)
 	}
 	f.click(t, "收起")
 	f.see(t, "展开指令")
+}
+
+func TestSubagentPromptBeforeFirstStep(t *testing.T) {
+	f := newChatFixture(t)
+	long := strings.Repeat("依次检查各模块的配置读取方式。", 50)
+	log := func(n int) string {
+		return strings.Replace(longAgentLog(n), "找出所有直接读 config 文件的地方，列出文件和行号", long, 1)
+	}
+	f.openSubagentWith(t, log(0))
+	f.click(t, "展开指令")
+	body, ok := f.tt.Find(long)
+	if !ok || body.Empty() {
+		t.Fatal("首条记录到达前未展开指令")
+	}
+	f.tt.Scroll(ui.Point{X: body.X + 10, Y: body.Y + 10}, 0, body.H)
+	f.click(t, "收起")
+	if status, ok := f.tt.Find("正在工作"); !ok || status.W < status.H {
+		t.Fatalf("等待状态没有正常排版 %v", status)
+	}
+	f.link().Push(uitest.ToolLooks(log(1)))
+	f.tt.Frame()
+	f.see(t, "展开指令", "第 1 个包看完了：读配置都经 config.Load。")
 }
 
 func TestSubagentStateText(t *testing.T) {
