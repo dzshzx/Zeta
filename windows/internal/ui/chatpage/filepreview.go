@@ -720,10 +720,12 @@ func (a *Page) downloadDialog(p *chatPane) {
 
 	widget.Dialog(&open, func() {
 		widget.DialogTitle(title, summary)
-		widget.DialogList(func() {
-			downloadMetaRow(locales.PreviewDownloadFileName(), dc.name, true)
-			downloadMetaRow(locales.PreviewDownloadFilePath(), dc.path, true)
-			downloadMetaRow(locales.PreviewDownloadFileSize(), sizeText, false)
+		widget.ScrollBody().Children(func() {
+			widget.DialogList(func() {
+				downloadMetaRow(locales.PreviewDownloadFileName(), dc.name, true)
+				downloadMetaRow(locales.PreviewDownloadFilePath(), dc.path, true)
+				downloadMetaRow(locales.PreviewDownloadFileSize(), sizeText, false)
+			})
 		})
 		widget.ButtonBarWith(func() {
 			widget.DialogButton(locales.ChatCopyFilePath(), widget.Plain).OnClick(func() { chatview.CopyFilePath(dc.path) })

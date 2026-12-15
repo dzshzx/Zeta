@@ -8,6 +8,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -251,4 +252,25 @@ func TestAutoCompactAndAutoTitleUpdateOnTheUIThread(t *testing.T) {
 	if f.page.defaults.AutoCompactEnabled == nil || *f.page.defaults.AutoCompactEnabled || cs.AutoTitle {
 		t.Fatalf("回到界面线程后：自动压缩 %v，自动标题 %v，都应已关", f.page.defaults.AutoCompactEnabled, cs.AutoTitle)
 	}
+}
+
+func TestAddCommandServerCompactWindow(t *testing.T) {
+	f := newFixture(t, Options{})
+	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMcpServers()))
+	f.click(locales.ClaudecfgMcpAdd())
+	f.pick(locales.ClaudecfgMcpType(), locales.ClaudecfgMcpTypeCommand())
+	f.typeInto(locales.ClaudecfgMcpEnv(), "A=1\nB=2\nC=3\nD=4\nE=5")
+	f.tt.SetTitleBar(uitest.WindowTitleBar)
+	f.tt.Resize(720, 480)
+	uitest.CheckDialogButtons(t, f.tt, locales.CommonAdd(), locales.CommonCancel())
+	area, ok := f.tt.AccessByRole(ui.RoleScroll, "")
+	if !ok {
+		t.Fatal("没有可滚动的添加服务器表单")
+	}
+	f.tt.Scroll(area.Bounds.Center(), 0, 1000)
+	env, ok := f.tt.Find(locales.ClaudecfgMcpEnv())
+	if !ok || !area.Bounds.Contains(env.Center()) {
+		t.Fatalf("滚到底后看不到环境变量：输入框 %v，滚动区 %v", env, area.Bounds)
+	}
+	f.click(locales.CommonCancel())
 }

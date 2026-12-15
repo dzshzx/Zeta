@@ -157,6 +157,14 @@ func dialog(open *bool, width float32, fn func(close func()), dismissed func()) 
 	})
 }
 
+// DialogBody 只滚动标题与操作栏之间的内容。横向留白放在滚动区内，
+// 顶部留 3 DIP，防止首个控件的焦点环被截断。
+func DialogBody(gap float32, fn func()) {
+	ScrollBody().Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(3, DialogPadding, 8, DialogPadding), s.Gap(gap)).Children(fn)
+	})
+}
+
 // DialogList 是居中对话框内嵌的列表卡片容器：左右对齐 DialogPadding，避免在弹窗内嵌套整页级 Group。
 func DialogList(fn func()) ui.Element {
 	k := Of()

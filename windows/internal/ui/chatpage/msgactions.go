@@ -327,7 +327,7 @@ func (a *Page) messageDialogs(p *chatPane) {
 			title, summary, button := confirmTexts(cf)
 			widget.DialogTitle(title, summary)
 			if cf.kind == confirmRestore && cf.changes != nil {
-				ui.Box().Style(s.Width(s.Fill), s.Padding(0, widget.DialogPadding, 8, widget.DialogPadding)).Children(func() {
+				widget.DialogBody(0, func() {
 					changedFiles(cf.changes, p.state.Cwd)
 				})
 			}

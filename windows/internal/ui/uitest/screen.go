@@ -173,3 +173,19 @@ func Option(tt *ui.Tester, name string) (ui.AccessInfo, bool) {
 	}
 	return ui.AccessInfo{}, false
 }
+
+// CheckDialogButtons 校验按钮角色和未裁剪的完整边界。无障碍树中的 Bounds 可能只剩按钮露出的部分。
+func CheckDialogButtons(t testing.TB, tt *ui.Tester, labels ...string) {
+	t.Helper()
+	panel, ok := tt.AccessByRole(ui.RoleDialog, "")
+	if !ok {
+		t.Fatal("dialog not found")
+	}
+	for _, label := range labels {
+		_, button := tt.AccessByRole(ui.RoleButton, label)
+		r, found := tt.Find(label)
+		if !button || !found || r.Empty() || r.Intersect(panel.Bounds) != r {
+			t.Fatalf("button %q %v is not fully inside dialog %v", label, r, panel.Bounds)
+		}
+	}
+}
