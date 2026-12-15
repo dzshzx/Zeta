@@ -9,8 +9,8 @@
 | 场景 | 用法 |
 |---|---|
 | 操作与当前值 | 点击执行操作用 `ActionRow`，展示当前值用 `ValueRow`，进入选择页用 `ValuePickerRow`。卡片内自绘操作行沿用 `CardRowPadding`（水平 16 dp、垂直 12 dp）。 |
-| 表单 | 带取消和提交的底部面板用 `ConfirmSheet`。字段未填完用 `confirmEnabled = false`，提交期间用 `busy = true` 同时锁定提交、取消和手势关闭。滚轮自行滚动时传 `scrollable = false`。 |
-| 筛选 | 横向单选且允许再点清除时用 `FilterPillRow`，未选时值为空串。按标识区分选项，成员名和频道名可传 `ignoreCase = true`。每周多选日期这类独立开关直接用 `SelectPill`。 |
+| 表单 | 带取消和提交的底部面板用 `ConfirmSheet`。字段未填完用 `confirmEnabled = false`，提交期间用 `busy = true` 同时锁定提交、取消和手势关闭。提交成功再关面板，失败后保留草稿，字段下方用 `SmallNote` 提示错误。滚轮自行滚动时传 `scrollable = false`。 |
+| 筛选 | 横向单选且允许再点清除时用 `FilterPillRow`，未选时值为空串。按标识区分选项，成员名和频道名可传 `ignoreCase = true`。筛选项向读屏软件声明单选，已选项可清除。每周多选日期用独立的 `SelectPill` 复选框，宽度不足时换行。 |
 | 标签与说明 | 中性短标签用 `TextTag`，状态标签用 `StatusTag`。卡内说明用 `SmallNote`，默认换行，限制 `maxLines` 后末尾省略。 |
 | 内容失效 | 会话已关闭或任务已移除用 `UnavailablePage` 保留顶栏和返回入口。页面仍有其他内容时只在对应分组用 `EmptyRow`。 |
 

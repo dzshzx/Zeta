@@ -5,13 +5,18 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.claude.AgyHookDraft
+import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.testDeviceHarness
@@ -181,6 +186,57 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
             compose.onNodeWithText(Strings.setupAgyHooksGlobalEnable()).performClick()
             awaitUi { lastEnabled == false }
             assertEquals("*", lastName)
+        }
+    }
+
+    @Test
+    fun failedHookSaveKeepsDraftAndSupportsRetry() {
+        val release = CountDownLatch(1)
+        val started = CountDownLatch(1)
+        val empty = Json.parseToJsonElement("""{"disabled":false,"hooks":[]}""")
+        val transport =
+            InMemoryHubTransport()
+                .onCore("config.hooks.read") { empty }
+                .onCore("config.hooks.save") {
+                    if (started.count > 0) {
+                        started.countDown()
+                        release.await(10, TimeUnit.SECONDS)
+                        throw HubException("save failed")
+                    }
+                    empty
+                }
+        testDeviceHarness(app, transport = transport).use { harness ->
+            compose.setContent {
+                CompositionLocalProvider(
+                    LocalSettings provides harness.settings,
+                    LocalDeviceSettings provides harness.deviceSettings,
+                    LocalHubBridge provides harness.bridge,
+                ) {
+                    ZetaTheme(windowBackdrop = false) {
+                        AgyHooksScreen(Backends.LOCAL, Harnesses.CLAUDE, onBack = {})
+                    }
+                }
+            }
+            awaitNodes(hasText(Strings.setupAgyHooksGlobalEnable()))
+            compose.onNodeWithContentDescription(Strings.setupAgyHookAdd()).performClick()
+            awaitNodes(hasText(Strings.setupAgyHookFieldCommand()))
+            compose.onAllNodes(hasSetTextAction())[1].performTextInput("echo draft")
+            val save = Strings.setupClaudeSave()
+            compose.onNodeWithText(save).assertIsEnabled().performClick()
+            try {
+                awaitUi { started.count == 0L }
+                compose.onNodeWithText(Strings.commonCancel()).assertIsNotEnabled()
+                compose.onNodeWithText(save).assertIsNotEnabled()
+            } finally {
+                release.countDown()
+            }
+            awaitNodes(hasText("save failed", substring = true))
+            compose.onNodeWithText("echo draft").assertExists()
+            compose.onNodeWithText(save).assertIsEnabled().performClick()
+            awaitNodes(hasText(Strings.setupAgyHookFieldCommand()), present = false)
+            val saves = transport.coreCalls("config.hooks.save")
+            assertEquals(2, saves.size)
+            assertEquals(saves.first(), saves.last())
         }
     }
 

@@ -5,12 +5,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
@@ -29,7 +33,11 @@ class FilterPillRowTest : ComposeUiTest() {
                 }
             }
         }
-        compose.onNodeWithText("#main").assertIsSelected().performClick()
+        val active = compose.onNodeWithText("#main").assertIsSelected()
+        val semantics = active.fetchSemanticsNode().config
+        assertEquals(Role.RadioButton, semantics[SemanticsProperties.Role])
+        assertEquals(Strings.commonClear(), semantics[SemanticsActions.OnClick].label)
+        active.performClick()
         compose.onNodeWithText("全部").assertIsSelected()
         assertEquals("", filter)
         compose.onNodeWithText("其他频道").performScrollTo().performClick()
