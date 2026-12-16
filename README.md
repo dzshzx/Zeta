@@ -16,7 +16,7 @@
 
 ## 截图
 
-模拟器假数据截图（`tools/phone-probes/readme-shots.sh`）：
+模拟器假数据截图：
 
 <p>
 <img src="docs/screenshots/chat.png" width="24%" alt="对话">
@@ -37,7 +37,7 @@
 ## 隐私与构建
 
 - **隐私**：无统计与自有服务；仅连主机、装 Debian 及经 GitHub（或 `gh-proxy.com`）查更新联网。
-- **构建**：JDK 25、Android SDK、Go（见 `go.mod`），MSI 需 `wixl`；规范见 [AGENTS.md](AGENTS.md)。
+- **构建**：JDK 25、Android SDK、Go（见 `go.mod`），MSI 需 `wixl`；测试与打包见 [测试](docs/testing.md) 与 [桌面版](docs/desktop.md)。
 - **Android 构建**：`tools/gradle :app:assembleDebug`（测试版可与正式版共存）。
 - **Windows 构建**：Linux 跑 `hub/scripts/assets.sh && windows/installer/build.sh`。
 
