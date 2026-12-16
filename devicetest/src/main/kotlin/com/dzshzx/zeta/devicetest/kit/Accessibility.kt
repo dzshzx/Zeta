@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.devicetest.kit
 
 /**
- * 测试版的无障碍服务。系统设置 `enabled_accessibility_services` 只追加、只认测试版这一项，别的服务原样留着（AGENTS.md「操作规范」）。
+ * 测试版的无障碍服务。系统设置 `enabled_accessibility_services` 只追加、只认测试版这一项，别的服务原样留着（AGENTS.md「高危操作与避坑」）。
  *
  * force-stop 测试版时系统会把它从启用列表里拿掉（AOSP `onPackagesForceStoppedLocked`）：[Zeta.coldStart]、[ZetaPrefs] 都会
  * force-stop，要它开着的测试在冷启动之后调 [enable]。

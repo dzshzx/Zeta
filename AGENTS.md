@@ -6,15 +6,16 @@
 - 禁 Web UI、自建终端/模型端；按 `harness` 读写 `~/.claude`、`~/.gemini`、`~/.codex`、`AGENTS.md`。
 
 ## 本机配置
-- 配置与默认值见 `tools/config.sh` 及 `docs/testing.md#本机配置`；本机信息放 `CLAUDE.local.md`。
+- 配置表见 `docs/testing.md#本机配置`（实现 `tools/config.sh`）。
+- 维护者本机信息放主工作区未跟踪 `CLAUDE.local.md`（worktree 定位见同节）。
 
 ## 构建、检查与测试
-- **检查**：`bash scripts/check.sh`（全量 `ZETA_GATE_FULL=1`）；无 PTY 用 `setsid -w`。
+- **检查**：`bash scripts/check.sh`（全量 `ZETA_GATE_FULL=1`）；无 PTY 前缀见 `docs/testing.md`。
 - **内嵌资源**：改 `hub/` 或 `windows/` 前先跑 `hub/scripts/assets.sh`。
 - **Go 缓存**：子进程读本仓文件时，测试内须主动读一次（如 `client/testinput`）。
 - **设备锁**：`ZETA_PHONE_OWNER` 经 `tools/devicetest`/`phone-run`；真机应要求加 `ZETA_DEVICE=phone`。
 - **设备验收**：改设备行为跑 `tools/acceptance` 并汇报命中验项（见 `docs/testing.md`）。
-- **正式版与 R8**：改混淆/反射/升依赖前跑 `ZETA_R8=1 tools/phone-run tools/phone-probes/smoke.sh`，完后装回。
+- **正式版与 R8**：改混淆/反射/升依赖前跑 `ZETA_R8=1 tools/phone-run tools/phone-probes/smoke.sh`，完后用 `tools/install.sh` 装回普通测试版。
 - **禁对正式版 `am force-stop`**：会清除系统无障碍启用状态。
 - **签名红线**：不匹配禁卸载重装（清空设置）；发版与签名见 `docs/release.md`。
 
