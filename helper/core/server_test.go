@@ -413,6 +413,43 @@ func TestObserveIdleDuration(t *testing.T) {
 	})
 }
 
+// 核心目录被整个删掉后，旧核心的锁管不住新核心：旧核心要自己退出，且不能删掉新核心的套接字。
+func TestCoreWhoseDirWasDeletedLeavesTheNewCoreAlone(t *testing.T) {
+	p := testPaths(t)
+	old, err := Listen(p, Info{Build: 7, Version: "v7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(p.dir()); err != nil {
+		t.Fatal(err)
+	}
+	serve(t, p, newFakeHandler(), time.Minute)
+	if err := old.Serve(t.Context(), newFakeHandler(), time.Second); !errors.Is(err, errSocketLost) {
+		t.Fatalf("旧核心的退出原因：%v", err)
+	}
+	if r := dial(t, p).call(`{"id":1,"method":"conv.echo"}`); r["ok"] != true {
+		t.Errorf("旧核心退出后新核心 %v", r)
+	}
+}
+
+// 只有套接字文件没了时，锁还在旧核心手里：它要放开锁，新核心才起得来。
+func TestCoreWithoutSocketReleasesTheLock(t *testing.T) {
+	p := testPaths(t)
+	old, err := Listen(p, Info{Build: 7, Version: "v7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(p.Socket); err != nil {
+		t.Fatal(err)
+	}
+	h := newFakeHandler()
+	h.busy.Store(true)
+	if err := old.Serve(t.Context(), h, time.Second); !errors.Is(err, errSocketLost) {
+		t.Fatalf("退出原因：%v", err)
+	}
+	serve(t, p, newFakeHandler(), time.Minute)
+}
+
 func TestOnlyOneCoreListens(t *testing.T) {
 	p := testPaths(t)
 	serve(t, p, newFakeHandler(), time.Minute)
