@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.SubcomposeMeasureScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -206,7 +207,11 @@ fun ChatScreen(
                             onOpenSubagent = onOpenSubagent,
                             onOpenTask = onOpenTask,
                         )
-                        BackToBottomOverlay(usable = usable, state = backToBottom)
+                        BackToBottomOverlay(
+                            usable = usable,
+                            state = backToBottom,
+                            topClearance = padding.calculateTopPadding() + BottomBarTopBarGap,
+                        )
                     }
                 }
             }
@@ -385,6 +390,7 @@ private fun ConversationBody(
     val showEmpty = !conversation.loadingHistory && !hasItems
     ChatBottomAwareLayout(
         modifier = Modifier.fillMaxSize().findViewport(find),
+        topPadding = padding.calculateTopPadding(),
         initialBottomBarHeightPx = bottomBarHeightPx,
         bottomBar = {
             ConversationBottomOverlay(
@@ -451,9 +457,12 @@ private fun ConversationBody(
     }
 }
 
+private val BottomBarTopBarGap = 8.dp
+
 @Composable
 private fun ChatBottomAwareLayout(
     modifier: Modifier,
+    topPadding: Dp,
     initialBottomBarHeightPx: () -> Int,
     bottomBar: @Composable () -> Unit,
     content: @Composable (bottomBarHeightPx: Int) -> Unit,
@@ -461,13 +470,23 @@ private fun ChatBottomAwareLayout(
     val retainedBottomHeight = remember {
         IntArray(1).apply { this[0] = Snapshot.withoutReadObservation(initialBottomBarHeightPx) }
     }
+    val latestTopPadding by rememberUpdatedState(topPadding)
     val latestBottomBar by rememberUpdatedState(bottomBar)
     val latestContent by rememberUpdatedState(content)
     val measurePolicy =
         remember(retainedBottomHeight) {
             { scope: SubcomposeMeasureScope, constraints: Constraints ->
                 with(scope) {
-                    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                    val topClearancePx =
+                        (latestTopPadding + BottomBarTopBarGap).roundToPx().coerceAtLeast(0)
+                    val maxBottomHeight =
+                        if (constraints.hasBoundedHeight) {
+                            (constraints.maxHeight - topClearancePx).coerceAtLeast(0)
+                        } else {
+                            Constraints.Infinity
+                        }
+                    val loose =
+                        constraints.copy(minWidth = 0, minHeight = 0, maxHeight = maxBottomHeight)
                     val bottomPlaceables =
                         subcompose("bottom") { latestBottomBar() }.map { it.measure(loose) }
                     val bottomHeight =

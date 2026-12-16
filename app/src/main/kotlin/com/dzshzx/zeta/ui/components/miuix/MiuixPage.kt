@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -72,10 +70,11 @@ fun MiuixPageScaffold(
     content: @Composable (MiuixPageContentScope) -> Unit,
 ) {
     val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val density = LocalDensity.current
     val imePadding = if (windowFocused) Modifier.imePadding() else Modifier
-    val imeShown = windowFocused && WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomInset = if (imeShown) 0.dp else navBottom
+    val safeBottomPx = barSafeInsets().getBottom(density)
+    val imeBottomPx = if (windowFocused) WindowInsets.ime.getBottom(density) else 0
+    val bottomInset = with(density) { (safeBottomPx - imeBottomPx).coerceAtLeast(0).toDp() }
     Scaffold(
         modifier = modifier.fillMaxSize().imeInsetBackground(windowFocused).then(imePadding),
         containerColor = Color.Transparent,
@@ -250,13 +249,23 @@ private fun MiuixPageBottomBar(bottomInset: Dp, bottomBar: @Composable () -> Uni
                 }
             },
         ) { measurables, constraints ->
-            val contentPlaceable = measurables[1].measure(constraints.copy(minHeight = 0))
+            val bottomInsetPx = bottomInset.roundToPx().coerceAtLeast(0)
+            val contentMaxHeight =
+                if (constraints.hasBoundedHeight) {
+                    (constraints.maxHeight - bottomInsetPx).coerceAtLeast(0)
+                } else {
+                    Constraints.Infinity
+                }
+            val contentPlaceable =
+                measurables[1].measure(
+                    constraints.copy(minHeight = 0, maxHeight = contentMaxHeight),
+                )
             val width = contentPlaceable.width.coerceIn(constraints.minWidth, constraints.maxWidth)
             if (contentPlaceable.height == 0) {
                 layout(width, 0) {}
             } else {
                 val totalHeight =
-                    (contentPlaceable.height + bottomInset.roundToPx()).coerceIn(
+                    (contentPlaceable.height + bottomInsetPx).coerceIn(
                         constraints.minHeight,
                         constraints.maxHeight,
                     )

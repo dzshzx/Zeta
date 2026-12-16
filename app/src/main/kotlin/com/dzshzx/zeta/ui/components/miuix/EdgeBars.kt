@@ -6,13 +6,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,6 +73,130 @@ fun Modifier.bottomBarSurface(
     midAlpha: Float = EdgeScrimMidAlpha,
     edgeAlpha: Float = 1f,
 ): Modifier = edgeScrim(surface, midAlpha, edgeAlpha, fromTop = false)
+
+internal data class BottomFadeGeometry(
+    val gradientTop: Float,
+    val gradientBottom: Float,
+)
+
+internal fun computeBottomFadeGeometry(
+    totalHeight: Float,
+    bottomInset: Float,
+    navBottom: Float,
+    fadeSpan: Float,
+): BottomFadeGeometry {
+    if (totalHeight <= 0f) return BottomFadeGeometry(0f, 0f)
+    val inset = bottomInset.coerceIn(0f, totalHeight)
+    val anchorBottom = totalHeight - inset
+    if (anchorBottom <= 0f) return BottomFadeGeometry(0f, 0f)
+    val gradientTop = if (fadeSpan >= 0f) (anchorBottom - fadeSpan).coerceAtLeast(0f) else 0f
+    val gradientBottom = (anchorBottom + navBottom.coerceAtLeast(0f)).coerceAtMost(totalHeight)
+    return BottomFadeGeometry(
+        gradientTop = gradientTop,
+        gradientBottom = gradientBottom,
+    )
+}
+
+private class BottomFadeBrushCache {
+    private var top = Float.NaN
+    private var bottom = Float.NaN
+    private var surface = Color.Unspecified
+    private var midStop = Float.NaN
+    private var midAlpha = Float.NaN
+    private var edgeAlpha = Float.NaN
+    private var brush: Brush? = null
+
+    fun resolve(
+        gradientTop: Float,
+        gradientBottom: Float,
+        surface: Color,
+        midStop: Float,
+        midAlpha: Float,
+        edgeAlpha: Float,
+    ): Brush? {
+        if (gradientBottom <= gradientTop) return null
+        if (
+            brush == null ||
+                top != gradientTop ||
+                bottom != gradientBottom ||
+                this.surface != surface ||
+                this.midStop != midStop ||
+                this.midAlpha != midAlpha ||
+                this.edgeAlpha != edgeAlpha
+        ) {
+            top = gradientTop
+            bottom = gradientBottom
+            this.surface = surface
+            this.midStop = midStop
+            this.midAlpha = midAlpha
+            this.edgeAlpha = edgeAlpha
+            brush =
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    midStop to surface.copy(alpha = midAlpha),
+                    1f to surface.copy(alpha = edgeAlpha),
+                    startY = gradientTop,
+                    endY = gradientBottom,
+                )
+        }
+        return brush
+    }
+}
+
+/**
+ * 跟随底部安全区/软键盘平滑升降的底边渐隐：渐变始终锚定在浮岛或底栏底缘（`size.height - bottomInset`）附近，
+ * 软键盘背后的区域铺实底色，避免键盘升降时渐变被拉长或归零瞬间单帧跳变。
+ *
+ * 注意：依赖未消费的底部 [bottomInsets] 计算浮岛底缘，仅用于未在上层消费底部安全区/软键盘的容器。 [fadeSpan] 为 [Dp.Unspecified]
+ * 时渐变从容器顶部（`0f`）铺到底缘；否则从底缘向上延伸固定高度。
+ */
+@Composable
+fun Modifier.floatingBottomEdgeFade(
+    bottomInsets: WindowInsets,
+    surface: Color = MiuixTheme.colorScheme.surface,
+    fadeSpan: Dp = Dp.Unspecified,
+    midStop: Float = 0.5f,
+    midAlpha: Float = EdgeScrimMidAlpha,
+    edgeAlpha: Float = 1f,
+): Modifier {
+    val navBars = WindowInsets.navigationBars
+    val cache = remember { BottomFadeBrushCache() }
+    val solidColor = surface.copy(alpha = edgeAlpha)
+    return drawBehind {
+        val geom =
+            computeBottomFadeGeometry(
+                totalHeight = size.height,
+                bottomInset = bottomInsets.getBottom(this).toFloat(),
+                navBottom = navBars.getBottom(this).toFloat(),
+                fadeSpan = if (fadeSpan == Dp.Unspecified) -1f else fadeSpan.toPx(),
+            )
+        val fadeHeight = geom.gradientBottom - geom.gradientTop
+        val brush =
+            cache.resolve(
+                gradientTop = geom.gradientTop,
+                gradientBottom = geom.gradientBottom,
+                surface = surface,
+                midStop = midStop,
+                midAlpha = midAlpha,
+                edgeAlpha = edgeAlpha,
+            )
+        if (brush != null) {
+            drawRect(
+                brush = brush,
+                topLeft = Offset(0f, geom.gradientTop),
+                size = Size(size.width, fadeHeight),
+            )
+        }
+        val solidHeight = size.height - geom.gradientBottom
+        if (solidHeight > 0f) {
+            drawRect(
+                color = solidColor,
+                topLeft = Offset(0f, geom.gradientBottom),
+                size = Size(size.width, solidHeight),
+            )
+        }
+    }
+}
 
 private const val EdgeScrimMidAlpha = 0.85f
 

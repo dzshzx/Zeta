@@ -61,7 +61,7 @@ import com.dzshzx.zeta.ui.components.miuix.TopBarBand
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
-import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
+import com.dzshzx.zeta.ui.components.miuix.floatingBottomEdgeFade
 import com.dzshzx.zeta.ui.components.miuix.glassActionPillSurface
 
 @Composable
@@ -113,18 +113,17 @@ internal fun BoxScope.PaneBottomOverlay(
     content: @Composable () -> Unit,
 ) {
     val bottomInsets = WindowInsetsSides.Bottom + WindowInsetsSides.Start
+    val resolvedBottomInsets = barSafeWithImeInsets().only(bottomInsets)
     Box(
         modifier =
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged {
-                onHeightChanged(it.height)
-            },
+            Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .floatingBottomEdgeFade(bottomInsets = resolvedBottomInsets, surface = surface)
+                .onSizeChanged { onHeightChanged(it.height) },
     ) {
-        Box(Modifier.matchParentSize().bottomBarSurface(surface = surface))
         EdgeBarHost {
             Column(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .windowInsetsPadding(barSafeWithImeInsets().only(bottomInsets)),
+                modifier = Modifier.fillMaxWidth().windowInsetsPadding(resolvedBottomInsets),
             ) {
                 content()
             }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -190,15 +191,18 @@ internal fun CrewDock(
 }
 
 @Composable
-private fun DockPanel(modifier: Modifier, tag: String, content: @Composable () -> Unit) {
+private fun DockPanel(
+    modifier: Modifier,
+    tag: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Box(modifier.testTag(tag)) {
         Box(Modifier.matchParentSize().chatPanelSurface())
         OnGlassPanel {
             Column(
                 Modifier.fillMaxWidth().clip(ChatPanelShape).animateContentSize(FoldResize),
-            ) {
-                content()
-            }
+                content = content,
+            )
         }
     }
 }
@@ -212,10 +216,11 @@ private fun dockContentMaxHeight(): Dp {
 }
 
 @Composable
-private fun DockBody(content: @Composable () -> Unit) {
+private fun ColumnScope.DockBody(content: @Composable () -> Unit) {
     val scroll = rememberScrollState()
     Column(
-        Modifier.heightIn(max = dockContentMaxHeight())
+        Modifier.weight(1f, fill = false)
+            .heightIn(max = dockContentMaxHeight())
             .overflowFade(scroll)
             .verticalScroll(scroll)
             .padding(bottom = 6.dp),
