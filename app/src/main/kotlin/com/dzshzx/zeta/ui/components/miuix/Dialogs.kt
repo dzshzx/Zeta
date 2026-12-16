@@ -94,13 +94,13 @@ fun PageDialog(
 ) {
     val fillColor = ClearGlass.panelFill()
     val stroke = GlassDialogDefaults.stroke()
-    val surface: @Composable DialogSurfaceScope.() -> Modifier = {
-        Modifier.clearPanelGlass(DialogGlassShape, stroke = stroke, fill = fillColor)
-    }
+    val surface: @Composable DialogSurfaceScope.() -> Modifier =
+        remember(fillColor, stroke) {
+            { Modifier.clearPanelGlass(DialogGlassShape, stroke = stroke, fill = fillColor) }
+        }
     OverlayDialog(
         show = show,
         modifier = modifier,
-        backgroundColor = fillColor,
         onDismissRequest = onDismissRequest,
         outsideMargin = DialogOutsideMargin,
         insideMargin = PanelInsideMargin,

@@ -29,7 +29,6 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.ui.app.ZetaWindowRoot
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
-import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
 /**
  * 挂在 Zeta 无障碍服务上的一个悬浮窗口（TYPE_ACCESSIBILITY_OVERLAY），内容用 Compose 画。
@@ -68,7 +67,6 @@ internal class OverlayWindow(
                 ZetaWindowRoot(ZetaRuntime.get(service.application), fillMaxSize = fillMaxSize) {
                     // 悬浮窗不在 Miuix 的 Scaffold 里：要弹东西用 Window* 版本
                     CompositionLocalProvider(
-                        LocalSquircleEnabled provides false,
                         LocalLongPressMenuEnabled provides false,
                         LocalUriHandler provides uriHandler,
                     ) {

@@ -28,14 +28,14 @@ fun EdgeBarHost(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun Modifier.topBarFallbackScrim(
+fun Modifier.topBarScrim(
     surface: Color = MiuixTheme.colorScheme.surface,
-    midAlpha: Float = EdgeFallbackMidAlpha,
+    midAlpha: Float = EdgeScrimMidAlpha,
     edgeAlpha: Float = 1f,
-): Modifier = edgeFallbackScrim(surface, midAlpha, edgeAlpha, fromTop = true)
+): Modifier = edgeScrim(surface, midAlpha, edgeAlpha, fromTop = true)
 
 @Composable
-private fun Modifier.edgeFallbackScrim(
+private fun Modifier.edgeScrim(
     surface: Color,
     midAlpha: Float,
     edgeAlpha: Float,
@@ -65,11 +65,11 @@ private fun Modifier.edgeFallbackScrim(
 @Composable
 fun Modifier.bottomBarSurface(
     surface: Color = MiuixTheme.colorScheme.surface,
-    midAlpha: Float = EdgeFallbackMidAlpha,
+    midAlpha: Float = EdgeScrimMidAlpha,
     edgeAlpha: Float = 1f,
-): Modifier = edgeFallbackScrim(surface, midAlpha, edgeAlpha, fromTop = false)
+): Modifier = edgeScrim(surface, midAlpha, edgeAlpha, fromTop = false)
 
-private const val EdgeFallbackMidAlpha = 0.85f
+private const val EdgeScrimMidAlpha = 0.85f
 
 val BottomBarBandHeight: Dp = PageTopBarRowHeight + 12.dp
 

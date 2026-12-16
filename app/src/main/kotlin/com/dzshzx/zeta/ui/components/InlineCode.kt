@@ -13,7 +13,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
@@ -96,7 +95,6 @@ class InlineCodeBackdrop internal constructor() {
     private var measuredSource: AnnotatedString? = null
     private var blocks: List<Pair<Rect, Color>> = emptyList()
     private var cornerPx = 0f
-    private val blockPath = Path()
 
     fun onTextLayout(result: TextLayoutResult) {
         layout = result
@@ -118,7 +116,6 @@ class InlineCodeBackdrop internal constructor() {
                 topLeft = block.topLeft,
                 size = Size(block.width, block.height),
                 cornerRadius = radius,
-                path = blockPath,
             )
         }
     }

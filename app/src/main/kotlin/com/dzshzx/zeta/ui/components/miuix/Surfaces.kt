@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -68,16 +67,9 @@ private fun nestedBlockColor(): Color {
 
 private val NestedBlockShape: Shape = SquircleShape(NestedBlockCorner)
 
-/**
- * 卡片里再圈一块（等宽块、文件改动、Markdown 代码块）：12dp 超椭圆（[NestedBlockCorner]）、[nestedBlockColor] 的底，不描边。 用常规路径裁切 +
- * 背景填色，避免在半透明 `GlassCard` 内嵌套第二层离屏 `SquircleShaderMaskNode` 导致整块画空。
- */
+/** 卡片里再圈一块（等宽块、文件改动、Markdown 代码块）：12dp 硬件圆角（[NestedBlockCorner]）、[nestedBlockColor] 的底，不描边。 */
 @Composable
 fun Modifier.nestedBlock(): Modifier = clip(NestedBlockShape).background(nestedBlockColor())
-
-/** 仅按内嵌块形状绘制背景、不施加路径裁切；供内部已按同曲率处理顶角且正文留白避开底角的容器（如代码块）避免每帧软件路径蒙版上传。 */
-@Composable
-fun Modifier.nestedBlockBackground(): Modifier = background(nestedBlockColor(), NestedBlockShape)
 
 @Composable @ReadOnlyComposable fun floatSurfaceColor(): Color = cardSurfaceColor()
 
@@ -89,13 +81,13 @@ fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier {
     val colors = MiuixTheme.colorScheme
     return surfaceShadow(shape, elevation)
         .clip(shape)
-        .background(floatSurfaceColor(), shape)
+        .background(floatSurfaceColor())
         .border(0.6.dp, colors.disabledOnSecondaryVariant, shape)
 }
 
 private val ChatPanelGlassShape = clearGlassShape(ZetaCorner.Sheet)
 
-val ChatPanelShape: Shape = glassOutlineShape(ChatPanelGlassShape)
+val ChatPanelShape: Shape = ChatPanelGlassShape
 
 val ChatPanelContentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
 
@@ -105,23 +97,21 @@ val ChatPanelContentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp
 @Composable
 fun Modifier.glassFloatSurface(
     shape: GlassShape = ChatPanelGlassShape,
-    fallbackShape: Shape? = null,
+    fallbackShape: Shape = shape,
 ): Modifier {
-    val resolvedOutline = fallbackShape ?: remember(shape) { glassOutlineShape(shape) }
+    if (LocalOnGlassPanel.current) return floatSurface(fallbackShape)
     return clearGlass(
         shape = shape,
-        edgeShape = resolvedOutline,
         fill = ClearGlass.floatPanelFill(),
         stroke = ClearGlass.middleStroke(),
         shadow = ClearGlass.shadow(),
-        fallback = { Modifier.floatSurface(resolvedOutline) },
     )
 }
 
 @Composable
 fun Modifier.chatPanelSurface(
     glassShape: GlassShape = ChatPanelGlassShape,
-    fallbackShape: Shape? = if (glassShape == ChatPanelGlassShape) ChatPanelShape else null,
+    fallbackShape: Shape = glassShape,
 ): Modifier = glassFloatSurface(shape = glassShape, fallbackShape = fallbackShape)
 
 @Composable

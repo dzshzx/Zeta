@@ -42,6 +42,8 @@ import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.layout.BottomSheetOverlayLayout
+import top.yukonga.miuix.kmp.layout.BottomSheetSurfaceScope
+import top.yukonga.miuix.kmp.layout.DialogSurfaceScope
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.LocalContentColor
@@ -176,6 +178,10 @@ fun PageBottomSheet(
         )
         return
     }
+    val surface: @Composable BottomSheetSurfaceScope.() -> Modifier =
+        remember(sheetShape, panelColor) {
+            { Modifier.clearPanelGlass(shape = sheetShape, fill = panelColor) }
+        }
     BottomSheetOverlayLayout(
         show = show,
         modifier =
@@ -196,7 +202,6 @@ fun PageBottomSheet(
             )
             resolvedHeaderBottom?.invoke()
         },
-        backgroundColor = panelColor,
         cornerRadius = cornerRadius,
         dimColor = GlassBottomSheetDefaults.ScrimColor,
         onDismissRequest = onDismissRequest,
@@ -207,7 +212,7 @@ fun PageBottomSheet(
         allowDismiss = allowDismiss,
         enableNestedScroll = enableNestedScroll,
         overlayHeader = false,
-        surface = { Modifier.clearPanelGlass(shape = sheetShape, fill = panelColor) },
+        surface = surface,
     ) { padding ->
         SheetBody(
             padding = padding,
@@ -241,10 +246,13 @@ private fun FloatingCardSheet(
     panelColor: Color,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val surface: @Composable DialogSurfaceScope.() -> Modifier =
+        remember(sheetShape, panelColor) {
+            { Modifier.clearPanelGlass(shape = sheetShape, fill = panelColor) }
+        }
     OverlayDialog(
         show = show,
         modifier = modifier,
-        backgroundColor = panelColor,
         onDismissRequest = onDismissRequest.takeIf { allowDismiss },
         onDismissFinished = onDismissFinished,
         outsideMargin = outsideMargin,
@@ -253,7 +261,7 @@ private fun FloatingCardSheet(
         largeScreen = false,
         cornerRadius = cornerRadius,
         dimColor = GlassBottomSheetDefaults.ScrimColor,
-        surface = { Modifier.clearPanelGlass(shape = sheetShape, fill = panelColor) },
+        surface = surface,
     ) {
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
             SheetHeaderRow(
@@ -402,8 +410,8 @@ private fun SheetBody(
 }
 
 /**
- * 玻璃面板（[PageBottomSheet]、[PageDialog]）里的分组卡片：底色取 [ClearGlass.panelCardColor]，表面采用与玻璃外壳同源的
- * [ContinuousRoundedShape]（默认 20dp，与 32dp 面板 − 12dp 留白同心），并同步向内部下发选项行缩进与嵌套按钮圆角，避免卡内按钮圆角大于卡片。
+ * 玻璃面板（[PageBottomSheet]、[PageDialog]）里的分组卡片：底色取 [ClearGlass.panelCardColor]，表面采用硬件圆角
+ * [SquircleShape]（默认 20dp，与 32dp 面板 − 12dp 留白同心），并同步向内部下发选项行缩进与嵌套按钮圆角，避免卡内按钮圆角大于卡片。
  */
 @Composable
 fun GlassSectionCard(
@@ -413,7 +421,7 @@ fun GlassSectionCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val containerColor = ClearGlass.panelCardColor()
-    val shape = remember(cornerRadius) { ContinuousRoundedShape(cornerRadius) }
+    val shape = remember(cornerRadius) { SquircleShape(cornerRadius) }
     val direction = LocalLayoutDirection.current
     val outerHorizontal =
         maxOf(

@@ -2,8 +2,6 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.CornerBasedShape
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
@@ -16,7 +14,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.DrawStyle
@@ -25,10 +22,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 
 /**
  * 硬件解析圆角形状，支持四角等半径与四角独立半径（遵循布局方向 RTL 翻转）。统一输出 [Outline.Rounded]，走 GPU 原生圆角裁切与 `CircularRRectOp`，避免
@@ -128,27 +121,27 @@ private fun roundedOutline(
     }
     return Outline.Rounded(
         RoundRect(
-            rect = size.toRect(),
-            topLeft = CornerRadius(tl),
-            topRight = CornerRadius(tr),
-            bottomRight = CornerRadius(br),
-            bottomLeft = CornerRadius(bl),
+            left = 0f,
+            top = 0f,
+            right = size.width,
+            bottom = size.height,
+            topLeftCornerRadius = CornerRadius(tl),
+            topRightCornerRadius = CornerRadius(tr),
+            bottomRightCornerRadius = CornerRadius(br),
+            bottomLeftCornerRadius = CornerRadius(bl),
         ),
     )
 }
 
-/** 圆角表面填充：`LocalSquircleEnabled` 关闭时走硬件解析圆角，与 Miuix `Card` 回退路径一致。 */
+/** 硬件解析圆角表面填充。 */
 @Composable
 fun Modifier.zetaSquircleSurface(
     color: Color,
     cornerRadius: Dp,
-): Modifier =
-    if (LocalSquircleEnabled.current) {
-        squircleSurface(color, cornerRadius)
-    } else {
-        val shape = remember(cornerRadius) { SquircleShape(cornerRadius) }
-        clip(shape).background(color, shape)
-    }
+): Modifier {
+    val shape = remember(cornerRadius) { SquircleShape(cornerRadius) }
+    return clip(shape).background(color)
+}
 
 @Composable
 fun Modifier.zetaSquircleSurface(
@@ -157,38 +150,21 @@ fun Modifier.zetaSquircleSurface(
     topEnd: Dp = 0.dp,
     bottomStart: Dp = 0.dp,
     bottomEnd: Dp = 0.dp,
-): Modifier =
-    if (LocalSquircleEnabled.current) {
-        squircleSurface(
-            color = color,
-            topStart = topStart,
-            topEnd = topEnd,
-            bottomStart = bottomStart,
-            bottomEnd = bottomEnd,
-        )
-    } else {
-        val shape =
-            remember(topStart, topEnd, bottomEnd, bottomStart) {
-                SquircleShape(topStart, topEnd, bottomEnd, bottomStart)
-            }
-        clip(shape).background(color, shape)
-    }
+): Modifier {
+    val shape =
+        remember(topStart, topEnd, bottomEnd, bottomStart) {
+            SquircleShape(topStart, topEnd, bottomEnd, bottomStart)
+        }
+    return clip(shape).background(color)
+}
 
 @Composable
 fun Modifier.zetaSquircleClip(cornerRadius: Dp): Modifier =
-    if (LocalSquircleEnabled.current) {
-        squircleClip(cornerRadius)
-    } else {
-        clip(remember(cornerRadius) { SquircleShape(cornerRadius) })
-    }
+    clip(remember(cornerRadius) { SquircleShape(cornerRadius) })
 
 @Composable
 fun Modifier.zetaSquircleBorder(width: Dp, color: Color, cornerRadius: Dp): Modifier =
-    if (LocalSquircleEnabled.current) {
-        squircleBorder(width, color, cornerRadius)
-    } else {
-        border(width, color, remember(cornerRadius) { SquircleShape(cornerRadius) })
-    }
+    border(width, color, remember(cornerRadius) { SquircleShape(cornerRadius) })
 
 fun DrawScope.drawSquircleRect(
     color: Color,
@@ -197,7 +173,6 @@ fun DrawScope.drawSquircleRect(
     cornerRadius: Float,
     alpha: Float = 1f,
     style: DrawStyle = Fill,
-    @Suppress("UNUSED_PARAMETER") path: Path? = null,
 ) {
     if (size.width <= 0f || size.height <= 0f) return
     val r = cornerRadius.coerceIn(0f, minOf(size.width, size.height) / 2f)
@@ -209,58 +184,6 @@ fun DrawScope.drawSquircleRect(
         alpha = alpha,
         style = style,
     )
-}
-
-@Immutable
-class ContinuousRoundedShape(
-    topStart: CornerSize,
-    topEnd: CornerSize,
-    bottomEnd: CornerSize,
-    bottomStart: CornerSize,
-) : CornerBasedShape(topStart, topEnd, bottomEnd, bottomStart) {
-    constructor(radius: Dp) : this(CornerSize(radius))
-
-    constructor(all: CornerSize) : this(all, all, all, all)
-
-    override fun createOutline(
-        size: Size,
-        topStart: Float,
-        topEnd: Float,
-        bottomEnd: Float,
-        bottomStart: Float,
-        layoutDirection: LayoutDirection,
-    ): Outline {
-        val rtl = layoutDirection == LayoutDirection.Rtl
-        val tl = if (rtl) topEnd else topStart
-        val tr = if (rtl) topStart else topEnd
-        val br = if (rtl) bottomStart else bottomEnd
-        val bl = if (rtl) bottomEnd else bottomStart
-        return roundedOutline(size, tl, tr, br, bl)
-    }
-
-    override fun copy(
-        topStart: CornerSize,
-        topEnd: CornerSize,
-        bottomEnd: CornerSize,
-        bottomStart: CornerSize,
-    ): ContinuousRoundedShape = ContinuousRoundedShape(topStart, topEnd, bottomEnd, bottomStart)
-
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is ContinuousRoundedShape) return false
-        return topStart == other.topStart &&
-            topEnd == other.topEnd &&
-            bottomEnd == other.bottomEnd &&
-            bottomStart == other.bottomStart
-    }
-
-    override fun hashCode(): Int {
-        var result = topStart.hashCode()
-        result = 31 * result + topEnd.hashCode()
-        result = 31 * result + bottomEnd.hashCode()
-        result = 31 * result + bottomStart.hashCode()
-        return result
-    }
 }
 
 object ZetaCorner {

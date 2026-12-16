@@ -137,7 +137,7 @@ private fun GlassBarButton(action: ButtonBarAction, modifier: Modifier) {
             )
         }
     val cornerRadius = LocalPanelButtonCorner.current
-    val shape = remember(cornerRadius) { ContinuousRoundedShape(cornerRadius) }
+    val shape = remember(cornerRadius) { SquircleShape(cornerRadius) }
     ShapedButtonBox(
         action = action,
         modifier = modifier,

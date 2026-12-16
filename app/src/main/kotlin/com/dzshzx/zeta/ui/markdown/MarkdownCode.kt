@@ -22,32 +22,22 @@ import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
-import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.nestedBlockBackground
+import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import top.yukonga.miuix.kmp.basic.Text
-
-private val CodeBlockHeaderShape =
-    SquircleShape(
-        topStart = ZetaCorner.Nested,
-        topEnd = ZetaCorner.Nested,
-        bottomEnd = 0.dp,
-        bottomStart = 0.dp,
-    )
 
 @Composable
 internal fun CodeBlockView(block: MarkdownCodeBlock, scope: MarkdownScope, modifier: Modifier) {
     val style = scope.style
     val wrap = LocalWrapLines.current
     val setWrap = LocalSetWrapLines.current
-    Column(modifier.fillMaxWidth().nestedBlockBackground()) {
+    Column(modifier.fillMaxWidth().nestedBlock()) {
         DisableSelection {
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
                         .heightIn(min = 34.dp)
-                        .background(style.container, CodeBlockHeaderShape)
+                        .background(style.container)
                         .padding(start = 14.dp, end = 14.dp - IconButtonSize.Small.inset),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

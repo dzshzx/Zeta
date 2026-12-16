@@ -48,9 +48,11 @@ import com.dzshzx.zeta.ui.components.miuix.PageTopBarTotalHeight
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
-import com.dzshzx.zeta.ui.components.miuix.topBarFallbackScrim
+import com.dzshzx.zeta.ui.components.miuix.topBarScrim
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
+
+private val LiveScreenCardShape = SquircleShape(ZetaCorner.Card)
 
 /**
  * 全屏查看后台屏幕的实时画面（只能看）。开着时后台屏幕保持醒着（在休眠就唤醒，关掉后睡回去）。后台屏幕没了自动关闭。 是一个全屏的黑底窗口，像看图那样，不随深浅色变；Miuix
@@ -100,11 +102,11 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
                                 keepAwake = true,
                                 modifier =
                                     Modifier.aspectRatio(screen.width / screen.height.toFloat())
-                                        .clip(SquircleShape(ZetaCorner.Card))
+                                        .clip(LiveScreenCardShape)
                                         .border(
                                             0.5.dp,
                                             Color.White.copy(alpha = 0.2f),
-                                            SquircleShape(ZetaCorner.Card),
+                                            LiveScreenCardShape,
                                         ),
                             )
                         }
@@ -139,22 +141,19 @@ private fun AgentDisplayTopBar(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier.fillMaxWidth().topBarFallbackScrim(midAlpha = 0.35f, edgeAlpha = 0.7f),
-    ) {
-        PageTopBar(
-            title = title,
-            isContentScrolled = true,
-            band = SolidColor(Color.Transparent),
-            navigationIcon = {
-                IconActionButton(
-                    MiuixSymbolIcons.Close1,
-                    Strings.chatCloseView(),
-                    onClick = onDismiss,
-                )
-            },
-        )
-    }
+    PageTopBar(
+        title = title,
+        isContentScrolled = true,
+        modifier = modifier.fillMaxWidth().topBarScrim(midAlpha = 0.35f, edgeAlpha = 0.7f),
+        band = SolidColor(Color.Transparent),
+        navigationIcon = {
+            IconActionButton(
+                MiuixSymbolIcons.Close1,
+                Strings.chatCloseView(),
+                onClick = onDismiss,
+            )
+        },
+    )
 }
 
 /** 后台屏幕的实时画面；在屏上的时候才登记要帧，离开就停。[keepAwake]：看的期间让它醒着。 */

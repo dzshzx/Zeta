@@ -19,30 +19,30 @@ class ContinuousShapeTest {
         assertEquals(0f, shape.smoothing, 1e-4f)
         assertFalse(shape.requiresContinuousMask(Size(600f, 800f), density))
         assertEquals(0f, CapsuleGlassShape.smoothing, 1e-4f)
+        assertTrue(
+            shape.createOutline(Size(600f, 800f), LayoutDirection.Ltr, density) is Outline.Rounded,
+        )
     }
 
     @Test
-    fun continuousRoundedShapeProducesHardwareRoundedOutline() {
-        val shape = ContinuousRoundedShape(ZetaCorner.Sheet)
+    fun squircleShapeProducesHardwareRoundedOutlineAndClampsOversizedRadii() {
+        val shape = SquircleShape(ZetaCorner.Sheet)
         val outline = shape.createOutline(Size(600f, 800f), LayoutDirection.Ltr, density)
         assertTrue("应输出硬件解析 Outline.Rounded 以避免软件路径掩码纹理上传", outline is Outline.Rounded)
         val rr = (outline as Outline.Rounded).roundRect
         assertEquals(64f, rr.topLeftCornerRadius.x, 1e-3f)
         assertEquals(64f, rr.bottomRightCornerRadius.y, 1e-3f)
 
-        val zero = ContinuousRoundedShape(0.dp)
+        val zero = SquircleShape(0.dp)
         assertTrue(
             zero.createOutline(Size(600f, 800f), LayoutDirection.Ltr, density) is Outline.Rectangle,
         )
-    }
 
-    @Test
-    fun continuousRoundedShapeClampsOversizedRadiiProportionally() {
-        val shape = ContinuousRoundedShape(60.dp)
-        val outline =
-            shape.createOutline(Size(100f, 80f), LayoutDirection.Ltr, density) as Outline.Rounded
-        assertEquals(40f, outline.roundRect.topLeftCornerRadius.x, 1e-3f)
-        assertEquals(40f, outline.roundRect.bottomRightCornerRadius.y, 1e-3f)
+        val clamped =
+            SquircleShape(60.dp).createOutline(Size(100f, 80f), LayoutDirection.Ltr, density)
+                as Outline.Rounded
+        assertEquals(40f, clamped.roundRect.topLeftCornerRadius.x, 1e-3f)
+        assertEquals(40f, clamped.roundRect.bottomRightCornerRadius.y, 1e-3f)
     }
 
     @Test
