@@ -7916,6 +7916,24 @@ func (msgs Messages) HarnessCodexApprovalOnRequest() string {
 	return Catalog.Format(msgs.locale, "harnessCodexApprovalOnRequest", nil)
 }
 
+// HarnessCodexApprovalCustom says "自定义"
+// in the language the app shows.
+//
+// Codex
+// 审批策略：配置里按类别分别写的，设置页只显示这个名字。
+func HarnessCodexApprovalCustom() string {
+	return i18n.Say(func(l string) string { return In(l).HarnessCodexApprovalCustom() })
+}
+
+// HarnessCodexApprovalCustom says "自定义"
+// in the language of msgs.
+//
+// Codex
+// 审批策略：配置里按类别分别写的，设置页只显示这个名字。
+func (msgs Messages) HarnessCodexApprovalCustom() string {
+	return Catalog.Format(msgs.locale, "harnessCodexApprovalCustom", nil)
+}
+
 // HarnessCodexReviewer says "审批方"
 // in the language the app shows.
 //

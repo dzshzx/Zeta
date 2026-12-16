@@ -261,6 +261,8 @@ private fun ConversationInput(
                     allowAll = conversation.allowAll,
                     onChange = conversation::choosePermissionMode,
                     onAllowAll = conversation::setAllowAll,
+                    permissions = conversation.permissions,
+                    onPermission = conversation::togglePermission,
                     modeLabel = shownModeLabel,
                 )
                 if (hasItems) ModelButton(conversation)

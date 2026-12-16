@@ -48,6 +48,7 @@ type Projection struct {
 	EffectiveMode string
 	ModeLabel     string   // 权限模式按钮上显示的字（未选时按工具给：默认权限 / 默认模式）
 	Modes         []Choice // 这个对话的工具能选的模式：Claude Code 五种，Antigravity 四种
+	Permissions   []PermissionMenu
 	Queued        []QueuedItem
 	AllowAll      *chat.AllowAll // Antigravity 对话的「本对话全部放行」（开、锁定），Claude Code 的对话为 nil
 }
@@ -55,12 +56,13 @@ type Projection struct {
 // Project 一次性算出输入栏的启动项可改、权限模式与排队摘要。
 func Project(in ProjectionInput) Projection {
 	harness := cmp.Or(in.State.Harness, in.Harness)
-	effectiveMode := EffectiveMode(in.State.Mode)
+	effectiveMode := in.State.Mode.Effective()
 	return Projection{
 		CanEditLaunch: in.HasConv && in.EmptySession && in.State.CanSwitchHarness() && in.ConvCanSwitch,
 		EffectiveMode: effectiveMode,
 		ModeLabel:     ModeLabelFor(harness, effectiveMode),
 		Modes:         ModeChoicesFor(harness),
+		Permissions:   PermissionMenus(harnessdef.For(harness).Info(), effectiveMode),
 		AllowAll:      in.State.AllowAll,
 		Queued:        ProjectQueued(in.State.Queued),
 	}
@@ -74,9 +76,31 @@ func CanSend(ready, uploading bool, text string, imageCount, fileEntryCount int)
 	return strings.TrimSpace(text) != "" || imageCount > 0 || fileEntryCount > 0
 }
 
-// EffectiveMode 返回当前生效的权限模式：优先用户选中的，否则回退进程当前模式。
-func EffectiveMode(mode chat.Mode) string {
-	return cmp.Or(mode.User, mode.Process)
+// PermissionMenu 是输入栏里一项逐项权限（Codex 的审批策略、审批方、沙箱）：Value 是这个对话里选的，空是照设置；Label 是它的叫法。
+// 选、取消都走 chat.Conversation.TogglePermission。
+type PermissionMenu struct {
+	Key     string   `json:"key"`
+	Name    string   `json:"name"`
+	Value   string   `json:"value"`
+	Label   string   `json:"label"`
+	Choices []Choice `json:"choices"`
+}
+
+// PermissionMenus 是工具描述 info 的各项逐项权限在模式 mode 下的样子；没有逐项权限的工具为 nil。
+func PermissionMenus(info sessionproto.HarnessInfo, mode string) []PermissionMenu {
+	var out []PermissionMenu
+	picks, _ := info.PermissionPicks(mode)
+	for _, f := range info.In(i18n.Locale()).PermissionFields {
+		m := PermissionMenu{Key: f.Key, Name: f.Label, Value: picks[f.Key], Label: ModeLabelForInfo(info, info.DefaultMode)}
+		for _, o := range f.Options {
+			m.Choices = append(m.Choices, Choice{Value: o.Value, Name: o.Label})
+			if o.Value == m.Value {
+				m.Label = o.Label
+			}
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // ModeChoicesFor 返回工具 harness 按当前语言出好标签的有序模式选项列表（Antigravity 四种，没有完全放行）。

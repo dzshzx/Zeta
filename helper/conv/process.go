@@ -186,12 +186,13 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 		}
 	}
 	link, err := c.deps.Host.Start(host.StartOptions{Key: newUUID(), Cwd: c.cwd, Title: c.title, Harness: c.harness,
-		Args: c.launchArgs(mode, o), Env: env, OnJoin: join, OnJoinFor: onJoinFor})
+		Args: c.launchArgs(mode, o), Env: env, OnJoin: join, OnJoinFor: onJoinFor, Replace: c.modes.retired})
 	if err != nil {
 		c.r.AddNoticeMsg(startFailedNotice(err, c.cwd, c.def().DisplayName()), true)
 		c.changed()
 		return nil
 	}
+	c.modes.retired = false
 	p.link = link
 	p.events = link.Events()
 	c.proc = p

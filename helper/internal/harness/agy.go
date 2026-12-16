@@ -69,10 +69,10 @@ func (h agyHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	swarm := agystore.NewSwarmReaderWithCache(sharedCache, nil)
 	liveUsage := agystore.NewUsageReaderWithTree(agentTree)
 	settings := e.Agy + "/settings.json"
-	toolPermission := (&DefaultModeCache{Path: settings, Parse: claudecfg.AgyToolPermissionFromSettings}).Get
+	toolPermission := (&SettingCache[string]{Path: settings, Parse: claudecfg.AgyToolPermissionFromSettings}).Get
 	quota := h.Quota(e)
 	return &conv.Harness{
-		DefaultMode:    (&DefaultModeCache{Path: settings, Parse: claudecfg.AgyDefaultModeFromSettings}).Get,
+		DefaultMode:    (&SettingCache[string]{Path: settings, Parse: claudecfg.AgyDefaultModeFromSettings}).Get,
 		Quota:          acctrpc.NewQuotaSink(quota, quotaChanged),
 		QueryQuota:     func() (json.RawMessage, error) { return quota.FetchUsage(context.Background()) },
 		AllowAllLocked: func() bool { return toolPermission() == harnessdef.AgyToolAlwaysProceed },

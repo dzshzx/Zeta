@@ -711,7 +711,7 @@ func TestCodexUnsupportedApprovalPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := New(home).ForHarness("codex")
-	if d, err := st.Defaults(ctx); err != nil || d.PermissionFields["approval_policy"] != "untrusted" || d.PermissionFields["sandbox_mode"] != "danger-full-access" {
+	if d, err := st.Defaults(ctx); err != nil || d.PermissionFields["approval_policy"] != "untrusted" || d.PermissionFields["sandbox_mode"] != "workspace-write" {
 		t.Fatalf("Defaults = %+v, err=%v", d, err)
 	}
 	if d, err := st.SetPermissionField(ctx, "approval_policy", "never"); err != nil || d.PermissionFields["approval_policy"] != "never" {
@@ -722,6 +722,16 @@ func TestCodexUnsupportedApprovalPolicy(t *testing.T) {
 	}
 	if got := read(t, cfgPath); !strings.Contains(got, ":read-only") {
 		t.Fatalf("default_permissions 没跟着沙箱改：%s", got)
+	}
+}
+
+// 按类别细分的审批策略报成「自定义」，不说成没设时的默认；用户自己定义的权限档给出档名。
+func TestCodexCustomPermissionsShown(t *testing.T) {
+	home := t.TempDir()
+	write(t, codexSettingsPath(home), "default_permissions = 'mine'\nsandbox_mode = 'danger-full-access'\n[approval_policy.granular]\nrules = true\n")
+	d, err := New(home).ForHarness("codex").Defaults(t.Context())
+	if err != nil || d.PermissionFields["approval_policy"] != "custom" || d.PermissionFields["sandbox_mode"] != "mine" {
+		t.Fatalf("Defaults = %+v, err=%v", d, err)
 	}
 }
 

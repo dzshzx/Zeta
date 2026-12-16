@@ -8,6 +8,31 @@ import (
 	"testing"
 )
 
+func TestCodexAutoApprovesFollowsConfig(t *testing.T) {
+	home := t.TempDir()
+	cfg := filepath.Join(home, ".codex", "config.toml")
+	if err := os.Mkdir(filepath.Dir(cfg), 0700); err != nil {
+		t.Fatal(err)
+	}
+	auto := For("codex").Conversation(&Env{Home: home}, func() {}).AutoApproves
+	if !auto("config") {
+		t.Fatal("没有配置时是完全访问，应算自动放行")
+	}
+	if err := os.WriteFile(cfg, []byte("approval_policy = 'on-request'\nsandbox_mode = 'workspace-write'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for mode, want := range map[string]bool{
+		"config":                          false,
+		"approvals_reviewer=auto_review":  true,
+		"sandbox_mode=danger-full-access": true,
+		"sandbox_mode=read-only":          false,
+	} {
+		if auto(mode) != want {
+			t.Errorf("AutoApproves(%q) = %v", mode, !want)
+		}
+	}
+}
+
 func TestCodexModeCapabilitiesBeforeFirstTurn(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, ".codex")

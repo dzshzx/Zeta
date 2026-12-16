@@ -76,15 +76,24 @@ internal object ScheduleTools : PhoneToolGroup {
             null
         }
 
-    private val allModes: List<String>
-        get() = Harnesses.ALL.flatMap { Harnesses.desc(it).permissionModes }.distinct()
-
     private val allowAllHarnesses: List<String>
         get() = Harnesses.ALL.filter { Harnesses.desc(it).caps.allowAll }
 
     private fun modesByHarness(): String =
         Harnesses.ALL.joinToString("; ") { h ->
-            h + ": " + Harnesses.desc(h).permissionModes.joinToString(", ")
+            val picks = picksOf(h)
+            h +
+                ": " +
+                Harnesses.desc(h).permissionModes.joinToString(", ") +
+                if (picks.isEmpty()) ""
+                else
+                    ", or comma-joined key=value pairs (keys left out follow the device settings): $picks"
+        }
+
+    /** 能逐项选权限的工具有哪些键、各能填什么；别的工具是空的。 */
+    private fun picksOf(harness: String): String =
+        Harnesses.desc(harness).permissionFields.joinToString(", ") { f ->
+            f.key + "=" + f.options.joinToString("|") { it.value }
         }
 
     private val REPEATS = RuleKind.entries.map { it.key }
@@ -213,9 +222,9 @@ internal object ScheduleTools : PhoneToolGroup {
             "string",
             "Model name or alias; default is the selected CLI tool's default model.",
         )
-        enumProp(
+        prop(
             "permission_mode",
-            allModes,
+            "string",
             "Permission mode for the runs; default ${Schedules.DEFAULT_MODE}. " +
                 "Valid modes per CLI tool: ${modesByHarness()} (use allow_all to auto-approve tool calls where supported).",
         )
@@ -408,9 +417,13 @@ internal object ScheduleTools : PhoneToolGroup {
         Harnesses.desc(targetHarness).permissionModes
 
     private fun validateMode(mode: String, targetHarness: String): String {
-        if (Harnesses.desc(targetHarness).permissionModeOption(mode) == null)
-            throw BadInput("permission_mode 只能是 " + allowedModes(targetHarness).joinToString("、"))
-        return mode
+        if (Harnesses.desc(targetHarness).permissionModeOption(mode) != null) return mode
+        val picks = picksOf(targetHarness)
+        throw BadInput(
+            "permission_mode 只能是 " +
+                allowedModes(targetHarness).joinToString("、") +
+                if (picks.isEmpty()) "" else "，或用逗号连起来的「键=值」（没写的键照设备设置）：$picks",
+        )
     }
 
     private fun mode(input: JsonObject, targetHarness: String): String {

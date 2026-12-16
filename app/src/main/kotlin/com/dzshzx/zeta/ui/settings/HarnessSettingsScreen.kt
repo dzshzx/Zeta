@@ -141,7 +141,7 @@ private fun hostDefaultsGroup(
                 desc.title,
                 if (desc.caps.effortPerModel && hasSpeed) "per_model_speed" else desc.caps.effort,
                 if (desc.caps.contextWindow) "yes" else "no",
-                if (desc.caps.modeTurnsOffSandbox) "yes" else "no",
+                if (desc.permissionFields.isNotEmpty()) "yes" else "no",
             ),
     ) {
         if (deviceSettings.claudeDefaults(backend, harness) == null) {

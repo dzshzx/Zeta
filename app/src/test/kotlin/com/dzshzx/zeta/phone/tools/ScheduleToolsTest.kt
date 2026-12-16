@@ -202,6 +202,32 @@ class ScheduleToolsTest {
     }
 
     @Test
+    fun codexTakesPermissionPicks() {
+        fun create(mode: String) =
+            ScheduleTools.call(
+                CallContext(app, Backends.LOCAL, harness = Harnesses.CODEX),
+                "create_scheduled_task",
+                args(
+                    """{"name":"巡检","prompt":"看看日志","repeat":"daily","time":"09:00","permission_mode":"$mode"}""",
+                ),
+            )
+        val bad = create("yolo")
+        assertTrue(failed(bad))
+        assertTrue(
+            text(bad),
+            "config，或用逗号连起来的「键=值」（没写的键照设备设置）：approval_policy=never|on-request, " +
+                "approvals_reviewer=user|auto_review, sandbox_mode=read-only|workspace-write|danger-full-access" in
+                text(bad),
+        )
+        val created = create("approval_policy=never,sandbox_mode=read-only")
+        assertFalse(text(created), failed(created))
+        assertEquals(
+            "approval_policy=never,sandbox_mode=read-only",
+            ScheduleStore.load(app).single().permissionMode,
+        )
+    }
+
+    @Test
     fun agyModesAndAllowAllValidation() {
         val created =
             ScheduleTools.call(

@@ -647,16 +647,16 @@
       ],
       "default_mode": "config",
       "mode_aliases": {
-        "acceptEdits": "config",
-        "auto": "config",
-        "bypassPermissions": "config",
-        "danger-full-access": "config",
-        "default": "config",
-        "full-auto": "config",
-        "on-request": "config",
-        "plan": "config",
-        "read-only": "config",
-        "untrusted": "config"
+        "acceptEdits": "approval_policy=on-request,approvals_reviewer=auto_review",
+        "auto": "approval_policy=on-request,approvals_reviewer=auto_review",
+        "bypassPermissions": "approval_policy=never,sandbox_mode=danger-full-access",
+        "danger-full-access": "approval_policy=never,sandbox_mode=danger-full-access",
+        "default": "approval_policy=on-request,approvals_reviewer=auto_review",
+        "full-auto": "approval_policy=on-request,approvals_reviewer=auto_review",
+        "on-request": "approval_policy=on-request,approvals_reviewer=auto_review",
+        "plan": "approval_policy=on-request,approvals_reviewer=auto_review",
+        "read-only": "approval_policy=on-request,approvals_reviewer=auto_review",
+        "untrusted": "approval_policy=on-request,approvals_reviewer=auto_review"
       },
       "mode_unset": {
         "value": "",
@@ -691,7 +691,12 @@
               "label": "需要时询问",
               "label_code": "harnessCodexApprovalOnRequest"
             }
-          ]
+          ],
+          "custom": {
+            "value": "custom",
+            "label": "自定义",
+            "label_code": "harnessCodexApprovalCustom"
+          }
         },
         {
           "key": "approvals_reviewer",

@@ -622,9 +622,9 @@
   "@claudecfgDefaultsTitle": {
     "description": "设备页上一组的标题。"
   },
-  "claudecfgDefaultsFooter": "用于该设备上新建的 {name} 对话。使用中转时，默认模型保存在中转设置中；单个对话内的选择仅对该对话生效。{effort}{context}{sandbox}",
+  "claudecfgDefaultsFooter": "用于该设备上新建的 {name} 对话。使用中转时，默认模型保存在中转设置中；单个对话内的选择仅对该对话生效。{effort}{context}{permissions}",
   "@claudecfgDefaultsFooter": {
-    "description": "「新对话默认」的说明；name 是工具名，effort 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），context 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），sandbox 是关沙箱那句（claudecfgDefaultsSandboxOff，没有时为空）。",
+    "description": "「新对话默认」的说明；name 是工具名，effort 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），context 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），permissions 是逐项权限那句（claudecfgDefaultsPermissions，没有时为空）。",
     "placeholders": {
       "name": {
         "type": "String",
@@ -638,7 +638,7 @@
         "type": "String",
         "example": ""
       },
-      "sandbox": {
+      "permissions": {
         "type": "String",
         "example": ""
       }
@@ -6489,9 +6489,9 @@
   "@claudecfgDefaultsEffortPerModel": {
     "description": "「新对话默认」说明里的一句：工具的思考强度按模型分档（工具描述的 effort 为 per_model）。"
   },
-  "claudecfgDefaultsSandboxOff": "默认权限模式也写入终端共用的配置，并关闭其中的沙箱。",
-  "@claudecfgDefaultsSandboxOff": {
-    "description": "「新对话默认」说明里的一句：工具描述的 mode_turns_off_sandbox 为真时才有。"
+  "claudecfgDefaultsPermissions": "审批策略、审批方和沙箱与终端共用同一项设置。",
+  "@claudecfgDefaultsPermissions": {
+    "description": "「新对话默认」说明里的一句：工具描述有逐项权限（permission_fields）时才有。"
   },
   "claudecfgDefaultsEffortSpeedPerModel": "默认模型、默认思考强度和默认速度与终端共用同一项设置。",
   "@claudecfgDefaultsEffortSpeedPerModel": {

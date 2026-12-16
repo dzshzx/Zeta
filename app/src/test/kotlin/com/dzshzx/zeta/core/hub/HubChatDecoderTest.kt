@@ -20,6 +20,7 @@ import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.conv.BackgroundStatus
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
+import com.dzshzx.zeta.core.conv.ComposerPermission
 import com.dzshzx.zeta.core.conv.ComposerSpeed
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.conv.SwarmKind
@@ -94,6 +95,33 @@ class HubChatDecoderTest {
                 .conversations
                 .single()
         assertEquals(link, chat.state.sessionLink)
+    }
+
+    @Test
+    fun composerPermissions() {
+        val codex =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","composer":{"mode":"sandbox_mode=read-only","permissions":[""" +
+                            """{"key":"sandbox_mode","name":"沙箱","value":"read-only","label":"只读",""" +
+                            """"choices":[{"value":"read-only","name":"只读"},{"value":"danger-full-access","name":"完全访问"}]}]}}""",
+                    ),
+                )
+                .conversations
+                .single()
+                .state
+        assertEquals(
+            listOf(
+                ComposerPermission(
+                    key = "sandbox_mode",
+                    name = "沙箱",
+                    value = "read-only",
+                    label = "只读",
+                    choices = listOf("read-only" to "只读", "danger-full-access" to "完全访问"),
+                ),
+            ),
+            codex.permissions,
+        )
     }
 
     @Test

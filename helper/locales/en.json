@@ -471,6 +471,7 @@
   "harnessCodexApproval": "Approval policy",
   "harnessCodexApprovalNever": "Never ask",
   "harnessCodexApprovalOnRequest": "Ask when needed",
+  "harnessCodexApprovalCustom": "Custom",
   "harnessCodexReviewer": "Approver",
   "harnessCodexReviewerUser": "Me",
   "harnessCodexReviewerAuto": "Auto review",

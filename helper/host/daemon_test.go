@@ -321,6 +321,17 @@ func TestDaemonJoinAndHeldElsewhere(t *testing.T) {
 		t.Fatalf("OnJoin/OnJoinFor 顺序错误: l1=%s l2=%s l3=%s", l1.Data, l2.Data, l3.Data)
 	}
 
+	s4, err := mgr.Start(StartOptions{Key: "fresh", Cwd: cwd, Args: []string{"--resume", "sess-join-1"}, Replace: true})
+	if err != nil {
+		t.Fatalf("Start fresh: %v", err)
+	}
+	if att, ok := waitEvent(t, s4.Events()).(Attached); !ok || att.Joined || att.Key != "fresh" {
+		t.Fatalf("Replace 应等旧进程退出后另起，实际: %#v", att)
+	}
+	if DirAlive(HostDir(mgr.home(), mgr.name(), "first")) {
+		t.Fatal("旧进程还在跑")
+	}
+
 	mgr.HeldElsewhere = func(harness, session string) bool { return session == "sess-elsewhere" }
 	s3, err := mgr.Start(StartOptions{Key: "third", Cwd: cwd, Args: []string{"--resume", "sess-elsewhere"}})
 	if err != nil {

@@ -137,15 +137,22 @@ data class HarnessOption(
     }
 }
 
-/** 一项有几个固定选项的设置：[key] 是配置里的键，叫法规矩同 [HarnessOption]。 */
+/**
+ * 一项有几个固定选项的设置：[key] 是配置里的键，叫法规矩同 [HarnessOption]。[custom] 是配置里写成选项之外的结构时报的值和叫法，只显示、不能选；没有这种写法的为
+ * null。
+ */
 data class HarnessField(
     val key: String,
     val text: String,
     val labelCode: String,
     val options: List<HarnessOption>,
+    val custom: HarnessOption? = null,
 ) {
     val label: String
         get() = coreSaid(labelCode, null, text)
+
+    /** 选项之外的值 [value] 怎么显示：认得的写法用它的叫法，别的照原文。 */
+    fun unlistedLabel(value: String): String = custom?.takeIf { it.value == value }?.label ?: value
 }
 
 /** 一个工具调用名（Read、run_command）的叫法，规矩同 [HarnessOption]；[common] 的是 Subagent 编辑页上逐个勾选的常用工具。 */
@@ -163,8 +170,6 @@ data class HarnessTool(
 data class HarnessCaps(
     val mcpPanel: Boolean = false,
     val sandbox: Boolean = false,
-    /** 设默认权限模式时把工具配置里的沙箱一并关掉，终端里也生效 */
-    val modeTurnsOffSandbox: Boolean = false,
     val allowAll: Boolean = false,
     val autoCompact: Boolean = false,
     val autoCompactLimit: Boolean = false,
@@ -297,24 +302,13 @@ data class HarnessDesc(
             }
     }
 
-    /** 解开对话里逐项选的权限（同核心的 `HarnessInfo.PermissionPicks`）：模式写成「键=值,键=值」，没写的项照设置；不是这种写法时为 null。 */
-    fun permissionPicks(mode: String?): Map<String, String>? {
-        val pairs =
-            mode.orEmpty().split(",").map { it.substringBefore("=") to it.substringAfter("=", "") }
+    /** 认出逐项选的权限（写成「键=值,键=值」）好显示和校验；不是这种写法时为 null。对话里怎么选由中枢算（`composer.permission`）。 */
+    private fun permissionPicks(mode: String): Map<String, String>? {
+        val pairs = mode.split(",").map { it.substringBefore("=") to it.substringAfter("=", "") }
         val known = pairs.all { (key, value) ->
             permissionFields.any { f -> f.key == key && f.options.any { it.value == value } }
         }
         return if (known) pairs.toMap() else null
-    }
-
-    /** 在模式 [mode] 上选中 [key] 的 [value] 之后的模式（同核心的 `TogglePermission`）：再选一次是取消，一项都不剩时照设置。 */
-    fun togglePermission(mode: String?, key: String, value: String): String {
-        val picks = permissionPicks(mode).orEmpty()
-        val next = if (picks[key] == value) picks - key else picks + (key to value)
-        return permissionFields
-            .mapNotNull { f -> next[f.key]?.let { "${f.key}=$it" } }
-            .joinToString(",")
-            .ifEmpty { defaultMode }
     }
 
     fun permissionModeLabel(value: String): String = permissionModeOption(value)?.label ?: value
@@ -394,7 +388,13 @@ data class HarnessDesc(
                 autoCompactLimitScopes = optionsOf(wire.autoCompactLimitScopes),
                 permissionFields =
                     wire.permissionFields.orEmpty().map {
-                        HarnessField(it.key, it.label, it.labelCode, optionsOf(it.options))
+                        HarnessField(
+                            key = it.key,
+                            text = it.label,
+                            labelCode = it.labelCode,
+                            options = optionsOf(it.options),
+                            custom = optionsOf(listOfNotNull(it.custom)).firstOrNull(),
+                        )
                     },
                 subagentModels = optionsOf(wire.subagentModels),
                 tools =
@@ -434,7 +434,6 @@ data class HarnessDesc(
                 HarnessCaps(
                     mcpPanel = c.mcpPanel,
                     sandbox = c.sandbox,
-                    modeTurnsOffSandbox = c.modeTurnsOffSandbox,
                     allowAll = c.allowAll,
                     autoCompact = c.autoCompact,
                     autoCompactLimit = c.autoCompactLimit,

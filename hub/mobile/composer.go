@@ -226,24 +226,25 @@ func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale stri
 
 // Composer 是 state 里 conversation.composer：输入栏要画的。
 type Composer struct {
-	Model         ModelMenu      `json:"model"`
-	Effort        string         `json:"effort"`
-	AppliedEffort string         `json:"applied_effort"`
-	EffortModes   []Choice       `json:"effort_modes,omitempty"`
-	EffortLevels  []string       `json:"effort_levels"`
-	Ultracode     *bool          `json:"ultracode,omitempty"` // 思考强度菜单里的 Ultracode 开关：没有时不给开关，否则是开着没有
-	Speed         chat.SpeedSpec `json:"speed"`               // 思考强度菜单里的速度档（Codex）：choices 为空时不列
-	Mode          string         `json:"mode"`
-	ModeLabel     string         `json:"mode_label"`
-	Modes         []Choice       `json:"modes"`
-	Agent         string         `json:"agent,omitempty"`
-	ExtraDirs     []string       `json:"extra_dirs,omitempty"`
-	Sandbox       bool           `json:"sandbox,omitempty"`
-	CanEditLaunch bool           `json:"can_edit_launch,omitempty"`
-	Queued        []Queued       `json:"queued"`
-	Steering      bool           `json:"steering"`
-	Usage         UsageView      `json:"usage"`
-	AllowAll      *chat.AllowAll `json:"allow_all,omitempty"`
+	Model         ModelMenu             `json:"model"`
+	Effort        string                `json:"effort"`
+	AppliedEffort string                `json:"applied_effort"`
+	EffortModes   []Choice              `json:"effort_modes,omitempty"`
+	EffortLevels  []string              `json:"effort_levels"`
+	Ultracode     *bool                 `json:"ultracode,omitempty"` // 思考强度菜单里的 Ultracode 开关：没有时不给开关，否则是开着没有
+	Speed         chat.SpeedSpec        `json:"speed"`               // 思考强度菜单里的速度档（Codex）：choices 为空时不列
+	Mode          string                `json:"mode"`
+	ModeLabel     string                `json:"mode_label"`
+	Modes         []Choice              `json:"modes"`
+	Permissions   []comp.PermissionMenu `json:"permissions,omitempty"`
+	Agent         string                `json:"agent,omitempty"`
+	ExtraDirs     []string              `json:"extra_dirs,omitempty"`
+	Sandbox       bool                  `json:"sandbox,omitempty"`
+	CanEditLaunch bool                  `json:"can_edit_launch,omitempty"`
+	Queued        []Queued              `json:"queued"`
+	Steering      bool                  `json:"steering"`
+	Usage         UsageView             `json:"usage"`
+	AllowAll      *chat.AllowAll        `json:"allow_all,omitempty"`
 }
 
 // Queued 是排队等发的一条：Preview 是正文的一行（空白并成一个空格）。
@@ -302,7 +303,7 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, convCanSwitch bool, l
 		EffortLevels:  effort.Levels,
 		Ultracode:     effort.Ultracode,
 		Speed:         chat.BuildSpeedSpec(s, spec.Harness, spec.FallbackModel, spec.LatestOptions, spec.OlderOptions),
-		Mode:          proj.EffectiveMode, ModeLabel: proj.ModeLabel, Modes: proj.Modes,
+		Mode:          proj.EffectiveMode, ModeLabel: proj.ModeLabel, Modes: proj.Modes, Permissions: proj.Permissions,
 		AllowAll: proj.AllowAll, Queued: queued(proj.Queued), Steering: s.Steering,
 		Usage: usageView(s.Usage, s.Earlier, supportsAutoCompact, locale, s.Models, spec.LatestOptions, spec.OlderOptions),
 	}
@@ -492,6 +493,14 @@ func init() {
 	})
 	inChat("composer.mode", func(p choiceParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, p.Value) }, nil
+	})
+	inChat("composer.permission", func(p struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}) (convDo, error) {
+		return func(ctx context.Context, conv *chat.Conversation) error {
+			return conv.TogglePermission(ctx, p.Key, p.Value)
+		}, nil
 	})
 	inChat("composer.set_allow_all", func(p struct {
 		AllowAll bool `json:"allow_all"`

@@ -236,6 +236,15 @@ internal data class ComposerSpeedWire(
 )
 
 @Serializable
+internal data class ComposerPermissionWire(
+    val key: String = "",
+    val name: String = "",
+    val value: String = "",
+    val label: String = "",
+    val choices: List<ComposerChoiceWire>? = null,
+)
+
+@Serializable
 internal data class ComposerWire(
     val model: ComposerModelMenuWire? = null,
     val effort: String = "",
@@ -249,6 +258,8 @@ internal data class ComposerWire(
     val mode: String = "",
     @SerialName("mode_label") val modeLabel: String = "",
     val modes: List<ComposerChoiceWire>? = null,
+    /** 逐项权限（Codex 的审批策略、审批方、沙箱）；别的工具没有。 */
+    val permissions: List<ComposerPermissionWire>? = null,
     @SerialName("allow_all") val allowAll: AllowAllWire? = null,
     val usage: ComposerUsageWire? = null,
     val agent: String = "",

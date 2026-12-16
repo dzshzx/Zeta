@@ -286,11 +286,12 @@ func TestPermissionRulesCapAndTracksTask(t *testing.T) {
 }
 
 func TestCodexModes(t *testing.T) {
-	// 空串是没指定，不能变成一种；旧名字都照设置
+	// 空串是没指定，不能变成一种；旧名字换成等价的逐项写法，自动审批不因此变成照设置（没设时是完全访问）
+	const review, full = "approval_policy=on-request,approvals_reviewer=auto_review", "approval_policy=never,sandbox_mode=danger-full-access"
 	for old, want := range map[string]string{
-		"": "", "danger-full-access": CodexModeConfig, "bypassPermissions": CodexModeConfig,
-		"read-only": CodexModeConfig, "on-request": CodexModeConfig, "full-auto": CodexModeConfig,
-		"default": CodexModeConfig, "plan": CodexModeConfig, "auto": CodexModeConfig, "bogus": "bogus",
+		"": "", "danger-full-access": full, "bypassPermissions": full,
+		"read-only": review, "on-request": review, "full-auto": review,
+		"default": review, "plan": review, "auto": review, "bogus": "bogus", "config": "config", review: review,
 	} {
 		if got := Codex.NormalizeMode(old); got != want {
 			t.Fatalf("Codex.NormalizeMode(%q) = %q, want %q", old, got, want)
@@ -298,6 +299,42 @@ func TestCodexModes(t *testing.T) {
 	}
 	if _, ok := NormalizeCodexMode("bogus"); ok {
 		t.Fatal("NormalizeCodexMode(bogus) 应失败")
+	}
+	for old, now := range codexModeAliases {
+		if got, ok := NormalizeCodexMode(now); !ok || got != now {
+			t.Fatalf("%q 换成的 %q 不是能用的模式", old, now)
+		}
+	}
+	if _, ok := NormalizeCodexMode(CodexModeAsk); !ok {
+		t.Fatal("CodexModeAsk 不是能用的模式")
+	}
+}
+
+func TestCodexPermissions(t *testing.T) {
+	granular := map[string]any{"granular": map[string]any{"rules": true}}
+	for _, tc := range []struct {
+		name                       string
+		approval                   any
+		reviewer, sandbox, profile string
+		want                       [3]string // 审批策略、审批方、沙箱
+		auto                       bool
+	}{
+		{"没设", nil, "", "", "", [3]string{"never", "user", "danger-full-access"}, true},
+		{"内置权限档优先于 sandbox_mode", "on-request", "user", "danger-full-access", ":workspace", [3]string{"on-request", "user", "workspace-write"}, false},
+		{"用户自己定义的权限档", "on-request", "", "danger-full-access", "mine", [3]string{"on-request", "user", "mine"}, false},
+		{"按类别细分的审批策略", granular, "", "read-only", "", [3]string{"custom", "user", "read-only"}, false},
+		{"审批方的旧名", "on-request", "guardian_subagent", "workspace-write", "", [3]string{"on-request", "auto_review", "workspace-write"}, true},
+		{"从不询问又开着沙箱", "never", "auto_review", "workspace-write", "", [3]string{"never", "auto_review", "workspace-write"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := CodexPermissions(tc.approval, tc.reviewer, tc.sandbox, tc.profile)
+			if got[CodexKeyApproval] != tc.want[0] || got[CodexKeyReviewer] != tc.want[1] || got[CodexKeySandbox] != tc.want[2] {
+				t.Fatalf("CodexPermissions = %v，应为 %v", got, tc.want)
+			}
+			if CodexAutoApproves(got) != tc.auto {
+				t.Fatalf("CodexAutoApproves(%v) = %v", got, !tc.auto)
+			}
+		})
 	}
 }
 

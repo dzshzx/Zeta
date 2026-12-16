@@ -159,6 +159,7 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 	modeOpts := []sessionproto.HarnessOption{
 		modeOption(CodexModeConfig, locales.M("harnessModeCodexConfig"), sessionproto.RiskAuto),
 	}
+	customApproval := option(CodexApprovalCustom, locales.M("harnessCodexApprovalCustom"))
 	permissionFields := []sessionproto.HarnessField{
 		field(CodexKeyApproval, locales.M("harnessCodexApproval"),
 			option(CodexApprovalNever, locales.M("harnessCodexApprovalNever")),
@@ -171,6 +172,7 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 			option(CodexSandboxWorkspace, locales.M("harnessCodexSandboxWorkspace")),
 			option(CodexSandboxOff, locales.M("harnessCodexSandboxOff"))),
 	}
+	permissionFields[0].Custom = &customApproval
 	autoCompactLimitScopes := []sessionproto.HarnessOption{
 		option(CodexCompactScopeTotal, locales.M("harnessCodexCompactScopeTotal")),
 		option(CodexCompactScopeBodyAfterPrefix, locales.M("harnessCodexCompactScopeBodyAfterPrefix")),

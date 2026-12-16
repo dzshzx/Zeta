@@ -95,13 +95,14 @@ class HarnessesTest {
             codex.permissionFields.map { it.key },
         )
         assertEquals("config", codex.defaultMode)
-        val picked = codex.togglePermission("config", "approval_policy", "never")
-        assertEquals("approval_policy=never", picked)
+        assertEquals("自定义", codex.permissionFields.first().unlistedLabel("custom"))
+        assertEquals("mine", codex.permissionFields.last().unlistedLabel("mine"))
+        val picked = "approval_policy=never,sandbox_mode=read-only"
+        assertEquals("从不询问 · 只读", codex.permissionModeLabel(picked))
         assertEquals(
             picked to false,
             Harnesses.normalizePermission(Harnesses.CODEX, picked, false),
         )
-        assertEquals("config", codex.togglePermission(picked, "approval_policy", "never"))
         assertFalse(codex.caps.sandbox)
         assertEquals(
             listOf("total", "body_after_prefix"),
@@ -188,20 +189,22 @@ class HarnessesTest {
             Harnesses.normalizePermission(Harnesses.AGY, "bypassPermissions", false),
         )
         assertEquals("plan" to true, Harnesses.normalizePermission(Harnesses.AGY, "plan", true))
+        val autoReview = "approval_policy=on-request,approvals_reviewer=auto_review"
+        val fullAccess = "approval_policy=never,sandbox_mode=danger-full-access"
         assertEquals(
-            "config" to false,
+            autoReview to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "auto", false),
         )
         assertEquals(
-            "config" to false,
+            autoReview to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "plan", false),
         )
         assertEquals(
-            "config" to false,
+            autoReview to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "default", false),
         )
         assertEquals(
-            "config" to false,
+            fullAccess to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "bypassPermissions", true),
         )
         assertEquals(
@@ -210,7 +213,7 @@ class HarnessesTest {
         )
         for (old in listOf("read-only", "on-request", "full-auto")) {
             assertEquals(
-                "config" to false,
+                autoReview to false,
                 Harnesses.normalizePermission(Harnesses.CODEX, old, false),
             )
             assertEquals(
@@ -219,7 +222,7 @@ class HarnessesTest {
             )
         }
         assertEquals(
-            "config" to false,
+            fullAccess to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "danger-full-access", false),
         )
         assertTrue(Harnesses.allowAll(Harnesses.AGY, true))

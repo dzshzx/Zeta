@@ -22,6 +22,7 @@ import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.BackgroundStatus
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
+import com.dzshzx.zeta.core.conv.ComposerPermission
 import com.dzshzx.zeta.core.conv.ComposerSpeed
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
@@ -168,6 +169,7 @@ internal data class HubChatState(
             mode = cur.mode.copy(shown = cur.mode.shown.ifEmpty { prev.mode.shown }),
             modeLabel = prev.modeLabel,
             modes = prev.modes,
+            permissions = prev.permissions,
             allowAll = prev.allowAll,
             composerModel = prev.composerModel,
             usage = prev.usage,
@@ -359,6 +361,16 @@ internal object HubChatDecoder {
             mode = mode,
             modeLabel = composer?.modeLabel.orEmpty(),
             modes = toChoicePairs(composer?.modes),
+            permissions =
+                composer?.permissions.orEmpty().map {
+                    ComposerPermission(
+                        it.key,
+                        it.name,
+                        it.value,
+                        it.label,
+                        toChoicePairs(it.choices),
+                    )
+                },
             allowAll = composer?.allowAll?.let(::toAllowAll),
             commands = toCommands(wire.commands.valueOrNull()),
             composerModel = composerModel,

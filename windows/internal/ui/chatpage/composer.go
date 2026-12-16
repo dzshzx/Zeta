@@ -250,7 +250,7 @@ func (a *Page) sendWith(text string, clear func()) (sent bool) {
 // 有逐项权限（permission_fields）的每项一组，选了只管这个对话，再点一次取消，没选的照设置。
 func (a *Page) modeMenu(p *chatPane, showName bool) {
 	info := a.harness(p)
-	current := comp.EffectiveMode(p.state.Mode)
+	current := p.state.Mode.Effective()
 	label := comp.ModeLabelForInfo(info, current)
 	allowAll := p.state.AllowAll
 	icon := modeIcon(info.PermissionModeRisk(current), allowAll)
@@ -272,24 +272,22 @@ func (a *Page) modeMenu(p *chatPane, showName bool) {
 			ui.Icon(icon).Style(style.Width(widget.BarIconSize), style.Height(widget.BarIconSize), style.TextColor(ink))
 		})
 	}, func(m *widget.Menu) {
-		setMode := func(value string) {
-			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &value) })
-		}
 		if allowAllGroup {
 			m.Heading(locales.ComposerModeGroup())
 		}
 		for _, mode := range chat.PermissionModesForInfo(info) {
 			m.Choice(mode.Label(), mode.Value == current).OnClick(viewstate.Action(func() {
-				setMode(mode.Value)
+				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &mode.Value) })
 			}))
 		}
-		picks, _ := info.PermissionPicks(current)
-		for _, f := range info.In(i18n.Locale()).PermissionFields {
+		for _, f := range comp.PermissionMenus(info, current) {
 			m.Separator()
-			m.Heading(f.Label)
-			for _, o := range f.Options {
-				m.Choice(o.Label, o.Value == picks[f.Key]).OnClick(viewstate.Action(func() {
-					setMode(info.TogglePermission(current, f.Key, o.Value))
+			m.Heading(f.Name)
+			for _, o := range f.Choices {
+				m.Choice(o.Name, o.Value == f.Value).OnClick(viewstate.Action(func() {
+					a.act(func(ctx context.Context, conv *chat.Conversation) error {
+						return conv.TogglePermission(ctx, f.Key, o.Value)
+					})
 				}))
 			}
 		}

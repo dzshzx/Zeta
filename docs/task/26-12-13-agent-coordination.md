@@ -57,7 +57,7 @@
 ## 跨工具委派
 
 **现状。**
-- **权限门禁**：[Codex 桥接](../../helper/codexbridge/bridge.go)固定发送 `dangerFullAccess`；[Codex 权限档位](../../helper/harnessdef/codex_modes.go)将 `"read-only"` 折叠为 `full-auto`（对应 `approvalsReviewer: "auto_review"`），而唯一使用 `approvalsReviewer: "user"` 的 `danger-full-access` 档位会触发 [modes.go](../../helper/codexbridge/modes.go) 的 `autoAccept`，自动同意文件修改、沙箱提权与 MCP 工具调用，且 `onElicitationRequest` 未检查 `deniedTools`。[Antigravity 桥接](../../helper/agybridge/bridge.go)的 `allowAllLocked` 读取默认 `settings.json`，可用 `--cli_dir_name` 隔离只读子配置。
+- **权限门禁**：[Codex 桥接](../../helper/codexbridge/modes.go)按 `config.toml` 和对话里另选的三项发送审批策略、审批方和沙箱，`sandbox_mode=read-only` 已能单独选；审批策略是从不询问时会自动同意主线程的 MCP 工具调用，且 `onElicitationRequest` 未检查 `deniedTools`。[Antigravity 桥接](../../helper/agybridge/bridge.go)的 `allowAllLocked` 读取默认 `settings.json`，可用 `--cli_dir_name` 隔离只读子配置。
 - **生命周期与热交班**：[会话管理](../../helper/conv/manager.go)在无持有者 30 秒后经 `Leave()` 脱附进程（不停止托管进程，后续可按会话号复接或 `--resume`；[host-run](../../helper/host/daemon.go) 的 `unopenedIdleLimit` 仅作用于尚无会话号的进程），[热交班](../../helper/conv/adopt.go)仅接回活跃进程。向离线会话排队不会产生独立执行者。
 - **审批路由与双端同步**：无持有者的对话在 [conv.go](../../helper/conv/conv.go) 不推送状态；[hub/events.go](../../hub/events.go) 的 `SetTrackRunning` 与 `EventPendingChanged` 仅 Android 启用，Windows 不消费；[prompts.go](../../helper/conv/prompts.go) 的答复、打断标记与 `dismissPrompts()` 绑定单对话进程，不能把子会话审批直接混入父对话 `c.prompts`。
 - **台账与执行树**：[执行树](../../helper/sessionproto/agent_tree.go)已有节点、活动、消息与失败摘要；[消息台账](../../helper/conv/peerledger.go)的 `persist` 忽略写入错误且 `DrainPending` 先清空后投递，需在里程碑 1 一并替换。
@@ -67,7 +67,7 @@
 ### Zeta 如何补齐官方路径的缺口
 
 1. **三家真只读与隔离边界**：父会话通过 4–5 个精简 MCP 原语（派发、查进度、追问、取消）指定目标工具、任务、工作目录和允许使用的材料。Go 核心从托管身份确定父会话，先保存任务号及请求去重标识，再开独立子会话，只传任务所需上下文。首期锁死单层只读（`depth=1`、禁子会话再委派），权限不同取更严格一侧，无法落实时拒绝启动：
-   - **Codex**：在 `harnessdef` 新增独立的非自动批准只读档（撤销 `"read-only"` 别名折叠），`turn/start` 传 `sandboxPolicy: {"type":"readOnly","networkAccess":false}`，把 `approvalsReviewer: "user"` 与 `autoAccept` 解耦，在 `onElicitationRequest` 与权限审批中执行 `deniedTools` 并拒绝写与提权。
+   - **Codex**：以对话模式 `approval_policy=on-request,approvals_reviewer=user,sandbox_mode=read-only` 起子会话（`turn/start` 随之传 `readOnly` 沙箱，不会自动同意），在 `onElicitationRequest` 与权限审批中执行 `deniedTools` 并拒绝写与提权。
    - **Claude Code**：启用只读权限档；若经 `--setting-sources` 隔离用户插件与钩子，须显式用 `--mcp-config`/`--settings` 回注 `zeta-peers` 与中转配置，并在 [占用扫描](../../helper/occupancy/scan.go) 过滤无头委派子会话的 `sessions/<pid>.json`（`cc-socks`），防止其泄漏进顶层对等发现。
    - **Antigravity**：使用 `agy acp --cli_dir_name` 隔离只读子目录的 `settings.json` 并配合 `--sandbox`（实机工具调用阶段核验审批弹窗），不因全局 `always-proceed` 一律拒启。
 2. **核心租约、审批代理路由与追问**：复用 [Claude Code 流式协议](../claude-protocol.md)、[Codex 桥接](../../helper/codexbridge/bridge.go)和 [Antigravity 桥接](../../helper/agybridge/turns.go)。由核心通过内部租约与代次保住热态子会话内存对象、任务回调与热升级 `Adopt` 接管（无需改动 `host-run` 的 `unopenedIdleLimit`）。启动后立即返回任务号，按主机、工具、会话号和本次轮次关联事件；就绪等待与回复等待共享单一超时预算；Codex 终态判定兼容嵌套 `collabAgentToolCall` 子线程排水。子会话审批在主机核心 `helper/conv` 经**独立代理审批路由表**随父会话推送至 Android 与 Windows 全部持有者，答复按 `(子会话, 轮次, requestID)` 回传子进程、轮次取消即双端撤卡，与父会话自身的 `c.prompts`、`interruptRequested`、`dismissPrompts` 及 `waiting` 态彻底隔离，父模型禁止代批。完成后追问沿用子会话并另记新一轮，避免按仓库选错最近一次任务。
