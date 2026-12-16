@@ -82,6 +82,7 @@ import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.TouchMark
 import com.dzshzx.zeta.phone.VirtualScreen
+import com.dzshzx.zeta.ui.components.FloatingOverlayVisibility
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.StatusMark
@@ -173,13 +174,14 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
     var lensScreen by remember(focus) { mutableStateOf(screen) }
     if (screen != null) lensScreen = screen
 
-    AnimatedVisibility(
+    FloatingOverlayVisibility(
         visibleState = visibility,
         enter =
             slideInVertically(spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)) {
                 -it
             } + fadeIn(tween(160)),
         exit = slideOutVertically(tween(160)) { -it } + fadeOut(tween(140)),
+        label = "status-capsule",
     ) {
         val headerSource = remember { MutableInteractionSource() }
         val toggle = capsuleToggle(expanded, step, headerSource, controls::toggle)

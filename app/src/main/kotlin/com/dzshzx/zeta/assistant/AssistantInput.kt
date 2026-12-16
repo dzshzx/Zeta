@@ -1,9 +1,6 @@
 package com.dzshzx.zeta.assistant
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -74,7 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.FoldExit
+import com.dzshzx.zeta.ui.components.FloatingBarVisibility
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
@@ -203,12 +200,12 @@ internal fun SuggestionRow(
     val lastShown = remember { LastShown(suggestions) }
     SideEffect { if (suggestions.isNotEmpty()) lastShown.items = suggestions }
     val items = suggestions.ifEmpty { lastShown.items }
-    AnimatedVisibility(
+    FloatingBarVisibility(
         visible = shown && suggestions.isNotEmpty(),
-        enter = EnterTransition.None,
-        exit = FoldExit,
+        anchor = Alignment.Bottom,
+        animateEnter = false,
+        label = "suggestion-row",
     ) {
-        val leaving = transition.targetState != EnterExitState.Visible
         val scroll = rememberScrollState()
         Row(
             modifier =

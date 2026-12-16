@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.setup
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
@@ -54,6 +53,7 @@ import com.dzshzx.zeta.core.claude.AgyConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.TextDocument
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.FloatingBarVisibility
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
@@ -61,8 +61,6 @@ import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.copyText
-import com.dzshzx.zeta.ui.components.foldEnter
-import com.dzshzx.zeta.ui.components.foldExit
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
@@ -811,8 +809,6 @@ private fun DocumentEditor(
 }
 
 private val DocumentModeFadeSpec = tween<Float>(180)
-private val SaveBarEnter = foldEnter(Alignment.Top)
-private val SaveBarExit = foldExit(Alignment.Top)
 
 @Composable
 private fun SaveBar(
@@ -822,10 +818,10 @@ private fun SaveBar(
     onDiscard: () -> Unit,
     onSave: () -> Unit,
 ) {
-    AnimatedVisibility(
+    FloatingBarVisibility(
         visible = visible,
-        enter = SaveBarEnter,
-        exit = SaveBarExit,
+        anchor = Alignment.Bottom,
+        label = "save-bar",
     ) {
         Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
             Box(modifier = Modifier.matchParentSize().graphicsLayer().glassFloatSurface())

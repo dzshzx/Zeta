@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -26,6 +25,7 @@ import com.dzshzx.zeta.core.CwdProblem
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.FloatingOverlayVisibility
 import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
@@ -221,7 +221,7 @@ internal fun BoxScope.BackToBottomOverlay(usable: Boolean, state: BackToBottomOv
             Modifier.align(Alignment.BottomEnd)
                 .windowInsetsPadding(barSafeInsets().only(WindowInsetsSides.Horizontal))
                 .padding(end = CardGroupHorizontalPadding, bottom = BottomBarVerticalPadding)
-                .offset { IntOffset(0, -state.bottomBarHeightPx) },
+                .offset { IntOffset(0, -state.anchorBottomBarHeightPx) },
     )
 }
 
@@ -231,11 +231,12 @@ internal fun BackToBottomButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    AnimatedVisibility(
+    FloatingOverlayVisibility(
         visible = visible,
         modifier = modifier,
         enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.82f),
         exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.86f),
+        label = "back-to-bottom",
     ) {
         BarButton(description = Strings.chatScrollToBottom(), onClick = onClick) {
             Icon(imageVector = ZetaIcons.ArrowDown, contentDescription = null)

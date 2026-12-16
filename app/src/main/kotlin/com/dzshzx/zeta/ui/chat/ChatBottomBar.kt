@@ -145,6 +145,7 @@ internal fun ConversationBottomOverlay(
                         onRemoveFile = sink::remove,
                         composerFocus = composerFocus,
                         onOpenClaudeConfig = onOpenClaudeConfig,
+                        onTransientLaneHeight = { backToBottom.transientLaneHeightPx = it },
                         modifier = bottomModifier,
                     )
             }
@@ -168,6 +169,7 @@ private fun ConversationInput(
     onRemoveFile: (FileUpload) -> Unit,
     composerFocus: FocusRequester,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
+    onTransientLaneHeight: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val deviceSettings = LocalDeviceSettings.current
@@ -184,6 +186,7 @@ private fun ConversationInput(
             follow = follow,
             flow = flow,
             modifier = Modifier.padding(bottom = 6.dp),
+            onTransientHeightPx = onTransientLaneHeight,
         )
         actions.editing?.let {
             EditStrip(
