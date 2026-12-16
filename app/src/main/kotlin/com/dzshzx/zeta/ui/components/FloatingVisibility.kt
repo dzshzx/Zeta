@@ -8,9 +8,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -21,7 +20,12 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -58,6 +62,11 @@ private const val FloatingBarEnterMs = 180
 private const val FloatingBarExitMs = 130
 private val FloatingBarSlideDistance = 6.dp
 private const val FloatingBarRestScale = 0.96f
+
+private const val ConstraintsMax18 = 262_142
+private const val ConstraintsMax16 = 65_534
+private const val ConstraintsMax15 = 32_766
+private const val ConstraintsMax13 = 8_190
 
 val FloatingOverlayEnter: EnterTransition =
     fadeIn(tween(FloatingOverlayEnterFadeMs)) +
@@ -136,7 +145,8 @@ private fun AnimatedVisibilityScope.FloatingOverlayContent(
 /**
  * 需要撑开或让出垂直空间的独立浮动条显隐容器（如输入栏上方状态条、底部保存条、助理建议行）。
  *
- * - 过渡期间：布局占位高度在 `0` 与内容实高之间平滑插值，绘制层始终维持内容完整高度加 [shadowBleed] 余量， 以刚体轻滑、微缩与淡变进退，不裁切文字、圆角与阴影；
+ * - 过渡期间：布局占位高度在 `0` 与内容实高之间平滑插值，绘制层始终维持内容完整高度加 [shadowBleed] 余量，
+ *   以刚体轻滑、微缩与淡变进退，不裁切文字、圆角与阴影；中途反转可见性会从当前进度平滑折返；
  * - 静止可见态：跳过扩边与 `graphicsLayer`，保持同结构 `Box` 不丢失子状态；
  * - 隐藏稳态：直接退出组合，零占位与零测量开销。
  */
@@ -150,24 +160,37 @@ fun FloatingBarVisibility(
     label: String = "floating-bar",
     content: @Composable () -> Unit,
 ) {
-    val transition = updateTransition(targetState = visible, label = label)
-    if (!transition.currentState && !transition.targetState) return
+    var mounted by remember { mutableStateOf(visible) }
+    var initialVisible by remember { mutableStateOf(visible) }
+    if (visible && !mounted) {
+        initialVisible = !animateEnter
+        mounted = true
+    }
+    if (!mounted) return
 
-    val animating = !(visible && !animateEnter) && transition.currentState != transition.targetState
-    val progress = transition.animateBarProgress(animateEnter, "$label-progress")
-    val fade = transition.animateBarFade(animateEnter, "$label-alpha")
+    val transitionState = remember { MutableTransitionState(initialVisible) }
+    transitionState.targetState = visible
+    val transition = rememberTransition(transitionState, label = label)
+    val running = transition.currentState != transition.targetState || transition.isRunning
+    if (!visible && !transition.currentState && !running) {
+        SideEffect { mounted = false }
+        return
+    }
+
+    val progress = transition.animateBarProgress("$label-progress")
+    val fade = transition.animateBarFade("$label-alpha")
     val slideDown = placement != FloatingBarPlacement.AtTop
     val pinBottom = placement == FloatingBarPlacement.AboveBottom
     val pivotY = if (slideDown) 0.75f else 0.25f
 
     val outerModifier =
-        if (animating) {
+        if (running) {
             modifier.floatingBarLayout(shadowBleed, pinBottom) { progress.value }
         } else {
             modifier
         }
     val innerModifier =
-        if (animating) {
+        if (running) {
             Modifier.graphicsLayer {
                     val p = progress.value
                     val slide = FloatingBarSlideDistance.toPx() * (1f - p)
@@ -187,17 +210,11 @@ fun FloatingBarVisibility(
 }
 
 @Composable
-private fun Transition<Boolean>.animateBarProgress(
-    animateEnter: Boolean,
-    label: String,
-): State<Float> =
+private fun Transition<Boolean>.animateBarProgress(label: String): State<Float> =
     animateFloat(
         transitionSpec = {
-            when {
-                targetState && !animateEnter -> snap()
-                targetState -> tween(FloatingBarEnterMs, easing = FastOutSlowInEasing)
-                else -> tween(FloatingBarExitMs, easing = FastOutSlowInEasing)
-            }
+            if (targetState) tween(FloatingBarEnterMs, easing = FastOutSlowInEasing)
+            else tween(FloatingBarExitMs, easing = FastOutSlowInEasing)
         },
         label = label,
     ) { shown ->
@@ -205,14 +222,9 @@ private fun Transition<Boolean>.animateBarProgress(
     }
 
 @Composable
-private fun Transition<Boolean>.animateBarFade(
-    animateEnter: Boolean,
-    label: String,
-): State<Float> =
+private fun Transition<Boolean>.animateBarFade(label: String): State<Float> =
     animateFloat(
-        transitionSpec = {
-            if (targetState && !animateEnter) snap() else foldFadeSpec(targetState)
-        },
+        transitionSpec = { foldFadeSpec(targetState) },
         label = label,
     ) { shown ->
         if (shown) 1f else 0f
@@ -232,7 +244,7 @@ private fun Modifier.floatingBarLayout(
     val placeable = measurable.measure(constraints.expandForBleed(hExtra, vExtra))
     val contentWidth = (placeable.width - hExtra).coerceAtLeast(0)
     val contentHeight = (placeable.height - vExtra).coerceAtLeast(0)
-    val layoutHeight = (contentHeight * progress()).roundToInt()
+    val layoutHeight = (contentHeight * progress()).roundToInt().coerceAtLeast(0)
     val placeY = if (pinBottom) layoutHeight - contentHeight - top else -top
     layout(contentWidth, layoutHeight) { placeable.placeRelative(-start, placeY) }
 }
@@ -263,10 +275,47 @@ private fun PaddingValues.isZero(): Boolean =
         calculateStartPadding(LayoutDirection.Ltr) == 0.dp &&
         calculateEndPadding(LayoutDirection.Ltr) == 0.dp
 
-private fun Constraints.expandForBleed(horizontalExtra: Int, verticalExtra: Int): Constraints =
-    copy(
-        minWidth = if (minWidth > 0) minWidth + horizontalExtra else 0,
-        maxWidth = if (hasBoundedWidth) maxWidth + horizontalExtra else Constraints.Infinity,
-        minHeight = if (minHeight > 0) minHeight + verticalExtra else 0,
-        maxHeight = if (hasBoundedHeight) maxHeight + verticalExtra else Constraints.Infinity,
+internal fun Constraints.expandForBleed(horizontalExtra: Int, verticalExtra: Int): Constraints {
+    val widthCap = maxBoundForOtherAxis(maxHeight)
+    val newMaxW =
+        if (hasBoundedWidth) {
+            (maxWidth.toLong() + horizontalExtra).coerceAtMost(widthCap.toLong()).toInt()
+        } else {
+            Constraints.Infinity
+        }
+    val heightCap = maxBoundForOtherAxis(newMaxW)
+    val newMaxH =
+        if (hasBoundedHeight) {
+            (maxHeight.toLong() + verticalExtra).coerceAtMost(heightCap.toLong()).toInt()
+        } else {
+            Constraints.Infinity
+        }
+    val minWCap = if (newMaxW == Constraints.Infinity) maxBoundForOtherAxis(newMaxH) else newMaxW
+    val newMinW =
+        if (minWidth > 0) {
+            (minWidth.toLong() + horizontalExtra).coerceAtMost(minWCap.toLong()).toInt()
+        } else {
+            0
+        }
+    val minHCap = if (newMaxH == Constraints.Infinity) maxBoundForOtherAxis(newMaxW) else newMaxH
+    val newMinH =
+        if (minHeight > 0) {
+            (minHeight.toLong() + verticalExtra).coerceAtMost(minHCap.toLong()).toInt()
+        } else {
+            0
+        }
+    return Constraints(
+        minWidth = newMinW,
+        maxWidth = newMaxW,
+        minHeight = newMinH,
+        maxHeight = newMaxH,
     )
+}
+
+private fun maxBoundForOtherAxis(otherMax: Int): Int =
+    when {
+        otherMax == Constraints.Infinity || otherMax <= ConstraintsMax13 -> ConstraintsMax18
+        otherMax <= ConstraintsMax15 -> ConstraintsMax16
+        otherMax <= ConstraintsMax16 -> ConstraintsMax15
+        else -> ConstraintsMax13
+    }

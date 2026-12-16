@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -103,9 +104,57 @@ class FloatingVisibilityTest : ComposeUiTest(motionScale = 1f) {
     }
 
     @Test
-    fun floatingBarCanEnterImmediatelyWhenAnimateEnterIsFalse() {
+    fun floatingBarReversesSmoothlyMidEnterAndMidExit() {
         var visible by mutableStateOf(false)
         var outerHeightPx = 0
+        var contentHeightPx = 0
+
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            FloatingBarVisibility(
+                visible = visible,
+                modifier =
+                    Modifier.testTag(BarOuterTag).onSizeChanged { outerHeightPx = it.height },
+                placement = FloatingBarPlacement.AboveBottom,
+            ) {
+                Box(
+                    Modifier.fillMaxWidth().height(40.dp).testTag(BarContentTag).onSizeChanged {
+                        contentHeightPx = it.height
+                    },
+                )
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+
+        // 进场中途折返隐藏：不应单帧闪灭，而应从中间高度平滑退回 0
+        compose.runOnIdle { visible = true }
+        compose.mainClock.advanceTimeByFrame()
+        advanceUi(70L)
+        val fullHeightPx = contentHeightPx
+        assertTrue("进场中段应处于半高", outerHeightPx in 1 until fullHeightPx)
+
+        compose.runOnIdle { visible = false }
+        compose.mainClock.advanceTimeByFrame()
+        advanceUi(16L)
+        assertTrue("进场中途折返隐藏时不应单帧闪灭", outerHeightPx in 1 until fullHeightPx)
+        compose.onAllNodesWithTag(BarContentTag).assertCountEquals(1)
+
+        // 退场中途再折返显示：不应单帧硬跳满高，而应继续平滑动画到满高
+        compose.runOnIdle { visible = true }
+        compose.mainClock.advanceTimeByFrame()
+        advanceUi(16L)
+        assertTrue("退场中途折返显示时不应单帧硬跳满高", outerHeightPx in 1 until fullHeightPx)
+
+        advanceUi(220L)
+        assertEquals("折返完成后应平滑回到满高", fullHeightPx, outerHeightPx)
+    }
+
+    @Test
+    fun floatingBarImmediateEnterReversesFromFullHeightOnImmediateHide() {
+        var visible by mutableStateOf(false)
+        var outerHeightPx = 0
+        var contentHeightPx = 0
 
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -114,7 +163,11 @@ class FloatingVisibilityTest : ComposeUiTest(motionScale = 1f) {
                 modifier = Modifier.onSizeChanged { outerHeightPx = it.height },
                 animateEnter = false,
             ) {
-                Box(Modifier.fillMaxWidth().height(32.dp).testTag(BarContentTag))
+                Box(
+                    Modifier.fillMaxWidth().height(32.dp).testTag(BarContentTag).onSizeChanged {
+                        contentHeightPx = it.height
+                    },
+                )
             }
         }
         compose.mainClock.advanceTimeByFrame()
@@ -123,8 +176,37 @@ class FloatingVisibilityTest : ComposeUiTest(motionScale = 1f) {
 
         compose.runOnIdle { visible = true }
         advanceUi(16L)
-        assertTrue("禁用进场动画时首帧应直接就位", outerHeightPx > 0)
-        compose.onAllNodesWithTag(BarContentTag).assertCountEquals(1)
+        val fullHeightPx = contentHeightPx
+        assertEquals("禁用进场动画时首帧应直接满高就位", fullHeightPx, outerHeightPx)
+
+        // 立刻反转隐藏：起点应为满高 1f，退场中段保持在 0..full 之间平滑收缩
+        compose.runOnIdle { visible = false }
+        compose.mainClock.advanceTimeByFrame()
+        advanceUi(50L)
+        assertTrue(
+            "免动画进场后立即反转隐藏应从满高平滑退场，实测=$outerHeightPx/$fullHeightPx",
+            outerHeightPx in 1 until fullHeightPx,
+        )
+    }
+
+    @Test
+    fun expandForBleedClampsNearConstraintPackingLimitsWithoutThrowing() {
+        val coupled =
+            Constraints(minWidth = 8_190, maxWidth = 8_190, minHeight = 65_534, maxHeight = 65_534)
+        val expandedCoupled = coupled.expandForBleed(160, 160)
+        assertTrue(expandedCoupled.maxWidth >= coupled.maxWidth)
+        assertTrue(expandedCoupled.maxHeight <= 65_534)
+
+        val nearMax =
+            Constraints(
+                minWidth = 262_100,
+                maxWidth = 262_142,
+                minHeight = 0,
+                maxHeight = Constraints.Infinity,
+            )
+        val expandedMax = nearMax.expandForBleed(200, 200)
+        assertEquals(262_142, expandedMax.maxWidth)
+        assertEquals(Constraints.Infinity, expandedMax.maxHeight)
     }
 
     private companion object {

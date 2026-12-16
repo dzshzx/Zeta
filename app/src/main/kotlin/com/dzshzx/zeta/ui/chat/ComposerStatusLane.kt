@@ -99,11 +99,12 @@ internal fun ComposerStatusLane(
     follow: FollowBottom,
     flow: ChatFlowState,
     modifier: Modifier = Modifier,
-    crew: CrewDockContent? = crewDockContent(conversation),
 ) {
     val summary = rememberComposerStatusSummary(conversation)
+    val crew = crewDockContent(conversation)
     val others = follow.following && (summary.agents != null || summary.todos != null)
     val shownCrew = rememberRetained(CrewSlot(crew).takeIf { crew != null || others })?.content
+    val shownSummary = rememberRetained(summary.takeIf { others }) ?: summary
     FloatingBarVisibility(
         visible = crew != null || others,
         placement = FloatingBarPlacement.AboveBottom,
@@ -125,17 +126,17 @@ internal fun ComposerStatusLane(
                 }
                 return@Row
             }
-            summary.todos?.let { todos ->
+            shownSummary.todos?.let { todos ->
                 TodoStatusPill(
                     todos = todos,
-                    position = summary.todoPosition,
-                    summary = summary.todoSummary,
+                    position = shownSummary.todoPosition,
+                    summary = shownSummary.todoSummary,
                     onClick = openTodos,
                     modifier = Modifier.weight(1f),
                 )
             }
-            summary.agents?.let { agents ->
-                if (summary.todos == null && agents.agentsOnly) {
+            shownSummary.agents?.let { agents ->
+                if (shownSummary.todos == null && agents.agentsOnly) {
                     var expanded by rememberSaveable(conversation.key) { mutableStateOf(false) }
                     AgentDock(
                         agents,
@@ -148,7 +149,7 @@ internal fun ComposerStatusLane(
                             extraBackgroundTasks(conversation).filter { it.kind == TaskKind.Agent }
                         agentRows(conversation.agentTree, extra)
                     }
-                } else if (summary.todos == null) {
+                } else if (shownSummary.todos == null) {
                     AgentStatusRow(
                         agents = agents,
                         onClick = openAgents,

@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,7 +71,6 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ResultCardPolicy
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FloatingOverlayVisibility
-import com.dzshzx.zeta.ui.components.FloatingShadowBleed
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -160,6 +160,7 @@ internal fun ResultCard(
     OverlayBackHandler(shown) { dismiss() }
 
     val below = with(density) { (CardMargin + bottomInset).roundToPx() }
+    val verticalBleedPx = with(density) { (ShadowRoom + CardMargin).roundToPx() }
     Box(
         modifier =
             modifier
@@ -167,7 +168,7 @@ internal fun ResultCard(
                 .padding(
                     start = CardMargin,
                     end = CardMargin,
-                    top = FloatingShadowBleed,
+                    top = ShadowRoom,
                     bottom = CardMargin + bottomInset,
                 ),
         contentAlignment = Alignment.BottomCenter,
@@ -178,9 +179,18 @@ internal fun ResultCard(
                 slideInVertically(
                     spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
                 ) {
-                    it + below
+                    (it - verticalBleedPx).coerceAtLeast(0) + below
                 } + fadeIn(tween(160)),
-            exit = slideOutVertically(tween(220)) { it + below } + fadeOut(tween(200)),
+            exit =
+                slideOutVertically(tween(220)) { (it - verticalBleedPx).coerceAtLeast(0) + below } +
+                    fadeOut(tween(200)),
+            shadowBleed =
+                PaddingValues(
+                    start = CardMargin,
+                    end = CardMargin,
+                    top = ShadowRoom,
+                    bottom = CardMargin,
+                ),
             label = "result-card",
         ) {
             ResultPanel(
@@ -414,6 +424,8 @@ internal fun recommendedResultCardTimeoutMs(context: Context, baseMs: Long): Lon
 }
 
 private val CardMargin = 12.dp
+
+private val ShadowRoom = 16.dp
 
 private val CardCorner = ZetaCorner.Sheet
 private val ResultPanelShape = SquircleShape(CardCorner)

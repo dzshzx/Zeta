@@ -15,8 +15,10 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -26,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -49,6 +52,7 @@ import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
+import com.dzshzx.zeta.ui.components.whileStarted
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -186,10 +190,13 @@ private fun ConversationInput(
     val input = draft.input
     val attachments = draft.attachments
     val uploads = draft.uploads
-    val crew = crewDockContent(conversation)
+    val hasLiveCrew = whileStarted {
+        conversation.workflows.any { it.running } || conversation.swarmCrew?.live == true
+    }
     val hostCpu = rememberHostCpu(conversation.backend, active = hasItems)
     BottomBarColumn(
-        transientHeader = crew == null,
+        keepHeaderInAnchor = hasLiveCrew,
+        resetStickyHeader = follow.following,
         onHeights = onBarHeights,
         modifier = modifier,
         header = {
@@ -197,7 +204,6 @@ private fun ConversationInput(
                 conversation = conversation,
                 follow = follow,
                 flow = flow,
-                crew = crew,
                 modifier = Modifier.padding(bottom = 6.dp),
             )
         },
@@ -336,37 +342,78 @@ private fun ConversationInput(
 }
 
 /**
- * 底部输入区两段测量布局：同一次测量得出含上方状态条的总高（供列表底留白）与回底按钮锚点高。 [transientHeader] 为 true
- * 时（普通步骤/代理胶囊，上滑离底即收起），锚点高不计入状态条，避免回底按钮随收起下坠； 常驻停靠栏（工作流 / 蜂群）时计入状态条，让回底按钮留在其上方。
+ * 底部输入区两段测量布局：在摆放阶段同步上报含上方状态条的总高（供列表底留白）与回底按钮锚点高，避免固有尺寸查询写入试探值。
+ * - 普通步骤/代理胶囊（[keepHeaderInAnchor] 为 false）不计入锚点高，上滑收起时回底按钮原地浮现不下坠；
+ * - 常驻停靠栏（工作流 / 蜂群，[keepHeaderInAnchor] 为 true）计入锚点高；在离底状态下任务结束并播放退场动画期间， 保持粘性计入直到状态条高度归零（或
+ *   [resetStickyHeader] 回到贴底态），防止回底按钮首帧瞬移叠压在退场停靠栏上。
  */
 @Composable
 internal fun BottomBarColumn(
-    transientHeader: Boolean,
+    keepHeaderInAnchor: Boolean,
     onHeights: (totalPx: Int, anchorPx: Int) -> Unit,
     modifier: Modifier = Modifier,
+    resetStickyHeader: Boolean = false,
     header: @Composable () -> Unit,
     body: @Composable () -> Unit,
 ) {
+    val latestKeep by rememberUpdatedState(keepHeaderInAnchor)
+    val latestReset by rememberUpdatedState(resetStickyHeader)
+    val latestOnHeights by rememberUpdatedState(onHeights)
+    val tracker = remember { BottomBarHeightTracker() }
+    val measurePolicy = remember {
+        MeasurePolicy { measurables, constraints ->
+            val topPad = 4.dp.roundToPx()
+            val loose = constraints.copy(minHeight = 0)
+            val headerPlaceable = measurables[0].measure(loose)
+            val bodyPlaceable = measurables[1].measure(loose)
+            val width = maxOf(headerPlaceable.width, bodyPlaceable.width)
+            val totalHeight = topPad + headerPlaceable.height + bodyPlaceable.height
+            layout(width, totalHeight) {
+                val anchorHeight =
+                    topPad +
+                        tracker.headerForAnchor(
+                            headerHeight = headerPlaceable.height,
+                            keep = latestKeep,
+                            resetSticky = latestReset,
+                        ) +
+                        bodyPlaceable.height
+                if (tracker.shouldReport(totalHeight, anchorHeight)) {
+                    latestOnHeights(totalHeight, anchorHeight)
+                }
+                headerPlaceable.placeRelative(0, topPad)
+                bodyPlaceable.placeRelative(0, topPad + headerPlaceable.height)
+            }
+        }
+    }
     Layout(
         modifier = modifier,
         content = {
             Box { header() }
             Box { body() }
         },
-    ) { measurables, constraints ->
-        val topPad = 4.dp.roundToPx()
-        val loose = constraints.copy(minHeight = 0)
-        val headerPlaceable = measurables[0].measure(loose)
-        val bodyPlaceable = measurables[1].measure(loose)
-        val width = maxOf(headerPlaceable.width, bodyPlaceable.width)
-        val totalHeight = topPad + headerPlaceable.height + bodyPlaceable.height
-        val anchorHeight =
-            topPad + (if (transientHeader) 0 else headerPlaceable.height) + bodyPlaceable.height
-        onHeights(totalHeight, anchorHeight)
-        layout(width, totalHeight) {
-            headerPlaceable.placeRelative(0, topPad)
-            bodyPlaceable.placeRelative(0, topPad + headerPlaceable.height)
+        measurePolicy = measurePolicy,
+    )
+}
+
+private class BottomBarHeightTracker {
+    private var stickyHeader = false
+    private var lastTotal = -1
+    private var lastAnchor = -1
+
+    fun headerForAnchor(headerHeight: Int, keep: Boolean, resetSticky: Boolean): Int {
+        if (keep) {
+            stickyHeader = true
+        } else if (headerHeight == 0 || resetSticky) {
+            stickyHeader = false
         }
+        return if (stickyHeader) headerHeight else 0
+    }
+
+    fun shouldReport(total: Int, anchor: Int): Boolean {
+        if (total == lastTotal && anchor == lastAnchor) return false
+        lastTotal = total
+        lastAnchor = anchor
+        return true
     }
 }
 

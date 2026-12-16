@@ -175,14 +175,17 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
     var lensScreen by remember(focus) { mutableStateOf(screen) }
     if (screen != null) lensScreen = screen
 
+    val verticalBleedPx = with(LocalDensity.current) { (CapsuleVerticalBleed * 2).roundToPx() }
     FloatingOverlayVisibility(
         visibleState = visibility,
         enter =
             slideInVertically(spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)) {
-                -it
+                -(it - verticalBleedPx).coerceAtLeast(0)
             } + fadeIn(tween(160)),
-        exit = slideOutVertically(tween(160)) { -it } + fadeOut(tween(140)),
-        shadowBleed = PaddingValues(vertical = 12.dp),
+        exit =
+            slideOutVertically(tween(160)) { -(it - verticalBleedPx).coerceAtLeast(0) } +
+                fadeOut(tween(140)),
+        shadowBleed = PaddingValues(vertical = CapsuleVerticalBleed),
         label = "status-capsule",
     ) {
         val headerSource = remember { MutableInteractionSource() }
@@ -698,6 +701,7 @@ private fun SupplementInput(
 
 private const val StaleTouchMs = 1_500L
 
+private val CapsuleVerticalBleed = 12.dp
 private val CapsuleCorner = 22.dp
 private val StageOuterCorner = 28.dp
 private val TitlePillMaxWidth = 128.dp
