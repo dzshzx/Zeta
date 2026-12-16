@@ -6,6 +6,7 @@ package agybridge
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"io"
 	"regexp"
 	"strconv"
@@ -92,9 +93,8 @@ var ClientVersion = "dev"
 
 // minAgyVersion：Zeta 要求 agy >= 1.5.32（默认开启 outbound gzip、逐轮分叉 session/fork _meta.jetbrains.air.fork.messageId 与 `agy login --no-browser`）。
 var (
-	minAgyVersion      = [3]int{1, 5, 32}
-	minAgyVersionLabel = "1.5.32"
-	semverTriplet      = regexp.MustCompile(`\b(\d+)\.(\d+)\.(\d+)`)
+	minAgyVersion = [3]int{1, 5, 32}
+	semverTriplet = regexp.MustCompile(`\b(\d+)\.(\d+)\.(\d+)`)
 )
 
 // initializeACP 用 Zeta 的名字握手，并要求 agy 报的版本（agentInfo.version）不低于 minAgyVersion。
@@ -114,11 +114,12 @@ func initializeACP(c *bridgekit.Client, clientVersion string, caps map[string]an
 	}
 	_ = json.Unmarshal(raw, &res)
 	version := strings.TrimSpace(res.AgentInfo.Version)
+	minLabel := fmt.Sprintf("%d.%d.%d", minAgyVersion[0], minAgyVersion[1], minAgyVersion[2])
 	if version == "" {
-		return nil, locales.Err("errAgyVersionUnknown", "min", minAgyVersionLabel)
+		return nil, locales.Err("errAgyVersionUnknown", "min", minLabel)
 	}
 	if !agyVersionAtLeast(version, minAgyVersion) {
-		return nil, locales.Err("errAgyTooOld", "version", version, "min", minAgyVersionLabel)
+		return nil, locales.Err("errAgyTooOld", "version", version, "min", minLabel)
 	}
 	return raw, nil
 }

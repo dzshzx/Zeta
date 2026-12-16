@@ -61,7 +61,7 @@ func TestCodexAstraRepriceOnce(t *testing.T) {
 	if _, err := ctx.DB.Exec("DELETE FROM meta WHERE key=?", codexAstraRepriceMetaKey); err != nil {
 		t.Fatal(err)
 	}
-	if err := repriceCodexAstraOnce(ctx.DB); err != nil {
+	if err := runRepairs(ctx.DB); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range cases {
@@ -73,7 +73,7 @@ func TestCodexAstraRepriceOnce(t *testing.T) {
 	if _, err := alignPrices(ctx.DB, ctx, src, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := repriceCodexAstraOnce(ctx.DB); err != nil {
+	if err := runRepairs(ctx.DB); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range cases {
@@ -119,7 +119,7 @@ func TestCodexUpgradeReplaysInheritedServiceTier(t *testing.T) {
 	if _, err := ctx.DB.Exec("DELETE FROM meta WHERE key=?", ultrafastRepriceMetaKey); err != nil {
 		t.Fatal(err)
 	}
-	if err := repriceUltrafastOnce(ctx.DB); err != nil {
+	if err := runRepairs(ctx.DB); err != nil {
 		t.Fatal(err)
 	}
 	syncFiles()
@@ -131,7 +131,7 @@ func TestCodexUpgradeReplaysInheritedServiceTier(t *testing.T) {
 		!approx(got[1].Float("cost"), initial[1].Float("cost")) || !approx(got[0].Float("cost"), 6*got[1].Float("cost")) {
 		t.Fatalf("未按原始日志纠正档位、金额和同步序号 %v", got)
 	}
-	if err := repriceUltrafastOnce(ctx.DB); err != nil {
+	if err := runRepairs(ctx.DB); err != nil {
 		t.Fatal(err)
 	}
 	if next := syncFiles(); next.FilesRead != 0 || next.EventsAdded != 0 {
@@ -165,7 +165,7 @@ func TestCodexUpgradeReplaysInheritedServiceTier(t *testing.T) {
 	if _, err := ctx.DB.Exec("DELETE FROM meta WHERE key=?", ultrafastRepriceMetaKey); err != nil {
 		t.Fatal(err)
 	}
-	if err := repriceUltrafastOnce(ctx.DB); err != nil {
+	if err := runRepairs(ctx.DB); err != nil {
 		t.Fatal(err)
 	}
 	syncFiles()
@@ -716,7 +716,7 @@ func TestReviewFixesPlaceholderSyncJitterAndMonotonicUpsert(t *testing.T) {
 	if _, err := ctx.DB.Exec("DELETE FROM meta WHERE key=?", usageCalibrationRepairMetaKey); err != nil {
 		t.Fatal(err)
 	}
-	if err := runCalibrationRepairsOnce(ctx.DB); err != nil {
+	if err := runRepairs(ctx.DB); err != nil {
 		t.Fatal(err)
 	}
 	mythosCost := mustQuery(t, ctx, "SELECT cost FROM events WHERE ukey='m_mythos_old'")[0]
@@ -739,7 +739,7 @@ func TestReviewFixesPlaceholderSyncJitterAndMonotonicUpsert(t *testing.T) {
 	if _, err := ctx.DB.Exec("DELETE FROM meta WHERE key=?", ultrafastRepriceMetaKey); err != nil {
 		t.Fatal(err)
 	}
-	if err := repriceUltrafastOnce(ctx.DB); err != nil {
+	if err := runRepairs(ctx.DB); err != nil {
 		t.Fatal(err)
 	}
 	if got := mustQuery(t, ctx, "SELECT ukey FROM events WHERE ukey IN ('m_ultrafast_old', 'm_fast_old') AND cost IS NULL"); len(got) != 1 || got[0]["ukey"] != "m_ultrafast_old" {

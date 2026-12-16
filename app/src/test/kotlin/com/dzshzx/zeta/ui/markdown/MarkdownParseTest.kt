@@ -274,6 +274,12 @@ class MarkdownParseTest {
                 "~~~js\n  a\r\n\t b\n~~~\n\n   ```\n    c\n   ```",
                 "一段\n\n- **列表**\n- 带有 `代码` 的一行\n\n| 甲 | 乙 |\n|---|---|\n| 值 | 数 |",
                 "前文\n\n\\(x + 1\\) 后面还有补充\n\n# 标题\n\n> 可见正文",
+                "It's a plain line, with \"quotes\" (and 50% - ish). Next one; done. See www.example.org",
+                "1. 编号\n\n1) 编号\n\na. b) 不是编号. 2. 3\n\nSee a@b.org, ok",
+                "他说“好的”——然后‘停’了……再接着 - 写\n- 列表",
+                "```go\ns := `raw`\nt := ``\n``\n```\n后续 `code`",
+                "````md\n```kt\nval x = 1\n```\n````\n结束",
+                "~~~sh\necho ~ ~~ `date`\n~~~\n结束",
             )
         val session = StreamingGfmParserSession()
         for (source in samples) {

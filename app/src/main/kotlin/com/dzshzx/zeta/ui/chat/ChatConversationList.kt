@@ -140,8 +140,7 @@ private fun ConversationList(
     val pageBackdrop = LocalPageBackdrop.current as? PageLayerBackdrop
     ProvideSelectionScrollViewport(
         scrollable = listState,
-        topInset = contentPadding.calculateTopPadding(),
-        bottomInset = contentPadding.calculateBottomPadding(),
+        contentPadding = contentPadding,
         onSelectionChange = follow::onSelectionChange,
         modifier = Modifier.fillMaxSize(),
     ) {

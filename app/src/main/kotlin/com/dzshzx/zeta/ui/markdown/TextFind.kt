@@ -21,7 +21,6 @@ import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.textHighlight
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 页面内查找：给正文加高亮。由聊天页提供，Markdown 文字块和提问气泡读取。 */
@@ -109,7 +108,7 @@ private fun findStyles(): Pair<SpanStyle, SpanStyle> {
 }
 
 /**
- * 能被页面内查找高亮的一段文字。没在查找、或不知道属于哪条消息时就是普通的 [Text]。 [block] 是这段文字在消息里的编号（Markdown 块的源码偏移，纯文本为
+ * 能被页面内查找高亮的一段文字。没在查找、或不知道属于哪条消息时就是普通的 [SelectableText]。 [block] 是这段文字在消息里的编号（Markdown 块的源码偏移，纯文本为
  * 0），和查找时切的段对应。行内公式的原文不参与查找（[searchableText]）。
  */
 @Composable
@@ -182,16 +181,13 @@ private fun highlightOccurrences(
     current: IntRange?,
     soft: SpanStyle,
     strong: SpanStyle,
-): AnnotatedString {
-    if (ranges.isEmpty()) return text
-    return buildAnnotatedString {
-        append(text)
-        for (range in ranges) addStyle(
-            if (range == current) strong else soft,
-            range.first,
-            range.last + 1,
-        )
-    }
+): AnnotatedString = buildAnnotatedString {
+    append(text)
+    for (range in ranges) addStyle(
+        if (range == current) strong else soft,
+        range.first,
+        range.last + 1,
+    )
 }
 
 private fun currentMatchBounds(

@@ -4,7 +4,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * 看大图时要保存或分享的一张图：查看器显示它用的那份原始字节（[ImageStore.original]），按字节认出的类型和据此起的文件名。 具体的存相册与分享动作由看图页调用
+ * 看大图时要保存或分享的一张图：查看器显示它用的那份原始字节，按字节认出的类型和据此起的文件名。 具体的存相册与分享动作由看图页调用
  * [saveToGallery]、[writeShareFile] 与 [share] 完成。
  */
 class ImageExport(val bytes: ByteArray, val mime: String, val fileName: String) {

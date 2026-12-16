@@ -142,7 +142,7 @@ class StreamingGfmParserSession {
                     // 围栏必须有真实的第一行，且代码中没有可能提前关闭围栏的记号。
                     if (body > projection.keep || original.indexOf('\r', start) >= 0) return null
                     val end = original.lastIndexOf('\n').coerceAtLeast(body)
-                    val marker = original[start]
+                    val marker = original.substring(start, start + 3)
                     if (original.indexOf(marker, body) < end) return null
                     MarkdownCodeBlock(start, last.language, original.substring(body, end))
                 }
@@ -155,13 +155,22 @@ class StreamingGfmParserSession {
         return MarkdownDocument(previousBlocks)
     }
 
-    /** 只放行不会产生块记号、行内格式、自动链接、转义或折叠空白的字符；拿不准就交还 GFM。 */
+    /** 只放行不会产生块记号、行内格式、自动链接、转义或折叠空白的字符；拿不准就交还 GFM。半角句点只在字母之后、空格之前放行，右括号不跟在数字后，避开编号列表、网址和还没写完的句尾。 */
     private fun isPlainLine(source: String, start: Int, from: Int): Boolean {
         if (!source[start].isLetterOrDigit()) return false
         for (i in from until source.length) {
             val c = source[i]
             if (c == ' ' && source[i - 1] != ' ') continue
-            if (c in '\u3001'..'\u303f' || c in '\uff01'..'\uff60' || c.isLetterOrDigit()) continue
+            if (c == '.' && source[i - 1].isLetter() && source.getOrNull(i + 1) == ' ') continue
+            if (c == ')' && !source[i - 1].isDigit()) continue
+            if (
+                c.isLetterOrDigit() ||
+                    c in '\u3001'..'\u303f' ||
+                    c in '\uff01'..'\uff60' ||
+                    c in '\u2013'..'\u2026' ||
+                    c in ",;'\"(%-"
+            )
+                continue
             return false
         }
         return true

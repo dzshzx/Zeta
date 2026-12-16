@@ -134,18 +134,18 @@ internal fun isIndicatorItemInGlassBand(
                     // 数据刚换过、布局还没追上时先别冻结。
                     item == null || item.id != row.key -> true
                     item is WorkItem -> item.running
-                    else -> busy && index == shown.lastIndex && blankStreamingKey(item) != null
+                    else -> busy && index == shown.lastIndex && isBlankStreaming(item)
                 }
             }
         }
     }
 }
 
-private fun blankStreamingKey(last: ChatItem?): String? =
-    when (last) {
-        is AnswerItem -> last.id.takeIf { last.streaming && last.text.isBlank() }
-        is ThoughtItem -> last.id.takeIf { last.streaming && last.text.isBlank() }
-        else -> null
+private fun isBlankStreaming(item: ChatItem): Boolean =
+    when (item) {
+        is AnswerItem -> item.streaming && item.text.isBlank()
+        is ThoughtItem -> item.streaming && item.text.isBlank()
+        else -> false
     }
 
 @OptIn(ExperimentalCoroutinesApi::class)

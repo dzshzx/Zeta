@@ -74,8 +74,7 @@ fun LazyStaticMarkdown(
             ProvideSelectionScrollViewport(
                 scrollable = listState,
                 modifier = modifier,
-                topInset = contentPadding.calculateTopPadding(),
-                bottomInset = contentPadding.calculateBottomPadding(),
+                contentPadding = contentPadding,
             ) {
                 TextSelectionContainer(scrollsInternally = true) {
                     LazyColumn(

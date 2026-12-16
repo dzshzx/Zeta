@@ -275,8 +275,8 @@ func (a *Page) modeMenu(p *chatPane, showName bool) {
 		if allowAllGroup {
 			m.Heading(locales.ComposerModeGroup())
 		}
-		for _, mode := range chat.PermissionModesForInfo(info) {
-			m.Choice(mode.Label(), mode.Value == current).OnClick(viewstate.Action(func() {
+		for _, mode := range info.In(i18n.Locale()).PermissionModeOptions {
+			m.Choice(mode.Label, mode.Value == current).OnClick(viewstate.Action(func() {
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &mode.Value) })
 			}))
 		}

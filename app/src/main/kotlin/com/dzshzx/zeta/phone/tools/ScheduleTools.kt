@@ -413,15 +413,13 @@ internal object ScheduleTools : PhoneToolGroup {
     private fun given(input: JsonObject, key: String) =
         input[key].let { it != null && it !is JsonNull }
 
-    private fun allowedModes(targetHarness: String): List<String> =
-        Harnesses.desc(targetHarness).permissionModes
-
     private fun validateMode(mode: String, targetHarness: String): String {
-        if (Harnesses.desc(targetHarness).permissionModeOption(mode) != null) return mode
+        val desc = Harnesses.desc(targetHarness)
+        if (desc.permissionModeOption(mode) != null) return mode
         val picks = picksOf(targetHarness)
         throw BadInput(
             "permission_mode 只能是 " +
-                allowedModes(targetHarness).joinToString("、") +
+                desc.permissionModes.joinToString("、") +
                 if (picks.isEmpty()) "" else "，或用逗号连起来的「键=值」（没写的键照设备设置）：$picks",
         )
     }

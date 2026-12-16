@@ -22,6 +22,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -350,43 +351,14 @@ func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, 
 	return atomicfile.Write(path, append(encoded, '\n'), 0o600)
 }
 
-// resolveSettingsWritePath 解析 settings.json 的写入目标路径，在目标文件已存在或为悬空符号链接时
-// 均追踪到最终目标以避免原子替换破坏符号链接，同时限制跳数以拦截循环链接。
+// resolveSettingsWritePath 是 settings.json 实际要写的位置：原子替换会把符号链接换成普通文件，所以先解到最终目标，
+// 目标还不存在的也解。解完仍是链接说明成环或读不了，报错。
 func resolveSettingsWritePath(path string) (string, error) {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		return real, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", err
-	}
-	cur := path
-	const maxSymlinkHops = 40
-	for range maxSymlinkHops {
-		fi, err := os.Lstat(cur)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				break
-			}
-			return "", err
-		}
-		if fi.Mode()&os.ModeSymlink == 0 {
-			break
-		}
-		target, err := os.Readlink(cur)
-		if err != nil {
-			return "", err
-		}
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(cur), target)
-		}
-		cur = filepath.Clean(target)
-	}
-	if fi, err := os.Lstat(cur); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+	real := fsutil.RealPath(path)
+	if fsutil.IsLink(real) {
 		return "", &os.PathError{Op: "readlink", Path: path, Err: syscall.ELOOP}
 	}
-	if realDir, err := filepath.EvalSymlinks(filepath.Dir(cur)); err == nil {
-		cur = filepath.Join(realDir, filepath.Base(cur))
-	}
-	return cur, nil
+	return real, nil
 }
 
 func loadAgySettingsMap(path string) (map[string]json.RawMessage, bool, error) {

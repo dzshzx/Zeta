@@ -57,6 +57,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.core.formatElapsed
+import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.tools.BrowserTools
 import com.dzshzx.zeta.ui.browser.BrowserStepButton
@@ -706,7 +707,6 @@ private fun rememberWorkGroupTitle(
         else -> if (toolCount > 0) Strings.chatStepsDone(toolCount) else Strings.chatThinkingDone()
     }
 
-private val ThinkingWhitespaceRegex = Regex("\\s+")
 private val ThinkingImageRegex = Regex("""!\[([^\]\n]*)]\([^)\n]*\)""")
 private val ThinkingLinkRegex = Regex("""\[([^\]\n]*)]\([^)\n]*\)""")
 private val ThinkingQuotePrefixRegex = Regex("""^(?:>\s*)+""")
@@ -775,10 +775,9 @@ private fun cleanThinkingPreviewLine(rawLine: String): String? {
     }
     if ('[' in s) s = s.replace(ThinkingImageRegex, "$1").replace(ThinkingLinkRegex, "$1")
     s = s.replace("**", "").replace("__", "").replace("`", "")
-    if ("  " in s || s.any { it != ' ' && (it.isWhitespace() || it == '\u0085') }) {
-        s = s.replace(ThinkingWhitespaceRegex, " ")
-    }
-    return s.trim().ifEmpty { null }
+    // 多数行本来就规整，先看一眼，免得每行都跑正则。
+    val irregular = "  " in s || s.any { it != ' ' && (it.isWhitespace() || it == '\u0085') }
+    return (if (irregular) s.singleLine() else s.trim()).ifEmpty { null }
 }
 
 private fun isThinkingFenceOrDivider(trimmed: String): Boolean =

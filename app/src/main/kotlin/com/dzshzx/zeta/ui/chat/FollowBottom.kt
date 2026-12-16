@@ -82,13 +82,15 @@ class FollowBottom(
             resumeAfterSelection = following
             following = false
         } else if (
-            resumeAfterSelection &&
-                !scrollable.isScrollInProgress &&
-                !scrollable.canScrollForward &&
-                canAutoResume()
+            resumeAfterSelection && !scrollable.isScrollInProgress && !scrollable.canScrollForward
         ) {
-            following = true
+            resumeIfAllowed()
         }
+    }
+
+    /** 停在最底端时恢复跟随；正在选字或调用方不许自动恢复时不动。 */
+    private fun resumeIfAllowed() {
+        if (!selecting && canAutoResume()) following = true
     }
 
     fun pause() {
@@ -111,9 +113,7 @@ class FollowBottom(
             when (interaction) {
                 is DragInteraction.Start -> pause()
                 is DragInteraction.Stop,
-                is DragInteraction.Cancel ->
-                    if (!scrollable.canScrollForward && !selecting && canAutoResume())
-                        following = true
+                is DragInteraction.Cancel -> if (!scrollable.canScrollForward) resumeIfAllowed()
             }
         }
     }
@@ -125,7 +125,7 @@ class FollowBottom(
                 scrollable.canScrollBackward
         }
             .collect { settledAtEnd ->
-                if (settledAtEnd && !selecting && canAutoResume()) following = true
+                if (settledAtEnd) resumeIfAllowed()
             }
     }
 

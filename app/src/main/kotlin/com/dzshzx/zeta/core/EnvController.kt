@@ -272,11 +272,11 @@ class EnvController(
         }
     }
 
-    private fun requestAccountState(harness: String): () -> AccountsState? {
+    private fun requestClaudeAccounts(): () -> AccountsState? {
         val bridge = bridgeProvider()?.accounts ?: return { null }
         val latch = java.util.concurrent.CountDownLatch(1)
         val loaded = java.util.concurrent.atomic.AtomicReference<AccountsState?>()
-        bridge.refreshAccounts(Backends.LOCAL, harness) { state ->
+        bridge.refreshAccounts(Backends.LOCAL, Harnesses.CLAUDE) { state ->
             loaded.set(state)
             latch.countDown()
         }
@@ -288,7 +288,7 @@ class EnvController(
 
     private fun readClaudeAccount(config: LinuxEnvConfig): AccountStatus? =
         claudeAccountOf(
-            request = { requestAccountState(Harnesses.CLAUDE) },
+            request = ::requestClaudeAccounts,
             authStatus = {
                 LinuxEnv.run(
                         config,

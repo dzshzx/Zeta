@@ -98,11 +98,6 @@ func setCodexPermission(s *object, key, value string) {
 	}
 }
 
-// rejectCodexMode：Codex 的默认权限逐项设（SetPermissionField），没有单一的默认模式。
-func rejectCodexMode(*object, string) error {
-	return locales.Err("errConfigUnsupported", "tool", harnessdef.Codex.DisplayName())
-}
-
 func (st *Store) setCodexDefaultModel(ctx context.Context, model string) (Defaults, error) {
 	model = strings.TrimSpace(model)
 	return st.editCodexWindow(func(s *object, _ int64) error {

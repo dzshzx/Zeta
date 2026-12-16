@@ -362,16 +362,11 @@ func (p *Page) permissionModeRow(l *widget.List, d coreapi.Defaults, disabled bo
 		p.permissionFieldRows(l, h.In(i18n.Locale()).PermissionFields, d, disabled)
 		return
 	}
-	modes := chat.PermissionModesForInfo(h)
 	title, unset := locales.ClaudecfgDefaultMode(), h.DefaultMode
 	if h.Caps.ToolPermission {
 		title = locales.ClaudecfgDefaultModeShort()
 	}
-	values := make([]string, len(modes))
-	labels := make([]string, len(modes))
-	for i, m := range modes {
-		values[i], labels[i] = m.Value, m.Label()
-	}
+	values, labels := optionChoices(h.PermissionModeOptions, "")
 	valueChoice(l, "default-mode", title, values, labels, cmp.Or(d.PermissionMode, unset), disabled, func(mode string) {
 		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
 			return p.opts.Core.SetDefaultPermissionMode(ctx, mode)
