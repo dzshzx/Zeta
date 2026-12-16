@@ -22,6 +22,8 @@
 | `ZETA_LINUX_USER` | `zeta.linuxUser` | 设备 Debian 内的用户名 | `zeta` |
 | `LATENCY_ALIAS` | `zeta.latencyAlias` | `remote-latency.sh` 测速用的 SSH 别名 | 无 |
 
+维护者本机环境信息不入库，记录在主工作区根目录未跟踪的 `CLAUDE.local.md`（在 `worktree` 中取 `git rev-parse --path-format=absolute --git-common-dir` 的上级目录）。
+
 ## 模拟器环境与坑
 
 - **规格**：Android 17 x86_64（`android-37.0;google_apis;x86_64`，`1220×2656`、`520 dpi`）；需开启开发者选项（否则系统跟踪立即退出）并授予测试版 `POST_NOTIFICATIONS`。
