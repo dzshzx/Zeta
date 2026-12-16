@@ -504,6 +504,14 @@ func (c *Conversation) chooseModel(value string) {
 	prevModel, prevReported, prevEffort := c.model, c.reportedModel, c.effort
 	nextModel := c.modelFor(value)
 	c.model = nextModel
+	if c.fork != nil {
+		c.fork.model = ""
+		if c.fork.effort != "" {
+			if known, levels := c.modelSupportedEfforts(value); (known || sessionproto.IsCodexMode(c.fork.effort)) && !slices.Contains(levels, c.fork.effort) {
+				c.fork.effort = ""
+			}
+		}
+	}
 	// 上次 init 报的模型作废，下一轮的 init 再报实际用的
 	c.reportedModel = ""
 	if c.proc == nil {
@@ -721,6 +729,9 @@ func (c *Conversation) chooseEffort(value string) {
 	}
 	prevEffort := c.effort
 	c.effort = value
+	if c.fork != nil {
+		c.fork.effort = ""
+	}
 	if c.proc == nil {
 		c.effortTouched = true
 		if value == "" && prevEffort != "" {

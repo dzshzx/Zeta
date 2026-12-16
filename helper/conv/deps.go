@@ -123,8 +123,9 @@ type PollConfig struct {
 type Harness struct {
 	// DefaultMode 是这种工具设置里新对话的默认权限模式，没设时为空或这种工具的默认
 	DefaultMode func() string
-	// AutoApproves 说权限模式 mode 合上这种工具现在的设置，会不会不经人过目就放行；nil 时只看模式本身（harnessdef.IsAutoApproveMode）
-	AutoApproves func(mode string) bool
+	// AutoApproves 说权限模式 mode 合上这种工具现在的设置（或桥接上报的生效配置 configPerms），会不会不经人过目就放行；
+	// nil 时只看模式本身（harnessdef.IsAutoApproveMode）
+	AutoApproves func(mode string, configPerms map[string]string) bool
 	// DefaultSpeed 是这种工具设置里新对话的默认速度档，没设时为空；没有速度档的工具为 nil
 	DefaultSpeed func() string
 	// Quota 收下这种工具给的这台主机的订阅额度（核心里接到额度存储，quota.get 读的那份）：输出里的 rate_limit_event、

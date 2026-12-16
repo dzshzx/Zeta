@@ -124,6 +124,7 @@ type Conversation struct {
 	extraDirs              []string
 	sandbox                bool
 	modes                  modes
+	configPermissions      map[string]string
 	allow                  allowAll
 	rawCommands            json.RawMessage
 	commands               json.RawMessage

@@ -2,8 +2,11 @@ package codexbridge
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
@@ -326,4 +329,225 @@ func TestResumeWithDefaultModelUsesConfigModel(t *testing.T) {
 	if open.Model != "gpt-5.5" {
 		t.Fatalf("续接时明说用默认模型，应带上配置里的默认，实际 %q", open.Model)
 	}
+}
+
+func TestDangerFullAccessAutoAcceptsMCPToolCallsOnly(t *testing.T) {
+	t.Run("v0.8.29 完全放行配置自动同意 mcp_tool_call", func(t *testing.T) {
+		h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}}, map[string]any{
+			"approval_policy":    "on-request",
+			"approvals_reviewer": "user",
+			"sandbox_mode":       "danger-full-access",
+		})
+		h.initialize("thread/start", "gpt-5.4")
+
+		var got map[string]any
+		_ = json.Unmarshal(h.srv.request("ask-mcp", "mcpServer/elicitation/request", map[string]any{
+			"serverName": "toy",
+			"mode":       "form",
+			"_meta":      map[string]any{"codex_approval_kind": "mcp_tool_call"},
+		}).Result, &got)
+		if want := map[string]any{"action": "accept", "content": map[string]any{}}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("danger-full-access 下 mcp_tool_call 答复 = %v，应为 %v", got, want)
+		}
+
+		// MCP 表单与命令确认仍转发给用户
+		h.srv.send(map[string]any{"id": "ask-form", "method": "mcpServer/elicitation/request", "params": map[string]any{"serverName": "toy", "mode": "form"}})
+		ev := h.waitEvent(func(m map[string]any) bool { return m["type"] == "control_request" })
+		if req, _ := ev["request"].(map[string]any); req["subtype"] != "elicitation" {
+			t.Fatalf("MCP 表单应转发给用户，实际 %v", ev)
+		}
+	})
+
+	t.Run("workspace-write 下 mcp_tool_call 转发给用户确认", func(t *testing.T) {
+		h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}}, map[string]any{
+			"approval_policy": "on-request",
+			"sandbox_mode":    "workspace-write",
+		})
+		h.initialize("thread/start", "gpt-5.4")
+		h.srv.send(map[string]any{
+			"id":     "ask-mcp-ws",
+			"method": "mcpServer/elicitation/request",
+			"params": map[string]any{"serverName": "toy", "mode": "form", "_meta": map[string]any{"codex_approval_kind": "mcp_tool_call"}},
+		})
+		ev := h.waitEvent(func(m map[string]any) bool { return m["type"] == "control_request" })
+		if req, _ := ev["request"].(map[string]any); req["subtype"] != "elicitation" {
+			t.Fatalf("workspace-write 下 mcp_tool_call 应转发给用户，实际 %v", ev)
+		}
+	})
+}
+
+func TestInitializeAndStatusReportConfigPermissions(t *testing.T) {
+	granular := map[string]any{"granular": map[string]any{"rules": true}}
+	for _, tc := range []struct {
+		name   string
+		config map[string]any
+		want   map[string]any
+	}{
+		{
+			"项目层限制写工作区",
+			map[string]any{"approval_policy": "on-request", "approvals_reviewer": "user", "sandbox_mode": "workspace-write"},
+			map[string]any{"approval_policy": "on-request", "approvals_reviewer": "user", "sandbox_mode": "workspace-write"},
+		},
+		{
+			"custom 审批表与自定义权限档",
+			map[string]any{"approval_policy": granular, "approvals_reviewer": "auto_review", "default_permissions": "mine"},
+			map[string]any{"approval_policy": "custom", "approvals_reviewer": "auto_review", "sandbox_mode": "mine"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}}, tc.config)
+			_, resp := h.initialize("thread/start", "gpt-5.4")
+			got, _ := resp["config_permissions"].(map[string]any)
+			if !maps.Equal(got, tc.want) {
+				t.Fatalf("initialize config_permissions = %v，应为 %v", got, tc.want)
+			}
+		})
+	}
+
+	// 会话已初始化后配置改变，开轮读取配置时应通过 system/status 推送最新 config_permissions
+	h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}}, map[string]any{
+		"approval_policy": "never", "sandbox_mode": "danger-full-access",
+	})
+	turn := h.turns()
+	h.initialize("thread/start", "gpt-5.4")
+	h.srv.on("config/read", func(id, _ json.RawMessage) {
+		h.srv.reply(id, map[string]any{"config": map[string]any{
+			"approval_policy": "on-request", "approvals_reviewer": "user", "sandbox_mode": "workspace-write",
+		}})
+	})
+	turn()
+	ev := h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "system" && m["subtype"] == "status" && m["config_permissions"] != nil
+	})
+	got, _ := ev["config_permissions"].(map[string]any)
+	want := map[string]any{"approval_policy": "on-request", "approvals_reviewer": "user", "sandbox_mode": "workspace-write"}
+	if !maps.Equal(got, want) {
+		t.Fatalf("system/status config_permissions = %v，应为 %v", got, want)
+	}
+}
+
+func TestResetEffortOnResumedAndUnsupportedConfig(t *testing.T) {
+	setup := func(t *testing.T, opts bridgekit.Options, cfg map[string]any, models []any, resumeEffort string) (*testHarness, func() []map[string]any) {
+		t.Helper()
+		h := newConfiguredHarness(t, RunOptions{Options: opts}, cfg)
+		h.srv.on("model/list", func(id, _ json.RawMessage) {
+			h.srv.reply(id, map[string]any{"data": models})
+		})
+		h.b.loadModels()
+		openMethod := "thread/start"
+		if opts.Resume != "" {
+			openMethod = "thread/resume"
+		}
+		h.srv.on(openMethod, func(id, _ json.RawMessage) {
+			h.srv.reply(id, map[string]any{
+				"model":           "gpt-5.4",
+				"reasoningEffort": resumeEffort,
+				"thread":          map[string]any{"id": "thr-eff"},
+			})
+		})
+		var (
+			mu    sync.Mutex
+			turns []map[string]any
+		)
+		h.srv.on("turn/start", func(id, params json.RawMessage) {
+			var p map[string]any
+			_ = json.Unmarshal(params, &p)
+			mu.Lock()
+			turns = append(turns, p)
+			idx := len(turns)
+			mu.Unlock()
+			tid := "turn-" + string(rune('0'+idx))
+			h.srv.reply(id, map[string]any{"turn": map[string]any{"id": tid, "status": "inProgress"}})
+			h.srv.notify("turn/completed", map[string]any{"threadId": "thr-eff", "turn": map[string]any{"id": tid, "status": "completed"}})
+		})
+		h.sendInbound(map[string]any{"type": "control_request", "request_id": "init", "request": map[string]any{"subtype": "initialize"}})
+		if resp := h.waitControlResp("init"); resp["subtype"] != "success" {
+			t.Fatalf("initialize 失败：%v", resp)
+		}
+		return h, func() []map[string]any {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(turns)
+		}
+	}
+
+	modelsWithDefault := []any{map[string]any{
+		"id":                     "gpt-5.4",
+		"model":                  "gpt-5.4",
+		"displayName":            "GPT-5.4",
+		"isDefault":              true,
+		"defaultReasoningEffort": "medium",
+		"supportedReasoningEfforts": []any{
+			map[string]any{"reasoningEffort": "low"},
+			map[string]any{"reasoningEffort": "medium"},
+			map[string]any{"reasoningEffort": "high"},
+		},
+	}}
+
+	resetAndTurn := func(t *testing.T, h *testHarness, turns func() []map[string]any, wantTurnCount int) map[string]any {
+		t.Helper()
+		resetID := fmt.Sprintf("reset-%d", wantTurnCount)
+		gsID := fmt.Sprintf("gs-%d", wantTurnCount)
+		userID := fmt.Sprintf("u-next-%d", wantTurnCount)
+		h.sendInbound(map[string]any{
+			"type":       "control_request",
+			"request_id": resetID,
+			"request":    map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": nil}},
+		})
+		h.waitControlResp(resetID)
+		h.sendInbound(map[string]any{"type": "control_request", "request_id": gsID, "request": map[string]any{"subtype": "get_settings"}})
+		gs := h.waitControlResp(gsID)
+		body, _ := gs["response"].(map[string]any)
+		applied, _ := body["applied"].(map[string]any)
+
+		h.sendInbound(map[string]any{"type": "user", "uuid": userID, "message": map[string]any{"content": "hi"}})
+		h.waitEvent(func(m map[string]any) bool {
+			return m["type"] == "result" && len(turns()) == wantTurnCount
+		})
+		return applied
+	}
+
+	t.Run("续接原强度 high，配置默认 low", func(t *testing.T) {
+		h, turns := setup(t, bridgekit.Options{Resume: "thr-eff"}, map[string]any{"model_reasoning_effort": "low"}, modelsWithDefault, "high")
+		applied := resetAndTurn(t, h, turns, 1)
+		if applied["effort"] != "low" {
+			t.Fatalf("恢复默认后 get_settings.applied.effort = %v，应为 low", applied["effort"])
+		}
+		if got := turns()[0]["effort"]; got != "low" {
+			t.Fatalf("恢复默认后下一轮 turn/start effort = %v，应为 low", got)
+		}
+	})
+
+	t.Run("续接原强度 high，配置未设且模型默认 medium", func(t *testing.T) {
+		h, turns := setup(t, bridgekit.Options{Resume: "thr-eff"}, map[string]any{}, modelsWithDefault, "high")
+		applied := resetAndTurn(t, h, turns, 1)
+		if applied["effort"] != "medium" {
+			t.Fatalf("恢复默认后 get_settings.applied.effort = %v，应为 medium", applied["effort"])
+		}
+		if got := turns()[0]["effort"]; got != "medium" {
+			t.Fatalf("恢复默认后下一轮 turn/start effort = %v，应为 medium", got)
+		}
+	})
+
+	t.Run("配置默认 xhigh 但模型只支持 low/medium/high（默认 medium）", func(t *testing.T) {
+		h, turns := setup(t, bridgekit.Options{}, map[string]any{"model_reasoning_effort": "xhigh"}, modelsWithDefault, "high")
+		applied := resetAndTurn(t, h, turns, 1)
+		if applied["effort"] != "medium" {
+			t.Fatalf("恢复默认后 get_settings.applied.effort = %v，应为 medium", applied["effort"])
+		}
+		if got := turns()[0]["effort"]; got != "medium" {
+			t.Fatalf("恢复默认后下一轮 turn/start effort = %v，应为 medium", got)
+		}
+		// 配置在盘上改为 low 后再次恢复默认，应刷新 config/read 并显式带上 low
+		h.srv.on("config/read", func(id, _ json.RawMessage) {
+			h.srv.reply(id, map[string]any{"config": map[string]any{"model_reasoning_effort": "low"}})
+		})
+		applied2 := resetAndTurn(t, h, turns, 2)
+		if applied2["effort"] != "low" {
+			t.Fatalf("刷新配置后 get_settings.applied.effort = %v，应为 low", applied2["effort"])
+		}
+		if got := turns()[1]["effort"]; got != "low" {
+			t.Fatalf("刷新配置并恢复默认后下一轮 turn/start effort = %v，应为 low", got)
+		}
+	})
 }
