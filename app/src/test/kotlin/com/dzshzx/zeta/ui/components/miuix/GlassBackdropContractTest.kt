@@ -553,34 +553,37 @@ class GlassBackdropContractTest : ComposeUiTest() {
         compose.waitForIdle()
 
         assertFalse("主界面默认应关闭着色器离屏超椭圆以走硬件解析圆角", squircleEnabledInTheme)
-        assertTrue("浅色胶囊底色应保持半透明：alpha=${lightCapsule.alpha}", lightCapsule.alpha in 0.7f..0.9f)
         assertTrue(
-            "浅色搜索胶囊应保持半透明且与默认白胶囊拉开层次",
-            lightSearchCapsule.alpha in 0.75f..0.92f && lightSearchCapsule != lightCapsule,
+            "浅色胶囊底色应保持高可读半透明：alpha=${lightCapsule.alpha}",
+            lightCapsule.alpha in 0.94f..0.98f,
         )
         assertTrue(
-            "浅色浮岛底色应略高于胶囊透明度",
-            lightFloat.alpha > lightCapsule.alpha && lightFloat.alpha < 0.95f,
+            "浅色搜索胶囊应与默认白胶囊同透明度且色相有区分",
+            lightSearchCapsule.alpha == lightCapsule.alpha && lightSearchCapsule != lightCapsule,
         )
+        assertEquals("浅色浮岛与胶囊应统一不透明度档位", lightCapsule.alpha, lightFloat.alpha, 1e-4f)
         assertTrue(
             "浅色面板底色应高于浮岛透明度且保持半透明",
-            lightPanel.alpha > lightFloat.alpha && lightPanel.alpha < 0.98f,
+            lightPanel.alpha > lightFloat.alpha && lightPanel.alpha < 0.995f,
         )
         assertEquals("浅色二级弹出菜单应使用不透明底色防止叠字重影", 1f, lightSecondary.alpha, 1e-4f)
-        assertTrue("深色胶囊底色应保持半透明：alpha=${darkCapsule.alpha}", darkCapsule.alpha in 0.65f..0.85f)
+        assertTrue("深色胶囊底色应保持高可读半透明：alpha=${darkCapsule.alpha}", darkCapsule.alpha in 0.92f..0.96f)
         assertTrue(
-            "深色搜索胶囊应保持半透明且略亮于普通胶囊以区分侧栏底板",
-            darkSearchCapsule.alpha in 0.7f..0.9f && darkSearchCapsule.red > darkCapsule.red,
+            "深色搜索胶囊应与普通胶囊同透明度且略亮于侧栏底板",
+            darkSearchCapsule.alpha == darkCapsule.alpha && darkSearchCapsule.red > darkCapsule.red,
         )
-        assertTrue(
-            "深色浮岛底色应略高于胶囊透明度",
-            darkFloat.alpha > darkCapsule.alpha && darkFloat.alpha < 0.92f,
-        )
+        assertEquals("深色浮岛与胶囊应统一不透明度档位", darkCapsule.alpha, darkFloat.alpha, 1e-4f)
         assertTrue(
             "深色面板底色应高于浮岛透明度且保持半透明",
-            darkPanel.alpha > darkFloat.alpha && darkPanel.alpha < 0.96f,
+            darkPanel.alpha > darkFloat.alpha && darkPanel.alpha < 0.98f,
         )
         assertEquals("深色二级弹出菜单应使用不透明底色防止叠字重影", 1f, darkSecondary.alpha, 1e-4f)
+        val shadow = ClearGlass.shadow()
+        assertTrue("玻璃投影半径应收窄避免大范围灰晕：radius=${shadow.radius}", shadow.radius in 16f..28f)
+        assertTrue(
+            "玻璃投影透明度应柔和克制：alpha=${shadow.color.alpha}",
+            shadow.color.alpha in 0.015f..0.035f,
+        )
         assertEquals("BottomSheet 与 PageDialog 应共用同一面板分组卡底色", sheetCardColor, dialogCardColor)
         assertEquals("深色面板分组卡应复用 GlassCardDefaults.color()", expectedDarkCardColor, darkCardColor)
         assertNotEquals("浅色面板分组卡不应与面板底色同色", lightPanel, sheetCardColor)
