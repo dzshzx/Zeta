@@ -70,6 +70,7 @@ import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.FloatingOverlayVisibility
 import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
 import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -193,19 +194,21 @@ private fun ViewerBars(
 ) {
     val count = pager.pageCount
     Box(Modifier.fillMaxSize()) {
-        AnimatedVisibility(
+        FloatingOverlayVisibility(
             visible,
             modifier = Modifier.align(Alignment.TopCenter),
             enter = fadeIn(tween(200)),
             exit = fadeOut(tween(200)),
+            label = "viewer-top-bar",
         ) {
             ViewerTopBar(if (count > 1) "${pager.currentPage + 1} / $count" else "", onBack)
         }
-        AnimatedVisibility(
+        FloatingOverlayVisibility(
             visible,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(tween(200)),
             exit = fadeOut(tween(200)),
+            label = "viewer-bottom-bar",
         ) {
             ViewerBottomBar(pager, ref, bytes)
         }

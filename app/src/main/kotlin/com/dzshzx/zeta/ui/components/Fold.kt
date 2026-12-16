@@ -12,8 +12,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.IntSize
 
 /*
- * 卡片里展开、收起一段内容用的动画，时长固定。Compose 默认用弹簧，内容越高收得越慢：
+ * 卡片或面板内部展开、收起一段无外扩投影正文用的动画，时长固定。Compose 默认用弹簧，内容越高收得越慢：
  * 十几个步骤的工作卡收起要将近一秒，正在看的人只能等着。
+ *
+ * 独立浮动玻璃条与带外扩阴影的浮层不要用这里的 expand/shrink（默认 clip = true 会腰斩圆角文字并切平阴影），
+ * 统一改用 FloatingVisibility.kt 中的 [FloatingBarVisibility] 与 [FloatingOverlayVisibility]。
  */
 
 private const val FoldFadeInMs = 150

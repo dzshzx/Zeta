@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.overlay
 
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
@@ -70,6 +69,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ResultCardPolicy
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.FloatingOverlayVisibility
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -171,7 +171,7 @@ internal fun ResultCard(
                 ),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        AnimatedVisibility(
+        FloatingOverlayVisibility(
             visibleState = visibility,
             enter =
                 slideInVertically(
@@ -180,6 +180,7 @@ internal fun ResultCard(
                     it + below
                 } + fadeIn(tween(160)),
             exit = slideOutVertically(tween(220)) { it + below } + fadeOut(tween(200)),
+            label = "result-card",
         ) {
             ResultPanel(
                 failed = failed,
