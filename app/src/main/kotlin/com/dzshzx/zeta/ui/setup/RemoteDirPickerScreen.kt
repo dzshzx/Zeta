@@ -31,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -688,11 +687,8 @@ private fun LazyListScope.folderListItems(
 ) {
     val parent = state.parent
     val entries = state.visibleEntries
-    val dimAlpha = if (state.dimList) DIM_LIST_ALPHA else 1f
-    val dimModifier = Modifier.graphicsLayer {
-        alpha = dimAlpha
-        compositingStrategy = CompositingStrategy.ModulateAlpha
-    }
+    val dimModifier =
+        if (state.dimList) Modifier.graphicsLayer { alpha = DIM_LIST_ALPHA } else Modifier
     cardListGroup(
         key = "remote-dirs",
         footer = if (state.snapshot.truncated) Strings.dirPickerTruncated() else null,
