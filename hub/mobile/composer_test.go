@@ -267,6 +267,26 @@ func TestComposerAgyModesAndAllowAll(t *testing.T) {
 	}
 }
 
+// 逐项权限由中枢给出各项和选中的、算好选了以后的模式：手机只报键和值。
+func TestComposerCodexPermissions(t *testing.T) {
+	x := openComposer(t, t.TempDir())
+	if got := composerOf(t, x.c).Permissions; got != nil {
+		t.Fatalf("Claude 没有逐项权限：%+v", got)
+	}
+	x.push(t, `"harness":"codex","mode":{"user":"sandbox_mode=read-only","process":""}`)
+	got := composerOf(t, x.c).Permissions
+	if len(got) != 3 || got[0].Key != "approval_policy" || got[0].Name != "审批策略" || got[0].Value != "" || got[0].Label != "照设置" || len(got[0].Choices) != 2 {
+		t.Fatalf("逐项权限 %+v", got)
+	}
+	if got[2].Value != "read-only" || got[2].Label != "只读" {
+		t.Fatalf("沙箱 %+v", got[2])
+	}
+	call[map[string]bool](t, x.c, "composer.permission", map[string]any{"key": "approval_policy", "value": "never"})
+	if m := x.waitCall(t, "conv.mode"); !strings.Contains(m.JSON(), `"value":"approval_policy=never,sandbox_mode=read-only"`) {
+		t.Fatalf("发给核心的 %s", m.JSON())
+	}
+}
+
 func TestComposerQueueAndUsage(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	if empty := composerOf(t, x.c).Usage; empty.ShowTotals || empty.ShowCacheRead || empty.ShowCacheWrite || empty.CacheHitRate != "" {

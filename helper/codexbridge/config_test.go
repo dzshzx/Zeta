@@ -32,6 +32,7 @@ type openParams struct {
 	ApprovalPolicy    any      `json:"approvalPolicy"`
 	ApprovalsReviewer string   `json:"approvalsReviewer"`
 	Sandbox           string   `json:"sandbox"`
+	Permissions       string   `json:"permissions"`
 	Model             string   `json:"model"`
 	WorkspaceRoots    []string `json:"runtimeWorkspaceRoots"`
 }
@@ -59,6 +60,7 @@ type sentTurn struct {
 	ApprovalPolicy    any            `json:"approvalPolicy"`
 	ApprovalsReviewer string         `json:"approvalsReviewer"`
 	SandboxPolicy     map[string]any `json:"sandboxPolicy"`
+	Permissions       string         `json:"permissions"`
 	ServiceTier       any            `json:"serviceTier"`
 }
 
@@ -85,21 +87,21 @@ func (h *testHarness) setMode(mode string) {
 	}
 }
 
-// 权限照 config.toml 的三项，没设的是从不询问加完全访问；选的模式不影响。改了配置下一轮就生效。
+// 权限照 config.toml 的三项，没设的是从不询问加完全访问；改了配置下一轮就生效。
 func TestPermissionsFollowConfig(t *testing.T) {
 	for _, tc := range []struct {
 		name                                string
-		mode                                string
 		config                              map[string]any
 		approval, reviewer, sandbox, policy string
 	}{
-		{"没设", "", map[string]any{}, "never", "user", "danger-full-access", "dangerFullAccess"},
-		{"自动审核", "full-auto", map[string]any{"approval_policy": "on-request", "approvals_reviewer": "auto_review"}, "on-request", "auto_review", "danger-full-access", "dangerFullAccess"},
-		{"只读", "danger-full-access", map[string]any{"approval_policy": "on-request", "sandbox_mode": "read-only"}, "on-request", "user", "read-only", "readOnly"},
-		{"可写工作区", "bogus", map[string]any{"sandbox_mode": "workspace-write"}, "never", "user", "workspace-write", "workspaceWrite"},
+		{"没设", map[string]any{}, "never", "user", "danger-full-access", "dangerFullAccess"},
+		{"自动审核", map[string]any{"approval_policy": "on-request", "approvals_reviewer": "auto_review"}, "on-request", "auto_review", "danger-full-access", "dangerFullAccess"},
+		{"只读", map[string]any{"approval_policy": "on-request", "sandbox_mode": "read-only"}, "on-request", "user", "read-only", "readOnly"},
+		{"可写工作区", map[string]any{"sandbox_mode": "workspace-write"}, "never", "user", "workspace-write", "workspaceWrite"},
+		{"内置权限档优先", map[string]any{"sandbox_mode": "danger-full-access", "default_permissions": ":workspace"}, "never", "user", "workspace-write", "workspaceWrite"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: tc.mode}}, tc.config)
+			h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}}, tc.config)
 			turn := h.turns()
 			open, resp := h.initialize("thread/start", "gpt-5.4")
 			if open.ApprovalPolicy != tc.approval || open.ApprovalsReviewer != tc.reviewer || open.Sandbox != tc.sandbox {
@@ -136,6 +138,47 @@ func TestPermissionPicksOverrideConfig(t *testing.T) {
 	}
 }
 
+// 用户自己定义的权限档按名字转给 Codex，不能同时传沙箱；对话里另选了沙箱就照选的。
+func TestCustomPermissionProfileIsPassedOn(t *testing.T) {
+	h := newConfiguredHarness(t, RunOptions{}, map[string]any{"sandbox_mode": "danger-full-access", "default_permissions": "mine"})
+	turn := h.turns()
+	if open, _ := h.initialize("thread/start", "gpt-5.4"); open.Permissions != "mine" || open.Sandbox != "" {
+		t.Fatalf("thread/start 权限 = %+v", open)
+	}
+	if got := turn(); got.Permissions != "mine" || got.SandboxPolicy != nil {
+		t.Fatalf("turn/start 权限 = %+v", got)
+	}
+	h.setMode("sandbox_mode=read-only")
+	if got := turn(); got.Permissions != "" || got.SandboxPolicy["type"] != "readOnly" {
+		t.Fatalf("另选沙箱后的 turn/start 权限 = %+v", got)
+	}
+}
+
+// review/start 自己带不了权限：切了模式后先写进会话设置，不能沿用上一轮的沙箱。
+func TestReviewTurnTakesChosenPermissions(t *testing.T) {
+	h := newTestHarness(t, RunOptions{})
+	h.initialize("thread/start", "gpt-5.4")
+	updates := make(chan sentTurn, 1)
+	h.srv.on("thread/settings/update", func(id, params json.RawMessage) {
+		var p sentTurn
+		_ = json.Unmarshal(params, &p)
+		updates <- p
+		h.srv.reply(id, map[string]any{})
+	})
+	h.setMode("approval_policy=on-request,sandbox_mode=read-only")
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-review", "message": map[string]any{"content": "/review"}})
+	if got := <-updates; got.ApprovalPolicy != "on-request" || got.SandboxPolicy["type"] != "readOnly" {
+		t.Fatalf("审查前写的会话设置 = %+v", got)
+	}
+}
+
+func TestUnknownStartModeAsks(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{PermissionMode: "bogus"}})
+	if open, _ := h.initialize("thread/start", "gpt-5.4"); open.ApprovalPolicy != "on-request" || open.ApprovalsReviewer != "user" {
+		t.Fatalf("不认识的模式打开会话的参数 = %+v", open)
+	}
+}
+
 func TestUnreadableConfigDoesNotLoosen(t *testing.T) {
 	h := newTestHarness(t, RunOptions{})
 	h.srv.on("config/read", func(id, _ json.RawMessage) {
@@ -153,7 +196,7 @@ func TestSetModeRenamesOldAndRejectsUnknown(t *testing.T) {
 	if resp := h.waitControlResp("bad"); resp["subtype"] != "error" {
 		t.Fatalf("不认识的模式应报错：%v", resp)
 	}
-	if _, body := h.initialize("thread/start", "gpt-5.4"); body["current_permission_mode"] != "config" {
+	if _, body := h.initialize("thread/start", "gpt-5.4"); body["current_permission_mode"] != "approval_policy=on-request,approvals_reviewer=auto_review" {
 		t.Fatalf("权限模式 = %v", body["current_permission_mode"])
 	}
 }

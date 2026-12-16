@@ -96,7 +96,7 @@ func (c *Conversation) adopt(h *Hosted) {
 	}
 	// 进程现在的模式可能是后台运行的，用户的另记在托管目录的 meta.json 里
 	c.modes.process = c.modes.normalize(h.Mode)
-	c.modes.resend = c.modes.process != h.Mode
+	_, c.modes.retired = c.def().Info().ModeAliases[h.Mode]
 	c.modes.user = c.modes.normalize(h.UserMode)
 	if sessionproto.ValidEffort(c.harness, h.UserEffort) {
 		c.effort = h.UserEffort

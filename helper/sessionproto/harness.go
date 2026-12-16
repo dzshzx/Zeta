@@ -118,8 +118,6 @@ type HarnessCaps struct {
 	MCPPanel bool `json:"mcp_panel,omitempty"`
 	// Sandbox：起进程时能选沙箱（conv.set_sandbox）
 	Sandbox bool `json:"sandbox,omitempty"`
-	// ModeTurnsOffSandbox：设默认权限模式时把这种工具配置里的沙箱一并关掉，终端里也生效
-	ModeTurnsOffSandbox bool `json:"mode_turns_off_sandbox,omitempty"`
 	// AllowAll：有「本对话全部放行」（conv.set_allow_all）
 	AllowAll bool `json:"allow_all,omitempty"`
 	// AutoCompact：有自动压缩，设备设置里的自动压缩和压缩时机对它起作用
@@ -311,11 +309,17 @@ type HarnessField struct {
 	Label     string          `json:"label"`
 	LabelCode string          `json:"label_code,omitempty"`
 	Options   []HarnessOption `json:"options"`
+	// Custom 是配置里写成选项之外的结构（如按类别细分的审批策略）时报的值和叫法，只显示、不能选；没有这种写法的为 nil
+	Custom *HarnessOption `json:"custom,omitempty"`
 }
 
 // In 同 HarnessOption.In。
 func (f HarnessField) In(lang string) HarnessField {
 	f.Label = said(f.LabelCode, f.Label, lang)
+	if f.Custom != nil {
+		custom := f.Custom.In(lang)
+		f.Custom = &custom
+	}
 	f.Options = mapped(f.Options, func(o HarnessOption) HarnessOption { return o.In(lang) })
 	return f
 }

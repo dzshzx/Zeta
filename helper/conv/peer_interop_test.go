@@ -382,6 +382,14 @@ func TestDeliverPeerQueueForOpenHoldAndLoopGuard(t *testing.T) {
 		t.Fatalf("低权限发高权限应触发扣留，got=%+v", held)
 	}
 
+	// 工具自己说得清现在的设置放不放行时照它的：同一个模式不再算自动放行，就不扣留
+	if got, _ := c.Call(func() (any, error) {
+		toolOf(&c.deps, sessionproto.HarnessAgy).AutoApproves = func(string) bool { return false }
+		return c.isAutoApproveMode(), nil
+	}); got != false {
+		t.Fatal("应照 AutoApproves 判断自动放行")
+	}
+
 	loopHeld, err := m2.DeliverPeer(targetSid, sessionproto.HarnessAgy, "Agy 对话", PeerDeliveryRequest{
 		From:            from,
 		FromAutoApprove: true,

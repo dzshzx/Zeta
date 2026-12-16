@@ -15,6 +15,7 @@ import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.BackgroundStatus
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
+import com.dzshzx.zeta.core.conv.ComposerPermission
 import com.dzshzx.zeta.core.conv.ComposerSpeed
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
@@ -328,6 +329,10 @@ class Conversation(
     /** 这个对话的工具能选的模式（中枢给的，名字已按界面语言出好）；中枢还没推来时是空的。 */
     val permissionModes: List<Pair<String, String>>
         get() = slots.modes
+
+    /** 逐项权限和这个对话里选的（中枢给的）；没有的工具是空的。 */
+    val permissions: List<ComposerPermission>
+        get() = slots.permissions
 
     /** Antigravity 对话的本对话全部放行（开着、是否锁定，核心定好）；Claude Code 对话和还没推来时为 null。 */
     val allowAll: AllowAll?
@@ -758,6 +763,11 @@ class Conversation(
     /** 用户在输入栏选的权限模式：只管这个对话，之后按它跑。 */
     fun choosePermissionMode(value: String) {
         hubBridge?.setMode(this, value)
+    }
+
+    /** 用户在输入栏选了逐项权限 [key] 的 [value]：只管这个对话，已经选中的再选一次是取消（中枢算）。 */
+    fun togglePermission(key: String, value: String) {
+        hubBridge?.togglePermission(this, key, value)
     }
 
     /** 用户在输入栏开关 Antigravity 对话的本对话全部放行：只管这个对话，不改设置；锁定时核心照样开着。 */
@@ -1232,6 +1242,7 @@ class Conversation(
         var mode by mutableStateOf(initial.view.state.mode)
         var modeLabel by mutableStateOf(initial.view.state.modeLabel)
         var modes by mutableStateOf(initial.view.state.modes)
+        var permissions by mutableStateOf(initial.view.state.permissions)
         var allowAll by mutableStateOf(initial.view.state.allowAll)
         var commands by mutableStateOf(initial.view.state.commands)
         var usage by mutableStateOf(initial.view.state.usage)
@@ -1326,6 +1337,7 @@ class Conversation(
             setIfChanged(mode, st.mode) { mode = it }
             setIfChanged(modeLabel, st.modeLabel) { modeLabel = it }
             setIfChanged(modes, st.modes) { modes = it }
+            setIfChanged(permissions, st.permissions) { permissions = it }
             setIfChanged(allowAll, st.allowAll) { allowAll = it }
             setIfChanged(commands, st.commands) { commands = it }
             setIfChanged(usage, st.usage) { usage = it }

@@ -346,11 +346,11 @@ func (c *Conversation) isAutoApproveMode() bool {
 	if v := c.allowAllView(); v != nil && v.On {
 		return true
 	}
-	h := c.def()
-	if c.modes.process != "" && harnessdef.IsAutoApproveMode(h, c.modes.process) {
-		return true
+	auto := c.tool().AutoApproves
+	if auto == nil {
+		auto = func(mode string) bool { return harnessdef.IsAutoApproveMode(c.def(), mode) }
 	}
-	return harnessdef.IsAutoApproveMode(h, c.modes.view().Shown)
+	return c.modes.process != "" && auto(c.modes.process) || auto(c.modes.view().Shown)
 }
 
 func isPeerOutgoing(m *outgoing) bool {

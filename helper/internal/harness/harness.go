@@ -369,47 +369,48 @@ func launchWithRelayEnv(args []string, env, relayEnv map[string]string) ([]strin
 	return args, env
 }
 
-// DefaultModeCache 按文件大小和修改时刻缓存从设置文件读出的一项默认值（权限模式；给了 Parse 时由它定，如速度档）。
-type DefaultModeCache struct {
+// SettingCache 按文件大小和修改时刻缓存 Parse 从设置文件 Path 读出的默认值；文件读不到时是零值。
+type SettingCache[T any] struct {
 	Path  string
-	Parse func([]byte) string
+	Parse func([]byte) T
 
-	mu   sync.Mutex
-	read bool
-	size int64
-	mod  time.Time
-	mode string
+	mu    sync.Mutex
+	read  bool
+	size  int64
+	mod   time.Time
+	value T
 }
 
-func (c *DefaultModeCache) Get() string {
+func (c *SettingCache[T]) Get() T {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	var unset T
 	fi, err := os.Stat(c.Path)
 	if err != nil {
 		c.read = false
-		return ""
+		return unset
 	}
 	if c.read && fi.Size() == c.size && fi.ModTime().Equal(c.mod) {
-		return c.mode
+		return c.value
 	}
-	c.read, c.size, c.mod, c.mode = true, fi.Size(), fi.ModTime(), ""
 	data, err := os.ReadFile(c.Path)
 	if err != nil {
 		c.read = false
-		return ""
+		return unset
 	}
-	if c.Parse != nil {
-		c.mode = c.Parse(data)
-		return c.mode
-	}
+	c.read, c.size, c.mod, c.value = true, fi.Size(), fi.ModTime(), c.Parse(data)
+	return c.value
+}
+
+// ClaudeDefaultMode 从 Claude Code 的 settings.json 原文读默认权限模式，没设时为空。
+func ClaudeDefaultMode(data []byte) string {
 	var s struct {
 		Permissions struct {
 			DefaultMode string `json:"defaultMode"`
 		} `json:"permissions"`
 	}
 	_ = json.Unmarshal(data, &s)
-	c.mode = s.Permissions.DefaultMode
-	return c.mode
+	return s.Permissions.DefaultMode
 }
 
 type SubagentUsages struct{ SubagentTally }

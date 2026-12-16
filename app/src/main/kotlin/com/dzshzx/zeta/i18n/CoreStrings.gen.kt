@@ -3305,6 +3305,13 @@ object CoreStrings {
     fun harnessCodexApprovalOnRequest(): String = catalog.say("harnessCodexApprovalOnRequest")
 
     /**
+     * 「自定义」
+     *
+     * Codex 审批策略：配置里按类别分别写的，设置页只显示这个名字。
+     */
+    fun harnessCodexApprovalCustom(): String = catalog.say("harnessCodexApprovalCustom")
+
+    /**
      * 「审批方」
      *
      * Codex 设置项名称（approvals_reviewer）：要审批时由谁答。

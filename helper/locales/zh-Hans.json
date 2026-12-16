@@ -1920,6 +1920,10 @@
   "@harnessCodexApprovalOnRequest": {
     "description": "Codex 审批策略：要越过沙箱或执行高危命令时来问。"
   },
+  "harnessCodexApprovalCustom": "自定义",
+  "@harnessCodexApprovalCustom": {
+    "description": "Codex 审批策略：配置里按类别分别写的，设置页只显示这个名字。"
+  },
   "harnessCodexReviewer": "审批方",
   "@harnessCodexReviewer": {
     "description": "Codex 设置项名称（approvals_reviewer）：要审批时由谁答。"

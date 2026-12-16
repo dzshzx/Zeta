@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -76,29 +75,26 @@ func CodexDefaultSpeedFromConfig(data []byte) string {
 	return codexSpeedOf(o)
 }
 
-// codexPermissionFields 是审批策略、审批方和沙箱现在的值。不认识的值原样给出，界面照原文显示，选一个就写回能用的。
+// codexPermissionFields 是审批策略、审批方和沙箱现在生效的值。不认识的值原样给出，界面照原文显示，选一个就写回能用的。
 func codexPermissionFields(s *object) map[string]string {
-	fields := maps.Clone(harnessdef.CodexPermissionDefaults)
-	for key := range fields {
-		if v := nonBlank(s, key); v != "" {
-			fields[key] = v
-		}
+	return harnessdef.CodexPermissions(s.vals[harnessdef.CodexKeyApproval], nonBlank(s, harnessdef.CodexKeyReviewer),
+		nonBlank(s, harnessdef.CodexKeySandbox), nonBlank(s, harnessdef.CodexKeyProfile))
+}
+
+// CodexPermissionsFromConfig 从 ~/.codex/config.toml 原文读现在生效的三项权限；文件无效时返回 nil。
+func CodexPermissionsFromConfig(data []byte) map[string]string {
+	o, err := parseTOMLObject(data)
+	if err != nil {
+		return nil
 	}
-	return fields
+	return codexPermissionFields(o)
 }
 
-// codexPermissionProfiles 是沙箱各档对应的内置 default_permissions。
-var codexPermissionProfiles = map[string]string{
-	harnessdef.CodexSandboxReadOnly:  ":read-only",
-	harnessdef.CodexSandboxWorkspace: ":workspace",
-	harnessdef.CodexSandboxOff:       ":danger-full-access",
-}
-
-// setCodexPermission 写一项权限。配置里另有 default_permissions 时跟着沙箱改，免得两处说法不一。
+// setCodexPermission 写一项权限。配置里另选了权限档时跟着沙箱改，它优先于 sandbox_mode，不改就不生效。
 func setCodexPermission(s *object, key, value string) {
 	s.set(key, value)
-	if key == harnessdef.CodexKeySandbox && nonBlank(s, "default_permissions") != "" {
-		s.set("default_permissions", codexPermissionProfiles[value])
+	if key == harnessdef.CodexKeySandbox && nonBlank(s, harnessdef.CodexKeyProfile) != "" {
+		s.set(harnessdef.CodexKeyProfile, harnessdef.CodexSandboxProfiles[value])
 	}
 }
 

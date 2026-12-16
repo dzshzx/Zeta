@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -96,6 +97,17 @@ func (c *Conversation) SetSpeed(ctx context.Context, value string) error {
 func (c *Conversation) SetMode(ctx context.Context, value *string) error {
 	c.keepChoice(&c.spec.Choices.Mode, value)
 	return c.do(func(v coreapi.Conv) error { return v.SetMode(ctx, value) })
+}
+
+// TogglePermission 在这个对话现在的模式上选中逐项权限 key 的 value，已经选中的再选一次是取消（sessionproto.HarnessInfo.TogglePermission）。
+func (c *Conversation) TogglePermission(ctx context.Context, key, value string) error {
+	s := c.State()
+	info := harnessInfo(s.Harness)
+	if !info.HasPermission(key, value) {
+		return fmt.Errorf("unknown permission: %s=%s", key, value)
+	}
+	mode := info.TogglePermission(s.Mode.Effective(), key, value)
+	return c.SetMode(ctx, &mode)
 }
 
 // SetAllowAll 开关 Antigravity 对话的「本对话全部放行」：只管这个对话，不改设置；锁定时（State.AllowAll.Locked）关不掉。

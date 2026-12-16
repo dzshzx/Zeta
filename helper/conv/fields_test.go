@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -307,22 +308,39 @@ func TestKeepUserMode(t *testing.T) {
 	}
 }
 
-func TestAdoptSwitchesOldCodexMode(t *testing.T) {
+// 升级前起的 Codex 进程不认现在的模式写法：权限没变就接着用它，要换时收掉它、续上会话起新的，不把新写法发给它。
+func TestAdoptRestartsOldCodexProcessToChangeMode(t *testing.T) {
+	const review, readOnly = "approval_policy=on-request,approvals_reviewer=auto_review", "sandbox_mode=read-only"
 	h := newHarness(t)
 	h.m.Adopt([]Hosted{{Key: "k1", Session: "s1", File: "/s1.jsonl", Cwd: "/w", Harness: sessionproto.HarnessCodex,
-		Busy: true, Mode: "read-only", UserMode: "read-only"}})
+		Busy: true, Mode: "full-auto", UserMode: "full-auto"}})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w", "harness": sessionproto.HarnessCodex})
 	c := h.conv(1, "a")
 	waitProcess(t, h, c)
-	mode := h.state(1, "mode").(map[string]any)
-	if mode["user"] != "config" || mode["process"] != "config" || mode["shown"] != "config" {
+	if mode := h.state(1, "mode").(map[string]any); mode["user"] != review || mode["process"] != review || mode["shown"] != review {
 		t.Fatalf("权限模式：%v", mode)
 	}
-	l := linkOf(t, h, "k1")
-	h.feed(c, l, resultOK)
+	old := linkOf(t, h, "k1")
+	h.feed(c, old, resultOK)
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
-	if req, _ := lastRequest(t, l, "set_permission_mode"); req["mode"] != "config" {
-		t.Fatalf("切的模式：%v", req)
+	if len(h.starts) != 0 || old.stopped {
+		t.Fatal("权限没变不该重起进程")
+	}
+	h.call(1, "conv.mode", map[string]any{"conv": "a", "value": readOnly})
+	h.feed(c, old, resultOK)
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "只读地看看"})
+	if !old.stopped || len(h.starts) != 1 {
+		t.Fatalf("旧进程收掉=%v，新起 %d 个", old.stopped, len(h.starts))
+	}
+	if start := h.starts[0]; !start.Replace || !slices.Contains(start.Args, readOnly) || !slices.Contains(start.Args, "s1") {
+		t.Fatalf("新进程：%+v", start)
+	}
+	old.mu.Lock()
+	defer old.mu.Unlock()
+	for _, line := range old.sent {
+		if strings.Contains(string(line), "set_permission_mode") {
+			t.Fatalf("不该向旧进程切模式：%s", line)
+		}
 	}
 }
 

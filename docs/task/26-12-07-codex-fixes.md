@@ -1,11 +1,11 @@
 # Codex 权限模型重整与桥接缺陷修复
 
-目标：Codex 权限收成设置页与聊天页同一组两档，并修补已核实的 Codex 桥接与记录解析缺陷（`codex-cli 0.174.0`）。敏感提问（`isSecret`）遮罩输入已由 `TODO.md`「延后」独立跟踪，不在此重复。
+目标：Codex 的审批策略、审批方和沙箱在设置页与聊天页都能逐项选，并修补已核实的 Codex 桥接与记录解析缺陷（`codex-cli 0.174.0`）。敏感提问（`isSecret`）遮罩输入已由 `TODO.md`「延后」独立跟踪，不在此重复。
 
 ## 进度
 
-- [x] 权限收成「自动审批」「完全放行」两档（见「权限模式」）
-- [ ] 默认档与思考强度的三处不一致（见「权限模式」的「未做」）
+- [x] 审批策略、审批方和沙箱逐项选，设置页定默认、对话里另选（见「权限模式」）
+- [ ] 项目层权限与思考强度的三处不一致（见「权限模式」的「未做」）
 - [x] 修正控制应答错误吞没与跨会话错误通知隔离（见「控制应答与通知隔离」）
 - [x] 修正 `/review`、`/compact`、图片失败处理、用量复用与模型分页（见「命令、输入与模型列表」）
 - [x] 补齐历史用户图片恢复（见「历史用户图片恢复」）
@@ -13,12 +13,14 @@
 
 ## 权限模式
 
-- **两档**：设置页「默认权限模式」与聊天页菜单同一组，都不开沙箱、都让 Codex 来问（`approval_policy=on-request`），差别在由谁答。「完全放行」（默认）把 Codex 内置拦下的高危命令和用户规则里写了要问的命令留给用户，别的确认由 `helper/codexbridge/modes.go` 的 `autoAccept` 当场同意（MCP 服务器自己的表单和模型的提问仍由用户答）；「自动审批」交给 Codex 的自动审核（`approvals_reviewer=auto_review`），可能同意也可能拒绝。
-- **不用 `never`**：`codex-cli 0.177.3` 实测，`approval_policy=never`（含 `--yolo`）遇到 `rm -rf` 一类内置高危命令不问就直接拒绝；`on-request` 加不开沙箱时，命令里只有它们会来问，`git reset --hard`、`sudo`、`chmod -R` 等直接执行。`untrusted` 已不支持，写了整个 Codex 起不来。
-- **配置**：设置页写 `~/.codex/config.toml` 的 `approval_policy`、`approvals_reviewer`、`sandbox_mode` 三项，终端里的 `codex` 同样生效；设置页说明里写明会关闭沙箱。读的时候见 `harnessdef.CodexConfigMode`：配置里还开着沙箱的（早先设置页的只读、按需询问、自动执行）按自动审批，不变成完全放行；配置读不成也先按自动审批，打开会话前再读一次。`untrusted` 在设置页照原文显示，选一档即写回能用的值。附加目录经 `runtimeWorkspaceRoots` 告诉 Codex。
-- **名字**：两档的取值沿用已发布版本的 `full-auto` 与 `danger-full-access`，升级时还在跑的旧桥接、旧客户端与存着的定时任务都认得。其余旧档名与别的工具的模式名由 `harnessdef.NormalizeCodexMode` 换算，同一张表经 `HarnessInfo.ModeAliases` 给手机端：原来就全部放行的换成完全放行，其余换成自动审批。
+- **三项**：审批策略、审批方和沙箱逐项选。设置页写 `~/.codex/config.toml` 的 `approval_policy`、`approvals_reviewer`、`sandbox_mode`，与终端里的 `codex` 共用；没设的是从不询问、由我审批、完全访问（`harnessdef.CodexPermissionDefaults`）。桥接在打开会话和每次开轮前经 `config/read` 现读，改完下一轮生效；读不到时沿用上次的，从没读到过就按需询问、只写工作区。
+- **对话里另选**：对话的模式是 `config`（照设置）或「键=值,键=值」，没写的项照设置。选中、取消都由 `HarnessInfo.TogglePermission` 算，手机经中枢的 `composer.permission` 只报键和值。`/review`、`/compact` 的请求带不了权限，先经 `thread/settings/update` 写进会话。
+- **权限档优先**：`default_permissions` 优先于 `sandbox_mode`（`codex-cli 0.178.0` 实测）。内置的 `:read-only`、`:workspace`、`:danger-full-access` 换成对应的沙箱；用户自己定义的把档名经 `permissions` 转给 Codex，不能与 `sandbox`、`sandboxPolicy` 同时传。在设置页改沙箱会连它一起改。审批策略写成按类别细分的表时原样转给 Codex，设置页显示「自定义」。
+- **从不询问的代价**：`approval_policy=never` 遇到 `rm -rf` 一类内置高危命令不问就直接拒绝；`on-request` 加完全访问时，命令里只有它们会来问。从不询问时 MCP 工具的确认由桥接当场同意，MCP 服务器自己的表单和模型的提问仍由用户答。`untrusted` 已不支持，写了整个 Codex 起不来，设置页照原文显示，选一项即写回能用的值。
+- **旧名字**：已发布版本的 `full-auto`、`danger-full-access` 和别的工具的模式名由 `harnessdef.NormalizeCodexMode` 换算，同一张表经 `HarnessInfo.ModeAliases` 给手机端：原来全部放行的换成从不询问加完全访问，其余换成需要时询问加自动审核，不落到照设置。升级时还在跑的旧桥接不认新写法，权限没变就接着用，要换时收掉它、续上会话起新的。
+- **自动放行**：对话之间发消息时按实际生效的三项判断（`harnessdef.CodexAutoApproves`）：完全访问，或出沙箱时交给自动审核的，才算自动放行。
 - **未做**：
-  - 项目目录的 `.codex/config.toml` 也能设审批人，桥接按它定默认档，`conv` 的 `DefaultMode` 只读家目录的。后台运行先起的进程切回没选过模式的用户时，可能用了家目录的那一档。做法：桥接在 `initialize` 应答里报配置对应的默认档，`conv` 优先用它。
+  - 项目目录的 `.codex/config.toml` 也能设这三项，桥接照它跑，设置页与自动放行的判断只读家目录的。做法：桥接在 `initialize` 应答里报实际生效的三项，`conv` 优先用它。
   - 分支会话没指定模型时，`thread/fork` 用配置默认的模型与思考强度，不沿用原会话的（`thread/resume` 会沿用）。做法：`forkPlan` 把原会话的模型与强度带给桥接。
   - 恢复默认思考强度后 `turn/start` 不带 `effort`，Codex 仍按上一轮的跑，界面却显示默认。做法：恢复后的下一轮显式带上默认强度，当前模型不支持时带模型自己的默认。
 

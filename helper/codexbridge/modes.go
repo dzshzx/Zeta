@@ -15,11 +15,12 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// permissions 是 config.toml 里的审批策略、审批方和沙箱，没设的照 harnessdef.CodexPermissionDefaults。
+// permissions 是 config.toml 里生效的审批策略、审批方和沙箱（harnessdef.CodexPermissions）。
 type permissions struct {
 	approval  any // 通常是字符串，也可能是按类别细分的对象，原样传
 	reviewer  string
 	sandbox   string
+	profile   string // 用户自己定义的权限档，有它时不看 sandbox
 	workspace workspaceWrite
 }
 
@@ -38,7 +39,9 @@ func (b *bridge) readPermissions(mode string) permissions {
 		p.approval = v
 	}
 	p.reviewer = cmp.Or(picks[harnessdef.CodexKeyReviewer], p.reviewer)
-	p.sandbox = cmp.Or(picks[harnessdef.CodexKeySandbox], p.sandbox)
+	if v := picks[harnessdef.CodexKeySandbox]; v != "" {
+		p.sandbox, p.profile = v, ""
+	}
 	b.autoAccept.Store(p.approval == harnessdef.CodexApprovalNever)
 	return p
 }
@@ -55,6 +58,7 @@ func (b *bridge) configPermissions() permissions {
 			Approval  any            `json:"approval_policy"`
 			Reviewer  string         `json:"approvals_reviewer"`
 			Sandbox   string         `json:"sandbox_mode"`
+			Profile   string         `json:"default_permissions"`
 			Workspace workspaceWrite `json:"sandbox_workspace_write"`
 		} `json:"config"`
 	}
@@ -69,21 +73,36 @@ func (b *bridge) configPermissions() permissions {
 		}
 		return permissions{approval: harnessdef.CodexApprovalOnRequest, reviewer: harnessdef.CodexReviewerUser, sandbox: harnessdef.CodexSandboxWorkspace}
 	}
-	c, def := res.Config, harnessdef.CodexPermissionDefaults
+	c := res.Config
+	fields := harnessdef.CodexPermissions(c.Approval, c.Reviewer, c.Sandbox, c.Profile)
 	p := permissions{
-		approval:  c.Approval,
-		reviewer:  cmp.Or(c.Reviewer, def[harnessdef.CodexKeyReviewer]),
-		sandbox:   cmp.Or(c.Sandbox, def[harnessdef.CodexKeySandbox]),
+		approval:  fields[harnessdef.CodexKeyApproval],
+		reviewer:  fields[harnessdef.CodexKeyReviewer],
+		sandbox:   fields[harnessdef.CodexKeySandbox],
 		workspace: c.Workspace,
 	}
-	if p.approval == nil || p.approval == "" {
-		p.approval = def[harnessdef.CodexKeyApproval]
+	if p.approval == harnessdef.CodexApprovalCustom {
+		p.approval = c.Approval
+	}
+	if p.sandbox == strings.TrimSpace(c.Profile) {
+		p.profile = p.sandbox
 	}
 	b.perms.Store(&p)
 	return p
 }
 
-// sandboxPolicy 是 turn/start 要的写法；roots 是会话的工作区根目录。
+// fill 把三项权限填进请求 params。沙箱在各请求里的字段和写法不同，由 key、sandbox 给；用户自己定义的权限档改传档名，两样不能一起传。
+func (p permissions) fill(params map[string]any, key string, sandbox any) {
+	params["approvalPolicy"] = p.approval
+	params["approvalsReviewer"] = p.reviewer
+	if p.profile != "" {
+		params["permissions"] = p.profile
+		return
+	}
+	params[key] = sandbox
+}
+
+// sandboxPolicy 是 turn/start 和 thread/settings/update 要的写法；roots 是会话的工作区根目录。
 func (p permissions) sandboxPolicy(roots []string) map[string]any {
 	switch p.sandbox {
 	case harnessdef.CodexSandboxReadOnly:

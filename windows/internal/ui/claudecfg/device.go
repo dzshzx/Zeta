@@ -184,7 +184,7 @@ func (p *Page) defaultsSection() {
 }
 
 func defaultsFooter(h sessionproto.HarnessInfo, speed bool) string {
-	effort, context, sandbox := "", "", ""
+	effort, context, permissions := "", "", ""
 	switch h.Caps.Effort {
 	case sessionproto.EffortFixed:
 		effort = locales.ClaudecfgDefaultsEffortFixed()
@@ -197,10 +197,10 @@ func defaultsFooter(h sessionproto.HarnessInfo, speed bool) string {
 	if h.Caps.ContextWindow {
 		context = locales.ClaudecfgDefaultsContextWindow()
 	}
-	if h.Caps.ModeTurnsOffSandbox {
-		sandbox = locales.ClaudecfgDefaultsSandboxOff()
+	if len(h.PermissionFields) > 0 {
+		permissions = locales.ClaudecfgDefaultsPermissions()
 	}
-	return strings.TrimSpace(locales.ClaudecfgDefaultsFooter(h.Names.Title, effort, context, sandbox))
+	return strings.TrimSpace(locales.ClaudecfgDefaultsFooter(h.Names.Title, effort, context, permissions))
 }
 
 func (p *Page) modelEffortRow(l *widget.List, d coreapi.Defaults, disabled bool) {
@@ -383,7 +383,11 @@ func (p *Page) permissionModeRow(l *widget.List, d coreapi.Defaults, disabled bo
 func (p *Page) permissionFieldRows(l *widget.List, fields []sessionproto.HarnessField, d coreapi.Defaults, disabled bool) {
 	for _, f := range fields {
 		values, labels := optionChoices(f.Options, "")
-		valueChoice(l, "permission-"+f.Key, f.Label, values, labels, d.PermissionFields[f.Key], disabled, func(v string) {
+		current := d.PermissionFields[f.Key]
+		if f.Custom != nil && current == f.Custom.Value {
+			current = f.Custom.Label
+		}
+		valueChoice(l, "permission-"+f.Key, f.Label, values, labels, current, disabled, func(v string) {
 			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
 				return p.opts.Core.SetPermissionField(ctx, f.Key, v)
 			})

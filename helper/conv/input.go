@@ -164,6 +164,9 @@ func (c *Conversation) authorize(runMode string, runAllowAll bool, rules json.Ra
 	if c.def().Caps().AllowAll && (runMode != "" || runAllowAll || len(rules) > 0) {
 		allow = runAllowAll
 	}
+	if c.modes.retired && mode != c.modes.process && !c.busy {
+		c.closeProcess(true)
+	}
 	p := c.proc
 	if p == nil {
 		if p = c.ensureProcessFor(mode, allow); p == nil {

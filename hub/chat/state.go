@@ -101,6 +101,9 @@ type Mode struct {
 	Process string `json:"process"`
 }
 
+// Effective 是当前生效的权限模式：优先用户选中的，否则是进程现在的。
+func (m Mode) Effective() string { return cmp.Or(m.User, m.Process) }
+
 // AllowAll 是 Antigravity 对话的「本对话全部放行」：On 是开着（用户开的，或设置锁定的），Locked 是设备设置里的默认工具放行
 // 已是全部放行、关不掉。核心定好，界面照着画，切换只发 SetAllowAll。
 type AllowAll struct {

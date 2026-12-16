@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
 	"os"
 	"strings"
@@ -66,10 +67,18 @@ func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	codexDir := codexstore.Dir(e.Home)
 	cfgPath := codexDir + "/config.toml"
 	agentTree := e.codexAgentTree()
-	defaultSpeed := &DefaultModeCache{Path: cfgPath, Parse: claudecfg.CodexDefaultSpeedFromConfig}
+	defaultSpeed := &SettingCache[string]{Path: cfgPath, Parse: claudecfg.CodexDefaultSpeedFromConfig}
+	permissions := &SettingCache[map[string]string]{Path: cfgPath, Parse: claudecfg.CodexPermissionsFromConfig}
 	return &conv.Harness{
 		DefaultMode:  func() string { return harnessdef.CodexModeConfig },
 		DefaultSpeed: defaultSpeed.Get,
+		AutoApproves: func(mode string) bool {
+			fields := maps.Clone(harnessdef.CodexPermissionDefaults)
+			maps.Copy(fields, permissions.Get())
+			picks, _ := h.Info().PermissionPicks(mode)
+			maps.Copy(fields, picks)
+			return harnessdef.CodexAutoApproves(fields)
+		},
 		CachedModels: func() json.RawMessage {
 			if codex.CurrentRelay(e.Tilde()) != "" {
 				return nil

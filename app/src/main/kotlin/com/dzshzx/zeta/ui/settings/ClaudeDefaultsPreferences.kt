@@ -299,6 +299,7 @@ internal fun PermissionFieldPreference(backend: String, harness: String, field: 
         title = field.label,
         choices = field.options.map { it.value to it.label },
         value = deviceSettings.claudeDefaults(backend, harness)?.permissionFields?.get(field.key),
+        unknown = field::unlistedLabel,
         followLabel = null,
     ) { value ->
         value?.let { write { setPermissionField(field.key, it) } }

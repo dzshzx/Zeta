@@ -1628,10 +1628,10 @@ func (msgs Messages) ClaudecfgDefaultsTitle() string {
 //
 // 「新对话默认」的说明；name 是工具名，effort
 // 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），context
-// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），sandbox
-// 是关沙箱那句（claudecfgDefaultsSandboxOff，没有时为空）。
-func ClaudecfgDefaultsFooter(name string, effort string, context string, sandbox string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultsFooter(name, effort, context, sandbox) })
+// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），permissions
+// 是逐项权限那句（claudecfgDefaultsPermissions，没有时为空）。
+func ClaudecfgDefaultsFooter(name string, effort string, context string, permissions string) string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultsFooter(name, effort, context, permissions) })
 }
 
 // ClaudecfgDefaultsFooter says "用于该设备上新建的 {name} …"
@@ -1639,10 +1639,10 @@ func ClaudecfgDefaultsFooter(name string, effort string, context string, sandbox
 //
 // 「新对话默认」的说明；name 是工具名，effort
 // 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），context
-// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），sandbox
-// 是关沙箱那句（claudecfgDefaultsSandboxOff，没有时为空）。
-func (msgs Messages) ClaudecfgDefaultsFooter(name string, effort string, context string, sandbox string) string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultsFooter", map[string]any{"name": name, "effort": effort, "context": context, "sandbox": sandbox})
+// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），permissions
+// 是逐项权限那句（claudecfgDefaultsPermissions，没有时为空）。
+func (msgs Messages) ClaudecfgDefaultsFooter(name string, effort string, context string, permissions string) string {
+	return Catalog.Format(msgs.locale, "claudecfgDefaultsFooter", map[string]any{"name": name, "effort": effort, "context": context, "permissions": permissions})
 }
 
 // ClaudecfgNotRead says "尚未读取到 {name} 的设置"
@@ -18919,22 +18919,20 @@ func (msgs Messages) ClaudecfgDefaultsEffortPerModel() string {
 	return Catalog.Format(msgs.locale, "claudecfgDefaultsEffortPerModel", nil)
 }
 
-// ClaudecfgDefaultsSandboxOff says "默认权限模式也写入终端共用的配置，并关闭其中的沙箱。"
+// ClaudecfgDefaultsPermissions says "审批策略、审批方和沙箱与终端共用同一项设置。"
 // in the language the app shows.
 //
-// 「新对话默认」说明里的一句：工具描述的
-// mode_turns_off_sandbox 为真时才有。
-func ClaudecfgDefaultsSandboxOff() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultsSandboxOff() })
+// 「新对话默认」说明里的一句：工具描述有逐项权限（permission_fields）时才有。
+func ClaudecfgDefaultsPermissions() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultsPermissions() })
 }
 
-// ClaudecfgDefaultsSandboxOff says "默认权限模式也写入终端共用的配置，并关闭其中的沙箱。"
+// ClaudecfgDefaultsPermissions says "审批策略、审批方和沙箱与终端共用同一项设置。"
 // in the language of msgs.
 //
-// 「新对话默认」说明里的一句：工具描述的
-// mode_turns_off_sandbox 为真时才有。
-func (msgs Messages) ClaudecfgDefaultsSandboxOff() string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultsSandboxOff", nil)
+// 「新对话默认」说明里的一句：工具描述有逐项权限（permission_fields）时才有。
+func (msgs Messages) ClaudecfgDefaultsPermissions() string {
+	return Catalog.Format(msgs.locale, "claudecfgDefaultsPermissions", nil)
 }
 
 // ClaudecfgDefaultsEffortSpeedPerModel says "默认模型、默认思考强度和默认速度与终端共用同一项设置。"

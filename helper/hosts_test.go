@@ -121,9 +121,9 @@ func TestHostItemMapsSnapshotFields(t *testing.T) {
 	}
 }
 
-func TestDefaultModeCacheRereadsWhenSettingsChange(t *testing.T) {
+func TestSettingCacheRereadsWhenSettingsChange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	c := &harness.DefaultModeCache{Path: path}
+	c := &harness.SettingCache[string]{Path: path, Parse: harness.ClaudeDefaultMode}
 	if got := c.Get(); got != "" {
 		t.Fatalf("没有设置文件：%q", got)
 	}

@@ -107,6 +107,8 @@ data class ConvState(
     val modeLabel: String = "",
     /** 这个对话的工具能选的模式（值和按界面语言出好的名字，中枢给的：Claude Code 五种，Antigravity 四种）；还没推来时是空的。 */
     val modes: List<Pair<String, String>> = emptyList(),
+    /** 逐项权限（Codex 的审批策略、审批方、沙箱）和这个对话里选的；没有的工具和还没推来时是空的。 */
+    val permissions: List<ComposerPermission> = emptyList(),
     /** Antigravity 对话的本对话全部放行；Claude Code 对话和还没推来时为 null。 */
     val allowAll: AllowAll? = null,
     /** Claude Code 报的斜杠命令；进程还没起过时是核心按工作目录记着的上一份，都没有时是空的。 */
@@ -612,6 +614,19 @@ data class BackgroundStatus(
     val order: List<String> = emptyList(),
     /** 要单独列出的普通后台任务的 id（不含工作流和已由执行树、协同工作板代表的）。 */
     val extra: List<String> = emptyList(),
+)
+
+/**
+ * 输入栏里一项逐项权限（中枢的 `composer.PermissionMenu`）：[value] 是这个对话里选的，空是照设置；[label] 是它的叫法；[choices]
+ * 是能选的值和写好的叫法。
+ */
+@Immutable
+data class ComposerPermission(
+    val key: String,
+    val name: String,
+    val value: String,
+    val label: String,
+    val choices: List<Pair<String, String>>,
 )
 
 /** 速度档菜单（中枢的 `chat.SpeedSpec`）：[active] 是实际生效的那一档，[choices] 是值和写好的叫法，从慢到快。 */

@@ -143,7 +143,7 @@ func (b *bridge) inboundHandler() bridgekit.InboundHandler {
 func newBridge(ctx context.Context, opts RunOptions, stdout, stderr io.Writer) *bridge {
 	userMode, ok := harnessdef.NormalizeCodexMode(opts.PermissionMode)
 	if !ok {
-		userMode = harnessdef.CodexModeConfig
+		userMode = harnessdef.CodexModeAsk
 		_, _ = io.WriteString(stderr, "codexbridge: unknown permission mode: "+opts.PermissionMode+"; using "+userMode+"\n")
 	}
 	return &bridge{
@@ -417,11 +417,9 @@ func (b *bridge) ensureThread() error {
 
 func (b *bridge) threadOpenRequest(resume string, fork bool, model string, perms permissions) (string, map[string]any) {
 	params := map[string]any{
-		"cwd":               b.opts.Cwd,
-		"approvalPolicy":    perms.approval,
-		"approvalsReviewer": perms.reviewer,
-		"sandbox":           perms.sandbox,
+		"cwd": b.opts.Cwd,
 	}
+	perms.fill(params, "sandbox", perms.sandbox)
 	if roots := b.workspaceRoots(); roots != nil {
 		params["runtimeWorkspaceRoots"] = roots
 	}
@@ -938,7 +936,6 @@ func (b *bridge) turnChoicesLocked() turnChoices {
 	return c
 }
 
-// params 是 turn/start 与 thread/settings/update 共有的那几项。
 func (c turnChoices) params() map[string]any {
 	p := map[string]any{"threadId": c.sid}
 	for key, value := range map[string]string{"model": c.model, "effort": c.effort, "serviceTier": c.speed} {
@@ -949,9 +946,17 @@ func (c turnChoices) params() map[string]any {
 	return p
 }
 
-// callWithSettings 发请求里带不了模型、思考强度、速度档的开轮请求（review/start、thread/compact/start）：先把这几项写进会话设置。
+// turnParams 是 turn/start 与 thread/settings/update 共有的那几项。权限每次现读配置，要在事件循环外调。
+func (b *bridge) turnParams(c turnChoices) map[string]any {
+	p := c.params()
+	perms := b.readPermissions(c.mode)
+	perms.fill(p, "sandboxPolicy", perms.sandboxPolicy(b.workspaceRoots()))
+	return p
+}
+
+// callWithSettings 发请求里带不了模型、思考强度、速度档和权限的开轮请求（review/start、thread/compact/start）：先把这几项写进会话设置。
 func (b *bridge) callWithSettings(c turnChoices, method string, params map[string]any, onReply func(json.RawMessage, error)) {
-	if _, err := b.rpc.Call("thread/settings/update", c.params()); err != nil {
+	if _, err := b.rpc.Call("thread/settings/update", b.turnParams(c)); err != nil {
 		onReply(nil, err)
 		return
 	}
@@ -1067,12 +1072,8 @@ func (b *bridge) runPromptTurn(t *turnState) {
 			onReply(nil, err)
 			return
 		}
-		params := c.params()
+		params := b.turnParams(c)
 		params["input"] = inputs
-		perms := b.readPermissions(c.mode)
-		params["approvalPolicy"] = perms.approval
-		params["approvalsReviewer"] = perms.reviewer
-		params["sandboxPolicy"] = perms.sandboxPolicy(b.workspaceRoots())
 		_, _ = b.rpc.CallOrdered("turn/start", params, func(raw json.RawMessage, err error) {
 			if err == nil {
 				b.PostToLoop(func() { b.rememberEffort(c) })
