@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,8 +43,21 @@ func (b *bridge) readPermissions(mode string) permissions {
 	if v := picks[harnessdef.CodexKeySandbox]; v != "" {
 		p.sandbox, p.profile = v, ""
 	}
-	b.autoAccept.Store(p.approval == harnessdef.CodexApprovalNever)
+	b.autoAccept.Store(p.approval == harnessdef.CodexApprovalNever || p.sandbox == harnessdef.CodexSandboxOff)
 	return p
+}
+
+// fields 返回对外部上报（initialize 应答和 system/status）的三项权限字段。
+func (p permissions) fields() map[string]string {
+	approval := harnessdef.CodexApprovalCustom
+	if s, ok := p.approval.(string); ok && s != "" {
+		approval = s
+	}
+	return map[string]string{
+		harnessdef.CodexKeyApproval: approval,
+		harnessdef.CodexKeyReviewer: p.reviewer,
+		harnessdef.CodexKeySandbox:  cmp.Or(p.profile, p.sandbox),
+	}
 }
 
 // readConfig 经 config/read 把 Codex 在会话目录下生效的配置（含项目层）解进 res，读不到时另记一行日志。
@@ -98,7 +112,15 @@ func (b *bridge) configPermissions() permissions {
 			p.profile = profile
 		}
 	}
-	b.perms.Store(&p)
+	prev := b.perms.Swap(&p)
+	nextFields := p.fields()
+	if prev == nil || !maps.Equal(prev.fields(), nextFields) {
+		b.RunOnLoop(func() {
+			if b.SessionID() != "" {
+				b.emitConfigPermissionsStatus(nextFields)
+			}
+		})
+	}
 	return p
 }
 
@@ -132,15 +154,29 @@ func (p permissions) sandboxPolicy(roots []string) map[string]any {
 	}
 }
 
-// loadConfig 读默认模型、速度档和计费方式。
+// readConfigEffort 读当前 config/read 里的默认思考强度（model_reasoning_effort）。
+func (b *bridge) readConfigEffort() (string, bool) {
+	var res struct {
+		Config struct {
+			ModelReasoningEffort string `json:"model_reasoning_effort"`
+		} `json:"config"`
+	}
+	if err := b.readConfig(&res); err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(res.Config.ModelReasoningEffort), true
+}
+
+// loadConfig 读默认模型、思考强度、速度档和计费方式。
 // 默认模型没设时留空，由 loadModels 补上 Codex 的内置默认。读不到时打开会话前再读一次（ensureThread）。
 func (b *bridge) loadConfig() {
 	var res struct {
 		Config struct {
-			Model         string `json:"model"`
-			ModelProvider string `json:"model_provider"`
-			OpenAIBaseURL string `json:"openai_base_url"`
-			ServiceTier   string `json:"service_tier"`
+			Model                string `json:"model"`
+			ModelProvider        string `json:"model_provider"`
+			OpenAIBaseURL        string `json:"openai_base_url"`
+			ServiceTier          string `json:"service_tier"`
+			ModelReasoningEffort string `json:"model_reasoning_effort"`
 		} `json:"config"`
 	}
 	err := b.readConfig(&res)
@@ -148,6 +184,9 @@ func (b *bridge) loadConfig() {
 	b.RunOnLoop(func() {
 		b.configRead = err == nil
 		b.defaultModel = cmp.Or(strings.TrimSpace(res.Config.Model), b.defaultModel)
+		if err == nil {
+			b.configEffort = strings.TrimSpace(res.Config.ModelReasoningEffort)
+		}
 		b.speed.setConfig(res.Config.ServiceTier)
 		b.billing = billing
 	})

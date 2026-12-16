@@ -3,11 +3,13 @@ package conv
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -384,7 +386,7 @@ func TestDeliverPeerQueueForOpenHoldAndLoopGuard(t *testing.T) {
 
 	// 工具自己说得清现在的设置放不放行时照它的：同一个模式不再算自动放行，就不扣留
 	if got, _ := c.Call(func() (any, error) {
-		toolOf(&c.deps, sessionproto.HarnessAgy).AutoApproves = func(string) bool { return false }
+		toolOf(&c.deps, sessionproto.HarnessAgy).AutoApproves = func(string, map[string]string) bool { return false }
 		return c.isAutoApproveMode(), nil
 	}); got != false {
 		t.Fatal("应照 AutoApproves 判断自动放行")
@@ -643,4 +645,104 @@ func TestQueuedPeerStartFailureNotice(t *testing.T) {
 	checkNotices(t, []noticeCase{{"补投递失败", got[0], "noticeActionFailed",
 		"投递待打开的跨对话消息失败：启动目标对话进程失败",
 		"Failed to deliver a pending cross-conversation message: Failed to start the target conversation process"}})
+}
+
+func TestCodexProjectConfigPermissionsOverrideHomeAutoApprove(t *testing.T) {
+	run := func(t *testing.T, homePerms map[string]string, initPerms map[string]string, wantBefore, wantAfter bool) {
+		t.Helper()
+		link := newFakeLink("hk-codex-proj")
+		m := NewManager(Deps{
+			Host: HostRuntime{Start: func(host.StartOptions) (Link, error) { return link, nil }},
+			Harnesses: map[string]*Harness{
+				sessionproto.HarnessCodex: {
+					DefaultMode: func() string { return harnessdef.CodexModeConfig },
+					AutoApproves: func(mode string, configPerms map[string]string) bool {
+						fields := maps.Clone(harnessdef.CodexPermissionDefaults)
+						if len(configPerms) > 0 {
+							maps.Copy(fields, configPerms)
+						} else {
+							maps.Copy(fields, homePerms)
+						}
+						picks, _ := harnessdef.Codex.Info().PermissionPicks(mode)
+						maps.Copy(fields, picks)
+						return harnessdef.CodexAutoApproves(fields)
+					},
+				},
+			},
+		}, func(int, any) {})
+		defer m.Release()
+
+		if _, err := m.Request(1, "conv.open", []byte(`{"conv":"c","cwd":"/repo","harness":"codex"}`)); err != nil {
+			t.Fatal(err)
+		}
+		c := m.find(1, "c")
+		if got, _ := c.Call(func() (any, error) { return c.isAutoApproveMode(), nil }); got != wantBefore {
+			t.Fatalf("初始化前 isAutoApproveMode() = %v，应为 %v", got, wantBefore)
+		}
+
+		if _, err := m.Request(1, "conv.prepare", []byte(`{"conv":"c"}`)); err != nil {
+			t.Fatal(err)
+		}
+		link.mu.Lock()
+		initReq, ok := hasControlRequest(link.sent, "initialize")
+		var initReqID string
+		if ok {
+			for _, raw := range link.sent {
+				var frame struct {
+					RequestID string         `json:"request_id"`
+					Request   map[string]any `json:"request"`
+				}
+				if json.Unmarshal(raw, &frame) == nil && frame.Request["subtype"] == "initialize" {
+					initReqID = frame.RequestID
+				}
+			}
+		}
+		link.mu.Unlock()
+		if !ok || initReqID == "" || initReq["subtype"] != "initialize" {
+			t.Fatalf("应发出 initialize 控制请求")
+		}
+		respBytes, _ := json.Marshal(map[string]any{
+			"type": "control_response",
+			"response": map[string]any{
+				"subtype":    "success",
+				"request_id": initReqID,
+				"response": map[string]any{
+					"current_permission_mode": "config",
+					"config_permissions":      initPerms,
+				},
+			},
+		})
+		link.emit(host.Line{Data: respBytes})
+		if got, _ := c.Call(func() (any, error) { return c.isAutoApproveMode(), nil }); got != wantAfter {
+			t.Fatalf("initialize 后 isAutoApproveMode() = %v，应为 %v", got, wantAfter)
+		}
+
+		// system/status 更新 config_permissions 后也应即时生效
+		statusBytes, _ := json.Marshal(map[string]any{
+			"type":               "system",
+			"subtype":            "status",
+			"config_permissions": homePerms,
+		})
+		link.emit(host.Line{Data: statusBytes})
+		if got, _ := c.Call(func() (any, error) { return c.isAutoApproveMode(), nil }); got != wantBefore {
+			t.Fatalf("system/status 更新后 isAutoApproveMode() = %v，应为 %v", got, wantBefore)
+		}
+	}
+
+	fullAccess := map[string]string{
+		harnessdef.CodexKeyApproval: harnessdef.CodexApprovalNever,
+		harnessdef.CodexKeyReviewer: harnessdef.CodexReviewerUser,
+		harnessdef.CodexKeySandbox:  harnessdef.CodexSandboxOff,
+	}
+	workspaceAsk := map[string]string{
+		harnessdef.CodexKeyApproval: harnessdef.CodexApprovalOnRequest,
+		harnessdef.CodexKeyReviewer: harnessdef.CodexReviewerUser,
+		harnessdef.CodexKeySandbox:  harnessdef.CodexSandboxWorkspace,
+	}
+	t.Run("家目录完全访问，项目层限制写工作区", func(t *testing.T) {
+		run(t, fullAccess, workspaceAsk, true, false)
+	})
+	t.Run("家目录限制写工作区，项目层完全访问", func(t *testing.T) {
+		run(t, workspaceAsk, fullAccess, false, true)
+	})
 }

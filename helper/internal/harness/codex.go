@@ -72,9 +72,13 @@ func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	return &conv.Harness{
 		DefaultMode:  func() string { return harnessdef.CodexModeConfig },
 		DefaultSpeed: defaultSpeed.Get,
-		AutoApproves: func(mode string) bool {
+		AutoApproves: func(mode string, configPerms map[string]string) bool {
 			fields := maps.Clone(harnessdef.CodexPermissionDefaults)
-			maps.Copy(fields, permissions.Get())
+			if len(configPerms) > 0 {
+				maps.Copy(fields, configPerms)
+			} else {
+				maps.Copy(fields, permissions.Get())
+			}
 			picks, _ := h.Info().PermissionPicks(mode)
 			maps.Copy(fields, picks)
 			return harnessdef.CodexAutoApproves(fields)

@@ -90,9 +90,11 @@ type bridge struct {
 	defaultModel     string
 	efforts          map[string]modelEffort
 	defaultEffort    string
+	configEffort     string
 	sentEffort       string
 	currentEffort    string
 	effortOverridden bool
+	effortReset      bool
 	speed            speedState
 	billing          string
 	localAttrOnce    sync.Once
@@ -101,7 +103,7 @@ type bridge struct {
 	localRelay       string
 	userMode         string
 	perms            atomic.Pointer[permissions] // 上次读到的配置
-	autoAccept       atomic.Bool                 // 从不询问：MCP 工具的确认替用户同意
+	autoAccept       atomic.Bool                 // 从不询问或完全访问：MCP 工具的确认替用户同意
 	configRead       bool
 	models           json.RawMessage
 	windowSize       int64
@@ -449,6 +451,7 @@ func (b *bridge) applyThreadResultLocked(threadID, model, reasoningEffort string
 	// 清空会话后新线程的强度照配置，和续接来的旧会话可能不同，每次都以这次的应答为准
 	b.defaultEffort = reasoningEffort
 	b.sentEffort = reasoningEffort
+	b.effortReset = false
 	if !b.effortOverridden {
 		b.currentEffort = reasoningEffort
 	}
@@ -550,6 +553,9 @@ func (b *bridge) controlInitialize(reqID string) {
 		if b.currentModel != "" {
 			resp["current_model"] = b.currentModel
 		}
+		if p := b.perms.Load(); p != nil {
+			resp["config_permissions"] = p.fields()
+		}
 		b.ReplyInitializeSuccess(reqID, resp, b.prompts.Snapshot())
 	})
 }
@@ -609,9 +615,30 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 		b.ReplyControlSuccess(reqID, map[string]any{})
 		return
 	}
+	if hasEffort && effort == "" {
+		b.PostConfigRPC(func() {
+			cfgEffort, ok := b.readConfigEffort()
+			b.RunOnLoop(func() {
+				if b.Closing.Load() {
+					return
+				}
+				if ok {
+					b.configEffort = cfgEffort
+				}
+				b.effortOverridden = false
+				b.effortReset = true
+				b.currentEffort = b.configEffort
+				if hasTier {
+					b.speed.chosen = speed
+				}
+				b.ReplyControlSuccess(reqID, map[string]any{})
+			})
+		})
+		return
+	}
 	b.AfterConfigOnLoop(func() {
 		if hasEffort {
-			b.currentEffort, b.effortOverridden = cmp.Or(effort, b.defaultEffort), effort != ""
+			b.currentEffort, b.effortOverridden, b.effortReset = effort, true, false
 		}
 		if hasTier {
 			b.speed.chosen = speed
@@ -915,7 +942,10 @@ type modelEffort struct {
 func (b *bridge) effectiveEffort() string {
 	m, ok := b.efforts[b.currentModel]
 	if b.currentEffort == "" {
-		return m.fallback
+		if ok && len(m.levels) == 0 && m.fallback == "" {
+			return ""
+		}
+		return cmp.Or(m.fallback, b.defaultEffort)
 	}
 	if ok && !slices.Contains(m.levels, b.currentEffort) && (len(m.levels) > 0 || sessionproto.IsCodexMode(b.currentEffort)) {
 		return m.fallback
@@ -930,7 +960,7 @@ type turnChoices struct {
 
 func (b *bridge) turnChoicesLocked() turnChoices {
 	c := turnChoices{sid: b.SessionID(), model: b.currentModel, speed: b.speed.override(b.currentModel), mode: b.userMode}
-	if active := b.effectiveEffort(); b.effortOverridden || (b.sentEffort != "" && b.sentEffort != active) {
+	if active := b.effectiveEffort(); b.effortOverridden || b.effortReset || (b.sentEffort != "" && b.sentEffort != active) {
 		c.effort = active
 	}
 	return c
@@ -965,8 +995,11 @@ func (b *bridge) callWithSettings(c turnChoices, method string, params map[strin
 }
 
 func (b *bridge) rememberEffort(c turnChoices) {
-	if c.effort != "" && c.sid == b.SessionID() {
-		b.sentEffort = c.effort
+	if c.sid == b.SessionID() {
+		b.effortReset = false
+		if c.effort != "" {
+			b.sentEffort = c.effort
+		}
 	}
 }
 
@@ -1003,14 +1036,18 @@ func (b *bridge) runStreamTurn(t *turnState, call func(c turnChoices, onReply fu
 		t.usage.Model = c.model
 		t.usage.Tier = b.speed.wanted(c.model)
 		t.usage.Billing = b.billing
-		b.Emit(map[string]any{
+		initEv := map[string]any{
 			"type":           "system",
 			"subtype":        "init",
 			"session_id":     c.sid,
 			"model":          c.model,
 			"permissionMode": c.mode,
 			"capabilities":   bridgeCapabilities,
-		})
+		}
+		if p := b.perms.Load(); p != nil {
+			initEv["config_permissions"] = p.fields()
+		}
+		b.Emit(initEv)
 		b.curStream = t.stream
 		if !t.q.compact {
 			t.stream.timing.MarkRequestStart(b.Now().UnixMilli())
@@ -1179,14 +1216,18 @@ func (b *bridge) runClearTurn(t *turnState) {
 	b.RunOnLoop(func() {
 		newID := b.SessionID()
 		b.Emit(map[string]any{"type": "conversation_reset", "new_conversation_id": newID})
-		b.Emit(map[string]any{
+		initEv := map[string]any{
 			"type":           "system",
 			"subtype":        "init",
 			"session_id":     newID,
 			"model":          b.currentModel,
 			"permissionMode": b.userMode,
 			"capabilities":   bridgeCapabilities,
-		})
+		}
+		if p := b.perms.Load(); p != nil {
+			initEv["config_permissions"] = p.fields()
+		}
+		b.Emit(initEv)
 		b.Emit(map[string]any{"type": "result", "subtype": "success", "session_id": newID})
 	})
 }
@@ -1313,9 +1354,21 @@ func normalizeDeniedTools(rules []string) []string {
 }
 
 func (b *bridge) emitModeStatus() {
-	b.Emit(map[string]any{
+	ev := map[string]any{
 		"type":           "system",
 		"subtype":        "status",
 		"permissionMode": b.userMode,
+	}
+	if p := b.perms.Load(); p != nil {
+		ev["config_permissions"] = p.fields()
+	}
+	b.Emit(ev)
+}
+
+func (b *bridge) emitConfigPermissionsStatus(fields map[string]string) {
+	b.Emit(map[string]any{
+		"type":               "system",
+		"subtype":            "status",
+		"config_permissions": fields,
 	})
 }

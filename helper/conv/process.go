@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -120,9 +121,18 @@ func (c *Conversation) launchArgs(mode string, o Options) []string {
 	if c.model != nil {
 		model = *c.model
 	}
+	effort := c.effort
+	if c.fork != nil && c.session == "" {
+		if c.model == nil && model == "" && c.fork.model != "" {
+			model = c.fork.model
+		}
+		if effort == "" && c.fork.effort != "" {
+			effort = c.fork.effort
+		}
+	}
 	return c.def().LaunchArgs(harnessdef.Launch{
 		Cwd: c.cwd, Title: c.title, Session: c.session, ForkSource: c.forkSource, ForkMessageID: c.forkMessageID(),
-		Model: model, Mode: mode, Effort: c.effort, SystemPrompt: o.SystemPrompt + " " + c.launchHint,
+		Model: model, Mode: mode, Effort: effort, SystemPrompt: o.SystemPrompt + " " + c.launchHint,
 		Agent: c.agent, ExtraDirs: c.extraDirs, Sandbox: c.sandbox, AllowAll: c.allow.process,
 	})
 }
@@ -293,7 +303,8 @@ type initializeResponse struct {
 	FastModeState          string            `json:"fast_mode_state"`
 	FastModeDisabledReason string            `json:"fast_mode_disabled_reason"`
 	// AllowAllLocked 只有 Antigravity 的桥报：设置里已是全部放行，本对话全部放行关不掉
-	AllowAllLocked *bool `json:"allow_all_locked"`
+	AllowAllLocked    *bool             `json:"allow_all_locked"`
+	ConfigPermissions map[string]string `json:"config_permissions"`
 }
 
 func (c *Conversation) initialized(r controlResponse) {
@@ -315,6 +326,9 @@ func (c *Conversation) initialized(r controlResponse) {
 		}
 		if body.CurrentPermissionMode != "" {
 			c.modes.reportedAtStart(body.CurrentPermissionMode)
+		}
+		if body.ConfigPermissions != nil {
+			c.configPermissions = maps.Clone(body.ConfigPermissions)
 		}
 		if slices.Contains(body.Capabilities, "step_inject_non_cancellable_v1") {
 			c.stepInjectNonCancellable = true
