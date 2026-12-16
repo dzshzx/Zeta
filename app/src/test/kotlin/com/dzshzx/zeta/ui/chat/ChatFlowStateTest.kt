@@ -141,6 +141,45 @@ class ChatFlowStateTest {
     }
 
     @Test
+    fun visibleOverlayRespectsAvailabilityAndHasItemsGates() {
+        val state = ChatFlowState()
+
+        state.openMcp()
+        assertEquals(
+            ChatOverlay.None,
+            state.visibleOverlay(usable = true, hasItems = false, mcpAvailable = false),
+        )
+        assertEquals(
+            ChatOverlay.McpPanel,
+            state.visibleOverlay(usable = true, hasItems = false, mcpAvailable = true),
+        )
+
+        state.openLaunch()
+        assertEquals(
+            ChatOverlay.None,
+            state.visibleOverlay(usable = false, hasItems = false, mcpAvailable = true),
+        )
+        assertEquals(
+            ChatOverlay.LaunchOptions,
+            state.visibleOverlay(usable = true, hasItems = false, mcpAvailable = false),
+        )
+
+        state.openLocalCwd("/workspace")
+        assertEquals(
+            ChatOverlay.None,
+            state.visibleOverlay(usable = true, hasItems = true, mcpAvailable = true),
+        )
+        assertEquals(
+            ChatOverlay.None,
+            state.visibleOverlay(usable = false, hasItems = false, mcpAvailable = true),
+        )
+        assertEquals(
+            ChatOverlay.LocalCwd("/workspace"),
+            state.visibleOverlay(usable = true, hasItems = false, mcpAvailable = false),
+        )
+    }
+
+    @Test
     fun pendingConfirmResolvesRegenerateAndDeleteScopesDeterministically() {
         val changes = CodeRewind.Changes(files = listOf("a.kt"), insertions = 3, deletions = 1)
 

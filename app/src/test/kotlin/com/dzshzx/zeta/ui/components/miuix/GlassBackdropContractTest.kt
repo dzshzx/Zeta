@@ -503,11 +503,15 @@ class GlassBackdropContractTest : ComposeUiTest() {
     fun translucentGlassPalettePairsWithLightAndDarkThemes() {
         var squircleEnabledInTheme = true
         var lightCapsule = Color.Unspecified
+        var lightSearchCapsule = Color.Unspecified
         var lightFloat = Color.Unspecified
         var lightPanel = Color.Unspecified
+        var lightSecondary = Color.Unspecified
         var darkCapsule = Color.Unspecified
+        var darkSearchCapsule = Color.Unspecified
         var darkFloat = Color.Unspecified
         var darkPanel = Color.Unspecified
+        var darkSecondary = Color.Unspecified
         var sheetCardColor = Color.Unspecified
         var dialogCardColor = Color.Unspecified
         var darkCardColor = Color.Unspecified
@@ -517,8 +521,10 @@ class GlassBackdropContractTest : ComposeUiTest() {
             ZetaTheme(darkTheme = false) {
                 squircleEnabledInTheme = LocalSquircleEnabled.current
                 lightCapsule = ClearGlass.capsuleFill()
+                lightSearchCapsule = ClearGlass.searchCapsuleFill()
                 lightFloat = ClearGlass.floatPanelFill()
                 lightPanel = ClearGlass.panelFill()
+                lightSecondary = ClearGlass.secondaryPopupFill()
                 Scaffold {
                     Box(Modifier.fillMaxSize()) {
                         PageBottomSheet(show = true, onDismissRequest = {}) {
@@ -536,8 +542,10 @@ class GlassBackdropContractTest : ComposeUiTest() {
             }
             ZetaTheme(darkTheme = true) {
                 darkCapsule = ClearGlass.capsuleFill()
+                darkSearchCapsule = ClearGlass.searchCapsuleFill()
                 darkFloat = ClearGlass.floatPanelFill()
                 darkPanel = ClearGlass.panelFill()
+                darkSecondary = ClearGlass.secondaryPopupFill()
                 darkCardColor = ClearGlass.panelCardColor()
                 expectedDarkCardColor = GlassCardDefaults.color()
             }
@@ -547,6 +555,10 @@ class GlassBackdropContractTest : ComposeUiTest() {
         assertFalse("主界面默认应关闭着色器离屏超椭圆以走硬件解析圆角", squircleEnabledInTheme)
         assertTrue("浅色胶囊底色应保持半透明：alpha=${lightCapsule.alpha}", lightCapsule.alpha in 0.7f..0.9f)
         assertTrue(
+            "浅色搜索胶囊应保持半透明且与默认白胶囊拉开层次",
+            lightSearchCapsule.alpha in 0.75f..0.92f && lightSearchCapsule != lightCapsule,
+        )
+        assertTrue(
             "浅色浮岛底色应略高于胶囊透明度",
             lightFloat.alpha > lightCapsule.alpha && lightFloat.alpha < 0.95f,
         )
@@ -554,7 +566,12 @@ class GlassBackdropContractTest : ComposeUiTest() {
             "浅色面板底色应高于浮岛透明度且保持半透明",
             lightPanel.alpha > lightFloat.alpha && lightPanel.alpha < 0.98f,
         )
+        assertEquals("浅色二级弹出菜单应使用不透明底色防止叠字重影", 1f, lightSecondary.alpha, 1e-4f)
         assertTrue("深色胶囊底色应保持半透明：alpha=${darkCapsule.alpha}", darkCapsule.alpha in 0.65f..0.85f)
+        assertTrue(
+            "深色搜索胶囊应保持半透明且略亮于普通胶囊以区分侧栏底板",
+            darkSearchCapsule.alpha in 0.7f..0.9f && darkSearchCapsule.red > darkCapsule.red,
+        )
         assertTrue(
             "深色浮岛底色应略高于胶囊透明度",
             darkFloat.alpha > darkCapsule.alpha && darkFloat.alpha < 0.92f,
@@ -563,6 +580,7 @@ class GlassBackdropContractTest : ComposeUiTest() {
             "深色面板底色应高于浮岛透明度且保持半透明",
             darkPanel.alpha > darkFloat.alpha && darkPanel.alpha < 0.96f,
         )
+        assertEquals("深色二级弹出菜单应使用不透明底色防止叠字重影", 1f, darkSecondary.alpha, 1e-4f)
         assertEquals("BottomSheet 与 PageDialog 应共用同一面板分组卡底色", sheetCardColor, dialogCardColor)
         assertEquals("深色面板分组卡应复用 GlassCardDefaults.color()", expectedDarkCardColor, darkCardColor)
         assertNotEquals("浅色面板分组卡不应与面板底色同色", lightPanel, sheetCardColor)

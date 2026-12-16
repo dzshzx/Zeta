@@ -40,9 +40,8 @@ private fun Modifier.surfaceShadow(shape: Shape, elevation: Dp): Modifier {
 }
 
 /**
- * 分组卡的表面，给用不了 Card 的地方：16dp 超椭圆，裁切并铺上 [color]（默认 [cardSurfaceColor]），[elevation] 大于 0
- * 时先画投影。只在要标出状态时才换 [color]（比如协同看板定位到的那条留言）。 用 squircleSurface 而不是 squircleClip 加
- * squircleBackground：后者铺半透明颜色时画不对。
+ * 分组卡的表面，给用不了 Card 的地方：16dp 硬件圆角，裁切并铺上 [color]（默认 [cardSurfaceColor]），[elevation] 大于 0
+ * 时先画投影。只在要标出状态时才换 [color]（比如协同看板定位到的那条留言）。
  */
 @Composable
 fun Modifier.cardSurface(
@@ -127,12 +126,4 @@ fun paneCardColor(): Color {
     val colors = MiuixTheme.colorScheme
     return if (colors.isDark) colors.fill8.compositeOver(colors.surfaceContainer)
     else colors.surfaceContainer
-}
-
-/** 侧栏里输入框的颜色：浅色和别处的输入框一样取 surfaceContainerHigh；深色下它与 [paneBaseColor] 层次过近，改取 [paneCardColor]。 */
-@Composable
-@ReadOnlyComposable
-fun paneFieldColor(): Color {
-    val colors = MiuixTheme.colorScheme
-    return if (colors.isDark) paneCardColor() else colors.surfaceContainerHigh
 }

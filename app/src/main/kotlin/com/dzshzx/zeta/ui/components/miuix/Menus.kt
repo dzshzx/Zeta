@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.scaledDelay
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -218,19 +220,19 @@ internal fun GlassDropdownMenu(
 
 @Composable
 private fun StackedMask(stacked: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    val mask = GlassPopupDefaults.maskColor()
     val maskAlpha by
         animateFloatAsState(
             targetValue = if (stacked) 1f else 0f,
             animationSpec = GlassMotion.secondaryPopup(stacked),
             label = "menuStackedMask",
         )
+    val dimAlpha = if (MiuixTheme.colorScheme.isDark) 0.35f else 0.14f
     Column(
         Modifier.fillMaxWidth().drawWithContent {
             drawContent()
             if (maskAlpha > 0f) {
                 drawRect(
-                    mask.copy(alpha = mask.alpha * maskAlpha.coerceIn(0f, 1f)),
+                    Color.Black.copy(alpha = dimAlpha * maskAlpha.coerceIn(0f, 1f)),
                     topLeft = Offset(-size.width, -size.height),
                     size = Size(size.width * 3, size.height * 3),
                 )
@@ -326,8 +328,8 @@ private fun MenuPopup(
                 onDismissRequest = { childOpen = false },
                 anchorBounds = childBounds,
                 backdrop = null,
-                materialAnchor = materialAnchor,
-                visuals = ClearGlass.popupVisuals(),
+                materialAnchor = null,
+                visuals = ClearGlass.secondaryPopupVisuals(),
                 sizing = secondarySizing,
                 onDismissFinished = { if (!childOpen) child = null },
             ) {
@@ -538,7 +540,7 @@ fun IconMenuButton(
 /**
  * 带下拉箭头的入口（设备切换、Agent/模型切换共用），显示当前选的值，与同 Box 内的 [AnchoredMenu] 配合使用。玻璃态最小高度对齐
  * [GlassPillGroupHeight]（44dp），非玻璃态至少 38dp 高，最宽和别的胶囊一样（[PillMaxWidth]），名字太长时省略名字、箭头留着。
- * [cornerRadius] 为 null 时是胶囊（聊天页中间的那些）；给了就是这一档圆角（取 [ZetaCorner]）的超椭圆矩形，和旁边同一形状的入口块并排时用（侧栏顶部）。
+ * [cornerRadius] 为 null 时是胶囊（聊天页中间的那些）；给了就是这一档圆角（取 [ZetaCorner]）的硬件圆角矩形，和旁边同一形状的入口块并排时用（侧栏顶部）。
  */
 @Composable
 fun DropdownPill(

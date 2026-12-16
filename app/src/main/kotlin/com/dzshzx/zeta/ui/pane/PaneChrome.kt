@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
+import com.dzshzx.zeta.ui.components.miuix.ClearGlass
 import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.GlassPillActionGap
@@ -62,7 +63,6 @@ import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
 import com.dzshzx.zeta.ui.components.miuix.glassActionPillSurface
-import com.dzshzx.zeta.ui.components.miuix.paneFieldColor
 
 @Composable
 internal fun BoxScope.PaneTopOverlay(
@@ -392,7 +392,7 @@ private fun SearchCapsule(
             keyboard?.hide()
             focusManager.clearFocus()
         },
-        color = paneFieldColor(),
+        color = ClearGlass.searchCapsuleFill(),
         glass = true,
     )
 }

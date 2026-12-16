@@ -231,12 +231,15 @@ fun pingPong(elapsed: Long, halfMs: Int, from: Float, to: Float, delayMs: Int = 
     return from + (to - from) * t
 }
 
+/**
+ * 缓慢呼吸淡入淡出修饰符（800ms 往返，透明度 0.45~1.0）。内部启用 `CompositingStrategy.ModulateAlpha` 避免 HWUI 分配离屏
+ * `saveLayer`，**仅限单行文字、单一圆点等无重叠绘制原语使用**，不可直接包裹带背景/边框或重叠子节点的复合容器。
+ */
 @Composable
 fun Modifier.breathing(active: Boolean): Modifier {
     if (!active) return this
     val clock = rememberIndicatorClock(IndicatorPace.Slow)
     return graphicsLayer {
-        // 仅用于单行文字与圆点等无重叠绘制原语，避免 HWUI 因 alpha < 1 分配离屏 saveLayer。
         compositingStrategy = CompositingStrategy.ModulateAlpha
         alpha = pingPong(clock.value, 800, 0.45f, 1f)
     }
