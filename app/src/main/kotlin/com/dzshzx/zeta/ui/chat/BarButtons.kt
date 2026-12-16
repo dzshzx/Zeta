@@ -23,7 +23,7 @@ import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 输入栏底栏的透明液态玻璃圆钮：[IconButtonSize.Medium] 档（36dp 的圆、20dp
+ * 输入栏底栏的半透明玻璃圆钮：[IconButtonSize.Medium] 档（36dp 的圆、20dp
  * 单色图标位），底栏上不写字；底栏上自己画的图形（上下文圆环、负载数字、发送键）按这个图标位对齐。[description] 同时是读屏说明和长按弹出的说明，档位名、百分比都写在这句话里；
  * 图标自己的读屏说明给 null，颜色经 LocalContentColor 给。
  */

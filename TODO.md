@@ -52,7 +52,6 @@
 
 - [ ] **缩短 Android 长篇 PDF 首屏等待时间，确保混合纸张尺寸的文档滚动时不跳页。**（起点 `PdfPreviewPage.kt` 的 `openPdfSession`）
 
-- [ ] **页面更换生命周期所有者时，让毛玻璃背景跟随新的页面暂停和恢复。**（起点 `ui/components/miuix/MiuixBlur.kt`）
 - [ ] **查清本机对话调用手机工具、下一轮报错结束后，切到空白新对话仍偶尔显示“正在思考”胶囊的原因并修复。**（起点 `LocalChatTest.threeTurnsFollowTheScenario`）
 - [ ] **桌面版添加账号因登录完成而结束时说明登录成功（如「已登录 X」），与手机版一致。**（起点 `windows/internal/ui/accounts/accounts.go`）
 - [ ] **「登录已记下新号」从额度推送拆成独立的账号推送，中枢的额度对象不再替账号服务转发。**（起点 `helper/internal/acctrpc/quotawatch.go`）

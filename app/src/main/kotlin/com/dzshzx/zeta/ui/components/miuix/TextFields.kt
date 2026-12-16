@@ -585,7 +585,7 @@ private val SearchPlaceholderModifier =
     )
 
 /**
- * 统一的胶囊搜索栏（基于 Miuix `SearchBar` + [GlassSearchInputField]）：展开时右侧显示关闭图标按钮（玻璃模式下为同尺寸透明液态玻璃 `×`
+ * 统一的胶囊搜索栏（基于 Miuix `SearchBar` + [GlassSearchInputField]）：展开时右侧显示关闭图标按钮（玻璃模式下为同尺寸半透明玻璃 `×`
  * 圆钮，非玻璃模式下为轻量图标钮）。外部容器自行承载右侧操作槽位时直接使用 [GlassSearchInputField]。
  */
 @Composable
@@ -665,7 +665,10 @@ fun GlassSearchInputField(
         else Modifier.height(GlassPillGroupHeight)
     val fieldModifier =
         fieldHeight
-            .then(if (glass) Modifier.clearGlassCapsule(fallbackFill = color) else Modifier)
+            .then(
+                if (glass) Modifier.clearGlassCapsule(fill = color, fallbackFill = color)
+                else Modifier,
+            )
             .semantics { if (showPlaceholder) contentDescription = label }
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
         InputField(

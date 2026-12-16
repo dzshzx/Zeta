@@ -153,7 +153,7 @@ class Conversation(
     val items: List<ChatItem>
         get() = withNotices(slots.viewItems)
 
-    /** 毛玻璃冻结需要跟着正文变化，但折叠工作组内的非空白思考追加不影响它。 */
+    /** 跟着消息正文变化更新，供流式行读取最新文本；折叠工作组内的非空白思考追加不影响它。 */
     internal val listItems: List<ChatItem>
         get() = withNotices(slots.listItems)
 
