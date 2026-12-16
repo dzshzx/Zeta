@@ -48,7 +48,7 @@ import kotlin.math.roundToInt
  *    静止可见态不挂多余 `graphicsLayer` 与扩边测量，隐藏稳态直接退出组合。
  */
 
-/** 足以容纳 `GlassShadows.Regular`、助理浮起面投影（最高 20dp）与悬浮窗高程投影（16dp）的标准余量。 */
+/** 足以容纳 `ClearGlass.shadow()`、助理浮起面投影（最高 20dp）与悬浮窗高程投影（16dp）的标准余量。 */
 val FloatingShadowBleed: Dp = 24.dp
 
 val FloatingShadowBleedPadding: PaddingValues = PaddingValues(FloatingShadowBleed)
