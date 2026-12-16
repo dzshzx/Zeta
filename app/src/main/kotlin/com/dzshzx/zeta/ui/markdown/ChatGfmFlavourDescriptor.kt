@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.markdown
 
+import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.flavours.commonmark.CommonMarkMarkerProcessor
 import org.intellij.markdown.flavours.gfm.GFMConstraints
@@ -8,7 +9,10 @@ import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 import org.intellij.markdown.flavours.gfm.StrikeThroughDelimiterParser
 import org.intellij.markdown.flavours.gfm.alert.GitHubAlertMarkerProvider
+import org.intellij.markdown.flavours.gfm.lexer._GFMLexer
 import org.intellij.markdown.flavours.gfm.table.GitHubTableMarkerProvider
+import org.intellij.markdown.lexer.GeneratedLexer
+import org.intellij.markdown.lexer.MarkdownLexer
 import org.intellij.markdown.parser.LookaheadText
 import org.intellij.markdown.parser.MarkerProcessor
 import org.intellij.markdown.parser.MarkerProcessorFactory
@@ -44,6 +48,8 @@ import org.intellij.markdown.parser.sequentialparsers.impl.ReferenceLinkParser
  */
 class ChatGfmFlavourDescriptor(originalSource: String) : GFMFlavourDescriptor() {
     private val original = originalSource
+
+    override fun createInlinesLexer(): MarkdownLexer = MarkdownLexer(ChatGfmLexer())
 
     override val markerProcessorFactory: MarkerProcessorFactory =
         object : MarkerProcessorFactory {
@@ -433,3 +439,229 @@ private class ChatMathParser : SequentialParser {
 
 internal fun Char.isAsciiWord(): Boolean =
     this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9' || this == '_'
+
+/**
+ * 包装 intellij-markdown 的 [_GFMLexer]，修正 GFM 自动链接在中英文混排和行内代码里吞字的问题： `_GFMLexer` 按“非空白即延续”扫到下一个空格，导致
+ * `` **`https://a.b/`**（说明） `` 把反引号、`**` 和整段中文都吃进 `GFM_AUTOLINK`，既破坏了行内代码和加粗，也把整句标成链接。这里按 GFM
+ * 规则与桌面端 `mygo/ui/markdown/parser/autolink.go` 一致地截断网址边界，并把多余字符 `yypushback` 交回词法器继续切分。
+ */
+private class ChatGfmLexer(private val delegate: _GFMLexer = _GFMLexer()) :
+    GeneratedLexer by delegate {
+    private var buffer: CharSequence = ""
+
+    override fun reset(buffer: CharSequence, start: Int, end: Int, initialState: Int) {
+        this.buffer = buffer
+        delegate.reset(buffer, start, end, initialState)
+    }
+
+    override fun advance(): IElementType? {
+        val type = delegate.advance() ?: return null
+        if (type != GFMTokenTypes.GFM_AUTOLINK) return type
+        val start = delegate.tokenStart
+        val end = delegate.tokenEnd
+        val trimmed = trimGfmAutolinkEnd(buffer, start, end)
+        if (trimmed > start && trimmed < end) {
+            delegate.yypushback(end - trimmed)
+        }
+        return if (trimmed <= start || !hasAutolinkHost(buffer, start, trimmed)) {
+            MarkdownTokenTypes.TEXT
+        } else {
+            type
+        }
+    }
+}
+
+internal fun trimGfmAutolinkEnd(text: CharSequence, start: Int, end: Int): Int {
+    val rawEnd = scanAutolinkEnd(text, start, end)
+    return trimAutolinkTrailing(text, start, rawEnd)
+}
+
+private fun scanAutolinkEnd(text: CharSequence, start: Int, end: Int): Int {
+    var i = start
+    var openBrackets = 0
+    while (i < end) {
+        val c = text[i]
+        val cp =
+            if (c.isHighSurrogate() && i + 1 < end && text[i + 1].isLowSurrogate()) {
+                Character.toCodePoint(c, text[i + 1])
+            } else {
+                c.code
+            }
+        if (cp < 0x80) {
+            when (c) {
+                ' ',
+                '\t',
+                '\n',
+                '\r',
+                '\u000C',
+                '\u000B',
+                '<',
+                '>',
+                '`',
+                '"' -> return i
+                '[' -> openBrackets++
+                ']' -> {
+                    if (openBrackets <= 0) return i
+                    openBrackets--
+                }
+            }
+            i++
+        } else {
+            if (endsAutolink(cp)) return i
+            i += Character.charCount(cp)
+        }
+    }
+    return end
+}
+
+/** 非 ASCII 空白与标点（保留破折号与连接符，兼容维基百科等路径）截断自动链接，与桌面端一致。 */
+private fun endsAutolink(cp: Int): Boolean {
+    if (Character.isWhitespace(cp) || Character.isSpaceChar(cp)) return true
+    return when (Character.getType(cp)) {
+        Character.START_PUNCTUATION.toInt(),
+        Character.END_PUNCTUATION.toInt(),
+        Character.INITIAL_QUOTE_PUNCTUATION.toInt(),
+        Character.FINAL_QUOTE_PUNCTUATION.toInt(),
+        Character.OTHER_PUNCTUATION.toInt() -> true
+        else -> false
+    }
+}
+
+/** 去掉末尾标点、未配对的 `)` 以及形如 `&amp;`、`&sup2;`、`&#123;` 的实体尾巴（同 GFM 6.5 与桌面端 `autolinkDelim`）。 */
+private fun trimAutolinkTrailing(text: CharSequence, start: Int, rawEnd: Int): Int {
+    var openParen = 0
+    var closeParen = 0
+    for (i in start until rawEnd) {
+        when (text[i]) {
+            '(' -> openParen++
+            ')' -> closeParen++
+        }
+    }
+    var end = rawEnd
+    while (end > start) {
+        when (text[end - 1]) {
+            ')' -> {
+                if (closeParen <= openParen) return end
+                closeParen--
+                end--
+            }
+            '?',
+            '!',
+            '.',
+            ',',
+            ':',
+            '*',
+            '_',
+            '~',
+            '\'',
+            '"' -> end--
+            ';' -> {
+                var k = end - 2
+                while (k > start && text[k].isAsciiAlphaNum()) k--
+                if (k > start && text[k] == '#') k--
+                val bodyStart = if (k + 1 < end - 1 && text[k + 1] == '#') k + 2 else k + 1
+                end = if (bodyStart < end - 1 && text[k] == '&') k else end - 1
+            }
+            else -> return end
+        }
+    }
+    return end
+}
+
+private fun hasAutolinkHost(text: CharSequence, start: Int, end: Int): Boolean {
+    var sep = -1
+    var i = start
+    while (i + 2 < end) {
+        val c = text[i]
+        if (c == ':' && text[i + 1] == '/' && text[i + 2] == '/') {
+            sep = i
+            break
+        }
+        if (!c.isAsciiLetter()) break
+        i++
+    }
+    if (sep > start) {
+        val hostStart = sep + 3
+        val hostEnd = findHostEnd(text, hostStart, end)
+        return isValidAutolinkDomain(text, hostStart, hostEnd, requireDot = false)
+    }
+    if (end - start > 4 && text.regionMatches(start, "www.", 0, 4, ignoreCase = true)) {
+        val hostEnd = findHostEnd(text, start, end)
+        return isValidAutolinkDomain(text, start + 4, hostEnd, requireDot = true)
+    }
+    return false
+}
+
+private fun findHostEnd(text: CharSequence, start: Int, end: Int): Int {
+    var i = start
+    while (i < end) {
+        when (text[i]) {
+            '/',
+            '?',
+            '#',
+            ':' -> return i
+        }
+        i++
+    }
+    return end
+}
+
+/** 校验自动链接的主机名（参考 GFM 6.5 与桌面端 `checkDomain`）：非空、无空标签或非法字符、末尾两段不含 `_`。 */
+private fun isValidAutolinkDomain(
+    text: CharSequence,
+    start: Int,
+    end: Int,
+    requireDot: Boolean,
+): Boolean {
+    if (end <= start) return false
+    var dots = 0
+    var labelLen = 0
+    var prevUnderscores = 0
+    var currUnderscores = 0
+    var i = start
+    while (i < end) {
+        val c = text[i]
+        val cp =
+            if (c.isHighSurrogate() && i + 1 < end && text[i + 1].isLowSurrogate()) {
+                Character.toCodePoint(c, text[i + 1])
+            } else {
+                c.code
+            }
+        when {
+            cp == '.'.code -> {
+                if (labelLen == 0) return false
+                dots++
+                prevUnderscores = currUnderscores
+                currUnderscores = 0
+                labelLen = 0
+            }
+            cp == '_'.code -> {
+                currUnderscores++
+                labelLen++
+            }
+            cp == '-'.code -> {
+                if (labelLen == 0) return false
+                labelLen++
+            }
+            cp < 0x80 -> {
+                if (!c.isAsciiAlphaNum()) return false
+                labelLen++
+            }
+            else -> {
+                if (Character.isWhitespace(cp) || Character.isSpaceChar(cp) || endsAutolink(cp)) {
+                    return false
+                }
+                labelLen++
+            }
+        }
+        i += Character.charCount(cp)
+    }
+    if (labelLen == 0) return false
+    if (requireDot && dots == 0) return false
+    if ((prevUnderscores > 0 || currUnderscores > 0) && dots <= 10) return false
+    return true
+}
+
+private fun Char.isAsciiLetter(): Boolean = this in 'a'..'z' || this in 'A'..'Z'
+
+private fun Char.isAsciiAlphaNum(): Boolean = isAsciiLetter() || this in '0'..'9'
