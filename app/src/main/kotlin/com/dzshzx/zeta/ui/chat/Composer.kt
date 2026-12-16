@@ -786,12 +786,6 @@ fun PermissionModeChip(
     val risk = if (on) HarnessOption.RISK_DANGER else desc.permissionModeRisk(mode)
     val icon = permissionIcon(risk)
     val label = modeLabel.ifEmpty { mode?.let { permissionModeLabel(it, harness) }.orEmpty() }
-    val modeItems =
-        modes
-            .ifEmpty { permissionModesOf(harness) }
-            .map { (value, label) ->
-                MenuItem(text = label, selected = value == mode, onClick = { onChange(value) })
-            }
     val permissionItems = permissions.map { field ->
         MenuItem(
             text = field.name,
@@ -815,11 +809,15 @@ fun PermissionModeChip(
             onClick = { onAllowAll(!on) },
         )
     val entries =
-        listOfNotNull(
-            MenuEntry(items = modeItems),
-            if (permissionItems.isNotEmpty()) MenuEntry(items = permissionItems) else null,
-            if (hasAllowAll) MenuEntry(items = listOf(allowAllItem)) else null,
-        )
+        choiceEntries(
+            latest = modes.ifEmpty { permissionModesOf(harness) },
+            selected = mode,
+            onPick = onChange,
+        ) +
+            listOfNotNull(
+                if (permissionItems.isNotEmpty()) MenuEntry(items = permissionItems) else null,
+                if (hasAllowAll) MenuEntry(items = listOf(allowAllItem)) else null,
+            )
     BarMenuButton(
         description =
             if (label.isNotEmpty()) Strings.composerPermissionMode(label)

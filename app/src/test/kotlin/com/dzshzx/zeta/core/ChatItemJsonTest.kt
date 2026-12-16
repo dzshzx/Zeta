@@ -273,6 +273,11 @@ class ChatItemJsonTest {
         assertEquals("1k-2a", file.version)
         assertEquals("f:/w/a.png@1k-2a", file.key)
         assertEquals("f:/w/a.png", FileImage("/w/a.png").key)
+        // 与核心的 FormatFileVersion 同格式（mdimages_test.go 用同一组数）。
+        assertEquals(
+            "cwyvpelgpse8-ya",
+            FileImage("/w/a.png", 1_700_000_000_000_000_000L, 1234L).version,
+        )
         assertEquals(RemoteImage("https://x/b.png"), groups[0][1])
         val inline = groups[1][0] as InlineImage
         assertEquals("d:1:4", inline.key)

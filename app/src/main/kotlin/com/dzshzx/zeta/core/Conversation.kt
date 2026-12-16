@@ -1412,22 +1412,20 @@ private fun List<ChatItem>.isStreamingTextOnlySince(rows: List<ChatItem>): Boole
     if (index < 0) return false
     val old = rows[index]
     val next = this[index]
-    return when {
-        old is AnswerItem && next is AnswerItem ->
-            old.streaming &&
-                next.streaming &&
-                old.id == next.id &&
-                old.text.isNotBlank() &&
-                next.text.isNotBlank()
-        old is ThoughtItem && next is ThoughtItem ->
-            old.streaming &&
-                next.streaming &&
-                old.id == next.id &&
-                old.text.isNotBlank() &&
-                next.text.isNotBlank()
-        else -> false
-    }
+    return old.javaClass == next.javaClass &&
+        old.id == next.id &&
+        !old.streamingText.isNullOrBlank() &&
+        !next.streamingText.isNullOrBlank()
 }
+
+/** 正在流式输出的回答或中间说明的正文；别的条目、已经结束的为 null。 */
+private val ChatItem.streamingText: String?
+    get() =
+        when (this) {
+            is AnswerItem -> text.takeIf { streaming }
+            is ThoughtItem -> text.takeIf { streaming }
+            else -> null
+        }
 
 /** 同一位置的连续追加只检查那一项。整份快照和多处更新仍逐项核对。 */
 private inline fun <T> onlyChanges(

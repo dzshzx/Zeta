@@ -249,8 +249,12 @@ func (st *Store) SetAutoCompactLimit(ctx context.Context, percent *int, scope *s
 
 // SetDefaultPermissionMode 设默认权限模式（permissions.defaultMode；agy 只写 agentMode，取值见 applyAgyDefaultMode），其余键原样留着。
 func (st *Store) SetDefaultPermissionMode(ctx context.Context, mode string) (Defaults, error) {
+	applyMode := st.spec.defaults.applyMode
+	if applyMode == nil {
+		return Defaults{}, st.unsupportedConfigErr()
+	}
 	return st.withEffectiveModel(ctx, func(st *Store) (Defaults, error) {
-		return st.editDefaults(ctx, func(s *object) error { return st.spec.defaults.applyMode(s, mode) })
+		return st.editDefaults(ctx, func(s *object) error { return applyMode(s, mode) })
 	})
 }
 
@@ -266,12 +270,13 @@ func applyDefaultMode(s *object, mode string) error {
 
 // SetPermissionField 设 HarnessInfo.PermissionFields 里 key 那一项，其余键原样留着。
 func (st *Store) SetPermissionField(ctx context.Context, key, value string) (Defaults, error) {
-	if !st.spec.Info().HasPermission(key, value) {
+	applyPermission := st.spec.defaults.applyPermission
+	if applyPermission == nil || !st.spec.Info().HasPermission(key, value) {
 		return Defaults{}, st.unsupportedConfigErr()
 	}
 	return st.withEffectiveModel(ctx, func(st *Store) (Defaults, error) {
 		return st.editDefaults(ctx, func(s *object) error {
-			setCodexPermission(s, key, value)
+			applyPermission(s, key, value)
 			return nil
 		})
 	})

@@ -111,106 +111,103 @@ func openDB(dataDir string) (*DB, error) {
 		db.Close()
 		return nil, err
 	}
-	if err := runCalibrationRepairsOnce(db); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if err := repriceUltrafastOnce(db); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if err := repriceCodexAstraOnce(db); err != nil {
+	if err := runRepairs(db); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return db, nil
 }
 
-const usageCalibrationRepairMetaKey = "usage_calibration_v2"
+const (
+	usageCalibrationRepairMetaKey = "usage_calibration_v2"
+	ultrafastRepriceMetaKey       = "usage_ultrafast_reprice_v2"
+	codexAstraRepriceMetaKey      = "usage_codex_astra_reprice_v1"
+)
 
-// runCalibrationRepairsOnce 首次升级时在单事务内原位修正三项存量数据：
+// runRepairs 修正存量数据，每项各在一个事务里跑一次，做完在 meta 里记下键，以后打开不再跑。
+func runRepairs(db *DB) error {
+	for _, r := range []struct {
+		key string
+		fix func(*DB) error
+	}{
+		{usageCalibrationRepairMetaKey, repairCalibration},
+		{ultrafastRepriceMetaKey, repriceUltrafast},
+		{codexAstraRepriceMetaKey, repriceCodexAstra},
+	} {
+		if done, err := db.meta(r.key); err != nil {
+			return err
+		} else if done != nil {
+			continue
+		}
+		if err := db.Tx(func() error {
+			if err := r.fix(db); err != nil {
+				return err
+			}
+			return db.setMeta(r.key, "1")
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// repairCalibration 原位修正三项存量数据：
 // 1) 清空倍率已校准模型（claude-fable-5-2、claude-mythos-5-2、gpt-6.2-astra）的旧金额，由后续 RepriceMissing 重算；
 // 2) 将 Codex 中带 provider 前缀的第三方中转模型迁至 @target:codex；
 // 3) 将 Antigravity 旧读数键 seven_day_gemini / seven_day_claude_gpt 对齐抖动后归一至 gemini / claude_gpt。
-func runCalibrationRepairsOnce(db *DB) error {
-	if v, err := db.meta(usageCalibrationRepairMetaKey); err != nil || v != nil {
+func repairCalibration(db *DB) error {
+	stmts := []string{
+		"UPDATE events SET cost=NULL, price_id=NULL WHERE (tool='claude' AND (model LIKE 'claude-fable-5-2%' OR model LIKE 'claude-mythos-5-2%')) OR (tool='codex' AND model LIKE 'gpt-6.2-astra%')",
+		"UPDATE events SET source='@target:codex', account='@target' WHERE tool='codex' AND source!='@target:codex' AND model LIKE '%/%'",
+	}
+	for _, q := range stmts {
+		if _, err := db.Exec(q); err != nil {
+			return err
+		}
+	}
+	if err := mergeAgyLegacyReadingLimit(db, "seven_day_gemini", "gemini"); err != nil {
 		return err
 	}
-	return db.Tx(func() error {
-		stmts := []string{
-			"UPDATE events SET cost=NULL, price_id=NULL WHERE (tool='claude' AND (model LIKE 'claude-fable-5-2%' OR model LIKE 'claude-mythos-5-2%')) OR (tool='codex' AND model LIKE 'gpt-6.2-astra%')",
-			"UPDATE events SET source='@target:codex', account='@target' WHERE tool='codex' AND source!='@target:codex' AND model LIKE '%/%'",
-		}
-		for _, q := range stmts {
-			if _, err := db.Exec(q); err != nil {
-				return err
-			}
-		}
-		if err := mergeAgyLegacyReadingLimit(db, "seven_day_gemini", "gemini"); err != nil {
-			return err
-		}
-		if err := mergeAgyLegacyReadingLimit(db, "seven_day_claude_gpt", "claude_gpt"); err != nil {
-			return err
-		}
-		return db.setMeta(usageCalibrationRepairMetaKey, "1")
-	})
+	return mergeAgyLegacyReadingLimit(db, "seven_day_claude_gpt", "claude_gpt")
 }
 
-const ultrafastRepriceMetaKey = "usage_ultrafast_reprice_v2"
-
-// repriceUltrafastOnce 使可能沿用前一档速度的 Codex 记录在下次同步时从头解析。
+// repriceUltrafast 使可能沿用前一档速度的 Codex 记录在下次同步时从头解析。
 // 原始日志已移走的保留已有事件，仍按已知档位重算 Ultrafast 金额。
-func repriceUltrafastOnce(db *DB) error {
-	if v, err := db.meta(ultrafastRepriceMetaKey); err != nil || v != nil {
+func repriceUltrafast(db *DB) error {
+	if _, err := db.Exec("UPDATE events SET cost=NULL, price_id=NULL WHERE tool='codex' AND tier='ultrafast'"); err != nil {
 		return err
 	}
-	return db.Tx(func() error {
-		if _, err := db.Exec("UPDATE events SET cost=NULL, price_id=NULL WHERE tool='codex' AND tier='ultrafast'"); err != nil {
-			return err
-		}
-		// 子代理的事件文件名前还带有根会话号和 /subagents/，游标只存文件名。
-		if _, err := db.Exec(`DELETE FROM files WHERE source=? AND
-			(instr(state, '"service_tier"') > 0 OR name IN (
-				SELECT CASE WHEN instr(file, '/subagents/') > 0
-					THEN substr(file, instr(file, '/subagents/') + length('/subagents/')) ELSE file END
-				FROM events WHERE tool='codex' AND origin IS NULL AND tier <> 'standard'
-			))`, codexPrimary.name); err != nil {
-			return err
-		}
-		return db.setMeta(ultrafastRepriceMetaKey, "1")
-	})
+	// 子代理的事件文件名前还带有根会话号和 /subagents/，游标只存文件名。
+	_, err := db.Exec(`DELETE FROM files WHERE source=? AND
+		(instr(state, '"service_tier"') > 0 OR name IN (
+			SELECT CASE WHEN instr(file, '/subagents/') > 0
+				THEN substr(file, instr(file, '/subagents/') + length('/subagents/')) ELSE file END
+			FROM events WHERE tool='codex' AND origin IS NULL AND tier <> 'standard'
+		))`, codexPrimary.name)
+	return err
 }
 
-const codexAstraRepriceMetaKey = "usage_codex_astra_reprice_v1"
-
-// repriceCodexAstraOnce 只清空订阅下两代 Astra 的旧估值，报表按原 token 和速度档补算。
+// repriceCodexAstra 只清空订阅下两代 Astra 的旧估值，报表按原 token 和速度档补算。
 // 沿用计价时的模型名归一化，覆盖带日期、推理档位和展示名的历史记录。
-func repriceCodexAstraOnce(db *DB) error {
-	if v, err := db.meta(codexAstraRepriceMetaKey); err != nil || v != nil {
+func repriceCodexAstra(db *DB) error {
+	const subscription = "tool='codex' AND source LIKE 'codex:%' AND cost IS NOT NULL"
+	rows, err := db.Query("SELECT DISTINCT model FROM events WHERE " + subscription)
+	if err != nil {
 		return err
 	}
-	return db.Tx(func() error {
-		const subscription = "tool='codex' AND source LIKE 'codex:%' AND cost IS NOT NULL"
-		rows, err := db.Query("SELECT DISTINCT model FROM events WHERE " + subscription)
-		if err != nil {
-			return err
+	var models []any
+	for _, row := range rows {
+		model := row.Str("model")
+		switch codexPrimary.ModelKey(model) {
+		case "gpt-6.2-astra", "gpt-6.3-astra":
+			models = append(models, model)
 		}
-		var models []any
-		for _, row := range rows {
-			model := row.Str("model")
-			switch codexPrimary.ModelKey(model) {
-			case "gpt-6.2-astra", "gpt-6.3-astra":
-				models = append(models, model)
-			}
-		}
-		if len(models) > 0 {
-			q := "UPDATE events SET cost=NULL, price_id=NULL WHERE " + subscription + " AND model IN (" + placeholders(len(models)) + ")"
-			if _, err := db.Exec(q, models...); err != nil {
-				return err
-			}
-		}
-		return db.setMeta(codexAstraRepriceMetaKey, "1")
-	})
+	}
+	if len(models) == 0 {
+		return nil
+	}
+	_, err = db.Exec("UPDATE events SET cost=NULL, price_id=NULL WHERE "+subscription+" AND model IN ("+placeholders(len(models))+")", models...)
+	return err
 }
 
 func mergeAgyLegacyReadingLimit(db *DB, oldLimit, newLimit string) error {

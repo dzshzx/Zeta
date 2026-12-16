@@ -67,7 +67,7 @@ class StreamingMarkdownState {
                     withContext(Dispatchers.Default) {
                         session.parse(target.content, !target.streaming, target.style)
                     }
-                if (shouldPublish(target, targets.value?.target)) {
+                if (shouldPublish(target, (targets.value ?: submission).target)) {
                     snapshot = result
                     publishedSeq = submission.seq
                 }
@@ -75,12 +75,8 @@ class StreamingMarkdownState {
         }
     }
 
-    private fun shouldPublish(target: Target, newer: Target?): Boolean =
-        when {
-            newer == null || newer == target -> true
-            target.streaming && newer.content.startsWith(target.content) -> true
-            else -> false
-        }
+    private fun shouldPublish(target: Target, newer: Target): Boolean =
+        newer == target || target.streaming && newer.content.startsWith(target.content)
 }
 
 @Stable

@@ -88,10 +88,14 @@ type PermissionMenu struct {
 
 // PermissionMenus 是工具描述 info 的各项逐项权限在模式 mode 下的样子；没有逐项权限的工具为 nil。
 func PermissionMenus(info sessionproto.HarnessInfo, mode string) []PermissionMenu {
+	if len(info.PermissionFields) == 0 {
+		return nil
+	}
 	var out []PermissionMenu
 	picks, _ := info.PermissionPicks(mode)
+	unset := ModeLabelForInfo(info, info.DefaultMode)
 	for _, f := range info.In(i18n.Locale()).PermissionFields {
-		m := PermissionMenu{Key: f.Key, Name: f.Label, Value: picks[f.Key], Label: ModeLabelForInfo(info, info.DefaultMode)}
+		m := PermissionMenu{Key: f.Key, Name: f.Label, Value: picks[f.Key], Label: unset}
 		for _, o := range f.Options {
 			m.Choices = append(m.Choices, Choice{Value: o.Value, Name: o.Label})
 			if o.Value == m.Value {
@@ -105,10 +109,10 @@ func PermissionMenus(info sessionproto.HarnessInfo, mode string) []PermissionMen
 
 // ModeChoicesFor 返回工具 harness 按当前语言出好标签的有序模式选项列表（Antigravity 四种，没有完全放行）。
 func ModeChoicesFor(harness string) []Choice {
-	modes := chat.PermissionModesFor(harness)
+	modes := harnessdef.For(harness).Info().In(i18n.Locale()).PermissionModeOptions
 	out := make([]Choice, 0, len(modes))
 	for _, m := range modes {
-		out = append(out, Choice{Value: m.Value, Name: m.Label()})
+		out = append(out, Choice{Value: m.Value, Name: m.Label})
 	}
 	return out
 }

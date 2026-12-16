@@ -206,8 +206,7 @@ fun MiuixPage(
         Box(Modifier.fillMaxSize()) {
             ProvideSelectionScrollViewport(
                 scrollable = listState,
-                topInset = scope.contentPadding.calculateTopPadding(),
-                bottomInset = scope.contentPadding.calculateBottomPadding(),
+                contentPadding = scope.contentPadding,
                 onSelectionChange = onSelectionChange,
                 modifier = Modifier.fillMaxSize(),
             ) {

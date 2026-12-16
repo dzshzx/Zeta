@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.runtime.Composable
@@ -252,8 +253,7 @@ internal class SelectionScrollViewport(
 @Composable
 fun ProvideSelectionScrollViewport(
     scrollable: ScrollableState,
-    topInset: Dp = 0.dp,
-    bottomInset: Dp = 0.dp,
+    contentPadding: PaddingValues = PaddingValues(),
     edgeZone: Dp = DefaultSelectionEdgeZone,
     onSelectionChange: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -263,8 +263,8 @@ fun ProvideSelectionScrollViewport(
     val parentBringSpec = LocalBringIntoViewSpec.current
     val parent = LocalSelectionScrollViewport.current
     val viewport = remember(scrollable, parent) { SelectionScrollViewport(scrollable, parent) }
-    val topPx = with(density) { topInset.coerceAtLeast(0.dp).toPx() }
-    val bottomPx = with(density) { bottomInset.coerceAtLeast(0.dp).toPx() }
+    val topPx = with(density) { contentPadding.calculateTopPadding().toPx() }
+    val bottomPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
     val edgePx = with(density) { edgeZone.coerceAtLeast(16.dp).toPx() }
     val marginPx = with(density) { DefaultHandleBringMargin.toPx() }
     val minSpeed = with(density) { MinAutoScrollSpeed.toPx() }
@@ -461,17 +461,26 @@ private fun compareSelectionBounds(a: Rect, b: Rect): Int {
     }
 }
 
+private class LineHit(val line: Int, val left: Float, val right: Float, val midY: Float)
+
+/** 纵坐标 [y] 落在哪一行，以及这一行文字的左右界和中线；超出首末行时取首末行。 */
+private fun TextLayoutResult.lineHit(y: Float): LineHit {
+    val maxY = (size.height - 1).coerceAtLeast(0).toFloat()
+    val line = getLineForVerticalPosition(y.coerceIn(0f, maxY)).coerceIn(0, lineCount - 1)
+    val a = getLineLeft(line)
+    val b = getLineRight(line)
+    return LineHit(line, min(a, b), max(a, b), (getLineTop(line) + getLineBottom(line)) * 0.5f)
+}
+
 internal fun resolveNonEmptyWordRange(layout: TextLayoutResult, localPos: Offset): TextRange? {
     val text = layout.layoutInput.text.text
     if (text.isEmpty() || layout.lineCount <= 0) return null
-    val maxY = (layout.size.height - 1).coerceAtLeast(0).toFloat()
-    val clampedY = localPos.y.coerceIn(0f, maxY)
-    val line = layout.getLineForVerticalPosition(clampedY).coerceIn(0, layout.lineCount - 1)
-    val lineLeft = min(layout.getLineLeft(line), layout.getLineRight(line))
-    val lineRight = max(layout.getLineLeft(line), layout.getLineRight(line))
-    val clampedX = localPos.x.coerceIn(lineLeft, lineRight)
-    val midY = (layout.getLineTop(line) + layout.getLineBottom(line)) * 0.5f
-    val rawOffset = layout.getOffsetForPosition(Offset(clampedX, midY)).coerceIn(0, text.length)
+    val hit = layout.lineHit(localPos.y)
+    val line = hit.line
+    val rawOffset =
+        layout
+            .getOffsetForPosition(Offset(localPos.x.coerceIn(hit.left, hit.right), hit.midY))
+            .coerceIn(0, text.length)
 
     trimSelectionRange(text, layout.getWordBoundary(rawOffset))?.let {
         return it
@@ -546,26 +555,8 @@ private fun trimSelectionRange(text: String, range: TextRange): TextRange? {
 private fun codePointRangeAt(text: String, index: Int): TextRange {
     val safe = index.coerceIn(0, text.length - 1)
     val start =
-        if (
-            Character.isLowSurrogate(text[safe]) &&
-                safe > 0 &&
-                Character.isHighSurrogate(text[safe - 1])
-        ) {
-            safe - 1
-        } else {
-            safe
-        }
-    val end =
-        if (
-            Character.isHighSurrogate(text[start]) &&
-                start + 1 < text.length &&
-                Character.isLowSurrogate(text[start + 1])
-        ) {
-            start + 2
-        } else {
-            start + 1
-        }
-    return TextRange(start, end)
+        if (safe > 0 && Character.isSurrogatePair(text[safe - 1], text[safe])) safe - 1 else safe
+    return TextRange(start, start + Character.charCount(text.codePointAt(start)))
 }
 
 private fun Char.isSelectionPadding(): Boolean =
@@ -581,14 +572,10 @@ internal fun resolveDragOffset(layout: TextLayoutResult, localPos: Offset): Int 
         (layout.getLineBottom(lastLine) - layout.getLineTop(lastLine)).coerceAtLeast(1f)
     if (localPos.y > layout.size.height + lastLineHeight * 0.45f) return text.length
 
-    val maxY = (layout.size.height - 1).coerceAtLeast(0).toFloat()
-    val clampedY = localPos.y.coerceIn(0f, maxY)
-    val line = layout.getLineForVerticalPosition(clampedY).coerceIn(0, lastLine)
-    val lineLeft = min(layout.getLineLeft(line), layout.getLineRight(line))
-    val lineRight = max(layout.getLineLeft(line), layout.getLineRight(line))
-    if (localPos.x <= lineLeft || localPos.x >= lineRight) {
-        val lineStart = layout.getLineStart(line)
-        val lineEnd = layout.getLineEnd(line, visibleEnd = true)
+    val hit = layout.lineHit(localPos.y)
+    if (localPos.x <= hit.left || localPos.x >= hit.right) {
+        val lineStart = layout.getLineStart(hit.line)
+        val lineEnd = layout.getLineEnd(hit.line, visibleEnd = true)
         if (lineEnd <= lineStart) return lineStart
         // 界面可能指定了从左到右的段落方向，行内文字仍可以整行从右到左排。
         val startDirection = layout.getBidiRunDirection(lineStart)
@@ -596,12 +583,11 @@ internal fun resolveDragOffset(layout: TextLayoutResult, localPos: Offset): Int 
             if (startDirection == layout.getBidiRunDirection(lineEnd - 1)) startDirection
             else layout.getParagraphDirection(lineStart)
         val atStart =
-            if (direction == ResolvedTextDirection.Rtl) localPos.x >= lineRight
-            else localPos.x <= lineLeft
+            if (direction == ResolvedTextDirection.Rtl) localPos.x >= hit.right
+            else localPos.x <= hit.left
         return if (atStart) lineStart else lineEnd
     }
-    val midY = (layout.getLineTop(line) + layout.getLineBottom(line)) * 0.5f
-    return layout.getOffsetForPosition(Offset(localPos.x, midY)).coerceIn(0, text.length)
+    return layout.getOffsetForPosition(Offset(localPos.x, hit.midY)).coerceIn(0, text.length)
 }
 
 @Composable
@@ -615,10 +601,8 @@ fun TextSelectionContainer(
     val registry = remember { SelectableBlockRegistry() }
     val viewport = LocalSelectionScrollViewport.current
     val haptic = LocalHapticFeedback.current
-    val hasSelection by
-        remember(state) {
-            derivedStateOf { state.selectedTexts.any { it.isNotEmpty() } }
-        }
+    fun anySelected() = state.selectedTexts.any { it.isNotEmpty() }
+    val hasSelection by remember(state) { derivedStateOf { anySelected() } }
     if (hasSelection) {
         val latestOnHasSelectionChange by rememberUpdatedState(onHasSelectionChange)
         DisposableEffect(viewport, state) {
@@ -631,6 +615,7 @@ fun TextSelectionContainer(
         }
     }
     val containerCoordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    fun attachedCoords() = containerCoordsHolder[0]?.takeIf { it.isAttached }
     val dragToken = remember(scrollsInternally) { Any() }
     val clearAction = remember(state) { { state.clear() } }
     val latestHaptic = rememberUpdatedState(haptic)
@@ -646,21 +631,17 @@ fun TextSelectionContainer(
                         )
                     if (down.type != PointerType.Touch) return@awaitEachGesture
                     val downPosInContainer = down.position
-                    val downCoords =
-                        containerCoordsHolder[0]?.takeIf { it.isAttached }
-                            ?: return@awaitEachGesture
+                    val downCoords = attachedCoords() ?: return@awaitEachGesture
                     val downWindowPos = downCoords.localToWindow(downPosInContainer)
 
                     val longPressed =
                         awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
 
-                    val coordsAtLongPress =
-                        containerCoordsHolder[0]?.takeIf { it.isAttached }
-                            ?: return@awaitEachGesture
+                    val coordsAtLongPress = attachedCoords() ?: return@awaitEachGesture
                     val anchor =
                         registry.resolveAnchor(coordsAtLongPress, downWindowPos)
                             ?: return@awaitEachGesture
-                    val nativeSelected = state.selectedTexts.any { it.isNotEmpty() }
+                    val nativeSelected = anySelected()
                     var tookOverDrag = !nativeSelected
                     var lastAppliedRange: TextRange? = null
                     fun applySelection(range: TextRange?) {
@@ -675,10 +656,8 @@ fun TextSelectionContainer(
                     if (!longPressed.pressed) return@awaitEachGesture
 
                     val extendSelection: (Offset) -> Unit = { position ->
-                        val coords = containerCoordsHolder[0]
-                        if (coords != null && coords.isAttached) {
-                            tookOverDrag = true
-                            applySelection(registry.globalRangeFor(coords, anchor, position))
+                        attachedCoords()?.let {
+                            applySelection(registry.globalRangeFor(it, anchor, position))
                         }
                     }
 
@@ -696,13 +675,12 @@ fun TextSelectionContainer(
                                 val finalRange = lastAppliedRange
                                 if (finalRange != null) {
                                     state.select(finalRange)
-                                } else if (state.selectedTexts.none { it.isNotEmpty() }) {
+                                } else if (!anySelected()) {
                                     state.select(anchor.globalFallbackRange)
                                 }
                                 break
                             }
-                            val liveCoords =
-                                containerCoordsHolder[0]?.takeIf { it.isAttached } ?: break
+                            val liveCoords = attachedCoords() ?: break
                             val fingerWindowPos = liveCoords.localToWindow(change.position)
                             if (
                                 scrollTarget?.updateActiveDrag(

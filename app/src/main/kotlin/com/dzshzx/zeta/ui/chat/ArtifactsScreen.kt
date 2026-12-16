@@ -959,8 +959,7 @@ internal fun ArtifactPlainTextBody(
     fun Document() {
         ProvideSelectionScrollViewport(
             scrollable = if (wrapLines) listState else verticalScrollState,
-            topInset = if (wrapLines) padding.calculateTopPadding() else 0.dp,
-            bottomInset = if (wrapLines) padding.calculateBottomPadding() else 0.dp,
+            contentPadding = if (wrapLines) padding else PaddingValues(),
             modifier = Modifier.fillMaxSize(),
         ) {
             TextSelectionContainer(Modifier.fillMaxSize(), scrollsInternally = true) {

@@ -127,6 +127,9 @@ func TestMarkdownImagesApplyVersions(t *testing.T) {
 		t.Fatalf("FilePaths = %v", m.FilePaths())
 	}
 	v := FormatFileVersion(1700000000000000000, 1234)
+	if v != "cwyvpelgpse8-ya" { // Android 的 FileImage 按同一格式拼，ChatItemJsonTest 用同一组数
+		t.Fatalf("FormatFileVersion = %q", v)
+	}
 	if !m.ApplyVersions(map[string]string{"/tmp/a.png": v}) {
 		t.Fatal("首次 ApplyVersions 应返回 true")
 	}

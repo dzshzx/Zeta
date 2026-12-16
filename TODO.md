@@ -22,6 +22,7 @@
 
 - [ ] **在 Android 15 核实个人热点的开关和状态查询能否使用系统共享网络接口。**（起点 `phone/tools/HotspotHelper.kt`）
 - [ ] **核实内置浏览器退出和闲置后是否释放界面引用，并检查截图编码所在的线程。**（起点 `phone/browser/AgentBrowser.kt`）
+- [ ] **实测在展开的上千行改动里拖选文字是否掉帧，掉帧时缓存文字块的先后，不再每次移动都重新排序。**（起点 `ui/components/TextSelection.kt` 的 `alignedBlocks`）
 
 ### 在真实 Claude Code 上取样
 
@@ -50,6 +51,7 @@
 ### 跨端界面、侧栏与交互
 
 - [ ] **让 Android 和 Windows 的子代理头像共用一份图案和配色定义，确保同一代理在两端显示一致。**（起点 `windows/internal/ui/chatpage/agent_avatar.go`）
+- [ ] **Android 子代理页与主对话一样只在行结构变化时更新列表，正文逐字追加时不再整页重组。**（起点 `ui/chat/SubagentScreen.kt`）
 
 - [ ] **缩短 Android 长篇 PDF 首屏等待时间，确保混合纸张尺寸的文档滚动时不跳页。**（起点 `PdfPreviewPage.kt` 的 `openPdfSession`）
 

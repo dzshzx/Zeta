@@ -508,15 +508,7 @@ private fun HunkText(
                 drawLineBackgrounds(lines, result, palette)
             },
     ) {
-        DisableSelection {
-            Text(
-                gutter,
-                style = style,
-                color = palette.text,
-                softWrap = false,
-                modifier = Modifier.padding(start = 8.dp, end = 6.dp),
-            )
-        }
+        Gutter(gutter, style, palette)
         val scroll = rememberScrollState()
         Box(
             modifier = Modifier.weight(1f).horizontalScrollOnOverflow(scroll),
@@ -561,15 +553,7 @@ private fun WrappedHunkText(
                 modifier =
                     Modifier.fillMaxWidth().let { if (bg != null) it.background(bg) else it },
             ) {
-                DisableSelection {
-                    Text(
-                        gutter,
-                        style = style,
-                        color = palette.text,
-                        softWrap = false,
-                        modifier = Modifier.alignByBaseline().padding(start = 8.dp, end = 6.dp),
-                    )
-                }
+                Gutter(gutter, style, palette, Modifier.alignByBaseline())
                 SelectableText(
                     text = text,
                     style = style,
@@ -579,6 +563,25 @@ private fun WrappedHunkText(
                 )
             }
         }
+    }
+}
+
+/** 行号和增删记号那一栏，不参与选字。 */
+@Composable
+private fun Gutter(
+    text: AnnotatedString,
+    style: TextStyle,
+    palette: DiffPalette,
+    modifier: Modifier = Modifier,
+) {
+    DisableSelection {
+        Text(
+            text,
+            style = style,
+            color = palette.text,
+            softWrap = false,
+            modifier = modifier.padding(start = 8.dp, end = 6.dp),
+        )
     }
 }
 

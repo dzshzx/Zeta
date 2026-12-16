@@ -46,13 +46,25 @@ func (b *bridge) readPermissions(mode string) permissions {
 	return p
 }
 
-// configPermissions 在打开会话和每次开轮前读一次，设置里改了下一轮就生效。读不到时沿用上次读到的；
-// 从没读到过就按需询问、问用户，不悄悄放宽。
-func (b *bridge) configPermissions() permissions {
+// readConfig 经 config/read 把 Codex 在会话目录下生效的配置（含项目层）解进 res，读不到时另记一行日志。
+func (b *bridge) readConfig(res any) error {
 	params := map[string]any{}
 	if b.opts.Cwd != "" {
 		params["cwd"] = b.opts.Cwd
 	}
+	raw, err := b.rpc.Call("config/read", params)
+	if err == nil {
+		err = json.Unmarshal(raw, res)
+	}
+	if err != nil {
+		_, _ = io.WriteString(b.stderr, "codexbridge: config/read: "+err.Error()+"\n")
+	}
+	return err
+}
+
+// configPermissions 在打开会话和每次开轮前读一次，设置里改了下一轮就生效。读不到时沿用上次读到的；
+// 从没读到过就按需询问、问用户，不悄悄放宽。
+func (b *bridge) configPermissions() permissions {
 	var res struct {
 		Config struct {
 			Approval  any            `json:"approval_policy"`
@@ -62,12 +74,7 @@ func (b *bridge) configPermissions() permissions {
 			Workspace workspaceWrite `json:"sandbox_workspace_write"`
 		} `json:"config"`
 	}
-	raw, err := b.rpc.Call("config/read", params)
-	if err == nil {
-		err = json.Unmarshal(raw, &res)
-	}
-	if err != nil {
-		_, _ = io.WriteString(b.stderr, "codexbridge: config/read: "+err.Error()+"\n")
+	if err := b.readConfig(&res); err != nil {
 		if last := b.perms.Load(); last != nil {
 			return *last
 		}
@@ -121,13 +128,9 @@ func (p permissions) sandboxPolicy(roots []string) map[string]any {
 	}
 }
 
-// loadConfig 经 config/read 读 Codex 在 cwd 下生效的配置（含项目层）：默认模型和速度档。
+// loadConfig 读默认模型、速度档和计费方式。
 // 默认模型没设时留空，由 loadModels 补上 Codex 的内置默认。读不到时打开会话前再读一次（ensureThread）。
 func (b *bridge) loadConfig() {
-	params := map[string]any{}
-	if b.opts.Cwd != "" {
-		params["cwd"] = b.opts.Cwd
-	}
 	var res struct {
 		Config struct {
 			Model         string `json:"model"`
@@ -136,13 +139,7 @@ func (b *bridge) loadConfig() {
 			ServiceTier   string `json:"service_tier"`
 		} `json:"config"`
 	}
-	raw, err := b.rpc.Call("config/read", params)
-	if err == nil {
-		err = json.Unmarshal(raw, &res)
-	}
-	if err != nil {
-		_, _ = io.WriteString(b.stderr, "codexbridge: config/read: "+err.Error()+"\n")
-	}
+	err := b.readConfig(&res)
 	billing := b.resolveBilling(res.Config.ModelProvider, res.Config.OpenAIBaseURL)
 	b.RunOnLoop(func() {
 		b.configRead = err == nil

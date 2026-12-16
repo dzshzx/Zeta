@@ -22,7 +22,8 @@ type harnessPaths struct {
 type harnessDefaults struct {
 	read              func(ctx context.Context, st *Store, settings *object) Defaults
 	setModel          func(ctx context.Context, st *Store, model string) (Defaults, error)
-	applyMode         func(settings *object, mode string) error
+	applyMode         func(settings *object, mode string) error // 逐项设权限的工具没有，改用 applyPermission
+	applyPermission   func(settings *object, key, value string)
 	setEffort         func(ctx context.Context, st *Store, model, level string) (Defaults, error)
 	setWindow         func(context.Context, *Store, int64) (Defaults, error)
 	localModelCatalog func(ctx context.Context, st *Store) ModelCatalog
@@ -213,7 +214,7 @@ var (
 			setModel: func(ctx context.Context, st *Store, model string) (Defaults, error) {
 				return st.setCodexDefaultModel(ctx, model)
 			},
-			applyMode: rejectCodexMode,
+			applyPermission: setCodexPermission,
 			setEffort: func(ctx context.Context, st *Store, _, level string) (Defaults, error) {
 				return st.setCodexDefaultEffort(ctx, level)
 			},
