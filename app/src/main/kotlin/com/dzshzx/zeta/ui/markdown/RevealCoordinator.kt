@@ -192,7 +192,7 @@ internal interface RevealTarget {
     fun onRevealProgress()
 }
 
-internal class RevealTracker(private val key: Int, private val owner: RevealCoordinator) {
+internal class RevealTracker(val key: Int, private val owner: RevealCoordinator) {
     private var text = ""
     private var atoms: List<IntRange> = emptyList()
     private var atomic = false

@@ -54,6 +54,8 @@ private class RevealElement(
 
 private const val LINE_NONE = -1
 private const val LINE_ALL = -2
+private const val UNREVEALED_BASE_Y = 1_000_000
+private const val UNREVEALED_KEY_STRIDE = 1024
 
 private class RevealNode(
     private var tracker: RevealTracker,
@@ -62,6 +64,7 @@ private class RevealNode(
 ) : Modifier.Node(), LayoutModifierNode, DrawModifierNode, RevealTarget {
     private var contentHeight = 0
     private var measuredHeight = -1
+    private var hidden = false
     private val clip = Path()
 
     override fun onAttach() {
@@ -97,8 +100,10 @@ private class RevealNode(
     override fun onRevealProgress() {
         if (!isAttached) return
         invalidateDraw()
+        val line = visibleLine()
+        val height = visibleHeight(line)
         // 末行从部分显现到全部显现往往不改变高度，无需再测一次整条消息。
-        if (visibleHeight() != measuredHeight) invalidateMeasurement()
+        if (height != measuredHeight || hidden != (line == LINE_NONE)) invalidateMeasurement()
     }
 
     private fun visibleLine(): Int {
@@ -120,14 +125,26 @@ private class RevealNode(
     ): MeasureResult {
         val placeable = measurable.measure(constraints)
         contentHeight = placeable.height
-        measuredHeight = visibleHeight()
+        val line = visibleLine()
+        measuredHeight = visibleHeight(line)
+        hidden = line == LINE_NONE
+        val y =
+            if (hidden) {
+                // 未显现的块不绘制但仍在选区注册表里；留在 (0, 0) 会令多列未显现单元格在纵向上互相重叠，
+                // 打乱选区排序甚至触发比较器违反传递性异常。按原文偏移顺次排到远处，显现时回到 0。
+                (UNREVEALED_BASE_Y.toLong() + tracker.key.toLong() * UNREVEALED_KEY_STRIDE)
+                    .coerceAtMost(Int.MAX_VALUE.toLong())
+                    .toInt()
+            } else {
+                0
+            }
         return layout(placeable.width, constraints.constrainHeight(measuredHeight)) {
-            placeable.place(0, 0)
+            placeable.place(0, y)
         }
     }
 
-    private fun visibleHeight(): Int =
-        when (val line = visibleLine()) {
+    private fun visibleHeight(line: Int): Int =
+        when (line) {
             LINE_ALL -> contentHeight
             LINE_NONE -> 0
             else -> min(ceil(tracker.layout?.getLineBottom(line) ?: 0f).toInt(), contentHeight)

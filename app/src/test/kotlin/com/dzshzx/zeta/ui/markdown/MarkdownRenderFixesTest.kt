@@ -12,15 +12,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextMeasurer
@@ -40,8 +45,10 @@ import com.dzshzx.zeta.ui.chat.FindSegment
 import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.inlineCodeBlocks
 import io.ratex.DisplayList
+import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -86,6 +93,61 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         val right = inkColumns(bitmap, bitmap.width - third, bitmap.width)
         assertTrue("右边先显现：右侧有字 $right 列", right > 0)
         assertEquals("左边还没显现", 0, left)
+    }
+
+    @Test
+    fun unrevealedTextKeepsDocumentOrderForSelection() {
+        val coordinator = RevealCoordinator()
+        coordinator.onResume("")
+        coordinator.onDocumentShown("", coordinator.epoch, "")
+        val intro = "前面的一段话"
+        val random = Random(7)
+        val rows =
+            (1..6).joinToString("\n") { row ->
+                (1..5).joinToString(" | ", "| ", " |") { col ->
+                    "r${row}c$col" + "长短不一的单元格".repeat(random.nextInt(1, 6))
+                }
+            }
+        val content = "$intro\n\n| A | B | C | D | E |\n|---|---|---|---|---|\n$rows\n"
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                val style = rememberMarkdownStyle(MarkdownTone.Answer)
+                TextSelectionContainer(Modifier.testTag("doc")) {
+                    MarkdownBlocks(
+                        parseStaticDocument(content, style.inline).blocks,
+                        MarkdownScope(style, coordinator),
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        val tracker = coordinator.tracker(0)
+        compose.runOnUiThread { tracker.advance(tracker.total.toFloat()) }
+        compose.waitForIdle()
+
+        val unrevealed =
+            (1..6).flatMap { row ->
+                (1..5).map { col ->
+                    compose
+                        .onNodeWithText("r${row}c$col", substring = true)
+                        .getUnclippedBoundsInRoot()
+                }
+            }
+        for (i in 1 until unrevealed.size) {
+            assertTrue(
+                "未显现单元格按文档顺序纵向递增且不重叠: [${i - 1}]=${unrevealed[i - 1]}, [$i]=${unrevealed[i]}",
+                unrevealed[i].top >= unrevealed[i - 1].bottom,
+            )
+        }
+        compose.onNodeWithText(intro).performTouchInput { longClick(Offset(20f, 12f)) }
+        compose.waitForIdle()
+
+        compose.runOnUiThread { coordinator.catchUp() }
+        compose.waitForIdle()
+        val r1c1 = compose.onNodeWithText("r1c1", substring = true).getUnclippedBoundsInRoot()
+        val r1c2 = compose.onNodeWithText("r1c2", substring = true).getUnclippedBoundsInRoot()
+        assertEquals("显现后同行单元格回到同一行", r1c1.top, r1c2.top)
+        assertTrue("显现后第二列在第一列右侧", r1c2.left > r1c1.left)
     }
 
     private fun inkColumns(bitmap: android.graphics.Bitmap, from: Int, to: Int): Int =

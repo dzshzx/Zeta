@@ -70,9 +70,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ResultCardPolicy
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -319,30 +317,21 @@ private suspend fun PointerInputScope.watchTouches(onPress: () -> Unit, onReleas
 @Composable
 private fun ColumnScope.ResultText(text: String, scroll: ScrollState) {
     val floatColor = floatSurfaceColor()
-    ProvideSelectionScrollViewport(
-        scrollable = scroll,
-        edgeZone = 32.dp,
-        modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
-    ) {
-        TextSelectionContainer(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .overflowFade(scroll, floatColor)
-                    .verticalScroll(scroll)
-                    .padding(
-                        start = ContentPadding,
-                        end = ContentPadding,
-                        top = 8.dp,
-                        bottom = 12.dp,
-                    ),
-        ) {
-            StaticMarkdown(
-                content = text,
-                tone = MarkdownTone.Answer,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
+    StaticMarkdown(
+        content = text,
+        tone = MarkdownTone.Answer,
+        modifier =
+            Modifier.weight(1f, fill = false)
+                .fillMaxWidth()
+                .overflowFade(scroll, floatColor)
+                .verticalScroll(scroll)
+                .padding(
+                    start = ContentPadding,
+                    end = ContentPadding,
+                    top = 8.dp,
+                    bottom = 12.dp,
+                ),
+    )
 }
 
 @Composable

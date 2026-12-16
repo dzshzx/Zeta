@@ -88,9 +88,10 @@ class FollowBottom(
         }
     }
 
-    /** 停在最底端时恢复跟随；正在选字或调用方不许自动恢复时不动。 */
+    /** 停在最底端时恢复跟随；正在选字时先记下，取消选区后再跟。调用方不许自动恢复时不动。 */
     private fun resumeIfAllowed() {
-        if (!selecting && canAutoResume()) following = true
+        if (!canAutoResume()) return
+        if (selecting) resumeAfterSelection = true else following = true
     }
 
     fun pause() {

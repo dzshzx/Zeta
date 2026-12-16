@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -133,6 +134,24 @@ class FollowBottomTest : ComposeUiTest() {
         node.performScrollToIndex(rows.lastIndex)
         compose.waitForIdle()
         assertTrue("清空选区后再滚到底可恢复跟随", follow.following)
+    }
+
+    @Test
+    fun returningToTheEndDuringSelectionFollowsAfterItIsCleared() {
+        show(following = true)
+        add(30)
+        compose.runOnUiThread { follow.onSelectionChange(true) }
+        val node = compose.onNodeWithTag("list")
+        node.performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        assertTrue(list.canScrollForward)
+        repeat(3) { node.performTouchInput { swipeUp() } }
+        compose.waitForIdle()
+        assertFalse("拖回底端", list.canScrollForward)
+        assertFalse("选区还在时不跟", follow.following)
+        compose.runOnUiThread { follow.onSelectionChange(false) }
+        add(5)
+        assertFalse("取消选区后接着跟", list.canScrollForward)
     }
 
     @Test
