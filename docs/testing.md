@@ -1,12 +1,24 @@
 # 设备测试分层、模拟器环境与完工标准
 
-脚本用法、默认值与退出码见各脚本开头注释（`tools/emu`、`tools/gradle`、`tools/phone-lock`、`tools/phone-run`、`tools/devicetest`、`tools/acceptance`、`tools/vd`）；禁用写法与命名规则已由 `scripts/source-rules.sh` 守门。
+脚本用法、默认值与退出码见各脚本开头注释（`tools/emu`、`tools/gradle`、`tools/phone-lock`、`tools/phone-run`、`tools/devicetest`、`tools/acceptance`、`tools/vd`）；禁用写法与命名规则已由 `scripts/source-rules.sh` 守门。无 PTY 代理环境执行检查或脚本时用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null`。
 
 ## 测试分层
 
 1. **Zeta 自身逻辑与界面（无设备）**：跨端逻辑写 Go 测试（含假 Claude 端到端），Android 纯逻辑写纯 JVM 单测，涉及 Android 框架/渲染写 `@Category(RobolectricTests::class)`。
 2. **原生 Android 系统接线（模拟器 `devicetest/`）**：悬浮窗、虚拟屏、覆盖安装、force-stop、root/挂载、真实输入法与相机等，只验系统接线、逻辑留第 1 层；只在模拟器装测试版（`com.dzshzx.zeta.dev`）跑，不在真机跑回归。
 3. **查实过的 HyperOS 差异（真机手动 `docs/manual-checks.md`）**：仅当查清真机与模拟器确属 HyperOS 行为差异时才迁入手动清单并附证据；未查实的留在模拟器。
+
+## 本机配置
+
+`tools/config.sh` 依次读取环境变量与仓内 `.git/config`（`zeta.<键>`），均未设置时使用默认值：
+
+| 环境变量 | git config | 用途 | 默认值 |
+|---|---|---|---|
+| `ZETA_PHONE_SSH` | `zeta.phoneSsh` | 连接手机 Debian 的 SSH 别名 | 无（用到时缺失报错） |
+| `ZETA_AVD` | `zeta.avd` | `tools/emu` 启动的模拟器 | 本机唯一 AVD |
+| `ZETA_EMU_DISPLAY` | `zeta.emuDisplay` | 模拟器使用的 X 显示 | 无窗口（`-no-window`） |
+| `ZETA_LINUX_USER` | `zeta.linuxUser` | 设备 Debian 内的用户名 | `zeta` |
+| `LATENCY_ALIAS` | `zeta.latencyAlias` | `remote-latency.sh` 测速用的 SSH 别名 | 无 |
 
 ## 模拟器环境与坑
 

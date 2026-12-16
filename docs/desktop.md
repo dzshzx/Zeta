@@ -4,6 +4,7 @@
 
 ## 平台与安装包约束
 
+- **安装与数据目录**：正式版 MSI 装于 `%LOCALAPPDATA%\Programs\Zeta`（无需管理员，未做代码签名会有 SmartScreen 提示），配置存 `%APPDATA%\Zeta`，支持在 设置 › 关于 中应用内更新。
 - **SSH 直连边界**：经 `client/sshlink` 读取 OpenSSH 配置（`ssh -G`）；不支持带口令私钥、`ProxyJump`、`ProxyCommand`（遇到明确提示）及 zlib 压缩。
 - **测试版并存（Zeta Dev）**：非干净 `X.Y.Z` 版本打包为「Zeta Dev」（橙色图标），MSI/exe 身份、设置目录、托盘与主机包名（`zeta-dev`）均与正式版隔离，安装/卸载不碰正式版。任务分支 `installer/build.sh` 直接产出测试版 MSI，卸载用 `msiexec /x <msi> /qn`。
 
