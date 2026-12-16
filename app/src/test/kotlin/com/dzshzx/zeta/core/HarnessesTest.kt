@@ -95,6 +95,13 @@ class HarnessesTest {
             codex.permissionFields.map { it.key },
         )
         assertEquals("config", codex.defaultMode)
+        val picked = codex.togglePermission("config", "approval_policy", "never")
+        assertEquals("approval_policy=never", picked)
+        assertEquals(
+            picked to false,
+            Harnesses.normalizePermission(Harnesses.CODEX, picked, false),
+        )
+        assertEquals("config", codex.togglePermission(picked, "approval_policy", "never"))
         assertFalse(codex.caps.sandbox)
         assertEquals(
             listOf("total", "body_after_prefix"),

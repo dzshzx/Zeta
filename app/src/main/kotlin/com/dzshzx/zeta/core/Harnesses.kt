@@ -83,7 +83,7 @@ object Harnesses {
     ): Pair<String, Boolean> {
         val d = desc(harness)
         val effectiveAllowAll = allowAll && d.caps.allowAll
-        if (mode in d.permissionModes) return mode to effectiveAllowAll
+        if (d.permissionModeOption(mode) != null) return mode to effectiveAllowAll
         d.modeAliases[mode]?.let {
             return it to effectiveAllowAll
         }
@@ -289,6 +289,32 @@ data class HarnessDesc(
 
     fun permissionModeOption(value: String?): HarnessOption? = value?.let { v ->
         permissionModeOptions.firstOrNull { it.value == v }
+            ?: permissionPicks(v)?.let { picks ->
+                val labels = permissionFields.mapNotNull { f ->
+                    f.options.firstOrNull { it.value == picks[f.key] }?.label
+                }
+                HarnessOption(v, labels.joinToString(" · "), risk = HarnessOption.RISK_AUTO)
+            }
+    }
+
+    /** 解开对话里逐项选的权限（同核心的 `HarnessInfo.PermissionPicks`）：模式写成「键=值,键=值」，没写的项照设置；不是这种写法时为 null。 */
+    fun permissionPicks(mode: String?): Map<String, String>? {
+        val pairs =
+            mode.orEmpty().split(",").map { it.substringBefore("=") to it.substringAfter("=", "") }
+        val known = pairs.all { (key, value) ->
+            permissionFields.any { f -> f.key == key && f.options.any { it.value == value } }
+        }
+        return if (known) pairs.toMap() else null
+    }
+
+    /** 在模式 [mode] 上选中 [key] 的 [value] 之后的模式（同核心的 `TogglePermission`）：再选一次是取消，一项都不剩时照设置。 */
+    fun togglePermission(mode: String?, key: String, value: String): String {
+        val picks = permissionPicks(mode).orEmpty()
+        val next = if (picks[key] == value) picks - key else picks + (key to value)
+        return permissionFields
+            .mapNotNull { f -> next[f.key]?.let { "${f.key}=$it" } }
+            .joinToString(",")
+            .ifEmpty { defaultMode }
     }
 
     fun permissionModeLabel(value: String): String = permissionModeOption(value)?.label ?: value

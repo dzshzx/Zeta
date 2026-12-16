@@ -92,10 +92,8 @@ func ModeChoicesFor(harness string) []Choice {
 // ModeLabelForInfo 从工具描述 info 返回权限模式 mode 按当前语言显示的标签；
 // 空串返回工具描述里未选时的叫法（ModeUnset），不认识时原样返回。
 func ModeLabelForInfo(info sessionproto.HarnessInfo, mode string) string {
-	for _, m := range chat.PermissionModesForInfo(info) {
-		if m.Value == mode {
-			return m.Label()
-		}
+	if opt, ok := info.In(i18n.Locale()).PermissionModeOption(mode); ok {
+		return opt.Label
 	}
 	if mode == "" {
 		return info.ModeUnset.In(i18n.Locale()).Label

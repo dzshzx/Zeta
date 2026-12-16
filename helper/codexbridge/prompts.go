@@ -223,8 +223,7 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	if perms := b.perms.Load(); p.Meta.ApprovalKind == "mcp_tool_call" && b.otherThread(rawParams) == "" &&
-		perms != nil && perms.approval == harnessdef.CodexApprovalNever {
+	if p.Meta.ApprovalKind == "mcp_tool_call" && b.otherThread(rawParams) == "" && b.autoAccept.Load() {
 		_ = b.rpc.Reply(rpcID, map[string]any{"action": "accept", "content": map[string]any{}})
 		return
 	}

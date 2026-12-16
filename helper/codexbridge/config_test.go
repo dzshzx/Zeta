@@ -121,6 +121,21 @@ func TestPermissionsFollowConfig(t *testing.T) {
 	}
 }
 
+func TestPermissionPicksOverrideConfig(t *testing.T) {
+	const mode = "approval_policy=never,sandbox_mode=read-only"
+	h := newConfiguredHarness(t, RunOptions{}, map[string]any{"approval_policy": "on-request", "approvals_reviewer": "auto_review"})
+	turn := h.turns()
+	h.setMode(mode)
+	open, resp := h.initialize("thread/start", "gpt-5.4")
+	if open.ApprovalPolicy != "never" || open.ApprovalsReviewer != "auto_review" || open.Sandbox != "read-only" || resp["current_permission_mode"] != mode {
+		t.Fatalf("thread/start 权限 = %+v，应答 = %v", open, resp)
+	}
+	h.setMode("sandbox_mode=workspace-write")
+	if got := turn(); got.ApprovalPolicy != "on-request" || got.ApprovalsReviewer != "auto_review" || got.SandboxPolicy["type"] != "workspaceWrite" {
+		t.Fatalf("turn/start 权限 = %+v", got)
+	}
+}
+
 func TestUnreadableConfigDoesNotLoosen(t *testing.T) {
 	h := newTestHarness(t, RunOptions{})
 	h.srv.on("config/read", func(id, _ json.RawMessage) {

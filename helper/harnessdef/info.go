@@ -150,12 +150,8 @@ func IsAutoApproveMode(h Harness, mode string) bool {
 	if m == "" {
 		m = info.DefaultMode
 	}
-	for _, opt := range info.PermissionModeOptions {
-		if opt.Value == m {
-			return opt.Risk == sessionproto.RiskAuto || opt.Risk == sessionproto.RiskDanger
-		}
-	}
-	return false
+	risk := info.PermissionModeRisk(m)
+	return risk == sessionproto.RiskAuto || risk == sessionproto.RiskDanger
 }
 
 var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {

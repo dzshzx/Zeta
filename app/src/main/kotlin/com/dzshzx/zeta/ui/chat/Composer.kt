@@ -105,6 +105,7 @@ import com.dzshzx.zeta.ui.components.miuix.glassClickable
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
+import com.dzshzx.zeta.ui.settings.choiceEntries
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -764,7 +765,8 @@ private fun permissionIcon(risk: String): ImageVector =
     }
 
 /**
- * 对话的权限按钮：上面一组是 [modes]（中枢给的模式清单，没推来时按工具描述），工具有「本对话全部放行」时分隔线下多一项（只管这个对话，不改设置）。 全部放行开没开、锁没锁都照核心给的
+ * 对话的权限按钮：上面一组是 [modes]（中枢给的模式清单，没推来时按工具描述），工具有「本对话全部放行」时分隔线下多一项（只管这个对话，不改设置）。
+ * 工具有逐项权限（[HarnessDesc.permissionFields]）时每项一个二级菜单，选了只管这个对话，再点一次取消，没选的照设置。 全部放行开没开、锁没锁都照核心给的
  * [allowAll]（没推来时当关着）：锁定（设置里的工具放行已是全部放行）时这一项打勾、不能点。开着时按钮用危险感叹号盾牌，否则按模式风险等级。
  */
 @Composable
@@ -790,6 +792,22 @@ fun PermissionModeChip(
             .map { (value, label) ->
                 MenuItem(text = label, selected = value == mode, onClick = { onChange(value) })
             }
+    val picks = desc.permissionPicks(mode).orEmpty()
+    val fieldItems =
+        desc.permissionFields.map { field ->
+            MenuItem(
+                text = field.label,
+                summary =
+                    field.options.firstOrNull { it.value == picks[field.key] }?.label
+                        ?: permissionModeLabel(desc.defaultMode, harness),
+                children =
+                    choiceEntries(
+                        latest = field.options.map { it.value to it.label },
+                        selected = picks[field.key],
+                        onPick = { onChange(desc.togglePermission(mode, field.key, it)) },
+                    ),
+            )
+        }
     val allowAllItem =
         MenuItem(
             text = Strings.composerAgyAllowAll(),
@@ -803,6 +821,7 @@ fun PermissionModeChip(
     val entries =
         listOfNotNull(
             MenuEntry(items = modeItems),
+            if (fieldItems.isNotEmpty()) MenuEntry(items = fieldItems) else null,
             if (hasAllowAll) MenuEntry(items = listOf(allowAllItem)) else null,
         )
     BarMenuButton(
