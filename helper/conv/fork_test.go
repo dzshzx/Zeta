@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"testing"
@@ -100,7 +101,13 @@ func TestCodexForkCarriesParentModelAndEffort(t *testing.T) {
 
 		b := h.forkFrom(h.item(1, "answer", "原回答")["id"])
 		h.call(1, "conv.model", map[string]any{"conv": "b", "value": ""})
+		if usage, _ := h.clientState(1, "b")["usage"].(map[string]any); usage["applied_effort"] != "high" {
+			t.Fatalf("仅改模型未改继承强度时，usage.applied_effort 应与 fork.effort 保持一致，实际 %v", usage)
+		}
 		h.call(1, "conv.effort", map[string]any{"conv": "b", "value": ""})
+		if usage, _ := h.clientState(1, "b")["usage"].(map[string]any); usage != nil && usage["applied_effort"] != nil && usage["applied_effort"] != "" {
+			t.Fatalf("分支显式选默认思考强度后应清掉继承的 applied_effort，实际 %v", usage)
+		}
 		h.call(1, "conv.send", map[string]any{"conv": "b", "text": "恢复默认后发"})
 		h.settle(b)
 
@@ -131,6 +138,30 @@ func TestCodexForkCarriesParentModelAndEffort(t *testing.T) {
 		args := h.starts[1].Args
 		if argAfter(args, "--model") != "sol" || slices.Contains(args, "--effort") {
 			t.Fatalf("切到不支持 persistent 的模型后不应再带 --effort persistent，实际 %v", args)
+		}
+	})
+
+	t.Run("分支预热进程启动后首轮前切到不支持原模式的模型应向进程重置思考强度", func(t *testing.T) {
+		h := newHarness(t)
+		toolOf(&h.m.deps, sessionproto.HarnessCodex).CachedModels = func() json.RawMessage {
+			return json.RawMessage(`[
+				{"value":"astra","supportsEffort":true,"supportedEffortLevels":["low","medium","persistent"]},
+				{"value":"sol","supportsEffort":true,"supportedEffortLevels":["low","ultra"]}
+			]`)
+		}
+		openCodexWithSession(t, h, "thr-src", "astra", "persistent", false)
+
+		b := h.forkFrom(h.item(1, "answer", "原回答")["id"])
+		h.call(1, "conv.prepare", map[string]any{"conv": "b"})
+		h.settle(b)
+		bl := h.link(1)
+		h.call(1, "conv.model", map[string]any{"conv": "b", "value": "sol"})
+		h.settle(b)
+
+		if !slices.ContainsFunc(bl.sent, func(line []byte) bool {
+			return bytes.Contains(line, []byte(`"subtype":"apply_flag_settings"`)) && bytes.Contains(line, []byte(`"effortLevel":null`))
+		}) {
+			t.Fatalf("预热进程已起时切到不支持 persistent 的模型应发 effortLevel:null，实际 sent=%v", bl.sent)
 		}
 	})
 

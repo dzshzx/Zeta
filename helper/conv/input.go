@@ -502,6 +502,10 @@ const defaultModel = "default"
 // 接着已有会话的要明说 default，否则 Claude Code 会照会话记录恢复原来的模型。
 func (c *Conversation) chooseModel(value string) {
 	prevModel, prevReported, prevEffort := c.model, c.reportedModel, c.effort
+	prevForkEffort := ""
+	if c.fork != nil {
+		prevForkEffort = c.fork.effort
+	}
 	nextModel := c.modelFor(value)
 	c.model = nextModel
 	if c.fork != nil {
@@ -509,11 +513,9 @@ func (c *Conversation) chooseModel(value string) {
 	}
 	// 上次 init 报的模型作废，下一轮的 init 再报实际用的
 	c.reportedModel = ""
-	if c.proc == nil {
-		c.usage.ClearAppliedEffort()
-	}
 	effortCleared := false
-	hasForkEffort := c.fork != nil && c.fork.effort != ""
+	forkEffortCleared := false
+	hasForkEffort := prevForkEffort != ""
 	if hasForkEffort || c.effort != "" {
 		known, levels := c.modelSupportedEfforts(value)
 		unsupported := func(effort string) bool {
@@ -521,6 +523,7 @@ func (c *Conversation) chooseModel(value string) {
 		}
 		if hasForkEffort && unsupported(c.fork.effort) {
 			c.fork.effort = ""
+			forkEffortCleared = c.effort == ""
 		}
 		if unsupported(c.effort) {
 			c.effort = ""
@@ -530,6 +533,9 @@ func (c *Conversation) chooseModel(value string) {
 			}
 			c.saveSessionEffort()
 		}
+	}
+	if c.proc == nil && (c.fork == nil || c.fork.effort == "") {
+		c.usage.ClearAppliedEffort()
 	}
 	if p := c.proc; p != nil {
 		p.request(control("set_model", "model", cmp.Or(value, defaultModel)), func(r controlResponse) {
@@ -544,12 +550,16 @@ func (c *Conversation) chooseModel(value string) {
 					c.saveSessionEffort()
 					p.request(effortSettingsControl(prevEffort), nil)
 					c.querySettings(p)
+				} else if forkEffortCleared && c.fork != nil && c.fork.effort == "" && c.effort == "" {
+					c.fork.effort = prevForkEffort
+					p.request(effortSettingsControl(prevForkEffort), nil)
+					c.querySettings(p)
 				}
 			}
 			c.addActionError(locales.M("noticeSetModelFailed"), r.Error)
 			c.changed()
 		})
-		if effortCleared {
+		if effortCleared || forkEffortCleared {
 			p.request(effortSettingsControl(""), nil)
 		}
 		c.queryUsage(p)
@@ -678,7 +688,7 @@ func (c *Conversation) restoreChoices(ch Choices) {
 	if v := ch.Model; v != nil && !sameModel(c.modelFor(*v), c.model) {
 		c.chooseModel(*v)
 	}
-	if v := ch.Effort; v != nil && *v != c.effort {
+	if v := ch.Effort; v != nil && (*v != c.effort || (*v == "" && c.fork != nil && c.fork.effort != "")) {
 		c.chooseEffort(*v)
 	}
 	if v := ch.Mode; v != nil && *v != c.modes.user {
@@ -731,13 +741,14 @@ func (c *Conversation) chooseEffort(value string) {
 		}
 	}
 	prevEffort := c.effort
+	hadForkEffort := c.fork != nil && c.fork.effort != ""
 	c.effort = value
 	if c.fork != nil {
 		c.fork.effort = ""
 	}
 	if c.proc == nil {
 		c.effortTouched = true
-		if value == "" && prevEffort != "" {
+		if value == "" && (prevEffort != "" || hadForkEffort) {
 			c.usage.ClearAppliedEffort()
 		}
 	}
