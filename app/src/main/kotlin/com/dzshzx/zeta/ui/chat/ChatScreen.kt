@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -22,7 +21,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.SubcomposeMeasureScope
@@ -126,7 +124,7 @@ fun ChatScreen(
             ) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
-                    containerColor = Color.Transparent,
+                    containerColor = baseSurfaceColor(),
                     contentWindowInsets =
                         barSafeInsets()
                             .only(
@@ -146,6 +144,10 @@ fun ChatScreen(
                             remember(onOpenArtifacts, conversation.key) {
                                 { onOpenArtifacts(conversation.key) }
                             }
+                        val copyLinkAction =
+                            remember(context, conversation.sessionLink) {
+                                copySessionLinkAction(context, conversation.sessionLink)
+                            }
                         val statusSummary = rememberComposerStatusSummary(conversation)
                         ChatTopBar(
                             listState = listState.takeIf { usable },
@@ -163,7 +165,7 @@ fun ChatScreen(
                                 remember(flow) { { flow.openStatusSheet(StatusSheetTab.Agents) } },
                             artifactCount = conversation.artifacts.size,
                             onArtifacts = openArtifactsAction,
-                            onCopyLink = copySessionLinkAction(context, conversation.sessionLink),
+                            onCopyLink = copyLinkAction,
                         ) {
                             ChatTopBarTitle(
                                 conversation = conversation,
@@ -259,12 +261,10 @@ private fun ChatMainContent(
         return
     }
     val deviceSettings = LocalDeviceSettings.current
-    Box(Modifier.fillMaxSize().background(baseSurfaceColor())) {
-        if (deviceSettings.remoteHost(conversation.backend)?.connected == false) {
-            DisconnectedMessage(conversation.backend, padding)
-        } else {
-            PhoneUnavailable(padding, onOpenInstall, onOpenRemoteHosts, onOpenSettings)
-        }
+    if (deviceSettings.remoteHost(conversation.backend)?.connected == false) {
+        DisconnectedMessage(conversation.backend, padding)
+    } else {
+        PhoneUnavailable(padding, onOpenInstall, onOpenRemoteHosts, onOpenSettings)
     }
 }
 
@@ -406,23 +406,21 @@ private fun ConversationBody(
             )
         },
         content = { measuredBottomHeightPx ->
-            Box(Modifier.fillMaxSize().background(baseSurfaceColor())) {
-                ConversationMessagesLayer(
-                    conversation = conversation,
-                    showEmpty = showEmpty,
-                    actions = actions,
-                    find = find,
-                    prompts = prompts,
-                    markdownCache = markdownCache,
-                    openSubagent = openSubagent,
-                    listState = listState,
-                    padding = padding,
-                    bottomBarHeightPx = measuredBottomHeightPx,
-                    earlierPaging = earlierPaging,
-                    swipeKeyboard = swipeKeyboard,
-                    follow = follow,
-                )
-            }
+            ConversationMessagesLayer(
+                conversation = conversation,
+                showEmpty = showEmpty,
+                actions = actions,
+                find = find,
+                prompts = prompts,
+                markdownCache = markdownCache,
+                openSubagent = openSubagent,
+                listState = listState,
+                padding = padding,
+                bottomBarHeightPx = measuredBottomHeightPx,
+                earlierPaging = earlierPaging,
+                swipeKeyboard = swipeKeyboard,
+                follow = follow,
+            )
             if (showEmpty) {
                 val emptyPadding =
                     rememberBottomBarPadding(

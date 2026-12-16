@@ -81,7 +81,7 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
-import com.dzshzx.zeta.ui.components.miuix.topBarFallbackScrim
+import com.dzshzx.zeta.ui.components.miuix.topBarScrim
 import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlinx.coroutines.flow.first
@@ -91,7 +91,7 @@ import top.yukonga.miuix.kmp.theme.darkColorScheme
 private const val BarScrimAlpha = 0.7f
 
 /**
- * 全屏看图，照 ColorOS 相册的看图页：黑底铺满整屏，状态栏和导航栏透明、图标浅色。图片层录成毛玻璃的来源，上面盖两条栏：顶上是玻璃
+ * 全屏看图，照 ColorOS 相册的看图页：黑底铺满整屏，状态栏和导航栏透明、图标浅色。上面盖两条栏：顶上是玻璃
  * 顶栏（返回钮，多张时标题是第几张），底部是装着保存到相册、分享两项的玻璃胶囊，多张时上方是圆点页码；两条栏后面都是往图片中间渐渐淡掉的暗色渐变，
  * 没有分明的边。点一下图两条栏一起淡出或淡入，打开时露着；双指缩放（能缩到比铺满屏幕小）、双击放大或还原、放大后拖动；左右滑换一张，放大时不翻页。不管外面是浅色还是深色， 里面都用 Miuix
  * 的深色配色。进出都淡入淡出，关掉时把停在第几张交给 [onDismiss]。
@@ -204,26 +204,21 @@ private fun ViewerBars(
 
 @Composable
 private fun ViewerTopBar(title: String, onBack: () -> Unit) {
-    Box(
-        Modifier.fillMaxWidth()
-            .topBarFallbackScrim(
-                midAlpha = BarScrimAlpha / 2f,
-                edgeAlpha = BarScrimAlpha,
-            ),
-    ) {
-        PageTopBar(
-            title = title,
-            isContentScrolled = true,
-            band = SolidColor(Color.Transparent),
-            navigationIcon = {
-                IconActionButton(
-                    MiuixSymbolIcons.ChevronBackward,
-                    Strings.chatBack(),
-                    onClick = onBack,
-                )
-            },
-        )
-    }
+    PageTopBar(
+        title = title,
+        isContentScrolled = true,
+        modifier =
+            Modifier.fillMaxWidth()
+                .topBarScrim(midAlpha = BarScrimAlpha / 2f, edgeAlpha = BarScrimAlpha),
+        band = SolidColor(Color.Transparent),
+        navigationIcon = {
+            IconActionButton(
+                MiuixSymbolIcons.ChevronBackward,
+                Strings.chatBack(),
+                onClick = onBack,
+            )
+        },
+    )
 }
 
 @Composable

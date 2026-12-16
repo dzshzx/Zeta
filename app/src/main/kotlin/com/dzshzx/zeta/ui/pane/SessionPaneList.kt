@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -101,41 +100,40 @@ internal fun PaneListLayer(
     onCancelDrag: () -> Unit,
     onOpenBackgroundTasks: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().background(fadeColor)) {
-        LazyColumn(
-            modifier =
-                Modifier.fillMaxSize()
-                    .windowInsetsPadding(barSafeInsets().only(WindowInsetsSides.Start)),
-            state = listState,
-            userScrollEnabled = !reorderDragging,
-            contentPadding = listPadding,
-        ) {
-            if (!selecting && !searching) {
-                item(key = "pane_background_tasks") {
-                    BackgroundTasksEntry(
-                        onOpen = {
-                            onCancelDrag()
-                            onOpenBackgroundTasks()
-                        },
-                        modifier =
-                            Modifier.padding(
-                                start = PaneHorizontalPadding,
-                                end = PaneHorizontalPadding,
-                                bottom = 6.dp,
-                            ),
-                    )
-                }
+    LazyColumn(
+        modifier =
+            Modifier.fillMaxSize()
+                .background(fadeColor)
+                .windowInsetsPadding(barSafeInsets().only(WindowInsetsSides.Start)),
+        state = listState,
+        userScrollEnabled = !reorderDragging,
+        contentPadding = listPadding,
+    ) {
+        if (!selecting && !searching) {
+            item(key = "pane_background_tasks") {
+                BackgroundTasksEntry(
+                    onOpen = {
+                        onCancelDrag()
+                        onOpenBackgroundTasks()
+                    },
+                    modifier =
+                        Modifier.padding(
+                            start = PaneHorizontalPadding,
+                            end = PaneHorizontalPadding,
+                            bottom = 6.dp,
+                        ),
+                )
             }
-            paneItems(
-                searching = searching,
-                results = results,
-                hits = hits,
-                searchProgress = searchProgress,
-                groups = groups,
-                problem = sessionList.problem,
-                rows = rows,
-            )
         }
+        paneItems(
+            searching = searching,
+            results = results,
+            hits = hits,
+            searchProgress = searchProgress,
+            groups = groups,
+            problem = sessionList.problem,
+            rows = rows,
+        )
     }
 }
 

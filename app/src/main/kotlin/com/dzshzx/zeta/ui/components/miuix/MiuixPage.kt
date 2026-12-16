@@ -97,20 +97,19 @@ fun MiuixPageScaffold(
         },
     ) { innerPadding ->
         val layoutDirection = LocalLayoutDirection.current
-        Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
-            WidePageContent { sidePadding ->
-                val top = innerPadding.calculateTopPadding() + 12.dp
-                val bottom = max(innerPadding.calculateBottomPadding(), bottomInset)
-                val start = innerPadding.calculateStartPadding(layoutDirection) + sidePadding
-                val end = innerPadding.calculateEndPadding(layoutDirection) + sidePadding
-                val scope =
-                    remember(top, bottom, start, end) {
-                        MiuixPageContentScope(
-                            PaddingValues(start = start, top = top, end = end, bottom = bottom),
-                        )
-                    }
-                content(scope)
-            }
+        WidePageContent(modifier = Modifier.background(MiuixTheme.colorScheme.surface)) {
+            sidePadding ->
+            val top = innerPadding.calculateTopPadding() + 12.dp
+            val bottom = max(innerPadding.calculateBottomPadding(), bottomInset)
+            val start = innerPadding.calculateStartPadding(layoutDirection) + sidePadding
+            val end = innerPadding.calculateEndPadding(layoutDirection) + sidePadding
+            val scope =
+                remember(top, bottom, start, end) {
+                    MiuixPageContentScope(
+                        PaddingValues(start = start, top = top, end = end, bottom = bottom),
+                    )
+                }
+            content(scope)
         }
     }
 }

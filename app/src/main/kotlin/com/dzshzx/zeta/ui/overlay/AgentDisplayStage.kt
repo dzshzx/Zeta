@@ -100,8 +100,6 @@ internal fun MicroLens(screen: VirtualScreen, touch: TouchMark?, accent: Color) 
     }
     val colors = MiuixTheme.colorScheme
     val idleBorder = colors.onBackground.copy(alpha = 0.14f)
-    val glowPath = remember { Path() }
-    val borderPath = remember { Path() }
     Box(
         modifier =
             Modifier.size(width = MicroLensWidth, height = 32.dp)
@@ -110,21 +108,21 @@ internal fun MicroLens(screen: VirtualScreen, touch: TouchMark?, accent: Color) 
                     scaleX = scale
                     scaleY = scale
                 }
-                .drawBehind { drawLensGlow(pulse.value, accent, glowPath) }
+                .drawBehind { drawLensGlow(pulse.value, accent) }
                 .clip(LensShape)
                 .background(colors.secondaryContainer)
                 .drawBehind {
                     val p = pulse.value
                     drawLensFrame(frame.value, asleep, accent)
-                    drawLensTouch(touch, p, idleBorder, accent, borderPath)
+                    drawLensTouch(touch, p, idleBorder, accent)
                 },
     )
 }
 
-private fun DrawScope.drawLensGlow(p: Float, accent: Color, path: Path) {
+private fun DrawScope.drawLensGlow(p: Float, accent: Color) {
     if (p <= 0.01f) return
-    drawGlowLayer(3.dp, 0.16f, p, accent, path)
-    drawGlowLayer(1.5.dp, 0.3f, p, accent, path)
+    drawGlowLayer(3.dp, 0.16f, p, accent)
+    drawGlowLayer(1.5.dp, 0.3f, p, accent)
 }
 
 private fun DrawScope.drawGlowLayer(
@@ -132,7 +130,6 @@ private fun DrawScope.drawGlowLayer(
     alpha: Float,
     p: Float,
     accent: Color,
-    path: Path,
 ) {
     val s = spread.toPx() * p
     drawSquircleRect(
@@ -140,7 +137,6 @@ private fun DrawScope.drawGlowLayer(
         topLeft = Offset(-s, -s),
         size = Size(size.width + 2 * s, size.height + 2 * s),
         cornerRadius = LensCorner.toPx() + s,
-        path = path,
     )
 }
 
@@ -170,7 +166,6 @@ private fun DrawScope.drawLensTouch(
     p: Float,
     idleBorder: Color,
     accent: Color,
-    path: Path,
 ) {
     if (mark != null && p > 0.02f) {
         drawCircle(
@@ -186,7 +181,6 @@ private fun DrawScope.drawLensTouch(
         size = Size(size.width - stroke, size.height - stroke),
         cornerRadius = (LensCorner.toPx() - stroke / 2).coerceAtLeast(0f),
         style = Stroke(stroke),
-        path = path,
     )
 }
 

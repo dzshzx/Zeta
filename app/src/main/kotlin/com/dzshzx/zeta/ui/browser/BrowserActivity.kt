@@ -199,18 +199,16 @@ internal fun BrowserScreen(
             )
         },
     ) { innerPadding ->
-        Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().background(colors.surface)) {
-                BrowserPage(
-                    modifier =
-                        Modifier.fillMaxSize()
-                            .padding(top = innerPadding.calculateTopPadding())
-                            .windowInsetsPadding(
-                                barSafeInsets().only(WindowInsetsSides.Horizontal),
-                            )
-                            .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom)),
-                )
-            }
+        Box(Modifier.fillMaxSize().background(colors.surface)) {
+            BrowserPage(
+                modifier =
+                    Modifier.fillMaxSize()
+                        .padding(top = innerPadding.calculateTopPadding())
+                        .windowInsetsPadding(
+                            barSafeInsets().only(WindowInsetsSides.Horizontal),
+                        )
+                        .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom)),
+            )
             FloatingOverlayVisibility(
                 visible = !editing,
                 modifier = Modifier.align(Alignment.BottomCenter),

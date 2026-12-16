@@ -99,31 +99,30 @@ private fun SidePaneDrawer(
     BackHandler(enabled = revealed && dragEnabled, onBack = dismiss)
 
     val paneActive = visible || revealed || drawer.dragging
-    Box(Modifier.fillMaxSize().clipToBounds()) {
-        PaneDrawerLayout(
-            drawer = drawer,
-            paneWidthPx = paneWidthPx,
-            paneActive = paneActive,
-            stageColor = baseSurfaceColor(),
-            dark = MiuixTheme.colorScheme.isDark,
-            modifier =
-                Modifier.fillMaxSize()
-                    .anchoredDraggable(
-                        state = drawer.anchored,
-                        reverseDirection = false,
-                        orientation = Orientation.Horizontal,
-                        enabled = dragEnabled,
-                        interactionSource = drawer.interactions,
-                        flingBehavior = rememberTrackedFling(drawer, report),
-                    ),
-            pane = {
-                ProvidePageOcclusion(occluded = { !paneActive }, modifier = Modifier) {
-                    pane(paneWidth, revealed, Modifier.shieldedWhen(!revealed))
-                }
-            },
-            content = { ChatStage(revealed, dismiss, content) },
-        )
-    }
+    PaneDrawerLayout(
+        drawer = drawer,
+        paneWidthPx = paneWidthPx,
+        paneActive = paneActive,
+        stageColor = baseSurfaceColor(),
+        dark = MiuixTheme.colorScheme.isDark,
+        modifier =
+            Modifier.fillMaxSize()
+                .clipToBounds()
+                .anchoredDraggable(
+                    state = drawer.anchored,
+                    reverseDirection = false,
+                    orientation = Orientation.Horizontal,
+                    enabled = dragEnabled,
+                    interactionSource = drawer.interactions,
+                    flingBehavior = rememberTrackedFling(drawer, report),
+                ),
+        pane = {
+            ProvidePageOcclusion(occluded = { !paneActive }, modifier = Modifier) {
+                pane(paneWidth, revealed, Modifier.shieldedWhen(!revealed))
+            }
+        },
+        content = { ChatStage(revealed, dismiss, content) },
+    )
 }
 
 @Composable

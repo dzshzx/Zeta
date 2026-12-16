@@ -160,11 +160,13 @@ private fun BoxScope.anchoredMenu(
             if (alignEnd || anchorWidth > MenuSizing.maxWidth) Alignment.End
             else Alignment.CenterHorizontally
         val sizing =
-            if (coverAnchor)
-                MenuSizing.copy(
-                    minWidth = anchorWidth.coerceIn(MenuSizing.minWidth, MenuSizing.maxWidth),
-                )
-            else MenuSizing
+            remember(coverAnchor, anchorWidth) {
+                if (coverAnchor)
+                    MenuSizing.copy(
+                        minWidth = anchorWidth.coerceIn(MenuSizing.minWidth, MenuSizing.maxWidth),
+                    )
+                else MenuSizing
+            }
         GlassTransformPopup(
             show = visible,
             onDismissRequest = onDismiss,
@@ -315,6 +317,10 @@ private fun MenuPopup(
                     }
                 }
             }
+            val secondarySizing =
+                remember(primaryWidth) {
+                    MenuSizing.copy(minWidth = maxOf(MenuSizing.minWidth, primaryWidth))
+                }
             GlassSecondaryPopup(
                 show = show && childOpen,
                 onDismissRequest = { childOpen = false },
@@ -322,7 +328,7 @@ private fun MenuPopup(
                 backdrop = null,
                 materialAnchor = materialAnchor,
                 visuals = ClearGlass.popupVisuals(),
-                sizing = MenuSizing.copy(minWidth = maxOf(MenuSizing.minWidth, primaryWidth)),
+                sizing = secondarySizing,
                 onDismissFinished = { if (!childOpen) child = null },
             ) {
                 child?.let { parent ->
@@ -620,23 +626,23 @@ private fun dropdownPillSurface(
     onClick: () -> Unit,
 ): Modifier {
     if (glass) {
-        val (glassSurface, clipShape) =
+        val glassSurface =
             if (cornerRadius == null) {
-                Modifier.clearGlassCapsule() to CircleShape
+                Modifier.clearGlassCapsule()
             } else {
                 val glassShape = remember(cornerRadius) { clearGlassShape(cornerRadius) }
-                val outlineShape = remember(glassShape) { glassOutlineShape(glassShape) }
-                Modifier.clearGlass(shape = glassShape, edgeShape = outlineShape) to outlineShape
+                Modifier.clearGlass(shape = glassShape)
             }
-        return Modifier.glassClickable(enabled = enabled, onClick = onClick)
-            .then(glassSurface)
-            .clip(clipShape)
+        return Modifier.glassClickable(enabled = enabled, onClick = onClick).then(glassSurface)
     }
-    val shape = remember(cornerRadius) { cornerRadius?.let(::SquircleShape) ?: CircleShape }
     val fill = MiuixTheme.colorScheme.tonalFill
     val baseSurface =
-        if (cornerRadius == null) Modifier.background(fill, CircleShape)
-        else Modifier.zetaSquircleSurface(fill, cornerRadius)
+        if (cornerRadius == null) {
+            if (enabled && showIndication) Modifier.clip(CircleShape).background(fill)
+            else Modifier.background(fill, CircleShape)
+        } else {
+            Modifier.zetaSquircleSurface(fill, cornerRadius)
+        }
     val interactionModifier =
         when {
             !enabled -> Modifier.disabledButton(active = false)
@@ -649,7 +655,7 @@ private fun dropdownPillSurface(
                     onClick = onClick,
                 )
         }
-    return baseSurface.clip(shape).then(interactionModifier)
+    return baseSurface.then(interactionModifier)
 }
 
 private val PopupSafeMargin: Dp = GlassPopupDefaults.SafeMargin

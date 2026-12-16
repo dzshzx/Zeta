@@ -159,31 +159,6 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
             else -> current
         }
     }
-
-    fun isMcpOpen(mcpAvailable: Boolean): Boolean =
-        visibleOverlay(usable = true, hasItems = false, mcpAvailable = mcpAvailable) is
-            ChatOverlay.McpPanel
-
-    fun isLaunchOpen(usable: Boolean): Boolean =
-        visibleOverlay(usable = usable, hasItems = false, mcpAvailable = true) is
-            ChatOverlay.LaunchOptions
-
-    fun hasOverlayOpen(
-        paneOpen: Boolean,
-        pending: UserPrompt?,
-        usable: Boolean,
-        hasItems: Boolean,
-        mcpAvailable: Boolean,
-    ): Boolean =
-        paneOpen ||
-            isPromptOpen(pending) ||
-            visibleOverlay(
-                usable = usable,
-                hasItems = hasItems,
-                mcpAvailable = mcpAvailable,
-                paneOpen = paneOpen,
-                pending = pending,
-            ) != ChatOverlay.None
 }
 
 @Stable

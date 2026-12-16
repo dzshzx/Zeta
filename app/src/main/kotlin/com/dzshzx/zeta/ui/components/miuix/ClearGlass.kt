@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.node.DrawModifierNode
@@ -107,7 +107,7 @@ object ClearGlass {
     /** 弹出菜单外观：半透明底色 + `Small` 高光描边 + 柔和投影，不采样背景。 */
     @Composable
     fun popupVisuals(): GlassPopupVisuals =
-        GlassPopupDefaults.visuals().copy(containerColor = floatPanelFill())
+        GlassPopupDefaults.visuals(containerColor = floatPanelFill())
 }
 
 val LocalOnGlassPanel = staticCompositionLocalOf { false }
@@ -131,10 +131,6 @@ val CapsuleGlassShape: GlassShape =
 
 fun clearGlassShape(cornerRadius: Dp): GlassShape = GlassShape(cornerRadius, smoothing = 0f)
 
-/** 按 [GlassShape] 生成与之半径重合的硬件解析圆角 [Shape]，用于填充、裁切与描边。 */
-fun glassOutlineShape(shape: GlassShape): Shape =
-    ContinuousRoundedShape(shape.topStart, shape.topEnd, shape.bottomEnd, shape.bottomStart)
-
 /**
  * 轻量半透明玻璃表面：缓存柔和投影 + 半透明底色 + 高光描边，零实时背景采样与离屏模糊； 处于玻璃面板内（[LocalOnGlassPanel]）时退回
  * [fallback]（未给时用默认按钮填充色）。
@@ -142,45 +138,37 @@ fun glassOutlineShape(shape: GlassShape): Shape =
 @Composable
 fun Modifier.clearGlass(
     shape: GlassShape,
-    edgeShape: Shape? = null,
     fill: Color = ClearGlass.capsuleFill(),
     stroke: EdgeStroke? = ClearGlass.smallStroke(),
     shadow: GlassShadow? = ClearGlass.shadow(),
     fallback: (@Composable () -> Modifier)? = null,
 ): Modifier {
-    val resolvedEdge = edgeShape ?: remember(shape) { glassOutlineShape(shape) }
     if (LocalOnGlassPanel.current) {
         if (fallback != null) return then(fallback())
-        return background(GlassTopAppBarDefaults.buttonFill(), resolvedEdge)
+        return background(GlassTopAppBarDefaults.buttonFill(), shape)
     }
     return this.then(if (shadow != null) Modifier.glassShadow(shape, shadow) else Modifier)
-        .background(fill, resolvedEdge)
-        .then(if (stroke != null) Modifier.edgeStroke(resolvedEdge, stroke) else Modifier)
+        .background(fill, shape)
+        .then(if (stroke != null) Modifier.edgeStroke(shape, stroke) else Modifier)
 }
 
 /** 对话框与底部面板的半透明玻璃表面：硬件圆角裁切 + 半透明底色 + 边缘高光描边，无实时背景模糊。 */
 @Composable
 fun Modifier.clearPanelGlass(
-    shape: GlassShape,
+    shape: CornerBasedShape,
     stroke: EdgeStroke? = ClearGlass.middleStroke(),
     fill: Color = ClearGlass.panelFill(),
-): Modifier {
-    val resolvedEdge = remember(shape) { glassOutlineShape(shape) }
-    return clip(resolvedEdge)
+): Modifier =
+    clip(shape)
         .background(fill)
-        .then(if (stroke != null) Modifier.edgeStroke(resolvedEdge, stroke) else Modifier)
-}
+        .then(if (stroke != null) Modifier.edgeStroke(shape, stroke) else Modifier)
 
 @Composable
 fun Modifier.clearGlassCapsule(fallbackFill: Color = Color.Unspecified): Modifier =
     if (LocalOnGlassPanel.current) {
         background(fallbackFill.takeOrElse { MiuixTheme.colorScheme.tonalFill }, CircleShape)
     } else {
-        clearGlass(
-            shape = CapsuleGlassShape,
-            edgeShape = CircleShape,
-            fill = fallbackFill.takeOrElse { ClearGlass.capsuleFill() },
-        )
+        clearGlass(shape = CapsuleGlassShape)
     }
 
 @OptIn(ExperimentalFoundationApi::class)
