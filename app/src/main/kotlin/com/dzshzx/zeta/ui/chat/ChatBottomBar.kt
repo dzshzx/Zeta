@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -21,16 +19,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachedPaths
@@ -52,6 +47,7 @@ import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
+import com.dzshzx.zeta.ui.components.miuix.floatingBottomEdgeFade
 import com.dzshzx.zeta.ui.components.whileStarted
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -102,7 +98,17 @@ internal fun ConversationBottomOverlay(
         } else {
             barSafeWithImeInsets().only(WindowInsetsSides.Bottom)
         }
-    Box(modifier = Modifier.fillMaxWidth().bottomEdgeFade()) {
+    Box(
+        modifier =
+            Modifier.fillMaxWidth()
+                .floatingBottomEdgeFade(
+                    bottomInsets = bottomInsets,
+                    surface = baseSurfaceColor(),
+                    fadeSpan = 48.dp,
+                    midStop = 0.72f,
+                    midAlpha = 0.92f,
+                ),
+    ) {
         EdgeBarHost {
             val horizontalModifier =
                 Modifier.windowInsetsPadding(
@@ -197,6 +203,7 @@ private fun ConversationInput(
     BottomBarColumn(
         keepHeaderInAnchor = hasLiveCrew,
         resetStickyHeader = follow.following,
+        bottomInsetPx = { bottomInsets.getBottom(this) },
         onHeights = onBarHeights,
         modifier = modifier,
         header = {
@@ -253,6 +260,7 @@ private fun ConversationInput(
                     enabled = !conversation.loadingHistory && !conversation.rewinding,
                     attachments = attachments,
                     files = uploads,
+                    modifier = Modifier.weight(1f, fill = false),
                     slash = slashController.state,
                     onPickSlash = slashController.onPick,
                     onPickImages = onPickImages,
@@ -347,29 +355,51 @@ private fun ConversationInput(
  * - 常驻停靠栏（工作流 / 蜂群，[keepHeaderInAnchor] 为 true）计入锚点高；在离底状态下任务结束并播放退场动画期间， 保持粘性计入直到状态条高度归零（或
  *   [resetStickyHeader] 回到贴底态），防止回底按钮首帧瞬移叠压在退场停靠栏上。
  */
+private val MinComposerBodyReserve = 120.dp
+
 @Composable
 internal fun BottomBarColumn(
     keepHeaderInAnchor: Boolean,
     onHeights: (totalPx: Int, anchorPx: Int) -> Unit,
     modifier: Modifier = Modifier,
     resetStickyHeader: Boolean = false,
+    bottomInsetPx: MeasureScope.() -> Int = { 0 },
     header: @Composable () -> Unit,
     body: @Composable () -> Unit,
 ) {
     val latestKeep by rememberUpdatedState(keepHeaderInAnchor)
     val latestReset by rememberUpdatedState(resetStickyHeader)
     val latestOnHeights by rememberUpdatedState(onHeights)
+    val latestBottomInsetPx by rememberUpdatedState(bottomInsetPx)
     val tracker = remember { BottomBarHeightTracker() }
     val measurePolicy = remember {
         MeasurePolicy { measurables, constraints ->
             val topPad = 4.dp.roundToPx()
-            val loose = constraints.copy(minHeight = 0)
-            val headerPlaceable = measurables[0].measure(loose)
-            val bodyPlaceable = measurables[1].measure(loose)
+            val bounded = constraints.hasBoundedHeight
+            val maxTotal = constraints.maxHeight
+            val headerMaxHeight =
+                if (bounded) {
+                    val insetPx = latestBottomInsetPx().coerceAtLeast(0)
+                    val reservePx = MinComposerBodyReserve.roundToPx()
+                    (maxTotal - topPad - insetPx - reservePx).coerceAtLeast(0)
+                } else {
+                    Constraints.Infinity
+                }
+            val headerPlaceable =
+                measurables[0].measure(constraints.copy(minHeight = 0, maxHeight = headerMaxHeight))
+            val bodyMaxHeight =
+                if (bounded) {
+                    (maxTotal - topPad - headerPlaceable.height).coerceAtLeast(0)
+                } else {
+                    Constraints.Infinity
+                }
+            val bodyPlaceable =
+                measurables[1].measure(constraints.copy(minHeight = 0, maxHeight = bodyMaxHeight))
             val width = maxOf(headerPlaceable.width, bodyPlaceable.width)
-            val totalHeight = topPad + headerPlaceable.height + bodyPlaceable.height
+            val rawTotal = topPad + headerPlaceable.height + bodyPlaceable.height
+            val totalHeight = if (bounded) rawTotal.coerceAtMost(maxTotal) else rawTotal
             layout(width, totalHeight) {
-                val anchorHeight =
+                val rawAnchor =
                     topPad +
                         tracker.headerForAnchor(
                             headerHeight = headerPlaceable.height,
@@ -377,6 +407,7 @@ internal fun BottomBarColumn(
                             resetSticky = latestReset,
                         ) +
                         bodyPlaceable.height
+                val anchorHeight = rawAnchor.coerceAtMost(totalHeight)
                 if (tracker.shouldReport(totalHeight, anchorHeight)) {
                     latestOnHeights(totalHeight, anchorHeight)
                 }
@@ -414,31 +445,6 @@ private class BottomBarHeightTracker {
         lastTotal = total
         lastAnchor = anchor
         return true
-    }
-}
-
-@Composable
-private fun Modifier.bottomEdgeFade(): Modifier {
-    val surface = baseSurfaceColor()
-    val ime = WindowInsets.ime
-    val navBars = WindowInsets.navigationBars
-    return drawWithCache {
-        val fadeHeight = (navBars.getBottom(this) + 48.dp.toPx()).coerceAtMost(size.height)
-        val top = size.height - fadeHeight
-        val brush =
-            if (fadeHeight > 0f) {
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    0.72f to surface.copy(alpha = 0.92f),
-                    1f to surface,
-                    startY = top,
-                    endY = size.height,
-                )
-            } else null
-        onDrawBehind {
-            if (brush == null || ime.getBottom(this) > 0) return@onDrawBehind
-            drawRect(brush = brush, topLeft = Offset(0f, top), size = Size(size.width, fadeHeight))
-        }
     }
 }
 

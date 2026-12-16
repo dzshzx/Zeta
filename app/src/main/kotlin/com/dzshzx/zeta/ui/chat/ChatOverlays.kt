@@ -4,7 +4,7 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -12,9 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.CwdProblem
 import com.dzshzx.zeta.core.RemoteHosts
@@ -208,16 +209,33 @@ internal fun ChatRemoteDirPickerOverlay(
 }
 
 @Composable
-internal fun BoxScope.BackToBottomOverlay(usable: Boolean, state: BackToBottomOverlayState) {
-    BackToBottomButton(
-        visible = usable && state.visible,
-        onClick = state.onClick,
+internal fun BoxScope.BackToBottomOverlay(
+    usable: Boolean,
+    state: BackToBottomOverlayState,
+    topClearance: Dp = 0.dp,
+) {
+    Layout(
         modifier =
-            Modifier.align(Alignment.BottomEnd)
+            Modifier.fillMaxSize()
                 .windowInsetsPadding(barSafeInsets().only(WindowInsetsSides.Horizontal))
-                .padding(end = CardGroupHorizontalPadding, bottom = BottomBarVerticalPadding)
-                .offset { IntOffset(0, -state.anchorBottomBarHeightPx) },
-    )
+                .padding(end = CardGroupHorizontalPadding, bottom = BottomBarVerticalPadding),
+        content = {
+            BackToBottomButton(visible = usable && state.visible, onClick = state.onClick)
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val placeable =
+            measurables.firstOrNull()?.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val minY = topClearance.roundToPx().coerceAtLeast(0)
+        layout(width, height) {
+            if (placeable != null) {
+                val rawY = height - placeable.height - state.anchorBottomBarHeightPx
+                val y = rawY.coerceAtLeast(minY)
+                placeable.placeRelative(width - placeable.width, y)
+            }
+        }
+    }
 }
 
 @Composable

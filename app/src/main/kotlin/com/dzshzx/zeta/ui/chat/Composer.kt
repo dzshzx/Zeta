@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -191,7 +192,11 @@ fun Composer(
         ) {
             OnGlassPanel {
                 if (slash.suggestions.isNotEmpty()) {
-                    SlashSuggestions(slash.suggestions, slash.trigger, onPickSlash)
+                    SlashSuggestions(
+                        suggestions = slash.suggestions,
+                        trigger = slash.trigger,
+                        onPick = onPickSlash,
+                    )
                 }
                 if (attachments.isNotEmpty() || files.isNotEmpty()) {
                     ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
@@ -310,28 +315,36 @@ private fun hasSomethingToSend(
         files.none { it.uploading } &&
         (text.isNotBlank() || attachments.isNotEmpty() || files.any { it.path != null })
 
+private val MinSlashSuggestionsHeight = 32.dp
+
 @Composable
-private fun SlashSuggestions(
+private fun ColumnScope.SlashSuggestions(
     suggestions: List<SlashCommand>,
-    trigger: Char = '/',
+    trigger: Char,
     onPick: (String) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    PickerList(
-        modifier =
-            Modifier.fillMaxWidth()
-                .heightIn(max = 232.dp)
-                .padding(start = 6.dp, end = 6.dp, bottom = 4.dp),
-    ) {
-        items(suggestions, key = { it.name }) { command ->
-            SlashSuggestionRow(command, trigger) { onPick(command.name) }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
+        if (maxHeight < MinSlashSuggestionsHeight) return@BoxWithConstraints
+        Column(Modifier.fillMaxWidth()) {
+            PickerList(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(max = 232.dp)
+                        .padding(start = 6.dp, end = 6.dp, bottom = 4.dp),
+            ) {
+                items(suggestions, key = { it.name }) { command ->
+                    SlashSuggestionRow(command, trigger) { onPick(command.name) }
+                }
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 6.dp),
+                color = colors.dividerLine,
+            )
+            Spacer(Modifier.height(4.dp))
         }
     }
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 6.dp),
-        color = colors.dividerLine,
-    )
-    Spacer(Modifier.height(4.dp))
 }
 
 @Composable
