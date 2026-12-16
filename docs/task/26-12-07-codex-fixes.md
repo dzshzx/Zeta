@@ -15,9 +15,9 @@
 
 - **三项**：审批策略、审批方和沙箱逐项选。设置页写 `~/.codex/config.toml` 的 `approval_policy`、`approvals_reviewer`、`sandbox_mode`，与终端里的 `codex` 共用；没设的是从不询问、由我审批、完全访问（`harnessdef.CodexPermissionDefaults`）。桥接在打开会话和每次开轮前经 `config/read` 现读，改完下一轮生效；读不到时沿用上次的，从没读到过就按需询问、只写工作区。
 - **对话里另选**：对话的模式是 `config`（照设置）或「键=值,键=值」，没写的项照设置。选中、取消都由 `HarnessInfo.TogglePermission` 算，手机经中枢的 `composer.permission` 只报键和值。`/review`、`/compact` 的请求带不了权限，先经 `thread/settings/update` 写进会话。
-- **权限档优先**：`default_permissions` 优先于 `sandbox_mode`（`codex-cli 0.178.0` 实测）。内置的 `:read-only`、`:workspace`、`:danger-full-access` 换成对应的沙箱；用户自己定义的把档名经 `permissions` 转给 Codex，不能与 `sandbox`、`sandboxPolicy` 同时传。在设置页改沙箱会连它一起改。审批策略写成按类别细分的表时原样转给 Codex，设置页显示「自定义」。
+- **权限档优先**：`default_permissions` 优先于 `sandbox_mode`（`codex-cli 0.178.0` 实测）。内置的 `:read-only`、`:workspace`、`:danger-full-access` 换成对应的沙箱，且与自定义权限档一样不读取 `[sandbox_workspace_write]` 里的联网和额外可写目录；用户自己定义的把档名经 `permissions` 转给 Codex，不能与 `sandbox`、`sandboxPolicy` 同时传。在设置页改沙箱会连它一起改。审批策略写成按类别细分的表时原样转给 Codex，设置页显示「自定义」。
 - **从不询问的代价**：`approval_policy=never` 遇到 `rm -rf` 一类内置高危命令不问就直接拒绝；`on-request` 加完全访问时，命令里只有它们会来问。从不询问时 MCP 工具的确认由桥接当场同意，MCP 服务器自己的表单和模型的提问仍由用户答。`untrusted` 已不支持，写了整个 Codex 起不来，设置页照原文显示，选一项即写回能用的值。
-- **旧名字**：已发布版本的 `full-auto`、`danger-full-access` 和别的工具的模式名由 `harnessdef.NormalizeCodexMode` 换算，同一张表经 `HarnessInfo.ModeAliases` 给手机端：原来全部放行的换成从不询问加完全访问，其余换成需要时询问加自动审核，不落到照设置。升级时还在跑的旧桥接不认新写法，权限没变就接着用，要换时收掉它、续上会话起新的。
+- **旧名字**：已发布版本的 `full-auto`、`danger-full-access` 和别的工具的模式名由 `harnessdef.NormalizeCodexMode` 换算，同一张表经 `HarnessInfo.ModeAliases` 给手机端：原来全部放行的换成从不询问加完全访问，其余换成需要时询问加自动审核，不落到照设置。v0.8.29 在设置页选过「完全放行」的用户，`config.toml` 里落的是 `on-request`、`user`、`danger-full-access`，升级后 MCP 工具确认会从自动同意变为逐次弹窗（方向偏严且界面可见，需要自动放行时在设置页把审批策略改为「从不询问」即可）。升级时还在跑的旧桥接不认新写法，权限没变就接着用，要换时收掉它、续上会话起新的。
 - **自动放行**：对话之间发消息时按实际生效的三项判断（`harnessdef.CodexAutoApproves`）：完全访问，或出沙箱时交给自动审核的，才算自动放行。
 - **未做**：
   - 项目目录的 `.codex/config.toml` 也能设这三项，桥接照它跑，设置页与自动放行的判断只读家目录的。做法：桥接在 `initialize` 应答里报实际生效的三项，`conv` 优先用它。

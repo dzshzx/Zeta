@@ -91,8 +91,12 @@ func (b *bridge) configPermissions() permissions {
 	if p.approval == harnessdef.CodexApprovalCustom {
 		p.approval = c.Approval
 	}
-	if p.sandbox == strings.TrimSpace(c.Profile) {
-		p.profile = p.sandbox
+	if profile := strings.TrimSpace(c.Profile); profile != "" {
+		// 选了权限档时 Codex 不看 sandbox_workspace_write，内置的也一样
+		p.workspace = workspaceWrite{}
+		if p.sandbox == profile {
+			p.profile = profile
+		}
 	}
 	b.perms.Store(&p)
 	return p

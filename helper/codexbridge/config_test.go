@@ -138,6 +138,21 @@ func TestPermissionPicksOverrideConfig(t *testing.T) {
 	}
 }
 
+// 选了内置权限档时 Codex 不看 sandbox_workspace_write（codex-cli 0.178.0 实测），不能把那里的联网和可写目录带上。
+func TestBuiltinProfileIgnoresWorkspaceTable(t *testing.T) {
+	h := newConfiguredHarness(t, RunOptions{}, map[string]any{
+		"default_permissions":     ":workspace",
+		"sandbox_workspace_write": map[string]any{"network_access": true, "writable_roots": []string{"/extra"}},
+	})
+	turn := h.turns()
+	h.initialize("thread/start", "gpt-5.4")
+	if got := turn(); got.SandboxPolicy["type"] != "workspaceWrite" ||
+		got.SandboxPolicy["networkAccess"] != false ||
+		got.SandboxPolicy["writableRoots"] != nil {
+		t.Fatalf("turn/start 沙箱 = %+v", got.SandboxPolicy)
+	}
+}
+
 // 用户自己定义的权限档按名字转给 Codex，不能同时传沙箱；对话里另选了沙箱就照选的。
 func TestCustomPermissionProfileIsPassedOn(t *testing.T) {
 	h := newConfiguredHarness(t, RunOptions{}, map[string]any{"sandbox_mode": "danger-full-access", "default_permissions": "mine"})

@@ -204,8 +204,30 @@ class HarnessesTest {
             Harnesses.normalizePermission(Harnesses.CODEX, "default", false),
         )
         assertEquals(
+            "没有对应那一档时取自动审核，不落到照设置（设置里可能是从不询问加完全访问）",
+            autoReview to false,
+            Harnesses.normalizePermission(Harnesses.CODEX, "dontAsk", false),
+        )
+        assertEquals(autoReview, Harnesses.desc(Harnesses.CODEX).autoModeOr("default"))
+        assertEquals("auto", Harnesses.desc(Harnesses.CLAUDE).autoModeOr("default"))
+        assertEquals(
             fullAccess to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "bypassPermissions", true),
+        )
+        assertEquals(
+            "bypassPermissions" to false,
+            Harnesses.normalizePermission(Harnesses.CLAUDE, fullAccess, false),
+        )
+        assertEquals(
+            HarnessOption.RISK_DANGER,
+            Harnesses.permissionModeRisk(fullAccess, Harnesses.CODEX),
+        )
+        assertEquals(
+            HarnessOption.RISK_AUTO,
+            Harnesses.permissionModeRisk(
+                "approval_policy=never,sandbox_mode=workspace-write",
+                Harnesses.CODEX,
+            ),
         )
         assertEquals(
             "bogus" to false,

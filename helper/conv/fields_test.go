@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -332,7 +333,7 @@ func TestAdoptRestartsOldCodexProcessToChangeMode(t *testing.T) {
 	if !old.stopped || len(h.starts) != 1 {
 		t.Fatalf("旧进程收掉=%v，新起 %d 个", old.stopped, len(h.starts))
 	}
-	if start := h.starts[0]; !start.Replace || !slices.Contains(start.Args, readOnly) || !slices.Contains(start.Args, "s1") {
+	if start := h.starts[0]; !start.Replace(host.Snapshot{Mode: "full-auto"}) || !slices.Contains(start.Args, readOnly) || !slices.Contains(start.Args, "s1") {
 		t.Fatalf("新进程：%+v", start)
 	}
 	old.mu.Lock()
@@ -341,6 +342,69 @@ func TestAdoptRestartsOldCodexProcessToChangeMode(t *testing.T) {
 		if strings.Contains(string(line), "set_permission_mode") {
 			t.Fatalf("不该向旧进程切模式：%s", line)
 		}
+	}
+}
+
+// 旧进程忙着时换了权限：排到整轮结束后的消息不能还在旧进程里按旧权限跑，这一轮结束就换进程，消息交给新的。
+func TestAdoptRestartsOldCodexProcessBeforeHeldTurn(t *testing.T) {
+	const readOnly = "sandbox_mode=read-only"
+	h := newHarness(t)
+	h.m.Adopt([]Hosted{{Key: "k1", Session: "s1", File: "/s1.jsonl", Cwd: "/w", Harness: sessionproto.HarnessCodex,
+		Busy: true, Mode: "danger-full-access", UserMode: "danger-full-access"}})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+	c := h.conv(1, "a")
+	waitProcess(t, h, c)
+	old := linkOf(t, h, "k1")
+	h.call(1, "conv.mode", map[string]any{"conv": "a", "value": readOnly})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "只读地看看", "busy_mode": sessionproto.BusySendAfterTurn})
+	if old.stopped || len(h.starts) != 0 {
+		t.Fatal("这一轮还没结束，不该动旧进程")
+	}
+	h.feed(c, old, resultOK)
+	if !old.stopped || len(h.starts) != 1 || !slices.Contains(h.starts[0].Args, readOnly) {
+		t.Fatalf("旧进程收掉=%v，新起的：%+v", old.stopped, h.starts)
+	}
+	sent := func(l *fakeLink) string {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return string(bytes.Join(l.sent, []byte("\n")))
+	}
+	if strings.Contains(sent(old), "只读地看看") || !strings.Contains(sent(linkOf(t, h, h.starts[0].Key)), "只读地看看") {
+		t.Fatal("暂扣的消息应交给新进程")
+	}
+	if busy := h.state(1, "busy"); busy != true {
+		t.Fatalf("新一轮应在进行：busy=%v", busy)
+	}
+}
+
+// 闲着的旧进程核心起来时不接，发消息时才按会话号接回：同样要认出来，权限变了就换进程，没变就接着用、之后要换时再换。
+func TestStartRecognizesIdleOldCodexProcess(t *testing.T) {
+	const readOnly = "sandbox_mode=read-only"
+	open := func(t *testing.T, mode string) (*harness, func() bool) {
+		h := newHarness(t)
+		start, replaced := h.m.deps.Host.Start, false
+		h.m.deps.Host.Start = func(o host.StartOptions) (Link, error) {
+			replaced = o.Replace(host.Snapshot{Mode: "danger-full-access"})
+			return start(o)
+		}
+		h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+		h.call(1, "conv.mode", map[string]any{"conv": "a", "value": mode})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "看看"})
+		return h, func() bool { return replaced }
+	}
+	if _, replaced := open(t, readOnly); !replaced() {
+		t.Fatal("权限变了，不该接着用旧进程")
+	}
+	h, replaced := open(t, "danger-full-access")
+	if replaced() {
+		t.Fatal("权限没变，应接着用旧进程")
+	}
+	c, old := h.conv(1, "a"), linkOf(t, h, h.starts[0].Key)
+	h.feed(c, old, resultOK)
+	h.call(1, "conv.mode", map[string]any{"conv": "a", "value": readOnly})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "只读地看看"})
+	if !old.stopped || len(h.starts) != 2 {
+		t.Fatalf("接回的旧进程换权限时应重起：收掉=%v，起了 %d 个", old.stopped, len(h.starts))
 	}
 }
 

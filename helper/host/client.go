@@ -45,8 +45,8 @@ type StartOptions struct {
 	OnJoin  [][]byte
 	// OnJoinFor 在复用既有托管进程时按该进程当前的 Meta 追加控制帧（排在 OnJoin 之后、首条输入之前）。
 	OnJoinFor func(Meta) [][]byte
-	// Replace：本包已有进程在跑同一会话时不复用，等它退出再起新的。
-	Replace bool
+	// Replace：本包已有进程在跑同一会话时按它的快照决定，为真就不复用，等它退出再起新的；nil 总是复用。
+	Replace func(Snapshot) bool
 	// HeldElsewhere 检查会话是否正被本包之外的进程占着；非空且返回真时 Start 不起进程并直接回报 ReasonHeldElsewhere。
 	HeldElsewhere func(harness, session string) bool
 }
@@ -152,8 +152,8 @@ func (m *Manager) Start(opts StartOptions) (*Link, error) {
 		heldCheck = m.HeldElsewhere
 	}
 
-	if opts.Replace && parsed.resume != "" {
-		if existing, ok := m.FindRunningSession(parsed.resume); ok {
+	if opts.Replace != nil && parsed.resume != "" {
+		if existing, ok := m.FindRunningSession(parsed.resume); ok && opts.Replace(existing) {
 			if err := m.Stop(existing.Key, true); err != nil && DirAlive(HostDir(m.home(), m.name(), existing.Key)) {
 				return nil, err
 			}

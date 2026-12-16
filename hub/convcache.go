@@ -161,7 +161,7 @@ func estimateSnapshotBytes(snap chat.Snapshot) int {
 	total := 256
 	st := snap.State
 	total += len(st.Session) + len(st.Title) + len(st.Preview) + len(st.Cwd) + len(st.Harness)
-	total += len(st.ReportedModel) + len(st.Key) + len(st.Mode.User) + len(st.Mode.Process)
+	total += len(st.ReportedModel) + len(st.Key) + len(st.Mode.User) + len(st.Mode.Process) + len(st.Mode.Shown)
 	total += len(snap.Cursor.Epoch) + len(snap.Cursor.Digest) + len(snap.Cursor.PrevDigest)
 	if st.Model != nil {
 		total += len(*st.Model) + 16
