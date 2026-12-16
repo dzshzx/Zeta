@@ -399,8 +399,9 @@ func Listen(p Paths, info Info) (*Server, error) {
 
 // Serve 接客户端、把请求交给 h，跑到 ctx 结束（比如收到 SIGTERM）、没有客户端且 h 也闲着满 idle、或者交班为止，返回 nil。
 // 交班（core.handover）：先不再接新连接，再让 h 放开托管进程（Releaser），之后和别的退出一样。
-// 返回前不再接新连接、等 h 手上的事做完（Drainer），再关掉所有连接（各调一次 Gone）、删掉套接字文件、放开锁。
-// 接不了连接时返回那个错误。套接字文件被删掉或换掉后谁也连不上，占着锁只会挡住新核心，所以返回 errSocketLost 退出。
+// 返回前先删掉自己的套接字文件、不再接新连接，等 h 手上的事做完（Drainer），再关掉所有连接（各调一次 Gone）、放开锁。
+// 接不了连接时返回那个错误。套接字文件丢了、锁文件还在时，新客户端连不上，新核心又被锁挡住，所以返回 errSocketLost 退出。
+// 锁文件也丢了就挡不住新核心，照常跑到闲置：托管目录多半一起没了，进行中的对话只剩这个核心手里的连接，新核心接不回来。
 func (s *Server) Serve(ctx context.Context, h Handler, idle time.Duration) error {
 	defer func() {
 		s.stopAccepting()
@@ -430,7 +431,7 @@ func (s *Server) Serve(ctx context.Context, h Handler, idle time.Duration) error
 			}
 			return nil
 		case <-tick.C:
-			if s.socketLost() {
+			if s.socketLost() && s.holdsLockFile() {
 				return fmt.Errorf("%w: %s", errSocketLost, s.paths.Socket)
 			}
 			if s.observeIdleDuration(h) >= idle {
@@ -549,6 +550,16 @@ func (s *Server) socketLost() bool {
 		return errors.Is(err, os.ErrNotExist)
 	}
 	return !os.SameFile(s.socket, now)
+}
+
+// holdsLockFile 报告路径上的锁文件是否还是自己持着的那个，也就是新核心会不会被挡住。
+func (s *Server) holdsLockFile() bool {
+	own, err := s.lock.Stat()
+	if err != nil {
+		return false
+	}
+	now, err := os.Lstat(s.paths.Lock)
+	return err == nil && os.SameFile(own, now)
 }
 
 // stopAccepting 删掉自己的套接字文件并关监听，只有第一次调用起作用。
