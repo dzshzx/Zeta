@@ -33,6 +33,8 @@
 ### 在真实 Antigravity 上取样
 
 - [ ] **实测以工具结果收尾的一轮，实时结果的分叉锚点与重开历史算出的锚点是否一致，不一致时统一取法。**（起点 `helper/agystore/transcript.go` 的 `bumpForkAnchor`）
+- [ ] **实测 Antigravity 1.5.32+ 发图后保存的用户媒体是否落在 `brain/<id>/` 根目录导致出现在产物面板，必要时过滤。**（起点 `helper/agystore/artifacts.go` 的 `ArtifactReader.List`）
+- [ ] **实测 Antigravity 1.5.32+ `agy acp` 是否按 `AGY_CLI_AUTO_COMPACT_OVERRIDE` 生效，并确认是否重新开放上下文自动压缩阈值设置。**（起点 `helper/agybridge/compactwindow.go`）
 
 ## 排队
 
@@ -77,6 +79,7 @@
 
 - [ ] **消除 Debian 磁盘镜像维护卸载时的重连竞争窗口。**（起点 `app/src/main/assets/zeta_image_android.sh`）
 - [ ] **钩子保存补齐多命令保留、重命名碰撞校验与并发保护。**（起点 `helper/claudecfg/`）
+- [ ] **Antigravity 的 `accounts/agy` 与 `claudecfg` 写 `settings.json` 接入共享文件锁（`WithModelLock`），避免并发写覆盖。**（起点 `helper/internal/harness/agy.go`）
 - [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU，并退掉 Debian 多候选私钥试探旁路。** [docs/task/26-12-07-remote-host-tofu.md](docs/task/26-12-07-remote-host-tofu.md)
 
 ### CI、测试与文档

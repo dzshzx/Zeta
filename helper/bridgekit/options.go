@@ -124,26 +124,3 @@ func ReplaceEnvHome(env []string, home string) []string {
 	}
 	return append(out, "HOME="+home)
 }
-
-// mergeEnv 将 overrides 合并进 base，同名键按后者覆盖前者并去重，确保 Go 与 C 运行时读到一致值。
-func mergeEnv(base, overrides []string) []string {
-	if len(overrides) == 0 {
-		return append([]string(nil), base...)
-	}
-	overrideKeys := make(map[string]struct{}, len(overrides))
-	for _, kv := range overrides {
-		if k, _, ok := strings.Cut(kv, "="); ok && k != "" {
-			overrideKeys[k] = struct{}{}
-		}
-	}
-	out := make([]string, 0, len(base)+len(overrides))
-	for _, kv := range base {
-		if k, _, ok := strings.Cut(kv, "="); ok {
-			if _, replaced := overrideKeys[k]; replaced {
-				continue
-			}
-		}
-		out = append(out, kv)
-	}
-	return append(out, overrides...)
-}

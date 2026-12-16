@@ -263,18 +263,7 @@ func (b *bridge) start() error {
 		return err
 	}
 	agyBin := cmp.Or(strings.TrimSpace(b.opts.AgyBin), strings.TrimSpace(os.Getenv("ZETA_AGY_BIN")))
-	acp, err := startACP(acpStartConfig{
-		Bin:            agyBin,
-		Home:           b.home,
-		Cwd:            b.opts.Cwd,
-		ExtraDirs:      b.opts.ExtraDirs,
-		Agent:          b.opts.Agent,
-		Sandbox:        b.opts.Sandbox,
-		CloudCodeProxy: true,
-		Stderr:         b.stderr,
-		OnNotify:       b.enqueueACPNotify,
-		OnRequest:      b.enqueueACPRequest,
-	})
+	acp, err := startACP(agyBin, b.home, b.opts.Options, b.stderr, b.enqueueACPNotify, b.enqueueACPRequest)
 	if err != nil {
 		return fail(err)
 	}

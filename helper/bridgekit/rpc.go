@@ -55,8 +55,6 @@ type ClientConfig struct {
 	// OnNotify 与 OnRequest 在读循环上按到达顺序同步回调，调用方只做非阻塞入队，不得在回调中同步 Call。
 	OnNotify  func(method string, params json.RawMessage)
 	OnRequest func(id json.RawMessage, method string, params json.RawMessage)
-	// OnClose 在 Close() 清理子进程后、返回前恰好调用一次，用于释放与客户端绑定的附属资源。
-	OnClose func()
 }
 
 // StartConfig 描述启动子进程 JSON-RPC 服务端的参数。Bin 按 exec.Command 的规则查找，调用方要先解析好（见 harnessdef.LookCLI）；
@@ -90,7 +88,6 @@ type Client struct {
 
 	onNotify  func(method string, params json.RawMessage)
 	onRequest func(id json.RawMessage, method string, params json.RawMessage)
-	onClose   func()
 	done      chan struct{}
 	closeOnce sync.Once
 	closedCh  chan struct{}
@@ -102,7 +99,7 @@ func StartClient(cfg StartConfig) (*Client, error) {
 	if cfg.Cwd != "" {
 		cmd.Dir = cfg.Cwd
 	}
-	env := mergeEnv(os.Environ(), cfg.Env)
+	env := append(os.Environ(), cfg.Env...)
 	if cfg.Home != "" {
 		env = ReplaceEnvHome(env, cfg.Home)
 		env = harnessdef.EnvWithLocalBin(env, cfg.Home)
@@ -151,7 +148,6 @@ func newClient(cmd *exec.Cmd, stdin io.WriteCloser, stdout io.Reader, cfg Client
 		lateHandlers: map[string]func(RPCMessage){},
 		onNotify:     cfg.OnNotify,
 		onRequest:    cfg.OnRequest,
-		onClose:      cfg.OnClose,
 		done:         make(chan struct{}),
 		closedCh:     make(chan struct{}),
 	}
@@ -434,9 +430,6 @@ func (c *Client) Close() {
 	}
 	c.closeOnce.Do(func() {
 		defer close(c.closedCh)
-		if c.onClose != nil {
-			defer c.onClose()
-		}
 		if c.stdin != nil {
 			_ = c.stdin.Close()
 		}

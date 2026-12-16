@@ -523,13 +523,15 @@ func TestRunWithOptionsInProcessAndCancel(t *testing.T) {
 	tmp := t.TempDir()
 	fakeBin := filepath.Join(tmp, "fake-agy.sh")
 	initLog := filepath.Join(tmp, "init.log")
+	argvLog := filepath.Join(tmp, "argv.log")
 	script := `#!/usr/bin/env bash
 set -euo pipefail
+printf 'ARGS=%s\nBROWSER=%s\n' "$*" "${BROWSER:-}" > "` + argvLog + `"
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   if [[ "$line" == *'"method":"initialize"'* ]]; then
     printf '%s\n' "$line" >> "` + initLog + `"
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.28"}}}\n' "$id"
+    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.32"}}}\n' "$id"
   elif [[ "$line" == *'"method":"session/new"'* ]]; then
     printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"11111111-2222-3333-4444-555555555555","configOptions":[{"id":"model","currentValue":"m1","options":[{"value":"m1","name":"M1"}]}],"_meta":{"antigravity":{"tier":{"name":"Pro Plan"}}}}}\n' "$id"
   fi
@@ -588,6 +590,13 @@ done
 	initBytes, _ := os.ReadFile(initLog)
 	if !strings.Contains(string(initBytes), `"version":"9.9.9-inproc"`) {
 		t.Fatalf("ClientVersion not forwarded in initialize: %s", string(initBytes))
+	}
+	argvBytes, err := os.ReadFile(argvLog)
+	if err != nil {
+		t.Fatalf("read argv.log: %v", err)
+	}
+	if !strings.Contains(string(argvBytes), "--disable-telemetry") || !strings.Contains(string(argvBytes), "BROWSER=true") {
+		t.Fatalf("startACP missing expected args/env: %s", string(argvBytes))
 	}
 
 	cancel()

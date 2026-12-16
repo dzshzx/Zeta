@@ -25,12 +25,13 @@ func TestAgyVersionAtLeast(t *testing.T) {
 		version string
 		want    bool
 	}{
-		{"1.5.28", true},
-		{"1.5.29", true},
+		{"1.5.32", true},
+		{"1.5.33", true},
 		{"1.6.0", true},
 		{"2.0.0-beta", true},
-		{"agy version 1.5.28", true},
-		{"1.5.27", false},
+		{"agy version 1.5.32", true},
+		{"1.5.31", false},
+		{"1.5.28", false},
 		{"1.5.1", false},
 		{"1.4.99", false},
 		{"0.9.9", false},
@@ -47,8 +48,8 @@ func TestInitializeReportsZetaAndChecksVersion(t *testing.T) {
 	for _, c := range []struct {
 		name, result, code string
 	}{
-		{"够新", `{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.28"}}`, ""},
-		{"太旧", `{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.27"}}`, "errAgyTooOld"},
+		{"够新", `{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.32"}}`, ""},
+		{"太旧", `{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.31"}}`, "errAgyTooOld"},
 		{"没报版本", `{"protocolVersion":1}`, "errAgyVersionUnknown"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -275,13 +276,7 @@ func TestLiveAgyACPHandshake(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", filepath.Join(tmpHome, ".local", "state"))
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
 
-	acp, err := startACP(acpStartConfig{
-		Bin:            agyBin,
-		Home:           tmpHome,
-		Cwd:            tmpHome,
-		CloudCodeProxy: true,
-		Stderr:         io.Discard,
-	})
+	acp, err := startACP(agyBin, tmpHome, bridgekit.Options{Cwd: tmpHome}, io.Discard, nil, nil)
 	if err != nil {
 		t.Fatalf("startACP: %v", err)
 	}
@@ -319,13 +314,13 @@ func TestLiveAgyACPHandshake(t *testing.T) {
 	if initRes.ProtocolVersion != 1 {
 		t.Fatalf("protocolVersion = %d, want 1 (%s)", initRes.ProtocolVersion, raw)
 	}
-	if initRes.AgentInfo.Name == "" || initRes.AgentInfo.Version == "" {
-		t.Fatalf("missing agentInfo in %s", raw)
+	if initRes.AgentInfo.Name == "" {
+		t.Fatalf("missing agentInfo.name in %s", raw)
 	}
 	if !initRes.AgentCapabilities.LoadSession {
 		t.Fatalf("expected agentCapabilities.loadSession=true in %s", raw)
 	}
-	if agyVersionAtLeast(initRes.AgentInfo.Version, [3]int{1, 5, 30}) && !initRes.AgentCapabilities.Meta.Antigravity.TurnUsage {
+	if !initRes.AgentCapabilities.Meta.Antigravity.TurnUsage {
 		t.Fatal("ACP 未声明 turnUsage")
 	}
 	if len(initRes.AuthMethods) == 0 {
