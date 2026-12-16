@@ -39,6 +39,8 @@ type HarnessInfo struct {
 	ArtifactReviewPolicies []HarnessOption `json:"artifact_review_policies,omitempty"`
 	// AutoCompactLimitScopes 是新对话默认值里「自动压缩计数范围」的非空选项（Caps.AutoCompactLimit 为真时才有）；空串表示清除恢复默认
 	AutoCompactLimitScopes []HarnessOption `json:"auto_compact_limit_scopes,omitempty"`
+	// PermissionFields 是设置页上逐项选的权限设置（Codex 的审批策略、审批方、沙箱），有它时代替默认权限模式那一行
+	PermissionFields []HarnessField `json:"permission_fields,omitempty"`
 	// FallbackModels 是工具还没报模型清单、模型目录也不是清单（Caps.CatalogModels 为假）时，输入栏和设备设置的模型菜单列的
 	// 模型（别名），按菜单里的先后；没有时省略，菜单要等工具报了清单
 	FallbackModels []HarnessOption `json:"fallback_models,omitempty"`
@@ -301,6 +303,21 @@ func (o HarnessOption) In(lang string) HarnessOption {
 	return o
 }
 
+// HarnessField 是一项有几个固定选项的设置：Key 是配置里的键。
+type HarnessField struct {
+	Key       string          `json:"key"`
+	Label     string          `json:"label"`
+	LabelCode string          `json:"label_code,omitempty"`
+	Options   []HarnessOption `json:"options"`
+}
+
+// In 同 HarnessOption.In。
+func (f HarnessField) In(lang string) HarnessField {
+	f.Label = said(f.LabelCode, f.Label, lang)
+	f.Options = mapped(f.Options, func(o HarnessOption) HarnessOption { return o.In(lang) })
+	return f
+}
+
 // In 同 HarnessOption.In。
 func (t HarnessTool) In(lang string) HarnessTool {
 	t.Label = said(t.LabelCode, t.Label, lang)
@@ -314,6 +331,7 @@ func (h HarnessInfo) In(lang string) HarnessInfo {
 	h.ToolPermissionOptions = mapped(h.ToolPermissionOptions, optIn)
 	h.ArtifactReviewPolicies = mapped(h.ArtifactReviewPolicies, optIn)
 	h.AutoCompactLimitScopes = mapped(h.AutoCompactLimitScopes, optIn)
+	h.PermissionFields = mapped(h.PermissionFields, func(f HarnessField) HarnessField { return f.In(lang) })
 	h.SubagentModels = mapped(h.SubagentModels, optIn)
 	h.ModeUnset = h.ModeUnset.In(lang)
 	h.FallbackModels = mapped(h.FallbackModels, optIn)

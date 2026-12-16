@@ -85,24 +85,24 @@ func TestHarnessInfoPermissionModeOptions(t *testing.T) {
 	h := HarnessInfo{
 		Name: HarnessCodex,
 		PermissionModeOptions: []HarnessOption{
-			{Value: "full-auto", Label: "自动审批", LabelCode: "harnessModeCodexAutoReview", Description: "完全放行", DescriptionCode: "harnessModeCodexFullAccess", Risk: RiskAuto},
-			{Value: "danger-full-access", Label: "完全放行", LabelCode: "harnessModeCodexFullAccess", Risk: RiskDanger},
+			{Value: "auto", Label: "跳过权限", LabelCode: "harnessModeBypass", Description: "完全放行", DescriptionCode: "harnessCodexSandboxOff", Risk: RiskAuto},
+			{Value: "danger-full-access", Label: "完全放行", LabelCode: "harnessCodexSandboxOff", Risk: RiskDanger},
 		},
 	}
-	if got := h.PermissionModeRisk("full-auto"); got != RiskAuto {
-		t.Fatalf("PermissionModeRisk(full-auto) = %q, want %q", got, RiskAuto)
+	if got := h.PermissionModeRisk("auto"); got != RiskAuto {
+		t.Fatalf("PermissionModeRisk(auto) = %q, want %q", got, RiskAuto)
 	}
 	if got := h.PermissionModeRisk("missing"); got != "" {
 		t.Fatalf("PermissionModeRisk(missing) = %q, want empty", got)
 	}
 	en := h.In("en")
-	if en.PermissionModeOptions[0].Label != "Auto review" {
+	if en.PermissionModeOptions[0].Label != "Bypass permissions" {
 		t.Fatalf("英文模式标签 = %q", en.PermissionModeOptions[0].Label)
 	}
 	if en.PermissionModeOptions[0].Description != "Full access" {
 		t.Fatalf("英文模式说明 = %q", en.PermissionModeOptions[0].Description)
 	}
-	if h.PermissionModeOptions[0].Label != "自动审批" {
+	if h.PermissionModeOptions[0].Label != "跳过权限" {
 		t.Fatal("In 改了原对象")
 	}
 }

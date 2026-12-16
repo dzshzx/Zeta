@@ -6,6 +6,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.HarnessField
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
@@ -287,6 +288,20 @@ internal fun DefaultPermissionModePreference(
         followLabel = null,
     ) { value ->
         value?.let { mode -> write { setDefaultPermissionMode(mode) } }
+    }
+}
+
+@Composable
+internal fun PermissionFieldPreference(backend: String, harness: String, field: HarnessField) {
+    val deviceSettings = LocalDeviceSettings.current
+    val write = rememberDefaultsWriter(backend, harness)
+    FollowDropdownPreference(
+        title = field.label,
+        choices = field.options.map { it.value to it.label },
+        value = deviceSettings.claudeDefaults(backend, harness)?.permissionFields?.get(field.key),
+        followLabel = null,
+    ) { value ->
+        value?.let { write { setPermissionField(field.key, it) } }
     }
 }
 

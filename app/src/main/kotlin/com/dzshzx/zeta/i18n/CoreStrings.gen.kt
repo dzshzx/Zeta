@@ -3277,18 +3277,81 @@ object CoreStrings {
     fun harnessModeBypass(): String = catalog.say("harnessModeBypass")
 
     /**
-     * 「自动审批」
+     * 「照设置」
      *
-     * Codex 权限模式：要审批的操作（内置的高危命令等）不问用户，交给 Codex 的自动审核，可能同意也可能拒绝。
+     * Codex 权限模式，只有这一种：照设置里的审批策略、审批方和沙箱。
      */
-    fun harnessModeCodexAutoReview(): String = catalog.say("harnessModeCodexAutoReview")
+    fun harnessModeCodexConfig(): String = catalog.say("harnessModeCodexConfig")
 
     /**
-     * 「完全放行」
+     * 「审批策略」
      *
-     * Codex 权限模式：内置的高危命令（rm -rf 一类）弹出来问用户，其余全部放行。
+     * Codex 设置项名称（approval_policy）。
      */
-    fun harnessModeCodexFullAccess(): String = catalog.say("harnessModeCodexFullAccess")
+    fun harnessCodexApproval(): String = catalog.say("harnessCodexApproval")
+
+    /**
+     * 「从不询问」
+     *
+     * Codex 审批策略：从不来问，内置拦下的高危命令直接拒绝。
+     */
+    fun harnessCodexApprovalNever(): String = catalog.say("harnessCodexApprovalNever")
+
+    /**
+     * 「需要时询问」
+     *
+     * Codex 审批策略：要越过沙箱或执行高危命令时来问。
+     */
+    fun harnessCodexApprovalOnRequest(): String = catalog.say("harnessCodexApprovalOnRequest")
+
+    /**
+     * 「审批方」
+     *
+     * Codex 设置项名称（approvals_reviewer）：要审批时由谁答。
+     */
+    fun harnessCodexReviewer(): String = catalog.say("harnessCodexReviewer")
+
+    /**
+     * 「由我审批」
+     *
+     * Codex 审批方：问用户。
+     */
+    fun harnessCodexReviewerUser(): String = catalog.say("harnessCodexReviewerUser")
+
+    /**
+     * 「自动审核」
+     *
+     * Codex 审批方：交给 Codex 的自动审核，可能同意也可能拒绝。
+     */
+    fun harnessCodexReviewerAuto(): String = catalog.say("harnessCodexReviewerAuto")
+
+    /**
+     * 「沙箱」
+     *
+     * Codex 设置项名称（sandbox_mode）。
+     */
+    fun harnessCodexSandbox(): String = catalog.say("harnessCodexSandbox")
+
+    /**
+     * 「只读」
+     *
+     * Codex 沙箱：只能读文件。
+     */
+    fun harnessCodexSandboxReadOnly(): String = catalog.say("harnessCodexSandboxReadOnly")
+
+    /**
+     * 「可写工作区」
+     *
+     * Codex 沙箱：只能写工作区，默认不能联网。
+     */
+    fun harnessCodexSandboxWorkspace(): String = catalog.say("harnessCodexSandboxWorkspace")
+
+    /**
+     * 「完全访问」
+     *
+     * Codex 沙箱：不限制。
+     */
+    fun harnessCodexSandboxOff(): String = catalog.say("harnessCodexSandboxOff")
 
     /**
      * 「逐项审核」

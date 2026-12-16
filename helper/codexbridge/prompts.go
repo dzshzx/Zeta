@@ -163,9 +163,6 @@ func (b *bridge) onFileChangeApproval(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "decline"})
 		return
 	}
-	if b.otherThread(rawParams) == "" && b.autoAccept(rpcID, map[string]any{"decision": "accept"}) {
-		return
-	}
 	input := map[string]any{}
 	if p.GrantRoot != "" {
 		input["path"] = p.GrantRoot
@@ -177,9 +174,6 @@ func (b *bridge) onPermissionsApproval(rpcID json.RawMessage, rawParams json.Raw
 	var p permApprovalParams
 	if json.Unmarshal(rawParams, &p) != nil {
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
-		return
-	}
-	if len(p.Permissions) > 0 && b.otherThread(rawParams) == "" && b.autoAccept(rpcID, map[string]any{"permissions": p.Permissions, "scope": "turn"}) {
 		return
 	}
 	input := map[string]any{"cwd": p.Cwd}
@@ -229,7 +223,9 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	if p.Meta.ApprovalKind == "mcp_tool_call" && b.otherThread(rawParams) == "" && b.autoAccept(rpcID, map[string]any{"action": "accept", "content": map[string]any{}}) {
+	if perms := b.perms.Load(); p.Meta.ApprovalKind == "mcp_tool_call" && b.otherThread(rawParams) == "" &&
+		perms != nil && perms.approval == harnessdef.CodexApprovalNever {
+		_ = b.rpc.Reply(rpcID, map[string]any{"action": "accept", "content": map[string]any{}})
 		return
 	}
 	reqID := b.ids.Next("codex-elicit-")
@@ -287,7 +283,7 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 	setMode, hasAllowAlways := bridgekit.ParseUpdatedPermissions(perm.UpdatedPermissions)
 	if setMode != "" {
 		if mode, ok := harnessdef.NormalizeCodexMode(setMode); ok {
-			b.userMode, b.modeChosen = mode, true
+			b.userMode = mode
 			b.emitModeStatus()
 		}
 	}

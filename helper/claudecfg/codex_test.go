@@ -44,7 +44,7 @@ command = "echo hi"
 		t.Fatalf("Defaults: %v", err)
 	}
 	// 早先设置页的「按需询问」开着沙箱，不能读成完全放行
-	if got.Model != "gpt-5.3-codex" || got.Effort != "high" || got.PermissionMode != "full-auto" {
+	if got.Model != "gpt-5.3-codex" || got.Effort != "high" || got.PermissionMode != "config" {
 		t.Fatalf("Defaults mismatch: %+v", got)
 	}
 
@@ -64,7 +64,7 @@ command = "echo hi"
 		t.Fatalf("Effort=%q, want xhigh", got.Effort)
 	}
 
-	assertCodexDefaultMode(t, ctx, st, cfgPath)
+	assertCodexPermissionFields(t, ctx, st, cfgPath)
 
 	var doc map[string]any
 	rawBytes, err := os.ReadFile(cfgPath)
@@ -86,7 +86,7 @@ command = "echo hi"
 	if err != nil {
 		t.Fatalf("Defaults after clear: %v", err)
 	}
-	if d.Model != "" || d.Effort != "" || d.PermissionMode != "full-auto" {
+	if d.Model != "" || d.Effort != "" || d.PermissionMode != "config" {
 		t.Fatalf("expected cleared defaults, got %+v", d)
 	}
 }
@@ -154,41 +154,33 @@ func TestCodexCompactWindow(t *testing.T) {
 	}
 }
 
-// assertCodexDefaultMode：权限模式写成 config.toml 的三项，都不开沙箱；最后停在自动审批。
-func assertCodexDefaultMode(t *testing.T, ctx context.Context, st *Store, cfgPath string) {
+// assertCodexPermissionFields：审批策略、审批方、沙箱逐项写进 config.toml，有 default_permissions 时跟着沙箱改。
+func assertCodexPermissionFields(t *testing.T, ctx context.Context, st *Store, cfgPath string) {
 	t.Helper()
-	for _, tc := range []struct{ mode, want, reviewer string }{
-		{"danger-full-access", "danger-full-access", "user"},
-		{"danger-full-access", "danger-full-access", "user"},
-		{"full-auto", "full-auto", "auto_review"},
+	for _, tc := range []struct{ key, value string }{
+		{"approval_policy", "never"},
+		{"approval_policy", "on-request"},
+		{"approvals_reviewer", "auto_review"},
+		{"sandbox_mode", "workspace-write"},
+		{"sandbox_mode", "danger-full-access"},
 	} {
-		d, err := st.SetDefaultPermissionMode(ctx, tc.mode)
-		if err != nil || d.PermissionMode != tc.want {
-			t.Fatalf("SetDefaultPermissionMode(%q) = %+v, err=%v", tc.mode, d, err)
+		d, err := st.SetPermissionField(ctx, tc.key, tc.value)
+		if err != nil || d.PermissionFields[tc.key] != tc.value {
+			t.Fatalf("SetPermissionField(%q, %q) = %+v, err=%v", tc.key, tc.value, d, err)
 		}
 		raw, err := os.ReadFile(cfgPath)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := CodexDefaultModeFromConfig(raw); got != tc.want {
-			t.Fatalf("CodexDefaultModeFromConfig = %q, want %q", got, tc.want)
-		}
 		var doc map[string]any
-		if err := toml.Unmarshal(raw, &doc); err != nil {
-			t.Fatal(err)
-		}
-		if doc["approval_policy"] != "on-request" || doc["approvals_reviewer"] != tc.reviewer || doc["sandbox_mode"] != "danger-full-access" {
-			t.Fatalf("设成 %q 后的配置 = %v", tc.mode, doc)
+		if err := toml.Unmarshal(raw, &doc); err != nil || doc[tc.key] != tc.value {
+			t.Fatalf("写完的配置 = %v, err=%v", doc, err)
 		}
 	}
-	if _, err := st.SetDefaultPermissionMode(ctx, "bogus"); err == nil {
-		t.Fatal("SetDefaultPermissionMode(bogus) 应失败")
-	}
-	if got := CodexDefaultModeFromConfig([]byte("model = \"x\"\n")); got != "" {
-		t.Fatalf("没设权限时应为空串，实际 %q", got)
-	}
-	if got := CodexDefaultModeFromConfig([]byte("model = ")); got != "full-auto" {
-		t.Fatalf("配置写坏时不应放宽，实际 %q", got)
+	for _, bad := range [][2]string{{"approval_policy", "bogus"}, {"model", "x"}} {
+		if _, err := st.SetPermissionField(ctx, bad[0], bad[1]); err == nil {
+			t.Fatalf("SetPermissionField(%v) 应失败", bad)
+		}
 	}
 }
 
@@ -707,7 +699,7 @@ func TestCodexPluginsCRUDAndToggle(t *testing.T) {
 	}
 }
 
-// 早先设置页写过的 untrusted 现在会让 Codex 起不来：设置页照原文显示，不冒充某一档；选一档就写回能用的值，空串清掉三项。
+// 早先设置页写过的 untrusted 现在会让 Codex 起不来：设置页照原文显示，选一个就写回能用的值。
 func TestCodexUnsupportedApprovalPolicy(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
@@ -715,27 +707,21 @@ func TestCodexUnsupportedApprovalPolicy(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	old := []byte("approval_policy = \"untrusted\"\nsandbox_mode = \"workspace-write\"\nmodel = \"m\"\n")
-	if err := os.WriteFile(cfgPath, old, 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte("approval_policy = \"untrusted\"\ndefault_permissions = \":workspace\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	st := New(home).ForHarness("codex")
-	if d, err := st.Defaults(ctx); err != nil || d.PermissionMode != "untrusted" {
+	if d, err := st.Defaults(ctx); err != nil || d.PermissionFields["approval_policy"] != "untrusted" || d.PermissionFields["sandbox_mode"] != "danger-full-access" {
 		t.Fatalf("Defaults = %+v, err=%v", d, err)
 	}
-	if got := CodexDefaultModeFromConfig(old); got != "full-auto" {
-		t.Fatalf("新对话的默认模式 = %q", got)
+	if d, err := st.SetPermissionField(ctx, "approval_policy", "never"); err != nil || d.PermissionFields["approval_policy"] != "never" {
+		t.Fatalf("SetPermissionField = %+v, err=%v", d, err)
 	}
-	if d, err := st.SetDefaultPermissionMode(ctx, "danger-full-access"); err != nil || d.PermissionMode != "danger-full-access" {
-		t.Fatalf("SetDefaultPermissionMode = %+v, err=%v", d, err)
+	if _, err := st.SetPermissionField(ctx, "sandbox_mode", "read-only"); err != nil {
+		t.Fatal(err)
 	}
-	if d, err := st.SetDefaultPermissionMode(ctx, ""); err != nil || d.PermissionMode != "" {
-		t.Fatalf("清除后 = %+v, err=%v", d, err)
-	}
-	raw, _ := os.ReadFile(cfgPath)
-	var doc map[string]any
-	if err := toml.Unmarshal(raw, &doc); err != nil || len(doc) != 1 || doc["model"] != "m" {
-		t.Fatalf("清除后的配置 = %s, err=%v", raw, err)
+	if got := read(t, cfgPath); !strings.Contains(got, ":read-only") {
+		t.Fatalf("default_permissions 没跟着沙箱改：%s", got)
 	}
 }
 

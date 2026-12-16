@@ -315,13 +315,13 @@ func TestAdoptSwitchesOldCodexMode(t *testing.T) {
 	c := h.conv(1, "a")
 	waitProcess(t, h, c)
 	mode := h.state(1, "mode").(map[string]any)
-	if mode["user"] != "full-auto" || mode["process"] != "full-auto" || mode["shown"] != "full-auto" {
+	if mode["user"] != "config" || mode["process"] != "config" || mode["shown"] != "config" {
 		t.Fatalf("权限模式：%v", mode)
 	}
 	l := linkOf(t, h, "k1")
 	h.feed(c, l, resultOK)
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
-	if req, _ := lastRequest(t, l, "set_permission_mode"); req["mode"] != "full-auto" {
+	if req, _ := lastRequest(t, l, "set_permission_mode"); req["mode"] != "config" {
 		t.Fatalf("切的模式：%v", req)
 	}
 }

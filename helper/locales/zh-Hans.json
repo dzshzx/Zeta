@@ -1904,13 +1904,49 @@
   "@harnessModeBypass": {
     "description": "权限模式选项：跳过全部权限确认与沙箱限制。"
   },
-  "harnessModeCodexAutoReview": "自动审批",
-  "@harnessModeCodexAutoReview": {
-    "description": "Codex 权限模式：要审批的操作（内置的高危命令等）不问用户，交给 Codex 的自动审核，可能同意也可能拒绝。"
+  "harnessModeCodexConfig": "照设置",
+  "@harnessModeCodexConfig": {
+    "description": "Codex 权限模式，只有这一种：照设置里的审批策略、审批方和沙箱。"
   },
-  "harnessModeCodexFullAccess": "完全放行",
-  "@harnessModeCodexFullAccess": {
-    "description": "Codex 权限模式：内置的高危命令（rm -rf 一类）弹出来问用户，其余全部放行。"
+  "harnessCodexApproval": "审批策略",
+  "@harnessCodexApproval": {
+    "description": "Codex 设置项名称（approval_policy）。"
+  },
+  "harnessCodexApprovalNever": "从不询问",
+  "@harnessCodexApprovalNever": {
+    "description": "Codex 审批策略：从不来问，内置拦下的高危命令直接拒绝。"
+  },
+  "harnessCodexApprovalOnRequest": "需要时询问",
+  "@harnessCodexApprovalOnRequest": {
+    "description": "Codex 审批策略：要越过沙箱或执行高危命令时来问。"
+  },
+  "harnessCodexReviewer": "审批方",
+  "@harnessCodexReviewer": {
+    "description": "Codex 设置项名称（approvals_reviewer）：要审批时由谁答。"
+  },
+  "harnessCodexReviewerUser": "由我审批",
+  "@harnessCodexReviewerUser": {
+    "description": "Codex 审批方：问用户。"
+  },
+  "harnessCodexReviewerAuto": "自动审核",
+  "@harnessCodexReviewerAuto": {
+    "description": "Codex 审批方：交给 Codex 的自动审核，可能同意也可能拒绝。"
+  },
+  "harnessCodexSandbox": "沙箱",
+  "@harnessCodexSandbox": {
+    "description": "Codex 设置项名称（sandbox_mode）。"
+  },
+  "harnessCodexSandboxReadOnly": "只读",
+  "@harnessCodexSandboxReadOnly": {
+    "description": "Codex 沙箱：只能读文件。"
+  },
+  "harnessCodexSandboxWorkspace": "可写工作区",
+  "@harnessCodexSandboxWorkspace": {
+    "description": "Codex 沙箱：只能写工作区，默认不能联网。"
+  },
+  "harnessCodexSandboxOff": "完全访问",
+  "@harnessCodexSandboxOff": {
+    "description": "Codex 沙箱：不限制。"
   },
   "harnessAgyToolPermRequestReview": "逐项审核",
   "@harnessAgyToolPermRequestReview": {

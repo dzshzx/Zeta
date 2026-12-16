@@ -213,7 +213,7 @@ var (
 			setModel: func(ctx context.Context, st *Store, model string) (Defaults, error) {
 				return st.setCodexDefaultModel(ctx, model)
 			},
-			applyMode: applyCodexDefaultMode,
+			applyMode: rejectCodexMode,
 			setEffort: func(ctx context.Context, st *Store, _, level string) (Defaults, error) {
 				return st.setCodexDefaultEffort(ctx, level)
 			},

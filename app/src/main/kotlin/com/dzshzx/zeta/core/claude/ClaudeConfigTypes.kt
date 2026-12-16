@@ -40,6 +40,8 @@ data class ClaudeDefaults(
      * "body_after_prefix"。
      */
     val autoCompactTokenLimitScope: String = "",
+    /** [HarnessDesc.permissionFields] 各项现在的值，按键取。 */
+    val permissionFields: Map<String, String> = emptyMap(),
     /** 只有 Codex CLI 有：默认速度档（config.toml 的 service_tier），null 是没设，按标准。 */
     val speed: String? = null,
 )

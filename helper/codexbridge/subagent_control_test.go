@@ -4,9 +4,6 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
-
-	"github.com/dzshzx/Zeta/helper/bridgekit"
-	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 func TestAgentThreadControls(t *testing.T) {
@@ -90,7 +87,7 @@ func TestAgentThreadControls(t *testing.T) {
 }
 
 func TestChildPermissionRemainsIndependent(t *testing.T) {
-	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{PermissionMode: harnessdef.CodexModeFullAccess}})
+	h := newTestHarness(t, RunOptions{})
 	h.control("initialize", nil)
 	h.b.RunOnLoop(func() {
 		h.b.handleServerRequest(json.RawMessage("7"), "item/fileChange/requestApproval", json.RawMessage(`{"threadId":"child","turnId":"child-turn","itemId":"edit"}`))

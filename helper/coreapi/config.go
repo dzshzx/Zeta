@@ -39,6 +39,8 @@ type Defaults struct {
 	CompactWindowMin   int64                            `json:"compactWindowMin,omitempty"`
 	AutoCompactPercent int                              `json:"autoCompactPercent,omitempty"`
 	AutoCompactChoices []sessionproto.AutoCompactChoice `json:"autoCompactChoices,omitempty"`
+	// PermissionFields 是 HarnessInfo.PermissionFields 各项现在的值，没设的是 Zeta 用的默认值
+	PermissionFields map[string]string `json:"permissionFields,omitempty"`
 	// Speed 只有 Codex CLI 有：默认速度档（sessionproto.SpeedStandard 等），没设时为空。
 	Speed string `json:"speed,omitempty"`
 }
@@ -65,6 +67,11 @@ func (cl *Client) SetDefaultModel(ctx context.Context, model string) (Defaults, 
 // SetDefaultPermissionMode 设默认权限模式（config.defaults.setPermissionMode）。
 func (cl *Client) SetDefaultPermissionMode(ctx context.Context, mode string) (Defaults, error) {
 	return get[Defaults](ctx, cl.c, "config.defaults.setPermissionMode", params{"value": mode})
+}
+
+// SetPermissionField 设工具描述里 permission_fields 的一项（config.defaults.setPermissionField）。
+func (cl *Client) SetPermissionField(ctx context.Context, key, value string) (Defaults, error) {
+	return get[Defaults](ctx, cl.c, "config.defaults.setPermissionField", params{"key": key, "value": value})
 }
 
 // SetDefaultToolPermission 设 Antigravity 的默认工具放行（config.defaults.setToolPermission）；Claude Code 答出错。

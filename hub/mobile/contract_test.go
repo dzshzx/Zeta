@@ -544,6 +544,7 @@ func contractClaudeCfgDefaults() cfg.DeviceDefaults {
 			ToolPermission:             "proceed-in-sandbox",
 			AutoCompactTokenLimit:      250_000,
 			AutoCompactTokenLimitScope: "total",
+			PermissionFields:           map[string]string{"sandbox_mode": "read-only"},
 			Speed:                      "priority",
 		},
 		Local: cfg.LocalSettings{
@@ -671,6 +672,10 @@ func contractSystemHarnesses() sessionproto.HarnessesReply {
 			}},
 			AutoCompactLimitScopes: []sessionproto.HarnessOption{{
 				Value: "total", Label: "总上下文", LabelCode: "compactScopeTotal",
+			}},
+			PermissionFields: []sessionproto.HarnessField{{
+				Key: "sandbox_mode", Label: "沙箱", LabelCode: "harnessCodexSandbox",
+				Options: []sessionproto.HarnessOption{{Value: "read-only", Label: "只读", LabelCode: "harnessCodexSandboxReadOnly"}},
 			}},
 			FallbackModels: []sessionproto.HarnessOption{{Value: "gemini-3-pro", Label: "Gemini 3 Pro"}},
 			ModelEfforts:   []sessionproto.HarnessModelEffort{{Match: "gemini-3", Levels: []string{"low", "high"}}},

@@ -15,9 +15,82 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// loadConfig 经 config/read 读 Codex 在 cwd 下生效的配置（含项目层）：没指定过权限模式时照它定，默认速度档也在这里；
-// 默认模型没设时留空，由 loadModels 补上 Codex 的内置默认。读不到时不知道用户设的是哪一档，没指定过就先按自动审批，
-// 不悄悄放宽；打开会话前再读一次（ensureThread）。
+// permissions 是 config.toml 里的审批策略、审批方和沙箱，没设的照 harnessdef.CodexPermissionDefaults。
+type permissions struct {
+	approval  any // 通常是字符串，也可能是按类别细分的对象，原样传
+	reviewer  string
+	sandbox   string
+	workspace workspaceWrite
+}
+
+type workspaceWrite struct {
+	WritableRoots       []string `json:"writable_roots"`
+	NetworkAccess       bool     `json:"network_access"`
+	ExcludeTmpdirEnvVar bool     `json:"exclude_tmpdir_env_var"`
+	ExcludeSlashTmp     bool     `json:"exclude_slash_tmp"`
+}
+
+// readPermissions 在打开会话和每次开轮前读一次，设置里改了下一轮就生效。读不到时沿用上次读到的；
+// 从没读到过就按需询问、问用户，不悄悄放宽。
+func (b *bridge) readPermissions() permissions {
+	params := map[string]any{}
+	if b.opts.Cwd != "" {
+		params["cwd"] = b.opts.Cwd
+	}
+	var res struct {
+		Config struct {
+			Approval  any            `json:"approval_policy"`
+			Reviewer  string         `json:"approvals_reviewer"`
+			Sandbox   string         `json:"sandbox_mode"`
+			Workspace workspaceWrite `json:"sandbox_workspace_write"`
+		} `json:"config"`
+	}
+	raw, err := b.rpc.Call("config/read", params)
+	if err == nil {
+		err = json.Unmarshal(raw, &res)
+	}
+	if err != nil {
+		_, _ = io.WriteString(b.stderr, "codexbridge: config/read: "+err.Error()+"\n")
+		if last := b.perms.Load(); last != nil {
+			return *last
+		}
+		return permissions{approval: harnessdef.CodexApprovalOnRequest, reviewer: harnessdef.CodexReviewerUser, sandbox: harnessdef.CodexSandboxWorkspace}
+	}
+	c, def := res.Config, harnessdef.CodexPermissionDefaults
+	p := permissions{
+		approval:  c.Approval,
+		reviewer:  cmp.Or(c.Reviewer, def[harnessdef.CodexKeyReviewer]),
+		sandbox:   cmp.Or(c.Sandbox, def[harnessdef.CodexKeySandbox]),
+		workspace: c.Workspace,
+	}
+	if p.approval == nil || p.approval == "" {
+		p.approval = def[harnessdef.CodexKeyApproval]
+	}
+	b.perms.Store(&p)
+	return p
+}
+
+// sandboxPolicy 是 turn/start 要的写法；roots 是会话的工作区根目录。
+func (p permissions) sandboxPolicy(roots []string) map[string]any {
+	switch p.sandbox {
+	case harnessdef.CodexSandboxReadOnly:
+		return map[string]any{"type": "readOnly"}
+	case harnessdef.CodexSandboxWorkspace:
+		w := p.workspace
+		return map[string]any{
+			"type":                "workspaceWrite",
+			"writableRoots":       slices.Concat([]string{}, w.WritableRoots, roots),
+			"networkAccess":       w.NetworkAccess,
+			"excludeTmpdirEnvVar": w.ExcludeTmpdirEnvVar,
+			"excludeSlashTmp":     w.ExcludeSlashTmp,
+		}
+	default:
+		return map[string]any{"type": "dangerFullAccess"}
+	}
+}
+
+// loadConfig 经 config/read 读 Codex 在 cwd 下生效的配置（含项目层）：默认模型和速度档。
+// 默认模型没设时留空，由 loadModels 补上 Codex 的内置默认。读不到时打开会话前再读一次（ensureThread）。
 func (b *bridge) loadConfig() {
 	params := map[string]any{}
 	if b.opts.Cwd != "" {
@@ -25,25 +98,17 @@ func (b *bridge) loadConfig() {
 	}
 	var res struct {
 		Config struct {
-			Model             string `json:"model"`
-			ModelProvider     string `json:"model_provider"`
-			OpenAIBaseURL     string `json:"openai_base_url"`
-			ApprovalsReviewer string `json:"approvals_reviewer"`
-			SandboxMode       string `json:"sandbox_mode"`
-			ServiceTier       string `json:"service_tier"`
-			// ApprovalPolicy 通常是字符串，也可能是按类别细分的对象，那时不看它
-			ApprovalPolicy any `json:"approval_policy"`
+			Model         string `json:"model"`
+			ModelProvider string `json:"model_provider"`
+			OpenAIBaseURL string `json:"openai_base_url"`
+			ServiceTier   string `json:"service_tier"`
 		} `json:"config"`
 	}
 	raw, err := b.rpc.Call("config/read", params)
 	if err == nil {
 		err = json.Unmarshal(raw, &res)
 	}
-	mode := harnessdef.CodexModeAutoReview
-	if err == nil {
-		approval, _ := res.Config.ApprovalPolicy.(string)
-		mode = harnessdef.CodexConfigMode(approval, res.Config.ApprovalsReviewer, res.Config.SandboxMode)
-	} else {
+	if err != nil {
 		_, _ = io.WriteString(b.stderr, "codexbridge: config/read: "+err.Error()+"\n")
 	}
 	billing := b.resolveBilling(res.Config.ModelProvider, res.Config.OpenAIBaseURL)
@@ -52,9 +117,6 @@ func (b *bridge) loadConfig() {
 		b.defaultModel = cmp.Or(strings.TrimSpace(res.Config.Model), b.defaultModel)
 		b.speed.setConfig(res.Config.ServiceTier)
 		b.billing = billing
-		if !b.modeChosen {
-			b.userMode = mode
-		}
 	})
 }
 
@@ -102,14 +164,4 @@ func (b *bridge) workspaceRoots() []string {
 		}
 	}
 	return roots
-}
-
-// autoAccept：完全放行时替用户用 reply 答复 Codex 的确认请求，返回答了没有。执行命令的确认不在内：
-// 不开沙箱时 Codex 只为内置拦下的高危命令和用户规则里写了要问的命令来问，这些留给用户。
-func (b *bridge) autoAccept(rpcID json.RawMessage, reply map[string]any) bool {
-	if b.userMode != harnessdef.CodexModeFullAccess {
-		return false
-	}
-	_ = b.rpc.Reply(rpcID, reply)
-	return true
 }

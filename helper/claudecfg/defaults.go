@@ -3,6 +3,7 @@ package claudecfg
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -37,6 +38,8 @@ type Defaults struct {
 	AutoCompactPercent int                              `json:"autoCompactPercent,omitempty"`
 	AutoCompactChoices []sessionproto.AutoCompactChoice `json:"autoCompactChoices,omitempty"`
 
+	// PermissionFields 是 HarnessInfo.PermissionFields 各项现在的值，没设的是 Zeta 用的默认值
+	PermissionFields map[string]string `json:"permissionFields,omitempty"`
 	// Speed 只有 Codex CLI 有：~/.codex/config.toml 的 service_tier（取值见 sessionproto.SpeedStandard 等），没设时为空
 	Speed string `json:"speed,omitempty"`
 }
@@ -245,7 +248,7 @@ func (st *Store) SetAutoCompactLimit(ctx context.Context, percent *int, scope *s
 	})
 }
 
-// SetDefaultPermissionMode 设默认权限模式（permissions.defaultMode；agy 只写 agentMode，取值见 applyAgyDefaultMode；Codex 见 applyCodexDefaultMode），其余键原样留着。
+// SetDefaultPermissionMode 设默认权限模式（permissions.defaultMode；agy 只写 agentMode，取值见 applyAgyDefaultMode），其余键原样留着。
 func (st *Store) SetDefaultPermissionMode(ctx context.Context, mode string) (Defaults, error) {
 	return st.withEffectiveModel(ctx, func(st *Store) (Defaults, error) {
 		return st.editDefaults(ctx, func(s *object) error { return st.spec.defaults.applyMode(s, mode) })
@@ -260,6 +263,21 @@ func applyDefaultMode(s *object, mode string) error {
 	}
 	p.set("defaultMode", mode)
 	return nil
+}
+
+// SetPermissionField 设 HarnessInfo.PermissionFields 里 key 那一项，其余键原样留着。
+func (st *Store) SetPermissionField(ctx context.Context, key, value string) (Defaults, error) {
+	fields := st.spec.Info().PermissionFields
+	i := slices.IndexFunc(fields, func(f sessionproto.HarnessField) bool { return f.Key == key })
+	if i < 0 || !hasOptionValue(fields[i].Options, value) {
+		return Defaults{}, st.unsupportedConfigErr()
+	}
+	return st.withEffectiveModel(ctx, func(st *Store) (Defaults, error) {
+		return st.editDefaults(ctx, func(s *object) error {
+			setCodexPermission(s, key, value)
+			return nil
+		})
+	})
 }
 
 // SetDefaultToolPermission 设默认工具放行（settings.json 的 toolPermission，st.spec.Info().ToolPermissionOptions 之一），其余键原样留着。

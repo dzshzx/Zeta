@@ -61,6 +61,7 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	"config.defaults.read":                noParams(readDefaults),
 	"config.defaults.setModel":            withParams(setDefaultModel),
 	"config.defaults.setPermissionMode":   withParams(setDefaultPermissionMode),
+	"config.defaults.setPermissionField":  withParams(setPermissionField),
 	"config.defaults.setToolPermission":   withParams(setDefaultToolPermission),
 	"config.defaults.setEffort":           withParams(setDefaultEffort),
 	"config.defaults.setSpeed":            withParams(setDefaultSpeed),
@@ -233,6 +234,14 @@ func setDefaultPermissionMode(ctx context.Context, s *claudecfg.Store, p valuePa
 		return nil, errConfigParams
 	}
 	return s.SetDefaultPermissionMode(ctx, p.Value)
+}
+
+func setPermissionField(ctx context.Context, s *claudecfg.Store, p struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+},
+) (any, error) {
+	return s.SetPermissionField(ctx, p.Key, p.Value)
 }
 
 func setDefaultSpeed(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {

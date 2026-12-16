@@ -264,6 +264,7 @@ internal object HubConfigDecoder {
                 w.autoCompactChoices.orEmpty().map { AutoCompactChoice(it.percent, it.tokens) },
             autoCompactTokenLimit = w.autoCompactTokenLimit.takeIf { it > 0 },
             autoCompactTokenLimitScope = w.autoCompactTokenLimitScope,
+            permissionFields = w.permissionFields.orEmpty(),
             speed = w.speed.ifEmpty { null },
         )
     }

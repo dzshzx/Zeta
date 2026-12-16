@@ -137,6 +137,17 @@ data class HarnessOption(
     }
 }
 
+/** 一项有几个固定选项的设置：[key] 是配置里的键，叫法规矩同 [HarnessOption]。 */
+data class HarnessField(
+    val key: String,
+    val text: String,
+    val labelCode: String,
+    val options: List<HarnessOption>,
+) {
+    val label: String
+        get() = coreSaid(labelCode, null, text)
+}
+
 /** 一个工具调用名（Read、run_command）的叫法，规矩同 [HarnessOption]；[common] 的是 Subagent 编辑页上逐个勾选的常用工具。 */
 data class HarnessTool(
     val name: String,
@@ -255,6 +266,8 @@ data class HarnessDesc(
     val artifactReviewPolicies: List<HarnessOption> = emptyList(),
     /** 自动压缩计数范围的非空选项（只有 [HarnessCaps.autoCompactLimit] 的工具有） */
     val autoCompactLimitScopes: List<HarnessOption> = emptyList(),
+    /** 设置页上逐项选的权限设置，有它时代替默认权限模式那一行 */
+    val permissionFields: List<HarnessField> = emptyList(),
     /** Subagent 定义里模型的选项，按菜单里的先后（值为空是不写，`inherit` 是跟随主对话） */
     val subagentModels: List<HarnessOption> = emptyList(),
     /** 给 Subagent 的工具起叫法用的表 */
@@ -353,6 +366,10 @@ data class HarnessDesc(
                 toolPermissionOptions = optionsOf(wire.toolPermissionOptions),
                 artifactReviewPolicies = optionsOf(wire.artifactReviewPolicies),
                 autoCompactLimitScopes = optionsOf(wire.autoCompactLimitScopes),
+                permissionFields =
+                    wire.permissionFields.orEmpty().map {
+                        HarnessField(it.key, it.label, it.labelCode, optionsOf(it.options))
+                    },
                 subagentModels = optionsOf(wire.subagentModels),
                 tools =
                     wire.tools.orEmpty().mapNotNull { t ->

@@ -125,6 +125,15 @@ class ClaudeConfigCore(
     fun setDefaultPermissionMode(mode: String): ClaudeDefaults =
         parseDefaults(result("config.defaults.setPermissionMode") { put("value", mode) })
 
+    /** 设置工具描述里 permission_fields 的一项（Codex 的审批策略、审批方、沙箱）。 */
+    fun setPermissionField(key: String, value: String): ClaudeDefaults =
+        parseDefaults(
+            result("config.defaults.setPermissionField") {
+                put("key", key)
+                put("value", value)
+            },
+        )
+
     /** Antigravity 的默认工具放行（toolPermission），agentMode 不动；Claude Code 的核心答出错。 */
     fun setDefaultToolPermission(value: String): ClaudeDefaults =
         parseDefaults(result("config.defaults.setToolPermission") { put("value", value) })

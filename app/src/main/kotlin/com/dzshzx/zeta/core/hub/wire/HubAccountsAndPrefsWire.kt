@@ -173,6 +173,7 @@ internal data class ClaudeDefaultsWire(
     val autoCompactChoices: List<AutoCompactChoiceWire>? = null,
     val autoCompactTokenLimit: Long = 0L,
     val autoCompactTokenLimitScope: String = "",
+    val permissionFields: Map<String, String>? = null,
     val speed: String = "",
 )
 
