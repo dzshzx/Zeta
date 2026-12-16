@@ -58,7 +58,6 @@ import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
-import com.dzshzx.zeta.ui.CrewSamples
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.TestNow
@@ -870,59 +869,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             )
         }
         return runtime to sampleTodos
-    }
-
-    @Test
-    fun transientLaneHeightDecouplesBackToBottomAnchorWhileCrewDockKeepsOffset() {
-        val todos =
-            TodoList(
-                listOf(
-                    TodoEntry("0", "第一阶段", "正在执行第一阶段", TodoStatus.InProgress),
-                    TodoEntry("1", "第二阶段", "第二阶段", TodoStatus.Pending),
-                ),
-            )
-        val runtime = Fixtures.readyRuntime(app)
-        val conv = runtime.conversations.current
-        conv.core { it.copy(todos = todos, busy = true) }
-
-        val backToBottom = BackToBottomOverlayState()
-        val baseComposerHeightPx = 180
-        lateinit var follow: FollowBottom
-
-        compose.setContent {
-            ProvideAppModules(runtime) {
-                ZetaTheme {
-                    val listState = rememberLazyListState()
-                    follow = rememberFollowBottom(listState, following = true)
-                    ComposerStatusLane(
-                        conversation = conv,
-                        follow = follow,
-                        flow = ChatFlowState(),
-                        onTransientHeightPx = { lanePx ->
-                            backToBottom.transientLaneHeightPx = lanePx
-                            backToBottom.bottomBarHeightPx = baseComposerHeightPx + lanePx
-                        },
-                    )
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        assertTrue("贴底显示普通胶囊条时应上报瞬态高度", backToBottom.transientLaneHeightPx > 0)
-        assertEquals(
-            "回到底部按钮锚点应剥离瞬态胶囊条高度，避免上滑收起时下坠",
-            baseComposerHeightPx,
-            backToBottom.anchorBottomBarHeightPx,
-        )
-
-        compose.runOnUiThread { follow.pause() }
-        compose.waitForIdle()
-        assertEquals("上滑收起完成后瞬态高度应归零", 0, backToBottom.transientLaneHeightPx)
-        assertEquals(baseComposerHeightPx, backToBottom.anchorBottomBarHeightPx)
-
-        compose.runOnUiThread { conv.core { it.copy(workflows = listOf(CrewSamples.run)) } }
-        compose.waitForIdle()
-        assertEquals("常驻 CrewDock 不算瞬态高度，让回到底部按钮留在其上方", 0, backToBottom.transientLaneHeightPx)
     }
 
     private companion object {

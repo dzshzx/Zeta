@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -181,6 +182,7 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
                 -it
             } + fadeIn(tween(160)),
         exit = slideOutVertically(tween(160)) { -it } + fadeOut(tween(140)),
+        shadowBleed = PaddingValues(vertical = 12.dp),
         label = "status-capsule",
     ) {
         val headerSource = remember { MutableInteractionSource() }

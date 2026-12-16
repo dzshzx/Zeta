@@ -21,6 +21,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.FloatingBarPlacement
 import com.dzshzx.zeta.ui.components.FloatingBarVisibility
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -200,10 +202,12 @@ internal fun SuggestionRow(
     val lastShown = remember { LastShown(suggestions) }
     SideEffect { if (suggestions.isNotEmpty()) lastShown.items = suggestions }
     val items = suggestions.ifEmpty { lastShown.items }
+    val barVisible = shown && suggestions.isNotEmpty()
     FloatingBarVisibility(
-        visible = shown && suggestions.isNotEmpty(),
-        anchor = Alignment.Bottom,
+        visible = barVisible,
+        placement = FloatingBarPlacement.AboveBottom,
         animateEnter = false,
+        shadowBleed = PaddingValues(top = 12.dp, bottom = 8.dp),
         label = "suggestion-row",
     ) {
         val scroll = rememberScrollState()
@@ -218,7 +222,7 @@ internal fun SuggestionRow(
         ) {
             Spacer(Modifier.width(RowEdge))
             items.forEachIndexed { index, text ->
-                SuggestionChip(text, index, palette, enabled = !leaving) { onPick(text) }
+                SuggestionChip(text, index, palette, enabled = barVisible) { onPick(text) }
             }
             Spacer(Modifier.width(RowEdge))
         }

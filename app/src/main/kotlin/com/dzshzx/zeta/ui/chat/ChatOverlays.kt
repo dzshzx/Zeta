@@ -1,11 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -234,8 +229,6 @@ internal fun BackToBottomButton(
     FloatingOverlayVisibility(
         visible = visible,
         modifier = modifier,
-        enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.82f),
-        exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.86f),
         label = "back-to-bottom",
     ) {
         BarButton(description = Strings.chatScrollToBottom(), onClick = onClick) {

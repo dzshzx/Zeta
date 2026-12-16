@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ResultCardPolicy
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FloatingOverlayVisibility
+import com.dzshzx.zeta.ui.components.FloatingShadowBleed
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -166,7 +167,7 @@ internal fun ResultCard(
                 .padding(
                     start = CardMargin,
                     end = CardMargin,
-                    top = ShadowRoom,
+                    top = FloatingShadowBleed,
                     bottom = CardMargin + bottomInset,
                 ),
         contentAlignment = Alignment.BottomCenter,
@@ -413,8 +414,6 @@ internal fun recommendedResultCardTimeoutMs(context: Context, baseMs: Long): Lon
 }
 
 private val CardMargin = 12.dp
-
-private val ShadowRoom = 16.dp
 
 private val CardCorner = ZetaCorner.Sheet
 private val ResultPanelShape = SquircleShape(CardCorner)

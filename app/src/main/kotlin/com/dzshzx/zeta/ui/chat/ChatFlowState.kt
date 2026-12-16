@@ -191,10 +191,7 @@ internal class BackToBottomOverlayState {
     var visible by mutableStateOf(false)
     var onClick: () -> Unit by mutableStateOf({})
     var bottomBarHeightPx by mutableIntStateOf(0)
-    var transientLaneHeightPx by mutableIntStateOf(0)
-
-    val anchorBottomBarHeightPx: Int
-        get() = (bottomBarHeightPx - transientLaneHeightPx).coerceAtLeast(0)
+    var anchorBottomBarHeightPx by mutableIntStateOf(0)
 }
 
 internal val LocalChatBottomBarHeightPx = staticCompositionLocalOf<() -> Int> { { 0 } }
