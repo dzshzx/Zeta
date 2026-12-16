@@ -250,11 +250,15 @@ private class BackdropLayoutInvalidateNode(
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         if (!coordinates.isAttached) return
         val backdrop = activeBackdrop() ?: return
+        if (!backdrop.isFrozen || !backdrop.hasRecorded) {
+            hasFingerprint = false
+            return
+        }
         val current = layoutGeometryFingerprint(listState.layoutInfo)
         val shouldInvalidate = !hasFingerprint || current != lastFingerprint
         hasFingerprint = true
         lastFingerprint = current
-        if (shouldInvalidate && backdrop.isFrozen && backdrop.hasRecorded) {
+        if (shouldInvalidate) {
             backdrop.invalidateRecording()
         }
     }

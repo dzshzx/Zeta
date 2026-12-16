@@ -4,7 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
@@ -29,9 +29,14 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -40,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.tonalFill
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
@@ -59,7 +66,6 @@ import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.MiuixIndication
 
 object ClearGlass {
     @Composable
@@ -367,14 +373,6 @@ fun ClearGlassButton(
     val active = enabled && !busy
     val interaction = remember { MutableInteractionSource() }
     val pressedOverlay = GlassTopAppBarDefaults.buttonPressedOverlay()
-    val pressIndication =
-        remember(pressedOverlay) {
-            MiuixIndication(
-                color = pressedOverlay.copy(alpha = 1f),
-                pressAlpha = pressedOverlay.alpha,
-                hoverAlpha = 0f,
-            )
-        }
     Box(
         modifier
             .size(size)
@@ -389,9 +387,91 @@ fun ClearGlassButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.matchParentSize().clearGlassCapsule(backdrop))
-        Box(Modifier.matchParentSize().clip(CircleShape).indication(interaction, pressIndication))
+        Box(
+            Modifier.matchParentSize()
+                .clearGlassCapsule(backdrop)
+                .circlePressOverlay(interaction, pressedOverlay),
+        )
         content()
+    }
+}
+
+private fun Modifier.circlePressOverlay(
+    interactionSource: InteractionSource,
+    color: Color,
+): Modifier = this then CirclePressOverlayElement(interactionSource, color)
+
+private data class CirclePressOverlayElement(
+    private val interactionSource: InteractionSource,
+    private val color: Color,
+) : ModifierNodeElement<CirclePressOverlayNode>() {
+    override fun create(): CirclePressOverlayNode = CirclePressOverlayNode(interactionSource, color)
+
+    override fun update(node: CirclePressOverlayNode) {
+        node.updateState(interactionSource, color)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "circlePressOverlay"
+        properties["color"] = color
+    }
+}
+
+private class CirclePressOverlayNode(
+    private var interactionSource: InteractionSource,
+    private var color: Color,
+) : Modifier.Node(), DrawModifierNode {
+    private var pressed = false
+    private var collectJob: Job? = null
+
+    override fun onAttach() {
+        startCollecting()
+    }
+
+    override fun onDetach() {
+        collectJob?.cancel()
+        collectJob = null
+        pressed = false
+    }
+
+    fun updateState(newSource: InteractionSource, newColor: Color) {
+        val colorChanged = color != newColor
+        color = newColor
+        if (interactionSource !== newSource) {
+            interactionSource = newSource
+            if (isAttached) startCollecting()
+        } else if (colorChanged && pressed) {
+            invalidateDraw()
+        }
+    }
+
+    private fun startCollecting() {
+        collectJob?.cancel()
+        setPressed(false)
+        collectJob = coroutineScope.launch {
+            var pressCount = 0
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> pressCount++
+                    is PressInteraction.Release,
+                    is PressInteraction.Cancel -> pressCount = (pressCount - 1).coerceAtLeast(0)
+                }
+                setPressed(pressCount > 0)
+            }
+        }
+    }
+
+    private fun setPressed(next: Boolean) {
+        if (pressed == next) return
+        pressed = next
+        if (isAttached) invalidateDraw()
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        if (pressed && color.alpha > 0f) {
+            drawCircle(color = color)
+        }
     }
 }
 

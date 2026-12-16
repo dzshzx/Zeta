@@ -17,6 +17,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -234,5 +235,9 @@ fun pingPong(elapsed: Long, halfMs: Int, from: Float, to: Float, delayMs: Int = 
 fun Modifier.breathing(active: Boolean): Modifier {
     if (!active) return this
     val clock = rememberIndicatorClock(IndicatorPace.Slow)
-    return graphicsLayer { alpha = pingPong(clock.value, 800, 0.45f, 1f) }
+    return graphicsLayer {
+        // 仅用于单行文字与圆点等无重叠绘制原语，避免 HWUI 因 alpha < 1 分配离屏 saveLayer。
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+        alpha = pingPong(clock.value, 800, 0.45f, 1f)
+    }
 }

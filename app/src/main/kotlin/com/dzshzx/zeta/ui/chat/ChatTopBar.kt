@@ -21,8 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -181,7 +180,7 @@ private fun ChatHeader(conversation: Conversation, lane: Boolean) {
 @Composable
 private fun ChatHeaderSubtitle(liveActivity: TurnActivity?, staticSubtitle: String) {
     Box(contentAlignment = Alignment.Center) {
-        Row(Modifier.alpha(0f), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.drawWithContent {}, verticalAlignment = Alignment.CenterVertically) {
             StatusDot(tone = StatusTone.Running, breathing = false)
             Text(text = " ", style = MiuixTheme.textStyles.footnote2)
         }

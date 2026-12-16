@@ -48,12 +48,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
@@ -183,8 +184,10 @@ fun Composer(
         Column(
             modifier =
                 Modifier.fillMaxWidth()
-                    .clip(ChatPanelShape)
-                    .border(1.dp, talkBorder, ChatPanelShape)
+                    .then(
+                        if (talkBorder.alpha > 0f) Modifier.border(1.dp, talkBorder, ChatPanelShape)
+                        else Modifier,
+                    )
                     .padding(ChatPanelContentPadding),
         ) {
             OnGlassPanel {
@@ -624,7 +627,7 @@ private fun SendButton(
     val talking = talk.active
     val showStop = busy && !canSend
     val mic = voice != null && enabled && (talking || (!showStop && !canSend))
-    val grow by animateFloatAsState(if (talking) 1.12f else 1f, tween(160), label = "talk-grow")
+    val grow = animateFloatAsState(if (talking) 1.12f else 1f, tween(160), label = "talk-grow")
     val actionModifier =
         sendButtonActionModifier(
             mic = mic,
@@ -641,9 +644,10 @@ private fun SendButton(
         Box(
             modifier =
                 Modifier.size(IconButtonSize.Medium.box)
-                    .graphicsLayer {
-                        scaleX = grow
-                        scaleY = grow
+                    .drawWithContent {
+                        val s = grow.value
+                        if (s == 1f) drawContent()
+                        else scale(s, s) { this@drawWithContent.drawContent() }
                     }
                     .clearGlassCapsule(backdrop),
             contentAlignment = Alignment.Center,
