@@ -1,6 +1,8 @@
 # 设备测试分层、模拟器环境与完工标准
 
-脚本用法、默认值与退出码见各脚本开头注释（`tools/emu`、`tools/gradle`、`tools/phone-lock`、`tools/phone-run`、`tools/devicetest`、`tools/acceptance`、`tools/vd`）；禁用写法与命名规则已由 `scripts/source-rules.sh` 守门。无 PTY 代理环境执行检查或脚本时用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null`。
+- **脚本索引**：用法、默认值与退出码见各脚本开头注释（`tools/emu`、`gradle`、`phone-lock`、`phone-run`、`devicetest`、`acceptance`、`vd`）。
+- **静态规则**：禁用写法与命名规则由 `scripts/source-rules.sh` 守门。
+- **无 PTY 环境**：执行检查或脚本时用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null`。
 
 ## 测试分层
 

@@ -4,7 +4,7 @@
 
 - **SSH 直连**：从 [GitHub Releases](https://github.com/dzshzx/Zeta/releases) 或 [Obtainium](https://github.com/ImranR98/Obtainium) 安装 `Zeta-vX.Y.Z.apk` 后直接添加设备，无需 root。
 - **本机环境与手机操作**：在 root 管理器授予 root 后按应用内引导初始化；HyperOS 数字助理与超级岛配置见 [数字助理与超级岛](assistant.md)。
-- **校验与签名核对**：正式版支持直接覆盖升级，安装前建议核对哈希与 `Signer #1 certificate SHA-256 digest`（应为 `1b89b1ab1d2274b98847c466b19bbf51f9ef997cb08956d9ed4b4caa7fba2403`，与 [signing-certs.txt](../release/signing-certs.txt) 末尾一致）：
+- **校验与签名核对**：正式版支持覆盖升级，安装前核对哈希与 `Signer #1 certificate SHA-256 digest`（须与 [signing-certs.txt](../release/signing-certs.txt) 末行非注释摘要一致）：
 
 ```bash
 sha256sum -c Zeta-vX.Y.Z.apk.sha256
