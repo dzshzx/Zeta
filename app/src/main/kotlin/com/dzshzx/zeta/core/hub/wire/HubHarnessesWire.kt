@@ -74,6 +74,14 @@ internal data class HarnessOptionWire(
 )
 
 @Serializable
+internal data class HarnessFieldWire(
+    val key: String = "",
+    val label: String = "",
+    @SerialName("label_code") val labelCode: String = "",
+    val options: List<HarnessOptionWire>? = null,
+)
+
+@Serializable
 internal data class HarnessToolWire(
     val name: String? = null,
     val label: String? = null,
@@ -101,6 +109,7 @@ internal data class HarnessInfoWire(
     val artifactReviewPolicies: List<HarnessOptionWire>? = null,
     @SerialName("auto_compact_limit_scopes")
     val autoCompactLimitScopes: List<HarnessOptionWire>? = null,
+    @SerialName("permission_fields") val permissionFields: List<HarnessFieldWire>? = null,
     @SerialName("subagent_models") val subagentModels: List<HarnessOptionWire>? = null,
     val tools: List<HarnessToolWire>? = null,
     @SerialName("hook_events") val hookEvents: List<String>? = null,

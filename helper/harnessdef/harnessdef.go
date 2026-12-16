@@ -239,7 +239,7 @@ func (codex) DisplayName() string { return "Codex" }
 func (codex) Caps() Caps {
 	return Caps{Fork: true, StepInjectNonCancellable: true, RenameViaProcess: true, ExternalTiming: true, HarnessCaps: sessionproto.HarnessCaps{
 		AutoTitle: true, ContextWindow: true, AutoCompactLimit: true, RuleFiles: true, SkillToggle: true, DollarSkillTrigger: true, SubagentEffort: true,
-		InProcessQuota: true, CatalogModels: true, ModeTurnsOffSandbox: true, Speed: true, SubagentDeviceModels: true,
+		InProcessQuota: true, CatalogModels: true, Speed: true, SubagentDeviceModels: true,
 		Effort:           sessionproto.EffortPerModel,
 		EffortStandalone: true,
 		HookToggle:       sessionproto.HookToggleGlobal,

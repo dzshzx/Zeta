@@ -358,6 +358,10 @@ func (p *Page) speedRow(l *widget.List, d coreapi.Defaults, speeds []chat.MenuCh
 // （caps.tool_permission）这一行只叫「默认模式」。
 func (p *Page) permissionModeRow(l *widget.List, d coreapi.Defaults, disabled bool) {
 	h := p.harness()
+	if len(h.PermissionFields) > 0 {
+		p.permissionFieldRows(l, h.In(i18n.Locale()).PermissionFields, d, disabled)
+		return
+	}
 	modes := chat.PermissionModesForInfo(h)
 	title, unset := locales.ClaudecfgDefaultMode(), h.DefaultMode
 	if h.Caps.ToolPermission {
@@ -373,6 +377,18 @@ func (p *Page) permissionModeRow(l *widget.List, d coreapi.Defaults, disabled bo
 			return p.opts.Core.SetDefaultPermissionMode(ctx, mode)
 		})
 	})
+}
+
+// permissionFieldRows 是工具逐项选的权限设置（Codex 的审批策略、审批方、沙箱），代替默认权限模式那一行。
+func (p *Page) permissionFieldRows(l *widget.List, fields []sessionproto.HarnessField, d coreapi.Defaults, disabled bool) {
+	for _, f := range fields {
+		values, labels := optionChoices(f.Options, "")
+		valueChoice(l, "permission-"+f.Key, f.Label, values, labels, d.PermissionFields[f.Key], disabled, func(v string) {
+			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
+				return p.opts.Core.SetPermissionField(ctx, f.Key, v)
+			})
+		})
+	}
 }
 
 func optionChoices(opts []sessionproto.HarnessOption, defaultLabel string) (values, labels []string) {

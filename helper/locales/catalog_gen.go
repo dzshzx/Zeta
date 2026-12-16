@@ -7848,42 +7848,186 @@ func (msgs Messages) HarnessModeBypass() string {
 	return Catalog.Format(msgs.locale, "harnessModeBypass", nil)
 }
 
-// HarnessModeCodexAutoReview says "自动审批"
+// HarnessModeCodexConfig says "照设置"
 // in the language the app shows.
 //
 // Codex
-// 权限模式：要审批的操作（内置的高危命令等）不问用户，交给
-// Codex 的自动审核，可能同意也可能拒绝。
-func HarnessModeCodexAutoReview() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessModeCodexAutoReview() })
+// 权限模式，只有这一种：照设置里的审批策略、审批方和沙箱。
+func HarnessModeCodexConfig() string {
+	return i18n.Say(func(l string) string { return In(l).HarnessModeCodexConfig() })
 }
 
-// HarnessModeCodexAutoReview says "自动审批"
+// HarnessModeCodexConfig says "照设置"
 // in the language of msgs.
 //
 // Codex
-// 权限模式：要审批的操作（内置的高危命令等）不问用户，交给
-// Codex 的自动审核，可能同意也可能拒绝。
-func (msgs Messages) HarnessModeCodexAutoReview() string {
-	return Catalog.Format(msgs.locale, "harnessModeCodexAutoReview", nil)
+// 权限模式，只有这一种：照设置里的审批策略、审批方和沙箱。
+func (msgs Messages) HarnessModeCodexConfig() string {
+	return Catalog.Format(msgs.locale, "harnessModeCodexConfig", nil)
 }
 
-// HarnessModeCodexFullAccess says "完全放行"
+// HarnessCodexApproval says "审批策略"
 // in the language the app shows.
 //
-// Codex 权限模式：内置的高危命令（rm -rf
-// 一类）弹出来问用户，其余全部放行。
-func HarnessModeCodexFullAccess() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessModeCodexFullAccess() })
+// Codex 设置项名称（approval_policy）。
+func HarnessCodexApproval() string {
+	return i18n.Say(func(l string) string { return In(l).HarnessCodexApproval() })
 }
 
-// HarnessModeCodexFullAccess says "完全放行"
+// HarnessCodexApproval says "审批策略"
 // in the language of msgs.
 //
-// Codex 权限模式：内置的高危命令（rm -rf
-// 一类）弹出来问用户，其余全部放行。
-func (msgs Messages) HarnessModeCodexFullAccess() string {
-	return Catalog.Format(msgs.locale, "harnessModeCodexFullAccess", nil)
+// Codex 设置项名称（approval_policy）。
+func (msgs Messages) HarnessCodexApproval() string {
+	return Catalog.Format(msgs.locale, "harnessCodexApproval", nil)
+}
+
+// HarnessCodexApprovalNever says "从不询问"
+// in the language the app shows.
+//
+// Codex
+// 审批策略：从不来问，内置拦下的高危命令直接拒绝。
+func HarnessCodexApprovalNever() string {
+	return i18n.Say(func(l string) string { return In(l).HarnessCodexApprovalNever() })
+}
+
+// HarnessCodexApprovalNever says "从不询问"
+// in the language of msgs.
+//
+// Codex
+// 审批策略：从不来问，内置拦下的高危命令直接拒绝。
+func (msgs Messages) HarnessCodexApprovalNever() string {
+	return Catalog.Format(msgs.locale, "harnessCodexApprovalNever", nil)
+}
+
+// HarnessCodexApprovalOnRequest says "需要时询问"
+// in the language the app shows.
+//
+// Codex 审批策略：要越过沙箱或执行高危命令时来问。
+func HarnessCodexApprovalOnRequest() string {
+	return i18n.Say(func(l string) string { return In(l).HarnessCodexApprovalOnRequest() })
+}
+
+// HarnessCodexApprovalOnRequest says "需要时询问"
+// in the language of msgs.
+//
+// Codex 审批策略：要越过沙箱或执行高危命令时来问。
+func (msgs Messages) HarnessCodexApprovalOnRequest() string {
+	return Catalog.Format(msgs.locale, "harnessCodexApprovalOnRequest", nil)
+}
+
+// HarnessCodexReviewer says "审批方"
+// in the language the app shows.
+//
+// Codex 设置项名称（approvals_reviewer）：要审批时由谁答。
+func HarnessCodexReviewer() string {
+	return i18n.Say(func(l string) string { return In(l).HarnessCodexReviewer() })
+}
+
+// HarnessCodexReviewer says "审批方"
+// in the language of msgs.
+//
+// Codex 设置项名称（approvals_reviewer）：要审批时由谁答。
+func (msgs Messages) HarnessCodexReviewer() string {
+	return Catalog.Format(msgs.locale, "harnessCodexReviewer", nil)
+}
+
+// HarnessCodexReviewerUser says "由我审批"
+// in the language the app shows.
+//
+// Codex 审批方：问用户。
+func HarnessCodexReviewerUser() string {
+	return i18n.Say(func(l string) string { return In(l).HarnessCodexReviewerUser() })
+}
+
+// HarnessCodexReviewerUser says "由我审批"
+// in the language of msgs.
+//
+// Codex 审批方：问用户。
+func (msgs Messages) HarnessCodexReviewerUser() string {
+	return Catalog.Format(msgs.locale, "harnessCodexReviewerUser", nil)
+}
+
+// HarnessCodexReviewerAuto says "自动审核"
+// in the language the app shows.
+//
+// Codex 审批方：交给 Codex
+// 的自动审核，可能同意也可能拒绝。
+func HarnessCodexReviewerAuto() string {
+	return i18n.Say(func(l string) string { return In(l).HarnessCodexReviewerAuto() })
+}
+
+// HarnessCodexReviewerAuto says "自动审核"
+// in the language of msgs.
+//
+// Codex 审批方：交给 Codex
+// 的自动审核，可能同意也可能拒绝。
+func (msgs Messages) HarnessCodexReviewerAuto() string {
+	return Catalog.Format(msgs.locale, "harnessCodexReviewerAuto", nil)
+}
+
+// HarnessCodexSandbox says "沙箱"
+// in the language the app shows.
+//
+// Codex 设置项名称（sandbox_mode）。
+func HarnessCodexSandbox() string {
+	return i18n.Say(func(l string) string { return In(l).HarnessCodexSandbox() })
+}
+
+// HarnessCodexSandbox says "沙箱"
+// in the language of msgs.
+//
+// Codex 设置项名称（sandbox_mode）。
+func (msgs Messages) HarnessCodexSandbox() string {
+	return Catalog.Format(msgs.locale, "harnessCodexSandbox", nil)
+}
+
+// HarnessCodexSandboxReadOnly says "只读"
+// in the language the app shows.
+//
+// Codex 沙箱：只能读文件。
+func HarnessCodexSandboxReadOnly() string {
+	return i18n.Say(func(l string) string { return In(l).HarnessCodexSandboxReadOnly() })
+}
+
+// HarnessCodexSandboxReadOnly says "只读"
+// in the language of msgs.
+//
+// Codex 沙箱：只能读文件。
+func (msgs Messages) HarnessCodexSandboxReadOnly() string {
+	return Catalog.Format(msgs.locale, "harnessCodexSandboxReadOnly", nil)
+}
+
+// HarnessCodexSandboxWorkspace says "可写工作区"
+// in the language the app shows.
+//
+// Codex 沙箱：只能写工作区，默认不能联网。
+func HarnessCodexSandboxWorkspace() string {
+	return i18n.Say(func(l string) string { return In(l).HarnessCodexSandboxWorkspace() })
+}
+
+// HarnessCodexSandboxWorkspace says "可写工作区"
+// in the language of msgs.
+//
+// Codex 沙箱：只能写工作区，默认不能联网。
+func (msgs Messages) HarnessCodexSandboxWorkspace() string {
+	return Catalog.Format(msgs.locale, "harnessCodexSandboxWorkspace", nil)
+}
+
+// HarnessCodexSandboxOff says "完全访问"
+// in the language the app shows.
+//
+// Codex 沙箱：不限制。
+func HarnessCodexSandboxOff() string {
+	return i18n.Say(func(l string) string { return In(l).HarnessCodexSandboxOff() })
+}
+
+// HarnessCodexSandboxOff says "完全访问"
+// in the language of msgs.
+//
+// Codex 沙箱：不限制。
+func (msgs Messages) HarnessCodexSandboxOff() string {
+	return Catalog.Format(msgs.locale, "harnessCodexSandboxOff", nil)
 }
 
 // HarnessAgyToolPermRequestReview says "逐项审核"

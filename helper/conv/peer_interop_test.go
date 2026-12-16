@@ -459,7 +459,7 @@ func TestHistoryForgedPeerEnvelopeRejected(t *testing.T) {
 	}
 }
 
-func TestDeliverPeerBusyQueueAlreadyOpenAndCodexFullAuto(t *testing.T) {
+func TestDeliverPeerBusyQueueAlreadyOpenAndCodexFullAccess(t *testing.T) {
 	ledger := LoadPeerLedger(filepath.Join(t.TempDir(), "peer-ledger.json"))
 	var links []*fakeLink
 	m := NewManager(Deps{
@@ -520,7 +520,7 @@ func TestDeliverPeerBusyQueueAlreadyOpenAndCodexFullAuto(t *testing.T) {
 
 	links[0].emit(host.Line{Data: []byte(`{"type":"result","subtype":"success","is_error":false}`)})
 	_, _ = c.Call(func() (any, error) {
-		c.modes.user = "full-auto"
+		c.modes.user = "config"
 		return nil, nil
 	})
 	held, err := m.DeliverPeer(targetSid, sessionproto.HarnessCodex, "Codex 实现", PeerDeliveryRequest{
@@ -530,7 +530,7 @@ func TestDeliverPeerBusyQueueAlreadyOpenAndCodexFullAuto(t *testing.T) {
 		Text:            "需要确认的消息",
 	})
 	if err != nil || held.Status != "held_for_approval" || held.Detail != "permission-mismatch" {
-		t.Fatalf("Codex 自动审批应对低权限发信触发扣留，got=%+v err=%v", held, err)
+		t.Fatalf("Codex 应对低权限发信触发扣留，got=%+v err=%v", held, err)
 	}
 	if _, err := m.Request(1, "conv.answer", []byte(`{"conv":"x","request_id":"zpeer:`+held.HoldID+`","reply":{"kind":"allow"}}`)); err != nil {
 		t.Fatalf("放行核心扣留失败：%v", err)

@@ -21,6 +21,10 @@ func modeOption(value string, said locales.Msg, risk string) sessionproto.Harnes
 	return sessionproto.HarnessOption{Value: value, Label: said.In(""), LabelCode: said.Key, Risk: risk}
 }
 
+func field(key string, said locales.Msg, options ...sessionproto.HarnessOption) sessionproto.HarnessField {
+	return sessionproto.HarnessField{Key: key, Label: said.In(""), LabelCode: said.Key, Options: options}
+}
+
 func fixed(value, label string) sessionproto.HarnessOption {
 	return sessionproto.HarnessOption{Value: value, Label: label}
 }
@@ -157,8 +161,19 @@ func IsAutoApproveMode(h Harness, mode string) bool {
 var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 	c := codex{}
 	modeOpts := []sessionproto.HarnessOption{
-		modeOption(CodexModeAutoReview, locales.M("harnessModeCodexAutoReview"), sessionproto.RiskAuto),
-		modeOption(CodexModeFullAccess, locales.M("harnessModeCodexFullAccess"), sessionproto.RiskDanger),
+		modeOption(CodexModeConfig, locales.M("harnessModeCodexConfig"), sessionproto.RiskAuto),
+	}
+	permissionFields := []sessionproto.HarnessField{
+		field(CodexKeyApproval, locales.M("harnessCodexApproval"),
+			option(CodexApprovalNever, locales.M("harnessCodexApprovalNever")),
+			option(CodexApprovalOnRequest, locales.M("harnessCodexApprovalOnRequest"))),
+		field(CodexKeyReviewer, locales.M("harnessCodexReviewer"),
+			option(CodexReviewerUser, locales.M("harnessCodexReviewerUser")),
+			option(CodexReviewerAuto, locales.M("harnessCodexReviewerAuto"))),
+		field(CodexKeySandbox, locales.M("harnessCodexSandbox"),
+			option(CodexSandboxReadOnly, locales.M("harnessCodexSandboxReadOnly")),
+			option(CodexSandboxWorkspace, locales.M("harnessCodexSandboxWorkspace")),
+			option(CodexSandboxOff, locales.M("harnessCodexSandboxOff"))),
 	}
 	autoCompactLimitScopes := []sessionproto.HarnessOption{
 		option(CodexCompactScopeTotal, locales.M("harnessCodexCompactScopeTotal")),
@@ -175,10 +190,11 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		Relay:                  sessionproto.HarnessRelay{Protocol: "OpenAI Responses", KeyHint: "sk-…", URLOptional: true},
 		Caps:                   c.Caps().HarnessCaps,
 		PermissionModeOptions:  modeOpts,
-		DefaultMode:            CodexModeFullAccess,
+		DefaultMode:            CodexModeConfig,
 		ModeAliases:            codexModeAliases,
 		ModeUnset:              option("", locales.M("harnessModeUnsetPermissions")),
 		AutoCompactLimitScopes: autoCompactLimitScopes,
+		PermissionFields:       permissionFields,
 		FallbackModels: []sessionproto.HarnessOption{
 			fixed("gpt-5.4", "GPT-5.4"),
 			fixed("gpt-5.3-codex", "GPT-5.3 Codex"),

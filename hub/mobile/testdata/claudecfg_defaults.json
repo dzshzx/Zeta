@@ -14,6 +14,9 @@
     "toolPermission": "proceed-in-sandbox",
     "autoCompactTokenLimit": 250000,
     "autoCompactTokenLimitScope": "total",
+    "permissionFields": {
+      "sandbox_mode": "read-only"
+    },
     "speed": "priority"
   },
   "local": {

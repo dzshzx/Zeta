@@ -286,32 +286,11 @@ func TestPermissionRulesCapAndTracksTask(t *testing.T) {
 }
 
 func TestCodexModes(t *testing.T) {
-	for _, opt := range Codex.Info().PermissionModeOptions {
-		mode := opt.Value
-		if back := CodexConfigMode(CodexApprovalOnRequest, CodexReviewer(mode), CodexSandboxOff); back != mode {
-			t.Fatalf("%q 写进配置再读回来是 %q", mode, back)
-		}
-	}
-	for _, tc := range []struct{ approval, reviewer, sandbox, want string }{
-		{"", "", "", CodexModeFullAccess},
-		{"never", CodexReviewerAuto, CodexSandboxOff, CodexModeFullAccess},
-		{"", CodexReviewerAuto, "", CodexModeAutoReview},
-		{"on-request", "guardian_subagent", "", CodexModeAutoReview},
-		// 早先设置页的「按需询问」「自动执行」「只读」都开着沙箱，不能变成完全放行
-		{"on-request", "", "workspace-write", CodexModeAutoReview},
-		{"never", "user", "workspace-write", CodexModeAutoReview},
-		{"on-request", "", "read-only", CodexModeAutoReview},
-		{CodexApprovalUntrusted, "", "", CodexModeAutoReview},
-	} {
-		if got := CodexConfigMode(tc.approval, tc.reviewer, tc.sandbox); got != tc.want {
-			t.Fatalf("CodexConfigMode(%q, %q, %q) = %q, want %q", tc.approval, tc.reviewer, tc.sandbox, got, tc.want)
-		}
-	}
-	// 旧名字：原来就全部放行的还是完全放行，其余都是自动审批；空串是没指定，不能变成一种
+	// 空串是没指定，不能变成一种；旧名字都照设置
 	for old, want := range map[string]string{
-		"": "", "danger-full-access": CodexModeFullAccess, "bypassPermissions": CodexModeFullAccess,
-		"read-only": CodexModeAutoReview, "on-request": CodexModeAutoReview, "full-auto": CodexModeAutoReview,
-		"default": CodexModeAutoReview, "plan": CodexModeAutoReview, "auto": CodexModeAutoReview, "bogus": "bogus",
+		"": "", "danger-full-access": CodexModeConfig, "bypassPermissions": CodexModeConfig,
+		"read-only": CodexModeConfig, "on-request": CodexModeConfig, "full-auto": CodexModeConfig,
+		"default": CodexModeConfig, "plan": CodexModeConfig, "auto": CodexModeConfig, "bogus": "bogus",
 	} {
 		if got := Codex.NormalizeMode(old); got != want {
 			t.Fatalf("Codex.NormalizeMode(%q) = %q, want %q", old, got, want)

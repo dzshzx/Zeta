@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
@@ -99,7 +100,7 @@ type bridge struct {
 	localAttrTarget  bool
 	localRelay       string
 	userMode         string
-	modeChosen       bool
+	perms            atomic.Pointer[permissions]
 	configRead       bool
 	models           json.RawMessage
 	windowSize       int64
@@ -141,7 +142,7 @@ func (b *bridge) inboundHandler() bridgekit.InboundHandler {
 func newBridge(ctx context.Context, opts RunOptions, stdout, stderr io.Writer) *bridge {
 	userMode, ok := harnessdef.NormalizeCodexMode(opts.PermissionMode)
 	if !ok {
-		userMode = harnessdef.CodexModeAutoReview
+		userMode = harnessdef.CodexModeConfig
 		_, _ = io.WriteString(stderr, "codexbridge: unknown permission mode: "+opts.PermissionMode+"; using "+userMode+"\n")
 	}
 	return &bridge{
@@ -150,7 +151,6 @@ func newBridge(ctx context.Context, opts RunOptions, stdout, stderr io.Writer) *
 		home:             opts.Home,
 		stderr:           stderr,
 		userMode:         userMode,
-		modeChosen:       opts.PermissionMode != "",
 		currentModel:     opts.Model,
 		currentEffort:    opts.Effort,
 		effortOverridden: strings.TrimSpace(opts.Effort) != "",
@@ -373,17 +373,16 @@ func (b *bridge) ensureThread() error {
 
 	var resume string
 	var fork bool
-	var model, mode string
+	var model string
 	if !b.RunOnLoop(func() {
 		resume = b.opts.Resume
 		fork = b.opts.ForkSession
 		model = b.currentModel
-		mode = b.userMode
 	}) {
 		return errors.New("codex bridge closed")
 	}
 
-	method, params := b.threadOpenRequest(resume, fork, model, mode)
+	method, params := b.threadOpenRequest(resume, fork, model, b.readPermissions())
 	resRaw, err := b.rpc.Call(method, params)
 	if err != nil {
 		return err
@@ -414,12 +413,12 @@ func (b *bridge) ensureThread() error {
 	return nil
 }
 
-func (b *bridge) threadOpenRequest(resume string, fork bool, model, mode string) (string, map[string]any) {
+func (b *bridge) threadOpenRequest(resume string, fork bool, model string, perms permissions) (string, map[string]any) {
 	params := map[string]any{
 		"cwd":               b.opts.Cwd,
-		"approvalPolicy":    harnessdef.CodexApprovalOnRequest,
-		"approvalsReviewer": harnessdef.CodexReviewer(mode),
-		"sandbox":           harnessdef.CodexSandboxOff,
+		"approvalPolicy":    perms.approval,
+		"approvalsReviewer": perms.reviewer,
+		"sandbox":           perms.sandbox,
 	}
 	if roots := b.workspaceRoots(); roots != nil {
 		params["runtimeWorkspaceRoots"] = roots
@@ -505,7 +504,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 			b.ReplyControlError(reqID, "unknown permission mode: "+req.Mode)
 			return
 		}
-		b.userMode, b.modeChosen = mode, true
+		b.userMode = mode
 		b.emitModeStatus()
 		b.ReplyControlSuccess(reqID, map[string]any{})
 	case "apply_flag_settings":
@@ -1068,9 +1067,10 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		}
 		params := c.params()
 		params["input"] = inputs
-		params["approvalPolicy"] = harnessdef.CodexApprovalOnRequest
-		params["approvalsReviewer"] = harnessdef.CodexReviewer(c.mode)
-		params["sandboxPolicy"] = map[string]any{"type": "dangerFullAccess"}
+		perms := b.readPermissions()
+		params["approvalPolicy"] = perms.approval
+		params["approvalsReviewer"] = perms.reviewer
+		params["sandboxPolicy"] = perms.sandboxPolicy(b.workspaceRoots())
 		_, _ = b.rpc.CallOrdered("turn/start", params, func(raw json.RawMessage, err error) {
 			if err == nil {
 				b.PostToLoop(func() { b.rememberEffort(c) })

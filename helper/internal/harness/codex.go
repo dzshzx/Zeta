@@ -66,10 +66,9 @@ func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	codexDir := codexstore.Dir(e.Home)
 	cfgPath := codexDir + "/config.toml"
 	agentTree := e.codexAgentTree()
-	defaultMode := &DefaultModeCache{Path: cfgPath, Parse: claudecfg.CodexDefaultModeFromConfig}
 	defaultSpeed := &DefaultModeCache{Path: cfgPath, Parse: claudecfg.CodexDefaultSpeedFromConfig}
 	return &conv.Harness{
-		DefaultMode:  func() string { return cmp.Or(defaultMode.Get(), harnessdef.Codex.Info().DefaultMode) },
+		DefaultMode:  func() string { return harnessdef.CodexModeConfig },
 		DefaultSpeed: defaultSpeed.Get,
 		CachedModels: func() json.RawMessage {
 			if codex.CurrentRelay(e.Tilde()) != "" {

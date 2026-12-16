@@ -204,7 +204,12 @@ private fun PreferenceGroupScope.permissionDefaultItems(
     harness: String,
     desc: HarnessDesc,
 ) {
-    item { DefaultPermissionModePreference(backend, harness) }
+    if (desc.permissionFields.isEmpty()) {
+        item { DefaultPermissionModePreference(backend, harness) }
+    }
+    desc.permissionFields.forEach { field ->
+        item { PermissionFieldPreference(backend, harness, field) }
+    }
     if (desc.caps.toolPermission) {
         item { DefaultToolPermissionPreference(backend, harness) }
     }

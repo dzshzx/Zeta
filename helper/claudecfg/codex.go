@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,7 +50,8 @@ func codexDefaultsOf(s *object, entries []codexCachedModel, relay string) Defaul
 		Effort:                     nonBlank(s, "model_reasoning_effort"),
 		CompactWindow:              w.configured,
 		CompactWindowMin:           w.minimum,
-		PermissionMode:             codexModeSetting(s),
+		PermissionMode:             harnessdef.CodexModeConfig,
+		PermissionFields:           codexPermissionFields(s),
 		AutoCompactTokenLimit:      readPositiveInt64(s, codexLimitKey),
 		AutoCompactTokenLimitScope: nonBlank(s, "model_auto_compact_token_limit_scope"),
 		Speed:                      codexSpeedOf(s),
@@ -74,49 +76,35 @@ func CodexDefaultSpeedFromConfig(data []byte) string {
 	return codexSpeedOf(o)
 }
 
-func codexModeOf(s *object) string {
-	approval, reviewer, sandbox := nonBlank(s, "approval_policy"), nonBlank(s, "approvals_reviewer"), nonBlank(s, "sandbox_mode")
-	if approval == "" && reviewer == "" && sandbox == "" {
-		return ""
-	}
-	return harnessdef.CodexConfigMode(approval, reviewer, sandbox)
-}
-
-// codexModeSetting 是设置页显示的权限模式。approval_policy 是 untrusted 时 Codex 起不来，原样给出：
-// 界面照原文显示、两档都没选中，选哪一档都会写回能用的值。
-func codexModeSetting(s *object) string {
-	if v := nonBlank(s, "approval_policy"); v == harnessdef.CodexApprovalUntrusted {
-		return v
-	}
-	return codexModeOf(s)
-}
-
-// CodexDefaultModeFromConfig 从 ~/.codex/config.toml 原文解析新对话默认的权限模式；没设时返回空串，文件无效时不放宽，按自动审批。
-func CodexDefaultModeFromConfig(data []byte) string {
-	o, err := parseTOMLObject(data)
-	if err != nil {
-		return harnessdef.CodexModeAutoReview
-	}
-	return codexModeOf(o)
-}
-
-// applyCodexDefaultMode 把权限模式写成 ~/.codex/config.toml 的三项，终端里的 codex 也照它：不开沙箱，高危命令问用户或交给自动审核。
-// 空串是清掉这三项，恢复 Codex 的默认。
-func applyCodexDefaultMode(s *object, mode string) error {
-	if strings.TrimSpace(mode) == "" {
-		for _, key := range []string{"approval_policy", "approvals_reviewer", "sandbox_mode"} {
-			setOrDelete(s, key, nil)
+// codexPermissionFields 是审批策略、审批方和沙箱现在的值。不认识的值原样给出，界面照原文显示，选一个就写回能用的。
+func codexPermissionFields(s *object) map[string]string {
+	fields := maps.Clone(harnessdef.CodexPermissionDefaults)
+	for key := range fields {
+		if v := nonBlank(s, key); v != "" {
+			fields[key] = v
 		}
-		return nil
 	}
-	norm, ok := harnessdef.NormalizeCodexMode(mode)
-	if !ok {
-		return locales.Err("errConfigUnsupported", "tool", harnessdef.Codex.DisplayName())
+	return fields
+}
+
+// codexPermissionProfiles 是沙箱各档对应的内置 default_permissions。
+var codexPermissionProfiles = map[string]string{
+	harnessdef.CodexSandboxReadOnly:  ":read-only",
+	harnessdef.CodexSandboxWorkspace: ":workspace",
+	harnessdef.CodexSandboxOff:       ":danger-full-access",
+}
+
+// setCodexPermission 写一项权限。配置里另有 default_permissions 时跟着沙箱改，免得两处说法不一。
+func setCodexPermission(s *object, key, value string) {
+	s.set(key, value)
+	if key == harnessdef.CodexKeySandbox && nonBlank(s, "default_permissions") != "" {
+		s.set("default_permissions", codexPermissionProfiles[value])
 	}
-	s.set("approval_policy", harnessdef.CodexApprovalOnRequest)
-	s.set("approvals_reviewer", harnessdef.CodexReviewer(norm))
-	s.set("sandbox_mode", harnessdef.CodexSandboxOff)
-	return nil
+}
+
+// rejectCodexMode：Codex 的默认权限逐项设（SetPermissionField），没有单一的默认模式。
+func rejectCodexMode(*object, string) error {
+	return locales.Err("errConfigUnsupported", "tool", harnessdef.Codex.DisplayName())
 }
 
 func (st *Store) setCodexDefaultModel(ctx context.Context, model string) (Defaults, error) {

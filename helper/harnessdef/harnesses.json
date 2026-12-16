@@ -618,7 +618,6 @@
       },
       "rule_example": "",
       "caps": {
-        "mode_turns_off_sandbox": true,
         "auto_compact_limit": true,
         "context_window": true,
         "rule_files": true,
@@ -640,28 +639,24 @@
       },
       "permission_mode_options": [
         {
-          "value": "full-auto",
-          "label": "自动审批",
-          "label_code": "harnessModeCodexAutoReview",
+          "value": "config",
+          "label": "照设置",
+          "label_code": "harnessModeCodexConfig",
           "risk": "auto"
-        },
-        {
-          "value": "danger-full-access",
-          "label": "完全放行",
-          "label_code": "harnessModeCodexFullAccess",
-          "risk": "danger"
         }
       ],
-      "default_mode": "danger-full-access",
+      "default_mode": "config",
       "mode_aliases": {
-        "acceptEdits": "full-auto",
-        "auto": "full-auto",
-        "bypassPermissions": "danger-full-access",
-        "default": "full-auto",
-        "on-request": "full-auto",
-        "plan": "full-auto",
-        "read-only": "full-auto",
-        "untrusted": "full-auto"
+        "acceptEdits": "config",
+        "auto": "config",
+        "bypassPermissions": "config",
+        "danger-full-access": "config",
+        "default": "config",
+        "full-auto": "config",
+        "on-request": "config",
+        "plan": "config",
+        "read-only": "config",
+        "untrusted": "config"
       },
       "mode_unset": {
         "value": "",
@@ -678,6 +673,64 @@
           "value": "body_after_prefix",
           "label": "前缀后正文",
           "label_code": "harnessCodexCompactScopeBodyAfterPrefix"
+        }
+      ],
+      "permission_fields": [
+        {
+          "key": "approval_policy",
+          "label": "审批策略",
+          "label_code": "harnessCodexApproval",
+          "options": [
+            {
+              "value": "never",
+              "label": "从不询问",
+              "label_code": "harnessCodexApprovalNever"
+            },
+            {
+              "value": "on-request",
+              "label": "需要时询问",
+              "label_code": "harnessCodexApprovalOnRequest"
+            }
+          ]
+        },
+        {
+          "key": "approvals_reviewer",
+          "label": "审批方",
+          "label_code": "harnessCodexReviewer",
+          "options": [
+            {
+              "value": "user",
+              "label": "由我审批",
+              "label_code": "harnessCodexReviewerUser"
+            },
+            {
+              "value": "auto_review",
+              "label": "自动审核",
+              "label_code": "harnessCodexReviewerAuto"
+            }
+          ]
+        },
+        {
+          "key": "sandbox_mode",
+          "label": "沙箱",
+          "label_code": "harnessCodexSandbox",
+          "options": [
+            {
+              "value": "read-only",
+              "label": "只读",
+              "label_code": "harnessCodexSandboxReadOnly"
+            },
+            {
+              "value": "workspace-write",
+              "label": "可写工作区",
+              "label_code": "harnessCodexSandboxWorkspace"
+            },
+            {
+              "value": "danger-full-access",
+              "label": "完全访问",
+              "label_code": "harnessCodexSandboxOff"
+            }
+          ]
         }
       ],
       "fallback_models": [
