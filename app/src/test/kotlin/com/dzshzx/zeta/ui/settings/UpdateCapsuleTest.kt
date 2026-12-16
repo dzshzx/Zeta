@@ -38,7 +38,7 @@ class UpdateCapsuleTest : ComposeUiTest() {
     @Test
     fun nonClickableCapsuleOmitsButtonSemantics() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 ProgressCapsule(
                     text = "核对",
                     look = CapsuleLook.Loading,
@@ -58,7 +58,7 @@ class UpdateCapsuleTest : ComposeUiTest() {
     fun clickableCapsuleHasButtonSemanticsAndHandlesClick() {
         var clicked = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 ProgressCapsule(
                     text = "更新",
                     look = CapsuleLook.Idle,

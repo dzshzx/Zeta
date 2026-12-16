@@ -48,7 +48,7 @@ internal class SettledPageSet<T : Any> {
  * 遮挡与后台保活隔离宿主：
  * - [occluded] 为真时保持组合树与滚动/输入状态存活，并将子级 [LocalLifecycleOwner] 上限钳制在 CREATED，同时置 [LocalPageOccluded]
  *   为真以挂起 `whileStarted`、流式显现帧循环与指示器时钟；
- * - 经 [skipDrawWhenOccluded] 在绘制阶段直接返回，切断底层 DisplayList 重录与 `PageLayerBackdrop` 录制开销；
+ * - 经 [skipDrawWhenOccluded] 在绘制阶段直接返回，切断底层 DisplayList 重录开销；
  * - 顶层开始退场或抽屉开始拖出的同一帧同步恢复，保留当前状态与无缝退场画面。
  */
 @Composable

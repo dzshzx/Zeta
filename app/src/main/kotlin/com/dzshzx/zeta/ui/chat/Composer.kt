@@ -102,7 +102,6 @@ import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.clearGlassCapsule
-import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
 import com.dzshzx.zeta.ui.components.miuix.glassClickable
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -623,7 +622,6 @@ private fun SendButton(
     onSend: (String) -> Unit,
     onStop: () -> Unit,
 ) {
-    val backdrop = currentGlassBackdrop()
     val talking = talk.active
     val showStop = busy && !canSend
     val mic = voice != null && enabled && (talking || (!showStop && !canSend))
@@ -649,7 +647,7 @@ private fun SendButton(
                         if (s == 1f) drawContent()
                         else scale(s, s) { this@drawWithContent.drawContent() }
                     }
-                    .clearGlassCapsule(backdrop),
+                    .clearGlassCapsule(),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(

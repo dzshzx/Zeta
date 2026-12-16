@@ -115,7 +115,7 @@ class SubagentScreenTest : ComposeUiTest() {
             )
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) { SubagentPage(log, onBack = {}, root = root) }
+                ZetaTheme { SubagentPage(log, onBack = {}, root = root) }
             }
         }
         compose.onNodeWithText("校对员").assertExists()
@@ -141,7 +141,7 @@ class SubagentScreenTest : ComposeUiTest() {
         val entry = SubagentTask(task(TaskState.Running).task, canStop = true) { stopped = true }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     SubagentPage(
                         log = ConvSubagent("task-1", state = SubagentState.Running),
                         onBack = {},
@@ -193,7 +193,7 @@ class SubagentScreenTest : ComposeUiTest() {
 
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     SubagentScreen(
                         conversationKey = conversation.key,
                         toolUseId = "node-uuid-1",
@@ -258,7 +258,7 @@ class SubagentScreenTest : ComposeUiTest() {
 
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     SubagentScreen(
                         conversationKey = conversation.key,
                         toolUseId = "agent-1",
@@ -347,7 +347,7 @@ class SubagentScreenTest : ComposeUiTest() {
         var pageRecompositions = 0
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     val log =
                         whileStarted { conversation.subagentListView("agent-stream") }
                             ?: ConvSubagent("agent-stream")
@@ -362,7 +362,6 @@ class SubagentScreenTest : ComposeUiTest() {
                         log = log,
                         onBack = {},
                         liveItemText = liveItemText,
-                        liveBlurVersion = { conversation.subagentLiveVersion() },
                     )
                 }
             }
@@ -411,33 +410,5 @@ class SubagentScreenTest : ComposeUiTest() {
         awaitUi {
             compose.onAllNodesWithText("回答第一段，逐字追加完成").fetchSemanticsNodes().isNotEmpty()
         }
-    }
-
-    @Test
-    fun blurExtraKeyTracksStreamingAnswerThoughtOrExpandedThinking() {
-        val version = { 42 }
-        assertNull(
-            subagentBlurExtraKey(
-                hasExpandedThinking = false,
-                hasStreamingText = false,
-                liveBlurVersion = version,
-            ),
-        )
-        assertEquals(
-            42,
-            subagentBlurExtraKey(
-                hasExpandedThinking = true,
-                hasStreamingText = false,
-                liveBlurVersion = version,
-            ),
-        )
-        assertEquals(
-            42,
-            subagentBlurExtraKey(
-                hasExpandedThinking = false,
-                hasStreamingText = true,
-                liveBlurVersion = version,
-            ),
-        )
     }
 }

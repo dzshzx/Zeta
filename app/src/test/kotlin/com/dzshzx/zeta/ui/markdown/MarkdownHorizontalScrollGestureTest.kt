@@ -32,7 +32,7 @@ class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
     private fun show(content: String, shown: String, padded: Boolean, wrap: Boolean = false) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 CompositionLocalProvider(
                     LocalSquircleEnabled provides false,
                     LocalWrapLines provides wrap,

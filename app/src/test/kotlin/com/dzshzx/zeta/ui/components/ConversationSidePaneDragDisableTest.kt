@@ -27,7 +27,7 @@ class ConversationSidePaneDragDisableTest : ComposeUiTest() {
         var chatLeftPx by mutableFloatStateOf(0f)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 ConversationSidePaneScaffold(
                     visible = false,
                     backHandlerEnabled = backEnabled,

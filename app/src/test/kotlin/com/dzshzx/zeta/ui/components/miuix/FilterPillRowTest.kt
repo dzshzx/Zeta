@@ -25,7 +25,7 @@ class FilterPillRowTest : ComposeUiTest() {
     fun keepsIdSeparateFromLabelAndClearsRepeatedSelection() {
         var filter by mutableStateOf("MAIN")
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 FilterPillRow(filter, { filter = it }, Modifier.width(140.dp), ignoreCase = true) {
                     option("", "全部")
                     option("main", "#main")
@@ -52,7 +52,7 @@ class FilterPillRowTest : ComposeUiTest() {
     fun distinguishesCaseSensitiveIdsByDefault() {
         var filter by mutableStateOf("A")
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 FilterPillRow(filter, { filter = it }) {
                     option("A")
                     option("a")

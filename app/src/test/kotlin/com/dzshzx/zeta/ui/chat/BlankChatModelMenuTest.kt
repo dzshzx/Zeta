@@ -70,7 +70,7 @@ class BlankChatModelMenuTest : ComposeUiTest() {
         val runtime = Fixtures.readyRuntime(app, transport = transport, syncInitialSnapshot = false)
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},

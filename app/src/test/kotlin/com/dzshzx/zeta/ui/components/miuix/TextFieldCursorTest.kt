@@ -21,7 +21,7 @@ class TextFieldCursorTest : ComposeUiTest() {
     private fun showField(initial: String, rewrite: (String) -> String = { it }) {
         text = initial
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 TextField(
                     value = text,
                     onValueChange = { text = rewrite(it) },
@@ -40,7 +40,7 @@ class TextFieldCursorTest : ComposeUiTest() {
     ) {
         text = initial
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPage(
                     title = "设置",
                     dialogs = {

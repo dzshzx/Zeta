@@ -1,8 +1,8 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,11 +15,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -28,10 +26,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.SubcomposeMeasureScope
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -50,12 +46,8 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.isSettledVisible
-import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
-import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
-import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
@@ -89,7 +81,6 @@ fun ChatScreen(
     val listState = remember(conversation) { LazyListState() }
     val usable = deviceSettings.usable(conversation.backend)
     SyncChatEntry(deviceSettings = deviceSettings, conversation = conversation, usable = usable)
-    val pageBackdrop = rememberPageBackdrop()
     val remoteCwdKeys = remember { RemoteCwdKeyCounter() }
     val flow = remember(conversation) { ChatFlowState(remoteCwdKeys) }
     val mcp = remember(conversation) { McpPanelState(conversationMcp(conversation)) }
@@ -157,7 +148,6 @@ fun ChatScreen(
                             }
                         val statusSummary = rememberComposerStatusSummary(conversation)
                         ChatTopBar(
-                            backdrop = pageBackdrop,
                             listState = listState.takeIf { usable },
                             onOpenPane = onOpenPane,
                             onNewChat = conversations::startNew,
@@ -183,42 +173,38 @@ fun ChatScreen(
                         }
                     },
                 ) { padding ->
-                    PageBlurHost(pageBackdrop) {
-                        Box(Modifier.fillMaxSize()) {
-                            ChatMainContent(
-                                conversation = conversation,
-                                usable = usable,
-                                mcpAvailable = mcpAvailable,
-                                padding = padding,
-                                listState = listState,
-                                find = find,
-                                paneOpen = paneOpen,
-                                flow = flow,
-                                onOpenLogin = onOpenLogin,
-                                onOpenInstall = onOpenInstall,
-                                onOpenRemoteHosts = onOpenRemoteHosts,
-                                onOpenSettings = onOpenSettings,
-                                onOpenSubagent = onOpenSubagent,
-                                onOpenClaudeConfig = onOpenClaudeConfig,
-                                backToBottom = backToBottom,
-                                pageBackdrop = pageBackdrop,
-                            )
-                            ChatScreenSheets(
-                                conversation = conversation,
-                                paneOpen = paneOpen,
-                                flow = flow,
-                                mcp = mcp,
-                                mcpAvailable = mcpAvailable,
-                                usable = usable,
-                                onOpenTasks = onOpenTasks,
-                                onOpenSwarm = onOpenSwarm,
-                                onOpenAgentTree = onOpenAgentTree,
-                                onOpenWorkflow = onOpenWorkflow,
-                                onOpenSubagent = onOpenSubagent,
-                                onOpenTask = onOpenTask,
-                            )
-                            BackToBottomOverlay(usable = usable, state = backToBottom)
-                        }
+                    Box(Modifier.fillMaxSize()) {
+                        ChatMainContent(
+                            conversation = conversation,
+                            usable = usable,
+                            padding = padding,
+                            listState = listState,
+                            find = find,
+                            paneOpen = paneOpen,
+                            flow = flow,
+                            onOpenLogin = onOpenLogin,
+                            onOpenInstall = onOpenInstall,
+                            onOpenRemoteHosts = onOpenRemoteHosts,
+                            onOpenSettings = onOpenSettings,
+                            onOpenSubagent = onOpenSubagent,
+                            onOpenClaudeConfig = onOpenClaudeConfig,
+                            backToBottom = backToBottom,
+                        )
+                        ChatScreenSheets(
+                            conversation = conversation,
+                            paneOpen = paneOpen,
+                            flow = flow,
+                            mcp = mcp,
+                            mcpAvailable = mcpAvailable,
+                            usable = usable,
+                            onOpenTasks = onOpenTasks,
+                            onOpenSwarm = onOpenSwarm,
+                            onOpenAgentTree = onOpenAgentTree,
+                            onOpenWorkflow = onOpenWorkflow,
+                            onOpenSubagent = onOpenSubagent,
+                            onOpenTask = onOpenTask,
+                        )
+                        BackToBottomOverlay(usable = usable, state = backToBottom)
                     }
                 }
             }
@@ -237,7 +223,6 @@ fun ChatScreen(
 private fun ChatMainContent(
     conversation: Conversation,
     usable: Boolean,
-    mcpAvailable: Boolean,
     padding: PaddingValues,
     listState: LazyListState,
     find: ChatFindState,
@@ -250,7 +235,6 @@ private fun ChatMainContent(
     onOpenSubagent: (String, String) -> Unit,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
-    pageBackdrop: PageLayerBackdrop?,
 ) {
     if (usable) {
         key(conversation) {
@@ -260,7 +244,6 @@ private fun ChatMainContent(
             ) {
                 ConversationBody(
                     conversation = conversation,
-                    mcpAvailable = mcpAvailable,
                     padding = padding,
                     listState = listState,
                     onOpenLogin = onOpenLogin,
@@ -270,16 +253,13 @@ private fun ChatMainContent(
                     onOpenSubagent = onOpenSubagent,
                     onOpenClaudeConfig = onOpenClaudeConfig,
                     backToBottom = backToBottom,
-                    pageBackdrop = pageBackdrop,
                 )
             }
         }
         return
     }
     val deviceSettings = LocalDeviceSettings.current
-    Box(
-        Modifier.fillMaxSize().pageBlurSource(pageBackdrop, fallbackColor = baseSurfaceColor()),
-    ) {
+    Box(Modifier.fillMaxSize().background(baseSurfaceColor())) {
         if (deviceSettings.remoteHost(conversation.backend)?.connected == false) {
             DisconnectedMessage(conversation.backend, padding)
         } else {
@@ -329,7 +309,6 @@ private fun SyncChatEntry(
 @Composable
 private fun ConversationBody(
     conversation: Conversation,
-    mcpAvailable: Boolean,
     padding: PaddingValues,
     listState: LazyListState,
     onOpenLogin: (String) -> Unit,
@@ -339,7 +318,6 @@ private fun ConversationBody(
     onOpenSubagent: (String, String) -> Unit,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
-    pageBackdrop: PageLayerBackdrop?,
 ) {
     val conversations = LocalConversations.current
     val deviceSettings = LocalDeviceSettings.current
@@ -353,7 +331,6 @@ private fun ConversationBody(
     val input = draft.input
     val uploads = draft.uploads
     val markdownCache = remember { StreamingMarkdownStateCache() }
-    val expandedThinking = remember { ExpandedThinkingTracker() }
     val scope = rememberCoroutineScope()
     val pathAttach = remember { PathAttach() }
     val sink = remember {
@@ -429,28 +406,7 @@ private fun ConversationBody(
             )
         },
         content = { measuredBottomHeightPx ->
-            ChatBlurSourceBox(
-                backdrop = pageBackdrop,
-                conversation = conversation,
-                listState = listState,
-                showEmpty = showEmpty,
-                overlayOpen =
-                    flow.hasOverlayOpen(
-                        paneOpen = paneOpen,
-                        pending = conversation.pending,
-                        usable = true,
-                        hasItems = hasItems,
-                        mcpAvailable = mcpAvailable,
-                    ),
-                find = find,
-                actions = actions,
-                prompts = prompts,
-                pathAttach = pathAttach,
-                sink = sink,
-                markdownCache = markdownCache,
-                bottomBarHeightPx = bottomBarHeightPx,
-                expandedThinking = expandedThinking,
-            ) {
+            Box(Modifier.fillMaxSize().background(baseSurfaceColor())) {
                 ConversationMessagesLayer(
                     conversation = conversation,
                     showEmpty = showEmpty,
@@ -458,7 +414,6 @@ private fun ConversationBody(
                     find = find,
                     prompts = prompts,
                     markdownCache = markdownCache,
-                    expandedThinking = expandedThinking,
                     openSubagent = openSubagent,
                     listState = listState,
                     padding = padding,
@@ -496,49 +451,6 @@ private fun ConversationBody(
     if (filePreview != null && !filePreview.hasOverlayOpen) {
         FilePreviewDialogs(filePreview)
     }
-}
-
-@Composable
-private fun ChatBlurSourceBox(
-    backdrop: PageLayerBackdrop?,
-    conversation: Conversation,
-    listState: LazyListState,
-    showEmpty: Boolean,
-    overlayOpen: Boolean,
-    find: ChatFindState,
-    actions: MessageActions,
-    prompts: PromptsUi,
-    pathAttach: PathAttach,
-    sink: IntakeSink,
-    markdownCache: StreamingMarkdownStateCache,
-    bottomBarHeightPx: () -> Int,
-    expandedThinking: ExpandedThinkingTracker,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    val blurFrozen =
-        rememberChatBlurFrozen(
-            backdrop = backdrop,
-            conversation = conversation,
-            listState = listState,
-            showEmpty = showEmpty,
-            overlayOpen = overlayOpen,
-            find = find,
-            actions = actions,
-            prompts = prompts,
-            pathAttach = pathAttach,
-            sink = sink,
-            markdownCache = markdownCache,
-            bottomBarHeightPx = bottomBarHeightPx,
-            containerSize = containerSize,
-            expandedThinking = expandedThinking,
-        )
-    Box(
-        Modifier.fillMaxSize()
-            .onSizeChanged { containerSize = it }
-            .pageBlurSource(backdrop, frozen = blurFrozen, fallbackColor = baseSurfaceColor()),
-        content = content,
-    )
 }
 
 @Composable
@@ -598,7 +510,6 @@ private fun ConversationMessagesLayer(
     find: ChatFindState,
     prompts: PromptsUi,
     markdownCache: StreamingMarkdownStateCache,
-    expandedThinking: ExpandedThinkingTracker,
     openSubagent: (String) -> Unit,
     listState: LazyListState,
     padding: PaddingValues,
@@ -633,7 +544,6 @@ private fun ConversationMessagesLayer(
             find,
             prompts,
             markdownCache,
-            expandedThinking,
             openSubagent,
         ) {
             ChatRows(
@@ -644,7 +554,6 @@ private fun ConversationMessagesLayer(
                 prompts,
                 markdownCache,
                 openSubagent,
-                expandedThinking,
             )
         }
     if (!showEmpty) {

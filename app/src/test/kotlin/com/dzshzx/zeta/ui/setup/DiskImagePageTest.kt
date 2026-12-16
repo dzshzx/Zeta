@@ -29,7 +29,7 @@ class DiskImagePageTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     DiskImageContent(runtime.platform.environment.image, status, onBack = {})
                 }
             }

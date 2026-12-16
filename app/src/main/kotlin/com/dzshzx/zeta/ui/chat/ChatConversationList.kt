@@ -37,10 +37,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
-import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
-import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
-import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import kotlinx.coroutines.delay
@@ -48,6 +45,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 
 private const val IdleHintSeconds = 15
+private const val WaitingRowKey = "chat_waiting"
 
 @Stable
 internal class ChatRows(
@@ -58,7 +56,6 @@ internal class ChatRows(
     val prompts: PromptsUi,
     val markdownCache: StreamingMarkdownStateCache,
     val openSubagent: (String) -> Unit,
-    val expandedThinking: ExpandedThinkingTracker? = null,
 )
 
 internal fun listIndexOf(shown: List<ChatItem>, key: Any, leading: Int): Int =
@@ -137,7 +134,6 @@ private fun ConversationList(
         }
     val hasWaitingHint = conversation.status != null || idleReached || waitingText != null
     val waiting = showsWaiting(conversation, items.lastOrNull(), hasWaitingHint, activityProminent)
-    val pageBackdrop = LocalPageBackdrop.current as? PageLayerBackdrop
     ProvideSelectionScrollViewport(
         scrollable = listState,
         contentPadding = contentPadding,
@@ -150,8 +146,7 @@ private fun ConversationList(
                 Modifier.fillMaxSize()
                     .nestedScroll(earlierPaging)
                     .nestedScroll(swipeKeyboard)
-                    .followBottom(follow, listState)
-                    .invalidateBackdropOnLayoutChange(pageBackdrop, listState),
+                    .followBottom(follow, listState),
             contentPadding = contentPadding,
         ) {
             conversation.earlier?.let { earlier ->
@@ -174,7 +169,7 @@ private fun ConversationList(
                 ChatRow(index, item, rows)
             }
             if (waiting) {
-                item(key = CHAT_WAITING_ITEM_KEY) {
+                item(key = WaitingRowKey) {
                     ConversationWaitingRow(
                         conversation = conversation,
                         waitingText = waitingText,
@@ -330,14 +325,6 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
                             conversation.liveThinkingText(item.id, step.id, step.text)
                         }
                     }
-                val onThinkingExpandedChange =
-                    rows.expandedThinking?.let { tracker ->
-                        remember(tracker, item.id) {
-                            { stepId: String, open: Boolean ->
-                                tracker.setExpanded("${item.id}:$stepId", open)
-                            }
-                        }
-                    }
                 val group = conversation.crewRecords[item.id]
                 val visible =
                     if (group == null || group.hidden.isEmpty()) item
@@ -347,7 +334,6 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
                         visible,
                         onOpenSubagent = rows.openSubagent,
                         liveThinkingText = liveThinkingText,
-                        onThinkingExpandedChange = onThinkingExpandedChange,
                     )
                 }
                 if (group != null) CrewRecords(group, conversation)

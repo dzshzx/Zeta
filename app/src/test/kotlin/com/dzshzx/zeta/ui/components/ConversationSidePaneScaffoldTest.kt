@@ -41,7 +41,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest() {
         visible = initiallyVisible
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 BackHandler(enabled = true) { outerBack++ }
                 ConversationSidePaneScaffold(
                     visible = visible,
@@ -167,7 +167,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest() {
         visible = true
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 Box(Modifier.width(0.dp).fillMaxSize()) {
                     ConversationSidePaneScaffold(
                         visible = visible,
@@ -203,7 +203,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest() {
         visible = false
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 ConversationSidePaneScaffold(
                     visible = visible,
                     backHandlerEnabled = backEnabled,

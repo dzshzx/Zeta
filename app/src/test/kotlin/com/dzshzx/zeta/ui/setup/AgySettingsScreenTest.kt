@@ -75,7 +75,7 @@ class AgySettingsScreenTest : ComposeUiTest() {
                 LocalDeviceSettings provides current.deviceSettings,
                 LocalHubBridge provides current.bridge,
             ) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     AgySettingsScreen(backend = Backends.LOCAL, onBack = onBack)
                 }
             }
@@ -224,7 +224,7 @@ class AgySettingsScreenTest : ComposeUiTest() {
         var draft = AgySettingsDraft(plannerModel = "gemini-4-neon", plannerEffort = "medium")
 
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPage(title = Strings.setupAgySettingsTitle(), onBack = {}) {
                     item(key = "orchestrator") {
                         AgyOrchestratorGroup(
@@ -261,7 +261,7 @@ class AgySettingsScreenTest : ComposeUiTest() {
         var draft = AgySettingsDraft(plannerModel = "gemini-4-neon", plannerEffort = "ultra")
 
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPage(title = Strings.setupAgySettingsTitle(), onBack = {}) {
                     item(key = "orchestrator") {
                         AgyOrchestratorGroup(

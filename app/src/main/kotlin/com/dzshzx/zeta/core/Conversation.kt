@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
@@ -437,8 +436,6 @@ class Conversation(
     private var subagents by mutableStateOf<Map<String, ConvSubagent>>(emptyMap())
 
     private var subagentListViews by mutableStateOf<Map<String, ConvSubagent>>(emptyMap())
-
-    private var subagentVersion by mutableIntStateOf(0)
 
     /** 看着的协同工作板快照（中枢 `swarm` 返回的合并并本地化好的只读快照）。 */
     var swarmBoard by mutableStateOf<SwarmPage?>(null)
@@ -901,8 +898,6 @@ class Conversation(
     /** 供子代理详情页列表订阅的过滤快照：折叠思考或已有非空流式正文纯追加期间保持引用稳定。 */
     internal fun subagentListView(toolUseId: String): ConvSubagent? = subagentListViews[toolUseId]
 
-    internal fun subagentLiveVersion(): Int = subagentVersion
-
     /** 按工作组与步骤 id 取子代理的完整实时思考正文，仅在对应思考行展开且运行中时订阅。 */
     internal fun liveSubagentThinkingText(
         toolUseId: String,
@@ -930,7 +925,6 @@ class Conversation(
     fun clearSubagent(toolUseId: String) {
         subagents = subagents - toolUseId
         subagentListViews = subagentListViews - toolUseId
-        subagentVersion++
     }
 
     internal fun coreSubagent(subagent: ConvSubagent) {
@@ -944,7 +938,6 @@ class Conversation(
             return
         }
         subagents = subagents + (subagent.toolUseId to subagent)
-        subagentVersion++
         if (
             prevView == null || classifySubagentChange(prevView, subagent) == SubagentChange.Other
         ) {
@@ -1158,7 +1151,6 @@ class Conversation(
         if (effects.clearSubagentsAndSwarm) {
             subagents = emptyMap()
             subagentListViews = emptyMap()
-            subagentVersion++
             swarmBoard = null
             agentTreeBoard = null
             workflowPage = null

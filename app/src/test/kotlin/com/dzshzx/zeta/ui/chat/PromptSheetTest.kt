@@ -79,7 +79,7 @@ class PromptSheetTest : ComposeUiTest() {
         val paneOpen = mutableStateOf(true)
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -110,7 +110,7 @@ class PromptSheetTest : ComposeUiTest() {
         val replies = mutableListOf<Pair<String, PermissionReply>>()
         var prompt by mutableStateOf<PermissionRequest?>(ask("r1"))
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     PromptSheet(
                         prompt = prompt,
@@ -161,7 +161,7 @@ class PromptSheetTest : ComposeUiTest() {
             )
         val replies = mutableListOf<PermissionReply>()
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     PromptSheet(
                         prompt = request,
@@ -206,7 +206,7 @@ class PromptSheetTest : ComposeUiTest() {
         var paneOpen by mutableStateOf(true)
         var outerBacks = 0
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 BackHandler { outerBacks++ }
                 Scaffold {
                     if (find.active) {
@@ -264,7 +264,7 @@ class PromptSheetTest : ComposeUiTest() {
         conv.core { it.copy(prompts = listOf(request)) }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -322,7 +322,7 @@ class PromptSheetTest : ComposeUiTest() {
         runtime.conversations.current.core { it.copy(prompts = listOf(q1)) }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -426,7 +426,7 @@ class PromptSheetTest : ComposeUiTest() {
             )
         val replies = mutableListOf<PermissionReply>()
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     PromptSheet(
                         prompt = request,
@@ -506,7 +506,7 @@ class PromptSheetTest : ComposeUiTest() {
             )
         var submitted: Map<String, List<String>>? = null
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     PromptSheet(
                         prompt = request,
@@ -561,7 +561,7 @@ class PromptSheetTest : ComposeUiTest() {
         }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -634,7 +634,7 @@ class PromptSheetTest : ComposeUiTest() {
         }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -687,7 +687,7 @@ class PromptSheetTest : ComposeUiTest() {
 
         var prompt by mutableStateOf<PermissionRequest?>(longReason)
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     PromptSheet(
                         prompt = prompt,
@@ -789,7 +789,7 @@ class PromptSheetTest : ComposeUiTest() {
         )
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},

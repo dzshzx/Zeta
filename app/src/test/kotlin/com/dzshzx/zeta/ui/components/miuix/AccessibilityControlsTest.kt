@@ -35,7 +35,7 @@ class AccessibilityControlsTest : ComposeUiTest() {
     @Test
     fun longPressMenuExposesCustomActionToOpenMenu() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     Box(Modifier.fillMaxSize()) {
                         LongPressMenu(
@@ -62,7 +62,7 @@ class AccessibilityControlsTest : ComposeUiTest() {
     @Test
     fun disabledLongPressMenuOmitsCustomAction() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 LongPressMenu(
                     entries = listOf(MenuEntry(listOf(MenuItem("复制", onClick = {})))),
                     enabled = false,
@@ -81,7 +81,7 @@ class AccessibilityControlsTest : ComposeUiTest() {
     fun segmentedTabsExposesDisabledSemantics() {
         var selected = 0
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 SegmentedTabs(
                     tabs = listOf("预览", "编辑"),
                     selectedIndex = 0,
@@ -103,7 +103,7 @@ class AccessibilityControlsTest : ComposeUiTest() {
     fun segmentedTabsEnabledAllowsSelection() {
         var selected = 0
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 SegmentedTabs(
                     tabs = listOf("预览", "编辑"),
                     selectedIndex = 0,
@@ -125,7 +125,7 @@ class AccessibilityControlsTest : ComposeUiTest() {
     fun disabledDropdownFieldExposesButtonDisabledSemanticsAndBlocksMenu() {
         var picked = ""
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     Column(Modifier.fillMaxWidth()) {
                         DropdownField(
@@ -170,7 +170,7 @@ class AccessibilityControlsTest : ComposeUiTest() {
     @Test
     fun compactTextFieldForwardsPlaceholderLabelAndHidesOverlayText() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 TextField(
                     value = "",
                     onValueChange = {},
@@ -199,7 +199,7 @@ class AccessibilityControlsTest : ComposeUiTest() {
     fun disabledClearGlassActionPillExposesButtonDisabledSemantics() {
         var clicks = 0
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 ClearGlassActionPill(
                     text = "新建会话",
                     onClick = { clicks++ },

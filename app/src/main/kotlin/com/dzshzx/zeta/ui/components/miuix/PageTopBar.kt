@@ -34,15 +34,14 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
-import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 页面的玻璃顶栏（对标 Miuix `GlassTopAppBar` 默认做法），页面骨架（[MiuixPageScaffold]）、聊天页和看图页都用它：
- * - [isContentScrolled] 后铺一条上方保底不透明、底端按固定高度五次平滑渐隐并向下延展 [TopBarBandOverhang] 的渐变色带，
- *   不叠加整条渐进模糊和二次离屏录制；[band] 可覆盖默认色带（看图页传透明并自绘暗色渐变）。
- * - 按钮槽里的 [IconActionButton] 直接采样整页 [backdrop] 呈现柔光玻璃圆钮。
+ * 页面的玻璃顶栏（对标 Miuix `GlassTopAppBar` 布局），页面骨架（[MiuixPageScaffold]）、聊天页和看图页都用它：
+ * - [isContentScrolled] 后铺一条上方保底不透明、底端按固定高度五次平滑渐隐并向下延展 [TopBarBandOverhang] 的渐变色带；[band]
+ *   可覆盖默认色带（看图页传透明并自绘暗色渐变）。
+ * - 按钮槽里的 [IconActionButton] 呈现半透明玻璃圆钮（无实时背景模糊采样）。
  * - [centeredTitle] 为 true 或提供 [titleContent] 时，标题区按左右 [navigationIcon] / [actions] 实测宽度对称避让并水平居中。
  * - 顶栏容器本身不拦截触摸，只有按钮槽（[navigationIcon]、[actions]）、[bottomContent] 和 [titleContent]
  *   内的可点击件接触摸，空白处和纯文本标题直接透给下面的页面。
@@ -52,7 +51,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun PageTopBar(
     title: String,
     isContentScrolled: Boolean,
-    backdrop: Backdrop?,
     modifier: Modifier = Modifier,
     centeredTitle: Boolean = false,
     navigationIcon: @Composable () -> Unit = {},
@@ -63,32 +61,30 @@ fun PageTopBar(
     subtitle: String = "",
 ) {
     val useCenteredTitle = centeredTitle || titleContent != null
-    PageBlurHost(backdrop) {
-        EdgeBarHost(floating = isContentScrolled) {
-            PageTopBarLayout(
-                modifier = modifier,
-                useCenteredTitle = useCenteredTitle,
-                background = {
-                    TopBarBand(
-                        surface = MiuixTheme.colorScheme.surface,
-                        visible = isContentScrolled,
-                        band = band,
-                        modifier = Modifier.testTag(PageTopBarBackgroundTag),
-                    )
-                },
-                navigationIcon = navigationIcon,
-                title = {
-                    PageTopBarTitle(
-                        title = title,
-                        subtitle = subtitle,
-                        centered = useCenteredTitle,
-                        titleContent = titleContent,
-                    )
-                },
-                actions = actions,
-                bottomContent = bottomContent,
-            )
-        }
+    EdgeBarHost {
+        PageTopBarLayout(
+            modifier = modifier,
+            useCenteredTitle = useCenteredTitle,
+            background = {
+                TopBarBand(
+                    surface = MiuixTheme.colorScheme.surface,
+                    visible = isContentScrolled,
+                    band = band,
+                    modifier = Modifier.testTag(PageTopBarBackgroundTag),
+                )
+            },
+            navigationIcon = navigationIcon,
+            title = {
+                PageTopBarTitle(
+                    title = title,
+                    subtitle = subtitle,
+                    centered = useCenteredTitle,
+                    titleContent = titleContent,
+                )
+            },
+            actions = actions,
+            bottomContent = bottomContent,
+        )
     }
 }
 

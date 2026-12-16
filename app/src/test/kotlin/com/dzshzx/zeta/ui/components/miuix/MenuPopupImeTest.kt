@@ -32,7 +32,7 @@ class MenuPopupImeTest : ComposeUiTest() {
         var show by mutableStateOf(false)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.padding(top = 400.dp, start = 16.dp)) {

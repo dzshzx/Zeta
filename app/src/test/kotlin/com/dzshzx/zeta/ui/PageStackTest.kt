@@ -25,9 +25,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
-import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
-import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.whileStarted
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -177,25 +174,22 @@ class PageStackTest {
     }
 
     @Test
-    fun settledTopPageOccludesUnderlyingDrawsAndBackdropRecordingAndResumesOnPop() {
+    fun settledTopPageOccludesUnderlyingDrawsAndResumesOnPop() {
         val stack = PageStack()
         var counter by mutableIntStateOf(0)
         var seenInUi = -1
         var underlyingDraws = 0
         var savedText = ""
-        var backdrop: PageLayerBackdrop? = null
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = true) {
+            ZetaTheme(darkTheme = false) {
                 Box(Modifier.fillMaxSize()) {
                     ProvidePageOcclusion(occluded = stack.occludesUnderlying) {
-                        val layer = rememberPageBackdrop()
-                        backdrop = layer
                         val seen = whileStarted { counter }
                         seenInUi = seen
                         val remembered by rememberSaveable { mutableStateOf("kept") }
                         savedText = remembered
                         Box(
-                            Modifier.fillMaxSize().pageBlurSource(layer).drawBehind {
+                            Modifier.fillMaxSize().drawBehind {
                                 counter
                                 underlyingDraws++
                             },
@@ -208,26 +202,18 @@ class PageStackTest {
         compose.waitForIdle()
         assertFalse(stack.occludesUnderlying)
         assertEquals(0, seenInUi)
-        val initialRecords = backdrop!!.recordCount
-        assertTrue(initialRecords > 0)
 
         compose.runOnIdle { stack.open(AppPage.Settings) }
         compose.waitForIdle()
         assertTrue("全屏子页进场静止后应标记遮挡底层", stack.occludesUnderlying)
 
         val drawsAtSettle = underlyingDraws
-        val recordsAtSettle = backdrop!!.recordCount
         repeat(3) { step ->
             compose.runOnIdle { counter = step + 1 }
             compose.waitForIdle()
         }
         assertEquals("被静止全屏页遮挡期间，底层 whileStarted 不应继续推进", 0, seenInUi)
         assertEquals("被静止全屏页遮挡期间，底层不应发生重绘", drawsAtSettle, underlyingDraws)
-        assertEquals(
-            "被静止全屏页遮挡期间，底层 PageLayerBackdrop 不应重录",
-            recordsAtSettle,
-            backdrop!!.recordCount,
-        )
 
         back()
         assertFalse("退出栈顶页后应立刻解除遮挡恢复底层", stack.occludesUnderlying)
@@ -238,7 +224,6 @@ class PageStackTest {
         compose.waitForIdle()
         assertEquals(4, seenInUi)
         assertTrue(underlyingDraws > drawsAtSettle)
-        assertTrue(backdrop!!.recordCount > recordsAtSettle)
     }
 
     @Composable

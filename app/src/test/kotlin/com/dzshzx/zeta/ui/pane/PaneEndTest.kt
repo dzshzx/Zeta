@@ -78,7 +78,7 @@ class PaneEndTest : ComposeUiTest() {
         runtime = Fixtures.readyRuntime(app, transport = transport)
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) { TestSessionPane(sessions) }
+                ZetaTheme { TestSessionPane(sessions) }
             }
         }
     }

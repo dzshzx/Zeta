@@ -74,7 +74,7 @@ class ScheduleEditorClosingTest {
         val runtime = Fixtures.readyRuntime(app)
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ScheduleScreen(
                         backend = Backends.LOCAL,
                         onBack = {},
@@ -166,7 +166,7 @@ class ScheduleEditorClosingTest {
     fun cancelledCwdDialogKeepsTheTypedTextWhileFadingOut() {
         var visible by mutableStateOf(true)
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPage(
                     title = "设置",
                     dialogs = {
@@ -206,7 +206,7 @@ class ScheduleEditorClosingTest {
     fun crossingMidnightWhileTheDateDialogIsOpenKeepsThePickedDate() {
         var today by mutableStateOf(LocalDate.of(2026, 12, 5))
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPage(
                     title = "设置",
                     dialogs = {

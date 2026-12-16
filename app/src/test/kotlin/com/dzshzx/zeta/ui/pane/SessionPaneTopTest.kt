@@ -58,7 +58,7 @@ class SessionPaneTopTest : ComposeUiTest() {
         val runtime = Fixtures.readyRuntime(app)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 ProvideAppModules(runtime) { TestSessionPane(sessions) }
             }
         }

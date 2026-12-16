@@ -100,8 +100,7 @@ val ChatPanelShape: Shape = glassOutlineShape(ChatPanelGlassShape)
 val ChatPanelContentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
 
 /**
- * 浮在正文或网页上的柔光玻璃面板表面（输入栏、查找栏、状态横条、保存浮条、确认栏共用）：走 `shading = false` 降采样模糊与官方柔光叠色，无背景图或位于玻璃面板内时退回
- * [floatSurface]。仅用于 [pageBlurSource] 录制范围之外的浮层，放在录制范围内会自采样。
+ * 浮在正文或网页上的半透明玻璃面板表面（输入栏、查找栏、状态横条、保存浮条、确认栏共用）：轻量半透明填充 + 边缘高光描边 + 缓存柔和投影，位于玻璃面板内时退回 [floatSurface]。
  */
 @Composable
 fun Modifier.glassFloatSurface(
@@ -110,10 +109,9 @@ fun Modifier.glassFloatSurface(
 ): Modifier {
     val resolvedOutline = fallbackShape ?: remember(shape) { glassOutlineShape(shape) }
     return clearGlass(
-        backdrop = currentGlassBackdrop(),
         shape = shape,
         edgeShape = resolvedOutline,
-        material = ClearGlass.floatPanelMaterial(),
+        fill = ClearGlass.floatPanelFill(),
         stroke = ClearGlass.middleStroke(),
         shadow = ClearGlass.shadow(),
         fallback = { Modifier.floatSurface(resolvedOutline) },

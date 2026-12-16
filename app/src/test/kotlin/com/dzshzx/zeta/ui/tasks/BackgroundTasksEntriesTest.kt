@@ -78,7 +78,7 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
         }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     BackgroundTasksScreen(
                         scope = scope(conv.key),
                         onBack = {},
@@ -182,7 +182,7 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
         val runtime = Fixtures.readyRuntime(app)
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     AgentTreeBoardPage(board = board, onBack = {}, onOpenNode = { opened = it })
                 }
             }
@@ -224,7 +224,7 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
         try {
             compose.setContent {
                 ProvideAppModules(runtime) {
-                    ZetaTheme(windowBackdrop = false) {
+                    ZetaTheme {
                         AgentTreeBoardPage(board = board, onBack = {})
                     }
                 }

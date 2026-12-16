@@ -19,7 +19,6 @@ import com.dzshzx.zeta.ui.components.miuix.AnchoredTooltip
 import com.dzshzx.zeta.ui.components.miuix.ClearGlassButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
-import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -43,7 +42,6 @@ fun BarButton(
     AnchoredTooltip(text = description, modifier = modifier, enabled = enabled) {
         ClearGlassButton(
             onClick = onClick,
-            backdrop = currentGlassBackdrop(),
             modifier = Modifier.semantics { contentDescription = description },
             enabled = enabled,
             size = IconButtonSize.Medium.box,

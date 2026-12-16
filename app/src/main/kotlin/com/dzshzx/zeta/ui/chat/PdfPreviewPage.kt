@@ -60,10 +60,7 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
-import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
-import com.dzshzx.zeta.ui.components.miuix.scrollableBlurBlocked
-import com.dzshzx.zeta.ui.components.miuix.scrollableBlurPositionKey
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -224,24 +221,6 @@ internal fun PdfPreviewPage(target: PdfPreviewTarget, onBack: () -> Unit) {
         subtitle = subtitle,
         onBack = onBack,
         isContentScrolled = scrolled,
-        blurBlocked = {
-            scrollableBlurBlocked(
-                usesLazyList = true,
-                listState = listState,
-                verticalScroll = hScroll,
-            )
-        },
-        blurExtraKey = {
-            Triple(
-                state,
-                currentPage,
-                scrollableBlurPositionKey(
-                    usesLazyList = true,
-                    listState = listState,
-                    verticalScroll = hScroll,
-                ),
-            )
-        },
         actions = {
             FilePreviewMenu {
                 copyPath(target.path)
@@ -350,11 +329,7 @@ private fun PdfPagesViewport(
         ) {
             LazyColumn(
                 state = listState,
-                modifier =
-                    Modifier.width(viewportWidth * scale)
-                        .fillMaxHeight()
-                        .miuixPageScroll()
-                        .invalidateBackdropOnLayoutChange(listState),
+                modifier = Modifier.width(viewportWidth * scale).fillMaxHeight().miuixPageScroll(),
                 contentPadding = contentPadding,
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),

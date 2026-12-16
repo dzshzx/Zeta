@@ -38,7 +38,7 @@ class DayPillsTest : ComposeUiTest() {
             UiLanguage.current = UiLanguage.ENGLISH
             var days by mutableStateOf(setOf(DayOfWeek.MONDAY))
             compose.setContent {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     CompositionLocalProvider(LocalDensity provides Density(2f, fontScale = 1.8f)) {
                         Box(Modifier.width(280.dp)) { DayPills({ days }) { days = it } }
                     }

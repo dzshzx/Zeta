@@ -65,7 +65,7 @@ class SessionReorderA11yTest : ComposeUiTest() {
 
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 ProvideAppModules(runtime) { TestSessionPane(runtime.sessionList.sessions) }
             }
         }

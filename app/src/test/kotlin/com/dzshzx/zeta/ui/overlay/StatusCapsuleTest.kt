@@ -54,7 +54,7 @@ class StatusCapsuleTest : ComposeUiTest() {
                 this.expanded = true
             }
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) { StatusCapsule(expanded, NoCapsuleControls) }
+            ZetaTheme { StatusCapsule(expanded, NoCapsuleControls) }
         }
         compose.onNodeWithContentDescription(Strings.overlaySupplement()).assertExists()
         compose.onNodeWithText("整理相册里的截图").assertExists()
@@ -80,7 +80,7 @@ class StatusCapsuleTest : ComposeUiTest() {
             }
         try {
             compose.setContent {
-                ZetaTheme(windowBackdrop = false) { StatusCapsule(state, NoCapsuleControls) }
+                ZetaTheme { StatusCapsule(state, NoCapsuleControls) }
             }
             entries(Strings.overlayResume()).assertCountEquals(1)
             entries(Strings.overlayTakeOver()).assertCountEquals(0)
@@ -134,7 +134,7 @@ class StatusCapsuleTest : ComposeUiTest() {
                 this.expanded = true
             }
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) { StatusCapsule(expanded, NoCapsuleControls) }
+            ZetaTheme { StatusCapsule(expanded, NoCapsuleControls) }
         }
         compose.onNodeWithContentDescription(Strings.overlaySupplement()).assertDoesNotExist()
         compose.onNodeWithText("电脑在操作").assertDoesNotExist()
@@ -175,7 +175,7 @@ class StatusCapsuleTest : ComposeUiTest() {
         val collapsedWindow = CapsuleLayout.windowWidth(expanded = false, hasScreen = false).dp
         val expandedWindow = CapsuleLayout.windowWidth(expanded = true, hasScreen = false).dp
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Column {
                     for ((tag, state, width) in
                         listOf(
@@ -246,7 +246,7 @@ class StatusCapsuleTest : ComposeUiTest() {
                 }
             }
         compose.mainClock.autoAdvance = false
-        compose.setContent { ZetaTheme(windowBackdrop = false) { StatusCapsule(state, controls) } }
+        compose.setContent { ZetaTheme { StatusCapsule(state, controls) } }
         advanceUi(300)
         compose.onNode(hasSetTextAction()).performTextInput("补充一句")
         compose.waitForIdle()

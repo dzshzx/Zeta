@@ -130,7 +130,7 @@ class DebianDirectSwitchTest : ComposeUiTest() {
                         outcomes.removeFirst()
                     },
             ) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     HostSettingsScreen(
                         backend = id,
                         onBack = {},

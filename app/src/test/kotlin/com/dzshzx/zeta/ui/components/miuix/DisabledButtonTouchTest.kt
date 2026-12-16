@@ -21,7 +21,7 @@ class DisabledButtonTouchTest : ComposeUiTest() {
 
     private fun showOverLayer(button: @Composable () -> Unit) {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Box(Modifier.size(200.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.matchParentSize().clickable { under++ })
                     button()

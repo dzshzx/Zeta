@@ -88,7 +88,7 @@ class ComposerPhotosTest : ComposeUiTest() {
             }
         compose.setContent {
             ProvideAppModules(runtime, LocalActivityResultRegistryOwner provides owner) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},

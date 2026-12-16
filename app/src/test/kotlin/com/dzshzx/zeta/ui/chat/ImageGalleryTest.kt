@@ -54,7 +54,7 @@ class ImageGalleryTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     AnswerBlock(item, remember { StreamingMarkdownStateCache() })
                 }
             }

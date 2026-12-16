@@ -159,7 +159,7 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         compose.setContent {
             CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
                 ProvideAppModules(runtime) {
-                    ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                    ZetaTheme(darkTheme = false) {
                         AnswerBlock(
                             item = AnswerItem("a1", markdown, streaming = false),
                             cache = cache,
@@ -246,7 +246,7 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         compose.setContent {
             CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
                 ProvideAppModules(runtime) {
-                    ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                    ZetaTheme(darkTheme = false) {
                         val streamingIds = setOfNotNull(item.id.takeIf { item.streaming })
                         LaunchedEffect(streamingIds) { cache.discardWhenUnused(streamingIds) }
                         AnswerBlock(
@@ -296,7 +296,7 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
-                ZetaWindowRoot(runtime, windowBackdrop = false) {
+                ZetaWindowRoot(runtime) {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -398,7 +398,7 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     MonoBlock(body, Modifier.testTag("code"))
                 }
             }
@@ -423,7 +423,7 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         val body = "שלום עולם"
         lateinit var layout: TextLayoutResult
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 SelectableText(body, TextStyle.Default, onTextLayout = { layout = it })
             }
         }
@@ -441,7 +441,7 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     list = rememberLazyListState()
                     ProvideSelectionScrollViewport(list, modifier = Modifier.fillMaxSize()) {
                         LazyColumn(
@@ -485,7 +485,7 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     list = rememberLazyListState()
                     LazyStaticMarkdown(
                         body,
@@ -525,7 +525,7 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     TextSelectionContainer(Modifier.testTag("box")) {
                         Column(Modifier.fillMaxSize()) {
                             SelectableText("alpha", TextStyle.Default)
@@ -558,7 +558,7 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     list = rememberLazyListState()
                     scope = rememberCoroutineScope()
                     LazyStaticMarkdown(
@@ -637,7 +637,7 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     when (mode) {
                         0 ->
                             ArtifactDocumentPage(

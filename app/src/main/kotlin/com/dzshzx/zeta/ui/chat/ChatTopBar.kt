@@ -45,7 +45,6 @@ import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -68,7 +67,6 @@ internal fun ChatTopBarTitle(conversation: Conversation, usable: Boolean, lane: 
 
 @Composable
 internal fun ChatTopBar(
-    backdrop: PageLayerBackdrop?,
     listState: LazyListState?,
     onOpenPane: (() -> Unit)?,
     onNewChat: () -> Unit,
@@ -89,7 +87,6 @@ internal fun ChatTopBar(
     PageTopBar(
         title = "",
         isContentScrolled = scrolled,
-        backdrop = backdrop,
         centeredTitle = true,
         navigationIcon = {
             onOpenPane?.let {

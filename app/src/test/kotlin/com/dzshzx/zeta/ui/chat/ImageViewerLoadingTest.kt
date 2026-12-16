@@ -41,7 +41,7 @@ class ImageViewerLoadingTest : ComposeUiTest() {
         ImageStore.clearMemory()
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ImageViewer(refs = listOf(ref), start = 0, onDismiss = {})
                 }
             }
@@ -90,7 +90,7 @@ class ImageViewerLoadingTest : ComposeUiTest() {
         ImageStore.clearMemory()
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ImageViewer(refs = refs.value, start = 0, onDismiss = {})
                 }
             }

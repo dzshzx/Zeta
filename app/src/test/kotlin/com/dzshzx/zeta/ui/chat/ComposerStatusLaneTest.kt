@@ -88,7 +88,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         var lastRead = 0
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     CompositionLocalProvider(LocalPageOccluded provides covered) {
                         AgentDock(
                             LaneAgentSummary("代理", "", StatusTone.Running, false, 1, true),
@@ -145,7 +145,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
 
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -192,7 +192,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
 
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     val listState = rememberLazyListState()
                     val follow = rememberFollowBottom(listState, following = true)
                     ComposerStatusLane(
@@ -228,7 +228,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
 
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -273,7 +273,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
 
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -400,7 +400,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         conv.core { it.copy(busy = true, process = true, turnActivity = live) }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -459,7 +459,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
 
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     Scaffold { _ ->
                         ComposerStatusSheet(
                             show = true,
@@ -570,7 +570,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             )
         }
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 val base = LocalDensity.current
                 CompositionLocalProvider(
                     LocalDensity provides Density(base.density, fontScale = fontScale),
@@ -599,7 +599,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         val (runtime, _) = coexistRuntimeAndTodos()
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -622,7 +622,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         try {
             compose.setContent {
                 ProvideAppModules(runtime) {
-                    ZetaTheme(windowBackdrop = false) {
+                    ZetaTheme {
                         ChatScreen(
                             onOpenPane = {},
                             onOpenSettings = {},
@@ -654,7 +654,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         val (runtime, todos) = coexistRuntimeAndTodos()
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -891,7 +891,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
 
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     val listState = rememberLazyListState()
                     follow = rememberFollowBottom(listState, following = true)
                     ComposerStatusLane(

@@ -34,7 +34,7 @@ class MenuPopupTest : ComposeUiTest() {
         var show by mutableStateOf(false)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.align(align).padding(top = 200.dp, start = 16.dp)) {
@@ -82,7 +82,7 @@ class MenuPopupTest : ComposeUiTest() {
     fun rightAlignedOnIconButton() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.align(Alignment.TopCenter).padding(top = 200.dp)) {

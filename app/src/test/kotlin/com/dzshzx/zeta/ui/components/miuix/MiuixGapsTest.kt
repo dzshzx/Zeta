@@ -6,9 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -17,18 +15,14 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 
 /**
@@ -40,7 +34,7 @@ class MiuixGapsTest : ComposeUiTest() {
         var inner = Color.Unspecified
         var outer = Color.Unspecified
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 outer = LocalContentColor.current
                 IconButton(onClick = {}, enabled = false, modifier = Modifier.testTag("button")) {
                     inner = LocalContentColor.current
@@ -60,7 +54,7 @@ class MiuixGapsTest : ComposeUiTest() {
     fun stringTextFieldStartsWithCursorAtStart() {
         var text by mutableStateOf("/workspace")
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 TextField(value = text, onValueChange = { text = it }, singleLine = true)
             }
         }
@@ -76,7 +70,7 @@ class MiuixGapsTest : ComposeUiTest() {
     @Test
     fun tabRowWithContourIgnoresCallerWidth() {
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 Box(Modifier.width(300.dp)) {
                     TabRowWithContour(
                         tabs = listOf("A", "B"),
@@ -93,20 +87,6 @@ class MiuixGapsTest : ComposeUiTest() {
             300f,
             (bounds.right - bounds.left).value,
             0.5f,
-        )
-    }
-
-    /**
-     * 补丁在 `ClearGlass.kt`（`glassOutlineShape`）与 `Sheets.kt`：Miuix `GlassShape.createOutline`
-     * 只返回普通圆弧。
-     */
-    @Test
-    fun glassShapeOutlineFallsBackToCircularRoundRect() {
-        val outline =
-            GlassShape(32.dp).createOutline(Size(600f, 800f), LayoutDirection.Ltr, Density(2f))
-        assertTrue(
-            "Miuix 的 GlassShape.createOutline 已经输出连续曲率 Path：评估删掉本地 ContinuousRoundedShape 外描边补丁",
-            outline is Outline.Rounded,
         )
     }
 }

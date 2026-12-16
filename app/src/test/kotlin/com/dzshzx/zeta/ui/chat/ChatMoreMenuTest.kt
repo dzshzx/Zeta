@@ -55,7 +55,7 @@ class ChatMoreMenuTest : ComposeUiTest() {
         runtime = Fixtures.readyRuntime(app, transport = transport)
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},

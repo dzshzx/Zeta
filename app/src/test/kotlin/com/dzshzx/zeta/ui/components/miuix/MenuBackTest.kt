@@ -57,7 +57,7 @@ class MenuBackTest : ComposeUiTest() {
         var enabled by mutableStateOf(true)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     Box(Modifier.fillMaxSize()) {
                         LongPressMenu(
@@ -98,7 +98,7 @@ class MenuBackTest : ComposeUiTest() {
         val menu = MenuState()
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 BackHandler(onBack = onPageBack)
                 Scaffold {
                     Box(Modifier.fillMaxSize()) {

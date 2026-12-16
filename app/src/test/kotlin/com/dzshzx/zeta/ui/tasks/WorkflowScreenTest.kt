@@ -29,7 +29,7 @@ class WorkflowScreenTest : ComposeUiTest() {
 
     private fun show() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 WorkflowPageView(
                     page = page,
                     onBack = {},

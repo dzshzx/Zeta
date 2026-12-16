@@ -35,7 +35,7 @@ class ComposerFocusTest : ComposeUiTest() {
         extraField: Boolean = false,
     ) {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Column {
                     if (extraField) {
                         val other = remember { TextFieldState() }

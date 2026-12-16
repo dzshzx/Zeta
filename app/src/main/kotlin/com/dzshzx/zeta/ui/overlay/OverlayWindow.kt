@@ -29,7 +29,6 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.ui.app.ZetaWindowRoot
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
-import com.dzshzx.zeta.ui.components.miuix.LocalMiuixBlurEnabled
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
 /**
@@ -67,12 +66,9 @@ internal class OverlayWindow(
             setViewTreeSavedStateRegistryOwner(this@OverlayWindow)
             setContent {
                 ZetaWindowRoot(ZetaRuntime.get(service.application), fillMaxSize = fillMaxSize) {
-                    // 部分 ROM 给悬浮层分配软件 Canvas，Miuix 的连续圆角和毛玻璃用 RuntimeShader，它只看系统版本，所以悬浮层里都关掉：
-                    // 圆角退回普通圆角，弹出的东西用不透明底色。
                     // 悬浮窗不在 Miuix 的 Scaffold 里：要弹东西用 Window* 版本
                     CompositionLocalProvider(
                         LocalSquircleEnabled provides false,
-                        LocalMiuixBlurEnabled provides false,
                         LocalLongPressMenuEnabled provides false,
                         LocalUriHandler provides uriHandler,
                     ) {

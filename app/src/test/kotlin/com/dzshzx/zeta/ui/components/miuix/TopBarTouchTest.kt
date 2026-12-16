@@ -36,7 +36,7 @@ class TopBarTouchTest : ComposeUiTest() {
 
     private fun show() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPage(
                     title = "设置",
                     onBack = { backs++ },
@@ -97,7 +97,7 @@ class TopBarTouchTest : ComposeUiTest() {
     fun topBarBottomContentStillTakesTaps() {
         var searched = 0
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPageScaffold(
                     title = "设置",
                     topBarBottomContent = {
@@ -153,7 +153,7 @@ class TopBarTouchTest : ComposeUiTest() {
     fun clickableTitleContentStillTakesTaps() {
         var titleClicks = 0
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Box {
                     LazyColumn(state = state) {
                         items(60) { i ->
@@ -168,7 +168,6 @@ class TopBarTouchTest : ComposeUiTest() {
                     PageTopBar(
                         title = "",
                         isContentScrolled = true,
-                        backdrop = null,
                         centeredTitle = true,
                         titleContent = {
                             Text(TITLE_PILL, Modifier.clickable { titleClicks++ })
@@ -187,11 +186,10 @@ class TopBarTouchTest : ComposeUiTest() {
     @Test
     fun backgroundBandMatchesTopBarBounds() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 PageTopBar(
                     title = "设置",
                     isContentScrolled = true,
-                    backdrop = null,
                     modifier = Modifier.testTag(TOP_BAR),
                     centeredTitle = true,
                 )

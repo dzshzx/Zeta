@@ -122,7 +122,7 @@ class SshKeyImportControllerTest : ComposeUiTest() {
     @Test
     fun passphraseDialogDisplaysInlineError() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPage(
                     title = Strings.sshKeyTitle(),
                     onBack = {},

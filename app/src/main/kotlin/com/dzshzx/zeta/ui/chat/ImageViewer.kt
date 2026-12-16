@@ -79,13 +79,9 @@ import com.dzshzx.zeta.ui.components.miuix.GlassPillGroupHeight
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
-import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
-import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.topBarFallbackScrim
 import java.time.LocalDateTime
 import kotlin.math.abs
@@ -137,15 +133,11 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
     ) {
         ImmersiveWindow()
         MiuixTheme(colors = dark) {
-            val pageBackdrop = rememberPageBackdrop()
             AnimatedVisibility(shown, enter = fadeIn(tween(220)), exit = fadeOut(tween(180))) {
                 Box(Modifier.fillMaxSize()) {
                     Box(
                         Modifier.fillMaxSize()
-                            .pageBlurSource(
-                                pageBackdrop,
-                                fallbackColor = MiuixTheme.colorScheme.surface,
-                            )
+                            .background(MiuixTheme.colorScheme.surface)
                             .pointerInput(pager) {
                                 pinchGestures { zooms.getOrPut(pager.currentPage) { ZoomState() } }
                             },
@@ -166,17 +158,15 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
                             )
                         }
                     }
-                    PageBlurHost(pageBackdrop) {
-                        val page = pager.currentPage
-                        latest.getOrNull(page)?.let {
-                            ViewerBars(
-                                chrome,
-                                pager,
-                                it,
-                                originals[imageContext.cacheKey(it, backend)],
-                                close,
-                            )
-                        }
+                    val page = pager.currentPage
+                    latest.getOrNull(page)?.let {
+                        ViewerBars(
+                            chrome,
+                            pager,
+                            it,
+                            originals[imageContext.cacheKey(it, backend)],
+                            close,
+                        )
                     }
                 }
             }
@@ -217,7 +207,6 @@ private fun ViewerBars(
 
 @Composable
 private fun ViewerTopBar(title: String, onBack: () -> Unit) {
-    val backdrop = LocalPageBackdrop.current
     Box(
         Modifier.fillMaxWidth()
             .topBarFallbackScrim(
@@ -228,7 +217,6 @@ private fun ViewerTopBar(title: String, onBack: () -> Unit) {
         PageTopBar(
             title = title,
             isContentScrolled = true,
-            backdrop = backdrop,
             band = SolidColor(Color.Transparent),
             navigationIcon = {
                 IconActionButton(

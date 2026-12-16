@@ -50,7 +50,7 @@ class SwarmBoardFeedOrderTest : ComposeUiTest() {
 
     private fun show(onLoadEarlier: () -> Unit = {}) {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 SwarmBoardPage(
                     board = board,
                     onBack = {},

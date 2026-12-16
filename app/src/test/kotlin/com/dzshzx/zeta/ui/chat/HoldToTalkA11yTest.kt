@@ -52,7 +52,7 @@ class HoldToTalkA11yTest : ComposeUiTest() {
         val fake = FakeTalkInput()
         val voice = HoldToTalk(fake, ToastSink { _, _ -> })
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 val talk by fake.state.collectAsState()
                 val haptics = LocalHapticFeedback.current
                 Box(

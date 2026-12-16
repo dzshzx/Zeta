@@ -30,7 +30,7 @@ class MiuixPageCollapseTest : ComposeUiTest() {
     @Test
     fun rendersSingleCenteredCompactTitle() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPage(title = TITLE, onBack = {}) {
                     items(10) { i -> Text("item $i", Modifier.fillMaxWidth().height(80.dp)) }
                 }
@@ -56,7 +56,7 @@ class MiuixPageCollapseTest : ComposeUiTest() {
         var showBanner by mutableStateOf(false)
         var showSecondBanner by mutableStateOf(false)
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPage(title = TITLE, onBack = {}, listState = state) {
                     if (showSecondBanner) {
                         item(key = "banner2") {
@@ -93,7 +93,7 @@ class MiuixPageCollapseTest : ComposeUiTest() {
     @Test
     fun bottomBarStaysAtBottomWithoutCollapsingContent() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPageScaffold(
                     title = TITLE,
                     onBack = {},
@@ -139,7 +139,7 @@ class MiuixPageCollapseTest : ComposeUiTest() {
     @Test
     fun emptyBottomBarCollapsesToZeroHeightWithoutObstructingBody() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPageScaffold(
                     title = TITLE,
                     onBack = {},

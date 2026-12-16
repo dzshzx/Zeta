@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,14 +79,10 @@ import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
-import com.dzshzx.zeta.ui.components.miuix.ScrollableBlurPositionKey
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
-import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
-import com.dzshzx.zeta.ui.components.miuix.scrollableBlurBlocked
-import com.dzshzx.zeta.ui.components.miuix.scrollableBlurPositionKey
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -312,10 +307,8 @@ internal fun ConfigDocumentEditor(
     var saved by remember { mutableStateOf("") }
     var savedSha by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf("") }
-    var draftVersion by remember { mutableIntStateOf(0) }
     fun updateDraft(next: String) {
         draft = next
-        draftVersion++
     }
     var mode by remember { mutableStateOf(DocumentMode.Preview) }
     var saving by remember { mutableStateOf(false) }
@@ -372,38 +365,10 @@ internal fun ConfigDocumentEditor(
     val previewListState = rememberLazyListState()
     val editorVerticalScroll = rememberScrollState()
     val editorHorizontalScroll = rememberScrollState()
-    val isPreview = mode == DocumentMode.Preview
-    val activeHorizontalScroll = editorHorizontalScroll.takeUnless { wrapLines }
 
     MiuixPageScaffold(
         title = title,
         onBack = leave,
-        blurBlocked = {
-            scrollableBlurBlocked(
-                usesLazyList = isPreview,
-                listState = previewListState,
-                verticalScroll = editorVerticalScroll,
-                horizontalScroll = activeHorizontalScroll,
-            )
-        },
-        blurExtraKey = {
-            DocumentEditorBlurKey(
-                mode = mode,
-                loading = loading,
-                saving = saving,
-                loadError = loadError,
-                draftVersion = draftVersion,
-                wrapLines = wrapLines,
-                overlayOpen = hasEditorOverlay(conflict, confirmLeave, confirmDelete, notice),
-                position =
-                    scrollableBlurPositionKey(
-                        usesLazyList = isPreview,
-                        listState = previewListState,
-                        verticalScroll = editorVerticalScroll,
-                        horizontalScroll = activeHorizontalScroll,
-                    ),
-            )
-        },
         actions = {
             DocumentEditorMenu(
                 loading = loading || loadError != null,
@@ -588,24 +553,6 @@ private fun EditorConfirmDialogs(
     }
 }
 
-private fun hasEditorOverlay(
-    conflict: Boolean,
-    confirmLeave: Boolean,
-    confirmDelete: Boolean,
-    notice: ConfigNotice?,
-): Boolean = conflict || confirmLeave || confirmDelete || notice != null
-
-private data class DocumentEditorBlurKey(
-    val mode: DocumentMode,
-    val loading: Boolean,
-    val saving: Boolean,
-    val loadError: String?,
-    val draftVersion: Int,
-    val wrapLines: Boolean,
-    val overlayOpen: Boolean,
-    val position: ScrollableBlurPositionKey,
-)
-
 @Composable
 private fun DocumentCard(
     fileLabel: String,
@@ -754,8 +701,7 @@ private fun DocumentPreview(
     LazyStaticMarkdown(
         content = body,
         tone = MarkdownTone.Answer,
-        modifier =
-            Modifier.fillMaxSize().overScrollVertical().invalidateBackdropOnLayoutChange(listState),
+        modifier = Modifier.fillMaxSize().overScrollVertical(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         listState = listState,
     )

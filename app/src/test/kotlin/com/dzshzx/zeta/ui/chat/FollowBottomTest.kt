@@ -221,7 +221,7 @@ class FollowBottomTest : ComposeUiTest() {
         runtime.showChat("长对话", chatTurns("b", 0 until 8))
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},

@@ -33,7 +33,7 @@ class FormEditorsSafetyTest : ComposeUiTest() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ScheduleScreen(
                         backend = Backends.LOCAL,
                         onBack = {},
@@ -85,7 +85,7 @@ class FormEditorsSafetyTest : ComposeUiTest() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     NotifyTriggerScreen(
                         backend = Backends.LOCAL,
                         onBack = {},
@@ -132,7 +132,7 @@ class FormEditorsSafetyTest : ComposeUiTest() {
             var backed = false
             val restoration = StateRestorationTester(compose)
             restoration.setContent {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     RelayScreen(service = service, original = null, onBack = { backed = true })
                 }
             }

@@ -75,7 +75,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
         }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     NotifyTriggerScreen(
                         backend = Backends.LOCAL,
                         onBack = {},
@@ -117,7 +117,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
         }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     NotifyTriggerScreen(
                         backend = Backends.LOCAL,
                         onBack = {},
@@ -164,7 +164,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
         }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ScheduleScreen(
                         backend = Backends.LOCAL,
                         onBack = {},
@@ -199,7 +199,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
         }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     NotifyTriggerScreen(
                         backend = Backends.LOCAL,
                         onBack = {},
@@ -237,7 +237,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
         }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ScheduleScreen(
                         backend = Backends.LOCAL,
                         onBack = {},
@@ -265,7 +265,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
         val runtime = Fixtures.readyRuntime(app)
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     PermissionHealthScreen(onBack = {}, onOpenLinux = {})
                 }
             }

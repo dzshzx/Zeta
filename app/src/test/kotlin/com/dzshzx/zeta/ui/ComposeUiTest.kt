@@ -48,9 +48,9 @@ private val TestZone: ZoneId = ZoneId.of("Asia/Shanghai")
  * Robolectric + Compose 界面测试基类：固定时钟与时区，提供 [compose] 规则以及等待、滚动、点按和安全区派发工具。
  *
  * 默认走 Robolectric 的 `LEGACY` 图形模式以省去 HWUI/FreeType
- * 渲染与缓存开销；断言真实文字折行/字号缩放（`fontScale`）、像素采样（`captureToImage`）、 毛玻璃背景录制（`rememberPageBackdrop`）或真实
- * `Bitmap` 编解码的子类须显式标注 `@GraphicsMode(GraphicsMode.Mode.NATIVE)`（由 [UiTestSourcesTest] 守门）。 SDK 使用
- * Robolectric 支持的最高版本；真机系统能力（root、无障碍、悬浮窗、虚拟屏、Claude 进程）不在此层模拟，见 [Fixtures]。
+ * 渲染与缓存开销；断言真实文字折行/字号缩放（`fontScale`）、像素采样（`captureToImage`）或真实 `Bitmap` 编解码的子类须显式标注
+ * `@GraphicsMode(GraphicsMode.Mode.NATIVE)`（由 [UiTestSourcesTest] 守门）。 SDK 使用 Robolectric
+ * 支持的最高版本；真机系统能力（root、无障碍、悬浮窗、虚拟屏、Claude 进程）不在此层模拟，见 [Fixtures]。
  */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)

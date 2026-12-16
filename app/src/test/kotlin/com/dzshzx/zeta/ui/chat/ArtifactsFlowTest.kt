@@ -105,7 +105,7 @@ class ArtifactsFlowTest : ComposeUiTest() {
         awaitCore { conversation.artifacts.size == 4 && conversation.items.size == 2 }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) { ZetaApp(0) }
+                ZetaTheme { ZetaApp(0) }
             }
         }
 

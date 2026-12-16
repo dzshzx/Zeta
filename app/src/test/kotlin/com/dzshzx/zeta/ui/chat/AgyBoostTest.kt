@@ -29,7 +29,7 @@ class AgyBoostTest : ComposeUiTest() {
 
     private fun show(runtime: ZetaRuntime, onOpen: (String) -> Unit = {}) = compose.setContent {
         ProvideAppModules(runtime) {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 ChatScreen(
                     onOpenPane = {},
                     onOpenSettings = {},

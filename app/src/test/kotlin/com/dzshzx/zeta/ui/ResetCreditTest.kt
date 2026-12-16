@@ -40,7 +40,7 @@ class ResetCreditTest : ComposeUiTest() {
         runtime.accounts.accounts(Backends.LOCAL, Harnesses.CODEX).applyHubPatch(patch)
         quota.applyHubPatch(patch)
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 ProvideAppModules(runtime) {
                     if (inChat) {
                         Scaffold {

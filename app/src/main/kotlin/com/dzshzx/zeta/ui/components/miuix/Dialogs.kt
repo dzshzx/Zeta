@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -18,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -55,7 +53,6 @@ import com.dzshzx.zeta.ui.components.overflowFade
 import kotlin.math.ceil
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialogDefaults
-import top.yukonga.miuix.kmp.glass.glassDialogSurface
 import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.layout.DialogMotion
 import top.yukonga.miuix.kmp.layout.DialogSurfaceScope
@@ -64,7 +61,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val DialogCornerRadius = ZetaCorner.Sheet
 
-private val DialogFallbackShape = ContinuousRoundedShape(DialogCornerRadius)
+private val DialogGlassShape = clearGlassShape(DialogCornerRadius)
 
 internal val DialogOutsideMargin = DpSize(CardGroupHorizontalPadding, BottomBarVerticalPadding)
 
@@ -77,12 +74,11 @@ private val PanelInsideMargin = DpSize(0.dp, DialogContentPadding)
 private const val CenteredSummaryMaxLines = 2
 
 /**
- * 玻璃对话框（基于 Miuix `OverlayDialog` + `glassDialogSurface`，模糊当前页面录下的背景
- * [LocalPageBackdrop]，无背景图或不支持着色器时退回 [ContinuousRoundedShape] 连续曲率实底），自上而下是：
+ * 轻量半透明玻璃对话框（基于 Miuix `OverlayDialog` + [clearPanelGlass]，硬件圆角裁切 + 半透明底色 + 高光描边，不做实时背景模糊），自上而下是：
  * - 标题 [title]：居中，最多两行，按标题方式断行（各行长度接近，末行不会只剩一两个字）。
  * - 可滚动区：说明 [summary]（见 [DialogSummaryText]）和自定义内容 [customContent]。面板放不下时只有这一块滚动，标题和按钮栏始终露着；
  *   自定义内容铺满面板整宽，里面的纵向懒加载列表必须自己限定最大高度。
- * - 按钮区 [content]：只放 [ButtonBar]，画成玻璃按钮。
+ * - 按钮区 [content]：只放 [ButtonBar]，画成面板内按钮。
  *
  * 点面板外或按返回调用 [onDismissRequest]，关不关由调用方改 [show] 决定。对话框要放在 Miuix `Scaffold` 之内才显示。
  */
@@ -96,24 +92,15 @@ fun PageDialog(
     customContent: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val backdrop = LocalPageBackdrop.current
-    val fallbackColor = ClearGlass.panelFallbackColor()
-    val material = GlassDialogDefaults.material()
+    val fillColor = ClearGlass.panelFill()
     val stroke = GlassDialogDefaults.stroke()
-    val sampled = ClearGlass.sampleBackdrop(backdrop)
-    val liveGlass = sampled != null
-    val surface: @Composable DialogSurfaceScope.() -> Modifier =
-        if (sampled != null) {
-            glassDialogSurface(sampled, material, stroke, fallbackColor)
-        } else {
-            remember(fallbackColor) {
-                { Modifier.clip(DialogFallbackShape).background(fallbackColor) }
-            }
-        }
+    val surface: @Composable DialogSurfaceScope.() -> Modifier = {
+        Modifier.clearPanelGlass(DialogGlassShape, stroke = stroke, fill = fillColor)
+    }
     OverlayDialog(
         show = show,
         modifier = modifier,
-        backgroundColor = fallbackColor,
+        backgroundColor = fillColor,
         onDismissRequest = onDismissRequest,
         outsideMargin = DialogOutsideMargin,
         insideMargin = PanelInsideMargin,
@@ -132,12 +119,12 @@ fun PageDialog(
             ) {
                 if (title != null) DialogTitle(title)
                 if (summary != null || customContent != null) {
-                    DialogScrollArea(summary, customContent, liveGlass)
+                    DialogScrollArea(summary, customContent)
                 }
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = DialogContentPadding),
                 ) {
-                    OnGlassPanel(liveGlass, content)
+                    OnGlassPanel(content)
                 }
             }
         }
@@ -166,7 +153,6 @@ private fun DialogTitle(title: String) {
 private fun ColumnScope.DialogScrollArea(
     summary: String?,
     customContent: (@Composable () -> Unit)?,
-    liveGlass: Boolean,
 ) {
     val scroll = rememberScrollState()
     Column(
@@ -179,7 +165,7 @@ private fun ColumnScope.DialogScrollArea(
         if (summary != null) {
             DialogSummaryText(summary, Modifier.padding(horizontal = DialogContentPadding))
         }
-        if (customContent != null) OnGlassPanel(liveGlass, customContent)
+        if (customContent != null) OnGlassPanel(customContent)
     }
 }
 

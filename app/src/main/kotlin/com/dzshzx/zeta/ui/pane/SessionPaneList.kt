@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.pane
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,14 +37,9 @@ import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.miuix.BlurInteractionTracker
-import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
-import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
-import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.rememberLazyListBlurFrozen
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksEntry
 import com.dzshzx.zeta.ui.tasks.hasBackgroundTasksEntry
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -88,24 +84,8 @@ internal fun ResetScrollOnViewChange(listState: LazyListState, viewKey: Any, ski
     }
 }
 
-private data class PaneListBlurKey(
-    val selecting: Boolean,
-    val searching: Boolean,
-    val selectedIds: Set<String>,
-    val currentSessionId: String?,
-    val flash: String?,
-    val pins: Set<String>,
-    val groups: SessionGroups,
-    val results: List<SessionSummary>,
-    val hits: Map<String, String>,
-    val searchProgress: SessionSearchProgress,
-    val problem: String?,
-)
-
 @Composable
 internal fun PaneListLayer(
-    activeBackdrop: PageLayerBackdrop?,
-    interaction: BlurInteractionTracker,
     fadeColor: Color,
     sessionList: SessionList,
     listState: LazyListState,
@@ -121,36 +101,10 @@ internal fun PaneListLayer(
     onCancelDrag: () -> Unit,
     onOpenBackgroundTasks: () -> Unit,
 ) {
-    val blurFrozen =
-        rememberLazyListBlurFrozen(
-            backdrop = activeBackdrop,
-            listState = listState,
-            interaction = interaction,
-            blocked = { reorderDragging },
-            extraKey = {
-                PaneListBlurKey(
-                    selecting = selecting,
-                    searching = searching,
-                    selectedIds = rows.selected,
-                    currentSessionId = rows.currentSessionId,
-                    flash = rows.flash,
-                    pins = rows.pins,
-                    groups = groups,
-                    results = results,
-                    hits = hits,
-                    searchProgress = searchProgress,
-                    problem = sessionList.problem,
-                )
-            },
-        )
-    Box(
-        Modifier.fillMaxSize()
-            .pageBlurSource(activeBackdrop, frozen = blurFrozen, fallbackColor = fadeColor),
-    ) {
+    Box(Modifier.fillMaxSize().background(fadeColor)) {
         LazyColumn(
             modifier =
                 Modifier.fillMaxSize()
-                    .invalidateBackdropOnLayoutChange(activeBackdrop, listState)
                     .windowInsetsPadding(barSafeInsets().only(WindowInsetsSides.Start)),
             state = listState,
             userScrollEnabled = !reorderDragging,
