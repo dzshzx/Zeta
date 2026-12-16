@@ -498,7 +498,10 @@ internal object HubChatDecoder {
     private fun toMode(rawMode: ConvModeWire?, composer: ComposerWire?): ConvMode {
         val user = rawMode?.user.orEmpty()
         val process = rawMode?.process.orEmpty()
-        val shown = composer?.mode.orEmpty().ifEmpty { user.ifEmpty { process } }
+        val shown =
+            composer?.mode.orEmpty().ifEmpty {
+                user.ifEmpty { rawMode?.shown.orEmpty().ifEmpty { process } }
+            }
         return ConvMode(user = user, process = process, shown = shown)
     }
 

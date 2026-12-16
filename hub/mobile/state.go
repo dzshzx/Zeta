@@ -497,7 +497,7 @@ func fillAndroidScalarFields(out *Chat, s chat.State) {
 		out.ChosenModel = *s.Model
 
 	}
-	if s.Mode.User != "" || s.Mode.Process != "" {
+	if s.Mode.User != "" || s.Mode.Process != "" || s.Mode.Shown != "" {
 		m := s.Mode
 		out.ConvMode = &m
 	}

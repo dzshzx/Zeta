@@ -132,7 +132,12 @@ internal data class ChatAgentTreeWire(
     val fallback: JsonObject? = null,
 )
 
-@Serializable internal data class ConvModeWire(val user: String = "", val process: String = "")
+@Serializable
+internal data class ConvModeWire(
+    val user: String = "",
+    val process: String = "",
+    val shown: String = "",
+)
 
 @Serializable
 internal data class SlashCommandWire(
