@@ -132,6 +132,12 @@ fun SubagentScreen(
                 conversation.liveSubagentThinkingText(toolUseId, workId, step.id, step.text)
             }
         }
+    val liveItemText =
+        remember(conversation, toolUseId) {
+            { index: Int, item: ChatItem ->
+                conversation.liveSubagentItemText(toolUseId, index, item)
+            }
+        }
     val liveBlurVersion = remember(conversation) { { conversation.subagentLiveVersion() } }
     val filePreview = rememberFilePreviewHost(conversation.backend, conversation.key to toolUseId)
     CompositionLocalProvider(
@@ -178,6 +184,7 @@ fun SubagentScreen(
                     SubagentOwner(conversation.label()) { open(conversation.openKey) }
                 },
             liveThinkingText = liveThinkingText,
+            liveItemText = liveItemText,
             liveBlurVersion = liveBlurVersion,
         )
         FilePreviewOverlays(filePreview)
@@ -214,6 +221,7 @@ fun SubagentPage(
     modelName: (String) -> String = { it },
     onRetry: (() -> Unit)? = null,
     liveThinkingText: ((String, ThinkingStep) -> String)? = null,
+    liveItemText: ((Int, ChatItem) -> String)? = null,
     liveBlurVersion: (() -> Int)? = null,
     root: ChatAgentTreeRoot? = null,
 ) {
@@ -232,7 +240,11 @@ fun SubagentPage(
     val markdownCache = remember { StreamingMarkdownStateCache() }
     val expandedThinking = remember { ExpandedThinkingTracker() }
     val follow = rememberFollowBottom(listState)
-    val items = whileStarted { log.items }
+    val items = log.items
+    val hasStreamingText =
+        remember(items) {
+            items.any { (it is AnswerItem && it.streaming) || (it is ThoughtItem && it.streaming) }
+        }
     // 有些记录的第一条就是委派指令。优先沿用它的附件，避免同一条指令显示两次。
     val promptInLog =
         (items.firstOrNull() as? UserItem)?.takeIf {
@@ -273,7 +285,11 @@ fun SubagentPage(
             listModifier = Modifier.followBottom(follow, listState),
             onSelectionChange = follow::onSelectionChange,
             blurExtraKey = {
-                if (expandedThinking.hasAnyExpanded) liveBlurVersion?.invoke() else null
+                subagentBlurExtraKey(
+                    hasExpandedThinking = expandedThinking.hasAnyExpanded,
+                    hasStreamingText = hasStreamingText,
+                    liveBlurVersion = liveBlurVersion,
+                )
             },
             dialogs = {
                 PageBottomSheet(
@@ -305,15 +321,23 @@ fun SubagentPage(
             subagentStepsContent(
                 log = log,
                 items = if (promptInLog != null) items.subList(1, items.size) else items,
+                indexOffset = if (promptInLog != null) 1 else 0,
                 markdownCache = markdownCache,
                 onOpenSubagent = onOpenSubagent,
                 onRetry = onRetry,
                 expandedThinking = expandedThinking,
                 liveThinkingText = liveThinkingText,
+                liveItemText = liveItemText,
             )
         }
     }
 }
+
+internal fun subagentBlurExtraKey(
+    hasExpandedThinking: Boolean,
+    hasStreamingText: Boolean,
+    liveBlurVersion: (() -> Int)?,
+): Any? = if (hasExpandedThinking || hasStreamingText) liveBlurVersion?.invoke() else null
 
 internal fun subagentErrorText(log: ConvSubagent, task: SubagentTask?): String? =
     log.error.takeIf { it.isNotEmpty() }
@@ -340,11 +364,13 @@ private fun SubagentStopDialog(task: SubagentTask?, show: Boolean, onDismiss: ()
 private fun LazyListScope.subagentStepsContent(
     log: ConvSubagent,
     items: List<ChatItem>,
+    indexOffset: Int,
     markdownCache: StreamingMarkdownStateCache,
     onOpenSubagent: ((String) -> Unit)?,
     onRetry: (() -> Unit)?,
     expandedThinking: ExpandedThinkingTracker,
     liveThinkingText: ((String, ThinkingStep) -> String)?,
+    liveItemText: ((Int, ChatItem) -> String)?,
 ) {
     if (log.skipped > 0) {
         item(key = "skipped") {
@@ -369,12 +395,14 @@ private fun LazyListScope.subagentStepsContent(
     ) { index, item ->
         SubagentStep(
             index = index,
+            realIndex = index + indexOffset,
             count = count,
             item = item,
             markdownCache = markdownCache,
             onOpenSubagent = onOpenSubagent,
             expandedThinking = expandedThinking,
             liveThinkingText = liveThinkingText,
+            liveItemText = liveItemText,
         )
     }
     if (tail) {
@@ -537,17 +565,35 @@ private fun noStepsText(log: ConvSubagent): String =
 @Composable
 private fun SubagentStep(
     index: Int,
+    realIndex: Int,
     count: Int,
     item: ChatItem,
     markdownCache: StreamingMarkdownStateCache,
     onOpenSubagent: ((String) -> Unit)?,
     expandedThinking: ExpandedThinkingTracker,
     liveThinkingText: ((String, ThinkingStep) -> String)?,
+    liveItemText: ((Int, ChatItem) -> String)?,
 ) {
     if (index == 0) Spacer(Modifier.height(10.dp))
     when (item) {
-        is AnswerItem -> AnswerBlock(item, markdownCache)
-        is ThoughtItem -> ThoughtBlock(item, markdownCache)
+        is AnswerItem ->
+            AnswerBlock(
+                item,
+                markdownCache,
+                liveText =
+                    if (item.streaming && liveItemText != null) {
+                        { liveItemText(realIndex, item) }
+                    } else null,
+            )
+        is ThoughtItem ->
+            ThoughtBlock(
+                item,
+                markdownCache,
+                liveText =
+                    if (item.streaming && liveItemText != null) {
+                        { liveItemText(realIndex, item) }
+                    } else null,
+            )
         is WorkItem -> {
             val stepLiveText = liveThinkingText?.let { reader ->
                 remember(reader, item.id) { { step: ThinkingStep -> reader(item.id, step) } }

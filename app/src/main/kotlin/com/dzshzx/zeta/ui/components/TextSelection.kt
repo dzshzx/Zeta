@@ -327,13 +327,27 @@ private class AlignedBlock(
 
 internal class SelectableBlockRegistry {
     private val blocks = LinkedHashSet<SelectableTextBlock>()
+    private var layoutVersion = 0
+    private var cachedVersion = -1
+    private var cachedContainerCoords: LayoutCoordinates? = null
+    private var cachedAligned: List<AlignedBlock>? = null
+    internal var sortCount = 0
+        private set
 
     fun register(block: SelectableTextBlock) {
         blocks.add(block)
+        invalidate()
     }
 
     fun unregister(block: SelectableTextBlock) {
         blocks.remove(block)
+        invalidate()
+    }
+
+    fun invalidate() {
+        layoutVersion++
+        cachedAligned = null
+        cachedContainerCoords = null
     }
 
     fun resolveAnchor(
@@ -341,10 +355,10 @@ internal class SelectableBlockRegistry {
         windowPos: Offset,
     ): SelectionAnchor? {
         if (!containerCoords.isAttached) return null
-        val aligned = alignedBlocks(containerCoords)
+        val aligned = computeAndCacheAligned(containerCoords)
         val hit =
             findClosestPlacedBlock(aligned, containerCoords.windowToLocal(windowPos)) ?: return null
-        val coords = hit.coordinates ?: return null
+        val coords = hit.coordinates?.takeIf { it.isAttached } ?: return null
         val localPos = coords.windowToLocal(windowPos)
         val wordRange = resolveNonEmptyWordRange(hit.layout, localPos) ?: return null
         val globalRange =
@@ -356,9 +370,17 @@ internal class SelectableBlockRegistry {
         containerCoords: LayoutCoordinates,
         anchor: SelectionAnchor,
         fingerWindowPos: Offset,
+        allowCache: Boolean = true,
     ): TextRange? {
         if (!containerCoords.isAttached) return null
-        val aligned = alignedBlocks(containerCoords)
+        val aligned =
+            if (allowCache) {
+                cachedAligned?.takeIf {
+                    cachedVersion == layoutVersion && cachedContainerCoords === containerCoords
+                } ?: computeAndCacheAligned(containerCoords)
+            } else {
+                alignedBlocks(containerCoords)
+            }
         if (aligned.isEmpty()) return null
         val totalLen = aligned.last().let { it.globalStart + it.layout.layoutInput.text.length }
         val anchorEntry = aligned.firstOrNull { it.block === anchor.block }
@@ -377,7 +399,9 @@ internal class SelectableBlockRegistry {
         val targetEntry =
             findClosestPlacedBlock(aligned, containerCoords.windowToLocal(fingerWindowPos))
                 ?: return TextRange(anchorStart, anchorEnd)
-        val targetCoords = targetEntry.coordinates ?: return TextRange(anchorStart, anchorEnd)
+        val targetCoords =
+            targetEntry.coordinates?.takeIf { it.isAttached }
+                ?: return TextRange(anchorStart, anchorEnd)
         val targetLocalPos = targetCoords.windowToLocal(fingerWindowPos)
         val targetCharOffset = resolveDragOffset(targetEntry.layout, targetLocalPos)
         val targetGlobal = targetEntry.globalStart + targetCharOffset
@@ -386,6 +410,15 @@ internal class SelectableBlockRegistry {
             targetGlobal > anchorEnd -> TextRange(anchorStart, targetGlobal)
             else -> TextRange(anchorStart, anchorEnd)
         }
+    }
+
+    private fun computeAndCacheAligned(containerCoords: LayoutCoordinates): List<AlignedBlock> {
+        val version = layoutVersion
+        val aligned = alignedBlocks(containerCoords)
+        cachedVersion = version
+        cachedContainerCoords = containerCoords
+        cachedAligned = aligned
+        return aligned
     }
 
     private fun alignedBlocks(containerCoords: LayoutCoordinates): List<AlignedBlock> {
@@ -406,6 +439,7 @@ internal class SelectableBlockRegistry {
                 }
             aligned.add(AlignedBlock(block, layout, coords, bounds))
         }
+        sortCount++
         aligned.sortWith { a, b ->
             compareSelectionBounds(a.boundsInContainer, b.boundsInContainer)
         }
@@ -425,7 +459,10 @@ internal class SelectableBlockRegistry {
         var bestDy = Float.POSITIVE_INFINITY
         var bestDx = Float.POSITIVE_INFINITY
         for (entry in aligned) {
-            if (entry.coordinates == null || entry.layout.layoutInput.text.isEmpty()) continue
+            val coords = entry.coordinates
+            if (coords == null || !coords.isAttached || entry.layout.layoutInput.text.isEmpty()) {
+                continue
+            }
             val rect = entry.boundsInContainer
             val dy =
                 when {
@@ -659,7 +696,14 @@ fun TextSelectionContainer(
 
                     val extendSelection: (Offset) -> Unit = { position ->
                         attachedCoords()?.let {
-                            applySelection(registry.globalRangeFor(it, anchor, position))
+                            applySelection(
+                                registry.globalRangeFor(
+                                    it,
+                                    anchor,
+                                    position,
+                                    allowCache = !scrollsInternally,
+                                ),
+                            )
                         }
                     }
 

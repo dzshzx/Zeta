@@ -20,9 +20,11 @@ internal class SelectableTextBlock {
 }
 
 @Composable
-private fun rememberSelectableTextBlock(): SelectableTextBlock? {
-    val registry = LocalSelectableBlockRegistry.current ?: return null
-    val block = remember { SelectableTextBlock() }
+private fun rememberSelectableTextBlock(
+    registry: SelectableBlockRegistry?,
+): SelectableTextBlock? {
+    if (registry == null) return null
+    val block = remember(registry) { SelectableTextBlock() }
     DisposableEffect(registry, block) {
         registry.register(block)
         onDispose { registry.unregister(block) }
@@ -31,16 +33,26 @@ private fun rememberSelectableTextBlock(): SelectableTextBlock? {
 }
 
 // 保留文字本身的坐标系，拖选时再换算到容器内，祖先滚动时不用逐块回调。
-private fun Modifier.recordPlacement(block: SelectableTextBlock?): Modifier =
-    if (block == null) this else onPlaced { block.coordinates = it }
+private fun Modifier.recordPlacement(
+    block: SelectableTextBlock?,
+    registry: SelectableBlockRegistry?,
+): Modifier =
+    if (block == null) this
+    else
+        onPlaced {
+            block.coordinates = it
+            registry?.invalidate()
+        }
 
 private fun SelectableTextBlock?.recordLayout(
+    registry: SelectableBlockRegistry?,
     onTextLayout: ((TextLayoutResult) -> Unit)?,
 ): ((TextLayoutResult) -> Unit)? =
     if (this == null) onTextLayout
     else
         { result ->
             layout = result
+            registry?.invalidate()
             onTextLayout?.invoke(result)
         }
 
@@ -55,16 +67,17 @@ internal fun SelectableText(
     overflow: TextOverflow = TextOverflow.Clip,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
-    val block = rememberSelectableTextBlock()
+    val registry = LocalSelectableBlockRegistry.current
+    val block = rememberSelectableTextBlock(registry)
     Text(
         text = text,
         style = style,
-        modifier = modifier.recordPlacement(block),
+        modifier = modifier.recordPlacement(block, registry),
         color = color,
         softWrap = softWrap,
         maxLines = maxLines,
         overflow = overflow,
-        onTextLayout = block.recordLayout(onTextLayout),
+        onTextLayout = block.recordLayout(registry, onTextLayout),
     )
 }
 
@@ -78,14 +91,15 @@ internal fun SelectableText(
     inlineContent: Map<String, InlineTextContent> = emptyMap(),
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
-    val block = rememberSelectableTextBlock()
+    val registry = LocalSelectableBlockRegistry.current
+    val block = rememberSelectableTextBlock(registry)
     Text(
         text = text,
         style = style,
-        modifier = modifier.recordPlacement(block),
+        modifier = modifier.recordPlacement(block, registry),
         color = color,
         softWrap = softWrap,
         inlineContent = inlineContent,
-        onTextLayout = block.recordLayout(onTextLayout) ?: {},
+        onTextLayout = block.recordLayout(registry, onTextLayout) ?: {},
     )
 }

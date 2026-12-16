@@ -898,7 +898,7 @@ class Conversation(
     /** 子代理查看页要看的那个子代理此刻的样子；还没推来时为 null。可观察。 */
     fun subagent(toolUseId: String): ConvSubagent? = subagents[toolUseId]
 
-    /** 供子代理详情页列表订阅的过滤快照：折叠思考纯正文流式追加期间保持引用稳定。 */
+    /** 供子代理详情页列表订阅的过滤快照：折叠思考或已有非空流式正文纯追加期间保持引用稳定。 */
     internal fun subagentListView(toolUseId: String): ConvSubagent? = subagentListViews[toolUseId]
 
     internal fun subagentLiveVersion(): Int = subagentVersion
@@ -910,6 +910,16 @@ class Conversation(
         stepId: String,
         fallback: String,
     ): String = subagents[toolUseId]?.items?.findThinkingText(workId, stepId, fallback) ?: fallback
+
+    /** 按下标优先、其次按条目 id 取子代理的最新展示正文，供流式回答或中间说明直接订阅。 */
+    internal fun liveSubagentItemText(toolUseId: String, index: Int, item: ChatItem): String {
+        val items = subagents[toolUseId]?.items ?: return item.itemDisplayText()
+        val live =
+            items.getOrNull(index)?.takeIf { it.id == item.id && it.javaClass == item.javaClass }
+                ?: items.lastOrNull { it.id == item.id && it.javaClass == item.javaClass }
+                ?: return item.itemDisplayText()
+        return live.itemDisplayText()
+    }
 
     /** 查看页可见（[watching]）时订阅或暂停这个子代理的远端推送；离开页面再调用 [clearSubagent] 清理本地缓存。 */
     fun watchSubagent(toolUseId: String, watching: Boolean) {
@@ -924,13 +934,21 @@ class Conversation(
     }
 
     internal fun coreSubagent(subagent: ConvSubagent) {
-        main.post {
-            subagents = subagents + (subagent.toolUseId to subagent)
-            subagentVersion++
-            val prev = subagentListViews[subagent.toolUseId]
-            if (prev == null || !isNonBlankThinkingTextUpdateOnly(prev, subagent)) {
-                subagentListViews = subagentListViews + (subagent.toolUseId to subagent)
-            }
+        main.post { applySubagent(subagent) }
+    }
+
+    internal fun applySubagent(subagent: ConvSubagent) {
+        if (
+            subagents[subagent.toolUseId] == subagent &&
+                subagentListViews[subagent.toolUseId] != null
+        ) {
+            return
+        }
+        subagents = subagents + (subagent.toolUseId to subagent)
+        subagentVersion++
+        val prev = subagentListViews[subagent.toolUseId]
+        if (prev == null || (prev != subagent && !isSubagentLiveTextUpdateOnly(prev, subagent))) {
+            subagentListViews = subagentListViews + (subagent.toolUseId to subagent)
         }
     }
 
@@ -1388,13 +1406,12 @@ private fun List<ChatItem>.findThinkingText(
     return step?.text ?: fallback
 }
 
-/** 判断子代理快照变化是否仅由工作组内已显露 [ThinkingStep] 的纯正文追加引起（零分配并优先快速失败）。 */
-internal fun isNonBlankThinkingTextUpdateOnly(
+/** 判断子代理快照变化是否仅由非空流式回答/中间说明或折叠思考的纯正文追加引起（零分配并优先快速失败）。 */
+internal fun isSubagentLiveTextUpdateOnly(
     previous: ConvSubagent,
     current: ConvSubagent,
 ): Boolean =
-    isNonBlankThinkingTextUpdateOnly(previous.items, current.items) &&
-        previous.toolUseId == current.toolUseId &&
+    previous.toolUseId == current.toolUseId &&
         previous.meta == current.meta &&
         previous.state == current.state &&
         previous.prompt == current.prompt &&
@@ -1404,7 +1421,8 @@ internal fun isNonBlankThinkingTextUpdateOnly(
         previous.file == current.file &&
         previous.skipped == current.skipped &&
         previous.swarmStatusText == current.swarmStatusText &&
-        previous.modelName == current.modelName
+        previous.modelName == current.modelName &&
+        onlyChanges(previous.items, current.items, ::isSubagentLiveTextItemUpdate)
 
 /** 只有 append 能单独替换回答或中间说明。空白占位切成正文时，列表仍须更新等待提示和排版。 */
 private fun List<ChatItem>.isStreamingTextOnlySince(rows: List<ChatItem>): Boolean {
@@ -1427,6 +1445,15 @@ private val ChatItem.streamingText: String?
             else -> null
         }
 
+private fun ChatItem.itemDisplayText(): String =
+    when (this) {
+        is AnswerItem -> displayText
+        is ThoughtItem -> displayText
+        is UserItem -> text
+        is NoticeItem -> text
+        is WorkItem -> ""
+    }
+
 /** 同一位置的连续追加只检查那一项。整份快照和多处更新仍逐项核对。 */
 private inline fun <T> onlyChanges(
     previous: List<T>,
@@ -1444,12 +1471,36 @@ private inline fun <T> onlyChanges(
     for (i in previous.lastIndex downTo 0) {
         val old = previous[i]
         val new = current[i]
-        if (old === new) continue
+        if (old == new) continue
         if (!matches(old, new)) return false
         changed = true
     }
     return changed
 }
+
+private fun isSubagentLiveTextItemUpdate(old: ChatItem, new: ChatItem): Boolean =
+    when {
+        old is WorkItem && new is WorkItem ->
+            old.id == new.id && onlyChanges(old.steps, new.steps, ::isNonBlankThinkingTextAppend)
+        old is AnswerItem && new is AnswerItem ->
+            old.id == new.id &&
+                old.streaming &&
+                new.streaming &&
+                old.text.isNotBlank() &&
+                new.text.isNotBlank() &&
+                old.answerImages == new.answerImages &&
+                old.renderedText == new.renderedText &&
+                old.conversationLinks == new.conversationLinks
+        old is ThoughtItem && new is ThoughtItem ->
+            old.id == new.id &&
+                old.streaming &&
+                new.streaming &&
+                old.text.isNotBlank() &&
+                new.text.isNotBlank() &&
+                old.renderedText == new.renderedText &&
+                old.conversationLinks == new.conversationLinks
+        else -> false
+    }
 
 /** 判断列表变化是否仅由工作组内已显露 [ThinkingStep] 的纯正文追加引起。 */
 internal fun isNonBlankThinkingTextUpdateOnly(

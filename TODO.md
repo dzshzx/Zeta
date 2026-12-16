@@ -22,7 +22,6 @@
 
 - [ ] **在 Android 15 核实个人热点的开关和状态查询能否使用系统共享网络接口。**（起点 `phone/tools/HotspotHelper.kt`）
 - [ ] **核实内置浏览器退出和闲置后是否释放界面引用，并检查截图编码所在的线程。**（起点 `phone/browser/AgentBrowser.kt`）
-- [ ] **实测在展开的上千行改动里拖选文字是否掉帧，掉帧时缓存文字块的先后，不再每次移动都重新排序。**（起点 `ui/components/TextSelection.kt` 的 `alignedBlocks`）
 
 ### 在真实 Claude Code 上取样
 
@@ -46,12 +45,10 @@
 - [ ] **修正进程启动后首条消息为 `!` 命令时 hook 附加上下文提示的位置不一致。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **工具参数里的大整数照原样显示，不再经浮点数变成别的数（三家工具都一样）。**（起点 `helper/transcript/present.go` 的 `parseInputObject`）
 - [ ] **看正在跑的 Codex 子代理时接着上次的位置还原，不再每次有新内容都从记录开头重读。**（起点 `helper/codexstore/subagent.go` 的 `seedSubagentState`）
-- [ ] **Codex 对话的项目层权限、分支会话与恢复默认后的思考强度，界面显示和实际跑的保持一致。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 
 ### 跨端界面、侧栏与交互
 
 - [ ] **让 Android 和 Windows 的子代理头像共用一份图案和配色定义，确保同一代理在两端显示一致。**（起点 `windows/internal/ui/chatpage/agent_avatar.go`）
-- [ ] **Android 子代理页与主对话一样只在行结构变化时更新列表，正文逐字追加时不再整页重组。**（起点 `ui/chat/SubagentScreen.kt`）
 
 - [ ] **缩短 Android 长篇 PDF 首屏等待时间，确保混合纸张尺寸的文档滚动时不跳页。**（起点 `PdfPreviewPage.kt` 的 `openPdfSession`）
 
