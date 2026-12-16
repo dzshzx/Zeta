@@ -5,10 +5,13 @@ import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.ConvState
+import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.ItemAppend
 import com.dzshzx.zeta.core.conv.ItemsChange
 import com.dzshzx.zeta.core.conv.StepPatch
 import com.dzshzx.zeta.core.conv.StepPatchUpdate
+import com.dzshzx.zeta.core.conv.SubagentMeta
+import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.conv.SwarmMember
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.hub.ChatOmittedField
@@ -815,5 +818,201 @@ class ConversationReducerTest {
         } finally {
             observer.stop()
         }
+    }
+
+    @Test
+    fun subagentLiveTextUpdatesKeepListViewReferenceWhileRefreshingLiveText() {
+        val conv =
+            Conversation(
+                ConversationStore(DeviceSettingsStore(testSettings())),
+                "/workspace",
+                null,
+                "",
+            )
+        val meta = SubagentMeta(agentId = "sub-1", agentType = "coder", description = "实现功能")
+        fun snapshot(
+            thinkingText: String,
+            thinkingRunning: Boolean = true,
+            answerText: String = "",
+            answerStreaming: Boolean = true,
+            thoughtText: String = "",
+            thoughtStreaming: Boolean = true,
+            state: SubagentState = SubagentState.Running,
+            toolUses: Int = 1,
+            answerImages: AnswerImages? = null,
+            extraItems: List<ChatItem> = emptyList(),
+        ): ConvSubagent {
+            val baseItems =
+                ArrayList<ChatItem>().apply {
+                    add(UserItem("u1", "请完成任务"))
+                    add(
+                        WorkItem(
+                            "w1",
+                            ArrayList<WorkStep>().apply {
+                                add(
+                                    ToolStep(
+                                        id = "tool-1",
+                                        name = "Read",
+                                        input = null,
+                                        status = ToolStatus.Success,
+                                        result = "ok",
+                                        look = ToolLook("file", "读取源码"),
+                                    ),
+                                )
+                                add(
+                                    ThinkingStep(
+                                        id = "t1",
+                                        text = thinkingText,
+                                        running = thinkingRunning,
+                                        seconds = if (thinkingRunning) null else 2,
+                                    ),
+                                )
+                            },
+                        ),
+                    )
+                    add(
+                        AnswerItem(
+                            id = "a1",
+                            text = answerText,
+                            streaming = answerStreaming,
+                            answerImages = answerImages,
+                        ),
+                    )
+                    add(ThoughtItem(id = "th1", text = thoughtText, streaming = thoughtStreaming))
+                    addAll(extraItems)
+                }
+            return ConvSubagent(
+                toolUseId = "agent-1",
+                meta = meta.copy(),
+                state = state,
+                prompt = "请完成任务",
+                toolUses = toolUses,
+                items = baseItems,
+                modelName = "Model X",
+            )
+        }
+
+        conv.applySubagent(snapshot(thinkingText = "", answerText = "", thoughtText = ""))
+        val blankView = conv.subagentListView("agent-1")
+
+        // 空白转非空必须更新 listView（排版和等待态需要切换）
+        conv.applySubagent(snapshot(thinkingText = "先分析", answerText = "", thoughtText = ""))
+        val thinkingView = conv.subagentListView("agent-1")
+        assertNotSame("思考空白转非空必须更新 subagentListView", blankView, thinkingView)
+
+        conv.applySubagent(
+            snapshot(thinkingText = "先分析", answerText = "第一句", thoughtText = "说明A"),
+        )
+        val readyView = conv.subagentListView("agent-1")
+        assertNotSame("回答/中间说明空白转非空必须更新 subagentListView", thinkingView, readyView)
+
+        // 全新 ArrayList 与新构造对象下，仅纯文本追加保持同一引用
+        conv.applySubagent(
+            snapshot(thinkingText = "先分析问题", answerText = "第一句", thoughtText = "说明A"),
+        )
+        assertSame(
+            "折叠思考纯正文追加不应刷新 subagentListView",
+            readyView,
+            conv.subagentListView("agent-1"),
+        )
+        assertEquals(
+            "先分析问题",
+            conv.liveSubagentThinkingText("agent-1", "w1", "t1", fallback = ""),
+        )
+
+        conv.applySubagent(
+            snapshot(thinkingText = "先分析问题", answerText = "第一句，第二句", thoughtText = "说明A"),
+        )
+        assertSame(
+            "非空流式 AnswerItem 纯正文追加不应刷新 subagentListView",
+            readyView,
+            conv.subagentListView("agent-1"),
+        )
+        val staleAnswer = AnswerItem("a1", "旧", streaming = true)
+        assertEquals("第一句，第二句", conv.liveSubagentItemText("agent-1", 2, staleAnswer))
+        assertEquals(
+            "下标偏移时应按 id 兜底命中最新正文",
+            "第一句，第二句",
+            conv.liveSubagentItemText("agent-1", 0, staleAnswer),
+        )
+        assertEquals(
+            "未命中任何条目时应兜底返回传入条目的 displayText",
+            "兜底正文",
+            conv.liveSubagentItemText(
+                "agent-1",
+                0,
+                AnswerItem("missing", "原始", streaming = true, renderedText = "兜底正文"),
+            ),
+        )
+
+        conv.applySubagent(
+            snapshot(
+                thinkingText = "先分析问题",
+                answerText = "第一句，第二句",
+                thoughtText = "说明A，补充说明B",
+            ),
+        )
+        assertSame(
+            "非空流式 ThoughtItem 纯正文追加不应刷新 subagentListView",
+            readyView,
+            conv.subagentListView("agent-1"),
+        )
+        assertEquals(
+            "说明A，补充说明B",
+            conv.liveSubagentItemText("agent-1", 3, ThoughtItem("th1", "说明A", streaming = true)),
+        )
+
+        // 元信息变化必须更新 listView
+        conv.applySubagent(
+            snapshot(
+                thinkingText = "先分析问题",
+                answerText = "第一句，第二句",
+                thoughtText = "说明A，补充说明B",
+                toolUses = 2,
+            ),
+        )
+        val afterMeta = conv.subagentListView("agent-1")
+        assertNotSame("toolUses 等元信息变化必须更新 subagentListView", readyView, afterMeta)
+
+        // 结束流式必须更新 listView
+        conv.applySubagent(
+            snapshot(
+                thinkingText = "先分析问题",
+                answerText = "第一句，第二句",
+                thoughtText = "说明A，补充说明B",
+                answerStreaming = false,
+                toolUses = 2,
+            ),
+        )
+        val afterFinishStream = conv.subagentListView("agent-1")
+        assertNotSame("AnswerItem 结束流式必须更新 subagentListView", afterMeta, afterFinishStream)
+
+        // answerImages 变化必须更新 listView
+        conv.applySubagent(
+            snapshot(
+                thinkingText = "先分析问题",
+                answerText = "第一句，第二句",
+                thoughtText = "说明A，补充说明B",
+                answerStreaming = false,
+                toolUses = 2,
+                answerImages = AnswerImages("第一句，第二句", emptyList()),
+            ),
+        )
+        val afterImages = conv.subagentListView("agent-1")
+        assertNotSame("answerImages 变化必须更新 subagentListView", afterFinishStream, afterImages)
+
+        // 新增条目（结构变化）必须更新 listView
+        conv.applySubagent(
+            snapshot(
+                thinkingText = "先分析问题",
+                answerText = "第一句，第二句",
+                thoughtText = "说明A，补充说明B",
+                answerStreaming = false,
+                toolUses = 2,
+                answerImages = AnswerImages("第一句，第二句", emptyList()),
+                extraItems = listOf(NoticeItem("n1", "完成", error = false)),
+            ),
+        )
+        assertNotSame("新增条目必须更新 subagentListView", afterImages, conv.subagentListView("agent-1"))
     }
 }

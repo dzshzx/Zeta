@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.ui.chat
 
 import android.os.Looper
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -8,10 +10,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.BackgroundTask
+import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.ThinkingStep
+import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.ZetaRuntime
@@ -28,6 +32,7 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -303,6 +308,136 @@ class SubagentScreenTest : ComposeUiTest() {
             "思考结束必须更新 subagentListView",
             firstView,
             conversation.subagentListView("agent-1"),
+        )
+    }
+
+    @Test
+    fun streamingAnswerAndThoughtDoNotRecomposeSubagentPageEvenWithPromptOffset() {
+        val runtime = Fixtures.readyRuntime(app)
+        val conversation = runtime.conversations.current
+        val prompt = "检查子代理流式渲染偏移"
+        fun pushSnapshot(
+            thoughtText: String,
+            answerText: String,
+            thoughtStreaming: Boolean = true,
+            answerStreaming: Boolean = true,
+            state: SubagentState = SubagentState.Running,
+        ) {
+            compose.runOnUiThread {
+                conversation.coreSubagent(
+                    ConvSubagent(
+                        toolUseId = "agent-stream",
+                        state = state,
+                        prompt = prompt,
+                        items =
+                            ArrayList(
+                                listOf(
+                                    UserItem("u-prompt", prompt),
+                                    ThoughtItem("th-1", thoughtText, streaming = thoughtStreaming),
+                                    AnswerItem("ans-1", answerText, streaming = answerStreaming),
+                                ),
+                            ),
+                    ),
+                )
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.waitForIdle()
+        }
+
+        var pageRecompositions = 0
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    val log =
+                        whileStarted { conversation.subagentListView("agent-stream") }
+                            ?: ConvSubagent("agent-stream")
+                    val liveItemText =
+                        remember(conversation) {
+                            { index: Int, item: ChatItem ->
+                                conversation.liveSubagentItemText("agent-stream", index, item)
+                            }
+                        }
+                    SideEffect { pageRecompositions++ }
+                    SubagentPage(
+                        log = log,
+                        onBack = {},
+                        liveItemText = liveItemText,
+                        liveBlurVersion = { conversation.subagentLiveVersion() },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        pushSnapshot(thoughtText = "中间说明第一段", answerText = "回答第一段")
+        val stableView = conversation.subagentListView("agent-stream")
+        awaitUi {
+            compose.onAllNodesWithText("中间说明第一段").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("回答第一段").fetchSemanticsNodes().isNotEmpty()
+        }
+        val recompositionsAfterInit = pageRecompositions
+
+        pushSnapshot(
+            thoughtText = "中间说明第一段，继续补充",
+            answerText = "回答第一段，逐字追加中",
+        )
+        assertSame(
+            "流式 ThoughtItem/AnswerItem 纯正文追加不应刷新 subagentListView",
+            stableView,
+            conversation.subagentListView("agent-stream"),
+        )
+        awaitUi {
+            compose.onAllNodesWithText("中间说明第一段，继续补充").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("回答第一段，逐字追加中").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(
+            "流式正文逐字追加时 SubagentPage 不应整页重组",
+            recompositionsAfterInit,
+            pageRecompositions,
+        )
+
+        pushSnapshot(
+            thoughtText = "中间说明第一段，继续补充",
+            answerText = "回答第一段，逐字追加完成",
+            thoughtStreaming = false,
+            answerStreaming = false,
+            state = SubagentState.Completed,
+        )
+        assertNotSame(
+            "流式结束必须刷新 subagentListView",
+            stableView,
+            conversation.subagentListView("agent-stream"),
+        )
+        awaitUi {
+            compose.onAllNodesWithText("回答第一段，逐字追加完成").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun blurExtraKeyTracksStreamingAnswerThoughtOrExpandedThinking() {
+        val version = { 42 }
+        assertNull(
+            subagentBlurExtraKey(
+                hasExpandedThinking = false,
+                hasStreamingText = false,
+                liveBlurVersion = version,
+            ),
+        )
+        assertEquals(
+            42,
+            subagentBlurExtraKey(
+                hasExpandedThinking = true,
+                hasStreamingText = false,
+                liveBlurVersion = version,
+            ),
+        )
+        assertEquals(
+            42,
+            subagentBlurExtraKey(
+                hasExpandedThinking = false,
+                hasStreamingText = true,
+                liveBlurVersion = version,
+            ),
         )
     }
 }
