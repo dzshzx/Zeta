@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.components
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -14,17 +15,35 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import top.yukonga.miuix.kmp.basic.Text
 
-internal class SelectableTextBlock {
+@Stable
+internal class SelectableTextBlock(private val registry: SelectableBlockRegistry) {
     var coordinates: LayoutCoordinates? = null
+        private set
+
     var layout: TextLayoutResult? = null
+        private set
+
+    // 保留文字本身的坐标系，拖选时再换算到容器内，祖先滚动时不用逐块回调。
+    val onPlaced: (LayoutCoordinates) -> Unit = {
+        coordinates = it
+        registry.invalidate()
+    }
+
+    val onTextLayout: (TextLayoutResult) -> Unit = {
+        layout = it
+        registry.invalidate()
+    }
+
+    fun recordLayout(result: TextLayoutResult) {
+        layout = result
+        registry.invalidate()
+    }
 }
 
 @Composable
-private fun rememberSelectableTextBlock(
-    registry: SelectableBlockRegistry?,
-): SelectableTextBlock? {
-    if (registry == null) return null
-    val block = remember(registry) { SelectableTextBlock() }
+private fun rememberSelectableTextBlock(): SelectableTextBlock? {
+    val registry = LocalSelectableBlockRegistry.current ?: return null
+    val block = remember(registry) { SelectableTextBlock(registry) }
     DisposableEffect(registry, block) {
         registry.register(block)
         onDispose { registry.unregister(block) }
@@ -32,29 +51,26 @@ private fun rememberSelectableTextBlock(
     return block
 }
 
-// 保留文字本身的坐标系，拖选时再换算到容器内，祖先滚动时不用逐块回调。
-private fun Modifier.recordPlacement(
-    block: SelectableTextBlock?,
-    registry: SelectableBlockRegistry?,
-): Modifier =
-    if (block == null) this
-    else
-        onPlaced {
-            block.coordinates = it
-            registry?.invalidate()
-        }
+@Composable
+private fun Modifier.rememberPlacement(block: SelectableTextBlock?): Modifier =
+    if (block == null) this else this then remember(block) { Modifier.onPlaced(block.onPlaced) }
 
-private fun SelectableTextBlock?.recordLayout(
-    registry: SelectableBlockRegistry?,
+@Composable
+private fun rememberLayoutCallback(
+    block: SelectableTextBlock?,
     onTextLayout: ((TextLayoutResult) -> Unit)?,
 ): ((TextLayoutResult) -> Unit)? =
-    if (this == null) onTextLayout
-    else
-        { result ->
-            layout = result
-            registry?.invalidate()
-            onTextLayout?.invoke(result)
-        }
+    when {
+        block == null -> onTextLayout
+        onTextLayout == null -> block.onTextLayout
+        else ->
+            remember(block, onTextLayout) {
+                { result ->
+                    block.recordLayout(result)
+                    onTextLayout(result)
+                }
+            }
+    }
 
 @Composable
 internal fun SelectableText(
@@ -67,17 +83,16 @@ internal fun SelectableText(
     overflow: TextOverflow = TextOverflow.Clip,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
-    val registry = LocalSelectableBlockRegistry.current
-    val block = rememberSelectableTextBlock(registry)
+    val block = rememberSelectableTextBlock()
     Text(
         text = text,
         style = style,
-        modifier = modifier.recordPlacement(block, registry),
+        modifier = modifier.rememberPlacement(block),
         color = color,
         softWrap = softWrap,
         maxLines = maxLines,
         overflow = overflow,
-        onTextLayout = block.recordLayout(registry, onTextLayout),
+        onTextLayout = rememberLayoutCallback(block, onTextLayout),
     )
 }
 
@@ -91,15 +106,14 @@ internal fun SelectableText(
     inlineContent: Map<String, InlineTextContent> = emptyMap(),
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
-    val registry = LocalSelectableBlockRegistry.current
-    val block = rememberSelectableTextBlock(registry)
+    val block = rememberSelectableTextBlock()
     Text(
         text = text,
         style = style,
-        modifier = modifier.recordPlacement(block, registry),
+        modifier = modifier.rememberPlacement(block),
         color = color,
         softWrap = softWrap,
         inlineContent = inlineContent,
-        onTextLayout = block.recordLayout(registry, onTextLayout) ?: {},
+        onTextLayout = rememberLayoutCallback(block, onTextLayout) ?: {},
     )
 }

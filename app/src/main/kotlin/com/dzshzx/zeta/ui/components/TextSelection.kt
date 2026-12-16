@@ -325,12 +325,17 @@ private class AlignedBlock(
     var globalStart: Int = 0,
 )
 
+@Stable
 internal class SelectableBlockRegistry {
     private val blocks = LinkedHashSet<SelectableTextBlock>()
-    private var layoutVersion = 0
-    private var cachedVersion = -1
     private var cachedContainerCoords: LayoutCoordinates? = null
     private var cachedAligned: List<AlignedBlock>? = null
+    var cacheAligned: Boolean = true
+        set(value) {
+            field = value
+            if (!value) invalidate()
+        }
+
     internal var sortCount = 0
         private set
 
@@ -345,7 +350,6 @@ internal class SelectableBlockRegistry {
     }
 
     fun invalidate() {
-        layoutVersion++
         cachedAligned = null
         cachedContainerCoords = null
     }
@@ -355,7 +359,9 @@ internal class SelectableBlockRegistry {
         windowPos: Offset,
     ): SelectionAnchor? {
         if (!containerCoords.isAttached) return null
-        val aligned = computeAndCacheAligned(containerCoords)
+        val aligned =
+            if (cacheAligned) computeAndCacheAligned(containerCoords)
+            else alignedBlocks(containerCoords)
         val hit =
             findClosestPlacedBlock(aligned, containerCoords.windowToLocal(windowPos)) ?: return null
         val coords = hit.coordinates?.takeIf { it.isAttached } ?: return null
@@ -370,14 +376,12 @@ internal class SelectableBlockRegistry {
         containerCoords: LayoutCoordinates,
         anchor: SelectionAnchor,
         fingerWindowPos: Offset,
-        allowCache: Boolean = true,
     ): TextRange? {
         if (!containerCoords.isAttached) return null
         val aligned =
-            if (allowCache) {
-                cachedAligned?.takeIf {
-                    cachedVersion == layoutVersion && cachedContainerCoords === containerCoords
-                } ?: computeAndCacheAligned(containerCoords)
+            if (cacheAligned) {
+                cachedAligned?.takeIf { cachedContainerCoords === containerCoords }
+                    ?: computeAndCacheAligned(containerCoords)
             } else {
                 alignedBlocks(containerCoords)
             }
@@ -413,9 +417,7 @@ internal class SelectableBlockRegistry {
     }
 
     private fun computeAndCacheAligned(containerCoords: LayoutCoordinates): List<AlignedBlock> {
-        val version = layoutVersion
         val aligned = alignedBlocks(containerCoords)
-        cachedVersion = version
         cachedContainerCoords = containerCoords
         cachedAligned = aligned
         return aligned
@@ -637,6 +639,7 @@ fun TextSelectionContainer(
 ) {
     val state = rememberSelectionState()
     val registry = remember { SelectableBlockRegistry() }
+    SideEffect { registry.cacheAligned = !scrollsInternally }
     val viewport = LocalSelectionScrollViewport.current
     val haptic = LocalHapticFeedback.current
     fun anySelected() = state.selectedTexts.any { it.isNotEmpty() }
@@ -696,14 +699,7 @@ fun TextSelectionContainer(
 
                     val extendSelection: (Offset) -> Unit = { position ->
                         attachedCoords()?.let {
-                            applySelection(
-                                registry.globalRangeFor(
-                                    it,
-                                    anchor,
-                                    position,
-                                    allowCache = !scrollsInternally,
-                                ),
-                            )
+                            applySelection(registry.globalRangeFor(it, anchor, position))
                         }
                     }
 

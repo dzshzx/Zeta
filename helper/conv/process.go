@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -123,12 +122,10 @@ func (c *Conversation) launchArgs(mode string, o Options) []string {
 	}
 	effort := c.effort
 	if c.fork != nil && c.session == "" {
-		if c.model == nil && model == "" && c.fork.model != "" {
-			model = c.fork.model
+		if c.model == nil {
+			model = cmp.Or(model, c.fork.model)
 		}
-		if effort == "" && c.fork.effort != "" {
-			effort = c.fork.effort
-		}
+		effort = cmp.Or(effort, c.fork.effort)
 	}
 	return c.def().LaunchArgs(harnessdef.Launch{
 		Cwd: c.cwd, Title: c.title, Session: c.session, ForkSource: c.forkSource, ForkMessageID: c.forkMessageID(),
@@ -328,7 +325,7 @@ func (c *Conversation) initialized(r controlResponse) {
 			c.modes.reportedAtStart(body.CurrentPermissionMode)
 		}
 		if body.ConfigPermissions != nil {
-			c.configPermissions = maps.Clone(body.ConfigPermissions)
+			c.configPermissions = body.ConfigPermissions
 		}
 		if slices.Contains(body.Capabilities, "step_inject_non_cancellable_v1") {
 			c.stepInjectNonCancellable = true

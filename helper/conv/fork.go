@@ -161,7 +161,7 @@ func (c *Conversation) startFork(plan *forkPlan) {
 	c.fork = &forkState{cut: plan.cut, messageID: plan.forkMessageID, lastSeen: plan.lastSeen}
 	if plan.harness == sessionproto.HarnessCodex {
 		c.fork.model = plan.shownModel
-		c.fork.effort = cmp.Or(plan.effort, plan.appliedEffort)
+		c.fork.effort = plan.appliedEffort
 	}
 	// 接着原会话的记录：选默认模型时要明说 default（见 chooseModel）
 	c.openedSession = plan.source

@@ -506,11 +506,6 @@ func (c *Conversation) chooseModel(value string) {
 	c.model = nextModel
 	if c.fork != nil {
 		c.fork.model = ""
-		if c.fork.effort != "" {
-			if known, levels := c.modelSupportedEfforts(value); (known || sessionproto.IsCodexMode(c.fork.effort)) && !slices.Contains(levels, c.fork.effort) {
-				c.fork.effort = ""
-			}
-		}
 	}
 	// 上次 init 报的模型作废，下一轮的 init 再报实际用的
 	c.reportedModel = ""
@@ -518,8 +513,16 @@ func (c *Conversation) chooseModel(value string) {
 		c.usage.ClearAppliedEffort()
 	}
 	effortCleared := false
-	if c.effort != "" {
-		if known, levels := c.modelSupportedEfforts(value); (known || sessionproto.IsCodexMode(c.effort)) && !slices.Contains(levels, c.effort) {
+	hasForkEffort := c.fork != nil && c.fork.effort != ""
+	if hasForkEffort || c.effort != "" {
+		known, levels := c.modelSupportedEfforts(value)
+		unsupported := func(effort string) bool {
+			return effort != "" && (known || sessionproto.IsCodexMode(effort)) && !slices.Contains(levels, effort)
+		}
+		if hasForkEffort && unsupported(c.fork.effort) {
+			c.fork.effort = ""
+		}
+		if unsupported(c.effort) {
 			c.effort = ""
 			effortCleared = true
 			if c.proc == nil {

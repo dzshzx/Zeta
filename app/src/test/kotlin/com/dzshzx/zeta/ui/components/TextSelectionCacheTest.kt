@@ -153,7 +153,7 @@ class TextSelectionCacheTest : ComposeUiTest() {
                     anchorWindow.x + (endWindow.x - anchorWindow.x) * f,
                     anchorWindow.y + (endWindow.y - anchorWindow.y) * f,
                 )
-            val range = registry.globalRangeFor(containerCoords, anchor, pos, allowCache = true)
+            val range = registry.globalRangeFor(containerCoords, anchor, pos)
             assertNotNull(range)
             lastRange = range!!
         }
@@ -162,36 +162,37 @@ class TextSelectionCacheTest : ComposeUiTest() {
 
         // invalidate() 后下一次移动重排一次，之后继续命中缓存
         registry.invalidate()
-        registry.globalRangeFor(containerCoords, anchor, endWindow, allowCache = true)
+        registry.globalRangeFor(containerCoords, anchor, endWindow)
         assertEquals("invalidate() 后下一次 globalRangeFor 应重排", beforeResolve + 2, registry.sortCount)
-        registry.globalRangeFor(containerCoords, anchor, anchorWindow, allowCache = true)
+        registry.globalRangeFor(containerCoords, anchor, anchorWindow)
         assertEquals("重排后再次移动应命中缓存", beforeResolve + 2, registry.sortCount)
 
         // register 新增块后缓存失效
         compose.runOnUiThread { blockCount = 26 }
         compose.waitForIdle()
-        registry.globalRangeFor(containerCoords, anchor, endWindow, allowCache = true)
+        registry.globalRangeFor(containerCoords, anchor, endWindow)
         assertEquals("register 新增块后应重排", beforeResolve + 3, registry.sortCount)
 
         // unregister 移除块后缓存失效
         compose.runOnUiThread { blockCount = 24 }
         compose.waitForIdle()
-        registry.globalRangeFor(containerCoords, anchor, endWindow, allowCache = true)
+        registry.globalRangeFor(containerCoords, anchor, endWindow)
         assertEquals("unregister 移除块后应重排", beforeResolve + 4, registry.sortCount)
 
         // onTextLayout / onPlaced 变化后缓存失效
         compose.runOnUiThread { firstBlockPrefix = "updated01" }
         compose.waitForIdle()
-        registry.globalRangeFor(containerCoords, anchor, endWindow, allowCache = true)
+        registry.globalRangeFor(containerCoords, anchor, endWindow)
         assertEquals("文本布局变化触发 invalidate 后应重排", beforeResolve + 5, registry.sortCount)
 
-        // allowCache = false（对应 scrollsInternally = true）每次移动都现算重排
+        // cacheAligned = false（对应 scrollsInternally = true）每次移动都现算重排
+        registry.cacheAligned = false
         val beforeUncached = registry.sortCount
         repeat(4) { step ->
             val pos = Offset(anchorWindow.x, anchorWindow.y + (step + 1) * 30f)
-            registry.globalRangeFor(containerCoords, anchor, pos, allowCache = false)
+            registry.globalRangeFor(containerCoords, anchor, pos)
         }
-        assertEquals("allowCache = false 时每次移动都应现算重排", beforeUncached + 4, registry.sortCount)
+        assertEquals("cacheAligned = false 时每次移动都应现算重排", beforeUncached + 4, registry.sortCount)
     }
 
     @Test
