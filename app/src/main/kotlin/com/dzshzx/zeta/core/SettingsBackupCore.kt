@@ -578,10 +578,10 @@ object SettingsBackupCore {
     }
 
     private fun runProblem(harness: String, model: String?, mode: String): String? {
-        val allowed = Harnesses.desc(harness).permissionModes
         return when {
             model != null && !ModelPattern.matches(model) -> Strings.settingsBackupBadModel()
-            mode !in allowed -> Strings.settingsBackupUnknownMode(mode.take(40))
+            Harnesses.desc(harness).permissionModeOption(mode) == null ->
+                Strings.settingsBackupUnknownMode(mode.take(40))
             else -> null
         }
     }

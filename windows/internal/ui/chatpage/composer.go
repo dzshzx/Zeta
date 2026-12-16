@@ -247,6 +247,7 @@ func (a *Page) sendWith(text string, clear func()) (sent bool) {
 // modeMenu 是权限模式（同 Composer.kt 的 PermissionModeChip）：用户在这个对话里选的，没选过时是进程此刻用的。按钮上窄窗只画盾牌，
 // 模式名写在悬停提示和读屏名字里（「权限模式：逐项确认」）。模式清单、风险等级与模式名均从工具描述读取；
 // 工具描述里有「本对话全部放行」（caps.allow_all）的分两组，「模式」下面隔一条线是「工具放行」的「本对话全部放行」。
+// 有逐项权限（permission_fields）的每项一组，选了只管这个对话，再点一次取消，没选的照设置。
 func (a *Page) modeMenu(p *chatPane, showName bool) {
 	info := a.harness(p)
 	current := comp.EffectiveMode(p.state.Mode)
@@ -271,14 +272,26 @@ func (a *Page) modeMenu(p *chatPane, showName bool) {
 			ui.Icon(icon).Style(style.Width(widget.BarIconSize), style.Height(widget.BarIconSize), style.TextColor(ink))
 		})
 	}, func(m *widget.Menu) {
+		setMode := func(value string) {
+			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &value) })
+		}
 		if allowAllGroup {
 			m.Heading(locales.ComposerModeGroup())
 		}
 		for _, mode := range chat.PermissionModesForInfo(info) {
 			m.Choice(mode.Label(), mode.Value == current).OnClick(viewstate.Action(func() {
-				value := mode.Value
-				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &value) })
+				setMode(mode.Value)
 			}))
+		}
+		picks, _ := info.PermissionPicks(current)
+		for _, f := range info.In(i18n.Locale()).PermissionFields {
+			m.Separator()
+			m.Heading(f.Label)
+			for _, o := range f.Options {
+				m.Choice(o.Label, o.Value == picks[f.Key]).OnClick(viewstate.Action(func() {
+					setMode(info.TogglePermission(current, f.Key, o.Value))
+				}))
+			}
 		}
 		if allowAllGroup {
 			m.Separator()

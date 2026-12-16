@@ -1,6 +1,8 @@
 package sessionproto
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -346,7 +348,59 @@ func (h HarnessInfo) PermissionModeOption(value string) (HarnessOption, bool) {
 			return opt, true
 		}
 	}
-	return HarnessOption{}, false
+	picks, ok := h.PermissionPicks(value)
+	if !ok {
+		return HarnessOption{}, false
+	}
+	var labels []string
+	for _, f := range h.PermissionFields {
+		for _, o := range f.Options {
+			if o.Value == picks[f.Key] {
+				labels = append(labels, o.Label)
+			}
+		}
+	}
+	return HarnessOption{Value: value, Label: strings.Join(labels, " · "), Risk: RiskAuto}, true
+}
+
+// PermissionPicks 解开对话里逐项选的权限：模式写成「键=值,键=值」（按 PermissionFields 的先后），没写的项照设置。
+// 不是这种写法，或有不认识的键和值时 ok 为假。
+func (h HarnessInfo) PermissionPicks(mode string) (picks map[string]string, ok bool) {
+	picks = map[string]string{}
+	for pair := range strings.SplitSeq(mode, ",") {
+		key, value, _ := strings.Cut(pair, "=")
+		if !h.HasPermission(key, value) {
+			return nil, false
+		}
+		picks[key] = value
+	}
+	return picks, true
+}
+
+// HasPermission 说逐项权限 key 有没有 value 这个选项。
+func (h HarnessInfo) HasPermission(key, value string) bool {
+	return slices.ContainsFunc(h.PermissionFields, func(f HarnessField) bool {
+		return f.Key == key && slices.ContainsFunc(f.Options, func(o HarnessOption) bool { return o.Value == value })
+	})
+}
+
+// TogglePermission 是在模式 mode 上选中 key 的 value 之后的模式；已经选中的再选一次是取消，一项都不剩时是 DefaultMode（照设置）。
+func (h HarnessInfo) TogglePermission(mode, key, value string) string {
+	picks, _ := h.PermissionPicks(mode)
+	if picks[key] == value {
+		value = ""
+	}
+	var pairs []string
+	for _, f := range h.PermissionFields {
+		v := picks[f.Key]
+		if f.Key == key {
+			v = value
+		}
+		if v != "" {
+			pairs = append(pairs, f.Key+"="+v)
+		}
+	}
+	return cmp.Or(strings.Join(pairs, ","), h.DefaultMode)
 }
 
 // PermissionModeRisk 返回权限模式 value 的风险等级（RiskSafe..RiskDanger）；未找到时返回空串。

@@ -2,7 +2,7 @@ package harnessdef
 
 import "strings"
 
-// Codex 的权限照 ~/.codex/config.toml 的审批策略、审批方和沙箱三项（设置页逐项选），对话里只有「照设置」一种模式。
+// Codex 的权限照 ~/.codex/config.toml 的审批策略、审批方和沙箱三项（设置页逐项选），单个对话里可以另选其中几项。
 const (
 	CodexModeConfig = "config"
 
@@ -42,12 +42,15 @@ var codexModeAliases = map[string]string{
 	"plan":                 CodexModeConfig,
 }
 
-// NormalizeCodexMode 把权限模式的名字换成「照设置」；不认识的 ok 为假。
+// NormalizeCodexMode 把旧名字换成「照设置」，对话里逐项选的（HarnessInfo.PermissionPicks）原样留着；不认识的 ok 为假。
 func NormalizeCodexMode(mode string) (string, bool) {
 	mode = strings.TrimSpace(mode)
 	if mode == "" || mode == CodexModeConfig {
 		return CodexModeConfig, true
 	}
-	norm, ok := codexModeAliases[mode]
-	return norm, ok
+	if norm, ok := codexModeAliases[mode]; ok {
+		return norm, true
+	}
+	_, ok := codexInfo().PermissionPicks(mode)
+	return mode, ok
 }

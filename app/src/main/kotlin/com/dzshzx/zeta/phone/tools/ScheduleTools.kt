@@ -408,8 +408,8 @@ internal object ScheduleTools : PhoneToolGroup {
         Harnesses.desc(targetHarness).permissionModes
 
     private fun validateMode(mode: String, targetHarness: String): String {
-        val allowed = allowedModes(targetHarness)
-        if (mode !in allowed) throw BadInput("permission_mode 只能是 " + allowed.joinToString("、"))
+        if (Harnesses.desc(targetHarness).permissionModeOption(mode) == null)
+            throw BadInput("permission_mode 只能是 " + allowedModes(targetHarness).joinToString("、"))
         return mode
     }
 

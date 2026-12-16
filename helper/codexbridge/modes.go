@@ -30,9 +30,22 @@ type workspaceWrite struct {
 	ExcludeSlashTmp     bool     `json:"exclude_slash_tmp"`
 }
 
-// readPermissions 在打开会话和每次开轮前读一次，设置里改了下一轮就生效。读不到时沿用上次读到的；
+// readPermissions 是对话的模式 mode 生效的权限：先照配置，再换上对话里另选的几项。
+func (b *bridge) readPermissions(mode string) permissions {
+	p := b.configPermissions()
+	picks, _ := harnessdef.Codex.Info().PermissionPicks(mode)
+	if v := picks[harnessdef.CodexKeyApproval]; v != "" {
+		p.approval = v
+	}
+	p.reviewer = cmp.Or(picks[harnessdef.CodexKeyReviewer], p.reviewer)
+	p.sandbox = cmp.Or(picks[harnessdef.CodexKeySandbox], p.sandbox)
+	b.autoAccept.Store(p.approval == harnessdef.CodexApprovalNever)
+	return p
+}
+
+// configPermissions 在打开会话和每次开轮前读一次，设置里改了下一轮就生效。读不到时沿用上次读到的；
 // 从没读到过就按需询问、问用户，不悄悄放宽。
-func (b *bridge) readPermissions() permissions {
+func (b *bridge) configPermissions() permissions {
 	params := map[string]any{}
 	if b.opts.Cwd != "" {
 		params["cwd"] = b.opts.Cwd

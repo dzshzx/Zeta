@@ -3,7 +3,6 @@ package claudecfg
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -267,9 +266,7 @@ func applyDefaultMode(s *object, mode string) error {
 
 // SetPermissionField 设 HarnessInfo.PermissionFields 里 key 那一项，其余键原样留着。
 func (st *Store) SetPermissionField(ctx context.Context, key, value string) (Defaults, error) {
-	fields := st.spec.Info().PermissionFields
-	i := slices.IndexFunc(fields, func(f sessionproto.HarnessField) bool { return f.Key == key })
-	if i < 0 || !hasOptionValue(fields[i].Options, value) {
+	if !st.spec.Info().HasPermission(key, value) {
 		return Defaults{}, st.unsupportedConfigErr()
 	}
 	return st.withEffectiveModel(ctx, func(st *Store) (Defaults, error) {

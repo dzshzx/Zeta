@@ -100,7 +100,8 @@ type bridge struct {
 	localAttrTarget  bool
 	localRelay       string
 	userMode         string
-	perms            atomic.Pointer[permissions]
+	perms            atomic.Pointer[permissions] // 上次读到的配置
+	autoAccept       atomic.Bool                 // 从不询问：MCP 工具的确认替用户同意
 	configRead       bool
 	models           json.RawMessage
 	windowSize       int64
@@ -373,16 +374,17 @@ func (b *bridge) ensureThread() error {
 
 	var resume string
 	var fork bool
-	var model string
+	var model, mode string
 	if !b.RunOnLoop(func() {
 		resume = b.opts.Resume
 		fork = b.opts.ForkSession
 		model = b.currentModel
+		mode = b.userMode
 	}) {
 		return errors.New("codex bridge closed")
 	}
 
-	method, params := b.threadOpenRequest(resume, fork, model, b.readPermissions())
+	method, params := b.threadOpenRequest(resume, fork, model, b.readPermissions(mode))
 	resRaw, err := b.rpc.Call(method, params)
 	if err != nil {
 		return err
@@ -1067,7 +1069,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		}
 		params := c.params()
 		params["input"] = inputs
-		perms := b.readPermissions()
+		perms := b.readPermissions(c.mode)
 		params["approvalPolicy"] = perms.approval
 		params["approvalsReviewer"] = perms.reviewer
 		params["sandboxPolicy"] = perms.sandboxPolicy(b.workspaceRoots())
