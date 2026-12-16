@@ -550,4 +550,25 @@ func TestResetEffortOnResumedAndUnsupportedConfig(t *testing.T) {
 			t.Fatalf("刷新配置并恢复默认后下一轮 turn/start effort = %v，应为 low", got)
 		}
 	})
+
+	t.Run("续接原强度 high，配置与模型默认均为空时恢复默认不回退到旧会话 high", func(t *testing.T) {
+		modelsNoDefault := []any{map[string]any{
+			"id":          "gpt-5.4",
+			"model":       "gpt-5.4",
+			"displayName": "GPT-5.4",
+			"isDefault":   true,
+			"supportedReasoningEfforts": []any{
+				map[string]any{"reasoningEffort": "low"},
+				map[string]any{"reasoningEffort": "high"},
+			},
+		}}
+		h, turns := setup(t, bridgekit.Options{Resume: "thr-eff"}, map[string]any{}, modelsNoDefault, "high")
+		applied := resetAndTurn(t, h, turns, 1)
+		if applied["effort"] != "" {
+			t.Fatalf("恢复默认后不应再把续接旧强度 high 当成默认，实际 %v", applied["effort"])
+		}
+		if _, hasEffort := turns()[0]["effort"]; hasEffort {
+			t.Fatalf("配置与模型默认均为空时不该显式带旧强度，实际 %v", turns()[0]["effort"])
+		}
+	})
 }

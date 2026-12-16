@@ -405,7 +405,7 @@ func (b *bridge) ensureThread() error {
 	}
 	var initTitle string
 	b.RunOnLoop(func() {
-		initTitle = b.applyThreadResultLocked(res.Thread.ID, res.Model, res.ReasoningEffort)
+		initTitle = b.applyThreadResultLocked(res.Thread.ID, res.Model, res.ReasoningEffort, resume == "")
 		if b.title == "" && !fork {
 			b.updateThreadName(res.Thread.Name)
 		}
@@ -443,13 +443,17 @@ func (b *bridge) threadOpenRequest(resume string, fork bool, model string, perms
 	}
 }
 
-func (b *bridge) applyThreadResultLocked(threadID, model, reasoningEffort string) string {
+func (b *bridge) applyThreadResultLocked(threadID, model, reasoningEffort string, isFresh bool) string {
 	b.SetSessionID(threadID)
 	b.opts.Resume = ""
 	b.opts.ForkSession = false
 	b.currentModel = cmp.Or(b.currentModel, model, b.defaultModel)
-	// 清空会话后新线程的强度照配置，和续接来的旧会话可能不同，每次都以这次的应答为准
-	b.defaultEffort = reasoningEffort
+	// 新建线程（含 /clear）的应答反映配置/模型默认；续接或分支的应答是原会话历史强度，不能当作重置默认时的回退值。
+	if isFresh {
+		b.defaultEffort = reasoningEffort
+	} else {
+		b.defaultEffort = ""
+	}
 	b.sentEffort = reasoningEffort
 	b.effortReset = false
 	if !b.effortOverridden {

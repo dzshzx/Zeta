@@ -123,10 +123,10 @@ func (b *bridge) configPermissions() permissions {
 		}
 	}
 	prev := b.perms.Swap(&p)
-	if (prev == nil || !p.sameFields(*prev)) && b.SessionID() != "" {
+	if prev == nil || !p.sameFields(*prev) {
 		nextFields := p.fields()
 		b.RunOnLoop(func() {
-			if b.SessionID() != "" {
+			if !b.Closing.Load() && b.SessionID() != "" {
 				b.emitConfigPermissionsStatus(nextFields)
 			}
 		})

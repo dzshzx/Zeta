@@ -381,13 +381,14 @@ func (c *Conversation) handleSystemStatus(e event, lf host.LifecycleFrame) bool 
 		return true
 	}
 	if len(e.Status) > 0 {
-		var status string
-		_ = json.Unmarshal(e.Status, &status)
-		if status == "compacting" {
-			c.status = locales.M("statusCompacting")
-			c.lastActivity = c.deps.now()
-		} else if status == "" && c.status.Key == "statusCompacting" {
-			c.status = locales.Msg{}
+		var status *string
+		if json.Unmarshal(e.Status, &status) == nil {
+			if status != nil && *status == "compacting" {
+				c.status = locales.M("statusCompacting")
+				c.lastActivity = c.deps.now()
+			} else if (status == nil || *status == "") && c.status.Key == "statusCompacting" {
+				c.status = locales.Msg{}
+			}
 		}
 	}
 	c.changed()
