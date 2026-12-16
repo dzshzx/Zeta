@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -96,11 +97,37 @@ func (c *Conversation) SetSpeed(ctx context.Context, value string) error {
 // SetMode 见 SetModel。
 func (c *Conversation) SetMode(ctx context.Context, value *string) error {
 	c.keepChoice(&c.spec.Choices.Mode, value)
-	return c.do(func(v coreapi.Conv) error { return v.SetMode(ctx, value) })
+	err := c.do(func(v coreapi.Conv) error { return v.SetMode(ctx, value) })
+	// 核心收下后隔一会才推状态，断着时重开才补回去：先按选的显示，接着选的也在它上面算。
+	if err == nil || errors.Is(err, errNotConnected) {
+		c.showMode(value)
+	}
+	return err
+}
+
+func (c *Conversation) showMode(value *string) {
+	user := ""
+	if value != nil {
+		user = *value
+	}
+	c.mu.Lock()
+	same := c.state.Mode.User == user
+	if !same {
+		c.state.Mode.User = user
+		c.revs.Core++
+		c.revs.Composer++
+	}
+	c.mu.Unlock()
+	if !same {
+		c.changed()
+		c.client.notify()
+	}
 }
 
 // TogglePermission 在这个对话现在的模式上选中逐项权限 key 的 value，已经选中的再选一次是取消（sessionproto.HarnessInfo.TogglePermission）。
 func (c *Conversation) TogglePermission(ctx context.Context, key, value string) error {
+	c.toggling.Lock()
+	defer c.toggling.Unlock()
 	s := c.State()
 	info := harnessInfo(s.Harness)
 	if !info.HasPermission(key, value) {

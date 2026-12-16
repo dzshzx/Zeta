@@ -733,7 +733,8 @@
             {
               "value": "danger-full-access",
               "label": "完全访问",
-              "label_code": "harnessCodexSandboxOff"
+              "label_code": "harnessCodexSandboxOff",
+              "risk": "danger"
             }
           ]
         }

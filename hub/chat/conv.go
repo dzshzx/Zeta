@@ -66,6 +66,9 @@ type Conversation struct {
 	api    coreapi.Conv
 	spec   Spec
 
+	// toggling 让逐项权限一次只切一项：下一项要在上一项的结果上算
+	toggling sync.Mutex
+
 	mu                    sync.Mutex
 	state                 State
 	items                 []items.Item

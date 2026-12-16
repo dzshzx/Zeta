@@ -295,10 +295,15 @@ data class HarnessDesc(
     fun permissionModeOption(value: String?): HarnessOption? = value?.let { v ->
         permissionModeOptions.firstOrNull { it.value == v }
             ?: permissionPicks(v)?.let { picks ->
-                val labels = permissionFields.mapNotNull { f ->
-                    f.options.firstOrNull { it.value == picks[f.key] }?.label
+                val picked = permissionFields.mapNotNull { f ->
+                    f.options.firstOrNull { it.value == picks[f.key] }
                 }
-                HarnessOption(v, labels.joinToString(" · "), risk = HarnessOption.RISK_AUTO)
+                HarnessOption(
+                    v,
+                    picked.joinToString(" · ") { it.label },
+                    risk =
+                        picked.lastOrNull { it.risk.isNotEmpty() }?.risk ?: HarnessOption.RISK_AUTO,
+                )
             }
     }
 
@@ -315,8 +320,10 @@ data class HarnessDesc(
 
     fun permissionModeRisk(value: String?): String = permissionModeOption(value)?.risk.orEmpty()
 
+    /** 风险等级是 [risk] 的那一档。自动放行先看 `auto` 这个名字换成什么：Codex 的「照设置」也标成自动放行，但设置里可能是从不询问加完全访问。 */
     fun modeForRisk(risk: String): String? =
-        permissionModeOptions.firstOrNull { it.risk == risk }?.value
+        modeAliases[risk].takeIf { risk == HarnessOption.RISK_AUTO }
+            ?: permissionModeOptions.firstOrNull { it.risk == risk }?.value
 
     /** 自动放行的那档；没有时是工具的默认，描述缺失时是 [fallback]。 */
     fun autoModeOr(fallback: String): String =

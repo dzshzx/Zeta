@@ -95,14 +95,16 @@ func (s State) CanSwitchHarness() bool {
 	return s.Session == "" && !s.Process && !s.Busy && !s.LoadingHistory && s.Earlier == 0 && !s.hasItems
 }
 
-// Mode 是权限模式：User 是用户选的，Process 是进程此刻实际在用的（计划模式批准后等会变）。
+// Mode 是权限模式：User 是用户选的，Process 是进程此刻实际在用的（计划模式批准后等会变），Shown 是用户的消息会用的
+// （用户没选过时是设置里的默认）。
 type Mode struct {
 	User    string `json:"user"`
 	Process string `json:"process"`
+	Shown   string `json:"shown"`
 }
 
-// Effective 是当前生效的权限模式：优先用户选中的，否则是进程现在的。
-func (m Mode) Effective() string { return cmp.Or(m.User, m.Process) }
+// Effective 是用户的消息会用的权限模式。进程现在的可能是后台运行的，只在别的都不知道时用。
+func (m Mode) Effective() string { return cmp.Or(m.User, m.Shown, m.Process) }
 
 // AllowAll 是 Antigravity 对话的「本对话全部放行」：On 是开着（用户开的，或设置锁定的），Locked 是设备设置里的默认工具放行
 // 已是全部放行、关不掉。核心定好，界面照着画，切换只发 SetAllowAll。

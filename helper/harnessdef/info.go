@@ -170,7 +170,7 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		field(CodexKeySandbox, locales.M("harnessCodexSandbox"),
 			option(CodexSandboxReadOnly, locales.M("harnessCodexSandboxReadOnly")),
 			option(CodexSandboxWorkspace, locales.M("harnessCodexSandboxWorkspace")),
-			option(CodexSandboxOff, locales.M("harnessCodexSandboxOff"))),
+			modeOption(CodexSandboxOff, locales.M("harnessCodexSandboxOff"), sessionproto.RiskDanger)),
 	}
 	permissionFields[0].Custom = &customApproval
 	autoCompactLimitScopes := []sessionproto.HarnessOption{

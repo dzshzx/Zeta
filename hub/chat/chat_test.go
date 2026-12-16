@@ -982,3 +982,50 @@ func TestTurnFinishReceivesLargeAnswerAfterConvItems(t *testing.T) {
 		t.Fatalf("OnTurnFinish outcome=%q len(answer)=%d, want %d", gotTurn.Outcome, len(gotAnswer), len(bigText))
 	}
 }
+
+// 连着选两项权限：核心还没推新状态、或连接断着时，后一项都要在前一项的结果上算。
+func TestTogglePermissionBuildsOnLastPick(t *testing.T) {
+	const both = "approval_policy=on-request,sandbox_mode=read-only"
+	ctx := context.Background()
+	toggle := func(t *testing.T, conv *Conversation, want error) {
+		t.Helper()
+		for _, pick := range [][2]string{{"approval_policy", "on-request"}, {"sandbox_mode", "read-only"}} {
+			if err := conv.TogglePermission(ctx, pick[0], pick[1]); !errors.Is(err, want) {
+				t.Fatalf("选 %v：%v，要 %v", pick, err, want)
+			}
+		}
+		if got := conv.State().Mode.Effective(); got != both {
+			t.Fatalf("选完两项是 %q，要 %q", got, both)
+		}
+	}
+	codex := func(t *testing.T) (*fakeLink, *Client, *Conversation) {
+		link, client, conv, _ := opened(t)
+		// 后台运行以完全放行起的进程，用户自己没选过：不能把它的权限当成用户选的
+		client.Handle(line(`{"type":"conv.state","conv":"w1","harness":"codex","mode":{"user":"","process":"approval_policy=never,sandbox_mode=danger-full-access","shown":"config"}}`))
+		return link, client, conv
+	}
+
+	link, _, conv := codex(t)
+	toggle(t, conv, nil)
+	want := []call{{"conv.mode", `{"conv":"w1","value":"approval_policy=on-request"}`}, {"conv.mode", `{"conv":"w1","value":"` + both + `"}`}}
+	if got := link.took(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("请求 %v，要 %v", got, want)
+	}
+
+	_, client, conv := codex(t)
+	client.Disconnected()
+	toggle(t, conv, errNotConnected)
+	if got := conv.spec.Choices.Mode; got == nil || *got != both {
+		t.Fatalf("重开时带的模式 %v，要 %q", got, both)
+	}
+
+	// 核心没收下的不算数
+	link, _, conv = codex(t)
+	link.errs["conv.mode"] = errors.New("拒绝")
+	if err := conv.TogglePermission(ctx, "sandbox_mode", "read-only"); err == nil {
+		t.Fatal("应报错")
+	}
+	if got := conv.State().Mode.Effective(); got != "config" {
+		t.Fatalf("没收下时仍应是照设置，实际 %q", got)
+	}
+}

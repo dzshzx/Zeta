@@ -395,9 +395,36 @@ func (c *Conversation) steer() {
 	c.changed()
 }
 
+// renewRetired：旧版本起的进程忙着时换过权限的，这一轮结束后收掉它、续上会话起新的，暂扣的消息留给新进程。
+// 不用换时就是现在的进程；起不来时把消息退回去、收尾这一轮，返回 nil。
+func (c *Conversation) renewRetired() *process {
+	mode := c.modes.wanted
+	if !c.modes.retired || mode == "" || mode == c.modes.process {
+		return c.proc
+	}
+	queued := c.queued
+	c.queued = nil
+	c.busy = false // 这一轮是正常结束的，收进程时不报成中断
+	c.closeProcess(true)
+	p := c.ensureProcessFor(mode, c.allow.user)
+	if p == nil {
+		for _, m := range queued {
+			c.recallOrRequeueOutgoing(m, true)
+		}
+		c.endTurn(outcomeDone)
+		c.changed()
+		return nil
+	}
+	c.queued, c.busy = queued, true
+	return p
+}
+
 func (c *Conversation) startNextQueuedTurn() {
-	p := c.proc
-	if p == nil || len(c.queued) == 0 || c.queued[0].phase != held {
+	if c.proc == nil || len(c.queued) == 0 || c.queued[0].phase != held {
+		return
+	}
+	p := c.renewRetired()
+	if p == nil {
 		return
 	}
 	head := c.queued[0]

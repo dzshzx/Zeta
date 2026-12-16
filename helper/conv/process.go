@@ -185,14 +185,21 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 			return [][]byte{p.requestLine(effortSettingsControl(""), nil)}
 		}
 	}
+	// 升级前起的进程闲着时核心不接（Adopt），到这里才碰上：权限没变就接着用，要换就让它退出、续上会话起新的
+	retired := false
+	replace := func(s host.Snapshot) bool {
+		_, old := c.def().Info().ModeAliases[s.Mode]
+		retired = old && c.modes.normalize(s.Mode) == mode
+		return old && !retired
+	}
 	link, err := c.deps.Host.Start(host.StartOptions{Key: newUUID(), Cwd: c.cwd, Title: c.title, Harness: c.harness,
-		Args: c.launchArgs(mode, o), Env: env, OnJoin: join, OnJoinFor: onJoinFor, Replace: c.modes.retired})
+		Args: c.launchArgs(mode, o), Env: env, OnJoin: join, OnJoinFor: onJoinFor, Replace: replace})
 	if err != nil {
 		c.r.AddNoticeMsg(startFailedNotice(err, c.cwd, c.def().DisplayName()), true)
 		c.changed()
 		return nil
 	}
-	c.modes.retired = false
+	c.modes.retired, c.modes.wanted = retired, ""
 	p.link = link
 	p.events = link.Events()
 	c.proc = p

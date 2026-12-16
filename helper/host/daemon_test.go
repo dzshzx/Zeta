@@ -321,7 +321,8 @@ func TestDaemonJoinAndHeldElsewhere(t *testing.T) {
 		t.Fatalf("OnJoin/OnJoinFor 顺序错误: l1=%s l2=%s l3=%s", l1.Data, l2.Data, l3.Data)
 	}
 
-	s4, err := mgr.Start(StartOptions{Key: "fresh", Cwd: cwd, Args: []string{"--resume", "sess-join-1"}, Replace: true})
+	s4, err := mgr.Start(StartOptions{Key: "fresh", Cwd: cwd, Args: []string{"--resume", "sess-join-1"},
+		Replace: func(s Snapshot) bool { return s.Key == "first" }})
 	if err != nil {
 		t.Fatalf("Start fresh: %v", err)
 	}

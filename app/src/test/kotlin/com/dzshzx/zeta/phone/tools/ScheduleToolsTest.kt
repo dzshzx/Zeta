@@ -211,6 +211,14 @@ class ScheduleToolsTest {
                     """{"name":"巡检","prompt":"看看日志","repeat":"daily","time":"09:00","permission_mode":"$mode"}""",
                 ),
             )
+        assertFalse(failed(create("")))
+        val unset = ScheduleStore.load(app).single()
+        assertEquals(
+            "没写权限的任务用自动审核，不照设置",
+            "approval_policy=on-request,approvals_reviewer=auto_review",
+            unset.permissionMode,
+        )
+        ScheduleStore.update(app) { emptyList() }
         val bad = create("yolo")
         assertTrue(failed(bad))
         assertTrue(

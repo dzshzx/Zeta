@@ -13,8 +13,10 @@ package conv
 type modes struct {
 	user    string
 	process string
-	// retired：接回的进程是旧版本起的（报的是已换掉的模式名），不认现在的写法；要换模式只能重起（authorize）
+	// retired：接回的进程是旧版本起的（报的是已换掉的模式名），不认现在的写法；要换模式只能重起（authorize、renewRetired）
 	retired bool
+	// wanted 是 retired 的进程忙着时要换成的模式，这一轮结束后重起时用
+	wanted string
 	// claudeDefault 是 Claude Code 设置里的默认模式（settings.json 的 permissions.defaultMode），不知道时为空
 	claudeDefault func() string
 	normalize     func(string) string
@@ -56,7 +58,11 @@ func (m *modes) defaultMode() string {
 }
 
 func (m *modes) switchTo(mode string) bool {
-	if mode == "" || mode == m.process || m.retired {
+	if m.retired && mode != "" {
+		m.wanted = mode
+		return false
+	}
+	if mode == "" || mode == m.process {
 		return false
 	}
 	m.process = mode

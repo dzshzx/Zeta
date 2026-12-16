@@ -189,7 +189,8 @@
       "chosen_model": "gemini-3-pro",
       "conv_mode": {
         "user": "plan",
-        "process": "default"
+        "process": "default",
+        "shown": ""
       },
       "commands": [
         {

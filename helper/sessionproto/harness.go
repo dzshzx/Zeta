@@ -357,14 +357,16 @@ func (h HarnessInfo) PermissionModeOption(value string) (HarnessOption, bool) {
 		return HarnessOption{}, false
 	}
 	var labels []string
+	risk := RiskAuto
 	for _, f := range h.PermissionFields {
 		for _, o := range f.Options {
 			if o.Value == picks[f.Key] {
 				labels = append(labels, o.Label)
+				risk = cmp.Or(o.Risk, risk)
 			}
 		}
 	}
-	return HarnessOption{Value: value, Label: strings.Join(labels, " · "), Risk: RiskAuto}, true
+	return HarnessOption{Value: value, Label: strings.Join(labels, " · "), Risk: risk}, true
 }
 
 // PermissionPicks 解开对话里逐项选的权限：模式写成「键=值,键=值」（按 PermissionFields 的先后），没写的项照设置。
