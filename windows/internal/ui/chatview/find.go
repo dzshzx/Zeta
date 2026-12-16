@@ -66,11 +66,16 @@ type segment struct {
 }
 
 // piece 是段里的一截：段里 [at, at+n) 这几个字节是原文 [src, src+n) 那几个（exact），或者是一个行内代码 [src, srcEnd)
-// （code：命中时整个包起来），或者对不上原文（转义、实体），命中了也不加底色。
+// （code：命中时整个包起来），或者位于自动链接 [linkSrc, linkEnd) 内（autoLink：命中时改写成显式链接避免 <mark> 破坏网址），
+// 或者对不上原文（转义、实体），命中了也不加底色。
 type piece struct {
-	at, n       int
-	src, srcEnd int
-	exact, code bool
+	at, n            int
+	src, srcEnd      int
+	exact, code      bool
+	autoLink         bool
+	linkSrc, linkEnd int
+	linkDest         string
+	linkText         string
 }
 
 // SetFind 换查找词：空的停止查找（高亮都去掉）。词变了，跳到最近的一处。
@@ -189,13 +194,32 @@ func markdownSegments(src string) []segment {
 		var s segment
 		s.block = i
 		var text strings.Builder
-		for _, in := range d.Inlines(i) {
+		inlines := d.Inlines(i)
+		autoLinkEnd := -1
+		var autoLink parser.Inline
+		for k, in := range inlines {
+			if k >= autoLinkEnd {
+				autoLinkEnd = -1
+			}
 			at := text.Len()
 			switch in.Kind {
+			case parser.Link:
+				if in.Auto && !in.Pending && in.Dest != "" {
+					autoLink = in
+					autoLinkEnd = in.Next
+				}
 			case parser.Text:
 				text.WriteString(in.Text)
-				exact := in.End-in.Start == len(in.Text) && src[in.Start:in.End] == in.Text
-				s.pieces = append(s.pieces, piece{at: at, n: len(in.Text), src: in.Start, srcEnd: in.End, exact: exact})
+				if k < autoLinkEnd {
+					s.pieces = append(s.pieces, piece{
+						at: at, n: len(in.Text), src: in.Start, srcEnd: in.End,
+						autoLink: true, linkSrc: autoLink.Start, linkEnd: autoLink.End,
+						linkDest: autoLink.Dest, linkText: in.Text,
+					})
+				} else {
+					exact := in.End-in.Start == len(in.Text) && src[in.Start:in.End] == in.Text
+					s.pieces = append(s.pieces, piece{at: at, n: len(in.Text), src: in.Start, srcEnd: in.End, exact: exact})
+				}
 			case parser.Code:
 				text.WriteString(in.Text)
 				s.pieces = append(s.pieces, piece{at: at, n: len(in.Text), src: in.Start, srcEnd: in.End, code: true})
@@ -305,24 +329,36 @@ func (ch *Chat) answerSource(it items.Item) string {
 }
 
 func markSource(t *findText, ms []Match, cur int) (string, int) {
-	type insert struct {
-		at   int
-		text string
-		open bool
+	type edit struct {
+		from, to int
+		text     string
+		open     bool
 	}
 	type codeWrap struct {
 		src, end int
 		current  bool
 	}
-	var ins []insert
+	type linkHit struct {
+		lo, hi  int
+		current bool
+	}
+	type autoLinkRewrite struct {
+		src, end int
+		dest     string
+		label    string
+		hits     []linkHit
+	}
+	var edits []edit
 	var codes []codeWrap
 	codeIdx := map[int]int{} // 已命中的行内代码（按原文起点索引到 codes）
+	var autoLinks []autoLinkRewrite
+	autoLinkIdx := map[int]int{} // 已命中的自动链接（按原文起点索引到 autoLinks）
 	wrap := func(from, to int, current bool) {
 		open, end := "<mark>", "</mark>"
 		if current {
 			open, end = "<mark><u>", "</u></mark>"
 		}
-		ins = append(ins, insert{from, open, true}, insert{to, end, false})
+		edits = append(edits, edit{from, from, open, true}, edit{to, to, end, false})
 	}
 	for i, m := range ms {
 		s := segmentOf(t.segments, m.Block)
@@ -340,6 +376,16 @@ func markSource(t *findText, ms []Match, cur int) (string, int) {
 					codeIdx[p.src] = len(codes)
 					codes = append(codes, codeWrap{src: p.src, end: p.srcEnd, current: i == cur})
 				}
+			case p.autoLink:
+				idx, ok := autoLinkIdx[p.linkSrc]
+				if !ok {
+					idx = len(autoLinks)
+					autoLinkIdx[p.linkSrc] = idx
+					autoLinks = append(autoLinks, autoLinkRewrite{
+						src: p.linkSrc, end: p.linkEnd, dest: p.linkDest, label: p.linkText,
+					})
+				}
+				autoLinks[idx].hits = append(autoLinks[idx].hits, linkHit{lo: lo - p.at, hi: hi - p.at, current: i == cur})
 			case p.exact:
 				wrap(p.src+lo-p.at, p.src+hi-p.at, i == cur)
 			}
@@ -348,10 +394,13 @@ func markSource(t *findText, ms []Match, cur int) (string, int) {
 	for _, c := range codes {
 		wrap(c.src, c.end, c.current)
 	}
+	for _, al := range autoLinks {
+		edits = append(edits, edit{from: al.src, to: al.end, text: rewriteAutoLinkMark(al.label, al.dest, al.hits)})
+	}
 	// 按位置从前往后写；同一处先收尾再开头，得到 </mark><mark>，不会搅在一起
-	slices.SortStableFunc(ins, func(a, b insert) int {
-		if a.at != b.at {
-			return a.at - b.at
+	slices.SortStableFunc(edits, func(a, b edit) int {
+		if a.from != b.from {
+			return a.from - b.from
 		}
 		switch {
 		case a.open == b.open:
@@ -363,18 +412,77 @@ func markSource(t *findText, ms []Match, cur int) (string, int) {
 	})
 	src := t.src
 	var b strings.Builder
-	b.Grow(len(src) + len(ins)*len("</u></mark>"))
+	b.Grow(len(src) + len(edits)*len("</u></mark>"))
 	at, from := -1, 0
-	for _, x := range ins {
-		b.WriteString(src[from:x.at])
-		from = x.at
-		if x.text == "<mark><u>" && at < 0 {
-			at = b.Len()
+	for _, x := range edits {
+		b.WriteString(src[from:x.from])
+		from = x.to
+		if at < 0 {
+			if curIdx := strings.Index(x.text, "<mark><u>"); curIdx >= 0 {
+				at = b.Len() + curIdx
+			}
 		}
 		b.WriteString(x.text)
 	}
 	b.WriteString(src[from:])
 	return b.String(), at
+}
+
+var autoLinkLabelEscaper = strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`)
+var autoLinkDestEscaper = strings.NewReplacer(`<`, `%3C`, `>`, `%3E`)
+
+func rewriteAutoLinkMark[H interface {
+	~struct {
+		lo, hi  int
+		current bool
+	}
+}](label, dest string, hits []H) string {
+	type markPoint struct {
+		at   int
+		text string
+		open bool
+	}
+	pts := make([]markPoint, 0, len(hits)*2)
+	for _, h := range hits {
+		hit := struct {
+			lo, hi  int
+			current bool
+		}(h)
+		open, end := "<mark>", "</mark>"
+		if hit.current {
+			open, end = "<mark><u>", "</u></mark>"
+		}
+		pts = append(pts, markPoint{hit.lo, open, true}, markPoint{hit.hi, end, false})
+	}
+	slices.SortStableFunc(pts, func(a, b markPoint) int {
+		if a.at != b.at {
+			return a.at - b.at
+		}
+		switch {
+		case a.open == b.open:
+			return 0
+		case a.open:
+			return 1
+		}
+		return -1
+	})
+	var b strings.Builder
+	b.WriteByte('[')
+	pos := 0
+	for _, p := range pts {
+		if p.at > pos {
+			b.WriteString(autoLinkLabelEscaper.Replace(label[pos:p.at]))
+			pos = p.at
+		}
+		b.WriteString(p.text)
+	}
+	if pos < len(label) {
+		b.WriteString(autoLinkLabelEscaper.Replace(label[pos:]))
+	}
+	b.WriteString("](<")
+	b.WriteString(autoLinkDestEscaper.Replace(dest))
+	b.WriteString(">)")
+	return b.String()
 }
 
 func segmentOf(segments []segment, block int) *segment {

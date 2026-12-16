@@ -152,6 +152,26 @@ class SpeechTextTest {
     }
 
     @Test
+    fun codeUrlFollowedByChineseDoesNotSwallowSentence() {
+        assertEquals(
+            "打开代码（确保直连）点开始。",
+            read("打开 **`https://test.ustc.edu.cn/`**（确保直连）点开始。"),
+        )
+        assertEquals(
+            "打开链接（确保直连）。",
+            read("打开 https://test.ustc.edu.cn/（确保直连）"),
+        )
+        assertEquals(
+            "看 ftp://a.b 和 www.x 结束。",
+            read("看 ftp://a.b 和 www.x 结束"),
+        )
+        assertEquals(
+            "打开：链接「页」。",
+            read("[打开：https://a.com/「页」](https://b.com)"),
+        )
+    }
+
+    @Test
     fun chunksHardSplitWithoutPunctuationAndKeepSurrogatePairs() {
         val emoji = "😀".repeat(8)
         val pieces = SpeechText.chunks(emoji, limit = 5)

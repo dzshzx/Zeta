@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.markdown
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
@@ -377,6 +378,231 @@ class MarkdownParseTest {
                 else -> 0
             }
         } ?: 0
+
+    @Test
+    fun gfmAutolinkBoundariesAndNestedLinks() {
+        fun paragraph(source: String, style: MarkdownInlineStyle = TestInlineStyle) =
+            (StreamingGfmParserSession().parse(source, true, style).document.blocks.single()
+                    as MarkdownParagraph)
+                .text
+
+        fun linkPairs(text: AnnotatedString): List<Pair<String, String>> =
+            text.getLinkAnnotations(0, text.length).map {
+                text.text.substring(it.start, it.end) to (it.item as LinkAnnotation.Url).url
+            }
+
+        // 反引号加粗网址紧跟中文括号：应按行内代码 + 加粗渲染，不能被自动链接吞掉反引号、星号与后文
+        val list =
+            parseBlocks(
+                    "1. 在你本机浏览器里直连打开 **`https://test.ustc.edu.cn/`**（确保该域名在代理里走直连，或临时关掉系统代理）手动点一下「开始」即可；",
+                )
+                .single() as MarkdownList
+        val itemText = (list.items.single().blocks.single() as MarkdownParagraph).text
+        assertEquals(emptyList<Pair<String, String>>(), linkPairs(itemText))
+        assertTrue("不应露出字面 ** 或反引号", "**" !in itemText.text && "`" !in itemText.text)
+        val urlStart = itemText.text.indexOf("https://test.ustc.edu.cn/")
+        assertTrue(urlStart >= 0)
+        assertTrue(
+            "反引号内网址应带行内代码注解",
+            itemText.getStringAnnotations(INLINE_CODE_TAG, urlStart, urlStart + 5).isNotEmpty(),
+        )
+        assertTrue(
+            "外层加粗应生效",
+            itemText.spanStyles.any {
+                urlStart in it.start until it.end && it.item.fontWeight == ZetaFontWeight.Strong
+            },
+        )
+
+        // 裸网址紧跟加粗/删除线/中文标点/未配对括号/实体尾巴：只链接网址本身
+        val boldUrl = paragraph("打开 **https://test.ustc.edu.cn/**（确保直连）")
+        assertEquals(
+            listOf("https://test.ustc.edu.cn/" to "https://test.ustc.edu.cn/"),
+            linkPairs(boldUrl),
+        )
+        assertTrue("**" !in boldUrl.text && boldUrl.text.endsWith("（确保直连）"))
+
+        val strikeUrl = paragraph("打开 ~~https://test.ustc.edu.cn/~~，继续")
+        assertEquals(
+            listOf("https://test.ustc.edu.cn/" to "https://test.ustc.edu.cn/"),
+            linkPairs(strikeUrl),
+        )
+        assertTrue("~~" !in strikeUrl.text && strikeUrl.text.endsWith("，继续"))
+
+        assertEquals(
+            listOf("https://test.ustc.edu.cn/" to "https://test.ustc.edu.cn/"),
+            linkPairs(paragraph("打开（https://test.ustc.edu.cn/）")),
+        )
+        assertEquals(
+            listOf("https://a.com/x_(1)" to "https://a.com/x_(1)"),
+            linkPairs(paragraph("看 (https://a.com/x_(1))。")),
+        )
+        assertEquals(
+            listOf("https://a.com/x" to "https://a.com/x"),
+            linkPairs(paragraph("看 https://a.com/x&amp;。")),
+        )
+        assertEquals(
+            listOf("www.x.com" to "https://www.x.com"),
+            linkPairs(paragraph("看 www.x.com，结束")),
+        )
+        assertEquals(
+            listOf("https://a.com/?k[0]=1" to "https://a.com/?k[0]=1"),
+            linkPairs(paragraph("看 https://a.com/?k[0]=1（说明）")),
+        )
+
+        // 显式链接内的网址不应再嵌套自动链接
+        val nested = paragraph("看 [https://a.com/?k[0]=1](https://b.com)（说明）")
+        assertEquals(listOf("https://a.com/?k[0]=1" to "https://b.com"), linkPairs(nested))
+        assertTrue(nested.text.endsWith("（说明）"))
+
+        // 链接内的行内代码与加粗不应以 emphasisColor/codeColor 压掉链接蓝色
+        val colored = TestInlineStyle.copy(emphasisColor = Color.Green, codeColor = Color.Red)
+        val styledLink =
+            paragraph("看 [`https://a.com`](https://b.com) 和 [**粗链接**](https://c.com)（说明）", colored)
+        assertEquals(
+            listOf("\u200B\u00A0https://a.com\u00A0" to "https://b.com", "粗链接" to "https://c.com"),
+            linkPairs(styledLink),
+        )
+        assertTrue(
+            "链接内行内代码不应强制使用 codeColor",
+            styledLink.spanStyles.none { it.item.color == Color.Red },
+        )
+        assertTrue(
+            "链接内加粗不应强制使用 emphasisColor",
+            styledLink.spanStyles.none { it.item.color == Color.Green },
+        )
+
+        // 外层加粗包裹链接（含 pairMarkers 宽松配对）：链接本身保持粗体且不被 emphasisColor 压掉蓝色，
+        // 同一加粗块里的非链接文字仍保留 emphasisColor
+        for (src in
+            listOf(
+                "**[a](https://u)**",
+                "**[a](https://u)**，后文",
+                "**https://a.com/**",
+                "**https://a.com/**，后文",
+                "**[`a`](https://u)**",
+                "**[<kbd>Ctrl</kbd>](https://u)**",
+            )) {
+            val p = paragraph(src, colored)
+            val linkRange = p.getLinkAnnotations(0, p.length).single()
+            assertTrue(
+                "$src 链接应保持 Strong 字重",
+                p.spanStyles.any {
+                    it.start <= linkRange.start &&
+                        it.end >= linkRange.end &&
+                        it.item.fontWeight == ZetaFontWeight.Strong
+                },
+            )
+            assertTrue(
+                "$src 链接区间不应被 emphasisColor 覆盖",
+                p.spanStyles.none {
+                    it.item.color == Color.Green &&
+                        it.start < linkRange.end &&
+                        it.end > linkRange.start
+                },
+            )
+            assertTrue(
+                "$src 链接内代码不应强制使用 codeColor",
+                p.spanStyles.none {
+                    it.item.color == Color.Red &&
+                        it.start < linkRange.end &&
+                        it.end > linkRange.start
+                },
+            )
+        }
+        val mixedBold = paragraph("**[a](https://u) 外面加粗**", colored)
+        val mixedLink = mixedBold.getLinkAnnotations(0, mixedBold.length).single()
+        val outsideAt = mixedBold.text.indexOf("外面加粗")
+        assertTrue(
+            "外层加粗的非链接部分仍应有 emphasisColor",
+            mixedBold.spanStyles.any {
+                outsideAt in it.start until it.end && it.item.color == Color.Green
+            },
+        )
+        assertTrue(
+            "外层加粗的链接部分不应有 emphasisColor",
+            mixedBold.spanStyles.none {
+                it.item.color == Color.Green && it.start < mixedLink.end && it.end > mixedLink.start
+            },
+        )
+
+        // 外层链接被 safeLinkUrl 拒绝时，内层自动链接不应泄漏，且非链接样式正常生效
+        for (src in
+            listOf(
+                "[看 https://inner.com](javascript:alert(1))",
+                "[看 https://inner.com](doc.md)",
+                "[看 www.inner.com](doc.md)",
+            )) {
+            assertEquals(src, emptyList<Pair<String, String>>(), linkPairs(paragraph(src, colored)))
+        }
+        val rejectedBold = paragraph("[**粗**](doc.md)", colored)
+        assertEquals(emptyList<Pair<String, String>>(), linkPairs(rejectedBold))
+        assertTrue(
+            "被拒绝链接内的加粗仍应使用 emphasisColor",
+            rejectedBold.spanStyles.any { it.item.color == Color.Green },
+        )
+
+        // 非法主机 / 单标签 www. / 不放行协议不应变成超链接
+        for (src in
+            listOf(
+                "看 www. 结束",
+                "看 www.x 结束",
+                "看 www.123 结束",
+                "看 www.中文 结束",
+                "看 www.a_b 结束",
+                "看 https://. 结束",
+                "看 https://?q=1 结束",
+                "看 https:///a 结束",
+                "看 https://.a 结束",
+                "看 ftp://a.b 结束",
+            )) {
+            assertEquals(src, emptyList<Pair<String, String>>(), linkPairs(paragraph(src)))
+        }
+
+        // 含数字/字符引用实体尾巴、实体解码一致性、emoji/NBSP/全角空格/维基百科破折号、代理对上界
+        assertEquals(
+            listOf("https://a.b/x" to "https://a.b/x"),
+            linkPairs(paragraph("看 https://a.b/x&sup2;（说明）")),
+        )
+        assertEquals(
+            listOf("https://a.b/x" to "https://a.b/x"),
+            linkPairs(paragraph("看 https://a.b/x&frac12;（说明）")),
+        )
+        assertEquals(
+            listOf("https://a.b/x" to "https://a.b/x"),
+            linkPairs(paragraph("看 https://a.b/x&#123;。")),
+        )
+        assertEquals(
+            listOf("https://a.com/?a=1&b=2" to "https://a.com/?a=1&b=2"),
+            linkPairs(paragraph("看 https://a.com/?a=1&amp;b=2 吧")),
+        )
+        assertEquals(
+            listOf("https://a.com/?a=1&b=2" to "https://a.com/?a=1&b=2"),
+            linkPairs(paragraph("看 <https://a.com/?a=1&amp;b=2> 吧")),
+        )
+        assertEquals(
+            listOf("https://a.b/😀" to "https://a.b/😀"),
+            linkPairs(paragraph("看 https://a.b/😀（说明）")),
+        )
+        assertEquals(
+            listOf(
+                "https://zh.wikipedia.org/wiki/人工智能—概述" to "https://zh.wikipedia.org/wiki/人工智能—概述",
+            ),
+            linkPairs(paragraph("看 https://zh.wikipedia.org/wiki/人工智能—概述（AI）")),
+        )
+        assertEquals(
+            listOf("https://a.b/x" to "https://a.b/x"),
+            linkPairs(paragraph("看 https://a.b/x\u00A0后文")),
+        )
+        assertEquals(
+            listOf("https://a.b/x" to "https://a.b/x"),
+            linkPairs(paragraph("看 https://a.b/x\u3000后文")),
+        )
+        assertEquals(
+            "截断在代理对高代理处不应越界读取 end 之后字符",
+            13,
+            trimGfmAutolinkEnd("https://a.b/\uD804\uDC47", 0, 13),
+        )
+    }
 
     @Test
     fun paddedCellsKeepDistinctKeysInWideTables() {

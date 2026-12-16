@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.markdown
 
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -67,8 +68,11 @@ private class InlineEmitter(private val context: InlineContext) {
 
     private val pending = StringBuilder()
     private val maths = ArrayList<InlineMath>()
+    private val linkRanges = ArrayList<IntRange>()
     private var afterLineBreak = false
     private var justBroke = false
+    private var linkNesting = 0
+    private var activeLinkDepth = 0
 
     private val linkStyles =
         TextLinkStyles(
@@ -132,7 +136,11 @@ private class InlineEmitter(private val context: InlineContext) {
             }
             else -> {
                 flush()
-                out.addStyle(markerStyle(item), openedAt[partner], out.length)
+                if (item.char == '*' && item.length == 2) {
+                    applyStrong(openedAt[partner], out.length)
+                } else {
+                    out.addStyle(markerStyle(item), openedAt[partner], out.length)
+                }
             }
         }
     }
@@ -140,12 +148,41 @@ private class InlineEmitter(private val context: InlineContext) {
     private fun markerStyle(item: InlineItem.Marker): SpanStyle =
         when {
             item.char == '~' -> SpanStyle(textDecoration = TextDecoration.LineThrough)
-            item.length == 2 -> strongStyle()
             else -> SpanStyle(fontStyle = FontStyle.Italic)
         }
 
-    private fun strongStyle() =
-        SpanStyle(fontWeight = ZetaFontWeight.Strong, color = style.emphasisColor)
+    /** 加粗字重施加在整段（含链接），强调色只施加在非链接片段上，避免 `**[a](u)**` 压掉链接蓝色。 */
+    private fun applyStrong(start: Int, end: Int) {
+        if (end <= start) return
+        if (style.emphasisColor == Color.Unspecified || activeLinkDepth > 0) {
+            out.addStyle(SpanStyle(fontWeight = ZetaFontWeight.Strong), start, end)
+            return
+        }
+        val hasOverlap = linkRanges.any { it.first < end && it.last >= start }
+        if (!hasOverlap) {
+            out.addStyle(
+                SpanStyle(fontWeight = ZetaFontWeight.Strong, color = style.emphasisColor),
+                start,
+                end,
+            )
+            return
+        }
+        out.addStyle(SpanStyle(fontWeight = ZetaFontWeight.Strong), start, end)
+        var cursor = start
+        for (range in linkRanges) {
+            if (range.last < cursor) continue
+            if (range.first >= end) break
+            val gapEnd = minOf(range.first, end)
+            if (gapEnd > cursor) {
+                out.addStyle(SpanStyle(color = style.emphasisColor), cursor, gapEnd)
+            }
+            cursor = maxOf(cursor, range.last + 1)
+            if (cursor >= end) break
+        }
+        if (cursor < end) {
+            out.addStyle(SpanStyle(color = style.emphasisColor), cursor, end)
+        }
+    }
 
     private fun plan(nodes: List<ASTNode>): List<InlineItem> {
         val items = ArrayList<InlineItem>(nodes.size)
@@ -236,8 +273,11 @@ private class InlineEmitter(private val context: InlineContext) {
         val raw = buildString {
             for (node in content) append(source, node.startOffset, node.endOffset)
         }
-        out.withInlineCode(style.codeColor) { append(decodeText(raw)) }
+        out.withInlineCode(inlineCodeColor()) { append(decodeText(raw)) }
     }
+
+    private fun inlineCodeColor(): Color =
+        if (activeLinkDepth > 0) Color.Unspecified else style.codeColor
 
     private fun text(node: ASTNode): String = source.substring(node.startOffset, node.endOffset)
 
@@ -276,7 +316,10 @@ private class InlineEmitter(private val context: InlineContext) {
             GFMTokenTypes.GFM_AUTOLINK -> {
                 markText()
                 val raw = text(node)
-                val url = if (raw.startsWith("www.", ignoreCase = true)) "https://$raw" else raw
+                val decoded = decodeEntities(raw)
+                val url =
+                    if (decoded.startsWith("www.", ignoreCase = true)) "https://$decoded"
+                    else decoded
                 link(url) { pending.append(raw) }
             }
             else -> {
@@ -290,7 +333,7 @@ private class InlineEmitter(private val context: InlineContext) {
         markText()
         when (node.type) {
             MarkdownElementTypes.CODE_SPAN -> codeSpan(node)
-            MarkdownElementTypes.STRONG -> styled(node, MarkdownTokenTypes.EMPH, 2, strongStyle())
+            MarkdownElementTypes.STRONG -> styledStrong(node)
             MarkdownElementTypes.EMPH ->
                 styled(node, MarkdownTokenTypes.EMPH, 1, SpanStyle(fontStyle = FontStyle.Italic))
             GFMElementTypes.STRIKETHROUGH ->
@@ -312,6 +355,16 @@ private class InlineEmitter(private val context: InlineContext) {
     }
 
     private fun styled(node: ASTNode, delimiter: IElementType, max: Int, span: SpanStyle) {
+        val (start, end) = emitDelimited(node, delimiter, max)
+        out.addStyle(span, start, end)
+    }
+
+    private fun styledStrong(node: ASTNode) {
+        val (start, end) = emitDelimited(node, MarkdownTokenTypes.EMPH, 2)
+        applyStrong(start, end)
+    }
+
+    private fun emitDelimited(node: ASTNode, delimiter: IElementType, max: Int): Pair<Int, Int> {
         val children = node.children
         var lead = 0
         while (lead < max && lead < children.size && children[lead].type == delimiter) lead++
@@ -326,7 +379,7 @@ private class InlineEmitter(private val context: InlineContext) {
         val start = out.length
         siblings(children.subList(count, children.size - count))
         flush()
-        out.addStyle(span, start, out.length)
+        return start to out.length
     }
 
     private fun codeSpan(node: ASTNode) {
@@ -342,21 +395,34 @@ private class InlineEmitter(private val context: InlineContext) {
             code = code.substring(1, code.length - 1)
         }
         flush()
-        out.withInlineCode(style.codeColor) { append(code) }
+        out.withInlineCode(inlineCodeColor()) { append(code) }
     }
 
     private inline fun link(url: String?, content: () -> Unit) {
-        val safe = url?.let(::safeLinkUrl)
+        val safe = if (linkNesting == 0) url?.let(::safeLinkUrl) else null
         flush()
+        linkNesting++
         if (safe == null) {
-            content()
-            flush()
+            try {
+                content()
+                flush()
+            } finally {
+                linkNesting--
+            }
             return
         }
+        val start = out.length
         out.pushLink(LinkAnnotation.Url(safe, linkStyles))
-        content()
-        flush()
-        out.pop()
+        activeLinkDepth++
+        try {
+            content()
+            flush()
+        } finally {
+            activeLinkDepth--
+            linkNesting--
+            out.pop()
+            if (out.length > start) linkRanges += start until out.length
+        }
     }
 
     private fun linkText(node: ASTNode?): List<ASTNode> {
@@ -405,7 +471,7 @@ private class InlineEmitter(private val context: InlineContext) {
             return
         }
         val url = text(inner)
-        link(url) { pending.append(url) }
+        link(decodeEntities(url)) { pending.append(url) }
     }
 
     private fun image(node: ASTNode) {
@@ -511,6 +577,30 @@ internal fun decodeText(raw: String): String {
             out.append(raw[i + 1])
             i += 2
         } else if (c == '&') {
+            val entity = entityAt(raw, i)
+            if (entity == null) {
+                out.append(c)
+                i++
+            } else {
+                out.append(entity.first)
+                i = entity.second
+            }
+        } else {
+            out.append(c)
+            i++
+        }
+    }
+    return out.toString()
+}
+
+/** 仅解码 HTML 字符实体（不处理反斜杠转义），用于自动链接的目标网址与展示一致。 */
+internal fun decodeEntities(raw: String): String {
+    if (raw.indexOf('&') < 0) return raw
+    val out = StringBuilder(raw.length)
+    var i = 0
+    while (i < raw.length) {
+        val c = raw[i]
+        if (c == '&') {
             val entity = entityAt(raw, i)
             if (entity == null) {
                 out.append(c)

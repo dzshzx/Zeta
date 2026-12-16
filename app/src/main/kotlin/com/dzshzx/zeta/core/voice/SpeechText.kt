@@ -5,6 +5,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.markdown.ChatGfmFlavourDescriptor
 import com.dzshzx.zeta.ui.markdown.TexMathDelimiters
+import com.dzshzx.zeta.ui.markdown.safeLinkUrl
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
@@ -138,8 +139,20 @@ object SpeechText {
                             .trim()
                     append(" ").append(words.ifEmpty { Strings.speechLink() }).append(" ")
                 }
-                MarkdownElementTypes.AUTOLINK,
-                GFMTokenTypes.GFM_AUTOLINK -> append(" ").append(Strings.speechLink()).append(" ")
+                MarkdownElementTypes.AUTOLINK -> {
+                    val inner = node.children.firstOrNull { it.type == MarkdownTokenTypes.AUTOLINK }
+                    val raw = inner?.let(::text) ?: text(node)
+                    if (safeLinkUrl(raw) != null)
+                        append(" ").append(Strings.speechLink()).append(" ")
+                    else append(text(node))
+                }
+                GFMTokenTypes.GFM_AUTOLINK -> {
+                    val raw = text(node)
+                    val url = if (raw.startsWith("www.", ignoreCase = true)) "https://$raw" else raw
+                    if (safeLinkUrl(url) != null)
+                        append(" ").append(Strings.speechLink()).append(" ")
+                    else append(raw)
+                }
                 GFMTokenTypes.CHECK_BOX -> append(checkBox(node))
                 MarkdownTokenTypes.EOL,
                 MarkdownTokenTypes.HARD_LINE_BREAK -> append(' ')
@@ -202,7 +215,10 @@ object SpeechText {
     private const val SENTENCE_ENDS = "。！？；.!?;，,"
 
     private val URL =
-        Regex("""(?:https?://|www\.)[^\s<>"'`，。！？；：、（）【】《》“”‘’]+""", RegexOption.IGNORE_CASE)
+        Regex(
+            """(?:https?://[^\s<>"'`\[\]，。！？；：、（）【】《》“”‘’「」『』〈〉〔〕…]+|www\.[^\s.<>"'`\[\]，。！？；：、（）【】《》“”‘’「」『』〈〉〔〕…/]+\.[^\s<>"'`\[\]，。！？；：、（）【】《》“”‘’「」『』〈〉〔〕…]+)""",
+            RegexOption.IGNORE_CASE,
+        )
     private val HAN = Regex("""\p{IsHan}""")
     private val SPACES = Regex("""\s+""")
     private const val CJK =

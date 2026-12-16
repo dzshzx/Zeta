@@ -1,11 +1,13 @@
 package chatview
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 func occurrences(text, query string) [][2]int {
@@ -209,5 +211,38 @@ func TestFindHighlightsRewrittenThoughtLinks(t *testing.T) {
 	tt.Frame()
 	if got != "先看 <mark><u>deadbeef</u></mark>" {
 		t.Fatalf("思考条目改写文本高亮 = %q", got)
+	}
+}
+
+func TestFindPreservesAutolinkDestinations(t *testing.T) {
+	ch := New()
+	ans := items.Item{
+		Kind: items.Answer,
+		ID:   "a1",
+		Text: "看 https://example.com/foo 和 <https://example.com/bar>",
+	}
+	ch.SetItems([]items.Item{ans})
+	ch.SetFind("example")
+	if _, count := ch.FindCount(); count != 2 {
+		t.Fatalf("自动链接查找命中 = %d，want 2", count)
+	}
+	var got string
+	tt := tester.New(t, func() { got = ch.answerSource(ans) }, 400, 300)
+	tt.Frame()
+	if !strings.Contains(got, "<mark><u>example</u></mark>") || !strings.Contains(got, "<mark>example</mark>") {
+		t.Fatalf("自动链接高亮缺失：%q", got)
+	}
+	doc := parser.Parse(got)
+	var dests []string
+	for i := 1; i < doc.Len(); i++ {
+		for _, in := range doc.Inlines(i) {
+			if in.Kind == parser.Link {
+				dests = append(dests, in.Dest)
+			}
+		}
+	}
+	want := []string{"https://example.com/foo", "https://example.com/bar"}
+	if len(dests) != len(want) || dests[0] != want[0] || dests[1] != want[1] {
+		t.Fatalf("高亮后重新解析的链接目标 = %v，want %v（marked=%q）", dests, want, got)
 	}
 }
