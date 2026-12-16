@@ -938,16 +938,16 @@ class Conversation(
     }
 
     internal fun applySubagent(subagent: ConvSubagent) {
-        if (
-            subagents[subagent.toolUseId] == subagent &&
-                subagentListViews[subagent.toolUseId] != null
-        ) {
+        val current = subagents[subagent.toolUseId]
+        val prevView = subagentListViews[subagent.toolUseId]
+        if (current != null && prevView != null && sameSubagent(current, subagent)) {
             return
         }
         subagents = subagents + (subagent.toolUseId to subagent)
         subagentVersion++
-        val prev = subagentListViews[subagent.toolUseId]
-        if (prev == null || (prev != subagent && !isSubagentLiveTextUpdateOnly(prev, subagent))) {
+        if (
+            prevView == null || classifySubagentChange(prevView, subagent) == SubagentChange.Other
+        ) {
             subagentListViews = subagentListViews + (subagent.toolUseId to subagent)
         }
     }
@@ -1406,35 +1406,94 @@ private fun List<ChatItem>.findThinkingText(
     return step?.text ?: fallback
 }
 
+private enum class SubagentChange {
+    Unchanged,
+    LiveTextOnly,
+    Other,
+}
+
+private fun sameSubagentMeta(a: ConvSubagent, b: ConvSubagent): Boolean =
+    a.toolUseId == b.toolUseId &&
+        a.meta == b.meta &&
+        a.state == b.state &&
+        a.prompt == b.prompt &&
+        a.toolUses == b.toolUses &&
+        a.failure == b.failure &&
+        a.error == b.error &&
+        a.file == b.file &&
+        a.skipped == b.skipped &&
+        a.swarmStatusText == b.swarmStatusText &&
+        a.modelName == b.modelName
+
+/** 逆序比对子代理条目，尾部流式追加正文时在首项即快速返回 false。 */
+private fun sameSubagent(a: ConvSubagent, b: ConvSubagent): Boolean {
+    if (a === b) return true
+    if (!sameSubagentMeta(a, b) || a.items.size != b.items.size) return false
+    for (i in a.items.lastIndex downTo 0) {
+        if (a.items[i] != b.items[i]) return false
+    }
+    return true
+}
+
+/** 单遍逆序归类子代理快照变化：完全一致、仅非空流式正文/折叠思考追加，或结构/元信息变化。 */
+private fun classifySubagentChange(previous: ConvSubagent, current: ConvSubagent): SubagentChange {
+    if (previous === current) return SubagentChange.Unchanged
+    if (!sameSubagentMeta(previous, current) || previous.items.size != current.items.size) {
+        return SubagentChange.Other
+    }
+    var changed = false
+    for (i in previous.items.lastIndex downTo 0) {
+        val old = previous.items[i]
+        val new = current.items[i]
+        if (old === new) continue
+        if (old is WorkItem && new is WorkItem) {
+            when (classifyWorkItemChange(old, new)) {
+                SubagentChange.Unchanged -> continue
+                SubagentChange.LiveTextOnly -> {
+                    changed = true
+                    continue
+                }
+                SubagentChange.Other -> return SubagentChange.Other
+            }
+        }
+        if (old == new) continue
+        if (!isSubagentStreamingTextItemUpdate(old, new)) return SubagentChange.Other
+        changed = true
+    }
+    return if (changed) SubagentChange.LiveTextOnly else SubagentChange.Unchanged
+}
+
+private fun classifyWorkItemChange(old: WorkItem, new: WorkItem): SubagentChange {
+    if (old.id != new.id || old.steps.size != new.steps.size) return SubagentChange.Other
+    var changed = false
+    for (i in old.steps.lastIndex downTo 0) {
+        val a = old.steps[i]
+        val b = new.steps[i]
+        if (a == b) continue
+        if (!isNonBlankThinkingTextAppend(a, b)) return SubagentChange.Other
+        changed = true
+    }
+    return if (changed) SubagentChange.LiveTextOnly else SubagentChange.Unchanged
+}
+
 /** 判断子代理快照变化是否仅由非空流式回答/中间说明或折叠思考的纯正文追加引起（零分配并优先快速失败）。 */
 internal fun isSubagentLiveTextUpdateOnly(
     previous: ConvSubagent,
     current: ConvSubagent,
-): Boolean =
-    previous.toolUseId == current.toolUseId &&
-        previous.meta == current.meta &&
-        previous.state == current.state &&
-        previous.prompt == current.prompt &&
-        previous.toolUses == current.toolUses &&
-        previous.failure == current.failure &&
-        previous.error == current.error &&
-        previous.file == current.file &&
-        previous.skipped == current.skipped &&
-        previous.swarmStatusText == current.swarmStatusText &&
-        previous.modelName == current.modelName &&
-        onlyChanges(previous.items, current.items, ::isSubagentLiveTextItemUpdate)
+): Boolean = classifySubagentChange(previous, current) == SubagentChange.LiveTextOnly
 
 /** 只有 append 能单独替换回答或中间说明。空白占位切成正文时，列表仍须更新等待提示和排版。 */
 private fun List<ChatItem>.isStreamingTextOnlySince(rows: List<ChatItem>): Boolean {
     val index = singleChangeFrom(rows)
     if (index < 0) return false
-    val old = rows[index]
-    val next = this[index]
-    return old.javaClass == next.javaClass &&
-        old.id == next.id &&
-        !old.streamingText.isNullOrBlank() &&
-        !next.streamingText.isNullOrBlank()
+    return isStreamingTextContinuation(rows[index], this[index])
 }
+
+private fun isStreamingTextContinuation(old: ChatItem, new: ChatItem): Boolean =
+    old.javaClass == new.javaClass &&
+        old.id == new.id &&
+        !old.streamingText.isNullOrBlank() &&
+        !new.streamingText.isNullOrBlank()
 
 /** 正在流式输出的回答或中间说明的正文；别的条目、已经结束的为 null。 */
 private val ChatItem.streamingText: String?
@@ -1478,29 +1537,20 @@ private inline fun <T> onlyChanges(
     return changed
 }
 
-private fun isSubagentLiveTextItemUpdate(old: ChatItem, new: ChatItem): Boolean =
-    when {
-        old is WorkItem && new is WorkItem ->
-            old.id == new.id && onlyChanges(old.steps, new.steps, ::isNonBlankThinkingTextAppend)
-        old is AnswerItem && new is AnswerItem ->
-            old.id == new.id &&
-                old.streaming &&
-                new.streaming &&
-                old.text.isNotBlank() &&
-                new.text.isNotBlank() &&
-                old.answerImages == new.answerImages &&
-                old.renderedText == new.renderedText &&
-                old.conversationLinks == new.conversationLinks
-        old is ThoughtItem && new is ThoughtItem ->
-            old.id == new.id &&
-                old.streaming &&
-                new.streaming &&
-                old.text.isNotBlank() &&
-                new.text.isNotBlank() &&
-                old.renderedText == new.renderedText &&
-                old.conversationLinks == new.conversationLinks
-        else -> false
-    }
+private fun isSubagentStreamingTextItemUpdate(old: ChatItem, new: ChatItem): Boolean =
+    isStreamingTextContinuation(old, new) &&
+        when (old) {
+            is AnswerItem ->
+                new is AnswerItem &&
+                    old.answerImages == new.answerImages &&
+                    old.renderedText == new.renderedText &&
+                    old.conversationLinks == new.conversationLinks
+            is ThoughtItem ->
+                new is ThoughtItem &&
+                    old.renderedText == new.renderedText &&
+                    old.conversationLinks == new.conversationLinks
+            else -> false
+        }
 
 /** 判断列表变化是否仅由工作组内已显露 [ThinkingStep] 的纯正文追加引起。 */
 internal fun isNonBlankThinkingTextUpdateOnly(
@@ -1510,8 +1560,7 @@ internal fun isNonBlankThinkingTextUpdateOnly(
     onlyChanges(previous, current) { old, new ->
         old is WorkItem &&
             new is WorkItem &&
-            old.id == new.id &&
-            onlyChanges(old.steps, new.steps, ::isNonBlankThinkingTextAppend)
+            classifyWorkItemChange(old, new) == SubagentChange.LiveTextOnly
     }
 
 private fun isNonBlankThinkingTextAppend(a: WorkStep, b: WorkStep): Boolean =

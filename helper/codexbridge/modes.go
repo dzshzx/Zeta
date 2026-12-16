@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,16 +46,27 @@ func (b *bridge) readPermissions(mode string) permissions {
 	return p
 }
 
+func (p permissions) approvalField() string {
+	if s, ok := p.approval.(string); ok && s != "" {
+		return s
+	}
+	return harnessdef.CodexApprovalCustom
+}
+
+func (p permissions) sandboxField() string { return cmp.Or(p.profile, p.sandbox) }
+
+func (p permissions) sameFields(other permissions) bool {
+	return p.approvalField() == other.approvalField() &&
+		p.reviewer == other.reviewer &&
+		p.sandboxField() == other.sandboxField()
+}
+
 // fields 返回对外部上报（initialize 应答和 system/status）的三项权限字段。
 func (p permissions) fields() map[string]string {
-	approval := harnessdef.CodexApprovalCustom
-	if s, ok := p.approval.(string); ok && s != "" {
-		approval = s
-	}
 	return map[string]string{
-		harnessdef.CodexKeyApproval: approval,
+		harnessdef.CodexKeyApproval: p.approvalField(),
 		harnessdef.CodexKeyReviewer: p.reviewer,
-		harnessdef.CodexKeySandbox:  cmp.Or(p.profile, p.sandbox),
+		harnessdef.CodexKeySandbox:  p.sandboxField(),
 	}
 }
 
@@ -113,8 +123,8 @@ func (b *bridge) configPermissions() permissions {
 		}
 	}
 	prev := b.perms.Swap(&p)
-	nextFields := p.fields()
-	if prev == nil || !maps.Equal(prev.fields(), nextFields) {
+	if (prev == nil || !p.sameFields(*prev)) && b.SessionID() != "" {
+		nextFields := p.fields()
 		b.RunOnLoop(func() {
 			if b.SessionID() != "" {
 				b.emitConfigPermissionsStatus(nextFields)

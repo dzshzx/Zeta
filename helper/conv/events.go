@@ -2,7 +2,6 @@ package conv
 
 import (
 	"encoding/json"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,7 +24,7 @@ type event struct {
 	AllowAllLocked    *bool             `json:"allowAllLocked"` // 只有 Antigravity 的桥报：设置里已是全部放行，本对话全部放行关不掉
 	ConfigPermissions map[string]string `json:"config_permissions"`
 	Capabilities      []string          `json:"capabilities"`
-	Status            *string           `json:"status"`
+	Status            json.RawMessage   `json:"status"`
 	Title             string            `json:"title"`
 	Attempt           int               `json:"attempt"`
 	Commands          json.RawMessage   `json:"commands"`
@@ -374,18 +373,22 @@ func (c *Conversation) handleSystemStatus(e event, lf host.LifecycleFrame) bool 
 	}
 	c.observeAllowAllLocked(e.AllowAllLocked)
 	if e.ConfigPermissions != nil {
-		c.configPermissions = maps.Clone(e.ConfigPermissions)
+		c.configPermissions = e.ConfigPermissions
 	}
 	if e.CompactResult == "failed" || strings.TrimSpace(e.CompactError) != "" {
 		c.status = locales.Msg{}
 		c.addActionError(locales.M("noticeCompactFailed"), e.CompactError)
 		return true
 	}
-	if e.Status != nil && *e.Status == "compacting" {
-		c.status = locales.M("statusCompacting")
-		c.lastActivity = c.deps.now()
-	} else if e.Status == nil && c.status.Key == "statusCompacting" && e.ConfigPermissions == nil && lf.PermissionMode == "" && e.AllowAllLocked == nil {
-		c.status = locales.Msg{}
+	if len(e.Status) > 0 {
+		var status string
+		_ = json.Unmarshal(e.Status, &status)
+		if status == "compacting" {
+			c.status = locales.M("statusCompacting")
+			c.lastActivity = c.deps.now()
+		} else if status == "" && c.status.Key == "statusCompacting" {
+			c.status = locales.Msg{}
+		}
 	}
 	c.changed()
 	return false
@@ -551,7 +554,7 @@ func (c *Conversation) handleInit(e event, lf host.LifecycleFrame) {
 	}
 	c.observeAllowAllLocked(e.AllowAllLocked)
 	if e.ConfigPermissions != nil {
-		c.configPermissions = maps.Clone(e.ConfigPermissions)
+		c.configPermissions = e.ConfigPermissions
 	}
 	if e.Capabilities != nil {
 		if c.proc != nil {

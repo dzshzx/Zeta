@@ -553,10 +553,7 @@ func (b *bridge) controlInitialize(reqID string) {
 		if b.currentModel != "" {
 			resp["current_model"] = b.currentModel
 		}
-		if p := b.perms.Load(); p != nil {
-			resp["config_permissions"] = p.fields()
-		}
-		b.ReplyInitializeSuccess(reqID, resp, b.prompts.Snapshot())
+		b.ReplyInitializeSuccess(reqID, b.withConfigPermissions(resp), b.prompts.Snapshot())
 	})
 }
 
@@ -615,35 +612,31 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 		b.ReplyControlSuccess(reqID, map[string]any{})
 		return
 	}
-	if hasEffort && effort == "" {
-		b.PostConfigRPC(func() {
-			cfgEffort, ok := b.readConfigEffort()
-			b.RunOnLoop(func() {
-				if b.Closing.Load() {
-					return
+	b.PostConfigRPC(func() {
+		var cfgEffort string
+		var ok bool
+		if hasEffort && effort == "" {
+			cfgEffort, ok = b.readConfigEffort()
+		}
+		b.RunOnLoop(func() {
+			if b.Closing.Load() {
+				return
+			}
+			if hasEffort {
+				if effort == "" {
+					if ok {
+						b.configEffort = cfgEffort
+					}
+					b.currentEffort, b.effortOverridden, b.effortReset = b.configEffort, false, true
+				} else {
+					b.currentEffort, b.effortOverridden, b.effortReset = effort, true, false
 				}
-				if ok {
-					b.configEffort = cfgEffort
-				}
-				b.effortOverridden = false
-				b.effortReset = true
-				b.currentEffort = b.configEffort
-				if hasTier {
-					b.speed.chosen = speed
-				}
-				b.ReplyControlSuccess(reqID, map[string]any{})
-			})
+			}
+			if hasTier {
+				b.speed.chosen = speed
+			}
+			b.ReplyControlSuccess(reqID, map[string]any{})
 		})
-		return
-	}
-	b.AfterConfigOnLoop(func() {
-		if hasEffort {
-			b.currentEffort, b.effortOverridden, b.effortReset = effort, true, false
-		}
-		if hasTier {
-			b.speed.chosen = speed
-		}
-		b.ReplyControlSuccess(reqID, map[string]any{})
 	})
 }
 
@@ -1036,18 +1029,7 @@ func (b *bridge) runStreamTurn(t *turnState, call func(c turnChoices, onReply fu
 		t.usage.Model = c.model
 		t.usage.Tier = b.speed.wanted(c.model)
 		t.usage.Billing = b.billing
-		initEv := map[string]any{
-			"type":           "system",
-			"subtype":        "init",
-			"session_id":     c.sid,
-			"model":          c.model,
-			"permissionMode": c.mode,
-			"capabilities":   bridgeCapabilities,
-		}
-		if p := b.perms.Load(); p != nil {
-			initEv["config_permissions"] = p.fields()
-		}
-		b.Emit(initEv)
+		b.emitInit(c.sid, c.model, c.mode)
 		b.curStream = t.stream
 		if !t.q.compact {
 			t.stream.timing.MarkRequestStart(b.Now().UnixMilli())
@@ -1216,18 +1198,7 @@ func (b *bridge) runClearTurn(t *turnState) {
 	b.RunOnLoop(func() {
 		newID := b.SessionID()
 		b.Emit(map[string]any{"type": "conversation_reset", "new_conversation_id": newID})
-		initEv := map[string]any{
-			"type":           "system",
-			"subtype":        "init",
-			"session_id":     newID,
-			"model":          b.currentModel,
-			"permissionMode": b.userMode,
-			"capabilities":   bridgeCapabilities,
-		}
-		if p := b.perms.Load(); p != nil {
-			initEv["config_permissions"] = p.fields()
-		}
-		b.Emit(initEv)
+		b.emitInit(newID, b.currentModel, b.userMode)
 		b.Emit(map[string]any{"type": "result", "subtype": "success", "session_id": newID})
 	})
 }
@@ -1353,16 +1324,30 @@ func normalizeDeniedTools(rules []string) []string {
 	return denied
 }
 
+func (b *bridge) withConfigPermissions(m map[string]any) map[string]any {
+	if p := b.perms.Load(); p != nil {
+		m["config_permissions"] = p.fields()
+	}
+	return m
+}
+
+func (b *bridge) emitInit(sid, model, mode string) {
+	b.Emit(b.withConfigPermissions(map[string]any{
+		"type":           "system",
+		"subtype":        "init",
+		"session_id":     sid,
+		"model":          model,
+		"permissionMode": mode,
+		"capabilities":   bridgeCapabilities,
+	}))
+}
+
 func (b *bridge) emitModeStatus() {
-	ev := map[string]any{
+	b.Emit(b.withConfigPermissions(map[string]any{
 		"type":           "system",
 		"subtype":        "status",
 		"permissionMode": b.userMode,
-	}
-	if p := b.perms.Load(); p != nil {
-		ev["config_permissions"] = p.fields()
-	}
-	b.Emit(ev)
+	}))
 }
 
 func (b *bridge) emitConfigPermissionsStatus(fields map[string]string) {
