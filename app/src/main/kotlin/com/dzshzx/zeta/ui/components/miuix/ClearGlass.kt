@@ -59,14 +59,28 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * layers`。
  */
 object ClearGlass {
-    @Composable
-    @ReadOnlyComposable
-    fun smallStroke(): EdgeStroke =
+    private const val PrimaryLightAlpha = 0xF5000000L
+    private const val PrimaryDarkAlpha = 0xF0000000L
+
+    private fun smallStroke(isDark: Boolean): EdgeStroke =
         GlassEdgeStrokes.forTheme(
-            isDark = MiuixTheme.colorScheme.isDark,
+            isDark = isDark,
             light = GlassEdgeStrokes.SmallLight,
             dark = GlassEdgeStrokes.SmallDark,
         )
+
+    private fun primaryFill(isDark: Boolean, lightRgb: Long, darkRgb: Long): Color =
+        Color(if (isDark) PrimaryDarkAlpha or darkRgb else PrimaryLightAlpha or lightRgb)
+
+    private fun floatPanelFill(isDark: Boolean): Color =
+        primaryFill(isDark, lightRgb = 0xFFFFFFL, darkRgb = 0x242424L)
+
+    private fun secondaryPopupFill(isDark: Boolean): Color =
+        if (isDark) Color(0xFF2C2C2C) else Color(0xFFFFFFFF)
+
+    @Composable
+    @ReadOnlyComposable
+    fun smallStroke(): EdgeStroke = smallStroke(MiuixTheme.colorScheme.isDark)
 
     @Composable
     @ReadOnlyComposable
@@ -92,25 +106,23 @@ object ClearGlass {
     @Composable
     @ReadOnlyComposable
     fun capsuleFill(): Color =
-        if (MiuixTheme.colorScheme.isDark) Color(0xF0262626) else Color(0xF5FFFFFF)
+        primaryFill(MiuixTheme.colorScheme.isDark, lightRgb = 0xFFFFFFL, darkRgb = 0x262626L)
 
     /** 侧栏搜索胶囊等输入胶囊在玻璃态下的半透明底色：与普通胶囊同透明度，深色略亮于侧栏底板，浅色略深于纯白卡片以保持输入框边界。 */
     @Composable
     @ReadOnlyComposable
     fun searchCapsuleFill(): Color =
-        if (MiuixTheme.colorScheme.isDark) Color(0xF0343434) else Color(0xF5ECEEEF)
+        primaryFill(MiuixTheme.colorScheme.isDark, lightRgb = 0xECEEEFL, darkRgb = 0x343434L)
 
     /** 输入浮岛、斜杠命令列表、查找栏、状态条与弹出菜单的半透明底色（浅色 96%、深色 94%，压在正文上不透字重影）。 */
     @Composable
     @ReadOnlyComposable
-    fun floatPanelFill(): Color =
-        if (MiuixTheme.colorScheme.isDark) Color(0xF0242424) else Color(0xF5FFFFFF)
+    fun floatPanelFill(): Color = floatPanelFill(MiuixTheme.colorScheme.isDark)
 
     /** 叠在一级菜单之上的二级弹出菜单不透明底色，避免无模糊时底层文字透字重影。 */
     @Composable
     @ReadOnlyComposable
-    fun secondaryPopupFill(): Color =
-        if (MiuixTheme.colorScheme.isDark) Color(0xFF2C2C2C) else Color(0xFFFFFFFF)
+    fun secondaryPopupFill(): Color = secondaryPopupFill(MiuixTheme.colorScheme.isDark)
 
     /** 对话框与底部面板的半透明底色：浅色取轻微冷灰底（98%）以便与卡内纯白分组卡拉开层次，深色取半透明炭灰（96%）。 */
     @Composable
@@ -126,13 +138,27 @@ object ClearGlass {
 
     /** 弹出菜单外观：半透明底色 + `Small` 高光描边 + 收窄柔和投影，不采样背景。 */
     @Composable
-    fun popupVisuals(): GlassPopupVisuals =
-        GlassPopupDefaults.visuals(containerColor = floatPanelFill(), shadow = shadow())
+    fun popupVisuals(): GlassPopupVisuals {
+        val isDark = MiuixTheme.colorScheme.isDark
+        return GlassPopupDefaults.visuals(
+            stroke = smallStroke(isDark),
+            shadow = shadow(),
+            material = null,
+            containerColor = floatPanelFill(isDark),
+        )
+    }
 
     /** 二级弹出菜单外观：不透明底色 + `Small` 高光描边 + 收窄柔和投影，防止叠在一级菜单上透字。 */
     @Composable
-    fun secondaryPopupVisuals(): GlassPopupVisuals =
-        GlassPopupDefaults.visuals(containerColor = secondaryPopupFill(), shadow = shadow())
+    fun secondaryPopupVisuals(): GlassPopupVisuals {
+        val isDark = MiuixTheme.colorScheme.isDark
+        return GlassPopupDefaults.visuals(
+            stroke = smallStroke(isDark),
+            shadow = shadow(),
+            material = null,
+            containerColor = secondaryPopupFill(isDark),
+        )
+    }
 }
 
 val LocalOnGlassPanel = staticCompositionLocalOf { false }

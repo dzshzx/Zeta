@@ -25,7 +25,7 @@ FilterPillRow(nodeFilter, onSelectNode, Modifier.weight(1f)) {
 
 - **上游对照**：组件参数以 `compose-miuix-ui/miuix` 源码为准（对照前先 `git pull`）；缺失组件与样式补在 `ui/components/miuix/`。
 - **轻量半透明玻璃与硬件圆角**：
-  - 全应用不做实时背景录制与模糊采样（禁止 `rememberLayerBackdrop`、`layerBackdrop`、`drawBackdrop`、`glassPanel`），玻璃控件统一经 `ClearGlass` 使用高可读半透明底色（边栏圆钮/胶囊 `capsuleFill()`、搜索胶囊 `searchCapsuleFill()` 与浮岛/查找栏/弹出菜单 `floatPanelFill()` 统一浅色 96% / 深色 94%，对话框/底部面板 `panelFill()` 浅色 98% / 深色 96%）+ `GlassEdgeStrokes` 高光描边 + `ClearGlass.shadow()` 收窄柔和投影（`radius = 20dp, offsetY = 1dp, alpha = 2.5%`）；弹窗、面板内子控件通过 `LocalOnGlassPanel` 改用面板内简洁填充。
+  - 全应用不做实时背景录制与模糊采样（禁止 `rememberLayerBackdrop`、`layerBackdrop`、`drawBackdrop`、`glassPanel`），玻璃控件统一经 `ClearGlass` 使用高可读半透明底色（边栏圆钮/胶囊 `capsuleFill()`、搜索胶囊 `searchCapsuleFill()` 与浮岛/查找栏/弹出菜单 `floatPanelFill()` 统一浅色 96% / 深色 94%，对话框/底部面板 `panelFill()` 浅色 98% / 深色 96%）+ `GlassEdgeStrokes` 高光描边 + `ClearGlass.shadow()` 收窄柔和投影（`radius = 20f, offsetY = 1f, alpha = 2.5%`，按 Miuix `SourceDensity = 3f` 约合 `6.7dp / 0.33dp`）；弹窗、面板内子控件通过 `LocalOnGlassPanel` 改用面板内简洁填充。
   - 主界面与悬浮窗统一设 `LocalSquircleEnabled = false`，`SquircleShape` / `AbsoluteSquircleShape` 与 `clearGlassShape`（`smoothing = 0f`）统一输出硬件解析圆角 `Outline.Rounded`，避免每帧 A8 软件路径掩码纹理上传；全屏子页进场静止后经 `ProvidePageOcclusion` 挂起底层绘制，收起态 `PaneDrawer` 不做后台空转测量与绘制；流式 Markdown `RevealModifier` 按整字素单次裁剪绘制，不用 `saveLayerAlpha`。
 - **配色层级**：成句说明、元信息、可点图标用 `onSurfaceVariantSummary`；较淡的 `onBackgroundVariant` 只用于分组小标题、字段名、占位文字/图标、路径分隔符与输入跳点。状态色仅用于图标、圆点或一两个字的状态词，不把整句染色；整句强调改用 `ListNotice` / `NoticeRow`。
 - **仅纵向局部滚动加 `overflowFade`**：横向滚动区（`horizontalScrollOnOverflow`、代码块、公式、宽表格与横向标签栏）直接在视口边界裁切、不加左右边缘渐隐；`Modifier.overflowFade` 仅用于有边界的纵向滚动区（`MonoBlock`、`ChatStrip`、对话框、底部面板、`PromptSheet`、`ResultCard`），纯实底容器传入 `fadeColor` 改走主画布渐变覆盖、跳过 `saveLayer`。
