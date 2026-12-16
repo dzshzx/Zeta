@@ -16,19 +16,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -43,6 +39,7 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.FloatingBarPlacement
 import com.dzshzx.zeta.ui.components.FloatingBarVisibility
 import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.LocalPlatform
@@ -102,21 +99,14 @@ internal fun ComposerStatusLane(
     follow: FollowBottom,
     flow: ChatFlowState,
     modifier: Modifier = Modifier,
-    onTransientHeightPx: (Int) -> Unit = {},
+    crew: CrewDockContent? = crewDockContent(conversation),
 ) {
     val summary = rememberComposerStatusSummary(conversation)
-    val crew = crewDockContent(conversation)
     val others = follow.following && (summary.agents != null || summary.todos != null)
     val shownCrew = rememberRetained(CrewSlot(crew).takeIf { crew != null || others })?.content
-    val isCrew = shownCrew != null
-    val latestOnTransientHeightPx by rememberUpdatedState(onTransientHeightPx)
-    LaunchedEffect(isCrew) { if (isCrew) latestOnTransientHeightPx(0) }
-    DisposableEffect(Unit) { onDispose { latestOnTransientHeightPx(0) } }
     FloatingBarVisibility(
         visible = crew != null || others,
-        modifier =
-            Modifier.onSizeChanged { latestOnTransientHeightPx(if (isCrew) 0 else it.height) },
-        anchor = Alignment.Bottom,
+        placement = FloatingBarPlacement.AboveBottom,
         label = "composer-status-lane",
     ) {
         Row(

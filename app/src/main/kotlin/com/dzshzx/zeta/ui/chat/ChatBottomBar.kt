@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -99,18 +100,19 @@ internal fun ConversationBottomOverlay(
         }
     Box(modifier = Modifier.fillMaxWidth().bottomEdgeFade()) {
         EdgeBarHost {
-            val bottomModifier =
-                Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
-                    .windowInsetsPadding(bottomInsets)
-                    .windowInsetsPadding(
+            val horizontalModifier =
+                Modifier.windowInsetsPadding(
                         barSafeInsets().only(WindowInsetsSides.Horizontal),
                     )
-                    .padding(
-                        start = CardGroupHorizontalPadding,
-                        end = CardGroupHorizontalPadding,
-                        top = 4.dp,
-                        bottom = BottomBarVerticalPadding,
-                    )
+                    .padding(horizontal = CardGroupHorizontalPadding)
+            val solidBottomModifier =
+                Modifier.onSizeChanged {
+                        backToBottom.bottomBarHeightPx = it.height
+                        backToBottom.anchorBottomBarHeightPx = it.height
+                    }
+                    .windowInsetsPadding(bottomInsets)
+                    .then(horizontalModifier)
+                    .padding(top = 4.dp, bottom = BottomBarVerticalPadding)
             when {
                 find.active ->
                     ChatFindBar(
@@ -118,16 +120,16 @@ internal fun ConversationBottomOverlay(
                         earlierLeft = conversation.skippedHistory,
                         earlierProblem =
                             (conversation.earlierState as? EarlierState.Failed)?.message,
-                        modifier = bottomModifier,
+                        modifier = solidBottomModifier,
                         backEnabled = !paneOpen,
                     )
                 conversation.blockedByExternal ->
-                    ExternalSessionNotice(conversation, modifier = bottomModifier)
+                    ExternalSessionNotice(conversation, modifier = solidBottomModifier)
                 pending != null && !pending.asyncQuestion ->
                     PendingPromptBar(
                         prompt = pending,
                         onExpand = { flow.expandPrompt(pending) },
-                        modifier = bottomModifier,
+                        modifier = solidBottomModifier,
                     )
                 else ->
                     ConversationInput(
@@ -145,8 +147,12 @@ internal fun ConversationBottomOverlay(
                         onRemoveFile = sink::remove,
                         composerFocus = composerFocus,
                         onOpenClaudeConfig = onOpenClaudeConfig,
-                        onTransientLaneHeight = { backToBottom.transientLaneHeightPx = it },
-                        modifier = bottomModifier,
+                        bottomInsets = bottomInsets,
+                        onBarHeights = { totalPx, anchorPx ->
+                            backToBottom.bottomBarHeightPx = totalPx
+                            backToBottom.anchorBottomBarHeightPx = anchorPx
+                        },
+                        modifier = horizontalModifier,
                     )
             }
         }
@@ -169,7 +175,8 @@ private fun ConversationInput(
     onRemoveFile: (FileUpload) -> Unit,
     composerFocus: FocusRequester,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
-    onTransientLaneHeight: (Int) -> Unit = {},
+    bottomInsets: WindowInsets,
+    onBarHeights: (totalPx: Int, anchorPx: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val deviceSettings = LocalDeviceSettings.current
@@ -179,137 +186,187 @@ private fun ConversationInput(
     val input = draft.input
     val attachments = draft.attachments
     val uploads = draft.uploads
-    Column(modifier = modifier) {
-        val hostCpu = rememberHostCpu(conversation.backend, active = hasItems)
-        ComposerStatusLane(
-            conversation = conversation,
-            follow = follow,
-            flow = flow,
-            modifier = Modifier.padding(bottom = 6.dp),
-            onTransientHeightPx = onTransientLaneHeight,
-        )
-        actions.editing?.let {
-            EditStrip(
-                it,
-                onCancel = actions::cancelEdit,
+    val crew = crewDockContent(conversation)
+    val hostCpu = rememberHostCpu(conversation.backend, active = hasItems)
+    BottomBarColumn(
+        transientHeader = crew == null,
+        onHeights = onBarHeights,
+        modifier = modifier,
+        header = {
+            ComposerStatusLane(
+                conversation = conversation,
+                follow = follow,
+                flow = flow,
+                crew = crew,
                 modifier = Modifier.padding(bottom = 6.dp),
             )
-        }
-        QueueStrip(
-            queued = conversation.queued,
-            steering = conversation.steering,
-            waitNote = { conversation.turnActivity?.queueNote },
-            onSteer = conversation::steerNow,
-            onRecall = { conversation.cancelQueued(it.uuid, recall = true) },
-            onRemove = { conversation.cancelQueued(it.uuid, recall = false) },
-            modifier = Modifier.padding(bottom = 6.dp),
-        )
-        conversation.pending
-            ?.takeIf { it.asyncQuestion }
-            ?.let { question ->
-                PendingPromptBar(
-                    question,
-                    onExpand = { flow.expandPrompt(question) },
+        },
+        body = {
+            Column(
+                modifier =
+                    Modifier.windowInsetsPadding(bottomInsets)
+                        .padding(bottom = BottomBarVerticalPadding),
+            ) {
+                actions.editing?.let {
+                    EditStrip(
+                        it,
+                        onCancel = actions::cancelEdit,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+                QueueStrip(
+                    queued = conversation.queued,
+                    steering = conversation.steering,
+                    waitNote = { conversation.turnActivity?.queueNote },
+                    onSteer = conversation::steerNow,
+                    onRecall = { conversation.cancelQueued(it.uuid, recall = true) },
+                    onRemove = { conversation.cancelQueued(it.uuid, recall = false) },
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
+                conversation.pending
+                    ?.takeIf { it.asyncQuestion }
+                    ?.let { question ->
+                        PendingPromptBar(
+                            question,
+                            onExpand = { flow.expandPrompt(question) },
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
+                val voice = rememberHoldToTalk()
+                val openConfig = onOpenClaudeConfig?.takeIf { actions.editing == null }
+                val slashController =
+                    rememberHubSlash(
+                        conversation = conversation,
+                        input = input,
+                        allowSettings = openConfig != null,
+                        bridge = bridge,
+                    )
+                Composer(
+                    state = input,
+                    busy = conversation.busy,
+                    enabled = !conversation.loadingHistory && !conversation.rewinding,
+                    attachments = attachments,
+                    files = uploads,
+                    slash = slashController.state,
+                    onPickSlash = slashController.onPick,
+                    onPickImages = onPickImages,
+                    onTakePhoto = onTakePhoto,
+                    onPickFiles = onPickFiles,
+                    onPickFolder =
+                        pathAttach::openFolder.takeIf { conversation.backend == Backends.LOCAL },
+                    onEnterPath = pathAttach::openPath,
+                    onOpenPrompts = prompts::open,
+                    onRemoveAttachment = { attachments.remove(it) },
+                    onRemoveFile = onRemoveFile,
+                    onSend = { text ->
+                        sendDraft(
+                            text,
+                            drafts,
+                            conversation,
+                            draft,
+                            actions,
+                            follow,
+                            openConfig,
+                            bridge,
+                            scope,
+                            flow,
+                        )
+                    },
+                    onStop = conversation::interrupt,
+                    harness = conversation.harness,
+                    tools = {
+                        val shownMode = conversation.shownPermissionMode
+                        val shownModeLabel = conversation.permissionModeLabel
+                        PermissionModeChip(
+                            harness = conversation.harness,
+                            mode = shownMode,
+                            modes = conversation.permissionModes,
+                            allowAll = conversation.allowAll,
+                            onChange = conversation::choosePermissionMode,
+                            onAllowAll = conversation::setAllowAll,
+                            permissions = conversation.permissions,
+                            onPermission = conversation::togglePermission,
+                            modeLabel = shownModeLabel,
+                        )
+                        if (hasItems) ModelButton(conversation)
+                        EffortChip(
+                            effort = conversation.appliedEffort,
+                            modes = conversation.effortModes,
+                            enabled = !conversation.loadingHistory,
+                            allowed = conversation.effortLevels.orEmpty(),
+                            onChange = conversation::chooseEffort,
+                            ultracode = conversation.ultracode,
+                            onUltracode = conversation::setUltracode,
+                            speed = conversation.speed,
+                            onSpeed = conversation::chooseSpeed,
+                        )
+                        UsageButton(conversation.usage, onClick = flow::openUsage)
+                        if (hasItems && !LocalComposerNarrow.current)
+                            HostCpuButton({ hostCpu.value }, onClick = flow::openHostCpu)
+                    },
+                    voice = voice,
+                    focus = composerFocus,
+                )
             }
-        val voice = rememberHoldToTalk()
-        val openConfig = onOpenClaudeConfig?.takeIf { actions.editing == null }
-        val slashController =
-            rememberHubSlash(
-                conversation = conversation,
-                input = input,
-                allowSettings = openConfig != null,
-                bridge = bridge,
+        },
+    )
+    val viewingCpu = flow.overlay is ChatOverlay.HostCpu
+    val viewingUsage = flow.overlay is ChatOverlay.Usage
+    HostCpuDialog(
+        visible = viewingCpu,
+        host = deviceSettings.backendName(conversation.backend),
+        cpu = { hostCpu.value },
+        onDismissRequest = { flow.dismissIf<ChatOverlay.HostCpu>() },
+    )
+    UsageDialog(
+        visible = viewingUsage,
+        usage = conversation.usage,
+        canCompact = !conversation.busy && !conversation.loadingHistory && hasItems,
+        onCompact = conversation::compact,
+        onDismissRequest = { flow.dismissIf<ChatOverlay.Usage>() },
+        quota = {
+            QuotaDialogSection(
+                backend = conversation.backend,
+                visible = viewingUsage,
+                harness = conversation.harness,
+                onRelogin = flow::openRelogin,
             )
-        Composer(
-            state = input,
-            busy = conversation.busy,
-            enabled = !conversation.loadingHistory && !conversation.rewinding,
-            attachments = attachments,
-            files = uploads,
-            slash = slashController.state,
-            onPickSlash = slashController.onPick,
-            onPickImages = onPickImages,
-            onTakePhoto = onTakePhoto,
-            onPickFiles = onPickFiles,
-            onPickFolder = pathAttach::openFolder.takeIf { conversation.backend == Backends.LOCAL },
-            onEnterPath = pathAttach::openPath,
-            onOpenPrompts = prompts::open,
-            onRemoveAttachment = { attachments.remove(it) },
-            onRemoveFile = onRemoveFile,
-            onSend = { text ->
-                sendDraft(
-                    text,
-                    drafts,
-                    conversation,
-                    draft,
-                    actions,
-                    follow,
-                    openConfig,
-                    bridge,
-                    scope,
-                    flow,
-                )
-            },
-            onStop = conversation::interrupt,
-            harness = conversation.harness,
-            tools = {
-                val shownMode = conversation.shownPermissionMode
-                val shownModeLabel = conversation.permissionModeLabel
-                PermissionModeChip(
-                    harness = conversation.harness,
-                    mode = shownMode,
-                    modes = conversation.permissionModes,
-                    allowAll = conversation.allowAll,
-                    onChange = conversation::choosePermissionMode,
-                    onAllowAll = conversation::setAllowAll,
-                    permissions = conversation.permissions,
-                    onPermission = conversation::togglePermission,
-                    modeLabel = shownModeLabel,
-                )
-                if (hasItems) ModelButton(conversation)
-                EffortChip(
-                    effort = conversation.appliedEffort,
-                    modes = conversation.effortModes,
-                    enabled = !conversation.loadingHistory,
-                    allowed = conversation.effortLevels.orEmpty(),
-                    onChange = conversation::chooseEffort,
-                    ultracode = conversation.ultracode,
-                    onUltracode = conversation::setUltracode,
-                    speed = conversation.speed,
-                    onSpeed = conversation::chooseSpeed,
-                )
-                UsageButton(conversation.usage, onClick = flow::openUsage)
-                if (hasItems && !LocalComposerNarrow.current)
-                    HostCpuButton({ hostCpu.value }, onClick = flow::openHostCpu)
-            },
-            voice = voice,
-            focus = composerFocus,
-        )
-        val viewingCpu = flow.overlay is ChatOverlay.HostCpu
-        val viewingUsage = flow.overlay is ChatOverlay.Usage
-        HostCpuDialog(
-            visible = viewingCpu,
-            host = deviceSettings.backendName(conversation.backend),
-            cpu = { hostCpu.value },
-            onDismissRequest = { flow.dismissIf<ChatOverlay.HostCpu>() },
-        )
-        UsageDialog(
-            visible = viewingUsage,
-            usage = conversation.usage,
-            canCompact = !conversation.busy && !conversation.loadingHistory && hasItems,
-            onCompact = conversation::compact,
-            onDismissRequest = { flow.dismissIf<ChatOverlay.Usage>() },
-            quota = {
-                QuotaDialogSection(
-                    backend = conversation.backend,
-                    visible = viewingUsage,
-                    harness = conversation.harness,
-                    onRelogin = flow::openRelogin,
-                )
-            },
-        )
+        },
+    )
+}
+
+/**
+ * 底部输入区两段测量布局：同一次测量得出含上方状态条的总高（供列表底留白）与回底按钮锚点高。 [transientHeader] 为 true
+ * 时（普通步骤/代理胶囊，上滑离底即收起），锚点高不计入状态条，避免回底按钮随收起下坠； 常驻停靠栏（工作流 / 蜂群）时计入状态条，让回底按钮留在其上方。
+ */
+@Composable
+internal fun BottomBarColumn(
+    transientHeader: Boolean,
+    onHeights: (totalPx: Int, anchorPx: Int) -> Unit,
+    modifier: Modifier = Modifier,
+    header: @Composable () -> Unit,
+    body: @Composable () -> Unit,
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Box { header() }
+            Box { body() }
+        },
+    ) { measurables, constraints ->
+        val topPad = 4.dp.roundToPx()
+        val loose = constraints.copy(minHeight = 0)
+        val headerPlaceable = measurables[0].measure(loose)
+        val bodyPlaceable = measurables[1].measure(loose)
+        val width = maxOf(headerPlaceable.width, bodyPlaceable.width)
+        val totalHeight = topPad + headerPlaceable.height + bodyPlaceable.height
+        val anchorHeight =
+            topPad + (if (transientHeader) 0 else headerPlaceable.height) + bodyPlaceable.height
+        onHeights(totalHeight, anchorHeight)
+        layout(width, totalHeight) {
+            headerPlaceable.placeRelative(0, topPad)
+            bodyPlaceable.placeRelative(0, topPad + headerPlaceable.height)
+        }
     }
 }
 
