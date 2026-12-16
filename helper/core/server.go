@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/egoist/mygo/i18n"
 	"net"
@@ -345,12 +346,15 @@ func (c *Client) Reply(id json.RawMessage, result any, err error) {
 	_ = c.write(line)
 }
 
+var errSocketLost = errors.New("core socket was removed or replaced")
+
 // Server 是持着锁、在套接字上听着的核心。由 Listen 得到，Serve 跑到退出。
 type Server struct {
 	paths    Paths
 	info     Info
 	lock     *os.File
 	ln       *net.UnixListener
+	socket   os.FileInfo   // 自己建的那个套接字文件，用来认出路径上的文件已经换了
 	handover chan struct{} // 收到 core.handover 时关上
 	once     sync.Once
 
@@ -382,13 +386,21 @@ func Listen(p Paths, info Info) (*Server, error) {
 		_ = lock.Close()
 		return nil, err
 	}
-	return &Server{paths: p, info: info, lock: lock, ln: ln, clients: map[*Client]struct{}{}, handover: make(chan struct{})}, nil
+	// 目录被整个删掉重建后，同一路径上可能是另一个核心的套接字，关监听时不能按路径删
+	ln.SetUnlinkOnClose(false)
+	socket, err := os.Lstat(p.Socket)
+	if err != nil {
+		_ = ln.Close()
+		_ = lock.Close()
+		return nil, err
+	}
+	return &Server{paths: p, info: info, lock: lock, ln: ln, socket: socket, clients: map[*Client]struct{}{}, handover: make(chan struct{})}, nil
 }
 
 // Serve 接客户端、把请求交给 h，跑到 ctx 结束（比如收到 SIGTERM）、没有客户端且 h 也闲着满 idle、或者交班为止，返回 nil。
 // 交班（core.handover）：先不再接新连接，再让 h 放开托管进程（Releaser），之后和别的退出一样。
 // 返回前不再接新连接、等 h 手上的事做完（Drainer），再关掉所有连接（各调一次 Gone）、删掉套接字文件、放开锁。
-// 接不了连接时返回那个错误。
+// 接不了连接时返回那个错误。套接字文件被删掉或换掉后谁也连不上，占着锁只会挡住新核心，所以返回 errSocketLost 退出。
 func (s *Server) Serve(ctx context.Context, h Handler, idle time.Duration) error {
 	defer func() {
 		s.stopAccepting()
@@ -418,6 +430,9 @@ func (s *Server) Serve(ctx context.Context, h Handler, idle time.Duration) error
 			}
 			return nil
 		case <-tick.C:
+			if s.socketLost() {
+				return fmt.Errorf("%w: %s", errSocketLost, s.paths.Socket)
+			}
 			if s.observeIdleDuration(h) >= idle {
 				return nil
 			}
@@ -527,14 +542,31 @@ func (s *Server) handle(h Handler, c *Client, line []byte) {
 	c.Reply(r.ID, result, err)
 }
 
+// socketLost 报告路径上的套接字文件是否已经不是自己建的那个。只在监听关掉之前有效：关掉后 inode 可能被别的文件复用。
+func (s *Server) socketLost() bool {
+	now, err := os.Lstat(s.paths.Socket)
+	if err != nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	return !os.SameFile(s.socket, now)
+}
+
+// stopAccepting 删掉自己的套接字文件并关监听，只有第一次调用起作用。
 func (s *Server) stopAccepting() {
 	s.mu.Lock()
+	closing := s.closing
 	s.closing = true
 	s.mu.Unlock()
+	if closing {
+		return
+	}
+	if !s.socketLost() {
+		_ = os.Remove(s.paths.Socket)
+	}
 	_ = s.ln.Close()
 }
 
-// shutdown 不再接新连接、删掉套接字文件，排空后断开所有客户端并等它们的 Gone 调完，最后放开锁。
+// shutdown 不再接新连接、删掉自己的套接字文件，排空后断开所有客户端并等它们的 Gone 调完，最后放开锁。
 func (s *Server) shutdown() {
 	s.stopAccepting()
 	s.mu.Lock()
@@ -553,6 +585,5 @@ func (s *Server) shutdown() {
 	}
 	flushWG.Wait()
 	s.wg.Wait()
-	_ = os.Remove(s.paths.Socket)
 	_ = s.lock.Close()
 }
