@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -184,10 +185,10 @@ func startGatedServe(t *testing.T, e *env) (*serveClient, *gateWriteCloser) {
 		}
 	}()
 	t.Cleanup(func() { _ = inW.Close() })
-	if hello := c.next("zeta_hello"); hello["protocol"] != json.Number("5") {
+	if hello := c.next("zeta_hello"); hello["protocol"] != json.Number(strconv.Itoa(serveProtocol)) {
 		t.Fatalf("unexpected hello: %v", hello)
 	}
-	c.ok("core.client", `"protocol":5`)
+	c.ok("core.client", `"protocol":6`)
 	return c, gw
 }
 
@@ -552,7 +553,7 @@ func TestServeZstdStreamingFramingAndCompressionRatio(t *testing.T) {
 	}
 
 	hello := readPlainLine()
-	if hello["type"] != "zeta_hello" || hello["protocol"] != float64(5) {
+	if hello["type"] != "zeta_hello" || hello["protocol"] != float64(serveProtocol) {
 		t.Fatalf("unexpected hello: %v", hello)
 	}
 	compressList := strs(hello["compress"])
@@ -561,7 +562,7 @@ func TestServeZstdStreamingFramingAndCompressionRatio(t *testing.T) {
 	}
 
 	// 1. 协商启用 zstd 压缩；zeta_stream 后立即开启加密计数并切换解码器。
-	_, _ = io.WriteString(inW, `{"id":1,"method":"core.client","protocol":5,"device":"test","compress":"zstd"}`+"\n")
+	_, _ = io.WriteString(inW, `{"id":1,"method":"core.client","protocol":6,"device":"test","compress":"zstd"}`+"\n")
 	streamMarker := readPlainLine()
 	if streamMarker["type"] != "zeta_stream" || streamMarker["compress"] != "zstd" {
 		t.Fatalf("expected zeta_stream zstd marker, got %v", streamMarker)
@@ -594,7 +595,7 @@ func TestServeZstdStreamingFramingAndCompressionRatio(t *testing.T) {
 	}
 
 	// 2. 中途再次发送 core.client（语言切换 Introduce 场景）：不得重复发出 zeta_stream 或破坏 zstd 流。
-	_, _ = io.WriteString(inW, `{"id":2,"method":"core.client","protocol":5,"device":"test","lang":"en","compress":"zstd"}`+"\n")
+	_, _ = io.WriteString(inW, `{"id":2,"method":"core.client","protocol":6,"device":"test","lang":"en","compress":"zstd"}`+"\n")
 	if r := readZstdLine(); r["type"] != "zeta_reply" || r["id"] != float64(2) || r["ok"] != true {
 		t.Fatalf("second core.client reply corrupted: %v", r)
 	}
