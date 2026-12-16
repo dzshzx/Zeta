@@ -118,9 +118,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-val PermissionModes: List<Pair<String, String>>
-    get() = permissionModesOf(Harnesses.DEFAULT)
-
 /**
  * 工具 [harness]
  * 能用的权限模式和名字，按工具描述里的先后。聊天页用中枢给的模式清单（[com.dzshzx.zeta.core.Conversation.permissionModes]），
