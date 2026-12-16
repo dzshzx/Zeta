@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -48,6 +49,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 
 private val DefaultSelectionEdgeZone = 56.dp
@@ -171,11 +173,12 @@ internal class SelectionScrollViewport(
         )
     }
 
-    suspend fun runAutoScrollLoop() {
-        while (autoScrollActive) {
+    /** 一直挂着：手指进了边缘区就滚，停下后接着等下一次。 */
+    suspend fun runAutoScroll() {
+        while (true) {
+            snapshotFlow { autoScrollActive }.first { it }
             try {
                 coroutineScope { scrollAtEdge() }
-                return
             } catch (_: CancellationException) {
                 // 同优先级的滚动会取消本次 scroll，手指仍停在边缘时等它结束再接着滚。
                 currentCoroutineContext().ensureActive()
@@ -278,9 +281,7 @@ fun ProvideSelectionScrollViewport(
         viewport.maxSpeedPxPerSec = maxSpeed
         viewport.onSelectionChange = onSelectionChange
     }
-    if (viewport.autoScrollActive) {
-        LaunchedEffect(viewport) { viewport.runAutoScrollLoop() }
-    }
+    LaunchedEffect(viewport) { viewport.runAutoScroll() }
     val bringSpec =
         remember(viewport, parentBringSpec) {
             object : BringIntoViewSpec {
@@ -643,6 +644,7 @@ fun TextSelectionContainer(
                             ?: return@awaitEachGesture
                     val nativeSelected = anySelected()
                     var tookOverDrag = !nativeSelected
+                    var dragged = false
                     var lastAppliedRange: TextRange? = null
                     fun applySelection(range: TextRange?) {
                         if (range == null || range.collapsed || range == lastAppliedRange) return
@@ -682,21 +684,27 @@ fun TextSelectionContainer(
                             }
                             val liveCoords = attachedCoords() ?: break
                             val fingerWindowPos = liveCoords.localToWindow(change.position)
+                            // 手指按着难免微动，离开按下处一段才算拖选：在边缘区里长按选词不该滚动。
+                            dragged =
+                                dragged ||
+                                    (fingerWindowPos - downWindowPos).getDistance() >
+                                        viewConfiguration.touchSlop
                             if (
-                                scrollTarget?.updateActiveDrag(
-                                    dragToken,
-                                    liveCoords.takeUnless {
-                                        scrollsInternally && viewport === scrollTarget
-                                    },
-                                    fingerWindowPos,
-                                    extendSelection,
-                                ) == true
+                                dragged &&
+                                    scrollTarget?.updateActiveDrag(
+                                        dragToken,
+                                        liveCoords.takeUnless {
+                                            scrollsInternally && viewport === scrollTarget
+                                        },
+                                        fingerWindowPos,
+                                        extendSelection,
+                                    ) == true
                             ) {
                                 tookOverDrag = true
                             }
                             if (tookOverDrag) {
                                 change.consume()
-                                extendSelection(fingerWindowPos)
+                                if (dragged) extendSelection(fingerWindowPos)
                             }
                         }
                     } finally {

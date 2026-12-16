@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.chat
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -473,6 +474,78 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
             list.canScrollBackward,
         )
         assertTrue("应能复制到这条回复的末尾", toolbar.copySelection().endsWith("visible"))
+    }
+
+    @Test
+    fun longPressNearTheEdgeDoesNotScrollUntilDragged() {
+        lateinit var list: LazyListState
+        val toolbar = RecordingToolbarProvider()
+        val body =
+            (1..80).joinToString("\n\n") { "paragraph%02d sample text for selection".format(it) }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
+                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                    list = rememberLazyListState()
+                    LazyStaticMarkdown(
+                        body,
+                        MarkdownTone.Answer,
+                        Modifier.fillMaxSize(),
+                        listState = list,
+                    )
+                }
+            }
+        }
+        awaitNodes(hasText("paragraph01", substring = true))
+        val doc = compose.onAllNodes(hasScrollToIndexAction()).onFirst()
+        doc.performScrollToIndex(20)
+        advanceUi()
+        val before = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+        val top = compose.onNodeWithText("paragraph22", substring = true).getBoundsInRoot()
+        val pressY = top.top + 4.dp
+        assertTrue("长按点应在顶部 56dp 边缘热区内: pressY=$pressY, top=$top", pressY < 56.dp)
+        val press = with(compose.density) { Offset(40.dp.toPx(), pressY.toPx()) }
+        doc.performTouchInput { down(press) }
+        advanceUi(600)
+        doc.performTouchInput { moveBy(Offset(0f, -1f)) }
+        repeat(10) { advanceUi(32) }
+        doc.performTouchInput { up() }
+        advanceUi()
+        assertEquals(
+            "按住选词时手指微动不该滚动",
+            before,
+            list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset,
+        )
+        assertEquals("paragraph22", toolbar.copySelection().trim())
+    }
+
+    @Test
+    fun longPressOnBlankReplacesAnOlderSelection() {
+        val toolbar = RecordingToolbarProvider()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
+                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                    TextSelectionContainer(Modifier.testTag("box")) {
+                        Column(Modifier.fillMaxSize()) {
+                            SelectableText("alpha", TextStyle.Default)
+                            Spacer(Modifier.height(60.dp))
+                            SelectableText("omega", TextStyle.Default)
+                        }
+                    }
+                }
+            }
+        }
+        advanceUi()
+        compose.onNodeWithText("alpha").performTouchInput { longClick(Offset(12f, 12f)) }
+        advanceUi(300)
+        assertTrue(toolbar.hasCopy)
+        val omega = compose.onNodeWithText("omega").getBoundsInRoot()
+        val blank =
+            with(compose.density) { Offset(200.dp.toPx(), ((omega.top + omega.bottom) / 2).toPx()) }
+        compose.onNodeWithTag("box").performTouchInput { longClick(blank) }
+        advanceUi(300)
+        assertEquals("omega", toolbar.copySelection().trim())
     }
 
     @Test

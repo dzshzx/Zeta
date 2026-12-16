@@ -103,16 +103,16 @@ data class SessionImage(
 }
 
 /**
- * Linux 环境里的一个图片文件（回答里用 Markdown 引用的）；[version] 为核心采集的修改时刻与大小版本，文件覆写后用于刷新缓存。 由文件信息自己拼时与核心的
- * `sessionproto.FormatFileVersion` 同格式，同一张图在回答里和文件预览里共用一份缓存。
+ * Linux 环境里的一个图片文件（回答里用 Markdown 引用的）；[version] 为核心采集的修改时刻与大小版本，文件覆写后用于刷新缓存。
+ * 由核心给的文件信息（修改时刻是纳秒）自己拼时与核心的 `sessionproto.FormatFileVersion` 同格式，同一张图在回答里和文件预览里共用一份缓存。
  */
 @Immutable
 data class FileImage(val path: String, val version: String = "") : ImageRef {
     constructor(
         path: String,
-        mtime: Long,
+        mtimeNano: Long,
         size: Long,
-    ) : this(path, "${mtime.toString(36)}-${size.toString(36)}")
+    ) : this(path, "${mtimeNano.toString(36)}-${size.toString(36)}")
 
     override val key: String
         get() = if (version.isNotEmpty()) "f:$path@$version" else "f:$path"
