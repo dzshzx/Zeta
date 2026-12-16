@@ -1,5 +1,8 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Picture
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -25,21 +28,28 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.DefaultCameraDistance
 import androidx.compose.ui.graphics.DefaultShadowColor
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.DrawTransform
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -56,6 +66,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toIntSize
 import androidx.lifecycle.Lifecycle
@@ -112,6 +123,11 @@ internal constructor(
     internal var recordCount: Int = 0
         private set
 
+    private var frozenSnapshot: ImageBitmap? = null
+
+    internal val isDetachedFrozen: Boolean
+        get() = frozenSnapshot != null
+
     private var inverseLayerScope: BackdropInverseLayerScope? = null
 
     private val drawSources = LinkedHashMap<() -> Unit, Boolean>()
@@ -125,6 +141,9 @@ internal constructor(
 
     internal fun unregisterSource(requestDraw: () -> Unit) {
         drawSources.remove(requestDraw)
+        if (drawSources.isEmpty()) {
+            frozenSnapshot = null
+        }
     }
 
     internal fun hasValidRecording(size: IntSize, background: Color): Boolean =
@@ -135,6 +154,7 @@ internal constructor(
             recordedBackgroundColor == background
 
     internal fun markRecorded(size: IntSize, background: Color) {
+        frozenSnapshot = null
         hasRecorded = size.width > 0 && size.height > 0
         recordedSize = size
         recordedBackgroundColor = background
@@ -144,7 +164,16 @@ internal constructor(
         }
     }
 
+    internal fun markDetachedFrozen(snapshot: ImageBitmap) {
+        frozenSnapshot = snapshot
+    }
+
+    internal fun clearFrozenSnapshot() {
+        frozenSnapshot = null
+    }
+
     internal fun invalidateRecording() {
+        frozenSnapshot = null
         hasRecorded = false
         recordedSize = IntSize.Zero
         recordedBackgroundColor = Color.Unspecified
@@ -210,7 +239,8 @@ fun Modifier.pageBlurSource(
     fallbackColor: Color = Color.Unspecified,
 ): Modifier =
     when {
-        backdrop != null -> this then PageBlurSourceElement(backdrop, frozen)
+        // 用轻量 Auto RenderNode 隔离同级重绘（顶栏、输入栏、浮层动画），避免无关重绘把页面背景误标脏并重录离屏层。
+        backdrop != null -> this.graphicsLayer() then PageBlurSourceElement(backdrop, frozen)
         fallbackColor.isSpecified -> background(fallbackColor)
         else -> this
     }
@@ -446,8 +476,11 @@ private class PageBlurSourceNode(
         frozen = newFrozen
         backdrop.registerSource(requestDraw, newFrozen)
         if (wasFrozen && !newFrozen) {
+            backdrop.clearFrozenSnapshot()
             invalidateDraw()
-        } else if (!wasFrozen && newFrozen && !backdrop.hasRecorded) {
+        } else if (
+            !wasFrozen && newFrozen && (!backdrop.hasRecorded || !backdrop.isDetachedFrozen)
+        ) {
             invalidateDraw()
         }
     }
@@ -475,6 +508,9 @@ private class PageBlurSourceNode(
         }
         if (frozen && backdrop.hasValidRecording(intSize, bg)) {
             drawDirect(bg)
+            if (!backdrop.isDetachedFrozen) {
+                detachBackdropToFrozenSnapshot(intSize)
+            }
             return
         }
         val density = drawContext.density
@@ -484,7 +520,36 @@ private class PageBlurSourceNode(
             this@drawOrRecord.drawContent()
         }
         backdrop.markRecorded(intSize, bg)
+        if (frozen) {
+            detachBackdropToFrozenSnapshot(intSize)
+            drawDirect(bg)
+            return
+        }
         drawLayer(backdrop.graphicsLayer)
+    }
+
+    /**
+     * 冻结态下将背景 RenderNode 替换为独立的硬件位图快照，断开它对子列表 RenderNode（如呼吸/跳点/旋转指示器）的实时引用， 防止子图层局部动画在 HWUI
+     * 侧继续把所有玻璃离屏层标脏并触发每帧 flush layers。
+     */
+    private fun ContentDrawScope.detachBackdropToFrozenSnapshot(intSize: IntSize) {
+        val density = drawContext.density
+        val snapshot =
+            captureFrozenBackdropBitmap(
+                layer = backdrop.graphicsLayer,
+                size = intSize,
+                density = density,
+                layoutDirection = layoutDirection,
+            ) ?: return
+        backdrop.graphicsLayer.record {
+            drawContext.density = density
+            drawImage(
+                image = snapshot,
+                dstSize = intSize,
+                filterQuality = FilterQuality.Low,
+            )
+        }
+        backdrop.markDetachedFrozen(snapshot)
     }
 
     private fun ContentDrawScope.drawDirect(bg: Color) {
@@ -495,7 +560,9 @@ private class PageBlurSourceNode(
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         if (!coordinates.isAttached) return
         this.coordinates = coordinates
-        backdrop.layerCoordinates = coordinates
+        if (backdrop.layerCoordinates !== coordinates) {
+            backdrop.layerCoordinates = coordinates
+        }
         val newSize = coordinates.size
         if (newSize != lastSize) {
             lastSize = newSize
@@ -515,6 +582,75 @@ private class PageBlurSourceNode(
         backdrop.unregisterSource(requestDraw)
         coordinates = null
         lastSize = IntSize.Zero
+    }
+}
+
+private const val FrozenBackdropDownscale = 4
+private const val FrozenBackdropDownscaleMinEdgePx = 256
+
+private fun captureFrozenBackdropBitmap(
+    layer: GraphicsLayer,
+    size: IntSize,
+    density: Density,
+    layoutDirection: LayoutDirection,
+): ImageBitmap? {
+    if (size.width <= 0 || size.height <= 0) return null
+    val scaleDiv =
+        if (maxOf(size.width, size.height) >= FrozenBackdropDownscaleMinEdgePx) {
+            FrozenBackdropDownscale
+        } else {
+            1
+        }
+    val snapWidth = (size.width / scaleDiv).coerceAtLeast(1)
+    val snapHeight = (size.height / scaleDiv).coerceAtLeast(1)
+    val sx = snapWidth.toFloat() / size.width.toFloat()
+    val sy = snapHeight.toFloat() / size.height.toFloat()
+    val picture =
+        FrozenBackdropPicture(
+            layer = layer,
+            targetWidth = snapWidth,
+            targetHeight = snapHeight,
+            scaleX = sx,
+            scaleY = sy,
+            density = density,
+            layoutDirection = layoutDirection,
+        )
+    return runCatching { Bitmap.createBitmap(picture).asImageBitmap() }.getOrNull()
+}
+
+private class FrozenBackdropPicture(
+    private val layer: GraphicsLayer,
+    private val targetWidth: Int,
+    private val targetHeight: Int,
+    private val scaleX: Float,
+    private val scaleY: Float,
+    private val density: Density,
+    private val layoutDirection: LayoutDirection,
+) : Picture() {
+    override fun beginRecording(width: Int, height: Int): AndroidCanvas = AndroidCanvas()
+
+    override fun endRecording() = Unit
+
+    override fun getWidth(): Int = targetWidth
+
+    override fun getHeight(): Int = targetHeight
+
+    override fun requiresHardwareAcceleration(): Boolean = true
+
+    override fun draw(canvas: AndroidCanvas) {
+        val drawScope = CanvasDrawScope()
+        drawScope.draw(
+            density = density,
+            layoutDirection = layoutDirection,
+            canvas = ComposeCanvas(canvas),
+            size = Size(targetWidth.toFloat(), targetHeight.toFloat()),
+        ) {
+            if (scaleX != 1f || scaleY != 1f) {
+                scale(scaleX, scaleY, Offset.Zero) { drawLayer(layer) }
+            } else {
+                drawLayer(layer)
+            }
+        }
     }
 }
 

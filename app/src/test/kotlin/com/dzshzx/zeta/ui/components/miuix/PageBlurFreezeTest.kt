@@ -520,6 +520,81 @@ class PageBlurFreezeTest : ComposeUiTest() {
         assertTrue("解冻后应重录最新画面", recorded.recordCount > countAfterExpandSettle)
     }
 
+    @Test
+    fun siblingRedrawDoesNotRerecordActiveBackdrop() {
+        var backdrop: PageLayerBackdrop? = null
+        var siblingPulse by mutableIntStateOf(0)
+        var siblingDraws = 0
+
+        compose.setContent {
+            ZetaTheme(windowBackdrop = true) {
+                val created = rememberPageBackdrop()
+                backdrop = created
+                Box(Modifier.size(160.dp)) {
+                    Box(Modifier.size(120.dp).pageBlurSource(created, frozen = false))
+                    Box(
+                        Modifier.size(40.dp).drawBehind {
+                            siblingDraws++
+                            drawRect(if (siblingPulse % 2 == 0) Color.Red else Color.Blue)
+                        },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val recorded = checkNotNull(backdrop)
+        val initialCount = recorded.recordCount
+        assertEquals("首帧应录制一次活跃背景", 1, initialCount)
+
+        val drawsBefore = siblingDraws
+        repeat(3) {
+            siblingPulse++
+            compose.waitForIdle()
+        }
+        assertTrue("同级控件重绘应正常执行", siblingDraws > drawsBefore)
+        assertEquals("未冻结时同级控件重绘不应牵连页面背景重复录制", initialCount, recorded.recordCount)
+    }
+
+    @Test
+    fun frozenBackdropDetachesSnapshotAndRestoresLiveLayerOnUnfreeze() {
+        var backdrop: PageLayerBackdrop? = null
+        var frozen by mutableStateOf(false)
+        var pulse by mutableIntStateOf(0)
+
+        compose.setContent {
+            ZetaTheme(windowBackdrop = true) {
+                val created = rememberPageBackdrop()
+                backdrop = created
+                Box(
+                    Modifier.size(120.dp).pageBlurSource(created, frozen = frozen).drawBehind {
+                        drawRect(if (pulse % 2 == 0) Color.Green else Color.Yellow)
+                    },
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        val recorded = checkNotNull(backdrop)
+        assertFalse("活跃态不应持有冻结快照", recorded.isDetachedFrozen)
+        val countBeforeFreeze = recorded.recordCount
+
+        frozen = true
+        compose.waitForIdle()
+        assertTrue("进入冻结态后应切换为独立硬件快照以断开子 RenderNode 脏传播", recorded.isDetachedFrozen)
+        assertEquals("切换为冻结快照不应计为新的内容录制", countBeforeFreeze, recorded.recordCount)
+
+        pulse++
+        compose.waitForIdle()
+        assertTrue("冻结态内容重绘后仍保持快照隔离", recorded.isDetachedFrozen)
+        assertEquals("冻结态内容重绘不应增加录制次数", countBeforeFreeze, recorded.recordCount)
+
+        frozen = false
+        compose.waitForIdle()
+        assertFalse("解冻后应清除冻结快照并恢复实时录制", recorded.isDetachedFrozen)
+        assertTrue("解冻后应立刻重录实时图层", recorded.recordCount > countBeforeFreeze)
+    }
+
     private class FakeLifecycleOwner : LifecycleOwner {
         val registry =
             LifecycleRegistry(this).apply {

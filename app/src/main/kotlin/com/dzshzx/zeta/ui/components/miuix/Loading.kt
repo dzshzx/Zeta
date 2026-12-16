@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
@@ -89,6 +90,7 @@ fun TypingIndicator(modifier: Modifier = Modifier) {
             Box(
                 Modifier.size(6.dp)
                     .graphicsLayer {
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
                         alpha = pingPong(clock.value, 600, 0.3f, 1f, delayMs = index * 150)
                     }
                     .background(dot, CircleShape),

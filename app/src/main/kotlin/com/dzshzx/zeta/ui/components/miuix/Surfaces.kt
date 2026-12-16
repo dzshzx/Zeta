@@ -75,6 +75,10 @@ private val NestedBlockShape: Shape = SquircleShape(NestedBlockCorner)
 @Composable
 fun Modifier.nestedBlock(): Modifier = clip(NestedBlockShape).background(nestedBlockColor())
 
+/** 仅按内嵌块形状绘制背景、不施加路径裁切；供内部已按同曲率处理顶角且正文留白避开底角的容器（如代码块）避免每帧软件路径蒙版上传。 */
+@Composable
+fun Modifier.nestedBlockBackground(): Modifier = background(nestedBlockColor(), NestedBlockShape)
+
 @Composable @ReadOnlyComposable fun floatSurfaceColor(): Color = cardSurfaceColor()
 
 /**

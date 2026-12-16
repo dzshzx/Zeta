@@ -228,7 +228,7 @@ fun rememberFollowBottom(
 suspend fun LazyListState.scrollToEnd() {
     val last = (layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
     if (layoutInfo.visibleItemsInfo.none { it.index == last }) scrollToItem(last)
-    scrollBy(ScrollToEndDelta)
+    if (canScrollForward) scrollBy(ScrollToEndDelta)
 }
 
 internal fun LazyListState.pinToEndSync() {
@@ -237,6 +237,7 @@ internal fun LazyListState.pinToEndSync() {
     val last = total - 1
     if (layoutInfo.visibleItemsInfo.none { it.index == last }) {
         requestScrollToItem(last, 0)
+        return
     }
     dispatchRawDelta(ScrollToEndDelta)
 }

@@ -35,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -329,7 +328,6 @@ private fun UserTextBubble(item: UserItem, editing: Boolean, onExpandText: (() -
     Column(
         modifier =
             Modifier.widthIn(max = 316.dp)
-                .clip(UserBubbleShape)
                 .background(colors.userBubble, UserBubbleShape)
                 .then(
                     if (editing) Modifier.border(1.dp, colors.primary, UserBubbleShape)
