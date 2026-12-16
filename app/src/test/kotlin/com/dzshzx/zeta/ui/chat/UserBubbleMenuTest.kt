@@ -33,7 +33,7 @@ class UserBubbleMenuTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     Scaffold {
                         UserBubble(
                             item = item,
@@ -65,7 +65,7 @@ class UserBubbleMenuTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     Scaffold {
                         UserBubble(
                             item = item,
@@ -96,7 +96,7 @@ class UserBubbleMenuTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     Scaffold {
                         UserBubble(item = item, onEdit = {}, onDelete = {}, onSave = {})
                     }

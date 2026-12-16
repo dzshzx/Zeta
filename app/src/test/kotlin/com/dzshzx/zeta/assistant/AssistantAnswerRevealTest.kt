@@ -32,7 +32,7 @@ class AssistantAnswerRevealTest : ComposeUiTest() {
         var answer by mutableStateOf(AnswerItem("a1", "先看一下", streaming = true))
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 val view =
                     AssistantReplies.view(
                         listOf(UserItem("u1", "问"), answer),

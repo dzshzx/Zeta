@@ -102,7 +102,7 @@ class TextSelectionCacheTest : ComposeUiTest() {
         var blockCount by mutableIntStateOf(24)
         var firstBlockPrefix by mutableStateOf("block01")
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 TextSelectionContainer(
                     Modifier.fillMaxSize().onGloballyPositioned { containerCoords = it },
                 ) {
@@ -202,7 +202,7 @@ class TextSelectionCacheTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     TextSelectionContainer(Modifier.fillMaxSize().testTag("box")) {
                         registry = checkNotNull(LocalSelectableBlockRegistry.current)
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -285,7 +285,7 @@ class TextSelectionCacheTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     val listState = rememberLazyListState()
                     ProvideSelectionScrollViewport(
                         scrollable = listState,
@@ -368,7 +368,7 @@ class TextSelectionCacheTest : ComposeUiTest() {
                 LocalTextContextMenuToolbarProvider provides toolbar,
                 LocalWrapLines provides true,
             ) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     val listState = rememberLazyListState()
                     ProvideSelectionScrollViewport(
                         scrollable = listState,
@@ -417,7 +417,7 @@ class TextSelectionCacheTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     TextSelectionContainer(
                         modifier = Modifier.fillMaxSize().testTag("internal-box"),
                         scrollsInternally = true,
@@ -477,7 +477,7 @@ class TextSelectionCacheTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     LazyStaticMarkdown(body, MarkdownTone.Answer, Modifier.fillMaxSize())
                 }
             }

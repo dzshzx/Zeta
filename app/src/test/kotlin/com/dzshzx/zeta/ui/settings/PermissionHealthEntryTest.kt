@@ -64,7 +64,7 @@ class PermissionHealthEntryTest : ComposeUiTest() {
                 item(PermissionId.Battery, PermissionStatus.Attention),
             )
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) { PermissionHealthRow(items = items, onOpen = {}) }
+            ZetaTheme { PermissionHealthRow(items = items, onOpen = {}) }
         }
         compose.waitForIdle()
 
@@ -82,7 +82,7 @@ class PermissionHealthEntryTest : ComposeUiTest() {
     fun permissionHealthRowExposesHealthyStateDescription() {
         val items = listOf(item(PermissionId.Root, PermissionStatus.Ready))
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) { PermissionHealthRow(items = items, onOpen = {}) }
+            ZetaTheme { PermissionHealthRow(items = items, onOpen = {}) }
         }
         compose.waitForIdle()
 

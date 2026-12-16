@@ -28,7 +28,6 @@ import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.IconButtonDefaults
-import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 是否在玻璃顶栏的按钮槽里：玻璃顶栏给它的按钮槽提供 true，是 [IconActionButton] 的 glass 参数的默认值。 */
@@ -58,7 +57,6 @@ fun IconActionButton(
     iconModifier: Modifier = Modifier,
     tint: Color = MiuixTheme.colorScheme.onBackground,
     glass: Boolean = LocalInGlassTopBar.current,
-    backdrop: Backdrop? = currentGlassBackdrop(),
     onClick: () -> Unit,
 ) {
     val active = enabled && !busy
@@ -76,7 +74,6 @@ fun IconActionButton(
     if (glass) {
         ClearGlassButton(
             onClick = onClick,
-            backdrop = backdrop,
             modifier = modifier,
             enabled = active,
             busy = busy,

@@ -66,7 +66,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
                     LocalDeviceSettings provides harness.deviceSettings,
                     LocalHubBridge provides harness.bridge,
                 ) {
-                    ZetaTheme(windowBackdrop = false) {
+                    ZetaTheme {
                         AgySidecarsScreen(
                             backend = Backends.LOCAL,
                             harness = Harnesses.AGY,
@@ -111,7 +111,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
                 timeout = 30,
             )
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPage(
                     title = Strings.setupAgyHooksTitle(),
                     onBack = {},
@@ -173,7 +173,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
                     LocalDeviceSettings provides harness.deviceSettings,
                     LocalHubBridge provides harness.bridge,
                 ) {
-                    ZetaTheme(windowBackdrop = false) {
+                    ZetaTheme {
                         AgyHooksScreen(
                             backend = Backends.LOCAL,
                             harness = Harnesses.CLAUDE,
@@ -212,7 +212,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
                     LocalDeviceSettings provides harness.deviceSettings,
                     LocalHubBridge provides harness.bridge,
                 ) {
-                    ZetaTheme(windowBackdrop = false) {
+                    ZetaTheme {
                         AgyHooksScreen(Backends.LOCAL, Harnesses.CLAUDE, onBack = {})
                     }
                 }
@@ -256,7 +256,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
             )
         val events = Harnesses.desc(Harnesses.CODEX).hookEvents
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPage(
                     title = Strings.setupAgyHooksTitle(),
                     onBack = {},

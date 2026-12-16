@@ -55,7 +55,7 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             context = LocalContext.current
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 CompositionLocalProvider(LocalUriHandler provides handler) {
                     Scaffold {
                         Box(

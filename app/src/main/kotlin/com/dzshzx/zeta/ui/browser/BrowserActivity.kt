@@ -86,8 +86,6 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
-import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
-import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.TextField
@@ -96,8 +94,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
-import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
@@ -146,7 +142,6 @@ internal fun BrowserScreen(
     val colors = MiuixTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
-    val pageBackdrop = rememberPageBackdrop()
     var address by remember { mutableStateOf(TextFieldValue("")) }
     var editing by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -189,7 +184,6 @@ internal fun BrowserScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             BrowserTopBar(
-                pageBackdrop = pageBackdrop,
                 editing = editing,
                 host = host,
                 address = address,
@@ -204,9 +198,7 @@ internal fun BrowserScreen(
         },
     ) { innerPadding ->
         Box(Modifier.fillMaxSize()) {
-            Box(
-                Modifier.fillMaxSize().pageBlurSource(pageBackdrop, fallbackColor = colors.surface),
-            ) {
+            Box(Modifier.fillMaxSize().background(colors.surface)) {
                 BrowserPage(
                     modifier =
                         Modifier.fillMaxSize()
@@ -217,42 +209,39 @@ internal fun BrowserScreen(
                             .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom)),
                 )
             }
-            PageBlurHost(pageBackdrop) {
-                FloatingOverlayVisibility(
-                    visible = !editing,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    label = "browser-bottom-overlay",
-                ) {
-                    BrowserBottomOverlay(
-                        canGoBack = canGoBack,
-                        onGoBack = onGoBack,
-                        url = url,
-                    )
-                }
-                ConfirmDialog(
-                    show = confirmClear,
-                    title = Strings.browserClearData(),
-                    summary = Strings.browserClearDataSummary(),
-                    confirmText = Strings.browserClear(),
-                    destructive = true,
-                    onConfirm = {
-                        confirmClear = false
-                        AgentBrowser.clearDataByUser(context) {
-                            context.showToast(Strings.browserCleared())
-                        }
-                    },
-                    onDismissRequest = { confirmClear = false },
+            FloatingOverlayVisibility(
+                visible = !editing,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn(),
+                exit = fadeOut(),
+                label = "browser-bottom-overlay",
+            ) {
+                BrowserBottomOverlay(
+                    canGoBack = canGoBack,
+                    onGoBack = onGoBack,
+                    url = url,
                 )
             }
+            ConfirmDialog(
+                show = confirmClear,
+                title = Strings.browserClearData(),
+                summary = Strings.browserClearDataSummary(),
+                confirmText = Strings.browserClear(),
+                destructive = true,
+                onConfirm = {
+                    confirmClear = false
+                    AgentBrowser.clearDataByUser(context) {
+                        context.showToast(Strings.browserCleared())
+                    }
+                },
+                onDismissRequest = { confirmClear = false },
+            )
         }
     }
 }
 
 @Composable
 private fun BrowserTopBar(
-    pageBackdrop: PageLayerBackdrop?,
     editing: Boolean,
     host: String,
     address: TextFieldValue,
@@ -267,7 +256,6 @@ private fun BrowserTopBar(
     PageTopBar(
         title = "",
         isContentScrolled = true,
-        backdrop = pageBackdrop,
         centeredTitle = true,
         navigationIcon = {
             IconActionButton(

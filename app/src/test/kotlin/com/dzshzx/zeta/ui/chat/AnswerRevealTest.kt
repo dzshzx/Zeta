@@ -62,7 +62,7 @@ abstract class AnswerRevealHarness(motionScale: Float) : ComposeUiTest(motionSca
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     val streamingIds = setOfNotNull(item.id.takeIf { item.streaming })
                     LaunchedEffect(streamingIds) { cache.discardWhenUnused(streamingIds) }
                     AnswerBlock(item, cache)
@@ -107,7 +107,7 @@ class AnswerRevealNoMotionTest : AnswerRevealHarness(motionScale = 0f) {
         )
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},

@@ -129,7 +129,7 @@ class EffortChipTest : ComposeUiTest() {
         val picked = mutableListOf<String>()
         val speed = ComposerSpeed("priority", listOf("default" to "标准", "priority" to "Fast"))
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold(containerColor = MiuixTheme.colorScheme.surface) { padding ->
                     Box(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                         EffortChip(
@@ -177,7 +177,7 @@ class EffortChipTest : ComposeUiTest() {
     fun switchFromUltraToOrdinaryLevel() {
         val chosen = mutableListOf<String?>()
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold(containerColor = MiuixTheme.colorScheme.surface) { padding ->
                     Box(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                         EffortChip(
@@ -203,7 +203,7 @@ class EffortChipTest : ComposeUiTest() {
     @Test
     fun effortChipHidesWhenAllowedIsEmpty() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold(containerColor = MiuixTheme.colorScheme.surface) { padding ->
                     Box(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                         EffortChip(

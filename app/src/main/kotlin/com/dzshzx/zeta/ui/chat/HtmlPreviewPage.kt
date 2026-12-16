@@ -47,8 +47,6 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.scrollableBlurBlocked
-import com.dzshzx.zeta.ui.components.miuix.scrollableBlurPositionKey
 import com.dzshzx.zeta.ui.markdown.safeLinkUrl
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -252,34 +250,6 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
         subtitle = subtitle,
         onBack = onBack,
         isContentScrolled = scrolled,
-        blurBlocked = {
-            if (!showSource) {
-                true
-            } else {
-                scrollableBlurBlocked(
-                    usesLazyList = wrapLines,
-                    listState = listState,
-                    verticalScroll = verticalScrollState,
-                    horizontalScroll = horizontalScrollState,
-                )
-            }
-        },
-        blurExtraKey = {
-            if (!showSource) {
-                state to showSource
-            } else {
-                Triple(
-                    state,
-                    wrapLines,
-                    scrollableBlurPositionKey(
-                        usesLazyList = wrapLines,
-                        listState = listState,
-                        verticalScroll = verticalScrollState,
-                        horizontalScroll = horizontalScrollState,
-                    ),
-                )
-            }
-        },
         actions = {
             if (ready != null) {
                 IconActionButton(

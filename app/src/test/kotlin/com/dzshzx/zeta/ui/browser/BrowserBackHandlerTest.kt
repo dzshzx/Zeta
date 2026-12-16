@@ -23,7 +23,7 @@ class BrowserBackHandlerTest : ComposeUiTest() {
         var outerBackCount = 0
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 BackHandler(onBack = { outerBackCount++ })
                 BrowserScreen(
                     onExit = {},
@@ -61,7 +61,7 @@ class BrowserBackHandlerTest : ComposeUiTest() {
         var outerBackCount = 0
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 BackHandler(onBack = { outerBackCount++ })
                 BrowserScreen(
                     onExit = {},

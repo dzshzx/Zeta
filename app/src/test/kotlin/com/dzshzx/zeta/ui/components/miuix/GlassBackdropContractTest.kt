@@ -11,15 +11,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -32,7 +27,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -53,75 +47,23 @@ import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GlassBackdropContractTest : ComposeUiTest() {
     @Test
-    fun miuixPageTopBarActionsReceiveSameBackdropAsContent() {
-        var topBarBackdrop: Backdrop? = null
-        var contentBackdrop: Backdrop? = null
-        compose.setContent {
-            ZetaTheme(windowBackdrop = true) {
-                MiuixPage(
-                    title = "测试页",
-                    onBack = {},
-                    actions = { topBarBackdrop = LocalPageBackdrop.current },
-                ) {
-                    item { contentBackdrop = LocalPageBackdrop.current }
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        assertNotNull("开启毛玻璃时内容区应有页面背景", contentBackdrop)
-        assertNotNull("MiuixPage 顶栏 actions 槽应能读到页面背景（供顶栏菜单毛玻璃使用）", topBarBackdrop)
-        assertSame("顶栏 actions 槽与内容区应共享同一份页面背景", contentBackdrop, topBarBackdrop)
-    }
-
-    @Test
-    fun standaloneGlassIconActionButtonUsesPageBackdropFromHost() {
-        var hostBackdrop: Backdrop? = null
-        var clicks = 0
-        compose.setContent {
-            ZetaTheme(windowBackdrop = true) {
-                val backdrop = rememberPageBackdrop()
-                PageBlurHost(backdrop) {
-                    hostBackdrop = LocalPageBackdrop.current
-                    IconActionButton(
-                        icon = ZetaIcons.ArrowDown,
-                        contentDescription = "回到底部",
-                        glass = true,
-                        onClick = { clicks++ },
-                    )
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        assertNotNull("PageBlurHost 内应能拿到页面背景供脱离顶栏的玻璃圆钮使用", hostBackdrop)
-        compose.onNodeWithContentDescription("回到底部").performClick()
-        compose.waitForIdle()
-        assertEquals(1, clicks)
-    }
-
-    @Test
     fun iconActionButtonBusyKeepsSizeAndBlocksClicks() {
         val busy = mutableStateOf(false)
         var clicks = 0
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 IconActionButton(
                     icon = MiuixSymbolIcons.Ok,
                     contentDescription = "保存",
@@ -154,7 +96,7 @@ class GlassBackdropContractTest : ComposeUiTest() {
         val busy = mutableStateOf(false)
         var clicks = 0
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 CompositionLocalProvider(LocalInGlassTopBar provides true) {
                     IconActionButton(
                         icon = MiuixSymbolIcons.Ok,
@@ -187,41 +129,11 @@ class GlassBackdropContractTest : ComposeUiTest() {
     }
 
     @Test
-    fun pageTopBarGlassControlsSamplePageBackdropDirectly() {
-        var pageBackdrop: Backdrop? = null
-        var navEffectiveBackdrop: Backdrop? = null
-        var actionEffectiveBackdrop: Backdrop? = null
-        var actionPageBackdrop: Backdrop? = null
-        compose.setContent {
-            ZetaTheme(windowBackdrop = true) {
-                val recorded = rememberPageBackdrop()
-                pageBackdrop = recorded
-                PageTopBar(
-                    title = "顶栏直采验证",
-                    isContentScrolled = true,
-                    backdrop = recorded,
-                    navigationIcon = { navEffectiveBackdrop = currentGlassBackdrop() },
-                    actions = {
-                        actionEffectiveBackdrop = currentGlassBackdrop()
-                        actionPageBackdrop = LocalPageBackdrop.current
-                    },
-                )
-            }
-        }
-        compose.waitForIdle()
-
-        assertNotNull("测试环境开启毛玻璃后应有页面背景", pageBackdrop)
-        assertSame("顶栏左侧玻璃按钮应直接采样页面背景", pageBackdrop, navEffectiveBackdrop)
-        assertSame("顶栏右侧玻璃按钮应直接采样页面背景", pageBackdrop, actionEffectiveBackdrop)
-        assertSame("顶栏内的 LocalPageBackdrop 应指向原始页面背景供弹出菜单使用", pageBackdrop, actionPageBackdrop)
-    }
-
-    @Test
     fun glassSearchFieldExpandedUsesIconCancelButtonNotText() {
         val expanded = mutableStateOf(true)
         var cancelled = 0
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 GlassSearchField(
                     query = "",
                     onQueryChange = {},
@@ -250,7 +162,7 @@ class GlassBackdropContractTest : ComposeUiTest() {
         val radioPicked = mutableStateOf(false)
         val checkboxPicked = mutableStateOf(false)
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Column {
                     DialogOptionRow(
                         title = "单选项",
@@ -298,7 +210,7 @@ class GlassBackdropContractTest : ComposeUiTest() {
         val enabled = mutableStateOf(true)
         var clicks = 0
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Column {
                     TestComposer(
                         busy = true,
@@ -377,7 +289,7 @@ class GlassBackdropContractTest : ComposeUiTest() {
     @Test
     fun glassDropdownPillAndSearchInputAlignWithGlassPillHeight() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Column {
                     DropdownPill(
                         text = "本机",
@@ -400,7 +312,6 @@ class GlassBackdropContractTest : ComposeUiTest() {
                         onExpandedChange = {},
                         label = "搜索",
                         glass = true,
-                        backdrop = null,
                         modifier = Modifier.testTag("search-glass"),
                     )
                 }
@@ -435,7 +346,7 @@ class GlassBackdropContractTest : ComposeUiTest() {
     fun disabledGlassIconActionButtonPreservesCallerTestTagAndSemantics() {
         var clicks = 0
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 IconActionButton(
                     icon = MiuixSymbolIcons.Ok,
                     contentDescription = "提交",
@@ -463,7 +374,7 @@ class GlassBackdropContractTest : ComposeUiTest() {
         var underlayClicks = 0
         var sends = 0
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Box(Modifier.clickable { underlayClicks++ }) {
                     TestComposer(onSend = { sends++ })
                 }
@@ -483,90 +394,68 @@ class GlassBackdropContractTest : ComposeUiTest() {
     }
 
     @Test
-    fun miuixPageBottomBarProvidesPageBackdropAndInGlassBarContext() {
-        var pageBackdrop: Backdrop? = null
-        var bottomEffectiveBackdrop: Backdrop? = null
+    fun miuixPageBottomBarProvidesInGlassBarContext() {
         var bottomInGlassBar = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = true) {
+            ZetaTheme {
                 MiuixPage(
-                    title = "底栏直采验证",
+                    title = "底栏上下文验证",
                     onBack = {},
                     bottomBar = {
-                        bottomEffectiveBackdrop = currentGlassBackdrop()
                         bottomInGlassBar = LocalInGlassTopBar.current
                         Box(Modifier.fillMaxWidth().height(48.dp))
                     },
-                ) {
-                    item { pageBackdrop = LocalPageBackdrop.current }
-                }
+                ) {}
             }
         }
         compose.waitForIdle()
 
-        assertNotNull("测试环境开启毛玻璃后应有页面背景", pageBackdrop)
-        assertSame("底栏玻璃控件应直接采样页面背景", pageBackdrop, bottomEffectiveBackdrop)
         assertTrue("底栏应下发 LocalInGlassTopBar 供栏内玻璃控件使用", bottomInGlassBar)
     }
 
     @Test
-    fun glassPanelSuppressesNestedBackdropSamplingWhileKeepingPageBackdropForPopups() {
-        var pageRef: Backdrop? = null
-        var outsideBackdrop: Backdrop? = null
-        var insideBackdrop: Backdrop? = null
-        var insidePageBackdrop: Backdrop? = null
+    fun onGlassPanelClearsTopBarContextAndRoutesNestedGlassToFallback() {
+        var insideOnGlassPanel = false
         var insideGlassTopBar = true
-        var modalOnGlassPanel = true
-        var modalBackdrop: Backdrop? = null
-        var composerToolsBackdrop: Backdrop? = null
+        var fallbackInvoked = 0
         var composerInGlassPanel = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = true) {
-                val page = rememberPageBackdrop()
-                val modalPage = rememberPageBackdrop()
-                pageRef = page
-                PageBlurHost(page) {
-                    EdgeBarHost {
-                        outsideBackdrop = currentGlassBackdrop()
-                        OnGlassPanel {
-                            insideBackdrop = currentGlassBackdrop()
-                            insidePageBackdrop = LocalPageBackdrop.current
-                            insideGlassTopBar = LocalInGlassTopBar.current
-                            PageBlurHost(modalPage) {
-                                modalOnGlassPanel = LocalOnGlassPanel.current
-                                modalBackdrop = currentGlassBackdrop()
-                            }
-                        }
-                        TestComposer(
-                            tools = {
-                                composerInGlassPanel = LocalOnGlassPanel.current
-                                composerToolsBackdrop = currentGlassBackdrop()
-                            },
+            ZetaTheme {
+                EdgeBarHost {
+                    OnGlassPanel {
+                        insideOnGlassPanel = LocalOnGlassPanel.current
+                        insideGlassTopBar = LocalInGlassTopBar.current
+                        Box(
+                            Modifier.size(48.dp)
+                                .clearGlass(
+                                    shape = CapsuleGlassShape,
+                                    fallback = {
+                                        fallbackInvoked++
+                                        Modifier.testTag("panel-fallback-hit")
+                                    },
+                                ),
                         )
                     }
+                    TestComposer(tools = { composerInGlassPanel = LocalOnGlassPanel.current })
                 }
             }
         }
         compose.waitForIdle()
 
-        assertSame("玻璃面板外应直接采样页面背景", pageRef, outsideBackdrop)
-        assertNull("OnGlassPanel 内应禁止二次采样底层背景", insideBackdrop)
+        assertTrue("OnGlassPanel 内应标记 LocalOnGlassPanel", insideOnGlassPanel)
         assertFalse("OnGlassPanel 内应清除 LocalInGlassTopBar 防止边栏样式泄漏", insideGlassTopBar)
-        assertNotNull("OnGlassPanel 内仍应保留 LocalPageBackdrop 供弹出菜单取样", insidePageBackdrop)
-        assertFalse("OnGlassPanel 内开启的新 PageBlurHost 应重置 LocalOnGlassPanel", modalOnGlassPanel)
-        assertNotNull("新 PageBlurHost 内的玻璃按钮应能正常取到新页面背景", modalBackdrop)
+        assertTrue("OnGlassPanel 内 clearGlass 应走调用方 fallback", fallbackInvoked > 0)
+        compose.onNodeWithTag("panel-fallback-hit").fetchSemanticsNode()
         assertTrue("Composer 内部工具槽应位于 OnGlassPanel 内", composerInGlassPanel)
-        assertNull("Composer 内部按钮不应绕过输入浮岛二次采样底栏背景", composerToolsBackdrop)
     }
 
     @Test
     fun busyClearGlassButtonBlocksClicksEvenWhenEnabledIsTrue() {
         var clicks = 0
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 ClearGlassButton(
                     onClick = { clicks++ },
-                    backdrop = null,
                     busy = true,
                     busyLabel = "处理中",
                 ) {
@@ -611,99 +500,83 @@ class GlassBackdropContractTest : ComposeUiTest() {
     }
 
     @Test
-    fun softGlowGlassMaterialsPairWithLightAndDarkThemes() {
-        var lightThinBlur = 0f
-        var darkThinBlur = 0f
-        var lightFloatBlur = 0f
-        var darkFloatBlur = 0f
-        var lightPanelBlur = 0f
-        var darkPanelBlur = 0f
+    fun translucentGlassPalettePairsWithLightAndDarkThemes() {
         var squircleEnabledInTheme = true
+        var lightCapsule = Color.Unspecified
+        var lightFloat = Color.Unspecified
+        var lightPanel = Color.Unspecified
+        var darkCapsule = Color.Unspecified
+        var darkFloat = Color.Unspecified
+        var darkPanel = Color.Unspecified
+        var sheetCardColor = Color.Unspecified
+        var dialogCardColor = Color.Unspecified
+        var darkCardColor = Color.Unspecified
+        var expectedDarkCardColor = Color.Unspecified
+
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = true) {
-                lightThinBlur = ClearGlass.thinMaterial().blurRadius.value
-                lightFloatBlur = ClearGlass.floatPanelMaterial().blurRadius.value
-                lightPanelBlur = ClearGlass.panelMaterial().blurRadius.value
-                squircleEnabledInTheme = top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled.current
-            }
-            ZetaTheme(darkTheme = true, windowBackdrop = true) {
-                darkThinBlur = ClearGlass.thinMaterial().blurRadius.value
-                darkFloatBlur = ClearGlass.floatPanelMaterial().blurRadius.value
-                darkPanelBlur = ClearGlass.panelMaterial().blurRadius.value
-            }
-        }
-        compose.waitForIdle()
-
-        assertFalse("主界面默认应关闭着色器离屏超椭圆以走轻量路径圆角", squircleEnabledInTheme)
-        assertTrue(
-            "浅色/深色边栏均应启用 puredThinGlass 20dp 降采样模糊",
-            lightThinBlur == 20f && darkThinBlur == 20f,
-        )
-        assertTrue(
-            "输入浮岛应采用 popupViewGlass 60dp 柔光磨砂",
-            lightFloatBlur == 60f && darkFloatBlur == 60f,
-        )
-        assertTrue("底部面板应采用 dialogGlass 60dp 柔光磨砂", lightPanelBlur == 60f && darkPanelBlur == 60f)
-    }
-
-    @Test
-    fun pageTopBarEmitsFloatingStateOnlyWhenContentScrolled() {
-        var unscrolledFloating = true
-        var scrolledFloating = false
-        compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = true) {
-                val backdrop = rememberPageBackdrop()
-                PageTopBar(
-                    title = "顶栏浮动态",
-                    isContentScrolled = false,
-                    backdrop = backdrop,
-                    navigationIcon = { unscrolledFloating = LocalGlassBarFloating.current },
-                )
-                PageTopBar(
-                    title = "顶栏滚动态",
-                    isContentScrolled = true,
-                    backdrop = backdrop,
-                    navigationIcon = { scrolledFloating = LocalGlassBarFloating.current },
-                )
-            }
-        }
-        compose.waitForIdle()
-
-        assertFalse("停在顶部时顶栏圆钮浮动标记应为 false（走静态圆底、不跑实时模糊）", unscrolledFloating)
-        assertTrue("内容滚入顶栏下方时应浮现柔光圆底", scrolledFloating)
-    }
-
-    @Test
-    fun restingTopBarButtonRendersCircularPillWithoutSamplingBackdrop() {
-        var scrolled by mutableStateOf(false)
-        var drawBackdropCalls = 0
-        compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = true) {
-                val real = rememberPageBackdrop()!!
-                val countingBackdrop =
-                    object : Backdrop by real {
-                        override fun DrawScope.drawBackdrop(
-                            density: Density,
-                            coordinates: LayoutCoordinates?,
-                            layerBlock: (GraphicsLayerScope.() -> Unit)?,
-                            downscaleFactor: Float,
-                        ) {
-                            drawBackdropCalls++
-                            with(real) {
-                                drawBackdrop(density, coordinates, layerBlock, downscaleFactor)
-                            }
+            ZetaTheme(darkTheme = false) {
+                squircleEnabledInTheme = LocalSquircleEnabled.current
+                lightCapsule = ClearGlass.capsuleFill()
+                lightFloat = ClearGlass.floatPanelFill()
+                lightPanel = ClearGlass.panelFill()
+                Scaffold {
+                    Box(Modifier.fillMaxSize()) {
+                        PageBottomSheet(show = true, onDismissRequest = {}) {
+                            GlassSectionCard { sheetCardColor = ClearGlass.panelCardColor() }
                         }
+                        PageDialog(
+                            show = true,
+                            onDismissRequest = {},
+                            customContent = {
+                                GlassSectionCard { dialogCardColor = ClearGlass.panelCardColor() }
+                            },
+                        ) {}
                     }
-                Box(Modifier.fillMaxSize()) {
-                    Box(
-                        Modifier.fillMaxSize()
-                            .background(MiuixTheme.colorScheme.surface)
-                            .pageBlurSource(real),
-                    )
+                }
+            }
+            ZetaTheme(darkTheme = true) {
+                darkCapsule = ClearGlass.capsuleFill()
+                darkFloat = ClearGlass.floatPanelFill()
+                darkPanel = ClearGlass.panelFill()
+                darkCardColor = ClearGlass.panelCardColor()
+                expectedDarkCardColor = GlassCardDefaults.color()
+            }
+        }
+        compose.waitForIdle()
+
+        assertFalse("主界面默认应关闭着色器离屏超椭圆以走硬件解析圆角", squircleEnabledInTheme)
+        assertTrue("浅色胶囊底色应保持半透明：alpha=${lightCapsule.alpha}", lightCapsule.alpha in 0.7f..0.9f)
+        assertTrue(
+            "浅色浮岛底色应略高于胶囊透明度",
+            lightFloat.alpha > lightCapsule.alpha && lightFloat.alpha < 0.95f,
+        )
+        assertTrue(
+            "浅色面板底色应高于浮岛透明度且保持半透明",
+            lightPanel.alpha > lightFloat.alpha && lightPanel.alpha < 0.98f,
+        )
+        assertTrue("深色胶囊底色应保持半透明：alpha=${darkCapsule.alpha}", darkCapsule.alpha in 0.65f..0.85f)
+        assertTrue(
+            "深色浮岛底色应略高于胶囊透明度",
+            darkFloat.alpha > darkCapsule.alpha && darkFloat.alpha < 0.92f,
+        )
+        assertTrue(
+            "深色面板底色应高于浮岛透明度且保持半透明",
+            darkPanel.alpha > darkFloat.alpha && darkPanel.alpha < 0.96f,
+        )
+        assertEquals("BottomSheet 与 PageDialog 应共用同一面板分组卡底色", sheetCardColor, dialogCardColor)
+        assertEquals("深色面板分组卡应复用 GlassCardDefaults.color()", expectedDarkCardColor, darkCardColor)
+        assertNotEquals("浅色面板分组卡不应与面板底色同色", lightPanel, sheetCardColor)
+        assertNotEquals("深色面板分组卡不应与面板底色同色", darkPanel, darkCardColor)
+    }
+
+    @Test
+    fun topBarGlassButtonRendersVisibleTranslucentPillOverSurface() {
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
                     PageTopBar(
                         title = "顶栏圆钮",
-                        isContentScrolled = scrolled,
-                        backdrop = countingBackdrop,
+                        isContentScrolled = false,
                         navigationIcon = {
                             IconActionButton(
                                 icon = ZetaIcons.Plus,
@@ -717,7 +590,6 @@ class GlassBackdropContractTest : ComposeUiTest() {
         }
         compose.waitForIdle()
 
-        assertEquals("停在顶部时顶栏圆钮应使用静态圆底，零 drawBackdrop 背景采样", 0, drawBackdropCalls)
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         val bounds = compose.onNodeWithContentDescription("打开侧栏").getBoundsInRoot()
         val d = compose.density.density
@@ -728,220 +600,9 @@ class GlassBackdropContractTest : ComposeUiTest() {
         val pillPixel = bitmap.getPixel(pillX, pillY)
         val bgPixel = bitmap.getPixel(bgX, bgY)
         assertNotEquals(
-            "停在顶部时顶栏圆钮仍应画出与页面底色区分的圆形底板：pill=#${Integer.toHexString(pillPixel)} bg=#${Integer.toHexString(bgPixel)}",
+            "顶栏圆钮应画出与页面底色区分的半透明圆形底板：pill=#${Integer.toHexString(pillPixel)} bg=#${Integer.toHexString(bgPixel)}",
             bgPixel,
             pillPixel,
-        )
-
-        scrolled = true
-        compose.waitForIdle()
-        assertTrue("内容滚入顶栏下方后应开启实时背景采样柔光圆底", drawBackdropCalls > 0)
-    }
-
-    @Test
-    fun clearGlassAndPanelCardsRespectBlurDisabledFallbackHierarchy() {
-        var drawBackdropCalls = 0
-        var fallbackInvoked = 0
-        var lightBlurOffCard = Color.Unspecified
-        var lightBlurOffPanel = Color.Unspecified
-        var darkBlurOffCard = Color.Unspecified
-        var darkBlurOffPanel = Color.Unspecified
-        var lightNullBackdropCard = Color.Unspecified
-        var lightNullBackdropPanel = Color.Unspecified
-        var darkNullBackdropCard = Color.Unspecified
-        var darkNullBackdropPanel = Color.Unspecified
-
-        compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                lightBlurOffCard = ClearGlass.panelCardColor()
-                lightBlurOffPanel = ClearGlass.panelFallbackColor()
-                val raw = rememberLayerBackdrop()
-                val countingBackdrop =
-                    object : Backdrop by raw {
-                        override fun DrawScope.drawBackdrop(
-                            density: Density,
-                            coordinates: LayoutCoordinates?,
-                            layerBlock: (GraphicsLayerScope.() -> Unit)?,
-                            downscaleFactor: Float,
-                        ) {
-                            drawBackdropCalls++
-                            with(raw) {
-                                drawBackdrop(density, coordinates, layerBlock, downscaleFactor)
-                            }
-                        }
-                    }
-                Box(Modifier.fillMaxSize()) {
-                    Box(
-                        Modifier.size(48.dp)
-                            .clearGlass(
-                                backdrop = countingBackdrop,
-                                shape = CapsuleGlassShape,
-                                fallback = {
-                                    fallbackInvoked++
-                                    Modifier.testTag("fallback-hit")
-                                },
-                            ),
-                    )
-                }
-            }
-            ZetaTheme(darkTheme = true, windowBackdrop = false) {
-                darkBlurOffCard = ClearGlass.panelCardColor()
-                darkBlurOffPanel = ClearGlass.panelFallbackColor()
-            }
-            ZetaTheme(darkTheme = false, windowBackdrop = true) {
-                lightNullBackdropCard = ClearGlass.panelCardColor()
-                lightNullBackdropPanel = ClearGlass.panelFallbackColor()
-            }
-            ZetaTheme(darkTheme = true, windowBackdrop = true) {
-                darkNullBackdropCard = ClearGlass.panelCardColor()
-                darkNullBackdropPanel = ClearGlass.panelFallbackColor()
-            }
-        }
-        compose.waitForIdle()
-
-        assertTrue("关闭毛玻璃时即使传入非空 Backdrop 也应走调用方 fallback", fallbackInvoked > 0)
-        compose.onNodeWithTag("fallback-hit").fetchSemanticsNode()
-        assertEquals("关闭毛玻璃时不应对传入 Backdrop 发起实时 drawBackdrop 采样", 0, drawBackdropCalls)
-        assertNotEquals("浅色关闭毛玻璃回退模式下弹层分组卡不应与底板同色", lightBlurOffPanel, lightBlurOffCard)
-        assertNotEquals("深色关闭毛玻璃回退模式下弹层分组卡不应与底板同色", darkBlurOffPanel, darkBlurOffCard)
-        assertNotEquals("浅色无页面背景时弹层分组卡不应与底板同色", lightNullBackdropPanel, lightNullBackdropCard)
-        assertNotEquals("深色无页面背景时弹层分组卡不应与底板同色", darkNullBackdropPanel, darkNullBackdropCard)
-    }
-
-    @Test
-    fun sheetsAndDialogsKeepLiveGlassCardColorAcrossRootScaffoldOverlay() {
-        var liveSheetCardColor = Color.Unspecified
-        var liveDialogCardColor = Color.Unspecified
-        var expectedLiveGlassCardColor = Color.Unspecified
-        var expectedPaneCardColor = Color.Unspecified
-        var blurOffSheetCardColor = Color.Unspecified
-        var blurOffDialogCardColor = Color.Unspecified
-        var blurOffPanelFallbackColor = Color.Unspecified
-        var nullBackdropSheetCardColor = Color.Unspecified
-        var nullBackdropDialogCardColor = Color.Unspecified
-        var nullBackdropPanelFallbackColor = Color.Unspecified
-
-        compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = true) {
-                expectedLiveGlassCardColor = GlassCardDefaults.color()
-                Scaffold {
-                    PageBlurHost(rememberPageBackdrop()) {
-                        Box(Modifier.fillMaxSize()) {
-                            PageBottomSheet(show = true, onDismissRequest = {}) {
-                                GlassSectionCard {
-                                    liveSheetCardColor = ClearGlass.panelCardColor()
-                                }
-                            }
-                            PageDialog(
-                                show = true,
-                                onDismissRequest = {},
-                                customContent = {
-                                    GlassSectionCard {
-                                        liveDialogCardColor = ClearGlass.panelCardColor()
-                                    }
-                                },
-                            ) {}
-                        }
-                    }
-                }
-            }
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                expectedPaneCardColor = paneCardColor()
-                blurOffPanelFallbackColor = ClearGlass.panelFallbackColor()
-                Scaffold {
-                    PageBlurHost(rememberPageBackdrop()) {
-                        Box(Modifier.fillMaxSize()) {
-                            PageBottomSheet(show = true, onDismissRequest = {}) {
-                                GlassSectionCard {
-                                    blurOffSheetCardColor = ClearGlass.panelCardColor()
-                                }
-                            }
-                            PageDialog(
-                                show = true,
-                                onDismissRequest = {},
-                                customContent = {
-                                    GlassSectionCard {
-                                        blurOffDialogCardColor = ClearGlass.panelCardColor()
-                                    }
-                                },
-                            ) {}
-                        }
-                    }
-                }
-            }
-            ZetaTheme(darkTheme = false, windowBackdrop = true) {
-                nullBackdropPanelFallbackColor = ClearGlass.panelFallbackColor()
-                Scaffold {
-                    Box(Modifier.fillMaxSize()) {
-                        PageBottomSheet(show = true, onDismissRequest = {}) {
-                            GlassSectionCard {
-                                nullBackdropSheetCardColor = ClearGlass.panelCardColor()
-                            }
-                        }
-                        PageDialog(
-                            show = true,
-                            onDismissRequest = {},
-                            customContent = {
-                                GlassSectionCard {
-                                    nullBackdropDialogCardColor = ClearGlass.panelCardColor()
-                                }
-                            },
-                        ) {}
-                    }
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        assertEquals(
-            "跨越根 Scaffold 后，有背景的实时柔光 BottomSheet 内分组卡应保持 GlassCardDefaults 半透明底色",
-            expectedLiveGlassCardColor,
-            liveSheetCardColor,
-        )
-        assertEquals(
-            "跨越根 Scaffold 后，有背景的实时柔光 PageDialog 内分组卡应保持 GlassCardDefaults 半透明底色",
-            expectedLiveGlassCardColor,
-            liveDialogCardColor,
-        )
-        assertEquals(
-            "关闭毛玻璃回退模式下 BottomSheet 分组卡应等于 paneCardColor",
-            expectedPaneCardColor,
-            blurOffSheetCardColor,
-        )
-        assertNotEquals(
-            "关闭毛玻璃回退模式下 BottomSheet 分组卡不应与底板同色",
-            blurOffPanelFallbackColor,
-            blurOffSheetCardColor,
-        )
-        assertEquals(
-            "关闭毛玻璃回退模式下 PageDialog 分组卡应等于 paneCardColor",
-            expectedPaneCardColor,
-            blurOffDialogCardColor,
-        )
-        assertNotEquals(
-            "关闭毛玻璃回退模式下 PageDialog 分组卡不应与底板同色",
-            blurOffPanelFallbackColor,
-            blurOffDialogCardColor,
-        )
-        assertEquals(
-            "无页面背景回退模式下 BottomSheet 分组卡应等于 paneCardColor",
-            expectedPaneCardColor,
-            nullBackdropSheetCardColor,
-        )
-        assertNotEquals(
-            "无页面背景回退模式下 BottomSheet 分组卡不应与底板同色",
-            nullBackdropPanelFallbackColor,
-            nullBackdropSheetCardColor,
-        )
-        assertEquals(
-            "无页面背景回退模式下 PageDialog 分组卡应等于 paneCardColor",
-            expectedPaneCardColor,
-            nullBackdropDialogCardColor,
-        )
-        assertNotEquals(
-            "无页面背景回退模式下 PageDialog 分组卡不应与底板同色",
-            nullBackdropPanelFallbackColor,
-            nullBackdropDialogCardColor,
         )
     }
 }

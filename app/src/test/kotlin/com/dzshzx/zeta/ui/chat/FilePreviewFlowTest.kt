@@ -91,7 +91,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
 
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalBackend provides Backends.LOCAL) {
                     ArtifactsPage(
                         artifacts = listOf(html, largePdf, binary),
@@ -150,7 +150,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             context = LocalContext.current
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 CompositionLocalProvider(LocalOpenFileLink provides { openedFiles += it }) {
                     Scaffold {
                         Box(
@@ -206,7 +206,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
         assertTrue(bridge.start())
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalHubBridge provides bridge) {
                     val host = rememberFilePreviewHost(Backends.LOCAL)
                     androidx.compose.runtime.LaunchedEffect(host) {
@@ -257,7 +257,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
         val loaded = AtomicBoolean(false)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 ArtifactDocumentPage(
                     item = doc,
                     read = { if (loaded.getAndSet(true)) content else null },
@@ -284,7 +284,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
         var opens = 0
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = true, windowBackdrop = false) {
+            ZetaTheme(darkTheme = true) {
                 FilePreviewFailure(
                     message = Strings.filePreviewPdfLoadFailed(),
                     modifier = Modifier,
@@ -321,7 +321,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
 
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalHubBridge provides bridge) {
                     ArtifactDocumentPage(
                         target =

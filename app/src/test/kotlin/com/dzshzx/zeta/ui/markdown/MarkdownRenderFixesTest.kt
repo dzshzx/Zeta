@@ -110,7 +110,7 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
             }
         val content = "$intro\n\n| A | B | C | D | E |\n|---|---|---|---|---|\n$rows\n"
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 val style = rememberMarkdownStyle(MarkdownTone.Answer)
                 TextSelectionContainer(Modifier.testTag("doc")) {
                     MarkdownBlocks(
@@ -166,7 +166,7 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
                 LocalWrapLines provides wrapLines,
                 LocalSetWrapLines provides { wrapLines = it },
             ) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     LazyStaticMarkdown(content, MarkdownTone.Answer, listState = listState)
                 }
             }
@@ -188,7 +188,7 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         val multi = "\$\$\na % 注释\n+ b\n\$\$"
         val single = "\$\$ a + b \$\$"
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 Column {
                     StaticMarkdown(multi, MarkdownTone.Answer, Modifier.testTag("multi"))
                     StaticMarkdown(single, MarkdownTone.Answer, Modifier.testTag("single"))

@@ -53,7 +53,7 @@ class LargeFontNarrowLayoutTest : ComposeUiTest() {
         val message = "加载更早的聊天记录失败，请检查网络连接后重试"
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(density = 2f, fontScale = 2f)) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     Box(Modifier.width(narrowWidth)) {
                         EarlierHistoryRow(
                             skipped = 20,
@@ -76,7 +76,7 @@ class LargeFontNarrowLayoutTest : ComposeUiTest() {
     fun selectionHeaderFitsNarrowScreenUnderLargeFont() {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(density = 2f, fontScale = 2f)) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     Box(Modifier.width(narrowWidth).testTag("sel-header")) {
                         SelectionHeader(
                             count = 0,
@@ -108,7 +108,7 @@ class LargeFontNarrowLayoutTest : ComposeUiTest() {
             }
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(density = 2f, fontScale = 2f)) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     Box(Modifier.width(narrowWidth)) {
                         ChatFindBar(
                             find = find,
@@ -134,7 +134,7 @@ class LargeFontNarrowLayoutTest : ComposeUiTest() {
             CompositionLocalProvider(
                 LocalDensity provides Density(density = 2f, fontScale = 1.6f),
             ) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     Box(Modifier.width(narrowWidth)) {
                         DocumentCardHeader(
                             fileLabel = longName,
@@ -224,7 +224,7 @@ class LargeFontNarrowLayoutTest : ComposeUiTest() {
         }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},

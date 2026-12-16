@@ -82,7 +82,7 @@ class SlashSuggestionsScreenTest : ComposeUiTest() {
         }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},

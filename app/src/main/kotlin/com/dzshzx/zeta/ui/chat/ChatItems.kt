@@ -23,10 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -619,18 +617,6 @@ fun WorkCard(
     }
 }
 
-@Stable
-internal class ExpandedThinkingTracker {
-    private val expandedStepIds = mutableStateMapOf<String, Boolean>()
-
-    val hasAnyExpanded: Boolean
-        get() = expandedStepIds.isNotEmpty()
-
-    fun setExpanded(stepKey: String, expanded: Boolean) {
-        if (expanded) expandedStepIds[stepKey] = true else expandedStepIds.remove(stepKey)
-    }
-}
-
 /**
  * 一组连续的思考与工具调用：默认折叠成一行摘要，点开是逐步的时间线（[expandedByDefault] 时一开始就展开）。 给了 [onOpenSubagent]
  * 时，点启动步骤进入子代理页。带图的启动步骤先展开，进入子代理的链接放在详情里。
@@ -643,7 +629,6 @@ fun WorkGroup(
     onOpenSubagent: ((String) -> Unit)? = null,
     inset: Dp = LocalChatItemInsets.current.card,
     liveThinkingText: ((ThinkingStep) -> String)? = null,
-    onThinkingExpandedChange: ((String, Boolean) -> Unit)? = null,
 ) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(expandedByDefault) }
     val running = item.steps.lastOrNull { it.running }
@@ -674,7 +659,6 @@ fun WorkGroup(
                     step = step,
                     onOpenSubagent = onOpenSubagent,
                     liveThinkingText = liveThinkingText,
-                    onThinkingExpandedChange = onThinkingExpandedChange,
                 )
             }
         }
@@ -803,12 +787,10 @@ fun WorkStepRow(
     step: WorkStep,
     onOpenSubagent: ((String) -> Unit)?,
     liveThinkingText: ((ThinkingStep) -> String)? = null,
-    onThinkingExpandedChange: ((String, Boolean) -> Unit)? = null,
 ) {
     if (step is ToolStep && step.diff != null) return FileEditStepRow(step, step.diff)
     val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     var expanded by rememberSaveable(step.id) { mutableStateOf(false) }
-    TrackThinkingStepExpanded(step, expanded, onThinkingExpandedChange)
     val summary = stepSummary(step)
     val detail = rememberWorkStepDetail(step, expanded, liveThinkingText)
     val images = (step as? ToolStep)?.images.orEmpty()
@@ -834,21 +816,6 @@ fun WorkStepRow(
         if (filePath.isNotBlank()) FilePathBar(path = filePath, inset = 0.dp)
         if (detail.isNotBlank()) WorkStepDetail(step, detail)
         images.forEach { image -> ChatImage(image) }
-    }
-}
-
-@Composable
-private fun TrackThinkingStepExpanded(
-    step: WorkStep,
-    expanded: Boolean,
-    onThinkingExpandedChange: ((String, Boolean) -> Unit)?,
-) {
-    if (step !is ThinkingStep || !expanded || !step.running || onThinkingExpandedChange == null) {
-        return
-    }
-    DisposableEffect(step.id, onThinkingExpandedChange) {
-        onThinkingExpandedChange(step.id, true)
-        onDispose { onThinkingExpandedChange(step.id, false) }
     }
 }
 

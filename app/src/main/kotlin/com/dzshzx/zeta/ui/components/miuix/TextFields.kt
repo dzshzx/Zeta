@@ -61,7 +61,6 @@ import top.yukonga.miuix.kmp.basic.SearchClearButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
-import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -603,7 +602,6 @@ fun GlassSearchField(
     color: Color = Color.Unspecified,
     glass: Boolean = LocalInGlassTopBar.current,
 ) {
-    val backdrop = if (glass) currentGlassBackdrop() else null
     val handleCancel =
         onCancel
             ?: {
@@ -622,14 +620,12 @@ fun GlassSearchField(
                 onSearch = onSearch,
                 color = color,
                 glass = glass,
-                backdrop = backdrop,
             )
         },
         outsideEndAction = {
             SearchCancelIconButton(
                 description = cancelDescription,
                 glass = glass,
-                backdrop = backdrop,
                 onClick = handleCancel,
             )
         },
@@ -642,7 +638,7 @@ fun GlassSearchField(
 /**
  * 纯胶囊搜索输入框（基于 Miuix `InputField` + 单行省略占位提示），不带 `SearchBar` 外壳与内置取消按钮，适合由外层底栏统一管理 边距与右侧操作槽位的场景。高度对齐
  * [GlassPillGroupHeight]（44dp），放大系统字体时允许随内容增高；[glass] 为 true 时统一经 [clearGlassCapsule]
- * 渲染透明液态玻璃或降级实底与外沿细线。
+ * 渲染半透明玻璃底色与外沿细线。
  */
 @Composable
 fun GlassSearchInputField(
@@ -655,7 +651,6 @@ fun GlassSearchInputField(
     onSearch: (String) -> Unit = onQueryChange,
     color: Color = Color.Unspecified,
     glass: Boolean = LocalInGlassTopBar.current,
-    backdrop: Backdrop? = if (glass) currentGlassBackdrop() else null,
 ) {
     val fallbackColor =
         when {
@@ -670,9 +665,7 @@ fun GlassSearchInputField(
         else Modifier.height(GlassPillGroupHeight)
     val fieldModifier =
         fieldHeight
-            .then(
-                if (glass) Modifier.clearGlassCapsule(backdrop, fallbackFill = color) else Modifier,
-            )
+            .then(if (glass) Modifier.clearGlassCapsule(fallbackFill = color) else Modifier)
             .semantics { if (showPlaceholder) contentDescription = label }
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
         InputField(
@@ -708,7 +701,6 @@ fun GlassSearchInputField(
 private fun SearchCancelIconButton(
     description: String,
     glass: Boolean,
-    backdrop: top.yukonga.miuix.kmp.blur.Backdrop?,
     onClick: () -> Unit,
 ) {
     if (glass) {
@@ -717,7 +709,6 @@ private fun SearchCancelIconButton(
             contentDescription = description,
             modifier = Modifier.padding(start = 8.dp),
             glass = true,
-            backdrop = backdrop,
             onClick = onClick,
         )
     } else {

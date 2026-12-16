@@ -54,7 +54,7 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
         var dismissed = 0
         compose.mainClock.autoAdvance = true
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 ProvideAppModules(runtime) {
                     BackHandler(enabled = true) { dismissed += 1 }
                     SessionPane(
@@ -97,7 +97,7 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
         var outerBack = 0
         compose.mainClock.autoAdvance = true
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 ProvideAppModules(runtime) {
                     BackHandler(enabled = true) { outerBack += 1 }
                     SessionPane(
@@ -153,7 +153,7 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
         var outerBack = 0
         compose.mainClock.autoAdvance = true
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 ProvideAppModules(runtime) {
                     BackHandler(enabled = true) { outerBack += 1 }
                     Scaffold {
@@ -214,7 +214,7 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
         val runtime = Fixtures.readyRuntime(app)
         compose.mainClock.autoAdvance = true
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 ProvideAppModules(runtime) {
                     SessionPane(
                         width = 320.dp,
@@ -325,7 +325,7 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
             CompositionLocalProvider(
                 LocalDensity provides Density(baseDensity.density, fontScale = 1.5f),
             ) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     Column(Modifier.width(150.dp)) {
                         labels.forEach { label ->
                             GlassSearchInputField(

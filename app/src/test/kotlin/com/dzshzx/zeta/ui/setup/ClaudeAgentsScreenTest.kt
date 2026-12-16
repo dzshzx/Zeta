@@ -59,7 +59,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalDeviceSettings provides current.deviceSettings,
                 LocalHubBridge provides current.bridge,
             ) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
                 }
             }
@@ -96,7 +96,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalDeviceSettings provides current.deviceSettings,
                 LocalHubBridge provides current.bridge,
             ) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
                 }
             }
@@ -135,7 +135,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalDeviceSettings provides current.deviceSettings,
                 LocalHubBridge provides current.bridge,
             ) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
                 }
             }
@@ -167,7 +167,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalDeviceSettings provides current.deviceSettings,
                 LocalHubBridge provides current.bridge,
             ) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ClaudeAgentsScreen(
                         backend = Backends.LOCAL,
                         harness = Harnesses.CLAUDE,
@@ -194,7 +194,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalDeviceSettings provides current.deviceSettings,
                 LocalHubBridge provides current.bridge,
             ) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ClaudeAgentsScreen(Backends.LOCAL, onBack = {}, harness = Harnesses.CODEX)
                 }
             }
@@ -266,7 +266,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalDeviceSettings provides current.deviceSettings,
                 LocalHubBridge provides current.bridge,
             ) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ClaudeAgentsScreen(
                         backend = Backends.LOCAL,
                         harness = Harnesses.CODEX,
@@ -294,7 +294,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalDeviceSettings provides current.deviceSettings,
                 LocalHubBridge provides current.bridge,
             ) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
                 }
             }

@@ -114,7 +114,7 @@ class EarlierHistoryTest : ComposeUiTest() {
     @Composable
     private fun Chat(runtime: ZetaRuntime) {
         ProvideAppModules(runtime) {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 ChatScreen(
                     onOpenPane = {},
                     onOpenSettings = {},

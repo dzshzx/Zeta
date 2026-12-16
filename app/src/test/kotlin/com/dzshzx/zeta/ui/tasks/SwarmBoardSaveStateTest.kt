@@ -96,7 +96,7 @@ class SwarmBoardSaveStateTest : ComposeUiTest() {
         val board = sampleBoard()
         val tester = StateRestorationTester(compose)
         tester.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 SwarmBoardPage(board = board, onBack = {})
             }
         }
@@ -124,7 +124,7 @@ class SwarmBoardSaveStateTest : ComposeUiTest() {
         val tester = StateRestorationTester(compose)
         tester.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     SwarmBoardScreen(conversationKey = key, onBack = {})
                 }
             }

@@ -60,7 +60,6 @@ import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.clearGlassCapsule
-import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -311,10 +310,7 @@ private fun LaneBadge(
         Box(
             modifier =
                 Modifier.size(size)
-                    .clearGlassCapsule(
-                        backdrop = currentGlassBackdrop(),
-                        fallbackFill = cardSurfaceColor(),
-                    )
+                    .clearGlassCapsule(fallbackFill = cardSurfaceColor())
                     .background(fill, CircleShape)
                     .border(0.75.dp, border, CircleShape)
                     .clip(CircleShape)

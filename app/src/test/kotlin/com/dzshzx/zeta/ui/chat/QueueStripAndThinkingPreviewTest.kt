@@ -27,7 +27,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
         var recalls = 0
         var removes = 0
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     QueueStrip(
                         queued =
@@ -63,7 +63,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
         val recalled = mutableListOf<String>()
         val removed = mutableListOf<String>()
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     QueueStrip(
                         queued =
@@ -108,7 +108,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
     @Test
     fun steeringHidesWaitNoteAndBoltButton() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     QueueStrip(
                         queued =
@@ -139,7 +139,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
     fun collapsedWorkGroupSubscribesToLiveThinkingPreviewAndSwitchesWhenExpanded() {
         var liveText by mutableStateOf("")
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     WorkGroup(
                         item =
@@ -167,7 +167,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
     @Test
     fun toolAndCompletedWorkGroupKeepExistingHeaderText() {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 Scaffold {
                     WorkGroup(
                         item =

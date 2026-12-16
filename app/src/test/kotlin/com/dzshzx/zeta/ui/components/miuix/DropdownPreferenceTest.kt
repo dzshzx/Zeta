@@ -15,7 +15,7 @@ class DropdownPreferenceTest : ComposeUiTest() {
         val items = listOf("甲项", "乙项")
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 MiuixPage(title = "页") {
                     item {
                         DropdownPreference("一行", items, selected, { selected = it })

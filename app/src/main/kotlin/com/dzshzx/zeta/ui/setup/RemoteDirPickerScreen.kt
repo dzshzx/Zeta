@@ -71,8 +71,6 @@ import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
-import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
-import com.dzshzx.zeta.ui.components.miuix.layoutGeometryFingerprint
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.rememberRetained
 import kotlinx.coroutines.CoroutineScope
@@ -334,19 +332,6 @@ internal fun RemoteDirPickerScreen(
         title = pickerTitle(mode),
         onBack = close,
         isContentScrolled = scrolled,
-        blurBlocked = { listState.isScrollInProgress },
-        blurExtraKey = {
-            DirPickerBlurKey(
-                layoutFingerprint = layoutGeometryFingerprint(listState.layoutInfo),
-                loading = state.loading,
-                checking = state.checking,
-                input = state.input,
-                showHidden = state.showHidden,
-                snapshot = state.snapshot,
-                unreachableReason = state.unreachableReason,
-                askSaveOpen = askSave != null,
-            )
-        },
         actions = {
             IconActionButton(
                 MiuixSymbolIcons.Refresh,
@@ -465,17 +450,6 @@ private fun launchDirConfirm(
     }
 }
 
-private data class DirPickerBlurKey(
-    val layoutFingerprint: Long,
-    val loading: Boolean,
-    val checking: Boolean,
-    val input: String,
-    val showHidden: Boolean,
-    val snapshot: RemoteDirPickerSnapshot,
-    val unreachableReason: String,
-    val askSaveOpen: Boolean,
-)
-
 @Composable
 private fun PickerScaffoldBody(
     pageScope: MiuixPageContentScope,
@@ -496,10 +470,7 @@ private fun PickerScaffoldBody(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            modifier =
-                Modifier.fillMaxSize()
-                    .miuixPageScroll()
-                    .invalidateBackdropOnLayoutChange(listState),
+            modifier = Modifier.fillMaxSize().miuixPageScroll(),
             contentPadding = listPadding,
         ) {
             item(key = "subtitle") { FooterHint(subtitle) }

@@ -72,7 +72,7 @@ class AssistantScreenTest {
         suggestions: List<String> = listOf("这页讲了什么", "总结要点"),
     ) {
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 AssistantScreen(
                     screen = ScreenChip("设置", null, removed = false),
                     reply = reply,
@@ -167,7 +167,7 @@ class AssistantScreenTest {
         val reads = IntArray(1)
         var answer by mutableStateOf("答")
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 AssistantScreen(
                     screen = ScreenChip("设置", null, removed = false),
                     reply =
@@ -207,7 +207,7 @@ class AssistantScreenTest {
     fun idleDragThresholdFollowsDensityChanges() {
         var density by mutableStateOf(0.5f)
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalDensity provides Density(density)) {
                     AssistantScreen(
                         screen = ScreenChip("设置", null, removed = false),
@@ -244,7 +244,7 @@ class AssistantScreenTest {
     fun answerArrivingMidIdleDragReturnsTheColumn() {
         var reply by mutableStateOf<ReplyView?>(null)
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 AssistantScreen(
                     screen = ScreenChip("设置", null, removed = false),
                     reply = reply,

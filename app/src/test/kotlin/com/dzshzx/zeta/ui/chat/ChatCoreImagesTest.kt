@@ -46,7 +46,7 @@ class ChatCoreImagesTest : ComposeUiTest() {
 
     private fun show(runtime: ZetaRuntime) = compose.setContent {
         ProvideAppModules(runtime) {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 ChatScreen(
                     onOpenPane = {},
                     onOpenSettings = {},
@@ -221,7 +221,7 @@ class ChatCoreImagesTest : ComposeUiTest() {
             )
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     Column(Modifier.width(220.dp)) {
                         WorkGroup(
                             WorkItem("w1", listOf(step)),
@@ -273,7 +273,7 @@ class ChatCoreImagesTest : ComposeUiTest() {
             )
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     if (preview) CollapsedFileChanges(listOf(step)) {} else WorkStepRow(step, null)
                 }
             }

@@ -513,7 +513,7 @@ class ChatEntryTableTest : ComposeUiTest() {
         conv.core { rows.single { r -> r.name == "只有运行中代理" }.state(it) }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) { ZetaApp(0) }
+                ZetaTheme { ZetaApp(0) }
             }
         }
         compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
@@ -565,7 +565,7 @@ class ChatEntryTableTest : ComposeUiTest() {
         }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) { ZetaApp(0) }
+                ZetaTheme { ZetaApp(0) }
             }
         }
         compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()

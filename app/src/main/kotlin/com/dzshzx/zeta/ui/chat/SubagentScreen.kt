@@ -138,7 +138,6 @@ fun SubagentScreen(
                 conversation.liveSubagentItemText(toolUseId, index, item)
             }
         }
-    val liveBlurVersion = remember(conversation) { { conversation.subagentLiveVersion() } }
     val filePreview = rememberFilePreviewHost(conversation.backend, conversation.key to toolUseId)
     CompositionLocalProvider(
         LocalBackend provides conversation.backend,
@@ -185,7 +184,6 @@ fun SubagentScreen(
                 },
             liveThinkingText = liveThinkingText,
             liveItemText = liveItemText,
-            liveBlurVersion = liveBlurVersion,
         )
         FilePreviewOverlays(filePreview)
     }
@@ -222,7 +220,6 @@ fun SubagentPage(
     onRetry: (() -> Unit)? = null,
     liveThinkingText: ((String, ThinkingStep) -> String)? = null,
     liveItemText: ((Int, ChatItem) -> String)? = null,
-    liveBlurVersion: (() -> Int)? = null,
     root: ChatAgentTreeRoot? = null,
 ) {
     var showDetails by remember(log.toolUseId) { mutableStateOf(false) }
@@ -238,13 +235,8 @@ fun SubagentPage(
     val effort = effortLabel(log.meta?.effort).orEmpty()
     val listState = rememberLazyListState()
     val markdownCache = remember { StreamingMarkdownStateCache() }
-    val expandedThinking = remember { ExpandedThinkingTracker() }
     val follow = rememberFollowBottom(listState)
     val items = log.items
-    val hasStreamingText =
-        remember(items) {
-            items.any { (it is AnswerItem && it.streaming) || (it is ThoughtItem && it.streaming) }
-        }
     // 有些记录的第一条就是委派指令。优先沿用它的附件，避免同一条指令显示两次。
     val promptInLog =
         (items.firstOrNull() as? UserItem)?.takeIf {
@@ -284,13 +276,6 @@ fun SubagentPage(
             listState = listState,
             listModifier = Modifier.followBottom(follow, listState),
             onSelectionChange = follow::onSelectionChange,
-            blurExtraKey = {
-                subagentBlurExtraKey(
-                    hasExpandedThinking = expandedThinking.hasAnyExpanded,
-                    hasStreamingText = hasStreamingText,
-                    liveBlurVersion = liveBlurVersion,
-                )
-            },
             dialogs = {
                 PageBottomSheet(
                     show = showDetails,
@@ -325,19 +310,12 @@ fun SubagentPage(
                 markdownCache = markdownCache,
                 onOpenSubagent = onOpenSubagent,
                 onRetry = onRetry,
-                expandedThinking = expandedThinking,
                 liveThinkingText = liveThinkingText,
                 liveItemText = liveItemText,
             )
         }
     }
 }
-
-internal fun subagentBlurExtraKey(
-    hasExpandedThinking: Boolean,
-    hasStreamingText: Boolean,
-    liveBlurVersion: (() -> Int)?,
-): Any? = if (hasExpandedThinking || hasStreamingText) liveBlurVersion?.invoke() else null
 
 internal fun subagentErrorText(log: ConvSubagent, task: SubagentTask?): String? =
     log.error.takeIf { it.isNotEmpty() }
@@ -368,7 +346,6 @@ private fun LazyListScope.subagentStepsContent(
     markdownCache: StreamingMarkdownStateCache,
     onOpenSubagent: ((String) -> Unit)?,
     onRetry: (() -> Unit)?,
-    expandedThinking: ExpandedThinkingTracker,
     liveThinkingText: ((String, ThinkingStep) -> String)?,
     liveItemText: ((Int, ChatItem) -> String)?,
 ) {
@@ -400,7 +377,6 @@ private fun LazyListScope.subagentStepsContent(
             item = item,
             markdownCache = markdownCache,
             onOpenSubagent = onOpenSubagent,
-            expandedThinking = expandedThinking,
             liveThinkingText = liveThinkingText,
             liveItemText = liveItemText,
         )
@@ -570,7 +546,6 @@ private fun SubagentStep(
     item: ChatItem,
     markdownCache: StreamingMarkdownStateCache,
     onOpenSubagent: ((String) -> Unit)?,
-    expandedThinking: ExpandedThinkingTracker,
     liveThinkingText: ((String, ThinkingStep) -> String)?,
     liveItemText: ((Int, ChatItem) -> String)?,
 ) {
@@ -598,17 +573,10 @@ private fun SubagentStep(
             val stepLiveText = liveThinkingText?.let { reader ->
                 remember(reader, item.id) { { step: ThinkingStep -> reader(item.id, step) } }
             }
-            val onThinkingExpanded =
-                remember(expandedThinking, item.id) {
-                    { stepId: String, open: Boolean ->
-                        expandedThinking.setExpanded("${item.id}:$stepId", open)
-                    }
-                }
             WorkGroup(
                 item,
                 onOpenSubagent = onOpenSubagent,
                 liveThinkingText = stepLiveText,
-                onThinkingExpandedChange = onThinkingExpanded,
             )
         }
         is UserItem -> UserBubble(item)

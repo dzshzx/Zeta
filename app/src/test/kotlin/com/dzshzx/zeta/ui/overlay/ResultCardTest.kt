@@ -231,7 +231,7 @@ class ResultCardTest : ComposeUiTest() {
     private fun present(text: String, onOpen: () -> Unit = {}, onDismiss: () -> Unit) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                     ResultCard(
                         title = "打开计算器",

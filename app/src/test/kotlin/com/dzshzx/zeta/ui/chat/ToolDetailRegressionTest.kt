@@ -71,7 +71,7 @@ class ToolDetailRegressionTest : ComposeUiTest() {
         runtime.showChat("MCP 详情更新", listOf(mcpItem("v1")))
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -209,7 +209,7 @@ class ToolDetailRegressionTest : ComposeUiTest() {
         )
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -442,7 +442,7 @@ class ToolDetailRegressionTest : ComposeUiTest() {
         )
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},

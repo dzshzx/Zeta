@@ -48,7 +48,7 @@ class ComposerDraftScreenTest : ComposeUiTest() {
 
     private fun show(runtime: ZetaRuntime) = compose.setContent {
         ProvideAppModules(runtime) {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 ChatScreen(
                     onOpenPane = {},
                     onOpenSettings = {},

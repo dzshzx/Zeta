@@ -75,8 +75,8 @@ fun DropdownPreference(
  * Miuix 的玻璃下拉行（GlassDropdownPreference）；比它多的是菜单内容由 [entries] 给，可以分组、带二级菜单和警示项，值也可以和菜单项不同
  * （共享文件夹这一行显示「可读写」，点开是「复制挂载点路径 / 移除」）。
  *
- * 菜单没有项时整行灰着。要在 Miuix 的 Scaffold 里（MiuixPage、MiuixPageScaffold 都是），毛玻璃拿页面背景（[LocalPageBackdrop]）。
- * 值要按状态上色（「登录已失效」）时给 [valueColor]，和 [PreferenceValue] 的 color 一样只染值，箭头不变；不给时按行是否可用上色。
+ * 菜单没有项时整行灰着。要在 Miuix 的 Scaffold 里（MiuixPage、MiuixPageScaffold 都是）。 值要按状态上色（「登录已失效」）时给
+ * [valueColor]，和 [PreferenceValue] 的 color 一样只染值，箭头不变；不给时按行是否可用上色。
  */
 @Composable
 fun DropdownPreference(

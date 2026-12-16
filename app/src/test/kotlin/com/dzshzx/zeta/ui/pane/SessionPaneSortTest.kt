@@ -103,7 +103,7 @@ class SessionPaneSortTest : ComposeUiTest() {
         }
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 ProvideAppModules(runtime) {
                     TestSessionPane(if (onMove != null) runtime.sessionList.sessions else items)
                 }
@@ -356,7 +356,7 @@ class SessionPaneSortTest : ComposeUiTest() {
         val item = session("待审批会话")
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 ProvideAppModules(runtime) {
                     TestSessionPane(
                         sessions = listOf(item),

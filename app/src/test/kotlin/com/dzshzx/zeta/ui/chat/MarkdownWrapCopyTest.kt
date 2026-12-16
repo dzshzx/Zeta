@@ -57,7 +57,7 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
                 LocalWrapLines provides wrapLines,
                 LocalSetWrapLines provides { wrapLines = it },
             ) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     ArtifactDocumentPage(
                         item = doc,
                         read = {
@@ -115,7 +115,7 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
             }
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaWindowRoot(runtime, windowBackdrop = false) {
+            ZetaWindowRoot(runtime) {
                 ChatScreen(
                     onOpenPane = {},
                     onOpenSettings = {},
@@ -158,7 +158,7 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalWrapLines provides wrapLines) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     androidx.compose.foundation.layout.Column {
                         MonoBlock("cmd: $longLine")
                         FileChangeCard(diff = diff, header = false)
@@ -197,7 +197,7 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
             )
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 ArtifactsPage(
                     artifacts = listOf(doc),
                     read = {

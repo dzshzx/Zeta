@@ -9,7 +9,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
@@ -19,22 +21,18 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.DrawStyle
 import androidx.compose.ui.graphics.drawscope.Fill
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
-import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 
 /**
- * 超椭圆（HyperOS 连续曲率）形状，支持四角等半径与四角独立半径（遵循布局方向 RTL 翻转）。 Miuix
- * 只给了修饰符（`squircleSurface`、`squircleClip`）和路径（`Path.addSquircleRect`）， 需要 [Shape]
- * 的场景（裁切、背景、描边、投影、悬浮窗纯 CPU 路径）统一用这个。
+ * 硬件解析圆角形状，支持四角等半径与四角独立半径（遵循布局方向 RTL 翻转）。统一输出 [Outline.Rounded]，走 GPU 原生圆角裁切与 `CircularRRectOp`，避免
+ * `Outline.Generic(Path)` 在滚动和动画期间每帧触发 CPU 软件蒙版光栅化与纹理上传。
  */
 @Immutable
 class SquircleShape(
@@ -55,7 +53,7 @@ class SquircleShape(
         val tr = with(density) { (if (rtl) topStart else topEnd).toPx() }
         val br = with(density) { (if (rtl) bottomStart else bottomEnd).toPx() }
         val bl = with(density) { (if (rtl) bottomEnd else bottomStart).toPx() }
-        return squircleOutline(size, tl, tr, br, bl)
+        return roundedOutline(size, tl, tr, br, bl)
     }
 
     override fun equals(other: Any?): Boolean =
@@ -87,7 +85,7 @@ class AbsoluteSquircleShape(
         density: Density,
     ): Outline =
         with(density) {
-            squircleOutline(
+            roundedOutline(
                 size = size,
                 topLeft = topLeft.toPx(),
                 topRight = topRight.toPx(),
@@ -112,7 +110,7 @@ class AbsoluteSquircleShape(
     }
 }
 
-private fun squircleOutline(
+private fun roundedOutline(
     size: Size,
     topLeft: Float,
     topRight: Float,
@@ -128,21 +126,18 @@ private fun squircleOutline(
     if (tl == 0f && tr == 0f && br == 0f && bl == 0f) {
         return Outline.Rectangle(size.toRect())
     }
-    return Outline.Generic(
-        Path().apply {
-            addSquircleRect(
-                width = size.width,
-                height = size.height,
-                topLeft = tl,
-                topRight = tr,
-                bottomRight = br,
-                bottomLeft = bl,
-            )
-        },
+    return Outline.Rounded(
+        RoundRect(
+            rect = size.toRect(),
+            topLeft = CornerRadius(tl),
+            topRight = CornerRadius(tr),
+            bottomRight = CornerRadius(br),
+            bottomLeft = CornerRadius(bl),
+        ),
     )
 }
 
-/** 连续曲率表面填充：`LocalSquircleEnabled` 开启时走 Miuix 着色器，关闭时（如悬浮窗）回退纯 CPU [SquircleShape] 而非固定圆弧。 */
+/** 圆角表面填充：`LocalSquircleEnabled` 关闭时走硬件解析圆角，与 Miuix `Card` 回退路径一致。 */
 @Composable
 fun Modifier.zetaSquircleSurface(
     color: Color,
@@ -202,15 +197,18 @@ fun DrawScope.drawSquircleRect(
     cornerRadius: Float,
     alpha: Float = 1f,
     style: DrawStyle = Fill,
-    path: Path? = null,
+    @Suppress("UNUSED_PARAMETER") path: Path? = null,
 ) {
     if (size.width <= 0f || size.height <= 0f) return
-    val drawPath = path?.apply { rewind() } ?: Path()
     val r = cornerRadius.coerceIn(0f, minOf(size.width, size.height) / 2f)
-    drawPath.addSquircleRect(size.width, size.height, r)
-    translate(topLeft.x, topLeft.y) {
-        drawPath(path = drawPath, color = color, alpha = alpha, style = style)
-    }
+    drawRoundRect(
+        color = color,
+        topLeft = topLeft,
+        size = size,
+        cornerRadius = CornerRadius(r),
+        alpha = alpha,
+        style = style,
+    )
 }
 
 @Immutable
@@ -232,17 +230,12 @@ class ContinuousRoundedShape(
         bottomStart: Float,
         layoutDirection: LayoutDirection,
     ): Outline {
-        if (topStart + topEnd + bottomEnd + bottomStart == 0f) {
-            return Outline.Rectangle(size.toRect())
-        }
         val rtl = layoutDirection == LayoutDirection.Rtl
         val tl = if (rtl) topEnd else topStart
         val tr = if (rtl) topStart else topEnd
         val br = if (rtl) bottomStart else bottomEnd
         val bl = if (rtl) bottomEnd else bottomStart
-        val path =
-            Path().apply { addContinuousRoundedRect(size.width, size.height, tl, tr, br, bl) }
-        return Outline.Generic(path)
+        return roundedOutline(size, tl, tr, br, bl)
     }
 
     override fun copy(
@@ -268,219 +261,6 @@ class ContinuousRoundedShape(
         result = 31 * result + bottomStart.hashCode()
         return result
     }
-}
-
-private const val ContinuousExtent = 1.528665f
-private const val CircleKappa = 0.55228475f
-private const val BezierEdgeA = 0.627999f
-private const val BezierEdgeB = 0.562582f
-private const val BezierJoinX = 0.045792f
-private const val BezierJoinY = 0.418666f
-private const val BezierMidX = 0.096162f
-private const val BezierMidY = 0.260358f
-
-private const val ArcSeg1C1X = 0.8244653f
-private const val ArcSeg1C2X = 0.6520175f
-private const val ArcSeg1C2Y = 0.04620755f
-private const val ArcJoinHigh = 0.5f
-private const val ArcJoinLow = 0.1339746f
-private const val G2JoinHandleRatio = 1.1f
-
-private fun Path.addContinuousRoundedRect(
-    width: Float,
-    height: Float,
-    topLeft: Float,
-    topRight: Float,
-    bottomRight: Float,
-    bottomLeft: Float,
-) {
-    val minHalf = minOf(width, height) * 0.5f
-    val maxPureR = minHalf / ContinuousExtent
-    val tlR = topLeft.coerceIn(0f, minHalf)
-    val trR = topRight.coerceIn(0f, minHalf)
-    val brR = bottomRight.coerceIn(0f, minHalf)
-    val blR = bottomLeft.coerceIn(0f, minHalf)
-    val tlT = continuousCornerTile(tlR, minHalf)
-    val trT = continuousCornerTile(trR, minHalf)
-    val brT = continuousCornerTile(brR, minHalf)
-    val blT = continuousCornerTile(blR, minHalf)
-
-    moveTo(tlT, 0f)
-    lineTo(width - trT, 0f)
-    addContinuousCorner(
-        width,
-        0f,
-        trR,
-        trT,
-        continuousCornerBlend(trR, maxPureR, minHalf),
-        inX = -1f,
-        inY = 0f,
-        outX = 0f,
-        outY = 1f,
-    )
-    lineTo(width, height - brT)
-    addContinuousCorner(
-        width,
-        height,
-        brR,
-        brT,
-        continuousCornerBlend(brR, maxPureR, minHalf),
-        inX = 0f,
-        inY = -1f,
-        outX = -1f,
-        outY = 0f,
-    )
-    lineTo(blT, height)
-    addContinuousCorner(
-        0f,
-        height,
-        blR,
-        blT,
-        continuousCornerBlend(blR, maxPureR, minHalf),
-        inX = 1f,
-        inY = 0f,
-        outX = 0f,
-        outY = -1f,
-    )
-    lineTo(0f, tlT)
-    addContinuousCorner(
-        0f,
-        0f,
-        tlR,
-        tlT,
-        continuousCornerBlend(tlR, maxPureR, minHalf),
-        inX = 0f,
-        inY = 1f,
-        outX = 1f,
-        outY = 0f,
-    )
-    close()
-}
-
-private fun continuousCornerTile(r: Float, minHalf: Float): Float =
-    when {
-        r <= 0f -> 0f
-        r < 0.5f -> r
-        else -> minOf(ContinuousExtent * r, minHalf)
-    }
-
-private fun continuousCornerBlend(r: Float, maxPureR: Float, minHalf: Float): Float =
-    if (r <= maxPureR) 0f else ((r - maxPureR) / (minHalf - maxPureR)).coerceIn(0f, 1f)
-
-private fun Path.addContinuousCorner(
-    vx: Float,
-    vy: Float,
-    r: Float,
-    t: Float,
-    u: Float,
-    inX: Float,
-    inY: Float,
-    outX: Float,
-    outY: Float,
-) {
-    when {
-        r <= 0f -> return
-        r < 0.5f -> {
-            val h = r * (1f - CircleKappa)
-            cubicTo(
-                vx + h * inX,
-                vy + h * inY,
-                vx + h * outX,
-                vy + h * outY,
-                vx + r * outX,
-                vy + r * outY,
-            )
-        }
-        u == 0f -> addPureG2Corner(vx, vy, t, inX, inY, outX, outY)
-        else -> addBlendedCorner(vx, vy, t, u, inX, inY, outX, outY)
-    }
-}
-
-private fun Path.addPureG2Corner(
-    vx: Float,
-    vy: Float,
-    t: Float,
-    inX: Float,
-    inY: Float,
-    outX: Float,
-    outY: Float,
-) {
-    val c1a = t * BezierEdgeA
-    val c2a = t * BezierEdgeB
-    val jHigh = t * BezierJoinY
-    val jLow = t * BezierJoinX
-    val mHigh = t * BezierMidY
-    val mLow = t * BezierMidX
-
-    cubicTo(
-        vx + c1a * inX,
-        vy + c1a * inY,
-        vx + c2a * inX,
-        vy + c2a * inY,
-        vx + jHigh * inX + jLow * outX,
-        vy + jHigh * inY + jLow * outY,
-    )
-    cubicTo(
-        vx + mHigh * inX + mLow * outX,
-        vy + mHigh * inY + mLow * outY,
-        vx + mLow * inX + mHigh * outX,
-        vy + mLow * inY + mHigh * outY,
-        vx + jLow * inX + jHigh * outX,
-        vy + jLow * inY + jHigh * outY,
-    )
-    cubicTo(
-        vx + c2a * outX,
-        vy + c2a * outY,
-        vx + c1a * outX,
-        vy + c1a * outY,
-        vx + t * outX,
-        vy + t * outY,
-    )
-}
-
-private fun Path.addBlendedCorner(
-    vx: Float,
-    vy: Float,
-    t: Float,
-    u: Float,
-    inX: Float,
-    inY: Float,
-    outX: Float,
-    outY: Float,
-) {
-    val c1a = t * lerp(BezierEdgeA, ArcSeg1C1X, u)
-    val c2a = t * lerp(BezierEdgeB, ArcSeg1C2X, u)
-    val c2b = t * lerp(0f, ArcSeg1C2Y, u)
-    val jHigh = t * lerp(BezierJoinY, ArcJoinHigh, u)
-    val jLow = t * lerp(BezierJoinX, ArcJoinLow, u)
-    val handleRatio = lerp(G2JoinHandleRatio, 1f, u)
-    val mHigh = jHigh + handleRatio * (jHigh - c2a)
-    val mLow = jLow + handleRatio * (jLow - c2b)
-
-    cubicTo(
-        vx + c1a * inX,
-        vy + c1a * inY,
-        vx + c2a * inX + c2b * outX,
-        vy + c2a * inY + c2b * outY,
-        vx + jHigh * inX + jLow * outX,
-        vy + jHigh * inY + jLow * outY,
-    )
-    cubicTo(
-        vx + mHigh * inX + mLow * outX,
-        vy + mHigh * inY + mLow * outY,
-        vx + mLow * inX + mHigh * outX,
-        vy + mLow * inY + mHigh * outY,
-        vx + jLow * inX + jHigh * outX,
-        vy + jLow * inY + jHigh * outY,
-    )
-    cubicTo(
-        vx + c2b * inX + c2a * outX,
-        vy + c2b * inY + c2a * outY,
-        vx + c1a * outX,
-        vy + c1a * outY,
-        vx + t * outX,
-        vy + t * outY,
-    )
 }
 
 object ZetaCorner {

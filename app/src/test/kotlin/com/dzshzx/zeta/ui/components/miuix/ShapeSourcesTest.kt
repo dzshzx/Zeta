@@ -5,11 +5,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ShapeSourcesTest {
-    private val fixedCurvature =
-        Regex(
-            """\b(RoundedCornerShape|AbsoluteRoundedCornerShape|drawRoundRect|addRoundRect)\b|smoothing\s*=\s*0(?:\.0+)?[fF]\b""",
-        )
-
     private val directGlassDialogButton =
         Regex(
             """^import top\.yukonga\.miuix\.kmp\.glass\.(GlassDialogButton|\*)$|\bGlassDialogButton\s*\(""",
@@ -19,10 +14,17 @@ class ShapeSourcesTest {
         Regex("""^import top\.yukonga\.miuix\.kmp\.glass\.(GlassDialog|\*)$|\bGlassDialog\s*\(""")
 
     private val directGlassPanel =
-        Regex("""^import top\.yukonga\.miuix\.kmp\.glass\.(glassPanel|\*)$|\.glassPanel\s*\(""")
+        Regex(
+            """^import top\.yukonga\.miuix\.kmp\.glass\.(glassPanel|glassDialogSurface|\*)$|\.(glassPanel|glassDialogSurface)\s*\(|\bglassDialogSurface\s*\(""",
+        )
 
     private val directGlassCard =
         Regex("""^import top\.yukonga\.miuix\.kmp\.glass\.(GlassCard|\*)$|\bGlassCard\s*\(""")
+
+    private val liveBackdropSampling =
+        Regex(
+            """^import top\.yukonga\.miuix\.kmp\.blur\.|\b(rememberLayerBackdrop|layerBackdrop|drawBackdrop|PageLayerBackdrop|pageBlurSource|rememberPageBackdrop)\b""",
+        )
 
     private val refractiveGlass = Regex("""\bshading\s*=\s*true\b|\bblurWithFullBackdrop\b""")
 
@@ -34,17 +36,9 @@ class ShapeSourcesTest {
     private val revealOffscreenLayer = Regex("""\bsaveLayer(?:Alpha)?\b""")
 
     @Test
-    fun noFixedCurvatureShapesInAppSources() =
-        assertEquals(
-            "改用 SquircleShape / AbsoluteSquircleShape / ContinuousRoundedShape / drawSquircleRect 或 CircleShape",
-            emptyList<String>(),
-            sourcesMatching("src/main/kotlin", fixedCurvature),
-        )
-
-    @Test
     fun noDirectMiuixGlassDialogButton() =
         assertEquals(
-            "玻璃对话框按钮统一走 ButtonBar（LocalSquircleEnabled 关闭时 Miuix GlassDialogButton 回退固定圆弧，开启时嵌套着色器蒙版）",
+            "玻璃对话框按钮统一走 ButtonBar，不直接调 Miuix GlassDialogButton",
             emptyList<String>(),
             sourcesMatching("src/main/kotlin", directGlassDialogButton),
         )
@@ -52,23 +46,31 @@ class ShapeSourcesTest {
     @Test
     fun noDirectMiuixGlassDialog() =
         assertEquals(
-            "对话框统一走 PageDialog（由 Dialogs.kt 锁定 32dp 圆角、底栏对齐与连续曲率回退），不直接调 Miuix GlassDialog",
+            "对话框统一走 PageDialog（由 Dialogs.kt 锁定 32dp 圆角与底栏对齐），不直接调 Miuix GlassDialog",
             emptyList<String>(),
             sourcesMatching("src/main/kotlin", directGlassDialog),
         )
 
     @Test
-    fun noDirectMiuixGlassPanelOutsideClearGlass() =
+    fun noDirectMiuixGlassPanel() =
         assertEquals(
-            "玻璃面板统一走 ClearGlass 入口（固定深色 shading 与材质），不直接调 Miuix glassPanel",
+            "全应用已改用轻量半透明玻璃 ClearGlass，禁止直接调 Miuix glassPanel / glassDialogSurface",
             emptyList<String>(),
-            sourcesMatching("src/main/kotlin", directGlassPanel, except = setOf("ClearGlass.kt")),
+            sourcesMatching("src/main/kotlin", directGlassPanel),
+        )
+
+    @Test
+    fun noLiveBackdropSamplingInAppSources() =
+        assertEquals(
+            "全应用禁止实时背景录制与毛玻璃采样，统一走 ClearGlass 轻量半透明底色 + 描边 + 缓存阴影",
+            emptyList<String>(),
+            sourcesMatching("src/main/kotlin", liveBackdropSampling),
         )
 
     @Test
     fun noDirectMiuixGlassCard() =
         assertEquals(
-            "玻璃面板内分组卡片统一走 GlassSectionCard（与玻璃外壳同曲率并下发嵌套圆角），不直接调 Miuix GlassCard",
+            "玻璃面板内分组卡片统一走 GlassSectionCard，不直接调 Miuix GlassCard",
             emptyList<String>(),
             sourcesMatching("src/main/kotlin", directGlassCard),
         )
@@ -76,7 +78,7 @@ class ShapeSourcesTest {
     @Test
     fun noRefractiveShadingInAppSources() =
         assertEquals(
-            "全应用已改用 Miuix 降采样柔光玻璃，禁止使用 shading = true 或 blurWithFullBackdrop",
+            "全应用禁止使用 shading = true 或 blurWithFullBackdrop",
             emptyList<String>(),
             sourcesMatching("src/main/kotlin", refractiveGlass),
         )
@@ -84,7 +86,7 @@ class ShapeSourcesTest {
     @Test
     fun noShaderSquircleEnableInAppSources() =
         assertEquals(
-            "ZetaTheme 默认关闭 LocalSquircleEnabled 走轻量路径圆角，禁止在主界面开启着色器超椭圆",
+            "ZetaTheme 默认关闭 LocalSquircleEnabled 走硬件解析圆角，禁止开启着色器超椭圆",
             emptyList<String>(),
             sourcesMatching("src/main/kotlin", shaderSquircleEnabled),
         )

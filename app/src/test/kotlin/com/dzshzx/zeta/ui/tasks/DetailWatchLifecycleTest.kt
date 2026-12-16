@@ -188,7 +188,7 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         compose.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 ProvideAppModules(runtime) {
-                    ZetaTheme(windowBackdrop = false) {
+                    ZetaTheme {
                         if (visible) {
                             AgentTreeBoardScreen(conversationKey = conversation.key, onBack = {})
                         }
@@ -330,7 +330,7 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         compose.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 ProvideAppModules(runtime) {
-                    ZetaTheme(windowBackdrop = false) {
+                    ZetaTheme {
                         if (visible) {
                             SwarmBoardScreen(conversationKey = conversation.key, onBack = {})
                         }
@@ -425,7 +425,7 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         compose.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 ProvideAppModules(runtime) {
-                    ZetaTheme(windowBackdrop = false) {
+                    ZetaTheme {
                         if (visible) WorkflowScreen(conversation.key, "wf-1", onBack = {})
                     }
                 }
@@ -496,7 +496,7 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         compose.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 ProvideAppModules(runtime) {
-                    ZetaTheme(windowBackdrop = false) {
+                    ZetaTheme {
                         if (visible) {
                             SubagentScreen(
                                 conversationKey = conversation.key,
@@ -648,7 +648,7 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         compose.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 ProvideAppModules(runtime) {
-                    ZetaTheme(windowBackdrop = false) {
+                    ZetaTheme {
                         if (visible) {
                             BackgroundTasksScreen(
                                 scope = conversation.key,

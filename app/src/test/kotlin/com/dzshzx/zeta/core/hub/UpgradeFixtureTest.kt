@@ -113,7 +113,7 @@ class UpgradeFixtureTest : ComposeUiTest() {
 
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     SettingsScreen(onBack = {}, onOpenLinux = {})
                 }
             }

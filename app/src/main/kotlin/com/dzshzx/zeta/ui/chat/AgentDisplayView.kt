@@ -42,16 +42,12 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.PageTopBarTotalHeight
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
-import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.topBarFallbackScrim
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
@@ -76,13 +72,12 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
         var entered by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { entered = true }
         MiuixTheme(colors = dark) {
-            val pageBackdrop = rememberPageBackdrop(backgroundColor = Color.Black)
             AnimatedVisibility(visible = entered, enter = fadeIn(tween(180))) {
                 Box(Modifier.fillMaxSize()) {
                     Column(
                         modifier =
                             Modifier.fillMaxSize()
-                                .pageBlurSource(pageBackdrop, fallbackColor = Color.Black)
+                                .background(Color.Black)
                                 .windowInsetsPadding(
                                     barSafeInsets()
                                         .only(
@@ -127,13 +122,11 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
                             },
                         )
                     }
-                    PageBlurHost(pageBackdrop) {
-                        AgentDisplayTopBar(
-                            title = phone.agentDisplayApp ?: Strings.chatNoAppOpen(),
-                            onDismiss = onDismiss,
-                            modifier = Modifier.align(Alignment.TopCenter),
-                        )
-                    }
+                    AgentDisplayTopBar(
+                        title = phone.agentDisplayApp ?: Strings.chatNoAppOpen(),
+                        onDismiss = onDismiss,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
                 }
             }
         }
@@ -146,14 +139,12 @@ private fun AgentDisplayTopBar(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val backdrop = LocalPageBackdrop.current
     Box(
         modifier.fillMaxWidth().topBarFallbackScrim(midAlpha = 0.35f, edgeAlpha = 0.7f),
     ) {
         PageTopBar(
             title = title,
             isContentScrolled = true,
-            backdrop = backdrop,
             band = SolidColor(Color.Transparent),
             navigationIcon = {
                 IconActionButton(

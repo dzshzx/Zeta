@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.Density
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.normalizeInterfaceScale
 import com.dzshzx.zeta.ui.components.ProvideIndicatorClock
-import com.dzshzx.zeta.ui.components.miuix.LocalMiuixBlurEnabled
 import com.dzshzx.zeta.ui.layout.LocalPlatformDensity
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -32,13 +31,10 @@ import top.yukonga.miuix.kmp.theme.ThemeController
  *
  * 主题色用 Miuix 默认的蓝。界面缩放从 [Settings] 读，改了立即生效。 Miuix 深色的页面底色本来就是纯黑，Zeta 不另设纯黑开关。 界面缩放和屏幕常亮只作用于
  * Activity：悬浮窗（无障碍服务的窗口）保持系统大小，也不碰屏幕常亮。
- *
- * [windowBackdrop] 为 false 时关掉毛玻璃，弹出的东西用不透明底色（供非截图的行为单元测试或需核对回退外观时使用）。
  */
 @Composable
 fun ZetaTheme(
     darkTheme: Boolean? = null,
-    windowBackdrop: Boolean = true,
     fillMaxSize: Boolean = true,
     content: @Composable () -> Unit,
 ) {
@@ -66,10 +62,7 @@ fun ZetaTheme(
         LocalDensity provides appDensity,
     ) {
         MiuixTheme(controller = controller) {
-            CompositionLocalProvider(
-                LocalMiuixBlurEnabled provides windowBackdrop,
-                LocalSquircleEnabled provides false,
-            ) {
+            CompositionLocalProvider(LocalSquircleEnabled provides false) {
                 ProvideIndicatorClock {
                     if (fillMaxSize) Box(Modifier.fillMaxSize()) { content() } else content()
                 }

@@ -61,7 +61,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
-import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
 import com.dzshzx.zeta.ui.components.miuix.glassActionPillSurface
 import com.dzshzx.zeta.ui.components.miuix.paneFieldColor
 
@@ -84,7 +83,7 @@ internal fun BoxScope.PaneTopOverlay(
             visible = isScrolled(),
             modifier = Modifier.matchParentSize(),
         )
-        EdgeBarHost(floating = isScrolled()) {
+        EdgeBarHost {
             Box(
                 Modifier.fillMaxWidth().windowInsetsPadding(barSafeInsets().only(topInsets)),
             ) {
@@ -247,7 +246,6 @@ private fun PaneBottomActionPill(
     onShowArchived: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    val backdrop = currentGlassBackdrop()
     val targetWidth =
         if (mode == PaneBottomActionMode.ArchiveAndSettings) {
             GlassPillGroupHeight + IconButtonSize.Large.box + GlassPillActionGap
@@ -270,7 +268,7 @@ private fun PaneBottomActionPill(
                     val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
                     layout(w, placeable.height) { placeable.placeRelative(0, 0) }
                 }
-                .glassActionPillSurface(backdrop),
+                .glassActionPillSurface(),
         contentAlignment = Alignment.CenterEnd,
     ) {
         AnimatedContent(

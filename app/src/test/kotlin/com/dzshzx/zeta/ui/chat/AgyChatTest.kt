@@ -33,7 +33,7 @@ class AgyChatTest : ComposeUiTest() {
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
@@ -80,7 +80,7 @@ class AgyChatTest : ComposeUiTest() {
             )
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     TestSessionPane(sessions = sessions)
                 }
             }
@@ -101,7 +101,7 @@ class AgyChatTest : ComposeUiTest() {
         )
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     HostSettingsScreen(
                         backend = Backends.LOCAL,
                         onBack = {},

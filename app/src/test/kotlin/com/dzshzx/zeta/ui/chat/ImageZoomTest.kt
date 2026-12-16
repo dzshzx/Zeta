@@ -59,7 +59,7 @@ class ImageZoomTest : ComposeUiTest() {
             )
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) { ImageViewer(ref, 0) {} }
+                ZetaTheme { ImageViewer(ref, 0) {} }
             }
         }
         awaitMain(5_000) {

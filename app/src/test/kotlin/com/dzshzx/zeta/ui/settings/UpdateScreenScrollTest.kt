@@ -16,7 +16,7 @@ class UpdateScreenScrollTest : ComposeUiTest() {
         val updates = AppUpdates.get(app)
         updates.preview(enabled = true, state = UpdateState.Checking)
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) { UpdateScreen(onBack = {}) }
+            ZetaTheme(darkTheme = false) { UpdateScreen(onBack = {}) }
         }
         compose.waitForIdle()
 

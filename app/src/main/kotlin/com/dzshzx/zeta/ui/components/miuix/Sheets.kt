@@ -38,13 +38,11 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
-import top.yukonga.miuix.kmp.glass.glassDialogSurface
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.layout.BottomSheetOverlayLayout
-import top.yukonga.miuix.kmp.layout.DialogSurfaceScope
+import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -107,8 +105,8 @@ private fun rememberSheetWindowMetrics(show: Boolean, outsideMargin: DpSize): Sh
 }
 
 /**
- * 统一的悬浮四边圆角玻璃底部面板（基于 Miuix `BottomSheetOverlayLayout`），内置：
- * - 高可读磨砂玻璃底板（[ClearGlass.panelMaterial]），隔绝底层文字干扰；
+ * 统一的悬浮四边圆角半透明玻璃底部面板（基于 Miuix `BottomSheetOverlayLayout`），内置：
+ * - 高可读半透明玻璃底板（[ClearGlass.panelFill] + [clearPanelGlass]），无实时背景模糊；
  * - 四周 32dp 大圆角悬浮形态：无键盘时底边自动停在系统手势条之上 [SheetFloatingNavGap]，弹键盘时由外层避让键盘并保留 [SheetFloatingImeGap]；
  * - 默认保留顶部拖拽条并通过下滑/点暗幕/返回关闭，不渲染重复的右上角关闭圆钮；需要自定义顶栏操作时通过 [startAction]/[endAction] 传入；
  * - [bottomBar] 固定在面板底部，滚动区上下边缘自动柔化渐隐，不再在按钮上方硬裁半行字。
@@ -133,24 +131,17 @@ fun PageBottomSheet(
     onDismissFinished: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val backdrop = LocalPageBackdrop.current
-    val liveGlass = ClearGlass.canSampleGlass(backdrop)
     val metrics = rememberSheetWindowMetrics(show, outsideMargin)
     val buttonCorner = (cornerRadius - insideMargin.width).coerceAtLeast(ZetaCorner.Nested)
     val sheetShape = remember(cornerRadius) { clearGlassShape(cornerRadius) }
-    val fallbackShape = remember(sheetShape) { glassOutlineShape(sheetShape) }
-    val fallbackColor = ClearGlass.panelFallbackColor()
-    val fallbackModifier =
-        remember(fallbackShape, fallbackColor) {
-            Modifier.clip(fallbackShape).background(fallbackColor)
-        }
-    val resolvedStartAction = rememberGlassHeaderAction(startAction, liveGlass)
-    val resolvedEndAction = rememberGlassHeaderAction(endAction, liveGlass)
+    val panelColor = ClearGlass.panelFill()
+    val resolvedStartAction = rememberGlassHeaderAction(startAction)
+    val resolvedEndAction = rememberGlassHeaderAction(endAction)
     val resolvedHeaderBottom =
-        remember(headerBottomContent, buttonCorner, liveGlass) {
+        remember(headerBottomContent, buttonCorner) {
             headerBottomContent?.let<@Composable () -> Unit, @Composable () -> Unit> { header ->
                 {
-                    OnGlassPanel(liveGlass) {
+                    OnGlassPanel {
                         CompositionLocalProvider(
                             LocalPanelButtonCorner provides buttonCorner,
                             content = header,
@@ -172,6 +163,7 @@ fun PageBottomSheet(
             headerBottomContent = resolvedHeaderBottom,
             bottomBar = bottomBar,
             cornerRadius = cornerRadius,
+            sheetShape = sheetShape,
             buttonCorner = buttonCorner,
             outsideMargin = DpSize(outsideMargin.width, metrics.overlayOutsideBottom),
             insideMargin = insideMargin,
@@ -179,10 +171,7 @@ fun PageBottomSheet(
             allowDismiss = allowDismiss,
             scrollable = scrollable,
             onDismissFinished = onDismissFinished,
-            backdrop = backdrop,
-            liveGlass = liveGlass,
-            fallbackColor = fallbackColor,
-            fallbackModifier = fallbackModifier,
+            panelColor = panelColor,
             content = content,
         )
         return
@@ -207,7 +196,7 @@ fun PageBottomSheet(
             )
             resolvedHeaderBottom?.invoke()
         },
-        backgroundColor = fallbackColor,
+        backgroundColor = panelColor,
         cornerRadius = cornerRadius,
         dimColor = GlassBottomSheetDefaults.ScrimColor,
         onDismissRequest = onDismissRequest,
@@ -218,19 +207,11 @@ fun PageBottomSheet(
         allowDismiss = allowDismiss,
         enableNestedScroll = enableNestedScroll,
         overlayHeader = false,
-        surface = {
-            Modifier.clearPanelGlass(
-                backdrop = backdrop,
-                shape = sheetShape,
-                fallback = fallbackModifier,
-                scrimColor = scrimColor,
-            )
-        },
+        surface = { Modifier.clearPanelGlass(shape = sheetShape, fill = panelColor) },
     ) { padding ->
         SheetBody(
             padding = padding,
             buttonCorner = buttonCorner,
-            liveGlass = liveGlass,
             scrollable = scrollable,
             bottomBar = bottomBar,
             content = content,
@@ -249,6 +230,7 @@ private fun FloatingCardSheet(
     headerBottomContent: (@Composable () -> Unit)?,
     bottomBar: (@Composable () -> Unit)?,
     cornerRadius: Dp,
+    sheetShape: GlassShape,
     buttonCorner: Dp,
     outsideMargin: DpSize,
     insideMargin: DpSize,
@@ -256,28 +238,13 @@ private fun FloatingCardSheet(
     allowDismiss: Boolean,
     scrollable: Boolean,
     onDismissFinished: (() -> Unit)?,
-    backdrop: Backdrop?,
-    liveGlass: Boolean,
-    fallbackColor: Color,
-    fallbackModifier: Modifier,
+    panelColor: Color,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val sampled = ClearGlass.sampleBackdrop(backdrop)
-    val surface: @Composable DialogSurfaceScope.() -> Modifier =
-        if (sampled != null) {
-            glassDialogSurface(
-                backdrop = sampled,
-                material = ClearGlass.panelMaterial(),
-                stroke = ClearGlass.middleStroke(),
-                containerColor = fallbackColor,
-            )
-        } else {
-            remember(fallbackModifier) { { fallbackModifier } }
-        }
     OverlayDialog(
         show = show,
         modifier = modifier,
-        backgroundColor = fallbackColor,
+        backgroundColor = panelColor,
         onDismissRequest = onDismissRequest.takeIf { allowDismiss },
         onDismissFinished = onDismissFinished,
         outsideMargin = outsideMargin,
@@ -286,7 +253,7 @@ private fun FloatingCardSheet(
         largeScreen = false,
         cornerRadius = cornerRadius,
         dimColor = GlassBottomSheetDefaults.ScrimColor,
-        surface = surface,
+        surface = { Modifier.clearPanelGlass(shape = sheetShape, fill = panelColor) },
     ) {
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
             SheetHeaderRow(
@@ -303,7 +270,6 @@ private fun FloatingCardSheet(
             SheetBody(
                 padding = PaddingValues(horizontal = insideMargin.width),
                 buttonCorner = buttonCorner,
-                liveGlass = liveGlass,
                 scrollable = scrollable,
                 bottomBar = bottomBar,
                 content = content,
@@ -363,17 +329,13 @@ private fun SheetHeaderRow(
 @Composable
 private fun rememberGlassHeaderAction(
     action: (@Composable () -> Unit)?,
-    liveGlass: Boolean,
 ): (@Composable () -> Unit)? =
-    remember(action, liveGlass) {
-        action?.let { block -> { SheetHeaderActionHost(liveGlass, block) } }
-    }
+    remember(action) { action?.let { block -> { SheetHeaderActionHost(block) } } }
 
 @Composable
-private fun SheetHeaderActionHost(liveGlass: Boolean, content: @Composable () -> Unit) {
+private fun SheetHeaderActionHost(content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalOnGlassPanel provides true,
-        LocalLiveGlassPanel provides liveGlass,
         LocalInGlassTopBar provides true,
         content = content,
     )
@@ -383,12 +345,11 @@ private fun SheetHeaderActionHost(liveGlass: Boolean, content: @Composable () ->
 private fun SheetBody(
     padding: PaddingValues,
     buttonCorner: Dp,
-    liveGlass: Boolean,
     scrollable: Boolean,
     bottomBar: (@Composable () -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    OnGlassPanel(liveGlass) {
+    OnGlassPanel {
         CompositionLocalProvider(LocalPanelButtonCorner provides buttonCorner) {
             val layoutDirection = LocalLayoutDirection.current
             val startPad = padding.calculateStartPadding(layoutDirection)

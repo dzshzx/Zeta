@@ -42,7 +42,7 @@ class ChatCutoutInsetsTest : ComposeUiTest() {
         awaitCore { conversation.items.size == 2 }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},

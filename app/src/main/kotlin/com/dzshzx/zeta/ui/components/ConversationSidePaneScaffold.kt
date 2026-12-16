@@ -12,9 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -34,16 +32,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.miuix.BlurInteractionTracker
-import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
-import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
-import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
-import com.dzshzx.zeta.ui.components.miuix.rememberStaticBlurFrozen
-import com.dzshzx.zeta.ui.components.miuix.trackBlurInteraction
-import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -109,10 +98,8 @@ private fun SidePaneDrawer(
     val revealed = drawer.revealed
     BackHandler(enabled = revealed && dragEnabled, onBack = dismiss)
 
-    val backdrop = rememberPageBackdrop()
-    val recording = rememberBlurRecording(drawer, visible)
     val paneActive = visible || revealed || drawer.dragging
-    RecordedArea(drawer, backdrop, recording, Modifier.fillMaxSize().clipToBounds()) {
+    Box(Modifier.fillMaxSize().clipToBounds()) {
         PaneDrawerLayout(
             drawer = drawer,
             paneWidthPx = paneWidthPx,
@@ -130,10 +117,8 @@ private fun SidePaneDrawer(
                         flingBehavior = rememberTrackedFling(drawer, report),
                     ),
             pane = {
-                PageBlurHost(backdrop) {
-                    ProvidePageOcclusion(occluded = { !paneActive }, modifier = Modifier) {
-                        pane(paneWidth, revealed, Modifier.shieldedWhen(!revealed))
-                    }
+                ProvidePageOcclusion(occluded = { !paneActive }, modifier = Modifier) {
+                    pane(paneWidth, revealed, Modifier.shieldedWhen(!revealed))
                 }
             },
             content = { ChatStage(revealed, dismiss, content) },
@@ -252,49 +237,4 @@ private fun SyncWithVisible(
     LaunchedEffect(drawer, haptic) {
         drawer.trackDrags { haptic.performHapticFeedback(HapticFeedbackType.GestureEnd) }
     }
-}
-
-private const val RecordingLingerMs = 450L
-
-@Composable
-private fun rememberBlurRecording(drawer: PaneDrawerState, visible: Boolean): State<Boolean> {
-    val wanted = rememberUpdatedState(visible)
-    val recording = remember { mutableStateOf(visible || drawer.revealed) }
-    LaunchedEffect(drawer) {
-        snapshotFlow { wanted.value || drawer.revealed || drawer.dragging }
-            .collectLatest { want ->
-                if (!want) scaledDelay(RecordingLingerMs)
-                recording.value = want
-            }
-    }
-    return recording
-}
-
-@Composable
-private fun RecordedArea(
-    drawer: PaneDrawerState,
-    backdrop: PageLayerBackdrop?,
-    recording: State<Boolean>,
-    modifier: Modifier,
-    content: @Composable () -> Unit,
-) {
-    val activeBackdrop = backdrop.takeIf { recording.value }
-    val interaction = remember { BlurInteractionTracker() }
-    val frozen =
-        rememberStaticBlurFrozen(
-            backdrop = activeBackdrop,
-            interaction = interaction,
-            blocked = { drawer.dragging || drawer.anchored.isAnimationRunning },
-            extraKey = { paneOffsetKey(drawer) },
-        )
-    Box(
-        modifier.trackBlurInteraction(interaction).pageBlurSource(activeBackdrop, frozen = frozen),
-    ) {
-        content()
-    }
-}
-
-private fun paneOffsetKey(drawer: PaneDrawerState): Int {
-    val offset = drawer.anchored.offset
-    return if (offset.isFinite()) offset.roundToInt() else 0
 }

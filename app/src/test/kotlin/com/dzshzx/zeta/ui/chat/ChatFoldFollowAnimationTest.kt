@@ -14,19 +14,15 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.RootForTest
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -55,10 +51,6 @@ import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
-import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
-import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
@@ -66,9 +58,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -88,7 +78,7 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
 
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 val state = rememberLazyListState()
                 listState = state
                 follow = rememberFollowBottom(state, following = true)
@@ -252,7 +242,7 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ZetaTheme(darkTheme = false) {
                     ChatScreen(
                         onOpenPane = null,
                         onOpenSettings = {},
@@ -340,7 +330,7 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
 
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 val state = rememberLazyListState()
                 listState = state
                 follow = rememberFollowBottom(state, following = true)
@@ -448,85 +438,6 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
         compose.runOnUiThread { repeat(5) { rows += rows.size } }
         compose.waitForIdle()
         assertFalse("手势抢占结束后新增内容仍应自动滚到底部", listState.canScrollForward)
-    }
-
-    @Test
-    fun firstFrameLayoutChangeInvalidatesFrozenPageBackdropWithoutAffectingIdlePulse() {
-        var backdrop: PageLayerBackdrop? = null
-        var pulse by mutableIntStateOf(0)
-        var expanded by mutableStateOf(false)
-        var showList by mutableStateOf(true)
-
-        compose.setContent {
-            ZetaTheme(windowBackdrop = true) {
-                val created = rememberPageBackdrop()
-                backdrop = created
-                FrozenBackdropFoldSample(
-                    backdrop = created,
-                    pulse = pulse,
-                    expanded = expanded,
-                    showList = showList,
-                )
-            }
-        }
-        compose.waitForIdle()
-
-        val recorded = checkNotNull(backdrop)
-        assertNotNull(recorded.backdropCoordinates)
-        val countAfterInit = recorded.recordCount
-        assertTrue("首帧应完成初始录制", countAfterInit >= 1)
-
-        compose.runOnUiThread { pulse++ }
-        compose.waitForIdle()
-        assertEquals("冻结态仅重绘时不应重录离屏背景", countAfterInit, recorded.recordCount)
-
-        compose.runOnUiThread { expanded = true }
-        compose.waitForIdle()
-        val countAfterExpand = recorded.recordCount
-        assertTrue("折叠展开导致布局变化时即使仍处冻结态也应立即重录离屏背景", countAfterExpand > countAfterInit)
-
-        compose.runOnUiThread { showList = false }
-        compose.waitForIdle()
-        val countAfterDetach = recorded.recordCount
-        assertTrue("冻结态列表卸载时应立即重录离屏背景", countAfterDetach > countAfterExpand)
-
-        compose.runOnUiThread { showList = true }
-        compose.waitForIdle()
-        assertTrue("冻结态列表首次挂载时应立即重录离屏背景", recorded.recordCount > countAfterDetach)
-    }
-
-    @androidx.compose.runtime.Composable
-    private fun FrozenBackdropFoldSample(
-        backdrop: PageLayerBackdrop?,
-        pulse: Int,
-        expanded: Boolean,
-        showList: Boolean,
-    ) {
-        val state = rememberLazyListState()
-        val follow = rememberFollowBottom(state, following = true)
-        val density = LocalDensity.current
-        Box(
-            Modifier.fillMaxSize().pageBlurSource(backdrop, frozen = true).drawBehind {
-                drawRect(if (pulse % 2 == 0) Color.Red else Color.Blue)
-            },
-        ) {
-            if (showList) {
-                LazyColumn(
-                    state = state,
-                    modifier =
-                        Modifier.fillMaxSize()
-                            .followBottom(follow, state)
-                            .invalidateBackdropOnLayoutChange(backdrop, state),
-                ) {
-                    items((0 until 12).toList(), key = { "item-$it" }) { idx ->
-                        Box(Modifier.fillMaxWidth().height(with(density) { (200 + idx).toDp() }))
-                    }
-                    item(key = "fold") {
-                        Box(Modifier.fillMaxWidth().height(if (expanded) 320.dp else 48.dp))
-                    }
-                }
-            }
-        }
     }
 
     private fun LayoutCoordinates?.attachedBounds() =

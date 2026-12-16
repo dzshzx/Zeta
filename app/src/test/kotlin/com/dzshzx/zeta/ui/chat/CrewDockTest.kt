@@ -73,7 +73,7 @@ class CrewDockTest : ComposeUiTest() {
         runtime.conversations.current.core { state(it.copy(process = true)) }
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},

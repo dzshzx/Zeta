@@ -38,8 +38,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
@@ -52,7 +50,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -71,9 +68,6 @@ import top.yukonga.miuix.kmp.basic.TooltipAnchorPosition
 import top.yukonga.miuix.kmp.basic.TooltipBox
 import top.yukonga.miuix.kmp.basic.TooltipDefaults
 import top.yukonga.miuix.kmp.basic.rememberTooltipState
-import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
@@ -158,7 +152,7 @@ private fun BoxScope.anchoredMenu(
         onDismissFinished = {},
         materialAnchor = glass,
         bottomReservedPx = bottomMarginPx,
-    ) { visible, backdrop, stacked, content ->
+    ) { visible, stacked, content ->
         val density = LocalDensity.current
         val anchorBounds = remember(show) { anchor.bounds() }
         val anchorWidth = with(density) { anchorBounds.width.toDp() }
@@ -175,7 +169,7 @@ private fun BoxScope.anchoredMenu(
             show = visible,
             onDismissRequest = onDismiss,
             anchor = glass,
-            backdrop = backdrop,
+            backdrop = null,
             anchorContent = {},
             visuals = ClearGlass.popupVisuals(),
             sizing = sizing,
@@ -204,14 +198,13 @@ internal fun GlassDropdownMenu(
 ) {
     MenuPopup(show, entries, onDismiss, onDismissFinished, onPicked, materialAnchor = glass) {
         visible,
-        backdrop,
         stacked,
         content ->
         GlassDropdownPopup(
             show = visible,
             onDismissRequest = onDismiss,
             anchorBounds = remember(show) { valueBounds() },
-            backdrop = backdrop,
+            backdrop = null,
             anchor = glass,
             visuals = ClearGlass.popupVisuals(),
             sizing = MenuSizing,
@@ -258,7 +251,6 @@ private fun MenuPopup(
         @Composable
         BoxScope.(
             visible: Boolean,
-            backdrop: Backdrop?,
             stacked: Boolean,
             content: @Composable ColumnScope.() -> Unit,
         ) -> Unit,
@@ -281,7 +273,6 @@ private fun MenuPopup(
             onClosed()
         }
     }
-    val backdrop = LocalPageBackdrop.current
     val headerArrow = CascadingPopupDefaults.arrowRotation(LocalLayoutDirection.current)
     val pick: (MenuItem) -> Unit = { item ->
         onPicked()
@@ -308,29 +299,19 @@ private fun MenuPopup(
         val imeBottomPx = WindowInsets.ime.getBottom(density)
         val extraBottom =
             with(density) { (bottomReservedPx() - imeBottomPx).coerceAtLeast(0).toDp() }
-        val primaryBackdrop = rememberLayerBackdrop()
-        val layeredBackdrop =
-            remember(backdrop, primaryBackdrop) {
-                backdrop?.let { StackedBackdrop(it, primaryBackdrop) }
-            }
         Box(Modifier.fillMaxSize().imePadding().padding(bottom = extraBottom)) {
-            Box(
-                if (child != null) Modifier.matchParentSize().layerBackdrop(primaryBackdrop)
-                else Modifier.matchParentSize(),
-            ) {
-                primary(show && entered, backdrop, show && childOpen) {
-                    // 全部包成一列：Miuix 的玻璃菜单估算高度时只量前 8 个子项，多出来的要滚动才看得到，逐行放的话七项加一条分隔线就把删除挤进了滚动区。
-                    // 量的是撑满面板的这一列，给二级菜单定最小宽度
-                    Column(
-                        Modifier.fillMaxWidth().onSizeChanged {
-                            primaryWidth = with(density) { it.width.toDp() }
-                        },
-                    ) {
-                        MenuRows(groups, onPick = pick) { item, rowBounds ->
-                            child = item
-                            childBounds = rowBounds
-                            childOpen = true
-                        }
+            primary(show && entered, show && childOpen) {
+                // 全部包成一列：Miuix 的玻璃菜单估算高度时只量前 8 个子项，多出来的要滚动才看得到，逐行放的话七项加一条分隔线就把删除挤进了滚动区。
+                // 量的是撑满面板的这一列，给二级菜单定最小宽度
+                Column(
+                    Modifier.fillMaxWidth().onSizeChanged {
+                        primaryWidth = with(density) { it.width.toDp() }
+                    },
+                ) {
+                    MenuRows(groups, onPick = pick) { item, rowBounds ->
+                        child = item
+                        childBounds = rowBounds
+                        childOpen = true
                     }
                 }
             }
@@ -338,7 +319,7 @@ private fun MenuPopup(
                 show = show && childOpen,
                 onDismissRequest = { childOpen = false },
                 anchorBounds = childBounds,
-                backdrop = layeredBackdrop,
+                backdrop = null,
                 materialAnchor = materialAnchor,
                 visuals = ClearGlass.popupVisuals(),
                 sizing = MenuSizing.copy(minWidth = maxOf(MenuSizing.minWidth, primaryWidth)),
@@ -376,26 +357,6 @@ private fun SecondaryMenuItems(
     // 行直接放进弹层，没有像一级菜单那样包成一列：超过 8 项时照 Miuix 的估高在弹层里滚动
     // 只有两层：再往下的项即使带 children 也当普通项选
     MenuRows(groups, onPick = onPick) { item, _ -> onPick(item) }
-}
-
-private class StackedBackdrop(private val page: Backdrop, private val primary: Backdrop) :
-    Backdrop {
-    override val isCoordinatesDependent = true
-    override val offsetResidualX: Float
-        get() = page.offsetResidualX
-
-    override val offsetResidualY: Float
-        get() = page.offsetResidualY
-
-    override fun DrawScope.drawBackdrop(
-        density: Density,
-        coordinates: LayoutCoordinates?,
-        layerBlock: (GraphicsLayerScope.() -> Unit)?,
-        downscaleFactor: Float,
-    ) {
-        with(page) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
-        with(primary) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
-    }
 }
 
 private val BlankMenuIcon =
@@ -659,18 +620,13 @@ private fun dropdownPillSurface(
     onClick: () -> Unit,
 ): Modifier {
     if (glass) {
-        val backdrop = currentGlassBackdrop()
         val (glassSurface, clipShape) =
             if (cornerRadius == null) {
-                Modifier.clearGlassCapsule(backdrop) to CircleShape
+                Modifier.clearGlassCapsule() to CircleShape
             } else {
                 val glassShape = remember(cornerRadius) { clearGlassShape(cornerRadius) }
                 val outlineShape = remember(glassShape) { glassOutlineShape(glassShape) }
-                Modifier.clearGlass(
-                    backdrop = backdrop,
-                    shape = glassShape,
-                    edgeShape = outlineShape,
-                ) to outlineShape
+                Modifier.clearGlass(shape = glassShape, edgeShape = outlineShape) to outlineShape
             }
         return Modifier.glassClickable(enabled = enabled, onClick = onClick)
             .then(glassSurface)

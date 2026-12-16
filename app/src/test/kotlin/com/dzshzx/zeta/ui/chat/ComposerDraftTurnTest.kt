@@ -36,7 +36,7 @@ class ComposerDraftTurnTest : ComposeUiTest() {
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},

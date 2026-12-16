@@ -44,7 +44,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.squircle.SquircleDefaults
 
 internal enum class PaneStop {
     Closed,
@@ -334,8 +333,7 @@ private fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifie
             if (r > 0.5f) {
                 val outerRadius = r + spread
                 val cx = rightEdge - r
-                val shoulderLeft =
-                    (rightEdge - ceil(SquircleDefaults.Extension * r)).coerceAtLeast(0f)
+                val shoulderLeft = (rightEdge - ceil(r)).coerceAtLeast(0f)
                 cornerPaint.shader = cornerCache.forRadius(r)
                 cornerPaint.alpha = shadowAlpha
 
@@ -392,7 +390,7 @@ private fun Modifier.paneDimBackdrop(
         val p = progress()
         if (p > 0f) {
             val r = PaneSheetMaxCorner.toPx() * p
-            val extent = ceil(SquircleDefaults.Extension * r) + 1f
+            val extent = ceil(r) + 1f
             val d = offsetPx()
             val left = (d - extent).coerceAtLeast(0f)
             val patchW = (d + 1f - left).coerceAtLeast(0f)

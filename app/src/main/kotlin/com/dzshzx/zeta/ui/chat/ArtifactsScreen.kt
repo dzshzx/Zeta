@@ -90,7 +90,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
-import com.dzshzx.zeta.ui.components.miuix.ScrollableBlurPositionKey
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextTag
@@ -98,10 +97,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
-import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
-import com.dzshzx.zeta.ui.components.miuix.scrollableBlurBlocked
-import com.dzshzx.zeta.ui.components.miuix.scrollableBlurPositionKey
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
@@ -799,27 +795,6 @@ private fun ArtifactDocumentPageContent(
         title = title,
         onBack = onBack,
         isContentScrolled = scrolled,
-        blurBlocked = {
-            scrollableBlurBlocked(
-                usesLazyList = usesLazyList,
-                listState = listState,
-                verticalScroll = verticalScrollState,
-                horizontalScroll = horizontalScrollState,
-            )
-        },
-        blurExtraKey = {
-            ArtifactDocumentBlurKey(
-                state = state,
-                wrapLines = wrapLines,
-                position =
-                    scrollableBlurPositionKey(
-                        usesLazyList = usesLazyList,
-                        listState = listState,
-                        verticalScroll = verticalScrollState,
-                        horizontalScroll = horizontalScrollState,
-                    ),
-            )
-        },
         actions = {
             val exportName = FileExport.safeDownloadName(docPath.ifBlank { title }, "document.txt")
             val exportMime = FileExport.normalizeMimeType(defaultMime, exportName)
@@ -883,12 +858,6 @@ private fun ArtifactDocumentPageContent(
     }
 }
 
-private data class ArtifactDocumentBlurKey(
-    val state: DocumentState,
-    val wrapLines: Boolean,
-    val position: ScrollableBlurPositionKey,
-)
-
 @Composable
 private fun ArtifactDocumentBody(
     state: DocumentState.Ready,
@@ -912,7 +881,7 @@ private fun ArtifactDocumentBody(
         LazyStaticMarkdown(
             content = body,
             tone = MarkdownTone.Answer,
-            modifier = Modifier.miuixPageScroll().invalidateBackdropOnLayoutChange(listState),
+            modifier = Modifier.miuixPageScroll(),
             contentPadding = padding,
             listState = listState,
         )
@@ -966,8 +935,7 @@ internal fun ArtifactPlainTextBody(
                 if (wrapLines) {
                     LazyColumn(
                         state = listState,
-                        modifier =
-                            Modifier.miuixPageScroll().invalidateBackdropOnLayoutChange(listState),
+                        modifier = Modifier.miuixPageScroll(),
                         contentPadding = padding,
                     ) {
                         items(lines) { Chunk(it) }

@@ -104,7 +104,7 @@ class ToolPermissionsDetailTest {
         testDeviceHarness(app, transport = transport).use { harness ->
             harness.settings.env = ENV
             compose.setContent {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     CompositionLocalProvider(
                         LocalSettings provides harness.settings,
                         LocalDeviceSettings provides harness.deviceSettings,
@@ -144,7 +144,7 @@ class ToolPermissionsDetailTest {
         testDeviceHarness(app, transport = transport).use { harness ->
             harness.settings.env = ENV
             compose.setContent {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     CompositionLocalProvider(
                         LocalSettings provides harness.settings,
                         LocalDeviceSettings provides harness.deviceSettings,
@@ -175,7 +175,7 @@ class ToolPermissionsDetailTest {
         testDeviceHarness(app, transport = transport).use { harness ->
             harness.settings.env = ENV
             compose.setContent {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     CompositionLocalProvider(
                         LocalSettings provides harness.settings,
                         LocalDeviceSettings provides harness.deviceSettings,
@@ -211,7 +211,7 @@ class ToolPermissionsDetailTest {
         testDeviceHarness(app, transport = transport).use { harness ->
             harness.settings.env = ENV
             compose.setContent {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     CompositionLocalProvider(
                         LocalSettings provides harness.settings,
                         LocalDeviceSettings provides harness.deviceSettings,
@@ -252,7 +252,7 @@ class ToolPermissionsDetailTest {
         testDeviceHarness(app, transport = transport).use { harness ->
             harness.settings.env = ENV
             compose.setContent {
-                ZetaTheme(windowBackdrop = false) {
+                ZetaTheme {
                     CompositionLocalProvider(
                         LocalSettings provides harness.settings,
                         LocalDeviceSettings provides harness.deviceSettings,

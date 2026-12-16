@@ -75,14 +75,11 @@ import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LocalOnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.PageTopBarTotalHeight
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
-import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.pane.PaneHorizontalPadding
 import com.dzshzx.zeta.ui.pane.SelectionHeader
 import com.dzshzx.zeta.ui.pane.SessionPane
@@ -104,7 +101,7 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 class UiAlignmentContractTest : ComposeUiTest() {
     private fun setThemedContent(fontScale: Float? = null, content: @Composable () -> Unit) {
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+            ZetaTheme {
                 if (fontScale == null) {
                     content()
                 } else {
@@ -169,7 +166,6 @@ class UiAlignmentContractTest : ComposeUiTest() {
                         PageTopBar(
                             title = "聊天",
                             isContentScrolled = false,
-                            backdrop = null,
                             navigationIcon = {
                                 IconActionButton(
                                     icon = MiuixSymbolIcons.Sidebar,
@@ -256,7 +252,6 @@ class UiAlignmentContractTest : ComposeUiTest() {
             PageTopBar(
                 title = "工具",
                 isContentScrolled = false,
-                backdrop = null,
                 actions = {
                     IconActionButton(MiuixSymbolIcons.Refresh, "刷新按钮") {}
                     IconActionButton(MiuixSymbolIcons.Add, "添加按钮") {}
@@ -603,23 +598,19 @@ class UiAlignmentContractTest : ComposeUiTest() {
         content: @Composable ColumnScope.() -> Unit,
     ): android.graphics.Bitmap {
         compose.setContent {
-            ZetaTheme(darkTheme = darkTheme, windowBackdrop = true) {
-                val backdrop = rememberPageBackdrop()
+            ZetaTheme(darkTheme = darkTheme) {
                 Scaffold {
                     Box(
                         Modifier.fillMaxSize()
-                            .background(if (darkTheme) Color.Black else Color.White)
-                            .pageBlurSource(backdrop),
+                            .background(if (darkTheme) Color.Black else Color.White),
                     )
-                    PageBlurHost(backdrop) {
-                        PageBottomSheet(
-                            show = true,
-                            onDismissRequest = {},
-                            title = title,
-                            bottomBar = bottomBar,
-                            content = content,
-                        )
-                    }
+                    PageBottomSheet(
+                        show = true,
+                        onDismissRequest = {},
+                        title = title,
+                        bottomBar = bottomBar,
+                        content = content,
+                    )
                 }
             }
         }

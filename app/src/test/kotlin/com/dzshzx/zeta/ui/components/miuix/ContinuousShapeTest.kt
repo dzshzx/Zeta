@@ -2,37 +2,34 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.RobolectricTests
-import kotlin.math.hypot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.experimental.categories.Category
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 class ContinuousShapeTest {
     private val density = Density(2f)
 
     @Test
-    fun clearGlassShapeEnablesContinuousSmoothing() {
+    fun clearGlassShapeUsesHardwareCircularCorners() {
         val shape = clearGlassShape(ZetaCorner.Sheet)
-        assertEquals(1f, shape.smoothing, 1e-4f)
-        assertTrue(shape.requiresContinuousMask(Size(600f, 800f), density))
+        assertEquals(0f, shape.smoothing, 1e-4f)
+        assertFalse(shape.requiresContinuousMask(Size(600f, 800f), density))
+        assertEquals(0f, CapsuleGlassShape.smoothing, 1e-4f)
     }
 
     @Test
-    fun continuousRoundedShapeProducesGenericContinuousOutline() {
+    fun continuousRoundedShapeProducesHardwareRoundedOutline() {
         val shape = ContinuousRoundedShape(ZetaCorner.Sheet)
         val outline = shape.createOutline(Size(600f, 800f), LayoutDirection.Ltr, density)
-        assertTrue("应输出连续曲率 Generic Path 而非固定圆弧 Rounded", outline is Outline.Generic)
+        assertTrue("应输出硬件解析 Outline.Rounded 以避免软件路径掩码纹理上传", outline is Outline.Rounded)
+        val rr = (outline as Outline.Rounded).roundRect
+        assertEquals(64f, rr.topLeftCornerRadius.x, 1e-3f)
+        assertEquals(64f, rr.bottomRightCornerRadius.y, 1e-3f)
+
         val zero = ContinuousRoundedShape(0.dp)
         assertTrue(
             zero.createOutline(Size(600f, 800f), LayoutDirection.Ltr, density) is Outline.Rectangle,
@@ -40,64 +37,12 @@ class ContinuousShapeTest {
     }
 
     @Test
-    fun continuousRoundedShapeStaysMonotonicAboveHalfHeightRatio() {
-        val buttonSize = Size(300f, 100f)
-        val d16 = topLeftCornerDistance(16.dp, buttonSize)
-        val d20 = topLeftCornerDistance(20.dp, buttonSize)
-        val d22 = topLeftCornerDistance(22.dp, buttonSize)
-        val d25 = topLeftCornerDistance(25.dp, buttonSize)
-        assertTrue("20dp 内缩深度（$d20）应明显大于 16dp（$d16）", d20 - d16 > 2.5f)
-        assertTrue("22dp 内缩深度（$d22）应大于 20dp（$d20）", d22 - d20 > 1.0f)
-        assertTrue("25dp 内缩深度（$d25）应大于 22dp（$d22）", d25 - d22 > 1.5f)
-        assertEquals("20dp 对角内缩应与标准同心深度 r*(√2-1) 贴合", 40f * 0.41421356f, d20, 0.8f)
-    }
-
-    @Test
-    fun continuousRoundedShapeBlendedCornerStaysStrictlyConvex() {
+    fun continuousRoundedShapeClampsOversizedRadiiProportionally() {
+        val shape = ContinuousRoundedShape(60.dp)
         val outline =
-            ContinuousRoundedShape(20.dp)
-                .createOutline(Size(300f, 100f), LayoutDirection.Ltr, density) as Outline.Generic
-        val raw = outline.path.asAndroidPath().approximate(0.05f)
-        val xs = ArrayList<Float>()
-        val ys = ArrayList<Float>()
-        var i = 0
-        while (i + 2 < raw.size) {
-            val x = raw[i + 1]
-            val y = raw[i + 2]
-            if (xs.isEmpty() || hypot(x - xs.last(), y - ys.last()) > 0.25f) {
-                xs.add(x)
-                ys.add(y)
-            }
-            i += 3
-        }
-        assertTrue("路径应有足够采样点验证凸性", xs.size > 20)
-        for (k in 1 until xs.size - 1) {
-            val ax = xs[k] - xs[k - 1]
-            val ay = ys[k] - ys[k - 1]
-            val bx = xs[k + 1] - xs[k]
-            val by = ys[k + 1] - ys[k]
-            val cross = ax * by - ay * bx
-            assertTrue("过渡区间曲线出现内凹折角：k=$k cross=$cross", cross >= -1e-2f)
-        }
-    }
-
-    private fun topLeftCornerDistance(radius: Dp, size: Size): Float {
-        val outline =
-            ContinuousRoundedShape(radius).createOutline(size, LayoutDirection.Ltr, density)
-                as Outline.Generic
-        val pts = outline.path.asAndroidPath().approximate(0.1f)
-        val limit = minOf(size.width, size.height) * 0.5f + 1f
-        var best = Float.MAX_VALUE
-        var i = 0
-        while (i + 2 < pts.size) {
-            val x = pts[i + 1]
-            val y = pts[i + 2]
-            if (x <= limit && y <= limit) {
-                best = minOf(best, hypot(x, y))
-            }
-            i += 3
-        }
-        return best
+            shape.createOutline(Size(100f, 80f), LayoutDirection.Ltr, density) as Outline.Rounded
+        assertEquals(40f, outline.roundRect.topLeftCornerRadius.x, 1e-3f)
+        assertEquals(40f, outline.roundRect.bottomRightCornerRadius.y, 1e-3f)
     }
 
     @Test
@@ -109,13 +54,23 @@ class ContinuousShapeTest {
                 bottomEnd = ZetaCorner.Micro,
                 bottomStart = ZetaCorner.Surface,
             )
-        val ltr = shape.createOutline(Size(200f, 120f), LayoutDirection.Ltr, density)
-        val rtl = shape.createOutline(Size(200f, 120f), LayoutDirection.Rtl, density)
-        assertTrue(ltr is Outline.Generic)
-        assertTrue(rtl is Outline.Generic)
+        val ltr =
+            shape.createOutline(Size(200f, 120f), LayoutDirection.Ltr, density) as Outline.Rounded
+        val rtl =
+            shape.createOutline(Size(200f, 120f), LayoutDirection.Rtl, density) as Outline.Rounded
+        assertEquals(40f, ltr.roundRect.bottomLeftCornerRadius.x, 1e-3f)
+        assertEquals(8f, ltr.roundRect.bottomRightCornerRadius.x, 1e-3f)
+        assertEquals(8f, rtl.roundRect.bottomLeftCornerRadius.x, 1e-3f)
+        assertEquals(40f, rtl.roundRect.bottomRightCornerRadius.x, 1e-3f)
+
         val abs = AbsoluteSquircleShape(0.dp, ZetaCorner.Panel, ZetaCorner.Panel, 0.dp)
-        assertTrue(
-            abs.createOutline(Size(200f, 400f), LayoutDirection.Ltr, density) is Outline.Generic,
-        )
+        val absLtr =
+            abs.createOutline(Size(200f, 400f), LayoutDirection.Ltr, density) as Outline.Rounded
+        val absRtl =
+            abs.createOutline(Size(200f, 400f), LayoutDirection.Rtl, density) as Outline.Rounded
+        assertEquals(0f, absLtr.roundRect.topLeftCornerRadius.x, 1e-3f)
+        assertEquals(48f, absLtr.roundRect.topRightCornerRadius.x, 1e-3f)
+        assertEquals(0f, absRtl.roundRect.topLeftCornerRadius.x, 1e-3f)
+        assertEquals(48f, absRtl.roundRect.topRightCornerRadius.x, 1e-3f)
     }
 }

@@ -66,7 +66,7 @@ class ConversationSidePaneMotionTest {
         visible = initiallyVisible
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+            ZetaTheme(darkTheme = false) {
                 ConversationSidePaneScaffold(
                     visible = visible,
                     backHandlerEnabled = backEnabled,

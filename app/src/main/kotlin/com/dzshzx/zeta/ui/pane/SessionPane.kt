@@ -47,15 +47,9 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSessionList
-import com.dzshzx.zeta.ui.components.miuix.BlurInteractionTracker
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
-import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
-import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
-import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
-import com.dzshzx.zeta.ui.components.miuix.trackBlurInteraction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -246,10 +240,7 @@ private fun SessionPaneBody(
             actions = actions,
         )
 
-    val parentBackdrop = LocalPageBackdrop.current as? PageLayerBackdrop
     val fadeColor = paneBaseColor()
-    val paneBackdrop = rememberPageBackdrop(parent = parentBackdrop, backgroundColor = fadeColor)
-    val interaction = remember { BlurInteractionTracker() }
     val density = LocalDensity.current
     var headerHeightPx by remember { mutableIntStateOf(0) }
     var footerHeightPx by remember { mutableIntStateOf(0) }
@@ -268,10 +259,8 @@ private fun SessionPaneBody(
     val isTopScrolled = remember(topScrolled) { { topScrolled.value } }
 
     CompositionLocalProvider(LocalHostName provides rowHostName(deviceSettings)) {
-        Box(modifier = modifier.width(width).fillMaxSize().trackBlurInteraction(interaction)) {
+        Box(modifier = modifier.width(width).fillMaxSize()) {
             PaneListLayer(
-                activeBackdrop = paneBackdrop.takeIf { revealed },
-                interaction = interaction,
                 fadeColor = fadeColor,
                 sessionList = sessionList,
                 listState = listState,
@@ -287,70 +276,68 @@ private fun SessionPaneBody(
                 onCancelDrag = cancelDrag,
                 onOpenBackgroundTasks = onOpenBackgroundTasks,
             )
-            PageBlurHost(paneBackdrop.takeIf { revealed }) {
-                PaneTopOverlay(
-                    isScrolled = isTopScrolled,
-                    surface = fadeColor,
-                    onHeightChanged = { headerHeightPx = it },
-                ) {
-                    PaneHeaderBar(
-                        selecting = flow.selecting,
-                        onCancelDrag = cancelDrag,
-                        chosenCount = chosen.size,
-                        allSelected = allSelected(flow.selectedIds, selectable),
-                        canSelectAll = selectable.isNotEmpty(),
-                        onToggleAll = { flow = flow.toggleSelectAll(selectable) },
-                        onExitSelection = exitSelection,
-                        onNewChat = {
-                            cancelDrag()
-                            onNewChat()
-                        },
-                    )
-                }
-                PaneBottomOverlay(
-                    surface = fadeColor,
-                    onHeightChanged = { footerHeightPx = it },
-                ) {
-                    PaneFooter(
-                        selecting = flow.selecting,
-                        actionEpoch = flow.actionEpoch,
-                        chosen = chosen,
-                        sessionList = sessionList,
-                        platform = platform,
-                        exporter = exporter,
-                        query = query,
-                        searchExpanded = effectiveSearchExpanded,
-                        searching = searching,
-                        showArchived = flow.showArchived,
-                        archivedCount = groups.archived.size,
-                        onQueryChange = { query = it },
-                        onSearchExpandedChange = { flow = flow.setSearchExpanded(it) },
-                        onShowArchived = { show ->
-                            if (show) reorderState.cancel()
-                            flow = flow.setShowArchived(show)
-                        },
-                        onOpenSettings = {
-                            cancelDrag()
-                            onOpenSettings()
-                        },
-                        onConfirm = { epoch, prompt ->
-                            flow = flow.openConfirmIfCurrent(epoch, prompt)
-                        },
-                        onBatchDelete = { skipped, removable ->
-                            flow = flow.openBatchDelete(removable, skipped)
-                        },
-                        onDropFar = dropFar,
-                        onExitSelection = { epoch -> flow = flow.exitSelectionIfCurrent(epoch) },
-                    )
-                }
-                DraggedSessionOverlay(
-                    state = reorderState,
-                    minTopPx = headerHeightPx,
-                    currentSessionId = currentSessionId,
-                    statusOf = statusOf,
-                    drafts = drafts,
+            PaneTopOverlay(
+                isScrolled = isTopScrolled,
+                surface = fadeColor,
+                onHeightChanged = { headerHeightPx = it },
+            ) {
+                PaneHeaderBar(
+                    selecting = flow.selecting,
+                    onCancelDrag = cancelDrag,
+                    chosenCount = chosen.size,
+                    allSelected = allSelected(flow.selectedIds, selectable),
+                    canSelectAll = selectable.isNotEmpty(),
+                    onToggleAll = { flow = flow.toggleSelectAll(selectable) },
+                    onExitSelection = exitSelection,
+                    onNewChat = {
+                        cancelDrag()
+                        onNewChat()
+                    },
                 )
             }
+            PaneBottomOverlay(
+                surface = fadeColor,
+                onHeightChanged = { footerHeightPx = it },
+            ) {
+                PaneFooter(
+                    selecting = flow.selecting,
+                    actionEpoch = flow.actionEpoch,
+                    chosen = chosen,
+                    sessionList = sessionList,
+                    platform = platform,
+                    exporter = exporter,
+                    query = query,
+                    searchExpanded = effectiveSearchExpanded,
+                    searching = searching,
+                    showArchived = flow.showArchived,
+                    archivedCount = groups.archived.size,
+                    onQueryChange = { query = it },
+                    onSearchExpandedChange = { flow = flow.setSearchExpanded(it) },
+                    onShowArchived = { show ->
+                        if (show) reorderState.cancel()
+                        flow = flow.setShowArchived(show)
+                    },
+                    onOpenSettings = {
+                        cancelDrag()
+                        onOpenSettings()
+                    },
+                    onConfirm = { epoch, prompt ->
+                        flow = flow.openConfirmIfCurrent(epoch, prompt)
+                    },
+                    onBatchDelete = { skipped, removable ->
+                        flow = flow.openBatchDelete(removable, skipped)
+                    },
+                    onDropFar = dropFar,
+                    onExitSelection = { epoch -> flow = flow.exitSelectionIfCurrent(epoch) },
+                )
+            }
+            DraggedSessionOverlay(
+                state = reorderState,
+                minTopPx = headerHeightPx,
+                currentSessionId = currentSessionId,
+                statusOf = statusOf,
+                drafts = drafts,
+            )
         }
     }
 
