@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
@@ -331,7 +332,10 @@ func clearRelaySettings(home string, clearProvider, clearModel bool, prevModel s
 }
 
 func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, existed bool) bool) error {
-	path := agySettingsPath(home)
+	path, err := resolveSettingsWritePath(agySettingsPath(home))
+	if err != nil {
+		return err
+	}
 	obj, existed, err := loadAgySettingsMap(path)
 	if err != nil {
 		return err
@@ -344,6 +348,45 @@ func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, 
 		return err
 	}
 	return atomicfile.Write(path, append(encoded, '\n'), 0o600)
+}
+
+// resolveSettingsWritePath 解析 settings.json 的写入目标路径，在目标文件已存在或为悬空符号链接时
+// 均追踪到最终目标以避免原子替换破坏符号链接，同时限制跳数以拦截循环链接。
+func resolveSettingsWritePath(path string) (string, error) {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	cur := path
+	const maxSymlinkHops = 40
+	for range maxSymlinkHops {
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				break
+			}
+			return "", err
+		}
+		if fi.Mode()&os.ModeSymlink == 0 {
+			break
+		}
+		target, err := os.Readlink(cur)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(cur), target)
+		}
+		cur = filepath.Clean(target)
+	}
+	if fi, err := os.Lstat(cur); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return "", &os.PathError{Op: "readlink", Path: path, Err: syscall.ELOOP}
+	}
+	if realDir, err := filepath.EvalSymlinks(filepath.Dir(cur)); err == nil {
+		cur = filepath.Join(realDir, filepath.Base(cur))
+	}
+	return cur, nil
 }
 
 func loadAgySettingsMap(path string) (map[string]json.RawMessage, bool, error) {

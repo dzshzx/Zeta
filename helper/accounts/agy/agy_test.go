@@ -145,6 +145,93 @@ func TestRelaySettingsHooksRestoreAndValidate(t *testing.T) {
 	}
 }
 
+func TestRelaySettingsPreservesSymlink(t *testing.T) {
+	home, h := loggedInAgy(t)
+	ctx := context.Background()
+	saveRelays(t, h, accounts.RelayInput{Name: "r1", Model: "gemini-2.5-pro"})
+
+	targetDir := t.TempDir()
+	target := filepath.Join(targetDir, "settings.json")
+	if err := os.WriteFile(target, []byte(`{"model":"user-model","ui":{"theme":"dark"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := agySettingsPath(home)
+	if err := os.MkdirAll(filepath.Dir(linkPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, linkPath); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+
+	if err := h.Switch(ctx, "r1"); err != nil {
+		t.Fatalf("Switch r1: %v", err)
+	}
+	fi, err := os.Lstat(linkPath)
+	if err != nil {
+		t.Fatalf("Lstat settings.json: %v", err)
+	}
+	if fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("settings.json symlink was replaced by regular file")
+	}
+	if got := readAgySettings(t, home); !reflect.DeepEqual(got, map[string]any{
+		"model":         "gemini-2.5-pro",
+		"modelProvider": "gemini",
+		"ui":            map[string]any{"theme": "dark"},
+	}) {
+		t.Fatalf("settings.json = %v", got)
+	}
+	if err := h.Switch(ctx, "agy-a"); err != nil {
+		t.Fatalf("Switch agy-a: %v", err)
+	}
+	if fi, err := os.Lstat(linkPath); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("settings.json symlink lost after switching back: %v", err)
+	}
+	if got := readAgySettings(t, home); !reflect.DeepEqual(got, map[string]any{
+		"model": "user-model",
+		"ui":    map[string]any{"theme": "dark"},
+	}) {
+		t.Fatalf("settings.json after restore = %v", got)
+	}
+
+	// 悬空相对符号链接：目标文件尚不存在时应创建目标文件并保留符号链接。
+	danglingRel := filepath.Join("..", "dotfiles-agy", "settings.json")
+	danglingTarget := filepath.Clean(filepath.Join(filepath.Dir(linkPath), danglingRel))
+	if err := os.Remove(linkPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(danglingRel, linkPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Switch(ctx, "r1"); err != nil {
+		t.Fatalf("Switch r1 on dangling symlink: %v", err)
+	}
+	if fi, err := os.Lstat(linkPath); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("dangling symlink was replaced by regular file: %v", err)
+	}
+	if _, err := os.Stat(danglingTarget); err != nil {
+		t.Fatalf("dangling target was not created at %s: %v", danglingTarget, err)
+	}
+	if got := readAgySettings(t, home); !reflect.DeepEqual(got, map[string]any{
+		"model":         "gemini-2.5-pro",
+		"modelProvider": "gemini",
+	}) {
+		t.Fatalf("dangling symlink settings.json = %v", got)
+	}
+
+	// 循环符号链接：应报错且不覆盖原符号链接。
+	loopA := filepath.Join(t.TempDir(), "loop-a.json")
+	loopB := filepath.Join(filepath.Dir(loopA), "loop-b.json")
+	if err := os.Symlink(loopB, loopA); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(loopA, loopB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveSettingsWritePath(loopA); err == nil {
+		t.Fatalf("resolveSettingsWritePath(loop) = nil, want error")
+	}
+}
+
 func TestRelayRefusedWhenAgySettingsInvalidOrUnreadable(t *testing.T) {
 	home, h := loggedInAgy(t)
 	ctx := context.Background()

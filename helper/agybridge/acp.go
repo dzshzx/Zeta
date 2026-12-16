@@ -7,10 +7,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"io"
-	"net/url"
-	"os"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -58,116 +55,45 @@ func acpClientConfig(onNotify func(string, json.RawMessage), onReq func(json.Raw
 	}
 }
 
-// acpStartConfig 描述启动 agy acp 子进程及其附属回环反代的选项。
-type acpStartConfig struct {
-	Bin               string
-	Home              string
-	Cwd               string
-	ExtraDirs         []string
-	Agent             string
-	Sandbox           bool
-	CloudCodeProxy    bool
-	CloudCodeEndpoint string
-	Stderr            io.Writer
-	OnNotify          func(string, json.RawMessage)
-	OnRequest         func(json.RawMessage, string, json.RawMessage)
-}
-
-func buildACPArgs(cfg acpStartConfig) []string {
+func buildACPArgs(opts bridgekit.Options) []string {
 	args := []string{"acp", "--process-per-session", "--disable-telemetry"}
-	if cfg.CloudCodeEndpoint != "" {
-		args = append(args, "--cloud_code_endpoint="+cfg.CloudCodeEndpoint)
-	}
-	for _, d := range cfg.ExtraDirs {
+	for _, d := range opts.ExtraDirs {
 		if d != "" {
 			args = append(args, "--add-dir", d)
 		}
 	}
-	if cfg.Agent != "" {
-		args = append(args, "--agent", cfg.Agent)
+	if opts.Agent != "" {
+		args = append(args, "--agent", opts.Agent)
 	}
-	if cfg.Sandbox {
+	if opts.Sandbox {
 		args = append(args, "--sandbox")
 	}
 	return args
 }
 
-func startACP(cfg acpStartConfig) (*bridgekit.Client, error) {
-	agyBin := cfg.Bin
+func startACP(agyBin, home string, opts bridgekit.Options, stderr io.Writer, onNotify func(string, json.RawMessage), onReq func(json.RawMessage, string, json.RawMessage)) (*bridgekit.Client, error) {
 	if agyBin == "" {
 		agyBin = "agy"
 	}
-	var proxy *cloudCodeProxy
-	if cfg.CloudCodeProxy && cfg.CloudCodeEndpoint == "" {
-		var err error
-		proxy, err = startCloudCodeProxy("")
-		if err != nil {
-			return nil, err
-		}
-		cfg.CloudCodeEndpoint = proxy.URL()
-	}
-	env := []string{"BROWSER=true"}
-	if isLoopbackURL(cfg.CloudCodeEndpoint) {
-		env = append(env, loopbackNoProxyEnv()...)
-	}
-	clientCfg := acpClientConfig(cfg.OnNotify, cfg.OnRequest)
-	clientCfg.OnClose = proxy.Close
-	client, err := bridgekit.StartClient(bridgekit.StartConfig{
-		Bin:    harnessdef.LookCLI(agyBin, cfg.Home),
-		Args:   buildACPArgs(cfg),
-		Cwd:    cfg.Cwd,
-		Home:   cfg.Home,
-		Env:    env,
-		Stderr: cfg.Stderr,
-		Client: clientCfg,
+	return bridgekit.StartClient(bridgekit.StartConfig{
+		Bin:    harnessdef.LookCLI(agyBin, home),
+		Args:   buildACPArgs(opts),
+		Cwd:    opts.Cwd,
+		Home:   home,
+		Env:    []string{"BROWSER=true"},
+		Stderr: stderr,
+		Client: acpClientConfig(onNotify, onReq),
 	})
-	if err != nil {
-		proxy.Close()
-		return nil, err
-	}
-	return client, nil
-}
-
-func isLoopbackURL(raw string) bool {
-	if raw == "" {
-		return false
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return false
-	}
-	host := strings.ToLower(u.Hostname())
-	return host == "127.0.0.1" || host == "localhost" || host == "::1"
-}
-
-func loopbackNoProxyEnv() []string {
-	merged := mergeNoProxyList(cmp.Or(os.Getenv("NO_PROXY"), os.Getenv("no_proxy")), "127.0.0.1", "localhost")
-	return []string{"NO_PROXY=" + merged, "no_proxy=" + merged}
-}
-
-func mergeNoProxyList(existing string, required ...string) string {
-	var items []string
-	for part := range strings.SplitSeq(existing, ",") {
-		if trimmed := strings.TrimSpace(part); trimmed != "" {
-			items = append(items, trimmed)
-		}
-	}
-	for _, req := range required {
-		if !slices.ContainsFunc(items, func(s string) bool { return strings.EqualFold(s, req) }) {
-			items = append(items, req)
-		}
-	}
-	return strings.Join(items, ",")
 }
 
 // ClientVersion 是 CLI 入口（Run）与 ProbeModels 握手时报给 agy 的默认客户端版本；
 // 进程内调用优先使用 RunOptions.ClientVersion。
 var ClientVersion = "dev"
 
-// minAgyVersion：Zeta 依赖 agy 1.5.28 的逐轮分叉（session/fork _meta.jetbrains.air.fork.messageId）与 `agy login --no-browser`。
+// minAgyVersion：Zeta 要求 agy >= 1.5.32（默认开启 outbound gzip、逐轮分叉 session/fork _meta.jetbrains.air.fork.messageId 与 `agy login --no-browser`）。
 var (
-	minAgyVersion      = [3]int{1, 5, 28}
-	minAgyVersionLabel = "1.5.28"
+	minAgyVersion      = [3]int{1, 5, 32}
+	minAgyVersionLabel = "1.5.32"
 	semverTriplet      = regexp.MustCompile(`\b(\d+)\.(\d+)\.(\d+)`)
 )
 

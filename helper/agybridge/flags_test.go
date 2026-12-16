@@ -17,27 +17,21 @@ func TestParseArgsAndBuildACPArgs(t *testing.T) {
 		"--add-dir", "/extra/two with space",
 		"--sandbox",
 	})
-	got := buildACPArgs(acpStartConfig{
-		ExtraDirs:         opts.ExtraDirs,
-		Agent:             opts.Agent,
-		Sandbox:           opts.Sandbox,
-		CloudCodeEndpoint: "http://127.0.0.1:43210",
-	})
+	got := buildACPArgs(opts)
 	want := []string{
 		"acp", "--process-per-session", "--disable-telemetry",
-		"--cloud_code_endpoint=http://127.0.0.1:43210",
 		"--add-dir", "/extra/one",
 		"--add-dir", "/extra/two with space",
 		"--agent", "reviewer",
 		"--sandbox",
 	}
 	if !slices.Equal(got, want) {
-		t.Fatalf("buildACPArgs(with endpoint) = %v, want %v", got, want)
+		t.Fatalf("buildACPArgs = %v, want %v", got, want)
 	}
 
-	gotNoEndpoint := buildACPArgs(acpStartConfig{})
-	wantNoEndpoint := []string{"acp", "--process-per-session", "--disable-telemetry"}
-	if !slices.Equal(gotNoEndpoint, wantNoEndpoint) {
-		t.Fatalf("buildACPArgs(empty endpoint) = %v, want %v", gotNoEndpoint, wantNoEndpoint)
+	gotDefault := buildACPArgs(bridgekit.Options{})
+	wantDefault := []string{"acp", "--process-per-session", "--disable-telemetry"}
+	if !slices.Equal(gotDefault, wantDefault) {
+		t.Fatalf("buildACPArgs(default) = %v, want %v", gotDefault, wantDefault)
 	}
 }
