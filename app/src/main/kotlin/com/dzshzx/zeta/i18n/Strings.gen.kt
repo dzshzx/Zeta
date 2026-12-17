@@ -3151,7 +3151,7 @@ object Strings {
     fun sidebarUnpin(): String = catalog.say("sidebarUnpin")
 
     /**
-     * 「置顶对话」
+     * 「置顶」
      *
      * 会话长按菜单的一项。
      */
