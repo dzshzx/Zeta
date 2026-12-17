@@ -271,7 +271,7 @@ internal constructor(
     }
 
     fun logout(backend: String, harness: String) {
-        if (runtime.closed.get()) throw HubException(Strings.coreNoLinuxEnv())
+        if (runtime.closed.get()) throw HubException(Strings.coreHubNotRunning())
         val client = runtime.obtainClientOrThrow()
         client.call("accounts.logout", targetParams(track(backend, harness)), LOGOUT_TIMEOUT_MS)
     }
@@ -323,7 +323,7 @@ internal constructor(
         draft: RelayDraft,
         create: Boolean,
     ): String? {
-        val client = runtime.obtainClient() ?: return Strings.coreNoLinuxEnv()
+        val client = runtime.obtainClient() ?: return Strings.coreHubNotRunning()
         val editName = if (create) "" else draft.name.trim()
         return runCatching {
                 client.call(
@@ -370,7 +370,7 @@ internal constructor(
     }
 
     private fun runRemoveRelay(target: AccountsTargetKey, name: String): String? {
-        val client = runtime.obtainClient() ?: return Strings.coreNoLinuxEnv()
+        val client = runtime.obtainClient() ?: return Strings.coreHubNotRunning()
         return runCatching {
                 client.call(
                     "relay.remove",
@@ -419,7 +419,7 @@ internal constructor(
         existingRelay: Boolean,
     ): Result<List<RelayModel>> {
         val client =
-            runtime.obtainClient() ?: return Result.failure(ServeError(Strings.coreNoLinuxEnv()))
+            runtime.obtainClient() ?: return Result.failure(ServeError(Strings.coreHubNotRunning()))
         val editName = if (existingRelay) draft.name.trim() else ""
         return runCatching {
             client.call(

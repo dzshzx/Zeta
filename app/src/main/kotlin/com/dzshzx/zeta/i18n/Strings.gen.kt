@@ -5209,6 +5209,13 @@ object Strings {
     fun coreHubDeletedDevice(): String = catalog.say("coreHubDeletedDevice")
 
     /**
+     * 「Zeta 中枢未运行，请稍后重试」
+     *
+     * 账号或中转操作触发时，应用内的 Zeta 中枢尚未运行或已关闭时的通用兜底提示。
+     */
+    fun coreHubNotRunning(): String = catalog.say("coreHubNotRunning")
+
+    /**
      * 「{hours} 小时 {minutes} 分」
      *
      * 后台任务跑了多久（一小时以上）；minutes 补足两位。
@@ -6268,7 +6275,7 @@ object Strings {
     /**
      * 「刷新」
      *
-     * 文件浏览页、远程目录选择页顶栏的刷新键（读屏念的名字）。
+     * 文件浏览页顶栏的刷新键（读屏念的名字）。
      */
     fun setupLinuxFilesRefresh(): String = catalog.say("setupLinuxFilesRefresh")
 
@@ -17184,6 +17191,20 @@ object Strings {
      * 修改默认工作目录时设备「连接」开关关闭时的确认框正文。
      */
     fun dirPickerOffMessage(device: String, path: String): String = catalog.say("dirPickerOffMessage", mapOf("device" to device, "path" to path))
+
+    /**
+     * 「刷新」
+     *
+     * 远程目录选择页顶栏的刷新键（读屏念的名字）。
+     */
+    fun dirPickerRefresh(): String = catalog.say("dirPickerRefresh")
+
+    /**
+     * 「上级目录」
+     *
+     * 远程目录选择列表第一行：回上一级。
+     */
+    fun dirPickerParent(): String = catalog.say("dirPickerParent")
 
     /**
      * 「更多操作」

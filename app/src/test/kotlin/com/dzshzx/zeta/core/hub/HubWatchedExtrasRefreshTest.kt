@@ -144,7 +144,7 @@ class HubWatchedExtrasRefreshTest {
 
         bridge.conversations.syncTimeZone("Asia/Shanghai")
         settle()
-        assertEquals("local.set_timezone", transport.recordedCalls.first().method)
+        assertEquals("app.set_timezone", transport.recordedCalls.first().method)
         assertEquals(
             "node",
             transport.calls("agent_tree").single().params["node_id"]?.jsonPrimitive?.content,
@@ -161,7 +161,7 @@ class HubWatchedExtrasRefreshTest {
         transport.clearCalls()
         bridge.conversations.syncTimeZone("America/New_York")
         settle()
-        assertEquals(listOf("local.set_timezone"), transport.recordedCalls.map { it.method })
+        assertEquals(listOf("app.set_timezone"), transport.recordedCalls.map { it.method })
     }
 
     @Test

@@ -1127,7 +1127,7 @@ internal constructor(
 
     fun syncTimeZone(timeZone: String) =
         callIfRunning(
-            "local.set_timezone",
+            "app.set_timezone",
             HubWireJson.encodeObject(
                 SetTimeZoneParamsWire.serializer(),
                 SetTimeZoneParamsWire(timeZone),
