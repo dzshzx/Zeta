@@ -77,6 +77,7 @@ func (r *ArtifactReader) head(path, name string, info os.FileInfo) artifactHead 
 }
 
 // List 列出 <agyDir>/brain/<sessionID> 下的可见产物（排除 .system_generated、.zeta_*、*.metadata.json）。
+// 用户发的图不在里面：agy 1.5.32 与 1.6.0 都把它存到 brain/<sessionID>/.user_uploaded/uploaded_media_<毫秒>.<扩展名>，不在根目录。
 func (r *ArtifactReader) List(agyDir, sessionID string) []ArtifactInfo {
 	root, ok := resolveBrainDir(agyDir, sessionID)
 	if !ok {

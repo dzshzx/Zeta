@@ -50,6 +50,29 @@ func artifactKindsFixture(t *testing.T) (agyDir, brain string, png []byte, kinds
 	return agyDir, brain, png, kinds
 }
 
+// 目录布局取自 agy 1.6.0（agy acp 与 agy server 相同）：用户发的图在 .user_uploaded/ 下，scratch 是空的工作目录，
+// 没随会话发出的上传图在 brain/tempmediaStorage/。它们都不是产物，也不能按产物取。
+func TestUserUploadsAreNotArtifacts(t *testing.T) {
+	agyDir := t.TempDir()
+	brain := filepath.Join(agyDir, "brain", imageTestSID)
+	upload := "uploaded_media_1797529610871.png"
+	mustWrite(t, filepath.Join(brain, ".user_uploaded", upload), testPNG("red"))
+	mustWrite(t, filepath.Join(agyDir, "brain", "tempmediaStorage", "media_1797530990306_37e76f73.png"), testPNG("green"))
+	if err := os.MkdirAll(filepath.Join(brain, "scratch"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(brain, "plan.md"), []byte("# 计划"))
+	got := new(ArtifactReader).List(agyDir, imageTestSID)
+	if len(got) != 1 || got[0].Name != "plan.md" {
+		t.Fatalf("产物 = %+v，应只有 plan.md", got)
+	}
+	for _, name := range []string{".user_uploaded", upload, ".user_uploaded/" + upload} {
+		if _, err := ReadArtifact(agyDir, imageTestSID, name); err == nil {
+			t.Errorf("%s 不应能按产物读", name)
+		}
+	}
+}
+
 func TestArtifactKinds(t *testing.T) {
 	agyDir, brain, _, kinds := artifactKindsFixture(t)
 	realBrain, err := filepath.EvalSymlinks(brain)
