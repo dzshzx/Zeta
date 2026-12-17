@@ -34,6 +34,7 @@ TEST_APK=devicetest/build/outputs/apk/debug/devicetest-debug.apk
 SRC=devicetest/src/main/kotlin
 limit=${ZETA_DEVICETEST_TIMEOUT:-600}
 source tools/config.sh
+source tools/ssh-fixture.sh
 adb() { "$ADB" -s "$EMU_SERIAL" "$@"; }
 
 # 短类名换成全名：在 devicetest 的源码里找这个类所在的文件，取它的 package
@@ -51,7 +52,6 @@ done
 stamp=$(date +%Y%m%d-%H%M%S)-$$
 OUT=$ZETA_ROOT/build/devicetest/$stamp
 DEVICE_OUT=/data/local/tmp/zeta-devicetest/$stamp
-DEVICE_KEY_PATH=/data/local/tmp/zeta-devicetest-$stamp.key
 mkdir -p "$OUT"
 exec > >(tee -a "$OUT/run.log") 2>&1
 echo "产物目录：$OUT（设备：模拟器）"
@@ -63,18 +63,7 @@ bash -c 'a=(1); coproc P { true; }; wait "$P_PID"' >/dev/null 2>&1 || { echo "�
 for bin in jq flock ssh-keygen; do
   command -v "$bin" >/dev/null 2>&1 || { echo "远程测试夹具缺少依赖：$bin" >&2; exit 1; }
 done
-SSHD_BIN=$(command -v sshd 2>/dev/null || echo /usr/sbin/sshd)
-[[ -x $SSHD_BIN ]] || { echo "远程测试夹具缺少 sshd（检查 /usr/sbin/sshd）" >&2; exit 1; }
-
-pick_port() {
-  local p
-  for _ in $(seq 1 50); do
-    p=$((28000 + RANDOM % 20000))
-    [[ -z $(ss -Hltn "sport = :$p" 2>/dev/null) ]] && { printf '%d' "$p"; return 0; }
-  done
-  echo "找不到空闲本地端口" >&2
-  return 1
-}
+SSHD_BIN=$(zeta_sshd_bin)
 
 REMOTE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/zeta-dt-XXXXXX")
 REMOTE_HOME=$REMOTE_TMP/home
@@ -101,34 +90,14 @@ if [[ -n $build ]]; then
   echo "构建 $(took "$t0") 秒"
 fi
 "$ZETA_ROOT/tools/vd" --build-only
-mkdir -p "$REMOTE_HOME/.ssh" "$REMOTE_TMP/bin"
-chmod 700 "$REMOTE_HOME/.ssh"
+mkdir -p "$REMOTE_TMP/bin"
 go build -o "$REMOTE_PHONE_BIN" ./helper
 [[ -x $REMOTE_PHONE_BIN ]] || { echo "测试版 zeta-phone-use 不可执行：$REMOTE_PHONE_BIN" >&2; exit 1; }
-ssh-keygen -q -t ed25519 -N "" -f "$REMOTE_TMP/host_key"
-REMOTE_HOST_KEY=$(awk '{print $2}' "$REMOTE_TMP/host_key.pub")
-ssh-keygen -q -t ed25519 -N "" -f "$REMOTE_TMP/id_ed25519"
-cp "$REMOTE_TMP/id_ed25519.pub" "$REMOTE_HOME/.ssh/authorized_keys"
-chmod 600 "$REMOTE_HOME/.ssh/authorized_keys"
 REMOTE_CTL_TOKEN=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
-ssh_port=$(pick_port)
-ctl_port=$(pick_port)
-while [[ $ctl_port == "$ssh_port" ]]; do ctl_port=$(pick_port); done
-cat >"$REMOTE_TMP/sshd_config" <<EOF
-ListenAddress 127.0.0.1:$ssh_port
-HostKey $REMOTE_TMP/host_key
-PidFile $REMOTE_TMP/sshd.pid
-AuthorizedKeysFile $REMOTE_HOME/.ssh/authorized_keys
-StrictModes no
-UsePAM no
-PasswordAuthentication no
-KbdInteractiveAuthentication no
-PubkeyAuthentication yes
-AllowAgentForwarding no
-AllowTcpForwarding yes
-SetEnv HOME=$REMOTE_HOME ZETA_NAME=zeta-dev FAKE_CLAUDE_PHONE_BIN=$REMOTE_PHONE_BIN
-Subsystem sftp internal-sftp
-EOF
+ssh_port=$(zeta_pick_port)
+ctl_port=$(zeta_pick_port)
+while [[ $ctl_port == "$ssh_port" ]]; do ctl_port=$(zeta_pick_port); done
+REMOTE_HOST_KEY=$(zeta_sshd_fixture "$SSHD_BIN" "$REMOTE_TMP" "$ssh_port" "HOME=$REMOTE_HOME ZETA_NAME=zeta-dev FAKE_CLAUDE_PHONE_BIN=$REMOTE_PHONE_BIN")
 "$ZETA_ROOT/tools/vd" devicetest-ctl \
   --dir "$REMOTE_TMP" \
   --home "$REMOTE_HOME" \
@@ -193,7 +162,6 @@ cleanup() {
       adb pull -q "$DEVICE_OUT/." "$OUT/" >/dev/null 2>&1 || adb pull "$DEVICE_OUT/." "$OUT/" >/dev/null
     fi
     adb shell "rm -rf $DEVICE_OUT" >/dev/null 2>&1
-    adb shell "rm -f $DEVICE_KEY_PATH" >/dev/null 2>&1
     # 每条 shell 命令、每次等待的用时（kit 打的 ZetaDeviceTest 标签），慢在哪一步看它
     adb shell "logcat -d -v time -t '$t0_device.000' -s ZetaDeviceTest TestRunner" >"$OUT/trace.txt" 2>/dev/null
     # 崩溃缓冲区是全机的：只留测试版和测试包的进程
@@ -243,8 +211,6 @@ echo "装包 $(took "$t0") 秒"
 t0_device=$(adb shell 'date +%s' | tr -d '\r')
 adb reverse "tcp:$ssh_port" "tcp:$ssh_port" >/dev/null
 adb reverse "tcp:$ctl_port" "tcp:$ctl_port" >/dev/null
-adb push "$REMOTE_TMP/id_ed25519" "$DEVICE_KEY_PATH" >/dev/null
-adb shell "chmod 600 $DEVICE_KEY_PATH"
 # 上一个正式版的包留在设备上，下次一样就不再推（约 100 MB）
 upgrade_args=()
 if [[ -n $upgrade_apk ]]; then
@@ -275,7 +241,6 @@ run_round() {
     -e remoteUser "$(id -un)"
     -e remoteHome "$REMOTE_HOME"
     -e remoteHostKey "$REMOTE_HOST_KEY"
-    -e remoteKeyPath "$DEVICE_KEY_PATH"
     -e remoteCtlUrl "http://127.0.0.1:$ctl_port"
     -e remoteCtlToken "$REMOTE_CTL_TOKEN"
     -e remotePhoneBin "$REMOTE_PHONE_BIN"

@@ -6,6 +6,8 @@
 HERE=$ZETA_ROOT/tools/phone-probes
 # shellcheck source=tools/config.sh
 . "$ZETA_ROOT/tools/config.sh"
+# shellcheck source=tools/ssh-fixture.sh
+. "$ZETA_ROOT/tools/ssh-fixture.sh"
 
 # probe_adb：按 tools/phone-run 选定的目标设备序列号调用 adb。
 probe_adb() {
@@ -78,102 +80,91 @@ PROBE_HOME=''
 PROBE_SSH_PORT=''
 PROBE_SSHD_PID=''
 PROBE_HOST_KEY=''
-PROBE_PHONE_BIN=''
 PROBE_SSH_ALIAS=''
 HOSTS=''
 
-probe_pick_port() {
-  local p
-  for _ in $(seq 1 50); do
-    p=$((28000 + RANDOM % 20000))
-    [[ -z $(ss -Hltn "sport = :$p" 2>/dev/null) ]] && { printf '%d' "$p"; return 0; }
+# use_host <编号> <名字> <目标> <家目录> <主机公钥>：把测试版的远程主机清单换成这一台并选中它（vd stop 改回原来的）。
+use_host() {
+  vd hub-prefs-set \
+    "remoteHosts=[{\"id\":\"$1\",\"name\":\"$2\",\"target\":\"$3\",\"home\":\"$4\",\"cwd\":\"$4\",\"via\":\"direct\",\"hostKey\":\"$5\"}]" \
+    "backend=$1" >/dev/null
+}
+
+# authorize_fixture_key <最多等几秒>：把测试版的公钥加进临时 sshd 夹具的 authorized_keys（只给临时夹具用）；一直没有公钥时返回 1。
+authorize_fixture_key() {
+  local pub i
+  for ((i = 0; ; i++)); do
+    pub=$(android "cat $TEST_PUB 2>/dev/null" | tr -d '\r' || true)
+    [[ -z $pub ]] || break
+    ((i < $1 * 2)) || return 1
+    sleep 0.5
   done
-  echo "找不到空闲本地端口" >&2
+  local auth=$PROBE_HOME/.ssh/authorized_keys
+  printf '%s\n' "$pub" >"$auth"
+  chmod 600 "$auth"
+}
+
+# launch_on_fixture：冷启动测试版，等它连上夹具。公钥要第一次用到才写出，还没有时先启动一次让它写，
+# 放行后再冷启动：没放行时的那次认证失败会让重连往后退。
+launch_on_fixture() {
+  if ! authorize_fixture_key 0; then
+    vd launch >/dev/null
+    authorize_fixture_key 20 || { echo "测试版没写出公钥 $TEST_PUB" >&2; return 1; }
+  fi
+  vd launch >/dev/null
+  local i
+  for ((i = 0; i < 60; i++)); do
+    if grep -q 'Accepted publickey' "$PROBE_TMP/sshd.log"; then
+      sleep 2 # 连上之后会话列表和输入栏才画出来
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo "测试版 30 秒没连上临时 sshd" >&2
+  cat "$PROBE_TMP/sshd.log" >&2
   return 1
 }
 
-# authorize_fixture_key：等测试版写出公钥，加进临时 sshd 夹具的 authorized_keys（只给临时夹具用）。
-authorize_fixture_key() {
-  [[ -n $PROBE_HOME ]] || { echo "尚未启动远程夹具" >&2; return 1; }
-  local pub
-  for _ in $(seq 40); do
-    pub=$(android "cat $TEST_PUB 2>/dev/null" | tr -d '\r' || true)
-    [[ -n $pub ]] && break
-    sleep 0.5
-  done
-  [[ -n $pub ]] || { echo "测试版没写出公钥 $TEST_PUB" >&2; return 1; }
-  mkdir -p "$PROBE_HOME/.ssh"
-  chmod 700 "$PROBE_HOME/.ssh"
-  local auth=$PROBE_HOME/.ssh/authorized_keys
-  touch "$auth"
-  chmod 600 "$auth"
-  grep -qxF "$pub" "$auth" || printf '%s\n' "$pub" >>"$auth"
-}
-
-# start_remote_fixture [--with-phone-bin] [--no-configure]：在工作站起临时 sshd 并经 adb reverse 暴露给测试设备。
-# 默认把该主机写进测试版 remoteHosts 并设为当前 backend，随后启动测试版并放行测试版公钥。
+# start_remote_fixture [--with-phone-bin] [--no-launch]：在工作站起临时 sshd 并经 adb reverse 暴露给测试设备，把它设成测试版选中的远程主机，
+# 再启动测试版等它连上（--no-launch 时由脚本自己调 launch_on_fixture）。
 start_remote_fixture() {
-  local with_phone_bin=0 configure=1
+  local with_phone_bin=0 launch=1
   while [[ ${1:-} == --* ]]; do
     case $1 in
       --with-phone-bin) with_phone_bin=1 ;;
-      --no-configure) configure=0 ;;
+      --no-launch) launch=0 ;;
       *) echo "start_remote_fixture 不支持的参数：$1" >&2; return 2 ;;
     esac
     shift
   done
   local sshd_bin
-  sshd_bin=$(command -v sshd 2>/dev/null || echo /usr/sbin/sshd)
-  [[ -x $sshd_bin ]] || { echo "远程测试夹具缺少 sshd（检查 /usr/sbin/sshd）" >&2; return 1; }
+  sshd_bin=$(zeta_sshd_bin)
   PROBE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/zeta-probe-XXXXXX")
   PROBE_HOME=$PROBE_TMP/home
   HOSTS=$PROBE_HOME/.cache/zeta-dev/hosts
-  mkdir -p "$PROBE_HOME/.ssh" "$PROBE_TMP/bin" "$HOSTS"
-  chmod 700 "$PROBE_HOME/.ssh"
+  mkdir -p "$HOSTS"
   local env_line="HOME=$PROBE_HOME ZETA_NAME=zeta-dev"
   if ((with_phone_bin == 1)); then
-    PROBE_PHONE_BIN=$PROBE_TMP/bin/zeta-phone-use
-    (cd "$ZETA_ROOT" && go build -o "$PROBE_PHONE_BIN" ./helper)
-    env_line="$env_line FAKE_CLAUDE_PHONE_BIN=$PROBE_PHONE_BIN"
+    (cd "$ZETA_ROOT" && go build -o "$PROBE_TMP/bin/zeta-phone-use" ./helper)
+    env_line="$env_line FAKE_CLAUDE_PHONE_BIN=$PROBE_TMP/bin/zeta-phone-use"
   fi
-  ssh-keygen -q -t ed25519 -N "" -f "$PROBE_TMP/host_key"
-  PROBE_HOST_KEY=$(awk '{print $2}' "$PROBE_TMP/host_key.pub")
-  PROBE_SSH_PORT=$(probe_pick_port)
-  cat >"$PROBE_TMP/sshd_config" <<EOF
-ListenAddress 127.0.0.1:$PROBE_SSH_PORT
-HostKey $PROBE_TMP/host_key
-PidFile $PROBE_TMP/sshd.pid
-AuthorizedKeysFile $PROBE_HOME/.ssh/authorized_keys
-StrictModes no
-UsePAM no
-PasswordAuthentication no
-KbdInteractiveAuthentication no
-PubkeyAuthentication yes
-AllowAgentForwarding no
-AllowTcpForwarding yes
-SetEnv $env_line
-Subsystem sftp internal-sftp
-EOF
+  PROBE_SSH_PORT=$(zeta_pick_port)
+  PROBE_HOST_KEY=$(zeta_sshd_fixture "$sshd_bin" "$PROBE_TMP" "$PROBE_SSH_PORT" "$env_line")
   "$sshd_bin" -D -e -f "$PROBE_TMP/sshd_config" >"$PROBE_TMP/sshd.log" 2>&1 &
   PROBE_SSHD_PID=$!
   local i
-  for ((i = 0; i < 50; i++)); do
+  for ((i = 0; ; i++)); do
     ss -Hltn "sport = :$PROBE_SSH_PORT" 2>/dev/null | grep -q . && break
-    kill -0 "$PROBE_SSHD_PID" 2>/dev/null || { cat "$PROBE_TMP/sshd.log" >&2; return 1; }
+    if ((i >= 50)) || ! kill -0 "$PROBE_SSHD_PID" 2>/dev/null; then
+      echo "临时 sshd 没起来" >&2
+      cat "$PROBE_TMP/sshd.log" >&2
+      return 1
+    fi
     sleep 0.1
   done
   probe_adb reverse "tcp:$PROBE_SSH_PORT" "tcp:$PROBE_SSH_PORT" >/dev/null
-  if ((configure == 1)); then
-    local user target
-    user=$(id -un)
-    target="$user@127.0.0.1:$PROBE_SSH_PORT"
-    vd hub-prefs-set \
-      "remoteHosts=[{\"id\":\"r-probe\",\"name\":\"探针主机\",\"target\":\"$target\",\"home\":\"$PROBE_HOME\",\"cwd\":\"$PROBE_HOME\",\"via\":\"direct\",\"hostKey\":\"$PROBE_HOST_KEY\"}]" \
-      "backend=r-probe" >/dev/null
-    vd launch >/dev/null
-    authorize_fixture_key
-    sleep 6
-  fi
+  use_host r-probe 探针主机 "$(id -un)@127.0.0.1:$PROBE_SSH_PORT" "$PROBE_HOME" "$PROBE_HOST_KEY"
+  ((launch == 0)) || launch_on_fixture
 }
 
 # install_fake_claude <剧本.jsonl>：在临时夹具 HOME 中部署假 Claude 剧本。
@@ -294,12 +285,6 @@ reap_marked() {
       fi
       rm -rf \"\$d\"; echo \"结束托管进程 \${d##*/}\"; done
     rm -rf \"\$f\" \"\${f%.jsonl}\"; echo \"删掉测试会话 \$id\"; done; true"
-}
-
-# end_pids <进程号…>：结束设备上的这些进程，等它们都不在了才返回；5 秒后还有在的就失败，并列出是哪几个。
-# 一起结束的进程常常互相带着退（比如同一条 SSH 连接的几个进程，前一个结束后一个跟着退出），轮到时已经不在的不算失败。
-end_pids() {
-  android "kill $* 2>/dev/null; n=0; while [ \$n -lt 50 ]; do left=; for p in $*; do [ -d /proc/\$p ] && left=\"\$left \$p\"; done; [ -z \"\$left\" ] && exit 0; sleep 0.1; n=\$((n + 1)); done; echo \"进程还在：\$left\" >&2; exit 1"
 }
 
 # cpu_warm_up <剧本>：量 CPU 的脚本的开头：起工作站临时远程夹具、放假 Claude 的 <剧本>，开个新对话、记下测试版的进程号 pid，

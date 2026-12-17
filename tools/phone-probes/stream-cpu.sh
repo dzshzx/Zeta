@@ -1,4 +1,5 @@
 #!/bin/bash
+# phone-run: --no-launch
 # 回答流式输出时测试版用多少 CPU：假 Claude（剧本 fake/stream.jsonl）照真实节奏流出约 1200 字（先一段思考，
 # 正文每 30 毫秒 4 个字，和真 Claude 一轮的增量数相当），先在界面开着时答一轮，再把界面用系统设置盖住答一轮，
 # 按线程记测试版的 CPU，并数界面开着那轮画了多少帧（dumpsys gfxinfo）。

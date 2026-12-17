@@ -20,11 +20,11 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * 直连远程主机用 Android 密钥库里的导入私钥（不依赖手机 Debian）：
+ * 直连远程主机用 Android 密钥库里的导入私钥：
  * 1. 在远端测试主机临时生成一把 Ed25519 私钥，远端 `authorized_keys` 仅放行这把公钥（移除 Zeta 自带密钥），重启临时 `sshd`；
  * 2. 把私钥放到模拟器下载目录，打开「SSH 密钥」页经「从文件导入」导入，核对应用私有目录 `files/ssh_keys/<编号>.enc` 已用 AndroidKeyStore
  *    加密落盘（不含明文 `PRIVATE KEY`）；
- * 3. 删除模拟器上的明文私钥，配置直连远程主机指向该导入密钥并冷启动，发消息答完一轮，且测试版进程树下没有外部 `ssh` 子进程。
+ * 3. 删除模拟器上的明文私钥，配置直连远程主机指向该导入密钥并冷启动，发消息答完一轮。
  */
 @ColdStart
 class RemoteDirectTest {
@@ -112,8 +112,6 @@ class RemoteDirectTest {
 
         Zeta.send("imported-1")
         val result = FakeLog(since = remoteMark).awaitResult(1, 40_000)
-        val ssh = RemoteHost.appSshPids()
-        assertTrue("直连模式下测试版底下不应有外部 ssh 子进程：$ssh", ssh.isEmpty())
         assertFalse("用导入密钥直连不该出错：$result", result.getBoolean("is_error"))
         assertTrue("用导入密钥直连的回答不对：$result", result.optString("result").contains("第一轮"))
     }

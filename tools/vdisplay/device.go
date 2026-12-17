@@ -28,7 +28,6 @@ type vd struct {
 	serial string // 目标设备的唯一 adb 序列号
 	// 下面三个按测试版还是正式版定：包名、虚拟屏名字（VdHold 的第 5 个参数）、设备上的工作目录
 	pkg, name, work string
-	settings        map[string]string // setting 读过的，一次调用里不再重复起 git
 }
 
 func newVD(dev bool) *vd {
@@ -73,7 +72,7 @@ func (v *vd) connect() {
 	if !v.dev {
 		v.tool("phone-lock", "--check", "main")
 	}
-	serial, err := resolveSerial(v.device, v.setting("ZETA_PHONE_SERIAL", "phoneSerial", ""))
+	serial, err := resolveSerial(v.device, v.phoneSerial())
 	if err != nil {
 		die("%s", err)
 	}
@@ -145,22 +144,13 @@ func (v *vd) tool(name string, args ...string) {
 	}
 }
 
-func (v *vd) setting(env, key, def string) string {
-	value, seen := v.settings[env]
-	if !seen {
-		if value = os.Getenv(env); value == "" {
-			out, _ := exec.Command("git", "-C", v.tools, "config", "--get", "zeta."+key).Output()
-			value = strings.TrimSpace(string(out))
-		}
-		if v.settings == nil {
-			v.settings = map[string]string{}
-		}
-		v.settings[env] = value
+// phoneSerial 是配置的真机序列号（同 tools/config.sh 的 zeta_phone_serial），没配置时为空。
+func (v *vd) phoneSerial() string {
+	if s := os.Getenv("ZETA_PHONE_SERIAL"); s != "" {
+		return s
 	}
-	if value == "" {
-		return def
-	}
-	return value
+	out, _ := exec.Command("git", "-C", v.tools, "config", "--get", "zeta.phoneSerial").Output()
+	return string(out)
 }
 
 func (v *vd) adb() []string {

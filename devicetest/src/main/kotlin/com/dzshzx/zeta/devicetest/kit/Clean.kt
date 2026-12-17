@@ -25,20 +25,10 @@ object Clean {
     val OVERLAYS = listOf("ZetaCapsule", "ZetaResultCard", "ZetaEdgeGlow", "ZetaGestureIndicator")
 
     private fun fakeCheckSnippet(): String {
-        val targetQ = Device.q("${FakeClaude.dir}/fake-claude.sh")
-        return """
-            target=$targetQ
-            fake_running=0
-            for _f in /proc/[0-9]*/cmdline; do
-              _p=${'$'}{_f#/proc/}; _p=${'$'}{_p%/cmdline}
-              [ "${'$'}_p" = "${'$'}${'$'}" ] && continue
-              if { tr '\0' '\n' < "${'$'}_f"; } 2>/dev/null | grep -Fxq -- "${'$'}target"; then
-                fake_running=1
-                break
-              fi
-            done
-        """
-            .trimIndent()
+        val target = Device.q("${FakeClaude.dir}/fake-claude.sh")
+        // 路径经标准输入给 grep：写在命令行里会认成它自己
+        return "fake_running=0; printf '%s\\n' $target | " +
+            "grep -qszFxf - /proc/[0-9]*/cmdline && fake_running=1"
     }
 
     fun fakeClaudeRunning(): Boolean {
