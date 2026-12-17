@@ -15,18 +15,18 @@ if [[ $# != 1 || ! -f $1 ]]; then
   echo "用法：ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools/phone-run [--no-build] <脚本>" >&2
   exit 2
 fi
-if [[ $(uname -r) == *android* ]]; then
-  echo "tools/phone-run 在工作站上用；手机 Debian 里直接用 tools/vd" >&2
-  exit 2
-fi
 script=$(realpath "$1")
 export ZETA_PHONE_OWNER=${ZETA_PHONE_OWNER:-main}
 export ZETA_DEVICE=${ZETA_DEVICE:-emu}
+source "$ZETA_ROOT/tools/config.sh"
+ZETA_DEVICE=$(zeta_device_kind dev)
 case $ZETA_DEVICE in
   emu) where=模拟器 kind=emu ;;
-  phone) where=手机 kind=dev ;;
-  *) echo "ZETA_DEVICE 只能是 emu 或 phone（现在是 $ZETA_DEVICE）" >&2; exit 2 ;;
+  phone) where=真机 kind=dev ;;
 esac
+# 统一在构建前核对目标序列号（真机未设 ZETA_PHONE_SERIAL / zeta.phoneSerial 或误指模拟器时立即停止）
+ZETA_TARGET_SERIAL=$(zeta_device_serial "$ZETA_DEVICE")
+export ZETA_TARGET_SERIAL
 # 脚本里有一行「# phone-run: --main」时，测试版开在设备的主屏上（输入法只服务全局焦点所在的屏，键盘弹不到不抢焦点的测试屏）。
 # 手机的主屏是用户在用的：手机上要 ZETA_ALLOW_PHONE_MAIN=1，由 vd main-check 核对；脚本里的 vd 从环境里继承这个开关
 main=
@@ -43,10 +43,6 @@ fi
 wait=${ZETA_PHONE_RUN_WAIT:-2700}
 OUT=$ZETA_ROOT/build/phone-run/$(date +%Y%m%d-%H%M%S)-$$
 export OUT PKG=com.dzshzx.zeta.dev
-source "$ZETA_ROOT/tools/config.sh"
-# 设备 Debian 里 Zeta 用的 Linux 用户（见 AGENTS.md「本机配置」），脚本里拼家目录、ssh 目标时用
-ZETA_LINUX_USER=$(zeta_config ZETA_LINUX_USER linuxUser zeta)
-export ZETA_LINUX_USER
 mkdir -p "$OUT"
 exec > >(tee -a "$OUT/run.log") 2>&1
 echo "产物目录：$OUT（设备：$where）"
@@ -130,10 +126,8 @@ out=$(vd start)
 echo "$out"
 DISPLAY_ID=$(grep -oE '^虚拟屏 [0-9]+' <<<"$out" | grep -oE '[0-9]+')
 export DISPLAY_ID
-# 测试版的「主屏」一律指到测试屏：手机工具、悬浮层、截屏都落在测试屏上，测试里的 Claude 碰不到用户的主屏。
-# 侧栏的主机一律从手机本机开始：假 Claude 只装在本机 Debian 里，用户在测试版里切到远程主机后，脚本发的消息会交给那台主机上真的 Claude
-#（要远程主机的脚本自己再设 backend，见 lib.sh 的 use_loopback_host）。
-# vd prefs-set 与 vd hub-prefs-set 均先 force-stop 再原地改写，改完重启测试版才生效；收尾的 vd stop 会改回去。
+# 测试版的「主屏」一律指到测试屏：手机工具、悬浮层、截屏都落在测试屏上，测试里的工具碰不到用户的主屏。
+# vd prefs-set 先 force-stop 再原地改写，改完重启测试版才生效；收尾的 vd stop 会改回 prefs-set 与 hub-prefs-set 改过的设置。
 prefs=/data/user/0/$PKG/shared_prefs/zeta.xml
 for _ in $(seq 1 20); do android "[ -f $prefs ]" >/dev/null 2>&1 && break; sleep 0.5; done
 if ! android "[ -f $prefs ]" >/dev/null 2>&1; then
@@ -141,9 +135,7 @@ if ! android "[ -f $prefs ]" >/dev/null 2>&1; then
   exit 1
 fi
 vd prefs-set "phoneDisplay:int=$DISPLAY_ID" >/dev/null
-vd hub-prefs-set backend=local >/dev/null
 [[ $(vd prefs phoneDisplay) == *"value=\"$DISPLAY_ID\""* ]] || { echo "phoneDisplay 没写上，不跑" >&2; exit 1; }
-[[ $(vd hub-prefs backend) == local ]] || { echo "backend 没改回手机本机，不跑" >&2; exit 1; }
 # 带 --main 时直接在主屏上冷启动（prefs-set 已经结束了测试版），不从测试屏挪过去：挪过去的窗口，系统的输入分发还当它在测试屏上，
 # 主屏上的点按送不到它（logcat：InputDispatcher: Found window … in display 0, but it should belong to display <测试屏>）
 [[ -z $main ]] || android "input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard"

@@ -14,9 +14,8 @@ import (
 
 const usageHead = `后台虚拟屏：在不占用主屏的情况下运行、截图、点按 Zeta。
 
-设备：测试版默认在本机的模拟器上（经 adb，没开就由 tools/emu 开机），ZETA_DEVICE=phone 时在手机上；正式版只在手机上。
-在工作站上经 ssh 连手机（手机 Debian 的别名取 ZETA_PHONE_SSH 或 git config zeta.phoneSsh）；在手机 Debian 里跑时就是这台手机。
-模拟器上进 Debian 用的 Linux 用户取 ZETA_LINUX_USER 或 zeta.linuxUser，默认 zeta（Zeta 装环境时的默认用户名）。
+设备：测试版默认在本机的模拟器上（emulator-5554，经 adb，没开就由 tools/emu 开机），ZETA_DEVICE=phone 时在真机上；正式版只在真机上。
+真机统一经 adb -s <序列号> 并通过 su 提权操作（序列号取 ZETA_PHONE_SERIAL 或 git config zeta.phoneSerial，缺失、误指模拟器或离线时停止，不自动回退）。
 
 用法：tools/vd [--release] <命令>
   默认操作测试版（com.dzshzx.zeta.dev）。设备上的测试写成脚本交给 tools/phone-run，脚本里的 vd 就是 tools/vd：
@@ -83,26 +82,21 @@ force-stop 后原地改写；第一次改前备份原文件（或记下原先不
 	{name: "sh", params: "[--stdin] '命令'", min: 1, max: 1, pipesStdin: true,
 		help: "在 Android 一侧以 root 跑一条 shell 命令，原样输出、带回退出码；--stdin 时把标准输入交给它",
 		run:  (*vd).sh},
-	{name: "debian", params: "[--stdin] '命令'", min: 1, max: 1, pipesStdin: true,
-		help: `在 Debian 里以 Linux 用户跑一条命令（手机经 ssh 登录，模拟器经进入脚本），原样输出；失败时退出码非 0。
-带 --stdin 时把本地的标准输入交给它（比如往 Debian 里写文件：--stdin 'cat > 路径' < 文件）`,
-		run: func(v *vd, c *command) { fmt.Print(v.debian(c.args[0], stdinIf(c.stdin))) }},
-	{name: "fake", params: "剧本.jsonl | --off", min: 1, max: 1, devOnly: true,
-		help: `测试版之后起的对话换用按剧本回话的假 Claude（tools/fake-claude）：把它和剧本放到 Debian 的
-~/.config/zeta-dev/fake-claude/，进度从第一轮算起；fake --off 或 stop 删掉，回到真的 claude`,
-		run: func(v *vd, c *command) { v.fake(c.args[0]) }},
 	{name: "main-check", local: true,
 		help: "tools/phone-run 用：核对 ZETA_DEVICE 选的设备上能不能用 --main 开测试版，不能时说明原因、以退出码 1 失败；不碰设备",
-		run: func(v *vd, _ *command) {
-			if err := mainCheck(v.onPhone, os.Getenv("ZETA_DEVICE"), phoneMainAllowed()); err != nil {
+		run: func(_ *vd, _ *command) {
+			if err := mainCheck(os.Getenv("ZETA_DEVICE"), phoneMainAllowed()); err != nil {
 				die("%s", err)
 			}
 		}},
+	{name: "devicetest-ctl", params: "[选项…]", max: -1, local: true,
+		help: "tools/devicetest 用：在工作站起隔离的临时 sshd 与本地控制端点，不碰设备",
+		run:  func(_ *vd, c *command) { runDevicetestCtl(c.args) }},
 	{name: "status", help: "虚拟屏在不在、屏号",
 		run: func(v *vd, _ *command) { v.status() }},
 	{name: "stop",
 		help: `关掉虚拟屏（屏上的应用随屏销毁）；测试版另外 force-stop，撤销它的通知监听、改回 prefs-set 与 hub-prefs-set 改过的设置，
-并把它留在用户「最近任务」里的记录全部清掉，假 Claude 的剧本也删掉。
+并把它留在用户「最近任务」里的记录全部清掉。
 force-stop 会让系统把那个包的无障碍服务从启用列表里拿掉，所以不对正式版做`,
 		run: func(v *vd, _ *command) { v.stop() }},
 }
@@ -131,7 +125,7 @@ type command struct {
 	*spec
 	args    []string
 	release bool
-	stdin   bool           // sh、debian 带了 --stdin
+	stdin   bool           // sh 带了 --stdin
 	main    bool           // launch、shot、nodes、tap-text 带了 --main
 	match   *regexp.Regexp // nodes、tap-text 的正则
 }
@@ -265,8 +259,8 @@ func mainAllowed(device string, anywhere, allowed bool) error {
 }
 
 // mainCheck 是 main-check 的判断：按 ZETA_DEVICE（want）选出测试版所在的设备，再看能不能在它的主屏上开测试版。
-func mainCheck(onPhone bool, want string, allowed bool) error {
-	device, err := pickDevice(true, onPhone, want)
+func mainCheck(want string, allowed bool) error {
+	device, err := pickDevice(true, want)
 	if err != nil {
 		return err
 	}
