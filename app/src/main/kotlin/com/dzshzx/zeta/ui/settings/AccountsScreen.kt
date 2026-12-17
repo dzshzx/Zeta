@@ -52,7 +52,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.RowEndIconButton
-import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.setup.LoginScreen
@@ -147,7 +146,6 @@ internal fun AccountsEntry(
                 ),
                 account,
             ),
-        startAction = { SettingsIcon(MiuixSymbolIcons.ContactsBook, enabled = ready) },
         endActions = {
             if (headline != null) {
                 PreferenceValue(
@@ -168,7 +166,6 @@ internal fun AccountsScreen(
     onBack: () -> Unit,
     harness: String = Harnesses.DEFAULT,
 ) {
-    val deviceSettings = LocalDeviceSettings.current
     val accounts = LocalAccounts.current
     val service = accounts.accounts(backend, harness)
     val quota = accounts.quota(backend, harness)
@@ -186,9 +183,7 @@ internal fun AccountsScreen(
     }
     Box(Modifier.fillMaxSize()) {
         MiuixPage(
-            title =
-                if (backend == Backends.LOCAL) Strings.settingsAccountsTitle()
-                else Strings.settingsAccountsTitleOnDevice(deviceSettings.backendName(backend)),
+            title = Strings.settingsAccountsTitle(),
             onBack = onBack,
             actions = {
                 if (quota.unavailableNote == null && quota.view != null)

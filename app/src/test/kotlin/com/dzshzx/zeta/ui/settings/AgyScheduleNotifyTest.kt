@@ -1,8 +1,10 @@
 package com.dzshzx.zeta.ui.settings
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -13,9 +15,11 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
+import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
+import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
@@ -275,5 +279,76 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             compose.onAllNodesWithText(Strings.commonChecking()).fetchSemanticsNodes().isEmpty()
         }
         compose.onAllNodesWithText(Strings.commonChecking()).assertCountEquals(0)
+    }
+
+    @Test
+    fun scheduleScreenShowsGlobalLimitNoticeWhenFull() {
+        val runtime = Fixtures.readyRuntime(app)
+        try {
+            ScheduleStore.update(app) {
+                (1..Schedules.MAX_TASKS).map { i ->
+                    ScheduledTask(
+                        id = "t-limit-$i",
+                        backend = "other-host",
+                        name = "任务$i",
+                        prompt = "巡检",
+                        rule = ScheduleRule.Daily(LocalTime.of(8, 0)),
+                    )
+                }
+            }
+            compose.setContent {
+                ProvideAppModules(runtime) {
+                    ZetaTheme {
+                        ScheduleScreen(
+                            backend = Backends.LOCAL,
+                            onBack = {},
+                            onOpenConversation = {},
+                        )
+                    }
+                }
+            }
+            compose
+                .onNodeWithText(Strings.settingsScheduleLimitReached(Schedules.MAX_TASKS))
+                .assertExists()
+            compose.onNodeWithText(Strings.settingsScheduleLimitReachedSummary()).assertExists()
+            compose.onNodeWithContentDescription(Strings.settingsScheduleNew()).assertIsNotEnabled()
+        } finally {
+            ScheduleStore.update(app) { emptyList() }
+        }
+    }
+
+    @Test
+    fun notifyTriggerScreenShowsGlobalLimitNoticeWhenFull() {
+        val runtime = Fixtures.readyRuntime(app)
+        try {
+            NotifyRuleStore.update(app) {
+                (1..NotifyRules.MAX_RULES).map { i ->
+                    NotifyRule(
+                        id = "r-limit-$i",
+                        backend = "other-host",
+                        name = "规则$i",
+                        packageName = "com.example.app",
+                        appLabel = "App",
+                        prompt = "处理 {text}",
+                    )
+                }
+            }
+            compose.setContent {
+                ProvideAppModules(runtime) {
+                    ZetaTheme {
+                        NotifyTriggerScreen(
+                            backend = Backends.LOCAL,
+                            onBack = {},
+                            onOpenConversation = {},
+                        )
+                    }
+                }
+            }
+            compose.onNodeWithText(Strings.notifyLimitReached(NotifyRules.MAX_RULES)).assertExists()
+            compose.onNodeWithText(Strings.notifyLimitReachedSummary()).assertExists()
+            compose.onNodeWithContentDescription(Strings.notifyNewRule()).assertIsNotEnabled()
+        } finally {
+            NotifyRuleStore.update(app) { emptyList() }
+        }
     }
 }

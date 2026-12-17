@@ -83,13 +83,15 @@ internal fun AgyHooksScreen(
         title = Strings.setupAgyHooksTitle(),
         onBack = onBack,
         actions = {
-            IconActionButton(
-                MiuixSymbolIcons.Add,
-                Strings.setupAgyHookAdd(),
-                enabled = !creating,
-            ) {
-                editingKey = null
-                editing = AgyHookDraft("", "", "user", true, defaultEvent, "", "", 0)
+            if (view != null) {
+                IconActionButton(
+                    MiuixSymbolIcons.Add,
+                    Strings.setupAgyHookAdd(),
+                    enabled = !creating,
+                ) {
+                    editingKey = null
+                    editing = AgyHookDraft("", "", "user", true, defaultEvent, "", "", 0)
+                }
             }
         },
         dialogs = {

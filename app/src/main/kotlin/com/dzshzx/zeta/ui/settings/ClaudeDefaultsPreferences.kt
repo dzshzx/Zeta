@@ -182,7 +182,9 @@ private fun TokenChoicePreference(
     title: String,
     presets: List<Long>,
     current: Long?,
-    followLabel: String,
+    followLabel: String?,
+    summary: String? = null,
+    enabled: Boolean = true,
     onSelect: (Long?) -> Unit,
 ) {
     FollowDropdownPreference(
@@ -191,6 +193,8 @@ private fun TokenChoicePreference(
         value = current?.toString(),
         unknown = { it.toLongOrNull()?.let(::formatTokens) ?: it },
         followLabel = followLabel,
+        summary = summary,
+        enabled = enabled,
     ) { value ->
         onSelect(value?.toLong())
     }
@@ -200,6 +204,8 @@ private fun TokenChoicePreference(
 internal fun AutoCompactLimitPreference(
     backend: String,
     harness: String = Harnesses.CODEX,
+    enabled: Boolean = true,
+    pendingSummary: String? = null,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
@@ -212,17 +218,21 @@ internal fun AutoCompactLimitPreference(
     val current =
         defaults?.autoCompactPercent?.toString()
             ?: defaults?.autoCompactTokenLimit?.let { "fixed:${formatTokens(it)}" }
+    val canPick = enabled && defaults != null && (choices.isNotEmpty() || current != null)
     FollowDropdownPreference(
         title = Strings.settingsDefaultsAutoCompactLimit(),
         unknown = { it.removePrefix("fixed:") },
         choices = choices,
         value = current,
-        followLabel = Strings.settingsDefaultsAutoCompactLimitDefault(),
-        enabled = choices.isNotEmpty() || current != null,
+        followLabel =
+            if (defaults != null) Strings.settingsDefaultsAutoCompactLimitDefault() else null,
+        enabled = canPick,
         summary =
-            if (choices.isEmpty() && defaults != null)
-                Strings.settingsDefaultsAutoCompactNeedsWindow()
-            else null,
+            when {
+                defaults == null || !enabled -> pendingSummary
+                choices.isEmpty() -> Strings.settingsDefaultsAutoCompactNeedsWindow()
+                else -> null
+            },
     ) { value ->
         if (value != current) {
             write { setAutoCompactLimit(value?.toInt()) }
@@ -234,16 +244,22 @@ internal fun AutoCompactLimitPreference(
 internal fun AutoCompactLimitScopePreference(
     backend: String,
     harness: String = Harnesses.CODEX,
+    enabled: Boolean = true,
+    pendingSummary: String? = null,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
     val defaults = deviceSettings.claudeDefaults(backend, harness)
     val choices = Harnesses.desc(harness).autoCompactLimitScopes.map { it.value to it.label }
+    val canPick = enabled && defaults != null
     FollowDropdownPreference(
         title = Strings.settingsDefaultsAutoCompactScope(),
         choices = choices,
         value = defaults?.autoCompactTokenLimitScope?.ifEmpty { null },
-        followLabel = Strings.settingsDefaultsAutoCompactScopeDefault(),
+        followLabel =
+            if (defaults != null) Strings.settingsDefaultsAutoCompactScopeDefault() else null,
+        summary = if (canPick) null else pendingSummary,
+        enabled = canPick,
     ) { value ->
         write { setAutoCompactScope(value.orEmpty()) }
     }
@@ -253,10 +269,13 @@ internal fun AutoCompactLimitScopePreference(
 internal fun CompactWindowPreference(
     backend: String,
     harness: String = Harnesses.DEFAULT,
+    enabled: Boolean = true,
+    pendingSummary: String? = null,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
     val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val canPick = enabled && defaults != null
     TokenChoicePreference(
         title = Strings.settingsDefaultsContextWindow(),
         presets =
@@ -264,7 +283,9 @@ internal fun CompactWindowPreference(
                 it >= (defaults?.compactWindowMin ?: 0L)
             },
         current = defaults?.compactWindow,
-        followLabel = Strings.settingsDefaultsContextWindowModel(),
+        followLabel = if (defaults != null) Strings.settingsDefaultsContextWindowModel() else null,
+        summary = if (canPick) null else pendingSummary,
+        enabled = canPick,
     ) { tokens ->
         if (tokens == null || tokens >= (defaults?.compactWindowMin ?: 0L))
             write { setCompactWindow(tokens) }

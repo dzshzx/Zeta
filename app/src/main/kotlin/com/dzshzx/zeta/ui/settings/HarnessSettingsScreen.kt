@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.HarnessCaps
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
@@ -70,14 +69,20 @@ internal fun HarnessSettingsScreen(
             platform.environment.setup,
             settings.env?.user,
         )
+    val caps = Harnesses.desc(harness).caps
     LaunchedEffect(backend, harness, ready) {
         if (ready) deviceSettings.refreshClaudeDefaults(backend, harness)
     }
     Box(Modifier.fillMaxSize()) {
         MiuixPage(title = Harnesses.title(harness), onBack = onBack) {
+            item(key = "account-cli") {
+                accountAndCliGroup(backend, harness, ready, reason, cliVersion, onOpen)
+            }
             item(key = "defaults") { hostDefaultsGroup(backend, harness, problem, onOpen) }
-            item(key = "runtime") {
-                harnessRuntimeGroup(backend, harness, ready, reason, cliVersion, onOpen)
+            if (caps.contextWindow || caps.autoCompactLimit || caps.autoCompact) {
+                item(key = "context") {
+                    contextAndCompactionGroup(backend, harness, ready, problem)
+                }
             }
             item(key = "config") { hostConfigGroup(harness, ready, onOpen) }
         }
@@ -140,7 +145,6 @@ private fun hostDefaultsGroup(
             Strings.settingsDefaultsFooter(
                 desc.title,
                 if (desc.caps.effortPerModel && hasSpeed) "per_model_speed" else desc.caps.effort,
-                if (desc.caps.contextWindow) "yes" else "no",
                 if (desc.permissionFields.isNotEmpty()) "yes" else "no",
             ),
     ) {
@@ -179,23 +183,6 @@ private fun hostDefaultsGroup(
             item { DefaultSpeedPreference(backend, harness) }
         }
         permissionDefaultItems(backend, harness, desc)
-        contextDefaultItems(backend, harness, desc)
-    }
-}
-
-private fun PreferenceGroupScope.contextDefaultItems(
-    backend: String,
-    harness: String,
-    desc: HarnessDesc,
-) {
-    if (desc.caps.contextWindow) {
-        item { CompactWindowPreference(backend, harness) }
-    }
-    if (desc.caps.autoCompactLimit) {
-        item { AutoCompactLimitPreference(backend, harness) }
-        if (desc.autoCompactLimitScopes.isNotEmpty()) {
-            item { AutoCompactLimitScopePreference(backend, harness) }
-        }
     }
 }
 
@@ -216,7 +203,7 @@ private fun PreferenceGroupScope.permissionDefaultItems(
 }
 
 @Composable
-private fun harnessRuntimeGroup(
+private fun accountAndCliGroup(
     backend: String,
     harness: String,
     ready: Boolean,
@@ -224,17 +211,66 @@ private fun harnessRuntimeGroup(
     cliVersion: CliVersionRead,
     onOpen: (HarnessPage) -> Unit,
 ) {
-    val caps = Harnesses.desc(harness).caps
-    PreferenceGroup {
+    PreferenceGroup(title = Strings.settingsHostAccountAndCli()) {
         item { AccountsEntry(backend, harness) { onOpen(HarnessPage.Accounts) } }
+        item { CliUpdateRow(backend, harness, ready, cliVersion, unusableReason) }
+    }
+}
+
+@Composable
+private fun contextAndCompactionGroup(
+    backend: String,
+    harness: String,
+    ready: Boolean,
+    problem: HostState?,
+) {
+    val deviceSettings = LocalDeviceSettings.current
+    val desc = Harnesses.desc(harness)
+    val caps = desc.caps
+    val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val pendingSummary =
+        problem?.text
+            ?: deviceSettings.claudeDefaultsError(backend, harness)
+            ?: if (defaults == null) Strings.settingsDefaultsReading(desc.title) else null
+    val defaultsEnabled = ready && defaults != null
+    PreferenceGroup(
+        title = Strings.settingsHostContextAndCompaction(),
+        footer = if (caps.contextWindow) Strings.settingsContextFooter() else null,
+    ) {
+        if (caps.contextWindow) {
+            item {
+                CompactWindowPreference(
+                    backend = backend,
+                    harness = harness,
+                    enabled = defaultsEnabled,
+                    pendingSummary = pendingSummary,
+                )
+            }
+        }
         if (caps.autoCompact) {
             item { AutoCompactSwitch(backend, harness, enabled = ready) }
             item { CompactTimingPreference(backend, harness, enabled = ready) }
         }
-        if (backend != Backends.LOCAL) {
-            item { CliUpdateRow(backend, harness, ready, cliVersion, unusableReason) }
+        if (caps.autoCompactLimit) {
+            item {
+                AutoCompactLimitPreference(
+                    backend = backend,
+                    harness = harness,
+                    enabled = defaultsEnabled,
+                    pendingSummary = pendingSummary,
+                )
+            }
+            if (desc.autoCompactLimitScopes.isNotEmpty()) {
+                item {
+                    AutoCompactLimitScopePreference(
+                        backend = backend,
+                        harness = harness,
+                        enabled = defaultsEnabled,
+                        pendingSummary = pendingSummary,
+                    )
+                }
+            }
         }
-        if (caps.autoTitle) item { AutoTitleSwitch(backend, harness, enabled = ready) }
     }
 }
 
@@ -245,7 +281,8 @@ private fun extraConfigPages(pages: List<String>): List<Pair<String, HarnessPage
                 Strings.setupAgySettingsTitle() to HarnessPage.AgySettings
             HarnessCaps.PAGE_AGY_PLUGINS -> Strings.setupAgyPluginsTitle() to HarnessPage.AgyPlugins
             HarnessCaps.PAGE_AGY_HOOKS -> Strings.setupAgyHooksTitle() to HarnessPage.AgyHooks
-            HarnessCaps.PAGE_AGY_SIDECARS -> "Sidecars" to HarnessPage.AgySidecars
+            HarnessCaps.PAGE_AGY_SIDECARS ->
+                Strings.setupAgySidecarsTitle() to HarnessPage.AgySidecars
             else -> null
         }
     }

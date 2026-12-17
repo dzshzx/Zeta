@@ -67,16 +67,10 @@ private fun locationName(rootfs: String?): String =
         else -> Strings.setupLocationCustom()
     }
 
-private enum class LinuxEdit {
-    Rootfs,
-    Cwd,
-}
-
 @Composable
 internal fun LinuxScreen(
     onBack: () -> Unit,
     onOpenInstall: () -> Unit,
-    onOpenLogin: (String) -> Unit,
     onOpenSsh: () -> Unit,
     onOpenImage: () -> Unit,
 ) {
@@ -84,12 +78,8 @@ internal fun LinuxScreen(
     val environment = LocalPlatform.current.environment
     val env = settings.env
     val ready = environment.setup == SetupState.Ready && env != null
-    var editing by remember { mutableStateOf<LinuxEdit?>(null) }
-    var lastEditing by remember { mutableStateOf(LinuxEdit.Rootfs) }
+    var editingRootfs by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
-    var confirmLogout by remember { mutableStateOf<String?>(null) }
-    var lastLogout by remember { mutableStateOf(Harnesses.DEFAULT) }
-    confirmLogout?.let { lastLogout = it }
     var removing by remember { mutableStateOf<String?>(null) }
     var lastRemoving by remember { mutableStateOf("go") }
     removing?.let { lastRemoving = it }
@@ -98,10 +88,9 @@ internal fun LinuxScreen(
     val maintenance = environment.maintenance
     val current = env?.rootfs ?: environment.rootfsHint
     LaunchedEffect(ready, env?.rootfs) { if (ready) loadMissingStatus(environment) }
-    val edit: (LinuxEdit, String) -> Unit = { kind, value ->
+    val editRootfs: (String) -> Unit = { value ->
         draft = value
-        lastEditing = kind
-        editing = kind
+        editingRootfs = true
     }
 
     MiuixPage(
@@ -109,21 +98,14 @@ internal fun LinuxScreen(
         onBack = onBack,
         dialogs = {
             LinuxEditDialog(
-                show = editing != null,
-                kind = lastEditing,
+                show = editingRootfs,
                 draft = draft,
                 onDraftChange = { draft = it },
-                home = env?.home,
                 onConfirm = {
-                    val value = draft.trim()
-                    when (editing) {
-                        LinuxEdit.Rootfs -> environment.redetect(value)
-                        LinuxEdit.Cwd -> environment.setDefaultCwd(value)
-                        null -> Unit
-                    }
-                    editing = null
+                    environment.redetect(draft.trim())
+                    editingRootfs = false
                 },
-                onDismiss = { editing = null },
+                onDismiss = { editingRootfs = false },
             )
             ConfirmDialog(
                 show = removing != null,
@@ -137,21 +119,9 @@ internal fun LinuxScreen(
                 },
                 onDismissRequest = { removing = null },
             )
-            ConfirmDialog(
-                show = confirmLogout != null,
-                title = Strings.setupLogout(),
-                summary = Strings.setupLogoutSummary(Harnesses.cliName(lastLogout)),
-                confirmText = Strings.setupLogoutConfirm(),
-                destructive = true,
-                onConfirm = {
-                    confirmLogout?.let(environment::logout)
-                    confirmLogout = null
-                },
-                onDismissRequest = { confirmLogout = null },
-            )
         },
     ) {
-        item(key = "env") { EnvGroup(env, current, onEdit = edit) }
+        item(key = "env") { EnvGroup(env, current, onEditRootfs = editRootfs) }
 
         if (own?.complete != true) {
             // 装在 LinuxEnv.OWN_BASE，不在任何应用的数据目录里，卸载 Zeta 或别的应用都不会把它删掉
@@ -169,8 +139,6 @@ internal fun LinuxScreen(
                 onOpenFiles = { filesPage = it },
                 onOpenSsh = onOpenSsh,
                 onOpenImage = onOpenImage,
-                onOpenLogin = onOpenLogin,
-                onLogout = { confirmLogout = it },
             )
         }
 
@@ -191,21 +159,18 @@ private fun loadMissingStatus(environment: EnvController) {
 @Composable
 private fun LinuxEditDialog(
     show: Boolean,
-    kind: LinuxEdit,
     draft: String,
     onDraftChange: (String) -> Unit,
-    home: String?,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val rootfs = kind == LinuxEdit.Rootfs
     TextInputDialog(
         show = show,
-        title = if (rootfs) Strings.setupCustomPath() else Strings.setupDefaultCwd(),
-        summary = if (rootfs) Strings.setupRootfsHint() else Strings.setupCwdHint(),
+        title = Strings.setupCustomPath(),
+        summary = Strings.setupRootfsHint(),
         value = draft,
         onValueChange = onDraftChange,
-        label = if (rootfs) LinuxEnv.OWN_ROOTFS else home ?: "/workspace",
+        label = LinuxEnv.OWN_ROOTFS,
         confirmText = Strings.setupOk(),
         confirmEnabled = draft.trim().startsWith("/"),
         onConfirm = onConfirm,
@@ -251,9 +216,8 @@ private fun InstallGroup(running: Boolean, own: EnvStatus?, onOpenInstall: () ->
 private fun EnvGroup(
     env: LinuxEnvConfig?,
     current: String,
-    onEdit: (LinuxEdit, String) -> Unit,
+    onEditRootfs: (String) -> Unit,
 ) {
-    val deviceSettings = LocalDeviceSettings.current
     val environment = LocalPlatform.current.environment
     PreferenceGroup(title = Strings.setupEnvGroup(), footer = Strings.setupEnvFooter()) {
         item {
@@ -280,7 +244,7 @@ private fun EnvGroup(
                                     MenuItem(
                                         text = Strings.setupCustomPathMenu(),
                                         selected = current != LinuxEnv.OWN_ROOTFS,
-                                        onClick = { onEdit(LinuxEdit.Rootfs, current) },
+                                        onClick = { onEditRootfs(current) },
                                     ),
                                 ),
                         ),
@@ -291,14 +255,6 @@ private fun EnvGroup(
         if (env != null) {
             item {
                 ValueRow(Strings.setupRunUser(), "${env.user} (${env.uid})")
-            }
-            item {
-                val localCwd = deviceSettings.defaultCwd(Backends.LOCAL)
-                ActionRow(
-                    title = Strings.setupDefaultCwd(),
-                    summary = localCwd,
-                    onClick = { onEdit(LinuxEdit.Cwd, localCwd) },
-                )
             }
         }
         item {
@@ -319,8 +275,6 @@ private fun LazyListScope.readyItems(
     onOpenFiles: (LinuxFilesPage) -> Unit,
     onOpenSsh: () -> Unit,
     onOpenImage: () -> Unit,
-    onOpenLogin: (String) -> Unit,
-    onLogout: (String) -> Unit,
 ) {
     val health = environment.health
     item(key = "health") { HealthGroup(health, maintenanceRunning) }
@@ -357,15 +311,6 @@ private fun LazyListScope.readyItems(
             onOpenSsh = onOpenSsh,
             onOpenImage = onOpenImage,
         )
-    }
-    item(key = "claude") {
-        ClaudeGroup(health, maintenanceRunning, onOpenLogin = onOpenLogin, onLogout = onLogout)
-    }
-    item(key = "agy") {
-        AgyGroup(health, maintenanceRunning, onOpenLogin = onOpenLogin, onLogout = onLogout)
-    }
-    item(key = "codex") {
-        CodexGroup(health, maintenanceRunning, onOpenLogin = onOpenLogin, onLogout = onLogout)
     }
 }
 
@@ -458,29 +403,6 @@ private fun sshSummary(ssh: SshStatus?): String =
             Strings.setupSshRunningAt(ssh.listen.ifBlank { Strings.setupSshPort(ssh.port) })
         else -> Strings.setupSshNotRunning()
     }
-
-@Composable
-private fun ClaudeGroup(
-    health: EnvHealth?,
-    maintenanceRunning: Boolean,
-    onOpenLogin: (String) -> Unit,
-    onLogout: (String) -> Unit,
-) {
-    val environment = LocalPlatform.current.environment
-    val harness = Harnesses.CLAUDE
-    CliEnvGroup(
-        title = Harnesses.cliName(harness),
-        version = health?.claude,
-        missing = health != null && health.claude.isBlank(),
-        account = environment.account(harness),
-        maintenanceRunning = maintenanceRunning,
-        updateEnabled = !maintenanceRunning,
-        onInstall = environment::installClaude,
-        onUpdate = { environment.updateCli(harness, Strings.coreMaintainUpdateClaude()) },
-        onOpenLogin = { onOpenLogin(harness) },
-        onLogout = { onLogout(harness) },
-    )
-}
 
 @Composable
 internal fun MaintenanceGroup(maintenance: EnvController.Maintenance, onDismiss: () -> Unit) {

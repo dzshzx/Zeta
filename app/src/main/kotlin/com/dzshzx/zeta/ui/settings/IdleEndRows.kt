@@ -19,8 +19,6 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.runConfig
 
@@ -73,9 +71,6 @@ internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String?
     DropdownPreference(
         title = Strings.settingsIdleTimeout(),
         summary = if (current != null) null else hostError ?: Strings.commonReading(),
-        startAction = {
-            SettingsIcon(MiuixSymbolIcons.Timer, enabled = ready && current != null)
-        },
         items = choices.map(::idleLabel),
         selectedIndex = choices.indexOf(current),
         unknownValue = "",

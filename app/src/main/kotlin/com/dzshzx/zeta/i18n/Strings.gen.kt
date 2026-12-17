@@ -10284,11 +10284,11 @@ object Strings {
     fun commonFollowSystem(): String = catalog.say("commonFollowSystem")
 
     /**
-     * 「跟随工具默认」
+     * 「跟随默认工具」
      *
-     * 选项：不另设，用 Claude Code 自己的默认值。
+     * 选项：不另设，跟随当前选定或默认命令行工具的默认值。
      */
-    fun commonFollowClaudeCode(): String = catalog.say("commonFollowClaudeCode")
+    fun commonFollowDefaultTool(): String = catalog.say("commonFollowDefaultTool")
 
     /**
      * 「外观与主题」
@@ -11201,7 +11201,7 @@ object Strings {
     fun settingsHostConfigFooter(tool: String, dir: String, command: String): String = catalog.say("settingsHostConfigFooter", mapOf("tool" to tool, "dir" to dir, "command" to command))
 
     /**
-     * 「手机端的 Claude Code、Antigravity CLI 或 Codex CLI 运行在本地 Debian 环境中，可在此管理安装、健康检查、可选工具、文件、SSH 服务，以及它们的版本和登录状态。」
+     * 「手机端的 Claude Code、Antigravity CLI 或 Codex CLI 运行在本地 Debian 环境中，可在此管理安装、健康检查、可选工具、文件与 SSH 服务。」
      *
      * 手机的设备页「设备」一组下面的说明。
      */
@@ -13618,16 +13618,9 @@ object Strings {
     /**
      * 「账号与额度」
      *
-     * 设备页上账号与额度那一行的名字，也是手机本机那一页的页标题。
+     * Agent 页「账号与额度」一行的名字，也是账号与额度页的页标题。
      */
     fun settingsAccountsTitle(): String = catalog.say("settingsAccountsTitle")
-
-    /**
-     * 「账号与额度 · {device}」
-     *
-     * 远程设备的账号与额度页的页标题，后面是设备名。
-     */
-    fun settingsAccountsTitleOnDevice(device: String): String = catalog.say("settingsAccountsTitleOnDevice", mapOf("device" to device))
 
     /**
      * 「未登录」
@@ -13966,11 +13959,11 @@ object Strings {
     fun relayDeleteFailed(reason: String): String = catalog.say("relayDeleteFailed", mapOf("reason" to reason))
 
     /**
-     * 「用于在此设备新建 {tool} 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。{effort, select, per_model {默认模型和默认思考强度与终端共用同一项设置。} per_model_speed {默认模型、默认思考强度和默认速度与终端共用同一项设置。} fixed {思考强度按模型分别保存。} other {}}{context, select, yes {上下文窗口指对话可用的最大 token 数，自动压缩按此计算；若大于模型本身上限，则按模型上限处理。} other {}}{permissions, select, yes {审批策略、审批方和沙箱与终端共用同一项设置。} other {}}」
+     * 「用于在此设备新建 {tool} 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。{effort, select, per_model {默认模型和默认思考强度与终端共用同一项设置。} per_model_speed {默认模型、默认思考强度和默认速度与终端共用同一项设置。} fixed {思考强度按模型分别保存。} other {}}{permissions, select, yes {审批策略、审批方和沙箱与终端共用同一项设置。} other {}}」
      *
-     * 设备页「新对话默认」一组下面的说明。{tool} 为工具显示名；{effort} 为工具描述里思考强度的分档方式（per_model、fixed 或空），per_model_speed 是这一组里还有「默认速度」；{context} 为 yes 时工具能设上下文窗口；{permissions} 为 yes 时工具的权限是审批策略、审批方和沙箱三项。
+     * Agent 页「新对话默认设置」一组下面的说明。{tool} 为工具显示名；{effort} 为工具描述里思考强度的分档方式（per_model、fixed 或空），per_model_speed 是这一组里还有「默认速度」；{permissions} 为 yes 时工具的权限是审批策略、审批方和沙箱三项。
      */
-    fun settingsDefaultsFooter(tool: String, effort: String, context: String, permissions: String): String = catalog.say("settingsDefaultsFooter", mapOf("tool" to tool, "effort" to effort, "context" to context, "permissions" to permissions))
+    fun settingsDefaultsFooter(tool: String, effort: String, permissions: String): String = catalog.say("settingsDefaultsFooter", mapOf("tool" to tool, "effort" to effort, "permissions" to permissions))
 
     /**
      * 「尚未读取到 {tool} 的设置」
@@ -18318,4 +18311,60 @@ object Strings {
      * 对话产物页底部其他文件分组的辅助说明。
      */
     fun chatArtifactsDownloadHint(): String = catalog.say("chatArtifactsDownloadHint")
+
+    /**
+     * 「账号与程序」
+     *
+     * Agent 设置页第 1 组「账号与程序」的分组标题。
+     */
+    fun settingsHostAccountAndCli(): String = catalog.say("settingsHostAccountAndCli")
+
+    /**
+     * 「上下文与压缩」
+     *
+     * Agent 设置页第 3 组「上下文与压缩」的分组标题。
+     */
+    fun settingsHostContextAndCompaction(): String = catalog.say("settingsHostContextAndCompaction")
+
+    /**
+     * 「上下文窗口指对话可用的最大 token 数，自动压缩按此计算；若大于模型本身上限，则按模型上限处理。」
+     *
+     * Agent 设置页「上下文与压缩」一组支持设置上下文窗口时的底部说明。
+     */
+    fun settingsContextFooter(): String = catalog.say("settingsContextFooter")
+
+    /**
+     * 「Sidecar 服务」
+     *
+     * Antigravity CLI 配置页及子页的 Sidecar 服务条目与页面标题。
+     */
+    fun setupAgySidecarsTitle(): String = catalog.say("setupAgySidecarsTitle")
+
+    /**
+     * 「已达全局定时任务上限（{max} 个）」
+     *
+     * 定时任务页列表顶部提示：所有设备上的定时任务总数已达到上限。
+     */
+    fun settingsScheduleLimitReached(max: Int): String = catalog.say("settingsScheduleLimitReached", mapOf("max" to max))
+
+    /**
+     * 「删除任意设备上的旧任务后可继续添加。」
+     *
+     * 定时任务达到全局上限提示卡片的补充说明。
+     */
+    fun settingsScheduleLimitReachedSummary(): String = catalog.say("settingsScheduleLimitReachedSummary")
+
+    /**
+     * 「已达全局通知触发规则上限（{max} 条）」
+     *
+     * 通知触发页列表顶部提示：所有设备上的规则总数已达到上限。
+     */
+    fun notifyLimitReached(max: Int): String = catalog.say("notifyLimitReached", mapOf("max" to max))
+
+    /**
+     * 「删除任意设备上的旧规则后可继续添加。」
+     *
+     * 通知触发规则达到全局上限提示卡片的补充说明。
+     */
+    fun notifyLimitReachedSummary(): String = catalog.say("notifyLimitReachedSummary")
 }

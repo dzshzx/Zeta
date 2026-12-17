@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,6 +19,7 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.SetupState
+import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.KeepWatchedQuotasCurrent
 import com.dzshzx.zeta.ui.components.LocalConversations
@@ -35,6 +37,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.setup.LocalHostSetup
 import com.dzshzx.zeta.ui.setup.PeerMcpScreen
 import com.dzshzx.zeta.ui.setup.PhoneMcpScreen
+import com.dzshzx.zeta.ui.setup.RemoteDirPickerScreen
 import com.dzshzx.zeta.ui.setup.RemoteHostScreen
 import com.dzshzx.zeta.ui.setup.problem
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -89,7 +92,7 @@ internal fun HostSettingsScreen(
         )
     }
     Box(Modifier.fillMaxSize()) {
-        if (backend == Backends.LOCAL) LocalHostScreen(onBack, onOpenLinux, items)
+        if (backend == Backends.LOCAL) LocalHostScreen(ready, onBack, onOpenLinux, items)
         else RemoteHostScreen(backend, onBack, items)
         val setup: (() -> Unit)? =
             if (ready) null
@@ -186,11 +189,9 @@ private fun LazyListScope.hostCliItems(
     onOpenHarness: (String) -> Unit,
     onOpen: (HostPage) -> Unit,
 ) {
-    item(key = "default-harness") {
-        PreferenceGroup { item { DefaultHarnessPreference(backend, ready, problem?.text) } }
-    }
     item(key = "harnesses") {
         PreferenceGroup(title = Strings.settingsHostHarnesses()) {
+            item { DefaultHarnessPreference(backend, ready, problem?.text) }
             Harnesses.DISPLAY.forEach { harness ->
                 item {
                     HarnessRow(backend, harness, versions.getValue(harness), problem) {
@@ -202,6 +203,7 @@ private fun LazyListScope.hostCliItems(
     }
     item(key = "this-device") {
         PreferenceGroup(title = Strings.settingsHostThisDevice()) {
+            item { AutoTitleSwitch(backend, enabled = ready) }
             item {
                 ArrowPreference(
                     title = Strings.setupPhoneMcpTitle(),
@@ -254,6 +256,7 @@ private fun harnessSummary(problem: HostState?, version: String, headline: Quota
 
 @Composable
 private fun LocalHostScreen(
+    ready: Boolean,
     onBack: () -> Unit,
     onOpenLinux: () -> Unit,
     claude: LazyListScope.() -> Unit,
@@ -262,6 +265,9 @@ private fun LocalHostScreen(
     val deviceSettings = LocalDeviceSettings.current
     val platform = LocalPlatform.current
     var renaming by remember { mutableStateOf(false) }
+    var cwdEditing by remember { mutableStateOf(false) }
+    var cwdOpenKey by remember { mutableIntStateOf(0) }
+    val defaultCwd = deviceSettings.defaultCwd(Backends.LOCAL)
     MiuixPage(
         title = deviceSettings.backendName(Backends.LOCAL),
         onBack = onBack,
@@ -278,6 +284,17 @@ private fun LocalHostScreen(
                 item { DeviceNameRow(Backends.LOCAL) { renaming = true } }
                 item {
                     ArrowPreference(
+                        title = Strings.setupDefaultCwd(),
+                        summary = defaultCwd,
+                        enabled = ready,
+                        onClick = {
+                            cwdOpenKey++
+                            cwdEditing = true
+                        },
+                    )
+                }
+                item {
+                    ArrowPreference(
                         title = Strings.settingsTitleLinux(),
                         endActions = {
                             HostStateValue(
@@ -289,6 +306,17 @@ private fun LocalHostScreen(
                 }
             }
         }
+    }
+    SlideInPage(cwdEditing, onBack = { cwdEditing = false }) {
+        RemoteDirPickerScreen(
+            backend = Backends.LOCAL,
+            mode = RemoteDirPickerMode.DefaultCwd,
+            initialPath = defaultCwd,
+            openKey = cwdOpenKey,
+            active = cwdEditing,
+            onSelected = { cwdEditing = false },
+            onBack = { cwdEditing = false },
+        )
     }
 }
 

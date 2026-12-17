@@ -154,8 +154,10 @@ internal fun ClaudeSkillsScreen(
             )
         },
     ) {
-        item(key = "install") { ImportGroup(importing, enabled = !operating, onPick = pick) }
         val l = state.value
+        if (l != null) {
+            item(key = "install") { ImportGroup(importing, enabled = !operating, onPick = pick) }
+        }
         val skills = l?.skills.orEmpty()
         item(key = "user") {
             UserSkillsGroup(

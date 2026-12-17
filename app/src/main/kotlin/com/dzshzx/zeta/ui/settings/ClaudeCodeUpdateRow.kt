@@ -18,9 +18,7 @@ import com.dzshzx.zeta.core.updateCli
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.runConfig
 import kotlinx.coroutines.CoroutineScope
@@ -52,7 +50,6 @@ internal fun CliUpdateRow(
     BasicComponent(
         title = title,
         summary = cliRowSummary(reason, busyAction, note, notInstalled),
-        startAction = { SettingsIcon(MiuixSymbolIcons.Update, enabled = usable) },
         endActions = {
             cliVersionLabel(
                     reading = ready && !read.loaded && note == null,

@@ -123,12 +123,12 @@ internal object SettingsBackup {
             "assistantModel" to
                 optionalPresentation(
                     Strings::settingsBackupAssistantModel,
-                    Strings::commonFollowClaudeCode,
+                    Strings::commonFollowDefaultTool,
                 ),
             "assistantEffort" to
                 optionalPresentation(
                     Strings::settingsBackupAssistantEffort,
-                    Strings::commonFollowClaudeCode,
+                    Strings::commonFollowDefaultTool,
                 ) {
                     EffortLevels.toMap()
                 },
@@ -194,8 +194,20 @@ internal object SettingsBackup {
         extraSkips: Map<String, String> = emptyMap(),
     ): ImportPlan {
         val corePlan = SettingsBackupCore.plan(backup.core, prefs, extraSkips)
+        val fromHarness =
+            effectiveAssistantHarness(
+                prefs["assistantHarness"] as? String,
+                prefs["defaultHarness"] as? String,
+            )
+        val toAssistantHarness =
+            if ("assistantHarness" in backup.values) backup.values["assistantHarness"]?.text()
+            else prefs["assistantHarness"] as? String
+        val toDefaultHarness =
+            if ("defaultHarness" in backup.values) backup.values["defaultHarness"]?.text()
+            else prefs["defaultHarness"] as? String
+        val toHarness = effectiveAssistantHarness(toAssistantHarness, toDefaultHarness)
         return ImportPlan(
-            changes = corePlan.changes.map(::toItemChange),
+            changes = corePlan.changes.map { toItemChange(it, fromHarness, toHarness) },
             unchanged = corePlan.unchangedKeys.map { byKey.getValue(it).label },
             skipped = corePlan.skipped.map(::toSkippedItem),
             core = corePlan,
@@ -208,10 +220,43 @@ internal object SettingsBackup {
     private fun toSkippedItem(skip: BackupSkip): SkippedItem =
         SkippedItem(skip.key, byKey[skip.key]?.label ?: skip.key, skip.reason)
 
-    private fun toItemChange(change: BackupChange): ItemChange {
+    private fun toItemChange(
+        change: BackupChange,
+        fromHarness: String?,
+        toHarness: String?,
+    ): ItemChange {
         val item = byKey.getValue(change.key)
-        return ItemChange(change.key, item.label, item.show(change.from), item.show(change.to))
+        return ItemChange(
+            change.key,
+            item.label,
+            formatBackupValue(item, change.from, fromHarness),
+            formatBackupValue(item, change.to, toHarness),
+        )
     }
+
+    private fun formatBackupValue(
+        item: BackupItem,
+        value: JsonElement,
+        assistantHarness: String?,
+    ): String {
+        if (
+            (item.key == "assistantModel" || item.key == "assistantEffort") && value.text() == null
+        ) {
+            return followAssistantToolLabel(assistantHarness)
+        }
+        return item.show(value)
+    }
+
+    private fun effectiveAssistantHarness(
+        assistantHarness: String?,
+        defaultHarness: String?,
+    ): String? =
+        assistantHarness?.takeIf { it in Harnesses.ALL }
+            ?: defaultHarness?.takeIf { it in Harnesses.ALL }
+
+    private fun followAssistantToolLabel(harness: String?): String =
+        harness?.let { Strings.commonFollowTool(Harnesses.title(it)) }
+            ?: Strings.commonFollowDefaultTool()
 
     private fun JsonElement.text(): String? =
         (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull

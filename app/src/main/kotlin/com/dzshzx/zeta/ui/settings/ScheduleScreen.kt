@@ -18,6 +18,7 @@ import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -26,9 +27,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -46,7 +45,6 @@ internal fun ScheduleEntry(backend: String, onOpen: () -> Unit) {
     ArrowPreference(
         title = Strings.settingsTitleSchedules(),
         summary = next?.let { Strings.settingsScheduleNext(Schedules.formatWhen(it, now, zone)) },
-        startAction = { SettingsIcon(ZetaIcons.Clock) },
         endActions = {
             if (tasks.isNotEmpty()) {
                 PreferenceValue(
@@ -69,6 +67,7 @@ internal fun ScheduleScreen(
     val app = LocalContext.current.applicationContext as Application
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ScheduleStore.load(app) } }
     val total = ScheduleStore.observed.size
+    val canAdd = total < Schedules.MAX_TASKS
     val tasks = ScheduleStore.observed.filter { it.backend == backend }
     val exact = rememberPermissionState(ScheduleAlarms::exact)
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
@@ -82,7 +81,7 @@ internal fun ScheduleScreen(
             IconActionButton(
                 MiuixSymbolIcons.Add,
                 Strings.settingsScheduleNew(),
-                enabled = total < Schedules.MAX_TASKS,
+                enabled = canAdd,
             ) {
                 editing = OpenTarget(++nextOpenId, null)
             }
@@ -95,6 +94,15 @@ internal fun ScheduleScreen(
                     Strings.settingsScheduleExactAlarmMissing(),
                     Strings.settingsScheduleExactAlarmReason(),
                     StatusTone.Warning,
+                )
+            }
+        }
+        if (!canAdd) {
+            item(key = "limit") {
+                ListNotice(
+                    text = Strings.settingsScheduleLimitReached(Schedules.MAX_TASKS),
+                    tone = StatusTone.Neutral,
+                    summary = Strings.settingsScheduleLimitReachedSummary(),
                 )
             }
         }

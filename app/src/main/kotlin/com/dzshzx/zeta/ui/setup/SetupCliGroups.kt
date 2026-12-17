@@ -2,18 +2,12 @@ package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.runtime.Composable
 import com.dzshzx.zeta.core.AccountStatus
-import com.dzshzx.zeta.core.EnvHealth
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.InstallCli
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.LocalPlatform
-import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
-import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.ValueRow
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 private fun installCliLabel(cli: InstallCli): String =
     cli.harness?.let(Harnesses::cliName) ?: Strings.setupInstallCliBoth()
@@ -48,130 +42,6 @@ internal fun InstallCliRow(
                         },
                 ),
             ),
-    )
-}
-
-@Composable
-internal fun CliEnvGroup(
-    title: String,
-    version: String?,
-    missing: Boolean,
-    account: AccountStatus?,
-    maintenanceRunning: Boolean,
-    updateEnabled: Boolean,
-    onInstall: () -> Unit,
-    onUpdate: () -> Unit,
-    onOpenLogin: () -> Unit,
-    onLogout: (() -> Unit)? = null,
-) {
-    PreferenceGroup(title = title) {
-        item {
-            ValueRow(
-                Strings.setupVersion(),
-                version?.ifBlank { Strings.setupNotInstalled() } ?: Strings.commonReading(),
-            )
-        }
-        if (missing) {
-            item {
-                ActionRow(
-                    title = Strings.setupInstallNow(),
-                    summary = Strings.setupInstallNowSummary(),
-                    enabled = !maintenanceRunning,
-                    onClick = onInstall,
-                )
-            }
-        } else {
-            item {
-                ActionRow(
-                    title = Strings.setupUpdate(),
-                    summary = Strings.setupUpdateLatest(),
-                    enabled = updateEnabled,
-                    onClick = onUpdate,
-                )
-            }
-            item {
-                ArrowPreference(
-                    title = Strings.setupAccount(),
-                    summary = cliAccountSummary(account),
-                    onClick = onOpenLogin,
-                )
-            }
-            if (onLogout != null && account?.loggedIn == true && account.relay == null) {
-                item {
-                    ActionRow(
-                        title = Strings.setupLogout(),
-                        enabled = !maintenanceRunning,
-                        onClick = onLogout,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HubCliGroup(
-    harness: String,
-    version: String?,
-    onInstall: () -> Unit,
-    updateTitle: String,
-    health: EnvHealth?,
-    maintenanceRunning: Boolean,
-    onOpenLogin: (String) -> Unit,
-    onLogout: (String) -> Unit,
-) {
-    val environment = LocalPlatform.current.environment
-    CliEnvGroup(
-        title = Harnesses.cliName(harness),
-        version = version,
-        missing = health != null && version.isNullOrBlank(),
-        account = environment.account(harness),
-        maintenanceRunning = maintenanceRunning,
-        updateEnabled = !maintenanceRunning && health != null,
-        onInstall = onInstall,
-        onUpdate = { environment.updateCli(harness, updateTitle) },
-        onOpenLogin = { onOpenLogin(harness) },
-        onLogout = { onLogout(harness) },
-    )
-}
-
-@Composable
-internal fun AgyGroup(
-    health: EnvHealth?,
-    maintenanceRunning: Boolean,
-    onOpenLogin: (String) -> Unit,
-    onLogout: (String) -> Unit,
-) {
-    val environment = LocalPlatform.current.environment
-    HubCliGroup(
-        harness = Harnesses.AGY,
-        version = health?.agy,
-        onInstall = environment::installAgy,
-        updateTitle = Strings.coreMaintainUpdateAgy(),
-        health = health,
-        maintenanceRunning = maintenanceRunning,
-        onOpenLogin = onOpenLogin,
-        onLogout = onLogout,
-    )
-}
-
-@Composable
-internal fun CodexGroup(
-    health: EnvHealth?,
-    maintenanceRunning: Boolean,
-    onOpenLogin: (String) -> Unit,
-    onLogout: (String) -> Unit,
-) {
-    val environment = LocalPlatform.current.environment
-    HubCliGroup(
-        harness = Harnesses.CODEX,
-        version = health?.codex,
-        onInstall = environment::installCodex,
-        updateTitle = Strings.coreMaintainUpdateCodex(),
-        health = health,
-        maintenanceRunning = maintenanceRunning,
-        onOpenLogin = onOpenLogin,
-        onLogout = onLogout,
     )
 }
 

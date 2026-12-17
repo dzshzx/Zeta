@@ -350,10 +350,13 @@ internal fun backupSnapshot(
     out["wrapLines"] = prefs?.wrapLines ?: deviceSettings.wrapLines
     out["busySendMode"] = prefs?.busySendMode ?: deviceSettings.busySendMode
 
+    val compactHarness =
+        Harnesses.ALL.firstOrNull { Harnesses.desc(it).caps.autoCompact }
+            ?: deviceSettings.defaultHarness(Backends.LOCAL)
     val localClaude =
         (if (settings.env != null) {
             runCatching {
-                bridge?.config?.fetchDeviceDefaults(Backends.LOCAL, Harnesses.DEFAULT)?.local
+                bridge?.config?.fetchDeviceDefaults(Backends.LOCAL, compactHarness)?.local
             }
                 .getOrNull()
         } else {
