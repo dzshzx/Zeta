@@ -1,7 +1,6 @@
 package about
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -12,7 +11,7 @@ import (
 
 func TestSourceAndCreditsOpenLinks(t *testing.T) {
 	_, _, _, tt := newPage(t, appversion.Version{Code: 815, Name: "0.7.7-dev.3+gabc1234"}, update.Status{})
-	for _, s := range []string{"源码", "abc1234", "鸣谢", "Eta", "mygo", "Go x/crypto"} {
+	for _, s := range []string{"源码", "abc1234", "鸣谢", "Claude Code", "mygo", "Go x/crypto"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -30,7 +29,7 @@ func TestSourceAndCreditsOpenLinks(t *testing.T) {
 }
 
 // 鸣谢里的 Go 依赖就是 Windows 桌面版与 zeta-helper 的本仓代码实际直接导入的第三方模块：
-// 加了、去掉一个直接依赖而鸣谢没跟着改，这里失败。COUI 2 那一项靠图标还照搬着 coui-icons，图标换掉时也失败。
+// 加了、去掉一个直接依赖而鸣谢没跟着改，这里失败。
 func TestCreditsMatchGoMod(t *testing.T) {
 	if testing.Short() {
 		t.Skip("go list credits check runs only in full gate")
@@ -62,13 +61,6 @@ func TestCreditsMatchGoMod(t *testing.T) {
 	slices.Sort(listed)
 	if !slices.Equal(direct, listed) {
 		t.Errorf("实际直接依赖 %q，鸣谢列的是 %q", direct, listed)
-	}
-	icons, err := os.ReadFile("../widget/icons.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(icons), "coui-icons") {
-		t.Error("widget/icons.go 不再提 coui-icons：图标不照搬 COUI 2 了的话，鸣谢里去掉 COUI 2 这一项")
 	}
 }
 

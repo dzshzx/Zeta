@@ -5,7 +5,7 @@ import com.dzshzx.zeta.phone.browser.AgentBrowser
 import com.dzshzx.zeta.phone.browser.BrowserRequest
 import kotlinx.serialization.json.JsonObject
 
-/** Zeta 内置浏览器：一个工具，用 action 区分动作（照 Eta 的 browser_use）。实现在 [AgentBrowser]。 */
+/** Zeta 内置浏览器：一个工具，用 action 区分动作。实现在 [AgentBrowser]。 */
 internal object BrowserTools : PhoneToolGroup {
     const val NAME = "browser"
 

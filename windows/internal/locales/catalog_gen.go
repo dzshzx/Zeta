@@ -5389,22 +5389,6 @@ func (msgs Messages) ClaudecfgDocumentEmptyEdit() string {
 	return Catalog.Format(msgs.locale, "claudecfgDocumentEmptyEdit", nil)
 }
 
-// AboutCreditEta says "早期参考项目，部分界面与功能的设计参考了它"
-// in the language the app shows.
-//
-// 关于页鸣谢里 Eta 的介绍。
-func AboutCreditEta() string {
-	return i18n.Say(func(l string) string { return In(l).AboutCreditEta() })
-}
-
-// AboutCreditEta says "早期参考项目，部分界面与功能的设计参考了它"
-// in the language of msgs.
-//
-// 关于页鸣谢里 Eta 的介绍。
-func (msgs Messages) AboutCreditEta() string {
-	return Catalog.Format(msgs.locale, "aboutCreditEta", nil)
-}
-
 // AboutCreditClaudeCode says "Anthropic 的 Code Agent，Zeta 支持接入"
 // in the language the app shows.
 //
@@ -5531,22 +5515,6 @@ func AboutCreditText() string {
 // 关于页鸣谢里 Go x/text 的介绍。
 func (msgs Messages) AboutCreditText() string {
 	return Catalog.Format(msgs.locale, "aboutCreditText", nil)
-}
-
-// AboutCreditCoui says "部分图标取自其图标库 coui-icons（Apache-2.0）"
-// in the language the app shows.
-//
-// 关于页鸣谢里 COUI 2 的介绍。
-func AboutCreditCoui() string {
-	return i18n.Say(func(l string) string { return In(l).AboutCreditCoui() })
-}
-
-// AboutCreditCoui says "部分图标取自其图标库 coui-icons（Apache-2.0）"
-// in the language of msgs.
-//
-// 关于页鸣谢里 COUI 2 的介绍。
-func (msgs Messages) AboutCreditCoui() string {
-	return Catalog.Format(msgs.locale, "aboutCreditCoui", nil)
 }
 
 // AboutCreditMisans says "桌面端界面使用的可变字体（MiSans 字体知识产权许可协议）"

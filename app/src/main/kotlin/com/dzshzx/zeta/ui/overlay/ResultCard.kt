@@ -96,7 +96,7 @@ import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 一轮结束后的结果卡片（照 Eta，外观按 Miuix 的底部面板）：屏幕底部浮起的圆角面板，顶部抓手提示可以下滑关掉， 中间是这一轮的回答（Markdown，卡片最高
+ * 一轮结束后的结果卡片（外观按 Miuix 的底部面板）：屏幕底部浮起的圆角面板，顶部抓手提示可以下滑关掉， 中间是这一轮的回答（Markdown，卡片最高
  * [maxHeight]，正文超出可以滚动，底部渐隐提示还有），最下面“完成”和“回到对话”。
  *
  * 关掉的途径：往下拖（抓手、标题、按钮这几处直接拖；正文滚到顶再往下拉）、系统返回、“完成”、

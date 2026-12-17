@@ -1,4 +1,4 @@
-// vd：后台虚拟屏。在不占用主屏的情况下运行、截图、点按 Zeta，做法取自 Eta 的 VirtualDisplayCommandMain。
+// vd：后台虚拟屏。在不占用主屏的情况下运行、截图、点按 Zeta。
 // 入口是 tools/vd，它按需把本目录编到 build/vd 再执行；用法见 usage。
 package main
 

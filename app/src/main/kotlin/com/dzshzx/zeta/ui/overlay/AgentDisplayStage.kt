@@ -464,7 +464,7 @@ private fun TouchMark.fresh() = SystemClock.uptimeMillis() - at < FreshTouchMs
 
 private const val FreshTouchMs = 800L
 
-/** 滑动光效的时长（Claude 的滑动时长不随触摸一起给，取 Eta 的默认）。 */
+/** 滑动光效的默认时长（Claude 的滑动时长不随触摸一起给）。 */
 private const val SwipeEffectMs = 420
 
 private const val HandoffHoldMs = 450L

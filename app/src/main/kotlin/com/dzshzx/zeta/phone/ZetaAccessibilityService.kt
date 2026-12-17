@@ -296,8 +296,8 @@ class ZetaAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * 只画触摸指示、不注入：控件自己处理了点击（ACTION_CLICK）时用，用户照样看得到 Claude 点了哪里（照 Eta）。 只在主屏上画；[durationMs] 和
-     * [gesture] 的一样（点按 60，长按的时长）。
+     * 只画触摸指示、不注入：控件自己处理了点击（ACTION_CLICK）时用，用户照样看得到 Claude 点了哪里。 只在主屏上画；[durationMs] 和 [gesture]
+     * 的一样（点按 60，长按的时长）。
      */
     fun indicateTap(displayId: Int, x: Int, y: Int, durationMs: Long) {
         if (displayId != OverlayWindow.mainDisplay(this)) return
@@ -369,7 +369,7 @@ class ZetaAccessibilityService : AccessibilityService() {
     /**
      * 截一张屏，不含 Zeta 自己的悬浮层（胶囊、边缘光、触摸指示），Claude 看到的只有屏幕上的应用本身。
      *
-     * 屏上有我们的悬浮层时（照 Eta）逐个窗口截（takeScreenshotOfWindow，Android 14 起），跳过自己的浮层再按层级拼起来；
+     * 屏上有我们的悬浮层时，逐个窗口截（takeScreenshotOfWindow，Android 14 起），跳过自己的浮层再按层级拼起来；
      * 没有时直接整屏截。逐窗口拼不出来时，先请悬浮层都让开再整屏截。 系统限制两次截图的间隔，太快会失败一次，所以失败后稍等再试。
      */
     fun screenshot(displayId: Int): Bitmap? {

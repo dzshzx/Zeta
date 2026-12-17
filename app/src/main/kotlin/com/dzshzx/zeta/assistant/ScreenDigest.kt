@@ -139,7 +139,7 @@ object ScreenDigest {
     fun question(message: String): String = message.substringBefore("\n\n$OPEN_TAG").trim()
 }
 
-/** 浮窗上给的几个建议问题（照 Eta 三个短标签，一行放得下）。没带屏幕内容时不给（问“这页”没有意义）。 */
+/** 浮窗上给的几个建议问题（三个短标签，一行放得下）。没带屏幕内容时不给（问“这页”没有意义）。 */
 object AssistantSuggestions {
     fun forContext(hasScreen: Boolean): List<String> =
         if (hasScreen)

@@ -8,7 +8,7 @@ import top.yukonga.miuix.kmp.theme.Colors
 val Colors.isDark: Boolean
     get() = surface.luminance() < 0.5f
 
-/** 成功色（照 Eta 的 StatusSuccess）：Miuix 的配色里没有这一槽。出错直接用 Miuix 的 `error`。 */
+/** 成功色：Miuix 的配色里没有这一槽。出错直接用 Miuix 的 `error`。 */
 val Colors.success: Color
     get() = SuccessGreen
 

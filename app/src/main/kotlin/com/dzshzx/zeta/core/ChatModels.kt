@@ -176,7 +176,7 @@ data class ThoughtItem(
         get() = renderedText?.takeIf { it.isNotEmpty() } ?: text
 }
 
-/** 连续的思考与工具调用折叠成一组，对应 Eta 的“已完成 N 个步骤”。 */
+/** 连续的思考与工具调用折叠成一组（界面上折叠显示为“已完成 N 个步骤”）。 */
 @Immutable
 data class WorkItem(override val id: String, val steps: List<WorkStep>) : ChatItem {
     val running: Boolean

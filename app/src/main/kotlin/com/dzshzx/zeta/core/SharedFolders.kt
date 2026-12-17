@@ -23,9 +23,9 @@ enum class SharedAccess {
 }
 
 /**
- * 共享文件夹的配置、校验和 Android 侧的操作。做法照 Eta：挂载不做在 Android 的全局命名空间里， 而是每次进入环境（LinuxEnv
- * 的私有挂载命名空间）时按当前清单绑定，随进程结束消失，不留要卸载的全局状态。 与 Eta 不同：内部存储改绑底层的 /data/media/<用户>（/sdcard 那层 FUSE 在
- * chroot 里普通用户用不了）， 并把 Linux 用户加进 media_rw 组，才能读写。
+ * 共享文件夹的配置、校验和 Android 侧的操作。挂载不做在 Android 的全局命名空间里，而是每次进入环境（LinuxEnv
+ * 的私有挂载命名空间）时按当前清单绑定，随进程结束消失，不留要卸载的全局状态。内部存储改绑底层的 /data/media/<用户>（/sdcard 那层 FUSE 在 chroot
+ * 里普通用户用不了），并把 Linux 用户加进 media_rw 组，才能读写。
  */
 object SharedFolders {
     /**

@@ -11,12 +11,11 @@ type credit struct {
 	module        string // 仓根 go.mod 里直接依赖的第三方模块（Go 依赖才有），TestCreditsMatchGoMod 拿它和 go.mod 对
 }
 
-// credits 是桌面版参照和依靠的项目（同手机版的「鸣谢」，只列桌面版用到的）：
-// Eta 是整个项目的参考来源；mygo、x/crypto、x/image、x/net、x/text、wazero、klauspost/compress、go-toml、modernc.org/sqlite 是仓根 go.mod 直接依赖的第三方模块；
-// 图标的路径数据有一部分照搬 COUI 2 的 coui-icons（见 widget/icons.go）；公式用 RaTeX 的 wasm 和 KaTeX 字体（见 mathtex）；
+// credits 是桌面版依靠的项目（同手机版的「鸣谢」，只列桌面版用到的）：
+// mygo、x/crypto、x/image、x/net、x/text、wazero、klauspost/compress、go-toml、modernc.org/sqlite 是仓根 go.mod 直接依赖的第三方模块；
+// 公式用 RaTeX 的 wasm 和 KaTeX 字体（见 mathtex）；
 // 桌面端界面正文内嵌小米官方 MiSans 可变字体（见 widget/theme.go）。
 var credits = []credit{
-	{fixed("Eta"), locales.AboutCreditEta, "https://github.com/Mangi-11/Eta", ""},
 	{fixed("Claude Code"), locales.AboutCreditClaudeCode, "https://github.com/anthropics/claude-code", ""},
 	{fixed("Antigravity CLI"), locales.AboutCreditAntigravity, "https://antigravity.google", ""},
 	{fixed("Codex CLI"), locales.AboutCreditCodex, "https://github.com/openai/codex", ""},
@@ -25,7 +24,6 @@ var credits = []credit{
 	{fixed("Go x/image"), locales.AboutCreditImage, "https://github.com/golang/image", "golang.org/x/image"},
 	{fixed("Go x/net"), locales.AboutCreditNet, "https://github.com/golang/net", "golang.org/x/net"},
 	{fixed("Go x/text"), locales.AboutCreditText, "https://github.com/golang/text", "golang.org/x/text"},
-	{fixed("COUI 2"), locales.AboutCreditCoui, "https://github.com/suqi8/coui", ""},
 	{fixed("MiSans"), locales.AboutCreditMisans, "https://hyperos.mi.com/font", ""},
 	{fixed("RaTeX"), locales.AboutCreditRatex, "https://github.com/erweixin/RaTeX", ""},
 	{locales.AboutCreditKatexFonts, locales.AboutCreditKatex, "https://github.com/KaTeX/KaTeX", ""},

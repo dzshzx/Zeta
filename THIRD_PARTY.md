@@ -13,20 +13,6 @@ Zeta 本身按 Apache-2.0 授权（[LICENSE](LICENSE)、[NOTICE](NOTICE)），Co
 
 ## 随包的其他组件
 
-### COUI 2
-
-| 版本 | 许可证 | 上游 |
-|---|---|---|
-| 2.1.0 | Apache-2.0 | https://github.com/suqi8/coui |
-
-长按菜单的手势处理（按住满长按时长才弹出菜单，不拦截普通点击）复制自 COUI 2 后改写，按 Apache-2.0 使用。
-
-    Copyright 2026, compose-coui-ui contributors
-
-文件：
-
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/LongPressMenu.kt`
-
 ### JetBrains Mono NL
 
 | 版本 | 许可证 | 上游 |

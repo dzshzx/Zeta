@@ -1909,10 +1909,6 @@
   "@claudecfgDocumentEmptyEdit": {
     "description": "正文是空的那块的读屏名字：点了切到编辑。"
   },
-  "aboutCreditEta": "早期参考项目，部分界面与功能的设计参考了它",
-  "@aboutCreditEta": {
-    "description": "关于页鸣谢里 Eta 的介绍。"
-  },
   "aboutCreditClaudeCode": "Anthropic 的 Code Agent，Zeta 支持接入",
   "@aboutCreditClaudeCode": {
     "description": "关于页鸣谢里 Claude Code 的介绍。"
@@ -1944,10 +1940,6 @@
   "aboutCreditText": "界面多语言文本与字符编码处理（BSD-3-Clause）",
   "@aboutCreditText": {
     "description": "关于页鸣谢里 Go x/text 的介绍。"
-  },
-  "aboutCreditCoui": "部分图标取自其图标库 coui-icons（Apache-2.0）",
-  "@aboutCreditCoui": {
-    "description": "关于页鸣谢里 COUI 2 的介绍。"
   },
   "aboutCreditMisans": "桌面端界面使用的可变字体（MiSans 字体知识产权许可协议）",
   "@aboutCreditMisans": {

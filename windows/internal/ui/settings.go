@@ -114,7 +114,7 @@ func (a *App) settingsCategories() {
 				OnClick(viewstate.Action(func() { a.device = x.ID; a.open(pageDevice) }))
 		})
 	})
-	nav(pageDevices, widget.IconAdd, locales.SettingsAddDevice(), nil)
+	nav(pageDevices, widget.IconPlus, locales.SettingsAddDevice(), nil)
 	navTitle("")
 	nav(pageDiag, widget.IconWrench, locales.SettingsDiagnostics(), nil)
 	nav(pageAbout, widget.IconInfo, locales.SettingsAbout(), func() string {

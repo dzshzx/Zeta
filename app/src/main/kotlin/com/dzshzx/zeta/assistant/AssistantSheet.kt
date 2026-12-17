@@ -49,7 +49,7 @@ internal val AssistantDismissDistance = 96.dp
 /** 回答面板上半截（把手、带上的屏幕、回答区）的几个尺寸，换成了像素。 */
 @Immutable
 internal data class SheetMetrics(
-    /** 出回答时直接升到的基础高度（照 Eta 的 assistantBaseHeightPx：304dp）。 */
+    /** 出回答时直接升到的基础高度（304dp）。 */
     val base: Float,
     /** 拖到最低档以下再多拖这么多，松手关掉。 */
     val dismiss: Float,
@@ -77,7 +77,7 @@ internal data class SheetMetrics(
     }
 }
 
-/** 面板上半截松手时停得住的几档高度（像素，照 Eta 的锚点）：最低、基础、中间、最高。 */
+/** 面板上半截松手时停得住的几档高度（像素）：最低、基础、中间、最高。 */
 @Immutable
 internal data class SheetStops(val lowest: Float, val base: Float, val max: Float) {
     val medium: Float
@@ -143,7 +143,7 @@ internal sealed interface SheetRelease {
 }
 
 /**
- * 回答面板上半截的高度（照 Eta 的回答面板）：出回答时直接升到基础高度，之后按回答需要平滑长高、只长不缩，到最大高度后在回答区里滚动；用户拖过以后不再自动长高，松手停到最近的一档。
+ * 回答面板上半截的高度：出回答时直接升到基础高度，之后按回答需要平滑长高、只长不缩，到最大高度后在回答区里滚动；用户拖过以后不再自动长高，松手停到最近的一档。
  *
  * 最大高度由面板量出来：浮窗可用的高度（[room]）减去面板上半截以外的部分（整块面板 [panel] 减上半截 [frame]），所以键盘弹出时跟着变小。
  */
@@ -224,7 +224,7 @@ internal class SheetState(val metrics: SheetMetrics) {
         if (autoExpand && !dragging && need > settled + metrics.tolerance) settled = need
     }
 
-    /** 回答区的拖动要不要接过来改面板高度（照 Eta 的 shouldInterceptListDrag）：往上拖时面板还没到最高，往下拖时回答已经滚到顶。 */
+    /** 回答区的拖动要不要接过来改面板高度：往上拖时面板还没到最高，往下拖时回答已经滚到顶。 */
     fun claims(totalDy: Float, listAtTop: Boolean): Boolean =
         (totalDy < 0f && height < max - 1f) || (totalDy > 0f && listAtTop)
 
@@ -310,7 +310,7 @@ internal fun Modifier.sheetHeight(sheet: SheetState): Modifier = layout { measur
     layout(placeable.width, height) { placeable.place(0, 0) }
 }
 
-/** 回答面板的拖动：[scroll] 为 null 时是把手（照 Eta：Main 阶段，过顶拉取算数），否则是回答区（Initial 阶段，先于滚动拦下该归面板的拖动，过顶拉取不算）。 */
+/** 回答面板的拖动：[scroll] 为 null 时是把手（Main 阶段，过顶拉取算数），否则是回答区（Initial 阶段，先于滚动拦下该归面板的拖动，过顶拉取不算）。 */
 @Composable
 internal fun Modifier.sheetDrag(
     sheet: SheetState,

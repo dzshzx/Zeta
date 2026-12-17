@@ -10,8 +10,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// icons/ 里是手机版用的图标，照搬路径数据：COUI 2 自带的（coui-icons，Apache-2.0，https://github.com/suqi8/coui）
-// 和 Zeta 自己画的（app/.../ui/components/miuix/ZetaIcons.kt，24×24，默认线宽 1.7、圆头圆角；工具标识含实心及 Codex 1.95 粗描边，与 Android 同源）。颜色跟着文字。
+// icons/ 里是桌面端用的 SVG 图标，除下面单独注明的 MiuixSymbolIcons 与 Lucide 图标外，均为 Zeta 自己画的（24×24，默认线宽 1.7、圆头圆角；
+// 工具标识含实心及 Codex 1.95 粗描边，与手机版 app/.../ui/components/miuix/ZetaIcons.kt 同源）。颜色跟着文字。
 //
 //go:embed icons/*.svg
 var iconFiles embed.FS
@@ -34,36 +34,31 @@ var (
 	IconSubagent      = icon("subagent")
 )
 
-// 图标。COUI 2 自带的：
-var (
-	IconUltra      = icon("ultra")
-	IconPersistent = icon("persistent")
-	IconBack       = icon("back")
-	IconMore       = icon("more")
-	IconCopy       = icon("copy")
-	IconSearch     = icon("search")
-	IconSettings   = icon("settings")
-	IconAdd        = icon("add")
-	IconForward    = icon("chevron-forward") // 行尾的箭头
-	IconOK         = icon("ok")
-	IconDelete     = icon("delete")
-	IconRefresh    = icon("refresh")
-	IconEdit       = icon("edit")
-	IconClose      = icon("close")
-	IconFile       = icon("file")
-	IconFolder     = icon("folder")
-	IconTodo       = icon("select-all")
-	IconTimer      = icon("timer")
-	IconImage      = icon("image")
-	IconFavorites  = icon("favorites")
-	IconLink       = icon("link")
-	IconPin        = icon("pin")
-	IconTheme      = icon("theme")    // 设置里的外观
-	IconDownload   = icon("download") // 看大图的保存
-)
-
 // Zeta 自己画的：
 var (
+	IconUltra         = icon("ultra")
+	IconPersistent    = icon("persistent")
+	IconBack          = icon("back")
+	IconMore          = icon("more")
+	IconCopy          = icon("copy")
+	IconSearch        = icon("search")
+	IconSettings      = icon("settings")
+	IconForward       = icon("chevron-forward") // 行尾的箭头
+	IconOK            = icon("ok")
+	IconDelete        = icon("delete")
+	IconRefresh       = icon("refresh")
+	IconEdit          = icon("edit")
+	IconClose         = icon("close")
+	IconFile          = icon("file")
+	IconFolder        = icon("folder")
+	IconTodo          = icon("select-all")
+	IconTimer         = icon("timer")
+	IconImage         = icon("image")
+	IconFavorites     = icon("favorites")
+	IconLink          = icon("link")
+	IconPin           = icon("pin")
+	IconTheme         = icon("theme")    // 设置里的外观
+	IconDownload      = icon("download") // 看大图的保存
 	IconBrand         = icon("brand")
 	IconAsk           = icon("reply-all")
 	IconOutline       = icon("outline")
@@ -101,14 +96,18 @@ var (
 	IconHarnessAgy    = icon("harness-agy")    // Antigravity 工具标识
 	IconHarnessCodex  = icon("harness-codex")  // Codex 工具标识
 	IconWrapText      = icon("wrap-text")      // 自动折行开关（同 ZetaIcons.kt 的 WrapText）
-	IconVideo         = icon("video")          // 视频文件（同 MiuixSymbolIcons.Video）
-	IconAudio         = icon("audio")          // 音频文件（同 MiuixSymbolIcons.Music1）
-	IconPdf           = icon("pdf")            // PDF 文档（同 MiuixSymbolIcons.GeneratePdf）
-	IconFileArchive   = icon("file-archive")   // 压缩包与安装包（同 MiuixSymbolIcons.Compress）
-	IconSlide         = icon("slide")          // 演示文稿（同 MiuixSymbolIcons.Ppt）
 	IconCode          = icon("code")           // 代码与配置（同 ZetaIcons.Code）
 	IconSheet         = icon("sheet")          // 表格文件（同 ZetaIcons.Sheet）
-	IconPlus          = icon("plus")           // 输入栏底栏的添加附件（同 ZetaIcons.Plus，比 COUI 的加号粗，和底栏别的图标一致）
+	IconPlus          = icon("plus")           // 添加入口（同 ZetaIcons.Plus）
+)
+
+// 文件类型图标，路径同 MiuixSymbolIcons（Apache-2.0，https://github.com/compose-miuix-ui/miuix）。
+var (
+	IconVideo       = icon("video")        // 视频文件（同 MiuixSymbolIcons.Video）
+	IconAudio       = icon("audio")        // 音频文件（同 MiuixSymbolIcons.Music1）
+	IconPdf         = icon("pdf")          // PDF 文档（同 MiuixSymbolIcons.GeneratePdf）
+	IconFileArchive = icon("file-archive") // 压缩包与安装包（同 MiuixSymbolIcons.Compress）
+	IconSlide       = icon("slide")        // 演示文稿（同 MiuixSymbolIcons.Ppt）
 )
 
 // 工作流与协同队伍的图标。流程、巡检是 Zeta 自己画的，其余路径取自 Lucide（ISC，https://lucide.dev，许可见关于页），

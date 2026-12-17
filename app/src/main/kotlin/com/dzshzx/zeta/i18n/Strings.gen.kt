@@ -14435,20 +14435,6 @@ object Strings {
     fun aboutLicenseTextMissing(path: String): String = catalog.say("aboutLicenseTextMissing", mapOf("path" to path))
 
     /**
-     * 「早期参考项目，部分界面与功能的设计参考了它」
-     *
-     * 鸣谢页里 Eta 一行的介绍。
-     */
-    fun aboutCreditEta(): String = catalog.say("aboutCreditEta")
-
-    /**
-     * 「长按菜单的手势代码来自它（Apache-2.0）」
-     *
-     * 鸣谢页里 COUI 2 一行的介绍。
-     */
-    fun aboutCreditCoui(): String = catalog.say("aboutCreditCoui")
-
-    /**
      * 「界面组件库，HyperOS 的样式（Apache-2.0）」
      *
      * 鸣谢页里 Miuix 一行的介绍。
@@ -15280,13 +15266,6 @@ object Strings {
      * 开源许可页 golang.org/x/image 一条的说明。
      */
     fun thirdPartyXImageNote(): String = catalog.say("thirdPartyXImageNote")
-
-    /**
-     * 「长按菜单的手势处理（按住满长按时长才弹出菜单，不拦截普通点击）复制自 COUI 2 后改写，按 Apache-2.0 使用。」
-     *
-     * 开源许可页 COUI 2 一条的说明。
-     */
-    fun thirdPartyCouiNote(): String = catalog.say("thirdPartyCouiNote")
 
     /**
      * 「代码、命令和日志用的等宽字体（无连字版的 Regular、Bold），未修改。」

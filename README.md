@@ -47,5 +47,5 @@
 - [Claude 怪癖](docs/claude-protocol.md) · [桌面版](docs/desktop.md) · [多语言](docs/i18n.md)
 - [界面](docs/ui.md) · [数字助理](docs/assistant.md) · [权限](docs/android-permissions.md)
 - [测试](docs/testing.md) · [真机清单](docs/manual-checks.md) · [发版](docs/release.md)
-- **参与鸣谢**：[参与](CONTRIBUTING.md) · [安全](SECURITY.md)；谢 Eta、Miuix、mygo、COUI 2 与各 CLI。
+- **参与鸣谢**：[参与](CONTRIBUTING.md) · [安全](SECURITY.md)；谢 Miuix、mygo 与各 CLI。
 - **协议**：[Apache-2.0](LICENSE)（[NOTICE](NOTICE)）· [第三方](THIRD_PARTY.md)；个人非官方项目。

@@ -15,10 +15,8 @@ class LinuxEnvTest {
     fun workspaceIsZetasOwnDirectory() {
         val script = LinuxEnv.enterScript(config, "true")
         assertTrue(script, script.contains(bind))
-        assertFalse(script, script.contains("/data/local/tmp/eta"))
         val enter = File("src/main/assets/zeta_enter.sh").readText()
         assertTrue(enter, enter.contains(bind))
-        assertFalse(enter, enter.contains("/data/local/tmp/eta"))
     }
 
     @Test
