@@ -183,6 +183,7 @@ func TestEditingADevice(t *testing.T) {
 	f := newFixture(t)
 	f.devices.KeyList = []string{"~/.ssh/k"}
 	hosts := f.withHosts(t, "box", "lab")
+	f.tt.Resize(uitest.WindowWidth, 1800)
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
 	if f.app.page != pageDevice || f.app.device != hosts[0].ID {
@@ -230,6 +231,7 @@ func TestEditingADevice(t *testing.T) {
 func TestLateHostCheckCannotChangeAnotherDevice(t *testing.T) {
 	f := newFixture(t)
 	hosts := f.withHosts(t, "box", "lab")
+	f.tt.Resize(uitest.WindowWidth, 1800)
 	f.devices.Probes["box"] = hubtest.Probe{Err: &sshlink.HostKeyChangedError{Seen: hubtest.NewDevices().HostKey()}}
 	f.app.device = hosts[0].ID
 	f.app.open(pageDevice)
@@ -253,6 +255,7 @@ func TestLateHostCheckCannotChangeAnotherDevice(t *testing.T) {
 func TestCheckingFindsAChangedHostKey(t *testing.T) {
 	f := newFixture(t)
 	x := f.withHosts(t, "box")[0]
+	f.tt.Resize(uitest.WindowWidth, 1800)
 	fresh := hubtest.NewDevices().HostKey()
 	f.devices.Probes["box"] = hubtest.Probe{Err: &sshlink.HostKeyChangedError{Seen: fresh}}
 	f.app.device = x.ID

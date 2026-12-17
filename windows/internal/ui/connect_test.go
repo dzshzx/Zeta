@@ -40,7 +40,22 @@ func TestConnectSwitch(t *testing.T) {
 		t.Fatalf("拨掉以后：连接关了 %v，Off %v", first.Closed(), f.hub.Off(f.id))
 	}
 	f.see(t, "已断开：Zeta 不会连接该设备，设备上的对话仍会继续运行")
-	f.notSee(t, "闲置超时") // 断开时没有那台上的设置，工具列表灰着、点不进去
+	// 断开时保留「这台设备」结构但整组灰显禁用，默认命令行工具与工具列表同样灰显不可点
+	f.see(t, "这台设备", "跨对话互通（zeta-peers）", "自动生成对话标题", "闲置超时", "默认命令行工具", "开启「连接」后才能更改这台设备的设置。")
+	for _, name := range []string{"默认命令行工具", "跨对话互通（zeta-peers）", "自动生成对话标题", "闲置超时"} {
+		found := false
+		for _, a := range f.tt.AccessAll() {
+			if a.Name == name && a.Role != ui.RoleText {
+				found = true
+				if !a.Disabled {
+					t.Fatalf("断开时 %q 应禁用", name)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("断开时未找到控件 %q：%q", name, f.tt.Texts())
+		}
+	}
 	if _, ok := f.tt.AccessByRole(ui.RoleButton, "Claude Code"); ok {
 		t.Fatal("断开时工具列表的行还能点")
 	}

@@ -178,7 +178,7 @@ type Page struct {
 	defaultsErr     string
 	defaultsSlot    *async.Slot
 	coreSettings    *sessionproto.CoreSettings
-	settingsWorking bool                    // 正在改主机核心设置（自动标题、压缩时机）
+	settingsWorking bool                    // 正在改主机核心设置（压缩时机）
 	models          []Model                 // 默认模型下拉的选项（SetModelChoices）
 	modelsGen       uint64                  // models 每次更新递增，用于默认思考强度投影缓存命中判定
 	orchModels      []cfg.OrchestratorModel // 双模型编排可选基础模型（SetModelChoices 同步派生）
@@ -188,6 +188,7 @@ type Page struct {
 	modelsPending   bool                    // 还在读设备的模型清单
 	working         bool                    // 正在改新对话默认
 	compactWorking  bool                    // 正在同步自动压缩开关
+	compactSyncGen  uint64                  // 自动压缩写回结束后递增，确保同步报错时开关能恢复原状态
 	claude          claudeState
 
 	notice *notice

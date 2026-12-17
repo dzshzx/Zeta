@@ -8,6 +8,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/egoist/mygo/ui"
 )
 
 // futureDescriptor 是比本版新的核心可能下发的描述：叫法、能力都和编进去的不同，还带着本版不认识的字段和配置页。
@@ -35,11 +37,28 @@ func TestSectionsFollowDescriptorNotName(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := newMemFixture(t, Options{Harness: "claude", Describe: func(string) sessionproto.HarnessInfo { return info }})
-	f.see(locales.ClaudecfgConfigTitle("Foo Code"), "Foo CLI", locales.ClaudecfgRules(), locales.ClaudecfgAgyHooks(), locales.ClaudecfgDefaultEffort())
-	for _, absent := range []string{locales.ClaudecfgAutoCompact(), locales.ClaudecfgAutoTitle(), locales.ClaudecfgMemory(), "Sidecars", "foo_dashboard"} {
+	f.see(locales.ClaudecfgAccountAndCLI(), locales.ClaudecfgDefaultsTitle(), locales.ClaudecfgConfigTitle("Foo Code"), "Foo CLI", locales.ClaudecfgRules(), locales.ClaudecfgAgyHooks(), locales.ClaudecfgDefaultEffort())
+	for _, absent := range []string{
+		locales.ClaudecfgContextTitle(),
+		locales.ClaudecfgContextWindow(),
+		locales.ClaudecfgAutoCompactLimit(),
+		locales.ClaudecfgAutoCompact(),
+		locales.ClaudecfgMemory(),
+		locales.ClaudecfgAgySidecars(),
+		"foo_dashboard",
+	} {
 		if f.tt.HasText(absent) {
 			t.Errorf("描述里没有的不该显示 %q；%q", absent, f.tt.Texts())
 		}
+	}
+	onlyTool := tester.New(t, func() {
+		ui.ScrollView().Children(func() {
+			ui.Column().Children(func() { f.page.Sections(nil) })
+		})
+	}, 1280, 1200)
+	onlyTool.Frame()
+	if onlyTool.HasText(locales.ClaudecfgAutoTitle()) {
+		t.Errorf("工具页不应再显示设备级开关 %q；%q", locales.ClaudecfgAutoTitle(), onlyTool.Texts())
 	}
 
 	// Subagent 的模型和常用工具两张表照描述；叫法的种类码本版不认识时用描述里的原文
@@ -185,9 +204,12 @@ func builtin(t *testing.T, name string) sessionproto.HarnessInfo {
 func TestCodexPermissionFieldsAndPermissionsHidden(t *testing.T) {
 	codex := builtin(t, sessionproto.HarnessCodex)
 	f := newMemFixture(t, Options{Harness: sessionproto.HarnessCodex, Describe: func(string) sessionproto.HarnessInfo { return codex }})
-	f.see("审批策略", "审批方", "沙箱", locales.ClaudecfgContextWindow(),
+	f.see(locales.ClaudecfgAccountAndCLI(), locales.ClaudecfgDefaultsTitle(), locales.ClaudecfgContextTitle(),
+		"审批策略", "审批方", "沙箱", locales.ClaudecfgContextWindow(),
 		locales.ClaudecfgAutoCompactLimit(), locales.ClaudecfgAutoCompactScope())
-	if f.tt.HasText(locales.ClaudecfgDefaultMode()) || f.tt.HasText(locales.ClaudecfgPermissions()) {
-		t.Errorf("Codex 不应显示「默认权限模式」和「工具权限」；%q", f.tt.Texts())
+	for _, absent := range []string{locales.ClaudecfgDefaultMode(), locales.ClaudecfgPermissions(), locales.ClaudecfgAutoCompact()} {
+		if f.tt.HasText(absent) {
+			t.Errorf("Codex 不应显示 %q；%q", absent, f.tt.Texts())
+		}
 	}
 }

@@ -339,8 +339,8 @@ func (a *App) openChatDeviceSettings(id, tool string, permissions bool, cwd stri
 	return true
 }
 
-// startDeviceConfig 打开设备页时给那台的工具描述里本版认得的每种工具建配置部分、给整台主机建闲置超时，数据等显示对应页面时再读。
-// 「连接」关着时都没有；开着工具页时换成新建的那份，那台不再有这种工具（或没连着）就回首页。
+// startDeviceConfig 打开设备页时给那台的工具描述里本版认得的每种工具建配置部分、给整台主机建设备级设置（离线时保留只读展示态），
+// 数据等显示对应页面时再读。开着工具页时换成新建的那份，那台不再有这种工具（或没连着）就回首页。
 func (a *App) startDeviceConfig(x sshlink.Host) {
 	a.edit.loaded = false
 	a.edit.tools = nil
@@ -349,6 +349,7 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 	a.edit.remote = r
 	if r == nil {
 		a.hub.ForgetModels(x.ID)
+		a.edit.host = claudecfg.NewHost(nil, a.run, a.post).BindSettings(a.hub.BindCoreSettings(x.ID))
 		a.closeDeviceTool()
 		return
 	}

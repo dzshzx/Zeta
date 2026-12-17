@@ -141,7 +141,7 @@ func TestLateReloadOfAPageIsDropped(t *testing.T) {
 			open:   func(f *fixture) { f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgyPlugins())) },
 			answer: func(item string) any { return []coreapi.AgyPlugin{{Name: item}} }},
 		{name: "Sidecar", harness: "agy", method: "config.sidecars.list",
-			open:   func(f *fixture) { f.press(locales.ClaudecfgOpenEntry("Sidecars")) },
+			open:   func(f *fixture) { f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgySidecars())) },
 			answer: func(item string) any { return []coreapi.AgySidecar{{ID: item, DisplayName: item}} }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
