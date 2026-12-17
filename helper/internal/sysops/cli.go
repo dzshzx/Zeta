@@ -42,18 +42,19 @@ var (
 
 // CLITool 封装一种 CLI 的版本查询、更新与安装行为。
 type CLITool struct {
-	mu              sync.Mutex
-	Script          string
-	Argv0           string
-	CLIName         string
-	Command         string
-	InstallURL      string
-	InstallEnv      []string
-	BusyErr         func() error
-	InstallNoBinMsg locales.Msg
-	ParseVersion    func(string) string
-	OnSuccess       func(home string)
-	EnrichStatus    func(home string, reply fsutil.Obj)
+	mu               sync.Mutex
+	Script           string
+	Argv0            string
+	CLIName          string
+	Command          string
+	InstallURL       string
+	InstallEnv       []string
+	BusyErr          func() error
+	InstallNoBinMsg  locales.Msg
+	ParseVersion     func(string) string
+	OnSuccess        func(home string)
+	OnInstallSuccess func(home string) error
+	EnrichStatus     func(home string, reply fsutil.Obj)
 }
 
 func (t *CLITool) runScript(home string, timeout time.Duration, script string, extraEnv []string, timeoutErr func() error, args ...string) (string, int, error) {
@@ -170,6 +171,15 @@ func (t *CLITool) runAction(home, lang string, isInstall bool, extraEnv []string
 	}
 	if ok && t.OnSuccess != nil {
 		t.OnSuccess(home)
+	}
+	if ok && isInstall && t.OnInstallSuccess != nil {
+		if hookErr := t.OnInstallSuccess(home); hookErr != nil {
+			if out != "" {
+				out += "\n" + hookErr.Error()
+			} else {
+				out = hookErr.Error()
+			}
+		}
 	}
 	tail := tailLines(out, cliOutputLines)
 	reply := VersionReply(after)

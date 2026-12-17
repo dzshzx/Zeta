@@ -136,15 +136,16 @@ func agyCachedModelsJSON(home string) json.RawMessage {
 func (agyHarness) DebugLogs(e *Env) (string, string) { return e.Agy + "/log", ".log" }
 
 var agyCLI = sysops.CLITool{
-	Script:          harnessdef.ShellPath + `exec ` + harnessdef.AgyBin + ` "$@"`,
-	Argv0:           "zeta-agy",
-	CLIName:         "Antigravity CLI",
-	Command:         "agy",
-	InstallURL:      "https://antigravity.google/cli/install.sh",
-	BusyErr:         func() error { return locales.Err("errAgyUpdating") },
-	InstallNoBinMsg: locales.M("errAgyInstallVerify"),
-	ParseVersion:    sysops.ParseAgyVersion,
-	OnSuccess:       agystore.InvalidateModelCatalog,
+	Script:           harnessdef.ShellPath + `exec ` + harnessdef.AgyBin + ` "$@"`,
+	Argv0:            "zeta-agy",
+	CLIName:          "Antigravity CLI",
+	Command:          "agy",
+	InstallURL:       "https://antigravity.google/cli/install.sh",
+	BusyErr:          func() error { return locales.Err("errAgyUpdating") },
+	InstallNoBinMsg:  locales.M("errAgyInstallVerify"),
+	ParseVersion:     sysops.ParseAgyVersion,
+	OnSuccess:        agystore.InvalidateModelCatalog,
+	OnInstallSuccess: ensureAgySessionStartHook,
 }
 
 func (agyHarness) CLI() *sysops.CLITool { return &agyCLI }
