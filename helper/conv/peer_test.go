@@ -4,10 +4,10 @@ import "testing"
 
 func TestHistoryPeerItem(t *testing.T) {
 	peerMsg := histUser("", "README 已改正")
-	peerMsg.Peer = "home-repo-e8"
+	peerMsg.Peer = "peer-a"
 	res := HistoryResult{Events: []HistoryEvent{peerMsg, histUser("u1", "a")}}
 	items := readHistory(res, "/s.jsonl", "h", false).reducer.Items
-	if len(items) != 2 || items[0].Peer != "home-repo-e8" || items[0].Text != "README 已改正" || items[1].Peer != "" {
+	if len(items) != 2 || items[0].Peer != "peer-a" || items[0].Text != "README 已改正" || items[1].Peer != "" {
 		t.Fatalf("条目 %+v", items)
 	}
 }

@@ -24,14 +24,14 @@ func peerLine(name, body string, withBody bool) string {
 func TestHistoryPeerMessages(t *testing.T) {
 	e := testEnv(t)
 	file := e.Root + "/-p/66666666-6666-4666-8666-666666666666.jsonl"
-	writeLines(t, file, peerLine("home-repo-e8", "README 已改正", true), peerLine("old-1", "旧版本的正文", false), userLine("u1", "a"))
+	writeLines(t, file, peerLine("peer-a", "README 已改正", true), peerLine("old-1", "旧版本的正文", false), userLine("u1", "a"))
 	res := mustHistory(t, e, conv.HistoryRequest{File: file})
 	type msg struct{ peer, text string }
 	var got []msg
 	for _, ev := range res.Events {
 		got = append(got, msg{ev.Peer, msgText(ev.Message)})
 	}
-	want := []msg{{"home-repo-e8", "README 已改正"}, {"old-1", "旧版本的正文"}, {"", "a"}}
+	want := []msg{{"peer-a", "README 已改正"}, {"old-1", "旧版本的正文"}, {"", "a"}}
 	if len(got) != len(want) {
 		t.Fatalf("got %q", got)
 	}
@@ -46,7 +46,7 @@ func TestHistorySubagentHandbackNotPeer(t *testing.T) {
 	e := testEnv(t)
 	file := e.Root + "/-p/66666666-6666-4666-8666-666666666667.jsonl"
 	handback := `{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","isMeta":true,"origin":{"kind":"peer","from":"agent-12","name":"worker-1","handback":true},"prompt":"<agent-message from=\"agent-12\">子代理交回内容</agent-message>"},"uuid":"hb-1"}`
-	writeLines(t, file, handback, peerLine("home-repo-e8", "跨会话消息", true))
+	writeLines(t, file, handback, peerLine("peer-a", "跨会话消息", true))
 	res := mustHistory(t, e, conv.HistoryRequest{File: file})
 	for _, ev := range res.Events {
 		if ev.Peer == "worker-1" {
@@ -55,7 +55,7 @@ func TestHistorySubagentHandbackNotPeer(t *testing.T) {
 	}
 	foundPeer := false
 	for _, ev := range res.Events {
-		if ev.Peer == "home-repo-e8" && msgText(ev.Message) == "跨会话消息" {
+		if ev.Peer == "peer-a" && msgText(ev.Message) == "跨会话消息" {
 			foundPeer = true
 		}
 	}
@@ -68,7 +68,7 @@ func TestPeerMessageSearchAndExport(t *testing.T) {
 	e := testEnv(t)
 	id := "77777777-7777-4777-8777-777777777777"
 	file := e.Root + "/-p/" + id + ".jsonl"
-	writeLines(t, file, userLine("u1", "开头"), peerLine("home-repo-e8", "场馆图 needle 已补进仓", true))
+	writeLines(t, file, userLine("u1", "开头"), peerLine("peer-a", "场馆图 needle 已补进仓", true))
 	matches, _, err := searched(t, e, "needle")
 	if err != nil {
 		t.Fatal(err)
@@ -79,14 +79,14 @@ func TestPeerMessageSearchAndExport(t *testing.T) {
 			snippet = asString(m["snippet"])
 		}
 	}
-	if !strings.Contains(snippet, "对话 home-repo-e8：") || !strings.Contains(snippet, "needle") || strings.Contains(snippet, "cross-session") {
+	if !strings.Contains(snippet, "对话 peer-a：") || !strings.Contains(snippet, "needle") || strings.Contains(snippet, "cross-session") {
 		t.Errorf("片段 %q", snippet)
 	}
 	markdown, _, err := sessions.ExportSession(file, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(markdown, "## 来自对话 home-repo-e8\n\n场馆图 needle 已补进仓") || strings.Contains(markdown, "cross-session") {
+	if !strings.Contains(markdown, "## 来自对话 peer-a\n\n场馆图 needle 已补进仓") || strings.Contains(markdown, "cross-session") {
 		t.Errorf("导出：%s", markdown)
 	}
 }

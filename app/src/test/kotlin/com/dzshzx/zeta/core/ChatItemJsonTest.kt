@@ -154,14 +154,14 @@ class ChatItemJsonTest {
     fun peerMessagesKeepTheSender() {
         val o =
             Json.parseToJsonElement(
-                    """{"kind":"user","id":"u","text":"测试完了，结果在 /tmp/r.txt","peer":"home-repo-e8"}""",
+                    """{"kind":"user","id":"u","text":"测试完了，结果在 /tmp/r.txt","peer":"peer-a"}""",
                 )
                 .jsonObject
         val item = chatItemOf(o) as UserItem
-        assertEquals("home-repo-e8", item.peer)
+        assertEquals("peer-a", item.peer)
         assertEquals("测试完了，结果在 /tmp/r.txt", item.text)
         val written = chatItemJson(item)
-        assertEquals(JsonPrimitive("home-repo-e8"), written["peer"])
+        assertEquals(JsonPrimitive("peer-a"), written["peer"])
         assertEquals(item, chatItemOf(written))
         assertEquals(o, dropZero(written))
 

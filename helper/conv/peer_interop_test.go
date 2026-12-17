@@ -233,7 +233,7 @@ func TestClaudeLivePeerMessageAndLedgerJump(t *testing.T) {
 		Coord: SessionCoord{
 			ResolveClaudePeer: func(_ int, _, from string) (string, string) {
 				if strings.HasSuffix(from, "/99.sock") {
-					return "22222222-2222-4222-8222-222222222222", "home-repo-99"
+					return "22222222-2222-4222-8222-222222222222", "peer-b"
 				}
 				return "", ""
 			},
@@ -247,7 +247,7 @@ func TestClaudeLivePeerMessageAndLedgerJump(t *testing.T) {
 	if _, err := m.Request(1, "conv.send", []byte(`{"conv":"a","text":"start"}`)); err != nil {
 		t.Fatal(err)
 	}
-	line := []byte(`{"type":"user","uuid":"u-peer-1","message":{"role":"user","content":"<cross-session-message from=\"uds:/run/user/1000/cc-socks/99.sock\" from-name=\"home-repo-99\" from-mode=\"bypass\">\n实时互通正文\n</cross-session-message>"}}`)
+	line := []byte(`{"type":"user","uuid":"u-peer-1","message":{"role":"user","content":"<cross-session-message from=\"uds:/run/user/1000/cc-socks/99.sock\" from-name=\"peer-b\" from-mode=\"bypass\">\n实时互通正文\n</cross-session-message>"}}`)
 	link.emit(host.Line{Data: line})
 	link.emit(host.Line{Data: line})
 
@@ -265,14 +265,14 @@ func TestClaudeLivePeerMessageAndLedgerJump(t *testing.T) {
 	if len(peers) != 1 {
 		t.Fatalf("应去重只保留 1 条实时对等消息，got=%d", len(peers))
 	}
-	if peers[0].Peer != "home-repo-99" || peers[0].PeerSession != "22222222-2222-4222-8222-222222222222" || peers[0].PeerHarness != sessionproto.HarnessClaude || peers[0].Text != "实时互通正文" {
+	if peers[0].Peer != "peer-b" || peers[0].PeerSession != "22222222-2222-4222-8222-222222222222" || peers[0].PeerHarness != sessionproto.HarnessClaude || peers[0].Text != "实时互通正文" {
 		t.Fatalf("实时对等条目不对：%+v", peers[0])
 	}
 
 	hist := readHistoryWithLedger(HistoryResult{
 		Events: []HistoryEvent{{
 			Type:        "user",
-			Peer:        "home-repo-99",
+			Peer:        "peer-b",
 			PeerHarness: sessionproto.HarnessClaude,
 			PeerMsgID:   "u-peer-1",
 			Message:     &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "实时互通正文"}}}},

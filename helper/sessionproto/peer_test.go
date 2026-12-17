@@ -27,12 +27,12 @@ func TestPeerEnvelopeRoundTrip(t *testing.T) {
 }
 
 func TestParseClaudePeerEnvelope(t *testing.T) {
-	wire := `<cross-session-message from="uds:/run/user/1000/cc-socks/42.sock" from-session="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" from-name="home-repo-e8" from-mode="prompting">` + "\n已修完\n</cross-session-message>"
+	wire := `<cross-session-message from="uds:/run/user/1000/cc-socks/42.sock" from-session="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" from-name="peer-a" from-mode="prompting">` + "\n已修完\n</cross-session-message>"
 	got, body, ok := ParsePeerEnvelope(wire)
 	if !ok {
 		t.Fatalf("应解析出 Claude 对等信封")
 	}
-	if got.Name != "home-repo-e8" || got.Session != "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" || got.Harness != HarnessClaude || got.IsZeta {
+	if got.Name != "peer-a" || got.Session != "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" || got.Harness != HarnessClaude || got.IsZeta {
 		t.Fatalf("元数据不符：got=%+v", got)
 	}
 	if body != "已修完" {
