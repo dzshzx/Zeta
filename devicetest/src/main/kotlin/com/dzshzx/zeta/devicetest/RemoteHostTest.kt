@@ -1,45 +1,42 @@
 package com.dzshzx.zeta.devicetest
 
 import com.dzshzx.zeta.devicetest.kit.ColdStart
-import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
-import com.dzshzx.zeta.devicetest.kit.LoopbackHost
+import com.dzshzx.zeta.devicetest.kit.FakeLog
+import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.turn
-import com.dzshzx.zeta.devicetest.kit.waitFor
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 /**
- * 远程主机经 Debian 的 OpenSSH（只留手机系统这一段接线）：侧栏切到一台经 Debian 连的远程主机（设备自己的 Debian，见 [LoopbackHost]），冷启动后应用经
- * su 进 Debian 的 chroot 起 ssh（订阅那台的会话列表），核对测试版底下有 ssh 子进程、它们跑在 Debian 的根目录里。
- *
- * 对话经 OpenSSH（ControlMaster）答一轮、掐断 ssh 客户端后自动重连、接回同一个托管进程、第二轮答完，由 Go 的 hub/remote_e2e_linux_test.go
- * （TestConversationViaDebianOpenSSH）测。
+ * 远程直连 SSH 会话（不依赖手机 Debian）：侧栏切到一台隔离的远程直连测试主机（[RemoteHost]），冷启动后经 Zeta 内置 SSH 直连跑通一轮假 Claude
+ * 对话，核对收到正常回答且测试版进程树下没有外部 `ssh` 子进程。
  */
 @ColdStart
 class RemoteHostTest {
     @get:Rule val zeta = ZetaRule()
 
     @Test
-    fun sshRunsInsideDebian() {
+    fun directSshSessionCompletesTurn() {
         FakeClaude.play(turn("假 Claude · 远程", Step.text("远程主机上的假 Claude 答一轮。")))
-        LoopbackHost.use("r-phonetest")
+        RemoteHost.use("r-phonetest")
         try {
             Zeta.coldStart()
-            val pids =
-                waitFor("测试版底下有 ssh 进程（经 Debian 的 OpenSSH 连那台主机）", 30_000, 300) {
-                    LoopbackHost.appSshPids().ifEmpty { null }
-                }
-            for (p in pids) {
-                val root = Device.run("readlink /proc/$p/root").out.trim()
-                assertEquals("ssh 进程 $p 的根目录不是 Debian", Zeta.ROOTFS, root)
-            }
+            RemoteHost.authorizeZetaKey()
+            val log = FakeLog()
+            Zeta.send("remote-host-1")
+            val result = log.awaitResult(1, 30_000)
+            assertFalse("远程直连这一轮不该出错：$result", result.getBoolean("is_error"))
+            assertTrue("远程直连回答不对：$result", result.optString("result").contains("答一轮"))
+            val ssh = RemoteHost.appSshPids()
+            assertTrue("直连模式下测试版底下不应有外部 ssh 子进程：$ssh", ssh.isEmpty())
         } finally {
-            LoopbackHost.dropConnections()
+            RemoteHost.dropConnections()
         }
     }
 }

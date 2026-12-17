@@ -29,19 +29,21 @@ data class ToolResult(val id: String, val text: String, val error: Boolean) {
  * 只读一次日志会丢掉前一个进程的那些，所以每次读到的都记下来。只看比 [since]（[ZetaRule] 在测试开头放的记号）新的、起的是假 Claude 的托管日志： 中枢查模型清单时另起的假
  * Claude 不调工具，混在一起也不影响。
  */
-class ToolResults(private val since: String = ZetaRule.MARK) {
+class ToolResults(private val since: String = RemoteHost.MARK) {
     private val seen = LinkedHashMap<String, ToolResult>()
 
     val all: List<ToolResult>
         get() = seen.values.toList()
 
     fun refresh(): List<ToolResult> {
+        val hostsQ = Device.q(RemoteHost.hostsDir)
+        val sinceQ = Device.q(since)
         val out =
-            Device.run(
+            RemoteHost.run(
                     """
-                    set -- ${'$'}(find ${Zeta.hosts} -mindepth 2 -maxdepth 2 -name out.jsonl -newer $since 2>/dev/null)
+                    set -- ${'$'}(find $hostsQ -mindepth 2 -maxdepth 2 -name out.jsonl -newer $sinceQ 2>/dev/null)
                     [ ${'$'}# -gt 0 ] || exit 0
-                    for f in ${'$'}(grep -l '"fake_claude":true' "${'$'}@"); do grep '"type":"tool_result"' "${'$'}f"; done
+                    for f in ${'$'}(grep -l '"fake_claude":true' "${'$'}@" 2>/dev/null); do grep '"type":"tool_result"' "${'$'}f" || true; done
                     true
                     """
                         .trimIndent(),

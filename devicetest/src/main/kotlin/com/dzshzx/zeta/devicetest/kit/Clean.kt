@@ -24,15 +24,31 @@ annotation class ColdStart
 object Clean {
     val OVERLAYS = listOf("ZetaCapsule", "ZetaResultCard", "ZetaEdgeGlow", "ZetaGestureIndicator")
 
-    const val REMOTE_DIRECT_SSH_BACKUP = "/data/local/tmp/zeta-rd-ssh-bak"
+    private fun fakeCheckSnippet(): String {
+        val targetQ = Device.q("${FakeClaude.dir}/fake-claude.sh")
+        return """
+            target=$targetQ
+            fake_running=0
+            for _f in /proc/[0-9]*/cmdline; do
+              _p=${'$'}{_f#/proc/}; _p=${'$'}{_p%/cmdline}
+              [ "${'$'}_p" = "${'$'}${'$'}" ] && continue
+              if { tr '\0' '\n' < "${'$'}_f"; } 2>/dev/null | grep -Fxq -- "${'$'}target"; then
+                fake_running=1
+                break
+              fi
+            done
+        """
+            .trimIndent()
+    }
 
-    private const val FAKE = "fake-claude/fake-claude.sh"
-
-    fun fakeClaudeRunning(): Boolean = Device.run("pgrep -f $FAKE >/dev/null").ok
+    fun fakeClaudeRunning(): Boolean {
+        if (!RemoteHost.configured) return false
+        return RemoteHost.run("${fakeCheckSnippet()}\n[ \"${'$'}fake_running\" = 1 ]").ok
+    }
 
     fun overlays(): List<String> = OVERLAYS.filter { it in ZetaWindows.now().overlays }
 
-    /** 干净与否要看的设备一侧的状态，一条 shell 读完（每个测试前后各读一次）。 */
+    /** 干净与否要看的设备与远端状态（每个测试前后各读一次）。 */
     private class State(
         val fakeRunning: Boolean,
         val scenario: Boolean,
@@ -41,19 +57,16 @@ object Clean {
         val tasks: List<String>,
         val resumed: Boolean,
         val hubNotExecutable: Boolean,
-        val sshBackup: Boolean,
+        val authBackup: Boolean,
     )
 
     private fun state(): State {
         val lines =
             Device.sh(
                     """
-                    pgrep -f $FAKE >/dev/null && echo fake
-                    [ -e ${FakeClaude.dir} ] && echo scenario
                     for f in /data/local/tmp/${Zeta.PKG}-prefs-orig.json /data/local/tmp/${Zeta.PKG}-hub-prefs-*; do [ -e "${'$'}f" ] && echo "prefs ${'$'}f"; done
                     apk=${Zeta.APK}
                     if [ -n "${'$'}apk" ]; then for f in "${'$'}(dirname "${'$'}apk")"/lib/*/libzeta_hub*.so; do [ -f "${'$'}f" ] && [ ! -x "${'$'}f" ] && echo hub_noexec && break; done; fi
-                    [ -d $REMOTE_DIRECT_SSH_BACKUP ] && echo ssh_backup
                     dumpsys window windows | grep -E 'Window\{' | sed 's/^/window /'
                     ${TASKS.replace("print d", "print \"task\", d")}
                     dumpsys activity activities | grep -E 'ResumedActivity' | grep -q '${Zeta.PKG}/' && echo resumed
@@ -62,18 +75,35 @@ object Clean {
                         .trimIndent(),
                 )
                 .lines()
+        val remoteLines =
+            if (RemoteHost.configured) {
+                val dirQ = Device.q(FakeClaude.dir)
+                RemoteHost.run(
+                        """
+                        ${fakeCheckSnippet()}
+                        [ "${'$'}fake_running" = 1 ] && echo fake
+                        [ -e $dirQ ] && echo scenario
+                        true
+                        """
+                            .trimIndent(),
+                    )
+                    .out
+                    .lines()
+            } else {
+                emptyList()
+            }
         fun tagged(tag: String) =
             lines.filter { it.startsWith("$tag ") }.map { it.substring(tag.length + 1) }
         val windows = ZetaWindows.parse(tagged("window"))
         return State(
-            fakeRunning = "fake" in lines,
-            scenario = "scenario" in lines,
+            fakeRunning = "fake" in remoteLines,
+            scenario = "scenario" in remoteLines,
             prefs = tagged("prefs"),
             overlays = OVERLAYS.filter { it in windows.overlays },
             tasks = tagged("task"),
             resumed = "resumed" in lines,
             hubNotExecutable = "hub_noexec" in lines,
-            sshBackup = "ssh_backup" in lines,
+            authBackup = RemoteHost.hasAuthBackup(),
         )
     }
 
@@ -105,7 +135,7 @@ object Clean {
             "还有在跑的假 Claude（上个对话没结束）".takeIf { s.fakeRunning },
             "改过的设置没改回：${s.prefs.joinToString()}".takeIf { s.prefs.isNotEmpty() },
             "测试版的 libzeta_hub*.so 缺少可执行权限".takeIf { s.hubNotExecutable },
-            "直连测试的 SSH 备份目录未清理：$REMOTE_DIRECT_SSH_BACKUP".takeIf { s.sshBackup },
+            "直连测试的远端 authorized_keys 备份未还原".takeIf { s.authBackup },
             "悬浮窗口还挂着：${s.overlays.joinToString()}".takeIf { s.overlays.isNotEmpty() },
             "主屏以外还有任务（屏号 任务号 Activity）：${s.tasks.joinToString("；")}"
                 .takeIf {
@@ -132,26 +162,11 @@ object Clean {
         Zeta.forceStop()
     }
 
-    /** 还原直连测试备份的 ~/.ssh/config 与 authorized_keys，并删除备份目录。 */
-    fun restoreRemoteDirectSshBackup() {
-        val sshDir = "${Zeta.home}/.ssh"
-        Device.sh(
-            """
-            set -e
-            if [ -d $REMOTE_DIRECT_SSH_BACKUP ]; then
-              if [ -f $REMOTE_DIRECT_SSH_BACKUP/config ]; then cat $REMOTE_DIRECT_SSH_BACKUP/config > $sshDir/config; else rm -f $sshDir/config; fi
-              if [ -f $REMOTE_DIRECT_SSH_BACKUP/authorized_keys ]; then cat $REMOTE_DIRECT_SSH_BACKUP/authorized_keys > $sshDir/authorized_keys; fi
-              rm -rf $REMOTE_DIRECT_SSH_BACKUP
-            fi
-            """
-                .trimIndent(),
-        )
-    }
-
     /**
-     * 把状态收回干净，只收拾不干净的那几样（先读一遍状态）：撤下假 Claude 并等它退出，改回设置，恢复被改权限的 libzeta_hub*.so 与直连测试的 SSH
-     * 备份，移走主屏以外的任务；测试版在跑、没停在空的新对话上时 开一个新对话（顺带拉回前台）；悬浮窗口还挂着时等它收起。改回设置会结束测试版（改设置都是先停再写），这时下一个测试冷启动。
-     * [ui] 为 false 时不碰测试版的界面（测试失败后、运行开头）。返回收拾过测试版的界面没有：测试版没在跑时没收拾，之后核对也不该看界面（[leftovers] 的 chat）——
+     * 把状态收回干净，只收拾不干净的那几样（先读一遍状态）：撤下假 Claude 并等它退出，改回设置，恢复被改权限的 libzeta_hub*.so 与直连测试的远端
+     * authorized_keys 备份，移走主屏以外的任务；测试版在跑、没停在空的新对话上时
+     * 开一个新对话（顺带拉回前台）；悬浮窗口还挂着时等它收起。改回设置会结束测试版（改设置都是先停再写），这时下一个测试冷启动。 [ui] 为 false
+     * 时不碰测试版的界面（测试失败后、运行开头）。返回收拾过测试版的界面没有：测试版没在跑时没收拾，之后核对也不该看界面（[leftovers] 的 chat）——
      * 测试版停着时系统随时可能把它的进程拉起来（无障碍服务、通知监听重新绑定），起来的只有进程、没有界面。
      */
     fun reset(ui: Boolean = true): Boolean {
@@ -163,7 +178,7 @@ object Clean {
             HubPrefs.restore()
         }
         if (s.hubNotExecutable) restoreHubExecutable()
-        if (s.sshBackup) restoreRemoteDirectSshBackup()
+        if (s.authBackup) RemoteHost.restoreAuthorizedKeys()
         for (task in s.tasks) {
             trace("移走", android.os.SystemClock.uptimeMillis(), "主屏以外的任务 $task")
             Device.run("am stack remove ${task.split(' ')[1]}")

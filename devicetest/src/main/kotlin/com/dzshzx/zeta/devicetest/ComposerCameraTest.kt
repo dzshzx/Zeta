@@ -3,6 +3,7 @@ package com.dzshzx.zeta.devicetest
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import com.dzshzx.zeta.devicetest.kit.Device
+import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.tap
@@ -15,20 +16,20 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * 附件菜单的「拍照」交给系统相机：点了打开模拟器自带的相机，拍一张、确认，回到聊天页，核对照片的缩略图进了输入栏、原文件复制进了
- * Debian（~/.cache/zeta-dev/files/<目录>/IMG_<时间>.jpg）。最后把照片从输入栏移掉，不留在草稿里。不发消息，不起对话；不要求刚冷启动。
+ * 附件菜单的「拍照」交给系统相机：点了打开模拟器自带的相机，拍一张、确认，回到聊天页，核对照片的缩略图进了输入栏、原文件上传进了远程测试主机
+ * （~/.cache/zeta-dev/files/<目录>/IMG_<时间>.jpg）。最后把照片从输入栏移掉，不留在草稿里。不发消息，不起对话；不要求刚冷启动。
  *
- * 菜单里有「拍照」、取消拍照后输入栏不多东西、照片文件删掉、移除时删掉 Debian 里那份由 ComposerPhotosTest 测（相机由测试接手）；这里只留真的系统相机。
+ * 菜单里有「拍照」、取消拍照后输入栏不多东西、照片文件删掉、移除时删掉远端那份由 ComposerPhotosTest 测（相机由测试接手）；这里只留真的系统相机。
  * 相机界面的控件名（快门、完成）是模拟器自带相机（com.android.camera2）的。
  */
 class ComposerCameraTest {
     @get:Rule val zeta = ZetaRule()
 
     private val files: String
-        get() = "${Zeta.home}/.cache/zeta-dev/files"
+        get() = RemoteHost.filesDir
 
     private fun copies(): String =
-        Device.run("ls -d $files/*/IMG_*.jpg 2>/dev/null")
+        RemoteHost.run("ls -d ${Device.q(files)}/*/IMG_*.jpg 2>/dev/null")
             .out
             .lines()
             .filter { it.isNotBlank() }
@@ -43,14 +44,14 @@ class ComposerCameraTest {
 
     @Test
     fun systemCameraPhotoLandsInComposer() {
-        Device.sh(
+        RemoteHost.sh(
             """
-            for f in $files/*/IMG_*.jpg; do [ -f "${'$'}f" ] && rm -rf "${'$'}{f%/*}"; done
-            rm -rf ${Zeta.DATA}/cache/camera
+            for f in ${Device.q(files)}/*/IMG_*.jpg; do [ -f "${'$'}f" ] && rm -rf "${'$'}{f%/*}"; done
             true
             """
                 .trimIndent(),
         )
+        Device.sh("rm -rf ${Zeta.DATA}/cache/camera")
         // 不要求刚冷启动，也不另开新对话：照片进哪个对话的输入栏都一样。不点顶栏：别的应用的横幅通知会盖住顶栏，点上去会点开横幅
         Zeta.launch()
         Zeta.composer()
@@ -71,7 +72,7 @@ class ComposerCameraTest {
         Device.ui.findObject(camera().desc("完成")).tap("相机的完成")
 
         waitUntil("回到聊天页后输入栏里出现照片的缩略图", 20_000) { Device.ui.hasObject(thumbnail()) }
-        waitUntil("照片复制进 Debian（$files/<目录>/IMG_*.jpg）", 15_000) { copies().isNotEmpty() }
+        waitUntil("照片上传进远程测试主机（$files/<目录>/IMG_*.jpg）", 15_000) { copies().isNotEmpty() }
 
         waitUntil("输入栏里的照片移掉", 10_000, pollMs = 0) {
             val remove = Device.ui.findObject(zeta().desc("移除")) ?: return@waitUntil true

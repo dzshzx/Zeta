@@ -15,8 +15,9 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * 本机 Debian 的对话（所有对话主干改动都跑的一项），也是写假 Claude 测试的样例：测试版换用按剧本回话的假 Claude，在一个对话里连发三条消息，
- * 三轮分别是纯文字、调一次手机工具在后台屏幕上开系统设置（走 Zeta 真的 phone 服务器）、出错结束。每轮从托管日志核对这一轮的结局。 假 Claude 不写会话记录，没有要删的测试会话。
+ * 默认远程测试主机的对话（所有对话主干改动都跑的一项），也是写假 Claude 测试的样例：测试版连接隔离的远程 SSH 测试主机，换用按剧本回话的假 Claude，
+ * 在一个对话里连发三条消息，三轮分别是纯文字、调一次手机工具在后台屏幕上开系统设置（经 SSH 反向通道走 Zeta 真的 phone 服务器）、出错结束。每轮从远端托管日志核对这一轮的结局。 假
+ * Claude 不写会话记录，没有要删的测试会话。
  */
 class LocalChatTest {
     @get:Rule val zeta = ZetaRule()

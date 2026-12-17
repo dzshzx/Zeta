@@ -5,6 +5,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.ToolResult
 import com.dzshzx.zeta.devicetest.kit.ToolResults
@@ -33,7 +34,7 @@ class PhoneToolGapsTest {
     fun installGesturesRecordingAndRemoval() {
         val apk = Device.instrumentation.context.assets.open("probe.apk").use { it.readBytes() }
         removeProbe()
-        Device.writeFile("${Zeta.ROOTFS}$PROBE_APK", apk)
+        Device.writeFile(PROBE_APK, apk)
         try {
             FakeClaude.play(turn("假 Claude · 手机工具里要系统真做的", *steps()))
             Zeta.launch()
@@ -44,9 +45,9 @@ class PhoneToolGapsTest {
             clearsAndRemoves(results)
             recordsMainScreen(results)
         } finally {
-            val dirs =
-                recordings.joinToString(" ") { Device.q(Zeta.ROOTFS + it.substringBeforeLast('/')) }
-            Device.run("rm -rf $dirs; rm -f ${Zeta.ROOTFS}$PROBE_APK")
+            val dirs = recordings.joinToString(" ") { Device.q(it.substringBeforeLast('/')) }
+            if (dirs.isNotEmpty() && RemoteHost.configured) RemoteHost.run("rm -rf $dirs")
+            Device.run("rm -f $PROBE_APK")
             removeProbe()
         }
     }
@@ -137,14 +138,14 @@ class PhoneToolGapsTest {
     }
 
     private fun recording(result: ToolResult): String {
-        val path = Regex("""/home/[^（\s]*\.mp4""").find(result.text)?.value
+        val path = Regex("""/[^（\s]*\.mp4""").find(result.text)?.value
         assertTrue("结果里没有录像的路径：${result.text.take(400)}", path != null)
         recordings += path!!
         return path
     }
 
-    private fun videoFrames(linuxPath: String): Int {
-        val bytes = Device.readFile(Zeta.ROOTFS + linuxPath)
+    private fun videoFrames(remotePath: String): Int {
+        val bytes = RemoteHost.readFile(remotePath)
         if (bytes.isEmpty()) return 0
         val extractor = MediaExtractor()
         try {
@@ -191,7 +192,7 @@ class PhoneToolGapsTest {
     private companion object {
         const val PROBE = "com.dzshzx.zeta.probe"
 
-        const val PROBE_APK = "/tmp/zeta-probe.apk"
+        const val PROBE_APK = "/sdcard/Download/zeta-probe.apk"
 
         const val SWIPE_X = 200
         const val SWIPE_Y1 = 400
