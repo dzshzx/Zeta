@@ -350,11 +350,9 @@ internal fun backupSnapshot(
     out["wrapLines"] = prefs?.wrapLines ?: deviceSettings.wrapLines
     out["busySendMode"] = prefs?.busySendMode ?: deviceSettings.busySendMode
 
-    val compactHarness =
-        Harnesses.ALL.firstOrNull { Harnesses.desc(it).caps.autoCompact }
-            ?: deviceSettings.defaultHarness(Backends.LOCAL)
+    val compactHarness = autoCompactHarness()
     val localClaude =
-        (if (settings.env != null) {
+        (if (settings.env != null && compactHarness != null) {
             runCatching {
                 bridge?.config?.fetchDeviceDefaults(Backends.LOCAL, compactHarness)?.local
             }
@@ -600,6 +598,9 @@ private fun restoreHubPrefs(bridge: HubBridge?, writes: Map<String, Any?>): Bool
     return bridge?.config?.setPrefsSync(patch) == true
 }
 
+private fun autoCompactHarness(): String? =
+    Harnesses.ALL.firstOrNull { Harnesses.desc(it).caps.autoCompact }
+
 private fun restoreHubClaude(bridge: HubBridge?, writes: Map<String, Any?>): Boolean {
     val pct = writes["autoCompactPercent"] as? Int
     return bridge
@@ -610,6 +611,7 @@ private fun restoreHubClaude(bridge: HubBridge?, writes: Map<String, Any?>): Boo
             compactPercent = pct,
             clearCompactPercent = "autoCompactPercent" in writes && pct == null,
             autoTitle = writes["autoTitle"] as? Boolean,
+            harness = autoCompactHarness() ?: Harnesses.DEFAULT,
         ) != null
 }
 

@@ -780,5 +780,30 @@ class SettingsBackupTest {
             Strings.commonFollowTool(Harnesses.title(Harnesses.CODEX)),
             fromAgyToCodexPlan.changes.first { it.key == "assistantModel" }.to,
         )
+
+        val skippedDefaultHarnessBackup =
+            valid(
+                file(
+                    buildJsonObject {
+                        put("defaultHarness", Harnesses.CODEX)
+                        put("assistantHarness", JsonNull)
+                        put("assistantModel", JsonNull)
+                    },
+                ),
+            )
+        val skippedPlan =
+            SettingsBackup.plan(
+                skippedDefaultHarnessBackup,
+                mapOf(
+                    "defaultHarness" to Harnesses.CLAUDE,
+                    "assistantHarness" to null,
+                    "assistantModel" to "sonnet",
+                ),
+                extraSkips = mapOf("defaultHarness" to "需要先安装本机环境"),
+            )
+        assertEquals(
+            Strings.commonFollowTool(Harnesses.title(Harnesses.CLAUDE)),
+            skippedPlan.changes.first { it.key == "assistantModel" }.to,
+        )
     }
 }
