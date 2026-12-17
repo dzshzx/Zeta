@@ -4,7 +4,7 @@
 # 连假 Messages API 录下来的写，helper/tests/contract/fakeclaude 拿同一段对话的真输出和本脚本的输出逐条比对。
 #
 # 怎么接进来：测试版（ZETA_NAME=zeta-dev）的 host-run 看到 ~/.config/zeta-dev/fake-claude/scenario.jsonl 就起本脚本
-# （helper/host/env.go 的 resolveClaudeLaunch），正式版永远起真的 claude。剧本由 `vd fake <剧本>` 连同本脚本放进去，`vd stop` 删掉；
+# （helper/host/env.go 的 resolveClaudeLaunch），正式版永远起真的 claude。剧本由设备测试夹具连同本脚本放进远端家目录，用完删掉；
 # 剧本删掉后，闲着或在等 Zeta 应答的假 Claude 一秒内自己退出。
 #
 # 剧本（scenario.jsonl）一行一轮，按收到用户消息的先后依次取用；同时开着的几个对话共用一份进度（记在 scenario.jsonl.turn）：
@@ -638,11 +638,11 @@ interrupted() {
           assistant "[{\"type\":\"thinking\",\"thinking\":$partial,\"signature\":\"\"}]" ',"aborted":true'
         fi
       fi
-      user '[{"type":"text","text":"[Request interrupted by user]"}]'
       if [ -n "$MSG" ]; then
         [ -n "$STREAMING" ] && sev "{\"type\":\"content_block_stop\",\"index\":$BLOCK}"
         close_message null
       fi
+      user '[{"type":"text","text":"[Request interrupted by user]"}]'
       result error_during_execution true null aborted_streaming ',"errors":["[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null"]'
       ;;
   esac
