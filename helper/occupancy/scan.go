@@ -125,7 +125,17 @@ func (m *Manager) agyPresencePrefix() string {
 }
 
 func (m *Manager) scanAgyPID(pid int, presencePrefix string, opts ScanOptions, seenHosts map[string]bool) []Holder {
-	matched := m.lockedAgySessions(pid, presencePrefix)
+	targets := m.proc.FDTargets(pid)
+	cmdline, _ := m.proc.Cmdline(pid)
+	shared := m.isAgySharedServer(cmdline, targets)
+	var matched []string
+	if shared {
+		matched = agystore.SharedServerSessions(m.cfg.AgyDir, targets, func(id string) bool {
+			return m.agyStatus(m.cfg.AgyDir, id) == sessionproto.StatusBusy
+		})
+	} else {
+		matched = lockedAgySessions(targets, presencePrefix)
+	}
 	if len(matched) == 0 {
 		return nil
 	}
@@ -134,13 +144,14 @@ func (m *Manager) scanAgyPID(pid int, presencePrefix string, opts ScanOptions, s
 		return nil
 	}
 	ep := "cli"
-	if cmdline, ok := m.proc.Cmdline(pid); ok && slices.Contains(cmdline, "acp") {
+	if !shared && slices.Contains(cmdline, "acp") {
 		ep = "sdk-cli"
 	}
 	out := make([]Holder, 0, len(matched))
 	for _, sid := range matched {
 		var hostDir string
-		if opts.WithHost {
+		// 共享 server 可能是某个 Zeta 会话里的命令拉起来的，带着那个会话的 ZETA_HOST，但它不归 Zeta 托管
+		if opts.WithHost && !shared {
 			hostDir, _ = m.HostDirOf(pid, sid)
 		}
 		itemEP := ep
@@ -163,15 +174,29 @@ func (m *Manager) scanAgyPID(pid int, presencePrefix string, opts ScanOptions, s
 			Entrypoint: itemEP,
 			Harness:    sessionproto.HarnessAgy,
 			OwnHost:    m.isOwnHost(hostDir),
+			Shared:     shared,
 		})
 	}
 	return out
 }
 
-func (m *Manager) lockedAgySessions(pid int, presencePrefix string) []string {
+// isAgySharedServer 报告命令行是 cmdline、打开着 targets 的进程是不是 agy 的共享 server：命令行是 agy server，
+// 或正持有 daemon/cli-server.lock（远程控制的常驻进程也是共享 server，命令行不同，但用的是同一把锁）。
+func (m *Manager) isAgySharedServer(cmdline, targets []string) bool {
+	if _, ok := agystore.SharedServerCommand(cmdline); ok {
+		return true
+	}
+	dir := filepath.Join(m.cfg.AgyDir, "daemon")
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	return slices.Contains(targets, filepath.Join(dir, "cli-server.lock"))
+}
+
+func lockedAgySessions(targets []string, presencePrefix string) []string {
 	var matched []string
 	seen := map[string]bool{}
-	for _, target := range m.proc.FDTargets(pid) {
+	for _, target := range targets {
 		target = strings.TrimSuffix(target, " (deleted)")
 		rest, ok := strings.CutPrefix(target, presencePrefix)
 		if !ok {

@@ -149,6 +149,22 @@ func ProcEnv(pid int, name string) (string, bool) {
 	return "", false
 }
 
+// ProcFDTargets 是进程 pid 打开的各描述符指向的路径；读不到的跳过。
+func ProcFDTargets(pid int) []string {
+	dir := "/proc/" + strconv.Itoa(pid) + "/fd"
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	targets := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if target, err := os.Readlink(dir + "/" + e.Name()); err == nil {
+			targets = append(targets, target)
+		}
+	}
+	return targets
+}
+
 // ProcIDs 是 /proc 下的进程号。
 func ProcIDs() []int {
 	var pids []int

@@ -100,6 +100,7 @@ func agySettingsPath(home string) string {
 func onAuthChanged(home string) {
 	agystore.InvalidateModelCatalog(home)
 	clearAccountCaches(home)
+	restartSharedServer(home)
 }
 
 // clearAccountCaches 在账号或中转切换、登录、退出时移除 agy 不按账号区分的单文件缓存，
@@ -380,6 +381,7 @@ func scanAgyProcs(home string) []accounts.Proc {
 		if seen[holder.PID] {
 			continue
 		}
+		// 共享 server 不是会话进程，在这里跳过，由 busySharedServer 另看
 		if cmd := agystore.ReadCmdline(holder.PID); len(cmd) > 0 && filepath.Base(cmd[0]) == "agy" && !agystore.IsAgySessionCmdline(cmd) {
 			continue
 		}
@@ -394,6 +396,9 @@ func scanAgyProcs(home string) []accounts.Proc {
 			Status: status,
 			Kind:   holder.Entrypoint,
 		})
+	}
+	if pid := busySharedServer(home); pid > 0 {
+		out = append(out, accounts.Proc{PID: pid, Status: "busy", Kind: "server"})
 	}
 	for _, p := range scanAgyBridgeProcs(home) {
 		if !seen[p.PID] {
@@ -424,13 +429,22 @@ func scanAgyBridgeProcs(home string) []accounts.Proc {
 	return out
 }
 
+// commandSandboxEnv 只出现在 agy 共享 server 执行命令时派生的沙箱进程里（agy 1.6.0 实测）：命令行只有 agy 一项，
+// 与独立终端一样，但它不是会话。它跑的命令不带这个变量。
+const commandSandboxEnv = "_EXEBOX_SBOXSERVE"
+
 func inspectAgyProc(pid int, cleanHome string) (accounts.Proc, bool) {
 	return accounts.InspectSessionProc(pid, accounts.SessionProcMatch{
 		Kind:    "agy",
 		Cmdline: agystore.IsAgySessionCmdline,
 		Env: func(pid int) bool {
-			pHome := accounts.ReadProcEnv(pid, "HOME")
-			return pHome != "" && filepath.Clean(pHome) == cleanHome
+			_, sandbox := fsutil.ProcEnv(pid, commandSandboxEnv)
+			return !sandbox && agyProcMatchesHome(pid, cleanHome)
 		},
 	})
+}
+
+func agyProcMatchesHome(pid int, cleanHome string) bool {
+	pHome := accounts.ReadProcEnv(pid, "HOME")
+	return pHome != "" && filepath.Clean(pHome) == cleanHome
 }

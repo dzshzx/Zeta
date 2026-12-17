@@ -74,6 +74,9 @@ type Occupancy struct {
 	WaitingFor *string `json:"waiting_for"`
 	// HandsOver：现在能交给 Zeta：闲着、在等确认；Claude Code 看不出忙闲（旧版）时也算，agy 看不出时不算
 	HandsOver bool `json:"hands_over"`
+	// Shared：会话开在 agy 的共享 server 里（agy --server 终端或 Agent View 打开的）。这个进程同时托管着别的会话，
+	// Zeta 不能让它退出，所以 HandsOver 总是假；用户在那边退出这个对话后它就放开
+	Shared bool `json:"shared,omitempty"`
 	// App：占着会话的是什么应用（几个占着时取 Status 那个）：AppTerminal、AppZeta、AppZetaDev（Zeta 托管的给托管它的包名），
 	// 别的给 Claude Code 登记的 entrypoint 原样（比如 claude-vscode、claude-desktop、sdk-ts）；登记里没有时省掉
 	App string `json:"app,omitempty"`

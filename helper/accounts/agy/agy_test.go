@@ -32,6 +32,7 @@ const fakeAgyEnv = "ZETA_AGY_TEST_FAKE_AGY"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(fakeAgyEnv) == "1" {
+		fakeServerRestart()
 		fmt.Println("ready")
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		os.Exit(0)
@@ -484,9 +485,14 @@ func TestLoginFlowCancelAndTimeoutRestore(t *testing.T) {
 
 func spawnFakeAgy(t *testing.T, home string, args []string, env ...string) (int, io.Closer) {
 	t.Helper()
+	return proctest.Start(t, fakeAgyCmd(t, home, args, env...))
+}
+
+func fakeAgyCmd(t *testing.T, home string, args []string, env ...string) *exec.Cmd {
+	t.Helper()
 	cmd := exec.Command(proctest.Link(t, "agy"), args...)
 	cmd.Env = append([]string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), fakeAgyEnv + "=1"}, env...)
-	return proctest.Start(t, cmd)
+	return cmd
 }
 
 func TestScanAgyProcsFiltersAndBlocks(t *testing.T) {

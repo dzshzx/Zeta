@@ -29,8 +29,8 @@
 ### 在真实 Antigravity 上取样
 
 - [ ] **实测以工具结果收尾的一轮，实时结果的分叉锚点与重开历史算出的锚点是否一致，不一致时统一取法。**（起点 `helper/agystore/transcript.go` 的 `bumpForkAnchor`）
-- [ ] **实测 Antigravity 1.5.32+ 发图后保存的用户媒体是否落在 `brain/<id>/` 根目录导致出现在产物面板，必要时过滤。**（起点 `helper/agystore/artifacts.go` 的 `ArtifactReader.List`）
-- [ ] **实测 Antigravity 1.5.32+ `agy acp` 是否按 `AGY_CLI_AUTO_COMPACT_OVERRIDE` 生效，并确认是否重新开放上下文自动压缩阈值设置。**（起点 `helper/agybridge/compactwindow.go`）
+- [ ] **确认是否重新开放 Antigravity 的上下文自动压缩阈值设置（已实测 1.5.32 与 1.6.0 的 `agy acp` 都按 `AGY_CLI_AUTO_COMPACT_OVERRIDE` 生效）。**（起点 `helper/agybridge/compactwindow.go`）
+- [ ] **实测 Antigravity 里 Claude 模型的默认自动压缩窗口是不是 512000（agy 下发的配置里写的是 256000 与 840000 两档），不是时按模型区分。**（起点 `helper/agybridge/compactwindow.go`）
 
 ### 设备连接
 

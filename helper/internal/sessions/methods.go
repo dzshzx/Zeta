@@ -196,7 +196,11 @@ func (h EndElsewhereHandler) Request(_ *core.Client, r core.Request) (any, error
 	if !fsutil.IsSessionID(p.Session) {
 		return nil, ErrBadSession
 	}
-	return harness.EndedResult{Ended: h.Env.EndElsewhere(p.Session)}, nil
+	ended, err := h.Env.EndElsewhere(p.Session)
+	if err != nil {
+		return nil, err
+	}
+	return harness.EndedResult{Ended: ended}, nil
 }
 
 func (EndElsewhereHandler) Gone(*core.Client) {}
