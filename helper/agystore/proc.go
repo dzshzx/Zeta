@@ -71,6 +71,39 @@ func inspectProcLocks(pid int, presencePrefix, wantSession string) ([]Holder, bo
 	return holders, true
 }
 
+// SharedServerSessions 从共享 server 打开的文件 targets（ReadFDTargets）里认出它正托管的会话。
+//
+// 有终端或 Agent View 附着的会话，server 持有 presence/<id>.lock。没人附着、在后台接着跑的会话它不持锁，只开着
+// conversations/<id>.db（agy 1.6.0 实测），这种只有 running 说它还在跑时才算：跑完闲下来后 server 约 30 秒才关掉会话库，
+// 这段时间它不再写，不算占着。
+func SharedServerSessions(agyDir string, targets []string, running func(id string) bool) []string {
+	var ids []string
+	for _, target := range targets {
+		if id, ok := sessionFileID(agyDir, "presence", ".lock", target); ok && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	for _, target := range targets {
+		if id, ok := sessionFileID(agyDir, "conversations", ".db", target); ok && !slices.Contains(ids, id) && running(id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func sessionFileID(agyDir, sub, ext, target string) (string, bool) {
+	dir := filepath.Join(agyDir, sub)
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	name, ok := strings.CutPrefix(strings.TrimSuffix(target, " (deleted)"), dir+string(filepath.Separator))
+	if !ok {
+		return "", false
+	}
+	id, ok := strings.CutSuffix(name, ext)
+	return id, ok && IsSessionID(id)
+}
+
 func lockedSessionsForPID(pid int, presencePrefix, wantSession string) []string {
 	fdDir := "/proc/" + strconv.Itoa(pid) + "/fd"
 	fds, err := os.ReadDir(fdDir)
@@ -115,12 +148,61 @@ func ReadProcEnv(pid int, key string) string {
 	return val
 }
 
+// ReadFDTargets 读取 /proc/<pid>/fd 里各描述符指向的路径。
+func ReadFDTargets(pid int) []string {
+	return fsutil.ProcFDTargets(pid)
+}
+
 // ReadCmdline 读取 /proc/<pid>/cmdline，去掉空段后返回参数切片。
 func ReadCmdline(pid int) []string {
 	return fsutil.ProcCmdline(pid)
 }
 
-// IsAgySessionCmdline 识别活着的 agy 会话进程（交互式 agy、agy acp 或 zeta-helper host-run --harness agy），排除短命令与 -p 单次调用。
+// globalValueFlags 是 agy 子命令前可以出现、且值可能写成下一个参数的全局参数（agy 1.6.0 的 agy --help）。
+var globalValueFlags = map[string]bool{
+	"--add-dir": true, "--agent": true, "--conversation": true, "--resume": true, "-r": true, "--effort": true,
+	"--hub-port": true, "--input-format": true, "--json-schema": true, "--log-file": true, "--mode": true,
+	"--model": true, "--output-format": true, "--print-timeout": true, "--project": true, "--settings": true,
+	"-p": true, "--print": true, "--prompt": true, "-i": true, "--prompt-interactive": true,
+}
+
+// agySubcommand 返回 agy 命令行里的子命令和它在 argv 里的位置，跳过前面的全局参数；没有子命令（交互式 agy、-p）时是 "" 和 -1。
+// 共享 server 的后台进程就把全局参数写在子命令前面：agy --add-dir=… --log-file=… server run。
+func agySubcommand(argv []string) (string, int) {
+	for i := 1; i < len(argv); i++ {
+		if !strings.HasPrefix(argv[i], "-") {
+			return argv[i], i
+		}
+		if globalValueFlags[argv[i]] {
+			i++
+		}
+	}
+	return "", -1
+}
+
+// SharedServerCommand 认出 agy 的共享 server（1.6.0 起的 agy server，后台进程是 agy … server run，前台是 agy server），
+// 返回子命令 server 在 argv 里的位置。agy server status/start/stop/restart 是管理它的短命令，不算。
+//
+// 共享 server 一个进程托管多个会话：agy --server 终端和 Agent View 打开的会话，presence/<id>.lock 都由它持有，
+// 附着的终端自己不持锁。它不是用户能退出的会话，向它发信号会连带结束它托管的所有会话。
+func SharedServerCommand(argv []string) (int, bool) {
+	if len(argv) == 0 || filepath.Base(argv[0]) != "agy" {
+		return 0, false
+	}
+	sub, i := agySubcommand(argv)
+	if sub != "server" {
+		return 0, false
+	}
+	for _, arg := range argv[i+1:] {
+		if !strings.HasPrefix(arg, "-") {
+			return i, arg == "run"
+		}
+	}
+	return i, true
+}
+
+// IsAgySessionCmdline 识别活着的 agy 会话进程（交互式 agy、agy acp 或 zeta-helper host-run --harness agy），
+// 排除短命令、-p 单次调用与共享 server（见 SharedServerCommand）。
 func IsAgySessionCmdline(argv []string) bool {
 	if len(argv) == 0 {
 		return false
@@ -133,11 +215,18 @@ func IsAgySessionCmdline(argv []string) bool {
 	}
 	if len(argv) >= 2 {
 		switch argv[1] {
-		case "login", "mcp", "models", "usage", "update", "--version", "-v", "--help", "-h":
+		case "--version", "-v", "--help", "-h":
 			return false
-		case "acp":
-			return !slices.Contains(argv[2:], "--login")
+		case "--bg-updater": // 终端起的后台自更新进程，终端退出后可能还在下载
+			return false
 		}
+	}
+	switch sub, _ := agySubcommand(argv); sub {
+	case "agent", "agents", "changelog", "conversations", "help", "install", "login", "logout", "mcp", "mic-serve",
+		"models", "plugin", "plugins", "server", "update", "usage":
+		return false
+	case "acp":
+		return !slices.Contains(argv[1:], "--login")
 	}
 	return !slices.Contains(argv[1:], "-p")
 }

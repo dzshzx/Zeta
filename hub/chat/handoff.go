@@ -28,6 +28,9 @@ func BuildHandoffCard(o *sessionproto.Occupancy, handing bool, problem string, h
 			title = locales.SpaceWide(msgs.HandoffTitleAt(place))
 		}
 		summary = occupantSummary(msgs, o.App, derefStr(o.Status), derefStr(o.WaitingFor))
+		if o.Shared {
+			summary = msgs.HandoffShared()
+		}
 	}
 	if problem != "" {
 		summary = problem
@@ -41,6 +44,8 @@ func BuildHandoffCard(o *sessionproto.Occupancy, handing bool, problem string, h
 	case o == nil || o.HandsOver:
 		button = msgs.HandoffTakeOver()
 		enabled = o != nil
+	case o.Shared:
+		button = msgs.HandoffTakeOver()
 	}
 	return HandoffCard{
 		Title:   title,

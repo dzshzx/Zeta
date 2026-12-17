@@ -3,7 +3,6 @@ package occupancy
 import (
 	"bytes"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/codexstore"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // procStatInfo 是从 /proc/<pid>/stat 解析出的核心字段。
@@ -126,20 +126,7 @@ func (osProc) Env(pid int, key string) (string, bool) {
 	return "", false
 }
 
-func (osProc) FDTargets(pid int) []string {
-	fdDir := "/proc/" + strconv.Itoa(pid) + "/fd"
-	entries, err := os.ReadDir(fdDir)
-	if err != nil {
-		return nil
-	}
-	targets := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if target, err := os.Readlink(filepath.Join(fdDir, e.Name())); err == nil {
-			targets = append(targets, target)
-		}
-	}
-	return targets
-}
+func (osProc) FDTargets(pid int) []string { return fsutil.ProcFDTargets(pid) }
 
 func (osProc) Signal(pid int, sig syscall.Signal) error {
 	return syscall.Kill(pid, sig)

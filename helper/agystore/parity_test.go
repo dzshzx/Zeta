@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -79,10 +80,51 @@ func TestIsAgySessionCmdline(t *testing.T) {
 		{[]string{"agy", "login", "--no-browser"}, false},
 		{[]string{"agy", "login"}, false},
 		{[]string{"agy", "acp", "--login"}, false},
+		// 1.6.0：附着共享 server 的终端和 Agent View 是用户能退出的进程，共享 server 与管理它的命令不是
+		{[]string{"agy", "--server"}, true},
+		{[]string{"agy", "--no-server"}, true},
+		{[]string{"agy", "agentview"}, true},
+		{[]string{"/usr/local/bin/agy", "--log-file=/h/.gemini/antigravity-cli/daemon/cli-server.log", "server", "run"}, false},
+		{[]string{"agy", "--add-dir", "/w", "server"}, false},
+		{[]string{"agy", "server", "restart", "--wait"}, false},
+		{[]string{"agy", "--log-file", "/l", "usage", "--json"}, false},
+		{[]string{"agy", "conversations", "list"}, false},
+		{[]string{"/b/agy", "--bg-updater", "--app_data_dir=antigravity-cli", "--gemini_dir=.gemini"}, false},
+		// 远程控制的常驻进程不会随换号重启，算作还在运行的 agy
+		{[]string{"agy", "remote-control", "run"}, true},
+		// 全局参数的值和提问不是子命令
+		{[]string{"agy", "--add-dir", "server"}, true},
+		{[]string{"agy", "-i", "usage"}, true},
+		{[]string{"agy", "-p", "server"}, false},
+		{[]string{"agy", "--model", "m", "acp", "--login"}, false},
 	}
 	for _, tc := range cases {
 		if got := IsAgySessionCmdline(tc.argv); got != tc.want {
 			t.Errorf("IsAgySessionCmdline(%q) = %v, want %v", tc.argv, got, tc.want)
+		}
+	}
+}
+
+// 命令行取自 agy 1.6.0 实测：后台 server 的全局参数在子命令前面，前台的没有 run。
+func TestSharedServerCommand(t *testing.T) {
+	for _, tc := range []struct {
+		argv []string
+		at   int
+		ok   bool
+	}{
+		{[]string{"/b/agy", "--add-dir=/w", "--log-file=/l", "server", "run"}, 3, true},
+		{[]string{"agy", "server"}, 1, true},
+		{[]string{"agy", "--add-dir", "/w", "server", "run"}, 3, true},
+		{[]string{"agy", "server", "status"}, 1, false},
+		{[]string{"agy", "server", "restart", "--force"}, 1, false},
+		{[]string{"agy", "--server"}, 0, false},
+		{[]string{"agy", "agentview"}, 0, false},
+		{[]string{"agy", "--add-dir", "server"}, 0, false},
+		{[]string{"nginx", "server", "run"}, 0, false},
+		{nil, 0, false},
+	} {
+		if at, ok := SharedServerCommand(tc.argv); at != tc.at || ok != tc.ok {
+			t.Errorf("SharedServerCommand(%q) = %d, %v，应为 %d, %v", tc.argv, at, ok, tc.at, tc.ok)
 		}
 	}
 }
@@ -235,5 +277,43 @@ func TestReadTimelinePreservesBigIntegersInToolInput(t *testing.T) {
 	d1 := transcript.PresentTool(msg.Content.Blocks[1].Name, msg.Content.Blocks[1].Input, "zh-Hans").Detail
 	if !strings.Contains(d1, big1) || strings.Contains(d1, "9007199254740992") {
 		t.Fatalf("Antigravity call_mcp_tool 参数丢失大整数精度：raw=%s detail=%s", msg.Content.Blocks[1].Input, d1)
+	}
+}
+
+func TestSharedServerSessions(t *testing.T) {
+	real := t.TempDir()
+	for _, dir := range []string{"presence", "conversations"} {
+		if err := os.MkdirAll(filepath.Join(real, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 家目录经符号链接进来时，/proc/<pid>/fd 里是解析后的路径
+	link := filepath.Join(t.TempDir(), "agy")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		attached = "11111111-2222-4333-8444-555555555555"
+		running  = "66666666-2222-4333-8444-555555555555"
+		idle     = "77777777-2222-4333-8444-555555555555"
+	)
+	resolved, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets := []string{
+		filepath.Join(resolved, "conversations", running+".db"),
+		filepath.Join(resolved, "conversations", running+".db"),
+		filepath.Join(resolved, "conversations", running+".db-wal"),
+		filepath.Join(resolved, "conversations", idle+".db"),
+		filepath.Join(resolved, "conversations", attached+".db"),
+		filepath.Join(resolved, "presence", attached+".lock") + " (deleted)",
+		filepath.Join(resolved, "conversation_summaries.db"),
+		"/elsewhere/conversations/" + running + ".db",
+		"socket:[1]",
+	}
+	got := SharedServerSessions(link, targets, func(id string) bool { return id != idle })
+	if want := []string{attached, running}; !slices.Equal(got, want) {
+		t.Fatalf("SharedServerSessions = %v, want %v", got, want)
 	}
 }

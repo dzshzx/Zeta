@@ -317,7 +317,7 @@ func (e *Env) ReleaseSession(id string) (released int, busy bool) {
 	return e.OccupancyManager().ReleaseHosted(id)
 }
 
-func (e *Env) EndElsewhere(id string) int {
+func (e *Env) EndElsewhere(id string) (int, error) {
 	return e.OccupancyManager().EndElsewhere(id)
 }
 

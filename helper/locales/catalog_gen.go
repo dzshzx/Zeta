@@ -6664,6 +6664,26 @@ func (msgs Messages) ToolAgyUnsandboxed() string {
 	return Catalog.Format(msgs.locale, "toolAgyUnsandboxed", nil)
 }
 
+// ErrAgySharedServer says "该对话开在 agy 共享服务中，无法从这里单独结束。请在终端或 Agent View …"
+// in the language the app shows.
+//
+// 出错应答：要结束的对话由 agy
+// server（一个进程托管多个对话）开着，结束那个进程会连带结束别的对话，所以不动。Agent
+// View 是 agy 的界面名，不译。
+func ErrAgySharedServer() string {
+	return i18n.Say(func(l string) string { return In(l).ErrAgySharedServer() })
+}
+
+// ErrAgySharedServer says "该对话开在 agy 共享服务中，无法从这里单独结束。请在终端或 Agent View …"
+// in the language of msgs.
+//
+// 出错应答：要结束的对话由 agy
+// server（一个进程托管多个对话）开着，结束那个进程会连带结束别的对话，所以不动。Agent
+// View 是 agy 的界面名，不译。
+func (msgs Messages) ErrAgySharedServer() string {
+	return Catalog.Format(msgs.locale, "errAgySharedServer", nil)
+}
+
 // ErrAgyStopTaskUnsupported says "Antigravity 暂不支持单独停止后台任务"
 // in the language the app shows.
 //

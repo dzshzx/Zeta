@@ -3323,6 +3323,28 @@ func (msgs Messages) HandoffBusy() string {
 	return Catalog.Format(msgs.locale, "handoffBusy", nil)
 }
 
+// HandoffShared says "该对话开在 agy 共享服务中，无法从这里接管。等它回答结束，并在终端或 Agent View …"
+// in the language the app shows.
+//
+// 别处运行卡片的说明：占着的是 agy
+// server（一个进程托管多个对话），Zeta
+// 不能让它退出，接管按钮不可用。Agent View 是 agy
+// 的界面名，不译。
+func HandoffShared() string {
+	return i18n.Say(func(l string) string { return In(l).HandoffShared() })
+}
+
+// HandoffShared says "该对话开在 agy 共享服务中，无法从这里接管。等它回答结束，并在终端或 Agent View …"
+// in the language of msgs.
+//
+// 别处运行卡片的说明：占着的是 agy
+// server（一个进程托管多个对话），Zeta
+// 不能让它退出，接管按钮不可用。Agent View 是 agy
+// 的界面名，不译。
+func (msgs Messages) HandoffShared() string {
+	return Catalog.Format(msgs.locale, "handoffShared", nil)
+}
+
 // HandoffEffectZeta says "接管后原设备上的对话将停止运行，并转至此设备继续。"
 // in the language the app shows.
 //

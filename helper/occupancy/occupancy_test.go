@@ -566,6 +566,123 @@ func TestHandOffTerminalAndOtherPackageHosted(t *testing.T) {
 	}
 }
 
+// agy 1.6.0 的共享 server 一个进程持有它托管的所有会话锁（命令行与锁的归属取自实测）：会话照样算被占用，但接管和结束都不能向它发信号。
+func TestAgySharedServerOccupiesWithoutBeingSignaled(t *testing.T) {
+	presence := func(rig *testRig, id string) string { return filepath.Join(rig.agyDir, "presence", id+".lock") }
+	for name, server := range map[string]func(*testRig) *fakeProcEntry{
+		"后台 server": func(rig *testRig) *fakeProcEntry {
+			return &fakeProcEntry{
+				cmdline:   []string{"/home/u/.local/bin/agy", "--log-file=/x/daemon/cli-server.log", "server", "run"},
+				fdTargets: []string{presence(rig, testSessA), presence(rig, testSessB)},
+			}
+		},
+		"命令行认不出、持有 server 锁": func(rig *testRig) *fakeProcEntry {
+			return &fakeProcEntry{
+				cmdline:   []string{"agy", "some-daemon"},
+				fdTargets: []string{filepath.Join(rig.agyDir, "daemon", "cli-server.lock"), presence(rig, testSessA), presence(rig, testSessB)},
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newTestRig(t, "zeta")
+			// server 由本包托管的会话 A 里的命令拉起，带着 ZETA_HOST，也不算本包托管的进程
+			dir := rig.hostDir("zeta", "k")
+			rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta", PID: 300, Harness: sessionproto.HarnessClaude, Session: testSessA}
+			entry := server(rig)
+			entry.env = map[string]string{HostMark: "zeta/k", "SSH_CONNECTION": "192.0.2.4 1 192.0.2.2 22"}
+			entry.onSignal = func(syscall.Signal) bool { return true }
+			rig.proc.add(300, entry)
+			// 附着着它的终端自己不持锁，不占会话
+			rig.proc.add(301, &fakeProcEntry{cmdline: []string{"agy", "--server"}})
+
+			for _, status := range []string{sessionproto.StatusIdle, sessionproto.StatusBusy} {
+				rig.agyStatus[testSessA] = status
+				occ := rig.mgr.Query(testSessA)
+				if occ.Status == nil || *occ.Status != status || occ.HandsOver || !occ.Shared || occ.App != sessionproto.AppTerminal || occ.Device != "" || occ.Local {
+					t.Fatalf("占用 = %+v", occ)
+				}
+				if res := rig.mgr.HandOff(testSessA); res.Handed || res.Status == nil || *res.Status != status {
+					t.Fatalf("不应报告已交出：%+v", res)
+				}
+				if ended, err := rig.mgr.EndElsewhere(testSessA); ended != 0 || !errors.Is(err, ErrSharedServer) {
+					t.Fatalf("EndElsewhere = %d, %v", ended, err)
+				}
+			}
+			if n := rig.mgr.EndOwnHosted(testSessA); n != 0 || len(rig.host.released) != 0 {
+				t.Fatalf("共享 server 不归本包托管：%d %v", n, rig.host.released)
+			}
+			if released, busy := rig.mgr.ReleaseHosted(testSessA); released != 0 || busy {
+				t.Fatalf("ReleaseHosted = %d, %v", released, busy)
+			}
+			if got := rig.proc.received(300); len(got) != 0 {
+				t.Fatalf("共享 server 收到了信号：%v", got)
+			}
+			if _, external := rig.mgr.SessionMarks(); !external[testSessA] || !external[testSessB] {
+				t.Fatalf("两个会话都应标成在别处运行：%v", external)
+			}
+			if !rig.mgr.Active(testSessB) {
+				t.Fatal("共享 server 里的会话应算占用中")
+			}
+		})
+	}
+}
+
+// 没人附着、在共享 server 里接着跑的会话没有会话锁，只有会话库开着：跑着时算占用，跑完就不算。
+func TestAgySharedServerOccupiesUnattachedRunningSession(t *testing.T) {
+	rig := newTestRig(t, "zeta")
+	db := func(id string) string { return filepath.Join(rig.agyDir, "conversations", id+".db") }
+	rig.proc.add(300, &fakeProcEntry{
+		cmdline:   []string{"agy", "--log-file=/x/daemon/cli-server.log", "server", "run"},
+		fdTargets: []string{db(testSessA), db(testSessA), db(testSessA) + "-wal", db(testSessB)},
+		onSignal:  func(syscall.Signal) bool { return true },
+	})
+	rig.agyStatus[testSessA] = sessionproto.StatusBusy
+	rig.agyStatus[testSessB] = sessionproto.StatusIdle
+
+	if occ := rig.mgr.Query(testSessA); occ.Status == nil || *occ.Status != sessionproto.StatusBusy || !occ.Shared || occ.HandsOver {
+		t.Fatalf("跑着的会话占用 = %+v", occ)
+	}
+	if occ := rig.mgr.Query(testSessB); occ.Status != nil || occ.Shared {
+		t.Fatalf("闲着、没人附着的会话不应算占用：%+v", occ)
+	}
+	if ended, err := rig.mgr.EndElsewhere(testSessA); ended != 0 || !errors.Is(err, ErrSharedServer) {
+		t.Fatalf("EndElsewhere = %d, %v", ended, err)
+	}
+
+	rig.agyStatus[testSessA] = sessionproto.StatusIdle
+	if occ := rig.mgr.Query(testSessA); occ.Status != nil {
+		t.Fatalf("跑完后不应再算占用：%+v", occ)
+	}
+	if got := rig.proc.received(300); len(got) != 0 {
+		t.Fatalf("共享 server 收到了信号：%v", got)
+	}
+
+	// 别的进程开着会话库（agy acp、sqlite3）不算占用
+	rig.agyStatus[testSessA] = sessionproto.StatusBusy
+	rig.proc.remove(300)
+	rig.proc.add(302, &fakeProcEntry{cmdline: []string{"agy", "acp", "--worker"}, fdTargets: []string{db(testSessA)}})
+	if occ := rig.mgr.Query(testSessA); occ.Status != nil {
+		t.Fatalf("只有共享 server 才看会话库：%+v", occ)
+	}
+}
+
+// 不附着共享 server 的终端（agy --no-server）自己持锁，照旧能接管。
+func TestAgyStandaloneTerminalStillHandsOver(t *testing.T) {
+	rig := newTestRig(t, "zeta")
+	rig.agyStatus[testSessA] = sessionproto.StatusIdle
+	rig.proc.add(310, &fakeProcEntry{
+		cmdline:   []string{"agy", "--no-server"},
+		fdTargets: []string{filepath.Join(rig.agyDir, "presence", testSessA+".lock")},
+		onSignal:  func(sig syscall.Signal) bool { return sig == syscall.SIGINT },
+	})
+	if occ := rig.mgr.Query(testSessA); !occ.HandsOver || occ.Shared {
+		t.Fatalf("占用 = %+v", occ)
+	}
+	if res := rig.mgr.HandOff(testSessA); !res.Handed || !slices.Equal(rig.proc.received(310), []syscall.Signal{syscall.SIGINT}) {
+		t.Fatalf("交接 = %+v，信号 %v", res, rig.proc.received(310))
+	}
+}
+
 func TestReleaseHostedSkipsBusyAncestorsAndEscalates(t *testing.T) {
 	rig := newTestRig(t, "zeta")
 	dir := rig.hostDir("zeta", "k-wait")
@@ -634,8 +751,8 @@ func TestEndElsewhereEscalatesAndProtectsPIDReuse(t *testing.T) {
 	})
 	rig.writeClaudeReg(162, `{"pid":162,"sessionId":"`+testSessA+`","procStart":"8162"}`)
 
-	if ended := rig.mgr.EndElsewhere(testSessA); ended != 2 {
-		t.Fatalf("应结束 2 个外部进程，实际 %d", ended)
+	if ended, err := rig.mgr.EndElsewhere(testSessA); ended != 2 || err != nil {
+		t.Fatalf("应结束 2 个外部进程，实际 %d，错误 %v", ended, err)
 	}
 	if !slices.Equal(rig.proc.received(160), []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL}) {
 		t.Fatalf("忽略 TERM 的进程应升级 SIGKILL：%v", rig.proc.received(160))

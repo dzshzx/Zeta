@@ -45,7 +45,7 @@ func exited(done <-chan struct{}) bool {
 
 func TestEndWithNothingToEndReportsZero(t *testing.T) {
 	e := testEnv(t)
-	if ended := e.EndElsewhere("dddddddd-1111-4222-8333-444444444444"); ended != 0 {
+	if ended, err := e.EndElsewhere("dddddddd-1111-4222-8333-444444444444"); ended != 0 || err != nil {
 		t.Fatalf("ended %d, want 0", ended)
 	}
 }

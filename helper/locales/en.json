@@ -395,6 +395,7 @@
   "toolAgyExecuteUrl": "Open web pages in browser",
   "toolAgyDownloadUrl": "Download files in browser",
   "toolAgyUnsandboxed": "Run commands outside sandbox (Enterprise)",
+  "errAgySharedServer": "This conversation is open in agy's shared server and can't be ended on its own from here. Stop or exit it in the terminal or Agent View.",
   "errAgyStopTaskUnsupported": "Antigravity doesn't support stopping individual background tasks",
   "errAgyTaskOutputMissing": "No output found for this background task",
   "errAgyTooOld": "Antigravity CLI on this host is {version}; Zeta needs {min} or later. Update Antigravity CLI in Settings first",

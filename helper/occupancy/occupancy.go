@@ -12,8 +12,12 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
+
+// ErrSharedServer：会话开在 agy 的共享 server 里，从外面结束不了单个会话，只能在打开它的终端或 Agent View 里退出。
+var ErrSharedServer = locales.Err("errAgySharedServer")
 
 const (
 	defaultHandoffGrace = 15 * time.Second
@@ -38,6 +42,9 @@ type Holder struct {
 	Entrypoint      string
 	Harness         string
 	OwnHost         bool
+	// Shared：持有会话锁的是 agy 的共享 server（见 agystore.SharedServerCommand），一个进程托管着多个会话。
+	// 会话确实被占着（agy acp 恢复它不会报错，但两边各写各的、历史分叉），却不能向这个进程发信号：会连带结束别的会话。
+	Shared bool
 }
 
 // ScanOptions 控制扫描存活占用时的附加查询开关。
@@ -198,7 +205,8 @@ func (m *Manager) Query(session string) sessionproto.Occupancy {
 	harness := sessionproto.NormalizeHarness(top.Harness)
 	res := sessionproto.Occupancy{
 		Status:    &status,
-		HandsOver: handsOver(harness, status),
+		HandsOver: !top.Shared && handsOver(harness, status),
+		Shared:    top.Shared,
 		App:       appOf(top),
 		Harness:   harness,
 		Device:    where.Name,
@@ -211,14 +219,14 @@ func (m *Manager) Query(session string) sessionproto.Occupancy {
 	return res
 }
 
-// HandOff 将会话 session 从本包之外接管到当前包：空闲或等确认时通知退出并等待，忙时不动。
+// HandOff 将会话 session 从本包之外接管到当前包：空闲或等确认时通知退出并等待，忙时不动，开在 agy 共享 server 里时也不动。
 func (m *Manager) HandOff(session string) sessionproto.Handoff {
 	holders, top := m.occupied(session)
 	if len(holders) == 0 {
 		return sessionproto.Handoff{Handed: true}
 	}
 	status := statusOf(top)
-	if !handsOver(top.Harness, status) {
+	if top.Shared || !handsOver(top.Harness, status) {
 		return sessionproto.Handoff{Status: &status}
 	}
 	var terminal, hosted []Holder
@@ -239,16 +247,21 @@ func (m *Manager) HandOff(session string) sessionproto.Handoff {
 }
 
 // EndElsewhere 强制结束本包之外占着会话 session 的进程（先 SIGTERM，超时后 SIGKILL），返回发出信号的进程数。
-func (m *Manager) EndElsewhere(session string) int {
+// 会话开在 agy 共享 server 里时不动它，返回 ErrSharedServer。
+func (m *Manager) EndElsewhere(session string) (int, error) {
 	var holders []Holder
 	for _, h := range m.OutsideHolders(false) {
-		if h.Session == session {
-			holders = append(holders, h)
+		if h.Session != session {
+			continue
 		}
+		if h.Shared {
+			return 0, ErrSharedServer
+		}
+		holders = append(holders, h)
 	}
 	signaled := m.signalHolders(holders, syscall.SIGTERM)
 	m.escalate(signaled, m.cfg.EndGrace, syscall.SIGKILL)
-	return len(signaled)
+	return len(signaled), nil
 }
 
 // ReleaseHosted 释放所有 Zeta 包占着会话 session 的空闲托管进程；任一进程正忙时不动并返回 busy=true。
@@ -293,7 +306,11 @@ func (m *Manager) Active(session string) bool {
 }
 
 // DeviceOf 返回占用进程 h 所在的设备：托管进程读托管目录记录，外部进程按 SSH_CONNECTION 解析。
+// agy 共享 server 的环境是最先拉起它的那个终端的，和打开这个会话的终端未必在同一台设备上，所以不知道。
 func (m *Manager) DeviceOf(h Holder) Device {
+	if h.Shared {
+		return Device{}
+	}
 	if h.HostDir != "" {
 		if m.cfg.Host == nil {
 			return Device{}

@@ -19,3 +19,11 @@ Zeta 连接远程 Linux 主机后自动部署 `~/.cache/<ZETA_NAME>/bin/zeta-hel
 - **Claude Code**（`~/.claude/settings.json` 的 `hooks` 内）：`"SessionStart": [{"hooks": [<上述条目>]}]`
 - **Codex CLI**（`~/.codex/hooks.json`）：`{"hooks": {"SessionStart": [{"hooks": [<上述条目>]}]}}`
 - **Antigravity CLI**（`~/.gemini/config/hooks.json`）：加入 `"zeta-handoff": {"enabled": true, "SessionStart": [<上述条目>]}`
+
+## Antigravity 的共享 server
+
+agy 1.6.0 起，`agy --server` 终端和 `agy agentview` 打开的对话都由同一个 `agy server` 进程托管，会话锁也在它手里。这类对话在 Zeta 里照样显示「别处运行」，但不能接管或结束：向那个进程发信号会中断它托管的所有对话。等它回答结束，并在终端或 Agent View 里退出这个对话后，就能在 Zeta 继续。裸 `agy` 与 `agy --no-server` 不受影响，照旧可以接管。
+
+在 Zeta 续过的对话，再用 `agy --server` 或 Agent View 打开前，先运行 `agy server restart`：正在跑的共享 server 会一直用内存里的旧上下文，看不到 Zeta 续的内容（agy 1.6.0 实测）。
+
+切换 Antigravity 账号时，Zeta 会重启正在运行的共享 server，让它改用新登录；它还有对话在回答时不能切换。实测依据见 [任务记录](task/archive/26-12-18-agy-160-shared-server.md)。
