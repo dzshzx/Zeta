@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
@@ -44,6 +45,7 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.isSettledVisible
+import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.whileStarted
@@ -260,6 +262,8 @@ private fun ChatMainContent(
     val deviceSettings = LocalDeviceSettings.current
     if (deviceSettings.remoteHost(conversation.backend)?.connected == false) {
         DisconnectedMessage(conversation.backend, padding)
+    } else if (!deviceSettings.devicesSynced) {
+        LoadingPlaceholder(Modifier.padding(padding), fill = true)
     } else {
         NoRemoteHostMessage(padding, onOpenRemoteHosts, onOpenSettings)
     }

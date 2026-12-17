@@ -135,7 +135,7 @@ class BackendSwitchTest {
     fun unavailableReportsMissingAndRemovedHosts() {
         harness(hosts = emptyList()).use { h ->
             assertFalse(h.deviceSettings.usable(""))
-            assertEquals("该远程设备已从设置中移除", h.deviceSettings.unavailable(""))
+            assertEquals("还没有选择设备", h.deviceSettings.unavailable(""))
             h.deviceSettings.updateRemoteHosts(listOf(second))
             assertTrue(h.deviceSettings.usable(second.id))
             assertNull(h.deviceSettings.unavailable(second.id))
@@ -144,6 +144,37 @@ class BackendSwitchTest {
             assertEquals("/root", h.conversations.current.cwd)
             assertEquals("该远程设备已从设置中移除", h.deviceSettings.unavailable("r-gone"))
         }
+    }
+
+    @Test
+    fun removingTheHostInUsePrefersAConnectedOne() {
+        val third = remote.copy(id = "r-third")
+        harness(hosts = listOf(remote.copy(connected = false), second, third)).use { h ->
+            h.deviceSettings.selectBackend(third.id)
+            h.deviceSettings.updateRemoteHosts(listOf(remote.copy(connected = false), second))
+            assertEquals("第一台的「连接」关着，改看开着的", second.id, h.deviceSettings.backend)
+            assertEquals(second.id, h.conversations.current.backend)
+        }
+    }
+
+    @Test
+    fun pickingTheLastHostLeavesTheAllHostsList() {
+        val relisted = mutableListOf<String>()
+        val deviceSettings =
+            DeviceSettingsStore(
+                settings = Settings.of(app),
+                bridgeProvider = { null },
+                onRelistBackend = { relisted += it },
+            )
+        deviceSettings.updateRemoteHosts(listOf(remote, second))
+        deviceSettings.selectBackend(remote.id)
+        deviceSettings.selectAllHosts()
+        deviceSettings.updateRemoteHosts(listOf(remote))
+        relisted.clear()
+        deviceSettings.listOnly(remote.id)
+        assertEquals("只剩一台时点它，也要告诉中枢不再列全部", listOf(remote.id), relisted)
+        deviceSettings.updateRemoteHosts(listOf(remote, second))
+        assertFalse(deviceSettings.allHosts)
     }
 
     @Test

@@ -123,25 +123,29 @@ class ScheduleRunner(
     fun start(task: ScheduledTask, manual: Boolean): String? =
         start(ScheduleRecords, ScheduleRecords.spec(task), manual)
 
-    /** 跑一次 [spec]，记录写进 [records]。返回没跑成的原因（跳过或出错），开始了返回 null。在主线程上调用。 */
+    /**
+     * 跑一次 [spec]，记录写进 [records]。返回没跑成的原因（跳过或出错），开始了返回 null。在主线程上调用。
+     * 闹钟或通知把进程拉起来时设备清单还没到，先当作已经开始，等清单到了再看主机能不能用。
+     */
     fun start(records: RunRecords, spec: RunSpec, manual: Boolean): String? {
         val now = nowMs()
         val key = key(records, spec.id)
         if (isRunning(records, spec.id))
             return skip(records, spec.id, Strings.scheduleSkipStillRunning())
-        val backend = spec.backend
-        if (!deviceSettings.usable(backend))
-            return fail(
-                records,
-                spec,
-                manual,
-                now,
-                deviceSettings.unavailable(backend) ?: Strings.scheduleDeviceUnavailable(),
-            )
-        return dispatchStart(records, spec, manual, now, key)
+        keepAwake(key)
+        starting.add(key)
+        var problem: String? = null
+        deviceSettings.whenDevicesSynced {
+            starting.remove(key)
+            // 等的这会儿任务可能删掉了（主机删了，它名下的一起删）
+            val current = renamed(records, spec)
+            if (current == null) releaseWakeLock(key)
+            else problem = startOn(records, current, manual, now, key)
+        }
+        return problem
     }
 
-    private fun dispatchStart(
+    private fun startOn(
         records: RunRecords,
         spec: RunSpec,
         manual: Boolean,
@@ -149,8 +153,17 @@ class ScheduleRunner(
         key: String,
     ): String? {
         val backend = spec.backend
+        if (!deviceSettings.usable(backend)) {
+            releaseWakeLock(key)
+            return fail(
+                records,
+                spec,
+                manual,
+                now,
+                deviceSettings.unavailable(backend) ?: Strings.scheduleDeviceUnavailable(),
+            )
+        }
         val defaultCwd = deviceSettings.defaultCwd(backend)
-        keepAwake(key)
         val session = spec.sessionId
         if (spec.newSession || session == null) {
             launch(
@@ -199,15 +212,7 @@ class ScheduleRunner(
         found: List<SessionSummary>?,
     ) {
         val key = key(records, spec.id)
-        val named =
-            spec.copy(
-                name =
-                    records.name(app, spec.id)
-                        ?: run {
-                            releaseWakeLock(key)
-                            return
-                        },
-            )
+        val named = renamed(records, spec) ?: return releaseWakeLock(key)
         if (found == null) {
             releaseWakeLock(key)
             fail(records, named, manual, now, Strings.scheduleResumeLookupFailed())
@@ -236,6 +241,10 @@ class ScheduleRunner(
             }
         launch(records, named, manual, now, conversation, fresh = summary == null)
     }
+
+    /** [spec] 换上现在的名字；这一项已经删掉时是 null。 */
+    private fun renamed(records: RunRecords, spec: RunSpec): RunSpec? =
+        records.name(app, spec.id)?.let { spec.copy(name = it) }
 
     private fun launch(
         records: RunRecords,

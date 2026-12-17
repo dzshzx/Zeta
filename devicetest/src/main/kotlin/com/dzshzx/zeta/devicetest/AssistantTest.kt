@@ -3,9 +3,11 @@ package com.dzshzx.zeta.devicetest
 import androidx.test.uiautomator.By
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
+import com.dzshzx.zeta.devicetest.kit.ZetaPrefs
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.focusedWindow
 import com.dzshzx.zeta.devicetest.kit.tap
@@ -24,6 +26,8 @@ class AssistantTest {
 
     @Test
     fun assistOpensPanelAndShowsReply() {
+        // 改设置会停掉测试版：唤起时进程刚起来、设备清单还没同步，发出去的问题要等得到它
+        ZetaPrefs.set("assistantBackend" to RemoteHost.DEFAULT_ID)
         FakeClaude.play(turn("假 Claude · 数字助理", Step.text("assistant-ok", chunk = 4, delay = 20)))
         openAssistant(query = "hello")
         waitUntil("问题预填进浮窗的输入框", 10_000) {

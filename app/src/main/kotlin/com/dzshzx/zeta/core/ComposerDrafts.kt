@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 一个对话的输入栏里还没发出的东西：文字（连同光标）、图片附件、附带的 Linux 路径（复制好的、还在复制的、引用的）。 输入栏直接拿它当状态，由 [ComposerDrafts]
@@ -90,6 +91,9 @@ class ComposerDrafts {
 
     private var fresh: ComposerDraft? = null
     private var freshOwner: Conversation? = null
+
+    /** [fresh] 里附件的路径是哪台主机上的；还不知道（进程刚起来，设备清单没到）时为空。 */
+    private var freshBackend = ""
 
     private val records = LinkedHashMap<String, DraftRecord>()
 
@@ -188,10 +192,17 @@ class ComposerDrafts {
             val draft =
                 fresh
                     ?: (records[NEW]?.let { restore(it, conversation.backend) } ?: ComposerDraft())
-                        .also { fresh = it }
-            if (freshOwner != null && freshOwner?.backend != conversation.backend)
-                draft.uploads.clear()
+                        .also {
+                            fresh = it
+                            freshBackend = conversation.backend
+                        }
             freshOwner = conversation
+            if (conversation.backend.isNotEmpty() && conversation.backend != freshBackend) {
+                // 先前没有主机时附件没法核对，现在补查；真换了主机才去掉
+                if (freshBackend.isEmpty()) dropMissingUploads(draft, conversation.backend)
+                else draft.uploads.clear()
+                freshBackend = conversation.backend
+            }
             return draft
         }
         val id =
@@ -347,6 +358,19 @@ class ComposerDrafts {
                 images.filter { image -> draft.attachments.none { it.id == image.id } },
             )
             if (missing.isNotEmpty()) draft.uploads.removeAll { it.path in missing }
+            save(draft)
+        }
+    }
+
+    private fun dropMissingUploads(draft: ComposerDraft, backend: String) {
+        val copied = draft.uploads.mapNotNull { it.path }.filterNot(AttachedPaths::isReference)
+        if (copied.isEmpty()) return
+        val composer = hubBridge?.composer ?: return
+        scope.launch {
+            val missing =
+                withContext(Dispatchers.IO) { findMissingUploadedFiles(composer, backend, copied) }
+            if (missing.isEmpty()) return@launch
+            draft.uploads.removeAll { it.path in missing }
             save(draft)
         }
     }

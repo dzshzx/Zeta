@@ -410,6 +410,26 @@ class ComposerDraftsTest {
     }
 
     @Test
+    fun aFreshDraftKeepsItsFilesWhileItsHostIsUnknown() {
+        harness().use { h ->
+            h.flush()
+            fun blank(backend: String) =
+                Conversation(h.conversations, cwd, sessionId = null, title = "", backend = backend)
+            val draft = h.drafts.of(blank(""))
+            draft.uploads += FileUpload("u1", "a.txt").also { it.path = "/tmp/a.txt" }
+            assertSame(draft, h.drafts.of(blank("r-a")))
+            h.flush()
+            assertEquals("设备清单到了，定下主机不算换主机", 1, draft.uploads.size)
+            h.drafts.of(blank(""))
+            h.drafts.of(blank("r-a"))
+            assertEquals(1, draft.uploads.size)
+            h.drafts.of(blank(""))
+            h.drafts.of(blank("r-b"))
+            assertTrue("真换了主机，原来那台上的路径没用了", draft.uploads.isEmpty())
+        }
+    }
+
+    @Test
     fun uploadsStillCopyingAreNotStored() {
         harness().use { h ->
             h.flush()

@@ -185,6 +185,50 @@ class ScheduleRunnerTest {
     }
 
     @Test
+    fun aTaskThatWakesTheProcessWaitsForTheDeviceList() {
+        val transport =
+            InMemoryHubTransport().setPendingSnapshot().onCall("bg.open_and_send") {
+                buildJsonObject {
+                    put("conv_id", "c1")
+                    put("backend", testHostId)
+                    put("key", "k-c1")
+                    put("busy", true)
+                }
+            }
+        val runtime =
+            testRuntime(app, transport = transport, syncInitialSnapshot = false).also(runtimes::add)
+        val runner = runtime.platform.scheduleRunner
+        task("cold", ScheduleRule.Daily(LocalTime.of(9, 0)))
+
+        runner.fire("cold", System.currentTimeMillis())
+        drain(runtime)
+        assertTrue("没有界面时也要自己叫起中枢", transport.isRunning)
+        assertTrue("等设备清单期间算正在运行", runner.isRunning("cold"))
+        assertNull("设备清单没到不算失败", ScheduleStore.find(app, "cold")!!.lastRun)
+
+        runtime.deviceSettings.useHost()
+        awaitBgOpen(runtime, transport)
+        assertEquals(RunOutcome.Running, ScheduleStore.find(app, "cold")!!.lastRun!!.outcome)
+    }
+
+    @Test
+    fun aTaskFailsWhenTheDeviceListNeverArrives() {
+        val transport = InMemoryHubTransport().setPendingSnapshot()
+        val runtime =
+            testRuntime(app, transport = transport, syncInitialSnapshot = false).also(runtimes::add)
+        val runner = runtime.platform.scheduleRunner
+        task("stuck", ScheduleRule.Daily(LocalTime.of(9, 0)))
+
+        runner.fire("stuck", System.currentTimeMillis())
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(30))
+
+        assertFalse(runner.isRunning("stuck"))
+        val last = ScheduleStore.find(app, "stuck")!!.lastRun!!
+        assertEquals(RunOutcome.Failed, last.outcome)
+        assertEquals(Strings.coreHubNotRunning(), last.summary)
+    }
+
+    @Test
     fun aOneOffTaskIsTurnedOffWhenItFires() {
         val (runtime, transport) = setupRuntime()
         val runner = runtime.platform.scheduleRunner

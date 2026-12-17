@@ -14,6 +14,7 @@ import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.hub.HubEvent
 import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.hub.HubPhoneBridge
@@ -32,6 +33,8 @@ import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -651,6 +654,47 @@ class BackgroundRunEventDrivenTest {
             false,
             (env.transport.calls("away").last().params["watching"] as? JsonPrimitive)?.boolean,
         )
+    }
+
+    @Test
+    fun theAssistantWaitsForTheDeviceListInsteadOfAskingToPickOne() {
+        val transport = InMemoryHubTransport().setPendingSnapshot().installDefaultConvHandlers()
+        val runtime = testRuntime(app, transport = transport, syncInitialSnapshot = false)
+        try {
+            runtime.settings.assistantBackend = testHostId
+            val chat =
+                AssistantChat(
+                    runtime.settings,
+                    runtime.deviceSettings,
+                    runtime.conversations,
+                    capture = null,
+                )
+            val scope = CoroutineScope(Dispatchers.Main)
+            chat.send("帮我查一下", scope)
+            idle()
+            assertNull(chat.problem)
+            assertTrue(chat.sending)
+
+            runtime.deviceSettings.useHost()
+            awaitMain { chat.conversation != null }
+            transport.awaitCall("bg.open_and_send")
+            assertNull(chat.problem)
+            chat.close()
+
+            runtime.settings.assistantBackend = "r-gone"
+            val unbound =
+                AssistantChat(
+                    runtime.settings,
+                    runtime.deviceSettings,
+                    runtime.conversations,
+                    capture = null,
+                )
+            unbound.send("帮我查一下", scope)
+            idle()
+            assertEquals(Strings.assistantNoEnv(), unbound.problem)
+        } finally {
+            runtime.host.shutdown()
+        }
     }
 
     @Test

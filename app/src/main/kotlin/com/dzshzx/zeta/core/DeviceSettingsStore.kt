@@ -23,7 +23,12 @@ import com.dzshzx.zeta.i18n.Strings
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
+import kotlin.coroutines.resume
 import kotlin.reflect.KMutableProperty1
+import kotlinx.coroutines.suspendCancellableCoroutine
+
+/** 等设备清单最多等多久：中枢起来通常一两秒，卡住时不能一直攥着唤醒锁。 */
+private const val DEVICES_SYNC_TIMEOUT_MS = 20_000L
 
 /** 强类型备份导入同步载荷：用于在备份写盘完成后一次性同步内存缓存并推进对应域写代次。 */
 data class HubImportedSettings(
@@ -126,6 +131,36 @@ internal constructor(
     var devicesSynced by mutableStateOf(false)
         internal set
 
+    private val syncWaiters = LinkedHashSet<Runnable>()
+
+    /**
+     * 设备清单到了再跑 [task]：已经有清单时当场跑；进程刚起来还没有时先叫起中枢，等清单应用完再跑，最多等 [timeoutMs]（到点也跑，由它自己判断主机能不能用）。
+     * 主线程调用，[task] 也在主线程上。
+     */
+    fun whenDevicesSynced(timeoutMs: Long = DEVICES_SYNC_TIMEOUT_MS, task: () -> Unit) {
+        val bridge = bridgeProvider()
+        if (devicesSynced || bridge == null) return task()
+        val waiter =
+            object : Runnable {
+                override fun run() {
+                    if (!syncWaiters.remove(this)) return
+                    main.removeCallbacks(this)
+                    task()
+                }
+            }
+        syncWaiters += waiter
+        main.postDelayed(waiter, timeoutMs)
+        bridge.startAsync()
+    }
+
+    /** 同 [whenDevicesSynced]，挂起到清单到了或等够了为止。在主线程的协程里调用。 */
+    suspend fun awaitDevices() {
+        if (devicesSynced) return
+        suspendCancellableCoroutine { waiting ->
+            whenDevicesSynced { if (waiting.isActive) waiting.resume(Unit) }
+        }
+    }
+
     /** 中枢用户偏好（`prefs`）是否已同步过至少一次。 */
     @Volatile
     var prefsSynced: Boolean = false
@@ -164,9 +199,13 @@ internal constructor(
     val busySendMode: String
         get() = hubBusySendMode
 
-    /** 侧栏正看着的主机；已删除或未配置时回退第一台可用主机（无远程主机时为空字符串）。 */
+    /** 侧栏正看着的主机；已删除或未配置时用 [fallbackBackend]。 */
     val backend: String
-        get() = rawBackend.takeIf { it in backends } ?: backends.firstOrNull().orEmpty()
+        get() = rawBackend.takeIf { it in backends } ?: fallbackBackend()
+
+    /** 没选主机、选的那台删掉了时改看哪台：第一台开着「连接」的，都关着时第一台，没有主机时为空；和中枢的 `Hub.Backend` 一致。 */
+    private fun fallbackBackend(): String =
+        (remoteHosts.firstOrNull { it.connected } ?: remoteHosts.firstOrNull())?.id.orEmpty()
 
     /** 侧栏会话列表是否列出全部主机。 */
     val allHosts: Boolean
@@ -196,8 +235,10 @@ internal constructor(
         if (usable(backend)) return null
         val host = remoteHost(backend)
         return when {
-            host == null -> Strings.coreHubHostRemoved()
-            else -> Strings.coreHubHostOff(host.name)
+            host != null -> Strings.coreHubHostOff(host.name)
+            !devicesSynced -> Strings.coreHubNotRunning()
+            backend.isEmpty() -> Strings.coreNoDevice()
+            else -> Strings.coreHubHostRemoved()
         }
     }
 
@@ -483,7 +524,7 @@ internal constructor(
 
     fun listOnly(backend: String) {
         if (backend !in backends) return
-        val wasAll = allHosts
+        val wasAll = rawPaneAll // 只剩一台时 allHosts 为假，中枢那边可能还记着「全部」
         rawPaneAll = false
         if (wasAll && backend == rawBackend) onRelistBackend(backend)
         selectBackend(backend)
@@ -541,6 +582,7 @@ internal constructor(
         } else if (patch.backend != null && onCurrentBackend() != backend) {
             onRenewBlank()
         }
+        if (devicesSynced) syncWaiters.toList().forEach { it.run() }
     }
 
     internal fun harnessDescription(backend: String, harness: String): HarnessDesc =
@@ -611,7 +653,7 @@ internal constructor(
         hubCoreIdleMinutes.keys.retainAll { it in ids }
         onCleanupRemovedHosts(ids)
         if (rawBackend !in ids) {
-            val next = backends.firstOrNull().orEmpty()
+            val next = fallbackBackend()
             if (next.isNotEmpty()) {
                 selectBackend(next)
             } else {
