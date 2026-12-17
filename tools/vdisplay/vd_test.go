@@ -1,15 +1,11 @@
 package main
 
 import (
-	"archive/tar"
-	"bytes"
 	"encoding/json"
-	"io"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestParse(t *testing.T) {
@@ -19,9 +15,9 @@ func TestParse(t *testing.T) {
 		{"prefs", "a", "b_c"}, {"prefs-set", "cwd=/tmp", "phoneDisplay:int=3"},
 		{"hub-prefs"}, {"hub-prefs", "backend"}, {"--release", "hub-prefs", "dark"},
 		{"hub-prefs-set", "backend=local", "dark:b=true", "updateNotified:i=905", "updateCheckedAt:l=1795000300000", `remoteClaude:set=["a=1"]`},
-		{"fake", "x.jsonl"}, {"fake", "--off"},
-		{"status"}, {"stop"}, {"--release", "stop"}, {"sh", "ls"}, {"sh", "--stdin", "cat"}, {"debian", "--stdin", "cat"},
+		{"status"}, {"stop"}, {"--release", "stop"}, {"sh", "ls"}, {"sh", "--stdin", "cat"},
 		{"nodes"}, {"nodes", "^继续$"}, {"nodes", "--main"}, {"nodes", "--main", "^图片$"}, {"tap-text", "结束"}, {"tap-text", "--main", "结束"}, {"launch", "--main"}, {"shot", "--main", "a.png"}, {"main-check"},
+		{"devicetest-ctl", "--dir", "/tmp/x"},
 	}
 	for _, argv := range good {
 		if _, err := parse(argv); err != nil {
@@ -29,12 +25,13 @@ func TestParse(t *testing.T) {
 		}
 	}
 	bad := [][]string{
-		{}, {"nope"}, {"start", "1"}, {"start", "1", "2"}, {"tap", "1"}, {"tap", "1", "x"}, {"swipe", "1", "2", "3"},
+		{}, {"nope"}, {"debian", "ls"}, {"debian", "--stdin", "cat"}, {"fake", "x.jsonl"}, {"fake", "--off"},
+		{"start", "1"}, {"start", "1", "2"}, {"tap", "1"}, {"tap", "1", "x"}, {"swipe", "1", "2", "3"},
 		{"key", "3; reboot"}, {"prefs"}, {"prefs", "a=b"}, {"prefs-set", "a b=c"}, {"prefs-set", "n:int=x"},
 		{"hub-prefs", "a", "b"}, {"hub-prefs", "a=b"}, {"hub-prefs-set"}, {"--release", "hub-prefs-set", "backend=local"},
 		{"hub-prefs-set", "dark:b=1"}, {"hub-prefs-set", "n:i=x"}, {"hub-prefs-set", "n:l=x"},
 		{"hub-prefs-set", "x:set=notjson"}, {"hub-prefs-set", "x:set=null"}, {"hub-prefs-set", "x:int=1"},
-		{"--release", "prefs-set", "a=b"}, {"--release", "fake", "x"}, {"fake", "x.jsonl", "y"}, {"sh"}, {"sh", "--stdin"}, {"sh", "a", "b"},
+		{"--release", "prefs-set", "a=b"}, {"sh"}, {"sh", "--stdin"}, {"sh", "a", "b"},
 		{"tap-text"}, {"tap-text", "--main"}, {"nodes", "--main", "a", "b"}, {"nodes", "("}, {"--release", "nodes"}, {"status", "extra"}, {"main-check", "x"},
 	}
 	for _, argv := range bad {
@@ -112,42 +109,48 @@ func TestPrefsSetAndRestore(t *testing.T) {
 	}
 }
 
-func TestScenario(t *testing.T) {
-	lines, err := scenario([]byte("{\"steps\":[]}\n\n  \n{\"title\":\"t\",\"steps\":[{\"text\":\"a\"}]}\r\n"), "s.jsonl")
-	if err != nil || len(lines) != 2 || lines[1] != `{"title":"t","steps":[{"text":"a"}]}` {
-		t.Errorf("%q %v", lines, err)
+func TestPickDeviceAndResolveSerial(t *testing.T) {
+	if got, err := pickDevice(true, ""); err != nil || got != "emu" {
+		t.Errorf("dev default: (%q, %v)", got, err)
 	}
-	for in, want := range map[string]string{
-		"{\"steps\":[]}\nnot json\n": "第 2 行不是 JSON",
-		"[1]\n":                      "第 1 行不是 JSON",
-		"{\"steps\":{}}\n":           "第 1 行没有 steps",
-		"{\"steps\":null}\n":         "第 1 行没有 steps",
-		"{}\n":                       "第 1 行没有 steps",
-	} {
-		if _, err := scenario([]byte(in), "s.jsonl"); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%q: %v", in, err)
+	if got, err := pickDevice(true, "phone"); err != nil || got != "phone" {
+		t.Errorf("dev phone: (%q, %v)", got, err)
+	}
+	if got, err := pickDevice(false, ""); err != nil || got != "phone" {
+		t.Errorf("release default: (%q, %v)", got, err)
+	}
+	if _, err := pickDevice(true, "pixel"); err == nil {
+		t.Error("invalid ZETA_DEVICE should fail")
+	}
+
+	if got, err := resolveSerial("emu", ""); err != nil || got != emuSerial {
+		t.Errorf("emu serial: (%q, %v)", got, err)
+	}
+	if got, err := resolveSerial("phone", "192.168.1.9:5555"); err != nil || got != "192.168.1.9:5555" {
+		t.Errorf("phone serial: (%q, %v)", got, err)
+	}
+	for _, bad := range []string{"", "   ", "emulator-5554", "emulator-5556", "bad serial"} {
+		if _, err := resolveSerial("phone", bad); err == nil {
+			t.Errorf("phone serial %q should be rejected", bad)
 		}
 	}
 }
 
-func TestFakeArchive(t *testing.T) {
-	data := fakeArchive([]byte("#!/bin/sh\n"), []string{"a", "b"}, time.Unix(1000, 0))
-	tr := tar.NewReader(bytes.NewReader(data))
-	var got []string
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		body, _ := io.ReadAll(tr)
-		got = append(got, hdr.Name+" "+string(rune('0'+hdr.Mode&0o7))+" "+string(body))
+func TestRunArgv(t *testing.T) {
+	emu := &vd{sdk: "/sdk", device: "emu", serial: emuSerial}
+	gotEmu := emu.runArgv("echo hi", 30)
+	wantEmu := []string{"/sdk/platform-tools/adb", "-s", "emulator-5554", "shell", "-T", "timeout 30 /system/bin/sh -c 'export PATH=/system/bin:$PATH; echo hi'"}
+	if !slices.Equal(gotEmu, wantEmu) {
+		t.Errorf("emu argv = %q, want %q", gotEmu, wantEmu)
 	}
-	want := []string{"fake-claude.sh 5 #!/bin/sh\n", "scenario.jsonl 4 a\nb\n"}
-	if !slices.Equal(got, want) {
-		t.Errorf("%q", got)
+
+	phone := &vd{sdk: "/sdk", device: "phone", serial: "xiaomi-abc"}
+	gotPhone := phone.runArgv("echo hi", 30)
+	if len(gotPhone) != 6 || gotPhone[0] != "/sdk/platform-tools/adb" || gotPhone[1] != "-s" || gotPhone[2] != "xiaomi-abc" || gotPhone[3] != "shell" || gotPhone[4] != "-T" {
+		t.Fatalf("phone argv prefix unexpected: %q", gotPhone)
+	}
+	if !strings.HasPrefix(gotPhone[5], "su -c ") {
+		t.Errorf("phone command must elevate via su -c: %q", gotPhone[5])
 	}
 }
 
@@ -326,25 +329,22 @@ func TestPhoneMainAllowed(t *testing.T) {
 	}
 }
 
-// phone-run 开跑前的核对：ZETA_DEVICE 选模拟器时都行，选手机时要开关；手机 Debian 里跑时设备就是这台手机。
+// phone-run 开跑前的核对：ZETA_DEVICE 选模拟器时都行，选真机时要开关。
 func TestMainCheck(t *testing.T) {
 	cases := []struct {
-		onPhone bool
 		want    string
 		allowed bool
 		ok      bool
 	}{
-		{false, "", false, true},
-		{false, "emu", false, true},
-		{false, "phone", false, false},
-		{false, "phone", true, true},
-		{true, "", false, false},
-		{true, "", true, true},
-		{false, "pixel", true, false},
+		{"", false, true},
+		{"emu", false, true},
+		{"phone", false, false},
+		{"phone", true, true},
+		{"pixel", true, false},
 	}
 	for _, tc := range cases {
-		if err := mainCheck(tc.onPhone, tc.want, tc.allowed); (err == nil) != tc.ok {
-			t.Errorf("onPhone=%v ZETA_DEVICE=%q allowed=%v: err=%v, want ok=%v", tc.onPhone, tc.want, tc.allowed, err, tc.ok)
+		if err := mainCheck(tc.want, tc.allowed); (err == nil) != tc.ok {
+			t.Errorf("ZETA_DEVICE=%q allowed=%v: err=%v, want ok=%v", tc.want, tc.allowed, err, tc.ok)
 		}
 	}
 }

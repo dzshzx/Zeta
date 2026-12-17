@@ -73,7 +73,7 @@ func (v *vd) sh(c *command) {
 }
 
 // findDisplay 是一段远端脚本：把这块虚拟屏的屏号放进 $d，不在时 $d 为空。按 {"名字" 认：带引号比整个名字，
-// zeta-vd 不能认成别的屏。屏号和要做的事放在同一次远端调用里，不为查屏号多走一趟 ssh。
+// zeta-vd 不能认成别的屏。屏号和要做的事放在同一次远端调用里，不为查屏号多走一趟 adb。
 func (v *vd) findDisplay() string {
 	return fmt.Sprintf(`d=$(cmd display get-displays 2>/dev/null | grep -F '{"%s"' | `+
 		`grep -oE 'Display id [0-9]+|displayId[ =][0-9]+' | head -n 1 | grep -oE '[0-9]+$'); `, v.name)
@@ -261,7 +261,5 @@ func (v *vd) stop() {
 	// 测试版另外收拾干净。force-stop 放在关屏之后：先 force-stop 再关屏，测试版会被重新拉起来
 	fmt.Print(v.try(strings.Join([]string{closeScreen, "am force-stop " + v.pkg, strings.ReplaceAll(devCleanup, "@PKG@", v.pkg)}, "\n")))
 	v.prefsRestore()
-	// 假 Claude 撤下：之后测试版起的都是真的 claude，闲着的假 Claude 看到剧本没了自己退出
-	fmt.Print(v.debian(fmt.Sprintf("if [ -d %[1]s ]; then rm -rf %[1]s && echo 删掉了假 Claude 的剧本; fi", fakeDir), nil))
 	fmt.Println("stopped")
 }

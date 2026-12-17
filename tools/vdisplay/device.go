@@ -13,30 +13,26 @@ import (
 )
 
 const (
-	release  = "com.dzshzx.zeta"
-	activity = "com.dzshzx.zeta.ui.MainActivity" // 类名不随包名变：测试版只加了 applicationIdSuffix
-	// 假 Claude：测试版的 host-run 看到这里有 scenario.jsonl 就起它（helper/host/env.go 的 resolveClaudeLaunch）（Debian 里 Linux 用户的家目录下）
-	fakeDir = "~/.config/zeta-dev/fake-claude"
-	// 模拟器上进 Debian 用 Zeta 自己的进入脚本，推到这里
-	enterPath = "/data/local/tmp/zeta-enter.sh"
+	release   = "com.dzshzx.zeta"
+	activity  = "com.dzshzx.zeta.ui.MainActivity" // 类名不随包名变：测试版只加了 applicationIdSuffix
+	emuSerial = "emulator-5554"
 )
 
 var phoneScreen = [3]int{1220, 2656, 520}
 
 type vd struct {
-	tools   string // 本仓的 tools/ 目录
-	sdk     string
-	dev     bool   // 测试版
-	device  string // phone 或 emu
-	onPhone bool   // 在手机 Debian 里跑（chroot，和 Android 共用内核）
-	// 下面三个按测试版还是正式版定：包名、虚拟屏名字（VdHold 的第 5 个参数）、手机上的工作目录
+	tools  string // 本仓的 tools/ 目录
+	sdk    string
+	dev    bool   // 测试版
+	device string // phone 或 emu
+	serial string // 目标设备的唯一 adb 序列号
+	// 下面三个按测试版还是正式版定：包名、虚拟屏名字（VdHold 的第 5 个参数）、设备上的工作目录
 	pkg, name, work string
-	enterPushed     bool
 	settings        map[string]string // setting 读过的，一次调用里不再重复起 git
 }
 
 func newVD(dev bool) *vd {
-	v := &vd{tools: toolsDir(), dev: dev, device: "phone", onPhone: onPhone()}
+	v := &vd{tools: toolsDir(), dev: dev, device: "phone"}
 	v.sdk = os.Getenv("ANDROID_HOME") // 同 tools/gradle
 	if v.sdk == "" {
 		v.sdk = filepath.Join(os.Getenv("HOME"), "Android", "Sdk")
@@ -65,15 +61,11 @@ func toolsDir() string {
 	return dir
 }
 
-func onPhone() bool {
-	kernel, _ := os.ReadFile("/proc/sys/kernel/osrelease")
-	return strings.Contains(string(kernel), "android")
-}
-
-// connect 选设备、拿租约、开模拟器。在 tools/phone-run 里（有 ZETA_PHONE_TICKET）时它已经开好模拟器、排队拿到了租约，这里不再重做。
-// 碰正式版先问 phone-lock 让不让：phone-run 里和手机 Debian 里不拿租约，这一问照样要过。
+// connect 选设备、校验序列号、拿租约、开模拟器并核对 adb 设备在线。
+// 在 tools/phone-run 里（有 ZETA_PHONE_TICKET）时它已经开好模拟器、排队拿到了租约，这里不再重做。
+// 碰正式版先问 phone-lock 让不让：phone-run 里不拿租约，这一问照样要过。
 func (v *vd) connect() {
-	device, err := pickDevice(v.dev, v.onPhone, os.Getenv("ZETA_DEVICE"))
+	device, err := pickDevice(v.dev, os.Getenv("ZETA_DEVICE"))
 	if err != nil {
 		die("%s", err)
 	}
@@ -81,34 +73,57 @@ func (v *vd) connect() {
 	if !v.dev {
 		v.tool("phone-lock", "--check", "main")
 	}
-	if os.Getenv("ZETA_PHONE_TICKET") != "" {
-		return
+	serial, err := resolveSerial(v.device, v.setting("ZETA_PHONE_SERIAL", "phoneSerial", ""))
+	if err != nil {
+		die("%s", err)
 	}
-	v.lease()
-	if v.device == "emu" {
-		v.tool("emu", "start") // 拿到租约之后才开：被拒绝时不白开一次模拟器
+	v.serial = serial
+	if os.Getenv("ZETA_PHONE_TICKET") == "" {
+		v.lease()
+		if v.device == "emu" {
+			v.tool("emu", "start") // 拿到租约之后才开：被拒绝时不白开一次模拟器
+		}
 	}
+	v.checkDeviceOnline()
 }
 
-func pickDevice(dev, onPhone bool, want string) (string, error) {
+func pickDevice(dev bool, want string) (string, error) {
 	if want == "" {
 		want = "emu"
 	}
 	if want != "emu" && want != "phone" {
 		return "", fmt.Errorf("ZETA_DEVICE 只能是 emu 或 phone（现在是 %s）", want)
 	}
-	if dev && !onPhone {
+	if dev {
 		return want, nil
 	}
 	return "phone", nil
 }
 
-// lease 按设备和包拿租约（见 tools/phone-lock：模拟器上的测试版 emu，手机上的测试版 dev、正式版 main），拿不到就退出。
-// 谁能碰哪个包由 phone-lock 定。在手机 Debian 里直接跑时不协调。
-func (v *vd) lease() {
-	if v.onPhone {
-		return
+func resolveSerial(device, configured string) (string, error) {
+	switch device {
+	case "emu":
+		return emuSerial, nil
+	case "phone":
+		s := strings.TrimSpace(configured)
+		if s == "" {
+			return "", fmt.Errorf("连真机必须显式指定 adb 序列号：设 ZETA_PHONE_SERIAL，或 git config zeta.phoneSerial <序列号>")
+		}
+		if strings.ContainsAny(s, " \t\r\n") {
+			return "", fmt.Errorf("真机 adb 序列号不能包含空白字符（现在是 %q）", s)
+		}
+		if strings.HasPrefix(s, "emulator-") {
+			return "", fmt.Errorf("真机序列号不能是模拟器（现在是 %s）：请设真实设备的 ZETA_PHONE_SERIAL 或 zeta.phoneSerial", s)
+		}
+		return s, nil
+	default:
+		return "", fmt.Errorf("不支持的设备类型：%s", device)
 	}
+}
+
+// lease 按设备和包拿租约（见 tools/phone-lock：模拟器上的测试版 emu，真机上的测试版 dev、正式版 main），拿不到就退出。
+// 谁能碰哪个包由 phone-lock 定。
+func (v *vd) lease() {
 	kind := "main"
 	if v.device == "emu" {
 		kind = "emu"
@@ -148,27 +163,25 @@ func (v *vd) setting(env, key, def string) string {
 	return value
 }
 
-func (v *vd) phoneSSH() string {
-	alias := v.setting("ZETA_PHONE_SSH", "phoneSsh", "")
-	if alias == "" {
-		die("连手机要知道它 Debian 的 ssh 别名：设 ZETA_PHONE_SSH，或 git config zeta.phoneSsh <别名>")
-	}
-	return alias
-}
-
-// ssh 是在手机 Debian 里跑 remote 的命令行。连接复用：第一条命令建的主连接在最后一次用过之后留 60 秒，其间每个 vd 不再握手。
-// 主连接 30 秒收不到手机的应答就断开，和不复用时连接超时的上限一样；它断了以后下一条命令照常新建。
-func (v *vd) ssh(remote string) []string {
-	dir := os.Getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		dir = filepath.Join(os.Getenv("HOME"), ".ssh")
-	}
-	return []string{"ssh", "-o", "ControlMaster=auto", "-o", "ControlPath=" + filepath.Join(dir, "zeta-vd-%C"), "-o", "ControlPersist=60",
-		"-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3", v.phoneSSH(), remote}
-}
-
 func (v *vd) adb() []string {
-	return []string{filepath.Join(v.sdk, "platform-tools", "adb"), "-s", "emulator-5554"}
+	if v.serial == "" {
+		die("未指定 adb 目标序列号")
+	}
+	return []string{filepath.Join(v.sdk, "platform-tools", "adb"), "-s", v.serial}
+}
+
+func (v *vd) checkDeviceOnline() {
+	r := capture(append(v.adb(), "get-state"), nil)
+	state := strings.TrimSpace(string(r.stdout))
+	if r.code != 0 || state != "device" {
+		if state == "" {
+			state = strings.TrimSpace(string(r.stderr))
+		}
+		if state == "" {
+			state = "未连接"
+		}
+		die("adb 设备 %s 不可用（%s）；请检查连接与序列号，不自动回退到其他设备", v.serial, state)
+	}
 }
 
 type result struct {
@@ -195,24 +208,21 @@ func capture(argv []string, data []byte) result {
 	return r
 }
 
-// run 在 Android 一侧以 root 运行 cmd。远端加 timeout：ssh、adb 断开后远端进程不会自己停。
-// 手机上经 nsenter 进去的 shell 没有 BOOTCLASSPATH 这些 Android 运行环境：am、cmd、input、settings、dumpsys 走 binder，照常能用；
-// 经 app_process 起的（uiautomator、svc 这类）起不来却返回 0。vd 里只有 VdHold 走 app_process，start 时从 system_server 抄环境
-// （bootEnv）；要用别的 app_process 命令时同样带上，或者在手机上改走 adb（adb shell 带着这套环境，但是 shell 用户、没有 root）。
-func (v *vd) run(cmd string, data []byte, seconds int) result {
+// runArgv 构造在目标设备 Android 一侧以 root 运行 cmd 的完整 adb 命令行。
+// 模拟器（tools/emu）adbd 已是 root；真机经 adb -s <序列号> 通过 su -c 提权。远端加 timeout：adb 断开后远端进程不会自己停。
+func (v *vd) runArgv(cmd string, seconds int) []string {
 	t := strconv.Itoa(seconds)
-	sh := []string{"/system/bin/sh", "-c", "export PATH=/system/bin:$PATH; " + cmd}
-	var argv []string
-	if v.device == "emu" {
-		// 模拟器（tools/emu）：adbd 是 root，adb shell 就在 Android 的全局挂载命名空间里
-		argv = append(v.adb(), "shell", "-T", shJoin(append([]string{"timeout", t}, sh...)))
-	} else {
-		argv = append([]string{"sudo", "-n", "timeout", t, "nsenter", "-t", "1", "-m", "--"}, sh...)
-		if !v.onPhone {
-			argv = v.ssh(shJoin(argv))
-		}
+	sh := []string{"timeout", t, "/system/bin/sh", "-c", "export PATH=/system/bin:$PATH; " + cmd}
+	remote := shJoin(sh)
+	if v.device == "phone" {
+		remote = shJoin([]string{"su", "-c", remote})
 	}
-	return capture(argv, data)
+	return append(v.adb(), "shell", "-T", remote)
+}
+
+// run 在 Android 一侧以 root 运行 cmd。
+func (v *vd) run(cmd string, data []byte, seconds int) result {
+	return capture(v.runArgv(cmd, seconds), data)
 }
 
 // android 在 Android 一侧以 root 跑 cmd，返回标准输出；失败时退出。
@@ -228,33 +238,6 @@ func (v *vd) androidIn(cmd string, data []byte) string {
 
 func (v *vd) try(cmd string) string {
 	return string(v.run(cmd, nil, 120).stdout)
-}
-
-// debian 在 Debian 里以 Linux 用户（Zeta 起 Claude Code 用的那个）跑 cmd：手机经 ssh 登录，模拟器经 Zeta 的进入脚本。远端加 timeout。
-func (v *vd) debian(cmd string, data []byte) string {
-	var r result
-	if v.device == "emu" {
-		if !v.enterPushed {
-			enter, err := os.ReadFile(filepath.Join(v.tools, "..", "app", "src", "main", "assets", "zeta_enter.sh"))
-			if err != nil {
-				die("读不到进入脚本：%v", err)
-			}
-			v.androidIn("cat > "+enterPath, enter)
-			v.enterPushed = true
-		}
-		user := v.setting("ZETA_LINUX_USER", "linuxUser", "zeta")
-		r = v.run(shJoin([]string{"sh", enterPath, "/usr/sbin/runuser", "-l", user, "-c", cmd}), data, 60)
-	} else {
-		argv := []string{"timeout", "60", "sh", "-c", cmd}
-		if !v.onPhone {
-			argv = v.ssh(shJoin(argv))
-		}
-		r = capture(argv, data)
-	}
-	if r.code != 0 {
-		die("Debian 里的命令失败（%d）：%s\n%s", r.code, cmd, strings.TrimSpace(string(r.stderr)))
-	}
-	return string(r.stdout)
 }
 
 // shellUnsafe：只含这些字符的参数不加引号（规则同 Python 的 shlex.quote）。

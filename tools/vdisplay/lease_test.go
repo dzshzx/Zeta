@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"os/exec"
@@ -14,7 +16,10 @@ import (
 func lockEnv(extra ...string) []string {
 	var env []string
 	for _, e := range os.Environ() {
-		if !strings.HasPrefix(e, "ZETA_PHONE_OWNER=") && !strings.HasPrefix(e, "ZETA_PHONE_TICKET=") {
+		if !strings.HasPrefix(e, "ZETA_PHONE_OWNER=") &&
+			!strings.HasPrefix(e, "ZETA_PHONE_TICKET=") &&
+			!strings.HasPrefix(e, "ZETA_PHONE_SERIAL=") &&
+			!strings.HasPrefix(e, "ZETA_DEVICE=") {
 			env = append(env, e)
 		}
 	}
@@ -23,6 +28,9 @@ func lockEnv(extra ...string) []string {
 
 func writeExec(t *testing.T, path, body string) {
 	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -83,31 +91,38 @@ func TestPhoneLockCheck(t *testing.T) {
 	}
 }
 
-// 带 --release 时 connect 先问 phone-lock --check main，不拿租约的两处（手机 Debian 里、phone-run 里）也问，
-// 被拒绝就带着它的退出码退出；测试版在 phone-run 里不问。子进程里跑 connect：它失败时直接退出。
+// 带 --release 时 connect 先问 phone-lock --check main，phone-run 里也问，
+// 被拒绝就带着它的退出码退出；测试版在 phone-run 里不问，但必须核对目标序列号在线。子进程里跑 connect：它失败时直接退出。
 func TestReleaseAsksPhoneLock(t *testing.T) {
 	if dir := os.Getenv("VD_TEST_TOOLS"); dir != "" {
-		v := &vd{tools: dir, dev: os.Getenv("VD_TEST_RELEASE") == "", onPhone: os.Getenv("VD_TEST_ON_PHONE") != ""}
+		v := &vd{tools: dir, sdk: os.Getenv("ANDROID_HOME"), dev: os.Getenv("VD_TEST_RELEASE") == ""}
 		v.connect()
 		return
 	}
 	const refuse = "echo \"$*\" >>\"$0.log\"\n[ \"$1\" = --check ] && exit 2\nexit 0"
 	cases := []struct {
-		name   string
-		env    []string
-		asked  string
-		status int
+		name     string
+		env      []string
+		adbState string
+		asked    string
+		status   int
 	}{
-		{"release on the phone", []string{"VD_TEST_RELEASE=1", "VD_TEST_ON_PHONE=1"}, "--check main\n", 2},
-		{"release in phone-run", []string{"VD_TEST_RELEASE=1", "ZETA_PHONE_TICKET=7"}, "--check main\n", 2},
-		{"release on the workstation", []string{"VD_TEST_RELEASE=1"}, "--check main\n", 2},
-		{"test build in phone-run", []string{"ZETA_PHONE_TICKET=7"}, "", 0},
+		{"release in phone-run", []string{"VD_TEST_RELEASE=1", "ZETA_PHONE_TICKET=7", "ZETA_PHONE_SERIAL=phone-1"}, "device", "--check main\n", 2},
+		{"release on the workstation", []string{"VD_TEST_RELEASE=1", "ZETA_PHONE_SERIAL=phone-1"}, "device", "--check main\n", 2},
+		{"test build in phone-run", []string{"ZETA_PHONE_TICKET=7"}, "device", "", 0},
+		{"phone missing serial", []string{"ZETA_DEVICE=phone", "ZETA_PHONE_TICKET=7"}, "device", "", 1},
+		{"phone emulator serial rejected", []string{"ZETA_DEVICE=phone", "ZETA_PHONE_SERIAL=emulator-5554", "ZETA_PHONE_TICKET=7"}, "device", "", 1},
+		{"offline device rejected", []string{"ZETA_PHONE_TICKET=7"}, "offline", "", 1},
 	}
 	for _, c := range cases {
 		dir := t.TempDir()
+		sdk := t.TempDir()
 		lock := filepath.Join(dir, "phone-lock")
 		writeExec(t, lock, refuse)
-		status, out := run(t, append(lockEnv(c.env...), "VD_TEST_TOOLS="+dir), os.Args[0], "-test.run=^TestReleaseAsksPhoneLock$")
+		writeExec(t, filepath.Join(sdk, "platform-tools", "adb"),
+			"if [ \"$3\" = get-state ]; then echo "+c.adbState+"; [ "+c.adbState+" = device ]; exit $?; fi\nexit 0")
+		env := append(lockEnv(c.env...), "VD_TEST_TOOLS="+dir, "ANDROID_HOME="+sdk)
+		status, out := run(t, env, os.Args[0], "-test.run=^TestReleaseAsksPhoneLock$")
 		asked, _ := os.ReadFile(lock + ".log")
 		if status != c.status || string(asked) != c.asked {
 			t.Errorf("%s: exit %d after asking phone-lock %q, want exit %d after %q\n%s", c.name, status, asked, c.status, c.asked, out)
@@ -115,22 +130,135 @@ func TestReleaseAsksPhoneLock(t *testing.T) {
 	}
 }
 
-// 手机 Debian 里 install.sh 不拿租约，装正式版照样先过 phone-lock：没写明主会话就在下载之前停下（退出码 2），
-// 写明了才走到下载。uname 和 gh 换成假的：前者报手机的内核，后者一被调用就以 9 退出。
-func TestInstallReleaseOnPhoneAsksPhoneLock(t *testing.T) {
+// install.sh --release 必须先过 phone-lock（仅主会话放行）和真机序列号校验，不通过就在下载前停下（退出码 2）。
+func TestInstallReleaseAsksPhoneLock(t *testing.T) {
 	readScripts(t, "install.sh", "config.sh", "phone-lock")
 	bin := t.TempDir()
-	for name, body := range map[string]string{"uname": "echo 6.6.0-android15-8", "gh": "exit 9"} {
-		writeExec(t, filepath.Join(bin, name), body)
-	}
+	writeExec(t, filepath.Join(bin, "gh"), "exit 9")
+	basePath := "PATH=" + bin + ":" + os.Getenv("PATH")
+
 	for owner, want := range map[string]int{"": 2, "task": 2, "main": 9} {
-		env := []string{"PATH=" + bin + ":" + os.Getenv("PATH")}
+		env := []string{basePath, "ZETA_PHONE_SERIAL=phone-123"}
 		if owner != "" {
 			env = append(env, "ZETA_PHONE_OWNER="+owner)
 		}
 		if status, out := run(t, lockEnv(env...), "../install.sh", "--release"); status != want {
-			t.Errorf("install.sh --release on the phone with owner %q: exit %d, want exit %d\n%s", owner, status, want, out)
+			t.Errorf("install.sh --release with owner %q: exit %d, want exit %d\n%s", owner, status, want, out)
 		}
+	}
+	// 主会话但缺真机序列号或误指模拟器：在下载前以 2 退出，不调用 gh
+	for _, serial := range []string{"", "emulator-5554"} {
+		env := []string{basePath, "ZETA_PHONE_OWNER=main"}
+		if serial != "" {
+			env = append(env, "ZETA_PHONE_SERIAL="+serial)
+		}
+		if status, out := run(t, lockEnv(env...), "../install.sh", "--release"); status != 2 {
+			t.Errorf("install.sh --release with serial %q: exit %d, want exit 2\n%s", serial, status, out)
+		}
+	}
+}
+
+// 验证 tools/config.sh 的统一设备选择、adb -s 目标传递、哈希跳过、真机 su 提权与签名不匹配不卸载重装。
+func TestConfigInstallApk(t *testing.T) {
+	readScripts(t, "config.sh")
+	tmp := t.TempDir()
+	apk := filepath.Join(tmp, "test.apk")
+	payload := []byte("fake-apk-bytes")
+	if err := os.WriteFile(apk, payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(payload)
+	wantHash := hex.EncodeToString(sum[:])
+
+	sdk := t.TempDir()
+	logFile := filepath.Join(tmp, "adb.log")
+	adbScript := `
+echo "$*" >> "$FAKE_ADB_LOG"
+serial=$2
+cmd=$3
+if [ "$cmd" = get-state ]; then
+  [ "$serial" = "$FAKE_ONLINE_SERIAL" ] && { echo device; exit 0; }
+  echo offline
+  exit 1
+fi
+if [ "$cmd" = shell ]; then
+  shift 3
+  [ "$1" = -T ] && shift
+  body=$1
+  case "$body" in
+    *"pm path"*)
+      [ -n "$FAKE_INSTALLED_PATH" ] && echo "package:$FAKE_INSTALLED_PATH"
+      exit 0
+      ;;
+    *"sha256sum"*)
+      echo "$FAKE_INSTALLED_HASH  $FAKE_INSTALLED_PATH"
+      exit 0
+      ;;
+    *"pm install"*)
+      cat >/dev/null
+      echo "$FAKE_INSTALL_OUT"
+      exit "${FAKE_INSTALL_RC:-0}"
+      ;;
+  esac
+fi
+exit 0
+`
+	writeExec(t, filepath.Join(sdk, "platform-tools", "adb"), adbScript)
+
+	runInstall := func(extra []string, args string) (int, string, string) {
+		t.Helper()
+		_ = os.Remove(logFile)
+		env := append(lockEnv(extra...), "ANDROID_HOME="+sdk, "FAKE_ADB_LOG="+logFile)
+		code, out := run(t, env, "bash", "-euo", "pipefail", "-c", "source ../config.sh && "+args)
+		logged, _ := os.ReadFile(logFile)
+		return code, out, string(logged)
+	}
+
+	// 1. 哈希一致时跳过安装（真机走 su -c）
+	code, out, logged := runInstall([]string{
+		"FAKE_ONLINE_SERIAL=phone-99",
+		"FAKE_INSTALLED_PATH=/data/app/base.apk",
+		"FAKE_INSTALLED_HASH=" + wantHash,
+	}, "zeta_install_apk phone phone-99 com.dzshzx.zeta.dev "+apk+" 1")
+	if code != 0 || !strings.Contains(out, "不重装") || !strings.Contains(logged, "-s phone-99 shell -T su -c") {
+		t.Fatalf("hash skip phone: code=%d out=%q log=%q", code, out, logged)
+	}
+
+	// 2. 真机正式版：使用 su -c，不带 -d
+	code, out, logged = runInstall([]string{
+		"FAKE_ONLINE_SERIAL=phone-99",
+		"FAKE_INSTALL_OUT=Success",
+	}, "zeta_install_apk phone phone-99 com.dzshzx.zeta "+apk+" 0")
+	if code != 0 || !strings.Contains(logged, "-s phone-99 shell -T su -c 'timeout 300 pm install -r -S ") || strings.Contains(logged, " -d ") {
+		t.Fatalf("release phone install: code=%d out=%q log=%q", code, out, logged)
+	}
+
+	// 3. 模拟器测试版：不走 su -c，带 -r -d
+	code, out, logged = runInstall([]string{
+		"FAKE_ONLINE_SERIAL=emulator-5554",
+		"FAKE_INSTALL_OUT=Success",
+	}, "zeta_install_apk emu emulator-5554 com.dzshzx.zeta.dev "+apk+" 1")
+	if code != 0 || !strings.Contains(logged, "-s emulator-5554 shell -T timeout 300 pm install -r -d -S ") || strings.Contains(logged, "su -c") {
+		t.Fatalf("emu dev install: code=%d out=%q log=%q", code, out, logged)
+	}
+
+	// 4. 目标离线时停止，不回退、不调 pm install
+	code, out, logged = runInstall([]string{
+		"FAKE_ONLINE_SERIAL=emulator-5554",
+		"FAKE_INSTALL_OUT=Success",
+	}, "zeta_install_apk phone phone-99 com.dzshzx.zeta.dev "+apk+" 1")
+	if code == 0 || strings.Contains(logged, "pm install") {
+		t.Fatalf("offline target must stop: code=%d out=%q log=%q", code, out, logged)
+	}
+
+	// 5. 签名不匹配时停止，绝不卸载重装
+	code, out, logged = runInstall([]string{
+		"FAKE_ONLINE_SERIAL=phone-99",
+		"FAKE_INSTALL_OUT=Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]",
+		"FAKE_INSTALL_RC=1",
+	}, "zeta_install_apk phone phone-99 com.dzshzx.zeta "+apk+" 0")
+	if code == 0 || !strings.Contains(out, "签名不匹配") || strings.Contains(logged, "uninstall") {
+		t.Fatalf("signature mismatch must stop without uninstall: code=%d out=%q log=%q", code, out, logged)
 	}
 }
 

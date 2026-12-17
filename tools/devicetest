@@ -51,21 +51,103 @@ done
 stamp=$(date +%Y%m%d-%H%M%S)-$$
 OUT=$ZETA_ROOT/build/devicetest/$stamp
 DEVICE_OUT=/data/local/tmp/zeta-devicetest/$stamp
+DEVICE_KEY_PATH=/data/local/tmp/zeta-devicetest-$stamp.key
 mkdir -p "$OUT"
 exec > >(tee -a "$OUT/run.log") 2>&1
 echo "产物目录：$OUT（设备：模拟器）"
 t() { date +%s.%N; }
 took() { awk -v a="$1" -v b="$(t)" 'BEGIN { printf "%.1f", b - a }'; }
 
+# 预检远程 SSH 夹具依赖：bash 数组与 coproc、jq、flock、ssh-keygen、sshd
+bash -c 'a=(1); coproc P { true; }; wait "$P_PID"' >/dev/null 2>&1 || { echo "远程测试夹具要求支持数组与 coproc 的 bash" >&2; exit 1; }
+for bin in jq flock ssh-keygen; do
+  command -v "$bin" >/dev/null 2>&1 || { echo "远程测试夹具缺少依赖：$bin" >&2; exit 1; }
+done
+SSHD_BIN=$(command -v sshd 2>/dev/null || echo /usr/sbin/sshd)
+[[ -x $SSHD_BIN ]] || { echo "远程测试夹具缺少 sshd（检查 /usr/sbin/sshd）" >&2; exit 1; }
+
+pick_port() {
+  local p
+  for _ in $(seq 1 50); do
+    p=$((28000 + RANDOM % 20000))
+    [[ -z $(ss -Hltn "sport = :$p" 2>/dev/null) ]] && { printf '%d' "$p"; return 0; }
+  done
+  echo "找不到空闲本地端口" >&2
+  return 1
+}
+
+REMOTE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/zeta-dt-XXXXXX")
+REMOTE_HOME=$REMOTE_TMP/home
+REMOTE_PHONE_BIN=$REMOTE_TMP/bin/zeta-phone-use
+remote_ctl_pid=''
+ssh_port=''
+ctl_port=''
+stop_remote_fixture() {
+  if [[ -n $remote_ctl_pid ]] && kill -0 "$remote_ctl_pid" 2>/dev/null; then
+    kill "$remote_ctl_pid" 2>/dev/null || true
+    wait "$remote_ctl_pid" 2>/dev/null || true
+  fi
+  remote_ctl_pid=''
+  [[ -z $REMOTE_TMP ]] || rm -rf "$REMOTE_TMP"
+}
+
 # 构建在拿租约之前，这些时间不占设备；模拟器从快照恢复的十几秒藏在构建里（同 tools/phone-run）
 "$ZETA_ROOT/tools/emu" start --hold-pid $$ >"$OUT/emu-start.log" 2>&1 &
 emu_boot=$!
-trap '[[ -z $emu_boot ]] || wait "$emu_boot" 2>/dev/null || true; "$ZETA_ROOT/tools/emu" release --pid $$' EXIT
+trap '[[ -z $emu_boot ]] || wait "$emu_boot" 2>/dev/null || true; stop_remote_fixture; "$ZETA_ROOT/tools/emu" release --pid $$' EXIT
 if [[ -n $build ]]; then
   t0=$(t)
   tools/gradle -q --console=plain :app:assembleDebug :devicetest:assembleDebug
   echo "构建 $(took "$t0") 秒"
 fi
+"$ZETA_ROOT/tools/vd" --build-only
+mkdir -p "$REMOTE_HOME/.ssh" "$REMOTE_TMP/bin"
+chmod 700 "$REMOTE_HOME/.ssh"
+go build -o "$REMOTE_PHONE_BIN" ./helper
+[[ -x $REMOTE_PHONE_BIN ]] || { echo "测试版 zeta-phone-use 不可执行：$REMOTE_PHONE_BIN" >&2; exit 1; }
+ssh-keygen -q -t ed25519 -N "" -f "$REMOTE_TMP/host_key"
+REMOTE_HOST_KEY=$(awk '{print $2}' "$REMOTE_TMP/host_key.pub")
+ssh-keygen -q -t ed25519 -N "" -f "$REMOTE_TMP/id_ed25519"
+cp "$REMOTE_TMP/id_ed25519.pub" "$REMOTE_HOME/.ssh/authorized_keys"
+chmod 600 "$REMOTE_HOME/.ssh/authorized_keys"
+REMOTE_CTL_TOKEN=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
+ssh_port=$(pick_port)
+ctl_port=$(pick_port)
+while [[ $ctl_port == "$ssh_port" ]]; do ctl_port=$(pick_port); done
+cat >"$REMOTE_TMP/sshd_config" <<EOF
+ListenAddress 127.0.0.1:$ssh_port
+HostKey $REMOTE_TMP/host_key
+PidFile $REMOTE_TMP/sshd.pid
+AuthorizedKeysFile $REMOTE_HOME/.ssh/authorized_keys
+StrictModes no
+UsePAM no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AllowAgentForwarding no
+AllowTcpForwarding yes
+SetEnv HOME=$REMOTE_HOME ZETA_NAME=zeta-dev FAKE_CLAUDE_PHONE_BIN=$REMOTE_PHONE_BIN
+Subsystem sftp internal-sftp
+EOF
+"$ZETA_ROOT/tools/vd" devicetest-ctl \
+  --dir "$REMOTE_TMP" \
+  --home "$REMOTE_HOME" \
+  --ssh-port "$ssh_port" \
+  --ctl-port "$ctl_port" \
+  --token "$REMOTE_CTL_TOKEN" \
+  --phone-bin "$REMOTE_PHONE_BIN" \
+  --sshd "$SSHD_BIN" \
+  --ready-file "$REMOTE_TMP/ready" >"$OUT/remote-ctl.log" 2>&1 &
+remote_ctl_pid=$!
+for _ in $(seq 1 100); do
+  [[ -f $REMOTE_TMP/ready ]] && break
+  if ! kill -0 "$remote_ctl_pid" 2>/dev/null; then
+    cat "$OUT/remote-ctl.log" >&2
+    exit 1
+  fi
+  sleep 0.1
+done
+[[ -f $REMOTE_TMP/ready ]] || { echo "等待远程 SSH 夹具就绪超时" >&2; cat "$OUT/remote-ctl.log" >&2; exit 1; }
 # 升级测试（UpgradeTest）要装「上一个正式版」：tools/tag-apk 按 tag 构建的测试版包（同一个 tag 只编一次），拿到模拟器后推到设备上
 # （ZETA_UPGRADE_FROM=vX.Y.Z 换别的 tag）。跑全部或点名了 UpgradeTest 时才准备
 upgrade_apk=
@@ -111,6 +193,7 @@ cleanup() {
       adb pull -q "$DEVICE_OUT/." "$OUT/" >/dev/null 2>&1 || adb pull "$DEVICE_OUT/." "$OUT/" >/dev/null
     fi
     adb shell "rm -rf $DEVICE_OUT" >/dev/null 2>&1
+    adb shell "rm -f $DEVICE_KEY_PATH" >/dev/null 2>&1
     # 每条 shell 命令、每次等待的用时（kit 打的 ZetaDeviceTest 标签），慢在哪一步看它
     adb shell "logcat -d -v time -t '$t0_device.000' -s ZetaDeviceTest TestRunner" >"$OUT/trace.txt" 2>/dev/null
     # 崩溃缓冲区是全机的：只留测试版和测试包的进程
@@ -120,9 +203,12 @@ cleanup() {
       <(printf '%s\n' "$crashes") <(printf '%s\n' "$crashes") >"$OUT/crash.txt"
     [[ -s $OUT/crash.txt ]] || rm -f "$OUT/crash.txt"
   fi
-  # 测试进程半路没了时 ZetaRule 来不及收尾：vd stop 照设备上记下的原值改回设置、撤下假 Claude、force-stop 测试版
+  # 测试进程半路没了时 ZetaRule 来不及收尾：vd stop 照设备上记下的原值改回设置、force-stop 测试版
   "$ZETA_ROOT/tools/vd" stop >/dev/null
   adb shell "am force-stop $TEST_PKG" >/dev/null 2>&1 || true
+  [[ -z $ssh_port ]] || adb reverse --remove "tcp:$ssh_port" >/dev/null 2>&1 || true
+  [[ -z $ctl_port ]] || adb reverse --remove "tcp:$ctl_port" >/dev/null 2>&1 || true
+  stop_remote_fixture
   if ! restore_heads_up; then
     echo "未能恢复模拟器横幅通知，原值 $heads_up_before" >&2
     ((rc != 0)) || rc=1
@@ -148,14 +234,17 @@ if [[ -n $aapt2 && $("$aapt2" dump packagename "$APP_APK") != "$PKG" ]]; then
   echo "$APP_APK 不是测试版的包：去掉 --no-build 重新构建" >&2
   exit 1
 fi
-zeta_install_emu_apk "$PKG" "$APP_APK"
-zeta_install_emu_apk "$TEST_PKG" "$TEST_APK"
+zeta_install_apk emu "$EMU_SERIAL" "$PKG" "$APP_APK" 1
+zeta_install_apk emu "$EMU_SERIAL" "$TEST_PKG" "$TEST_APK" 1
 # 新装的测试版没有通知权限时冷启动会弹窗挡住输入框
 adb shell "pm grant $PKG android.permission.POST_NOTIFICATIONS" || true
 echo "装包 $(took "$t0") 秒"
 
 t0_device=$(adb shell 'date +%s' | tr -d '\r')
-linux_user=$(zeta_config ZETA_LINUX_USER linuxUser zeta)
+adb reverse "tcp:$ssh_port" "tcp:$ssh_port" >/dev/null
+adb reverse "tcp:$ctl_port" "tcp:$ctl_port" >/dev/null
+adb push "$REMOTE_TMP/id_ed25519" "$DEVICE_KEY_PATH" >/dev/null
+adb shell "chmod 600 $DEVICE_KEY_PATH"
 # 上一个正式版的包留在设备上，下次一样就不再推（约 100 MB）
 upgrade_args=()
 if [[ -n $upgrade_apk ]]; then
@@ -179,7 +268,19 @@ run_round() {
   local round=$1 suffix='' dir=$DEVICE_OUT rc t0
   ((repeat == 1)) || { suffix=-$round dir=$DEVICE_OUT/$round; }
   local raw=$OUT/instrument$suffix.txt
-  local -a args=(-e linuxUser "$linux_user" -e artifacts "$dir" "${upgrade_args[@]}")
+  local -a args=(
+    -e artifacts "$dir"
+    -e remoteHost 127.0.0.1
+    -e remotePort "$ssh_port"
+    -e remoteUser "$(id -un)"
+    -e remoteHome "$REMOTE_HOME"
+    -e remoteHostKey "$REMOTE_HOST_KEY"
+    -e remoteKeyPath "$DEVICE_KEY_PATH"
+    -e remoteCtlUrl "http://127.0.0.1:$ctl_port"
+    -e remoteCtlToken "$REMOTE_CTL_TOKEN"
+    -e remotePhoneBin "$REMOTE_PHONE_BIN"
+    "${upgrade_args[@]}"
+  )
   ((${#classes[@]} == 0)) || args+=(-e class "$(IFS=,; echo "${classes[*]}")")
   echo "跑 ${classes[*]:-全部设备测试}（限时 $limit 秒${suffix:+，第 $round/$repeat 遍}）"
   t0=$(t)
