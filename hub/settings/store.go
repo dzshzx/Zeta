@@ -38,6 +38,7 @@ type Store struct {
 	items      map[string]entry
 	unreadable error
 	loadErr    error
+	dirty      bool
 }
 
 // Open 打开设置文件 path。文件不在是空的设置；读不了或坏了也给一份空的 Store，同时返回原因。原文件不拿空的盖掉
@@ -85,10 +86,12 @@ func (s *Store) LoadError() error {
 	return err
 }
 
-// ClearLoadError 在用户主动重写有效数据后清除启动加载降级标记。
+// ClearLoadError 在用户主动成功重写有效数据后清除启动加载降级标记；不可读或仍有未落盘写入时不清除。
 func (s *Store) ClearLoadError() {
 	s.mu.Lock()
-	s.loadErr = nil
+	if s.unreadable == nil && !s.dirty {
+		s.loadErr = nil
+	}
 	s.mu.Unlock()
 }
 
@@ -200,8 +203,10 @@ func (s *Store) UpdateStrings(key string, fn func([]string) []string) error {
 	if err != nil {
 		return err
 	}
-	if old, ok := s.items[key]; ok && old.T == typeSet && bytes.Equal(old.V, data) {
-		return nil
+	if !s.dirty && s.unreadable == nil {
+		if old, ok := s.items[key]; ok && old.T == typeSet && bytes.Equal(old.V, data) {
+			return nil
+		}
 	}
 	s.items[key] = entry{T: typeSet, V: data}
 	return s.save()
@@ -211,8 +216,10 @@ func (s *Store) UpdateStrings(key string, fn func([]string) []string) error {
 func (s *Store) Delete(key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.items[key]; !ok {
-		return nil
+	if !s.dirty && s.unreadable == nil {
+		if _, ok := s.items[key]; !ok {
+			return nil
+		}
 	}
 	delete(s.items, key)
 	return s.save()
@@ -225,8 +232,10 @@ func (s *Store) put(key, t string, v any) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if old, ok := s.items[key]; ok && old.T == t && bytes.Equal(old.V, data) {
-		return nil
+	if !s.dirty && s.unreadable == nil {
+		if old, ok := s.items[key]; ok && old.T == t && bytes.Equal(old.V, data) {
+			return nil
+		}
 	}
 	s.items[key] = entry{T: t, V: data}
 	return s.save()
@@ -234,16 +243,24 @@ func (s *Store) put(key, t string, v any) error {
 
 func (s *Store) save() error {
 	if s.unreadable != nil {
+		s.dirty = true
 		return fmt.Errorf("设置文件 %s 打开时没读出来，这次运行不写它：%w", s.path, s.unreadable)
 	}
 	data, err := marshal(s.items)
 	if err != nil {
+		s.dirty = true
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+		s.dirty = true
 		return err
 	}
-	return writeAtomic(s.path, data, 0o644)
+	if err := writeAtomic(s.path, data, 0o644); err != nil {
+		s.dirty = true
+		return err
+	}
+	s.dirty = false
+	return nil
 }
 
 // writeAtomic 把 data 写成文件 path：先写同目录下的临时文件（path 加 .tmp）并同步写盘，再换名，path 下要么是旧的一份要么是完整的新一份。

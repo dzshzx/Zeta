@@ -11,6 +11,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"slices"
@@ -654,6 +655,102 @@ func (h *Hub) Session(backend, id string) (hostlink.Session, bool) {
 	return hostlink.Session{}, false
 }
 
+// RemoteSessionTarget 是跨主机并行查会话时在主线程收集好的单台目标。
+type RemoteSessionTarget struct {
+	Backend string
+	Remote  *Remote
+}
+
+// PrepareSessionLookup 在中枢主线程优先检查已启用主机（preferredBackend 在前）的内存缓存；
+// 未命中时返回待并发查询的启用主机列表，供后台 goroutine 传给 LookupSessionTargets。
+func (h *Hub) PrepareSessionLookup(id, preferredBackend string) (cached hostlink.Session, hit bool, targets []RemoteSessionTarget) {
+	if id == "" {
+		return hostlink.Session{}, false, nil
+	}
+	ids := h.connectedIDs()
+	if preferredBackend != "" && h.Usable(preferredBackend) {
+		if s, ok := h.Session(preferredBackend, id); ok && s.File != "" {
+			return s, true, nil
+		}
+	}
+	for _, bid := range ids {
+		if bid == preferredBackend {
+			continue
+		}
+		if s, ok := h.Session(bid, id); ok && s.File != "" {
+			return s, true, nil
+		}
+	}
+	targets = make([]RemoteSessionTarget, 0, len(ids))
+	appendTarget := func(bid string) {
+		if r := h.Remote(bid); r != nil {
+			targets = append(targets, RemoteSessionTarget{Backend: bid, Remote: r})
+		}
+	}
+	if preferredBackend != "" && h.Usable(preferredBackend) {
+		appendTarget(preferredBackend)
+	}
+	for _, bid := range ids {
+		if bid != preferredBackend {
+			appendTarget(bid)
+		}
+	}
+	return hostlink.Session{}, false, targets
+}
+
+// LookupSessionTargets 并发向 targets 发起 sessions.lookup，任一命中立即取消其余慢连并返回；
+// 全部未命中且至少一台正常响应时返回 (零值, false, nil)，全部失败时返回首个非取消错误。
+func LookupSessionTargets(ctx context.Context, targets []RemoteSessionTarget, id string) (hostlink.Session, bool, error) {
+	if id == "" || len(targets) == 0 {
+		return hostlink.Session{}, false, nil
+	}
+	lookupCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	type outcome struct {
+		session hostlink.Session
+		found   bool
+		err     error
+	}
+	ch := make(chan outcome, len(targets))
+	for _, t := range targets {
+		sshlink.Go("hub.lookup_any", func() {
+			sent := false
+			defer func() {
+				if !sent {
+					ch <- outcome{err: errors.New("lookup panicked")}
+				}
+			}()
+			s, ok, err := LookupRemoteSession(lookupCtx, t.Remote, t.Backend, id)
+			sent = true
+			ch <- outcome{session: s, found: ok, err: err}
+		})
+	}
+	var firstErr error
+	anySuccess := false
+	for range targets {
+		res := <-ch
+		if res.found {
+			cancel()
+			return res.session, true, nil
+		}
+		if res.err == nil {
+			anySuccess = true
+		} else if firstErr == nil && !errors.Is(res.err, context.Canceled) {
+			firstErr = res.err
+		}
+	}
+	if !anySuccess {
+		if firstErr != nil {
+			return hostlink.Session{}, false, firstErr
+		}
+		if ctx.Err() != nil {
+			return hostlink.Session{}, false, ctx.Err()
+		}
+	}
+	return hostlink.Session{}, false, nil
+}
+
 // LookupRemoteSession 经已取到的远端核心句柄 r 向 backend 发起 sessions.lookup 查询单个会话 id，供界面后台 goroutine 调用。
 func LookupRemoteSession(ctx context.Context, r *Remote, backend, id string) (hostlink.Session, bool, error) {
 	if r == nil || backend == "" || id == "" {
@@ -679,22 +776,23 @@ func sessionSummaryToHostlink(backend string, sum coreapi.SessionSummary) hostli
 		}
 	}
 	return hostlink.Session{
-		ID:       sum.ID,
-		File:     sum.File,
-		Cwd:      cwd,
-		Title:    sum.Title,
-		Preview:  sum.Preview,
-		Harness:  sessionproto.NormalizeHarness(sum.Harness),
-		Updated:  sum.Updated,
-		Created:  sum.Created,
-		Replied:  sum.Replied,
-		Rank:     sum.Rank,
-		RankRev:  sum.RankRev,
-		External: sum.External,
-		Archived: sum.Archived,
-		Pinned:   sum.Pinned,
-		Ended:    !sum.Live,
-		Backend:  backend,
+		ID:          sum.ID,
+		File:        sum.File,
+		Cwd:         cwd,
+		Title:       sum.Title,
+		Preview:     sum.Preview,
+		PreviewCode: sum.PreviewCode,
+		Harness:     sessionproto.NormalizeHarness(sum.Harness),
+		Updated:     sum.Updated,
+		Created:     sum.Created,
+		Replied:     sum.Replied,
+		Rank:        sum.Rank,
+		RankRev:     sum.RankRev,
+		External:    sum.External,
+		Archived:    sum.Archived,
+		Pinned:      sum.Pinned,
+		Ended:       !sum.Live,
+		Backend:     backend,
 	}
 }
 

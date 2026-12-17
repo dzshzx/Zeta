@@ -382,23 +382,18 @@ class SessionList(
      * 按 id 查一个会话；[backend] 非空时只查该台主机，否则跨全部可用远程主机并行查找；查到了在主线程上交给 [then]。一台能用的远程主机都没有、没去查时返回 false。
      */
     fun lookup(id: String, backend: String? = null, then: (SessionSummary) -> Unit): Boolean {
-        if (!backend.isNullOrEmpty()) {
-            if (!deviceSettings.usable(backend)) return false
-            thread(name = "zeta-sessions", isDaemon = true) {
-                val summary = find(listOf(id), backend)?.firstOrNull() ?: return@thread
-                main.post { then(summary) }
+        val fetch: () -> SessionSummary? =
+            if (!backend.isNullOrEmpty()) {
+                if (!deviceSettings.usable(backend)) return false
+                ({ find(listOf(id), backend)?.firstOrNull() })
+            } else {
+                if (deviceSettings.remoteHosts.none { it.connected }) return false
+                val ops = sessionOps ?: return false
+                val preferred = deviceSettings.backend
+                ({ ops.lookupAny(id, preferred) })
             }
-            return true
-        }
-        val preferred = deviceSettings.backend
-        val hasUsable =
-            (listOf(preferred) + deviceSettings.backends).distinct().any {
-                deviceSettings.usable(it)
-            }
-        if (!hasUsable) return false
-        val ops = sessionOps ?: return false
         thread(name = "zeta-sessions", isDaemon = true) {
-            val summary = ops.lookupAny(id, preferred) ?: return@thread
+            val summary = fetch() ?: return@thread
             main.post { then(summary) }
         }
         return true

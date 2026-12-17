@@ -401,7 +401,7 @@ func TestLookupAnyParallelCancelsSlowHost(t *testing.T) {
 		}
 		if l.Host == fastID {
 			<-slowStarted
-			return json.RawMessage(`[{"id":"s-target","file":"/home/fast/s-target.jsonl","cwd":"/w","title":"快速命中","live":true,"harness":"claude"}]`), nil
+			return json.RawMessage(`[{"id":"s-target","file":"/home/fast/s-target.jsonl","cwd":"/w","title":"快速命中","preview_code":"previewImage","live":true,"harness":"claude"}]`), nil
 		}
 		return json.RawMessage(`[]`), nil
 	})
@@ -410,13 +410,18 @@ func TestLookupAnyParallelCancelsSlowHost(t *testing.T) {
 		"id":                "s-target",
 		"preferred_backend": slowID,
 	})
-	if !got.Found || got.Session == nil || got.Session.Backend != fastID || got.Session.ID != "s-target" || got.Session.Title != "快速命中" {
-		t.Fatalf("lookup_any = %+v, want fastID=%s s-target", got, fastID)
+	if !got.Found || got.Session == nil || got.Session.Backend != fastID || got.Session.ID != "s-target" || got.Session.Title != "快速命中" || got.Session.PreviewCode != "previewImage" {
+		t.Fatalf("lookup_any = %+v, want fastID=%s s-target previewImage", got, fastID)
 	}
 	select {
 	case <-slowCanceled:
 	case <-time.After(2 * time.Second):
 		t.Fatal("fast host hit should cancel slow host lookup immediately")
+	}
+	// 被取消的慢主机不应被误判死连接拆掉（不额外重开连接）
+	c.Do(func() {})
+	if opened := d.Opened(slowID); opened != 1 {
+		t.Fatalf("canceled slow host lookup should not drop/reopen connection: opened=%d", opened)
 	}
 }
 

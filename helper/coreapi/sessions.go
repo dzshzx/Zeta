@@ -26,9 +26,10 @@ type SessionSummary struct {
 	File    string `json:"file"`
 	Harness string `json:"harness"`
 	// Cwd 照会话记录原样：一般是字符串，也可能是 null 或别的值
-	Cwd     any    `json:"cwd"`
-	Title   string `json:"title"`
-	Preview string `json:"preview"`
+	Cwd         any    `json:"cwd"`
+	Title       string `json:"title"`
+	Preview     string `json:"preview"`
+	PreviewCode string `json:"preview_code"`
 	// Updated 是记录的修改时刻（Unix 毫秒）
 	Updated int64   `json:"updated"`
 	Created int64   `json:"created"`

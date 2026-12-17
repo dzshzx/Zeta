@@ -401,8 +401,13 @@ func (r *AgentTreeReader) cacheRolloutPaths(cleanDir string, found map[string]st
 }
 
 func (r *AgentTreeReader) resolveRolloutPath(codexDir, id string) string {
+	p, _ := r.resolveRolloutPathWithStat(codexDir, id)
+	return p
+}
+
+func (r *AgentTreeReader) resolveRolloutPathWithStat(codexDir, id string) (string, fsutil.FileStat) {
 	if codexDir == "" || !IsSessionID(id) {
-		return ""
+		return "", fsutil.FileStat{}
 	}
 	key := filepath.Clean(codexDir) + "\x00" + strings.ToLower(id)
 	r.pathMu.Lock()
@@ -410,7 +415,7 @@ func (r *AgentTreeReader) resolveRolloutPath(codexDir, id string) string {
 	r.pathMu.Unlock()
 	if cached != "" {
 		if st := fsutil.StatFile(cached); st.Exists && st.Regular {
-			return cached
+			return cached, st
 		}
 	}
 	files := RecordsNamed(codexDir, id)
@@ -420,16 +425,27 @@ func (r *AgentTreeReader) resolveRolloutPath(codexDir, id string) string {
 			delete(r.pathCache, key)
 			r.pathMu.Unlock()
 		}
-		return ""
+		return "", fsutil.FileStat{}
 	}
 	found := files[0]
+	st := fsutil.StatFile(found)
+	if !st.Exists || !st.Regular {
+		if cached != "" {
+			r.pathMu.Lock()
+			if r.pathCache[key] == cached {
+				delete(r.pathCache, key)
+			}
+			r.pathMu.Unlock()
+		}
+		return "", fsutil.FileStat{}
+	}
 	r.pathMu.Lock()
 	if len(r.pathCache) >= codexPathCacheMaxEntries {
 		clear(r.pathCache)
 	}
 	r.pathCache[key] = found
 	r.pathMu.Unlock()
-	return found
+	return found, st
 }
 
 type discoveredCodexNode struct {
@@ -448,12 +464,12 @@ type codexDiscoveredTree struct {
 }
 
 func (r *AgentTreeReader) buildSessionTree(codexDir, sessionID string, includeMessages bool) (*sessionproto.AgentTreeSnapshot, *codexTreeSnapEntry) {
-	rootPath := r.resolveRolloutPath(codexDir, sessionID)
+	rootPath, rootStat := r.resolveRolloutPathWithStat(codexDir, sessionID)
 	if rootPath == "" {
 		return nil, nil
 	}
 	entry := &codexTreeSnapEntry{
-		fileStats: map[string]fsutil.FileStat{},
+		fileStats: map[string]fsutil.FileStat{rootPath: rootStat},
 	}
 	tree := r.discoverCodexTree(codexDir, sessionID, rootPath, entry)
 	if len(entry.missingIDs) > 0 {
@@ -484,16 +500,22 @@ func (r *AgentTreeReader) discoverCodexTree(
 			return sc
 		}
 		p, resolved := tree.paths[id]
+		var st fsutil.FileStat
 		if !resolved {
-			p = r.resolveRolloutPath(codexDir, id)
+			p, st = r.resolveRolloutPathWithStat(codexDir, id)
 			tree.paths[id] = p
+		} else if p != "" {
+			var hasStat bool
+			if st, hasStat = entry.fileStats[p]; !hasStat {
+				st = fsutil.StatFile(p)
+			}
 		}
-		if p == "" {
+		if p == "" || !st.Exists || !st.Regular {
+			tree.paths[id] = ""
 			entry.missingIDs = append(entry.missingIDs, id)
 			tree.scans[id] = nil
 			return nil
 		}
-		st := fsutil.StatFile(p)
 		entry.fileStats[p] = st
 		sc := r.readRolloutScan(codexDir, p, st)
 		tree.scans[id] = sc
@@ -1087,7 +1109,7 @@ func scanCodexPlainRolloutFrom(codexDir, path string, state codexRolloutScan) (c
 		return nil, nil, 0
 	}
 	st := fsutil.StatFromInfo(fi)
-	if st.Size < state.offset {
+	if st.Size < state.offset || (state.stat.Ino != 0 && st.Ino != state.stat.Ino) {
 		state = newCodexScan()
 	}
 	if state.offset > 0 {
@@ -1350,16 +1372,10 @@ func applyCodexScanEventMsg(payload json.RawMessage, timeStr string, lineNo, tsM
 		if tsMs > st.lastAbortTs {
 			st.lastAbortTs = tsMs
 		}
-	case "error":
-		if ev.WillRetry {
+	case "error", "turn_failed", "task_failed":
+		if ev.Type == "error" && ev.WillRetry {
 			return false
 		}
-		st.inTurn = false
-		st.failed = true
-		st.completed = false
-		st.aborted = false
-		st.errorText = cmp.Or(strings.TrimSpace(ev.Message), ev.Error.text(), strings.TrimSpace(ev.Reason), "turn failed")
-	case "turn_failed", "task_failed":
 		st.inTurn = false
 		st.failed = true
 		st.completed = false
@@ -1879,15 +1895,43 @@ func (r *AgentTreeReader) findSpawnEdgeInParents(codexDir string, parents []stri
 }
 
 func (r *AgentTreeReader) scanByID(codexDir, id string) *codexRolloutScan {
-	p := r.resolveRolloutPath(codexDir, id)
+	p, st := r.resolveRolloutPathWithStat(codexDir, id)
 	if p == "" {
 		return nil
 	}
-	return r.readRolloutScan(codexDir, p, fsutil.StatFile(p))
+	return r.readRolloutScan(codexDir, p, st)
+}
+
+func (sc *codexRolloutScan) subagentMeta(id string) conv.SubagentMeta {
+	meta := conv.SubagentMeta{AgentID: id}
+	if sc == nil {
+		return meta
+	}
+	meta.AgentType = sc.metaRole
+	meta.Description = sc.metaNickname
+	meta.Model = sc.model
+	meta.Effort = sc.effort
+	meta.Finished = sc.completed
+	meta.Stopped = sc.aborted
+	meta.Failed = sc.failed
+	return meta
+}
+
+func isActiveCodexHolder(id string) bool {
+	for _, h := range ActiveHolders() {
+		if strings.EqualFold(h.Session, id) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *AgentTreeReader) inspectChildRollout(codexDir, id, path string) conv.SubagentMeta {
-	return subagentMetaFromScan(id, r.readRolloutScan(codexDir, path, fsutil.StatFile(path)))
+	meta := r.readRolloutScan(codexDir, path, fsutil.StatFile(path)).subagentMeta(id)
+	if meta.Finished && isActiveCodexHolder(id) {
+		meta.Finished = false
+	}
+	return meta
 }
 
 func (r *AgentTreeReader) buildFoundByID(
@@ -1895,15 +1939,30 @@ func (r *AgentTreeReader) buildFoundByID(
 	spec subagentCallSpec,
 	nodesByID map[string]sessionproto.AgentTreeNode,
 ) (SubagentFound, bool) {
-	p := r.resolveRolloutPath(codexDir, id)
+	p, st := r.resolveRolloutPathWithStat(codexDir, id)
 	if p == "" {
 		return SubagentFound{}, false
 	}
-	f := buildSubagentFoundFromMeta(codexDir, id, p, r.inspectChildRollout(codexDir, id, p), spec)
-	if n, ok := nodesByID[id]; ok {
-		f.Meta.ApplyTreeNode(n, isActiveCodexHolder(id))
+	meta := r.readRolloutScan(codexDir, p, st).subagentMeta(id)
+	if meta.AgentType == "" {
+		meta.AgentType = spec.agentType
 	}
-	return f, true
+	if meta.Description == "" {
+		meta.Description = spec.description
+	}
+	if meta.Model == "" {
+		meta.Model = spec.model
+	}
+	if meta.Description == "" {
+		meta.Description = ReadTitle(codexDir, id)
+	}
+	if n, ok := nodesByID[id]; ok {
+		active := n.Status == sessionproto.AgentNodeCompleted && isActiveCodexHolder(id)
+		meta.ApplyTreeNode(n, active)
+	} else if meta.Finished && isActiveCodexHolder(id) {
+		meta.Finished = false
+	}
+	return SubagentFound{Path: p, Meta: meta}, true
 }
 
 // ReadMessageContent 校验 nodeID 归属 rootSessions 任一执行树后，按需从对应 rollout 读取单条消息全文。

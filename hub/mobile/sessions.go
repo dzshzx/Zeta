@@ -2,12 +2,10 @@ package mobile
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
-	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/egoist/mygo/i18n"
@@ -279,91 +277,41 @@ func (c *Core) lookupAnySession(id, preferredBackend string) (LookupAnyReply, er
 	if id == "" {
 		return LookupAnyReply{}, nil
 	}
-	type target struct {
-		backend string
-		remote  *hub.Remote
-	}
-	closed := true
-	var cached *Session
-	var targets []target
-	c.Do(func() {
-		closed = false
-		hosts := c.hub.Hosts()
-		order := make([]string, 0, len(hosts))
-		seen := make(map[string]bool, len(hosts))
-		add := func(bid string) {
-			if bid == "" || seen[bid] {
-				return
-			}
-			for _, x := range hosts {
-				if x.ID == bid && !x.Off {
-					seen[bid] = true
-					order = append(order, bid)
-					return
-				}
-			}
-		}
-		add(preferredBackend)
-		for _, x := range hosts {
-			add(x.ID)
-		}
-		for _, bid := range order {
-			if s, ok := c.hub.Session(bid, id); ok && s.File != "" {
-				sess := mobileSessionFromHostlink(s)
-				cached = &sess
-				return
-			}
-		}
-		for _, bid := range order {
-			if r := c.hub.Remote(bid); r != nil {
-				targets = append(targets, target{backend: bid, remote: r})
-			}
-		}
-	})
-	if closed {
+	var (
+		cached  hostlink.Session
+		hit     bool
+		targets []hub.RemoteSessionTarget
+	)
+	if !c.doOK(func() {
+		cached, hit, targets = c.hub.PrepareSessionLookup(id, preferredBackend)
+	}) {
 		return LookupAnyReply{}, errClosed
 	}
-	if cached != nil {
-		return LookupAnyReply{Found: true, Session: cached}, nil
+	if hit {
+		sess := mobileSessionFromHostlink(cached)
+		return LookupAnyReply{Found: true, Session: &sess}, nil
 	}
 	if len(targets) == 0 {
 		return LookupAnyReply{}, nil
 	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), sessionLookupAnyTimeout)
 	defer cancel()
-
-	type outcome struct {
-		session hostlink.Session
-		found   bool
-		err     error
-	}
-	ch := make(chan outcome, len(targets))
-	for _, t := range targets {
-		sshlink.Go("mobile.lookup_any", func() {
-			s, ok, err := hub.LookupRemoteSession(ctx, t.remote, t.backend, id)
-			ch <- outcome{session: s, found: ok, err: err}
-		})
-	}
-	var firstErr error
-	anySuccess := false
-	for range targets {
-		res := <-ch
-		if res.found {
+	go func() {
+		select {
+		case <-c.loopDone:
 			cancel()
-			sess := mobileSessionFromHostlink(res.session)
-			return LookupAnyReply{Found: true, Session: &sess}, nil
+		case <-ctx.Done():
 		}
-		if res.err == nil {
-			anySuccess = true
-		} else if firstErr == nil && !errors.Is(res.err, context.Canceled) {
-			firstErr = res.err
-		}
+	}()
+	s, ok, err := hub.LookupSessionTargets(ctx, targets, id)
+	if err != nil {
+		return LookupAnyReply{}, err
 	}
-	if !anySuccess && firstErr != nil {
-		return LookupAnyReply{}, firstErr
+	if !ok {
+		return LookupAnyReply{}, nil
 	}
-	return LookupAnyReply{}, nil
+	sess := mobileSessionFromHostlink(s)
+	return LookupAnyReply{Found: true, Session: &sess}, nil
 }
 
 func mobileSessionFromHostlink(s hostlink.Session) Session {

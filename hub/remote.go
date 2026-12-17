@@ -102,7 +102,7 @@ func (c *remoteCaller) Call(ctx context.Context, method string, params map[strin
 		}
 	}()
 	raw, err := c.conn.Call(ctx, method, params)
-	if _, replied := hostlink.ReplyCode(err); err != nil && !replied {
+	if _, replied := hostlink.ReplyCode(err); err != nil && !replied && ctx.Err() == nil {
 		c.dead()
 	}
 	return raw, err

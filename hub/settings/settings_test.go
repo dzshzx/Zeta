@@ -146,8 +146,12 @@ func TestUnreadableFileIsNotOverwritten(t *testing.T) {
 	if err == nil || s.LoadError() == nil || s.Backend() != "" {
 		t.Fatalf("读不出来的设置文件：%v loadErr=%v backend=%q", err, s.LoadError(), s.Backend())
 	}
-	if err := s.SetHosts([]sshlink.Host{{ID: "r-1", Target: "me@box"}}); err == nil {
+	hosts := []sshlink.Host{{ID: "r-1", Target: "me@box"}}
+	if err := s.SetHosts(hosts); err == nil {
 		t.Fatal("设置文件没读出来，写主机清单却没报错")
+	}
+	if err := s.SetHosts(hosts); err == nil {
+		t.Fatal("重复写入相同主机清单不应短路返回 nil")
 	}
 	if s.LoadError() == nil {
 		t.Fatal("写主机清单失败后不应清除降级标记")

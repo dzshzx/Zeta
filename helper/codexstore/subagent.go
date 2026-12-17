@@ -145,49 +145,6 @@ func extractChildThreadID(codexDir, output string) string {
 	return ""
 }
 
-func buildSubagentFoundFromMeta(codexDir, id, path string, meta conv.SubagentMeta, spec subagentCallSpec) SubagentFound {
-	if meta.AgentType == "" {
-		meta.AgentType = spec.agentType
-	}
-	if meta.Description == "" {
-		meta.Description = spec.description
-	}
-	if meta.Model == "" {
-		meta.Model = spec.model
-	}
-	if meta.Description == "" {
-		meta.Description = ReadTitle(codexDir, id)
-	}
-	return SubagentFound{Path: path, Meta: meta}
-}
-
-func subagentMetaFromScan(id string, sc *codexRolloutScan) conv.SubagentMeta {
-	meta := conv.SubagentMeta{AgentID: id}
-	if sc == nil {
-		return meta
-	}
-	meta.AgentType = sc.metaRole
-	meta.Description = sc.metaNickname
-	meta.Model = sc.model
-	meta.Effort = sc.effort
-	meta.Finished = sc.completed
-	meta.Stopped = sc.aborted
-	meta.Failed = sc.failed
-	if isActiveCodexHolder(id) {
-		meta.Finished = false
-	}
-	return meta
-}
-
-func isActiveCodexHolder(id string) bool {
-	for _, h := range ActiveHolders() {
-		if strings.EqualFold(h.Session, id) {
-			return true
-		}
-	}
-	return false
-}
-
 func parseSubagentSource(raw json.RawMessage) (role, nickname string) {
 	if len(raw) == 0 || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
 		return "", ""
