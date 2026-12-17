@@ -7,12 +7,12 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.os.Process
 import android.os.SystemClock
 import android.view.Surface
-import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.LinuxEnvConfig
+import com.dzshzx.zeta.core.FileLimits
 import com.dzshzx.zeta.core.RootExec
-import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.hub.HubComposerOps
 import com.dzshzx.zeta.phone.tools.RootShell
 import com.dzshzx.zeta.phone.tools.Shell
 import com.dzshzx.zeta.phone.tools.ToolError
@@ -39,68 +39,193 @@ internal sealed interface RecordTarget {
     class Main(val displayId: Int) : RecordTarget
 }
 
+internal sealed interface RecordDelivery {
+    /** 远端对话与反向通道：以发起时锁定的 [backend] 经 `composer.upload` 交付 MP4，无论成败都清理本地暂存文件。 */
+    class Remote(
+        val backend: String,
+        val upload:
+            (backend: String, file: File, name: String) -> HubComposerOps.StagedUploadResult,
+    ) : RecordDelivery
+
+    /** 本机 root 客户端（无远程主机）：保留应用私有缓存内仅本机授权可读的临时文件并到期清理，禁止向当前选中远程主机转发。 */
+    data object Local : RecordDelivery
+}
+
 /**
- * screen_record 的录屏，每个对话一份（[PhoneTools] 持有），同一时间最多录一段。录好的 mp4 放进手机 Linux 环境里 Zeta 的附件目录
- * （`~/.cache/<ZETA_NAME>/files/<随机>/`，和发给 Claude 的附件同一处，七天后由 zeta-helper 清掉），交给 Linux 用户，
- * 结果里说路径，Claude 用自己的工具去读。
+ * screen_record 的录屏，每个会话一份（[PhoneTools] 持有），同一时间最多录一段。
+ *
+ * 主屏与后台屏统一先落 Android 应用私有缓存（`cache/screen-record/<随机>/screen-<时刻>.mp4`）：
+ * - 远端对话/反向通道在显式 `stop` 完成编码收尾后，在锁外经 `composer.upload` 直接上传暂存文件，上传成功才返回远端路径， 失败/超限/断连明确报错并清理暂存文件。
+ * - 本机 root 客户端（无远程主机）保留仅本机授权可读的临时文件并返回本机路径，到期自动清理。
  *
  * 系统的 screenrecord（Android 15 上是 v1.3）只认物理屏（`--display-id` 是 SurfaceFlinger 的物理屏号），录不了虚拟屏， 所以后台屏幕由
  * Zeta 自己录：登记看实时画面（[VirtualScreen.watch]，期间不休眠），每来一帧画到 H.264 编码器的输入 Surface 上，
  * 画面不变时编码器自己重复上一帧，MediaMuxer 写成 mp4；主屏用 screenrecord，SIGINT 停下，mp4 才写得完整。
  */
-internal class ScreenRecorder(
-    private val context: Context,
-    private val settings: Settings,
+internal class ScreenRecorder
+internal constructor(
+    private val stagingRoot: File,
+    internal val delivery: RecordDelivery = RecordDelivery.Local,
     private val sh: Shell = RootShell,
+    private val appUid: Int = Process.myUid(),
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val localRetentionMs: Long = ScreenRecording.LOCAL_RETENTION_MS,
+    private val createRecording: (RecordTarget, RecordStaging, Int, Shell, Int) -> Recording =
+        ::defaultCreateRecording,
 ) {
+    constructor(
+        context: Context,
+        delivery: RecordDelivery = RecordDelivery.Local,
+        sh: Shell = RootShell,
+    ) : this(
+        stagingRoot = File(context.cacheDir, ScreenRecording.STAGING_DIR_NAME),
+        delivery = delivery,
+        sh = sh,
+    )
+
+    private val stateLock = Any()
     private var current: Recording? = null
+    private var starting: Boolean = false
+    private var stopping: Boolean = false
 
     /** 开始录 [target]，最长 [limitSeconds] 秒（到点自己停，文件留着等 stop 取）。 */
-    @Synchronized
     fun start(target: RecordTarget, limitSeconds: Int?): JsonObject = toolCall {
-        current?.let { throw ToolError("已经在录（${it.where}）：先用 screen_record action=stop 停下") }
-        val env = settings.env ?: throw ToolError("手机上还没有 Linux 环境，录好的视频没地方交给你")
+        synchronized(stateLock) {
+            current?.let { throw ToolError("已经在录（${it.where}）：先用 screen_record action=stop 停下") }
+            if (stopping) throw ToolError("上一段录屏正在收尾，请稍后再开始新录屏")
+            if (starting) throw ToolError("录屏正在启动，请稍候")
+            starting = true
+        }
         val seconds = ScreenRecording.limit(limitSeconds)
-        val output =
-            ScreenRecording.output(env, AppVariant.current.cacheDir(env.home), LocalDateTime.now())
+        val staging = ScreenRecording.staging(stagingRoot, LocalDateTime.now())
         val recording =
-            when (target) {
-                is RecordTarget.Background ->
-                    FrameRecording.start(context, target.screen, output, seconds)
-                is RecordTarget.Main -> RootRecording.start(sh, target.displayId, output, seconds)
+            try {
+                ScreenRecording.cleanupExpired(stagingRoot, nowMs(), localRetentionMs)
+                createRecording(target, staging, seconds, sh, appUid)
+            } catch (t: Throwable) {
+                runCatching { staging.cleanup(sh) }
+                synchronized(stateLock) { starting = false }
+                throw t
             }
-        current = recording
+        synchronized(stateLock) {
+            current = recording
+            starting = false
+        }
         toolText(
             "开始录屏：${recording.where}，最长 $seconds 秒（到点自己停）。做完要录的操作后用 screen_record action=stop 取视频。",
         )
     }
 
-    /** 停下正在录的（[action] 不是 stop 时说明用法），交出 mp4 的路径。 */
-    @Synchronized
+    /** 停下正在录的（[action] 不是 stop 时说明用法），编码收尾后在锁外交付并交出 mp4 的路径。 */
     fun stop(action: String?): JsonObject = toolCall {
         if (action != "stop") throw ToolError("action 只能是 start 或 stop")
-        val recording = current ?: throw ToolError("现在没有在录屏：先用 screen_record action=start")
-        current = null
-        toolText(recording.finish(sh))
+        val recording =
+            synchronized(stateLock) {
+                if (stopping) throw ToolError("录屏正在收尾，请稍候")
+                if (starting) throw ToolError("录屏正在启动，请稍候")
+                val active = current ?: throw ToolError("现在没有在录屏：先用 screen_record action=start")
+                current = null
+                stopping = true
+                active
+            }
+        val finished =
+            try {
+                recording.finish(sh)
+            } catch (t: Throwable) {
+                runCatching { recording.cleanup(sh) }
+                throw t
+            } finally {
+                synchronized(stateLock) { stopping = false }
+            }
+        deliver(finished)
     }
 
-    /** 对话的手机工具要销毁了：在录的停下、照样交给 Linux（在别的线程上做，不等）。 */
+    /** 会话销毁时的静默收尾：仅停下录制并清理暂存文件，不上传也不保留。 */
     fun stopQuietly() {
-        val recording = synchronized(this) { current.also { current = null } } ?: return
+        val recording =
+            synchronized(stateLock) {
+                val active = current ?: return
+                current = null
+                stopping = true
+                active
+            }
         thread(name = "zeta-screen-record-stop", isDaemon = true) {
-            runCatching { recording.finish(sh) }
+            try {
+                runCatching { recording.abort(sh) }
+            } finally {
+                synchronized(stateLock) { stopping = false }
+            }
+        }
+    }
+
+    private fun deliver(finished: FinishedRecording): JsonObject =
+        when (delivery) {
+            is RecordDelivery.Remote -> {
+                val outcome =
+                    try {
+                        delivery.upload(
+                            delivery.backend,
+                            finished.staging.file,
+                            finished.staging.file.name,
+                        )
+                    } finally {
+                        runCatching { finished.staging.cleanup(sh) }
+                    }
+                when (outcome) {
+                    is HubComposerOps.StagedUploadResult.Uploaded ->
+                        toolText(finished.summary(outcome.path, localTemp = false))
+                    HubComposerOps.StagedUploadResult.TooLarge ->
+                        throw ToolError(
+                            "录屏文件超过上传上限（${ScreenRecording.size(finished.bytes)}，上限 ${ScreenRecording.size(FileLimits.MAX_BYTES)}），已清理临时文件",
+                        )
+                    HubComposerOps.StagedUploadResult.Unavailable ->
+                        throw ToolError("远端主机（${delivery.backend}）未连接，无法上传录屏，已清理临时文件")
+                    is HubComposerOps.StagedUploadResult.Failed ->
+                        throw ToolError(
+                            "上传录屏到远端主机（${delivery.backend}）失败（${outcome.reason}），已清理临时文件",
+                        )
+                }
+            }
+            RecordDelivery.Local -> {
+                ScreenRecording.cleanupExpired(
+                    stagingRoot,
+                    nowMs(),
+                    localRetentionMs,
+                    excludeDir = finished.staging.dir,
+                )
+                toolText(finished.summary(finished.staging.file.path, localTemp = true))
+            }
+        }
+}
+
+internal class RecordStaging(
+    val id: String,
+    val dir: File,
+    val file: File,
+    val log: File,
+) {
+    fun cleanup(sh: Shell) {
+        runCatching { dir.deleteRecursively() }
+        if (dir.exists()) {
+            runCatching { sh.run("rm -rf ${RootExec.quote(dir.path)}", 5_000) }
+            runCatching { dir.deleteRecursively() }
         }
     }
 }
 
-internal class RecordOutput(
-    val linuxDir: String,
-    val linuxPath: String,
-    val androidPath: String,
-    /** 依次要有的目录（Android 一侧），没有的建出来交给 Linux 用户。 */
-    val androidDirs: List<String>,
-    val owner: String,
-)
+internal class FinishedRecording(
+    val staging: RecordStaging,
+    val bytes: Long,
+    val ms: Long,
+    val byLimit: Boolean,
+) {
+    fun summary(path: String, localTemp: Boolean): String =
+        "录屏已结束" +
+            (if (byLimit) "（到了时限自己停的）" else "") +
+            "：$path（${ScreenRecording.seconds(ms)}，${ScreenRecording.size(bytes)}，mp4" +
+            (if (localTemp) "，本机临时文件，到期自动清理" else "") +
+            "）"
+}
 
 internal object ScreenRecording {
     const val MAX_SECONDS = 180
@@ -109,31 +234,25 @@ internal object ScreenRecording {
     /** 编码的长边不超过它：够看清界面，文件也不大。 */
     const val MAX_EDGE = 1280
 
+    /** Android 应用私有缓存下暂存录屏的子目录名。 */
+    const val STAGING_DIR_NAME = "screen-record"
+
+    /** 本机 root 客户端保留的临时录屏过期时间（24 小时）。 */
+    const val LOCAL_RETENTION_MS = 24L * 60 * 60 * 1000
+
     fun limit(seconds: Int?): Int = (seconds ?: DEFAULT_SECONDS).coerceIn(1, MAX_SECONDS)
 
-    /** 这一段放在 Linux 用户 [env] 的 Zeta 缓存目录 [cacheDir]（Linux 路径）下的 files/<随机>/screen-<时刻>.mp4。 */
-    fun output(
-        env: LinuxEnvConfig,
-        cacheDir: String,
+    /** 统一在 Android 应用私有缓存下生成本次录屏的暂存目录与文件路径。 */
+    fun staging(
+        rootDir: File,
         now: LocalDateTime,
         id: String = UUID.randomUUID().toString().take(8),
-    ): RecordOutput {
-        val dir = "$cacheDir/files/$id"
-        val path = "$dir/screen-" + now.format(STAMP) + ".mp4"
-        val root = env.rootfs.trimEnd('/')
-        val dirs =
-            listOf(cacheDir.substringBeforeLast('/'), cacheDir, "$cacheDir/files", dir).map {
-                root + it
-            }
-        return RecordOutput(dir, path, root + path, dirs, "${env.uid}:${env.gid}")
+    ): RecordStaging {
+        val dir = File(rootDir, id)
+        val file = File(dir, "screen-" + now.format(STAMP) + ".mp4")
+        val log = File(dir, "screenrecord.log")
+        return RecordStaging(id, dir, file, log)
     }
-
-    /** 建出 [output] 还没有的目录，交给 Linux 用户。 */
-    fun prepareCommand(output: RecordOutput): String =
-        output.androidDirs.joinToString(" && ") {
-            val d = RootExec.quote(it)
-            "{ [ -d $d ] || { mkdir $d && chown ${output.owner} $d; }; }"
-        }
 
     /**
      * 在后台起 screenrecord 录 [displayId]（只认 0，即默认的物理屏）到 [file]，打出它的进程号；它的报错写进 [log]。 [bitRate] 每秒比特数。
@@ -157,11 +276,39 @@ internal object ScreenRecording {
     fun aliveCommand(pid: Int): String =
         "grep -q screenrecord /proc/$pid/cmdline 2>/dev/null && echo yes || true"
 
-    /** 把 [file] 交给 Linux 用户、所有人可读，打出大小（字节）。[source] 不为空时先把它抄成 [file]。 */
-    fun handoverCommand(file: String, owner: String, source: String? = null): String {
+    /** 把主屏 root 写出的 [file] 归还给本应用 UID（仅本应用与 root 可读），并校验非空、打出大小（字节）。 */
+    fun finalizeRootFileCommand(file: String, ownerUid: Int): String {
         val f = RootExec.quote(file)
-        val copy = source?.let { "/system/bin/cat ${RootExec.quote(it)} > $f && " }.orEmpty()
-        return "$copy[ -s $f ] && chown $owner $f && chmod 644 $f && stat -c %s $f"
+        return "[ -s $f ] && chown $ownerUid:$ownerUid $f && chmod 600 $f && stat -c %s $f"
+    }
+
+    /** 清理 [rootDir] 下已过期的录屏暂存目录，跳过 [excludeDir]。 */
+    fun cleanupExpired(
+        rootDir: File,
+        nowMs: Long,
+        retentionMs: Long,
+        excludeDir: File? = null,
+    ) {
+        val children = rootDir.listFiles() ?: return
+        val cutoff = nowMs - retentionMs
+        for (child in children) {
+            if (excludeDir != null && child == excludeDir) continue
+            val latestModified = latestModifiedTime(child)
+            if (latestModified <= cutoff) {
+                runCatching { child.deleteRecursively() }
+            }
+        }
+    }
+
+    private fun latestModifiedTime(path: File): Long {
+        var latest = path.lastModified()
+        if (path.isDirectory) {
+            path.listFiles()?.forEach { child ->
+                val t = latestModifiedTime(child)
+                if (t > latest) latest = t
+            }
+        }
+        return latest
     }
 
     /** 编码尺寸：等比缩到长边不超过 [maxEdge]，两边都取 16 的倍数（编码器按 16×16 的块编码）。 */
@@ -182,55 +329,81 @@ internal object ScreenRecording {
     private val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.ROOT)
 }
 
-private abstract class Recording(val where: String, val output: RecordOutput) {
+internal abstract class Recording(val where: String, val staging: RecordStaging) {
     protected val startedAt = SystemClock.elapsedRealtime()
 
-    /** 停下、交给 Linux 用户，返回给 Claude 的一句（路径、时长、大小）。失败抛 [ToolError]。 */
-    abstract fun finish(sh: Shell): String
+    /** 停下并完成编码收尾，确认本地暂存文件可读且非空；失败抛 [ToolError]。 */
+    abstract fun finish(sh: Shell): FinishedRecording
 
-    /** 交出去以后的那一句。[byLimit]：是到了时限自己停的。 */
-    protected fun done(bytes: Long, ms: Long, byLimit: Boolean): String =
-        "录屏已结束" +
-            (if (byLimit) "（到了时限自己停的）" else "") +
-            "：${output.linuxPath}（${ScreenRecording.seconds(ms)}，${ScreenRecording.size(bytes)}，mp4）"
+    /** 静默中止录制并清理全部暂存文件。 */
+    abstract fun abort(sh: Shell)
 
-    /** 以 root 交出 [output] 的文件（[source] 不为空时先抄过去），返回大小。 */
-    protected fun handover(sh: Shell, source: String? = null): Long {
-        val result =
-            sh.run(
-                ScreenRecording.handoverCommand(output.androidPath, output.owner, source),
-                60_000,
-            )
-        return result.stdout.trim().lines().lastOrNull()?.trim()?.toLongOrNull()?.takeIf {
-            result.exitCode == 0
-        } ?: throw ToolError("录屏没有留下视频文件（${result.stderr.trim().take(200).ifEmpty { "文件是空的" }}）")
-    }
+    fun cleanup(sh: Shell) = staging.cleanup(sh)
 }
 
+private fun defaultCreateRecording(
+    target: RecordTarget,
+    staging: RecordStaging,
+    seconds: Int,
+    sh: Shell,
+    appUid: Int,
+): Recording =
+    when (target) {
+        is RecordTarget.Background -> FrameRecording.start(target.screen, staging, seconds)
+        is RecordTarget.Main -> RootRecording.start(sh, target.displayId, staging, seconds, appUid)
+    }
+
 private class RootRecording(
-    output: RecordOutput,
+    staging: RecordStaging,
     private val pid: Int,
     private val limitMs: Long,
-    private val log: String,
-) : Recording("主屏", output) {
-    override fun finish(sh: Shell): String {
+    private val appUid: Int,
+) : Recording("主屏", staging) {
+    override fun finish(sh: Shell): FinishedRecording {
         val byLimit = sh.out(ScreenRecording.aliveCommand(pid)).trim() != "yes"
         sh.run(ScreenRecording.stopCommand(pid), 15_000)
         val ms = minOf(SystemClock.elapsedRealtime() - startedAt, limitMs)
-        val bytes = handover(sh)
-        sh.run("rm -f ${RootExec.quote(log)}", 5_000)
-        return done(bytes, ms, byLimit)
+        val result =
+            sh.run(ScreenRecording.finalizeRootFileCommand(staging.file.path, appUid), 30_000)
+        val bytes =
+            result.stdout.trim().lines().lastOrNull()?.trim()?.toLongOrNull()?.takeIf {
+                result.exitCode == 0 && it > 0L
+            }
+                ?: throw ToolError(
+                    "录屏没有留下视频文件（${result.stderr.trim().take(200).ifEmpty { "文件是空的" }}）",
+                )
+        runCatching { staging.log.delete() }
+        return FinishedRecording(staging, bytes, ms, byLimit)
+    }
+
+    override fun abort(sh: Shell) {
+        runCatching { sh.run(ScreenRecording.stopCommand(pid), 15_000) }
+        cleanup(sh)
     }
 
     companion object {
-        fun start(sh: Shell, displayId: Int, output: RecordOutput, seconds: Int): RootRecording {
+        fun start(
+            sh: Shell,
+            displayId: Int,
+            staging: RecordStaging,
+            seconds: Int,
+            appUid: Int,
+        ): RootRecording {
             if (displayId != 0)
                 throw ToolError("主屏现在指到了 display $displayId（调试用的设置），系统的 screenrecord 只录得了真正的屏幕")
-            sh.out(ScreenRecording.prepareCommand(output))
-            val log =
-                "/data/local/tmp/zeta-screenrecord-${output.linuxDir.substringAfterLast('/')}.log"
+            if (!staging.dir.mkdirs() && !staging.dir.isDirectory) {
+                throw ToolError("建不了录屏暂存目录：${staging.dir.path}")
+            }
+            runCatching { staging.file.createNewFile() }
+            runCatching { staging.log.createNewFile() }
             val pid =
-                sh.out(ScreenRecording.screenrecordCommand(output.androidPath, seconds, log))
+                sh.out(
+                        ScreenRecording.screenrecordCommand(
+                            staging.file.path,
+                            seconds,
+                            staging.log.path,
+                        ),
+                    )
                     .trim()
                     .lines()
                     .lastOrNull()
@@ -239,25 +412,25 @@ private class RootRecording(
             // 参数不对、编码器不可用时它马上退出：等一下看它还在不在
             Thread.sleep(400)
             if (sh.out(ScreenRecording.aliveCommand(pid)).trim() != "yes") {
-                val why = sh.run("cat ${RootExec.quote(log)}", 5_000).stdout.trim().take(300)
+                val why =
+                    sh.run("cat ${RootExec.quote(staging.log.path)}", 5_000).stdout.trim().take(300)
                 throw ToolError("screenrecord 一起来就退出了" + if (why.isEmpty()) "" else "：$why")
             }
-            return RootRecording(output, pid, seconds * 1000L, log)
+            return RootRecording(staging, pid, seconds * 1000L, appUid)
         }
     }
 }
 
 private class FrameRecording
 private constructor(
-    output: RecordOutput,
+    staging: RecordStaging,
     private val screen: VirtualScreen,
-    private val file: File,
     private val limitMs: Long,
     private val codec: MediaCodec,
     private val input: Surface,
     private val muxer: MediaMuxer,
     private val size: Pair<Int, Int>,
-) : Recording("后台屏幕（display ${screen.displayId}）", output) {
+) : Recording("后台屏幕（display ${screen.displayId}）", staging) {
     @Volatile private var stopping = false
     @Volatile private var failure: Throwable? = null
     @Volatile private var byLimit = false
@@ -271,18 +444,25 @@ private constructor(
         thread(name = "zeta-screen-record", isDaemon = true) { run() }
     }
 
-    override fun finish(sh: Shell): String {
+    override fun finish(sh: Shell): FinishedRecording {
         stopping = true
         ended.await(10, TimeUnit.SECONDS)
         val ms = minOf(SystemClock.elapsedRealtime() - startedAt, limitMs)
-        try {
-            failure?.let { throw ToolError("录屏出错：" + (it.message ?: it.javaClass.simpleName)) }
-            if (samples == 0) throw ToolError("没有录到画面")
-            sh.out(ScreenRecording.prepareCommand(output))
-            return done(handover(sh, source = file.path), ms, byLimit)
-        } finally {
-            file.delete()
+        failure?.let { throw ToolError("录屏出错：" + (it.message ?: it.javaClass.simpleName)) }
+        if (samples == 0) throw ToolError("没有录到画面")
+        val bytes = staging.file.length()
+        if (!staging.file.isFile || bytes <= 0L) throw ToolError("录屏没有留下视频文件（文件是空的）")
+        runCatching {
+            staging.file.setReadable(false, false)
+            staging.file.setReadable(true, true)
         }
+        return FinishedRecording(staging, bytes, ms, byLimit)
+    }
+
+    override fun abort(sh: Shell) {
+        stopping = true
+        ended.await(10, TimeUnit.SECONDS)
+        cleanup(sh)
     }
 
     private fun run() {
@@ -369,25 +549,25 @@ private constructor(
         private const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
 
         fun start(
-            context: Context,
             screen: VirtualScreen,
-            output: RecordOutput,
+            staging: RecordStaging,
             seconds: Int,
         ): FrameRecording {
             val size = ScreenRecording.encodeSize(screen.width, screen.height)
-            val dir = File(context.cacheDir, "screen-record").apply { mkdirs() }
-            val file = File(dir, output.linuxPath.substringAfterLast('/'))
+            if (!staging.dir.mkdirs() && !staging.dir.isDirectory) {
+                throw ToolError("建不了录屏暂存目录：${staging.dir.path}")
+            }
             val codec = MediaCodec.createEncoderByType(MIME)
             var input: Surface? = null
             try {
                 codec.configure(format(size), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 input = codec.createInputSurface()
                 codec.start()
-                val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                val muxer =
+                    MediaMuxer(staging.file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
                 return FrameRecording(
-                    output,
+                    staging,
                     screen,
-                    file,
                     seconds * 1000L,
                     codec,
                     input,
@@ -397,7 +577,7 @@ private constructor(
             } catch (e: Exception) {
                 runCatching { codec.release() }
                 input?.release()
-                file.delete()
+                staging.dir.deleteRecursively()
                 throw ToolError("没能开始录屏：" + (e.message ?: e.javaClass.simpleName))
             }
         }

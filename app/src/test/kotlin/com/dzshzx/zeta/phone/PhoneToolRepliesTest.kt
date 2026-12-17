@@ -5,8 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.CommandResult
-import com.dzshzx.zeta.core.LinuxEnvConfig
-import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.tools.AppPackages
@@ -125,11 +123,8 @@ class PhoneToolRepliesTest {
 
     @Test
     fun screenRecordExplainsWhyItCannot() {
-        val settings = Settings.of(app)
-        settings.env =
-            LinuxEnvConfig("/data/local/zeta/debian/rootfs/", "zeta", 5000, 5000, "/home/zeta", "/")
         val sh = FakeShell()
-        val recorder = ScreenRecorder(app, settings, sh)
+        val recorder = ScreenRecorder(app, RecordDelivery.Local, sh)
         val idle = recorder.stop("stop")
         assertEquals(true, idle.bool("isError"))
         assertEquals("现在没有在录屏：先用 screen_record action=start", text(idle))

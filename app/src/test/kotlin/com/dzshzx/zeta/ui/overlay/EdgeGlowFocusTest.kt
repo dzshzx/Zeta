@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.BridgeFocus
+import com.dzshzx.zeta.core.PhoneHost
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.ui.Fixtures
@@ -37,13 +38,14 @@ class EdgeGlowFocusTest {
     @Test
     fun glowsOnlyWhileActingOnTheMainScreen() {
         val runtime = Fixtures.readyRuntime(app)
-        runtime.platform.phoneHost.openBridged("workstation") { false }
-        val client = runtime.platform.bridgeFoci.single { it.key == "workstation" }
+        runtime.platform.phoneHost.openLocalBridged("workstation") { false }
+        val client =
+            runtime.platform.bridgeFoci.single { it.key == PhoneHost.localBridgeKey("workstation") }
         val phone = client.phone
         fun glow() = EdgeGlowHost.glowPhase(runtime.platform.alerts.overlayFocus)
 
         assertNull("没有胶囊：不亮", glow())
-        runtime.platform.phoneHost.onBridgeCall("workstation", started = true)
+        runtime.platform.phoneHost.onLocalBridgeCall("workstation", started = true)
         assertNull("还没动手：不亮", glow())
 
         phone.reportCall(null, "tap", JsonObject(emptyMap()))
@@ -66,7 +68,7 @@ class EdgeGlowFocusTest {
         assertEquals("暂停着：照亮", OverlayPhase.PAUSED, glow())
         client.resume()
 
-        runtime.platform.phoneHost.onBridgeCall("workstation", started = false)
+        runtime.platform.phoneHost.onLocalBridgeCall("workstation", started = false)
         idle(BridgeFocus.LINGER_MS + 1_000)
         assertNull("胶囊收起：灭", glow())
     }

@@ -24,15 +24,16 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * 手机工具的外部入口：Zeta 之外的 MCP 客户端（工作站上的 Claude Code）经它用手机工具，和手机上的对话用的是同一套（[PhoneTools.handle]）。
+ * 手机工具的外部入口：Zeta 之外的 MCP 客户端经它用手机工具，和手机上的对话用的是同一套（[PhoneTools.handle]）。
  *
- * 抽象 Unix 套接字 [socketName]。连上后先发一行 `ZETA-BRIDGE <客户端标识>`，之后一行一条 MCP（JSON-RPC）消息。只认 root 连进来： 工作站
- * ssh 进手机的 Debian，`sudo zeta-helper phone-mcp <包名> <标识>` 把标准输入输出接到这里（见 helper/phonemcp.go）。 root
- * 本来就能操作整台手机，开这个口子不多给权限；别的身份（包括 Debian 里不带 sudo 的进程、其他应用）连上来马上断开。
+ * 抽象 Unix 套接字 [socketName]。连上后先发一行 `ZETA-BRIDGE <客户端标识>`，之后一行一条 MCP（JSON-RPC）消息。只认 root 连进来：
+ * Android 侧以 root 运行 `zeta-helper phone-mcp <包名> <标识>` 把标准输入输出接到这里（见
+ * helper/internal/phonemcp/phonemcp.go）。 root 本来就能操作整台手机，开这个口子不多给权限；别的身份（包括非 root
+ * shell、其他应用）连上来马上断开。
  *
- * 每个客户端标识一份 [PhoneTools]，有自己的后台屏幕，和手机上的对话互不干扰。工作站上的命令一次调用连一次，同一个标识重连时接着用原来那份
+ * 每个客户端标识一份 [PhoneTools]，有自己的后台屏幕，和手机上的对话互不干扰。客户端一次调用连一次，同一个标识重连时接着用原来那份
  * （打开的应用、上次读屏的控件编号都还在）。连着时前台服务保活，进程不被冻结（[connected]，经 PhoneHost 触发
- * ConversationStore.onActivityChanged）。 几个调用一起来时并行处理，应答按完成的先后写回，客户端按 id 对上。
+ * ConversationStore.onActivityChanged）。几个调用一起来时并行处理，应答按完成的先后写回，客户端按 id 对上。
  */
 internal class PhoneBridge(
     private val socketName: String,

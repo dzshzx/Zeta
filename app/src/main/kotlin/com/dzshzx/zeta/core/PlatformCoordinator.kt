@@ -51,7 +51,8 @@ internal constructor(
     }
 
     /** 手机工具与后台虚拟屏宿主。 */
-    internal val phoneHost: PhoneHost = PhoneHost(context, settings, conversationsProvider)
+    internal val phoneHost: PhoneHost =
+        PhoneHost(context, settings, conversationsProvider, bridgeProvider)
 
     /** 会话级手机工具登记入口（真机为 [phoneHost]，测试可注入假 [PhoneRegistry]）。 */
     internal val phoneRegistry: PhoneRegistry = phoneRegistryOverride ?: phoneHost

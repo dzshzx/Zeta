@@ -2,8 +2,11 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import androidx.compose.runtime.mutableStateListOf
+import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.HubComposerOps
 import com.dzshzx.zeta.phone.PhoneBridge
 import com.dzshzx.zeta.phone.PhoneTools
+import com.dzshzx.zeta.phone.RecordDelivery
 import com.dzshzx.zeta.phone.ScreenRoom
 import kotlinx.serialization.json.JsonObject
 
@@ -52,10 +55,10 @@ interface PhoneRegistry {
     fun bridgeSession(key: String, backend: String): PhoneSession? = null
 
     /** 通知外部客户端工具调用开始或结束，驱动外部胶囊展示与停留收起。需在主线程上调用。 */
-    fun onBridgeCall(key: String, started: Boolean, backend: String = Backends.LOCAL) {}
+    fun onBridgeCall(key: String, started: Boolean, backend: String) {}
 
     /** 通知外部客户端已断开，允许其后台虚拟屏闲置休眠。需在主线程上调用。 */
-    fun onBridgeClosed(key: String, backend: String = Backends.LOCAL) {}
+    fun onBridgeClosed(key: String, backend: String) {}
 }
 
 /**
@@ -66,15 +69,16 @@ internal class PhoneHost(
     private val app: Application,
     private val settings: Settings,
     private val conversationsProvider: () -> ConversationStore,
+    private val bridgeProvider: () -> HubBridge? = { null },
 ) : PhoneRegistry {
     private val phones = HashMap<String, PhoneTools>()
 
     private val bridge by lazy {
         PhoneBridge(
             PhoneBridge.socketName(app.packageName),
-            { key, busy -> openBridged(key, Backends.LOCAL, busy) },
-            { key -> onBridgeClosed(key, Backends.LOCAL) },
-            { key, started -> onBridgeCall(key, started, Backends.LOCAL) },
+            { key, busy -> openLocalBridged(key, busy) },
+            { key -> onLocalBridgeClosed(key) },
+            { key, started -> onLocalBridgeCall(key, started) },
         )
     }
 
@@ -93,24 +97,57 @@ internal class PhoneHost(
     /** 启动外部客户端监听。 */
     fun start() = bridge.start()
 
-    /** 外部客户端（`PhoneBridge` 或远程/终端 `zeta-phone-use`）[key] 接入：按 `(backend, key)` 隔离，在主线程上调用。 */
-    fun openBridged(key: String, busy: () -> Boolean): PhoneTools =
-        openBridged(key, Backends.LOCAL, busy)
+    /** 本机 root 桥接（[PhoneBridge]）客户端 [key] 接入：使用独立命名空间身份，与远程主机彻底隔离。需在主线程上调用。 */
+    fun openLocalBridged(key: String, busy: () -> Boolean): PhoneTools =
+        openBridgeEntry(
+            focusKey = localBridgeKey(key),
+            backend = LOCAL_BRIDGE_BACKEND,
+            recordDelivery = RecordDelivery.Local,
+            busy = busy,
+        )
 
-    override fun openBridged(key: String, backend: String, busy: () -> Boolean): PhoneTools {
-        val resolvedBackend = backend.ifEmpty { Backends.LOCAL }
-        val focusKey = bridgeKey(resolvedBackend, key)
+    /** 查询本机 root 桥接客户端 [key] 已登记的手机工具会话。需在主线程上调用。 */
+    fun localBridgeSession(key: String): PhoneSession? =
+        bridgeFoci.firstOrNull { it.key == localBridgeKey(key) }?.phone
+
+    /** 通知本机 root 桥接客户端 [key] 的工具调用开始或结束。需在主线程上调用。 */
+    fun onLocalBridgeCall(key: String, started: Boolean) {
+        val focus = bridgeFoci.firstOrNull { it.key == localBridgeKey(key) } ?: return
+        if (started) focus.callStarted() else focus.callEnded()
+    }
+
+    /** 通知本机 root 桥接客户端 [key] 断开连接。需在主线程上调用。 */
+    fun onLocalBridgeClosed(key: String) {
+        bridgeFoci.firstOrNull { it.key == localBridgeKey(key) }?.phone?.slot?.onTurnEnded()
+        conversationsProvider().onActivityChanged()
+    }
+
+    override fun openBridged(key: String, backend: String, busy: () -> Boolean): PhoneTools =
+        openBridgeEntry(
+            focusKey = remoteBridgeKey(backend, key),
+            backend = backend,
+            recordDelivery = recordDeliveryFor(backend),
+            busy = busy,
+        )
+
+    private fun openBridgeEntry(
+        focusKey: String,
+        backend: String,
+        recordDelivery: RecordDelivery,
+        busy: () -> Boolean,
+    ): PhoneTools {
         val focus =
             bridgeFoci.firstOrNull { it.key == focusKey }
                 ?: BridgeFocus(
                         focusKey,
                         PhoneTools(
-                            app,
-                            settings,
-                            resolvedBackend,
+                            context = app,
+                            settings = settings,
+                            backend = backend,
                             beforeCreate = ::makeRoom,
                             isBusy = { busy() },
                             onChanged = { conversationsProvider().onActivityChanged() },
+                            recordDelivery = recordDelivery,
                         ),
                     )
                     .also { bridgeFoci += it }
@@ -119,11 +156,11 @@ internal class PhoneHost(
     }
 
     override fun bridgeSession(key: String, backend: String): PhoneSession? =
-        bridgeFoci.firstOrNull { it.key == bridgeKey(backend, key) }?.phone
+        bridgeFoci.firstOrNull { it.key == remoteBridgeKey(backend, key) }?.phone
 
     /** 外部客户端 [key] 的一个工具调用开始（[started]）或结束了：胶囊据此显示、停留、收起。在主线程上调用。 */
     override fun onBridgeCall(key: String, started: Boolean, backend: String) {
-        val focus = bridgeFoci.firstOrNull { it.key == bridgeKey(backend, key) } ?: return
+        val focus = bridgeFoci.firstOrNull { it.key == remoteBridgeKey(backend, key) } ?: return
         if (started) focus.callStarted() else focus.callEnded()
     }
 
@@ -132,24 +169,36 @@ internal class PhoneHost(
      * 只碰后台屏幕，不复位手机工具的暂停与接管：同一个客户端可能还有别的连接在调用。在主线程上调用。
      */
     override fun onBridgeClosed(key: String, backend: String) {
-        bridgeFoci.firstOrNull { it.key == bridgeKey(backend, key) }?.phone?.slot?.onTurnEnded()
+        bridgeFoci
+            .firstOrNull { it.key == remoteBridgeKey(backend, key) }
+            ?.phone
+            ?.slot
+            ?.onTurnEnded()
         conversationsProvider().onActivityChanged()
     }
 
-    private fun bridgeKey(backend: String, key: String): String =
-        if (backend.isEmpty() || backend == Backends.LOCAL) key else "$backend/$key"
+    private fun recordDeliveryFor(backend: String): RecordDelivery =
+        if (backend.isBlank() || backend == LOCAL_BRIDGE_BACKEND || backend == Backends.LOCAL) {
+            RecordDelivery.Local
+        } else {
+            RecordDelivery.Remote(backend) { target, file, name ->
+                bridgeProvider()?.composer?.uploadStagedFile(target, file, name)
+                    ?: HubComposerOps.StagedUploadResult.Unavailable
+            }
+        }
 
     override fun phoneFor(key: String, backend: String): PhoneTools =
         synchronized(phones) {
             phones.getOrPut(key) {
                 PhoneTools(
-                    app,
-                    settings,
-                    backend,
+                    context = app,
+                    settings = settings,
+                    backend = backend,
                     beforeCreate = ::makeRoom,
                     onScreenGone = { prune() },
                     isBusy = ::phoneBusy,
                     onChanged = { conversationsProvider().onActivityChanged() },
+                    recordDelivery = recordDeliveryFor(backend),
                 )
             }
         }
@@ -214,7 +263,18 @@ internal class PhoneHost(
             .forEach { it.slot.releaseAsync() }
     }
 
-    private companion object {
+    internal companion object {
+        /** 本机 root 桥接（[PhoneBridge]）的独立命名空间身份，与任何远程主机 ID 彻底隔离。 */
+        const val LOCAL_BRIDGE_BACKEND = "bridge:local"
+        private const val REMOTE_BRIDGE_PREFIX = "remote:"
+
+        /** 本机 root 桥接客户端 [key] 对应的焦点键。 */
+        fun localBridgeKey(key: String): String = "$LOCAL_BRIDGE_BACKEND/$key"
+
+        /** 远程桥接客户端 `(backend, key)` 对应的焦点键，与本机桥接彻底隔离。 */
+        fun remoteBridgeKey(backend: String, key: String): String =
+            "$REMOTE_BRIDGE_PREFIX$backend/$key"
+
         /** 全应用最多同时留几块后台屏幕：每块都连着一个 root 辅助进程和屏上开着的应用，太多了内存吃不消。 */
         const val MAX_SCREENS = 3
     }

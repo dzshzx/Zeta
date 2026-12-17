@@ -80,6 +80,7 @@ internal constructor(
     internal val observer: ScreenObserver = AndroidScreenObserver(context),
     createDisplay: () -> AgentDisplay = { defaultAgentDisplay(context) },
     audioProvider: () -> AudioFocusGuard = defaultAudioProvider(context, shell),
+    recordDelivery: RecordDelivery = RecordDelivery.Local,
 ) : PhoneSession {
     constructor(
         context: Context,
@@ -181,7 +182,7 @@ internal constructor(
         get() = slot.current
 
     /** screen_record 的录屏，同一时间最多一段。 */
-    internal val recorder = ScreenRecorder(context, settings, shell)
+    internal val recorder = ScreenRecorder(context, recordDelivery, shell)
 
     /** 当前操作的是后台屏幕。后台屏幕没了也保持为 true，直到模型换屏，免得它不知情地点到主屏上。 */
     @Volatile internal var onAgentDisplay = false
@@ -573,7 +574,7 @@ internal constructor(
         resetOverlay()
     }
 
-    /** 彻底释放（会话删了、换了环境、或已经没人用）：停下录屏（录好的照样交给 Linux），收掉后台屏幕，之后也不再建。 */
+    /** 彻底释放（会话删了、换了环境、或已经没人用）：静默停下录屏并清理暂存文件，收掉后台屏幕，之后也不再建。 */
     fun destroy() {
         recorder.stopQuietly()
         slot.destroy {
