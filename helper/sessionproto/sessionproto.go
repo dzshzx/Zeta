@@ -38,7 +38,7 @@ const ExportTitleMax = 40
 // fileNameUnsafe 是文件名里不能用的字符（Windows 的保留字符和控制字符）连成的一段：导出时去掉，图片文件名里换成一个下划线。
 var fileNameUnsafe = regexp.MustCompile(`[\\/:*?"<>|\p{C}]+`)
 
-// ExportFileName 是导出文件的建议名字，照 Eta：Zeta-<标题>-<年月日>-<时分>.md，时刻照 at 自己的时区。
+// ExportFileName 是导出文件的建议名字：Zeta-<标题>-<年月日>-<时分>.md，时刻照 at 自己的时区。
 // 标题压掉多余空白、去掉文件名里不能用的字符，最多 ExportTitleMax 个字；空了是「对话」（用语言 lang 写）。
 func ExportFileName(title string, at time.Time, lang string) string {
 	clean := strings.TrimSpace(fileNameUnsafe.ReplaceAllString(squash(title), ""))

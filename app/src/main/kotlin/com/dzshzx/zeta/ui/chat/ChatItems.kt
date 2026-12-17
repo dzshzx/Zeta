@@ -119,8 +119,8 @@ private val UserBubbleShape =
     )
 
 /**
- * 传入 [onExpandText] 时，长消息默认折叠，展开前通知列表暂停贴底。 长按菜单：复制，能改写时还有编辑和删除（照 Eta）。[editing] 时描一圈主题色边，表示正在编辑它。
- * 菜单是 [LongPressMenu]（从气泡边上弹出，带长按震动），要在 Miuix 的 Scaffold
+ * 传入 [onExpandText] 时，长消息默认折叠，展开前通知列表暂停贴底。长按菜单：复制，能改写时还有编辑和删除。[editing] 时描一圈主题色边，表示正在编辑它。 菜单是
+ * [LongPressMenu]（从气泡边上弹出，带长按震动），要在 Miuix 的 Scaffold
  * 里才显示。另一个会话发来的消息（[UserItem.peer]）画成会话消息卡片（[PeerMessage]），编辑、删除、收藏都不挂。
  */
 @Composable

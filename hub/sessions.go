@@ -470,7 +470,7 @@ type Exported struct {
 	Name, Content string
 }
 
-// Export 把 list 导出成 Markdown（照 Eta 的格式），交给主线程上的 done。每台设备发一次 sessions.export（带 sessions），
+// Export 把 list 导出成 Markdown，交给主线程上的 done。每台设备发一次 sessions.export（带 sessions），
 // 各台答来的各个会话的导出（parts）按 list 的先后排好，用 sessionproto.CombineExports 合成，文件名用 sessionproto.ExportFileName，
 // 时刻是 now（utc_offset 也照它的时区）。只选了一台、一个会话时也是这样。导不出来的跳过，一个都没导出来时把原因交给 failed。
 func (h *Hub) Export(list []hostlink.Session, now time.Time, done func(Exported), failed func(error)) {

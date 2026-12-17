@@ -20,8 +20,7 @@ import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 
 /**
- * 后台屏幕的 root 辅助进程。不在 Zeta 的进程里运行：[VirtualScreen] 经 su 用 app_process 启动它， CLASSPATH 指向 Zeta 自己的
- * APK。做法照 Eta 的 VirtualDisplayCommandMain：
+ * 后台屏幕的 root 辅助进程。不在 Zeta 的进程里运行：[VirtualScreen] 经 su 用 app_process 启动它， CLASSPATH 指向 Zeta 自己的 APK：
  *
  * 1. 以 root 身份经 Zeta 的 [VdSurfaceProvider] 取回 Zeta 进程里 ImageReader 的 Surface（凭一次性 token）；
  * 2. 降到 system 身份，建一块受信任的虚拟屏，画面直接进那个 Surface： 有自己的焦点、不抢主屏焦点、锁屏时照常可用、不弹输入法（也不退到主屏弹）；
@@ -43,7 +42,7 @@ object VdHelper {
     const val AWAKE = "VD_AWAKE"
     const val NAME = "zeta-background"
 
-    // DisplayManager.VIRTUAL_DISPLAY_FLAG_*。和 Eta 的 TRUSTED_INTERACTIVE_FLAGS 相同，另加
+    // DisplayManager.VIRTUAL_DISPLAY_FLAG_*：受信任可交互虚拟屏标志，另加
     // DESTROY_CONTENT_ON_REMOVAL：
     // 不加的话，释放时屏上的应用会被系统挪到主屏最上面
     private const val FLAGS =

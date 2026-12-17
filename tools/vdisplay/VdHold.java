@@ -7,7 +7,7 @@ import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 
 /**
- * 后台虚拟屏（做法照 Eta 的 VirtualDisplayCommandMain）：以 root 启动，降到 system 身份后建一块受信任、
+ * 后台虚拟屏：以 root 启动，降到 system 身份后建一块受信任、
  * 自带焦点、不抢主屏焦点的虚拟屏，画面进本进程的 ImageReader。
  *
  * 由 tools/vd 构建、推送与启动，不单独使用。
@@ -19,7 +19,7 @@ import java.nio.ByteBuffer;
  * 全部用反射，编译不需要 android.jar。
  */
 public class VdHold {
-    // DisplayManager.VIRTUAL_DISPLAY_FLAG_*：与 Eta 的 TRUSTED_INTERACTIVE_FLAGS 相同，另加 DESTROY_CONTENT_ON_REMOVAL（1 << 8）：
+    // DisplayManager.VIRTUAL_DISPLAY_FLAG_*：受信任可交互虚拟屏标志，另加 DESTROY_CONTENT_ON_REMOVAL（1 << 8）：
     // 不带它，屏移除时系统会把屏上的任务挪到主屏最上面，测完一停屏就打扰用户（Zeta 的 VdHelper 同样带着它）。
     static final int FLAGS = (1 << 0) | (1 << 3) | (1 << 6) | (1 << 8) | (1 << 10) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 16);
     static Object reader, vd, latest, handler;

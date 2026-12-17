@@ -244,13 +244,7 @@ private data class Credit(val name: String, val summary: () -> String, val url: 
 
 private val CREDITS =
     listOf(
-        Credit(
-            "Eta",
-            Strings::aboutCreditEta,
-            "https://github.com/Mangi-11/Eta",
-        ),
         Credit("Miuix", Strings::aboutCreditMiuix, "https://github.com/compose-miuix-ui/miuix"),
-        Credit("COUI 2", Strings::aboutCreditCoui, "https://github.com/suqi8/coui"),
         Credit(
             "Claude Code",
             Strings::aboutCreditClaudeCode,

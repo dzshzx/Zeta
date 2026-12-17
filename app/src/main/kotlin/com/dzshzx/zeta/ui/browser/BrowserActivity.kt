@@ -103,7 +103,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 浏览器页：显示 Claude 在用的那个页面（[AgentBrowser] 的 WebView 挂过来），有地址栏、前进后退、刷新和清除数据。 用户在页面上点按就是接管，Claude
- * 的浏览器操作先等着，点“交还”或离开本页后继续。 单独一个 Activity（照 Eta）：WebView 留在固定的窗口里，进出动画由系统合成，不受 Compose 页面切换的裁剪影响。
+ * 的浏览器操作先等着，点“交还”或离开本页后继续。单独一个 Activity：WebView 留在固定的窗口里，进出动画由系统合成，不受 Compose 页面切换的裁剪影响。
  */
 class BrowserActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

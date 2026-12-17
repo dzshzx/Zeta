@@ -10801,14 +10801,6 @@
   "@aboutLicenseTextMissing": {
     "description": "许可证全文读不出来时的说明；path 是包里的文件路径。"
   },
-  "aboutCreditEta": "早期参考项目，部分界面与功能的设计参考了它",
-  "@aboutCreditEta": {
-    "description": "鸣谢页里 Eta 一行的介绍。"
-  },
-  "aboutCreditCoui": "长按菜单的手势代码来自它（Apache-2.0）",
-  "@aboutCreditCoui": {
-    "description": "鸣谢页里 COUI 2 一行的介绍。"
-  },
   "aboutCreditMiuix": "界面组件库，HyperOS 的样式（Apache-2.0）",
   "@aboutCreditMiuix": {
     "description": "鸣谢页里 Miuix 一行的介绍。"
@@ -11294,10 +11286,6 @@
   "thirdPartyXImageNote": "Go 团队维护的图像编解码与缩放库，zeta-hub 处理对话图片附件时用（BMP、WebP 与缩放），静态链接进 lib/arm64-v8a/libzeta_hub.so。",
   "@thirdPartyXImageNote": {
     "description": "开源许可页 golang.org/x/image 一条的说明。"
-  },
-  "thirdPartyCouiNote": "长按菜单的手势处理（按住满长按时长才弹出菜单，不拦截普通点击）复制自 COUI 2 后改写，按 Apache-2.0 使用。",
-  "@thirdPartyCouiNote": {
-    "description": "开源许可页 COUI 2 一条的说明。"
   },
   "thirdPartyJetBrainsMonoNote": "代码、命令和日志用的等宽字体（无连字版的 Regular、Bold），未修改。",
   "@thirdPartyJetBrainsMonoNote": {

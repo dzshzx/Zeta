@@ -287,10 +287,6 @@ pids+=("$!")
 wait_all "${pids[@]}"
 
 write_licenses app "$tmp/app.list"
-# widget/icons.go 里照搬了 COUI 2 自带图标（coui-icons）的路径数据，它是 Apache-2.0：许可全文直接复用仓根 LICENSE（Zeta）；
-# 版本是照搬时的 coui-icons 版本，重新照搬图标时跟着改
-coui_version=2.1.0
-printf 'app\tgithub.com/suqi8/coui（coui-icons 图标）\t%s\tZeta\n' "$coui_version" >>"$lic/index.tsv"
 # 排公式的 RaTeX（wasm，MIT；它静态链接的 Rust 标准库和 crate 见它的 Cargo.lock）和它用的 KaTeX 字体（OFL-1.1，版权行同 THIRD_PARTY.md）
 if ((ratex_was_ready)) && [[ -s $out/licenses/ratex ]] &&
   grep -Fq "blob/v$ratex_version/Cargo.lock" "$out/licenses/ratex"; then

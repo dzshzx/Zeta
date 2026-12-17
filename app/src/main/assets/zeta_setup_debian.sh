@@ -1,7 +1,7 @@
 #!/bin/bash
 # Zeta 安装 Debian 环境时在 Debian 里面执行的部分（bash）。前半段见 zeta_setup_android.sh。
 #
-#   tools          （root）装 Claude Code 干活要用的常用工具，包清单照 Eta
+#   tools          （root）装 Claude Code 干活要用的常用工具
 #   user <用户名>  （root）建一个普通用户，Claude Code 以它的身份运行
 #   claude         （那个用户）用官方安装脚本装 Claude Code
 #   install-agy    （那个用户）用官方安装脚本安装 Antigravity CLI，并合并 SessionStart hook
@@ -15,7 +15,7 @@
 #
 # 可选工具的归属：Zeta 装的时候留一个记号（go、node、apk 在 /var/lib/zeta/tools，python 在用户的
 # ~/.local/state/zeta/tools），而且现在生效的还得是它装的那一份，才算 Zeta 的。
-# 别处来的（Eta、手动、Homebrew…）不会被覆盖、更新或卸载。
+# 别处来的（手动、Homebrew…）不会被覆盖、更新或卸载。
 #   ssh-setup  <用户名>            （root）装 openssh-server，没有现成配置时写一份只听本机、只认公钥的
 #   ssh-status <用户名>            （root）sshd 实际生效的端口、监听地址，已授权的公钥数
 #   ssh-addkey <用户名> <公钥>      （root）把一条公钥加进那个用户的 authorized_keys
@@ -32,7 +32,7 @@ PACKAGES=(bash ca-certificates coreutils curl diffutils file findutils gawk git 
   patch procps ripgrep rsync sed sqlite3 tar unzip util-linux wget xz-utils zip zstd fd-find sudo tzdata)
 TOOLS_REVISION=1
 
-# 逐个尝试镜像，把能用的写回 sources.list；装之前和之后都检查一遍 dpkg 的状态。照 Eta 的 eta-apt。
+# 逐个尝试镜像，把能用的写回 sources.list；装之前和之后都检查一遍 dpkg 的状态。
 write_apt_helper() {
   cat > /usr/local/bin/zeta-apt <<'ZETA_APT_EOF'
 #!/bin/sh

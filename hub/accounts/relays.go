@@ -9,7 +9,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// RelayDraft 是添加或编辑一个中转时页面上的草稿（同 Eta 的 ProviderConfigDraft：先改草稿，保存时一次交出去），和向中转
+// RelayDraft 是添加或编辑一个中转时页面上的草稿（先改草稿，保存时一次交出去），和向中转
 // 要来的模型列表。字段由界面直接绑到输入框；方法和读状态都在界面线程上。
 type RelayDraft struct {
 	// Create 为真是添加，否则是编辑 Name 那个（名字不能改）。

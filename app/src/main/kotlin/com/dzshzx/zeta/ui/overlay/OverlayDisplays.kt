@@ -65,7 +65,7 @@ internal object OverlayDisplays {
     }
 
     /**
-     * [displayId] 那块屏的物理圆角半径（像素）：四角取最大的一个（主流机型四角一样），不让任何一角露出直边。 部分 ROM 不上报时按常见大圆角估一个保守值（照 Eta 取
+     * [displayId] 那块屏的物理圆角半径（像素）：四角取最大的一个（主流机型四角一样），不让任何一角露出直边。 部分 ROM 不上报时按常见大圆角估一个保守值（取
      * 28dp）。边缘流光的圆角、「全屏」放大到整屏时的圆角都用它。
      */
     fun cornerRadius(service: AccessibilityService, displayId: Int): Float {

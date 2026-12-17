@@ -29,7 +29,7 @@ class SharedFoldersTest {
             SharedFolders.sourceProblem("${LinuxEnv.WORKSPACE}/claude", emptyList(), rootfs),
         )
         assertNotNull(SharedFolders.sourceProblem("$rootfs/home", emptyList(), rootfs))
-        assertNull(SharedFolders.sourceProblem("/data/local/tmp/eta", emptyList(), rootfs))
+        assertNull(SharedFolders.sourceProblem("/data/local/tmp/other", emptyList(), rootfs))
         assertNull(SharedFolders.sourceProblem("/sdcard/Download", emptyList(), rootfs))
     }
 

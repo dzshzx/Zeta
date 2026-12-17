@@ -13,7 +13,7 @@ class AccessibilityGuardTest {
 
     private val others =
         "com.example.passwords/com.example.passwords.autofill.AutofillAccessibilityService:" +
-            "io.github.mangi.eta/.agent.EtaAccessibilityService:com.example.clicker/.service.ClickService"
+            "com.example.assistant/.agent.AssistantAccessibilityService:com.example.clicker/.service.ClickService"
 
     @Test
     fun componentNamesComeFromTheVariant() {
@@ -67,7 +67,7 @@ class AccessibilityGuardTest {
 
     @Test
     fun lostReportsMissingOthers() {
-        val after = "io.github.mangi.eta/.agent.EtaAccessibilityService:$dev"
+        val after = "com.example.assistant/.agent.AssistantAccessibilityService:$dev"
         assertEquals(
             listOf(
                 "com.example.passwords/com.example.passwords.autofill.AutofillAccessibilityService",
@@ -77,8 +77,8 @@ class AccessibilityGuardTest {
         )
         assertTrue(
             AccessibilityList.lost(
-                    "io.github.mangi.eta/.agent.EtaAccessibilityService",
-                    "io.github.mangi.eta/io.github.mangi.eta.agent.EtaAccessibilityService",
+                    "com.example.assistant/.agent.AssistantAccessibilityService",
+                    "com.example.assistant/com.example.assistant.agent.AssistantAccessibilityService",
                 )
                 .isEmpty(),
         )

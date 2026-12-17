@@ -5,8 +5,8 @@ import androidx.compose.runtime.derivedStateOf
 import com.dzshzx.zeta.i18n.Strings
 
 /**
- * 一轮结束后浮在屏幕底部的结果卡片（照 Eta 的结果卡片）：这一轮用过手机工具、结束时 Zeta 不在前台， 就把这一轮的回答（出错时是错误）浮在用户正在用的应用上，不用切回 Zeta
- * 看。弹不弹、何时收起见 [ResultCardPolicy]； 由 TurnAlerts
+ * 一轮结束后浮在屏幕底部的结果卡片：这一轮用过手机工具、结束时 Zeta 不在前台， 就把这一轮的回答（出错时是错误）浮在用户正在用的应用上，不用切回 Zeta 看。弹不弹、何时收起见
+ * [ResultCardPolicy]； 由 TurnAlerts
  * 在一轮结束时建好（`hub.alerts.resultCard`），悬浮层（ui/overlay/ResultCardHost）照着画。
  *
  * 内容跟着对话的聊天记录走，可观察：一轮结束的那一刻，出错提示还没进聊天列表。
@@ -61,7 +61,7 @@ internal object ResultCardPolicy {
         phoneInUse: Boolean,
     ): Boolean = !zetaForeground && !locked && !newTurn && !phoneInUse
 
-    /** 多久没碰就自动收起：8 秒（照 Eta），回答长一点多给些读的时间，每 40 个字再加 1 秒，最多 20 秒。 按着、滚动、拖动卡片时不算没碰，松手后重新计时。 */
+    /** 多久没碰就自动收起：8 秒，回答长一点多给些读的时间，每 40 个字再加 1 秒，最多 20 秒。 按着、滚动、拖动卡片时不算没碰，松手后重新计时。 */
     fun idleDismissMs(text: String): Long =
         (IDLE_BASE_MS + text.length / CHARS_PER_SECOND * 1_000L).coerceAtMost(IDLE_MAX_MS)
 

@@ -13,8 +13,7 @@ import kotlin.system.exitProcess
 /**
  * 开关个人热点的 root 辅助进程。没有 shell 命令能开「带网络共享」的热点（`cmd wifi start-softap` 只开 AP，不共享网络）， 要用
  * TetheringManager，而它要 TETHER_PRIVILEGED。所以像 [com.dzshzx.zeta.phone.VdHelper] 那样经 su 用 app_process
- * 起本类， CLASSPATH 指向 Zeta 自己的 APK，以 root 身份拿系统的 Context 调用。做法照 Eta 的 PhoneCommandMain 与
- * NativeSystemOperations。
+ * 起本类， CLASSPATH 指向 Zeta 自己的 APK，以 root 身份拿系统的 Context 调用。
  *
  * 参数：`on` / `off`。用现有的热点名称和密码，不改配置。输出一行 `ZETA_HOTSPOT:ok` 或 `ZETA_HOTSPOT:error <原因>`。
  */

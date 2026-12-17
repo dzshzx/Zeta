@@ -316,15 +316,6 @@ internal object ThirdParty {
         get() =
             listOf(
                 Component(
-                    name = "COUI 2",
-                    version = "2.1.0",
-                    license = "Apache-2.0",
-                    url = "https://github.com/suqi8/coui",
-                    copyright = listOf("Copyright 2026, compose-coui-ui contributors"),
-                    note = Strings.thirdPartyCouiNote(),
-                    files = listOf(APP_SOURCES + "ui/components/miuix/LongPressMenu.kt"),
-                ),
-                Component(
                     name = "JetBrains Mono NL",
                     version = "2.304",
                     license = "OFL-1.1",

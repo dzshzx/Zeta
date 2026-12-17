@@ -21,7 +21,7 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 
 /**
- * 编辑页里的一个输入项（照 Eta 角色编辑页的 CharacterTextField）：分类小标题 [title]、直接放在页面上的输入框、下面的说明 [footer]。
+ * 编辑页里的一个输入项：分类小标题 [title]、直接放在页面上的输入框、下面的说明 [footer]。
  * 输入框自带底色，不再套卡片（卡片里再放输入框就成了框套框）；左右和设置分组的卡片对齐，横向撑满。[field] 里放 [TextField]，放几个时 竖着排，间隔
  * [FieldSpacing]。
  */
