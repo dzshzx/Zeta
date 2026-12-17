@@ -227,11 +227,13 @@ func changeBody(v *changeView, wrap bool) {
 		}
 		ui.Text(note).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(8, 10))
 	} else {
-		st := v.state(wrap)
-		if st.Theme == nil || st.Theme.Background != k.NestedBlock {
-			st.Theme = widget.EditorTheme(k.NestedBlock)
-		}
-		editor.DiffView(st).Key("diff").Style(style.Width(style.Fill))
+		ui.Dynamic(func() {
+			st := v.state(wrap)
+			if st.Theme == nil || st.Theme.Background != k.NestedBlock {
+				st.Theme = widget.EditorTheme(k.NestedBlock)
+			}
+			editor.DiffView(st).Key("diff").Style(style.Width(style.Fill))
+		})
 	}
 	if v.long() {
 		expandToggle(v)
@@ -267,16 +269,18 @@ func changeHeader(row ui.Element, v *changeView, open *ui.Signal[bool]) {
 
 func expandToggle(v *changeView) {
 	k := widget.Of()
-	text := locales.ChatShowAllChanges(v.total)
-	if v.expanded.Get() {
-		text = locales.ChatCollapse()
-		if hidden := v.total - v.limit(); hidden > 0 {
-			text = locales.ChatCollapseHidden(hidden)
+	label := func() string {
+		if !v.expanded.Get() {
+			return locales.ChatShowAllChanges(v.total)
 		}
+		if hidden := v.total - v.limit(); hidden > 0 {
+			return locales.ChatCollapseHidden(hidden)
+		}
+		return locales.ChatCollapse()
 	}
-	b := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(7, 10), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(text).FocusRingOffset(-2)
+	b := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(7, 10), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(label).FocusRingOffset(-2)
 	b.Children(func() {
-		ui.Text(text).Style(style.FontSize(widget.SizeBodyXS), style.FontWeight(style.Weight(widget.WeightAction)), style.TextColor(k.PrimaryText), style.Grow(1))
+		ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.FontWeight(style.Weight(widget.WeightAction)), style.TextColor(k.PrimaryText), style.Grow(1))
 		widget.VerticalChevron(v.expanded.Get, 16)
 	})
 	b.OnClick(func() {
