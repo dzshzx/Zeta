@@ -1,9 +1,11 @@
 package conv
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -26,6 +28,101 @@ import (
 // 清单的一项是 sessionproto.Todo，客户端照它解。
 
 var todoTools = map[string]bool{"TodoWrite": true, "TaskCreate": true, "TaskUpdate": true, "update_steps": true}
+
+type livePlanState struct {
+	valid bool
+	todos []sessionproto.Todo
+}
+
+func (c *Conversation) todos() []sessionproto.Todo {
+	if c.livePlan.valid {
+		return nonNilSlice(c.livePlan.todos)
+	}
+	return todosOf(c.todoSeed, c.r.Items)
+}
+
+func (c *Conversation) setLivePlan(todos []sessionproto.Todo) bool {
+	if c.livePlan.valid && slices.Equal(c.livePlan.todos, todos) {
+		return false
+	}
+	c.livePlan = livePlanState{valid: true, todos: todos}
+	return true
+}
+
+func (c *Conversation) clearLivePlan() {
+	c.livePlan = livePlanState{}
+}
+
+func (c *Conversation) maybeYieldLivePlan(before []sessionproto.Todo, hasTodoTool bool) {
+	if !c.livePlan.valid {
+		return
+	}
+	after := todosOf(c.todoSeed, c.r.Items)
+	if !slices.Equal(before, after) || (hasTodoTool && len(after) > 0) {
+		c.clearLivePlan()
+	}
+}
+
+func parsePlanTodos(raw json.RawMessage) ([]sessionproto.Todo, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, false
+	}
+	var items []sessionproto.Todo
+	if json.Unmarshal(trimmed, &items) != nil {
+		return nil, false
+	}
+	out := make([]sessionproto.Todo, 0, len(items))
+	for _, it := range items {
+		content := strings.TrimSpace(it.Content)
+		if content == "" {
+			continue
+		}
+		key := strings.TrimSpace(it.Key)
+		if key == "" {
+			key = "plan-" + strconv.Itoa(len(out))
+		}
+		activeForm := strings.TrimSpace(it.ActiveForm)
+		if activeForm == "" {
+			activeForm = content
+		}
+		out = append(out, sessionproto.Todo{
+			Key:         key,
+			Content:     content,
+			ActiveForm:  activeForm,
+			Status:      agyStepStatus(it.Status),
+			ContentCode: it.ContentCode,
+		})
+	}
+	if len(items) > 0 && len(out) == 0 {
+		return nil, false
+	}
+	return out, true
+}
+
+func hasTodoToolUse(m *transcript.Message) bool {
+	if m == nil {
+		return false
+	}
+	for _, b := range m.Content.Blocks {
+		if (b.Type == "tool_use" || b.Type == "server_tool_use") && todoTools[b.Name] {
+			return true
+		}
+	}
+	return false
+}
+
+func hasToolResultBlock(m *transcript.Message) bool {
+	if m == nil {
+		return false
+	}
+	for _, b := range m.Content.Blocks {
+		if b.Type == "tool_result" {
+			return true
+		}
+	}
+	return false
+}
 
 // createdID 认 TaskCreate 的结果里给的编号。
 var createdID = regexp.MustCompile(`^Task #(\S+) created successfully`)
@@ -172,15 +269,7 @@ func updateSteps(input map[string]any) []sessionproto.Todo {
 }
 
 func agyStepStatus(s string) string {
-	switch s {
-	// 清单状态只有 pending / in_progress / completed 三态，done / skipped / failed 等终态统一记为 completed，
-	// 避免失败步骤落入 pending 被误显示为未开始或下一待办。
-	case "done", "skipped", "failed", sessionproto.TodoCompleted:
-		return sessionproto.TodoCompleted
-	case sessionproto.TodoInProgress:
-		return sessionproto.TodoInProgress
-	}
-	return sessionproto.TodoPending
+	return sessionproto.NormalizeStepStatus(s)
 }
 
 func todoWrite(input map[string]any) []sessionproto.Todo {

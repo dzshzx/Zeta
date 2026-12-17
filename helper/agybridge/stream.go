@@ -3,11 +3,13 @@ package agybridge
 import (
 	"cmp"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -82,6 +84,16 @@ type acpCommandsUpdate struct {
 
 type acpConfigUpdate struct {
 	ConfigOptions []acpConfigOption `json:"configOptions"`
+}
+
+type acpPlanEntry struct {
+	Content  string `json:"content"`
+	Status   string `json:"status"`
+	Priority string `json:"priority,omitempty"`
+}
+
+type acpPlanUpdate struct {
+	Entries []acpPlanEntry `json:"entries"`
 }
 
 // toolImage 是工具结果里的一张图：ACP 推来的带着数据（mediaType、data），agy 存到磁盘的只有位置 ref（见 fillToolImagesFromDisk）。
@@ -201,7 +213,10 @@ func (b *bridge) handleACPNotify(method string, params json.RawMessage) {
 		}
 		b.onToolUpdate(env.Update)
 	case "plan":
-		// ACP plan 通知不会写入 transcript.jsonl，不凭空合成伪 TodoWrite 步骤，避免重开历史后步骤消失。
+		if b.bufferIfPreempting(params) {
+			return
+		}
+		b.onPlanUpdate(env.Update)
 	case "usage_update":
 		if b.bufferIfPreempting(params) {
 			return
@@ -590,6 +605,36 @@ func (b *bridge) emitToolResult(parentID, callID string, tr *trackedTool) {
 func isAsyncSubagentLaunch(out string) bool {
 	return strings.Contains(out, "Created the following subagent:") ||
 		strings.Contains(out, `"conversationId"`)
+}
+
+func (b *bridge) onPlanUpdate(raw json.RawMessage) {
+	var u acpPlanUpdate
+	if json.Unmarshal(raw, &u) != nil || u.Entries == nil {
+		return
+	}
+	todos := make([]sessionproto.Todo, 0, len(u.Entries))
+	for _, entry := range u.Entries {
+		content := strings.TrimSpace(entry.Content)
+		if content == "" {
+			continue
+		}
+		todos = append(todos, sessionproto.Todo{
+			Key:        "plan-" + strconv.Itoa(len(todos)),
+			Content:    content,
+			ActiveForm: content,
+			Status:     sessionproto.NormalizeStepStatus(entry.Status),
+		})
+	}
+	if len(u.Entries) > 0 && len(todos) == 0 {
+		return
+	}
+	// ACP plan 通知不会写入 transcript.jsonl，仅经轻量系统帧走纯内存更新 conv.state.todos，
+	// 不触碰 TurnStream、不打断正文流、不伪造 TodoWrite 工具卡片。
+	b.Emit(map[string]any{
+		"type":    "system",
+		"subtype": "plan_updated",
+		"todos":   todos,
+	})
 }
 
 func (b *bridge) onUsageUpdate(raw json.RawMessage) {

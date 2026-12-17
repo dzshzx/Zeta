@@ -85,6 +85,7 @@ func (c *Conversation) rewrite(client int, target string, m Message) error {
 	c.startRewind(p, rewindConversation(uuid, lastSeen), rewindFailure,
 		func() {
 			// 在还没发过消息的分支里改写：这一刀已经把分支要剪的部分一起剪掉了
+			c.clearLivePlan()
 			c.forkCutDone(p)
 			c.transmit(p, msg)
 			c.recordCommandUsage(text)
@@ -113,7 +114,10 @@ func (c *Conversation) drop(client int, target string) error {
 	c.epochGen++
 	c.changed()
 	c.startRewind(p, rewindConversation(uuid, lastSeen), rewindFailure,
-		func() { c.forkCutDone(p) },
+		func() {
+			c.clearLivePlan()
+			c.forkCutDone(p)
+		},
 		func(reason locales.Msg) {
 			c.r.Items = before
 			c.epochGen++

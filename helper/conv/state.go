@@ -157,7 +157,7 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 		"loading_history": raw(c.loadingHistory),
 		"earlier":         raw(c.earlier),
 		"earlier_loading": raw(c.earlierLoading),
-		"todos":           raw(todosOf(c.todoSeed, c.r.Items)),
+		"todos":           raw(c.todos()),
 		"occupant":        raw(c.occupantView()),
 		"tasks":           raw(nonNilSlice(c.tasks.Tasks())),
 		"queued":          raw(queued),
