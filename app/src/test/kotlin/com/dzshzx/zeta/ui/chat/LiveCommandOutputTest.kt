@@ -49,7 +49,8 @@ class LiveCommandOutputTest : ComposeUiTest() {
     }
 
     private fun outputWatchCalls(transport: InMemoryHubTransport): List<WatchCall> =
-        transport.calls("watch")
+        transport
+            .calls("watch")
             .filter { it.params["kind"]?.jsonPrimitive?.content == "output" }
             .map {
                 WatchCall(
@@ -342,7 +343,12 @@ class LiveCommandOutputTest : ComposeUiTest() {
                             input = buildJsonObject { put("command", "npm run dev") },
                             status = ToolStatus.Success,
                             result = "running in background",
-                            look = ToolLook(icon = "terminal", title = "npm run dev", hasDetail = true),
+                            look =
+                                ToolLook(
+                                    icon = "terminal",
+                                    title = "npm run dev",
+                                    hasDetail = true,
+                                ),
                         ),
                     ),
             )
