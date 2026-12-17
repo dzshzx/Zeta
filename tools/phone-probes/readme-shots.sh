@@ -1,4 +1,5 @@
 #!/bin/bash
+# phone-run: --no-launch
 # README 的截图：测试版连工作站临时远程夹具并换用假 Claude（剧本 fake/readme.jsonl），在新对话里走两轮，点开第一轮的步骤，
 # 再看设置首页，每一步截一张。
 # 用户消息经分享 Intent 送进输入栏（vd text 只能输 ASCII），所以界面上是中文。画面里只有剧本里的假内容和测试设备自己的信息。

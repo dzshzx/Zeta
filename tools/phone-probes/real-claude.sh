@@ -1,4 +1,5 @@
 #!/bin/bash
+# phone-run: --no-launch
 # 远程主机真 Claude 对话：测试版直连指定远程主机（ZETA_PROBE_SSH 或 git config zeta.probeSsh）开新对话，
 # 真 Claude（测试版新对话默认补 Haiku，见 docs/testing.md）答两轮，核对两轮都正常结束、回答里有这次要它说的记号，
 # 第二轮接着的还是同一个托管进程，模型是 Haiku。
@@ -12,20 +13,9 @@ set -euo pipefail
 PROBE_SSH_ALIAS=$(zeta_config ZETA_PROBE_SSH probeSsh)
 [[ -n $PROBE_SSH_ALIAS ]] || { echo "请指定远程主机 SSH 别名：设 ZETA_PROBE_SSH，或 git config zeta.probeSsh <别名>" >&2; exit 2; }
 
-read -r user host port jump < <(ssh -G -- "$PROBE_SSH_ALIAS" |
-  awk '$1 == "user" { u = $2 } $1 == "hostname" { h = $2 } $1 == "port" { p = $2 } $1 == "proxyjump" { j = $2 }
-    END { print u, h, p, (j == "" ? "none" : j) }')
-[[ $jump == none ]] || { echo "$PROBE_SSH_ALIAS 经跳板（$jump）：直连连不到同一处" >&2; exit 1; }
-home=$(ssh -o BatchMode=yes -- "$PROBE_SSH_ALIAS" 'printf %s "$HOME"')
-[[ -n $home ]] || { echo "连 $PROBE_SSH_ALIAS 取不到家目录" >&2; exit 1; }
-hostkey=$(ssh-keyscan -p "$port" -t ed25519 -- "$host" 2>/dev/null | awk '$2 == "ssh-ed25519" { print $3 }')
-[[ $hostkey =~ ^AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/=]+$ ]] || { echo "取不到 $host:$port 的 Ed25519 主机公钥" >&2; exit 1; }
-[[ $host == *:* ]] && direct_target="$user@[$host]:$port" || direct_target="$user@$host:$port"
-
-HOSTS="$home/.cache/zeta-dev/hosts"
-vd hub-prefs-set \
-  "remoteHosts=[{\"id\":\"r-real-claude\",\"name\":\"实测主机\",\"target\":\"$direct_target\",\"home\":\"$home\",\"cwd\":\"$home\",\"via\":\"direct\",\"hostKey\":\"$hostkey\"}]" \
-  "backend=r-real-claude" >/dev/null
+zeta_resolve_ssh "$PROBE_SSH_ALIAS"
+HOSTS="$SSH_HOME/.cache/zeta-dev/hosts"
+use_host r-real-claude 实测主机 "$SSH_TARGET" "$SSH_HOME" "$SSH_HOST_KEY"
 vd launch >/dev/null
 sleep 8
 

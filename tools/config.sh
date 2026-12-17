@@ -112,8 +112,3 @@ zeta_install_apk() {
     return 1
   fi
 }
-
-# zeta_install_emu_apk <包名> <APK>：模拟器安装快捷入口，复用 zeta_install_apk。
-zeta_install_emu_apk() {
-  zeta_install_apk emu "$EMU_SERIAL" "$1" "$2" 1
-}

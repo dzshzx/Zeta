@@ -1,6 +1,7 @@
 #!/bin/bash
+# phone-run: --no-launch
 # 每条核心 RPC 要多久：Zeta 直连远程主机，经测试版的 Go 中枢（core/diag/LatencyBench，只在测试版的 manifest 里登记）
-# 调用 system.cpu。先预热一次，再复用常驻连接跑 WARM 次（默认 20，每轮记录 warm 与 plain 两组），再经中枢断开重连
+# 调用 system.cpu。先预热一次，再复用常驻连接跑 WARM 次（默认 20），再经中枢断开重连
 # COLD 次（默认 5）。不起 Claude，不建会话。
 # 模拟器上连回工作站临时 sshd（经 adb reverse 暴露到 127.0.0.1，测试版的公钥由脚本加进临时 authorized_keys），
 # 不经外网，量的是直连的固定开销。真机上连工作站 ~/.ssh/config 里的别名 LATENCY_ALIAS（或 git config zeta.latencyAlias）：
@@ -26,29 +27,19 @@ trap cleanup EXIT
 trap 'exit 143' TERM INT
 
 if [[ $ZETA_DEVICE == emu ]]; then
-  start_remote_fixture --no-configure
+  start_remote_fixture --no-launch
   install_fake_claude "$HERE/fake/remote.jsonl"
-  user=$(id -un) host=127.0.0.1 port=$PROBE_SSH_PORT home=$PROBE_HOME hostkey=$PROBE_HOST_KEY
+  target="临时 sshd（127.0.0.1:$PROBE_SSH_PORT）"
+  launch_on_fixture
 else
   alias=$(zeta_config LATENCY_ALIAS latencyAlias)
   [[ -n $alias ]] || { echo "真机上要连哪台主机：设 LATENCY_ALIAS，或 git config zeta.latencyAlias <工作站 ssh 别名>"; exit 1; }
-  read -r user host port jump < <(ssh -G -- "$alias" |
-    awk '$1 == "user" { u = $2 } $1 == "hostname" { h = $2 } $1 == "port" { p = $2 } $1 == "proxyjump" { j = $2 }
-      END { print u, h, p, (j == "" ? "none" : j) }')
-  [[ $jump == none ]] || { echo "$alias 经跳板（$jump）：直连连不到同一处，量不了"; exit 1; }
-  home=$(ssh -o BatchMode=yes -- "$alias" 'printf %s "$HOME"')
-  hostkey=$(ssh-keyscan -p "$port" -t ed25519 -- "$host" 2>/dev/null | awk '$2 == "ssh-ed25519" { print $3 }')
+  zeta_resolve_ssh "$alias"
+  target=$SSH_TARGET
+  use_host r-latdirect 延迟-直连 "$SSH_TARGET" "$SSH_HOME" "$SSH_HOST_KEY"
+  vd launch >/dev/null
 fi
-[[ $host == *:* ]] && direct_target="$user@[$host]:$port" || direct_target="$user@$host:$port"
-[[ $hostkey =~ ^AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/=]+$ ]] || { echo "取不到 $direct_target 的 Ed25519 主机公钥"; exit 1; }
-[[ -n $home ]] || { echo "连 $direct_target 取不到家目录"; exit 1; }
-echo "直连：$direct_target；家目录 $home"
-
-vd hub-prefs-set \
-  "remoteHosts=[{\"id\":\"r-latdirect\",\"name\":\"延迟-直连\",\"target\":\"$direct_target\",\"home\":\"$home\",\"cwd\":\"$home\",\"via\":\"direct\",\"hostKey\":\"$hostkey\"}]" \
-  "backend=r-latdirect" >/dev/null
-vd launch >/dev/null
-[[ $ZETA_DEVICE != emu ]] || authorize_fixture_key
+echo "直连：$target"
 sleep 8 # 启动时连远程主机的那几条命令（会话列表、默认值）跑完，不和计时的抢
 
 if [[ $NETWORK == cellular ]]; then
@@ -60,7 +51,7 @@ if [[ $NETWORK == cellular ]]; then
   android 'cmd wifi set-wifi-enabled disabled' >/dev/null
   # 等 Wi-Fi 真关了、蜂窝网络可用
   for _ in $(seq 30); do
-    [[ $(android 'settings get global wifi_on' | tr -d '\r') == 0 ]] && android "ping -c 1 -W 3 $host >/dev/null 2>&1" && break
+    [[ $(android 'settings get global wifi_on' | tr -d '\r') == 0 ]] && android "ping -c 1 -W 3 $SSH_HOST >/dev/null 2>&1" && break
     sleep 2
   done
   [[ $(android 'settings get global wifi_on' | tr -d '\r') == 0 ]] || { echo "Wi-Fi 没关掉"; exit 1; }
@@ -83,18 +74,18 @@ stats() {
     END { if (NR) printf "%d 次，中位 %.0f，平均 %.0f，最少 %.0f，最多 %.0f\n", NR, NR % 2 ? a[(NR + 1) / 2] : (a[NR / 2] + a[NR / 2 + 1]) / 2, s / NR, a[1], a[NR] }'
 }
 {
-  echo "每条核心 RPC（system.cpu）从发出到收齐结果，毫秒；直连：$direct_target；网络：${NETWORK:-默认}"
-  for kind in warm plain cold; do
-    case $kind in warm) what=复用连接 ;; plain) what=复用连接不登录 ;; cold) what=重新握手 ;; esac
-    line=$(awk -v k=$kind '$1 == "sample" && $2 == "direct" && $3 == k && $5 == 0 { print $4 }' samples.txt | stats)
-    [[ -z $line ]] || echo "Zeta直连 $what：$line"
+  echo "每条核心 RPC（system.cpu）从发出到收齐结果，毫秒；直连：$target；网络：${NETWORK:-默认}"
+  for kind in warm cold; do
+    case $kind in warm) what=复用连接 ;; cold) what=重新握手 ;; esac
+    line=$(awk -v k=$kind '$1 == "sample" && $2 == k && $4 == 0 { print $3 }' samples.txt | stats)
+    [[ -z $line ]] || echo "$what：$line"
   done
 } | tee latency.txt
 
-bad=$(grep -E '^(skip|stderr) direct ' samples.txt || true)
-failed=$(awk '$1 == "sample" && $2 == "direct" && $5 != 0' samples.txt)
+bad=$(grep -E '^(skip|stderr) ' samples.txt || true)
+failed=$(awk '$1 == "sample" && $4 != 0' samples.txt)
 if [[ -n $bad$failed ]]; then
-  echo "直连路没量成："
+  echo "没量成："
   printf '%s\n' "$bad" "$failed" | grep -v '^$'
   exit 1
 fi

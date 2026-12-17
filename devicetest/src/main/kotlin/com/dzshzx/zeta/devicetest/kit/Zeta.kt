@@ -21,8 +21,6 @@ object Zeta {
 
     const val EXTRA_NEW_CHAT = "com.dzshzx.zeta.extra.NEW_CHAT"
 
-    const val EXTRA_SETTINGS_HOST = "com.dzshzx.zeta.extra.SETTINGS_HOST"
-
     const val EXTRA_SETTINGS_PAGE = "com.dzshzx.zeta.extra.SETTINGS_PAGE"
 
     const val EXTRA_CONVERSATION = "com.dzshzx.zeta.extra.CONVERSATION"

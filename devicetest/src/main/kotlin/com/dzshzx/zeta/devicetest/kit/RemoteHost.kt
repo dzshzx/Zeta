@@ -8,12 +8,12 @@ import org.json.JSONObject
 
 /**
  * 隔离的远程 SSH 测试主机夹具（由 `tools/devicetest` 在宿主机拉起临时 OpenSSH `sshd` 与本地控制端点， 经 `adb reverse` 暴露到模拟器
- * `127.0.0.1`，不依赖手机 Debian）。
+ * `127.0.0.1`）。
  *
  * 约定参数（`am instrument -e`）：
  * - `remoteHost`（默认 `127.0.0.1`）、`remotePort`、`remoteUser`、`remoteHome`、`remoteHostKey`（纯 base64）
  * - `remoteCtlUrl`、`remoteCtlToken`（控制端点，提供 `/exec` 与 `/restart-sshd`）
- * - `remoteKeyPath`（可选，设备侧临时私钥路径）、`remotePhoneBin`（可选，远端测试版 `zeta-phone-use` 路径）
+ * - `remotePhoneBin`（可选，远端测试版 `zeta-phone-use` 路径）
  */
 object RemoteHost {
     const val DEFAULT_ID = "r-devicetest"
@@ -50,9 +50,6 @@ object RemoteHost {
             val parts = raw.split(Regex("\\s+"))
             return if (parts.size >= 2 && parts[0].startsWith("ssh-")) parts[1] else raw
         }
-
-    val keyPath: String?
-        get() = Device.arg("remoteKeyPath")?.takeIf { it.isNotBlank() }
 
     val phoneBin: String?
         get() = Device.arg("remotePhoneBin")?.takeIf { it.isNotBlank() }
@@ -180,7 +177,7 @@ object RemoteHost {
         )
     }
 
-    /** 构造一条直连远程主机配置（`via=direct`）。 */
+    /** 一台远程主机存进中枢设置的样子。 */
     fun host(
         id: String = DEFAULT_ID,
         name: String = DEFAULT_NAME,
@@ -275,29 +272,6 @@ object RemoteHost {
     /** 结束测试版以断开全部直连 SSH 会话。 */
     fun dropConnections() {
         Zeta.forceStop()
-    }
-
-    /** 测试版进程树下是否存在外部 `ssh` 子进程（直连模式应始终为空）。 */
-    fun appSshPids(): Set<Int> {
-        val app = Zeta.pid() ?: return emptySet()
-        val parent = mutableMapOf<Int, Int>()
-        val name = mutableMapOf<Int, String>()
-        for (line in Device.sh("ps -A -o PID,PPID,NAME").lines().drop(1)) {
-            val f = line.trim().split(Regex("\\s+"))
-            val pid = f.getOrNull(0)?.toIntOrNull() ?: continue
-            parent[pid] = f.getOrNull(1)?.toIntOrNull() ?: continue
-            name[pid] = f.getOrNull(2).orEmpty()
-        }
-        return name.filterValues { it == "ssh" }.keys.filter { descends(it, app, parent) }.toSet()
-    }
-
-    private fun descends(pid: Int, root: Int, parent: Map<Int, Int>): Boolean {
-        var q = parent[pid]
-        while (q != null && q > 1) {
-            if (q == root) return true
-            q = parent[q]
-        }
-        return false
     }
 
     private fun postJson(path: String, body: ByteArray, readTimeoutMs: Int): String {

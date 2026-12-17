@@ -25,7 +25,7 @@ func TestParse(t *testing.T) {
 		}
 	}
 	bad := [][]string{
-		{}, {"nope"}, {"debian", "ls"}, {"debian", "--stdin", "cat"}, {"fake", "x.jsonl"}, {"fake", "--off"},
+		{}, {"nope"},
 		{"start", "1"}, {"start", "1", "2"}, {"tap", "1"}, {"tap", "1", "x"}, {"swipe", "1", "2", "3"},
 		{"key", "3; reboot"}, {"prefs"}, {"prefs", "a=b"}, {"prefs-set", "a b=c"}, {"prefs-set", "n:int=x"},
 		{"hub-prefs", "a", "b"}, {"hub-prefs", "a=b"}, {"hub-prefs-set"}, {"--release", "hub-prefs-set", "backend=local"},

@@ -16,13 +16,13 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * 量每条核心 RPC 从发出到收齐结果要多久：设置里的每台远程主机统一经 Go 中枢调用 `system.cpu`（[callCore]）。
- * 几条路轮流跑，网络时好时坏不会只落在一条上。每条路先跑一次预热（还没连上的这时连上），再复用常驻连接跑 warm 次（每轮记录 `warm` 与 `plain` 两组）；
- * 再每次经中枢断开连接（[SshBridge.dropAll]）、跑 cold 次（每次重新握手）。跑完关掉连接。
+ * 几台主机轮流跑，网络时好时坏不会只落在一台上。每台先跑一次预热（还没连上的这时连上），再复用常驻连接跑 warm 次； 再每次经中枢断开连接（[SshBridge.dropAll]）、跑
+ * cold 次（每次重新握手）。跑完关掉连接。
  *
- * 结果写进 logcat（标签 [TAG]）：每次一行 `sample <连法> <warmup|warm|plain|cold> <毫秒> <退出码>`（连法是 direct）， 用不了的路一行
- * `skip`，最后一行 `done`。tools/phone-probes/remote-latency.sh 发起并收集。 只在测试版的 manifest
- * 里登记（app/src/debug），不导出，只有 root、system 发得进来： am broadcast -n
- * com.dzshzx.zeta.dev/com.dzshzx.zeta.core.diag.LatencyBench [--ei warm 20] [--ei cold 5]
+ * 结果写进 logcat（标签 [TAG]）：每次一行 `sample <warmup|warm|cold> <毫秒> <退出码>`， 用不了的主机一行 `skip`，最后一行
+ * `done`。tools/phone-probes/remote-latency.sh 发起并收集。 只在测试版的 manifest 里登记（app/src/debug），不导出，只有
+ * root、system 发得进来： am broadcast -n com.dzshzx.zeta.dev/com.dzshzx.zeta.core.diag.LatencyBench
+ * [--ei warm 20] [--ei cold 5]
  */
 class LatencyBench : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -59,14 +59,11 @@ class LatencyBench : BroadcastReceiver() {
         backends
             .filterNot { it in ready }
             .forEach {
-                Log.w(TAG, "skip direct ${deviceSettings.unavailable(it)}")
+                Log.w(TAG, "skip ${deviceSettings.unavailable(it)}")
             }
         ready.forEach { sample(bridge, it, "warmup") }
         repeat(warm) {
-            ready.forEach {
-                sample(bridge, it, "warm")
-                sample(bridge, it, "plain")
-            }
+            ready.forEach { sample(bridge, it, "warm") }
         }
         repeat(cold) {
             ready.forEach {
@@ -93,12 +90,12 @@ class LatencyBench : BroadcastReceiver() {
         val ms = (System.nanoTime() - start) / 1_000_000.0
         Log.i(
             TAG,
-            "sample direct $kind ${String.format(Locale.ROOT, "%.1f", ms)} $exitCode",
+            "sample $kind ${String.format(Locale.ROOT, "%.1f", ms)} $exitCode",
         )
         if (exitCode != 0)
             Log.w(
                 TAG,
-                "stderr direct ${DiagEvents.tail(stderr, lines = 2)}",
+                "stderr ${DiagEvents.tail(stderr, lines = 2)}",
             )
     }
 
