@@ -171,6 +171,9 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
         get() =
             prefs.getString("updateDevCert", null)?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
 
+    /** 去掉旧版留下、现在没有对应设置项的一个键。 */
+    internal fun forget(key: String) = prefs.edit().remove(key).apply()
+
     /** 存下来的全部设置的一份快照（备份导出、导入前比对用）。 */
     fun snapshot(): Map<String, *> = HashMap(prefs.all)
 
