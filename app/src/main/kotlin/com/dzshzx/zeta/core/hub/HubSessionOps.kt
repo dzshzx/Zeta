@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core.hub
 import com.dzshzx.zeta.core.ActionConfirm
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.SessionList
+import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
@@ -17,6 +18,8 @@ import com.dzshzx.zeta.core.hub.wire.PinsImportParamsWire
 import com.dzshzx.zeta.core.hub.wire.PinsListReplyWire
 import com.dzshzx.zeta.core.hub.wire.SessionArchiveParamsWire
 import com.dzshzx.zeta.core.hub.wire.SessionBatchParamsWire
+import com.dzshzx.zeta.core.hub.wire.SessionLookupAnyParamsWire
+import com.dzshzx.zeta.core.hub.wire.SessionLookupAnyReplyWire
 import com.dzshzx.zeta.core.hub.wire.SessionMoveParamsWire
 import com.dzshzx.zeta.core.hub.wire.SessionRefWire
 import com.dzshzx.zeta.core.hub.wire.SessionRenameParamsWire
@@ -355,6 +358,33 @@ internal constructor(
             notifyOnError = true,
             resyncOnError = true,
         )
+
+    /** 跨全部已启用远程主机并行按会话 id 查找概要（`sessions.lookup_any`），任一命中即中断其余慢连。耗时，别在主线程调用。 */
+    fun lookupAny(id: String, preferredBackend: String = ""): SessionSummary? {
+        if (id.isEmpty()) return null
+        val client = runtime.ensureReadyClient("sessions") ?: return null
+        return runCatching {
+            val reply =
+                HubWireJson.decode(
+                    SessionLookupAnyReplyWire.serializer(),
+                    client
+                        .call(
+                            "sessions.lookup_any",
+                            HubWireJson.encodeObject(
+                                SessionLookupAnyParamsWire.serializer(),
+                                SessionLookupAnyParamsWire(
+                                    id = id,
+                                    preferredBackend = preferredBackend,
+                                ),
+                            ),
+                        )
+                        .jsonObject,
+                    "sessions.lookup_any",
+                )
+            if (reply.found) reply.session?.let(HubSessionDecoder::toSessionSummary) else null
+        }
+            .getOrNull()
+    }
 
     fun checkDevice(id: String): DeviceCheckResult {
         val client =

@@ -126,6 +126,7 @@ internal data class HubDeviceCoreSettings(
 internal data class HubDevicesPatch(
     val full: Boolean,
     val remoteHosts: List<RemoteHost>? = null,
+    val devicesDegraded: Boolean = false,
     val defaultHarnesses: Map<String, String> = emptyMap(),
     val coreSettingsByBackend: Map<String, HubDeviceCoreSettings> = emptyMap(),
     val descriptions: Map<DeviceHarnessKey, HarnessDesc> = emptyMap(),
@@ -151,6 +152,7 @@ internal object HubDevicesDecoder {
         return HubDevicesPatch(
             full = false,
             remoteHosts = decoded?.remotes,
+            devicesDegraded = wire.devicesDegraded,
             defaultHarnesses = decoded?.defaultHarnesses.orEmpty(),
             coreSettingsByBackend = decoded?.coreSettingsByBackend.orEmpty(),
             descriptions = decoded?.descriptions.orEmpty(),
@@ -164,6 +166,7 @@ internal object HubDevicesDecoder {
         return HubDevicesPatch(
             full = true,
             remoteHosts = decoded.remotes,
+            devicesDegraded = state.devicesDegraded,
             defaultHarnesses = decoded.defaultHarnesses,
             coreSettingsByBackend = decoded.coreSettingsByBackend,
             descriptions = decoded.descriptions,

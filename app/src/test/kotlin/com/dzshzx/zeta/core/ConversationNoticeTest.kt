@@ -108,6 +108,25 @@ class ConversationNoticeTest {
     }
 
     @Test
+    fun outOfRangeButtonBroadcastIsIgnoredBeforeAnswering() {
+        val (rt, transport) = runtime(InMemoryHubTransport().installDefaultConvHandlers())
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
+        chat.core { it.copy(prompts = listOf(bash("rcv-bad-idx"))) }
+        rt.host.flushSync()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val template = shadowOf(statusNotification()!!.actions.first().actionIntent).savedIntent
+
+        for (badIndex in listOf(-1, AlertNotice.MAX_BUTTONS, 99)) {
+            val bad = android.content.Intent(template).putExtra("index", badIndex)
+            AlertReplyReceiver().onReceive(app, bad)
+        }
+        rt.host.flushSync()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(transport.calls("answer").isEmpty())
+    }
+
+    @Test
     fun waitingAlertsAndFloatsTheIsland() {
         val (rt, _) = runtime()
         rt.conversations.foreground = false

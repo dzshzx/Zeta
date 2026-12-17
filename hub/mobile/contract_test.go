@@ -32,7 +32,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"dirpicker.open", "dirpicker.go", "dirpicker.set", "dirpicker.confirm", "dirpicker.close", "device.setcwd",
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.suggest", "composer.complete", "composer.settings_command",
-		"core", "claudecfg.defaults", "claudecfg.effort", "claudecfg.local", "claudecfg.setlocal", "claudecfg.models",
+		"core", "sessions.lookup_any", "claudecfg.defaults", "claudecfg.effort", "claudecfg.local", "claudecfg.setlocal", "claudecfg.models",
 		"watch", "swarm", "swarm.earlier", "agent_tree", "agent_tree.message",
 	} {
 		if !slices.Contains(methods, mustHave) {

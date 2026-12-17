@@ -45,6 +45,7 @@ type ChatLink struct {
 
 // Call 是发来的一个请求。
 type Call struct {
+	Ctx    context.Context
 	Method string
 	Params map[string]any
 }
@@ -65,13 +66,13 @@ func (c Call) JSON() string {
 	return string(b)
 }
 
-func (l *ChatLink) Call(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
+func (l *ChatLink) Call(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
 	l.mu.Lock()
 	if l.closed {
 		l.mu.Unlock()
 		return nil, errors.New("和 zeta-helper serve 的连接已关闭")
 	}
-	c := Call{Method: method, Params: params}
+	c := Call{Ctx: ctx, Method: method, Params: params}
 	if method == "quota.watch" {
 		l.quotaWatches = append(l.quotaWatches, c)
 		l.mu.Unlock()

@@ -30,6 +30,7 @@ type StateDelta struct {
 	Cursor           string     `json:"cursor,omitempty"`
 	State            *State     `json:"state,omitempty"`
 	Devices          *[]Device  `json:"devices,omitempty"`
+	DevicesDegraded  bool       `json:"devices_degraded,omitempty"`
 	BusySendMode     *string    `json:"busy_send_mode,omitempty"`
 	Listed           *string    `json:"listed,omitempty"`
 	Backend          *string    `json:"backend,omitempty"`
@@ -190,6 +191,7 @@ func (c *Core) fillTopLevelDelta(d *StateDelta, prev, next deltaCursor, removed 
 	if next.Hub.Devices != prev.Hub.Devices {
 		devices := c.buildDevices()
 		d.Devices = &devices
+		d.DevicesDegraded = h.Settings().LoadError() != nil
 	}
 	if next.BusySend != prev.BusySend {
 		mode := string(h.Settings().BusySendMode())
@@ -344,6 +346,7 @@ func (c *Core) buildFullState(seq uint64, fgID string, convs []*hub.Chat, locale
 		Backend:          h.Backend(),
 		Problem:          h.Problem(),
 		Devices:          c.buildDevices(),
+		DevicesDegraded:  h.Settings().LoadError() != nil,
 		Sessions:         c.buildSessions(locale),
 		ForegroundConvID: fgID,
 		Conversations:    make([]Chat, 0, len(convs)),
@@ -387,6 +390,7 @@ func ApplyDelta(prev State, d StateDelta) State {
 	next.Seq = d.Seq
 	if d.Devices != nil {
 		next.Devices = slices.Clone(*d.Devices)
+		next.DevicesDegraded = d.DevicesDegraded
 	}
 	if d.BusySendMode != nil {
 		next.BusySendMode = *d.BusySendMode

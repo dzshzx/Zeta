@@ -100,8 +100,8 @@ func TestRemovingAHostForgetsItsSettings(t *testing.T) {
 
 func TestMissingAndBrokenFiles(t *testing.T) {
 	s, err := Load(t.TempDir())
-	if err != nil || s.Backend() != "" || s.PaneAll() || s.Hosts() != nil || s.Pins() != nil {
-		t.Errorf("empty settings: %v backend=%q", err, s.Backend())
+	if err != nil || s.LoadError() != nil || s.Backend() != "" || s.PaneAll() || s.Hosts() != nil || s.Pins() != nil {
+		t.Errorf("empty settings: %v loadErr=%v backend=%q", err, s.LoadError(), s.Backend())
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "zeta.json")
@@ -109,11 +109,20 @@ func TestMissingAndBrokenFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err = Load(dir)
-	if err == nil || s.Backend() != "" {
-		t.Errorf("broken file: %v backend=%q", err, s.Backend())
+	if err == nil || s.LoadError() == nil || s.Backend() != "" {
+		t.Errorf("broken file: %v loadErr=%v backend=%q", err, s.LoadError(), s.Backend())
 	}
 	if err := s.SetBackend("r-1"); err != nil {
 		t.Fatal(err)
+	}
+	if s.LoadError() == nil {
+		t.Error("仅写 backend 不应清除设备清单降级标记")
+	}
+	if err := s.SetHosts([]sshlink.Host{{ID: "r-1", Target: "me@box"}}); err != nil {
+		t.Fatal(err)
+	}
+	if s.LoadError() != nil {
+		t.Errorf("重写主机清单后应清除降级标记：%v", s.LoadError())
 	}
 	if data, _ := os.ReadFile(path); !strings.Contains(string(data), `"backend":{"t":"s","v":"r-1"}`) {
 		t.Errorf("rewritten %s", data)
@@ -134,8 +143,14 @@ func TestUnreadableFileIsNotOverwritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err := Load(dir)
-	if err == nil || s.Backend() != "" {
-		t.Fatalf("读不出来的设置文件：%v backend=%q", err, s.Backend())
+	if err == nil || s.LoadError() == nil || s.Backend() != "" {
+		t.Fatalf("读不出来的设置文件：%v loadErr=%v backend=%q", err, s.LoadError(), s.Backend())
+	}
+	if err := s.SetHosts([]sshlink.Host{{ID: "r-1", Target: "me@box"}}); err == nil {
+		t.Fatal("设置文件没读出来，写主机清单却没报错")
+	}
+	if s.LoadError() == nil {
+		t.Fatal("写主机清单失败后不应清除降级标记")
 	}
 	if err := s.SetBackend("r-1"); err == nil {
 		t.Fatal("设置文件没读出来，写它却没报错")

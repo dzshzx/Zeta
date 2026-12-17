@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleRule
@@ -59,7 +60,10 @@ class HubHostLifecycleTest {
     private fun resetSharedState() {
         ScheduleStore.update(app) { emptyList() }
         NotifyRuleStore.update(app) { emptyList() }
-        Settings.of(app).apply { phoneTools = true }
+        Settings.of(app).apply {
+            phoneTools = true
+            assistantBackend = null
+        }
     }
 
     @Test
@@ -244,6 +248,30 @@ class HubHostLifecycleTest {
 
         assertEquals(listOf("t-keep-a", "t-keep"), ScheduleStore.load(app).map { it.id })
         assertEquals(listOf("n-keep-a", "n-keep"), NotifyRuleStore.load(app).map { it.id })
+    }
+
+    @Test
+    fun degradedHubDevicesSnapshotDoesNotPruneSchedulesOrNotifyRules() {
+        ScheduleStore.update(app) { listOf(sampleTask("t-keep", "r-work")) }
+        NotifyRuleStore.update(app) { listOf(sampleRule("n-keep", "r-work")) }
+        Settings.of(app).assistantBackend = "r-work"
+        val transport =
+            InMemoryHubTransport()
+                .setSnapshot(StateWire(seq = 1L, devices = emptyList(), devicesDegraded = true))
+        val runtime =
+            testRuntime(
+                    app = app,
+                    transport = transport,
+                    keyFactory = { SshKey.generate("zeta-degraded") },
+                    keyStore = MemorySshKeyStore(),
+                )
+                .also(runtimes::add)
+        runtime.host.flushSync()
+        shadowOf(app.mainLooper).idle()
+
+        assertEquals(listOf("t-keep"), ScheduleStore.load(app).map { it.id })
+        assertEquals(listOf("n-keep"), NotifyRuleStore.load(app).map { it.id })
+        assertEquals("r-work", runtime.settings.assistantBackend)
     }
 
     private fun writeFakeHubScript(rpcLog: File): File =

@@ -21,6 +21,7 @@ class AlertReplyReceiver : BroadcastReceiver() {
         val key = intent.getStringExtra(EXTRA_KEY) ?: return
         val requestId = intent.getStringExtra(EXTRA_REQUEST) ?: return
         val index = intent.getIntExtra(EXTRA_INDEX, -1)
+        if (index !in 0 until AlertNotice.MAX_BUTTONS) return
         runCatching {
             context.applicationContext
                 .getSystemService(PowerManager::class.java)

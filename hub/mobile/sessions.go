@@ -1,10 +1,13 @@
 package mobile
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/egoist/mygo/i18n"
@@ -152,7 +155,17 @@ type (
 		TargetPinned *bool       `json:"target_pinned,omitempty"`
 		Below        bool        `json:"below"`
 	}
+	lookupAnyParams struct {
+		ID               string `json:"id"`
+		PreferredBackend string `json:"preferred_backend,omitempty"`
+	}
 )
+
+// LookupAnyReply 是 sessions.lookup_any 的应答：命中时 Found 为真并带 Session。
+type LookupAnyReply struct {
+	Found   bool     `json:"found"`
+	Session *Session `json:"session,omitempty"`
+}
 
 // Exported 是 export 答的：存成的文件名和 Markdown。
 type Exported struct {
@@ -160,7 +173,10 @@ type Exported struct {
 	Content string `json:"content"`
 }
 
-const exportTimeout = 90 * time.Second
+const (
+	exportTimeout           = 90 * time.Second
+	sessionLookupAnyTimeout = 10 * time.Second
+)
 
 func init() {
 	onLoop("pin", func(c *Core, p sessionRef) (any, error) {
@@ -254,6 +270,118 @@ func init() {
 		}
 		return OKReply{OK: c.hub.Move(s, target, targetPinned, p.Below, c.failed(""))}, nil
 	})
+	blocking("sessions.lookup_any", func(c *Core, p lookupAnyParams) (any, error) {
+		return c.lookupAnySession(p.ID, p.PreferredBackend)
+	})
+}
+
+func (c *Core) lookupAnySession(id, preferredBackend string) (LookupAnyReply, error) {
+	if id == "" {
+		return LookupAnyReply{}, nil
+	}
+	type target struct {
+		backend string
+		remote  *hub.Remote
+	}
+	closed := true
+	var cached *Session
+	var targets []target
+	c.Do(func() {
+		closed = false
+		hosts := c.hub.Hosts()
+		order := make([]string, 0, len(hosts))
+		seen := make(map[string]bool, len(hosts))
+		add := func(bid string) {
+			if bid == "" || seen[bid] {
+				return
+			}
+			for _, x := range hosts {
+				if x.ID == bid && !x.Off {
+					seen[bid] = true
+					order = append(order, bid)
+					return
+				}
+			}
+		}
+		add(preferredBackend)
+		for _, x := range hosts {
+			add(x.ID)
+		}
+		for _, bid := range order {
+			if s, ok := c.hub.Session(bid, id); ok && s.File != "" {
+				sess := mobileSessionFromHostlink(s)
+				cached = &sess
+				return
+			}
+		}
+		for _, bid := range order {
+			if r := c.hub.Remote(bid); r != nil {
+				targets = append(targets, target{backend: bid, remote: r})
+			}
+		}
+	})
+	if closed {
+		return LookupAnyReply{}, errClosed
+	}
+	if cached != nil {
+		return LookupAnyReply{Found: true, Session: cached}, nil
+	}
+	if len(targets) == 0 {
+		return LookupAnyReply{}, nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), sessionLookupAnyTimeout)
+	defer cancel()
+
+	type outcome struct {
+		session hostlink.Session
+		found   bool
+		err     error
+	}
+	ch := make(chan outcome, len(targets))
+	for _, t := range targets {
+		sshlink.Go("mobile.lookup_any", func() {
+			s, ok, err := hub.LookupRemoteSession(ctx, t.remote, t.backend, id)
+			ch <- outcome{session: s, found: ok, err: err}
+		})
+	}
+	var firstErr error
+	anySuccess := false
+	for range targets {
+		res := <-ch
+		if res.found {
+			cancel()
+			sess := mobileSessionFromHostlink(res.session)
+			return LookupAnyReply{Found: true, Session: &sess}, nil
+		}
+		if res.err == nil {
+			anySuccess = true
+		} else if firstErr == nil && !errors.Is(res.err, context.Canceled) {
+			firstErr = res.err
+		}
+	}
+	if !anySuccess && firstErr != nil {
+		return LookupAnyReply{}, firstErr
+	}
+	return LookupAnyReply{}, nil
+}
+
+func mobileSessionFromHostlink(s hostlink.Session) Session {
+	return Session{
+		Backend:     s.Backend,
+		ID:          s.ID,
+		Harness:     s.Harness,
+		Title:       s.Title,
+		Updated:     s.Updated,
+		Pinned:      s.Pinned,
+		External:    s.External,
+		Ended:       s.Ended,
+		Archived:    s.Archived,
+		File:        s.File,
+		Cwd:         s.Cwd,
+		Preview:     s.Preview,
+		PreviewCode: s.PreviewCode,
+	}
 }
 
 func (c *Core) deleteSessions(refs []sessionRef) error {

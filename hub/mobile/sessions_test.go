@@ -2,6 +2,8 @@ package mobile
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -371,5 +373,77 @@ func TestDroppedActivityResendsSessions(t *testing.T) {
 				t.Fatalf("后台对话还列着：%+v", dc.state.Side.Background)
 			}
 		})
+	}
+}
+
+func TestLookupAnyParallelCancelsSlowHost(t *testing.T) {
+	c, d := newCore(t)
+	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
+
+	p1 := call[Probed](t, c, "probe", map[string]string{"target": "me@slow"})
+	call[AddReply](t, c, "add", map[string]string{"token": p1.Token})
+	p2 := call[Probed](t, c, "probe", map[string]string{"target": "me@fast"})
+	call[AddReply](t, c, "add", map[string]string{"token": p2.Token})
+	devs := fullState(t, c).Devices
+	if len(devs) != 2 {
+		t.Fatalf("want 2 devices, got %+v", devs)
+	}
+	slowID, fastID := devs[0].ID, devs[1].ID
+
+	slowStarted := make(chan struct{})
+	slowCanceled := make(chan struct{})
+	d.Handle("sessions.lookup", func(l *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
+		if l.Host == slowID {
+			close(slowStarted)
+			<-req.Ctx.Done()
+			close(slowCanceled)
+			return nil, req.Ctx.Err()
+		}
+		if l.Host == fastID {
+			<-slowStarted
+			return json.RawMessage(`[{"id":"s-target","file":"/home/fast/s-target.jsonl","cwd":"/w","title":"快速命中","live":true,"harness":"claude"}]`), nil
+		}
+		return json.RawMessage(`[]`), nil
+	})
+
+	got := call[LookupAnyReply](t, c, "sessions.lookup_any", map[string]string{
+		"id":                "s-target",
+		"preferred_backend": slowID,
+	})
+	if !got.Found || got.Session == nil || got.Session.Backend != fastID || got.Session.ID != "s-target" || got.Session.Title != "快速命中" {
+		t.Fatalf("lookup_any = %+v, want fastID=%s s-target", got, fastID)
+	}
+	select {
+	case <-slowCanceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("fast host hit should cancel slow host lookup immediately")
+	}
+}
+
+func TestBrokenSettingsMarksDevicesDegraded(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "zeta.json"), []byte("{corrupt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := settings.Load(dir)
+	if err == nil {
+		t.Fatal("expected broken settings error")
+	}
+	d := hubtest.NewDevices()
+	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
+	c := New(s, testPorts(d), nil)
+	c.Do(c.hub.Start)
+	t.Cleanup(c.Close)
+
+	dc := newDeltaClient(t, c)
+	if !dc.state.DevicesDegraded || len(dc.state.Devices) != 0 {
+		t.Fatalf("broken settings full state should mark devices_degraded=true: %+v", dc.state)
+	}
+
+	p := call[Probed](t, c, "probe", map[string]string{"target": "me@recovered"})
+	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
+	dc.pull(t, c)
+	if dc.state.DevicesDegraded || len(dc.state.Devices) != 1 {
+		t.Fatalf("adding host should clear devices_degraded: degraded=%v devices=%d", dc.state.DevicesDegraded, len(dc.state.Devices))
 	}
 }
