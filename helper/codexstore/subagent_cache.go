@@ -184,10 +184,9 @@ func cloneSubagentEvents(src []conv.SubagentEvent) []conv.SubagentEvent {
 type subagentStateCheckpoint struct {
 	stat       fsutil.FileStat
 	line       int64
-	offset     int64 // 仅普通 .jsonl 使用，一定对齐在 '\n' 之后
+	offset     int64 // 一定对齐在 '\n' 之后
 	headAnchor []byte
 	tailAnchor []byte
-	isZst      bool
 	hasPrompt  bool
 	builder    *timelineBuilder // 不可变深拷贝快照
 }
@@ -313,17 +312,11 @@ func (c *subagentStateCache) put(cleanPath string, cp *subagentStateCheckpoint, 
 }
 
 func sameFileIdentity(a, b *subagentStateCheckpoint) bool {
-	if a.isZst != b.isZst {
-		return false
-	}
 	if a.stat.Ino != 0 && b.stat.Ino != 0 && a.stat.Ino != b.stat.Ino {
 		return false
 	}
 	n := min(len(a.headAnchor), len(b.headAnchor))
 	if n > 0 && !bytes.Equal(a.headAnchor[:n], b.headAnchor[:n]) {
-		return false
-	}
-	if a.isZst && a.stat != b.stat {
 		return false
 	}
 	return true
@@ -397,7 +390,7 @@ func matchFileAnchors(f *os.File, size int64, head, tail []byte) bool {
 }
 
 func validatePlainCheckpoint(path string, cp *subagentStateCheckpoint) (*os.File, fsutil.FileStat, bool) {
-	if cp == nil || cp.isZst || cp.offset <= 0 {
+	if cp == nil || cp.offset <= 0 {
 		return nil, fsutil.FileStat{}, false
 	}
 	f, curStat, err := fsutil.OpenRegularFile(path)
@@ -419,69 +412,23 @@ func validatePlainCheckpoint(path string, cp *subagentStateCheckpoint) (*os.File
 	return f, curStat, true
 }
 
-func validateZstCheckpoint(path string, cp *subagentStateCheckpoint) (fsutil.FileStat, bool) {
-	if cp == nil || !cp.isZst {
-		return fsutil.FileStat{}, false
-	}
-	f, curStat, err := fsutil.OpenRegularFile(path)
-	if err != nil {
-		return fsutil.FileStat{}, false
-	}
-	defer f.Close()
-	if curStat != cp.stat {
-		return fsutil.FileStat{}, false
-	}
-	if !matchFileAnchors(f, curStat.Size, cp.headAnchor, cp.tailAnchor) {
-		return fsutil.FileStat{}, false
-	}
-	return curStat, true
-}
-
 type subagentSeedOutcome struct {
 	builder     *timelineBuilder
 	hasPrompt   bool
 	stat        fsutil.FileStat
-	offset      int64 // >= 0 表示普通 .jsonl 已对齐到 '\n' 后的精确偏移；-1 表示不写检查点
+	offset      int64 // >= 0 表示已对齐到 '\n' 后的精确偏移；-1 表示不写检查点
 	headAnchor  []byte
 	tailAnchor  []byte
-	isZst       bool
 	matchedLine int64
 	invalidated bool
 }
 
 func seedSubagentState(cleanPath, codexDir, sid string, startLine int64) subagentSeedOutcome {
-	isZst := strings.HasSuffix(cleanPath, ".zst")
+	if strings.HasSuffix(cleanPath, ".zst") {
+		return fullSeedZstSubagentState(cleanPath, codexDir, sid, startLine)
+	}
 	candidates := defaultSubagentStateCache.lookupCandidates(cleanPath, startLine)
 	invalidated := false
-
-	if isZst {
-		for _, cp := range candidates {
-			curStat, ok := validateZstCheckpoint(cleanPath, cp)
-			if !ok {
-				invalidated = true
-				continue
-			}
-			if cp.line == startLine {
-				defaultSubagentMetrics.stateHits.Add(1)
-				return subagentSeedOutcome{
-					builder:     cp.builder.cloneSubagentState(),
-					hasPrompt:   cp.hasPrompt,
-					stat:        curStat,
-					offset:      -1,
-					headAnchor:  cp.headAnchor,
-					tailAnchor:  cp.tailAnchor,
-					isZst:       true,
-					matchedLine: cp.line,
-					invalidated: invalidated,
-				}
-			}
-		}
-		if invalidated {
-			defaultSubagentStateCache.invalidate(cleanPath)
-		}
-		return fullSeedZstSubagentState(cleanPath, codexDir, sid, startLine, invalidated)
-	}
-
 	for _, cp := range candidates {
 		f, curStat, ok := validatePlainCheckpoint(cleanPath, cp)
 		if !ok {
@@ -535,13 +482,13 @@ func seedSubagentState(cleanPath, codexDir, sid string, startLine int64) subagen
 }
 
 func scanPlainPrefix(
-	f *os.File,
+	src io.Reader,
 	b *timelineBuilder,
 	fromLine, stopLine int64,
 	startOffset int64,
 	headAnchor, tailAnchor []byte,
 ) (hasPrompt bool, endOffset int64, head, tail []byte, complete bool) {
-	br := bufio.NewReaderSize(f, 64*1024)
+	br := bufio.NewReaderSize(src, 64*1024)
 	curOffset := startOffset
 	head, tail = headAnchor, tailAnchor
 	scanned := fromLine
@@ -594,48 +541,15 @@ func fullSeedPlainSubagentState(cleanPath, codexDir, sid string, stopLine int64,
 	}
 }
 
-func fullSeedZstSubagentState(cleanPath, codexDir, sid string, stopLine int64, invalidated bool) subagentSeedOutcome {
+// fullSeedZstSubagentState 从归档全文扫到 stopLine。生产读归档总是整份从头解析（见 harness 的 ReadSubagentChunk），这里不留检查点。
+func fullSeedZstSubagentState(cleanPath, codexDir, sid string, stopLine int64) subagentSeedOutcome {
 	defaultSubagentMetrics.stateFullScans.Add(1)
-	b := newSubagentTimelineBuilder(codexDir, sid)
-	raw, st, head, tail, err := readSubagentZstCached(cleanPath)
-	if err != nil {
-		return subagentSeedOutcome{builder: b, offset: -1, isZst: true, invalidated: invalidated}
+	out := subagentSeedOutcome{builder: newSubagentTimelineBuilder(codexDir, sid), offset: -1}
+	if raw, _, err := readSubagentZstCached(cleanPath); err == nil {
+		out.hasPrompt, _, _, _, _ = scanPlainPrefix(bytes.NewReader(raw), out.builder, 0, stopLine, 0, nil, nil)
+		clearPendingViewResults(out.builder)
 	}
-	data := raw
-	hasPrompt := false
-	var scanned int64
-	allNewline := true
-	for ; scanned < stopLine && len(data) > 0; scanned++ {
-		nl := bytes.IndexByte(data, '\n')
-		var line []byte
-		if nl >= 0 {
-			line, data = data[:nl], data[nl+1:]
-		} else {
-			line, data = data, nil
-			allNewline = false
-		}
-		defaultSubagentMetrics.stateSeedLines.Add(1)
-		b.consumeRaw(line, 0)
-		if !hasPrompt && slices.ContainsFunc(b.tl.Events, isUserPromptEvent) {
-			hasPrompt = true
-		}
-		b.tl.Events = b.tl.Events[:0]
-		b.tl.Owners = b.tl.Owners[:0]
-	}
-	clearPendingViewResults(b)
-	if scanned < stopLine || !allNewline {
-		st = fsutil.FileStat{}
-	}
-	return subagentSeedOutcome{
-		builder:     b,
-		hasPrompt:   hasPrompt,
-		stat:        st,
-		offset:      -1,
-		headAnchor:  head,
-		tailAnchor:  tail,
-		isZst:       true,
-		invalidated: invalidated,
-	}
+	return out
 }
 
 func newSubagentTimelineBuilder(codexDir, sid string) *timelineBuilder {
@@ -662,6 +576,15 @@ type subagentZstEntry struct {
 	parsed     bool
 	events     []conv.SubagentEvent
 	nextLine   int64
+}
+
+// cost 是条目占的内存：解析出的事件约和原文一样大。
+func (e *subagentZstEntry) cost() int64 {
+	n := int64(len(e.raw))
+	if e.parsed {
+		n *= 2
+	}
+	return n
 }
 
 type subagentZstCache struct {
@@ -719,32 +642,28 @@ func (c *subagentZstCache) put(entry *subagentZstEntry) {
 	defer c.mu.Unlock()
 	if int64(len(entry.raw)) > c.maxItemBytes {
 		if elem := c.byPath[entry.path]; elem != nil {
-			old := elem.Value.(*subagentZstEntry)
-			c.order.Remove(elem)
-			delete(c.byPath, old.path)
-			c.totalBytes -= int64(len(old.raw))
+			c.drop(elem)
 		}
 		return
 	}
 	if elem := c.byPath[entry.path]; elem != nil {
-		old := elem.Value.(*subagentZstEntry)
-		c.totalBytes -= int64(len(old.raw))
-		elem.Value = entry
-		c.totalBytes += int64(len(entry.raw))
-		c.order.MoveToFront(elem)
-	} else {
-		c.byPath[entry.path] = c.order.PushFront(entry)
-		c.totalBytes += int64(len(entry.raw))
+		c.drop(elem)
 	}
+	c.byPath[entry.path] = c.order.PushFront(entry)
+	c.totalBytes += entry.cost()
+	c.evict()
+}
+
+func (c *subagentZstCache) drop(elem *list.Element) {
+	old := elem.Value.(*subagentZstEntry)
+	c.order.Remove(elem)
+	delete(c.byPath, old.path)
+	c.totalBytes -= old.cost()
+}
+
+func (c *subagentZstCache) evict() {
 	for c.order.Len() > c.maxEntries || (c.totalBytes > c.maxBytes && c.order.Len() > 1) {
-		back := c.order.Back()
-		if back == nil {
-			break
-		}
-		old := back.Value.(*subagentZstEntry)
-		c.order.Remove(back)
-		delete(c.byPath, old.path)
-		c.totalBytes -= int64(len(old.raw))
+		c.drop(c.order.Back())
 	}
 }
 
@@ -776,78 +695,45 @@ func (c *subagentZstCache) lookupParsed(cleanPath string, data []byte) ([]conv.S
 	return cloneSubagentEvents(entry.events), entry.nextLine, true
 }
 
-func (c *subagentZstCache) isStrictPrefix(cleanPath string, data []byte) bool {
-	c.mu.Lock()
-	elem := c.byPath[cleanPath]
-	if elem == nil {
-		c.mu.Unlock()
-		return false
+// storeParsed 记下归档全文 data 解析出的事件；data 不是缓存里那一份全文时不记。
+func (c *subagentZstCache) storeParsed(cleanPath string, data []byte, events []conv.SubagentEvent, nextLine int64) {
+	entry := c.get(cleanPath)
+	if entry == nil || entry.parsed || !bytes.Equal(entry.raw, data) {
+		return
 	}
-	raw := elem.Value.(*subagentZstEntry).raw
-	c.mu.Unlock()
-	return len(data) < len(raw) && bytes.HasPrefix(raw, data)
+	updated := *entry
+	updated.parsed = true
+	updated.events = cloneSubagentEvents(events)
+	updated.nextLine = nextLine
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if cur := c.byPath[cleanPath]; cur != nil && cur.Value.(*subagentZstEntry) == entry {
+		cur.Value = &updated
+		c.totalBytes += updated.cost() - entry.cost()
+		c.evict()
+	}
 }
 
-func (c *subagentZstCache) storeParsed(cleanPath string, data []byte, events []conv.SubagentEvent, nextLine int64) (fsutil.FileStat, []byte, []byte, bool) {
-	f, curStat, err := fsutil.OpenRegularFile(cleanPath)
-	if err != nil {
-		return fsutil.FileStat{}, nil, nil, false
-	}
-	defer f.Close()
-
-	c.mu.Lock()
-	elem := c.byPath[cleanPath]
-	if elem == nil {
-		c.mu.Unlock()
-		return fsutil.FileStat{}, nil, nil, false
-	}
-	entry := elem.Value.(*subagentZstEntry)
-	if entry.stat != curStat {
-		c.mu.Unlock()
-		return fsutil.FileStat{}, nil, nil, false
-	}
-	c.mu.Unlock()
-
-	exact := bytes.Equal(entry.raw, data)
-	prefix := !exact && bytes.HasPrefix(entry.raw, data)
-	if (!exact && !prefix) || !matchFileAnchors(f, curStat.Size, entry.headAnchor, entry.tailAnchor) {
-		return fsutil.FileStat{}, nil, nil, false
-	}
-	if exact {
-		cloned := cloneSubagentEvents(events)
-		c.mu.Lock()
-		if cur := c.byPath[cleanPath]; cur != nil && cur.Value.(*subagentZstEntry) == entry {
-			updated := *entry
-			updated.parsed = true
-			updated.events = cloned
-			updated.nextLine = nextLine
-			cur.Value = &updated
-		}
-		c.mu.Unlock()
-	}
-	return curStat, entry.headAnchor, entry.tailAnchor, prefix
-}
-
-func readSubagentZstCached(path string) (raw []byte, st fsutil.FileStat, head, tail []byte, err error) {
+func readSubagentZstCached(path string) (raw []byte, st fsutil.FileStat, err error) {
 	cleanPath := filepath.Clean(path)
 	f, curStat, err := fsutil.OpenRegularFile(cleanPath)
 	if err != nil {
-		return nil, fsutil.FileStat{}, nil, nil, err
+		return nil, fsutil.FileStat{}, err
 	}
 	defer f.Close()
 
 	if cached := defaultSubagentZstCache.get(cleanPath); cached != nil && cached.stat == curStat {
 		if matchFileAnchors(f, curStat.Size, cached.headAnchor, cached.tailAnchor) {
 			defaultSubagentMetrics.zstHits.Add(1)
-			return cached.raw, curStat, cached.headAnchor, cached.tailAnchor, nil
+			return cached.raw, curStat, nil
 		}
 	}
 
 	defaultSubagentMetrics.zstMisses.Add(1)
-	head, tail, _ = readFileAnchors(f, curStat.Size)
+	head, tail, _ := readFileAnchors(f, curStat.Size)
 	raw, err = decompressZstFile(f)
 	if err != nil {
-		return nil, fsutil.FileStat{}, nil, nil, err
+		return nil, fsutil.FileStat{}, err
 	}
 	defaultSubagentZstCache.put(&subagentZstEntry{
 		path:       cleanPath,
@@ -856,7 +742,7 @@ func readSubagentZstCached(path string) (raw []byte, st fsutil.FileStat, head, t
 		tailAnchor: tail,
 		raw:        raw,
 	})
-	return raw, curStat, head, tail, nil
+	return raw, curStat, nil
 }
 
 func decompressZstFile(f *os.File) ([]byte, error) {

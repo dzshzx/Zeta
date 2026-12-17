@@ -87,14 +87,7 @@ func main() {
 	app.DiagEnv = osLines
 	app.DiagDir = diagDir
 	app.RunLog = runLog
-	var toastMgr atomic.Pointer[wintoast.Manager]
-	var toastClosed atomic.Bool
-	closeToasts := func() {
-		toastClosed.Store(true)
-		if m := toastMgr.Swap(nil); m != nil {
-			_ = m.Close()
-		}
-	}
+	var toasts *wintoast.Manager // 窗口就绪时才有
 	mygo.App.WhenReady(func() {
 		fonts.Register()
 		// mygo 的 App.Run 开头会把崩溃输出改到它自己的日志目录；就绪后再接回设置目录的 diag/crash.log
@@ -139,33 +132,22 @@ func main() {
 			}
 			bg.show()
 		})
-		// 回答完了或等待确认而窗口不在前台时发通知：后台异步初始化 WinRT Toast（含快捷按钮），不阻塞主窗口首屏展示；
-		// 初始化完成前或系统不支持时自动回退到 mygo 托盘气泡。
+		// 回答完了或等待确认而窗口不在前台时发通知：系统通知（WinRT Toast，带快捷按钮）在后台初始化，不阻塞主窗口首屏展示。
+		toasts = wintoast.NewManager(toastID, mygoFallback{show: bg.show, post: post}, wintoast.Callbacks{
+			Post: post,
+			OnOpen: func(open func()) {
+				post(func() {
+					bg.show()
+					if open != nil {
+						open()
+					}
+				})
+			},
+			OnFallbackOpen: func() { post(bg.show) },
+		}, log.Printf)
+		run(func() { toasts.Start(wintoast.NewNativeBackend()) })
 		var screenLocked atomic.Bool
-		app.Window = desktopWindow{win: win, show: bg.show, post: post, locked: &screenLocked, toasts: &toastMgr}
-		run(func() {
-			toasts := wintoast.NewManager(toastID, wintoast.NewNativeBackend(), mygoFallback{show: bg.show, post: post}, wintoast.Callbacks{
-				OnOpen: func(open func()) {
-					post(func() {
-						bg.show()
-						if open != nil {
-							open()
-						}
-					})
-				},
-				OnFallbackOpen: func() { post(bg.show) },
-			}, log.Printf)
-			if toastClosed.Load() {
-				_ = toasts.Close()
-				return
-			}
-			toastMgr.Store(toasts)
-			if toastClosed.Load() {
-				if m := toastMgr.Swap(nil); m != nil {
-					_ = m.Close()
-				}
-			}
-		})
+		app.Window = desktopWindow{win: win, post: post, locked: &screenLocked, toasts: toasts}
 		// 显隐、焦点和锁屏都改变动画节拍及设备负载轮询，统一在窗口的下一次更新读取。
 		refresh := func() { win.Update(app.Refresh) }
 		win.OnShow(refresh)
@@ -196,6 +178,7 @@ func main() {
 		h.Start()
 		updater.Start()
 	})
+	closeToasts := func() { _ = toasts.Close() }
 	// 退出时反注册 COM Toast 激活类厂（排在 exitWhenSessionEnds 之前，保证关机/升级时也能跑完）。
 	mygo.App.OnQuit(closeToasts)
 	defer closeToasts()

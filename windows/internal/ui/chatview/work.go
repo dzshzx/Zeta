@@ -57,7 +57,7 @@ func (ch *Chat) workGroup(it items.Item, row int) {
 		})
 		ui.Show(func() bool { return !open.Get() }, func() {
 			ch.workRunning[row] = trig
-			ch.collapsedThinking(it.ID, it.Steps, tools, running, running == nil, open)
+			ch.collapsedThinking(it.Steps, tools, running, running == nil, open)
 			ch.collapsedChanges(it.Steps, open)
 		})
 		p.Panel(func(panel ui.Element) {
@@ -441,83 +441,16 @@ func (ch *Chat) liveStepOutputBlock(text string, total int64, truncated bool) {
 	})
 }
 
-type thinkingPreviewKey struct {
-	pure          bool
-	thinkingCount int
-	lastID        string
-	lastText      string
-	totalLen      int
-	multiHash     uint64
-}
-
-type thinkingPreviewEntry struct {
-	key    thinkingPreviewKey
-	stepID string
-	text   string
-}
-
-func fnv1aAddString(h uint64, s string) uint64 {
-	const prime = 1099511628211
-	for i := range len(s) {
-		h ^= uint64(s[i])
-		h *= prime
-	}
-	h ^= 0
-	return h * prime
-}
-
-func thinkingPreviewSig(steps []items.Step, pure bool) thinkingPreviewKey {
-	key := thinkingPreviewKey{pure: pure}
-	for _, s := range steps {
-		if s.Kind != items.Thinking || s.Text == "" {
-			continue
-		}
-		key.thinkingCount++
-		key.totalLen += len(s.Text)
-		key.lastID = s.ID
-		key.lastText = s.Text
-	}
-	if key.thinkingCount > 1 {
-		const offset64 = 14695981039346656037
-		h := uint64(offset64)
-		for _, s := range steps {
-			if s.Kind != items.Thinking || s.Text == "" {
-				continue
-			}
-			h = fnv1aAddString(h, s.ID)
-			h = fnv1aAddString(h, s.Text)
-		}
-		key.multiHash = h
-	}
-	return key
-}
-
-func (ch *Chat) collapsedThinking(itemID string, steps []items.Step, tools int, running *items.Step, compact bool, groupOpen *ui.Signal[bool]) {
+func (ch *Chat) collapsedThinking(steps []items.Step, tools int, running *items.Step, compact bool, groupOpen *ui.Signal[bool]) {
 	if running != nil && running.Kind == items.Thinking {
 		return
 	}
 	pure := tools == 0
-	sig := thinkingPreviewSig(steps, pure)
-	if sig.thinkingCount == 0 {
-		return
+	preview := latestThinkingStepPreview
+	if pure {
+		preview = pureThinkingStepsExcerpt
 	}
-	var stepID, text string
-	if itemID != "" {
-		if cached, ok := ch.thinkingPreviews[itemID]; ok && cached.key == sig {
-			stepID, text = cached.stepID, cached.text
-		} else {
-			if pure {
-				stepID, text = pureThinkingStepsExcerpt(steps)
-			} else {
-				stepID, text = latestThinkingStepPreview(steps)
-			}
-			ch.thinkingPreviews[itemID] = thinkingPreviewEntry{key: sig, stepID: stepID, text: text}
-		}
-	} else if pure {
-		stepID, text = pureThinkingStepsExcerpt(steps)
-	} else {
-		stepID, text = latestThinkingStepPreview(steps)
-	}
+	stepID, text := preview(steps)
 	if text == "" {
 		return
 	}

@@ -280,21 +280,21 @@ func (b *fakeBackend) Init(id Identity, onRaw func(appID, args string)) error {
 	return b.initErr
 }
 
-func (b *fakeBackend) Show(tag, group, xmlStr string) error {
+func (b *fakeBackend) Show(tag, group, xmlStr string, done func(error)) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.showErr != nil {
-		return b.showErr
+	err := b.showErr
+	if err == nil {
+		b.shown = append(b.shown, shownToast{tag: tag, group: group, xml: xmlStr})
 	}
-	b.shown = append(b.shown, shownToast{tag: tag, group: group, xml: xmlStr})
-	return nil
+	b.mu.Unlock()
+	done(err)
 }
 
-func (b *fakeBackend) Remove(tag, group string) error {
+func (b *fakeBackend) Remove(tag, group string, done func(error)) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	b.removed = append(b.removed, group+":"+tag)
-	return nil
+	b.mu.Unlock()
+	done(nil)
 }
 
 func (b *fakeBackend) Close() error {
@@ -330,6 +330,12 @@ func (f *fakeFallback) Withdraw(id string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.withdrawn = append(f.withdrawn, id)
+}
+
+func startManager(id Identity, backend Backend, fallback FallbackNotifier, cb Callbacks) *Manager {
+	m := NewManager(id, fallback, cb, nil)
+	m.Start(backend)
+	return m
 }
 
 func extractActionArg(t *testing.T, rawXML, wantLabel string) string {
@@ -369,7 +375,7 @@ func TestManagerApproveDenyAndStaleRequest(t *testing.T) {
 	fb := &fakeBackend{}
 	fall := &fakeFallback{}
 	var opened, fallbackOpened, approvedP1, deniedP1, approvedP2 int
-	mgr := NewManager(DevIdentity, fb, fall, Callbacks{
+	mgr := startManager(DevIdentity, fb, fall, Callbacks{
 		OnOpen: func(fn func()) {
 			opened++
 			if fn != nil {
@@ -377,10 +383,7 @@ func TestManagerApproveDenyAndStaleRequest(t *testing.T) {
 			}
 		},
 		OnFallbackOpen: func() { fallbackOpened++ },
-	}, nil)
-	if !mgr.Native() {
-		t.Fatal("expected native mode")
-	}
+	})
 
 	sessionOpened := 0
 	mgr.Show(Request{
@@ -485,19 +488,13 @@ func TestManagerApproveDenyAndStaleRequest(t *testing.T) {
 	if fb.closed != 1 {
 		t.Fatalf("backend closed %d times, want 1", fb.closed)
 	}
-	if mgr.Native() {
-		t.Fatal("Native() should be false after Close")
-	}
 }
 
 func TestManagerFallbackOnInitAndShowError(t *testing.T) {
 	// 场景 1：WinRT 初始化失败，自动降级为 fallback
 	fbFailInit := &fakeBackend{initErr: errors.New("winrt unsupported")}
 	fall1 := &fakeFallback{}
-	mgr1 := NewManager(ReleaseIdentity, fbFailInit, fall1, Callbacks{}, nil)
-	if mgr1.Native() {
-		t.Fatal("expected fallback mode when Init fails")
-	}
+	mgr1 := startManager(ReleaseIdentity, fbFailInit, fall1, Callbacks{})
 	mgr1.Show(Request{ID: "zeta-box/s1", Title: "T", Body: "B"})
 	mgr1.Withdraw("zeta-box/s1")
 	if len(fall1.shown) != 1 || len(fall1.withdrawn) != 1 || fall1.withdrawn[0] != "zeta-box/s1" {
@@ -507,10 +504,7 @@ func TestManagerFallbackOnInitAndShowError(t *testing.T) {
 	// 场景 2：Init 成功但 Show 失败，单条自动回退并在 Withdraw 时两边都撤回
 	fbFailShow := &fakeBackend{showErr: errors.New("notifier failed")}
 	fall2 := &fakeFallback{}
-	mgr2 := NewManager(ReleaseIdentity, fbFailShow, fall2, Callbacks{}, nil)
-	if !mgr2.Native() {
-		t.Fatal("expected native mode after Init ok")
-	}
+	mgr2 := startManager(ReleaseIdentity, fbFailShow, fall2, Callbacks{})
 	mgr2.Show(Request{ID: "zeta-box/s2", Title: "T2", Body: "B2"})
 	mgr2.Withdraw("zeta-box/s2")
 	if len(fall2.shown) != 1 || len(fall2.withdrawn) != 1 || fall2.withdrawn[0] != "zeta-box/s2" {
@@ -546,9 +540,9 @@ func (b *immediateActivateBackend) Init(id Identity, onRaw func(appID, args stri
 func TestManagerImmediateActivationDuringInit(t *testing.T) {
 	b := &immediateActivateBackend{}
 	var fallbackOpened atomic.Int32
-	mgr := NewManager(DevIdentity, b, &fakeFallback{}, Callbacks{
+	mgr := startManager(DevIdentity, b, &fakeFallback{}, Callbacks{
 		OnFallbackOpen: func() { fallbackOpened.Add(1) },
-	}, nil)
+	})
 	b.wg.Wait()
 	defer mgr.Close()
 
@@ -559,7 +553,7 @@ func TestManagerImmediateActivationDuringInit(t *testing.T) {
 
 func TestManagerConcurrentRace(t *testing.T) {
 	fb := &fakeBackend{}
-	mgr := NewManager(DevIdentity, fb, &fakeFallback{}, Callbacks{}, nil)
+	mgr := startManager(DevIdentity, fb, &fakeFallback{}, Callbacks{})
 	defer mgr.Close()
 
 	var fired atomic.Int32
@@ -599,20 +593,23 @@ type closeDuringShowBackend struct {
 	mgr *Manager
 }
 
-func (b *closeDuringShowBackend) Show(tag, group, xmlPayload string) error {
+func (b *closeDuringShowBackend) Show(_, _, _ string, done func(error)) {
 	_ = b.mgr.Close()
-	return errors.New("backend closed")
+	done(errors.New("backend closed"))
 }
 
 func TestManagerFallbackWithdrawAndCloseRaces(t *testing.T) {
-	// 1. 启动窗口期在 Manager 就绪前由外部 fallback 发出的通知，Manager 就绪后 Withdraw 仍通知 fallback 清理
+	// 1. 系统通知接上之前走 fallback 的通知，接上之后 Withdraw 仍通知 fallback 清理
 	fb := &fakeBackend{}
 	fall := &fakeFallback{}
-	mgr := NewManager(ReleaseIdentity, fb, fall, Callbacks{}, nil)
+	mgr := NewManager(ReleaseIdentity, fall, Callbacks{}, nil)
+	mgr.Show(Request{ID: "zeta-box/pre-init", Title: "T0", Body: "B0"})
+	mgr.Start(fb)
 	mgr.Withdraw("zeta-box/pre-init")
-	if len(fall.withdrawn) != 1 || fall.withdrawn[0] != "zeta-box/pre-init" {
-		t.Fatalf("expected fallback withdraw for untracked note, got %q", fall.withdrawn)
+	if len(fall.shown) != 1 || len(fall.withdrawn) != 1 || fall.withdrawn[0] != "zeta-box/pre-init" {
+		t.Fatalf("fallback shown=%d withdrawn=%q", len(fall.shown), fall.withdrawn)
 	}
+	fall.shown, fall.withdrawn = nil, nil
 
 	// 2. 同 ID 上次走 fallback，下次原生成功时自动撤回旧 fallback 通知
 	fb.showErr = errors.New("temporary error")
@@ -631,10 +628,58 @@ func TestManagerFallbackWithdrawAndCloseRaces(t *testing.T) {
 	// 3. backend.Show 与 Close 并发导致失败时，不再向 fallback 投递新通知
 	fall3 := &fakeFallback{}
 	cb := &closeDuringShowBackend{}
-	mgr3 := NewManager(ReleaseIdentity, cb, fall3, Callbacks{}, nil)
+	mgr3 := startManager(ReleaseIdentity, cb, fall3, Callbacks{})
 	cb.mgr = mgr3
 	mgr3.Show(Request{ID: "zeta-box/closing", Title: "T3", Body: "B3"})
 	if len(fall3.shown) != 0 {
 		t.Fatalf("closed manager must not invoke fallback.Show, got %d", len(fall3.shown))
+	}
+}
+
+// heldBackend 把发送结果攒着，由测试决定什么时候报告。
+type heldBackend struct {
+	fakeBackend
+	dones []func(error)
+}
+
+func (b *heldBackend) Show(_, _, _ string, done func(error)) { b.dones = append(b.dones, done) }
+
+func TestManagerLateResults(t *testing.T) {
+	b := &heldBackend{}
+	fall := &fakeFallback{}
+	mgr := NewManager(ReleaseIdentity, fall, Callbacks{}, nil)
+	show := func(title string) { mgr.Show(Request{ID: "zeta-box/s1", Title: title}) }
+	show("启动前")
+	mgr.Start(b)
+
+	// 已被下一条换掉的通知，结果晚到也不动回退通道；气泡由最后一条的结果撤掉
+	show("旧")
+	show("新")
+	b.dones[0](errors.New("failed"))
+	if len(fall.shown) != 1 || len(fall.withdrawn) != 0 {
+		t.Fatalf("旧通知的结果：shown=%d withdrawn=%q", len(fall.shown), fall.withdrawn)
+	}
+	b.dones[1](nil)
+	if len(fall.shown) != 1 || len(fall.withdrawn) != 1 {
+		t.Fatalf("新通知发出后：shown=%d withdrawn=%q", len(fall.shown), fall.withdrawn)
+	}
+
+	// 撤回之后才报失败：不再弹气泡
+	show("撤回")
+	mgr.Withdraw("zeta-box/s1")
+	b.dones[2](errors.New("failed"))
+	if len(fall.shown) != 1 {
+		t.Fatalf("撤回后又弹了气泡：shown=%d", len(fall.shown))
+	}
+
+	// 初始化还没完就退出：后端接上时立刻关掉
+	closing := NewManager(ReleaseIdentity, fall, Callbacks{}, nil)
+	if err := closing.Close(); err != nil {
+		t.Fatal(err)
+	}
+	late := &fakeBackend{}
+	closing.Start(late)
+	if late.closed != 1 {
+		t.Fatalf("退出后接上的后端没关：closed=%d", late.closed)
 	}
 }

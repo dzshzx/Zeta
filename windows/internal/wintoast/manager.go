@@ -8,9 +8,11 @@ import (
 
 // Backend 抽象底层系统 Toast 能力（Windows 上为 WinRT/COM 实现，测试与非 Windows 可注入替身或空实现）。
 type Backend interface {
+	// Init 可能要等 COM 就绪，在后台调用；成功之后才会用到下面几个方法。
 	Init(id Identity, onRawActivate func(appID, invokedArgs string)) error
-	Show(tag, group, xml string) error
-	Remove(tag, group string) error
+	// Show 和 Remove 按调用顺序排队后立刻返回，结果经 done 报告（在哪个 goroutine 上不定）；Close 之后不再报告。
+	Show(tag, group, xml string, done func(error))
+	Remove(tag, group string, done func(error))
 	Close() error
 }
 
@@ -41,11 +43,13 @@ type activeNote struct {
 	requestID string
 	onOpen    func()
 	buttons   map[string]func()
-	usedFall  bool
+	usedFall  bool // 这个编号在回退通道上还挂着一条（同编号的上一条留下的也算）
 }
 
 // Callbacks 是 Manager 在初始化底层 COM 类厂前绑定好的不可变回调，避免冷启动（如 -Embedding）竞态与丢事件。
 type Callbacks struct {
+	// Post 把发送结果的处理排回界面主线程；nil 时就地处理。
+	Post func(func())
 	// OnOpen 在用户点击通知本体时调用（参数为该通知对应的打开会话回调，可能为 nil）。
 	OnOpen func(open func())
 	// OnFallbackOpen 在收到空参数或旧进程遗留 open 参数时调用，仅把窗口带到前台。
@@ -54,55 +58,48 @@ type Callbacks struct {
 
 // Manager 统一管理 WinRT Toast 发送、撤回、COM 激活回调分派（含令牌与 requestID 校验）以及降级回退。
 type Manager struct {
-	id             Identity
-	backend        Backend
-	fallback       FallbackNotifier
-	logf           func(string, ...any)
-	token          string
-	onOpen         func(open func())
-	onFallbackOpen func()
+	id       Identity
+	fallback FallbackNotifier
+	logf     func(string, ...any)
+	token    string
+	cb       Callbacks
 
-	mu     sync.Mutex
-	native bool
-	closed bool
-	notes  map[string]*activeNote
+	mu      sync.Mutex
+	backend Backend // Start 成功之前是 nil，通知走 fallback
+	closed  bool
+	notes   map[string]*activeNote
 }
 
-// NewManager 初始化 Toast 管理器；回调在 backend.Init 之前完成绑定，若底层 WinRT 初始化失败或为 nil，自动降级为 fallback 且不报错崩溃。
-func NewManager(id Identity, backend Backend, fallback FallbackNotifier, cb Callbacks, logf func(string, ...any)) *Manager {
-	m := &Manager{
-		id:             id,
-		backend:        backend,
-		fallback:       fallback,
-		logf:           logf,
-		token:          newSessionToken(),
-		onOpen:         cb.OnOpen,
-		onFallbackOpen: cb.OnFallbackOpen,
-		notes:          map[string]*activeNote{},
+// NewManager 建一个先走 fallback 的 Toast 管理器；系统通知由 Start 接上。
+func NewManager(id Identity, fallback FallbackNotifier, cb Callbacks, logf func(string, ...any)) *Manager {
+	return &Manager{
+		id:       id,
+		fallback: fallback,
+		logf:     logf,
+		token:    newSessionToken(),
+		cb:       cb,
+		notes:    map[string]*activeNote{},
 	}
-	if backend != nil {
-		if err := backend.Init(id, m.handleRawActivation); err != nil {
-			m.log("wintoast: native toast unavailable, falling back: %v", err)
-		} else {
-			m.mu.Lock()
-			m.native = true
-			m.mu.Unlock()
-		}
-	}
-	return m
 }
 
-// Native 报告当前管理器是否正在使用原生 WinRT Toast（false 表示已降级回退）。
-func (m *Manager) Native() bool {
-	if m == nil {
-		return false
+// Start 初始化 backend（会阻塞，在后台调用），成功后新的通知改走它；失败时照旧走 fallback。
+func (m *Manager) Start(backend Backend) {
+	if err := backend.Init(m.id, m.handleRawActivation); err != nil {
+		m.log("wintoast: native toast unavailable, falling back: %v", err)
+		return
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.native && !m.closed
+	closed := m.closed
+	if !closed {
+		m.backend = backend
+	}
+	m.mu.Unlock()
+	if closed {
+		_ = backend.Close()
+	}
 }
 
-// Show 发送或替换一条通知。若原生 WinRT 失败，自动回退到 fallback。
+// Show 发送或替换一条通知，不等系统通知的结果；系统通知没接上或没发出去时走 fallback。
 func (m *Manager) Show(req Request) {
 	if m == nil || req.ID == "" {
 		return
@@ -127,29 +124,41 @@ func (m *Manager) Show(req Request) {
 		m.mu.Unlock()
 		return
 	}
-	prev := m.notes[req.ID]
-	prevUsedFall := prev != nil && prev.usedFall
-	native := m.native
+	if prev := m.notes[req.ID]; prev != nil {
+		entry.usedFall = prev.usedFall
+	}
+	backend := m.backend
 	m.notes[req.ID] = entry
 	m.mu.Unlock()
 
-	if !native {
+	if backend == nil {
 		m.showFallback(req, entry)
 		return
 	}
-
 	xmlPayload, err := m.buildPayload(req)
 	if err != nil {
-		m.log("wintoast: build payload failed, falling back: %v", err)
-		m.showFallback(req, entry)
+		m.sent(req, entry, err)
 		return
 	}
-	if err := m.backend.Show(ToastTag(req.ID), m.id.Group, xmlPayload); err != nil {
+	backend.Show(ToastTag(req.ID), m.id.Group, xmlPayload, func(err error) {
+		m.post(func() { m.sent(req, entry, err) })
+	})
+}
+
+// sent 收系统通知的发送结果：没发出去就回退，发出去了就撤掉同编号还挂在回退通道上的那条。
+func (m *Manager) sent(req Request, entry *activeNote, err error) {
+	if err != nil {
 		m.log("wintoast: show failed, falling back: %v", err)
 		m.showFallback(req, entry)
 		return
 	}
-	if prevUsedFall && m.fallback != nil {
+	m.mu.Lock()
+	stale := m.notes[req.ID] == entry && entry.usedFall
+	if stale {
+		entry.usedFall = false
+	}
+	m.mu.Unlock()
+	if stale && m.fallback != nil {
 		m.fallback.Withdraw(req.ID)
 	}
 }
@@ -166,16 +175,18 @@ func (m *Manager) Withdraw(noteID string) {
 	}
 	entry := m.notes[noteID]
 	delete(m.notes, noteID)
-	native := m.native
+	backend := m.backend
 	usedFall := entry != nil && entry.usedFall
 	m.mu.Unlock()
 
-	if native {
-		if err := m.backend.Remove(ToastTag(noteID), m.id.Group); err != nil {
-			m.log("wintoast: remove failed: %v", err)
-		}
+	if backend != nil {
+		backend.Remove(ToastTag(noteID), m.id.Group, func(err error) {
+			if err != nil {
+				m.log("wintoast: remove failed: %v", err)
+			}
+		})
 	}
-	if m.fallback != nil && (!native || usedFall || entry == nil) {
+	if m.fallback != nil && (backend == nil || usedFall) {
 		m.fallback.Withdraw(noteID)
 	}
 }
@@ -191,12 +202,12 @@ func (m *Manager) Close() error {
 		return nil
 	}
 	m.closed = true
-	native := m.native
+	backend := m.backend
 	m.notes = nil
 	m.mu.Unlock()
 
-	if native && m.backend != nil {
-		return m.backend.Close()
+	if backend != nil {
+		return backend.Close()
 	}
 	return nil
 }
@@ -287,8 +298,8 @@ func (m *Manager) handleRawActivation(_ string, invokedArgs string) {
 }
 
 func (m *Manager) triggerOpen(openFn func()) {
-	if m.onOpen != nil {
-		m.onOpen(openFn)
+	if m.cb.OnOpen != nil {
+		m.cb.OnOpen(openFn)
 		return
 	}
 	if openFn != nil {
@@ -299,8 +310,8 @@ func (m *Manager) triggerOpen(openFn func()) {
 }
 
 func (m *Manager) triggerFallbackOpen() {
-	if m.onFallbackOpen != nil {
-		m.onFallbackOpen()
+	if m.cb.OnFallbackOpen != nil {
+		m.cb.OnFallbackOpen()
 	}
 }
 
@@ -315,6 +326,14 @@ func (m *Manager) showFallback(req Request, entry *activeNote) {
 	if m.fallback != nil {
 		m.fallback.Show(req)
 	}
+}
+
+func (m *Manager) post(fn func()) {
+	if m.cb.Post != nil {
+		m.cb.Post(fn)
+		return
+	}
+	fn()
 }
 
 func (m *Manager) log(format string, args ...any) {
