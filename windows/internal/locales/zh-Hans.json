@@ -1941,6 +1941,10 @@
   "@aboutCreditText": {
     "description": "关于页鸣谢里 Go x/text 的介绍。"
   },
+  "aboutCreditMiuix": "文件类型图标取自其图标库 MiuixSymbolIcons（Apache-2.0）",
+  "@aboutCreditMiuix": {
+    "description": "关于页鸣谢里 Miuix 的介绍。"
+  },
   "aboutCreditMisans": "桌面端界面使用的可变字体（MiSans 字体知识产权许可协议）",
   "@aboutCreditMisans": {
     "description": "关于页鸣谢里小米 MiSans 字体的介绍。"

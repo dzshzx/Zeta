@@ -85,7 +85,6 @@
 - [ ] **发版时校验 APK 与 MSI 内嵌的 `zeta-helper` 为同一份构建产物。**（起点 `.github/workflows/release.yml`）
 - [ ] **只为定位控件或核对固定提示的测试改为调用取字函数断言，测试里的中文字面量只留给协议录音、格式拼装和文字表对照，并加检查防回退。**（起点 `windows/internal/locales/literals_test.go`）
 - [ ] **更新 `README.md` 与 `docs/screenshots/` 截图，待界面改造告一段落后补充多工具及桌面端画面。**
-- [ ] **Windows 桌面端开源许可与鸣谢清单补齐内嵌的 5 个 `MiuixSymbolIcons` 文件类型图标声明。**（起点 `windows/internal/ui/about/licenses.go`）
 
 ## 延后
 

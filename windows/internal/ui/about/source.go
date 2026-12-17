@@ -13,7 +13,7 @@ type credit struct {
 
 // credits 是桌面版依靠的项目（同手机版的「鸣谢」，只列桌面版用到的）：
 // mygo、x/crypto、x/image、x/net、x/text、wazero、klauspost/compress、go-toml、modernc.org/sqlite 是仓根 go.mod 直接依赖的第三方模块；
-// 公式用 RaTeX 的 wasm 和 KaTeX 字体（见 mathtex）；
+// 5 个文件类型图标的路径取自 Miuix 的 MiuixSymbolIcons（见 widget/icons.go）；公式用 RaTeX 的 wasm 和 KaTeX 字体（见 mathtex）；
 // 桌面端界面正文内嵌小米官方 MiSans 可变字体（见 widget/theme.go）。
 var credits = []credit{
 	{fixed("Claude Code"), locales.AboutCreditClaudeCode, "https://github.com/anthropics/claude-code", ""},
@@ -24,6 +24,7 @@ var credits = []credit{
 	{fixed("Go x/image"), locales.AboutCreditImage, "https://github.com/golang/image", "golang.org/x/image"},
 	{fixed("Go x/net"), locales.AboutCreditNet, "https://github.com/golang/net", "golang.org/x/net"},
 	{fixed("Go x/text"), locales.AboutCreditText, "https://github.com/golang/text", "golang.org/x/text"},
+	{fixed("Miuix"), locales.AboutCreditMiuix, "https://github.com/compose-miuix-ui/miuix", ""},
 	{fixed("MiSans"), locales.AboutCreditMisans, "https://hyperos.mi.com/font", ""},
 	{fixed("RaTeX"), locales.AboutCreditRatex, "https://github.com/erweixin/RaTeX", ""},
 	{locales.AboutCreditKatexFonts, locales.AboutCreditKatex, "https://github.com/KaTeX/KaTeX", ""},
