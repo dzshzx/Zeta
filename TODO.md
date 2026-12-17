@@ -41,7 +41,6 @@
 ### 会话、桥接与工具链
 
 - [ ] **Antigravity 对话进行中也实时显示 SessionStart hook 注入的内容。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
-- [ ] **`system.agy_install` 安装完成后统一合并 `~/.gemini/antigravity-cli/settings.json` 中的 `SessionStart` hook（本机与远程一致）。**（起点 `helper/internal/harness/agy.go` 的 `agyCLI`）
 - [ ] **超过一万字的 hook 附加上下文统一实时与历史视图的显示和指纹。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **修正进程启动后首条消息为 `!` 命令时 hook 附加上下文提示的位置不一致。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **工具参数里的大整数照原样显示，不再经浮点数变成别的数（三家工具都一样）。**（起点 `helper/transcript/present.go` 的 `parseInputObject`）

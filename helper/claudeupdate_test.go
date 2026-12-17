@@ -146,6 +146,10 @@ echo "Installed codex 0.173.0"
 	if r := result(c, "system.agy_install", ""); r["ok"] != false || r["version"] != nil || !strings.Contains(asString(r["output"]), "network unreachable") {
 		t.Fatalf("agy 安装失败应返回 ok=false 及原因：%v", r)
 	}
+	agySettings := filepath.Join(e.Home, ".gemini", "antigravity-cli", "settings.json")
+	if _, err := os.Stat(agySettings); !os.IsNotExist(err) {
+		t.Fatalf("agy 安装失败不应写入 settings.json：%v", err)
+	}
 
 	agyCLI.InstallURL = srv.URL + "/agy-nobin.sh"
 	if r := result(c, "system.agy_install", ""); r["ok"] != false || r["version"] != nil {
@@ -156,6 +160,9 @@ echo "Installed codex 0.173.0"
 	} else if m := enRep.(obj); m["ok"] != false || !strings.Contains(asString(m["output"]), "executable could not be found") {
 		t.Fatalf("英文连接应返回英文提示：%v", m)
 	}
+	if _, err := os.Stat(agySettings); !os.IsNotExist(err) {
+		t.Fatalf("agy 装完不可运行不应写入 settings.json：%v", err)
+	}
 
 	agyCLI.InstallURL = srv.URL + "/agy-ok.sh"
 	if r := result(c, "system.agy_install", ""); r["ok"] != true || r["before"] != nil || r["version"] != "1.5.20" {
@@ -163,6 +170,24 @@ echo "Installed codex 0.173.0"
 	}
 	if v := result(c, "system.agy", ""); v["version"] != "1.5.20" {
 		t.Fatalf("安装后 system.agy = %v", v)
+	}
+	if raw, err := os.ReadFile(agySettings); err != nil {
+		t.Fatalf("安装后应合并 SessionStart hook 到 settings.json：%v", err)
+	} else if s := string(raw); !strings.Contains(s, "SessionStart") || !strings.Contains(s, "zeta-helper") || !strings.Contains(s, "session-start") {
+		t.Fatalf("settings.json 缺少 SessionStart hook：%s", s)
+	}
+
+	// 用户手动清掉 hook 后，普通 update 不应强行写回。
+	if err := os.WriteFile(agySettings, []byte(`{"model":"Gemini 4 Neon"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := result(c, "system.agy_update", ""); r["ok"] != true {
+		t.Fatalf("system.agy_update = %v", r)
+	}
+	if raw, err := os.ReadFile(agySettings); err != nil {
+		t.Fatal(err)
+	} else if strings.Contains(string(raw), "SessionStart") {
+		t.Fatalf("system.agy_update 不应重新注入 SessionStart hook：%s", raw)
 	}
 
 	// Claude Code 同样支持远程安装。
