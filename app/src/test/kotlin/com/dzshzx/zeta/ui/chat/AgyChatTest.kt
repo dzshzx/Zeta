@@ -44,13 +44,16 @@ class AgyChatTest : ComposeUiTest() {
             }
         }
         val model = Strings.chatModel()
-        compose.onNodeWithText("${Harnesses.shortTitle(Harnesses.CLAUDE)} · $model").performClick()
+        compose.onNodeWithText(Harnesses.title(Harnesses.CLAUDE)).performClick()
         compose.onNodeWithText(Harnesses.title(Harnesses.AGY)).performClick()
         val switched = transport.awaitCall("composer.harness")
         assertEquals(Harnesses.AGY, switched.params.str("value"))
         awaitCore { runtime.conversations.current.harness == Harnesses.AGY }
+        compose.mainClock.advanceTimeBy(600)
+        compose.waitForIdle()
         val tool = Harnesses.shortTitle(Harnesses.AGY)
-        compose.onNodeWithText("$tool · $model").assertExists()
+        compose.onNodeWithText(Harnesses.title(Harnesses.AGY)).assertExists()
+        compose.onNodeWithContentDescription(Strings.composerModelDescription(model)).assertExists()
         compose.onNodeWithText(Strings.composerHintIdle(tool)).assertExists()
     }
 

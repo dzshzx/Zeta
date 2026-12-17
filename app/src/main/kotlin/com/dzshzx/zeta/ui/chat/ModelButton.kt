@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.em
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
@@ -35,6 +37,7 @@ internal fun ModelButton(conversation: Conversation) {
     val menu = conversation.composerModel
     val enabled = menu.canOpen
     var expanded by remember(conversation) { mutableStateOf(false) }
+    LaunchedEffect(enabled) { if (!enabled) expanded = false }
     val show = expanded && enabled
     val entries = rememberModelMenuEntries(conversation, menu, show)
     Box {
@@ -53,7 +56,7 @@ internal fun ModelButton(conversation: Conversation) {
 }
 
 @Composable
-internal fun rememberModelMenuEntries(
+private fun rememberModelMenuEntries(
     conversation: Conversation,
     menu: ComposerModelMenu,
     show: Boolean,
@@ -61,7 +64,8 @@ internal fun rememberModelMenuEntries(
     val opened = remember(conversation) { BooleanArray(1) }
     if (show) opened[0] = true
     if (!opened[0]) return emptyList()
-    return remember(menu, conversation) {
+    val lang = UiLanguage.current
+    return remember(lang, menu, conversation) {
         buildModelMenuEntries(
             menu = menu,
             onSelectModel = conversation::chooseModel,

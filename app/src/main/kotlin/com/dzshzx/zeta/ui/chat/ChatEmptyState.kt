@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
@@ -37,7 +37,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.ClearGlassActionPill
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
-import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -74,8 +73,6 @@ internal fun EmptyState(
             Spacer(Modifier.height(16.dp))
             AgentPill(
                 conversation = conversation,
-                leadIcon = ZetaIcons.Sparkle,
-                glass = true,
                 modifier = Modifier.padding(bottom = 10.dp),
             )
             Row(
@@ -133,15 +130,14 @@ internal fun EmptyState(
 }
 
 @Composable
-internal fun AgentPill(
+private fun AgentPill(
     conversation: Conversation,
     modifier: Modifier = Modifier,
-    leadIcon: ImageVector? = null,
-    glass: Boolean = LocalInGlassTopBar.current,
 ) {
     val harness = conversation.harness
-    var expanded by remember(conversation) { mutableStateOf(false) }
     val canSwitch = conversation.canSwitchHarness
+    var expanded by remember(conversation) { mutableStateOf(false) }
+    LaunchedEffect(canSwitch) { if (!canSwitch) expanded = false }
     val showMenu = expanded && canSwitch
     val entries =
         remember(harness, conversation) { harnessMenuEntries(harness, conversation::setHarness) }
@@ -151,9 +147,9 @@ internal fun AgentPill(
             text = Harnesses.title(harness),
             chevronDescription = Strings.chatSwitchAgent(),
             onClick = { if (canSwitch) expanded = true },
-            leadIcon = leadIcon,
-            showIndication = false,
-            glass = glass,
+            enabled = canSwitch,
+            leadIcon = ZetaIcons.Sparkle,
+            glass = true,
         )
         AnchoredMenu(
             show = showMenu,

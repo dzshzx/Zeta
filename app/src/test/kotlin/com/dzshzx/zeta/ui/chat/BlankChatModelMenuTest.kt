@@ -35,9 +35,11 @@ class BlankChatModelMenuTest : ComposeUiTest() {
                 .onAllNodes(hasText("Sonnet", substring = true) and IsPlaced)
                 .fetchSemanticsNodes()
                 .isNotEmpty()
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.mainClock.advanceTimeBy(600)
-        compose.waitForIdle()
+        if (listed) {
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.mainClock.advanceTimeBy(600)
+            compose.waitForIdle()
+        }
         return listed
     }
 
