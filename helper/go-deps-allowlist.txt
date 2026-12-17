@@ -4,6 +4,7 @@ github.com/google/uuid
 github.com/klauspost/compress
 github.com/pelletier/go-toml/v2
 github.com/remyoudompheng/bigfft
+golang.org/x/image
 golang.org/x/sys
 golang.org/x/text
 modernc.org/libc

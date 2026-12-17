@@ -15,6 +15,8 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
 )
 
 var errNoLoader = errors.New("没有取图片的办法")

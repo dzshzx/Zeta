@@ -34,9 +34,9 @@ func TestDecodeTextFallsBackFromUTF8ToGB18030(t *testing.T) {
 }
 
 func TestShrinkImageKeepsOriginal(t *testing.T) {
-	webp := append([]byte("RIFF\x00\x00\x00\x00WEBPVP8 "), make([]byte, 64)...)
-	if out, _ := ShrinkImage(webp, 10, 0); out != nil {
-		t.Fatal("WebP 不该缩")
+	corruptWebP := append([]byte("RIFF\x00\x00\x00\x00WEBPVP8 "), make([]byte, 64)...)
+	if out, _ := ShrinkImage(corruptWebP, 10, 0); out != nil {
+		t.Fatal("损坏的 WebP 应退回原图")
 	}
 	stripes := image.NewPaletted(image.Rect(0, 0, 1000, 1000), color.Palette{color.Black, color.White})
 	for y := range 1000 {

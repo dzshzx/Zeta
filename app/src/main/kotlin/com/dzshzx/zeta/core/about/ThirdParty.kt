@@ -229,6 +229,14 @@ internal object ThirdParty {
                     note = Strings.thirdPartyBigfftNote(),
                 ),
                 Component(
+                    name = "golang.org/x/image",
+                    version = "v0.48.0",
+                    license = "BSD-3-Clause",
+                    url = "https://go.googlesource.com/image",
+                    copyright = listOf("Copyright 2009 The Go Authors."),
+                    note = Strings.thirdPartyXImageNote(),
+                ),
+                Component(
                     name = "golang.org/x/sys",
                     version = "v0.50.0",
                     license = "BSD-3-Clause",
@@ -300,14 +308,6 @@ internal object ThirdParty {
                     url = "https://go.googlesource.com/crypto",
                     copyright = listOf("Copyright 2009 The Go Authors."),
                     note = Strings.thirdPartyXCryptoNote(),
-                ),
-                Component(
-                    name = "golang.org/x/image",
-                    version = "v0.48.0",
-                    license = "BSD-3-Clause",
-                    url = "https://go.googlesource.com/image",
-                    copyright = listOf("Copyright 2009 The Go Authors."),
-                    note = Strings.thirdPartyXImageNote(),
                 ),
             )
 
