@@ -24,7 +24,6 @@
 - 手机测试优先后台虚拟屏，占主屏前台须用户同意。
 - 验证 CLI 行为一律使用临时 `HOME`，不碰真实配置。
 - 系统服务优先 `cmd`/`dumpsys`；`service call` 先核交易号（防 `notification 1` 清通知）。
-- `/workspace`（`/data/local/zeta/workspace`）两版共用，重装不动；移入保 `system_data_file` 标签。
 - 无法直向 `su` 子进程发信号，须经 `RootExec.kill` 结束。
 - Compose 退后台仍重组，流式高频状态须经 `whileStarted`（`Remembered.kt`）订阅。
 

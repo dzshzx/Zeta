@@ -5,7 +5,7 @@
 # 数字随设备和负载波动，只用来比：改流式显示前后在同一台设备上各跑一次。两种设备都能跑。
 #   ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run tools/phone-probes/stream-cpu.sh
 # 产物：cpu.txt（两轮的 CPU 合计和按线程名的前几名、界面开着那轮的帧数）。
-# 假 Claude 不写会话记录，没有要删的测试会话；phone-run 收尾的 vd stop 删掉剧本。
+# 假 Claude 不写会话记录，没有要删的测试会话；退出时 stop_remote_fixture 回收临时夹具。
 set -euo pipefail
 . "$ZETA_ROOT/tools/phone-probes/lib.sh"
 cpu_warm_up "$HERE/fake/stream.jsonl"

@@ -1,6 +1,6 @@
 #!/bin/bash
 # 用本项目的 JDK（见 tools/java-home）和 Android SDK 启动 Gradle wrapper，参数原样传给 gradlew。
-# 工作站和手机 Debian 的 SDK 都在 ~/Android/Sdk；这样工作树里不用放 local.properties。
+# 默认 SDK 在 ~/Android/Sdk（可用 ANDROID_HOME 覆盖）；这样工作树里不用放 local.properties。
 set -euo pipefail
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 # shellcheck source=scripts/load-gate.sh
