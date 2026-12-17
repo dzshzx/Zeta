@@ -468,6 +468,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 		Model        string          `json:"model"`
 		Mode         string          `json:"mode"`
 		Title        string          `json:"title"`
+		TaskID       string          `json:"task_id"`
 		SessionID    string          `json:"session_id"`
 		Description  string          `json:"description"`
 		Persist      bool            `json:"persist"`
@@ -525,6 +526,8 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 		b.AfterConfigOnLoop(func() { b.controlRename(reqID, req.Title, req.SessionID) })
 	case "generate_session_title":
 		b.controlGenerateSessionTitle(reqID, req.Description, req.Persist)
+	case "get_task_output":
+		b.controlGetTaskOutput(reqID, req.TaskID)
 	case "end_session":
 		b.controlEndSession(reqID)
 	default:
@@ -816,6 +819,24 @@ func (b *bridge) controlRename(reqID, title, reqSessionID string) {
 			b.ReplyControlSuccess(reqID, map[string]any{})
 		})
 	}()
+}
+
+func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
+	if taskID == "" || b.curStream == nil {
+		b.ReplyControlError(reqID, "no running command with that task_id")
+		return
+	}
+	tr := b.curStream.tools[taskID]
+	if tr == nil {
+		b.ReplyControlError(reqID, "no running command with that task_id")
+		return
+	}
+	text, total, truncated := tr.tailOutput(maxTaskOutputBytes)
+	b.ReplyControlSuccess(reqID, map[string]any{
+		"output":      text,
+		"total_bytes": total,
+		"truncated":   truncated,
+	})
 }
 
 func (b *bridge) controlEndSession(reqID string) {

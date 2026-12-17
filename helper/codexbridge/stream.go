@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
@@ -37,10 +38,29 @@ type bgTask struct {
 	description string
 }
 
+const maxTaskOutputBytes = 8192
+
 type trackedTool struct {
-	inputSent bool
-	done      bool
-	outputBuf strings.Builder
+	inputSent  bool
+	done       bool
+	outputBuf  strings.Builder
+	totalBytes int64
+}
+
+func (tr *trackedTool) tailOutput(maxBytes int) (text string, total int64, truncated bool) {
+	raw := tr.outputBuf.String()
+	total = tr.totalBytes
+	if total < int64(len(raw)) {
+		total = int64(len(raw))
+	}
+	if maxBytes <= 0 || len(raw) <= maxBytes {
+		return raw, total, false
+	}
+	tail := raw[len(raw)-maxBytes:]
+	for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:]
+	}
+	return tail, total, true
 }
 
 type turnStream struct {
@@ -306,6 +326,7 @@ func (b *bridge) onToolOutputDelta(raw json.RawMessage) {
 	}
 	if tr := ts.tools[p.ItemID]; tr != nil {
 		tr.outputBuf.WriteString(p.Delta)
+		tr.totalBytes += int64(len(p.Delta))
 	}
 }
 

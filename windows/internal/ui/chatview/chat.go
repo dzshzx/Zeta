@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
@@ -84,6 +85,14 @@ type Chat struct {
 	// LoadToolDetail 按步骤编号与界面语言从核心按需拉取工具展开详情及（可选的）完整 Diff（在后台 goroutine 调，同一会话缓存）。
 	// 没给时回退到本地参数 s.Input 同步计算（历史预览或离线测试）。
 	LoadToolDetail func(stepID, locale string) (string, *items.Diff, error)
+	// WatchStepOutput 在展开态运行中命令步骤（或关联运行中可读后台命令的步骤）开始或停止看尾日志时调；没给时不订阅实时输出。
+	WatchStepOutput func(stepID string, watch bool)
+	// StepOutput 读取步骤 stepID 最近推来的实时输出（通常来自 conv.TaskOutput(stepID)）；没给时不显示实时尾日志块。
+	StepOutput func(stepID string) (tasks.Output, bool)
+	// HasRunningBgTask 报告步骤 stepID 是否关联着仍在跑的可读后台任务（Claude/Agy 后台命令卡片）；没给时返回 false。
+	HasRunningBgTask func(stepID string) bool
+	// StepOutputRevision 在实时输出或后台任务变化时递增，用于局部刷新展开态步骤尾日志而不重建整行。
+	StepOutputRevision func() uint64
 	// Images 与 ImageScope 为可选的跨会话共享图片缓存与作用域键映射；未设置时退化为仅在当前 Chat 内缓存。
 	Images     *ImageStore
 	ImageScope func(items.Image) string
@@ -130,9 +139,12 @@ type Chat struct {
 	// details 是展开过的各步工具调用展开后的文字（按步骤的 id），条目换掉时丢掉对应的，界面语言变了时重算。
 	details map[string]detailText
 	// toolDetails 按步骤编号缓存经 LoadToolDetail 异步取回的工具核心详情，在同一会话内复用。
-	toolDetails   map[string]*DetailEntry
-	detailPending sync.WaitGroup
-	images        imageCache
+	toolDetails       map[string]*DetailEntry
+	detailPending     sync.WaitGroup
+	outputWatchRefs   map[string]int
+	outputWatchActive map[string]bool
+	outputWatchQueued bool
+	images            imageCache
 	// allowed 是用户点过「加载图片」的网络图（按缓存键）。
 	allowed map[string]bool
 	// saved 记着各张图（按缓存键）这次存到了本机的哪，右键菜单据此给「在文件夹中显示」。
@@ -159,7 +171,8 @@ const loadAhead = 3
 // （列表的位置、折叠卡的展开与否、取过的图都跟着对话走）。
 func New() *Chat {
 	ch := &Chat{open: map[string]*ui.Signal[bool]{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
-		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, marks: map[string]*widget.MarkdownCache{},
+		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, outputWatchRefs: map[string]int{}, outputWatchActive: map[string]bool{},
+		marks: map[string]*widget.MarkdownCache{},
 		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{},
 		wrapFallback: true, scroll: ui.NewScrollState(), streams: map[string]*ui.Signal[string]{}, revision: ui.NewSignal(uint64(0)), hidden: ui.NewSignal(""), pendingRow: -1}
 	ch.turns.dialog = ui.NewSignal[*outline](nil)

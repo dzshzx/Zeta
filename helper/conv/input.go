@@ -886,7 +886,8 @@ func (c *Conversation) taskOutput(id string) <-chan answer {
 		out <- answer{}
 		return out
 	}
-	p.request(control("get_task_output", "task_id", id), func(r controlResponse) {
+	queryID, _ := c.resolveTaskOutputID(id)
+	p.request(control("get_task_output", "task_id", queryID), func(r controlResponse) {
 		o := tasks.ParseOutput(raw(r))
 		o.Text = tasks.PlainTerminalText(o.Text)
 		out <- answer{v: o}
