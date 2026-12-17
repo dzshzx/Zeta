@@ -82,6 +82,7 @@ app/src/main/kotlin/com/dzshzx/zeta/core/ZetaRuntime.kt | HubBridge 尚未装配
 app/src/main/kotlin/com/dzshzx/zeta/i18n/Catalog.kt | 包里没有文字表 | 构建出错时的断言
 app/src/main/kotlin/com/dzshzx/zeta/core/Harnesses.kt | 包里没有工具描述 | 构建出错时的断言
 app/src/main/kotlin/com/dzshzx/zeta/core/about/Licenses.kt | * | 许可证表达式写错时的断言（ThirdPartyTest 核对）
+app/src/main/kotlin/com/dzshzx/zeta/ui/components/AgentAvatar.kt | * | 子代理头像资源缺失或格式非法时的构建断言（AgentAvatarTest 核对）
 app/src/main/kotlin/com/dzshzx/zeta/core/ssh/SshKey.kt | 不是 Ed25519 公钥 | 密钥不对时的断言
 app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubBridgeRuntime.kt | 在途任务 | 中枢桥等不完时说明在等什么：测试失败信息与收尾诊断，不显示在界面上
 app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubBridgeRuntime.kt | 控制队列 | 中枢桥等不完时说明在等什么：测试失败信息与收尾诊断，不显示在界面上
