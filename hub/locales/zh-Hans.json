@@ -76,27 +76,7 @@
   },
   "hostProbeBadTarget": "地址格式不正确",
   "@hostProbeBadTarget": {
-    "description": "经手机 Debian 添加设备、检查连接时的结果：填的地址不是 用户@主机[:端口] 或 ~/.ssh/config 里的别名。"
-  },
-  "hostSshKeyRejected": "对方主机拒绝了手机 Debian 中的 SSH 密钥（Permission denied）",
-  "@hostSshKeyRejected": {
-    "description": "经手机 Debian 的 OpenSSH 添加设备、检查连接时的结果：对方不认这把密钥。"
-  },
-  "hostSshHostNotFound": "无法找到该设备（地址解析失败）",
-  "@hostSshHostNotFound": {
-    "description": "经手机 Debian 的 OpenSSH 添加设备、检查连接时的结果：主机名解析不出地址。"
-  },
-  "hostSshHostKeyChanged": "主机密钥与已记录的不一致，请先在 Debian 中核对 ~/.ssh/known_hosts",
-  "@hostSshHostKeyChanged": {
-    "description": "经手机 Debian 的 OpenSSH 添加设备、检查连接时的结果：对方的主机密钥和 Debian 里 known_hosts 记的不一样。"
-  },
-  "hostSshRefused": "连接被拒绝（该端口未运行 SSH 服务）",
-  "@hostSshRefused": {
-    "description": "经手机 Debian 的 OpenSSH 添加设备、检查连接时的结果：对方那个端口没有 SSH 服务。"
-  },
-  "hostSshUnreachable": "网络不通",
-  "@hostSshUnreachable": {
-    "description": "经手机 Debian 的 OpenSSH 添加设备、检查连接时的结果：没有通往对方的路由或网络不可用。"
+    "description": "添加设备、检查连接时的结果：填的地址不是 用户@主机[:端口] 或 ~/.ssh/config 里的别名。"
   },
   "attachNotImage": "无法读取该图片",
   "@attachNotImage": {
@@ -167,20 +147,6 @@
       "device": {
         "type": "String",
         "example": "box"
-      }
-    }
-  },
-  "hubLocalNotReady": "本机 Debian 环境未就绪",
-  "@hubLocalNotReady": {
-    "description": "手机本机 Debian 尚未就绪时访问本机设备给出的不可用原因。"
-  },
-  "hubHostNeedsDebian": "「{device}」需要本机 Debian 环境",
-  "@hubHostNeedsDebian": {
-    "description": "经手机本机 Debian 连接的远程设备在 Debian 未就绪时给出的不可用原因。",
-    "placeholders": {
-      "device": {
-        "type": "String",
-        "example": "devbox"
       }
     }
   },
@@ -917,16 +883,6 @@
   "@sshCandidateKeysRejected": {
     "description": "直连探测时所有候选私钥都被服务器拒绝的错误。"
   },
-  "sshViaDebianOnly": "「{device}」只能经手机的 Debian 连接，无法从电脑直连",
-  "@sshViaDebianOnly": {
-    "description": "桌面端尝试直连只能经手机 Debian 连接的设备时的错误。",
-    "placeholders": {
-      "device": {
-        "type": "String",
-        "example": "devbox"
-      }
-    }
-  },
   "sshMissingHostKey": "「{device}」没有已保存的主机指纹",
   "@sshMissingHostKey": {
     "description": "直连设备缺少已保存主机指纹时的错误。",
@@ -1000,10 +956,6 @@
   "sshKeyUnreadable": "无法读取私钥（格式不对或密码有误）",
   "@sshKeyUnreadable": {
     "description": "Android 端导入私钥解析失败（格式不对或密码错误）时的提示。"
-  },
-  "hostLocalNotConfigured": "本机 Debian 环境未配置",
-  "@hostLocalNotConfigured": {
-    "description": "尚未配置手机本机 Debian 环境时访问本机或经 Debian 探测时的错误。"
   },
   "hostBundledProgramMissing": "未内置 {program}：{error}",
   "@hostBundledProgramMissing": {

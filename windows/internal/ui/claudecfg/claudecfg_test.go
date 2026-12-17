@@ -173,7 +173,7 @@ func TestDeviceAndToolReadsPreserveSettingsPush(t *testing.T) {
 	var queued []func()
 	post := func(f func()) { queued = append(queued, f) }
 	h := hub.New(prefs, hub.Ports{Conn: d, Files: d}, run, run)
-	binding := h.BindCoreSettings(settings.Local)
+	binding := h.BindCoreSettings("r-1")
 	core := coreapi.New(noopCore{})
 	page := New(Options{Core: core, Run: run, Post: post, Settings: binding})
 	dev := NewHost(core, run, post).BindSettings(binding)
@@ -181,7 +181,7 @@ func TestDeviceAndToolReadsPreserveSettingsPush(t *testing.T) {
 	dev.loadSettings()
 	fresh := sessionproto.DefaultCoreSettings("codex")
 	fresh.IdleMinutes = 30
-	h.ReceiveCoreSettings(settings.Local, fresh)
+	h.ReceiveCoreSettings("r-1", fresh)
 	for _, f := range queued {
 		f()
 	}

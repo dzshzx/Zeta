@@ -27,7 +27,7 @@ type CoreSettings struct {
 	AutoCompactPercent int `json:"auto_compact_percent"`
 	// AutoCompactPercentSet 表示是否显式设置过自动压缩触发百分比。
 	AutoCompactPercentSet bool `json:"auto_compact_percent_set,omitempty"`
-	// DefaultCwd 是这台主机新对话的默认工作目录（POSIX 绝对路径，空串表示由主机自行回退家目录或 /workspace）。
+	// DefaultCwd 是这台主机新对话的默认工作目录（POSIX 绝对路径，空串表示由主机自行回退家目录）。
 	DefaultCwd string `json:"default_cwd,omitempty"`
 	// IdleMinutes 是闲置自动结束托管进程的时长（分钟，0 为不自动结束，默认 10）。
 	IdleMinutes int `json:"idle_minutes"`

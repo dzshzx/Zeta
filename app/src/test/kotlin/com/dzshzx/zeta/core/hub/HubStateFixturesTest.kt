@@ -86,7 +86,6 @@ class HubStateFixturesTest {
         )
         assertFalse(patch.hasLocalDevice)
         assertEquals(mapOf("dev-1" to Harnesses.CLAUDE), patch.defaultHarnesses)
-        assertEquals(mapOf("dev-1" to false), patch.needsDebianByBackend)
         assertEquals("dev-1", patch.backend)
         assertEquals("dev-1", patch.listed)
     }
@@ -219,16 +218,8 @@ class HubStateFixturesTest {
     @Test
     fun androidDeviceFields() {
         val patch = HubDevicesDecoder.decodeSnapshot(fixture("state_android.json"))
-        assertEquals("local_name 优先于本机的 custom_name", "我的手机", patch.localName)
-        assertTrue(patch.hasLocalDevice)
-        assertEquals("手机 Debian", patch.localCustomName)
-        assertEquals("/workspace", patch.localDefaultCwd)
-        assertEquals("via", RemoteHost.Via.Debian, patch.remoteHosts!!.single().via)
-        assertEquals(
-            "needs_debian",
-            mapOf("local" to true, "dev-2" to true),
-            patch.needsDebianByBackend,
-        )
+        assertFalse(patch.hasLocalDevice)
+        assertEquals("via", RemoteHost.Via.Direct, patch.remoteHosts!!.single().via)
     }
 
     @Test
@@ -302,10 +293,7 @@ class HubStateFixturesTest {
         assertEquals(8L, delta.seq)
         assertEquals("eyJzIjo4fQ", delta.cursor)
         assertEquals(listOf("c-9"), delta.removedConvIds)
-        val devices = HubDevicesDecoder.decodeDelta(delta)!!
-        assertTrue("增量里的 local_name", devices.localNameUpdated)
-        assertEquals("新手机名", devices.localName)
-        assertNull("没带 devices 时设备清单不变", devices.remoteHosts)
+        assertNull("没带设备字段时设备增量为空", HubDevicesDecoder.decodeDelta(delta))
         val chat = HubChatDecoder.decodeDelta(delta)
         assertFalse("没带 foreground_conv_id 时前台编号不变", chat.hasForegroundConvId)
         val background = chat.conversations.single()

@@ -40,7 +40,7 @@ type Config struct {
 	Changed func()
 	// Event 在任意活跃对话产生结构化事件（turnEnding/turnFinished/pendingChanged/phone.call 等）时调；nil 时不推送。
 	Event func(Event)
-	// Ports 是设备端口集合（Android 子进程注入带管道 SSH 认证与本机 Debian 的端口），Conn 与 Files 必填。
+	// Ports 是设备端口集合（Android 子进程注入带管道 SSH 认证的端口），Conn 与 Files 必填。
 	Ports hub.Ports
 	// TrackRunning 为真时自动按核心忙闲（conv.activity）在后台接回正在进行的会话。
 	TrackRunning bool
@@ -104,7 +104,6 @@ type job struct {
 
 type probed struct {
 	target string
-	via    string
 	key    string
 	found  host.Found
 }
@@ -236,7 +235,7 @@ func (c *Core) Now() time.Time {
 	return time.Now()
 }
 
-// DropAll 在核心 goroutine 上触发断开直连并把经 Debian 主连接清理排入底层回收器，
+// DropAll 在核心 goroutine 上触发断开直连 SSH，
 // 在循环外等待清理完成后，再恢复已停止的订阅与前台失败对话（避免与异步 ControlMaster 清理竞态，也不在 Close 期间泄漏新订阅）。
 func (c *Core) DropAll() {
 	if c.closing.Load() {
@@ -682,15 +681,7 @@ func (c *Core) add(token string) (any, error) {
 	if !found {
 		return nil, locales.Err(locales.MobileProbeFirst)
 	}
-	var (
-		x   sshlink.Host
-		err error
-	)
-	if p.via != "" {
-		x, err = c.hub.AddHostVia(p.target, p.via, p.key, p.found)
-	} else {
-		x, err = c.hub.AddHost(p.target, p.key, p.found)
-	}
+	x, err := c.hub.AddHost(p.target, p.key, p.found)
 	if err != nil {
 		return nil, err
 	}

@@ -189,7 +189,7 @@ func TestConcurrentReadCannotHideMigratedSettings(t *testing.T) {
 
 func TestOverlappingSettingsReadsPreferLatestRequest(t *testing.T) {
 	h, _ := newHub(t, hubtest.NewDevices())
-	binding := h.BindCoreSettings(settings.Local)
+	binding := h.BindCoreSettings("r-1")
 	old, newer := sessionproto.DefaultCoreSettings("claude"), sessionproto.DefaultCoreSettings("codex")
 	for _, oldFirst := range []bool{true, false} {
 		first, second := binding.BeginRead(), binding.BeginRead()

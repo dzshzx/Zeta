@@ -18,7 +18,7 @@ import (
 )
 
 // OpenSSHEnv 抽象 OpenSSH 配置解析所需的外部交互：执行命令、判断文件存在、读取文件与展开通配符。
-// Windows 与桌面端默认走本机文件系统与进程；Android 端可在 Debian 里实现同一接口。
+// Windows 与桌面端默认走本机文件系统与进程。
 type OpenSSHEnv interface {
 	Run(name string, args ...string) (stdout, stderr string, err error)
 	IsFile(path string) bool
@@ -249,7 +249,7 @@ func ParseIncludePatterns(text, sshDir, home string) []string {
 	return out
 }
 
-// isPOSIXHome：home 是 POSIX 路径（Debian 等）时按 `/` 处理路径，否则按本机（Windows）规则。
+// isPOSIXHome：home 是 POSIX 路径时按 `/` 处理路径，否则按本机（Windows）规则。
 func isPOSIXHome(home string) bool { return strings.HasPrefix(home, "/") }
 
 func expandTilde(p, home string) string {

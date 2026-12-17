@@ -56,8 +56,6 @@ type State struct {
 	// Seq 是单调递增的状态序号，供增量拉取（state.delta）与全量对齐使用。
 	Seq     uint64   `json:"seq"`
 	Devices []Device `json:"devices"`
-	// LocalName 是本机的自定义设备名（无本机 Debian 环境、Devices 里不含 local 时也供 Android 端读取），空时省略。
-	LocalName string `json:"local_name,omitempty"`
 	// BusySendMode 是回复进行中发新消息的默认行为（after_step / interrupt / after_turn），零值省略。
 	BusySendMode string `json:"busy_send_mode,omitempty"`
 	// Listed 是会话列表列的哪台设备，空是全部设备；Backend 是新对话开在哪台。
@@ -120,8 +118,6 @@ type Device struct {
 	IdleMinutes        int    `json:"idle_minutes"`
 	SettingsReady      bool   `json:"settings_ready,omitempty"`
 	Unavailable        string `json:"unavailable,omitempty"`
-	// NeedsDebian 报告这台设备是否依赖手机本机 Debian 环境（local 本身或经 Debian 连接的远程主机）。
-	NeedsDebian bool `json:"needs_debian"`
 	// Harnesses 是这台的工具描述（连上过它的核心时是它下发的，否则是中枢编进去的），叫法已按界面语言说好（harnesses.go）。
 	Harnesses *[]sessionproto.HarnessInfo `json:"harnesses"`
 }
@@ -258,7 +254,6 @@ func (c *Core) device(x sshlink.Host) Device {
 		IdleMinutes:        cs.IdleMinutes,
 		SettingsReady:      ready,
 		Unavailable:        h.Unavailable(x.ID),
-		NeedsDebian:        h.NeedsDebian(x.ID),
 		Harnesses:          c.harnesses(x.ID),
 	}
 }

@@ -20,14 +20,9 @@ const (
 	keyPaneAll      = "paneAll"
 	keyPins         = "pinnedSessions"
 	keyRemoteClaude = "remoteClaude"
-	keyLocalName    = "localName"
-	keyLocalCwd     = "localCwd"
 )
 
-// Local 是手机本机那台的编号；桌面版没有这一台，存着它时当作没选。
-const Local = "local"
-
-// Settings 是桌面版用到的各项设置。写不成（盘满、没权限）时返回错误，内存里的照样换成新值。
+// Settings 是客户端用到的各项设置。写不成（盘满、没权限）时返回错误，内存里的照样换成新值。
 type Settings struct {
 	store *Store
 }
@@ -64,12 +59,12 @@ func (s *Settings) Hosts() []sshlink.Host {
 	return sshlink.DecodeHosts(text)
 }
 
-// SetHosts 存设备清单；同时清掉已删除设备的旧配置和会话工作区。
+// SetHosts 存设备清单；同时清掉已删除设备和无主机前缀的历史残留配置与会话工作区。
 func (s *Settings) SetHosts(hosts []sshlink.Host) error {
 	if err := s.store.SetString(keyHosts, sshlink.EncodeHosts(hosts)); err != nil {
 		return err
 	}
-	kept := map[string]bool{Local: true}
+	kept := make(map[string]bool, len(hosts))
 	for _, h := range hosts {
 		kept[h.ID] = true
 	}
@@ -77,7 +72,7 @@ func (s *Settings) SetHosts(hosts []sshlink.Host) error {
 	var left []string
 	for _, entry := range entries {
 		name, _, _ := strings.Cut(entry, "=")
-		if kept[hostOf(name)] {
+		if host := hostOf(name); host != "" && kept[host] {
 			left = append(left, entry)
 		}
 	}
@@ -88,23 +83,18 @@ func (s *Settings) SetHosts(hosts []sshlink.Host) error {
 	return errors.Join(err, s.filterWorkspaces(func(k workspaceKey) bool { return kept[k.Backend] }))
 }
 
-// LocalName 是用户给手机本机起的自定义设备名；没起是空。
-func (s *Settings) LocalName() string {
-	return strings.TrimSpace(s.store.StringOr(keyLocalName, ""))
-}
-
-// SetLocalName 存手机本机的自定义设备名；空串时删掉该键。
-func (s *Settings) SetLocalName(name string) error {
-	clean := strings.TrimSpace(name)
-	if clean == "" {
-		return s.store.Delete(keyLocalName)
-	}
-	return s.store.SetString(keyLocalName, clean)
-}
-
-// Backend 是侧栏正看着的设备编号；没存过是 Local。
+// Backend 是侧栏正看着的设备编号；没存过或指向已弃用的旧值时返回首台可用直连主机，没有时返回空串。
 func (s *Settings) Backend() string {
-	return s.store.StringOr(keyBackend, Local)
+	id := s.store.StringOr(keyBackend, "")
+	if id != "" && id != "local" {
+		return id
+	}
+	for _, h := range s.Hosts() {
+		if !h.Off {
+			return h.ID
+		}
+	}
+	return ""
 }
 
 // SetBackend 存侧栏正看着的设备。
@@ -126,11 +116,8 @@ func (s *Settings) Pins() []string {
 // SetPins 存置顶的会话。
 func (s *Settings) SetPins(pins []string) error { return s.store.SetStrings(keyPins, pins) }
 
-// PinKey 是置顶记的键：手机本机的就是会话号，远程设备的前面加设备编号和 /（同 Kotlin 的 SessionSummary.pinKey），各台的置顶分得开。
+// PinKey 是置顶记的键：统一带设备编号和 / 前缀，各台的置顶分得开。
 func PinKey(backend, sessionID string) string {
-	if backend == Local {
-		return sessionID
-	}
 	return backend + "/" + sessionID
 }
 
@@ -138,7 +125,7 @@ func hostOf(key string) string {
 	if id, _, ok := strings.Cut(key, "/"); ok {
 		return id
 	}
-	return Local
+	return ""
 }
 
 const (

@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/locales"
-	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 type claudeLocal = cfg.LocalSettings
@@ -49,7 +48,7 @@ type modelChoices struct {
 
 func (c *Core) deviceCwd(backend string) (string, error) {
 	x, found := c.hub.Host(backend)
-	if !found && backend != settings.Local {
+	if !found {
 		return "", fmt.Errorf("no such device: %s", backend)
 	}
 	return cmp.Or(x.DefaultCwd, x.Home), nil

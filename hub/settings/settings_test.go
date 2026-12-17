@@ -24,7 +24,7 @@ func sampleFile(t *testing.T) (dir string, hostKey string) {
 		`"backend":{"t":"s","v":"r-2"},"paneAll":{"t":"b","v":true},` +
 		`"pinnedSessions":{"t":"set","v":["r-1/aaa","r-2/bbb"]},` +
 		`"interfaceScale":{"t":"f","v":1.25},"updateNotified":{"t":"i","v":7},"updateCheckedAt":{"t":"l","v":1700000000000},` +
-		`"remoteClaude":{"t":"set","v":["r-1/autoTitle=false","r-2/autoCompact=true"]},` +
+		`"remoteClaude":{"t":"set","v":["r-1/autoTitle=false","r-2/autoCompact=true","legacyNoPrefix=true","local/autoTitle=false"]},` +
 		`"contextWindows":{"t":"set","v":["r-1/opus=200000"]},` +
 		`"commands":{"t":"s","v":"{\"r-1\":[],\"r-2\":[{\"name\":\"x\"}]}"},` +
 		`"prompts":{"t":"s","v":"[{\"text\":\"<b>&\"}]"},"broken":{"x":1}}`
@@ -100,8 +100,8 @@ func TestRemovingAHostForgetsItsSettings(t *testing.T) {
 
 func TestMissingAndBrokenFiles(t *testing.T) {
 	s, err := Load(t.TempDir())
-	if err != nil || s.Backend() != Local || s.PaneAll() || s.Hosts() != nil || s.Pins() != nil {
-		t.Errorf("empty settings: %v", err)
+	if err != nil || s.Backend() != "" || s.PaneAll() || s.Hosts() != nil || s.Pins() != nil {
+		t.Errorf("empty settings: %v backend=%q", err, s.Backend())
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "zeta.json")
@@ -109,8 +109,8 @@ func TestMissingAndBrokenFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err = Load(dir)
-	if err == nil || s.Backend() != Local {
-		t.Errorf("broken file: %v", err)
+	if err == nil || s.Backend() != "" {
+		t.Errorf("broken file: %v backend=%q", err, s.Backend())
 	}
 	if err := s.SetBackend("r-1"); err != nil {
 		t.Fatal(err)
@@ -134,8 +134,8 @@ func TestUnreadableFileIsNotOverwritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err := Load(dir)
-	if err == nil || s.Backend() != Local {
-		t.Fatalf("读不出来的设置文件：%v", err)
+	if err == nil || s.Backend() != "" {
+		t.Fatalf("读不出来的设置文件：%v backend=%q", err, s.Backend())
 	}
 	if err := s.SetBackend("r-1"); err == nil {
 		t.Fatal("设置文件没读出来，写它却没报错")
@@ -149,10 +149,10 @@ func TestUnreadableFileIsNotOverwritten(t *testing.T) {
 }
 
 func TestPinKey(t *testing.T) {
-	if PinKey(Local, "abc") != "abc" || PinKey("r-1", "abc") != "r-1/abc" {
+	if PinKey("r-1", "abc") != "r-1/abc" {
 		t.Error("pin keys")
 	}
-	if hostOf("abc") != Local || hostOf("r-1/abc") != "r-1" {
+	if hostOf("abc") != "" || hostOf("r-1/abc") != "r-1" {
 		t.Error("hostOf")
 	}
 }
@@ -293,34 +293,6 @@ func TestDirName(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "/cfg")
 	if dir, err := Dir(); err != nil || dir != filepath.Join("/cfg", "zeta-desktop-dev") {
 		t.Errorf("a test build's Dir() = %q, %v", dir, err)
-	}
-}
-
-func TestLocalNamePersistence(t *testing.T) {
-	dir := t.TempDir()
-	s, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.LocalName() != "" {
-		t.Fatalf("initial localName=%q", s.LocalName())
-	}
-	if err := s.SetLocalName(" 我的手机 "); err != nil {
-		t.Fatal(err)
-	}
-	again, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if again.LocalName() != "我的手机" {
-		t.Fatalf("reloaded localName=%q", again.LocalName())
-	}
-	if err := again.SetLocalName(""); err != nil {
-		t.Fatal(err)
-	}
-	raw := readRaw(t, dir)
-	if _, ok := raw[keyLocalName]; ok {
-		t.Fatalf("empty localName should be removed from file: %s", raw[keyLocalName])
 	}
 }
 

@@ -37,7 +37,7 @@ func (l LegacyHostSettings) Patch() sessionproto.CoreSettingsPatch {
 	}
 }
 
-// LegacyHostSettings 读取本地 zeta.json 残留的旧版主机级设置（remoteClaude 与 localCwd / host.DefaultCwd）。
+// LegacyHostSettings 读取本地 zeta.json 残留的旧版主机级设置（remoteClaude 与 host.DefaultCwd）。
 func (s *Settings) LegacyHostSettings(backend, remoteCwd, remoteHome string) LegacyHostSettings {
 	var out LegacyHostSettings
 	prefix := backend + "/"
@@ -68,14 +68,7 @@ func (s *Settings) LegacyHostSettings(backend, remoteCwd, remoteHome string) Leg
 			}
 		}
 	}
-	if backend == Local {
-		if cwd := strings.TrimSpace(s.store.StringOr(keyLocalCwd, "")); cwd != "" {
-			if clean, ok := sessionproto.NormalizeDefaultCwd(cwd); ok && clean != "" {
-				out.DefaultCwd = &clean
-			}
-			out.HasRawEntries = true
-		}
-	} else if remoteCwd != "" {
+	if remoteCwd != "" {
 		if clean, ok := sessionproto.NormalizeDefaultCwd(remoteCwd); ok && clean != "" {
 			if clean != strings.TrimRight(remoteHome, "/") {
 				out.DefaultCwd = &clean
@@ -86,7 +79,7 @@ func (s *Settings) LegacyHostSettings(backend, remoteCwd, remoteHome string) Leg
 	return out
 }
 
-// ClearLegacyHostSettings 从本地 zeta.json 清理该主机的旧版 remoteClaude 条目与本机 localCwd 键。
+// ClearLegacyHostSettings 从本地 zeta.json 清理该主机的旧版 remoteClaude 条目。
 func (s *Settings) ClearLegacyHostSettings(backend string) error {
 	prefix := backend + "/"
 	entries := s.store.StringsOr(keyRemoteClaude, nil)
@@ -104,9 +97,6 @@ func (s *Settings) ClearLegacyHostSettings(backend string) error {
 				return err
 			}
 		}
-	}
-	if backend == Local && s.store.StringOr(keyLocalCwd, "") != "" {
-		return s.store.Delete(keyLocalCwd)
 	}
 	return nil
 }

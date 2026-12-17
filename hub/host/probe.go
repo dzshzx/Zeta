@@ -77,7 +77,7 @@ func ProbeVerifiedWithTZ(ctx context.Context, links *sshlink.Links, target, expe
 	if err != nil {
 		return Found{}, err
 	}
-	f, err := parseProbe(r, lastLine)
+	f, err := parseProbe(r)
 	f.HostKey = seen
 	f.MatchedKey = matched
 	return f, err
@@ -94,29 +94,13 @@ func ProbeWithTZ(links *sshlink.Links, target, expected, key, tz string) (Found,
 	if err != nil {
 		return Found{}, err
 	}
-	f, err := parseProbe(r, lastLine)
+	f, err := parseProbe(r)
 	f.HostKey = seen
 	f.MatchedKey = matched
 	return f, err
 }
 
-// ProbeDebian 经手机本机 Debian（local）里的 OpenSSH 探测远程 target 一次。阻塞。
-func ProbeDebian(local hostlink.Transport, target, tz string) (Found, error) {
-	if !sshlink.ValidOpenSSH(target) {
-		return Found{}, sshlink.Problem(locales.HostProbeBadTarget())
-	}
-	if tz == "" {
-		tz = hostlink.LocalTimeZone()
-	}
-	shell := hostlink.NewDebianSSHShell(local, sshlink.Host{ID: "probe", Target: target, Via: sshlink.ViaDebian}, LinuxName, tz)
-	r, err := shell.Run(ProbeScript, nil, sshlink.ProbeTimeout, false)
-	if err != nil {
-		return Found{}, sshlink.Problem(err.Error())
-	}
-	return parseProbe(r, openSSHProblem)
-}
-
-func parseProbe(r sshlink.Result, why func(stderr string) string) (Found, error) {
+func parseProbe(r sshlink.Result) (Found, error) {
 	values := map[string]string{}
 	for _, line := range strings.Split(r.Stdout, "\n") {
 		if rest, ok := strings.CutPrefix(line, "zeta_"); ok {
@@ -132,7 +116,7 @@ func parseProbe(r sshlink.Result, why func(stderr string) string) (Found, error)
 	case r.TimedOut:
 		return f, sshlink.Problem(locales.HostProbeTimeout())
 	case r.Code == sshlink.ConnectionFailed || f.Home == "":
-		reason := why(r.Stderr)
+		reason := lastLine(r.Stderr)
 		if reason == "" {
 			reason = locales.HostProbeNotConnected()
 		}
@@ -163,41 +147,6 @@ func cleanCLIVersion(raw string, names ...string) string {
 	}
 	return v
 }
-
-func openSSHProblem(stderr string) string {
-	text := strings.TrimSpace(stderr)
-	has := func(subs ...string) bool {
-		for _, sub := range subs {
-			if strings.Contains(text, sub) {
-				return true
-			}
-		}
-		return false
-	}
-	switch {
-	case text == "":
-		return ""
-	case has("Permission denied"):
-		return locales.HostSshKeyRejected()
-	case has("Could not resolve hostname"):
-		return locales.HostSshHostNotFound()
-	case has("Host key verification failed", "REMOTE HOST IDENTIFICATION HAS CHANGED"):
-		return locales.HostSshHostKeyChanged()
-	case has("timed out"):
-		return locales.HostProbeTimeout()
-	case has("Connection refused"):
-		return locales.HostSshRefused()
-	case has("No route to host", "Network is unreachable"):
-		return locales.HostSshUnreachable()
-	}
-	line := []rune(lastLine(text))
-	if len(line) > maxRawProblem {
-		line = line[:maxRawProblem]
-	}
-	return string(line)
-}
-
-const maxRawProblem = 200
 
 func lastLine(text string) string {
 	lines := strings.Split(strings.TrimSpace(text), "\n")

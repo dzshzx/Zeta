@@ -190,7 +190,6 @@ func (msgs Messages) HostProbeUnsupported(system string) string {
 // HostProbeBadTarget says "地址格式不正确"
 // in the language the app shows.
 //
-// 经手机 Debian
 // 添加设备、检查连接时的结果：填的地址不是
 // 用户@主机[:端口] 或 ~/.ssh/config 里的别名。
 func HostProbeBadTarget() string {
@@ -200,105 +199,10 @@ func HostProbeBadTarget() string {
 // HostProbeBadTarget says "地址格式不正确"
 // in the language of msgs.
 //
-// 经手机 Debian
 // 添加设备、检查连接时的结果：填的地址不是
 // 用户@主机[:端口] 或 ~/.ssh/config 里的别名。
 func (msgs Messages) HostProbeBadTarget() string {
 	return Catalog.Format(msgs.locale, "hostProbeBadTarget", nil)
-}
-
-// HostSshKeyRejected says "对方主机拒绝了手机 Debian 中的 SSH 密钥（Permission denied）"
-// in the language the app shows.
-//
-// 经手机 Debian 的 OpenSSH
-// 添加设备、检查连接时的结果：对方不认这把密钥。
-func HostSshKeyRejected() string {
-	return i18n.Say(func(l string) string { return In(l).HostSshKeyRejected() })
-}
-
-// HostSshKeyRejected says "对方主机拒绝了手机 Debian 中的 SSH 密钥（Permission denied）"
-// in the language of msgs.
-//
-// 经手机 Debian 的 OpenSSH
-// 添加设备、检查连接时的结果：对方不认这把密钥。
-func (msgs Messages) HostSshKeyRejected() string {
-	return Catalog.Format(msgs.locale, "hostSshKeyRejected", nil)
-}
-
-// HostSshHostNotFound says "无法找到该设备（地址解析失败）"
-// in the language the app shows.
-//
-// 经手机 Debian 的 OpenSSH
-// 添加设备、检查连接时的结果：主机名解析不出地址。
-func HostSshHostNotFound() string {
-	return i18n.Say(func(l string) string { return In(l).HostSshHostNotFound() })
-}
-
-// HostSshHostNotFound says "无法找到该设备（地址解析失败）"
-// in the language of msgs.
-//
-// 经手机 Debian 的 OpenSSH
-// 添加设备、检查连接时的结果：主机名解析不出地址。
-func (msgs Messages) HostSshHostNotFound() string {
-	return Catalog.Format(msgs.locale, "hostSshHostNotFound", nil)
-}
-
-// HostSshHostKeyChanged says "主机密钥与已记录的不一致，请先在 Debian 中核对 ~/.ssh/known_hosts"
-// in the language the app shows.
-//
-// 经手机 Debian 的 OpenSSH
-// 添加设备、检查连接时的结果：对方的主机密钥和 Debian
-// 里 known_hosts 记的不一样。
-func HostSshHostKeyChanged() string {
-	return i18n.Say(func(l string) string { return In(l).HostSshHostKeyChanged() })
-}
-
-// HostSshHostKeyChanged says "主机密钥与已记录的不一致，请先在 Debian 中核对 ~/.ssh/known_hosts"
-// in the language of msgs.
-//
-// 经手机 Debian 的 OpenSSH
-// 添加设备、检查连接时的结果：对方的主机密钥和 Debian
-// 里 known_hosts 记的不一样。
-func (msgs Messages) HostSshHostKeyChanged() string {
-	return Catalog.Format(msgs.locale, "hostSshHostKeyChanged", nil)
-}
-
-// HostSshRefused says "连接被拒绝（该端口未运行 SSH 服务）"
-// in the language the app shows.
-//
-// 经手机 Debian 的 OpenSSH
-// 添加设备、检查连接时的结果：对方那个端口没有 SSH
-// 服务。
-func HostSshRefused() string {
-	return i18n.Say(func(l string) string { return In(l).HostSshRefused() })
-}
-
-// HostSshRefused says "连接被拒绝（该端口未运行 SSH 服务）"
-// in the language of msgs.
-//
-// 经手机 Debian 的 OpenSSH
-// 添加设备、检查连接时的结果：对方那个端口没有 SSH
-// 服务。
-func (msgs Messages) HostSshRefused() string {
-	return Catalog.Format(msgs.locale, "hostSshRefused", nil)
-}
-
-// HostSshUnreachable says "网络不通"
-// in the language the app shows.
-//
-// 经手机 Debian 的 OpenSSH
-// 添加设备、检查连接时的结果：没有通往对方的路由或网络不可用。
-func HostSshUnreachable() string {
-	return i18n.Say(func(l string) string { return In(l).HostSshUnreachable() })
-}
-
-// HostSshUnreachable says "网络不通"
-// in the language of msgs.
-//
-// 经手机 Debian 的 OpenSSH
-// 添加设备、检查连接时的结果：没有通往对方的路由或网络不可用。
-func (msgs Messages) HostSshUnreachable() string {
-	return Catalog.Format(msgs.locale, "hostSshUnreachable", nil)
 }
 
 // AttachNotImage says "无法读取该图片"
@@ -429,42 +333,6 @@ func HubOffline(device string) string {
 // 「连接」关着的设备上要连设备的操作得到的错误（查路径、开对话等处显示）。
 func (msgs Messages) HubOffline(device string) string {
 	return Catalog.Format(msgs.locale, "hubOffline", map[string]any{"device": device})
-}
-
-// HubLocalNotReady says "本机 Debian 环境未就绪"
-// in the language the app shows.
-//
-// 手机本机 Debian
-// 尚未就绪时访问本机设备给出的不可用原因。
-func HubLocalNotReady() string {
-	return i18n.Say(func(l string) string { return In(l).HubLocalNotReady() })
-}
-
-// HubLocalNotReady says "本机 Debian 环境未就绪"
-// in the language of msgs.
-//
-// 手机本机 Debian
-// 尚未就绪时访问本机设备给出的不可用原因。
-func (msgs Messages) HubLocalNotReady() string {
-	return Catalog.Format(msgs.locale, "hubLocalNotReady", nil)
-}
-
-// HubHostNeedsDebian says "「{device}」需要本机 Debian 环境"
-// in the language the app shows.
-//
-// 经手机本机 Debian 连接的远程设备在 Debian
-// 未就绪时给出的不可用原因。
-func HubHostNeedsDebian(device string) string {
-	return i18n.Say(func(l string) string { return In(l).HubHostNeedsDebian(device) })
-}
-
-// HubHostNeedsDebian says "「{device}」需要本机 Debian 环境"
-// in the language of msgs.
-//
-// 经手机本机 Debian 连接的远程设备在 Debian
-// 未就绪时给出的不可用原因。
-func (msgs Messages) HubHostNeedsDebian(device string) string {
-	return Catalog.Format(msgs.locale, "hubHostNeedsDebian", map[string]any{"device": device})
 }
 
 // HubDeletedDevice says "已删除的设备"
@@ -2233,24 +2101,6 @@ func (msgs Messages) SshCandidateKeysRejected() string {
 	return Catalog.Format(msgs.locale, "sshCandidateKeysRejected", nil)
 }
 
-// SshViaDebianOnly says "「{device}」只能经手机的 Debian 连接，无法从电脑直连"
-// in the language the app shows.
-//
-// 桌面端尝试直连只能经手机 Debian
-// 连接的设备时的错误。
-func SshViaDebianOnly(device string) string {
-	return i18n.Say(func(l string) string { return In(l).SshViaDebianOnly(device) })
-}
-
-// SshViaDebianOnly says "「{device}」只能经手机的 Debian 连接，无法从电脑直连"
-// in the language of msgs.
-//
-// 桌面端尝试直连只能经手机 Debian
-// 连接的设备时的错误。
-func (msgs Messages) SshViaDebianOnly(device string) string {
-	return Catalog.Format(msgs.locale, "sshViaDebianOnly", map[string]any{"device": device})
-}
-
 // SshMissingHostKey says "「{device}」没有已保存的主机指纹"
 // in the language the app shows.
 //
@@ -2477,24 +2327,6 @@ func SshKeyUnreadable() string {
 // 端导入私钥解析失败（格式不对或密码错误）时的提示。
 func (msgs Messages) SshKeyUnreadable() string {
 	return Catalog.Format(msgs.locale, "sshKeyUnreadable", nil)
-}
-
-// HostLocalNotConfigured says "本机 Debian 环境未配置"
-// in the language the app shows.
-//
-// 尚未配置手机本机 Debian 环境时访问本机或经 Debian
-// 探测时的错误。
-func HostLocalNotConfigured() string {
-	return i18n.Say(func(l string) string { return In(l).HostLocalNotConfigured() })
-}
-
-// HostLocalNotConfigured says "本机 Debian 环境未配置"
-// in the language of msgs.
-//
-// 尚未配置手机本机 Debian 环境时访问本机或经 Debian
-// 探测时的错误。
-func (msgs Messages) HostLocalNotConfigured() string {
-	return Catalog.Format(msgs.locale, "hostLocalNotConfigured", nil)
 }
 
 // HostBundledProgramMissing says "未内置 {program}：{error}"

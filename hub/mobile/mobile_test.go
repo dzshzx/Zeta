@@ -14,7 +14,7 @@ import (
 )
 
 func testPorts(d *hubtest.Devices) hub.Ports {
-	return hub.Ports{Conn: d, Files: d, SSHConfig: d, Local: d}
+	return hub.Ports{Conn: d, Files: d, SSHConfig: d}
 }
 
 func newCore(t *testing.T) (*Core, *hubtest.Devices) {

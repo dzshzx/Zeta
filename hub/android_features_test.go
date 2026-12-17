@@ -25,15 +25,15 @@ func newSyncHub(t *testing.T) (*Hub, *hubtest.Devices) {
 	return New(s, testPorts(d), syncRun, syncRun), d
 }
 
-func mustAddHostVia(t *testing.T, h *Hub, target, via string) sshlink.Host {
+func mustAddHost(t *testing.T, h *Hub, target string) sshlink.Host {
 	t.Helper()
-	found, err := h.ProbeVia(target, via, "", "")
+	found, err := h.Probe(target, "", "")
 	if err != nil {
-		t.Fatalf("ProbeVia(%s, %s): %v", target, via, err)
+		t.Fatalf("Probe(%s): %v", target, err)
 	}
-	x, err := h.AddHostVia(target, via, "", found)
+	x, err := h.AddHost(target, "", found)
 	if err != nil {
-		t.Fatalf("AddHostVia(%s, %s): %v", target, via, err)
+		t.Fatalf("AddHost(%s): %v", target, err)
 	}
 	return x
 }
@@ -48,100 +48,6 @@ func mustOpenBackground(t *testing.T, h *Hub, spec BackgroundOpenSpec) string {
 		convID = id
 	})
 	return convID
-}
-
-func assertDebianGateBeforeEnv(t *testing.T, h *Hub, directID, debID string) {
-	t.Helper()
-	if h.Usable(settings.Local) || h.Unavailable(settings.Local) == "" {
-		t.Fatalf("local should be unusable before SetLocal: usable=%v why=%q", h.Usable(settings.Local), h.Unavailable(settings.Local))
-	}
-	if h.Usable(debID) || !strings.Contains(h.Unavailable(debID), "Debian") {
-		t.Fatalf("ViaDebian should be unusable before SetLocal: usable=%v why=%q", h.Usable(debID), h.Unavailable(debID))
-	}
-	if !h.Usable(directID) || h.Unavailable(directID) != "" {
-		t.Fatalf("ViaDirect should remain usable: usable=%v why=%q", h.Usable(directID), h.Unavailable(directID))
-	}
-}
-
-func countPhoneCleanup(events []ConvEvent) int {
-	n := 0
-	for _, ev := range events {
-		if ev.Type == EventPhoneCleanup {
-			n++
-		}
-	}
-	return n
-}
-
-func TestRedetectingDebianKeepsDirectConversations(t *testing.T) {
-	h, d := newSyncHub(t)
-	directHost := mustAddHostVia(t, h, "me@direct", sshlink.ViaDirect)
-	debHost := mustAddHostVia(t, h, "deb-alias", sshlink.ViaDebian)
-	h.Start()
-
-	assertDebianGateBeforeEnv(t, h, directHost.ID, debHost.ID)
-
-	cfg1 := hostlink.DebianConfig{
-		Rootfs:      hostlink.DebianOwnRootfs,
-		User:        "zeta",
-		UID:         1000,
-		GID:         1000,
-		Home:        "/home/zeta",
-		DefaultCwd:  "/workspace",
-		DisplayName: "我的手机",
-	}
-	h.SetLocal(cfg1)
-	if !h.Usable(settings.Local) || !h.Usable(debHost.ID) || !h.Usable(directHost.ID) {
-		t.Fatal("all backends should be usable after SetLocal")
-	}
-
-	directID := h.NewChatOn(directHost.ID)
-	directCurrent := h.Conv(directID)
-	if directCurrent == nil || directCurrent.Conv == nil {
-		t.Fatal("direct current chat failed to open")
-	}
-
-	bgDirectID := mustOpenBackground(t, h, BackgroundOpenSpec{Backend: directHost.ID, Cwd: "/home/direct", Text: "stay"})
-	bgLocalID := mustOpenBackground(t, h, BackgroundOpenSpec{Backend: settings.Local, Cwd: "/workspace", Text: "local job"})
-	bgDebID := mustOpenBackground(t, h, BackgroundOpenSpec{Backend: debHost.ID, Cwd: "/home/deb", Text: "deb job"})
-
-	var events []ConvEvent
-	h.OnConvEvent(func(ev ConvEvent) { events = append(events, ev) })
-
-	cfg2 := cfg1
-	cfg2.Rootfs = "/data/local/zeta/debian2/rootfs"
-	h.SetLocal(cfg2)
-
-	if h.ForegroundID() != directID || h.Conv(directID).Conv != directCurrent.Conv {
-		t.Fatal("direct current conversation must survive Debian environment change")
-	}
-	if h.Conv(bgDirectID) == nil {
-		t.Fatal("direct background conversation must survive Debian environment change")
-	}
-	if h.Conv(bgLocalID) != nil {
-		t.Fatal("local background conversation should be closed")
-	}
-	if h.Conv(bgDebID) != nil {
-		t.Fatal("ViaDebian background conversation should be closed")
-	}
-	if d.Chat(directHost.ID).Closed() {
-		t.Fatal("direct ChatLink must not be closed")
-	}
-	if n := countPhoneCleanup(events); n != 2 {
-		t.Fatalf("expected 2 phone_cleanup events (local + deb), got %d", n)
-	}
-
-	h.NewChatOn(debHost.ID)
-	h.SetLocal(hostlink.DebianConfig{})
-	if h.Conv(h.ForegroundID()) != nil {
-		t.Fatalf("ViaDebian current chat should be closed on clearLocal, got %+v", h.Conv(h.ForegroundID()))
-	}
-	if h.Conv(bgDirectID) == nil {
-		t.Fatal("direct background conversation must survive clearLocal")
-	}
-	if !h.Usable(directHost.ID) || h.Usable(debHost.ID) || h.Usable(settings.Local) {
-		t.Fatal("usability mismatch after clearLocal")
-	}
 }
 
 type observedEvent struct {
@@ -248,7 +154,7 @@ func assertClosedAndCleanup(t *testing.T, got []observedEvent, convID, session s
 
 func TestBackgroundUnattendedEventsAndOrder(t *testing.T) {
 	h, d := newSyncHub(t)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 
 	currentID := h.NewChatOn(remote.ID)
@@ -324,7 +230,7 @@ func TestBackgroundUnattendedEventsAndOrder(t *testing.T) {
 func TestTrackRunningOpensBackgroundFromActivity(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 
 	d.PushActivity(remote.ID, map[string]hostlink.Activity{

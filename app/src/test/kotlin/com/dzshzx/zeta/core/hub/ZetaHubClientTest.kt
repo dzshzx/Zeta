@@ -130,17 +130,6 @@ class ZetaHubClientTest {
         client.setAway(away = true, watching = true)
         client.setAway(away = false)
 
-        val parsed =
-            client.parseSshConfig(
-                target = "devbox",
-                sshGOutput = "hostname 10.0.0.5\nuser alice\nport 2222\n",
-                home = "/home/zeta",
-                localUser = "zeta",
-            )
-        assertNull(parsed.problem)
-        assertEquals("alice@10.0.0.5:2222", parsed.target)
-        assertEquals(2222, parsed.port)
-
         client.dropAll()
         client.dropKey("k-none")
 
@@ -768,29 +757,7 @@ class ZetaHubClientTest {
                 )
             val targetHost = "zeta-hub-cb.invalid"
             val target = "zeta-test@$targetHost:${server.target.port}"
-            val firstProbe =
-                sshClient.probeCandidates(
-                    target = target,
-                    command = "echo callback-ok",
-                    linuxName = "zeta-test",
-                    timeZone = "UTC",
-                    trustedHostKeys = emptyList(),
-                    includeStore = true,
-                )
-            val seenHostKey = checkNotNull(firstProbe.hostKey)
-            val probe =
-                sshClient.probeCandidates(
-                    target = target,
-                    command = "echo callback-ok",
-                    linuxName = "zeta-test",
-                    timeZone = "UTC",
-                    trustedHostKeys = listOf(seenHostKey),
-                    includeStore = true,
-                )
-            assertNull("probeCandidates 不应失败：${probe.problem}", probe.problem)
-            assertEquals(ImportedKeyStore.KEY_ZETA, probe.matchedId)
-            assertEquals(0, probe.output?.exitCode)
-            assertEquals("callback-ok\n", probe.output?.stdout)
+            sshClient.probe(target = target, via = com.dzshzx.zeta.core.RemoteHost.Via.Direct)
             assertTrue("应触发 list_keys 反向回调", listKeysCalled.get())
             assertTrue("应触发 imported_key 反向回调", importedKeyCalled.get())
             assertEquals("应触发 resolve 反向回调", targetHost, resolvedHost.get())

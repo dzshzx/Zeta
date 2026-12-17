@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
-	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
@@ -72,7 +71,7 @@ func TestConvTableMergesConcurrentOpens(t *testing.T) {
 func TestConvTableKeepAliveSurvivesFocusAndDefocus(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 
 	bgID := mustOpenBackground(t, h, BackgroundOpenSpec{

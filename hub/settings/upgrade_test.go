@@ -47,16 +47,13 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	dark, darkSet := s.Dark()
-	local := s.LegacyHostSettings(settings.Local, "", "")
 	remote := s.LegacyHostSettings("r-upgrade", "/home/zeta-upgrade", "/home/zeta-upgrade")
 	for _, c := range []struct {
 		what      string
 		got, want any
 	}{
-		{"设备清单", s.Hosts(), []sshlink.Host{{ID: "r-upgrade", CustomName: "升级测试主机",
-			Target: "ssh://zeta-upgrade@127.0.0.1:1", Home: "/home/zeta-upgrade", DefaultCwd: "/home/zeta-upgrade",
-			Via: sshlink.ViaDebian, Off: true}}},
-		{"backend", s.Backend(), settings.Local},
+		{"设备清单（跳过旧 via=debian）", s.Hosts(), []sshlink.Host(nil)},
+		{"backend（旧 local 回退空串）", s.Backend(), ""},
 		{"paneAll", s.PaneAll(), true},
 		{"升级后沿用对话列表", s.GroupSessionsByProject(), false},
 		{"dark", [2]bool{dark, darkSet}, [2]bool{true, true}},
@@ -64,11 +61,6 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 		{"autoUpdateCheck", s.AutoUpdateCheck(), false},
 		{"updateCheckedAt", s.UpdateCheckedAt().UnixMilli(), int64(1767225600000)},
 		{"updateNotified", s.UpdateNotified(), 990},
-		{"localCwd（待迁旧值）", *local.DefaultCwd, "/tmp"},
-		{"localName（本机自定义名称）", s.LocalName(), "升级测试手机"},
-		{"本机的 autoTitle（待迁旧值）", *local.AutoTitle, false},
-		{"本机的压缩时机（待迁旧值）", *local.AutoCompactPercent, 42},
-		{"本机的默认工具（待迁旧值）", *local.DefaultHarness, "agy"},
 		{"r-upgrade 的 autoTitle（待迁旧值）", *remote.AutoTitle, false},
 		{"常用指令", s.Prompts(), []settings.SavedPrompt{{ID: "upgrade-prompt-1", Name: "升级测试指令",
 			Text: "upgrade test prompt"}}},

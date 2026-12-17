@@ -143,7 +143,7 @@ func TestHubFastSwitchCancelsAbandonedAttemptsAndDropsStaleFrames(t *testing.T) 
 			}
 		},
 	}
-	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d, Local: d})
+	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d})
 
 	var backendID string
 	ah.do(func() {
@@ -243,7 +243,7 @@ func TestHubBackgroundOpenNotCancelledByForegroundSwitch(t *testing.T) {
 	})
 
 	conn := &ctxAwareConnector{Devices: d}
-	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d, Local: d})
+	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d})
 
 	var backendID string
 	bgDone := make(chan error, 1)
@@ -362,7 +362,7 @@ func TestForegroundToActiveAndKeepAliveClearsSlotFenceAndSurvivesReconnect(t *te
 		})
 	}
 
-	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d, Local: d})
+	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d})
 	var backendID, idA, idB, convAName string
 	ah.do(func() {
 		ah.hub.SetTrackRunning(true)
@@ -514,7 +514,7 @@ func TestFastSwitchForgottenConvStillCachesStateRefsForNext(t *testing.T) {
 		})
 	}
 
-	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d, Local: d})
+	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d})
 	var backendID, id1, id2 string
 	ah.do(func() {
 		x, err := ah.hub.AddHost("box", "", d.Found("box"))
@@ -577,7 +577,7 @@ func TestFastSwitchAbandoningOpeningEntryNeverEmitsConvClosed(t *testing.T) {
 		})
 	}
 
-	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d, Local: d})
+	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d})
 	var evMu sync.Mutex
 	var closed []ConvEvent
 	var backendID, idSlow, idFast string
@@ -685,7 +685,7 @@ func TestActiveSeededConvOpeningDefocusedReopensWithoutSlot(t *testing.T) {
 				}
 			},
 		}
-		ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d, Local: d})
+		ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d})
 		var backendID, idSlow, idOther string
 		ah.do(func() {
 			ah.hub.SetTrackRunning(true)
@@ -889,7 +889,7 @@ func TestReleaseChatsForDisconnectOnSeededConvOpeningNeverEmitsConvClosed(t *tes
 		})
 	}
 
-	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d, Local: d})
+	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d})
 	var evMu sync.Mutex
 	var closed []ConvEvent
 	var backendID, idSlow string

@@ -2,21 +2,6 @@
   "seq": 7,
   "devices": [
     {
-      "id": "local",
-      "name": "本机",
-      "custom_name": "手机 Debian",
-      "target": "",
-      "home": "/home/zeta",
-      "default_cwd": "/workspace",
-      "off": false,
-      "fingerprint": "",
-      "default_harness": "claude",
-      "auto_title": false,
-      "idle_minutes": 0,
-      "needs_debian": true,
-      "harnesses": null
-    },
-    {
       "id": "dev-2",
       "name": "pc",
       "hostname": "pc-host",
@@ -24,15 +9,13 @@
       "home": "/home/me",
       "off": false,
       "fingerprint": "SHA256:def",
-      "via": "debian",
+      "via": "direct",
       "default_harness": "agy",
       "auto_title": false,
       "idle_minutes": 0,
-      "needs_debian": true,
       "harnesses": null
     }
   ],
-  "local_name": "我的手机",
   "listed": "",
   "backend": "dev-2",
   "sessions": [

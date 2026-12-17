@@ -18,7 +18,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 )
 
-// ghProxy 是 GitHub 连不上时的中转（地址前面加上它），和 assets/zeta_setup_debian.sh 下载 GitHub 文件的做法一样。
+// ghProxy 是 GitHub 连不上时的中转（地址前面加上它）。
 // 它是第三方的：从它取的清单照样要过发版密钥的签名核对，安装包照样核对大小和 sha256（对已核对过的清单）。
 const ghProxy = "https://gh-proxy.com/"
 

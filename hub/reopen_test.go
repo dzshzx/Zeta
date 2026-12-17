@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
-	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -29,7 +28,7 @@ func bgConvs(h *Hub) []*Chat {
 
 func TestConvOpsRequireKnownConvID(t *testing.T) {
 	h, d := newSyncHub(t)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 	fgID := h.NewChatOn(remote.ID)
 	current := h.Conv(fgID).Conv
@@ -97,7 +96,7 @@ func (e codedErr) Code() string  { return string(e) }
 
 func TestReopenChatByKeyFallsBackWhenGone(t *testing.T) {
 	h, d := newSyncHub(t)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 
 	h.ReopenChat(remote.ID, "k-alive", "/srv/app", "")
@@ -153,7 +152,7 @@ func methodsOf(calls []hubtest.Call) []string {
 func TestOpenSessionAdoptsBackgroundCopy(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 	d.PushActivity(remote.ID, map[string]hostlink.Activity{"s-busy": {State: "answering"}})
 	bgs := bgConvs(h)
@@ -180,7 +179,7 @@ func TestOpenSessionAdoptsBackgroundCopy(t *testing.T) {
 func TestLeaveWithUnknownOrEmptyIDIsNoop(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 	fgID := h.NewChatOn(remote.ID)
 	current := h.Conv(fgID).Conv
@@ -219,7 +218,7 @@ func TestLeaveWithTrackRunningKeepsActiveConv(t *testing.T) {
 func testLeaveActiveBackgroundKeptUntilIdle(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 
 	var closedIDs []string
@@ -275,7 +274,7 @@ func testLeaveActiveBackgroundKeptUntilIdle(t *testing.T) {
 func testLeaveForceClosesActiveBg(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 
 	bgID := mustOpenBackground(t, h, BackgroundOpenSpec{Backend: remote.ID, SessionID: "s-bg"})
@@ -294,7 +293,7 @@ func testLeaveForceClosesActiveBg(t *testing.T) {
 func testLeaveActiveForegroundParksWithSameID(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 
 	var closedIDs []string
@@ -331,7 +330,7 @@ func testLeaveActiveForegroundParksWithSameID(t *testing.T) {
 func testLeaveTrackRunningDisabledClosesActiveBg(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(false)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 
 	bgID := mustOpenBackground(t, h, BackgroundOpenSpec{Backend: remote.ID, SessionID: "s-bg"})
@@ -349,7 +348,7 @@ func testLeaveTrackRunningDisabledClosesActiveBg(t *testing.T) {
 
 func TestUnnamedBackgroundConversationRequiresConvID(t *testing.T) {
 	h, d := newSyncHub(t)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 	_ = h.NewChatOn(remote.ID)
 	bgID := mustOpenBackground(t, h, BackgroundOpenSpec{Backend: remote.ID, Text: "第一条"})
@@ -379,7 +378,7 @@ func TestUnnamedBackgroundConversationRequiresConvID(t *testing.T) {
 
 func TestPhoneReplyAndKeyOnlyOpenWorks(t *testing.T) {
 	h, d := newSyncHub(t)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 	_ = h.NewChatOn(remote.ID)
 	link := d.Chat(remote.ID)
@@ -422,7 +421,7 @@ func TestPhoneReplyAndKeyOnlyOpenWorks(t *testing.T) {
 
 func TestReopenChatAdoptsBackgroundCopyByKey(t *testing.T) {
 	h, d := newSyncHub(t)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 	h.NewChatOn(remote.ID)
 	link := d.Chat(remote.ID)
@@ -445,7 +444,7 @@ func TestReopenChatAdoptsBackgroundCopyByKey(t *testing.T) {
 func TestActivityDuringReopenByKeyDoesNotOpenSecondCopy(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 	h.NewChatOn(remote.ID)
 	link := d.Chat(remote.ID)
@@ -468,7 +467,7 @@ func TestActivityDuringReopenByKeyDoesNotOpenSecondCopy(t *testing.T) {
 func TestLeavingActiveChatKeepsConvID(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 
 	var closedIDs []string
@@ -517,7 +516,7 @@ func TestSwitchingBackToNotYetOpenedBackgroundKeepsConvID(t *testing.T) {
 func testSwitchBackAfterLeavingActiveSession(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 
 	origID := h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s1"})
@@ -542,7 +541,7 @@ func testSwitchBackAfterLeavingActiveSession(t *testing.T) {
 func testSwitchBackAfterLeavingActiveUnnamed(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 
 	origID := h.NewChatOn(remote.ID)
@@ -646,7 +645,7 @@ func TestReopenOnHostChangeAndReconnectSwitchKeepsConvID(t *testing.T) {
 
 func testReopenPreservesConvID(t *testing.T, viaUpdateHost, named bool) {
 	h, d := newSyncHub(t)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 
 	var closedIDs []string
@@ -712,7 +711,7 @@ func TestActivityWithSessionWhileConvUnnamedDoesNotDuplicate(t *testing.T) {
 func testActivityUnnamedForeground(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 
 	origID := h.NewChatOn(remote.ID)
@@ -742,7 +741,7 @@ func testActivityUnnamedForeground(t *testing.T) {
 func testActivityUnnamedBackground(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 
 	origID := h.NewChatOn(remote.ID)

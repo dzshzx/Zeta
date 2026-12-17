@@ -35,11 +35,7 @@ func (h *Hub) SetConnected(id string, on bool) error {
 	if !on {
 		h.releaseChatsForDisconnect(id)
 	}
-	var dropDebian []string
-	if !on && hosts[i].Via == sshlink.ViaDebian && hosts[i].Target != "" {
-		dropDebian = append(dropDebian, hosts[i].Target)
-	}
-	h.dropLinks(id, dropDebian...)
+	h.dropLinks(id)
 	h.Refresh()
 	if here && on {
 		h.reopenEntry(fg)
@@ -90,28 +86,29 @@ func (h *Hub) releaseChatsForDisconnect(id string) {
 	}
 }
 
-func (h *Hub) dropLinks(id string, dropDebian ...string) {
+func (h *Hub) dropLinks(id string) {
 	h.closeConn(id)
 	h.closeBulk(id)
 	delete(h.remotes, id)
-	keep := h.connectedIDs()
-	h.conn.Retain(keep, h.unretainedDebianTargets(keep, dropDebian)...)
+	h.conn.Retain(h.connectedIDs())
 }
 
-func (h *Hub) unretainedDebianTargets(keep, candidates []string) []string {
-	var out []string
-	for _, target := range candidates {
-		if target == "" || slices.Contains(out, target) {
-			continue
-		}
-		stillUsed := slices.ContainsFunc(h.hosts, func(x sshlink.Host) bool {
-			return x.Via == sshlink.ViaDebian && x.Target == target && slices.Contains(keep, x.ID)
-		})
-		if !stillUsed {
-			out = append(out, target)
-		}
+// Usable 报告设备 id 当前是否可用（存在且连接开关开着）。
+func (h *Hub) Usable(id string) bool {
+	x, ok := h.Host(id)
+	return ok && !x.Off
+}
+
+// Unavailable 返回设备 id 当前不可用的明确原因；可用时返回空串。
+func (h *Hub) Unavailable(id string) string {
+	x, ok := h.Host(id)
+	if !ok {
+		return locales.HubDeletedDevice()
 	}
-	return out
+	if x.Off {
+		return locales.HubOffline(x.Name())
+	}
+	return ""
 }
 
 // Working：设备 id 上本客户端开着的对话有在进行的（在回答、等确认、有后台任务），断开前要问一声。

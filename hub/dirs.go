@@ -55,7 +55,7 @@ func (h *Hub) DirShortcuts(id string) []dirpicker.Shortcut {
 
 // DirLister 取设备 id 的按路径列文件夹函数：在主线程上获取，返回的函数在后台 goroutine 上调用。
 // 复用 h.Remote(id).Core（内部经 chatConn 与 remoteCaller，不依赖侧栏是否列着该设备；首次连接失败后由 dropDeadConn 清理，
-// 下次重试再调 DirLister 即新建连接）。设备已删、「连接」关着或依赖的本机 Debian 未就绪时直接返回 Unreachable。
+// 下次重试再调 DirLister 即新建连接）。设备已删或「连接」关着时直接返回 Unreachable。
 func (h *Hub) DirLister(id string) func(ctx context.Context, rawPath string) dirpicker.ListResult {
 	x, found := h.Host(id)
 	hostName := h.Name(id)

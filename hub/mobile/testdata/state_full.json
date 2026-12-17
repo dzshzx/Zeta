@@ -16,7 +16,6 @@
       "default_harness": "claude",
       "auto_title": false,
       "idle_minutes": 0,
-      "needs_debian": false,
       "harnesses": [
         {
           "name": "claude",

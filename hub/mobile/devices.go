@@ -72,6 +72,12 @@ type (
 	pinsImportParams struct {
 		Pins []string `json:"pins"`
 	}
+	probeViaParams struct {
+		Target   string `json:"target"`
+		Via      string `json:"via,omitempty"`
+		Expected string `json:"expected,omitempty"`
+		Key      string `json:"key,omitempty"`
+	}
 )
 
 type optBool struct {
@@ -124,7 +130,7 @@ func init() {
 		return ok, nil
 	})
 	onLoop("device.rename", func(c *Core, p deviceRenameParams) (any, error) {
-		if _, found := c.hub.Host(p.ID); !found && p.ID != settings.Local {
+		if _, found := c.hub.Host(p.ID); !found {
 			return nil, locales.Err(locales.MobileDeviceGone)
 		}
 		if problem := sshlink.NameProblem(p.Name, c.hub.OtherNames(p.ID)); problem != "" {
@@ -132,6 +138,7 @@ func init() {
 		}
 		return ok, c.hub.RenameHost(p.ID, p.Name)
 	})
+	blocking("probe.via", func(c *Core, p probeViaParams) (any, error) { return c.probeVia(p) })
 	blocking("device.add", func(c *Core, p deviceAddParams) (any, error) { return c.addDevice(p) })
 	blocking("device.setkey", func(c *Core, p deviceKeyParams) (any, error) { return c.setDeviceKey(p) })
 	blocking("device.setvia", func(c *Core, p deviceSetViaParams) (any, error) { return c.setDeviceVia(p) })
@@ -144,7 +151,7 @@ func init() {
 			found bool
 		)
 		c.Do(func() { x, found = c.hub.Host(p.ID) })
-		if !found && p.ID != settings.Local {
+		if !found {
 			return nil, locales.Err(locales.MobileDeviceGone)
 		}
 		var cwd string
@@ -209,13 +216,21 @@ func (c *Core) clearHostsKey(key string) error {
 	return updateErr
 }
 
-func (c *Core) validateViaTarget(via, target, hostKey, key string) (string, string, error) {
-	if via == sshlink.ViaDebian {
-		if !sshlink.ValidOpenSSH(target) {
-			return "", "", locales.Err(locales.HostProbeBadTarget)
-		}
-		return "", "", nil
+func (c *Core) probeVia(p probeViaParams) (Probed, error) {
+	target := strings.TrimSpace(p.Target)
+	f, err := c.hub.Probe(target, p.Expected, p.Key)
+	if err != nil {
+		return probeError(err)
 	}
+	matched := cmp.Or(strings.TrimSpace(p.Key), f.MatchedKey)
+	token := sshlink.NewID()
+	c.mu.Lock()
+	c.probes[token] = probed{target: target, key: matched, found: f}
+	c.mu.Unlock()
+	return probedFromFound(f, token, matched, nil), nil
+}
+
+func (c *Core) validateDirectTarget(target, hostKey, key string) (string, string, error) {
 	if _, valid := sshlink.ParseTarget(target); !valid {
 		return "", "", locales.Err(locales.HostProbeBadTarget)
 	}
@@ -231,16 +246,15 @@ func (c *Core) validateViaTarget(via, target, hostKey, key string) (string, stri
 }
 
 func (c *Core) addDevice(p deviceAddParams) (AddReply, error) {
-	via := p.Via
-	if via != sshlink.ViaDebian {
-		via = sshlink.ViaDirect
+	if p.Via != "" && p.Via != sshlink.ViaDirect {
+		return AddReply{}, locales.Err(locales.HostProbeBadTarget)
 	}
 	target := strings.TrimSpace(p.Target)
 	home := strings.TrimSpace(p.Home)
 	if home == "" || !strings.HasPrefix(home, "/") {
 		return AddReply{}, locales.Err(locales.MobileCwdNotAbsolute)
 	}
-	hostKey, key, err := c.validateViaTarget(via, target, strings.TrimSpace(p.HostKey), strings.TrimSpace(p.Key))
+	hostKey, key, err := c.validateDirectTarget(target, strings.TrimSpace(p.HostKey), strings.TrimSpace(p.Key))
 	if err != nil {
 		return AddReply{}, err
 	}
@@ -260,7 +274,7 @@ func (c *Core) addDevice(p deviceAddParams) (AddReply, error) {
 		addErr error
 	)
 	c.Do(func() {
-		x, addErr = c.hub.AddHostVia(target, via, key, f)
+		x, addErr = c.hub.AddHost(target, key, f)
 		if addErr == nil {
 			dev = c.device(x)
 		}
@@ -279,24 +293,24 @@ func (c *Core) setDeviceKey(p deviceKeyParams) (any, error) {
 	c.Do(func() {
 		cur, found = c.hub.Host(p.ID)
 	})
-	if !found || p.ID == settings.Local {
+	if !found {
 		return nil, locales.Err(locales.MobileDeviceGone)
 	}
 	key := strings.TrimSpace(p.Key)
 	if !c.hasDirectKey(key) {
 		return nil, locales.Err(locales.SshImportedKeyInvalid)
 	}
-	if cur.Via != sshlink.ViaDirect || cur.Key == key {
+	if cur.Key == key {
 		return ok, nil
 	}
 	var saveErr error
 	c.Do(func() {
 		x, still := c.hub.Host(p.ID)
-		if !still || p.ID == settings.Local {
+		if !still {
 			saveErr = locales.Err(locales.MobileDeviceGone)
 			return
 		}
-		if x.Via != sshlink.ViaDirect || x.Key == key {
+		if x.Key == key {
 			return
 		}
 		x.Key = key
@@ -309,26 +323,25 @@ func (c *Core) setDeviceKey(p deviceKeyParams) (any, error) {
 }
 
 func (c *Core) setDeviceVia(p deviceSetViaParams) (any, error) {
-	via := p.Via
-	if via != sshlink.ViaDebian && via != sshlink.ViaDirect {
+	if p.Via != sshlink.ViaDirect {
 		return nil, locales.Err(locales.HostProbeBadTarget)
 	}
 	var found bool
 	c.Do(func() {
 		_, found = c.hub.Host(p.ID)
 	})
-	if !found || p.ID == settings.Local {
+	if !found {
 		return nil, locales.Err(locales.MobileDeviceGone)
 	}
 	target := strings.TrimSpace(p.Target)
-	hostKey, key, err := c.validateViaTarget(via, target, strings.TrimSpace(p.HostKey), strings.TrimSpace(p.Key))
+	hostKey, key, err := c.validateDirectTarget(target, strings.TrimSpace(p.HostKey), strings.TrimSpace(p.Key))
 	if err != nil {
 		return nil, err
 	}
 	var saveErr error
 	c.Do(func() {
 		x, still := c.hub.Host(p.ID)
-		if !still || p.ID == settings.Local {
+		if !still {
 			saveErr = locales.Err(locales.MobileDeviceGone)
 			return
 		}
@@ -336,7 +349,7 @@ func (c *Core) setDeviceVia(p deviceSetViaParams) (any, error) {
 			saveErr = locales.Err(locales.AccountsOwnBusy)
 			return
 		}
-		x.Via = via
+		x.Via = sshlink.ViaDirect
 		x.Target = target
 		x.HostKey = hostKey
 		x.Key = key
@@ -350,14 +363,14 @@ func (c *Core) setDeviceVia(p deviceSetViaParams) (any, error) {
 
 func (c *Core) trustDeviceHostKey(p deviceHostKeyParams) (any, error) {
 	x, found := c.hub.Host(p.ID)
-	if !found || p.ID == settings.Local {
+	if !found {
 		return nil, locales.Err(locales.MobileDeviceGone)
 	}
 	hostKey := strings.TrimSpace(p.HostKey)
 	if hostKey == "" || sshlink.ParseHostKey(hostKey) == nil {
 		return nil, locales.Err(locales.SshInvalidAcceptHostKey)
 	}
-	if x.Via != sshlink.ViaDirect || x.HostKey == hostKey {
+	if x.HostKey == hostKey {
 		return ok, nil
 	}
 	x.HostKey = hostKey
@@ -384,10 +397,10 @@ func (c *Core) checkDevice(id string) (Probed, error) {
 	c.Do(func() {
 		x, found = c.hub.Host(id)
 	})
-	if !found || id == settings.Local {
+	if !found {
 		return Probed{}, locales.Err(locales.MobileDeviceGone)
 	}
-	f, err := c.hub.ProbeVia(x.Target, x.Via, x.HostKey, x.Key)
+	f, err := c.hub.Probe(x.Target, x.HostKey, x.Key)
 	if err != nil {
 		return probeError(err)
 	}
@@ -407,7 +420,7 @@ func (c *Core) checkDevice(id string) (Probed, error) {
 
 func (c *Core) applyCheckRefresh(id string, f host.Found) (Device, string, error) {
 	cur, still := c.hub.Host(id)
-	if !still || id == settings.Local {
+	if !still {
 		return Device{}, "", locales.Err(locales.MobileDeviceGone)
 	}
 	updated, changed := refreshHostMetadata(cur, f)
@@ -416,16 +429,13 @@ func (c *Core) applyCheckRefresh(id string, f host.Found) (Device, string, error
 		cur = updated
 		saveErr = c.hub.UpdateHost(cur)
 	}
-	matched := ""
-	if cur.Via == sshlink.ViaDirect {
-		matched = cmp.Or(cur.Key, f.MatchedKey)
-		if cur.Key == "" && f.MatchedKey != "" {
-			if err := c.hub.SetHostMatchedKey(cur.ID, f.MatchedKey); err != nil && saveErr == nil {
-				saveErr = err
-			}
-			if latest, ok := c.hub.Host(id); ok {
-				cur = latest
-			}
+	matched := cmp.Or(cur.Key, f.MatchedKey)
+	if cur.Key == "" && f.MatchedKey != "" {
+		if err := c.hub.SetHostMatchedKey(cur.ID, f.MatchedKey); err != nil && saveErr == nil {
+			saveErr = err
+		}
+		if latest, ok := c.hub.Host(id); ok {
+			cur = latest
 		}
 	}
 	return c.device(cur), matched, saveErr
@@ -453,7 +463,7 @@ func (c *Core) setCoreSettings(id string, patch sessionproto.CoreSettingsPatch, 
 	c.Do(func() {
 		_, found = c.hub.Host(id)
 	})
-	if !found && id != settings.Local {
+	if !found {
 		return sessionproto.CoreSettings{}, locales.Err(locales.MobileDeviceGone)
 	}
 	return c.writeCoreSettings(id, patch, after)

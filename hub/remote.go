@@ -48,7 +48,7 @@ func (h *Hub) AccountsSeq() uint64 { return h.accountsSeq.Load() }
 // QuotaSeq 返回额度快照异步推送的累计序号（可在任意 goroutine 调用）。
 func (h *Hub) QuotaSeq() uint64 { return h.quotaSeq.Load() }
 
-// Remote 是设备 id 的那几样；没有这台、它的「连接」关着、或依赖的本机 Debian 未就绪时是 nil。连接换过（改了连法、第一次就没连上被丢掉）时按新的连接重建。主线程上调用。
+// Remote 是设备 id 的那几样；没有这台或它的「连接」关着时是 nil。连接换过（第一次就没连上被丢掉）时按新的连接重建。主线程上调用。
 func (h *Hub) Remote(id string) *Remote {
 	x, ok := h.Host(id)
 	if !ok || x.Off || !h.Usable(id) {

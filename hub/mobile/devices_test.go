@@ -1,18 +1,15 @@
 package mobile
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/client/sshtest"
-	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/locales"
@@ -207,10 +204,11 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 	}
 	call[OKReply](t, c, "device.rename", map[string]string{"id": first.ID, "name": "工作站"})
 	second := call[AddReply](t, c, "device.add", map[string]any{
-		"target": "deb-box",
-		"via":    sshlink.ViaDebian,
-		"home":   "/home/zeta",
-		"agy":    "1.2.3",
+		"target":   "me@10.0.0.2:2222",
+		"via":      sshlink.ViaDirect,
+		"home":     "/home/zeta",
+		"host_key": hostKey,
+		"agy":      "1.2.3",
 	})
 	call[OKReply](t, c, "connect", map[string]any{"id": second.ID, "on": false})
 
@@ -224,9 +222,6 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 	st := fullState(t, c)
 	if st.Backend != second.ID || st.Listed != "" {
 		t.Fatalf("list all + backend 后 state = backend:%q listed:%q", st.Backend, st.Listed)
-	}
-	if len(st.Devices) != 2 || st.Devices[0].NeedsDebian || !st.Devices[1].NeedsDebian {
-		t.Fatalf("needs_debian mismatch: %+v", st.Devices)
 	}
 
 	call[OKReply](t, c, "device.setharness", map[string]any{"id": first.ID, "harness": "agy", "if_unset": true})
@@ -260,103 +255,6 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 	}
 	if !foundCore {
 		t.Fatalf("pins.list 缺少核心置顶 %q: %v", wantCore, gotPins)
-	}
-}
-
-func TestLocalPersistenceAndRenameWithoutDebian(t *testing.T) {
-	c, _ := newCore(t)
-	dc := newDeltaClient(t, c)
-	if dc.state.LocalName != "" {
-		t.Fatalf("initial LocalName = %q", dc.state.LocalName)
-	}
-
-	call[OKReply](t, c, "device.rename", map[string]string{"id": settings.Local, "name": "我的手机"})
-	d1 := dc.pull(t, c)
-	if d1.Full || d1.LocalName == nil || *d1.LocalName != "我的手机" {
-		t.Fatalf("delta after local rename = %+v", d1)
-	}
-	if dc.state.LocalName != "我的手机" {
-		t.Fatalf("applied LocalName = %q", dc.state.LocalName)
-	}
-
-	// 未配置本机 Debian 时无本机核心，不能写核心默认目录，但纯客户端自定义名仍可独立保存
-	failed(t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/work"})
-	call[LocalStatus](t, c, "local.set_env", map[string]any{
-		"rootfs":       hostlink.DebianOwnRootfs,
-		"user":         "zeta",
-		"uid":          1000,
-		"gid":          1000,
-		"home":         "/home/zeta",
-		"default_cwd":  "/home/zeta",
-		"display_name": "Pixel 9",
-	})
-	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/work"})
-	dc.pull(t, c)
-	st := dc.state
-	if len(st.Devices) != 1 || st.Devices[0].ID != settings.Local || st.Devices[0].Name != "我的手机" ||
-		st.Devices[0].CustomName != "我的手机" || st.Devices[0].DefaultCwd != "/home/zeta/work" || !st.Devices[0].NeedsDebian {
-		t.Fatalf("local device after set_env = %+v", st.Devices)
-	}
-
-	call[OKReply](t, c, "device.rename", map[string]string{"id": settings.Local, "name": ""})
-	d2 := dc.pull(t, c)
-	if d2.Full || d2.LocalName == nil || *d2.LocalName != "" {
-		t.Fatalf("delta after clear local rename = %+v", d2)
-	}
-	st = dc.state
-	if st.LocalName != "" || st.Devices[0].Name != "Pixel 9" || st.Devices[0].CustomName != "" {
-		t.Fatalf("state after clearing local name = %+v", st)
-	}
-}
-
-func TestLocalRenameDoesNotPinDefaultCwd(t *testing.T) {
-	c, _ := newCore(t)
-	env := map[string]any{
-		"rootfs": hostlink.DebianOwnRootfs, "user": "zeta", "uid": 1000, "gid": 1000,
-		"home": "/home/zeta", "default_cwd": "/home/zeta/a", "display_name": "Pixel 9",
-	}
-	call[LocalStatus](t, c, "local.set_env", env)
-	call[OKReply](t, c, "device.rename", map[string]string{"id": settings.Local, "name": "我的手机"})
-	var saved string
-	c.Do(func() { saved = c.hub.LocalCwd() })
-	if saved != "" {
-		t.Fatalf("只改了名字，默认目录却存成了 %q", saved)
-	}
-	env["default_cwd"] = "/home/zeta/b"
-	call[LocalStatus](t, c, "local.set_env", env)
-	st := fullState(t, c)
-	if len(st.Devices) != 1 || st.Devices[0].Name != "我的手机" || st.Devices[0].DefaultCwd != "/home/zeta/b" {
-		t.Fatalf("换了 Linux 环境的默认目录后 = %+v", st.Devices)
-	}
-}
-
-func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
-	c, _ := newCore(t)
-	env := map[string]any{
-		"rootfs": hostlink.DebianOwnRootfs, "user": "zeta", "uid": 1000, "gid": 1000,
-		"home": "/home/zeta", "default_cwd": "/home/zeta/a", "display_name": "Pixel 9",
-	}
-	call[LocalStatus](t, c, "local.set_env", env)
-
-	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/a"})
-	var saved string
-	c.Do(func() { saved = c.hub.LocalCwd() })
-	if saved != "/home/zeta/a" {
-		t.Fatalf("setcwd did not save local cwd equal to default: got %q", saved)
-	}
-
-	env["default_cwd"] = "/home/zeta/b"
-	call[LocalStatus](t, c, "local.set_env", env)
-	st := fullState(t, c)
-	if len(st.Devices) != 1 || st.Devices[0].DefaultCwd != "/home/zeta/a" {
-		t.Fatalf("user-saved local cwd overwritten by env default: %+v", st.Devices)
-	}
-
-	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": ""})
-	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/b"})
-	c.Do(func() { saved = c.hub.LocalCwd() })
-	if saved != "/home/zeta/b" {
-		t.Fatalf("setcwd did not save local cwd equal to default: got %q", saved)
 	}
 }
 
@@ -421,14 +319,6 @@ func TestDeviceSetViaTrustHostKeyClearKeyAndCheck(t *testing.T) {
 		t.Fatalf("device.check changed = %+v", chkChanged)
 	}
 
-	call[OKReply](t, c, "device.setvia", map[string]string{
-		"id":     id,
-		"via":    sshlink.ViaDebian,
-		"target": "box-alias",
-	})
-	if dev := device(t, c, id); dev.Via != sshlink.ViaDebian || dev.Target != "box-alias" || dev.HostKey != "" || dev.Key != "" {
-		t.Fatalf("after setvia debian = %+v", dev)
-	}
 	call[OKReply](t, c, "device.setvia", map[string]string{
 		"id":       id,
 		"via":      sshlink.ViaDirect,
@@ -518,141 +408,3 @@ func (importedKeys) OwnSigner() (ssh.Signer, error)            { return nil, err
 func (importedKeys) ImportedSigner(string) (ssh.Signer, error) { return nil, errors.New("no signer") }
 func (k importedKeys) ImportedIDs() ([]string, error)          { return k, nil }
 func (importedKeys) DropKey(string)                            {}
-
-func TestLocalConfigHosts(t *testing.T) {
-	c, d := newCore(t)
-
-	if got := failed(t, c, "local.config_hosts", nil); got != locales.HubLocalNotReady() {
-		t.Fatalf("unconfigured local.config_hosts err = %q, want %q", got, locales.HubLocalNotReady())
-	}
-
-	call[LocalStatus](t, c, "local.set_env", map[string]any{
-		"rootfs": hostlink.DebianOwnRootfs,
-		"user":   "zeta",
-		"uid":    1000,
-		"gid":    1000,
-		"home":   "/home/zeta",
-	})
-	rawEmpty := string(c.Call("local.config_hosts", nil))
-	if rawEmpty != `{"hosts":[]}` {
-		t.Fatalf("empty local.config_hosts = %s, want {\"hosts\":[]}", rawEmpty)
-	}
-
-	d.Config = []string{"alpha", "localhost", "beta"}
-	got := call[ConfigHostsReply](t, c, "local.config_hosts", nil)
-	if !slices.Equal(got.Hosts, []string{"alpha", "beta"}) {
-		t.Fatalf("local.config_hosts = %v, want [alpha beta]", got.Hosts)
-	}
-
-	d.ConfigErr = context.DeadlineExceeded
-	if errMsg := failed(t, c, "local.config_hosts", nil); errMsg != sshlink.Describe(context.DeadlineExceeded) {
-		t.Fatalf("timeout err = %q, want %q", errMsg, sshlink.Describe(context.DeadlineExceeded))
-	}
-	d.ConfigErr = errors.New("su: permission denied")
-	if errMsg := failed(t, c, "local.config_hosts", nil); errMsg != "su: permission denied" {
-		t.Fatalf("raw err = %q, want su: permission denied", errMsg)
-	}
-}
-
-type asyncRetainDevices struct {
-	*hubtest.Devices
-	mu      sync.Mutex
-	entered chan struct{}
-	release chan struct{}
-	wg      sync.WaitGroup
-}
-
-func (d *asyncRetainDevices) arm() (entered, release chan struct{}) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.entered = make(chan struct{})
-	d.release = make(chan struct{})
-	return d.entered, d.release
-}
-
-func (d *asyncRetainDevices) Retain(ids []string, dropDebianTargets ...string) {
-	d.Devices.Retain(ids, dropDebianTargets...)
-	if len(dropDebianTargets) == 0 {
-		return
-	}
-	d.mu.Lock()
-	entered, release := d.entered, d.release
-	d.entered, d.release = nil, nil
-	d.mu.Unlock()
-	if entered == nil {
-		return
-	}
-	d.wg.Add(1)
-	go func() {
-		defer d.wg.Done()
-		close(entered)
-		<-release
-	}()
-}
-
-func (d *asyncRetainDevices) WaitCleanup() { d.wg.Wait() }
-func (d *asyncRetainDevices) Close()       { d.wg.Wait() }
-
-func TestRemoveConnectAndSetViaDoNotBlockCoreLoop(t *testing.T) {
-	s, err := settings.Load(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := hubtest.NewDevices()
-	bd := &asyncRetainDevices{Devices: base}
-	c := New(s, hub.Ports{Conn: bd, Files: base, Local: base}, nil)
-	t.Cleanup(c.Close)
-	c.Do(c.hub.Start)
-
-	addDebian := func(target string) string {
-		t.Helper()
-		added := call[AddReply](t, c, "device.add", map[string]any{
-			"target": target,
-			"via":    sshlink.ViaDebian,
-			"home":   "/home/zeta",
-		})
-		return added.ID
-	}
-
-	assertNonBlocking := func(name, method string, params any) {
-		t.Helper()
-		entered, release := bd.arm()
-		defer func() {
-			select {
-			case <-release:
-			default:
-				close(release)
-			}
-			bd.WaitCleanup()
-		}()
-		call[OKReply](t, c, method, params)
-		select {
-		case <-entered:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("%s did not schedule background CloseMasters", name)
-		}
-		snapDone := make(chan State, 1)
-		go func() {
-			snapDone <- fullState(t, c)
-		}()
-		select {
-		case <-snapDone:
-		case <-time.After(2 * time.Second):
-			t.Fatalf("%s blocked mobile.Core loop while CloseMasters was running", name)
-		}
-		close(release)
-		bd.WaitCleanup()
-	}
-
-	id1 := addDebian("box-connect")
-	assertNonBlocking("connect(off)", "connect", map[string]any{"id": id1, "on": false})
-
-	id2 := addDebian("box-setvia")
-	assertNonBlocking("device.setvia", "device.setvia", map[string]any{
-		"id":     id2,
-		"via":    sshlink.ViaDebian,
-		"target": "box-setvia-new",
-	})
-
-	assertNonBlocking("remove", "remove", map[string]any{"id": id2})
-}

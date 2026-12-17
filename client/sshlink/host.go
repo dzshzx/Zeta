@@ -13,10 +13,9 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// 连法（设置里 via 的值）。桌面版只直连；手机上经 Debian 加的设备留在清单里，桌面版连不了。
+// 连法（设置里 via 的值）。仅支持直连。
 const (
 	ViaDirect = "direct"
-	ViaDebian = "debian"
 )
 
 // Host 是一台远程设备，上面装着 Claude Code。
@@ -26,7 +25,7 @@ type Host struct {
 	Target     string // 用户@主机[:端口]，或这台电脑 ~/.ssh/config 里的别名
 	Home       string
 	DefaultCwd string // 在它上面开新对话的默认工作目录
-	Via        string // ViaDirect 或 ViaDebian
+	Via        string // ViaDirect
 	HostKey    string // 加设备时记下的主机公钥（SSH 线上格式的 base64），以后只认它
 	Hostname   string // 它报的主机名（uname -n），还没记下是空
 	Key        string // 登录用的私钥：Windows 上是 ~/.ssh/名字（空是照 ~/.ssh/config）；Android 上是导入密钥的编号或 KeyZeta（空是自动依次尝试并记下试通的那把）
@@ -98,19 +97,24 @@ func DecodeHosts(text string) []Host {
 }
 
 func (item hostJSON) host() (Host, bool) {
-	via := ViaDebian
-	if item.Via == ViaDirect {
-		via = ViaDirect
+	if item.Via != ViaDirect {
+		return Host{}, false
 	}
 	keyOK := item.HostKey != "" && ParseHostKey(item.HostKey) != nil
 	switch {
-	case !strings.HasPrefix(item.ID, "r-"), !validTarget(item.Target, via), !strings.HasPrefix(item.Home, "/"):
-		return Host{}, false
-	case via == ViaDirect && !keyOK:
+	case !strings.HasPrefix(item.ID, "r-"), !validTarget(item.Target), !strings.HasPrefix(item.Home, "/"), !keyOK:
 		return Host{}, false
 	}
-	h := Host{ID: item.ID, Target: item.Target, Home: item.Home, Via: via,
-		Hostname: strings.TrimSpace(item.Hostname), Off: item.Off}
+	h := Host{
+		ID:       item.ID,
+		Target:   item.Target,
+		Home:     item.Home,
+		Via:      ViaDirect,
+		Hostname: strings.TrimSpace(item.Hostname),
+		Off:      item.Off,
+		HostKey:  item.HostKey,
+		Key:      item.Key,
+	}
 	// 早先没起名字时存的是地址：那不算用户起的
 	if name := strings.TrimSpace(item.Name); name != item.Target && name != DisplayTarget(item.Target) {
 		h.CustomName = name
@@ -118,24 +122,17 @@ func (item hostJSON) host() (Host, bool) {
 	if strings.HasPrefix(item.Cwd, "/") {
 		h.DefaultCwd = item.Cwd
 	}
-	if via == ViaDirect {
-		h.HostKey = item.HostKey
-		h.Key = item.Key
-	}
 	return h, true
 }
 
-// validTarget：直连的是写明用户的地址或别名，经 Debian 的交给那边的 OpenSSH。
-func validTarget(target, via string) bool {
-	if via == ViaDirect {
-		_, parsed := ParseTarget(target)
-		_, alias := Alias(target)
-		return parsed || alias
-	}
-	return validOpenSSH(target)
+// validTarget：直连的是写明用户的地址或别名。
+func validTarget(target string) bool {
+	_, parsed := ParseTarget(target)
+	_, alias := Alias(target)
+	return parsed || alias
 }
 
-// NewID 是新设备的编号：r- 加 8 位十六进制，和手机本机的 local 撞不上。
+// NewID 是新设备的编号：r- 加 8 位十六进制。
 func NewID() string {
 	b := make([]byte, 4)
 	_, _ = rand.Read(b)
