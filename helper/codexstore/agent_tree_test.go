@@ -491,15 +491,15 @@ func TestAgentTreeWillRetryMidAssistantToolsAndPostCompleteEvents(t *testing.T) 
 	assertStatus(closedMidID, sessionproto.AgentNodeStopped)
 	assertStatus(turnFailedID, sessionproto.AgentNodeFailed)
 
-	retryMeta := inspectChildRollout(codexDir, retryDoneID, r.resolveRolloutPath(codexDir, retryDoneID))
+	retryMeta := r.inspectChildRollout(codexDir, retryDoneID, r.resolveRolloutPath(codexDir, retryDoneID))
 	if !retryMeta.Finished || retryMeta.Failed || retryMeta.Stopped {
 		t.Fatalf("inspectChildRollout(retryDone) = %+v, want Finished=true", retryMeta)
 	}
-	midMeta := inspectChildRollout(codexDir, midToolRunID, r.resolveRolloutPath(codexDir, midToolRunID))
+	midMeta := r.inspectChildRollout(codexDir, midToolRunID, r.resolveRolloutPath(codexDir, midToolRunID))
 	if midMeta.Finished || midMeta.Failed || midMeta.Stopped {
 		t.Fatalf("inspectChildRollout(midTool) = %+v, want unfinished", midMeta)
 	}
-	failMeta := inspectChildRollout(codexDir, turnFailedID, r.resolveRolloutPath(codexDir, turnFailedID))
+	failMeta := r.inspectChildRollout(codexDir, turnFailedID, r.resolveRolloutPath(codexDir, turnFailedID))
 	if !failMeta.Failed || failMeta.Finished {
 		t.Fatalf("inspectChildRollout(turnFailed) = %+v, want Failed=true", failMeta)
 	}
@@ -508,7 +508,7 @@ func TestAgentTreeWillRetryMidAssistantToolsAndPostCompleteEvents(t *testing.T) 
 		`{"ordinal":1,"timestamp":"2026-12-08T06:00:01Z","type":"event_msg","payload":{"type":"task_started"}}`,
 		`{"ordinal":2,"timestamp":"2026-12-08T06:00:02Z","type":"event_msg","payload":{"type":"error","will_retry":true,"message":"retrying"}}`,
 	})
-	retryOnlyMeta := inspectChildRollout(codexDir, retryOnlyID, retryOnlyPath)
+	retryOnlyMeta := r.inspectChildRollout(codexDir, retryOnlyID, retryOnlyPath)
 	if retryOnlyMeta.Failed || retryOnlyMeta.Finished {
 		t.Fatalf("inspectChildRollout(will_retry) = %+v, want neither failed nor finished", retryOnlyMeta)
 	}
@@ -776,5 +776,75 @@ func TestAgentTreePureNotificationDoesNotBumpUpdatedAtAndCaseCloseTargets(t *tes
 	nCase, _ := snap.NodeByID(caseClosedLower)
 	if nCase.Status != sessionproto.AgentNodeStopped {
 		t.Fatalf("大写 close_agent target 应命中停止状态: %+v", nCase)
+	}
+}
+
+func TestFindSubagentReusesIncrementalRolloutScan(t *testing.T) {
+	codexDir := Dir(t.TempDir())
+	rootID := "019c7777-0000-7000-8000-000000000001"
+	childID := "019c7777-0000-7000-8000-000000000002"
+
+	writeRollout(t, codexDir, "08", rootID, []string{
+		`{"ordinal":1,"timestamp":"2026-12-08T07:00:00Z","type":"response_item","payload":{"type":"function_call","call_id":"c1","name":"spawn_agent","arguments":"{\"agent_type\":\"explorer\",\"nickname\":\"Scout\",\"prompt\":\"inspect\"}"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-08T07:00:01Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"{\"agent_id\":\"` + childID + `\"}"}}`,
+	})
+	childPath := writeRollout(t, codexDir, "08", childID, []string{
+		`{"ordinal":1,"timestamp":"2026-12-08T07:00:01Z","type":"session_meta","payload":{"id":"` + childID + `","source":{"subagent":{"thread_spawn":{"agent_nickname":"Scout","agent_role":"explorer"}}}}}`,
+		`{"ordinal":2,"timestamp":"2026-12-08T07:00:02Z","type":"turn_context","payload":{"model":"gpt-5.4","effort":"medium"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-08T07:00:03Z","type":"event_msg","payload":{"type":"task_started"}}`,
+	})
+
+	r := NewAgentTreeReader()
+	f1, ok := r.FindSubagent(codexDir, "c1", "", []string{rootID})
+	if !ok || f1.Meta.AgentID != childID || f1.Meta.Model != "gpt-5.4" || f1.Meta.Effort != "medium" || f1.Meta.Finished {
+		t.Fatalf("first FindSubagent = (%+v, %v)", f1, ok)
+	}
+	readsAfterFirst, linesAfterFirst := r.scanReads, r.scanLines
+	if readsAfterFirst != 2 || linesAfterFirst != 5 {
+		t.Fatalf("initial scan reads=%d lines=%d, want 2 reads / 5 lines (root 2 + child 3)", readsAfterFirst, linesAfterFirst)
+	}
+
+	// 未变化再次轮询 FindSubagent 应完全命中缓存，不再重读磁盘
+	f2, ok := r.FindSubagent(codexDir, "c1", "", []string{rootID})
+	if !ok || f2.Meta != f1.Meta {
+		t.Fatalf("cached FindSubagent = (%+v, %v), want %+v", f2, ok, f1)
+	}
+	if r.scanReads != readsAfterFirst || r.scanLines != linesAfterFirst {
+		t.Fatalf("cached poll should not rescan: reads=%d (want %d), lines=%d (want %d)", r.scanReads, readsAfterFirst, r.scanLines, linesAfterFirst)
+	}
+
+	// 追加 2 行（切换 effort 并完成）后，只应增量读取新增的 2 行
+	appendRolloutLines(t, childPath, time.Now().Add(2*time.Second), []string{
+		`{"ordinal":4,"timestamp":"2026-12-08T07:00:05Z","type":"turn_context","payload":{"model":"gpt-5.4","effort":"high"}}`,
+		`{"ordinal":5,"timestamp":"2026-12-08T07:00:06Z","type":"event_msg","payload":{"type":"task_complete"}}`,
+	})
+	f3, ok := r.FindSubagent(codexDir, "c1", "", []string{rootID})
+	if !ok || f3.Meta.Effort != "high" || !f3.Meta.Finished || f3.Meta.Failed || f3.Meta.Stopped {
+		t.Fatalf("appended FindSubagent = (%+v, %v), want Effort=high Finished=true", f3, ok)
+	}
+	if r.scanReads != readsAfterFirst+1 || r.scanLines != linesAfterFirst+2 {
+		t.Fatalf("append should read incrementally: reads=%d (want %d), lines=%d (want %d)", r.scanReads, readsAfterFirst+1, r.scanLines, linesAfterFirst+2)
+	}
+
+	// 替换文件（更换 inode 且长度更大）时，应安全回退从头重扫
+	tmpPath := childPath + ".replace"
+	replacedLines := []string{
+		`{"ordinal":1,"timestamp":"2026-12-08T07:01:01Z","type":"turn_context","payload":{"model":"gpt-5.4-mini","effort":"low"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-08T07:01:02Z","type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-08T07:01:03Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"replaced content padding padding padding padding padding padding padding padding padding padding padding padding"}]}}`,
+		`{"ordinal":4,"timestamp":"2026-12-08T07:01:04Z","type":"event_msg","payload":{"type":"turn_failed","reason":"replaced failure padding padding padding padding padding padding padding padding"}}`,
+	}
+	if err := os.WriteFile(tmpPath, []byte(strings.Join(replacedLines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmpPath, childPath); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(4 * time.Second)
+	_ = os.Chtimes(childPath, future, future)
+
+	f4, ok := r.FindSubagent(codexDir, "c1", "", []string{rootID})
+	if !ok || f4.Meta.Model != "gpt-5.4-mini" || f4.Meta.Effort != "low" || !f4.Meta.Failed || f4.Meta.Finished || f4.Meta.Stopped {
+		t.Fatalf("replaced FindSubagent = (%+v, %v), want Model=gpt-5.4-mini Effort=low Failed=true", f4, ok)
 	}
 }

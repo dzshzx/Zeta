@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/codexitem"
+	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -135,6 +136,7 @@ type codexRolloutScan struct {
 	metaRole          string
 	metaNickname      string
 	model             string
+	effort            string
 	steps             int
 	toolUses          int
 	startedAt         int64
@@ -188,6 +190,8 @@ type AgentTreeReader struct {
 
 	scanMu    sync.Mutex
 	scanCache map[string]*codexScanCacheEntry
+	scanReads int
+	scanLines int64
 
 	snapMu   sync.Mutex
 	snaps    map[string]*codexTreeSnapEntry
@@ -1008,17 +1012,22 @@ func (r *AgentTreeReader) readRolloutScan(codexDir, path string, st fsutil.FileS
 	r.scanMu.Unlock()
 
 	var committed, view *codexRolloutScan
+	var linesRead int64
 	if strings.HasSuffix(path, ".zst") {
 		z := scanCodexZstRollout(codexDir, path, st)
 		committed, view = z, z
+		if z != nil {
+			linesRead = z.lineNo
+		}
 	} else {
 		var base codexRolloutScan
-		if hit != nil && st.Size >= hit.committed.offset && hit.committed.offset > 0 {
+		if hit != nil && st.Size >= hit.committed.offset && hit.committed.offset > 0 &&
+			(hit.committed.stat.Ino == 0 || st.Ino == hit.committed.stat.Ino) {
 			base = cloneCodexScan(hit.committed)
 		} else {
 			base = newCodexScan()
 		}
-		committed, view = scanCodexPlainRolloutFrom(codexDir, path, base)
+		committed, view, linesRead = scanCodexPlainRolloutFrom(codexDir, path, base)
 	}
 	if committed == nil {
 		if hit != nil {
@@ -1028,6 +1037,8 @@ func (r *AgentTreeReader) readRolloutScan(codexDir, path string, st fsutil.FileS
 	}
 
 	r.scanMu.Lock()
+	r.scanReads++
+	r.scanLines += linesRead
 	if len(r.scanCache) >= codexScanCacheMaxEntries {
 		clear(r.scanCache)
 	}
@@ -1065,15 +1076,15 @@ func cloneCodexScan(src *codexRolloutScan) codexRolloutScan {
 	return cp
 }
 
-func scanCodexPlainRolloutFrom(codexDir, path string, state codexRolloutScan) (committed, view *codexRolloutScan) {
+func scanCodexPlainRolloutFrom(codexDir, path string, state codexRolloutScan) (committed, view *codexRolloutScan, linesRead int64) {
 	rr, err := openRollout(path)
 	if err != nil {
-		return nil, nil
+		return nil, nil, 0
 	}
 	defer rr.Close()
 	fi, err := rr.file.Stat()
 	if err != nil || !fi.Mode().IsRegular() {
-		return nil, nil
+		return nil, nil, 0
 	}
 	st := fsutil.StatFromInfo(fi)
 	if st.Size < state.offset {
@@ -1081,7 +1092,7 @@ func scanCodexPlainRolloutFrom(codexDir, path string, state codexRolloutScan) (c
 	}
 	if state.offset > 0 {
 		if _, err := rr.file.Seek(state.offset, io.SeekStart); err != nil {
-			return nil, nil
+			return nil, nil, 0
 		}
 		rr.r.Reset(rr.file)
 	}
@@ -1091,6 +1102,7 @@ func scanCodexPlainRolloutFrom(codexDir, path string, state codexRolloutScan) (c
 		if len(line) == 0 {
 			break
 		}
+		linesRead++
 		// 仅将带换行符的完整行提交进缓存状态；未换行 EOF 完整尾行仅应用到本次返回的副本，避免下次续扫重复累加。
 		hasNL := line[len(line)-1] == '\n'
 		if !hasNL {
@@ -1114,9 +1126,9 @@ func scanCodexPlainRolloutFrom(codexDir, path string, state codexRolloutScan) (c
 	if eofLine != nil {
 		v := cloneCodexScan(&state)
 		applyCodexScanLine(codexDir, *eofLine, state.lineNo+1, &v)
-		return &state, &v
+		return &state, &v, linesRead
 	}
-	return &state, &state
+	return &state, &state, linesRead
 }
 
 func scanCodexZstRollout(codexDir, path string, st fsutil.FileStat) *codexRolloutScan {
@@ -1278,6 +1290,9 @@ func applyCodexScanTurnContext(payload json.RawMessage, st *codexRolloutScan) {
 	if tc.Model != "" {
 		st.model = tc.Model
 	}
+	if tc.Effort != "" {
+		st.effort = tc.Effort
+	}
 }
 
 func applyCodexScanEventMsg(payload json.RawMessage, timeStr string, lineNo, tsMs int64, st *codexRolloutScan) bool {
@@ -1308,6 +1323,7 @@ func applyCodexScanEventMsg(payload json.RawMessage, timeStr string, lineNo, tsM
 			st.inTurn = false
 			st.failed = true
 			st.completed = false
+			st.aborted = false
 			st.errorText = errText
 			return false
 		}
@@ -1341,11 +1357,13 @@ func applyCodexScanEventMsg(payload json.RawMessage, timeStr string, lineNo, tsM
 		st.inTurn = false
 		st.failed = true
 		st.completed = false
+		st.aborted = false
 		st.errorText = cmp.Or(strings.TrimSpace(ev.Message), ev.Error.text(), strings.TrimSpace(ev.Reason), "turn failed")
 	case "turn_failed", "task_failed":
 		st.inTurn = false
 		st.failed = true
 		st.completed = false
+		st.aborted = false
 		st.errorText = cmp.Or(strings.TrimSpace(ev.Message), ev.Error.text(), strings.TrimSpace(ev.Reason), "turn failed")
 	}
 	return false
@@ -1868,6 +1886,10 @@ func (r *AgentTreeReader) scanByID(codexDir, id string) *codexRolloutScan {
 	return r.readRolloutScan(codexDir, p, fsutil.StatFile(p))
 }
 
+func (r *AgentTreeReader) inspectChildRollout(codexDir, id, path string) conv.SubagentMeta {
+	return subagentMetaFromScan(id, r.readRolloutScan(codexDir, path, fsutil.StatFile(path)))
+}
+
 func (r *AgentTreeReader) buildFoundByID(
 	codexDir, id string,
 	spec subagentCallSpec,
@@ -1877,7 +1899,7 @@ func (r *AgentTreeReader) buildFoundByID(
 	if p == "" {
 		return SubagentFound{}, false
 	}
-	f := buildSubagentFound(codexDir, id, p, spec)
+	f := buildSubagentFoundFromMeta(codexDir, id, p, r.inspectChildRollout(codexDir, id, p), spec)
 	if n, ok := nodesByID[id]; ok {
 		f.Meta.ApplyTreeNode(n, isActiveCodexHolder(id))
 	}
