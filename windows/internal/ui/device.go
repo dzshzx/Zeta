@@ -214,7 +214,7 @@ func (a *App) deviceToolPage(x sshlink.Host) {
 	title := chatpage.Harness(a.hub, x.ID, a.edit.tool).Names.Title
 	widget.HeaderCrumb(x.Name(), title, a.closeDeviceTool)
 	widget.Body("device-tool", func() {
-		a.cfg.Sections(func() (claudecfg.AccountEntry, func()) {
+		a.cfg.Sections(func() claudecfg.AccountEntry {
 			connected := a.hub.Remote(x.ID) != nil
 			summary := ""
 			if !connected {
@@ -224,8 +224,8 @@ func (a *App) deviceToolPage(x sshlink.Host) {
 				Quota:    a.accountsHintFor(x, a.edit.tool),
 				Summary:  summary,
 				Disabled: !connected,
-			}, a.openAccounts
-		})
+			}
+		}, a.openAccounts)
 	})
 }
 
@@ -269,13 +269,13 @@ func (a *App) connectionSection(x sshlink.Host) {
 			l.Row(widget.Row{Title: locales.DeviceFingerprint(), Summary: fp})
 		}
 		l.Row(widget.Row{Title: locales.DeviceHome(), Value: x.Home})
-		cwdRow := widget.Row{Title: locales.DeviceDefaultCwd(), Summary: x.DefaultCwd, Arrow: true}
-		if a.edit.remote == nil {
-			l.Row(cwdRow).Style(s.Opacity(0.55))
-		} else {
-			cwdRow.OnClick = func() { a.openCwdPicker(x) }
-			l.Row(cwdRow)
-		}
+		l.Row(widget.Row{
+			Title:    locales.DeviceDefaultCwd(),
+			Summary:  x.DefaultCwd,
+			Arrow:    true,
+			Disabled: a.edit.remote == nil,
+			OnClick:  func() { a.openCwdPicker(x) },
+		})
 		a.checkConnectionRow(l, x)
 	})
 }
@@ -302,12 +302,11 @@ func (a *App) defaultHarnessRow(l *widget.List, x sshlink.Host) {
 			selected = i
 		}
 	}
-	offline := a.edit.remote == nil
 	l.SelectRowWithValue("default-harness", widget.Row{
 		Title:    locales.DeviceDefaultHarness(),
 		Summary:  locales.DeviceDefaultHarnessSummary(),
-		Disabled: offline,
-	}, chatpage.Harness(a.hub, x.ID, cur).Names.Title, labels, selected, offline, func(i int) {
+		Disabled: a.edit.remote == nil,
+	}, chatpage.Harness(a.hub, x.ID, cur).Names.Title, labels, selected, false, func(i int) {
 		next := harnesses[i].Name
 		a.saveCoreSettings(x.ID, sessionproto.CoreSettingsPatch{DefaultHarness: &next})
 	})

@@ -39,7 +39,6 @@ import com.dzshzx.zeta.ui.setup.PeerMcpScreen
 import com.dzshzx.zeta.ui.setup.PhoneMcpScreen
 import com.dzshzx.zeta.ui.setup.RemoteDirPickerScreen
 import com.dzshzx.zeta.ui.setup.RemoteHostScreen
-import com.dzshzx.zeta.ui.setup.problem
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 

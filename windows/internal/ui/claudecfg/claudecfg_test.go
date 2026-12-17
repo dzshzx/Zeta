@@ -94,7 +94,7 @@ func newFixture(t *testing.T, opts Options) *fixture {
 			}
 			ui.ScrollView().Style(style.Grow(1)).Children(func() {
 				ui.Column().Style(style.Padding(24), style.Gap(20)).Children(func() {
-					page.Sections(nil)
+					page.Sections(nil, nil)
 					host.Group("", "")
 					host.Dialogs()
 				})

@@ -199,13 +199,13 @@ internal object SettingsBackup {
                 prefs["assistantHarness"] as? String,
                 prefs["defaultHarness"] as? String,
             )
-        val toAssistantHarness =
-            if ("assistantHarness" in backup.values) backup.values["assistantHarness"]?.text()
-            else prefs["assistantHarness"] as? String
-        val toDefaultHarness =
-            if ("defaultHarness" in backup.values) backup.values["defaultHarness"]?.text()
-            else prefs["defaultHarness"] as? String
-        val toHarness = effectiveAssistantHarness(toAssistantHarness, toDefaultHarness)
+        fun targetPref(key: String): String? =
+            if (key in backup.values) backup.values[key]?.text() else prefs[key] as? String
+        val toHarness =
+            effectiveAssistantHarness(
+                targetPref("assistantHarness"),
+                targetPref("defaultHarness"),
+            )
         return ImportPlan(
             changes = corePlan.changes.map { toItemChange(it, fromHarness, toHarness) },
             unchanged = corePlan.unchangedKeys.map { byKey.getValue(it).label },
@@ -255,8 +255,7 @@ internal object SettingsBackup {
             ?: defaultHarness?.takeIf { it in Harnesses.ALL }
 
     private fun followAssistantToolLabel(harness: String?): String =
-        harness?.let { Strings.commonFollowTool(Harnesses.title(it)) }
-            ?: Strings.commonFollowDefaultTool()
+        harness?.let(::harnessFollowLabel) ?: Strings.commonFollowDefaultTool()
 
     private fun JsonElement.text(): String? =
         (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull

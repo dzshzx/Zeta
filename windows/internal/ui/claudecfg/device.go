@@ -27,11 +27,11 @@ type AccountEntry struct {
 }
 
 // Sections 是工具页上的 4 组设置：账号与程序、新对话默认设置、上下文与压缩（支持对应能力时才显示）、工具配置。
-func (p *Page) Sections(accounts func() (AccountEntry, func())) {
+func (p *Page) Sections(accounts func() AccountEntry, openAccount func()) {
 	h := p.descriptor()
 	ui.Dynamic(func() {
 		info := h.Get()
-		p.retainedAccountAndCLI(accounts)
+		p.retainedAccountAndCLI(accounts, openAccount)
 		p.retainedDefaults()
 		if hasContextSection(info) {
 			p.retainedContext()
@@ -41,7 +41,7 @@ func (p *Page) Sections(accounts func() (AccountEntry, func())) {
 	p.noticeDialog()
 }
 
-func (p *Page) retainedAccountAndCLI(accounts func() (AccountEntry, func())) {
+func (p *Page) retainedAccountAndCLI(accounts func() AccountEntry, openAccount func()) {
 	type accountCLIState struct {
 		account          AccountEntry
 		cliVersion, note string
@@ -51,7 +51,7 @@ func (p *Page) retainedAccountAndCLI(accounts func() (AccountEntry, func())) {
 	ui.DynamicOn(viewstate.Bind(func() accountCLIState {
 		var acc AccountEntry
 		if accounts != nil {
-			acc, _ = accounts()
+			acc = accounts()
 		}
 		return accountCLIState{
 			account:    acc,
@@ -60,13 +60,8 @@ func (p *Page) retainedAccountAndCLI(accounts func() (AccountEntry, func())) {
 			action:     p.claude.action,
 			loaded:     p.claude.loaded,
 		}
-	}), func(accountCLIState) {
-		var acc AccountEntry
-		var open func()
-		if accounts != nil {
-			acc, open = accounts()
-		}
-		p.accountAndCLISection(accounts != nil, acc, open)
+	}), func(s accountCLIState) {
+		p.accountAndCLISection(accounts != nil, s.account, openAccount)
 	})
 }
 
@@ -90,7 +85,6 @@ func hasContextSection(h sessionproto.HarnessInfo) bool {
 func (p *Page) retainedContext() {
 	type contextState struct {
 		defaults                       *coreapi.Defaults
-		err                            string
 		compactPercent                 int
 		ready, working, compactWorking bool
 		settingsWorking                bool
@@ -100,7 +94,6 @@ func (p *Page) retainedContext() {
 		cs, ready := p.currentCoreSettings()
 		return contextState{
 			defaults:        p.defaults,
-			err:             p.defaultsErr,
 			compactPercent:  cs.AutoCompactPercent,
 			ready:           ready,
 			working:         p.working,
