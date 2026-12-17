@@ -67,6 +67,31 @@ class SessionRestoreTest {
     }
 
     @Test
+    fun aNotificationThatWakesTheProcessOpensItsConversationOnceTheDeviceListArrives() {
+        val transport =
+            InMemoryHubTransport().setPendingSnapshot().installDefaultConvHandlers().onCore(
+                "sessions.lookup",
+            ) { _ ->
+                Json.parseToJsonElement(
+                    """[{"id":"s-done","file":"/home/user/.claude/projects/-w/s-done.jsonl","cwd":"/w","title":"跑完的"}]""",
+                )
+            }
+        val runtime = testRuntime(app, transport = transport, syncInitialSnapshot = false)
+        try {
+            runtime.conversations.openConversation("s-done")
+            runtime.bridge.flush()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull(runtime.conversations.current.sessionId)
+
+            runtime.deviceSettings.useHost()
+            awaitMain { runtime.conversations.current.sessionId == "s-done" }
+            assertEquals(Fixtures.workstation.id, runtime.conversations.current.backend)
+        } finally {
+            runtime.host.shutdown()
+        }
+    }
+
+    @Test
     fun branchForksInTheCore() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime =

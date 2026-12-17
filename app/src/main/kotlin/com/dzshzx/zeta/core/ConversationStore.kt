@@ -99,6 +99,9 @@ internal constructor(
 
     private val parked = mutableStateListOf<Conversation>()
 
+    /** 正在等设备清单、查会话记录的那个对话（[openConversation]）；这期间换到了别的对话就清掉，不再把人拽走。 */
+    private var opening: String? = null
+
     private val backgroundObservers =
         IdentityHashMap<Conversation, MutableList<BackgroundRunObserver>>()
 
@@ -135,7 +138,9 @@ internal constructor(
     fun renewBlank() {
         val old = current
         if (!old.notStarted) return
+        val waiting = opening
         replaceCurrent(blank().also { if (it.backend == old.backend) it.takeChoicesFrom(old) })
+        opening = waiting
     }
 
     /** 换上一个新对话，开在侧栏正看着的主机上。在主线程调用。 */
@@ -359,7 +364,11 @@ internal constructor(
         }
         val sessions = sessionListProvider() ?: return
         val listed = sessions.sessions.filter { it.id == key }.maxByOrNull { it.updated }
-        if (listed != null) open(listed) else sessions.lookup(key, ::open)
+        if (listed != null) return open(listed)
+        opening = key
+        deviceSettings.whenDevicesSynced {
+            if (opening == key) sessions.lookup(key) { if (opening == key) open(it) }
+        }
     }
 
     fun findConversation(key: String): Conversation? =
@@ -471,6 +480,7 @@ internal constructor(
             park(leaving)
         }
         parked.remove(next)
+        opening = null
         current = next
         phoneRegistry.prune()
     }

@@ -282,10 +282,10 @@ class AssistantActivity : ComponentActivity() {
     }
 }
 
-/** 助手绑定的设备 [stored]；没绑定或已经从清单里删掉时是 null。 */
+/** 助手绑定的设备 [stored]；没绑定或已经从清单里删掉时是 null（设备清单还没到时说不准，先照绑定的算）。 */
 internal fun assistantHost(deviceSettings: DeviceSettingsStore, stored: String?): String? =
     stored?.takeIf {
-        deviceSettings.remoteHost(it) != null
+        !deviceSettings.devicesSynced || deviceSettings.remoteHost(it) != null
     }
 
 /** 助手在设备 [backend]（[assistantHost]）上用哪种工具：选了 [stored] 就是它，没选时跟随设备的默认工具。 */
@@ -397,12 +397,17 @@ internal class AssistantChat(
             problem = Strings.assistantNoEnv()
             return
         }
-        if (!deviceSettings.usable(targetBackend)) {
-            problem = deviceSettings.unavailableReason(targetBackend)
-            return
-        }
         pending = question
         scope.launch {
+            // 长按电源键把进程拉起来时设备清单还没到
+            deviceSettings.awaitDevices()
+            if (!deviceSettings.usable(targetBackend)) {
+                pending = null
+                problem =
+                    if (backend == null) Strings.assistantNoEnv()
+                    else deviceSettings.unavailableReason(targetBackend)
+                return@launch
+            }
             val capture = capture?.takeIf { includeScreen }
             capture?.settle()
             val shot = capture?.screenshot

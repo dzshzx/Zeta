@@ -14,7 +14,7 @@
   },
   "chatConnectRemote": "连接远程设备",
   "@chatConnectRemote": {
-    "description": "手机本机用不了、还没加过远程设备时的按钮：去加一台。"
+    "description": "还没加过远程设备时的按钮：去加一台。"
   },
   "chatDisconnectedTitle": "「{name}」已断开",
   "@chatDisconnectedTitle": {
@@ -749,7 +749,7 @@
   },
   "composerUploadFailed": "复制失败 · {name}",
   "@composerUploadFailed": {
-    "description": "待发文件没能复制进 Linux 环境时的名字。",
+    "description": "待发文件没能复制到远程设备时的名字。",
     "placeholders": {
       "name": {
         "type": "String",
@@ -759,7 +759,7 @@
   },
   "composerUploading": "正在复制 · {name}",
   "@composerUploading": {
-    "description": "待发文件正在复制进 Linux 环境时的名字。",
+    "description": "待发文件正在复制到远程设备时的名字。",
     "placeholders": {
       "name": {
         "type": "String",
@@ -2018,7 +2018,7 @@
   },
   "sidebarLookupNoResponse": "未找到该对话（{who}无响应）",
   "@sidebarLookupNoResponse": {
-    "description": "按会话 id 打开对话（比如从通知点进来）查不到时的提示：who 是「Linux 环境」或「「设备名」」。",
+    "description": "按会话 id 打开对话（比如从通知点进来）查不到时的提示：who 是「「设备名」」。",
     "placeholders": {
       "who": {
         "type": "String"
@@ -2576,7 +2576,7 @@
   },
   "coreStorageZetaFilesTitle": "附件",
   "@coreStorageZetaFilesTitle": {
-    "description": "存储页能清理的一类：发给 Claude 的文件在 Linux 环境里的副本。"
+    "description": "存储页能清理的一类：发给 Claude 的文件在远程设备上的副本。"
   },
   "coreStorageZetaFilesWhat": "对话中发送的文件在远程主机上的副本",
   "@coreStorageZetaFilesWhat": {
@@ -3029,7 +3029,7 @@
   },
   "coreMaintainLogout": "退出登录",
   "@coreMaintainLogout": {
-    "description": "Linux 环境页维护卡片的标题：Claude Code 退出登录。"
+    "description": "设备页维护卡片的标题：Claude Code 退出登录。"
   },
   "coreResultNoAnswer": "本轮没有文字回复。",
   "@coreResultNoAnswer": {
@@ -3293,6 +3293,10 @@
   "@coreHubHostRemoved": {
     "description": "对话所在的远程设备已经删了。 ¦"
   },
+  "coreNoDevice": "还没有选择设备",
+  "@coreNoDevice": {
+    "description": "没有远程设备、也没选过时，为什么不能发送或运行。"
+  },
   "coreHubHostOff": "「{host}」已断开，请在设置中该设备的页面开启「连接」",
   "@coreHubHostOff": {
     "description": "远程设备的「连接」开关关着；「连接」是设置里这台设备页面上那个开关。",
@@ -3445,7 +3449,7 @@
   },
   "setupLogout": "退出登录",
   "@setupLogout": {
-    "description": "Linux 环境页 Claude Code 一组的一行和确认框标题：退出 Claude 账号。"
+    "description": "设备页 Claude Code 一组的一行和确认框标题：退出 Claude 账号。"
   },
   "setupLogoutSummary": "退出后需重新登录才能继续使用 {tool}。",
   "@setupLogoutSummary": {
@@ -3457,11 +3461,11 @@
   },
   "setupDefaultCwd": "默认工作目录",
   "@setupDefaultCwd": {
-    "description": "Linux 环境页的一行和改它的输入框标题。"
+    "description": "设备页的一行和改它的输入框标题。"
   },
   "setupStatus": "状态",
   "@setupStatus": {
-    "description": "一行的标题：状态（Linux 环境、SSH 服务）。"
+    "description": "一行的标题：状态。"
   },
   "setupListSeparator": "、",
   "@setupListSeparator": {
@@ -3570,7 +3574,7 @@
   },
   "setupGoToSetup": "去设置",
   "@setupGoToSetup": {
-    "description": "配置页读不出来、原因是这台设备用不了（没有 Linux 环境、没连上）时出错行尾的按钮：手机去 Linux 环境页，远程设备回到设备页。要短。"
+    "description": "配置页读不出来、原因是这台设备用不了（没连上）时出错行尾的按钮：回到设备页。要短。"
   },
   "setupClaudeLoadFailed": "读取失败",
   "@setupClaudeLoadFailed": {
@@ -4932,7 +4936,7 @@
   },
   "assistantNoEnv": "请先在 Zeta 的数字助理设置中选择一台远程主机",
   "@assistantNoEnv": {
-    "description": "数字助理浮窗发问时的报错：还没配好 Linux 环境。"
+    "description": "数字助理浮窗发问时的报错：还没选择远程设备。"
   },
   "assistantNotSent": "发送失败",
   "@assistantNotSent": {
@@ -6780,7 +6784,7 @@
   },
   "settingsHostDevice": "设备",
   "@settingsHostDevice": {
-    "description": "手机的设备页一组的标题：设备名和 Linux 环境。"
+    "description": "设备页一组的标题。"
   },
   "settingsBackupBadModel": "不是有效的模型名",
   "@settingsBackupBadModel": {
@@ -7100,7 +7104,7 @@
   },
   "settingsBackupLocalFailed": "Zeta 中枢里的设置已导入，本机设置写入失败，请再导入一次",
   "@settingsBackupLocalFailed": {
-    "description": "导入设置时中枢部分已写成、手机本机部分没写成的提示。"
+    "description": "导入设置时中枢部分已写成、手机上的部分没写成的提示。"
   },
   "settingsBackupWillOverwrite": "{count, plural, other {将覆盖 {count} 项：}}",
   "@settingsBackupWillOverwrite": {
@@ -7563,7 +7567,7 @@
   "@notifyNoAppFoundHint": {
     "description": "选应用页搜索没有结果那一行的说明，下面一行就是「手动输入包名」。"
   },
-  "settingsScheduleListFooter": "到时间后会在本机后台新建对话运行，完成后发送通知；即使 Zeta 未打开也会按时运行。你也可以在对话中直接布置定时任务，例如「每天早上 8 点汇总通知和日程」。",
+  "settingsScheduleListFooter": "到时间后会在任务所在的远程设备上新建对话运行，完成后发送通知；即使 Zeta 未打开也会按时运行。你也可以在对话中直接布置定时任务，例如「每天早上 8 点汇总通知和日程」。",
   "@settingsScheduleListFooter": {
     "description": "定时任务列表页一组下面的说明。"
   },
@@ -7777,7 +7781,7 @@
       }
     }
   },
-  "settingsScheduleCwdSummary": "本机上的绝对路径。留空则使用默认工作目录（当前为 {path}）。",
+  "settingsScheduleCwdSummary": "远程设备上的绝对路径。留空则使用默认工作目录（当前为 {path}）。",
   "@settingsScheduleCwdSummary": {
     "description": "改工作目录对话框的说明（定时任务、通知触发共用）。",
     "placeholders": {
@@ -7917,7 +7921,7 @@
   },
   "diagStderrUnavailable": "该设备的环境不可用，无法查看对话进程的日志",
   "@diagStderrUnavailable": {
-    "description": "Linux 环境不可用时「对话进程的错误输出」一组里的说明。"
+    "description": "远程设备不可用时「对话进程的错误输出」一组里的说明。"
   },
   "diagStderrEmpty": "无",
   "@diagStderrEmpty": {
@@ -8575,7 +8579,7 @@
   },
   "settingsAccountsRelayEntry": "中转 {name}",
   "@settingsAccountsRelayEntry": {
-    "description": "「账号与额度」一行的摘要、登录页和 Linux 环境页的账号状态：这台设备在用中转，name 是中转名。",
+    "description": "「账号与额度」一行的摘要、登录页和设备页的账号状态：这台设备在用中转，name 是中转名。",
     "placeholders": {
       "name": {}
     }
@@ -9793,7 +9797,7 @@
   "@setupAgyPluginsLoadFailed": {
     "description": "读取插件列表失败提示。"
   },
-  "setupAgyPluginsFooter": "通过本机 agy plugin 命令管理已安装的插件。",
+  "setupAgyPluginsFooter": "通过 agy plugin 命令管理已安装的插件。",
   "@setupAgyPluginsFooter": {
     "description": "插件管理页底部说明。"
   },

@@ -1,11 +1,13 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.ui.test.onNodeWithText
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
 import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -75,10 +77,11 @@ class BlankChatHubLateScreenTest : ComposeUiTest() {
         compose.waitForIdle()
 
         assertEquals(
-            "设备快照未同步前，即使本机 Debian 已就绪也不得用默认 local 发 new 覆盖远端主机",
+            "设备快照未同步前不得发 new：还不知道该开在哪台主机上",
             0,
             transport.calls("new").size,
         )
+        compose.onNodeWithText(Strings.chatConnectRemote()).assertDoesNotExist()
 
         compose.runOnUiThread {
             runtime.deviceSettings.applyHubDevices(

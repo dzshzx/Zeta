@@ -62,6 +62,11 @@ class HubBridge private constructor(private val parts: Parts) {
     /** 显式激活中枢桥并拉取首份全量状态快照。 */
     fun start(): Boolean = parts.sessionOps.start()
 
+    /** 同 [start]，在控制队列上做，不等结果：没有界面的冷启动里，没有别的动作会叫起中枢。 */
+    fun startAsync() {
+        parts.runtime.executeOnControl { start() }
+    }
+
     /** 等待控制队列与全部在途工作池任务完成（供测试确定性等待），超时直接失败。 */
     fun flush(timeoutMs: Long = 10_000L) = parts.runtime.flush(timeoutMs)
 
