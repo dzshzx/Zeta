@@ -2427,7 +2427,7 @@
   "@sidebarUnpin": {
     "description": "会话长按菜单的一项。"
   },
-  "sidebarPin": "置顶对话",
+  "sidebarPin": "置顶",
   "@sidebarPin": {
     "description": "会话长按菜单的一项。"
   },
