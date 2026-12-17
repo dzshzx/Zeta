@@ -144,6 +144,8 @@ type Row struct {
 	Arrow bool
 	// Danger：标题用红色（删除这类）。
 	Danger bool
+	// Disabled：整行置灰并禁止整行点击（连接断开等离线态时使用）。
+	Disabled bool
 	// End 画右边自己的控件（开关、按钮、下拉），在 Value 之后。
 	End func()
 	// OnClick 不为空时整行能点，悬停、按下时变色。
@@ -172,7 +174,13 @@ func (l *List) Row(r Row) ui.Element {
 		start += 20 + 12
 	}
 	l.divider(start)
+	if r.Disabled {
+		r.OnClick = nil
+	}
 	row := cardRowContainer(r.Title, r.OnClick).Style(s.MinHeight(44), s.Gap(12), s.Align(s.Center))
+	if r.Disabled {
+		row.Style(s.Opacity(0.55))
+	}
 	if r.Key != nil {
 		row.Key(r.Key)
 	}

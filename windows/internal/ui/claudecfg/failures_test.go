@@ -228,8 +228,10 @@ func TestAutoCompactAndAutoTitleUpdateOnTheUIThread(t *testing.T) {
 		return nil, false, nil
 	})
 	var background, posted []func()
-	f.page.opts.Run = func(fn func()) { background = append(background, fn) }
-	f.page.opts.Post = func(fn func()) { posted = append(posted, fn) }
+	run := func(fn func()) { background = append(background, fn) }
+	post := func(fn func()) { posted = append(posted, fn) }
+	f.page.opts.Run, f.page.opts.Post = run, post
+	f.host.run, f.host.post = run, post
 	if f.page.defaults == nil || (f.page.defaults.AutoCompactEnabled != nil && !*f.page.defaults.AutoCompactEnabled) {
 		t.Fatal("自动压缩默认应开着")
 	}
@@ -248,7 +250,7 @@ func TestAutoCompactAndAutoTitleUpdateOnTheUIThread(t *testing.T) {
 		fn()
 	}
 	f.refresh()
-	cs, _ := f.page.currentCoreSettings()
+	cs, _ := f.host.currentCoreSettings()
 	if f.page.defaults.AutoCompactEnabled == nil || *f.page.defaults.AutoCompactEnabled || cs.AutoTitle {
 		t.Fatalf("回到界面线程后：自动压缩 %v，自动标题 %v，都应已关", f.page.defaults.AutoCompactEnabled, cs.AutoTitle)
 	}

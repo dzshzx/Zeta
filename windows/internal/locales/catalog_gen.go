@@ -1627,22 +1627,20 @@ func (msgs Messages) ClaudecfgDefaultsTitle() string {
 // in the language the app shows.
 //
 // 「新对话默认」的说明；name 是工具名，effort
-// 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），context
-// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），permissions
+// 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），permissions
 // 是逐项权限那句（claudecfgDefaultsPermissions，没有时为空）。
-func ClaudecfgDefaultsFooter(name string, effort string, context string, permissions string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultsFooter(name, effort, context, permissions) })
+func ClaudecfgDefaultsFooter(name string, effort string, permissions string) string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultsFooter(name, effort, permissions) })
 }
 
 // ClaudecfgDefaultsFooter says "用于该设备上新建的 {name} …"
 // in the language of msgs.
 //
 // 「新对话默认」的说明；name 是工具名，effort
-// 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），context
-// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），permissions
+// 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），permissions
 // 是逐项权限那句（claudecfgDefaultsPermissions，没有时为空）。
-func (msgs Messages) ClaudecfgDefaultsFooter(name string, effort string, context string, permissions string) string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultsFooter", map[string]any{"name": name, "effort": effort, "context": context, "permissions": permissions})
+func (msgs Messages) ClaudecfgDefaultsFooter(name string, effort string, permissions string) string {
+	return Catalog.Format(msgs.locale, "claudecfgDefaultsFooter", map[string]any{"name": name, "effort": effort, "permissions": permissions})
 }
 
 // ClaudecfgNotRead says "尚未读取到 {name} 的设置"
@@ -1877,19 +1875,19 @@ func (msgs Messages) ClaudecfgEffortFollow(name string) string {
 	return Catalog.Format(msgs.locale, "claudecfgEffortFollow", map[string]any{"name": name})
 }
 
-// ClaudecfgClaudeFooter says "仅作用于 Zeta …"
+// ClaudecfgClaudeFooter says "未安装时可安装，已安装时运行 {command} update 更新，进行中的对话不受影响。"
 // in the language the app shows.
 //
-// 设备页运行与版本一组的说明；command
+// 工具页「账号与程序」一组的说明；command
 // 是终端里的命令。
 func ClaudecfgClaudeFooter(command string) string {
 	return i18n.Say(func(l string) string { return In(l).ClaudecfgClaudeFooter(command) })
 }
 
-// ClaudecfgClaudeFooter says "仅作用于 Zeta …"
+// ClaudecfgClaudeFooter says "未安装时可安装，已安装时运行 {command} update 更新，进行中的对话不受影响。"
 // in the language of msgs.
 //
-// 设备页运行与版本一组的说明；command
+// 工具页「账号与程序」一组的说明；command
 // 是终端里的命令。
 func (msgs Messages) ClaudecfgClaudeFooter(command string) string {
 	return Catalog.Format(msgs.locale, "claudecfgClaudeFooter", map[string]any{"command": command})
@@ -1898,7 +1896,7 @@ func (msgs Messages) ClaudecfgClaudeFooter(command string) string {
 // ClaudecfgAutoCompact says "自动压缩上下文"
 // in the language the app shows.
 //
-// 设备页 Claude 一组的开关。
+// 工具页「上下文与压缩」一组的开关。
 func ClaudecfgAutoCompact() string {
 	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoCompact() })
 }
@@ -1906,7 +1904,7 @@ func ClaudecfgAutoCompact() string {
 // ClaudecfgAutoCompact says "自动压缩上下文"
 // in the language of msgs.
 //
-// 设备页 Claude 一组的开关。
+// 工具页「上下文与压缩」一组的开关。
 func (msgs Messages) ClaudecfgAutoCompact() string {
 	return Catalog.Format(msgs.locale, "claudecfgAutoCompact", nil)
 }
@@ -1914,7 +1912,7 @@ func (msgs Messages) ClaudecfgAutoCompact() string {
 // ClaudecfgCompactAt says "压缩时机"
 // in the language the app shows.
 //
-// 设备页 Claude 一组的下拉：上下文用到多少时压缩。
+// 工具页「上下文与压缩」一组的下拉：上下文用到多少时压缩。
 func ClaudecfgCompactAt() string {
 	return i18n.Say(func(l string) string { return In(l).ClaudecfgCompactAt() })
 }
@@ -1922,7 +1920,7 @@ func ClaudecfgCompactAt() string {
 // ClaudecfgCompactAt says "压缩时机"
 // in the language of msgs.
 //
-// 设备页 Claude 一组的下拉：上下文用到多少时压缩。
+// 工具页「上下文与压缩」一组的下拉：上下文用到多少时压缩。
 func (msgs Messages) ClaudecfgCompactAt() string {
 	return Catalog.Format(msgs.locale, "claudecfgCompactAt", nil)
 }
@@ -1962,7 +1960,7 @@ func (msgs Messages) ClaudecfgCompactAtPercent(percent int) string {
 // ClaudecfgAutoTitle says "自动生成对话标题"
 // in the language the app shows.
 //
-// 设备页 Claude 一组的开关。
+// 设备页「这台设备」一组的开关。
 func ClaudecfgAutoTitle() string {
 	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoTitle() })
 }
@@ -1970,31 +1968,31 @@ func ClaudecfgAutoTitle() string {
 // ClaudecfgAutoTitle says "自动生成对话标题"
 // in the language of msgs.
 //
-// 设备页 Claude 一组的开关。
+// 设备页「这台设备」一组的开关。
 func (msgs Messages) ClaudecfgAutoTitle() string {
 	return Catalog.Format(msgs.locale, "claudecfgAutoTitle", nil)
 }
 
-// ClaudecfgAutoTitleSummary says "首轮回答后由 {name} 生成简短标题，已手动重命名的保持不变"
+// ClaudecfgAutoTitleSummary says "首轮回答后自动生成简短标题，已手动重命名的保持不变"
 // in the language the app shows.
 //
-// 「自动标题」一行的小字；name 是工具名。
-func ClaudecfgAutoTitleSummary(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoTitleSummary(name) })
+// 「自动生成对话标题」一行的小字。
+func ClaudecfgAutoTitleSummary() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoTitleSummary() })
 }
 
-// ClaudecfgAutoTitleSummary says "首轮回答后由 {name} 生成简短标题，已手动重命名的保持不变"
+// ClaudecfgAutoTitleSummary says "首轮回答后自动生成简短标题，已手动重命名的保持不变"
 // in the language of msgs.
 //
-// 「自动标题」一行的小字；name 是工具名。
-func (msgs Messages) ClaudecfgAutoTitleSummary(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoTitleSummary", map[string]any{"name": name})
+// 「自动生成对话标题」一行的小字。
+func (msgs Messages) ClaudecfgAutoTitleSummary() string {
+	return Catalog.Format(msgs.locale, "claudecfgAutoTitleSummary", nil)
 }
 
 // ClaudecfgIdleTimeout says "闲置超时"
 // in the language the app shows.
 //
-// 设备页 Claude 一组的下拉：对话进程闲多久后结束。
+// 设备页「这台设备」一组的下拉：对话进程闲多久后结束。
 func ClaudecfgIdleTimeout() string {
 	return i18n.Say(func(l string) string { return In(l).ClaudecfgIdleTimeout() })
 }
@@ -2002,7 +2000,7 @@ func ClaudecfgIdleTimeout() string {
 // ClaudecfgIdleTimeout says "闲置超时"
 // in the language of msgs.
 //
-// 设备页 Claude 一组的下拉：对话进程闲多久后结束。
+// 设备页「这台设备」一组的下拉：对话进程闲多久后结束。
 func (msgs Messages) ClaudecfgIdleTimeout() string {
 	return Catalog.Format(msgs.locale, "claudecfgIdleTimeout", nil)
 }
@@ -16722,7 +16720,7 @@ func (msgs Messages) DeviceDefaultHarnessSummary() string {
 // DeviceThisDevice says "这台设备"
 // in the language the app shows.
 //
-// 设备设置页里整台设备一份、不分工具的设置一组的标题（现在是闲置超时，连着时才有这一组）。
+// 设备设置页里整台设备一份、不分工具的设置一组的标题。
 func DeviceThisDevice() string {
 	return i18n.Say(func(l string) string { return In(l).DeviceThisDevice() })
 }
@@ -16730,23 +16728,23 @@ func DeviceThisDevice() string {
 // DeviceThisDevice says "这台设备"
 // in the language of msgs.
 //
-// 设备设置页里整台设备一份、不分工具的设置一组的标题（现在是闲置超时，连着时才有这一组）。
+// 设备设置页里整台设备一份、不分工具的设置一组的标题。
 func (msgs Messages) DeviceThisDevice() string {
 	return Catalog.Format(msgs.locale, "deviceThisDevice", nil)
 }
 
-// DeviceThisDeviceFooter says "闲置超时适用于这台设备上的所有工具，修改后立即生效。"
+// DeviceThisDeviceFooter says "适用于这台设备上的所有工具，修改后立即生效。"
 // in the language the app shows.
 //
-// 设备设置页「这台设备」一组下面的说明（连着时才有闲置超时一行）。
+// 设备设置页「这台设备」一组下面的说明。
 func DeviceThisDeviceFooter() string {
 	return i18n.Say(func(l string) string { return In(l).DeviceThisDeviceFooter() })
 }
 
-// DeviceThisDeviceFooter says "闲置超时适用于这台设备上的所有工具，修改后立即生效。"
+// DeviceThisDeviceFooter says "适用于这台设备上的所有工具，修改后立即生效。"
 // in the language of msgs.
 //
-// 设备设置页「这台设备」一组下面的说明（连着时才有闲置超时一行）。
+// 设备设置页「这台设备」一组下面的说明。
 func (msgs Messages) DeviceThisDeviceFooter() string {
 	return Catalog.Format(msgs.locale, "deviceThisDeviceFooter", nil)
 }
@@ -16754,8 +16752,8 @@ func (msgs Messages) DeviceThisDeviceFooter() string {
 // DeviceTools says "命令行工具"
 // in the language the app shows.
 //
-// 设备设置页列出那台上各个命令行工具（Claude
-// Code、Antigravity、Codex）的一组标题，每个工具一行，点进工具页。
+// 设备设置页列出那台上默认命令行工具及各个命令行工具（Claude
+// Code、Antigravity、Codex）的一组标题。
 func DeviceTools() string {
 	return i18n.Say(func(l string) string { return In(l).DeviceTools() })
 }
@@ -16763,40 +16761,40 @@ func DeviceTools() string {
 // DeviceTools says "命令行工具"
 // in the language of msgs.
 //
-// 设备设置页列出那台上各个命令行工具（Claude
-// Code、Antigravity、Codex）的一组标题，每个工具一行，点进工具页。
+// 设备设置页列出那台上默认命令行工具及各个命令行工具（Claude
+// Code、Antigravity、Codex）的一组标题。
 func (msgs Messages) DeviceTools() string {
 	return Catalog.Format(msgs.locale, "deviceTools", nil)
 }
 
-// DeviceToolsFooter says "点击工具可管理它的新对话默认设置、账号与额度以及配置。"
+// DeviceToolsFooter says "选择默认命令行工具，或点击工具管理它的新对话默认设置、账号与额度以及配置。"
 // in the language the app shows.
 //
-// 设备设置页「编程工具」一组下面的说明。
+// 设备设置页「命令行工具」一组下面的说明。
 func DeviceToolsFooter() string {
 	return i18n.Say(func(l string) string { return In(l).DeviceToolsFooter() })
 }
 
-// DeviceToolsFooter says "点击工具可管理它的新对话默认设置、账号与额度以及配置。"
+// DeviceToolsFooter says "选择默认命令行工具，或点击工具管理它的新对话默认设置、账号与额度以及配置。"
 // in the language of msgs.
 //
-// 设备设置页「编程工具」一组下面的说明。
+// 设备设置页「命令行工具」一组下面的说明。
 func (msgs Messages) DeviceToolsFooter() string {
 	return Catalog.Format(msgs.locale, "deviceToolsFooter", nil)
 }
 
-// DeviceToolsOffFooter says "开启「连接」后才能查看账号与配置。"
+// DeviceToolsOffFooter says "开启「连接」后才能更改默认工具，以及查看账号与配置。"
 // in the language the app shows.
 //
-// 设备设置页「编程工具」一组下面的说明，「连接」关着、工具行灰着时用。
+// 设备设置页「命令行工具」一组下面的说明，「连接」关着、整组灰着时用。
 func DeviceToolsOffFooter() string {
 	return i18n.Say(func(l string) string { return In(l).DeviceToolsOffFooter() })
 }
 
-// DeviceToolsOffFooter says "开启「连接」后才能查看账号与配置。"
+// DeviceToolsOffFooter says "开启「连接」后才能更改默认工具，以及查看账号与配置。"
 // in the language of msgs.
 //
-// 设备设置页「编程工具」一组下面的说明，「连接」关着、工具行灰着时用。
+// 设备设置页「命令行工具」一组下面的说明，「连接」关着、整组灰着时用。
 func (msgs Messages) DeviceToolsOffFooter() string {
 	return Catalog.Format(msgs.locale, "deviceToolsOffFooter", nil)
 }
@@ -18956,7 +18954,7 @@ func (msgs Messages) ClaudecfgDefaultsEffortSpeedPerModel() string {
 // ClaudecfgDefaultsContextWindow says "上下文窗口表示对话的 token …"
 // in the language the app shows.
 //
-// 「新对话默认」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。
+// 「上下文与压缩」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。
 func ClaudecfgDefaultsContextWindow() string {
 	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultsContextWindow() })
 }
@@ -18964,7 +18962,7 @@ func ClaudecfgDefaultsContextWindow() string {
 // ClaudecfgDefaultsContextWindow says "上下文窗口表示对话的 token …"
 // in the language of msgs.
 //
-// 「新对话默认」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。
+// 「上下文与压缩」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。
 func (msgs Messages) ClaudecfgDefaultsContextWindow() string {
 	return Catalog.Format(msgs.locale, "claudecfgDefaultsContextWindow", nil)
 }
@@ -19540,7 +19538,7 @@ func (msgs Messages) ClaudecfgPermAutoModeSoftDeny() string {
 // ClaudecfgAutoCompactLimit says "自动压缩阈值"
 // in the language the app shows.
 //
-// 新对话默认里的自动压缩阈值下拉。
+// 「上下文与压缩」里的自动压缩阈值下拉。
 func ClaudecfgAutoCompactLimit() string {
 	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoCompactLimit() })
 }
@@ -19548,7 +19546,7 @@ func ClaudecfgAutoCompactLimit() string {
 // ClaudecfgAutoCompactLimit says "自动压缩阈值"
 // in the language of msgs.
 //
-// 新对话默认里的自动压缩阈值下拉。
+// 「上下文与压缩」里的自动压缩阈值下拉。
 func (msgs Messages) ClaudecfgAutoCompactLimit() string {
 	return Catalog.Format(msgs.locale, "claudecfgAutoCompactLimit", nil)
 }
@@ -19606,7 +19604,7 @@ func (msgs Messages) ClaudecfgAutoCompactLimitDefault() string {
 // ClaudecfgAutoCompactScope says "自动压缩计数范围"
 // in the language the app shows.
 //
-// 新对话默认里的自动压缩计数范围下拉。
+// 「上下文与压缩」里的自动压缩计数范围下拉。
 func ClaudecfgAutoCompactScope() string {
 	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoCompactScope() })
 }
@@ -19614,7 +19612,7 @@ func ClaudecfgAutoCompactScope() string {
 // ClaudecfgAutoCompactScope says "自动压缩计数范围"
 // in the language of msgs.
 //
-// 新对话默认里的自动压缩计数范围下拉。
+// 「上下文与压缩」里的自动压缩计数范围下拉。
 func (msgs Messages) ClaudecfgAutoCompactScope() string {
 	return Catalog.Format(msgs.locale, "claudecfgAutoCompactScope", nil)
 }
@@ -22679,4 +22677,124 @@ func WsReviewNewSide() string {
 // 聊天右侧工作区，新版。
 func (msgs Messages) WsReviewNewSide() string {
 	return Catalog.Format(msgs.locale, "wsReviewNewSide", nil)
+}
+
+// ClaudecfgAccountAndCLI says "账号与程序"
+// in the language the app shows.
+//
+// 工具页第一组的标题，合并账号与额度入口以及 CLI
+// 安装与版本。
+func ClaudecfgAccountAndCLI() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgAccountAndCLI() })
+}
+
+// ClaudecfgAccountAndCLI says "账号与程序"
+// in the language of msgs.
+//
+// 工具页第一组的标题，合并账号与额度入口以及 CLI
+// 安装与版本。
+func (msgs Messages) ClaudecfgAccountAndCLI() string {
+	return Catalog.Format(msgs.locale, "claudecfgAccountAndCLI", nil)
+}
+
+// ClaudecfgContextTitle says "上下文与压缩"
+// in the language the app shows.
+//
+// 工具页第三组的标题。
+func ClaudecfgContextTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgContextTitle() })
+}
+
+// ClaudecfgContextTitle says "上下文与压缩"
+// in the language of msgs.
+//
+// 工具页第三组的标题。
+func (msgs Messages) ClaudecfgContextTitle() string {
+	return Catalog.Format(msgs.locale, "claudecfgContextTitle", nil)
+}
+
+// ClaudecfgContextFooter says "{context}{compact}"
+// in the language the app shows.
+//
+// 「上下文与压缩」一组的说明；context
+// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），compact
+// 是自动压缩与压缩时机那句（claudecfgCompactAtFooter，没有时为空）。
+func ClaudecfgContextFooter(context string, compact string) string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgContextFooter(context, compact) })
+}
+
+// ClaudecfgContextFooter says "{context}{compact}"
+// in the language of msgs.
+//
+// 「上下文与压缩」一组的说明；context
+// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），compact
+// 是自动压缩与压缩时机那句（claudecfgCompactAtFooter，没有时为空）。
+func (msgs Messages) ClaudecfgContextFooter(context string, compact string) string {
+	return Catalog.Format(msgs.locale, "claudecfgContextFooter", map[string]any{"context": context, "compact": compact})
+}
+
+// ClaudecfgCompactAtFooter says "自动压缩开关与终端共用同一项设置；压缩时机仅作用于 Zeta …"
+// in the language the app shows.
+//
+// 「上下文与压缩」说明里的一句：工具支持自动压缩（auto_compact）时才有。
+func ClaudecfgCompactAtFooter() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgCompactAtFooter() })
+}
+
+// ClaudecfgCompactAtFooter says "自动压缩开关与终端共用同一项设置；压缩时机仅作用于 Zeta …"
+// in the language of msgs.
+//
+// 「上下文与压缩」说明里的一句：工具支持自动压缩（auto_compact）时才有。
+func (msgs Messages) ClaudecfgCompactAtFooter() string {
+	return Catalog.Format(msgs.locale, "claudecfgCompactAtFooter", nil)
+}
+
+// DeviceThisDeviceOffFooter says "开启「连接」后才能更改这台设备的设置。"
+// in the language the app shows.
+//
+// 设备设置页「这台设备」一组下面的说明，「连接」关着、整组灰着时用。
+func DeviceThisDeviceOffFooter() string {
+	return i18n.Say(func(l string) string { return In(l).DeviceThisDeviceOffFooter() })
+}
+
+// DeviceThisDeviceOffFooter says "开启「连接」后才能更改这台设备的设置。"
+// in the language of msgs.
+//
+// 设备设置页「这台设备」一组下面的说明，「连接」关着、整组灰着时用。
+func (msgs Messages) DeviceThisDeviceOffFooter() string {
+	return Catalog.Format(msgs.locale, "deviceThisDeviceOffFooter", nil)
+}
+
+// ClaudecfgAgySidecars says "Sidecar 服务"
+// in the language the app shows.
+//
+// Antigravity 配置里的 Sidecars
+// 入口名称，也是那一页和卡片的标题。
+func ClaudecfgAgySidecars() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgySidecars() })
+}
+
+// ClaudecfgAgySidecars says "Sidecar 服务"
+// in the language of msgs.
+//
+// Antigravity 配置里的 Sidecars
+// 入口名称，也是那一页和卡片的标题。
+func (msgs Messages) ClaudecfgAgySidecars() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgySidecars", nil)
+}
+
+// ClaudecfgModelOrchestrator says "Orchestrator"
+// in the language the app shows.
+//
+// 模型菜单里归类 Orchestrator 预设的子菜单标题。
+func ClaudecfgModelOrchestrator() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgModelOrchestrator() })
+}
+
+// ClaudecfgModelOrchestrator says "Orchestrator"
+// in the language of msgs.
+//
+// 模型菜单里归类 Orchestrator 预设的子菜单标题。
+func (msgs Messages) ClaudecfgModelOrchestrator() string {
+	return Catalog.Format(msgs.locale, "claudecfgModelOrchestrator", nil)
 }

@@ -37,13 +37,13 @@ func (p *Page) reloadSidecars() {
 
 func (p *Page) sidecarsPage() {
 	s := &p.sidecars
-	widget.Header("Sidecars", p.back)
+	widget.Header(locales.ClaudecfgAgySidecars(), p.back)
 	widget.Body("agy-sidecars", func() {
 		footer := ""
 		if file := p.harness().Files.Sidecars; file != "" { // 启停写的配置文件照工具描述（files.sidecars）
 			footer = locales.ClaudecfgAgySidecarsFooter(file)
 		}
-		widget.Group("Sidecars", footer, func(l *widget.List) {
+		widget.Group(locales.ClaudecfgAgySidecars(), footer, func(l *widget.List) {
 			if s.load.render(l, locales.ClaudecfgAgySidecarsLoadFailed(), p.reloadSidecars) {
 				return
 			}

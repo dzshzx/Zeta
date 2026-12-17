@@ -224,7 +224,7 @@ func TestDevicePageOpensItsAccounts(t *testing.T) {
 	f.until(t, "读到额度", func() bool { return f.shows("已用 86%") })
 	f.notSee(t, "账号与额度")
 	f.clickButton(t, "lab", 0)
-	f.see(t, "命令行工具", "检查连接", "这台设备", "闲置超时")
+	f.see(t, "命令行工具", "默认命令行工具", "这台设备", "自动生成对话标题", "闲置超时", "连接", "检查连接")
 	f.until(t, "工具列表读到版本和额度", func() bool {
 		return f.shows("2.1.330 · 额度已用 86%") && f.shows("未安装") && f.shows("30 分钟")
 	})
@@ -232,8 +232,8 @@ func TestDevicePageOpensItsAccounts(t *testing.T) {
 	if f.app.edit.tool != sessionproto.HarnessClaude || f.app.cfg == nil {
 		t.Fatalf("没进 Claude Code 的工具页：%q", f.app.edit.tool)
 	}
-	f.see(t, "账号与额度", "新对话默认设置", "Claude Code 配置")
-	f.notSee(t, "检查连接", "闲置超时", "默认命令行工具")
+	f.see(t, "账号与程序", "账号与额度", "新对话默认设置", "上下文与压缩", "Claude Code 配置")
+	f.notSee(t, "检查连接", "闲置超时", "默认命令行工具", "自动生成对话标题")
 	f.click(t, "账号与额度")
 	if f.app.page != pageDevice || f.app.acct == nil || f.app.device != hosts[1].ID {
 		t.Fatalf("page %q, device %q", f.app.page, f.app.device)
@@ -288,12 +288,14 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 	if f.app.page != pageDevice || f.app.device != x.ID {
 		t.Fatalf("page %q, device %q", f.app.page, f.app.device)
 	}
-	f.see(t, "连接", "检查连接", "这台设备", "默认命令行工具", "闲置超时", "命令行工具", "Antigravity", "Claude Code", "Codex", "删除设备")
+	f.see(t, "命令行工具", "默认命令行工具", "Antigravity", "Claude Code", "Codex", "这台设备", "自动生成对话标题", "闲置超时", "连接", "检查连接", "删除设备")
+	assertTextOrder(t, f.tt.Texts(), "命令行工具", "默认命令行工具", "这台设备", "自动生成对话标题", "闲置超时", "连接", "删除设备")
 	f.notSee(t, "默认模型", "Claude Code 配置")
 	f.clickButton(t, "Claude Code", 0)
 	f.until(t, "读到新对话默认", func() bool { return f.shows("Sonnet") })
-	f.see(t, "box", "新对话默认设置", "默认模型", "账号与额度", "自动压缩上下文", "压缩时机", "Claude Code 配置", "记忆", "工具权限")
-	f.notSee(t, "检查连接", "默认命令行工具", "删除设备")
+	f.see(t, "box", "账号与程序", "账号与额度", "新对话默认设置", "默认模型", "上下文与压缩", "上下文窗口", "自动压缩上下文", "压缩时机", "Claude Code 配置", "记忆", "工具权限")
+	assertTextOrder(t, f.tt.Texts(), "账号与程序", "账号与额度", "新对话默认设置", "上下文与压缩", "上下文窗口", "自动压缩上下文", "Claude Code 配置")
+	f.notSee(t, "检查连接", "默认命令行工具", "自动生成对话标题", "删除设备")
 
 	f.press(t, "自动压缩上下文")
 	f.until(t, "自动压缩存上", func() bool {
@@ -541,4 +543,22 @@ func TestSettingsResetCredit(t *testing.T) {
 	f.click(t, "使用")
 	f.until(t, "刷新余额", func() bool { return f.shows("重置卡 · 剩余 1 张") })
 	f.see(t, "0%", "已使用 1 张重置卡，额度已重置。")
+}
+
+func assertTextOrder(t *testing.T, texts []string, want ...string) {
+	t.Helper()
+	pos := -1
+	for _, target := range want {
+		found := -1
+		for i := pos + 1; i < len(texts); i++ {
+			if texts[i] == target {
+				found = i
+				break
+			}
+		}
+		if found < 0 {
+			t.Fatalf("未按顺序找到 %q（前一项位置 %d）：%q", target, pos, texts)
+		}
+		pos = found
+	}
 }

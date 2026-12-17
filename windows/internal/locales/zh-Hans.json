@@ -622,9 +622,9 @@
   "@claudecfgDefaultsTitle": {
     "description": "设备页上一组的标题。"
   },
-  "claudecfgDefaultsFooter": "用于该设备上新建的 {name} 对话。使用中转时，默认模型保存在中转设置中；单个对话内的选择仅对该对话生效。{effort}{context}{permissions}",
+  "claudecfgDefaultsFooter": "用于该设备上新建的 {name} 对话。使用中转时，默认模型保存在中转设置中；单个对话内的选择仅对该对话生效。{effort}{permissions}",
   "@claudecfgDefaultsFooter": {
-    "description": "「新对话默认」的说明；name 是工具名，effort 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），context 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），permissions 是逐项权限那句（claudecfgDefaultsPermissions，没有时为空）。",
+    "description": "「新对话默认」的说明；name 是工具名，effort 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），permissions 是逐项权限那句（claudecfgDefaultsPermissions，没有时为空）。",
     "placeholders": {
       "name": {
         "type": "String",
@@ -633,10 +633,6 @@
       "effort": {
         "type": "String",
         "example": "思考强度按模型分别保存。"
-      },
-      "context": {
-        "type": "String",
-        "example": ""
       },
       "permissions": {
         "type": "String",
@@ -740,9 +736,9 @@
       }
     }
   },
-  "claudecfgClaudeFooter": "仅作用于 Zeta 在该设备上启动的对话，下次启动进程时生效。未安装时可安装，已安装时运行 {command} update 更新，进行中的对话不受影响。",
+  "claudecfgClaudeFooter": "未安装时可安装，已安装时运行 {command} update 更新，进行中的对话不受影响。",
   "@claudecfgClaudeFooter": {
-    "description": "设备页运行与版本一组的说明；command 是终端里的命令。",
+    "description": "工具页「账号与程序」一组的说明；command 是终端里的命令。",
     "placeholders": {
       "command": {
         "type": "String",
@@ -752,11 +748,11 @@
   },
   "claudecfgAutoCompact": "自动压缩上下文",
   "@claudecfgAutoCompact": {
-    "description": "设备页 Claude 一组的开关。"
+    "description": "工具页「上下文与压缩」一组的开关。"
   },
   "claudecfgCompactAt": "压缩时机",
   "@claudecfgCompactAt": {
-    "description": "设备页 Claude 一组的下拉：上下文用到多少时压缩。"
+    "description": "工具页「上下文与压缩」一组的下拉：上下文用到多少时压缩。"
   },
   "claudecfgCompactAtDefault": "默认（快满时）",
   "@claudecfgCompactAtDefault": {
@@ -774,21 +770,15 @@
   },
   "claudecfgAutoTitle": "自动生成对话标题",
   "@claudecfgAutoTitle": {
-    "description": "设备页 Claude 一组的开关。"
+    "description": "设备页「这台设备」一组的开关。"
   },
-  "claudecfgAutoTitleSummary": "首轮回答后由 {name} 生成简短标题，已手动重命名的保持不变",
+  "claudecfgAutoTitleSummary": "首轮回答后自动生成简短标题，已手动重命名的保持不变",
   "@claudecfgAutoTitleSummary": {
-    "description": "「自动标题」一行的小字；name 是工具名。",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "Claude Code"
-      }
-    }
+    "description": "「自动生成对话标题」一行的小字。"
   },
   "claudecfgIdleTimeout": "闲置超时",
   "@claudecfgIdleTimeout": {
-    "description": "设备页 Claude 一组的下拉：对话进程闲多久后结束。"
+    "description": "设备页「这台设备」一组的下拉：对话进程闲多久后结束。"
   },
   "claudecfgPeerMcp": "跨对话互通（zeta-peers）",
   "@claudecfgPeerMcp": {
@@ -5802,23 +5792,23 @@
   },
   "deviceThisDevice": "这台设备",
   "@deviceThisDevice": {
-    "description": "设备设置页里整台设备一份、不分工具的设置一组的标题（现在是闲置超时，连着时才有这一组）。"
+    "description": "设备设置页里整台设备一份、不分工具的设置一组的标题。"
   },
-  "deviceThisDeviceFooter": "闲置超时适用于这台设备上的所有工具，修改后立即生效。",
+  "deviceThisDeviceFooter": "适用于这台设备上的所有工具，修改后立即生效。",
   "@deviceThisDeviceFooter": {
-    "description": "设备设置页「这台设备」一组下面的说明（连着时才有闲置超时一行）。"
+    "description": "设备设置页「这台设备」一组下面的说明。"
   },
   "deviceTools": "命令行工具",
   "@deviceTools": {
-    "description": "设备设置页列出那台上各个命令行工具（Claude Code、Antigravity、Codex）的一组标题，每个工具一行，点进工具页。"
+    "description": "设备设置页列出那台上默认命令行工具及各个命令行工具（Claude Code、Antigravity、Codex）的一组标题。"
   },
-  "deviceToolsFooter": "点击工具可管理它的新对话默认设置、账号与额度以及配置。",
+  "deviceToolsFooter": "选择默认命令行工具，或点击工具管理它的新对话默认设置、账号与额度以及配置。",
   "@deviceToolsFooter": {
-    "description": "设备设置页「编程工具」一组下面的说明。"
+    "description": "设备设置页「命令行工具」一组下面的说明。"
   },
-  "deviceToolsOffFooter": "开启「连接」后才能查看账号与配置。",
+  "deviceToolsOffFooter": "开启「连接」后才能更改默认工具，以及查看账号与配置。",
   "@deviceToolsOffFooter": {
-    "description": "设备设置页「编程工具」一组下面的说明，「连接」关着、工具行灰着时用。"
+    "description": "设备设置页「命令行工具」一组下面的说明，「连接」关着、整组灰着时用。"
   },
   "deviceToolSummary": "{version} · 额度已用 {percent}",
   "@deviceToolSummary": {
@@ -6499,7 +6489,7 @@
   },
   "claudecfgDefaultsContextWindow": "上下文窗口表示对话的 token 上限，自动压缩以此为基准；若超出模型自身上限，则以模型上限为准。",
   "@claudecfgDefaultsContextWindow": {
-    "description": "「新对话默认」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。"
+    "description": "「上下文与压缩」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。"
   },
   "claudecfgSkillsReadonlyFooter": "来自 {dirs} 等处，此处仅可查看。",
   "@claudecfgSkillsReadonlyFooter": {
@@ -6679,7 +6669,7 @@
   },
   "claudecfgAutoCompactLimit": "自动压缩阈值",
   "@claudecfgAutoCompactLimit": {
-    "description": "新对话默认里的自动压缩阈值下拉。"
+    "description": "「上下文与压缩」里的自动压缩阈值下拉。"
   },
   "claudecfgAutoCompactChoice": "{percent}%（{tokens}）",
   "@claudecfgAutoCompactChoice": {
@@ -6703,7 +6693,7 @@
   },
   "claudecfgAutoCompactScope": "自动压缩计数范围",
   "@claudecfgAutoCompactScope": {
-    "description": "新对话默认里的自动压缩计数范围下拉。"
+    "description": "「上下文与压缩」里的自动压缩计数范围下拉。"
   },
   "claudecfgAutoCompactScopeDefault": "默认",
   "@claudecfgAutoCompactScopeDefault": {
@@ -7727,5 +7717,43 @@
   "wsReviewNewSide": "新版",
   "@wsReviewNewSide": {
     "description": "聊天右侧工作区，新版。"
+  },
+  "claudecfgAccountAndCLI": "账号与程序",
+  "@claudecfgAccountAndCLI": {
+    "description": "工具页第一组的标题，合并账号与额度入口以及 CLI 安装与版本。"
+  },
+  "claudecfgContextTitle": "上下文与压缩",
+  "@claudecfgContextTitle": {
+    "description": "工具页第三组的标题。"
+  },
+  "claudecfgContextFooter": "{context}{compact}",
+  "@claudecfgContextFooter": {
+    "description": "「上下文与压缩」一组的说明；context 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），compact 是自动压缩与压缩时机那句（claudecfgCompactAtFooter，没有时为空）。",
+    "placeholders": {
+      "context": {
+        "type": "String",
+        "example": ""
+      },
+      "compact": {
+        "type": "String",
+        "example": ""
+      }
+    }
+  },
+  "claudecfgCompactAtFooter": "自动压缩开关与终端共用同一项设置；压缩时机仅作用于 Zeta 在该设备上启动的对话，下次启动进程时生效。",
+  "@claudecfgCompactAtFooter": {
+    "description": "「上下文与压缩」说明里的一句：工具支持自动压缩（auto_compact）时才有。"
+  },
+  "deviceThisDeviceOffFooter": "开启「连接」后才能更改这台设备的设置。",
+  "@deviceThisDeviceOffFooter": {
+    "description": "设备设置页「这台设备」一组下面的说明，「连接」关着、整组灰着时用。"
+  },
+  "claudecfgAgySidecars": "Sidecar 服务",
+  "@claudecfgAgySidecars": {
+    "description": "Antigravity 配置里的 Sidecars 入口名称，也是那一页和卡片的标题。"
+  },
+  "claudecfgModelOrchestrator": "Orchestrator",
+  "@claudecfgModelOrchestrator": {
+    "description": "模型菜单里归类 Orchestrator 预设的子菜单标题。"
   }
 }

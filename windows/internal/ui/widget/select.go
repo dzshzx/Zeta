@@ -26,16 +26,21 @@ func (l *List) SelectRow(key string, row Row, labels []string, selected int, dis
 // SelectRowWithValue 允许触发器显示选项之外的值，例如尚未读取时的占位符。
 func (l *List) SelectRowWithValue(key string, row Row, current string, labels []string, selected int, disabled bool, pick func(int)) {
 	name := row.Title
+	dimDisabled := !row.Disabled
 	row.End = func() {
-		SelectMenuWithValue(key, name, current, labels, selected, disabled, pick)
+		selectMenuWithValue(key, name, current, labels, selected, disabled, dimDisabled, pick)
 	}
 	l.Row(row)
 }
 
 // SelectMenuWithValue 同 SelectMenu，允许调用方显式指定触发器显示文字（例如未知枚举原样保留）。
 func SelectMenuWithValue(key, name, current string, labels []string, selected int, disabled bool, pick func(int)) ui.Element {
+	return selectMenuWithValue(key, name, current, labels, selected, disabled, true, pick)
+}
+
+func selectMenuWithValue(key, name, current string, labels []string, selected int, disabled, dimDisabled bool, pick func(int)) ui.Element {
 	return MenuButton(func(t ui.Element) {
-		t.Key(key).Disabled(disabled)
+		t.Key(key).Disabled(disabled).DimDisabled(dimDisabled)
 		Dropdown(t, current)
 		if name != "" {
 			t.Label(name)

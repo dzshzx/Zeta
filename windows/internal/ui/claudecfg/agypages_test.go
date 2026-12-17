@@ -271,8 +271,8 @@ func TestAgySidecarsPage(t *testing.T) {
 		{ID: "acme.indexer", DisplayName: "索引", Enabled: true},
 	}}
 	f := newAgyFixture(t, a)
-	f.press(locales.ClaudecfgOpenEntry("Sidecars"))
-	f.see("Web 预览", "本地预览服务", "索引", "acme.indexer")
+	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgySidecars()))
+	f.see(locales.ClaudecfgAgySidecars(), "Web 预览", "本地预览服务", "索引", "acme.indexer")
 	f.press(locales.ClaudecfgEnableItem("Web 预览"))
 	if m, p := a.last(t); m != "config.sidecars.setEnabled" || p != `{"enabled":true,"harness":"agy","id":"web"}` {
 		t.Errorf("启用 web：%s %s", m, p)

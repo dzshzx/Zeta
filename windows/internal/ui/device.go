@@ -35,7 +35,7 @@ type editing struct {
 	loaded     bool                      // 已加载设备首页；直达工具页或它的子页时不读首页数据
 	tool       string                    // 点进的工具页（工具名），空时在设备首页；非空当且仅当 App.cfg 非空
 	tools      map[string]*toolEditState // 各工具的配置页状态，按工具名；那台的工具描述里本版认得的每种一份
-	host       *claudecfg.Host           // 整台主机一份的设置（闲置超时）；「连接」关着时是 nil
+	host       *claudecfg.Host           // 整台主机一份的设置（跨对话互通、自动生成对话标题、闲置超时）；「连接」关着时 core 为 nil
 	remote     *hub.Remote               // 配置页绑定的设备连接
 	name       string                    // 名称输入框
 	checking   bool                      // 正在检查连接
@@ -134,19 +134,19 @@ func (a *App) loadDeviceHome(x sshlink.Host) {
 	}
 }
 
-// devicePage 是一台设备。首页：连接（名称、地址、SSH 密钥、指纹、家目录、默认工作目录、检查连接）、这台设备（默认对话工具、
-// 闲置超时）、编程工具（每种工具一行，点进工具页）、删除。点进去的一层按账号与额度、工具配置子页、工具页的顺序先画在上面的那层。
+// devicePage 是一台设备。首页：命令行工具（默认命令行工具 + 每种工具一行，点进工具页）、这台设备（跨对话互通、自动生成对话标题、
+// 闲置超时）、连接（名称、地址、SSH 密钥、指纹、家目录、默认工作目录、检查连接）、删除。点进去的一层按账号与额度、工具配置子页、工具页的顺序先画在上面的那层。
 func (a *App) devicePage() {
 	type route struct {
-		id, tool       string
-		account        *uiacct.Page
-		config         *claudecfg.Page
-		host           *claudecfg.Host
-		exists, nested bool
+		id, tool                  string
+		account                   *uiacct.Page
+		config                    *claudecfg.Page
+		host                      *claudecfg.Host
+		exists, nested, connected bool
 	}
 	ui.DynamicOn(viewstate.Bind(func() route {
 		_, ok := a.hub.Host(a.device)
-		return route{a.device, a.edit.tool, a.acct, a.cfg, a.edit.host, ok, a.cfg != nil && a.cfg.Open()}
+		return route{a.device, a.edit.tool, a.acct, a.cfg, a.edit.host, ok, a.cfg != nil && a.cfg.Open(), a.edit.remote != nil}
 	}), func(r route) {
 		if !r.exists {
 			ui.Current().Post(viewstate.Action(func() {
@@ -176,23 +176,11 @@ func (a *App) deviceHome(x sshlink.Host) {
 	host := func() sshlink.Host { current, _ := a.hub.Host(x.ID); return current }
 	ui.DynamicOn(viewstate.Bind(func() string { return host().Name() }), func(name string) { widget.Header(name, nil) })
 	widget.Body("device", func() {
-		type connection struct {
-			x                  sshlink.Host
-			checking, changing bool
-			result             string
-		}
-		ui.DynamicOn(viewstate.Bind(func() connection {
-			return connection{host(), a.edit.checking, a.edit.changing, clientlocales.Now(a.edit.check)}
-		}), func(c connection) { a.connectionSection(c.x) })
 		modelRows(func() []string {
 			info := []string{a.hub.DefaultHarness(x.ID)}
-			for _, h := range a.hub.Harnesses(x.ID) {
-				info = append(info, h.Name, h.Names.Title)
+			if a.edit.remote == nil {
+				info = append(info, "off")
 			}
-			return info
-		}, func([]string) { widget.Group("", "", func(l *widget.List) { a.defaultHarnessRow(l, x) }) })
-		modelRows(func() []string {
-			info := []string{a.hub.DefaultHarness(x.ID)}
 			for _, h := range a.hub.Harnesses(x.ID) {
 				info = append(info, h.Name, h.Names.Title)
 				if a.edit.remote != nil {
@@ -202,6 +190,14 @@ func (a *App) deviceHome(x sshlink.Host) {
 			return info
 		}, func([]string) { a.toolsSection(x) })
 		a.thisDeviceSection()
+		type connection struct {
+			x                  sshlink.Host
+			checking, changing bool
+			result             string
+		}
+		ui.DynamicOn(viewstate.Bind(func() connection {
+			return connection{host(), a.edit.checking, a.edit.changing, clientlocales.Now(a.edit.check)}
+		}), func(c connection) { a.connectionSection(c.x) })
 		widget.Group("", "", func(l *widget.List) {
 			l.Row(widget.Row{Title: locales.DeviceRemove(), Danger: true, OnClick: func() { a.edit.removing = true }})
 		})
@@ -218,7 +214,18 @@ func (a *App) deviceToolPage(x sshlink.Host) {
 	title := chatpage.Harness(a.hub, x.ID, a.edit.tool).Names.Title
 	widget.HeaderCrumb(x.Name(), title, a.closeDeviceTool)
 	widget.Body("device-tool", func() {
-		a.cfg.Sections(func() { a.accountsEntry(x) })
+		a.cfg.Sections(func() (claudecfg.AccountEntry, func()) {
+			connected := a.hub.Remote(x.ID) != nil
+			summary := ""
+			if !connected {
+				summary = locales.DeviceOffSummary()
+			}
+			return claudecfg.AccountEntry{
+				Quota:    a.accountsHintFor(x, a.edit.tool),
+				Summary:  summary,
+				Disabled: !connected,
+			}, a.openAccounts
+		})
 	})
 }
 
@@ -277,7 +284,11 @@ func (a *App) thisDeviceSection() {
 	if a.edit.host == nil {
 		return
 	}
-	a.edit.host.Group(locales.DeviceThisDevice(), locales.DeviceThisDeviceFooter())
+	footer := locales.DeviceThisDeviceFooter()
+	if a.edit.remote == nil {
+		footer = locales.DeviceThisDeviceOffFooter()
+	}
+	a.edit.host.Group(locales.DeviceThisDevice(), footer)
 }
 
 func (a *App) defaultHarnessRow(l *widget.List, x sshlink.Host) {
@@ -291,14 +302,19 @@ func (a *App) defaultHarnessRow(l *widget.List, x sshlink.Host) {
 			selected = i
 		}
 	}
-	l.SelectRowWithValue("default-harness", widget.Row{Title: locales.DeviceDefaultHarness(), Summary: locales.DeviceDefaultHarnessSummary()}, chatpage.Harness(a.hub, x.ID, cur).Names.Title, labels, selected, a.edit.remote == nil, func(i int) {
+	offline := a.edit.remote == nil
+	l.SelectRowWithValue("default-harness", widget.Row{
+		Title:    locales.DeviceDefaultHarness(),
+		Summary:  locales.DeviceDefaultHarnessSummary(),
+		Disabled: offline,
+	}, chatpage.Harness(a.hub, x.ID, cur).Names.Title, labels, selected, offline, func(i int) {
 		next := harnesses[i].Name
 		a.saveCoreSettings(x.ID, sessionproto.CoreSettingsPatch{DefaultHarness: &next})
 	})
 }
 
-// toolsSection 是「编程工具」：那台的工具描述里每种工具一行（按中枢给的顺序），图标、名字、版本与额度，新对话默认的那种带「默认」，
-// 点进工具页；没装的也能点进去（工具页里能安装）。「连接」关着时灰着、点不了，组下说明换成先开「连接」。
+// toolsSection 是「命令行工具」：首行是「默认命令行工具」，紧接着那台的工具描述里每种工具一行（按中枢给的顺序），
+// 图标、名字、版本与额度，新对话默认的那种带「默认」，点进工具页；没装的也能点进去（工具页里能安装）。「连接」关着时整组灰着、点不了，组下说明换成先开「连接」。
 func (a *App) toolsSection(x sshlink.Host) {
 	r := a.edit.remote
 	def := a.hub.DefaultHarness(x.ID)
@@ -307,17 +323,22 @@ func (a *App) toolsSection(x sshlink.Host) {
 		footer = locales.DeviceToolsOffFooter()
 	}
 	widget.Group(locales.DeviceTools(), footer, func(l *widget.List) {
+		a.defaultHarnessRow(l, x)
 		for _, h := range a.hub.Harnesses(x.ID) {
-			row := widget.Row{Key: h.Name, Icon: chatpage.HarnessIcon(h.Name), Title: h.Names.Title, Arrow: true}
+			row := widget.Row{
+				Key:      h.Name,
+				Icon:     chatpage.HarnessIcon(h.Name),
+				Title:    h.Names.Title,
+				Arrow:    true,
+				Disabled: r == nil,
+			}
 			if h.Name == def {
 				row.Tag = locales.ComposerDefault()
 			}
-			if r == nil {
-				l.Row(row).Style(s.Opacity(0.55))
-				continue
+			if r != nil {
+				row.Summary = a.toolSummary(r, h.Name)
+				row.OnClick = func() { a.openDeviceTool(h.Name) }
 			}
-			row.Summary = a.toolSummary(r, h.Name)
-			row.OnClick = func() { a.openDeviceTool(h.Name) }
 			l.Row(row)
 		}
 	})
@@ -340,29 +361,6 @@ func (a *App) toolSummary(r *hub.Remote, tool string) string {
 		return locales.DeviceToolSummary(version, acct.WindowLabel(h))
 	}
 	return version
-}
-
-func (a *App) accountsEntry(x sshlink.Host) {
-	type summary struct {
-		connected bool
-		quota     string
-	}
-	ui.DynamicOn(viewstate.Bind(func() summary {
-		return summary{a.hub.Remote(x.ID) != nil, a.accountsHintFor(x, a.edit.tool)}
-	}), func(v summary) {
-		widget.Group("", "", func(l *widget.List) {
-			row := widget.Row{Title: locales.SettingsAccounts(), Value: v.quota, Arrow: true}
-			if v.connected {
-				row.OnClick = a.openAccounts
-			} else {
-				row.Summary = locales.DeviceOffSummary()
-			}
-			el := l.Row(row)
-			if !v.connected {
-				el.Style(s.Opacity(0.55))
-			}
-		})
-	})
 }
 
 func (a *App) connect(x sshlink.Host, on bool) {

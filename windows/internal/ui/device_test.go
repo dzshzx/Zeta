@@ -71,6 +71,7 @@ func TestDefaultCwdIsCheckedOnTheDevice(t *testing.T) {
 	}, nil)
 	f.devices.DirProblems = map[string]error{"/srv/gone": errors.New("「box」上没有 /srv/gone 这个目录")}
 	x := f.withHosts(t, "box")[0]
+	f.tt.Resize(uitest.WindowWidth, 1800)
 	f.app.device = x.ID
 	f.app.open(pageDevice)
 	tester.Refresh(f.tt)
@@ -139,6 +140,7 @@ func TestDefaultCwdCheckAfterCancelIsDropped(t *testing.T) {
 		"/srv/late": {Path: "/srv/late"},
 	}, nil)
 	x := f.withHosts(t, "box")[0]
+	f.tt.Resize(uitest.WindowWidth, 1800)
 	f.app.device = x.ID
 	f.app.open(pageDevice)
 	tester.Refresh(f.tt)

@@ -19,52 +19,96 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Sections 是工具页上的几组：新对话默认、accounts 画的一组（账号与额度，nil 时没有）、CLI 运行与版本更新、配置的入口。
-func (p *Page) Sections(accounts func()) {
+// AccountEntry 描述工具页第一组（「账号与程序」）顶部的账号与额度入口；字段均为可比较值，便于局部重绘。
+type AccountEntry struct {
+	Quota    string
+	Summary  string
+	Disabled bool
+}
+
+// Sections 是工具页上的 4 组设置：账号与程序、新对话默认设置、上下文与压缩（支持对应能力时才显示）、工具配置。
+func (p *Page) Sections(accounts func() (AccountEntry, func())) {
 	h := p.descriptor()
 	ui.Dynamic(func() {
-		h.Get()
-		p.retainedDefaults()
-	})
-	if accounts != nil {
-		accounts()
-	}
-	ui.Dynamic(func() {
 		info := h.Get()
-		p.retainedRuntime()
+		p.retainedAccountAndCLI(accounts)
+		p.retainedDefaults()
+		if hasContextSection(info) {
+			p.retainedContext()
+		}
 		p.configGroup(info)
 	})
 	p.noticeDialog()
 }
 
+func (p *Page) retainedAccountAndCLI(accounts func() (AccountEntry, func())) {
+	type accountCLIState struct {
+		account          AccountEntry
+		cliVersion, note string
+		action           cliAction
+		loaded           bool
+	}
+	ui.DynamicOn(viewstate.Bind(func() accountCLIState {
+		var acc AccountEntry
+		if accounts != nil {
+			acc, _ = accounts()
+		}
+		return accountCLIState{
+			account:    acc,
+			cliVersion: p.claude.version,
+			note:       clientlocales.Now(p.claude.note),
+			action:     p.claude.action,
+			loaded:     p.claude.loaded,
+		}
+	}), func(accountCLIState) {
+		var acc AccountEntry
+		var open func()
+		if accounts != nil {
+			acc, open = accounts()
+		}
+		p.accountAndCLISection(accounts != nil, acc, open)
+	})
+}
+
 func (p *Page) retainedDefaults() {
 	type defaultsState struct {
-		data    *coreapi.Defaults
-		models  uint64
-		err     string
-		working bool
+		data          *coreapi.Defaults
+		models        uint64
+		err           string
+		working       bool
+		modelsPending bool
 	}
 	ui.DynamicOn(viewstate.Bind(func() defaultsState {
-		return defaultsState{p.defaults, p.modelsGen, p.defaultsErr, p.working}
+		return defaultsState{p.defaults, p.modelsGen, p.defaultsErr, p.working, p.modelsPending}
 	}), func(defaultsState) { p.defaultsSection() })
 }
 
-func (p *Page) retainedRuntime() {
-	type runtimeState struct {
-		compact                                                          bool
-		compactPercent                                                   int
-		ready, autoTitle, settingsWorking, compactWorking, defaultsReady bool
-		cliVersion, note                                                 string
-		action                                                           cliAction
-		loaded                                                           bool
-	}
-	ui.DynamicOn(viewstate.Bind(func() runtimeState {
-		cs, ready := p.currentCoreSettings()
-		compact := p.defaults == nil || p.defaults.AutoCompactEnabled == nil || *p.defaults.AutoCompactEnabled
-		return runtimeState{compact, cs.AutoCompactPercent, ready, cs.AutoTitle, p.settingsWorking, p.compactWorking,
-			p.defaults != nil, p.claude.version, clientlocales.Now(p.claude.note), p.claude.action, p.claude.loaded}
-	}), func(runtimeState) { p.runSection() })
+func hasContextSection(h sessionproto.HarnessInfo) bool {
+	return h.Caps.ContextWindow || h.Caps.AutoCompactLimit || h.Caps.AutoCompact
+}
 
+func (p *Page) retainedContext() {
+	type contextState struct {
+		defaults                       *coreapi.Defaults
+		err                            string
+		compactPercent                 int
+		ready, working, compactWorking bool
+		settingsWorking                bool
+		compactSyncGen                 uint64
+	}
+	ui.DynamicOn(viewstate.Bind(func() contextState {
+		cs, ready := p.currentCoreSettings()
+		return contextState{
+			defaults:        p.defaults,
+			err:             p.defaultsErr,
+			compactPercent:  cs.AutoCompactPercent,
+			ready:           ready,
+			working:         p.working,
+			compactWorking:  p.compactWorking,
+			settingsWorking: p.settingsWorking,
+			compactSyncGen:  p.compactSyncGen,
+		}
+	}), func(contextState) { p.contextSection() })
 }
 
 func (p *Page) configGroup(h sessionproto.HarnessInfo) {
@@ -113,7 +157,7 @@ func (p *Page) extraPages() map[string]extraPage {
 		sessionproto.PageAgySettings: {"agy-settings", locales.ClaudecfgAgySettings, viewAgySettings, p.openAgySettings},
 		sessionproto.PageAgyPlugins:  {"plugins", locales.ClaudecfgAgyPlugins, viewPlugins, p.openPlugins},
 		sessionproto.PageAgyHooks:    {"hooks", locales.ClaudecfgAgyHooks, viewHooks, p.openHooks},
-		sessionproto.PageAgySidecars: {"sidecars", fixed("Sidecars"), viewSidecars, p.openSidecars},
+		sessionproto.PageAgySidecars: {"sidecars", locales.ClaudecfgAgySidecars, viewSidecars, p.openSidecars},
 	}
 }
 
@@ -174,17 +218,11 @@ func (p *Page) defaultsSection() {
 		if h.Caps.ToolPermission {
 			p.toolPermissionRow(l, *d, disabled)
 		}
-		if h.Caps.ContextWindow {
-			p.compactWindowRow(l, *d, disabled)
-		}
-		if h.Caps.AutoCompactLimit {
-			p.autoCompactLimitRows(l, *d, disabled)
-		}
 	})
 }
 
 func defaultsFooter(h sessionproto.HarnessInfo, speed bool) string {
-	effort, context, permissions := "", "", ""
+	effort, permissions := "", ""
 	switch h.Caps.Effort {
 	case sessionproto.EffortFixed:
 		effort = locales.ClaudecfgDefaultsEffortFixed()
@@ -194,13 +232,10 @@ func defaultsFooter(h sessionproto.HarnessInfo, speed bool) string {
 			effort = locales.ClaudecfgDefaultsEffortSpeedPerModel()
 		}
 	}
-	if h.Caps.ContextWindow {
-		context = locales.ClaudecfgDefaultsContextWindow()
-	}
 	if len(h.PermissionFields) > 0 {
 		permissions = locales.ClaudecfgDefaultsPermissions()
 	}
-	return strings.TrimSpace(locales.ClaudecfgDefaultsFooter(h.Names.Title, effort, context, permissions))
+	return strings.TrimSpace(locales.ClaudecfgDefaultsFooter(h.Names.Title, effort, permissions))
 }
 
 func (p *Page) modelEffortRow(l *widget.List, d coreapi.Defaults, disabled bool) {
@@ -326,7 +361,7 @@ func renderDeviceTopModels(m *widget.Menu, top []Model, current string, choices 
 				hint = chat.OrchestratorPresetLabel(mo.Label, mo.Value)
 			}
 		}
-		m.Sub("Orchestrator", hint, func(sm *widget.Menu) {
+		m.Sub(locales.ClaudecfgModelOrchestrator(), hint, func(sm *widget.Menu) {
 			for _, mo := range sub {
 				sm.Choice(chat.OrchestratorPresetLabel(mo.Label, mo.Value), mo.Value == current).OnClick(viewstate.Action(func() {
 					if mo.Value != current {
@@ -533,24 +568,58 @@ func effortSummary(ec cfg.EffortConfig, name string) string {
 	return strings.Join(parts, locales.ClaudecfgCommaSeparator())
 }
 
-// runSection 是运行与版本：工具描述里有自动压缩的给自动压缩、压缩时机，有自动标题的给自动标题（存在目标主机核心与 CLI 配置文件中），
-// 再是 CLI 的版本。整台主机一份的闲置超时在 Host。
-func (p *Page) runSection() {
+// accountAndCLISection 是「账号与程序」：账号与额度入口（传入时显示）以及 CLI 的版本与安装/更新操作。
+func (p *Page) accountAndCLISection(hasAccount bool, acc AccountEntry, openAccount func()) {
 	h := p.harness()
-	cs, csReady := p.currentCoreSettings()
-	widget.Group(h.Names.Title, locales.ClaudecfgClaudeFooter(h.Names.Command), func(l *widget.List) {
-		if h.Caps.AutoCompact {
-			p.compactRows(l, cs, csReady)
-		}
-		if h.Caps.AutoTitle {
-			title := cs.AutoTitle
-			l.SwitchRow("auto-title", locales.ClaudecfgAutoTitle(), locales.ClaudecfgAutoTitleSummary(h.Names.Title), &title, !csReady || p.settingsWorking).OnChange(viewstate.Action(func() {
-				next := title
-				p.updateCoreSettings(sessionproto.CoreSettingsPatch{AutoTitle: &next})
-			}))
+	widget.Group(locales.ClaudecfgAccountAndCLI(), locales.ClaudecfgClaudeFooter(h.Names.Command), func(l *widget.List) {
+		if hasAccount {
+			row := widget.Row{
+				Key:      "accounts",
+				Title:    locales.SettingsAccounts(),
+				Summary:  acc.Summary,
+				Value:    acc.Quota,
+				Arrow:    true,
+				Disabled: acc.Disabled,
+			}
+			if !acc.Disabled && openAccount != nil {
+				row.OnClick = openAccount
+			}
+			l.Row(row)
 		}
 		p.claudeRow(l)
 	})
+}
+
+// contextSection 是「上下文与压缩」：仅在工具具备 ContextWindow / AutoCompactLimit / AutoCompact 任一能力时渲染。
+func (p *Page) contextSection() {
+	h := p.harness()
+	d := p.defaults
+	cs, csReady := p.currentCoreSettings()
+	widget.Group(locales.ClaudecfgContextTitle(), contextFooter(h), func(l *widget.List) {
+		if d != nil && h.Caps.ContextWindow {
+			p.compactWindowRow(l, *d, p.working)
+		}
+		if h.Caps.AutoCompact {
+			p.compactRows(l, cs, csReady)
+		}
+		if d != nil && h.Caps.AutoCompactLimit {
+			p.autoCompactLimitRows(l, *d, p.working)
+		}
+		if d == nil && !h.Caps.AutoCompact {
+			l.Message(locales.ClaudecfgNotRead(h.Names.Title))
+		}
+	})
+}
+
+func contextFooter(h sessionproto.HarnessInfo) string {
+	context, compact := "", ""
+	if h.Caps.ContextWindow {
+		context = locales.ClaudecfgDefaultsContextWindow()
+	}
+	if h.Caps.AutoCompact {
+		compact = locales.ClaudecfgCompactAtFooter()
+	}
+	return strings.TrimSpace(locales.ClaudecfgContextFooter(context, compact))
 }
 
 // compactRows 是自动压缩的开关和压缩时机：开关直接读写远端 settings.json，压缩时机直接读写主机核心 settings.json。
@@ -572,6 +641,7 @@ func (p *Page) compactRows(l *widget.List, cs sessionproto.CoreSettings, csReady
 			}
 			return func() {
 				p.compactWorking = false
+				p.compactSyncGen++
 				if err != nil {
 					p.failed(locales.ClaudecfgChangeFailed(), err)
 					return
