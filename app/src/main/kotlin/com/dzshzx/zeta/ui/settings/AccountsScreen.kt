@@ -177,7 +177,7 @@ internal fun AccountsScreen(
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editing by
         rememberSaveable(stateSaver = OpenTargetSaver) { mutableStateOf<OpenTarget?>(null) }
-    LaunchedEffect(harness) {
+    LaunchedEffect(backend, harness) {
         service.refresh()
         quota.refresh()
     }
@@ -290,7 +290,7 @@ internal fun AccountsScreen(
         service.login.cancel()
         adding = false
     }
-    DisposableEffect(Unit) { onDispose { service.dismissProblem() } }
+    DisposableEffect(service) { onDispose { service.dismissProblem() } }
 }
 
 @Composable

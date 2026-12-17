@@ -61,7 +61,7 @@ internal fun HostSettingsScreen(
     val deviceSettings = LocalDeviceSettings.current
     val platform = LocalPlatform.current
     val bridge = LocalHubBridge.current
-    var page by rememberSaveable { mutableStateOf<HostPage?>(null) }
+    var page by rememberSaveable(backend) { mutableStateOf<HostPage?>(null) }
     var harness by
         rememberSaveable(backend) { mutableStateOf(initialHarness?.let(Harnesses::normalize)) }
     var harnessPage by rememberSaveable(backend) { mutableStateOf<HarnessPage?>(null) }

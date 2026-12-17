@@ -91,7 +91,9 @@ internal fun ClaudeAgentsScreen(
             mutableStateOf<AgentEditorTarget?>(null)
         }
 
-    LaunchedEffect(harness) { state.load(Strings.setupAgentsLoadFailed()) { client.agents() } }
+    LaunchedEffect(backend, harness) {
+        state.load(Strings.setupAgentsLoadFailed()) { client.agents() }
+    }
     val desc = LocalDeviceSettings.current.harnessDescription(backend, harness)
     val models =
         if (desc.caps.subagentDeviceModels)
