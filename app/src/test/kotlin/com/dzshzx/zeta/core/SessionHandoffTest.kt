@@ -106,7 +106,6 @@ class SessionHandoffTest {
 
     @Test
     fun cardFollowsTheCore() {
-        Settings.of(app).env = Fixtures.env
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime =
             testRuntime(
@@ -115,7 +114,9 @@ class SessionHandoffTest {
                 keyFactory = { Fixtures.sshKey },
                 keyStore = MemorySshKeyStore(),
             )
-        runtime.platform.environment.setup = SetupState.Ready
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+        runtime.deviceSettings.selectBackend(Fixtures.workstation.id)
+        runtime.conversations.renewBlank()
         try {
             val idleCard =
                 HandoffCard(
@@ -142,7 +143,7 @@ class SessionHandoffTest {
                     listOf(
                         buildJsonObject {
                             put("conv_id", convId)
-                            put("backend", Backends.LOCAL)
+                            put("backend", Fixtures.workstation.id)
                             put("session", "s-held")
                             put("connected", true)
                             put("blocked", true)
@@ -166,7 +167,7 @@ class SessionHandoffTest {
                     listOf(
                         buildJsonObject {
                             put("conv_id", convId)
-                            put("backend", Backends.LOCAL)
+                            put("backend", Fixtures.workstation.id)
                             put("session", "s-held")
                             put("connected", true)
                             put("blocked", true)
@@ -190,7 +191,7 @@ class SessionHandoffTest {
                     listOf(
                         buildJsonObject {
                             put("conv_id", convId)
-                            put("backend", Backends.LOCAL)
+                            put("backend", Fixtures.workstation.id)
                             put("session", "s-held")
                             put("connected", true)
                             put("blocked", true)
@@ -213,7 +214,7 @@ class SessionHandoffTest {
                     listOf(
                         buildJsonObject {
                             put("conv_id", convId)
-                            put("backend", Backends.LOCAL)
+                            put("backend", Fixtures.workstation.id)
                             put("session", "s-held")
                             put("connected", true)
                             put("blocked", false)

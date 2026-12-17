@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Attachment
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ComposerDraft
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.Conversation
@@ -266,8 +265,7 @@ private fun ConversationInput(
                     onPickImages = onPickImages,
                     onTakePhoto = onTakePhoto,
                     onPickFiles = onPickFiles,
-                    onPickFolder =
-                        pathAttach::openFolder.takeIf { conversation.backend == Backends.LOCAL },
+                    onPickFolder = null,
                     onEnterPath = pathAttach::openPath,
                     onOpenPrompts = prompts::open,
                     onRemoveAttachment = { attachments.remove(it) },

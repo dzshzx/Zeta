@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core.hub
 
-import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.hub.wire.AnswerRequestWire
@@ -10,21 +9,12 @@ import com.dzshzx.zeta.core.hub.wire.EventWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.InitParamsWire
 import com.dzshzx.zeta.core.hub.wire.InitRequestWire
-import com.dzshzx.zeta.core.hub.wire.MemoryKeyCandidateWire
 import com.dzshzx.zeta.core.hub.wire.ParseKeyReplyWire
 import com.dzshzx.zeta.core.hub.wire.ParseKeyRequestWire
-import com.dzshzx.zeta.core.hub.wire.ParseSshConfigReplyWire
-import com.dzshzx.zeta.core.hub.wire.ParseSshConfigRequestWire
-import com.dzshzx.zeta.core.hub.wire.ProbeCandidatesReplyWire
-import com.dzshzx.zeta.core.hub.wire.ProbeCandidatesRequestWire
 import com.dzshzx.zeta.core.hub.wire.SetLangRequestWire
 import com.dzshzx.zeta.core.hub.wire.SimpleRequestWire
 import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
-import com.dzshzx.zeta.core.ssh.CandidateProbeReply
 import com.dzshzx.zeta.core.ssh.KeyParseResult
-import com.dzshzx.zeta.core.ssh.MemoryKeyCandidate
-import com.dzshzx.zeta.core.ssh.SSH_CONNECTION_FAILED
-import com.dzshzx.zeta.core.ssh.SshConfigParsed
 import com.dzshzx.zeta.i18n.Strings
 import java.io.IOException
 import kotlinx.serialization.json.Json
@@ -33,12 +23,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-
-/** `zeta-hub` `init` 与 `local.set_env` 共用的本机 Debian 环境配置（定义归于 `core/hub/wire`）。 */
-typealias LocalEnvSpec = com.dzshzx.zeta.core.hub.wire.LocalEnvSpec
-
-/** `zeta-hub` `init` 与 `local.set_shared_folders` 共用的共享文件夹条目（定义归于 `core/hub/wire`）。 */
-typealias SharedFolderSpec = com.dzshzx.zeta.core.hub.wire.SharedFolderSpec
 
 /** `zeta-hub` `init` 与 `phone.set_config` 共用的手机工具配置（定义归于 `core/hub/wire`）。 */
 typealias PhoneConfigSpec = com.dzshzx.zeta.core.hub.wire.PhoneConfigSpec
@@ -50,8 +34,6 @@ data class HubInitConfig(
     val lang: String = "zh-Hans",
     val assetsDir: String = "",
     val assetFiles: Map<String, String> = emptyMap(),
-    val localEnv: LocalEnvSpec? = null,
-    val sharedFolders: List<SharedFolderSpec> = emptyList(),
     val timeZone: String = "",
     val trackRunning: Boolean? = null,
     /** 起来时界面不在眼前（应用在后台被拉起）：中枢先不订阅会话列表，见 [SessionHubBridge.setAway]。 */
@@ -127,8 +109,6 @@ internal object ZetaHubProtocol {
                         lang = config.lang,
                         assetsDir = config.assetsDir,
                         assetFiles = config.assetFiles,
-                        localEnv = config.localEnv,
-                        sharedFolders = config.sharedFolders,
                         timeZone = config.timeZone,
                         trackRunning = config.trackRunning,
                         away = config.away,
@@ -172,59 +152,6 @@ internal object ZetaHubProtocol {
             ParseKeyRequestWire("parse_key", id, keyText, passphrase),
         )
 
-    fun encodeParseSshConfig(
-        id: Long,
-        target: String,
-        sshGOutput: String,
-        home: String,
-        localUser: String,
-        knownHostsOutput: String,
-    ): JsonObject =
-        HubWireJson.encodeObject(
-            ParseSshConfigRequestWire.serializer(),
-            ParseSshConfigRequestWire(
-                method = "parse_ssh_config",
-                id = id,
-                target = target,
-                sshGOutput = sshGOutput,
-                home = home,
-                localUser = localUser,
-                knownHostsOutput = knownHostsOutput,
-            ),
-        )
-
-    fun encodeProbeCandidates(
-        id: Long,
-        target: String,
-        command: String,
-        linuxName: String,
-        timeZone: String,
-        trustedHostKeys: List<String>,
-        acceptHostKey: String?,
-        candidates: List<MemoryKeyCandidate>,
-        includeStore: Boolean,
-        timeoutMs: Long,
-    ): JsonObject =
-        HubWireJson.encodeObject(
-            ProbeCandidatesRequestWire.serializer(),
-            ProbeCandidatesRequestWire(
-                method = "probe_candidates",
-                id = id,
-                target = target,
-                command = command,
-                name = linuxName,
-                tz = timeZone,
-                timeoutMs = timeoutMs,
-                includeStore = includeStore,
-                acceptHostKey = acceptHostKey?.ifEmpty { null },
-                trustedHostKeys = trustedHostKeys,
-                candidates =
-                    candidates.map {
-                        MemoryKeyCandidateWire(it.id, it.name, it.pem, it.passphrase)
-                    },
-            ),
-        )
-
     fun encodeAnswer(
         id: Long,
         data: ByteArray? = null,
@@ -252,51 +179,6 @@ internal object ZetaHubProtocol {
             return KeyParseResult.Failed(Strings.sshNoResponse())
         }
         return KeyParseResult.Ok(wire.pem, wire.publicKey, wire.fingerprint, wire.algorithm)
-    }
-
-    fun decodeParseSshConfig(answer: JsonObject): SshConfigParsed {
-        val wire =
-            HubWireJson.decode(ParseSshConfigReplyWire.serializer(), answer, "parse_ssh_config")
-        return SshConfigParsed(
-            target = wire.target,
-            host = wire.host,
-            user = wire.user,
-            port = wire.port ?: 22,
-            hostKeyAlias = wire.hostKeyAlias,
-            lookupKey = wire.lookupKey,
-            proxyJump = wire.proxyJump,
-            proxyCommand = wire.proxyCommand,
-            identityFiles = wire.identityFiles.orEmpty(),
-            knownHostsFiles = wire.knownHostsFiles.orEmpty(),
-            trustedHostKeys = wire.trustedHostKeys.orEmpty(),
-            problem = wire.problem,
-        )
-    }
-
-    fun decodeProbeCandidates(answer: JsonObject): CandidateProbeReply {
-        val wire =
-            HubWireJson.decode(ProbeCandidatesReplyWire.serializer(), answer, "probe_candidates")
-        val output =
-            when {
-                wire.problem != null -> null
-                wire.timedOut -> CommandResult(-1, wire.stdout, CommandResult.TIMEOUT)
-                else -> CommandResult(wire.code ?: SSH_CONNECTION_FAILED, wire.stdout, wire.stderr)
-            }
-        return CandidateProbeReply(
-            hostKey = wire.hostKey,
-            trustStatus = wire.trustStatus,
-            matchedId = wire.matchedId?.ifEmpty { null },
-            matchedName = wire.matchedName?.ifEmpty { null },
-            matchedExternal = wire.matchedExternal,
-            matchedPem = wire.matchedPem?.ifEmpty { null },
-            matchedPublicKey = wire.matchedPublicKey?.ifEmpty { null },
-            matchedFingerprint = wire.matchedFingerprint?.ifEmpty { null },
-            matchedAlgorithm = wire.matchedAlgorithm?.ifEmpty { null },
-            needsPassphraseId = wire.needsPassphraseId?.ifEmpty { null },
-            needsPassphraseName = wire.needsPassphraseName?.ifEmpty { null },
-            output = output,
-            problem = wire.problem,
-        )
     }
 
     fun decodeDelta(obj: JsonObject): HubDelta {

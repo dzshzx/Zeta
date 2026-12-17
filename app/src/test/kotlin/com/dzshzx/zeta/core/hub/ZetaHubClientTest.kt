@@ -757,7 +757,7 @@ class ZetaHubClientTest {
                 )
             val targetHost = "zeta-hub-cb.invalid"
             val target = "zeta-test@$targetHost:${server.target.port}"
-            sshClient.probe(target = target, via = com.dzshzx.zeta.core.RemoteHost.Via.Direct)
+            sshClient.probe(target = target)
             assertTrue("应触发 list_keys 反向回调", listKeysCalled.get())
             assertTrue("应触发 imported_key 反向回调", importedKeyCalled.get())
             assertEquals("应触发 resolve 反向回调", targetHost, resolvedHost.get())

@@ -16,7 +16,6 @@ import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.PhoneReplyParamsWire
 import com.dzshzx.zeta.core.hub.wire.RewriteImageWire
 import com.dzshzx.zeta.core.hub.wire.RewriteParamsWire
-import com.dzshzx.zeta.core.hub.wire.SetSharedFoldersParamsWire
 import com.dzshzx.zeta.core.hub.wire.UnattendedWire
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -160,15 +159,6 @@ internal object HubConvParams {
 
     fun choiceParams(value: String?): JsonObject =
         HubWireJson.encodeObject(ChoiceParamsWire.serializer(), ChoiceParamsWire(value))
-
-    fun localEnvParams(env: LocalEnvSpec): JsonObject =
-        HubWireJson.encodeObject(LocalEnvSpec.serializer(), env)
-
-    fun sharedFoldersParams(folders: List<SharedFolderSpec>): JsonObject =
-        HubWireJson.encodeObject(
-            SetSharedFoldersParamsWire.serializer(),
-            SetSharedFoldersParamsWire(folders),
-        )
 
     private fun toWireImage(im: ConvImage): ConvImageWire =
         ConvImageWire(mediaType = im.mediaType, data = im.data, original = im.original)

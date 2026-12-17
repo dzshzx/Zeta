@@ -27,8 +27,6 @@ import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubInitConfig
 import com.dzshzx.zeta.core.hub.HubPhoneBridge
 import com.dzshzx.zeta.core.hub.HubTransport
-import com.dzshzx.zeta.core.hub.LocalEnvSpec
-import com.dzshzx.zeta.core.hub.SharedFolderSpec
 import com.dzshzx.zeta.core.hub.ZetaHubClient
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleStore
@@ -60,8 +58,7 @@ fun Context.showToast(text: String, long: Boolean = false) {
 }
 
 /**
- * Android 端运行期宿主：管理 `zeta-hub` 子进程及其统一中枢桥接 [HubBridge]、SSH 代理、设备名、界面前后台与息屏/网络监听， 以及冷启动与 Debian
- * 就绪时的进程级联动入口。
+ * Android 端运行期宿主：管理 `zeta-hub` 子进程及其统一中枢桥接 [HubBridge]、SSH 代理、设备名、界面前后台与息屏/网络监听， 以及冷启动时的进程级联动入口。
  */
 class HubHost
 internal constructor(
@@ -138,43 +135,11 @@ internal constructor(
             override fun parseKey(keyText: String, passphrase: String) =
                 zetaHub.parseKey(keyText, passphrase)
 
-            override fun parseSshConfig(
-                target: String,
-                sshGOutput: String,
-                home: String,
-                localUser: String,
-                knownHostsOutput: String,
-            ) = zetaHub.parseSshConfig(target, sshGOutput, home, localUser, knownHostsOutput)
-
-            override fun probeCandidates(
-                target: String,
-                command: String,
-                linuxName: String,
-                timeZone: String,
-                trustedHostKeys: List<String>,
-                acceptHostKey: String?,
-                candidates: List<com.dzshzx.zeta.core.ssh.MemoryKeyCandidate>,
-                includeStore: Boolean,
-                timeoutMs: Long,
-            ) =
-                zetaHub.probeCandidates(
-                    target,
-                    command,
-                    linuxName,
-                    timeZone,
-                    trustedHostKeys,
-                    acceptHostKey,
-                    candidates,
-                    includeStore,
-                    timeoutMs,
-                )
-
             override fun probe(
                 target: String,
-                via: RemoteHost.Via,
                 expectedHostKey: String?,
                 key: String?,
-            ) = zetaHub.probe(target, via, expectedHostKey, key)
+            ) = zetaHub.probe(target, expectedHostKey, key)
 
             override fun dropKey(keyId: String) {
                 if (zetaHubLazy.isInitialized()) zetaHubLazy.value.dropKey(keyId)
@@ -237,30 +202,16 @@ internal constructor(
         }
     }
 
-    /** 主界面或数字助理首次起来：触发环境检查、拉取会话与偏好，并在非 Debian 设备上刷新空对话与默认值。 */
+    /** 主界面或数字助理首次起来：拉取会话与偏好，并在已有可用远程主机时刷新空对话与默认值。 */
     fun onUiStarted() {
-        platformProvider().ensureEnvironmentChecked()
         if (directStarted) return
         directStarted = true
         sessionListProvider().refresh()
         hubBridge?.config?.refreshPrefs()
         val ds = deviceSettingsProvider()
-        if (ds.needsDebian(ds.backend)) return
+        if (ds.backend.isEmpty()) return
         conversationsProvider().renewBlank()
         ds.refreshClaudeDefaults(ds.backend)
-    }
-
-    /** 本机 Debian 环境检查就绪后联动：向中枢补报环境与时区，并刷新依赖 Debian 的会话、空对话与待打开会话。 */
-    fun onEnvironmentReady() {
-        onLocalEnvironmentReady()
-        val ds = deviceSettingsProvider()
-        val convs = conversationsProvider()
-        if (ds.needsDebian(ds.backend)) {
-            convs.renewBlank()
-            sessionListProvider().refresh()
-            ds.refreshClaudeDefaults(ds.backend)
-        }
-        convs.consumePendingOpenOnReady()
     }
 
     /** 通知运行中的 `zeta-hub` 更新界面语言并重新向核心上报 `core.client`（未运行时跳过）。 */
@@ -290,17 +241,13 @@ internal constructor(
         transportOverride?.shutdown()
     }
 
-    internal fun onLocalEnvironmentReady() {
-        val bridge = hubBridge ?: return
-        val env = settings.env ?: return
-        bridge.conversations.syncLocalEnv(buildLocalEnvSpec(env))
-        bridge.conversations.syncTimeZone(TimeZone.getDefault().id)
-    }
-
     /** 远程主机清单变了：已经删掉的主机（不在 [ids] 里）名下的定时任务和通知触发规则一起删。 */
     internal fun hostsRemoved(ids: Set<String>) {
         ScheduleStore.update(app) { list -> list.filter { it.backend in ids } }
         NotifyRuleStore.update(app) { list -> list.filter { it.backend in ids } }
+        if (settings.assistantBackend?.let { it !in ids } == true) {
+            settings.assistantBackend = null
+        }
     }
 
     internal fun attachBridgeForTest(bridge: HubBridge) {
@@ -313,9 +260,6 @@ internal constructor(
         draftsProvider().attachHubBridge(bridge)
         bridge.accounts.setForeground(conversationsProvider().foreground)
     }
-
-    private fun sharedFolderSpecs() =
-        SharedFolders.current.map { SharedFolderSpec(it.name, it.source) }
 
     private fun activateHubBridge() {
         if (!attachHubBridge) return
@@ -364,28 +308,7 @@ internal constructor(
     private fun syncConversationRuntimeConfig(changedKeys: Set<String>) {
         val bridge = hubBridge ?: return
         if ("phoneTools" in changedKeys) bridge.conversations.syncPhoneConfig()
-        if ("sharedFolders" in changedKeys) {
-            bridge.conversations.syncSharedFolders(sharedFolderSpecs())
-        }
-        if ("localEnv" in changedKeys) {
-            val env = settings.env
-            if (env == null) bridge.conversations.clearLocalEnv()
-            else bridge.conversations.syncLocalEnv(buildLocalEnvSpec(env))
-        }
     }
-
-    private fun buildLocalEnvSpec(env: LinuxEnvConfig): LocalEnvSpec =
-        LocalEnvSpec(
-            rootfs = env.rootfs,
-            user = env.user,
-            uid = env.uid,
-            gid = env.gid,
-            home = env.home,
-            defaultCwd = env.defaultCwd,
-            linuxName = AppVariant.current.linuxName,
-            androidUser = RootExec.androidUser,
-            displayName = deviceName,
-        )
 
     private fun isScreenInteractive(): Boolean =
         app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
@@ -417,8 +340,8 @@ internal constructor(
         if (!hubRunning) return false
         if (deviceSettingsProvider().remoteHosts.isNotEmpty()) return true
         val convs = conversationsProvider()
-        return convs.current.backend != Backends.LOCAL ||
-            convs.parkedConversations.any { it.backend != Backends.LOCAL }
+        return convs.current.backend.isNotEmpty() ||
+            convs.parkedConversations.any { it.backend.isNotEmpty() }
     }
 
     private fun startLockGrace() {
@@ -525,7 +448,6 @@ internal constructor(
     }
 
     private fun buildHubInitConfig(): HubInitConfig {
-        val localSpec = settings.env?.let(::buildLocalEnvSpec)
         val phoneSpec =
             hubBridge?.currentPhoneConfig() ?: HubPhoneBridge.phoneConfigFor(settings.phoneTools)
         return HubInitConfig(
@@ -533,8 +455,6 @@ internal constructor(
             device = deviceName,
             lang = UiLanguage.current,
             assetsDir = HubAssets.extract(app).path,
-            localEnv = localSpec,
-            sharedFolders = sharedFolderSpecs(),
             timeZone = TimeZone.getDefault().id,
             trackRunning = true,
             away = !conversationsProvider().foreground,

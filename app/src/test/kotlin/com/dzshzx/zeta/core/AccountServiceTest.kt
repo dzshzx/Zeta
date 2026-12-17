@@ -39,10 +39,32 @@ class AccountServiceTest {
 
     @Before
     fun setUp() {
-        transport = InMemoryHubTransport()
+        transport =
+            InMemoryHubTransport()
+                .setSnapshot(
+                    com.dzshzx.zeta.core.hub.wire.StateWire(
+                        seq = 1L,
+                        backend = "r-1",
+                        devices =
+                            listOf(
+                                com.dzshzx.zeta.core.hub.wire.DeviceWire(
+                                    id = "r-1",
+                                    customName = "工作站",
+                                    target = "me@dev-box",
+                                    home = "/home/u",
+                                    defaultCwd = "/home/u",
+                                ),
+                            ),
+                    ),
+                )
         transport.onCall("accounts") { accountsReply }
         val settings = Settings.of(app)
-        val deviceSettings = DeviceSettingsStore(settings = settings, isLocalDebianReady = { true })
+        val deviceSettings =
+            DeviceSettingsStore(settings = settings).also {
+                it.updateRemoteHosts(
+                    listOf(RemoteHost("r-1", "工作站", "me@dev-box", "/home/u", "/home/u")),
+                )
+            }
         val accounts = AccountsStore(deviceSettings = deviceSettings, bridgeProvider = { bridge })
         bridge =
             HubBridge(
@@ -55,7 +77,7 @@ class AccountServiceTest {
         bridge.bindClient(transport)
         bridge.start()
         flush()
-        service = accounts.accounts(Backends.LOCAL)
+        service = accounts.accounts("r-1")
     }
 
     @After

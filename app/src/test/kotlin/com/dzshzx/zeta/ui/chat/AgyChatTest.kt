@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.awaitCore
@@ -37,8 +36,6 @@ class AgyChatTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }
@@ -98,7 +95,7 @@ class AgyChatTest : ComposeUiTest() {
     fun hostSettingsShowsDefaultHarnessAndAntigravityItems() {
         val runtime = Fixtures.readyRuntime(app)
         runtime.deviceSettings.updateClaudeDefaults(
-            Backends.LOCAL,
+            Fixtures.workstation.id,
             ClaudeDefaults(null, null, emptyMap(), null),
             Harnesses.AGY,
         )
@@ -106,9 +103,8 @@ class AgyChatTest : ComposeUiTest() {
             ProvideAppModules(runtime) {
                 ZetaTheme {
                     HostSettingsScreen(
-                        backend = Backends.LOCAL,
+                        backend = Fixtures.workstation.id,
                         onBack = {},
-                        onOpenLinux = {},
                         onShowChat = {},
                         initialHarness = Harnesses.AGY,
                     )

@@ -2,7 +2,7 @@ package com.dzshzx.zeta.core.ssh
 
 /**
  * 用户名、主机、端口都写明的目的地：`用户@主机`，可以带端口（`用户@主机:端口`、`用户@[IPv6]:端口`），前面可以带 `ssh://`。 Zeta 直连只认这种（直连不读
- * ~/.ssh/config，所以用户名不能省）；经手机 Debian 连时交给 OpenSSH 的是 [openSsh]。
+ * ~/.ssh/config，所以用户名不能省）。
  */
 data class SshTarget(val user: String, val host: String, val port: Int) {
     private val bracketed: String

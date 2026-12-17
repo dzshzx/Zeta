@@ -9,6 +9,8 @@ import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
+import com.dzshzx.zeta.core.PhoneRegistry
+import com.dzshzx.zeta.core.PhoneSession
 import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.QuestionDrafts
 import com.dzshzx.zeta.core.SessionList
@@ -75,10 +77,6 @@ class HubConversationOrderingTest {
         deviceSettings =
             DeviceSettingsStore(
                 Settings.of(app),
-                localEnvDefaultCwdProvider = {
-                    whileCreating.getAndSet(null)?.invoke()
-                    "/workspace"
-                },
                 bridgeProvider = { bridge },
             )
         sessionList = SessionList(deviceSettings)
@@ -87,6 +85,20 @@ class HubConversationOrderingTest {
                 deviceSettings = deviceSettings,
                 bridgeProvider = { bridge },
                 sessionListProvider = { sessionList },
+                phoneRegistryProvider = {
+                    object : PhoneRegistry {
+                        override fun phoneFor(key: String, backend: String): PhoneSession? {
+                            whileCreating.getAndSet(null)?.invoke()
+                            return null
+                        }
+
+                        override fun rekey(phone: PhoneSession, from: String, to: String) = Unit
+
+                        override fun prune(ids: Set<String>) = Unit
+
+                        override fun dropExcept(kept: Set<PhoneSession>) = Unit
+                    }
+                },
             )
         bridge =
             HubBridge(

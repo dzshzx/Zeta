@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core.notify
 
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.schedule.RunOutcome
 import com.dzshzx.zeta.core.schedule.TaskRun
@@ -39,6 +38,7 @@ class NotifyRulesTest {
             prompt = "看看 {text}",
             cooldownMinutes = cooldown,
             dailyLimit = limit,
+            backend = "r-1",
         )
 
     private fun posted(
@@ -270,7 +270,7 @@ class NotifyRulesTest {
     @Test
     fun newRulesDefaultToAModeThatAsks() {
         val draft = RuleDraft("快递", "com.example.express", "快递助手", "", null, "看看 {text}")
-        val r = NotifyRules.toRule(draft, now = 1, backend = Backends.LOCAL)
+        val r = NotifyRules.toRule(draft, now = 1, backend = "r-1")
         assertEquals("default", r.permissionMode)
         assertFalse(NotifyRules.hasRisk(r.harness, r.permissionMode, r.allowAll))
         assertTrue(NotifyRules.hasRisk(Harnesses.CODEX, "config", false))
@@ -294,7 +294,7 @@ class NotifyRulesTest {
             NotifyRules.problem(ok.copy(window = TimeWindow(LocalTime.NOON, LocalTime.NOON))),
         )
         assertEquals("请输入要让 Zeta 执行的指令", NotifyRules.problem(ok.copy(prompt = "  ")))
-        assertEquals("工作目录须为 Linux 环境中的绝对路径", NotifyRules.problem(ok.copy(cwd = "relative")))
+        assertEquals("工作目录须为远程主机上的绝对路径", NotifyRules.problem(ok.copy(cwd = "relative")))
         assertEquals("冷却时间须在 1 分钟至 24 小时之间", NotifyRules.problem(ok.copy(cooldownMinutes = 0)))
         assertEquals("每日上限须在 1 至 100 次之间", NotifyRules.problem(ok.copy(dailyLimit = 0)))
     }
@@ -364,6 +364,7 @@ class NotifyRulesTest {
                     prompt = "有人找我才说",
                     onlyOnChange = true,
                     lastRun = TaskRun(11, RunOutcome.NoChange, "s-2", "只是群里闲聊"),
+                    backend = "r-1",
                 ),
             )
         assertEquals(rules, NotifyRules.decode(NotifyRules.encode(rules)))
@@ -384,11 +385,13 @@ class NotifyRulesTest {
         val text =
             """
             [
-              {"id":"ok","package":"com.example.a","prompt":"do it","cooldown":0,"dailyLimit":500,"window":{"start":"09:00","end":"09:00"},"future":1},
-              {"id":"no-package","prompt":"x"},
-              {"id":"bad-package","package":"x y","prompt":"x"},
-              {"id":"no-prompt","package":"com.example.a"},
-              {"id":"ok","package":"com.example.b","prompt":"duplicate"}
+              {"id":"ok","package":"com.example.a","prompt":"do it","backend":"r-1","cooldown":0,"dailyLimit":500,"window":{"start":"09:00","end":"09:00"},"future":1},
+              {"id":"legacy-local","package":"com.example.a","prompt":"old","backend":"local"},
+              {"id":"no-backend","package":"com.example.a","prompt":"old"},
+              {"id":"no-package","prompt":"x","backend":"r-1"},
+              {"id":"bad-package","package":"x y","prompt":"x","backend":"r-1"},
+              {"id":"no-prompt","package":"com.example.a","backend":"r-1"},
+              {"id":"ok","package":"com.example.b","prompt":"duplicate","backend":"r-1"}
             ]
             """
                 .trimIndent()
@@ -437,8 +440,8 @@ class NotifyRulesTest {
         val legacyJson =
             """
             [
-              {"id":"leg","name":"旧规则","package":"com.example.a","prompt":"处理","harness":"agy","permissionMode":"bypassPermissions"},
-              {"id":"cl","name":"Claude","package":"com.example.b","prompt":"处理","harness":"claude","permissionMode":"bypassPermissions","allowAll":true}
+              {"id":"leg","name":"旧规则","package":"com.example.a","prompt":"处理","backend":"r-1","harness":"agy","permissionMode":"bypassPermissions"},
+              {"id":"cl","name":"Claude","package":"com.example.b","prompt":"处理","backend":"r-1","harness":"claude","permissionMode":"bypassPermissions","allowAll":true}
             ]
             """
                 .trimIndent()

@@ -46,11 +46,11 @@ class ImageStoreFallbackTest {
             }
         val bridge = HubBridge { transport }
         val file = FileImage("/workspace/photo.png")
-        val key = ImageStore.cacheKey(file, Backends.LOCAL, "conv")
+        val key = ImageStore.cacheKey(file, "r-1", "conv")
         try {
             suspend fun load(cropPx: Int) =
                 checkNotNull(
-                    ImageStore.load(bridge, null, file, Backends.LOCAL, "conv", cropPx = cropPx),
+                    ImageStore.load(bridge, null, file, "r-1", "conv", cropPx = cropPx),
                 )
             val thumb = load(240)
             assertEquals(320 to 240, thumb.bitmap.width to thumb.bitmap.height)
@@ -80,7 +80,7 @@ class ImageStoreFallbackTest {
 
     @Test
     fun failedDecodeIsScopedToTheRequestedSizeAndClearedWithMemory() = runBlocking {
-        val backend = Backends.LOCAL
+        val backend = "r-1"
         val data = testPicture(32, 32, Color.RED).substringAfter(";base64,")
         val broken = InlineImage("broken", "AAAA")
         val repaired = InlineImage("broken", data)
@@ -108,7 +108,7 @@ class ImageStoreFallbackTest {
         server.start()
         try {
             val image = RemoteImage("http://127.0.0.1:${server.address.port}/")
-            suspend fun load() = ImageStore.load(null, null, image, Backends.LOCAL)
+            suspend fun load() = ImageStore.load(null, null, image, "r-1")
             assertNull(load())
             assertNull(load())
             assertEquals(1, hits.get())
@@ -123,7 +123,7 @@ class ImageStoreFallbackTest {
 
     @Test
     fun oversizedPreviewDoesNotEvictOtherThumbnails() = runBlocking {
-        val backend = Backends.LOCAL
+        val backend = "r-1"
         val small = InlineImage("thumb", testPicture(8, 8, Color.BLUE).substringAfter(";base64,"))
         val retained = checkNotNull(ImageStore.load(null, null, small, backend))
         val svg =
@@ -164,7 +164,7 @@ class ImageStoreFallbackTest {
         try {
             fun load(cropPx: Int) =
                 async(start = CoroutineStart.UNDISPATCHED) {
-                    ImageStore.load(bridge, null, file, Backends.LOCAL, "conv", cropPx = cropPx)
+                    ImageStore.load(bridge, null, file, "r-1", "conv", cropPx = cropPx)
                 }
             val thumb = load(120)
             assertTrue(started.await(5, TimeUnit.SECONDS))
@@ -190,7 +190,7 @@ class ImageStoreFallbackTest {
         val bridge = HubBridge { transport }
         try {
             val file = FileImage("/workspace/gone/shot.png", version = "v1")
-            val backend = Backends.LOCAL
+            val backend = "r-1"
 
             val shown =
                 ImageStore.load(
@@ -256,7 +256,7 @@ class ImageStoreFallbackTest {
 
     @Test
     fun fallbackPicturesAndFailuresStayInTheirConversationAndAgent() = runBlocking {
-        val backend = Backends.LOCAL
+        val backend = "r-1"
         val file = FileImage("/shared/screen.png")
         val transport = InMemoryHubTransport().failCall("image", "gone")
         val bridge = HubBridge { transport }
@@ -295,7 +295,7 @@ class ImageStoreFallbackTest {
     @Test
     fun reusedHubIdCannotShareImagesBetweenConversations() = runBlocking {
         val file = FileImage("/workspace/reused.png")
-        val backend = Backends.LOCAL
+        val backend = "r-1"
         val transport = InMemoryHubTransport()
         val bridge = HubBridge { transport }
         try {
@@ -337,7 +337,7 @@ class ImageStoreFallbackTest {
         try {
             val file = FileImage("/workspace/unbound.png")
             assertNull(
-                ImageStore.load(bridge, null, file, Backends.LOCAL, conversationKey = "background"),
+                ImageStore.load(bridge, null, file, "r-1", conversationKey = "background"),
             )
             assertTrue(transport.calls("image").isEmpty())
         } finally {
@@ -357,11 +357,11 @@ class ImageStoreFallbackTest {
                     bridge,
                     platform = null,
                     ref = file,
-                    backend = Backends.LOCAL,
+                    backend = "r-1",
                     convId = "conv-1",
                 ),
             )
-            assertNull(ImageStore.cached(ImageStore.cacheKey(file, Backends.LOCAL, "conv-1")))
+            assertNull(ImageStore.cached(ImageStore.cacheKey(file, "r-1", "conv-1")))
         } finally {
             bridge.close()
             transport.shutdown()

@@ -39,7 +39,6 @@ class SessionRekeyTest {
 
     @Test
     fun registriesFollowTheSessionId() {
-        Settings.of(app).env = Fixtures.env
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime =
             testRuntime(
@@ -48,7 +47,9 @@ class SessionRekeyTest {
                 keyFactory = { Fixtures.sshKey },
                 keyStore = MemorySshKeyStore(),
             )
-        runtime.platform.environment.setup = SetupState.Ready
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+        runtime.deviceSettings.selectBackend(Fixtures.workstation.id)
+        runtime.conversations.renewBlank()
         try {
             val chat = runtime.conversations.current
             chat.send("先问一句")
@@ -61,7 +62,7 @@ class SessionRekeyTest {
                     listOf(
                         buildJsonObject {
                             put("conv_id", convId)
-                            put("backend", Backends.LOCAL)
+                            put("backend", Fixtures.workstation.id)
                             put("connected", true)
                             put("busy", true)
                         },
@@ -78,7 +79,7 @@ class SessionRekeyTest {
                     listOf(
                         buildJsonObject {
                             put("conv_id", convId)
-                            put("backend", Backends.LOCAL)
+                            put("backend", Fixtures.workstation.id)
                             put("session", "s-first")
                             put("connected", true)
                             put("busy", true)
@@ -93,7 +94,7 @@ class SessionRekeyTest {
                     listOf(
                         buildJsonObject {
                             put("conv_id", convId)
-                            put("backend", Backends.LOCAL)
+                            put("backend", Fixtures.workstation.id)
                             put("session", "s-second")
                             put("connected", true)
                             put("busy", true)

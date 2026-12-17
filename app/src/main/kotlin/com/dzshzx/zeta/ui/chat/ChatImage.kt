@@ -23,7 +23,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.ImageRef
@@ -48,7 +47,7 @@ class Loaded(val bitmap: ImageBitmap?, val original: ByteArray?)
 
 val ChatImageShape = SquircleShape(ZetaCorner.Nested)
 
-val LocalBackend = staticCompositionLocalOf { Backends.LOCAL }
+val LocalBackend = staticCompositionLocalOf { "" }
 
 data class ImageLoadContext(
     val conversation: Conversation? = null,

@@ -25,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.BackgroundRunHandle
 import com.dzshzx.zeta.core.BackgroundRunObserver
 import com.dzshzx.zeta.core.BackgroundRunRequest
@@ -291,11 +290,20 @@ internal class AssistantChat(
     private val conversations: ConversationStore,
     val capture: AssistCapture?,
 ) {
-    val harness: String =
-        Harnesses.normalize(
-            settings.assistantHarness ?: deviceSettings.defaultHarness(Backends.LOCAL),
-        )
-    val inputHint: String = Strings.assistantInputHint(Harnesses.shortTitle(harness))
+    val backend: String?
+        get() = settings.assistantBackend?.takeIf { deviceSettings.remoteHost(it) != null }
+
+    val harness: String
+        get() =
+            Harnesses.normalize(
+                settings.assistantHarness
+                    ?: backend?.let(deviceSettings::defaultHarness)
+                    ?: Harnesses.DEFAULT,
+            )
+
+    val inputHint: String
+        get() = Strings.assistantInputHint(Harnesses.shortTitle(harness))
+
     val draft = TextFieldState()
 
     /** 用户没把屏幕内容去掉。 */
@@ -376,8 +384,13 @@ internal class AssistantChat(
             it.send(question)
             return
         }
-        if (settings.env == null) {
+        val targetBackend = backend
+        if (targetBackend == null) {
             problem = Strings.assistantNoEnv()
+            return
+        }
+        if (!deviceSettings.usable(targetBackend)) {
+            problem = deviceSettings.unavailableReason(targetBackend)
             return
         }
         pending = question
@@ -389,9 +402,10 @@ internal class AssistantChat(
             val started =
                 Conversation(
                     conversations,
-                    deviceSettings.defaultCwd(Backends.LOCAL),
+                    deviceSettings.defaultCwd(targetBackend),
                     sessionId = null,
                     title = "",
+                    backend = targetBackend,
                     harness = harness,
                 )
             val spec =

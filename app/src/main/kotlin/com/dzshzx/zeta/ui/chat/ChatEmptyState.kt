@@ -30,12 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
-import com.dzshzx.zeta.ui.components.miuix.ClearGlassActionPill
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -49,8 +47,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun EmptyState(
     conversation: Conversation,
     cwd: String,
-    needsLogin: Boolean,
-    onLogin: (String) -> Unit,
     flow: ChatFlowState,
     contentPadding: PaddingValues,
 ) {
@@ -79,13 +75,7 @@ internal fun EmptyState(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier =
                     Modifier.clip(CircleShape)
-                        .clickable {
-                            if (conversation.backend == Backends.LOCAL) {
-                                flow.openLocalCwd(cwd)
-                            } else {
-                                flow.openRemoteDirPicker()
-                            }
-                        }
+                        .clickable { flow.openRemoteDirPicker() }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 Icon(
@@ -109,20 +99,6 @@ internal fun EmptyState(
                     contentDescription = null,
                     modifier = Modifier.size(12.dp),
                     tint = colors.onSurfaceVariantSummary,
-                )
-            }
-            if (needsLogin) {
-                Spacer(Modifier.height(18.dp))
-                Text(
-                    text = Strings.chatNotSignedIn(Harnesses.cliName(conversation.harness)),
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.height(14.dp))
-                ClearGlassActionPill(
-                    text = Strings.chatSignInShort(),
-                    accent = true,
-                    onClick = { onLogin(conversation.harness) },
                 )
             }
         }

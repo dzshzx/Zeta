@@ -25,7 +25,7 @@ fun normalizeInterfaceScale(value: Float): Float =
 
 class Settings(private val prefs: SharedPreferences, private val owner: Any) {
 
-    /** 运行中 `zeta-hub` 需要的 Android 侧运行配置（`sharedFolders`、`localEnv`、`phoneTools`）变更回调。 */
+    /** 运行中 `zeta-hub` 需要的 Android 侧运行配置（`phoneTools`）变更回调。 */
     @Volatile private var runtimeConfigObserver: ((Set<String>) -> Unit)? = null
 
     /** 注册运行期配置变更回调；传 null 清除。 */
@@ -110,48 +110,6 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
         editor.apply()
     }
 
-    /**
-     * 共享文件夹（JSON 数组）。改动对之后进入环境的命令生效，已经在跑的对话看不到新加的。 进入环境的脚本要用这份清单，而 LinuxEnv 拿不到 Settings：每次变了都交给
-     * [SharedFolders.current]。
-     */
-    var sharedFolders: List<SharedFolder> by
-        pref(
-            read = { SharedFolders.decode(getString("sharedFolders", null)) },
-            write = { putString("sharedFolders", SharedFolders.encode(it)) },
-            onChange = { SharedFolders.current = it },
-            runtimeKey = "sharedFolders",
-        )
-
-    /** Linux 环境信息（默认工作目录归本机核心管理，不再写入 `zeta.xml`）；还没识别出环境时为 null。 */
-    var env: LinuxEnvConfig? by
-        pref(
-            read = {
-                getString("user", null)?.let { user ->
-                    val home = getString("home", "/root")!!
-                    LinuxEnvConfig(
-                        rootfs = getString("rootfs", LinuxEnv.OWN_ROOTFS)!!,
-                        user = user,
-                        uid = getInt("uid", 0),
-                        gid = getInt("gid", 0),
-                        home = home,
-                        defaultCwd = home,
-                    )
-                }
-            },
-            write = { value ->
-                if (value == null) {
-                    remove("user")
-                } else {
-                    putString("rootfs", value.rootfs)
-                        .putString("user", value.user)
-                        .putInt("uid", value.uid)
-                        .putInt("gid", value.gid)
-                        .putString("home", value.home)
-                }
-            },
-            runtimeKey = "localEnv",
-        )
-
     /** 把手机工具（读屏、点按、Android 侧命令）交给 Claude。只影响之后新开的 Claude Code 进程；已经开着的对话下次重启进程时生效。 */
     var phoneTools: Boolean by
         pref(
@@ -194,7 +152,10 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
     var updateNotified: Int by
         pref({ getInt("updateNotified", 0) }, { putInt("updateNotified", it) })
 
-    /** 数字助理新开的对话用的命令行工具；null 表示跟随手机本机默认工具。只影响数字助理开的对话。 */
+    /** 数字助理绑定的远程主机编号；null 表示未绑定，需用户在设置或助理页选择远程主机。 */
+    var assistantBackend: String? by optionalString("assistantBackend")
+
+    /** 数字助理新开的对话用的命令行工具；null 表示跟随绑定主机的默认工具。只影响数字助理开的对话。 */
     var assistantHarness: String? by optionalString("assistantHarness")
 
     /** 数字助理新开的对话用的模型；null 表示跟随 Claude Code（新对话的默认模型）。只影响数字助理开的对话。 */
@@ -213,14 +174,6 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
     val updateDevCert: String?
         get() =
             prefs.getString("updateDevCert", null)?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-
-    /** 旧版 `zeta.xml` 遗留的本机工作目录，仅用于首次迁往本机核心 `default_cwd`。 */
-    internal fun legacyCwd(): String? = prefs.getString("cwd", null)?.takeIf { it.isNotBlank() }
-
-    /** 清理旧版 `zeta.xml` 遗留的 `cwd` 键。 */
-    internal fun clearLegacyCwd(expected: String) {
-        if (legacyCwd() == expected) prefs.edit().remove("cwd").apply()
-    }
 
     /** 存下来的全部设置的一份快照（备份导出、导入前比对用）。 */
     fun snapshot(): Map<String, *> = HashMap(prefs.all)
@@ -243,9 +196,7 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
         if (!editor.commit()) return false
         reloads.forEach { it() }
         val runtimeKeys = buildSet {
-            if ("sharedFolders" in values) add("sharedFolders")
             if ("phoneTools" in values) add("phoneTools")
-            if ("user" in values || "rootfs" in values) add("localEnv")
         }
         if (runtimeKeys.isNotEmpty()) runtimeConfigObserver?.invoke(runtimeKeys)
         return true

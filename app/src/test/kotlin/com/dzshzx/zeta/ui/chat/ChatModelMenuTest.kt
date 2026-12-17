@@ -10,7 +10,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ReportedComposerModelMenu
 import com.dzshzx.zeta.core.ReportedModelChoices
@@ -59,7 +58,7 @@ class ChatModelMenuTest : ComposeUiTest() {
     fun choosingAnOlderModel() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime = Fixtures.readyRuntime(app, transport = transport)
-        runtime.deviceSettings.updateModelChoices(Backends.LOCAL, ReportedModelChoices)
+        runtime.deviceSettings.updateModelChoices(Fixtures.workstation.id, ReportedModelChoices)
         val conversation = runtime.conversations.current
         conversation.prepare()
         transport.awaitCall("new")
@@ -86,8 +85,6 @@ class ChatModelMenuTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }
@@ -136,7 +133,7 @@ class ChatModelMenuTest : ComposeUiTest() {
     fun bottomBarModelMenuStaysAboveBottomBar() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime = Fixtures.readyRuntime(app, transport = transport)
-        runtime.deviceSettings.updateModelChoices(Backends.LOCAL, ReportedModelChoices)
+        runtime.deviceSettings.updateModelChoices(Fixtures.workstation.id, ReportedModelChoices)
         val conversation = runtime.conversations.current
         conversation.prepare()
         transport.awaitCall("new")
@@ -172,8 +169,6 @@ class ChatModelMenuTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }
@@ -236,8 +231,6 @@ class ChatModelMenuTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }

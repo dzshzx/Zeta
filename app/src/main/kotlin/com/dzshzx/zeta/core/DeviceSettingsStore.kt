@@ -33,18 +33,9 @@ data class HubImportedSettings(
     val wrapLines: Boolean? = null,
     val busySendMode: String? = null,
     val pinnedSessions: Set<String>? = null,
-    val autoCompact: Boolean? = null,
-    val autoCompactPercentSet: Boolean = false,
-    val autoCompactPercent: Int? = null,
-    val autoTitle: Boolean? = null,
-    val localCwd: String? = null,
-    val defaultHarness: String? = null,
 ) {
     val hasPrefsChanges: Boolean
         get() = darkSet || autoLoadRemoteImages != null || wrapLines != null || busySendMode != null
-
-    val hasLocalClaudeChanges: Boolean
-        get() = autoCompact != null || autoCompactPercentSet || autoTitle != null
 
     companion object {
         /** 从设置备份核心产出的键表构造强类型导入对象（过渡兼容既有 `SettingsBackupScreen` 调用）。 */
@@ -64,12 +55,6 @@ data class HubImportedSettings(
                     } else {
                         null
                     },
-                autoCompact = writes["autoCompact"] as? Boolean,
-                autoCompactPercentSet = "autoCompactPercent" in writes,
-                autoCompactPercent = writes["autoCompactPercent"] as? Int,
-                autoTitle = writes["autoTitle"] as? Boolean,
-                localCwd = writes["cwd"] as? String,
-                defaultHarness = (writes["defaultHarness"] as? String)?.let(Harnesses::normalize),
             )
     }
 }
@@ -106,16 +91,13 @@ internal class SettingsWriteGenerations {
 }
 
 /**
- * 设备与设置缓存深度模块：统一管理远程主机清单、本机名与默认目录、侧栏选中设备、中枢偏好、本地 Claude 选项、 模型清单与新对话默认值，并以
- * [SettingsWriteGenerations] 单一写代次保护所有异步回写不覆盖最新修改。
+ * 设备与设置缓存深度模块：统一管理远程主机清单、侧栏选中设备、中枢偏好、各设备本地 Claude 选项、 模型清单与新对话默认值，并以 [SettingsWriteGenerations]
+ * 单一写代次保护所有异步回写不覆盖最新修改。
  */
 class DeviceSettingsStore
 internal constructor(
     private val settings: Settings,
     private val deviceNameProvider: () -> String = { "Android" },
-    private val isLocalDebianReady: () -> Boolean = { settings.env != null },
-    private val localHomeProvider: () -> String? = { settings.env?.home },
-    private val localEnvDefaultCwdProvider: () -> String? = { settings.env?.defaultCwd },
     private val bridgeProvider: () -> HubBridge? = { null },
     private val configCoreProvider: (backend: String, harness: String) -> ClaudeConfigCore =
         { backend, harness ->
@@ -132,7 +114,7 @@ internal constructor(
     private val onRenewBlank: () -> Unit = {},
     private val onStartNew: () -> Unit = {},
     private val onSelectCurrentBackendIfUnusable: (String) -> Unit = {},
-    private val onCurrentBackend: () -> String = { Backends.LOCAL },
+    private val onCurrentBackend: () -> String = { "" },
     private val onRelistBackend: (String) -> Unit = {},
     private val onListAllSessions: () -> Unit = {},
     private val onApplyImportedSessionState: (pins: Set<String>?) -> Unit = {},
@@ -153,9 +135,7 @@ internal constructor(
         internal set
 
     private var hubRemoteHosts by mutableStateOf<List<RemoteHost>>(emptyList())
-    private var hubLocalCustomName by mutableStateOf<String?>(null)
-    private var hubLocalDefaultCwd by mutableStateOf<String?>(null)
-    private var rawBackend by mutableStateOf(Backends.LOCAL)
+    private var rawBackend by mutableStateOf("")
     private var rawPaneAll by mutableStateOf(false)
     private var hubDarkTheme by mutableStateOf(settings.darkThemeCache)
     private var hubAutoLoadRemoteImages by mutableStateOf(false)
@@ -164,7 +144,6 @@ internal constructor(
     private val hubClaudeLocals = mutableStateMapOf<String, HubClaudeLocal>()
     private val hubDefaultHarnesses = mutableStateMapOf<String, String>()
     private val hubCoreIdleMinutes = mutableStateMapOf<String, Int>()
-    private val hubNeedsDebian = mutableStateMapOf<String, Boolean>()
     private var descriptions by mutableStateOf<Map<DeviceHarnessKey, HarnessDesc>>(emptyMap())
     private val modelStates = mutableStateMapOf<DeviceHarnessKey, DeviceModelState>()
 
@@ -188,9 +167,9 @@ internal constructor(
     val busySendMode: String
         get() = hubBusySendMode
 
-    /** 侧栏正看着的主机；已删除时回退第一台可用主机。 */
+    /** 侧栏正看着的主机；已删除或未配置时回退第一台可用主机（无远程主机时为空字符串）。 */
     val backend: String
-        get() = rawBackend.takeIf { it in backends } ?: backends.firstOrNull() ?: Backends.LOCAL
+        get() = rawBackend.takeIf { it in backends } ?: backends.firstOrNull().orEmpty()
 
     /** 侧栏会话列表是否列出全部主机。 */
     val allHosts: Boolean
@@ -198,41 +177,30 @@ internal constructor(
 
     /** 侧栏会话列表当前列出的主机集合。 */
     val listedBackends: List<String>
-        get() = if (allHosts) backends else listOf(backend)
+        get() = if (allHosts) backends else listOfNotNull(backend.takeIf { it.isNotEmpty() })
 
-    /** 全部主机：手机本机在前，随后是远程主机。 */
+    /** 全部已配置的远程主机。 */
     val backends: List<String>
-        get() = listOf(Backends.LOCAL) + remoteHosts.map { it.id }
-
-    /** 添加远程主机默认连法。 */
-    val defaultVia: RemoteHost.Via
-        get() = RemoteHost.Via.Direct
+        get() = remoteHosts.map { it.id }
 
     fun remoteHost(id: String): RemoteHost? = remoteHosts.firstOrNull { it.id == id }
 
-    /** 主机 [backend] 是否依赖手机本机 Debian 环境：优先中枢下发字段，缺省回退 `backend == Backends.LOCAL`。 */
-    internal fun needsDebian(backend: String): Boolean =
-        hubNeedsDebian[backend] ?: (backend == Backends.LOCAL)
-
     fun usable(backend: String): Boolean {
-        if (backend !in backends) return false
-        if (remoteHost(backend)?.connected == false) return false
-        return !needsDebian(backend) || isLocalDebianReady()
+        if (backend.isEmpty()) return false
+        return remoteHost(backend)?.connected == true
     }
 
     /** 同 [unavailable]，可用时也给一句通用兜底原因。 */
     fun unavailableReason(backend: String): String =
-        unavailable(backend) ?: Strings.coreNoLinuxEnv()
+        unavailable(backend) ?: Strings.coreNotConnected()
 
     /** 主机 [backend] 不可用原因；可用返回 null。 */
     fun unavailable(backend: String): String? {
         if (usable(backend)) return null
         val host = remoteHost(backend)
         return when {
-            backend == Backends.LOCAL -> Strings.coreHubNoLinuxEnv()
             host == null -> Strings.coreHubHostRemoved()
-            !host.connected -> Strings.coreHubHostOff(host.name)
-            else -> Strings.coreHubHostNoDebian(host.name)
+            else -> Strings.coreHubHostOff(host.name)
         }
     }
 
@@ -369,27 +337,10 @@ internal constructor(
         imported.wrapLines?.let { hubWrapLines = it }
         imported.busySendMode?.let { hubBusySendMode = BusySendModes.normalize(it) }
         onApplyImportedSessionState(imported.pinnedSessions)
-        if (imported.hasLocalClaudeChanges) {
-            writeGens.advance(SettingsWriteGenerations.localClaude(Backends.LOCAL))
-            val cur = claudeLocal(Backends.LOCAL)
-            hubClaudeLocals[Backends.LOCAL] =
-                cur.copy(
-                    autoCompact = imported.autoCompact ?: cur.autoCompact,
-                    compactPercent =
-                        if (imported.autoCompactPercentSet) imported.autoCompactPercent
-                        else cur.compactPercent,
-                    autoTitle = imported.autoTitle ?: cur.autoTitle,
-                )
-        }
-        imported.localCwd?.let { hubLocalDefaultCwd = it }
-        imported.defaultHarness?.let {
-            hubDefaultHarnesses[Backends.LOCAL] = Harnesses.normalize(it)
-        }
     }
 
     fun addRemoteHost(
         target: String,
-        via: RemoteHost.Via,
         probe: RemoteHosts.Probe.Ok,
     ): Result<AddedHost> {
         val bridge =
@@ -401,7 +352,6 @@ internal constructor(
         } else {
             bridge.addDirect(
                 target = target,
-                via = via,
                 home = probe.home,
                 hostname = probe.hostname,
                 hostKey = probe.hostKey,
@@ -420,7 +370,6 @@ internal constructor(
         Harnesses.ALL.forEach { h -> initFreshModelState(host.id, h) }
         val before = defaultHarness(host.id)
         hubDefaultHarnesses[host.id] = added.defaultHarness
-        hubNeedsDebian[host.id] = added.needsDebian
         if (before != added.defaultHarness && onCurrentBackend() == host.id) onRenewBlank()
         onSelectCurrentBackendIfUnusable(host.id)
     }
@@ -432,45 +381,9 @@ internal constructor(
         bridgeProvider()?.sessions?.removeDevice(id)
     }
 
-    fun changeViaRemote(
-        id: String,
-        via: RemoteHost.Via,
-        target: String,
-        hostKey: String?,
-        key: String? = null,
-    ): Result<Unit> {
-        val bridge =
-            bridgeProvider()?.sessions
-                ?: return Result.failure(IllegalStateException("hub bridge not attached"))
-        return bridge.setDeviceVia(id, via, target, hostKey, key)
-    }
-
-    fun applyViaChanged(
-        id: String,
-        via: RemoteHost.Via,
-        target: String,
-        hostKey: String?,
-        key: String? = null,
-    ): Boolean {
-        val host = remoteHost(id) ?: return false
-        if (onHostWorkingQuery(id)) return false
-        onReleaseHost(id)
-        val updated =
-            host.copy(
-                via = via,
-                target = target,
-                hostKey = hostKey.takeIf { via == RemoteHost.Via.Direct },
-                key = key?.takeIf { via == RemoteHost.Via.Direct && it.isNotEmpty() },
-            )
-        hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) updated else it }
-        hubNeedsDebian[id] = via == RemoteHost.Via.Debian
-        Harnesses.ALL.forEach { h -> resetModels(id, h) }
-        return true
-    }
-
     fun trustHostKey(id: String, hostKey: String) {
         val host = remoteHost(id) ?: return
-        if (host.via != RemoteHost.Via.Direct || host.hostKey == hostKey) return
+        if (host.hostKey == hostKey) return
         hubRemoteHosts = hubRemoteHosts.map {
             if (it.id == id) it.copy(hostKey = hostKey) else it
         }
@@ -480,14 +393,12 @@ internal constructor(
     fun setHostKey(id: String, key: String?) {
         val clean = key?.trim()?.ifEmpty { null }
         val host = remoteHost(id) ?: return
-        if (host.via != RemoteHost.Via.Direct || host.key == clean) return
+        if (host.key == clean) return
         hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) it.copy(key = clean) else it }
         bridgeProvider()?.sessions?.setDeviceKey(id, clean)
     }
 
-    fun hostsUsingKey(keyId: String): List<RemoteHost> = remoteHosts.filter {
-        it.via == RemoteHost.Via.Direct && it.key == keyId
-    }
+    fun hostsUsingKey(keyId: String): List<RemoteHost> = remoteHosts.filter { it.key == keyId }
 
     fun deleteImportedKey(keyId: String) {
         onDeleteImportedKeyFromStore(keyId)
@@ -537,65 +448,36 @@ internal constructor(
         bridgeProvider()?.sessions?.closeDirPicker(pickerId)
     }
 
-    fun home(backend: String): String? =
-        if (backend == Backends.LOCAL) localHomeProvider() else remoteHost(backend)?.home
+    fun home(backend: String): String? = remoteHost(backend)?.home
 
     fun backendName(backend: String): String =
-        if (backend == Backends.LOCAL) customName(Backends.LOCAL) ?: deviceNameProvider()
-        else remoteHost(backend)?.name ?: Strings.coreHubDeletedDevice()
+        remoteHost(backend)?.name ?: Strings.coreHubDeletedDevice()
 
     fun originalName(backend: String): String {
         val host = remoteHost(backend) ?: return deviceNameProvider()
         return host.hostname ?: RemoteHosts.displayTarget(host.target)
     }
 
-    fun customName(backend: String): String? =
-        if (backend == Backends.LOCAL) hubLocalCustomName else remoteHost(backend)?.customName
+    fun customName(backend: String): String? = remoteHost(backend)?.customName
 
     fun rename(backend: String, name: String?) {
         val clean = name?.trim()?.ifEmpty { null }
-        if (backend == Backends.LOCAL) {
-            hubLocalCustomName = clean
-        } else {
-            hubRemoteHosts = hubRemoteHosts.map {
-                if (it.id == backend) it.copy(customName = clean) else it
-            }
+        hubRemoteHosts = hubRemoteHosts.map {
+            if (it.id == backend) it.copy(customName = clean) else it
         }
         bridgeProvider()?.sessions?.renameDevice(backend, clean.orEmpty())
     }
 
-    fun defaultCwd(backend: String): String =
-        if (backend == Backends.LOCAL) {
-            hubLocalDefaultCwd ?: localEnvDefaultCwdProvider() ?: "/workspace"
-        } else {
-            remoteHost(backend)?.defaultCwd ?: "/"
-        }
+    fun defaultCwd(backend: String): String = remoteHost(backend)?.defaultCwd ?: "/"
 
     fun setDefaultCwd(backend: String, path: String) {
         applyDefaultCwdLocally(backend, path)
         bridgeProvider()?.sessions?.setDeviceCwd(backend, path)
     }
 
-    /** 仅当目标主机核心尚未显式设过默认目录时写入（用于旧版 `zeta.xml` 一次性上迁）。 */
-    internal fun migrateLegacyCwd() {
-        val path = settings.legacyCwd() ?: return
-        if (path == settings.env?.home) {
-            settings.clearLegacyCwd(path)
-            return
-        }
-        if (hubLocalDefaultCwd == null) hubLocalDefaultCwd = path
-        bridgeProvider()?.sessions?.setDeviceCwd(Backends.LOCAL, path, ifUnset = true) {
-            settings.clearLegacyCwd(path)
-        }
-    }
-
     fun applyDefaultCwdLocally(backend: String, path: String) {
-        if (backend == Backends.LOCAL) {
-            hubLocalDefaultCwd = path
-        } else {
-            hubRemoteHosts = hubRemoteHosts.map {
-                if (it.id == backend) it.copy(defaultCwd = path) else it
-            }
+        hubRemoteHosts = hubRemoteHosts.map {
+            if (it.id == backend) it.copy(defaultCwd = path) else it
         }
         onRenewBlank()
     }
@@ -635,7 +517,7 @@ internal constructor(
     }
 
     fun selectAllHosts() {
-        if (allHosts || remoteHosts.isEmpty()) return
+        if (allHosts || remoteHosts.size < 2) return
         rawPaneAll = true
         onListAllSessions()
     }
@@ -651,23 +533,10 @@ internal constructor(
     internal fun applyHubDevices(patch: HubDevicesPatch) {
         val firstSync = !devicesSynced
         val before = hubRemoteHosts.associateBy { it.id }
-        val prevLocalCwd = hubLocalDefaultCwd
         val remoteHosts = patch.remoteHosts
         if (remoteHosts != null) {
             val configOps = bridgeProvider()?.config
             hubRemoteHosts = remoteHosts
-            if (!patch.hasLocalDevice) {
-                hubLocalDefaultCwd = null
-                writeGens.advance(SettingsWriteGenerations.idle(Backends.LOCAL))
-                hubCoreIdleMinutes.remove(Backends.LOCAL)
-                hubDefaultHarnesses.remove(Backends.LOCAL)
-                hubClaudeLocals.remove(Backends.LOCAL)
-            } else {
-                patch.localDefaultCwd?.let { hubLocalDefaultCwd = it }
-            }
-            if (patch.localCustomName != null || patch.hasLocalDevice) {
-                hubLocalCustomName = patch.localCustomName
-            }
             if (patch.defaultHarnesses.isNotEmpty()) {
                 patch.defaultHarnesses.forEach { (id, harness) ->
                     if (configOps?.hasPendingDefaultHarnessWrite(id) != true) {
@@ -690,14 +559,11 @@ internal constructor(
                     }
                 }
             }
-            hubNeedsDebian.clear()
-            hubNeedsDebian.putAll(patch.needsDebianByBackend)
         }
-        if (patch.localNameUpdated) hubLocalCustomName = patch.localName
         applyHubSelection(patch)
         if (remoteHosts != null || patch.full) devicesSynced = true
         if (remoteHosts != null) {
-            reconcileHubHostChanges(before, hubRemoteHosts, firstSync, prevLocalCwd)
+            reconcileHubHostChanges(before, hubRemoteHosts, firstSync)
             updateDescriptions(patch.descriptions)
         } else if (patch.backendUpdated && onCurrentBackend() != backend) {
             onRenewBlank()
@@ -733,29 +599,25 @@ internal constructor(
             rawBackend = patch.backend
         }
         val listed = patch.listed ?: return
-        val hasDevices =
-            if (patch.remoteHosts != null) patch.hasLocalDevice || hubRemoteHosts.isNotEmpty()
-            else true
-        if (hasDevices) rawPaneAll = listed.isEmpty()
+        val hasMultipleDevices =
+            if (patch.remoteHosts != null) hubRemoteHosts.size >= 2 else hubRemoteHosts.size >= 2
+        rawPaneAll = hasMultipleDevices && listed.isEmpty()
     }
 
     private fun reconcileHubHostChanges(
         before: Map<String, RemoteHost>,
         after: List<RemoteHost>,
         firstSync: Boolean,
-        prevLocalCwd: String?,
     ) {
         val afterIds = after.mapTo(HashSet()) { it.id }
         val removed = before.keys - afterIds
         if (!firstSync) resetChangedHostModels(before, after)
         if (firstSync || removed.isNotEmpty()) cleanupRemovedDeviceCaches()
-        val cwdChanged =
-            prevLocalCwd != hubLocalDefaultCwd ||
-                after.any { host -> before[host.id]?.defaultCwd != host.defaultCwd }
+        val cwdChanged = after.any { host -> before[host.id]?.defaultCwd != host.defaultCwd }
         if (firstSync || cwdChanged || onCurrentBackend() != backend) {
             onRenewBlank()
         }
-        if (firstSync && onDirectStartedQuery() && !needsDebian(backend)) {
+        if (firstSync && onDirectStartedQuery() && backend.isNotEmpty()) {
             refreshClaudeDefaults(backend)
         }
     }
@@ -767,7 +629,7 @@ internal constructor(
         after
             .filter { host ->
                 before[host.id]?.let {
-                    it.connected != host.connected || it.target != host.target || it.via != host.via
+                    it.connected != host.connected || it.target != host.target
                 } == true
             }
             .forEach { host -> Harnesses.ALL.forEach { h -> resetModels(host.id, h) } }
@@ -776,12 +638,19 @@ internal constructor(
     internal fun cleanupRemovedDeviceCaches() {
         val ids = backends.toSet()
         modelStates.keys.retainAll { it.backend in ids }
-        hubClaudeLocals.keys.retainAll { it == Backends.LOCAL || it in ids }
-        hubDefaultHarnesses.keys.retainAll { it == Backends.LOCAL || it in ids }
-        hubCoreIdleMinutes.keys.retainAll { it == Backends.LOCAL || it in ids }
+        hubClaudeLocals.keys.retainAll { it in ids }
+        hubDefaultHarnesses.keys.retainAll { it in ids }
+        hubCoreIdleMinutes.keys.retainAll { it in ids }
         onCleanupRemovedHosts(ids)
         if (rawBackend !in ids) {
-            selectBackend(backends.firstOrNull() ?: Backends.LOCAL)
+            val next = backends.firstOrNull().orEmpty()
+            if (next.isNotEmpty()) {
+                selectBackend(next)
+            } else {
+                rawBackend = ""
+                rawPaneAll = false
+                onRenewBlank()
+            }
         } else {
             onRenewBlank()
         }

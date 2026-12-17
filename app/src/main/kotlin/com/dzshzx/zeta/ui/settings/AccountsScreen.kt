@@ -19,14 +19,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.dzshzx.zeta.core.AccountService
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ClaudeAccount
 import com.dzshzx.zeta.core.ClaudeRelay
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaService
 import com.dzshzx.zeta.core.QuotaWindow
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.KeepQuotaCurrent
 import com.dzshzx.zeta.ui.chat.QuotaWindows
@@ -34,8 +32,6 @@ import com.dzshzx.zeta.ui.chat.severityColor
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
-import com.dzshzx.zeta.ui.components.LocalPlatform
-import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
@@ -68,11 +64,6 @@ private fun entryAccount(
     ready: Boolean,
 ): EntryAccount? {
     val accounts = LocalAccounts.current
-    if (backend == Backends.LOCAL) {
-        LocalPlatform.current.environment.account(harness)?.let {
-            return EntryAccount(it.loggedIn, it.email, it.relay)
-        }
-    }
     val service = accounts.accounts(backend, harness)
     LaunchedEffect(backend, harness, ready) {
         if (ready && service.state == null) service.refresh()
@@ -96,12 +87,7 @@ private fun entrySummary(problem: String?, account: EntryAccount?): String =
     }
 
 @Composable
-private fun entryReady(backend: String): Boolean {
-    val settings = LocalSettings.current
-    return if (backend == Backends.LOCAL)
-        LocalPlatform.current.environment.setup == SetupState.Ready && settings.env != null
-    else LocalDeviceSettings.current.usable(backend)
-}
+private fun entryReady(backend: String): Boolean = LocalDeviceSettings.current.usable(backend)
 
 @Composable
 private fun watchedHeadline(
@@ -127,9 +113,7 @@ internal fun AccountsEntry(
     harness: String = Harnesses.DEFAULT,
     onOpen: () -> Unit,
 ) {
-    val settings = LocalSettings.current
     val deviceSettings = LocalDeviceSettings.current
-    val platform = LocalPlatform.current
     val ready = entryReady(backend)
     val account = entryAccount(backend, harness, ready)
     val headline = watchedHeadline(backend, harness, ready, account)
@@ -137,13 +121,7 @@ internal fun AccountsEntry(
         title = Strings.settingsAccountsTitle(),
         summary =
             entrySummary(
-                unusableReason(
-                    deviceSettings,
-                    backend,
-                    ready,
-                    platform.environment.setup,
-                    settings.env?.user,
-                ),
+                unusableReason(deviceSettings, backend, ready),
                 account,
             ),
         endActions = {
@@ -517,13 +495,4 @@ internal fun unusableReason(
     deviceSettings: DeviceSettingsStore,
     backend: String,
     ready: Boolean,
-    setup: SetupState? = null,
-    linuxUser: String? = null,
-): String? =
-    when {
-        ready -> null
-        backend == Backends.LOCAL ->
-            if (setup != null) linuxState(setup, linuxUser).text
-            else hostProblem(deviceSettings, backend)?.text
-        else -> hostProblem(deviceSettings, backend, setup, linuxUser)?.text
-    }
+): String? = if (ready) null else hostProblem(deviceSettings, backend)?.text

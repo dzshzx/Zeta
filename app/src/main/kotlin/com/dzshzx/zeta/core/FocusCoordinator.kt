@@ -339,13 +339,7 @@ internal class FocusCoordinator {
         snapshot.environmentWorking || snapshot.conversations.any { it.active && !it.offline }
 
     private fun needsWakeLock(snapshot: FocusSnapshot): Boolean =
-        snapshot.environmentWorking ||
-            snapshot.phoneCallRunning ||
-            snapshot.conversations.any {
-                it.backend == Backends.LOCAL &&
-                    !it.offline &&
-                    ((it.busy && it.pending == null) || it.backgroundTasks > 0)
-            }
+        snapshot.environmentWorking || snapshot.phoneCallRunning
 
     private fun runningLabels(snapshot: FocusSnapshot): List<String> =
         snapshot.conversations

@@ -3,12 +3,9 @@ package com.dzshzx.zeta.core.hub
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.LinuxEnv
-import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SessionList
@@ -40,7 +37,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -177,7 +173,6 @@ class HubSessionBridgeTest {
                 target = target1,
                 home = home1.path,
                 defaultCwd = home1.path,
-                via = RemoteHost.Via.Direct,
                 hostKey = srv1.hostKey,
                 connected = true,
             )
@@ -188,7 +183,6 @@ class HubSessionBridgeTest {
                 target = target2,
                 home = home2.path,
                 defaultCwd = home2.path,
-                via = RemoteHost.Via.Direct,
                 hostKey = srv2.hostKey,
                 connected = true,
             )
@@ -199,7 +193,6 @@ class HubSessionBridgeTest {
                 target = "zeta-test@127.0.0.1:1",
                 home = "/home/bad",
                 defaultCwd = "/home/bad",
-                via = RemoteHost.Via.Direct,
                 hostKey = host1.hostKey,
                 connected = true,
             )
@@ -284,10 +277,7 @@ class HubSessionBridgeTest {
                 hostKey = badHost.hostKey,
                 agy = "1.5.18",
             )
-        val addedBad =
-            deviceSettings
-                .addRemoteHost(badHost.target, RemoteHost.Via.Direct, badProbe)
-                .getOrThrow()
+        val addedBad = deviceSettings.addRemoteHost(badHost.target, badProbe).getOrThrow()
         assertEquals(Harnesses.AGY, addedBad.defaultHarness)
         deviceSettings.onRemoteHostAdded(addedBad)
         assertEquals(Harnesses.AGY, deviceSettings.defaultHarness(addedBad.host.id))
@@ -322,15 +312,13 @@ class HubSessionBridgeTest {
                 )
                 .also(runtimes::add)
         val deviceSettings = runtime.deviceSettings
-        runtime.settings.env =
-            LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "zeta", 1000, 1000, "/home/zeta", "/home/zeta")
         assertTrue(runtime.host.zetaHub.start() > 0L)
 
-        val probed = runtime.host.ssh.probe(target, RemoteHost.Via.Direct) as RemoteHosts.Probe.Ok
+        val probed = runtime.host.ssh.probe(target) as RemoteHosts.Probe.Ok
         assertNotNull("probe.via 应返回 token", probed.token)
         val added =
             deviceSettings
-                .addRemoteHost(target, RemoteHost.Via.Direct, probed)
+                .addRemoteHost(target, probed)
                 .getOrThrow()
                 .also(deviceSettings::onRemoteHostAdded)
                 .host
@@ -339,19 +327,10 @@ class HubSessionBridgeTest {
 
         deviceSettings.rename(added.id, "工作站甲")
         deviceSettings.setDefaultCwd(added.id, "${remoteHome.path}/work")
-        deviceSettings.rename(Backends.LOCAL, "我的测试机")
         runtime.host.flushSync()
         awaitMain {
             deviceSettings.backendName(added.id) == "工作站甲" &&
-                deviceSettings.defaultCwd(added.id) == "${remoteHome.path}/work" &&
-                deviceSettings.backendName(Backends.LOCAL) == "我的测试机"
-        }
-
-        deviceSettings.rename(Backends.LOCAL, "")
-        runtime.host.flushSync()
-        awaitMain {
-            deviceSettings.customName(Backends.LOCAL) == null &&
-                deviceSettings.backendName(Backends.LOCAL) == runtime.host.deviceName
+                deviceSettings.defaultCwd(added.id) == "${remoteHome.path}/work"
         }
 
         val tmpKey = File(tempDir, "imp_ed25519")
@@ -393,23 +372,14 @@ class HubSessionBridgeTest {
         runtime.host.flushSync()
         awaitMain { deviceSettings.remoteHost(added.id)?.hostKey == newHostKey }
 
-        val viaResult =
-            deviceSettings.changeViaRemote(added.id, RemoteHost.Via.Debian, "deb-alias", null, null)
-        assertTrue("device.setvia 应成功：$viaResult", viaResult.isSuccess)
-        deviceSettings.applyViaChanged(added.id, RemoteHost.Via.Debian, "deb-alias", null, null)
-        awaitMain {
-            val h = deviceSettings.remoteHost(added.id)
-            h?.via == RemoteHost.Via.Debian && h.target == "deb-alias" && h.hostKey == null
-        }
-
         ScheduleStore.update(app) {
             listOf(
                 ScheduledTask(
-                    "t-local",
-                    "本地",
+                    "t-keep",
+                    "其他主机",
                     "hi",
                     ScheduleRule.Daily(LocalTime.of(9, 0)),
-                    backend = Backends.LOCAL,
+                    backend = "r-keep",
                 ),
                 ScheduledTask(
                     "t-remote",
@@ -423,12 +393,12 @@ class HubSessionBridgeTest {
         NotifyRuleStore.update(app) {
             listOf(
                 NotifyRule(
-                    id = "n-local",
-                    name = "本地",
+                    id = "n-keep",
+                    name = "其他主机",
                     packageName = "pkg.a",
                     appLabel = "A",
                     prompt = "p",
-                    backend = Backends.LOCAL,
+                    backend = "r-keep",
                 ),
                 NotifyRule(
                     id = "n-remote",
@@ -444,11 +414,11 @@ class HubSessionBridgeTest {
         deviceSettings.removeRemoteHost(added.id)
         runtime.host.flushSync()
         awaitMain {
-            deviceSettings.remoteHost(added.id) == null && deviceSettings.backend == Backends.LOCAL
+            deviceSettings.remoteHost(added.id) == null && deviceSettings.backend == ""
         }
         assertNull(deviceSettings.remoteHost(added.id))
-        assertEquals(listOf("t-local"), ScheduleStore.load(app).map { it.id })
-        assertEquals(listOf("n-local"), NotifyRuleStore.load(app).map { it.id })
+        assertEquals(emptyList<String>(), ScheduleStore.load(app).map { it.id })
+        assertEquals(emptyList<String>(), NotifyRuleStore.load(app).map { it.id })
     }
 
     @Test
@@ -625,60 +595,5 @@ class HubSessionBridgeTest {
         val refs =
             endCall.params.objectList("sessions").map { "${it.str("backend")}/${it.str("id")}" }
         assertEquals(listOf("r-1/s-live1", "r-2/s-ext"), refs)
-    }
-
-    @Test
-    fun configHostsCallsLocalConfigHostsThroughRealZetaHub() {
-        val client = startRealHubClient(hubDir)
-        val bridge = HubBridge { client }.also(bridges::add)
-
-        val result = bridge.sessions.configHosts()
-        assertTrue("未配本机环境应返回失败：$result", result.isFailure)
-        val msg = result.exceptionOrNull()?.message.orEmpty()
-        assertTrue("失败原因应可读：$msg", msg.isNotBlank())
-    }
-
-    @Test
-    fun needsDebianUsesHubDevicesPatchWithLocalFallback() {
-        val deviceSettings = DeviceSettingsStore(Settings.of(app))
-        assertTrue(deviceSettings.needsDebian(Backends.LOCAL))
-        assertFalse(deviceSettings.needsDebian("dev-direct"))
-        assertFalse(deviceSettings.needsDebian("dev-debian"))
-
-        deviceSettings.applyHubDevices(
-            HubDevicesPatch(
-                full = true,
-                remoteHosts =
-                    listOf(
-                        RemoteHost(
-                            id = "dev-direct",
-                            customName = "直连",
-                            target = "u@direct",
-                            home = "/home/u",
-                            defaultCwd = "/home/u",
-                            via = RemoteHost.Via.Direct,
-                        ),
-                        RemoteHost(
-                            id = "dev-debian",
-                            customName = "经 Debian",
-                            target = "deb-alias",
-                            home = "/home/u",
-                            defaultCwd = "/home/u",
-                            via = RemoteHost.Via.Debian,
-                        ),
-                    ),
-                hasLocalDevice = true,
-                needsDebianByBackend =
-                    mapOf(
-                        Backends.LOCAL to true,
-                        "dev-direct" to false,
-                        "dev-debian" to true,
-                    ),
-            ),
-        )
-        assertTrue(deviceSettings.needsDebian(Backends.LOCAL))
-        assertFalse(deviceSettings.needsDebian("dev-direct"))
-        assertTrue(deviceSettings.needsDebian("dev-debian"))
-        assertFalse(deviceSettings.needsDebian("dev-unknown"))
     }
 }

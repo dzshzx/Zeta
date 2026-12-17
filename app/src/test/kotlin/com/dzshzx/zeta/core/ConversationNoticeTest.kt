@@ -52,7 +52,6 @@ class ConversationNoticeTest {
     private fun runtime(
         transport: InMemoryHubTransport? = null,
     ): Pair<ZetaRuntime, InMemoryHubTransport> {
-        Settings.of(app).env = Fixtures.env
         val resolved = transport ?: InMemoryHubTransport().installDefaultConvHandlers()
         val rt =
             testRuntime(
@@ -63,7 +62,9 @@ class ConversationNoticeTest {
                 keyStore = MemorySshKeyStore(),
                 registerProcess = true,
             )
-        rt.platform.environment.setup = SetupState.Ready
+        rt.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+        rt.deviceSettings.selectBackend(Fixtures.workstation.id)
+        rt.conversations.renewBlank()
         activeRuntime = rt
         return rt to resolved
     }

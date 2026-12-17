@@ -7,9 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
@@ -19,9 +17,9 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 
 /**
- * 换主机的小胶囊：显示侧栏正看着的主机（[DeviceSettingsStore.backend]），点开列出手机和各台远程主机，选一台就换过去 （会话列表、新对话都跟着换，见
+ * 换主机的小胶囊：显示侧栏正看着的远程主机（[DeviceSettingsStore.backend]），点开列出各台远程主机，选一台就换过去 （会话列表、新对话都跟着换，见
  * [DeviceSettingsStore.selectBackend]；各台主机的设置在设置首页里分开列）。还没加远程主机时不显示。 侧栏顶部和新对话的空白页上各有一个。
- * 侧栏顶部那个（[forList]）管会话列表列哪台的：多一项「全部设备」，各台的会话合在一起列（[DeviceSettingsStore.selectAllHosts]），
+ * 侧栏顶部那个（[forList]）管会话列表列哪台的：多于一台主机时多一项「全部设备」，各台的会话合在一起列（[DeviceSettingsStore.selectAllHosts]），
  * 选着它时胶囊上写「全部设备」；空白页上那个只管新对话开在哪台，不改列表列哪些。
  */
 @Composable
@@ -63,20 +61,13 @@ private fun hostMenu(
     val pick: (String) -> Unit =
         if (forList) deviceSettings::listOnly else deviceSettings::selectBackend
     val items =
-        listOf(
+        deviceSettings.remoteHosts.map {
             Triple(
-                Backends.LOCAL,
-                deviceSettings.backendName(Backends.LOCAL),
-                RemoteHosts.LOCAL_SUMMARY,
-            ),
-        ) +
-            deviceSettings.remoteHosts.map {
-                Triple(
-                    it.id,
-                    it.name,
-                    if (it.connected) it.target else Strings.sidebarDeviceDisconnected(it.target),
-                )
-            }
+                it.id,
+                it.name,
+                if (it.connected) it.target else Strings.sidebarDeviceDisconnected(it.target),
+            )
+        }
     val hosts =
         MenuEntry(
             items =
@@ -97,7 +88,8 @@ private fun hostMenu(
             deviceSettings.selectAllHosts()
             onSelected()
         }
-    return if (forList) listOf(allHosts, hosts) else listOf(hosts)
+    return if (forList && deviceSettings.remoteHosts.size > 1) listOf(allHosts, hosts)
+    else listOf(hosts)
 }
 
 fun allHostsLabel(): String = Strings.sidebarAllDevices()
@@ -111,4 +103,4 @@ private fun allHostsEntry(selected: Boolean, onClick: () -> Unit) =
             ),
     )
 
-fun hostIcon(backend: String) = if (backend == Backends.LOCAL) ZetaIcons.Phone else ZetaIcons.Server
+fun hostIcon(backend: String) = ZetaIcons.Server

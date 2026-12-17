@@ -111,8 +111,6 @@ class AnswerRevealNoMotionTest : AnswerRevealHarness(motionScale = 0f) {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }

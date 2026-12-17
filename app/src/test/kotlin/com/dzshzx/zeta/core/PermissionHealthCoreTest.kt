@@ -27,20 +27,18 @@ class PermissionHealthCoreTest {
 
     private val readyInput =
         PermissionEvalInput(
-            setup = SetupState.Ready,
+            hasRoot = true,
             phoneTools = true,
             hasEnabledSchedules = false,
             hasEnabledNotifyRules = false,
-            user = "zeta",
         )
 
     @Test
-    fun allTwelvePermissionsReadyInCanonicalOrder() {
+    fun allElevenPermissionsReadyInCanonicalOrder() {
         val checks = PermissionHealthCore.evaluate(allGood, readyInput)
         assertEquals(
             listOf(
                 PermissionId.Root,
-                PermissionId.Linux,
                 PermissionId.Accessibility,
                 PermissionId.Battery,
                 PermissionId.BackgroundStart,
@@ -62,10 +60,10 @@ class PermissionHealthCoreTest {
         val checks =
             PermissionHealthCore.evaluate(
                 snapshot = null,
-                input = readyInput.copy(setup = SetupState.Checking),
+                input = readyInput.copy(hasRoot = null),
             )
         assertFalse(checks.any { it.id == PermissionId.AutoStart })
-        assertEquals(11, checks.size)
+        assertEquals(10, checks.size)
         assertTrue(checks.all { it.status == PermissionStatus.Checking && !it.rootFixable })
     }
 
@@ -98,7 +96,7 @@ class PermissionHealthCoreTest {
         val noRootOff =
             PermissionHealthCore.evaluate(
                     allGood.copy(accessibilityConnected = false, accessibilityListed = false),
-                    readyInput.copy(setup = SetupState.NoRoot),
+                    readyInput.copy(hasRoot = false),
                 )
                 .first { it.id == PermissionId.Accessibility }
         assertEquals(PermissionStatus.Missing, noRootOff.status)
@@ -137,11 +135,10 @@ class PermissionHealthCoreTest {
     }
 
     @Test
-    fun fixScriptMatrixCoversAllTenFixablePermissionsAndExcludesRootAndLinux() {
+    fun fixScriptMatrixCoversAllTenFixablePermissionsAndExcludesRoot() {
         assertNull(PermissionHealthCore.fixScript(PermissionId.Root, "com.dzshzx.zeta", "0"))
-        assertNull(PermissionHealthCore.fixScript(PermissionId.Linux, "com.dzshzx.zeta", "0"))
 
-        val fixable = PermissionId.entries - setOf(PermissionId.Root, PermissionId.Linux)
+        val fixable = PermissionId.entries - setOf(PermissionId.Root)
         assertEquals(10, fixable.size)
         for (id in fixable) {
             val spec = PermissionHealthCore.fixScript(id, "com.dzshzx.zeta", "0")

@@ -17,18 +17,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.dzshzx.zeta.BuildConfig
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.PermissionStatus
 import com.dzshzx.zeta.core.RemoteHosts
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.hub.BusySendModes
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.SlideInPageStack
 import com.dzshzx.zeta.ui.browser.BrowserActivity
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.SettledPageSet
@@ -52,7 +49,6 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 @Composable
 internal fun SettingsScreen(
     onBack: () -> Unit,
-    onOpenLinux: () -> Unit,
     onRevealSession: (String) -> Unit = {},
     onShowChat: () -> Unit = onBack,
 ) {
@@ -90,7 +86,6 @@ internal fun SettingsScreen(
                     HostSettingsScreen(
                         backend = id,
                         onBack = { host = null },
-                        onOpenLinux = onOpenLinux,
                         onShowChat = {
                             host = null
                             onShowChat()
@@ -107,11 +102,7 @@ internal fun SettingsScreen(
             val closePage: () -> Unit = { if (subPages.lastOrNull() == page) popSubPage() }
             when (page) {
                 SettingsSubPage.Appearance -> AppearanceScreen(onBack = closePage)
-                SettingsSubPage.PermissionHealth ->
-                    PermissionHealthScreen(
-                        onBack = closePage,
-                        onOpenLinux = onOpenLinux,
-                    )
+                SettingsSubPage.PermissionHealth -> PermissionHealthScreen(onBack = closePage)
                 SettingsSubPage.Phone ->
                     PhoneScreen(
                         onBack = closePage,
@@ -337,9 +328,7 @@ private fun BusySendModeRow(deviceSettings: DeviceSettingsStore) {
 
 @Composable
 private fun HostEntry(backend: String, onOpen: () -> Unit) {
-    val settings = LocalSettings.current
     val deviceSettings = LocalDeviceSettings.current
-    val platform = LocalPlatform.current
     val host = deviceSettings.remoteHost(backend)
     val usable = deviceSettings.usable(backend)
     val harness = deviceSettings.defaultHarness(backend)
@@ -349,13 +338,10 @@ private fun HostEntry(backend: String, onOpen: () -> Unit) {
             deviceSettings.refreshClaudeDefaults(backend, harness)
         }
     }
-    val problem =
-        hostProblem(deviceSettings, backend, platform.environment.setup, settings.env?.user)
+    val problem = hostProblem(deviceSettings, backend)
     ArrowPreference(
         title = deviceSettings.backendName(backend),
-        summary =
-            host?.let { RemoteHosts.displayTarget(it.target) + " · " + it.via.label }
-                ?: RemoteHosts.LOCAL_SUMMARY,
+        summary = host?.let { RemoteHosts.displayTarget(it.target) }.orEmpty(),
         startAction = { SettingsIcon(hostIcon(backend)) },
         endActions = {
             when {
@@ -377,14 +363,11 @@ private fun HostEntry(backend: String, onOpen: () -> Unit) {
 @Composable
 private fun PermissionHealthEntry(onOpen: () -> Unit) {
     val settings = LocalSettings.current
-    val deviceSettings = LocalDeviceSettings.current
-    val platform = LocalPlatform.current
     val items =
         PermissionHealth.items(
             rememberPermissionSnapshot(),
             settings,
-            deviceSettings,
-            platform.environment,
+            rememberHasRoot(),
         )
     PermissionHealthRow(items, onOpen)
 }
@@ -430,18 +413,11 @@ internal fun PermissionHealthRow(items: List<PermissionItem>, onOpen: () -> Unit
 internal fun hostProblem(
     deviceSettings: DeviceSettingsStore,
     backend: String,
-    setup: SetupState? = null,
-    linuxUser: String? = null,
 ): HostState? {
     val host = deviceSettings.remoteHost(backend)
     return when {
         deviceSettings.usable(backend) -> null
-        backend == Backends.LOCAL ->
-            if (setup != null) linuxState(setup, linuxUser)
-            else HostState(Strings.commonNotInstalled(), bad = true)
-        host == null -> HostState(Strings.settingsHomeDisconnected())
-        !host.connected -> HostState(Strings.settingsHomeDisconnected())
-        setup == SetupState.Checking -> HostState(Strings.commonChecking())
-        else -> HostState(Strings.settingsHomeDebianNotReady(), bad = true)
+        host == null || !host.connected -> HostState(Strings.settingsHomeDisconnected())
+        else -> null
     }
 }

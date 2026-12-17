@@ -16,7 +16,7 @@ class ConversationCoreTest {
             }
         val bridge = HubBridge { transport }
         try {
-            assertEquals(HostCpu(42, 8), bridge.hostCpu(Backends.LOCAL))
+            assertEquals(HostCpu(42, 8), bridge.hostCpu("r-1"))
             assertEquals(1, transport.recordedCalls.size)
             assertEquals(1, transport.coreCalls("system.cpu").size)
         } finally {

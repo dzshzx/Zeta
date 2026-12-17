@@ -7,10 +7,10 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.testDeviceHarness
+import com.dzshzx.zeta.core.updateRemoteHosts
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
@@ -45,7 +45,7 @@ class PhoneMcpScreenTest : ComposeUiTest() {
                 }
 
         testDeviceHarness(app, transport = transport).use { harness ->
-            harness.settings.env = Fixtures.env
+            harness.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
             compose.setContent {
                 CompositionLocalProvider(
                     LocalSettings provides harness.settings,
@@ -53,7 +53,7 @@ class PhoneMcpScreenTest : ComposeUiTest() {
                     LocalHubBridge provides harness.bridge,
                 ) {
                     PhoneMcpScreen(
-                        backend = Backends.LOCAL,
+                        backend = Fixtures.workstation.id,
                         onBack = {},
                         onOpenToolPermissions = { openedPermHarness.set(it) },
                     )
@@ -91,14 +91,14 @@ class PhoneMcpScreenTest : ComposeUiTest() {
                 }
 
         testDeviceHarness(app, transport = transport).use { harness ->
-            harness.settings.env = Fixtures.env
+            harness.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
             compose.setContent {
                 CompositionLocalProvider(
                     LocalSettings provides harness.settings,
                     LocalDeviceSettings provides harness.deviceSettings,
                     LocalHubBridge provides harness.bridge,
                 ) {
-                    PeerMcpScreen(backend = Backends.LOCAL, onBack = {})
+                    PeerMcpScreen(backend = Fixtures.workstation.id, onBack = {})
                 }
             }
             awaitNodes(hasText(Strings.setupPhoneMcpNeedsUpdate()))
@@ -126,15 +126,15 @@ class PhoneMcpScreenTest : ComposeUiTest() {
                     Json.parseToJsonElement(INITIAL_STATUS)
                 }
         testDeviceHarness(app, transport = transport).use { harness ->
-            harness.settings.env = Fixtures.env
+            harness.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
             compose.setContent {
                 CompositionLocalProvider(
                     LocalSettings provides harness.settings,
                     LocalDeviceSettings provides harness.deviceSettings,
                     LocalHubBridge provides harness.bridge,
                 ) {
-                    if (peer) PeerMcpScreen(backend = Backends.LOCAL, onBack = {})
-                    else PhoneMcpScreen(Backends.LOCAL, {}, {})
+                    if (peer) PeerMcpScreen(backend = Fixtures.workstation.id, onBack = {})
+                    else PhoneMcpScreen(Fixtures.workstation.id, {}, {})
                 }
             }
             val uninstall = Strings.setupPhoneMcpUninstall()

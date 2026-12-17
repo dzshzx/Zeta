@@ -6,11 +6,11 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.testDeviceHarness
+import com.dzshzx.zeta.core.updateRemoteHosts
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
@@ -48,7 +48,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                 ) {
                     ZetaTheme {
                         ClaudeAgentsScreen(
-                            backend = Backends.LOCAL,
+                            backend = Fixtures.workstation.id,
                             harness = Harnesses.CLAUDE,
                             onBack = {},
                         )
@@ -91,7 +91,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                 ) {
                     ZetaTheme {
                         AgyPluginsScreen(
-                            backend = Backends.LOCAL,
+                            backend = Fixtures.workstation.id,
                             harness = Harnesses.AGY,
                             onBack = {},
                         )
@@ -132,7 +132,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                 ) {
                     ZetaTheme {
                         AgyHooksScreen(
-                            backend = Backends.LOCAL,
+                            backend = Fixtures.workstation.id,
                             harness = Harnesses.AGY,
                             onBack = {},
                         )
@@ -169,7 +169,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                 ) {
                     ZetaTheme {
                         ClaudeSkillsScreen(
-                            backend = Backends.LOCAL,
+                            backend = Fixtures.workstation.id,
                             harness = Harnesses.CLAUDE,
                             onBack = {},
                         )
@@ -208,7 +208,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                 ) {
                     ZetaTheme {
                         ClaudeMcpScreen(
-                            backend = Backends.LOCAL,
+                            backend = Fixtures.workstation.id,
                             harness = Harnesses.CLAUDE,
                             onBack = {},
                         )
@@ -239,7 +239,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
             }
 
         testDeviceHarness(app, transport = transport).use { harness ->
-            harness.settings.env = Fixtures.env
+            harness.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
             compose.setContent {
                 CompositionLocalProvider(
                     LocalSettings provides harness.settings,
@@ -248,7 +248,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                 ) {
                     ZetaTheme {
                         ToolPermissionsScreen(
-                            backend = Backends.LOCAL,
+                            backend = Fixtures.workstation.id,
                             harness = Harnesses.CLAUDE,
                             onBack = {},
                         )
@@ -287,7 +287,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
             }
 
         testDeviceHarness(app, transport = transport).use { harness ->
-            harness.settings.env = Fixtures.env
+            harness.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
             compose.setContent {
                 CompositionLocalProvider(
                     LocalSettings provides harness.settings,
@@ -296,7 +296,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                 ) {
                     ZetaTheme {
                         PhoneMcpScreen(
-                            backend = Backends.LOCAL,
+                            backend = Fixtures.workstation.id,
                             onBack = {},
                             onOpenToolPermissions = {},
                         )

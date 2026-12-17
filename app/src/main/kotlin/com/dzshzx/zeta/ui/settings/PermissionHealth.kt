@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -15,15 +16,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.EnvController
-import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionCheck
 import com.dzshzx.zeta.core.PermissionDetail
 import com.dzshzx.zeta.core.PermissionHealthCore
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.PermissionSnapshot
 import com.dzshzx.zeta.core.PermissionStatus
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.i18n.Strings
 import kotlinx.coroutines.Dispatchers
@@ -46,12 +45,11 @@ internal object PermissionHealth {
     fun items(
         snapshot: PermissionSnapshot?,
         settings: Settings,
-        deviceSettings: DeviceSettingsStore,
-        environment: EnvController,
+        hasRoot: Boolean?,
     ): List<PermissionItem> =
         PermissionHealthCore.evaluate(
                 snapshot,
-                PermissionHealthCore.input(settings, deviceSettings, environment),
+                PermissionHealthCore.input(settings, hasRoot),
             )
             .map(::toItem)
 
@@ -83,8 +81,7 @@ internal object PermissionHealth {
             PermissionId.Health ->
                 Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS")
                     .putExtra(Intent.EXTRA_PACKAGE_NAME, pkg)
-            PermissionId.Root,
-            PermissionId.Linux -> null
+            PermissionId.Root -> null
         }?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
@@ -103,7 +100,6 @@ internal object PermissionHealth {
     private fun titleFor(id: PermissionId): String =
         when (id) {
             PermissionId.Root -> Strings.settingsPermRoot()
-            PermissionId.Linux -> Strings.settingsTitleLinux()
             PermissionId.Accessibility -> Strings.settingsPermAccessibility()
             PermissionId.Battery -> Strings.settingsPermBattery()
             PermissionId.BackgroundStart -> Strings.settingsPermBackgroundStart()
@@ -123,21 +119,6 @@ internal object PermissionHealth {
                 Strings.settingsPermRootReadySummary() to Strings.settingsPermGranted()
             PermissionDetail.RootMissing ->
                 Strings.settingsPermRootMissingSummary() to Strings.settingsPermNotGranted()
-            PermissionDetail.LinuxNeedsRoot ->
-                Strings.settingsPermLinuxNeedsRoot() to Strings.settingsPermUnavailable()
-            PermissionDetail.LinuxNotInstalled ->
-                Strings.settingsPermLinuxInstall() to Strings.commonNotInstalled()
-            is PermissionDetail.LinuxSignedOut ->
-                Strings.settingsPermLinuxSignIn(Harnesses.shortTitle(detail.harness)) to
-                    Strings.settingsAccountsSignedOut()
-            is PermissionDetail.LinuxReady ->
-                listOfNotNull(
-                        detail.user,
-                        detail.email,
-                        detail.relay?.let(Strings::settingsAccountsRelayEntry),
-                    )
-                    .joinToString(" · ")
-                    .ifBlank { null } to Strings.settingsPermReady()
             else -> deviceCopyFor(detail)
         }
 
@@ -249,3 +230,10 @@ internal fun rememberPermissionSnapshot(): PermissionSnapshot? {
     }
     return snapshot
 }
+
+@Composable
+internal fun rememberHasRoot(reloadKey: Int = 0): Boolean? =
+    produceState<Boolean?>(null, reloadKey) {
+            value = withContext(Dispatchers.IO) { RootExec.hasRoot() }
+        }
+        .value

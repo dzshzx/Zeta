@@ -76,25 +76,17 @@
   "@chatEmptyGreeting": {
     "description": "新对话空白页的大标题。"
   },
-  "chatNotSignedIn": "当前环境中的 {tool} 尚未登录账号",
-  "@chatNotSignedIn": {
-    "description": "新对话空白页：命令行工具还没登录时的说明。{tool} 为命令行工具全名（Claude Code、Antigravity CLI）。"
-  },
   "chatSignIn": "登录 {tool} 账号",
   "@chatSignIn": {
     "description": "新对话空白页：去登录的按钮。{tool} 为命令行工具简称。"
-  },
-  "chatSignInShort": "登录账号",
-  "@chatSignInShort": {
-    "description": "新对话空白页未登录提示下方的紧凑登录按钮。"
   },
   "chatCwdTitle": "工作目录",
   "@chatCwdTitle": {
     "description": "新对话空白页改工作目录的对话框标题。"
   },
-  "chatCwdLocal": "此对话在 Debian 中的工作目录",
+  "chatCwdLocal": "此对话在远程设备上的工作目录",
   "@chatCwdLocal": {
-    "description": "改工作目录对话框的说明：对话在手机的 Debian 里。"
+    "description": "改工作目录对话框的说明。"
   },
   "chatCwdRemote": "此对话在「{device}」上的工作目录",
   "@chatCwdRemote": {
@@ -709,42 +701,6 @@
   "@chatReadAloud": {
     "description": "回答下面的朗读按钮（读屏说明）。"
   },
-  "chatCheckingEnv": "正在检查环境…",
-  "@chatCheckingEnv": {
-    "description": "聊天页：启动时检查 Linux 环境。"
-  },
-  "chatNeedRoot": "没有 root 权限",
-  "@chatNeedRoot": {
-    "description": "聊天页：没有 root 时的标题，和「没有 Linux 环境」同一个说法。"
-  },
-  "chatNeedRootBody": "需要 root 权限才能进入手机上的 Linux 环境：请在 root 管理器（KernelSU、SukiSU、Magisk）中为 Zeta 授权后重新检查，或连接远程设备。",
-  "@chatNeedRootBody": {
-    "description": "聊天页：没有 root 时的说明，一句话。"
-  },
-  "chatRecheckRoot": "重新检查 root",
-  "@chatRecheckRoot": {
-    "description": "聊天页没有 root 时的主按钮：授权后再查一次 root 权限。和半宽的「连接远程设备」并排，要短。"
-  },
-  "chatRecheckEnv": "重新检查环境",
-  "@chatRecheckEnv": {
-    "description": "聊天页没有 Linux 环境时的按钮：再查一次手机上有没有 Linux 环境（比如在设置里指定了已有的之后）。半宽，要短。"
-  },
-  "chatNoLinuxEnv": "没有 Linux 环境",
-  "@chatNoLinuxEnv": {
-    "description": "聊天页：手机上还没装 Debian 时的标题。"
-  },
-  "chatNoLinuxEnvBody": "Zeta 需要在 Linux 环境中运行：请在手机上安装 Debian（约 1 GB）、在设置中指定已有的 Linux 环境，或连接远程设备。",
-  "@chatNoLinuxEnvBody": {
-    "description": "聊天页：手机上还没装 Debian 时的说明，一句话。"
-  },
-  "chatContinueInstallDebian": "继续安装 Debian",
-  "@chatContinueInstallDebian": {
-    "description": "聊天页的按钮：上次没装完，接着装。半宽，要短。"
-  },
-  "chatInstallDebian": "安装 Debian",
-  "@chatInstallDebian": {
-    "description": "聊天页的按钮：装 Debian。半宽，要短。"
-  },
   "chatOpenSettings": "打开设置",
   "@chatOpenSettings": {
     "description": "聊天页的按钮：去设置。"
@@ -1255,7 +1211,7 @@
   "@composerIntakeProblemsTitle": {
     "description": "分享、选附件时有东西没收下，说明原因的对话框标题。"
   },
-  "composerTooLargeAdvice": "将过大的文件复制到 Linux 会额外占用同等存储空间，Zeta 也无法完整读取。如需让 Zeta 处理，可在「设置 › Linux 环境 › 共享文件夹」中添加其所在目录，再通过附件菜单的「输入路径」引用。",
+  "composerTooLargeAdvice": "将过大的文件直接上传到远程主机会额外占用存储空间，Zeta 也无法完整读取。如需让 Zeta 处理，请先将文件放到远程主机，再通过附件菜单的「输入路径」引用。",
   "@composerTooLargeAdvice": {
     "description": "有文件因为太大没收下时，对话框说明的最后一段。设置里的页面名和附件菜单的「输入路径」要和界面上一致。"
   },
@@ -1567,157 +1523,13 @@
       }
     }
   },
-  "composerPathUnknown": "无法检查：未能进入 Linux 环境",
+  "composerPathUnknown": "无法检查：未能连接到远程主机",
   "@composerPathUnknown": {
     "description": "引用路径：查不了路径在不在。"
-  },
-  "composerFolderPathInvalid": "目录路径无效",
-  "@composerFolderPathInvalid": {
-    "description": "引用文件夹：输入的手机目录路径不对。"
-  },
-  "composerPickerInternalOnly": "仅支持选择内部存储中的文件夹，其他位置请直接输入路径",
-  "@composerPickerInternalOnly": {
-    "description": "引用文件夹：系统选择器选了内部存储以外的地方。"
-  },
-  "composerAttachFolderTitle": "引用文件夹",
-  "@composerAttachFolderTitle": {
-    "description": "引用文件夹对话框的标题。"
-  },
-  "composerShareAndAttach": "共享并引用",
-  "@composerShareAndAttach": {
-    "description": "引用文件夹的确认按钮：先把它加为共享文件夹。"
-  },
-  "composerRestartAndAttach": "重启并引用",
-  "@composerRestartAndAttach": {
-    "description": "引用路径的确认按钮：对话进程要重启才看得到它。"
   },
   "composerAttachRef": "引用",
   "@composerAttachRef": {
     "description": "引用文件夹、路径对话框的确认按钮。"
-  },
-  "composerBrowseFailed": "无法打开此目录（目录不存在，或未获得 root 权限）。请返回上一层，或使用系统文件选择器选择。",
-  "@composerBrowseFailed": {
-    "description": "引用文件夹：列不出这个目录的子文件夹。"
-  },
-  "composerPhoneFolderLabel": "手机上的文件夹",
-  "@composerPhoneFolderLabel": {
-    "description": "引用文件夹对话框里路径输入框的标题。"
-  },
-  "composerLinuxChecking": "正在检查 Linux 环境是否可访问该目录…",
-  "@composerLinuxChecking": {
-    "description": "引用文件夹：正在查选中的目录在 Linux 里看不看得到。"
-  },
-  "composerLinuxPathIs": "在 Linux 中的路径为 {path}",
-  "@composerLinuxPathIs": {
-    "description": "引用文件夹：选中的目录在 Linux 里的路径。",
-    "placeholders": {
-      "path": {
-        "type": "String",
-        "example": "/mnt/shared/Download"
-      }
-    }
-  },
-  "composerLinuxPathNeedsRestart": "在 Linux 中的路径为 {path}，但当前对话的 Zeta 进程在添加该共享文件夹之前启动，{hint}",
-  "@composerLinuxPathNeedsRestart": {
-    "description": "引用文件夹：目录已共享，但对话进程看不到它。hint 是 composerRestartHintIdle 或 composerRestartHintBusy。",
-    "placeholders": {
-      "path": {
-        "type": "String",
-        "example": "/mnt/shared/Download"
-      },
-      "hint": {
-        "type": "String",
-        "example": "要重启一次才看得到（对话内容不变）"
-      }
-    }
-  },
-  "composerStartedBeforeShare": "当前对话的 Zeta 进程在添加该共享文件夹之前启动，{hint}",
-  "@composerStartedBeforeShare": {
-    "description": "引用路径：路径在共享文件夹里，但对话进程看不到它。hint 同上。",
-    "placeholders": {
-      "hint": {
-        "type": "String",
-        "example": "要重启一次才看得到（对话内容不变）"
-      }
-    }
-  },
-  "composerRestartHintIdle": "需要重启一次才能访问（对话内容不变）",
-  "@composerRestartHintIdle": {
-    "description": "接在「之前启动的，」后面：对话闲着，重启一次就行。"
-  },
-  "composerRestartHintBusy": "需等待本轮结束并重启一次才能访问",
-  "@composerRestartHintBusy": {
-    "description": "接在「之前启动的，」后面：这一轮还在进行。"
-  },
-  "composerNotVisibleCantShare": "Linux 环境无法访问该文件夹，也无法设为共享：{reason}",
-  "@composerNotVisibleCantShare": {
-    "description": "引用文件夹：目录不在共享文件夹里，又不能加。",
-    "placeholders": {
-      "reason": {
-        "type": "String",
-        "example": "名字已被占用"
-      }
-    }
-  },
-  "composerNeedsShare": "Linux 环境无法访问该文件夹。设为共享文件夹后，Zeta 可在 {path} 读取。",
-  "@composerNeedsShare": {
-    "description": "引用文件夹：目录要先共享；对话进程还没起来。",
-    "placeholders": {
-      "path": {
-        "type": "String",
-        "example": "/mnt/shared/Download"
-      }
-    }
-  },
-  "composerNeedsShareRestart": "Linux 环境无法访问该文件夹。设为共享文件夹后，Zeta 可在 {path} 读取；当前对话的 Zeta 进程将重启一次（对话内容不变）。",
-  "@composerNeedsShareRestart": {
-    "description": "引用文件夹：目录要先共享，对话闲着，会重启一次。",
-    "placeholders": {
-      "path": {
-        "type": "String",
-        "example": "/mnt/shared/Download"
-      }
-    }
-  },
-  "composerNeedsShareWait": "Linux 环境无法访问该文件夹。设为共享文件夹后，Zeta 可在 {path} 读取；需等待本轮结束并重启当前对话的 Zeta 进程后才能访问。",
-  "@composerNeedsShareWait": {
-    "description": "引用文件夹：目录要先共享，这一轮还在进行。",
-    "placeholders": {
-      "path": {
-        "type": "String",
-        "example": "/mnt/shared/Download"
-      }
-    }
-  },
-  "composerNotRun": "未能执行",
-  "@composerNotRun": {
-    "description": "让核心换成看得到新挂载的那个时出了错、又没有具体原因时的兜底说明。"
-  },
-  "composerRenewFailed": "未能让 Zeta 访问新的共享文件夹：{reason}",
-  "@composerRenewFailed": {
-    "description": "引用文件夹、路径：重启对话进程换核心没成。",
-    "placeholders": {
-      "reason": {
-        "type": "String",
-        "example": "连接超时"
-      }
-    }
-  },
-  "composerNoLinuxEnv": "尚未配置 Linux 环境",
-  "@composerNoLinuxEnv": {
-    "description": "引用文件夹：手机上还没装 Linux 环境。"
-  },
-  "composerSharedButDenied": "已设为共享文件夹，但 Linux 用户无权读取",
-  "@composerSharedButDenied": {
-    "description": "引用文件夹：加了共享文件夹，Linux 用户读不了。"
-  },
-  "composerSharedButUnknown": "已设为共享文件夹，但无法检查读取权限",
-  "@composerSharedButUnknown": {
-    "description": "引用文件夹：加了共享文件夹，查不了。"
-  },
-  "composerSharedButNotMounted": "已设为共享文件夹，但尚未挂载",
-  "@composerSharedButNotMounted": {
-    "description": "引用文件夹：加了共享文件夹，没有挂上。"
   },
   "composerAttachPathOnTitle": "引用「{device}」上的路径",
   "@composerAttachPathOnTitle": {
@@ -1729,23 +1541,9 @@
       }
     }
   },
-  "composerAttachLinuxPathTitle": "引用 Linux 路径",
-  "@composerAttachLinuxPathTitle": {
-    "description": "引用路径对话框的标题：对话在手机上。"
-  },
   "composerAttachPathRemoteSummary": "输入该设备上文件或文件夹的绝对路径，Zeta 将直接读取。",
   "@composerAttachPathRemoteSummary": {
     "description": "引用路径对话框的说明：远程设备。"
-  },
-  "composerAttachPathLocalSummary": "输入 Linux 环境中文件或文件夹的绝对路径，Zeta 将直接读取。手机上的目录先设为共享文件夹，就能在 Linux 的 {root} 下找到。",
-  "@composerAttachPathLocalSummary": {
-    "description": "引用路径对话框的说明：手机上的 Linux 环境。",
-    "placeholders": {
-      "root": {
-        "type": "String",
-        "example": "/mnt/shared"
-      }
-    }
   },
   "composerKindFolder": "文件夹",
   "@composerKindFolder": {
@@ -1759,16 +1557,6 @@
   "@composerKindChecking": {
     "description": "引用路径输入框末尾：正在查。"
   },
-  "composerPhonePathMapped": "手机路径，将引用 Linux 中的 {path}",
-  "@composerPhonePathMapped": {
-    "description": "引用路径：输入的是手机上的路径，换成了 Linux 里对应的。",
-    "placeholders": {
-      "path": {
-        "type": "String",
-        "example": "/mnt/shared/Download"
-      }
-    }
-  },
   "composerPathBadChars": "路径不能包含双引号或控制字符",
   "@composerPathBadChars": {
     "description": "引用路径：输入的路径有不许的字符。"
@@ -1776,10 +1564,6 @@
   "composerPathNotAbsolute": "请输入以 / 开头的绝对路径",
   "@composerPathNotAbsolute": {
     "description": "引用路径：输入的不是绝对路径。"
-  },
-  "composerPathOnPhoneNotShared": "Linux 环境中不存在该路径。这是手机内部存储中的目录，请先在设置中将其（或上层目录）设为共享文件夹",
-  "@composerPathOnPhoneNotShared": {
-    "description": "引用路径：输入的是手机内部存储里还没共享的目录。"
   },
   "composerNoSpeechHeard": "未检测到语音",
   "@composerNoSpeechHeard": {
@@ -2260,10 +2044,6 @@
   "@sidebarRenameConfirm": {
     "description": "改标题对话框的确认按钮。"
   },
-  "sidebarLookupLinux": "Linux 环境",
-  "@sidebarLookupLinux": {
-    "description": "「没查到这个对话（…没有响应）」里说的手机本机。"
-  },
   "sidebarLookupNoResponse": "未找到该对话（{who}无响应）",
   "@sidebarLookupNoResponse": {
     "description": "按会话 id 打开对话（比如从通知点进来）查不到时的提示：who 是「Linux 环境」或「「设备名」」。",
@@ -2529,7 +2309,7 @@
       }
     }
   },
-  "scheduleCwdNotAbsolute": "工作目录请填写 Linux 环境中的绝对路径",
+  "scheduleCwdNotAbsolute": "工作目录请填写远程主机上的绝对路径",
   "@scheduleCwdNotAbsolute": {
     "description": "定时任务不能保存的原因：工作目录不是绝对路径。"
   },
@@ -2798,14 +2578,6 @@
   "@scheduleFallbackName": {
     "description": "查不到任务名、对话也没标题时通知里对定时任务的叫法。"
   },
-  "coreNoLinuxEnv": "暂无可用的 Linux 环境",
-  "@coreNoLinuxEnv": {
-    "description": "要用手机里的 Linux 环境（Debian）做事、但还没装好或没配置时的错误提示。"
-  },
-  "coreLinuxEnvNoResponse": "Linux 环境没有响应",
-  "@coreLinuxEnvNoResponse": {
-    "description": "在手机的 Linux 环境里执行命令没有结果（超时或进不去）时的错误提示。"
-  },
   "coreStorageAppCacheTitle": "应用缓存",
   "@coreStorageAppCacheTitle": {
     "description": "设置「存储」页能清理的一类：Zeta 自己在 Android 缓存目录里的文件。"
@@ -2834,7 +2606,7 @@
   "@coreStorageZetaFilesTitle": {
     "description": "存储页能清理的一类：发给 Claude 的文件在 Linux 环境里的副本。"
   },
-  "coreStorageZetaFilesWhat": "对话中发送的文件在 Linux 环境中的副本",
+  "coreStorageZetaFilesWhat": "对话中发送的文件在远程主机上的副本",
   "@coreStorageZetaFilesWhat": {
     "description": "存储页确认框「删除：」后面：附件删什么。不带句号。"
   },
@@ -2921,54 +2693,6 @@
   "coreStorageClaudeTelemetryWhat": "发送失败、等待重试的使用统计数据（~/.claude/telemetry）",
   "@coreStorageClaudeTelemetryWhat": {
     "description": "存储页确认框「删除：」后面。不带句号。"
-  },
-  "coreStorageAptTitle": "apt 缓存",
-  "@coreStorageAptTitle": {
-    "description": "存储页能清理的一类：Debian 里 apt 的缓存。apt 是程序名，保持小写。"
-  },
-  "coreStorageAptWhat": "apt 下载的软件包与索引缓存（以 root 执行 apt-get clean），后续安装软件时会重新下载",
-  "@coreStorageAptWhat": {
-    "description": "存储页确认框「删除：」后面。不带句号。"
-  },
-  "coreStorageAptKept": "正在安装软件时跳过整项清理",
-  "@coreStorageAptKept": {
-    "description": "存储页确认框「不删：」后面。不带句号。"
-  },
-  "coreStorageNpmTitle": "npm 缓存",
-  "@coreStorageNpmTitle": {
-    "description": "存储页能清理的一类：npm 的缓存。"
-  },
-  "coreStorageNpmWhat": "npm 的下载缓存与日志（~/.npm/_cacache、_logs），清理范围与 npm cache clean 一致",
-  "@coreStorageNpmWhat": {
-    "description": "存储页确认框「删除：」后面。不带句号。"
-  },
-  "coreStorageNpmKept": "npx 安装的包（~/.npm/_npx），MCP 服务可能正从中运行；npm 启动不足十分钟时跳过整项清理",
-  "@coreStorageNpmKept": {
-    "description": "存储页确认框「不删：」后面。不带句号。"
-  },
-  "coreStoragePipTitle": "pip 缓存",
-  "@coreStoragePipTitle": {
-    "description": "存储页能清理的一类：pip 的缓存。"
-  },
-  "coreStoragePipWhat": "pip 的下载和构建缓存（~/.cache/pip）",
-  "@coreStoragePipWhat": {
-    "description": "存储页确认框「删除：」后面。不带句号。"
-  },
-  "coreStoragePipKept": "pip 正在运行时跳过整项清理",
-  "@coreStoragePipKept": {
-    "description": "存储页确认框「不删：」后面。不带句号。"
-  },
-  "coreStorageTmpTitle": "临时文件",
-  "@coreStorageTmpTitle": {
-    "description": "存储页能清理的一类：Debian /tmp 里的临时文件。"
-  },
-  "coreStorageTmpWhat": "Debian 的 /tmp 目录中属于当前用户的临时文件，包括命令输出与工具草稿目录",
-  "@coreStorageTmpWhat": {
-    "description": "存储页确认框「删除：」后面。不带句号。"
-  },
-  "coreStorageTmpKept": "一天内修改过的文件、有进程正在打开或占用目录的文件、包含套接字的目录（tmux、ssh 等）以及进行中的对话文件",
-  "@coreStorageTmpKept": {
-    "description": "存储页确认框「不删：」后面。不带句号。"
   },
   "coreStoragePartProjects": "项目中的同名目录",
   "@coreStoragePartProjects": {
@@ -3146,23 +2870,6 @@
   "coreStorageCleanFailed": "清理失败",
   "@coreStorageCleanFailed": {
     "description": "存储页清理失败、核心没给原因时的提示。"
-  },
-  "coreStorageBusyMaintenance": "安装或维护",
-  "@coreStorageBusyMaintenance": {
-    "description": "存储页清 apt 缓存时，应用正在装软件或做环境维护：填进「{tool} 正在运行，这次没有清理…」的 tool。"
-  },
-  "coreStorageAptFailed": "apt-get clean 执行失败",
-  "@coreStorageAptFailed": {
-    "description": "存储页清 apt 缓存失败、没有输出原因时的提示。"
-  },
-  "coreStorageAptFailedReason": "apt-get clean 执行失败：{reason}",
-  "@coreStorageAptFailedReason": {
-    "description": "存储页清 apt 缓存失败的提示，带 apt 输出的最后一行（原文）。",
-    "placeholders": {
-      "reason": {
-        "type": "String"
-      }
-    }
   },
   "coreChannelService": "后台运行",
   "@coreChannelService": {
@@ -3344,159 +3051,13 @@
       }
     }
   },
-  "coreInstallCheck": "检查设备",
-  "@coreInstallCheck": {
-    "description": "安装 Linux 环境的一步：检查设备。"
-  },
-  "coreInstallDownload": "下载 Debian 13",
-  "@coreInstallDownload": {
-    "description": "安装 Linux 环境的一步：下载 Debian 13。"
-  },
-  "coreInstallExtract": "解压并配置",
-  "@coreInstallExtract": {
-    "description": "安装 Linux 环境的一步：解压并配置。"
-  },
-  "coreInstallTools": "安装常用工具",
-  "@coreInstallTools": {
-    "description": "安装 Linux 环境的一步：装常用工具。"
-  },
-  "coreInstallUser": "创建用户",
-  "@coreInstallUser": {
-    "description": "安装 Linux 环境的一步：建 Linux 用户。"
-  },
-  "coreInstallClaude": "安装 Claude Code",
-  "@coreInstallClaude": {
-    "description": "安装 Linux 环境的一步：装 Claude Code。"
-  },
-  "coreInstallInterrupted": "安装中断",
-  "@coreInstallInterrupted": {
-    "description": "安装 Linux 环境意外中断、没有更具体原因时的错误。"
-  },
-  "coreInstallUnsupportedAbi": "暂不支持这台设备的架构：{abi}",
-  "@coreInstallUnsupportedAbi": {
-    "description": "安装 Linux 环境：设备的 CPU 架构没有对应的 Debian 包。",
-    "placeholders": {
-      "abi": {
-        "type": "String",
-        "example": "x86"
-      }
-    }
-  },
-  "coreInstallUnknownAbi": "未知",
-  "@coreInstallUnknownAbi": {
-    "description": "安装 Linux 环境：读不到设备 CPU 架构时填进「暂不支持这台设备的架构」。"
-  },
-  "coreInstallNoRoot": "未获得 root 权限，请先在 root 管理器中为 Zeta 授权",
-  "@coreInstallNoRoot": {
-    "description": "安装 Linux 环境：Zeta 没有 root 权限。"
-  },
-  "coreInstallNoUser": "未找到刚创建的用户",
-  "@coreInstallNoUser": {
-    "description": "安装 Linux 环境：建好用户后读不到它。"
-  },
-  "coreCancelled": "已取消",
-  "@coreCancelled": {
-    "description": "操作被用户取消了（安装、导入、导出等）。"
-  },
-  "coreInstallScriptFailed": "无法启动安装脚本：{error}",
-  "@coreInstallScriptFailed": {
-    "description": "安装 Linux 环境：安装脚本起不来。error 是系统给的原文。",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "coreInstallStepFailed": "「{step}」失败（退出码 {code}）",
-  "@coreInstallStepFailed": {
-    "description": "安装 Linux 环境的一步失败了，脚本没给原因；后面可能接几行脚本输出。",
-    "placeholders": {
-      "step": {
-        "type": "String",
-        "example": "安装常用工具"
-      },
-      "code": {
-        "type": "int"
-      }
-    }
-  },
-  "coreStartFailed": "启动失败",
-  "@coreStartFailed": {
-    "description": "环境维护、装可选工具等命令起不来、系统没给原因时的错误。"
-  },
-  "coreToolVersionUnknown": "版本未知",
-  "@coreToolVersionUnknown": {
-    "description": "Linux 环境页可选工具的版本：工具装了，但不是 Zeta 装的，读不出版本。"
-  },
-  "coreMaintainRepair": "修复环境",
-  "@coreMaintainRepair": {
-    "description": "Linux 环境页维护卡片的标题：正在修复软件包、补齐常用工具。"
-  },
-  "coreMaintainUpdateClaude": "更新 Claude Code",
-  "@coreMaintainUpdateClaude": {
-    "description": "Linux 环境页维护卡片的标题：正在更新 Claude Code。"
-  },
   "coreFailed": "操作失败",
   "@coreFailed": {
     "description": "操作失败、没有更具体的原因时的说法。"
   },
-  "coreSshStart": "启动 SSH 服务",
-  "@coreSshStart": {
-    "description": "Linux 环境页维护卡片的标题：启动 Debian 里的 SSH 服务（失败时显示）。"
-  },
-  "coreSshStop": "停止 SSH 服务",
-  "@coreSshStop": {
-    "description": "Linux 环境页维护卡片的标题：停止 SSH 服务（失败时显示）。"
-  },
-  "coreSshAutostart": "开机自动启动",
-  "@coreSshAutostart": {
-    "description": "Linux 环境页维护卡片的标题：设置 SSH 服务开机自启（失败时显示）。"
-  },
-  "coreSshSetup": "安装 SSH 服务",
-  "@coreSshSetup": {
-    "description": "Linux 环境页维护卡片的标题：安装 SSH 服务。"
-  },
-  "coreSshAddKey": "添加公钥",
-  "@coreSshAddKey": {
-    "description": "Linux 环境页维护卡片的标题：往 authorized_keys 加一把公钥。"
-  },
-  "coreOptionalUpdate": "更新 {tool}",
-  "@coreOptionalUpdate": {
-    "description": "Linux 环境页维护卡片的标题：更新 Zeta 装的可选工具。",
-    "placeholders": {
-      "tool": {
-        "type": "String",
-        "example": "Go"
-      }
-    }
-  },
-  "coreOptionalInstall": "安装 {tool}",
-  "@coreOptionalInstall": {
-    "description": "Linux 环境页维护卡片的标题：安装可选工具。",
-    "placeholders": {
-      "tool": {
-        "type": "String",
-        "example": "Go"
-      }
-    }
-  },
-  "coreOptionalRemove": "卸载 {tool}",
-  "@coreOptionalRemove": {
-    "description": "Linux 环境页维护卡片的标题：卸载 Zeta 装的可选工具。",
-    "placeholders": {
-      "tool": {
-        "type": "String",
-        "example": "Go"
-      }
-    }
-  },
   "coreMaintainLogout": "退出登录",
   "@coreMaintainLogout": {
     "description": "Linux 环境页维护卡片的标题：Claude Code 退出登录。"
-  },
-  "coreOptionalApk": "APK 分析",
-  "@coreOptionalApk": {
-    "description": "可选工具的名字：apktool、jadx、smali 这套 APK 分析工具。"
   },
   "coreResultNoAnswer": "本轮没有文字回复。",
   "@coreResultNoAnswer": {
@@ -3505,180 +3066,6 @@
   "coreShareImage": "分享图片",
   "@coreShareImage": {
     "description": "分享图片时系统选择器的标题。"
-  },
-  "coreFilesCantReadPath": "无法读取该路径",
-  "@coreFilesCantReadPath": {
-    "description": "Linux 文件浏览：列不出这个目录、没有更具体的原因。"
-  },
-  "coreFilesCantReadFile": "无法读取该文件",
-  "@coreFilesCantReadFile": {
-    "description": "Linux 文件浏览：预览不了这个文件、没有更具体的原因。"
-  },
-  "coreFilesMissing": "路径不存在",
-  "@coreFilesMissing": {
-    "description": "Linux 文件浏览：路径不存在。"
-  },
-  "coreFilesNotDir": "不是目录",
-  "@coreFilesNotDir": {
-    "description": "Linux 文件浏览：要列的不是目录。"
-  },
-  "coreFilesNotFile": "不是普通文件",
-  "@coreFilesNotFile": {
-    "description": "Linux 文件浏览：要预览的不是普通文件。"
-  },
-  "coreFilesDeniedUser": "无权读取（Linux 用户无此目录访问权限）",
-  "@coreFilesDeniedUser": {
-    "description": "Linux 文件浏览：Linux 用户没有权限读这里。"
-  },
-  "coreFilesImportInterrupted": "导入中断",
-  "@coreFilesImportInterrupted": {
-    "description": "往 Linux 环境导入文件时意外中断、没有更具体的原因。"
-  },
-  "coreFilesImportFailed": "「{name}」导入失败：{problem}",
-  "@coreFilesImportFailed": {
-    "description": "往 Linux 环境导入文件：这个文件失败了，后面是原因。",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "a.txt"
-      },
-      "problem": {
-        "type": "String"
-      }
-    }
-  },
-  "coreFilesCancelledImported": "已取消，已导入 {count} 个文件",
-  "@coreFilesCancelledImported": {
-    "description": "往 Linux 环境导入文件：用户取消了，取消前已经导进去几个。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "coreFilesImportedThenFailed": "已导入 {count} 个文件；{failure}",
-  "@coreFilesImportedThenFailed": {
-    "description": "往 Linux 环境导入文件：导了几个后有一个失败；failure 是「“文件名”没有导入：原因」那句。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "failure": {
-        "type": "String"
-      }
-    }
-  },
-  "coreFilesImportedOne": "已导入 {name}",
-  "@coreFilesImportedOne": {
-    "description": "往 Linux 环境导入文件：导入了一个。",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "a.txt"
-      }
-    }
-  },
-  "coreFilesImportedCount": "已导入 {count} 个文件",
-  "@coreFilesImportedCount": {
-    "description": "往 Linux 环境导入文件：导入了几个。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "coreFilesCantReadSource": "无法读取该文件",
-  "@coreFilesCantReadSource": {
-    "description": "往 Linux 环境导入文件：读不了用户选的文件。"
-  },
-  "coreFilesCantEnterDir": "无法进入目录 {dir}",
-  "@coreFilesCantEnterDir": {
-    "description": "往 Linux 环境导入文件：进不了目标目录。",
-    "placeholders": {
-      "dir": {
-        "type": "String",
-        "example": "/workspace"
-      }
-    }
-  },
-  "coreFilesNoWriteDir": "无权写入 {dir}",
-  "@coreFilesNoWriteDir": {
-    "description": "往 Linux 环境导入文件：目标目录没有写权限。",
-    "placeholders": {
-      "dir": {
-        "type": "String",
-        "example": "/workspace"
-      }
-    }
-  },
-  "coreFilesWriteFailedSpace": "写入失败，可能是存储空间不足",
-  "@coreFilesWriteFailedSpace": {
-    "description": "往 Linux 环境导入文件：写不进去，可能是空间不够。"
-  },
-  "coreFilesExitCode": "退出码 {code}",
-  "@coreFilesExitCode": {
-    "description": "导入、导出文件失败、没有输出原因时只说退出码。",
-    "placeholders": {
-      "code": {
-        "type": "int"
-      }
-    }
-  },
-  "coreFilesExportInterrupted": "导出中断",
-  "@coreFilesExportInterrupted": {
-    "description": "从 Linux 环境导出文件时意外中断、没有更具体的原因。"
-  },
-  "coreFilesExported": "已导出 {name}",
-  "@coreFilesExported": {
-    "description": "从 Linux 环境导出文件：成功了。",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "a.txt"
-      }
-    }
-  },
-  "coreFilesExportFailed": "「{name}」导出失败：{problem}",
-  "@coreFilesExportFailed": {
-    "description": "从 Linux 环境导出文件：失败了，后面是原因。",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "a.txt"
-      },
-      "problem": {
-        "type": "String"
-      }
-    }
-  },
-  "coreFilesCantWriteDestination": "无法写入所选位置",
-  "@coreFilesCantWriteDestination": {
-    "description": "从 Linux 环境导出文件：系统文件选择器里选的位置写不进去。"
-  },
-  "coreFilesDenied": "没有权限读取",
-  "@coreFilesDenied": {
-    "description": "从 Linux 环境导出文件：Linux 用户没有权限读这个文件。"
-  },
-  "coreFilesWriteFailed": "写入失败：{error}",
-  "@coreFilesWriteFailed": {
-    "description": "从 Linux 环境导出文件：写到选好的位置时出错，error 是系统原文。",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "coreUnknownReason": "未知原因",
-  "@coreUnknownReason": {
-    "description": "出错但系统没给原因时填的说法。"
-  },
-  "coreFilesReadInterrupted": "读取中断",
-  "@coreFilesReadInterrupted": {
-    "description": "从 Linux 环境导出文件：读到一半断了，没有退出码。"
-  },
-  "coreCantEnterLinuxEnv": "无法进入 Linux 环境",
-  "@coreCantEnterLinuxEnv": {
-    "description": "在设备上起命令时进程没起来（进不去环境）的原因。 ¦"
   },
   "coreNotConnected": "未连接",
   "@coreNotConnected": {
@@ -3700,16 +3087,6 @@
   "@coreHandoffBadReply": {
     "description": "接管时核心答的内容认不出（接在「接管失败：」后面）。 ¦"
   },
-  "coreCwdNoticeLocal": "对话未启动：Linux 环境中无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。",
-  "@coreCwdNoticeLocal": {
-    "description": "手机本机的工作目录进不去时聊天页上的提示。",
-    "placeholders": {
-      "cwd": {
-        "type": "String",
-        "example": "/workspace/zeta"
-      }
-    }
-  },
   "coreCwdNoticeRemote": "对话未启动：在「{host}」上无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。",
   "@coreCwdNoticeRemote": {
     "description": "远程设备上的工作目录进不去时聊天页上的提示。",
@@ -3721,16 +3098,6 @@
       "cwd": {
         "type": "String",
         "example": "/home/me/zeta"
-      }
-    }
-  },
-  "coreCwdMissingLocal": "Linux 环境中不存在目录 {path}",
-  "@coreCwdMissingLocal": {
-    "description": "设工作目录时，手机本机上没有这个目录。",
-    "placeholders": {
-      "path": {
-        "type": "String",
-        "example": "/workspace/zeta"
       }
     }
   },
@@ -3755,16 +3122,6 @@
       "path": {
         "type": "String",
         "example": "/workspace/notes.md"
-      }
-    }
-  },
-  "coreCwdDeniedLocal": "无权访问 Linux 环境中的 {path}",
-  "@coreCwdDeniedLocal": {
-    "description": "设工作目录时，手机本机上这个目录进不去。",
-    "placeholders": {
-      "path": {
-        "type": "String",
-        "example": "/root"
       }
     }
   },
@@ -3858,14 +3215,6 @@
   "@coreEffortMax": {
     "description": "思考强度的一档。 ¦"
   },
-  "coreHostViaDebian": "经手机 Debian",
-  "@coreHostViaDebian": {
-    "description": "远程设备的连法：经手机 Debian 里的 OpenSSH。也接在「已改成」「正在……连接」这类句子里。 ¦"
-  },
-  "coreHostViaDirect": "Zeta 直连",
-  "@coreHostViaDirect": {
-    "description": "远程设备的连法：Zeta 用自带的 SSH 直连。 ¦"
-  },
   "coreHostNameTooLong": "名称过长",
   "@coreHostNameTooLong": {
     "description": "给设备起的名字超过 40 个字。 ¦"
@@ -3879,10 +3228,6 @@
         "example": "nas"
       }
     }
-  },
-  "coreHostLocalSummary": "手机里的 Debian",
-  "@coreHostLocalSummary": {
-    "description": "手机本机在设备清单里的小字：它的 Claude Code 跑在哪。 ¦"
   },
   "coreHostOffNote": "已断开，设备上的对话仍在继续运行",
   "@coreHostOffNote": {
@@ -3910,33 +3255,15 @@
   "@coreHostDirectHint": {
     "description": "直连的地址写法，接在添加设备的说明后面。 ¦"
   },
-  "coreHostDebianHint": "地址格式为 用户@主机[:端口]，也可填写手机 Debian 中 ~/.ssh/config 里的别名",
-  "@coreHostDebianHint": {
-    "description": "经 Debian 连的地址写法，接在添加设备的说明后面。 ¦"
-  },
-  "coreHostDebianTimeout": "手机 Debian 没有响应（超时）",
-  "@coreHostDebianTimeout": {
-    "description": "读 ~/.ssh/config 里的别名时手机 Debian 没响应。 ¦"
-  },
-  "coreHostDebianExit": "无法进入手机 Debian（退出码 {code}）",
-  "@coreHostDebianExit": {
-    "description": "读 ~/.ssh/config 里的别名时进不去手机 Debian。",
-    "placeholders": {
-      "code": {
-        "type": "String",
-        "example": "1"
-      }
-    }
-  },
-  "coreSshKeyRejected": "对方主机拒绝了手机 Debian 中的 SSH 密钥（Permission denied）",
+  "coreSshKeyRejected": "对方主机拒绝了 SSH 密钥（Permission denied）",
   "@coreSshKeyRejected": {
-    "description": "经 Debian 连远程设备时 ssh 报的原因，翻成一句话。 ¦"
+    "description": "连远程设备时 ssh 报的原因，翻成一句话。"
   },
   "coreSshHostNotFound": "无法找到该设备（地址解析失败）",
   "@coreSshHostNotFound": {
     "description": "同上：地址解析失败。 ¦"
   },
-  "coreSshHostKeyChanged": "主机密钥与已记录的不一致，请先在 Debian 中核对 ~/.ssh/known_hosts",
+  "coreSshHostKeyChanged": "主机密钥与已记录的不一致，请先核对远程主机的指纹",
   "@coreSshHostKeyChanged": {
     "description": "同上：主机密钥变了。 ¦"
   },
@@ -3948,49 +3275,9 @@
   "@coreSshUnreachable": {
     "description": "同上：网络不通。 ¦"
   },
-  "coreSharedPathInvalid": "目录路径无效",
-  "@coreSharedPathInvalid": {
-    "description": "添加共享文件夹时路径不对。 ¦"
-  },
-  "coreSharedNotAllowed": "该目录不能共享",
-  "@coreSharedNotAllowed": {
-    "description": "添加共享文件夹时选了不许共享的目录。 ¦"
-  },
-  "coreSharedAlready": "该目录已共享",
-  "@coreSharedAlready": {
-    "description": "添加共享文件夹时这个目录已经共享过。 ¦"
-  },
-  "coreSharedMax": "最多配置 {max} 个共享文件夹",
-  "@coreSharedMax": {
-    "description": "共享文件夹已经到上限。",
-    "placeholders": {
-      "max": {
-        "type": "int",
-        "example": "8"
-      }
-    }
-  },
-  "coreSharedNameRule": "仅限 1–48 个字母、数字、点、下划线或连字符",
-  "@coreSharedNameRule": {
-    "description": "共享文件夹的挂载名写法不对。 ¦"
-  },
-  "coreSharedNameTaken": "挂载名已被使用",
-  "@coreSharedNameTaken": {
-    "description": "共享文件夹的挂载名重了。 ¦"
-  },
-  "coreHelperTimeout": "Linux 环境没有响应（超时）",
+  "coreHelperTimeout": "远程主机没有响应（超时）",
   "@coreHelperTimeout": {
     "description": "在设备上跑 zeta-helper 超时。 ¦"
-  },
-  "coreHelperExit": "zeta-helper 出错（退出码 {code}）",
-  "@coreHelperExit": {
-    "description": "zeta-helper 失败、标准错误里什么也没有。",
-    "placeholders": {
-      "code": {
-        "type": "String",
-        "example": "1"
-      }
-    }
   },
   "coreIntakeScreenshots": "{count, plural, =1 {一张截屏} other {# 张截屏}}",
   "@coreIntakeScreenshots": {
@@ -4110,10 +3397,6 @@
       }
     }
   },
-  "coreHubNoLinuxEnv": "尚未配置 Linux 环境，请前往设置检查",
-  "@coreHubNoLinuxEnv": {
-    "description": "手机本机的 Linux 环境还没装好。 ¦"
-  },
   "coreHubHostRemoved": "该远程设备已从设置中移除",
   "@coreHubHostRemoved": {
     "description": "对话所在的远程设备已经删了。 ¦"
@@ -4127,20 +3410,6 @@
         "example": "nas"
       }
     }
-  },
-  "coreHubHostNoDebian": "「{host}」需经手机 Debian 连接，但 Debian 环境尚未就绪",
-  "@coreHubHostNoDebian": {
-    "description": "远程设备经手机 Debian 连，但手机的 Debian 还没就绪。",
-    "placeholders": {
-      "host": {
-        "type": "String",
-        "example": "nas"
-      }
-    }
-  },
-  "coreHubPhoneLinuxNotReady": "手机中的 Linux 环境尚未就绪",
-  "@coreHubPhoneLinuxNotReady": {
-    "description": "经手机 Debian 检查远程设备时，手机的 Linux 环境还没装好。 ¦"
   },
   "coreHubDeletedDevice": "已删除的设备",
   "@coreHubDeletedDevice": {
@@ -4282,60 +3551,6 @@
   "@coreBehaviorDeny": {
     "description": "工具权限规则的一种：拒绝。 ¦"
   },
-  "setupLinuxTitle": "Linux 环境",
-  "@setupLinuxTitle": {
-    "description": "设置里 Linux 环境管理页的标题。"
-  },
-  "setupLocationNone": "未选择",
-  "@setupLocationNone": {
-    "description": "Linux 环境页「位置」一行：还没选环境。"
-  },
-  "setupLocationOwn": "Zeta 自带的环境",
-  "@setupLocationOwn": {
-    "description": "Linux 环境页「位置」的值和下拉选项：Zeta 自己装的 Debian。"
-  },
-  "setupLocationCustom": "自定义位置",
-  "@setupLocationCustom": {
-    "description": "Linux 环境页「位置」的值：用户指定的 Debian 根目录。"
-  },
-  "setupRemoveOptionalTitle": "卸载 {name}？",
-  "@setupRemoveOptionalTitle": {
-    "description": "卸载可选工具（Go、Python 等）前确认框的标题。",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "setupRemoveOptionalSummary": "{detail}之后可随时在此重新安装。",
-  "@setupRemoveOptionalSummary": {
-    "description": "卸载可选工具确认框的说明；detail 是删掉什么、留下什么的一两句。",
-    "placeholders": {
-      "detail": {
-        "type": "String"
-      }
-    }
-  },
-  "setupUninstall": "卸载",
-  "@setupUninstall": {
-    "description": "卸载可选工具的确认按钮和菜单项。"
-  },
-  "setupRemoveGo": "删除 /usr/local/go 及 Zeta 为其写入的配置。~/go 中已下载的模块和已安装的程序不受影响。",
-  "@setupRemoveGo": {
-    "description": "卸载 Go 前的说明。"
-  },
-  "setupRemoveNode": "删除 /usr/local/node 及 Zeta 为其写入的配置。~/.npm-global 中已安装的全局包会保留，但缺少 Node.js 将无法运行。",
-  "@setupRemoveNode": {
-    "description": "卸载 Node.js 前的说明。"
-  },
-  "setupRemoveApk": "删除 /opt/zeta/apk-analysis 中的 jadx、apktool 和 smali/baksmali。Java 仅在当初由 Zeta 随此工具安装时才会一并卸载，环境中原有的 Java（如 Android 构建所用）不受影响。",
-  "@setupRemoveApk": {
-    "description": "卸载 APK 分析工具前的说明。"
-  },
-  "setupRemovePython": "删除 uv、由其管理的各 Python 版本以及通过 uv tool 安装的命令。项目中的虚拟环境将因缺少对应 Python 而不可用；系统自带的 python3 不受影响。",
-  "@setupRemovePython": {
-    "description": "卸载 Python（uv）前的说明。"
-  },
   "setupLogout": "退出登录",
   "@setupLogout": {
     "description": "Linux 环境页 Claude Code 一组的一行和确认框标题：退出 Claude 账号。"
@@ -4348,253 +3563,17 @@
   "@setupLogoutConfirm": {
     "description": "退出登录确认框的确认按钮。"
   },
-  "setupCustomPath": "自定义路径",
-  "@setupCustomPath": {
-    "description": "改 Debian 根目录的输入框标题。"
-  },
-  "setupCustomPathMenu": "自定义路径…",
-  "@setupCustomPathMenu": {
-    "description": "Linux 环境页「位置」下拉里的选项，点了弹输入框。"
-  },
   "setupDefaultCwd": "默认工作目录",
   "@setupDefaultCwd": {
     "description": "Linux 环境页的一行和改它的输入框标题。"
-  },
-  "setupRootfsHint": "Debian 根目录在 Android 中的路径",
-  "@setupRootfsHint": {
-    "description": "改 Debian 根目录输入框的说明。"
-  },
-  "setupCwdHint": "新对话默认在这个目录下开始",
-  "@setupCwdHint": {
-    "description": "改默认工作目录输入框的说明。"
-  },
-  "setupOk": "确定",
-  "@setupOk": {
-    "description": "输入框的确认按钮。"
-  },
-  "setupStateChecking": "检查中",
-  "@setupStateChecking": {
-    "description": "状态值：正在检查（Linux 环境、SSH 服务、共享文件夹）。"
-  },
-  "setupStateNoRoot": "无 root 权限",
-  "@setupStateNoRoot": {
-    "description": "Linux 环境的状态值。"
-  },
-  "setupStateNoEnv": "未找到环境",
-  "@setupStateNoEnv": {
-    "description": "Linux 环境的状态值。"
-  },
-  "setupStateReady": "可用",
-  "@setupStateReady": {
-    "description": "Linux 环境的状态值。"
-  },
-  "setupInstallFooter": "卸载 Zeta 不会删除该环境。",
-  "@setupInstallFooter": {
-    "description": "Linux 环境页安装入口下面的说明。"
-  },
-  "setupInstallRunning": "正在安装…",
-  "@setupInstallRunning": {
-    "description": "Linux 环境页安装入口：安装进行中。"
-  },
-  "setupInstallContinueDebian": "继续安装 Debian 环境",
-  "@setupInstallContinueDebian": {
-    "description": "Linux 环境页安装入口：上次没装完。"
-  },
-  "setupInstallDebian": "安装 Debian 环境",
-  "@setupInstallDebian": {
-    "description": "Linux 环境页的安装入口和安装向导页的标题。"
-  },
-  "setupInstallPitch": "含常用工具与 Claude Code、Antigravity CLI 或 Codex CLI，约占 1 GB",
-  "@setupInstallPitch": {
-    "description": "Linux 环境页安装入口的说明。"
-  },
-  "setupEnvGroup": "环境",
-  "@setupEnvGroup": {
-    "description": "Linux 环境页「环境」一组的标题。"
-  },
-  "setupEnvFooter": "有对话进行时无法切换位置。",
-  "@setupEnvFooter": {
-    "description": "Linux 环境页「环境」一组下面的说明。"
   },
   "setupStatus": "状态",
   "@setupStatus": {
     "description": "一行的标题：状态（Linux 环境、SSH 服务）。"
   },
-  "setupLocation": "位置",
-  "@setupLocation": {
-    "description": "Linux 环境页：用哪个 Debian 环境。"
-  },
-  "setupPath": "路径",
-  "@setupPath": {
-    "description": "Linux 环境页：Debian 根目录的路径。"
-  },
-  "setupRunUser": "运行用户",
-  "@setupRunUser": {
-    "description": "Linux 环境页：Claude Code 以哪个 Linux 用户运行。"
-  },
-  "setupRedetect": "重新检测",
-  "@setupRedetect": {
-    "description": "Linux 环境页的一行。"
-  },
-  "setupRedetectSummary": "重新检查 root 权限与环境中的用户",
-  "@setupRedetectSummary": {
-    "description": "「重新检测」的说明。"
-  },
-  "setupOptionalTools": "可选工具",
-  "@setupOptionalTools": {
-    "description": "Linux 环境页一组的标题：按需安装的 Go、Python 等。"
-  },
-  "setupOptionalFooter": "Zeta 仅更新或卸载由其安装的工具；环境中原有工具仅显示版本，不会改动。",
-  "@setupOptionalFooter": {
-    "description": "「可选工具」一组下面的说明。"
-  },
-  "setupPitchGo": "官方最新稳定版，已配置国内模块代理",
-  "@setupPitchGo": {
-    "description": "可选工具 Go 的说明。"
-  },
-  "setupPitchPython": "uv 和最新的 Python，设为 python3",
-  "@setupPitchPython": {
-    "description": "可选工具 Python 的说明。"
-  },
-  "setupPitchNode": "官方最新 LTS 版，带 npm",
-  "@setupPitchNode": {
-    "description": "可选工具 Node.js 的说明。"
-  },
-  "setupPitchApk": "jadx、apktool 等，反编译和检查 APK",
-  "@setupPitchApk": {
-    "description": "可选工具 APK 分析的说明。"
-  },
-  "setupHealth": "健康检查",
-  "@setupHealth": {
-    "description": "Linux 环境页一组的标题：检查和修复环境。"
-  },
-  "setupCheckEnv": "检查环境",
-  "@setupCheckEnv": {
-    "description": "「体检」一组的一行。"
-  },
-  "setupRepair": "修复",
-  "@setupRepair": {
-    "description": "「体检」一组的一行。"
-  },
-  "setupRepairSummary": "修复软件包数据库并补齐常用工具",
-  "@setupRepairSummary": {
-    "description": "「修复」的说明。"
-  },
-  "setupCheckingEllipsis": "检查中…",
-  "@setupCheckingEllipsis": {
-    "description": "「检查环境」的说明：正在检查。"
-  },
-  "setupHealthIdle": "核心命令、工作目录、网络与剩余空间",
-  "@setupHealthIdle": {
-    "description": "「检查环境」的说明：还没检查过时说查什么。"
-  },
-  "setupHealthMissing": "缺少 {names}",
-  "@setupHealthMissing": {
-    "description": "体检结果的一条：缺哪些命令，names 用 setupListSeparator 连起来。",
-    "placeholders": {
-      "names": {
-        "type": "String"
-      }
-    }
-  },
   "setupListSeparator": "、",
   "@setupListSeparator": {
     "description": "把几个名字连成一串时用的分隔符（体检缺少的命令）。"
-  },
-  "setupHealthCwdNotWritable": "默认工作目录不可写",
-  "@setupHealthCwdNotWritable": {
-    "description": "体检结果的一条。"
-  },
-  "setupHealthNoNetwork": "无法解析域名，可能未连接网络",
-  "@setupHealthNoNetwork": {
-    "description": "体检结果的一条。"
-  },
-  "setupHealthOk": "环境正常",
-  "@setupHealthOk": {
-    "description": "体检结果：没有问题。"
-  },
-  "setupHealthFree": "剩余 {size}",
-  "@setupHealthFree": {
-    "description": "体检结果的一条：剩余空间，size 是格式化好的大小。",
-    "placeholders": {
-      "size": {
-        "type": "String"
-      }
-    }
-  },
-  "setupFilesGroup": "文件与远程访问",
-  "@setupFilesGroup": {
-    "description": "Linux 环境页一组的标题。"
-  },
-  "setupFileBrowser": "文件浏览",
-  "@setupFileBrowser": {
-    "description": "Linux 环境页的一行：进文件浏览页。"
-  },
-  "setupFileBrowserSummary": "浏览与预览文件，可与手机互相导入导出",
-  "@setupFileBrowserSummary": {
-    "description": "「文件浏览」的说明。"
-  },
-  "setupSharedFolders": "共享文件夹",
-  "@setupSharedFolders": {
-    "description": "Linux 环境页的一行和共享文件夹页的标题。"
-  },
-  "setupSharedFoldersSummary": "把 Android 目录挂载到 Linux 环境",
-  "@setupSharedFoldersSummary": {
-    "description": "「共享文件夹」的说明。"
-  },
-  "setupSshTitle": "SSH 服务",
-  "@setupSshTitle": {
-    "description": "Linux 环境页的一行和 SSH 服务页的标题。"
-  },
-  "setupSshSummaryIdle": "从终端应用或其他设备连接此环境",
-  "@setupSshSummaryIdle": {
-    "description": "「SSH 服务」一行的说明：还不知道状态时。"
-  },
-  "setupNotInstalled": "未安装",
-  "@setupNotInstalled": {
-    "description": "状态值：SSH 服务、Claude Code 没装。"
-  },
-  "setupSshRunningAt": "运行中 · {address}",
-  "@setupSshRunningAt": {
-    "description": "「SSH 服务」一行的说明：在运行，address 是监听地址或端口。",
-    "placeholders": {
-      "address": {
-        "type": "String"
-      }
-    }
-  },
-  "setupSshRunning": "运行中",
-  "@setupSshRunning": {
-    "description": "SSH 服务的状态值。"
-  },
-  "setupSshNotRunning": "未运行",
-  "@setupSshNotRunning": {
-    "description": "SSH 服务的状态值。"
-  },
-  "setupSshPort": "端口 {port}",
-  "@setupSshPort": {
-    "description": "SSH 的监听地址：只知道端口时。",
-    "placeholders": {
-      "port": {
-        "type": "String"
-      }
-    }
-  },
-  "setupVersion": "版本",
-  "@setupVersion": {
-    "description": "Linux 环境页 Claude Code 一组的一行。"
-  },
-  "setupUpdate": "更新",
-  "@setupUpdate": {
-    "description": "Linux 环境页 Claude Code 一组的一行。"
-  },
-  "setupUpdateLatest": "更新到最新版",
-  "@setupUpdateLatest": {
-    "description": "「更新」的说明，也是可选工具菜单里的一项。"
-  },
-  "setupAccount": "账号",
-  "@setupAccount": {
-    "description": "Linux 环境页 Claude Code 一组的一行：进登录页。"
   },
   "setupNotLoggedIn": "未登录",
   "@setupNotLoggedIn": {
@@ -4604,42 +3583,6 @@
   "@setupLoggedIn": {
     "description": "Claude 账号的状态。"
   },
-  "setupMaintenanceRunning": "进行中…",
-  "@setupMaintenanceRunning": {
-    "description": "维护（修复、更新、装卸工具）进行中。"
-  },
-  "setupMaintenanceDone": "已完成",
-  "@setupMaintenanceDone": {
-    "description": "维护做完了。"
-  },
-  "setupMaintenanceFailed": "操作失败",
-  "@setupMaintenanceFailed": {
-    "description": "维护失败了。"
-  },
-  "setupUserName": "用户名",
-  "@setupUserName": {
-    "description": "安装向导的一行和改用户名输入框的标题：Debian 里的 Linux 用户名。"
-  },
-  "setupUserNameHint": "小写字母开头，只含小写字母、数字、下划线和连字符",
-  "@setupUserNameHint": {
-    "description": "改用户名输入框的说明。"
-  },
-  "setupUserNameSummary": "Zeta 以这个 Linux 用户的身份运行",
-  "@setupUserNameSummary": {
-    "description": "安装向导「用户名」一行的说明。"
-  },
-  "setupInstallPrepare": "准备",
-  "@setupInstallPrepare": {
-    "description": "安装向导第一组的标题。"
-  },
-  "setupInstallPrepareFooter": "先下载约 35 MB 的基础系统，再联网安装常用工具与所选 CLI 工具，安装完成后约占 1 GB。过程需几分钟，可切至后台运行。",
-  "@setupInstallPrepareFooter": {
-    "description": "安装向导「准备」一组下面的说明。"
-  },
-  "setupInstallSteps": "步骤",
-  "@setupInstallSteps": {
-    "description": "安装向导列出各步的一组的标题。"
-  },
   "setupStepDone": "完成",
   "@setupStepDone": {
     "description": "安装向导一步的状态值：做完了。"
@@ -4648,29 +3591,9 @@
   "@setupStepFailed": {
     "description": "安装向导一步的状态值：失败了。"
   },
-  "setupCancel": "取消",
-  "@setupCancel": {
-    "description": "取消按钮（安装向导、文件导入导出）。"
-  },
-  "setupSwitchToEnv": "切换到这个环境",
-  "@setupSwitchToEnv": {
-    "description": "安装完成后的按钮：改用 Zeta 自带的环境。"
-  },
   "setupFinish": "完成",
   "@setupFinish": {
     "description": "页面底部的按钮：完成并返回（安装向导、登录页）。"
-  },
-  "setupContinueInstall": "继续安装",
-  "@setupContinueInstall": {
-    "description": "安装向导底部的按钮：接着上次没做完的。"
-  },
-  "setupStartInstall": "开始安装",
-  "@setupStartInstall": {
-    "description": "安装向导底部的按钮。"
-  },
-  "setupLoginStatus": "当前状态",
-  "@setupLoginStatus": {
-    "description": "登录页顶部一组的标题。"
   },
   "setupLoginStatusOn": "当前状态 · {device}",
   "@setupLoginStatusOn": {
@@ -4741,351 +3664,9 @@
   "@setupLoginFinish": {
     "description": "登录页底部按钮：提交授权码。"
   },
-  "setupOptionalInstall": "安装",
-  "@setupOptionalInstall": {
-    "description": "可选工具一行右边：没装，点一下安装。"
-  },
-  "setupOptionalZetaOwned": "{label} · 由 Zeta 安装",
-  "@setupOptionalZetaOwned": {
-    "description": "可选工具一行的说明：Zeta 装的，label 是名字和版本。",
-    "placeholders": {
-      "label": {
-        "type": "String"
-      }
-    }
-  },
-  "setupOptionalManage": "管理",
-  "@setupOptionalManage": {
-    "description": "可选工具一行右边：Zeta 装的，点了出菜单。"
-  },
-  "setupOptionalPreinstalled": "{label} · 环境原有",
-  "@setupOptionalPreinstalled": {
-    "description": "可选工具一行的说明：环境里原来就有，label 是名字和版本。",
-    "placeholders": {
-      "label": {
-        "type": "String"
-      }
-    }
-  },
-  "setupInstalled": "已安装",
-  "@setupInstalled": {
-    "description": "可选工具一行右边：环境里原来就有。"
-  },
-  "setupSshAddKey": "添加公钥",
-  "@setupSshAddKey": {
-    "description": "SSH 服务页「登录」一组的一行和添加公钥输入框的标题。"
-  },
-  "setupSshAddKeyHint": "形如 ssh-ed25519 AAAA… 的一整行",
-  "@setupSshAddKeyHint": {
-    "description": "添加公钥输入框的说明。"
-  },
   "setupAdd": "添加",
   "@setupAdd": {
     "description": "对话框的确认按钮：添加（公钥、共享文件夹）。"
-  },
-  "setupSshService": "服务",
-  "@setupSshService": {
-    "description": "SSH 服务页一组的标题。"
-  },
-  "setupSshServiceFooter": "停止后不再接受新连接，已建立的连接不受影响。",
-  "@setupSshServiceFooter": {
-    "description": "SSH 服务页「服务」一组下面的说明。"
-  },
-  "setupSshInstall": "安装并配置",
-  "@setupSshInstall": {
-    "description": "SSH 服务页的一行：装 openssh-server。"
-  },
-  "setupSshInstallSummary": "仅在本机 8022 端口监听，仅支持公钥登录",
-  "@setupSshInstallSummary": {
-    "description": "「安装并配置」的说明。"
-  },
-  "setupSshListen": "监听地址",
-  "@setupSshListen": {
-    "description": "SSH 服务页的一行。"
-  },
-  "setupSshStop": "停止",
-  "@setupSshStop": {
-    "description": "SSH 服务页的一行：停止 sshd。"
-  },
-  "setupSshStart": "启动",
-  "@setupSshStart": {
-    "description": "SSH 服务页的一行：启动 sshd。"
-  },
-  "setupSshAutostart": "开机自动启动",
-  "@setupSshAutostart": {
-    "description": "SSH 服务页的开关。"
-  },
-  "setupSshLogin": "登录",
-  "@setupSshLogin": {
-    "description": "SSH 服务页一组的标题：怎么连进来、公钥。"
-  },
-  "setupSshLoginFooterKeys": "本机可使用 ssh -p {port} {user}@127.0.0.1 连接，仅支持公钥认证。其他设备需经 Tailscale 等工具转发至此端口。",
-  "@setupSshLoginFooterKeys": {
-    "description": "SSH 服务页「登录」一组下面的说明（不允许密码登录时）。",
-    "placeholders": {
-      "port": {
-        "type": "String"
-      },
-      "user": {
-        "type": "String"
-      }
-    }
-  },
-  "setupSshLoginFooterPassword": "本机可使用 ssh -p {port} {user}@127.0.0.1 连接，请注意当前配置允许密码登录。其他设备需经 Tailscale 等工具转发至此端口。",
-  "@setupSshLoginFooterPassword": {
-    "description": "SSH 服务页「登录」一组下面的说明（配置允许密码登录时）。",
-    "placeholders": {
-      "port": {
-        "type": "String"
-      },
-      "user": {
-        "type": "String"
-      }
-    }
-  },
-  "setupSshUserPlaceholder": "用户名",
-  "@setupSshUserPlaceholder": {
-    "description": "SSH 连接命令里不知道 Linux 用户名时代替它的字。"
-  },
-  "setupSshAuthorizedKeys": "已授权的公钥",
-  "@setupSshAuthorizedKeys": {
-    "description": "SSH 服务页的一行。"
-  },
-  "setupSshKeyCount": "{count, plural, other {# 条}}",
-  "@setupSshKeyCount": {
-    "description": "「已授权的公钥」右边的条数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "setupSshPasteKey": "粘贴一条公钥",
-  "@setupSshPasteKey": {
-    "description": "「添加公钥」一行的说明。"
-  },
-  "setupLinuxFilesBrokenLink": "→ {target}（不存在）",
-  "@setupLinuxFilesBrokenLink": {
-    "description": "Linux 文件列表里符号链接的说明：指向的东西不存在。",
-    "placeholders": {
-      "target": {
-        "type": "String"
-      }
-    }
-  },
-  "setupLinuxFilesTitle": "Linux 文件",
-  "@setupLinuxFilesTitle": {
-    "description": "文件浏览页在根上时的标题。"
-  },
-  "setupLinuxFilesUnavailable": "Linux 环境暂不可用",
-  "@setupLinuxFilesUnavailable": {
-    "description": "文件浏览页：环境没配好时的报错。"
-  },
-  "setupLinuxFilesImportHere": "导入文件至此目录",
-  "@setupLinuxFilesImportHere": {
-    "description": "文件浏览页右上角菜单项。"
-  },
-  "setupLinuxFilesRefresh": "刷新",
-  "@setupLinuxFilesRefresh": {
-    "description": "文件浏览页顶栏的刷新键（读屏念的名字）。"
-  },
-  "setupLinuxFilesWorkDir": "工作目录",
-  "@setupLinuxFilesWorkDir": {
-    "description": "文件浏览页右上角菜单项：跳到默认工作目录。"
-  },
-  "setupLinuxFilesHome": "主目录",
-  "@setupLinuxFilesHome": {
-    "description": "文件浏览页右上角菜单项：跳到运行用户的家目录。和远程设备页、目录选择器的「家目录」同名。"
-  },
-  "setupLinuxFilesRoot": "根目录",
-  "@setupLinuxFilesRoot": {
-    "description": "文件浏览页右上角菜单项：跳到 /。"
-  },
-  "setupLinuxFilesCopyCurrentPath": "复制当前路径",
-  "@setupLinuxFilesCopyCurrentPath": {
-    "description": "文件浏览页右上角菜单项。"
-  },
-  "setupLinuxFilesExport": "导出到手机",
-  "@setupLinuxFilesExport": {
-    "description": "文件的菜单项，也是导出进度一组的标题。"
-  },
-  "setupLinuxFilesCopyPath": "复制路径",
-  "@setupLinuxFilesCopyPath": {
-    "description": "文件和预览页的菜单项。"
-  },
-  "setupLinuxFilesParent": "上级目录",
-  "@setupLinuxFilesParent": {
-    "description": "文件浏览列表第一行：回上一级。"
-  },
-  "setupLinuxFilesEmpty": "该目录为空",
-  "@setupLinuxFilesEmpty": {
-    "description": "文件浏览：目录里没东西。"
-  },
-  "setupLinuxFilesListFailed": "读取目录失败",
-  "@setupLinuxFilesListFailed": {
-    "description": "Linux 文件页列不出目录时出错行的标题，说明里是原因，行尾重试。"
-  },
-  "setupLinuxFilesPreviewFailed": "读取文件失败",
-  "@setupLinuxFilesPreviewFailed": {
-    "description": "Linux 文件页预览文件读不出时出错行的标题，说明里是原因。"
-  },
-  "setupLinuxFilesTruncated": "仅列出前 {shown} 项（共 {total} 项）",
-  "@setupLinuxFilesTruncated": {
-    "description": "文件浏览：目录太大，只列了一部分。",
-    "placeholders": {
-      "shown": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "setupLinuxFilesImageTooLarge": "图片过大，无法预览，可导出到手机查看",
-  "@setupLinuxFilesImageTooLarge": {
-    "description": "文件预览：图片太大。"
-  },
-  "setupLinuxFilesBinary": "二进制文件无法预览，可导出到手机查看",
-  "@setupLinuxFilesBinary": {
-    "description": "文件预览：二进制文件。"
-  },
-  "setupLinuxFilesPreviewTruncated": "内容较大，仅显示前 {kb} KB",
-  "@setupLinuxFilesPreviewTruncated": {
-    "description": "文件预览：只显示了开头。",
-    "placeholders": {
-      "kb": {
-        "type": "int"
-      }
-    }
-  },
-  "setupLinuxFilesEmptyFile": "空文件",
-  "@setupLinuxFilesEmptyFile": {
-    "description": "文件预览：文件是空的。"
-  },
-  "setupLinuxFilesImport": "从手机导入",
-  "@setupLinuxFilesImport": {
-    "description": "导入进度一组的标题。"
-  },
-  "setupLinuxFilesTapToDismiss": "点按收起",
-  "@setupLinuxFilesTapToDismiss": {
-    "description": "导入导出结束后那一行的说明。"
-  },
-  "setupLinuxFilesExporting": "正在导出 {name}",
-  "@setupLinuxFilesExporting": {
-    "description": "导出进度一行的标题，name 是文件名（多个时带第几个）。",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "setupLinuxFilesImporting": "正在导入 {name}",
-  "@setupLinuxFilesImporting": {
-    "description": "导入进度一行的标题，name 是文件名（多个时带第几个）。",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "setupLinuxFilesNthOf": "{name}（{index}/{count}）",
-  "@setupLinuxFilesNthOf": {
-    "description": "导入导出多个文件时：文件名加第几个、共几个。",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      },
-      "index": {
-        "type": "int"
-      },
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "setupSharedFooter": "挂载至 Linux 的 /mnt/shared/<挂载名>。改动对新发起的对话生效，进行中的对话无法访问新增目录；经 SSH 登录的终端不会自动挂载。",
-  "@setupSharedFooter": {
-    "description": "共享文件夹页列表下面的说明。"
-  },
-  "setupSharedInvalidPath": "目录路径无效",
-  "@setupSharedInvalidPath": {
-    "description": "添加共享文件夹时的报错。"
-  },
-  "setupSharedInternalOnly": "仅支持内部存储中的文件夹",
-  "@setupSharedInternalOnly": {
-    "description": "添加共享文件夹时的报错：系统选择器选了别处。"
-  },
-  "setupSharedCantOpen": "无法打开该目录",
-  "@setupSharedCantOpen": {
-    "description": "添加共享文件夹时的报错：列不出子文件夹。"
-  },
-  "setupSharedOpenedTyped": "已打开输入的目录，确认无误后再点击「添加」",
-  "@setupSharedOpenedTyped": {
-    "description": "添加共享文件夹：输入了路径没按回车就点添加时。"
-  },
-  "setupSharedMissing": "源目录不存在",
-  "@setupSharedMissing": {
-    "description": "共享文件夹的状态。"
-  },
-  "setupSharedReadWrite": "可读写",
-  "@setupSharedReadWrite": {
-    "description": "共享文件夹的状态。"
-  },
-  "setupSharedReadOnly": "只读",
-  "@setupSharedReadOnly": {
-    "description": "共享文件夹的状态。"
-  },
-  "setupSharedDenied": "无权限",
-  "@setupSharedDenied": {
-    "description": "共享文件夹的状态。"
-  },
-  "setupSharedNotMounted": "未挂载",
-  "@setupSharedNotMounted": {
-    "description": "共享文件夹的状态。"
-  },
-  "setupSharedUnknown": "无法检查",
-  "@setupSharedUnknown": {
-    "description": "共享文件夹的状态：查不出 Linux 用户能不能读写。"
-  },
-  "setupSharedNoEnv": "无 Linux 环境",
-  "@setupSharedNoEnv": {
-    "description": "共享文件夹的状态：还没有可用的 Linux 环境，查不了能不能读写。"
-  },
-  "setupSharedAdd": "添加共享文件夹",
-  "@setupSharedAdd": {
-    "description": "共享文件夹页的一行和添加对话框的标题。"
-  },
-  "setupSharedRemove": "移除共享文件夹",
-  "@setupSharedRemove": {
-    "description": "移除共享文件夹确认框的标题。"
-  },
-  "setupSharedRemoveSummary": "移除「{name}」（{source}）？源目录中的文件不会被删除。",
-  "@setupSharedRemoveSummary": {
-    "description": "移除共享文件夹确认框的说明。",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      },
-      "source": {
-        "type": "String"
-      }
-    }
-  },
-  "setupSharedRemoveConfirm": "移除",
-  "@setupSharedRemoveConfirm": {
-    "description": "移除共享文件夹的确认按钮和菜单项。"
-  },
-  "setupSharedNone": "暂无共享文件夹",
-  "@setupSharedNone": {
-    "description": "共享文件夹页：一个都没有时。"
-  },
-  "setupSharedCopyMountPoint": "复制挂载点路径",
-  "@setupSharedCopyMountPoint": {
-    "description": "共享文件夹的菜单项。"
-  },
-  "setupSharedFolder": "目录",
-  "@setupSharedFolder": {
-    "description": "添加共享文件夹对话框：输入路径的框。"
   },
   "setupSharedSystemPicker": "用系统文件选择器选择",
   "@setupSharedSystemPicker": {
@@ -5094,19 +3675,6 @@
   "setupSharedNoSubfolders": "此处没有子文件夹",
   "@setupSharedNoSubfolders": {
     "description": "目录浏览对话框（添加共享文件夹、引用手机上的文件夹）：当前目录没有子文件夹。"
-  },
-  "setupSharedMountSource": "挂载目录：{path}",
-  "@setupSharedMountSource": {
-    "description": "添加共享文件夹对话框：当前选的目录。",
-    "placeholders": {
-      "path": {
-        "type": "String"
-      }
-    }
-  },
-  "setupSharedMountName": "挂载名",
-  "@setupSharedMountName": {
-    "description": "添加共享文件夹对话框：挂载名的输入框。"
   },
   "setupClaudeFailed": "操作失败",
   "@setupClaudeFailed": {
@@ -6187,21 +4755,13 @@
       }
     }
   },
-  "setupRemoteAddFooter": "远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连接后可继续查看。",
-  "@setupRemoteAddFooter": {
-    "description": "添加远程设备页「加设备」一组下面的说明：那台设备要什么，对话在哪儿跑。两种连法的区别写在输入地址对话框里。"
-  },
-  "setupRemoteAddFooterDirect": "手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连接后可继续查看。",
+  "setupRemoteAddFooterDirect": "先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连接后可继续查看。",
   "@setupRemoteAddFooterDirect": {
-    "description": "添加远程设备页「加设备」一组下面的说明（手机上没有 Debian 时，代替 setupRemoteAddFooter）。"
+    "description": "添加远程设备页「加设备」一组下面的说明，以及无远程设备空态引导正文。"
   },
   "setupRemoteKeyFooter": "Zeta 直连时用这把密钥登录：点「Zeta 的公钥」复制，加到远程设备的 ~/.ssh/authorized_keys。私钥存在手机密钥库里，无法导出。添加设备时会记下对方的主机指纹，之后只认这个指纹。",
   "@setupRemoteKeyFooter": {
     "description": "添加远程设备页「Zeta 直连用的密钥」一组下面的说明。"
-  },
-  "setupRemoteBusy": "该设备有对话正在进行（回复中、等待确认或有后台任务），请等待完成后再修改。",
-  "@setupRemoteBusy": {
-    "description": "远程设备页改连接方式被拒时的说明：那台上有对话在进行。"
   },
   "setupRemoteDisconnectBusy": "该设备有对话正在进行（回复中、等待确认或有后台任务）。断开后对话会在远程继续运行，重新连接后可继续查看；等待确认的操作需重新连接后才能处理。",
   "@setupRemoteDisconnectBusy": {
@@ -6258,16 +4818,7 @@
   "@setupRemoteTypeAddress": {
     "description": "添加远程设备页的一行和输入地址对话框的标题。"
   },
-  "setupRemoteTypeViaDebian": "经手机 Debian 的 OpenSSH 连接，能用那里 ~/.ssh 的密钥、别名和跳板机；每条命令约增加 50 毫秒延迟。{hint}",
-  "@setupRemoteTypeViaDebian": {
-    "description": "输入地址对话框的说明（经 Debian 连）；hint 是地址写法的提示。",
-    "placeholders": {
-      "hint": {
-        "type": "String"
-      }
-    }
-  },
-  "setupRemoteTypeDirect": "Zeta 用自己的密钥直连，不依赖 root 和 Debian，开销小；需先把公钥加到远程设备。{hint}",
+  "setupRemoteTypeDirect": "Zeta 用自己的密钥直连远程设备，需先把公钥加到对方主机。{hint}",
   "@setupRemoteTypeDirect": {
     "description": "输入地址对话框的说明（Zeta 直连）；hint 是地址写法的提示。",
     "placeholders": {
@@ -6284,10 +4835,6 @@
   "@setupRemoteConnectAndAdd": {
     "description": "输入地址对话框的确认按钮。"
   },
-  "setupRemoteAddressHintAlias": "user@example.com 或别名",
-  "@setupRemoteAddressHintAlias": {
-    "description": "输入地址对话框的输入框占位（经 Debian 连时，也能写 ~/.ssh/config 里的别名）。"
-  },
   "setupRemoteAddGroup": "添加设备",
   "@setupRemoteAddGroup": {
     "description": "添加远程设备页的一组标题。"
@@ -6300,10 +4847,6 @@
         "type": "String"
       }
     }
-  },
-  "setupRemoteFromConfig": "从 ~/.ssh/config 选择",
-  "@setupRemoteFromConfig": {
-    "description": "添加远程设备页的一行，和点进去那一页的标题。"
   },
   "setupRemoteKeyGroup": "Zeta 直连密钥",
   "@setupRemoteKeyGroup": {
@@ -6318,35 +4861,6 @@
     "description": "Zeta 公钥一行的说明：读不到，error 是原因。",
     "placeholders": {
       "error": {
-        "type": "String"
-      }
-    }
-  },
-  "setupRemoteDebianNotReady": "手机上的 Debian 未就绪",
-  "@setupRemoteDebianNotReady": {
-    "description": "要经手机 Debian 做事（读 ~/.ssh/config、改成经 Debian 连）但它没就绪时的说明。"
-  },
-  "setupRemoteConfigFooter": "列出手机 Debian 中 ~/.ssh/config（含 Include 文件）的 Host 条目，不含通配符项及已添加的主机。选择一台后将优先解析其密钥与 known_hosts 建立 Zeta 直连，必要时可改由 Debian 连接。",
-  "@setupRemoteConfigFooter": {
-    "description": "从 ~/.ssh/config 选主机那一页的说明。"
-  },
-  "setupRemoteConfigReading": "正在读取 ~/.ssh/config…",
-  "@setupRemoteConfigReading": {
-    "description": "从 ~/.ssh/config 选主机那一页：正在读。"
-  },
-  "setupRemoteConfigUnreadable": "无法读取 ~/.ssh/config",
-  "@setupRemoteConfigUnreadable": {
-    "description": "从 ~/.ssh/config 选主机那一页：读不到（下面是原因）。"
-  },
-  "setupRemoteConfigEmpty": "~/.ssh/config 中没有其他主机",
-  "@setupRemoteConfigEmpty": {
-    "description": "从 ~/.ssh/config 选主机那一页：没有能加的。"
-  },
-  "setupRemoteSwitchFailed": "未能切换为{via}",
-  "@setupRemoteSwitchFailed": {
-    "description": "远程设备页改连接方式没改成的提示框标题；via 是连法的名字。",
-    "placeholders": {
-      "via": {
         "type": "String"
       }
     }
@@ -6409,37 +4923,6 @@
   "@setupRemoteDisconnect": {
     "description": "断开远程设备的确认框按钮。"
   },
-  "setupRemoteAliasNoDirect": "「{alias}」是手机 Debian 中 ~/.ssh/config 的别名，Zeta 直连不读取该配置。如需直连，请返回上一页通过「输入地址」重新添加，格式为 用户@主机[:端口]。",
-  "@setupRemoteAliasNoDirect": {
-    "description": "别名改不成直连时的说明。",
-    "placeholders": {
-      "alias": {
-        "type": "String"
-      }
-    }
-  },
-  "setupRemoteSwitched": "已切换为{via}",
-  "@setupRemoteSwitched": {
-    "description": "远程设备页改好连接方式的提示框标题；via 是连法的名字。",
-    "placeholders": {
-      "via": {
-        "type": "String"
-      }
-    }
-  },
-  "setupRemoteSwitchedIdle": "此设备上的空闲对话将在下次发送消息时改用新的连接方式。",
-  "@setupRemoteSwitchedIdle": {
-    "description": "改好连接方式的提示框最后一段。"
-  },
-  "setupRemoteSwitchUnreachable": "使用新方式连接失败：{reason}",
-  "@setupRemoteSwitchUnreachable": {
-    "description": "改连接方式时按新连法没连上；reason 是原因。",
-    "placeholders": {
-      "reason": {
-        "type": "String"
-      }
-    }
-  },
   "setupRemoteCheckFailed": "连接失败：{reason}",
   "@setupRemoteCheckFailed": {
     "description": "远程设备页检查连接的结果：没连上；reason 是原因。",
@@ -6469,19 +4952,6 @@
   "setupRemoteCheck": "检查连接",
   "@setupRemoteCheck": {
     "description": "远程设备页的一行：重新连一次看看。"
-  },
-  "setupRemoteVia": "连接方式",
-  "@setupRemoteVia": {
-    "description": "远程设备页的下拉：经手机 Debian 或 Zeta 直连。"
-  },
-  "setupRemoteSwitching": "正在切换为{via}…",
-  "@setupRemoteSwitching": {
-    "description": "「连接方式」下拉的说明：正在按新连法连；via 是连法的名字。",
-    "placeholders": {
-      "via": {
-        "type": "String"
-      }
-    }
   },
   "setupRemoteConnectionGroup": "连接",
   "@setupRemoteConnectionGroup": {
@@ -6576,7 +5046,7 @@
   "@assistantCurrentScreen": {
     "description": "数字助理浮窗里带上的屏幕那一块：读不到前台应用名时显示的字。"
   },
-  "assistantNoEnv": "Zeta 尚未配置 Linux 环境，请先打开 Zeta 完成设置",
+  "assistantNoEnv": "请先在 Zeta 的数字助理设置中选择一台远程主机",
   "@assistantNoEnv": {
     "description": "数字助理浮窗发问时的报错：还没配好 Linux 环境。"
   },
@@ -7909,9 +6379,9 @@
   "@settingsTitleNotifyTriggers": {
     "description": "设置里「通知触发」页的名字（收到某类通知时让 Claude 做事）。"
   },
-  "settingsTitleLinux": "Linux 环境",
+  "settingsTitleLinux": "远程环境",
   "@settingsTitleLinux": {
-    "description": "手机上 Debian 环境的名字：设置里那一页、权限页那一项都用它。"
+    "description": "诊断日志中环境分类的名字。"
   },
   "commonThemeLight": "浅色",
   "@commonThemeLight": {
@@ -8079,14 +6549,6 @@
   "@settingsPermNotGranted": {
     "description": "权限健康页一项右边的状态：未授权。"
   },
-  "settingsPermUnavailable": "不可用",
-  "@settingsPermUnavailable": {
-    "description": "权限健康页 Linux 环境一项的状态：没有 root，用不了。"
-  },
-  "settingsPermReady": "已就绪",
-  "@settingsPermReady": {
-    "description": "权限健康页 Linux 环境一项的状态：装好、登录了。"
-  },
   "settingsPermConnected": "已连接",
   "@settingsPermConnected": {
     "description": "无障碍服务的状态：系统已经连上 Zeta 的服务。"
@@ -8103,25 +6565,13 @@
   "@settingsPermPartlyOff": {
     "description": "通知一项的状态：有一类通知被关掉了。"
   },
-  "settingsPermRootReadySummary": "Linux 环境与一键授予均依赖此权限",
+  "settingsPermRootReadySummary": "后台虚拟屏、手机操作与一键授予均依赖此权限",
   "@settingsPermRootReadySummary": {
     "description": "Root 权限一项的说明（已授权时）。"
   },
   "settingsPermRootMissingSummary": "请在 root 管理器中授权后点击此处",
   "@settingsPermRootMissingSummary": {
     "description": "Root 权限一项的说明（没授权时）。"
-  },
-  "settingsPermLinuxNeedsRoot": "需要先获取 root 权限",
-  "@settingsPermLinuxNeedsRoot": {
-    "description": "Linux 环境一项的说明（没有 root 时）。"
-  },
-  "settingsPermLinuxInstall": "点击前往安装",
-  "@settingsPermLinuxInstall": {
-    "description": "Linux 环境一项的说明（还没装时）。"
-  },
-  "settingsPermLinuxSignIn": "点击登录 {tool} 账号",
-  "@settingsPermLinuxSignIn": {
-    "description": "Linux 环境一项的说明（手机上新对话默认用的工具没登录时）。{tool} 为命令行工具简称。"
   },
   "settingsPermA11yReady": "Zeta 读屏与点按均依赖此服务",
   "@settingsPermA11yReady": {
@@ -8347,7 +6797,7 @@
   "@settingsStorageCleanupPeriod": {
     "description": "存储页 Claude Code 一组的一行：Claude Code 的 cleanupPeriodDays。"
   },
-  "settingsStorageNeedsLinux": "配置好 Linux 环境后才能查看",
+  "settingsStorageNeedsLinux": "连接远程主机后才能查看",
   "@settingsStorageNeedsLinux": {
     "description": "存储页 Linux 一侧的行在环境没就绪时的说明。"
   },
@@ -8362,10 +6812,6 @@
   "settingsStoragePhoneFree": "手机剩余空间",
   "@settingsStoragePhoneFree": {
     "description": "存储页第一组的一行。"
-  },
-  "settingsStorageDebian": "Debian 环境",
-  "@settingsStorageDebian": {
-    "description": "存储页第一组的一行：整个 Debian rootfs 占的空间。"
   },
   "settingsStorageSessions": "对话记录",
   "@settingsStorageSessions": {
@@ -8428,10 +6874,6 @@
   "@settingsHostConfigFooter": {
     "description": "设备页工具配置一组下面的说明。{tool} 为命令行工具全名，{dir} 为配置目录，{command} 为终端里的命令名。"
   },
-  "settingsHostLinuxFooter": "手机端的 Claude Code、Antigravity CLI 或 Codex CLI 运行在本地 Debian 环境中，可在此管理安装、健康检查、可选工具、文件与 SSH 服务。",
-  "@settingsHostLinuxFooter": {
-    "description": "手机的设备页「设备」一组下面的说明。"
-  },
   "settingsHostDefaults": "新对话默认设置",
   "@settingsHostDefaults": {
     "description": "设备页一组的标题：新对话的默认模型、思考强度、权限模式。"
@@ -8460,21 +6902,9 @@
   "@settingsHostDevice": {
     "description": "手机的设备页一组的标题：设备名和 Linux 环境。"
   },
-  "settingsHostNoRoot": "无 root 权限",
-  "@settingsHostNoRoot": {
-    "description": "设备页 Linux 环境一行右边：手机没有 root。"
-  },
   "settingsBackupBadModel": "不是有效的模型名",
   "@settingsBackupBadModel": {
     "description": "导入设置时一项被跳过的原因：模型名不对。"
-  },
-  "settingsBackupMachineRootfs": "Linux 环境在本机的安装路径，更换设备或重装后由 Zeta 重新检测",
-  "@settingsBackupMachineRootfs": {
-    "description": "导入设置时跳过的这台手机特有的一项（rootfs）的原因。"
-  },
-  "settingsBackupMachineUser": "Linux 环境中的用户名，由 Zeta 自动检测",
-  "@settingsBackupMachineUser": {
-    "description": "导入设置时跳过的这台手机特有的一项（Linux 用户、uid、gid、家目录）的原因。"
   },
   "settingsBackupMachinePhoneDisplay": "调试用屏幕编号，仅对当时的虚拟屏幕有效",
   "@settingsBackupMachinePhoneDisplay": {
@@ -8516,14 +6946,6 @@
   "@settingsBackupBadPercent": {
     "description": "导入设置时一项被跳过的原因。"
   },
-  "settingsBackupDefaultCwd": "默认工作目录",
-  "@settingsBackupDefaultCwd": {
-    "description": "备份确认清单里的设置项名。"
-  },
-  "settingsBackupBadPath": "不是有效的绝对路径",
-  "@settingsBackupBadPath": {
-    "description": "导入设置时一项被跳过的原因。"
-  },
   "settingsBackupPinned": "置顶对话",
   "@settingsBackupPinned": {
     "description": "备份确认清单里的设置项名。"
@@ -8536,10 +6958,6 @@
         "type": "int"
       }
     }
-  },
-  "settingsBackupSharedFolders": "共享文件夹",
-  "@settingsBackupSharedFolders": {
-    "description": "备份确认清单里的设置项名。"
   },
   "settingsBackupSavedPrompts": "常用指令",
   "@settingsBackupSavedPrompts": {
@@ -8661,24 +7079,6 @@
     "description": "导入设置时常用指令、通知触发规则被跳过的原因：条数超过上限。",
     "placeholders": {
       "max": {
-        "type": "int"
-      }
-    }
-  },
-  "settingsBackupFolderMissing": "第 {index} 项缺少名称或目录",
-  "@settingsBackupFolderMissing": {
-    "description": "导入设置时共享文件夹被跳过的原因。",
-    "placeholders": {
-      "index": {
-        "type": "int"
-      }
-    }
-  },
-  "settingsBackupFolderBadPath": "第 {index} 项：目录路径无效",
-  "@settingsBackupFolderBadPath": {
-    "description": "导入设置时共享文件夹被跳过的原因。",
-    "placeholders": {
-      "index": {
         "type": "int"
       }
     }
@@ -8864,26 +7264,6 @@
   "@settingsBackupTooLarge": {
     "description": "导入设置失败的原因。"
   },
-  "settingsBackupCwdNoEnv": "尚未安装 Linux 环境，请安装后再导入此项",
-  "@settingsBackupCwdNoEnv": {
-    "description": "导入设置时默认工作目录被跳过的原因。"
-  },
-  "settingsBackupCwdMissing": "本机 Linux 环境中不存在该目录",
-  "@settingsBackupCwdMissing": {
-    "description": "导入设置时默认工作目录被跳过的原因。"
-  },
-  "settingsBackupCwdIsFile": "该路径在本机 Linux 环境中是文件而非目录",
-  "@settingsBackupCwdIsFile": {
-    "description": "导入设置时默认工作目录被跳过的原因。"
-  },
-  "settingsBackupCwdDenied": "Linux 用户无权访问该目录",
-  "@settingsBackupCwdDenied": {
-    "description": "导入设置时默认工作目录被跳过的原因。"
-  },
-  "settingsBackupCwdUnknown": "无法确认该目录是否存在",
-  "@settingsBackupCwdUnknown": {
-    "description": "导入设置时默认工作目录被跳过的原因。"
-  },
   "notifyProblemName": "请输入名称",
   "@notifyProblemName": {
     "description": "通知触发规则不能保存的原因，显示在编辑页「触发条件」下面。"
@@ -8944,7 +7324,7 @@
       }
     }
   },
-  "notifyProblemCwd": "工作目录须为 Linux 环境中的绝对路径",
+  "notifyProblemCwd": "工作目录须为远程主机上的绝对路径",
   "@notifyProblemCwd": {
     "description": "通知触发规则不能保存的原因。"
   },
@@ -9781,10 +8161,6 @@
   "@diagPermissionsFooter": {
     "description": "诊断页「权限」一组下面的说明。"
   },
-  "diagLinuxUnavailable": "Linux 环境不可用",
-  "@diagLinuxUnavailable": {
-    "description": "诊断页里进不了 Linux 环境时日志那一组的标题行。"
-  },
   "diagRunningConversation": "运行中的对话",
   "@diagRunningConversation": {
     "description": "运行中的对话没有标题时，它那份错误输出的名字。"
@@ -10065,41 +8441,6 @@
   "@diagEnvRootDenied": {
     "description": "诊断页「环境」里 Root 一行的值：没有 root 授权。"
   },
-  "diagEnvDebianPath": "Debian 路径",
-  "@diagEnvDebianPath": {
-    "description": "诊断页「环境」里 Debian rootfs 路径那一行。"
-  },
-  "diagEnvNotConfigured": "未配置",
-  "@diagEnvNotConfigured": {
-    "description": "诊断页「环境」里还没装环境时的值。"
-  },
-  "diagEnvLinuxUser": "Linux 用户",
-  "@diagEnvLinuxUser": {
-    "description": "诊断页「环境」里 Debian 用户那一行。"
-  },
-  "diagEnvLinuxUserValue": "{user}（uid {uid}，{home}）",
-  "@diagEnvLinuxUserValue": {
-    "description": "「Linux 用户」一行的值：用户名、uid、家目录。",
-    "placeholders": {
-      "user": {
-        "type": "String"
-      },
-      "uid": {
-        "type": "String"
-      },
-      "home": {
-        "type": "String"
-      }
-    }
-  },
-  "diagEnvDebianVersion": "Debian 版本",
-  "@diagEnvDebianVersion": {
-    "description": "诊断页「环境」里 Debian 版本那一行。"
-  },
-  "diagEnvNotInstalled": "未安装",
-  "@diagEnvNotInstalled": {
-    "description": "诊断页「环境」里 Claude Code、Node 没装时的值。"
-  },
   "diagEnvA11yGuard": "无障碍守护",
   "@diagEnvA11yGuard": {
     "description": "诊断页「环境」里一行：无障碍服务被系统拿掉时会不会自动加回、现在守没守着。"
@@ -10237,10 +8578,6 @@
   "settingsHomeDisconnected": "已断开",
   "@settingsHomeDisconnected": {
     "description": "设置首页一台远程主机右边的状态：「连接」开关关着。"
-  },
-  "settingsHomeDebianNotReady": "Debian 未就绪",
-  "@settingsHomeDebianNotReady": {
-    "description": "设置首页一台经手机 Debian 连的远程主机右边的状态：手机上的 Debian 还不能用（红字）。"
   },
   "settingsHomeIssues": "{count, plural, other {# 项需关注}}",
   "@settingsHomeIssues": {
@@ -11336,379 +9673,9 @@
   "@thirdPartyGoStdNote": {
     "description": "开源许可页 Go 标准库与运行时一条的说明。"
   },
-  "coreInstallImage": "创建磁盘镜像",
-  "@coreInstallImage": {
-    "description": "安装 Linux 环境的一步：把解压好的环境放进磁盘镜像。"
-  },
-  "coreImageTrimmed": "已释放 {size}",
-  "@coreImageTrimmed": {
-    "description": "磁盘镜像页释放空间（fstrim）做完的结果，size 是还给手机的空间。",
-    "placeholders": {
-      "size": {
-        "type": "String"
-      }
-    }
-  },
-  "coreImageStatusFailed": "无法读取磁盘镜像状态",
-  "@coreImageStatusFailed": {
-    "description": "安装时建磁盘镜像这一步读不到状态的出错。"
-  },
-  "coreImageInterrupted": "创建磁盘镜像过程中被中断，请重试",
-  "@coreImageInterrupted": {
-    "description": "安装时建磁盘镜像这一步做到一半被打断（比如手机重启）。"
-  },
-  "setupImageTitle": "磁盘镜像",
-  "@setupImageTitle": {
-    "description": "Linux 环境页的一行和磁盘镜像页的标题：Zeta 自带的 Debian 存在一个镜像文件里。"
-  },
-  "setupImageSummaryIdle": "管理 Debian 的存储方式、大小和检查",
-  "@setupImageSummaryIdle": {
-    "description": "「磁盘镜像」一行的说明：还不知道状态时。"
-  },
-  "setupImageSummaryOn": "上限 {size}，已用 {used}",
-  "@setupImageSummaryOn": {
-    "description": "「磁盘镜像」一行的说明：环境在镜像里。size 是镜像上限，used 是 Debian 已用的空间。",
-    "placeholders": {
-      "size": {
-        "type": "String"
-      },
-      "used": {
-        "type": "String"
-      }
-    }
-  },
-  "setupImageSummaryOff": "未使用，转为磁盘镜像可加快手机开机速度",
-  "@setupImageSummaryOff": {
-    "description": "「磁盘镜像」一行的说明：环境还是普通目录。"
-  },
-  "setupImageNone": "没有可用的环境",
-  "@setupImageNone": {
-    "description": "磁盘镜像页的状态值：Zeta 自带的位置上既没有镜像也没有环境。"
-  },
-  "setupImageNoneFooter": "安装 Zeta 内置的 Debian 后，可在此管理其磁盘镜像。",
-  "@setupImageNoneFooter": {
-    "description": "磁盘镜像页没有环境时的说明。"
-  },
-  "setupImageGroup": "镜像",
-  "@setupImageGroup": {
-    "description": "磁盘镜像页第一组的标题。"
-  },
-  "setupImageFooter": "镜像采用稀疏文件格式，设定的上限不会预先占用存储，仅按 Debian 实际用量占用空间。每次开机时会自动检查、挂载镜像并释放一次空间。",
-  "@setupImageFooter": {
-    "description": "「镜像」一组下面的说明。"
-  },
-  "setupImageMounted": "已挂载",
-  "@setupImageMounted": {
-    "description": "磁盘镜像的状态：挂在 Debian 的位置上，可以用。"
-  },
-  "setupImageNotMounted": "未挂载",
-  "@setupImageNotMounted": {
-    "description": "磁盘镜像的状态：没挂上（比如检查出修不了的错误）。"
-  },
-  "setupImageLimit": "镜像上限",
-  "@setupImageLimit": {
-    "description": "「镜像」一组的一行：镜像最多能装多少。"
-  },
-  "setupImageUsed": "Debian 已用",
-  "@setupImageUsed": {
-    "description": "「镜像」一组的一行：Debian 里已经用了多少。"
-  },
-  "setupImageUsedValue": "{used}，剩余 {free}",
-  "@setupImageUsedValue": {
-    "description": "「Debian 已用」右边的值。",
-    "placeholders": {
-      "used": {
-        "type": "String"
-      },
-      "free": {
-        "type": "String"
-      }
-    }
-  },
-  "setupImageAllocated": "手机实际占用",
-  "@setupImageAllocated": {
-    "description": "「镜像」一组的一行：镜像文件实际占了手机多少存储。"
-  },
-  "setupImageMaintain": "维护",
-  "@setupImageMaintain": {
-    "description": "磁盘镜像页第二组的标题。"
-  },
-  "setupImageMaintainFooter": "调整大小或检查文件系统前，需先停止 Debian 中的全部程序（Zeta 对话进程、SSH 服务等），完成后会自动重启。",
-  "@setupImageMaintainFooter": {
-    "description": "「维护」一组下面的说明。"
-  },
-  "setupImageChatRunning": "当前有对话正在进行，请等待结束后再调整大小或检查，这两项操作需要先停止 Debian。",
-  "@setupImageChatRunning": {
-    "description": "「维护」一组下面的说明：有对话在进行时。"
-  },
-  "setupImageTrim": "释放空间",
-  "@setupImageTrim": {
-    "description": "「维护」一组的一行：fstrim。"
-  },
-  "setupImageTrimSummary": "回收 Debian 中已删除文件占用的存储空间，无需停止 Debian",
-  "@setupImageTrimSummary": {
-    "description": "「释放空间」的说明。"
-  },
-  "setupImageResize": "调整大小",
-  "@setupImageResize": {
-    "description": "「维护」一组的一行和输入框标题：改镜像上限。"
-  },
-  "setupImageResizeSummary": "修改镜像容量上限，需先停止 Debian",
-  "@setupImageResizeSummary": {
-    "description": "「调整大小」的说明。"
-  },
-  "setupImageResizeHint": "请输入新的容量上限（GB），不能小于 Debian 已使用的 {used}（手机剩余 {free}）。操作前需先停止 Debian 中的全部程序，完成后会自动重启。",
-  "@setupImageResizeHint": {
-    "description": "调整大小输入框的说明。",
-    "placeholders": {
-      "used": {
-        "type": "String"
-      },
-      "free": {
-        "type": "String"
-      }
-    }
-  },
-  "setupImageCheck": "检查并修复",
-  "@setupImageCheck": {
-    "description": "「维护」一组的一行：完整检查文件系统（e2fsck -f）。"
-  },
-  "setupImageCheckSummary": "完整检查文件系统，需先停止 Debian",
-  "@setupImageCheckSummary": {
-    "description": "「检查并修复」的说明。"
-  },
-  "setupImageCheckTitle": "检查并修复磁盘镜像？",
-  "@setupImageCheckTitle": {
-    "description": "检查并修复的确认框标题。"
-  },
-  "setupImageCheckConfirm": "操作前需先停止 Debian 中的全部程序（包括 Zeta 对话进程与 SSH 服务），检查完成后会自动重启，通常耗时一两分钟。",
-  "@setupImageCheckConfirm": {
-    "description": "检查并修复的确认框说明。"
-  },
-  "setupImageDeleteOld": "删除转换前的目录",
-  "@setupImageDeleteOld": {
-    "description": "「维护」一组的一行：转成镜像后留下的原目录还在时。"
-  },
-  "setupImageDeleteOldSummary": "该目录仍占用手机空间并会拖慢开机速度，请确认 Debian 运行正常后再删除",
-  "@setupImageDeleteOldSummary": {
-    "description": "「删除转换前的目录」的说明。"
-  },
-  "setupImageDeleteOldTitle": "删除转换前的目录？",
-  "@setupImageDeleteOldTitle": {
-    "description": "删除转换前目录的确认框标题。"
-  },
-  "setupImageDeleteOldConfirm": "删除后将无法回退至转换前的状态。此操作无需停止 Debian。",
-  "@setupImageDeleteOldConfirm": {
-    "description": "删除转换前目录的确认框说明。"
-  },
-  "setupImageDelete": "删除",
-  "@setupImageDelete": {
-    "description": "删除转换前目录的确认按钮。"
-  },
-  "setupImageConvertGroup": "转为磁盘镜像",
-  "@setupImageConvertGroup": {
-    "description": "磁盘镜像页的一组标题（环境还是普通目录时），也是转换这项维护的名字。"
-  },
-  "setupImageDirectory": "普通目录",
-  "@setupImageDirectory": {
-    "description": "磁盘镜像页的状态值：环境还是 /data 下的普通目录。"
-  },
-  "setupImageConvert": "转为镜像",
-  "@setupImageConvert": {
-    "description": "「转成磁盘镜像」一组的一行和输入框标题。"
-  },
-  "setupImageConvertSummary": "Android 每次开机都会逐个核查普通目录中文件的安全标签；Debian 包含数十万个文件，会使开机慢上十几秒。转为磁盘镜像后，开机时仅作为单个文件处理。",
-  "@setupImageConvertSummary": {
-    "description": "「转成镜像」的说明。"
-  },
-  "setupImageConvertFooter": "操作前需先停止 Debian 中的全部程序，完成后会自动重启；复制过程中会临时额外占用与 Debian 相当的空间。原目录会重命名保留以备回退，确认无误后可在此页删除。",
-  "@setupImageConvertFooter": {
-    "description": "「转成磁盘镜像」一组下面的说明。"
-  },
-  "setupImageConvertChatRunning": "当前有对话正在进行，请等它结束后再转换：转换需要先停止 Debian。",
-  "@setupImageConvertChatRunning": {
-    "description": "转为磁盘镜像一组：有对话在进行、不能转时组下说明的第二段。"
-  },
-  "setupImageConvertHint": "请输入镜像容量上限（GB）。镜像采用稀疏文件格式，上限不会预先占用空间；手机剩余 {free}。",
-  "@setupImageConvertHint": {
-    "description": "转成镜像输入框的说明。",
-    "placeholders": {
-      "free": {
-        "type": "String"
-      }
-    }
-  },
-  "setupImageSizeLabel": "GB",
-  "@setupImageSizeLabel": {
-    "description": "填镜像上限的输入框里的提示。"
-  },
-  "setupImageStart": "开始",
-  "@setupImageStart": {
-    "description": "磁盘镜像维护的确认按钮。"
-  },
-  "setupImageInterrupted": "上次操作中途被打断（例如手机重启），可重新执行",
-  "@setupImageInterrupted": {
-    "description": "磁盘镜像维护卡片：做的途中被打断了。"
-  },
-  "setupImageStepStop": "停止 Debian",
-  "@setupImageStepStop": {
-    "description": "磁盘镜像维护的步骤。"
-  },
-  "setupImageStepMeasure": "统计大小",
-  "@setupImageStepMeasure": {
-    "description": "磁盘镜像维护的步骤：转换前统计 Debian 占多大。"
-  },
-  "setupImageStepCopy": "复制文件",
-  "@setupImageStepCopy": {
-    "description": "磁盘镜像维护的步骤：转换时把文件拷进镜像。"
-  },
-  "setupImageStepCheck": "检查文件系统",
-  "@setupImageStepCheck": {
-    "description": "磁盘镜像维护的步骤。"
-  },
-  "setupImageStepResize": "调整大小",
-  "@setupImageStepResize": {
-    "description": "磁盘镜像维护的步骤。"
-  },
-  "setupImageStepDelete": "删除转换前的目录",
-  "@setupImageStepDelete": {
-    "description": "磁盘镜像维护的步骤：删除转换前的目录。"
-  },
-  "setupImageResultConverted": "转换完成。原目录已保留用于回退，确认 Debian 运行正常后在此页将其删除，开机速度才会提升。",
-  "@setupImageResultConverted": {
-    "description": "转成镜像做完的结果。"
-  },
-  "setupImageResultDeleted": "已删除",
-  "@setupImageResultDeleted": {
-    "description": "删除转换前目录做完的结果。"
-  },
-  "setupImageResultResized": "镜像上限已调整为 {size} GB",
-  "@setupImageResultResized": {
-    "description": "调整大小做完的结果。",
-    "placeholders": {
-      "size": {
-        "type": "int"
-      }
-    }
-  },
-  "setupImageResultClean": "没有发现问题",
-  "@setupImageResultClean": {
-    "description": "检查并修复做完的结果：没问题。"
-  },
-  "setupImageResultFixed": "发现并修复了问题",
-  "@setupImageResultFixed": {
-    "description": "检查并修复做完的结果：修好了。"
-  },
-  "setupImageStepFinish": "收尾",
-  "@setupImageStepFinish": {
-    "description": "磁盘镜像转换的最后一步。"
-  },
-  "setupImageStepFinishSummary": "挂载镜像、写开机脚本、启动 Debian",
-  "@setupImageStepFinishSummary": {
-    "description": "磁盘镜像转换最后一步做些什么。"
-  },
-  "setupImageMeasureHint": "文件较多时约需一两分钟",
-  "@setupImageMeasureHint": {
-    "description": "磁盘镜像转换统计大小这一步的说明：没有进度可显示。"
-  },
-  "setupImageElapsed": "已用 {time}",
-  "@setupImageElapsed": {
-    "description": "磁盘镜像维护已经用了多久，如 3:42。",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
-  "setupImageCopied": "{done} / {total}",
-  "@setupImageCopied": {
-    "description": "磁盘镜像转换：已复制的、总共的大小。",
-    "placeholders": {
-      "done": {
-        "type": "String"
-      },
-      "total": {
-        "type": "String"
-      }
-    }
-  },
-  "setupImageSpeed": "{size}/s",
-  "@setupImageSpeed": {
-    "description": "磁盘镜像转换的复制速度，如 38 MB/s。",
-    "placeholders": {
-      "size": {
-        "type": "String"
-      }
-    }
-  },
-  "setupImageLeftMinutes": "约剩 {minutes} 分钟",
-  "@setupImageLeftMinutes": {
-    "description": "磁盘镜像转换的复制大约还要多久。",
-    "placeholders": {
-      "minutes": {
-        "type": "int"
-      }
-    }
-  },
-  "setupImageLeftUnderMinute": "约剩不到 1 分钟",
-  "@setupImageLeftUnderMinute": {
-    "description": "磁盘镜像转换的复制不到一分钟就做完。"
-  },
-  "coreInstallAgy": "安装 Antigravity CLI",
-  "@coreInstallAgy": {
-    "description": "安装向导里安装 Antigravity CLI 那一步的标题。"
-  },
-  "coreInstallCodex": "安装 Codex CLI",
-  "@coreInstallCodex": {
-    "description": "安装向导里安装 Codex CLI 那一步的标题。"
-  },
-  "coreMaintainInstallClaude": "安装 Claude Code",
-  "@coreMaintainInstallClaude": {
-    "description": "在已有 Linux 环境里补装 Claude Code 时的维护卡片标题。"
-  },
-  "coreMaintainInstallAgy": "安装 Antigravity CLI",
-  "@coreMaintainInstallAgy": {
-    "description": "在已有 Linux 环境里安装 Antigravity CLI 时的维护卡片标题。"
-  },
-  "coreMaintainInstallCodex": "安装 Codex CLI",
-  "@coreMaintainInstallCodex": {
-    "description": "在已有 Linux 环境里安装 Codex CLI 时的维护卡片标题。"
-  },
-  "coreMaintainUpdateAgy": "更新 Antigravity CLI",
-  "@coreMaintainUpdateAgy": {
-    "description": "在 Linux 环境里更新 Antigravity CLI 时的维护卡片标题。"
-  },
-  "coreMaintainUpdateCodex": "更新 Codex CLI",
-  "@coreMaintainUpdateCodex": {
-    "description": "在 Linux 环境里更新 Codex CLI 时的维护卡片标题。"
-  },
   "setupInstallCli": "命令行工具",
   "@setupInstallCli": {
     "description": "安装向导里选择安装 Claude Code、Antigravity CLI、Codex CLI 或全部安装的一行标题。"
-  },
-  "setupInstallCliSummary": "安装后也可在「Linux 环境」中补装其他工具",
-  "@setupInstallCliSummary": {
-    "description": "安装向导命令行工具选择行下面的小字说明。"
-  },
-  "setupInstallCliInstalling": "正在安装，暂不能更改",
-  "@setupInstallCliInstalling": {
-    "description": "安装向导命令行工具选择行在安装进行中、不能再选时的说明。"
-  },
-  "setupInstallCliInstalled": "已安装，可在「Linux 环境」中补装其他工具",
-  "@setupInstallCliInstalled": {
-    "description": "安装向导命令行工具选择行在装好后、不能再选时的说明。"
-  },
-  "setupInstallCliBoth": "全部安装",
-  "@setupInstallCliBoth": {
-    "description": "安装向导同时安装全部命令行工具的选项。"
-  },
-  "setupInstallNow": "安装",
-  "@setupInstallNow": {
-    "description": "Linux 环境页里未安装的 CLI（Claude Code 或 Antigravity CLI）的安装入口标题。"
-  },
-  "setupInstallNowSummary": "下载并运行官方安装脚本",
-  "@setupInstallNowSummary": {
-    "description": "Linux 环境页里安装 CLI 一行下面的说明。"
   },
   "settingsHostDefaultHarness": "新对话默认工具",
   "@settingsHostDefaultHarness": {
@@ -12213,10 +10180,6 @@
   "@sshKeyImportFromFile": {
     "description": "经系统文件选择器导入 SSH 私钥的行标题。"
   },
-  "sshKeyImportFromDebian": "从本机 Debian 导入",
-  "@sshKeyImportFromDebian": {
-    "description": "从手机 Debian 的 ~/.ssh 导入私钥的行标题。"
-  },
   "sshKeyImportReading": "正在读取密钥…",
   "@sshKeyImportReading": {
     "description": "正在读取并校验私钥文件时的提示。"
@@ -12298,96 +10261,9 @@
       }
     }
   },
-  "sshKeyDebianFooter": "列出手机 Debian 中 ~/.ssh 下的私钥文件。导入后会加密保存到应用私有目录。",
-  "@sshKeyDebianFooter": {
-    "description": "从本机 Debian 导入私钥子页的底部说明。"
-  },
-  "sshKeyDebianReading": "正在读取 ~/.ssh…",
-  "@sshKeyDebianReading": {
-    "description": "正在扫描手机 Debian ~/.ssh 目录时的提示。"
-  },
-  "sshKeyDebianUnreadable": "无法读取 ~/.ssh",
-  "@sshKeyDebianUnreadable": {
-    "description": "扫描手机 Debian ~/.ssh 目录失败时的标题。"
-  },
-  "sshKeyDebianEmpty": "~/.ssh 中没有可导入的私钥",
-  "@sshKeyDebianEmpty": {
-    "description": "手机 Debian ~/.ssh 下没有私钥文件时的空态文案。"
-  },
   "sshKeyMissingLabel": "已失效的密钥",
   "@sshKeyMissingLabel": {
     "description": "设备绑定的导入密钥已不存在或失效时在下拉项中显示的占位名称。"
-  },
-  "setupRemoteDirectProxyTitle": "无法使用直连",
-  "@setupRemoteDirectProxyTitle": {
-    "description": "主机配置了 ProxyJump 或 ProxyCommand 导致不能转为直连时的弹窗标题。"
-  },
-  "setupRemoteDirectProxyKeepDebian": "该主机配置了跳板机或代理命令（{proxy}），Zeta 直连暂不支持，已保持经手机 Debian 连接。",
-  "@setupRemoteDirectProxyKeepDebian": {
-    "description": "已有主机切直连时遇到跳板机或 ProxyCommand 的提示。",
-    "placeholders": {
-      "proxy": {
-        "type": "String"
-      }
-    }
-  },
-  "setupRemoteDirectProxyFallback": "该主机配置了跳板机或代理命令（{proxy}），Zeta 直连暂不支持。是否改为经手机 Debian 添加？",
-  "@setupRemoteDirectProxyFallback": {
-    "description": "从 ~/.ssh/config 添加主机遇到跳板机或 ProxyCommand 时的提示。",
-    "placeholders": {
-      "proxy": {
-        "type": "String"
-      }
-    }
-  },
-  "setupRemoteAddViaDebian": "经手机 Debian 添加",
-  "@setupRemoteAddViaDebian": {
-    "description": "从 ~/.ssh/config 建立直连受阻时改为经 Debian 添加的确认按钮。"
-  },
-  "setupRemoteDirectFailedFallback": "直连失败：{reason}\n是否改为经手机 Debian 添加？",
-  "@setupRemoteDirectFailedFallback": {
-    "description": "从 ~/.ssh/config 建立直连失败时询问是否改用 Debian 添加的提示。",
-    "placeholders": {
-      "reason": {
-        "type": "String"
-      }
-    }
-  },
-  "setupRemoteTrustUnknownTitle": "确认主机指纹",
-  "@setupRemoteTrustUnknownTitle": {
-    "description": "Debian 的 known_hosts 中没有该主机记录时的确认弹窗标题。"
-  },
-  "setupRemoteTrustUnknownSummary": "Debian 的 known_hosts 中没有「{target}」的记录。\n当前主机指纹：{fingerprint}\n确认这是你要连接的主机后再继续。",
-  "@setupRemoteTrustUnknownSummary": {
-    "description": "known_hosts 无记录时的弹窗说明。",
-    "placeholders": {
-      "target": {
-        "type": "String"
-      },
-      "fingerprint": {
-        "type": "String"
-      }
-    }
-  },
-  "setupRemoteTrustMismatchTitle": "主机指纹与记录不符",
-  "@setupRemoteTrustMismatchTitle": {
-    "description": "探测到的主机指纹与 Debian known_hosts 记录不一致时的确认弹窗标题。"
-  },
-  "setupRemoteTrustMismatchSummary": "known_hosts 记录：\n{saved}\n当前主机指纹：\n{now}\n指纹不一致，请确认该主机确实更换过密钥后再信任。",
-  "@setupRemoteTrustMismatchSummary": {
-    "description": "主机指纹与 known_hosts 记录不一致时的弹窗说明。",
-    "placeholders": {
-      "saved": {
-        "type": "String"
-      },
-      "now": {
-        "type": "String"
-      }
-    }
-  },
-  "setupRemoteTrustConfirm": "信任并继续",
-  "@setupRemoteTrustConfirm": {
-    "description": "确认信任当前主机指纹的按钮文字。"
   },
   "tasksStripSwarmCount": "{count} 位成员",
   "@tasksStripSwarmCount": {

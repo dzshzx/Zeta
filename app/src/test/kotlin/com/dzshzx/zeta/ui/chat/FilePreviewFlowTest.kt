@@ -23,7 +23,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactGroup
@@ -34,6 +33,7 @@ import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -92,7 +92,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false) {
-                CompositionLocalProvider(LocalBackend provides Backends.LOCAL) {
+                CompositionLocalProvider(LocalBackend provides Fixtures.workstation.id) {
                     ArtifactsPage(
                         artifacts = listOf(html, largePdf, binary),
                         read = { null },
@@ -208,12 +208,12 @@ class FilePreviewFlowTest : ComposeUiTest() {
         compose.setContent {
             ZetaTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalHubBridge provides bridge) {
-                    val host = rememberFilePreviewHost(Backends.LOCAL)
+                    val host = rememberFilePreviewHost(Fixtures.workstation.id)
                     androidx.compose.runtime.LaunchedEffect(host) {
                         host.openDocument =
                             RemoteDocumentTarget(
                                 "data.bin",
-                                Backends.LOCAL,
+                                Fixtures.workstation.id,
                                 "/srv/data.bin",
                                 8192L,
                                 ArtifactKind.TEXT,
@@ -327,7 +327,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
                         target =
                             RemoteDocumentTarget(
                                 title = "readme.md",
-                                backend = Backends.LOCAL,
+                                backend = Fixtures.workstation.id,
                                 path = "/srv/readme.md",
                                 size = 24L,
                                 kind = ArtifactKind.MARKDOWN,

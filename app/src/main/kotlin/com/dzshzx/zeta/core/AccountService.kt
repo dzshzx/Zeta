@@ -23,7 +23,6 @@ class AccountService(
         true
     },
     private val onAccountSourceChanged: (AccountService) -> Unit = {},
-    private val syncLocalAccountView: (AccountsState) -> Unit = {},
 ) {
     internal val bridge: HubAccountsOps?
         get() = bridgeProvider()?.accounts
@@ -78,7 +77,6 @@ class AccountService(
                     (prevAccount != patch.state.current?.id || prevRelay != patch.state.relay?.name)
             ) {
                 onAccountSourceChanged(this)
-                syncLocalAccountView(patch.state)
             }
         }
         working = patch.working
@@ -128,7 +126,6 @@ class AccountService(
             val quota = quotaProvider()
             if (listed != null) quota.noteRelay(listed.relay?.name)
             quota.refresh(force = true)
-            if (listed != null) syncLocalAccountView(listed)
         }
     }
 

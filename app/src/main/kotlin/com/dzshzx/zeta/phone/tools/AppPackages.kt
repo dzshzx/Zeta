@@ -4,14 +4,13 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import com.dzshzx.zeta.core.AttachedPaths
-import com.dzshzx.zeta.core.Settings
 import java.io.File
 
 /**
  * app_control 里改动应用的几样：安装 APK、卸载、清除数据，都以 root 经 pm 做。命令的拼法在 [DeviceApps]。
  *
- * 安装：Claude 给的是它在手机 Linux 环境里看到的路径，按 [AttachedPaths.androidPathFor] 换成 Android 一侧的；先以 root 抄进 Zeta
- * 的缓存目录，Zeta 读出包名、版本和应用名（覆盖 Zeta 自己和系统离不开的包就不装），再经管道交给 `pm install`。
+ * 安装：接受手机 Android 侧绝对路径（如 `/sdcard/…` 或 `/data/local/tmp/…`）；先以 root 抄进 Zeta 的缓存目录，Zeta
+ * 读出包名、版本和应用名（覆盖 Zeta 自己和系统离不开的包就不装），再经管道交给 `pm install`。
  */
 internal object AppPackages {
     private const val INSTALL_TIMEOUT_MS = 180_000L
@@ -24,15 +23,15 @@ internal object AppPackages {
         rawPath: String,
         inspect: (File) -> Apk? = { archive(context, it) },
     ): String {
-        val settings = Settings.of(context)
-        val env = settings.env
         val source =
-            AttachedPaths.androidPathFor(rawPath, settings.sharedFolders, env?.rootfs, env?.home)
-                ?: throw ToolError(
-                    if (env == null && rawPath.trim().startsWith("/"))
-                        "手机上还没有 Linux 环境，只认 Android 一侧的路径（/sdcard/…）"
-                    else "path 要是手机上的绝对路径：$rawPath",
-                )
+            AttachedPaths.normalize(rawPath)?.takeIf { path ->
+                path == "/data" ||
+                    path.startsWith("/data/") ||
+                    path == "/sdcard" ||
+                    path.startsWith("/sdcard/") ||
+                    path == "/storage" ||
+                    path.startsWith("/storage/")
+            } ?: throw ToolError("path 要是手机 Android 侧的绝对路径（/sdcard/… 或 /data/local/tmp/…）：$rawPath")
         val dir = File(context.cacheDir, "apk-install").apply { mkdirs() }
         val copy = File.createTempFile("install-", ".apk", dir)
         try {

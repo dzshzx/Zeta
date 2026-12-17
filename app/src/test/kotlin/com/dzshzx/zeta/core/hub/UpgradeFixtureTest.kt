@@ -1,11 +1,7 @@
 package com.dzshzx.zeta.core.hub
 
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.LinuxEnv
-import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.ZetaRuntime
@@ -54,13 +50,6 @@ class UpgradeFixtureTest : ComposeUiTest() {
                 .also(runtimes::add)
         val deviceSettings = runtime.deviceSettings
 
-        val env = runtime.settings.env!!
-        assertEquals(LinuxEnv.OWN_ROOTFS, env.rootfs)
-        assertEquals("zeta", env.user)
-        assertEquals(5000, env.uid)
-        assertEquals(5000, env.gid)
-        assertEquals("/home/zeta", env.home)
-        assertEquals("/home/zeta", env.defaultCwd)
         assertFalse(runtime.settings.keepScreenOn)
         assertFalse("旧版 zeta.json 关闭的自动检查更新应迁入 zeta.xml", runtime.settings.autoUpdateCheck)
         assertEquals(1_767_225_600_000L, runtime.settings.updateCheckedAt)
@@ -68,29 +57,9 @@ class UpgradeFixtureTest : ComposeUiTest() {
 
         assertTrue(runtime.host.zetaHub.start() > 0L)
 
-        awaitMain { deviceSettings.remoteHost("r-upgrade") != null }
-        val host = deviceSettings.remoteHost("r-upgrade")!!
-        assertEquals("升级测试主机", host.name)
-        assertEquals("ssh://zeta-upgrade@127.0.0.1:1", host.target)
-        assertEquals(RemoteHost.Via.Debian, host.via)
-        assertFalse("连接开关关着", host.connected)
-
-        awaitMain { deviceSettings.customName(Backends.LOCAL) == "升级测试手机" }
-        assertEquals("升级测试手机", deviceSettings.backendName(Backends.LOCAL))
-
         awaitMain { deviceSettings.darkTheme == true }
-        assertEquals(Backends.LOCAL, deviceSettings.backend)
-        assertTrue(deviceSettings.allHosts)
+        assertTrue("旧版 via=debian 主机应被丢弃", deviceSettings.remoteHosts.isEmpty())
         assertTrue(deviceSettings.autoLoadRemoteImages)
-        runtime.bridge.config.refreshLocalClaude(Backends.LOCAL)
-        runtime.bridge.config.refreshLocalClaude("r-upgrade")
-        awaitMain { deviceSettings.claudeLocal(Backends.LOCAL).compactPercent == 42 }
-        awaitMain { !deviceSettings.claudeLocal("r-upgrade").autoTitle }
-        val local = deviceSettings.claudeLocal(Backends.LOCAL)
-        assertFalse(local.autoTitle)
-        assertEquals(42, local.compactPercent)
-        assertFalse(deviceSettings.claudeLocal("r-upgrade").autoTitle)
-        assertEquals("agy", deviceSettings.defaultHarness(Backends.LOCAL))
 
         assertEquals(
             listOf(SavedPrompt("upgrade-prompt-1", "升级测试指令", "upgrade test prompt")),
@@ -114,14 +83,10 @@ class UpgradeFixtureTest : ComposeUiTest() {
         compose.setContent {
             ProvideAppModules(runtime) {
                 ZetaTheme {
-                    SettingsScreen(onBack = {}, onOpenLinux = {})
+                    SettingsScreen(onBack = {})
                 }
             }
         }
-        awaitMain {
-            compose.onAllNodesWithText("升级测试手机").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText("升级测试主机").assertExists()
         compose.onNodeWithText(Strings.settingsTitleAppearance()).scrollIntoView()
         compose.onNodeWithText(Strings.commonThemeDark()).assertExists()
     }

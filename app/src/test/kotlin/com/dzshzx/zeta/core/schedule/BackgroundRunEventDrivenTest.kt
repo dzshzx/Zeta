@@ -9,14 +9,10 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.assistant.AssistantChat
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.RemoteHost
-import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.hub.HubEvent
 import com.dzshzx.zeta.core.hub.HubException
@@ -94,6 +90,8 @@ class BackgroundRunEventDrivenTest {
         }
     }
 
+    private val testHostId = "r-00000001"
+
     private inner class ControlledBgEnv(
         val runtime: ZetaRuntime,
         val transport: InMemoryHubTransport,
@@ -109,7 +107,7 @@ class BackgroundRunEventDrivenTest {
 
         fun setNextBgReply(
             convId: String = "c-bg-1",
-            backend: String = Backends.LOCAL,
+            backend: String = testHostId,
             sessionId: String? = "s-bg",
             busy: Boolean = true,
         ) {
@@ -144,21 +142,12 @@ class BackgroundRunEventDrivenTest {
     }
 
     private fun setupEnv(): ControlledBgEnv {
-        Settings.of(app).env =
-            LinuxEnvConfig(
-                rootfs = "/data/local/zeta/debian/rootfs",
-                user = "dzshzx",
-                uid = 5000,
-                gid = 5000,
-                home = "/home/dzshzx",
-                defaultCwd = "/workspace/claude",
-            )
         val gateRef = AtomicReference<Pair<CountDownLatch, CountDownLatch>?>(null)
         val nextReply =
             AtomicReference<() -> JsonObject> {
                 buildJsonObject {
                     put("conv_id", "c-bg-1")
-                    put("backend", Backends.LOCAL)
+                    put("backend", testHostId)
                     put("session_id", "s-bg")
                     put("key", "k-1")
                     put("title", "后台巡检")
@@ -179,7 +168,20 @@ class BackgroundRunEventDrivenTest {
                 }
             }
         val runtime = testRuntime(app, transport = transport).also(runtimes::add)
-        runtime.platform.environment.setup = SetupState.Ready
+        runtime.deviceSettings.updateRemoteHosts(
+            listOf(
+                RemoteHost(
+                    id = testHostId,
+                    customName = "测试主机",
+                    target = "dzshzx@10.0.0.1",
+                    home = "/home/dzshzx",
+                    defaultCwd = "/workspace/claude",
+                    connected = true,
+                ),
+            ),
+        )
+        runtime.deviceSettings.selectBackend(testHostId)
+        runtime.conversations.renewBlank()
         return ControlledBgEnv(runtime, transport, gateRef, nextReply)
     }
 
@@ -193,7 +195,6 @@ class BackgroundRunEventDrivenTest {
             deviceSettings = runtime.deviceSettings,
             conversations = runtime.conversations,
             sessionList = runtime.sessionList,
-            whenLocalChecked = runtime.platform::whenLocalChecked,
             showedResultCard = runtime.platform.alerts::showedResultCard,
             bridgeProvider = { runtime.host.hubBridge },
             nowMs = nowMs,
@@ -202,7 +203,7 @@ class BackgroundRunEventDrivenTest {
 
     private fun spec(
         id: String = "t1",
-        backend: String = Backends.LOCAL,
+        backend: String = testHostId,
         newSession: Boolean = false,
         sessionId: String? = null,
     ) =
@@ -256,7 +257,7 @@ class BackgroundRunEventDrivenTest {
             buildJsonObject {
                 put("type", "conv_rekey")
                 put("conv_id", "c-bg-1")
-                put("backend", Backends.LOCAL)
+                put("backend", testHostId)
                 put("session_id", "s-rekey-1")
                 put("key", "k-1")
                 put("from_key", conv.openKey)
@@ -273,7 +274,7 @@ class BackgroundRunEventDrivenTest {
             buildJsonObject {
                 put("type", "turnFinished")
                 put("conv_id", "c-bg-1")
-                put("backend", Backends.LOCAL)
+                put("backend", testHostId)
                 put("outcome", "done")
                 put("text", "已完成")
                 put("answer", "一切正常")
@@ -305,7 +306,7 @@ class BackgroundRunEventDrivenTest {
             buildJsonObject {
                 put("type", "conv_closed")
                 put("conv_id", "c-bg-1")
-                put("backend", Backends.LOCAL)
+                put("backend", testHostId)
             },
             eventSeq = env.transport.nextSeq(),
         )
@@ -328,7 +329,6 @@ class BackgroundRunEventDrivenTest {
                 target = "dev@box",
                 home = "/home/dev",
                 defaultCwd = "/home/dev/work",
-                via = RemoteHost.Via.Direct,
                 connected = true,
             )
         env.runtime.deviceSettings.updateRemoteHosts(listOf(host))
@@ -360,7 +360,7 @@ class BackgroundRunEventDrivenTest {
         env.drain()
         assertTrue(runner.isRunning(records, "t1"))
 
-        env.runtime.conversations.dropConversations()
+        env.runtime.conversations.releaseHost(testHostId)
 
         assertTrue(conv.isReleased)
         assertFalse(conv.busy)
@@ -382,7 +382,7 @@ class BackgroundRunEventDrivenTest {
         env.transport.pushConversationsDelta(
             listOf(
                 ZetaHubProtocol.parseObject(
-                    """{"conv_id":"c-bg-1","backend":"local","connected":false,"problem":"network lost","session":"s-bg","busy":true}""",
+                    """{"conv_id":"c-bg-1","backend":"$testHostId","connected":false,"problem":"network lost","session":"s-bg","busy":true}""",
                 ),
             ),
         )
@@ -392,7 +392,7 @@ class BackgroundRunEventDrivenTest {
         env.transport.pushConversationsDelta(
             listOf(
                 ZetaHubProtocol.parseObject(
-                    """{"conv_id":"c-bg-1","backend":"local","connected":true,"session":"s-bg","busy":false,"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"user","id":"u1","text":"检查状态"},{"kind":"answer","id":"a1","text":"重连后读到结果","streaming":false}]}]}""",
+                    """{"conv_id":"c-bg-1","backend":"$testHostId","connected":true,"session":"s-bg","busy":false,"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"user","id":"u1","text":"检查状态"},{"kind":"answer","id":"a1","text":"重连后读到结果","streaming":false}]}]}""",
                 ),
             ),
         )
@@ -442,7 +442,7 @@ class BackgroundRunEventDrivenTest {
         val conv = env.runtime.conversations.parkedConversations.last()
         assertTrue("bg.open_and_send 应已进入在途", entered.await(5, TimeUnit.SECONDS))
 
-        env.runtime.conversations.dropConversations()
+        env.runtime.conversations.releaseHost(testHostId)
         assertTrue(conv.isReleased)
         assertFalse(runner.isRunning(records, "t1"))
 
@@ -491,7 +491,7 @@ class BackgroundRunEventDrivenTest {
                 buildJsonObject {
                     put("type", "pendingChanged")
                     put("conv_id", "c-bg-2")
-                    put("backend", Backends.LOCAL)
+                    put("backend", testHostId)
                     put("prompts", buildJsonArray { ids.forEach { add(permissionPromptJson(it)) } })
                 },
                 eventSeq = env.transport.nextSeq(),
@@ -513,7 +513,7 @@ class BackgroundRunEventDrivenTest {
             buildJsonObject {
                 put("type", "turnFinished")
                 put("conv_id", "c-bg-2")
-                put("backend", Backends.LOCAL)
+                put("backend", testHostId)
                 put("outcome", "done")
                 put("text", "已完成")
                 put("answer", "操作完成")
@@ -542,7 +542,7 @@ class BackgroundRunEventDrivenTest {
         env.transport.pushConversationsDelta(
             listOf(
                 ZetaHubProtocol.parseObject(
-                    """{"conv_id":"c-bg-1","backend":"local","connected":false,"problem":"timeout","session":"s-bg","busy":true}""",
+                    """{"conv_id":"c-bg-1","backend":"$testHostId","connected":false,"problem":"timeout","session":"s-bg","busy":true}""",
                 ),
             ),
         )
@@ -565,7 +565,7 @@ class BackgroundRunEventDrivenTest {
             buildJsonObject {
                 put("type", "turnFinished")
                 put("conv_id", "c-bg-2")
-                put("backend", Backends.LOCAL)
+                put("backend", testHostId)
                 put("outcome", "done")
                 put("text", "已完成")
                 put("answer", "正常完成")
@@ -598,7 +598,7 @@ class BackgroundRunEventDrivenTest {
                     packageName = "com.example.mail",
                     appLabel = "邮件",
                     prompt = "处理通知：{text}",
-                    backend = Backends.LOCAL,
+                    backend = testHostId,
                 ),
             )
         }
@@ -621,7 +621,7 @@ class BackgroundRunEventDrivenTest {
             buildJsonObject {
                 put("type", "turnFinished")
                 put("conv_id", "c-n1")
-                put("backend", Backends.LOCAL)
+                put("backend", testHostId)
                 put("outcome", "done")
                 put("text", "已完成")
                 put("answer", "已记录快递")
@@ -633,6 +633,7 @@ class BackgroundRunEventDrivenTest {
         assertEquals("已记录快递", NotifyRuleStore.find(app, "n1")?.lastRun?.summary)
 
         val currentBefore = runtime.conversations.current
+        runtime.settings.assistantBackend = testHostId
         env.setNextBgReply(convId = "c-asst-1", sessionId = "s-asst-1", busy = true)
         val chat =
             AssistantChat(
@@ -690,7 +691,7 @@ class BackgroundRunEventDrivenTest {
                 HubEvent(
                     type = "conv_rekey",
                     convId = "c-bg-1",
-                    backend = Backends.LOCAL,
+                    backend = testHostId,
                     sessionId = "s-bridge-rekey",
                     key = "k-1",
                     fromKey = conv.openKey,
@@ -710,7 +711,7 @@ class BackgroundRunEventDrivenTest {
                 HubEvent(
                     type = "conv_closed",
                     convId = "c-bg-1",
-                    backend = Backends.LOCAL,
+                    backend = testHostId,
                     raw = JsonObject(emptyMap()),
                 ),
             ),

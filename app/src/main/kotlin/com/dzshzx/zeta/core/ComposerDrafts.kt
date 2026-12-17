@@ -136,12 +136,12 @@ class ComposerDrafts {
                 freshOwner?.notStarted != false &&
                 NEW !in locallyChangedKeys
         ) {
-            records[NEW]?.let { hydrate(currentFresh, it, freshOwner?.backend ?: Backends.LOCAL) }
+            records[NEW]?.let { hydrate(currentFresh, it, freshOwner?.backend.orEmpty()) }
         }
         for ((id, draft) in live) {
             if (!draft.isEmpty() || id in locallyChangedKeys) continue
             val record = records[id] ?: continue
-            hydrate(draft, record, liveBackends[id] ?: Backends.LOCAL)
+            hydrate(draft, record, liveBackends[id].orEmpty())
         }
     }
 
@@ -356,7 +356,7 @@ class ComposerDrafts {
         backend: String,
         copied: List<String>,
     ): Set<String> {
-        if (copied.isEmpty()) return emptySet()
+        if (copied.isEmpty() || backend.isEmpty()) return emptySet()
         val kinds = composer.checkPaths(backend, copied.map(AttachedPaths::path))
         return copied.zip(kinds).filter { it.second == PathKind.Missing }.map { it.first }.toSet()
     }

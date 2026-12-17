@@ -2,22 +2,18 @@ package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.ActionConfirm
 import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.wire.DeviceAddParamsWire
 import com.dzshzx.zeta.core.hub.wire.DeviceReplyWire
-import com.dzshzx.zeta.core.hub.wire.DeviceSetViaParamsWire
 import com.dzshzx.zeta.core.hub.wire.DirPickerCloseParamsWire
 import com.dzshzx.zeta.core.hub.wire.DirPickerConfirmParamsWire
 import com.dzshzx.zeta.core.hub.wire.DirPickerGoParamsWire
 import com.dzshzx.zeta.core.hub.wire.DirPickerOpenParamsWire
 import com.dzshzx.zeta.core.hub.wire.DirPickerSetParamsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
-import com.dzshzx.zeta.core.hub.wire.LocalConfigHostsReplyWire
-import com.dzshzx.zeta.core.hub.wire.LocalEnsureHelperReplyWire
 import com.dzshzx.zeta.core.hub.wire.PinsImportParamsWire
 import com.dzshzx.zeta.core.hub.wire.PinsListReplyWire
 import com.dzshzx.zeta.core.hub.wire.SessionArchiveParamsWire
@@ -303,7 +299,6 @@ internal constructor(
 
     fun addDirect(
         target: String,
-        via: RemoteHost.Via,
         home: String,
         hostname: String?,
         hostKey: String?,
@@ -319,7 +314,7 @@ internal constructor(
                 DeviceAddParamsWire.serializer(),
                 DeviceAddParamsWire(
                     target = target,
-                    via = via.key,
+                    via = "direct",
                     home = home,
                     hostname = hostname?.ifEmpty { null },
                     hostKey = hostKey?.ifEmpty { null },
@@ -397,31 +392,6 @@ internal constructor(
 
     fun selectBackend(backend: String) =
         submitRpc("backend", buildJsonObject { put("id", backend) })
-
-    fun setDeviceVia(
-        id: String,
-        via: RemoteHost.Via,
-        target: String,
-        hostKey: String?,
-        key: String?,
-    ): Result<Unit> = runCatching {
-        val client =
-            runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
-        client.call(
-            "device.setvia",
-            HubWireJson.encodeObject(
-                DeviceSetViaParamsWire.serializer(),
-                DeviceSetViaParamsWire(
-                    id = id,
-                    via = via.key,
-                    target = target,
-                    hostKey = hostKey?.ifEmpty { null },
-                    key = key?.ifEmpty { null },
-                ),
-            ),
-        )
-    }
-        .map {}
 
     fun trustHostKey(id: String, hostKey: String) =
         submitRpc(
@@ -551,30 +521,6 @@ internal constructor(
                 DirPickerCloseParamsWire(pickerId),
             ),
         )
-
-    fun configHosts(): Result<List<String>> = runCatching {
-        val client =
-            runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
-        val reply =
-            HubWireJson.decode(
-                LocalConfigHostsReplyWire.serializer(),
-                client.call("local.config_hosts").jsonObject,
-                "local.config_hosts",
-            )
-        reply.hosts.orEmpty()
-    }
-
-    fun ensureLocalHelper(): Result<String> = runCatching {
-        val client =
-            runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
-        val reply =
-            HubWireJson.decode(
-                LocalEnsureHelperReplyWire.serializer(),
-                client.call("local.ensure_helper").jsonObject,
-                "local.ensure_helper",
-            )
-        reply.path ?: throw HubException("missing path in local.ensure_helper reply")
-    }
 
     private fun callAddHost(method: String, params: JsonObject): Result<AddedHost> = runCatching {
         val client =

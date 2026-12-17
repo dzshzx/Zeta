@@ -5,10 +5,10 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AccountsStore
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.updateRemoteHosts
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.JsonObject
@@ -41,7 +41,24 @@ class HubAccountsBridgeSyncGuardTest {
     fun setUp() {
         foreground = false
         currentEmail = "a@example.com"
-        transport = InMemoryHubTransport(initialSeq = 1L)
+        transport =
+            InMemoryHubTransport(initialSeq = 1L)
+                .setSnapshot(
+                    com.dzshzx.zeta.core.hub.wire.StateWire(
+                        seq = 1L,
+                        backend = "r-1",
+                        devices =
+                            listOf(
+                                com.dzshzx.zeta.core.hub.wire.DeviceWire(
+                                    id = "r-1",
+                                    customName = "工作站",
+                                    target = "me@dev-box",
+                                    home = "/home/u",
+                                    defaultCwd = "/home/u",
+                                ),
+                            ),
+                    ),
+                )
         transport.onCall("accounts") { settledAccountsReply(currentEmail) }
         val deviceSettings =
             DeviceSettingsStore(settings = Settings.of(app), bridgeProvider = { bridge })
@@ -55,6 +72,17 @@ class HubAccountsBridgeSyncGuardTest {
                 transport
             }
         bridge.bindClient(transport)
+        deviceSettings.updateRemoteHosts(
+            listOf(
+                com.dzshzx.zeta.core.RemoteHost(
+                    "r-1",
+                    "工作站",
+                    "me@dev-box",
+                    "/home/u",
+                    "/home/u",
+                ),
+            ),
+        )
     }
 
     @After
@@ -86,11 +114,11 @@ class HubAccountsBridgeSyncGuardTest {
         drainAll()
         assertTrue("accounts_changed 增量应触发 accounts RPC", accountsCallCount() > beforeStreaming)
         awaitMain(5_000L) {
-            accounts.accounts(Backends.LOCAL).state?.current?.email == "b@example.com"
+            accounts.accounts("r-1").state?.current?.email == "b@example.com"
         }
 
         val beforeDevices = accountsCallCount()
-        emitDelta("""{"devices":[]}""")
+        emitDelta("""{"devices":[{"id":"r-1","target":"me@dev-box","home":"/home/u"}]}""")
         drainAll()
         assertTrue("devices 增量应触发 accounts RPC", accountsCallCount() > beforeDevices)
     }
@@ -110,7 +138,7 @@ class HubAccountsBridgeSyncGuardTest {
             accountsCallCount() > beforeCoalesced,
         )
         awaitMain(5_000L) {
-            accounts.accounts(Backends.LOCAL).state?.current?.email == "b@example.com"
+            accounts.accounts("r-1").state?.current?.email == "b@example.com"
         }
 
         val afterSynced = accountsCallCount()
@@ -131,7 +159,7 @@ class HubAccountsBridgeSyncGuardTest {
 
         currentEmail = "after-bg@example.com"
         emitDelta("""{"accounts_changed":true}""")
-        emitDelta("""{"devices":[]}""")
+        emitDelta("""{"devices":[{"id":"r-1","target":"me@dev-box","home":"/home/u"}]}""")
         advanceAndFlush(3_000L)
         assertEquals(
             "退后台后不得对未建 QuotaService 的 watched 目标继续拉 accounts RPC",
@@ -143,7 +171,7 @@ class HubAccountsBridgeSyncGuardTest {
         drainAll()
         assertTrue("回到前台应对 watched 补同步", accountsCallCount() > afterBackground)
         awaitMain(5_000L) {
-            accounts.accounts(Backends.LOCAL).state?.current?.email == "after-bg@example.com"
+            accounts.accounts("r-1").state?.current?.email == "after-bg@example.com"
         }
     }
 
@@ -155,7 +183,7 @@ class HubAccountsBridgeSyncGuardTest {
 
         val afterRefresh = accountsCallCount()
         emitDelta("""{"accounts_changed":true}""")
-        emitDelta("""{"devices":[]}""")
+        emitDelta("""{"devices":[{"id":"r-1","target":"me@dev-box","home":"/home/u"}]}""")
         advanceAndFlush(3_000L)
         assertEquals("冷启动后台态不应被动同步 accounts RPC", afterRefresh, accountsCallCount())
     }
@@ -167,7 +195,7 @@ class HubAccountsBridgeSyncGuardTest {
 
     private fun refreshLocalAccountAndWait() {
         val done = AtomicBoolean(false)
-        accounts.accounts(Backends.LOCAL).refresh { done.set(true) }
+        accounts.accounts("r-1").refresh { done.set(true) }
         awaitMain(5_000L) { done.get() }
     }
 

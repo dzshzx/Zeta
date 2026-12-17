@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
 import androidx.compose.runtime.Immutable
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.DeviceHarnessKey
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
@@ -27,12 +26,11 @@ sealed interface DeviceCheckResult {
 
 /**
  * 中枢加好的远程设备 [host]（`add`、`device.add` 答的 `device`）；[defaultHarness] 是中枢按探测结果给它定的新对话默认工具（设备的
- * `default_harness`）；[needsDebian] 是中枢判定的 Debian 环境依赖标记（`needs_debian`）。
+ * `default_harness`）。
  */
 data class AddedHost(
     val host: RemoteHost,
     val defaultHarness: String = Harnesses.DEFAULT,
-    val needsDebian: Boolean = host.via == RemoteHost.Via.Debian,
 )
 
 /** 远程目录选择器里的一个子文件夹（含指向目录的符号链接，[target] 非空时副标题显示 `→ target`）。 */
@@ -130,15 +128,9 @@ internal data class HubDeviceCoreSettings(
 internal data class HubDevicesPatch(
     val full: Boolean,
     val remoteHosts: List<RemoteHost>? = null,
-    val hasLocalDevice: Boolean = false,
-    val localCustomName: String? = null,
-    val localDefaultCwd: String? = null,
     val defaultHarnesses: Map<String, String> = emptyMap(),
     val coreSettingsByBackend: Map<String, HubDeviceCoreSettings> = emptyMap(),
     val descriptions: Map<DeviceHarnessKey, HarnessDesc> = emptyMap(),
-    val needsDebianByBackend: Map<String, Boolean> = emptyMap(),
-    val localNameUpdated: Boolean = false,
-    val localName: String? = null,
     val backendUpdated: Boolean = false,
     val backend: String? = null,
     val listed: String? = null,
@@ -155,47 +147,33 @@ internal object HubDevicesDecoder {
             delta.wire ?: HubWireJson.decode(StateDeltaWire.serializer(), delta.raw, "state.delta")
         if (wire.full && wire.state != null) return fromStateWire(wire.state)
         val devices = wire.devices.valueOrNull()
-        val localName = wire.localName.valueOrNull()
         val backend = wire.backend.valueOrNull()
         val listed = wire.listed.valueOrNull()
-        if (devices == null && localName == null && backend == null && listed == null) return null
+        if (devices == null && backend == null && listed == null) return null
         val decoded = devices?.let(::decodeDevices)
         return HubDevicesPatch(
             full = false,
             remoteHosts = decoded?.remotes,
-            hasLocalDevice = decoded?.hasLocal == true,
-            localCustomName = decoded?.localCustomName,
-            localDefaultCwd = decoded?.localDefaultCwd,
             defaultHarnesses = decoded?.defaultHarnesses.orEmpty(),
             coreSettingsByBackend = decoded?.coreSettingsByBackend.orEmpty(),
             descriptions = decoded?.descriptions.orEmpty(),
-            needsDebianByBackend = decoded?.needsDebianByBackend.orEmpty(),
-            localNameUpdated = localName != null,
-            localName = localName?.trim()?.ifEmpty { null },
             backendUpdated = backend != null,
-            backend = backend?.takeIf { it.isNotEmpty() },
-            listed = listed,
+            backend = backend?.takeIf { it.isNotEmpty() && it != "local" },
+            listed = listed?.takeIf { it != "local" },
         )
     }
 
     internal fun fromStateWire(state: StateWire): HubDevicesPatch {
         val decoded = decodeDevices(state.devices)
-        val topLocalName = state.localName.trim().ifEmpty { null }
         return HubDevicesPatch(
             full = true,
             remoteHosts = decoded.remotes,
-            hasLocalDevice = decoded.hasLocal,
-            localCustomName = decoded.localCustomName,
-            localDefaultCwd = decoded.localDefaultCwd,
             defaultHarnesses = decoded.defaultHarnesses,
             coreSettingsByBackend = decoded.coreSettingsByBackend,
             descriptions = decoded.descriptions,
-            needsDebianByBackend = decoded.needsDebianByBackend,
-            localNameUpdated = true,
-            localName = topLocalName ?: decoded.localCustomName,
             backendUpdated = true,
-            backend = state.backend.ifEmpty { null },
-            listed = state.listed,
+            backend = state.backend.takeIf { it.isNotEmpty() && it != "local" },
+            listed = state.listed.takeIf { it != "local" } ?: "",
         )
     }
 
@@ -208,15 +186,12 @@ internal object HubDevicesDecoder {
             AddedHost(
                 host = host,
                 defaultHarness = Harnesses.normalize(wire.defaultHarness),
-                needsDebian = wire.needsDebian ?: (host.via == RemoteHost.Via.Debian),
             )
         }
 
     private fun toRemoteHost(wire: DeviceWire): RemoteHost? {
-        val id = wire.id.takeIf { it.isNotEmpty() && it != Backends.LOCAL } ?: return null
-        val via =
-            if (wire.via == RemoteHost.Via.Debian.key) RemoteHost.Via.Debian
-            else RemoteHost.Via.Direct
+        val id = wire.id.takeIf { it.isNotEmpty() && it != "local" } ?: return null
+        if (wire.via == "debian") return null
         val home = wire.home.ifEmpty { "/" }
         val defaultCwd = wire.defaultCwd.ifEmpty { home }
         return RemoteHost(
@@ -225,11 +200,10 @@ internal object HubDevicesDecoder {
             target = wire.target,
             home = home,
             defaultCwd = defaultCwd,
-            via = via,
-            hostKey = wire.hostKey.ifEmpty { null }.takeIf { via == RemoteHost.Via.Direct },
+            hostKey = wire.hostKey.ifEmpty { null },
             hostname = wire.hostname.trim().ifEmpty { null },
             connected = !wire.off,
-            key = wire.key.trim().ifEmpty { null }.takeIf { via == RemoteHost.Via.Direct },
+            key = wire.key.trim().ifEmpty { null },
         )
     }
 
@@ -296,13 +270,9 @@ internal object HubDevicesDecoder {
 
     private class DecodedDevices(
         val remotes: List<RemoteHost>,
-        val hasLocal: Boolean,
-        val localCustomName: String?,
-        val localDefaultCwd: String?,
         val defaultHarnesses: Map<String, String>,
         val coreSettingsByBackend: Map<String, HubDeviceCoreSettings>,
         val descriptions: Map<DeviceHarnessKey, HarnessDesc>,
-        val needsDebianByBackend: Map<String, Boolean>,
     )
 
     private fun decodeDevices(list: List<DeviceWire>?): DecodedDevices {
@@ -310,12 +280,10 @@ internal object HubDevicesDecoder {
         val harnesses = LinkedHashMap<String, String>()
         val coreSettings = LinkedHashMap<String, HubDeviceCoreSettings>()
         val descriptions = mutableMapOf<DeviceHarnessKey, HarnessDesc>()
-        val needsDebian = LinkedHashMap<String, Boolean>()
-        var hasLocal = false
-        var localCustomName: String? = null
-        var localDefaultCwd: String? = null
         for (item in list.orEmpty()) {
-            val id = item.id.takeIf { it.isNotEmpty() } ?: continue
+            val host = toRemoteHost(item) ?: continue
+            val id = host.id
+            remotes.add(host)
             for (wire in item.harnesses.orEmpty()) {
                 val desc = HarnessDesc.fromWire(wire) ?: continue
                 descriptions[DeviceHarnessKey(id, desc.name)] = desc
@@ -331,24 +299,7 @@ internal object HubDevicesDecoder {
                         idleMinutes = item.idleMinutes,
                     )
             }
-            item.needsDebian?.let { needsDebian[id] = it }
-            if (id == Backends.LOCAL) {
-                hasLocal = true
-                localCustomName = item.customName.trim().ifEmpty { null }
-                localDefaultCwd = item.defaultCwd.trim().ifEmpty { null }
-            } else {
-                toRemoteHost(item)?.let(remotes::add)
-            }
         }
-        return DecodedDevices(
-            remotes,
-            hasLocal,
-            localCustomName,
-            localDefaultCwd,
-            harnesses,
-            coreSettings,
-            descriptions,
-            needsDebian,
-        )
+        return DecodedDevices(remotes, harnesses, coreSettings, descriptions)
     }
 }

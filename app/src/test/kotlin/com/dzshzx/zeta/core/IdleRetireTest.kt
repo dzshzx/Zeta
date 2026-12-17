@@ -28,7 +28,6 @@ class IdleRetireTest {
     private fun elapse(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
     private fun newRuntime(): Pair<ZetaRuntime, InMemoryHubTransport> {
-        Settings.of(app).env = Fixtures.env
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime =
             testRuntime(
@@ -37,7 +36,9 @@ class IdleRetireTest {
                 keyFactory = { Fixtures.sshKey },
                 keyStore = MemorySshKeyStore(),
             )
-        runtime.platform.environment.setup = SetupState.Ready
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+        runtime.deviceSettings.selectBackend(Fixtures.workstation.id)
+        runtime.conversations.renewBlank()
         return runtime to transport
     }
 
@@ -52,7 +53,7 @@ class IdleRetireTest {
                 listOf(
                     buildJsonObject {
                         put("conv_id", convId)
-                        put("backend", Backends.LOCAL)
+                        put("backend", Fixtures.workstation.id)
                         put("connected", true)
                         put("process", process)
                         put("busy", busy)

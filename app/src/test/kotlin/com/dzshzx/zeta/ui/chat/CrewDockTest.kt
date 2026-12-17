@@ -77,8 +77,6 @@ class CrewDockTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                         onOpenWorkflow = { _, run -> opened += run },
                         onOpenSwarm = { opened += "swarm" },
                     )

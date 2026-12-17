@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.view.accessibility.AccessibilityNodeInfo
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.bool
@@ -299,7 +298,7 @@ internal fun testPhoneTools(
     PhoneTools(
         context = testContext(),
         settings = settings,
-        backend = Backends.LOCAL,
+        backend = "r-1",
         beforeCreate = beforeCreate,
         onScreenGone = onScreenGone,
         isBusy = isBusy,

@@ -3,7 +3,6 @@ package com.dzshzx.zeta.phone
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.str
@@ -49,7 +48,7 @@ class PhoneToolRepliesTest {
 
     private fun appControl(action: String, packageName: String): JsonObject =
         DeviceTools.call(
-            CallContext(app, Backends.LOCAL),
+            CallContext(app, "r-1"),
             "app_control",
             buildJsonObject {
                 put("action", action)

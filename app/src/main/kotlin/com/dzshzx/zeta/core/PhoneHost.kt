@@ -45,7 +45,7 @@ interface PhoneRegistry {
     /** hub 手上的对话变了（换、收、删）：没人用的手机工具收掉。[ids] 是要删的会话，它们的一并收掉。 */
     fun prune(ids: Set<String> = emptySet())
 
-    /** 要靠手机 Debian 的对话都收掉了（换环境）：只留 [kept] 里的手机工具，别的一并收掉。 */
+    /** 只留 [kept] 里的手机工具，其余一并收掉。 */
     fun dropExcept(kept: Set<PhoneSession>)
 
     /** 打开或复用一个按 `(backend, key)` 隔离的外部客户端手机工具会话（带外部胶囊）。需在主线程上调用。 */
@@ -178,7 +178,7 @@ internal class PhoneHost(
     }
 
     private fun recordDeliveryFor(backend: String): RecordDelivery =
-        if (backend.isBlank() || backend == LOCAL_BRIDGE_BACKEND || backend == Backends.LOCAL) {
+        if (backend.isBlank() || backend == LOCAL_BRIDGE_BACKEND) {
             RecordDelivery.Local
         } else {
             RecordDelivery.Remote(backend) { target, file, name ->

@@ -144,21 +144,27 @@ class StorageTest {
 
     @Test
     fun summariesAndOutcomes() {
-        assertEquals("正在读取…", Storage.summary(StorageKind.Tmp, null))
+        assertEquals("正在读取…", Storage.summary(StorageKind.ClaudeResidue, null))
         assertEquals(
-            "npm 正在运行，请稍后清理",
-            Storage.summary(StorageKind.Npm, StorageUsage(1, 1, 1, busy = "npm")),
+            "claude 正在运行，请稍后清理",
+            Storage.summary(StorageKind.ClaudeResidue, StorageUsage(1, 1, 1, busy = "claude")),
         )
-        assertEquals("无可清理内容", Storage.summary(StorageKind.Tmp, StorageUsage(5)))
-        assertEquals("可清理 2 KB（3 项）", Storage.summary(StorageKind.Tmp, StorageUsage(5000, 2000, 3)))
-        assertEquals("已释放 2 KB", Storage.outcomeText(StorageKind.Tmp, CleanOutcome(2000, 3)))
+        assertEquals("无可清理内容", Storage.summary(StorageKind.ClaudeResidue, StorageUsage(5)))
+        assertEquals(
+            "可清理 2 KB（3 项）",
+            Storage.summary(StorageKind.ClaudeResidue, StorageUsage(5000, 2000, 3)),
+        )
+        assertEquals(
+            "已释放 2 KB",
+            Storage.outcomeText(StorageKind.ClaudeResidue, CleanOutcome(2000, 3)),
+        )
         assertTrue(
-            Storage.outcomeText(StorageKind.Tmp, CleanOutcome(2000, 3, failed = 1))
+            Storage.outcomeText(StorageKind.ClaudeResidue, CleanOutcome(2000, 3, failed = 1))
                 .contains("1 项未删除"),
         )
         assertEquals(
-            "npm 正在运行，本次跳过清理npm 缓存",
-            Storage.outcomeText(StorageKind.Npm, CleanOutcome(0, 0, busy = "npm")),
+            "claude 正在运行，本次跳过清理已删对话的残留",
+            Storage.outcomeText(StorageKind.ClaudeResidue, CleanOutcome(0, 0, busy = "claude")),
         )
         assertEquals("30 天（默认）", Storage.cleanupText(null))
         assertEquals("7 天", Storage.cleanupText(7))

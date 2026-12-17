@@ -75,7 +75,13 @@ class SlashSuggestionsScreenTest : ComposeUiTest() {
         val runtime = Fixtures.readyRuntime(app, transport = startHubTransport())
         compose.runOnUiThread {
             val conversation =
-                Conversation(runtime.conversations, Fixtures.env.defaultCwd, "s-a", "会话")
+                Conversation(
+                    runtime.conversations,
+                    Fixtures.workstation.defaultCwd,
+                    "s-a",
+                    "会话",
+                    backend = Fixtures.workstation.id,
+                )
             conversation.core { it.copy(harness = harness, commands = customCommands) }
             runtime.conversations.park(conversation)
             runtime.conversations.openConversation("s-a")
@@ -86,8 +92,6 @@ class SlashSuggestionsScreenTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                         onOpenClaudeConfig = onOpenClaudeConfig,
                     )
                 }

@@ -20,7 +20,10 @@ import org.robolectric.annotation.Config
 @Config(sdk = [37])
 class AllHostsListTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private val remote = Fixtures.workstation.id
+    private val hostA = Fixtures.workstation
+    private val hostB = RemoteHost("r-second", "VPS", "me@127.0.0.1:2222", "/root", "/root")
+    private val backendA = hostA.id
+    private val backendB = hostB.id
 
     private class Harness(
         val deviceSettings: DeviceSettingsStore,
@@ -34,7 +37,7 @@ class AllHostsListTest {
         }
     }
 
-    private fun harness(hosts: List<RemoteHost> = listOf(Fixtures.workstation)): Harness {
+    private fun harness(hosts: List<RemoteHost> = listOf(hostA, hostB)): Harness {
         val settings = Settings.of(app)
         val transport = InMemoryHubTransport()
         lateinit var sessionList: SessionList
@@ -42,7 +45,6 @@ class AllHostsListTest {
         val deviceSettings =
             DeviceSettingsStore(
                 settings = settings,
-                isLocalDebianReady = { true },
                 bridgeProvider = { bridge },
                 onRelistBackend = { sessionList.listOnly(it) },
                 onListAllSessions = { sessionList.listAll() },
@@ -61,19 +63,22 @@ class AllHostsListTest {
     @Test
     fun listsOfAllHostsAreMerged() {
         harness().use { h ->
-            assertEquals(listOf(Backends.LOCAL), h.deviceSettings.listedBackends)
+            assertEquals(listOf(backendA), h.deviceSettings.listedBackends)
             h.deviceSettings.selectAllHosts()
             assertTrue(h.deviceSettings.allHosts)
-            assertEquals(listOf(Backends.LOCAL, remote), h.deviceSettings.listedBackends)
+            assertEquals(listOf(backendA, backendB), h.deviceSettings.listedBackends)
 
             val list = h.sessionList
             list.listedOn(
-                Backends.LOCAL,
-                listOf(session("p2", Backends.LOCAL, 40), session("p1", Backends.LOCAL, 10)),
+                backendA,
+                listOf(session("p2", backendA, 40), session("p1", backendA, 10)),
             )
-            list.listedOn(remote, listOf(session("w2", remote, 30), session("w1", remote, 20)))
+            list.listedOn(
+                backendB,
+                listOf(session("w2", backendB, 30), session("w1", backendB, 20)),
+            )
             assertEquals(setOf("p1", "p2", "w1", "w2"), list.sessions.map { it.id }.toSet())
-            list.listedOn(remote, listOf(session("w3", remote, 50)))
+            list.listedOn(backendB, listOf(session("w3", backendB, 50)))
             assertEquals(setOf("p1", "p2", "w3"), list.sessions.map { it.id }.toSet())
         }
     }
@@ -84,34 +89,34 @@ class AllHostsListTest {
             h.deviceSettings.selectAllHosts()
             val list = h.sessionList
             list.received(
-                Backends.LOCAL,
+                backendA,
                 true,
-                listOf(session("p2", Backends.LOCAL, 40), session("p1", Backends.LOCAL, 10)),
+                listOf(session("p2", backendA, 40), session("p1", backendA, 10)),
                 emptyList(),
             )
             list.received(
-                remote,
+                backendB,
                 true,
-                listOf(session("w1", remote, 20), session("p1", remote, 5)),
+                listOf(session("w1", backendB, 20), session("p1", backendB, 5)),
                 emptyList(),
             )
             assertEquals(
                 setOf(
-                    "p1" to Backends.LOCAL,
-                    "p2" to Backends.LOCAL,
-                    "w1" to remote,
-                    "p1" to remote,
+                    "p1" to backendA,
+                    "p2" to backendA,
+                    "w1" to backendB,
+                    "p1" to backendB,
                 ),
                 list.sessions.map { it.id to it.backend }.toSet(),
             )
             list.received(
-                Backends.LOCAL,
+                backendA,
                 false,
-                listOf(session("p1", Backends.LOCAL, 60)),
+                listOf(session("p1", backendA, 60)),
                 listOf("p2"),
             )
             assertEquals(
-                setOf("p1" to Backends.LOCAL, "w1" to remote, "p1" to remote),
+                setOf("p1" to backendA, "w1" to backendB, "p1" to backendB),
                 list.sessions.map { it.id to it.backend }.toSet(),
             )
         }
@@ -121,25 +126,29 @@ class AllHostsListTest {
     fun choosingOneHostLeavesAllHosts() {
         harness().use { h ->
             h.deviceSettings.selectAllHosts()
-            h.sessionList.listedOn(remote, listOf(session("w1", remote, 20)))
-            h.deviceSettings.selectBackend(remote)
+            h.sessionList.listedOn(backendB, listOf(session("w1", backendB, 20)))
+            h.deviceSettings.selectBackend(backendB)
             assertTrue(h.deviceSettings.allHosts)
-            assertEquals(remote, h.deviceSettings.backend)
+            assertEquals(backendB, h.deviceSettings.backend)
             assertEquals(listOf("w1"), h.sessionList.sessions.map { it.id })
-            h.deviceSettings.listOnly(Backends.LOCAL)
+            h.deviceSettings.listOnly(backendA)
             assertFalse(h.deviceSettings.allHosts)
-            assertEquals(listOf(Backends.LOCAL), h.deviceSettings.listedBackends)
+            assertEquals(listOf(backendA), h.deviceSettings.listedBackends)
             assertTrue(h.sessionList.sessions.isEmpty())
             h.deviceSettings.selectAllHosts()
-            h.sessionList.listedOn(Backends.LOCAL, listOf(session("p1", Backends.LOCAL, 10)))
-            h.sessionList.listedOn(remote, listOf(session("w1", remote, 20)))
-            h.deviceSettings.listOnly(Backends.LOCAL)
+            h.sessionList.listedOn(backendA, listOf(session("p1", backendA, 10)))
+            h.sessionList.listedOn(backendB, listOf(session("w1", backendB, 20)))
+            h.deviceSettings.listOnly(backendA)
             assertEquals(listOf("p1"), h.sessionList.sessions.map { it.id })
         }
     }
 
     @Test
-    fun allHostsNeedsARemoteHost() {
+    fun allHostsNeedsMultipleRemoteHosts() {
+        harness(hosts = listOf(hostA)).use { h ->
+            h.deviceSettings.selectAllHosts()
+            assertFalse(h.deviceSettings.allHosts)
+        }
         harness(hosts = emptyList()).use { h ->
             h.deviceSettings.selectAllHosts()
             assertFalse(h.deviceSettings.allHosts)

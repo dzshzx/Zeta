@@ -1,9 +1,5 @@
 package com.dzshzx.zeta.core.diag
 
-import com.dzshzx.zeta.core.TestDeps
-import com.dzshzx.zeta.core.withTestDir
-import java.io.File
-import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,33 +9,6 @@ import org.junit.Test
 
 class DiagScriptsTest {
     private val home = "/home/someone"
-
-    @Test
-    fun probeOutputIsParsed() {
-        val out =
-            """
-            claude=2.1.330 (Claude Code)
-            agy=0.4.2 (Antigravity CLI)
-            node=v22.11.0
-            debian=13.1
-            noise
-            """
-                .trimIndent()
-        val probe = DiagScripts.parseProbe(out)
-        assertEquals("2.1.330", probe.claude)
-        assertEquals("0.4.2", probe.agy)
-        assertEquals("22.11.0", probe.node)
-        assertEquals("13.1", probe.debian)
-    }
-
-    @Test
-    fun emptyProbe() {
-        val probe = DiagScripts.parseProbe("claude=\nagy=\nnode=\ndebian=\n")
-        assertEquals("", probe.claude)
-        assertEquals("", probe.agy)
-        assertEquals("", probe.node)
-        assertEquals("", probe.debian)
-    }
 
     @Test
     fun coreDiagFilesAreParsedAndSorted() {
@@ -167,32 +136,5 @@ class DiagScriptsTest {
             listOf("claude-debug/a_b.txt", "claude-debug/a_b-2.txt"),
             DiagBundle.files("", "", "", mapOf(a to "1", b to "2")).keys.drop(3),
         )
-    }
-
-    @Test
-    fun probeScriptRunsInBash() {
-        TestDeps.require("Linux 的 bash", File("/proc/self/cmdline").exists())
-        withTestDir("zeta-probe") { dir ->
-            File(dir, "bin/claude").apply {
-                parentFile!!.mkdirs()
-                writeText("#!/bin/sh\necho '9.9.9 (Claude Code)'\n")
-                setExecutable(true)
-            }
-            File(dir, "bin/agy").apply {
-                writeText("#!/bin/sh\necho '1.2.3 (Antigravity CLI)'\n")
-                setExecutable(true)
-            }
-            val builder = ProcessBuilder("bash", "-c", DiagScripts.PROBE).directory(dir)
-            builder.environment().apply {
-                put("HOME", dir.path)
-                put("PATH", "${dir.path}/bin:" + System.getenv("PATH"))
-            }
-            val process = builder.start()
-            val out = process.inputStream.bufferedReader().readText()
-            assertTrue(process.waitFor(30, TimeUnit.SECONDS))
-            val probe = DiagScripts.parseProbe(out)
-            assertEquals("9.9.9", probe.claude)
-            assertEquals("1.2.3", probe.agy)
-        }
     }
 }

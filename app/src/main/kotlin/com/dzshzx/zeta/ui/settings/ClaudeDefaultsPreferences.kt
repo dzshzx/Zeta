@@ -8,7 +8,6 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.HarnessField
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.effortChoices
@@ -523,8 +522,4 @@ internal fun DefaultsGroupPending(
 internal fun modelListPending(
     deviceSettings: DeviceSettingsStore,
     backend: String,
-    setup: SetupState? = null,
-    linuxUser: String? = null,
-): String =
-    hostProblem(deviceSettings, backend, setup, linuxUser)?.text
-        ?: Strings.settingsModelListReading()
+): String = hostProblem(deviceSettings, backend)?.text ?: Strings.settingsModelListReading()

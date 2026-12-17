@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [37])
 class ConversationEndTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private val cwd = Fixtures.env.defaultCwd
+    private val cwd = Fixtures.workstation.defaultCwd
 
     private class Harness(
         val runtime: ZetaRuntime,
@@ -52,7 +52,6 @@ class ConversationEndTest {
     }
 
     private fun harness(): Harness {
-        Settings.of(app).env = Fixtures.env
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime =
             testRuntime(
@@ -61,7 +60,9 @@ class ConversationEndTest {
                 keyFactory = { Fixtures.sshKey },
                 keyStore = MemorySshKeyStore(),
             )
-        runtime.platform.environment.setup = SetupState.Ready
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+        runtime.deviceSettings.selectBackend(Fixtures.workstation.id)
+        runtime.conversations.renewBlank()
         return Harness(runtime, transport)
     }
 
@@ -82,7 +83,7 @@ class ConversationEndTest {
                     listOf(
                         buildJsonObject {
                             put("conv_id", convId)
-                            put("backend", Backends.LOCAL)
+                            put("backend", Fixtures.workstation.id)
                             put("session", id)
                             put("connected", true)
                             put("process", true)

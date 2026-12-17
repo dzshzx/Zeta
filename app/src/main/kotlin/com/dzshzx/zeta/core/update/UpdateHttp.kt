@@ -18,9 +18,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
- * 一个地址该从哪几处取：GitHub 上的先直连，不通再走 gh-proxy（地址前面加上它），和 assets/zeta_setup_debian.sh 下载 GitHub
- * 文件的做法一样。别的地址（测试版的调试覆盖、测试里的本地服务器）只有它自己。 gh-proxy 是第三方的中转：从它取的清单和安装包照样要核对（大小、sha256 对清单；手机上还核对 APK
- * 的包名、版本、签名对已装的 Zeta，见 app 的 ApkCheck）。
+ * 一个地址该从哪几处取：GitHub 上的先直连，不通再走 gh-proxy（地址前面加上它）。别的地址（测试版的调试覆盖、测试里的本地服务器）只有它自己。 gh-proxy
+ * 是第三方的中转：从它取的清单和安装包照样要核对（大小、sha256 对清单；手机上还核对 APK 的包名、版本、签名对已装的 Zeta，见 app 的 ApkCheck）。
  */
 class Mirrors(
     private val mirrored: String = GITHUB,

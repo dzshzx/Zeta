@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.dzshzx.zeta.core.AnswerItem
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.QuotaSeverity
@@ -178,7 +177,7 @@ class LargeFontNarrowLayoutTest : ComposeUiTest() {
                 it.showChat("改 README 的构建命令", chat)
             }
         runtime.accounts
-            .quota(Backends.LOCAL)
+            .quota(Fixtures.workstation.id)
             .received(
                 QuotaView(
                     plan = "Max",
@@ -228,8 +227,6 @@ class LargeFontNarrowLayoutTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }

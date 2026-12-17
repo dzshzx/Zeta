@@ -78,12 +78,10 @@ internal object HubJsonStore {
                 put("target", it.target)
                 put("home", it.home)
                 put("cwd", it.defaultCwd)
-                put("via", it.via.key)
+                put("via", "direct")
                 it.hostKey?.let { key -> put("hostKey", key) }
                 if (!it.connected) put("off", true)
-                it.key
-                    ?.takeIf { k -> it.via == RemoteHost.Via.Direct && k.isNotEmpty() }
-                    ?.let { key -> put("key", key) }
+                it.key?.takeIf { k -> k.isNotEmpty() }?.let { key -> put("key", key) }
             }
         }
     }

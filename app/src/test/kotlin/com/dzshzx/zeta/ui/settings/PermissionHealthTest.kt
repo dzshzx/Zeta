@@ -3,12 +3,9 @@ package com.dzshzx.zeta.ui.settings
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.AccountStatus
-import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.PermissionSnapshot
 import com.dzshzx.zeta.core.PermissionStatus
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
@@ -53,26 +50,26 @@ class PermissionHealthTest {
 
     private fun items(
         snapshot: PermissionSnapshot?,
+        hasRoot: Boolean? = true,
         runtime: ZetaRuntime = Fixtures.readyRuntime(app),
     ) =
         PermissionHealth.items(
                 snapshot,
                 runtime.settings,
-                runtime.deviceSettings,
-                runtime.platform.environment,
+                hasRoot,
             )
             .associateBy { it.id }
 
     private fun item(
         id: PermissionId,
         snapshot: PermissionSnapshot?,
+        hasRoot: Boolean? = true,
         runtime: ZetaRuntime = Fixtures.readyRuntime(app),
-    ) = items(snapshot, runtime).getValue(id)
+    ) = items(snapshot, hasRoot, runtime).getValue(id)
 
     private val order =
         listOf(
             PermissionId.Root,
-            PermissionId.Linux,
             PermissionId.Accessibility,
             PermissionId.Battery,
             PermissionId.BackgroundStart,
@@ -100,13 +97,7 @@ class PermissionHealthTest {
     @Test
     fun everythingGrantedIsReady() {
         val runtime = Fixtures.readyRuntime(app)
-        val items =
-            PermissionHealth.items(
-                allGood,
-                runtime.settings,
-                runtime.deviceSettings,
-                runtime.platform.environment,
-            )
+        val items = PermissionHealth.items(allGood, runtime.settings, hasRoot = true)
         assertEquals(order, items.map { it.id })
         assertEquals(
             emptyList<PermissionItem>(),
@@ -117,14 +108,8 @@ class PermissionHealthTest {
 
     @Test
     fun checkingShowsEveryItemAsChecking() {
-        val runtime = Fixtures.bareRuntime(app, SetupState.Checking)
-        val items =
-            PermissionHealth.items(
-                null,
-                runtime.settings,
-                runtime.deviceSettings,
-                runtime.platform.environment,
-            )
+        val runtime = Fixtures.bareRuntime(app)
+        val items = PermissionHealth.items(null, runtime.settings, hasRoot = null)
         assertEquals(
             order - PermissionId.AutoStart,
             items.map { it.id },
@@ -133,28 +118,12 @@ class PermissionHealthTest {
     }
 
     @Test
-    fun rootAndLinuxFollowTheSetupState() {
-        val noRoot = items(allGood, Fixtures.bareRuntime(app, SetupState.NoRoot))
+    fun rootFollowsHasRoot() {
+        val noRoot = items(allGood, hasRoot = false)
         assertEquals(PermissionStatus.Missing, noRoot.getValue(PermissionId.Root).status)
-        assertEquals(
-            "没有 root 时 Linux 环境谈不上",
-            PermissionStatus.Idle,
-            noRoot.getValue(PermissionId.Linux).status,
-        )
 
-        val noEnv = items(allGood, Fixtures.bareRuntime(app, SetupState.NoEnvironment))
-        assertEquals(PermissionStatus.Ready, noEnv.getValue(PermissionId.Root).status)
-        assertEquals(PermissionStatus.Missing, noEnv.getValue(PermissionId.Linux).status)
-
-        val signedOut = Fixtures.readyRuntime(app)
-        signedOut.platform.environment.setAccount(
-            Harnesses.CLAUDE,
-            AccountStatus(loggedIn = false, email = null, plan = null),
-        )
-        assertEquals(
-            PermissionStatus.Attention,
-            item(PermissionId.Linux, allGood, signedOut).status,
-        )
+        val withRoot = items(allGood, hasRoot = true)
+        assertEquals(PermissionStatus.Ready, withRoot.getValue(PermissionId.Root).status)
     }
 
     @Test
@@ -170,15 +139,14 @@ class PermissionHealthTest {
         assertEquals(PermissionStatus.Idle, auto.status)
         assertTrue(auto.rootFixable)
 
-        val noRoot =
-            item(PermissionId.Accessibility, off, Fixtures.bareRuntime(app, SetupState.NoRoot))
+        val noRoot = item(PermissionId.Accessibility, off, hasRoot = false)
         assertEquals(PermissionStatus.Missing, noRoot.status)
         assertFalse(noRoot.rootFixable)
 
         val phoneOff = Fixtures.readyRuntime(app).also { it.settings.phoneTools = false }
         assertEquals(
             PermissionStatus.Idle,
-            item(PermissionId.Accessibility, listedOnly, phoneOff).status,
+            item(PermissionId.Accessibility, listedOnly, runtime = phoneOff).status,
         )
     }
 
@@ -211,7 +179,7 @@ class PermissionHealthTest {
             item(
                 PermissionId.BackgroundStart,
                 allGood.copy(backgroundStart = false),
-                Fixtures.bareRuntime(app, SetupState.NoRoot),
+                hasRoot = false,
             )
         assertEquals(PermissionStatus.Missing, blocked.status)
         assertFalse(PermissionId.BackgroundStart in items(allGood.copy(backgroundStart = null)))
@@ -235,6 +203,7 @@ class PermissionHealthTest {
 
     @Test
     fun scheduleAndNotifyItemsMatterOnlyWithEnabledRules() {
+        val runtime = Fixtures.readyRuntime(app)
         val lacking =
             allGood.copy(exactAlarms = false, autoStart = false, notificationListener = false)
         val ids =
@@ -244,7 +213,7 @@ class PermissionHealthTest {
                 PermissionId.NotificationListener,
             )
 
-        val idle = items(lacking)
+        val idle = items(lacking, runtime = runtime)
         for (id in ids) assertEquals(id.name, PermissionStatus.Idle, idle.getValue(id).status)
 
         ScheduleStore.update(app) {
@@ -257,6 +226,7 @@ class PermissionHealthTest {
                     newSession = true,
                     sessionId = null,
                     created = 1,
+                    backend = "r-1",
                 ),
             )
         }
@@ -268,11 +238,15 @@ class PermissionHealthTest {
                     packageName = "com.x",
                     appLabel = "X",
                     prompt = "看看",
+                    backend = "r-1",
                 ),
             )
         }
-        val needed = items(lacking)
+        val needed = items(lacking, runtime = runtime)
         for (id in ids) assertEquals(id.name, PermissionStatus.Missing, needed.getValue(id).status)
-        assertFalse("不是小米系统时不列自启动", PermissionId.AutoStart in items(lacking.copy(autoStart = null)))
+        assertFalse(
+            "不是小米系统时不列自启动",
+            PermissionId.AutoStart in items(lacking.copy(autoStart = null), runtime = runtime),
+        )
     }
 }

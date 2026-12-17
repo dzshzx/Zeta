@@ -39,16 +39,7 @@ data class LogFile(
         get() = path.substringAfterLast('/')
 }
 
-/** 手机本机 Debian 环境查一次得到的版本号。日志文件改由核心 `diag.files` 提供。 */
-data class LinuxProbe(
-    val claude: String,
-    val node: String,
-    val debian: String,
-    val agy: String = "",
-    val codex: String = "",
-)
-
-/** 手机本机诊断页在 Debian 里跑的版本号探测脚本（以配置里的 Linux 用户身份）与解析纯函数。只读。 */
+/** 诊断页日志文件上限与大小格式化常量。 */
 object DiagScripts {
     /** 看日志、打包时每个文件只取最后这么多字节（与核心 `diag.tail` 一致）。 */
     const val TAIL_BYTES = 64 * 1024
@@ -56,41 +47,6 @@ object DiagScripts {
     /** 结束的对话进程留几份、调试日志列几个（与核心 `diag.files` 一致）。 */
     const val FINISHED_LIMIT = 20
     const val DEBUG_LIMIT = 30
-
-    /** 探测手机本机 Debian 里安装的程序版本号。 */
-    val PROBE: String =
-        """
-        PATH="${'$'}PATH:${'$'}HOME/.local/bin"
-        echo "claude=${'$'}(claude --version 2>/dev/null | head -n 1)"
-        echo "agy=${'$'}(agy --version 2>/dev/null | head -n 1)"
-        echo "codex=${'$'}(codex --version 2>/dev/null | head -n 1)"
-        echo "node=${'$'}(node --version 2>/dev/null | head -n 1)"
-        echo "debian=${'$'}(cat /etc/debian_version 2>/dev/null)"
-        exit 0
-        """
-            .trimIndent()
-
-    fun parseProbe(stdout: String): LinuxProbe {
-        var claude = ""
-        var agy = ""
-        var codex = ""
-        var node = ""
-        var debian = ""
-        for (line in stdout.lineSequence()) {
-            when {
-                line.startsWith("claude=") ->
-                    claude = line.removePrefix("claude=").trim().substringBefore(" (")
-                line.startsWith("agy=") ->
-                    agy = line.removePrefix("agy=").trim().substringBefore(" (")
-                line.startsWith("codex=") ->
-                    codex = line.removePrefix("codex=").trim().substringBefore(" (")
-                line.startsWith("node=") ->
-                    node = line.removePrefix("node=").trim().removePrefix("v")
-                line.startsWith("debian=") -> debian = line.removePrefix("debian=").trim()
-            }
-        }
-        return LinuxProbe(claude, node, debian, agy, codex)
-    }
 
     /** 文件大小给人看（见 [formatBytes]）。 */
     fun size(bytes: Long): String = formatBytes(bytes)

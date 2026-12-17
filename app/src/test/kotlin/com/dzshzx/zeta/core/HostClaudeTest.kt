@@ -27,21 +27,19 @@ import org.robolectric.annotation.Config
 @Config(sdk = [37])
 class HostClaudeTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private val remote = Fixtures.workstation.id
+    private val hostA = Fixtures.workstation
+    private val hostB = RemoteHost("r-second", "VPS", "me@127.0.0.1:2222", "/root", "/root")
+    private val backendA = hostA.id
+    private val backendB = hostB.id
 
-    private fun newRuntime(): ZetaRuntime {
-        Settings.of(app).env = Fixtures.env
-        return testRuntime(
+    private fun newRuntime(): ZetaRuntime =
+        testRuntime(
                 app,
                 transport = InMemoryHubTransport(),
                 keyFactory = { Fixtures.sshKey },
                 keyStore = MemorySshKeyStore(),
             )
-            .also {
-                it.platform.environment.setup = SetupState.Ready
-                it.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
-            }
-    }
+            .also { it.deviceSettings.updateRemoteHosts(listOf(hostA, hostB)) }
 
     private fun task(id: String, backend: String) =
         ScheduledTask(
@@ -65,34 +63,34 @@ class HostClaudeTest {
     @Test
     fun perHostClaudeLocalSettingsAreIsolated() {
         testDeviceHarness(app).use { h ->
-            h.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+            h.deviceSettings.updateRemoteHosts(listOf(hostA, hostB))
             h.deviceSettings.setLocalClaude(
-                Backends.LOCAL,
+                backendA,
                 autoCompact = false,
                 compactPercent = 70,
                 autoTitle = false,
             )
-            assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
-            assertEquals(70, h.deviceSettings.claudeLocal(Backends.LOCAL).compactPercent)
-            assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoTitle)
+            assertFalse(h.deviceSettings.claudeLocal(backendA).autoCompact)
+            assertEquals(70, h.deviceSettings.claudeLocal(backendA).compactPercent)
+            assertFalse(h.deviceSettings.claudeLocal(backendA).autoTitle)
 
             h.deviceSettings.setLocalClaude(
-                remote,
+                backendB,
                 autoCompact = true,
                 clearCompactPercent = true,
                 autoTitle = true,
             )
-            assertTrue(h.deviceSettings.claudeLocal(remote).autoCompact)
-            assertNull(h.deviceSettings.claudeLocal(remote).compactPercent)
-            assertTrue(h.deviceSettings.claudeLocal(remote).autoTitle)
-            assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
-            assertEquals(70, h.deviceSettings.claudeLocal(Backends.LOCAL).compactPercent)
-            assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoTitle)
+            assertTrue(h.deviceSettings.claudeLocal(backendB).autoCompact)
+            assertNull(h.deviceSettings.claudeLocal(backendB).compactPercent)
+            assertTrue(h.deviceSettings.claudeLocal(backendB).autoTitle)
+            assertFalse(h.deviceSettings.claudeLocal(backendA).autoCompact)
+            assertEquals(70, h.deviceSettings.claudeLocal(backendA).compactPercent)
+            assertFalse(h.deviceSettings.claudeLocal(backendA).autoTitle)
 
-            h.deviceSettings.setLocalClaude(Backends.LOCAL, autoCompact = true)
-            h.deviceSettings.setLocalClaude(remote, autoCompact = false)
-            assertTrue(h.deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
-            assertFalse(h.deviceSettings.claudeLocal(remote).autoCompact)
+            h.deviceSettings.setLocalClaude(backendA, autoCompact = true)
+            h.deviceSettings.setLocalClaude(backendB, autoCompact = false)
+            assertTrue(h.deviceSettings.claudeLocal(backendA).autoCompact)
+            assertFalse(h.deviceSettings.claudeLocal(backendB).autoCompact)
         }
     }
 
@@ -100,19 +98,19 @@ class HostClaudeTest {
     fun removingAHostDropsWhatBelongsToIt() {
         val runtime = newRuntime()
         try {
-            runtime.deviceSettings.setLocalClaude(remote, autoTitle = false)
-            runtime.deviceSettings.setDefaultHarness(remote, Harnesses.AGY)
+            runtime.deviceSettings.setLocalClaude(backendB, autoTitle = false)
+            runtime.deviceSettings.setDefaultHarness(backendB, Harnesses.AGY)
             ScheduleStore.update(app) {
-                listOf(task("phone", Backends.LOCAL), task("station", remote))
+                listOf(task("a", backendA), task("b", backendB))
             }
             NotifyRuleStore.update(app) {
-                listOf(rule("phone", Backends.LOCAL), rule("station", remote))
+                listOf(rule("a", backendA), rule("b", backendB))
             }
-            runtime.deviceSettings.updateRemoteHosts(emptyList())
-            assertTrue(runtime.deviceSettings.claudeLocal(remote).autoTitle)
-            assertEquals(Harnesses.CLAUDE, runtime.deviceSettings.defaultHarness(remote))
-            assertEquals(listOf("phone"), ScheduleStore.load(app).map { it.id })
-            assertEquals(listOf("phone"), NotifyRuleStore.load(app).map { it.id })
+            runtime.deviceSettings.updateRemoteHosts(listOf(hostA))
+            assertTrue(runtime.deviceSettings.claudeLocal(backendB).autoTitle)
+            assertEquals(Harnesses.CLAUDE, runtime.deviceSettings.defaultHarness(backendB))
+            assertEquals(listOf("a"), ScheduleStore.load(app).map { it.id })
+            assertEquals(listOf("a"), NotifyRuleStore.load(app).map { it.id })
         } finally {
             runtime.host.shutdown()
         }

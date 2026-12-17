@@ -18,17 +18,17 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.claude.McpNames
 import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.testDeviceHarness
+import com.dzshzx.zeta.core.updateRemoteHosts
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneTools
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -102,7 +102,7 @@ class ToolPermissionsDetailTest {
         val retry = hasContentDescription(Strings.commonRetry())
 
         testDeviceHarness(app, transport = transport).use { harness ->
-            harness.settings.env = ENV
+            harness.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
             compose.setContent {
                 ZetaTheme {
                     CompositionLocalProvider(
@@ -110,7 +110,7 @@ class ToolPermissionsDetailTest {
                         LocalDeviceSettings provides harness.deviceSettings,
                         LocalHubBridge provides harness.bridge,
                     ) {
-                        ToolPermissionsScreen(backend = Backends.LOCAL, onBack = {})
+                        ToolPermissionsScreen(backend = Fixtures.workstation.id, onBack = {})
                     }
                 }
             }
@@ -142,7 +142,7 @@ class ToolPermissionsDetailTest {
         val retry = hasContentDescription(Strings.commonRetry())
 
         testDeviceHarness(app, transport = transport).use { harness ->
-            harness.settings.env = ENV
+            harness.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
             compose.setContent {
                 ZetaTheme {
                     CompositionLocalProvider(
@@ -150,7 +150,7 @@ class ToolPermissionsDetailTest {
                         LocalDeviceSettings provides harness.deviceSettings,
                         LocalHubBridge provides harness.bridge,
                     ) {
-                        ToolPermissionsScreen(backend = Backends.LOCAL, onBack = {})
+                        ToolPermissionsScreen(backend = Fixtures.workstation.id, onBack = {})
                     }
                 }
             }
@@ -173,7 +173,7 @@ class ToolPermissionsDetailTest {
                 Json.parseToJsonElement(SERVERS_WITH_PHONE)
             }
         testDeviceHarness(app, transport = transport).use { harness ->
-            harness.settings.env = ENV
+            harness.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
             compose.setContent {
                 ZetaTheme {
                     CompositionLocalProvider(
@@ -181,7 +181,7 @@ class ToolPermissionsDetailTest {
                         LocalDeviceSettings provides harness.deviceSettings,
                         LocalHubBridge provides harness.bridge,
                     ) {
-                        ToolPermissionsScreen(backend = Backends.LOCAL, onBack = {})
+                        ToolPermissionsScreen(backend = Fixtures.workstation.id, onBack = {})
                     }
                 }
             }
@@ -209,7 +209,7 @@ class ToolPermissionsDetailTest {
                     Json.parseToJsonElement(EXTRAS_VIEW_DISABLED)
                 }
         testDeviceHarness(app, transport = transport).use { harness ->
-            harness.settings.env = ENV
+            harness.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
             compose.setContent {
                 ZetaTheme {
                     CompositionLocalProvider(
@@ -218,7 +218,7 @@ class ToolPermissionsDetailTest {
                         LocalHubBridge provides harness.bridge,
                     ) {
                         ToolPermissionsScreen(
-                            backend = Backends.LOCAL,
+                            backend = Fixtures.workstation.id,
                             harness = Harnesses.CLAUDE,
                             onBack = {},
                         )
@@ -250,7 +250,7 @@ class ToolPermissionsDetailTest {
                     Json.parseToJsonElement("{}")
                 }
         testDeviceHarness(app, transport = transport).use { harness ->
-            harness.settings.env = ENV
+            harness.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
             compose.setContent {
                 ZetaTheme {
                     CompositionLocalProvider(
@@ -259,7 +259,7 @@ class ToolPermissionsDetailTest {
                         LocalHubBridge provides harness.bridge,
                     ) {
                         ClaudeMemoryScreen(
-                            backend = Backends.LOCAL,
+                            backend = Fixtures.workstation.id,
                             harness = Harnesses.CLAUDE,
                             onBack = {},
                         )
@@ -275,15 +275,6 @@ class ToolPermissionsDetailTest {
     }
 
     private companion object {
-        val ENV =
-            LinuxEnvConfig(
-                rootfs = "/data/local/zeta/debian/rootfs",
-                user = "dzshzx",
-                uid = 5000,
-                gid = 5000,
-                home = "/home/dzshzx",
-                defaultCwd = "/workspace/claude",
-            )
         const val SERVER = "gh"
         const val SERVERS = """{"servers":[{"name":"gh","rule":"mcp__gh","scope":"project"}]}"""
         const val SERVERS_WITH_PHONE =

@@ -7,13 +7,10 @@ import com.dzshzx.zeta.i18n.Strings
 import java.util.Base64
 
 /**
- * 一台远程主机。怎么连见 [via]：经手机 Debian 里的 OpenSSH（[Via.Debian]），[target] 是 ssh 认的目的地（~/.ssh/config
- * 里的别名、host、user@host 或 ssh://user@host:port）；或 Zeta 直连（[Via.Direct]）， [target] 是
- * `用户@主机[:端口]`（[SshTarget]），[hostKey] 是加主机时记下的主机公钥（SSH 线上格式的 base64），以后只认它。 加主机时默认 Zeta
- * 直连（[DeviceSettingsStore.defaultVia]），已有主机保持原连法不动，加好以后能改（[DeviceSettingsStore.changeViaRemote]）。
- * [home] 是连上时查到的家目录，[defaultCwd] 是在这台主机上开新对话的默认工作目录。界面上叫它 [name]：用户起的 [customName]，没起时是它自己报的主机名
- * [hostname]（`uname -n`，连上时记下），还没记下时是地址。[connected] 是主机页上的「连接」开关：关着时 Zeta 不连它
- * （[DeviceSettingsStore.setConnected]），它上面的对话在那边照样跑。
+ * 一台直连远程主机。[target] 是 `用户@主机[:端口]`（[SshTarget]），[hostKey] 是加主机时记下的主机公钥（SSH 线上格式的
+ * base64），以后只认它。[home] 是连上时查到的家目录，[defaultCwd] 是在这台主机上开新对话的默认工作目录。界面上叫它 [name]：用户起的
+ * [customName]，没起时是它自己报的主机名 [hostname]（`uname -n`，连上时记下），还没记下时是地址。[connected] 是主机页上的「连接」开关：关着时 Zeta
+ * 不连它（[DeviceSettingsStore.setConnected]），它上面的对话在那边照样跑。
  */
 data class RemoteHost(
     val id: String,
@@ -21,7 +18,6 @@ data class RemoteHost(
     val target: String,
     val home: String,
     val defaultCwd: String,
-    val via: Via = Via.Debian,
     val hostKey: String? = null,
     val hostname: String? = null,
     val connected: Boolean = true,
@@ -31,30 +27,9 @@ data class RemoteHost(
     val name: String
         get() = customName ?: hostname ?: RemoteHosts.displayTarget(target)
 
-    enum class Via(val key: String) {
-        Debian("debian"),
-        Direct("direct");
-
-        /** 界面上的名字。 */
-        val label: String
-            get() =
-                when (this) {
-                    Debian -> Strings.coreHostViaDebian()
-                    Direct -> Strings.coreHostViaDirect()
-                }
-    }
-
-    /** 直连的主机指纹（SHA256），经 Debian 的是 null。 */
+    /** 直连的主机指纹（SHA256）。 */
     val fingerprint: String?
         get() = hostKey?.let(RemoteHosts::fingerprint)
-}
-
-/**
- * Claude Code 跑在哪：手机里的 Debian（[LOCAL]）或某台远程主机（[RemoteHost.id]）。对话、会话列表、托管进程都按它分开，
- * 存成字符串（设置、对话、会话概要里都是这一个值）。
- */
-object Backends {
-    const val LOCAL = "local"
 }
 
 object RemoteHosts {
@@ -82,10 +57,6 @@ object RemoteHosts {
             else -> null
         }
     }
-
-    /** 手机本机在主机清单里的小字（换主机的菜单、设置首页）：它的 Claude Code 跑在哪。 */
-    val LOCAL_SUMMARY: String
-        get() = Strings.coreHostLocalSummary()
 
     /** 「连接」关着的远程主机怎样（主机页的开关下面、聊天页的已断开说明）。 */
     val OFF_NOTE: String
@@ -189,40 +160,12 @@ object RemoteHosts {
     fun helperRuns(system: String): Boolean =
         system.startsWith("Linux ") && archOf(system.substringAfterLast(' ')) != null
 
-    /** OpenSSH 认的目的地：~/.ssh/config 里的别名、host 或 user@host，不能以 - 开头，不能有空白和引号。 */
-    fun validDebianTarget(target: String): Boolean =
-        target.isNotEmpty() &&
-            !target.startsWith("-") &&
-            target.none {
-                it.isWhitespace() || it == '\'' || it == '"' || it == '\\' || it < ' '
-            }
-
     /** 直连地址的写法。 */
     val DIRECT_TARGET_HINT: String
         get() = Strings.coreHostDirectHint()
 
-    /** 经 Debian 连的地址的写法。 */
-    val DEBIAN_TARGET_HINT: String
-        get() = Strings.coreHostDebianHint()
-
-    /**
-     * 地址 [text]（用户输入的，或这台主机另一种连法用的）换成连法 [via] 的写法；这种连法用不了它时是 null。 直连只认写明用户的
-     * `用户@主机[:端口]`（[SshTarget]）；经 Debian 的交给 OpenSSH（[SshTarget.openSsh]），也认 ~/.ssh/config
-     * 里的别名和不带用户、端口的主机名（用户、端口照那边的配置）。
-     */
-    fun targetFor(text: String, via: RemoteHost.Via): String? {
-        val parsed = SshTarget.parse(text)
-        return when (via) {
-            RemoteHost.Via.Direct -> parsed?.toString()
-            RemoteHost.Via.Debian -> parsed?.openSsh ?: alias(text)
-        }
-    }
-
-    /** [text] 当成 ~/.ssh/config 里的别名或不带用户、端口的主机名（交给 OpenSSH 解析）；不像的是 null。 */
-    fun alias(text: String): String? =
-        text.trim().takeIf {
-            validDebianTarget(it) && it.none { c -> c == '@' || c == ':' || c == '/' }
-        }
+    /** 把用户输入解析为直连地址 `用户@主机[:端口]`（[SshTarget]）；格式不对时是 null。 */
+    fun directTarget(text: String): String? = SshTarget.parse(text)?.toString()
 
     /** 给人看的地址：写明用户的按直连的写法（不带 ssh://），别名原样。 */
     fun displayTarget(target: String): String = SshTarget.parse(target)?.toString() ?: target

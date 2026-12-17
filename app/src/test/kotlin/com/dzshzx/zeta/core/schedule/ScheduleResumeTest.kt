@@ -4,13 +4,13 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.LinuxEnvConfig
+import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.updateRemoteHosts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -39,18 +39,24 @@ class ScheduleResumeTest {
         }
     }
 
+    private val testHostId = "r-00000001"
+
     private fun readyRunner(): ScheduleRunner {
         val settings = Settings.of(app)
-        settings.env =
-            LinuxEnvConfig(
-                rootfs = "/data/local/zeta/debian/rootfs",
-                user = "dzshzx",
-                uid = 5000,
-                gid = 5000,
-                home = "/home/dzshzx",
-                defaultCwd = "/workspace/claude",
-            )
-        val deviceSettings = DeviceSettingsStore(settings = settings, isLocalDebianReady = { true })
+        val deviceSettings = DeviceSettingsStore(settings = settings)
+        deviceSettings.updateRemoteHosts(
+            listOf(
+                RemoteHost(
+                    id = testHostId,
+                    customName = "测试主机",
+                    target = "dzshzx@10.0.0.1",
+                    home = "/home/dzshzx",
+                    defaultCwd = "/workspace/claude",
+                    connected = true,
+                ),
+            ),
+        )
+        deviceSettings.selectBackend(testHostId)
         val sessionList = SessionList(deviceSettings)
         val conversations =
             ConversationStore(
@@ -99,7 +105,7 @@ class ScheduleResumeTest {
                 id = "t",
                 name = "接着原对话的任务",
                 prompt = "看一下",
-                backend = Backends.LOCAL,
+                backend = testHostId,
                 cwd = null,
                 model = null,
                 permissionMode = "default",

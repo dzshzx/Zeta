@@ -95,7 +95,7 @@ class AppPackagesTest {
         )
         assertTrue(
             failure { AppPackages.install(app, FakeShell(emptyList()), "/home/zeta/a.apk") }
-                .contains("还没有 Linux 环境"),
+                .contains("Android 侧的绝对路径"),
         )
         val missing = FakeShell(listOf("[ -e" to CommandResult(4, "", "")))
         val text = failure { AppPackages.install(app, missing, "/sdcard/Download/a.apk") }

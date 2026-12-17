@@ -44,7 +44,6 @@ internal class TestDeviceHarness(
 internal fun testDeviceHarness(
     app: Application,
     transport: InMemoryHubTransport = InMemoryHubTransport(),
-    isLocalDebianReady: () -> Boolean = { true },
     onRenewBlank: () -> Unit = {},
     onStartNew: () -> Unit = {},
 ): TestDeviceHarness {
@@ -53,7 +52,6 @@ internal fun testDeviceHarness(
     val deviceSettings =
         DeviceSettingsStore(
             settings = settings,
-            isLocalDebianReady = isLocalDebianReady,
             bridgeProvider = { bridge },
             onRenewBlank = onRenewBlank,
             onStartNew = onStartNew,

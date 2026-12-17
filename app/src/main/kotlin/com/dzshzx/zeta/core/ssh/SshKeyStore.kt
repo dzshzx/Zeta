@@ -3,9 +3,6 @@ package com.dzshzx.zeta.core.ssh
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.dzshzx.zeta.core.CommandResult
-import com.dzshzx.zeta.core.LinuxEnv
-import com.dzshzx.zeta.core.LinuxShell
 import com.dzshzx.zeta.i18n.Strings
 import java.io.IOException
 import java.util.UUID
@@ -67,6 +64,10 @@ interface ImportedKeyStore {
 
         /** 生成新的导入密钥编号：`k-` 加 8 位十六进制。 */
         fun newId(): String = "k-" + UUID.randomUUID().toString().replace("-", "").take(8)
+
+        /** 把用户给定的文件/路径名提炼成干净的密钥显示名。 */
+        fun defaultName(raw: String): String =
+            raw.substringAfterLast('/').substringAfterLast('\\').trim().ifEmpty { "id_key" }
 
         /**
          * 算出 [save] 要写入的条目：[meta] 里已有同指纹的就沿用其编号与创建时间、更新名称等字段，否则新建。 返回该条目与它在 [meta] 中的下标（新建时为
@@ -150,76 +151,4 @@ class MemorySshKeyStore : ImportedKeyStore {
             entries = meta.toList()
         }
     }
-}
-
-/** 扫描并读取手机 Debian `~/.ssh` 下可导入的私钥文件。 */
-object DebianSshKeys {
-    private const val LIST_SCRIPT =
-        """
-        dir="${'$'}HOME/.ssh"
-        [ -d "${'$'}dir" ] || exit 0
-        for f in "${'$'}dir"/*; do
-          [ -f "${'$'}f" ] && [ -r "${'$'}f" ] || continue
-          base=${'$'}(basename -- "${'$'}f")
-          case "${'$'}base" in
-            *.pub|config|config.*|known_hosts|known_hosts.*|authorized_keys|authorized_keys.*|zeta-*) continue ;;
-          esac
-          if head -n 1 -- "${'$'}f" 2>/dev/null | grep -q "PRIVATE KEY"; then
-            printf '%s\n' "${'$'}base"
-          fi
-        done
-        exit 0
-        """
-
-    /** 列出手机 Debian `~/.ssh` 下含 PRIVATE KEY 头的私钥文件名。 */
-    fun list(local: LinuxShell): List<String> {
-        val result = local.run(LIST_SCRIPT.trimIndent(), plain = true)
-        check(result.exitCode == 0) { result.debianProblem() }
-        return parseList(result.stdout)
-    }
-
-    /**
-     * 读手机 Debian 里的文件 [fileWord]（一个已按 shell 规则引好的词）：不是可读文件时以 2 退出，超过
-     * [ImportedKeyStore.MAX_KEY_BYTES] 字节时以 3 退出。
-     */
-    internal fun readCapped(
-        local: LinuxShell,
-        fileWord: String,
-        timeoutMs: Long = 30_000,
-    ): CommandResult {
-        val script =
-            """
-            f=$fileWord
-            [ -f "${'$'}f" ] && [ -r "${'$'}f" ] || exit 2
-            sz=${'$'}(wc -c < "${'$'}f" 2>/dev/null || echo 0)
-            [ "${'$'}sz" -le ${ImportedKeyStore.MAX_KEY_BYTES} ] || exit 3
-            cat -- "${'$'}f"
-            """
-                .trimIndent()
-        return local.run(script, timeoutMs = timeoutMs, plain = true)
-    }
-
-    /** 读取手机 Debian `~/.ssh/<name>` 的文本内容（最多 [ImportedKeyStore.MAX_KEY_BYTES] 字节）。 */
-    fun read(local: LinuxShell, fileName: String): String {
-        require(fileName.isNotEmpty() && '/' !in fileName && fileName != "." && fileName != "..") {
-            "invalid key file name"
-        }
-        val result = readCapped(local, "\"\$HOME/.ssh/\"${LinuxEnv.quote(fileName)}")
-        if (result.exitCode == 3) error(Strings.sshKeyImportTooLarge())
-        check(result.exitCode == 0) { result.debianProblem() }
-        return result.stdout
-    }
-
-    fun parseList(stdout: String): List<String> =
-        stdout
-            .lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && '/' !in it }
-            .distinct()
-            .sorted()
-            .toList()
-
-    /** 把用户给定的文件/路径名提炼成干净的密钥显示名。 */
-    fun defaultName(raw: String): String =
-        raw.substringAfterLast('/').substringAfterLast('\\').trim().ifEmpty { "id_key" }
 }

@@ -23,7 +23,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.conv.TurnActivity
@@ -139,7 +138,7 @@ private fun ChatHeader(conversation: Conversation, lane: Boolean) {
     val harness = conversation.harness
     val host =
         deviceSettings.backendName(conversation.backend).takeIf {
-            conversation.backend != Backends.LOCAL
+            conversation.backend.isNotEmpty()
         }
     val modelName = conversation.shownModelName
     val titled = !conversation.untitled

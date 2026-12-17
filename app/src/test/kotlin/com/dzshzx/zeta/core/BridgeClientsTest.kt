@@ -24,14 +24,17 @@ class BridgeClientsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     private fun newRuntime(): ZetaRuntime {
-        Settings.of(app).env = Fixtures.env
         return testRuntime(
                 app,
                 transport = InMemoryHubTransport(),
                 keyFactory = { Fixtures.sshKey },
                 keyStore = MemorySshKeyStore(),
             )
-            .also { it.platform.environment.setup = SetupState.Ready }
+            .also {
+                it.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+                it.deviceSettings.selectBackend(Fixtures.workstation.id)
+                it.conversations.renewBlank()
+            }
     }
 
     @Test

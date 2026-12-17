@@ -15,7 +15,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.TestDeviceHarness
 import com.dzshzx.zeta.core.effortLabel
@@ -23,8 +22,10 @@ import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.testDeviceHarness
+import com.dzshzx.zeta.core.updateRemoteHosts
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -45,8 +46,28 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
 
     private fun setUpEmptyAgents(): TestDeviceHarness {
         val transport =
-            InMemoryHubTransport().onCore("config.agents.list") { Json.parseToJsonElement("[]") }
-        return testDeviceHarness(app, transport = transport).also { harness = it }
+            InMemoryHubTransport()
+                .setSnapshot(
+                    com.dzshzx.zeta.core.hub.wire.StateWire(
+                        seq = 1L,
+                        backend = Fixtures.workstation.id,
+                        devices =
+                            listOf(
+                                com.dzshzx.zeta.core.hub.wire.DeviceWire(
+                                    id = Fixtures.workstation.id,
+                                    customName = Fixtures.workstation.name,
+                                    target = Fixtures.workstation.target,
+                                    home = Fixtures.workstation.home,
+                                    defaultCwd = Fixtures.workstation.defaultCwd,
+                                ),
+                            ),
+                    ),
+                )
+                .onCore("config.agents.list") { Json.parseToJsonElement("[]") }
+        return testDeviceHarness(app, transport = transport).also {
+            it.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+            harness = it
+        }
     }
 
     @Test
@@ -60,7 +81,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalHubBridge provides current.bridge,
             ) {
                 ZetaTheme {
-                    ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
+                    ClaudeAgentsScreen(backend = Fixtures.workstation.id, onBack = {})
                 }
             }
         }
@@ -97,7 +118,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalHubBridge provides current.bridge,
             ) {
                 ZetaTheme {
-                    ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
+                    ClaudeAgentsScreen(backend = Fixtures.workstation.id, onBack = {})
                 }
             }
         }
@@ -136,7 +157,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalHubBridge provides current.bridge,
             ) {
                 ZetaTheme {
-                    ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
+                    ClaudeAgentsScreen(backend = Fixtures.workstation.id, onBack = {})
                 }
             }
         }
@@ -169,7 +190,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
             ) {
                 ZetaTheme {
                     ClaudeAgentsScreen(
-                        backend = Backends.LOCAL,
+                        backend = Fixtures.workstation.id,
                         harness = Harnesses.CLAUDE,
                         onBack = {},
                     )
@@ -195,7 +216,11 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalHubBridge provides current.bridge,
             ) {
                 ZetaTheme {
-                    ClaudeAgentsScreen(Backends.LOCAL, onBack = {}, harness = Harnesses.CODEX)
+                    ClaudeAgentsScreen(
+                        Fixtures.workstation.id,
+                        onBack = {},
+                        harness = Harnesses.CODEX,
+                    )
                 }
             }
         }
@@ -205,7 +230,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
         fun report(vararg models: HubModelChoice) {
             compose.runOnIdle {
                 current.deviceSettings.updateModelChoices(
-                    Backends.LOCAL,
+                    Fixtures.workstation.id,
                     HubModelChoices(
                         HubModelChoices.SOURCE_HARNESS,
                         models.toList(),
@@ -268,7 +293,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
             ) {
                 ZetaTheme {
                     ClaudeAgentsScreen(
-                        backend = Backends.LOCAL,
+                        backend = Fixtures.workstation.id,
                         harness = Harnesses.CODEX,
                         onBack = {},
                     )
@@ -295,7 +320,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalHubBridge provides current.bridge,
             ) {
                 ZetaTheme {
-                    ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
+                    ClaudeAgentsScreen(backend = Fixtures.workstation.id, onBack = {})
                 }
             }
         }

@@ -17,10 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.showToast
-import com.dzshzx.zeta.core.ssh.DebianSshKeys
 import com.dzshzx.zeta.core.ssh.ImportedKey
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.KeyParseResult
@@ -28,9 +25,7 @@ import com.dzshzx.zeta.core.ssh.SshBridge
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
-import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSsh
-import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
@@ -41,7 +36,6 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
-import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
@@ -63,7 +57,6 @@ internal class PendingKeyImport(val name: String, val rawText: String)
 internal class SshKeyImportController(
     private val scope: CoroutineScope,
     private val readUri: suspend (Uri) -> Result<Pair<String, String>>,
-    private val readDebian: suspend (String) -> Result<String>,
     private val parseKey: (rawText: String, passphrase: String) -> KeyParseResult,
     private val saveKey: (name: String, parsed: KeyParseResult.Ok) -> ImportedKey,
     private val onImported: (ImportedKey) -> Unit,
@@ -71,23 +64,15 @@ internal class SshKeyImportController(
 ) {
     constructor(
         context: Context,
-        platform: PlatformCoordinator,
         ssh: SshBridge,
         scope: CoroutineScope,
     ) : this(
         scope = scope,
         readUri = { uri -> readKeyFromUri(context, uri) },
-        readDebian = { fileName ->
-            runCatching {
-                val local =
-                    platform.shell(Backends.LOCAL) ?: error(Strings.setupRemoteDebianNotReady())
-                DebianSshKeys.read(local, fileName)
-            }
-        },
         parseKey = { raw, pass -> ssh.parseKey(raw, pass) },
         saveKey = { name, parsed ->
             ssh.keyStore.save(
-                name = DebianSshKeys.defaultName(name),
+                name = ImportedKeyStore.defaultName(name),
                 pem = parsed.pem,
                 publicKey = parsed.publicKey,
                 fingerprint = parsed.fingerprint,
@@ -109,16 +94,6 @@ internal class SshKeyImportController(
         scope.launch {
             withContext(ioDispatcher) { readUri(uri) }
                 .onSuccess { (name, text) -> importRaw(name, text, "") }
-                .onFailure { fail(it.message) }
-        }
-    }
-
-    fun importFromDebian(fileName: String) {
-        if (busy) return
-        busy = true
-        scope.launch {
-            withContext(ioDispatcher) { readDebian(fileName) }
-                .onSuccess { text -> importRaw(fileName, text, "") }
                 .onFailure { fail(it.message) }
         }
     }
@@ -191,18 +166,14 @@ internal class SshKeyImportController(
 @Composable
 internal fun SshKeysScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val deviceSettings = LocalDeviceSettings.current
-    val platform = LocalPlatform.current
     val ssh = LocalSsh.current
     val scope = rememberCoroutineScope()
-    val importer = remember(platform, ssh) { SshKeyImportController(context, platform, ssh, scope) }
-    val debianReady = deviceSettings.usable(Backends.LOCAL)
+    val importer = remember(ssh) { SshKeyImportController(context, ssh, scope) }
 
     var ownKey by remember { mutableStateOf<Result<SshKey>?>(null) }
     var showingOwn by remember { mutableStateOf(false) }
     var inspected by remember { mutableStateOf<ImportedKey?>(null) }
     var deleting by remember { mutableStateOf<ImportedKey?>(null) }
-    var pickingDebian by remember { mutableStateOf(false) }
 
     LaunchedEffect(ssh) { ownKey = withContext(Dispatchers.IO) { runCatching { ssh.key } } }
 
@@ -242,22 +213,10 @@ internal fun SshKeysScreen(onBack: () -> Unit) {
         }
         item(key = "import") {
             ImportSourceGroup(
-                debianReady = debianReady,
                 busy = importer.busy,
                 onPickFile = { runCatching { filePicker.launch(arrayOf("*/*")) } },
-                onPickDebian = { pickingDebian = true },
             )
         }
-    }
-
-    SlideInPage(pickingDebian, onBack = { pickingDebian = false }) {
-        DebianSshKeysScreen(
-            onPick = { fileName ->
-                pickingDebian = false
-                importer.importFromDebian(fileName)
-            },
-            onBack = { pickingDebian = false },
-        )
     }
 }
 
@@ -364,10 +323,8 @@ private const val SHORT_FINGERPRINT_TAIL = 6
 
 @Composable
 private fun ImportSourceGroup(
-    debianReady: Boolean,
     busy: Boolean,
     onPickFile: () -> Unit,
-    onPickDebian: () -> Unit,
 ) {
     PreferenceGroup(title = Strings.sshKeyImportGroup()) {
         item {
@@ -377,15 +334,6 @@ private fun ImportSourceGroup(
                 enabled = !busy,
                 onClick = onPickFile,
             )
-        }
-        if (debianReady) {
-            item {
-                ArrowPreference(
-                    title = Strings.sshKeyImportFromDebian(),
-                    enabled = !busy,
-                    onClick = onPickDebian,
-                )
-            }
         }
     }
 }
@@ -552,62 +500,6 @@ internal fun PassphraseDialog(
                 password = true,
             )
             error?.let { SmallNote(it, error = true) }
-        }
-    }
-}
-
-@Composable
-private fun DebianSshKeysScreen(
-    onPick: (String) -> Unit,
-    onBack: () -> Unit,
-) {
-    val deviceSettings = LocalDeviceSettings.current
-    val platform = LocalPlatform.current
-    val local = platform.shell(Backends.LOCAL)?.takeIf { deviceSettings.usable(Backends.LOCAL) }
-    var read by remember { mutableStateOf<Result<List<String>>?>(null) }
-    LaunchedEffect(local != null) {
-        read =
-            withContext(Dispatchers.IO) {
-                if (local == null) {
-                    Result.failure(
-                        IllegalStateException(
-                            deviceSettings.unavailable(Backends.LOCAL)
-                                ?: Strings.setupRemoteDebianNotReady(),
-                        ),
-                    )
-                } else {
-                    runCatching { DebianSshKeys.list(local) }
-                }
-            }
-    }
-    MiuixPage(title = Strings.sshKeyImportFromDebian(), onBack = onBack) {
-        item(key = "debian-keys") {
-            val files = read?.getOrNull()
-            PreferenceGroup(footer = Strings.sshKeyDebianFooter()) {
-                when {
-                    read == null ->
-                        item {
-                            LoadingRow(Strings.sshKeyDebianReading())
-                        }
-                    files == null ->
-                        item {
-                            EmptyRow(
-                                Strings.sshKeyDebianUnreadable(),
-                                read?.exceptionOrNull()?.message,
-                            )
-                        }
-                    files.isEmpty() ->
-                        item {
-                            EmptyRow(Strings.sshKeyDebianEmpty())
-                        }
-                    else ->
-                        files.forEach { fileName ->
-                            item(key = fileName) {
-                                ArrowPreference(title = fileName, onClick = { onPick(fileName) })
-                            }
-                        }
-                }
-            }
         }
     }
 }

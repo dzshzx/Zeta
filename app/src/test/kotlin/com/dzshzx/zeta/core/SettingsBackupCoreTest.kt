@@ -27,8 +27,7 @@ class SettingsBackupCoreTest {
                 "dark" to true,
                 "interfaceScale" to 0.9f,
                 "keepScreenOn" to false,
-                "defaultHarness" to Harnesses.AGY,
-                "autoCompactPercent" to 75,
+                "assistantHarness" to Harnesses.AGY,
                 "rootfs" to "/data/local/zeta/debian/rootfs",
             )
         val json = SettingsBackupCore.export(sourcePrefs, app = "test", exportedAt = "2026-12-05")
@@ -37,7 +36,7 @@ class SettingsBackupCoreTest {
         val parsed = SettingsBackupCore.parse(json) as ParsedBackup.Valid
         assertEquals(JsonPrimitive(true), parsed.values["dark"])
         assertEquals(JsonPrimitive(0.9f), parsed.values["interfaceScale"])
-        assertEquals(JsonPrimitive(Harnesses.AGY), parsed.values["defaultHarness"])
+        assertEquals(JsonPrimitive(Harnesses.AGY), parsed.values["assistantHarness"])
 
         val currentPrefs = mapOf<String, Any?>("dark" to true, "keepScreenOn" to true)
         val plan =
@@ -49,12 +48,11 @@ class SettingsBackupCoreTest {
         assertTrue("dark" in plan.unchangedKeys)
         assertTrue(plan.skipped.any { it.key == "interfaceScale" && it.reason == "skip-reason" })
         assertTrue(plan.changes.any { it.key == "keepScreenOn" })
-        assertTrue(plan.changes.any { it.key == "defaultHarness" })
+        assertTrue(plan.changes.any { it.key == "assistantHarness" })
 
         val writes = SettingsBackupCore.writes(parsed, plan)
         assertEquals(false, writes["keepScreenOn"])
-        assertEquals(Harnesses.AGY, writes["defaultHarness"])
-        assertEquals(75, writes["autoCompactPercent"])
+        assertEquals(Harnesses.AGY, writes["assistantHarness"])
         assertFalse("dark" in writes)
         assertFalse("interfaceScale" in writes)
     }
@@ -163,8 +161,7 @@ class SettingsBackupCoreTest {
     }
 
     @Test
-    fun backupPreservesRemoteBackendOnTasksAndRulesAndKeepsCwdInHubKeys() {
-        assertTrue("cwd 应属于 HUB_KEYS 避免双写 zeta.xml", "cwd" in SettingsBackupCore.HUB_KEYS)
+    fun backupPreservesRemoteBackendOnTasksAndRules() {
         assertFalse(
             "autoUpdateCheck 已迁回本地 zeta.xml，不应在 HUB_KEYS 中",
             "autoUpdateCheck" in SettingsBackupCore.HUB_KEYS,

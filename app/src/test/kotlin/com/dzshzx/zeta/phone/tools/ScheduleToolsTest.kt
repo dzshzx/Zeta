@@ -3,7 +3,6 @@ package com.dzshzx.zeta.phone.tools
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.schedule.RunReport
@@ -101,7 +100,7 @@ class ScheduleToolsTest {
     @Test
     fun callCarriesTheUnattendedRun() {
         val run = UnattendedRun(onlyOnChange = true)
-        val inRun = CallContext(app, Backends.LOCAL, run)
+        val inRun = CallContext(app, "r-1", run)
         val create = """{"name":"x","prompt":"y","repeat":"daily","time":"08:00"}"""
         assertTrue(failed(ScheduleTools.call(inRun, "create_scheduled_task", args(create))))
         assertTrue(failed(ScheduleTools.call(inRun, "list_scheduled_tasks", args("{}"))))
@@ -116,7 +115,7 @@ class ScheduleToolsTest {
             ),
         )
         assertEquals(RunReport(changed = true, summary = "到货了"), run.report)
-        val plain = CallContext(app, Backends.LOCAL)
+        val plain = CallContext(app, "r-1")
         assertEquals("还没有定时任务", text(ScheduleTools.call(plain, "list_scheduled_tasks", args("{}"))))
         assertTrue(
             "不用上报" in
@@ -141,7 +140,7 @@ class ScheduleToolsTest {
             val listed =
                 text(
                     ScheduleTools.call(
-                        CallContext(app, Backends.LOCAL),
+                        CallContext(app, "r-1"),
                         "list_scheduled_tasks",
                         args("{}"),
                     ),
@@ -205,7 +204,7 @@ class ScheduleToolsTest {
     fun codexTakesPermissionPicks() {
         fun create(mode: String) =
             ScheduleTools.call(
-                CallContext(app, Backends.LOCAL, harness = Harnesses.CODEX),
+                CallContext(app, "r-1", harness = Harnesses.CODEX),
                 "create_scheduled_task",
                 args(
                     """{"name":"巡检","prompt":"看看日志","repeat":"daily","time":"09:00","permission_mode":"$mode"}""",
@@ -239,7 +238,7 @@ class ScheduleToolsTest {
     fun agyModesAndAllowAllValidation() {
         val created =
             ScheduleTools.call(
-                CallContext(app, Backends.LOCAL, harness = Harnesses.AGY),
+                CallContext(app, "r-1", harness = Harnesses.AGY),
                 "create_scheduled_task",
                 args(
                     """{"name":"巡检","prompt":"看看日志","repeat":"daily","time":"09:00","permission_mode":"plan","allow_all":true}""",
@@ -255,7 +254,7 @@ class ScheduleToolsTest {
 
         val badAgyCreate =
             ScheduleTools.call(
-                CallContext(app, Backends.LOCAL, harness = Harnesses.AGY),
+                CallContext(app, "r-1", harness = Harnesses.AGY),
                 "create_scheduled_task",
                 args(
                     """{"name":"坏任务","prompt":"看看","repeat":"daily","time":"09:00","permission_mode":"bypassPermissions"}""",
@@ -269,7 +268,7 @@ class ScheduleToolsTest {
 
         val badClaudeCreate =
             ScheduleTools.call(
-                CallContext(app, Backends.LOCAL, harness = Harnesses.CLAUDE),
+                CallContext(app, "r-1", harness = Harnesses.CLAUDE),
                 "create_scheduled_task",
                 args(
                     """{"name":"坏任务","prompt":"看看","repeat":"daily","time":"09:00","allow_all":true}""",
@@ -362,7 +361,7 @@ class ScheduleToolsTest {
     fun toolsReadAndWriteTheStore() {
         val created =
             ScheduleTools.call(
-                CallContext(app, Backends.LOCAL),
+                CallContext(app, "r-1"),
                 "create_scheduled_task",
                 args(
                     """{"name":"价格监控","prompt":"看看降价没有","repeat":"interval","every_hours":3,"only_on_change":true}""",
@@ -373,7 +372,7 @@ class ScheduleToolsTest {
         assertTrue(task.onlyOnChange)
         val updated =
             ScheduleTools.call(
-                CallContext(app, Backends.LOCAL),
+                CallContext(app, "r-1"),
                 "update_scheduled_task",
                 args("""{"id":"${task.id}","every_hours":6,"only_on_change":false}"""),
             )
@@ -386,7 +385,7 @@ class ScheduleToolsTest {
             "没有要改的" in
                 text(
                     ScheduleTools.call(
-                        CallContext(app, Backends.LOCAL),
+                        CallContext(app, "r-1"),
                         "update_scheduled_task",
                         args("""{"id":"${task.id}"}"""),
                     ),
@@ -395,7 +394,7 @@ class ScheduleToolsTest {
         assertTrue(
             failed(
                 ScheduleTools.call(
-                    CallContext(app, Backends.LOCAL),
+                    CallContext(app, "r-1"),
                     "update_scheduled_task",
                     args("""{"id":"nope","name":"x"}"""),
                 ),
@@ -404,7 +403,7 @@ class ScheduleToolsTest {
         assertTrue(
             failed(
                 ScheduleTools.call(
-                    CallContext(app, Backends.LOCAL),
+                    CallContext(app, "r-1"),
                     "run_scheduled_task",
                     args("""{"id":"nope"}"""),
                 ),
@@ -414,7 +413,7 @@ class ScheduleToolsTest {
             "只在有变化时提醒" !in
                 text(
                     ScheduleTools.call(
-                        CallContext(app, Backends.LOCAL),
+                        CallContext(app, "r-1"),
                         "list_scheduled_tasks",
                         args("{}"),
                     ),

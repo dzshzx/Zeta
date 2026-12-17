@@ -59,7 +59,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.FileOpenAction
 import com.dzshzx.zeta.core.ImageRef
@@ -121,7 +120,7 @@ fun ArtifactsScreen(conversationKey: String, onBack: () -> Unit) {
     val conversation = conversations.liveConversations.firstOrNull { it.key == conversationKey }
     androidx.compose.runtime.key(conversationKey) {
         CompositionLocalProvider(
-            LocalBackend provides (conversation?.backend ?: Backends.LOCAL),
+            LocalBackend provides (conversation?.backend.orEmpty()),
             LocalImageContext provides remember(conversation) { ImageLoadContext(conversation) },
         ) {
             ArtifactsPage(

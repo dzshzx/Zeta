@@ -5,30 +5,22 @@ import android.net.Uri
 import android.os.Build
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.about.ZetaInfo
 import com.dzshzx.zeta.core.diag.DiagLine
 import com.dzshzx.zeta.core.diag.DiagnosticsCore
-import com.dzshzx.zeta.core.diag.LinuxProbe
 import com.dzshzx.zeta.core.diag.LogFile
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
 
 internal object Diagnostics {
-    /** 环境信息。[probe] 还没查完时是 null，[probing] 表示正在查。 */
+    /** 环境信息。 */
     fun environment(
         context: Context,
-        settings: Settings,
-        environment: EnvController,
-        probe: LinuxProbe?,
-        probing: Boolean,
-    ): List<DiagLine> {
-        val env = settings.env
-        val pending = if (probing) Strings.commonReading() else Strings.commonUnknown()
-        return listOf(
+        hasRoot: Boolean?,
+    ): List<DiagLine> =
+        listOf(
             DiagLine(
                 Strings.diagEnvZetaVersion(),
                 Strings.diagEnvVersionValue(
@@ -53,35 +45,12 @@ internal object Diagnostics {
             DiagLine(Strings.diagEnvSystemVersion(), Build.DISPLAY),
             DiagLine(
                 "Root",
-                when (environment.setup) {
-                    SetupState.Checking -> Strings.commonChecking()
-                    SetupState.NoRoot -> Strings.diagEnvRootDenied()
-                    else -> Strings.settingsPermGranted()
+                when (hasRoot) {
+                    null -> Strings.commonChecking()
+                    false -> Strings.diagEnvRootDenied()
+                    true -> Strings.settingsPermGranted()
                 },
             ),
-            DiagLine(Strings.diagEnvDebianPath(), env?.rootfs ?: Strings.diagEnvNotConfigured()),
-            DiagLine(
-                Strings.diagEnvLinuxUser(),
-                env?.let { Strings.diagEnvLinuxUserValue(it.user, it.uid.toString(), it.home) }
-                    ?: Strings.diagEnvNotConfigured(),
-            ),
-            DiagLine(
-                Strings.diagEnvDebianVersion(),
-                probe?.debian?.ifEmpty { Strings.commonUnknown() } ?: pending,
-            ),
-            DiagLine(
-                "Claude Code",
-                probe?.claude?.ifEmpty { Strings.diagEnvNotInstalled() } ?: pending,
-            ),
-            DiagLine(
-                "Antigravity CLI",
-                probe?.agy?.ifEmpty { Strings.diagEnvNotInstalled() } ?: pending,
-            ),
-            DiagLine(
-                "Codex CLI",
-                probe?.codex?.ifEmpty { Strings.diagEnvNotInstalled() } ?: pending,
-            ),
-            DiagLine("Node", probe?.node?.ifEmpty { Strings.diagEnvNotInstalled() } ?: pending),
             DiagLine(
                 Strings.diagEnvA11yGuard(),
                 (if (AccessibilityGuard.autoRestore(context)) Strings.diagEnvA11yAutoOn()
@@ -91,34 +60,27 @@ internal object Diagnostics {
                     else Strings.diagEnvA11yUnarmed(),
             ),
         )
-    }
 
     suspend fun export(
         context: Context,
         settings: Settings,
         deviceSettings: DeviceSettingsStore,
-        environment: EnvController,
+        hasRoot: Boolean?,
         bridge: HubBridge?,
         uri: Uri,
         backend: String = DiagnosticsCore.defaultLogBackend(deviceSettings),
-        knownProbe: LinuxProbe? = null,
         knownFiles: List<LogFile>? = null,
     ): Int =
         DiagnosticsCore.export(
             context = context,
-            settings = settings,
             deviceSettings = deviceSettings,
-            environment = environment,
             bridge = bridge,
             uri = uri,
             backend = backend,
-            knownProbe = knownProbe,
             knownFiles = knownFiles,
-            envLines = { probe ->
-                environment(context, settings, environment, probe, probing = false)
-            },
+            envLines = { environment(context, hasRoot) },
             permLines = { snapshot ->
-                PermissionHealth.items(snapshot, settings, deviceSettings, environment).map {
+                PermissionHealth.items(snapshot, settings, hasRoot).map {
                     DiagLine(it.title, it.value)
                 }
             },

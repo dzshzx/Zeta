@@ -7,8 +7,5 @@ internal fun DeviceSettingsStore.updateRemoteHosts(hosts: List<RemoteHost>) =
         HubDevicesPatch(
             full = false,
             remoteHosts = hosts,
-            needsDebianByBackend =
-                mapOf(Backends.LOCAL to true) +
-                    hosts.associate { it.id to (it.via == RemoteHost.Via.Debian) },
         ),
     )

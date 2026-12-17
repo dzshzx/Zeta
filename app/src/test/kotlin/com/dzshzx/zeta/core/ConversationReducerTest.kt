@@ -64,7 +64,7 @@ class ConversationReducerTest {
     ) =
         HubChatState(
             convId = convId,
-            backend = Backends.LOCAL,
+            backend = "r-1",
             opening = false,
             connected = connected,
             problem = if (connected) null else "disconnected",
@@ -268,7 +268,7 @@ class ConversationReducerTest {
         val lateInfo =
             HubBackgroundInfo(
                 convId = "c-bg",
-                backend = Backends.LOCAL,
+                backend = "r-1",
                 sessionId = "s-bg",
                 key = "k-bg",
                 title = "后台任务",

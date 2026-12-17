@@ -5,7 +5,6 @@ import com.dzshzx.zeta.core.DraftImage
 import com.dzshzx.zeta.core.DraftRecord
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.PathKind
-import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.claude.AutoCompactChoice
 import com.dzshzx.zeta.core.claude.parseDefaults
@@ -16,10 +15,8 @@ import com.dzshzx.zeta.core.hub.HubAccountsDecoder
 import com.dzshzx.zeta.core.hub.HubChatDecoder
 import com.dzshzx.zeta.core.hub.HubComposerDecoder
 import com.dzshzx.zeta.core.hub.HubConfigDecoder
-import com.dzshzx.zeta.core.hub.HubConvParams
 import com.dzshzx.zeta.core.hub.HubDevicesDecoder
 import com.dzshzx.zeta.core.hub.HubFormatException
-import com.dzshzx.zeta.core.hub.HubInitConfig
 import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.core.hub.HubPrefsPatch
 import com.dzshzx.zeta.core.hub.HubSessionDecoder
@@ -226,48 +223,6 @@ class HubWireTest {
     }
 
     @Test
-    fun localEnvAndSharedFoldersShareSingleWireEncodingAcrossInitAndRpc() {
-        val env =
-            LocalEnvSpec(
-                rootfs = "/data/local/zeta/rootfs",
-                user = "zeta",
-                uid = 1000,
-                gid = 1000,
-                home = "/home/zeta",
-                defaultCwd = "/workspace",
-                linuxName = "zeta-dev",
-                androidUser = 0,
-                displayName = "Xiaomi 17",
-            )
-        val folders = listOf(SharedFolderSpec(name = "Downloads", source = "/sdcard/Download"))
-
-        val initReq =
-            ZetaHubProtocol.encodeInit(
-                id = 1L,
-                config =
-                    HubInitConfig(
-                        dir = "/files/hub",
-                        device = "Xiaomi 17",
-                        localEnv = env,
-                        sharedFolders = folders,
-                        away = true,
-                    ),
-            )
-        assertEquals(listOf("method", "id", "params"), initReq.keys.toList())
-        val initParams = initReq["params"]!!.jsonObject
-        val initLocalEnv = initParams["local_env"]!!.jsonObject
-        val rpcLocalEnv = HubConvParams.localEnvParams(env)
-        assertEquals("init 与 local.set_env 编码必须完全一致", initLocalEnv, rpcLocalEnv)
-        assertFalse("默认值 android_user=0 应省略", "android_user" in rpcLocalEnv)
-        assertFalse("空 busybox 应省略", "busybox" in rpcLocalEnv)
-        assertEquals("zeta-dev", rpcLocalEnv["linux_name"]?.jsonPrimitive?.content)
-
-        val initFolders = initParams["shared_folders"]!!.jsonArray
-        val rpcFolders = HubConvParams.sharedFoldersParams(folders)["folders"]!!.jsonArray
-        assertEquals("init 与 local.set_shared_folders 条目编码必须完全一致", initFolders, rpcFolders)
-    }
-
-    @Test
     fun prefsPatchUsesOptionalFieldTriStateForDark() {
         val untouched =
             HubConfigDecoder.encodePrefsPatch(HubPrefsPatch(autoLoadRemoteImages = true))
@@ -365,12 +320,11 @@ class HubWireTest {
         val added =
             HubDevicesDecoder.decodeAddedHost(
                 HubWireJson.parseObject(
-                    """{"id":"r-1","target":"u@h","home":"/home/u","via":"direct","host_key":"hk","default_harness":"codex","needs_debian":false}""",
+                    """{"id":"r-1","target":"u@h","home":"/home/u","via":"direct","host_key":"hk","default_harness":"codex"}""",
                 ),
             )!!
-        assertEquals(RemoteHost.Via.Direct, added.host.via)
+        assertEquals("r-1", added.host.id)
         assertEquals("codex", added.defaultHarness)
-        assertFalse(added.needsDebian)
 
         val sessionPatch =
             HubSessionDecoder.decodeDelta(

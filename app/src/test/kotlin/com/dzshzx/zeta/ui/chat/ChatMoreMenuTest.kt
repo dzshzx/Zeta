@@ -59,8 +59,6 @@ class ChatMoreMenuTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }
@@ -72,10 +70,11 @@ class ChatMoreMenuTest : ComposeUiTest() {
             SessionSummary(
                 id,
                 "/home/dzshzx/.claude/projects/-w/$id.jsonl",
-                Fixtures.env.defaultCwd,
+                Fixtures.workstation.defaultCwd,
                 "会话 $id",
                 "",
                 0,
+                backend = Fixtures.workstation.id,
             )
         compose.runOnUiThread {
             runtime.sessionList.listed(runtime.sessionList.sessions + summary)

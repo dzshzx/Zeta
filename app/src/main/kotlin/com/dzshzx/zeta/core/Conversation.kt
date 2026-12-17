@@ -60,8 +60,8 @@ class Conversation(
     cwd: String,
     sessionId: String?,
     title: String,
-    /** Claude Code 跑在哪台主机上（[Backends]）：手机里的 Debian 或某台远程主机。一个对话从头到尾都在同一台上。 */
-    val backend: String = Backends.LOCAL,
+    /** 命令行工具跑在哪台远程主机上（[RemoteHost.id]；未配置主机时为空字符串）。一个对话从头到尾都在同一台上。 */
+    val backend: String = "",
     private val fork: Fork? = null,
     /** 新建对话初始选的工具（[Harnesses.ALL] 之一）。 */
     harness: String = Harnesses.DEFAULT,

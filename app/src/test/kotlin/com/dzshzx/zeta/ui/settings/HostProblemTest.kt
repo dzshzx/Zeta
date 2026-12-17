@@ -3,10 +3,8 @@ package com.dzshzx.zeta.ui.settings
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.experimental.categories.Category
@@ -27,8 +25,6 @@ class HostProblemTest {
                 hostProblem(
                     deviceSettings = harness.deviceSettings,
                     backend = "removed-host",
-                    setup = SetupState.Ready,
-                    linuxUser = Fixtures.env.user,
                 ),
             )
         }

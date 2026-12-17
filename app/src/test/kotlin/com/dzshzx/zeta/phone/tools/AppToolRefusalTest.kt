@@ -3,7 +3,6 @@ package com.dzshzx.zeta.phone.tools
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.str
 import kotlinx.serialization.json.JsonArray
@@ -26,7 +25,7 @@ class AppToolRefusalTest {
 
     private fun call(tool: String): JsonObject =
         AppTools.call(
-            CallContext(app, Backends.LOCAL),
+            CallContext(app, "r-1"),
             "app_tool",
             buildJsonObject {
                 put("tool", tool)

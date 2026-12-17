@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -19,7 +20,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
@@ -76,9 +76,12 @@ class AppPagesTest {
                         .failCall("claudecfg.models", "offline")
                         .failCall("claudecfg.defaults", "offline")
                 runtime = Fixtures.readyRuntime(app, transport = transport)
-                runtime.deviceSettings.updateModelChoices(Backends.LOCAL, Fixtures.modelChoices)
+                runtime.deviceSettings.updateModelChoices(
+                    Fixtures.workstation.id,
+                    Fixtures.modelChoices,
+                )
                 runtime.deviceSettings.updateClaudeDefaults(
-                    Backends.LOCAL,
+                    Fixtures.workstation.id,
                     ClaudeDefaults("opus", null, mapOf("claude-opus-5-5" to "high"), null),
                 )
             }
@@ -183,7 +186,10 @@ class AppPagesTest {
         on(Strings.settingsPhoneTools())
         back()
         on(settingsHome)
-        compose.onNodeWithText(runtime.deviceSettings.backendName(Backends.LOCAL)).performClick()
+        compose
+            .onAllNodesWithText(runtime.deviceSettings.backendName(Fixtures.workstation.id))
+            .onLast()
+            .performClick()
         on(hostPage)
         harnessRow(Harnesses.CLAUDE).performClick()
         on(toolPage)
@@ -205,12 +211,19 @@ class AppPagesTest {
         val notRead = Strings.settingsDefaultsNotRead(Harnesses.title(Harnesses.CLAUDE))
         await(greeting)
         compose.runOnIdle {
-            runtime.deviceSettings.resetModels(Backends.LOCAL, Harnesses.CLAUDE, reread = false)
+            runtime.deviceSettings.resetModels(
+                Fixtures.workstation.id,
+                Harnesses.CLAUDE,
+                reread = false,
+            )
         }
         link("Phone")
         back()
         on(settingsHome)
-        compose.onNodeWithText(runtime.deviceSettings.backendName(Backends.LOCAL)).performClick()
+        compose
+            .onAllNodesWithText(runtime.deviceSettings.backendName(Fixtures.workstation.id))
+            .onLast()
+            .performClick()
         on(hostPage)
         harnessRow(Harnesses.CLAUDE).performClick()
         on(Strings.settingsHostDefaults())
@@ -238,8 +251,10 @@ class AppPagesTest {
     }
 
     private fun harnessRow(harness: String) =
-        compose.onNode(
-            hasText(Harnesses.title(harness)) and
-                !SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList),
-        )
+        compose
+            .onAllNodes(
+                hasText(Harnesses.title(harness)) and
+                    !SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList),
+            )
+            .onLast()
 }

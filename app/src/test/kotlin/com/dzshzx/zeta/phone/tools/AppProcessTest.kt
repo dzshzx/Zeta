@@ -1,9 +1,7 @@
 package com.dzshzx.zeta.phone.tools
 
-import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.RootExec
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -36,7 +34,6 @@ class AppProcessTest {
             ),
             actual,
         )
-        assertFalse(actual, actual.contains(LinuxEnv.MOUNT_IMAGE))
     }
 
     @Test

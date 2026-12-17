@@ -9,7 +9,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.PermissionId
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.schedule.RunOutcome
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.Schedules
@@ -19,7 +18,6 @@ import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalPageLeaving
-import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
@@ -139,10 +137,9 @@ internal fun PermissionFixNotice(
     tone: StatusTone,
 ) {
     val context = LocalContext.current
-    val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
     var fixing by remember { mutableStateOf(false) }
-    val root = platform.environment.setup != SetupState.NoRoot
+    val root = rememberHasRoot() == true
     val summary =
         when {
             fixing -> Strings.commonGranting()

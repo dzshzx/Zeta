@@ -39,6 +39,7 @@ class SettingsBackupTest {
             rule = ScheduleRule.Daily(LocalTime.of(8, 0)),
             model = "opus",
             newSession = false,
+            backend = "r-1",
             sessionId = "0a1b2c3d-0000-4000-8000-000000000002",
             created = 1_795_000_000_000,
             lastRun =
@@ -60,6 +61,7 @@ class SettingsBackupTest {
             appLabel = "快递",
             keywords = listOf("取件"),
             prompt = "记下取件码：{text}",
+            backend = "r-1",
             cooldownMinutes = 10,
             created = 1_795_000_000_000,
             lastRun = TaskRun(1_795_000_100_000, RunOutcome.NoChange, summary = "没有变化"),
@@ -144,7 +146,16 @@ class SettingsBackupTest {
         )
         val task = root["settings"]!!.jsonObject["scheduledTasks"]!!.jsonArray.single().jsonObject
         assertEquals(
-            setOf("name", "prompt", "rule", "enabled", "model", "permissionMode", "newSession"),
+            setOf(
+                "name",
+                "prompt",
+                "rule",
+                "enabled",
+                "backend",
+                "model",
+                "permissionMode",
+                "newSession",
+            ),
             task.keys,
         )
         val rule = root["settings"]!!.jsonObject["notifyRules"]!!.jsonArray.single().jsonObject
@@ -156,6 +167,7 @@ class SettingsBackupTest {
                 "keywords",
                 "prompt",
                 "enabled",
+                "backend",
                 "permissionMode",
                 "cooldown",
                 "dailyLimit",
@@ -166,7 +178,7 @@ class SettingsBackupTest {
     }
 
     @Test
-    fun exportFillsDefaultsAndSkipsUnsetCwd() {
+    fun exportFillsDefaults() {
         val settings =
             Json.parseToJsonElement(export(emptyMap<String, Any?>()))
                 .jsonObject["settings"]!!
@@ -176,12 +188,10 @@ class SettingsBackupTest {
         assertEquals(JsonPrimitive(true), settings["phoneTools"])
         assertEquals(JsonPrimitive(false), settings["autoLoadRemoteImages"])
         assertEquals(JsonPrimitive(1f), settings["interfaceScale"])
-        assertEquals(JsonPrimitive(true), settings["autoCompact"])
-        assertEquals(JsonNull, settings["autoCompactPercent"])
         assertEquals("[]", settings["savedPrompts"].toString())
         assertEquals("[]", settings["scheduledTasks"].toString())
         assertEquals("[]", settings["notifyRules"].toString())
-        assertFalse("没有环境时没有工作目录", "cwd" in settings)
+        assertFalse("cwd 已移除", "cwd" in settings)
     }
 
     @Test
@@ -208,8 +218,6 @@ class SettingsBackupTest {
         assertEquals(true, writes["dark"])
         assertEquals(0.9f, writes["interfaceScale"])
         assertEquals(false, writes["keepScreenOn"])
-        assertEquals(false, writes["autoCompact"])
-        assertEquals(70, writes["autoCompactPercent"])
         val prompts = SavedPrompts.decode(writes["savedPrompts"] as String)
         assertEquals(
             listOf("" to "检查 Git 状态", "简报" to "汇总今天的日程\n三行说完"),
@@ -218,14 +226,7 @@ class SettingsBackupTest {
         assertTrue(prompts.none { it.id == "a" || it.id == "b" })
         assertEquals(false, writes["accessibilityGuard"])
         assertEquals("opus", writes["assistantModel"])
-        assertEquals("/workspace/claude", writes["cwd"])
         assertEquals(setOf("0a1b2c3d-0000-4000-8000-000000000001"), writes["pinnedSessions"])
-        assertEquals(Harnesses.AGY, writes["defaultHarness"])
-        assertEquals(Harnesses.shortTitle(Harnesses.AGY), changed.getValue("defaultHarness").to)
-        assertEquals(
-            "[{\"name\":\"Download\",\"source\":\"/storage/emulated/0/Download\"}]",
-            writes["sharedFolders"],
-        )
         assertFalse("phoneTools" in writes)
         assertTrue(writes.keys.all { key -> SettingsBackup.items.any { it.key == key } })
     }
@@ -321,6 +322,7 @@ class SettingsBackupTest {
                     put("name", "早报")
                     put("prompt", "做点事")
                     put("rule", daily)
+                    put("backend", "r-1")
                     put("permissionMode", "yolo")
                 },
             ),
@@ -333,18 +335,20 @@ class SettingsBackupTest {
                     put("name", "早报")
                     put("prompt", "做点事")
                     put("rule", daily)
+                    put("backend", "r-1")
                     put("model", "--dangerous")
                 },
             ),
         )
         assertEquals(
-            "第 1 项（早报）：工作目录请填写 Linux 环境中的绝对路径",
+            "第 1 项（早报）：工作目录请填写远程主机上的绝对路径",
             reason(
                 "scheduledTasks",
                 buildJsonObject {
                     put("name", "早报")
                     put("prompt", "做点事")
                     put("rule", daily)
+                    put("backend", "r-1")
                     put("cwd", "relative")
                 },
             ),
@@ -368,6 +372,7 @@ class SettingsBackupTest {
                     put("name", "自己")
                     put("package", "com.dzshzx.zeta")
                     put("prompt", "做点事")
+                    put("backend", "r-1")
                 },
             ),
         )
@@ -384,6 +389,7 @@ class SettingsBackupTest {
                                         put("name", "早报")
                                         put("prompt", "做点事")
                                         put("rule", daily)
+                                        put("backend", "r-1")
                                         put("skips", 5)
                                     },
                                 )
@@ -393,7 +399,7 @@ class SettingsBackupTest {
                 ),
             )
         assertEquals(
-            """[{"name":"早报","prompt":"做点事","rule":{"kind":"daily","time":"08:00"},"enabled":true,"permissionMode":"auto","newSession":true}]""",
+            """[{"name":"早报","prompt":"做点事","rule":{"kind":"daily","time":"08:00"},"enabled":true,"backend":"r-1","permissionMode":"auto","newSession":true}]""",
             stale.values.getValue("scheduledTasks").toString(),
         )
     }
@@ -512,11 +518,19 @@ class SettingsBackupTest {
             ),
             skipped.keys,
         )
-        assertTrue(skipped.getValue("uid").reason.startsWith("仅限本机的设置"))
-        for (gone in listOf("somethingNew", "pureBlack", "permissionMode", "accent")) {
+        for (gone in
+            listOf(
+                "somethingNew",
+                "pureBlack",
+                "permissionMode",
+                "accent",
+                "sharedFolders",
+                "uid",
+                "rootfs",
+                "cwd",
+            )) {
             assertTrue(skipped.getValue(gone).reason.startsWith("当前版本的 Zeta 不包含此项"))
         }
-        assertTrue(skipped.getValue("sharedFolders").reason.contains("不能共享"))
         assertEquals("第 1 条：内容不能为空", skipped.getValue("savedPrompts").reason)
         val plan = SettingsBackup.plan(backup, emptyMap<String, Any?>())
         assertEquals(backup.skipped, plan.skipped)
@@ -527,71 +541,17 @@ class SettingsBackupTest {
     }
 
     @Test
-    fun sharedFoldersAreValidatedAsAWhole() {
-        val duplicate =
-            valid(
-                file(
-                    buildJsonObject {
-                        put(
-                            "sharedFolders",
-                            buildJsonArray {
-                                add(
-                                    buildJsonObject {
-                                        put("name", "a")
-                                        put("source", "/storage/emulated/0/Download")
-                                    },
-                                )
-                                add(
-                                    buildJsonObject {
-                                        put("name", "a")
-                                        put("source", "/storage/emulated/0/DCIM")
-                                    },
-                                )
-                            },
-                        )
-                    },
-                ),
-            )
-        assertTrue(duplicate.values.isEmpty())
-        assertTrue(duplicate.skipped.single().reason.contains("挂载名已被使用"))
-        val normalized =
-            valid(
-                file(
-                    buildJsonObject {
-                        put(
-                            "sharedFolders",
-                            buildJsonArray {
-                                add(
-                                    buildJsonObject {
-                                        put("name", "dl")
-                                        put("source", "/storage/emulated/0//Download/")
-                                    },
-                                )
-                            },
-                        )
-                    },
-                ),
-            )
-        assertEquals(
-            "/storage/emulated/0/Download",
-            normalized.values.getValue("sharedFolders").toString().let {
-                Regex("\"source\":\"([^\"]+)\"").find(it)!!.groupValues[1]
-            },
-        )
-    }
-
-    @Test
     fun extraSkipsDropAnItemFromThePlan() {
         val backup = valid(export(phone))
         val plan =
             SettingsBackup.plan(
                 backup,
-                mapOf("cwd" to "/workspace"),
-                extraSkips = mapOf("cwd" to "这台手机的 Linux 环境里没有这个目录"),
+                mapOf("keepScreenOn" to true),
+                extraSkips = mapOf("keepScreenOn" to "测试跳过原因"),
             )
-        assertNull(plan.changes.firstOrNull { it.key == "cwd" })
-        assertEquals("这台手机的 Linux 环境里没有这个目录", plan.skipped.single { it.key == "cwd" }.reason)
-        assertFalse("cwd" in SettingsBackup.writes(backup, plan))
+        assertNull(plan.changes.firstOrNull { it.key == "keepScreenOn" })
+        assertEquals("测试跳过原因", plan.skipped.single { it.key == "keepScreenOn" }.reason)
+        assertFalse("keepScreenOn" in SettingsBackup.writes(backup, plan))
     }
 
     @Test
@@ -667,6 +627,7 @@ class SettingsBackupTest {
                                         put("name", "旧任务")
                                         put("prompt", "巡检")
                                         put("rule", daily)
+                                        put("backend", "r-1")
                                         put("harness", "agy")
                                         put("permissionMode", "bypassPermissions")
                                     },
@@ -681,6 +642,7 @@ class SettingsBackupTest {
                                         put("name", "旧规则")
                                         put("package", "com.example.a")
                                         put("prompt", "处理")
+                                        put("backend", "r-1")
                                         put("harness", "agy")
                                         put("permissionMode", "bypassPermissions")
                                     },

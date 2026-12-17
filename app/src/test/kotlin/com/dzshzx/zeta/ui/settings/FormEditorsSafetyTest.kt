@@ -11,7 +11,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.AccountService
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleStore
@@ -35,7 +34,7 @@ class FormEditorsSafetyTest : ComposeUiTest() {
             ProvideAppModules(runtime) {
                 ZetaTheme {
                     ScheduleScreen(
-                        backend = Backends.LOCAL,
+                        backend = Fixtures.workstation.id,
                         onBack = {},
                         onOpenConversation = {},
                     )
@@ -87,7 +86,7 @@ class FormEditorsSafetyTest : ComposeUiTest() {
             ProvideAppModules(runtime) {
                 ZetaTheme {
                     NotifyTriggerScreen(
-                        backend = Backends.LOCAL,
+                        backend = Fixtures.workstation.id,
                         onBack = {},
                         onOpenConversation = {},
                     )
@@ -126,7 +125,7 @@ class FormEditorsSafetyTest : ComposeUiTest() {
                 AccountService(
                     bridgeProvider = { harness.bridge },
                     deviceSettings = harness.deviceSettings,
-                    backend = Backends.LOCAL,
+                    backend = Fixtures.workstation.id,
                     harness = Harnesses.DEFAULT,
                 )
             var backed = false

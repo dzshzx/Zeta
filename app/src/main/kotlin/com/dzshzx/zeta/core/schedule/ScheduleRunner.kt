@@ -45,9 +45,6 @@ class ScheduleRunner(
     private val deviceSettings: DeviceSettingsStore,
     private val conversations: ConversationStore,
     private val sessionList: SessionList,
-    private val whenLocalChecked: (backend: String, action: () -> Unit) -> Boolean = { _, _ ->
-        false
-    },
     private val showedResultCard: (Conversation) -> Boolean = { false },
     private val bridgeProvider: () -> HubBridge? = { null },
     private val main: MainHandler = MainHandler(),
@@ -133,16 +130,6 @@ class ScheduleRunner(
         if (isRunning(records, spec.id))
             return skip(records, spec.id, Strings.scheduleSkipStillRunning())
         val backend = spec.backend
-        if (
-            !deviceSettings.usable(backend) &&
-                whenLocalChecked(backend) {
-                    starting.remove(key)
-                    start(records, spec, manual)
-                }
-        ) {
-            starting.add(key)
-            return null
-        }
         if (!deviceSettings.usable(backend))
             return fail(
                 records,

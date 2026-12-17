@@ -83,8 +83,6 @@ class PromptSheetTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                         paneOpen = paneOpen.value,
                     )
                 }
@@ -268,8 +266,6 @@ class PromptSheetTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }
@@ -326,8 +322,6 @@ class PromptSheetTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }
@@ -565,8 +559,6 @@ class PromptSheetTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }
@@ -608,6 +600,7 @@ class PromptSheetTest : ComposeUiTest() {
                     title = "目标会话",
                     preview = "",
                     updated = 100L,
+                    backend = Fixtures.workstation.id,
                 ),
             ),
         )
@@ -638,8 +631,6 @@ class PromptSheetTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }
@@ -793,8 +784,6 @@ class PromptSheetTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }

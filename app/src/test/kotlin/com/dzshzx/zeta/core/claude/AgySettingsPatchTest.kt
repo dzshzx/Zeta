@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core.claude
 
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
@@ -148,13 +147,13 @@ class AgySettingsPatchTest {
                 }
         val bridge = HubBridge { transport }
         try {
-            val initial = bridge.readAgySettings(Backends.LOCAL)
+            val initial = bridge.readAgySettings("r-1")
             assertFalse(initial.enableTerminalSandbox)
             assertEquals(listOf("/w"), initial.trustedWorkspaces)
 
             val updated =
                 bridge.saveAgySettings(
-                    Backends.LOCAL,
+                    "r-1",
                     initial,
                     AgySettingsSaveDraft(
                         enableTerminalSandbox = true,

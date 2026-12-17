@@ -20,6 +20,7 @@ class SessionGroupEntryOrderTest {
             pinned = pinned,
             live = live,
             archived = archived,
+            backend = "r-1",
         )
 
     @Test
@@ -30,7 +31,7 @@ class SessionGroupEntryOrderTest {
                 item("l1", live = true),
                 item("e1", live = false),
             )
-        val got = list.enteredGroup(key = "p1", targetPinned = false, pins = emptySet())
+        val got = list.enteredGroup(key = "r-1/p1", targetPinned = false, pins = emptySet())
         assertEquals(listOf("p1", "l1", "e1"), got.map { it.id })
         assertEquals(false, got.first().pinned)
     }
@@ -45,7 +46,7 @@ class SessionGroupEntryOrderTest {
                 item("e1", live = false),
                 item("e2", live = false),
             )
-        val got = list.enteredGroup(key = "p-end", targetPinned = false, pins = emptySet())
+        val got = list.enteredGroup(key = "r-1/p-end", targetPinned = false, pins = emptySet())
         assertEquals(listOf("l1", "l2", "p-end", "e1", "e2"), got.map { it.id })
     }
 
@@ -57,7 +58,7 @@ class SessionGroupEntryOrderTest {
                 item("e1", live = false),
                 item("e2", live = false),
             )
-        val got = list.enteredGroup(key = "p-end", targetPinned = false, pins = emptySet())
+        val got = list.enteredGroup(key = "r-1/p-end", targetPinned = false, pins = emptySet())
         assertEquals(listOf("p-end", "e1", "e2"), got.map { it.id })
     }
 
@@ -71,9 +72,9 @@ class SessionGroupEntryOrderTest {
             )
         val got =
             list.enteredGroup(
-                key = "arch",
+                key = "r-1/arch",
                 targetPinned = true,
-                pins = setOf("p1", "arch"),
+                pins = setOf("r-1/p1", "r-1/arch"),
                 clearArchived = true,
             )
         assertEquals(listOf("arch", "p1", "l1"), got.map { it.id })

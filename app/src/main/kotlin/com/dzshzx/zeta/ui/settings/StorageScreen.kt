@@ -13,15 +13,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.AndroidCache
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.CleanOutcome
-import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.ProjectUsage
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.SessionUsage
-import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.Storage
 import com.dzshzx.zeta.core.StorageGroup
 import com.dzshzx.zeta.core.StorageKind
@@ -32,10 +28,9 @@ import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSessionList
-import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -88,8 +83,6 @@ private data class StorageView(
     val scanning: Boolean = false,
     val appCache: StorageUsage? = null,
     val imageMemory: Long = 0,
-    val rootfs: Long? = null,
-    val rootfsDone: Boolean = false,
     val phone: Pair<Long, Long> = 0L to 0L,
     val cleaning: StorageKind? = null,
     val confirming: StorageKind? = null,
@@ -109,13 +102,13 @@ internal fun StorageScreen(
     onRevealSession: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val settings = LocalSettings.current
-    val environment = LocalPlatform.current.environment
+    val deviceSettings = LocalDeviceSettings.current
     val conversations = LocalConversations.current
     val sessionList = LocalSessionList.current
     val bridge = LocalHubBridge.current
     val scope = rememberCoroutineScope()
-    val ready = environment.setup == SetupState.Ready && settings.env != null
+    val backend = deviceSettings.backend
+    val ready = deviceSettings.usable(backend)
     var view by remember {
         mutableStateOf(
             StorageView(
@@ -129,7 +122,7 @@ internal fun StorageScreen(
     var project by remember { mutableStateOf<ProjectUsage?>(null) }
     var reloads by remember { mutableStateOf(0) }
 
-    LaunchedEffect(reloads, bridge) {
+    LaunchedEffect(reloads, backend, ready, bridge) {
         view =
             view.copy(
                 ready = ready,
@@ -141,21 +134,18 @@ internal fun StorageScreen(
         val keep = Storage.keepIds(conversations, sessionList)
         view = view.copy(appCache = scanAppCache(context))
         if (ready) {
-            val result = withContext(Dispatchers.IO) { Storage.scan(bridge, keep) }
+            val result = withContext(Dispatchers.IO) { Storage.scan(bridge, backend, keep) }
             view = view.copy(report = result ?: view.report, scanFailed = result == null)
         }
         view = view.copy(scanning = false)
-    }
-    LaunchedEffect(ready) {
-        view = view.copy(rootfs = rootfsSize(settings, ready), rootfsDone = true)
     }
 
     fun clean(kind: StorageKind) {
         view = view.copy(cleaning = kind)
         val keep = Storage.keepIds(conversations, sessionList)
-        val quiet = environment.canSwitchEnvironment
+        val quiet = conversations.liveConversations.none { it.active }
         scope.launch {
-            val outcome = cleanStorage(context, settings, environment, bridge, kind, keep, quiet)
+            val outcome = cleanStorage(context, bridge, backend, kind, keep, quiet)
             view = view.copy(cleaning = null)
             reportClean(context, kind, outcome)?.let { notice = it }
             if (kind.inLinux) reloads++ else view = withAndroidRescanned(view, context)
@@ -180,6 +170,7 @@ internal fun StorageScreen(
 
     SlideInPage(project, onBack = { project = null }) { item ->
         ProjectSessionsScreen(
+            backend = backend,
             project = item,
             onBack = { project = null },
             onRevealSession = onRevealSession,
@@ -187,17 +178,10 @@ internal fun StorageScreen(
     }
 }
 
-private suspend fun rootfsSize(settings: Settings, ready: Boolean): Long? {
-    val config = settings.env
-    if (!ready || config == null) return null
-    return withContext(Dispatchers.IO) { Storage.rootfsBytes(config) }
-}
-
 private suspend fun cleanStorage(
     context: Context,
-    settings: Settings,
-    environment: EnvController,
     bridge: HubBridge?,
+    backend: String,
     kind: StorageKind,
     keep: List<String>,
     quiet: Boolean,
@@ -212,8 +196,7 @@ private suspend fun cleanStorage(
             ImageStore.clearMemory()
             CleanOutcome(bytes, 1)
         }
-        StorageKind.Apt -> withContext(Dispatchers.IO) { Storage.cleanApt(settings, environment) }
-        else -> withContext(Dispatchers.IO) { Storage.clean(bridge, kind, keep) }
+        else -> withContext(Dispatchers.IO) { Storage.clean(bridge, backend, kind, keep) }
     }
 
 private fun reportClean(context: Context, kind: StorageKind, outcome: CleanOutcome): ConfigNotice? {
@@ -318,11 +301,6 @@ private fun StoragePage(
                 }
             }
         }
-        item(key = "debian") {
-            PreferenceGroup(title = StorageGroup.Debian.title) {
-                kindItems(StorageGroup.Debian, view, onAsk)
-            }
-        }
     }
 }
 
@@ -379,19 +357,11 @@ private fun SpaceGroup(view: StorageView) {
         item(key = "phone") {
             ValueRow(Strings.settingsStoragePhoneFree(), phoneSpaceText(view.phone))
         }
-        item(key = "rootfs") { ValueRow(Strings.settingsStorageDebian(), rootfsText(view)) }
     }
 }
 
 private fun phoneSpaceText(phone: Pair<Long, Long>): String =
     if (phone.second > 0) Storage.size(phone.first) + " / " + Storage.size(phone.second) else "—"
-
-private fun rootfsText(view: StorageView): String =
-    when {
-        view.rootfs != null -> Storage.size(view.rootfs)
-        !view.ready || view.rootfsDone -> "—"
-        else -> Strings.commonReading()
-    }
 
 @Composable
 private fun ProjectsGroup(
@@ -449,6 +419,7 @@ private suspend fun clearWebViewCache(context: Context): Long {
 
 @Composable
 private fun ProjectSessionsScreen(
+    backend: String,
     project: ProjectUsage,
     onBack: () -> Unit,
     onRevealSession: (String) -> Unit,
@@ -463,9 +434,10 @@ private fun ProjectSessionsScreen(
     var reloads by remember(project.dir) { mutableIntStateOf(0) }
     var summaries by
         remember(project.dir) { mutableStateOf(sessionList.sessions.associateBy { it.id }) }
-    LaunchedEffect(project.dir, reloads, bridge) {
+    LaunchedEffect(backend, project.dir, reloads, bridge) {
         val keep = Storage.keepIds(conversations, sessionList)
-        val result = withContext(Dispatchers.IO) { Storage.sessions(bridge, project.dir, keep) }
+        val result =
+            withContext(Dispatchers.IO) { Storage.sessions(bridge, backend, project.dir, keep) }
         if (result == null) {
             failed = true
             return@LaunchedEffect
@@ -474,8 +446,7 @@ private fun ProjectSessionsScreen(
         rest = result.second
         val missing = result.first.map { it.id }.filter { it !in summaries }.take(100)
         if (missing.isNotEmpty()) {
-            val found =
-                withContext(Dispatchers.IO) { sessionList.find(missing, Backends.LOCAL) }.orEmpty()
+            val found = withContext(Dispatchers.IO) { sessionList.find(missing, backend) }.orEmpty()
             summaries = summaries + found.associateBy { it.id }
         }
     }

@@ -31,7 +31,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.SessionList
@@ -538,9 +537,7 @@ private suspend fun findRevealTarget(
     val backend = deviceSettings.backend
     val found = withContext(Dispatchers.IO) { sessionList.find(listOf(id), backend) }
     if (found == null) {
-        val who =
-            if (backend == Backends.LOCAL) Strings.sidebarLookupLinux()
-            else Strings.sidebarLookupDevice(deviceSettings.backendName(backend))
+        val who = Strings.sidebarLookupDevice(deviceSettings.backendName(backend))
         platform.toast(Strings.sidebarLookupNoResponse(who), long = true)
         return null
     }

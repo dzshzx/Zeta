@@ -24,8 +24,6 @@ class BlankChatHubLateScreenTest : ComposeUiTest() {
                 ChatScreen(
                     onOpenPane = {},
                     onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
                 )
             }
         }
@@ -52,7 +50,7 @@ class BlankChatHubLateScreenTest : ComposeUiTest() {
         up.set(true)
         compose.runOnUiThread {
             runtime.deviceSettings.applyHubDevices(
-                HubDevicesPatch(full = true, remoteHosts = emptyList()),
+                HubDevicesPatch(full = true, remoteHosts = listOf(Fixtures.workstation)),
             )
         }
         compose.waitForIdle()

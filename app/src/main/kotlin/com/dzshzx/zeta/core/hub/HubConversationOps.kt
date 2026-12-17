@@ -1087,17 +1087,7 @@ internal constructor(
 
     fun syncPhoneConfig() = callIfRunning("phone.set_config", phoneBridge.buildSetConfigParams())
 
-    fun syncLocalEnv(env: LocalEnvSpec) =
-        callIfRunning("local.set_env", HubConvParams.localEnvParams(env))
-
-    fun clearLocalEnv() = callIfRunning("local.clear_env")
-
     fun detachBackend(backend: String) = detachWhere { it.backend == backend }
-
-    fun dropDebianConversations(needsDebian: (backend: String) -> Boolean) {
-        detachWhere { needsDebian(it.backend) }
-        callIfRunning("local.drop_conversations")
-    }
 
     private fun detachWhere(predicate: (Conversation) -> Boolean) {
         val droppedFutures = mutableListOf<CompletableFuture<Unit>>()
@@ -1121,9 +1111,6 @@ internal constructor(
         }
         droppedFutures.forEach { it.complete(Unit) }
     }
-
-    fun syncSharedFolders(folders: List<SharedFolderSpec>) =
-        callIfRunning("local.set_shared_folders", HubConvParams.sharedFoldersParams(folders))
 
     fun syncTimeZone(timeZone: String) =
         callIfRunning(

@@ -4,10 +4,8 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.core.SharedFolder
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.RunOutcome
@@ -44,22 +42,13 @@ class SettingsKeysTest {
 
     private val samples: Map<String, Any?> =
         mapOf(
-            "setSharedFolders" to listOf(SharedFolder("Download", "/storage/emulated/0/Download")),
-            "setEnv" to
-                LinuxEnvConfig(
-                    "/data/local/zeta/debian/rootfs",
-                    "someone",
-                    5000,
-                    5000,
-                    "/home/someone",
-                    "/workspace/claude",
-                ),
             "setPhoneTools" to false,
             "setAgentDisplay" to false,
             "setMutedApps" to setOf("com.example.music=allow"),
             "setAutoReadAnswers" to true,
             "setInterfaceScale" to 0.9f,
             "setKeepScreenOn" to false,
+            "setAssistantBackend" to "r-00000001",
             "setAssistantHarness" to "agy",
             "setAssistantModel" to "opus",
             "setAssistantEffort" to "high",
@@ -74,6 +63,7 @@ class SettingsKeysTest {
             name = "早报",
             prompt = "汇总今天的日程",
             rule = ScheduleRule.Daily(LocalTime.of(8, 0)),
+            backend = "r-00000001",
             lastRun = TaskRun(1_795_000_100_000, RunOutcome.Done, summary = "好了"),
         )
 
@@ -84,6 +74,7 @@ class SettingsKeysTest {
             packageName = "com.example.express",
             appLabel = "快递",
             prompt = "记下取件码：{text}",
+            backend = "r-00000001",
             lastFired = 1_795_000_200_000,
             firedDay = LocalDate.of(2026, 11, 20),
             firedCount = 3,
