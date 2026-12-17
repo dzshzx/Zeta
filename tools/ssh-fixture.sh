@@ -58,6 +58,6 @@ zeta_resolve_ssh() {
   [[ $SSH_HOST == *:* ]] && SSH_TARGET="$user@[$SSH_HOST]:$port" || SSH_TARGET="$user@$SSH_HOST:$port"
   SSH_HOME=$(ssh -o BatchMode=yes -- "$alias" 'printf %s "$HOME"')
   [[ -n $SSH_HOME ]] || { echo "连 $alias 取不到家目录" >&2; return 1; }
-  SSH_HOST_KEY=$(ssh-keyscan -p "$port" -t ed25519 -- "$SSH_HOST" 2>/dev/null | awk '$2 == "ssh-ed25519" { print $3 }')
+  SSH_HOST_KEY=$(ssh-keyscan -p "$port" -t ed25519 -- "$SSH_HOST" 2>/dev/null | awk '$2 == "ssh-ed25519" { print $3 }') || true # 连不上时 pipefail 会让 set -e 的脚本不出声就退出
   [[ $SSH_HOST_KEY =~ ^AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/=]+$ ]] || { echo "取不到 $SSH_TARGET 的 Ed25519 主机公钥" >&2; return 1; }
 }
