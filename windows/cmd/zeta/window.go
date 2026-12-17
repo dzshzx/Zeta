@@ -9,6 +9,7 @@ import (
 
 	zui "github.com/dzshzx/Zeta/windows/internal/ui"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/dzshzx/Zeta/windows/internal/wintoast"
 	"github.com/egoist/mygo"
 )
 
@@ -23,6 +24,7 @@ type desktopWindow struct {
 	show   func()
 	post   func(func())
 	locked *atomic.Bool
+	toasts *wintoast.Manager
 }
 
 func (w desktopWindow) Foreground() bool { return w.win.IsFocused() }
@@ -30,22 +32,89 @@ func (w desktopWindow) Visible() bool {
 	return w.win.IsVisible() && !w.win.IsMinimized() && (w.locked == nil || !w.locked.Load())
 }
 
-// Notify 发系统通知：点通知回到窗口，再在主线程上做 n.Open。界面在主线程上调它，就在主线程上发：mygo 在 Windows 上
-// 当场把气泡交给系统（internal/windows/tray.go 的 ShowNotification 同步调 done，Show 不转事件循环），
-// 这样之后的 Withdraw 一定在它后面，不会先撤后发、留下一条过时的。
+// Notify 发系统通知：优先经 Windows 原生 WinRT Toast（支持「允许 / 拒绝」快捷按钮，按钮回调经 post 在后台执行不强拉主窗口）；
+// 系统不支持或发送失败时由 wintoast.Manager 自动降级到 mygo 托盘气泡。同步投递保证之后的 Withdraw 严格排在后面。
 func (w desktopWindow) Notify(n zui.Note) {
+	req := toToastRequest(n, w.post)
+	if w.toasts != nil {
+		w.toasts.Show(req)
+		return
+	}
+	mygoFallback{show: w.show, post: w.post}.Show(req)
+}
+
+// Withdraw 撤掉编号 id 的通知：优先通过 WinRT ToastNotificationHistory 撤回，必要时同时撤回回退的 mygo 气泡。
+func (w desktopWindow) Withdraw(id string) {
+	if w.toasts != nil {
+		w.toasts.Withdraw(id)
+		return
+	}
+	mygoFallback{show: w.show, post: w.post}.Withdraw(id)
+}
+
+func toToastRequest(n zui.Note, post func(func())) wintoast.Request {
+	req := wintoast.Request{
+		ID:        n.ID,
+		Title:     n.Title,
+		Body:      n.Body,
+		Backend:   n.Backend,
+		SessionID: n.SessionID,
+		RequestID: n.RequestID,
+		OnOpen:    n.Open,
+	}
+	if len(n.Actions) > 0 {
+		req.Buttons = make([]wintoast.Button, 0, len(n.Actions))
+		for _, act := range n.Actions {
+			var actionID string
+			switch act.ID {
+			case zui.NotifyActionApprove:
+				actionID = wintoast.ActionApprove
+			case zui.NotifyActionDeny:
+				actionID = wintoast.ActionDeny
+			default:
+				continue
+			}
+			if act.OnClick == nil {
+				continue
+			}
+			onClick := act.OnClick
+			req.Buttons = append(req.Buttons, wintoast.Button{
+				ID:    actionID,
+				Label: act.Label,
+				OnClick: func() {
+					if post != nil {
+						post(onClick)
+					} else {
+						onClick()
+					}
+				},
+			})
+		}
+	}
+	return req
+}
+
+// mygoFallback 是 WinRT Toast 不可用或发送失败时的回退通知器（原 mygo Shell_NotifyIcon 托盘气泡）。
+type mygoFallback struct {
+	show func()
+	post func(func())
+}
+
+func (f mygoFallback) Show(req wintoast.Request) {
 	if !mygo.NotificationsSupported() {
 		return
 	}
 	m := mygo.NewNotification(mygo.NotificationOptions{
-		ID:    n.ID,
-		Title: clipUTF16(n.Title, winNotifyMaxTitleUTF16),
-		Body:  clipUTF16(n.Body, winNotifyMaxBodyUTF16),
+		ID:    req.ID,
+		Title: clipUTF16(req.Title, winNotifyMaxTitleUTF16),
+		Body:  clipUTF16(req.Body, winNotifyMaxBodyUTF16),
 	})
 	m.OnClick(func() {
-		w.show()
-		if n.Open != nil {
-			w.post(n.Open)
+		if f.show != nil {
+			f.show()
+		}
+		if req.OnOpen != nil && f.post != nil {
+			f.post(req.OnOpen)
 		}
 	})
 	if err := m.Show(); err != nil {
@@ -53,8 +122,7 @@ func (w desktopWindow) Notify(n zui.Note) {
 	}
 }
 
-// Withdraw 撤掉编号 id 的通知：mygo 的 Close 按编号撤（Windows 上去掉显示它的那个通知区图标，气泡随之消失）。
-func (w desktopWindow) Withdraw(id string) {
+func (f mygoFallback) Withdraw(id string) {
 	mygo.NewNotification(mygo.NotificationOptions{ID: id}).Close()
 }
 
