@@ -90,5 +90,6 @@ internal constructor(
     fun startServices() {
         scheduleRunner.onAppStart()
         phoneHost.start()
+        PhoneLinuxLeftovers.clearAsync(settings)
     }
 }
