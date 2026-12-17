@@ -70,6 +70,11 @@ func (h *Host) Load() {
 	})
 }
 
+func (h *Host) cacheCoreSettings(cs sessionproto.CoreSettings) {
+	h.idle = &cs.IdleMinutes
+	h.autoTitle = &cs.AutoTitle
+}
+
 func (h *Host) loadSettings() {
 	if h.core == nil {
 		return
@@ -80,8 +85,7 @@ func (h *Host) loadSettings() {
 		return func() {
 			if err == nil {
 				if current, ok := finishRead(cs); ok {
-					h.idle = &current.IdleMinutes
-					h.autoTitle = &current.AutoTitle
+					h.cacheCoreSettings(current)
 				}
 			}
 		}
@@ -215,13 +219,8 @@ func (h *Host) currentCoreSettings() (sessionproto.CoreSettings, bool) {
 }
 
 func (h *Host) currentAutoTitle() (bool, bool) {
-	if cs, ok := h.settings.Current(); ok {
-		return cs.AutoTitle, true
-	}
-	if h.autoTitle != nil {
-		return *h.autoTitle, true
-	}
-	return false, false
+	cs, ok := h.currentCoreSettings()
+	return cs.AutoTitle, ok
 }
 
 // autoTitleRow 是「自动生成对话标题」：整台设备共用的设备级开关。
@@ -234,45 +233,40 @@ func (h *Host) autoTitleRow(l *widget.List) {
 		Summary:  locales.ClaudecfgAutoTitleSummary(),
 		Disabled: offline,
 		End: func() {
-			on := autoTitle
-			widget.Switch(&on).Label(locales.ClaudecfgAutoTitle()).Disabled(offline || !csReady || h.autoTitleWorking).DimDisabled(!offline).OnChange(viewstate.Action(func() {
-				h.applyAutoTitle(on)
-			}))
+			itemSwitch(locales.ClaudecfgAutoTitle(), autoTitle, offline || !csReady || h.autoTitleWorking, h.applyAutoTitle).DimDisabled(!offline)
 		},
 	})
 }
 
 func (h *Host) applyAutoTitle(next bool) {
-	if h.core == nil || h.autoTitleWorking {
+	h.applySettings(&h.autoTitleWorking, sessionproto.CoreSettingsPatch{AutoTitle: &next})
+}
+
+func (h *Host) applySettings(working *bool, patch sessionproto.CoreSettingsPatch) {
+	if h.core == nil || *working {
 		return
 	}
-	h.autoTitleWorking = true
+	*working = true
 	finishWrite := h.settings.BeginWrite()
 	h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
-		cs, err := h.core.SetSettings(ctx, sessionproto.CoreSettingsPatch{AutoTitle: &next})
+		cs, err := h.core.SetSettings(ctx, patch)
 		return func() {
-			h.autoTitleWorking = false
+			*working = false
 			h.syncGen++
 			if err != nil {
 				h.notice = &notice{title: locales.ClaudecfgChangeFailed(), message: err.Error(), open: true}
 				return
 			}
 			if current, ok := finishWrite(cs); ok {
-				h.idle = &current.IdleMinutes
-				h.autoTitle = &current.AutoTitle
+				h.cacheCoreSettings(current)
 			}
 		}
 	})
 }
 
 func (h *Host) currentIdle() (int, bool) {
-	if cs, ok := h.settings.Current(); ok {
-		return cs.IdleMinutes, true
-	}
-	if h.idle != nil {
-		return *h.idle, true
-	}
-	return 0, false
+	cs, ok := h.currentCoreSettings()
+	return cs.IdleMinutes, ok
 }
 
 // idleRow 是「闲置超时」：存着的值不在几档里时（在别的客户端上设的）也列出来；还没读到时灰着。
@@ -295,28 +289,9 @@ func (h *Host) idleRow(l *widget.List) {
 	if selected >= 0 && selected < len(labels) {
 		value = labels[selected]
 	}
-	l.SelectRowWithValue("idle-timeout", widget.Row{Title: locales.ClaudecfgIdleTimeout(), Disabled: offline}, value, labels, selected, offline || !idleReady || h.idleWorking, func(i int) {
-		if h.core == nil || h.idleWorking {
-			return
-		}
+	l.SelectRowWithValue("idle-timeout", widget.Row{Title: locales.ClaudecfgIdleTimeout(), Disabled: offline}, value, labels, selected, !idleReady || h.idleWorking, func(i int) {
 		minutes := points[i]
-		h.idleWorking = true
-		finishWrite := h.settings.BeginWrite()
-		h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
-			cs, err := h.core.SetSettings(ctx, sessionproto.CoreSettingsPatch{IdleMinutes: &minutes})
-			return func() {
-				h.idleWorking = false
-				h.syncGen++
-				if err != nil {
-					h.notice = &notice{title: locales.ClaudecfgChangeFailed(), message: err.Error(), open: true}
-					return
-				}
-				if current, ok := finishWrite(cs); ok {
-					h.idle = &current.IdleMinutes
-					h.autoTitle = &current.AutoTitle
-				}
-			}
-		})
+		h.applySettings(&h.idleWorking, sessionproto.CoreSettingsPatch{IdleMinutes: &minutes})
 	})
 }
 

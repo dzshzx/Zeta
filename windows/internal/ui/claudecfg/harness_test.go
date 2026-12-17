@@ -53,7 +53,7 @@ func TestSectionsFollowDescriptorNotName(t *testing.T) {
 	}
 	onlyTool := tester.New(t, func() {
 		ui.ScrollView().Children(func() {
-			ui.Column().Children(func() { f.page.Sections(nil) })
+			ui.Column().Children(func() { f.page.Sections(nil, nil) })
 		})
 	}, 1280, 1200)
 	onlyTool.Frame()
