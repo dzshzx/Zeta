@@ -1,6 +1,7 @@
 package chatview
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -9,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/helper/transcript"
+	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/mathtex"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -254,6 +256,9 @@ func (ch *Chat) stepRow(s items.Step, row int, card ui.Element) {
 		} else {
 			panel.Style(style.Gap(4))
 			ui.DynamicOn(func() string { return ch.stepBody(s, locale) }, func(text string) { ch.stepDetailView(s, text) })
+			if s.Kind == items.Tool && s.ID != "" && ch.StepOutput != nil {
+				ch.liveStepOutputView(s)
+			}
 		}
 	})
 }
@@ -294,7 +299,145 @@ func stepText(s items.Step, locale string) (title string, expandable bool) {
 		}
 		return title, strings.TrimSpace(s.Text) != ""
 	}
-	return lookOf(s, locale).title, s.HasDetail || len(s.Input) > 0 || len(s.Images) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.Path != ""
+	return lookOf(s, locale).title, s.HasDetail || len(s.Input) > 0 || len(s.Images) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.Path != "" || (s.Running() && isLiveCommandStep(s))
+}
+
+func isLiveCommandStep(s items.Step) bool {
+	return s.Kind == items.Tool && s.ID != "" && s.Icon == string(transcript.IconTerminal) && s.PhoneTool == ""
+}
+
+func (ch *Chat) liveStepOutputView(s items.Step) {
+	wantWatch := func() bool {
+		if ch.StepOutputRevision != nil {
+			ch.StepOutputRevision()
+		}
+		if s.Running() && isLiveCommandStep(s) {
+			return true
+		}
+		return ch.HasRunningBgTask != nil && ch.HasRunningBgTask(s.ID)
+	}
+	ui.Show(wantWatch, func() {
+		ch.trackStepOutputWatch(s.ID)
+		type outKey struct {
+			text      string
+			total     int64
+			truncated bool
+			wrap      bool
+		}
+		ui.DynamicOn(func() outKey {
+			if ch.StepOutputRevision != nil {
+				ch.StepOutputRevision()
+			}
+			out, ok := ch.StepOutput(s.ID)
+			if !ok || out.Error != "" {
+				return outKey{wrap: ch.wrapLines()}
+			}
+			text := strings.TrimRight(tasks.PlainTerminalText(out.Text), " \t\r\n")
+			return outKey{text: text, total: out.TotalBytes, truncated: out.Truncated, wrap: ch.wrapLines()}
+		}, func(v outKey) {
+			if v.text == "" {
+				return
+			}
+			ch.liveStepOutputBlock(v.text, v.total, v.truncated)
+		})
+	})
+}
+
+func (ch *Chat) stepWatchable(stepID string) bool {
+	if ch.HasRunningBgTask != nil && ch.HasRunningBgTask(stepID) {
+		return true
+	}
+	for _, it := range ch.items {
+		if it.Kind != items.Work {
+			continue
+		}
+		for _, s := range it.Steps {
+			if s.ID == stepID && s.Running() && isLiveCommandStep(s) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (ch *Chat) trackStepOutputWatch(stepID string) {
+	if ch.WatchStepOutput == nil || stepID == "" {
+		return
+	}
+	c := ui.Current()
+	ch.outputWatchRefs[stepID]++
+	if !ch.outputWatchActive[stepID] {
+		ch.outputWatchActive[stepID] = true
+		ch.WatchStepOutput(stepID, true)
+	}
+	ui.OnCleanup(func() {
+		if ch.outputWatchRefs[stepID] <= 1 {
+			delete(ch.outputWatchRefs, stepID)
+		} else {
+			ch.outputWatchRefs[stepID]--
+		}
+		// 步骤已结束、后台任务已结束或卡片已收起时立即退订；仅当仍展开且仍在跑（如行重建）时延后到 Post 消抖。
+		if ch.outputWatchRefs[stepID] <= 0 && (!ch.stepWatchable(stepID) || !ch.isOpen("step:"+stepID)) {
+			if ch.outputWatchActive[stepID] {
+				delete(ch.outputWatchActive, stepID)
+				ch.WatchStepOutput(stepID, false)
+			}
+			return
+		}
+		if !ch.outputWatchQueued {
+			ch.outputWatchQueued = true
+			c.Post(ch.flushStepOutputWatches)
+		}
+	})
+}
+
+func (ch *Chat) flushStepOutputWatches() {
+	ch.outputWatchQueued = false
+	if ch.WatchStepOutput == nil {
+		clear(ch.outputWatchActive)
+		return
+	}
+	var drop []string
+	for id := range ch.outputWatchActive {
+		if ch.outputWatchRefs[id] <= 0 {
+			drop = append(drop, id)
+		}
+	}
+	slices.Sort(drop)
+	for _, id := range drop {
+		delete(ch.outputWatchActive, id)
+		ch.WatchStepOutput(id, false)
+	}
+}
+
+func liveOutputHeader(total int64, truncated bool) string {
+	switch {
+	case total <= 0:
+		return locales.TasksOutput()
+	case truncated:
+		return locales.TasksOutputTail(attach.FormatBytes(total))
+	}
+	return locales.TasksOutputSize(attach.FormatBytes(total))
+}
+
+func (ch *Chat) liveStepOutputBlock(text string, total int64, truncated bool) {
+	k := widget.Of()
+	ui.Column().Style(style.Width(style.Fill), style.Gap(4), style.Margin(2, 0, 0, 0)).Children(func() {
+		ui.Text(liveOutputHeader(total, truncated)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true))
+		if ch.wrapLines() {
+			ch.SelectableContent(func() ui.Element {
+				return widget.OutputSurface(k).Paint(ui.Box()).Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Padding(8, 10)).Selectable().Children(func() {
+					widget.OutputText(text).Style(style.Width(style.Fill))
+				})
+			})
+			return
+		}
+		widget.OutputSurface(k).Paint(widget.ScrollRow().Key("step-live-output")).Style(style.Width(style.Fill)).Selectable().Children(func() {
+			ui.Box().Style(style.Padding(8, 10)).Children(func() {
+				widget.OutputText(text).Style(style.NoWrap(true))
+			})
+		})
+	})
 }
 
 func (ch *Chat) collapsedThinking(steps []items.Step, tools int, running *items.Step, compact bool, groupOpen *ui.Signal[bool]) {

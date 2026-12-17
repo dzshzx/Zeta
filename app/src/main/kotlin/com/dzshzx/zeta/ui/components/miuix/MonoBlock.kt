@@ -33,6 +33,7 @@ fun MonoBlock(
     text: String,
     modifier: Modifier = Modifier,
     containerColor: Color = Color.Unspecified,
+    tail: Boolean = false,
 ) {
     val wrap = LocalWrapLines.current
     val vertical = rememberScrollState()
@@ -54,9 +55,7 @@ fun MonoBlock(
     ) {
         TextSelectionContainer(Modifier.fillMaxWidth(), scrollsInternally = true) {
             SelectableText(
-                text =
-                    if (text.length > MONO_BLOCK_MAX_CHARS) text.take(MONO_BLOCK_MAX_CHARS) + "\n…"
-                    else text,
+                text = clipMonoBlockText(text, tail),
                 style = MiuixTheme.textStyles.footnote1.mono(fontSize = 12.sp),
                 color = MiuixTheme.colorScheme.onBackground,
                 softWrap = wrap,
@@ -64,4 +63,12 @@ fun MonoBlock(
             )
         }
     }
+}
+
+internal fun clipMonoBlockText(text: String, tail: Boolean): String {
+    if (text.length <= MONO_BLOCK_MAX_CHARS) return text
+    if (!tail) return text.take(MONO_BLOCK_MAX_CHARS) + "\n…"
+    var start = text.length - MONO_BLOCK_MAX_CHARS
+    if (start < text.length && Character.isLowSurrogate(text[start])) start++
+    return "…\n" + text.substring(start)
 }

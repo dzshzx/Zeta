@@ -3,11 +3,15 @@ package codexbridge
 import (
 	"encoding/json"
 	"io"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/tasks"
 )
 
 // notifyRaw 发一条通知；params 按 codex-cli 0.177.3 的真实写法给。
@@ -455,5 +459,106 @@ func TestLateNoticeOfPreviousTurn(t *testing.T) {
 	cur := &turnState{sid: "thr-1", prevTurnID: "t-1"}
 	if cur.matches("t-1") || !cur.matches("t-2") || !cur.matches("") {
 		t.Error("上一轮迟到的通知不该算到还没拿到编号的这一轮")
+	}
+}
+
+func TestGetTaskOutputStreamsTailUTF8AndFinishStepFallback(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	started := make(chan struct{}, 1)
+	h.srv.on("turn/start", func(id, _ json.RawMessage) {
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-1", "status": "inProgress"}})
+		h.notifyRaw("turn/started", `{"threadId":"thr-1","turn":{"id":"t-1","status":"inProgress"}}`)
+		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"cmd-1","command":"go test ./...","status":"inProgress"}}`)
+		started <- struct{}{}
+	})
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "run tests"}})
+	<-started
+	h.waitEvent(func(m map[string]any) bool {
+		if m["type"] != "assistant" {
+			return false
+		}
+		b, _ := json.Marshal(m)
+		return strings.Contains(string(b), `"cmd-1"`)
+	})
+
+	parseReply := func(reqID, taskID string) tasks.Output {
+		t.Helper()
+		resp := h.controlReply(reqID, map[string]any{"subtype": "get_task_output", "task_id": taskID})
+		b, _ := json.Marshal(resp)
+		return tasks.ParseOutput(b)
+	}
+
+	// 未知 task_id 返回错误
+	if got := parseReply("r-miss", "no-such-cmd"); got.Error == "" {
+		t.Fatalf("未知 task_id 应报错，实际：%+v", got)
+	}
+
+	waitBytes := func(want int64) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			var got int64
+			h.b.RunOnLoop(func() {
+				if h.b.curStream != nil && h.b.curStream.tools["cmd-1"] != nil {
+					got = h.b.curStream.tools["cmd-1"].totalBytes
+				}
+			})
+			if got >= want {
+				return
+			}
+			runtime.Gosched()
+		}
+		t.Fatalf("等待 totalBytes >= %d 超时", want)
+	}
+
+	// 未截断的多段增量
+	h.notifyRaw("item/commandExecution/outputDelta", `{"threadId":"thr-1","turnId":"t-1","itemId":"cmd-1","delta":"第一行\n"}`)
+	h.notifyRaw("item/commandExecution/outputDelta", `{"threadId":"thr-1","turnId":"t-1","itemId":"cmd-1","delta":"第二行\n"}`)
+	waitBytes(int64(len("第一行\n第二行\n")))
+	got := parseReply("r-1", "cmd-1")
+	if got.Error != "" || got.Text != "第一行\n第二行\n" || got.TotalBytes != int64(len("第一行\n第二行\n")) || got.Truncated {
+		t.Fatalf("未截断读取异常：%+v", got)
+	}
+
+	// 超过 8 KiB 且边界落在多字节 UTF-8 字符中间
+	prefix := "第一行\n第二行\n"
+	chunk := strings.Repeat("中", 3000) // 9000 bytes
+	deltaJSON, _ := json.Marshal(map[string]any{"threadId": "thr-1", "turnId": "t-1", "itemId": "cmd-1", "delta": chunk})
+	h.notifyRaw("item/commandExecution/outputDelta", string(deltaJSON))
+	wantTotal := int64(len(prefix) + len(chunk))
+	waitBytes(wantTotal)
+	got = parseReply("r-2", "cmd-1")
+	if got.Error != "" || !got.Truncated || got.TotalBytes != wantTotal {
+		t.Fatalf("截断元信息不对：%+v，wantTotal=%d", got, wantTotal)
+	}
+	if len(got.Text) > maxTaskOutputBytes || len(got.Text) < maxTaskOutputBytes-utf8.UTFMax {
+		t.Fatalf("尾窗口长度异常：%d", len(got.Text))
+	}
+	if !utf8.ValidString(got.Text) || !strings.HasSuffix(prefix+chunk, got.Text) {
+		t.Fatalf("尾窗口未对齐 UTF-8 边界或非真实尾部")
+	}
+
+	// 结束时不带 aggregatedOutput，finishStep 照旧用 outputBuf 兜底
+	h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"cmd-1","command":"go test ./...","status":"completed","exitCode":0}}`)
+	ev := h.waitEvent(func(m map[string]any) bool {
+		if m["type"] != "user" {
+			return false
+		}
+		b, _ := json.Marshal(m)
+		return strings.Contains(string(b), `"cmd-1"`)
+	})
+	b, _ := json.Marshal(ev)
+	if !strings.Contains(string(b), "第一行") || !strings.Contains(string(b), strings.Repeat("中", 100)) {
+		t.Fatalf("finishStep 未用完整 outputBuf 兜底")
+	}
+
+	// 轮次结束前仍可读到最终尾输出，轮次结束后返回错误
+	if got := parseReply("r-3", "cmd-1"); got.Error != "" || !got.Truncated || got.TotalBytes != wantTotal {
+		t.Fatalf("步骤刚结束时最后一次读取异常：%+v", got)
+	}
+	h.notifyRaw("turn/completed", turnDone)
+	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	if got := parseReply("r-4", "cmd-1"); got.Error == "" {
+		t.Fatalf("轮次结束后应报错，实际：%+v", got)
 	}
 }

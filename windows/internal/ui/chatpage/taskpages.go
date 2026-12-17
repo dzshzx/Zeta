@@ -2,6 +2,7 @@ package chatpage
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -54,10 +55,74 @@ func (p *chatPane) openTasks() {
 func (a *Page) openTask(p *chatPane, t tasks.Task) {
 	v := &taskView{id: t.ID, watching: t.Readable()}
 	p.pages.stack = append(p.pages.stack, subpage{task: v})
-	if v.watching {
+	if v.watching && !p.stepOutputWatches[t.ID] {
 		a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
 			return conv.Watch(ctx, chat.OutputTarget(t.ID), true)
 		}, func(err error) { v.failed = err.Error() })
+	}
+}
+
+func (a *Page) setStepOutputWatch(p *chatPane, stepID string, watch bool) {
+	if p == nil || stepID == "" {
+		return
+	}
+	if watch {
+		if p.stepOutputWatches[stepID] {
+			return
+		}
+		if p.stepOutputWatches == nil {
+			p.stepOutputWatches = map[string]bool{}
+		}
+		already := p.pages.watches(chat.OutputTarget(stepID))
+		p.stepOutputWatches[stepID] = true
+		if already {
+			return
+		}
+		a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
+			return conv.Watch(ctx, chat.OutputTarget(stepID), true)
+		}, nil)
+		return
+	}
+	if !p.stepOutputWatches[stepID] {
+		return
+	}
+	delete(p.stepOutputWatches, stepID)
+	if p.pages.watches(chat.OutputTarget(stepID)) {
+		return
+	}
+	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
+		return conv.Watch(ctx, chat.OutputTarget(stepID), false)
+	}, nil)
+}
+
+func (a *Page) clearStepOutputWatches(p *chatPane) {
+	if p == nil || len(p.stepOutputWatches) == 0 {
+		return
+	}
+	ids := slices.Sorted(maps.Keys(p.stepOutputWatches))
+	clear(p.stepOutputWatches)
+	for _, id := range ids {
+		if p.pages.watches(chat.OutputTarget(id)) {
+			continue
+		}
+		a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
+			return conv.Watch(ctx, chat.OutputTarget(id), false)
+		}, nil)
+	}
+}
+
+func (a *Page) rewatchStepOutputs(p *chatPane) {
+	if p == nil || len(p.stepOutputWatches) == 0 {
+		return
+	}
+	for _, id := range slices.Sorted(maps.Keys(p.stepOutputWatches)) {
+		if p.pages.watches(chat.OutputTarget(id)) {
+			continue
+		}
+		stepID := id
+		a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
+			return conv.Watch(ctx, chat.OutputTarget(stepID), true)
+		}, nil)
 	}
 }
 
@@ -100,7 +165,7 @@ func (a *Page) back(p *chatPane) {
 		return
 	}
 	target, ok := top.watching()
-	if !ok || p.pages.watches(target) {
+	if !ok || p.pages.watches(target) || (top.task != nil && p.stepOutputWatches[top.task.id]) {
 		return
 	}
 	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {

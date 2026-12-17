@@ -47,6 +47,7 @@ import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.NoticeItem
+import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.ToolStatus
@@ -87,9 +88,11 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
+import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.userBubble
 import com.dzshzx.zeta.ui.components.whileStarted
+import com.dzshzx.zeta.ui.tasks.TaskLabels
 import com.dzshzx.zeta.ui.markdown.FindableText
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
@@ -1011,10 +1014,17 @@ fun WorkStepRow(
     }
     val summary = stepSummary(step)
     val detail = rememberWorkStepDetail(step, expanded, liveThinkingText)
+    val liveOutput = if (step is ToolStep) rememberLiveCommandOutput(step, expanded) else null
+    val liveOutputText = liveOutput?.takeIf { it.error == null }?.text?.trimEnd().orEmpty()
     val images = (step as? ToolStep)?.images.orEmpty()
     val filePath = (step as? ToolStep)?.filePath.orEmpty()
     FoldBlock(
-        open = expanded && (detail.isNotBlank() || filePath.isNotBlank() || images.isNotEmpty()),
+        open =
+            expanded &&
+                (detail.isNotBlank() ||
+                    liveOutputText.isNotBlank() ||
+                    filePath.isNotBlank() ||
+                    images.isNotEmpty()),
         header = {
             WorkStepHeader(
                 step,
@@ -1033,7 +1043,55 @@ fun WorkStepRow(
         }
         if (filePath.isNotBlank()) FilePathBar(path = filePath, inset = 0.dp)
         if (detail.isNotBlank()) WorkStepDetail(step, detail)
+        if (liveOutputText.isNotBlank() && liveOutput != null) {
+            LiveCommandOutputBlock(
+                text = liveOutputText,
+                totalBytes = liveOutput.totalBytes,
+                truncated = liveOutput.truncated,
+            )
+        }
         images.forEach { image -> ChatImage(image) }
+    }
+}
+
+internal fun ToolStep.isLiveCommandStep(): Boolean =
+    look.icon == "terminal" && look.phoneTool.isEmpty()
+
+@Composable
+private fun rememberLiveCommandOutput(step: ToolStep, expanded: Boolean): TaskOutput? {
+    if (!expanded || step.id.isEmpty()) return null
+    val ctx = LocalToolDetailContext.current
+    val conversation = ctx.conversation ?: return null
+    if (ctx.subagentId.isNotEmpty()) return null
+    val isRunningCommand = step.status == ToolStatus.Running && step.isLiveCommandStep()
+    val hasRunningBgTask =
+        !isRunningCommand &&
+            whileStarted {
+                conversation.tasks.list.any {
+                    it.running && it.readable && (it.toolUseId == step.id || it.id == step.id)
+                }
+            }
+    if (!isRunningCommand && !hasRunningBgTask) return null
+    if (conversation.isProcessAlive) {
+        WatchWhileStarted(
+            conversation,
+            step.id,
+            onStart = { conversation.watchTaskOutput(step.id, true) },
+            onStop = { conversation.watchTaskOutput(step.id, false) },
+        )
+    }
+    return whileStarted { conversation.tasks.outputs[step.id] }
+}
+
+@Composable
+private fun LiveCommandOutputBlock(
+    text: String,
+    totalBytes: Long,
+    truncated: Boolean,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SmallNote(TaskLabels.outputHeader(totalBytes, truncated))
+        MonoBlock(text, containerColor = cardSurfaceColor(), tail = true)
     }
 }
 
@@ -1076,7 +1134,8 @@ private fun stepSummary(step: WorkStep): StepSummary =
                 step.titleSaid(),
                 step.look.hasDetail ||
                     !step.input.isNullOrEmpty() ||
-                    !step.resultSaid().isNullOrBlank(),
+                    !step.resultSaid().isNullOrBlank() ||
+                    (step.status == ToolStatus.Running && step.isLiveCommandStep()),
                 step.status,
             )
     }

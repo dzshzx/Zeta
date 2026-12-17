@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // 后台命令的输出页：客户端发 conv.task_output {task, watch} 开始或停止看一个后台任务的输出，核心在有人看着时
@@ -114,13 +115,30 @@ func (c *Conversation) unwatchTaskOutputs(client int) {
 	}
 }
 
-func (c *Conversation) taskRunning(id string) bool {
+func (c *Conversation) stepRunning(id string) bool {
+	if c.r == nil {
+		return false
+	}
+	s, ok := findWorkToolStep(c.r.Items, "", id)
+	return ok && s.Status == transcript.ToolRunning
+}
+
+// resolveTaskOutputID 解析传给子进程 get_task_output 的编号并判断来源是否仍在运行：
+// 1. 精确命中后台任务 ID 时沿用后台任务状态；
+// 2. 命中可读后台任务的 ToolUseID 时转查该后台任务（兼容 Claude/Agy 后台命令卡片按 step.ID 订阅）；
+// 3. 其余检查当前条目中是否存在同 ID 的运行中工具步骤（Codex 运行中命令实时输出）。
+func (c *Conversation) resolveTaskOutputID(id string) (queryID string, running bool) {
 	for _, t := range c.tasks.Tasks() {
 		if t.ID == id {
-			return t.State == tasks.StateRunning
+			return t.ID, t.State == tasks.StateRunning
 		}
 	}
-	return false
+	for _, t := range c.tasks.Tasks() {
+		if t.ToolUseID == id && t.Readable() {
+			return t.ID, t.State == tasks.StateRunning || c.stepRunning(id)
+		}
+	}
+	return id, c.stepRunning(id)
 }
 
 func (c *Conversation) readTaskOutput(id string, w *taskOutputWatch) {
@@ -139,9 +157,9 @@ func (c *Conversation) readTaskOutput(id string, w *taskOutputWatch) {
 		}
 		return
 	}
-	running := c.taskRunning(id)
+	queryID, running := c.resolveTaskOutputID(id)
 	w.reading = true
-	p.request(control("get_task_output", "task_id", id), func(r controlResponse) {
+	p.request(control("get_task_output", "task_id", queryID), func(r controlResponse) {
 		w.reading = false
 		o := tasks.ParseOutput(raw(r))
 		o.Text = tasks.PlainTerminalText(o.Text)

@@ -9,6 +9,7 @@ import (
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -65,6 +66,8 @@ type chatPane struct {
 	ws     workspace
 	// pages 是盖在聊天窗格上的后台任务页、子代理页（taskpages.go）。
 	pages chatPages
+	// stepOutputWatches 记着聊天时间线里展开的运行中命令卡片正在订阅的 conv.task_output（taskpages.go）。
+	stepOutputWatches map[string]bool
 	// artifactPreview 排对话产物页里各张文档卡片上的正文预览（artifacts.go），第一次打开那一页时才建。
 	artifactPreview *chatview.Document
 	// slash 是斜杠命令提示（slash.go）。
@@ -147,6 +150,7 @@ func (a *Page) leavePane(p *chatPane) {
 		a.reading[key] = pos
 	}
 	a.closePages(p)
+	a.clearStepOutputWatches(p)
 	a.disposeWorkspace(p)
 	p.dialog.close()
 	a.leaveDraft(p)
@@ -176,6 +180,22 @@ func (a *Page) Sync() {
 		p.list.Now = a.now
 		p.list.LoadEarlier = func() { a.loadEarlier(p, false) }
 		p.list.OpenSubagent = func(id string) { a.openSubagent(p, id) }
+		p.list.WatchStepOutput = func(stepID string, watch bool) { a.setStepOutputWatch(p, stepID, watch) }
+		p.list.StepOutput = func(stepID string) (tasks.Output, bool) {
+			if p.src.Conv == nil {
+				return tasks.Output{}, false
+			}
+			return p.src.Conv.TaskOutput(stepID)
+		}
+		p.list.HasRunningBgTask = func(stepID string) bool {
+			for _, t := range p.state.Tasks {
+				if t.Running() && t.Readable() && (t.ToolUseID == stepID || t.ID == stepID) {
+					return true
+				}
+			}
+			return false
+		}
+		p.list.StepOutputRevision = viewstate.Bind(func() uint64 { return p.revs.Watched + p.revs.Tasks })
 		p.list.Records = func(it items.Item) (items.Item, []chatview.Record) { return a.records(p, it) }
 		p.list.RecordsRevision = func() uint64 { return p.crews.revision }
 		p.list.OpenConversation = func(id string) { a.openConversationLink(p, id) }
@@ -217,6 +237,7 @@ func (a *Page) Sync() {
 		p.list.LoadInlineImage = a.hub.InlineImageLoader(c.Backend, c.Conv)
 		p.list.LoadMarkdownImage = a.hub.MarkdownImageLoader(c.Backend, c.Conv, "")
 		p.list.LoadToolDetail = a.toolDetailLoader(c.Backend, c.Conv, "")
+		a.rewatchStepOutputs(p)
 	}
 	u := c.Conv.ReadSince(p.itemSeq, p.turnSeq, !p.synced)
 	p.revs = u.Revs
