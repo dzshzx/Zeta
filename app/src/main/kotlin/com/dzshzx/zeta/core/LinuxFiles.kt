@@ -60,7 +60,6 @@ sealed interface LinuxPreview {
  * 共享文件夹增删后才换（core-takeover）；单起的进程进 Debian 时现挂，看到的总是现在的（docs/core.md「存储与文件」）。
  */
 object LinuxFiles {
-    /** 文本预览最多读这么多。 */
     const val PREVIEW_BYTES = 256 * 1024
 
     /** 图片经助手的 file-image 整个读进来（转成 base64 再解码，内存要翻几倍），再大的不预览。 */

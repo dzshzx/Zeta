@@ -21,7 +21,6 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -162,20 +161,31 @@ private suspend fun AwaitPointerEventScope.handlePostLongPressDrag(
     dragState: State<LongPressDragHandler?>,
     onDismissForDrag: () -> Unit,
 ) {
-    val firstMovePos = awaitDragSlop(pointerId, anchor)
-    if (firstMovePos == null) {
+    try {
+        val firstMovePos = awaitDragSlop(pointerId, anchor) ?: return
+        val handler = dragState.value ?: return
+        if (!handler.onStart(anchor)) return
+        onDismissForDrag()
+        handler.onDrag(firstMovePos - anchor)
+        runDragLoop(pointerId, handler)
+    } finally {
         consumeRemainingIfPressed()
-        return
     }
-    val handler = dragState.value
-    if (handler == null || !handler.onStart(anchor)) {
-        consumeRemainingIfPressed()
-        return
+}
+
+private suspend fun AwaitPointerEventScope.awaitUnconsumedAndConsumeAll(
+    pointerId: PointerId,
+): PointerInputChange? {
+    val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+    var tracked: PointerInputChange? = null
+    for (i in changes.indices) {
+        val change = changes[i]
+        if (change.id == pointerId && !change.isConsumed) {
+            tracked = change
+        }
+        change.consume()
     }
-    onDismissForDrag()
-    handler.onDrag(firstMovePos - anchor)
-    runDragLoop(pointerId, handler)
-    consumeRemainingIfPressed()
+    return tracked
 }
 
 private suspend fun AwaitPointerEventScope.awaitDragSlop(
@@ -184,18 +194,8 @@ private suspend fun AwaitPointerEventScope.awaitDragSlop(
 ): Offset? {
     val slopSq = viewConfiguration.touchSlop * viewConfiguration.touchSlop
     while (true) {
-        val changes = awaitPointerEvent(PointerEventPass.Initial).changes
-        var tracked: PointerInputChange? = null
-        var invalid = true
-        for (i in changes.indices) {
-            val change = changes[i]
-            if (change.id == pointerId) {
-                tracked = change
-                invalid = change.isConsumed || !change.pressed
-            }
-            change.consume()
-        }
-        if (invalid || tracked == null) return null
+        val tracked = awaitUnconsumedAndConsumeAll(pointerId) ?: return null
+        if (!tracked.pressed) return null
         if ((tracked.position - anchor).getDistanceSquared() > slopSq) return tracked.position
     }
 }
@@ -207,24 +207,12 @@ private suspend fun AwaitPointerEventScope.runDragLoop(
     var committed = false
     try {
         while (true) {
-            val changes = awaitPointerEvent(PointerEventPass.Initial).changes
-            var tracked: PointerInputChange? = null
-            var canceled = true
-            var delta = Offset.Zero
-            for (i in changes.indices) {
-                val change = changes[i]
-                if (change.id == pointerId) {
-                    tracked = change
-                    canceled = change.isConsumed
-                    if (!canceled) delta = change.positionChange()
-                }
-                change.consume()
-            }
-            if (canceled || tracked == null) return
+            val tracked = awaitUnconsumedAndConsumeAll(pointerId) ?: return
             if (!tracked.pressed) {
                 committed = true
                 return
             }
+            val delta = tracked.position - tracked.previousPosition
             if (delta != Offset.Zero) handler.onDrag(delta)
         }
     } finally {

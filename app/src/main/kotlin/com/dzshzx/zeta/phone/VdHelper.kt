@@ -42,9 +42,7 @@ object VdHelper {
     const val AWAKE = "VD_AWAKE"
     const val NAME = "zeta-background"
 
-    // DisplayManager.VIRTUAL_DISPLAY_FLAG_*：受信任可交互虚拟屏标志，另加
-    // DESTROY_CONTENT_ON_REMOVAL：
-    // 不加的话，释放时屏上的应用会被系统挪到主屏最上面
+    // DisplayManager.VIRTUAL_DISPLAY_FLAG_*；其中 DESTROY_CONTENT_ON_REMOVAL 防止释放时屏上的应用被系统挪到主屏最上面
     private const val FLAGS =
         (1 shl 0) or // PUBLIC
             (1 shl 3) or // OWN_CONTENT_ONLY

@@ -68,8 +68,7 @@ private fun commonTools(desc: HarnessDesc): List<Pair<String, String>> =
 
 /**
  * “Subagent”：~/.claude/agents 下的每个 .md 是一个自定义 Subagent（前言写 name、description、model、tools，正文是系统提示词）。
- * 列表点开先看详情，再编辑或删除；每个 Subagent 在各自前言里写 model（非全局统一配置）。Claude Code 自带的 general-purpose、Explore、Plan
- * 等不在这个目录里，这里不列出。
+ * 列表点开先看详情，再编辑或删除。Claude Code 自带的 general-purpose、Explore、Plan 等不在这个目录里，这里不列出。
  */
 @Serializable private data class AgentEditorTarget(val openId: Int, val agent: Subagent? = null)
 

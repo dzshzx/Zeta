@@ -52,31 +52,24 @@ func licenses() ([]License, error) {
 		}
 		out = append(out, License{Where: f[0], Module: f[1], Version: f[2], file: f[3]})
 	}
-	return append(out, lucide, misans, miuixIcons), nil
+	return append(out, bundledLicenses...), nil
 }
 
-// miuixIcons 是 5 个文件类型图标（widget/icons/{video,audio,pdf,file-archive,slide}.svg），路径取自 MiuixSymbolIcons（Apache-2.0），
-// 许可全文直接复用仓根 LICENSE（assets 里的 Zeta），版本号固定为取材时的版本。
-var miuixIcons = License{
-	Where:   "app",
-	Module:  "Miuix (MiuixSymbolIcons)",
-	Version: "0.9.5-rc06",
-	file:    "Zeta",
-}
-
-// lucide 是工作流与协同队伍用的几个图标（widget/icons/lucide-*.svg），不是 Go 模块，assets 里没有它的许可，单独带着。
-//
 //go:embed lucide-LICENSE.txt
 var lucideLicense string
 
-var lucide = License{Where: "app", Module: "Lucide", Version: "1.77.0", text: lucideLicense}
-
-// misans 是桌面端随包内嵌的小米官方可变字体（windows/internal/fonts），非 Go 模块，许可全文随关于页一并内嵌。
-//
 //go:embed misans-LICENSE.txt
 var misansLicense string
 
-var misans = License{Where: "app", Module: "MiSans VF", Version: "4.009", text: misansLicense}
+// bundledLicenses 是非 Go 模块的随包静态资产（图标、字体）的开源许可登记，由 licenses() 统一附在 index.tsv 之后。
+var bundledLicenses = []License{
+	// 工作流与协同队伍图标（widget/icons/lucide-*.svg）
+	{Where: "app", Module: "Lucide", Version: "1.77.0", text: lucideLicense},
+	// 桌面端内嵌小米官方可变字体（windows/internal/fonts）
+	{Where: "app", Module: "MiSans VF", Version: "4.009", text: misansLicense},
+	// 5 个文件类型图标（widget/icons/{video,audio,pdf,file-archive,slide}.svg），路径取自 MiuixSymbolIcons（Apache-2.0），许可全文复用仓根 LICENSE（Zeta）
+	{Where: "app", Module: "Miuix (MiuixSymbolIcons)", Version: "0.9.5-rc06", file: "Zeta"},
+}
 
 // Title 是列表里这一项的写法：模块和版本；Go 标准库写成「Go 标准库与运行时 1.27.4」。
 func (l License) Title() string {

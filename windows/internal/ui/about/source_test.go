@@ -2,6 +2,7 @@ package about
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -65,26 +66,77 @@ func TestCreditsMatchGoMod(t *testing.T) {
 	}
 }
 
-// 非 Go 模块的本地静态图标鸣谢与许可登记必须和 widget/icons 实际资源保持一致（-short 模式也会执行）。
+// 非 Go 模块的随包静态资产（图标、字体）的鸣谢与许可登记必须与实际资源保持一致（-short 模式也会执行）。
 func TestBundledCreditsMatchAssets(t *testing.T) {
-	icons, err := os.ReadFile("../widget/icons.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(icons), "MiuixSymbolIcons") {
-		t.Error("widget/icons.go 不再提 MiuixSymbolIcons：图标不沿用 Miuix 了的话，鸣谢与许可清单里去掉 Miuix 这一项")
-	}
-	for _, name := range []string{"video", "audio", "pdf", "file-archive", "slide"} {
-		if _, err := os.Stat("../widget/icons/" + name + ".svg"); err != nil {
-			t.Errorf("MiuixSymbolIcons 图标 %s.svg 不存在：%v", name, err)
-		}
-	}
 	list, err := licenses()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(list, miuixIcons) {
-		t.Error("licenses() 缺少 miuixIcons 许可登记")
+	byModule := make(map[string]License, len(list))
+	for _, l := range list {
+		byModule[l.Module] = l
+	}
+	for _, want := range bundledLicenses {
+		if !slices.Contains(list, want) {
+			t.Errorf("licenses() 缺少随包许可 %q", want.Module)
+		}
+	}
+
+	icons, err := os.ReadFile("../widget/icons.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	iconSets := []struct {
+		marker string
+		files  []string
+		glob   string
+	}{
+		{marker: "MiuixSymbolIcons", files: []string{"video", "audio", "pdf", "file-archive", "slide"}},
+		{marker: "Lucide", glob: "../widget/icons/lucide-*.svg"},
+	}
+	for _, set := range iconSets {
+		if !strings.Contains(string(icons), set.marker) {
+			t.Errorf("widget/icons.go 不再提 %s：图标换掉后同步清理鸣谢与许可清单", set.marker)
+		}
+		for _, name := range set.files {
+			if _, err := os.Stat("../widget/icons/" + name + ".svg"); err != nil {
+				t.Errorf("%s 图标 %s.svg 不存在：%v", set.marker, name, err)
+			}
+		}
+		if set.glob != "" {
+			matches, err := filepath.Glob(set.glob)
+			if err != nil || len(matches) == 0 {
+				t.Errorf("%s 图标未匹配到文件（%s）：%v", set.marker, set.glob, err)
+			}
+		}
+	}
+
+	raw, err := os.ReadFile("../../../../hub/scripts/assets.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wantMisans string
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "misans_version="); ok {
+			wantMisans = strings.Trim(v, `"'`)
+			break
+		}
+	}
+	if wantMisans == "" {
+		t.Fatal("hub/scripts/assets.sh 中未找到 misans_version")
+	}
+	if got := byModule["MiSans VF"].Version; got != wantMisans {
+		t.Errorf("MiSans VF 许可版本 = %q，与 hub/scripts/assets.sh 的 misans_version = %q 不一致", got, wantMisans)
+	}
+
+	creditNames := make(map[string]bool, len(credits))
+	for _, c := range credits {
+		creditNames[c.name()] = true
+	}
+	for _, name := range []string{"Miuix", "MiSans"} {
+		if !creditNames[name] {
+			t.Errorf("credits 缺少 %q 鸣谢项", name)
+		}
 	}
 }
 
