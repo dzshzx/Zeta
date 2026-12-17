@@ -287,6 +287,9 @@ pids+=("$!")
 wait_all "${pids[@]}"
 
 write_licenses app "$tmp/app.list"
+# widget/icons.go 里 5 个文件类型图标的路径取自 Miuix 的 MiuixSymbolIcons（Apache-2.0），许可全文直接复用仓根 LICENSE（Zeta）
+miuix_version=$(read_toml_version miuix)
+printf 'app\tgithub.com/compose-miuix-ui/miuix（MiuixSymbolIcons 图标）\t%s\tZeta\n' "$miuix_version" >>"$lic/index.tsv"
 # 排公式的 RaTeX（wasm，MIT；它静态链接的 Rust 标准库和 crate 见它的 Cargo.lock）和它用的 KaTeX 字体（OFL-1.1，版权行同 THIRD_PARTY.md）
 if ((ratex_was_ready)) && [[ -s $out/licenses/ratex ]] &&
   grep -Fq "blob/v$ratex_version/Cargo.lock" "$out/licenses/ratex"; then

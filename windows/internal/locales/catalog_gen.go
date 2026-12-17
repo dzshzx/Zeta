@@ -5517,6 +5517,22 @@ func (msgs Messages) AboutCreditText() string {
 	return Catalog.Format(msgs.locale, "aboutCreditText", nil)
 }
 
+// AboutCreditMiuix says "文件类型图标取自其图标库 MiuixSymbolIcons（Apache-2.0）"
+// in the language the app shows.
+//
+// 关于页鸣谢里 Miuix 的介绍。
+func AboutCreditMiuix() string {
+	return i18n.Say(func(l string) string { return In(l).AboutCreditMiuix() })
+}
+
+// AboutCreditMiuix says "文件类型图标取自其图标库 MiuixSymbolIcons（Apache-2.0）"
+// in the language of msgs.
+//
+// 关于页鸣谢里 Miuix 的介绍。
+func (msgs Messages) AboutCreditMiuix() string {
+	return Catalog.Format(msgs.locale, "aboutCreditMiuix", nil)
+}
+
 // AboutCreditMisans says "桌面端界面使用的可变字体（MiSans 字体知识产权许可协议）"
 // in the language the app shows.
 //
