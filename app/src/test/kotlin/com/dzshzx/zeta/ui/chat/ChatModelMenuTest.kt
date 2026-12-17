@@ -76,6 +76,7 @@ class ChatModelMenuTest : ComposeUiTest() {
             InMemoryHubTransport.OK_REPLY
         }
         transport.pushChat(conv, full = true) {
+            put("can_switch_harness", true)
             put("composer", composerJson(ReportedComposerModelMenu))
         }
         awaitCore { conversation.view.state.composerModel.latest.isNotEmpty() }
@@ -91,15 +92,41 @@ class ChatModelMenuTest : ComposeUiTest() {
                 }
             }
         }
-        compose.tap("Claude · Opus 5.5")
+        // 空态胶囊仅显示并切换 Agent，不含模型名与模型选项
+        compose.onNodeWithText(Harnesses.title(Harnesses.CLAUDE)).assertExists()
+        compose.tap(Harnesses.title(Harnesses.CLAUDE))
+        compose.onNodeWithText(Harnesses.title(Harnesses.AGY)).assertExists()
+        assertTrue(
+            "Agent 胶囊菜单不应混入模型选项",
+            compose.onAllNodesWithText(Strings.settingsModelMore()).fetchSemanticsNodes().isEmpty(),
+        )
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+
+        // 模型选择在底部聊天浮岛中，且不混入 Agent 选项
+        compose
+            .onNodeWithContentDescription(Strings.composerModelDescription("Opus 5.5"))
+            .performClick()
+        compose.waitForIdle()
+        assertTrue(
+            "底栏模型菜单不应混入 Agent 选项",
+            compose
+                .onAllNodesWithText(Harnesses.title(Harnesses.AGY))
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
         compose.tap(Strings.settingsModelMore())
         compose.tap("Opus 4.7")
         assertEquals("claude-opus-4-7", transport.awaitCall("composer.model").params.str("value"))
         awaitCore { runtime.conversations.current.model == "claude-opus-4-7" }
         compose.waitForIdle()
         assertTrue(
-            "顶栏换成 Opus 4.7",
-            runCatching { compose.onNodeWithText("Claude · Opus 4.7").fetchSemanticsNode() }
+            "底栏模型按钮换成 Opus 4.7",
+            runCatching {
+                compose
+                    .onNodeWithContentDescription(Strings.composerModelDescription("Opus 4.7"))
+                    .fetchSemanticsNode()
+            }
                 .isSuccess,
         )
         assertTrue("菜单收起了", compose.onAllNodesWithText("Opus 4.6").fetchSemanticsNodes().isEmpty())
@@ -230,7 +257,7 @@ class ChatModelMenuTest : ComposeUiTest() {
                     .isEmpty(),
             )
         }
-        compose.onAllNodesWithContentDescription(Strings.chatSwitchModel()).assertCountEquals(0)
+        compose.onAllNodesWithContentDescription(Strings.chatSwitchAgent()).assertCountEquals(0)
 
         compose
             .onNodeWithContentDescription(Strings.composerModelDescription(conv.shownModelName))

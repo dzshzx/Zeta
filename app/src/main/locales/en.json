@@ -9,7 +9,7 @@
   "chatConnect": "Connect",
   "chatScrollToBottom": "Scroll to bottom",
   "chatWaitedSeconds": "{seconds, plural, one {Waited # second} other {Waited # seconds}}",
-  "chatSwitchModel": "Switch model",
+  "chatSwitchAgent": "Switch agent",
   "chatNewChat": "New conversation",
   "chatEndChat": "End conversation",
   "chatFindInChat": "Find in conversation",
