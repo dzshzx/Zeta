@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/tasks"
 )
 
 func (b *bridge) inboundHandler() bridgekit.InboundHandler {
@@ -111,7 +112,7 @@ func (b *bridge) applyAllowAllAndReply(reqID string, on bool) {
 }
 
 func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
-	const maxOut = 8192
+	const maxOut = tasks.MaxOutputBytes
 	if _, ok := agystore.BgCommandLogPath(b.agyDir, taskID); ok {
 		b.controlGetBgCommandOutput(reqID, taskID, maxOut)
 		return
@@ -126,18 +127,9 @@ func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
 		b.PostToLoop(func() { b.ReplyControlError(reqID, locales.M("errAgyTaskOutputMissing").String()) })
 		return
 	}
-	total := len(text)
-	truncated := false
-	if len(text) > maxOut {
-		text = text[len(text)-maxOut:]
-		truncated = true
-	}
+	tail, total, truncated := tasks.TailUTF8(text, int64(len(text)), maxOut)
 	b.PostToLoop(func() {
-		b.ReplyControlSuccess(reqID, map[string]any{
-			"output":      text,
-			"total_bytes": total,
-			"truncated":   truncated,
-		})
+		b.ReplyTaskOutput(reqID, tail, total, truncated)
 	})
 }
 
@@ -145,11 +137,7 @@ func (b *bridge) controlGetBgCommandOutput(reqID, taskID string, maxOut int) {
 	text, total, truncated, err := agystore.ReadBgCommandLogTail(b.agyDir, taskID, maxOut)
 	if err == nil {
 		b.PostToLoop(func() {
-			b.ReplyControlSuccess(reqID, map[string]any{
-				"output":      text,
-				"total_bytes": total,
-				"truncated":   truncated,
-			})
+			b.ReplyTaskOutput(reqID, text, int64(total), truncated)
 		})
 		return
 	}
@@ -160,11 +148,7 @@ func (b *bridge) controlGetBgCommandOutput(reqID, taskID string, maxOut int) {
 		}
 		if active {
 			b.PostToLoop(func() {
-				b.ReplyControlSuccess(reqID, map[string]any{
-					"output":      "",
-					"total_bytes": 0,
-					"truncated":   false,
-				})
+				b.ReplyTaskOutput(reqID, "", 0, false)
 			})
 			return
 		}

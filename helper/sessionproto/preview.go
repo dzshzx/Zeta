@@ -58,28 +58,37 @@ var (
 // TurnPreviewText 把助手回复或错误文本洗成适合系统通知的一段纯文本预览：
 // 去掉常见 Markdown 标记与代码围栏、折叠空白，并在超过 limit 个字符时截断加省略号。
 func TurnPreviewText(text string, limit int) string {
+	return joinPreviewLines([]string{text}, limit, cleanPreviewLine)
+}
+
+func joinPreviewLines(texts []string, limit int, clean func(string) string) string {
 	var b strings.Builder
 	runes := 0
-	for raw := range strings.SplitSeq(text, "\n") {
-		line := cleanPreviewLine(raw)
-		if line == "" {
+	for _, text := range texts {
+		if strings.TrimSpace(text) == "" {
 			continue
 		}
-		if b.Len() > 0 {
-			b.WriteByte(' ')
-			runes++
-		}
-		b.WriteString(line)
-		runes += utf8.RuneCountInString(line)
-		if limit > 0 && runes > limit {
-			break
+		for raw := range strings.SplitSeq(text, "\n") {
+			line := clean(raw)
+			if line == "" {
+				continue
+			}
+			if b.Len() > 0 {
+				b.WriteByte(' ')
+				runes++
+			}
+			b.WriteString(line)
+			runes += utf8.RuneCountInString(line)
+			if limit > 0 && runes > limit {
+				return ClipRunes(b.String(), limit)
+			}
 		}
 	}
 	plain := b.String()
 	if limit <= 0 || plain == "" {
 		return plain
 	}
-	return clipRunes(plain, limit)
+	return ClipRunes(plain, limit)
 }
 
 func cleanPreviewLine(raw string) string {
@@ -181,8 +190,9 @@ func hasMeaningfulThinkingRune(s string) bool {
 	return false
 }
 
-func clipRunes(s string, limit int) string {
-	if len(s) <= limit {
+// ClipRunes 按 Unicode 码点上限 limit 截断字符串，超出时去除尾空白并补省略号。
+func ClipRunes(s string, limit int) string {
+	if limit <= 0 || len(s) <= limit {
 		return s
 	}
 	count, cut := 0, -1
@@ -257,33 +267,7 @@ func ThinkingPreviewExcerpt(text string, limit int) string {
 
 // ThinkingStepsExcerpt 从一组连续思考步骤的正文开头提取合并后的紧凑纯文本摘录。
 func ThinkingStepsExcerpt(texts []string, limit int) string {
-	var b strings.Builder
-	runes := 0
-	for _, text := range texts {
-		if strings.TrimSpace(text) == "" {
-			continue
-		}
-		for raw := range strings.SplitSeq(text, "\n") {
-			line := cleanThinkingLine(raw)
-			if line == "" {
-				continue
-			}
-			if b.Len() > 0 {
-				b.WriteByte(' ')
-				runes++
-			}
-			b.WriteString(line)
-			runes += utf8.RuneCountInString(line)
-			if limit > 0 && runes > limit {
-				return clipRunes(b.String(), limit)
-			}
-		}
-	}
-	plain := b.String()
-	if limit <= 0 || plain == "" {
-		return plain
-	}
-	return clipRunes(plain, limit)
+	return joinPreviewLines(texts, limit, cleanThinkingLine)
 }
 
 func latestThinkingSentence(line string) string {

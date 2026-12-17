@@ -7,6 +7,8 @@ import (
 	"encoding/xml"
 	"fmt"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 const (
@@ -23,8 +25,6 @@ type Action struct {
 
 // Toast 描述一条待渲染为 WinRT Toast XML 的通知。
 type Toast struct {
-	Tag     string
-	Group   string
 	Title   string
 	Body    string
 	Launch  string
@@ -40,8 +40,8 @@ func ToastTag(noteID string) string {
 // BuildXML 生成严格转义的 WinRT ToastGeneric XML 文档。
 // 动作按钮统一使用 activationType="background"，由进程内 COM INotificationActivationCallback 静默处理，不强拉主窗口抢焦点。
 func BuildXML(t Toast) (string, error) {
-	title := clipRunes(sanitizeXMLText(strings.TrimSpace(t.Title)), maxToastTitleRunes)
-	body := clipRunes(sanitizeXMLText(strings.TrimSpace(t.Body)), maxToastBodyRunes)
+	title := sessionproto.ClipRunes(sanitizeXMLText(strings.TrimSpace(t.Title)), maxToastTitleRunes)
+	body := sessionproto.ClipRunes(sanitizeXMLText(strings.TrimSpace(t.Body)), maxToastBodyRunes)
 	if title == "" && body == "" {
 		return "", fmt.Errorf("wintoast: empty title and body")
 	}
@@ -127,21 +127,4 @@ func isIllegalXMLRune(r rune) bool {
 		return false
 	}
 	return r < 0x20 || r == 0x7f || r == 0xFFFE || r == 0xFFFF
-}
-
-func clipRunes(s string, maxRunes int) string {
-	if maxRunes <= 0 || len(s) <= maxRunes {
-		return s
-	}
-	n, cut := 0, -1
-	for i := range s {
-		if n == maxRunes-1 {
-			cut = i
-		}
-		if n == maxRunes {
-			return strings.TrimSpace(s[:cut]) + "…"
-		}
-		n++
-	}
-	return s
 }

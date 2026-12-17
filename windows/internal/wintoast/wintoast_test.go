@@ -7,7 +7,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"unicode/utf8"
 )
 
 func TestGUIDRoundTripAndErrors(t *testing.T) {
@@ -100,8 +99,8 @@ func TestHasEmbeddingArgAndLocalServerCommand(t *testing.T) {
 
 func TestArgsEncodeDecodeAndValidation(t *testing.T) {
 	cases := []ActivationArgs{
-		{Action: ActionOpen, NoteID: "zeta-box/s1", Backend: "box", SessionID: "s1", Token: "tok123"},
-		{Action: ActionApprove, NoteID: "zeta-box/s1", Backend: "box", SessionID: "s1", RequestID: "req-42", Token: "tok123"},
+		{Action: ActionOpen, NoteID: "zeta-box/s1", Token: "tok123"},
+		{Action: ActionApprove, NoteID: "zeta-box/s1", RequestID: "req-42", Token: "tok123"},
 		{Action: ActionDeny, NoteID: "zeta-new", RequestID: "req-99", Token: "tok456"},
 	}
 	for _, in := range cases {
@@ -166,8 +165,6 @@ func TestBuildXMLAndEscaping(t *testing.T) {
 	}
 
 	rawXML, err := BuildXML(Toast{
-		Tag:    ToastTag("zeta-b/s1"),
-		Group:  "zeta",
 		Title:  `Fix <script> & "quotes" 'single'` + "\x00\x07",
 		Body:   "Run rm -rf & check <tag> > output",
 		Launch: launch,
@@ -237,15 +234,8 @@ func TestBuildXMLAndEscaping(t *testing.T) {
 
 func TestClipRunesBoundary(t *testing.T) {
 	exact200 := strings.Repeat("汉", maxToastTitleRunes)
-	if got := clipRunes(exact200, maxToastTitleRunes); got != exact200 {
-		t.Fatalf("exact %d runes should not clip: got len=%d runes=%d", maxToastTitleRunes, len(got), utf8.RuneCountInString(got))
-	}
 	over201 := strings.Repeat("汉", maxToastTitleRunes+1)
-	got201 := clipRunes(over201, maxToastTitleRunes)
 	want201 := strings.Repeat("汉", maxToastTitleRunes-1) + "…"
-	if got201 != want201 || utf8.RuneCountInString(got201) != maxToastTitleRunes {
-		t.Fatalf("over %d runes clipped wrong: runes=%d suffix=%q", maxToastTitleRunes, utf8.RuneCountInString(got201), got201[len(got201)-3:])
-	}
 
 	// 通过 BuildXML 端到端验证 200 汉字标题不截断、201 汉字标题精确截断为 199 字+…
 	rawExact, err := BuildXML(Toast{Title: exact200})
@@ -397,8 +387,6 @@ func TestManagerApproveDenyAndStaleRequest(t *testing.T) {
 		ID:        "zeta-box/s1",
 		Title:     "对话一",
 		Body:      "需要你确认：ls",
-		Backend:   "box",
-		SessionID: "s1",
 		RequestID: "p1",
 		OnOpen:    func() { sessionOpened++ },
 		Buttons: []Button{
@@ -446,8 +434,6 @@ func TestManagerApproveDenyAndStaleRequest(t *testing.T) {
 		ID:        "zeta-box/s1",
 		Title:     "对话一",
 		Body:      "需要你确认：git status",
-		Backend:   "box",
-		SessionID: "s1",
 		RequestID: "p2",
 		OnOpen:    func() { sessionOpened++ },
 		Buttons: []Button{

@@ -5,8 +5,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/tasks"
-	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
 )
@@ -80,13 +80,7 @@ func taskSummary(t tasks.Task, now int64) string {
 }
 
 func outputHeader(o tasks.Output) string {
-	switch {
-	case o.TotalBytes <= 0:
-		return locales.TasksOutput()
-	case o.Truncated:
-		return locales.TasksOutputTail(attach.FormatBytes(o.TotalBytes))
-	}
-	return locales.TasksOutputSize(attach.FormatBytes(o.TotalBytes))
+	return chatview.OutputHeader(o.TotalBytes, o.Truncated)
 }
 
 const maxStopSummaryTitleRunes = 80

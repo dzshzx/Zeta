@@ -146,7 +146,6 @@ func (b *winBackend) runWorker(id Identity, onRawActivate func(appID, invokedArg
 		defer syscall.SyscallN(p.roUninitialize)
 	}
 
-	_ = SetProcessAUMID(id.AUMID)
 	if exePath, exeErr := os.Executable(); exeErr == nil && exePath != "" {
 		// 快捷方式/注册表写入失败时仍尝试继续（例如开始菜单目录受限但 AppUserModelId 已可用）；若下方 WinRT 失败则会整体降级。
 		_ = ensureRegistration(p, id, exePath)
@@ -204,23 +203,31 @@ func (b *winBackend) runWorker(id Identity, onRawActivate func(appID, invokedArg
 	}
 }
 
-func createToastNotifier(p *winProcs, aumid string) (*comIface, error) {
-	mgrClassH, err := newHString(p, rtClassToastNotificationManager)
+func roGetActivationFactory(p *winProcs, className, label string, iid *GUID) (*comIface, error) {
+	classH, err := newHString(p, className)
 	if err != nil {
 		return nil, err
 	}
-	defer deleteHString(p, mgrClassH)
+	defer deleteHString(p, classH)
 
-	var statics *comIface
+	var out *comIface
 	hr, _, _ := syscall.SyscallN(
 		p.roGetActivationFactory,
-		uintptr(mgrClassH),
-		uintptr(unsafe.Pointer(&iidIToastNotificationManagerStatics)),
-		uintptr(unsafe.Pointer(&statics)),
+		uintptr(classH),
+		uintptr(unsafe.Pointer(iid)),
+		uintptr(unsafe.Pointer(&out)),
 	)
-	runtime.KeepAlive(&iidIToastNotificationManagerStatics)
-	if hrFailed(hr) || statics == nil {
-		return nil, hrErr("RoGetActivationFactory(ToastNotificationManager)", hr)
+	runtime.KeepAlive(iid)
+	if hrFailed(hr) || out == nil {
+		return nil, hrErr("RoGetActivationFactory("+label+")", hr)
+	}
+	return out, nil
+}
+
+func createToastNotifier(p *winProcs, aumid string) (*comIface, error) {
+	statics, err := roGetActivationFactory(p, rtClassToastNotificationManager, "ToastNotificationManager", &iidIToastNotificationManagerStatics)
+	if err != nil {
+		return nil, err
 	}
 	defer comRelease(statics)
 
@@ -232,7 +239,7 @@ func createToastNotifier(p *winProcs, aumid string) (*comIface, error) {
 
 	// IToastNotificationManagerStatics: CreateToastNotifier(6), CreateToastNotifierWithId(7)
 	var notifier *comIface
-	hr, _, _ = syscall.SyscallN(statics.vtbl[7], uintptr(unsafe.Pointer(statics)), uintptr(aumidH), uintptr(unsafe.Pointer(&notifier)))
+	hr, _, _ := syscall.SyscallN(statics.vtbl[7], uintptr(unsafe.Pointer(statics)), uintptr(aumidH), uintptr(unsafe.Pointer(&notifier)))
 	if hrFailed(hr) || notifier == nil {
 		return nil, hrErr("CreateToastNotifierWithId", hr)
 	}
@@ -276,21 +283,9 @@ func showToast(p *winProcs, notifier *comIface, tag, group, xmlStr string) error
 	}
 	defer comRelease(xmlDoc)
 
-	toastClassH, err := newHString(p, rtClassToastNotification)
+	factory, err := roGetActivationFactory(p, rtClassToastNotification, "ToastNotification", &iidIToastNotificationFactory)
 	if err != nil {
 		return err
-	}
-	defer deleteHString(p, toastClassH)
-
-	var factory *comIface
-	hr, _, _ = syscall.SyscallN(
-		p.roGetActivationFactory,
-		uintptr(toastClassH),
-		uintptr(unsafe.Pointer(&iidIToastNotificationFactory)),
-		uintptr(unsafe.Pointer(&factory)),
-	)
-	if hrFailed(hr) || factory == nil {
-		return hrErr("RoGetActivationFactory(ToastNotification)", hr)
 	}
 	defer comRelease(factory)
 
@@ -340,27 +335,15 @@ func showToast(p *winProcs, notifier *comIface, tag, group, xmlStr string) error
 }
 
 func removeToast(p *winProcs, aumid, tag, group string) error {
-	mgrClassH, err := newHString(p, rtClassToastNotificationManager)
+	statics2, err := roGetActivationFactory(p, rtClassToastNotificationManager, "ToastNotificationManager2", &iidIToastNotificationManagerStatic2)
 	if err != nil {
 		return err
-	}
-	defer deleteHString(p, mgrClassH)
-
-	var statics2 *comIface
-	hr, _, _ := syscall.SyscallN(
-		p.roGetActivationFactory,
-		uintptr(mgrClassH),
-		uintptr(unsafe.Pointer(&iidIToastNotificationManagerStatic2)),
-		uintptr(unsafe.Pointer(&statics2)),
-	)
-	if hrFailed(hr) || statics2 == nil {
-		return hrErr("RoGetActivationFactory(ToastNotificationManager2)", hr)
 	}
 	defer comRelease(statics2)
 
 	// IToastNotificationManagerStatics2: get_History(6)
 	var history *comIface
-	hr, _, _ = syscall.SyscallN(statics2.vtbl[6], uintptr(unsafe.Pointer(statics2)), uintptr(unsafe.Pointer(&history)))
+	hr, _, _ := syscall.SyscallN(statics2.vtbl[6], uintptr(unsafe.Pointer(statics2)), uintptr(unsafe.Pointer(&history)))
 	if hrFailed(hr) || history == nil {
 		return hrErr("IToastNotificationManagerStatics2.get_History", hr)
 	}

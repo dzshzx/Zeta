@@ -16,7 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/transcript"
-	"github.com/klauspost/compress/zstd"
 )
 
 const (
@@ -330,18 +329,6 @@ func sameFileIdentity(a, b *subagentStateCheckpoint) bool {
 	return true
 }
 
-func makeHeadAnchor(data []byte) []byte {
-	n := min(len(data), subagentAnchorBytes)
-	return bytes.Clone(data[:n])
-}
-
-func makeTailAnchor(data []byte) []byte {
-	if len(data) <= subagentAnchorBytes {
-		return bytes.Clone(data)
-	}
-	return bytes.Clone(data[len(data)-subagentAnchorBytes:])
-}
-
 func extendHeadAnchor(prev, appended []byte) []byte {
 	if len(prev) >= subagentAnchorBytes || len(appended) == 0 {
 		return prev
@@ -425,15 +412,9 @@ func validatePlainCheckpoint(path string, cp *subagentStateCheckpoint) (*os.File
 		_ = f.Close()
 		return nil, fsutil.FileStat{}, false
 	}
-	if !matchFileAnchor(f, 0, cp.headAnchor) {
+	if !matchFileAnchors(f, cp.offset, cp.headAnchor, cp.tailAnchor) {
 		_ = f.Close()
 		return nil, fsutil.FileStat{}, false
-	}
-	if cp.offset > int64(len(cp.headAnchor)) && len(cp.tailAnchor) > 0 {
-		if !matchFileAnchor(f, cp.offset-int64(len(cp.tailAnchor)), cp.tailAnchor) {
-			_ = f.Close()
-			return nil, fsutil.FileStat{}, false
-		}
 	}
 	return f, curStat, true
 }
@@ -579,20 +560,14 @@ func scanPlainPrefix(
 		head = extendHeadAnchor(head, raw)
 		tail = extendTailAnchor(tail, raw)
 		b.consumeRaw(raw, 0)
+		if !hasPrompt && slices.ContainsFunc(b.tl.Events, isUserPromptEvent) {
+			hasPrompt = true
+		}
+		b.tl.Events = b.tl.Events[:0]
+		b.tl.Owners = b.tl.Owners[:0]
 		scanned++
 	}
-	return slices.ContainsFunc(b.tl.Events, isUserPromptEvent), curOffset, head, tail, scanned == stopLine && allNewline
-}
-
-func readBufferedLine(br *bufio.Reader) ([]byte, error) {
-	line, err := br.ReadBytes('\n')
-	if err != nil && err != io.EOF {
-		return nil, err
-	}
-	if len(line) == 0 && err == io.EOF {
-		return nil, io.EOF
-	}
-	return line, nil
+	return hasPrompt, curOffset, head, tail, scanned == stopLine && allNewline
 }
 
 func fullSeedPlainSubagentState(cleanPath, codexDir, sid string, stopLine int64, invalidated bool) subagentSeedOutcome {
@@ -627,6 +602,7 @@ func fullSeedZstSubagentState(cleanPath, codexDir, sid string, stopLine int64, i
 		return subagentSeedOutcome{builder: b, offset: -1, isZst: true, invalidated: invalidated}
 	}
 	data := raw
+	hasPrompt := false
 	for i := int64(0); i < stopLine && len(data) > 0; i++ {
 		nl := bytes.IndexByte(data, '\n')
 		var line []byte
@@ -637,8 +613,12 @@ func fullSeedZstSubagentState(cleanPath, codexDir, sid string, stopLine int64, i
 		}
 		defaultSubagentMetrics.stateSeedLines.Add(1)
 		b.consumeRaw(line, 0)
+		if !hasPrompt && slices.ContainsFunc(b.tl.Events, isUserPromptEvent) {
+			hasPrompt = true
+		}
+		b.tl.Events = b.tl.Events[:0]
+		b.tl.Owners = b.tl.Owners[:0]
 	}
-	hasPrompt := slices.ContainsFunc(b.tl.Events, isUserPromptEvent)
 	clearPendingViewResults(b)
 	return subagentSeedOutcome{
 		builder:     b,
@@ -790,6 +770,18 @@ func (c *subagentZstCache) lookupParsed(cleanPath string, data []byte) ([]conv.S
 	return cloneSubagentEvents(entry.events), entry.nextLine, true
 }
 
+func (c *subagentZstCache) isStrictPrefix(cleanPath string, data []byte) bool {
+	c.mu.Lock()
+	elem := c.byPath[cleanPath]
+	if elem == nil {
+		c.mu.Unlock()
+		return false
+	}
+	raw := elem.Value.(*subagentZstEntry).raw
+	c.mu.Unlock()
+	return len(data) < len(raw) && bytes.HasPrefix(raw, data)
+}
+
 func (c *subagentZstCache) storeParsed(cleanPath string, data []byte, events []conv.SubagentEvent, nextLine int64) (fsutil.FileStat, []byte, []byte, bool) {
 	f, curStat, err := fsutil.OpenRegularFile(cleanPath)
 	if err != nil {
@@ -841,7 +833,7 @@ func readSubagentZstCached(path string) (raw []byte, st fsutil.FileStat, head, t
 	if cached := defaultSubagentZstCache.get(cleanPath); cached != nil && cached.stat == curStat {
 		if matchFileAnchors(f, curStat.Size, cached.headAnchor, cached.tailAnchor) {
 			defaultSubagentMetrics.zstHits.Add(1)
-			return bytes.Clone(cached.raw), curStat, cached.headAnchor, cached.tailAnchor, nil
+			return cached.raw, curStat, cached.headAnchor, cached.tailAnchor, nil
 		}
 	}
 
@@ -856,35 +848,21 @@ func readSubagentZstCached(path string) (raw []byte, st fsutil.FileStat, head, t
 		stat:       curStat,
 		headAnchor: head,
 		tailAnchor: tail,
-		raw:        bytes.Clone(raw),
+		raw:        raw,
 	})
 	return raw, curStat, head, tail, nil
 }
 
 func decompressZstFile(f *os.File) ([]byte, error) {
-	var dec *zstd.Decoder
-	var err error
-	if pooled, ok := zstdDecoderPool.Get().(*zstd.Decoder); ok && pooled != nil {
-		if err = pooled.Reset(f); err != nil {
-			pooled.Close()
-			return nil, err
-		}
-		dec = pooled
-	} else {
-		dec, err = zstd.NewReader(f, zstd.WithDecoderConcurrency(1))
-		if err != nil {
-			return nil, err
-		}
+	dec, err := acquireZstdDecoder(f)
+	if err != nil {
+		return nil, err
 	}
 	data, readErr := io.ReadAll(dec)
 	if readErr != nil {
 		dec.Close()
 		return nil, readErr
 	}
-	if dec.Reset(nil) == nil {
-		zstdDecoderPool.Put(dec)
-	} else {
-		dec.Close()
-	}
+	releaseZstdDecoder(dec)
 	return data, nil
 }

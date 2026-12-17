@@ -22,8 +22,6 @@ const (
 type ActivationArgs struct {
 	Action    string // open / approve / deny
 	NoteID    string // 通知编号（如 zeta-<backend>/<session>）
-	Backend   string // 可选：设备/后端 ID
-	SessionID string // 可选：会话 ID
 	RequestID string // approve / deny 必填：当前挂起请求号，防过时错批
 	Token     string // 进程级随机令牌，防跨进程重放与伪造
 }
@@ -37,12 +35,6 @@ func EncodeArgs(a ActivationArgs) (string, error) {
 	v.Set("v", argsSchemaVersion)
 	v.Set("a", a.Action)
 	v.Set("n", a.NoteID)
-	if a.Backend != "" {
-		v.Set("b", a.Backend)
-	}
-	if a.SessionID != "" {
-		v.Set("s", a.SessionID)
-	}
 	if a.RequestID != "" {
 		v.Set("r", a.RequestID)
 	}
@@ -73,7 +65,7 @@ func DecodeArgs(raw string) (ActivationArgs, error) {
 			return ActivationArgs{}, fmt.Errorf("wintoast: duplicate key %q", k)
 		}
 		switch k {
-		case "v", "a", "n", "b", "s", "r", "t":
+		case "v", "a", "n", "r", "t":
 		default:
 			return ActivationArgs{}, fmt.Errorf("wintoast: unexpected key %q", k)
 		}
@@ -84,8 +76,6 @@ func DecodeArgs(raw string) (ActivationArgs, error) {
 	a := ActivationArgs{
 		Action:    values.Get("a"),
 		NoteID:    values.Get("n"),
-		Backend:   values.Get("b"),
-		SessionID: values.Get("s"),
 		RequestID: values.Get("r"),
 		Token:     values.Get("t"),
 	}
@@ -107,7 +97,7 @@ func validateArgs(a ActivationArgs) error {
 	if (a.Action == ActionApprove || a.Action == ActionDeny) && strings.TrimSpace(a.RequestID) == "" {
 		return fmt.Errorf("wintoast: action %q requires request ID", a.Action)
 	}
-	for _, field := range []string{a.Action, a.NoteID, a.Backend, a.SessionID, a.RequestID, a.Token} {
+	for _, field := range []string{a.Action, a.NoteID, a.RequestID, a.Token} {
 		if hasControlChar(field) {
 			return fmt.Errorf("wintoast: argument contains control character")
 		}

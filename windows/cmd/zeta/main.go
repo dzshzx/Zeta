@@ -88,7 +88,9 @@ func main() {
 	app.DiagDir = diagDir
 	app.RunLog = runLog
 	var toastMgr atomic.Pointer[wintoast.Manager]
+	var toastClosed atomic.Bool
 	closeToasts := func() {
+		toastClosed.Store(true)
 		if m := toastMgr.Swap(nil); m != nil {
 			_ = m.Close()
 		}
@@ -137,21 +139,33 @@ func main() {
 			}
 			bg.show()
 		})
-		// 回答完了或等待确认而窗口不在前台时发通知：优先走 WinRT Toast（含快捷按钮），不支持时自动回退到 mygo 托盘气泡。
-		toasts := wintoast.NewManager(toastID, wintoast.NewNativeBackend(), mygoFallback{show: bg.show, post: post}, wintoast.Callbacks{
-			OnOpen: func(open func()) {
-				post(func() {
-					bg.show()
-					if open != nil {
-						open()
-					}
-				})
-			},
-			OnFallbackOpen: func() { post(bg.show) },
-		}, log.Printf)
-		toastMgr.Store(toasts)
+		// 回答完了或等待确认而窗口不在前台时发通知：后台异步初始化 WinRT Toast（含快捷按钮），不阻塞主窗口首屏展示；
+		// 初始化完成前或系统不支持时自动回退到 mygo 托盘气泡。
 		var screenLocked atomic.Bool
-		app.Window = desktopWindow{win: win, show: bg.show, post: post, locked: &screenLocked, toasts: toasts}
+		app.Window = desktopWindow{win: win, show: bg.show, post: post, locked: &screenLocked, toasts: &toastMgr}
+		run(func() {
+			toasts := wintoast.NewManager(toastID, wintoast.NewNativeBackend(), mygoFallback{show: bg.show, post: post}, wintoast.Callbacks{
+				OnOpen: func(open func()) {
+					post(func() {
+						bg.show()
+						if open != nil {
+							open()
+						}
+					})
+				},
+				OnFallbackOpen: func() { post(bg.show) },
+			}, log.Printf)
+			if toastClosed.Load() {
+				_ = toasts.Close()
+				return
+			}
+			toastMgr.Store(toasts)
+			if toastClosed.Load() {
+				if m := toastMgr.Swap(nil); m != nil {
+					_ = m.Close()
+				}
+			}
+		})
 		// 显隐、焦点和锁屏都改变动画节拍及设备负载轮询，统一在窗口的下一次更新读取。
 		refresh := func() { win.Update(app.Refresh) }
 		win.OnShow(refresh)

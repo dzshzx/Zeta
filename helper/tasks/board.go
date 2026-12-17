@@ -99,6 +99,33 @@ func (b *Board) Running() int {
 	return n
 }
 
+// Find 按任务 ID 零分配查找任务副本。
+func (b *Board) Find(id string) (Task, bool) {
+	t, ok := b.entries[id]
+	if !ok {
+		return Task{}, false
+	}
+	return *t, true
+}
+
+// FindReadableByToolUse 按发起工具调用 ID 零分配查找可读后台任务（优先在跑的，再按开始时间最新的优先）。
+func (b *Board) FindReadableByToolUse(toolUseID string) (Task, bool) {
+	var best *Task
+	for _, id := range b.order {
+		t := b.entries[id]
+		if t == nil || t.ToolUseID != toolUseID || !t.Readable() {
+			continue
+		}
+		if best == nil || (t.Running() && !best.Running()) || (t.Running() == best.Running() && t.StartedAt > best.StartedAt) {
+			best = t
+		}
+	}
+	if best == nil {
+		return Task{}, false
+	}
+	return *best, true
+}
+
 type event struct {
 	Type            string  `json:"type"`
 	Subtype         string  `json:"subtype"`

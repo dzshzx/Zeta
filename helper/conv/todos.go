@@ -30,37 +30,74 @@ import (
 var todoTools = map[string]bool{"TodoWrite": true, "TaskCreate": true, "TaskUpdate": true, "update_steps": true}
 
 type livePlanState struct {
-	valid bool
-	todos []sessionproto.Todo
+	valid     bool
+	todos     []sessionproto.Todo
+	proc      *process
+	epochGen  uint64
+	session   string
+	baseline  []sessionproto.Todo
+	todoSteps int
 }
 
 func (c *Conversation) todos() []sessionproto.Todo {
+	cur := todosOf(c.todoSeed, c.r.Items)
 	if c.livePlan.valid {
+		if c.proc != c.livePlan.proc || c.epochGen != c.livePlan.epochGen || c.session != c.livePlan.session ||
+			!slices.Equal(c.livePlan.baseline, cur) || (len(cur) > 0 && countPopulatedTodoSteps(c.r.Items) > c.livePlan.todoSteps) {
+			c.livePlan = livePlanState{}
+			return cur
+		}
 		return nonNilSlice(c.livePlan.todos)
 	}
-	return todosOf(c.todoSeed, c.r.Items)
+	return cur
 }
 
 func (c *Conversation) setLivePlan(todos []sessionproto.Todo) bool {
-	if c.livePlan.valid && slices.Equal(c.livePlan.todos, todos) {
+	baseline := todosOf(c.todoSeed, c.r.Items)
+	steps := countPopulatedTodoSteps(c.r.Items)
+	if c.livePlan.valid &&
+		c.livePlan.proc == c.proc &&
+		c.livePlan.epochGen == c.epochGen &&
+		c.livePlan.session == c.session &&
+		slices.Equal(c.livePlan.baseline, baseline) &&
+		c.livePlan.todoSteps == steps &&
+		slices.Equal(c.livePlan.todos, todos) {
 		return false
 	}
-	c.livePlan = livePlanState{valid: true, todos: todos}
+	c.livePlan = livePlanState{
+		valid:     true,
+		todos:     todos,
+		proc:      c.proc,
+		epochGen:  c.epochGen,
+		session:   c.session,
+		baseline:  baseline,
+		todoSteps: steps,
+	}
 	return true
 }
 
-func (c *Conversation) clearLivePlan() {
-	c.livePlan = livePlanState{}
-}
-
-func (c *Conversation) maybeYieldLivePlan(before []sessionproto.Todo, hasTodoTool bool) {
+func (c *Conversation) reanchorLivePlanAfterEarlier() {
 	if !c.livePlan.valid {
 		return
 	}
-	after := todosOf(c.todoSeed, c.r.Items)
-	if !slices.Equal(before, after) || (hasTodoTool && len(after) > 0) {
-		c.clearLivePlan()
+	c.livePlan.epochGen = c.epochGen
+	c.livePlan.baseline = todosOf(c.todoSeed, c.r.Items)
+	c.livePlan.todoSteps = countPopulatedTodoSteps(c.r.Items)
+}
+
+func countPopulatedTodoSteps(items []*transcript.Item) int {
+	n := 0
+	for _, it := range items {
+		if it.Kind != transcript.KindWork {
+			continue
+		}
+		for _, s := range it.Steps {
+			if s.Kind == transcript.StepTool && todoTools[s.Name] && len(s.Input) > 0 {
+				n++
+			}
+		}
 	}
+	return n
 }
 
 func parsePlanTodos(raw json.RawMessage) ([]sessionproto.Todo, bool) {
@@ -72,56 +109,7 @@ func parsePlanTodos(raw json.RawMessage) ([]sessionproto.Todo, bool) {
 	if json.Unmarshal(trimmed, &items) != nil {
 		return nil, false
 	}
-	out := make([]sessionproto.Todo, 0, len(items))
-	for _, it := range items {
-		content := strings.TrimSpace(it.Content)
-		if content == "" {
-			continue
-		}
-		key := strings.TrimSpace(it.Key)
-		if key == "" {
-			key = "plan-" + strconv.Itoa(len(out))
-		}
-		activeForm := strings.TrimSpace(it.ActiveForm)
-		if activeForm == "" {
-			activeForm = content
-		}
-		out = append(out, sessionproto.Todo{
-			Key:         key,
-			Content:     content,
-			ActiveForm:  activeForm,
-			Status:      agyStepStatus(it.Status),
-			ContentCode: it.ContentCode,
-		})
-	}
-	if len(items) > 0 && len(out) == 0 {
-		return nil, false
-	}
-	return out, true
-}
-
-func hasTodoToolUse(m *transcript.Message) bool {
-	if m == nil {
-		return false
-	}
-	for _, b := range m.Content.Blocks {
-		if (b.Type == "tool_use" || b.Type == "server_tool_use") && todoTools[b.Name] {
-			return true
-		}
-	}
-	return false
-}
-
-func hasToolResultBlock(m *transcript.Message) bool {
-	if m == nil {
-		return false
-	}
-	for _, b := range m.Content.Blocks {
-		if b.Type == "tool_result" {
-			return true
-		}
-	}
-	return false
+	return sessionproto.NormalizePlanTodos(items)
 }
 
 // createdID 认 TaskCreate 的结果里给的编号。

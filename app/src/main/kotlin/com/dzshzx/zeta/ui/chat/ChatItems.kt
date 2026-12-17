@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +48,6 @@ import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.NoticeItem
-import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.ToolStatus
@@ -717,28 +717,39 @@ private fun CollapsedThinkingSection(
     onExpand: (String?) -> Unit,
 ) {
     if (running is ThinkingStep) return
-    val bottomPadding = if (hasFollowingChanges) 8.dp else 10.dp
-    if (toolCount == 0) {
-        val (stepId, excerpt) = remember(steps) { pureThinkingStepsExcerpt(steps) }
-        if (excerpt.isEmpty()) return
-        CollapsedThinkingPreview(
-            text = excerpt,
-            maxLines = 3,
-            showIcon = false,
-            bottomPadding = bottomPadding,
-            onClick = { onExpand(stepId) },
-        )
-    } else {
-        val (stepId, preview) = remember(steps) { latestThinkingStepPreview(steps) }
-        if (preview.isEmpty()) return
-        CollapsedThinkingPreview(
-            text = preview,
-            maxLines = 1,
-            showIcon = true,
-            bottomPadding = bottomPadding,
-            onClick = { onExpand(stepId) },
-        )
+    val pure = toolCount == 0
+    var thinkingCount = 0
+    var firstThinking: ThinkingStep? = null
+    var lastThinking: ThinkingStep? = null
+    var totalThinkingLen = 0
+    for (step in steps) {
+        if (step is ThinkingStep && step.text.isNotBlank()) {
+            if (firstThinking == null) firstThinking = step
+            lastThinking = step
+            thinkingCount++
+            totalThinkingLen += step.text.length
+        }
     }
+    if (thinkingCount == 0) return
+    val (stepId, text) =
+        remember(
+            pure,
+            thinkingCount,
+            firstThinking?.id,
+            lastThinking?.id,
+            totalThinkingLen,
+            lastThinking?.text,
+        ) {
+            if (pure) pureThinkingStepsExcerpt(steps) else latestThinkingStepPreview(steps)
+        }
+    if (text.isEmpty()) return
+    CollapsedThinkingPreview(
+        text = text,
+        maxLines = if (pure) 3 else 1,
+        showIcon = !pure,
+        bottomPadding = if (hasFollowingChanges) 8.dp else 10.dp,
+        onClick = { onExpand(stepId) },
+    )
 }
 
 @Composable
@@ -1014,17 +1025,15 @@ fun WorkStepRow(
     }
     val summary = stepSummary(step)
     val detail = rememberWorkStepDetail(step, expanded, liveThinkingText)
-    val liveOutput = if (step is ToolStep) rememberLiveCommandOutput(step, expanded) else null
-    val liveOutputText = liveOutput?.takeIf { it.error == null }?.text?.trimEnd().orEmpty()
     val images = (step as? ToolStep)?.images.orEmpty()
     val filePath = (step as? ToolStep)?.filePath.orEmpty()
+    val watchLiveOutput = step is ToolStep && rememberShouldWatchLiveOutput(step, expanded)
+    if (watchLiveOutput) WatchLiveCommandOutput(step.id)
+    val hasStaticBody = detail.isNotBlank() || filePath.isNotBlank() || images.isNotEmpty()
+    val hasLiveOutputBody =
+        if (watchLiveOutput && !hasStaticBody) rememberHasLiveCommandOutput(step.id) else false
     FoldBlock(
-        open =
-            expanded &&
-                (detail.isNotBlank() ||
-                    liveOutputText.isNotBlank() ||
-                    filePath.isNotBlank() ||
-                    images.isNotEmpty()),
+        open = expanded && (hasStaticBody || hasLiveOutputBody),
         header = {
             WorkStepHeader(
                 step,
@@ -1043,13 +1052,7 @@ fun WorkStepRow(
         }
         if (filePath.isNotBlank()) FilePathBar(path = filePath, inset = 0.dp)
         if (detail.isNotBlank()) WorkStepDetail(step, detail)
-        if (liveOutputText.isNotBlank() && liveOutput != null) {
-            LiveCommandOutputBlock(
-                text = liveOutputText,
-                totalBytes = liveOutput.totalBytes,
-                truncated = liveOutput.truncated,
-            )
-        }
+        if (watchLiveOutput) LiveCommandOutputSection(step.id)
         images.forEach { image -> ChatImage(image) }
     }
 }
@@ -1058,29 +1061,64 @@ internal fun ToolStep.isLiveCommandStep(): Boolean =
     look.icon == "terminal" && look.phoneTool.isEmpty()
 
 @Composable
-private fun rememberLiveCommandOutput(step: ToolStep, expanded: Boolean): TaskOutput? {
-    if (!expanded || step.id.isEmpty()) return null
+private fun rememberShouldWatchLiveOutput(step: ToolStep, expanded: Boolean): Boolean {
+    if (!expanded || step.id.isEmpty()) return false
     val ctx = LocalToolDetailContext.current
-    val conversation = ctx.conversation ?: return null
-    if (ctx.subagentId.isNotEmpty()) return null
-    val isRunningCommand = step.status == ToolStatus.Running && step.isLiveCommandStep()
-    val hasRunningBgTask =
-        !isRunningCommand &&
-            whileStarted {
+    val conversation = ctx.conversation ?: return false
+    if (ctx.subagentId.isNotEmpty()) return false
+    if (step.status == ToolStatus.Running && step.isLiveCommandStep()) return true
+    val hasRunningBgTaskState =
+        remember(conversation, step.id) {
+            derivedStateOf {
                 conversation.tasks.list.any {
                     it.running && it.readable && (it.toolUseId == step.id || it.id == step.id)
                 }
             }
-    if (!isRunningCommand && !hasRunningBgTask) return null
+        }
+    return whileStarted { hasRunningBgTaskState.value }
+}
+
+@Composable
+private fun WatchLiveCommandOutput(stepId: String) {
+    val conversation = LocalToolDetailContext.current.conversation ?: return
     if (conversation.isProcessAlive) {
         WatchWhileStarted(
             conversation,
-            step.id,
-            onStart = { conversation.watchTaskOutput(step.id, true) },
-            onStop = { conversation.watchTaskOutput(step.id, false) },
+            stepId,
+            onStart = { conversation.watchTaskOutput(stepId, true) },
+            onStop = { conversation.watchTaskOutput(stepId, false) },
         )
     }
-    return whileStarted { conversation.tasks.outputs[step.id] }
+}
+
+@Composable
+private fun rememberHasLiveCommandOutput(stepId: String): Boolean {
+    val conversation = LocalToolDetailContext.current.conversation ?: return false
+    val hasOutputState =
+        remember(conversation, stepId) {
+            derivedStateOf {
+                conversation.tasks.outputs[stepId]?.let {
+                    it.error == null && it.text.trimEnd().isNotEmpty()
+                } == true
+            }
+        }
+    return whileStarted { hasOutputState.value }
+}
+
+@Composable
+private fun LiveCommandOutputSection(stepId: String) {
+    val conversation = LocalToolDetailContext.current.conversation ?: return
+    val outputState =
+        remember(conversation, stepId) { derivedStateOf { conversation.tasks.outputs[stepId] } }
+    val liveOutput = whileStarted { outputState.value } ?: return
+    if (liveOutput.error != null) return
+    val text = liveOutput.text.trimEnd()
+    if (text.isEmpty()) return
+    LiveCommandOutputBlock(
+        text = text,
+        totalBytes = liveOutput.totalBytes,
+        truncated = liveOutput.truncated,
+    )
 }
 
 @Composable

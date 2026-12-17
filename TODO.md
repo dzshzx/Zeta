@@ -44,6 +44,8 @@
 - [ ] **超过一万字的 hook 附加上下文统一实时与历史视图的显示和指纹。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **修正进程启动后首条消息为 `!` 命令时 hook 附加上下文提示的位置不一致。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **工具参数里的大整数照原样显示，不再经浮点数变成别的数（三家工具都一样）。**（起点 `helper/transcript/present.go` 的 `parseInputObject`）
+- [ ] **将 Codex 子线程增量与 `.zst` 缓存的生命周期从包级全局收进 `harness.Env`，会话删除或测试隔离时不再残留全局缓存。**（起点 `helper/codexstore/subagent_cache.go`）
+- [ ] **将 `agystore` 与 `codexstore` 共用的文件头尾内容锚点读写与校验抽至 `helper/internal/fsutil`。**（起点 `helper/codexstore/subagent_cache.go`）
 
 ### 跨端界面、侧栏与交互
 
@@ -69,6 +71,8 @@
 - [ ] **Android 助手设置的思考强度改为只认中枢 `BuildEffortConfig` 投影，删掉投影未到时按自己的规则推算的回退（现不看 `model_efforts`，换模型时据此清掉已选档位）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/AssistantSettings.kt` 的 `assistantAllowedEfforts`）
 - [ ] **Android 页内查找忽略行内代码两端留白，使跨行内代码边界的搜索词也能命中高亮。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/TextFind.kt`）
 - [ ] **桌面端计划审批卡片复用统一文档视图，消除全局状态并补齐数学公式渲染。**（起点 `windows/internal/ui/chatpage/prompts.go`）
+- [ ] **将思考步骤折叠摘要（单行预览与多行节选）的 Markdown 清洗与截断统一收进核心/中枢管线，删除 Android 端重复解析。**（起点 `helper/sessionproto/preview.go`）
+- [ ] **在 `Look` 下发显式实时尾日志能力标志，替代两端按 `icon == "terminal"` 且非手机工具再扫后台任务的启发式判断。**（起点 `helper/transcript/look.go`）
 
 ### 安全、配置与远端连接
 
