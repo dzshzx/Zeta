@@ -152,11 +152,9 @@ type Chat struct {
 	// thumbnails 是仍挂在虚拟列表里的缩略图，打开或收起看图器时读取它当前的窗口坐标。
 	thumbnails map[string]ui.Element
 	// workLen 记录各工作组最近一次渲染时的步数，用于在流式 1→2 步增长时迁移展开状态键；
-	// workRunning 保留当前工作组的运行区元素，查询时读取它在窗口中的位置；
-	// thinkingPreviews 缓存折叠工作组按条目 ID 算出的思考摘要，避免后续工具步骤更新时反复扫全文。
-	workLen          map[string]int
-	workRunning      map[int]ui.Element
-	thinkingPreviews map[string]thinkingPreviewEntry
+	// workRunning 保留当前工作组的运行区元素，查询时读取它在窗口中的位置。
+	workLen     map[string]int
+	workRunning map[int]ui.Element
 	// hidden 是看图器正在从中放大或缩回去的缩略图。
 	hidden *ui.Signal[string]
 	// marks 是各条用户消息按 Markdown 着色的区间（按条目 id，usertext.go），原文或配色变了时重算。
@@ -176,8 +174,7 @@ func New() *Chat {
 		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, outputWatchRefs: map[string]int{}, outputWatchActive: map[string]bool{},
 		marks: map[string]*widget.MarkdownCache{},
 		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{},
-		thinkingPreviews: map[string]thinkingPreviewEntry{},
-		wrapFallback:     true, scroll: ui.NewScrollState(), streams: map[string]*ui.Signal[string]{}, revision: ui.NewSignal(uint64(0)), hidden: ui.NewSignal(""), pendingRow: -1}
+		wrapFallback: true, scroll: ui.NewScrollState(), streams: map[string]*ui.Signal[string]{}, revision: ui.NewSignal(uint64(0)), hidden: ui.NewSignal(""), pendingRow: -1}
 	ch.turns.dialog = ui.NewSignal[*outline](nil)
 	ch.reading.rows = make(map[string]ui.Element)
 	ch.thinking.Theme = &ch.thinkingTheme
@@ -240,7 +237,6 @@ func (ch *Chat) SetItems(list []items.Item) {
 	clear(ch.details)
 	clear(ch.marks)
 	clear(ch.turns.titles)
-	clear(ch.thinkingPreviews)
 	ch.changed()
 }
 
@@ -289,17 +285,7 @@ func (ch *Chat) PatchSteps(at int, sp items.StepPatch) error {
 		return err
 	}
 	for _, u := range sp.Updates {
-		prev := ch.items[at].Steps[u.Index]
-		ch.forgetStep(prev)
-		if prev.Kind == items.Thinking || u.Step.Kind == items.Thinking {
-			delete(ch.thinkingPreviews, sp.ID)
-		}
-	}
-	for _, s := range sp.Append {
-		if s.Kind == items.Thinking {
-			delete(ch.thinkingPreviews, sp.ID)
-			break
-		}
+		ch.forgetStep(ch.items[at].Steps[u.Index])
 	}
 	ch.syncWorkExpandState(next[at])
 	ch.find.dirty = true
@@ -311,7 +297,6 @@ func (ch *Chat) PatchSteps(at int, sp items.StepPatch) error {
 func (ch *Chat) forget(it items.Item) {
 	delete(ch.marks, it.ID)
 	delete(ch.turns.titles, it.ID)
-	delete(ch.thinkingPreviews, it.ID)
 	for _, s := range it.Steps {
 		ch.forgetStep(s)
 	}

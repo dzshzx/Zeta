@@ -568,7 +568,12 @@ func TestSubagentZstCacheHitGrowthReplaceAndLRU(t *testing.T) {
 		t.Fatalf("zstParseHits = %d，期望 1", defaultSubagentMetrics.zstParseHits.Load())
 	}
 
-	// 分块读取 .jsonl.zst 亦与全量等价并命中增量状态缓存
+	// 解析出的事件也计入缓存预算
+	if _, total := defaultSubagentZstCache.stats(); total != 2*int64(len(v1Raw)) {
+		t.Fatalf("解析后缓存计 %d 字节，要 %d", total, 2*len(v1Raw))
+	}
+
+	// 分块读取 .jsonl.zst 亦与全量等价
 	cut1 := []byte(strings.Join(v1Lines[:2], "\n") + "\n")
 	cut2 := []byte(strings.Join(v1Lines[2:], "\n") + "\n")
 	cEv1, cL1 := SubagentChunkEvents(zstPath, cut1, 0)
@@ -577,9 +582,6 @@ func TestSubagentZstCacheHitGrowthReplaceAndLRU(t *testing.T) {
 		t.Fatalf("zst chunked line = %d，want %d", cL2, l2)
 	}
 	assertSubagentEventsEqual(t, "zst chunked vs full", append(cEv1, cEv2...), ev2)
-	if defaultSubagentMetrics.stateHits.Load() != 1 || defaultSubagentMetrics.stateFullScans.Load() != 0 {
-		t.Fatalf("zst chunk2 未命中状态缓存: hits=%d full=%d", defaultSubagentMetrics.stateHits.Load(), defaultSubagentMetrics.stateFullScans.Load())
-	}
 
 	// 文件增长后：必须触发重新解压并更新解析结果
 	v2Lines := append(slices.Clone(v1Lines),
@@ -717,7 +719,7 @@ func TestSubagentZstShortReplacementDoesNotCachePollutedCheckpoint(t *testing.T)
 	dir := t.TempDir()
 	zstPath := filepath.Join(Dir(dir), "archived_sessions", "rollout-2026-12-15T16-10-00-019c8e12-9999-7000-8000-000000000999.jsonl.zst")
 
-	// 磁盘上只有 1 行，却以 startLine=5 续读旧块：fullSeedZstSubagentState 未读满 stopLine，不得写入检查点。
+	// 磁盘上只有 1 行，却以 startLine=5 续读旧块：归档不写续读检查点。
 	shortRaw := `{"timestamp":"2026-12-15T16:10:00Z","type":"session_meta","payload":{"id":"019c8e12-9999-7000-8000-000000000999","cwd":"/repo"}}` + "\n"
 	writeZst(t, zstPath, shortRaw)
 	oldChunk := []byte(`{"timestamp":"2026-12-15T16:10:05Z","type":"event_msg","payload":{"type":"agent_message","message":"stale"}}` + "\n")

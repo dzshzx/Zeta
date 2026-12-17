@@ -321,7 +321,7 @@ func ReadSubagentZst(path string) ([]byte, error) {
 
 // ReadSubagentZstStat 解压读取 .jsonl.zst 全文并返回对应的文件元数据快照，避免调用方二次 stat 产生竞态。
 func ReadSubagentZstStat(path string) ([]byte, fsutil.FileStat, error) {
-	raw, st, _, _, err := readSubagentZstCached(path)
+	raw, st, err := readSubagentZstCached(path)
 	if err != nil {
 		return nil, fsutil.FileStat{}, err
 	}
@@ -378,49 +378,23 @@ func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.Suba
 	hasPromptAfter := hasPrompt || slices.ContainsFunc(b.tl.Events, isUserPromptEvent)
 
 	// 在 showPending() 之前抓取跨块状态快照：showPending 会推进 seq 并向 Events 追加临时调用，不能污染续读状态。
-	var snap *timelineBuilder
-	endsWithNL := len(chunkData) > 0 && chunkData[len(chunkData)-1] == '\n'
-	if cleanPath != "" && endsWithNL {
-		if !isZst {
-			if startLine == 0 {
-				if st := fsutil.StatFile(cleanPath); st.Exists && st.Regular && st.Size >= int64(len(chunkData)) {
-					snap = b.cloneSubagentState()
-					defaultSubagentStateCache.put(cleanPath, &subagentStateCheckpoint{
-						stat:       st,
-						line:       endLine,
-						offset:     int64(len(chunkData)),
-						headAnchor: extendHeadAnchor(nil, chunkData),
-						tailAnchor: extendTailAnchor(nil, chunkData),
-						hasPrompt:  hasPromptAfter,
-						builder:    snap,
-					}, 0, false)
-				}
-			} else if seeded.offset >= 0 {
-				snap = b.cloneSubagentState()
-				defaultSubagentStateCache.put(cleanPath, &subagentStateCheckpoint{
-					stat:       seeded.stat,
-					line:       endLine,
-					offset:     seeded.offset + int64(len(chunkData)),
-					headAnchor: extendHeadAnchor(seeded.headAnchor, chunkData),
-					tailAnchor: extendTailAnchor(seeded.tailAnchor, chunkData),
-					hasPrompt:  hasPromptAfter,
-					builder:    snap,
-				}, seeded.matchedLine, seeded.invalidated)
+	if cleanPath != "" && !isZst && chunkData[len(chunkData)-1] == '\n' {
+		if startLine == 0 {
+			seeded = subagentSeedOutcome{stat: fsutil.StatFile(cleanPath)}
+			if st := seeded.stat; !st.Exists || !st.Regular || st.Size < int64(len(chunkData)) {
+				seeded.offset = -1
 			}
-		} else if startLine > 0 && seeded.stat.Exists {
-			snap = b.cloneSubagentState()
+		}
+		if seeded.offset >= 0 {
 			defaultSubagentStateCache.put(cleanPath, &subagentStateCheckpoint{
 				stat:       seeded.stat,
 				line:       endLine,
-				offset:     -1,
-				headAnchor: seeded.headAnchor,
-				tailAnchor: seeded.tailAnchor,
-				isZst:      true,
+				offset:     seeded.offset + int64(len(chunkData)),
+				headAnchor: extendHeadAnchor(seeded.headAnchor, chunkData),
+				tailAnchor: extendTailAnchor(seeded.tailAnchor, chunkData),
 				hasPrompt:  hasPromptAfter,
-				builder:    snap,
+				builder:    b.cloneSubagentState(),
 			}, seeded.matchedLine, seeded.invalidated)
-		} else if startLine == 0 && defaultSubagentZstCache.isStrictPrefix(cleanPath, chunkData) {
-			snap = b.cloneSubagentState()
 		}
 	}
 
@@ -443,19 +417,8 @@ func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.Suba
 		events = append(events, ev)
 	}
 
-	if startLine == 0 && isZst && cleanPath != "" {
-		if st, head, tail, isPrefix := defaultSubagentZstCache.storeParsed(cleanPath, chunkData, events, endLine); isPrefix && endsWithNL && snap != nil {
-			defaultSubagentStateCache.put(cleanPath, &subagentStateCheckpoint{
-				stat:       st,
-				line:       endLine,
-				offset:     -1,
-				headAnchor: head,
-				tailAnchor: tail,
-				isZst:      true,
-				hasPrompt:  hasPromptAfter,
-				builder:    snap,
-			}, 0, false)
-		}
+	if startLine == 0 && isZst {
+		defaultSubagentZstCache.storeParsed(cleanPath, chunkData, events, endLine)
 	}
 	return events, endLine
 }

@@ -3,10 +3,9 @@
 package wintoast
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"runtime"
-	"sync"
 	"syscall"
 	"unsafe"
 )
@@ -30,104 +29,51 @@ type workerCmd struct {
 	tag   string
 	group string
 	xml   string
-	reply chan error
+	done  func(error)
 }
 
 type winBackend struct {
-	mu      sync.Mutex
-	cmdCh   chan workerCmd
-	done    chan struct{}
-	started bool
-	closed  bool
+	cmdCh  chan workerCmd
+	exited chan struct{}
 }
 
 // NewNativeBackend 返回 Windows 原生 WinRT/COM Toast 后端。
 func NewNativeBackend() Backend {
-	return &winBackend{}
+	return &winBackend{cmdCh: make(chan workerCmd, 16), exited: make(chan struct{})}
 }
 
 func (b *winBackend) Init(id Identity, onRawActivate func(appID, invokedArgs string)) error {
-	b.mu.Lock()
-	if b.started {
-		b.mu.Unlock()
-		return fmt.Errorf("wintoast: already initialized")
-	}
-	b.cmdCh = make(chan workerCmd, 16)
-	b.done = make(chan struct{})
-	b.started = true
-	b.mu.Unlock()
-
 	initDone := make(chan error, 1)
 	go b.runWorker(id, onRawActivate, initDone)
-	if err := <-initDone; err != nil {
-		b.mu.Lock()
-		b.closed = true
-		b.mu.Unlock()
-		return err
-	}
+	return <-initDone
+}
+
+func (b *winBackend) Show(tag, group, xml string, done func(error)) {
+	b.send(workerCmd{kind: cmdShow, tag: tag, group: group, xml: xml, done: done})
+}
+
+func (b *winBackend) Remove(tag, group string, done func(error)) {
+	b.send(workerCmd{kind: cmdRemove, tag: tag, group: group, done: done})
+}
+
+// Close 等排在前面的命令做完、COM 类厂反注册后返回。
+func (b *winBackend) Close() error {
+	b.cmdCh <- workerCmd{kind: cmdClose}
+	<-b.exited
 	return nil
 }
 
-func (b *winBackend) Show(tag, group, xml string) error {
-	return b.send(workerCmd{kind: cmdShow, tag: tag, group: group, xml: xml})
-}
-
-func (b *winBackend) Remove(tag, group string) error {
-	return b.send(workerCmd{kind: cmdRemove, tag: tag, group: group})
-}
-
-func (b *winBackend) Close() error {
-	b.mu.Lock()
-	if !b.started || b.closed {
-		b.mu.Unlock()
-		return nil
-	}
-	b.closed = true
-	ch := b.cmdCh
-	done := b.done
-	b.mu.Unlock()
-
-	reply := make(chan error, 1)
+// send 只排队：COM 调用卡住时队列会满，这时直接报错，不让界面主线程等。
+func (b *winBackend) send(cmd workerCmd) {
 	select {
-	case ch <- workerCmd{kind: cmdClose, reply: reply}:
-	case <-done:
-		return nil
-	}
-	select {
-	case err := <-reply:
-		<-done
-		return err
-	case <-done:
-		return nil
-	}
-}
-
-func (b *winBackend) send(cmd workerCmd) error {
-	b.mu.Lock()
-	if !b.started || b.closed {
-		b.mu.Unlock()
-		return fmt.Errorf("wintoast: backend not running")
-	}
-	ch := b.cmdCh
-	done := b.done
-	b.mu.Unlock()
-
-	cmd.reply = make(chan error, 1)
-	select {
-	case ch <- cmd:
-	case <-done:
-		return fmt.Errorf("wintoast: backend closed")
-	}
-	select {
-	case err := <-cmd.reply:
-		return err
-	case <-done:
-		return fmt.Errorf("wintoast: backend closed")
+	case b.cmdCh <- cmd:
+	default:
+		cmd.done(errors.New("wintoast: command queue full"))
 	}
 }
 
 func (b *winBackend) runWorker(id Identity, onRawActivate func(appID, invokedArgs string), initDone chan<- error) {
-	defer close(b.done)
+	defer close(b.exited)
 	// 专用 MTA 线程：不与 mygo 的 STA 主线程冲突，COM RPC 直接在线程池派发 Activate，且保证 Show/Remove 严格有序。
 	runtime.LockOSThread()
 
@@ -194,11 +140,10 @@ func (b *winBackend) runWorker(id Identity, onRawActivate func(appID, invokedArg
 	for cmd := range b.cmdCh {
 		switch cmd.kind {
 		case cmdShow:
-			cmd.reply <- showToast(p, notifier, cmd.tag, cmd.group, cmd.xml)
+			cmd.done(showToast(p, notifier, cmd.tag, cmd.group, cmd.xml))
 		case cmdRemove:
-			cmd.reply <- removeToast(p, id.AUMID, cmd.tag, cmd.group)
+			cmd.done(removeToast(p, id.AUMID, cmd.tag, cmd.group))
 		case cmdClose:
-			cmd.reply <- nil
 			return
 		}
 	}

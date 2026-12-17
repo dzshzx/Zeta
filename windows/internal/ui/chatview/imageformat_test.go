@@ -2,8 +2,9 @@ package chatview
 
 import (
 	"bytes"
-	"encoding/binary"
+	"image"
 	"image/color"
+	"image/draw"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,84 +12,25 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/image/bmp"
 )
 
-func testBMP24(w, h int) []byte {
-	const (
-		fileHeaderLen = 14
-		infoHeaderLen = 40
-	)
-	rowStride := (w*3 + 3) &^ 3
-	pixBytes := rowStride * h
-	buf := make([]byte, fileHeaderLen+infoHeaderLen+pixBytes)
-	buf[0], buf[1] = 'B', 'M'
-	binary.LittleEndian.PutUint32(buf[2:6], uint32(len(buf)))
-	binary.LittleEndian.PutUint32(buf[10:14], fileHeaderLen+infoHeaderLen)
-	binary.LittleEndian.PutUint32(buf[14:18], infoHeaderLen)
-	binary.LittleEndian.PutUint32(buf[18:22], uint32(w))
-	binary.LittleEndian.PutUint32(buf[22:26], uint32(h))
-	binary.LittleEndian.PutUint16(buf[26:28], 1)
-	binary.LittleEndian.PutUint16(buf[28:30], 24)
-	binary.LittleEndian.PutUint32(buf[34:38], uint32(pixBytes))
-	pix := buf[fileHeaderLen+infoHeaderLen:]
-	for y := range h {
-		row := pix[(h-1-y)*rowStride:]
-		for x := range w {
-			c := color.RGBA{R: 0x25, G: 0x63, B: 0xeb, A: 0xff}
-			if x < w/2 {
-				c = color.RGBA{R: 0xf5, G: 0x9e, B: 0x0b, A: 0xff}
-			}
-			row[x*3+0] = c.B
-			row[x*3+1] = c.G
-			row[x*3+2] = c.R
-		}
+// testBMP：左右两半不同色的图；translucent 时编成 32 位，否则 24 位。
+func testBMP(t *testing.T, translucent bool) []byte {
+	t.Helper()
+	const w, h = 120, 80
+	right := color.NRGBA{R: 0x25, G: 0x63, B: 0xeb, A: 0xff}
+	if translucent {
+		right.A = 0x80
 	}
-	return buf
-}
-
-func testBMP32(w, h int, withAlpha bool) []byte {
-	const (
-		fileHeaderLen = 14
-		infoHeaderLen = 40
-		v4HeaderLen   = 108
-	)
-	headerLen := infoHeaderLen
-	if withAlpha {
-		headerLen = v4HeaderLen
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(img, img.Bounds(), image.NewUniform(right), image.Point{}, draw.Src)
+	draw.Draw(img, image.Rect(0, 0, w/2, h), image.NewUniform(color.NRGBA{R: 0xf5, G: 0x9e, B: 0x0b, A: 0xff}), image.Point{}, draw.Src)
+	var buf bytes.Buffer
+	if err := bmp.Encode(&buf, img); err != nil {
+		t.Fatal(err)
 	}
-	pixBytes := w * h * 4
-	buf := make([]byte, fileHeaderLen+headerLen+pixBytes)
-	buf[0], buf[1] = 'B', 'M'
-	binary.LittleEndian.PutUint32(buf[2:6], uint32(len(buf)))
-	binary.LittleEndian.PutUint32(buf[10:14], uint32(fileHeaderLen+headerLen))
-	binary.LittleEndian.PutUint32(buf[14:18], uint32(headerLen))
-	binary.LittleEndian.PutUint32(buf[18:22], uint32(w))
-	binary.LittleEndian.PutUint32(buf[22:26], uint32(h))
-	binary.LittleEndian.PutUint16(buf[26:28], 1)
-	binary.LittleEndian.PutUint16(buf[28:30], 32)
-	binary.LittleEndian.PutUint32(buf[34:38], uint32(pixBytes))
-	if withAlpha {
-		binary.LittleEndian.PutUint32(buf[30:34], 3)
-		binary.LittleEndian.PutUint32(buf[54:58], 0x00ff0000)
-		binary.LittleEndian.PutUint32(buf[58:62], 0x0000ff00)
-		binary.LittleEndian.PutUint32(buf[62:66], 0x000000ff)
-		binary.LittleEndian.PutUint32(buf[66:70], 0xff000000)
-	}
-	pix := buf[fileHeaderLen+headerLen:]
-	for y := range h {
-		row := pix[(h-1-y)*w*4:]
-		for x := range w {
-			alpha := uint8(0xff)
-			if withAlpha && x >= w/2 {
-				alpha = 0x80
-			}
-			row[x*4+0] = 0xeb
-			row[x*4+1] = 0x63
-			row[x*4+2] = 0x25
-			row[x*4+3] = alpha
-		}
-	}
-	return buf
+	return buf.Bytes()
 }
 
 func loadWebPFixture(t *testing.T, name, wantTag string) []byte {
@@ -113,9 +55,8 @@ func TestDecodeBitmapWebPAndBMP(t *testing.T) {
 	}{
 		{"webp_lossy", loadWebPFixture(t, "lossy.webp", "VP8 "), "image/webp", 120, 80},
 		{"webp_lossless", loadWebPFixture(t, "lossless.webp", "VP8L"), "image/webp", 120, 80},
-		{"bmp_24bpp", testBMP24(120, 80), "image/bmp", 120, 80},
-		{"bmp_32bpp_opaque", testBMP32(120, 80, false), "image/bmp", 120, 80},
-		{"bmp_32bpp_alpha", testBMP32(120, 80, true), "image/bmp", 120, 80},
+		{"bmp_24bpp", testBMP(t, false), "image/bmp", 120, 80},
+		{"bmp_32bpp", testBMP(t, true), "image/bmp", 120, 80},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -142,8 +83,8 @@ func TestChatRendersAndExportsWebPAndBMP(t *testing.T) {
 	}{
 		{"webp_lossy", loadWebPFixture(t, "lossy.webp", "VP8 "), ".webp"},
 		{"webp_lossless", loadWebPFixture(t, "lossless.webp", "VP8L"), ".webp"},
-		{"bmp_24bpp", testBMP24(120, 80), ".bmp"},
-		{"bmp_32bpp", testBMP32(120, 80, true), ".bmp"},
+		{"bmp_24bpp", testBMP(t, false), ".bmp"},
+		{"bmp_32bpp", testBMP(t, true), ".bmp"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

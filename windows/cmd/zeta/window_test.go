@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/xml"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"unicode/utf16"
 
@@ -21,13 +20,13 @@ func (s *stubToastBackend) Init(_ wintoast.Identity, onRaw func(appID, args stri
 	s.onRaw = onRaw
 	return nil
 }
-func (s *stubToastBackend) Show(_, _, xmlStr string) error {
+func (s *stubToastBackend) Show(_, _, xmlStr string, done func(error)) {
 	s.shown = append(s.shown, xmlStr)
-	return nil
+	done(nil)
 }
-func (s *stubToastBackend) Remove(tag, group string) error {
+func (s *stubToastBackend) Remove(tag, group string, done func(error)) {
 	s.removed = append(s.removed, group+":"+tag)
-	return nil
+	done(nil)
 }
 func (s *stubToastBackend) Close() error { return nil }
 
@@ -39,7 +38,7 @@ func TestDesktopWindowToastRouting(t *testing.T) {
 		fn()
 	}
 	show := func() { showed++ }
-	mgr := wintoast.NewManager(wintoast.DevIdentity, backend, nil, wintoast.Callbacks{
+	mgr := wintoast.NewManager(wintoast.DevIdentity, nil, wintoast.Callbacks{
 		OnOpen: func(open func()) {
 			post(func() {
 				show()
@@ -50,11 +49,10 @@ func TestDesktopWindowToastRouting(t *testing.T) {
 		},
 		OnFallbackOpen: func() { post(show) },
 	}, nil)
+	mgr.Start(backend)
 	defer mgr.Close()
 
-	var toastMgr atomic.Pointer[wintoast.Manager]
-	toastMgr.Store(mgr)
-	w := desktopWindow{show: show, post: post, toasts: &toastMgr}
+	w := desktopWindow{post: post, toasts: mgr}
 	w.Notify(zui.Note{
 		ID:        "zeta-box/s1",
 		Title:     "测试对话",
