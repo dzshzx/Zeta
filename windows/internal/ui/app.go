@@ -104,8 +104,14 @@ type Window interface {
 }
 
 // noWindow 是窗口起来之前的：总在前台，不发通知，系统按钮不管。
-// Note 是一条系统通知（chatpage.Note）。
+// Note 与 NotifyAction 是系统通知类型别名（chatpage.Note / chatpage.NotifyAction）。
 type Note = chatpage.Note
+type NotifyAction = chatpage.NotifyAction
+
+const (
+	NotifyActionApprove = chatpage.NotifyActionApprove
+	NotifyActionDeny    = chatpage.NotifyActionDeny
+)
 
 type noWindow struct{}
 

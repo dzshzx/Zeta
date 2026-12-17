@@ -223,6 +223,7 @@ type testWindow struct {
 	front     bool
 	hidden    bool
 	notes     []string
+	sentNotes []Note
 	opens     []func()
 	withdrawn []string
 	buttons   []bool
@@ -232,6 +233,7 @@ func (w *testWindow) Foreground() bool { return w.front }
 func (w *testWindow) Visible() bool    { return !w.hidden }
 func (w *testWindow) Notify(n Note) {
 	w.notes = append(w.notes, n.Title+"："+n.Body)
+	w.sentNotes = append(w.sentNotes, n)
 	w.opens = append(w.opens, n.Open)
 }
 func (w *testWindow) Withdraw(id string) { w.withdrawn = append(w.withdrawn, id) }

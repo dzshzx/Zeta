@@ -15,14 +15,33 @@ import (
 
 // 系统通知：窗口不在前台时，对话答完了一轮或停下来等你回应就发一条（同手机版的完成提醒和确认提醒）。聊天窗格开着的对话
 // 照它自己的推送（conv.turn、新来的等回应的请求）发，别的会话照各台核心报的忙闲（hub 的 Alert）发。窗口在前台时不发：
-// 开着的对话就在眼前，别的会话侧栏行尾有标记。每个会话一个通知编号，同一个会话后一条换掉前一条；点通知回到窗口、打开那个会话。
+// 开着的对话就在眼前，别的会话侧栏行尾有标记。每个会话一个通知编号，同一个会话后一条换掉前一条；点通知本体回到窗口、打开那个会话。
 // 等回应的那条在请求处理掉以后撤掉（这边或别处答了、被撤回、对话结束），窗口在不在前台都撤。
-// 通知上没有手机版那样的「允许」「拒绝」、选项按钮：mygo 在 Windows 上发的是通知区气泡（Shell_NotifyIcon），系统显示成
-// 不带按钮的 toast，mygo 的 NotificationOptions 也没有按钮这一项；要回应点通知回到窗口，在确认卡片上答。
+// 普通工具权限审批（promptKindTool）在支持的 Windows WinRT Toast 上附带「允许」「拒绝」快捷按钮，点击后在后台校验请求号并直接
+// 应答（不强拉主窗口抢焦点）；计划审批、提问、表单和跨对话扣留与手机版一致不放快捷按钮，点击通知本体回到窗口查看确认卡片。
+// 若系统不支持 WinRT Toast，底层自动降级为 mygo 托盘气泡。
 
-// Note 是一条系统通知。ID 相同的后一条换掉前一条；Open 是点了通知、窗口回到前台以后在主线程上做的事，可以为 nil。
+// 快捷通知按钮的标准动作标识。
+const (
+	NotifyActionApprove = "approve"
+	NotifyActionDeny    = "deny"
+)
+
+// NotifyAction 是系统通知上的一个快捷按钮；点击后于主线程静默执行 OnClick，不强拉主窗口到前台。
+type NotifyAction struct {
+	ID      string
+	Label   string
+	OnClick func()
+}
+
+// Note 是一条系统通知。ID 相同的后一条换掉前一条；Open 是点了通知本体、窗口回到前台以后在主线程上做的事，可以为 nil。
+// Actions 是可选的快捷操作按钮；不支持按钮的系统环境会忽略它们。
 type Note struct {
 	ID, Title, Body string
+	Backend         string
+	SessionID       string
+	RequestID       string
+	Actions         []NotifyAction
 	Open            func()
 }
 
@@ -46,10 +65,10 @@ func (a *Page) Alert(x hub.Alert) {
 			a.withdraw(id)
 		}
 	case x.Kind == hub.AlertWaiting:
-		a.notify(Note{ID: id, Title: RowTitle(s), Body: locales.NotifyWaiting(), Open: func() { a.openListed(s) }}, true)
+		a.notify(Note{ID: id, Title: RowTitle(s), Body: locales.NotifyWaiting(), Backend: s.Backend, SessionID: s.ID, Open: func() { a.openListed(s) }}, true)
 	default:
 		body := finishedBody(x.Preview, x.Outcome, locales.NotifyFinished())
-		a.notify(Note{ID: id, Title: RowTitle(s), Body: body, Open: func() { a.openListed(s) }}, false)
+		a.notify(Note{ID: id, Title: RowTitle(s), Body: body, Backend: s.Backend, SessionID: s.ID, Open: func() { a.openListed(s) }}, false)
 	}
 }
 
@@ -68,11 +87,13 @@ func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
 		bodies = append(bodies, finishedBody(t.Preview, t.Outcome, t.Said(i18n.Locale())))
 	}
 	waiting := false
+	var waitingPrompt *prompt.Prompt
 	if len(p.state.Prompts) > 0 {
 		if pr := p.state.Prompts[0]; pr.RequestID != p.alerted {
 			p.alerted = pr.RequestID
 			bodies = append(bodies, waitingText(pr))
 			waiting = true
+			waitingPrompt = &pr
 		}
 	}
 	if len(bodies) == 0 || a.shell.Window().Foreground() {
@@ -84,11 +105,75 @@ func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
 		open = nil // 还没发过消息的新对话：只回到窗口
 	}
 	id := noteID(s.Backend, s.ID)
-	a.notify(Note{ID: id, Title: a.chatTitle(p), Body: bodies[len(bodies)-1], Open: open}, waiting)
+	note := Note{
+		ID:        id,
+		Title:     a.chatTitle(p),
+		Body:      bodies[len(bodies)-1],
+		Backend:   s.Backend,
+		SessionID: s.ID,
+		Open:      open,
+	}
+	if waiting && waitingPrompt != nil {
+		note.RequestID = waitingPrompt.RequestID
+		note.Actions = a.noteActions(p, id, *waitingPrompt)
+	}
+	a.notify(note, waiting)
 	p.alertNote = ""
 	if waiting {
 		p.alertNote = id
 	}
+}
+
+// noteActions 仅为普通工具权限审批（promptKindTool）提供「允许」「拒绝」快捷按钮。
+// 计划审批、提问、表单和跨对话扣留需审阅完整内容或选择执行模式，与手机版 AlertNotice 一致，点通知回窗口处理。
+func (a *Page) noteActions(p *chatPane, id string, pr prompt.Prompt) []NotifyAction {
+	if pr.RequestID == "" || promptKindOf(pr) != promptKindTool {
+		return nil
+	}
+	reqID := pr.RequestID
+	return []NotifyAction{
+		{
+			ID:    NotifyActionApprove,
+			Label: locales.PromptAllow(),
+			OnClick: func() {
+				a.quickAnswer(p, id, reqID, prompt.Reply{Kind: prompt.ReplyAllow})
+			},
+		},
+		{
+			ID:    NotifyActionDeny,
+			Label: locales.PromptDeny(),
+			OnClick: func() {
+				a.quickAnswer(p, id, reqID, prompt.Reply{Kind: prompt.ReplyDeny})
+			},
+		},
+	}
+}
+
+// quickAnswer 在主线程处理通知快捷按钮点击：必须核对当前窗格与挂起请求号仍是 requestID、仍为工具权限审批且未在发送中，
+// 防止过时通知错批或重复提交；通过后立即撤回通知并沿现有安全回复路径应答。
+func (a *Page) quickAnswer(p *chatPane, id, requestID string, reply prompt.Reply) {
+	if p == nil || a.pane != p || requestID == "" {
+		a.withdraw(id)
+		return
+	}
+	if len(p.state.Prompts) == 0 {
+		a.withdraw(id)
+		return
+	}
+	pr := p.state.Prompts[0]
+	if pr.RequestID != requestID || promptKindOf(pr) != promptKindTool {
+		return
+	}
+	f := p.formFor(pr)
+	f.sync(pr)
+	if f.sending {
+		return
+	}
+	a.withdraw(id)
+	if p.alertNote == id {
+		p.alertNote = ""
+	}
+	a.answer(p, pr, reply)
 }
 
 func finishedBody(preview, outcome, fallback string) string {

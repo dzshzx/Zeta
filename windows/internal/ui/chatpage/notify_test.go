@@ -217,6 +217,99 @@ func TestWaitingTextPeerHold(t *testing.T) {
 	}
 }
 
+func TestNotificationQuickActions(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.listSample()
+	f.push(`"session":"s9","title":"开着的对话","busy":true`)
+	f.win.front = false
+	s9 := noteID(f.id, "s9")
+	permission := func(id string) string {
+		return `"prompts":[{"kind":"permission","request_id":"` + id + `","tool_name":"Bash","input":{"command":"ls"},"notice":""}]`
+	}
+
+	// 1. 普通工具权限审批：通知携带「允许」「拒绝」按钮，点「允许」直调回复并立即撤回通知；重复点击安全忽略
+	f.push(permission("p1"))
+	if len(f.win.sentNotes) != 1 {
+		t.Fatalf("发出通知数 = %d，要 1", len(f.win.sentNotes))
+	}
+	n1 := f.win.sentNotes[0]
+	if n1.RequestID != "p1" || len(n1.Actions) != 2 {
+		t.Fatalf("工具权限通知应带 2 个按钮且含 requestID：%+v", n1)
+	}
+	if n1.Actions[0].ID != NotifyActionApprove || n1.Actions[0].Label != locales.PromptAllow() ||
+		n1.Actions[1].ID != NotifyActionDeny || n1.Actions[1].Label != locales.PromptDeny() {
+		t.Fatalf("按钮定义不符合预期：%+v", n1.Actions)
+	}
+
+	n1.Actions[0].OnClick()
+	n1.Actions[0].OnClick() // 重复点击应因 sending 状态被安全拦截
+	f.tt.Frame()
+	if got := f.sent("conv.answer"); len(got) != 1 || !strings.Contains(got[0], `"request_id":"p1"`) || !strings.Contains(got[0], `"kind":"allow"`) {
+		t.Fatalf("点允许后的应答：%v", got)
+	}
+	if !reflect.DeepEqual(f.win.withdrawn, []string{s9}) {
+		t.Fatalf("点允许后应立即撤回通知，got=%q", f.win.withdrawn)
+	}
+	f.win.withdrawn = nil
+
+	// 2. 点「拒绝」：直调 deny 回复并自动撤回
+	f.push(permission("p2"))
+	n2 := f.win.sentNotes[len(f.win.sentNotes)-1]
+	n2.Actions[1].OnClick()
+	f.tt.Frame()
+	if got := f.sent("conv.answer"); len(got) != 1 || !strings.Contains(got[0], `"request_id":"p2"`) || !strings.Contains(got[0], `"kind":"deny"`) {
+		t.Fatalf("点拒绝后的应答：%v", got)
+	}
+	if !reflect.DeepEqual(f.win.withdrawn, []string{s9}) {
+		t.Fatalf("点拒绝后应立即撤回通知，got=%q", f.win.withdrawn)
+	}
+	f.win.withdrawn = nil
+
+	// 3. 另一端已处理（prompts 清空）后再点旧通知按钮：安全忽略，绝不发 conv.answer
+	f.push(permission("p3"))
+	n3 := f.win.sentNotes[len(f.win.sentNotes)-1]
+	f.push(`"prompts":[]`)
+	f.win.withdrawn = nil
+	n3.Actions[0].OnClick()
+	f.tt.Frame()
+	if got := f.sent("conv.answer"); len(got) != 0 {
+		t.Fatalf("已处理后点旧按钮不应再发应答：%v", got)
+	}
+
+	// 4. 新请求 p5 顶替 p4 后再点旧按钮 p4：安全忽略，且不得误撤 p5 的通知
+	f.push(permission("p4"))
+	n4 := f.win.sentNotes[len(f.win.sentNotes)-1]
+	f.push(permission("p5"))
+	f.win.withdrawn = nil
+	n4.Actions[0].OnClick()
+	f.tt.Frame()
+	if got := f.sent("conv.answer"); len(got) != 0 {
+		t.Fatalf("过时 p4 按钮不应错批 p5：%v", got)
+	}
+	if len(f.win.withdrawn) != 0 {
+		t.Fatalf("过时 p4 按钮不应撤回 p5 的通知：%q", f.win.withdrawn)
+	}
+
+	// 5. 计划审批、提问、表单和跨对话扣留不提供快捷按钮（与手机版 AlertNotice 一致）
+	nonQuick := []string{
+		`"prompts":[{"kind":"permission","request_id":"plan1","tool_name":"ExitPlanMode","is_plan":true,"input":{"plan":"step 1"},"notice":""}]`,
+		`"prompts":[{"kind":"permission","request_id":"q1","tool_name":"AskUserQuestion","questions":[{"question":"选哪个？","options":[{"label":"A"}]}],"notice":""}]`,
+		`"prompts":[{"kind":"elicitation","request_id":"e1","server":"github","notice":""}]`,
+		`"prompts":[{"kind":"peer_hold","request_id":"h1","peer_from":"Codex","peer_can_deliver":true,"notice":"Codex 发来消息"}]`,
+	}
+	for _, payload := range nonQuick {
+		before := len(f.win.sentNotes)
+		f.push(payload)
+		if len(f.win.sentNotes) != before+1 {
+			t.Fatalf("未发出通知：%s", payload)
+		}
+		if got := f.win.sentNotes[len(f.win.sentNotes)-1].Actions; len(got) != 0 {
+			t.Fatalf("非工具审批通知不应带快捷按钮 (%s)：%+v", payload, got)
+		}
+	}
+}
+
 func (f *chatFixture) listSample() {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "s1", File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "改 README 的构建命令", Cwd: "/home/box/project", Updated: at(14)},

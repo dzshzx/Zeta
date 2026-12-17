@@ -24,6 +24,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/about"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/dzshzx/Zeta/windows/internal/update"
+	"github.com/dzshzx/Zeta/windows/internal/wintoast"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -48,6 +49,8 @@ func main() {
 	log.SetOutput(runLog)
 	keepCrashes(diagDir)
 	version := appversion.Current()
+	toastID := wintoast.IdentityFor(version.Release())
+	_ = wintoast.SetProcessAUMID(toastID.AUMID)
 	runLog.Add(runlog.Info, runlog.App, "Zeta "+version.Name+" 启动")
 	fatal := func(err error) {
 		runLog.Add(runlog.Error, runlog.App, "启动失败："+err.Error())
@@ -84,6 +87,12 @@ func main() {
 	app.DiagEnv = osLines
 	app.DiagDir = diagDir
 	app.RunLog = runLog
+	var toastMgr atomic.Pointer[wintoast.Manager]
+	closeToasts := func() {
+		if m := toastMgr.Swap(nil); m != nil {
+			_ = m.Close()
+		}
+	}
 	mygo.App.WhenReady(func() {
 		fonts.Register()
 		// mygo 的 App.Run 开头会把崩溃输出改到它自己的日志目录；就绪后再接回设置目录的 diag/crash.log
@@ -121,10 +130,28 @@ func main() {
 				app.Close()
 			}
 		})
-		mygo.App.OnSecondInstance(func([]string, string) { bg.show() })
-		// 回答完了而窗口不在前台时发通知（点通知把窗口叫回来），看大图时系统按钮换深浅（window.go）
+		mygo.App.OnSecondInstance(func(args []string, _ string) {
+			// Windows COM LocalServer32 唤起带 -Embedding 时不强拉主窗口抢焦点。
+			if wintoast.HasEmbeddingArg(args) {
+				return
+			}
+			bg.show()
+		})
+		// 回答完了或等待确认而窗口不在前台时发通知：优先走 WinRT Toast（含快捷按钮），不支持时自动回退到 mygo 托盘气泡。
+		toasts := wintoast.NewManager(toastID, wintoast.NewNativeBackend(), mygoFallback{show: bg.show, post: post}, wintoast.Callbacks{
+			OnOpen: func(open func()) {
+				post(func() {
+					bg.show()
+					if open != nil {
+						open()
+					}
+				})
+			},
+			OnFallbackOpen: func() { post(bg.show) },
+		}, log.Printf)
+		toastMgr.Store(toasts)
 		var screenLocked atomic.Bool
-		app.Window = desktopWindow{win: win, show: bg.show, post: post, locked: &screenLocked}
+		app.Window = desktopWindow{win: win, show: bg.show, post: post, locked: &screenLocked, toasts: toasts}
 		// 显隐、焦点和锁屏都改变动画节拍及设备负载轮询，统一在窗口的下一次更新读取。
 		refresh := func() { win.Update(app.Refresh) }
 		win.OnShow(refresh)
@@ -155,6 +182,9 @@ func main() {
 		h.Start()
 		updater.Start()
 	})
+	// 退出时反注册 COM Toast 激活类厂（排在 exitWhenSessionEnds 之前，保证关机/升级时也能跑完）。
+	mygo.App.OnQuit(closeToasts)
+	defer closeToasts()
 	// 最后注册：系统结束会话时等别的退出回调都跑完再结束进程（endsession.go）
 	exitWhenSessionEnds(func(s string) { runLog.Add(runlog.Info, runlog.App, s) })
 	if err := mygo.App.Run(); err != nil {
