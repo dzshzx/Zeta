@@ -91,6 +91,7 @@ type Conversation struct {
 	earlierLoading     bool
 	deferredEarlier    func()             // 剪的期间读出来的更早一页，剪完再接上
 	todoSeed           []*transcript.Step // 没载入的更早历史里的清单工具调用（读历史时给的 todo_seed）还原成的工具步骤，任务清单先套用它们
+	livePlan           livePlanState      // 仅存于内存的实时计划（如 Antigravity 不落盘 ACP plan 通知），有效时优先喂给 conv.state.todos
 	swarm              swarmObserver
 	agentTree          agentTreeObserver
 	liveUsage          liveUsageState

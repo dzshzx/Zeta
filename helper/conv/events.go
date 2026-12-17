@@ -28,6 +28,7 @@ type event struct {
 	Title             string            `json:"title"`
 	Attempt           int               `json:"attempt"`
 	Commands          json.RawMessage   `json:"commands"`
+	Todos             json.RawMessage   `json:"todos"`
 	// system init：没加载上的插件
 	PluginErrors []pluginError `json:"plugin_errors"`
 
@@ -181,7 +182,15 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 		if fromSubagent {
 			return false
 		}
+		var beforeTodos []sessionproto.Todo
+		todoTool := c.livePlan.valid && hasTodoToolUse(e.Message)
+		if todoTool {
+			beforeTodos = todosOf(c.todoSeed, c.r.Items)
+		}
 		c.r.ApplyAssistantAt(*e.Message, false, c.deps.now())
+		if todoTool {
+			c.maybeYieldLivePlan(beforeTodos, true)
+		}
 		c.swarm.observeAssistant(e.Message)
 		return true
 	case "user":
@@ -216,6 +225,7 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 		c.setSession(lf.SessionID)
 		c.sendPeerDeliveryConfig(p)
 		c.hookContextCleared(p)
+		c.clearLivePlan()
 		c.title, c.preview = "", ""
 		c.awaitingFirst = true
 		c.userRenamed = false
@@ -315,6 +325,13 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 			c.deps.Store.Commands.RememberFor(c.harness, c.cwd, rawList)
 			c.setCommands(rawList)
 			c.changed()
+		}
+	case "plan_updated":
+		if todos, ok := parsePlanTodos(e.Todos); ok {
+			if c.setLivePlan(todos) {
+				c.lastActivity = c.deps.now()
+				c.changed()
+			}
 		}
 	case "api_retry":
 		c.status = locales.M("statusRetrying", "attempt", max(e.Attempt, 0))
@@ -605,7 +622,15 @@ func (c *Conversation) handleUser(e event, lf host.LifecycleFrame, fromSubagent 
 		// 工具结果里写入磁盘的图只带位置时（Antigravity 的桥给的 agy-media:），同会话记录里读出来的一样按这份记录去取
 		opts.SessionFile = c.deps.Store.sessionFile(c.session)
 	}
+	var beforeTodos []sessionproto.Todo
+	checkTodos := c.livePlan.valid && hasToolResultBlock(e.Message)
+	if checkTodos {
+		beforeTodos = todosOf(c.todoSeed, c.r.Items)
+	}
 	c.r.ApplyUser(*e.Message, false, opts)
+	if checkTodos {
+		c.maybeYieldLivePlan(beforeTodos, false)
+	}
 	c.swarm.observeUser(e.Message)
 	return true
 }

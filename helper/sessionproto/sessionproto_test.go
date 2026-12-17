@@ -219,3 +219,26 @@ func TestAgentTreeSharedHelpers(t *testing.T) {
 		t.Fatalf("非空动作应优先于空动作节点：got (%q, %q)", upgradeEmpty.ActiveLabel, upgradeEmpty.ActiveAction)
 	}
 }
+
+func TestNormalizeStepStatus(t *testing.T) {
+	cases := map[string]string{
+		"done":        TodoCompleted,
+		"DONE":        TodoCompleted,
+		"skipped":     TodoCompleted,
+		"failed":      TodoCompleted,
+		"cancelled":   TodoCompleted,
+		"canceled":    TodoCompleted,
+		"completed":   TodoCompleted,
+		"in_progress": TodoInProgress,
+		"in-progress": TodoInProgress,
+		"inProgress":  TodoInProgress,
+		" pending ":   TodoPending,
+		"":            TodoPending,
+		"unknown":     TodoPending,
+	}
+	for in, want := range cases {
+		if got := NormalizeStepStatus(in); got != want {
+			t.Errorf("NormalizeStepStatus(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

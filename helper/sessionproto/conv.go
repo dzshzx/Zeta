@@ -75,6 +75,19 @@ const (
 	TodoCompleted  = "completed"
 )
 
+// NormalizeStepStatus 将 Antigravity update_steps / ACP plan 的步骤状态规范映射为 Todo 三态。
+// 清单状态只有 pending / in_progress / completed 三态，done / skipped / failed / cancelled 等终态统一记为 completed，
+// 避免失败或取消步骤落入 pending 被误显示为未开始或下一待办。
+func NormalizeStepStatus(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "done", "skipped", "failed", "cancelled", "canceled", TodoCompleted:
+		return TodoCompleted
+	case TodoInProgress, "in-progress", "inprogress":
+		return TodoInProgress
+	}
+	return TodoPending
+}
+
 // 子代理查看页的状态（conv.subagent 的 state），核心按下面的先后定，客户端只把它换成文案：
 // 在跑优先；还没读到记录时是正在读取，读失败的是 read_failed；记录文件没有时是 missing；
 // 再看结局；Antigravity 协同工作板的成员在看板上等着被唤醒的是 waiting；
