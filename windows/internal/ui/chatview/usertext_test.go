@@ -53,7 +53,7 @@ func TestUserTextMarksAndFind(t *testing.T) {
 
 func TestPeerTextNotMarked(t *testing.T) {
 	ch := New()
-	peer := items.Item{Kind: items.User, ID: "p1", Peer: "home-repo-e8", Text: "**已合入**"}
+	peer := items.Item{Kind: items.User, ID: "p1", Peer: "peer-a", Text: "**已合入**"}
 	ch.SetItems([]items.Item{peer})
 	var plain bool
 	tt := tester.New(t, func() {

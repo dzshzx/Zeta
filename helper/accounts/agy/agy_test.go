@@ -194,7 +194,7 @@ func TestRelaySettingsPreservesSymlink(t *testing.T) {
 	}
 
 	// 悬空相对符号链接：目标文件尚不存在时应创建目标文件并保留符号链接。
-	danglingRel := filepath.Join("..", "dotfiles-agy", "settings.json")
+	danglingRel := filepath.Join("..", "other-agy", "settings.json")
 	danglingTarget := filepath.Clean(filepath.Join(filepath.Dir(linkPath), danglingRel))
 	if err := os.Remove(linkPath); err != nil {
 		t.Fatal(err)

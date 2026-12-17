@@ -62,15 +62,15 @@ func TestExtractHTMLTitle(t *testing.T) {
 }
 
 func TestResolveHTMLAssetPath(t *testing.T) {
-	base := "/home/ubuntu/reports/q1/index.html"
+	base := "/home/user/reports/q1/index.html"
 	okCases := []struct {
 		rel  string
 		want string
 	}{
-		{"chart.png", "/home/ubuntu/reports/q1/chart.png"},
-		{"./assets/style.css?v=2#top", "/home/ubuntu/reports/q1/assets/style.css"},
-		{"sub/%E5%9B%BE%201.svg", "/home/ubuntu/reports/q1/sub/图 1.svg"},
-		{"a/../b/app.js", "/home/ubuntu/reports/q1/b/app.js"},
+		{"chart.png", "/home/user/reports/q1/chart.png"},
+		{"./assets/style.css?v=2#top", "/home/user/reports/q1/assets/style.css"},
+		{"sub/%E5%9B%BE%201.svg", "/home/user/reports/q1/sub/图 1.svg"},
+		{"a/../b/app.js", "/home/user/reports/q1/b/app.js"},
 	}
 	for _, tc := range okCases {
 		got, ok := ResolveHTMLAssetPath(base, tc.rel)

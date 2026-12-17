@@ -15,12 +15,12 @@ func TestPeerMessage(t *testing.T) {
 	long := strings.Repeat("一行说明\n", 6) + "最后一行"
 	ch := New()
 	ch.SetItems(decodeItems(t, `[
-		{"kind":"user","id":"p1","peer":"home-repo-e8","text":"README 已改正"},
-		{"kind":"user","id":"p2","peer":"fleet-state-1","text":`+quote(long)+`},
+		{"kind":"user","id":"p1","peer":"peer-a","text":"README 已改正"},
+		{"kind":"user","id":"p2","peer":"peer-c","text":`+quote(long)+`},
 		{"kind":"user","id":"u","text":"我自己说的"}]`))
 	tt := newTester(t, ch, 900, 1400, false)
 	tt.Frame()
-	for _, s := range []string{"来自对话 home-repo-e8", "README 已改正", "来自对话 fleet-state-1", "我自己说的"} {
+	for _, s := range []string{"来自对话 peer-a", "README 已改正", "来自对话 peer-c", "我自己说的"} {
 		if !tt.HasText(s) {
 			t.Fatalf("没有 %q：%q", s, tt.Texts())
 		}
@@ -30,14 +30,14 @@ func TestPeerMessage(t *testing.T) {
 	if short.Bounds.X+short.Bounds.W < 600 || mine.Bounds.X+mine.Bounds.W < 600 {
 		t.Errorf("会话消息、用户消息都该靠右：%v %v", short.Bounds, mine.Bounds)
 	}
-	if _, ok := tt.AccessNamed("来自对话 home-repo-e8"); !ok {
+	if _, ok := tt.AccessNamed("来自对话 peer-a"); !ok {
 		t.Fatal("短的没有标题")
 	}
-	if b, ok := tt.AccessNamed("展开或收起全文"); ok && b.Name == "来自对话 home-repo-e8" {
+	if b, ok := tt.AccessNamed("展开或收起全文"); ok && b.Name == "来自对话 peer-a" {
 		t.Error("短的不该能展开")
 	}
 	folded, _ := tt.AccessNamed(long)
-	if err := tt.Click("来自对话 fleet-state-1"); err != nil {
+	if err := tt.Click("来自对话 peer-c"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -58,7 +58,7 @@ func TestPeerMessage(t *testing.T) {
 func TestPeerMessageFindExpandsTemporarily(t *testing.T) {
 	long := strings.Repeat("一行说明\n", 6) + "独一无二的尾行"
 	ch := New()
-	ch.SetItems(decodeItems(t, `[{"kind":"user","id":"p1","peer":"fleet-state-1","text":`+quote(long)+`}]`))
+	ch.SetItems(decodeItems(t, `[{"kind":"user","id":"p1","peer":"peer-c","text":`+quote(long)+`}]`))
 	tt := newTester(t, ch, 900, 1400, false)
 	tt.Frame()
 	folded, _ := tt.AccessNamed(long)
@@ -78,7 +78,7 @@ func TestPeerMessageFindExpandsTemporarily(t *testing.T) {
 	}
 
 	// 用户手动展开后，即使再经历查找与取消查找，仍保持展开
-	if err := tt.Click("来自对话 fleet-state-1"); err != nil {
+	if err := tt.Click("来自对话 peer-c"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
