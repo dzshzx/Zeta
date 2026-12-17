@@ -7,16 +7,11 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.updateRemoteHosts
@@ -26,7 +21,6 @@ import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.setup.AgySidecarsScreen
-import com.dzshzx.zeta.ui.setup.LinuxScreen
 import kotlinx.serialization.json.Json
 import org.junit.Test
 
@@ -35,32 +29,32 @@ class SettingsHierarchyTest : ComposeUiTest() {
     fun harnessSettingsUsesFourGroupStructureAndShowsLocalCliUpdate() {
         val runtime = Fixtures.readyRuntime(app)
         runtime.deviceSettings.updateModelChoices(
-            Backends.LOCAL,
+            Fixtures.workstation.id,
             Fixtures.modelChoices,
             Harnesses.CLAUDE,
         )
         runtime.deviceSettings.updateClaudeDefaults(
-            Backends.LOCAL,
+            Fixtures.workstation.id,
             ClaudeDefaults("opus", null, mapOf("claude-opus-5-5" to "high"), null),
             Harnesses.CLAUDE,
         )
         runtime.deviceSettings.updateModelChoices(
-            Backends.LOCAL,
+            Fixtures.workstation.id,
             Fixtures.modelChoices,
             Harnesses.CODEX,
         )
         runtime.deviceSettings.updateClaudeDefaults(
-            Backends.LOCAL,
+            Fixtures.workstation.id,
             ClaudeDefaults("gpt-5", null, emptyMap(), null),
             Harnesses.CODEX,
         )
         runtime.deviceSettings.updateModelChoices(
-            Backends.LOCAL,
+            Fixtures.workstation.id,
             Fixtures.modelChoices,
             Harnesses.AGY,
         )
         runtime.deviceSettings.updateClaudeDefaults(
-            Backends.LOCAL,
+            Fixtures.workstation.id,
             ClaudeDefaults("gemini-2.5-pro", null, emptyMap(), null),
             Harnesses.AGY,
         )
@@ -70,7 +64,7 @@ class SettingsHierarchyTest : ComposeUiTest() {
             ProvideAppModules(runtime) {
                 ZetaTheme {
                     HarnessSettingsScreen(
-                        backend = Backends.LOCAL,
+                        backend = Fixtures.workstation.id,
                         harness = activeHarness,
                         page = null,
                         onOpen = {},
@@ -124,7 +118,7 @@ class SettingsHierarchyTest : ComposeUiTest() {
                         AccountsScreen(backend = Fixtures.workstation.id, onBack = {})
                     } else {
                         AgySidecarsScreen(
-                            backend = Backends.LOCAL,
+                            backend = Fixtures.workstation.id,
                             harness = Harnesses.AGY,
                             onBack = {},
                         )
@@ -185,9 +179,8 @@ class SettingsHierarchyTest : ComposeUiTest() {
             ProvideAppModules(runtime) {
                 ZetaTheme {
                     HostSettingsScreen(
-                        backend = Backends.LOCAL,
+                        backend = Fixtures.workstation.id,
                         onBack = {},
-                        onOpenLinux = {},
                         onShowChat = {},
                     )
                 }
@@ -199,7 +192,6 @@ class SettingsHierarchyTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.settingsHostDefaultHarness()).assertExists()
         compose.scrollListTo(Strings.settingsHostThisDevice()).assertExists()
         compose.scrollListTo(Strings.settingsCompactAutoTitle()).assertExists()
-        compose.scrollListTo(Strings.settingsHostDevice()).assertExists()
         compose.scrollListTo(Strings.setupDefaultCwd()).assertHasClickAction().assertIsEnabled()
 
         // 点击默认工作目录打开可视化目录选择器（与远程一致）
@@ -207,65 +199,11 @@ class SettingsHierarchyTest : ComposeUiTest() {
         awaitNodes(
             hasText(
                 Strings.dirPickerDefaultCwdSubtitle(
-                    runtime.deviceSettings.backendName(Backends.LOCAL),
+                    runtime.deviceSettings.backendName(Fixtures.workstation.id),
                 ),
             ),
         )
         awaitNodes(hasText("repo"))
-    }
-
-    @Test
-    fun localHostDefaultCwdIsDisabledWhenEnvNotReady() {
-        val runtime = Fixtures.bareRuntime(app, SetupState.NoEnvironment)
-        compose.setContent {
-            ProvideAppModules(runtime) {
-                ZetaTheme {
-                    HostSettingsScreen(
-                        backend = Backends.LOCAL,
-                        onBack = {},
-                        onOpenLinux = {},
-                        onShowChat = {},
-                    )
-                }
-            }
-        }
-        compose.scrollListTo(Strings.setupDefaultCwd()).assertHasNoClickAction()
-        compose.onNodeWithText(Strings.setupDefaultCwd()).performClick()
-        compose
-            .onAllNodesWithText(
-                Strings.dirPickerDefaultCwdSubtitle(
-                    runtime.deviceSettings.backendName(Backends.LOCAL),
-                ),
-            )
-            .assertCountEquals(0)
-    }
-
-    @Test
-    fun linuxScreenOmitsCliGroupsAndDefaultCwd() {
-        val runtime = Fixtures.readyRuntime(app)
-        compose.setContent {
-            ProvideAppModules(runtime) {
-                ZetaTheme {
-                    LinuxScreen(
-                        onBack = {},
-                        onOpenInstall = {},
-                        onOpenSsh = {},
-                        onOpenImage = {},
-                    )
-                }
-            }
-        }
-        compose.onNodeWithText(Strings.setupEnvGroup()).assertExists()
-        compose.onAllNodesWithText(Strings.setupDefaultCwd()).assertCountEquals(0)
-        // 向下滚动确认页面底部不再出现 CLI 分组
-        compose
-            .onAllNodes(hasScrollToNodeAction())
-            .onFirst()
-            .performScrollToNode(
-                hasText(Strings.setupSshTitle()),
-            )
-        compose.onAllNodesWithText(Strings.setupAccount()).assertCountEquals(0)
-        compose.onAllNodesWithText(Strings.setupLogout()).assertCountEquals(0)
     }
 
     @Test

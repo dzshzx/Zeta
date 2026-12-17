@@ -148,8 +148,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }
@@ -231,8 +229,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }
@@ -276,8 +272,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                         paneOpen = paneOpen,
                     )
                 }
@@ -403,8 +397,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }
@@ -428,7 +420,12 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             compose.runOnUiThread { conv.core { it.copy(busy = false, turnActivity = null) } }
             advanceUi()
             val subtitle =
-                listOfNotNull(harnessBadge(conv.harness), conv.shownModelName).joinToString(" · ")
+                listOfNotNull(
+                        runtime.deviceSettings.backendName(conv.backend),
+                        harnessBadge(conv.harness),
+                        conv.shownModelName,
+                    )
+                    .joinToString(" · ")
             compose.onAllNodesWithText(subtitle).assertCountEquals(0)
 
             compose.runOnUiThread { conv.phone.slot.agentDisplay = null }
@@ -602,8 +599,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }
@@ -625,8 +620,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                         ChatScreen(
                             onOpenPane = {},
                             onOpenSettings = {},
-                            onOpenInstall = {},
-                            onOpenLogin = {},
                         )
                     }
                 }
@@ -657,8 +650,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }

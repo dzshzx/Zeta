@@ -57,7 +57,6 @@ internal constructor(
     private val app: Application,
     private val settings: Settings,
     private val conversationsProvider: () -> ConversationStore,
-    private val isEnvironmentWorking: () -> Boolean,
     private val phoneHostProvider: () -> PhoneHost,
     private val bridgeProvider: () -> HubBridge?,
     private val coordinator: FocusCoordinator = FocusCoordinator(),
@@ -250,7 +249,6 @@ internal constructor(
         val interactive = app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
         return FocusSnapshot(
             conversations = statuses,
-            environmentWorking = isEnvironmentWorking(),
             externalClientConnected = phoneHost.externalClientConnected,
             phoneCallRunning = phoneHost.phoneCallRunning(),
             capsuleVisible = capsuleVisible,

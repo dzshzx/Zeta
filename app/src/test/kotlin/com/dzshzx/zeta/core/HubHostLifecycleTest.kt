@@ -17,9 +17,6 @@ import com.dzshzx.zeta.core.ssh.SshKey
 import java.io.File
 import java.time.LocalTime
 import java.util.TimeZone
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -62,11 +59,7 @@ class HubHostLifecycleTest {
     private fun resetSharedState() {
         ScheduleStore.update(app) { emptyList() }
         NotifyRuleStore.update(app) { emptyList() }
-        Settings.of(app).apply {
-            env = null
-            phoneTools = true
-            sharedFolders = emptyList()
-        }
+        Settings.of(app).apply { phoneTools = true }
     }
 
     @Test
@@ -183,7 +176,7 @@ class HubHostLifecycleTest {
     }
 
     @Test
-    fun runtimeConfigObserverSyncsPhoneToolsSharedFoldersAndLocalEnv() {
+    fun runtimeConfigObserverSyncsPhoneTools() {
         val transport = InMemoryHubTransport()
         val runtime =
             testRuntime(
@@ -199,90 +192,6 @@ class HubHostLifecycleTest {
         runtime.host.flushSync()
         val phoneCall = transport.calls("phone.set_config").single()
         assertEquals(false, phoneCall.params.bool("enabled"))
-
-        runtime.settings.sharedFolders = listOf(SharedFolder("docs", "/sdcard/Documents"))
-        runtime.host.flushSync()
-        val foldersCall = transport.calls("local.set_shared_folders").single()
-        val firstFolder = foldersCall.params.objects("folders").single()
-        assertEquals("docs", firstFolder.str("name"))
-        assertEquals("/sdcard/Documents", firstFolder.str("source"))
-
-        runtime.settings.env =
-            LinuxEnvConfig(
-                rootfs = LinuxEnv.OWN_ROOTFS,
-                user = "zeta",
-                uid = 1000,
-                gid = 1000,
-                home = "/home/zeta",
-                defaultCwd = "/home/zeta/work",
-            )
-        runtime.host.flushSync()
-        val setEnvCall = transport.calls("local.set_env").single()
-        assertEquals("/home/zeta/work", setEnvCall.params.str("default_cwd"))
-        assertEquals("zeta", setEnvCall.params.str("user"))
-
-        runtime.settings.env = null
-        runtime.host.flushSync()
-        assertEquals(1, transport.calls("local.clear_env").size)
-    }
-
-    @Test
-    fun onEnvironmentReadySyncsEnvTimeZoneAndConsumesPendingOpen() {
-        val transport = InMemoryHubTransport().installDefaultConvHandlers()
-        val runtime =
-            testRuntime(
-                    app = app,
-                    transport = transport,
-                    keyFactory = { SshKey.generate("zeta-env-ready") },
-                    keyStore = MemorySshKeyStore(),
-                )
-                .also(runtimes::add)
-
-        runtime.conversations.openConversation("s-pending")
-
-        runtime.settings.env =
-            LinuxEnvConfig(
-                rootfs = LinuxEnv.OWN_ROOTFS,
-                user = "zeta",
-                uid = 1000,
-                gid = 1000,
-                home = "/home/zeta",
-                defaultCwd = "/home/zeta/ready",
-            )
-        runtime.platform.environment.setup = SetupState.Ready
-        runtime.host.flushSync()
-        transport.clearCalls()
-        transport.onCore("sessions.lookup") {
-            buildJsonArray {
-                add(
-                    buildJsonObject {
-                        put("id", "s-pending")
-                        put("file", "/home/zeta/s-pending.jsonl")
-                        put("cwd", "/home/zeta/ready")
-                        put("title", "待打开会话")
-                        put("preview", "")
-                        put("updated", 100L)
-                    },
-                )
-            }
-        }
-        transport.onCall("claudecfg.defaults") { buildJsonObject {} }
-
-        runtime.host.onEnvironmentReady()
-        awaitMain { runtime.conversations.current.sessionId == "s-pending" }
-        runtime.host.flushSync()
-
-        assertEquals(
-            "/home/zeta/ready",
-            transport.calls("local.set_env").single().params.str("default_cwd"),
-        )
-        assertEquals(
-            TimeZone.getDefault().id,
-            transport.calls("app.set_timezone").single().params.str("timezone"),
-        )
-        assertTrue(transport.calls("refresh").isNotEmpty())
-        assertTrue(transport.calls("claudecfg.defaults").isNotEmpty())
-        assertEquals("s-pending", transport.calls("open").last().params.str("id"))
     }
 
     @Test
@@ -318,23 +227,23 @@ class HubHostLifecycleTest {
 
         ScheduleStore.update(app) {
             listOf(
-                sampleTask("t-local", Backends.LOCAL),
+                sampleTask("t-keep-a", "r-keep-a"),
                 sampleTask("t-keep", "r-keep"),
                 sampleTask("t-gone", "r-gone"),
             )
         }
         NotifyRuleStore.update(app) {
             listOf(
-                sampleRule("n-local", Backends.LOCAL),
+                sampleRule("n-keep-a", "r-keep-a"),
                 sampleRule("n-keep", "r-keep"),
                 sampleRule("n-gone", "r-gone"),
             )
         }
 
-        runtime.host.hostsRemoved(setOf(Backends.LOCAL, "r-keep"))
+        runtime.host.hostsRemoved(setOf("r-keep-a", "r-keep"))
 
-        assertEquals(listOf("t-local", "t-keep"), ScheduleStore.load(app).map { it.id })
-        assertEquals(listOf("n-local", "n-keep"), NotifyRuleStore.load(app).map { it.id })
+        assertEquals(listOf("t-keep-a", "t-keep"), ScheduleStore.load(app).map { it.id })
+        assertEquals(listOf("n-keep-a", "n-keep"), NotifyRuleStore.load(app).map { it.id })
     }
 
     private fun writeFakeHubScript(rpcLog: File): File =

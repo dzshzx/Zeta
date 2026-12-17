@@ -69,9 +69,12 @@ internal fun PhoneScreen(
                 backends = deviceSettings.backends,
                 nameOf = deviceSettings::backendName,
                 summaryOf = { backend ->
-                    deviceSettings.remoteHost(backend)?.let {
-                        RemoteHosts.displayTarget(it.target) + " · " + it.via.label
-                    } ?: RemoteHosts.LOCAL_SUMMARY
+                    deviceSettings
+                        .remoteHost(backend)
+                        ?.let {
+                            RemoteHosts.displayTarget(it.target)
+                        }
+                        .orEmpty()
                 },
                 onOpenHost = onOpenHost,
             )

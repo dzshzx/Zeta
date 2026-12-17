@@ -62,43 +62,41 @@ class PageStackTest {
     @Test
     fun laterPageIsOnTopAndBackClosesItFirst() {
         val stack = PageStack()
-        stack.open(AppPage.Install)
+        stack.open(AppPage.RemoteHosts)
         stack.open(tasks)
         assertEquals(tasks, stack.top)
         stack.pop()
-        assertEquals(listOf(AppPage.Install), stack.pages)
+        assertEquals(listOf(AppPage.RemoteHosts), stack.pages)
     }
 
     @Test
     fun openingAnOpenKindMovesItToTheTop() {
-        val stack = PageStack(listOf(AppPage.Settings, AppPage.Linux, tasks))
+        val stack = PageStack(listOf(AppPage.Settings, AppPage.RemoteHosts, tasks))
         stack.open(AppPage.Settings)
-        assertEquals(listOf(AppPage.Linux, tasks, AppPage.Settings), stack.pages)
+        assertEquals(listOf(AppPage.RemoteHosts, tasks, AppPage.Settings), stack.pages)
         stack.open(AppPage.Tasks("*"))
-        assertEquals(listOf(AppPage.Linux, AppPage.Settings, AppPage.Tasks("*")), stack.pages)
+        assertEquals(listOf(AppPage.RemoteHosts, AppPage.Settings, AppPage.Tasks("*")), stack.pages)
     }
 
     @Test
-    fun closeAllKeepsSetupWhenAsked() {
+    fun closeAllClearsStack() {
         val stack =
             PageStack(
-                listOf(AppPage.Settings, AppPage.Install, AppPage.Linux, AppPage.Login(), tasks),
+                listOf(AppPage.Settings, AppPage.RemoteHosts, AppPage.Artifacts("k"), tasks),
             )
-        stack.closeAll(keepSetup = true)
-        assertEquals(listOf(AppPage.Install, AppPage.Login()), stack.pages)
-        stack.closeAll(keepSetup = false)
+        stack.closeAll()
         assertEquals(emptyList<AppPage>(), stack.pages)
     }
 
     @Test
     fun closingPagesStayInPlaceWhileTheyAnimateOut() {
         val s = AppPage.Settings
-        val l = AppPage.Linux
-        val i = AppPage.Install
-        assertEquals(listOf(s, l), drawOrder(listOf(s, l), listOf(s)))
-        assertEquals(listOf(s, l, i), drawOrder(listOf(s, l, i), listOf(i)))
-        assertEquals(listOf(s, l, i), drawOrder(listOf(s, l), listOf(s, l, i)))
-        assertEquals(listOf(l, s), drawOrder(listOf(s, l), listOf(l, s)))
+        val r = AppPage.RemoteHosts
+        val a = AppPage.Artifacts("k")
+        assertEquals(listOf(s, r), drawOrder(listOf(s, r), listOf(s)))
+        assertEquals(listOf(s, r, a), drawOrder(listOf(s, r, a), listOf(a)))
+        assertEquals(listOf(s, r, a), drawOrder(listOf(s, r), listOf(s, r, a)))
+        assertEquals(listOf(r, s), drawOrder(listOf(s, r), listOf(r, s)))
     }
 
     @Test
@@ -109,16 +107,16 @@ class PageStackTest {
             Host(stack) { page -> Box(Modifier.fillMaxSize().clickable { hits += page }) }
         }
         compose.runOnIdle {
-            stack.open(AppPage.Install)
+            stack.open(AppPage.RemoteHosts)
             stack.open(tasks)
         }
         compose.onRoot().performClick()
         assertEquals(listOf<AppPage>(tasks), hits)
 
         back()
-        compose.runOnIdle { assertEquals(listOf(AppPage.Install), stack.pages) }
+        compose.runOnIdle { assertEquals(listOf(AppPage.RemoteHosts), stack.pages) }
         compose.onRoot().performClick()
-        assertEquals(listOf(tasks, AppPage.Install), hits)
+        assertEquals(listOf(tasks, AppPage.RemoteHosts), hits)
     }
 
     @Test
@@ -130,7 +128,7 @@ class PageStackTest {
                 if (page == AppPage.Settings) Box(Modifier.fillMaxSize().clickable { hits += page })
             }
         }
-        compose.runOnIdle { stack.open(AppPage.Linux) }
+        compose.runOnIdle { stack.open(AppPage.RemoteHosts) }
         compose.onRoot().performClick()
         assertEquals(emptyList<AppPage>(), hits)
     }
@@ -146,7 +144,7 @@ class PageStackTest {
         back()
         assertEquals(listOf<AppPage>(AppPage.Settings), handled)
 
-        compose.runOnIdle { stack.open(AppPage.Linux) }
+        compose.runOnIdle { stack.open(AppPage.RemoteHosts) }
         back()
         compose.runOnIdle { assertEquals(listOf<AppPage>(AppPage.Settings), stack.pages) }
         assertEquals(listOf<AppPage>(AppPage.Settings), handled)
@@ -162,14 +160,14 @@ class PageStackTest {
         restoration.setContent { stack = rememberPageStack() }
         val sub = AppPage.Subagent("k", "toolu_1")
         compose.runOnIdle {
-            stack.open(AppPage.Login())
+            stack.open(AppPage.RemoteHosts)
             stack.open(tasks)
             stack.open(AppPage.Settings)
             stack.open(sub)
         }
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
-            assertEquals(listOf(AppPage.Login(), tasks, AppPage.Settings, sub), stack.pages)
+            assertEquals(listOf(AppPage.RemoteHosts, tasks, AppPage.Settings, sub), stack.pages)
         }
     }
 

@@ -12,7 +12,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.claude.AgyHookDraft
@@ -22,6 +21,7 @@ import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -68,7 +68,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
                 ) {
                     ZetaTheme {
                         AgySidecarsScreen(
-                            backend = Backends.LOCAL,
+                            backend = Fixtures.workstation.id,
                             harness = Harnesses.AGY,
                             onBack = {},
                         )
@@ -175,7 +175,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
                 ) {
                     ZetaTheme {
                         AgyHooksScreen(
-                            backend = Backends.LOCAL,
+                            backend = Fixtures.workstation.id,
                             harness = Harnesses.CLAUDE,
                             onBack = {},
                         )
@@ -213,7 +213,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
                     LocalHubBridge provides harness.bridge,
                 ) {
                     ZetaTheme {
-                        AgyHooksScreen(Backends.LOCAL, Harnesses.CLAUDE, onBack = {})
+                        AgyHooksScreen(Fixtures.workstation.id, Harnesses.CLAUDE, onBack = {})
                     }
                 }
             }

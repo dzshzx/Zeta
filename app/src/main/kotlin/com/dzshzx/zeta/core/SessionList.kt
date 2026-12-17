@@ -378,7 +378,7 @@ class SessionList(
         .getOrNull()
         ?.let { lookedUpSessions(it, backend) }
 
-    /** 按 id 查一个会话；查到了在主线程上交给 [then]。一台能用的主机都没有（比如 Debian 环境还没就绪）、没去查时返回 false。 */
+    /** 按 id 查一个会话；查到了在主线程上交给 [then]。一台能用的远程主机都没有、没去查时返回 false。 */
     fun lookup(id: String, then: (SessionSummary) -> Unit): Boolean {
         val order =
             (listOf(deviceSettings.backend) + deviceSettings.backends).distinct().filter {

@@ -80,7 +80,6 @@ class HubComposerBridgeTest {
                 target = target,
                 home = sshHome.path,
                 defaultCwd = sshHome.path,
-                via = RemoteHost.Via.Direct,
                 hostKey = ssh.hostKey,
                 connected = true,
             )

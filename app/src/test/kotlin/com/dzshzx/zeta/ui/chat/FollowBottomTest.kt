@@ -225,8 +225,6 @@ class FollowBottomTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }

@@ -30,8 +30,7 @@ class SessionRestoreTest {
 
     @Test
     fun shownModelFollowsComposerMenuFromHub() {
-        val deviceSettings =
-            DeviceSettingsStore(settings = Settings.of(app), isLocalDebianReady = { true })
+        val deviceSettings = DeviceSettingsStore(settings = Settings.of(app))
         val conversations = ConversationStore(deviceSettings = deviceSettings)
         val conversation = conversations.current
         assertNull(conversation.model)
@@ -69,7 +68,6 @@ class SessionRestoreTest {
 
     @Test
     fun branchForksInTheCore() {
-        Settings.of(app).env = Fixtures.env
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime =
             testRuntime(
@@ -78,7 +76,9 @@ class SessionRestoreTest {
                 keyFactory = { Fixtures.sshKey },
                 keyStore = MemorySshKeyStore(),
             )
-        runtime.platform.environment.setup = SetupState.Ready
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+        runtime.deviceSettings.selectBackend(Fixtures.workstation.id)
+        runtime.conversations.renewBlank()
         try {
             runtime.conversations.open(
                 SessionSummary("s-old", "", "/workspace/claude", "旧对话", "", 0),
@@ -98,7 +98,7 @@ class SessionRestoreTest {
                     listOf(
                         buildJsonObject {
                             put("conv_id", convId)
-                            put("backend", Backends.LOCAL)
+                            put("backend", Fixtures.workstation.id)
                             put("session", "s-old")
                             put("connected", true)
                             put("can_rewind", true)

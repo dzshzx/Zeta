@@ -39,15 +39,6 @@ internal data class DeviceAddParamsWire(
     val system: String = "",
 )
 
-@Serializable
-internal data class DeviceSetViaParamsWire(
-    val id: String,
-    val via: String,
-    val target: String,
-    @SerialName("host_key") val hostKey: String? = null,
-    val key: String? = null,
-)
-
 @Serializable internal data class DeviceReplyWire(val device: DeviceWire? = null)
 
 @Serializable
@@ -60,10 +51,6 @@ internal data class DeviceCheckReplyWire(
     val system: String = "",
     val codex: String = "",
 )
-
-@Serializable internal data class LocalConfigHostsReplyWire(val hosts: List<String>? = null)
-
-@Serializable internal data class LocalEnsureHelperReplyWire(val path: String? = null)
 
 @Serializable
 internal data class DirPickerOpenParamsWire(

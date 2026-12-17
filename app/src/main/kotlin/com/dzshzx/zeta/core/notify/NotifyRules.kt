@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core.notify
 
 import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.HarnessOption
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.LocalTimeSerializer
@@ -91,8 +90,8 @@ data class NotifyRule(
     /** [firedDay] 这一天（本地日期）触发了 [firedCount] 次：每天的上限按它算。 */
     val firedDay: LocalDate? = null,
     val firedCount: Int = 0,
-    /** 在哪台主机上跑（[Backends]）：通知都在手机上收，命中后在这台上起对话。建的时候定，之后不改。 */
-    val backend: String = Backends.LOCAL,
+    /** 在哪台远程主机上跑（[com.dzshzx.zeta.core.RemoteHost.id]）：通知都在手机上收，命中后在这台上起对话。建的时候定，之后不改。 */
+    val backend: String = "",
     /** 使用哪个命令行工具（[Harnesses.ALL] 之一）。 */
     val harness: String = Harnesses.DEFAULT,
     /** 仅 Antigravity：运行时自动批准全部工具调用（不改设备设置）；非 Antigravity 恒为 false。 */
@@ -413,7 +412,7 @@ object NotifyRules {
         }
         put("prompt", rule.prompt)
         put("enabled", rule.enabled)
-        if (rule.backend != Backends.LOCAL) put("backend", rule.backend)
+        if (rule.backend.isNotEmpty()) put("backend", rule.backend)
         if (rule.harness != Harnesses.DEFAULT) put("harness", rule.harness)
         rule.cwd?.let { put("cwd", it) }
         rule.model?.let { put("model", it) }
@@ -449,6 +448,7 @@ object NotifyRules {
         val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
         val pkg = o.str("package")?.takeIf { PackagePattern.matches(it) } ?: return null
         val prompt = o.str("prompt")?.takeIf { it.isNotBlank() } ?: return null
+        val backend = o.str("backend")?.takeIf { it.isNotBlank() && it != "local" } ?: return null
         val window =
             o.obj("window")?.let { w ->
                 val start = Schedules.parseTime(w.str("start"))
@@ -478,7 +478,7 @@ object NotifyRules {
             enabled = o.bool("enabled") ?: true,
             cwd = o.str("cwd")?.takeIf { it.isNotBlank() },
             model = o.str("model")?.takeIf { it.isNotBlank() },
-            backend = o.str("backend")?.takeIf { it.isNotBlank() } ?: Backends.LOCAL,
+            backend = backend,
             harness = harness,
             permissionMode = permissionMode,
             allowAll = allowAll,

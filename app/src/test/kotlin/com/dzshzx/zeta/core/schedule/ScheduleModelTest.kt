@@ -141,6 +141,7 @@ class ScheduleModelTest {
                     lastRun = TaskRun(10, RunOutcome.Done, "s-1", "今天有 3 个日程", manual = true),
                     skips = 2,
                     lastSkip = 9,
+                    backend = "r-1",
                 ),
                 ScheduledTask(
                     id = "b2",
@@ -148,6 +149,7 @@ class ScheduleModelTest {
                     prompt = "say hi",
                     rule = ScheduleRule.Once(LocalDateTime.parse("2026-11-20T08:00")),
                     enabled = false,
+                    backend = "r-1",
                 ),
                 ScheduledTask(
                     id = "c3",
@@ -163,6 +165,7 @@ class ScheduleModelTest {
                     name = "早安",
                     prompt = "hi",
                     rule = ScheduleRule.Daily(LocalTime.of(7, 5)),
+                    backend = "r-1",
                 ),
             )
         assertEquals(tasks, Schedules.decode(Schedules.encode(tasks)))
@@ -176,14 +179,16 @@ class ScheduleModelTest {
         val text =
             """
             [
-              {"id":"ok","prompt":"hello world","rule":{"kind":"daily","time":"8:00"},"extra":{"future":1},"lastRun":{"at":"x"}},
-              {"id":"no-rule","prompt":"x"},
-              {"id":"bad-time","prompt":"x","rule":{"kind":"daily","time":"25:00"}},
-              {"id":"bad-kind","prompt":"x","rule":{"kind":"monthly"}},
-              {"id":"no-days","prompt":"x","rule":{"kind":"weekly","days":[],"time":"08:00"}},
-              {"prompt":"no id","rule":{"kind":"daily","time":"08:00"}},
-              {"id":"ok","prompt":"duplicate id","rule":{"kind":"daily","time":"09:00"}},
-              {"id":"days","prompt":"x","rule":{"kind":"weekly","days":["mon",3,"x",9],"time":"0730"},"enabled":"maybe","skips":-4},
+              {"id":"ok","prompt":"hello world","backend":"r-1","rule":{"kind":"daily","time":"8:00"},"extra":{"future":1},"lastRun":{"at":"x"}},
+              {"id":"legacy-local","prompt":"old","backend":"local","rule":{"kind":"daily","time":"8:00"}},
+              {"id":"no-backend","prompt":"old","rule":{"kind":"daily","time":"8:00"}},
+              {"id":"no-rule","prompt":"x","backend":"r-1"},
+              {"id":"bad-time","prompt":"x","backend":"r-1","rule":{"kind":"daily","time":"25:00"}},
+              {"id":"bad-kind","prompt":"x","backend":"r-1","rule":{"kind":"monthly"}},
+              {"id":"no-days","prompt":"x","backend":"r-1","rule":{"kind":"weekly","days":[],"time":"08:00"}},
+              {"prompt":"no id","backend":"r-1","rule":{"kind":"daily","time":"08:00"}},
+              {"id":"ok","prompt":"duplicate id","backend":"r-1","rule":{"kind":"daily","time":"09:00"}},
+              {"id":"days","prompt":"x","backend":"r-1","rule":{"kind":"weekly","days":["mon",3,"x",9],"time":"0730"},"enabled":"maybe","skips":-4},
               42
             ]
             """
@@ -488,14 +493,15 @@ class ScheduleModelTest {
                 harness = Harnesses.AGY,
                 permissionMode = "plan",
                 allowAll = true,
+                backend = "r-1",
             )
         assertEquals(listOf(agyTask), Schedules.decode(Schedules.encode(listOf(agyTask))))
 
         val legacyJson =
             """
             [
-              {"id":"leg","name":"旧任务","prompt":"做点事","rule":{"kind":"daily","time":"08:00"},"harness":"agy","permissionMode":"bypassPermissions"},
-              {"id":"cl","name":"Claude","prompt":"做点事","rule":{"kind":"daily","time":"08:00"},"harness":"claude","permissionMode":"bypassPermissions","allowAll":true}
+              {"id":"leg","name":"旧任务","prompt":"做点事","backend":"r-1","rule":{"kind":"daily","time":"08:00"},"harness":"agy","permissionMode":"bypassPermissions"},
+              {"id":"cl","name":"Claude","prompt":"做点事","backend":"r-1","rule":{"kind":"daily","time":"08:00"},"harness":"claude","permissionMode":"bypassPermissions","allowAll":true}
             ]
             """
                 .trimIndent()

@@ -58,17 +58,36 @@ class ClaudeDefaultsTest {
         }
     }
 
+    private val hostA = Fixtures.workstation
+    private val hostB = RemoteHost("r-second", "VPS", "me@127.0.0.1:2222", "/root", "/root")
+    private val backendA = hostA.id
+    private val backendB = hostB.id
+
     private fun convHarness(
         transport: InMemoryHubTransport = InMemoryHubTransport().installDefaultConvHandlers(),
     ): ConvHarness {
-        val settings = Settings.of(app).apply { env = Fixtures.env }
+        val settings = Settings.of(app)
+        transport.setSnapshot(
+            com.dzshzx.zeta.core.hub.wire.StateWire(
+                seq = 1L,
+                backend = backendA,
+                devices =
+                    listOf(
+                        com.dzshzx.zeta.core.hub.wire.DeviceWire(
+                            id = hostA.id,
+                            customName = hostA.name,
+                            target = hostA.target,
+                            home = hostA.home,
+                            defaultCwd = hostA.defaultCwd,
+                        ),
+                    ),
+            ),
+        )
         lateinit var conversations: ConversationStore
         lateinit var bridge: HubBridge
         val deviceSettings =
             DeviceSettingsStore(
                 settings = settings,
-                isLocalDebianReady = { true },
-                localEnvDefaultCwdProvider = { settings.env?.defaultCwd },
                 bridgeProvider = { bridge },
                 onRenewBlank = { conversations.renewBlank() },
             )
@@ -80,17 +99,23 @@ class ClaudeDefaultsTest {
         bridge =
             HubBridge(deviceSettings = deviceSettings, conversations = conversations) { transport }
         bridge.bindClient(transport)
+        deviceSettings.updateRemoteHosts(listOf(hostA))
+        deviceSettings.selectBackend(backendA)
+        conversations.renewBlank()
+        bridge.flush()
+        joinThreadsNamed("zeta-defaults")
+        shadowOf(Looper.getMainLooper()).idle()
         return ConvHarness(settings, deviceSettings, conversations, bridge, transport)
     }
 
     private fun conversation(store: ConversationStore) =
-        Conversation(store, "/workspace/claude", sessionId = null, title = "")
+        Conversation(store, hostA.defaultCwd, sessionId = null, title = "", backend = backendA)
 
     @Test
     fun newConversationLeavesDefaultsToClaudeCode() {
         convHarness().use { h ->
             h.deviceSettings.updateClaudeDefaults(
-                Backends.LOCAL,
+                backendA,
                 ClaudeDefaults("opus", "auto", mapOf("claude-opus-5-5" to "xhigh"), null),
             )
             val chat = h.conversations.current
@@ -109,7 +134,7 @@ class ClaudeDefaultsTest {
     fun choicesStayInTheirConversation() {
         convHarness().use { h ->
             val defaults = ClaudeDefaults("opus", "auto", emptyMap(), null)
-            h.deviceSettings.updateClaudeDefaults(Backends.LOCAL, defaults)
+            h.deviceSettings.updateClaudeDefaults(backendA, defaults)
             val chat = h.conversations.current
             chat.chooseModel("fable")
             chat.chooseEffort("low")
@@ -128,7 +153,7 @@ class ClaudeDefaultsTest {
                     listOf(
                         buildJsonObject {
                             put("conv_id", convId)
-                            put("backend", Backends.LOCAL)
+                            put("backend", backendA)
                             put("connected", true)
                             putJsonObject("composer") { put("mode", "plan") }
                         },
@@ -140,10 +165,10 @@ class ClaudeDefaultsTest {
             assertNull(other.model)
             assertNull(other.effort)
             assertEquals("auto", other.shownPermissionMode)
-            assertEquals(defaults, h.deviceSettings.claudeDefaults(Backends.LOCAL))
-            assertEquals("auto", h.deviceSettings.defaultPermissionMode(Backends.LOCAL))
+            assertEquals(defaults, h.deviceSettings.claudeDefaults(backendA))
+            assertEquals("auto", h.deviceSettings.defaultPermissionMode(backendA))
             h.deviceSettings.updateClaudeDefaults(
-                Backends.LOCAL,
+                backendA,
                 defaults.copy(permissionMode = null),
             )
             assertEquals("default", other.shownPermissionMode)
@@ -153,31 +178,30 @@ class ClaudeDefaultsTest {
     @Test
     fun defaultsArePerHost() {
         convHarness().use { h ->
-            val remote = Fixtures.workstation
-            h.deviceSettings.updateRemoteHosts(listOf(remote))
+            h.deviceSettings.updateRemoteHosts(listOf(hostA, hostB))
             h.deviceSettings.updateClaudeDefaults(
-                Backends.LOCAL,
+                backendA,
                 ClaudeDefaults("opus", "auto", emptyMap(), null),
             )
             h.deviceSettings.updateClaudeDefaults(
-                remote.id,
+                backendB,
                 ClaudeDefaults("sonnet", "plan", emptyMap(), null),
             )
             val local = conversation(h.conversations)
             val there =
                 Conversation(
                     h.conversations,
-                    remote.defaultCwd,
+                    hostB.defaultCwd,
                     sessionId = null,
                     title = "",
-                    backend = remote.id,
+                    backend = backendB,
                 )
             assertEquals("auto", local.shownPermissionMode)
             assertEquals("plan", there.shownPermissionMode)
-            assertEquals("sonnet", h.deviceSettings.claudeDefaults(remote.id)?.model)
-            h.deviceSettings.updateRemoteHosts(emptyList())
-            assertNull(h.deviceSettings.claudeDefaults(remote.id))
-            assertEquals("opus", h.deviceSettings.claudeDefaults(Backends.LOCAL)?.model)
+            assertEquals("sonnet", h.deviceSettings.claudeDefaults(backendB)?.model)
+            h.deviceSettings.updateRemoteHosts(listOf(hostA))
+            assertNull(h.deviceSettings.claudeDefaults(backendB))
+            assertEquals("opus", h.deviceSettings.claudeDefaults(backendA)?.model)
         }
     }
 
@@ -187,7 +211,10 @@ class ClaudeDefaultsTest {
         val finishOld = CountDownLatch(1)
         val replyOld = AtomicBoolean(true)
         val transport =
-            InMemoryHubTransport().onCall("claudecfg.models") {
+            InMemoryHubTransport().onCall("claudecfg.models") { params ->
+                if (params.str("backend") != backendB) {
+                    throw com.dzshzx.zeta.core.hub.HubException("skip")
+                }
                 started.put(Thread.currentThread())
                 if (replyOld.get()) {
                     check(finishOld.await(5, TimeUnit.SECONDS))
@@ -203,17 +230,20 @@ class ClaudeDefaultsTest {
         testDeviceHarness(app, transport = transport).use { h ->
             h.bridge.start()
             h.flush()
-            val remote = Fixtures.workstation
+            val remote = hostB
             val backend = remote.id
-            h.deviceSettings.updateRemoteHosts(listOf(remote))
-            h.deviceSettings.updateModelChoices(Backends.LOCAL, Fixtures.modelChoices)
+            h.deviceSettings.updateRemoteHosts(listOf(hostA, remote))
+            joinThreadsNamed("zeta-defaults")
+            joinThreadsNamed("zeta-models")
+            h.flush()
+            h.deviceSettings.updateModelChoices(backendA, Fixtures.modelChoices)
             h.deviceSettings.refreshModelChoices(backend)
             val oldWorker = checkNotNull(started.poll(5, TimeUnit.SECONDS))
             try {
                 assertTrue(h.deviceSettings.modelChoices(backend).isUnknown)
-                assertEquals(Fixtures.modelChoices, h.deviceSettings.modelChoices(Backends.LOCAL))
-                h.deviceSettings.updateRemoteHosts(emptyList())
-                h.deviceSettings.updateRemoteHosts(listOf(remote))
+                assertEquals(Fixtures.modelChoices, h.deviceSettings.modelChoices(backendA))
+                h.deviceSettings.updateRemoteHosts(listOf(hostA))
+                h.deviceSettings.updateRemoteHosts(listOf(hostA, remote))
                 replyOld.set(false)
                 h.deviceSettings.refreshModelChoices(backend)
                 val newWorker = checkNotNull(started.poll(5, TimeUnit.SECONDS))
@@ -232,7 +262,7 @@ class ClaudeDefaultsTest {
                 h.deviceSettings.modelChoices(backend).models.map { it.value },
             )
             assertEquals("Relay V2", h.deviceSettings.modelChoices(backend).models.first().label)
-            assertEquals(Fixtures.modelChoices, h.deviceSettings.modelChoices(Backends.LOCAL))
+            assertEquals(Fixtures.modelChoices, h.deviceSettings.modelChoices(backendA))
         }
     }
 
@@ -354,12 +384,12 @@ class ClaudeDefaultsTest {
 
         val encoded =
             HubConfigDecoder.encodeEffortConfigParams(
-                backend = Backends.LOCAL,
+                backend = backendA,
                 harness = Harnesses.CLAUDE,
                 defaults =
                     ClaudeDefaults("opus", null, mapOf("claude-opus-5-5" to "xhigh"), "medium"),
             )
-        assertEquals(Backends.LOCAL, encoded.str("backend"))
+        assertEquals(backendA, encoded.str("backend"))
         assertEquals(Harnesses.CLAUDE, encoded.str("harness"))
     }
 
@@ -410,44 +440,40 @@ class ClaudeDefaultsTest {
         testDeviceHarness(app, transport = transport).use { h ->
             h.bridge.start()
             h.flush()
+            h.deviceSettings.updateRemoteHosts(listOf(hostA))
             h.deviceSettings.updateClaudeDefaults(
-                Backends.LOCAL,
+                backendA,
                 ClaudeDefaults("gemini-4-neon", "auto", emptyMap(), "xhigh"),
                 Harnesses.AGY,
             )
             awaitCore {
                 h.deviceSettings
-                    .effortConfig(Backends.LOCAL, Harnesses.AGY)
+                    .effortConfig(backendA, Harnesses.AGY)
                     ?.inlineLevels
                     ?.isNotEmpty() == true
             }
-            val neonEffort =
-                checkNotNull(h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY))
+            val neonEffort = checkNotNull(h.deviceSettings.effortConfig(backendA, Harnesses.AGY))
             assertEquals(listOf("low", "medium", "high", "xhigh"), neonEffort.inlineLevels)
             assertEquals("xhigh", neonEffort.inlineValue)
 
             h.deviceSettings.updateClaudeDefaults(
-                Backends.LOCAL,
+                backendA,
                 ClaudeDefaults("gemini-pro-orchestrator-neon", "auto", emptyMap(), null),
                 Harnesses.AGY,
             )
             awaitCore {
-                h.deviceSettings
-                    .effortConfig(Backends.LOCAL, Harnesses.AGY)
-                    ?.inlineLevels
-                    ?.isEmpty() == true
+                h.deviceSettings.effortConfig(backendA, Harnesses.AGY)?.inlineLevels?.isEmpty() ==
+                    true
             }
 
             h.deviceSettings.updateClaudeDefaults(
-                Backends.LOCAL,
+                backendA,
                 ClaudeDefaults(null, "auto", emptyMap(), null),
                 Harnesses.AGY,
             )
             awaitCore {
-                h.deviceSettings
-                    .effortConfig(Backends.LOCAL, Harnesses.AGY)
-                    ?.inlineLevels
-                    ?.isEmpty() == true
+                h.deviceSettings.effortConfig(backendA, Harnesses.AGY)?.inlineLevels?.isEmpty() ==
+                    true
             }
         }
     }
@@ -457,18 +483,14 @@ class ClaudeDefaultsTest {
         convHarness().use { h ->
             val writes =
                 mapOf<String, Any?>(
-                    "autoTitle" to false,
-                    "autoCompact" to false,
-                    "autoCompactPercent" to 70,
-                    "cwd" to "/workspace/other",
+                    "dark" to true,
+                    "autoLoadRemoteImages" to true,
+                    "wrapLines" to false,
                 )
             h.deviceSettings.applyImported(HubImportedSettings.fromWrites(writes))
-            assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoTitle)
-            assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
-            assertEquals(70, h.deviceSettings.claudeLocal(Backends.LOCAL).compactPercent)
-            assertEquals("/workspace/other", h.deviceSettings.defaultCwd(Backends.LOCAL))
-            h.conversations.renewBlank()
-            assertEquals("/workspace/other", h.conversations.current.cwd)
+            assertEquals(true, h.deviceSettings.darkTheme)
+            assertTrue(h.deviceSettings.autoLoadRemoteImages)
+            assertFalse(h.deviceSettings.wrapLines)
         }
     }
 
@@ -491,14 +513,15 @@ class ClaudeDefaultsTest {
         testDeviceHarness(app, transport = transport).use { h ->
             h.bridge.start()
             h.flush()
-            h.deviceSettings.refreshClaudeDefaults(Backends.LOCAL, Harnesses.CLAUDE)
+            h.deviceSettings.updateRemoteHosts(listOf(hostA))
+            h.deviceSettings.refreshClaudeDefaults(backendA, Harnesses.CLAUDE)
             awaitCore {
-                h.deviceSettings.claudeDefaultsError(Backends.LOCAL, Harnesses.CLAUDE) != null
+                h.deviceSettings.claudeDefaultsError(backendA, Harnesses.CLAUDE) != null
             }
-            assertNull(h.deviceSettings.claudeDefaults(Backends.LOCAL, Harnesses.CLAUDE))
+            assertNull(h.deviceSettings.claudeDefaults(backendA, Harnesses.CLAUDE))
             assertTrue(
                 h.deviceSettings
-                    .claudeDefaultsError(Backends.LOCAL, Harnesses.CLAUDE)!!
+                    .claudeDefaultsError(backendA, Harnesses.CLAUDE)!!
                     .contains(
                         "settings.json 损坏",
                     ),
@@ -506,17 +529,17 @@ class ClaudeDefaultsTest {
             val afterFailCalls = calls.get()
 
             shouldFail.set(false)
-            h.deviceSettings.ensureClaudeDefaults(Backends.LOCAL, Harnesses.CLAUDE)
-            awaitCore { h.deviceSettings.claudeDefaults(Backends.LOCAL, Harnesses.CLAUDE) != null }
-            assertNull(h.deviceSettings.claudeDefaultsError(Backends.LOCAL, Harnesses.CLAUDE))
+            h.deviceSettings.ensureClaudeDefaults(backendA, Harnesses.CLAUDE)
+            awaitCore { h.deviceSettings.claudeDefaults(backendA, Harnesses.CLAUDE) != null }
+            assertNull(h.deviceSettings.claudeDefaultsError(backendA, Harnesses.CLAUDE))
             assertEquals(
                 "sonnet",
-                h.deviceSettings.claudeDefaults(Backends.LOCAL, Harnesses.CLAUDE)?.model,
+                h.deviceSettings.claudeDefaults(backendA, Harnesses.CLAUDE)?.model,
             )
             val afterSuccessCalls = calls.get()
             assertTrue(afterSuccessCalls > afterFailCalls)
 
-            h.deviceSettings.ensureClaudeDefaults(Backends.LOCAL, Harnesses.CLAUDE)
+            h.deviceSettings.ensureClaudeDefaults(backendA, Harnesses.CLAUDE)
             h.flush()
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(afterSuccessCalls, calls.get())
@@ -638,43 +661,42 @@ class ClaudeDefaultsTest {
         testDeviceHarness(app, transport = transport).use { h ->
             h.bridge.start()
             h.flush()
-            h.deviceSettings.refreshClaudeDefaults(Backends.LOCAL, Harnesses.AGY)
-            awaitCore { !h.deviceSettings.modelChoices(Backends.LOCAL, Harnesses.AGY).isUnknown }
+            h.deviceSettings.updateRemoteHosts(listOf(hostA))
+            h.deviceSettings.refreshClaudeDefaults(backendA, Harnesses.AGY)
+            awaitCore { !h.deviceSettings.modelChoices(backendA, Harnesses.AGY).isUnknown }
             defaultsGate.countDown()
             awaitCore {
-                h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY)?.inlineLevels ==
+                h.deviceSettings.effortConfig(backendA, Harnesses.AGY)?.inlineLevels ==
                     listOf("low", "medium", "high", "xhigh")
             }
 
-            val fresh = checkNotNull(h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY))
+            val fresh = checkNotNull(h.deviceSettings.effortConfig(backendA, Harnesses.AGY))
             h.deviceSettings.updateClaudeDefaults(
-                Backends.LOCAL,
+                backendA,
                 ClaudeDefaults("gemini-4-neon", "plan", emptyMap(), "xhigh"),
                 Harnesses.AGY,
                 preserveEffort = true,
             )
-            assertEquals(fresh, h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY))
+            assertEquals(fresh, h.deviceSettings.effortConfig(backendA, Harnesses.AGY))
 
             failEffort.set(true)
             h.deviceSettings.updateClaudeDefaults(
-                Backends.LOCAL,
+                backendA,
                 ClaudeDefaults("gemini-pro-orchestrator-neon", "plan", emptyMap(), null),
                 Harnesses.AGY,
             )
-            assertNull(h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY))
-            awaitCore { h.deviceSettings.effortConfigError(Backends.LOCAL, Harnesses.AGY) != null }
+            assertNull(h.deviceSettings.effortConfig(backendA, Harnesses.AGY))
+            awaitCore { h.deviceSettings.effortConfigError(backendA, Harnesses.AGY) != null }
 
             failEffort.set(false)
-            h.deviceSettings.retryEffortConfig(Backends.LOCAL, Harnesses.AGY)
+            h.deviceSettings.retryEffortConfig(backendA, Harnesses.AGY)
             awaitCore {
-                h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY) != null &&
-                    h.deviceSettings.effortConfigError(Backends.LOCAL, Harnesses.AGY) == null
+                h.deviceSettings.effortConfig(backendA, Harnesses.AGY) != null &&
+                    h.deviceSettings.effortConfigError(backendA, Harnesses.AGY) == null
             }
             assertTrue(
-                h.deviceSettings
-                    .effortConfig(Backends.LOCAL, Harnesses.AGY)
-                    ?.inlineLevels
-                    ?.isEmpty() == true,
+                h.deviceSettings.effortConfig(backendA, Harnesses.AGY)?.inlineLevels?.isEmpty() ==
+                    true,
             )
         }
     }
@@ -716,25 +738,25 @@ class ClaudeDefaultsTest {
         testDeviceHarness(app, transport = transport).use { h ->
             h.bridge.start()
             h.flush()
-            h.deviceSettings.refreshClaudeDefaults(Backends.LOCAL, Harnesses.CODEX)
+            h.deviceSettings.updateRemoteHosts(listOf(hostA))
+            h.deviceSettings.refreshClaudeDefaults(backendA, Harnesses.CODEX)
             awaitCore {
-                h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.CODEX)?.inlineClearable ==
-                    true
+                h.deviceSettings.effortConfig(backendA, Harnesses.CODEX)?.inlineClearable == true
             }
             h.deviceSettings.updateClaudeDefaults(
-                Backends.LOCAL,
+                backendA,
                 ClaudeDefaults("gpt-5.4-mini", "config", emptyMap(), null),
                 Harnesses.CODEX,
             )
             awaitCore {
-                val ec = h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.CODEX)
+                val ec = h.deviceSettings.effortConfig(backendA, Harnesses.CODEX)
                 ec?.inlineClearable == true &&
                     ec.inlineValue.isEmpty() &&
                     ec.inlineLevels == listOf("low", "medium", "high")
             }
 
             h.deviceSettings.updateModelChoices(
-                Backends.LOCAL,
+                backendA,
                 HubModelChoices(
                     source = HubModelChoices.SOURCE_HARNESS,
                     models =
@@ -750,13 +772,20 @@ class ClaudeDefaultsTest {
                 ),
                 Harnesses.CODEX,
             )
-            assertNull(assistantAllowedEfforts(h.deviceSettings, Harnesses.CODEX, "gpt-5.4"))
+            assertNull(
+                assistantAllowedEfforts(h.deviceSettings, backendA, Harnesses.CODEX, "gpt-5.4"),
+            )
             assertEquals(
                 emptyList<String>(),
-                assistantAllowedEfforts(h.deviceSettings, Harnesses.CODEX, "gpt-no-effort"),
+                assistantAllowedEfforts(
+                    h.deviceSettings,
+                    backendA,
+                    Harnesses.CODEX,
+                    "gpt-no-effort",
+                ),
             )
             h.deviceSettings.updateModelChoices(
-                Backends.LOCAL,
+                backendA,
                 HubModelChoices(
                     source = HubModelChoices.SOURCE_HARNESS,
                     models =
@@ -779,18 +808,23 @@ class ClaudeDefaultsTest {
             )
             assertEquals(
                 emptyList<String>(),
-                assistantAllowedEfforts(h.deviceSettings, Harnesses.AGY, "gemini-plain"),
+                assistantAllowedEfforts(h.deviceSettings, backendA, Harnesses.AGY, "gemini-plain"),
             )
             assertEquals(
                 emptyList<String>(),
-                assistantAllowedEfforts(h.deviceSettings, Harnesses.AGY, null),
+                assistantAllowedEfforts(h.deviceSettings, backendA, Harnesses.AGY, null),
             )
             assertEquals(
                 listOf("low", "high"),
-                assistantAllowedEfforts(h.deviceSettings, Harnesses.AGY, "gemini-4-neon-high"),
+                assistantAllowedEfforts(
+                    h.deviceSettings,
+                    backendA,
+                    Harnesses.AGY,
+                    "gemini-4-neon-high",
+                ),
             )
             h.deviceSettings.updateModelChoices(
-                Backends.LOCAL,
+                backendA,
                 HubModelChoices(
                     source = HubModelChoices.SOURCE_RELAY,
                     models =
@@ -807,11 +841,11 @@ class ClaudeDefaultsTest {
             )
             assertEquals(
                 emptyList<String>(),
-                assistantAllowedEfforts(h.deviceSettings, Harnesses.AGY, "gemini-4-neon"),
+                assistantAllowedEfforts(h.deviceSettings, backendA, Harnesses.AGY, "gemini-4-neon"),
             )
             val codexFallback =
                 h.deviceSettings.fetchEffortConfigOrNull(
-                    Backends.LOCAL,
+                    backendA,
                     Harnesses.CODEX,
                     ClaudeDefaults(
                         model = null,
@@ -825,6 +859,7 @@ class ClaudeDefaultsTest {
                 codexFallback!!.inlineLevels,
                 assistantAllowedEfforts(
                     h.deviceSettings,
+                    backendA,
                     Harnesses.CODEX,
                     null,
                     projected = codexFallback,
@@ -832,13 +867,13 @@ class ClaudeDefaultsTest {
             )
             assertFalse("max" in codexFallback.inlineLevels)
             assertFalse("ultra" in codexFallback.inlineLevels)
-            val genBefore = h.deviceSettings.choicesGen(Backends.LOCAL, Harnesses.CODEX)
-            h.deviceSettings.refreshModelChoices(Backends.LOCAL, Harnesses.CODEX)
+            val genBefore = h.deviceSettings.choicesGen(backendA, Harnesses.CODEX)
+            h.deviceSettings.refreshModelChoices(backendA, Harnesses.CODEX)
             awaitCore {
-                h.deviceSettings.choicesGen(Backends.LOCAL, Harnesses.CODEX) > genBefore
+                h.deviceSettings.choicesGen(backendA, Harnesses.CODEX) > genBefore
             }
             assertTrue(
-                h.deviceSettings.choicesGen(Backends.LOCAL, Harnesses.CODEX) > genBefore,
+                h.deviceSettings.choicesGen(backendA, Harnesses.CODEX) > genBefore,
             )
         }
     }

@@ -246,8 +246,6 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
                     ChatScreen(
                         onOpenPane = null,
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }

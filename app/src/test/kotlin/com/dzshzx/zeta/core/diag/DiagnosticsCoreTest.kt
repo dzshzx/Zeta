@@ -26,7 +26,6 @@ class DiagnosticsCoreTest {
                             target = "dev@host",
                             home = "/home/dev",
                             defaultCwd = "/home/dev",
-                            via = RemoteHost.Via.Direct,
                             connected = true,
                         ),
                     ),
@@ -37,7 +36,7 @@ class DiagnosticsCoreTest {
             )
         assertTrue(text.contains("2026-12-05T10:00:00+08:00"))
         assertTrue(text.contains("Zeta 版本：0.5.0"))
-        assertTrue(text.contains("工作站：dev@host · direct · 已连接"))
+        assertTrue(text.contains("工作站：dev@host · 已连接"))
         assertTrue(text.contains("Root：已授予"))
         assertTrue(text.contains("无法读取设备「本机」上的核心日志"))
     }

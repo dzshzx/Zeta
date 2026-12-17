@@ -15,10 +15,7 @@ import kotlinx.serialization.json.put
 /** 核心 `diag.tail` 返回的单个日志文件尾部。 */
 data class DiagTail(val text: String, val size: Long, val truncated: Boolean)
 
-/**
- * 经核心 `diag.files` / `diag.tail`（`docs/core.md`「诊断」）读取任意设备（手机本机、经 Debian 远程或直连远程）的日志。 不依赖手机本机
- * Debian，只读且可由核心直接脱敏。
- */
+/** 经核心 `diag.files` / `diag.tail`（`docs/core.md`「诊断」）读取远程设备的日志。只读且可由核心直接脱敏。 */
 object DiagCore {
     const val TIMEOUT_MS = 30_000L
 

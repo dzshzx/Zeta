@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core.claude
 
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.bool
@@ -27,7 +26,7 @@ class ClaudeConfigCoreTest {
         harness: String = Harnesses.DEFAULT,
     ): Pair<ClaudeConfigCore, InMemoryHubTransport> {
         val transport = InMemoryHubTransport()
-        return ClaudeConfigCore.of(transport, Backends.LOCAL, harness) to transport
+        return ClaudeConfigCore.of(transport, "r-1", harness) to transport
     }
 
     private fun InMemoryHubTransport.replyCore(
@@ -428,7 +427,7 @@ class ClaudeConfigCoreTest {
         transport.replyCore { _, _ ->
             """{"userPath":"/h/.codex/hooks.json","disabled":true,"hooks":[{"name":"h1","scope":"user","enabled":true,"event":"PreToolUse","command":"echo hi"}]}"""
         }
-        val codexClient = AgyConfigCore.of(transport, Backends.LOCAL, Harnesses.CODEX)
+        val codexClient = AgyConfigCore.of(transport, "r-1", Harnesses.CODEX)
         val view = codexClient.hooks("/work")
         assertTrue(view.disabled)
         assertEquals(1, view.hooks.size)
@@ -437,7 +436,7 @@ class ClaudeConfigCoreTest {
         assertEquals(Harnesses.CODEX, params.str("harness"))
         assertEquals("/work", params.str("cwd"))
 
-        val claudeClient = AgyConfigCore.of(transport, Backends.LOCAL, Harnesses.CLAUDE)
+        val claudeClient = AgyConfigCore.of(transport, "r-1", Harnesses.CLAUDE)
         claudeClient.setHookEnabled("/work", "user", "*", false)
         val (toggleMethod, toggleParams) = transport.lastCore()
         assertEquals("config.hooks.setEnabled", toggleMethod)

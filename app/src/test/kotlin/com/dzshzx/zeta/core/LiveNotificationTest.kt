@@ -239,7 +239,6 @@ class LiveNotificationTest {
 
     @Test
     fun stepKinds() {
-        Settings.of(app).env = Fixtures.env
         val runtime =
             testRuntime(
                 app,
@@ -247,7 +246,9 @@ class LiveNotificationTest {
                 keyFactory = { Fixtures.sshKey },
                 keyStore = MemorySshKeyStore(),
             )
-        runtime.platform.environment.setup = SetupState.Ready
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+        runtime.deviceSettings.selectBackend(Fixtures.workstation.id)
+        runtime.conversations.renewBlank()
         try {
             val conversation = runtime.conversations.current
             val focus = conversation.overlay!!

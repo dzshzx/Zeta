@@ -1,14 +1,9 @@
 package com.dzshzx.zeta.ui
 
 import android.app.Application
-import com.dzshzx.zeta.core.AccountStatus
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.EffortLevels
-import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.RemoteHost
-import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.coreItems
@@ -18,30 +13,20 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.testRuntime
+import com.dzshzx.zeta.core.updateRemoteHosts
 import java.security.KeyFactory
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
 
 /**
- * Compose 界面测试用的假数据。界面读的是真的 [ZetaRuntime] 独立模块：先把设置写成“环境已装好”的样子再建 runtime， 只有 root
- * 才查得到的状态（环境就绪、账号已登录）和对话内容直接摆进去，不起 Claude 与 `zeta-hub` 子进程。
+ * Compose 界面测试用的假数据。界面读的是真的 [ZetaRuntime] 独立模块：默认配置一台可用的直连远程主机（[workstation]），不起真实 `zeta-hub` 子进程。
  *
- * 单元测试的 PATH 里有一个总是失败的 `su`（app/src/test/no-root），所以界面里要经 root 查的东西 （共享文件夹的子目录、权限健康里的 root
+ * 单元测试的 PATH 里有一个总是失败的 `su`（app/src/test/no-root），所以界面里要经 root 查的东西（权限健康里的 root
  * 项）在界面上显示成查不到，不会碰到开发机自己的 su。
  */
 object Fixtures {
-    val env =
-        LinuxEnvConfig(
-            rootfs = "/data/local/zeta/debian/rootfs",
-            user = "dzshzx",
-            uid = 5000,
-            gid = 5000,
-            home = "/home/dzshzx",
-            defaultCwd = "/workspace/claude",
-        )
-
     val workstation =
-        RemoteHost("r-00000001", "工作站", "dev-box", "/home/user", "/home/user/workspace")
+        RemoteHost("r-00000001", "工作站", "me@dev-box", "/home/user", "/home/user/workspace")
 
     val modelChoices: HubModelChoices by lazy {
         val all = EffortLevels.map { it.first }
@@ -114,13 +99,11 @@ object Fixtures {
 
     private fun createRuntime(
         app: Application,
-        envConfig: LinuxEnvConfig?,
-        setup: SetupState,
+        hosts: List<RemoteHost>,
         transport: InMemoryHubTransport?,
         syncInitialSnapshot: Boolean,
     ): ZetaRuntime {
         nameThePhone(app)
-        Settings.of(app).env = envConfig
         val runtime =
             testRuntime(
                 app = app,
@@ -131,7 +114,9 @@ object Fixtures {
                 keyStore = MemorySshKeyStore(),
                 registerProcess = true,
             )
-        runtime.platform.environment.setup = setup
+        if (hosts.isNotEmpty() && syncInitialSnapshot) {
+            runtime.deviceSettings.updateRemoteHosts(hosts)
+        }
         return runtime
     }
 
@@ -141,27 +126,16 @@ object Fixtures {
         syncInitialSnapshot: Boolean = true,
     ): ZetaRuntime =
         createRuntime(
-                app = app,
-                envConfig = env,
-                setup = SetupState.Ready,
-                transport = transport,
-                syncInitialSnapshot = syncInitialSnapshot,
-            )
-            .apply {
-                platform.environment.setAccount(
-                    Harnesses.CLAUDE,
-                    AccountStatus(loggedIn = true, email = "ui@example.invalid", plan = null),
-                )
-            }
+            app = app,
+            hosts = listOf(workstation),
+            transport = transport,
+            syncInitialSnapshot = syncInitialSnapshot,
+        )
 
-    internal fun bareRuntime(
-        app: Application,
-        state: SetupState = SetupState.NoEnvironment,
-    ): ZetaRuntime =
+    internal fun bareRuntime(app: Application): ZetaRuntime =
         createRuntime(
             app = app,
-            envConfig = null,
-            setup = state,
+            hosts = emptyList(),
             transport = null,
             syncInitialSnapshot = true,
         )

@@ -306,31 +306,24 @@ object ImageStore {
                         put("image", ref.image)
                     },
                 )
-            is FileImage -> fetchFileImage(bridge, platform, backend, ref.path, convId, subagentId)
+            is FileImage -> fetchFileImage(bridge, backend, ref.path, convId, subagentId)
             else -> null
         }
 
     private fun fetchFileImage(
         bridge: HubBridge?,
-        platform: PlatformCoordinator?,
         backend: String,
         path: String,
         convId: String,
         subagentId: String,
     ): JsonObject? {
-        if (backend == Backends.LOCAL && platform != null) {
-            fromHelper(platform, "file-image", listOf(path))?.let {
-                return it
-            }
-        }
         // 省略编号会让中枢查前台会话。后台会话尚未绑定时只尝试文件本身。
         if (convId.isNotEmpty()) {
             bridge?.conversations?.fetchFileImage(convId, path, subagentId)?.let {
                 return it
             }
         }
-        return if (backend == Backends.LOCAL) null
-        else fromCore(bridge, backend, "images.file", buildJsonObject { put("path", path) })
+        return fromCore(bridge, backend, "images.file", buildJsonObject { put("path", path) })
     }
 
     /** 核心 `sessions.image` 取 [ref] 的参数：要缩略图时按需带 `max_edge` / `min_edge`，原图不带（老核心照旧给原图）。 */
@@ -348,19 +341,6 @@ object ImageStore {
         params: JsonObject,
     ): JsonObject? =
         runCatching { bridge?.callCore(backend, method, params) }.getOrNull() as? JsonObject
-
-    private fun fromHelper(
-        platform: PlatformCoordinator,
-        subcommand: String,
-        arguments: List<String>,
-    ): JsonObject? {
-        val output =
-            platform
-                .helper(subcommand, arguments, timeoutMs = 60_000, backend = Backends.LOCAL)
-                .outputOrNull ?: return null
-        val line = output.lineSequence().firstOrNull { it.startsWith("{") } ?: return null
-        return json.parseToJsonElement(line) as? JsonObject
-    }
 
     internal fun decodeMaxEdge(ref: ImageRef): Int =
         if (ref is SessionImage && ref.minEdge > 0) {

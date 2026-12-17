@@ -6,7 +6,6 @@ import com.dzshzx.zeta.core.hub.HubTransport
 import com.dzshzx.zeta.core.hub.ZetaHubClient
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
-import com.dzshzx.zeta.i18n.Strings
 import java.io.File
 
 class ZetaRuntime
@@ -56,7 +55,7 @@ internal constructor(
         host.initDiagnostics()
     }
 
-    /** 独立 Android 平台协调模块（本机 Debian、手机工具、超级岛、定时任务）。 */
+    /** 独立 Android 平台协调模块（手机工具、超级岛、定时任务）。 */
     val platform: PlatformCoordinator =
         PlatformCoordinator(
             context = context,
@@ -64,14 +63,8 @@ internal constructor(
             deviceSettingsProvider = { deviceSettings },
             conversationsProvider = { conversations },
             sessionListProvider = { sessionList },
-            accountsProvider = { accounts },
             bridgeProvider = { host.hubBridge },
-            onEnvironmentReady = { host.onEnvironmentReady() },
             deviceNameProvider = { host.deviceName },
-            ensureLocalHelper = {
-                host.hubBridge?.sessions?.ensureLocalHelper()
-                    ?: Result.failure(IllegalStateException(Strings.sshNoResponse()))
-            },
             turnEventsOverride = turnEventsOverride,
             phoneRegistryOverride = phoneRegistryOverride,
             focusCoordinator = focusCoordinator,
@@ -82,9 +75,6 @@ internal constructor(
         DeviceSettingsStore(
             settings = settings,
             deviceNameProvider = { host.deviceName },
-            isLocalDebianReady = platform::isLocalDebianReady,
-            localHomeProvider = { platform.localHome },
-            localEnvDefaultCwdProvider = { platform.localEnvDefaultCwd },
             bridgeProvider = { host.hubBridge },
             configCoreProvider = { backend, harness -> accounts.accounts(backend, harness).config },
             onHostWorkingQuery = { conversations.hostWorking(it) },
@@ -127,7 +117,6 @@ internal constructor(
             closeIdleConversations = { backend, harness ->
                 conversations.closeIdleConversations(backend, harness)
             },
-            syncLocalAccountView = ::syncLocalAccountView,
         )
 
     /** 独立对话管理模块。 */
@@ -139,31 +128,15 @@ internal constructor(
             draftsProvider = { drafts },
             phoneRegistryProvider = { platform.phoneRegistry },
             turnEventsProvider = { platform.turnEvents },
-            isEnvironmentWorking = { platform.isEnvironmentWorking },
             overlayFactory = { store, conv, phone ->
                 platform.createOverlayFocus(store, conv, phone)
             },
             onForegroundChanged = ::handleForegroundChanged,
-            onDropDebianExtra = { accounts.dropDebian() },
         )
 
     /** 唯一统一中枢桥接实例（当 [attachHubBridge] 为真时就绪）。 */
     val bridge: HubBridge
         get() = host.hubBridge ?: error("HubBridge 尚未装配")
-
-    private fun syncLocalAccountView(harness: String, listed: AccountsState) {
-        val local = platform.environment
-        listed.relay?.let {
-            local.showRelay(harness, it.name, it.baseUrl)
-            return
-        }
-        val current =
-            listed.current?.takeIf {
-                listed.loggedIn && it.email.isNotBlank() && it.subscription.isNotBlank()
-            }
-        if (current != null) local.showAccount(harness, current.email, current.plan)
-        else local.refreshAccount()
-    }
 
     private fun handleForegroundChanged(foreground: Boolean) {
         if (foreground) sessionList.resume() else sessionList.pause()

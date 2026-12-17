@@ -24,7 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.dzshzx.zeta.BuildConfig
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Intake
@@ -43,7 +42,6 @@ import com.dzshzx.zeta.ui.chat.ClaudeConfigCommand
 import com.dzshzx.zeta.ui.chat.IntakeChooser
 import com.dzshzx.zeta.ui.chat.SubagentScreen
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
-import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
@@ -54,13 +52,8 @@ import com.dzshzx.zeta.ui.pane.SessionReveal
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
 import com.dzshzx.zeta.ui.settings.SettingsLink
 import com.dzshzx.zeta.ui.settings.SettingsScreen
-import com.dzshzx.zeta.ui.setup.DiskImageScreen
-import com.dzshzx.zeta.ui.setup.EnvInstallScreen
-import com.dzshzx.zeta.ui.setup.LinuxScreen
 import com.dzshzx.zeta.ui.setup.LocalHostSetup
-import com.dzshzx.zeta.ui.setup.LoginScreen
 import com.dzshzx.zeta.ui.setup.RemoteHostsScreen
-import com.dzshzx.zeta.ui.setup.SshScreen
 import com.dzshzx.zeta.ui.setup.ToolPermissionsScreen
 import com.dzshzx.zeta.ui.tasks.AgentTreeBoardScreen
 import com.dzshzx.zeta.ui.tasks.AllConversations
@@ -254,21 +247,15 @@ class MainActivity : ComponentActivity() {
 internal fun ZetaApp(conversationRequests: Int) {
     val conversations = LocalConversations.current
     val sessionList = LocalSessionList.current
-    val accounts = LocalAccounts.current
     var paneOpen by rememberSaveable { mutableStateOf(false) }
     val pages = rememberPageStack()
-    fun showChat(keepSetup: Boolean = false) {
-        if (!keepSetup) {
-            pages.pages.filterIsInstance<AppPage.Login>().forEach {
-                accounts.accounts(Backends.LOCAL, it.harness).login.cancel()
-            }
-        }
-        pages.closeAll(keepSetup)
+    fun showChat() {
+        pages.closeAll()
         paneOpen = false
     }
     LaunchedEffect(conversationRequests) { if (conversationRequests > 0) showChat() }
     val incoming = conversations.incoming
-    LaunchedEffect(incoming) { if (incoming != null) showChat(keepSetup = true) }
+    LaunchedEffect(incoming) { if (incoming != null) showChat() }
     LaunchedEffect(SettingsLink.pending, SettingsLink.pendingHost) {
         if (SettingsLink.pending != null || SettingsLink.pendingHost != null)
             pages.open(AppPage.Settings)
@@ -317,8 +304,6 @@ internal fun ZetaApp(conversationRequests: Int) {
                         sessionList.refresh()
                     },
                     onOpenSettings = { pages.open(AppPage.Settings) },
-                    onOpenInstall = { pages.open(AppPage.Install) },
-                    onOpenLogin = { pages.open(AppPage.Login(it)) },
                     onOpenRemoteHosts = { pages.open(AppPage.RemoteHosts) },
                     onOpenTasks = { pages.open(AppPage.Tasks(it)) },
                     onOpenSwarm = { pages.open(AppPage.SwarmBoard(it)) },
@@ -346,18 +331,12 @@ internal fun ZetaApp(conversationRequests: Int) {
         }
     }
     // 返回键关最上面那页。放在页面前面注册：页面里自己的返回键处理器（关子页）后注册，先收到返回键
-    BackHandler(enabled = pages.any) {
-        (pages.top as? AppPage.Login)?.let {
-            accounts.accounts(Backends.LOCAL, it.harness).login.cancel()
-        }
-        pages.pop()
-    }
+    BackHandler(enabled = pages.any) { pages.pop() }
     PageStackHost(pages) { page ->
         when (page) {
             AppPage.Settings ->
                 SettingsScreen(
                     onBack = { pages.close(page) },
-                    onOpenLinux = { pages.open(AppPage.Linux) },
                     onRevealSession = { id ->
                         SessionReveal.request = id
                         pages.close(page)
@@ -367,26 +346,6 @@ internal fun ZetaApp(conversationRequests: Int) {
                     onShowChat = { showChat() },
                 )
             is AppPage.ClaudeConfig -> ClaudeConfigPage(pages, page, onShowChat = { showChat() })
-            AppPage.Linux ->
-                LinuxScreen(
-                    onBack = { pages.close(page) },
-                    onOpenInstall = { pages.open(AppPage.Install) },
-                    onOpenSsh = { pages.open(AppPage.Ssh) },
-                    onOpenImage = { pages.open(AppPage.DiskImage) },
-                )
-            AppPage.Ssh -> SshScreen(onBack = { pages.close(page) })
-            AppPage.DiskImage -> DiskImageScreen(onBack = { pages.close(page) })
-            AppPage.Install ->
-                EnvInstallScreen(
-                    onBack = { pages.close(page) },
-                    onOpenLogin = { pages.open(AppPage.Login(it)) },
-                )
-            is AppPage.Login ->
-                LoginScreen(
-                    backend = Backends.LOCAL,
-                    onBack = { pages.close(page) },
-                    harness = page.harness,
-                )
             AppPage.RemoteHosts -> RemoteHostsScreen(onBack = { pages.close(page) })
             is AppPage.Tasks ->
                 BackgroundTasksScreen(
@@ -455,12 +414,7 @@ private fun ClaudeConfigPage(
         val setup: (() -> Unit)? =
             if (deviceSettings.usable(page.backend)) null
             else {
-                {
-                    pages.open(
-                        if (page.backend == Backends.LOCAL) AppPage.Linux
-                        else AppPage.ClaudeConfig(page.backend),
-                    )
-                }
+                { pages.open(AppPage.ClaudeConfig(page.backend)) }
             }
         CompositionLocalProvider(LocalHostSetup provides setup) {
             ToolPermissionsScreen(
@@ -474,7 +428,6 @@ private fun ClaudeConfigPage(
         HostSettingsScreen(
             backend = page.backend,
             onBack = close,
-            onOpenLinux = { pages.open(AppPage.Linux) },
             onShowChat = onShowChat,
             initialHarness = page.harness,
         )

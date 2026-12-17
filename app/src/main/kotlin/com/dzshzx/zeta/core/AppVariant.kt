@@ -7,8 +7,7 @@ import com.dzshzx.zeta.i18n.Strings
  * 正式版（`com.dzshzx.zeta`，用户日常用的）和测试版（`com.dzshzx.zeta.dev`，开发测试装的）可以同时装在手机上。
  * 两个包里要互相区分的名字都从包名推出来，不写死：组件名、Provider 的 authority、广播 action、 Linux 里 Zeta 自己的目录。
  *
- * 两个包共用同一个 Debian 和 Linux 用户，Claude Code 的会话、登录状态和配置是同一份； Zeta 自己在 Linux
- * 里的状态（后台对话、附件、归档）各放各的目录，互不接管、互不清理。
+ * 两个包在同一台远程主机上各自使用独立目录（`zeta` 与 `zeta-dev`），后台对话、附件与归档互不接管、互不清理。
  */
 class AppVariant(val packageName: String) {
     /** 不是正式版的包，就是测试版。 */

@@ -9,16 +9,14 @@ import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.Notifier
-import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.core.SetupState
+import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol
 import com.dzshzx.zeta.core.testRuntime
+import com.dzshzx.zeta.core.updateRemoteHosts
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.tools.ScheduleTools
 import java.time.Instant
@@ -73,16 +71,9 @@ class ScheduleRunnerTest {
         runtimes.clear()
     }
 
+    private val testHostId = "r-00000001"
+
     private fun setupRuntime(): Pair<ZetaRuntime, InMemoryHubTransport> {
-        Settings.of(app).env =
-            LinuxEnvConfig(
-                rootfs = "/data/local/zeta/debian/rootfs",
-                user = "dzshzx",
-                uid = 5000,
-                gid = 5000,
-                home = "/home/dzshzx",
-                defaultCwd = "/workspace/claude",
-            )
         val seq = AtomicInteger(0)
         val convBySession = HashMap<String, String>()
         val transport =
@@ -101,7 +92,7 @@ class ScheduleRunnerTest {
                             ?: Harnesses.CLAUDE
                     buildJsonObject {
                         put("conv_id", convId)
-                        put("backend", Backends.LOCAL)
+                        put("backend", testHostId)
                         put("session_id", session)
                         put("key", "k-$convId")
                         put("cwd", cwd)
@@ -111,7 +102,20 @@ class ScheduleRunnerTest {
                 }
             }
         val runtime = testRuntime(app, transport = transport).also(runtimes::add)
-        runtime.platform.environment.setup = SetupState.Ready
+        runtime.deviceSettings.updateRemoteHosts(
+            listOf(
+                RemoteHost(
+                    id = testHostId,
+                    customName = "测试主机",
+                    target = "dzshzx@10.0.0.1",
+                    home = "/home/dzshzx",
+                    defaultCwd = "/workspace/claude",
+                    connected = true,
+                ),
+            ),
+        )
+        runtime.deviceSettings.selectBackend(testHostId)
+        runtime.conversations.renewBlank()
         return runtime to transport
     }
 
@@ -149,7 +153,7 @@ class ScheduleRunnerTest {
         val effectiveSession = session?.also { convSessions[convId] = it } ?: convSessions[convId]
         val chat = buildJsonObject {
             put("conv_id", convId)
-            put("backend", Backends.LOCAL)
+            put("backend", testHostId)
             put("connected", true)
             put("busy", busy)
             if (effectiveSession != null) put("session", effectiveSession)
@@ -162,8 +166,10 @@ class ScheduleRunnerTest {
     }
 
     private fun task(id: String, rule: ScheduleRule, enabled: Boolean = true) =
-        ScheduledTask(id, "任务 $id", "看一下", rule, enabled = enabled, backend = Backends.LOCAL)
-            .also { t -> ScheduleStore.update(app) { it + t } }
+        ScheduledTask(id, "任务 $id", "看一下", rule, enabled = enabled, backend = testHostId).also { t
+            ->
+            ScheduleStore.update(app) { it + t }
+        }
 
     @Test
     fun earlyDeliveryArmsTheNextOccurrenceAfterThePlannedOne() {
@@ -183,7 +189,7 @@ class ScheduleRunnerTest {
         assertTrue(runner.isRunning("daily"))
         transport.pushEvent(
             ZetaHubProtocol.parseObject(
-                """{"type":"turnFinished","conv_id":"$convId","backend":"local","outcome":"done"}""",
+                """{"type":"turnFinished","conv_id":"$convId","backend":"$testHostId","outcome":"done"}""",
             ),
             eventSeq = transport.nextSeq(),
         )
@@ -208,7 +214,7 @@ class ScheduleRunnerTest {
         assertTrue(runner.isRunning("once"))
         transport.pushEvent(
             ZetaHubProtocol.parseObject(
-                """{"type":"turnFinished","conv_id":"$convId","backend":"local","outcome":"done"}""",
+                """{"type":"turnFinished","conv_id":"$convId","backend":"$testHostId","outcome":"done"}""",
             ),
             eventSeq = transport.nextSeq(),
         )
@@ -258,7 +264,7 @@ class ScheduleRunnerTest {
                 id = "t",
                 name = "巡检",
                 prompt = "看一下",
-                backend = Backends.LOCAL,
+                backend = testHostId,
                 cwd = null,
                 model = null,
                 permissionMode = "default",
@@ -327,7 +333,7 @@ class ScheduleRunnerTest {
             id = "t",
             name = "巡检",
             prompt = "看一下",
-            backend = Backends.LOCAL,
+            backend = testHostId,
             cwd = null,
             model = null,
             permissionMode = permissionMode,

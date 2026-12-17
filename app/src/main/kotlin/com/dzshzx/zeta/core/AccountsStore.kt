@@ -3,8 +3,8 @@ package com.dzshzx.zeta.core
 import com.dzshzx.zeta.core.hub.HubBridge
 
 /**
- * 独立账号与订阅额度服务仓库：按 `(backend, harness)` 缓存 [AccountService] 与 [QuotaService]， 并承接前后台切换、远程主机断连/删除与
- * Debian 换环境时的联动清理。
+ * 独立账号与订阅额度服务仓库：按 `(backend, harness)` 缓存 [AccountService] 与 [QuotaService]，
+ * 并承接前后台切换与远程主机断连/删除时的联动清理。
  */
 class AccountsStore
 internal constructor(
@@ -14,7 +14,6 @@ internal constructor(
     private val closeIdleConversations: (backend: String, harness: String?) -> Boolean = { _, _ ->
         true
     },
-    private val syncLocalAccountView: (harness: String, state: AccountsState) -> Unit = { _, _ -> },
 ) {
     private val quotas = HashMap<DeviceHarnessKey, QuotaService>()
     private val accountServices = HashMap<DeviceHarnessKey, AccountService>()
@@ -38,7 +37,6 @@ internal constructor(
                 canChangeLogin = canChangeLogin,
                 closeIdleConversations = closeIdleConversations,
                 onAccountSourceChanged = { service -> accountSourceChanged(backend, service) },
-                syncLocalAccountView = { state -> syncLocalAccountView(key.harness, state) },
             )
         }
     }
@@ -72,9 +70,5 @@ internal constructor(
         quotas.filterKeys { it.backend !in ids }.values.forEach(QuotaService::close)
         quotas.keys.retainAll { it.backend in ids }
         accountServices.keys.retainAll { it.backend in ids }
-    }
-
-    internal fun dropDebian() {
-        accountServices.keys.removeAll { deviceSettings.needsDebian(it.backend) }
     }
 }

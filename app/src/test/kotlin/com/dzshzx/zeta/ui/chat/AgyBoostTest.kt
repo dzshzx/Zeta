@@ -33,8 +33,6 @@ class AgyBoostTest : ComposeUiTest() {
                 ChatScreen(
                     onOpenPane = {},
                     onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
                     onOpenSubagent = { _, id -> onOpen(id) },
                 )
             }

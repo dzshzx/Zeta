@@ -75,7 +75,6 @@ class HubStateFixturesTest {
                     target = "me@box",
                     home = "/home/me",
                     defaultCwd = "/home/me/work",
-                    via = RemoteHost.Via.Direct,
                     hostKey = "AAAAC3NzaC1lZDI1NTE5AAAA",
                     hostname = "box-host",
                     connected = true,
@@ -84,7 +83,6 @@ class HubStateFixturesTest {
             ),
             patch.remoteHosts,
         )
-        assertFalse(patch.hasLocalDevice)
         assertEquals(mapOf("dev-1" to Harnesses.CLAUDE), patch.defaultHarnesses)
         assertEquals("dev-1", patch.backend)
         assertEquals("dev-1", patch.listed)
@@ -218,8 +216,7 @@ class HubStateFixturesTest {
     @Test
     fun androidDeviceFields() {
         val patch = HubDevicesDecoder.decodeSnapshot(fixture("state_android.json"))
-        assertFalse(patch.hasLocalDevice)
-        assertEquals("via", RemoteHost.Via.Direct, patch.remoteHosts!!.single().via)
+        assertEquals("dev-2", patch.remoteHosts!!.single().id)
     }
 
     @Test
@@ -293,7 +290,7 @@ class HubStateFixturesTest {
         assertEquals(8L, delta.seq)
         assertEquals("eyJzIjo4fQ", delta.cursor)
         assertEquals(listOf("c-9"), delta.removedConvIds)
-        assertNull("没带设备字段时设备增量为空", HubDevicesDecoder.decodeDelta(delta))
+        assertNull("没带 devices/backend/listed 时设备补丁为空", HubDevicesDecoder.decodeDelta(delta))
         val chat = HubChatDecoder.decodeDelta(delta)
         assertFalse("没带 foreground_conv_id 时前台编号不变", chat.hasForegroundConvId)
         val background = chat.conversations.single()

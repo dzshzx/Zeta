@@ -10,7 +10,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.notify.NotifyRule
@@ -57,6 +56,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             listOf(
                 NotifyRule(
                     id = "r-agy-safe-allow",
+                    backend = Fixtures.workstation.id,
                     name = "agy 默认模式开全部放行",
                     packageName = "com.example.chat",
                     appLabel = "Chat",
@@ -67,6 +67,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
                 ),
                 NotifyRule(
                     id = "r-agy-safe-off",
+                    backend = Fixtures.workstation.id,
                     name = "agy 计划模式关全部放行",
                     packageName = "com.example.chat",
                     appLabel = "Chat",
@@ -81,7 +82,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             ProvideAppModules(runtime) {
                 ZetaTheme {
                     NotifyTriggerScreen(
-                        backend = Backends.LOCAL,
+                        backend = Fixtures.workstation.id,
                         onBack = {},
                         onOpenConversation = {},
                     )
@@ -109,6 +110,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             listOf(
                 NotifyRule(
                     id = "r-agy-safe-off",
+                    backend = Fixtures.workstation.id,
                     name = "agy 计划模式关全部放行",
                     packageName = "com.example.chat",
                     appLabel = "Chat",
@@ -123,7 +125,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             ProvideAppModules(runtime) {
                 ZetaTheme {
                     NotifyTriggerScreen(
-                        backend = Backends.LOCAL,
+                        backend = Fixtures.workstation.id,
                         onBack = {},
                         onOpenConversation = {},
                     )
@@ -149,6 +151,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             listOf(
                 ScheduledTask(
                     id = "t-agy",
+                    backend = Fixtures.workstation.id,
                     name = "agy 巡检",
                     prompt = "查状态",
                     rule = ScheduleRule.Daily(LocalTime.of(9, 0)),
@@ -158,6 +161,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
                 ),
                 ScheduledTask(
                     id = "t-claude",
+                    backend = Fixtures.workstation.id,
                     name = "claude 巡检",
                     prompt = "查状态",
                     rule = ScheduleRule.Daily(LocalTime.of(9, 0)),
@@ -170,7 +174,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             ProvideAppModules(runtime) {
                 ZetaTheme {
                     ScheduleScreen(
-                        backend = Backends.LOCAL,
+                        backend = Fixtures.workstation.id,
                         onBack = {},
                         onOpenConversation = {},
                     )
@@ -194,6 +198,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             listOf(
                 NotifyRule(
                     id = "r-layout",
+                    backend = Fixtures.workstation.id,
                     name = "取件码规则",
                     packageName = "com.example.chat",
                     appLabel = "Chat",
@@ -205,7 +210,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             ProvideAppModules(runtime) {
                 ZetaTheme {
                     NotifyTriggerScreen(
-                        backend = Backends.LOCAL,
+                        backend = Fixtures.workstation.id,
                         onBack = {},
                         onOpenConversation = {},
                     )
@@ -233,6 +238,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             listOf(
                 ScheduledTask(
                     id = "t-layout",
+                    backend = Fixtures.workstation.id,
                     name = "早间巡检",
                     prompt = "查状态",
                     rule = ScheduleRule.Daily(LocalTime.of(9, 0)),
@@ -243,7 +249,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             ProvideAppModules(runtime) {
                 ZetaTheme {
                     ScheduleScreen(
-                        backend = Backends.LOCAL,
+                        backend = Fixtures.workstation.id,
                         onBack = {},
                         onOpenConversation = {},
                     )
@@ -270,7 +276,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
         compose.setContent {
             ProvideAppModules(runtime) {
                 ZetaTheme {
-                    PermissionHealthScreen(onBack = {}, onOpenLinux = {})
+                    PermissionHealthScreen(onBack = {})
                 }
             }
         }
@@ -300,7 +306,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
                 ProvideAppModules(runtime) {
                     ZetaTheme {
                         ScheduleScreen(
-                            backend = Backends.LOCAL,
+                            backend = Fixtures.workstation.id,
                             onBack = {},
                             onOpenConversation = {},
                         )
@@ -337,7 +343,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
                 ProvideAppModules(runtime) {
                     ZetaTheme {
                         NotifyTriggerScreen(
-                            backend = Backends.LOCAL,
+                            backend = Fixtures.workstation.id,
                             onBack = {},
                             onOpenConversation = {},
                         )

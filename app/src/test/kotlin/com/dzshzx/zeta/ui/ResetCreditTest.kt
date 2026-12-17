@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui
 
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.hub.HubAccountsDecoder
@@ -36,8 +35,8 @@ class ResetCreditTest : ComposeUiTest() {
                     )
                     .jsonObject,
             )
-        val quota = runtime.accounts.quota(Backends.LOCAL, Harnesses.CODEX)
-        runtime.accounts.accounts(Backends.LOCAL, Harnesses.CODEX).applyHubPatch(patch)
+        val quota = runtime.accounts.quota(Fixtures.workstation.id, Harnesses.CODEX)
+        runtime.accounts.accounts(Fixtures.workstation.id, Harnesses.CODEX).applyHubPatch(patch)
         quota.applyHubPatch(patch)
         compose.setContent {
             ZetaTheme {
@@ -55,10 +54,10 @@ class ResetCreditTest : ComposeUiTest() {
                                 {},
                                 {},
                             ) {
-                                QuotaDialogSection(Backends.LOCAL, true, Harnesses.CODEX)
+                                QuotaDialogSection(Fixtures.workstation.id, true, Harnesses.CODEX)
                             }
                         }
-                    } else AccountsScreen(Backends.LOCAL, {}, Harnesses.CODEX)
+                    } else AccountsScreen(Fixtures.workstation.id, {}, Harnesses.CODEX)
                 }
             }
         }

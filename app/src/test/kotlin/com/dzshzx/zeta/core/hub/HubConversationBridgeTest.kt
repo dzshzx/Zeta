@@ -250,7 +250,6 @@ class HubConversationBridgeTest {
                 target = target,
                 home = home.path,
                 defaultCwd = home.path,
-                via = RemoteHost.Via.Direct,
                 hostKey = srv.hostKey,
                 connected = true,
             )
@@ -326,7 +325,6 @@ class HubConversationBridgeTest {
                 target = "zeta-test@127.0.0.1:22",
                 home = home.path,
                 defaultCwd = home.path,
-                via = RemoteHost.Via.Direct,
                 connected = true,
             )
         val alerts = RecordingAlerts()
@@ -538,100 +536,6 @@ class HubConversationBridgeTest {
         )
         awaitMain(20_000L) { env.bridge.convIdOf(second)?.isNotEmpty() == true }
         assertNotEquals(env.bridge.convIdOf(first), env.bridge.convIdOf(second))
-    }
-
-    @Test
-    fun droppingDebianEnvDetachesOnlyHostsTheHubPicks() {
-        val debianHost =
-            RemoteHost(
-                id = "r-deb0001",
-                customName = "经 Debian 主机",
-                target = "deb-box",
-                home = "/home/deb",
-                defaultCwd = "/home/deb",
-                via = RemoteHost.Via.Debian,
-                connected = true,
-            )
-        val env = buildInMemoryEnv { transport ->
-            transport.onCall("new") {
-                buildJsonObject {
-                    put("ok", true)
-                    put("conv_id", "c-direct")
-                }
-            }
-        }
-        env.transport.ensureInitialSnapshot()
-        env.bridge.flush()
-        shadowOf(app.mainLooper).idle()
-        env.transport.setSnapshot(
-            StateWire(
-                seq = 1L,
-                devices =
-                    listOf(
-                        DeviceWire(
-                            id = env.host.id,
-                            name = env.host.customName.orEmpty(),
-                            customName = env.host.customName.orEmpty(),
-                            target = env.host.target,
-                            home = env.host.home,
-                            defaultCwd = env.host.defaultCwd,
-                            needsDebian = false,
-                        ),
-                        DeviceWire(
-                            id = debianHost.id,
-                            name = debianHost.customName.orEmpty(),
-                            customName = debianHost.customName.orEmpty(),
-                            target = debianHost.target,
-                            home = debianHost.home,
-                            defaultCwd = debianHost.defaultCwd,
-                            via = "debian",
-                            needsDebian = true,
-                        ),
-                    ),
-                backend = env.host.id,
-            ),
-        )
-        env.transport.requestSnapshot()
-        awaitMain(20_000L) {
-            env.runtime.deviceSettings.needsDebian(debianHost.id) &&
-                !env.runtime.deviceSettings.needsDebian(env.host.id)
-        }
-        val conversations = env.runtime.conversations
-        conversations.startNew()
-        val directConv = conversations.current
-        assertEquals(env.host.id, directConv.backend)
-        env.bridge.flush()
-        env.transport.pushConversationsDelta(
-            conversations =
-                listOf(
-                    ZetaHubProtocol.parseObject(
-                        """{"conv_id":"c-direct","backend":"r-conv0001","connected":true,"busy":false,"key":"k-direct","items":[{"full":true,"at":0,"remove":0,"items":[]}]}""",
-                    ),
-                    ZetaHubProtocol.parseObject(
-                        """{"conv_id":"c-deb","backend":"r-deb0001","session":"s-deb","title":"经 Debian","cwd":"/home/deb","harness":"claude","connected":true,"busy":true,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"workflows":[],"swarm_crew":null,"composer":null,"commands":[],"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[]}]}""",
-                    ),
-                ),
-            foregroundConvId = "c-direct",
-            deltaSeq = 2L,
-        )
-        awaitMain(20_000L) {
-            env.bridge.convIdOf(directConv) == "c-direct" &&
-                directConv.view.connected &&
-                conversations.parkedConversations.any { it.sessionId == "s-deb" }
-        }
-        val debianConv = conversations.parkedConversations.single { it.sessionId == "s-deb" }
-        assertEquals("c-deb", env.bridge.convIdOf(debianConv))
-
-        conversations.dropConversations()
-        env.bridge.flush()
-        assertEquals(null, env.bridge.convIdOf(debianConv))
-        assertSame(directConv, conversations.current)
-        assertEquals("c-direct", env.bridge.convIdOf(directConv))
-        assertTrue(directConv.view.connected)
-
-        env.bridge.conversations.dropDebianConversations { it == env.host.id }
-        env.bridge.flush()
-        assertEquals(null, env.bridge.convIdOf(directConv))
     }
 
     @Test
@@ -1193,18 +1097,6 @@ class HubConversationBridgeTest {
                 !lazyConv.busy &&
                 lazyConv !in env.runtime.conversations.parkedConversations
         }
-    }
-
-    @Test
-    fun droppingDebianConversationsAlsoReleasesThemInHub() {
-        val env = buildInMemoryEnv()
-        env.transport.ensureInitialSnapshot()
-        env.bridge.flush()
-
-        env.bridge.conversations.dropDebianConversations { true }
-        env.bridge.flush()
-
-        assertEquals(1, env.transport.calls("local.drop_conversations").size)
     }
 
     @Test

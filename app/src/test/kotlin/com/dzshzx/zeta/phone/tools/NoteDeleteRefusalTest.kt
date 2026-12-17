@@ -3,7 +3,6 @@ package com.dzshzx.zeta.phone.tools
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.str
 import kotlinx.serialization.json.JsonArray
@@ -34,7 +33,7 @@ class NoteDeleteRefusalTest {
     fun deleteIsRefused() {
         val result =
             NoteTools.call(
-                CallContext(app, Backends.LOCAL),
+                CallContext(app, "r-1"),
                 "edit_note",
                 buildJsonObject {
                     put("action", "delete")

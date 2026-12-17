@@ -20,7 +20,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.ScheduleStore
@@ -76,7 +75,7 @@ class ScheduleEditorClosingTest {
             ProvideAppModules(runtime) {
                 ZetaTheme {
                     ScheduleScreen(
-                        backend = Backends.LOCAL,
+                        backend = Fixtures.workstation.id,
                         onBack = {},
                         onOpenConversation = {},
                     )
@@ -134,6 +133,7 @@ class ScheduleEditorClosingTest {
 
     @Test
     fun deletingKeepsTheEditPageWhileItSlidesOut() {
+        showScreen()
         ScheduleStore.update(app) {
             listOf(
                 ScheduledTask(
@@ -141,10 +141,11 @@ class ScheduleEditorClosingTest {
                     name = "早间巡检",
                     prompt = "查状态",
                     rule = ScheduleRule.Daily(LocalTime.of(9, 0)),
+                    backend = Fixtures.workstation.id,
                 ),
             )
         }
-        showScreen()
+        compose.waitForIdle()
         compose.onNodeWithText("早间巡检").performClick()
         advance(600)
         repeat(4) { compose.onRoot().performTouchInput { swipeUp() } }

@@ -21,7 +21,6 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
@@ -33,6 +32,7 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.testRuntime
+import com.dzshzx.zeta.core.updateRemoteHosts
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.MainActivity
@@ -101,11 +101,29 @@ class AssistantEntryTest {
 
     private fun askHello(block: (ZetaRuntime, InMemoryHubTransport) -> Unit) {
         Settings.of(app).apply {
-            env = Fixtures.env
+            assistantBackend = Fixtures.workstation.id
             assistantModel = "haiku"
             assistantEffort = "low"
         }
-        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val transport =
+            InMemoryHubTransport()
+                .installDefaultConvHandlers()
+                .setSnapshot(
+                    com.dzshzx.zeta.core.hub.wire.StateWire(
+                        seq = 1L,
+                        backend = Fixtures.workstation.id,
+                        devices =
+                            listOf(
+                                com.dzshzx.zeta.core.hub.wire.DeviceWire(
+                                    id = Fixtures.workstation.id,
+                                    customName = Fixtures.workstation.name,
+                                    target = Fixtures.workstation.target,
+                                    home = Fixtures.workstation.home,
+                                    defaultCwd = Fixtures.workstation.defaultCwd,
+                                ),
+                            ),
+                    ),
+                )
         val runtime =
             testRuntime(
                 app,
@@ -114,7 +132,7 @@ class AssistantEntryTest {
                 keyStore = MemorySshKeyStore(),
                 registerProcess = true,
             )
-        runtime.platform.environment.setup = SetupState.Ready
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
         try {
             val launch =
                 Intent(app, AssistantActivity::class.java)

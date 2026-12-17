@@ -26,7 +26,11 @@ class SessionListTest {
 
     private fun pair(): Pair<SessionList, ConversationStore> {
         val deviceSettings =
-            DeviceSettingsStore(settings = Settings.of(app), isLocalDebianReady = { true })
+            DeviceSettingsStore(settings = Settings.of(app)).also {
+                it.updateRemoteHosts(
+                    listOf(RemoteHost("r-1", "工作站", "me@dev-box", "/home/u", "/workspace/claude")),
+                )
+            }
         lateinit var conversations: ConversationStore
         val sessionList =
             SessionList(
@@ -51,6 +55,7 @@ class SessionListTest {
             title,
             "",
             0,
+            backend = "r-1",
         )
 
     @Test
@@ -58,7 +63,7 @@ class SessionListTest {
         fun parsed(extra: String) =
             sessionSummaryOf(
                 Json.parseToJsonElement("""{"id":"s1","file":"/f/s1.jsonl"$extra}""").jsonObject,
-                Backends.LOCAL,
+                "r-1",
             )!!
         assertFalse(parsed(""","live":false""").live)
         assertTrue(parsed(""","live":true""").live)
@@ -72,7 +77,7 @@ class SessionListTest {
                     """{"id":"s1","file":"/f/s1.jsonl","preview":"[图片]","preview_code":"previewImage"}""",
                 )
                 .jsonObject
-        val image = sessionSummaryOf(o, Backends.LOCAL)!!
+        val image = sessionSummaryOf(o, "r-1")!!
         assertEquals("[图片]", image.shownPreview)
         UiLanguage.current = UiLanguage.ENGLISH
         try {
@@ -87,7 +92,7 @@ class SessionListTest {
     fun freshTitleSurvivesAStaleList() {
         val (list, _) = pair()
         list.listed(listOf(summary("a", "你好")))
-        list.titled(Backends.LOCAL, "a", "起好的标题")
+        list.titled("r-1", "a", "起好的标题")
         assertEquals("起好的标题", list.sessions.single().title)
         list.listed(listOf(summary("a", "你好")))
         assertEquals("起好的标题", list.sessions.single().title)
@@ -105,7 +110,7 @@ class SessionListTest {
                 summary("a", "你好").copy(updated = 10),
             ),
         )
-        list.titled(Backends.LOCAL, "a", "起好的标题")
+        list.titled("r-1", "a", "起好的标题")
         list.merged(listOf(summary("a", "你好").copy(preview = "新的一轮", updated = 30)))
         assertEquals(listOf("a", "b"), list.sessions.map { it.id }.sorted())
         assertEquals("新的一轮", list.sessions.first { it.id == "a" }.preview)
@@ -155,14 +160,14 @@ class SessionListTest {
     fun deleteClosesTheOpenConversation() {
         val (list, conversations) = pair()
         list.listed(listOf(summary("a"), summary("b")))
-        list.replacePinnedKeys(setOf("a", "b"))
+        list.replacePinnedKeys(setOf("r-1/a", "r-1/b"))
         conversations.open(list.sessions.first())
         val opened = conversations.current
         list.delete(list.sessions.first().copy(backend = "other"))
         assertTrue(opened === conversations.current)
         list.delete(list.sessions.first())
         assertEquals(listOf("b"), list.sessions.map { it.id })
-        assertEquals(setOf("b"), list.pinnedKeys)
+        assertEquals(setOf("r-1/b"), list.pinnedKeys)
         assertNotSame(opened, conversations.current)
         assertTrue(conversations.current.sessionId == null && conversations.current.items.isEmpty())
     }
@@ -176,7 +181,7 @@ class SessionListTest {
         var missingCount = 0
         var openedCount = 0
         conversations.openConversationLink(
-            backend = Backends.LOCAL,
+            backend = "r-1",
             sessionId = "deadbeef-aaaa-bbbb-cccc-1234567890ab",
             onOpened = { openedCount++ },
             onMissing = { missingCount++ },
@@ -191,7 +196,7 @@ class SessionListTest {
         assertEquals(null, conversations.current.sessionId)
 
         conversations.openConversationLink(
-            backend = Backends.LOCAL,
+            backend = "r-1",
             sessionId = exist.id,
             onOpened = { openedCount++ },
             onMissing = { missingCount++ },

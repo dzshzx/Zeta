@@ -33,7 +33,14 @@ class ComposerDraftScreenTest : ComposeUiTest() {
     }
 
     private fun ZetaRuntime.openSession(id: String, items: List<ChatItem> = emptyList()) {
-        val conversation = Conversation(conversations, Fixtures.env.defaultCwd, id, "会话 $id")
+        val conversation =
+            Conversation(
+                conversations,
+                Fixtures.workstation.defaultCwd,
+                id,
+                "会话 $id",
+                backend = Fixtures.workstation.id,
+            )
         if (items.isNotEmpty()) {
             conversation.coreItems(items)
             conversation.core { it.copy(canRewind = true) }
@@ -52,8 +59,6 @@ class ComposerDraftScreenTest : ComposeUiTest() {
                 ChatScreen(
                     onOpenPane = {},
                     onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
                 )
             }
         }

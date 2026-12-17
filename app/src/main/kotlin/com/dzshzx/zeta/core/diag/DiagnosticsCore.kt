@@ -2,15 +2,10 @@ package com.dzshzx.zeta.core.diag
 
 import android.content.Context
 import android.net.Uri
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.EnvController
-import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.PermissionHealthCore
 import com.dzshzx.zeta.core.PermissionSnapshot
 import com.dzshzx.zeta.core.RemoteHost
-import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.exitsWithin
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
@@ -27,27 +22,11 @@ import kotlinx.coroutines.coroutineScope
 /** 诊断报告里的一行键值。 */
 data class DiagLine(val label: String, val value: String)
 
-/** 诊断采集与打包的核心编排：本机 Debian 探测、核心日志拉取、logcat 采集、报告拼装与 zip 打包。 */
+/** 诊断采集与打包的核心编排：核心日志拉取、logcat 采集、报告拼装与 zip 打包。 */
 object DiagnosticsCore {
-    /** 进手机本机 Debian 环境查程序版本号；环境不可用时返回 null。 */
-    fun probe(settings: Settings, environment: EnvController): LinuxProbe? {
-        val config = settings.env ?: return null
-        if (environment.setup != SetupState.Ready) return null
-        val result = runCatching {
-            LinuxEnv.run(
-                config,
-                "bash -c " + LinuxEnv.quote(DiagScripts.PROBE) + " zeta-diag",
-                timeoutMs = 45_000,
-            )
-        }
-            .getOrNull()
-        if (result == null || result.exitCode != 0) return null
-        return DiagScripts.parseProbe(result.stdout)
-    }
-
-    /** 诊断页可供切换查看日志的设备列表（本机 + 全部已配置的远程主机）。 */
+    /** 诊断页可供切换查看日志的设备列表（全部已配置的远程主机）。 */
     fun logBackends(deviceSettings: DeviceSettingsStore): List<String> =
-        listOf(Backends.LOCAL) + deviceSettings.remoteHosts.map { it.id }
+        deviceSettings.remoteHosts.map { it.id }
 
     /** 诊断页默认选中哪台设备看日志：优先当前在用且可用的设备，否则第一台可用设备，否则当前设备。 */
     fun defaultLogBackend(deviceSettings: DeviceSettingsStore): String {
@@ -62,10 +41,10 @@ object DiagnosticsCore {
         bridge: HubBridge?,
         backend: String,
     ): Result<List<LogFile>> {
-        if (!deviceSettings.usable(backend) || bridge == null) {
+        if (backend.isEmpty() || !deviceSettings.usable(backend) || bridge == null) {
             return Result.failure(
                 IllegalStateException(
-                    deviceSettings.unavailable(backend) ?: Strings.diagLinuxUnavailable(),
+                    deviceSettings.unavailable(backend) ?: Strings.coreNotConnected(),
                 ),
             )
         }
@@ -136,8 +115,6 @@ object DiagnosticsCore {
                     .append("：")
                     .append(host.target)
                     .append(" · ")
-                    .append(host.via.key)
-                    .append(" · ")
                     .append(state)
                     .append('\n')
             }
@@ -167,20 +144,16 @@ object DiagnosticsCore {
      */
     suspend fun export(
         context: Context,
-        settings: Settings,
         deviceSettings: DeviceSettingsStore,
-        environment: EnvController,
         bridge: HubBridge?,
         uri: Uri,
         backend: String = defaultLogBackend(deviceSettings),
-        knownProbe: LinuxProbe? = null,
         knownFiles: List<LogFile>? = null,
-        envLines: (LinuxProbe?) -> List<DiagLine>,
+        envLines: () -> List<DiagLine>,
         permLines: (PermissionSnapshot?) -> List<DiagLine>,
     ): Int = coroutineScope {
         val logcat = async(Dispatchers.IO) { logcat() }
         val zone = ZoneId.systemDefault()
-        val probe = knownProbe ?: probe(settings, environment)
         val logFiles = knownFiles ?: files(deviceSettings, bridge, backend).getOrNull()
         val snapshot = runCatching {
             PermissionHealthCore.snapshot(context.applicationContext)
@@ -188,8 +161,8 @@ object DiagnosticsCore {
             .getOrNull()
         val info =
             buildExportInfo(
-                backendName = deviceSettings.backendName(backend),
-                envLines = envLines(probe),
+                backendName = if (backend.isEmpty()) "-" else deviceSettings.backendName(backend),
+                envLines = envLines(),
                 remoteHosts = deviceSettings.remoteHosts,
                 permLines = permLines(snapshot),
                 hasRemoteLogs = logFiles != null,

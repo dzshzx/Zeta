@@ -118,8 +118,6 @@ class EarlierHistoryTest : ComposeUiTest() {
                 ChatScreen(
                     onOpenPane = {},
                     onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
                 )
             }
         }

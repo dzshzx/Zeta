@@ -10,8 +10,6 @@ import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
-import com.dzshzx.zeta.ui.components.LocalPlatform
-import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -49,26 +47,11 @@ internal fun HarnessSettingsScreen(
     onOpen: (HarnessPage?) -> Unit,
     onBack: () -> Unit,
     ready: Boolean = LocalDeviceSettings.current.usable(backend),
-    problem: HostState? =
-        hostProblem(
-            LocalDeviceSettings.current,
-            backend,
-            LocalPlatform.current.environment.setup,
-            LocalSettings.current.env?.user,
-        ),
+    problem: HostState? = hostProblem(LocalDeviceSettings.current, backend),
     cliVersion: CliVersionRead = rememberCliVersion(backend, harness, ready),
 ) {
-    val settings = LocalSettings.current
     val deviceSettings = LocalDeviceSettings.current
-    val platform = LocalPlatform.current
-    val reason =
-        unusableReason(
-            deviceSettings,
-            backend,
-            ready,
-            platform.environment.setup,
-            settings.env?.user,
-        )
+    val reason = unusableReason(deviceSettings, backend, ready)
     val caps = Harnesses.desc(harness).caps
     LaunchedEffect(backend, harness, ready) {
         if (ready) deviceSettings.refreshClaudeDefaults(backend, harness)

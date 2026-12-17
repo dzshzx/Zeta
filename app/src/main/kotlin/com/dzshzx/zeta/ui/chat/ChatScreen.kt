@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
@@ -60,8 +59,6 @@ private const val MaxAttachments = 4
 fun ChatScreen(
     onOpenPane: (() -> Unit)?,
     onOpenSettings: () -> Unit,
-    onOpenInstall: () -> Unit,
-    onOpenLogin: (String) -> Unit,
     onOpenRemoteHosts: () -> Unit = {},
     onOpenTasks: (String) -> Unit = {},
     onOpenSwarm: (String) -> Unit = onOpenTasks,
@@ -185,8 +182,6 @@ fun ChatScreen(
                             find = find,
                             paneOpen = paneOpen,
                             flow = flow,
-                            onOpenLogin = onOpenLogin,
-                            onOpenInstall = onOpenInstall,
                             onOpenRemoteHosts = onOpenRemoteHosts,
                             onOpenSettings = onOpenSettings,
                             onOpenSubagent = onOpenSubagent,
@@ -235,8 +230,6 @@ private fun ChatMainContent(
     find: ChatFindState,
     paneOpen: Boolean,
     flow: ChatFlowState,
-    onOpenLogin: (String) -> Unit,
-    onOpenInstall: () -> Unit,
     onOpenRemoteHosts: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSubagent: (String, String) -> Unit,
@@ -253,7 +246,6 @@ private fun ChatMainContent(
                     conversation = conversation,
                     padding = padding,
                     listState = listState,
-                    onOpenLogin = onOpenLogin,
                     find = find,
                     paneOpen = paneOpen,
                     flow = flow,
@@ -269,7 +261,7 @@ private fun ChatMainContent(
     if (deviceSettings.remoteHost(conversation.backend)?.connected == false) {
         DisconnectedMessage(conversation.backend, padding)
     } else {
-        PhoneUnavailable(padding, onOpenInstall, onOpenRemoteHosts, onOpenSettings)
+        NoRemoteHostMessage(padding, onOpenRemoteHosts, onOpenSettings)
     }
 }
 
@@ -316,7 +308,6 @@ private fun ConversationBody(
     conversation: Conversation,
     padding: PaddingValues,
     listState: LazyListState,
-    onOpenLogin: (String) -> Unit,
     find: ChatFindState,
     paneOpen: Boolean,
     flow: ChatFlowState,
@@ -437,10 +428,6 @@ private fun ConversationBody(
                 EmptyState(
                     conversation = conversation,
                     cwd = conversation.cwd,
-                    needsLogin =
-                        conversation.backend == Backends.LOCAL &&
-                            platform.environment.loggedOut(conversation.harness),
-                    onLogin = onOpenLogin,
                     flow = flow,
                     contentPadding = emptyPadding,
                 )

@@ -16,7 +16,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.TaskOutput
@@ -91,7 +90,12 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         transport.awaitCall("new")
         settle(runtime)
         val convId = runtime.bridge.convIdOf(conversation)!!
-        transport.pushChat(convId, full = true, backend = Backends.LOCAL, harness = harness) {
+        transport.pushChat(
+            convId,
+            full = true,
+            backend = Fixtures.workstation.id,
+            harness = harness,
+        ) {
             put("title", "详情生命周期测试")
             put("process", true)
         }
@@ -614,7 +618,7 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         transport.pushChat(
             convId,
             full = true,
-            backend = Backends.LOCAL,
+            backend = Fixtures.workstation.id,
             harness = Harnesses.CLAUDE,
         ) {
             put("title", "任务输出生命周期测试")

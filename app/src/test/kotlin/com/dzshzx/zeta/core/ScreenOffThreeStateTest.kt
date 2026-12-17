@@ -431,15 +431,15 @@ class ScreenOffThreeStateTest {
         assertFalse(parkedRemote.service.active)
         assertFalse(parkedRemote.service.wakeLock)
 
-        val localBusy =
+        val remoteBusy =
             coordinator.reconcile(
                 FocusSnapshot(
                     conversations =
                         listOf(
                             ConversationStatus(
-                                key = "local/s1",
-                                title = "本机",
-                                backend = Backends.LOCAL,
+                                key = "r-1/s1",
+                                title = "远端对话",
+                                backend = "r-1",
                                 active = true,
                                 busy = true,
                             ),
@@ -447,8 +447,8 @@ class ScreenOffThreeStateTest {
                     interactive = false,
                 ),
             )
-        assertTrue(localBusy.service.active)
-        assertTrue(localBusy.service.wakeLock)
+        assertTrue(remoteBusy.service.active)
+        assertFalse(remoteBusy.service.wakeLock)
 
         val phoneBusy =
             coordinator.reconcile(

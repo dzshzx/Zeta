@@ -19,15 +19,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.CameraPhotos
-import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.FileLimits
 import com.dzshzx.zeta.core.PickedFile
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.UriFile
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
-import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -92,102 +89,30 @@ internal fun rememberAttachmentPickers(onPicked: (List<PickedFile>) -> Unit): At
 }
 
 @Composable
-internal fun PhoneUnavailable(
+internal fun NoRemoteHostMessage(
     padding: PaddingValues,
-    onOpenInstall: () -> Unit,
     onOpenRemoteHosts: () -> Unit,
     onOpenSettings: () -> Unit,
-) {
-    val environment = LocalPlatform.current.environment
-    when (environment.setup) {
-        SetupState.Checking ->
-            PageMessage(
-                Modifier.padding(padding),
-                title = Strings.chatCheckingEnv(),
-                loading = true,
-            )
-        SetupState.NoRoot -> NoRootMessage(environment, padding, onOpenRemoteHosts)
-        else ->
-            NoEnvironmentMessage(
-                environment,
-                padding,
-                onOpenInstall,
-                onOpenRemoteHosts,
-                onOpenSettings,
-            )
-    }
-}
-
-@Composable
-private fun NoRootMessage(
-    environment: EnvController,
-    padding: PaddingValues,
-    onOpenRemoteHosts: () -> Unit,
-) {
-    UnavailableMessage(
-        padding = padding,
-        title = Strings.chatNeedRoot(),
-        message = Strings.chatNeedRootBody(),
-        onOpenRemoteHosts = onOpenRemoteHosts,
-        primary =
-            ButtonBarAction(
-                Strings.chatRecheckRoot(),
-                role = ButtonRole.Primary,
-                onClick = environment::checkSetup,
-            ),
-    )
-}
-
-@Composable
-private fun NoEnvironmentMessage(
-    environment: EnvController,
-    padding: PaddingValues,
-    onOpenInstall: () -> Unit,
-    onOpenRemoteHosts: () -> Unit,
-    onOpenSettings: () -> Unit,
-) {
-    UnavailableMessage(
-        padding = padding,
-        title = Strings.chatNoLinuxEnv(),
-        message = Strings.chatNoLinuxEnvBody(),
-        onOpenRemoteHosts = onOpenRemoteHosts,
-        primary =
-            ButtonBarAction(
-                if (environment.ownStatus?.base == true) Strings.chatContinueInstallDebian()
-                else Strings.chatInstallDebian(),
-                role = ButtonRole.Primary,
-                onClick = onOpenInstall,
-            ),
-    ) {
-        ButtonBar(
-            ButtonBarAction(Strings.chatOpenSettings(), onClick = onOpenSettings),
-            ButtonBarAction(Strings.chatRecheckEnv(), onClick = environment::checkSetup),
-        )
-    }
-}
-
-@Composable
-private fun UnavailableMessage(
-    padding: PaddingValues,
-    title: String,
-    message: String,
-    onOpenRemoteHosts: () -> Unit,
-    primary: ButtonBarAction,
-    more: (@Composable () -> Unit)? = null,
 ) {
     val hasRemote = LocalDeviceSettings.current.remoteHosts.isNotEmpty()
-    PageMessage(modifier = Modifier.padding(padding), title = title, message = message) {
+    PageMessage(
+        modifier = Modifier.padding(padding),
+        title = Strings.chatConnectRemote(),
+        message = Strings.setupRemoteAddFooterDirect(),
+    ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (hasRemote) HostSwitcher()
             ButtonBar(
-                if (hasRemote) null
-                else ButtonBarAction(Strings.chatConnectRemote(), onClick = onOpenRemoteHosts),
-                primary,
+                ButtonBarAction(
+                    Strings.chatConnectRemote(),
+                    role = ButtonRole.Primary,
+                    onClick = onOpenRemoteHosts,
+                ),
+                ButtonBarAction(Strings.chatOpenSettings(), onClick = onOpenSettings),
             )
-            more?.invoke()
         }
     }
 }

@@ -14,7 +14,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.showToast
@@ -42,7 +41,7 @@ fun rememberSessionExporter(onSavedMany: () -> Unit = {}): SessionExporter {
     val scope = rememberCoroutineScope()
     // 选保存位置时界面可能被系统重建：要导出的会话号（一行一个）和是不是多选导出记在可保存的状态里
     var savingSessions by rememberSaveable { mutableStateOf<String?>(null) }
-    var savingBackend by rememberSaveable { mutableStateOf(Backends.LOCAL) }
+    var savingBackend by rememberSaveable { mutableStateOf("") }
     var savingBatch by rememberSaveable { mutableStateOf(false) }
     val saveLauncher =
         rememberLauncherForActivityResult(

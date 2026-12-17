@@ -8,13 +8,12 @@ import android.content.Intent
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.LinuxEnvConfig
+import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.testRuntime
+import com.dzshzx.zeta.core.updateRemoteHosts
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -63,23 +62,16 @@ class ScheduleReceiverTest {
         ShadowAlarmManager.reset()
     }
 
+    private val testHostId = "r-00000001"
+
     private fun setupRuntime(): Pair<ZetaRuntime, InMemoryHubTransport> {
-        Settings.of(app).env =
-            LinuxEnvConfig(
-                rootfs = "/data/local/zeta/debian/rootfs",
-                user = "dzshzx",
-                uid = 5000,
-                gid = 5000,
-                home = "/home/dzshzx",
-                defaultCwd = "/workspace/claude",
-            )
         val transport =
             InMemoryHubTransport().apply {
                 onCall("bg.open_and_send") { params ->
                     val cwd = (params["cwd"] as? JsonPrimitive)?.content.orEmpty()
                     buildJsonObject {
                         put("conv_id", "c-sched")
-                        put("backend", Backends.LOCAL)
+                        put("backend", testHostId)
                         put("session_id", "")
                         put("key", "k-sched")
                         put("cwd", cwd)
@@ -90,7 +82,19 @@ class ScheduleReceiverTest {
             }
         val runtime =
             testRuntime(app, transport = transport, registerProcess = true).also(runtimes::add)
-        runtime.platform.environment.setup = SetupState.Ready
+        runtime.deviceSettings.updateRemoteHosts(
+            listOf(
+                RemoteHost(
+                    id = testHostId,
+                    customName = "测试主机",
+                    target = "dzshzx@10.0.0.1",
+                    home = "/home/dzshzx",
+                    defaultCwd = "/workspace/claude",
+                    connected = true,
+                ),
+            ),
+        )
+        runtime.deviceSettings.selectBackend(testHostId)
         return runtime to transport
     }
 
@@ -106,7 +110,7 @@ class ScheduleReceiverTest {
     fun actionFireTriggersScheduleRunnerAndRearmsNextOccurrence() {
         val (runtime, transport) = setupRuntime()
         val rule = ScheduleRule.Daily(LocalTime.of(9, 0))
-        val task = ScheduledTask("daily-1", "每日巡检", "看一下状态", rule, backend = Backends.LOCAL)
+        val task = ScheduledTask("daily-1", "每日巡检", "看一下状态", rule, backend = testHostId)
         ScheduleStore.update(app) { listOf(task) }
 
         val planned = Schedules.nextTrigger(rule, Instant.now(), ZoneId.systemDefault())!!
@@ -139,7 +143,7 @@ class ScheduleReceiverTest {
                 name = "定时备份",
                 prompt = "跑一次",
                 rule = ScheduleRule.Daily(LocalTime.of(10, 0)),
-                backend = Backends.LOCAL,
+                backend = testHostId,
             )
         ScheduleStore.update(app) { listOf(task) }
 

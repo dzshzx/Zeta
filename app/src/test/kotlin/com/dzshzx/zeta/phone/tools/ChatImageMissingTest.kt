@@ -3,7 +3,6 @@ package com.dzshzx.zeta.phone.tools
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.str
 import kotlinx.serialization.json.JsonArray
@@ -25,7 +24,7 @@ class ChatImageMissingTest {
 
     private fun view(kind: String, id: Long): JsonObject =
         PersonalTools.call(
-            CallContext(app, Backends.LOCAL),
+            CallContext(app, "r-1"),
             "view_media",
             buildJsonObject {
                 put("kind", kind)

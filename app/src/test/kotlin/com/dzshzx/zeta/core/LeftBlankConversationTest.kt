@@ -25,7 +25,6 @@ class LeftBlankConversationTest {
 
     @Test
     fun aBlankConversationLeftBeforeItOpenedStaysClosed() {
-        Settings.of(app).env = Fixtures.env
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime =
             testRuntime(
@@ -34,7 +33,9 @@ class LeftBlankConversationTest {
                 keyFactory = { Fixtures.sshKey },
                 keyStore = MemorySshKeyStore(),
             )
-        runtime.platform.environment.setup = SetupState.Ready
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+        runtime.deviceSettings.selectBackend(Fixtures.workstation.id)
+        runtime.conversations.renewBlank()
         try {
             val blank = runtime.conversations.current
             val session =

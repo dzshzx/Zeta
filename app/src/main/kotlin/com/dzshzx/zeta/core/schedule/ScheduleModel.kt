@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core.schedule
 
 import com.dzshzx.zeta.core.AnswerItem
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.NoticeItem
@@ -157,8 +156,8 @@ data class ScheduledTask(
     /** 到点时上一次还没跑完、跳过了几次，以及最近一次跳过的时间。 */
     val skips: Int = 0,
     val lastSkip: Long? = null,
-    /** 在哪台主机上跑（[Backends]）：闹钟都由手机排，到点在这台上起对话。建的时候定，之后不改。 */
-    val backend: String = Backends.LOCAL,
+    /** 在哪台远程主机上跑（[com.dzshzx.zeta.core.RemoteHost.id]）：闹钟都由手机排，到点在这台上起对话。建的时候定，之后不改。 */
+    val backend: String = "",
     /** 使用哪个命令行工具（[Harnesses.ALL] 之一）。 */
     val harness: String = Harnesses.DEFAULT,
     /** 仅 Antigravity：运行时自动批准全部工具调用（不改设备设置）；非 Antigravity 恒为 false。 */
@@ -536,7 +535,7 @@ object Schedules {
         put("enabled", task.enabled)
         task.cwd?.let { put("cwd", it) }
         task.model?.let { put("model", it) }
-        if (task.backend != Backends.LOCAL) put("backend", task.backend)
+        if (task.backend.isNotEmpty()) put("backend", task.backend)
         if (task.harness != Harnesses.DEFAULT) put("harness", task.harness)
         put("permissionMode", task.permissionMode)
         if (Harnesses.allowAll(task.harness, task.allowAll)) put("allowAll", true)
@@ -614,6 +613,7 @@ object Schedules {
         val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
         val prompt = o.str("prompt")?.takeIf { it.isNotBlank() } ?: return null
         val rule = decodeRule(o.obj("rule")) ?: return null
+        val backend = o.str("backend")?.takeIf { it.isNotBlank() && it != "local" } ?: return null
         val harness = Harnesses.normalize(o.str("harness"))
         val rawMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE
         val (permissionMode, allowAll) =
@@ -633,7 +633,7 @@ object Schedules {
             newSession = o.bool("newSession") ?: true,
             sessionId = o.str("sessionId")?.takeIf { it.isNotBlank() },
             onlyOnChange = o.bool("onlyOnChange") == true,
-            backend = o.str("backend")?.takeIf { it.isNotBlank() } ?: Backends.LOCAL,
+            backend = backend,
             harness = harness,
             created = o.long("created") ?: 0L,
             lastRun = decodeRun(o.obj("lastRun")),

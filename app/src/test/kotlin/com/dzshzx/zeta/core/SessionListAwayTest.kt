@@ -24,7 +24,7 @@ class SessionListAwayTest {
     fun backgroundAndForegroundTellTheHub() {
         val transport = InMemoryHubTransport()
         val settings = Settings.of(app)
-        val deviceSettings = DeviceSettingsStore(settings = settings, isLocalDebianReady = { true })
+        val deviceSettings = DeviceSettingsStore(settings = settings)
         val sessionList = SessionList(deviceSettings = deviceSettings)
         val conversations =
             ConversationStore(

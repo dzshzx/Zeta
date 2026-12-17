@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.cliActionNote
@@ -20,7 +19,6 @@ import com.dzshzx.zeta.core.updateCli
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.runConfig
@@ -37,19 +35,12 @@ internal fun CliUpdateRow(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val bridge = LocalHubBridge.current
-    val environment = LocalPlatform.current.environment
     val title = Harnesses.cliName(harness)
     val key = "$backend:$harness"
     val activeBridge = { requireCliBridge(bridge) }
     val runInstall = { activeBridge().installCli(backend, harness) }
     val runUpdate = { activeBridge().updateCli(backend, harness) }
-    val onChanged = {
-        deviceSettings.refreshModelChoices(backend, harness)
-        if (backend == Backends.LOCAL) {
-            environment.checkHealth()
-            environment.refreshAccount()
-        }
-    }
+    val onChanged = { deviceSettings.refreshModelChoices(backend, harness) }
     var busyAction by remember(key) { mutableStateOf<CliAction?>(null) }
     var actionNote by remember(key) { mutableStateOf<String?>(null) }
     val note = actionNote ?: read.failure

@@ -8,7 +8,7 @@ import com.dzshzx.zeta.phone.PhoneTools
 import java.io.File
 
 /**
- * Android 平台协调模块：集中管理本机 Debian 环境、手机工具与虚拟屏宿主、超级岛/胶囊通知、定时任务与本机 `zeta-helper` 执行。
+ * Android 平台协调模块：集中管理手机工具与虚拟屏宿主、超级岛/胶囊通知与定时任务。
  *
  * 与纯中枢状态（[DeviceSettingsStore]、[ConversationStore]）分离，使设置与协议单元测试无需挂载整套 Android 平台依赖。
  */
@@ -19,11 +19,8 @@ internal constructor(
     private val deviceSettingsProvider: () -> DeviceSettingsStore,
     private val conversationsProvider: () -> ConversationStore,
     private val sessionListProvider: () -> SessionList,
-    private val accountsProvider: () -> AccountsStore,
     private val bridgeProvider: () -> HubBridge?,
-    private val onEnvironmentReady: () -> Unit,
     private val deviceNameProvider: () -> String,
-    private val ensureLocalHelper: () -> Result<String>,
     turnEventsOverride: TurnEvents? = null,
     phoneRegistryOverride: PhoneRegistry? = null,
     focusCoordinator: FocusCoordinator = FocusCoordinator(),
@@ -35,20 +32,6 @@ internal constructor(
     /** 这台机器的系统设备名。 */
     val deviceName: String
         get() = deviceNameProvider()
-
-    /** 本机 Linux 环境控制器：检查、安装、维护、SSH、账号登录状态。 */
-    val environment: EnvController by lazy {
-        EnvController(
-            settings = settings,
-            deviceSettings = deviceSettingsProvider(),
-            conversations = conversationsProvider(),
-            accountsStore = accountsProvider(),
-            bridgeProvider = bridgeProvider,
-            onEnvironmentReady = onEnvironmentReady,
-        ) { name ->
-            context.assets.open(name).bufferedReader().use { it.readText() }
-        }
-    }
 
     /** 手机工具与后台虚拟屏宿主。 */
     internal val phoneHost: PhoneHost =
@@ -63,7 +46,6 @@ internal constructor(
             app = context,
             settings = settings,
             conversationsProvider = conversationsProvider,
-            isEnvironmentWorking = { environment.working },
             phoneHostProvider = { phoneHost },
             bridgeProvider = bridgeProvider,
             coordinator = focusCoordinator,
@@ -78,7 +60,6 @@ internal constructor(
             deviceSettings = deviceSettingsProvider(),
             conversations = conversationsProvider(),
             sessionList = sessionListProvider(),
-            whenLocalChecked = ::whenLocalChecked,
             showedResultCard = alerts::showedResultCard,
             bridgeProvider = bridgeProvider,
         )
@@ -86,8 +67,6 @@ internal constructor(
 
     internal val bridgeFoci: List<BridgeFocus>
         get() = phoneHost.bridgeFoci
-
-    private val localHelper = LocalHelper(ensureLocalHelper)
 
     internal fun createOverlayFocus(
         conversations: ConversationStore,
@@ -99,7 +78,7 @@ internal constructor(
             settings = settings,
             conversations = conversations,
             alerts = alerts,
-            hasRoot = { environment.setup != SetupState.NoRoot },
+            hasRoot = { RootExec.hasRoot() },
             conversation = conversation,
             phone = phone,
         )
@@ -112,52 +91,6 @@ internal constructor(
 
     /** 起了对话 [conversation]、还在跑的定时任务或通知触发规则叫什么；不是后台运行起的为 null。 */
     fun unattendedName(conversation: Conversation): String? = scheduleRunner.taskName(conversation)
-
-    /** 手机本机 Debian 单次执行命令的入口；仅对 [Backends.LOCAL] 返回实例。 */
-    fun shell(backend: String): LinuxShell? =
-        if (backend == Backends.LOCAL) settings.env?.let(::EnvShell) else null
-
-    /** 主机 [backend] 依赖手机本机 Debian 且本进程尚未检查过环境时触发检查并在完成后回调 [action]。在主线程调用。 */
-    fun whenLocalChecked(backend: String, action: () -> Unit): Boolean {
-        if (environment.checked || !deviceSettingsProvider().needsDebian(backend)) return false
-        environment.whenChecked(action)
-        return true
-    }
-
-    /** 在手机本机 Debian 上单次执行 `zeta-helper` 子命令；阻塞，别在主线程调用。 */
-    fun helper(
-        subcommand: String,
-        arguments: List<String> = emptyList(),
-        timeoutMs: Long = 30_000,
-        backend: String = Backends.LOCAL,
-    ): HelperResult {
-        val envShell =
-            shell(backend)
-                ?: return HelperResult.Failed(deviceSettingsProvider().unavailableReason(backend))
-        val result = runCatching {
-            localHelper.run(envShell, subcommand, arguments, timeoutMs)
-        }
-            .getOrNull()
-        return HelperResult.of(result)
-    }
-
-    /** 检查本机 Debian 环境是否就绪（供 [DeviceSettingsStore.usable] 判定）。 */
-    fun isLocalDebianReady(): Boolean = settings.env != null && environment.ready
-
-    /** 检查本机 Debian 环境是否正在安装或维护。 */
-    val isEnvironmentWorking: Boolean
-        get() = environment.working
-
-    /** 若尚未就绪则启动一次本机环境检查。 */
-    fun ensureEnvironmentChecked() = environment.ensureChecked()
-
-    /** 本机默认家目录（来自 Debian 环境配置）。 */
-    val localHome: String?
-        get() = settings.env?.home
-
-    /** 本机环境配置里的默认工作目录。 */
-    val localEnvDefaultCwd: String?
-        get() = settings.env?.defaultCwd
 
     fun startServices() {
         scheduleRunner.onAppStart()

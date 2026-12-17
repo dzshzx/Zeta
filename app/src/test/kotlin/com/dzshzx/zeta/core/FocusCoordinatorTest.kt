@@ -45,7 +45,7 @@ class FocusCoordinatorTest {
     private fun conv(
         key: String = "c1",
         title: String = "修 bug",
-        backend: String = Backends.LOCAL,
+        backend: String = "r-1",
         active: Boolean = true,
         busy: Boolean = true,
         backgroundTasks: Int = 0,
@@ -87,7 +87,7 @@ class FocusCoordinatorTest {
             )
         assertTrue(progress.service.active)
         assertTrue(progress.service.busy)
-        assertTrue(progress.service.wakeLock)
+        assertFalse(progress.service.wakeLock)
         assertEquals("焦点态不构造普通保活 running 列表", emptyList<String>(), progress.service.running)
         val live = (progress.service.focus as AgentFocus.Progress).live
         assertEquals("c1", live.key)
@@ -250,16 +250,16 @@ class FocusCoordinatorTest {
         assertFalse(waitingOnly.service.wakeLock)
         assertNull(waitingOnly.liveTickDelayMs)
 
-        val localBgTasks =
+        val remoteBgTasksOnly =
             coordinator.reconcile(
                 FocusSnapshot(
                     conversations = listOf(conv(active = true, busy = false, backgroundTasks = 1)),
                 ),
             )
-        assertTrue(localBgTasks.service.active)
-        assertTrue(localBgTasks.service.busy)
-        assertTrue(localBgTasks.service.wakeLock)
-        assertNull(localBgTasks.liveTickDelayMs)
+        assertTrue(remoteBgTasksOnly.service.active)
+        assertTrue(remoteBgTasksOnly.service.busy)
+        assertFalse(remoteBgTasksOnly.service.wakeLock)
+        assertNull(remoteBgTasksOnly.liveTickDelayMs)
 
         val remoteBgTasks =
             coordinator.reconcile(
@@ -308,14 +308,14 @@ class FocusCoordinatorTest {
                             conv(key = "remote-1", backend = "r-1", active = true, busy = true),
                             conv(
                                 key = "local-1",
-                                backend = Backends.LOCAL,
+                                backend = "r-1",
                                 active = true,
                                 busy = true,
                             ),
                         ),
                 ),
             )
-        assertTrue(localAndRemote.service.wakeLock)
+        assertFalse(localAndRemote.service.wakeLock)
     }
 
     @Test

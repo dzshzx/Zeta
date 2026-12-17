@@ -50,8 +50,6 @@ class ChatCoreImagesTest : ComposeUiTest() {
                 ChatScreen(
                     onOpenPane = {},
                     onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
                 )
             }
         }

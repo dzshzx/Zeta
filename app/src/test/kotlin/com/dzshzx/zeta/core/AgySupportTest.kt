@@ -19,10 +19,7 @@ import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.settings.choiceEntries
-import com.dzshzx.zeta.ui.setup.bottomLoginHarness
-import com.dzshzx.zeta.ui.setup.pendingLoginHarnesses
 import com.dzshzx.zeta.ui.setup.probeSummary
-import java.io.File
 import java.time.LocalTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -33,7 +30,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
@@ -45,151 +41,7 @@ import org.robolectric.annotation.Config
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
 class AgySupportTest {
-    @get:Rule val tempRule = TestDir("zeta-agy-test")
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private val temp: File
-        get() = tempRule.file
-
-    @Test
-    fun envStatusAndInstallCliSteps() {
-        val base = EnvStatus(base = true, tools = true, user = "zeta", claude = false, agy = false)
-        assertFalse(base.complete)
-        assertTrue(base.copy(claude = true).complete)
-        assertTrue(base.copy(agy = true).complete)
-        assertTrue(base.copy(codex = true).complete)
-        assertTrue(base.copy(claude = true, agy = true).complete)
-        assertEquals(listOf(Harnesses.AGY), base.copy(agy = true).harnesses)
-        assertEquals(listOf(Harnesses.CODEX), base.copy(codex = true).harnesses)
-        assertEquals(
-            listOf(Harnesses.CLAUDE, Harnesses.AGY),
-            base.copy(claude = true, agy = true).harnesses,
-        )
-        assertEquals(
-            InstallStep.entries.filter { it !in setOf(InstallStep.Agy, InstallStep.Codex) },
-            InstallCli.Claude.steps(),
-        )
-        assertEquals(
-            InstallStep.entries.filter { it !in setOf(InstallStep.Claude, InstallStep.Codex) },
-            InstallCli.Agy.steps(),
-        )
-        assertEquals(
-            InstallStep.entries.filter { it !in setOf(InstallStep.Claude, InstallStep.Agy) },
-            InstallCli.Codex.steps(),
-        )
-        assertEquals(InstallStep.entries, InstallCli.Both.steps())
-        assertEquals(listOf(Harnesses.CLAUDE), InstallCli.Claude.harnesses())
-        assertEquals(listOf(Harnesses.AGY), InstallCli.Agy.harnesses())
-        assertEquals(listOf(Harnesses.CODEX), InstallCli.Codex.harnesses())
-        assertEquals(
-            listOf(Harnesses.CLAUDE, Harnesses.AGY, Harnesses.CODEX),
-            InstallCli.Both.harnesses(),
-        )
-        assertEquals(
-            listOf(Harnesses.CLAUDE, Harnesses.AGY, Harnesses.CODEX),
-            pendingLoginHarnesses(InstallCli.Both) { false },
-        )
-        assertEquals(
-            listOf(Harnesses.AGY, Harnesses.CODEX),
-            pendingLoginHarnesses(InstallCli.Both) { it == Harnesses.CLAUDE },
-        )
-        assertEquals(
-            listOf(Harnesses.CLAUDE, Harnesses.CODEX),
-            pendingLoginHarnesses(InstallCli.Both) { it == Harnesses.AGY },
-        )
-        assertTrue(pendingLoginHarnesses(InstallCli.Both) { true }.isEmpty())
-    }
-
-    @Test
-    fun bottomLoginButtonOnlyForSingleCli() {
-        assertEquals(Harnesses.AGY, bottomLoginHarness(InstallCli.Agy) { false })
-        assertNull(bottomLoginHarness(InstallCli.Agy) { true })
-        assertNull(bottomLoginHarness(InstallCli.Both) { false })
-        assertNull(bottomLoginHarness(InstallCli.Both) { it == Harnesses.CLAUDE })
-    }
-
-    @Test
-    fun androidSetupStatusReportsClaudeAndAgy() {
-        val rootfs = File(temp, "rootfs")
-        File(rootfs, "bin").mkdirs()
-        File(rootfs, "usr/bin").mkdirs()
-        File(rootfs, "etc").mkdirs()
-        for (tool in listOf("bin/bash", "usr/bin/setpriv", "usr/bin/sudo")) {
-            File(rootfs, tool).apply {
-                writeText("#!/bin/sh\n")
-                setExecutable(true)
-            }
-        }
-        File(rootfs, "etc/passwd").writeText("zeta:x:5000:5000::/home/zeta:/bin/bash\n")
-        val localBin = File(rootfs, "home/zeta/.local/bin").apply { mkdirs() }
-        val agyBin =
-            File(localBin, "agy").apply {
-                writeText("#!/bin/sh\n")
-                setExecutable(true)
-            }
-        val bb =
-            File(temp, "bb").apply {
-                writeText("#!/bin/sh\ncmd=\$1; shift; exec \"\$cmd\" \"\$@\"\n")
-                setExecutable(true)
-            }
-        val outOnlyAgy = runAsset("zeta_setup_android.sh", bb.path, "status", temp.path)
-        assertTrue(outOnlyAgy, outOnlyAgy.contains("claude=0\n"))
-        assertTrue(outOnlyAgy, outOnlyAgy.contains("agy=1\n"))
-
-        File(localBin, "claude").apply {
-            writeText("#!/bin/sh\n")
-            setExecutable(true)
-        }
-        agyBin.delete()
-        val outOnlyClaude = runAsset("zeta_setup_android.sh", bb.path, "status", temp.path)
-        assertTrue(outOnlyClaude, outOnlyClaude.contains("claude=1\n"))
-        assertTrue(outOnlyClaude, outOnlyClaude.contains("agy=0\n"))
-    }
-
-    @Test
-    fun debianAgySettingsHookMergePreservesExistingKeys() {
-        TestDeps.requireJq()
-        val home = File(temp, "home")
-        val bin = File(home, ".local/bin").apply { mkdirs() }
-        File(bin, "agy").apply {
-            writeText("#!/bin/sh\necho 1.5.18\n")
-            setExecutable(true)
-        }
-        val settingsFile =
-            File(home, ".gemini/antigravity-cli/settings.json").apply { parentFile.mkdirs() }
-        settingsFile.writeText(
-            """{"model":"gemini-2.5-pro","hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"custom-guard"}]}],""" +
-                """"SessionStart":[{"hooks":[{"type":"command","command":"other-start"}]},""" +
-                """{"hooks":[{"type":"command","command":"~/.cache/zeta/bin/zeta-helper session-start"}]}]}}""",
-        )
-        val script = File("src/main/assets/zeta_setup_debian.sh").absolutePath
-        repeat(2) {
-            runChecked(
-                listOf(
-                    "env",
-                    "-i",
-                    "HOME=${home.path}",
-                    "PATH=${bin.path}:${TestDeps.searchPath}",
-                    "bash",
-                    script,
-                    "agy",
-                ),
-            )
-        }
-        val merged = Json.parseToJsonElement(settingsFile.readText()).jsonObject
-        assertEquals("gemini-2.5-pro", merged.str("model"))
-        val hooks = merged.obj("hooks")!!
-        assertEquals(1, hooks.arr("PreToolUse")!!.size)
-        val commands =
-            hooks.arr("SessionStart")!!.map {
-                it.jsonObject.arr("hooks")!!.single().jsonObject.str("command").orEmpty()
-            }
-        assertEquals(2, commands.size)
-        assertEquals("other-start", commands[0])
-        assertTrue(
-            commands[1],
-            commands[1].contains("zeta-helper") && commands[1].contains("session-start"),
-        )
-    }
 
     @Test
     fun remoteHostProbeAcceptsAgyOnlyOrBoth() {
@@ -243,14 +95,15 @@ class AgySupportTest {
 
     @Test
     fun settingsDefaultHarnessAndSessionSummaryHarness() {
+        val backend = Fixtures.workstation.id
         testDeviceHarness(app).use { h ->
-            assertEquals(Harnesses.CLAUDE, h.deviceSettings.defaultHarness(Backends.LOCAL))
-            h.deviceSettings.setDefaultHarnessIfUnset(Backends.LOCAL, Harnesses.AGY)
-            assertEquals(Harnesses.AGY, h.deviceSettings.defaultHarness(Backends.LOCAL))
-            h.deviceSettings.setDefaultHarnessIfUnset(Backends.LOCAL, Harnesses.CLAUDE)
-            assertEquals(Harnesses.AGY, h.deviceSettings.defaultHarness(Backends.LOCAL))
-            h.deviceSettings.setDefaultHarness(Backends.LOCAL, Harnesses.CLAUDE)
-            assertEquals(Harnesses.CLAUDE, h.deviceSettings.defaultHarness(Backends.LOCAL))
+            assertEquals(Harnesses.CLAUDE, h.deviceSettings.defaultHarness(backend))
+            h.deviceSettings.setDefaultHarnessIfUnset(backend, Harnesses.AGY)
+            assertEquals(Harnesses.AGY, h.deviceSettings.defaultHarness(backend))
+            h.deviceSettings.setDefaultHarnessIfUnset(backend, Harnesses.CLAUDE)
+            assertEquals(Harnesses.AGY, h.deviceSettings.defaultHarness(backend))
+            h.deviceSettings.setDefaultHarness(backend, Harnesses.CLAUDE)
+            assertEquals(Harnesses.CLAUDE, h.deviceSettings.defaultHarness(backend))
         }
 
         val agySession =
@@ -259,23 +112,20 @@ class AgySupportTest {
                         """{"id":"agy-1","file":"/f/agy-1.jsonl","cwd":"/workspace","title":"Agy 会话","harness":"agy"}""",
                     )
                     .jsonObject,
-                Backends.LOCAL,
+                backend,
             )!!
         assertEquals(Harnesses.AGY, agySession.harness)
         val defaultSession =
             sessionSummaryOf(
                 Json.parseToJsonElement("""{"id":"c-1","file":"/f/c-1.jsonl"}""").jsonObject,
-                Backends.LOCAL,
+                backend,
             )!!
         assertEquals(Harnesses.CLAUDE, defaultSession.harness)
     }
 
     @Test
     fun newConversationSwitchesHarnessAndPassesPhoneMcpOptions() {
-        Settings.of(app).apply {
-            env = Fixtures.env
-            phoneTools = true
-        }
+        Settings.of(app).apply { phoneTools = true }
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime =
             testRuntime(
@@ -284,7 +134,9 @@ class AgySupportTest {
                 keyFactory = { Fixtures.sshKey },
                 keyStore = MemorySshKeyStore(),
             )
-        runtime.platform.environment.setup = SetupState.Ready
+        val backend = Fixtures.workstation.id
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+        runtime.deviceSettings.selectBackend(backend)
         try {
             runtime.conversations.renewBlank()
             val conv = runtime.conversations.current
@@ -303,7 +155,7 @@ class AgySupportTest {
                     listOf(
                         buildJsonObject {
                             put("conv_id", convId)
-                            put("backend", Backends.LOCAL)
+                            put("backend", backend)
                             put("harness", Harnesses.AGY)
                             put("can_switch_harness", true)
                             put("key", "k-agy")
@@ -323,7 +175,7 @@ class AgySupportTest {
                     listOf(
                         buildJsonObject {
                             put("conv_id", convId)
-                            put("backend", Backends.LOCAL)
+                            put("backend", backend)
                             put("harness", Harnesses.CLAUDE)
                             put("can_switch_harness", true)
                             put("key", "k-agy")
@@ -343,7 +195,6 @@ class AgySupportTest {
 
     @Test
     fun setHarnessDelegatesToHubWithoutMutatingLocalStateBeforeProjection() {
-        Settings.of(app).env = Fixtures.env
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime =
             testRuntime(
@@ -352,11 +203,13 @@ class AgySupportTest {
                 keyFactory = { Fixtures.sshKey },
                 keyStore = MemorySshKeyStore(),
             )
-        runtime.platform.environment.setup = SetupState.Ready
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+        runtime.deviceSettings.selectBackend(Fixtures.workstation.id)
         try {
             runtime.conversations.renewBlank()
             val conv = runtime.conversations.current
             assertEquals(Harnesses.CLAUDE, conv.harness)
+            transport.clearCalls()
 
             conv.setHarness(Harnesses.AGY)
             val opened = transport.awaitCall("new")
@@ -465,12 +318,13 @@ class AgySupportTest {
                     )
                 }
         val bridge = HubBridge { transport }
+        val backend = Fixtures.workstation.id
         try {
-            assertEquals("1.5.18", bridge.cliVersion(Backends.LOCAL, Harnesses.AGY))
-            val updated = bridge.updateCli(Backends.LOCAL, Harnesses.AGY)
+            assertEquals("1.5.18", bridge.cliVersion(backend, Harnesses.AGY))
+            val updated = bridge.updateCli(backend, Harnesses.AGY)
             assertTrue(updated.ok)
             assertEquals("1.5.18", updated.version)
-            val installed = bridge.installCli(Backends.LOCAL, Harnesses.AGY)
+            val installed = bridge.installCli(backend, Harnesses.AGY)
             assertTrue(installed.ok)
             assertEquals("1.5.20", installed.version)
         } finally {
@@ -481,6 +335,7 @@ class AgySupportTest {
 
     @Test
     fun scheduleNotifyAndAssistantSupportAgyHarness() {
+        val backend = Fixtures.workstation.id
         val daily = ScheduleRule.Daily(LocalTime.of(9, 0))
         val draft =
             TaskDraft(
@@ -491,7 +346,7 @@ class AgySupportTest {
                 harness = Harnesses.AGY,
             )
         val task =
-            Schedules.toTask(draft, 1000L, Backends.LOCAL, id = "t1")
+            Schedules.toTask(draft, 1000L, backend, id = "t1")
                 .copy(sessionId = "11111111-2222-3333-4444-555555555555")
         val decodedTask = Schedules.decode(Schedules.encode(listOf(task))).single()
         assertEquals(Harnesses.AGY, decodedTask.harness)
@@ -514,7 +369,7 @@ class AgySupportTest {
                 prompt = "处理通知",
                 harness = Harnesses.AGY,
             )
-        val rule = NotifyRules.toRule(ruleDraft, 2000L, Backends.LOCAL, id = "r1")
+        val rule = NotifyRules.toRule(ruleDraft, 2000L, backend, id = "r1")
         val decodedRule = NotifyRules.decode(NotifyRules.encode(listOf(rule))).single()
         assertEquals(Harnesses.AGY, decodedRule.harness)
 
@@ -614,15 +469,5 @@ class AgySupportTest {
         assertEquals("medium", parsed.plannerEffort)
         assertEquals("gemini-4-neon", parsed.executorModel)
         assertEquals("low", parsed.executorEffort)
-    }
-
-    private fun runAsset(name: String, vararg args: String): String =
-        runChecked(listOf("sh", "src/main/assets/$name") + args)
-
-    private fun runChecked(cmd: List<String>): String {
-        val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
-        val result = RootExec.capture(proc, null, 15_000, onTimeout = { it.destroyForcibly() })
-        assertEquals(result.stdout, 0, result.exitCode)
-        return result.stdout
     }
 }

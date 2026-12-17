@@ -52,7 +52,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [37])
 class ComposerDraftsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private val cwd = Fixtures.env.defaultCwd
+    private val cwd = Fixtures.workstation.defaultCwd
 
     private class DraftBackend {
         private val lock = Any()
@@ -208,7 +208,7 @@ class ComposerDraftsTest {
         attachBridge: Boolean = true,
         configureTransport: (InMemoryHubTransport) -> Unit = {},
     ): Harness {
-        val settings = Settings.of(app).apply { env = Fixtures.env }
+        val settings = Settings.of(app)
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         backend.install(transport)
         configureTransport(transport)
@@ -217,8 +217,6 @@ class ComposerDraftsTest {
         val deviceSettings =
             DeviceSettingsStore(
                 settings = settings,
-                isLocalDebianReady = { true },
-                localEnvDefaultCwdProvider = { cwd },
                 bridgeProvider = { bridge },
             )
         lateinit var conversations: ConversationStore
@@ -246,6 +244,8 @@ class ComposerDraftsTest {
                 transport
             }
         bridge.bindClient(transport)
+        deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+        deviceSettings.selectBackend(Fixtures.workstation.id)
         if (attachBridge) {
             sessionList.attachHubBridge(bridge)
             drafts.attachHubBridge(bridge)

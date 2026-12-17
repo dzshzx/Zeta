@@ -22,7 +22,6 @@ import com.dzshzx.zeta.phone.tools.PersonalTools
 /** 权限页上的一项。 */
 enum class PermissionId {
     Root,
-    Linux,
     Accessibility,
     Battery,
     BackgroundStart,
@@ -70,15 +69,10 @@ data class PermissionSnapshot(
 
 /** 权限评估所需的非系统快照输入（便于纯 JVM 单元测试）。 */
 data class PermissionEvalInput(
-    val setup: SetupState,
+    val hasRoot: Boolean?,
     val phoneTools: Boolean,
     val hasEnabledSchedules: Boolean,
     val hasEnabledNotifyRules: Boolean,
-    val defaultHarness: String = Harnesses.DEFAULT,
-    val accountLoggedIn: Boolean? = null,
-    val user: String? = null,
-    val accountEmail: String? = null,
-    val accountRelay: String? = null,
 )
 
 /** 单项权限评估后的细分状态，由界面层映射成标题、摘要与状态值。 */
@@ -88,15 +82,6 @@ sealed interface PermissionDetail {
     data object RootReady : PermissionDetail
 
     data object RootMissing : PermissionDetail
-
-    data object LinuxNeedsRoot : PermissionDetail
-
-    data object LinuxNotInstalled : PermissionDetail
-
-    data class LinuxSignedOut(val harness: String) : PermissionDetail
-
-    data class LinuxReady(val user: String?, val email: String?, val relay: String?) :
-        PermissionDetail
 
     data object AccessibilityConnected : PermissionDetail
 
@@ -243,32 +228,18 @@ object PermissionHealthCore {
 
     fun input(
         settings: com.dzshzx.zeta.core.Settings,
-        deviceSettings: DeviceSettingsStore,
-        environment: EnvController,
-    ): PermissionEvalInput {
-        val harness = deviceSettings.defaultHarness(Backends.LOCAL)
-        val account = environment.account(harness)
-        return PermissionEvalInput(
-            setup = environment.setup,
+        hasRoot: Boolean?,
+    ): PermissionEvalInput =
+        PermissionEvalInput(
+            hasRoot = hasRoot,
             phoneTools = settings.phoneTools,
             hasEnabledSchedules = ScheduleStore.observed.any { it.enabled },
             hasEnabledNotifyRules = NotifyRuleStore.observed.any { it.enabled },
-            defaultHarness = harness,
-            accountLoggedIn = account?.loggedIn,
-            user = settings.env?.user,
-            accountEmail = account?.email,
-            accountRelay = account?.relay,
         )
-    }
 
-    /** 评估全部 12 项权限的状态、是否可经 root 修复与细分状态。顺序先常用后少用。 */
+    /** 评估全部权限的状态、是否可经 root 修复与细分状态。顺序先常用后少用。 */
     fun evaluate(snapshot: PermissionSnapshot?, input: PermissionEvalInput): List<PermissionCheck> {
-        val root: Boolean? =
-            when (input.setup) {
-                SetupState.Checking -> null
-                SetupState.NoRoot -> false
-                else -> true
-            }
+        val root: Boolean? = input.hasRoot
         if (snapshot == null) {
             val pendingIds =
                 listOf(
@@ -282,14 +253,13 @@ object PermissionHealthCore {
                     PermissionId.ExactAlarm,
                     PermissionId.NotificationListener,
                 )
-            return listOf(evalRoot(root), evalLinux(input)) +
+            return listOf(evalRoot(root)) +
                 pendingIds.map {
                     PermissionCheck(it, PermissionStatus.Checking, false, PermissionDetail.Checking)
                 }
         }
         return listOfNotNull(
             evalRoot(root),
-            evalLinux(input),
             evalAccessibility(snapshot, input.phoneTools, root),
             evalBattery(snapshot, root),
             evalBackgroundStart(snapshot, root),
@@ -325,51 +295,6 @@ object PermissionHealthCore {
                     false,
                     PermissionDetail.RootMissing,
                 )
-        }
-
-    private fun evalLinux(input: PermissionEvalInput): PermissionCheck =
-        when (input.setup) {
-            SetupState.Checking ->
-                PermissionCheck(
-                    PermissionId.Linux,
-                    PermissionStatus.Checking,
-                    false,
-                    PermissionDetail.Checking,
-                )
-            SetupState.NoRoot ->
-                PermissionCheck(
-                    PermissionId.Linux,
-                    PermissionStatus.Idle,
-                    false,
-                    PermissionDetail.LinuxNeedsRoot,
-                )
-            SetupState.NoEnvironment ->
-                PermissionCheck(
-                    PermissionId.Linux,
-                    PermissionStatus.Missing,
-                    false,
-                    PermissionDetail.LinuxNotInstalled,
-                )
-            SetupState.Ready ->
-                if (input.accountLoggedIn == false) {
-                    PermissionCheck(
-                        PermissionId.Linux,
-                        PermissionStatus.Attention,
-                        false,
-                        PermissionDetail.LinuxSignedOut(input.defaultHarness),
-                    )
-                } else {
-                    PermissionCheck(
-                        PermissionId.Linux,
-                        PermissionStatus.Ready,
-                        false,
-                        PermissionDetail.LinuxReady(
-                            input.user,
-                            input.accountEmail,
-                            input.accountRelay,
-                        ),
-                    )
-                }
         }
 
     private fun evalAccessibility(
@@ -673,8 +598,7 @@ object PermissionHealthCore {
                     "for p in \$4; do pm grant --user \"\$3\" \"\$2\" \"\$p\"; done",
                     listOf(packageName, userId, HealthSummary.PERMISSIONS.joinToString(" ")),
                 )
-            PermissionId.Root,
-            PermissionId.Linux -> null
+            PermissionId.Root -> null
         }
 
     /** 经 root 修好 [id]（在后台线程调用）。只改 Zeta 自己的条目；返回执行后它是否好了。 */
@@ -707,8 +631,7 @@ object PermissionHealthCore {
             PermissionId.NotificationListener -> ZetaNotificationListener.granted(app)
             PermissionId.Microphone -> snapshot(app).microphone
             PermissionId.Health -> HealthReader.granted(app).containsAll(HealthSummary.PERMISSIONS)
-            PermissionId.Root,
-            PermissionId.Linux -> false
+            PermissionId.Root -> false
         }
 
     private fun runScript(spec: RootFixSpec) {

@@ -40,17 +40,6 @@ sealed interface AppPage {
         val harness: String? = null,
     ) : AppPage
 
-    @Serializable data object Linux : AppPage
-
-    @Serializable data object Ssh : AppPage
-
-    @Serializable data object DiskImage : AppPage
-
-    @Serializable data object Install : AppPage
-
-    @Serializable
-    data class Login(val harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT) : AppPage
-
     @Serializable data object RemoteHosts : AppPage
 
     @Serializable data class Tasks(val scope: String, val task: String? = null) : AppPage
@@ -99,11 +88,9 @@ class PageStack(pages: List<AppPage> = emptyList()) {
         pages = pages.dropLast(1)
     }
 
-    /** 全部收起。[keepSetup] 时安装和登录两页留着：它们在进行时不打断。 */
-    fun closeAll(keepSetup: Boolean) {
-        pages =
-            if (keepSetup) pages.filter { it == AppPage.Install || it is AppPage.Login }
-            else emptyList()
+    /** 全部收起。 */
+    fun closeAll() {
+        pages = emptyList()
     }
 
     companion object {

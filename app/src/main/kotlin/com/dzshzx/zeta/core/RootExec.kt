@@ -22,13 +22,6 @@ class CommandResult(val exitCode: Int, val stdout: String, val stderr: String) {
             ?: stderr.ifBlank { stdout }.trim().ifBlank { Strings.coreFailed() }
     }
 
-    /** 进手机 Debian 跑的命令没跑成时给人看的原因：超时、stderr 的末尾，都没有时是 [fallback]（默认说退出码）。 */
-    fun debianProblem(
-        fallback: () -> String = { Strings.coreHostDebianExit(exitCode.toString()) },
-    ): String =
-        if (timedOut) Strings.coreHostDebianTimeout()
-        else stderr.trim().takeLast(200).ifEmpty(fallback)
-
     companion object {
         const val TIMEOUT = "timeout"
         const val ERROR_PREFIX = "@zeta error "
@@ -41,10 +34,7 @@ class BytesResult(val exitCode: Int, val stdout: ByteArray, val stderr: String) 
         get() = exitCode == -1 && stderr == CommandResult.TIMEOUT
 }
 
-/**
- * 纯 Android 侧的 root 执行层：进程启动、输出捕获、超时查杀与 BusyBox 包装，不涉及 Debian 镜像挂载。 手机工具、无障碍守护、权限修复、应用更新等纯 Android
- * 功能走这里；需要碰 Debian 镜像或 rootfs 的脚本走 [LinuxEnv]。
- */
+/** Android 侧的 root 执行层：进程启动、输出捕获、超时查杀与 BusyBox 包装。 手机工具、无障碍守护、权限修复、应用更新等 Android root 能力走这里。 */
 object RootExec {
     /** 找到 root 管理器自带的 BusyBox（KernelSU / Magisk / APatch）；找不到以 126 退出。 */
     const val FIND_BUSYBOX =
@@ -61,8 +51,8 @@ object RootExec {
     fun quote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 
     /**
-     * 给 `su -c` 的整段脚本：在 Android 一侧（全局挂载命名空间）用管理器的 BusyBox 执行 [script]，不触发 Debian 镜像挂载。 脚本收到的 $1 是
-     * BusyBox 的路径，后面是 [arguments]。
+     * 给 `su -c` 的整段脚本：在 Android 全局挂载命名空间里用管理器的 BusyBox 执行 [script]。 脚本收到的 $1 是 BusyBox 的路径，后面是
+     * [arguments]。
      */
     fun busyboxScript(script: String, vararg arguments: String): String =
         FIND_BUSYBOX + busyboxInvocation(script, "zeta-root", *arguments)
@@ -78,14 +68,14 @@ object RootExec {
             " $argv0 \"\$BB\"" +
             arguments.joinToString("") { " " + quote(it) }
 
-    /** 仅用纯 BusyBox 结束 [pid] 及其全部子进程，不触发 Debian 镜像挂载。 */
+    /** 用 BusyBox 结束 [pid] 及其全部子进程。 */
     internal fun killTreeScript(pid: Int): String =
         FIND_BUSYBOX +
             "kt() { for c in \$(\"\$BB\" pgrep -P \"\$1\"); do kt \"\$c\"; done; kill -9 \"\$1\" 2>/dev/null; }; kt $pid"
 
     /**
-     * 结束一个经 su 启动的进程，连同它派生的子进程。 这些进程以 root 或 Debian 里的用户身份运行，应用自己发的信号到不了它们，[Process.destroy]
-     * 只是关掉管道，所以要再经 root 去杀。
+     * 结束一个经 su 启动的进程，连同它派生的子进程。 这些进程以 root 身份运行，应用自己发的信号到不了它们，[Process.destroy] 只是关掉管道，所以要再经 root
+     * 去杀。
      */
     fun kill(process: Process) {
         val pid = Regex("pid=(\\d+)").find(process.toString())?.groupValues?.get(1)?.toIntOrNull()
@@ -108,7 +98,7 @@ object RootExec {
     fun start(script: String, mergeStderr: Boolean = true): Process =
         ProcessBuilder("su", "-c", script).redirectErrorStream(mergeStderr).start()
 
-    /** 以 root 在 Android 侧直接执行一段脚本（不进 Debian）。[stdin] 不进命令行，别的进程从进程列表里看不到。 */
+    /** 以 root 在 Android 侧直接执行一段脚本。[stdin] 不进命令行，别的进程从进程列表里看不到。 */
     fun run(script: String, timeoutMs: Long = 15_000, stdin: String? = null): CommandResult =
         capture(start(script, mergeStderr = false), stdin?.toByteArray(), timeoutMs)
 

@@ -56,7 +56,6 @@ class InterruptedAlertTest {
                 target = target,
                 home = home.path,
                 defaultCwd = home.path,
-                via = RemoteHost.Via.Direct,
                 hostKey = server.hostKey,
                 connected = true,
             )

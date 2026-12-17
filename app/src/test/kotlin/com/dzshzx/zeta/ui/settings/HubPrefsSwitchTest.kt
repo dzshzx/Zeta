@@ -43,7 +43,7 @@ class HubPrefsSwitchTest : ComposeUiTest() {
         compose.setContent {
             ProvideAppModules(runtime) {
                 ZetaTheme {
-                    SettingsScreen(onBack = {}, onOpenLinux = {})
+                    SettingsScreen(onBack = {})
                 }
             }
         }

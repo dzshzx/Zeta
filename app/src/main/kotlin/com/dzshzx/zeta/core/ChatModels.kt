@@ -282,8 +282,8 @@ data class SessionSummary(
     val external: Boolean = false,
     /** 已归档：不在主列表里显示。 */
     val archived: Boolean = false,
-    /** 会话记录在哪台主机上（[Backends]）。 */
-    val backend: String = Backends.LOCAL,
+    /** 会话记录在哪台远程主机上（[RemoteHost.id]）。 */
+    val backend: String = "",
     /** 有还活着的 Claude Code 进程（Zeta 托管的、终端里的都算）；为假是已结束的会话，侧栏里灰着显示。 */
     val live: Boolean = true,
     /** [preview] 是核心写的（第一句话只有图）时它的种类码；是用户原话时为空。 */
@@ -304,9 +304,8 @@ data class SessionSummary(
         get() = pinKey(backend, id)
 
     companion object {
-        /** 置顶记的键：手机本机就是会话号，远程主机带主机编号和 /，各台主机的置顶分得开。 */
-        fun pinKey(backend: String, id: String): String =
-            if (backend == Backends.LOCAL) id else "$backend/$id"
+        /** 置顶记的键：带主机编号和 /，各台主机的置顶分得开。 */
+        fun pinKey(backend: String, id: String): String = "$backend/$id"
     }
 }
 

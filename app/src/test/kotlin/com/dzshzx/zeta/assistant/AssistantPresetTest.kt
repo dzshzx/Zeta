@@ -4,12 +4,11 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.testRuntime
+import com.dzshzx.zeta.core.updateRemoteHosts
 import com.dzshzx.zeta.ui.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -27,7 +26,6 @@ class AssistantPresetTest {
 
     @Test
     fun presetAppliesToThisConversationOnly() {
-        Settings.of(app).env = Fixtures.env
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime =
             testRuntime(
@@ -36,14 +34,15 @@ class AssistantPresetTest {
                 keyFactory = { Fixtures.sshKey },
                 keyStore = MemorySshKeyStore(),
             )
-        runtime.platform.environment.setup = SetupState.Ready
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
         try {
             val conversation =
                 Conversation(
                     runtime.conversations,
-                    "/workspace/claude",
+                    Fixtures.workstation.defaultCwd,
                     sessionId = null,
                     title = "",
+                    backend = Fixtures.workstation.id,
                 )
             conversation.startOutsideChat(
                 "hi",
@@ -58,9 +57,10 @@ class AssistantPresetTest {
             val other =
                 Conversation(
                     runtime.conversations,
-                    "/workspace/claude",
+                    Fixtures.workstation.defaultCwd,
                     sessionId = null,
                     title = "",
+                    backend = Fixtures.workstation.id,
                 )
             assertNull(other.model)
             assertNull(other.effort)
@@ -71,7 +71,6 @@ class AssistantPresetTest {
 
     @Test
     fun unsetFollowsClaudeCode() {
-        Settings.of(app).env = Fixtures.env
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime =
             testRuntime(
@@ -80,16 +79,17 @@ class AssistantPresetTest {
                 keyFactory = { Fixtures.sshKey },
                 keyStore = MemorySshKeyStore(),
             )
-        runtime.platform.environment.setup = SetupState.Ready
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
         try {
             assertNull(runtime.settings.assistantModel)
             assertNull(runtime.settings.assistantEffort)
             val conversation =
                 Conversation(
                     runtime.conversations,
-                    "/workspace/claude",
+                    Fixtures.workstation.defaultCwd,
                     sessionId = null,
                     title = "",
+                    backend = Fixtures.workstation.id,
                 )
             conversation.startOutsideChat(
                 "hi",

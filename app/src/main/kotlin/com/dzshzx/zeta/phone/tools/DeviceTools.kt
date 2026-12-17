@@ -132,7 +132,7 @@ internal object DeviceTools : PhoneToolGroup {
                     prop(
                         "path",
                         "string",
-                        "install: the .apk as a path in your Linux environment on this phone (/workspace/..., ~/...) or an Android path (/sdcard/...).",
+                        "install: the .apk as an Android path on this phone (/sdcard/... or /data/local/tmp/...).",
                     )
                     prop("keep_data", "boolean", "uninstall: keep the app's data (default false).")
                     prop("hours", "integer", "usage, recent: look back 1-24 hours (default 24).")

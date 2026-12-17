@@ -25,7 +25,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.PermissionSnapshot
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.diag.DiagEntries
@@ -37,7 +36,6 @@ import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.diag.DiagnosticsCore
 import com.dzshzx.zeta.core.diag.HubExit
 import com.dzshzx.zeta.core.diag.HubExitLog
-import com.dzshzx.zeta.core.diag.LinuxProbe
 import com.dzshzx.zeta.core.diag.LogFile
 import com.dzshzx.zeta.core.diag.LogKind
 import com.dzshzx.zeta.core.diag.Redact
@@ -46,7 +44,6 @@ import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.LocalWrapLines
@@ -101,7 +98,6 @@ internal fun DiagnosticsScreen(
     val context = LocalContext.current
     val settings = LocalSettings.current
     val deviceSettings = LocalDeviceSettings.current
-    val environment = LocalPlatform.current.environment
     val bridge = LocalHubBridge.current
     val scope = rememberCoroutineScope()
     val backends = DiagnosticsCore.logBackends(deviceSettings)
@@ -112,22 +108,15 @@ internal fun DiagnosticsScreen(
         selectedBackend = DiagnosticsCore.defaultLogBackend(deviceSettings)
     }
 
-    val loadProbe = defaultProbeLoader(settings, environment)
     val loadFiles = defaultFilesLoader(deviceSettings, bridge)
     val loadTail = defaultTailLoader(bridge)
 
     var reloads by remember { mutableIntStateOf(0) }
-    var probe by remember { mutableStateOf<LinuxProbe?>(null) }
-    var probing by remember { mutableStateOf(true) }
+    val hasRoot = rememberHasRoot(reloads)
     var filesState by remember { mutableStateOf<Result<List<LogFile>>?>(null) }
     var loadingFiles by remember { mutableStateOf(true) }
 
-    LaunchedEffect(reloads, environment.setup) {
-        probing = true
-        probe = loadProbe()
-        probing = false
-    }
-    LaunchedEffect(reloads, selectedBackend, environment.setup, bridge) {
+    LaunchedEffect(reloads, selectedBackend, bridge) {
         loadingFiles = true
         filesState = loadFiles(selectedBackend)
         loadingFiles = false
@@ -147,7 +136,6 @@ internal fun DiagnosticsScreen(
         ) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
             exporting = true
-            val knownProbe = probe
             val knownFiles = filesState?.getOrNull()
             val targetBackend = selectedBackend
             scope.launch {
@@ -156,11 +144,10 @@ internal fun DiagnosticsScreen(
                         context.applicationContext,
                         settings,
                         deviceSettings,
-                        environment,
+                        hasRoot,
                         bridge,
                         uri,
                         targetBackend,
-                        knownProbe,
                         knownFiles,
                     )
                 exporting = false
@@ -178,7 +165,7 @@ internal fun DiagnosticsScreen(
             IconActionButton(
                 MiuixSymbolIcons.Refresh,
                 Strings.diagReload(),
-                enabled = !probing && !loadingFiles,
+                enabled = !loadingFiles,
             ) {
                 reloads++
             }
@@ -186,8 +173,8 @@ internal fun DiagnosticsScreen(
     ) {
         item(key = "log") { RunLogGroup(entries) { page = DiagPage.Log } }
         item(key = "hub") { HubExitsGroup(hubExits) { page = DiagPage.HubExitDetail(it) } }
-        item(key = "environment") { EnvironmentGroup(probe, probing) }
-        item(key = "permissions") { PermissionsGroup(snapshot) }
+        item(key = "environment") { EnvironmentGroup(hasRoot) }
+        item(key = "permissions") { PermissionsGroup(snapshot, hasRoot) }
         item(key = "assistant") { AssistantDiagnosticsGroup(reloads) }
         if (backends.size > 1) {
             item(key = "log-device") {
@@ -318,12 +305,10 @@ private fun runLogSummary(count: Int, warnings: Int): String =
     }
 
 @Composable
-private fun EnvironmentGroup(probe: LinuxProbe?, probing: Boolean) {
+private fun EnvironmentGroup(hasRoot: Boolean?) {
     val context = LocalContext.current
-    val settings = LocalSettings.current
-    val environment = LocalPlatform.current.environment
     PreferenceGroup(title = Strings.diagEnvironment()) {
-        Diagnostics.environment(context, settings, environment, probe, probing).forEach { entry ->
+        Diagnostics.environment(context, hasRoot).forEach { entry ->
             item {
                 if (entry.value.length <= 14) {
                     ValueRow(entry.label, entry.value)
@@ -336,12 +321,10 @@ private fun EnvironmentGroup(probe: LinuxProbe?, probing: Boolean) {
 }
 
 @Composable
-private fun PermissionsGroup(snapshot: PermissionSnapshot?) {
+private fun PermissionsGroup(snapshot: PermissionSnapshot?, hasRoot: Boolean?) {
     val settings = LocalSettings.current
-    val deviceSettings = LocalDeviceSettings.current
-    val environment = LocalPlatform.current.environment
     PreferenceGroup(title = Strings.diagPermissions(), footer = Strings.diagPermissionsFooter()) {
-        PermissionHealth.items(snapshot, settings, deviceSettings, environment).forEach { entry ->
+        PermissionHealth.items(snapshot, settings, hasRoot).forEach { entry ->
             item(key = entry.id) {
                 ValueRow(entry.title, entry.value, color = permissionStatusColor(entry.status))
             }
@@ -597,13 +580,6 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
     }
 }
 
-private fun defaultProbeLoader(
-    settings: Settings,
-    environment: EnvController,
-): suspend () -> LinuxProbe? = {
-    withContext(Dispatchers.IO) { DiagnosticsCore.probe(settings, environment) }
-}
-
 private fun defaultFilesLoader(
     deviceSettings: DeviceSettingsStore,
     bridge: HubBridge?,
@@ -621,11 +597,10 @@ private suspend fun exportDiagnostics(
     appContext: Context,
     settings: Settings,
     deviceSettings: DeviceSettingsStore,
-    environment: EnvController,
+    hasRoot: Boolean?,
     bridge: HubBridge?,
     uri: Uri,
     backend: String,
-    knownProbe: LinuxProbe?,
     knownFiles: List<LogFile>?,
 ): Result<Int> =
     withContext(Dispatchers.IO) {
@@ -635,11 +610,10 @@ private suspend fun exportDiagnostics(
                     appContext,
                     settings,
                     deviceSettings,
-                    environment,
+                    hasRoot,
                     bridge,
                     uri,
                     backend = backend,
-                    knownProbe = knownProbe,
                     knownFiles = knownFiles,
                 ),
             )

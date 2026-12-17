@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
 import android.os.Build
-import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
@@ -18,14 +17,11 @@ import com.dzshzx.zeta.core.hub.wire.ProbeViaReplyWire
 import com.dzshzx.zeta.core.hub.wire.StateDeltaParamsWire
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
-import com.dzshzx.zeta.core.ssh.CandidateProbeReply
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.InvalidImportedKeyException
 import com.dzshzx.zeta.core.ssh.KeyParseResult
-import com.dzshzx.zeta.core.ssh.MemoryKeyCandidate
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshBridge
-import com.dzshzx.zeta.core.ssh.SshConfigParsed
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -258,7 +254,6 @@ class ZetaHubClient(
 
     override fun probe(
         target: String,
-        via: RemoteHost.Via,
         expectedHostKey: String?,
         key: String?,
     ): RemoteHosts.Probe {
@@ -267,7 +262,7 @@ class ZetaHubClient(
                 ProbeViaParamsWire.serializer(),
                 ProbeViaParamsWire(
                     target = target,
-                    via = via.key,
+                    via = "direct",
                     expected = expectedHostKey?.ifEmpty { null },
                     key = key?.ifEmpty { null },
                 ),
@@ -319,103 +314,6 @@ class ZetaHubClient(
                 return KeyParseResult.Failed(it.message ?: Strings.sshNoResponse())
             }
         return ZetaHubProtocol.decodeParseKey(answer)
-    }
-
-    /** 交由 Go 共用纯函数解析 `ssh -G` 与 `ssh-keygen -F` 输出。 */
-    override fun parseSshConfig(
-        target: String,
-        sshGOutput: String,
-        home: String,
-        localUser: String,
-        knownHostsOutput: String,
-    ): SshConfigParsed =
-        parseSshConfig(
-            target,
-            sshGOutput,
-            home,
-            localUser,
-            knownHostsOutput,
-            DEFAULT_CONTROL_TIMEOUT_MS,
-        )
-
-    fun parseSshConfig(
-        target: String,
-        sshGOutput: String = "",
-        home: String = "",
-        localUser: String = "",
-        knownHostsOutput: String = "",
-        timeoutMs: Long = DEFAULT_CONTROL_TIMEOUT_MS,
-    ): SshConfigParsed {
-        val active = runCatching {
-            ensureRunning()
-        }
-            .getOrElse {
-                return SshConfigParsed(problem = it.message ?: Strings.sshNoResponse())
-            }
-        val id = ids.incrementAndGet()
-        val answer = runCatching {
-            active.request(
-                id,
-                ZetaHubProtocol.encodeParseSshConfig(
-                    id,
-                    target,
-                    sshGOutput,
-                    home,
-                    localUser,
-                    knownHostsOutput,
-                ),
-                timeoutMs,
-            )
-        }
-            .getOrElse {
-                return SshConfigParsed(problem = it.message ?: Strings.sshNoResponse())
-            }
-        return ZetaHubProtocol.decodeParseSshConfig(answer)
-    }
-
-    /** 在内存里用候选私钥（加可选密钥库与 Zeta 密钥）探测主机并校验指纹。 */
-    override fun probeCandidates(
-        target: String,
-        command: String,
-        linuxName: String,
-        timeZone: String,
-        trustedHostKeys: List<String>,
-        acceptHostKey: String?,
-        candidates: List<MemoryKeyCandidate>,
-        includeStore: Boolean,
-        timeoutMs: Long,
-    ): CandidateProbeReply {
-        val active = runCatching {
-            ensureRunning()
-        }
-            .getOrElse {
-                return CandidateProbeReply(problem = it.message ?: Strings.sshNoResponse())
-            }
-        val id = ids.incrementAndGet()
-        val answer = runCatching {
-            active.request(
-                id,
-                ZetaHubProtocol.encodeProbeCandidates(
-                    id,
-                    target,
-                    command,
-                    linuxName,
-                    timeZone,
-                    trustedHostKeys,
-                    acceptHostKey,
-                    candidates,
-                    includeStore,
-                    timeoutMs,
-                ),
-                timeoutMs + 60_000L,
-            )
-        }
-            .getOrElse {
-                return CandidateProbeReply(
-                    problem = it.message ?: Strings.sshNoResponse(),
-                )
-            }
-        return ZetaHubProtocol.decodeProbeCandidates(answer)
     }
 
     /** 优雅关闭 `zeta-hub`：发送 `shutdown` 并等待进程退出，彻底清理资源。这样结束的不算意外退出，不记退出记录。 */

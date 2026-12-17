@@ -24,8 +24,7 @@ class SessionStatusTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     private fun pair(): Pair<SessionList, ConversationStore> {
-        val deviceSettings =
-            DeviceSettingsStore(settings = Settings.of(app), isLocalDebianReady = { true })
+        val deviceSettings = DeviceSettingsStore(settings = Settings.of(app))
         val sessionList = SessionList(deviceSettings = deviceSettings)
         val conversations =
             ConversationStore(

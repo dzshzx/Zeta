@@ -35,7 +35,6 @@ class SshKeyImportControllerTest : ComposeUiTest() {
         SshKeyImportController(
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
             readUri = { Result.failure(UnsupportedOperationException()) },
-            readDebian = { Result.failure(UnsupportedOperationException()) },
             parseKey = parseKey,
             saveKey = { _, _ -> sampleImported },
             onImported = onImported,

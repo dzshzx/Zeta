@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
 import com.dzshzx.zeta.core.AnswerItem
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.DraftFile
 import com.dzshzx.zeta.core.DraftImage
@@ -106,9 +105,9 @@ internal class InMemoryDraftServer {
 internal fun InMemoryHubTransport.pushChat(
     convId: String,
     full: Boolean = true,
-    backend: String = Backends.LOCAL,
+    backend: String = Fixtures.workstation.id,
     harness: String = Harnesses.CLAUDE,
-    cwd: String = Fixtures.env.defaultCwd,
+    cwd: String = Fixtures.workstation.defaultCwd,
     extra: JsonObjectBuilder.() -> Unit = {},
 ) {
     val chat = buildJsonObject {
@@ -120,7 +119,27 @@ internal fun InMemoryHubTransport.pushChat(
         put("connected", true)
         extra()
     }
-    pushConversationsDelta(listOf(chat), foregroundConvId = convId, full = full)
+    val devices =
+        if (full && backend.isNotEmpty()) {
+            listOf(
+                buildJsonObject {
+                    put("id", backend)
+                    put("custom_name", Fixtures.workstation.name)
+                    put("target", Fixtures.workstation.target)
+                    put("home", Fixtures.workstation.home)
+                    put("default_cwd", cwd)
+                    put("off", false)
+                },
+            )
+        } else {
+            null
+        }
+    pushConversationsDelta(
+        listOf(chat),
+        foregroundConvId = convId,
+        full = full,
+        devices = devices,
+    )
 }
 
 internal fun fullItemsChange(itemsJson: String): JsonArray = buildJsonArray {

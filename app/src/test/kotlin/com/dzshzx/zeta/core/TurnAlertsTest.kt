@@ -54,7 +54,6 @@ class TurnAlertsTest {
     private fun newRuntime(
         transport: InMemoryHubTransport? = null,
     ): Pair<ZetaRuntime, InMemoryHubTransport> {
-        Settings.of(app).env = Fixtures.env
         val resolved = transport ?: InMemoryHubTransport().installDefaultConvHandlers()
         val rt =
             testRuntime(
@@ -65,7 +64,9 @@ class TurnAlertsTest {
                 keyStore = MemorySshKeyStore(),
                 registerProcess = true,
             )
-        rt.platform.environment.setup = SetupState.Ready
+        rt.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+        rt.deviceSettings.selectBackend(Fixtures.workstation.id)
+        rt.conversations.renewBlank()
         activeRuntime = rt
         return rt to resolved
     }
@@ -492,16 +493,5 @@ class TurnAlertsTest {
         assertTrue(statusNotification()!!.extras.containsKey(FocusParam.EXTRA))
         val remoteLock = ShadowPowerManager.getLatestWakeLock()
         assertTrue("远程对话不得持有唤醒锁", remoteLock == null || !remoteLock.isHeld)
-
-        rt.conversations.current.core { it.copy(busy = true) }
-        rt.platform.alerts.sync()
-        assertNotNull(statusNotification())
-        val localLock = ShadowPowerManager.getLatestWakeLock()
-        assertTrue("本机对话回答中应持有唤醒锁", localLock != null && localLock.isHeld)
-
-        rt.conversations.current.core { it.copy(busy = false) }
-        rt.platform.alerts.sync()
-        assertNotNull(statusNotification())
-        assertFalse("仅剩远程对话时应释放唤醒锁", localLock!!.isHeld)
     }
 }

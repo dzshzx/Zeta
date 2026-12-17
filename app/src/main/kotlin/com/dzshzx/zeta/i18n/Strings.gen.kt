@@ -113,25 +113,11 @@ object Strings {
     fun chatEmptyGreeting(): String = catalog.say("chatEmptyGreeting")
 
     /**
-     * 「当前环境中的 {tool} 尚未登录账号」
-     *
-     * 新对话空白页：命令行工具还没登录时的说明。{tool} 为命令行工具全名（Claude Code、Antigravity CLI）。
-     */
-    fun chatNotSignedIn(tool: String): String = catalog.say("chatNotSignedIn", mapOf("tool" to tool))
-
-    /**
      * 「登录 {tool} 账号」
      *
      * 新对话空白页：去登录的按钮。{tool} 为命令行工具简称。
      */
     fun chatSignIn(tool: String): String = catalog.say("chatSignIn", mapOf("tool" to tool))
-
-    /**
-     * 「登录账号」
-     *
-     * 新对话空白页未登录提示下方的紧凑登录按钮。
-     */
-    fun chatSignInShort(): String = catalog.say("chatSignInShort")
 
     /**
      * 「工作目录」
@@ -141,9 +127,9 @@ object Strings {
     fun chatCwdTitle(): String = catalog.say("chatCwdTitle")
 
     /**
-     * 「此对话在 Debian 中的工作目录」
+     * 「此对话在远程设备上的工作目录」
      *
-     * 改工作目录对话框的说明：对话在手机的 Debian 里。
+     * 改工作目录对话框的说明。
      */
     fun chatCwdLocal(): String = catalog.say("chatCwdLocal")
 
@@ -904,69 +890,6 @@ object Strings {
     fun chatReadAloud(): String = catalog.say("chatReadAloud")
 
     /**
-     * 「正在检查环境…」
-     *
-     * 聊天页：启动时检查 Linux 环境。
-     */
-    fun chatCheckingEnv(): String = catalog.say("chatCheckingEnv")
-
-    /**
-     * 「没有 root 权限」
-     *
-     * 聊天页：没有 root 时的标题，和「没有 Linux 环境」同一个说法。
-     */
-    fun chatNeedRoot(): String = catalog.say("chatNeedRoot")
-
-    /**
-     * 「需要 root 权限才能进入手机上的 Linux 环境：请在 root 管理器（KernelSU、SukiSU、Magisk）中为 Zeta 授权后重新检查，或连接远程设备。」
-     *
-     * 聊天页：没有 root 时的说明，一句话。
-     */
-    fun chatNeedRootBody(): String = catalog.say("chatNeedRootBody")
-
-    /**
-     * 「重新检查 root」
-     *
-     * 聊天页没有 root 时的主按钮：授权后再查一次 root 权限。和半宽的「连接远程设备」并排，要短。
-     */
-    fun chatRecheckRoot(): String = catalog.say("chatRecheckRoot")
-
-    /**
-     * 「重新检查环境」
-     *
-     * 聊天页没有 Linux 环境时的按钮：再查一次手机上有没有 Linux 环境（比如在设置里指定了已有的之后）。半宽，要短。
-     */
-    fun chatRecheckEnv(): String = catalog.say("chatRecheckEnv")
-
-    /**
-     * 「没有 Linux 环境」
-     *
-     * 聊天页：手机上还没装 Debian 时的标题。
-     */
-    fun chatNoLinuxEnv(): String = catalog.say("chatNoLinuxEnv")
-
-    /**
-     * 「Zeta 需要在 Linux 环境中运行：请在手机上安装 Debian（约 1 GB）、在设置中指定已有的 Linux 环境，或连接远程设备。」
-     *
-     * 聊天页：手机上还没装 Debian 时的说明，一句话。
-     */
-    fun chatNoLinuxEnvBody(): String = catalog.say("chatNoLinuxEnvBody")
-
-    /**
-     * 「继续安装 Debian」
-     *
-     * 聊天页的按钮：上次没装完，接着装。半宽，要短。
-     */
-    fun chatContinueInstallDebian(): String = catalog.say("chatContinueInstallDebian")
-
-    /**
-     * 「安装 Debian」
-     *
-     * 聊天页的按钮：装 Debian。半宽，要短。
-     */
-    fun chatInstallDebian(): String = catalog.say("chatInstallDebian")
-
-    /**
      * 「打开设置」
      *
      * 聊天页的按钮：去设置。
@@ -1688,7 +1611,7 @@ object Strings {
     fun composerIntakeProblemsTitle(): String = catalog.say("composerIntakeProblemsTitle")
 
     /**
-     * 「将过大的文件复制到 Linux 会额外占用同等存储空间，Zeta 也无法完整读取。如需让 Zeta 处理，可在「设置 › Linux 环境 › 共享文件夹」中添加其所在目录，再通过附件菜单的「输入路径」引用。」
+     * 「将过大的文件直接上传到远程主机会额外占用存储空间，Zeta 也无法完整读取。如需让 Zeta 处理，请先将文件放到远程主机，再通过附件菜单的「输入路径」引用。」
      *
      * 有文件因为太大没收下时，对话框说明的最后一段。设置里的页面名和附件菜单的「输入路径」要和界面上一致。
      */
@@ -2024,46 +1947,11 @@ object Strings {
     fun composerPathDenied(path: String): String = catalog.say("composerPathDenied", mapOf("path" to path))
 
     /**
-     * 「无法检查：未能进入 Linux 环境」
+     * 「无法检查：未能连接到远程主机」
      *
      * 引用路径：查不了路径在不在。
      */
     fun composerPathUnknown(): String = catalog.say("composerPathUnknown")
-
-    /**
-     * 「目录路径无效」
-     *
-     * 引用文件夹：输入的手机目录路径不对。
-     */
-    fun composerFolderPathInvalid(): String = catalog.say("composerFolderPathInvalid")
-
-    /**
-     * 「仅支持选择内部存储中的文件夹，其他位置请直接输入路径」
-     *
-     * 引用文件夹：系统选择器选了内部存储以外的地方。
-     */
-    fun composerPickerInternalOnly(): String = catalog.say("composerPickerInternalOnly")
-
-    /**
-     * 「引用文件夹」
-     *
-     * 引用文件夹对话框的标题。
-     */
-    fun composerAttachFolderTitle(): String = catalog.say("composerAttachFolderTitle")
-
-    /**
-     * 「共享并引用」
-     *
-     * 引用文件夹的确认按钮：先把它加为共享文件夹。
-     */
-    fun composerShareAndAttach(): String = catalog.say("composerShareAndAttach")
-
-    /**
-     * 「重启并引用」
-     *
-     * 引用路径的确认按钮：对话进程要重启才看得到它。
-     */
-    fun composerRestartAndAttach(): String = catalog.say("composerRestartAndAttach")
 
     /**
      * 「引用」
@@ -2073,132 +1961,6 @@ object Strings {
     fun composerAttachRef(): String = catalog.say("composerAttachRef")
 
     /**
-     * 「无法打开此目录（目录不存在，或未获得 root 权限）。请返回上一层，或使用系统文件选择器选择。」
-     *
-     * 引用文件夹：列不出这个目录的子文件夹。
-     */
-    fun composerBrowseFailed(): String = catalog.say("composerBrowseFailed")
-
-    /**
-     * 「手机上的文件夹」
-     *
-     * 引用文件夹对话框里路径输入框的标题。
-     */
-    fun composerPhoneFolderLabel(): String = catalog.say("composerPhoneFolderLabel")
-
-    /**
-     * 「正在检查 Linux 环境是否可访问该目录…」
-     *
-     * 引用文件夹：正在查选中的目录在 Linux 里看不看得到。
-     */
-    fun composerLinuxChecking(): String = catalog.say("composerLinuxChecking")
-
-    /**
-     * 「在 Linux 中的路径为 {path}」
-     *
-     * 引用文件夹：选中的目录在 Linux 里的路径。
-     */
-    fun composerLinuxPathIs(path: String): String = catalog.say("composerLinuxPathIs", mapOf("path" to path))
-
-    /**
-     * 「在 Linux 中的路径为 {path}，但当前对话的 Zeta 进程在添加该共享文件夹之前启动，{hint}」
-     *
-     * 引用文件夹：目录已共享，但对话进程看不到它。hint 是 composerRestartHintIdle 或 composerRestartHintBusy。
-     */
-    fun composerLinuxPathNeedsRestart(path: String, hint: String): String = catalog.say("composerLinuxPathNeedsRestart", mapOf("path" to path, "hint" to hint))
-
-    /**
-     * 「当前对话的 Zeta 进程在添加该共享文件夹之前启动，{hint}」
-     *
-     * 引用路径：路径在共享文件夹里，但对话进程看不到它。hint 同上。
-     */
-    fun composerStartedBeforeShare(hint: String): String = catalog.say("composerStartedBeforeShare", mapOf("hint" to hint))
-
-    /**
-     * 「需要重启一次才能访问（对话内容不变）」
-     *
-     * 接在「之前启动的，」后面：对话闲着，重启一次就行。
-     */
-    fun composerRestartHintIdle(): String = catalog.say("composerRestartHintIdle")
-
-    /**
-     * 「需等待本轮结束并重启一次才能访问」
-     *
-     * 接在「之前启动的，」后面：这一轮还在进行。
-     */
-    fun composerRestartHintBusy(): String = catalog.say("composerRestartHintBusy")
-
-    /**
-     * 「Linux 环境无法访问该文件夹，也无法设为共享：{reason}」
-     *
-     * 引用文件夹：目录不在共享文件夹里，又不能加。
-     */
-    fun composerNotVisibleCantShare(reason: String): String = catalog.say("composerNotVisibleCantShare", mapOf("reason" to reason))
-
-    /**
-     * 「Linux 环境无法访问该文件夹。设为共享文件夹后，Zeta 可在 {path} 读取。」
-     *
-     * 引用文件夹：目录要先共享；对话进程还没起来。
-     */
-    fun composerNeedsShare(path: String): String = catalog.say("composerNeedsShare", mapOf("path" to path))
-
-    /**
-     * 「Linux 环境无法访问该文件夹。设为共享文件夹后，Zeta 可在 {path} 读取；当前对话的 Zeta 进程将重启一次（对话内容不变）。」
-     *
-     * 引用文件夹：目录要先共享，对话闲着，会重启一次。
-     */
-    fun composerNeedsShareRestart(path: String): String = catalog.say("composerNeedsShareRestart", mapOf("path" to path))
-
-    /**
-     * 「Linux 环境无法访问该文件夹。设为共享文件夹后，Zeta 可在 {path} 读取；需等待本轮结束并重启当前对话的 Zeta 进程后才能访问。」
-     *
-     * 引用文件夹：目录要先共享，这一轮还在进行。
-     */
-    fun composerNeedsShareWait(path: String): String = catalog.say("composerNeedsShareWait", mapOf("path" to path))
-
-    /**
-     * 「未能执行」
-     *
-     * 让核心换成看得到新挂载的那个时出了错、又没有具体原因时的兜底说明。
-     */
-    fun composerNotRun(): String = catalog.say("composerNotRun")
-
-    /**
-     * 「未能让 Zeta 访问新的共享文件夹：{reason}」
-     *
-     * 引用文件夹、路径：重启对话进程换核心没成。
-     */
-    fun composerRenewFailed(reason: String): String = catalog.say("composerRenewFailed", mapOf("reason" to reason))
-
-    /**
-     * 「尚未配置 Linux 环境」
-     *
-     * 引用文件夹：手机上还没装 Linux 环境。
-     */
-    fun composerNoLinuxEnv(): String = catalog.say("composerNoLinuxEnv")
-
-    /**
-     * 「已设为共享文件夹，但 Linux 用户无权读取」
-     *
-     * 引用文件夹：加了共享文件夹，Linux 用户读不了。
-     */
-    fun composerSharedButDenied(): String = catalog.say("composerSharedButDenied")
-
-    /**
-     * 「已设为共享文件夹，但无法检查读取权限」
-     *
-     * 引用文件夹：加了共享文件夹，查不了。
-     */
-    fun composerSharedButUnknown(): String = catalog.say("composerSharedButUnknown")
-
-    /**
-     * 「已设为共享文件夹，但尚未挂载」
-     *
-     * 引用文件夹：加了共享文件夹，没有挂上。
-     */
-    fun composerSharedButNotMounted(): String = catalog.say("composerSharedButNotMounted")
-
-    /**
      * 「引用「{device}」上的路径」
      *
      * 引用路径对话框的标题：对话在远程设备上。
@@ -2206,25 +1968,11 @@ object Strings {
     fun composerAttachPathOnTitle(device: String): String = catalog.say("composerAttachPathOnTitle", mapOf("device" to device))
 
     /**
-     * 「引用 Linux 路径」
-     *
-     * 引用路径对话框的标题：对话在手机上。
-     */
-    fun composerAttachLinuxPathTitle(): String = catalog.say("composerAttachLinuxPathTitle")
-
-    /**
      * 「输入该设备上文件或文件夹的绝对路径，Zeta 将直接读取。」
      *
      * 引用路径对话框的说明：远程设备。
      */
     fun composerAttachPathRemoteSummary(): String = catalog.say("composerAttachPathRemoteSummary")
-
-    /**
-     * 「输入 Linux 环境中文件或文件夹的绝对路径，Zeta 将直接读取。手机上的目录先设为共享文件夹，就能在 Linux 的 {root} 下找到。」
-     *
-     * 引用路径对话框的说明：手机上的 Linux 环境。
-     */
-    fun composerAttachPathLocalSummary(root: String): String = catalog.say("composerAttachPathLocalSummary", mapOf("root" to root))
 
     /**
      * 「文件夹」
@@ -2248,13 +1996,6 @@ object Strings {
     fun composerKindChecking(): String = catalog.say("composerKindChecking")
 
     /**
-     * 「手机路径，将引用 Linux 中的 {path}」
-     *
-     * 引用路径：输入的是手机上的路径，换成了 Linux 里对应的。
-     */
-    fun composerPhonePathMapped(path: String): String = catalog.say("composerPhonePathMapped", mapOf("path" to path))
-
-    /**
      * 「路径不能包含双引号或控制字符」
      *
      * 引用路径：输入的路径有不许的字符。
@@ -2267,13 +2008,6 @@ object Strings {
      * 引用路径：输入的不是绝对路径。
      */
     fun composerPathNotAbsolute(): String = catalog.say("composerPathNotAbsolute")
-
-    /**
-     * 「Linux 环境中不存在该路径。这是手机内部存储中的目录，请先在设置中将其（或上层目录）设为共享文件夹」
-     *
-     * 引用路径：输入的是手机内部存储里还没共享的目录。
-     */
-    fun composerPathOnPhoneNotShared(): String = catalog.say("composerPathOnPhoneNotShared")
 
     /**
      * 「未检测到语音」
@@ -2920,13 +2654,6 @@ object Strings {
     fun sidebarRenameConfirm(): String = catalog.say("sidebarRenameConfirm")
 
     /**
-     * 「Linux 环境」
-     *
-     * 「没查到这个对话（…没有响应）」里说的手机本机。
-     */
-    fun sidebarLookupLinux(): String = catalog.say("sidebarLookupLinux")
-
-    /**
      * 「未找到该对话（{who}无响应）」
      *
      * 按会话 id 打开对话（比如从通知点进来）查不到时的提示：who 是「Linux 环境」或「「设备名」」。
@@ -3312,7 +3039,7 @@ object Strings {
     fun schedulePromptTooLong(max: Int): String = catalog.say("schedulePromptTooLong", mapOf("max" to max))
 
     /**
-     * 「工作目录请填写 Linux 环境中的绝对路径」
+     * 「工作目录请填写远程主机上的绝对路径」
      *
      * 定时任务不能保存的原因：工作目录不是绝对路径。
      */
@@ -3592,20 +3319,6 @@ object Strings {
     fun scheduleFallbackName(): String = catalog.say("scheduleFallbackName")
 
     /**
-     * 「暂无可用的 Linux 环境」
-     *
-     * 要用手机里的 Linux 环境（Debian）做事、但还没装好或没配置时的错误提示。
-     */
-    fun coreNoLinuxEnv(): String = catalog.say("coreNoLinuxEnv")
-
-    /**
-     * 「Linux 环境没有响应」
-     *
-     * 在手机的 Linux 环境里执行命令没有结果（超时或进不去）时的错误提示。
-     */
-    fun coreLinuxEnvNoResponse(): String = catalog.say("coreLinuxEnvNoResponse")
-
-    /**
      * 「应用缓存」
      *
      * 设置「存储」页能清理的一类：Zeta 自己在 Android 缓存目录里的文件。
@@ -3655,7 +3368,7 @@ object Strings {
     fun coreStorageZetaFilesTitle(): String = catalog.say("coreStorageZetaFilesTitle")
 
     /**
-     * 「对话中发送的文件在 Linux 环境中的副本」
+     * 「对话中发送的文件在远程主机上的副本」
      *
      * 存储页确认框「删除：」后面：附件删什么。不带句号。
      */
@@ -3809,90 +3522,6 @@ object Strings {
     fun coreStorageClaudeTelemetryWhat(): String = catalog.say("coreStorageClaudeTelemetryWhat")
 
     /**
-     * 「apt 缓存」
-     *
-     * 存储页能清理的一类：Debian 里 apt 的缓存。apt 是程序名，保持小写。
-     */
-    fun coreStorageAptTitle(): String = catalog.say("coreStorageAptTitle")
-
-    /**
-     * 「apt 下载的软件包与索引缓存（以 root 执行 apt-get clean），后续安装软件时会重新下载」
-     *
-     * 存储页确认框「删除：」后面。不带句号。
-     */
-    fun coreStorageAptWhat(): String = catalog.say("coreStorageAptWhat")
-
-    /**
-     * 「正在安装软件时跳过整项清理」
-     *
-     * 存储页确认框「不删：」后面。不带句号。
-     */
-    fun coreStorageAptKept(): String = catalog.say("coreStorageAptKept")
-
-    /**
-     * 「npm 缓存」
-     *
-     * 存储页能清理的一类：npm 的缓存。
-     */
-    fun coreStorageNpmTitle(): String = catalog.say("coreStorageNpmTitle")
-
-    /**
-     * 「npm 的下载缓存与日志（~/.npm/_cacache、_logs），清理范围与 npm cache clean 一致」
-     *
-     * 存储页确认框「删除：」后面。不带句号。
-     */
-    fun coreStorageNpmWhat(): String = catalog.say("coreStorageNpmWhat")
-
-    /**
-     * 「npx 安装的包（~/.npm/_npx），MCP 服务可能正从中运行；npm 启动不足十分钟时跳过整项清理」
-     *
-     * 存储页确认框「不删：」后面。不带句号。
-     */
-    fun coreStorageNpmKept(): String = catalog.say("coreStorageNpmKept")
-
-    /**
-     * 「pip 缓存」
-     *
-     * 存储页能清理的一类：pip 的缓存。
-     */
-    fun coreStoragePipTitle(): String = catalog.say("coreStoragePipTitle")
-
-    /**
-     * 「pip 的下载和构建缓存（~/.cache/pip）」
-     *
-     * 存储页确认框「删除：」后面。不带句号。
-     */
-    fun coreStoragePipWhat(): String = catalog.say("coreStoragePipWhat")
-
-    /**
-     * 「pip 正在运行时跳过整项清理」
-     *
-     * 存储页确认框「不删：」后面。不带句号。
-     */
-    fun coreStoragePipKept(): String = catalog.say("coreStoragePipKept")
-
-    /**
-     * 「临时文件」
-     *
-     * 存储页能清理的一类：Debian /tmp 里的临时文件。
-     */
-    fun coreStorageTmpTitle(): String = catalog.say("coreStorageTmpTitle")
-
-    /**
-     * 「Debian 的 /tmp 目录中属于当前用户的临时文件，包括命令输出与工具草稿目录」
-     *
-     * 存储页确认框「删除：」后面。不带句号。
-     */
-    fun coreStorageTmpWhat(): String = catalog.say("coreStorageTmpWhat")
-
-    /**
-     * 「一天内修改过的文件、有进程正在打开或占用目录的文件、包含套接字的目录（tmux、ssh 等）以及进行中的对话文件」
-     *
-     * 存储页确认框「不删：」后面。不带句号。
-     */
-    fun coreStorageTmpKept(): String = catalog.say("coreStorageTmpKept")
-
-    /**
      * 「项目中的同名目录」
      *
      * 存储页确认框「其中：」列的一个来源：项目目录里和已删会话同名的目录。
@@ -4038,27 +3667,6 @@ object Strings {
      * 存储页清理失败、核心没给原因时的提示。
      */
     fun coreStorageCleanFailed(): String = catalog.say("coreStorageCleanFailed")
-
-    /**
-     * 「安装或维护」
-     *
-     * 存储页清 apt 缓存时，应用正在装软件或做环境维护：填进「{tool} 正在运行，这次没有清理…」的 tool。
-     */
-    fun coreStorageBusyMaintenance(): String = catalog.say("coreStorageBusyMaintenance")
-
-    /**
-     * 「apt-get clean 执行失败」
-     *
-     * 存储页清 apt 缓存失败、没有输出原因时的提示。
-     */
-    fun coreStorageAptFailed(): String = catalog.say("coreStorageAptFailed")
-
-    /**
-     * 「apt-get clean 执行失败：{reason}」
-     *
-     * 存储页清 apt 缓存失败的提示，带 apt 输出的最后一行（原文）。
-     */
-    fun coreStorageAptFailedReason(reason: String): String = catalog.say("coreStorageAptFailedReason", mapOf("reason" to reason))
 
     /**
      * 「后台运行」
@@ -4306,132 +3914,6 @@ object Strings {
     fun coreStatusRunningInBackground(title: String, app: String): String = catalog.say("coreStatusRunningInBackground", mapOf("title" to title, "app" to app))
 
     /**
-     * 「检查设备」
-     *
-     * 安装 Linux 环境的一步：检查设备。
-     */
-    fun coreInstallCheck(): String = catalog.say("coreInstallCheck")
-
-    /**
-     * 「下载 Debian 13」
-     *
-     * 安装 Linux 环境的一步：下载 Debian 13。
-     */
-    fun coreInstallDownload(): String = catalog.say("coreInstallDownload")
-
-    /**
-     * 「解压并配置」
-     *
-     * 安装 Linux 环境的一步：解压并配置。
-     */
-    fun coreInstallExtract(): String = catalog.say("coreInstallExtract")
-
-    /**
-     * 「安装常用工具」
-     *
-     * 安装 Linux 环境的一步：装常用工具。
-     */
-    fun coreInstallTools(): String = catalog.say("coreInstallTools")
-
-    /**
-     * 「创建用户」
-     *
-     * 安装 Linux 环境的一步：建 Linux 用户。
-     */
-    fun coreInstallUser(): String = catalog.say("coreInstallUser")
-
-    /**
-     * 「安装 Claude Code」
-     *
-     * 安装 Linux 环境的一步：装 Claude Code。
-     */
-    fun coreInstallClaude(): String = catalog.say("coreInstallClaude")
-
-    /**
-     * 「安装中断」
-     *
-     * 安装 Linux 环境意外中断、没有更具体原因时的错误。
-     */
-    fun coreInstallInterrupted(): String = catalog.say("coreInstallInterrupted")
-
-    /**
-     * 「暂不支持这台设备的架构：{abi}」
-     *
-     * 安装 Linux 环境：设备的 CPU 架构没有对应的 Debian 包。
-     */
-    fun coreInstallUnsupportedAbi(abi: String): String = catalog.say("coreInstallUnsupportedAbi", mapOf("abi" to abi))
-
-    /**
-     * 「未知」
-     *
-     * 安装 Linux 环境：读不到设备 CPU 架构时填进「暂不支持这台设备的架构」。
-     */
-    fun coreInstallUnknownAbi(): String = catalog.say("coreInstallUnknownAbi")
-
-    /**
-     * 「未获得 root 权限，请先在 root 管理器中为 Zeta 授权」
-     *
-     * 安装 Linux 环境：Zeta 没有 root 权限。
-     */
-    fun coreInstallNoRoot(): String = catalog.say("coreInstallNoRoot")
-
-    /**
-     * 「未找到刚创建的用户」
-     *
-     * 安装 Linux 环境：建好用户后读不到它。
-     */
-    fun coreInstallNoUser(): String = catalog.say("coreInstallNoUser")
-
-    /**
-     * 「已取消」
-     *
-     * 操作被用户取消了（安装、导入、导出等）。
-     */
-    fun coreCancelled(): String = catalog.say("coreCancelled")
-
-    /**
-     * 「无法启动安装脚本：{error}」
-     *
-     * 安装 Linux 环境：安装脚本起不来。error 是系统给的原文。
-     */
-    fun coreInstallScriptFailed(error: String): String = catalog.say("coreInstallScriptFailed", mapOf("error" to error))
-
-    /**
-     * 「「{step}」失败（退出码 {code}）」
-     *
-     * 安装 Linux 环境的一步失败了，脚本没给原因；后面可能接几行脚本输出。
-     */
-    fun coreInstallStepFailed(step: String, code: Int): String = catalog.say("coreInstallStepFailed", mapOf("step" to step, "code" to code))
-
-    /**
-     * 「启动失败」
-     *
-     * 环境维护、装可选工具等命令起不来、系统没给原因时的错误。
-     */
-    fun coreStartFailed(): String = catalog.say("coreStartFailed")
-
-    /**
-     * 「版本未知」
-     *
-     * Linux 环境页可选工具的版本：工具装了，但不是 Zeta 装的，读不出版本。
-     */
-    fun coreToolVersionUnknown(): String = catalog.say("coreToolVersionUnknown")
-
-    /**
-     * 「修复环境」
-     *
-     * Linux 环境页维护卡片的标题：正在修复软件包、补齐常用工具。
-     */
-    fun coreMaintainRepair(): String = catalog.say("coreMaintainRepair")
-
-    /**
-     * 「更新 Claude Code」
-     *
-     * Linux 环境页维护卡片的标题：正在更新 Claude Code。
-     */
-    fun coreMaintainUpdateClaude(): String = catalog.say("coreMaintainUpdateClaude")
-
-    /**
      * 「操作失败」
      *
      * 操作失败、没有更具体的原因时的说法。
@@ -4439,74 +3921,11 @@ object Strings {
     fun coreFailed(): String = catalog.say("coreFailed")
 
     /**
-     * 「启动 SSH 服务」
-     *
-     * Linux 环境页维护卡片的标题：启动 Debian 里的 SSH 服务（失败时显示）。
-     */
-    fun coreSshStart(): String = catalog.say("coreSshStart")
-
-    /**
-     * 「停止 SSH 服务」
-     *
-     * Linux 环境页维护卡片的标题：停止 SSH 服务（失败时显示）。
-     */
-    fun coreSshStop(): String = catalog.say("coreSshStop")
-
-    /**
-     * 「开机自动启动」
-     *
-     * Linux 环境页维护卡片的标题：设置 SSH 服务开机自启（失败时显示）。
-     */
-    fun coreSshAutostart(): String = catalog.say("coreSshAutostart")
-
-    /**
-     * 「安装 SSH 服务」
-     *
-     * Linux 环境页维护卡片的标题：安装 SSH 服务。
-     */
-    fun coreSshSetup(): String = catalog.say("coreSshSetup")
-
-    /**
-     * 「添加公钥」
-     *
-     * Linux 环境页维护卡片的标题：往 authorized_keys 加一把公钥。
-     */
-    fun coreSshAddKey(): String = catalog.say("coreSshAddKey")
-
-    /**
-     * 「更新 {tool}」
-     *
-     * Linux 环境页维护卡片的标题：更新 Zeta 装的可选工具。
-     */
-    fun coreOptionalUpdate(tool: String): String = catalog.say("coreOptionalUpdate", mapOf("tool" to tool))
-
-    /**
-     * 「安装 {tool}」
-     *
-     * Linux 环境页维护卡片的标题：安装可选工具。
-     */
-    fun coreOptionalInstall(tool: String): String = catalog.say("coreOptionalInstall", mapOf("tool" to tool))
-
-    /**
-     * 「卸载 {tool}」
-     *
-     * Linux 环境页维护卡片的标题：卸载 Zeta 装的可选工具。
-     */
-    fun coreOptionalRemove(tool: String): String = catalog.say("coreOptionalRemove", mapOf("tool" to tool))
-
-    /**
      * 「退出登录」
      *
      * Linux 环境页维护卡片的标题：Claude Code 退出登录。
      */
     fun coreMaintainLogout(): String = catalog.say("coreMaintainLogout")
-
-    /**
-     * 「APK 分析」
-     *
-     * 可选工具的名字：apktool、jadx、smali 这套 APK 分析工具。
-     */
-    fun coreOptionalApk(): String = catalog.say("coreOptionalApk")
 
     /**
      * 「本轮没有文字回复。」
@@ -4521,188 +3940,6 @@ object Strings {
      * 分享图片时系统选择器的标题。
      */
     fun coreShareImage(): String = catalog.say("coreShareImage")
-
-    /**
-     * 「无法读取该路径」
-     *
-     * Linux 文件浏览：列不出这个目录、没有更具体的原因。
-     */
-    fun coreFilesCantReadPath(): String = catalog.say("coreFilesCantReadPath")
-
-    /**
-     * 「无法读取该文件」
-     *
-     * Linux 文件浏览：预览不了这个文件、没有更具体的原因。
-     */
-    fun coreFilesCantReadFile(): String = catalog.say("coreFilesCantReadFile")
-
-    /**
-     * 「路径不存在」
-     *
-     * Linux 文件浏览：路径不存在。
-     */
-    fun coreFilesMissing(): String = catalog.say("coreFilesMissing")
-
-    /**
-     * 「不是目录」
-     *
-     * Linux 文件浏览：要列的不是目录。
-     */
-    fun coreFilesNotDir(): String = catalog.say("coreFilesNotDir")
-
-    /**
-     * 「不是普通文件」
-     *
-     * Linux 文件浏览：要预览的不是普通文件。
-     */
-    fun coreFilesNotFile(): String = catalog.say("coreFilesNotFile")
-
-    /**
-     * 「无权读取（Linux 用户无此目录访问权限）」
-     *
-     * Linux 文件浏览：Linux 用户没有权限读这里。
-     */
-    fun coreFilesDeniedUser(): String = catalog.say("coreFilesDeniedUser")
-
-    /**
-     * 「导入中断」
-     *
-     * 往 Linux 环境导入文件时意外中断、没有更具体的原因。
-     */
-    fun coreFilesImportInterrupted(): String = catalog.say("coreFilesImportInterrupted")
-
-    /**
-     * 「「{name}」导入失败：{problem}」
-     *
-     * 往 Linux 环境导入文件：这个文件失败了，后面是原因。
-     */
-    fun coreFilesImportFailed(name: String, problem: String): String = catalog.say("coreFilesImportFailed", mapOf("name" to name, "problem" to problem))
-
-    /**
-     * 「已取消，已导入 {count} 个文件」
-     *
-     * 往 Linux 环境导入文件：用户取消了，取消前已经导进去几个。
-     */
-    fun coreFilesCancelledImported(count: Int): String = catalog.say("coreFilesCancelledImported", mapOf("count" to count))
-
-    /**
-     * 「已导入 {count} 个文件；{failure}」
-     *
-     * 往 Linux 环境导入文件：导了几个后有一个失败；failure 是「“文件名”没有导入：原因」那句。
-     */
-    fun coreFilesImportedThenFailed(count: Int, failure: String): String = catalog.say("coreFilesImportedThenFailed", mapOf("count" to count, "failure" to failure))
-
-    /**
-     * 「已导入 {name}」
-     *
-     * 往 Linux 环境导入文件：导入了一个。
-     */
-    fun coreFilesImportedOne(name: String): String = catalog.say("coreFilesImportedOne", mapOf("name" to name))
-
-    /**
-     * 「已导入 {count} 个文件」
-     *
-     * 往 Linux 环境导入文件：导入了几个。
-     */
-    fun coreFilesImportedCount(count: Int): String = catalog.say("coreFilesImportedCount", mapOf("count" to count))
-
-    /**
-     * 「无法读取该文件」
-     *
-     * 往 Linux 环境导入文件：读不了用户选的文件。
-     */
-    fun coreFilesCantReadSource(): String = catalog.say("coreFilesCantReadSource")
-
-    /**
-     * 「无法进入目录 {dir}」
-     *
-     * 往 Linux 环境导入文件：进不了目标目录。
-     */
-    fun coreFilesCantEnterDir(dir: String): String = catalog.say("coreFilesCantEnterDir", mapOf("dir" to dir))
-
-    /**
-     * 「无权写入 {dir}」
-     *
-     * 往 Linux 环境导入文件：目标目录没有写权限。
-     */
-    fun coreFilesNoWriteDir(dir: String): String = catalog.say("coreFilesNoWriteDir", mapOf("dir" to dir))
-
-    /**
-     * 「写入失败，可能是存储空间不足」
-     *
-     * 往 Linux 环境导入文件：写不进去，可能是空间不够。
-     */
-    fun coreFilesWriteFailedSpace(): String = catalog.say("coreFilesWriteFailedSpace")
-
-    /**
-     * 「退出码 {code}」
-     *
-     * 导入、导出文件失败、没有输出原因时只说退出码。
-     */
-    fun coreFilesExitCode(code: Int): String = catalog.say("coreFilesExitCode", mapOf("code" to code))
-
-    /**
-     * 「导出中断」
-     *
-     * 从 Linux 环境导出文件时意外中断、没有更具体的原因。
-     */
-    fun coreFilesExportInterrupted(): String = catalog.say("coreFilesExportInterrupted")
-
-    /**
-     * 「已导出 {name}」
-     *
-     * 从 Linux 环境导出文件：成功了。
-     */
-    fun coreFilesExported(name: String): String = catalog.say("coreFilesExported", mapOf("name" to name))
-
-    /**
-     * 「「{name}」导出失败：{problem}」
-     *
-     * 从 Linux 环境导出文件：失败了，后面是原因。
-     */
-    fun coreFilesExportFailed(name: String, problem: String): String = catalog.say("coreFilesExportFailed", mapOf("name" to name, "problem" to problem))
-
-    /**
-     * 「无法写入所选位置」
-     *
-     * 从 Linux 环境导出文件：系统文件选择器里选的位置写不进去。
-     */
-    fun coreFilesCantWriteDestination(): String = catalog.say("coreFilesCantWriteDestination")
-
-    /**
-     * 「没有权限读取」
-     *
-     * 从 Linux 环境导出文件：Linux 用户没有权限读这个文件。
-     */
-    fun coreFilesDenied(): String = catalog.say("coreFilesDenied")
-
-    /**
-     * 「写入失败：{error}」
-     *
-     * 从 Linux 环境导出文件：写到选好的位置时出错，error 是系统原文。
-     */
-    fun coreFilesWriteFailed(error: String): String = catalog.say("coreFilesWriteFailed", mapOf("error" to error))
-
-    /**
-     * 「未知原因」
-     *
-     * 出错但系统没给原因时填的说法。
-     */
-    fun coreUnknownReason(): String = catalog.say("coreUnknownReason")
-
-    /**
-     * 「读取中断」
-     *
-     * 从 Linux 环境导出文件：读到一半断了，没有退出码。
-     */
-    fun coreFilesReadInterrupted(): String = catalog.say("coreFilesReadInterrupted")
-
-    /**
-     * 「无法进入 Linux 环境」
-     *
-     * 在设备上起命令时进程没起来（进不去环境）的原因。 ¦
-     */
-    fun coreCantEnterLinuxEnv(): String = catalog.say("coreCantEnterLinuxEnv")
 
     /**
      * 「未连接」
@@ -4740,25 +3977,11 @@ object Strings {
     fun coreHandoffBadReply(): String = catalog.say("coreHandoffBadReply")
 
     /**
-     * 「对话未启动：Linux 环境中无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。」
-     *
-     * 手机本机的工作目录进不去时聊天页上的提示。
-     */
-    fun coreCwdNoticeLocal(cwd: String): String = catalog.say("coreCwdNoticeLocal", mapOf("cwd" to cwd))
-
-    /**
      * 「对话未启动：在「{host}」上无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。」
      *
      * 远程设备上的工作目录进不去时聊天页上的提示。
      */
     fun coreCwdNoticeRemote(host: String, cwd: String): String = catalog.say("coreCwdNoticeRemote", mapOf("host" to host, "cwd" to cwd))
-
-    /**
-     * 「Linux 环境中不存在目录 {path}」
-     *
-     * 设工作目录时，手机本机上没有这个目录。
-     */
-    fun coreCwdMissingLocal(path: String): String = catalog.say("coreCwdMissingLocal", mapOf("path" to path))
 
     /**
      * 「「{host}」上不存在目录 {path}」
@@ -4773,13 +3996,6 @@ object Strings {
      * 设工作目录时选的是个文件。
      */
     fun coreCwdIsFile(path: String): String = catalog.say("coreCwdIsFile", mapOf("path" to path))
-
-    /**
-     * 「无权访问 Linux 环境中的 {path}」
-     *
-     * 设工作目录时，手机本机上这个目录进不去。
-     */
-    fun coreCwdDeniedLocal(path: String): String = catalog.say("coreCwdDeniedLocal", mapOf("path" to path))
 
     /**
      * 「无权访问「{host}」上的 {path}」
@@ -4901,20 +4117,6 @@ object Strings {
     fun coreEffortMax(): String = catalog.say("coreEffortMax")
 
     /**
-     * 「经手机 Debian」
-     *
-     * 远程设备的连法：经手机 Debian 里的 OpenSSH。也接在「已改成」「正在……连接」这类句子里。 ¦
-     */
-    fun coreHostViaDebian(): String = catalog.say("coreHostViaDebian")
-
-    /**
-     * 「Zeta 直连」
-     *
-     * 远程设备的连法：Zeta 用自带的 SSH 直连。 ¦
-     */
-    fun coreHostViaDirect(): String = catalog.say("coreHostViaDirect")
-
-    /**
      * 「名称过长」
      *
      * 给设备起的名字超过 40 个字。 ¦
@@ -4927,13 +4129,6 @@ object Strings {
      * 给设备起的名字和别的设备重了。
      */
     fun coreHostNameTaken(name: String): String = catalog.say("coreHostNameTaken", mapOf("name" to name))
-
-    /**
-     * 「手机里的 Debian」
-     *
-     * 手机本机在设备清单里的小字：它的 Claude Code 跑在哪。 ¦
-     */
-    fun coreHostLocalSummary(): String = catalog.say("coreHostLocalSummary")
 
     /**
      * 「已断开，设备上的对话仍在继续运行」
@@ -4971,30 +4166,9 @@ object Strings {
     fun coreHostDirectHint(): String = catalog.say("coreHostDirectHint")
 
     /**
-     * 「地址格式为 用户@主机[:端口]，也可填写手机 Debian 中 ~/.ssh/config 里的别名」
+     * 「对方主机拒绝了 SSH 密钥（Permission denied）」
      *
-     * 经 Debian 连的地址写法，接在添加设备的说明后面。 ¦
-     */
-    fun coreHostDebianHint(): String = catalog.say("coreHostDebianHint")
-
-    /**
-     * 「手机 Debian 没有响应（超时）」
-     *
-     * 读 ~/.ssh/config 里的别名时手机 Debian 没响应。 ¦
-     */
-    fun coreHostDebianTimeout(): String = catalog.say("coreHostDebianTimeout")
-
-    /**
-     * 「无法进入手机 Debian（退出码 {code}）」
-     *
-     * 读 ~/.ssh/config 里的别名时进不去手机 Debian。
-     */
-    fun coreHostDebianExit(code: String): String = catalog.say("coreHostDebianExit", mapOf("code" to code))
-
-    /**
-     * 「对方主机拒绝了手机 Debian 中的 SSH 密钥（Permission denied）」
-     *
-     * 经 Debian 连远程设备时 ssh 报的原因，翻成一句话。 ¦
+     * 连远程设备时 ssh 报的原因，翻成一句话。
      */
     fun coreSshKeyRejected(): String = catalog.say("coreSshKeyRejected")
 
@@ -5006,7 +4180,7 @@ object Strings {
     fun coreSshHostNotFound(): String = catalog.say("coreSshHostNotFound")
 
     /**
-     * 「主机密钥与已记录的不一致，请先在 Debian 中核对 ~/.ssh/known_hosts」
+     * 「主机密钥与已记录的不一致，请先核对远程主机的指纹」
      *
      * 同上：主机密钥变了。 ¦
      */
@@ -5027,60 +4201,11 @@ object Strings {
     fun coreSshUnreachable(): String = catalog.say("coreSshUnreachable")
 
     /**
-     * 「目录路径无效」
-     *
-     * 添加共享文件夹时路径不对。 ¦
-     */
-    fun coreSharedPathInvalid(): String = catalog.say("coreSharedPathInvalid")
-
-    /**
-     * 「该目录不能共享」
-     *
-     * 添加共享文件夹时选了不许共享的目录。 ¦
-     */
-    fun coreSharedNotAllowed(): String = catalog.say("coreSharedNotAllowed")
-
-    /**
-     * 「该目录已共享」
-     *
-     * 添加共享文件夹时这个目录已经共享过。 ¦
-     */
-    fun coreSharedAlready(): String = catalog.say("coreSharedAlready")
-
-    /**
-     * 「最多配置 {max} 个共享文件夹」
-     *
-     * 共享文件夹已经到上限。
-     */
-    fun coreSharedMax(max: Int): String = catalog.say("coreSharedMax", mapOf("max" to max))
-
-    /**
-     * 「仅限 1–48 个字母、数字、点、下划线或连字符」
-     *
-     * 共享文件夹的挂载名写法不对。 ¦
-     */
-    fun coreSharedNameRule(): String = catalog.say("coreSharedNameRule")
-
-    /**
-     * 「挂载名已被使用」
-     *
-     * 共享文件夹的挂载名重了。 ¦
-     */
-    fun coreSharedNameTaken(): String = catalog.say("coreSharedNameTaken")
-
-    /**
-     * 「Linux 环境没有响应（超时）」
+     * 「远程主机没有响应（超时）」
      *
      * 在设备上跑 zeta-helper 超时。 ¦
      */
     fun coreHelperTimeout(): String = catalog.say("coreHelperTimeout")
-
-    /**
-     * 「zeta-helper 出错（退出码 {code}）」
-     *
-     * zeta-helper 失败、标准错误里什么也没有。
-     */
-    fun coreHelperExit(code: String): String = catalog.say("coreHelperExit", mapOf("code" to code))
 
     /**
      * 「{count, plural, =1 {一张截屏} other {# 张截屏}}」
@@ -5167,13 +4292,6 @@ object Strings {
     fun corePromptTooMany(max: Int): String = catalog.say("corePromptTooMany", mapOf("max" to max))
 
     /**
-     * 「尚未配置 Linux 环境，请前往设置检查」
-     *
-     * 手机本机的 Linux 环境还没装好。 ¦
-     */
-    fun coreHubNoLinuxEnv(): String = catalog.say("coreHubNoLinuxEnv")
-
-    /**
      * 「该远程设备已从设置中移除」
      *
      * 对话所在的远程设备已经删了。 ¦
@@ -5186,20 +4304,6 @@ object Strings {
      * 远程设备的「连接」开关关着；「连接」是设置里这台设备页面上那个开关。
      */
     fun coreHubHostOff(host: String): String = catalog.say("coreHubHostOff", mapOf("host" to host))
-
-    /**
-     * 「「{host}」需经手机 Debian 连接，但 Debian 环境尚未就绪」
-     *
-     * 远程设备经手机 Debian 连，但手机的 Debian 还没就绪。
-     */
-    fun coreHubHostNoDebian(host: String): String = catalog.say("coreHubHostNoDebian", mapOf("host" to host))
-
-    /**
-     * 「手机中的 Linux 环境尚未就绪」
-     *
-     * 经手机 Debian 检查远程设备时，手机的 Linux 环境还没装好。 ¦
-     */
-    fun coreHubPhoneLinuxNotReady(): String = catalog.say("coreHubPhoneLinuxNotReady")
 
     /**
      * 「已删除的设备」
@@ -5342,83 +4446,6 @@ object Strings {
     fun coreBehaviorDeny(): String = catalog.say("coreBehaviorDeny")
 
     /**
-     * 「Linux 环境」
-     *
-     * 设置里 Linux 环境管理页的标题。
-     */
-    fun setupLinuxTitle(): String = catalog.say("setupLinuxTitle")
-
-    /**
-     * 「未选择」
-     *
-     * Linux 环境页「位置」一行：还没选环境。
-     */
-    fun setupLocationNone(): String = catalog.say("setupLocationNone")
-
-    /**
-     * 「Zeta 自带的环境」
-     *
-     * Linux 环境页「位置」的值和下拉选项：Zeta 自己装的 Debian。
-     */
-    fun setupLocationOwn(): String = catalog.say("setupLocationOwn")
-
-    /**
-     * 「自定义位置」
-     *
-     * Linux 环境页「位置」的值：用户指定的 Debian 根目录。
-     */
-    fun setupLocationCustom(): String = catalog.say("setupLocationCustom")
-
-    /**
-     * 「卸载 {name}？」
-     *
-     * 卸载可选工具（Go、Python 等）前确认框的标题。
-     */
-    fun setupRemoveOptionalTitle(name: String): String = catalog.say("setupRemoveOptionalTitle", mapOf("name" to name))
-
-    /**
-     * 「{detail}之后可随时在此重新安装。」
-     *
-     * 卸载可选工具确认框的说明；detail 是删掉什么、留下什么的一两句。
-     */
-    fun setupRemoveOptionalSummary(detail: String): String = catalog.say("setupRemoveOptionalSummary", mapOf("detail" to detail))
-
-    /**
-     * 「卸载」
-     *
-     * 卸载可选工具的确认按钮和菜单项。
-     */
-    fun setupUninstall(): String = catalog.say("setupUninstall")
-
-    /**
-     * 「删除 /usr/local/go 及 Zeta 为其写入的配置。~/go 中已下载的模块和已安装的程序不受影响。」
-     *
-     * 卸载 Go 前的说明。
-     */
-    fun setupRemoveGo(): String = catalog.say("setupRemoveGo")
-
-    /**
-     * 「删除 /usr/local/node 及 Zeta 为其写入的配置。~/.npm-global 中已安装的全局包会保留，但缺少 Node.js 将无法运行。」
-     *
-     * 卸载 Node.js 前的说明。
-     */
-    fun setupRemoveNode(): String = catalog.say("setupRemoveNode")
-
-    /**
-     * 「删除 /opt/zeta/apk-analysis 中的 jadx、apktool 和 smali/baksmali。Java 仅在当初由 Zeta 随此工具安装时才会一并卸载，环境中原有的 Java（如 Android 构建所用）不受影响。」
-     *
-     * 卸载 APK 分析工具前的说明。
-     */
-    fun setupRemoveApk(): String = catalog.say("setupRemoveApk")
-
-    /**
-     * 「删除 uv、由其管理的各 Python 版本以及通过 uv tool 安装的命令。项目中的虚拟环境将因缺少对应 Python 而不可用；系统自带的 python3 不受影响。」
-     *
-     * 卸载 Python（uv）前的说明。
-     */
-    fun setupRemovePython(): String = catalog.say("setupRemovePython")
-
-    /**
      * 「退出登录」
      *
      * Linux 环境页 Claude Code 一组的一行和确认框标题：退出 Claude 账号。
@@ -5440,123 +4467,11 @@ object Strings {
     fun setupLogoutConfirm(): String = catalog.say("setupLogoutConfirm")
 
     /**
-     * 「自定义路径」
-     *
-     * 改 Debian 根目录的输入框标题。
-     */
-    fun setupCustomPath(): String = catalog.say("setupCustomPath")
-
-    /**
-     * 「自定义路径…」
-     *
-     * Linux 环境页「位置」下拉里的选项，点了弹输入框。
-     */
-    fun setupCustomPathMenu(): String = catalog.say("setupCustomPathMenu")
-
-    /**
      * 「默认工作目录」
      *
      * Linux 环境页的一行和改它的输入框标题。
      */
     fun setupDefaultCwd(): String = catalog.say("setupDefaultCwd")
-
-    /**
-     * 「Debian 根目录在 Android 中的路径」
-     *
-     * 改 Debian 根目录输入框的说明。
-     */
-    fun setupRootfsHint(): String = catalog.say("setupRootfsHint")
-
-    /**
-     * 「新对话默认在这个目录下开始」
-     *
-     * 改默认工作目录输入框的说明。
-     */
-    fun setupCwdHint(): String = catalog.say("setupCwdHint")
-
-    /**
-     * 「确定」
-     *
-     * 输入框的确认按钮。
-     */
-    fun setupOk(): String = catalog.say("setupOk")
-
-    /**
-     * 「检查中」
-     *
-     * 状态值：正在检查（Linux 环境、SSH 服务、共享文件夹）。
-     */
-    fun setupStateChecking(): String = catalog.say("setupStateChecking")
-
-    /**
-     * 「无 root 权限」
-     *
-     * Linux 环境的状态值。
-     */
-    fun setupStateNoRoot(): String = catalog.say("setupStateNoRoot")
-
-    /**
-     * 「未找到环境」
-     *
-     * Linux 环境的状态值。
-     */
-    fun setupStateNoEnv(): String = catalog.say("setupStateNoEnv")
-
-    /**
-     * 「可用」
-     *
-     * Linux 环境的状态值。
-     */
-    fun setupStateReady(): String = catalog.say("setupStateReady")
-
-    /**
-     * 「卸载 Zeta 不会删除该环境。」
-     *
-     * Linux 环境页安装入口下面的说明。
-     */
-    fun setupInstallFooter(): String = catalog.say("setupInstallFooter")
-
-    /**
-     * 「正在安装…」
-     *
-     * Linux 环境页安装入口：安装进行中。
-     */
-    fun setupInstallRunning(): String = catalog.say("setupInstallRunning")
-
-    /**
-     * 「继续安装 Debian 环境」
-     *
-     * Linux 环境页安装入口：上次没装完。
-     */
-    fun setupInstallContinueDebian(): String = catalog.say("setupInstallContinueDebian")
-
-    /**
-     * 「安装 Debian 环境」
-     *
-     * Linux 环境页的安装入口和安装向导页的标题。
-     */
-    fun setupInstallDebian(): String = catalog.say("setupInstallDebian")
-
-    /**
-     * 「含常用工具与 Claude Code、Antigravity CLI 或 Codex CLI，约占 1 GB」
-     *
-     * Linux 环境页安装入口的说明。
-     */
-    fun setupInstallPitch(): String = catalog.say("setupInstallPitch")
-
-    /**
-     * 「环境」
-     *
-     * Linux 环境页「环境」一组的标题。
-     */
-    fun setupEnvGroup(): String = catalog.say("setupEnvGroup")
-
-    /**
-     * 「有对话进行时无法切换位置。」
-     *
-     * Linux 环境页「环境」一组下面的说明。
-     */
-    fun setupEnvFooter(): String = catalog.say("setupEnvFooter")
 
     /**
      * 「状态」
@@ -5566,277 +4481,11 @@ object Strings {
     fun setupStatus(): String = catalog.say("setupStatus")
 
     /**
-     * 「位置」
-     *
-     * Linux 环境页：用哪个 Debian 环境。
-     */
-    fun setupLocation(): String = catalog.say("setupLocation")
-
-    /**
-     * 「路径」
-     *
-     * Linux 环境页：Debian 根目录的路径。
-     */
-    fun setupPath(): String = catalog.say("setupPath")
-
-    /**
-     * 「运行用户」
-     *
-     * Linux 环境页：Claude Code 以哪个 Linux 用户运行。
-     */
-    fun setupRunUser(): String = catalog.say("setupRunUser")
-
-    /**
-     * 「重新检测」
-     *
-     * Linux 环境页的一行。
-     */
-    fun setupRedetect(): String = catalog.say("setupRedetect")
-
-    /**
-     * 「重新检查 root 权限与环境中的用户」
-     *
-     * 「重新检测」的说明。
-     */
-    fun setupRedetectSummary(): String = catalog.say("setupRedetectSummary")
-
-    /**
-     * 「可选工具」
-     *
-     * Linux 环境页一组的标题：按需安装的 Go、Python 等。
-     */
-    fun setupOptionalTools(): String = catalog.say("setupOptionalTools")
-
-    /**
-     * 「Zeta 仅更新或卸载由其安装的工具；环境中原有工具仅显示版本，不会改动。」
-     *
-     * 「可选工具」一组下面的说明。
-     */
-    fun setupOptionalFooter(): String = catalog.say("setupOptionalFooter")
-
-    /**
-     * 「官方最新稳定版，已配置国内模块代理」
-     *
-     * 可选工具 Go 的说明。
-     */
-    fun setupPitchGo(): String = catalog.say("setupPitchGo")
-
-    /**
-     * 「uv 和最新的 Python，设为 python3」
-     *
-     * 可选工具 Python 的说明。
-     */
-    fun setupPitchPython(): String = catalog.say("setupPitchPython")
-
-    /**
-     * 「官方最新 LTS 版，带 npm」
-     *
-     * 可选工具 Node.js 的说明。
-     */
-    fun setupPitchNode(): String = catalog.say("setupPitchNode")
-
-    /**
-     * 「jadx、apktool 等，反编译和检查 APK」
-     *
-     * 可选工具 APK 分析的说明。
-     */
-    fun setupPitchApk(): String = catalog.say("setupPitchApk")
-
-    /**
-     * 「健康检查」
-     *
-     * Linux 环境页一组的标题：检查和修复环境。
-     */
-    fun setupHealth(): String = catalog.say("setupHealth")
-
-    /**
-     * 「检查环境」
-     *
-     * 「体检」一组的一行。
-     */
-    fun setupCheckEnv(): String = catalog.say("setupCheckEnv")
-
-    /**
-     * 「修复」
-     *
-     * 「体检」一组的一行。
-     */
-    fun setupRepair(): String = catalog.say("setupRepair")
-
-    /**
-     * 「修复软件包数据库并补齐常用工具」
-     *
-     * 「修复」的说明。
-     */
-    fun setupRepairSummary(): String = catalog.say("setupRepairSummary")
-
-    /**
-     * 「检查中…」
-     *
-     * 「检查环境」的说明：正在检查。
-     */
-    fun setupCheckingEllipsis(): String = catalog.say("setupCheckingEllipsis")
-
-    /**
-     * 「核心命令、工作目录、网络与剩余空间」
-     *
-     * 「检查环境」的说明：还没检查过时说查什么。
-     */
-    fun setupHealthIdle(): String = catalog.say("setupHealthIdle")
-
-    /**
-     * 「缺少 {names}」
-     *
-     * 体检结果的一条：缺哪些命令，names 用 setupListSeparator 连起来。
-     */
-    fun setupHealthMissing(names: String): String = catalog.say("setupHealthMissing", mapOf("names" to names))
-
-    /**
      * 「、」
      *
      * 把几个名字连成一串时用的分隔符（体检缺少的命令）。
      */
     fun setupListSeparator(): String = catalog.say("setupListSeparator")
-
-    /**
-     * 「默认工作目录不可写」
-     *
-     * 体检结果的一条。
-     */
-    fun setupHealthCwdNotWritable(): String = catalog.say("setupHealthCwdNotWritable")
-
-    /**
-     * 「无法解析域名，可能未连接网络」
-     *
-     * 体检结果的一条。
-     */
-    fun setupHealthNoNetwork(): String = catalog.say("setupHealthNoNetwork")
-
-    /**
-     * 「环境正常」
-     *
-     * 体检结果：没有问题。
-     */
-    fun setupHealthOk(): String = catalog.say("setupHealthOk")
-
-    /**
-     * 「剩余 {size}」
-     *
-     * 体检结果的一条：剩余空间，size 是格式化好的大小。
-     */
-    fun setupHealthFree(size: String): String = catalog.say("setupHealthFree", mapOf("size" to size))
-
-    /**
-     * 「文件与远程访问」
-     *
-     * Linux 环境页一组的标题。
-     */
-    fun setupFilesGroup(): String = catalog.say("setupFilesGroup")
-
-    /**
-     * 「文件浏览」
-     *
-     * Linux 环境页的一行：进文件浏览页。
-     */
-    fun setupFileBrowser(): String = catalog.say("setupFileBrowser")
-
-    /**
-     * 「浏览与预览文件，可与手机互相导入导出」
-     *
-     * 「文件浏览」的说明。
-     */
-    fun setupFileBrowserSummary(): String = catalog.say("setupFileBrowserSummary")
-
-    /**
-     * 「共享文件夹」
-     *
-     * Linux 环境页的一行和共享文件夹页的标题。
-     */
-    fun setupSharedFolders(): String = catalog.say("setupSharedFolders")
-
-    /**
-     * 「把 Android 目录挂载到 Linux 环境」
-     *
-     * 「共享文件夹」的说明。
-     */
-    fun setupSharedFoldersSummary(): String = catalog.say("setupSharedFoldersSummary")
-
-    /**
-     * 「SSH 服务」
-     *
-     * Linux 环境页的一行和 SSH 服务页的标题。
-     */
-    fun setupSshTitle(): String = catalog.say("setupSshTitle")
-
-    /**
-     * 「从终端应用或其他设备连接此环境」
-     *
-     * 「SSH 服务」一行的说明：还不知道状态时。
-     */
-    fun setupSshSummaryIdle(): String = catalog.say("setupSshSummaryIdle")
-
-    /**
-     * 「未安装」
-     *
-     * 状态值：SSH 服务、Claude Code 没装。
-     */
-    fun setupNotInstalled(): String = catalog.say("setupNotInstalled")
-
-    /**
-     * 「运行中 · {address}」
-     *
-     * 「SSH 服务」一行的说明：在运行，address 是监听地址或端口。
-     */
-    fun setupSshRunningAt(address: String): String = catalog.say("setupSshRunningAt", mapOf("address" to address))
-
-    /**
-     * 「运行中」
-     *
-     * SSH 服务的状态值。
-     */
-    fun setupSshRunning(): String = catalog.say("setupSshRunning")
-
-    /**
-     * 「未运行」
-     *
-     * SSH 服务的状态值。
-     */
-    fun setupSshNotRunning(): String = catalog.say("setupSshNotRunning")
-
-    /**
-     * 「端口 {port}」
-     *
-     * SSH 的监听地址：只知道端口时。
-     */
-    fun setupSshPort(port: String): String = catalog.say("setupSshPort", mapOf("port" to port))
-
-    /**
-     * 「版本」
-     *
-     * Linux 环境页 Claude Code 一组的一行。
-     */
-    fun setupVersion(): String = catalog.say("setupVersion")
-
-    /**
-     * 「更新」
-     *
-     * Linux 环境页 Claude Code 一组的一行。
-     */
-    fun setupUpdate(): String = catalog.say("setupUpdate")
-
-    /**
-     * 「更新到最新版」
-     *
-     * 「更新」的说明，也是可选工具菜单里的一项。
-     */
-    fun setupUpdateLatest(): String = catalog.say("setupUpdateLatest")
-
-    /**
-     * 「账号」
-     *
-     * Linux 环境页 Claude Code 一组的一行：进登录页。
-     */
-    fun setupAccount(): String = catalog.say("setupAccount")
 
     /**
      * 「未登录」
@@ -5853,69 +4502,6 @@ object Strings {
     fun setupLoggedIn(): String = catalog.say("setupLoggedIn")
 
     /**
-     * 「进行中…」
-     *
-     * 维护（修复、更新、装卸工具）进行中。
-     */
-    fun setupMaintenanceRunning(): String = catalog.say("setupMaintenanceRunning")
-
-    /**
-     * 「已完成」
-     *
-     * 维护做完了。
-     */
-    fun setupMaintenanceDone(): String = catalog.say("setupMaintenanceDone")
-
-    /**
-     * 「操作失败」
-     *
-     * 维护失败了。
-     */
-    fun setupMaintenanceFailed(): String = catalog.say("setupMaintenanceFailed")
-
-    /**
-     * 「用户名」
-     *
-     * 安装向导的一行和改用户名输入框的标题：Debian 里的 Linux 用户名。
-     */
-    fun setupUserName(): String = catalog.say("setupUserName")
-
-    /**
-     * 「小写字母开头，只含小写字母、数字、下划线和连字符」
-     *
-     * 改用户名输入框的说明。
-     */
-    fun setupUserNameHint(): String = catalog.say("setupUserNameHint")
-
-    /**
-     * 「Zeta 以这个 Linux 用户的身份运行」
-     *
-     * 安装向导「用户名」一行的说明。
-     */
-    fun setupUserNameSummary(): String = catalog.say("setupUserNameSummary")
-
-    /**
-     * 「准备」
-     *
-     * 安装向导第一组的标题。
-     */
-    fun setupInstallPrepare(): String = catalog.say("setupInstallPrepare")
-
-    /**
-     * 「先下载约 35 MB 的基础系统，再联网安装常用工具与所选 CLI 工具，安装完成后约占 1 GB。过程需几分钟，可切至后台运行。」
-     *
-     * 安装向导「准备」一组下面的说明。
-     */
-    fun setupInstallPrepareFooter(): String = catalog.say("setupInstallPrepareFooter")
-
-    /**
-     * 「步骤」
-     *
-     * 安装向导列出各步的一组的标题。
-     */
-    fun setupInstallSteps(): String = catalog.say("setupInstallSteps")
-
-    /**
      * 「完成」
      *
      * 安装向导一步的状态值：做完了。
@@ -5930,46 +4516,11 @@ object Strings {
     fun setupStepFailed(): String = catalog.say("setupStepFailed")
 
     /**
-     * 「取消」
-     *
-     * 取消按钮（安装向导、文件导入导出）。
-     */
-    fun setupCancel(): String = catalog.say("setupCancel")
-
-    /**
-     * 「切换到这个环境」
-     *
-     * 安装完成后的按钮：改用 Zeta 自带的环境。
-     */
-    fun setupSwitchToEnv(): String = catalog.say("setupSwitchToEnv")
-
-    /**
      * 「完成」
      *
      * 页面底部的按钮：完成并返回（安装向导、登录页）。
      */
     fun setupFinish(): String = catalog.say("setupFinish")
-
-    /**
-     * 「继续安装」
-     *
-     * 安装向导底部的按钮：接着上次没做完的。
-     */
-    fun setupContinueInstall(): String = catalog.say("setupContinueInstall")
-
-    /**
-     * 「开始安装」
-     *
-     * 安装向导底部的按钮。
-     */
-    fun setupStartInstall(): String = catalog.say("setupStartInstall")
-
-    /**
-     * 「当前状态」
-     *
-     * 登录页顶部一组的标题。
-     */
-    fun setupLoginStatus(): String = catalog.say("setupLoginStatus")
 
     /**
      * 「当前状态 · {device}」
@@ -6084,473 +4635,11 @@ object Strings {
     fun setupLoginFinish(): String = catalog.say("setupLoginFinish")
 
     /**
-     * 「安装」
-     *
-     * 可选工具一行右边：没装，点一下安装。
-     */
-    fun setupOptionalInstall(): String = catalog.say("setupOptionalInstall")
-
-    /**
-     * 「{label} · 由 Zeta 安装」
-     *
-     * 可选工具一行的说明：Zeta 装的，label 是名字和版本。
-     */
-    fun setupOptionalZetaOwned(label: String): String = catalog.say("setupOptionalZetaOwned", mapOf("label" to label))
-
-    /**
-     * 「管理」
-     *
-     * 可选工具一行右边：Zeta 装的，点了出菜单。
-     */
-    fun setupOptionalManage(): String = catalog.say("setupOptionalManage")
-
-    /**
-     * 「{label} · 环境原有」
-     *
-     * 可选工具一行的说明：环境里原来就有，label 是名字和版本。
-     */
-    fun setupOptionalPreinstalled(label: String): String = catalog.say("setupOptionalPreinstalled", mapOf("label" to label))
-
-    /**
-     * 「已安装」
-     *
-     * 可选工具一行右边：环境里原来就有。
-     */
-    fun setupInstalled(): String = catalog.say("setupInstalled")
-
-    /**
-     * 「添加公钥」
-     *
-     * SSH 服务页「登录」一组的一行和添加公钥输入框的标题。
-     */
-    fun setupSshAddKey(): String = catalog.say("setupSshAddKey")
-
-    /**
-     * 「形如 ssh-ed25519 AAAA… 的一整行」
-     *
-     * 添加公钥输入框的说明。
-     */
-    fun setupSshAddKeyHint(): String = catalog.say("setupSshAddKeyHint")
-
-    /**
      * 「添加」
      *
      * 对话框的确认按钮：添加（公钥、共享文件夹）。
      */
     fun setupAdd(): String = catalog.say("setupAdd")
-
-    /**
-     * 「服务」
-     *
-     * SSH 服务页一组的标题。
-     */
-    fun setupSshService(): String = catalog.say("setupSshService")
-
-    /**
-     * 「停止后不再接受新连接，已建立的连接不受影响。」
-     *
-     * SSH 服务页「服务」一组下面的说明。
-     */
-    fun setupSshServiceFooter(): String = catalog.say("setupSshServiceFooter")
-
-    /**
-     * 「安装并配置」
-     *
-     * SSH 服务页的一行：装 openssh-server。
-     */
-    fun setupSshInstall(): String = catalog.say("setupSshInstall")
-
-    /**
-     * 「仅在本机 8022 端口监听，仅支持公钥登录」
-     *
-     * 「安装并配置」的说明。
-     */
-    fun setupSshInstallSummary(): String = catalog.say("setupSshInstallSummary")
-
-    /**
-     * 「监听地址」
-     *
-     * SSH 服务页的一行。
-     */
-    fun setupSshListen(): String = catalog.say("setupSshListen")
-
-    /**
-     * 「停止」
-     *
-     * SSH 服务页的一行：停止 sshd。
-     */
-    fun setupSshStop(): String = catalog.say("setupSshStop")
-
-    /**
-     * 「启动」
-     *
-     * SSH 服务页的一行：启动 sshd。
-     */
-    fun setupSshStart(): String = catalog.say("setupSshStart")
-
-    /**
-     * 「开机自动启动」
-     *
-     * SSH 服务页的开关。
-     */
-    fun setupSshAutostart(): String = catalog.say("setupSshAutostart")
-
-    /**
-     * 「登录」
-     *
-     * SSH 服务页一组的标题：怎么连进来、公钥。
-     */
-    fun setupSshLogin(): String = catalog.say("setupSshLogin")
-
-    /**
-     * 「本机可使用 ssh -p {port} {user}@127.0.0.1 连接，仅支持公钥认证。其他设备需经 Tailscale 等工具转发至此端口。」
-     *
-     * SSH 服务页「登录」一组下面的说明（不允许密码登录时）。
-     */
-    fun setupSshLoginFooterKeys(port: String, user: String): String = catalog.say("setupSshLoginFooterKeys", mapOf("port" to port, "user" to user))
-
-    /**
-     * 「本机可使用 ssh -p {port} {user}@127.0.0.1 连接，请注意当前配置允许密码登录。其他设备需经 Tailscale 等工具转发至此端口。」
-     *
-     * SSH 服务页「登录」一组下面的说明（配置允许密码登录时）。
-     */
-    fun setupSshLoginFooterPassword(port: String, user: String): String = catalog.say("setupSshLoginFooterPassword", mapOf("port" to port, "user" to user))
-
-    /**
-     * 「用户名」
-     *
-     * SSH 连接命令里不知道 Linux 用户名时代替它的字。
-     */
-    fun setupSshUserPlaceholder(): String = catalog.say("setupSshUserPlaceholder")
-
-    /**
-     * 「已授权的公钥」
-     *
-     * SSH 服务页的一行。
-     */
-    fun setupSshAuthorizedKeys(): String = catalog.say("setupSshAuthorizedKeys")
-
-    /**
-     * 「{count, plural, other {# 条}}」
-     *
-     * 「已授权的公钥」右边的条数。
-     */
-    fun setupSshKeyCount(count: Int): String = catalog.say("setupSshKeyCount", mapOf("count" to count))
-
-    /**
-     * 「粘贴一条公钥」
-     *
-     * 「添加公钥」一行的说明。
-     */
-    fun setupSshPasteKey(): String = catalog.say("setupSshPasteKey")
-
-    /**
-     * 「→ {target}（不存在）」
-     *
-     * Linux 文件列表里符号链接的说明：指向的东西不存在。
-     */
-    fun setupLinuxFilesBrokenLink(target: String): String = catalog.say("setupLinuxFilesBrokenLink", mapOf("target" to target))
-
-    /**
-     * 「Linux 文件」
-     *
-     * 文件浏览页在根上时的标题。
-     */
-    fun setupLinuxFilesTitle(): String = catalog.say("setupLinuxFilesTitle")
-
-    /**
-     * 「Linux 环境暂不可用」
-     *
-     * 文件浏览页：环境没配好时的报错。
-     */
-    fun setupLinuxFilesUnavailable(): String = catalog.say("setupLinuxFilesUnavailable")
-
-    /**
-     * 「导入文件至此目录」
-     *
-     * 文件浏览页右上角菜单项。
-     */
-    fun setupLinuxFilesImportHere(): String = catalog.say("setupLinuxFilesImportHere")
-
-    /**
-     * 「刷新」
-     *
-     * 文件浏览页顶栏的刷新键（读屏念的名字）。
-     */
-    fun setupLinuxFilesRefresh(): String = catalog.say("setupLinuxFilesRefresh")
-
-    /**
-     * 「工作目录」
-     *
-     * 文件浏览页右上角菜单项：跳到默认工作目录。
-     */
-    fun setupLinuxFilesWorkDir(): String = catalog.say("setupLinuxFilesWorkDir")
-
-    /**
-     * 「主目录」
-     *
-     * 文件浏览页右上角菜单项：跳到运行用户的家目录。和远程设备页、目录选择器的「家目录」同名。
-     */
-    fun setupLinuxFilesHome(): String = catalog.say("setupLinuxFilesHome")
-
-    /**
-     * 「根目录」
-     *
-     * 文件浏览页右上角菜单项：跳到 /。
-     */
-    fun setupLinuxFilesRoot(): String = catalog.say("setupLinuxFilesRoot")
-
-    /**
-     * 「复制当前路径」
-     *
-     * 文件浏览页右上角菜单项。
-     */
-    fun setupLinuxFilesCopyCurrentPath(): String = catalog.say("setupLinuxFilesCopyCurrentPath")
-
-    /**
-     * 「导出到手机」
-     *
-     * 文件的菜单项，也是导出进度一组的标题。
-     */
-    fun setupLinuxFilesExport(): String = catalog.say("setupLinuxFilesExport")
-
-    /**
-     * 「复制路径」
-     *
-     * 文件和预览页的菜单项。
-     */
-    fun setupLinuxFilesCopyPath(): String = catalog.say("setupLinuxFilesCopyPath")
-
-    /**
-     * 「上级目录」
-     *
-     * 文件浏览列表第一行：回上一级。
-     */
-    fun setupLinuxFilesParent(): String = catalog.say("setupLinuxFilesParent")
-
-    /**
-     * 「该目录为空」
-     *
-     * 文件浏览：目录里没东西。
-     */
-    fun setupLinuxFilesEmpty(): String = catalog.say("setupLinuxFilesEmpty")
-
-    /**
-     * 「读取目录失败」
-     *
-     * Linux 文件页列不出目录时出错行的标题，说明里是原因，行尾重试。
-     */
-    fun setupLinuxFilesListFailed(): String = catalog.say("setupLinuxFilesListFailed")
-
-    /**
-     * 「读取文件失败」
-     *
-     * Linux 文件页预览文件读不出时出错行的标题，说明里是原因。
-     */
-    fun setupLinuxFilesPreviewFailed(): String = catalog.say("setupLinuxFilesPreviewFailed")
-
-    /**
-     * 「仅列出前 {shown} 项（共 {total} 项）」
-     *
-     * 文件浏览：目录太大，只列了一部分。
-     */
-    fun setupLinuxFilesTruncated(shown: Int, total: Int): String = catalog.say("setupLinuxFilesTruncated", mapOf("shown" to shown, "total" to total))
-
-    /**
-     * 「图片过大，无法预览，可导出到手机查看」
-     *
-     * 文件预览：图片太大。
-     */
-    fun setupLinuxFilesImageTooLarge(): String = catalog.say("setupLinuxFilesImageTooLarge")
-
-    /**
-     * 「二进制文件无法预览，可导出到手机查看」
-     *
-     * 文件预览：二进制文件。
-     */
-    fun setupLinuxFilesBinary(): String = catalog.say("setupLinuxFilesBinary")
-
-    /**
-     * 「内容较大，仅显示前 {kb} KB」
-     *
-     * 文件预览：只显示了开头。
-     */
-    fun setupLinuxFilesPreviewTruncated(kb: Int): String = catalog.say("setupLinuxFilesPreviewTruncated", mapOf("kb" to kb))
-
-    /**
-     * 「空文件」
-     *
-     * 文件预览：文件是空的。
-     */
-    fun setupLinuxFilesEmptyFile(): String = catalog.say("setupLinuxFilesEmptyFile")
-
-    /**
-     * 「从手机导入」
-     *
-     * 导入进度一组的标题。
-     */
-    fun setupLinuxFilesImport(): String = catalog.say("setupLinuxFilesImport")
-
-    /**
-     * 「点按收起」
-     *
-     * 导入导出结束后那一行的说明。
-     */
-    fun setupLinuxFilesTapToDismiss(): String = catalog.say("setupLinuxFilesTapToDismiss")
-
-    /**
-     * 「正在导出 {name}」
-     *
-     * 导出进度一行的标题，name 是文件名（多个时带第几个）。
-     */
-    fun setupLinuxFilesExporting(name: String): String = catalog.say("setupLinuxFilesExporting", mapOf("name" to name))
-
-    /**
-     * 「正在导入 {name}」
-     *
-     * 导入进度一行的标题，name 是文件名（多个时带第几个）。
-     */
-    fun setupLinuxFilesImporting(name: String): String = catalog.say("setupLinuxFilesImporting", mapOf("name" to name))
-
-    /**
-     * 「{name}（{index}/{count}）」
-     *
-     * 导入导出多个文件时：文件名加第几个、共几个。
-     */
-    fun setupLinuxFilesNthOf(name: String, index: Int, count: Int): String = catalog.say("setupLinuxFilesNthOf", mapOf("name" to name, "index" to index, "count" to count))
-
-    /**
-     * 「挂载至 Linux 的 /mnt/shared/<挂载名>。改动对新发起的对话生效，进行中的对话无法访问新增目录；经 SSH 登录的终端不会自动挂载。」
-     *
-     * 共享文件夹页列表下面的说明。
-     */
-    fun setupSharedFooter(): String = catalog.say("setupSharedFooter")
-
-    /**
-     * 「目录路径无效」
-     *
-     * 添加共享文件夹时的报错。
-     */
-    fun setupSharedInvalidPath(): String = catalog.say("setupSharedInvalidPath")
-
-    /**
-     * 「仅支持内部存储中的文件夹」
-     *
-     * 添加共享文件夹时的报错：系统选择器选了别处。
-     */
-    fun setupSharedInternalOnly(): String = catalog.say("setupSharedInternalOnly")
-
-    /**
-     * 「无法打开该目录」
-     *
-     * 添加共享文件夹时的报错：列不出子文件夹。
-     */
-    fun setupSharedCantOpen(): String = catalog.say("setupSharedCantOpen")
-
-    /**
-     * 「已打开输入的目录，确认无误后再点击「添加」」
-     *
-     * 添加共享文件夹：输入了路径没按回车就点添加时。
-     */
-    fun setupSharedOpenedTyped(): String = catalog.say("setupSharedOpenedTyped")
-
-    /**
-     * 「源目录不存在」
-     *
-     * 共享文件夹的状态。
-     */
-    fun setupSharedMissing(): String = catalog.say("setupSharedMissing")
-
-    /**
-     * 「可读写」
-     *
-     * 共享文件夹的状态。
-     */
-    fun setupSharedReadWrite(): String = catalog.say("setupSharedReadWrite")
-
-    /**
-     * 「只读」
-     *
-     * 共享文件夹的状态。
-     */
-    fun setupSharedReadOnly(): String = catalog.say("setupSharedReadOnly")
-
-    /**
-     * 「无权限」
-     *
-     * 共享文件夹的状态。
-     */
-    fun setupSharedDenied(): String = catalog.say("setupSharedDenied")
-
-    /**
-     * 「未挂载」
-     *
-     * 共享文件夹的状态。
-     */
-    fun setupSharedNotMounted(): String = catalog.say("setupSharedNotMounted")
-
-    /**
-     * 「无法检查」
-     *
-     * 共享文件夹的状态：查不出 Linux 用户能不能读写。
-     */
-    fun setupSharedUnknown(): String = catalog.say("setupSharedUnknown")
-
-    /**
-     * 「无 Linux 环境」
-     *
-     * 共享文件夹的状态：还没有可用的 Linux 环境，查不了能不能读写。
-     */
-    fun setupSharedNoEnv(): String = catalog.say("setupSharedNoEnv")
-
-    /**
-     * 「添加共享文件夹」
-     *
-     * 共享文件夹页的一行和添加对话框的标题。
-     */
-    fun setupSharedAdd(): String = catalog.say("setupSharedAdd")
-
-    /**
-     * 「移除共享文件夹」
-     *
-     * 移除共享文件夹确认框的标题。
-     */
-    fun setupSharedRemove(): String = catalog.say("setupSharedRemove")
-
-    /**
-     * 「移除「{name}」（{source}）？源目录中的文件不会被删除。」
-     *
-     * 移除共享文件夹确认框的说明。
-     */
-    fun setupSharedRemoveSummary(name: String, source: String): String = catalog.say("setupSharedRemoveSummary", mapOf("name" to name, "source" to source))
-
-    /**
-     * 「移除」
-     *
-     * 移除共享文件夹的确认按钮和菜单项。
-     */
-    fun setupSharedRemoveConfirm(): String = catalog.say("setupSharedRemoveConfirm")
-
-    /**
-     * 「暂无共享文件夹」
-     *
-     * 共享文件夹页：一个都没有时。
-     */
-    fun setupSharedNone(): String = catalog.say("setupSharedNone")
-
-    /**
-     * 「复制挂载点路径」
-     *
-     * 共享文件夹的菜单项。
-     */
-    fun setupSharedCopyMountPoint(): String = catalog.say("setupSharedCopyMountPoint")
-
-    /**
-     * 「目录」
-     *
-     * 添加共享文件夹对话框：输入路径的框。
-     */
-    fun setupSharedFolder(): String = catalog.say("setupSharedFolder")
 
     /**
      * 「用系统文件选择器选择」
@@ -6565,20 +4654,6 @@ object Strings {
      * 目录浏览对话框（添加共享文件夹、引用手机上的文件夹）：当前目录没有子文件夹。
      */
     fun setupSharedNoSubfolders(): String = catalog.say("setupSharedNoSubfolders")
-
-    /**
-     * 「挂载目录：{path}」
-     *
-     * 添加共享文件夹对话框：当前选的目录。
-     */
-    fun setupSharedMountSource(path: String): String = catalog.say("setupSharedMountSource", mapOf("path" to path))
-
-    /**
-     * 「挂载名」
-     *
-     * 添加共享文件夹对话框：挂载名的输入框。
-     */
-    fun setupSharedMountName(): String = catalog.say("setupSharedMountName")
 
     /**
      * 「操作失败」
@@ -8121,16 +6196,9 @@ object Strings {
     fun setupToolPermDisableAllTitle(group: String): String = catalog.say("setupToolPermDisableAllTitle", mapOf("group" to group))
 
     /**
-     * 「远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连接后可继续查看。」
+     * 「先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连接后可继续查看。」
      *
-     * 添加远程设备页「加设备」一组下面的说明：那台设备要什么，对话在哪儿跑。两种连法的区别写在输入地址对话框里。
-     */
-    fun setupRemoteAddFooter(): String = catalog.say("setupRemoteAddFooter")
-
-    /**
-     * 「手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连接后可继续查看。」
-     *
-     * 添加远程设备页「加设备」一组下面的说明（手机上没有 Debian 时，代替 setupRemoteAddFooter）。
+     * 添加远程设备页「加设备」一组下面的说明，以及无远程设备空态引导正文。
      */
     fun setupRemoteAddFooterDirect(): String = catalog.say("setupRemoteAddFooterDirect")
 
@@ -8140,13 +6208,6 @@ object Strings {
      * 添加远程设备页「Zeta 直连用的密钥」一组下面的说明。
      */
     fun setupRemoteKeyFooter(): String = catalog.say("setupRemoteKeyFooter")
-
-    /**
-     * 「该设备有对话正在进行（回复中、等待确认或有后台任务），请等待完成后再修改。」
-     *
-     * 远程设备页改连接方式被拒时的说明：那台上有对话在进行。
-     */
-    fun setupRemoteBusy(): String = catalog.say("setupRemoteBusy")
 
     /**
      * 「该设备有对话正在进行（回复中、等待确认或有后台任务）。断开后对话会在远程继续运行，重新连接后可继续查看；等待确认的操作需重新连接后才能处理。」
@@ -8219,14 +6280,7 @@ object Strings {
     fun setupRemoteTypeAddress(): String = catalog.say("setupRemoteTypeAddress")
 
     /**
-     * 「经手机 Debian 的 OpenSSH 连接，能用那里 ~/.ssh 的密钥、别名和跳板机；每条命令约增加 50 毫秒延迟。{hint}」
-     *
-     * 输入地址对话框的说明（经 Debian 连）；hint 是地址写法的提示。
-     */
-    fun setupRemoteTypeViaDebian(hint: String): String = catalog.say("setupRemoteTypeViaDebian", mapOf("hint" to hint))
-
-    /**
-     * 「Zeta 用自己的密钥直连，不依赖 root 和 Debian，开销小；需先把公钥加到远程设备。{hint}」
+     * 「Zeta 用自己的密钥直连远程设备，需先把公钥加到对方主机。{hint}」
      *
      * 输入地址对话框的说明（Zeta 直连）；hint 是地址写法的提示。
      */
@@ -8247,13 +6301,6 @@ object Strings {
     fun setupRemoteConnectAndAdd(): String = catalog.say("setupRemoteConnectAndAdd")
 
     /**
-     * 「user@example.com 或别名」
-     *
-     * 输入地址对话框的输入框占位（经 Debian 连时，也能写 ~/.ssh/config 里的别名）。
-     */
-    fun setupRemoteAddressHintAlias(): String = catalog.say("setupRemoteAddressHintAlias")
-
-    /**
      * 「添加设备」
      *
      * 添加远程设备页的一组标题。
@@ -8266,13 +6313,6 @@ object Strings {
      * 添加远程设备页正在连的那一行的说明。
      */
     fun setupRemoteConnectingTo(target: String): String = catalog.say("setupRemoteConnectingTo", mapOf("target" to target))
-
-    /**
-     * 「从 ~/.ssh/config 选择」
-     *
-     * 添加远程设备页的一行，和点进去那一页的标题。
-     */
-    fun setupRemoteFromConfig(): String = catalog.say("setupRemoteFromConfig")
 
     /**
      * 「Zeta 直连密钥」
@@ -8294,48 +6334,6 @@ object Strings {
      * Zeta 公钥一行的说明：读不到，error 是原因。
      */
     fun setupRemoteKeyError(error: String): String = catalog.say("setupRemoteKeyError", mapOf("error" to error))
-
-    /**
-     * 「手机上的 Debian 未就绪」
-     *
-     * 要经手机 Debian 做事（读 ~/.ssh/config、改成经 Debian 连）但它没就绪时的说明。
-     */
-    fun setupRemoteDebianNotReady(): String = catalog.say("setupRemoteDebianNotReady")
-
-    /**
-     * 「列出手机 Debian 中 ~/.ssh/config（含 Include 文件）的 Host 条目，不含通配符项及已添加的主机。选择一台后将优先解析其密钥与 known_hosts 建立 Zeta 直连，必要时可改由 Debian 连接。」
-     *
-     * 从 ~/.ssh/config 选主机那一页的说明。
-     */
-    fun setupRemoteConfigFooter(): String = catalog.say("setupRemoteConfigFooter")
-
-    /**
-     * 「正在读取 ~/.ssh/config…」
-     *
-     * 从 ~/.ssh/config 选主机那一页：正在读。
-     */
-    fun setupRemoteConfigReading(): String = catalog.say("setupRemoteConfigReading")
-
-    /**
-     * 「无法读取 ~/.ssh/config」
-     *
-     * 从 ~/.ssh/config 选主机那一页：读不到（下面是原因）。
-     */
-    fun setupRemoteConfigUnreadable(): String = catalog.say("setupRemoteConfigUnreadable")
-
-    /**
-     * 「~/.ssh/config 中没有其他主机」
-     *
-     * 从 ~/.ssh/config 选主机那一页：没有能加的。
-     */
-    fun setupRemoteConfigEmpty(): String = catalog.say("setupRemoteConfigEmpty")
-
-    /**
-     * 「未能切换为{via}」
-     *
-     * 远程设备页改连接方式没改成的提示框标题；via 是连法的名字。
-     */
-    fun setupRemoteSwitchFailed(via: String): String = catalog.say("setupRemoteSwitchFailed", mapOf("via" to via))
 
     /**
      * 「已信任新的主机指纹，请重新检查连接」
@@ -8408,34 +6406,6 @@ object Strings {
     fun setupRemoteDisconnect(): String = catalog.say("setupRemoteDisconnect")
 
     /**
-     * 「「{alias}」是手机 Debian 中 ~/.ssh/config 的别名，Zeta 直连不读取该配置。如需直连，请返回上一页通过「输入地址」重新添加，格式为 用户@主机[:端口]。」
-     *
-     * 别名改不成直连时的说明。
-     */
-    fun setupRemoteAliasNoDirect(alias: String): String = catalog.say("setupRemoteAliasNoDirect", mapOf("alias" to alias))
-
-    /**
-     * 「已切换为{via}」
-     *
-     * 远程设备页改好连接方式的提示框标题；via 是连法的名字。
-     */
-    fun setupRemoteSwitched(via: String): String = catalog.say("setupRemoteSwitched", mapOf("via" to via))
-
-    /**
-     * 「此设备上的空闲对话将在下次发送消息时改用新的连接方式。」
-     *
-     * 改好连接方式的提示框最后一段。
-     */
-    fun setupRemoteSwitchedIdle(): String = catalog.say("setupRemoteSwitchedIdle")
-
-    /**
-     * 「使用新方式连接失败：{reason}」
-     *
-     * 改连接方式时按新连法没连上；reason 是原因。
-     */
-    fun setupRemoteSwitchUnreachable(reason: String): String = catalog.say("setupRemoteSwitchUnreachable", mapOf("reason" to reason))
-
-    /**
      * 「连接失败：{reason}」
      *
      * 远程设备页检查连接的结果：没连上；reason 是原因。
@@ -8469,20 +6439,6 @@ object Strings {
      * 远程设备页的一行：重新连一次看看。
      */
     fun setupRemoteCheck(): String = catalog.say("setupRemoteCheck")
-
-    /**
-     * 「连接方式」
-     *
-     * 远程设备页的下拉：经手机 Debian 或 Zeta 直连。
-     */
-    fun setupRemoteVia(): String = catalog.say("setupRemoteVia")
-
-    /**
-     * 「正在切换为{via}…」
-     *
-     * 「连接方式」下拉的说明：正在按新连法连；via 是连法的名字。
-     */
-    fun setupRemoteSwitching(via: String): String = catalog.say("setupRemoteSwitching", mapOf("via" to via))
 
     /**
      * 「连接」
@@ -8639,7 +6595,7 @@ object Strings {
     fun assistantCurrentScreen(): String = catalog.say("assistantCurrentScreen")
 
     /**
-     * 「Zeta 尚未配置 Linux 环境，请先打开 Zeta 完成设置」
+     * 「请先在 Zeta 的数字助理设置中选择一台远程主机」
      *
      * 数字助理浮窗发问时的报错：还没配好 Linux 环境。
      */
@@ -10326,9 +8282,9 @@ object Strings {
     fun settingsTitleNotifyTriggers(): String = catalog.say("settingsTitleNotifyTriggers")
 
     /**
-     * 「Linux 环境」
+     * 「远程环境」
      *
-     * 手机上 Debian 环境的名字：设置里那一页、权限页那一项都用它。
+     * 诊断日志中环境分类的名字。
      */
     fun settingsTitleLinux(): String = catalog.say("settingsTitleLinux")
 
@@ -10606,20 +8562,6 @@ object Strings {
     fun settingsPermNotGranted(): String = catalog.say("settingsPermNotGranted")
 
     /**
-     * 「不可用」
-     *
-     * 权限健康页 Linux 环境一项的状态：没有 root，用不了。
-     */
-    fun settingsPermUnavailable(): String = catalog.say("settingsPermUnavailable")
-
-    /**
-     * 「已就绪」
-     *
-     * 权限健康页 Linux 环境一项的状态：装好、登录了。
-     */
-    fun settingsPermReady(): String = catalog.say("settingsPermReady")
-
-    /**
      * 「已连接」
      *
      * 无障碍服务的状态：系统已经连上 Zeta 的服务。
@@ -10648,7 +8590,7 @@ object Strings {
     fun settingsPermPartlyOff(): String = catalog.say("settingsPermPartlyOff")
 
     /**
-     * 「Linux 环境与一键授予均依赖此权限」
+     * 「后台虚拟屏、手机操作与一键授予均依赖此权限」
      *
      * Root 权限一项的说明（已授权时）。
      */
@@ -10660,27 +8602,6 @@ object Strings {
      * Root 权限一项的说明（没授权时）。
      */
     fun settingsPermRootMissingSummary(): String = catalog.say("settingsPermRootMissingSummary")
-
-    /**
-     * 「需要先获取 root 权限」
-     *
-     * Linux 环境一项的说明（没有 root 时）。
-     */
-    fun settingsPermLinuxNeedsRoot(): String = catalog.say("settingsPermLinuxNeedsRoot")
-
-    /**
-     * 「点击前往安装」
-     *
-     * Linux 环境一项的说明（还没装时）。
-     */
-    fun settingsPermLinuxInstall(): String = catalog.say("settingsPermLinuxInstall")
-
-    /**
-     * 「点击登录 {tool} 账号」
-     *
-     * Linux 环境一项的说明（手机上新对话默认用的工具没登录时）。{tool} 为命令行工具简称。
-     */
-    fun settingsPermLinuxSignIn(tool: String): String = catalog.say("settingsPermLinuxSignIn", mapOf("tool" to tool))
 
     /**
      * 「Zeta 读屏与点按均依赖此服务」
@@ -11075,7 +8996,7 @@ object Strings {
     fun settingsStorageCleanupPeriod(): String = catalog.say("settingsStorageCleanupPeriod")
 
     /**
-     * 「配置好 Linux 环境后才能查看」
+     * 「连接远程主机后才能查看」
      *
      * 存储页 Linux 一侧的行在环境没就绪时的说明。
      */
@@ -11101,13 +9022,6 @@ object Strings {
      * 存储页第一组的一行。
      */
     fun settingsStoragePhoneFree(): String = catalog.say("settingsStoragePhoneFree")
-
-    /**
-     * 「Debian 环境」
-     *
-     * 存储页第一组的一行：整个 Debian rootfs 占的空间。
-     */
-    fun settingsStorageDebian(): String = catalog.say("settingsStorageDebian")
 
     /**
      * 「对话记录」
@@ -11208,13 +9122,6 @@ object Strings {
     fun settingsHostConfigFooter(tool: String, dir: String, command: String): String = catalog.say("settingsHostConfigFooter", mapOf("tool" to tool, "dir" to dir, "command" to command))
 
     /**
-     * 「手机端的 Claude Code、Antigravity CLI 或 Codex CLI 运行在本地 Debian 环境中，可在此管理安装、健康检查、可选工具、文件与 SSH 服务。」
-     *
-     * 手机的设备页「设备」一组下面的说明。
-     */
-    fun settingsHostLinuxFooter(): String = catalog.say("settingsHostLinuxFooter")
-
-    /**
      * 「新对话默认设置」
      *
      * 设备页一组的标题：新对话的默认模型、思考强度、权限模式。
@@ -11264,32 +9171,11 @@ object Strings {
     fun settingsHostDevice(): String = catalog.say("settingsHostDevice")
 
     /**
-     * 「无 root 权限」
-     *
-     * 设备页 Linux 环境一行右边：手机没有 root。
-     */
-    fun settingsHostNoRoot(): String = catalog.say("settingsHostNoRoot")
-
-    /**
      * 「不是有效的模型名」
      *
      * 导入设置时一项被跳过的原因：模型名不对。
      */
     fun settingsBackupBadModel(): String = catalog.say("settingsBackupBadModel")
-
-    /**
-     * 「Linux 环境在本机的安装路径，更换设备或重装后由 Zeta 重新检测」
-     *
-     * 导入设置时跳过的这台手机特有的一项（rootfs）的原因。
-     */
-    fun settingsBackupMachineRootfs(): String = catalog.say("settingsBackupMachineRootfs")
-
-    /**
-     * 「Linux 环境中的用户名，由 Zeta 自动检测」
-     *
-     * 导入设置时跳过的这台手机特有的一项（Linux 用户、uid、gid、家目录）的原因。
-     */
-    fun settingsBackupMachineUser(): String = catalog.say("settingsBackupMachineUser")
 
     /**
      * 「调试用屏幕编号，仅对当时的虚拟屏幕有效」
@@ -11362,20 +9248,6 @@ object Strings {
     fun settingsBackupBadPercent(): String = catalog.say("settingsBackupBadPercent")
 
     /**
-     * 「默认工作目录」
-     *
-     * 备份确认清单里的设置项名。
-     */
-    fun settingsBackupDefaultCwd(): String = catalog.say("settingsBackupDefaultCwd")
-
-    /**
-     * 「不是有效的绝对路径」
-     *
-     * 导入设置时一项被跳过的原因。
-     */
-    fun settingsBackupBadPath(): String = catalog.say("settingsBackupBadPath")
-
-    /**
      * 「置顶对话」
      *
      * 备份确认清单里的设置项名。
@@ -11388,13 +9260,6 @@ object Strings {
      * 备份确认清单里置顶的对话有几个。
      */
     fun settingsBackupPinnedCount(count: Int): String = catalog.say("settingsBackupPinnedCount", mapOf("count" to count))
-
-    /**
-     * 「共享文件夹」
-     *
-     * 备份确认清单里的设置项名。
-     */
-    fun settingsBackupSharedFolders(): String = catalog.say("settingsBackupSharedFolders")
 
     /**
      * 「常用指令」
@@ -11563,20 +9428,6 @@ object Strings {
      * 导入设置时常用指令、通知触发规则被跳过的原因：条数超过上限。
      */
     fun settingsBackupMaxEntries(max: Int): String = catalog.say("settingsBackupMaxEntries", mapOf("max" to max))
-
-    /**
-     * 「第 {index} 项缺少名称或目录」
-     *
-     * 导入设置时共享文件夹被跳过的原因。
-     */
-    fun settingsBackupFolderMissing(index: Int): String = catalog.say("settingsBackupFolderMissing", mapOf("index" to index))
-
-    /**
-     * 「第 {index} 项：目录路径无效」
-     *
-     * 导入设置时共享文件夹被跳过的原因。
-     */
-    fun settingsBackupFolderBadPath(index: Int): String = catalog.say("settingsBackupFolderBadPath", mapOf("index" to index))
 
     /**
      * 「第 {index} 项（{name}）：{problem}」
@@ -11803,41 +9654,6 @@ object Strings {
     fun settingsBackupTooLarge(): String = catalog.say("settingsBackupTooLarge")
 
     /**
-     * 「尚未安装 Linux 环境，请安装后再导入此项」
-     *
-     * 导入设置时默认工作目录被跳过的原因。
-     */
-    fun settingsBackupCwdNoEnv(): String = catalog.say("settingsBackupCwdNoEnv")
-
-    /**
-     * 「本机 Linux 环境中不存在该目录」
-     *
-     * 导入设置时默认工作目录被跳过的原因。
-     */
-    fun settingsBackupCwdMissing(): String = catalog.say("settingsBackupCwdMissing")
-
-    /**
-     * 「该路径在本机 Linux 环境中是文件而非目录」
-     *
-     * 导入设置时默认工作目录被跳过的原因。
-     */
-    fun settingsBackupCwdIsFile(): String = catalog.say("settingsBackupCwdIsFile")
-
-    /**
-     * 「Linux 用户无权访问该目录」
-     *
-     * 导入设置时默认工作目录被跳过的原因。
-     */
-    fun settingsBackupCwdDenied(): String = catalog.say("settingsBackupCwdDenied")
-
-    /**
-     * 「无法确认该目录是否存在」
-     *
-     * 导入设置时默认工作目录被跳过的原因。
-     */
-    fun settingsBackupCwdUnknown(): String = catalog.say("settingsBackupCwdUnknown")
-
-    /**
      * 「请输入名称」
      *
      * 通知触发规则不能保存的原因，显示在编辑页「触发条件」下面。
@@ -11908,7 +9724,7 @@ object Strings {
     fun notifyProblemPromptLong(max: Int): String = catalog.say("notifyProblemPromptLong", mapOf("max" to max))
 
     /**
-     * 「工作目录须为 Linux 环境中的绝对路径」
+     * 「工作目录须为远程主机上的绝对路径」
      *
      * 通知触发规则不能保存的原因。
      */
@@ -13014,13 +10830,6 @@ object Strings {
     fun diagPermissionsFooter(): String = catalog.say("diagPermissionsFooter")
 
     /**
-     * 「Linux 环境不可用」
-     *
-     * 诊断页里进不了 Linux 环境时日志那一组的标题行。
-     */
-    fun diagLinuxUnavailable(): String = catalog.say("diagLinuxUnavailable")
-
-    /**
      * 「运行中的对话」
      *
      * 运行中的对话没有标题时，它那份错误输出的名字。
@@ -13357,48 +11166,6 @@ object Strings {
     fun diagEnvRootDenied(): String = catalog.say("diagEnvRootDenied")
 
     /**
-     * 「Debian 路径」
-     *
-     * 诊断页「环境」里 Debian rootfs 路径那一行。
-     */
-    fun diagEnvDebianPath(): String = catalog.say("diagEnvDebianPath")
-
-    /**
-     * 「未配置」
-     *
-     * 诊断页「环境」里还没装环境时的值。
-     */
-    fun diagEnvNotConfigured(): String = catalog.say("diagEnvNotConfigured")
-
-    /**
-     * 「Linux 用户」
-     *
-     * 诊断页「环境」里 Debian 用户那一行。
-     */
-    fun diagEnvLinuxUser(): String = catalog.say("diagEnvLinuxUser")
-
-    /**
-     * 「{user}（uid {uid}，{home}）」
-     *
-     * 「Linux 用户」一行的值：用户名、uid、家目录。
-     */
-    fun diagEnvLinuxUserValue(user: String, uid: String, home: String): String = catalog.say("diagEnvLinuxUserValue", mapOf("user" to user, "uid" to uid, "home" to home))
-
-    /**
-     * 「Debian 版本」
-     *
-     * 诊断页「环境」里 Debian 版本那一行。
-     */
-    fun diagEnvDebianVersion(): String = catalog.say("diagEnvDebianVersion")
-
-    /**
-     * 「未安装」
-     *
-     * 诊断页「环境」里 Claude Code、Node 没装时的值。
-     */
-    fun diagEnvNotInstalled(): String = catalog.say("diagEnvNotInstalled")
-
-    /**
      * 「无障碍守护」
      *
      * 诊断页「环境」里一行：无障碍服务被系统拿掉时会不会自动加回、现在守没守着。
@@ -13600,13 +11367,6 @@ object Strings {
      * 设置首页一台远程主机右边的状态：「连接」开关关着。
      */
     fun settingsHomeDisconnected(): String = catalog.say("settingsHomeDisconnected")
-
-    /**
-     * 「Debian 未就绪」
-     *
-     * 设置首页一台经手机 Debian 连的远程主机右边的状态：手机上的 Debian 还不能用（红字）。
-     */
-    fun settingsHomeDebianNotReady(): String = catalog.say("settingsHomeDebianNotReady")
 
     /**
      * 「{count, plural, other {# 项需关注}}」
@@ -15331,550 +13091,11 @@ object Strings {
     fun thirdPartyGoStdNote(): String = catalog.say("thirdPartyGoStdNote")
 
     /**
-     * 「创建磁盘镜像」
-     *
-     * 安装 Linux 环境的一步：把解压好的环境放进磁盘镜像。
-     */
-    fun coreInstallImage(): String = catalog.say("coreInstallImage")
-
-    /**
-     * 「已释放 {size}」
-     *
-     * 磁盘镜像页释放空间（fstrim）做完的结果，size 是还给手机的空间。
-     */
-    fun coreImageTrimmed(size: String): String = catalog.say("coreImageTrimmed", mapOf("size" to size))
-
-    /**
-     * 「无法读取磁盘镜像状态」
-     *
-     * 安装时建磁盘镜像这一步读不到状态的出错。
-     */
-    fun coreImageStatusFailed(): String = catalog.say("coreImageStatusFailed")
-
-    /**
-     * 「创建磁盘镜像过程中被中断，请重试」
-     *
-     * 安装时建磁盘镜像这一步做到一半被打断（比如手机重启）。
-     */
-    fun coreImageInterrupted(): String = catalog.say("coreImageInterrupted")
-
-    /**
-     * 「磁盘镜像」
-     *
-     * Linux 环境页的一行和磁盘镜像页的标题：Zeta 自带的 Debian 存在一个镜像文件里。
-     */
-    fun setupImageTitle(): String = catalog.say("setupImageTitle")
-
-    /**
-     * 「管理 Debian 的存储方式、大小和检查」
-     *
-     * 「磁盘镜像」一行的说明：还不知道状态时。
-     */
-    fun setupImageSummaryIdle(): String = catalog.say("setupImageSummaryIdle")
-
-    /**
-     * 「上限 {size}，已用 {used}」
-     *
-     * 「磁盘镜像」一行的说明：环境在镜像里。size 是镜像上限，used 是 Debian 已用的空间。
-     */
-    fun setupImageSummaryOn(size: String, used: String): String = catalog.say("setupImageSummaryOn", mapOf("size" to size, "used" to used))
-
-    /**
-     * 「未使用，转为磁盘镜像可加快手机开机速度」
-     *
-     * 「磁盘镜像」一行的说明：环境还是普通目录。
-     */
-    fun setupImageSummaryOff(): String = catalog.say("setupImageSummaryOff")
-
-    /**
-     * 「没有可用的环境」
-     *
-     * 磁盘镜像页的状态值：Zeta 自带的位置上既没有镜像也没有环境。
-     */
-    fun setupImageNone(): String = catalog.say("setupImageNone")
-
-    /**
-     * 「安装 Zeta 内置的 Debian 后，可在此管理其磁盘镜像。」
-     *
-     * 磁盘镜像页没有环境时的说明。
-     */
-    fun setupImageNoneFooter(): String = catalog.say("setupImageNoneFooter")
-
-    /**
-     * 「镜像」
-     *
-     * 磁盘镜像页第一组的标题。
-     */
-    fun setupImageGroup(): String = catalog.say("setupImageGroup")
-
-    /**
-     * 「镜像采用稀疏文件格式，设定的上限不会预先占用存储，仅按 Debian 实际用量占用空间。每次开机时会自动检查、挂载镜像并释放一次空间。」
-     *
-     * 「镜像」一组下面的说明。
-     */
-    fun setupImageFooter(): String = catalog.say("setupImageFooter")
-
-    /**
-     * 「已挂载」
-     *
-     * 磁盘镜像的状态：挂在 Debian 的位置上，可以用。
-     */
-    fun setupImageMounted(): String = catalog.say("setupImageMounted")
-
-    /**
-     * 「未挂载」
-     *
-     * 磁盘镜像的状态：没挂上（比如检查出修不了的错误）。
-     */
-    fun setupImageNotMounted(): String = catalog.say("setupImageNotMounted")
-
-    /**
-     * 「镜像上限」
-     *
-     * 「镜像」一组的一行：镜像最多能装多少。
-     */
-    fun setupImageLimit(): String = catalog.say("setupImageLimit")
-
-    /**
-     * 「Debian 已用」
-     *
-     * 「镜像」一组的一行：Debian 里已经用了多少。
-     */
-    fun setupImageUsed(): String = catalog.say("setupImageUsed")
-
-    /**
-     * 「{used}，剩余 {free}」
-     *
-     * 「Debian 已用」右边的值。
-     */
-    fun setupImageUsedValue(used: String, free: String): String = catalog.say("setupImageUsedValue", mapOf("used" to used, "free" to free))
-
-    /**
-     * 「手机实际占用」
-     *
-     * 「镜像」一组的一行：镜像文件实际占了手机多少存储。
-     */
-    fun setupImageAllocated(): String = catalog.say("setupImageAllocated")
-
-    /**
-     * 「维护」
-     *
-     * 磁盘镜像页第二组的标题。
-     */
-    fun setupImageMaintain(): String = catalog.say("setupImageMaintain")
-
-    /**
-     * 「调整大小或检查文件系统前，需先停止 Debian 中的全部程序（Zeta 对话进程、SSH 服务等），完成后会自动重启。」
-     *
-     * 「维护」一组下面的说明。
-     */
-    fun setupImageMaintainFooter(): String = catalog.say("setupImageMaintainFooter")
-
-    /**
-     * 「当前有对话正在进行，请等待结束后再调整大小或检查，这两项操作需要先停止 Debian。」
-     *
-     * 「维护」一组下面的说明：有对话在进行时。
-     */
-    fun setupImageChatRunning(): String = catalog.say("setupImageChatRunning")
-
-    /**
-     * 「释放空间」
-     *
-     * 「维护」一组的一行：fstrim。
-     */
-    fun setupImageTrim(): String = catalog.say("setupImageTrim")
-
-    /**
-     * 「回收 Debian 中已删除文件占用的存储空间，无需停止 Debian」
-     *
-     * 「释放空间」的说明。
-     */
-    fun setupImageTrimSummary(): String = catalog.say("setupImageTrimSummary")
-
-    /**
-     * 「调整大小」
-     *
-     * 「维护」一组的一行和输入框标题：改镜像上限。
-     */
-    fun setupImageResize(): String = catalog.say("setupImageResize")
-
-    /**
-     * 「修改镜像容量上限，需先停止 Debian」
-     *
-     * 「调整大小」的说明。
-     */
-    fun setupImageResizeSummary(): String = catalog.say("setupImageResizeSummary")
-
-    /**
-     * 「请输入新的容量上限（GB），不能小于 Debian 已使用的 {used}（手机剩余 {free}）。操作前需先停止 Debian 中的全部程序，完成后会自动重启。」
-     *
-     * 调整大小输入框的说明。
-     */
-    fun setupImageResizeHint(used: String, free: String): String = catalog.say("setupImageResizeHint", mapOf("used" to used, "free" to free))
-
-    /**
-     * 「检查并修复」
-     *
-     * 「维护」一组的一行：完整检查文件系统（e2fsck -f）。
-     */
-    fun setupImageCheck(): String = catalog.say("setupImageCheck")
-
-    /**
-     * 「完整检查文件系统，需先停止 Debian」
-     *
-     * 「检查并修复」的说明。
-     */
-    fun setupImageCheckSummary(): String = catalog.say("setupImageCheckSummary")
-
-    /**
-     * 「检查并修复磁盘镜像？」
-     *
-     * 检查并修复的确认框标题。
-     */
-    fun setupImageCheckTitle(): String = catalog.say("setupImageCheckTitle")
-
-    /**
-     * 「操作前需先停止 Debian 中的全部程序（包括 Zeta 对话进程与 SSH 服务），检查完成后会自动重启，通常耗时一两分钟。」
-     *
-     * 检查并修复的确认框说明。
-     */
-    fun setupImageCheckConfirm(): String = catalog.say("setupImageCheckConfirm")
-
-    /**
-     * 「删除转换前的目录」
-     *
-     * 「维护」一组的一行：转成镜像后留下的原目录还在时。
-     */
-    fun setupImageDeleteOld(): String = catalog.say("setupImageDeleteOld")
-
-    /**
-     * 「该目录仍占用手机空间并会拖慢开机速度，请确认 Debian 运行正常后再删除」
-     *
-     * 「删除转换前的目录」的说明。
-     */
-    fun setupImageDeleteOldSummary(): String = catalog.say("setupImageDeleteOldSummary")
-
-    /**
-     * 「删除转换前的目录？」
-     *
-     * 删除转换前目录的确认框标题。
-     */
-    fun setupImageDeleteOldTitle(): String = catalog.say("setupImageDeleteOldTitle")
-
-    /**
-     * 「删除后将无法回退至转换前的状态。此操作无需停止 Debian。」
-     *
-     * 删除转换前目录的确认框说明。
-     */
-    fun setupImageDeleteOldConfirm(): String = catalog.say("setupImageDeleteOldConfirm")
-
-    /**
-     * 「删除」
-     *
-     * 删除转换前目录的确认按钮。
-     */
-    fun setupImageDelete(): String = catalog.say("setupImageDelete")
-
-    /**
-     * 「转为磁盘镜像」
-     *
-     * 磁盘镜像页的一组标题（环境还是普通目录时），也是转换这项维护的名字。
-     */
-    fun setupImageConvertGroup(): String = catalog.say("setupImageConvertGroup")
-
-    /**
-     * 「普通目录」
-     *
-     * 磁盘镜像页的状态值：环境还是 /data 下的普通目录。
-     */
-    fun setupImageDirectory(): String = catalog.say("setupImageDirectory")
-
-    /**
-     * 「转为镜像」
-     *
-     * 「转成磁盘镜像」一组的一行和输入框标题。
-     */
-    fun setupImageConvert(): String = catalog.say("setupImageConvert")
-
-    /**
-     * 「Android 每次开机都会逐个核查普通目录中文件的安全标签；Debian 包含数十万个文件，会使开机慢上十几秒。转为磁盘镜像后，开机时仅作为单个文件处理。」
-     *
-     * 「转成镜像」的说明。
-     */
-    fun setupImageConvertSummary(): String = catalog.say("setupImageConvertSummary")
-
-    /**
-     * 「操作前需先停止 Debian 中的全部程序，完成后会自动重启；复制过程中会临时额外占用与 Debian 相当的空间。原目录会重命名保留以备回退，确认无误后可在此页删除。」
-     *
-     * 「转成磁盘镜像」一组下面的说明。
-     */
-    fun setupImageConvertFooter(): String = catalog.say("setupImageConvertFooter")
-
-    /**
-     * 「当前有对话正在进行，请等它结束后再转换：转换需要先停止 Debian。」
-     *
-     * 转为磁盘镜像一组：有对话在进行、不能转时组下说明的第二段。
-     */
-    fun setupImageConvertChatRunning(): String = catalog.say("setupImageConvertChatRunning")
-
-    /**
-     * 「请输入镜像容量上限（GB）。镜像采用稀疏文件格式，上限不会预先占用空间；手机剩余 {free}。」
-     *
-     * 转成镜像输入框的说明。
-     */
-    fun setupImageConvertHint(free: String): String = catalog.say("setupImageConvertHint", mapOf("free" to free))
-
-    /**
-     * 「GB」
-     *
-     * 填镜像上限的输入框里的提示。
-     */
-    fun setupImageSizeLabel(): String = catalog.say("setupImageSizeLabel")
-
-    /**
-     * 「开始」
-     *
-     * 磁盘镜像维护的确认按钮。
-     */
-    fun setupImageStart(): String = catalog.say("setupImageStart")
-
-    /**
-     * 「上次操作中途被打断（例如手机重启），可重新执行」
-     *
-     * 磁盘镜像维护卡片：做的途中被打断了。
-     */
-    fun setupImageInterrupted(): String = catalog.say("setupImageInterrupted")
-
-    /**
-     * 「停止 Debian」
-     *
-     * 磁盘镜像维护的步骤。
-     */
-    fun setupImageStepStop(): String = catalog.say("setupImageStepStop")
-
-    /**
-     * 「统计大小」
-     *
-     * 磁盘镜像维护的步骤：转换前统计 Debian 占多大。
-     */
-    fun setupImageStepMeasure(): String = catalog.say("setupImageStepMeasure")
-
-    /**
-     * 「复制文件」
-     *
-     * 磁盘镜像维护的步骤：转换时把文件拷进镜像。
-     */
-    fun setupImageStepCopy(): String = catalog.say("setupImageStepCopy")
-
-    /**
-     * 「检查文件系统」
-     *
-     * 磁盘镜像维护的步骤。
-     */
-    fun setupImageStepCheck(): String = catalog.say("setupImageStepCheck")
-
-    /**
-     * 「调整大小」
-     *
-     * 磁盘镜像维护的步骤。
-     */
-    fun setupImageStepResize(): String = catalog.say("setupImageStepResize")
-
-    /**
-     * 「删除转换前的目录」
-     *
-     * 磁盘镜像维护的步骤：删除转换前的目录。
-     */
-    fun setupImageStepDelete(): String = catalog.say("setupImageStepDelete")
-
-    /**
-     * 「转换完成。原目录已保留用于回退，确认 Debian 运行正常后在此页将其删除，开机速度才会提升。」
-     *
-     * 转成镜像做完的结果。
-     */
-    fun setupImageResultConverted(): String = catalog.say("setupImageResultConverted")
-
-    /**
-     * 「已删除」
-     *
-     * 删除转换前目录做完的结果。
-     */
-    fun setupImageResultDeleted(): String = catalog.say("setupImageResultDeleted")
-
-    /**
-     * 「镜像上限已调整为 {size} GB」
-     *
-     * 调整大小做完的结果。
-     */
-    fun setupImageResultResized(size: Int): String = catalog.say("setupImageResultResized", mapOf("size" to size))
-
-    /**
-     * 「没有发现问题」
-     *
-     * 检查并修复做完的结果：没问题。
-     */
-    fun setupImageResultClean(): String = catalog.say("setupImageResultClean")
-
-    /**
-     * 「发现并修复了问题」
-     *
-     * 检查并修复做完的结果：修好了。
-     */
-    fun setupImageResultFixed(): String = catalog.say("setupImageResultFixed")
-
-    /**
-     * 「收尾」
-     *
-     * 磁盘镜像转换的最后一步。
-     */
-    fun setupImageStepFinish(): String = catalog.say("setupImageStepFinish")
-
-    /**
-     * 「挂载镜像、写开机脚本、启动 Debian」
-     *
-     * 磁盘镜像转换最后一步做些什么。
-     */
-    fun setupImageStepFinishSummary(): String = catalog.say("setupImageStepFinishSummary")
-
-    /**
-     * 「文件较多时约需一两分钟」
-     *
-     * 磁盘镜像转换统计大小这一步的说明：没有进度可显示。
-     */
-    fun setupImageMeasureHint(): String = catalog.say("setupImageMeasureHint")
-
-    /**
-     * 「已用 {time}」
-     *
-     * 磁盘镜像维护已经用了多久，如 3:42。
-     */
-    fun setupImageElapsed(time: String): String = catalog.say("setupImageElapsed", mapOf("time" to time))
-
-    /**
-     * 「{done} / {total}」
-     *
-     * 磁盘镜像转换：已复制的、总共的大小。
-     */
-    fun setupImageCopied(done: String, total: String): String = catalog.say("setupImageCopied", mapOf("done" to done, "total" to total))
-
-    /**
-     * 「{size}/s」
-     *
-     * 磁盘镜像转换的复制速度，如 38 MB/s。
-     */
-    fun setupImageSpeed(size: String): String = catalog.say("setupImageSpeed", mapOf("size" to size))
-
-    /**
-     * 「约剩 {minutes} 分钟」
-     *
-     * 磁盘镜像转换的复制大约还要多久。
-     */
-    fun setupImageLeftMinutes(minutes: Int): String = catalog.say("setupImageLeftMinutes", mapOf("minutes" to minutes))
-
-    /**
-     * 「约剩不到 1 分钟」
-     *
-     * 磁盘镜像转换的复制不到一分钟就做完。
-     */
-    fun setupImageLeftUnderMinute(): String = catalog.say("setupImageLeftUnderMinute")
-
-    /**
-     * 「安装 Antigravity CLI」
-     *
-     * 安装向导里安装 Antigravity CLI 那一步的标题。
-     */
-    fun coreInstallAgy(): String = catalog.say("coreInstallAgy")
-
-    /**
-     * 「安装 Codex CLI」
-     *
-     * 安装向导里安装 Codex CLI 那一步的标题。
-     */
-    fun coreInstallCodex(): String = catalog.say("coreInstallCodex")
-
-    /**
-     * 「安装 Claude Code」
-     *
-     * 在已有 Linux 环境里补装 Claude Code 时的维护卡片标题。
-     */
-    fun coreMaintainInstallClaude(): String = catalog.say("coreMaintainInstallClaude")
-
-    /**
-     * 「安装 Antigravity CLI」
-     *
-     * 在已有 Linux 环境里安装 Antigravity CLI 时的维护卡片标题。
-     */
-    fun coreMaintainInstallAgy(): String = catalog.say("coreMaintainInstallAgy")
-
-    /**
-     * 「安装 Codex CLI」
-     *
-     * 在已有 Linux 环境里安装 Codex CLI 时的维护卡片标题。
-     */
-    fun coreMaintainInstallCodex(): String = catalog.say("coreMaintainInstallCodex")
-
-    /**
-     * 「更新 Antigravity CLI」
-     *
-     * 在 Linux 环境里更新 Antigravity CLI 时的维护卡片标题。
-     */
-    fun coreMaintainUpdateAgy(): String = catalog.say("coreMaintainUpdateAgy")
-
-    /**
-     * 「更新 Codex CLI」
-     *
-     * 在 Linux 环境里更新 Codex CLI 时的维护卡片标题。
-     */
-    fun coreMaintainUpdateCodex(): String = catalog.say("coreMaintainUpdateCodex")
-
-    /**
      * 「命令行工具」
      *
      * 安装向导里选择安装 Claude Code、Antigravity CLI、Codex CLI 或全部安装的一行标题。
      */
     fun setupInstallCli(): String = catalog.say("setupInstallCli")
-
-    /**
-     * 「安装后也可在「Linux 环境」中补装其他工具」
-     *
-     * 安装向导命令行工具选择行下面的小字说明。
-     */
-    fun setupInstallCliSummary(): String = catalog.say("setupInstallCliSummary")
-
-    /**
-     * 「正在安装，暂不能更改」
-     *
-     * 安装向导命令行工具选择行在安装进行中、不能再选时的说明。
-     */
-    fun setupInstallCliInstalling(): String = catalog.say("setupInstallCliInstalling")
-
-    /**
-     * 「已安装，可在「Linux 环境」中补装其他工具」
-     *
-     * 安装向导命令行工具选择行在装好后、不能再选时的说明。
-     */
-    fun setupInstallCliInstalled(): String = catalog.say("setupInstallCliInstalled")
-
-    /**
-     * 「全部安装」
-     *
-     * 安装向导同时安装全部命令行工具的选项。
-     */
-    fun setupInstallCliBoth(): String = catalog.say("setupInstallCliBoth")
-
-    /**
-     * 「安装」
-     *
-     * Linux 环境页里未安装的 CLI（Claude Code 或 Antigravity CLI）的安装入口标题。
-     */
-    fun setupInstallNow(): String = catalog.say("setupInstallNow")
-
-    /**
-     * 「下载并运行官方安装脚本」
-     *
-     * Linux 环境页里安装 CLI 一行下面的说明。
-     */
-    fun setupInstallNowSummary(): String = catalog.say("setupInstallNowSummary")
 
     /**
      * 「新对话默认工具」
@@ -16717,13 +13938,6 @@ object Strings {
     fun sshKeyImportFromFile(): String = catalog.say("sshKeyImportFromFile")
 
     /**
-     * 「从本机 Debian 导入」
-     *
-     * 从手机 Debian 的 ~/.ssh 导入私钥的行标题。
-     */
-    fun sshKeyImportFromDebian(): String = catalog.say("sshKeyImportFromDebian")
-
-    /**
      * 「正在读取密钥…」
      *
      * 正在读取并校验私钥文件时的提示。
@@ -16822,109 +14036,11 @@ object Strings {
     fun sshKeyDeleteInUseSummary(devices: String): String = catalog.say("sshKeyDeleteInUseSummary", mapOf("devices" to devices))
 
     /**
-     * 「列出手机 Debian 中 ~/.ssh 下的私钥文件。导入后会加密保存到应用私有目录。」
-     *
-     * 从本机 Debian 导入私钥子页的底部说明。
-     */
-    fun sshKeyDebianFooter(): String = catalog.say("sshKeyDebianFooter")
-
-    /**
-     * 「正在读取 ~/.ssh…」
-     *
-     * 正在扫描手机 Debian ~/.ssh 目录时的提示。
-     */
-    fun sshKeyDebianReading(): String = catalog.say("sshKeyDebianReading")
-
-    /**
-     * 「无法读取 ~/.ssh」
-     *
-     * 扫描手机 Debian ~/.ssh 目录失败时的标题。
-     */
-    fun sshKeyDebianUnreadable(): String = catalog.say("sshKeyDebianUnreadable")
-
-    /**
-     * 「~/.ssh 中没有可导入的私钥」
-     *
-     * 手机 Debian ~/.ssh 下没有私钥文件时的空态文案。
-     */
-    fun sshKeyDebianEmpty(): String = catalog.say("sshKeyDebianEmpty")
-
-    /**
      * 「已失效的密钥」
      *
      * 设备绑定的导入密钥已不存在或失效时在下拉项中显示的占位名称。
      */
     fun sshKeyMissingLabel(): String = catalog.say("sshKeyMissingLabel")
-
-    /**
-     * 「无法使用直连」
-     *
-     * 主机配置了 ProxyJump 或 ProxyCommand 导致不能转为直连时的弹窗标题。
-     */
-    fun setupRemoteDirectProxyTitle(): String = catalog.say("setupRemoteDirectProxyTitle")
-
-    /**
-     * 「该主机配置了跳板机或代理命令（{proxy}），Zeta 直连暂不支持，已保持经手机 Debian 连接。」
-     *
-     * 已有主机切直连时遇到跳板机或 ProxyCommand 的提示。
-     */
-    fun setupRemoteDirectProxyKeepDebian(proxy: String): String = catalog.say("setupRemoteDirectProxyKeepDebian", mapOf("proxy" to proxy))
-
-    /**
-     * 「该主机配置了跳板机或代理命令（{proxy}），Zeta 直连暂不支持。是否改为经手机 Debian 添加？」
-     *
-     * 从 ~/.ssh/config 添加主机遇到跳板机或 ProxyCommand 时的提示。
-     */
-    fun setupRemoteDirectProxyFallback(proxy: String): String = catalog.say("setupRemoteDirectProxyFallback", mapOf("proxy" to proxy))
-
-    /**
-     * 「经手机 Debian 添加」
-     *
-     * 从 ~/.ssh/config 建立直连受阻时改为经 Debian 添加的确认按钮。
-     */
-    fun setupRemoteAddViaDebian(): String = catalog.say("setupRemoteAddViaDebian")
-
-    /**
-     * 「直连失败：{reason} 是否改为经手机 Debian 添加？」
-     *
-     * 从 ~/.ssh/config 建立直连失败时询问是否改用 Debian 添加的提示。
-     */
-    fun setupRemoteDirectFailedFallback(reason: String): String = catalog.say("setupRemoteDirectFailedFallback", mapOf("reason" to reason))
-
-    /**
-     * 「确认主机指纹」
-     *
-     * Debian 的 known_hosts 中没有该主机记录时的确认弹窗标题。
-     */
-    fun setupRemoteTrustUnknownTitle(): String = catalog.say("setupRemoteTrustUnknownTitle")
-
-    /**
-     * 「Debian 的 known_hosts 中没有「{target}」的记录。 当前主机指纹：{fingerprint} 确认这是你要连接的主机后再继续。」
-     *
-     * known_hosts 无记录时的弹窗说明。
-     */
-    fun setupRemoteTrustUnknownSummary(target: String, fingerprint: String): String = catalog.say("setupRemoteTrustUnknownSummary", mapOf("target" to target, "fingerprint" to fingerprint))
-
-    /**
-     * 「主机指纹与记录不符」
-     *
-     * 探测到的主机指纹与 Debian known_hosts 记录不一致时的确认弹窗标题。
-     */
-    fun setupRemoteTrustMismatchTitle(): String = catalog.say("setupRemoteTrustMismatchTitle")
-
-    /**
-     * 「known_hosts 记录： {saved} 当前主机指纹： {now} 指纹不一致，请确认该主机确实更换过密钥后再信任。」
-     *
-     * 主机指纹与 known_hosts 记录不一致时的弹窗说明。
-     */
-    fun setupRemoteTrustMismatchSummary(saved: String, now: String): String = catalog.say("setupRemoteTrustMismatchSummary", mapOf("saved" to saved, "now" to now))
-
-    /**
-     * 「信任并继续」
-     *
-     * 确认信任当前主机指纹的按钮文字。
-     */
-    fun setupRemoteTrustConfirm(): String = catalog.say("setupRemoteTrustConfirm")
 
     /**
      * 「{count} 位成员」

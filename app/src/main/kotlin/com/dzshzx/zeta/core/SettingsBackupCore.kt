@@ -88,12 +88,8 @@ object SettingsBackupCore {
     /** 存储里有、但不导出的键：都和这台手机绑在一起，搬到别处没有意义或者会出错。 */
     val machineKeys: Map<String, () -> String> =
         mapOf(
-            "rootfs" to Strings::settingsBackupMachineRootfs,
-            "user" to Strings::settingsBackupMachineUser,
-            "uid" to Strings::settingsBackupMachineUser,
-            "gid" to Strings::settingsBackupMachineUser,
-            "home" to Strings::settingsBackupMachineUser,
             "phoneDisplay" to Strings::settingsBackupMachinePhoneDisplay,
+            "assistantBackend" to Strings::settingsBackupMachinePhoneDisplay,
             "updateDevManifest" to Strings::settingsBackupMachineUpdateDevManifest,
             "updateDevCert" to Strings::settingsBackupMachineUpdateDevCert,
             "mutedApps" to Strings::settingsBackupMachineMutedApps,
@@ -102,12 +98,7 @@ object SettingsBackupCore {
             ScheduleAlarms.ARMED to Strings::settingsBackupMachineAlarms,
         )
 
-    /** 归属本机核心或本机 CLI 配置文件的备份键（须具备本机 Linux 环境才能写入）。 */
-    val LOCAL_CORE_CLAUDE_KEYS: Set<String> =
-        setOf("autoTitle", "autoCompact", "autoCompactPercent")
-    val LOCAL_CORE_KEYS: Set<String> = LOCAL_CORE_CLAUDE_KEYS + setOf("defaultHarness", "cwd")
-
-    /** 归属共用中枢或本机核心的备份键（导出/比对经中枢读取，导入拆到中枢/核心 RPC 写入）。 */
+    /** 归属共用中枢的备份键（导出/比对经中枢读取，导入拆到中枢 RPC 写入）。 */
     val HUB_KEYS: Set<String> =
         setOf(
             "dark",
@@ -116,9 +107,9 @@ object SettingsBackupCore {
             "busySendMode",
             "pinnedSessions",
             SavedPrompts.KEY,
-        ) + LOCAL_CORE_KEYS
+        )
 
-    /** 仅存中枢或本机核心、不再由 Android 写入 `zeta.xml` 的备份键（`dark` 在 `zeta.xml` 保留单向冷启动首帧缓存）。 */
+    /** 仅存中枢、不再由 Android 写入 `zeta.xml` 的备份键（`dark` 在 `zeta.xml` 保留单向冷启动首帧缓存）。 */
     val HUB_ONLY_KEYS: Set<String> = HUB_KEYS - "dark"
 
     private val TaskFields =
@@ -188,44 +179,13 @@ object SettingsBackupCore {
                 write = { v -> BusySendModes.normalize(v.text()) },
             ),
             boolSpec("autoReadAnswers", default = false),
-            boolSpec("autoTitle", default = true),
             boolSpec("phoneTools", default = true),
             boolSpec("backgroundScreen", default = true),
             boolSpec("accessibilityGuard", default = true),
-            BackupKeySpec(
-                key = "defaultHarness",
-                read = { prefs ->
-                    JsonPrimitive(Harnesses.normalize(prefs["defaultHarness"] as? String))
-                },
-                check = { v -> choice(v, Harnesses.ALL) },
-                write = { v -> v.text() },
-            ),
             optionalSpec("assistantHarness") { v -> choice(v, Harnesses.ALL) },
             optionalSpec("assistantModel", ::modelName),
             optionalSpec("assistantEffort") { v -> choice(v, EffortLevels.toMap().keys) },
-            boolSpec("autoCompact", default = true),
             boolSpec("autoUpdateCheck", default = true),
-            BackupKeySpec(
-                key = "autoCompactPercent",
-                nullable = true,
-                read = { prefs ->
-                    (prefs["autoCompactPercent"] as? Int)
-                        ?.takeIf { it in 1..100 }
-                        ?.let(::JsonPrimitive) ?: JsonNull
-                },
-                check = ::compactPercent,
-                write = { v -> (v as? JsonPrimitive)?.intOrNull },
-            ),
-            BackupKeySpec(
-                key = "cwd",
-                read = { prefs -> (prefs["cwd"] as? String)?.let(::JsonPrimitive) ?: JsonNull },
-                check = { v ->
-                    val path = v.text()?.takeIf { it.length <= 4096 }?.let(SharedFolders::normalize)
-                    if (path != null) Checked.Ok(JsonPrimitive(path))
-                    else Checked.Bad(Strings.settingsBackupBadPath())
-                },
-                write = { v -> v.text() },
-            ),
             BackupKeySpec(
                 key = "pinnedSessions",
                 read = { prefs ->
@@ -238,14 +198,6 @@ object SettingsBackupCore {
                 },
                 check = ::pinned,
                 write = { v -> (v as JsonArray).mapNotNull { it.text() }.toSet() },
-            ),
-            BackupKeySpec(
-                key = "sharedFolders",
-                read = { prefs ->
-                    foldersJson(SharedFolders.decode(prefs["sharedFolders"] as? String))
-                },
-                check = ::folders,
-                write = { v -> SharedFolders.encode(foldersOf(v)) },
             ),
             BackupKeySpec(
                 key = SavedPrompts.KEY,
@@ -400,15 +352,6 @@ object SettingsBackupCore {
             change.key to byKey.getValue(change.key).write(backup.values.getValue(change.key))
         }
 
-    fun foldersOf(v: JsonElement): List<SharedFolder> =
-        (v as? JsonArray).orEmpty().mapNotNull { element ->
-            val item = element as? JsonObject ?: return@mapNotNull null
-            SharedFolder(
-                item["name"]?.text() ?: return@mapNotNull null,
-                item["source"]?.text() ?: return@mapNotNull null,
-            )
-        }
-
     private fun JsonElement.text(): String? =
         (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
@@ -433,15 +376,6 @@ object SettingsBackupCore {
         val text = v.text()
         return if (text != null && ModelPattern.matches(text)) Checked.Ok(JsonPrimitive(text))
         else Checked.Bad(Strings.settingsBackupBadModel())
-    }
-
-    private fun compactPercent(v: JsonElement): Checked {
-        val n = (v as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
-        return when {
-            v is JsonNull -> Checked.Ok(JsonNull)
-            n != null && n in 1..100 -> Checked.Ok(JsonPrimitive(n))
-            else -> Checked.Bad(Strings.settingsBackupBadPercent())
-        }
     }
 
     private fun bool(v: JsonElement): Checked {
@@ -483,37 +417,16 @@ object SettingsBackupCore {
     private fun pinned(v: JsonElement): Checked {
         val array = v as? JsonArray ?: return Checked.Bad(Strings.settingsBackupBadPinnedList())
         if (array.size > MAX_PINNED) return Checked.Bad(Strings.settingsBackupTooMany())
-        val ids = array.map {
-            it.text()?.takeIf(SessionIdPattern::matches)
-                ?: return Checked.Bad(Strings.settingsBackupBadSessionId())
+        val ids = array.map { elem ->
+            val raw = elem.text() ?: return Checked.Bad(Strings.settingsBackupBadSessionId())
+            val sid = raw.substringAfterLast('/')
+            if (!SessionIdPattern.matches(sid))
+                return Checked.Bad(Strings.settingsBackupBadSessionId())
+            raw
         }
         return Checked.Ok(
             buildJsonArray { ids.distinct().sorted().forEach { add(JsonPrimitive(it)) } },
         )
-    }
-
-    private fun folders(v: JsonElement): Checked {
-        val array = v as? JsonArray ?: return Checked.Bad(Strings.settingsBackupBadList())
-        if (array.size > SharedFolders.MAX)
-            return Checked.Bad(Strings.settingsBackupMaxItems(SharedFolders.MAX))
-        val list = ArrayList<SharedFolder>()
-        for ((index, element) in array.withIndex()) {
-            val item = element as? JsonObject
-            val name = item?.get("name")?.text()?.trim()
-            val source = item?.get("source")?.text()
-            if (name == null || source == null)
-                return Checked.Bad(Strings.settingsBackupFolderMissing(index + 1))
-            val normalized =
-                SharedFolders.normalize(source)
-                    ?: return Checked.Bad(Strings.settingsBackupFolderBadPath(index + 1))
-            val problem =
-                SharedFolders.nameProblem(name, list)
-                    ?: SharedFolders.sourceProblem(normalized, list, rootfs = null)
-            if (problem != null)
-                return Checked.Bad(Strings.settingsBackupItemProblem(index + 1, name, problem))
-            list += SharedFolder(name, normalized)
-        }
-        return Checked.Ok(foldersJson(list))
     }
 
     private fun prompts(v: JsonElement): Checked {
@@ -635,15 +548,4 @@ object SettingsBackupCore {
                 item["text"]?.text() ?: return@mapNotNull null,
             )
         }
-
-    private fun foldersJson(list: List<SharedFolder>): JsonArray = buildJsonArray {
-        list.forEach {
-            add(
-                buildJsonObject {
-                    put("name", it.name)
-                    put("source", it.source)
-                },
-            )
-        }
-    }
 }

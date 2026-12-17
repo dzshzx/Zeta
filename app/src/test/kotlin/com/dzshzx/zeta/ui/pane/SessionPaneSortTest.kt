@@ -42,6 +42,7 @@ class SessionPaneSortTest : ComposeUiTest() {
             1,
             pinned = pinned,
             sessionLink = sessionLink,
+            backend = Fixtures.workstation.id,
         )
 
     private val yesterdayLink = "Claude Code session 昨天发起的 | cwd: /w"
@@ -226,7 +227,7 @@ class SessionPaneSortTest : ComposeUiTest() {
         runtime.host.flushSync()
         shadowOf(Looper.getMainLooper()).idle()
 
-        assertEquals(setOf("今天发起的"), runtime.sessionList.pinnedKeys)
+        assertEquals(setOf("${Fixtures.workstation.id}/今天发起的"), runtime.sessionList.pinnedKeys)
         assertEquals(1, moves.size)
         assertEquals("今天发起的", moves.single().id)
         assertNull(moves.single().target)
@@ -252,7 +253,10 @@ class SessionPaneSortTest : ComposeUiTest() {
         runtime.host.flushSync()
         shadowOf(Looper.getMainLooper()).idle()
 
-        assertEquals(setOf("置顶一", "普通二"), runtime.sessionList.pinnedKeys)
+        assertEquals(
+            setOf("${Fixtures.workstation.id}/置顶一", "${Fixtures.workstation.id}/普通二"),
+            runtime.sessionList.pinnedKeys,
+        )
         assertEquals(1, moves.size)
         assertEquals("普通二", moves.single().id)
         assertEquals("置顶一", moves.single().target?.id)
@@ -266,7 +270,7 @@ class SessionPaneSortTest : ComposeUiTest() {
         runtime.host.flushSync()
         shadowOf(Looper.getMainLooper()).idle()
 
-        assertEquals(setOf("普通二"), runtime.sessionList.pinnedKeys)
+        assertEquals(setOf("${Fixtures.workstation.id}/普通二"), runtime.sessionList.pinnedKeys)
         assertEquals(2, moves.size)
         assertEquals("置顶一", moves.last().id)
         assertEquals(false, moves.last().targetPinned)

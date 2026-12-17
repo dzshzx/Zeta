@@ -36,7 +36,6 @@ class BridgeFocusTest {
     }
 
     private fun newRuntime(): ZetaRuntime {
-        Settings.of(app).env = Fixtures.env
         return testRuntime(
                 app,
                 transport = InMemoryHubTransport(),
@@ -44,7 +43,9 @@ class BridgeFocusTest {
                 keyStore = MemorySshKeyStore(),
             )
             .also {
-                it.platform.environment.setup = SetupState.Ready
+                it.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+                it.deviceSettings.selectBackend(Fixtures.workstation.id)
+                it.conversations.renewBlank()
                 activeRuntime = it
             }
     }

@@ -5,7 +5,6 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AnswerItem
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.HubImportedSettings
 import com.dzshzx.zeta.core.ToolDetailCacheKey
@@ -52,6 +51,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [37])
 class HubBridgeStateTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val testHostId = "r-00000001"
     private lateinit var transport: InMemoryHubTransport
     private lateinit var runtime: ZetaRuntime
     private val bridge: HubBridge
@@ -95,29 +95,25 @@ class HubBridgeStateTest {
         val initial =
             HubDevicesDecoder.decodeSnapshot(
                 HubWireJson.parseObject(
-                    """{"devices":[{"id":"${Backends.LOCAL}","needs_debian":true}]}""",
+                    """{"devices":[{"id":"$testHostId","target":"dev@host","home":"/home/dev"}]}""",
                 ),
             )
         settings.applyHubDevices(initial)
-        settings.updateModelChoices(Backends.LOCAL, old, Harnesses.CODEX)
-        settings.updateModelChoices(Backends.LOCAL, old, Harnesses.CLAUDE)
+        settings.updateModelChoices(testHostId, old, Harnesses.CODEX)
+        settings.updateModelChoices(testHostId, old, Harnesses.CLAUDE)
         val changed =
             HubDevicesDecoder.decodeSnapshot(
                 HubWireJson.parseObject(
-                    """{"devices":[{"id":"${Backends.LOCAL}","needs_debian":true,"harnesses":[{"name":"codex","subagent_models":[{"value":"fresh","label":"Fresh"}]}]}]}""",
+                    """{"devices":[{"id":"$testHostId","target":"dev@host","home":"/home/dev","harnesses":[{"name":"codex","subagent_models":[{"value":"fresh","label":"Fresh"}]}]}]}""",
                 ),
             )
         settings.applyHubDevices(changed)
         assertEquals(
             "fresh",
-            settings
-                .harnessDescription(Backends.LOCAL, Harnesses.CODEX)
-                .subagentModels
-                .single()
-                .value,
+            settings.harnessDescription(testHostId, Harnesses.CODEX).subagentModels.single().value,
         )
-        assertTrue(settings.modelChoices(Backends.LOCAL, Harnesses.CODEX).isUnknown)
-        assertEquals(old, settings.modelChoices(Backends.LOCAL, Harnesses.CLAUDE))
+        assertTrue(settings.modelChoices(testHostId, Harnesses.CODEX).isUnknown)
+        assertEquals(old, settings.modelChoices(testHostId, Harnesses.CLAUDE))
     }
 
     @Test
@@ -147,7 +143,7 @@ class HubBridgeStateTest {
                         listOf(
                             ChatWire(
                                 convId = "c-1",
-                                backend = Backends.LOCAL,
+                                backend = testHostId,
                                 connected = true,
                                 busy = true,
                                 session = "s-1",
@@ -179,7 +175,7 @@ class HubBridgeStateTest {
                         listOf(
                             ChatWire(
                                 convId = "c-1",
-                                backend = Backends.LOCAL,
+                                backend = testHostId,
                                 connected = true,
                                 busy = true,
                                 session = "s-1",
@@ -202,7 +198,7 @@ class HubBridgeStateTest {
             buildJsonObject {
                 put("type", "turnFinished")
                 put("conv_id", "c-1")
-                put("backend", Backends.LOCAL)
+                put("backend", testHostId)
                 put("outcome", "done")
                 put("answer", "旧轮回答")
             },
@@ -221,13 +217,14 @@ class HubBridgeStateTest {
         transport.setSnapshot(
             StateWire(
                 seq = 8L,
-                devices = listOf(DeviceWire(id = Backends.LOCAL, needsDebian = true)),
+                devices =
+                    listOf(DeviceWire(id = testHostId, target = "dev@host", home = "/home/dev")),
                 foregroundConvId = "c-1",
                 conversations =
                     listOf(
                         ChatWire(
                             convId = "c-1",
-                            backend = Backends.LOCAL,
+                            backend = testHostId,
                             connected = true,
                             busy = false,
                             session = "s-1",
@@ -252,7 +249,7 @@ class HubBridgeStateTest {
                         listOf(
                             ChatWire(
                                 convId = "c-1",
-                                backend = Backends.LOCAL,
+                                backend = testHostId,
                                 connected = true,
                                 busy = true,
                                 items = listOf(ItemsChangeWire(full = false, at = 99, remove = 1)),
@@ -271,6 +268,21 @@ class HubBridgeStateTest {
     fun disconnectRecoveryAndBlankNewMissingConvIdResetsRetry() {
         assertTrue(bridge.start())
         drain()
+        runtime.deviceSettings.applyHubDevices(
+            HubDevicesPatch(
+                full = true,
+                remoteHosts =
+                    listOf(
+                        com.dzshzx.zeta.core.RemoteHost(
+                            testHostId,
+                            null,
+                            "dev@host",
+                            "/home/dev",
+                            "/home/dev",
+                        ),
+                    ),
+            ),
+        )
         val newAttempts = AtomicInteger(0)
         transport.onCall("new") {
             if (newAttempts.incrementAndGet() == 1) {
@@ -300,7 +312,7 @@ class HubBridgeStateTest {
                         listOf(
                             ChatWire(
                                 convId = "c-recovered",
-                                backend = Backends.LOCAL,
+                                backend = testHostId,
                                 connected = false,
                                 problem = "ssh reset",
                                 busy = false,
@@ -320,13 +332,20 @@ class HubBridgeStateTest {
                 state =
                     StateWire(
                         seq = 1L,
-                        devices = listOf(DeviceWire(id = Backends.LOCAL, needsDebian = true)),
+                        devices =
+                            listOf(
+                                DeviceWire(
+                                    id = testHostId,
+                                    target = "dev@host",
+                                    home = "/home/dev",
+                                ),
+                            ),
                         foregroundConvId = "c-recovered",
                         conversations =
                             listOf(
                                 ChatWire(
                                     convId = "c-recovered",
-                                    backend = Backends.LOCAL,
+                                    backend = testHostId,
                                     connected = true,
                                     busy = false,
                                 ),
@@ -340,7 +359,18 @@ class HubBridgeStateTest {
     }
 
     @Test
-    fun deviceRemovalCleansConversationsCachesAndFallsBackToLocal() {
+    fun deviceRemovalCleansConversationsCachesAndFallsBackToRemainingHost() {
+        val keepId = "r-keep-01"
+        val keepDevice =
+            DeviceWire(
+                id = keepId,
+                customName = "保留机",
+                target = "keep@host",
+                home = "/home/keep",
+                defaultCwd = "/home/keep",
+                via = "direct",
+                defaultHarness = Harnesses.CLAUDE,
+            )
         val remoteId = "r-del-01"
         val remoteDevice =
             DeviceWire(
@@ -351,12 +381,11 @@ class HubBridgeStateTest {
                 defaultCwd = "/home/dev/work",
                 via = "direct",
                 defaultHarness = Harnesses.CLAUDE,
-                needsDebian = false,
             )
         transport.setSnapshot(
             StateWire(
                 seq = 2L,
-                devices = listOf(DeviceWire(id = Backends.LOCAL, needsDebian = true), remoteDevice),
+                devices = listOf(keepDevice, remoteDevice),
                 backend = remoteId,
                 listed = remoteId,
             ),
@@ -376,16 +405,13 @@ class HubBridgeStateTest {
                 seq = 3L,
                 baseSeq = 2L,
                 full = false,
-                devices =
-                    OptionalField.Present(
-                        listOf(DeviceWire(id = Backends.LOCAL, needsDebian = true)),
-                    ),
+                devices = OptionalField.Present(listOf(keepDevice)),
             ),
         )
         drain()
         assertNull(runtime.deviceSettings.remoteHost(remoteId))
-        assertEquals(Backends.LOCAL, runtime.deviceSettings.backend)
-        assertEquals(Backends.LOCAL, runtime.conversations.current.backend)
+        assertEquals(keepId, runtime.deviceSettings.backend)
+        assertEquals(keepId, runtime.conversations.current.backend)
         assertTrue(runtime.deviceSettings.modelChoices(remoteId).isUnknown)
     }
 
@@ -411,10 +437,6 @@ class HubBridgeStateTest {
         runtime.deviceSettings.applyImported(
             HubImportedSettings(
                 autoLoadRemoteImages = true,
-                autoCompact = false,
-                autoCompactPercentSet = true,
-                autoCompactPercent = 75,
-                localCwd = "/workspace/imported",
             ),
         )
         releasePrefsRead.countDown()
@@ -422,9 +444,6 @@ class HubBridgeStateTest {
 
         assertEquals(true, runtime.deviceSettings.darkTheme)
         assertEquals(true, runtime.deviceSettings.autoLoadRemoteImages)
-        assertEquals(false, runtime.deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
-        assertEquals(75, runtime.deviceSettings.claudeLocal(Backends.LOCAL).compactPercent)
-        assertEquals("/workspace/imported", runtime.deviceSettings.defaultCwd(Backends.LOCAL))
     }
 
     @Test
@@ -440,27 +459,26 @@ class HubBridgeStateTest {
         }
         val settings = runtime.deviceSettings
         try {
-            settings.setDefaultHarnessIfUnset(Backends.LOCAL, Harnesses.CLAUDE)
+            settings.setDefaultHarnessIfUnset(testHostId, Harnesses.CLAUDE)
             assertTrue(entered.await(5, TimeUnit.SECONDS))
             settings.applyHubDevices(
                 HubDevicesPatch(
                     full = false,
                     remoteHosts = emptyList(),
-                    hasLocalDevice = true,
-                    defaultHarnesses = mapOf(Backends.LOCAL to Harnesses.CODEX),
+                    defaultHarnesses = mapOf(testHostId to Harnesses.CODEX),
                 ),
             )
         } finally {
             release.countDown()
         }
         drain()
-        assertEquals(Harnesses.CODEX, settings.defaultHarness(Backends.LOCAL))
+        assertEquals(Harnesses.CODEX, settings.defaultHarness(testHostId))
     }
 
     @Test
     fun lateIdleReadCannotOverwriteAWriteOrPush() {
         val settings = runtime.deviceSettings
-        val backend = Backends.LOCAL
+        val backend = testHostId
         val first = settings.beginIdleRequest(backend)
         val write = settings.beginIdleRequest(backend)
         write(30)
@@ -471,7 +489,6 @@ class HubBridgeStateTest {
             HubDevicesPatch(
                 full = false,
                 remoteHosts = emptyList(),
-                hasLocalDevice = true,
                 coreSettingsByBackend = mapOf(backend to HubDeviceCoreSettings(true, null, 60)),
             ),
         )
@@ -494,41 +511,16 @@ class HubBridgeStateTest {
             buildJsonObject {}
         }
         try {
-            bridge.config.setDefaultHarness(Backends.LOCAL, Harnesses.CODEX)
-            bridge.config.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
+            bridge.config.setDefaultHarness(testHostId, Harnesses.CODEX)
+            bridge.config.setDefaultHarness(testHostId, Harnesses.AGY)
             assertTrue(second.await(5, TimeUnit.SECONDS))
-            assertTrue(bridge.config.hasPendingDefaultHarnessWrite(Backends.LOCAL))
+            assertTrue(bridge.config.hasPendingDefaultHarnessWrite(testHostId))
             assertFalse(bridge.config.hasPendingDefaultHarnessWrite("other"))
         } finally {
             release.countDown()
         }
         drain()
-        assertFalse(bridge.config.hasPendingDefaultHarnessWrite(Backends.LOCAL))
-    }
-
-    @Test
-    fun legacyCwdIsClearedOnlyAfterTheMatchingWriteSucceeds() {
-        assertTrue(bridge.start())
-        drain()
-        val settings = runtime.settings
-        assertTrue(settings.restore(mapOf("cwd" to "/workspace/legacy")))
-        transport.failCall("device.setcwd", "offline")
-        runtime.deviceSettings.migrateLegacyCwd()
-        drain()
-        assertEquals("/workspace/legacy", settings.legacyCwd())
-
-        transport.onCall("device.setcwd") { params ->
-            check(params["if_unset"].toString() == "true")
-            buildJsonObject {}
-        }
-        runtime.deviceSettings.migrateLegacyCwd()
-        bridge.flush()
-        assertTrue(settings.restore(mapOf("cwd" to "/workspace/new")))
-        drain()
-        assertEquals("/workspace/new", settings.legacyCwd())
-        runtime.deviceSettings.migrateLegacyCwd()
-        drain()
-        assertNull(settings.legacyCwd())
+        assertFalse(bridge.config.hasPendingDefaultHarnessWrite(testHostId))
     }
 
     @Test
@@ -548,12 +540,12 @@ class HubBridgeStateTest {
 
         runtime.deviceSettings.setDarkTheme(true)
         runtime.deviceSettings.setLocalClaude(
-            Backends.LOCAL,
+            testHostId,
             autoCompact = false,
             compactPercent = 65,
         )
-        runtime.deviceSettings.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
-        runtime.deviceSettings.setDefaultCwd(Backends.LOCAL, "/workspace/ordered")
+        runtime.deviceSettings.setDefaultHarness(testHostId, Harnesses.AGY)
+        runtime.deviceSettings.setDefaultCwd(testHostId, "/workspace/ordered")
         runtime.conversations.startNew("/workspace/ordered")
         drain()
 
@@ -633,7 +625,7 @@ class HubBridgeStateTest {
                         listOf(
                             ChatWire(
                                 convId = "c-step",
-                                backend = Backends.LOCAL,
+                                backend = testHostId,
                                 connected = true,
                                 items =
                                     listOf(
@@ -680,7 +672,7 @@ class HubBridgeStateTest {
                         listOf(
                             ChatWire(
                                 convId = "c-step",
-                                backend = Backends.LOCAL,
+                                backend = testHostId,
                                 connected = true,
                                 items =
                                     listOf(

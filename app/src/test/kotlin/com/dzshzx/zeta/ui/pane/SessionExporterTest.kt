@@ -11,7 +11,6 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.Settings
@@ -84,6 +83,8 @@ class SessionExporterTest {
 
     private fun docUri(name: String): Uri = Uri.parse("content://$authority/doc/$name")
 
+    private val backendId = "r-1"
+
     private fun session(id: String) =
         SessionSummary(
             id = id,
@@ -92,7 +93,7 @@ class SessionExporterTest {
             title = "标题-$id",
             preview = "",
             updated = 0L,
-            backend = Backends.LOCAL,
+            backend = backendId,
         )
 
     @Test
@@ -116,15 +117,14 @@ class SessionExporterTest {
         }
 
         val batchUri = docUri("batch.md")
-        val savedBatch = saveExport(app, bridge, Backends.LOCAL, listOf("s1", "s2"), batchUri)
+        val savedBatch = saveExport(app, bridge, backendId, listOf("s1", "s2"), batchUri)
         assertEquals(2, savedBatch)
         assertEquals("# 一\n\n---\n\n# 二\n", File(tempDirRule.file, "batch.md").readText())
         assertTrue(provider.deletedUris.isEmpty())
         assertEquals(Strings.sidebarExportedMany(2), exportedMessage(savedBatch, 2))
 
         val partialUri = docUri("partial.md")
-        val savedPartial =
-            saveExport(app, bridge, Backends.LOCAL, listOf("s1", "s-missing"), partialUri)
+        val savedPartial = saveExport(app, bridge, backendId, listOf("s1", "s-missing"), partialUri)
         assertEquals(1, savedPartial)
         assertEquals("# 一\n", File(tempDirRule.file, "partial.md").readText())
         assertEquals(Strings.sidebarExportedSome(1, 1), exportedMessage(savedPartial, 2))
@@ -134,12 +134,12 @@ class SessionExporterTest {
     fun saveExportDiscardsEmptyDocumentAndReportsFailureWhenWriteFails() {
         transport.onCore("sessions.export") { throw HubException("export failed") }
         val emptyUri = docUri("empty.md")
-        val savedEmpty = saveExport(app, bridge, Backends.LOCAL, listOf("s1"), emptyUri)
+        val savedEmpty = saveExport(app, bridge, backendId, listOf("s1"), emptyUri)
         assertEquals(0, savedEmpty)
         assertEquals(listOf(emptyUri), provider.deletedUris.toList())
         assertEquals(Strings.sidebarExportFailed(), exportedMessage(savedEmpty, 1))
 
-        assertEquals(0, saveExport(app, null, Backends.LOCAL, listOf("s1"), docUri("null.md")))
+        assertEquals(0, saveExport(app, null, backendId, listOf("s1"), docUri("null.md")))
 
         transport.onCore("sessions.export") {
             buildJsonObject {
@@ -150,7 +150,7 @@ class SessionExporterTest {
         }
         provider.failOpen = true
         val failWriteUri = docUri("fail-write.md")
-        val savedFailedWrite = saveExport(app, bridge, Backends.LOCAL, listOf("s1"), failWriteUri)
+        val savedFailedWrite = saveExport(app, bridge, backendId, listOf("s1"), failWriteUri)
         assertEquals(0, savedFailedWrite)
         assertTrue(failWriteUri in provider.deletedUris)
         assertEquals(Strings.sidebarExportFailed(), exportedMessage(savedFailedWrite, 1))

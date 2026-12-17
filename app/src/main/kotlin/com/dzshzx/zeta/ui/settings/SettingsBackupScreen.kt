@@ -16,20 +16,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.BuildConfig
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.HubImportedSettings
-import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.PrefsListStore
 import com.dzshzx.zeta.core.SavedPromptStore
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.SessionIdPattern
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.core.SettingsBackupCore
-import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubPrefsPatch
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
@@ -61,8 +56,6 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -350,29 +343,9 @@ internal fun backupSnapshot(
     out["wrapLines"] = prefs?.wrapLines ?: deviceSettings.wrapLines
     out["busySendMode"] = prefs?.busySendMode ?: deviceSettings.busySendMode
 
-    val compactHarness = autoCompactHarness()
-    val localClaude =
-        (if (settings.env != null && compactHarness != null) {
-            runCatching {
-                bridge?.config?.fetchDeviceDefaults(Backends.LOCAL, compactHarness)?.local
-            }
-                .getOrNull()
-        } else {
-            null
-        })
-            ?: bridge?.config?.readLocalClaude(Backends.LOCAL)
-            ?: deviceSettings.claudeLocal(Backends.LOCAL)
-    out["autoCompact"] = localClaude.autoCompact
-    localClaude.compactPercent?.let { out["autoCompactPercent"] = it }
-    out["autoTitle"] = localClaude.autoTitle
-    out["defaultHarness"] = deviceSettings.defaultHarness(Backends.LOCAL)
-    if (settings.env != null) {
-        out["cwd"] =
-            localClaude.cwd.takeIf { it.isNotEmpty() } ?: deviceSettings.defaultCwd(Backends.LOCAL)
-    }
-
     val rawPins = bridge?.sessions?.listPins() ?: sessionList.pinnedKeys
-    out["pinnedSessions"] = rawPins.filterTo(LinkedHashSet(), SessionIdPattern::matches)
+    out["pinnedSessions"] =
+        rawPins.filterTo(LinkedHashSet()) { SessionIdPattern.matches(it.substringAfterLast('/')) }
     out[SavedPrompts.KEY] = SavedPrompts.encode(prompts.load())
     return out
 }
@@ -420,43 +393,13 @@ private fun readBackup(
             is BackupFile.Invalid -> return ImportReview.Failed(parsed.reason)
             is BackupFile.Valid -> parsed
         }
-    val extraSkips = HashMap<String, String>()
-    if (settings.env == null) {
-        val noEnv = Strings.settingsBackupCwdNoEnv()
-        for (key in SettingsBackupCore.LOCAL_CORE_KEYS) {
-            if (key in backup.values) extraSkips[key] = noEnv
-        }
-    }
-    (backup.values["cwd"] as? JsonPrimitive)?.contentOrNull?.let { cwd ->
-        cwdProblem(settings, deviceSettings, bridge, cwd)?.let { extraSkips["cwd"] = it }
-    }
     return ImportReview.Ready(
         backup,
         SettingsBackup.plan(
             backup,
             backupSnapshot(settings, deviceSettings, sessionList, prompts, bridge),
-            extraSkips,
         ),
     )
-}
-
-internal fun cwdProblem(
-    settings: Settings,
-    deviceSettings: DeviceSettingsStore,
-    bridge: HubBridge?,
-    cwd: String,
-): String? {
-    if (settings.env == null) return Strings.settingsBackupCwdNoEnv()
-    if (deviceSettings.defaultCwd(Backends.LOCAL) == cwd) return null
-    val kind =
-        bridge?.composer?.checkPaths(Backends.LOCAL, listOf(cwd))?.firstOrNull() ?: PathKind.Unknown
-    return when (kind) {
-        PathKind.Folder -> null
-        PathKind.Missing -> Strings.settingsBackupCwdMissing()
-        PathKind.File -> Strings.settingsBackupCwdIsFile()
-        PathKind.Denied -> Strings.settingsBackupCwdDenied()
-        else -> Strings.settingsBackupCwdUnknown()
-    }
 }
 
 internal enum class BackupWrite {
@@ -482,15 +425,6 @@ internal suspend fun applyBackup(
     deviceSettings.applyImported(HubImportedSettings.fromWrites(result.hubWritten))
     if (result.status != BackupWrite.Done) return result.status
     conversations.renewBlank()
-    // 共享了内部存储的目录时，Linux 用户要在 media_rw 组里才能读写，和在共享文件夹页添加时一样补上
-    val config = settings.env
-    if (
-        "sharedFolders" in writes &&
-            config != null &&
-            settings.sharedFolders.any { SharedFolders.isMediaStorage(it.source) }
-    ) {
-        withContext(Dispatchers.IO) { SharedFolders.ensureMediaGroup(config) }
-    }
     return result.status
 }
 
@@ -547,19 +481,10 @@ private val HUB_STEPS =
         ) { _, bridge, writes ->
             restoreHubPrefs(bridge, writes)
         },
-        // 自动压缩开关写入 CLI 配置。核心设置失败时也要保留已写成的开关。
-        HubStep(setOf("autoCompact")) { _, bridge, writes -> restoreHubClaude(bridge, writes) },
-        HubStep(SettingsBackupCore.LOCAL_CORE_CLAUDE_KEYS - "autoCompact") { _, bridge, writes ->
-            restoreHubClaude(bridge, writes)
-        },
-        HubStep(setOf("defaultHarness")) { _, bridge, writes ->
-            restoreHubDefaultHarness(bridge, writes)
-        },
         HubStep(setOf("pinnedSessions")) { _, bridge, writes -> restoreHubPins(bridge, writes) },
         HubStep(setOf(SavedPrompts.KEY)) { prompts, _, writes ->
             restoreHubPrompts(prompts, writes)
         },
-        HubStep(setOf("cwd")) { _, bridge, writes -> restoreHubCwd(bridge, writes) },
     )
 
 internal val HUB_STEP_KEYS: Set<String> = HUB_STEPS.flatMapTo(HashSet()) { it.keys }
@@ -598,23 +523,6 @@ private fun restoreHubPrefs(bridge: HubBridge?, writes: Map<String, Any?>): Bool
     return bridge?.config?.setPrefsSync(patch) == true
 }
 
-private fun autoCompactHarness(): String? =
-    Harnesses.ALL.firstOrNull { Harnesses.desc(it).caps.autoCompact }
-
-private fun restoreHubClaude(bridge: HubBridge?, writes: Map<String, Any?>): Boolean {
-    val pct = writes["autoCompactPercent"] as? Int
-    return bridge
-        ?.config
-        ?.setLocalClaudeSync(
-            backend = Backends.LOCAL,
-            autoCompact = writes["autoCompact"] as? Boolean,
-            compactPercent = pct,
-            clearCompactPercent = "autoCompactPercent" in writes && pct == null,
-            autoTitle = writes["autoTitle"] as? Boolean,
-            harness = autoCompactHarness() ?: Harnesses.DEFAULT,
-        ) != null
-}
-
 private fun restoreHubPins(bridge: HubBridge?, writes: Map<String, Any?>): Boolean {
     val pins = (writes["pinnedSessions"] as? Set<*>).orEmpty().filterIsInstance<String>()
     return bridge?.sessions?.importPins(pins) == true
@@ -623,14 +531,4 @@ private fun restoreHubPins(bridge: HubBridge?, writes: Map<String, Any?>): Boole
 private fun restoreHubPrompts(prompts: SavedPromptStore, writes: Map<String, Any?>): Boolean {
     val list = SavedPrompts.decode(writes[SavedPrompts.KEY] as? String)
     return prompts.replace(list).isSuccess
-}
-
-private fun restoreHubCwd(bridge: HubBridge?, writes: Map<String, Any?>): Boolean {
-    val cwd = writes["cwd"] as? String ?: return true
-    return bridge?.sessions?.setDeviceCwdSync(Backends.LOCAL, cwd) == true
-}
-
-private fun restoreHubDefaultHarness(bridge: HubBridge?, writes: Map<String, Any?>): Boolean {
-    val harness = writes["defaultHarness"] as? String ?: return true
-    return bridge?.config?.setDefaultHarnessSync(Backends.LOCAL, harness) == true
 }

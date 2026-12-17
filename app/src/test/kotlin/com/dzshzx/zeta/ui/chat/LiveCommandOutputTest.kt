@@ -125,8 +125,6 @@ class LiveCommandOutputTest : ComposeUiTest() {
                         ChatScreen(
                             onOpenPane = {},
                             onOpenSettings = {},
-                            onOpenInstall = {},
-                            onOpenLogin = {},
                         )
                     }
                 }
@@ -263,8 +261,6 @@ class LiveCommandOutputTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }
@@ -361,8 +357,6 @@ class LiveCommandOutputTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }

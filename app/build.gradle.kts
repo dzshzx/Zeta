@@ -60,7 +60,7 @@ android {
     }
 
     signingConfigs {
-        // 测试版（debug）用调试密钥签名。工作站和手机 Debian 上是 ~/.android/zeta-debug.keystore：手机上装着的测试版
+        // 测试版（debug）用调试密钥签名。工作站上是 ~/.android/zeta-debug.keystore：手机上装着的测试版
         // 是它签的，签名一致 pm install -r 才能覆盖安装，否则只能卸载重装、丢掉测试版的全部设置。
         // CI 上没有这个文件（它不进 CI），这时不改 storeFile，用 AGP 自己生成的默认调试密钥：检查只构建、不装机。
         // 路径按 JVM 的 user.home 取（来自 passwd，不看 HOME），和 AGP 找默认调试密钥的地方一样。

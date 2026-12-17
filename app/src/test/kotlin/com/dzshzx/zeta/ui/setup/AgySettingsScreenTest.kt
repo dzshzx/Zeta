@@ -11,7 +11,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.TestDeviceHarness
 import com.dzshzx.zeta.core.claude.AgyGCP
 import com.dzshzx.zeta.core.claude.AgyOrchestrator
@@ -24,6 +23,7 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -76,7 +76,7 @@ class AgySettingsScreenTest : ComposeUiTest() {
                 LocalHubBridge provides current.bridge,
             ) {
                 ZetaTheme {
-                    AgySettingsScreen(backend = Backends.LOCAL, onBack = onBack)
+                    AgySettingsScreen(backend = Fixtures.workstation.id, onBack = onBack)
                 }
             }
         }

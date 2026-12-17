@@ -19,7 +19,6 @@ import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -82,8 +81,6 @@ class BlankChatModelMenuTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
                     )
                 }
             }
@@ -91,15 +88,11 @@ class BlankChatModelMenuTest : ComposeUiTest() {
         compose.waitForIdle()
         runtime.bridge.flush()
         compose.waitForIdle()
-        assertFalse(
-            "中枢没起来：菜单里没有中枢下发的模型",
-            menuListsSonnet(runtime.conversations.current.shownModelName),
-        )
 
         up.set(true)
         compose.runOnUiThread {
             runtime.deviceSettings.applyHubDevices(
-                HubDevicesPatch(full = true, remoteHosts = emptyList()),
+                HubDevicesPatch(full = true, remoteHosts = listOf(Fixtures.workstation)),
             )
         }
         compose.waitForIdle()

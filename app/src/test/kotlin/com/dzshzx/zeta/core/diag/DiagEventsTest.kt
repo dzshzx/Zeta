@@ -10,36 +10,6 @@ class DiagEventsTest {
     private fun json(text: String) = Json.parseToJsonElement(text) as JsonObject
 
     @Test
-    fun helperSubcommand() {
-        assertEquals(
-            "mounts",
-            DiagEvents.helperCommand(
-                """f="/home/x/.cache/zeta/bin/zeta-helper-abc"; exec "${'$'}f" mounts 'it'\''s' '1'""",
-            ),
-        )
-        assertEquals(
-            "core-takeover",
-            DiagEvents.helperCommand(
-                """f="/home/x/.cache/zeta/bin/zeta-helper-abc"; exec "${'$'}f" core-takeover""",
-            ),
-        )
-        assertEquals(
-            "read",
-            DiagEvents.helperCommand(
-                """f="/home/x/.cache/zeta/bin/zeta-helper-abc"; exec "${'$'}f" read '/home/x/notes.md' '262144'""",
-            ),
-        )
-        assertEquals(
-            "install",
-            DiagEvents.helperCommand(
-                """mkdir -p "${'$'}HOME/.cache/zeta/bin" && mv "${'$'}HOME/.cache/zeta/bin/.zeta-helper.123" "${'$'}HOME/.cache/zeta/bin/zeta-helper-abc"""",
-            ),
-        )
-        assertNull(DiagEvents.helperCommand("exec bash -c 'x' zeta-host stop k"))
-        assertNull(DiagEvents.helperCommand("exec python3 -c 'print(1)'"))
-    }
-
-    @Test
     fun toolErrors() {
         assertNull(DiagEvents.toolError(json("""{"content":[{"type":"text","text":"ok"}]}""")))
         assertNull(

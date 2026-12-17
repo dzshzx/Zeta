@@ -71,7 +71,7 @@ class HelperStorageTest {
             }
 
             val keep = listOf("cccccccc-1111-4222-8333-444444444444")
-            val report = Storage.scan(h.bridge, keep)
+            val report = Storage.scan(h.bridge, "r-1", keep)
             assertNotNull(report)
             assertEquals(7, report!!.cleanupPeriodDays)
             assertEquals(listOf("-workspace-test", "-small"), report.projects.map { it.dir })
@@ -95,10 +95,10 @@ class HelperStorageTest {
     fun scanReturnsNullOnCoreFailureOrUnexpectedReply() {
         harness().use { h ->
             h.transport.onCall("core") { throw HubException("核心不可用") }
-            assertNull(Storage.scan(h.bridge, emptyList()))
+            assertNull(Storage.scan(h.bridge, "r-1", emptyList()))
 
             h.replyCore { _, _ -> "[]" }
-            assertNull(Storage.scan(h.bridge, emptyList()))
+            assertNull(Storage.scan(h.bridge, "r-1", emptyList()))
         }
     }
 
@@ -124,7 +124,7 @@ class HelperStorageTest {
                 }
             }
 
-            val result = Storage.sessions(h.bridge, "-workspace-test", listOf(kept))
+            val result = Storage.sessions(h.bridge, "r-1", "-workspace-test", listOf(kept))
             assertNotNull(result)
             val (sessions, rest) = result!!
             assertEquals(listOf(alive, kept), sessions.map { it.id })
@@ -139,7 +139,7 @@ class HelperStorageTest {
             assertEquals(listOf(kept), params["keep"]?.jsonArray?.map { it.jsonPrimitive.content })
 
             h.transport.onCall("core") { throw HubException("no such project") }
-            assertNull(Storage.sessions(h.bridge, "..", emptyList()))
+            assertNull(Storage.sessions(h.bridge, "r-1", "..", emptyList()))
         }
     }
 
@@ -151,7 +151,7 @@ class HelperStorageTest {
                 """{"key":"claude-residue","freed":4096,"removed":7,"failed":1,"busy":null}"""
             }
 
-            val outcome = Storage.clean(h.bridge, StorageKind.ClaudeResidue, listOf(kept))
+            val outcome = Storage.clean(h.bridge, "r-1", StorageKind.ClaudeResidue, listOf(kept))
             assertEquals(CleanOutcome(freed = 4096, removed = 7, failed = 1, busy = null), outcome)
             val (method, params) = h.lastCore()
             assertEquals("storage.clean", method)
@@ -159,15 +159,23 @@ class HelperStorageTest {
             assertEquals(listOf(kept), params["keep"]?.jsonArray?.map { it.jsonPrimitive.content })
 
             h.replyCore { _, _ ->
-                """{"key":"npm","freed":0,"removed":0,"failed":0,"busy":"npm"}"""
+                """{"key":"sessions","freed":0,"removed":0,"failed":0,"busy":"claude"}"""
             }
-            assertEquals("npm", Storage.clean(h.bridge, StorageKind.Npm, emptyList()).busy)
+            assertEquals(
+                "claude",
+                Storage.clean(h.bridge, "r-1", StorageKind.ClaudeResidue, emptyList()).busy,
+            )
 
             h.transport.onCall("core") { throw HubException("参数不合要求") }
-            assertEquals("参数不合要求", Storage.clean(h.bridge, StorageKind.Tmp, emptyList()).error)
+            assertEquals(
+                "参数不合要求",
+                Storage.clean(h.bridge, "r-1", StorageKind.ClaudeResidue, emptyList()).error,
+            )
 
             h.replyCore { _, _ -> "null" }
-            assertNotNull(Storage.clean(h.bridge, StorageKind.Tmp, emptyList()).error)
+            assertNotNull(
+                Storage.clean(h.bridge, "r-1", StorageKind.ClaudeResidue, emptyList()).error,
+            )
         }
     }
 }

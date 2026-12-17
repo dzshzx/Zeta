@@ -19,13 +19,12 @@ import kotlinx.serialization.json.put
 /** 像 Claude Code 会话 id 的字符串（zeta-helper 那边同样校验）：存储清理要保护的会话、设置备份里的置顶会话都按它收。 */
 internal val SessionIdPattern = Regex("[0-9a-fA-F-]{8,64}")
 
-/** 存储页的四组；工具那两组的 [harness] 是工具名，组名照工具描述的叫法。 */
+/** 存储页的四组；工具那三组的 [harness] 是工具名，组名照工具描述的叫法。 */
 enum class StorageGroup(val harness: String? = null) {
     Zeta,
     Claude(Harnesses.CLAUDE),
     Agy(Harnesses.AGY),
-    Codex(Harnesses.CODEX),
-    Debian;
+    Codex(Harnesses.CODEX);
 
     /** 存储页上的组名。 */
     val title: String
@@ -34,7 +33,7 @@ enum class StorageGroup(val harness: String? = null) {
 
 /**
  * 存储页上能清理的一类。[key] 和 zeta-helper 各类清理计划的键一致（helper/storage.go）；[AppCache]、[ImageMemory] 在 Android
- * 一侧，由应用自己算、自己删， [Apt] 要 root，由应用以 root 执行 apt-get clean。[what] 是确认框里的“删什么”，[kept] 是“什么不删”。
+ * 一侧，由应用自己算、自己删。[what] 是确认框里的“删什么”，[kept] 是“什么不删”。
  */
 enum class StorageKind(
     val key: String,
@@ -133,34 +132,6 @@ enum class StorageKind(
         Strings::coreStorageCodexLogsTitle,
         Strings::coreStorageCodexLogsWhat,
         Strings::coreStorageCodexLogsKept,
-    ),
-    Apt(
-        "apt",
-        StorageGroup.Debian,
-        Strings::coreStorageAptTitle,
-        Strings::coreStorageAptWhat,
-        Strings::coreStorageAptKept,
-    ),
-    Npm(
-        "npm",
-        StorageGroup.Debian,
-        Strings::coreStorageNpmTitle,
-        Strings::coreStorageNpmWhat,
-        Strings::coreStorageNpmKept,
-    ),
-    Pip(
-        "pip",
-        StorageGroup.Debian,
-        Strings::coreStoragePipTitle,
-        Strings::coreStoragePipWhat,
-        Strings::coreStoragePipKept,
-    ),
-    Tmp(
-        "tmp",
-        StorageGroup.Debian,
-        Strings::coreStorageTmpTitle,
-        Strings::coreStorageTmpWhat,
-        Strings::coreStorageTmpKept,
     );
 
     /** 列表和确认框里的名字（按界面语言）。 */
@@ -368,7 +339,7 @@ object Storage {
         if (days == null) Strings.coreStorageCleanupDaysDefault(DEFAULT_CLEANUP_DAYS)
         else Strings.coreStorageCleanupDays(days)
 
-    /** 手机 /data 分区的剩余和总量（Debian 环境也在这个分区上）。 */
+    /** 手机 /data 分区的剩余和总量。 */
     fun phoneSpace(): Pair<Long, Long> = runCatching {
         val stat = StatFs(Environment.getDataDirectory().path)
         stat.availableBytes to stat.totalBytes
@@ -384,26 +355,28 @@ object Storage {
                     .map { it.id },
         )
 
-    /** 统计 Linux 一侧的各类（核心的 `storage.scan`）。没统计成是 null。耗时，别在主线程调用。 */
-    fun scan(bridge: HubBridge?, keep: List<String>): StorageReport? = runCatching {
-        bridge?.callCore(
-            Backends.LOCAL,
-            "storage.scan",
-            buildJsonObject { put("keep", jsonStrings(keep)) },
-            180_000,
-        )
-    }
+    /** 统计远程主机 [backend] 上的各类存储（核心的 `storage.scan`）。没统计成是 null。耗时，别在主线程调用。 */
+    fun scan(bridge: HubBridge?, backend: String, keep: List<String>): StorageReport? =
+        runCatching {
+            bridge?.callCore(
+                backend,
+                "storage.scan",
+                buildJsonObject { put("keep", jsonStrings(keep)) },
+                180_000,
+            )
+        }
         .getOrNull()
         ?.let { (it as? JsonObject)?.let(::parseReport) }
 
-    /** 一个项目里各会话的占用（核心的 `storage.sessions`）。耗时，别在主线程调用。 */
+    /** 远程主机 [backend] 上一个项目里各会话的占用（核心的 `storage.sessions`）。耗时，别在主线程调用。 */
     fun sessions(
         bridge: HubBridge?,
+        backend: String,
         project: String,
         keep: List<String>,
     ): Pair<List<SessionUsage>, Long>? = runCatching {
         bridge?.callCore(
-            Backends.LOCAL,
+            backend,
             "storage.sessions",
             buildJsonObject {
                 put("project", project)
@@ -415,19 +388,23 @@ object Storage {
         .getOrNull()
         ?.let { (it as? JsonObject)?.let(::parseSessions) }
 
-    /** 由核心清掉一类（`storage.clean`）。耗时，别在主线程调用。 */
-    fun clean(bridge: HubBridge?, kind: StorageKind, keep: List<String>): CleanOutcome =
-        runCatching {
-            bridge?.callCore(
-                Backends.LOCAL,
-                "storage.clean",
-                buildJsonObject {
-                    put("kind", kind.key)
-                    put("keep", jsonStrings(keep))
-                },
-                300_000,
-            )
-        }
+    /** 由远程主机 [backend] 的核心清掉一类（`storage.clean`）。耗时，别在主线程调用。 */
+    fun clean(
+        bridge: HubBridge?,
+        backend: String,
+        kind: StorageKind,
+        keep: List<String>,
+    ): CleanOutcome = runCatching {
+        bridge?.callCore(
+            backend,
+            "storage.clean",
+            buildJsonObject {
+                put("kind", kind.key)
+                put("keep", jsonStrings(keep))
+            },
+            300_000,
+        )
+    }
         .fold(
             {
                 (it as? JsonObject)?.let(::parseCleaned)
@@ -435,64 +412,6 @@ object Storage {
             },
             { CleanOutcome(0, 0, error = it.message ?: Strings.coreStorageCleanFailed()) },
         )
-
-    /**
-     * 以 root 执行 apt-get clean，前后各量一次 /var/cache/apt。apt 自己拿锁，别的 apt、dpkg 在跑时它会拒绝。
-     * 应用正在装软件或做维护时不执行。耗时，别在主线程调用。
-     */
-    fun cleanApt(settings: Settings, environment: EnvController): CleanOutcome {
-        val config = settings.env ?: return CleanOutcome(0, 0, error = Strings.coreNoLinuxEnv())
-        if (environment.installer.running || environment.maintenance?.running == true)
-            return CleanOutcome(0, 0, busy = Strings.coreStorageBusyMaintenance())
-        val script =
-            "b=\$(du -sk /var/cache/apt | cut -f1); apt-get clean 2>&1 | tail -n 3; rc=\${PIPESTATUS[0]}; " +
-                "a=\$(du -sk /var/cache/apt | cut -f1); echo \"@zeta apt \$b \$a \$rc\""
-        val result =
-            runCatching {
-                LinuxEnv.run(
-                    LinuxEnv.rootConfig(config.rootfs),
-                    "exec bash -c " + LinuxEnv.quote(script),
-                    timeoutMs = 120_000,
-                )
-            }
-                .getOrNull() ?: return CleanOutcome(0, 0, error = Strings.coreLinuxEnvNoResponse())
-        val line =
-            result.stdout
-                .lineSequence()
-                .firstOrNull { it.startsWith("@zeta apt ") }
-                ?.removePrefix("@zeta apt ")
-                ?.split(" ")
-        val before = line?.getOrNull(0)?.toLongOrNull()
-        val after = line?.getOrNull(1)?.toLongOrNull()
-        val code = line?.getOrNull(2)?.toIntOrNull()
-        if (before == null || after == null || code != 0) {
-            val reason =
-                result.stdout
-                    .lineSequence()
-                    .filter { it.isNotBlank() && !it.startsWith("@zeta ") }
-                    .lastOrNull()
-            return CleanOutcome(
-                0,
-                0,
-                error =
-                    reason?.let { Strings.coreStorageAptFailedReason(cleanLine(it).take(160)) }
-                        ?: Strings.coreStorageAptFailed(),
-            )
-        }
-        return CleanOutcome(((before - after) * 1024).coerceAtLeast(0), 1)
-    }
-
-    /** Debian 环境整个占多少：在 Android 一侧（全局挂载命名空间，看不到进环境时的绑定挂载）用 du -x 量 rootfs。耗时。 */
-    fun rootfsBytes(config: LinuxEnvConfig): Long? = runCatching {
-        val result =
-            RootExec.run(
-                LinuxEnv.androidScript("exec \"\$1\" du -sxk \"\$2\"", config.rootfs),
-                timeoutMs = 240_000,
-            )
-        if (result.exitCode != 0) return null
-        result.stdout.trim().split(Regex("\\s+")).firstOrNull()?.toLongOrNull()?.times(1024)
-    }
-        .getOrNull()
 }
 
 /**

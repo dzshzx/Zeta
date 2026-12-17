@@ -28,6 +28,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [37])
 class RelayQuotaTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val hostA = RemoteHost("r-alpha", "Alpha", "me@127.0.0.1:22", "/home/a", "/home/a")
+    private val backendA = hostA.id
     private val remote = Fixtures.workstation.id
 
     private class Harness(
@@ -49,8 +51,8 @@ class RelayQuotaTest {
     private fun harness(): Harness {
         val transport = InMemoryHubTransport()
         val deviceSettings =
-            DeviceSettingsStore(settings = Settings.of(app), isLocalDebianReady = { true }).also {
-                it.updateRemoteHosts(listOf(Fixtures.workstation))
+            DeviceSettingsStore(settings = Settings.of(app)).also {
+                it.updateRemoteHosts(listOf(hostA, Fixtures.workstation))
             }
         lateinit var bridge: HubBridge
         val accounts = AccountsStore(deviceSettings = deviceSettings, bridgeProvider = { bridge })
@@ -94,11 +96,11 @@ class RelayQuotaTest {
     @Test
     fun relayFromTheHubHidesQuotaPerHostAndAccountComesBack() {
         harness().use { h ->
-            val local = h.accounts.quota(Backends.LOCAL)
+            val local = h.accounts.quota(backendA)
             val far = h.accounts.quota(remote)
             assertSame(far, h.accounts.quota(remote))
             assertNotSame(local, far)
-            assertNotSame(h.accounts.accounts(Backends.LOCAL), h.accounts.accounts(remote))
+            assertNotSame(h.accounts.accounts(backendA), h.accounts.accounts(remote))
             local.received(view(plan = "Max"), "")
             far.received(view(plan = "Team"), "")
             assertTrue(local.subscribed)
@@ -112,8 +114,8 @@ class RelayQuotaTest {
             assertTrue(far.subscribed)
             assertNotNull(far.view)
             harness().use { reopened ->
-                assertNull(reopened.accounts.quota(Backends.LOCAL).relay)
-                assertNull(reopened.accounts.quota(Backends.LOCAL).view)
+                assertNull(reopened.accounts.quota(backendA).relay)
+                assertNull(reopened.accounts.quota(backendA).view)
                 assertNull(reopened.accounts.quota(remote).view)
             }
             assertTrue(app.getSharedPreferences("quota", Context.MODE_PRIVATE).all.isEmpty())
@@ -137,7 +139,7 @@ class RelayQuotaTest {
     @Test
     fun applyHubPatchFollowsTheHubView() {
         harness().use { h ->
-            val quota = h.accounts.quota(Backends.LOCAL)
+            val quota = h.accounts.quota(backendA)
             quota.applyHubPatch(patch(view(refreshing = true)))
             assertEquals("Max", quota.view?.plan)
             assertTrue(quota.refreshing)
@@ -151,7 +153,7 @@ class RelayQuotaTest {
     @Test
     fun loginEndedFollowsHubAndClears() {
         harness().use { h ->
-            val quota = h.accounts.quota(Backends.LOCAL)
+            val quota = h.accounts.quota(backendA)
             val ended = QuotaView(loginEnded = true, footnote = "登录已失效")
 
             quota.applyHubPatch(patch(ended))
@@ -174,7 +176,7 @@ class RelayQuotaTest {
     @Test
     fun refreshAsksNothingWhileOnARelay() {
         harness().use { h ->
-            val quota = h.accounts.quota(Backends.LOCAL)
+            val quota = h.accounts.quota(backendA)
             try {
                 quota.noteRelay("gw")
                 quota.refresh(force = true)

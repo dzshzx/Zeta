@@ -16,10 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.PermissionHealthCore
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.PermissionStatus
-import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.LocalDeviceSettings
-import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
@@ -37,23 +34,21 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 @Composable
 internal fun PermissionHealthScreen(
     onBack: () -> Unit,
-    onOpenLinux: () -> Unit,
 ) {
     val context = LocalContext.current
     val settings = LocalSettings.current
-    val deviceSettings = LocalDeviceSettings.current
-    val environment = LocalPlatform.current.environment
     val scope = rememberCoroutineScope()
     val snapshot = rememberPermissionSnapshot()
-    val items = PermissionHealth.items(snapshot, settings, deviceSettings, environment)
+    var rootReloads by remember { mutableStateOf(0) }
+    val hasRoot = rememberHasRoot(rootReloads)
+    val items = PermissionHealth.items(snapshot, settings, hasRoot)
     var working by remember { mutableStateOf<Set<PermissionId>>(emptySet()) }
     var granting by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
 
     fun onItemClick(item: PermissionItem) {
         when (item.id) {
-            PermissionId.Root -> environment.checkSetup()
-            PermissionId.Linux -> onOpenLinux()
+            PermissionId.Root -> rootReloads++
             else ->
                 fixItem(
                     context,
@@ -78,8 +73,7 @@ internal fun PermissionHealthScreen(
                         PermissionRow(
                             entry = entry,
                             busy = busy,
-                            clickable =
-                                !busy && !granting && isActionable(entry, environment.setup),
+                            clickable = !busy && !granting && isActionable(entry),
                             onClick = { onItemClick(entry) },
                         )
                     }
@@ -91,7 +85,7 @@ internal fun PermissionHealthScreen(
                 item {
                     ActionRow(
                         title = Strings.settingsPermGrantAll(),
-                        summary = grantSummary(granting, result, environment.setup, fixable.size),
+                        summary = grantSummary(granting, result, hasRoot, fixable.size),
                         enabled = fixable.isNotEmpty() && !granting && working.isEmpty(),
                         onClick = {
                             granting = true
@@ -160,14 +154,14 @@ private fun PermissionRow(
 private fun grantSummary(
     granting: Boolean,
     result: String?,
-    setup: SetupState,
+    hasRoot: Boolean?,
     fixable: Int,
 ): String =
     when {
         granting -> Strings.commonGranting()
         result != null -> result
-        setup == SetupState.NoRoot -> Strings.settingsPermNeedsRoot()
-        setup == SetupState.Checking -> Strings.settingsPermCheckingRoot()
+        hasRoot == false -> Strings.settingsPermNeedsRoot()
+        hasRoot == null -> Strings.settingsPermCheckingRoot()
         fixable == 0 -> Strings.settingsPermNothingToGrant()
         else -> Strings.settingsPermFixableCount(fixable)
     }
@@ -208,11 +202,9 @@ internal suspend fun fixPermission(context: Context, id: PermissionId, tryRoot: 
     if (!ok) openPermissionSettings(context, id)
 }
 
-private fun isActionable(item: PermissionItem, setup: SetupState): Boolean =
+private fun isActionable(item: PermissionItem): Boolean =
     when (item.id) {
         PermissionId.Root -> item.status == PermissionStatus.Missing
-        PermissionId.Linux ->
-            setup == SetupState.NoEnvironment || item.status == PermissionStatus.Attention
         else ->
             item.status != PermissionStatus.Ready &&
                 item.status != PermissionStatus.Checking &&
@@ -221,7 +213,6 @@ private fun isActionable(item: PermissionItem, setup: SetupState): Boolean =
 
 private fun opensPage(item: PermissionItem): Boolean =
     when (item.id) {
-        PermissionId.Linux -> true
         PermissionId.Root -> false
         else -> !item.rootFixable
     }

@@ -21,7 +21,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
-import kotlinx.serialization.json.intOrNull
 
 internal class BackupItem(
     private val spec: BackupKeySpec,
@@ -105,14 +104,9 @@ internal object SettingsBackup {
                     }
                 },
             "autoReadAnswers" to boolPresentation(Strings::settingsHomeAutoRead),
-            "autoTitle" to boolPresentation(Strings::settingsCompactAutoTitle),
             "phoneTools" to boolPresentation(Strings::settingsTitlePhone),
             "backgroundScreen" to boolPresentation(Strings::settingsPhoneAgentDisplay),
             "accessibilityGuard" to boolPresentation(Strings::settingsBackupAccessibilityGuard),
-            "defaultHarness" to
-                Presentation(Strings::settingsHostDefaultHarness) { v ->
-                    Harnesses.shortTitle(Harnesses.normalize(v.text()))
-                },
             "assistantHarness" to
                 optionalPresentation(
                     Strings::settingsBackupAssistantHarness,
@@ -132,25 +126,13 @@ internal object SettingsBackup {
                 ) {
                     EffortLevels.toMap()
                 },
-            "autoCompact" to boolPresentation(Strings::settingsCompactAuto),
             "autoUpdateCheck" to boolPresentation(Strings::settingsAutoCheckUpdates),
-            "autoCompactPercent" to
-                Presentation(Strings::settingsCompactTiming) { v ->
-                    compactPercentLabel((v as? JsonPrimitive)?.intOrNull)
-                },
-            "cwd" to Presentation(Strings::settingsBackupDefaultCwd) { v -> v.text().orEmpty() },
             "pinnedSessions" to
                 Presentation(Strings::settingsBackupPinned) { v ->
                     (v as? JsonArray)
                         ?.size
                         ?.takeIf { it > 0 }
                         ?.let(Strings::settingsBackupPinnedCount) ?: Strings.commonNone()
-                },
-            "sharedFolders" to
-                Presentation(Strings::settingsBackupSharedFolders) { v ->
-                    SettingsBackupCore.foldersOf(v)
-                        .joinToString(Strings.commonListSeparator()) { it.name }
-                        .ifEmpty { Strings.commonNone() }
                 },
             SavedPrompts.KEY to
                 Presentation(Strings::settingsBackupSavedPrompts) { v ->

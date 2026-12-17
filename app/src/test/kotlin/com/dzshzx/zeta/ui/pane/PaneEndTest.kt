@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.bool
@@ -32,10 +31,11 @@ class PaneEndTest : ComposeUiTest() {
         SessionSummary(
             id,
             "/home/dzshzx/.claude/projects/-w/$id.jsonl",
-            Fixtures.env.defaultCwd,
+            Fixtures.workstation.defaultCwd,
             title,
             "",
             0,
+            backend = Fixtures.workstation.id,
         )
 
     private val sessions =
@@ -88,7 +88,7 @@ class PaneEndTest : ComposeUiTest() {
         compose.waitForIdle()
     }
 
-    private fun refs(vararg ids: String) = ids.map { SessionRef(Backends.LOCAL, it) }
+    private fun refs(vararg ids: String) = ids.map { SessionRef(Fixtures.workstation.id, it) }
 
     @Test
     fun endIdleEndsDirectlyWithoutDialog() {

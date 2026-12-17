@@ -1,170 +1,81 @@
 package com.dzshzx.zeta.core
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AttachPathCoreTest {
-    private val shares = listOf(SharedFolder("Download", "/storage/emulated/0/Download"))
-    private val rootfs = "/data/local/zeta/debian/rootfs"
-
     @Test
-    fun checkLinuxHealsMediaGroupOnceForLocalSharedPathDenied() {
-        var checks = 0
-        var healed = 0
-        val result =
-            AttachPathCore.checkLinux(
-                linuxPath = "${SharedFolders.LINUX_ROOT}/Download",
+    fun resolutionForPathKindMapsFolderFileAndErrors() {
+        assertEquals(
+            PathResolution.Ready("/home/user/work", folder = true),
+            AttachPathCore.resolutionForPathKind(
+                PathKind.Folder,
+                "/home/user/work",
                 wantFolder = true,
-                isLocal = true,
-                checkPath = {
-                    checks++
-                    if (checks == 1) PathKind.Denied else PathKind.Folder
-                },
-                ensureMediaGroup = {
-                    healed++
-                    true
-                },
-            )
-        assertEquals(2, checks)
-        assertEquals(1, healed)
-        assertEquals(
-            PathResolution.Ready("${SharedFolders.LINUX_ROOT}/Download", folder = true),
-            result,
+            ),
         )
-    }
-
-    @Test
-    fun checkLinuxDoesNotHealForRemoteOrNonSharedPaths() {
-        var healed = 0
-        val remote =
-            AttachPathCore.checkLinux(
-                linuxPath = "${SharedFolders.LINUX_ROOT}/Download",
+        assertEquals(
+            PathResolution.Problem(PathProblemKind.IsFolder),
+            AttachPathCore.resolutionForPathKind(
+                PathKind.Folder,
+                "/home/user/work",
+                wantFolder = false,
+            ),
+        )
+        assertEquals(
+            PathResolution.Ready("/home/user/a.txt", folder = false),
+            AttachPathCore.resolutionForPathKind(
+                PathKind.File,
+                "/home/user/a.txt",
+                wantFolder = false,
+            ),
+        )
+        assertEquals(
+            PathResolution.Problem(PathProblemKind.IsFileNotFolder),
+            AttachPathCore.resolutionForPathKind(
+                PathKind.File,
+                "/home/user/a.txt",
                 wantFolder = true,
-                isLocal = false,
-                checkPath = { PathKind.Denied },
-                ensureMediaGroup = {
-                    healed++
-                    true
-                },
-            )
-        assertEquals(0, healed)
-        assertEquals(
-            PathResolution.Problem(PathProblemKind.Denied, "${SharedFolders.LINUX_ROOT}/Download"),
-            remote,
+            ),
         )
-
-        val nonShared =
-            AttachPathCore.checkLinux(
-                linuxPath = "/home/zeta/secret",
-                wantFolder = null,
-                isLocal = true,
-                checkPath = { PathKind.Denied },
-                ensureMediaGroup = {
-                    healed++
-                    true
-                },
-            )
-        assertEquals(0, healed)
-        assertEquals(PathResolution.Problem(PathProblemKind.Denied, "/home/zeta/secret"), nonShared)
+        assertEquals(
+            PathResolution.Problem(PathProblemKind.Missing, path = "/nope"),
+            AttachPathCore.resolutionForPathKind(PathKind.Missing, "/nope", wantFolder = null),
+        )
+        assertEquals(
+            PathResolution.Problem(PathProblemKind.Denied, path = "/secret"),
+            AttachPathCore.resolutionForPathKind(PathKind.Denied, "/secret", wantFolder = null),
+        )
+        assertEquals(
+            PathResolution.Problem(PathProblemKind.Unknown),
+            AttachPathCore.resolutionForPathKind(PathKind.Unknown, "/x", wantFolder = null),
+        )
     }
 
     @Test
-    fun resolveFolderReturnsNeedsShareWhenPhoneDirNotMapped() {
-        val result =
-            AttachPathCore.resolveFolder(
-                path = "/storage/emulated/0/Documents",
-                shares = shares,
-                rootfs = rootfs,
-                checkLinux = { error("不应查询未共享目录") },
-            )
-        assertTrue(result is PathResolution.NeedsShare)
-        assertEquals("Documents", (result as PathResolution.NeedsShare).name)
-    }
-
-    @Test
-    fun resolvePathFallsBackToMappedPhonePathOrReportsUnsharedPhoneDir() {
-        val mapped =
+    fun resolvePathNormalizesAndChecksRemotePath() {
+        val ok =
             AttachPathCore.resolvePath(
-                input = "/sdcard/Download/a.txt",
-                home = "/home/zeta",
-                isLocal = true,
-                shares = shares,
-                rootfs = rootfs,
-                checkLinux = { path ->
-                    if (path == "${SharedFolders.LINUX_ROOT}/Download/a.txt")
-                        PathResolution.Ready(path, folder = false)
-                    else PathResolution.Problem(PathProblemKind.Missing, path)
-                },
+                input = "~/work//a.txt",
+                home = "/home/user",
+                checkLinux = { path -> PathResolution.Ready(path, folder = false) },
             )
-        assertEquals(
-            PathResolution.Ready("${SharedFolders.LINUX_ROOT}/Download/a.txt", folder = false),
-            mapped,
-        )
-
-        val unshared =
-            AttachPathCore.resolvePath(
-                input = "/sdcard/DCIM",
-                home = "/home/zeta",
-                isLocal = true,
-                shares = shares,
-                rootfs = rootfs,
-                checkLinux = { path -> PathResolution.Problem(PathProblemKind.Missing, path) },
-            )
-        assertEquals(PathResolution.Problem(PathProblemKind.PhoneNotShared), unshared)
+        assertEquals(PathResolution.Ready("/home/user/work/a.txt", folder = false), ok)
 
         val relative =
             AttachPathCore.resolvePath(
                 input = "relative/path",
-                home = "/home/zeta",
-                isLocal = true,
-                shares = shares,
-                rootfs = rootfs,
+                home = "/home/user",
                 checkLinux = { error("不应查询相对路径") },
             )
         assertEquals(PathResolution.Problem(PathProblemKind.NotAbsolute), relative)
-    }
 
-    @Test
-    fun shareAndCheckSavesFolderHealsMediaGroupAndChecksVisibility() {
-        var saved: List<SharedFolder>? = null
-        var mediaHealed = false
-        val ok =
-            AttachPathCore.shareAndCheck(
-                path = "/storage/emulated/0/Pictures",
-                name = "Pictures",
-                shares = shares,
-                rootfs = rootfs,
-                saveShares = { saved = it },
-                ensureMediaGroup = {
-                    mediaHealed = true
-                    true
-                },
-                checkShared = { target ->
-                    assertEquals("${SharedFolders.LINUX_ROOT}/Pictures", target)
-                    PathKind.Folder
-                },
+        val badChars =
+            AttachPathCore.resolvePath(
+                input = "/home/user/a\nb",
+                home = "/home/user",
+                checkLinux = { error("不应查询非法路径") },
             )
-        assertEquals(ShareCheckResult.Ok, ok)
-        assertTrue(mediaHealed)
-        assertEquals(2, saved?.size)
-
-        var nonMediaHealed = false
-        val denied =
-            AttachPathCore.shareAndCheck(
-                path = "/data/local/tmp/work",
-                name = "Work",
-                shares = shares,
-                rootfs = rootfs,
-                saveShares = {},
-                ensureMediaGroup = {
-                    nonMediaHealed = true
-                    true
-                },
-                checkShared = { PathKind.Denied },
-            )
-        assertFalse(nonMediaHealed)
-        assertEquals(ShareCheckResult.Denied, denied)
+        assertEquals(PathResolution.Problem(PathProblemKind.BadChars), badChars)
     }
 }

@@ -17,12 +17,9 @@ class RootExecTest {
     }
 
     @Test
-    fun pureAndroidScriptsNeverMountDebianImage() {
+    fun pureAndroidScriptsUseBusyboxAndNsenter() {
         val script = RootExec.busyboxScript("echo \"\$2\"", "hello 'world'")
         assertTrue(script, script.startsWith(RootExec.FIND_BUSYBOX))
-        assertFalse(script, script.contains(LinuxEnv.MOUNT_IMAGE))
-        assertFalse(script, script.contains(LinuxEnv.OWN_IMAGE))
-        assertFalse(script, script.contains(LinuxEnv.IMAGE_SCRIPT))
         assertTrue(
             script,
             script.contains("exec \"\$BB\" nsenter -t 1 -m -- \"\$BB\" sh -c 'echo \"\$2\"'"),
@@ -31,9 +28,6 @@ class RootExecTest {
 
         val killScript = RootExec.killTreeScript(12345)
         assertTrue(killScript, killScript.startsWith(RootExec.FIND_BUSYBOX))
-        assertFalse(killScript, killScript.contains(LinuxEnv.MOUNT_IMAGE))
-        assertFalse(killScript, killScript.contains(LinuxEnv.OWN_IMAGE))
-        assertFalse(killScript, killScript.contains(LinuxEnv.IMAGE_SCRIPT))
         assertTrue(killScript, killScript.endsWith("kt 12345"))
     }
 

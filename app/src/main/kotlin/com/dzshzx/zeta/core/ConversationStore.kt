@@ -54,14 +54,12 @@ internal constructor(
     private val draftsProvider: () -> ComposerDrafts? = { null },
     private val phoneRegistryProvider: () -> PhoneRegistry = { NoOpPhoneRegistry },
     private val turnEventsProvider: () -> TurnEvents = { NoOpTurnEvents },
-    private val isEnvironmentWorking: () -> Boolean = { false },
     internal val overlayFactory:
         (ConversationStore, Conversation, PhoneTools) -> ConversationFocus? =
         { _, _, _ ->
             null
         },
     private val onForegroundChanged: (Boolean) -> Unit = {},
-    private val onDropDebianExtra: () -> Unit = {},
 ) {
     internal val convOps: HubConversationOps?
         get() = bridgeProvider()?.conversations
@@ -103,8 +101,6 @@ internal constructor(
 
     private val parked = mutableStateListOf<Conversation>()
 
-    private var openWhenReady: String? = null
-
     private val backgroundObservers =
         IdentityHashMap<Conversation, MutableList<BackgroundRunObserver>>()
 
@@ -123,10 +119,6 @@ internal constructor(
 
     /** 远程主机 [id] 上有对话正在进行（回答、等确认或后台任务）。 */
     fun hostWorking(id: String): Boolean = liveConversations.any { it.backend == id && it.active }
-
-    /** 依赖 Debian 的主机上有对话正在进行。 */
-    val conversationsWorking: Boolean
-        get() = liveConversations.any { it.active && deviceSettings.needsDebian(it.backend) }
 
     internal fun blank(
         backend: String = deviceSettings.backend,
@@ -171,24 +163,7 @@ internal constructor(
             )
     }
 
-    /** 换环境时收掉所有依赖 Debian 主机上的对话。在主线程调用。 */
-    fun dropConversations() {
-        deviceSettings.backends.filter(deviceSettings::needsDebian).forEach { id ->
-            Harnesses.ALL.forEach { h -> deviceSettings.resetModels(id, h, reread = false) }
-        }
-        val dropped = liveConversations.filter { deviceSettings.needsDebian(it.backend) }
-        dropped.forEach { it.detachLocally() }
-        parked.removeAll(dropped)
-        if (current in dropped) current = blank()
-        phoneRegistry.dropExcept(
-            liveConversations.mapNotNullTo(HashSet()) { it.phoneSession },
-        )
-        convOps?.dropDebianConversations(deviceSettings::needsDebian)
-        if (deviceSettings.needsDebian(deviceSettings.backend)) sessionListProvider()?.clear()
-        onDropDebianExtra()
-    }
-
-    /** 远程主机 [id] 断开或改连法时本地放开其全部对话。在主线程调用。 */
+    /** 远程主机 [id] 断开时本地放开其全部对话。在主线程调用。 */
     internal fun releaseHost(id: String) {
         val there = liveConversations.filter { it.backend == id }
         there.forEach { it.detachLocally() }
@@ -247,11 +222,10 @@ internal constructor(
         return true
     }
 
-    /** 指定主机（及可选工具）当前无活跃对话（本机同时要求未在装/维护环境），允许修改登录态。 */
+    /** 指定主机（及可选工具）当前无活跃对话，允许修改登录态。 */
     fun canChangeLogin(backend: String, harness: String? = null): Boolean {
         val matches = onHost(backend, harness)
-        return liveConversations.none { it.active && matches(it) } &&
-            (backend != Backends.LOCAL || !isEnvironmentWorking())
+        return liveConversations.none { it.active && matches(it) }
     }
 
     private fun onHost(backend: String, harness: String?): (Conversation) -> Boolean {
@@ -387,17 +361,7 @@ internal constructor(
         }
         val sessions = sessionListProvider() ?: return
         val listed = sessions.sessions.filter { it.id == key }.maxByOrNull { it.updated }
-        when {
-            listed != null -> open(listed)
-            !sessions.lookup(key, ::open) -> openWhenReady = key
-        }
-    }
-
-    internal fun consumePendingOpenOnReady() {
-        openWhenReady?.let {
-            openWhenReady = null
-            openConversation(it)
-        }
+        if (listed != null) open(listed) else sessions.lookup(key, ::open)
     }
 
     fun findConversation(key: String): Conversation? =

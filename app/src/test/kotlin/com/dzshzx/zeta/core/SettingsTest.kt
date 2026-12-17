@@ -52,7 +52,7 @@ class SettingsTest {
                 settings.phoneTools
                 settings.darkThemeCache
                 settings.keepScreenOn
-                settings.env
+                settings.assistantBackend
             }
         } finally {
             snapshot.dispose()
@@ -66,53 +66,39 @@ class SettingsTest {
         settings.updateDarkThemeCache(true)
         settings.keepScreenOn = false
         settings.assistantModel = "opus"
+        settings.assistantBackend = "r-1"
         assertTrue(prefs().getBoolean("dark", false))
         assertFalse(prefs().getBoolean("keepScreenOn", true))
         assertEquals("opus", prefs().getString("assistantModel", null))
+        assertEquals("r-1", prefs().getString("assistantBackend", null))
         settings.updateDarkThemeCache(null)
         settings.assistantModel = null
+        settings.assistantBackend = null
         assertFalse(prefs().contains("dark"))
         assertFalse(prefs().contains("assistantModel"))
-    }
-
-    @Test
-    fun defaultCwdFallsBackToHome() {
-        val settings = Settings.of(app)
-        settings.env =
-            LinuxEnvConfig(
-                LinuxEnv.OWN_ROOTFS,
-                "dzshzx",
-                5000,
-                5000,
-                "/home/dzshzx",
-                "/workspace/claude",
-            )
-        assertEquals("/workspace/claude", settings.env?.defaultCwd)
-        assertTrue(settings.restore(mapOf("cwd" to null)))
-        assertEquals("/home/dzshzx", settings.env?.defaultCwd)
+        assertFalse(prefs().contains("assistantBackend"))
     }
 
     @Test
     fun restoreRereadsEveryPref() {
         val settings = Settings.of(app)
         settings.keepScreenOn = true
-        val folders = listOf(SharedFolder("Download", "/storage/emulated/0/Download"))
         assertTrue(
             settings.restore(
                 mapOf(
                     "keepScreenOn" to false,
                     "interfaceScale" to 0.9f,
                     "assistantModel" to "opus",
-                    "sharedFolders" to SharedFolders.encode(folders),
+                    "assistantBackend" to "r-1",
                 ),
             ),
         )
         assertFalse(settings.keepScreenOn)
         assertEquals(0.9f, settings.interfaceScale)
         assertEquals("opus", settings.assistantModel)
-        assertEquals(folders, settings.sharedFolders)
-        assertEquals(folders, SharedFolders.current)
-        assertTrue(settings.restore(mapOf("assistantModel" to null)))
+        assertEquals("r-1", settings.assistantBackend)
+        assertTrue(settings.restore(mapOf("assistantModel" to null, "assistantBackend" to null)))
         assertNull(settings.assistantModel)
+        assertNull(settings.assistantBackend)
     }
 }
