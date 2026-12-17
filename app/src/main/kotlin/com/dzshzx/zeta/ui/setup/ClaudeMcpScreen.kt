@@ -132,7 +132,7 @@ internal fun ClaudeMcpScreen(
         title = Strings.setupMcpTitle(),
         onBack = onBack,
         actions = {
-            if (state.value != null || state.loadError == null) {
+            if (state.value != null) {
                 IconActionButton(
                     MiuixSymbolIcons.Refresh,
                     Strings.setupMcpRecheck(),
@@ -655,6 +655,7 @@ internal fun rememberMcpTools(
 
 @Composable
 internal fun RefreshToolsButton(tools: McpTools) {
+    if (tools.tools == null || tools.error != null) return
     IconActionButton(
         MiuixSymbolIcons.Refresh,
         Strings.setupMcpRefreshTools(),

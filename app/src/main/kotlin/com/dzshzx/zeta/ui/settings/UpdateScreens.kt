@@ -34,9 +34,18 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-internal fun VersionRow(updates: AppUpdates, onOpenUpdate: () -> Unit) {
+internal fun VersionRow(
+    updates: AppUpdates,
+    onOpenUpdate: () -> Unit,
+    showIcon: Boolean = true,
+) {
     val version = ZetaInfo.versionName
-    val icon = @Composable { SettingsIcon(MiuixSymbolIcons.Info) }
+    val icon: (@Composable () -> Unit)? =
+        if (showIcon) {
+            { SettingsIcon(MiuixSymbolIcons.Info) }
+        } else {
+            null
+        }
     if (!updates.enabled) {
         BasicComponent(title = Strings.commonVersion(), summary = version, startAction = icon)
         return
@@ -85,7 +94,9 @@ internal fun UpdateScreen(onBack: () -> Unit) {
     MiuixPage(title = Strings.updateTitle(), onBack = onBack) {
         if (available == null) {
             item(key = "status") {
-                PreferenceGroup { item { VersionRow(updates, onOpenUpdate = {}) } }
+                PreferenceGroup {
+                    item { VersionRow(updates, onOpenUpdate = {}, showIcon = false) }
+                }
             }
         } else {
             item(key = "release") {

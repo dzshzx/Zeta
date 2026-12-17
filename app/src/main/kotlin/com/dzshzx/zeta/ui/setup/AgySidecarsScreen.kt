@@ -25,14 +25,14 @@ internal fun AgySidecarsScreen(
     }
 
     MiuixPage(
-        title = "Sidecars",
+        title = Strings.setupAgySidecarsTitle(),
         onBack = onBack,
         dialogs = { ConfigNoticeDialog(state.notice) { state.notice = null } },
     ) {
         val current = state.value
         item(key = "sidecars") {
             PreferenceGroup(
-                title = "Sidecars",
+                title = Strings.setupAgySidecarsTitle(),
                 footer = file.ifEmpty { null }?.let(Strings::setupAgySidecarsFooter),
             ) {
                 when {

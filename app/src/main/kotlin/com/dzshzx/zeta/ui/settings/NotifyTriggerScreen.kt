@@ -57,12 +57,10 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberJsonState
@@ -87,7 +85,6 @@ internal fun NotifyTriggerEntry(backend: String, onOpen: () -> Unit) {
     val enabled = rules.count { it.enabled }
     ArrowPreference(
         title = Strings.settingsTitleNotifyTriggers(),
-        startAction = { SettingsIcon(ZetaIcons.Bell) },
         endActions = {
             if (rules.isNotEmpty())
                 PreferenceValue(
@@ -109,6 +106,7 @@ internal fun NotifyTriggerScreen(
     val app = LocalContext.current.applicationContext as Application
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { NotifyRuleStore.load(app) } }
     val total = NotifyRuleStore.observed.size
+    val canAdd = total < NotifyRules.MAX_RULES
     val rules = NotifyRuleStore.observed.filter { it.backend == backend }
     val listenerGranted = rememberPermissionState(ZetaNotificationListener::granted)
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
@@ -124,7 +122,7 @@ internal fun NotifyTriggerScreen(
             IconActionButton(
                 MiuixSymbolIcons.Add,
                 Strings.notifyNewRule(),
-                enabled = total < NotifyRules.MAX_RULES,
+                enabled = canAdd,
             ) {
                 editing = OpenTarget(++nextOpenId, null)
             }
@@ -132,6 +130,15 @@ internal fun NotifyTriggerScreen(
     ) {
         if (!listenerGranted) {
             item(key = "listener") { ListenerMissing(rules) }
+        }
+        if (!canAdd) {
+            item(key = "limit") {
+                ListNotice(
+                    text = Strings.notifyLimitReached(NotifyRules.MAX_RULES),
+                    tone = StatusTone.Neutral,
+                    summary = Strings.notifyLimitReachedSummary(),
+                )
+            }
         }
         item(key = "rules") {
             RulesGroup(rules, now, zone, app) { rule ->

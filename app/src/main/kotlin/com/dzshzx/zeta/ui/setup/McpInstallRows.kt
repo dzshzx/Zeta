@@ -84,7 +84,7 @@ internal fun McpInstallPage(
             title = title,
             onBack = onBack,
             actions = {
-                if (current != null || state.loadError == null) {
+                if (current != null) {
                     IconActionButton(
                         MiuixSymbolIcons.Refresh,
                         Strings.chatMcpRefresh(),

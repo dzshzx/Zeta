@@ -45,13 +45,15 @@ internal fun AgyPluginsScreen(
         title = Strings.setupAgyPluginsTitle(),
         onBack = onBack,
         actions = {
-            IconActionButton(
-                MiuixSymbolIcons.Add,
-                Strings.setupAgyPluginInstall(),
-                enabled = !installing,
-            ) {
-                target = ""
-                showInstall = true
+            if (list != null) {
+                IconActionButton(
+                    MiuixSymbolIcons.Add,
+                    Strings.setupAgyPluginInstall(),
+                    enabled = !installing,
+                ) {
+                    target = ""
+                    showInstall = true
+                }
             }
         },
         dialogs = {

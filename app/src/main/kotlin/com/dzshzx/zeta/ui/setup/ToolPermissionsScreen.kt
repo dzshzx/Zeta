@@ -155,7 +155,7 @@ internal fun ToolPermissionsScreen(
         onBack = onBack,
         actions = {
             ToolPermissionsActions(
-                show = current != null || state.loadError == null,
+                show = current != null,
                 working = working,
                 onReload = state::reload,
                 onAddRule = { editor = RuleDraft(null, PermissionBehavior.Ask, "") },
@@ -709,7 +709,7 @@ private fun McpPermissionDetail(
     MiuixPage(
         title = server.name,
         onBack = onBack,
-        actions = { if (!loadFailed) RefreshToolsButton(tools) },
+        actions = { if (view != null) RefreshToolsButton(tools) },
         dialogs = {
             ConfigNoticeDialog(state.notice) { state.notice = null }
             BulkConfirmDialog(bulk, onDismiss = { bulk = null }) { request ->

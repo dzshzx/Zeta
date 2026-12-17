@@ -271,7 +271,12 @@ internal fun AssistantDiagnosticsGroup(
         title = Strings.settingsAssistantTitle(),
         footer = assistantFootnote(reading, log, recent),
     ) {
-        item { DefaultAssistantPreference(current) }
+        item {
+            ValueRow(
+                title = Strings.settingsAssistantDefault(),
+                value = current?.summary ?: Strings.commonReading(),
+            )
+        }
         item { RecognizerPreference(current) }
         item { PowerKeyPreference(log, reading) }
     }
@@ -297,22 +302,11 @@ private fun assistantFootnote(
 @Composable
 private fun RecognizerPreference(current: AssistantOwner?) {
     val row = recognizerRow(current)
-    if (row.warning == null) {
-        ValueRow(title = Strings.settingsAssistantRecognizer(), value = row.value)
-        return
-    }
-    val context = LocalContext.current
-    ArrowPreference(
+    ValueRow(
         title = Strings.settingsAssistantRecognizer(),
+        value = row.value,
         summary = row.warning,
-        endActions = {
-            PreferenceValue(row.value, color = statusTextColor(StatusTone.Error))
-        },
-        onClick = {
-            if (!AssistantRole.openSettings(context)) {
-                context.showToast(Strings.settingsAssistantCantOpenSettings(), long = true)
-            }
-        },
+        color = if (row.warning != null) statusTextColor(StatusTone.Error) else Color.Unspecified,
     )
 }
 

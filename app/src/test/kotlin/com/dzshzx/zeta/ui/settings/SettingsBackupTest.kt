@@ -9,6 +9,7 @@ import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.TaskRun
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import java.time.LocalDate
 import java.time.LocalTime
@@ -710,5 +711,74 @@ class SettingsBackupTest {
             assertTrue(parsed.skipped.any { it.key == "assistantEffort" })
             assertFalse("assistantEffort" in parsed.values)
         }
+    }
+
+    @Test
+    fun assistantFollowLabelUsesEffectiveToolAndFallsBackToDefaultTool() {
+        val unsetAssistantBackup =
+            valid(
+                file(
+                    buildJsonObject {
+                        put("assistantModel", JsonNull)
+                        put("assistantEffort", JsonNull)
+                    },
+                ),
+            )
+        val noHarnessPlan =
+            SettingsBackup.plan(
+                unsetAssistantBackup,
+                mapOf("assistantModel" to "opus", "assistantEffort" to "high"),
+            )
+        val noHarnessChanges = noHarnessPlan.changes.associateBy { it.key }
+        assertEquals(
+            Strings.commonFollowDefaultTool(),
+            noHarnessChanges.getValue("assistantModel").to,
+        )
+        assertEquals(
+            Strings.commonFollowDefaultTool(),
+            noHarnessChanges.getValue("assistantEffort").to,
+        )
+
+        val defaultAgyPlan =
+            SettingsBackup.plan(
+                unsetAssistantBackup,
+                mapOf(
+                    "defaultHarness" to Harnesses.AGY,
+                    "assistantModel" to "gemini-2.5-pro",
+                    "assistantEffort" to "high",
+                ),
+            )
+        val agyChanges = defaultAgyPlan.changes.associateBy { it.key }
+        assertEquals(
+            Strings.commonFollowTool(Harnesses.title(Harnesses.AGY)),
+            agyChanges.getValue("assistantModel").to,
+        )
+        assertEquals(
+            Strings.commonFollowTool(Harnesses.title(Harnesses.AGY)),
+            agyChanges.getValue("assistantEffort").to,
+        )
+
+        val switchToCodexBackup =
+            valid(
+                file(
+                    buildJsonObject {
+                        put("assistantHarness", Harnesses.CODEX)
+                        put("assistantModel", JsonNull)
+                    },
+                ),
+            )
+        val fromAgyToCodexPlan =
+            SettingsBackup.plan(
+                switchToCodexBackup,
+                mapOf(
+                    "defaultHarness" to Harnesses.AGY,
+                    "assistantHarness" to null,
+                    "assistantModel" to "gpt-5",
+                ),
+            )
+        assertEquals(
+            Strings.commonFollowTool(Harnesses.title(Harnesses.CODEX)),
+            fromAgyToCodexPlan.changes.first { it.key == "assistantModel" }.to,
+        )
     }
 }

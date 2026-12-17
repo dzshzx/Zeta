@@ -5,9 +5,6 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 internal fun compactPercentLabel(percent: Int?): String =
@@ -28,7 +25,6 @@ internal fun AutoCompactSwitch(
     val claude = deviceSettings.claudeLocal(backend)
     SwitchPreference(
         title = Strings.settingsCompactAuto(),
-        startAction = { SettingsIcon(MiuixSymbolIcons.Backup, enabled = enabled) },
         checked = claude.autoCompact,
         enabled = enabled,
         onCheckedChange = { on ->
@@ -47,7 +43,6 @@ internal fun AutoTitleSwitch(
     val claude = deviceSettings.claudeLocal(backend)
     SwitchPreference(
         title = Strings.settingsCompactAutoTitle(),
-        startAction = { SettingsIcon(ZetaIcons.Sparkle, enabled = enabled) },
         checked = claude.autoTitle,
         enabled = enabled,
         onCheckedChange = { on ->
@@ -71,9 +66,6 @@ internal fun CompactTimingPreference(
     val canPick = enabled && claude.autoCompact
     DropdownPreference(
         title = Strings.settingsCompactTiming(),
-        startAction = {
-            SettingsIcon(MiuixSymbolIcons.Tune, enabled = canPick)
-        },
         items = choices.map(::compactPercentLabel),
         selectedIndex = choices.indexOf(percent),
         enabled = canPick,

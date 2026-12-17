@@ -371,7 +371,6 @@ internal fun ZetaApp(conversationRequests: Int) {
                 LinuxScreen(
                     onBack = { pages.close(page) },
                     onOpenInstall = { pages.open(AppPage.Install) },
-                    onOpenLogin = { pages.open(AppPage.Login(it)) },
                     onOpenSsh = { pages.open(AppPage.Ssh) },
                     onOpenImage = { pages.open(AppPage.DiskImage) },
                 )

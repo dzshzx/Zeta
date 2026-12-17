@@ -104,10 +104,10 @@ internal fun ClaudeAgentsScreen(
     val shownAgent = rememberRetained(inspected)
     val shownDeleting = rememberRetained(deleting)
     MiuixPage(
-        title = "Subagent",
+        title = Strings.settingsHostSubagents(),
         onBack = onBack,
         actions = {
-            if (state.value != null || state.loadError == null) {
+            if (state.value != null) {
                 IconActionButton(
                     MiuixSymbolIcons.Add,
                     Strings.setupAgentsNew(),
