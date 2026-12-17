@@ -7,7 +7,7 @@
 ## 测试分层
 
 1. **Zeta 自身逻辑与界面（无设备）**：跨端逻辑写 Go 测试（含假 Claude 端到端），Android 纯逻辑写纯 JVM 单测，涉及 Android 框架/渲染写 `@Category(RobolectricTests::class)`。
-2. **原生 Android 系统接线（模拟器 `devicetest/`）**：悬浮窗、虚拟屏、覆盖安装、force-stop、root/挂载、真实输入法与相机等，只验系统接线、逻辑留第 1 层；只在模拟器装测试版（`com.dzshzx.zeta.dev`）跑，不在真机跑回归。
+2. **原生 Android 系统接线（模拟器 `devicetest/`）**：悬浮窗、虚拟屏、覆盖安装、force-stop、root 提权、真实输入法与相机等，只验系统接线、逻辑留第 1 层；只在模拟器装测试版（`com.dzshzx.zeta.dev`）跑，不在真机跑回归。
 3. **查实过的 HyperOS 差异（真机手动 `docs/manual-checks.md`）**：仅当查清真机与模拟器确属 HyperOS 行为差异时才迁入手动清单并附证据；未查实的留在模拟器。
 
 ## 本机配置
@@ -16,11 +16,11 @@
 
 | 环境变量 | git config | 用途 | 默认值 |
 |---|---|---|---|
-| `ZETA_PHONE_SSH` | `zeta.phoneSsh` | 连接手机 Debian 的 SSH 别名 | 无（用到时缺失报错） |
+| `ZETA_PHONE_SERIAL` | `zeta.phoneSerial` | 真机的 adb 序列号（`ZETA_DEVICE=phone` 或 `--release` 时必须显式指定） | 无（用到时缺失报错） |
 | `ZETA_AVD` | `zeta.avd` | `tools/emu` 启动的模拟器 | 本机唯一 AVD |
 | `ZETA_EMU_DISPLAY` | `zeta.emuDisplay` | 模拟器使用的 X 显示 | 无窗口（`-no-window`） |
-| `ZETA_LINUX_USER` | `zeta.linuxUser` | 设备 Debian 内的用户名 | `zeta` |
-| `LATENCY_ALIAS` | `zeta.latencyAlias` | `remote-latency.sh` 测速用的 SSH 别名 | 无 |
+| `LATENCY_ALIAS` | `zeta.latencyAlias` | `remote-latency.sh` 真机测速用的工作站 SSH 别名 | 无 |
+| `ZETA_PROBE_SSH` | `zeta.probeSsh` | `real-claude.sh` 实测真 Claude 用的工作站 SSH 别名 | 无 |
 
 维护者本机环境信息不入库，记录在主工作区根目录未跟踪的 `CLAUDE.local.md`（在 `worktree` 中取 `git rev-parse --path-format=absolute --git-common-dir` 的上级目录）。
 
@@ -29,7 +29,7 @@
 - **规格**：Android 17 x86_64（`android-37.0;google_apis;x86_64`，`1220×2656`、`520 dpi`）；需开启开发者选项（否则系统跟踪立即退出）并授予测试版 `POST_NOTIFICATIONS`。
 - **SukiSU Root**：始终以原始 `ramdisk.img.stock` 为输入 `ksud boot-patch --ramdisk` 覆盖 `ramdisk.img`；换管理器/版本前删模拟器内 `/data/adb/ksud` 与旧 `default_boot` 快照，冷启验证后 `tools/emu stop` 存快照。
 - **MiSans 字体模块**：`/data` 大小写不敏感不能做 overlayfs 下层，须先拷到 `/dev` 再叠挂 `/system/fonts`；`zh-Hans` 字重 `wght` 比手机加 50，且同族同字重不可重复（否则 `FontManagerService` 令 `system_server` 启动失败）。
-- **测试版共享与隔离**：正式版与测试版共用同一 Debian 与 Claude 登录态（测完须删测试会话），但 `~/.cache/<ZETA_NAME>` 与 `~/.config/<ZETA_NAME>` 按包隔离。严禁对真机正式版 `com.dzshzx.zeta` 执行 `am force-stop`（会触发 AOSP `onPackagesForceStoppedLocked` 吊销无障碍权限）。测试版新建未指定模型的真 Claude 对话默认补 `--model claude-haiku-5-5`。
+- **测试版共享与隔离**：正式版与测试版连同一远程主机时共用该主机的 CLI 登录态（测完须删测试会话），但 `~/.cache/<ZETA_NAME>` 与 `~/.config/<ZETA_NAME>` 按包隔离。严禁对真机正式版 `com.dzshzx.zeta` 执行 `am force-stop`（会触发 AOSP `onPackagesForceStoppedLocked` 吊销无障碍权限）。测试版新建未指定模型的真 Claude 对话默认补 `--model claude-haiku-5-5`。
 - **仪器测试编写**：`By...` 选择器每次新建（会就地叠加条件）；会串到下一用例的状态自行清理或挂 `@ColdStart`；新测试须 `tools/devicetest --repeat 3 <类名>` 连续通过并登记进 `tools/acceptance` 规则表。
 - **`vd` 常见坑**：冷启后等 ~10s 再输入，`vd text` 仅支持 ASCII；打字极慢多为主屏应用动画卡死（`am force-stop` 卡死应用）；白屏查 `dumpsys activity activities` 区分切回主屏、GreezeManager 冻结（`vd launch` 解冻）或一键清理。
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Zeta 的检查，也是 wt land 合入前跑的检查。工作站和手机 Debian 里都能跑：bash scripts/check.sh
+# Zeta 的检查，也是 wt land 合入前跑的检查：bash scripts/check.sh
 # 核对仓里没有 Python；Kotlin 按 ktfmt 排版、Go 按 gofmt 排版；界面端和 hub/ 里按工具名判断的行数只许降不许升
 # （scripts/harness-count.sh）；检查仓根 Go 模块，覆盖 helper/ 的 zeta-helper、tools/release 的发版工具、
 # tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、

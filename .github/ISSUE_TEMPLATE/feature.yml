@@ -33,7 +33,7 @@ body:
   - type: input
     id: root
     attributes:
-      label: root 方案（仅 Android 本机功能相关时填写）
+      label: root 方案（仅 Android 手机操作相关时填写）
       description: KernelSU、SukiSU、Magisk 等；用了 LSPosed 也写上；Windows 或仅远程开发场景可留空
       placeholder: KernelSU v1.0.5
     validations:

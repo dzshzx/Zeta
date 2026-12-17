@@ -51,7 +51,7 @@
 
 - [ ] **缩短 Android 长篇 PDF 首屏等待时间，确保混合纸张尺寸的文档滚动时不跳页。**（起点 `PdfPreviewPage.kt` 的 `openPdfSession`）
 
-- [ ] **查清本机对话调用手机工具、下一轮报错结束后，切到空白新对话仍偶尔显示“正在思考”胶囊的原因并修复。**（起点 `LocalChatTest.threeTurnsFollowTheScenario`）
+- [ ] **查清对话调用手机工具、下一轮报错结束后，切到空白新对话仍偶尔显示“正在思考”胶囊的原因并修复。**（起点 `LocalChatTest.threeTurnsFollowTheScenario`）
 - [ ] **桌面版添加账号因登录完成而结束时说明登录成功（如「已登录 X」），与手机版一致。**（起点 `windows/internal/ui/accounts/accounts.go`）
 - [ ] **「登录已记下新号」从额度推送拆成独立的账号推送，中枢的额度对象不再替账号服务转发。**（起点 `helper/internal/acctrpc/quotawatch.go`）
 - [ ] **开始登录还没拿到授权网址时点取消要真正取消：现在中枢不发取消，网址到了「添加账号」对话框又弹回来。**（起点 `hub/accounts/login.go`）
@@ -76,10 +76,9 @@
 
 ### 安全、配置与远端连接
 
-- [ ] **消除 Debian 磁盘镜像维护卸载时的重连竞争窗口。**（起点 `app/src/main/assets/zeta_image_android.sh`）
 - [ ] **钩子保存补齐多命令保留、重命名碰撞校验与并发保护。**（起点 `helper/claudecfg/`）
 - [ ] **Antigravity 的 `accounts/agy` 与 `claudecfg` 写 `settings.json` 接入共享文件锁（`WithModelLock`），避免并发写覆盖。**（起点 `helper/internal/harness/agy.go`）
-- [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU，并退掉 Debian 多候选私钥试探旁路。** [docs/task/26-12-07-remote-host-tofu.md](docs/task/26-12-07-remote-host-tofu.md)
+- [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU。** [docs/task/26-12-07-remote-host-tofu.md](docs/task/26-12-07-remote-host-tofu.md)
 
 ### CI、测试与文档
 

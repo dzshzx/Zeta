@@ -1,5 +1,6 @@
 #!/bin/bash
-# README 的截图：测试版换用假 Claude（剧本 fake/readme.jsonl），在新对话里走两轮，点开第一轮的步骤，再看设置首页，每一步截一张。
+# README 的截图：测试版连工作站临时远程夹具并换用假 Claude（剧本 fake/readme.jsonl），在新对话里走两轮，点开第一轮的步骤，
+# 再看设置首页，每一步截一张。
 # 用户消息经分享 Intent 送进输入栏（vd text 只能输 ASCII），所以界面上是中文。画面里只有剧本里的假内容和测试设备自己的信息。
 #   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-probes/readme-shots.sh
 # 产物在 phone-run 的产物目录：01-chat.png、02-steps.png、03-phone-tool.png、04-settings.png，缩到一半（610×1328）存进 docs/screenshots/
@@ -15,15 +16,16 @@ share() {
   sleep 2
 }
 
-# 上次没跑完留在输入栏里的草稿会和这次分享的文字拼在一起：先删掉测试版的草稿，再冷启动
+trap stop_remote_fixture EXIT
+
+# 上次没跑完留在输入栏里的草稿会和这次分享的文字拼在一起：先删掉测试版的草稿，再起远程夹具并冷启动
 android "am force-stop $PKG; rm -rf /data/user/0/$PKG/files/hub/zeta_drafts.json /data/user/0/$PKG/files/hub/drafts"
-vd launch >/dev/null
-sleep 10
-vd fake "$HERE/fake/readme.jsonl"
-NEWER=/data/local/tmp/zeta-readme-shots.mark
-android "touch $NEWER"
+start_remote_fixture --with-phone-bin
+install_fake_claude "$HERE/fake/readme.jsonl"
+NEWER=$PROBE_TMP/mark
+touch "$NEWER"
 new_chat
-share '看一下这个项目最近的提交，再告诉我怎么在手机上构建测试版。'
+share '看一下这个项目最近的提交，再告诉我怎么构建测试版。'
 vd shot 00-composer.png >/dev/null
 # 负载高时一下可能没点上：假 Claude 的日志没出现（这一轮还没开始）才补点，开始了再点就成了「停止」
 for _ in 1 2 3; do
@@ -58,5 +60,4 @@ sleep 2
 vd key 4 >/dev/null
 sleep 1.5
 vd shot 04-settings.png >/dev/null
-android "rm -f $NEWER"
 echo "截图都在产物目录"

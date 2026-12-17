@@ -14,7 +14,7 @@
 # 谁能拿也在这里定（vd、install.sh 不另写）：正式版只给写明了 ZETA_PHONE_OWNER=main 的主会话，没设不给，phone-run 里
 # 也不给；占用者不是 main（子代理）时只给 phone-run 里的调用（带 ZETA_PHONE_TICKET）。拿不到时退出码 2，不是 75：
 # 这不是等一会儿就能好的。
-# --check <种类> 只核对这条、不拿租约：install.sh 在构建前先问一次，免得构建完才被拒绝；不拿租约的地方（手机 Debian 里、
+# --check <种类> 只核对这条、不拿租约：install.sh 在构建前先问一次，免得构建完才被拒绝；不拿租约的地方（如
 # phone-run 里）碰正式版前，install.sh 和 vd 也先问它。
 set -euo pipefail
 source "$(dirname "$0")/config.sh"

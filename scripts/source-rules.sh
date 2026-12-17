@@ -40,7 +40,7 @@ ban_api '单元测试别直接调 createTempDirectory，改用 TestDirs.kt 的 T
 ban_code 'Android 上别用 Process.waitFor(超时)（每 100 ms 轮询），改用 Process.exitsWithin（core/ProcessWait.kt）' \
   '\.waitFor\([^)]*,' app/src/main devicetest/src
 
-# 正式版和测试版装在同一台手机上，按包名分开的东西（组件名、数据目录、Linux 里的目录）从运行中的包推出来。
+# 正式版和测试版装在同一台手机上，按包名分开的东西（组件名、数据目录、远程主机上的缓存与配置目录）从运行中的包推出来。
 ban_code '包名和按包分开的目录别写死，从 AppVariant 取（packageName、linuxName 等）' \
   'com\.dzshzx\.zeta(\.dev)?(["/$]|$)|\.(cache|config)/zeta' app/src/main/kotlin \
   ':!app/src/main/kotlin/com/dzshzx/zeta/core/AppVariant.kt'

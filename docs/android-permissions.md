@@ -3,7 +3,7 @@
 ## 安装与验签
 
 - **SSH 直连**：从 [GitHub Releases](https://github.com/dzshzx/Zeta/releases) 或 [Obtainium](https://github.com/ImranR98/Obtainium) 安装 `Zeta-vX.Y.Z.apk` 后直接添加设备，无需 root。
-- **本机环境与手机操作**：在 root 管理器授予 root 后按应用内引导初始化；HyperOS 数字助理与超级岛配置见 [数字助理与超级岛](assistant.md)。
+- **手机操作与扩展能力**：在 root 管理器授予 root 后按应用内引导授权；HyperOS 数字助理与超级岛配置见 [数字助理与超级岛](assistant.md)。
 - **校验与签名核对**：正式版支持覆盖升级，安装前核对哈希与 `Signer #1 certificate SHA-256 digest`（须与 [signing-certs.txt](../release/signing-certs.txt) 末行非注释摘要一致）：
 
 ```bash
@@ -15,11 +15,11 @@ apksigner verify --print-certs Zeta-vX.Y.Z.apk
 
 | 权限 | 用途 |
 |---|---|
-| root | 本机 Debian 环境、后台虚拟屏及一键授予其余权限（仅连远程主机时不需要） |
+| root | 后台虚拟屏、手机自动化操作及一键授予其余权限（仅连远程主机时不需要） |
 | 无障碍服务 | 手机读屏与点按；经无障碍叠加层绘制顶部胶囊、边缘流光与结果卡片 |
 | 通知 | 展示对话进度、等待确认与保活；通知上可直接允许/拒绝确认（HyperOS 配合 LSPosed 上超级岛） |
 | 通知使用权 / 通知历史 | 通知触发定时任务；查询已划掉的通知（如验证码） |
 | 后台运行 / 精确闹钟 / 自启动 | 息屏保活与定时任务准时触发 |
 | 麦克风 / 健康数据（只读） | 按住说话；读取步数、睡眠、心率等汇总 |
 | 后台弹出界面（HyperOS） | 从顶部胶囊点击回到 Zeta |
-| 网络 | 连远程主机、下载本机环境、检查更新 |
+| 网络 | 连远程主机、检查更新 |

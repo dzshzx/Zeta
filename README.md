@@ -12,7 +12,7 @@
 - **远程开发**：经 SSH 连 Linux 主机，桌面与手机可同时附着同一会话，断线不丢进度。
 - **多工具管理**：原生排版、思考/工具步骤与子代理，直接读写真实配置、账号与额度。
 - **终端交接**：配好 `SessionStart` hook 后终端接回时自动让出（[配置](docs/session-handoff.md)）。
-- **Android 扩展**：后台虚拟屏操作、个人数据、语音助理（超级岛）、定时任务与 Debian。
+- **Android 扩展**：后台虚拟屏操作、个人数据、语音助理（超级岛）与定时任务。
 
 ## 截图
 
@@ -31,12 +31,12 @@
 
 - **Windows**：装 MSI（未签名有 SmartScreen 提示），添主机即可应用内更新。
 - **Android**：装 APK（支持 Obtainium），装前核对 [证书](release/signing-certs.txt) 与 sha256。
-- **权限**：SSH 免 root；本机 Debian 与手机操作需授权，见 [Android 权限](docs/android-permissions.md)。
+- **权限**：SSH 免 root；手机操作等扩展能力需授权，见 [Android 权限](docs/android-permissions.md)。
 - **主机 CLI**：连机后自动部署 `zeta-helper`，提供 `switch`、`usage` 与 `session-start`。
 
 ## 隐私与构建
 
-- **隐私**：无统计与自有服务；仅连主机、装 Debian 及经 GitHub（或 `gh-proxy.com`）查更新联网。
+- **隐私**：无统计与自有服务；仅连远程主机及经 GitHub（或 `gh-proxy.com`）查更新联网。
 - **构建**：JDK 25、Android SDK、Go（见 `go.mod`），MSI 需 `wixl`；测试与打包见 [测试](docs/testing.md) 与 [桌面版](docs/desktop.md)。
 - **Android 构建**：`tools/gradle :app:assembleDebug`（测试版可与正式版共存）。
 - **Windows 构建**：Linux 跑 `hub/scripts/assets.sh && windows/installer/build.sh`。

@@ -26,7 +26,7 @@ body:
   - type: input
     id: root
     attributes:
-      label: root 方案（仅 Android 本机 Linux / 手机操作相关问题填写）
+      label: root 方案（仅 Android 手机操作相关问题填写）
       description: KernelSU、SukiSU、Magisk 等，带上版本；用了 LSPosed 也写上；Windows 或仅 SSH 直连远程主机可留空
       placeholder: KernelSU v1.0.5，LSPosed v2.2.1
     validations:
