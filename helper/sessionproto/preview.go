@@ -3,6 +3,7 @@ package sessionproto
 import (
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -107,12 +108,18 @@ func cleanPreviewInline(line string) string {
 }
 
 func stripPreviewLinePrefix(line string) string {
+	line = stripQuotePrefix(line)
+	line = stripListPrefix(line)
+	line = stripQuotePrefix(line)
+	line = stripHeadingPrefix(line)
+	return strings.TrimSpace(line)
+}
+
+func stripQuotePrefix(line string) string {
 	for strings.HasPrefix(line, ">") {
 		line = strings.TrimLeft(strings.TrimPrefix(line, ">"), " \t")
 	}
-	line = stripHeadingPrefix(line)
-	line = stripListPrefix(line)
-	return strings.TrimSpace(line)
+	return line
 }
 
 func stripHeadingPrefix(s string) string {
@@ -120,21 +127,21 @@ func stripHeadingPrefix(s string) string {
 	for n < len(s) && n < 6 && s[n] == '#' {
 		n++
 	}
-	if n > 0 && n < len(s) && (s[n] == ' ' || s[n] == '\t') {
+	if n > 0 && (n == len(s) || s[n] == ' ' || s[n] == '\t') {
 		return strings.TrimLeft(s[n:], " \t")
 	}
 	return s
 }
 
 func stripListPrefix(s string) string {
-	if len(s) >= 2 && (s[0] == '-' || s[0] == '*' || s[0] == '+') && (s[1] == ' ' || s[1] == '\t') {
+	if len(s) >= 1 && (s[0] == '-' || s[0] == '*' || s[0] == '+') && (len(s) == 1 || s[1] == ' ' || s[1] == '\t') {
 		return strings.TrimLeft(s[1:], " \t")
 	}
 	i := 0
 	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
 		i++
 	}
-	if i > 0 && i+1 < len(s) && (s[i] == '.' || s[i] == ')') && (s[i+1] == ' ' || s[i+1] == '\t') {
+	if i > 0 && i < len(s) && (s[i] == '.' || s[i] == ')') && (i+1 == len(s) || s[i+1] == ' ' || s[i+1] == '\t') {
 		return strings.TrimLeft(s[i+1:], " \t")
 	}
 	return s
@@ -144,14 +151,34 @@ func isPreviewDivider(s string) bool {
 	if len(s) < 3 {
 		return false
 	}
+	hasRule := false
 	for i := 0; i < len(s); i++ {
 		switch s[i] {
-		case '-', '*', '_', '|', ':', ' ':
+		case '-', '*', '_', '=':
+			hasRule = true
+		case '|', ':', ' ':
 		default:
 			return false
 		}
 	}
-	return true
+	return hasRule
+}
+
+func cleanThinkingLine(raw string) string {
+	line := cleanPreviewLine(raw)
+	if !hasMeaningfulThinkingRune(line) {
+		return ""
+	}
+	return line
+}
+
+func hasMeaningfulThinkingRune(s string) bool {
+	for _, r := range s {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			return true
+		}
+	}
+	return false
 }
 
 func clipRunes(s string, limit int) string {
@@ -174,15 +201,21 @@ func clipRunes(s string, limit int) string {
 const (
 	thinkingPreviewMinLineRunes     = 12
 	thinkingPreviewMinSentenceRunes = 16
+	thinkingPreviewMaxScanLines     = 8
+	thinkingPreviewMaxRawLines      = 64
+
+	// MaxThinkingExcerptRunes 是纯思考卡片折叠态多行摘录的最大字符数（按 Unicode 码点计）。
+	MaxThinkingExcerptRunes = 240
 )
 
-// ThinkingPreviewLine 从流式思考正文中提取适合折叠卡片标题行展示的最新 1 行语义摘要。
-// 从尾部逆向扫描剥离 Markdown 标记，凑满 1 条足够长的有效行或 2 条有效行即止（O(1) 尾部开销），
+// ThinkingPreviewLine 从思考正文中提取适合折叠卡片标题行或混合工作组单行摘要展示的最新 1 句语义预览。
+// 从尾部逆向扫描剥离 Markdown 标记与纯标点/空列表行，在有界窗口内优先找足够长的有效行，
 // 再在长段落中取最新一句。
 func ThinkingPreviewLine(text string) string {
 	var latest, prev string
-	rem := text
-	for {
+	meaningful := 0
+	rem := strings.TrimRight(text, "\r\n \t")
+	for rawLines := 0; rem != "" && rawLines < thinkingPreviewMaxRawLines; rawLines++ {
 		var raw string
 		if idx := strings.LastIndexByte(rem, '\n'); idx >= 0 {
 			raw = rem[idx+1:]
@@ -191,29 +224,66 @@ func ThinkingPreviewLine(text string) string {
 			raw = rem
 			rem = ""
 		}
-		if line := cleanPreviewLine(raw); line != "" {
+		if line := cleanThinkingLine(raw); line != "" {
+			if utf8.RuneCountInString(line) >= thinkingPreviewMinLineRunes {
+				return latestThinkingSentence(line)
+			}
 			if latest == "" {
 				latest = line
-				if utf8.RuneCountInString(latest) >= thinkingPreviewMinLineRunes {
-					break
-				}
-			} else {
+			} else if prev == "" {
 				prev = line
+			}
+			meaningful++
+			if meaningful >= thinkingPreviewMaxScanLines {
 				break
 			}
-		}
-		if rem == "" {
-			break
 		}
 	}
 	if latest == "" {
 		return ""
 	}
 	chosen := latest
-	if prev != "" && utf8.RuneCountInString(chosen) < thinkingPreviewMinLineRunes {
+	if prev != "" {
 		chosen = prev
 	}
 	return latestThinkingSentence(chosen)
+}
+
+// ThinkingPreviewExcerpt 从思考正文开头提取适合纯思考卡片折叠态展示的纯文本多行摘录：
+// 去掉 Markdown 标记、代码围栏与纯标点杂行，按自然顺序拼成紧凑纯文本并在超过 limit 码点时截断。
+func ThinkingPreviewExcerpt(text string, limit int) string {
+	return ThinkingStepsExcerpt([]string{text}, limit)
+}
+
+// ThinkingStepsExcerpt 从一组连续思考步骤的正文开头提取合并后的紧凑纯文本摘录。
+func ThinkingStepsExcerpt(texts []string, limit int) string {
+	var b strings.Builder
+	runes := 0
+	for _, text := range texts {
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		for raw := range strings.SplitSeq(text, "\n") {
+			line := cleanThinkingLine(raw)
+			if line == "" {
+				continue
+			}
+			if b.Len() > 0 {
+				b.WriteByte(' ')
+				runes++
+			}
+			b.WriteString(line)
+			runes += utf8.RuneCountInString(line)
+			if limit > 0 && runes > limit {
+				return clipRunes(b.String(), limit)
+			}
+		}
+	}
+	plain := b.String()
+	if limit <= 0 || plain == "" {
+		return plain
+	}
+	return clipRunes(plain, limit)
 }
 
 func latestThinkingSentence(line string) string {
