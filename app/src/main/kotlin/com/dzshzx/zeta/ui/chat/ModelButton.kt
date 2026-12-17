@@ -16,11 +16,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
+import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.settings.choiceEntries
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
@@ -30,10 +33,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun ModelButton(conversation: Conversation) {
     val deviceSettings = LocalDeviceSettings.current
     val menu = conversation.composerModel
-    val enabled = menu.canOpen || conversation.canSwitchHarness
+    val enabled = menu.canOpen
     var expanded by remember(conversation) { mutableStateOf(false) }
     val show = expanded && enabled
-    val entries = rememberAgentModelEntries(conversation, menu, show)
+    val entries = rememberModelMenuEntries(conversation, menu, show)
     Box {
         BarButton(
             description = Strings.composerModelDescription(conversation.shownModelName),
@@ -47,6 +50,37 @@ internal fun ModelButton(conversation: Conversation) {
         }
         AnchoredMenu(show = show, entries = entries, onDismiss = { expanded = false })
     }
+}
+
+@Composable
+internal fun rememberModelMenuEntries(
+    conversation: Conversation,
+    menu: ComposerModelMenu,
+    show: Boolean,
+): List<MenuEntry> {
+    val opened = remember(conversation) { BooleanArray(1) }
+    if (show) opened[0] = true
+    if (!opened[0]) return emptyList()
+    return remember(menu, conversation) {
+        buildModelMenuEntries(
+            menu = menu,
+            onSelectModel = conversation::chooseModel,
+        )
+    }
+}
+
+internal fun buildModelMenuEntries(
+    menu: ComposerModelMenu,
+    onSelectModel: (String?) -> Unit,
+): List<MenuEntry> {
+    if (!menu.canOpen) return emptyList()
+    return choiceEntries(
+        latest = menu.latest.map { it.value to it.name },
+        older = menu.older.map { it.value to it.name },
+        selected = menu.chosen,
+        onPick = onSelectModel,
+        orchestrators = menu.orchestrators.map { it.value to it.name },
+    )
 }
 
 internal object ModelGlyph {

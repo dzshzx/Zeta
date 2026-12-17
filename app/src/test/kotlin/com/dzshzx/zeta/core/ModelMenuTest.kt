@@ -6,7 +6,8 @@ import com.dzshzx.zeta.core.hub.HubConfigDecoder
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol
-import com.dzshzx.zeta.ui.chat.buildAgentModelEntries
+import com.dzshzx.zeta.ui.chat.buildModelMenuEntries
+import com.dzshzx.zeta.ui.chat.harnessMenuEntries
 import com.dzshzx.zeta.ui.settings.choiceEntries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -208,11 +209,8 @@ class ModelMenuTest {
     fun checkInheritedModelWithoutDefault() {
         var selected: String? = null
         val rows =
-            buildAgentModelEntries(
+            buildModelMenuEntries(
                     ReportedComposerModelMenu.copy(chosen = "opus"),
-                    Harnesses.CLAUDE,
-                    false,
-                    {},
                     { selected = it },
                 )
                 .flatMap { it.items }
@@ -220,23 +218,14 @@ class ModelMenuTest {
         assertEquals("Opus 5.5", rows.single { it.selected }.text)
         rows.first { it.text == "Opus 5.5" }.onClick?.invoke()
         assertEquals("opus", selected)
-        val unavailableNew =
-            buildAgentModelEntries(
-                menu = ComposerModelMenu(available = false),
-                harness = Harnesses.CLAUDE,
-                canSwitchHarness = true,
-                onSelectHarness = {},
-                onSelectModel = {},
-            )
-        assertEquals(1, unavailableNew.size)
-        val unavailableExisting =
-            buildAgentModelEntries(
-                menu = ComposerModelMenu(available = false),
-                harness = Harnesses.CLAUDE,
-                canSwitchHarness = false,
-                onSelectHarness = {},
-                onSelectModel = {},
-            )
-        assertTrue(unavailableExisting.isEmpty())
+        assertTrue(
+            buildModelMenuEntries(menu = ComposerModelMenu(available = false), onSelectModel = {})
+                .isEmpty(),
+        )
+        var pickedHarness: String? = null
+        val agents = harnessMenuEntries(Harnesses.CLAUDE) { pickedHarness = it }.single().items
+        assertEquals(Harnesses.title(Harnesses.CLAUDE), agents.single { it.selected }.text)
+        agents.first { it.text == Harnesses.title(Harnesses.AGY) }.onClick?.invoke()
+        assertEquals(Harnesses.AGY, pickedHarness)
     }
 }

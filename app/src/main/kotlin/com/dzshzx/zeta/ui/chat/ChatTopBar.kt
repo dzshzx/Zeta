@@ -16,20 +16,16 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.conv.TurnActivity
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
@@ -38,10 +34,7 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
-import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
-import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -51,7 +44,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.pane.HostSwitcher
-import com.dzshzx.zeta.ui.settings.choiceEntries
 import com.dzshzx.zeta.ui.settings.harnessBadge
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -251,100 +243,6 @@ private fun StaticModelSubtitleRow(staticSubtitle: String) {
     )
 }
 
-@Composable
-internal fun AgentModelPill(
-    conversation: Conversation,
-    modifier: Modifier = Modifier,
-    leadIcon: ImageVector? = null,
-    glass: Boolean = LocalInGlassTopBar.current,
-) {
-    val harness = conversation.harness
-    val modelName = conversation.shownModelName
-    AgentModelMenuBox(
-        conversation = conversation,
-        modifier = modifier,
-    ) { openMenu ->
-        DropdownPill(
-            text = "${Harnesses.shortTitle(harness)} · $modelName",
-            chevronDescription = Strings.chatSwitchModel(),
-            onClick = openMenu,
-            leadIcon = leadIcon,
-            showIndication = false,
-            glass = glass,
-        )
-    }
-}
-
-@Composable
-private fun AgentModelMenuBox(
-    conversation: Conversation,
-    modifier: Modifier = Modifier,
-    content: @Composable (openMenu: () -> Unit) -> Unit,
-) {
-    val deviceSettings = LocalDeviceSettings.current
-    var expanded by remember(conversation) { mutableStateOf(false) }
-    val menu = conversation.composerModel
-    val showMenu = expanded && (menu.canOpen || conversation.canSwitchHarness)
-    val entries = rememberAgentModelEntries(conversation, menu, showMenu)
-    val bottomBarHeightPx = LocalChatBottomBarHeightPx.current
-    Box(modifier) {
-        content {
-            deviceSettings.ensureClaudeDefaults(conversation.backend, conversation.harness)
-            expanded = true
-        }
-        AnchoredMenu(
-            show = showMenu,
-            entries = entries,
-            onDismiss = { expanded = false },
-            coverAnchor = true,
-            bottomMarginPx = bottomBarHeightPx,
-        )
-    }
-}
-
-@Composable
-internal fun rememberAgentModelEntries(
-    conversation: Conversation,
-    menu: ComposerModelMenu,
-    show: Boolean,
-): List<MenuEntry> {
-    val opened = remember(conversation) { BooleanArray(1) }
-    if (show) opened[0] = true
-    if (!opened[0]) return emptyList()
-    val harness = conversation.harness
-    val canSwitchHarness = conversation.canSwitchHarness
-    return remember(menu, harness, canSwitchHarness, conversation) {
-        buildAgentModelEntries(
-            menu = menu,
-            harness = harness,
-            canSwitchHarness = canSwitchHarness,
-            onSelectHarness = conversation::setHarness,
-            onSelectModel = conversation::chooseModel,
-        )
-    }
-}
-
-internal fun buildAgentModelEntries(
-    menu: ComposerModelMenu,
-    harness: String,
-    canSwitchHarness: Boolean,
-    onSelectHarness: (String) -> Unit,
-    onSelectModel: (String?) -> Unit,
-): List<MenuEntry> {
-    val harnessMenu =
-        if (canSwitchHarness) harnessMenuEntries(harness, onSelectHarness) else emptyList()
-    if (!menu.canOpen) return harnessMenu
-    val modelMenu =
-        choiceEntries(
-            latest = menu.latest.map { it.value to it.name },
-            older = menu.older.map { it.value to it.name },
-            selected = menu.chosen,
-            onPick = onSelectModel,
-            orchestrators = menu.orchestrators.map { it.value to it.name },
-        )
-    return harnessMenu + modelMenu
-}
-
 private fun overflowEntries(
     onNewChat: () -> Unit,
     onEnd: (() -> Unit)?,
@@ -398,19 +296,5 @@ private fun overflowEntries(
                     },
                     MenuItem(Strings.chatSettings(), MiuixSymbolIcons.Settings, onOpenSettings),
                 ),
-        ),
-    )
-
-private fun harnessMenuEntries(current: String, onSelect: (String) -> Unit): List<MenuEntry> =
-    listOf(
-        MenuEntry(
-            items =
-                Harnesses.DISPLAY.map { h ->
-                    MenuItem(
-                        text = Harnesses.title(h),
-                        selected = current == h,
-                        onClick = { onSelect(h) },
-                    )
-                },
         ),
     )

@@ -302,7 +302,7 @@ private fun ConversationInput(
                             onPermission = conversation::togglePermission,
                             modeLabel = shownModeLabel,
                         )
-                        if (hasItems) ModelButton(conversation)
+                        ModelButton(conversation)
                         EffortChip(
                             effort = conversation.appliedEffort,
                             modes = conversation.effortModes,

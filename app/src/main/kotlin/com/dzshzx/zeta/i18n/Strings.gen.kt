@@ -71,11 +71,11 @@ object Strings {
     fun chatWaitedSeconds(seconds: Int): String = catalog.say("chatWaitedSeconds", mapOf("seconds" to seconds))
 
     /**
-     * 「切换模型」
+     * 「切换 Agent」
      *
-     * 顶栏标题旁的下拉箭头（读屏说明）：点开换模型。
+     * 新对话空白页胶囊旁的下拉箭头（读屏说明）：点开切换 Agent。
      */
-    fun chatSwitchModel(): String = catalog.say("chatSwitchModel")
+    fun chatSwitchAgent(): String = catalog.say("chatSwitchAgent")
 
     /**
      * 「新对话」

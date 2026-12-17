@@ -52,9 +52,9 @@
       }
     }
   },
-  "chatSwitchModel": "切换模型",
-  "@chatSwitchModel": {
-    "description": "顶栏标题旁的下拉箭头（读屏说明）：点开换模型。"
+  "chatSwitchAgent": "切换 Agent",
+  "@chatSwitchAgent": {
+    "description": "新对话空白页胶囊旁的下拉箭头（读屏说明）：点开切换 Agent。"
   },
   "chatNewChat": "新对话",
   "@chatNewChat": {
