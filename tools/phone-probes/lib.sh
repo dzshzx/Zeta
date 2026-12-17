@@ -105,16 +105,18 @@ authorize_fixture_key() {
 }
 
 # launch_on_fixture：冷启动测试版，等它连上夹具。公钥要第一次用到才写出，还没有时先启动一次让它写，
-# 放行后再冷启动：没放行时的那次认证失败会让重连往后退。
+# 放行后停掉再冷启动：没放行时的那次认证失败会让重连往后退。
 launch_on_fixture() {
   if ! authorize_fixture_key 0; then
     vd launch >/dev/null
     authorize_fixture_key 20 || { echo "测试版没写出公钥 $TEST_PUB" >&2; return 1; }
+    android "am force-stop $PKG"
   fi
+  local before i
+  before=$(grep -c 'Accepted publickey' "$PROBE_TMP/sshd.log" || true)
   vd launch >/dev/null
-  local i
   for ((i = 0; i < 60; i++)); do
-    if grep -q 'Accepted publickey' "$PROBE_TMP/sshd.log"; then
+    if (($(grep -c 'Accepted publickey' "$PROBE_TMP/sshd.log" || true) > before)); then
       sleep 2 # 连上之后会话列表和输入栏才画出来
       return 0
     fi

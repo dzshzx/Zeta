@@ -4,7 +4,7 @@ import com.dzshzx.zeta.i18n.Strings
 
 /**
  * 随消息附带的 Linux 路径。[UserItem.files]、发送、排队和撤回时传的都是“附件说明”字符串，有两种：
- * - 以 / 开头：复制进 Linux 环境的文件（~/.cache/zeta/files/…）。消息里写成 `[Attached file: 路径]`，Claude 自己用工具去读。
+ * - 以 / 开头：复制到主机上的文件（~/.cache/zeta/files/…）。消息里写成 `[Attached file: 路径]`，Claude 自己用工具去读。
  * - 以 @ 开头：引用 Linux 里本来就有的路径，结尾带 / 的是文件夹。消息里写成 `[Attached file: @"路径"]` 或 `[Attached
  *   folder: @"路径"]`。
  *

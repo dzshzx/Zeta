@@ -6,6 +6,7 @@ import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
@@ -36,6 +37,7 @@ class UpgradeFixtureTest : ComposeUiTest() {
         File(fixture, "shared_prefs/zeta.xml")
             .copyTo(File(app.dataDir, "shared_prefs/${Settings.FILE}.xml"))
         File(fixture, "files").copyRecursively(app.filesDir)
+        ScheduleStore.reload(app) // 进程级缓存，同一个 JVM 里别的测试可能读过
 
         val runtime =
             ZetaRuntime(
@@ -58,7 +60,16 @@ class UpgradeFixtureTest : ComposeUiTest() {
         assertTrue(runtime.host.zetaHub.start() > 0L)
 
         awaitMain { deviceSettings.darkTheme == true }
-        assertTrue("旧版 via=debian 主机应被丢弃", deviceSettings.remoteHosts.isEmpty())
+        assertEquals(
+            "只丢旧版 via=debian 主机",
+            listOf("r-direct"),
+            deviceSettings.remoteHosts.map { it.id },
+        )
+        assertEquals(
+            "只丢旧版手机 Linux 里的定时任务",
+            listOf("upgrade-remote"),
+            ScheduleStore.load(app).map { it.id },
+        )
         assertTrue(deviceSettings.autoLoadRemoteImages)
 
         assertEquals(

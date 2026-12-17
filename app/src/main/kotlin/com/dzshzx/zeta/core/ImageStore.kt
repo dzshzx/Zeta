@@ -17,7 +17,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** 聊天里图片的按需载入与缓存。会话记录和 Linux 里的图片从对话所在的主机（[Backends]）取回（[fetch]），缓存按主机分开：两台主机上同一个路径是两张图。 */
+/** 聊天里图片的按需载入与缓存。会话记录和主机上的图片从对话所在的主机取回（[fetch]），缓存按主机分开：两台主机上同一个路径是两张图。 */
 object ImageStore {
     private const val MAX_EDGE = 2048
     private const val MAX_DECODE_EDGE = 4096

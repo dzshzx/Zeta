@@ -271,4 +271,23 @@ class SettingsBackupCoreTest {
         )
         assertTrue(onlyOld.values.isEmpty())
     }
+
+    @Test
+    fun aBackupWithoutRemotePinsLeavesTheCurrentOnesAlone() {
+        val legacy = "0a7c3e5d-1b2f-4c6a-9d8e-7f6a5b4c3d2e"
+        fun pins(list: String) =
+            SettingsBackupCore.parse(
+                """{"format":"zeta-settings","version":1,"settings":{"pinnedSessions":[$list]}}""",
+            ) as ParsedBackup.Valid
+
+        val empty = pins("")
+        assertTrue("空清单不能清空现有的置顶", empty.values.isEmpty())
+        assertEquals(emptyList<BackupSkip>(), empty.skipped)
+        val onlyOld = pins("\"$legacy\"")
+        assertTrue(onlyOld.values.isEmpty())
+        assertEquals(listOf("pinnedSessions"), onlyOld.skipped.map { it.key })
+        val mixed = pins("\"$legacy\",\"r-1/$legacy\"")
+        assertEquals("""["r-1/$legacy"]""", mixed.values["pinnedSessions"].toString())
+        assertEquals(emptyList<BackupSkip>(), mixed.skipped)
+    }
 }

@@ -22,7 +22,7 @@ internal object PhoneToolCatalog {
 
     /** MCP initialize 交给 Claude 的说明：怎么用这一整套手机工具。 */
     const val INSTRUCTIONS =
-        "These tools operate the Android phone this conversation runs on. " +
+        "These tools operate the user's Android phone. This conversation itself runs on a different computer. " +
             "Use `screen` to read what is on the display: it lists the visible controls, each with an index and its centre. " +
             "Prefer acting on a control by its index (`node`), which stays valid until the next observation; " +
             "when you already know a control's text or resource id, `match` / `id` find it on the live screen without calling `screen` first; " +

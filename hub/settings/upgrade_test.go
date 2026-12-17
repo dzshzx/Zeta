@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/drafts"
@@ -15,6 +16,9 @@ import (
 )
 
 const UpgradeFixture = "testdata/upgrade-v0.7.35"
+
+// zeroHostKey 是样例里直连设备的主机公钥：格式合法、内容全零的 Ed25519 公钥。
+var zeroHostKey = "AAAAC3NzaC1lZDI1NTE5AAAAI" + strings.Repeat("A", 43)
 
 func copyFixture(t *testing.T) string {
 	t.Helper()
@@ -52,7 +56,10 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 		what      string
 		got, want any
 	}{
-		{"设备清单（跳过旧 via=debian）", s.Hosts(), []sshlink.Host(nil)},
+		{"设备清单（只丢旧 via=debian）", s.Hosts(), []sshlink.Host{{ID: "r-direct", CustomName: "升级测试直连主机",
+			Target: "zeta-upgrade@127.0.0.1:1", Home: "/home/zeta-upgrade", DefaultCwd: "/home/zeta-upgrade/work",
+			HostKey: zeroHostKey, Off: true}}},
+		{"置顶（只丢没有设备前缀的）", s.Pins(), []string{"r-direct/1b8d4f6e-2c3a-4d7b-8e9f-8a7b6c5d4e3f"}},
 		{"paneAll", s.PaneAll(), true},
 		{"升级后沿用对话列表", s.GroupSessionsByProject(), false},
 		{"dark", [2]bool{dark, darkSet}, [2]bool{true, true}},

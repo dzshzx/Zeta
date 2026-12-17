@@ -30,7 +30,7 @@ import kotlinx.serialization.json.putJsonObject
 /**
  * 经一台主机上的核心读写那台 Claude Code 自己的配置（docs/core.md「Claude Code 配置」的
  * config.*）：新对话默认、记忆、Skills、MCP、Subagent、工具权限。
- * 解析、校验、路径、改写文件都在核心里（helper/claudecfg），手机本机和远程主机一样，桌面版用的也是同一套；这里只发请求、把结果读成界面要的样子。
+ * 解析、校验、路径、改写文件都在核心里（helper/claudecfg），桌面版用的也是同一套；这里只发请求、把结果读成界面要的样子。
  *
  * 出错时抛 [ServeError]，message 是核心给的中文说明（不含 Token）。全是阻塞调用，别在主线程上用。
  */

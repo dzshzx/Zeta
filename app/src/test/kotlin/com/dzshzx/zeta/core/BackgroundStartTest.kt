@@ -18,23 +18,19 @@ class BackgroundStartTest {
     fun openRouteSkipsTheWaitWhenTheAnswerIsKnown() {
         assertEquals(
             OpenRoute.PendingIntent,
-            OpenRoute.choose(foreground = false, backgroundStartAllowed = true, root = true),
+            OpenRoute.choose(foreground = false, backgroundStartAllowed = true),
         )
         assertEquals(
             OpenRoute.Root,
-            OpenRoute.choose(foreground = false, backgroundStartAllowed = false, root = true),
+            OpenRoute.choose(foreground = false, backgroundStartAllowed = false),
         )
         assertEquals(
             OpenRoute.PendingIntentThenRoot,
-            OpenRoute.choose(foreground = false, backgroundStartAllowed = null, root = true),
+            OpenRoute.choose(foreground = false, backgroundStartAllowed = null),
         )
         assertEquals(
             OpenRoute.PendingIntent,
-            OpenRoute.choose(foreground = true, backgroundStartAllowed = false, root = true),
-        )
-        assertEquals(
-            OpenRoute.PendingIntent,
-            OpenRoute.choose(foreground = false, backgroundStartAllowed = false, root = false),
+            OpenRoute.choose(foreground = true, backgroundStartAllowed = false),
         )
     }
 

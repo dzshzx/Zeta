@@ -293,6 +293,30 @@ class ScreenRecordingTest {
     }
 
     @Test
+    fun endingTheSessionWhileTheRecordingIsStartingStopsIt() {
+        val aborted = AtomicBoolean(false)
+        var createdStaging: RecordStaging? = null
+        lateinit var recorder: ScreenRecorder
+        recorder =
+            ScreenRecorder(
+                stagingRoot = File(tempDir.file, "closed-while-starting"),
+                sh = noopShell,
+                appUid = 10001,
+                createRecording = { _, staging, _, _, _ ->
+                    createdStaging = staging
+                    recorder.stopQuietly()
+                    StubRecording(staging, onAbort = { aborted.set(true) })
+                },
+            )
+
+        val started = recorder.start(RecordTarget.Main(0), 30)
+        assertEquals(true, started.bool("isError"))
+        assertTrue("启动途中会话没了，录制要停下", aborted.get())
+        assertFalse(createdStaging!!.dir.exists())
+        assertEquals("之后也不再录", true, recorder.start(RecordTarget.Main(0), 30).bool("isError"))
+    }
+
+    @Test
     fun localDeliveryKeepsTempFileAndCleansUpExpiredOnes() {
         val root = File(tempDir.file, "local-delivery")
         val expiredDir = File(root, "old-1").apply { mkdirs() }

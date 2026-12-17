@@ -20,11 +20,11 @@
 
 ## 图片、SVG 与音视频展示
 
-- **现状**：Windows 端（`windows/internal/ui/chatview/images.go`）仅能解码 PNG/JPEG/GIF/SVG，核心拆出的 `.webp/.bmp` 等格式显示无法加载；`helper/sessionproto/image.go` 的 `ImageMimeByExt` 未纳入本地 `.svg` 导致聊天流不直出本地 SVG；产物 Markdown 文档（`ArtifactsScreen.kt` / `artifacts.go`）内嵌的本地路径图片未拆出渲染；本地音频与视频在聊天流和点击链接时均无播放器，只能弹另存对话框。
+- **现状**：`helper/sessionproto/image.go` 的 `ImageMimeByExt` 未纳入本地 `.svg` 导致聊天流不直出本地 SVG；产物 Markdown 文档（`ArtifactsScreen.kt` / `artifacts.go`）内嵌的本地路径图片未拆出渲染；本地音频与视频在聊天流和点击链接时均无播放器，只能弹另存对话框。
 - **做法**：
-  - Windows 端补齐 `golang.org/x/image/webp`、`bmp` 及系统解码回退，使核心拆出的光栅图格式在两端一致可看；核心将本地 `.svg` 纳入聊天图片提取，并对产物 Markdown 文档复用本地/产物目录图片解析与版本缓存。
+  - 核心将本地 `.svg` 纳入聊天图片提取，并对产物 Markdown 文档复用本地/产物目录图片解析与版本缓存。
   - 聊天正文中指向本地音频/视频的 `![说明](路径)` 拆为紧凑媒体卡片，且点击媒体卡片或本地音视频链接时直接进入应用内播放（Android 使用系统原生播放控件，Windows 复用沙盒 `zeta-preview://` 媒体播放页，均提供播放进度控制与另存按钮）。
-- **验收**：Windows 正常渲染 `.webp/.bmp` 图片；聊天流与产物 `.md` 列表/正文均直接显示本地光栅图与 `.svg`；本地 `.mp3/.wav/.m4a/.mp4/.webm` 在两端均可从媒体卡片或文件链接直接应用内播放并支持另存。
+- **验收**：聊天流与产物 `.md` 列表/正文均直接显示本地光栅图与 `.svg`；本地 `.mp3/.wav/.m4a/.mp4/.webm` 在两端均可从媒体卡片或文件链接直接应用内播放并支持另存。
 
 ## 流程图与轮播卡片
 

@@ -53,6 +53,7 @@ var (
 	previewImageRe      = regexp.MustCompile(`!\[([^\]]*)]\([^)]*\)`)
 	previewLinkRe       = regexp.MustCompile(`\[([^\]]+)]\([^)]*\)`)
 	previewInlineMarkRe = regexp.MustCompile("(\\*\\*|__|`)")
+	bareOrdinalRe       = regexp.MustCompile(`^\d+[.)]$`) // 还没写出内容的编号列表项
 )
 
 // TurnPreviewText 把助手回复或错误文本洗成适合系统通知的一段纯文本预览：
@@ -150,7 +151,7 @@ func stripListPrefix(s string) string {
 	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
 		i++
 	}
-	if i > 0 && i < len(s) && (s[i] == '.' || s[i] == ')') && (i+1 == len(s) || s[i+1] == ' ' || s[i+1] == '\t') {
+	if i > 0 && i+1 < len(s) && (s[i] == '.' || s[i] == ')') && (s[i+1] == ' ' || s[i+1] == '\t') {
 		return strings.TrimLeft(s[i+1:], " \t")
 	}
 	return s
@@ -175,7 +176,7 @@ func isPreviewDivider(s string) bool {
 
 func cleanThinkingLine(raw string) string {
 	line := cleanPreviewLine(raw)
-	if !hasMeaningfulThinkingRune(line) {
+	if bareOrdinalRe.MatchString(line) || !hasMeaningfulThinkingRune(line) {
 		return ""
 	}
 	return line

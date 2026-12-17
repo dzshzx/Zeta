@@ -146,7 +146,7 @@ enum class StorageKind(
     val kept: String
         get() = keptText()
 
-    /** 在 Linux 环境里：环境没准备好时看不了。 */
+    /** 在远程主机上：没连上时看不了。 */
     val inLinux: Boolean
         get() = this != AppCache && this != ImageMemory
 

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.PhoneHost
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.schedule.RunReport
 import com.dzshzx.zeta.core.schedule.ScheduleRule
@@ -127,6 +128,14 @@ class ScheduleToolsTest {
                     ),
                 ),
         )
+    }
+
+    @Test
+    fun clientsOutsideZetaCannotCreateTasks() {
+        val local = CallContext(app, PhoneHost.LOCAL_BRIDGE_BACKEND)
+        val create = """{"name":"x","prompt":"y","repeat":"daily","time":"08:00"}"""
+        assertTrue(failed(ScheduleTools.call(local, "create_scheduled_task", args(create))))
+        assertEquals("建了也没有主机可跑", emptyList<ScheduledTask>(), ScheduleStore.load(app))
     }
 
     @Test

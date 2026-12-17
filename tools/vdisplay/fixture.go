@@ -65,14 +65,23 @@ func runDevicetestCtl(args []string) {
 		die("devicetest-ctl 缺少必需参数（--dir/--home/--ssh-port/--ctl-port/--token）")
 	}
 
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	if err := c.startSSHD(); err != nil {
 		die("启动临时 sshd 失败：%v", err)
 	}
-	defer c.stopSSHD()
+	err := c.serve(sigCh)
+	c.stopSSHD() // die 直接退出进程，不能靠 defer
+	if err != nil {
+		die("%v", err)
+	}
+}
 
+// serve 起控制服务，收到 sigCh 的信号后收尾返回。
+func (c *devicetestCtl) serve(sigCh <-chan os.Signal) error {
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", c.ctlPort))
 	if err != nil {
-		die("监听控制端口 127.0.0.1:%d 失败：%v", c.ctlPort, err)
+		return fmt.Errorf("监听控制端口 127.0.0.1:%d 失败：%w", c.ctlPort, err)
 	}
 	srv := &http.Server{
 		Handler:           c.handler(),
@@ -82,15 +91,13 @@ func runDevicetestCtl(args []string) {
 	if c.readyFile != "" {
 		tmp := c.readyFile + ".tmp"
 		if err := os.WriteFile(tmp, []byte("ready\n"), 0o600); err != nil {
-			die("写 ready 文件失败：%v", err)
+			return fmt.Errorf("写 ready 文件失败：%w", err)
 		}
 		if err := os.Rename(tmp, c.readyFile); err != nil {
-			die("重命名 ready 文件失败：%v", err)
+			return fmt.Errorf("重命名 ready 文件失败：%w", err)
 		}
 	}
 
-	sigCh := make(chan os.Signal, 2)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- srv.Serve(ln)
@@ -103,9 +110,10 @@ func runDevicetestCtl(args []string) {
 		cancel()
 	case err := <-errCh:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			die("控制服务异常退出：%v", err)
+			return fmt.Errorf("控制服务异常退出：%w", err)
 		}
 	}
+	return nil
 }
 
 func (c *devicetestCtl) startSSHD() error {

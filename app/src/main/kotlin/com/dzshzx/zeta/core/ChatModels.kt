@@ -19,7 +19,7 @@ sealed interface ChatItem {
 }
 
 /**
- * [files] 是随消息送进 Linux 环境的附件路径。[uuid] 是这条消息在会话记录里的 uuid；不知道时为 null。
+ * [files] 是随消息送到主机上的附件路径。[uuid] 是这条消息在会话记录里的 uuid；不知道时为 null。
  *
  * 这一轮能做什么由核心算好（docs/core.md 的 conv.items）：[rewindable] 能编辑、重新生成、删除这一轮、还原代码；[forkable]
  * 能从这一轮之后分支；[roundLast] 是这一轮的操作行挂在哪一项下面，为 null 时只能从这条消息的菜单操作。真能做还要 conv.state 的 can_rewind。
@@ -103,8 +103,8 @@ data class SessionImage(
 }
 
 /**
- * Linux 环境里的一个图片文件（回答里用 Markdown 引用的）；[version] 为核心采集的修改时刻与大小版本，文件覆写后用于刷新缓存。
- * 由核心给的文件信息（修改时刻是纳秒）自己拼时与核心的 `sessionproto.FormatFileVersion` 同格式，同一张图在回答里和文件预览里共用一份缓存。
+ * 主机上的一个图片文件（回答里用 Markdown 引用的）；[version] 为核心采集的修改时刻与大小版本，文件覆写后用于刷新缓存。 由核心给的文件信息（修改时刻是纳秒）自己拼时与核心的
+ * `sessionproto.FormatFileVersion` 同格式，同一张图在回答里和文件预览里共用一份缓存。
  */
 @Immutable
 data class FileImage(val path: String, val version: String = "") : ImageRef {

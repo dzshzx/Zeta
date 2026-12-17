@@ -231,9 +231,14 @@ internal fun rememberPermissionSnapshot(): PermissionSnapshot? {
     return snapshot
 }
 
+/** 上一次查到的结果：进下一页时先照它显示，不再每页闪一次「还不知道」。 */
+private var lastHasRoot: Boolean? = null
+
+/** 有没有 root；还没查出来时是 null。 */
 @Composable
 internal fun rememberHasRoot(reloadKey: Int = 0): Boolean? =
-    produceState<Boolean?>(null, reloadKey) {
+    produceState(lastHasRoot, reloadKey) {
             value = withContext(Dispatchers.IO) { RootExec.hasRoot() }
+            lastHasRoot = value
         }
         .value
