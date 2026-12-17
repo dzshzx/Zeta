@@ -3,13 +3,18 @@ package chatpage
 import (
 	"bytes"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/agentavatar"
 )
 
 func TestAgentAvatars(t *testing.T) {
 	for id, index := range map[string]int{"actor-5": 18, "检查🪐": 11, "agent_7ffe386d-bd62-4320-8a81-90b3cb933bb2": 12} {
-		if got := agentAvatarIndex(id); got != index {
+		if got := agentavatar.Index(id); got != index {
 			t.Errorf("头像 %q 索引 %d，期望 %d", id, got, index)
 		}
+	}
+	if len(agentShapes) != agentavatar.ShapeCount() {
+		t.Fatalf("桌面端头像数量 %d 与共享定义 %d 不一致", len(agentShapes), agentavatar.ShapeCount())
 	}
 	for i, shape := range agentShapes {
 		light, dark := shape.light(), shape.dark()

@@ -623,6 +623,11 @@ abstract class CatalogResourcesTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val harnesses: RegularFileProperty
 
+    /** 跨端共享的子代理头像定义（helper/agentavatar/agent_avatars.json），放在包的根上，`AgentAvatar` 首次显示时同步读。 */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val agentAvatars: RegularFileProperty
+
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     @TaskAction
@@ -630,6 +635,7 @@ abstract class CatalogResourcesTask : DefaultTask() {
         val out = outputDir.get().asFile
         out.deleteRecursively()
         harnesses.get().asFile.copyTo(File(out, "harnesses.json"))
+        agentAvatars.get().asFile.copyTo(File(out, "agent_avatars.json"))
         val generator = JsonGenerator.Options().disableUnicodeEscaping().build()
         for ((name, dir) in catalogs.get()) {
             val json = dir.asFile.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
@@ -653,6 +659,7 @@ val catalogResources =
         catalogs.put("app", layout.projectDirectory.dir("src/main/locales"))
         files.from(catalogs.map { dirs -> dirs.values.map { fileTree(it) { include("*.json") } } })
         harnesses.set(helperModule.file("harnessdef/harnesses.json"))
+        agentAvatars.set(helperModule.file("agentavatar/agent_avatars.json"))
         outputDir.set(layout.buildDirectory.dir("generated/catalogs"))
     }
 

@@ -83,19 +83,3 @@ val Colors.diffAdded: Color
     get() = if (isDark) Color(0xFF5BC27A) else statusTextColor(StatusTone.Success, this)
 
 val GestureIndicatorColor = Color(0xFF2879FB)
-
-/** 子代理头像的颜色只区分身份，同一代理在浅色、深色下保持同色相。 */
-internal val agentAvatarColors =
-    listOf(
-        Color(0xFFFFAC4D),
-        Color(0xFFF672A7),
-        Color(0xFF519AFF),
-        Color(0xFFFF666B),
-        Color(0xFF4BBDD1),
-        Color(0xFF9583BE),
-        Color(0xFF59DAB1),
-        Color(0xFF8CDB67),
-        Color(0xFFFFCF20),
-        Color(0xFFAC88FA),
-        Color(0xFFC8BAE2),
-    )
