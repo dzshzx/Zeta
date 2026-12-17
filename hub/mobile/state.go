@@ -287,27 +287,23 @@ func (c *Core) buildSessions(locale string) []Session {
 	})
 	out := make([]Session, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Session{
-			Backend:     r.Backend,
-			ID:          r.ID,
-			Harness:     r.Harness,
-			Title:       r.Title,
-			Place:       r.Place,
-			Updated:     r.Updated,
-			Pinned:      r.Pinned,
-			External:    r.External,
-			Ended:       r.Ended,
-			Archived:    r.Archived,
-			Activity:    r.Activity,
-			Tasks:       r.Tasks,
-			Snippet:     r.Snippet,
-			Draft:       r.Draft,
-			File:        r.Session.File,
-			Cwd:         r.Session.Cwd,
-			Preview:     r.Session.Preview,
-			PreviewCode: r.Session.PreviewCode,
-			SessionLink: h.RowLink(r.Session),
-		})
+		s := mobileSessionFromHostlink(r.Session)
+		s.Backend = r.Backend
+		s.ID = r.ID
+		s.Harness = r.Harness
+		s.Title = r.Title
+		s.Place = r.Place
+		s.Updated = r.Updated
+		s.Pinned = r.Pinned
+		s.External = r.External
+		s.Ended = r.Ended
+		s.Archived = r.Archived
+		s.Activity = r.Activity
+		s.Tasks = r.Tasks
+		s.Snippet = r.Snippet
+		s.Draft = r.Draft
+		s.SessionLink = h.RowLink(r.Session)
+		out = append(out, s)
 	}
 	return out
 }
