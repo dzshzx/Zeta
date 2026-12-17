@@ -16,8 +16,18 @@ private val ChevronRotationSpec = tween<Float>(180)
 
 @Composable
 fun Chevron(expanded: Boolean, modifier: Modifier = Modifier.padding(start = 6.dp)) {
-    val rotation =
-        animateFloatAsState(if (expanded) 0f else -90f, ChevronRotationSpec, label = "chevron")
+    RotatingChevron(if (expanded) 0f else -90f, modifier)
+}
+
+/** 底部展开/收起行用的纵向箭头：收起朝下，展开朝上。 */
+@Composable
+fun VerticalChevron(expanded: Boolean, modifier: Modifier = Modifier.padding(start = 6.dp)) {
+    RotatingChevron(if (expanded) 180f else 0f, modifier)
+}
+
+@Composable
+private fun RotatingChevron(targetDegrees: Float, modifier: Modifier) {
+    val rotation = animateFloatAsState(targetDegrees, ChevronRotationSpec, label = "chevron")
     Icon(
         imageVector = ZetaIcons.ChevronDown,
         contentDescription = null,

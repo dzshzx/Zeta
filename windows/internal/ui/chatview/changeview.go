@@ -277,7 +277,7 @@ func expandToggle(v *changeView) {
 	b := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(7, 10), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(text).FocusRingOffset(-2)
 	b.Children(func() {
 		ui.Text(text).Style(style.FontSize(widget.SizeBodyXS), style.FontWeight(style.Weight(widget.WeightAction)), style.TextColor(k.PrimaryText), style.Grow(1))
-		widget.FoldChevron(v.expanded.Get, 16)
+		widget.VerticalChevron(v.expanded.Get, 16)
 	})
 	b.OnClick(func() {
 		v.expanded.Set(!v.expanded.Peek())
