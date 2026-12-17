@@ -318,3 +318,24 @@ func TestOpenAndSendCarriesImagesAndPreset(t *testing.T) {
 		t.Fatalf("conv.send = %s", send.JSON())
 	}
 }
+
+// 打开途中核心关了，没人再回调：要自己醒过来，不然 shutdown 一直等它。
+func TestBackgroundOpenEndsWhenTheCoreCloses(t *testing.T) {
+	c, d, _ := newWatchedCore(t)
+	opening := setupBlockingOpenChat(t, d)
+	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
+	raw, _ := json.Marshal(map[string]string{"backend": fullState(t, c).Devices[0].ID, "text": "hi"})
+	got := make(chan error, 1)
+	go c.CallValueWith("bg.open_and_send", raw, func(_ any, err error) { got <- err })
+	waitChan(t, opening, "conv.open")
+	c.Close()
+	select {
+	case err := <-got:
+		if err == nil {
+			t.Fatal("核心关了却报成功")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("bg.open_and_send 在核心关闭后还在等")
+	}
+}
