@@ -6,10 +6,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -21,11 +19,6 @@ const (
 	MaxList      = 2000
 	MaxRead      = 4 * 1024 * 1024
 	PreviewBytes = 256 * 1024
-	mountDir     = "/mnt/shared"
-
-	accessRead  = 4
-	accessWrite = 2
-	accessExec  = 1
 )
 
 func pathError(err error) string {
@@ -260,33 +253,4 @@ func decodeText(data []byte, truncated bool) string {
 		return text
 	}
 	return string(fsutil.FixUTF8(data))
-}
-
-var octalEscape = regexp.MustCompile(`\\([0-7]{3})`)
-
-func mountPoints(mountinfo string) map[string]bool {
-	points := map[string]bool{}
-	data, err := os.ReadFile(mountinfo)
-	if err != nil {
-		return points
-	}
-	for _, line := range strings.Split(fsutil.DecodeString(data), "\n") {
-		fields := strings.Split(line, " ")
-		if len(fields) > 4 {
-			points[octalEscape.ReplaceAllStringFunc(fields[4], func(m string) string {
-				n, _ := strconv.ParseUint(m[1:], 8, 32)
-				return string(rune(n))
-			})] = true
-		}
-	}
-	return points
-}
-
-// CmdMounts 输出共享文件夹各挂载点的挂载与读写状态。
-func CmdMounts(o *fsutil.Emitter, names []string) {
-	points := mountPoints("/proc/self/mountinfo")
-	for _, name := range names {
-		p := fsutil.JoinPath(mountDir, name)
-		o.Out(fsutil.Obj{"name": name, "mounted": points[p], "read": syscall.Access(p, accessRead|accessExec) == nil, "write": syscall.Access(p, accessWrite) == nil})
-	}
 }

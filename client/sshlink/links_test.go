@@ -205,11 +205,6 @@ func TestConnectionProblemsAreDescribed(t *testing.T) {
 	if _, err := NewLinks(stranger, time.Minute).Start(h2, "true"); !errors.As(err, &sshErr) || sshErr.Code != CodeGivenKeyRejected {
 		t.Errorf("rejected: %v", err)
 	}
-	h2.Via = ViaDebian
-	sshErr = nil
-	if _, err := NewLinks(auth, time.Minute).Start(h2, "true"); !errors.As(err, &sshErr) || sshErr.Code != CodeViaDebianOnly {
-		t.Errorf("debian: %v", err)
-	}
 }
 
 func TestRetainDropsRemovedHosts(t *testing.T) {

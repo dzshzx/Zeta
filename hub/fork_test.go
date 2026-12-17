@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
-	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/locales"
@@ -315,15 +314,5 @@ func TestOpenOfflineAndUnusableAssignsForegroundConvID(t *testing.T) {
 	offID := h.OpenSession(hostlink.Session{ID: "s-off", Backend: direct.ID})
 	if offID == "" || h.ForegroundID() != offID || h.Conv(offID) == nil || h.Conv(offID).Conv != nil {
 		t.Fatalf("offline foreground chat should still have conv_id: ch=%+v id=%q", h.Conv(offID), offID)
-	}
-
-	deb, err := h.AddHostVia("deb-host", sshlink.ViaDebian, "", d.Found("deb"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	debID := h.NewChatOn(deb.ID)
-	ch := h.Conv(debID)
-	if debID == "" || debID == offID || h.ForegroundID() != debID || ch == nil || ch.Conv != nil || ch.Problem == nil {
-		t.Fatalf("unusable foreground chat should have conv_id & Problem: ch=%+v id=%q", ch, debID)
 	}
 }

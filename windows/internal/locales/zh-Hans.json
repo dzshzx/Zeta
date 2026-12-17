@@ -5018,9 +5018,9 @@
       }
     }
   },
-  "diagEnvHost": "地址 {target} · 连接方式 {via, select, direct {直连} debian {经手机 Debian} other {{via}}} · 私钥 {key} · 连接 {connection} · 主机名 {hostname} · 指纹 {fingerprint} · 默认工作目录 {cwd}",
+  "diagEnvHost": "地址 {target} · 连接方式 {via, select, direct {直连} other {{via}}} · 私钥 {key} · 连接 {connection} · 主机名 {hostname} · 指纹 {fingerprint} · 默认工作目录 {cwd}",
   "@diagEnvHost": {
-    "description": "诊断页「环境」一组里一台设备怎么连；via 是设置里的连法（direct 直连、debian 经手机 Debian），认不出的照原值。",
+    "description": "诊断页「环境」一组里一台设备怎么连；via 是设置里的连法（direct 直连），认不出的照原值。",
     "placeholders": {
       "target": {
         "type": "String",

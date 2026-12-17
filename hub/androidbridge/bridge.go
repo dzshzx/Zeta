@@ -1,7 +1,7 @@
 // Package androidbridge 实现 Android 端通过子进程 stdio JSON-line 管道驱动 hub/mobile 核心的协议层。
 //
 // 启动后首行输出 {"type":"hello","protocol":1,"pid":<pid>}，随后逐行读取 Android 发来的 JSON 请求
-// （init、call、drop_all、drop_key、parse_key、parse_ssh_config、probe_candidates、answer、shutdown），
+// （init、call、drop_all、drop_key、parse_key、answer、shutdown），
 // 并主动推送状态变更通知（changed）、结构化对话与手机工具事件（event）
 // 及反向回调请求（call: public_key/sign/resolve/list_keys/imported_key）。
 package androidbridge
@@ -108,25 +108,12 @@ type request struct {
 	Call   string          `json:"call,omitempty"`
 	Params json.RawMessage `json:"params,omitempty"`
 
-	// drop_key / parse_key / parse_ssh_config / probe_candidates / set_lang
-	Key              string          `json:"key,omitempty"`
-	Lang             string          `json:"lang,omitempty"`
-	KeyText          string          `json:"key_text,omitempty"`
-	Passphrase       string          `json:"passphrase,omitempty"`
-	Data             []byte          `json:"data,omitempty"`
-	Target           string          `json:"target,omitempty"`
-	Command          string          `json:"command,omitempty"`
-	Name             string          `json:"name,omitempty"`
-	TZ               string          `json:"tz,omitempty"`
-	TimeoutMS        int64           `json:"timeout_ms,omitempty"`
-	SSHGOutput       string          `json:"ssh_g_output,omitempty"`
-	Home             string          `json:"home,omitempty"`
-	LocalUser        string          `json:"local_user,omitempty"`
-	KnownHostsOutput string          `json:"known_hosts_output,omitempty"`
-	TrustedHostKeys  []string        `json:"trusted_host_keys,omitempty"`
-	AcceptHostKey    string          `json:"accept_host_key,omitempty"`
-	Candidates       []candidateSpec `json:"candidates,omitempty"`
-	IncludeStore     bool            `json:"include_store,omitempty"`
+	// drop_key / parse_key / set_lang
+	Key        string `json:"key,omitempty"`
+	Lang       string `json:"lang,omitempty"`
+	KeyText    string `json:"key_text,omitempty"`
+	Passphrase string `json:"passphrase,omitempty"`
+	Data       []byte `json:"data,omitempty"`
 
 	// answer（Android 对反向 call 的应答）
 	Addrs []string `json:"addrs,omitempty"`
@@ -135,18 +122,16 @@ type request struct {
 }
 
 type initParams struct {
-	Dir               string                  `json:"dir"`
-	Device            string                  `json:"device"`
-	Lang              string                  `json:"lang"`
-	AssetsDir         string                  `json:"assets_dir"`
-	AssetFiles        map[string]string       `json:"asset_files"`
-	LocalEnv          *mobile.LocalEnvParams  `json:"local_env"`
-	SharedFolders     []hostlink.SharedFolder `json:"shared_folders"`
-	TimeZone          string                  `json:"timezone"`
-	TrackRunning      *bool                   `json:"track_running"`
-	Phone             bool                    `json:"phone"`
-	PhoneTools        []json.RawMessage       `json:"phone_tools"`
-	PhoneInstructions string                  `json:"phone_instructions"`
+	Dir               string            `json:"dir"`
+	Device            string            `json:"device"`
+	Lang              string            `json:"lang"`
+	AssetsDir         string            `json:"assets_dir"`
+	AssetFiles        map[string]string `json:"asset_files"`
+	TimeZone          string            `json:"timezone"`
+	TrackRunning      *bool             `json:"track_running"`
+	Phone             bool              `json:"phone"`
+	PhoneTools        []json.RawMessage `json:"phone_tools"`
+	PhoneInstructions string            `json:"phone_instructions"`
 	// Away：起来时界面就不在眼前（应用在后台被拉起），先不订阅会话列表，见 hub.SetAway。
 	Away bool `json:"away"`
 	// Silent：起来时屏幕已息屏，先进入静默态，见 hub.SetSilent。
@@ -330,9 +315,6 @@ func (s *server) handleInit(r request) {
 		s.sendReply(r.ID, nil, err)
 		return
 	}
-	if len(p.SharedFolders) > 0 && ports.Local != nil {
-		ports.Local.SetLocalSharedFolders(p.SharedFolders)
-	}
 
 	trackRunning := true
 	if p.TrackRunning != nil {
@@ -377,10 +359,6 @@ func (s *server) handleInit(r request) {
 		postMatchedKey(c, ev.hostID, ev.keyID)
 	}
 
-	if p.LocalEnv != nil && p.LocalEnv.Rootfs != "" {
-		cfg := p.LocalEnv.ToDebianConfig()
-		c.Do(func() { c.Hub().SetLocal(cfg) })
-	}
 	if p.Phone || len(p.PhoneTools) > 0 || p.PhoneInstructions != "" {
 		cfg := hub.PhoneProviderConfig{
 			Enabled:      p.Phone,
@@ -405,7 +383,7 @@ func (s *server) buildPorts(deviceName string) (hub.Ports, *sshlink.Links, error
 	}
 	set := host.NewDevicesWithLinks(links, helper)
 	set.Device = deviceName
-	return hub.Ports{Conn: set, Files: set, Local: set}, links, nil
+	return hub.Ports{Conn: set, Files: set}, links, nil
 }
 
 func (s *server) handleCall(r request) {

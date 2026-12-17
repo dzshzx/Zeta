@@ -1,4 +1,4 @@
-// zeta-helper：Zeta 在 Linux 一侧（手机的 Debian、远程主机）用的小程序：常驻的核心（core）和连接它的 serve 管会话、对话、配置与存储页，
+// zeta-helper：Zeta 在远程 Linux 主机一侧用的小程序：常驻的核心（core）和连接它的 serve 管会话、对话、配置与存储页，
 // 另有几个单独起的子命令。
 //
 // 用法 zeta-helper <命令> [参数]，输出一行一个 JSON：
@@ -10,7 +10,6 @@
 //	file-image <路径>     读取 Linux 环境里的一个图片文件
 //	ls <目录>             文件浏览：列出一个目录（第一行概要，之后一行一项）
 //	read <文件> <字节数>   文件浏览：读一个文本文件的开头，最多这么多字节
-//	mounts <名字…>        共享文件夹：/mnt/shared 下各项有没有挂上、当前用户能不能读写
 //	phone-mcp <包名> [<标识>] 把标准输入输出接到这个包的 Zeta 手机工具（MCP），要 root
 //	host-run [参数] -- [CLI 参数] 独立托管守护进程，负责管理单个 CLI 或进程内桥接的生命周期与 host.sock，见 helper/host
 //	serve                常驻连接：一行一个 JSON 的请求和推送，除 ping 外都转给核心，见 serve.go
@@ -32,7 +31,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"syscall"
 	"time"
 
@@ -59,14 +57,11 @@ import (
 )
 
 const usageText = "usage: session-start | file-image <path> | file-asset <document> <asset>" +
-	" | ls <dir> | read <file> <bytes> | mounts <name…>" +
+	" | ls <dir> | read <file> <bytes>" +
 	" | usage [...] | switch [...]" +
 	" | phone-mcp <package> [<client key>] | phone-use | host-run [flags] -- [args] | serve | core | core-takeover"
 
-var (
-	mountNamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,48}$`)
-	errUsage         = errors.New(usageText)
-)
+var errUsage = errors.New(usageText)
 
 func main() {
 	info := buildInfo()
@@ -271,15 +266,6 @@ func dispatch(e *harness.Env, o *fsutil.Emitter, args []string) error {
 			files.CmdRead(o, rest[0], fsutil.ParseCount(rest[1]))
 			return nil
 		}
-	case "mounts":
-		var names []string
-		for _, n := range rest {
-			if mountNamePattern.MatchString(n) && n != "." && n != ".." {
-				names = append(names, n)
-			}
-		}
-		files.CmdMounts(o, names)
-		return nil
 	}
 	return errUsage
 }

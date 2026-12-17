@@ -26,7 +26,6 @@ var sshFormatters = map[sshlink.Code]func(arg, detail string) string{
 	sshlink.CodeInvalidAcceptHostKey:  func(_, _ string) string { return SshInvalidAcceptHostKey() },
 	sshlink.CodeNoDirectKeys:          func(_, _ string) string { return SshNoDirectKeys() },
 	sshlink.CodeCandidateKeysRejected: func(_, _ string) string { return SshCandidateKeysRejected() },
-	sshlink.CodeViaDebianOnly:         func(a, _ string) string { return SshViaDebianOnly(a) },
 	sshlink.CodeMissingHostKey:        func(a, _ string) string { return SshMissingHostKey(a) },
 	sshlink.CodeCorruptHostKey:        func(_, _ string) string { return SshCorruptHostKey() },
 	sshlink.CodeDisconnected:          func(_, _ string) string { return SshDisconnected() },

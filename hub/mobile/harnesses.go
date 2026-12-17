@@ -7,7 +7,7 @@ import (
 )
 
 // 工具描述（docs/core.md「工具描述」）：state 里每台设备带着那台的（Device.Harnesses，连上核心、换了语言时随增量推来），
-// 方法 harnesses 按需取一份，不给 backend 时是中枢编进去的那份（还没有设备、本机 Debian 还没装好时用）。叫法都已按界面语言说好。
+// 方法 harnesses 按需取一份，不给 backend 时是中枢编进去的那份（还没有设备时用）。叫法都已按界面语言说好。
 
 type harnessesParams struct {
 	// Backend 是哪台设备；空是中枢编进去的那份

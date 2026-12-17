@@ -60,7 +60,7 @@ func TestWorkspaceIsolationAndCleanup(t *testing.T) {
 		{"remote", "claude", "a"},
 		{"remote", "codex", "b"},
 		{"another", "codex", "a"},
-		{Local, "agy", "a"},
+		{"local", "agy", "a"},
 	}
 	for i, k := range keys {
 		if err := s.SetWorkspace(k.Backend, k.Harness, k.Session, Workspace{Width: float32(i+1) / 10, Collapsed: true}); err != nil {
@@ -75,7 +75,7 @@ func TestWorkspaceIsolationAndCleanup(t *testing.T) {
 	}
 	for i, k := range keys {
 		got, ok := s.Workspace(k.Backend, k.Harness, k.Session)
-		if ok != (i != 0 && i != 3) || (ok && (!got.Collapsed || got.Width != float32(i+1)/10)) {
+		if ok != (i != 0 && i != 3 && i != 4) || (ok && (!got.Collapsed || got.Width != float32(i+1)/10)) {
 			t.Errorf("设备、工具、会话隔离失败：%+v -> %+v, %t", k, got, ok)
 		}
 	}

@@ -9,14 +9,12 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
-	"github.com/dzshzx/Zeta/client/sshlink"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 func testPorts(d *hubtest.Devices) Ports {
-	return Ports{Conn: d, Files: d, SSHConfig: d, Local: d}
+	return Ports{Conn: d, Files: d, SSHConfig: d}
 }
 
 func newHub(t *testing.T, devices *hubtest.Devices) (*Hub, *settings.Settings) {
@@ -277,17 +275,6 @@ func TestSetHostMatchedKeyPersistsWithoutReconnecting(t *testing.T) {
 	if x, _ := h.Host(direct.ID); x.Key != "k-12345678" {
 		t.Fatalf("existing Key should not be overwritten, got %q", x.Key)
 	}
-
-	deb, err := h.AddHostVia("deb-box", sshlink.ViaDebian, "", d.Found("deb-box"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.SetHostMatchedKey(deb.ID, "k-12345678"); err != nil {
-		t.Fatal(err)
-	}
-	if x, _ := h.Host(deb.ID); x.Key != "" {
-		t.Fatalf("ViaDebian host should stay empty key, got %q", x.Key)
-	}
 }
 
 type retainLogDevices struct {
@@ -295,9 +282,9 @@ type retainLogDevices struct {
 	retainLog [][]string
 }
 
-func (d *retainLogDevices) Retain(ids []string, dropDebianTargets ...string) {
+func (d *retainLogDevices) Retain(ids []string) {
 	d.retainLog = append(d.retainLog, slices.Clone(ids))
-	d.Devices.Retain(ids, dropDebianTargets...)
+	d.Devices.Retain(ids)
 }
 
 func TestUpdateHostKeyChangeDropsExistingLink(t *testing.T) {
@@ -307,7 +294,7 @@ func TestUpdateHostKeyChangeDropsExistingLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	sync := func(f func()) { f() }
-	h := New(s, Ports{Conn: d, Files: d.Devices, SSHConfig: d.Devices, Local: d.Devices}, sync, sync)
+	h := New(s, Ports{Conn: d, Files: d.Devices, SSHConfig: d.Devices}, sync, sync)
 	h.SearchDelay = 0
 	h.Start()
 	direct, err := h.AddHost("box", "", d.Found("box"))
@@ -329,89 +316,6 @@ func TestUpdateHostKeyChangeDropsExistingLink(t *testing.T) {
 	}
 }
 
-func TestLocalConfigPersistenceAndIndependentWrites(t *testing.T) {
-	d := hubtest.NewDevices()
-	h, _, dir := newHubIn(t, d)
-	baseCfg := hostlink.DebianConfig{
-		Rootfs:      hostlink.DebianOwnRootfs,
-		User:        "zeta",
-		UID:         1000,
-		GID:         1000,
-		Home:        "/home/zeta",
-		DefaultCwd:  "/home/zeta/default",
-		DisplayName: "Pixel 9",
-	}
-	h.SetLocal(baseCfg)
-	x, ok := h.Host(settings.Local)
-	if !ok || x.Name() != "Pixel 9" || x.DefaultCwd != "/home/zeta/default" || h.LocalCwd() != "" {
-		t.Fatalf("initial local = %+v, ok=%v userCwd=%q", x, ok, h.LocalCwd())
-	}
-
-	if err := h.RenameHost(settings.Local, "开发机"); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := h.Host(settings.Local); got.Name() != "开发机" || got.CustomName != "开发机" || got.DefaultCwd != "/home/zeta/default" || h.LocalCwd() != "" {
-		t.Fatalf("after RenameHost: %+v userCwd=%q", got, h.LocalCwd())
-	}
-
-	h.ApplyCoreSettings(settings.Local, sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.HarnessClaude,
-		AutoTitle:      true,
-		DefaultCwd:     "/home/zeta/default",
-		IdleMinutes:    10,
-	})
-	if h.LocalCwd() != "/home/zeta/default" {
-		t.Fatalf("LocalCwd after core settings = %q", h.LocalCwd())
-	}
-	changedDefault := baseCfg
-	changedDefault.DefaultCwd = "/home/zeta/env-new"
-	h.SetLocal(changedDefault)
-	if got, _ := h.Host(settings.Local); got.DefaultCwd != "/home/zeta/default" {
-		t.Fatalf("core-set cwd should survive env default change: %+v", got)
-	}
-
-	h.ApplyCoreSettings(settings.Local, sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.HarnessClaude,
-		AutoTitle:      true,
-		DefaultCwd:     "/home/zeta/proj",
-		IdleMinutes:    10,
-	})
-	s2, err := settings.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h2 := New(s2, testPorts(d), func(f func()) { f() }, func(f func()) { f() })
-	h2.SetLocal(baseCfg)
-	// 本地自定义设备名留在 zeta.json；默认工作目录归核心管理，核心推送后生效
-	h2.ApplyCoreSettings(settings.Local, sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.HarnessClaude,
-		AutoTitle:      true,
-		DefaultCwd:     "/home/zeta/proj",
-		IdleMinutes:    10,
-	})
-	got2, ok := h2.Host(settings.Local)
-	if !ok || got2.Name() != "开发机" || got2.CustomName != "开发机" || got2.DefaultCwd != "/home/zeta/proj" || h2.LocalCwd() != "/home/zeta/proj" {
-		t.Fatalf("reloaded local = %+v, ok=%v userCwd=%q", got2, ok, h2.LocalCwd())
-	}
-
-	if err := h2.RenameHost(settings.Local, ""); err != nil {
-		t.Fatal(err)
-	}
-	if got3, _ := h2.Host(settings.Local); got3.Name() != "Pixel 9" || got3.CustomName != "" || got3.DefaultCwd != "/home/zeta/proj" {
-		t.Fatalf("after clearing custom name: %+v", got3)
-	}
-
-	h2.ApplyCoreSettings(settings.Local, sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.HarnessClaude,
-		AutoTitle:      true,
-		DefaultCwd:     "",
-		IdleMinutes:    10,
-	})
-	if got4, _ := h2.Host(settings.Local); got4.DefaultCwd != "/home/zeta/default" || h2.LocalCwd() != "" {
-		t.Fatalf("after clearing core cwd: %+v userCwd=%q", got4, h2.LocalCwd())
-	}
-}
-
 func TestOptionalPlatformPortsAreTrulyOptional(t *testing.T) {
 	d := hubtest.NewDevices()
 	d.Config = []string{"box", "localhost", "lab"}
@@ -429,14 +333,6 @@ func TestOptionalPlatformPortsAreTrulyOptional(t *testing.T) {
 	if keys := hMin.Keys(); keys != nil {
 		t.Fatalf("minimal Keys = %v, want nil", keys)
 	}
-	if _, err := hMin.EnsureLocalHelper(); err == nil {
-		t.Fatal("minimal EnsureLocalHelper should fail without LocalEnv port")
-	}
-	hMin.SetLocal(hostlink.DebianConfig{Rootfs: hostlink.DebianOwnRootfs, User: "zeta", Home: "/home/zeta"})
-	hMin.SetLocalSharedFolders([]hostlink.SharedFolder{{Name: "dl", Source: "/sdcard"}})
-	if hMin.HasLocal() {
-		t.Fatal("minimal hub must stay without local device when LocalEnv port is nil")
-	}
 
 	sWin, err := settings.Load(t.TempDir())
 	if err != nil {
@@ -448,24 +344,6 @@ func TestOptionalPlatformPortsAreTrulyOptional(t *testing.T) {
 	}
 	if keys := hWin.Keys(); !reflect.DeepEqual(keys, []string{"~/.ssh/id_ed25519"}) {
 		t.Fatalf("Windows Keys = %v", keys)
-	}
-	if _, err := hWin.EnsureLocalHelper(); err == nil {
-		t.Fatal("Windows EnsureLocalHelper should fail without LocalEnv port")
-	}
-
-	sAnd, err := settings.Load(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	hAnd := New(sAnd, Ports{Conn: d, Files: d, Local: d}, sync, sync)
-	if hosts, err := hAnd.ConfigHosts(nil); err != nil || !reflect.DeepEqual(hosts, []string{"box", "lab"}) {
-		t.Fatalf("Android ConfigHosts = %v, %v", hosts, err)
-	}
-	if keys := hAnd.Keys(); keys != nil {
-		t.Fatalf("Android Keys = %v, want nil", keys)
-	}
-	if helperPath, err := hAnd.EnsureLocalHelper(); err != nil || helperPath == "" {
-		t.Fatalf("Android EnsureLocalHelper = %q, %v", helperPath, err)
 	}
 
 	info, err := hMin.FetchHostKey(t.Context(), "me@box")

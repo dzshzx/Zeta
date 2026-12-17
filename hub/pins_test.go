@@ -6,12 +6,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
+func TestMigratePinsSkipsOtherHostKeys(t *testing.T) {
 	s, err := settings.Load(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -29,8 +28,7 @@ func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.SetPins([]string{
-		settings.PinKey(settings.Local, "local-1"),
-		settings.PinKey(settings.Local, "local-2"),
+		"legacy-no-prefix",
 		settings.PinKey(r1.ID, "remote-1"),
 		settings.PinKey(r2.ID, "remote-2"),
 	}); err != nil {
@@ -38,47 +36,28 @@ func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 	}
 
 	h = New(s, testPorts(d), syncRun, syncRun)
-	h.SetLocal(hostlink.DebianConfig{
-		Rootfs: hostlink.DebianOwnRootfs,
-		User:   "zeta",
-		Home:   "/home/zeta",
-	})
 	h.ListAll()
 	h.Start()
 
 	var mu sync.Mutex
-	var localPinned, r1Pinned []string
+	var r1Pinned []string
 	d.Handle("sessions.pin", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		switch l.Host {
-		case settings.Local:
-			localPinned = append(localPinned, c.Str("session"))
-		case r1.ID:
+		if l.Host == r1.ID {
 			r1Pinned = append(r1Pinned, c.Str("session"))
 		}
 		return json.RawMessage(`{}`), nil
 	})
 
-	d.Greet(settings.Local, "phone")
-	slices.Sort(localPinned)
-	if !slices.Equal(localPinned, []string{"local-1", "local-2"}) {
-		t.Fatalf("local migrated pins = %v, want [local-1 local-2]", localPinned)
-	}
-	remaining := s.Pins()
-	slices.Sort(remaining)
-	wantAfterLocal := []string{settings.PinKey(r1.ID, "remote-1"), settings.PinKey(r2.ID, "remote-2")}
-	slices.Sort(wantAfterLocal)
-	if !slices.Equal(remaining, wantAfterLocal) {
-		t.Fatalf("settings.Pins after local migrate = %v, want %v", remaining, wantAfterLocal)
-	}
-
 	d.Greet(r1.ID, "srv1")
 	if !slices.Equal(r1Pinned, []string{"remote-1"}) {
 		t.Fatalf("r1 migrated pins = %v, want [remote-1]", r1Pinned)
 	}
-	remaining = s.Pins()
-	wantAfterR1 := []string{settings.PinKey(r2.ID, "remote-2")}
+	remaining := s.Pins()
+	slices.Sort(remaining)
+	wantAfterR1 := []string{"legacy-no-prefix", settings.PinKey(r2.ID, "remote-2")}
+	slices.Sort(wantAfterR1)
 	if !slices.Equal(remaining, wantAfterR1) {
 		t.Fatalf("settings.Pins after r1 migrate = %v, want %v", remaining, wantAfterR1)
 	}

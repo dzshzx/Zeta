@@ -26,7 +26,6 @@ const (
 	CodeInvalidAcceptHostKey  Code = "sshInvalidAcceptHostKey"
 	CodeNoDirectKeys          Code = "sshNoDirectKeys"
 	CodeCandidateKeysRejected Code = "sshCandidateKeysRejected"
-	CodeViaDebianOnly         Code = "sshViaDebianOnly"
 	CodeMissingHostKey        Code = "sshMissingHostKey"
 	CodeCorruptHostKey        Code = "sshCorruptHostKey"
 	CodeDisconnected          Code = "sshDisconnected"
@@ -100,17 +99,14 @@ var defaultFormats = map[Code]func(arg, detail string) string{
 	CodeInvalidAcceptHostKey:  func(_, _ string) string { return "The trusted host key fingerprint isn't valid" },
 	CodeNoDirectKeys:          func(_, _ string) string { return "No SSH private key available for direct connection" },
 	CodeCandidateKeysRejected: func(_, _ string) string { return "The server rejected the candidate private keys" },
-	CodeViaDebianOnly: func(a, _ string) string {
-		return "“" + a + "” connects through the phone's Debian and can't be reached from desktop"
-	},
-	CodeMissingHostKey:     func(a, _ string) string { return "“" + a + "” has no saved host key fingerprint" },
-	CodeCorruptHostKey:     func(_, _ string) string { return "The saved host key fingerprint is invalid" },
-	CodeDisconnected:       func(_, _ string) string { return "Connection closed" },
-	CodePassphraseRequired: func(_, _ string) string { return "This private key is protected by a passphrase; enter it" },
-	CodeHostNotFound:       func(_, _ string) string { return "Can't find this device (couldn't resolve the address)" },
-	CodeUnreachable:        func(_, _ string) string { return "Network unreachable" },
-	CodeTimeout:            func(_, _ string) string { return "Connection timed out" },
-	CodeRefused:            func(_, _ string) string { return "Connection refused (no SSH service on that port)" },
+	CodeMissingHostKey:        func(a, _ string) string { return "“" + a + "” has no saved host key fingerprint" },
+	CodeCorruptHostKey:        func(_, _ string) string { return "The saved host key fingerprint is invalid" },
+	CodeDisconnected:          func(_, _ string) string { return "Connection closed" },
+	CodePassphraseRequired:    func(_, _ string) string { return "This private key is protected by a passphrase; enter it" },
+	CodeHostNotFound:          func(_, _ string) string { return "Can't find this device (couldn't resolve the address)" },
+	CodeUnreachable:           func(_, _ string) string { return "Network unreachable" },
+	CodeTimeout:               func(_, _ string) string { return "Connection timed out" },
+	CodeRefused:               func(_, _ string) string { return "Connection refused (no SSH service on that port)" },
 	CodeNoCommonAlgorithm: func(_, d string) string {
 		return "Couldn't negotiate a common encryption algorithm with the server: " + d
 	},

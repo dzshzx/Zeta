@@ -30,7 +30,6 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"probe.via", "add", "remove", "open", "new", "close", "list", "backend",
 		"device.add", "device.setkey", "device.setvia", "device.trust_hostkey", "device.clear_key", "device.check",
 		"dirpicker.open", "dirpicker.go", "dirpicker.set", "dirpicker.confirm", "dirpicker.close", "device.setcwd",
-		"local.set_env", "local.clear_env", "local.config_hosts", "local.ensure_helper",
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.suggest", "composer.complete", "composer.settings_command",
 		"core", "claudecfg.defaults", "claudecfg.effort", "claudecfg.local", "claudecfg.setlocal", "claudecfg.models",
@@ -45,7 +44,8 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"bg.list", "bg.watch", "state", "state.snapshot", "resync",
 		"device.listdir", "device.dirshortcuts", "device.checkdir",
 		"claudecfg.agy.read", "claudecfg.agy.update",
-		"local.set_timezone",
+		"local.set_timezone", "local.set_env", "local.clear_env", "local.drop_conversations",
+		"local.set_shared_folders", "local.config_hosts", "local.ensure_helper",
 		"sort",
 	} {
 		if slices.Contains(methods, deleted) {
@@ -265,12 +265,10 @@ func androidState() State {
 	return State{
 		Seq: 7,
 		Devices: []Device{
-			{ID: "local", Name: "本机", CustomName: "手机 Debian", Home: "/home/zeta", DefaultCwd: "/workspace", DefaultHarness: "claude", NeedsDebian: true},
-			{ID: "dev-2", Name: "pc", Hostname: "pc-host", Target: "me@pc", Home: "/home/me", Fingerprint: "SHA256:def", Via: "debian", DefaultHarness: "agy", NeedsDebian: true},
+			{ID: "dev-2", Name: "pc", Hostname: "pc-host", Target: "me@pc", Home: "/home/me", Fingerprint: "SHA256:def", Via: "direct", DefaultHarness: "agy"},
 		},
-		LocalName: "我的手机",
-		Listed:    "",
-		Backend:   "dev-2",
+		Listed:  "",
+		Backend: "dev-2",
 		Sessions: []Session{{
 			Backend: "dev-2", ID: "s2", Harness: "agy", Title: "整理笔记", Place: "notes", Updated: 1700000002000,
 			File: "/home/me/.gemini/antigravity/conversations/s2.pb", Cwd: "/home/me/notes",
@@ -286,7 +284,6 @@ func androidState() State {
 }
 
 func androidDelta() StateDelta {
-	localName := "新手机名"
 	bg := Chat{
 		ConvID: "c-8", Backend: "dev-2", Session: "s3", Harness: "agy", Title: "后台跑测试", Cwd: "/home/me/notes",
 		Connected: true, Busy: false, Items: []chat.ItemsChange{},
@@ -295,7 +292,6 @@ func androidDelta() StateDelta {
 		Seq:            8,
 		BaseSeq:        7,
 		Cursor:         "eyJzIjo4fQ",
-		LocalName:      &localName,
 		Conversations:  []Chat{bg},
 		RemovedConvIDs: []string{"c-9"},
 	}
@@ -367,28 +363,6 @@ func TestSwarmContract(t *testing.T) {
 	}
 	if !reflect.DeepEqual(reply, decoded) {
 		t.Fatalf("SwarmEarlierReply 往返不一致：\nwant: %+v\ngot:  %+v", reply, decoded)
-	}
-
-	for _, sample := range []ConfigHostsReply{
-		{Hosts: []string{}},
-		{Hosts: []string{"dev-box", "prod-box"}},
-	} {
-		raw, err := json.Marshal(sample)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(sample.Hosts) == 0 && string(raw) != `{"hosts":[]}` {
-			t.Fatalf("empty ConfigHostsReply = %s, want {\"hosts\":[]}", raw)
-		}
-		var out ConfigHostsReply
-		dec := json.NewDecoder(bytes.NewReader(raw))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&out); err != nil {
-			t.Fatalf("ConfigHostsReply 严格解码失败：%v", err)
-		}
-		if !reflect.DeepEqual(sample, out) {
-			t.Fatalf("ConfigHostsReply 往返不一致：want=%+v got=%+v", sample, out)
-		}
 	}
 }
 

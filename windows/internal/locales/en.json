@@ -895,7 +895,7 @@
   "diagEnvSystem": "System",
   "diagEnvZoom": "Zoom",
   "diagEnvDevice": "Device {name}",
-  "diagEnvHost": "Address {target} · {via, select, direct {direct SSH} debian {via the phone's Debian} other {via {via}}} · private key {key} · connection {connection} · hostname {hostname} · fingerprint {fingerprint} · default working directory {cwd}",
+  "diagEnvHost": "Address {target} · {via, select, direct {direct SSH} other {via {via}}} · private key {key} · connection {connection} · hostname {hostname} · fingerprint {fingerprint} · default working directory {cwd}",
   "diagEnvKeyFromConfig": "from ~/.ssh/config",
   "diagEnvOn": "on",
   "diagEnvOff": "off",

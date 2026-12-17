@@ -1,4 +1,4 @@
-// Package hubtest 是测试用的轻量设备端口桩（实现 hub.Connector、hub.Files、hub.SSHConfig 与 hub.LocalEnv）：
+// Package hubtest 是测试用的轻量设备端口桩（实现 hub.Connector、hub.Files 与 hub.SSHConfig）：
 // 不连 SSH，探测照预先给的结果答，会话列表由测试推，对话与大块连接采用内存 RPC 桩。只给测试用。
 package hubtest
 
@@ -64,7 +64,7 @@ func (r RecordedCall) String() string { return r.Host + " " + r.Method + " " + r
 // 分为三类桩数据：
 //   - 连接与探测（hub.Connector）：Probes、OnChat、OnRPC 与 Handle 登记表；
 //   - 文件传输与路径检查（hub.Files）：DirProblems、DirCheckErr、Paths；
-//   - 可选平台扩展（hub.SSHConfig / hub.LocalEnv）：Config、ConfigErr、KeyList。
+//   - 可选平台扩展（hub.SSHConfig）：Config、ConfigErr、KeyList。
 type Devices struct {
 	// 连接与探测桩
 	Probes map[string]Probe
@@ -80,33 +80,30 @@ type Devices struct {
 	Paths         map[string]hostlink.PathKind
 	DownloadFiles map[string][]byte
 
-	// 可选平台扩展桩（SSHConfig / LocalEnv）
+	// 可选平台扩展桩（SSHConfig）
 	Config    []string
 	ConfigErr error
 	KeyList   []string
 
-	mu              sync.Mutex
-	hostKey         string
-	handlers        map[string]RPCHandler
-	coreSettings    map[string]sessionproto.CoreSettings
-	rpcCalls        []RecordedCall
-	watchers        []*watcher
-	opened          map[string]int
-	retained        []string
-	retainedDropped [][]string
-	dropped         [][]string
-	idleDropped     [][]string
-	sharedFolders   []hostlink.SharedFolder
-	timeZone        string
-	probed          []string
-	probedVias      []string
-	probedKeys      []string
-	chats           []*ChatLink
-	bulks           []*ChatLink
-	checked         []string
-	uploaded        []host.Upload
-	removed         []string
-	removedMore     *sync.Cond
+	mu           sync.Mutex
+	hostKey      string
+	handlers     map[string]RPCHandler
+	coreSettings map[string]sessionproto.CoreSettings
+	rpcCalls     []RecordedCall
+	watchers     []*watcher
+	opened       map[string]int
+	retained     []string
+	dropped      int
+	idleDropped  [][]string
+	timeZone     string
+	probed       []string
+	probedKeys   []string
+	chats        []*ChatLink
+	bulks        []*ChatLink
+	checked      []string
+	uploaded     []host.Upload
+	removed      []string
+	removedMore  *sync.Cond
 }
 
 // Probe 是一次探测的结果。
@@ -242,15 +239,23 @@ func (d *Devices) FetchHostKey(_ context.Context, target string) (sshlink.HostKe
 	return sshlink.HostKeyInfo{HostKey: hk, Fingerprint: sshlink.Fingerprint(hk)}, nil
 }
 
-func (d *Devices) Probe(target, expected, key string) (host.Found, error) {
-	return d.ProbeVia(target, sshlink.ViaDirect, expected, key)
+func (d *Devices) Probe(target, _, key string) (host.Found, error) {
+	d.mu.Lock()
+	d.probed = append(d.probed, target)
+	d.probedKeys = append(d.probedKeys, key)
+	p, ok := d.Probes[target]
+	d.mu.Unlock()
+	if !ok {
+		return d.Found(target), nil
+	}
+	return p.Found, p.Err
 }
 
 func (d *Devices) ProbeVerified(_ context.Context, target, expected, key string) (host.Found, error) {
 	if strings.TrimSpace(expected) == "" {
 		return host.Found{}, errors.New("expected host key is required")
 	}
-	f, err := d.ProbeVia(target, sshlink.ViaDirect, expected, key)
+	f, err := d.Probe(target, expected, key)
 	if err != nil {
 		return host.Found{}, err
 	}
@@ -260,52 +265,24 @@ func (d *Devices) ProbeVerified(_ context.Context, target, expected, key string)
 	return f, nil
 }
 
-func (d *Devices) ProbeVia(target, via, _, key string) (host.Found, error) {
-	d.mu.Lock()
-	d.probed = append(d.probed, target)
-	d.probedVias = append(d.probedVias, via)
-	d.probedKeys = append(d.probedKeys, key)
-	p, ok := d.Probes[target]
-	d.mu.Unlock()
-	if !ok {
-		f := d.Found(target)
-		if via == sshlink.ViaDebian {
-			f.HostKey = ""
-		}
-		return f, nil
-	}
-	return p.Found, p.Err
-}
-
-// ProbedKeys 返回每次 ProbeVia 传入的 key，按先后。
+// ProbedKeys 返回每次 Probe 传入的 key，按先后。
 func (d *Devices) ProbedKeys() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return slices.Clone(d.probedKeys)
 }
 
-// ProbedVias 返回每次 ProbeVia 传入的 via，按先后。
-func (d *Devices) ProbedVias() []string {
+func (d *Devices) DropAll() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return slices.Clone(d.probedVias)
+	d.dropped++
 }
 
-func (d *Devices) DropAll(targets ...string) {
+// Dropped 返回 DropAll 被调用的次数。
+func (d *Devices) Dropped() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.dropped = append(d.dropped, slices.Clone(targets))
-}
-
-// Dropped 返回每次 DropAll 收到的经 Debian 目标清单，按先后。
-func (d *Devices) Dropped() [][]string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	out := make([][]string, len(d.dropped))
-	for i, item := range d.dropped {
-		out[i] = slices.Clone(item)
-	}
-	return out
+	return d.dropped
 }
 
 func (d *Devices) DropIdle(ids ...string) {
@@ -323,23 +300,6 @@ func (d *Devices) IdleDropped() [][]string {
 		out[i] = slices.Clone(item)
 	}
 	return out
-}
-
-func (d *Devices) SetLocal(*hostlink.DebianEnv) {}
-
-func (d *Devices) SetLocalConfig(hostlink.DebianConfig) {}
-
-func (d *Devices) SetLocalSharedFolders(folders []hostlink.SharedFolder) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.sharedFolders = slices.Clone(folders)
-}
-
-// SharedFolders 返回最近一次设置的共享文件夹列表。
-func (d *Devices) SharedFolders() []hostlink.SharedFolder {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return slices.Clone(d.sharedFolders)
 }
 
 func (d *Devices) SetTimeZone(tz string) {
@@ -362,20 +322,14 @@ func (d *Devices) Probed() []string {
 	return slices.Clone(d.probed)
 }
 
-// ConfigHosts 见 hub.SSHConfig / hub.LocalEnv。
+// ConfigHosts 见 hub.SSHConfig。
 func (d *Devices) ConfigHosts() ([]string, error) { return slices.Clone(d.Config), d.ConfigErr }
-
-// EnsureLocalHelper 见 hub.LocalEnv：假设备不装，答一个固定的路径。
-func (d *Devices) EnsureLocalHelper() (string, error) {
-	return ".cache/zeta-dev/bin/zeta-helper-0000000000000000", nil
-}
 
 func (d *Devices) Keys() []string { return slices.Clone(d.KeyList) }
 
-func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
+func (d *Devices) Retain(ids []string) {
 	d.mu.Lock()
 	d.retained = slices.Clone(ids)
-	d.retainedDropped = append(d.retainedDropped, slices.Clone(dropDebianTargets))
 	d.mu.Unlock()
 }
 
@@ -384,17 +338,6 @@ func (d *Devices) Retained() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.retained
-}
-
-// RetainedDropped 返回每次 Retain 收到的待关闭经 Debian 目标清单，按先后。
-func (d *Devices) RetainedDropped() [][]string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	out := make([][]string, len(d.retainedDropped))
-	for i, item := range d.retainedDropped {
-		out[i] = slices.Clone(item)
-	}
-	return out
 }
 
 type watcher struct {

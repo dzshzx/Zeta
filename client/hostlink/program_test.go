@@ -258,44 +258,38 @@ func TestUploadLimitFollowsSize(t *testing.T) {
 	}
 }
 
-func TestDownloadComesFirstUnlessSameDevice(t *testing.T) {
+func TestDownloadComesFirstBeforeUpload(t *testing.T) {
 	const url = "https://example.com/zeta-helper-linux-amd64.gz"
-	for _, same := range []bool{false, true} {
-		p := NewProgram(ZetaHelper, map[string][]byte{"amd64": []byte("x")})
-		p.Download = func(arch string) string { return "https://example.com/zeta-helper-linux-" + arch + ".gz" }
-		installed := false
-		host := &scripted{answer: func(run scriptedRun) sshlink.Result {
-			switch {
-			case strings.Contains(run.command, url):
-				return sshlink.Result{Code: 1, Stderr: "curl: (22) The requested URL returned error: 404\n"}
-			case run.sent > 0:
-				installed = true
-				return sshlink.Result{}
-			case installed:
-				return sshlink.Result{}
-			}
-			return missingAMD64
-		}}
-		shell := NewShellWithTransport(host, testName)
-		shell.SameDevice = same
-		if r, err := p.Ensure(shell); err != nil || r.Code != 0 {
-			t.Fatalf("同一台设备=%v：%v %+v", same, err, r)
-		}
-		var downloads []scriptedRun
-		for _, run := range host.runs {
-			if strings.Contains(run.command, url) {
-				downloads = append(downloads, run)
-			}
-		}
+	p := NewProgram(ZetaHelper, map[string][]byte{"amd64": []byte("x")})
+	p.Download = func(arch string) string { return "https://example.com/zeta-helper-linux-" + arch + ".gz" }
+	installed := false
+	host := &scripted{answer: func(run scriptedRun) sshlink.Result {
 		switch {
-		case same && len(downloads) != 0:
-			t.Errorf("那边就在这台设备上，还是让它下载了 %d 次", len(downloads))
-		case !same && (len(downloads) != 1 || downloads[0].plain || downloads[0].sent != 0):
-			t.Errorf("要在登录 shell 里下载一次：%+v", downloads)
+		case strings.Contains(run.command, url):
+			return sshlink.Result{Code: 1, Stderr: "curl: (22) The requested URL returned error: 404\n"}
+		case run.sent > 0:
+			installed = true
+			return sshlink.Result{}
+		case installed:
+			return sshlink.Result{}
 		}
-		if len(host.uploads()) != 1 {
-			t.Errorf("同一台设备=%v：传了 %d 次，要 1 次", same, len(host.uploads()))
+		return missingAMD64
+	}}
+	shell := NewShellWithTransport(host, testName)
+	if r, err := p.Ensure(shell); err != nil || r.Code != 0 {
+		t.Fatalf("%v %+v", err, r)
+	}
+	var downloads []scriptedRun
+	for _, run := range host.runs {
+		if strings.Contains(run.command, url) {
+			downloads = append(downloads, run)
 		}
+	}
+	if len(downloads) != 1 || downloads[0].plain || downloads[0].sent != 0 {
+		t.Errorf("要在登录 shell 里下载一次：%+v", downloads)
+	}
+	if len(host.uploads()) != 1 {
+		t.Errorf("传了 %d 次，要 1 次", len(host.uploads()))
 	}
 }
 

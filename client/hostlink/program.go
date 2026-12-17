@@ -38,8 +38,7 @@ var Arches = []string{"arm64", "amd64"}
 
 // Program 是带到设备上跑的 Go 程序（zeta-helper），带 arm64、amd64 两份。
 // 程序不随每条命令传：第一次用时装到那边的 ~/.cache/<ZETA_NAME>/bin/<程序名>-<版本>，之后直接执行装好的。版本是两份程序内容的哈希，
-// 各端都经 Ensure 装（手机端自己跑的单次子命令经中枢的 local.ensure_helper，见 app/.../core/LinuxShell.kt 的 LocalHelper），
-// 装到同一路径、守同一套留几份和链接的规则。
+// 各端都经 Ensure 装，装到同一路径、守同一套留几份和链接的规则。
 // 装的时候那边先自己下载（Download 给了地址时），下不动再由这一头传过去，见 Ensure。
 type Program struct {
 	Name    string
@@ -150,7 +149,7 @@ const (
 
 // Ensure 确认 s 那台上装好了 p（没装就装上）：要自己起进程（serve）之前用。装好了是退出码 0 的结果。
 // 装的时候那边先自己从 Download 的地址下载：主机的网络通常比这一头（手机的蜂窝网络）快得多。下不动（没有地址、那边连不上下载站、
-// 太慢）再由这一头把带着的那一份压缩后传过去；那边就在这台设备上（Shell.SameDevice）时不下载，直接传。同一台上同时要装的排队，后到的等前一个装完直接用：不然会话列表、对话的几条连接各传一遍，
+// 太慢）再由这一头把带着的那一份压缩后传过去。同一台上同时要装的排队，后到的等前一个装完直接用：不然会话列表、对话的几条连接各传一遍，
 // 挤在同一条上行上。
 func (p *Program) Ensure(s Shell) (sshlink.Result, error) {
 	return p.EnsureContext(context.Background(), s)
@@ -193,7 +192,7 @@ func (p *Program) installContext(ctx context.Context, s Shell, arch string, bina
 	if err != nil {
 		return sshlink.Result{}, err
 	}
-	if p.Download != nil && !s.SameDevice {
+	if p.Download != nil {
 		if url := p.Download(arch); url != "" {
 			// 时限跟着要下的大小走：按 curl 不放弃的最低速度也下得完，不在快下完时被结束、白等一场再改由这一头传
 			limit := downloadSetup + time.Duration(len(packed))*time.Second/slowestDownload

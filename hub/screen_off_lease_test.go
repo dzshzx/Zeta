@@ -8,7 +8,6 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub/hubtest"
-	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 func boolPtr(v bool) *bool { return &v }
@@ -278,8 +277,8 @@ func TestKeepAliveAndLocalProtectedOnScreenOff(t *testing.T) {
 		t.Fatalf("KeepAlive 对话在锁屏时不应被停泊或移除: %+v", ch)
 	}
 	for _, batch := range d.IdleDropped() {
-		if slices.Contains(batch, id) || slices.Contains(batch, settings.Local) {
-			t.Fatalf("DropIdle 不得包含活跃 KeepAlive 主机或 local: %v", batch)
+		if slices.Contains(batch, id) {
+			t.Fatalf("DropIdle 不得包含活跃 KeepAlive 主机: %v", batch)
 		}
 	}
 }

@@ -74,7 +74,7 @@ func TestDecodeHostsKeepsWhatKotlinKeeps(t *testing.T) {
 	for _, h := range hosts {
 		ids = append(ids, h.ID)
 	}
-	if want := []string{"r-1", "r-2", "r-3", "r-9"}; !reflect.DeepEqual(ids, want) {
+	if want := []string{"r-1", "r-2", "r-9"}; !reflect.DeepEqual(ids, want) {
 		t.Fatalf("ids %v, want %v", ids, want)
 	}
 	if h := hosts[0]; h.CustomName != "" || h.Name() != "zeta@box" || h.DefaultCwd != "/work" || h.Key != "~/.ssh/k" {
@@ -82,9 +82,6 @@ func TestDecodeHostsKeepsWhatKotlinKeeps(t *testing.T) {
 	}
 	if h := hosts[1]; h.CustomName != "工作站" || h.Hostname != "ws" || h.DefaultCwd != "" || h.Name() != "工作站" {
 		t.Errorf("r-2 = %+v", h)
-	}
-	if h := hosts[2]; h.Via != ViaDebian || h.HostKey != "" || h.Key != "" {
-		t.Errorf("r-3 = %+v", h)
 	}
 	if DecodeHosts("not json") != nil || DecodeHosts("") != nil {
 		t.Error("a broken list decodes to hosts")

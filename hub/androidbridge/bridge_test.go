@@ -29,7 +29,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/assets/helperbin"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/mobile"
-	"github.com/dzshzx/Zeta/hub/settings"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -74,7 +73,7 @@ func startHarnessWithDevices(t *testing.T, dev *hubtest.Devices, wrap func(*hubt
 		log.SetFlags(origLogFlags)
 	})
 
-	injected := hub.Ports{Conn: dev, Files: dev, Local: dev}
+	injected := hub.Ports{Conn: dev, Files: dev}
 	if wrap != nil {
 		injected = wrap(dev)
 	}
@@ -340,7 +339,7 @@ func TestRegisteredMethodsContract(t *testing.T) {
 	if !slices.IsSorted(methods) {
 		t.Fatalf("RegisteredMethods not sorted: %v", methods)
 	}
-	for _, want := range []string{"answer", "call", "drop_all", "drop_key", "init", "parse_key", "parse_ssh_config", "probe_candidates", "shutdown"} {
+	for _, want := range []string{"answer", "call", "drop_all", "drop_key", "init", "parse_key", "set_lang", "shutdown"} {
 		if !slices.Contains(methods, want) {
 			t.Fatalf("missing method %q in %v", want, methods)
 		}
@@ -370,9 +369,6 @@ func TestBridgeInitCallDeltaAndSnapshot(t *testing.T) {
 		"assets_dir":  assetsDir,
 		"asset_files": map[string]string{"zeta-helper/linux-arm64": overrideFile},
 		"timezone":    "Asia/Shanghai",
-		"shared_folders": []hostlink.SharedFolder{
-			{Name: "dl", Source: "/sdcard/Download"},
-		},
 	})
 	if !initRes.OK || initRes.Seq == 0 {
 		t.Fatalf("init result: %+v", initRes)
@@ -383,8 +379,8 @@ func TestBridgeInitCallDeltaAndSnapshot(t *testing.T) {
 	if data, err := helperbin.Read("zeta-helper/linux-arm64"); err != nil || string(data) != "helper-bytes" {
 		t.Fatalf("asset_files read failed: data=%q err=%v", data, err)
 	}
-	if h.dev.TimeZone() != "Asia/Shanghai" || len(h.dev.SharedFolders()) != 1 {
-		t.Fatalf("tz=%q shared=%+v", h.dev.TimeZone(), h.dev.SharedFolders())
+	if h.dev.TimeZone() != "Asia/Shanghai" {
+		t.Fatalf("tz=%q", h.dev.TimeZone())
 	}
 
 	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
@@ -410,7 +406,7 @@ func TestBridgeInitCallDeltaAndSnapshot(t *testing.T) {
 	}
 
 	h.request(map[string]any{"method": "drop_all"})
-	if len(h.dev.Dropped()) == 0 {
+	if h.dev.Dropped() == 0 {
 		t.Fatal("drop_all did not reach devices")
 	}
 }
@@ -563,79 +559,6 @@ func TestBridgeBackgroundUnattendedEventsOnTheWire(t *testing.T) {
 	}
 }
 
-func TestBridgeLocalEnvStatus(t *testing.T) {
-	h := startHarness(t)
-	h.initDefault(nil)
-
-	dp := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@direct", "via": sshlink.ViaDirect}))
-	h.call("add", map[string]any{"token": dp.Token})
-	bp := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "deb-host", "via": sshlink.ViaDebian}))
-	h.call("add", map[string]any{"token": bp.Token})
-
-	findDevice := func(st mobile.State, id string) (mobile.Device, bool) {
-		for _, d := range st.Devices {
-			if d.ID == id {
-				return d, true
-			}
-		}
-		return mobile.Device{}, false
-	}
-
-	var directID, debID string
-	st0, _ := h.fullState()
-	for _, d := range st0.Devices {
-		switch d.Target {
-		case "me@direct":
-			directID = d.ID
-		case "deb-host":
-			debID = d.ID
-		}
-	}
-
-	if _, ok := findDevice(st0, settings.Local); ok {
-		t.Fatalf("local should not appear before set_env: %+v", st0.Devices)
-	}
-	if d, ok := findDevice(st0, debID); !ok || !d.NeedsDebian || d.Unavailable == "" {
-		t.Fatalf("ViaDebian device before env: ok=%v dev=%+v", ok, d)
-	}
-	if d, ok := findDevice(st0, directID); !ok || d.NeedsDebian || d.Unavailable != "" {
-		t.Fatalf("ViaDirect device before env: ok=%v dev=%+v", ok, d)
-	}
-
-	st := decodeAs[mobile.LocalStatus](t, h.call("local.set_env", map[string]any{
-		"rootfs": hostlink.DebianOwnRootfs,
-		"user":   "zeta",
-		"uid":    1000,
-		"gid":    1000,
-		"home":   "/home/zeta",
-	}))
-	if !st.Ready || st.Unavailable != "" {
-		t.Fatalf("local not ready after set_env: %+v", st)
-	}
-	st1, _ := h.fullState()
-	if d, ok := findDevice(st1, settings.Local); !ok || !d.NeedsDebian || d.Unavailable != "" {
-		t.Fatalf("local device after set_env: ok=%v dev=%+v", ok, d)
-	}
-	if d, ok := findDevice(st1, debID); !ok || d.Unavailable != "" {
-		t.Fatalf("ViaDebian device after set_env: ok=%v dev=%+v", ok, d)
-	}
-
-	cleared := decodeAs[mobile.LocalStatus](t, h.call("local.clear_env", nil))
-	if cleared.Ready || cleared.Unavailable == "" {
-		t.Fatalf("expected local unusable after clear_env: %+v", cleared)
-	}
-	st2, _ := h.fullState()
-	if _, ok := findDevice(st2, settings.Local); ok {
-		t.Fatalf("local should be removed after clear_env: %+v", st2.Devices)
-	}
-	if d, ok := findDevice(st2, debID); !ok || d.Unavailable == "" {
-		t.Fatalf("ViaDebian device after clear_env: ok=%v dev=%+v", ok, d)
-	}
-	if d, ok := findDevice(st2, directID); !ok || d.Unavailable != "" {
-		t.Fatalf("ViaDirect device after clear_env: ok=%v dev=%+v", ok, d)
-	}
-}
-
 func (h *harness) startSSHCallbackResponder(t *testing.T, pemText string, sshPub ssh.PublicKey, privRaw ed25519.PrivateKey) *atomic.Int32 {
 	t.Helper()
 	var importedCalls atomic.Int32
@@ -696,17 +619,6 @@ func TestBridgeSSHCallbacksAndHelpers(t *testing.T) {
 	repOK := decodeAs[parseKeyReply](t, h.requestRaw(map[string]any{"method": "parse_key", "key_text": encPEM, "passphrase": "pw123"}))
 	if repOK.Problem != "" || repOK.PEM == "" || repOK.Fingerprint == "" || repOK.Algorithm != "ssh-ed25519" {
 		t.Fatalf("parse_key ok failed: %+v", repOK)
-	}
-
-	repCfg := decodeAs[parseSSHConfigReply](t, h.requestRaw(map[string]any{
-		"method":       "parse_ssh_config",
-		"target":       "devbox",
-		"ssh_g_output": "hostname 10.0.0.5\nuser alice\nport 2222\nidentityfile ~/.ssh/id_ed25519\n",
-		"home":         "/home/zeta",
-		"local_user":   "zeta",
-	}))
-	if repCfg.Problem != "" || repCfg.Target != "alice@10.0.0.5:2222" || repCfg.Port != 2222 {
-		t.Fatalf("parse_ssh_config failed: %+v", repCfg)
 	}
 
 	h.mu.Lock()
@@ -774,8 +686,8 @@ type blockingDropDevices struct {
 	wg      sync.WaitGroup
 }
 
-func (d *blockingDropDevices) DropAll(targets ...string) {
-	d.Devices.DropAll(targets...)
+func (d *blockingDropDevices) DropAll() {
+	d.Devices.DropAll()
 	d.once.Do(func() {
 		d.wg.Add(1)
 		go func() {
@@ -786,8 +698,7 @@ func (d *blockingDropDevices) DropAll(targets ...string) {
 	})
 }
 
-func (d *blockingDropDevices) WaitCleanup() { d.wg.Wait() }
-func (d *blockingDropDevices) Close()       { d.wg.Wait() }
+func (d *blockingDropDevices) Close() { d.wg.Wait() }
 
 func TestBridgeDropAllDoesNotBlockCoreLoop(t *testing.T) {
 	entered := make(chan struct{})
@@ -800,11 +711,11 @@ func TestBridgeDropAllDoesNotBlockCoreLoop(t *testing.T) {
 		}
 	})
 	h := startHarnessWithDevices(t, hubtest.NewDevices(), func(d *hubtest.Devices) hub.Ports {
-		return hub.Ports{Conn: &blockingDropDevices{Devices: d, entered: entered, release: release}, Files: d, Local: d}
+		return hub.Ports{Conn: &blockingDropDevices{Devices: d, entered: entered, release: release}, Files: d}
 	})
 	h.initDefault(nil)
 
-	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "deb-box", "via": sshlink.ViaDebian}))
+	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
 	h.call("add", map[string]any{"token": p.Token})
 
 	dropDone := make(chan struct{})
@@ -826,7 +737,7 @@ func TestBridgeDropAllDoesNotBlockCoreLoop(t *testing.T) {
 	}()
 	select {
 	case snap := <-snapDone:
-		if len(snap.Devices) != 1 || snap.Devices[0].Target != "deb-box" {
+		if len(snap.Devices) != 1 || snap.Devices[0].Target != "me@box" {
 			t.Fatalf("unexpected snapshot while drop_all blocked: %+v", snap.Devices)
 		}
 	case <-time.After(2 * time.Second):
@@ -839,9 +750,8 @@ func TestBridgeDropAllDoesNotBlockCoreLoop(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("drop_all did not finish after release")
 	}
-	dropped := h.dev.Dropped()
-	if len(dropped) == 0 || !slices.Equal(dropped[0], []string{"deb-box"}) {
-		t.Fatalf("unexpected dropped targets: %+v", dropped)
+	if h.dev.Dropped() == 0 {
+		t.Fatalf("expected drop_all to reach devices")
 	}
 }
 
@@ -880,7 +790,7 @@ func TestBridgeSSHErrorsFollowLanguage(t *testing.T) {
 	auth := h.auth
 	h.mu.Unlock()
 
-	check := func(lang, wantPass, wantBadKey, wantMissingHost, wantDirect, wantRejected string) {
+	check := func(lang, wantPass, wantBadKey, wantDirect, wantRejected string) {
 		t.Helper()
 		h.request(map[string]any{"method": "set_lang", "lang": lang})
 
@@ -891,14 +801,6 @@ func TestBridgeSSHErrorsFollowLanguage(t *testing.T) {
 		repBad := decodeAs[parseKeyReply](t, h.requestRaw(map[string]any{"method": "parse_key", "key_text": "not-a-key"}))
 		if repBad.Problem != wantBadKey {
 			t.Errorf("%s parse_key bad = %q, want %q", lang, repBad.Problem, wantBadKey)
-		}
-		repCfg := decodeAs[parseSSHConfigReply](t, h.requestRaw(map[string]any{
-			"method":       "parse_ssh_config",
-			"target":       "devbox",
-			"ssh_g_output": "user alice\n",
-		}))
-		if repCfg.Problem != wantMissingHost {
-			t.Errorf("%s parse_ssh_config = %q, want %q", lang, repCfg.Problem, wantMissingHost)
 		}
 		if _, err := auth.Resolve("bad-target", ""); err == nil || sshlink.Describe(err) != wantDirect {
 			t.Errorf("%s Resolve(bad-target) = %v, want %q", lang, err, wantDirect)
@@ -913,7 +815,6 @@ func TestBridgeSSHErrorsFollowLanguage(t *testing.T) {
 		"zh-Hans",
 		"私钥受密码保护，请输入密码",
 		"无法读取私钥（格式不对或密码有误）",
-		"SSH 配置中缺少 devbox 的 HostName",
 		"地址格式为 用户@主机；端口不是 22 时写成 用户@主机:端口",
 		"服务器未接受 Zeta 的公钥：请将其添加到该设备的 ~/.ssh/authorized_keys",
 	)
@@ -921,7 +822,6 @@ func TestBridgeSSHErrorsFollowLanguage(t *testing.T) {
 		"en",
 		"This private key is protected by a passphrase; enter it",
 		"Couldn't read the private key (invalid format or wrong passphrase)",
-		"SSH config for devbox is missing HostName",
 		"Use user@host, or user@host:port if the port isn't 22",
 		"The server rejected Zeta's public key. Add it to ~/.ssh/authorized_keys on that device.",
 	)
@@ -1532,7 +1432,7 @@ func TestBridgePendingMatchedFlushedAfterInit(t *testing.T) {
 			onKeyMatched("", "ignored")
 			onKeyMatched(hostID, "")
 			onKeyMatched(hostID, "k-preinit")
-			return hub.Ports{Conn: dev2, Files: dev2, Local: dev2}, nil, nil
+			return hub.Ports{Conn: dev2, Files: dev2}, nil, nil
 		},
 	}
 	go func() {

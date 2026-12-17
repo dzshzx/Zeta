@@ -24,7 +24,7 @@ type MemoryCandidate struct {
 	Passphrase string
 	// Signer 非 nil 时直接用该签名器（例如已有密钥库或 Zeta 自己的密钥）；否则从 PEM 解析。
 	Signer ssh.Signer
-	// External 为真表示来自外部文件（如 Debian ~/.ssh），探测成功后需由调用方保存进密钥库。
+	// External 为真表示来自外部文件，探测成功后需由调用方保存进密钥库。
 	External bool
 }
 

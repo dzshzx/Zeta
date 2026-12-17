@@ -32,7 +32,7 @@ func TestNewOnOtherBackendWithCwdOpensOnce(t *testing.T) {
 	}
 	var id string
 	for _, dev := range fullState(t, c).Devices {
-		if dev.ID != c.hub.Backend() && dev.ID != "local" {
+		if dev.ID != c.hub.Backend() {
 			id = dev.ID
 		}
 	}

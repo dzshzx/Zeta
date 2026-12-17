@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/hub/chat"
-	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 const defaultAwayParkDelay = 5 * time.Second
@@ -26,8 +25,6 @@ const (
 	LeasePhoneInFlight
 	// LeaseRPCInFlight：存在在途 Remote.Core RPC、bulkLink 请求或分支操作。
 	LeaseRPCInFlight
-	// LeaseLocalDebian：本机 Debian 存在活跃对话或 KeepAlive 任务，与远端锁屏断连完全隔离。
-	LeaseLocalDebian
 )
 
 func (l HostLease) Has(f HostLease) bool { return l&f != 0 }
@@ -81,11 +78,7 @@ func (h *Hub) HostLeases(id string) HostLease {
 		if !activeEntry {
 			continue
 		}
-		if id == settings.Local {
-			leases |= LeaseLocalDebian
-		} else {
-			leases |= LeaseRemoteActive
-		}
+		leases |= LeaseRemoteActive
 	}
 	return leases
 }
@@ -251,7 +244,7 @@ func (h *Hub) parkEntry(e *convEntry, dropIdle bool) {
 	if h.canDropHostConnOnPark(e.backend, conv) {
 		h.closeConn(e.backend)
 		h.closeIdleBulk(e.backend)
-		if dropIdle && e.backend != settings.Local && h.silent.Load() {
+		if dropIdle && h.silent.Load() {
 			h.conn.DropIdle(e.backend)
 		}
 		return
@@ -389,7 +382,7 @@ func (h *Hub) reconcileAllHosts() {
 	}
 	var idleRemote []string
 	for id := range seen {
-		if h.reconcileHostLocked(id) && id != settings.Local {
+		if h.reconcileHostLocked(id) {
 			idleRemote = append(idleRemote, id)
 		}
 	}
@@ -402,13 +395,13 @@ func (h *Hub) reconcileHost(id string) {
 	if h.grace.Load() || !h.away.Load() {
 		return
 	}
-	if h.reconcileHostLocked(id) && id != settings.Local && h.silent.Load() {
+	if h.reconcileHostLocked(id) && h.silent.Load() {
 		h.conn.DropIdle(id)
 	}
 }
 
 func (h *Hub) reconcileHostLocked(id string) bool {
-	if h.silent.Load() && id != settings.Local {
+	if h.silent.Load() {
 		for _, e := range h.convs.forBackend(id) {
 			if e.status == convReady && e.conv != nil && !e.keepAlive && !isConvActive(e.conv) {
 				h.parkEntry(e, false)

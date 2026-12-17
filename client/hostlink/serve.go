@@ -32,8 +32,6 @@ const PingEvery = 30 * time.Second
 type ServeOptions struct {
 	// Open 起 serve 进程；ctx 随 Serve.Close 取消，用于立即中断在途拨号与握手；起不来时的错误是给人看的原因。
 	Open func(ctx context.Context) (*sshlink.Process, error)
-	// HostID 是目标设备编号（如 "local" 或远程 ID），供 KickRemote 分出本机。
-	HostID string
 	// Subscriptions 是连上、收到招呼后各发一次的方法（重连后也再发一遍，所以先收到的总是整份）。
 	Subscriptions []string
 	// Device 是这个客户端是哪台设备（Windows 的计算机名）：每次连上都先发 core.client 报给核心，核心记下最近是哪台在用哪个对话，
@@ -140,14 +138,12 @@ func (s *Serve) drainKick() {
 	}
 }
 
-// KickRemote 仅唤醒非本机（HostID != LocalBackendID）的 Serve 连接，换网重连时绝不波及本机 Debian。
+// KickRemote 唤醒所有活跃的 Serve 连接（换网重连时调用）。
 func KickRemote() {
 	live.Lock()
-	var matched []*Serve
+	matched := make([]*Serve, 0, len(live.serves))
 	for s := range live.serves {
-		if s.opts.HostID != LocalBackendID {
-			matched = append(matched, s)
-		}
+		matched = append(matched, s)
 	}
 	live.Unlock()
 	for _, s := range matched {

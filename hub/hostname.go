@@ -1,9 +1,6 @@
 package hub
 
-import (
-	"github.com/dzshzx/Zeta/client/hostlink"
-	"github.com/dzshzx/Zeta/hub/settings"
-)
+import "github.com/dzshzx/Zeta/client/hostlink"
 
 func (h *Hub) greeted(id string, hello hostlink.Hello) {
 	h.setHostname(id, hello.Hostname)
@@ -12,9 +9,6 @@ func (h *Hub) greeted(id string, hello hostlink.Hello) {
 }
 
 func (h *Hub) setHostname(id, name string) {
-	if id == settings.Local {
-		return
-	}
 	x, ok := h.Host(id)
 	if name == "" || !ok || x.Hostname == name {
 		return

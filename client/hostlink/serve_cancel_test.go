@@ -17,8 +17,7 @@ func TestServeCloseCancelsInFlightOpen(t *testing.T) {
 	ctxCanceled := make(chan struct{})
 
 	s := StartServe(ServeOptions{
-		Name:   "cancel-test",
-		HostID: "r-1",
+		Name: "cancel-test",
 		Open: func(ctx context.Context) (*sshlink.Process, error) {
 			close(openEntered)
 			<-ctx.Done()
@@ -42,13 +41,12 @@ func TestServeCloseCancelsInFlightOpen(t *testing.T) {
 	}
 }
 
-func TestKickRemoteExcludesLocal(t *testing.T) {
-	var localOpens, remote1Opens, remote2Opens atomic.Int32
-	mk := func(hostID string, counter *atomic.Int32) (*Serve, chan struct{}) {
+func TestKickRemoteWakesActiveServes(t *testing.T) {
+	var remote1Opens, remote2Opens atomic.Int32
+	mk := func(name string, counter *atomic.Int32) (*Serve, chan struct{}) {
 		inBackoff := make(chan struct{}, 4)
 		s := StartServe(ServeOptions{
-			Name:   "kick-" + hostID,
-			HostID: hostID,
+			Name: "kick-" + name,
 			Open: func(ctx context.Context) (*sshlink.Process, error) {
 				n := counter.Add(1)
 				if n == 1 {
@@ -67,14 +65,11 @@ func TestKickRemoteExcludesLocal(t *testing.T) {
 		return s, inBackoff
 	}
 
-	sLocal, localBackoff := mk(LocalBackendID, &localOpens)
-	defer sLocal.Close()
 	sR1, r1Backoff := mk("r-1", &remote1Opens)
 	defer sR1.Close()
 	sR2, r2Backoff := mk("r-2", &remote2Opens)
 	defer sR2.Close()
 
-	<-localBackoff
 	<-r1Backoff
 	<-r2Backoff
 
@@ -88,9 +83,6 @@ func TestKickRemoteExcludesLocal(t *testing.T) {
 	case <-r2Backoff:
 	case <-time.After(2 * time.Second):
 		t.Fatal("KickRemote did not wake r-2")
-	}
-	if got := sLocal.kickSeq.Load(); got != 0 {
-		t.Fatalf("KickRemote must not wake local, kicked %d times", got)
 	}
 }
 

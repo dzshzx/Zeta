@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
-	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
@@ -80,7 +79,7 @@ func TestConnectSwitchIsSaved(t *testing.T) {
 
 func TestSetConnectedOffReleasesChatAndBackground(t *testing.T) {
 	h, d := newSyncHub(t)
-	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	remote := mustAddHost(t, h, "me@srv")
 	h.Start()
 	fgID := h.NewChatOn(remote.ID)
 	bgID := mustOpenBackground(t, h, BackgroundOpenSpec{Backend: remote.ID, SessionID: "sid-bg"})

@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/hub/hubtest"
-	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 func stubDirListings(d *hubtest.Devices, listings map[string]coreapi.Listing, errs *map[string]error) {
@@ -357,44 +356,6 @@ func TestDirPickerStaleAndClosed(t *testing.T) {
 	closedConfirm := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{"picker_id": "dp-unknown"})
 	if !closedConfirm.Closed {
 		t.Fatalf("未知会话 confirm 应返回 closed=true：%+v", closedConfirm)
-	}
-	call[OKReply](t, c, "dirpicker.close", map[string]string{"picker_id": opened.PickerID})
-}
-
-func TestDirPickerConfirmLocalDefaultCwdPersisted(t *testing.T) {
-	c, d := newCore(t)
-	env := map[string]any{
-		"rootfs": hostlink.DebianOwnRootfs, "user": "zeta", "uid": 1000, "gid": 1000,
-		"home": "/home/zeta", "default_cwd": "/home/zeta/a", "display_name": "Pixel 9",
-	}
-	call[LocalStatus](t, c, "local.set_env", env)
-	stubDirListings(d, map[string]coreapi.Listing{
-		"/home/zeta/a": {Path: "/home/zeta/a"},
-		"/home/zeta/c": {Path: "/home/zeta/c"},
-	}, nil)
-
-	opened := call[DirPickerSnapshot](t, c, "dirpicker.open", map[string]string{
-		"id": settings.Local, "mode": "default_cwd", "current": "/home/zeta/a",
-	})
-	call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": opened.PickerID, "action": "reload"})
-	acc := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{"picker_id": opened.PickerID})
-	if acc.ConfirmOutcome != dirConfirmAccept || acc.ConfirmPath != "/home/zeta/a" {
-		t.Fatalf("local default_cwd 应 accept：%+v", acc)
-	}
-	var saved string
-	c.Do(func() { saved = c.hub.LocalCwd() })
-	if saved != "/home/zeta/a" {
-		t.Fatalf("local default_cwd 未落盘保存：got %q want /home/zeta/a", saved)
-	}
-
-	call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": opened.PickerID, "path": "/home/zeta/c"})
-	acc2 := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{"picker_id": opened.PickerID})
-	if acc2.ConfirmOutcome != dirConfirmAccept || acc2.ConfirmPath != "/home/zeta/c" {
-		t.Fatalf("local 新目录应 accept：%+v", acc2)
-	}
-	c.Do(func() { saved = c.hub.LocalCwd() })
-	if saved != "/home/zeta/c" {
-		t.Fatalf("local 新目录未更新 LocalCwd：got %q want /home/zeta/c", saved)
 	}
 	call[OKReply](t, c, "dirpicker.close", map[string]string{"picker_id": opened.PickerID})
 }

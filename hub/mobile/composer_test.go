@@ -605,7 +605,7 @@ func TestComposerCheckPathsParallelPreservesOrder(t *testing.T) {
 		bothIn:  make(chan struct{}),
 		errPath: "/err",
 	}
-	c := New(s, hub.Ports{Conn: base, Files: pd, Local: base}, nil)
+	c := New(s, hub.Ports{Conn: base, Files: pd}, nil)
 	t.Cleanup(c.Close)
 	c.Do(c.hub.Start)
 

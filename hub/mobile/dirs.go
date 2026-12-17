@@ -12,7 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/hub/locales"
-	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 // 远程主机目录选择器会话控制接口（托管 hub/dirpicker.State）：
@@ -452,9 +451,6 @@ func (c *Core) runDirCheck(deviceID string, mode dirpicker.Mode, target string) 
 		x, found = c.hub.Host(deviceID)
 		if found {
 			savedCwd = x.DefaultCwd
-			if deviceID == settings.Local {
-				savedCwd = c.hub.LocalCwd()
-			}
 			check = c.hub.DirCheck(deviceID)
 		}
 	})

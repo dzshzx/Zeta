@@ -14533,24 +14533,22 @@ func (msgs Messages) DiagEnvDevice(name string) string {
 	return Catalog.Format(msgs.locale, "diagEnvDevice", map[string]any{"name": name})
 }
 
-// DiagEnvHost says "地址 {target} · 连接方式 {via, select, direct {直连} debian {经手机 Debian} other {{via}}} · 私钥 {key…"
+// DiagEnvHost says "地址 {target} · 连接方式 {via, select, direct {直连} other {{via}}} · 私钥 {key} · 连接 {connection} …"
 // in the language the app shows.
 //
 // 诊断页「环境」一组里一台设备怎么连；via
-// 是设置里的连法（direct 直连、debian 经手机
-// Debian），认不出的照原值。
+// 是设置里的连法（direct 直连），认不出的照原值。
 func DiagEnvHost(target string, via string, key string, connection string, hostname string, fingerprint string, cwd string) string {
 	return i18n.Say(func(l string) string {
 		return In(l).DiagEnvHost(target, via, key, connection, hostname, fingerprint, cwd)
 	})
 }
 
-// DiagEnvHost says "地址 {target} · 连接方式 {via, select, direct {直连} debian {经手机 Debian} other {{via}}} · 私钥 {key…"
+// DiagEnvHost says "地址 {target} · 连接方式 {via, select, direct {直连} other {{via}}} · 私钥 {key} · 连接 {connection} …"
 // in the language of msgs.
 //
 // 诊断页「环境」一组里一台设备怎么连；via
-// 是设置里的连法（direct 直连、debian 经手机
-// Debian），认不出的照原值。
+// 是设置里的连法（direct 直连），认不出的照原值。
 func (msgs Messages) DiagEnvHost(target string, via string, key string, connection string, hostname string, fingerprint string, cwd string) string {
 	return Catalog.Format(msgs.locale, "diagEnvHost", map[string]any{"target": target, "via": via, "key": key, "connection": connection, "hostname": hostname, "fingerprint": fingerprint, "cwd": cwd})
 }

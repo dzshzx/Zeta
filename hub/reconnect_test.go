@@ -210,7 +210,7 @@ func waitUntil(t *testing.T, timeout time.Duration, desc string, cond func() boo
 func openAsyncChat(t *testing.T) (*asyncHub, *serveLikeLink, string) {
 	t.Helper()
 	dev := &serveLikeDevices{Devices: hubtest.NewDevices()}
-	ah := newAsyncHub(t, Ports{Conn: dev, Files: dev.Devices, SSHConfig: dev.Devices, Local: dev.Devices})
+	ah := newAsyncHub(t, Ports{Conn: dev, Files: dev.Devices, SSHConfig: dev.Devices})
 	var hostID string
 	ah.do(func() {
 		x, err := ah.hub.AddHost("box", "", dev.Found("box"))

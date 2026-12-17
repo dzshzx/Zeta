@@ -204,18 +204,8 @@ func (h *Hub) DefaultHarness(id string) string {
 	return sessionproto.NormalizeHarness(cs.DefaultHarness)
 }
 
-// DefaultCwd 返回设备 id 生效的默认工作目录：优先核心显式设置，空值时回退设备默认目录或家目录。
+// DefaultCwd 返回设备 id 生效的默认工作目录：优先核心显式设置，空值时回退设备家目录。
 func (h *Hub) DefaultCwd(id string) string {
-	if id == settings.Local {
-		cs, _ := h.CoreSettings(id)
-		if cs.DefaultCwd != "" {
-			return cs.DefaultCwd
-		}
-		if h.local != nil {
-			return h.local.fallbackCwd()
-		}
-		return "/workspace"
-	}
 	i := h.hostIndex(id)
 	if i < 0 {
 		cs, _ := h.CoreSettings(id)
@@ -226,20 +216,7 @@ func (h *Hub) DefaultCwd(id string) string {
 	return cmp.Or(cs.DefaultCwd, x.Home)
 }
 
-// LocalCwd 返回手机本机核心显式设定的默认工作目录；未显式设置时为空串（表示跟随 Linux 环境默认值）。
-func (h *Hub) LocalCwd() string {
-	cs, _ := h.CoreSettings(settings.Local)
-	return cs.DefaultCwd
-}
-
 func (h *Hub) decorateHost(x sshlink.Host) sshlink.Host {
-	if x.ID == settings.Local {
-		cs, _ := h.CoreSettings(settings.Local)
-		if cs.DefaultCwd != "" {
-			x.DefaultCwd = cs.DefaultCwd
-		}
-		return x
-	}
 	cs, _ := h.coreSettingsFor(x.ID, &x)
 	x.DefaultCwd = cmp.Or(cs.DefaultCwd, x.Home)
 	return x
@@ -253,7 +230,7 @@ func (h *Hub) legacyHostSettingsFor(id string, host *sshlink.Host) settings.Lega
 	if st.legacy != nil {
 		return *st.legacy
 	}
-	if host == nil && id != settings.Local {
+	if host == nil {
 		if i := h.hostIndex(id); i >= 0 {
 			host = &h.hosts[i]
 		}
@@ -270,19 +247,17 @@ func (h *Hub) legacyHostSettingsFor(id string, host *sshlink.Host) settings.Lega
 	return l
 }
 
-// ClearLegacyHostSettings 清理本地 zeta.json 残留的旧版单设备配置（remoteClaude、localCwd 与 remoteHosts[].cwd）。主线程调用。
+// ClearLegacyHostSettings 清理本地 zeta.json 残留的旧版单设备配置（remoteClaude 与 remoteHosts[].cwd）。主线程调用。
 func (h *Hub) ClearLegacyHostSettings(id string) {
 	st := h.coreState(id)
 	if st.legacyCleared {
 		return
 	}
 	logSave(h.settings.ClearLegacyHostSettings(id))
-	if id != settings.Local {
-		if i := h.hostIndex(id); i >= 0 && h.hosts[i].DefaultCwd != "" {
-			hosts := slices.Clone(h.hosts)
-			hosts[i].DefaultCwd = ""
-			logSave(h.setHosts(hosts))
-		}
+	if i := h.hostIndex(id); i >= 0 && h.hosts[i].DefaultCwd != "" {
+		hosts := slices.Clone(h.hosts)
+		hosts[i].DefaultCwd = ""
+		logSave(h.setHosts(hosts))
 	}
 	st.legacyCleared = true
 	st.legacy = nil
@@ -320,8 +295,4 @@ func (h *Hub) migrateLegacyCoreSettings(id string) {
 			finishWrite(snap)
 		}
 	})
-}
-
-func (l *localDevice) fallbackCwd() string {
-	return cmp.Or(l.cfg.DefaultCwd, l.cfg.Home, "/workspace")
 }

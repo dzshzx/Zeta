@@ -41,7 +41,6 @@ func TestSSHLinkErrorsFollowLocale(t *testing.T) {
 		sshlink.CodeInvalidAcceptHostKey,
 		sshlink.CodeNoDirectKeys,
 		sshlink.CodeCandidateKeysRejected,
-		sshlink.CodeViaDebianOnly,
 		sshlink.CodeMissingHostKey,
 		sshlink.CodeCorruptHostKey,
 		sshlink.CodeDisconnected,
@@ -115,8 +114,8 @@ func TestSSHLinkHelpersAndDescribeFollowLocale(t *testing.T) {
 	}
 
 	i18n.SetLocaleFunc(func() string { return "en" })
-	localized := Err(HostSshRefused)
-	if got := sshlink.Describe(localized); got != HostSshRefused() {
-		t.Errorf("Describe(localized) = %q, want %q", got, HostSshRefused())
+	localized := Err(SshRefused)
+	if got := sshlink.Describe(localized); got != SshRefused() {
+		t.Errorf("Describe(localized) = %q, want %q", got, SshRefused())
 	}
 }

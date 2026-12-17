@@ -35,8 +35,6 @@ type Connector interface {
 	FetchHostKey(ctx context.Context, target string) (sshlink.HostKeyInfo, error)
 	// Probe 直连 target 查一次（见 host.ProbeWithTZ）。阻塞。
 	Probe(target, expected, key string) (host.Found, error)
-	// ProbeVia 按连法 via（ViaDirect 或 ViaDebian）探测 target 一次。阻塞。
-	ProbeVia(target, via, expected, key string) (host.Found, error)
 	// ProbeVerified 执行两步 TOFU 第二步：仅在主机公钥匹配 expected 时认证并运行远端探测。阻塞。
 	ProbeVerified(ctx context.Context, target, expected, key string) (host.Found, error)
 	// WatchSessions 订阅设备 h 的会话列表和各会话的忙闲，回调在后台 goroutine 上；Close 后不再回调。
@@ -46,11 +44,11 @@ type Connector interface {
 	OpenChat(h sshlink.Host, push func(line []byte), hello func(hostlink.Hello), problem func(why string)) host.ChatLink
 	// OpenBulk 另起一条到设备 h 的 serve 连接，只取大块数据（见 host.Devices.OpenBulk）。
 	OpenBulk(h sshlink.Host) host.ChatLink
-	// Retain 只留下 ids 这几台的直连连接，并由底层异步关闭不再保留的经 Debian OpenSSH 主连接。
-	Retain(ids []string, dropDebianTargets ...string)
-	// DropAll 统一断开所有直连 SSH 与经 Debian 建立的 OpenSSH ControlMaster 连接。
-	DropAll(targets ...string)
-	// DropIdle 静默清理无活跃租约远程主机的空闲直连 SSH 与经 Debian ControlMaster（不触发重连唤醒）。
+	// Retain 只留下 ids 这几台的直连连接。
+	Retain(ids []string)
+	// DropAll 统一断开所有直连 SSH 连接。
+	DropAll()
+	// DropIdle 静默清理无活跃租约远程主机的空闲直连 SSH（不触发重连唤醒）。
 	DropIdle(ids ...string)
 	// SetTimeZone 更新设备连接使用的 IANA 时区。
 	SetTimeZone(tz string)
@@ -78,58 +76,24 @@ type SSHConfig interface {
 	Keys() []string
 }
 
-// LocalEnv 是手机本机 Debian 环境的可选平台扩展端口：Android 注入 *host.Devices，桌面版留 nil。
-type LocalEnv interface {
-	// SetLocal 直接设置（nil 表示停用）本机 Debian 执行环境。
-	SetLocal(env *hostlink.DebianEnv)
-	// SetLocalConfig 按配置启用或更新本机 Debian 环境（Rootfs 为空时停用）。
-	SetLocalConfig(cfg hostlink.DebianConfig)
-	// SetLocalSharedFolders 更新本机 Debian 的共享文件夹挂载表。
-	SetLocalSharedFolders(folders []hostlink.SharedFolder)
-	// EnsureLocalHelper 确认手机本机 Debian 里装好了 zeta-helper，返回它相对家目录的路径。阻塞。
-	EnsureLocalHelper() (string, error)
-	// ConfigHosts 扫描本机 Debian ~/.ssh/config 里可选的主机别名。阻塞。
-	ConfigHosts() ([]string, error)
-}
-
 // Ports 是中枢依赖的设备端口集合：Conn 与 Files 为必选核心端口，
-// SSHConfig（Windows）与 Local（Android）按平台按需注入（不需要的平台留 nil，无空壳实现）。
+// SSHConfig（Windows）按平台按需注入（不需要的平台留 nil，无空壳实现）。
 type Ports struct {
 	Conn      Connector
 	Files     Files
 	SSHConfig SSHConfig
-	Local     LocalEnv
 }
 
 var (
 	_ Connector = (*host.Devices)(nil)
 	_ Files     = (*host.Devices)(nil)
-	_ LocalEnv  = (*host.Devices)(nil)
 	_ SSHConfig = (*sshlink.OpenSSH)(nil)
 )
-
-type localDevice struct {
-	cfg        hostlink.DebianConfig
-	customName string
-}
-
-func (l *localDevice) host() sshlink.Host {
-	return sshlink.Host{
-		ID:         settings.Local,
-		CustomName: l.customName,
-		Hostname:   cmp.Or(l.cfg.DisplayName, settings.Local),
-		Target:     settings.Local,
-		Home:       l.cfg.Home,
-		DefaultCwd: l.fallbackCwd(),
-		Via:        sshlink.ViaDebian,
-	}
-}
 
 // StateRevs 是中枢各顶层状态块的单调变更版本号（仅主线程读写），在真实写点推进，
 // 供上层增量投影直接判定变更而无需全量深比较。
 type StateRevs struct {
 	Devices    uint64 `json:"dv,omitempty"`
-	LocalName  uint64 `json:"ln,omitempty"`
 	Listed     uint64 `json:"ls,omitempty"`
 	Backend    uint64 `json:"bk,omitempty"`
 	Sessions   uint64 `json:"ss,omitempty"`
@@ -145,11 +109,9 @@ type Hub struct {
 	conn      Connector
 	files     Files
 	sshConfig SSHConfig
-	localEnv  LocalEnv
 	run       func(func())
 	post      func(func())
 
-	local             *localDevice
 	started           bool
 	hosts             []sshlink.Host
 	coreSettings      map[string]*coreSettingsState
@@ -205,7 +167,7 @@ type Hub struct {
 	reconnectRetry func(attempt int) time.Duration
 }
 
-// New 建中枢：设置 s，设备端口 p（Conn 与 Files 为必选，SSHConfig 与 Local 按平台可选注入）；run 把要等设备的事放到后台，post 把一个函数交回主线程跑。还不连设备，界面起来后调 Start。
+// New 建中枢：设置 s，设备端口 p（Conn 与 Files 为必选，SSHConfig 按平台可选注入）；run 把要等设备的事放到后台，post 把一个函数交回主线程跑。还不连设备，界面起来后调 Start。
 func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 	if p.Conn == nil || p.Files == nil {
 		panic("hub.New: Conn and Files ports are required")
@@ -215,7 +177,6 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		conn:              gatedConn{p.Conn},
 		files:             gatedFiles{p.Files},
 		sshConfig:         p.SSHConfig,
-		localEnv:          p.Local,
 		run:               safeWrap("hub.run", run),
 		post:              safeWrap("hub.post", post),
 		hosts:             s.Hosts(),
@@ -259,7 +220,7 @@ func (h *Hub) RemovedConvsSince(since uint64) (ids []string, head uint64, ok boo
 // OnForegroundChange 设置前台对话切换、就绪或改号时的同步回调（仅主线程调用）。
 func (h *Hub) OnForegroundChange(fn func()) { h.onForegroundChange = fn }
 
-// OnHostRemoved 设置设备删除或停用本机 Debian 时的同步回调（仅主线程调用）。
+// OnHostRemoved 设置设备删除时的同步回调（仅主线程调用）。
 func (h *Hub) OnHostRemoved(fn func(id string)) { h.onHostRemoved = fn }
 
 func (h *Hub) notifyForegroundChange() {
@@ -321,57 +282,15 @@ func (h *Hub) Start() {
 	h.Refresh()
 }
 
-// HasLocal 表示当前中枢是否已配置并启用了本机 Debian 环境（桌面版默认为 false）。
-func (h *Hub) HasLocal() bool { return h.local != nil }
-
-// SetLocal 按 cfg 启用或更新本机 Debian 环境；cfg.Rootfs 为空时停用本机 Debian。主线程上调用。
-func (h *Hub) SetLocal(cfg hostlink.DebianConfig) {
-	if cfg.Rootfs == "" {
-		h.clearLocal()
-		return
-	}
-	if h.localEnv == nil {
-		return
-	}
-	h.localEnv.SetLocalConfig(cfg)
-	h.applyLocalConfig(cfg)
-}
-
-// SetLocalEnv 直接设置（传入 nil 表示停用）本机 Debian 环境实例。主线程上调用。
-func (h *Hub) SetLocalEnv(env *hostlink.DebianEnv) {
-	if env == nil {
-		h.clearLocal()
-		return
-	}
-	if h.localEnv == nil {
-		return
-	}
-	h.localEnv.SetLocal(env)
-	h.applyLocalConfig(env.Config())
-}
-
-// SetLocalSharedFolders 更新本机 Debian 的共享文件夹挂载表。
-func (h *Hub) SetLocalSharedFolders(folders []hostlink.SharedFolder) {
-	if h.localEnv != nil {
-		h.localEnv.SetLocalSharedFolders(folders)
-	}
-}
-
 // SetTimeZone 更新设备连接使用的 IANA 时区（如 "Asia/Shanghai"）。
 func (h *Hub) SetTimeZone(tz string) {
 	h.conn.SetTimeZone(tz)
 }
 
-// DropAll 统一断开所有直连 SSH 连接并清理经本机 Debian 建立的 OpenSSH ControlMaster 套接字（网络切换或关闭时调用）。
+// DropAll 统一断开所有直连 SSH 连接（网络切换或关闭时调用）。
 func (h *Hub) DropAll() {
 	h.stopAwayParkTimer()
-	var targets []string
-	for _, x := range h.hosts {
-		if x.Via == sshlink.ViaDebian && x.Target != "" {
-			targets = append(targets, x.Target)
-		}
-	}
-	h.conn.DropAll(targets...)
+	h.conn.DropAll()
 }
 
 // RecoverDeadLinks 在网络切换清理完成后恢复已停止的会话列表订阅并重试前台失败对话：
@@ -412,88 +331,22 @@ func (h *Hub) forgetTarget(id string) {
 	}
 }
 
-func (h *Hub) clearLocal() {
-	had := h.local != nil
-	h.local = nil
-	h.forgetTarget(settings.Local)
-	if h.localEnv != nil {
-		h.localEnv.SetLocal(nil)
-	}
-	h.DropDebianConversations()
-	h.snapshotCache().DeleteBackend(settings.Local)
-	if had {
-		h.revs.Devices++
-		h.revs.LocalName++
-		h.revs.Listed++
-		h.revs.Backend++
-		h.revs.Problem++
-		h.revs.Side++
-		if h.onHostRemoved != nil {
-			h.onHostRemoved(settings.Local)
-		}
-	}
-	if had && h.started {
-		h.Refresh()
-	}
-}
-
-func (h *Hub) applyLocalConfig(cfg hostlink.DebianConfig) {
-	changedConn := h.local != nil && localConnChanged(h.local.cfg, cfg)
-	dev := &localDevice{
-		cfg:        cfg,
-		customName: h.settings.LocalName(),
-	}
-	h.local = dev
-	h.revs.Devices++
-	h.revs.LocalName++
-	h.revs.Listed++
-	h.revs.Backend++
-	h.revs.Problem++
-	h.revs.Side++
-	if changedConn {
-		h.forgetTarget(settings.Local)
-		h.DropDebianConversations()
-		h.snapshotCache().DeleteBackend(settings.Local)
-	}
-	if h.started {
-		h.Refresh()
-	}
-}
-
-func localConnChanged(a, b hostlink.DebianConfig) bool {
-	return a.Rootfs != b.Rootfs ||
-		a.User != b.User ||
-		a.UID != b.UID ||
-		a.GID != b.GID ||
-		a.Home != b.Home ||
-		a.BusyBox != b.BusyBox ||
-		a.LinuxName != b.LinuxName ||
-		a.AndroidUser != b.AndroidUser
-}
-
 func hostConnChanged(a, b sshlink.Host) bool {
 	return a.Target != b.Target || a.Key != b.Key || a.HostKey != b.HostKey || a.Via != b.Via
 }
 
-// HostCount 返回当前设备总数（本机 Debian 若启用计入 1 台 + 远程设备数），不分配切片。主线程上调用。
+// HostCount 返回当前设备总数，不分配切片。主线程上调用。
 func (h *Hub) HostCount() int {
-	n := len(h.hosts)
-	if h.local != nil {
-		n++
-	}
-	return n
+	return len(h.hosts)
 }
 
 func (h *Hub) hostIndex(id string) int {
 	return slices.IndexFunc(h.hosts, func(x sshlink.Host) bool { return x.ID == id })
 }
 
-// Hosts 是设备清单：启用本机 Debian 时 local 排在最前，随后是远程设备；未启用时与远程设备清单完全一致。
+// Hosts 是设备清单。
 func (h *Hub) Hosts() []sshlink.Host {
-	all := make([]sshlink.Host, 0, h.HostCount())
-	if h.local != nil {
-		all = append(all, h.decorateHost(h.local.host()))
-	}
+	all := make([]sshlink.Host, 0, len(h.hosts))
 	for _, x := range h.hosts {
 		all = append(all, h.decorateHost(x))
 	}
@@ -501,9 +354,6 @@ func (h *Hub) Hosts() []sshlink.Host {
 }
 
 func (h *Hub) Host(id string) (sshlink.Host, bool) {
-	if id == settings.Local && h.local != nil {
-		return h.decorateHost(h.local.host()), true
-	}
 	i := h.hostIndex(id)
 	if i < 0 {
 		return sshlink.Host{}, false
@@ -519,7 +369,7 @@ func (h *Hub) Name(id string) string {
 	return locales.HubDeletedDevice()
 }
 
-// Backend 是侧栏正看着的设备：存着的那台已经删了（或未启用手机本机）时是第一台；一台都没有时是空。
+// Backend 是侧栏正看着的设备：存着的那台已经删了时是第一台；一台都没有时是空。
 func (h *Hub) Backend() string {
 	stored := h.settings.Backend()
 	if _, ok := h.Host(stored); ok {
@@ -532,7 +382,7 @@ func (h *Hub) Backend() string {
 }
 
 // AllHosts：侧栏列全部设备的会话（设备菜单里选了「全部设备」）。
-func (h *Hub) AllHosts() bool { return h.settings.PaneAll() && (h.local != nil || len(h.hosts) > 0) }
+func (h *Hub) AllHosts() bool { return h.settings.PaneAll() && len(h.hosts) > 0 }
 
 // Listed 是侧栏的会话列表列哪几台设备的。
 func (h *Hub) Listed() []string {
@@ -626,12 +476,6 @@ func (h *Hub) Refresh() {
 		if h.Off(id) || !h.shouldWatchHost(id) {
 			h.unwatch(id)
 			delete(h.problems, id)
-			continue
-		}
-		if h.NeedsDebian(id) && h.local == nil {
-			h.unwatch(id)
-			why := h.Unavailable(id)
-			h.problems[id] = func() string { return why }
 			continue
 		}
 		if _, live := h.watches[id]; live && h.problems[id] == nil {
@@ -939,18 +783,13 @@ func (h *Hub) withCurrent(current hostlink.Session, now time.Time) []hostlink.Se
 // Key 是会话 s 在各台设备之间不重的键（多选、新回答的标记、搜索的命中都用它）：设备编号/会话号。
 func Key(s hostlink.Session) string { return s.Backend + "/" + s.ID }
 
-// FetchHostKey、Probe、ProbeVia、ProbeVerified 见 Connector；在后台 goroutine 上调用。
+// FetchHostKey、Probe、ProbeVerified 见 Connector；在后台 goroutine 上调用。
 func (h *Hub) FetchHostKey(ctx context.Context, target string) (sshlink.HostKeyInfo, error) {
 	return h.conn.FetchHostKey(ctx, target)
 }
 
 func (h *Hub) Probe(target, expected, key string) (host.Found, error) {
 	return h.conn.Probe(target, expected, key)
-}
-
-// ProbeVia 按连法 via（ViaDirect 或 ViaDebian）探测目标一次。阻塞，在后台 goroutine 上调用。
-func (h *Hub) ProbeVia(target, via, expected, key string) (host.Found, error) {
-	return h.conn.ProbeVia(target, via, expected, key)
 }
 
 // ProbeVerified 执行两步 TOFU 第二步：仅在主机公钥匹配 expected 时完成认证和远端探测。阻塞，在后台 goroutine 上调用。
@@ -960,16 +799,10 @@ func (h *Hub) ProbeVerified(ctx context.Context, target, expected, key string) (
 
 // ConfigHosts 是能从 SSH 配置导入的主机：已经加过的、localhost 不列。阻塞。
 func (h *Hub) ConfigHosts(known []string) ([]string, error) {
-	var all []string
-	var err error
-	switch {
-	case h.sshConfig != nil:
-		all, err = h.sshConfig.ConfigHosts()
-	case h.localEnv != nil:
-		all, err = h.localEnv.ConfigHosts()
-	default:
+	if h.sshConfig == nil {
 		return nil, nil
 	}
+	all, err := h.sshConfig.ConfigHosts()
 	return slices.DeleteFunc(all, func(a string) bool { return a == "localhost" || slices.Contains(known, a) }), err
 }
 
@@ -981,34 +814,16 @@ func (h *Hub) Keys() []string {
 	return h.sshConfig.Keys()
 }
 
-// EnsureLocalHelper 见 LocalEnv；未注入 LocalEnv 端口的平台返回未配置错误。
-func (h *Hub) EnsureLocalHelper() (string, error) {
-	if h.localEnv == nil {
-		return "", locales.Err(locales.HostLocalNotConfigured)
-	}
-	return h.localEnv.EnsureLocalHelper()
-}
-
 // AddHost 记下直连探测过的设备（地址 target、私钥 key、查到的 f），返回它。还没有设备时侧栏换到它。
 func (h *Hub) AddHost(target, key string, f host.Found) (sshlink.Host, error) {
-	return h.AddHostVia(target, sshlink.ViaDirect, key, f)
-}
-
-// AddHostVia 按指定连法 via（ViaDirect 或 ViaDebian）记下探测过的远程设备，返回它。
-func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, error) {
-	if via != sshlink.ViaDebian {
-		via = sshlink.ViaDirect
-	}
 	x := sshlink.Host{
 		ID:       sshlink.NewID(),
 		Target:   target,
 		Home:     f.Home,
-		Via:      via,
+		Via:      sshlink.ViaDirect,
 		Hostname: f.Hostname,
-	}
-	if via == sshlink.ViaDirect {
-		x.HostKey = f.HostKey
-		x.Key = key
+		HostKey:  f.HostKey,
+		Key:      key,
 	}
 	if dh := f.DefaultHarness(); dh != "" {
 		h.coreState(x.ID).snap.DefaultHarness = sessionproto.NormalizeHarness(dh)
@@ -1025,20 +840,9 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 	return h.decorateHost(x), saveErr
 }
 
-// RenameHost 更新设备 id 的自定义名称（本机设备仅修改本机名称，不影响用户设置目录）。主线程上调用。
+// RenameHost 更新设备 id 的自定义名称。主线程上调用。
 func (h *Hub) RenameHost(id, name string) error {
 	clean := strings.TrimSpace(name)
-	if id == settings.Local {
-		prevLocalName := h.settings.LocalName()
-		if h.local != nil {
-			h.local.customName = clean
-			h.revs.Devices++
-		}
-		if clean != prevLocalName {
-			h.revs.LocalName++
-		}
-		return h.settings.SetLocalName(clean)
-	}
 	i := h.hostIndex(id)
 	if i < 0 {
 		return nil
@@ -1049,12 +853,9 @@ func (h *Hub) RenameHost(id, name string) error {
 	return h.setHosts(hosts)
 }
 
-// UpdateHost 存改过的远程设备 x（改名、私钥、认新的指纹或换连法）。连法相关的变了时会话列表按新的重连。
+// UpdateHost 存改过的远程设备 x（改名、私钥、认新的指纹）。连法相关的变了时会话列表按新的重连。
 // 远程默认工作目录已收拢到目标主机核心，不再持久化在 remoteHosts 中。主线程上调用。
 func (h *Hub) UpdateHost(x sshlink.Host) error {
-	if x.ID == settings.Local {
-		return nil
-	}
 	i := h.hostIndex(x.ID)
 	if i < 0 {
 		return nil
@@ -1066,7 +867,7 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 	saveErr := h.setHosts(hosts)
 	h.revs.Devices++
 	if hostConnChanged(old, x) {
-		if old.Target != x.Target || old.Via != x.Via {
+		if old.Target != x.Target {
 			h.forgetTarget(x.ID)
 		}
 		h.unwatch(x.ID)
@@ -1074,13 +875,9 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 		h.closeBulk(x.ID)
 		delete(h.remotes, x.ID)
 		h.ForgetModels(x.ID)
-		if old.Via != x.Via || old.Key != x.Key || (old.Via == sshlink.ViaDebian && old.Target != x.Target) {
+		if old.Key != x.Key {
 			other := slices.DeleteFunc(h.connectedIDs(), func(id string) bool { return id == x.ID })
-			var dropDebian []string
-			if old.Via == sshlink.ViaDebian && old.Target != "" && (x.Via != sshlink.ViaDebian || old.Target != x.Target) {
-				dropDebian = append(dropDebian, old.Target)
-			}
-			h.conn.Retain(other, h.unretainedDebianTargets(other, dropDebian)...)
+			h.conn.Retain(other)
 		}
 		h.Refresh()
 		h.reopenBackend(x.ID)
@@ -1099,7 +896,7 @@ func (h *Hub) SetHostMatchedKey(id, keyID string) error {
 		return nil
 	}
 	old := h.hosts[i]
-	if old.Via != sshlink.ViaDirect || old.Key != "" {
+	if old.Key != "" {
 		return nil
 	}
 	hosts := slices.Clone(h.hosts)
@@ -1114,7 +911,6 @@ func (h *Hub) RemoveHost(id string) error {
 	if idx < 0 {
 		return nil
 	}
-	removed := h.hosts[idx]
 	prevBackend := h.Backend()
 	prevAll := h.AllHosts()
 	hosts := slices.Delete(slices.Clone(h.hosts), idx, idx+1)
@@ -1136,11 +932,7 @@ func (h *Hub) RemoveHost(id string) error {
 	h.Refresh()
 	h.closeBackendConvs(id, "host_removed")
 	h.snapshotCache().DeleteBackend(id)
-	var dropDebian []string
-	if removed.Via == sshlink.ViaDebian && removed.Target != "" {
-		dropDebian = append(dropDebian, removed.Target)
-	}
-	h.dropLinks(id, dropDebian...)
+	h.dropLinks(id)
 	return saveErr
 }
 

@@ -109,9 +109,6 @@ func (l *Links) Start(h Host, command string) (*Process, error) {
 
 // StartContext 同 Start；ctx 取消时不再连、也不再开通道（还在连的就此放弃，命令不会在那边跑起来），返回 ctx 的错误。
 func (l *Links) StartContext(ctx context.Context, h Host, command string) (*Process, error) {
-	if h.Via != ViaDirect {
-		return nil, &Error{Code: CodeViaDebianOnly, Arg: h.Name()}
-	}
 	key := ParseHostKey(h.HostKey)
 	if key == nil {
 		return nil, &Error{Code: CodeMissingHostKey, Arg: h.Name()}
@@ -940,7 +937,7 @@ type Process struct {
 	closeOnce sync.Once
 }
 
-// NewProcess 用自定义的标准流、等待函数与关闭函数构造 Process，供非直连 SSH 的执行层（如本机 Debian）复用同一进程抽象。
+// NewProcess 用自定义的标准流、等待函数与关闭函数构造 Process，供测试或自定义执行层复用同一进程抽象。
 func NewProcess(stdin io.WriteCloser, stdout, stderr io.Reader, wait func() int, closeFn func()) *Process {
 	return &Process{Stdin: stdin, Stdout: stdout, Stderr: stderr, waitFn: wait, closeFn: closeFn}
 }

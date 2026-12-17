@@ -131,7 +131,6 @@ class HubWireTest {
         assertEquals(3L, fullState.seq)
         assertEquals("c-1", fullState.foregroundConvId)
         assertEquals("dev-1", fullState.devices?.single()?.id)
-        assertEquals(false, fullState.devices?.single()?.needsDebian)
         assertEquals("s1", fullState.sessions?.single()?.id)
         val fullChat = fullState.conversations!!.single()
         assertFalse(fullChat.canSwitchHarness)
@@ -152,9 +151,7 @@ class HubWireTest {
                 "state_android",
             )
         assertEquals(7L, androidState.seq)
-        assertEquals("我的手机", androidState.localName)
-        assertEquals(2, androidState.devices?.size)
-        assertEquals(listOf(true, true), androidState.devices?.map { it.needsDebian })
+        assertEquals(1, androidState.devices?.size)
         assertEquals(2, androidState.conversations?.size)
         assertEquals(listOf("s-old"), androidState.side?.draftsForgotten)
 
@@ -168,8 +165,6 @@ class HubWireTest {
         assertEquals(7L, deltaAndroid.baseSeq)
         assertFalse(deltaAndroid.full)
         assertEquals("eyJzIjo4fQ", deltaAndroid.cursor)
-        assertTrue(deltaAndroid.localName.isPresent)
-        assertEquals("新手机名", deltaAndroid.localName.valueOrNull())
         assertTrue(deltaAndroid.devices.isAbsent)
         assertTrue(deltaAndroid.sessions.isAbsent)
         assertTrue(deltaAndroid.foregroundConvId.isAbsent)

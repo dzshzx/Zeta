@@ -33,7 +33,5 @@ func init() {
 	register("drop_all", true, (*server).handleDropAll)
 	register("drop_key", true, (*server).handleDropKey)
 	register("parse_key", true, (*server).handleParseKey)
-	register("parse_ssh_config", true, (*server).handleParseSSHConfig)
-	register("probe_candidates", true, (*server).handleProbeCandidates)
 	register("set_lang", true, (*server).handleSetLang)
 }

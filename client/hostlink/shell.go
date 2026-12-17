@@ -29,19 +29,18 @@ func RemoteCommand(command, linuxName, timeZone string, login bool) string {
 	return prefix + "-c " + Quote(command)
 }
 
-// Transport 抽象在某台 Linux（直连远程、本机 Debian 或经 Debian OpenSSH 连远程）上启动与执行命令的底层通道。
+// Transport 抽象在远程主机上启动与执行命令的底层通道。
 // Shell 在 Transport 之上统一提供 zeta-helper 安装、serve 常驻连接、文件上传与路径检查。
 type Transport interface {
-	// DisplayName 返回这台设备在错误提示里显示的名字（如主机名、目标地址或本机名）。
+	// DisplayName 返回这台设备在错误提示里显示的名字（如主机名、目标地址）。
 	DisplayName() string
 	// Start 在目标 Linux 的登录 shell 里启动 command，返回可流式读写的进程句柄。
 	Start(command string) (*sshlink.Process, error)
-	// StartPlain 同 Start，不需要登录 shell 设的环境（远程主机省去 ~/.profile 等开销；本机 Debian 照 Start 跑）。
+	// StartPlain 同 Start，不需要登录 shell 设的环境（省去 ~/.profile 等开销）。
 	StartPlain(command string) (*sshlink.Process, error)
 	// Run 跑完 command 并收齐输出，到 timeout 还没结束就结束它并标成 TimedOut；plain 时不起登录 shell。
 	Run(command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error)
 	// LinkProblem 判断命令结果 r 是否代表底层网络连接断开；是时返回给人看的一句话，否则返回空。
-	// 本机 Debian 不存在网络断开，恒返回空。
 	LinkProblem(r sshlink.Result) string
 }
 
@@ -125,12 +124,10 @@ func remoteLinkProblem(hostName string, r sshlink.Result) string {
 	return "连不上 " + hostName + "：" + why
 }
 
-// Shell 在一台 Linux（直连远程、本机 Debian 或经 Debian 连远程）上跑命令、装程序与传附件，命令都经嵌入的 Transport 执行。
+// Shell 在一台远程 Linux 主机上跑命令、装程序与传附件，命令都经嵌入的 Transport 执行。
 type Shell struct {
 	Transport
 	Name string // Zeta 在那边的目录名（ZETA_NAME）：同一个包的几个客户端用同一个，见 RemoteCommand
-	// SameDevice：那边就在这台设备上（本机 Debian），传过去不走网络。装程序时直接传，不让它去下载（见 Program.Ensure）。
-	SameDevice bool
 }
 
 func (s Shell) startPlainContext(ctx context.Context, command string) (*sshlink.Process, error) {
@@ -166,7 +163,7 @@ func NewDirectShell(links *sshlink.Links, h sshlink.Host, name, tz string) Shell
 	return NewShellWithTransport(DirectTransport{Links: links, Host: h, Name: name, TZ: tz}, name)
 }
 
-// NewShellWithTransport 用任意 Transport（如本机 Debian、经 Debian 连远程或测试假传输）构造 Shell。
+// NewShellWithTransport 用任意 Transport（如直连或测试假传输）构造 Shell。
 func NewShellWithTransport(t Transport, name string) Shell {
 	return Shell{Name: name, Transport: t}
 }
