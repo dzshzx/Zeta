@@ -200,7 +200,8 @@ internal object SettingsBackup {
                 prefs["defaultHarness"] as? String,
             )
         fun targetPref(key: String): String? =
-            if (key in backup.values) backup.values[key]?.text() else prefs[key] as? String
+            if (key in backup.values && key !in extraSkips) backup.values[key]?.text()
+            else prefs[key] as? String
         val toHarness =
             effectiveAssistantHarness(
                 targetPref("assistantHarness"),
