@@ -18,15 +18,28 @@ internal fun PhoneTools.call(
     a: JsonObject,
     toolUseId: String?,
     harness: String,
-): JsonObject =
+): JsonObject {
     PhoneToolGroups.find(name)?.let { group ->
         reportCall(toolUseId, name, a)
-        group.call(
+        return group.call(
             CallContext(context, backend, unattended as UnattendedRun?, harness),
             name,
             a,
         )
-    } ?: synchronized(lock) { callScreenTool(name, a, toolUseId) }
+    }
+    if (name == "screen_record" && a.str("action") != "start") {
+        val notes =
+            synchronized(lock) {
+                slot.justWoke = false
+                val touched = touchedByUser.getAndSet(false)
+                if (touched) forget()
+                reportCall(toolUseId, name, a)
+                callNotes(name, touched, skip = false)
+            }
+        return withNotes(recorder.stop(a.str("action")), notes)
+    }
+    return synchronized(lock) { callScreenTool(name, a, toolUseId) }
+}
 
 private fun PhoneTools.callScreenTool(name: String, a: JsonObject, toolUseId: String?): JsonObject {
     slot.justWoke = false

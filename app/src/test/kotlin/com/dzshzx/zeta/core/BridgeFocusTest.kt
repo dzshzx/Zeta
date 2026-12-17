@@ -52,8 +52,8 @@ class BridgeFocusTest {
     private fun idle(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
     private fun ZetaRuntime.client(key: String = "workstation"): BridgeFocus {
-        platform.phoneHost.openBridged(key) { false }
-        return platform.bridgeFoci.single { it.key == key }
+        platform.phoneHost.openLocalBridged(key) { false }
+        return platform.bridgeFoci.single { it.key == PhoneHost.localBridgeKey(key) }
     }
 
     @Test
@@ -61,7 +61,7 @@ class BridgeFocusTest {
         val rt = newRuntime()
         val client = rt.client()
         assertNull("连上还没调用：不显示", rt.platform.alerts.overlayFocus)
-        rt.platform.phoneHost.onBridgeCall("workstation", started = true)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", started = true)
         val focus = rt.platform.alerts.overlayFocus
         assertSame(client, focus)
         focus!!
@@ -69,7 +69,7 @@ class BridgeFocusTest {
         assertEquals("电脑正在操作", focus.thought)
         assertEquals(OverlayPhase.RUNNING, focus.phase)
         assertFalse("外部客户端不能补充、不能在 Zeta 里打开", focus.inZeta)
-        rt.platform.phoneHost.onBridgeCall("workstation", started = false)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", started = false)
         assertSame("调用之间的空档里还在", client, rt.platform.alerts.overlayFocus)
         assertEquals("等待下一步", focus.step)
         idle(BridgeFocus.LINGER_MS - 1_000)
@@ -82,11 +82,11 @@ class BridgeFocusTest {
     fun newCallRestartsTheLinger() {
         val rt = newRuntime()
         val client = rt.client()
-        rt.platform.phoneHost.onBridgeCall("workstation", true)
-        rt.platform.phoneHost.onBridgeCall("workstation", false)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", true)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", false)
         idle(20_000)
-        rt.platform.phoneHost.onBridgeCall("workstation", true)
-        rt.platform.phoneHost.onBridgeCall("workstation", false)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", true)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", false)
         idle(20_000)
         assertSame("从最后一个调用结束算", client, rt.platform.alerts.overlayFocus)
         idle(11_000)
@@ -97,12 +97,12 @@ class BridgeFocusTest {
     fun twoCallsAtOnceLingerAfterTheLast() {
         val rt = newRuntime()
         val client = rt.client()
-        rt.platform.phoneHost.onBridgeCall("workstation", true)
-        rt.platform.phoneHost.onBridgeCall("workstation", true)
-        rt.platform.phoneHost.onBridgeCall("workstation", false)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", true)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", true)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", false)
         idle(BridgeFocus.LINGER_MS + 1_000)
         assertSame("还有一个在处理", client, rt.platform.alerts.overlayFocus)
-        rt.platform.phoneHost.onBridgeCall("workstation", false)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", false)
         idle(BridgeFocus.LINGER_MS + 1_000)
         assertNull(rt.platform.alerts.overlayFocus)
     }
@@ -111,9 +111,9 @@ class BridgeFocusTest {
     fun pausedStaysUntilResumedOrStopped() {
         val rt = newRuntime()
         val client = rt.client()
-        rt.platform.phoneHost.onBridgeCall("workstation", true)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", true)
         client.pause()
-        rt.platform.phoneHost.onBridgeCall("workstation", false)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", false)
         idle(BridgeFocus.LINGER_MS + 1_000)
         assertSame("暂停着：下一个调用会卡在闸门前，要一直看得到", client, rt.platform.alerts.overlayFocus)
         assertEquals(OverlayPhase.PAUSED, client.phase)
@@ -121,8 +121,8 @@ class BridgeFocusTest {
         client.resume()
         assertNull("继续了、又没有调用：收起", rt.platform.alerts.overlayFocus)
 
-        rt.platform.phoneHost.onBridgeCall("workstation", true)
-        rt.platform.phoneHost.onBridgeCall("workstation", false)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", true)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", false)
         client.pause()
         client.stop()
         assertNull("停止：暂停解除、不再停留", rt.platform.alerts.overlayFocus)
@@ -136,9 +136,9 @@ class BridgeFocusTest {
         val client = rt.client()
         rt.conversations.current.phone.pauseByUser()
         assertSame(rt.conversations.current.overlay, rt.platform.alerts.overlayFocus)
-        rt.platform.phoneHost.onBridgeCall("workstation", true)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", true)
         assertSame("外部客户端刚调用过，比对话近", client, rt.platform.alerts.overlayFocus)
-        rt.platform.phoneHost.onBridgeCall("workstation", false)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", false)
         idle(BridgeFocus.LINGER_MS + 1_000)
         assertSame(rt.conversations.current.overlay, rt.platform.alerts.overlayFocus)
         rt.conversations.current.phone.resumeByUser()
@@ -153,14 +153,14 @@ class BridgeFocusTest {
         assertEquals("同一个标识重连不另建", 2, rt.platform.bridgeFoci.size)
         a.clock = { 1_000L }
         b.clock = { 2_000L }
-        rt.platform.phoneHost.onBridgeCall("a", true)
+        rt.platform.phoneHost.onLocalBridgeCall("a", true)
         assertSame(a, rt.platform.alerts.overlayFocus)
-        rt.platform.phoneHost.onBridgeCall("b", true)
+        rt.platform.phoneHost.onLocalBridgeCall("b", true)
         assertSame("最近调用的那个", b, rt.platform.alerts.overlayFocus)
         a.clock = { 3_000L }
-        rt.platform.phoneHost.onBridgeCall("a", true)
+        rt.platform.phoneHost.onLocalBridgeCall("a", true)
         assertSame("按调用的时刻挑，不按连上的先后", a, rt.platform.alerts.overlayFocus)
-        rt.platform.phoneHost.onBridgeCall("unknown", true)
+        rt.platform.phoneHost.onLocalBridgeCall("unknown", true)
         assertSame("没连过的标识不算", a, rt.platform.alerts.overlayFocus)
     }
 
@@ -185,14 +185,22 @@ class BridgeFocusTest {
     @Test
     fun isolatesSameKeyAcrossBackendsInCapsule() {
         val rt = newRuntime()
-        val localPhone = rt.platform.phoneHost.openBridged("shared", Backends.LOCAL) { false }
+        val localPhone = rt.platform.phoneHost.openLocalBridged("shared") { false }
         val remotePhone = rt.platform.phoneHost.openBridged("shared", "r-1") { false }
-        assertEquals(Backends.LOCAL, localPhone.backend)
+        assertEquals(PhoneHost.LOCAL_BRIDGE_BACKEND, localPhone.backend)
         assertEquals("r-1", remotePhone.backend)
-        assertEquals(listOf("shared", "r-1/shared"), rt.platform.bridgeFoci.map { it.key })
+        assertEquals(
+            listOf(
+                PhoneHost.localBridgeKey("shared"),
+                PhoneHost.remoteBridgeKey("r-1", "shared"),
+            ),
+            rt.platform.bridgeFoci.map { it.key },
+        )
 
-        val localFocus = rt.platform.bridgeFoci.single { it.key == "shared" }
-        val remoteFocus = rt.platform.bridgeFoci.single { it.key == "r-1/shared" }
+        val localFocus =
+            rt.platform.bridgeFoci.single { it.key == PhoneHost.localBridgeKey("shared") }
+        val remoteFocus =
+            rt.platform.bridgeFoci.single { it.key == PhoneHost.remoteBridgeKey("r-1", "shared") }
         rt.platform.phoneHost.onBridgeCall("shared", started = true, backend = "r-1")
         assertFalse(localFocus.shown)
         assertSame("仅远程主机对应的外部胶囊被驱动", remoteFocus, rt.platform.alerts.overlayFocus)

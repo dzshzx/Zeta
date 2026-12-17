@@ -6,8 +6,8 @@ import kotlinx.serialization.json.JsonObject
 internal data class ConversationStatus(
     val key: String,
     val title: String,
-    /** 对话所在主机（[Backends.LOCAL] 为本机 Debian，其余为远程主机）。 */
-    val backend: String = Backends.LOCAL,
+    /** 对话所在主机（远程主机 ID 等）。 */
+    val backend: String,
     /** 保活意义上的活跃：在回答、等确认、或有后台任务（对应 [Conversation.active]）。 */
     val active: Boolean,
     val busy: Boolean,

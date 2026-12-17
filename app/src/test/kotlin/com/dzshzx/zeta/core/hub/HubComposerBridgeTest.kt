@@ -371,6 +371,30 @@ class HubComposerBridgeTest {
             bridge.composer.uploadBytes(host.id, "note.md", "# 摘要".toByteArray(Charsets.UTF_8))
         assertNotNull(bytesPath)
         assertEquals("# 摘要", File(bytesPath!!).readText(Charsets.UTF_8))
+
+        val stagedVideo =
+            File(tempDir, "screen-20261217-120000.mp4").apply {
+                writeBytes("fake-mp4-content".toByteArray(Charsets.UTF_8))
+            }
+        val stagedResult =
+            bridge.composer.uploadStagedFile(host.id, stagedVideo, limit = 1024L * 1024L)
+        assertTrue(stagedResult is HubComposerOps.StagedUploadResult.Uploaded)
+        val uploadedVideoPath = (stagedResult as HubComposerOps.StagedUploadResult.Uploaded).path
+        assertTrue("直接上传的暂存文件应送达远端", File(uploadedVideoPath).isFile)
+        assertEquals(
+            "fake-mp4-content",
+            File(uploadedVideoPath).readText(Charsets.UTF_8),
+        )
+        assertTrue("uploadStagedFile 本身不代删调用方暂存文件", stagedVideo.isFile)
+
+        assertEquals(
+            HubComposerOps.StagedUploadResult.TooLarge,
+            bridge.composer.uploadStagedFile(host.id, stagedVideo, limit = 4L),
+        )
+        assertTrue(
+            bridge.composer.uploadStagedFile(host.id, File(tempDir, "missing.mp4"))
+                is HubComposerOps.StagedUploadResult.Failed,
+        )
     }
 
     @Test

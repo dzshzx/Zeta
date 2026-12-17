@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -156,4 +157,50 @@ func TestPhoneMCPJoinsInputOnDisconnect(t *testing.T) {
 			t.Fatalf("对端已断开，输入仍没有关闭：%v", err)
 		}
 	})
+}
+
+func TestWakeZetaRunsAndroidCmdDirectly(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "args.txt")
+	fakeCmd := filepath.Join(dir, "cmd")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + logPath + "\n"
+	if err := os.WriteFile(fakeCmd, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := wakeCmdPath
+	wakeCmdPath = fakeCmd
+	t.Cleanup(func() { wakeCmdPath = old })
+
+	if err := wakeZeta(context.Background(), "com.dzshzx.zeta.dev"); err != nil {
+		t.Fatalf("wakeZeta 失败：%v", err)
+	}
+	got, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "activity\nbroadcast\n-n\ncom.dzshzx.zeta.dev/" + phoneReceiver + "\n"
+	if string(got) != want {
+		t.Fatalf("参数 %q，要 %q", string(got), want)
+	}
+}
+
+func TestWakeZetaDoesNotFallbackToNsenter(t *testing.T) {
+	dir := t.TempDir()
+	nsenterMarker := filepath.Join(dir, "nsenter-called")
+	fakeNsenter := filepath.Join(dir, "nsenter")
+	script := "#!/bin/sh\ntouch " + nsenterMarker + "\nexit 0\n"
+	if err := os.WriteFile(fakeNsenter, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	old := wakeCmdPath
+	wakeCmdPath = filepath.Join(dir, "missing-cmd")
+	t.Cleanup(func() { wakeCmdPath = old })
+
+	if err := wakeZeta(context.Background(), "com.dzshzx.zeta.dev"); err == nil {
+		t.Fatal("缺少 /system/bin/cmd 时应直接报错，不得回退 nsenter")
+	}
+	if _, err := os.Stat(nsenterMarker); !os.IsNotExist(err) {
+		t.Fatal("不应调用 nsenter 兜底")
+	}
 }

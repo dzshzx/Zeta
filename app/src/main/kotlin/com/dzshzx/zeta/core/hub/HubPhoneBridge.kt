@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core.hub
 
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.MainHandler
@@ -122,7 +121,7 @@ internal class HubPhoneBridge(
         val messageId = payload.str("message_id")?.takeIf { it.isNotEmpty() }
         val directConv = resolveConversation(event)
         val explicitHarness = payload.str("harness").orEmpty()
-        val backend = event.backend.ifEmpty { Backends.LOCAL }
+        val backend = bridgeBackendOf(event)
         val externalKey = externalKeyOf(event, payload)
 
         thread(name = "zeta-hub-phone", isDaemon = true) {
@@ -264,30 +263,33 @@ internal class HubPhoneBridge(
     private fun handleReplyStarted(event: HubEvent) {
         val payload = HubChatDecoder.decodeEventPayload(event) ?: return
         val messageId = payload.str("message_id")?.takeIf { it.isNotEmpty() } ?: return
+        val backend = bridgeBackendOf(event)
         val externalKey = externalKeyOf(event, payload)
         main.post {
             val session =
                 resolveConversation(event)?.phoneSession
-                    ?: phoneRegistry?.bridgeSession(externalKey, event.backend)
+                    ?: phoneRegistry?.bridgeSession(externalKey, backend)
             session?.onReply(messageId)
         }
     }
 
     private fun handleCancel(event: HubEvent) {
         val payload = HubChatDecoder.decodeEventPayload(event)
+        val backend = bridgeBackendOf(event)
         val externalKey = externalKeyOf(event, payload)
         main.post {
             val session =
                 resolveConversation(event)?.phoneSession
-                    ?: phoneRegistry?.bridgeSession(externalKey, event.backend)
+                    ?: phoneRegistry?.bridgeSession(externalKey, backend)
             session?.cancelWaiting()
         }
     }
 
     private fun handleClientClosed(event: HubEvent) {
         val payload = HubChatDecoder.decodeEventPayload(event)
+        val backend = bridgeBackendOf(event)
         val externalKey = externalKeyOf(event, payload)
-        main.post { phoneRegistry?.onBridgeClosed(externalKey, event.backend) }
+        main.post { phoneRegistry?.onBridgeClosed(externalKey, backend) }
     }
 
     private fun handleRekey(event: HubEvent) {
@@ -315,6 +317,8 @@ internal class HubPhoneBridge(
             if (prune) phoneRegistry?.prune()
         }
     }
+
+    private fun bridgeBackendOf(event: HubEvent): String = event.backend.trim()
 
     private fun externalKeyOf(event: HubEvent, payload: JsonObject?): String =
         payload

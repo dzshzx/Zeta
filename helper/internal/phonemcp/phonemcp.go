@@ -3,7 +3,7 @@ package phonemcp
 // phone-mcp <包名> [<客户端标识>]：把标准输入输出接到 Zeta 手机工具的外部入口（抽象 Unix 套接字 <包名>.phone，
 // 见 app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneBridge.kt）。先发一行 ZETA-BRIDGE <标识>（不给时是 default），
 // 之后一行一条 MCP 消息原样转过去、转回来。同一个标识再连时 Zeta 接着用原来那份手机工具（后台屏幕、控件编号）。
-// 工作站上的 Claude Code 把它当 stdio 的 MCP 服务器起：ssh 进手机的 Debian，用 sudo 运行（入口只认 root）。
+// 在 Android 侧以 root 运行它作为 stdio MCP 服务器（入口只认 root）。
 // 连之前先以 root 指名发一条广播叫起 Zeta（PhoneBridgeReceiver）：应用没在跑就拉起，进程被冻结着就解冻。广播和连接共用 phoneWait。
 
 import (
@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"os/exec"
 	"regexp"
 	"time"
@@ -113,15 +112,12 @@ func (b Bridge) connect(pkg string) (net.Conn, error) {
 	return nil, fmt.Errorf("连不上 %s 的手机工具（Zeta 装了吗？要用 root 运行）：%w", pkg, err)
 }
 
-// wakeZeta 以 root 发广播叫起 Zeta。在 Android 一侧直接用 /system/bin/cmd；在 Debian 里时先 nsenter 进 init 的挂载命名空间。
+var wakeCmdPath = "/system/bin/cmd"
+
+// wakeZeta 在 Android 侧以 root 通过 /system/bin/cmd 发广播叫起 Zeta。
 func wakeZeta(ctx context.Context, pkg string) error {
 	args := []string{"activity", "broadcast", "-n", pkg + "/" + phoneReceiver}
-	var cmd *exec.Cmd
-	if _, err := os.Stat("/system/bin/cmd"); err == nil {
-		cmd = exec.CommandContext(ctx, "/system/bin/cmd", args...)
-	} else {
-		cmd = exec.CommandContext(ctx, "nsenter", append([]string{"-t", "1", "-m", "--", "/system/bin/cmd"}, args...)...)
-	}
+	cmd := exec.CommandContext(ctx, wakeCmdPath, args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%w：%s", err, out)

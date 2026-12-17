@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.DraftRecord
+import com.dzshzx.zeta.core.FileLimits
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SlashCommand
@@ -233,16 +234,32 @@ internal constructor(
         }
     }
 
-    fun uploadFile(
+    /** 直接上传已有暂存文件（`composer.upload`）的结果，供需要区分超限、断连与其他错误的调用方（如录屏交付）使用。 */
+    sealed interface StagedUploadResult {
+        data class Uploaded(val path: String) : StagedUploadResult
+
+        data object TooLarge : StagedUploadResult
+
+        data object Unavailable : StagedUploadResult
+
+        data class Failed(val reason: String) : StagedUploadResult
+    }
+
+    /**
+     * 直接把本地已有暂存文件 [file] 经 `composer.upload` 上传到主机 [backend]，避免大文件二次拷贝。 调用方需确保 [file]
+     * 对本进程可读，并在返回后自行清理暂存文件。
+     */
+    fun uploadStagedFile(
         backend: String,
-        name: String,
-        limit: Long,
-        open: () -> InputStream?,
-    ): Uploads.Copied {
-        val client = runtime.obtainClient() ?: return Uploads.Copied(null)
-        val staged = stageStreamToTempFile(name, limit, open)
-        if (staged.tooLarge) return Uploads.Copied(null, tooLarge = true)
-        val file = staged.file ?: return Uploads.Copied(null)
+        file: File,
+        name: String = file.name,
+        limit: Long = FileLimits.MAX_BYTES,
+        timeoutMs: Long = UPLOAD_TIMEOUT_MS,
+    ): StagedUploadResult {
+        if (!file.isFile) return StagedUploadResult.Failed("staged file missing")
+        if (!file.canRead()) return StagedUploadResult.Failed("staged file unreadable")
+        if (limit > 0L && file.length() > limit) return StagedUploadResult.TooLarge
+        val client = runtime.obtainClient() ?: return StagedUploadResult.Unavailable
         return try {
             val params =
                 HubWireJson.encodeObject(
@@ -257,14 +274,39 @@ internal constructor(
             val reply =
                 HubWireJson.decode(
                     ComposerUploadReplyWire.serializer(),
-                    client.call("composer.upload", params, UPLOAD_TIMEOUT_MS).jsonObject,
+                    client.call("composer.upload", params, timeoutMs).jsonObject,
                     "composer.upload",
                 )
-            if (reply.tooLarge) Uploads.Copied(null, tooLarge = true)
-            else Uploads.Copied(reply.path.ifEmpty { null })
+            when {
+                reply.tooLarge -> StagedUploadResult.TooLarge
+                reply.path.isBlank() -> StagedUploadResult.Failed("empty remote path")
+                else -> StagedUploadResult.Uploaded(reply.path)
+            }
         } catch (err: Throwable) {
             DiagLog.warn(DiagTopic.App, "zeta-hub 上传附件失败：${err.message}")
-            Uploads.Copied(null)
+            StagedUploadResult.Failed(
+                err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName,
+            )
+        }
+    }
+
+    fun uploadFile(
+        backend: String,
+        name: String,
+        limit: Long,
+        open: () -> InputStream?,
+    ): Uploads.Copied {
+        if (runtime.obtainClient() == null) return Uploads.Copied(null)
+        val staged = stageStreamToTempFile(name, limit, open)
+        if (staged.tooLarge) return Uploads.Copied(null, tooLarge = true)
+        val file = staged.file ?: return Uploads.Copied(null)
+        return try {
+            when (val res = uploadStagedFile(backend, file, name, limit)) {
+                is StagedUploadResult.Uploaded -> Uploads.Copied(res.path)
+                StagedUploadResult.TooLarge -> Uploads.Copied(null, tooLarge = true)
+                StagedUploadResult.Unavailable,
+                is StagedUploadResult.Failed -> Uploads.Copied(null)
+            }
         } finally {
             runCatching { file.parentFile?.deleteRecursively() }
         }
