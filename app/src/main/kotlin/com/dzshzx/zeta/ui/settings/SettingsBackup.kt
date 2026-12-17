@@ -170,25 +170,12 @@ internal object SettingsBackup {
                 )
         }
 
-    fun plan(
-        backup: BackupFile.Valid,
-        prefs: Map<String, *>,
-        extraSkips: Map<String, String> = emptyMap(),
-    ): ImportPlan {
-        val corePlan = SettingsBackupCore.plan(backup.core, prefs, extraSkips)
-        val fromHarness =
-            effectiveAssistantHarness(
-                prefs["assistantHarness"] as? String,
-                prefs["defaultHarness"] as? String,
-            )
-        fun targetPref(key: String): String? =
-            if (key in backup.values && key !in extraSkips) backup.values[key]?.text()
-            else prefs[key] as? String
+    fun plan(backup: BackupFile.Valid, prefs: Map<String, *>): ImportPlan {
+        val corePlan = SettingsBackupCore.plan(backup.core, prefs)
+        val fromHarness = prefs["assistantHarness"] as? String
         val toHarness =
-            effectiveAssistantHarness(
-                targetPref("assistantHarness"),
-                targetPref("defaultHarness"),
-            )
+            if ("assistantHarness" in backup.values) backup.values["assistantHarness"]?.text()
+            else fromHarness
         return ImportPlan(
             changes = corePlan.changes.map { toItemChange(it, fromHarness, toHarness) },
             unchanged = corePlan.unchangedKeys.map { byKey.getValue(it).label },
@@ -230,15 +217,9 @@ internal object SettingsBackup {
         return item.show(value)
     }
 
-    private fun effectiveAssistantHarness(
-        assistantHarness: String?,
-        defaultHarness: String?,
-    ): String? =
-        assistantHarness?.takeIf { it in Harnesses.ALL }
-            ?: defaultHarness?.takeIf { it in Harnesses.ALL }
-
     private fun followAssistantToolLabel(harness: String?): String =
-        harness?.let(::harnessFollowLabel) ?: Strings.commonFollowDefaultTool()
+        harness?.takeIf { it in Harnesses.ALL }?.let(::harnessFollowLabel)
+            ?: Strings.commonFollowDefaultTool()
 
     private fun JsonElement.text(): String? =
         (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull

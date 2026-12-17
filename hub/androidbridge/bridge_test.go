@@ -383,7 +383,7 @@ func TestBridgeInitCallDeltaAndSnapshot(t *testing.T) {
 		t.Fatalf("tz=%q", h.dev.TimeZone())
 	}
 
-	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
+	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
 	h.call("add", map[string]any{"token": p.Token})
 	snap, cursor := h.fullState()
 	if len(snap.Devices) != 1 || snap.Devices[0].Target != "me@box" {
@@ -419,7 +419,7 @@ func TestBridgePhoneEventsAndPhoneReply(t *testing.T) {
 		"phone_instructions": "Use phone",
 	})
 
-	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
+	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
 	h.call("add", map[string]any{"token": p.Token})
 	st0, _ := h.fullState()
 	hostID := st0.Devices[0].ID
@@ -516,7 +516,7 @@ func TestBridgeBackgroundUnattendedEventsOnTheWire(t *testing.T) {
 	h := startHarness(t)
 	h.initDefault(nil)
 
-	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
+	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
 	h.call("add", map[string]any{"token": p.Token})
 	st0, _ := h.fullState()
 	hostID := st0.Devices[0].ID
@@ -643,11 +643,8 @@ func TestBridgeSSHCallbacksAndHelpers(t *testing.T) {
 		t.Fatalf("expected re-fetched imported key: err=%v calls=%d", err, importedCalls.Load())
 	}
 
-	added := decodeAs[mobile.AddReply](t, h.call("device.add", map[string]any{
-		"target": "alice@example.com",
-		"via":    sshlink.ViaDirect,
-		"home":   "/home/alice",
-	}))
+	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "alice@example.com"}))
+	added := decodeAs[mobile.AddReply](t, h.call("add", map[string]any{"token": p.Token}))
 	snapBefore, _ := h.fullState()
 	openedBefore := h.dev.Opened(added.ID)
 	onKeyMatched(added.ID, "k-imp")
@@ -715,7 +712,7 @@ func TestBridgeDropAllDoesNotBlockCoreLoop(t *testing.T) {
 	})
 	h.initDefault(nil)
 
-	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
+	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
 	h.call("add", map[string]any{"token": p.Token})
 
 	dropDone := make(chan struct{})
@@ -1029,7 +1026,7 @@ func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 	h.initDefault(nil)
 	gate := attachSeqOrderGate(h.dev)
 
-	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
+	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
 	h.call("add", map[string]any{"token": p.Token})
 	snap, _ := h.fullState()
 	hostID := snap.Devices[0].ID
@@ -1090,7 +1087,7 @@ func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 func TestBridgeDraftsOwnedByUI(t *testing.T) {
 	h := startHarness(t)
 	h.initDefault(nil)
-	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
+	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
 	h.call("add", map[string]any{"token": p.Token})
 	st0, _ := h.fullState()
 	hostID := st0.Devices[0].ID
@@ -1143,7 +1140,7 @@ func TestBridgeInitTimeZoneFormatsQuotaReset(t *testing.T) {
 		})
 	}
 	h.initDefault(map[string]any{"timezone": "Asia/Shanghai"})
-	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
+	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
 	h.call("add", map[string]any{"token": p.Token})
 	st0, _ := h.fullState()
 	hostID := st0.Devices[0].ID
@@ -1184,7 +1181,7 @@ func TestBridgeCallValuePreservesPayloadErrorFieldAndLocalizesReplyError(t *test
 		})
 	}
 	h.initDefault(nil)
-	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
+	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
 	h.call("add", map[string]any{"token": p.Token})
 	st0, _ := h.fullState()
 	hostID := st0.Devices[0].ID
@@ -1399,9 +1396,8 @@ func TestBridgePendingMatchedFlushedAfterInit(t *testing.T) {
 
 	h1 := startHarness(t)
 	h1.initDefault(map[string]any{"dir": dir})
-	p := decodeAs[mobile.Probed](t, h1.call("probe.via", map[string]any{
+	p := decodeAs[mobile.Probed](t, h1.call("probe", map[string]any{
 		"target": "alice@example.com",
-		"via":    sshlink.ViaDirect,
 	}))
 	added := decodeAs[mobile.AddReply](t, h1.call("add", map[string]any{"token": p.Token}))
 	hostID := added.ID
@@ -1488,7 +1484,7 @@ func TestBridgeProtocolErrorsAndUninitializedCalls(t *testing.T) {
 	assertReplyErr(map[string]any{"method": "no_such_method"}, "unknown method: no_such_method")
 
 	assertReplyErr(map[string]any{"method": "call", "call": "state.delta", "params": map[string]any{"since": 0}}, "core not initialized")
-	assertReplyErr(map[string]any{"method": "call", "call": "device.add", "params": map[string]any{"target": "me@box", "via": sshlink.ViaDirect}}, "core not initialized")
+	assertReplyErr(map[string]any{"method": "call", "call": "add", "params": map[string]any{"token": "x"}}, "core not initialized")
 
 	assertReplyErr(map[string]any{"method": "init", "params": "bad-json-type"}, "invalid init params")
 	assertReplyErr(map[string]any{"method": "call", "call": "state.delta"}, "core not initialized")

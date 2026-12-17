@@ -282,6 +282,19 @@ class AssistantActivity : ComponentActivity() {
     }
 }
 
+/** 助手绑定的设备 [stored]；没绑定或已经从清单里删掉时是 null。 */
+internal fun assistantHost(deviceSettings: DeviceSettingsStore, stored: String?): String? =
+    stored?.takeIf {
+        deviceSettings.remoteHost(it) != null
+    }
+
+/** 助手在设备 [backend]（[assistantHost]）上用哪种工具：选了 [stored] 就是它，没选时跟随设备的默认工具。 */
+internal fun assistantHarness(
+    deviceSettings: DeviceSettingsStore,
+    backend: String?,
+    stored: String?,
+): String = Harnesses.normalize(stored ?: backend?.let(deviceSettings::defaultHarness))
+
 /** 浮窗这一次的状态和发送：带上的屏幕、草稿、发出去以后的那个对话。只在主线程上用。 */
 @Stable
 internal class AssistantChat(
@@ -291,15 +304,10 @@ internal class AssistantChat(
     val capture: AssistCapture?,
 ) {
     val backend: String?
-        get() = settings.assistantBackend?.takeIf { deviceSettings.remoteHost(it) != null }
+        get() = assistantHost(deviceSettings, settings.assistantBackend)
 
     val harness: String
-        get() =
-            Harnesses.normalize(
-                settings.assistantHarness
-                    ?: backend?.let(deviceSettings::defaultHarness)
-                    ?: Harnesses.DEFAULT,
-            )
+        get() = assistantHarness(deviceSettings, backend, settings.assistantHarness)
 
     val inputHint: String
         get() = Strings.assistantInputHint(Harnesses.shortTitle(harness))

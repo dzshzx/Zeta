@@ -265,7 +265,6 @@ private fun ConversationInput(
                     onPickImages = onPickImages,
                     onTakePhoto = onTakePhoto,
                     onPickFiles = onPickFiles,
-                    onPickFolder = null,
                     onEnterPath = pathAttach::openPath,
                     onOpenPrompts = prompts::open,
                     onRemoveAttachment = { attachments.remove(it) },

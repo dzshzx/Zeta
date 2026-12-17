@@ -495,4 +495,4 @@ internal fun unusableReason(
     deviceSettings: DeviceSettingsStore,
     backend: String,
     ready: Boolean,
-): String? = if (ready) null else hostProblem(deviceSettings, backend)?.text
+): String? = if (ready) null else hostProblem(deviceSettings, backend)

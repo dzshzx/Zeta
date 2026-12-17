@@ -194,28 +194,4 @@ class AccessibilityControlsTest : ComposeUiTest() {
             SemanticsProperties.HideFromAccessibility in placeholderNode.config,
         )
     }
-
-    @Test
-    fun disabledClearGlassActionPillExposesButtonDisabledSemantics() {
-        var clicks = 0
-        compose.setContent {
-            ZetaTheme {
-                ClearGlassActionPill(
-                    text = "新建会话",
-                    onClick = { clicks++ },
-                    enabled = false,
-                    modifier = Modifier.testTag("glass-action-pill-disabled"),
-                )
-            }
-        }
-        compose.waitForIdle()
-
-        val node = compose.onNodeWithTag("glass-action-pill-disabled").fetchSemanticsNode()
-        assertEquals(Role.Button, node.config.getOrNull(SemanticsProperties.Role))
-        assertTrue(SemanticsProperties.Disabled in node.config)
-        assertFalse(SemanticsActions.OnClick in node.config)
-        compose.onNodeWithTag("glass-action-pill-disabled").performClick()
-        compose.waitForIdle()
-        assertEquals(0, clicks)
-    }
 }

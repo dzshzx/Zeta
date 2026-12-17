@@ -15,6 +15,8 @@ import com.dzshzx.zeta.assistant.AssistantOwner
 import com.dzshzx.zeta.assistant.AssistantRole
 import com.dzshzx.zeta.assistant.PowerKeyLog
 import com.dzshzx.zeta.assistant.PowerKeyStatus
+import com.dzshzx.zeta.assistant.assistantHarness
+import com.dzshzx.zeta.assistant.assistantHost
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
@@ -28,7 +30,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -77,10 +78,9 @@ internal fun AssistantSettingsScreen(
     val deviceSettings = LocalDeviceSettings.current
     val current = rememberAssistantOwner(AssistantRole::owner)
     var backend by remember { mutableStateOf(settings.assistantBackend) }
-    val validBackend = backend?.takeIf { deviceSettings.remoteHost(it) != null }
+    val validBackend = assistantHost(deviceSettings, backend)
     var harness by remember { mutableStateOf(settings.assistantHarness) }
-    val effectiveHarness =
-        harness ?: validBackend?.let(deviceSettings::defaultHarness) ?: Harnesses.DEFAULT
+    val effectiveHarness = assistantHarness(deviceSettings, validBackend, harness)
     MiuixPage(title = Strings.settingsAssistantTitle(), onBack = onBack) {
         // HyperOS 的长按电源键默认直接拉起小爱，要靠 Zeta 自带的 LSPosed 模块交给
         // Zeta；模块装没装上、最近的记录在诊断页（AssistantDiagnosticsGroup）
@@ -180,26 +180,20 @@ private fun AssistantConversationGroup(
                     value = Strings.commonNone(),
                 )
             } else {
-                val options = listOf(Strings.commonNone()) + hosts.map { it.name }
-                val selectedIndex =
-                    backend?.let { id ->
-                        hosts.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(1)
-                    } ?: 0
-                DropdownPreference(
+                FollowDropdownPreference(
                     title = Strings.settingsHostDevice(),
-                    items = options,
-                    selectedIndex = selectedIndex,
-                    onSelectedIndexChange = { idx ->
-                        val next = if (idx <= 0) null else hosts.getOrNull(idx - 1)?.id
-                        if (next != backend) {
-                            onBackendChange(next)
-                            model = null
-                            settings.assistantModel = null
-                            effort = null
-                            settings.assistantEffort = null
-                        }
-                    },
-                )
+                    choices = hosts.map { it.id to it.name },
+                    value = backend,
+                    followLabel = Strings.commonNone(),
+                ) { next ->
+                    if (next != backend) {
+                        onBackendChange(next)
+                        model = null
+                        settings.assistantModel = null
+                        effort = null
+                        settings.assistantEffort = null
+                    }
+                }
             }
         }
         item {

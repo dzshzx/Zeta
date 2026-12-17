@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core
 
-import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 
 /**
@@ -81,22 +80,4 @@ object CwdProblem {
     /** 进不去时聊天页上的提示：说清命令行工具没启动、是哪台上的哪个目录、去哪改。 */
     fun notice(deviceSettings: DeviceSettingsStore, backend: String, cwd: String): String =
         Strings.coreCwdNoticeRemote(deviceSettings.backendName(backend), cwd)
-
-    /** 要把 [path] 设成主机 [backend] 上的工作目录：进不去时返回给用户的原因，进得去（或那台这会儿查不了）返回 null。耗时，别在主线程调用。 */
-    fun check(
-        deviceSettings: DeviceSettingsStore,
-        bridge: HubBridge?,
-        backend: String,
-        path: String,
-    ): String? {
-        val kind = bridge?.composer?.checkPaths(backend, listOf(path))?.firstOrNull() ?: return null
-        return when (kind) {
-            PathKind.Missing ->
-                Strings.coreCwdMissingRemote(deviceSettings.backendName(backend), path)
-            PathKind.File -> Strings.coreCwdIsFile(path)
-            PathKind.Denied ->
-                Strings.coreCwdDeniedRemote(deviceSettings.backendName(backend), path)
-            else -> null
-        }
-    }
 }

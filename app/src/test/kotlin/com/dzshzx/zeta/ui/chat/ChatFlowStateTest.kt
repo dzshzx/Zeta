@@ -44,9 +44,6 @@ class ChatFlowStateTest {
         state.openHostCpu()
         assertEquals(ChatOverlay.HostCpu, state.overlay)
 
-        state.openLocalCwd("/workspace")
-        assertEquals(ChatOverlay.LocalCwd("/workspace"), state.overlay)
-
         state.openRelogin()
         assertEquals(ChatOverlay.Relogin, state.overlay)
 
@@ -67,21 +64,6 @@ class ChatFlowStateTest {
         assertEquals(ChatOverlay.Relogin, state.overlay)
 
         state.dismissIf<ChatOverlay.Relogin>()
-        assertEquals(ChatOverlay.None, state.overlay)
-    }
-
-    @Test
-    fun localCwdDraftUpdatesOnlyWhenLocalCwdOverlayIsActive() {
-        val state = ChatFlowState()
-        state.openUsage()
-        state.updateLocalCwdDraft("/tmp")
-        assertEquals(ChatOverlay.Usage, state.overlay)
-
-        state.openLocalCwd("/workspace")
-        state.updateLocalCwdDraft("/workspace/app")
-        assertEquals(ChatOverlay.LocalCwd("/workspace/app"), state.overlay)
-
-        state.dismissIf<ChatOverlay.LocalCwd>()
         assertEquals(ChatOverlay.None, state.overlay)
     }
 
@@ -161,20 +143,6 @@ class ChatFlowStateTest {
         )
         assertEquals(
             ChatOverlay.LaunchOptions,
-            state.visibleOverlay(usable = true, hasItems = false, mcpAvailable = false),
-        )
-
-        state.openLocalCwd("/workspace")
-        assertEquals(
-            ChatOverlay.None,
-            state.visibleOverlay(usable = true, hasItems = true, mcpAvailable = true),
-        )
-        assertEquals(
-            ChatOverlay.None,
-            state.visibleOverlay(usable = false, hasItems = false, mcpAvailable = true),
-        )
-        assertEquals(
-            ChatOverlay.LocalCwd("/workspace"),
             state.visibleOverlay(usable = true, hasItems = false, mcpAvailable = false),
         )
     }

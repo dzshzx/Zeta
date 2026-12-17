@@ -13,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"golang.org/x/crypto/ssh"
 )
 
 // OpenSSHEnv 抽象 OpenSSH 配置解析所需的外部交互：执行命令、判断文件存在、读取文件与展开通配符。
@@ -64,29 +62,16 @@ func (osOpenSSHEnv) Glob(pattern string) ([]string, error) { return filepath.Glo
 
 // ResolvedConfig 是从 `ssh -G` 输出里解析出的完整主机连接信息。
 type ResolvedConfig struct {
-	Target          Target   // 解析出的 用户@主机:端口
-	OriginalHost    string   // 用于 %n 展开的原始目标主机/别名
-	HostKeyAlias    string   // 省略或 none 时为空
-	ProxyJump       string   // 省略或 none 时为空
-	ProxyCommand    string   // 省略或 none 时为空
-	IdentityFiles   []string // 已展开 ~ 与 %d/%h/%r/%u/%p/%n/%% 的候选私钥路径（去重、尚未按文件存在过滤）
-	KnownHostsFiles []string // 已展开并过滤 none 的 userknownhostsfile 路径列表（去重）
+	Target        Target   // 解析出的 用户@主机:端口
+	OriginalHost  string   // 用于 %n 展开的原始目标主机/别名
+	ProxyJump     string   // 省略或 none 时为空
+	ProxyCommand  string   // 省略或 none 时为空
+	IdentityFiles []string // 已展开 ~ 与 %d/%h/%r/%u/%p/%n/%% 的候选私钥路径（去重、尚未按文件存在过滤）
 }
 
 // HasProxy 判断该配置是否依赖跳板机或代理命令（这两种无法直接经 Zeta 直连）。
 func (c ResolvedConfig) HasProxy() bool {
 	return c.ProxyJump != "" || c.ProxyCommand != ""
-}
-
-// KnownHostsLookupKey 返回传给 `ssh-keygen -F` 的主机查询标识（遵循 OpenSSH HostKeyAlias 与非 22 端口规则）。
-func (c ResolvedConfig) KnownHostsLookupKey() string {
-	if c.HostKeyAlias != "" {
-		return c.HostKeyAlias
-	}
-	if c.Target.Port != 22 {
-		return fmt.Sprintf("[%s]:%d", c.Target.Host, c.Target.Port)
-	}
-	return c.Target.Host
 }
 
 // SSHGArgs 根据输入目标（别名或 用户@主机[:端口]）构造 `ssh -G` 的参数（不含 `-F`）。
@@ -100,8 +85,8 @@ func SSHGArgs(target string) ([]string, string, error) {
 	return nil, "", &Error{Code: CodeBadConfigTarget}
 }
 
-// ParseResolvedConfig 是解析 `ssh -G` 输出的纯函数：提取用户、主机、端口、HostKeyAlias、ProxyJump/ProxyCommand、
-// IdentityFile 与 UserKnownHostsFile，并按 home、localUser、originalHost 与端口展开路径记号。
+// ParseResolvedConfig 是解析 `ssh -G` 输出的纯函数：提取用户、主机、端口、ProxyJump/ProxyCommand 与
+// IdentityFile，并按 home、localUser、originalHost 与端口展开路径记号。
 func ParseResolvedConfig(target, output, home, localUser string) (ResolvedConfig, error) {
 	_, origHost, _ := SSHGArgs(target)
 	if origHost == "" {
@@ -135,29 +120,17 @@ func ParseResolvedConfig(target, output, home, localUser string) (ResolvedConfig
 	cfg := ResolvedConfig{
 		Target:       Target{User: usr, Host: host, Port: port},
 		OriginalHost: origHost,
-		HostKeyAlias: optOrEmpty("hostkeyalias"),
 		ProxyJump:    optOrEmpty("proxyjump"),
 		ProxyCommand: optOrEmpty("proxycommand"),
 	}
-	// paths 展开 raws 里的路径，跳过空的与 none，去重后按先后返回
-	paths := func(raws []string) []string {
-		var out []string
-		for _, raw := range raws {
-			if raw == "" || strings.EqualFold(raw, "none") {
-				continue
-			}
-			if p := ExpandSSHPath(raw, home, host, usr, localUser, origHost, port); !slices.Contains(out, p) {
-				out = append(out, p)
-			}
+	for _, raw := range options["identityfile"] {
+		if raw == "" || strings.EqualFold(raw, "none") {
+			continue
 		}
-		return out
+		if p := ExpandSSHPath(raw, home, host, usr, localUser, origHost, port); !slices.Contains(cfg.IdentityFiles, p) {
+			cfg.IdentityFiles = append(cfg.IdentityFiles, p)
+		}
 	}
-	cfg.IdentityFiles = paths(options["identityfile"])
-	var knownHosts []string
-	for _, line := range options["userknownhostsfile"] {
-		knownHosts = append(knownHosts, strings.Fields(line)...)
-	}
-	cfg.KnownHostsFiles = paths(knownHosts)
 	return cfg, nil
 }
 
@@ -196,32 +169,6 @@ func ExpandSSHPath(p, home, host, usr, localUsr, origHost string, port int) stri
 		return path.Clean(strings.ReplaceAll(out, `\`, "/"))
 	}
 	return filepath.FromSlash(out)
-}
-
-// ParseKnownHostsBase64 解析一个或多个 `ssh-keygen -F` 的汇总输出，兼容普通主机记录与散列记录（HashKnownHosts yes），
-// 返回去重后的全部可信主机公钥（base64，跳过注释和 @revoked 记录）。
-func ParseKnownHostsBase64(output string) []string {
-	var keys []string
-	rest := []byte(output)
-	for len(rest) > 0 {
-		marker, _, pub, _, next, err := ssh.ParseKnownHosts(rest)
-		if err != nil {
-			idx := bytes.IndexByte(rest, '\n')
-			if idx < 0 {
-				break
-			}
-			rest = rest[idx+1:]
-			continue
-		}
-		rest = next
-		if marker == "revoked" || pub == nil {
-			continue
-		}
-		if b64 := EncodeHostKey(pub); !slices.Contains(keys, b64) {
-			keys = append(keys, b64)
-		}
-	}
-	return keys
 }
 
 // ParseIncludePatterns 从 SSH 配置文件文本中提取 Include 行的路径模式（按出现顺序，相对路径以 sshDir 为基准）。

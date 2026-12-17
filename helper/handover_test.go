@@ -77,23 +77,6 @@ func TestNewerServeTakesOverTheCore(t *testing.T) {
 	}
 }
 
-func TestCoreTakeoverReplacesTheCore(t *testing.T) {
-	e, p := coreEnv(t, "zeta")
-	useBuild(t, "7")
-	got := mustCall(t, e, "core-takeover")[0]
-	if got["replaced"] != false || corePid(p) == 0 {
-		t.Fatalf("没有核心时该直接拉起一个：%v", got)
-	}
-	old := corePid(p)
-
-	got = mustCall(t, e, "core-takeover")[0]
-	fresh := corePid(p)
-	if got["replaced"] != true || fresh == 0 || fresh == old {
-		t.Fatalf("同版本的核心也该交班换新：%v，旧 %d，现在 %d", got, old, fresh)
-	}
-	waitFor(t, func() bool { return syscall.Kill(old, 0) != nil })
-}
-
 func TestHandoverWaitsForCleanupAfterEOF(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := core.Paths{Lock: t.TempDir() + "/lock", Socket: t.TempDir() + "/s"}
@@ -138,7 +121,7 @@ func TestUninstalledHelperLeavesRunningCoreAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, command := range []string{"serve", "core", "core-takeover"} {
+	for _, command := range []string{"serve", "core"} {
 		cmd := exec.Command(outside, command)
 		cmd.Stdin = strings.NewReader("{\"id\":1,\"method\":\"sessions.watch\"}\n")
 		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "拒绝启动") {
@@ -173,7 +156,7 @@ func TestInstallDirResolvesHomeButRejectsExternalProgram(t *testing.T) {
 	if err := os.Symlink(outside, link); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command(link, "core-takeover").CombinedOutput(); err == nil || !strings.Contains(string(out), "拒绝启动") {
+	if out, err := exec.Command(link, "core").CombinedOutput(); err == nil || !strings.Contains(string(out), "拒绝启动") {
 		t.Fatalf("错误放行目录外的程序：%v %s", err, out)
 	}
 	if pid == 0 || corePid(p) != pid || !listening(p) {

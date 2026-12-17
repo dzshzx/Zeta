@@ -59,7 +59,6 @@ type Config struct {
 // Core 见包的说明。
 type Core struct {
 	hub     *hub.Hub
-	conn    hub.Connector
 	changed func()
 	keys    host.KeyStore
 	log     *runlog.Log
@@ -160,7 +159,6 @@ func New(s *settings.Settings, p hub.Ports, changed func()) *Core {
 		changed = func() {}
 	}
 	c := &Core{
-		conn:        p.Conn,
 		changed:     changed,
 		probes:      map[string]probed{},
 		said:        map[string]saidHarnesses{},
@@ -235,27 +233,18 @@ func (c *Core) Now() time.Time {
 	return time.Now()
 }
 
-// DropAll 在核心 goroutine 上触发断开直连 SSH，
-// 在循环外等待清理完成后，再恢复已停止的订阅与前台失败对话（避免与异步 ControlMaster 清理竞态，也不在 Close 期间泄漏新订阅）。
+// DropAll 在核心 goroutine 上断开直连 SSH，再恢复已停止的订阅与前台失败对话（Close 期间不恢复，避免泄漏新订阅）。
 func (c *Core) DropAll() {
-	if c.closing.Load() {
-		return
-	}
-	c.Do(c.hub.DropAll)
-	if w, ok := c.conn.(interface{ WaitCleanup() }); ok {
-		w.WaitCleanup()
-	}
-	if c.closing.Load() {
-		return
-	}
 	c.Do(func() {
-		if !c.closing.Load() {
-			c.hub.RecoverDeadLinks()
+		if c.closing.Load() {
+			return
 		}
+		c.hub.DropAll()
+		c.hub.RecoverDeadLinks()
 	})
 }
 
-// Close 优雅关闭核心：关闭当前对话、断开连接、停止核心循环并等待底层回收器与草稿写盘收尾，幂等安全。
+// Close 优雅关闭核心：关闭当前对话、断开连接、停止核心循环并等草稿写完，幂等安全。
 func (c *Core) Close() {
 	c.stopOnce.Do(func() {
 		c.closing.Store(true)
@@ -269,9 +258,6 @@ func (c *Core) Close() {
 		close(c.wake)
 		c.queueMu.Unlock()
 		<-c.loopDone
-		if closer, ok := c.conn.(interface{ Close() }); ok {
-			closer.Close()
-		}
 		if c.draftBook != nil {
 			c.draftBook.Wait()
 		}
@@ -424,7 +410,7 @@ func (c *Core) await(start func(done func(error))) (any, error) {
 }
 
 // Call 调一个方法：params 是参数的 JSON（没有参数时可以是空），结果是结果的 JSON；出错时结果是 {"error":"原因"}。
-// 方法见 docs/core.md「移动端中枢（hub/mobile）」。可以在任意线程上调；probe.via 会阻塞到探测完（最多约 45 秒），别的很快返回。
+// 方法见 docs/core.md「移动端中枢（hub/mobile）」。可以在任意线程上调；probe 会阻塞到探测完（最多约 45 秒），别的很快返回。
 func (c *Core) Call(method string, params []byte) (out []byte) {
 	c.CallWith(method, params, func(b []byte) { out = b })
 	return out
@@ -620,7 +606,7 @@ func (c *Core) session(backend, id string) (hostlink.Session, bool) {
 	return c.hub.Session(backend, id)
 }
 
-// Probed 是探测（probe.via）与连接检查（device.check）共用的单一结果结构：
+// Probed 是探测（probe）与连接检查（device.check）共用的单一结果结构：
 // 探测时带 Token 供 add 使用，检查已有设备时带更新后的 Device，指纹变化时 HostKeyChanged 为真并带回新公钥与指纹。
 type Probed struct {
 	Token          string  `json:"token"`
@@ -667,7 +653,7 @@ func probeError(err error) (Probed, error) {
 	return Probed{}, err
 }
 
-// AddReply 是 add 与 device.add 的结果：新设备的编号和完整设备投影。
+// AddReply 是 add 的结果：新设备的编号和完整设备投影。
 type AddReply struct {
 	ID     string `json:"id"`
 	Device Device `json:"device"`

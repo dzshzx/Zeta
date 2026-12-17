@@ -320,7 +320,7 @@ class HubWireTest {
         val added =
             HubDevicesDecoder.decodeAddedHost(
                 HubWireJson.parseObject(
-                    """{"id":"r-1","target":"u@h","home":"/home/u","via":"direct","host_key":"hk","default_harness":"codex"}""",
+                    """{"id":"r-1","target":"u@h","home":"/home/u","host_key":"hk","default_harness":"codex"}""",
                 ),
             )!!
         assertEquals("r-1", added.host.id)

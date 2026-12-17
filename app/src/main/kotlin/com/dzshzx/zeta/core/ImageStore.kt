@@ -127,7 +127,6 @@ object ImageStore {
      */
     internal suspend fun load(
         bridge: HubBridge?,
-        platform: PlatformCoordinator?,
         ref: ImageRef,
         backend: String,
         convId: String = "",
@@ -145,7 +144,7 @@ object ImageStore {
             val job =
                 loading.computeIfAbsent(key) {
                     newLoad(key, ref, cropPx) {
-                        fetchBytes(bridge, platform, ref, backend, convId, subagentId)
+                        fetchBytes(bridge, ref, backend, convId, subagentId)
                     }
                 }
             val picture = job.result.await()
@@ -204,7 +203,6 @@ object ImageStore {
 
     private fun fetchBytes(
         bridge: HubBridge?,
-        platform: PlatformCoordinator?,
         ref: ImageRef,
         backend: String,
         convId: String,
@@ -212,7 +210,7 @@ object ImageStore {
     ): ByteArray? {
         if (ref is RemoteImage) return download(ref.url)
         if (ref is FileImage) {
-            fetch(bridge, platform, backend, ref, convId, subagentId)?.str("data")?.let {
+            fetch(bridge, backend, ref, convId, subagentId)?.str("data")?.let {
                 return Base64.getMimeDecoder().decode(it)
             }
             return downloadViaHubFiles(bridge, backend, ref.path)
@@ -221,8 +219,7 @@ object ImageStore {
             when (ref) {
                 is InlineImage -> ref.base64
                 is SessionImage,
-                is CoreImage ->
-                    fetch(bridge, platform, backend, ref, convId, subagentId)?.str("data")
+                is CoreImage -> fetch(bridge, backend, ref, convId, subagentId)?.str("data")
                 is FileImage,
                 is RemoteImage -> null
             } ?: return null
@@ -283,12 +280,10 @@ object ImageStore {
      * 让主机 [backend] 取一张会话记录里的（[SessionImage]，核心的 `sessions.image`）、核心里对话条目中只带键的（[CoreImage]，核心的
      * `conv.image`）或主机上文件里的（[FileImage]）图：应答里有 base64 的 data；没取到、别的种类是 null。阻塞。
      *
-     * 手机本机文件先尝试 zeta-helper 的 `file-image`（实时挂载 `/mnt/shared` 共享目录），失败后经中枢 `image` RPC
-     * 统一读取并在文件缺失时回退到主对话或 [subagentId] 子代理的 ReadFrom 工具图；非本机后端直接走中枢 `image` RPC。
+     * 文件图经中枢 `image` RPC 读取，文件缺失时回退到主对话或 [subagentId] 子代理的 ReadFrom 工具图。
      */
     fun fetch(
         bridge: HubBridge?,
-        platform: PlatformCoordinator?,
         backend: String,
         ref: ImageRef,
         convId: String = "",

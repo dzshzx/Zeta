@@ -5,7 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SessionList
@@ -17,6 +16,7 @@ import com.dzshzx.zeta.core.TestDeps
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.encodeKey
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
@@ -186,16 +186,6 @@ class HubSessionBridgeTest {
                 hostKey = srv2.hostKey,
                 connected = true,
             )
-        val badHost =
-            RemoteHost(
-                id = "r-srv00003",
-                customName = "不可达机",
-                target = "zeta-test@127.0.0.1:1",
-                home = "/home/bad",
-                defaultCwd = "/home/bad",
-                hostKey = host1.hostKey,
-                connected = true,
-            )
 
         HubJsonStore.writeAtomic(
             HubJsonStore.fileIn(hubDir),
@@ -269,19 +259,8 @@ class HubSessionBridgeTest {
         bridge.flush()
         awaitMain { sessionList.sessions.isEmpty() }
 
-        val badProbe =
-            RemoteHosts.Probe.Ok(
-                home = badHost.home,
-                claude = "",
-                system = "Linux x86_64",
-                hostKey = badHost.hostKey,
-                agy = "1.5.18",
-            )
-        val addedBad = deviceSettings.addRemoteHost(badHost.target, badProbe).getOrThrow()
-        assertEquals(Harnesses.AGY, addedBad.defaultHarness)
-        deviceSettings.onRemoteHostAdded(addedBad)
-        assertEquals(Harnesses.AGY, deviceSettings.defaultHarness(addedBad.host.id))
-        sessionList.listOnly(addedBad.host.id)
+        srv2.close()
+        deviceSettings.listOnly(host2.id)
         awaitMain { !sessionList.problem.isNullOrBlank() }
         assertNotNull(sessionList.problem)
     }
@@ -315,10 +294,9 @@ class HubSessionBridgeTest {
         assertTrue(runtime.host.zetaHub.start() > 0L)
 
         val probed = runtime.host.ssh.probe(target) as RemoteHosts.Probe.Ok
-        assertNotNull("probe.via 应返回 token", probed.token)
         val added =
             deviceSettings
-                .addRemoteHost(target, probed)
+                .addRemoteHost(probed.token)
                 .getOrThrow()
                 .also(deviceSettings::onRemoteHostAdded)
                 .host
@@ -367,7 +345,7 @@ class HubSessionBridgeTest {
         val check = deviceSettings.checkRemoteHost(added.id)
         assertTrue("device.check 应成功：$check", check is DeviceCheckResult.Ok)
 
-        val newHostKey = RemoteHosts.encodeKey(SshKey.generate("new-host").blob)
+        val newHostKey = encodeKey(SshKey.generate("new-host").blob)
         deviceSettings.trustHostKey(added.id, newHostKey)
         runtime.host.flushSync()
         awaitMain { deviceSettings.remoteHost(added.id)?.hostKey == newHostKey }

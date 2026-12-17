@@ -30,7 +30,7 @@ func TestServeCallMatchesReplies(t *testing.T) {
 	b := newBox(t)
 	ev := newEvents()
 	s := StartServe(ServeOptions{
-		Open:    func(context.Context) (*sshlink.Process, error) { return b.shell.StartPlain(fakeServe) },
+		Open:    func(ctx context.Context) (*sshlink.Process, error) { return b.shell.StartPlain(ctx, fakeServe) },
 		Message: func(string, []byte) {},
 		Problem: ev.problem,
 		Backoff: func(int) time.Duration { return 10 * time.Millisecond },
@@ -68,7 +68,7 @@ func TestServeCallMatchesReplies(t *testing.T) {
 func TestServeCallKeepsTheReplyCode(t *testing.T) {
 	b := newBox(t)
 	s := StartServe(ServeOptions{
-		Open:    func(context.Context) (*sshlink.Process, error) { return b.shell.StartPlain(fakeServe) },
+		Open:    func(ctx context.Context) (*sshlink.Process, error) { return b.shell.StartPlain(ctx, fakeServe) },
 		Message: func(string, []byte) {},
 		Problem: func(string) {},
 	})
@@ -117,7 +117,7 @@ func TestServeHelloGivesTheHostname(t *testing.T) {
 	hellos := make(chan string, 1)
 	var greeted atomic.Bool
 	s := StartServe(ServeOptions{
-		Open:    func(context.Context) (*sshlink.Process, error) { return b.shell.StartPlain(fakeServe) },
+		Open:    func(ctx context.Context) (*sshlink.Process, error) { return b.shell.StartPlain(ctx, fakeServe) },
 		Hello:   func(h Hello) { greeted.Store(true); hellos <- h.Hostname },
 		Message: func(string, []byte) {},
 		Problem: func(why string) {
@@ -159,7 +159,7 @@ done`
 	var lang atomic.Value
 	lang.Store("en")
 	s := StartServe(ServeOptions{
-		Open:          func(context.Context) (*sshlink.Process, error) { return b.shell.StartPlain(fake) },
+		Open:          func(ctx context.Context) (*sshlink.Process, error) { return b.shell.StartPlain(ctx, fake) },
 		Subscriptions: []string{"sessions.watch"},
 		Device:        "DESKTOP-7",
 		Lang:          func() string { return lang.Load().(string) },
@@ -191,7 +191,7 @@ done`
 func TestServeCallKeepsTheReplyArgs(t *testing.T) {
 	b := newBox(t)
 	s := StartServe(ServeOptions{
-		Open:    func(context.Context) (*sshlink.Process, error) { return b.shell.StartPlain(fakeServe) },
+		Open:    func(ctx context.Context) (*sshlink.Process, error) { return b.shell.StartPlain(ctx, fakeServe) },
 		Message: func(string, []byte) {},
 		Problem: func(string) {},
 	})
@@ -241,7 +241,7 @@ func TestServeKickInterruptsBackoffAndResetsAttempt(t *testing.T) {
 			if failNext.Load() {
 				return nil, errors.New("network temporarily down")
 			}
-			return b.shell.StartPlain(fakeServe)
+			return b.shell.StartPlain(t.Context(), fakeServe)
 		},
 		Message: func(string, []byte) {},
 		Problem: func(why string) {

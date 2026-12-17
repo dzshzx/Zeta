@@ -333,6 +333,10 @@ fun lookedUpSessions(result: JsonElement, backend: String): List<SessionSummary>
         (item as? JsonObject)?.let { sessionSummaryOf(it, backend) }
     }
 
+/** 存下来的条目在哪台远程主机上（`backend`）；旧版在手机 Linux 里跑的（没写或写 `local`）是 null，读到就丢弃。 */
+internal fun JsonObject.hostBackend(): String? =
+    str("backend")?.takeIf { it.isNotBlank() && it != "local" }
+
 fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
 fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject

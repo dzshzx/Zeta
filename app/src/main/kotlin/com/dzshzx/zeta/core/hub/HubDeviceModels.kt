@@ -5,12 +5,11 @@ import com.dzshzx.zeta.core.DeviceHarnessKey
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
-import com.dzshzx.zeta.core.RemoteHosts
-import com.dzshzx.zeta.core.hub.wire.DeviceCheckReplyWire
 import com.dzshzx.zeta.core.hub.wire.DeviceWire
 import com.dzshzx.zeta.core.hub.wire.DirPickerSnapshotWire
 import com.dzshzx.zeta.core.hub.wire.DirShortcutWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.ProbeReplyWire
 import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
 import kotlinx.serialization.json.JsonObject
@@ -25,8 +24,7 @@ sealed interface DeviceCheckResult {
 }
 
 /**
- * 中枢加好的远程设备 [host]（`add`、`device.add` 答的 `device`）；[defaultHarness] 是中枢按探测结果给它定的新对话默认工具（设备的
- * `default_harness`）。
+ * 中枢加好的远程设备 [host]（`add` 答的 `device`）；[defaultHarness] 是中枢按探测结果给它定的新对话默认工具（设备的 `default_harness`）。
  */
 data class AddedHost(
     val host: RemoteHost,
@@ -131,7 +129,6 @@ internal data class HubDevicesPatch(
     val defaultHarnesses: Map<String, String> = emptyMap(),
     val coreSettingsByBackend: Map<String, HubDeviceCoreSettings> = emptyMap(),
     val descriptions: Map<DeviceHarnessKey, HarnessDesc> = emptyMap(),
-    val backendUpdated: Boolean = false,
     val backend: String? = null,
     val listed: String? = null,
 )
@@ -157,9 +154,8 @@ internal object HubDevicesDecoder {
             defaultHarnesses = decoded?.defaultHarnesses.orEmpty(),
             coreSettingsByBackend = decoded?.coreSettingsByBackend.orEmpty(),
             descriptions = decoded?.descriptions.orEmpty(),
-            backendUpdated = backend != null,
-            backend = backend?.takeIf { it.isNotEmpty() && it != "local" },
-            listed = listed?.takeIf { it != "local" },
+            backend = backend,
+            listed = listed,
         )
     }
 
@@ -171,13 +167,12 @@ internal object HubDevicesDecoder {
             defaultHarnesses = decoded.defaultHarnesses,
             coreSettingsByBackend = decoded.coreSettingsByBackend,
             descriptions = decoded.descriptions,
-            backendUpdated = true,
-            backend = state.backend.takeIf { it.isNotEmpty() && it != "local" },
-            listed = state.listed.takeIf { it != "local" } ?: "",
+            backend = state.backend,
+            listed = state.listed,
         )
     }
 
-    /** `add`、`device.add` 答的 `device`：远程设备和中枢给它定的默认工具。 */
+    /** `add` 答的 `device`：远程设备和中枢给它定的默认工具。 */
     fun decodeAddedHost(obj: JsonObject): AddedHost? =
         decodeAddedHost(HubWireJson.decode(DeviceWire.serializer(), obj, "device"))
 
@@ -190,8 +185,10 @@ internal object HubDevicesDecoder {
         }
 
     private fun toRemoteHost(wire: DeviceWire): RemoteHost? {
-        val id = wire.id.takeIf { it.isNotEmpty() && it != "local" } ?: return null
-        if (wire.via == "debian") return null
+        val id =
+            wire.id.ifEmpty {
+                return null
+            }
         val home = wire.home.ifEmpty { "/" }
         val defaultCwd = wire.defaultCwd.ifEmpty { home }
         return RemoteHost(
@@ -208,21 +205,9 @@ internal object HubDevicesDecoder {
     }
 
     fun decodeDeviceCheck(obj: JsonObject): DeviceCheckResult {
-        val wire = HubWireJson.decode(DeviceCheckReplyWire.serializer(), obj, "device.check")
-        val hostKey = wire.hostKey?.ifEmpty { null }
-        if (wire.hostKeyChanged && hostKey != null) {
-            return DeviceCheckResult.HostKeyChanged(hostKey = hostKey)
-        }
-        val summary =
-            wire.summary.ifEmpty {
-                RemoteHosts.probeSummary(
-                    claude = wire.claude,
-                    agy = wire.agy,
-                    system = wire.system,
-                    codex = wire.codex,
-                )
-            }
-        return DeviceCheckResult.Ok(summary = summary)
+        val wire = HubWireJson.decode(ProbeReplyWire.serializer(), obj, "device.check")
+        return if (wire.hostKeyChanged) DeviceCheckResult.HostKeyChanged(wire.hostKey)
+        else DeviceCheckResult.Ok(wire.summary)
     }
 
     fun decodeDirPickerSnapshot(obj: JsonObject): RemoteDirPickerSnapshot {

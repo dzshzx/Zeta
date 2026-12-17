@@ -22,7 +22,6 @@ internal data class ConversationStatus(
 
 internal data class FocusSnapshot(
     val conversations: List<ConversationStatus>,
-    val environmentWorking: Boolean = false,
     val externalClientConnected: Boolean = false,
     val phoneCallRunning: Boolean = false,
     val capsuleVisible: Boolean = false,
@@ -78,11 +77,9 @@ internal class FocusCoordinator {
     private var lastBaseStatus: StatusNotice? = null
     private var lastEmittedStatus: StatusNotice? = null
 
-    /** 统一保活判定：有对话在忙（回答、等确认、后台任务）、本机环境正在安装维护或外部客户端连着时， 必须由前台服务保活；同时以此判定一轮结束时是否允许另发普通完成通知。 */
+    /** 统一保活判定：有对话在忙（回答、等确认、后台任务）或外部客户端连着时，必须由前台服务保活；同时以此判定一轮结束时是否允许另发普通完成通知。 */
     fun isActive(snapshot: FocusSnapshot): Boolean =
-        snapshot.environmentWorking ||
-            snapshot.externalClientConnected ||
-            snapshot.conversations.any { it.active }
+        snapshot.externalClientConnected || snapshot.conversations.any { it.active }
 
     /** 根据当前快照归约出前台服务、唯一超级岛焦点、完成通知清理与调度间隔。 */
     fun reconcile(snapshot: FocusSnapshot): FocusDecision {
@@ -336,10 +333,9 @@ internal class FocusCoordinator {
     }
 
     private fun isBusy(snapshot: FocusSnapshot): Boolean =
-        snapshot.environmentWorking || snapshot.conversations.any { it.active && !it.offline }
+        snapshot.conversations.any { it.active && !it.offline }
 
-    private fun needsWakeLock(snapshot: FocusSnapshot): Boolean =
-        snapshot.environmentWorking || snapshot.phoneCallRunning
+    private fun needsWakeLock(snapshot: FocusSnapshot): Boolean = snapshot.phoneCallRunning
 
     private fun runningLabels(snapshot: FocusSnapshot): List<String> =
         snapshot.conversations

@@ -154,6 +154,10 @@
   "@hubDeletedDevice": {
     "description": "设备已经删掉时界面上代替它名字的说法。"
   },
+  "hubNoDevice": "还没有选择设备",
+  "@hubNoDevice": {
+    "description": "还没有添加或选中设备时，要设备的操作给的原因。"
+  },
   "hubListFailed": "无法读取对话列表：{reason}",
   "@hubListFailed": {
     "description": "侧栏会话列表的问题那一行：读不到这台的会话列表，后面是原因。",
@@ -859,14 +863,6 @@
       }
     }
   },
-  "sshHostKeyUnknown": "known_hosts 中没有该主机的指纹记录",
-  "@sshHostKeyUnknown": {
-    "description": "直连迁移探测时 known_hosts 中找不到该主机指纹记录的错误。"
-  },
-  "sshHostKeyMismatch": "主机指纹与 known_hosts 记录不匹配",
-  "@sshHostKeyMismatch": {
-    "description": "直连迁移探测时主机指纹与 known_hosts 不一致的错误。"
-  },
   "sshHostKeyChanged": "主机指纹与添加设备时记录的不一致（设备重装过，或连接到了其他机器）",
   "@sshHostKeyChanged": {
     "description": "连接已添加的直连设备时对方主机指纹变更的错误。"
@@ -878,10 +874,6 @@
   "sshNoDirectKeys": "没有可用于直连的 SSH 私钥",
   "@sshNoDirectKeys": {
     "description": "直连探测时没有任何可用候选私钥的错误。"
-  },
-  "sshCandidateKeysRejected": "服务器拒绝了候选私钥",
-  "@sshCandidateKeysRejected": {
-    "description": "直连探测时所有候选私钥都被服务器拒绝的错误。"
   },
   "sshMissingHostKey": "「{device}」没有已保存的主机指纹",
   "@sshMissingHostKey": {
@@ -996,10 +988,6 @@
   "androidZetaKeyRejected": "服务器未接受 Zeta 的公钥：请将其添加到该设备的 ~/.ssh/authorized_keys",
   "@androidZetaKeyRejected": {
     "description": "Android 端使用 Zeta 自带密钥直连被服务器拒绝时的错误。"
-  },
-  "androidSshNotReady": "SSH 连接层未就绪",
-  "@androidSshNotReady": {
-    "description": "Android 端直连候选探测时 SSH 连接池尚未初始化的错误。"
   },
   "swarmStatusWorking": "工作中",
   "@swarmStatusWorking": {

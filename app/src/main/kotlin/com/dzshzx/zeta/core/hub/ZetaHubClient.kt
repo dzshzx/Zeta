@@ -12,8 +12,8 @@ import com.dzshzx.zeta.core.diag.HubExits
 import com.dzshzx.zeta.core.exitsWithin
 import com.dzshzx.zeta.core.hub.wire.AwayParamsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
-import com.dzshzx.zeta.core.hub.wire.ProbeViaParamsWire
-import com.dzshzx.zeta.core.hub.wire.ProbeViaReplyWire
+import com.dzshzx.zeta.core.hub.wire.ProbeParamsWire
+import com.dzshzx.zeta.core.hub.wire.ProbeReplyWire
 import com.dzshzx.zeta.core.hub.wire.StateDeltaParamsWire
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
@@ -259,36 +259,22 @@ class ZetaHubClient(
     ): RemoteHosts.Probe {
         val params =
             HubWireJson.encodeObject(
-                ProbeViaParamsWire.serializer(),
-                ProbeViaParamsWire(
+                ProbeParamsWire.serializer(),
+                ProbeParamsWire(
                     target = target,
-                    via = "direct",
                     expected = expectedHostKey?.ifEmpty { null },
                     key = key?.ifEmpty { null },
                 ),
             )
         val reply = runCatching {
-            val raw = call("probe.via", params, timeoutMs = PROBE_TIMEOUT_MS).jsonObject
-            HubWireJson.decode(ProbeViaReplyWire.serializer(), raw, "probe.via")
+            val raw = call("probe", params, timeoutMs = PROBE_TIMEOUT_MS).jsonObject
+            HubWireJson.decode(ProbeReplyWire.serializer(), raw, "probe")
         }
             .getOrElse {
                 return RemoteHosts.Probe.Failed(it.message ?: Strings.coreNotConnected())
             }
-        val hostKey = reply.hostKey?.ifEmpty { null }
-        if (reply.hostKeyChanged && hostKey != null) {
-            return RemoteHosts.Probe.HostKeyChanged(hostKey)
-        }
-        return RemoteHosts.Probe.Ok(
-            home = reply.home,
-            claude = reply.claude,
-            system = reply.system,
-            hostKey = hostKey,
-            hostname = reply.hostname?.ifEmpty { null },
-            agy = reply.agy,
-            matchedKey = reply.matchedKey?.ifEmpty { null } ?: key?.ifEmpty { null },
-            token = reply.token?.ifEmpty { null },
-            codex = reply.codex,
-        )
+        if (reply.hostKeyChanged) return RemoteHosts.Probe.HostKeyChanged(reply.hostKey)
+        return RemoteHosts.Probe.Ok(token = reply.token, summary = reply.summary)
     }
 
     /** 校验并解开导入的 SSH 私钥（支持口令），绝不把私钥或口令写进日志。 */
@@ -1062,8 +1048,8 @@ class ZetaHubClient(
         const val DEFAULT_CONTROL_TIMEOUT_MS = 15_000L
 
         /**
-         * 探测（probe.via）最多等多久：中枢那边每批私钥拨号最多 15 秒（client/sshlink 的 dialTimeout），连上后探测脚本再跑最多 45 秒
-         * （hub/host 的 probeTimeout），签名还要经应用回调；多留一分钟，让中枢说的原因（连不上、对方不认密钥、超时）先到。
+         * 探测（probe）最多等多久：中枢那边每批私钥拨号最多 15 秒（client/sshlink 的 dialTimeout），连上后探测脚本再跑最多 45 秒 （hub/host
+         * 的 probeTimeout），签名还要经应用回调；多留一分钟，让中枢说的原因（连不上、对方不认密钥、超时）先到。
          */
         const val PROBE_TIMEOUT_MS = 45_000L + 60_000L
 

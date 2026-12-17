@@ -31,8 +31,7 @@ class BridgeClientsTest {
                 keyStore = MemorySshKeyStore(),
             )
             .also {
-                it.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
-                it.deviceSettings.selectBackend(Fixtures.workstation.id)
+                it.deviceSettings.useHost(Fixtures.workstation)
                 it.conversations.renewBlank()
             }
     }

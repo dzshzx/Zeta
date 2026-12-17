@@ -455,7 +455,7 @@ func (c *Core) runDirCheck(deviceID string, mode dirpicker.Mode, target string) 
 		}
 	})
 	if !found {
-		return dirpicker.CheckResult{Path: target, Unchecked: locales.HubDeletedDevice()}, false
+		return dirpicker.CheckResult{Path: target, Unchecked: locales.MobileDeviceGone()}, false
 	}
 	if mode == dirpicker.ModeDefaultCwd && target == savedCwd {
 		return dirpicker.CheckResult{Path: target}, false

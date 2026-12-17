@@ -211,11 +211,7 @@ class AppPagesTest {
         val notRead = Strings.settingsDefaultsNotRead(Harnesses.title(Harnesses.CLAUDE))
         await(greeting)
         compose.runOnIdle {
-            runtime.deviceSettings.resetModels(
-                Fixtures.workstation.id,
-                Harnesses.CLAUDE,
-                reread = false,
-            )
+            runtime.deviceSettings.resetModels(Fixtures.workstation.id, Harnesses.CLAUDE)
         }
         link("Phone")
         back()

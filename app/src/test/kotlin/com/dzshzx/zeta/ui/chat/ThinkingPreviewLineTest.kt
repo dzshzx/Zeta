@@ -169,8 +169,8 @@ class ThinkingPreviewLineTest {
     }
 
     @Test
-    fun thinkingPreviewExcerptExtractsCleanChineseHeadAndClips() {
-        assertEquals("", thinkingPreviewExcerpt("```\n---\n}\n……\n```"))
+    fun thinkingStepsExcerptExtractsCleanChineseHeadAndClips() {
+        assertEquals("", thinkingStepsExcerpt(listOf("```\n---\n}\n……\n```")))
         val md =
             """
             ## 分析现状
@@ -183,11 +183,14 @@ class ThinkingPreviewLineTest {
                 .trimIndent()
         assertEquals(
             "分析现状 用户反馈 Claude Code 的中文思考在步骤结束后被藏起来了。 先看 ChatItems.kt 再看 work.go",
-            thinkingPreviewExcerpt(md),
+            thinkingStepsExcerpt(listOf(md)),
         )
         assertEquals(
             "第一段中文思考说明了核心原因，随后…",
-            thinkingPreviewExcerpt("第一段中文思考说明了核心原因，随后展开详细排查过程。" + "后续思考内容".repeat(40), limit = 18),
+            thinkingStepsExcerpt(
+                listOf("第一段中文思考说明了核心原因，随后展开详细排查过程。" + "后续思考内容".repeat(40)),
+                limit = 18,
+            ),
         )
         assertEquals(
             "第一段思考：核对工具流分组。 第二段思考：补充折叠预览。",

@@ -53,8 +53,7 @@ func TestFileAssetFailureCodes(t *testing.T) {
 func TestBadArgumentsPrintUsageAndExit1(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	bad := [][]string{
-		{}, {"nope"}, {"list"}, {"history", "/x"}, {"session-start", "x"}, {"file-image"},
-		{"ls", "rel"}, {"read", "/x", "-1"}, {"read", "/x", "１"}, {"serve", "x"}, {"core-takeover", "x"},
+		{}, {"nope"}, {"list"}, {"history", "/x"}, {"session-start", "x"}, {"file-asset", "/x"}, {"serve", "x"},
 	}
 	for _, args := range bad {
 		var stdout, stderr bytes.Buffer

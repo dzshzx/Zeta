@@ -49,7 +49,7 @@ func (s Shell) downloadCommand(ctx context.Context, cmd string, dst io.Writer, l
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	p, err := s.startPlainContext(ctx, cmd)
+	p, err := s.StartPlain(ctx, cmd)
 	if err != nil {
 		return 0, err
 	}

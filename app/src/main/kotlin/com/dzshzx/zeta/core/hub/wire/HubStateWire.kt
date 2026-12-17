@@ -49,7 +49,6 @@ internal data class DeviceWire(
     val off: Boolean = false,
     @SerialName("host_key") val hostKey: String = "",
     val fingerprint: String = "",
-    val via: String = "",
     val key: String = "",
     @SerialName("default_harness") val defaultHarness: String = "",
     @SerialName("auto_title") val autoTitle: Boolean = true,

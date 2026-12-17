@@ -32,7 +32,7 @@ class BackendSwitchTest {
             "me@127.0.0.1:22",
             "/home/user",
             "/home/user/workspace",
-            hostKey = RemoteHosts.encodeKey(SshKey.generate().blob),
+            hostKey = encodeKey(SshKey.generate().blob),
         )
     private val second =
         RemoteHost(
@@ -41,7 +41,7 @@ class BackendSwitchTest {
             "me@127.0.0.1:2222",
             "/root",
             "/root",
-            hostKey = RemoteHosts.encodeKey(SshKey.generate().blob),
+            hostKey = encodeKey(SshKey.generate().blob),
         )
 
     private class Harness(
@@ -70,8 +70,6 @@ class BackendSwitchTest {
             DeviceSettingsStore(
                 settings = settings,
                 bridgeProvider = { bridge },
-                onHostWorkingQuery = { conversations.hostWorking(it) },
-                onReleaseHost = { conversations.releaseHost(it) },
                 onDisconnectHost = { conversations.releaseHost(it.id) },
                 onReconnectHost = { conversations.reconnectHost(it) },
                 onCleanupRemovedHosts = { conversations.removeHostsNotIn(it) },

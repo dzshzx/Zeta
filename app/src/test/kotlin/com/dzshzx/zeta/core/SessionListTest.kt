@@ -131,10 +131,6 @@ class SessionListTest {
         assertEquals(listOf("原题", "新题"), list.sessions.map { it.title })
         list.merged(listOf(remote.copy(title = "外部改名")))
         assertEquals(listOf("外部改名", "原题"), list.sessions.map { it.title })
-        list.titled("remote", "a", "临时标题")
-        list.clear()
-        list.listed(listOf(remote))
-        assertEquals("原题", list.sessions.single().title)
     }
 
     @Test

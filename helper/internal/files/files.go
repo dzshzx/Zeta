@@ -35,17 +35,9 @@ func pathError(err error) string {
 
 func fileProblem(err error) error { return fsutil.NewCodedError(pathError(err), err) }
 
-func problemCode(err error) string {
-	var coded fsutil.CodedError
-	if errors.As(err, &coded) {
-		return coded.CodeStr
-	}
-	return "error"
-}
-
 func displayName(name string) string { return fsutil.DecodeString([]byte(name)) }
 
-// Listing 是一个目录的列表（ls、核心的 files.ls）。
+// Listing 是一个目录的列表（核心的 files.ls）。
 type Listing struct {
 	Path      string   `json:"path"`
 	Total     int      `json:"total"`
@@ -62,19 +54,6 @@ type LsItem struct {
 	Mtime  int64  `json:"mtime"`
 	Target string `json:"target,omitempty"`
 	Broken bool   `json:"broken,omitempty"`
-}
-
-// CmdLs 列目录（ListPath）：第一行概要，之后一行一项；读不了时只有第一行，带 error。
-func CmdLs(o *fsutil.Emitter, path string) {
-	l, err := ListPath(path, false)
-	if err != nil {
-		o.Out(fsutil.Obj{"type": "zeta_ls", "path": fsutil.NormPath(path), "error": problemCode(err)})
-		return
-	}
-	o.Out(fsutil.Obj{"type": "zeta_ls", "path": l.Path, "total": l.Total, "truncated": l.Truncated})
-	for _, item := range l.Entries {
-		o.Out(item)
-	}
 }
 
 // ListPath 列目录。dirsOnly 为真时只保留目录（含指向目录的符号链接）。
@@ -165,27 +144,12 @@ func (e lsEntry) describe(full string) LsItem {
 	return item
 }
 
-// Preview 是读一个文本文件开头的结果（read、核心的 files.read）。
+// Preview 是读一个文本文件开头的结果（核心的 files.read）。
 type Preview struct {
 	Size      int64  `json:"size"`
 	Truncated bool   `json:"truncated"`
 	Text      string `json:"text"`
 	Binary    bool   `json:"binary,omitempty"`
-}
-
-type previewLine struct {
-	Type string `json:"type"`
-	Preview
-}
-
-// CmdRead 输出一行 ReadPreview 的结果；读不了时那一行只带 error。
-func CmdRead(o *fsutil.Emitter, path string, limit int64) {
-	p, err := ReadPreview(path, limit)
-	if err != nil {
-		o.Out(fsutil.Obj{"type": "zeta_read", "error": problemCode(err)})
-		return
-	}
-	o.Out(previewLine{"zeta_read", p})
 }
 
 // ReadPreview 读一个文本文件的开头，最多 limit 字节（1 字节到 4 MB）。

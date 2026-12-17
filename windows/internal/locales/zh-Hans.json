@@ -1989,16 +1989,6 @@
   "@commonOk": {
     "description": "对话框里确认的按钮。"
   },
-  "composerHint": "交给 {name} 去完成",
-  "@composerHint": {
-    "description": "输入框空着时的占位提示；name 是工具的短名（工具描述的 names.short）。",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "Claude Code"
-      }
-    }
-  },
   "composerHintBusy": "{name} 正在回复，可继续发送消息",
   "@composerHintBusy": {
     "description": "对话忙着时输入框的占位提示；name 是工具的短名。",
@@ -5018,17 +5008,13 @@
       }
     }
   },
-  "diagEnvHost": "地址 {target} · 连接方式 {via, select, direct {直连} other {{via}}} · 私钥 {key} · 连接 {connection} · 主机名 {hostname} · 指纹 {fingerprint} · 默认工作目录 {cwd}",
+  "diagEnvHost": "地址 {target} · 私钥 {key} · 连接 {connection} · 主机名 {hostname} · 指纹 {fingerprint} · 默认工作目录 {cwd}",
   "@diagEnvHost": {
-    "description": "诊断页「环境」一组里一台设备怎么连；via 是设置里的连法（direct 直连），认不出的照原值。",
+    "description": "诊断页「环境」一组里一台设备怎么连。",
     "placeholders": {
       "target": {
         "type": "String",
         "example": "me@box"
-      },
-      "via": {
-        "type": "String",
-        "example": "direct"
       },
       "key": {
         "type": "String",
@@ -6880,16 +6866,6 @@
   "inspectorEnded": "已结束",
   "@inspectorEnded": {
     "description": "右侧会话详情轨后台运行白卡在无运行中项目时的状态标签。"
-  },
-  "inspectorRecentAction": "最近动作：{action}",
-  "@inspectorRecentAction": {
-    "description": "右侧会话详情轨后台运行白卡中展示运行中代理或任务的最近动作。",
-    "placeholders": {
-      "action": {
-        "type": "String",
-        "example": "send_message"
-      }
-    }
   },
   "inspectorViewAgentTree": "查看多代理执行树",
   "@inspectorViewAgentTree": {

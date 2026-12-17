@@ -9,15 +9,12 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.CwdProblem
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
 import com.dzshzx.zeta.i18n.Strings
@@ -26,8 +23,6 @@ import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
-import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -36,15 +31,11 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
-import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.setup.LoginScreen
 import com.dzshzx.zeta.ui.setup.RemoteDirPickerScreen
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 
 @Composable
@@ -71,9 +62,6 @@ internal fun ChatScreenSheets(
             paneOpen = paneOpen,
             pending = conversation.pending,
         )
-    LaunchedEffect(conversation.hasItems) {
-        if (conversation.hasItems) flow.dismissIf<ChatOverlay.LocalCwd>()
-    }
     key(conversation) {
         val drafts = LocalDrafts.current.of(conversation).questionDrafts
         PromptSheet(
@@ -141,22 +129,6 @@ internal fun ChatScreenSheets(
         available = usable,
         onDismiss = { flow.dismissIf<ChatOverlay.LaunchOptions>() },
     )
-    val localCwd = visible as? ChatOverlay.LocalCwd
-    val retainedCwdDraft = rememberRetained(localCwd?.draft) ?: ""
-    key(conversation) {
-        CwdEditDialog(
-            backend = conversation.backend,
-            show = localCwd != null,
-            cwd = conversation.cwd,
-            draft = localCwd?.draft ?: retainedCwdDraft,
-            onDraftChange = flow::updateLocalCwdDraft,
-            onDismiss = { flow.dismissIf<ChatOverlay.LocalCwd>() },
-            onChangeCwd = { path ->
-                flow.dismissIf<ChatOverlay.LocalCwd>()
-                conversations.startNew(path)
-            },
-        )
-    }
 }
 
 @Composable
@@ -269,43 +241,4 @@ internal fun DisconnectedMessage(backend: String, padding: PaddingValues) {
             },
         )
     }
-}
-
-@Composable
-private fun CwdEditDialog(
-    backend: String,
-    show: Boolean,
-    cwd: String,
-    draft: String,
-    onDraftChange: (String) -> Unit,
-    onDismiss: () -> Unit,
-    onChangeCwd: (String) -> Unit,
-) {
-    val deviceSettings = LocalDeviceSettings.current
-    val bridge = LocalHubBridge.current
-    val platform = LocalPlatform.current
-    val scope = rememberCoroutineScope()
-    TextInputDialog(
-        show = show,
-        title = Strings.chatCwdTitle(),
-        summary = Strings.chatCwdLocal(),
-        value = draft,
-        onValueChange = onDraftChange,
-        label = "/workspace",
-        confirmText = Strings.chatOk(),
-        confirmEnabled = draft.trim().startsWith("/"),
-        onConfirm = {
-            val path = draft.trim()
-            scope.launch {
-                val problem =
-                    withContext(Dispatchers.IO) {
-                        CwdProblem.check(deviceSettings, bridge, backend, path)
-                    }
-                if (problem == null) {
-                    if (path != cwd) onChangeCwd(path) else onDismiss()
-                } else platform.toast(problem, long = true)
-            }
-        },
-        onDismissRequest = onDismiss,
-    )
 }

@@ -21,7 +21,7 @@ class HostProblemTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         testDeviceHarness(app).use { harness ->
             assertEquals(
-                HostState(Strings.settingsHomeDisconnected()),
+                Strings.settingsHomeDisconnected(),
                 hostProblem(
                     deviceSettings = harness.deviceSettings,
                     backend = "removed-host",

@@ -116,7 +116,7 @@ func TestMultiKeysWithRSASHA2OnlyServer(t *testing.T) {
 		default:
 		}
 	})
-	h := Host{ID: "r-rsa", Target: target, Home: server.Home, DefaultCwd: server.Home, Via: ViaDirect, HostKey: seen}
+	h := Host{ID: "r-rsa", Target: target, Home: server.Home, DefaultCwd: server.Home, HostKey: seen}
 	p, err := links.Start(h, "echo first")
 	if err != nil {
 		t.Fatalf("Start auto: %v", err)
@@ -164,7 +164,7 @@ func TestAutoMatchedLinkReusedByInFlightAutoCallers(t *testing.T) {
 		t.Fatalf("ProbeWithKey: %v", err)
 	}
 
-	hAuto := Host{ID: "r-auto", Target: target, Home: server.Home, DefaultCwd: server.Home, Via: ViaDirect, HostKey: seen}
+	hAuto := Host{ID: "r-auto", Target: target, Home: server.Home, DefaultCwd: server.Home, HostKey: seen}
 	p1, err := links.Start(hAuto, "echo first")
 	if err != nil {
 		t.Fatalf("Start auto: %v", err)

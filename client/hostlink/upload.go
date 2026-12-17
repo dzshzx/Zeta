@@ -144,7 +144,7 @@ func (s Shell) upload(ctx context.Context, name string, folder bool, src io.Read
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	p, err := s.StartPlain(UploadCommand(id, name, folder))
+	p, err := s.StartPlain(ctx, UploadCommand(id, name, folder))
 	if err != nil {
 		return "", err
 	}
@@ -228,7 +228,7 @@ func (s Shell) uploadProblem(code int, stderr string) error {
 }
 
 func (s Shell) removeUpload(id string) {
-	_, _ = s.Run("rm -rf "+uploadDir(id), nil, 20*time.Second, true)
+	_, _ = s.Run(context.Background(), "rm -rf "+uploadDir(id), nil, 20*time.Second, true)
 }
 
 // uploadedIn 认主机上一次上传的目录：…/.cache/<名字>/files/<8 位十六进制>/…。

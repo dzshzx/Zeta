@@ -107,7 +107,7 @@ internal object ScheduleTools : PhoneToolGroup {
                 { Strings.phoneToolCreateScheduledTask() },
                 "Schedule a prompt for Zeta to run later in the background on this phone, once or repeatedly. At each run Zeta starts " +
                     "a conversation with the prompt and notifies the user with the start of the answer. Times are the phone's local time " +
-                    "(the Linux environment may use another time zone). " +
+                    "(the computer this conversation runs on may use another time zone). " +
                     "Nobody is there to approve tool calls: with the default permission_mode auto, the selected CLI tool decides on each call itself; " +
                     "with default, a run stops at calls that need approval and notifies the user.",
             ) {
@@ -215,7 +215,7 @@ internal object ScheduleTools : PhoneToolGroup {
         prop(
             "cwd",
             "string",
-            "Working directory in the Linux environment; default the user's default directory.",
+            "Working directory on the computer this conversation runs on; default the user's default directory.",
         )
         prop(
             "model",

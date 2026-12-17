@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/base64"
 	"fmt"
 	"os"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/internal/files"
-	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/storage"
 )
@@ -187,14 +185,6 @@ func TestFilesLsDirsOnly(t *testing.T) {
 	full := result(c, "files.ls", `"path":`+quoted(dir))
 	if num(t, full["total"]) != files.MaxList+56 || full["truncated"] != true || len(asList(full["entries"])) != files.MaxList {
 		t.Fatalf("默认 files.ls 不对：total=%v truncated=%v len=%d", full["total"], full["truncated"], len(asList(full["entries"])))
-	}
-
-	var buf bytes.Buffer
-	o := fsutil.NewEmitter(&buf)
-	files.CmdLs(o, dir)
-	o.Flush()
-	if !strings.Contains(buf.String(), `"name":"f-0000.txt"`) {
-		t.Fatalf("CmdLs 应保留普通文件")
 	}
 }
 

@@ -89,7 +89,7 @@ object SettingsBackupCore {
     val machineKeys: Map<String, () -> String> =
         mapOf(
             "phoneDisplay" to Strings::settingsBackupMachinePhoneDisplay,
-            "assistantBackend" to Strings::settingsBackupMachinePhoneDisplay,
+            "assistantBackend" to Strings::settingsBackupMachineAssistantBackend,
             "updateDevManifest" to Strings::settingsBackupMachineUpdateDevManifest,
             "updateDevCert" to Strings::settingsBackupMachineUpdateDevCert,
             "mutedApps" to Strings::settingsBackupMachineMutedApps,
@@ -328,22 +328,15 @@ object SettingsBackupCore {
     fun plan(
         backup: ParsedBackup.Valid,
         prefs: Map<String, *>,
-        extraSkips: Map<String, String> = emptyMap(),
     ): BackupPlan {
         val changes = ArrayList<BackupChange>()
         val unchanged = ArrayList<String>()
-        val skipped = ArrayList(backup.skipped)
         for ((key, value) in backup.values) {
             val spec = byKey.getValue(key)
-            val skipReason = extraSkips[key]
-            if (skipReason != null) {
-                skipped += BackupSkip(key, skipReason)
-                continue
-            }
             val now = spec.read(prefs)
             if (now == value) unchanged += key else changes += BackupChange(key, now, value)
         }
-        return BackupPlan(changes, unchanged, skipped)
+        return BackupPlan(changes, unchanged, backup.skipped)
     }
 
     /** 导入第三步：要写回存储的值（键 → 值，null 表示删掉这一键）。只写会改的项。 */
@@ -417,12 +410,12 @@ object SettingsBackupCore {
     private fun pinned(v: JsonElement): Checked {
         val array = v as? JsonArray ?: return Checked.Bad(Strings.settingsBackupBadPinnedList())
         if (array.size > MAX_PINNED) return Checked.Bad(Strings.settingsBackupTooMany())
-        val ids = array.map { elem ->
+        val ids = array.mapNotNull { elem ->
             val raw = elem.text() ?: return Checked.Bad(Strings.settingsBackupBadSessionId())
             val sid = raw.substringAfterLast('/')
             if (!SessionIdPattern.matches(sid))
                 return Checked.Bad(Strings.settingsBackupBadSessionId())
-            raw
+            raw.takeIf { '/' in it } // 没有设备前缀的是旧版手机 Linux 里的会话
         }
         return Checked.Ok(
             buildJsonArray { ids.distinct().sorted().forEach { add(JsonPrimitive(it)) } },
@@ -454,6 +447,7 @@ object SettingsBackupCore {
             return Checked.Bad(Strings.settingsBackupMaxItems(Schedules.MAX_TASKS))
         val list = ArrayList<ScheduledTask>()
         for ((index, element) in array.withIndex()) {
+            if (isPhoneLocal(element)) continue
             val task =
                 taskOf(element) ?: return Checked.Bad(Strings.settingsBackupTaskMissing(index + 1))
             val problem =
@@ -467,6 +461,8 @@ object SettingsBackupCore {
                 return Checked.Bad(Strings.settingsBackupItemProblem(index + 1, task.name, problem))
             list += task
         }
+        if (list.isEmpty() && array.isNotEmpty())
+            return Checked.Bad(Strings.settingsBackupOnlyPhoneLinux())
         return Checked.Ok(tasksJson(list))
     }
 
@@ -476,6 +472,7 @@ object SettingsBackupCore {
             return Checked.Bad(Strings.settingsBackupMaxEntries(NotifyRules.MAX_RULES))
         val list = ArrayList<NotifyRule>()
         for ((index, element) in array.withIndex()) {
+            if (isPhoneLocal(element)) continue
             val rule =
                 ruleOf(element) ?: return Checked.Bad(Strings.settingsBackupRuleMissing(index + 1))
             val problem =
@@ -487,8 +484,14 @@ object SettingsBackupCore {
                 )
             list += rule
         }
+        if (list.isEmpty() && array.isNotEmpty())
+            return Checked.Bad(Strings.settingsBackupOnlyPhoneLinux())
         return Checked.Ok(rulesJson(list))
     }
+
+    /** 旧版备份里在手机 Linux 上跑的任务或规则：丢弃它，不算整张清单坏了。 */
+    private fun isPhoneLocal(element: JsonElement): Boolean =
+        element is JsonObject && element.hostBackend() == null
 
     private fun runProblem(harness: String, model: String?, mode: String): String? {
         return when {

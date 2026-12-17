@@ -12,7 +12,6 @@ import (
 	"math"
 	"os"
 
-	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
@@ -48,16 +47,6 @@ func FileImage(expandUser func(string) string, path string) (RecordImage, error)
 		return RecordImage{}, err
 	}
 	return RecordImage{MediaType: kind, Data: base64.StdEncoding.EncodeToString(data)}, nil
-}
-
-// CmdFileImage 输出一行 zeta_image。
-func CmdFileImage(expandUser func(string) string, o *fsutil.Emitter, path string) error {
-	img, err := FileImage(expandUser, path)
-	if err != nil {
-		return err
-	}
-	o.Out(fsutil.Obj{"type": "zeta_image", "media_type": img.MediaType, "data": img.Data})
-	return nil
 }
 
 // Thumbnail 把取回的图 img 按短边不低于 minEdge、最长边不超过 maxEdge 像素等比缩小（不放大）；两者都不大于 0 时原样给。

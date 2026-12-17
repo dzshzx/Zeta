@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core
 
-import com.dzshzx.zeta.i18n.Strings
 import java.io.ByteArrayOutputStream
 import kotlin.concurrent.thread
 
@@ -9,22 +8,8 @@ class CommandResult(val exitCode: Int, val stdout: String, val stderr: String) {
     val timedOut: Boolean
         get() = exitCode == -1 && stderr == TIMEOUT
 
-    /**
-     * Zeta 的 root 脚本失败时给用户看的原因：脚本自己报的 `@zeta error` 那一行，没有就用 stderr、再是 stdout，都空时是通用的失败说法；成功时是
-     * null。
-     */
-    fun problem(): String? {
-        if (exitCode == 0) return null
-        return stdout
-            .lineSequence()
-            .firstOrNull { it.startsWith(ERROR_PREFIX) }
-            ?.removePrefix(ERROR_PREFIX)
-            ?: stderr.ifBlank { stdout }.trim().ifBlank { Strings.coreFailed() }
-    }
-
     companion object {
         const val TIMEOUT = "timeout"
-        const val ERROR_PREFIX = "@zeta error "
     }
 }
 
@@ -55,17 +40,10 @@ object RootExec {
      * [arguments]。
      */
     fun busyboxScript(script: String, vararg arguments: String): String =
-        FIND_BUSYBOX + busyboxInvocation(script, "zeta-root", *arguments)
-
-    /** 在已定位 `$BB` 的前提下进入全局挂载命名空间并执行 [script]（`$1` 是 BusyBox，后面是 [arguments]）。 */
-    internal fun busyboxInvocation(
-        script: String,
-        argv0: String,
-        vararg arguments: String,
-    ): String =
-        "exec \"\$BB\" nsenter -t 1 -m -- \"\$BB\" sh -c " +
+        FIND_BUSYBOX +
+            "exec \"\$BB\" nsenter -t 1 -m -- \"\$BB\" sh -c " +
             quote(script) +
-            " $argv0 \"\$BB\"" +
+            " zeta-root \"\$BB\"" +
             arguments.joinToString("") { " " + quote(it) }
 
     /** 用 BusyBox 结束 [pid] 及其全部子进程。 */

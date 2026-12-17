@@ -130,7 +130,7 @@ class HubSettingsBackupTest {
         runtime.settings.autoUpdateCheck = false
         runtime.settings.updateCheckedAt = 1_795_000_300_000L
         runtime.settings.updateNotified = 905
-        val pinUuid = "0a1b2c3d-0000-4000-8000-000000000001"
+        val pinUuid = "r-1/0a1b2c3d-0000-4000-8000-000000000001"
         assertTrue(runtime.bridge.sessions.importPins(listOf(pinUuid)))
         runtime.prompts.replace(listOf(SavedPrompt("p1", "简报", "总结今日进展"))).getOrThrow()
         runtime.settings.keepScreenOn = false

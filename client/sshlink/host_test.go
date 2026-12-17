@@ -91,8 +91,8 @@ func TestDecodeHostsKeepsWhatKotlinKeeps(t *testing.T) {
 func TestEncodeHostsRoundTripsInKotlinOrder(t *testing.T) {
 	key := hostKey(t)
 	hosts := []Host{
-		{ID: "r-1", CustomName: "工作站", Target: "zeta@box:2222", Home: "/home/zeta", DefaultCwd: "/home/zeta/src", Via: ViaDirect, HostKey: key, Hostname: "box", Key: "~/.ssh/k"},
-		{ID: "r-2", Target: "box", Home: "/root", DefaultCwd: "/root", Via: ViaDirect, HostKey: key, Off: true},
+		{ID: "r-1", CustomName: "工作站", Target: "zeta@box:2222", Home: "/home/zeta", DefaultCwd: "/home/zeta/src", HostKey: key, Hostname: "box", Key: "~/.ssh/k"},
+		{ID: "r-2", Target: "box", Home: "/root", DefaultCwd: "/root", HostKey: key, Off: true},
 	}
 	text := EncodeHosts(hosts)
 	if strings.Count(text, `"off":true`) != 1 || strings.Contains(text, `"off":false`) {

@@ -244,8 +244,7 @@ class ComposerDraftsTest {
                 transport
             }
         bridge.bindClient(transport)
-        deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
-        deviceSettings.selectBackend(Fixtures.workstation.id)
+        deviceSettings.useHost(Fixtures.workstation)
         if (attachBridge) {
             sessionList.attachHubBridge(bridge)
             drafts.attachHubBridge(bridge)

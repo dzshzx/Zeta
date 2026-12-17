@@ -29,7 +29,7 @@ func setupDeltaCore(t *testing.T) (*Core, *hubtest.Devices, chan struct{}, strin
 			return nil, nil
 		})
 	}
-	p := call[Probed](t, c, "probe.via", map[string]string{"target": "me@box"})
+	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	st := fullState(t, c)
 	return c, d, changed, st.Devices[0].ID
@@ -85,7 +85,7 @@ func TestStateDeltaEmptyAndSingleBlockUpdates(t *testing.T) {
 	}
 	assertEmptyDeltaJSON(t, c, dc)
 
-	p := call[Probed](t, c, "probe.via", map[string]string{"target": "me@box"})
+	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	prevSeq := dc.state.Seq
 	dAdd := dc.pull(t, c)

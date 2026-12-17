@@ -45,49 +45,4 @@ class RemoteHostsTest {
             assertNull(text, RemoteHosts.directTarget(text))
         }
     }
-
-    @Test
-    fun probeResults() {
-        fun probe(stdout: String, code: Int = 0, stderr: String = "") =
-            RemoteHosts.parseProbe(CommandResult(code, stdout, stderr))
-        val ok =
-            "欢迎\nzeta_home /home/user\nzeta_claude 2.1.329 (Claude Code)\nzeta_system Linux x86_64\n"
-        assertEquals(RemoteHosts.Probe.Ok("/home/user", "2.1.329", "Linux x86_64"), probe(ok))
-        assertEquals(
-            RemoteHosts.Probe.Ok("/h", "2.1.329", "Linux aarch64"),
-            probe("zeta_home /h\nzeta_claude 2.1.329\nzeta_system Linux aarch64\n"),
-        )
-        assertEquals(
-            "DEVBOX",
-            (probe(
-                    "zeta_home /h\nzeta_claude 2.1.329\nzeta_system Linux aarch64\nzeta_hostname DEVBOX\n",
-                )
-                    as RemoteHosts.Probe.Ok)
-                .hostname,
-        )
-        assertNull(
-            (probe("zeta_home /h\nzeta_claude 2.1.329\nzeta_system Linux aarch64\nzeta_hostname \n")
-                    as RemoteHosts.Probe.Ok)
-                .hostname,
-        )
-        assertTrue(
-            (probe("zeta_home /h\nzeta_claude \nzeta_system Linux x86_64\n")
-                    as RemoteHosts.Probe.Failed)
-                .reason
-                .contains("claude"),
-        )
-        for (system in listOf("Linux riscv64", "Darwin arm64", "")) {
-            val failed =
-                probe("zeta_home /h\nzeta_claude 2.1.329\nzeta_system $system\n")
-                    as RemoteHosts.Probe.Failed
-            assertTrue(failed.reason, failed.reason.contains("arm64 和 x86-64 架构的 Linux"))
-        }
-        assertEquals(RemoteHosts.Probe.Failed("连接超时"), probe("", -1, CommandResult.TIMEOUT))
-        assertEquals(
-            "无法找到该设备（地址解析失败）",
-            RemoteHosts.sshProblem(
-                "ssh: Could not resolve hostname nope: Name or service not known",
-            ),
-        )
-    }
 }

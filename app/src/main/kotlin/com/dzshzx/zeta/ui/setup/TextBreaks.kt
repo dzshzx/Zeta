@@ -8,6 +8,3 @@ private const val WORD_JOINER = '\u2060'
  */
 internal fun noBreakPath(text: String): String =
     text.replace("/", "/$WORD_JOINER").replace(" /", " \u200B/")
-
-internal fun keepTogether(text: String): String =
-    text.replace(' ', '\u00A0').toList().joinToString(WORD_JOINER.toString())

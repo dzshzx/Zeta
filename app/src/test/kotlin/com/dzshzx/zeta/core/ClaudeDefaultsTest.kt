@@ -59,7 +59,7 @@ class ClaudeDefaultsTest {
     }
 
     private val hostA = Fixtures.workstation
-    private val hostB = RemoteHost("r-second", "VPS", "me@127.0.0.1:2222", "/root", "/root")
+    private val hostB = Fixtures.vps
     private val backendA = hostA.id
     private val backendB = hostB.id
 

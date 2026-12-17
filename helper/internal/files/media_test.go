@@ -8,80 +8,38 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"golang.org/x/image/bmp"
 )
 
-func encodeBMP24(w, h int, pixel func(x, y int) color.RGBA) []byte {
-	const (
-		fileHeaderLen = 14
-		infoHeaderLen = 40
-	)
-	rowStride := (w*3 + 3) &^ 3
-	pixBytes := rowStride * h
-	buf := make([]byte, fileHeaderLen+infoHeaderLen+pixBytes)
-	buf[0], buf[1] = 'B', 'M'
-	binary.LittleEndian.PutUint32(buf[2:6], uint32(len(buf)))
-	binary.LittleEndian.PutUint32(buf[10:14], fileHeaderLen+infoHeaderLen)
-	binary.LittleEndian.PutUint32(buf[14:18], infoHeaderLen)
-	binary.LittleEndian.PutUint32(buf[18:22], uint32(w))
-	binary.LittleEndian.PutUint32(buf[22:26], uint32(h))
-	binary.LittleEndian.PutUint16(buf[26:28], 1)
-	binary.LittleEndian.PutUint16(buf[28:30], 24)
-	binary.LittleEndian.PutUint32(buf[34:38], uint32(pixBytes))
-	pix := buf[fileHeaderLen+infoHeaderLen:]
+func encodeBMP(t *testing.T, w, h int, pixel func(x, y int) color.NRGBA) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	for y := range h {
-		row := pix[(h-1-y)*rowStride:]
 		for x := range w {
-			c := pixel(x, y)
-			row[x*3+0] = c.B
-			row[x*3+1] = c.G
-			row[x*3+2] = c.R
+			img.SetNRGBA(x, y, pixel(x, y))
 		}
 	}
-	return buf
+	var buf bytes.Buffer
+	if err := bmp.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }
 
-func encodeBMP32(w, h int, withAlpha bool, pixel func(x, y int) color.NRGBA) []byte {
-	const (
-		fileHeaderLen = 14
-		infoHeaderLen = 40
-		v4HeaderLen   = 108
-	)
-	headerLen := infoHeaderLen
-	if withAlpha {
-		headerLen = v4HeaderLen
+// withAlphaHeader 把 32 位 BMP 的 40 字节信息头换成 BITMAPV4HEADER（带 BGRA 掩码），解码时才保留透明度；bmp.Encode 写不出这种头。
+func withAlphaHeader(raw []byte) []byte {
+	const oldHeader, extra = 14 + 40, 108 - 40
+	out := slices.Concat(raw[:oldHeader], make([]byte, extra), raw[oldHeader:])
+	for at, v := range map[int]uint32{
+		2: uint32(len(out)), 10: oldHeader + extra, 14: 108, 30: 3,
+		54: 0x00ff0000, 58: 0x0000ff00, 62: 0x000000ff, 66: 0xff000000,
+	} {
+		binary.LittleEndian.PutUint32(out[at:], v)
 	}
-	pixBytes := w * h * 4
-	buf := make([]byte, fileHeaderLen+headerLen+pixBytes)
-	buf[0], buf[1] = 'B', 'M'
-	binary.LittleEndian.PutUint32(buf[2:6], uint32(len(buf)))
-	binary.LittleEndian.PutUint32(buf[10:14], uint32(fileHeaderLen+headerLen))
-	binary.LittleEndian.PutUint32(buf[14:18], uint32(headerLen))
-	binary.LittleEndian.PutUint32(buf[18:22], uint32(w))
-	binary.LittleEndian.PutUint32(buf[22:26], uint32(h))
-	binary.LittleEndian.PutUint16(buf[26:28], 1)
-	binary.LittleEndian.PutUint16(buf[28:30], 32)
-	binary.LittleEndian.PutUint32(buf[34:38], uint32(pixBytes))
-	if withAlpha {
-		// BITMAPV4HEADER + BI_BITFIELDS 默认 BGRA 掩码，使 x/image/bmp 保留 alpha 通道。
-		binary.LittleEndian.PutUint32(buf[30:34], 3)
-		binary.LittleEndian.PutUint32(buf[54:58], 0x00ff0000)
-		binary.LittleEndian.PutUint32(buf[58:62], 0x0000ff00)
-		binary.LittleEndian.PutUint32(buf[62:66], 0x000000ff)
-		binary.LittleEndian.PutUint32(buf[66:70], 0xff000000)
-	}
-	pix := buf[fileHeaderLen+headerLen:]
-	for y := range h {
-		row := pix[(h-1-y)*w*4:]
-		for x := range w {
-			c := pixel(x, y)
-			row[x*4+0] = c.B
-			row[x*4+1] = c.G
-			row[x*4+2] = c.R
-			row[x*4+3] = c.A
-		}
-	}
-	return buf
+	return out
 }
 
 func TestDecodeAndShrinkWebP(t *testing.T) {
@@ -146,19 +104,19 @@ func TestDecodeAndShrinkWebP(t *testing.T) {
 }
 
 func TestDecodeAndShrinkBMP(t *testing.T) {
-	bmp24 := encodeBMP24(160, 120, func(x, y int) color.RGBA {
-		return color.RGBA{R: uint8(x), G: uint8(y * 2), B: 0x90, A: 0xff}
+	bmp24 := encodeBMP(t, 160, 120, func(x, y int) color.NRGBA {
+		return color.NRGBA{R: uint8(x), G: uint8(y * 2), B: 0x90, A: 0xff}
 	})
-	bmp32Opaque := encodeBMP32(160, 120, false, func(x, y int) color.NRGBA {
+	bmp32Opaque := encodeBMP(t, 160, 120, func(x, y int) color.NRGBA {
 		return color.NRGBA{R: uint8(x), G: uint8(y * 2), B: 0x60, A: 0x00}
 	})
-	bmp32Alpha := encodeBMP32(160, 120, true, func(x, y int) color.NRGBA {
+	bmp32Alpha := withAlphaHeader(encodeBMP(t, 160, 120, func(x, y int) color.NRGBA {
 		alpha := uint8(0xff)
 		if x < 80 && y < 60 {
 			alpha = 0x80
 		}
 		return color.NRGBA{R: uint8(x), G: uint8(y * 2), B: 0xc0, A: alpha}
-	})
+	}))
 
 	cases := []struct {
 		name      string

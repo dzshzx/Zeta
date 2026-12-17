@@ -39,8 +39,6 @@ enum class DiagLevel(val code: String) {
 /** 运行日志一条记的是哪方面的事，诊断页按它筛。 */
 enum class DiagTopic(val code: String) {
     App("app"),
-    Env("env"),
-    Helper("helper"),
     Phone("phone"),
     Accessibility("a11y"),
     Schedule("schedule");
@@ -50,8 +48,6 @@ enum class DiagTopic(val code: String) {
         get() =
             when (this) {
                 App -> Strings.diagTopicApp()
-                Env -> Strings.settingsTitleLinux()
-                Helper -> "helper"
                 Phone -> Strings.diagTopicPhone()
                 Accessibility -> Strings.diagTopicA11y()
                 Schedule -> Strings.settingsTitleSchedules()

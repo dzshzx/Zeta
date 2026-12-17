@@ -249,10 +249,6 @@ func (l *Links) probeWithKey(ctx context.Context, target, key, expected, command
 	return seen, matched, r, err
 }
 
-func runOnce(client *ssh.Client, command string, timeout time.Duration) (Result, error) {
-	return runOnceContext(context.Background(), client, command, timeout)
-}
-
 func runOnceContext(ctx context.Context, client *ssh.Client, command string, timeout time.Duration) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err

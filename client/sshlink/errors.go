@@ -20,12 +20,8 @@ const (
 	CodeSSHClientNotFound     Code = "sshClientNotFound"
 	CodeConfigMissingHostName Code = "sshConfigMissingHostName"
 	CodeConfigMissingUser     Code = "sshConfigMissingUser"
-	CodeHostKeyUnknown        Code = "sshHostKeyUnknown"
-	CodeHostKeyMismatch       Code = "sshHostKeyMismatch"
 	CodeHostKeyChanged        Code = "sshHostKeyChanged"
-	CodeInvalidAcceptHostKey  Code = "sshInvalidAcceptHostKey"
 	CodeNoDirectKeys          Code = "sshNoDirectKeys"
-	CodeCandidateKeysRejected Code = "sshCandidateKeysRejected"
 	CodeMissingHostKey        Code = "sshMissingHostKey"
 	CodeCorruptHostKey        Code = "sshCorruptHostKey"
 	CodeDisconnected          Code = "sshDisconnected"
@@ -91,22 +87,18 @@ var defaultFormats = map[Code]func(arg, detail string) string{
 	CodeSSHClientNotFound:     func(a, d string) string { return "OpenSSH client (" + a + ") not found: " + d },
 	CodeConfigMissingHostName: func(a, _ string) string { return "SSH config for " + a + " is missing HostName" },
 	CodeConfigMissingUser:     func(a, _ string) string { return "SSH config for " + a + " is missing User" },
-	CodeHostKeyUnknown:        func(_, _ string) string { return "No host key fingerprint found for this host in known_hosts" },
-	CodeHostKeyMismatch:       func(_, _ string) string { return "Host key fingerprint doesn't match known_hosts" },
 	CodeHostKeyChanged: func(_, _ string) string {
 		return "The host key fingerprint doesn't match the saved one (the device may have been reinstalled, or this may be a different machine)"
 	},
-	CodeInvalidAcceptHostKey:  func(_, _ string) string { return "The trusted host key fingerprint isn't valid" },
-	CodeNoDirectKeys:          func(_, _ string) string { return "No SSH private key available for direct connection" },
-	CodeCandidateKeysRejected: func(_, _ string) string { return "The server rejected the candidate private keys" },
-	CodeMissingHostKey:        func(a, _ string) string { return "“" + a + "” has no saved host key fingerprint" },
-	CodeCorruptHostKey:        func(_, _ string) string { return "The saved host key fingerprint is invalid" },
-	CodeDisconnected:          func(_, _ string) string { return "Connection closed" },
-	CodePassphraseRequired:    func(_, _ string) string { return "This private key is protected by a passphrase; enter it" },
-	CodeHostNotFound:          func(_, _ string) string { return "Can't find this device (couldn't resolve the address)" },
-	CodeUnreachable:           func(_, _ string) string { return "Network unreachable" },
-	CodeTimeout:               func(_, _ string) string { return "Connection timed out" },
-	CodeRefused:               func(_, _ string) string { return "Connection refused (no SSH service on that port)" },
+	CodeNoDirectKeys:       func(_, _ string) string { return "No SSH private key available for direct connection" },
+	CodeMissingHostKey:     func(a, _ string) string { return "“" + a + "” has no saved host key fingerprint" },
+	CodeCorruptHostKey:     func(_, _ string) string { return "The saved host key fingerprint is invalid" },
+	CodeDisconnected:       func(_, _ string) string { return "Connection closed" },
+	CodePassphraseRequired: func(_, _ string) string { return "This private key is protected by a passphrase; enter it" },
+	CodeHostNotFound:       func(_, _ string) string { return "Can't find this device (couldn't resolve the address)" },
+	CodeUnreachable:        func(_, _ string) string { return "Network unreachable" },
+	CodeTimeout:            func(_, _ string) string { return "Connection timed out" },
+	CodeRefused:            func(_, _ string) string { return "Connection refused (no SSH service on that port)" },
 	CodeNoCommonAlgorithm: func(_, d string) string {
 		return "Couldn't negotiate a common encryption algorithm with the server: " + d
 	},

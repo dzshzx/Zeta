@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core
 import java.io.BufferedWriter
 import java.io.File
 import java.io.OutputStreamWriter
+import java.util.Base64
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -18,10 +19,17 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
+/** 主机公钥存进设置的写法（base64）。 */
+fun encodeKey(blob: ByteArray): String = Base64.getEncoder().encodeToString(blob)
+
 object TestHelper {
     private val hostArch: String by lazy {
-        checkNotNull(RemoteHosts.archOf(System.getProperty("os.arch"))) {
-            "没有 ${System.getProperty("os.arch")} 的版本"
+        when (val arch = System.getProperty("os.arch")) {
+            "aarch64",
+            "arm64" -> "arm64"
+            "x86_64",
+            "amd64" -> "amd64"
+            else -> error("没有 $arch 的版本")
         }
     }
 

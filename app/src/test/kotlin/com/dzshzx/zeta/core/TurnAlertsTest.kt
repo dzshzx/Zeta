@@ -64,8 +64,7 @@ class TurnAlertsTest {
                 keyStore = MemorySshKeyStore(),
                 registerProcess = true,
             )
-        rt.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
-        rt.deviceSettings.selectBackend(Fixtures.workstation.id)
+        rt.deviceSettings.useHost(Fixtures.workstation)
         rt.conversations.renewBlank()
         activeRuntime = rt
         return rt to resolved

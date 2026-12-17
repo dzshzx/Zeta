@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.core.safeCut
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
@@ -68,9 +69,7 @@ fun MonoBlock(
 internal fun clipMonoBlockText(text: String, tail: Boolean): String {
     if (text.length <= MONO_BLOCK_MAX_CHARS) return text
     if (!tail) {
-        var end = MONO_BLOCK_MAX_CHARS
-        if (end > 0 && Character.isHighSurrogate(text[end - 1])) end--
-        return text.substring(0, end) + "\n…"
+        return text.substring(0, safeCut(text, MONO_BLOCK_MAX_CHARS)) + "\n…"
     }
     var start = text.length - MONO_BLOCK_MAX_CHARS
     if (start < text.length && Character.isLowSurrogate(text[start])) start++

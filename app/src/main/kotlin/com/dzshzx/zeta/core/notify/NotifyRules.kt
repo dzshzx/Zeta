@@ -7,6 +7,7 @@ import com.dzshzx.zeta.core.LocalTimeSerializer
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.clipChars
+import com.dzshzx.zeta.core.hostBackend
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.obj
@@ -448,7 +449,7 @@ object NotifyRules {
         val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
         val pkg = o.str("package")?.takeIf { PackagePattern.matches(it) } ?: return null
         val prompt = o.str("prompt")?.takeIf { it.isNotBlank() } ?: return null
-        val backend = o.str("backend")?.takeIf { it.isNotBlank() && it != "local" } ?: return null
+        val backend = o.hostBackend() ?: return null
         val window =
             o.obj("window")?.let { w ->
                 val start = Schedules.parseTime(w.str("start"))

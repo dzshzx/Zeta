@@ -110,7 +110,6 @@ type Device struct {
 	Off                bool   `json:"off"`
 	HostKey            string `json:"host_key,omitempty"`
 	Fingerprint        string `json:"fingerprint"`
-	Via                string `json:"via,omitempty"`
 	Key                string `json:"key,omitempty"`
 	DefaultHarness     string `json:"default_harness,omitempty"`
 	AutoTitle          bool   `json:"auto_title"`
@@ -246,7 +245,6 @@ func (c *Core) device(x sshlink.Host) Device {
 		Off:                x.Off,
 		HostKey:            x.HostKey,
 		Fingerprint:        x.Fingerprint(),
-		Via:                x.Via,
 		Key:                x.Key,
 		DefaultHarness:     cs.DefaultHarness,
 		AutoTitle:          cs.AutoTitle,

@@ -351,6 +351,22 @@ func (msgs Messages) HubDeletedDevice() string {
 	return Catalog.Format(msgs.locale, "hubDeletedDevice", nil)
 }
 
+// HubNoDevice says "还没有选择设备"
+// in the language the app shows.
+//
+// 还没有添加或选中设备时，要设备的操作给的原因。
+func HubNoDevice() string {
+	return i18n.Say(func(l string) string { return In(l).HubNoDevice() })
+}
+
+// HubNoDevice says "还没有选择设备"
+// in the language of msgs.
+//
+// 还没有添加或选中设备时，要设备的操作给的原因。
+func (msgs Messages) HubNoDevice() string {
+	return Catalog.Format(msgs.locale, "hubNoDevice", nil)
+}
+
 // HubListFailed says "无法读取对话列表：{reason}"
 // in the language the app shows.
 //
@@ -2003,40 +2019,6 @@ func (msgs Messages) SshConfigMissingUser(target string) string {
 	return Catalog.Format(msgs.locale, "sshConfigMissingUser", map[string]any{"target": target})
 }
 
-// SshHostKeyUnknown says "known_hosts 中没有该主机的指纹记录"
-// in the language the app shows.
-//
-// 直连迁移探测时 known_hosts
-// 中找不到该主机指纹记录的错误。
-func SshHostKeyUnknown() string {
-	return i18n.Say(func(l string) string { return In(l).SshHostKeyUnknown() })
-}
-
-// SshHostKeyUnknown says "known_hosts 中没有该主机的指纹记录"
-// in the language of msgs.
-//
-// 直连迁移探测时 known_hosts
-// 中找不到该主机指纹记录的错误。
-func (msgs Messages) SshHostKeyUnknown() string {
-	return Catalog.Format(msgs.locale, "sshHostKeyUnknown", nil)
-}
-
-// SshHostKeyMismatch says "主机指纹与 known_hosts 记录不匹配"
-// in the language the app shows.
-//
-// 直连迁移探测时主机指纹与 known_hosts 不一致的错误。
-func SshHostKeyMismatch() string {
-	return i18n.Say(func(l string) string { return In(l).SshHostKeyMismatch() })
-}
-
-// SshHostKeyMismatch says "主机指纹与 known_hosts 记录不匹配"
-// in the language of msgs.
-//
-// 直连迁移探测时主机指纹与 known_hosts 不一致的错误。
-func (msgs Messages) SshHostKeyMismatch() string {
-	return Catalog.Format(msgs.locale, "sshHostKeyMismatch", nil)
-}
-
 // SshHostKeyChanged says "主机指纹与添加设备时记录的不一致（设备重装过，或连接到了其他机器）"
 // in the language the app shows.
 //
@@ -2083,22 +2065,6 @@ func SshNoDirectKeys() string {
 // 直连探测时没有任何可用候选私钥的错误。
 func (msgs Messages) SshNoDirectKeys() string {
 	return Catalog.Format(msgs.locale, "sshNoDirectKeys", nil)
-}
-
-// SshCandidateKeysRejected says "服务器拒绝了候选私钥"
-// in the language the app shows.
-//
-// 直连探测时所有候选私钥都被服务器拒绝的错误。
-func SshCandidateKeysRejected() string {
-	return i18n.Say(func(l string) string { return In(l).SshCandidateKeysRejected() })
-}
-
-// SshCandidateKeysRejected says "服务器拒绝了候选私钥"
-// in the language of msgs.
-//
-// 直连探测时所有候选私钥都被服务器拒绝的错误。
-func (msgs Messages) SshCandidateKeysRejected() string {
-	return Catalog.Format(msgs.locale, "sshCandidateKeysRejected", nil)
 }
 
 // SshMissingHostKey says "「{device}」没有已保存的主机指纹"
@@ -2429,22 +2395,6 @@ func AndroidZetaKeyRejected() string {
 // 自带密钥直连被服务器拒绝时的错误。
 func (msgs Messages) AndroidZetaKeyRejected() string {
 	return Catalog.Format(msgs.locale, "androidZetaKeyRejected", nil)
-}
-
-// AndroidSshNotReady says "SSH 连接层未就绪"
-// in the language the app shows.
-//
-// Android 端直连候选探测时 SSH 连接池尚未初始化的错误。
-func AndroidSshNotReady() string {
-	return i18n.Say(func(l string) string { return In(l).AndroidSshNotReady() })
-}
-
-// AndroidSshNotReady says "SSH 连接层未就绪"
-// in the language of msgs.
-//
-// Android 端直连候选探测时 SSH 连接池尚未初始化的错误。
-func (msgs Messages) AndroidSshNotReady() string {
-	return Catalog.Format(msgs.locale, "androidSshNotReady", nil)
 }
 
 // SwarmStatusWorking says "工作中"

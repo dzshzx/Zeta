@@ -3,8 +3,8 @@ package com.dzshzx.zeta.core.ssh
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.RemoteHost
-import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.encodeKey
 import com.dzshzx.zeta.core.updateRemoteHosts
 import com.dzshzx.zeta.i18n.Strings
 import org.junit.Assert.assertEquals
@@ -32,7 +32,7 @@ class SshKeyStoreTest {
             )
         val k1 = store.save("id_work", "PEM1", "ssh-ed25519 AAA1", "SHA256:fp1", "ssh-ed25519")
         val k2 = store.save("id_home", "PEM2", "ssh-ed25519 AAA2", "SHA256:fp2", "ssh-ed25519")
-        val hostKey = RemoteHosts.encodeKey(SshKey.generate().blob)
+        val hostKey = encodeKey(SshKey.generate().blob)
         val h1 =
             RemoteHost(
                 "r-11111111",

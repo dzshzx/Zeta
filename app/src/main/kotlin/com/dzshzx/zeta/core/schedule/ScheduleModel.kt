@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.clipChars
+import com.dzshzx.zeta.core.hostBackend
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.obj
@@ -613,7 +614,7 @@ object Schedules {
         val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
         val prompt = o.str("prompt")?.takeIf { it.isNotBlank() } ?: return null
         val rule = decodeRule(o.obj("rule")) ?: return null
-        val backend = o.str("backend")?.takeIf { it.isNotBlank() && it != "local" } ?: return null
+        val backend = o.hostBackend() ?: return null
         val harness = Harnesses.normalize(o.str("harness"))
         val rawMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE
         val (permissionMode, allowAll) =

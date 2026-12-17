@@ -2,9 +2,6 @@ package com.dzshzx.zeta.core.ssh
 
 import com.dzshzx.zeta.core.RemoteHosts
 
-/** 连不上、连接断了时的退出码，和 OpenSSH 一样。 */
-const val SSH_CONNECTION_FAILED = 255
-
 /** `parse_key` 的结果：校验并解口令后的私钥信息。 */
 sealed interface KeyParseResult {
     data class Ok(

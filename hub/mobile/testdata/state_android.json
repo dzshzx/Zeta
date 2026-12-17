@@ -9,7 +9,6 @@
       "home": "/home/me",
       "off": false,
       "fingerprint": "SHA256:def",
-      "via": "direct",
       "default_harness": "agy",
       "auto_title": false,
       "idle_minutes": 0,

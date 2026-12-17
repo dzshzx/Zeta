@@ -258,7 +258,6 @@ func stubLinks(t *testing.T, pause, wait time.Duration) (*keepaliveStub, *Links,
 	h := Host{
 		ID:      "stub-1",
 		Target:  "zeta@" + stub.listener.Addr().String(),
-		Via:     ViaDirect,
 		HostKey: EncodeHostKey(stub.hostKey.PublicKey()),
 	}
 	return stub, links, h, func() *silentConn {

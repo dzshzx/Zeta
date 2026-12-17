@@ -21,7 +21,7 @@ func device(t *testing.T) (*sshtest.Server, KeyAuth, Host) {
 	key := sshtest.NewKey(t)
 	server := sshtest.Start(t, t.TempDir(), key.PublicKey())
 	h := Host{ID: "r-1", Target: "zeta@127.0.0.1:" + strconv.Itoa(server.Port), Home: server.Home, DefaultCwd: server.Home,
-		Via: ViaDirect, HostKey: EncodeHostKey(server.HostKey.PublicKey())}
+		HostKey: EncodeHostKey(server.HostKey.PublicKey())}
 	return server, KeyAuth{Signer: key}, h
 }
 

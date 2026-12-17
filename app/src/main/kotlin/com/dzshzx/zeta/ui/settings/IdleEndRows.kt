@@ -53,7 +53,7 @@ internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String?
             failure = result.exceptionOrNull()?.problem()
         }
     }
-    val hostError = problem ?: hostProblem(deviceSettings, backend)?.text
+    val hostError = problem ?: hostProblem(deviceSettings, backend)
     val error = failure
     if (current == null && hostError == null && error != null) {
         ErrorRow(

@@ -253,17 +253,6 @@ class HarnessesTest {
     }
 
     @Test
-    fun defaultForInstalled() {
-        assertEquals(Harnesses.AGY, Harnesses.defaultFor(listOf(Harnesses.AGY)))
-        assertEquals(Harnesses.CODEX, Harnesses.defaultFor(listOf(Harnesses.CODEX)))
-        assertNull(Harnesses.defaultFor(listOf(Harnesses.CLAUDE)))
-        assertNull(Harnesses.defaultFor(listOf(Harnesses.AGY, Harnesses.CLAUDE)))
-        assertNull(Harnesses.defaultFor(emptyList()))
-        assertNull(Harnesses.defaultFor(listOf("other")))
-        assertEquals(Harnesses.AGY, Harnesses.defaultFor(listOf(Harnesses.CODEX, Harnesses.AGY)))
-    }
-
-    @Test
     fun displayCoversAll() {
         assertEquals(Harnesses.ALL.toSet(), Harnesses.DISPLAY.toSet())
         assertEquals(Harnesses.ALL.size, Harnesses.DISPLAY.size)

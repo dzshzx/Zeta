@@ -34,20 +34,11 @@ func RemoteCommand(command, linuxName, timeZone string, login bool) string {
 type Transport interface {
 	// DisplayName 返回这台设备在错误提示里显示的名字（如主机名、目标地址）。
 	DisplayName() string
-	// Start 在目标 Linux 的登录 shell 里启动 command，返回可流式读写的进程句柄。
-	Start(command string) (*sshlink.Process, error)
-	// StartPlain 同 Start，不需要登录 shell 设的环境（省去 ~/.profile 等开销）。
-	StartPlain(command string) (*sshlink.Process, error)
+	// StartPlain 启动 command，不起登录 shell（省去 ~/.profile 等开销），返回可流式读写的进程句柄；ctx 取消时中断在途拨号与开通道。
+	StartPlain(ctx context.Context, command string) (*sshlink.Process, error)
 	// Run 跑完 command 并收齐输出，到 timeout 还没结束就结束它并标成 TimedOut；plain 时不起登录 shell。
-	Run(command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error)
-	// LinkProblem 判断命令结果 r 是否代表底层网络连接断开；是时返回给人看的一句话，否则返回空。
-	LinkProblem(r sshlink.Result) string
-}
-
-// ContextTransport 是支持随 ctx 取消在途拨号与命令执行的 Transport 可选扩展。
-type ContextTransport interface {
-	StartPlainContext(ctx context.Context, command string) (*sshlink.Process, error)
-	RunContext(ctx context.Context, command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error)
+	// ctx 取消时中止在途拨号或立即关闭已启动进程。
+	Run(ctx context.Context, command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error)
 }
 
 // DirectTransport 经 sshlink.Links 直连远程主机，实现 Transport。
@@ -70,28 +61,13 @@ func orLocalTimeZone(tz string) string {
 // DisplayName 见 Transport。
 func (t DirectTransport) DisplayName() string { return t.Host.Name() }
 
-// Start 在那边的登录 shell 里起 command。
-func (t DirectTransport) Start(command string) (*sshlink.Process, error) {
-	return t.Links.Start(t.Host, RemoteCommand(command, t.Name, t.tz(), true))
-}
-
-// StartPlain 同 Start，只是不起登录 shell（见 RemoteCommand）。
-func (t DirectTransport) StartPlain(command string) (*sshlink.Process, error) {
-	return t.StartPlainContext(context.Background(), command)
-}
-
-// StartPlainContext 同 StartPlain，ctx 取消时中断在途拨号与开通道。
-func (t DirectTransport) StartPlainContext(ctx context.Context, command string) (*sshlink.Process, error) {
+// StartPlain 见 Transport。
+func (t DirectTransport) StartPlain(ctx context.Context, command string) (*sshlink.Process, error) {
 	return t.Links.StartContext(ctx, t.Host, RemoteCommand(command, t.Name, t.tz(), false))
 }
 
 // Run 跑完 command 收齐输出：stdin 写进标准输入后关掉，到 timeout 还没结束就关掉通道、结果标成超时（那边也限时，见 sshlink.Limited）。
-func (t DirectTransport) Run(command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error) {
-	return t.RunContext(context.Background(), command, stdin, timeout, plain)
-}
-
-// RunContext 同 Run，ctx 取消时中止在途拨号或立即关闭已启动进程。
-func (t DirectTransport) RunContext(ctx context.Context, command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error) {
+func (t DirectTransport) Run(ctx context.Context, command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return sshlink.Result{}, err
 	}
@@ -108,54 +84,18 @@ func (t DirectTransport) RunContext(ctx context.Context, command string, stdin [
 	return r, nil
 }
 
-// LinkProblem 见 Transport。
-func (t DirectTransport) LinkProblem(r sshlink.Result) string {
-	return remoteLinkProblem(t.Host.Name(), r)
-}
-
-func remoteLinkProblem(hostName string, r sshlink.Result) string {
-	if r.Code != sshlink.ConnectionFailed || r.TimedOut {
-		return ""
-	}
-	why := lastLine(r.Stderr)
-	if why == "" {
-		why = "连接断了"
-	}
-	return "连不上 " + hostName + "：" + why
-}
-
 // Shell 在一台远程 Linux 主机上跑命令、装程序与传附件，命令都经嵌入的 Transport 执行。
 type Shell struct {
 	Transport
 	Name string // Zeta 在那边的目录名（ZETA_NAME）：同一个包的几个客户端用同一个，见 RemoteCommand
 }
 
-func (s Shell) startPlainContext(ctx context.Context, command string) (*sshlink.Process, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+// LinkProblem 判断命令结果 r 是否代表底层网络连接断开；是时返回给人看的一句话，否则返回空。
+func (s Shell) LinkProblem(r sshlink.Result) string {
+	if r.Code != sshlink.ConnectionFailed || r.TimedOut {
+		return ""
 	}
-	if ct, ok := s.Transport.(ContextTransport); ok {
-		return ct.StartPlainContext(ctx, command)
-	}
-	p, err := s.StartPlain(command)
-	if err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		p.Close()
-		return nil, err
-	}
-	return p, nil
-}
-
-func (s Shell) runContext(ctx context.Context, command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error) {
-	if err := ctx.Err(); err != nil {
-		return sshlink.Result{}, err
-	}
-	if ct, ok := s.Transport.(ContextTransport); ok {
-		return ct.RunContext(ctx, command, stdin, timeout, plain)
-	}
-	return s.Run(command, stdin, timeout, plain)
+	return "连不上 " + s.DisplayName() + "：" + orDefault(lastLine(r.Stderr), "连接断了")
 }
 
 // NewDirectShell 是设备 h 上的直连 Shell，目录名是 name（ZETA_NAME），允许显式传入 IANA 时区 tz（为空时回退 LocalTimeZone）。

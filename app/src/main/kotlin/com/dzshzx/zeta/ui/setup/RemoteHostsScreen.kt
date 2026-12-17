@@ -81,7 +81,7 @@ fun RemoteHostsScreen(
         probe: RemoteHosts.Probe.Ok,
     ): ProbeNotice {
         val shownTarget = RemoteHosts.displayTarget(target)
-        val added = withContext(Dispatchers.IO) { deviceSettings.addRemoteHost(target, probe) }
+        val added = withContext(Dispatchers.IO) { deviceSettings.addRemoteHost(probe.token) }
         return added.fold(
             onSuccess = {
                 deviceSettings.onRemoteHostAdded(it)
@@ -175,7 +175,7 @@ private fun addedNotice(
         host.fingerprint?.let { "\n" + Strings.setupRemoteFingerprintLine(it) }.orEmpty()
     return ProbeNotice(
         Strings.setupRemoteAdded(host.name),
-        probeSummary(probe) + fingerprint + "\n" + Strings.setupRemoteAddedHint(),
+        probe.summary + fingerprint + "\n" + Strings.setupRemoteAddedHint(),
     )
 }
 
@@ -526,11 +526,3 @@ private fun ConnectionGroup(
         }
     }
 }
-
-internal fun probeSummary(probe: RemoteHosts.Probe.Ok): String =
-    RemoteHosts.probeSummary(
-        claude = probe.claude,
-        agy = probe.agy,
-        system = probe.system,
-        codex = probe.codex,
-    )

@@ -483,21 +483,6 @@ class SessionList(
         if (unique.isEmpty()) return
         sessionOps?.end(unique, confirmed = confirmed, onConfirm = onConfirm, onDone = onDone)
     }
-
-    /** 换了环境或主机：原来的会话都不再列出。 */
-    fun clear() {
-        freshTitles.clear()
-        sessions = emptyList()
-        problem = null
-        hubPinnedKeys = emptySet()
-        hubSessionActivities = emptyMap()
-        hubBackgroundActivities = emptyMap()
-        activity = emptyMap()
-        searching = false
-        searchProgress = SessionSearchProgress.Idle
-        searchResults = emptyList()
-        searchSnippets = emptyMap()
-    }
 }
 
 /**

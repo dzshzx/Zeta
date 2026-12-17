@@ -78,24 +78,6 @@ func testEnv(t *testing.T) *env {
 	return e
 }
 
-func call(t *testing.T, e *env, args ...string) ([]obj, error) {
-	t.Helper()
-	var buf bytes.Buffer
-	o := fsutil.NewEmitter(&buf)
-	err := runCommand(e, o, args)
-	o.Flush()
-	return outputLines(t, buf.Bytes()), err
-}
-
-func mustCall(t *testing.T, e *env, args ...string) []obj {
-	t.Helper()
-	out, err := call(t, e, args...)
-	if err != nil {
-		t.Fatalf("%v: %v", args, err)
-	}
-	return out
-}
-
 func mustHistory(t *testing.T, e *env, req conv.HistoryRequest) conv.HistoryResult {
 	t.Helper()
 	res, err := sessions.ReadHistory(e, req)
@@ -128,18 +110,6 @@ func msgText(m *transcript.Message) string {
 		}
 	}
 	return strings.Join(parts, "|")
-}
-
-func outputLines(t *testing.T, data []byte) []obj {
-	t.Helper()
-	var out []obj
-	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		if line == "" {
-			continue
-		}
-		out = append(out, jsonObj(t, json.RawMessage(line)))
-	}
-	return out
 }
 
 func jsonObj(t *testing.T, v any) obj {

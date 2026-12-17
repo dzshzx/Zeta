@@ -52,7 +52,7 @@ type PortsFactory func(
 type Options struct {
 	// Idle 是直连 SSH 连接最后一个通道关闭后的闲置断开时长；0 时默认 1 分钟。
 	Idle time.Duration
-	// NewPorts 可选的自定义设备端口工厂；为 nil 时使用真实的 host.NewDevicesWithLinks（注入 Conn、Files 与 Local）。
+	// NewPorts 可选的自定义设备端口工厂；为 nil 时使用真实的 host.NewDevicesWithLinks（注入 Conn 与 Files）。
 	NewPorts PortsFactory
 }
 

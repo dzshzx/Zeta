@@ -6,11 +6,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.core.updateRemoteHosts
+import com.dzshzx.zeta.core.useHost
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -44,19 +43,7 @@ class ScheduleResumeTest {
     private fun readyRunner(): ScheduleRunner {
         val settings = Settings.of(app)
         val deviceSettings = DeviceSettingsStore(settings = settings)
-        deviceSettings.updateRemoteHosts(
-            listOf(
-                RemoteHost(
-                    id = testHostId,
-                    customName = "测试主机",
-                    target = "dzshzx@10.0.0.1",
-                    home = "/home/dzshzx",
-                    defaultCwd = "/workspace/claude",
-                    connected = true,
-                ),
-            ),
-        )
-        deviceSettings.selectBackend(testHostId)
+        deviceSettings.useHost()
         val sessionList = SessionList(deviceSettings)
         val conversations =
             ConversationStore(

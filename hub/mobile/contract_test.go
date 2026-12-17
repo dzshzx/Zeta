@@ -27,8 +27,8 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 	}
 	for _, mustHave := range []string{
 		"state.delta", "app.set_timezone",
-		"probe.via", "add", "remove", "open", "new", "close", "list", "backend",
-		"device.add", "device.setkey", "device.setvia", "device.trust_hostkey", "device.clear_key", "device.check",
+		"probe", "add", "remove", "open", "new", "close", "list", "backend",
+		"device.setkey", "device.trust_hostkey", "device.clear_key", "device.check",
 		"dirpicker.open", "dirpicker.go", "dirpicker.set", "dirpicker.confirm", "dirpicker.close", "device.setcwd",
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.suggest", "composer.complete", "composer.settings_command",
@@ -37,19 +37,6 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 	} {
 		if !slices.Contains(methods, mustHave) {
 			t.Fatalf("RegisteredMethods() missing %q", mustHave)
-		}
-	}
-	for _, deleted := range []string{
-		"devices.sync", "settings.sync", "bg.send", "bg.stop", "bg.reply_prompt",
-		"bg.list", "bg.watch", "state", "state.snapshot", "resync",
-		"device.listdir", "device.dirshortcuts", "device.checkdir",
-		"claudecfg.agy.read", "claudecfg.agy.update",
-		"local.set_timezone", "local.set_env", "local.clear_env", "local.drop_conversations",
-		"local.set_shared_folders", "local.config_hosts", "local.ensure_helper",
-		"sort",
-	} {
-		if slices.Contains(methods, deleted) {
-			t.Fatalf("RegisteredMethods() must not contain deleted %s", deleted)
 		}
 	}
 }
@@ -150,8 +137,6 @@ func TestJSONContractFixtures(t *testing.T) {
 			Summary: "该对话仍在进行（正在回答、等待确认或有后台任务），结束将一并停止。对话记录会保留，之后可从历史对话中继续。",
 			Button:  "结束",
 		}}, make: func() any { return new(ActionReply) }},
-		{file: "text_reply.json", value: TextReply{Text: "MIT License"}, make: func() any { return new(TextReply) }},
-		{file: "path_reply.json", value: PathReply{Path: "/tmp/zeta-diag-20260615-120000.zip"}, make: func() any { return new(PathReply) }},
 		{file: "claudecfg_models.json", value: contractClaudeCfgModels(), make: func() any { return new(modelChoices) }},
 		{file: "claudecfg_defaults.json", value: contractClaudeCfgDefaults(), make: func() any { return new(cfg.DeviceDefaults) }},
 		{file: "accounts.json", value: contractAccounts(), make: func() any { return new(Accounts) }},
@@ -265,7 +250,7 @@ func androidState() State {
 	return State{
 		Seq: 7,
 		Devices: []Device{
-			{ID: "dev-2", Name: "pc", Hostname: "pc-host", Target: "me@pc", Home: "/home/me", Fingerprint: "SHA256:def", Via: "direct", DefaultHarness: "agy"},
+			{ID: "dev-2", Name: "pc", Hostname: "pc-host", Target: "me@pc", Home: "/home/me", Fingerprint: "SHA256:def", DefaultHarness: "agy"},
 		},
 		Listed:  "",
 		Backend: "dev-2",

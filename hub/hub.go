@@ -172,7 +172,7 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 	if p.Conn == nil || p.Files == nil {
 		panic("hub.New: Conn and Files ports are required")
 	}
-	return &Hub{
+	h := &Hub{
 		settings:          s,
 		conn:              gatedConn{p.Conn},
 		files:             gatedFiles{p.Files},
@@ -200,6 +200,8 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		bulkIdle:          bulkIdle,
 		convs:             newConvTable(),
 	}
+	h.settleBackend()
+	return h
 }
 
 // StateRevs 返回当前各顶层块的真实写点版本号快照。主线程上调用。
@@ -332,7 +334,7 @@ func (h *Hub) forgetTarget(id string) {
 }
 
 func hostConnChanged(a, b sshlink.Host) bool {
-	return a.Target != b.Target || a.Key != b.Key || a.HostKey != b.HostKey || a.Via != b.Via
+	return a.Target != b.Target || a.Key != b.Key || a.HostKey != b.HostKey
 }
 
 // HostCount 返回当前设备总数，不分配切片。主线程上调用。
@@ -369,16 +371,25 @@ func (h *Hub) Name(id string) string {
 	return locales.HubDeletedDevice()
 }
 
-// Backend 是侧栏正看着的设备：存着的那台已经删了时是第一台；一台都没有时是空。
+// Backend 是侧栏正看着的设备：存着的那台不在清单里时是「连接」开着的第一台，都关着时是第一台；一台都没有时是空。
 func (h *Hub) Backend() string {
-	stored := h.settings.Backend()
-	if _, ok := h.Host(stored); ok {
+	if stored := h.settings.Backend(); h.hostIndex(stored) >= 0 {
 		return stored
 	}
-	if all := h.Hosts(); len(all) > 0 {
-		return all[0].ID
+	if on := h.connectedIDs(); len(on) > 0 {
+		return on[0]
+	}
+	if len(h.hosts) > 0 {
+		return h.hosts[0].ID
 	}
 	return ""
+}
+
+// settleBackend 把 Backend 回退选中的那台存下来，之后开关别的设备的「连接」不会再换掉它。
+func (h *Hub) settleBackend() {
+	if b := h.Backend(); b != h.settings.Backend() {
+		logSave(h.settings.SetBackend(b))
+	}
 }
 
 // AllHosts：侧栏列全部设备的会话（设备菜单里选了「全部设备」）。
@@ -781,7 +792,7 @@ func (h *Hub) withCurrent(current hostlink.Session, now time.Time) []hostlink.Se
 }
 
 // Key 是会话 s 在各台设备之间不重的键（多选、新回答的标记、搜索的命中都用它）：设备编号/会话号。
-func Key(s hostlink.Session) string { return s.Backend + "/" + s.ID }
+func Key(s hostlink.Session) string { return settings.PinKey(s.Backend, s.ID) }
 
 // FetchHostKey、Probe、ProbeVerified 见 Connector；在后台 goroutine 上调用。
 func (h *Hub) FetchHostKey(ctx context.Context, target string) (sshlink.HostKeyInfo, error) {
@@ -820,7 +831,6 @@ func (h *Hub) AddHost(target, key string, f host.Found) (sshlink.Host, error) {
 		ID:       sshlink.NewID(),
 		Target:   target,
 		Home:     f.Home,
-		Via:      sshlink.ViaDirect,
 		Hostname: f.Hostname,
 		HostKey:  f.HostKey,
 		Key:      key,
@@ -915,6 +925,7 @@ func (h *Hub) RemoveHost(id string) error {
 	prevAll := h.AllHosts()
 	hosts := slices.Delete(slices.Clone(h.hosts), idx, idx+1)
 	saveErr := h.setHosts(hosts)
+	h.settleBackend()
 	h.revs.Devices++
 	if h.Backend() != prevBackend {
 		h.revs.Backend++

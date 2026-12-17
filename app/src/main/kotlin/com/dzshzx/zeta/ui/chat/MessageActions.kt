@@ -172,7 +172,7 @@ class MessageActions(
             scope.launch {
                 val restored =
                     withContext(Dispatchers.IO) {
-                        images.map { reattach(bridge, platform, conversation.backend, it) }
+                        images.map { reattach(bridge, conversation.backend, it) }
                     }
                 if (editing !== turn) return@launch
                 draft.attachments.addAll(draft.putBackImages(restored.filterNotNull()))
@@ -421,7 +421,6 @@ private fun CodeRestoreChoice(confirm: PendingConfirm) {
 
 private fun reattach(
     bridge: HubBridge?,
-    platform: PlatformCoordinator,
     backend: String,
     ref: ImageRef,
 ): Attachment? = runCatching {
@@ -432,7 +431,7 @@ private fun reattach(
                     ref.base64
             is SessionImage,
             is CoreImage -> {
-                val reply = ImageStore.fetch(bridge, platform, backend, ref) ?: return null
+                val reply = ImageStore.fetch(bridge, backend, ref) ?: return null
                 (reply.str("media_type") ?: return null) to (reply.str("data") ?: return null)
             }
             else -> return null

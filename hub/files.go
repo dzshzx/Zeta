@@ -3,7 +3,6 @@ package hub
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -41,7 +40,7 @@ func (h *Hub) FileClient(backend string) FileClient {
 // ListDir 列出主机目录内的文件和子目录，保留核心的排序和截断提示。
 func (f FileClient) ListDir(ctx context.Context, path string) (coreapi.Listing, error) {
 	if !f.ok || f.core == nil {
-		return coreapi.Listing{}, errors.New(locales.HubDeletedDevice())
+		return coreapi.Listing{}, locales.Err(locales.MobileDeviceGone)
 	}
 	return f.core.ListDir(ctx, path, false)
 }
@@ -49,7 +48,7 @@ func (f FileClient) ListDir(ctx context.Context, path string) (coreapi.Listing, 
 // Stat 查看主机上路径 path 的元信息与预览种类（files.stat）。
 func (f FileClient) Stat(ctx context.Context, path string) (coreapi.FileStat, error) {
 	if !f.ok || f.core == nil {
-		return coreapi.FileStat{}, errors.New(locales.HubDeletedDevice())
+		return coreapi.FileStat{}, locales.Err(locales.MobileDeviceGone)
 	}
 	return f.core.StatFile(ctx, path)
 }
@@ -57,7 +56,7 @@ func (f FileClient) Stat(ctx context.Context, path string) (coreapi.FileStat, er
 // ReadText 读主机上文本文件 path 的开头内容（files.read）；maxBytes <= 0 时用核心默认值。
 func (f FileClient) ReadText(ctx context.Context, path string, maxBytes int64) (coreapi.FilePreview, error) {
 	if !f.ok || f.core == nil {
-		return coreapi.FilePreview{}, errors.New(locales.HubDeletedDevice())
+		return coreapi.FilePreview{}, locales.Err(locales.MobileDeviceGone)
 	}
 	return f.core.ReadFile(ctx, path, maxBytes)
 }
@@ -74,7 +73,7 @@ func (f FileClient) HTMLAssets(document string) FileClient {
 // Download 把主机上的普通文件 remotePath 流式写入 dst；limit > 0 时限制最大字节数。
 func (f FileClient) Download(ctx context.Context, remotePath string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
 	if !f.ok || f.files == nil {
-		return 0, errors.New(locales.HubDeletedDevice())
+		return 0, locales.Err(locales.MobileDeviceGone)
 	}
 	return f.files.Download(ctx, f.host, remotePath, f.document, dst, limit, progress)
 }
@@ -98,7 +97,7 @@ func (f FileClient) ReadBytes(ctx context.Context, remotePath string, limit int6
 // limit <= 0 表示不限制大小（用于用户主动确认的任意文件下载）。
 func (f FileClient) DownloadTo(ctx context.Context, remotePath, localPath string, limit int64, progress func(int64)) (int64, error) {
 	if !f.ok || f.files == nil {
-		return 0, errors.New(locales.HubDeletedDevice())
+		return 0, locales.Err(locales.MobileDeviceGone)
 	}
 	dir := filepath.Dir(localPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

@@ -162,7 +162,7 @@ func newE2E(t *testing.T, scenario string) *e2e {
 	server := sshtest.Start(t, sshtest.ShortHome(t), key.PublicKey())
 	hubtest.InstallFakeClaude(t, "../tools/fake-claude/fake-claude.sh", server.Home, scenario)
 	x := sshlink.Host{ID: "r-e2e", Target: "zeta@127.0.0.1:" + strconv.Itoa(server.Port), Home: server.Home,
-		DefaultCwd: server.Home, Via: sshlink.ViaDirect, HostKey: sshlink.EncodeHostKey(server.HostKey.PublicKey())}
+		DefaultCwd: server.Home, HostKey: sshlink.EncodeHostKey(server.HostKey.PublicKey())}
 	s, err := settings.Load(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

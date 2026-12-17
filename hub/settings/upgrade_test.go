@@ -53,7 +53,6 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 		got, want any
 	}{
 		{"设备清单（跳过旧 via=debian）", s.Hosts(), []sshlink.Host(nil)},
-		{"backend（旧 local 回退空串）", s.Backend(), ""},
 		{"paneAll", s.PaneAll(), true},
 		{"升级后沿用对话列表", s.GroupSessionsByProject(), false},
 		{"dark", [2]bool{dark, darkSet}, [2]bool{true, true}},

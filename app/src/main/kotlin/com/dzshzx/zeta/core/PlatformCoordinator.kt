@@ -20,7 +20,6 @@ internal constructor(
     private val conversationsProvider: () -> ConversationStore,
     private val sessionListProvider: () -> SessionList,
     private val bridgeProvider: () -> HubBridge?,
-    private val deviceNameProvider: () -> String,
     turnEventsOverride: TurnEvents? = null,
     phoneRegistryOverride: PhoneRegistry? = null,
     focusCoordinator: FocusCoordinator = FocusCoordinator(),
@@ -28,10 +27,6 @@ internal constructor(
     /** 应用私有目录：输入草稿图片、诊断日志存放处。 */
     val filesDir: File
         get() = context.filesDir
-
-    /** 这台机器的系统设备名。 */
-    val deviceName: String
-        get() = deviceNameProvider()
 
     /** 手机工具与后台虚拟屏宿主。 */
     internal val phoneHost: PhoneHost =

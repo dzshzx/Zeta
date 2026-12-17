@@ -39,7 +39,7 @@ internal object DeviceTools : PhoneToolGroup {
             tool(
                 SHELL,
                 { Strings.phoneToolShell() },
-                "Run a shell command as root on the Android side (not inside the Linux environment): pm, am, cmd, settings, dumpsys, getprop, logcat, input, screencap, etc. Returns stdout, stderr and the exit code.",
+                "Run a shell command as root on the phone (not on the computer this conversation runs on): pm, am, cmd, settings, dumpsys, getprop, logcat, input, screencap, etc. Returns stdout, stderr and the exit code.",
             ) {
                 schema(required = listOf("command")) {
                     prop("command", "string", "The command line, run by /system/bin/sh.")

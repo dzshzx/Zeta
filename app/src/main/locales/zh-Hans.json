@@ -84,10 +84,6 @@
   "@chatCwdTitle": {
     "description": "新对话空白页改工作目录的对话框标题。"
   },
-  "chatCwdLocal": "此对话在远程设备上的工作目录",
-  "@chatCwdLocal": {
-    "description": "改工作目录对话框的说明。"
-  },
   "chatCwdRemote": "此对话在「{device}」上的工作目录",
   "@chatCwdRemote": {
     "description": "改工作目录对话框的说明：对话在远程设备上。",
@@ -97,10 +93,6 @@
         "example": "work-pc"
       }
     }
-  },
-  "chatOk": "确定",
-  "@chatOk": {
-    "description": "对话框的确认按钮。"
   },
   "chatCollapse": "收起",
   "@chatCollapse": {
@@ -169,10 +161,6 @@
   "chatCopyFilePath": "复制路径",
   "@chatCopyFilePath": {
     "description": "文件改动卡片、读写文件步骤和对话产物里复制文件路径的按钮或长按菜单项。"
-  },
-  "chatFilePathCopied": "已复制路径",
-  "@chatFilePathCopied": {
-    "description": "复制文件路径或点击文件链接复制路径后的提示。"
   },
   "chatCopyLink": "复制链接",
   "@chatCopyLink": {
@@ -586,10 +574,6 @@
   "@chatWorking": {
     "description": "子代理查看页最后一行：还在跑。"
   },
-  "chatInstructions": "指派的指令",
-  "@chatInstructions": {
-    "description": "子代理查看页的分组标题：派它时给的指令。"
-  },
   "chatTodoAllDone": "全部完成",
   "@chatTodoAllDone": {
     "description": "输入栏上方任务清单条：全部做完了。"
@@ -818,10 +802,6 @@
   "composerMenuFiles": "文件",
   "@composerMenuFiles": {
     "description": "附件菜单：选文件。"
-  },
-  "composerMenuFolder": "文件夹",
-  "@composerMenuFolder": {
-    "description": "附件菜单：引用文件夹。"
   },
   "composerMenuEnterPath": "输入路径",
   "@composerMenuEnterPath": {
@@ -1494,14 +1474,6 @@
   "composerQuotaTitle": "订阅额度",
   "@composerQuotaTitle": {
     "description": "用量对话框最上面一节的标题：订阅账号的用量额度。"
-  },
-  "composerIsFolder": "这是文件夹",
-  "@composerIsFolder": {
-    "description": "引用路径：要的是文件，输入的却是文件夹。"
-  },
-  "composerIsFileNotFolder": "这是文件，不是文件夹",
-  "@composerIsFileNotFolder": {
-    "description": "引用文件夹：选的却是文件。"
   },
   "composerPathMissing": "路径不存在：{path}",
   "@composerPathMissing": {
@@ -3071,10 +3043,6 @@
   "@coreNotConnected": {
     "description": "连远程设备没连上、又没有更具体的原因时。 ¦"
   },
-  "coreConnectionTimeout": "连接超时",
-  "@coreConnectionTimeout": {
-    "description": "连远程设备超时。 ¦"
-  },
   "coreFailedGeneric": "操作失败",
   "@coreFailedGeneric": {
     "description": "一项操作失败、拿不到具体原因时的兜底说法。 ¦"
@@ -3098,44 +3066,6 @@
       "cwd": {
         "type": "String",
         "example": "/home/me/zeta"
-      }
-    }
-  },
-  "coreCwdMissingRemote": "「{host}」上不存在目录 {path}",
-  "@coreCwdMissingRemote": {
-    "description": "设工作目录时，远程设备上没有这个目录。",
-    "placeholders": {
-      "host": {
-        "type": "String",
-        "example": "nas"
-      },
-      "path": {
-        "type": "String",
-        "example": "/home/me/zeta"
-      }
-    }
-  },
-  "coreCwdIsFile": "{path} 是文件，不是目录",
-  "@coreCwdIsFile": {
-    "description": "设工作目录时选的是个文件。",
-    "placeholders": {
-      "path": {
-        "type": "String",
-        "example": "/workspace/notes.md"
-      }
-    }
-  },
-  "coreCwdDeniedRemote": "无权访问「{host}」上的 {path}",
-  "@coreCwdDeniedRemote": {
-    "description": "设工作目录时，远程设备上这个目录进不去。",
-    "placeholders": {
-      "host": {
-        "type": "String",
-        "example": "nas"
-      },
-      "path": {
-        "type": "String",
-        "example": "/root"
       }
     }
   },
@@ -3233,47 +3163,9 @@
   "@coreHostOffNote": {
     "description": "「连接」关着的远程设备现在怎样：设备页开关下的说明、聊天页已断开的说明。 ¦"
   },
-  "coreHostNoClaude": "该设备上未找到 claude、agy 或 codex（登录 shell 的 PATH 与 ~/.local/bin 中均不存在）",
-  "@coreHostNoClaude": {
-    "description": "检查远程设备时没找到 claude。 ¦"
-  },
-  "coreHostUnsupported": "Zeta 读取对话记录的程序仅支持 arm64 和 x86-64 架构的 Linux，该设备为 {system}",
-  "@coreHostUnsupported": {
-    "description": "检查远程设备时，它的系统跑不了 zeta-helper。",
-    "placeholders": {
-      "system": {
-        "type": "String",
-        "example": "Darwin arm64"
-      }
-    }
-  },
-  "coreHostUnknownSystem": "未知系统",
-  "@coreHostUnknownSystem": {
-    "description": "上一句里设备没报系统时。 ¦"
-  },
   "coreHostDirectHint": "地址格式为 用户@主机，非 22 端口请写为 用户@主机:端口",
   "@coreHostDirectHint": {
     "description": "直连的地址写法，接在添加设备的说明后面。 ¦"
-  },
-  "coreSshKeyRejected": "对方主机拒绝了 SSH 密钥（Permission denied）",
-  "@coreSshKeyRejected": {
-    "description": "连远程设备时 ssh 报的原因，翻成一句话。"
-  },
-  "coreSshHostNotFound": "无法找到该设备（地址解析失败）",
-  "@coreSshHostNotFound": {
-    "description": "同上：地址解析失败。 ¦"
-  },
-  "coreSshHostKeyChanged": "主机密钥与已记录的不一致，请先核对远程主机的指纹",
-  "@coreSshHostKeyChanged": {
-    "description": "同上：主机密钥变了。 ¦"
-  },
-  "coreSshRefused": "连接被拒绝（该端口未运行 SSH 服务）",
-  "@coreSshRefused": {
-    "description": "同上：对方拒绝连接。 ¦"
-  },
-  "coreSshUnreachable": "网络不通",
-  "@coreSshUnreachable": {
-    "description": "同上：网络不通。 ¦"
   },
   "coreHelperTimeout": "远程主机没有响应（超时）",
   "@coreHelperTimeout": {
@@ -3582,14 +3474,6 @@
   "setupLoggedIn": "已登录",
   "@setupLoggedIn": {
     "description": "Claude 账号的状态。"
-  },
-  "setupStepDone": "完成",
-  "@setupStepDone": {
-    "description": "安装向导一步的状态值：做完了。"
-  },
-  "setupStepFailed": "失败",
-  "@setupStepFailed": {
-    "description": "安装向导一步的状态值：失败了。"
   },
   "setupFinish": "完成",
   "@setupFinish": {
@@ -6379,10 +6263,6 @@
   "@settingsTitleNotifyTriggers": {
     "description": "设置里「通知触发」页的名字（收到某类通知时让 Claude 做事）。"
   },
-  "settingsTitleLinux": "远程环境",
-  "@settingsTitleLinux": {
-    "description": "诊断日志中环境分类的名字。"
-  },
   "commonThemeLight": "浅色",
   "@commonThemeLight": {
     "description": "外观选项：浅色。"
@@ -6910,6 +6790,10 @@
   "@settingsBackupMachinePhoneDisplay": {
     "description": "导入设置时跳过的这台手机特有的一项的原因。"
   },
+  "settingsBackupMachineAssistantBackend": "助手使用的设备，仅对这台手机上的设备清单有效",
+  "@settingsBackupMachineAssistantBackend": {
+    "description": "导入设置时跳过的这台手机特有的一项的原因。"
+  },
   "settingsBackupMachineUpdateDevManifest": "调试测试版应用内更新时使用的清单地址，仅对当次测试有效",
   "@settingsBackupMachineUpdateDevManifest": {
     "description": "导入设置时跳过的这台手机特有的一项的原因。"
@@ -6942,9 +6826,9 @@
   "@settingsBackupAssistantEffort": {
     "description": "备份确认清单里的设置项名。"
   },
-  "settingsBackupBadPercent": "应为 1 到 100 的整数",
-  "@settingsBackupBadPercent": {
-    "description": "导入设置时一项被跳过的原因。"
+  "settingsBackupOnlyPhoneLinux": "仅包含旧版在手机 Linux 中运行的项，当前版本不再支持",
+  "@settingsBackupOnlyPhoneLinux": {
+    "description": "导入设置时定时任务或通知触发器整项被跳过的原因。"
   },
   "settingsBackupPinned": "置顶对话",
   "@settingsBackupPinned": {
@@ -11152,22 +11036,9 @@
       }
     }
   },
-  "filePreviewNotFound": "文件不存在：{name}",
-  "@filePreviewNotFound": {
-    "description": "要预览或下载的文件不存在时的提示。",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "filePreviewFallbackTitle": "文件预览",
   "@filePreviewFallbackTitle": {
     "description": "文件名为空时的预览页兜底标题。"
-  },
-  "filePreviewRetry": "重试",
-  "@filePreviewRetry": {
-    "description": "预览加载失败页面的重试按钮。"
   },
   "fileDownloadConfirmTitle": "下载文件到本地？",
   "@fileDownloadConfirmTitle": {
@@ -11269,10 +11140,6 @@
   "@filePreviewHtmlBadge": {
     "description": "对话产物文档区 HTML 条目的短类型徽标。"
   },
-  "filePreviewModePreview": "预览",
-  "@filePreviewModePreview": {
-    "description": "HTML 预览页顶栏切换按钮：当前可切回预览或显示当前模式。"
-  },
   "filePreviewModeSource": "源码",
   "@filePreviewModeSource": {
     "description": "HTML 预览页顶栏切换按钮：当前可切到源码或显示当前模式。"
@@ -11301,10 +11168,6 @@
   "@filePreviewSourceEmpty": {
     "description": "HTML 或文本文件源码内容为空时的占位提示。"
   },
-  "filePreviewHtmlDownloading": "正在加载 HTML 预览…",
-  "@filePreviewHtmlDownloading": {
-    "description": "HTML 预览页加载中提示。"
-  },
   "filePreviewPdfBadge": "PDF",
   "@filePreviewPdfBadge": {
     "description": "对话产物文档区 PDF 条目的短类型徽标。"
@@ -11328,14 +11191,6 @@
   "filePreviewPdfEmpty": "此 PDF 没有可显示的页面",
   "@filePreviewPdfEmpty": {
     "description": "PDF 页数为 0 时的占位提示。"
-  },
-  "filePreviewPdfDownloading": "正在下载 PDF 文件…",
-  "@filePreviewPdfDownloading": {
-    "description": "PDF 预览页从远端主机下载文件时的加载文案。"
-  },
-  "chatArtifactsDownloadHint": "点击下载到本地，长按复制路径",
-  "@chatArtifactsDownloadHint": {
-    "description": "对话产物页底部其他文件分组的辅助说明。"
   },
   "settingsHostAccountAndCli": "账号与程序",
   "@settingsHostAccountAndCli": {

@@ -40,7 +40,7 @@ fun HostSwitcher(
             text = if (all) allHostsLabel() else deviceSettings.backendName(current),
             chevronDescription = Strings.sidebarSwitchDevice(),
             onClick = { open = true },
-            leadIcon = if (all) ZetaIcons.Globe else hostIcon(current),
+            leadIcon = if (all) ZetaIcons.Globe else ZetaIcons.Server,
             glass = glass,
         )
         AnchoredMenu(
@@ -74,7 +74,7 @@ private fun hostMenu(
                 items.map { (id, name, summary) ->
                     MenuItem(
                             name,
-                            hostIcon(id),
+                            ZetaIcons.Server,
                             onClick = {
                                 pick(id)
                                 onSelected()
@@ -102,5 +102,3 @@ private fun allHostsEntry(selected: Boolean, onClick: () -> Unit) =
                     .copy(selected = selected, summary = Strings.sidebarAllDevicesSummary()),
             ),
     )
-
-fun hostIcon(backend: String) = ZetaIcons.Server

@@ -39,14 +39,8 @@ class SettingsBackupCoreTest {
         assertEquals(JsonPrimitive(Harnesses.AGY), parsed.values["assistantHarness"])
 
         val currentPrefs = mapOf<String, Any?>("dark" to true, "keepScreenOn" to true)
-        val plan =
-            SettingsBackupCore.plan(
-                parsed,
-                currentPrefs,
-                extraSkips = mapOf("interfaceScale" to "skip-reason"),
-            )
+        val plan = SettingsBackupCore.plan(parsed, currentPrefs)
         assertTrue("dark" in plan.unchangedKeys)
-        assertTrue(plan.skipped.any { it.key == "interfaceScale" && it.reason == "skip-reason" })
         assertTrue(plan.changes.any { it.key == "keepScreenOn" })
         assertTrue(plan.changes.any { it.key == "assistantHarness" })
 
@@ -54,7 +48,7 @@ class SettingsBackupCoreTest {
         assertEquals(false, writes["keepScreenOn"])
         assertEquals(Harnesses.AGY, writes["assistantHarness"])
         assertFalse("dark" in writes)
-        assertFalse("interfaceScale" in writes)
+        assertEquals(0.9f, writes["interfaceScale"])
     }
 
     @Test
@@ -223,5 +217,58 @@ class SettingsBackupCoreTest {
             )
         assertEquals("r-devbox01", restoredTasks.single().backend)
         assertEquals("r-devbox01", restoredRules.single().backend)
+    }
+
+    @Test
+    fun tasksAndRulesFromPhoneLinuxAreDroppedWithoutLosingTheRest() {
+        fun lists(tasks: String, rules: String) =
+            SettingsBackupCore.parse(
+                """{"format":"zeta-settings","version":1,"settings":{"scheduledTasks":[$tasks],"notifyRules":[$rules]}}""",
+            ) as ParsedBackup.Valid
+        fun task(name: String, backend: String) =
+            """{"name":"$name","prompt":"检查","rule":{"kind":"daily","time":"09:00"}$backend}"""
+        fun rule(name: String, backend: String) =
+            """{"name":"$name","package":"com.example.app","prompt":"记下"$backend}"""
+        val old = ""
+        val local = ""","backend":"local""""
+        val remote = ""","backend":"r-1""""
+
+        // v0.8.33 的备份里，手机 Linux 的条目不写 backend
+        val mixed =
+            lists(
+                listOf(task("旧", old), task("本机", local), task("远程", remote)).joinToString(),
+                listOf(rule("旧", old), rule("本机", local), rule("远程", remote)).joinToString(),
+            )
+        assertEquals(emptyList<BackupSkip>(), mixed.skipped)
+        val writes =
+            SettingsBackupCore.writes(
+                mixed,
+                SettingsBackupCore.plan(mixed, emptyMap<String, Any?>()),
+            )
+        assertEquals(
+            listOf("远程"),
+            com.dzshzx.zeta.core.schedule.Schedules.decode(
+                    writes[com.dzshzx.zeta.core.schedule.Schedules.KEY] as String,
+                )
+                .map { it.name },
+        )
+        assertEquals(
+            listOf("远程"),
+            com.dzshzx.zeta.core.notify.NotifyRules.decode(
+                    writes[com.dzshzx.zeta.core.notify.NotifyRules.KEY] as String,
+                )
+                .map { it.name },
+        )
+
+        // 一条能留的都没有时整项跳过，不拿空清单盖掉现有的
+        val onlyOld = lists(task("旧", old), rule("旧", old))
+        assertEquals(
+            setOf(
+                com.dzshzx.zeta.core.schedule.Schedules.KEY,
+                com.dzshzx.zeta.core.notify.NotifyRules.KEY,
+            ),
+            onlyOld.skipped.map { it.key }.toSet(),
+        )
+        assertTrue(onlyOld.values.isEmpty())
     }
 }
