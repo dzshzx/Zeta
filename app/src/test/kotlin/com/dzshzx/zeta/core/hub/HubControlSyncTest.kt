@@ -125,7 +125,9 @@ class HubControlSyncTest {
     fun closeReleasesCallerWaitingOnQueuedSyncCall() {
         holdControlQueue()
         val result = AtomicReference<Boolean?>(null)
-        val caller = thread { result.set(bridge.sessions.setDeviceCwdSync("local", "/workspace")) }
+        val caller = thread {
+            result.set(bridge.config.setPrefsSync(HubPrefsPatch(autoLoadRemoteImages = true)))
+        }
         awaitBlocked(caller)
         bridge.close()
         caller.join(5_000L)

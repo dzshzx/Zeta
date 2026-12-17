@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -83,19 +84,8 @@ func (s *Settings) SetHosts(hosts []sshlink.Host) error {
 	return errors.Join(err, s.filterWorkspaces(func(k workspaceKey) bool { return kept[k.Backend] }))
 }
 
-// Backend 是侧栏正看着的设备编号；没存过或指向已弃用的旧值时返回首台可用直连主机，没有时返回空串。
-func (s *Settings) Backend() string {
-	id := s.store.StringOr(keyBackend, "")
-	if id != "" && id != "local" {
-		return id
-	}
-	for _, h := range s.Hosts() {
-		if !h.Off {
-			return h.ID
-		}
-	}
-	return ""
-}
+// Backend 是存着的侧栏正看着的设备编号，没存过是空；那台不在清单里时选哪台由 hub.Hub.Backend 定。
+func (s *Settings) Backend() string { return s.store.StringOr(keyBackend, "") }
 
 // SetBackend 存侧栏正看着的设备。
 func (s *Settings) SetBackend(id string) error { return s.store.SetString(keyBackend, id) }
@@ -108,9 +98,9 @@ func (s *Settings) PaneAll() bool {
 // SetPaneAll 存侧栏列不列全部设备。
 func (s *Settings) SetPaneAll(all bool) error { return s.store.SetBool(keyPaneAll, all) }
 
-// Pins 是置顶的会话（PinKey），按存的先后。
+// Pins 是置顶的会话（PinKey），按存的先后；旧版手机本机的（不带设备前缀）读到就丢。
 func (s *Settings) Pins() []string {
-	return s.store.StringsOr(keyPins, nil)
+	return slices.DeleteFunc(slices.Clone(s.store.StringsOr(keyPins, nil)), func(k string) bool { return !ValidPin(k) })
 }
 
 // SetPins 存置顶的会话。
@@ -119,6 +109,12 @@ func (s *Settings) SetPins(pins []string) error { return s.store.SetStrings(keyP
 // PinKey 是置顶记的键：统一带设备编号和 / 前缀，各台的置顶分得开。
 func PinKey(backend, sessionID string) string {
 	return backend + "/" + sessionID
+}
+
+// ValidPin 判断 key 是不是 PinKey 的写法（设备编号和会话号都有）。
+func ValidPin(key string) bool {
+	backend, id, _ := strings.Cut(key, "/")
+	return backend != "" && id != ""
 }
 
 func hostOf(key string) string {

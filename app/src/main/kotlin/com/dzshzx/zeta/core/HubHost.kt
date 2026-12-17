@@ -179,7 +179,7 @@ internal constructor(
         get() = zetaHubLazy.value
 
     internal fun initDiagnostics() {
-        settings.observeRuntimeConfig(::syncConversationRuntimeConfig)
+        settings.observePhoneTools { hubBridge?.conversations?.syncPhoneConfig() }
         HubExitLog.shared.attach(File(app.filesDir, "diag/hub-exits.json"))
         DiagLog.init(File(app.filesDir, "diag/events.jsonl")) { level, text ->
             when (level) {
@@ -303,11 +303,6 @@ internal constructor(
             ds.prefsSynced = false
         }
         previous.close()
-    }
-
-    private fun syncConversationRuntimeConfig(changedKeys: Set<String>) {
-        val bridge = hubBridge ?: return
-        if ("phoneTools" in changedKeys) bridge.conversations.syncPhoneConfig()
     }
 
     private fun isScreenInteractive(): Boolean =

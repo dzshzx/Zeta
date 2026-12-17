@@ -22,7 +22,6 @@ func TestLegacyHostSettingsAutoMigrateToCoreOnFirstPush(t *testing.T) {
 		Target:     "u@box",
 		Home:       "/home/u",
 		DefaultCwd: "/home/u/work",
-		Via:        sshlink.ViaDirect,
 		HostKey:    d.HostKey(),
 	}}); err != nil {
 		t.Fatal(err)
@@ -82,7 +81,6 @@ func TestReceiveCoreSettingsBeforeWatchMigratesRemainingLegacyFields(t *testing.
 		Target:     "u@box",
 		Home:       "/home/u",
 		DefaultCwd: "/home/u/legacy",
-		Via:        sshlink.ViaDirect,
 		HostKey:    d.HostKey(),
 	}}); err != nil {
 		t.Fatal(err)

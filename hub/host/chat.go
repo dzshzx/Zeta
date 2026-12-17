@@ -56,11 +56,8 @@ const dirCheckTimeout = 20 * time.Second
 // CheckDir 看设备 h 上进不进得去目录 path（Claude Code 要在那里启动）：进不去时返回给人看的本地化错误（展示时按当前语言出字），
 // 进得去返回 nil。查不成（连不上、超时）时返回第二个错误，调用方当作不知道，不拦。阻塞。
 func (d *Devices) CheckDir(h sshlink.Host, path string) (error, error) {
-	shell, err := d.shell(h)
-	if err != nil {
-		return nil, err
-	}
-	r, err := shell.Run(DirCheckCommand(path), nil, dirCheckTimeout, true)
+	shell := d.shell(h)
+	r, err := shell.Run(context.Background(), DirCheckCommand(path), nil, dirCheckTimeout, true)
 	if err != nil {
 		return nil, err
 	}

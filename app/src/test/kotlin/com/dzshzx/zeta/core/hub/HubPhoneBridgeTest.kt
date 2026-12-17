@@ -91,8 +91,6 @@ class HubPhoneBridgeTest {
 
         override fun prune(ids: Set<String>) = Unit
 
-        override fun dropExcept(kept: Set<PhoneSession>) = Unit
-
         override fun openBridged(key: String, backend: String, busy: () -> Boolean): PhoneSession? {
             opened += Triple(key, backend, busy)
             return bridged
@@ -182,8 +180,6 @@ class HubPhoneBridgeTest {
                         override fun rekey(phone: PhoneSession, from: String, to: String) = Unit
 
                         override fun prune(ids: Set<String>) = Unit
-
-                        override fun dropExcept(kept: Set<PhoneSession>) = Unit
                     },
             )
         try {
@@ -375,8 +371,6 @@ class HubPhoneBridgeTest {
                         override fun rekey(phone: PhoneSession, from: String, to: String) = Unit
 
                         override fun prune(ids: Set<String>) = Unit
-
-                        override fun dropExcept(kept: Set<PhoneSession>) = Unit
                     },
             )
         try {

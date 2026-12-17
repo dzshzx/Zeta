@@ -1,11 +1,13 @@
 package files
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -78,7 +80,8 @@ func TestStatFileClassifiesFormats(t *testing.T) {
 	}
 
 	// 不存在
-	if _, err := StatFile(nil, filepath.Join(dir, "missing.pdf")); problemCode(err) != "missing" {
+	var coded fsutil.CodedError
+	if _, err := StatFile(nil, filepath.Join(dir, "missing.pdf")); !errors.As(err, &coded) || coded.CodeStr != "missing" {
 		t.Fatalf("expected missing code, got %v", err)
 	}
 }

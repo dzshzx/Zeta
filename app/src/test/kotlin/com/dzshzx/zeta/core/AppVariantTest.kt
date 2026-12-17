@@ -14,7 +14,6 @@ class AppVariantTest {
     fun releaseKeepsItsNamesUnchanged() {
         assertFalse(release.isDev)
         assertEquals("zeta", release.linuxName)
-        assertEquals("/home/dzshzx/.cache/zeta", release.cacheDir("/home/dzshzx"))
         assertEquals("com.dzshzx.zeta/$service", release.component(service))
         assertEquals("com.dzshzx.zeta.background", release.authority("background"))
         assertEquals("com.dzshzx.zeta.action.SCHEDULE_FIRE", release.action("SCHEDULE_FIRE"))
@@ -25,7 +24,6 @@ class AppVariantTest {
     fun devGetsItsOwnNames() {
         assertTrue(dev.isDev)
         assertEquals("zeta-dev", dev.linuxName)
-        assertEquals("/home/dzshzx/.cache/zeta-dev", dev.cacheDir("/home/dzshzx/"))
         assertEquals("com.dzshzx.zeta.dev/$service", dev.component(service))
         assertEquals("com.dzshzx.zeta.dev.background", dev.authority("background"))
         assertEquals("com.dzshzx.zeta.dev.action.STOP", dev.action("STOP"))

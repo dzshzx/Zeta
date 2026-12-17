@@ -26,6 +26,7 @@ import com.dzshzx.zeta.core.notify.NotifyTriggers
 import com.dzshzx.zeta.core.notify.PostedNotification
 import com.dzshzx.zeta.core.testRuntime
 import com.dzshzx.zeta.core.updateRemoteHosts
+import com.dzshzx.zeta.core.useHost
 import com.dzshzx.zeta.i18n.Strings
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
@@ -168,19 +169,7 @@ class BackgroundRunEventDrivenTest {
                 }
             }
         val runtime = testRuntime(app, transport = transport).also(runtimes::add)
-        runtime.deviceSettings.updateRemoteHosts(
-            listOf(
-                RemoteHost(
-                    id = testHostId,
-                    customName = "测试主机",
-                    target = "dzshzx@10.0.0.1",
-                    home = "/home/dzshzx",
-                    defaultCwd = "/workspace/claude",
-                    connected = true,
-                ),
-            ),
-        )
-        runtime.deviceSettings.selectBackend(testHostId)
+        runtime.deviceSettings.useHost()
         runtime.conversations.renewBlank()
         return ControlledBgEnv(runtime, transport, gateRef, nextReply)
     }

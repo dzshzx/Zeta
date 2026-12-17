@@ -24,7 +24,6 @@ import com.dzshzx.zeta.core.PickedFile
 import com.dzshzx.zeta.core.UriFile
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -94,7 +93,6 @@ internal fun NoRemoteHostMessage(
     onOpenRemoteHosts: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    val hasRemote = LocalDeviceSettings.current.remoteHosts.isNotEmpty()
     PageMessage(
         modifier = Modifier.padding(padding),
         title = Strings.chatConnectRemote(),
@@ -104,7 +102,7 @@ internal fun NoRemoteHostMessage(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (hasRemote) HostSwitcher()
+            HostSwitcher()
             ButtonBar(
                 ButtonBarAction(
                     Strings.chatConnectRemote(),

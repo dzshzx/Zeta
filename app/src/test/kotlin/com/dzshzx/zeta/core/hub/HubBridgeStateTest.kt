@@ -368,7 +368,6 @@ class HubBridgeStateTest {
                 target = "keep@host",
                 home = "/home/keep",
                 defaultCwd = "/home/keep",
-                via = "direct",
                 defaultHarness = Harnesses.CLAUDE,
             )
         val remoteId = "r-del-01"
@@ -379,7 +378,6 @@ class HubBridgeStateTest {
                 target = "dev@host",
                 home = "/home/dev",
                 defaultCwd = "/home/dev/work",
-                via = "direct",
                 defaultHarness = Harnesses.CLAUDE,
             )
         transport.setSnapshot(
@@ -444,35 +442,6 @@ class HubBridgeStateTest {
 
         assertEquals(true, runtime.deviceSettings.darkTheme)
         assertEquals(true, runtime.deviceSettings.autoLoadRemoteImages)
-    }
-
-    @Test
-    fun startupRecommendationAcceptsTheHostsExistingChoice() {
-        assertTrue(bridge.start())
-        drain()
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        transport.onCall("device.setharness") {
-            entered.countDown()
-            check(release.await(5, TimeUnit.SECONDS))
-            buildJsonObject {}
-        }
-        val settings = runtime.deviceSettings
-        try {
-            settings.setDefaultHarnessIfUnset(testHostId, Harnesses.CLAUDE)
-            assertTrue(entered.await(5, TimeUnit.SECONDS))
-            settings.applyHubDevices(
-                HubDevicesPatch(
-                    full = false,
-                    remoteHosts = emptyList(),
-                    defaultHarnesses = mapOf(testHostId to Harnesses.CODEX),
-                ),
-            )
-        } finally {
-            release.countDown()
-        }
-        drain()
-        assertEquals(Harnesses.CODEX, settings.defaultHarness(testHostId))
     }
 
     @Test

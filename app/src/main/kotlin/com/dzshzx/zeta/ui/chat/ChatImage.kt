@@ -31,7 +31,6 @@ import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalAutoLoadRemoteImages
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.LocalOptionalPlatform
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -65,7 +64,6 @@ val LocalImageContext = staticCompositionLocalOf { ImageLoadContext() }
 @Composable
 fun rememberChatImage(ref: ImageRef, cropPx: Int = 0, keepOriginal: Boolean = false): Loaded? {
     val bridge = LocalHubBridge.current
-    val platform = LocalOptionalPlatform.current
     val backend = LocalBackend.current
     val imageContext = LocalImageContext.current
     val convId = imageContext.conversation?.hubConvId.orEmpty()
@@ -79,7 +77,6 @@ fun rememberChatImage(ref: ImageRef, cropPx: Int = 0, keepOriginal: Boolean = fa
                         loaded(
                             ImageStore.load(
                                 bridge,
-                                platform,
                                 ref,
                                 backend,
                                 convId,

@@ -40,7 +40,7 @@ func (s *stubMobileKeyStore) DropKey(id string) {
 
 func addBareDevice(t *testing.T, c *Core) string {
 	t.Helper()
-	p := call[Probed](t, c, "probe.via", map[string]string{"target": "me@box"})
+	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
 	added := call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	return added.ID
 }
@@ -187,29 +187,23 @@ func quotaAnswer(relay string) json.RawMessage {
 		`"label":"5 小时"}],"updatedAt":"2099-01-01T00:00:00Z"},"relay":""}`)
 }
 
+func addProbed(t *testing.T, c *Core, d *hubtest.Devices, target, key string, f host.Found) AddReply {
+	t.Helper()
+	d.Probes[target] = hubtest.Probe{Found: f}
+	p := call[Probed](t, c, "probe", map[string]string{"target": target, "key": key})
+	return call[AddReply](t, c, "add", map[string]string{"token": p.Token})
+}
+
 func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 	c, d := newCore(t)
 	c.keys = &stubMobileKeyStore{ids: []string{"k-1"}}
 	hostKey := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
-	first := call[AddReply](t, c, "device.add", map[string]any{
-		"target":   "me@10.0.0.1:2222",
-		"via":      sshlink.ViaDirect,
-		"home":     "/home/me",
-		"hostname": "ws",
-		"host_key": hostKey,
-		"key":      "k-1",
-	})
+	first := addProbed(t, c, d, "me@10.0.0.1:2222", "k-1", host.Found{Home: "/home/me", Hostname: "ws", HostKey: hostKey})
 	if first.ID == "" || first.Device.ID != first.ID || first.Device.HostKey != hostKey || first.Device.Key != "k-1" {
-		t.Fatalf("first device.add = %+v", first)
+		t.Fatalf("first add = %+v", first)
 	}
 	call[OKReply](t, c, "device.rename", map[string]string{"id": first.ID, "name": "工作站"})
-	second := call[AddReply](t, c, "device.add", map[string]any{
-		"target":   "me@10.0.0.2:2222",
-		"via":      sshlink.ViaDirect,
-		"home":     "/home/zeta",
-		"host_key": hostKey,
-		"agy":      "1.2.3",
-	})
+	second := addProbed(t, c, d, "me@10.0.0.2:2222", "", host.Found{Home: "/home/zeta", HostKey: hostKey, Agy: "1.2.3"})
 	call[OKReply](t, c, "connect", map[string]any{"id": second.ID, "on": false})
 
 	list := fullState(t, c).Devices
@@ -224,23 +218,16 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 		t.Fatalf("list all + backend 后 state = backend:%q listed:%q", st.Backend, st.Listed)
 	}
 
-	call[OKReply](t, c, "device.setharness", map[string]any{"id": first.ID, "harness": "agy", "if_unset": true})
+	call[OKReply](t, c, "device.setharness", map[string]any{"id": first.ID, "harness": "agy"})
 	if got := device(t, c, first.ID).DefaultHarness; got != "agy" {
-		t.Fatalf("if_unset 首次设置后 = %q, want agy", got)
-	}
-	call[OKReply](t, c, "device.setharness", map[string]any{"id": first.ID, "harness": "claude", "if_unset": true})
-	if got := device(t, c, first.ID).DefaultHarness; got != "agy" {
-		t.Fatalf("if_unset 二次不应覆盖 = %q, want agy", got)
+		t.Fatalf("改默认工具后 = %q, want agy", got)
 	}
 
-	if why := failed(t, c, "settings.sync", map[string]any{}); why == "" {
-		t.Fatal("settings.sync 应已删除")
-	}
 	call[OKReply](t, c, "pins.import", map[string]any{
 		"pins": []string{first.ID + "/s1", "local-1", first.ID + "/s1"},
 	})
 	gotPins := call[PinsReply](t, c, "pins.list", nil).Pins
-	if len(gotPins) != 2 || gotPins[0] != "local-1" || gotPins[1] != first.ID+"/s1" {
+	if !slices.Equal(gotPins, []string{first.ID + "/s1"}) {
 		t.Fatalf("pins.list = %v", gotPins)
 	}
 	d.Push(first.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "s-core", Pinned: true}}})
@@ -258,22 +245,14 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 	}
 }
 
-func TestDeviceSetViaTrustHostKeyClearKeyAndCheck(t *testing.T) {
+func TestDeviceTrustHostKeyClearKeyAndCheck(t *testing.T) {
 	c, d := newCore(t)
 	ks := &stubMobileKeyStore{ids: []string{"k-1"}}
 	c.keys = ks
 
 	key1 := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
 	key2 := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
-	added := call[AddReply](t, c, "device.add", map[string]any{
-		"target":   "me@box",
-		"via":      sshlink.ViaDirect,
-		"home":     "/home/me",
-		"hostname": "old-host",
-		"host_key": key1,
-		"key":      "k-1",
-	})
-	id := added.ID
+	id := addProbed(t, c, d, "me@box", "k-1", host.Found{Home: "/home/me", Hostname: "old-host", HostKey: key1}).ID
 
 	if got := failed(t, c, "device.trust_hostkey", map[string]string{"id": id, "host_key": "not-a-key"}); got != locales.SshInvalidAcceptHostKey() {
 		t.Fatalf("bad host key err = %q", got)
@@ -318,17 +297,6 @@ func TestDeviceSetViaTrustHostKeyClearKeyAndCheck(t *testing.T) {
 	if !chkChanged.HostKeyChanged || chkChanged.HostKey != key3 || chkChanged.Fingerprint != sshlink.Fingerprint(key3) {
 		t.Fatalf("device.check changed = %+v", chkChanged)
 	}
-
-	call[OKReply](t, c, "device.setvia", map[string]string{
-		"id":       id,
-		"via":      sshlink.ViaDirect,
-		"target":   "me@box:2222",
-		"host_key": key3,
-		"key":      "k-1",
-	})
-	if dev := device(t, c, id); dev.Via != sshlink.ViaDirect || dev.Target != "me@box:2222" || dev.HostKey != key3 || dev.Key != "k-1" {
-		t.Fatalf("after setvia direct = %+v", dev)
-	}
 }
 
 func TestProbeAndDeviceSetKey(t *testing.T) {
@@ -337,13 +305,13 @@ func TestProbeAndDeviceSetKey(t *testing.T) {
 	foundAuto.MatchedKey = "k-matched"
 	d.Probes["auto@box"] = hubtest.Probe{Found: foundAuto}
 
-	p1 := call[Probed](t, c, "probe.via", map[string]string{"target": "auto@box"})
+	p1 := call[Probed](t, c, "probe", map[string]string{"target": "auto@box"})
 	if p1.MatchedKey != "k-matched" {
 		t.Fatalf("p1.MatchedKey = %q, want k-matched", p1.MatchedKey)
 	}
 	call[AddReply](t, c, "add", map[string]string{"token": p1.Token})
 
-	p2 := call[Probed](t, c, "probe.via", map[string]string{"target": "explicit@box", "key": sshlink.KeyZeta})
+	p2 := call[Probed](t, c, "probe", map[string]string{"target": "explicit@box", "key": sshlink.KeyZeta})
 	if p2.MatchedKey != sshlink.KeyZeta {
 		t.Fatalf("p2.MatchedKey = %q, want %q", p2.MatchedKey, sshlink.KeyZeta)
 	}

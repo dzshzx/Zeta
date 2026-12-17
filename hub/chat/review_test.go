@@ -1,8 +1,9 @@
 package chat
 
 import (
-	"github.com/dzshzx/Zeta/hub/chat/items"
 	"testing"
+
+	"github.com/dzshzx/Zeta/hub/chat/items"
 )
 
 func TestLastTurnChanges(t *testing.T) {

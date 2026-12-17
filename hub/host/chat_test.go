@@ -44,7 +44,7 @@ func TestCheckDirExplainsWhyItCannotEnter(t *testing.T) {
 
 func TestDevicesTracksConnectedEndpointAndOpenBulkFailsFast(t *testing.T) {
 	d := &Devices{}
-	h := sshlink.Host{ID: "r-1", Via: sshlink.ViaDirect, Target: "u@box:22", Key: "k1", HostKey: "hk1"}
+	h := sshlink.Host{ID: "r-1", Target: "u@box:22", Key: "k1", HostKey: "hk1"}
 	if d.hasConnected(h) {
 		t.Fatal("未连接过的设备不应标记为已连接")
 	}
@@ -53,9 +53,9 @@ func TestDevicesTracksConnectedEndpointAndOpenBulkFailsFast(t *testing.T) {
 		t.Fatal("markConnected 后同端点应返回 true")
 	}
 	for _, mutated := range []sshlink.Host{
-		{ID: h.ID, Via: h.Via, Target: "u@box2:22", Key: h.Key, HostKey: h.HostKey},
-		{ID: h.ID, Via: h.Via, Target: h.Target, Key: "k2", HostKey: h.HostKey},
-		{ID: h.ID, Via: h.Via, Target: h.Target, Key: h.Key, HostKey: "hk2"},
+		{ID: h.ID, Target: "u@box2:22", Key: h.Key, HostKey: h.HostKey},
+		{ID: h.ID, Target: h.Target, Key: "k2", HostKey: h.HostKey},
+		{ID: h.ID, Target: h.Target, Key: h.Key, HostKey: "hk2"},
 	} {
 		if d.hasConnected(mutated) {
 			t.Fatalf("修改端点属性后不应复用旧连接记录: %+v", mutated)
@@ -66,7 +66,7 @@ func TestDevicesTracksConnectedEndpointAndOpenBulkFailsFast(t *testing.T) {
 		t.Fatal("Retain 不应清空历史连通端点记录")
 	}
 
-	autoHost := sshlink.Host{ID: "r-auto", Via: sshlink.ViaDirect, Target: "u@box:22", Key: "", HostKey: "hk1"}
+	autoHost := sshlink.Host{ID: "r-auto", Target: "u@box:22", Key: "", HostKey: "hk1"}
 	d.markConnected(autoHost)
 	resolved := autoHost
 	resolved.Key = "k-matched"

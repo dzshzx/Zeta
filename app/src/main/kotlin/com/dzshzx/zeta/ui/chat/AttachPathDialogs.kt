@@ -74,8 +74,6 @@ private fun PathResolution.toUi(): UiResolution =
 private fun problemMessage(kind: PathProblemKind, path: String?, detail: String?): String =
     when (kind) {
         PathProblemKind.DeviceUnavailable -> detail ?: Strings.composerDeviceUnavailable()
-        PathProblemKind.IsFolder -> Strings.composerIsFolder()
-        PathProblemKind.IsFileNotFolder -> Strings.composerIsFileNotFolder()
         PathProblemKind.Missing -> Strings.composerPathMissing(path.orEmpty())
         PathProblemKind.Denied -> Strings.composerPathDenied(path.orEmpty())
         PathProblemKind.Unknown -> Strings.composerPathUnknown()

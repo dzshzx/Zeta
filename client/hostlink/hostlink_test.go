@@ -32,7 +32,7 @@ func newBox(t *testing.T) *box {
 	key := sshtest.NewKey(t)
 	server := sshtest.Start(t, t.TempDir(), key.PublicKey())
 	h := sshlink.Host{ID: "r-test", Target: "zeta@127.0.0.1:" + strconv.Itoa(server.Port), Home: server.Home,
-		DefaultCwd: server.Home, Via: sshlink.ViaDirect, HostKey: sshlink.EncodeHostKey(server.HostKey.PublicKey())}
+		DefaultCwd: server.Home, HostKey: sshlink.EncodeHostKey(server.HostKey.PublicKey())}
 	links := sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute)
 	return &box{server: server, links: links, host: h, shell: NewDirectShell(links, h, testName, "")}
 }
@@ -65,11 +65,11 @@ func TestShellRunsInTheRemoteEnvironment(t *testing.T) {
 	b := newBox(t)
 	b.shell = NewDirectShell(b.links, b.host, testName, "UTC")
 	b.file(t, ".local/bin/only-in-login", "#!/bin/sh\necho found\n", 0o755)
-	r, err := b.shell.Run(`echo "$ZETA_NAME $TZ $LANG $ZETA_LANG"; only-in-login; echo 'it''s'`, nil, 10*time.Second, false)
+	r, err := b.shell.Run(t.Context(), `echo "$ZETA_NAME $TZ $LANG $ZETA_LANG"; only-in-login; echo 'it''s'`, nil, 10*time.Second, false)
 	if err != nil || r.Stdout != testName+" UTC C.UTF-8 C.UTF-8\nfound\nits\n" || r.Code != 0 {
 		t.Errorf("login: %v %+v", err, r)
 	}
-	r, _ = b.shell.Run("only-in-login", nil, 10*time.Second, true)
+	r, _ = b.shell.Run(t.Context(), "only-in-login", nil, 10*time.Second, true)
 	if r.Code != 127 {
 		t.Errorf("plain shell found ~/.local/bin: %+v", r)
 	}
@@ -99,9 +99,9 @@ func TestEnsureInstallsOnceByContentHash(t *testing.T) {
 	if r, err := program.Ensure(b.shell); err != nil || r.Code != 0 {
 		t.Fatalf("ensure: %v %+v", err, r)
 	}
-	if r, err := b.shell.Run(program.Command(testName, "ls", b.server.Home), nil, 30*time.Second, true); err != nil || r.Code != 0 ||
-		!strings.Contains(r.Stdout, `"zeta_ls"`) {
-		t.Fatalf("ls: %v %+v", err, r)
+	if r, err := b.shell.Run(t.Context(), program.Command(testName, "help"), nil, 30*time.Second, true); err != nil || r.Code != 1 ||
+		!strings.HasPrefix(r.Stderr, "usage: ") {
+		t.Fatalf("装上的跑不起来：%v %+v", err, r)
 	}
 	installed := filepath.Join(b.server.Home, program.RelativePath(testName))
 	info, err := os.Stat(installed)
@@ -137,9 +137,9 @@ type counting struct {
 	sent atomic.Int64
 }
 
-func (c *counting) Run(command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error) {
+func (c *counting) Run(ctx context.Context, command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error) {
 	c.sent.Add(int64(len(stdin)))
-	return c.Transport.Run(command, stdin, timeout, plain)
+	return c.Transport.Run(ctx, command, stdin, timeout, plain)
 }
 
 func downloads(t *testing.T, content func(arch string) []byte) (func(arch string) string, *atomic.Int32) {
@@ -160,8 +160,8 @@ func downloads(t *testing.T, content func(arch string) []byte) (func(arch string
 
 func (b *box) installedOnly(t *testing.T, program *Program) {
 	t.Helper()
-	if r, err := b.shell.Run(program.Command(testName, "ls", b.server.Home), nil, 30*time.Second, true); err != nil || r.Code != 0 ||
-		!strings.Contains(r.Stdout, `"zeta_ls"`) {
+	if r, err := b.shell.Run(t.Context(), program.Command(testName, "help"), nil, 30*time.Second, true); err != nil || r.Code != 1 ||
+		!strings.HasPrefix(r.Stderr, "usage: ") {
 		t.Fatalf("装上的跑不起来：%v %+v", err, r)
 	}
 	entries, err := os.ReadDir(filepath.Join(b.server.Home, ".cache", testName, "bin"))
@@ -225,7 +225,7 @@ func TestEnsureUploadsWhenDownloadFails(t *testing.T) {
 			if r, err := program.Ensure(NewShellWithTransport(link, testName)); err != nil || r.Code != 0 {
 				t.Fatalf("ensure: %v %+v", err, r)
 			}
-			if r, err := b.shell.Run(program.Command(testName, "check"), nil, 30*time.Second, true); err != nil || r.Code != 0 ||
+			if r, err := b.shell.Run(t.Context(), program.Command(testName, "check"), nil, 30*time.Second, true); err != nil || r.Code != 0 ||
 				strings.TrimSpace(r.Stdout) != "ok" {
 				t.Fatalf("装上的跑不起来：%v %+v", err, r)
 			}
@@ -270,11 +270,11 @@ func TestConcurrentEnsureInstallsOnce(t *testing.T) {
 func TestOpenServeErrorsAreExplained(t *testing.T) {
 	b := newBox(t)
 	odd := NewProgram("odd-helper", map[string][]byte{"arm64": []byte("x")})
-	if _, err := OpenServe(b.shell, odd); err == nil || !strings.Contains(err.Error(), "没有这台机器") {
+	if _, err := OpenServe(t.Context(), b.shell, odd); err == nil || !strings.Contains(err.Error(), "没有这台机器") {
 		t.Errorf("arch: %v", err)
 	}
 	b.server.Close()
-	if _, err := OpenServe(b.shell, testHelper(t)); err == nil || !strings.HasPrefix(err.Error(), "连不上 zeta@127.0.0.1:") {
+	if _, err := OpenServe(t.Context(), b.shell, testHelper(t)); err == nil || !strings.HasPrefix(err.Error(), "连不上 zeta@127.0.0.1:") {
 		t.Errorf("offline: %v", err)
 	}
 }
@@ -335,7 +335,7 @@ func TestServeReconnectsAfterTheLinkDrops(t *testing.T) {
 	program := testHelper(t)
 	ev := newEvents()
 	s := StartServe(ServeOptions{
-		Open:          func(ctx context.Context) (*sshlink.Process, error) { return OpenServeContext(ctx, b.shell, program) },
+		Open:          func(ctx context.Context) (*sshlink.Process, error) { return OpenServe(ctx, b.shell, program) },
 		Subscriptions: []string{"sessions.watch"},
 		Message: func(kind string, line []byte) {
 			if u, err := ParseSessions(line, "r-test"); err == nil && kind == "zeta_sessions" {
@@ -373,7 +373,7 @@ func TestServeStopsWhenItNeverConnected(t *testing.T) {
 	s := StartServe(ServeOptions{
 		Open: func(ctx context.Context) (*sshlink.Process, error) {
 			opens++
-			return OpenServeContext(ctx, b.shell, program)
+			return OpenServe(ctx, b.shell, program)
 		},
 		Message: func(string, []byte) {},
 		Problem: ev.problem,
@@ -396,7 +396,7 @@ func TestServeRetryInitialRetriesUntilConnected(t *testing.T) {
 			if opens.Add(1) < 3 {
 				return nil, errors.New("network unreachable")
 			}
-			return b.shell.StartPlain(`echo '{"type":"zeta_hello","protocol":6}'; cat`)
+			return b.shell.StartPlain(t.Context(), `echo '{"type":"zeta_hello","protocol":6}'; cat`)
 		},
 		Message: func(string, []byte) {},
 		Problem: ev.problem,
@@ -424,7 +424,7 @@ func TestServeRetriesOnceWhenKickedDuringInitialConnect(t *testing.T) {
 				<-releaseFirst
 				return nil, errors.New("old network failed")
 			}
-			return b.shell.StartPlain(`echo '{"type":"zeta_hello","protocol":6}'; cat`)
+			return b.shell.StartPlain(t.Context(), `echo '{"type":"zeta_hello","protocol":6}'; cat`)
 		},
 		Message: func(string, []byte) {},
 		Problem: ev.problem,
@@ -447,7 +447,7 @@ func TestServePingsAndRefusesOtherProtocols(t *testing.T) {
 	ev := newEvents()
 	s := StartServe(ServeOptions{
 		Open: func(context.Context) (*sshlink.Process, error) {
-			return b.shell.StartPlain(`echo '{"type":"zeta_hello","protocol":6}'; cat > "$HOME/requests"`)
+			return b.shell.StartPlain(t.Context(), `echo '{"type":"zeta_hello","protocol":6}'; cat > "$HOME/requests"`)
 		},
 		Subscriptions: []string{"sessions.watch"},
 		Message:       func(string, []byte) {},
@@ -474,7 +474,7 @@ func TestServePingsAndRefusesOtherProtocols(t *testing.T) {
 	other := newEvents()
 	StartServe(ServeOptions{
 		Open: func(context.Context) (*sshlink.Process, error) {
-			return b.shell.StartPlain(`echo '{"type":"zeta_hello","protocol":99}'; cat`)
+			return b.shell.StartPlain(t.Context(), `echo '{"type":"zeta_hello","protocol":99}'; cat`)
 		},
 		Message: func(string, []byte) {},
 		Problem: other.problem,
@@ -540,7 +540,7 @@ func TestSessionsDecodeHarness(t *testing.T) {
 func TestShellRunLimitsTheRemoteCommand(t *testing.T) {
 	b := newBox(t)
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	r, err := b.shell.Run("echo $$ > "+Quote(pidFile)+"; exec sleep 30", nil, 200*time.Millisecond, true)
+	r, err := b.shell.Run(t.Context(), "echo $$ > "+Quote(pidFile)+"; exec sleep 30", nil, 200*time.Millisecond, true)
 	if err != nil || !r.TimedOut {
 		t.Errorf("run %v %+v", err, r)
 	}

@@ -164,6 +164,36 @@ func TestRemovingTheViewedHost(t *testing.T) {
 	}
 }
 
+func TestLegacyBackendSettlesOnAConnectedHost(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, s := newHub(t, d)
+	a, _ := h.AddHost("a", "", d.Found("a"))
+	b, _ := h.AddHost("b", "", d.Found("b"))
+	c, _ := h.AddHost("c", "", d.Found("c"))
+	if err := h.SetConnected(a.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetBackend("local"); err != nil { // 旧版手机本机的编号
+		t.Fatal(err)
+	}
+	run := func(f func()) { f() }
+	h = New(s, testPorts(d), run, run)
+	h.Start()
+	if h.Backend() != b.ID || s.Backend() != b.ID {
+		t.Fatalf("选中 %q、存着 %q，要连接开着的第一台 %q", h.Backend(), s.Backend(), b.ID)
+	}
+	revs := h.StateRevs()
+	if err := h.SetConnected(b.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.StateRevs(); h.Backend() != b.ID || !reflect.DeepEqual(h.Listed(), []string{b.ID}) || got.Backend != revs.Backend {
+		t.Errorf("关掉选中的那台后选中 %q、列 %v，应仍是 %q", h.Backend(), h.Listed(), b.ID)
+	}
+	if h.Unavailable("") != "还没有选择设备" || h.Unavailable("r-gone") != "该设备已被删除" || h.Unavailable(c.ID) != "" {
+		t.Errorf("不可用的原因：%q %q %q", h.Unavailable(""), h.Unavailable("r-gone"), h.Unavailable(c.ID))
+	}
+}
+
 func TestChangingTheKeyReconnects(t *testing.T) {
 	d := hubtest.NewDevices()
 	h, _ := newHub(t, d)

@@ -8,8 +8,6 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
@@ -32,10 +30,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlinx.coroutines.Job
@@ -384,41 +379,5 @@ private class CirclePressOverlayNode(
         if (pressed && color.alpha > 0f) {
             drawCircle(color = color)
         }
-    }
-}
-
-@Composable
-fun ClearGlassActionPill(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    accent: Boolean = false,
-    enabled: Boolean = true,
-) {
-    val colors = MiuixTheme.colorScheme
-    val textColor =
-        when {
-            !enabled -> colors.disabledOnSurface
-            accent -> colors.primary
-            else -> colors.onBackground
-        }
-    Box(
-        modifier =
-            modifier
-                .heightIn(min = GlassTopAppBarDefaults.ButtonSize)
-                .glassClickable(enabled, onClick)
-                .clearGlassCapsule()
-                .padding(horizontal = 24.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        top.yukonga.miuix.kmp.basic.Text(
-            text = text,
-            style = MiuixTheme.textStyles.button,
-            fontWeight = ZetaFontWeight.Action,
-            color = textColor,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }

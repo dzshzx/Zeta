@@ -697,13 +697,8 @@ func (s *Serve) pings(p *sshlink.Process, done <-chan struct{}) {
 	}
 }
 
-// EnsureProgram 确认 shell 那台上装好了 program（没装就装上，见 Program.Ensure）。装不上时的错误是给人看的原因。
-func EnsureProgram(shell Shell, program *Program) error {
-	return EnsureProgramContext(context.Background(), shell, program)
-}
-
-// EnsureProgramContext 同 EnsureProgram，ctx 取消时中止在途检查与安装。
-func EnsureProgramContext(ctx context.Context, shell Shell, program *Program) error {
+// ensureProgram 确认 shell 那台上装好了 program（没装就装上，见 Program.Ensure），ctx 取消时中止。装不上时的错误是给人看的原因。
+func ensureProgram(ctx context.Context, shell Shell, program *Program) error {
 	r, err := program.EnsureContext(ctx, shell)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -720,17 +715,13 @@ func EnsureProgramContext(ctx context.Context, shell Shell, program *Program) er
 	return nil
 }
 
-// OpenServe 在 shell 那台上起 serve：没装 zeta-helper 就先装上。装不上时的错误是给人看的原因。
-func OpenServe(shell Shell, program *Program) (*sshlink.Process, error) {
-	return OpenServeContext(context.Background(), shell, program)
-}
-
-// OpenServeContext 同 OpenServe，ctx 取消时立即中断在途拨号、安装与进程启动。
-func OpenServeContext(ctx context.Context, shell Shell, program *Program) (*sshlink.Process, error) {
-	if err := EnsureProgramContext(ctx, shell, program); err != nil {
+// OpenServe 在 shell 那台上起 serve：没装 zeta-helper 就先装上；ctx 取消时立即中断在途拨号、安装与进程启动。
+// 装不上时的错误是给人看的原因。
+func OpenServe(ctx context.Context, shell Shell, program *Program) (*sshlink.Process, error) {
+	if err := ensureProgram(ctx, shell, program); err != nil {
 		return nil, err
 	}
-	p, err := shell.startPlainContext(ctx, program.Command(shell.Name, "serve"))
+	p, err := shell.StartPlain(ctx, program.Command(shell.Name, "serve"))
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

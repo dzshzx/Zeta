@@ -60,10 +60,9 @@ func (h *Hub) DirLister(id string) func(ctx context.Context, rawPath string) dir
 	x, found := h.Host(id)
 	hostName := h.Name(id)
 	r := h.Remote(id)
-	unavail := h.Unavailable(id)
 	return func(ctx context.Context, rawPath string) dirpicker.ListResult {
 		if !found {
-			return dirpicker.ListResult{Unreachable: locales.HubDeletedDevice()}
+			return dirpicker.ListResult{Unreachable: locales.MobileDeviceGone()}
 		}
 		norm, ok := dirpicker.NormalizePath(rawPath, x.Home)
 		if !ok {
@@ -75,7 +74,7 @@ func (h *Hub) DirLister(id string) func(ctx context.Context, rawPath string) dir
 		if r == nil {
 			return dirpicker.ListResult{
 				Path:        norm,
-				Unreachable: cmp.Or(unavail, locales.HubOffline(hostName)),
+				Unreachable: locales.HubOffline(hostName),
 				Off:         x.Off,
 			}
 		}
@@ -138,7 +137,7 @@ func (h *Hub) DirCheck(id string) func(rawPath string) dirpicker.CheckResult {
 	check := h.DirChecker(id)
 	return func(rawPath string) dirpicker.CheckResult {
 		if !found {
-			return dirpicker.CheckResult{Path: rawPath, Unchecked: locales.HubDeletedDevice()}
+			return dirpicker.CheckResult{Path: rawPath, Unchecked: locales.MobileDeviceGone()}
 		}
 		cwd, ok := dirpicker.NormalizePath(rawPath, x.Home)
 		if !ok {

@@ -8,12 +8,11 @@ import android.content.Intent
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.testRuntime
-import com.dzshzx.zeta.core.updateRemoteHosts
+import com.dzshzx.zeta.core.useHost
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -82,19 +81,7 @@ class ScheduleReceiverTest {
             }
         val runtime =
             testRuntime(app, transport = transport, registerProcess = true).also(runtimes::add)
-        runtime.deviceSettings.updateRemoteHosts(
-            listOf(
-                RemoteHost(
-                    id = testHostId,
-                    customName = "测试主机",
-                    target = "dzshzx@10.0.0.1",
-                    home = "/home/dzshzx",
-                    defaultCwd = "/workspace/claude",
-                    connected = true,
-                ),
-            ),
-        )
-        runtime.deviceSettings.selectBackend(testHostId)
+        runtime.deviceSettings.useHost()
         return runtime to transport
     }
 

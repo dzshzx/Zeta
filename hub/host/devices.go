@@ -15,14 +15,13 @@ import (
 )
 
 type hostEndpoint struct {
-	via     string
 	target  string
 	key     string
 	hostKey string
 }
 
 func endpointOf(h sshlink.Host) hostEndpoint {
-	return hostEndpoint{via: h.Via, target: h.Target, key: h.Key, hostKey: h.HostKey}
+	return hostEndpoint{target: h.Target, key: h.Key, hostKey: h.HostKey}
 }
 
 func (d *Devices) hasConnected(h sshlink.Host) bool {
@@ -40,7 +39,7 @@ func (d *Devices) hasConnected(h sshlink.Host) bool {
 		return true
 	}
 	return ep.key == "" && cur.key != "" &&
-		ep.via == cur.via && ep.target == cur.target && ep.hostKey == cur.hostKey
+		ep.target == cur.target && ep.hostKey == cur.hostKey
 }
 
 func (d *Devices) markConnected(h sshlink.Host) {
@@ -58,11 +57,7 @@ func (d *Devices) markConnected(h sshlink.Host) {
 func (d *Devices) startServe(h sshlink.Host, retryInitial, trackConnected bool, opts hostlink.ServeOptions) *hostlink.Serve {
 	opts.RetryInitial = retryInitial
 	opts.Open = func(ctx context.Context) (*sshlink.Process, error) {
-		shell, err := d.shell(h)
-		if err != nil {
-			return nil, err
-		}
-		return hostlink.OpenServeContext(ctx, shell, d.Helper)
+		return hostlink.OpenServe(ctx, d.shell(h), d.Helper)
 	}
 	opts.Lang = i18n.Locale
 	hello := opts.Hello
@@ -117,8 +112,8 @@ func (d *Devices) timeZone() string {
 	return hostlink.LocalTimeZone()
 }
 
-func (d *Devices) shell(h sshlink.Host) (hostlink.Shell, error) {
-	return hostlink.NewDirectShell(d.Links, h, LinuxName, d.timeZone()), nil
+func (d *Devices) shell(h sshlink.Host) hostlink.Shell {
+	return hostlink.NewDirectShell(d.Links, h, LinuxName, d.timeZone())
 }
 
 // FetchHostKey 执行两步 TOFU 第一步：仅握手取远端主机公钥与 SHA-256 指纹，不进入私钥认证。阻塞。

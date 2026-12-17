@@ -183,7 +183,7 @@ class HubStateFixturesTest {
         val devices = HubDevicesDecoder.decodeDelta(delta)!!
         assertTrue(devices.full)
         assertEquals(emptyList<RemoteHost>(), devices.remoteHosts)
-        assertNull("backend 是空串时没有选中的设备", devices.backend)
+        assertEquals("backend 是空串时没有选中的设备", "", devices.backend)
         val chat = HubChatDecoder.decodeDelta(delta)
         assertTrue(chat.full)
         assertTrue("整份里 foreground_conv_id 为空串是没有前台聊天页", chat.hasForegroundConvId)

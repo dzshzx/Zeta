@@ -1,8 +1,5 @@
 package com.dzshzx.zeta.ui.setup
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
@@ -32,6 +29,7 @@ import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.TextField
+import com.dzshzx.zeta.ui.settings.openLink
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
@@ -94,7 +92,7 @@ internal fun LoginScreen(
                         code = it
                         flow.clearNotice()
                     },
-                    onOpen = { openLoginPage(context, it) },
+                    onOpen = { openLink(context, it) },
                     onCopy = { copyText(context, "login", it) },
                     onSubmit = { flow.submit(code) },
                 )
@@ -212,14 +210,6 @@ private fun LazyListScope.loginCodeItems(
                 busy = state is LoginState.Verifying,
                 onClick = onSubmit,
             ),
-        )
-    }
-}
-
-private fun openLoginPage(context: Context, url: String) {
-    runCatching {
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
 }

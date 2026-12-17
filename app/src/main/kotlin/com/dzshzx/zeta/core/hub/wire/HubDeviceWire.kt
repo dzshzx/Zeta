@@ -4,53 +4,22 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal data class ProbeViaParamsWire(
+internal data class ProbeParamsWire(
     val target: String,
-    val via: String,
     val expected: String? = null,
     val key: String? = null,
 )
 
+/** `probe`、`device.check` 的应答。 */
 @Serializable
-internal data class ProbeViaReplyWire(
-    val home: String = "",
-    val claude: String = "",
-    val system: String = "",
-    @SerialName("host_key") val hostKey: String? = null,
+internal data class ProbeReplyWire(
+    val token: String = "",
+    val summary: String = "",
+    @SerialName("host_key") val hostKey: String = "",
     @SerialName("host_key_changed") val hostKeyChanged: Boolean = false,
-    val hostname: String? = null,
-    val agy: String = "",
-    @SerialName("matched_key") val matchedKey: String? = null,
-    val token: String? = null,
-    val codex: String = "",
-)
-
-@Serializable
-internal data class DeviceAddParamsWire(
-    val target: String,
-    val via: String,
-    val home: String,
-    val hostname: String? = null,
-    @SerialName("host_key") val hostKey: String? = null,
-    val key: String? = null,
-    val claude: String = "",
-    val agy: String = "",
-    val codex: String = "",
-    val system: String = "",
 )
 
 @Serializable internal data class DeviceReplyWire(val device: DeviceWire? = null)
-
-@Serializable
-internal data class DeviceCheckReplyWire(
-    @SerialName("host_key") val hostKey: String? = null,
-    @SerialName("host_key_changed") val hostKeyChanged: Boolean = false,
-    val summary: String = "",
-    val claude: String = "",
-    val agy: String = "",
-    val system: String = "",
-    val codex: String = "",
-)
 
 @Serializable
 internal data class DirPickerOpenParamsWire(

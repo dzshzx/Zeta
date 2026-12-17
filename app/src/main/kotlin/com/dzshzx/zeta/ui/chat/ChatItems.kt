@@ -845,11 +845,6 @@ internal fun thinkingPreviewLine(text: String): String {
     return latestThinkingSentence(chosen)
 }
 
-internal fun thinkingPreviewExcerpt(
-    text: String,
-    limit: Int = THINKING_EXCERPT_MAX_CODE_POINTS,
-): String = thinkingStepsExcerpt(listOf(text), limit)
-
 internal fun thinkingStepsExcerpt(
     texts: List<String>,
     limit: Int = THINKING_EXCERPT_MAX_CODE_POINTS,

@@ -176,7 +176,7 @@ class HubHostLifecycleTest {
     }
 
     @Test
-    fun runtimeConfigObserverSyncsPhoneTools() {
+    fun phoneToolsSwitchReachesRunningHub() {
         val transport = InMemoryHubTransport()
         val runtime =
             testRuntime(

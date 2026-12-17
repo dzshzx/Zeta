@@ -97,7 +97,6 @@ internal class SettingsWriteGenerations {
 class DeviceSettingsStore
 internal constructor(
     private val settings: Settings,
-    private val deviceNameProvider: () -> String = { "Android" },
     private val bridgeProvider: () -> HubBridge? = { null },
     private val configCoreProvider: (backend: String, harness: String) -> ClaudeConfigCore =
         { backend, harness ->
@@ -106,8 +105,6 @@ internal constructor(
                 active.callCore(backend, method, params, timeoutMs)
             }
         },
-    private val onHostWorkingQuery: (String) -> Boolean = { false },
-    private val onReleaseHost: (String) -> Unit = {},
     private val onDisconnectHost: (RemoteHost) -> Unit = {},
     private val onReconnectHost: (String) -> Unit = {},
     private val onCleanupRemovedHosts: (Set<String>) -> Unit = {},
@@ -173,7 +170,7 @@ internal constructor(
 
     /** 侧栏会话列表是否列出全部主机。 */
     val allHosts: Boolean
-        get() = rawPaneAll && remoteHosts.isNotEmpty()
+        get() = rawPaneAll && remoteHosts.size >= 2
 
     /** 侧栏会话列表当前列出的主机集合。 */
     val listedBackends: List<String>
@@ -315,13 +312,7 @@ internal constructor(
     fun setDefaultHarness(backend: String, harness: String) {
         val normalized = Harnesses.normalize(harness)
         hubDefaultHarnesses[backend] = normalized
-        bridgeProvider()?.config?.setDefaultHarness(backend, normalized, ifUnset = false)
-    }
-
-    fun setDefaultHarnessIfUnset(backend: String, harness: String) {
-        val normalized = Harnesses.normalize(harness)
-        if (backend !in hubDefaultHarnesses) hubDefaultHarnesses[backend] = normalized
-        bridgeProvider()?.config?.setDefaultHarness(backend, normalized, ifUnset = true)
+        bridgeProvider()?.config?.setDefaultHarness(backend, normalized)
     }
 
     /** 强类型备份导入写盘完成后同步内存状态并推进对应写代次（不重复发 RPC）。在主线程调用。 */
@@ -339,29 +330,12 @@ internal constructor(
         onApplyImportedSessionState(imported.pinnedSessions)
     }
 
-    fun addRemoteHost(
-        target: String,
-        probe: RemoteHosts.Probe.Ok,
-    ): Result<AddedHost> {
+    /** 把刚探测成功的主机（[RemoteHosts.Probe.Ok.token]）加进清单。 */
+    fun addRemoteHost(token: String): Result<AddedHost> {
         val bridge =
             bridgeProvider()?.sessions
                 ?: return Result.failure(IllegalStateException("hub bridge not attached"))
-        val token = probe.token
-        return if (!token.isNullOrEmpty()) {
-            bridge.addProbed(token)
-        } else {
-            bridge.addDirect(
-                target = target,
-                home = probe.home,
-                hostname = probe.hostname,
-                hostKey = probe.hostKey,
-                key = probe.matchedKey,
-                claude = probe.claude,
-                agy = probe.agy,
-                codex = probe.codex,
-                system = probe.system,
-            )
-        }
+        return bridge.addProbed(token)
     }
 
     fun onRemoteHostAdded(added: AddedHost) {
@@ -453,10 +427,9 @@ internal constructor(
     fun backendName(backend: String): String =
         remoteHost(backend)?.name ?: Strings.coreHubDeletedDevice()
 
-    fun originalName(backend: String): String {
-        val host = remoteHost(backend) ?: return deviceNameProvider()
-        return host.hostname ?: RemoteHosts.displayTarget(host.target)
-    }
+    fun originalName(backend: String): String =
+        remoteHost(backend)?.let { it.hostname ?: RemoteHosts.displayTarget(it.target) }
+            ?: Strings.coreHubDeletedDevice()
 
     fun customName(backend: String): String? = remoteHost(backend)?.customName
 
@@ -517,7 +490,7 @@ internal constructor(
     }
 
     fun selectAllHosts() {
-        if (allHosts || remoteHosts.size < 2) return
+        if (rawPaneAll || remoteHosts.size < 2) return
         rawPaneAll = true
         onListAllSessions()
     }
@@ -565,7 +538,7 @@ internal constructor(
         if (remoteHosts != null) {
             reconcileHubHostChanges(before, hubRemoteHosts, firstSync)
             updateDescriptions(patch.descriptions)
-        } else if (patch.backendUpdated && onCurrentBackend() != backend) {
+        } else if (patch.backend != null && onCurrentBackend() != backend) {
             onRenewBlank()
         }
     }
@@ -595,13 +568,8 @@ internal constructor(
     }
 
     private fun applyHubSelection(patch: HubDevicesPatch) {
-        if (patch.backendUpdated && !patch.backend.isNullOrEmpty()) {
-            rawBackend = patch.backend
-        }
-        val listed = patch.listed ?: return
-        val hasMultipleDevices =
-            if (patch.remoteHosts != null) hubRemoteHosts.size >= 2 else hubRemoteHosts.size >= 2
-        rawPaneAll = hasMultipleDevices && listed.isEmpty()
+        if (!patch.backend.isNullOrEmpty()) rawBackend = patch.backend
+        patch.listed?.let { rawPaneAll = it.isEmpty() }
     }
 
     private fun reconcileHubHostChanges(
@@ -648,7 +616,6 @@ internal constructor(
                 selectBackend(next)
             } else {
                 rawBackend = ""
-                rawPaneAll = false
                 onRenewBlank()
             }
         } else {
@@ -901,11 +868,10 @@ internal constructor(
     internal fun resetModels(
         backend: String,
         harness: String = Harnesses.DEFAULT,
-        reread: Boolean = true,
     ) {
         if (backend !in backends) return
         initFreshModelState(backend, harness)
-        if (reread) refreshClaudeDefaults(backend, harness)
+        refreshClaudeDefaults(backend, harness)
     }
 
     private fun <T : Any> readOnce(

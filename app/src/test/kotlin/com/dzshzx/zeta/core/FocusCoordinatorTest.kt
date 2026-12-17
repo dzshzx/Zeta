@@ -220,14 +220,6 @@ class FocusCoordinatorTest {
         assertTrue(bridgeCalling.service.active)
         assertTrue(bridgeCalling.service.wakeLock)
 
-        val envWorking =
-            coordinator.reconcile(
-                FocusSnapshot(conversations = emptyList(), environmentWorking = true),
-            )
-        assertTrue(envWorking.service.active)
-        assertTrue(envWorking.service.busy)
-        assertTrue(envWorking.service.wakeLock)
-
         val offlineConv =
             coordinator.reconcile(
                 FocusSnapshot(

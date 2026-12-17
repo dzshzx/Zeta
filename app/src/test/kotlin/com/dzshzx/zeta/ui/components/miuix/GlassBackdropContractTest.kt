@@ -488,7 +488,6 @@ class GlassBackdropContractTest : ComposeUiTest() {
             onPickImages = {},
             onTakePhoto = {},
             onPickFiles = {},
-            onPickFolder = null,
             onEnterPath = {},
             onOpenPrompts = {},
             onRemoveAttachment = {},

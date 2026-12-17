@@ -1,6 +1,7 @@
 package hostlink
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -54,20 +55,10 @@ const (
 	PathDenied
 )
 
-// pathScript 同 app/.../core/AttachedPaths.kt 的 PathCheck.Script：$1 是对话的托管标识（远程主机上不看进程的挂载，给空的），之后每个路径输出一行
-// zeta_path <种类>。手机本机那台要比对进程看不看得到（hidden-*），远程主机上不会出现。
-const pathScript = `r=
-if [ -n "$1" ]; then
-  p=$(sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' "$HOME/.cache/${ZETA_NAME:-zeta}/hosts/$1/meta.json" 2>/dev/null)
-  [ -n "$p" ] && [ -d "/proc/$p/root/" ] && r=/proc/$p/root
-fi
-shift
-for a; do
-  t=$r$a
-  if [ -n "$r" ] && [ -e "$a" ] && { [ ! -e "$t" ] || [ "$(stat -L -c %d:%i "$a" 2>/dev/null)" != "$(stat -L -c %d:%i "$t" 2>/dev/null)" ]; }; then
-    if [ -d "$a" ]; then k=hidden-folder; else k=hidden-file; fi
-  elif [ -d "$t" ]; then k=folder; [ -r "$t" ] && [ -x "$t" ] || k=denied
-  elif [ -e "$t" ]; then k=file; [ -r "$t" ] || k=denied
+// pathScript 对每个路径参数输出一行 zeta_path <种类>。
+const pathScript = `for a; do
+  if [ -d "$a" ]; then k=folder; [ -r "$a" ] && [ -x "$a" ] || k=denied
+  elif [ -e "$a" ]; then k=file; [ -r "$a" ] || k=denied
   else k=missing
   fi
   echo "zeta_path $k"
@@ -75,7 +66,7 @@ done`
 
 // PathCheckCommand 是查 paths 的那一行。
 func PathCheckCommand(paths ...string) string {
-	cmd := "sh -c " + Quote(pathScript) + " zeta-path ''"
+	cmd := "sh -c " + Quote(pathScript) + " zeta-path"
 	for _, p := range paths {
 		cmd += " " + Quote(p)
 	}
@@ -110,7 +101,7 @@ const pathCheckTimeout = 20 * time.Second
 
 // CheckPath 以那边用户的身份查 path（绝对路径）。连不上、超时时返回错误。阻塞。
 func (s Shell) CheckPath(path string) (PathKind, error) {
-	r, err := s.Run(PathCheckCommand(path), nil, pathCheckTimeout, true)
+	r, err := s.Run(context.Background(), PathCheckCommand(path), nil, pathCheckTimeout, true)
 	if err != nil {
 		return PathUnknown, err
 	}

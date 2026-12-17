@@ -24,10 +24,7 @@ type Upload struct {
 // Upload 把 u 传到设备 h 上（~/.cache/zeta/files/<随机>/，见 hostlink.Upload），返回那边的路径。progress 报已传的字节数，
 // ctx 取消时停下、删掉传了一半的；超过上限是 hostlink.ErrTooLarge。阻塞。
 func (d *Devices) Upload(ctx context.Context, h sshlink.Host, u Upload, progress func(int64)) (string, error) {
-	shell, err := d.shell(h)
-	if err != nil {
-		return "", err
-	}
+	shell := d.shell(h)
 	if u.Folder {
 		return shell.UploadFolder(ctx, u.Local, u.Limit, progress)
 	}
@@ -46,28 +43,19 @@ func (d *Devices) Upload(ctx context.Context, h sshlink.Host, u Upload, progress
 
 // RemoveUploaded 删掉设备 h 上 Upload 传上去的 path 那一次的目录（见 hostlink.Shell.RemoveUploaded）。阻塞。
 func (d *Devices) RemoveUploaded(h sshlink.Host, path string) {
-	shell, err := d.shell(h)
-	if err != nil {
-		return
-	}
+	shell := d.shell(h)
 	shell.RemoveUploaded(path)
 }
 
 // CheckPath 查设备 h 上的路径 path（绝对路径）是文件、文件夹、没有还是读不了。阻塞。
 func (d *Devices) CheckPath(h sshlink.Host, path string) (hostlink.PathKind, error) {
-	shell, err := d.shell(h)
-	if err != nil {
-		return hostlink.PathUnknown, err
-	}
+	shell := d.shell(h)
 	return shell.CheckPath(path)
 }
 
 // Download 把设备 h 上的普通文件 path 流式读入 dst（见 hostlink.Shell.Download）。阻塞。
 func (d *Devices) Download(ctx context.Context, h sshlink.Host, path, document string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
-	shell, err := d.shell(h)
-	if err != nil {
-		return 0, err
-	}
+	shell := d.shell(h)
 	if document != "" {
 		return shell.DownloadAsset(ctx, d.Helper, document, path, dst, limit, progress)
 	}

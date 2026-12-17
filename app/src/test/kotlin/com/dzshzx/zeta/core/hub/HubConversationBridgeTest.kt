@@ -192,8 +192,6 @@ class HubConversationBridgeTest {
         override fun rekey(phone: PhoneSession, from: String, to: String) = Unit
 
         override fun prune(ids: Set<String>) = Unit
-
-        override fun dropExcept(kept: Set<PhoneSession>) = Unit
     }
 
     private class TestEnv(
@@ -366,7 +364,6 @@ class HubConversationBridgeTest {
             HubDevicesPatch(
                 full = true,
                 remoteHosts = listOf(host),
-                backendUpdated = true,
                 backend = host.id,
             ),
         )

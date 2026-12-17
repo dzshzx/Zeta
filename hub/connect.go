@@ -102,10 +102,12 @@ func (h *Hub) Usable(id string) bool {
 // Unavailable 返回设备 id 当前不可用的明确原因；可用时返回空串。
 func (h *Hub) Unavailable(id string) string {
 	x, ok := h.Host(id)
-	if !ok {
-		return locales.HubDeletedDevice()
-	}
-	if x.Off {
+	switch {
+	case id == "":
+		return locales.HubNoDevice()
+	case !ok:
+		return locales.MobileDeviceGone()
+	case x.Off:
 		return locales.HubOffline(x.Name())
 	}
 	return ""

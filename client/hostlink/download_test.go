@@ -15,11 +15,7 @@ import (
 
 type localShTransport struct{}
 
-func (localShTransport) Start(command string) (*sshlink.Process, error) {
-	return localShTransport{}.StartPlain(command)
-}
-
-func (localShTransport) StartPlain(command string) (*sshlink.Process, error) {
+func (localShTransport) StartPlain(_ context.Context, command string) (*sshlink.Process, error) {
 	cmd := exec.Command("sh", "-c", command)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -59,11 +55,10 @@ func (localShTransport) StartPlain(command string) (*sshlink.Process, error) {
 	), nil
 }
 
-func (localShTransport) Run(string, []byte, time.Duration, bool) (sshlink.Result, error) {
+func (localShTransport) Run(context.Context, string, []byte, time.Duration, bool) (sshlink.Result, error) {
 	return sshlink.Result{}, nil
 }
-func (localShTransport) LinkProblem(sshlink.Result) string { return "" }
-func (localShTransport) DisplayName() string               { return "local-sh" }
+func (localShTransport) DisplayName() string { return "local-sh" }
 
 func TestShellDownloadAsset(t *testing.T) {
 	home := t.TempDir()

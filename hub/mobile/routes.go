@@ -14,7 +14,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
-	"github.com/dzshzx/Zeta/hub/locales"
 )
 
 type (
@@ -38,18 +37,10 @@ type (
 		OK     bool   `json:"ok"`
 		ConvID string `json:"conv_id,omitempty"`
 	}
-	// TextReply 是返回单段文本的方法应答（如 license、math.source）。
-	TextReply struct {
-		Text string `json:"text"`
-	}
 	// ToolDetailReply 是 tool.detail 的应答：携带文本详情与（可选）完整 Diff。
 	ToolDetailReply struct {
 		Text string      `json:"text"`
 		Diff *items.Diff `json:"diff,omitempty"`
-	}
-	// PathReply 是返回文件路径的方法应答（如 diag.export）。
-	PathReply struct {
-		Path string `json:"path"`
 	}
 )
 
@@ -366,15 +357,9 @@ func init() {
 
 func (c *Core) remote(backend string) (*hub.Remote, error) {
 	var r *hub.Remote
-	var name string
-	c.Do(func() {
-		name = c.hub.Name(backend)
-		r = c.hub.Remote(backend)
-	})
-	if r == nil {
-		return nil, locales.Err(func() string { return locales.HubOffline(name) })
-	}
-	return r, nil
+	var err error
+	c.Do(func() { r, err = c.loopRemote(backend) })
+	return r, err
 }
 
 func (c *Core) forward(backend, method string, params map[string]any, timeout time.Duration) (any, error) {

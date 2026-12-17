@@ -46,7 +46,7 @@ class DiagEntriesTest {
     fun filterByTopicLevelAndText() {
         val info = DiagEntry(at, DiagLevel.Info, DiagTopic.Schedule, "定时任务到点")
         val warn = DiagEntry(at, DiagLevel.Warn, DiagTopic.Accessibility, "无障碍服务被关掉了")
-        val error = DiagEntry(at, DiagLevel.Error, DiagTopic.Helper, "helper ls 出错（退出码 1）")
+        val error = DiagEntry(at, DiagLevel.Error, DiagTopic.Phone, "helper ls 出错（退出码 1）")
         val all = listOf(info, warn, error)
         assertEquals(all, all.filter { DiagEntries.matches(it, null, DiagLevel.Info) })
         assertEquals(
@@ -70,9 +70,9 @@ class DiagEntriesTest {
 
     @Test
     fun formatting() {
-        val entry = DiagEntry(at, DiagLevel.Error, DiagTopic.Helper, "退出码 1\nstderr 第一行")
+        val entry = DiagEntry(at, DiagLevel.Error, DiagTopic.Phone, "退出码 1\nstderr 第一行")
         assertEquals(
-            "2026-11-19 10:00:00.123 错误 [helper] 退出码 1\n    stderr 第一行",
+            "2026-11-19 10:00:00.123 错误 [手机工具] 退出码 1\n    stderr 第一行",
             DiagEntries.format(entry, zone),
         )
         assertEquals(

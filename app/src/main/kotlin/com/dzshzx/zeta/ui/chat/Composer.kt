@@ -147,7 +147,6 @@ fun Composer(
     onPickImages: () -> Unit,
     onTakePhoto: () -> Unit,
     onPickFiles: () -> Unit,
-    onPickFolder: (() -> Unit)?,
     onEnterPath: () -> Unit,
     onOpenPrompts: () -> Unit,
     onRemoveAttachment: (Attachment) -> Unit,
@@ -208,7 +207,6 @@ fun Composer(
                         onTakePhoto,
                         onPickImages,
                         onPickFiles,
-                        onPickFolder,
                         onEnterPath,
                         onOpenPrompts,
                         lang,
@@ -217,7 +215,6 @@ fun Composer(
                             onTakePhoto = onTakePhoto,
                             onPickImages = onPickImages,
                             onPickFiles = onPickFiles,
-                            onPickFolder = onPickFolder,
                             onEnterPath = onEnterPath,
                             onOpenPrompts = onOpenPrompts,
                         )
@@ -572,13 +569,12 @@ private fun attachmentMenuEntries(
     onTakePhoto: () -> Unit,
     onPickImages: () -> Unit,
     onPickFiles: () -> Unit,
-    onPickFolder: (() -> Unit)?,
     onEnterPath: () -> Unit,
     onOpenPrompts: () -> Unit,
 ): List<MenuEntry> =
     listOf(
         MenuEntry(
-            listOfNotNull(
+            listOf(
                 MenuItem(Strings.composerMenuCamera(), ZetaIcons.Camera, onClick = onTakePhoto),
                 MenuItem(
                     Strings.composerMenuImages(),
@@ -586,9 +582,6 @@ private fun attachmentMenuEntries(
                     onClick = onPickImages,
                 ),
                 MenuItem(Strings.composerMenuFiles(), ZetaIcons.Paperclip, onClick = onPickFiles),
-                onPickFolder?.let {
-                    MenuItem(Strings.composerMenuFolder(), MiuixSymbolIcons.Folder, onClick = it)
-                },
                 MenuItem(
                     Strings.composerMenuEnterPath(),
                     MiuixSymbolIcons.Edit,

@@ -18,9 +18,7 @@ func (h *Hub) Pinned(s hostlink.Session) bool { return s.Pinned || h.pins.has(s)
 func (h *Hub) PinnedKeys() []string {
 	seen := make(map[string]struct{}, len(h.pins.keys))
 	for k := range h.pins.keys {
-		if trimmed := strings.TrimSpace(k); trimmed != "" {
-			seen[trimmed] = struct{}{}
-		}
+		seen[k] = struct{}{}
 	}
 	add := func(s hostlink.Session) {
 		if s.Pinned && s.ID != "" {
@@ -193,7 +191,7 @@ func (h *Hub) SyncPins(pins []string) error {
 func normalizePins(pins []string) []string {
 	out := make([]string, 0, len(pins))
 	for _, raw := range pins {
-		if k := strings.TrimSpace(raw); k != "" {
+		if k := strings.TrimSpace(raw); settings.ValidPin(k) {
 			out = append(out, k)
 		}
 	}

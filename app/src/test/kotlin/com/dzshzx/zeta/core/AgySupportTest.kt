@@ -19,7 +19,6 @@ import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.settings.choiceEntries
-import com.dzshzx.zeta.ui.setup.probeSummary
 import java.time.LocalTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -44,43 +43,6 @@ class AgySupportTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     @Test
-    fun remoteHostProbeAcceptsAgyOnlyOrBoth() {
-        val agyOnly =
-            RemoteHosts.parseProbe(
-                CommandResult(
-                    0,
-                    "zeta_home /home/user\nzeta_claude \nzeta_agy 1.5.18\nzeta_system Linux x86_64\nzeta_hostname box\n",
-                    "",
-                ),
-            )
-        assertEquals(
-            RemoteHosts.Probe.Ok(
-                home = "/home/user",
-                claude = "",
-                system = "Linux x86_64",
-                hostname = "box",
-                agy = "1.5.18",
-            ),
-            agyOnly,
-        )
-        val okAgy = agyOnly as RemoteHosts.Probe.Ok
-        assertTrue(probeSummary(okAgy).contains("Antigravity 1.5.18"))
-
-        val both =
-            RemoteHosts.parseProbe(
-                CommandResult(
-                    0,
-                    "zeta_home /home/user\nzeta_claude 2.1.330\nzeta_agy antigravity 1.5.18\nzeta_system Linux aarch64\n",
-                    "",
-                ),
-            ) as RemoteHosts.Probe.Ok
-        assertEquals("2.1.330", both.claude)
-        assertEquals("1.5.18", both.agy)
-        assertTrue(probeSummary(both).contains("Claude Code 2.1.330"))
-        assertTrue(probeSummary(both).contains("Antigravity 1.5.18"))
-    }
-
-    @Test
     fun addedHostTakesDefaultHarnessFromHub() {
         testDeviceHarness(app).use { h ->
             val agy = RemoteHost("r-agy", null, "user@example.com", "/home/user", "/home/user")
@@ -98,9 +60,7 @@ class AgySupportTest {
         val backend = Fixtures.workstation.id
         testDeviceHarness(app).use { h ->
             assertEquals(Harnesses.CLAUDE, h.deviceSettings.defaultHarness(backend))
-            h.deviceSettings.setDefaultHarnessIfUnset(backend, Harnesses.AGY)
-            assertEquals(Harnesses.AGY, h.deviceSettings.defaultHarness(backend))
-            h.deviceSettings.setDefaultHarnessIfUnset(backend, Harnesses.CLAUDE)
+            h.deviceSettings.setDefaultHarness(backend, Harnesses.AGY)
             assertEquals(Harnesses.AGY, h.deviceSettings.defaultHarness(backend))
             h.deviceSettings.setDefaultHarness(backend, Harnesses.CLAUDE)
             assertEquals(Harnesses.CLAUDE, h.deviceSettings.defaultHarness(backend))
@@ -203,8 +163,7 @@ class AgySupportTest {
                 keyFactory = { Fixtures.sshKey },
                 keyStore = MemorySshKeyStore(),
             )
-        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
-        runtime.deviceSettings.selectBackend(Fixtures.workstation.id)
+        runtime.deviceSettings.useHost(Fixtures.workstation)
         try {
             runtime.conversations.renewBlank()
             val conv = runtime.conversations.current

@@ -148,11 +148,6 @@ internal constructor(
         }
     }
 
-    fun readLocalClaude(backend: String): HubClaudeLocal? =
-        readAfterWrites(null) { client ->
-            fetchLocalClaude(client, backend, sync = true)
-        }
-
     fun setLocalClaude(
         backend: String,
         autoCompact: Boolean? = null,
@@ -185,72 +180,22 @@ internal constructor(
         }
     }
 
-    fun setLocalClaudeSync(
-        backend: String,
-        autoCompact: Boolean? = null,
-        compactPercent: Int? = null,
-        clearCompactPercent: Boolean = false,
-        autoTitle: Boolean? = null,
-        harness: String? = null,
-    ): HubClaudeLocal? {
-        if (runtime.closed.get()) return null
-        writeGens.advance(SettingsWriteGenerations.localClaude(backend))
-        val params =
-            encodeSetLocalParams(
-                backend,
-                autoCompact,
-                compactPercent,
-                clearCompactPercent,
-                autoTitle,
-                harness,
-            )
-        return runWriteSync(null) { client ->
-            writeLocalClaude(client, backend, params, sync = true)
-        }
-    }
-
-    fun setDefaultHarness(backend: String, harness: String, ifUnset: Boolean = false) {
+    fun setDefaultHarness(backend: String, harness: String) {
         if (runtime.closed.get()) return
-        val params = defaultHarnessParams(backend, harness, ifUnset)
-        // 探测推荐不会覆盖主机已有选择，写入期间仍须接收主机的真实值。
-        val domain = if (ifUnset) null else SettingsWriteGenerations.defaultHarness(backend)
-        submitWrite(domain) { client ->
-            if (!writeDefaultHarness(client, backend, params, notifyOnError = !ifUnset)) {
-                client.requestSnapshot()
-            }
-        }
-    }
-
-    fun setDefaultHarnessSync(backend: String, harness: String): Boolean {
-        if (runtime.closed.get()) return false
-        val params = defaultHarnessParams(backend, harness, ifUnset = false)
-        return runWriteSync(false) { client ->
-            writeDefaultHarness(client, backend, params, notifyOnError = false)
-        }
-    }
-
-    private fun defaultHarnessParams(backend: String, harness: String, ifUnset: Boolean) =
-        buildJsonObject {
+        val params = buildJsonObject {
             put("id", backend)
             put("harness", Harnesses.normalize(harness))
-            if (ifUnset) put("if_unset", true)
         }
-
-    private fun writeDefaultHarness(
-        client: HubTransport,
-        backend: String,
-        params: JsonObject,
-        notifyOnError: Boolean,
-    ): Boolean = runCatching {
-        client.call("device.setharness", params)
-        true
+        submitWrite(SettingsWriteGenerations.defaultHarness(backend)) { client ->
+            runCatching { client.call("device.setharness", params) }
+                .onFailure { err ->
+                    val detail = err.message ?: err.javaClass.simpleName
+                    DiagLog.warn(DiagTopic.App, "zeta-hub 写入默认工具失败（$backend）：$detail")
+                    notifyWriteError(detail)
+                    client.requestSnapshot()
+                }
+        }
     }
-        .onFailure { err ->
-            val detail = err.message ?: err.javaClass.simpleName
-            DiagLog.warn(DiagTopic.App, "zeta-hub 写入默认工具失败（$backend）：$detail")
-            if (notifyOnError) notifyWriteError(detail)
-        }
-        .getOrDefault(false)
 
     private fun notifyWriteError(detail: String) {
         runtime.main.post {
@@ -376,7 +321,6 @@ internal constructor(
     private fun fetchLocalClaude(
         client: HubTransport,
         backend: String,
-        sync: Boolean = false,
     ): HubClaudeLocal? = runCatching {
         val params = buildJsonObject { put("backend", backend) }
         HubConfigDecoder.decodeLocal(client.call("claudecfg.local", params).jsonObject)
@@ -384,7 +328,7 @@ internal constructor(
         .onFailure { err ->
             DiagLog.warn(
                 DiagTopic.App,
-                "zeta-hub ${if (sync) "同步" else ""}读取本地 Claude 设置失败（$backend）：${err.message}",
+                "zeta-hub 读取本地 Claude 设置失败（$backend）：${err.message}",
             )
         }
         .getOrNull()
@@ -393,7 +337,6 @@ internal constructor(
         client: HubTransport,
         backend: String,
         params: JsonObject,
-        sync: Boolean = false,
     ): HubClaudeLocal? = runCatching {
         HubConfigDecoder.decodeLocal(client.call("claudecfg.setlocal", params).jsonObject)
     }
@@ -401,9 +344,9 @@ internal constructor(
             val detail = err.message ?: err.javaClass.simpleName
             DiagLog.warn(
                 DiagTopic.App,
-                "zeta-hub ${if (sync) "同步" else ""}写入本地 Claude 设置失败（$backend）：$detail",
+                "zeta-hub 写入本地 Claude 设置失败（$backend）：$detail",
             )
-            if (!sync) notifyWriteError(detail)
+            notifyWriteError(detail)
         }
         .getOrNull()
 

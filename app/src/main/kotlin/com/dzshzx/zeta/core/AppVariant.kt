@@ -28,9 +28,6 @@ class AppVariant(val packageName: String) {
                 else -> packageName.replace(Regex("[^A-Za-z0-9_-]"), "-")
             }
 
-    /** Linux 用户家目录 [home] 下 Zeta 自己的缓存目录。 */
-    fun cacheDir(home: String): String = "${home.trimEnd('/')}/.cache/$linuxName"
-
     /** 本包里类 [className] 的组件名（“包名/完整类名”）。类都在 `com.dzshzx.zeta` 命名空间下，两个包一样。 */
     fun component(className: String): String = "$packageName/$className"
 

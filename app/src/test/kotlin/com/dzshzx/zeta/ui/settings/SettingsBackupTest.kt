@@ -88,7 +88,7 @@ class SettingsBackupTest {
             "phoneDisplay" to 7,
             "dark" to true,
             "interfaceScale" to 0.9f,
-            "pinnedSessions" to setOf("0a1b2c3d-0000-4000-8000-000000000001"),
+            "pinnedSessions" to setOf("r-1/0a1b2c3d-0000-4000-8000-000000000001"),
             "defaultHarness" to Harnesses.AGY,
             "sharedFolders" to
                 "[{\"name\":\"Download\",\"source\":\"/storage/emulated/0/Download\"}]",
@@ -226,7 +226,7 @@ class SettingsBackupTest {
         assertTrue(prompts.none { it.id == "a" || it.id == "b" })
         assertEquals(false, writes["accessibilityGuard"])
         assertEquals("opus", writes["assistantModel"])
-        assertEquals(setOf("0a1b2c3d-0000-4000-8000-000000000001"), writes["pinnedSessions"])
+        assertEquals(setOf("r-1/0a1b2c3d-0000-4000-8000-000000000001"), writes["pinnedSessions"])
         assertFalse("phoneTools" in writes)
         assertTrue(writes.keys.all { key -> SettingsBackup.items.any { it.key == key } })
     }
@@ -293,6 +293,7 @@ class SettingsBackupTest {
                 "scheduledTasks",
                 buildJsonObject {
                     put("name", "坏的")
+                    put("backend", "r-1")
                     put("prompt", "做点事")
                     put(
                         "rule",
@@ -310,6 +311,7 @@ class SettingsBackupTest {
                 "scheduledTasks",
                 buildJsonObject {
                     put("name", "空的")
+                    put("backend", "r-1")
                     put("rule", daily)
                 },
             ),
@@ -359,6 +361,7 @@ class SettingsBackupTest {
                 "notifyRules",
                 buildJsonObject {
                     put("name", "坏的")
+                    put("backend", "r-1")
                     put("package", "not a package")
                     put("prompt", "做点事")
                 },
@@ -477,6 +480,7 @@ class SettingsBackupTest {
                                 add(
                                     buildJsonObject {
                                         put("name", "空的")
+                                        put("backend", "r-1")
                                         put("text", " ")
                                     },
                                 )
@@ -538,20 +542,6 @@ class SettingsBackupTest {
             setOf("autoLoadRemoteImages", "assistantEffort"),
             plan.changes.map { it.key }.toSet(),
         )
-    }
-
-    @Test
-    fun extraSkipsDropAnItemFromThePlan() {
-        val backup = valid(export(phone))
-        val plan =
-            SettingsBackup.plan(
-                backup,
-                mapOf("keepScreenOn" to true),
-                extraSkips = mapOf("keepScreenOn" to "测试跳过原因"),
-            )
-        assertNull(plan.changes.firstOrNull { it.key == "keepScreenOn" })
-        assertEquals("测试跳过原因", plan.skipped.single { it.key == "keepScreenOn" }.reason)
-        assertFalse("keepScreenOn" in SettingsBackup.writes(backup, plan))
     }
 
     @Test
@@ -676,7 +666,7 @@ class SettingsBackupTest {
     }
 
     @Test
-    fun assistantFollowLabelUsesEffectiveToolAndFallsBackToDefaultTool() {
+    fun assistantFollowLabelUsesItsToolAndFallsBackToDefaultTool() {
         val unsetAssistantBackup =
             valid(
                 file(
@@ -701,16 +691,16 @@ class SettingsBackupTest {
             noHarnessChanges.getValue("assistantEffort").to,
         )
 
-        val defaultAgyPlan =
+        val agyPlan =
             SettingsBackup.plan(
                 unsetAssistantBackup,
                 mapOf(
-                    "defaultHarness" to Harnesses.AGY,
+                    "assistantHarness" to Harnesses.AGY,
                     "assistantModel" to "gemini-2.5-pro",
                     "assistantEffort" to "high",
                 ),
             )
-        val agyChanges = defaultAgyPlan.changes.associateBy { it.key }
+        val agyChanges = agyPlan.changes.associateBy { it.key }
         assertEquals(
             Strings.commonFollowTool(Harnesses.title(Harnesses.AGY)),
             agyChanges.getValue("assistantModel").to,
@@ -729,43 +719,14 @@ class SettingsBackupTest {
                     },
                 ),
             )
-        val fromAgyToCodexPlan =
+        val toCodexPlan =
             SettingsBackup.plan(
                 switchToCodexBackup,
-                mapOf(
-                    "defaultHarness" to Harnesses.AGY,
-                    "assistantHarness" to null,
-                    "assistantModel" to "gpt-5",
-                ),
+                mapOf("assistantHarness" to null, "assistantModel" to "gpt-5"),
             )
         assertEquals(
             Strings.commonFollowTool(Harnesses.title(Harnesses.CODEX)),
-            fromAgyToCodexPlan.changes.first { it.key == "assistantModel" }.to,
-        )
-
-        val skippedDefaultHarnessBackup =
-            valid(
-                file(
-                    buildJsonObject {
-                        put("defaultHarness", Harnesses.CODEX)
-                        put("assistantHarness", JsonNull)
-                        put("assistantModel", JsonNull)
-                    },
-                ),
-            )
-        val skippedPlan =
-            SettingsBackup.plan(
-                skippedDefaultHarnessBackup,
-                mapOf(
-                    "defaultHarness" to Harnesses.CLAUDE,
-                    "assistantHarness" to null,
-                    "assistantModel" to "sonnet",
-                ),
-                extraSkips = mapOf("defaultHarness" to "需要先安装本机环境"),
-            )
-        assertEquals(
-            Strings.commonFollowTool(Harnesses.title(Harnesses.CLAUDE)),
-            skippedPlan.changes.first { it.key == "assistantModel" }.to,
+            toCodexPlan.changes.first { it.key == "assistantModel" }.to,
         )
     }
 }

@@ -42,8 +42,7 @@ class ForegroundServiceReleaseTest {
                 keyStore = MemorySshKeyStore(),
                 registerProcess = true,
             )
-        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
-        runtime.deviceSettings.selectBackend(Fixtures.workstation.id)
+        runtime.deviceSettings.useHost(Fixtures.workstation)
         runtime.conversations.renewBlank()
         try {
             runtime.conversations.foreground = true

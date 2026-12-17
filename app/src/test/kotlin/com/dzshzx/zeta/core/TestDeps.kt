@@ -23,7 +23,5 @@ object TestDeps {
         throw AssertionError("缺 $what：本机测试要它，装上再跑（只在 CI 里跳过）")
     }
 
-    fun requireJq() = require("jq", onPath("jq"))
-
     fun requireSshKeygen() = require("ssh-keygen", onPath("ssh-keygen"))
 }

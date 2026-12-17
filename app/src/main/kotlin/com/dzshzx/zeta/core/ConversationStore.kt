@@ -18,8 +18,6 @@ internal object NoOpPhoneRegistry : PhoneRegistry {
     override fun rekey(phone: PhoneSession, from: String, to: String) = Unit
 
     override fun prune(ids: Set<String>) = Unit
-
-    override fun dropExcept(kept: Set<PhoneSession>) = Unit
 }
 
 internal object NoOpTurnEvents : TurnEvents {

@@ -2,6 +2,7 @@ package hostlink
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"fmt"
 	"os"
@@ -198,22 +199,17 @@ type scriptedRun struct {
 }
 
 func (s *scripted) DisplayName() string { return "脚本主机" }
-func (s *scripted) Start(string) (*sshlink.Process, error) {
-	return nil, fmt.Errorf("scripted: 没有 Start")
-}
-func (s *scripted) StartPlain(string) (*sshlink.Process, error) {
+func (s *scripted) StartPlain(context.Context, string) (*sshlink.Process, error) {
 	return nil, fmt.Errorf("scripted: 没有 StartPlain")
 }
 
-func (s *scripted) Run(command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error) {
+func (s *scripted) Run(_ context.Context, command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error) {
 	run := scriptedRun{command: command, sent: len(stdin), limit: timeout, plain: plain}
 	s.mu.Lock()
 	s.runs = append(s.runs, run)
 	s.mu.Unlock()
 	return s.answer(run), nil
 }
-
-func (s *scripted) LinkProblem(r sshlink.Result) string { return remoteLinkProblem(s.DisplayName(), r) }
 
 func (s *scripted) uploads() []scriptedRun {
 	s.mu.Lock()

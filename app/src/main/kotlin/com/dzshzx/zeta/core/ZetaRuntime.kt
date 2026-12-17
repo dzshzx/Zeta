@@ -64,7 +64,6 @@ internal constructor(
             conversationsProvider = { conversations },
             sessionListProvider = { sessionList },
             bridgeProvider = { host.hubBridge },
-            deviceNameProvider = { host.deviceName },
             turnEventsOverride = turnEventsOverride,
             phoneRegistryOverride = phoneRegistryOverride,
             focusCoordinator = focusCoordinator,
@@ -74,11 +73,8 @@ internal constructor(
     val deviceSettings: DeviceSettingsStore =
         DeviceSettingsStore(
             settings = settings,
-            deviceNameProvider = { host.deviceName },
             bridgeProvider = { host.hubBridge },
             configCoreProvider = { backend, harness -> accounts.accounts(backend, harness).config },
-            onHostWorkingQuery = { conversations.hostWorking(it) },
-            onReleaseHost = { conversations.releaseHost(it) },
             onDisconnectHost = ::disconnectHostResources,
             onReconnectHost = { conversations.reconnectHost(it) },
             onCleanupRemovedHosts = ::cleanupRemovedHostResources,

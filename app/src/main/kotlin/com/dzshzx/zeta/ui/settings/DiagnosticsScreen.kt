@@ -100,7 +100,7 @@ internal fun DiagnosticsScreen(
     val deviceSettings = LocalDeviceSettings.current
     val bridge = LocalHubBridge.current
     val scope = rememberCoroutineScope()
-    val backends = DiagnosticsCore.logBackends(deviceSettings)
+    val backends = deviceSettings.backends
     var selectedBackend by rememberSaveable {
         mutableStateOf(DiagnosticsCore.defaultLogBackend(deviceSettings))
     }

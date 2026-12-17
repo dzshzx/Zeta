@@ -16,7 +16,7 @@ enum class StatusSheetTab {
 
 /**
  * 聊天页互斥弹层与全屏流转态：同一时刻至多打开一个，避免多个弹窗或滑入页重叠。 [RemoteDirPicker] 携带单调递增的 [RemoteDirPicker.openKey]
- * 驱动目录选择器重置，[EndConfirm] 在打开瞬间锁定确认文案，[LocalCwd] 保存本机目录输入框草稿。
+ * 驱动目录选择器重置，[EndConfirm] 在打开瞬间锁定确认文案。
  */
 sealed interface ChatOverlay {
     data object None : ChatOverlay
@@ -34,8 +34,6 @@ sealed interface ChatOverlay {
     data object Usage : ChatOverlay
 
     data object HostCpu : ChatOverlay
-
-    data class LocalCwd(val draft: String) : ChatOverlay
 
     data class StatusSheet(val initialTab: StatusSheetTab) : ChatOverlay
 
@@ -91,22 +89,12 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
         overlay = ChatOverlay.HostCpu
     }
 
-    fun openLocalCwd(initialCwd: String) {
-        overlay = ChatOverlay.LocalCwd(initialCwd)
-    }
-
     fun openStatusSheet(tab: StatusSheetTab) {
         overlay = ChatOverlay.StatusSheet(tab)
     }
 
     fun openAgentDisplayViewer() {
         overlay = ChatOverlay.AgentDisplayViewer
-    }
-
-    fun updateLocalCwdDraft(draft: String) {
-        if (overlay is ChatOverlay.LocalCwd) {
-            overlay = ChatOverlay.LocalCwd(draft)
-        }
     }
 
     fun dismiss() {
@@ -153,7 +141,6 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
         return when (val current = overlay) {
             ChatOverlay.McpPanel -> if (mcpAvailable) current else ChatOverlay.None
             ChatOverlay.LaunchOptions -> if (usable) current else ChatOverlay.None
-            is ChatOverlay.LocalCwd -> if (usable && !hasItems) current else ChatOverlay.None
             is ChatOverlay.StatusSheet,
             ChatOverlay.AgentDisplayViewer -> if (suppressed) ChatOverlay.None else current
             else -> current

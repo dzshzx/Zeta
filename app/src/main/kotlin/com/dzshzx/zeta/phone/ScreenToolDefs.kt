@@ -412,7 +412,7 @@ internal object ScreenToolDefs {
                 "screen_record",
                 { Strings.phoneToolScreenRecord() },
                 "Record the current screen (background or main, whichever the other tools act on) to an mp4. " +
-                    "start, do the steps, then stop: the result gives the video's path in your Linux environment.",
+                    "start, do the steps, then stop: the result gives the video's path on the computer this conversation runs on.",
             ) {
                 schema(required = listOf("action")) {
                     enumProp("action", listOf("start", "stop"), "start or stop recording.")

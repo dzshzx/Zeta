@@ -41,12 +41,6 @@ internal constructor(
         }
     }
 
-    /** 退出设备 [backend] 上工具 [harness] 在用的登录（`accounts.logout`）。阻塞，别在主线程调用。 */
-    fun logoutAccount(backend: String, harness: String) {
-        val bridge = bridgeProvider() ?: throw ServeError(deviceSettings.unavailableReason(backend))
-        bridge.accounts.logout(backend, harness)
-    }
-
     internal fun accountSourceChanged(backend: String, service: AccountService) {
         val key = DeviceHarnessKey(backend, Harnesses.normalize(service.harness))
         if (accountServices[key] === service) deviceSettings.resetModels(backend, service.harness)

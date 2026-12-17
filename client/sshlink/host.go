@@ -13,10 +13,8 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// 连法（设置里 via 的值）。仅支持直连。
-const (
-	ViaDirect = "direct"
-)
+// viaDirect 是设置里 via 唯一认的值：别的（旧版经手机 Debian 中转的）读到就丢。
+const viaDirect = "direct"
 
 // Host 是一台远程设备，上面装着 Claude Code。
 type Host struct {
@@ -25,7 +23,6 @@ type Host struct {
 	Target     string // 用户@主机[:端口]，或这台电脑 ~/.ssh/config 里的别名
 	Home       string
 	DefaultCwd string // 在它上面开新对话的默认工作目录
-	Via        string // ViaDirect
 	HostKey    string // 加设备时记下的主机公钥（SSH 线上格式的 base64），以后只认它
 	Hostname   string // 它报的主机名（uname -n），还没记下是空
 	Key        string // 登录用的私钥：Windows 上是 ~/.ssh/名字（空是照 ~/.ssh/config）；Android 上是导入密钥的编号或 KeyZeta（空是自动依次尝试并记下试通的那把）
@@ -66,7 +63,7 @@ func EncodeHosts(hosts []Host) string {
 	for _, h := range hosts {
 		items = append(items, hostJSON{
 			ID: h.ID, Name: h.CustomName, Hostname: h.Hostname, Target: h.Target, Home: h.Home,
-			Cwd: h.DefaultCwd, Via: h.Via, HostKey: h.HostKey, Off: h.Off, Key: h.Key,
+			Cwd: h.DefaultCwd, Via: viaDirect, HostKey: h.HostKey, Off: h.Off, Key: h.Key,
 		})
 	}
 	data, _ := json.Marshal(items) // 只有字符串和布尔值，不会失败
@@ -97,7 +94,7 @@ func DecodeHosts(text string) []Host {
 }
 
 func (item hostJSON) host() (Host, bool) {
-	if item.Via != ViaDirect {
+	if item.Via != viaDirect {
 		return Host{}, false
 	}
 	keyOK := item.HostKey != "" && ParseHostKey(item.HostKey) != nil
@@ -109,7 +106,6 @@ func (item hostJSON) host() (Host, bool) {
 		ID:       item.ID,
 		Target:   item.Target,
 		Home:     item.Home,
-		Via:      ViaDirect,
 		Hostname: strings.TrimSpace(item.Hostname),
 		Off:      item.Off,
 		HostKey:  item.HostKey,

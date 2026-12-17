@@ -51,7 +51,7 @@ func newBox(t *testing.T) *box {
 	key := sshtest.NewKey(t)
 	server := sshtest.Start(t, t.TempDir(), key.PublicKey())
 	h := sshlink.Host{ID: "r-test", Target: "zeta@127.0.0.1:" + strconv.Itoa(server.Port), Home: server.Home,
-		DefaultCwd: server.Home, Via: sshlink.ViaDirect, HostKey: sshlink.EncodeHostKey(server.HostKey.PublicKey())}
+		DefaultCwd: server.Home, HostKey: sshlink.EncodeHostKey(server.HostKey.PublicKey())}
 	links := sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute)
 	return &box{server: server, links: links, host: h, shell: hostlink.NewDirectShell(links, h, LinuxName, "")}
 }

@@ -86,7 +86,6 @@ class BlankChatHubLateScreenTest : ComposeUiTest() {
                     full = true,
                     remoteHosts = listOf(Fixtures.workstation),
                     backend = Fixtures.workstation.id,
-                    backendUpdated = true,
                 ),
             )
         }

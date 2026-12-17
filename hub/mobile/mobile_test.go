@@ -140,7 +140,7 @@ func (dc *deltaClient) pullRaw(t *testing.T, c *Core) ([]byte, StateDelta) {
 
 func TestProbeAddListOpen(t *testing.T) {
 	c, d := newCore(t)
-	p := call[Probed](t, c, "probe.via", map[string]string{"target": " me@box "})
+	p := call[Probed](t, c, "probe", map[string]string{"target": " me@box "})
 	if p.Token == "" || p.Fingerprint == "" || p.Hostname != "me@box" {
 		t.Fatalf("探测 %+v", p)
 	}

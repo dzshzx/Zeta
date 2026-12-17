@@ -5711,24 +5711,6 @@ func (msgs Messages) CommonOk() string {
 	return Catalog.Format(msgs.locale, "commonOk", nil)
 }
 
-// ComposerHint says "交给 {name} 去完成"
-// in the language the app shows.
-//
-// 输入框空着时的占位提示；name
-// 是工具的短名（工具描述的 names.short）。
-func ComposerHint(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ComposerHint(name) })
-}
-
-// ComposerHint says "交给 {name} 去完成"
-// in the language of msgs.
-//
-// 输入框空着时的占位提示；name
-// 是工具的短名（工具描述的 names.short）。
-func (msgs Messages) ComposerHint(name string) string {
-	return Catalog.Format(msgs.locale, "composerHint", map[string]any{"name": name})
-}
-
 // ComposerHintBusy says "{name} 正在回复，可继续发送消息"
 // in the language the app shows.
 //
@@ -14533,24 +14515,20 @@ func (msgs Messages) DiagEnvDevice(name string) string {
 	return Catalog.Format(msgs.locale, "diagEnvDevice", map[string]any{"name": name})
 }
 
-// DiagEnvHost says "地址 {target} · 连接方式 {via, select, direct {直连} other {{via}}} · 私钥 {key} · 连接 {connection} …"
+// DiagEnvHost says "地址 {target} · 私钥 {key} · 连接 {connection} · 主机名 {hostname} · 指纹 {fingerprint} · …"
 // in the language the app shows.
 //
-// 诊断页「环境」一组里一台设备怎么连；via
-// 是设置里的连法（direct 直连），认不出的照原值。
-func DiagEnvHost(target string, via string, key string, connection string, hostname string, fingerprint string, cwd string) string {
-	return i18n.Say(func(l string) string {
-		return In(l).DiagEnvHost(target, via, key, connection, hostname, fingerprint, cwd)
-	})
+// 诊断页「环境」一组里一台设备怎么连。
+func DiagEnvHost(target string, key string, connection string, hostname string, fingerprint string, cwd string) string {
+	return i18n.Say(func(l string) string { return In(l).DiagEnvHost(target, key, connection, hostname, fingerprint, cwd) })
 }
 
-// DiagEnvHost says "地址 {target} · 连接方式 {via, select, direct {直连} other {{via}}} · 私钥 {key} · 连接 {connection} …"
+// DiagEnvHost says "地址 {target} · 私钥 {key} · 连接 {connection} · 主机名 {hostname} · 指纹 {fingerprint} · …"
 // in the language of msgs.
 //
-// 诊断页「环境」一组里一台设备怎么连；via
-// 是设置里的连法（direct 直连），认不出的照原值。
-func (msgs Messages) DiagEnvHost(target string, via string, key string, connection string, hostname string, fingerprint string, cwd string) string {
-	return Catalog.Format(msgs.locale, "diagEnvHost", map[string]any{"target": target, "via": via, "key": key, "connection": connection, "hostname": hostname, "fingerprint": fingerprint, "cwd": cwd})
+// 诊断页「环境」一组里一台设备怎么连。
+func (msgs Messages) DiagEnvHost(target string, key string, connection string, hostname string, fingerprint string, cwd string) string {
+	return Catalog.Format(msgs.locale, "diagEnvHost", map[string]any{"target": target, "key": key, "connection": connection, "hostname": hostname, "fingerprint": fingerprint, "cwd": cwd})
 }
 
 // DiagEnvKeyFromConfig says "按 ~/.ssh/config"
@@ -20141,22 +20119,6 @@ func InspectorEnded() string {
 // 右侧会话详情轨后台运行白卡在无运行中项目时的状态标签。
 func (msgs Messages) InspectorEnded() string {
 	return Catalog.Format(msgs.locale, "inspectorEnded", nil)
-}
-
-// InspectorRecentAction says "最近动作：{action}"
-// in the language the app shows.
-//
-// 右侧会话详情轨后台运行白卡中展示运行中代理或任务的最近动作。
-func InspectorRecentAction(action string) string {
-	return i18n.Say(func(l string) string { return In(l).InspectorRecentAction(action) })
-}
-
-// InspectorRecentAction says "最近动作：{action}"
-// in the language of msgs.
-//
-// 右侧会话详情轨后台运行白卡中展示运行中代理或任务的最近动作。
-func (msgs Messages) InspectorRecentAction(action string) string {
-	return Catalog.Format(msgs.locale, "inspectorRecentAction", map[string]any{"action": action})
 }
 
 // InspectorViewAgentTree says "查看多代理执行树"

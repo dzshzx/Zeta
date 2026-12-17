@@ -41,7 +41,6 @@ import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusTextColor
-import com.dzshzx.zeta.ui.pane.hostIcon
 import com.dzshzx.zeta.ui.setup.RemoteHostsScreen
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -342,10 +341,10 @@ private fun HostEntry(backend: String, onOpen: () -> Unit) {
     ArrowPreference(
         title = deviceSettings.backendName(backend),
         summary = host?.let { RemoteHosts.displayTarget(it.target) }.orEmpty(),
-        startAction = { SettingsIcon(hostIcon(backend)) },
+        startAction = { SettingsIcon(ZetaIcons.Server) },
         endActions = {
             when {
-                problem != null -> HostStateValue(problem)
+                problem != null -> PreferenceValue(problem)
                 defaults != null ->
                     PreferenceValue(
                         hostDefaultsSummary(
@@ -410,14 +409,5 @@ internal fun PermissionHealthRow(items: List<PermissionItem>, onOpen: () -> Unit
     )
 }
 
-internal fun hostProblem(
-    deviceSettings: DeviceSettingsStore,
-    backend: String,
-): HostState? {
-    val host = deviceSettings.remoteHost(backend)
-    return when {
-        deviceSettings.usable(backend) -> null
-        host == null || !host.connected -> HostState(Strings.settingsHomeDisconnected())
-        else -> null
-    }
-}
+internal fun hostProblem(deviceSettings: DeviceSettingsStore, backend: String): String? =
+    if (deviceSettings.usable(backend)) null else Strings.settingsHomeDisconnected()

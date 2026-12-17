@@ -135,7 +135,7 @@ private fun resolveCliUnusableReason(
     ready: Boolean,
     deviceSettings: com.dzshzx.zeta.core.DeviceSettingsStore,
     backend: String,
-): String? = unusableReason ?: if (ready) null else hostProblem(deviceSettings, backend)?.text
+): String? = unusableReason ?: if (ready) null else hostProblem(deviceSettings, backend)
 
 private enum class CliAction {
     INSTALL,

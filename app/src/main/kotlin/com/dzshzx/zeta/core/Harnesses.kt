@@ -23,7 +23,7 @@ object Harnesses {
     /** 没说是哪种工具、名字认不出时用的（同核心 `harnessdef.Default`）：协议里没写工具的旧数据都是它的。 */
     const val DEFAULT = CLAUDE
 
-    /** 这一版 Android 认得的工具（有图标、有对应的配置页），先后同核心 `harnessdef.All`（[defaultFor] 照它挑）；描述里别的工具忽略。 */
+    /** 这一版 Android 认得的工具（有图标、有对应的配置页），先后同核心 `harnessdef.All`；描述里别的工具忽略。 */
     val ALL: List<String> = listOf(CLAUDE, AGY, CODEX)
 
     /** 界面上列工具的先后：照打包的描述（核心 `harnessdef.Infos` 按界面名排好的），同中枢给桌面版的。 */
@@ -38,13 +38,6 @@ object Harnesses {
         list.filter { it.name in ALL }.associateBy { it.name }
 
     fun normalize(value: String?): String = value?.takeIf { it in ALL } ?: DEFAULT
-
-    /**
-     * 一台设备上装了 [installed] 这几种工具时新对话默认该换成哪种：默认工具没装、装了别的时是装了的第一种（按 [ALL] 的先后）；默认工具装了或一种都没装时为
-     * null，不用换。规矩同中枢加远程设备时按探测结果定的（hub/host 的 `Found.DefaultHarness`）。
-     */
-    fun defaultFor(installed: Collection<String>): String? =
-        if (DEFAULT in installed) null else ALL.firstOrNull { it in installed }
 
     /** 工具 [harness] 的描述；描述里没有这种工具时是只有工具名的空描述（叫法是工具名、能力全无、表为空）。 */
     fun desc(harness: String?): HarnessDesc =

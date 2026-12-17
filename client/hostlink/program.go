@@ -157,7 +157,7 @@ func (p *Program) Ensure(s Shell) (sshlink.Result, error) {
 
 // EnsureContext 同 Ensure，ctx 取消时中止在途探测与安装。
 func (p *Program) EnsureContext(ctx context.Context, s Shell) (sshlink.Result, error) {
-	check := func() (sshlink.Result, error) { return s.runContext(ctx, p.check(s.Name), nil, checkLimit, true) }
+	check := func() (sshlink.Result, error) { return s.Run(ctx, p.check(s.Name), nil, checkLimit, true) }
 	first, err := check()
 	if err != nil {
 		return first, err
@@ -196,7 +196,7 @@ func (p *Program) installContext(ctx context.Context, s Shell, arch string, bina
 		if url := p.Download(arch); url != "" {
 			// 时限跟着要下的大小走：按 curl 不放弃的最低速度也下得完，不在快下完时被结束、白等一场再改由这一头传
 			limit := downloadSetup + time.Duration(len(packed))*time.Second/slowestDownload
-			r, err := s.runContext(ctx, p.DownloadCommand(s.Name, binary, url), nil, limit, false)
+			r, err := s.Run(ctx, p.DownloadCommand(s.Name, binary, url), nil, limit, false)
 			if err != nil || r.Code == 0 || s.LinkProblem(r) != "" {
 				return r, err
 			}
@@ -204,7 +204,7 @@ func (p *Program) installContext(ctx context.Context, s Shell, arch string, bina
 		}
 	}
 	limit := time.Minute + time.Duration(len(packed))*time.Second/slowestUplink
-	r, err := s.runContext(ctx, p.InstallCommand(s.Name, binary), packed, limit, true)
+	r, err := s.Run(ctx, p.InstallCommand(s.Name, binary), packed, limit, true)
 	if err != nil || r.Code == 0 || s.LinkProblem(r) != "" {
 		return r, err
 	}

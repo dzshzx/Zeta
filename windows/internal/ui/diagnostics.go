@@ -68,7 +68,7 @@ func hostLine(x sshlink.Host) string {
 	if x.Off {
 		conn = locales.DiagEnvOff()
 	}
-	return locales.DiagEnvHost(x.Target, x.Via, key, conn, x.Hostname, x.Fingerprint(), x.DefaultCwd)
+	return locales.DiagEnvHost(x.Target, key, conn, x.Hostname, x.Fingerprint(), x.DefaultCwd)
 }
 
 func (a *App) diagPage() {

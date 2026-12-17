@@ -24,14 +24,10 @@ data class DiagLine(val label: String, val value: String)
 
 /** 诊断采集与打包的核心编排：核心日志拉取、logcat 采集、报告拼装与 zip 打包。 */
 object DiagnosticsCore {
-    /** 诊断页可供切换查看日志的设备列表（全部已配置的远程主机）。 */
-    fun logBackends(deviceSettings: DeviceSettingsStore): List<String> =
-        deviceSettings.remoteHosts.map { it.id }
-
     /** 诊断页默认选中哪台设备看日志：优先当前在用且可用的设备，否则第一台可用设备，否则当前设备。 */
     fun defaultLogBackend(deviceSettings: DeviceSettingsStore): String {
         if (deviceSettings.usable(deviceSettings.backend)) return deviceSettings.backend
-        return logBackends(deviceSettings).firstOrNull { deviceSettings.usable(it) }
+        return deviceSettings.backends.firstOrNull { deviceSettings.usable(it) }
             ?: deviceSettings.backend
     }
 

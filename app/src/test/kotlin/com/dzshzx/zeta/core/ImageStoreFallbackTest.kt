@@ -50,7 +50,7 @@ class ImageStoreFallbackTest {
         try {
             suspend fun load(cropPx: Int) =
                 checkNotNull(
-                    ImageStore.load(bridge, null, file, "r-1", "conv", cropPx = cropPx),
+                    ImageStore.load(bridge, file, "r-1", "conv", cropPx = cropPx),
                 )
             val thumb = load(240)
             assertEquals(320 to 240, thumb.bitmap.width to thumb.bitmap.height)
@@ -84,14 +84,14 @@ class ImageStoreFallbackTest {
         val data = testPicture(32, 32, Color.RED).substringAfter(";base64,")
         val broken = InlineImage("broken", "AAAA")
         val repaired = InlineImage("broken", data)
-        assertNull(ImageStore.load(null, null, broken, backend))
-        assertNull(ImageStore.load(null, null, repaired, backend))
-        assertEquals(8, ImageStore.load(null, null, repaired, backend, cropPx = 8)?.bitmap?.width)
-        assertEquals(32, ImageStore.load(null, null, repaired, backend)?.bitmap?.width)
+        assertNull(ImageStore.load(null, broken, backend))
+        assertNull(ImageStore.load(null, repaired, backend))
+        assertEquals(8, ImageStore.load(null, repaired, backend, cropPx = 8)?.bitmap?.width)
+        assertEquals(32, ImageStore.load(null, repaired, backend)?.bitmap?.width)
         ImageStore.clearMemory()
-        assertNull(ImageStore.load(null, null, broken, backend))
+        assertNull(ImageStore.load(null, broken, backend))
         ImageStore.clearMemory()
-        assertEquals(32, ImageStore.load(null, null, repaired, backend)?.bitmap?.width)
+        assertEquals(32, ImageStore.load(null, repaired, backend)?.bitmap?.width)
     }
 
     @Test
@@ -108,7 +108,7 @@ class ImageStoreFallbackTest {
         server.start()
         try {
             val image = RemoteImage("http://127.0.0.1:${server.address.port}/")
-            suspend fun load() = ImageStore.load(null, null, image, "r-1")
+            suspend fun load() = ImageStore.load(null, image, "r-1")
             assertNull(load())
             assertNull(load())
             assertEquals(1, hits.get())
@@ -125,7 +125,7 @@ class ImageStoreFallbackTest {
     fun oversizedPreviewDoesNotEvictOtherThumbnails() = runBlocking {
         val backend = "r-1"
         val small = InlineImage("thumb", testPicture(8, 8, Color.BLUE).substringAfter(";base64,"))
-        val retained = checkNotNull(ImageStore.load(null, null, small, backend))
+        val retained = checkNotNull(ImageStore.load(null, small, backend))
         val svg =
             """<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>""".toByteArray()
         val data = Base64.getEncoder().encodeToString(svg)
@@ -136,7 +136,7 @@ class ImageStoreFallbackTest {
         val bridge = HubBridge { transport }
         val image = SessionImage("/test", "large", minEdge = 4096)
         try {
-            val full = checkNotNull(ImageStore.load(bridge, null, image, backend))
+            val full = checkNotNull(ImageStore.load(bridge, image, backend))
             assertEquals(4096, full.bitmap.width)
             assertSame(retained, ImageStore.cached(ImageStore.cacheKey(small, backend)))
             assertArrayEquals(svg, ImageStore.original(ImageStore.cacheKey(image, backend)))
@@ -164,7 +164,7 @@ class ImageStoreFallbackTest {
         try {
             fun load(cropPx: Int) =
                 async(start = CoroutineStart.UNDISPATCHED) {
-                    ImageStore.load(bridge, null, file, "r-1", "conv", cropPx = cropPx)
+                    ImageStore.load(bridge, file, "r-1", "conv", cropPx = cropPx)
                 }
             val thumb = load(120)
             assertTrue(started.await(5, TimeUnit.SECONDS))
@@ -195,7 +195,6 @@ class ImageStoreFallbackTest {
             val shown =
                 ImageStore.load(
                     bridge,
-                    platform = null,
                     ref = file,
                     backend = backend,
                     convId = "conv-1",
@@ -221,7 +220,6 @@ class ImageStoreFallbackTest {
                 shown,
                 ImageStore.load(
                     bridge,
-                    platform = null,
                     ref = file,
                     backend = backend,
                     convId = "conv-1",
@@ -235,7 +233,6 @@ class ImageStoreFallbackTest {
             val refreshed =
                 ImageStore.load(
                     bridge,
-                    platform = null,
                     ref = updated,
                     backend = backend,
                     convId = "conv-1",
@@ -261,7 +258,7 @@ class ImageStoreFallbackTest {
         val transport = InMemoryHubTransport().failCall("image", "gone")
         val bridge = HubBridge { transport }
         try {
-            assertNull(ImageStore.load(bridge, null, file, backend, "missing"))
+            assertNull(ImageStore.load(bridge, file, backend, "missing"))
             val first = testPicture(4, 3, Color.RED, "").substringAfter(";base64,")
             val other = testPicture(7, 6, Color.BLUE, "").substringAfter(";base64,")
             transport.onCall("image") { params ->
@@ -271,13 +268,13 @@ class ImageStoreFallbackTest {
                     else other
                 Json.parseToJsonElement("""{"data":"$data"}""")
             }
-            assertEquals(4, ImageStore.load(bridge, null, file, backend, "one")?.bitmap?.width)
-            assertEquals(7, ImageStore.load(bridge, null, file, backend, "two")?.bitmap?.width)
+            assertEquals(4, ImageStore.load(bridge, file, backend, "one")?.bitmap?.width)
+            assertEquals(7, ImageStore.load(bridge, file, backend, "two")?.bitmap?.width)
             assertEquals(
                 7,
-                ImageStore.load(bridge, null, file, backend, "one", "worker")?.bitmap?.width,
+                ImageStore.load(bridge, file, backend, "one", "worker")?.bitmap?.width,
             )
-            assertNull(ImageStore.load(bridge, null, file, backend, "missing"))
+            assertNull(ImageStore.load(bridge, file, backend, "missing"))
             assertEquals(4, transport.calls("image").size)
             assertEquals(
                 4,
@@ -302,7 +299,7 @@ class ImageStoreFallbackTest {
             var data = testPicture(4, 3, Color.RED, "").substringAfter(";base64,")
             transport.onCall("image") { Json.parseToJsonElement("""{"data":"$data"}""") }
             suspend fun load(owner: String, id: String = "local/1") =
-                ImageStore.load(bridge, null, file, backend, convId = id, conversationKey = owner)
+                ImageStore.load(bridge, file, backend, convId = id, conversationKey = owner)
             assertEquals(4, load("session-a")?.bitmap?.width)
             data = testPicture(7, 6, Color.BLUE, "").substringAfter(";base64,")
             assertEquals(7, load("session-b")?.bitmap?.width)
@@ -337,7 +334,7 @@ class ImageStoreFallbackTest {
         try {
             val file = FileImage("/workspace/unbound.png")
             assertNull(
-                ImageStore.load(bridge, null, file, "r-1", conversationKey = "background"),
+                ImageStore.load(bridge, file, "r-1", conversationKey = "background"),
             )
             assertTrue(transport.calls("image").isEmpty())
         } finally {
@@ -355,7 +352,6 @@ class ImageStoreFallbackTest {
             assertNull(
                 ImageStore.load(
                     bridge,
-                    platform = null,
                     ref = file,
                     backend = "r-1",
                     convId = "conv-1",

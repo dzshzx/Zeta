@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -151,13 +152,12 @@ type (
 	}
 )
 
+// loopRemote 取设备 id 的 Remote，用不了时返回 Hub.Unavailable 的原因。核心 goroutine 上调用。
 func (c *Core) loopRemote(id string) (*hub.Remote, error) {
-	r := c.hub.Remote(id)
-	if r == nil {
-		name := c.hub.Name(id)
-		return nil, locales.Err(func() string { return locales.HubOffline(name) })
+	if r := c.hub.Remote(id); r != nil {
+		return r, nil
 	}
-	return r, nil
+	return nil, errors.New(c.hub.Unavailable(id))
 }
 
 type remoteTarget interface {

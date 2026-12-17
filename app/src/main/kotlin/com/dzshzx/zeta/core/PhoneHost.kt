@@ -45,9 +45,6 @@ interface PhoneRegistry {
     /** hub 手上的对话变了（换、收、删）：没人用的手机工具收掉。[ids] 是要删的会话，它们的一并收掉。 */
     fun prune(ids: Set<String> = emptySet())
 
-    /** 只留 [kept] 里的手机工具，其余一并收掉。 */
-    fun dropExcept(kept: Set<PhoneSession>)
-
     /** 打开或复用一个按 `(backend, key)` 隔离的外部客户端手机工具会话（带外部胶囊）。需在主线程上调用。 */
     fun openBridged(key: String, backend: String, busy: () -> Boolean): PhoneSession? = null
 
@@ -231,13 +228,6 @@ internal class PhoneHost(
                         .also { phones.values.removeAll(it.toSet()) }
             }
         unused.forEach { it.destroy() }
-    }
-
-    override fun dropExcept(kept: Set<PhoneSession>) {
-        synchronized(phones) {
-                phones.values.filter { it !in kept }.also { phones.values.removeAll(it.toSet()) }
-            }
-            .forEach { it.destroy() }
     }
 
     private fun allPhones(): List<PhoneTools> =

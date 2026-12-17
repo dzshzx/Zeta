@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.settings
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
@@ -12,7 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.i18n.Strings
@@ -22,7 +20,6 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -31,7 +28,6 @@ import com.dzshzx.zeta.ui.setup.PeerMcpScreen
 import com.dzshzx.zeta.ui.setup.PhoneMcpScreen
 import com.dzshzx.zeta.ui.setup.RemoteHostScreen
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private enum class HostPage {
     PhoneMcp,
@@ -168,14 +164,14 @@ private fun DefaultHarnessPreference(backend: String, enabled: Boolean, problemT
 private fun LazyListScope.hostCliItems(
     backend: String,
     ready: Boolean,
-    problem: HostState?,
+    problem: String?,
     versions: Map<String, CliVersionRead>,
     onOpenHarness: (String) -> Unit,
     onOpen: (HostPage) -> Unit,
 ) {
     item(key = "harnesses") {
         PreferenceGroup(title = Strings.settingsHostHarnesses()) {
-            item { DefaultHarnessPreference(backend, ready, problem?.text) }
+            item { DefaultHarnessPreference(backend, ready, problem) }
             Harnesses.DISPLAY.forEach { harness ->
                 item {
                     HarnessRow(backend, harness, versions.getValue(harness), problem) {
@@ -204,7 +200,7 @@ private fun LazyListScope.hostCliItems(
                     onClick = { onOpen(HostPage.PeerMcp) },
                 )
             }
-            item { IdleEndPreference(backend, ready, problem?.text) }
+            item { IdleEndPreference(backend, ready, problem) }
             item { ScheduleEntry(backend) { onOpen(HostPage.Schedules) } }
             item { NotifyTriggerEntry(backend) { onOpen(HostPage.NotifyTriggers) } }
         }
@@ -216,7 +212,7 @@ private fun HarnessRow(
     backend: String,
     harness: String,
     version: CliVersionRead,
-    problem: HostState?,
+    problem: String?,
     onClick: () -> Unit,
 ) {
     val isDefault = LocalDeviceSettings.current.defaultHarness(backend) == harness
@@ -230,20 +226,10 @@ private fun HarnessRow(
     )
 }
 
-private fun harnessSummary(problem: HostState?, version: String, headline: QuotaWindow?): String =
+private fun harnessSummary(problem: String?, version: String, headline: QuotaWindow?): String =
     when {
-        problem != null -> problem.text
+        problem != null -> problem
         headline != null && headline.used == null -> "$version · ${headline.percent}"
         headline != null -> Strings.settingsHostHarnessQuota(version, headline.percent)
         else -> version
     }
-
-internal data class HostState(val text: String, val bad: Boolean = false)
-
-@Composable
-internal fun RowScope.HostStateValue(state: HostState) {
-    PreferenceValue(
-        state.text,
-        color = if (state.bad) MiuixTheme.colorScheme.error else Color.Unspecified,
-    )
-}

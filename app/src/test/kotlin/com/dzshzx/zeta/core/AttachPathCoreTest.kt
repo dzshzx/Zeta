@@ -6,50 +6,16 @@ import org.junit.Test
 class AttachPathCoreTest {
     @Test
     fun resolutionForPathKindMapsFolderFileAndErrors() {
-        assertEquals(
-            PathResolution.Ready("/home/user/work", folder = true),
-            AttachPathCore.resolutionForPathKind(
-                PathKind.Folder,
-                "/home/user/work",
-                wantFolder = true,
-            ),
-        )
-        assertEquals(
-            PathResolution.Problem(PathProblemKind.IsFolder),
-            AttachPathCore.resolutionForPathKind(
-                PathKind.Folder,
-                "/home/user/work",
-                wantFolder = false,
-            ),
-        )
-        assertEquals(
-            PathResolution.Ready("/home/user/a.txt", folder = false),
-            AttachPathCore.resolutionForPathKind(
-                PathKind.File,
-                "/home/user/a.txt",
-                wantFolder = false,
-            ),
-        )
-        assertEquals(
-            PathResolution.Problem(PathProblemKind.IsFileNotFolder),
-            AttachPathCore.resolutionForPathKind(
-                PathKind.File,
-                "/home/user/a.txt",
-                wantFolder = true,
-            ),
-        )
-        assertEquals(
-            PathResolution.Problem(PathProblemKind.Missing, path = "/nope"),
-            AttachPathCore.resolutionForPathKind(PathKind.Missing, "/nope", wantFolder = null),
-        )
-        assertEquals(
-            PathResolution.Problem(PathProblemKind.Denied, path = "/secret"),
-            AttachPathCore.resolutionForPathKind(PathKind.Denied, "/secret", wantFolder = null),
-        )
-        assertEquals(
-            PathResolution.Problem(PathProblemKind.Unknown),
-            AttachPathCore.resolutionForPathKind(PathKind.Unknown, "/x", wantFolder = null),
-        )
+        for ((kind, want) in
+            listOf(
+                PathKind.Folder to PathResolution.Ready("/x", folder = true),
+                PathKind.File to PathResolution.Ready("/x", folder = false),
+                PathKind.Missing to PathResolution.Problem(PathProblemKind.Missing, path = "/x"),
+                PathKind.Denied to PathResolution.Problem(PathProblemKind.Denied, path = "/x"),
+                PathKind.Unknown to PathResolution.Problem(PathProblemKind.Unknown),
+            )) {
+            assertEquals(want, AttachPathCore.resolutionForPathKind(kind, "/x"))
+        }
     }
 
     @Test

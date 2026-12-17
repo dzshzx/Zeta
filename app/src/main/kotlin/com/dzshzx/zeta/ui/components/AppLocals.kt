@@ -33,8 +33,6 @@ val LocalAccounts = compositionLocalOf<AccountsStore> { error("未提供 LocalAc
 
 val LocalPlatform = compositionLocalOf<PlatformCoordinator> { error("未提供 LocalPlatform") }
 
-val LocalOptionalPlatform = compositionLocalOf<PlatformCoordinator?> { null }
-
 val LocalAutoLoadRemoteImages = compositionLocalOf { false }
 
 val LocalWrapLines = compositionLocalOf { true }
@@ -64,7 +62,6 @@ fun ProvideAppModules(
         LocalPrompts provides runtime.prompts,
         LocalAccounts provides runtime.accounts,
         LocalPlatform provides runtime.platform,
-        LocalOptionalPlatform provides runtime.platform,
         LocalHubBridge provides runtime.host.hubBridge,
         LocalSsh provides runtime.host.ssh,
         *extra,

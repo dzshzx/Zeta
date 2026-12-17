@@ -56,8 +56,7 @@ func TestMigratePinsSkipsOtherHostKeys(t *testing.T) {
 	}
 	remaining := s.Pins()
 	slices.Sort(remaining)
-	wantAfterR1 := []string{"legacy-no-prefix", settings.PinKey(r2.ID, "remote-2")}
-	slices.Sort(wantAfterR1)
+	wantAfterR1 := []string{settings.PinKey(r2.ID, "remote-2")}
 	if !slices.Equal(remaining, wantAfterR1) {
 		t.Fatalf("settings.Pins after r1 migrate = %v, want %v", remaining, wantAfterR1)
 	}
@@ -93,7 +92,7 @@ func TestSyncPinsPersistsAndMigratesAlreadyGreetedDevice(t *testing.T) {
 	if !slices.Equal(migrated, []string{"s-restored"}) {
 		t.Fatalf("already-greeted host migrated = %v, want [s-restored]", migrated)
 	}
-	if got := s.Pins(); !slices.Equal(got, []string{"local-a"}) {
-		t.Fatalf("remaining pins = %v, want [local-a]", got)
+	if got := s.Pins(); len(got) != 0 {
+		t.Fatalf("不带设备编号的旧置顶应丢弃，仍剩 %v", got)
 	}
 }

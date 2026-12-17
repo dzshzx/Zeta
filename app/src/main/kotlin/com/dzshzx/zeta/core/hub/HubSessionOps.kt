@@ -6,7 +6,6 @@ import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.hub.wire.DeviceAddParamsWire
 import com.dzshzx.zeta.core.hub.wire.DeviceReplyWire
 import com.dzshzx.zeta.core.hub.wire.DirPickerCloseParamsWire
 import com.dzshzx.zeta.core.hub.wire.DirPickerConfirmParamsWire
@@ -71,24 +70,9 @@ internal constructor(
             startIfStopped = !away && silentState != true,
         )
 
-    internal fun cacheSilent(silent: Boolean) {
-        silentState = silent
-    }
-
     internal fun cachePresence(silent: Boolean, grace: Boolean) {
         silentState = silent
         graceState = grace
-    }
-
-    fun setSilent(silent: Boolean) {
-        if (silentState == silent) return
-        silentState = silent
-        sendPresence(
-            away = !isForeground(),
-            silent = silent,
-            grace = graceState,
-            startIfStopped = false,
-        )
     }
 
     fun setPresence(
@@ -297,36 +281,6 @@ internal constructor(
     fun addProbed(token: String): Result<AddedHost> =
         callAddHost("add", buildJsonObject { put("token", token) })
 
-    fun addDirect(
-        target: String,
-        home: String,
-        hostname: String?,
-        hostKey: String?,
-        key: String?,
-        claude: String = "",
-        agy: String = "",
-        codex: String = "",
-        system: String = "",
-    ): Result<AddedHost> =
-        callAddHost(
-            "device.add",
-            HubWireJson.encodeObject(
-                DeviceAddParamsWire.serializer(),
-                DeviceAddParamsWire(
-                    target = target,
-                    via = "direct",
-                    home = home,
-                    hostname = hostname?.ifEmpty { null },
-                    hostKey = hostKey?.ifEmpty { null },
-                    key = key?.ifEmpty { null },
-                    claude = claude,
-                    agy = agy,
-                    codex = codex,
-                    system = system,
-                ),
-            ),
-        )
-
     fun removeDevice(id: String) =
         submitRpc(
             "remove",
@@ -358,37 +312,16 @@ internal constructor(
             resyncOnError = true,
         )
 
-    fun setDeviceCwd(
-        id: String,
-        path: String,
-        ifUnset: Boolean = false,
-        onDone: (() -> Unit)? = null,
-    ) =
+    fun setDeviceCwd(id: String, path: String) =
         submitRpc(
             "device.setcwd",
             buildJsonObject {
                 put("id", id)
                 put("path", path)
-                if (ifUnset) put("if_unset", true)
             },
-            notifyOnError = !ifUnset,
+            notifyOnError = true,
             resyncOnError = true,
-            onDone = onDone,
         )
-
-    fun setDeviceCwdSync(id: String, path: String): Boolean {
-        val params = buildJsonObject {
-            put("id", id)
-            put("path", path)
-        }
-        return runtime.runSyncOnControl(false) { client ->
-            runCatching { client.call("device.setcwd", params) }
-                .onFailure { err ->
-                    DiagLog.warn(DiagTopic.App, "zeta-hub 同步工作目录失败（$id）：${err.message}")
-                }
-                .isSuccess
-        }
-    }
 
     fun selectBackend(backend: String) =
         submitRpc("backend", buildJsonObject { put("id", backend) })

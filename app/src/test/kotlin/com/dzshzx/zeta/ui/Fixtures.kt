@@ -28,6 +28,9 @@ object Fixtures {
     val workstation =
         RemoteHost("r-00000001", "工作站", "me@dev-box", "/home/user", "/home/user/workspace")
 
+    /** 第二台远程主机。 */
+    val vps = RemoteHost("r-second", "VPS", "me@127.0.0.1:2222", "/root", "/root")
+
     val modelChoices: HubModelChoices by lazy {
         val all = EffortLevels.map { it.first }
         HubModelChoices(

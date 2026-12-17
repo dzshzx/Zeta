@@ -183,24 +183,3 @@ func TestWakeZetaRunsAndroidCmdDirectly(t *testing.T) {
 		t.Fatalf("参数 %q，要 %q", string(got), want)
 	}
 }
-
-func TestWakeZetaDoesNotFallbackToNsenter(t *testing.T) {
-	dir := t.TempDir()
-	nsenterMarker := filepath.Join(dir, "nsenter-called")
-	fakeNsenter := filepath.Join(dir, "nsenter")
-	script := "#!/bin/sh\ntouch " + nsenterMarker + "\nexit 0\n"
-	if err := os.WriteFile(fakeNsenter, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	old := wakeCmdPath
-	wakeCmdPath = filepath.Join(dir, "missing-cmd")
-	t.Cleanup(func() { wakeCmdPath = old })
-
-	if err := wakeZeta(context.Background(), "com.dzshzx.zeta.dev"); err == nil {
-		t.Fatal("缺少 /system/bin/cmd 时应直接报错，不得回退 nsenter")
-	}
-	if _, err := os.Stat(nsenterMarker); !os.IsNotExist(err) {
-		t.Fatal("不应调用 nsenter 兜底")
-	}
-}

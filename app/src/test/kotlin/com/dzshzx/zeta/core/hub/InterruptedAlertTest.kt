@@ -14,7 +14,7 @@ import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
-import com.dzshzx.zeta.core.updateRemoteHosts
+import com.dzshzx.zeta.core.useHost
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -95,8 +95,7 @@ class InterruptedAlertTest {
                     transportOverride = client,
                 )
                 .also { closers += it.host::shutdown }
-        runtime.deviceSettings.updateRemoteHosts(listOf(host))
-        runtime.deviceSettings.selectBackend(host.id)
+        runtime.deviceSettings.useHost(host)
         runtime.conversations.foreground = false
 
         runtime.conversations.startNew()

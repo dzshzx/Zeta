@@ -11,12 +11,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Notifier
-import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol
 import com.dzshzx.zeta.core.testRuntime
-import com.dzshzx.zeta.core.updateRemoteHosts
+import com.dzshzx.zeta.core.useHost
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.tools.ScheduleTools
 import java.time.Instant
@@ -102,19 +101,7 @@ class ScheduleRunnerTest {
                 }
             }
         val runtime = testRuntime(app, transport = transport).also(runtimes::add)
-        runtime.deviceSettings.updateRemoteHosts(
-            listOf(
-                RemoteHost(
-                    id = testHostId,
-                    customName = "测试主机",
-                    target = "dzshzx@10.0.0.1",
-                    home = "/home/dzshzx",
-                    defaultCwd = "/workspace/claude",
-                    connected = true,
-                ),
-            ),
-        )
-        runtime.deviceSettings.selectBackend(testHostId)
+        runtime.deviceSettings.useHost()
         runtime.conversations.renewBlank()
         return runtime to transport
     }

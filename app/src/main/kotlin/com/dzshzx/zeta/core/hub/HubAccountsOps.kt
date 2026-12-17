@@ -141,11 +141,6 @@ internal constructor(
         )
     }
 
-    fun saveAccount(backend: String, harness: String) {
-        val target = track(backend, harness)
-        submitRpc("accounts.save", targetParams(target), target)
-    }
-
     fun startLogin(backend: String, harness: String) {
         val target = track(backend, harness)
         submitRpc("accounts.login", targetParams(target), target)

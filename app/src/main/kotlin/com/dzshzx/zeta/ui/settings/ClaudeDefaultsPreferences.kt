@@ -366,7 +366,7 @@ internal fun DefaultEffortScreen(
     backend: String,
     harness: String,
     onBack: () -> Unit,
-    problem: HostState? = null,
+    problem: String? = null,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
@@ -502,13 +502,13 @@ internal fun hostDefaultsSummary(
 internal fun DefaultsGroupPending(
     backend: String,
     harness: String,
-    problem: HostState? = null,
+    problem: String? = null,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val shown = problem ?: hostProblem(deviceSettings, backend)
     val error = deviceSettings.claudeDefaultsError(backend, harness)
     when {
-        shown != null -> EmptyRow(notReadFor(harness), shown.text)
+        shown != null -> EmptyRow(notReadFor(harness), shown)
         error != null ->
             ErrorRow(
                 title = notReadFor(harness),
@@ -522,4 +522,4 @@ internal fun DefaultsGroupPending(
 internal fun modelListPending(
     deviceSettings: DeviceSettingsStore,
     backend: String,
-): String = hostProblem(deviceSettings, backend)?.text ?: Strings.settingsModelListReading()
+): String = hostProblem(deviceSettings, backend) ?: Strings.settingsModelListReading()

@@ -47,7 +47,7 @@ internal fun HarnessSettingsScreen(
     onOpen: (HarnessPage?) -> Unit,
     onBack: () -> Unit,
     ready: Boolean = LocalDeviceSettings.current.usable(backend),
-    problem: HostState? = hostProblem(LocalDeviceSettings.current, backend),
+    problem: String? = hostProblem(LocalDeviceSettings.current, backend),
     cliVersion: CliVersionRead = rememberCliVersion(backend, harness, ready),
 ) {
     val deviceSettings = LocalDeviceSettings.current
@@ -79,7 +79,7 @@ internal fun HarnessSettingsScreen(
 private fun HarnessSubPage(
     backend: String,
     harness: String,
-    problem: HostState?,
+    problem: String?,
     shown: HarnessPage,
     close: () -> Unit,
 ) {
@@ -114,7 +114,7 @@ private fun HarnessSubPage(
 private fun hostDefaultsGroup(
     backend: String,
     harness: String,
-    problem: HostState?,
+    problem: String?,
     onOpen: (HarnessPage) -> Unit,
 ) {
     val deviceSettings = LocalDeviceSettings.current
@@ -139,7 +139,7 @@ private fun hostDefaultsGroup(
             DefaultModelPreference(
                 backend = backend,
                 harness = harness,
-                pendingSummary = problem?.text ?: Strings.settingsModelListReading(),
+                pendingSummary = problem ?: Strings.settingsModelListReading(),
             )
         }
         if (effortConfig != null && effortConfig.inlineLevels.isNotEmpty()) {
@@ -205,14 +205,14 @@ private fun contextAndCompactionGroup(
     backend: String,
     harness: String,
     ready: Boolean,
-    problem: HostState?,
+    problem: String?,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val desc = Harnesses.desc(harness)
     val caps = desc.caps
     val defaults = deviceSettings.claudeDefaults(backend, harness)
     val pendingSummary =
-        problem?.text
+        problem
             ?: deviceSettings.claudeDefaultsError(backend, harness)
             ?: if (defaults == null) Strings.settingsDefaultsReading(desc.title) else null
     val defaultsEnabled = ready && defaults != null

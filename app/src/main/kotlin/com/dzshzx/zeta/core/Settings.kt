@@ -25,12 +25,11 @@ fun normalizeInterfaceScale(value: Float): Float =
 
 class Settings(private val prefs: SharedPreferences, private val owner: Any) {
 
-    /** 运行中 `zeta-hub` 需要的 Android 侧运行配置（`phoneTools`）变更回调。 */
-    @Volatile private var runtimeConfigObserver: ((Set<String>) -> Unit)? = null
+    /** 「手机工具」开关变了时的回调：运行中的 `zeta-hub` 要跟着改。 */
+    @Volatile private var phoneToolsObserver: (() -> Unit)? = null
 
-    /** 注册运行期配置变更回调；传 null 清除。 */
-    fun observeRuntimeConfig(observer: ((Set<String>) -> Unit)?) {
-        runtimeConfigObserver = observer
+    fun observePhoneTools(observer: () -> Unit) {
+        phoneToolsObserver = observer
     }
 
     /** 存储里全部的原始值（只读）：测试版读设备测试调短的计时器（[TestTimers]）用，不经各项设置。 */
@@ -44,7 +43,6 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
         private val write: SharedPreferences.Editor.(T) -> Unit,
         private val commit: Boolean,
         private val onChange: (T) -> Unit,
-        private val runtimeKey: String?,
     ) : ReadWriteProperty<Any?, T> {
         private val state = mutableStateOf(prefs.read())
 
@@ -61,7 +59,6 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
             val editor = prefs.edit().apply { write(value) }
             if (commit) editor.commit() else editor.apply()
             onChange(value)
-            if (runtimeKey != null) runtimeConfigObserver?.invoke(setOf(runtimeKey))
         }
     }
 
@@ -70,8 +67,7 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
         write: SharedPreferences.Editor.(T) -> Unit,
         commit: Boolean = false,
         onChange: (T) -> Unit = {},
-        runtimeKey: String? = null,
-    ): ReadWriteProperty<Any?, T> = Pref(read, write, commit, onChange, runtimeKey)
+    ): ReadWriteProperty<Any?, T> = Pref(read, write, commit, onChange)
 
     private fun pref(key: String, default: Boolean) =
         pref({ getBoolean(key, default) }, { putBoolean(key, it) })
@@ -115,7 +111,7 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
         pref(
             read = { getBoolean("phoneTools", true) },
             write = { putBoolean("phoneTools", it) },
-            runtimeKey = "phoneTools",
+            onChange = { phoneToolsObserver?.invoke() },
         )
 
     /** 手机工具当作“主屏”的屏幕编号。平时是 0；调试构建可以指到一块虚拟屏上，免得测试打扰用手机的人。正式版固定为 0，界面里没有入口，每次现读。 */
@@ -195,10 +191,6 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
         }
         if (!editor.commit()) return false
         reloads.forEach { it() }
-        val runtimeKeys = buildSet {
-            if ("phoneTools" in values) add("phoneTools")
-        }
-        if (runtimeKeys.isNotEmpty()) runtimeConfigObserver?.invoke(runtimeKeys)
         return true
     }
 

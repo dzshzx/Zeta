@@ -11,10 +11,6 @@ data class SshTarget(val user: String, val host: String, val port: Int) {
     override fun toString(): String =
         if (port == 22) "$user@$bracketed" else "$user@$bracketed:$port"
 
-    /** 交给 OpenSSH 的写法：它不认 `主机:端口`，端口不是 22 或主机是 IPv6 时写成 `ssh://用户@主机:端口`。 */
-    val openSsh: String
-        get() = if (port == 22 && ':' !in host) "$user@$host" else "ssh://$user@$bracketed:$port"
-
     companion object {
         private val UserChars = Regex("[A-Za-z0-9._][A-Za-z0-9._-]*")
         private val HostChars = Regex("[A-Za-z0-9._%:-]+")

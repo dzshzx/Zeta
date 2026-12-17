@@ -3,7 +3,6 @@ package mobile
 import (
 	"cmp"
 	"context"
-	"fmt"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -49,9 +48,9 @@ type modelChoices struct {
 func (c *Core) deviceCwd(backend string) (string, error) {
 	x, found := c.hub.Host(backend)
 	if !found {
-		return "", fmt.Errorf("no such device: %s", backend)
+		return "", locales.Err(locales.MobileDeviceGone)
 	}
-	return cmp.Or(x.DefaultCwd, x.Home), nil
+	return x.DefaultCwd, nil
 }
 
 func (c *Core) claudeLocal(backend string) (claudeLocal, error) {

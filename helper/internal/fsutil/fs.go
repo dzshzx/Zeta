@@ -4,14 +4,12 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"math"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"syscall"
 
@@ -45,15 +43,6 @@ func IsDigits(s string) bool {
 		}
 	}
 	return true
-}
-
-// ParseCount 把一串数字转成整数；大到装不下时取 int64 的上限（这样的位置、字节数都只会被当成“超出范围”）。
-func ParseCount(s string) int64 {
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return math.MaxInt64
-	}
-	return n
 }
 
 // JoinPath 接上一段路径：后一段是绝对路径时取它，前一段以斜杠结尾时不再加斜杠。不做别的规整，

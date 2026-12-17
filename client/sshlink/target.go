@@ -79,9 +79,6 @@ func Alias(text string) (alias string, ok bool) {
 	return s, true
 }
 
-// ValidOpenSSH 判断 target 是否是 OpenSSH 认的目的地：非空、不以 - 开头，没有空白、引号、反斜杠和控制字符。
-func ValidOpenSSH(target string) bool { return validOpenSSH(target) }
-
 // validOpenSSH：OpenSSH 认的目的地，不以 - 开头，没有空白、引号、反斜杠和控制字符。
 func validOpenSSH(target string) bool {
 	if target == "" || strings.HasPrefix(target, "-") {

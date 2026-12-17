@@ -41,21 +41,6 @@ object ZetaIcons {
         }
     }
 
-    val Brand: ImageVector by lazy {
-        icon {
-            addPath(
-                addPathNodes(
-                    "M7.1,2.78 L16.1,2.78 C10.7,5.48 7.64,8.9 7.64,12.5 C7.64,15.38 9.8,16.82 13.04,16.82 " +
-                        "C15.56,16.82 16.82,18.08 16.39,19.56 C16.03,20.78 14.52,21.43 12.65,21",
-                ),
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 2.3f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }
-    }
-
     val ArrowUp: ImageVector by lazy {
         icon {
             line("M12 21.15V2.85M5 9.85l7-7 7 7")
@@ -180,17 +165,6 @@ object ZetaIcons {
         }
     }
 
-    val FolderStar: ImageVector by lazy {
-        icon {
-            line(
-                "M2.85 7.1a3 3 0 0 1 3-3h3.1a1.8 1.8 0 0 1 1.35.6l1.4 1.6h6.45a3 3 0 0 1 3 3v7.6a3 3 0 0 1-3 3H5.85a3 3 0 0 1-3-3Z",
-            )
-            line(
-                "M12 9.4 L13.03 11.88 L15.71 12.09 L13.66 13.84 L14.29 16.46 L12 15.05 L9.71 16.46 L10.34 13.84 L8.29 12.09 L10.97 11.88Z",
-            )
-        }
-    }
-
     val FolderUp: ImageVector by lazy {
         icon {
             line(
@@ -212,14 +186,6 @@ object ZetaIcons {
         icon {
             line(
                 "M9.1 16.6c0-1.5-.7-2.4-1.7-3.5A6.4 6.4 0 0 1 12 2.85a6.4 6.4 0 0 1 4.6 10.25c-1 1.1-1.7 2-1.7 3.5ZM9.3 18.85h5.4M10.4 21.15h3.2",
-            )
-        }
-    }
-
-    val LinkOff: ImageVector by lazy {
-        icon {
-            line(
-                "M10.6 6.2l1.7-1.7a4.45 4.45 0 0 1 6.3 6.3l-1.7 1.7M13.4 17.8l-1.7 1.7a4.45 4.45 0 0 1-6.3-6.3l1.7-1.7M3.35 3.35l17.3 17.3",
             )
         }
     }
@@ -343,14 +309,6 @@ object ZetaIcons {
     val Clock: ImageVector by lazy {
         icon {
             line("M12 2.85a9.15 9.15 0 1 0 0 18.3 9.15 9.15 0 1 0 0-18.3ZM12 7v5l3.3 2.2")
-        }
-    }
-
-    val Bell: ImageVector by lazy {
-        icon {
-            line(
-                "M12 3.15a5.9 5.9 0 0 0-5.9 5.9v4.6L4.35 16.9h15.3l-1.75-3.25v-4.6A5.9 5.9 0 0 0 12 3.15ZM9.9 19.4q2.1 2.6 4.2 0",
-            )
         }
     }
 
