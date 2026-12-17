@@ -275,7 +275,10 @@ func (b *timelineBuilder) restoreViews(ts int64, views []pendingView, raw json.R
 	for i, view := range views {
 		content := transcript.Content{Blocks: []transcript.Block{b.imageBlock(i)}}
 		if view.result == nil {
+			// 跨块补发 tool_result 不推进 seq，保证增量续读与连续从头解析的后续消息编号完全一致。
+			seq := b.seq
 			b.addToolResultContent(ts, view.id, false, content, nil)
+			b.seq = seq
 		} else {
 			view.result.Content = content
 		}
