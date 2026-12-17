@@ -3,7 +3,6 @@ package agybridge
 import (
 	"cmp"
 	"encoding/json"
-	"strconv"
 	"strings"
 	"time"
 
@@ -612,20 +611,12 @@ func (b *bridge) onPlanUpdate(raw json.RawMessage) {
 	if json.Unmarshal(raw, &u) != nil || u.Entries == nil {
 		return
 	}
-	todos := make([]sessionproto.Todo, 0, len(u.Entries))
-	for _, entry := range u.Entries {
-		content := strings.TrimSpace(entry.Content)
-		if content == "" {
-			continue
-		}
-		todos = append(todos, sessionproto.Todo{
-			Key:        "plan-" + strconv.Itoa(len(todos)),
-			Content:    content,
-			ActiveForm: content,
-			Status:     sessionproto.NormalizeStepStatus(entry.Status),
-		})
+	rawTodos := make([]sessionproto.Todo, len(u.Entries))
+	for i, entry := range u.Entries {
+		rawTodos[i] = sessionproto.Todo{Content: entry.Content, Status: entry.Status}
 	}
-	if len(u.Entries) > 0 && len(todos) == 0 {
+	todos, ok := sessionproto.NormalizePlanTodos(rawTodos)
+	if !ok {
 		return
 	}
 	// ACP plan 通知不会写入 transcript.jsonl，仅经轻量系统帧走纯内存更新 conv.state.todos，

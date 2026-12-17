@@ -84,6 +84,7 @@ func (c *Conversation) applyEarlier(res HistoryResult, err error, file string, s
 	c.earlier, c.earlierAnchor = res.Skipped, res.Anchor
 	c.epochGen++
 	c.todoSeed = res.TodoSeed
+	c.reanchorLivePlanAfterEarlier()
 	if !res.UsageAlreadyCounted {
 		c.usage.PrependHistory(read.usage())
 	}

@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/codexitem"
+	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -38,7 +38,7 @@ type bgTask struct {
 	description string
 }
 
-const maxTaskOutputBytes = 8192
+const maxTaskOutputBytes = tasks.MaxOutputBytes
 
 type trackedTool struct {
 	inputSent  bool
@@ -48,19 +48,7 @@ type trackedTool struct {
 }
 
 func (tr *trackedTool) tailOutput(maxBytes int) (text string, total int64, truncated bool) {
-	raw := tr.outputBuf.String()
-	total = tr.totalBytes
-	if total < int64(len(raw)) {
-		total = int64(len(raw))
-	}
-	if maxBytes <= 0 || len(raw) <= maxBytes {
-		return raw, total, false
-	}
-	tail := raw[len(raw)-maxBytes:]
-	for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
-		tail = tail[1:]
-	}
-	return tail, total, true
+	return tasks.TailUTF8(tr.outputBuf.String(), tr.totalBytes, maxBytes)
 }
 
 type turnStream struct {

@@ -57,7 +57,7 @@ func (ch *Chat) workGroup(it items.Item, row int) {
 		})
 		ui.Show(func() bool { return !open.Get() }, func() {
 			ch.workRunning[row] = trig
-			ch.collapsedThinking(it.Steps, tools, running, running == nil, open)
+			ch.collapsedThinking(it.ID, it.Steps, tools, running, running == nil, open)
 			ch.collapsedChanges(it.Steps, open)
 		})
 		p.Panel(func(panel ui.Element) {
@@ -332,7 +332,7 @@ func (ch *Chat) liveStepOutputView(s items.Step) {
 			if !ok || out.Error != "" {
 				return outKey{wrap: ch.wrapLines()}
 			}
-			text := strings.TrimRight(tasks.PlainTerminalText(out.Text), " \t\r\n")
+			text := strings.TrimRight(out.Text, " \t\r\n")
 			return outKey{text: text, total: out.TotalBytes, truncated: out.Truncated, wrap: ch.wrapLines()}
 		}, func(v outKey) {
 			if v.text == "" {
@@ -410,7 +410,8 @@ func (ch *Chat) flushStepOutputWatches() {
 	}
 }
 
-func liveOutputHeader(total int64, truncated bool) string {
+// OutputHeader 格式化任务/步骤尾日志块的标题（无总字节数时只显示「输出」，截断时标明仅展示末尾 8 KB）。
+func OutputHeader(total int64, truncated bool) string {
 	switch {
 	case total <= 0:
 		return locales.TasksOutput()
@@ -423,7 +424,7 @@ func liveOutputHeader(total int64, truncated bool) string {
 func (ch *Chat) liveStepOutputBlock(text string, total int64, truncated bool) {
 	k := widget.Of()
 	ui.Column().Style(style.Width(style.Fill), style.Gap(4), style.Margin(2, 0, 0, 0)).Children(func() {
-		ui.Text(liveOutputHeader(total, truncated)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true))
+		ui.Text(OutputHeader(total, truncated)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true))
 		if ch.wrapLines() {
 			ch.SelectableContent(func() ui.Element {
 				return widget.OutputSurface(k).Paint(ui.Box()).Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Padding(8, 10)).Selectable().Children(func() {
@@ -440,33 +441,78 @@ func (ch *Chat) liveStepOutputBlock(text string, total int64, truncated bool) {
 	})
 }
 
-func (ch *Chat) collapsedThinking(steps []items.Step, tools int, running *items.Step, compact bool, groupOpen *ui.Signal[bool]) {
+type thinkingPreviewKey struct {
+	pure          bool
+	thinkingCount int
+	firstID       string
+	lastID        string
+	totalLen      int
+	lastText      string
+}
+
+type thinkingPreviewEntry struct {
+	key    thinkingPreviewKey
+	stepID string
+	text   string
+}
+
+func thinkingPreviewSig(steps []items.Step, pure bool) thinkingPreviewKey {
+	key := thinkingPreviewKey{pure: pure}
+	for _, s := range steps {
+		if s.Kind != items.Thinking || s.Text == "" {
+			continue
+		}
+		if key.firstID == "" {
+			key.firstID = s.ID
+		}
+		key.thinkingCount++
+		key.totalLen += len(s.Text)
+		key.lastID = s.ID
+		key.lastText = s.Text
+	}
+	return key
+}
+
+func (ch *Chat) collapsedThinking(itemID string, steps []items.Step, tools int, running *items.Step, compact bool, groupOpen *ui.Signal[bool]) {
 	if running != nil && running.Kind == items.Thinking {
+		return
+	}
+	pure := tools == 0
+	sig := thinkingPreviewSig(steps, pure)
+	if sig.thinkingCount == 0 {
+		return
+	}
+	var stepID, text string
+	if itemID != "" {
+		if cached, ok := ch.thinkingPreviews[itemID]; ok && cached.key == sig {
+			stepID, text = cached.stepID, cached.text
+		} else {
+			if pure {
+				stepID, text = pureThinkingStepsExcerpt(steps)
+			} else {
+				stepID, text = latestThinkingStepPreview(steps)
+			}
+			ch.thinkingPreviews[itemID] = thinkingPreviewEntry{key: sig, stepID: stepID, text: text}
+		}
+	} else if pure {
+		stepID, text = pureThinkingStepsExcerpt(steps)
+	} else {
+		stepID, text = latestThinkingStepPreview(steps)
+	}
+	if text == "" {
 		return
 	}
 	top, right, bottom, left := float32(0), float32(14), float32(8), float32(14)
 	if compact {
 		top, right, bottom, left = 2, 0, 6, 0
 	}
-	if tools == 0 {
-		stepID, excerpt := pureThinkingStepsExcerpt(steps)
-		if excerpt == "" {
-			return
-		}
-		ch.collapsedThinkingPreview(excerpt, 3, false, top, right, bottom, left, func() {
-			if stepID != "" {
-				ch.flag("step:"+stepID, false).Set(true)
-			}
-			groupOpen.Set(true)
-			ch.list.HoldPlace()
-		})
-		return
+	maxLines := 1
+	withIcon := true
+	if pure {
+		maxLines = 3
+		withIcon = false
 	}
-	stepID, preview := latestThinkingStepPreview(steps)
-	if preview == "" {
-		return
-	}
-	ch.collapsedThinkingPreview(preview, 1, true, top, right, bottom, left, func() {
+	ch.collapsedThinkingPreview(text, maxLines, withIcon, top, right, bottom, left, func() {
 		if stepID != "" {
 			ch.flag("step:"+stepID, false).Set(true)
 		}

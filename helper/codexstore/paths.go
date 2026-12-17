@@ -256,6 +256,39 @@ type rolloutReader struct {
 	r    *bufio.Reader
 }
 
+func acquireZstdDecoder(r io.Reader) (*zstd.Decoder, error) {
+	if pooled, ok := zstdDecoderPool.Get().(*zstd.Decoder); ok && pooled != nil {
+		if err := pooled.Reset(r); err != nil {
+			pooled.Close()
+			return nil, err
+		}
+		return pooled, nil
+	}
+	return zstd.NewReader(r, zstd.WithDecoderConcurrency(1))
+}
+
+func releaseZstdDecoder(dec *zstd.Decoder) {
+	if dec == nil {
+		return
+	}
+	if dec.Reset(nil) == nil {
+		zstdDecoderPool.Put(dec)
+	} else {
+		dec.Close()
+	}
+}
+
+func readBufferedLine(br *bufio.Reader) ([]byte, error) {
+	line, err := br.ReadBytes('\n')
+	if err != nil && err != io.EOF {
+		return nil, err
+	}
+	if len(line) == 0 && err == io.EOF {
+		return nil, io.EOF
+	}
+	return line, nil
+}
+
 func openRollout(path string) (*rolloutReader, error) {
 	f, _, err := fsutil.OpenRegularFile(path)
 	if err != nil {
@@ -264,19 +297,10 @@ func openRollout(path string) (*rolloutReader, error) {
 	var src io.Reader = f
 	var dec *zstd.Decoder
 	if strings.HasSuffix(path, ".zst") {
-		if pooled, ok := zstdDecoderPool.Get().(*zstd.Decoder); ok && pooled != nil {
-			if err = pooled.Reset(f); err != nil {
-				pooled.Close()
-				_ = f.Close()
-				return nil, err
-			}
-			dec = pooled
-		} else {
-			dec, err = zstd.NewReader(f, zstd.WithDecoderConcurrency(1))
-			if err != nil {
-				_ = f.Close()
-				return nil, err
-			}
+		dec, err = acquireZstdDecoder(f)
+		if err != nil {
+			_ = f.Close()
+			return nil, err
 		}
 		src = dec
 	}
@@ -288,14 +312,7 @@ func openRollout(path string) (*rolloutReader, error) {
 }
 
 func (rr *rolloutReader) nextLine() ([]byte, error) {
-	line, err := rr.r.ReadBytes('\n')
-	if err != nil && err != io.EOF {
-		return nil, err
-	}
-	if len(line) == 0 && err == io.EOF {
-		return nil, io.EOF
-	}
-	return line, nil
+	return readBufferedLine(rr.r)
 }
 
 func (rr *rolloutReader) skipLine() error {
@@ -307,13 +324,7 @@ func (rr *rolloutReader) skipLine() error {
 }
 
 func (rr *rolloutReader) Close() error {
-	if rr.dec != nil {
-		if rr.dec.Reset(nil) == nil {
-			zstdDecoderPool.Put(rr.dec)
-		} else {
-			rr.dec.Close()
-		}
-		rr.dec = nil
-	}
+	releaseZstdDecoder(rr.dec)
+	rr.dec = nil
 	return rr.file.Close()
 }

@@ -2,6 +2,7 @@ package sessionproto
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -74,6 +75,38 @@ const (
 	TodoInProgress = "in_progress"
 	TodoCompleted  = "completed"
 )
+
+// NormalizePlanTodos 规范化来自 ACP plan / system/plan_updated 的待办列表：
+// 去除空白内容项，补齐缺省 Key（plan-<idx>）与 ActiveForm，并规范化 Status 为三态。
+// 若原列表非空但全部条目内容为空白，返回 (nil, false) 以免误清空已有列表。
+func NormalizePlanTodos(items []Todo) ([]Todo, bool) {
+	out := make([]Todo, 0, len(items))
+	for _, it := range items {
+		content := strings.TrimSpace(it.Content)
+		if content == "" {
+			continue
+		}
+		key := strings.TrimSpace(it.Key)
+		if key == "" {
+			key = "plan-" + strconv.Itoa(len(out))
+		}
+		activeForm := strings.TrimSpace(it.ActiveForm)
+		if activeForm == "" {
+			activeForm = content
+		}
+		out = append(out, Todo{
+			Key:         key,
+			Content:     content,
+			ActiveForm:  activeForm,
+			Status:      NormalizeStepStatus(it.Status),
+			ContentCode: it.ContentCode,
+		})
+	}
+	if len(items) > 0 && len(out) == 0 {
+		return nil, false
+	}
+	return out, true
+}
 
 // NormalizeStepStatus 将 Antigravity update_steps / ACP plan 的步骤状态规范映射为 Todo 三态。
 // 清单状态只有 pending / in_progress / completed 三态，done / skipped / failed / cancelled 等终态统一记为 completed，

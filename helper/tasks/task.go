@@ -9,10 +9,30 @@ package tasks
 import (
 	"encoding/json"
 	"errors"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
+
+// MaxOutputBytes 是 get_task_output 返回尾日志的默认字节上限（8 KiB）。
+const MaxOutputBytes = 8192
+
+// TailUTF8 取 raw 末尾至多 maxBytes 字节并对齐 UTF-8 字符起点，返回裁剪后文本、总字节数与是否发生截断。
+func TailUTF8(raw string, totalBytes int64, maxBytes int) (text string, total int64, truncated bool) {
+	total = totalBytes
+	if total < int64(len(raw)) {
+		total = int64(len(raw))
+	}
+	if maxBytes <= 0 || len(raw) <= maxBytes {
+		return raw, total, false
+	}
+	tail := raw[len(raw)-maxBytes:]
+	for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:]
+	}
+	return tail, total, true
+}
 
 // Kind 是后台任务是什么：后台命令（Bash 的 run_in_background）、监视器（Monitor）、后台子代理，或别的种类。
 type Kind string

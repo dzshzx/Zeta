@@ -322,7 +322,10 @@ func ReadSubagentZst(path string) ([]byte, error) {
 // ReadSubagentZstStat 解压读取 .jsonl.zst 全文并返回对应的文件元数据快照，避免调用方二次 stat 产生竞态。
 func ReadSubagentZstStat(path string) ([]byte, fsutil.FileStat, error) {
 	raw, st, _, _, err := readSubagentZstCached(path)
-	return raw, st, err
+	if err != nil {
+		return nil, fsutil.FileStat{}, err
+	}
+	return bytes.Clone(raw), st, nil
 }
 
 // SubagentChunkEvents 将读取到的 Codex 子线程 rollout 整行块解析为强类型 SubagentEvent 流；
@@ -386,8 +389,8 @@ func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.Suba
 						stat:       st,
 						line:       endLine,
 						offset:     int64(len(chunkData)),
-						headAnchor: makeHeadAnchor(chunkData),
-						tailAnchor: makeTailAnchor(chunkData),
+						headAnchor: extendHeadAnchor(nil, chunkData),
+						tailAnchor: extendTailAnchor(nil, chunkData),
 						hasPrompt:  hasPromptAfter,
 						builder:    snap,
 					}, 0, false)
@@ -416,7 +419,7 @@ func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.Suba
 				hasPrompt:  hasPromptAfter,
 				builder:    snap,
 			}, seeded.matchedLine, seeded.invalidated)
-		} else if startLine == 0 {
+		} else if startLine == 0 && defaultSubagentZstCache.isStrictPrefix(cleanPath, chunkData) {
 			snap = b.cloneSubagentState()
 		}
 	}

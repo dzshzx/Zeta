@@ -32,8 +32,6 @@ type Request struct {
 	ID        string
 	Title     string
 	Body      string
-	Backend   string
-	SessionID string
 	RequestID string
 	Buttons   []Button
 	OnOpen    func()
@@ -199,11 +197,9 @@ func (m *Manager) Close() error {
 
 func (m *Manager) buildPayload(req Request) (string, error) {
 	launch, err := EncodeArgs(ActivationArgs{
-		Action:    ActionOpen,
-		NoteID:    req.ID,
-		Backend:   req.Backend,
-		SessionID: req.SessionID,
-		Token:     m.token,
+		Action: ActionOpen,
+		NoteID: req.ID,
+		Token:  m.token,
 	})
 	if err != nil {
 		return "", err
@@ -217,8 +213,6 @@ func (m *Manager) buildPayload(req Request) (string, error) {
 			encoded, err := EncodeArgs(ActivationArgs{
 				Action:    b.ID,
 				NoteID:    req.ID,
-				Backend:   req.Backend,
-				SessionID: req.SessionID,
 				RequestID: req.RequestID,
 				Token:     m.token,
 			})
@@ -229,8 +223,6 @@ func (m *Manager) buildPayload(req Request) (string, error) {
 		}
 	}
 	return BuildXML(Toast{
-		Tag:     ToastTag(req.ID),
-		Group:   m.id.Group,
 		Title:   req.Title,
 		Body:    req.Body,
 		Launch:  launch,

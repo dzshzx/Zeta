@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/xml"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unicode/utf16"
 
@@ -51,13 +52,13 @@ func TestDesktopWindowToastRouting(t *testing.T) {
 	}, nil)
 	defer mgr.Close()
 
-	w := desktopWindow{show: show, post: post, toasts: mgr}
+	var toastMgr atomic.Pointer[wintoast.Manager]
+	toastMgr.Store(mgr)
+	w := desktopWindow{show: show, post: post, toasts: &toastMgr}
 	w.Notify(zui.Note{
 		ID:        "zeta-box/s1",
 		Title:     "测试对话",
 		Body:      "需要你确认：ls",
-		Backend:   "box",
-		SessionID: "s1",
 		RequestID: "req-1",
 		Open:      func() { opened++ },
 		Actions: []zui.NotifyAction{

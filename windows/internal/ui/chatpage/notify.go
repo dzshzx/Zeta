@@ -38,8 +38,6 @@ type NotifyAction struct {
 // Actions 是可选的快捷操作按钮；不支持按钮的系统环境会忽略它们。
 type Note struct {
 	ID, Title, Body string
-	Backend         string
-	SessionID       string
 	RequestID       string
 	Actions         []NotifyAction
 	Open            func()
@@ -65,10 +63,10 @@ func (a *Page) Alert(x hub.Alert) {
 			a.withdraw(id)
 		}
 	case x.Kind == hub.AlertWaiting:
-		a.notify(Note{ID: id, Title: RowTitle(s), Body: locales.NotifyWaiting(), Backend: s.Backend, SessionID: s.ID, Open: func() { a.openListed(s) }}, true)
+		a.notify(Note{ID: id, Title: RowTitle(s), Body: locales.NotifyWaiting(), Open: func() { a.openListed(s) }}, true)
 	default:
 		body := finishedBody(x.Preview, x.Outcome, locales.NotifyFinished())
-		a.notify(Note{ID: id, Title: RowTitle(s), Body: body, Backend: s.Backend, SessionID: s.ID, Open: func() { a.openListed(s) }}, false)
+		a.notify(Note{ID: id, Title: RowTitle(s), Body: body, Open: func() { a.openListed(s) }}, false)
 	}
 }
 
@@ -106,12 +104,10 @@ func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
 	}
 	id := noteID(s.Backend, s.ID)
 	note := Note{
-		ID:        id,
-		Title:     a.chatTitle(p),
-		Body:      bodies[len(bodies)-1],
-		Backend:   s.Backend,
-		SessionID: s.ID,
-		Open:      open,
+		ID:    id,
+		Title: a.chatTitle(p),
+		Body:  bodies[len(bodies)-1],
+		Open:  open,
 	}
 	if waiting && waitingPrompt != nil {
 		note.RequestID = waitingPrompt.RequestID

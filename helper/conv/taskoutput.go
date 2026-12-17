@@ -128,15 +128,11 @@ func (c *Conversation) stepRunning(id string) bool {
 // 2. 命中可读后台任务的 ToolUseID 时转查该后台任务（兼容 Claude/Agy 后台命令卡片按 step.ID 订阅）；
 // 3. 其余检查当前条目中是否存在同 ID 的运行中工具步骤（Codex 运行中命令实时输出）。
 func (c *Conversation) resolveTaskOutputID(id string) (queryID string, running bool) {
-	for _, t := range c.tasks.Tasks() {
-		if t.ID == id {
-			return t.ID, t.State == tasks.StateRunning
-		}
+	if t, ok := c.tasks.Find(id); ok {
+		return t.ID, t.State == tasks.StateRunning
 	}
-	for _, t := range c.tasks.Tasks() {
-		if t.ToolUseID == id && t.Readable() {
-			return t.ID, t.State == tasks.StateRunning || c.stepRunning(id)
-		}
+	if t, ok := c.tasks.FindReadableByToolUse(id); ok {
+		return t.ID, t.State == tasks.StateRunning || c.stepRunning(id)
 	}
 	return id, c.stepRunning(id)
 }

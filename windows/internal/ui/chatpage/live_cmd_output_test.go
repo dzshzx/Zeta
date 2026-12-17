@@ -23,7 +23,7 @@ func TestExpandedRunningCommandStepWatchesAndUnwatchesOutput(t *testing.T) {
 	if got := f.sent("conv.task_output"); len(got) != 1 || got[0] != `{"conv":"w1","task":"cmd-1","watch":true}` {
 		t.Fatalf("展开运行中命令卡片应发 watch:true，实际：%v", got)
 	}
-	f.pushOutput("cmd-1", `"text":"\u001b[32mok\u001b[0m pkg/a\n","total_bytes":10,"truncated":false`)
+	f.pushOutput("cmd-1", `"text":"ok pkg/a\n","total_bytes":9,"truncated":false`)
 	f.see(t, "ok pkg/a")
 
 	// 收起卡片：立即发 watch:false

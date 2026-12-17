@@ -24,7 +24,7 @@ type desktopWindow struct {
 	show   func()
 	post   func(func())
 	locked *atomic.Bool
-	toasts *wintoast.Manager
+	toasts *atomic.Pointer[wintoast.Manager]
 }
 
 func (w desktopWindow) Foreground() bool { return w.win.IsFocused() }
@@ -33,12 +33,14 @@ func (w desktopWindow) Visible() bool {
 }
 
 // Notify 发系统通知：优先经 Windows 原生 WinRT Toast（支持「允许 / 拒绝」快捷按钮，按钮回调经 post 在后台执行不强拉主窗口）；
-// 系统不支持或发送失败时由 wintoast.Manager 自动降级到 mygo 托盘气泡。同步投递保证之后的 Withdraw 严格排在后面。
+// 异步初始化完成前、系统不支持或发送失败时自动降级到 mygo 托盘气泡。同步投递保证之后的 Withdraw 严格排在后面。
 func (w desktopWindow) Notify(n zui.Note) {
 	req := toToastRequest(n, w.post)
 	if w.toasts != nil {
-		w.toasts.Show(req)
-		return
+		if mgr := w.toasts.Load(); mgr != nil {
+			mgr.Show(req)
+			return
+		}
 	}
 	mygoFallback{show: w.show, post: w.post}.Show(req)
 }
@@ -46,8 +48,10 @@ func (w desktopWindow) Notify(n zui.Note) {
 // Withdraw 撤掉编号 id 的通知：优先通过 WinRT ToastNotificationHistory 撤回，必要时同时撤回回退的 mygo 气泡。
 func (w desktopWindow) Withdraw(id string) {
 	if w.toasts != nil {
-		w.toasts.Withdraw(id)
-		return
+		if mgr := w.toasts.Load(); mgr != nil {
+			mgr.Withdraw(id)
+			return
+		}
 	}
 	mygoFallback{show: w.show, post: w.post}.Withdraw(id)
 }
@@ -57,8 +61,6 @@ func toToastRequest(n zui.Note, post func(func())) wintoast.Request {
 		ID:        n.ID,
 		Title:     n.Title,
 		Body:      n.Body,
-		Backend:   n.Backend,
-		SessionID: n.SessionID,
 		RequestID: n.RequestID,
 		OnOpen:    n.Open,
 	}

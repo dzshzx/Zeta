@@ -70,7 +70,7 @@ func regSetSZ(p *winProcs, subKey, valueName, data string) error {
 		0,
 		0,
 		0,
-		uintptr(syscall.KEY_SET_VALUE|keyCreateSubKey),
+		uintptr(syscall.KEY_QUERY_VALUE|syscall.KEY_SET_VALUE|keyCreateSubKey),
 		0,
 		uintptr(unsafe.Pointer(&hKey)),
 		0,
@@ -93,6 +93,9 @@ func regSetSZ(p *winProcs, subKey, valueName, data string) error {
 		return err
 	}
 	byteLen := uint32(len(u) * 2)
+	if regValueEqualsSZ(hKey, valPtr, u) {
+		return nil
+	}
 	r2, _, _ := syscall.SyscallN(
 		p.regSetValueExW,
 		uintptr(hKey),
@@ -108,6 +111,25 @@ func regSetSZ(p *winProcs, subKey, valueName, data string) error {
 		return fmt.Errorf("RegSetValueExW(%s\\%s): %w", subKey, valueName, syscall.Errno(r2))
 	}
 	return nil
+}
+
+func regValueEqualsSZ(hKey syscall.Handle, valPtr *uint16, want []uint16) bool {
+	wantBytes := uint32(len(want) * 2)
+	var typ uint32
+	n := wantBytes
+	buf := make([]uint16, len(want))
+	if err := syscall.RegQueryValueEx(hKey, valPtr, nil, &typ, (*byte)(unsafe.Pointer(&buf[0])), &n); err != nil {
+		return false
+	}
+	if typ != syscall.REG_SZ || n != wantBytes {
+		return false
+	}
+	for i := range want {
+		if buf[i] != want[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func ensureStartMenuShortcutSTA(p *winProcs, id Identity, exePath string) error {

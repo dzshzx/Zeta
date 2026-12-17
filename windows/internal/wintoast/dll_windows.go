@@ -139,65 +139,34 @@ func loadWinProcs() (*winProcs, error) {
 		}
 
 		var p winProcs
-		if p.setProcessAUMID, err = getProc(shell32, "SetCurrentProcessExplicitAppUserModelID"); err != nil {
-			procsErr = err
-			return
+		bindings := []struct {
+			dst  *uintptr
+			dll  syscall.Handle
+			name string
+		}{
+			{&p.setProcessAUMID, shell32, "SetCurrentProcessExplicitAppUserModelID"},
+			{&p.coInitializeEx, ole32, "CoInitializeEx"},
+			{&p.coUninitialize, ole32, "CoUninitialize"},
+			{&p.coCreateInstance, ole32, "CoCreateInstance"},
+			{&p.coRegisterClassObject, ole32, "CoRegisterClassObject"},
+			{&p.coRevokeClassObject, ole32, "CoRevokeClassObject"},
+			{&p.propVariantClear, ole32, "PropVariantClear"},
+			{&p.roInitialize, combase, "RoInitialize"},
+			{&p.roUninitialize, combase, "RoUninitialize"},
+			{&p.roGetActivationFactory, combase, "RoGetActivationFactory"},
+			{&p.roActivateInstance, combase, "RoActivateInstance"},
+			{&p.windowsCreateString, combase, "WindowsCreateString"},
+			{&p.windowsDeleteString, combase, "WindowsDeleteString"},
+			{&p.regCreateKeyExW, advapi32, "RegCreateKeyExW"},
+			{&p.regSetValueExW, advapi32, "RegSetValueExW"},
 		}
-		if p.coInitializeEx, err = getProc(ole32, "CoInitializeEx"); err != nil {
-			procsErr = err
-			return
-		}
-		if p.coUninitialize, err = getProc(ole32, "CoUninitialize"); err != nil {
-			procsErr = err
-			return
-		}
-		if p.coCreateInstance, err = getProc(ole32, "CoCreateInstance"); err != nil {
-			procsErr = err
-			return
-		}
-		if p.coRegisterClassObject, err = getProc(ole32, "CoRegisterClassObject"); err != nil {
-			procsErr = err
-			return
-		}
-		if p.coRevokeClassObject, err = getProc(ole32, "CoRevokeClassObject"); err != nil {
-			procsErr = err
-			return
-		}
-		if p.propVariantClear, err = getProc(ole32, "PropVariantClear"); err != nil {
-			procsErr = err
-			return
-		}
-		if p.roInitialize, err = getProc(combase, "RoInitialize"); err != nil {
-			procsErr = err
-			return
-		}
-		if p.roUninitialize, err = getProc(combase, "RoUninitialize"); err != nil {
-			procsErr = err
-			return
-		}
-		if p.roGetActivationFactory, err = getProc(combase, "RoGetActivationFactory"); err != nil {
-			procsErr = err
-			return
-		}
-		if p.roActivateInstance, err = getProc(combase, "RoActivateInstance"); err != nil {
-			procsErr = err
-			return
-		}
-		if p.windowsCreateString, err = getProc(combase, "WindowsCreateString"); err != nil {
-			procsErr = err
-			return
-		}
-		if p.windowsDeleteString, err = getProc(combase, "WindowsDeleteString"); err != nil {
-			procsErr = err
-			return
-		}
-		if p.regCreateKeyExW, err = getProc(advapi32, "RegCreateKeyExW"); err != nil {
-			procsErr = err
-			return
-		}
-		if p.regSetValueExW, err = getProc(advapi32, "RegSetValueExW"); err != nil {
-			procsErr = err
-			return
+		for _, b := range bindings {
+			addr, perr := getProc(b.dll, b.name)
+			if perr != nil {
+				procsErr = perr
+				return
+			}
+			*b.dst = addr
 		}
 		procs = p
 	})

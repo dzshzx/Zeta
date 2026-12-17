@@ -222,6 +222,15 @@ func (r *Runtime) ReplyInitializeSuccess(reqID string, resp map[string]any, pend
 	})
 }
 
+// ReplyTaskOutput 写出标准的 get_task_output 成功控制应答。
+func (r *Runtime) ReplyTaskOutput(reqID, text string, total int64, truncated bool) {
+	r.ReplyControlSuccess(reqID, map[string]any{
+		"output":      text,
+		"total_bytes": total,
+		"truncated":   truncated,
+	})
+}
+
 // ReplyContextUsage 写出标准的 get_context_usage 控制应答。
 func (r *Runtime) ReplyContextUsage(reqID, model string, windowSize, contextTokens int64) {
 	res := map[string]any{

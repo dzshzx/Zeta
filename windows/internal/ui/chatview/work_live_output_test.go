@@ -67,7 +67,7 @@ func TestWorkStepLiveCommandOutputWatchLifecycle(t *testing.T) {
 		t.Fatalf("展开后订阅不对：%v", calls)
 	}
 	outputs["cmd-1"] = tasks.Output{
-		Text:       "\x1b[32mPASS\x1b[0m helper/conv\n",
+		Text:       "PASS helper/conv\n",
 		TotalBytes: 20480,
 		Truncated:  true,
 	}

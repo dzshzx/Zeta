@@ -426,7 +426,6 @@ func (c *Conversation) endTurnState() {
 	clear(c.contextNotes)
 	c.shellInput = ""
 	c.interruptRequested = false
-	c.clearLivePlan()
 	c.r.FinishTurnAt(false, c.deps.now())
 	c.subagents.processEnded()
 	c.taskOutputsProcessEnded()

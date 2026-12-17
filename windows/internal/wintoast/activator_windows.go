@@ -130,7 +130,7 @@ func comObjRelease(this *comObject) uintptr {
 	return uintptr(n)
 }
 
-func cfQueryInterface(this *comObject, riid *GUID, ppv *uintptr) uintptr {
+func queryInterfaceImpl(this *comObject, riid *GUID, ppv *uintptr, targetIID GUID) uintptr {
 	defer func() { _ = recover() }()
 	if ppv == nil {
 		return ePointer
@@ -139,12 +139,16 @@ func cfQueryInterface(this *comObject, riid *GUID, ppv *uintptr) uintptr {
 	if this == nil || riid == nil {
 		return ePointer
 	}
-	if riid.Equal(iidIUnknown) || riid.Equal(iidIClassFactory) {
+	if riid.Equal(iidIUnknown) || riid.Equal(targetIID) {
 		this.refCount.Add(1)
 		*ppv = uintptr(unsafe.Pointer(this))
 		return sOK
 	}
 	return eNoInterface
+}
+
+func cfQueryInterface(this *comObject, riid *GUID, ppv *uintptr) uintptr {
+	return queryInterfaceImpl(this, riid, ppv, iidIClassFactory)
 }
 
 func cfCreateInstance(this *comObject, pUnkOuter uintptr, riid *GUID, ppv *uintptr) uintptr {
@@ -172,20 +176,7 @@ func cfLockServer(_ *comObject, _ uintptr) uintptr {
 }
 
 func actQueryInterface(this *comObject, riid *GUID, ppv *uintptr) uintptr {
-	defer func() { _ = recover() }()
-	if ppv == nil {
-		return ePointer
-	}
-	*ppv = 0
-	if this == nil || riid == nil {
-		return ePointer
-	}
-	if riid.Equal(iidIUnknown) || riid.Equal(iidINotificationActivationCallback) {
-		this.refCount.Add(1)
-		*ppv = uintptr(unsafe.Pointer(this))
-		return sOK
-	}
-	return eNoInterface
+	return queryInterfaceImpl(this, riid, ppv, iidINotificationActivationCallback)
 }
 
 func actActivate(this *comObject, appUserModelId, invokedArgs *uint16, _, _ uintptr) uintptr {

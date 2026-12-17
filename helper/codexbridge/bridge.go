@@ -832,11 +832,7 @@ func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
 		return
 	}
 	text, total, truncated := tr.tailOutput(maxTaskOutputBytes)
-	b.ReplyControlSuccess(reqID, map[string]any{
-		"output":      text,
-		"total_bytes": total,
-		"truncated":   truncated,
-	})
+	b.ReplyTaskOutput(reqID, text, total, truncated)
 }
 
 func (b *bridge) controlEndSession(reqID string) {
