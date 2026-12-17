@@ -95,6 +95,7 @@ func (b *winBackend) Close() error {
 	}
 	select {
 	case err := <-reply:
+		<-done
 		return err
 	case <-done:
 		return nil

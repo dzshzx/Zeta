@@ -603,13 +603,16 @@ func fullSeedZstSubagentState(cleanPath, codexDir, sid string, stopLine int64, i
 	}
 	data := raw
 	hasPrompt := false
-	for i := int64(0); i < stopLine && len(data) > 0; i++ {
+	var scanned int64
+	allNewline := true
+	for ; scanned < stopLine && len(data) > 0; scanned++ {
 		nl := bytes.IndexByte(data, '\n')
 		var line []byte
 		if nl >= 0 {
 			line, data = data[:nl], data[nl+1:]
 		} else {
 			line, data = data, nil
+			allNewline = false
 		}
 		defaultSubagentMetrics.stateSeedLines.Add(1)
 		b.consumeRaw(line, 0)
@@ -620,6 +623,9 @@ func fullSeedZstSubagentState(cleanPath, codexDir, sid string, stopLine int64, i
 		b.tl.Owners = b.tl.Owners[:0]
 	}
 	clearPendingViewResults(b)
+	if scanned < stopLine || !allNewline {
+		st = fsutil.FileStat{}
+	}
 	return subagentSeedOutcome{
 		builder:     b,
 		hasPrompt:   hasPrompt,

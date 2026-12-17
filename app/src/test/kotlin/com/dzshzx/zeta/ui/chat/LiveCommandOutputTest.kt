@@ -411,5 +411,12 @@ class LiveCommandOutputTest : ComposeUiTest() {
         assertTrue(safeTail.startsWith("…\n"))
         assertFalse(Character.isLowSurrogate(safeTail[2]))
         assertEquals("…\n" + "b".repeat(3999), safeTail)
+
+        // 非尾部截断边界刚好落在高代理上时回退 1 位，避免末尾残留孤立高代理
+        val headOnSurrogate = "a".repeat(3999) + emoji + "b".repeat(100)
+        val safeHead = clipMonoBlockText(headOnSurrogate, tail = false)
+        assertTrue(safeHead.endsWith("\n…"))
+        assertFalse(Character.isHighSurrogate(safeHead[safeHead.length - 3]))
+        assertEquals("a".repeat(3999) + "\n…", safeHead)
     }
 }
