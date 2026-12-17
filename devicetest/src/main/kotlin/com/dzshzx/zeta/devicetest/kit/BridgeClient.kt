@@ -45,7 +45,7 @@ object BridgeClient {
     fun talk(client: String, vararg calls: JSONObject): Replies = start(client, *calls).await()
 
     /**
-     * 和 [talk] 一样，只是连入口的命令换成 [command]：它从标准输入读请求、往标准输出写应答（比如在 Debian 里以普通用户跑拷过去的 [BIN]）。
+     * 和 [talk] 一样，只是连入口的命令换成 [command]：它从标准输入读请求、往标准输出写应答（比如以 Android 非 root 身份跑 [BIN]）。
      * [Replies.helper] 里有它的退出码和错误输出。
      */
     fun talkWith(command: String, vararg calls: JSONObject): Replies = open(command, calls).await()

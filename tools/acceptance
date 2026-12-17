@@ -45,7 +45,6 @@ overlay='bridge-capsule capsule-live overlays-cold result-card'
 assistant='assistant assistant-chat-window'
 phone='local-chat phone-bridge phone-gate phone-tool-gaps'
 composer='local-chat composer-camera ime-menu textfield-cursor'
-disk='disk-image-convert disk-image-maintain disk-image-page'
 rules=(
   # 进了仓但影响不到测试版和仪器测试的：其余的说明文件、检查脚本、单元测试代码
   '*.md|'
@@ -101,10 +100,7 @@ rules=(
   "$P/core/schedule/*|$process"
   "$P/ZetaApp.kt|$process"
   "$P/phone/ZetaAccessibilityService.kt|$process $overlay"
-  # 磁盘镜像
-  "app/src/main/assets/zeta_image_android.sh|$disk"
-  "$P/core/DiskImage.kt|$disk"
-  "$P/ui/setup/DiskImageScreen.kt|$disk"
+  # 资源脚本
   "app/src/main/assets/*|$process"
   # 存在设备上的数据：设置、置顶、排序、草稿、常用指令
   "hub/settings/*|$stored"

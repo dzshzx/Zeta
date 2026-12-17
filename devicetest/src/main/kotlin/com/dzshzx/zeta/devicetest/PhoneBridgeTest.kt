@@ -18,9 +18,9 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * 手机工具的外部入口（phone/PhoneBridge.kt）：工作站上的 Claude Code 经 `sudo zeta-helper phone-mcp <包名> <标识>` 用手机工具。
- * 以 root 跑测试版 APK 里带的那份 zeta-helper（这棵树编出的），一次调用连一次（像工作站上那样）：打开应用、重连后读屏，读到的是后台屏幕上的那个应用； Debian
- * 里的普通用户连，套接字按对方身份（peerCredentials）拒绝。
+ * 手机工具的外部入口（phone/PhoneBridge.kt）：工作站上的 Claude Code 经 `zeta-helper phone-mcp <包名> <标识>` 以 root
+ * 身份用手机工具。以 root 跑测试版 APK 里带的那份 zeta-helper（这棵树编出的），一次调用连一次（像工作站上那样）：打开应用、重连后读屏，
+ * 读到的是后台屏幕上的那个应用；Android 非 root 身份（shell，UID 2000）连，套接字按对方身份（peerCredentials）拒绝。
  * 按客户端标识各给一份手机工具、后台屏幕满了腾哪块由单元测试覆盖（BridgeClientsTest、ScreenRoomTest）， 一行一条的转发由 PhoneBridgeTest（app
  * 的单元测试）覆盖。
  */
@@ -37,9 +37,7 @@ class PhoneBridgeTest {
             refusesOrdinaryUser()
             waitUntil("最后一个调用结束、停留过后胶囊收起", 10_000) { !Zeta.hasWindow("ZetaCapsule") }
         } finally {
-            Device.run(
-                "am force-stop $SETTINGS_APP; rm -f ${Zeta.ROOTFS}$DEBIAN_HELPER",
-            )
+            Device.run("am force-stop $SETTINGS_APP")
         }
     }
 
@@ -78,22 +76,29 @@ class PhoneBridgeTest {
     }
 
     private fun refusesOrdinaryUser() {
-        val user = Zeta.linuxUser
         BridgeClient.install()
-        Device.sh(
-            "cp ${BridgeClient.BIN} ${Zeta.ROOTFS}$DEBIAN_HELPER && chmod 755 ${Zeta.ROOTFS}$DEBIAN_HELPER",
-        )
+        val appPid = Zeta.pid() ?: throw AssertionError("测试版未运行，无法核对服务端拒连日志")
+        val since = Device.sh("date +%s").trim()
         val r =
             BridgeClient.talkWith(
-                    "chroot ${Zeta.ROOTFS} /usr/sbin/runuser -u $user -- /bin/sh -c '/usr/bin/id -u >&2; exec $DEBIAN_HELPER phone-mcp ${Zeta.PKG}'",
+                    "su $NON_ROOT_UID -c ${Device.q("id -u >&2; exec ${BridgeClient.BIN} phone-mcp ${Zeta.PKG}")}",
                     BridgeClient.listTools(2),
                 )
                 .helper
         val uid = r.err.lineSequence().firstOrNull()?.trim()
-        assertTrue("没能以 Linux 用户 $user 的身份跑 zeta-helper：$r", uid?.toIntOrNull() != null)
-        assertNotEquals("普通用户这一次是以 root 跑的：$r", "0", uid)
-        assertFalse("普通用户这一次没连上入口，测不到拒绝：$r", r.err.contains("连不上"))
-        assertEquals("普通用户连上入口还收到了应答：$r", "", r.out.trim())
+        assertTrue(
+            "没能以 Android 非 root 身份（uid=$NON_ROOT_UID）跑 zeta-helper：$r",
+            uid?.toIntOrNull() != null,
+        )
+        assertNotEquals("非 root 用例这次是以 root 跑的：$r", "0", uid)
+        assertEquals("zeta-helper 未正常启动或未能连上入口（非服务端拒连断开）：$r", 0, r.code)
+        assertFalse("非 root 身份这次没连上入口，测不到服务端拒绝：$r", r.err.contains("连不上"))
+        assertEquals("非 root 身份连上入口还收到了应答：$r", "", r.out.trim())
+        val refused = Device.run("logcat -d -t '$since.000' --pid=$appPid -s ZetaPhoneBridge").out
+        assertTrue(
+            "服务端日志里没有记录拒绝 uid $uid 的连接（可能未实际连上套接字）：$refused",
+            refused.contains("拒绝 uid $uid 的连接"),
+        )
     }
 
     private fun talk(vararg calls: JSONObject): BridgeClient.Replies =
@@ -103,7 +108,7 @@ class PhoneBridgeTest {
         }
 
     private companion object {
-        const val DEBIAN_HELPER = "/tmp/zeta-bridge-helper"
+        const val NON_ROOT_UID = 2000
         const val KEY = "bridge-test"
     }
 }

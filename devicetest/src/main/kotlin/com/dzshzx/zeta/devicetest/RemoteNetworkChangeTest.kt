@@ -3,45 +3,51 @@ package com.dzshzx.zeta.devicetest
 import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
-import com.dzshzx.zeta.devicetest.kit.LoopbackHost
+import com.dzshzx.zeta.devicetest.kit.FakeLog
+import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.turn
-import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
 import org.json.JSONObject
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 /**
- * 手机换网络时，Zeta 关掉经 Debian 连远程主机的 ssh 主连接：侧栏切到设备自己的 Debian（经 Debian 的 OpenSSH，同 [RemoteHostTest]），等
- * Debian 里有了 Zeta 的 ControlMaster 主连接，开关一次飞行模式（系统的默认网络回调报断网、恢复），核对 Zeta 自己关掉了这条主连接（连的是
- * 127.0.0.1，换网络本身断不了它，主连接没了只能是 Zeta 关的）。开关飞行模式会断掉设备的网络，只在模拟器上跑。
- *
- * 只留手机系统这一段：系统网络回调 → 中枢 drop_all → 主连接被关。哪些回调要断开重连由 NetworkChangeTest 测；关掉主连接、重连后接回同一个托管进程、下一轮答完，由
- * Go 的 hub/remote_e2e_linux_test.go（TestConversationViaDebianOpenSSH）测。
+ * 手机换网络后，Zeta 断掉旧直连 SSH 会话并自动恢复：侧栏切到隔离的远程直连测试主机（[RemoteHost]），先跑完第一轮确认连接建立，开关一次飞行模式
+ * （系统的默认网络回调报断网、恢复），再发第二轮并核对重连后正常答完。开关飞行模式会断掉设备的网络，只在模拟器上跑。
  */
 @ColdStart
 class RemoteNetworkChangeTest {
     @get:Rule val zeta = ZetaRule()
 
     @Test
-    fun airplaneModeDropsControlMaster() {
-        FakeClaude.play(turn("假 Claude · 远程", Step.text("远程主机上的假 Claude 答一轮。")))
-        LoopbackHost.use("r-phonetest", via = "debian")
+    fun airplaneModeReconnectsDirectSession() {
+        FakeClaude.play(
+            turn("假 Claude · 断网前", Step.text("断网前的第一轮回答。")),
+            turn("假 Claude · 恢复后", Step.text("恢复后的第二轮回答。")),
+        )
+        RemoteHost.use("r-phonetest")
         try {
             Zeta.coldStart()
-            val before =
-                waitFor("Debian 里有 Zeta 的 ssh 主连接（经 Debian 的 OpenSSH 连那台主机）", 30_000, 300) {
-                    LoopbackHost.controlMasters().ifEmpty { null }
-                }
+            RemoteHost.authorizeZetaKey()
+            val log = FakeLog()
+
+            Zeta.send("net-before")
+            val first = log.awaitResult(1, 30_000)
+            assertFalse("断网前第一轮不该出错：$first", first.getBoolean("is_error"))
+
             toggleAirplaneMode()
-            waitUntil("换网络后原来的主连接 $before 被 Zeta 关掉", 20_000, 300) {
-                before.none(Zeta::alive)
-            }
+
+            Zeta.send("net-after")
+            val second = log.awaitResult(2, 40_000)
+            assertFalse("网络恢复后第二轮不该出错：$second", second.getBoolean("is_error"))
+            assertTrue("网络恢复后第二轮回答不对：$second", second.optString("result").contains("恢复后的第二轮"))
         } finally {
-            LoopbackHost.dropConnections()
+            RemoteHost.dropConnections()
         }
     }
 

@@ -4,13 +4,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 假 Claude（tools/fake-claude/fake-claude.sh，随测试包的 assets 带过来）：测试版的 host-run 看到 Debian 里
+ * 假 Claude（tools/fake-claude/fake-claude.sh，随测试包的 assets 带过来）：测试版的 host-run 看到远程测试主机临时 HOME 里
  * ~/.config/zeta-dev/fake-claude/scenario.jsonl 就起它，按剧本回话，不连模型、不写会话记录。剧本一行一轮，步骤的写法见脚本开头； 用 [turn] 和
  * [Step] 拼。[play] 放剧本，[mark] 放下剧本里 `{"wait": 名字}` 等的标记，[off] 撤下（测试结束时 [ZetaRule] 撤）。
  */
 object FakeClaude {
     val dir: String
-        get() = "${Zeta.home}/.config/zeta-dev/fake-claude"
+        get() = "${RemoteHost.home}/.config/zeta-dev/fake-claude"
 
     private val script: ByteArray by lazy {
         Device.instrumentation.context.assets.open("fake-claude.sh").use { it.readBytes() }
@@ -18,28 +18,29 @@ object FakeClaude {
 
     /** 之后测试版起的对话都用按 [turns] 回话的假 Claude，进度从第一轮算起。 */
     fun play(vararg turns: JSONObject) {
-        val cfg = "${Zeta.home}/.config/zeta-dev"
-        Device.sh(
-            "rm -rf $dir/marks $dir/scenario.jsonl.turn $dir/scenario.jsonl && mkdir -p $dir/marks",
+        RemoteHost.preflight()
+        val d = Device.q(dir)
+        RemoteHost.sh(
+            "rm -rf $d/marks $d/scenario.jsonl.turn $d/scenario.jsonl && mkdir -p $d/marks",
         )
-        Device.writeFile("$dir/fake-claude.sh", script, mode = "755")
-        Device.writeFile(
+        RemoteHost.writeFile("$dir/fake-claude.sh", script, mode = "755")
+        RemoteHost.writeFile(
             "$dir/scenario.jsonl.tmp",
             turns.joinToString("") { "$it\n" }.toByteArray(),
         )
-        // 文件是 root 写的：交给 Linux 用户（假 Claude 以他的身份跑，要在这里记进度）
-        Device.sh(
-            "o=$(stat -c %u:%g ${Zeta.home}) && chown \$o $cfg && chown -R \$o $dir && mv $dir/scenario.jsonl.tmp $dir/scenario.jsonl",
-        )
+        RemoteHost.sh("mv $d/scenario.jsonl.tmp $d/scenario.jsonl")
     }
 
     fun mark(name: String) {
-        Device.sh("[ -d $dir/marks ] && touch $dir/marks/$name")
+        val d = Device.q(dir)
+        val m = Device.q("$dir/marks/$name")
+        RemoteHost.sh("[ -d $d/marks ] && touch $m")
     }
 
     /** 撤下假 Claude：之后起的是真的 claude，闲着的假 Claude 看到剧本没了自己退出。 */
     fun off() {
-        Device.sh("rm -rf $dir")
+        if (!RemoteHost.configured) return
+        RemoteHost.sh("rm -rf ${Device.q(dir)}")
     }
 }
 
@@ -70,34 +71,38 @@ object Step {
 }
 
 /**
- * 这次测试里假 Claude 的托管日志（[Zeta.hosts] 下某个对话的 out.jsonl）。只认比 [since]（设备上的一个文件，[ZetaRule] 在测试开头放）新的、
- * 起的是假 Claude 的那几份，其中已经答过一轮的优先：中枢查模型清单时会另起一个不发消息的假 Claude，对话答出第一轮之前选中的可能是它， 所以在那之前每次都重新找。
+ * 这次测试里假 Claude 的托管日志（[RemoteHost.hostsDir] 下某个对话的 out.jsonl）。只认比 [since]（远端上的记号文件，[ZetaRule]
+ * 在测试开头放）新的、起的是假 Claude 的那几份，其中已经答过一轮的优先：中枢查模型清单时会另起一个不发消息的假 Claude，对话答出第一轮之前选中的可能是它， 所以在那之前每次都重新找。
  */
-class FakeLog(private val since: String = ZetaRule.MARK) {
+class FakeLog(private val since: String = RemoteHost.MARK) {
     var path: String? = null
         private set
 
     /**
-     * 日志里带 `"type":"<type>"` 的各行，一条 shell 读完：已经认定的日志里有这种行就直接读它；还没有时重新找一遍日志（[path] 跟着换）再读。 找的规则见类说明。
+     * 日志里带 `"type":"<type>"` 的各行，一条远端 shell 读完：已经认定的日志里有这种行就直接读它；还没有时重新找一遍日志（[path] 跟着换）再读。
+     * 找的规则见类说明。
      */
     private fun read(type: String): List<JSONObject> {
         val pattern = "'\"type\":\"$type\"'"
+        val hostsQ = Device.q(RemoteHost.hostsDir)
+        val sinceQ = Device.q(since)
+        val pathQ = Device.q(path.orEmpty())
         val lines =
-            Device.run(
+            RemoteHost.run(
                     """
-                    p=${path.orEmpty()}
-                    if [ -z "${'$'}p" ] || ! grep -q $pattern "${'$'}p"; then
-                      set -- ${'$'}(find ${Zeta.hosts} -mindepth 2 -maxdepth 2 -name out.jsonl -newer $since 2>/dev/null)
-                      [ ${'$'}# -gt 0 ] && set -- ${'$'}(grep -l '"fake_claude":true' "${'$'}@")
+                    p=$pathQ
+                    if [ -z "${'$'}p" ] || ! grep -q $pattern "${'$'}p" 2>/dev/null; then
+                      set -- ${'$'}(find $hostsQ -mindepth 2 -maxdepth 2 -name out.jsonl -newer $sinceQ 2>/dev/null)
+                      [ ${'$'}# -gt 0 ] && set -- ${'$'}(grep -l '"fake_claude":true' "${'$'}@" 2>/dev/null)
                       if [ ${'$'}# -gt 0 ]; then
-                        answered=${'$'}(grep -l '"type":"result"' "${'$'}@")
+                        answered=${'$'}(grep -l '"type":"result"' "${'$'}@" 2>/dev/null)
                         [ -z "${'$'}answered" ] || set -- ${'$'}answered
                         p=${'$'}(ls -t "${'$'}@" | head -n 1)
                       fi
                     fi
                     [ -n "${'$'}p" ] || exit 0
                     echo "@@path ${'$'}p"
-                    grep $pattern "${'$'}p"
+                    grep $pattern "${'$'}p" || true
                     true
                     """
                         .trimIndent(),
@@ -129,10 +134,10 @@ class FakeLog(private val since: String = ZetaRule.MARK) {
             read(type).firstOrNull()
         }
 
-    /** 托管这次对话的进程（假 Claude）的进程号，记在日志所在目录的 meta.json 里；还没找到日志或没有这个文件时为 null。 */
+    /** 托管这次对话的进程（假 Claude）在远端主机上的进程号，记在日志所在目录的 meta.json 里；还没找到日志或没有这个文件时为 null。 */
     fun hostPid(): Int? {
         val dir = path?.substringBeforeLast('/') ?: return null
-        val text = Device.run("cat $dir/meta.json").out.trim()
+        val text = RemoteHost.run("cat ${Device.q("$dir/meta.json")} 2>/dev/null").out.trim()
         if (text.isEmpty()) return null
         return runCatching { JSONObject(text).optInt("pid").takeIf { it > 0 } }.getOrNull()
     }

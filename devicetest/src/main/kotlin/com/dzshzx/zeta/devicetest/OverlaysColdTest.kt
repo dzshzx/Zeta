@@ -2,6 +2,7 @@ package com.dzshzx.zeta.devicetest
 
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
@@ -110,6 +111,7 @@ class OverlaysColdTest {
                         .put("id", ID)
                         .put("name", "假冷启动悬浮层")
                         .put("prompt", "fake-overlays-cold")
+                        .put("backend", RemoteHost.DEFAULT_ID)
                         .put("rule", JSONObject().put("kind", "daily").put("time", "03:00"))
                         .put("enabled", true)
                         .put("newSession", true)

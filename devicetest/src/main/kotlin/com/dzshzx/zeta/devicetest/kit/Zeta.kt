@@ -29,15 +29,6 @@ object Zeta {
 
     const val GREETING = "开始新对话"
 
-    /** 设备 Debian 的根目录、Zeta 用的 Linux 用户（tools/devicetest 按本机配置传进来）和他的家目录。 */
-    const val ROOTFS = "/data/local/zeta/debian/rootfs"
-    val linuxUser: String by lazy { Device.arg("linuxUser") ?: "zeta" }
-    val home: String
-        get() = "$ROOTFS/home/$linuxUser"
-
-    val hosts: String
-        get() = "$home/.cache/zeta-dev/hosts"
-
     fun forceStop() {
         Device.sh("am force-stop $PKG")
     }
