@@ -34,12 +34,19 @@ func init() {
 			err    error
 		}
 		done := make(chan result, 1)
-		c.Do(func() {
+		if !c.doOK(func() {
 			c.hub.OpenBackground(p, func(convID string, err error) {
 				done <- result{convID: convID, err: err}
 			})
-		})
-		r := <-done
+		}) {
+			return nil, errClosed
+		}
+		var r result
+		select {
+		case r = <-done:
+		case <-c.loopDone: // 打开途中核心关了，没人再回调
+			return nil, errClosed
+		}
 		if r.err != nil {
 			return nil, r.err
 		}
