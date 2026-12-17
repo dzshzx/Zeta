@@ -145,8 +145,7 @@ func extractChildThreadID(codexDir, output string) string {
 	return ""
 }
 
-func buildSubagentFound(codexDir, id, path string, spec subagentCallSpec) SubagentFound {
-	meta := inspectChildRollout(codexDir, id, path)
+func buildSubagentFoundFromMeta(codexDir, id, path string, meta conv.SubagentMeta, spec subagentCallSpec) SubagentFound {
 	if meta.AgentType == "" {
 		meta.AgentType = spec.agentType
 	}
@@ -162,26 +161,18 @@ func buildSubagentFound(codexDir, id, path string, spec subagentCallSpec) Subage
 	return SubagentFound{Path: path, Meta: meta}
 }
 
-func inspectChildRollout(codexDir, id, path string) conv.SubagentMeta {
+func subagentMetaFromScan(id string, sc *codexRolloutScan) conv.SubagentMeta {
 	meta := conv.SubagentMeta{AgentID: id}
-	rr, err := openRollout(path)
-	if err != nil {
+	if sc == nil {
 		return meta
 	}
-	defer rr.Close()
-
-	state := codexMetaScan{pendingTools: map[string]bool{}}
-	for {
-		raw, rerr := rr.nextLine()
-		if rerr != nil {
-			break
-		}
-		var rl rolloutLine
-		if json.Unmarshal(raw, &rl) != nil {
-			continue
-		}
-		state.apply(&meta, rl)
-	}
+	meta.AgentType = sc.metaRole
+	meta.Description = sc.metaNickname
+	meta.Model = sc.model
+	meta.Effort = sc.effort
+	meta.Finished = sc.completed
+	meta.Stopped = sc.aborted
+	meta.Failed = sc.failed
 	if isActiveCodexHolder(id) {
 		meta.Finished = false
 	}
@@ -195,104 +186,6 @@ func isActiveCodexHolder(id string) bool {
 		}
 	}
 	return false
-}
-
-type codexMetaScan struct {
-	own          ownLines
-	inTurn       bool
-	pendingTools map[string]bool
-}
-
-func (s *codexMetaScan) apply(meta *conv.SubagentMeta, rl rolloutLine) {
-	if s.own.skips(rl) {
-		return
-	}
-	switch rl.Type {
-	case "session_meta":
-		var sm sessionMetaPayload
-		if json.Unmarshal(rl.Payload, &sm) == nil {
-			role, nick := parseSubagentSource(sm.Source)
-			meta.AgentType = cmp.Or(meta.AgentType, role, sm.AgentRole)
-			meta.Description = cmp.Or(meta.Description, nick, sm.AgentNickname)
-		}
-	case "turn_context":
-		var tc turnContextPayload
-		if json.Unmarshal(rl.Payload, &tc) == nil {
-			if tc.Model != "" {
-				meta.Model = tc.Model
-			}
-			if tc.Effort != "" {
-				meta.Effort = tc.Effort
-			}
-		}
-	case "event_msg":
-		s.applyEventMsg(meta, rl.Payload)
-	case "response_item":
-		s.applyResponseItem(meta, rl.Payload)
-	}
-}
-
-func (s *codexMetaScan) applyEventMsg(meta *conv.SubagentMeta, payload json.RawMessage) {
-	var ev codexTreeEventPayload
-	if json.Unmarshal(payload, &ev) != nil {
-		return
-	}
-	switch ev.Type {
-	case "task_started":
-		s.inTurn = true
-		clearCodexMetaOutcome(meta)
-	case "user_message":
-		clearCodexMetaOutcome(meta)
-	case "task_complete":
-		s.inTurn = false
-		failed := ev.Error.text() != ""
-		meta.Finished, meta.Stopped, meta.Failed = !failed, false, failed
-	case "turn_aborted":
-		s.inTurn = false
-		meta.Finished, meta.Stopped, meta.Failed = false, true, false
-	case "error":
-		if ev.WillRetry {
-			return
-		}
-		s.inTurn = false
-		meta.Finished, meta.Stopped, meta.Failed = false, false, true
-	case "turn_failed", "task_failed":
-		s.inTurn = false
-		meta.Finished, meta.Stopped, meta.Failed = false, false, true
-	}
-}
-
-func (s *codexMetaScan) applyResponseItem(meta *conv.SubagentMeta, payload json.RawMessage) {
-	var ri responseItemPayload
-	if json.Unmarshal(payload, &ri) != nil {
-		return
-	}
-	switch ri.Type {
-	case "function_call", "custom_tool_call":
-		if ri.CallID != "" {
-			s.pendingTools[ri.CallID] = true
-		}
-		clearCodexMetaOutcome(meta)
-	case "function_call_output", "custom_tool_call_output":
-		delete(s.pendingTools, ri.CallID)
-	case "web_search_call", "local_shell_call", "image_generation_call", "mcp_call", "mcp_tool_call":
-		clearCodexMetaOutcome(meta)
-	case "message":
-		if ri.Role == "user" && !isInternalUserContext(extractContentText(ri.Content)) {
-			clearCodexMetaOutcome(meta)
-		} else if ri.Role == "assistant" && extractContentText(ri.Content) != "" {
-			meta.Failed = false
-			if !s.inTurn && len(s.pendingTools) == 0 {
-				meta.Finished = true
-			}
-		}
-	}
-}
-
-func clearCodexMetaOutcome(meta *conv.SubagentMeta) {
-	meta.Finished = false
-	meta.Stopped = false
-	meta.Failed = false
 }
 
 func parseSubagentSource(raw json.RawMessage) (role, nickname string) {
