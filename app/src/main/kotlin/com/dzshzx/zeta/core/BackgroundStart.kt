@@ -64,10 +64,9 @@ internal enum class OpenRoute {
         fun choose(
             foreground: Boolean,
             backgroundStartAllowed: Boolean?,
-            root: Boolean,
         ): OpenRoute =
             when {
-                foreground || backgroundStartAllowed == true || !root -> PendingIntent
+                foreground || backgroundStartAllowed == true -> PendingIntent
                 backgroundStartAllowed == false -> Root
                 else -> PendingIntentThenRoot
             }

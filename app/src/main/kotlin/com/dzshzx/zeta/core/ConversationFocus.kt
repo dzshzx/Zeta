@@ -66,17 +66,13 @@ internal class ConversationFocus(
 
     /**
      * 有 MIUI 的“后台弹出界面”权限（或 Zeta 本来就在前台）就直接用 PendingIntent；确定没有就直接经 root 打开，
-     * 不先试一次、等它被悄悄拦下；读不到这项权限时才先试 PendingIntent，等一会儿还没到前台再经 root。
+     * 不先试一次、等它被悄悄拦下；读不到这项权限时才先试 PendingIntent，等一会儿还没到前台再经 root。 没有 root 时只剩 PendingIntent 一条路；查
+     * root 要起 su，可能等用户授权，放在后台线程上。
      */
     override fun openInZeta() {
         val key = conversation.openKey
         val display = settings.phoneDisplay
-        val route =
-            OpenRoute.choose(
-                conversations.foreground,
-                BackgroundStart.allowed(context),
-                root = hasRoot(),
-            )
+        val route = OpenRoute.choose(conversations.foreground, BackgroundStart.allowed(context))
         if (route != OpenRoute.Root) MainActivity.openConversation(context, key, display)
         if (route == OpenRoute.PendingIntent) return
         thread(name = "zeta-open", isDaemon = true) {
@@ -84,7 +80,8 @@ internal class ConversationFocus(
                 Thread.sleep(OPEN_FALLBACK_MS)
                 if (conversations.foreground) return@thread
             }
-            MainActivity.openConversationAsRoot(context, key, display)
+            if (hasRoot()) MainActivity.openConversationAsRoot(context, key, display)
+            else if (route == OpenRoute.Root) MainActivity.openConversation(context, key, display)
         }
     }
 

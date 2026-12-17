@@ -30,6 +30,9 @@ sealed interface Checked {
     data class Ok(val value: JsonElement) : Checked
 
     data class Bad(val reason: String) : Checked
+
+    /** 没有可导入的内容：现有的不动，也不列进「跳过」。 */
+    data object Nothing : Checked
 }
 
 /**
@@ -310,6 +313,7 @@ object SettingsBackupCore {
             when (checked) {
                 is Checked.Ok -> values[spec.key] = checked.value
                 is Checked.Bad -> skipped += BackupSkip(spec.key, checked.reason)
+                Checked.Nothing -> Unit
             }
         }
     }
@@ -417,6 +421,10 @@ object SettingsBackupCore {
                 return Checked.Bad(Strings.settingsBackupBadSessionId())
             raw.takeIf { '/' in it } // 没有设备前缀的是旧版手机 Linux 里的会话
         }
+        // 空清单不导入：旧版备份从不带远程设备的置顶，照它写会清掉还没存到主机上的那些
+        if (ids.isEmpty())
+            return if (array.isEmpty()) Checked.Nothing
+            else Checked.Bad(Strings.settingsBackupOnlyPhoneLinux())
         return Checked.Ok(
             buildJsonArray { ids.distinct().sorted().forEach { add(JsonPrimitive(it)) } },
         )

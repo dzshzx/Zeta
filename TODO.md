@@ -10,7 +10,7 @@
 ## 接下来做
 
 - [ ] **代码与文件引用（链接、反引号路径、带 `:行号` 裸路径）在流式、定稿、弹窗与产物文档中全可点击，两端支持目标行范围自动跳转标亮并补齐 Android 行号列与语法高亮。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
-- [ ] **补齐 Windows WebP/BMP 图片解码、聊天本地 SVG 与产物文档内嵌图片直接渲染，并支持本地音视频在应用内直接播放。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
+- [ ] **补齐聊天本地 SVG 与产物文档内嵌图片直接渲染，并支持本地音视频在应用内直接播放。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
 - [ ] **对话与文档原生渲染 Mermaid 图表（支持缩放、保存与切源码）及 `carousel` 左右翻页轮播卡片。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
 - [ ] **识别内嵌交互小网页标记展示为预览卡片，并在沙盒网页预览默认白名单放行常用公共前端库 CDN。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
 - [ ] **支持 CSV/TSV 固定表头表格预览、`.zip`/`.tar.gz` 目录树直接浏览，以及 Office 等二进制文件一键用外部默认应用打开。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)

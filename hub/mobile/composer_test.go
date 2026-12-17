@@ -687,13 +687,16 @@ func TestDraftsAndComposerRoutesReturnErrorAfterClose(t *testing.T) {
 		{"composer.upload", map[string]any{"backend": "local", "local": "/tmp/a", "name": "a"}},
 		{"composer.remove_upload", map[string]string{"backend": "local", "path": "/tmp/a"}},
 		{"composer.check_paths", map[string]any{"backend": "local", "paths": []string{"/tmp/a"}}},
+		{"core", map[string]any{"backend": "r-1", "method": "storage.report"}},
+		{"device.setcwd", map[string]string{"id": "r-1", "cwd": "/tmp"}},
+		{"bg.open_and_send", map[string]string{"backend": "r-1", "text": "x"}},
 	}
 	for _, tc := range cases {
 		var gotErr error
 		raw, _ := json.Marshal(tc.params)
 		c.CallValueWith(tc.method, raw, func(_ any, err error) { gotErr = err })
-		if gotErr == nil {
-			t.Errorf("%s 在 Core.Close() 后应返回错误", tc.method)
+		if gotErr == nil || strings.Contains(gotErr.Error(), "panic") {
+			t.Errorf("%s 在 Core.Close() 后应返回错误，不能 panic：%v", tc.method, gotErr)
 		}
 	}
 }

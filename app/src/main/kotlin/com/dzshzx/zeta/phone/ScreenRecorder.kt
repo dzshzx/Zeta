@@ -10,6 +10,7 @@ import android.media.MediaMuxer
 import android.os.Process
 import android.os.SystemClock
 import android.view.Surface
+import com.dzshzx.zeta.core.AndroidCache
 import com.dzshzx.zeta.core.FileLimits
 import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.hub.HubComposerOps
@@ -87,10 +88,12 @@ internal constructor(
     private var current: Recording? = null
     private var starting: Boolean = false
     private var stopping: Boolean = false
+    private var closed: Boolean = false
 
     /** 开始录 [target]，最长 [limitSeconds] 秒（到点自己停，文件留着等 stop 取）。 */
     fun start(target: RecordTarget, limitSeconds: Int?): JsonObject = toolCall {
         synchronized(stateLock) {
+            if (closed) throw ToolError(CLOSED)
             current?.let { throw ToolError("已经在录（${it.where}）：先用 screen_record action=stop 停下") }
             if (stopping) throw ToolError("上一段录屏正在收尾，请稍后再开始新录屏")
             if (starting) throw ToolError("录屏正在启动，请稍候")
@@ -107,9 +110,15 @@ internal constructor(
                 synchronized(stateLock) { starting = false }
                 throw t
             }
-        synchronized(stateLock) {
-            current = recording
-            starting = false
+        val orphaned =
+            synchronized(stateLock) {
+                starting = false
+                if (!closed) current = recording
+                closed
+            }
+        if (orphaned) {
+            runCatching { recording.abort(sh) }
+            throw ToolError(CLOSED)
         }
         toolText(
             "开始录屏：${recording.where}，最长 $seconds 秒（到点自己停）。做完要录的操作后用 screen_record action=stop 取视频。",
@@ -140,10 +149,11 @@ internal constructor(
         deliver(finished)
     }
 
-    /** 会话销毁时的静默收尾：仅停下录制并清理暂存文件，不上传也不保留。 */
+    /** 会话销毁时的静默收尾：仅停下录制并清理暂存文件，不上传也不保留，之后不再录；正在启动的那一次由 [start] 自己停下。 */
     fun stopQuietly() {
         val recording =
             synchronized(stateLock) {
+                closed = true
                 val active = current ?: return
                 current = null
                 stopping = true
@@ -197,6 +207,8 @@ internal constructor(
             }
         }
 }
+
+private const val CLOSED = "这个会话已经结束，不能录屏"
 
 internal class RecordStaging(
     val id: String,
@@ -282,6 +294,14 @@ internal object ScreenRecording {
         return "[ -s $f ] && chown $ownerUid:$ownerUid $f && chmod 600 $f && stat -c %s $f"
     }
 
+    /** 进程启动时清一次过期的录屏：只在录屏时清的话，最后那几段会一直留着。 */
+    fun cleanupExpiredAsync(context: Context) {
+        val root = File(context.cacheDir, STAGING_DIR_NAME)
+        thread(name = "zeta-record-clean", isDaemon = true) {
+            cleanupExpired(root, System.currentTimeMillis(), LOCAL_RETENTION_MS)
+        }
+    }
+
     /** 清理 [rootDir] 下已过期的录屏暂存目录，跳过 [excludeDir]。 */
     fun cleanupExpired(
         rootDir: File,
@@ -293,22 +313,9 @@ internal object ScreenRecording {
         val cutoff = nowMs - retentionMs
         for (child in children) {
             if (excludeDir != null && child == excludeDir) continue
-            val latestModified = latestModifiedTime(child)
-            if (latestModified <= cutoff) {
+            if (AndroidCache.measure(child.toPath()).newest <= cutoff)
                 runCatching { child.deleteRecursively() }
-            }
         }
-    }
-
-    private fun latestModifiedTime(path: File): Long {
-        var latest = path.lastModified()
-        if (path.isDirectory) {
-            path.listFiles()?.forEach { child ->
-                val t = latestModifiedTime(child)
-                if (t > latest) latest = t
-            }
-        }
-        return latest
     }
 
     /** 编码尺寸：等比缩到长边不超过 [maxEdge]，两边都取 16 的倍数（编码器按 16×16 的块编码）。 */

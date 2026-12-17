@@ -56,7 +56,7 @@ sealed interface AppPage {
     @Serializable data class Artifacts(val conversation: String) : AppPage
 }
 
-/** 盖在聊天页上的页面，从下到上排：后开的在上面，画在上面，返回键先关它。 几页可以同时开着（比如设置上面再开 Linux 环境）。 */
+/** 盖在聊天页上的页面，从下到上排：后开的在上面，画在上面，返回键先关它。 几页可以同时开着（比如设置上面再开文件预览）。 */
 @Stable
 class PageStack(pages: List<AppPage> = emptyList()) {
     var pages by mutableStateOf(pages)

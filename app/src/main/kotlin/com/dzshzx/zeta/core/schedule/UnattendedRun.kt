@@ -35,7 +35,7 @@ data class RunSpec(
     val name: String,
     /** 发给 Claude 的指令（通知触发的已经填好了通知内容）。 */
     val prompt: String,
-    /** 在哪台主机上跑（[com.dzshzx.zeta.core.Backends]）。 */
+    /** 在哪台主机上跑。 */
     val backend: String,
     /** 工作目录；null 用运行那一刻那台主机的默认工作目录。 */
     val cwd: String?,

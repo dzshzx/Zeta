@@ -7,6 +7,7 @@ import (
 	"os"
 	"runtime"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -15,6 +16,10 @@ const (
 	rtClassToastNotification        = "Windows.UI.Notifications.ToastNotification"
 	rtClassToastNotificationManager = "Windows.UI.Notifications.ToastNotificationManager"
 )
+
+const closeTimeout = 2 * time.Second
+
+var errCloseTimeout = errors.New("wintoast: close timed out")
 
 type workerCmdKind int
 
@@ -56,11 +61,21 @@ func (b *winBackend) Remove(tag, group string, done func(error)) {
 	b.send(workerCmd{kind: cmdRemove, tag: tag, group: group, done: done})
 }
 
-// Close 等排在前面的命令做完、COM 类厂反注册后返回。
+// Close 等排在前面的命令做完、COM 类厂反注册后返回；COM 调用卡住时等满 closeTimeout 就放弃：
+// 它在退出流程里跑在主线程上，一直等会留下没有窗口却占着单实例锁的进程，类厂由系统随进程回收。
 func (b *winBackend) Close() error {
-	b.cmdCh <- workerCmd{kind: cmdClose}
-	<-b.exited
-	return nil
+	timeout := time.After(closeTimeout)
+	select {
+	case b.cmdCh <- workerCmd{kind: cmdClose}:
+	case <-timeout:
+		return errCloseTimeout
+	}
+	select {
+	case <-b.exited:
+		return nil
+	case <-timeout:
+		return errCloseTimeout
+	}
 }
 
 // send 只排队：COM 调用卡住时队列会满，这时直接报错，不让界面主线程等。
@@ -100,17 +115,22 @@ func (b *winBackend) runWorker(id Identity, onRawActivate func(appID, invokedArg
 
 	targetID := registerTarget(onRawActivate)
 	cf := newComObject(&cfVtbl, targetID)
-	var cookie uint32
-	clsid := id.CLSIDBytes
+	// 这次调用里 COM 会回调 cf 的方法，回调期间协程栈可能搬走：传给它的两个地址要在堆上、钉住。
+	reg := &struct {
+		clsid  GUID
+		cookie uint32
+	}{clsid: id.CLSIDBytes}
+	var pin runtime.Pinner
+	pin.Pin(reg)
 	hr, _, _ = syscall.SyscallN(
 		p.coRegisterClassObject,
-		uintptr(unsafe.Pointer(&clsid)),
+		uintptr(unsafe.Pointer(&reg.clsid)),
 		uintptr(unsafe.Pointer(cf)),
 		clsctxLocalServer,
 		regclsMultipleUse,
-		uintptr(unsafe.Pointer(&cookie)),
+		uintptr(unsafe.Pointer(&reg.cookie)),
 	)
-	runtime.KeepAlive(&clsid)
+	pin.Unpin()
 	if hrFailed(hr) {
 		unregisterTarget(targetID)
 		releaseComObject(cf)
@@ -119,7 +139,7 @@ func (b *winBackend) runWorker(id Identity, onRawActivate func(appID, invokedArg
 	}
 
 	cleanupCOM := func() {
-		_, _, _ = syscall.SyscallN(p.coRevokeClassObject, uintptr(cookie))
+		_, _, _ = syscall.SyscallN(p.coRevokeClassObject, uintptr(reg.cookie))
 		unregisterTarget(targetID)
 		releaseComObject(cf)
 	}

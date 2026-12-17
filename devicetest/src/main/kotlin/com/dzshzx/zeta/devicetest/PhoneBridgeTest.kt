@@ -81,7 +81,7 @@ class PhoneBridgeTest {
         val since = Device.sh("date +%s").trim()
         val r =
             BridgeClient.talkWith(
-                    "su $NON_ROOT_UID -c ${Device.q("id -u >&2; exec ${BridgeClient.BIN} phone-mcp ${Zeta.PKG}")}",
+                    "su $NON_ROOT_UID sh -c ${Device.q("id -u >&2; exec ${BridgeClient.BIN} phone-mcp ${Zeta.PKG}")}",
                     BridgeClient.listTools(2),
                 )
                 .helper
@@ -91,7 +91,7 @@ class PhoneBridgeTest {
             uid?.toIntOrNull() != null,
         )
         assertNotEquals("非 root 用例这次是以 root 跑的：$r", "0", uid)
-        assertEquals("zeta-helper 未正常启动或未能连上入口（非服务端拒连断开）：$r", 0, r.code)
+        // 服务端不读就断开，helper 看到的是正常结束还是连接被重置不一定，退出码不作数；拒绝以下面的服务端日志为准
         assertFalse("非 root 身份这次没连上入口，测不到服务端拒绝：$r", r.err.contains("连不上"))
         assertEquals("非 root 身份连上入口还收到了应答：$r", "", r.out.trim())
         val refused = Device.run("logcat -d -t '$since.000' --pid=$appPid -s ZetaPhoneBridge").out

@@ -3,6 +3,7 @@ package com.dzshzx.zeta.phone.tools
 import android.app.Application
 import android.content.Context
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.PhoneHost
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
@@ -300,6 +301,8 @@ internal object ScheduleTools : PhoneToolGroup {
         backend: String,
         defaultHarness: String,
     ): JsonObject {
+        if (backend == PhoneHost.LOCAL_BRIDGE_BACKEND)
+            throw BadInput("这个客户端不在 Zeta 的远程设备上，任务没有地方运行：请在 Zeta 的对话里建")
         val zone = ZoneId.systemDefault()
         val now = Instant.now()
         val targetHarness = harness(input, defaultHarness)
@@ -316,7 +319,7 @@ internal object ScheduleTools : PhoneToolGroup {
                 harness = targetHarness,
                 allowAll = allowAll(input, targetHarness),
             )
-        // 手机上的 Linux 环境常用 UTC，Claude 照它的 date 算出来的时间会差几个小时：报错时带上手机本地的现在
+        // 主机的时区可能和手机不同，Claude 照主机的 date 算出来的时间会差几个小时：报错时带上手机本地的现在
         Schedules.problem(draft, now, zone)?.let { throw BadInput(it + localNote(now, zone)) }
         if (ScheduleStore.load(context).size >= Schedules.MAX_TASKS)
             throw BadInput("最多 ${Schedules.MAX_TASKS} 个定时任务，先删掉一些")

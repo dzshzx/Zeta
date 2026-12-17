@@ -27,8 +27,8 @@ internal class PhoneTool(private val labelText: () -> String, val definition: Js
 }
 
 /**
- * 一次调用所在的对话给的东西：Android 的 [context]，对话在哪台主机上（[backend]，见 [com.dzshzx.zeta.core.Backends]），
- * 这个对话正在跑的无人值守后台运行 [unattended] （定时任务、通知触发跑起来的那一轮；平常的对话是 null）。
+ * 一次调用所在的对话给的东西：Android 的 [context]，对话在哪台主机上（[backend]）， 这个对话正在跑的无人值守后台运行 [unattended]
+ * （定时任务、通知触发跑起来的那一轮；平常的对话是 null）。
  */
 internal class CallContext(
     val context: Context,
@@ -73,7 +73,7 @@ internal object PhoneToolGroups {
     fun find(name: String): PhoneToolGroup? = byName[name]
 }
 
-/** 以 root 在 Android 一侧执行一条 sh 命令（不在 Linux 环境里）。 */
+/** 以 root 在 Android 一侧执行一条 sh 命令（不在对话所在的主机上）。 */
 internal fun rootShell(command: String, timeoutMs: Long = 15_000): CommandResult =
     RootExec.run(RootExec.busyboxScript("exec /system/bin/sh -c \"\$2\"", command), timeoutMs)
 

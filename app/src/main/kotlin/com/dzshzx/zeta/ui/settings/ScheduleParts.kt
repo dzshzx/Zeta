@@ -139,7 +139,7 @@ internal fun PermissionFixNotice(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var fixing by remember { mutableStateOf(false) }
-    val root = rememberHasRoot() == true
+    val root = rememberHasRoot() != false // 没查出来时当作有：先试 root，不行还会打开系统设置
     val summary =
         when {
             fixing -> Strings.commonGranting()

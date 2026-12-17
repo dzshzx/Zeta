@@ -62,7 +62,7 @@ class PhoneTools
 internal constructor(
     internal val context: Context,
     internal val settings: Settings,
-    /** 用这份手机工具的对话在哪台主机上（[Backends]）；随每次调用交给工具组。 */
+    /** 用这份手机工具的对话在哪台主机上；随每次调用交给工具组。 */
     internal val backend: String,
     /** 要新建后台屏幕之前调用（工具线程上，持着本对象的屏幕锁）：全应用的后台屏幕有上限，满了由登记处先腾出一块。 */
     beforeCreate: (PhoneTools) -> Unit = {},

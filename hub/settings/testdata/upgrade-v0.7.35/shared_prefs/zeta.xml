@@ -7,4 +7,5 @@
     <string name="home">/home/zeta</string>
     <string name="cwd">/workspace</string>
     <boolean name="keepScreenOn" value="false" />
+    <string name="scheduledTasks">[{&quot;id&quot;:&quot;upgrade-local&quot;,&quot;name&quot;:&quot;手机本机任务&quot;,&quot;prompt&quot;:&quot;upgrade task&quot;,&quot;rule&quot;:{&quot;kind&quot;:&quot;daily&quot;,&quot;time&quot;:&quot;08:00&quot;},&quot;enabled&quot;:false,&quot;newSession&quot;:true,&quot;created&quot;:1767225600000},{&quot;id&quot;:&quot;upgrade-remote&quot;,&quot;name&quot;:&quot;直连主机任务&quot;,&quot;prompt&quot;:&quot;upgrade task&quot;,&quot;rule&quot;:{&quot;kind&quot;:&quot;daily&quot;,&quot;time&quot;:&quot;08:00&quot;},&quot;enabled&quot;:false,&quot;newSession&quot;:true,&quot;created&quot;:1767225600000,&quot;backend&quot;:&quot;r-direct&quot;}]</string>
 </map>

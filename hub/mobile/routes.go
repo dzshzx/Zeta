@@ -357,7 +357,7 @@ func init() {
 
 func (c *Core) remote(backend string) (*hub.Remote, error) {
 	var r *hub.Remote
-	var err error
+	err := errClosed // 核心已关或循环里 panic 时没人改它
 	c.Do(func() { r, err = c.loopRemote(backend) })
 	return r, err
 }

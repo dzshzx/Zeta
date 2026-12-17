@@ -25,6 +25,12 @@ func TestTurnPreviewText(t *testing.T) {
 			want:  strings.Repeat("测", 9) + "…",
 		},
 		{
+			name:  "number ending a sentence is not a list marker",
+			in:    "结果是\n2026.\n3)",
+			limit: 140,
+			want:  "结果是 2026. 3)",
+		},
+		{
 			name:  "only fence and dividers",
 			in:    "```\n---\n   \n```",
 			limit: 140,
