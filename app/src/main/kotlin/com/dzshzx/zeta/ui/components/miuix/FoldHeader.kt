@@ -143,8 +143,8 @@ fun FoldHeaderRow(
 }
 
 /**
- * 卡片末尾展开、收起的一行：[text]（「展开」「收起」或带行数的说法）后面跟展开箭头 [Chevron]，整行可点；字是 footnote1、说明灰。 [contentPadding]
- * 让字的左缘对齐卡片里正文的左缘。长文字卡片（[textBlock]）和文件改动卡都用它。
+ * 卡片末尾展开、收起的一行：[text]（「展开」「收起」或带行数的说法）后面跟纵向展开箭头 [VerticalChevron]（收起朝下、展开朝上），整行可点；字是 footnote1、说明灰。
+ * [contentPadding] 让字的左缘对齐卡片里正文的左缘。长文字卡片（[textBlock]）和文件改动卡都用它。
  */
 @Composable
 fun FoldToggleRow(
@@ -164,6 +164,6 @@ fun FoldToggleRow(
             text,
             modifier = Modifier.weight(1f, fill = false),
         )
-        Chevron(expanded)
+        VerticalChevron(expanded)
     }
 }
