@@ -379,14 +379,14 @@ func (r codexRecord) ReadSubagentChunk(offset, line int64, chunk int) (claudesto
 	if err != nil {
 		return claudestore.SubagentRead{}, err
 	}
-	if offset >= fi.Size() {
+	if offset == fi.Size() {
 		return claudestore.SubagentRead{Offset: offset, NextOffset: offset, Line: line}, nil
 	}
-	data, err := codexstore.ReadSubagentZst(r.path)
+	data, st, err := codexstore.ReadSubagentZstStat(r.path)
 	if err != nil {
 		return claudestore.SubagentRead{}, err
 	}
-	return claudestore.SubagentRead{Data: data, Offset: 0, NextOffset: fi.Size(), Line: 0, Reset: offset > 0}, nil
+	return claudestore.SubagentRead{Data: data, Offset: 0, NextOffset: st.Size, Line: 0, Reset: offset > 0}, nil
 }
 
 func (r codexRecord) SubagentEvents(data []byte, line int64) ([]conv.SubagentEvent, int64) {
