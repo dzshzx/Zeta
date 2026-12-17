@@ -34,7 +34,7 @@ data class PhoneConfigSpec(
 /** `local.set_shared_folders` RPC 参数。 */
 @Serializable internal data class SetSharedFoldersParamsWire(val folders: List<SharedFolderSpec>)
 
-/** `local.set_timezone` RPC 参数。 */
+/** `app.set_timezone` RPC 参数。 */
 @Serializable internal data class SetTimeZoneParamsWire(val timezone: String)
 
 /** `phone.set_config` RPC 参数（`enabled` 始终显式写出，关闭时通知中枢取消提供端注册）。 */

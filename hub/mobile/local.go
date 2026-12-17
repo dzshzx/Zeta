@@ -44,9 +44,6 @@ type (
 	sharedFoldersParams struct {
 		Folders []hostlink.SharedFolder `json:"folders"`
 	}
-	timezoneParams struct {
-		TimeZone string `json:"timezone"`
-	}
 	probeViaParams struct {
 		Target   string `json:"target"`
 		Via      string `json:"via"`
@@ -70,10 +67,6 @@ func init() {
 	})
 	onLoop("local.set_shared_folders", func(c *Core, p sharedFoldersParams) (any, error) {
 		c.hub.SetLocalSharedFolders(p.Folders)
-		return ok, nil
-	})
-	onLoop("local.set_timezone", func(c *Core, p timezoneParams) (any, error) {
-		c.SetTimeZone(p.TimeZone)
 		return ok, nil
 	})
 	blocking("local.config_hosts", func(c *Core, _ none) (any, error) {

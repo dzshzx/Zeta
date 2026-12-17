@@ -4146,6 +4146,10 @@
   "@coreHubDeletedDevice": {
     "description": "已经删掉的远程设备的名字。 ¦"
   },
+  "coreHubNotRunning": "Zeta 中枢未运行，请稍后重试",
+  "@coreHubNotRunning": {
+    "description": "账号或中转操作触发时，应用内的 Zeta 中枢尚未运行或已关闭时的通用兜底提示。"
+  },
   "coreElapsedHours": "{hours} 小时 {minutes} 分",
   "@coreElapsedHours": {
     "description": "后台任务跑了多久（一小时以上）；minutes 补足两位。",
@@ -4883,7 +4887,7 @@
   },
   "setupLinuxFilesRefresh": "刷新",
   "@setupLinuxFilesRefresh": {
-    "description": "文件浏览页、远程目录选择页顶栏的刷新键（读屏念的名字）。"
+    "description": "文件浏览页顶栏的刷新键（读屏念的名字）。"
   },
   "setupLinuxFilesWorkDir": "工作目录",
   "@setupLinuxFilesWorkDir": {
@@ -12600,6 +12604,14 @@
         "type": "String"
       }
     }
+  },
+  "dirPickerRefresh": "刷新",
+  "@dirPickerRefresh": {
+    "description": "远程目录选择页顶栏的刷新键（读屏念的名字）。"
+  },
+  "dirPickerParent": "上级目录",
+  "@dirPickerParent": {
+    "description": "远程目录选择列表第一行：回上一级。"
   },
   "commonMoreActions": "更多操作",
   "@commonMoreActions": {

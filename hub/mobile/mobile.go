@@ -508,6 +508,9 @@ type (
 		RequestID string          `json:"request_id"`
 		Reply     json.RawMessage `json:"reply"`
 	}
+	timezoneParams struct {
+		TimeZone string `json:"timezone"`
+	}
 )
 
 func init() {
@@ -542,6 +545,10 @@ func init() {
 	})
 	onLoop("away", func(c *Core, p awayParams) (any, error) {
 		c.hub.SetPresence(p.Away, p.Watching, p.Silent, p.Grace)
+		return ok, nil
+	})
+	onLoop("app.set_timezone", func(c *Core, p timezoneParams) (any, error) {
+		c.SetTimeZone(p.TimeZone)
 		return ok, nil
 	})
 	registerChatRoutes()

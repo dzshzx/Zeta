@@ -334,7 +334,7 @@ internal fun RemoteDirPickerScreen(
         actions = {
             IconActionButton(
                 MiuixSymbolIcons.Refresh,
-                Strings.setupLinuxFilesRefresh(),
+                Strings.dirPickerRefresh(),
                 enabled = !state.checking,
                 onClick = reload,
             )
@@ -711,7 +711,7 @@ private fun LazyListScope.folderListItems(
 @Composable
 private fun ParentDirRow(parent: String, onClick: () -> Unit) {
     ArrowPreference(
-        title = Strings.setupLinuxFilesParent(),
+        title = Strings.dirPickerParent(),
         summary = parent,
         startAction = { SettingsIcon(ZetaIcons.FolderUp) },
         onClick = onClick,

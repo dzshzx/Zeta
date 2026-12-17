@@ -26,7 +26,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		t.Fatalf("RegisteredMethods() must be sorted: %v", methods)
 	}
 	for _, mustHave := range []string{
-		"state.delta",
+		"state.delta", "app.set_timezone",
 		"probe.via", "add", "remove", "open", "new", "close", "list", "backend",
 		"device.add", "device.setkey", "device.setvia", "device.trust_hostkey", "device.clear_key", "device.check",
 		"dirpicker.open", "dirpicker.go", "dirpicker.set", "dirpicker.confirm", "dirpicker.close", "device.setcwd",
@@ -45,6 +45,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"bg.list", "bg.watch", "state", "state.snapshot", "resync",
 		"device.listdir", "device.dirshortcuts", "device.checkdir",
 		"claudecfg.agy.read", "claudecfg.agy.update",
+		"local.set_timezone",
 		"sort",
 	} {
 		if slices.Contains(methods, deleted) {

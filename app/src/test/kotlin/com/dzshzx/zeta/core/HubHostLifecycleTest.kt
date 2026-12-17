@@ -278,7 +278,7 @@ class HubHostLifecycleTest {
         )
         assertEquals(
             TimeZone.getDefault().id,
-            transport.calls("local.set_timezone").single().params.str("timezone"),
+            transport.calls("app.set_timezone").single().params.str("timezone"),
         )
         assertTrue(transport.calls("refresh").isNotEmpty())
         assertTrue(transport.calls("claudecfg.defaults").isNotEmpty())
@@ -296,12 +296,12 @@ class HubHostLifecycleTest {
         app.sendBroadcast(change)
         shadowOf(app.mainLooper).idle()
         runtime.host.flushSync()
-        assertEquals(zone, transport.calls("local.set_timezone").single().params.str("timezone"))
+        assertEquals(zone, transport.calls("app.set_timezone").single().params.str("timezone"))
 
         runtime.host.shutdown()
         app.sendBroadcast(change)
         shadowOf(app.mainLooper).idle()
-        assertEquals(1, transport.calls("local.set_timezone").size)
+        assertEquals(1, transport.calls("app.set_timezone").size)
     }
 
     @Test

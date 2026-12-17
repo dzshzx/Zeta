@@ -277,14 +277,14 @@ func TestAccountsResetTimeUsesDeviceTimeZone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load Asia/Shanghai: %v", err)
 	}
-	call[map[string]bool](t, c, "local.set_timezone", map[string]string{"timezone": "Asia/Shanghai"})
+	call[map[string]bool](t, c, "app.set_timezone", map[string]string{"timezone": "Asia/Shanghai"})
 	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
 	wantCST := resetUTC.In(shanghai).Format("15:04")
 	if v.Quota == nil || len(v.Quota.Windows) != 1 || !strings.Contains(v.Quota.Windows[0].Reset, wantCST) {
 		t.Fatalf("Asia/Shanghai 重置时间应含 %s，实际 %+v", wantCST, v.Quota)
 	}
 
-	call[map[string]bool](t, c, "local.set_timezone", map[string]string{"timezone": "UTC"})
+	call[map[string]bool](t, c, "app.set_timezone", map[string]string{"timezone": "UTC"})
 	vUTC := call[Accounts](t, c, "accounts", map[string]string{"id": id})
 	wantUTC := resetUTC.UTC().Format("15:04")
 	if vUTC.Quota == nil || len(vUTC.Quota.Windows) != 1 || !strings.Contains(vUTC.Quota.Windows[0].Reset, wantUTC) {
