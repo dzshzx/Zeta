@@ -149,4 +149,49 @@ class ThinkingPreviewLineTest {
             ),
         )
     }
+
+    @Test
+    fun skipsTrailingShortBulletsAndPunctuationMarkers() {
+        assertEquals("", thinkingPreviewLine("}\n……\n：\n==="))
+        val trailingList =
+            """
+            先核对双端折叠卡片的渲染逻辑，确保工具组不被切碎。
+            要看：
+            - work.go
+            - preview.go
+            }
+            """
+                .trimIndent()
+        assertEquals(
+            "先核对双端折叠卡片的渲染逻辑，确保工具组不被切碎。",
+            thinkingPreviewLine(trailingList),
+        )
+    }
+
+    @Test
+    fun thinkingPreviewExcerptExtractsCleanChineseHeadAndClips() {
+        assertEquals("", thinkingPreviewExcerpt("```\n---\n}\n……\n```"))
+        val md =
+            """
+            ## 分析现状
+
+            用户反馈 **Claude Code** 的中文思考在步骤结束后被藏起来了。
+
+            - 先看 `ChatItems.kt`
+            - 再看 `work.go`
+            """
+                .trimIndent()
+        assertEquals(
+            "分析现状 用户反馈 Claude Code 的中文思考在步骤结束后被藏起来了。 先看 ChatItems.kt 再看 work.go",
+            thinkingPreviewExcerpt(md),
+        )
+        assertEquals(
+            "第一段中文思考说明了核心原因，随后…",
+            thinkingPreviewExcerpt("第一段中文思考说明了核心原因，随后展开详细排查过程。" + "后续思考内容".repeat(40), limit = 18),
+        )
+        assertEquals(
+            "第一段思考：核对工具流分组。 第二段思考：补充折叠预览。",
+            thinkingStepsExcerpt(listOf("", "第一段思考：核对工具流分组。", "  \n---\n", "第二段思考：补充折叠预览。")),
+        )
+    }
 }

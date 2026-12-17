@@ -55,6 +55,7 @@ func (ch *Chat) workGroup(it items.Item, row int) {
 		})
 		ui.Show(func() bool { return !open.Get() }, func() {
 			ch.workRunning[row] = trig
+			ch.collapsedThinking(it.Steps, tools, running, running == nil, open)
 			ch.collapsedChanges(it.Steps, open)
 		})
 		p.Panel(func(panel ui.Element) {
@@ -227,6 +228,17 @@ func (ch *Chat) stepRow(s items.Step, row int, card ui.Element) {
 	if fold == nil {
 		return
 	}
+	if standalone && s.Kind == items.Thinking && !s.Thinking {
+		if excerpt := sessionproto.ThinkingPreviewExcerpt(s.Text, sessionproto.MaxThinkingExcerptRunes); excerpt != "" {
+			ui.Show(func() bool { return !open.Get() }, func() {
+				// 左内边距 39 DIP 与标题文本和展开后思考正文左缘对齐。
+				ch.collapsedThinkingPreview(excerpt, 3, false, 0, 14, 10, 39, func() {
+					open.Set(true)
+					ch.list.HoldPlace()
+				})
+			})
+		}
+	}
 	fold.Panel(func(panel ui.Element) {
 		panel.Style(style.Width(style.Fill))
 		if !standalone {
@@ -280,9 +292,106 @@ func stepText(s items.Step, locale string) (title string, expandable bool) {
 		default:
 			title = locales.ChatThinkingDone()
 		}
-		return title, s.Text != ""
+		return title, strings.TrimSpace(s.Text) != ""
 	}
 	return lookOf(s, locale).title, s.HasDetail || len(s.Input) > 0 || len(s.Images) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.Path != ""
+}
+
+func (ch *Chat) collapsedThinking(steps []items.Step, tools int, running *items.Step, compact bool, groupOpen *ui.Signal[bool]) {
+	if running != nil && running.Kind == items.Thinking {
+		return
+	}
+	top, right, bottom, left := float32(0), float32(14), float32(8), float32(14)
+	if compact {
+		top, right, bottom, left = 2, 0, 6, 0
+	}
+	if tools == 0 {
+		stepID, excerpt := pureThinkingStepsExcerpt(steps)
+		if excerpt == "" {
+			return
+		}
+		ch.collapsedThinkingPreview(excerpt, 3, false, top, right, bottom, left, func() {
+			if stepID != "" {
+				ch.flag("step:"+stepID, false).Set(true)
+			}
+			groupOpen.Set(true)
+			ch.list.HoldPlace()
+		})
+		return
+	}
+	stepID, preview := latestThinkingStepPreview(steps)
+	if preview == "" {
+		return
+	}
+	ch.collapsedThinkingPreview(preview, 1, true, top, right, bottom, left, func() {
+		if stepID != "" {
+			ch.flag("step:"+stepID, false).Set(true)
+		}
+		groupOpen.Set(true)
+		ch.list.HoldPlace()
+	})
+}
+
+func (ch *Chat) collapsedThinkingPreview(text string, maxLines int, withIcon bool, top, right, bottom, left float32, onClick func()) {
+	k := widget.Of()
+	b := ui.ButtonBase().Label(text).Description(locales.ChatToggleFullText()).
+		Style(
+			style.Width(style.Fill),
+			style.Padding(top, right, bottom, left),
+			style.Cursor(style.CursorPointer),
+		).FocusRingOffset(-2).OnClick(onClick)
+	if withIcon {
+		b.Style(style.Gap(6), style.Align(style.Center))
+	} else {
+		b.Style(style.Align(style.Start))
+	}
+	b.Children(func() {
+		if withIcon {
+			ui.Icon(iconThinking).Style(style.Width(13), style.Height(13), style.TextColor(k.Tertiary), style.NoShrink(true))
+		}
+		t := ui.Text(text).Style(
+			style.FontSize(widget.SizeBodyS),
+			style.TextColor(k.Secondary),
+			style.Ellipsis("…"),
+			style.Grow(1),
+			style.MinWidth(0),
+		)
+		if maxLines <= 1 {
+			t.Style(style.SingleLine(true))
+		} else {
+			t.Style(style.LineHeight(1.45), style.MaxLines(maxLines))
+		}
+	})
+}
+
+func pureThinkingStepsExcerpt(steps []items.Step) (firstStepID, excerpt string) {
+	texts := make([]string, 0, len(steps))
+	for _, s := range steps {
+		if s.Kind != items.Thinking || strings.TrimSpace(s.Text) == "" {
+			continue
+		}
+		if firstStepID == "" {
+			firstStepID = s.ID
+		}
+		texts = append(texts, s.Text)
+	}
+	if len(texts) == 0 {
+		return "", ""
+	}
+	return firstStepID, sessionproto.ThinkingStepsExcerpt(texts, sessionproto.MaxThinkingExcerptRunes)
+}
+
+func latestThinkingStepPreview(steps []items.Step) (stepID, preview string) {
+	for i := len(steps) - 1; i >= 0; i-- {
+		s := steps[i]
+		if s.Kind != items.Thinking {
+			continue
+		}
+		if p := sessionproto.ThinkingPreviewLine(s.Text); p != "" {
+			return s.ID, p
+		}
+	}
+	return "", ""
 }
 
 const toolDetailRetryDelay = 2 * time.Second

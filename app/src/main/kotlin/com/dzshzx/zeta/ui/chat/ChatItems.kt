@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -588,6 +589,7 @@ fun WorkCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    expandable: Boolean = true,
     dynamicTitle: (@Composable () -> String)? = null,
     trailing: (@Composable () -> Unit)? = null,
     collapsed: (@Composable ColumnScope.() -> Unit)? = null,
@@ -595,14 +597,14 @@ fun WorkCard(
 ) {
     Card(modifier = modifier.fillMaxWidth()) {
         FoldBlock(
-            open = expanded,
+            open = expandable && expanded,
             level = FoldHeaderLevel.Card,
             header = {
                 FoldHeaderRow(
                     icon = icon,
                     title = dynamicTitle?.invoke() ?: title,
-                    expanded = expanded,
-                    onClick = onToggle,
+                    expanded = expanded.takeIf { expandable },
+                    onClick = if (expandable) onToggle else null,
                     active = active,
                     trailing = trailing?.let { { it() } },
                 )
@@ -610,7 +612,11 @@ fun WorkCard(
             content = content,
         )
         if (collapsed != null) {
-            AnimatedVisibility(visible = !expanded, enter = FoldEnter, exit = FoldExit) {
+            AnimatedVisibility(
+                visible = !expanded || !expandable,
+                enter = FoldEnter,
+                exit = FoldExit,
+            ) {
                 Column(modifier = Modifier.fillMaxWidth()) { collapsed() }
             }
         }
@@ -631,16 +637,27 @@ fun WorkGroup(
     liveThinkingText: ((ThinkingStep) -> String)? = null,
 ) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(expandedByDefault) }
+    var pendingExpandStepId by remember(item.id) { mutableStateOf<String?>(null) }
     val running = item.steps.lastOrNull { it.running }
     val toolCount = item.steps.count { it is ToolStep }
+    val pureThinking = toolCount == 0
+    val singleFinishedThinking =
+        (item.steps.singleOrNull() as? ThinkingStep)?.takeIf { !it.running }
+    val expandable =
+        !pureThinking ||
+            running != null ||
+            item.steps.any { it is ThinkingStep && it.text.isNotBlank() }
+    val hasChanges = remember(item.steps) { item.steps.any { it is ToolStep && it.diff != null } }
     WorkCard(
-        icon = workIcon(running),
+        icon = workIcon(running, pureThinking),
         title = "",
+        expandable = expandable,
         dynamicTitle = {
             rememberWorkGroupTitle(
                 expanded = expanded,
                 running = running,
                 toolCount = toolCount,
+                singleFinishedThinking = singleFinishedThinking,
                 liveThinkingText = liveThinkingText,
             )
         },
@@ -649,19 +666,121 @@ fun WorkGroup(
         onToggle = { expanded = !expanded },
         modifier = modifier.padding(horizontal = inset, vertical = 4.dp),
         trailing = running?.let { { StepElapsedLabel(it) } },
-        collapsed = { CollapsedFileChanges(item.steps, onShowAll = { expanded = true }) },
+        collapsed = {
+            CollapsedThinkingSection(
+                steps = item.steps,
+                running = running,
+                toolCount = toolCount,
+                hasFollowingChanges = hasChanges,
+                onExpand = { stepId ->
+                    if (singleFinishedThinking == null && stepId != null) {
+                        pendingExpandStepId = stepId
+                    }
+                    expanded = true
+                },
+            )
+            CollapsedFileChanges(item.steps, onShowAll = { expanded = true })
+        },
     ) {
         Column {
             WorkCardDivider()
-            Spacer(Modifier.height(4.dp))
-            item.steps.forEach { step ->
-                WorkStepRow(
-                    step = step,
-                    onOpenSubagent = onOpenSubagent,
-                    liveThinkingText = liveThinkingText,
-                )
+            if (singleFinishedThinking != null && singleFinishedThinking.text.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                WorkStepDetail(singleFinishedThinking, singleFinishedThinking.text)
+            } else {
+                Spacer(Modifier.height(4.dp))
+                item.steps.forEach { step ->
+                    WorkStepRow(
+                        step = step,
+                        onOpenSubagent = onOpenSubagent,
+                        liveThinkingText = liveThinkingText,
+                        expandRequested = pendingExpandStepId == step.id,
+                        onExpandConsumed = {
+                            if (pendingExpandStepId == step.id) pendingExpandStepId = null
+                        },
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun CollapsedThinkingSection(
+    steps: List<WorkStep>,
+    running: WorkStep?,
+    toolCount: Int,
+    hasFollowingChanges: Boolean,
+    onExpand: (String?) -> Unit,
+) {
+    if (running is ThinkingStep) return
+    val bottomPadding = if (hasFollowingChanges) 8.dp else 10.dp
+    if (toolCount == 0) {
+        val (stepId, excerpt) = remember(steps) { pureThinkingStepsExcerpt(steps) }
+        if (excerpt.isEmpty()) return
+        CollapsedThinkingPreview(
+            text = excerpt,
+            maxLines = 3,
+            showIcon = false,
+            bottomPadding = bottomPadding,
+            onClick = { onExpand(stepId) },
+        )
+    } else {
+        val (stepId, preview) = remember(steps) { latestThinkingStepPreview(steps) }
+        if (preview.isEmpty()) return
+        CollapsedThinkingPreview(
+            text = preview,
+            maxLines = 1,
+            showIcon = true,
+            bottomPadding = bottomPadding,
+            onClick = { onExpand(stepId) },
+        )
+    }
+}
+
+@Composable
+private fun CollapsedThinkingPreview(
+    text: String,
+    maxLines: Int,
+    showIcon: Boolean,
+    bottomPadding: Dp,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val ink = rememberWorkInk()
+    val style =
+        if (maxLines > 1) {
+            MiuixTheme.textStyles.footnote1.copy(
+                lineHeight = 19.sp,
+                lineHeightStyle = EditorialLineHeightStyle,
+            )
+        } else {
+            MiuixTheme.textStyles.footnote1
+        }
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .clickable(onClickLabel = Strings.chatExpand(), onClick = onClick)
+                .padding(start = 14.dp, end = 14.dp, bottom = bottomPadding),
+        verticalAlignment = if (showIcon) Alignment.CenterVertically else Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (showIcon) {
+            Icon(
+                imageVector = ZetaIcons.Lightbulb,
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+                tint = ink.icon,
+            )
+        }
+        Text(
+            text = text,
+            style = style,
+            color = colors.onSurfaceVariantSummary,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -670,6 +789,7 @@ private fun rememberWorkGroupTitle(
     expanded: Boolean,
     running: WorkStep?,
     toolCount: Int,
+    singleFinishedThinking: ThinkingStep?,
     liveThinkingText: ((ThinkingStep) -> String)?,
 ): String =
     when {
@@ -686,7 +806,10 @@ private fun rememberWorkGroupTitle(
             } else {
                 Strings.chatThinking()
             }
-        else -> if (toolCount > 0) Strings.chatStepsDone(toolCount) else Strings.chatThinkingDone()
+        toolCount > 0 -> Strings.chatStepsDone(toolCount)
+        singleFinishedThinking?.seconds != null ->
+            Strings.chatThinkingDoneIn(singleFinishedThinking.seconds)
+        else -> Strings.chatThinkingDone()
     }
 
 private val ThinkingImageRegex = Regex("""!\[([^\]\n]*)]\([^)\n]*\)""")
@@ -697,6 +820,9 @@ private val ThinkingListPrefixRegex = Regex("""^(?:[-*+]|\d+[.)])(?:\s+|$)""")
 
 private const val THINKING_MIN_LAST_LINE_CODE_POINTS = 12
 private const val THINKING_MIN_LAST_SENTENCE_CODE_POINTS = 16
+private const val THINKING_MAX_SCAN_LINES = 8
+private const val THINKING_MAX_RAW_LINES = 64
+private const val THINKING_EXCERPT_MAX_CODE_POINTS = 240
 
 internal fun thinkingPreviewLine(text: String): String {
     if (text.isBlank()) return ""
@@ -704,21 +830,101 @@ internal fun thinkingPreviewLine(text: String): String {
     return latestThinkingSentence(chosen)
 }
 
+internal fun thinkingPreviewExcerpt(
+    text: String,
+    limit: Int = THINKING_EXCERPT_MAX_CODE_POINTS,
+): String = thinkingStepsExcerpt(listOf(text), limit)
+
+internal fun thinkingStepsExcerpt(
+    texts: List<String>,
+    limit: Int = THINKING_EXCERPT_MAX_CODE_POINTS,
+): String {
+    val out = StringBuilder()
+    var codePoints = 0
+    for (text in texts) {
+        if (text.isBlank()) continue
+        var start = 0
+        while (start <= text.length) {
+            val nl = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+            val line = cleanThinkingPreviewLine(text.substring(start, nl))
+            if (line != null) {
+                if (out.isNotEmpty()) {
+                    out.append(' ')
+                    codePoints++
+                }
+                out.append(line)
+                codePoints += line.codePointCount()
+                if (limit > 0 && codePoints > limit) {
+                    return clipCodePoints(out.toString(), limit)
+                }
+            }
+            if (nl == text.length) break
+            start = nl + 1
+        }
+    }
+    val plain = out.toString()
+    if (limit <= 0 || plain.isEmpty()) return plain
+    return clipCodePoints(plain, limit)
+}
+
+private fun pureThinkingStepsExcerpt(steps: List<WorkStep>): Pair<String?, String> {
+    var firstId: String? = null
+    val texts = ArrayList<String>(steps.size)
+    for (step in steps) {
+        if (step !is ThinkingStep || step.text.isBlank()) continue
+        if (firstId == null) firstId = step.id
+        texts += step.text
+    }
+    if (texts.isEmpty()) return null to ""
+    return firstId to thinkingStepsExcerpt(texts)
+}
+
+private fun latestThinkingStepPreview(steps: List<WorkStep>): Pair<String?, String> {
+    for (i in steps.lastIndex downTo 0) {
+        val step = steps[i] as? ThinkingStep ?: continue
+        val preview = thinkingPreviewLine(step.text)
+        if (preview.isNotEmpty()) return step.id to preview
+    }
+    return null to ""
+}
+
 private fun latestThinkingLine(text: String): String? {
     var latest: String? = null
+    var prev: String? = null
+    var meaningful = 0
     var end = text.length
-    while (end > 0) {
+    while (end > 0 && text[end - 1] in "\r\n \t") {
+        end--
+    }
+    var rawLines = 0
+    while (end > 0 && rawLines < THINKING_MAX_RAW_LINES) {
+        rawLines++
         val nl = text.lastIndexOf('\n', end - 1)
         val line = cleanThinkingPreviewLine(text.substring(nl + 1, end))
         if (line != null) {
-            if (latest != null) return line
             if (line.codePointCount() >= THINKING_MIN_LAST_LINE_CODE_POINTS) return line
-            latest = line
+            if (latest == null) latest = line else if (prev == null) prev = line
+            meaningful++
+            if (meaningful >= THINKING_MAX_SCAN_LINES) break
         }
         if (nl < 0) break
         end = nl
     }
-    return latest
+    return prev ?: latest
+}
+
+private fun clipCodePoints(text: String, limit: Int): String {
+    if (limit <= 0 || text.length <= limit) return text
+    var count = 0
+    var cut = -1
+    var i = 0
+    while (i < text.length) {
+        if (count == limit - 1) cut = i
+        if (count == limit) return text.substring(0, cut).trimEnd() + "…"
+        i += Character.charCount(text.codePointAt(i))
+        count++
+    }
+    return text
 }
 
 private fun latestThinkingSentence(line: String): String {
@@ -759,7 +965,11 @@ private fun cleanThinkingPreviewLine(rawLine: String): String? {
     s = s.replace("**", "").replace("__", "").replace("`", "")
     // 多数行本来就规整，先看一眼，免得每行都跑正则。
     val irregular = "  " in s || s.any { it != ' ' && (it.isWhitespace() || it == '\u0085') }
-    return (if (irregular) s.singleLine() else s.trim()).ifEmpty { null }
+    val cleaned =
+        (if (irregular) s.singleLine() else s.trim()).ifEmpty {
+            return null
+        }
+    return cleaned.takeIf { it.any(Char::isLetterOrDigit) }
 }
 
 private fun isThinkingFenceOrDivider(trimmed: String): Boolean =
@@ -775,10 +985,10 @@ private fun stripThinkingBlockPrefixes(line: String): String {
     return s
 }
 
-fun workIcon(running: WorkStep?): ImageVector =
+fun workIcon(running: WorkStep?, pureThinking: Boolean = false): ImageVector =
     when (running) {
         is ToolStep -> running.look.iconVector()
-        null -> MiuixSymbolIcons.SelectAll
+        null -> if (pureThinking) ZetaIcons.Lightbulb else MiuixSymbolIcons.SelectAll
         else -> ZetaIcons.Lightbulb
     }
 
@@ -787,10 +997,18 @@ fun WorkStepRow(
     step: WorkStep,
     onOpenSubagent: ((String) -> Unit)?,
     liveThinkingText: ((ThinkingStep) -> String)? = null,
+    expandRequested: Boolean = false,
+    onExpandConsumed: (() -> Unit)? = null,
 ) {
     if (step is ToolStep && step.diff != null) return FileEditStepRow(step, step.diff)
     val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     var expanded by rememberSaveable(step.id) { mutableStateOf(false) }
+    if (expandRequested) {
+        LaunchedEffect(step.id) {
+            expanded = true
+            onExpandConsumed?.invoke()
+        }
+    }
     val summary = stepSummary(step)
     val detail = rememberWorkStepDetail(step, expanded, liveThinkingText)
     val images = (step as? ToolStep)?.images.orEmpty()

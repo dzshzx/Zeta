@@ -165,7 +165,8 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
     }
 
     @Test
-    fun toolAndCompletedWorkGroupKeepExistingHeaderText() {
+    fun toolAndCompletedWorkGroupKeepExistingHeaderTextAndShowThinkingPreview() {
+        var toolStatus by mutableStateOf(ToolStatus.Running)
         compose.setContent {
             ZetaTheme {
                 Scaffold {
@@ -174,12 +175,17 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
                             WorkItem(
                                 "w-tool",
                                 listOf(
-                                    ThinkingStep("t1", "思考过程摘要", running = false, seconds = 2),
+                                    ThinkingStep(
+                                        "t1",
+                                        "第一段思考：核对折叠卡片展示边界。\n接下来检查工具调用衔接时的中文摘要露出。",
+                                        running = false,
+                                        seconds = 2,
+                                    ),
                                     ToolStep(
                                         id = "s1",
                                         name = "Read",
                                         input = null,
-                                        status = ToolStatus.Running,
+                                        status = toolStatus,
                                         result = null,
                                         look = ToolLook("file", "读取 ChatItems.kt"),
                                     ),
@@ -191,5 +197,110 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
         }
         compose.waitForIdle()
         compose.onNodeWithText(Strings.chatWorkRunningStep(1, "读取 ChatItems.kt")).assertExists()
+        compose.onNodeWithText("接下来检查工具调用衔接时的中文摘要露出。").assertExists()
+
+        toolStatus = ToolStatus.Success
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.chatStepsDone(1)).assertExists()
+        compose.onNodeWithText("接下来检查工具调用衔接时的中文摘要露出。").assertExists()
+
+        // 点击混合工作组的思考预览行，一步展开工作组并直接展开该思考步骤全文。
+        compose.onNodeWithText("接下来检查工具调用衔接时的中文摘要露出。").performClick()
+        advanceUi(400)
+        compose.onNodeWithText("读取 ChatItems.kt").assertExists()
+        compose.onNodeWithText("第一段思考：核对折叠卡片展示边界。", substring = true).assertExists()
+    }
+
+    @Test
+    fun pureFinishedThinkingShowsExcerptWithTextAndStaysPlainWhenEmpty() {
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    WorkGroup(
+                        item =
+                            WorkItem(
+                                "w-pure-text",
+                                listOf(
+                                    ThinkingStep(
+                                        "th1",
+                                        "## 检查实现\n先核对纯思考卡片折叠后的中文摘要露出，点一下直接展开全文。",
+                                        running = false,
+                                        seconds = 5,
+                                    ),
+                                ),
+                            ),
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        val excerpt = "检查实现 先核对纯思考卡片折叠后的中文摘要露出，点一下直接展开全文。"
+        compose.onNodeWithText(Strings.chatThinkingDoneIn(5)).assertExists()
+        compose.onNodeWithText(excerpt).assertExists()
+
+        compose.onNodeWithText(excerpt).performClick()
+        advanceUi(400)
+        compose.onNodeWithText(excerpt).assertDoesNotExist()
+        compose.onNodeWithText("先核对纯思考卡片折叠后的中文摘要露出，点一下直接展开全文。", substring = true).assertExists()
+
+        compose.onNodeWithText(Strings.chatThinkingDoneIn(5)).performClick()
+        advanceUi(400)
+        compose.onNodeWithText(excerpt).assertExists()
+    }
+
+    @Test
+    fun pureFinishedThinkingWithoutTextHasNoPreviewAndNoClickAction() {
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    WorkGroup(
+                        item =
+                            WorkItem(
+                                "w-pure-empty",
+                                listOf(
+                                    ThinkingStep("th-empty", "   ", running = false, seconds = 3),
+                                ),
+                            ),
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.chatThinkingDoneIn(3)).assertHasNoClickAction()
+    }
+
+    @Test
+    fun mixedWorkGroupWithBlankThinkingShowsNoThinkingPreview() {
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    WorkGroup(
+                        item =
+                            WorkItem(
+                                "w-mixed-blank",
+                                listOf(
+                                    ThinkingStep(
+                                        "th-blank",
+                                        "  \n---\n  ",
+                                        running = false,
+                                        seconds = 1,
+                                    ),
+                                    ToolStep(
+                                        id = "s1",
+                                        name = "Read",
+                                        input = null,
+                                        status = ToolStatus.Success,
+                                        result = "ok",
+                                        look = ToolLook("file", "读取 work.go"),
+                                    ),
+                                ),
+                            ),
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.chatStepsDone(1)).assertExists()
+        compose.onNodeWithText("---").assertDoesNotExist()
     }
 }
