@@ -113,7 +113,7 @@ internal object HubSessionDecoder {
         return DecodedSessions(sessions, pinnedKeys, snippets, activities)
     }
 
-    private fun toSessionSummary(item: SessionWire): SessionSummary? {
+    internal fun toSessionSummary(item: SessionWire): SessionSummary? {
         val id = item.id.takeIf { it.isNotEmpty() } ?: return null
         val backend = item.backend.takeIf { it.isNotEmpty() } ?: return null
         val cwd = item.cwd.ifEmpty { item.place }

@@ -378,19 +378,28 @@ class SessionList(
         .getOrNull()
         ?.let { lookedUpSessions(it, backend) }
 
-    /** 按 id 查一个会话；查到了在主线程上交给 [then]。一台能用的远程主机都没有、没去查时返回 false。 */
-    fun lookup(id: String, then: (SessionSummary) -> Unit): Boolean {
-        val order =
-            (listOf(deviceSettings.backend) + deviceSettings.backends).distinct().filter {
+    /**
+     * 按 id 查一个会话；[backend] 非空时只查该台主机，否则跨全部可用远程主机并行查找；查到了在主线程上交给 [then]。一台能用的远程主机都没有、没去查时返回 false。
+     */
+    fun lookup(id: String, backend: String? = null, then: (SessionSummary) -> Unit): Boolean {
+        if (!backend.isNullOrEmpty()) {
+            if (!deviceSettings.usable(backend)) return false
+            thread(name = "zeta-sessions", isDaemon = true) {
+                val summary = find(listOf(id), backend)?.firstOrNull() ?: return@thread
+                main.post { then(summary) }
+            }
+            return true
+        }
+        val preferred = deviceSettings.backend
+        val hasUsable =
+            (listOf(preferred) + deviceSettings.backends).distinct().any {
                 deviceSettings.usable(it)
             }
-        if (order.isEmpty()) return false
+        if (!hasUsable) return false
+        val ops = sessionOps ?: return false
         thread(name = "zeta-sessions", isDaemon = true) {
-            for (backend in order) {
-                val summary = find(listOf(id), backend)?.firstOrNull() ?: continue
-                main.post { then(summary) }
-                return@thread
-            }
+            val summary = ops.lookupAny(id, preferred) ?: return@thread
+            main.post { then(summary) }
         }
         return true
     }

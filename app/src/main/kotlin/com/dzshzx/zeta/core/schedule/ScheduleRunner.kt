@@ -513,7 +513,7 @@ class ScheduleRunner(
         }
         if (run.freshSession && session != null && current != null) {
             val title = freshTitle(run, name)
-            sessionList.lookup(session) { sessionList.rename(it, title) }
+            sessionList.lookup(session, conversation.backend) { sessionList.rename(it, title) }
         }
     }
 

@@ -577,7 +577,7 @@ internal constructor(
         applyHubSelection(patch)
         if (remoteHosts != null || patch.full) devicesSynced = true
         if (remoteHosts != null) {
-            reconcileHubHostChanges(before, hubRemoteHosts, firstSync)
+            reconcileHubHostChanges(before, hubRemoteHosts, firstSync, patch.devicesDegraded)
             updateDescriptions(patch.descriptions)
         } else if (patch.backend != null && onCurrentBackend() != backend) {
             onRenewBlank()
@@ -618,11 +618,12 @@ internal constructor(
         before: Map<String, RemoteHost>,
         after: List<RemoteHost>,
         firstSync: Boolean,
+        devicesDegraded: Boolean,
     ) {
         val afterIds = after.mapTo(HashSet()) { it.id }
         val removed = before.keys - afterIds
         if (!firstSync) resetChangedHostModels(before, after)
-        if (firstSync || removed.isNotEmpty()) cleanupRemovedDeviceCaches()
+        if (!devicesDegraded && (firstSync || removed.isNotEmpty())) cleanupRemovedDeviceCaches()
         val cwdChanged = after.any { host -> before[host.id]?.defaultCwd != host.defaultCwd }
         if (firstSync || cwdChanged || onCurrentBackend() != backend) {
             onRenewBlank()

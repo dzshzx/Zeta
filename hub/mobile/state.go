@@ -56,6 +56,8 @@ type State struct {
 	// Seq 是单调递增的状态序号，供增量拉取（state.delta）与全量对齐使用。
 	Seq     uint64   `json:"seq"`
 	Devices []Device `json:"devices"`
+	// DevicesDegraded 为真表示启动读取设置文件失败（损坏或不可读），当前设备列表是降级空清单，客户端不应据此清理定时任务等远端附属配置。
+	DevicesDegraded bool `json:"devices_degraded,omitempty"`
 	// BusySendMode 是回复进行中发新消息的默认行为（after_step / interrupt / after_turn），零值省略。
 	BusySendMode string `json:"busy_send_mode,omitempty"`
 	// Listed 是会话列表列的哪台设备，空是全部设备；Backend 是新对话开在哪台。

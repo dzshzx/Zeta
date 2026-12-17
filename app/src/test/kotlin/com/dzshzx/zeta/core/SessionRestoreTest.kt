@@ -69,11 +69,11 @@ class SessionRestoreTest {
     @Test
     fun aNotificationThatWakesTheProcessOpensItsConversationOnceTheDeviceListArrives() {
         val transport =
-            InMemoryHubTransport().setPendingSnapshot().installDefaultConvHandlers().onCore(
-                "sessions.lookup",
+            InMemoryHubTransport().setPendingSnapshot().installDefaultConvHandlers().onCall(
+                "sessions.lookup_any",
             ) { _ ->
                 Json.parseToJsonElement(
-                    """[{"id":"s-done","file":"/home/user/.claude/projects/-w/s-done.jsonl","cwd":"/w","title":"跑完的"}]""",
+                    """{"found":true,"session":{"backend":"${Fixtures.workstation.id}","id":"s-done","file":"/home/user/.claude/projects/-w/s-done.jsonl","cwd":"/w","title":"跑完的"}}""",
                 )
             }
         val runtime = testRuntime(app, transport = transport, syncInitialSnapshot = false)

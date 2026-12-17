@@ -11,6 +11,7 @@ internal data class StateDeltaWire(
     val cursor: String? = null,
     val state: StateWire? = null,
     val devices: OptionalField<List<DeviceWire>?> = OptionalField.Absent,
+    @SerialName("devices_degraded") val devicesDegraded: Boolean = false,
     val listed: OptionalField<String?> = OptionalField.Absent,
     val backend: OptionalField<String?> = OptionalField.Absent,
     val sessions: OptionalField<List<SessionWire>?> = OptionalField.Absent,
@@ -27,6 +28,7 @@ internal data class StateDeltaWire(
 internal data class StateWire(
     val seq: Long = 0L,
     val devices: List<DeviceWire>? = null,
+    @SerialName("devices_degraded") val devicesDegraded: Boolean = false,
     val listed: String = "",
     val backend: String = "",
     val sessions: List<SessionWire>? = null,
@@ -116,6 +118,18 @@ internal data class SessionRenameParamsWire(
     val backend: String,
     val id: String,
     val title: String,
+)
+
+@Serializable
+internal data class SessionLookupAnyParamsWire(
+    val id: String,
+    @SerialName("preferred_backend") val preferredBackend: String = "",
+)
+
+@Serializable
+internal data class SessionLookupAnyReplyWire(
+    val found: Boolean = false,
+    val session: SessionWire? = null,
 )
 
 @Serializable

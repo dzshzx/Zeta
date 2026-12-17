@@ -554,7 +554,6 @@ internal object ConversationReducer {
                 swarmCrew = null,
                 activeTasks = 0,
                 watchedRev = 0L,
-                hostKey = null,
                 rewinding = false,
                 canRewind = false,
                 canEnd = false,

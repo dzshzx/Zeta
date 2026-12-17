@@ -54,6 +54,14 @@ func Load(dir string) (*Settings, error) {
 	return &Settings{store: store}, err
 }
 
+// LoadError 返回启动读设置文件时的错误；未出错或已被重新保存有效主机清单后为 nil。
+func (s *Settings) LoadError() error {
+	if s == nil || s.store == nil {
+		return nil
+	}
+	return s.store.LoadError()
+}
+
 // Hosts 是设备清单。
 func (s *Settings) Hosts() []sshlink.Host {
 	text := s.store.StringOr(keyHosts, "")
@@ -65,6 +73,7 @@ func (s *Settings) SetHosts(hosts []sshlink.Host) error {
 	if err := s.store.SetString(keyHosts, sshlink.EncodeHosts(hosts)); err != nil {
 		return err
 	}
+	s.store.ClearLoadError()
 	kept := make(map[string]bool, len(hosts))
 	for _, h := range hosts {
 		kept[h.ID] = true

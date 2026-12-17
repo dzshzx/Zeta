@@ -393,10 +393,6 @@ class Conversation(
     val rewinding: Boolean
         get() = !slots.released && slots.rewinding
 
-    /** 接着的托管进程的标识（核心报的），没接着进程时为 null。 */
-    val hostKey: String?
-        get() = if (slots.released) null else slots.hostKey
-
     /** 现在能不能编辑、重新生成、删除一轮或分支（核心说的）。 */
     val canRewind: Boolean
         get() = !slots.released && slots.canRewind
@@ -1222,7 +1218,6 @@ class Conversation(
         var earlier by mutableStateOf(initial.view.state.earlier)
         var rewinding by mutableStateOf(initial.view.state.rewinding)
         var canRewind by mutableStateOf(initial.view.state.canRewind)
-        var hostKey by mutableStateOf(initial.view.state.hostKey)
 
         var todos by mutableStateOf(initial.view.state.todos)
         var tasks by mutableStateOf(initial.view.state.tasks)
@@ -1313,7 +1308,6 @@ class Conversation(
             setIfChanged(earlier, st.earlier) { earlier = it }
             setIfChanged(rewinding, st.rewinding) { rewinding = it }
             setIfChanged(canRewind, st.canRewind) { canRewind = it }
-            setIfChanged(hostKey, st.hostKey) { hostKey = it }
         }
 
         private fun publishInteractionAndPanels(st: ConvState) {

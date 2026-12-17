@@ -37,6 +37,7 @@ type Store struct {
 	mu         sync.Mutex
 	items      map[string]entry
 	unreadable error
+	loadErr    error
 }
 
 // Open 打开设置文件 path。文件不在是空的设置；读不了或坏了也给一份空的 Store，同时返回原因。原文件不拿空的盖掉
@@ -50,6 +51,7 @@ func Open(path string) (*Store, error) {
 	}
 	if err != nil {
 		s.unreadable = err
+		s.loadErr = err
 		return s, err
 	}
 	var raw map[string]json.RawMessage
@@ -58,9 +60,13 @@ func Open(path string) (*Store, error) {
 		kept := path + ".bad-" + time.Now().Format("20060102-150405")
 		if moveErr := os.Rename(path, kept); moveErr != nil {
 			s.unreadable = err
-			return s, errors.Join(err, moveErr)
+			joined := errors.Join(err, moveErr)
+			s.loadErr = joined
+			return s, joined
 		}
-		return s, fmt.Errorf("%w（原文件留在 %s）", err, kept)
+		wrapped := fmt.Errorf("%w（原文件留在 %s）", err, kept)
+		s.loadErr = wrapped
+		return s, wrapped
 	}
 	for key, value := range raw {
 		var e entry
@@ -69,6 +75,21 @@ func Open(path string) (*Store, error) {
 		}
 	}
 	return s, nil
+}
+
+// LoadError 返回打开设置文件时的错误（损坏或不可读）；正常打开或文件不存在时为 nil。
+func (s *Store) LoadError() error {
+	s.mu.Lock()
+	err := s.loadErr
+	s.mu.Unlock()
+	return err
+}
+
+// ClearLoadError 在用户主动重写有效数据后清除启动加载降级标记。
+func (s *Store) ClearLoadError() {
+	s.mu.Lock()
+	s.loadErr = nil
+	s.mu.Unlock()
 }
 
 func (s *Store) value(key string, v any, types ...string) bool {
