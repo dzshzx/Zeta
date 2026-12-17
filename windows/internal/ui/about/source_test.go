@@ -30,7 +30,7 @@ func TestSourceAndCreditsOpenLinks(t *testing.T) {
 }
 
 // 鸣谢里的 Go 依赖就是 Windows 桌面版与 zeta-helper 的本仓代码实际直接导入的第三方模块：
-// 加了、去掉一个直接依赖而鸣谢没跟着改，这里失败。Miuix 那一项靠文件类型图标还沿用 MiuixSymbolIcons，图标换掉时也失败。
+// 加了、去掉一个直接依赖而鸣谢没跟着改，这里失败。
 func TestCreditsMatchGoMod(t *testing.T) {
 	if testing.Short() {
 		t.Skip("go list credits check runs only in full gate")
@@ -63,12 +63,28 @@ func TestCreditsMatchGoMod(t *testing.T) {
 	if !slices.Equal(direct, listed) {
 		t.Errorf("实际直接依赖 %q，鸣谢列的是 %q", direct, listed)
 	}
+}
+
+// 非 Go 模块的本地静态图标鸣谢与许可登记必须和 widget/icons 实际资源保持一致（-short 模式也会执行）。
+func TestBundledCreditsMatchAssets(t *testing.T) {
 	icons, err := os.ReadFile("../widget/icons.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(icons), "MiuixSymbolIcons") {
-		t.Error("widget/icons.go 不再提 MiuixSymbolIcons：图标不沿用 Miuix 了的话，鸣谢里去掉 Miuix 这一项")
+		t.Error("widget/icons.go 不再提 MiuixSymbolIcons：图标不沿用 Miuix 了的话，鸣谢与许可清单里去掉 Miuix 这一项")
+	}
+	for _, name := range []string{"video", "audio", "pdf", "file-archive", "slide"} {
+		if _, err := os.Stat("../widget/icons/" + name + ".svg"); err != nil {
+			t.Errorf("MiuixSymbolIcons 图标 %s.svg 不存在：%v", name, err)
+		}
+	}
+	list, err := licenses()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(list, miuixIcons) {
+		t.Error("licenses() 缺少 miuixIcons 许可登记")
 	}
 }
 

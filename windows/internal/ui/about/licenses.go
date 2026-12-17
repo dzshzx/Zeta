@@ -52,7 +52,16 @@ func licenses() ([]License, error) {
 		}
 		out = append(out, License{Where: f[0], Module: f[1], Version: f[2], file: f[3]})
 	}
-	return append(out, lucide, misans), nil
+	return append(out, lucide, misans, miuixIcons), nil
+}
+
+// miuixIcons 是 5 个文件类型图标（widget/icons/{video,audio,pdf,file-archive,slide}.svg），路径取自 MiuixSymbolIcons（Apache-2.0），
+// 许可全文直接复用仓根 LICENSE（assets 里的 Zeta），版本号固定为取材时的版本。
+var miuixIcons = License{
+	Where:   "app",
+	Module:  "Miuix (MiuixSymbolIcons)",
+	Version: "0.9.5-rc06",
+	file:    "Zeta",
 }
 
 // lucide 是工作流与协同队伍用的几个图标（widget/icons/lucide-*.svg），不是 Go 模块，assets 里没有它的许可，单独带着。
