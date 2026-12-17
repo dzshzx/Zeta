@@ -43,7 +43,7 @@ func (c *Conversation) todos() []sessionproto.Todo {
 	cur := todosOf(c.todoSeed, c.r.Items)
 	if c.livePlan.valid {
 		if c.proc != c.livePlan.proc || c.epochGen != c.livePlan.epochGen || c.session != c.livePlan.session ||
-			!slices.Equal(c.livePlan.baseline, cur) || (len(cur) > 0 && countPopulatedTodoSteps(c.r.Items) > c.livePlan.todoSteps) {
+			!slices.Equal(c.livePlan.baseline, cur) || countPopulatedTodoSteps(c.r.Items) > c.livePlan.todoSteps {
 			c.livePlan = livePlanState{}
 			return cur
 		}
@@ -92,7 +92,7 @@ func countPopulatedTodoSteps(items []*transcript.Item) int {
 			continue
 		}
 		for _, s := range it.Steps {
-			if s.Kind == transcript.StepTool && todoTools[s.Name] && len(s.Input) > 0 {
+			if s.Kind == transcript.StepTool && todoTools[s.Name] && len(s.Input) > 0 && s.Status != transcript.ToolFailed {
 				n++
 			}
 		}

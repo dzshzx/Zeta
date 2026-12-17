@@ -711,3 +711,18 @@ func TestSubagentCachesConcurrentRace(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSubagentZstShortReplacementDoesNotCachePollutedCheckpoint(t *testing.T) {
+	resetSubagentCachesForTest()
+	dir := t.TempDir()
+	zstPath := filepath.Join(Dir(dir), "archived_sessions", "rollout-2026-12-15T16-10-00-019c8e12-9999-7000-8000-000000000999.jsonl.zst")
+
+	// 磁盘上只有 1 行，却以 startLine=5 续读旧块：fullSeedZstSubagentState 未读满 stopLine，不得写入检查点。
+	shortRaw := `{"timestamp":"2026-12-15T16:10:00Z","type":"session_meta","payload":{"id":"019c8e12-9999-7000-8000-000000000999","cwd":"/repo"}}` + "\n"
+	writeZst(t, zstPath, shortRaw)
+	oldChunk := []byte(`{"timestamp":"2026-12-15T16:10:05Z","type":"event_msg","payload":{"type":"agent_message","message":"stale"}}` + "\n")
+	_, _ = SubagentChunkEvents(zstPath, oldChunk, 5)
+	if n := defaultSubagentStateCache.len(); n != 0 {
+		t.Fatalf("短归档未读满 stopLine 不得写入污染检查点：cache len=%d", n)
+	}
+}

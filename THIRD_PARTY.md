@@ -171,7 +171,7 @@ TOML 解析与序列化库，zeta-helper 读写 ~/.codex/config.toml 时用，�
 |---|---|---|
 | v0.48.0 | BSD-3-Clause | https://go.googlesource.com/image |
 
-Go 团队维护的图像编解码与缩放库，zeta-hub 处理对话图片附件时用（BMP、WebP 与缩放），静态链接进 lib/arm64-v8a/libzeta_hub.so。
+Go 团队维护的图像编解码与缩放库，zeta-helper（静态链接进 assets/zeta-helper/linux-arm64、linux-amd64）与 zeta-hub（静态链接进 lib/arm64-v8a/libzeta_hub.so）处理对话图片附件时用（BMP、WebP 与缩放）。
 
     Copyright 2009 The Go Authors.
 

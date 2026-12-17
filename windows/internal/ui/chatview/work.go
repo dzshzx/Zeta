@@ -444,10 +444,10 @@ func (ch *Chat) liveStepOutputBlock(text string, total int64, truncated bool) {
 type thinkingPreviewKey struct {
 	pure          bool
 	thinkingCount int
-	firstID       string
 	lastID        string
-	totalLen      int
 	lastText      string
+	totalLen      int
+	multiHash     uint64
 }
 
 type thinkingPreviewEntry struct {
@@ -456,19 +456,38 @@ type thinkingPreviewEntry struct {
 	text   string
 }
 
+func fnv1aAddString(h uint64, s string) uint64 {
+	const prime = 1099511628211
+	for i := range len(s) {
+		h ^= uint64(s[i])
+		h *= prime
+	}
+	h ^= 0
+	return h * prime
+}
+
 func thinkingPreviewSig(steps []items.Step, pure bool) thinkingPreviewKey {
 	key := thinkingPreviewKey{pure: pure}
 	for _, s := range steps {
 		if s.Kind != items.Thinking || s.Text == "" {
 			continue
 		}
-		if key.firstID == "" {
-			key.firstID = s.ID
-		}
 		key.thinkingCount++
 		key.totalLen += len(s.Text)
 		key.lastID = s.ID
 		key.lastText = s.Text
+	}
+	if key.thinkingCount > 1 {
+		const offset64 = 14695981039346656037
+		h := uint64(offset64)
+		for _, s := range steps {
+			if s.Kind != items.Thinking || s.Text == "" {
+				continue
+			}
+			h = fnv1aAddString(h, s.ID)
+			h = fnv1aAddString(h, s.Text)
+		}
+		key.multiHash = h
 	}
 	return key
 }

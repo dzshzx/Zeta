@@ -593,3 +593,48 @@ func TestManagerConcurrentRace(t *testing.T) {
 		t.Fatalf("unexpected fire count: %d", fired.Load())
 	}
 }
+
+type closeDuringShowBackend struct {
+	fakeBackend
+	mgr *Manager
+}
+
+func (b *closeDuringShowBackend) Show(tag, group, xmlPayload string) error {
+	_ = b.mgr.Close()
+	return errors.New("backend closed")
+}
+
+func TestManagerFallbackWithdrawAndCloseRaces(t *testing.T) {
+	// 1. 启动窗口期在 Manager 就绪前由外部 fallback 发出的通知，Manager 就绪后 Withdraw 仍通知 fallback 清理
+	fb := &fakeBackend{}
+	fall := &fakeFallback{}
+	mgr := NewManager(ReleaseIdentity, fb, fall, Callbacks{}, nil)
+	mgr.Withdraw("zeta-box/pre-init")
+	if len(fall.withdrawn) != 1 || fall.withdrawn[0] != "zeta-box/pre-init" {
+		t.Fatalf("expected fallback withdraw for untracked note, got %q", fall.withdrawn)
+	}
+
+	// 2. 同 ID 上次走 fallback，下次原生成功时自动撤回旧 fallback 通知
+	fb.showErr = errors.New("temporary error")
+	mgr.Show(Request{ID: "zeta-box/flip", Title: "T1", Body: "B1"})
+	if len(fall.shown) != 1 {
+		t.Fatalf("expected fallback show, got %d", len(fall.shown))
+	}
+	fb.showErr = nil
+	fall.withdrawn = nil
+	mgr.Show(Request{ID: "zeta-box/flip", Title: "T2", Body: "B2"})
+	if len(fall.withdrawn) != 1 || fall.withdrawn[0] != "zeta-box/flip" {
+		t.Fatalf("expected stale fallback withdrawn on native recovery, got %q", fall.withdrawn)
+	}
+	_ = mgr.Close()
+
+	// 3. backend.Show 与 Close 并发导致失败时，不再向 fallback 投递新通知
+	fall3 := &fakeFallback{}
+	cb := &closeDuringShowBackend{}
+	mgr3 := NewManager(ReleaseIdentity, cb, fall3, Callbacks{}, nil)
+	cb.mgr = mgr3
+	mgr3.Show(Request{ID: "zeta-box/closing", Title: "T3", Body: "B3"})
+	if len(fall3.shown) != 0 {
+		t.Fatalf("closed manager must not invoke fallback.Show, got %d", len(fall3.shown))
+	}
+}

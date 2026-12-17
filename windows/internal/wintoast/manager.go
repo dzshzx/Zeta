@@ -127,6 +127,8 @@ func (m *Manager) Show(req Request) {
 		m.mu.Unlock()
 		return
 	}
+	prev := m.notes[req.ID]
+	prevUsedFall := prev != nil && prev.usedFall
 	native := m.native
 	m.notes[req.ID] = entry
 	m.mu.Unlock()
@@ -145,6 +147,10 @@ func (m *Manager) Show(req Request) {
 	if err := m.backend.Show(ToastTag(req.ID), m.id.Group, xmlPayload); err != nil {
 		m.log("wintoast: show failed, falling back: %v", err)
 		m.showFallback(req, entry)
+		return
+	}
+	if prevUsedFall && m.fallback != nil {
+		m.fallback.Withdraw(req.ID)
 	}
 }
 
@@ -169,7 +175,7 @@ func (m *Manager) Withdraw(noteID string) {
 			m.log("wintoast: remove failed: %v", err)
 		}
 	}
-	if m.fallback != nil && (!native || usedFall) {
+	if m.fallback != nil && (!native || usedFall || entry == nil) {
 		m.fallback.Withdraw(noteID)
 	}
 }
@@ -300,9 +306,11 @@ func (m *Manager) triggerFallbackOpen() {
 
 func (m *Manager) showFallback(req Request, entry *activeNote) {
 	m.mu.Lock()
-	if !m.closed && m.notes[req.ID] == entry {
-		entry.usedFall = true
+	if m.closed || m.notes[req.ID] != entry {
+		m.mu.Unlock()
+		return
 	}
+	entry.usedFall = true
 	m.mu.Unlock()
 	if m.fallback != nil {
 		m.fallback.Show(req)

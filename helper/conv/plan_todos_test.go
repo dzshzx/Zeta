@@ -193,3 +193,43 @@ func TestPlanUpdatedClearedOnReloadHistory(t *testing.T) {
 		t.Fatalf("handoff 重载无待办历史后 todos 应为空：got=%v", got)
 	}
 }
+
+func TestPlanUpdatedYieldsOnEmptyTodoWriteAndDoesNotResurrectOnEarlier(t *testing.T) {
+	h := newAgyHarness(t, nil)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "开始"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l,
+		initLine("s-edge"),
+		`{"type":"system","subtype":"plan_updated","todos":[{"key":"plan-0","content":"临时计划","active_form":"临时计划","status":"in_progress"}]}`,
+	)
+
+	// 同一批事件内先写非空再清空 TodoWrite，livePlan 必须让位为空清单
+	var lines []string
+	lines = append(lines, toolCall("m1", "w1", "TodoWrite", `{"todos":[{"content":"任务1","status":"in_progress"}]}`, "ok", false)...)
+	lines = append(lines, toolCall("m2", "w2", "TodoWrite", `{"todos":[]}`, "ok", false)...)
+	h.feed(c, l, lines...)
+	if got := h.todos(1); len(got) != 0 {
+		t.Fatalf("同批非空后清空 TodoWrite 应使 livePlan 让位为空清单：got=%v", got)
+	}
+
+	// epochGen 变更后（如 rewind/reload）在防抖刷出前 applyEarlier 不得复活旧 livePlan
+	h.feed(c, l, `{"type":"system","subtype":"plan_updated","todos":[{"key":"plan-0","content":"回退前计划","active_form":"回退前计划","status":"in_progress"}]}`)
+	_, err := c.Call(func() (any, error) {
+		c.earlierFile = "f1"
+		c.earlier = 1
+		c.earlierAnchor = "anc1"
+		c.epochGen++ // 模拟 rewind 在防抖刷出前递增代次
+		_ = c.applyEarlier(HistoryResult{
+			Events: []HistoryEvent{histUser("u0", "更早消息")},
+		}, nil, "f1", 1, "anc1")
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.settle(c)
+	if got := h.todos(1); len(got) != 0 {
+		t.Fatalf("epochGen 已变后 applyEarlier 不得复活失效 livePlan：got=%v", got)
+	}
+}

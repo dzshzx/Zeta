@@ -719,27 +719,28 @@ private fun CollapsedThinkingSection(
     if (running is ThinkingStep) return
     val pure = toolCount == 0
     var thinkingCount = 0
-    var firstThinking: ThinkingStep? = null
-    var lastThinking: ThinkingStep? = null
-    var totalThinkingLen = 0
+    var onlyThinking: ThinkingStep? = null
     for (step in steps) {
         if (step is ThinkingStep && step.text.isNotBlank()) {
-            if (firstThinking == null) firstThinking = step
-            lastThinking = step
             thinkingCount++
-            totalThinkingLen += step.text.length
+            onlyThinking = step
         }
     }
     if (thinkingCount == 0) return
+    val thinkingKey: Any =
+        if (thinkingCount == 1) {
+            onlyThinking!!.id to onlyThinking.text
+        } else {
+            buildList(thinkingCount) {
+                for (step in steps) {
+                    if (step is ThinkingStep && step.text.isNotBlank()) {
+                        add(step.id to step.text)
+                    }
+                }
+            }
+        }
     val (stepId, text) =
-        remember(
-            pure,
-            thinkingCount,
-            firstThinking?.id,
-            lastThinking?.id,
-            totalThinkingLen,
-            lastThinking?.text,
-        ) {
+        remember(pure, thinkingKey) {
             if (pure) pureThinkingStepsExcerpt(steps) else latestThinkingStepPreview(steps)
         }
     if (text.isEmpty()) return

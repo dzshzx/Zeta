@@ -67,7 +67,11 @@ fun MonoBlock(
 
 internal fun clipMonoBlockText(text: String, tail: Boolean): String {
     if (text.length <= MONO_BLOCK_MAX_CHARS) return text
-    if (!tail) return text.take(MONO_BLOCK_MAX_CHARS) + "\n…"
+    if (!tail) {
+        var end = MONO_BLOCK_MAX_CHARS
+        if (end > 0 && Character.isHighSurrogate(text[end - 1])) end--
+        return text.substring(0, end) + "\n…"
+    }
     var start = text.length - MONO_BLOCK_MAX_CHARS
     if (start < text.length && Character.isLowSurrogate(text[start])) start++
     return "…\n" + text.substring(start)
