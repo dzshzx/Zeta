@@ -26,6 +26,7 @@ func icon(name string) *ui.SVG {
 
 // 桌面窗口和工作区。
 var (
+	IconSidebar       = icon("sidebar") // 收起、展开侧栏
 	IconSidebarNew    = icon("sidebar-new")
 	IconSidebarMore   = icon("sidebar-more")
 	IconSidebarFilter = icon("sidebar-filter")
@@ -34,7 +35,7 @@ var (
 	IconSubagent      = icon("subagent")
 )
 
-// Zeta 自己画的：
+// 通用界面与工具图标：
 var (
 	IconUltra         = icon("ultra")
 	IconPersistent    = icon("persistent")
@@ -43,7 +44,6 @@ var (
 	IconCopy          = icon("copy")
 	IconSearch        = icon("search")
 	IconSettings      = icon("settings")
-	IconForward       = icon("chevron-forward") // 行尾的箭头
 	IconOK            = icon("ok")
 	IconDelete        = icon("delete")
 	IconRefresh       = icon("refresh")
@@ -65,10 +65,11 @@ var (
 	IconArrowUp       = icon("arrow-up")
 	IconArrowDown     = icon("arrow-down")
 	IconChevronDown   = icon("chevron-down")
+	IconChevronUp     = icon("chevron-up")      // 查找栏「上一个」、收起
+	IconChevronBack   = icon("chevron-back")    // 看大图的上一张
+	IconForward       = icon("chevron-forward") // 行尾箭头
 	IconExpand        = icon("expand")
 	IconCollapse      = icon("collapse")
-	IconChevronUp     = icon("chevron-up")   // IconChevronDown 倒过来：查找栏的「上一个」、收起
-	IconChevronBack   = icon("chevron-back") // 行尾箭头左右翻过来：看大图的上一张
 	IconStop          = icon("stop")
 	IconPaperclip     = icon("paperclip")
 	IconSparkle       = icon("sparkle")
@@ -91,7 +92,6 @@ var (
 	IconArchive       = icon("archive")        // 归档：侧栏底部看归档的入口与多选归档（同 ZetaIcons.kt 的 Archive）
 	IconUnarchive     = icon("unarchive")      // 取消归档：多选底栏取消归档（同 ZetaIcons.kt 的 Unarchive）
 	IconExit          = icon("exit")           // 结束对话：多选底栏结束（同 ZetaIcons.kt 的 Exit）
-	IconSidebar       = icon("sidebar")        // 收起、展开侧栏（桌面版自己的）
 	IconHarnessClaude = icon("harness-claude") // Claude Code 工具标识
 	IconHarnessAgy    = icon("harness-agy")    // Antigravity 工具标识
 	IconHarnessCodex  = icon("harness-codex")  // Codex 工具标识

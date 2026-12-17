@@ -19,8 +19,7 @@ import java.nio.ByteBuffer;
  * 全部用反射，编译不需要 android.jar。
  */
 public class VdHold {
-    // DisplayManager.VIRTUAL_DISPLAY_FLAG_*：受信任可交互虚拟屏标志，另加 DESTROY_CONTENT_ON_REMOVAL（1 << 8）：
-    // 不带它，屏移除时系统会把屏上的任务挪到主屏最上面，测完一停屏就打扰用户（Zeta 的 VdHelper 同样带着它）。
+    // DisplayManager.VIRTUAL_DISPLAY_FLAG_*；其中 DESTROY_CONTENT_ON_REMOVAL（1 << 8）防止屏移除时任务被挪到主屏最上面打扰用户（与 VdHelper 一致）。
     static final int FLAGS = (1 << 0) | (1 << 3) | (1 << 6) | (1 << 8) | (1 << 10) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 16);
     static Object reader, vd, latest, handler;
     static int width, height;

@@ -49,7 +49,7 @@ internal val AssistantDismissDistance = 96.dp
 /** 回答面板上半截（把手、带上的屏幕、回答区）的几个尺寸，换成了像素。 */
 @Immutable
 internal data class SheetMetrics(
-    /** 出回答时直接升到的基础高度（304dp）。 */
+    /** 出回答时直接升到的基础高度。 */
     val base: Float,
     /** 拖到最低档以下再多拖这么多，松手关掉。 */
     val dismiss: Float,

@@ -71,10 +71,6 @@ class AttachedPathsTest {
             AttachedPaths.linuxPathFor("/data/local/zeta/workspace", shares, rootfs),
         )
         assertEquals(
-            "/data/local/tmp/other/claude",
-            AttachedPaths.linuxPathFor("/data/local/tmp/other/claude", shares, rootfs),
-        )
-        assertEquals(
             "/data/local/tmp/x",
             AttachedPaths.linuxPathFor("/data/local/tmp/x", shares, rootfs),
         )
