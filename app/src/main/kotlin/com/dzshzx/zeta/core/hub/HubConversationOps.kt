@@ -200,17 +200,19 @@ internal constructor(
 
     /**
      * 从 [source] 分叉出 [child]。`fork` 会换掉中枢的前台对话，所以和 `open`/`new` 一样走控制队列串行， 并给 [child]
-     * 签发打开票据；只有中枢返回的 `conv_id` 登记成功才回调 [onForked]，否则回调 [onFailed]。
+     * 签发打开票据；只有中枢返回的 `conv_id` 登记成功才回调 [onForked]，否则回调 [onFailed]，说明为 null 时是用户已经切走、
+     * 分叉作废，不用告诉他。两个回调恰好来一个，调用方据此放开 [child]。
      */
     fun fork(
         source: Conversation,
         child: Conversation,
         last: String,
         onForked: () -> Unit = {},
-        onFailed: (String) -> Unit = {},
+        onFailed: (String?) -> Unit = {},
     ) {
-        if (source !== conversations?.current) return
-        val ticket = issueOpenTicket(child, requireForeground = false) ?: return
+        val abandoned = { runtime.main.post { onFailed(null) } }
+        if (source !== conversations?.current) return abandoned()
+        val ticket = issueOpenTicket(child, requireForeground = false) ?: return abandoned()
         val unavailable = {
             finishOpenTicket(child, ticket)
             runtime.main.post { onFailed(Strings.coreConvHostLost()) }
@@ -222,7 +224,7 @@ internal constructor(
                         OpenOutcome.Bound -> runtime.main.post(onForked)
                         OpenOutcome.Unbound ->
                             runtime.main.post { onFailed(Strings.coreConvCantOpen()) }
-                        OpenOutcome.Stale -> Unit
+                        OpenOutcome.Stale -> abandoned()
                     }
                 }
                 .onFailure { err ->

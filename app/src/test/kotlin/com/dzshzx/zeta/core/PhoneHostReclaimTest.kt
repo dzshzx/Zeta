@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.HubEvent
 import com.dzshzx.zeta.core.hub.HubPhoneBridge
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.phone.FakeAgentDisplay
 import com.dzshzx.zeta.phone.MainThread
 import com.dzshzx.zeta.phone.PhoneTools
@@ -14,6 +15,9 @@ import com.dzshzx.zeta.phone.testPhoneTools
 import com.dzshzx.zeta.phone.toolIsError
 import com.dzshzx.zeta.phone.toolTextOf
 import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -25,6 +29,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -42,6 +47,10 @@ class PhoneHostReclaimTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private var now = 1_000_000L
     private val screens = AtomicInteger(10)
+    private val transport = InMemoryHubTransport().installDefaultConvHandlers()
+
+    /** 建过的手机工具，按先后。 */
+    private val created = CopyOnWriteArrayList<PhoneTools>()
     private val host =
         PhoneHost(app, Settings.of(app), { rt.conversations }) {
             backend,
@@ -51,19 +60,20 @@ class PhoneHostReclaimTest {
             onChanged,
             _ ->
             testPhoneTools(
-                context = app,
-                backend = backend,
-                clock = { now },
-                main = MainThread.android(),
-                beforeCreate = beforeCreate,
-                onScreenGone = onScreenGone,
-                isBusy = isBusy,
-                onChanged = onChanged,
-                createDisplay = { FakeAgentDisplay(displayId = screens.incrementAndGet()) },
-            )
+                    context = app,
+                    backend = backend,
+                    clock = { now },
+                    main = MainThread.android(),
+                    beforeCreate = beforeCreate,
+                    onScreenGone = onScreenGone,
+                    isBusy = isBusy,
+                    onChanged = onChanged,
+                    createDisplay = { FakeAgentDisplay(displayId = screens.incrementAndGet()) },
+                )
+                .also { created += it }
         }
     private val rt: ZetaRuntime =
-        testRuntime(app, syncInitialSnapshot = false, phoneRegistry = host)
+        testRuntime(app, transport, syncInitialSnapshot = false, phoneRegistry = host)
 
     /** 首份快照会清理已删除的主机、用到 [rt]，所以等它赋好值再连。 */
     @Before
@@ -319,6 +329,81 @@ class PhoneHostReclaimTest {
         assertEquals("主机删了，上面的会话再也打不开", 1, goneScreen.closeCalls)
         assertTrue(keptScreen.alive)
         assertFalse(keptScreen.asleep.value)
+    }
+
+    /** 从当前对话分叉，返回（源对话，子对话的手机工具）。 */
+    private fun branch(): Pair<Conversation, PhoneTools> {
+        val source = rt.conversations.current
+        source.core { it.copy(session = "s-src", canRewind = true) }
+        val before = created.size
+        rt.conversations.branch("a1")
+        assertEquals("子对话一建好就登记了手机工具", before + 1, created.size)
+        return source to created.last()
+    }
+
+    private fun assertDestroyed(phone: PhoneTools) {
+        val error =
+            assertThrows(IllegalStateException::class.java) {
+                synchronized(phone.lock) { phone.slot.ensure { null } }
+            }
+        assertEquals("这个会话已经结束", error.message)
+    }
+
+    @Test
+    fun pruneDuringAForkLeavesThePhoneOfTheChildUsable() {
+        val entered = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        transport.onCall("fork") {
+            entered.countDown()
+            gate.await(10, TimeUnit.SECONDS)
+            buildJsonObject { put("conv_id", "c-fork") }
+        }
+        val (source, phone) = branch()
+        assertTrue("fork 应已到达中枢", entered.await(10, TimeUnit.SECONDS))
+        assertSame("中枢还没答，子对话还没接手", source, rt.conversations.current)
+
+        host.prune()
+        gate.countDown()
+        awaitMain { rt.conversations.current !== source }
+        val child = rt.conversations.current
+        assertSame(phone, child.phone)
+        assertTrue(phone.openScreen().alive)
+        assertSame("登记还在", phone, host.phoneFor(child.openKey, child.backend))
+    }
+
+    @Test
+    fun failedForkLetsGoOfThePhoneOfTheChild() {
+        transport.onCall("fork") { error("不让分叉") }
+        val (source, phone) = branch()
+        awaitMain { source.items.any { it is NoticeItem } }
+
+        host.prune()
+        assertDestroyed(phone)
+        assertSame(source, rt.conversations.current)
+    }
+
+    @Test
+    fun forkAbandonedBeforeItStartsLetsGoOfThePhoneOfTheChild() {
+        val entered = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        transport.onCall("refresh") {
+            entered.countDown()
+            gate.await(10, TimeUnit.SECONDS)
+            InMemoryHubTransport.OK_REPLY
+        }
+        rt.bridge.sessions.refresh()
+        assertTrue("控制队列要先占住", entered.await(10, TimeUnit.SECONDS))
+        val (source, phone) = branch()
+        rt.conversations.startNew()
+        assertNotSame(source, rt.conversations.current)
+
+        gate.countDown()
+        rt.bridge.flush()
+        settle()
+        assertTrue("切走了就不分叉", transport.calls("fork").isEmpty())
+        host.prune()
+        assertDestroyed(phone)
+        assertTrue("作废不算出错", source.items.none { it is NoticeItem })
     }
 
     private companion object {

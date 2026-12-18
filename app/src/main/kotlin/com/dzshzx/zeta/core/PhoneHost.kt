@@ -257,7 +257,7 @@ internal class PhoneHost(
 
     /**
      * 收掉没有对话拿着的手机工具（和要删的会话 [ids] 的）：没有后台屏幕的马上收；有屏的等手上的调用做完，从最后一次使用算起留
-     * [UNHELD_LIMIT_MS]，重开会话还能接着用。在远程主机上正在回答、等确认或有后台任务的对话（[ConversationStore.liveConversations]），手机上没打开也算拿着，
+     * [UNHELD_LIMIT_MS]，重开会话还能接着用。在远程主机上正在回答、等确认或有后台任务的对话（[ConversationStore.phoneHolders]），手机上没打开也算拿着，
      * 闲下来放开以后就不算。远程外部客户端的关闭通知会丢，同样按最后一次使用收。在主线程上调用。
      */
     override fun prune(ids: Set<String>) {
@@ -275,7 +275,7 @@ internal class PhoneHost(
     }
 
     private fun heldPhones(): Set<PhoneSession?> =
-        conversationsProvider().liveConversations.mapTo(HashSet()) { it.phoneSession }
+        conversationsProvider().phoneHolders.mapTo(HashSet()) { it.phoneSession }
 
     private fun remoteFoci(): List<BridgeFocus> = bridgeFoci.filter {
         it.key.startsWith(REMOTE_BRIDGE_PREFIX)
