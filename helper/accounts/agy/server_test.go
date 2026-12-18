@@ -31,9 +31,13 @@ func fakeServerRestart() {
 		os.Exit(1)
 	}
 	_, seeded := os.LookupEnv(tokenSeededEnv)
-	rec := strings.Join(os.Args[1:], " ") + "\nproxy=" + os.Getenv("HTTPS_PROXY")
+	cwd, _ := os.Getwd()
+	rec := strings.Join(os.Args[1:], " ") + "\nproxy=" + os.Getenv("HTTPS_PROXY") + " cwd=" + filepath.Base(cwd)
 	if seeded {
 		rec += " seeded"
+	}
+	if mark, ok := os.LookupEnv("ZETA_HOST"); ok {
+		rec += " host=" + mark
 	}
 	_ = os.WriteFile(filepath.Join(os.Getenv("HOME"), serverRestartMark), []byte(rec), 0o600)
 	os.Exit(0)
@@ -66,7 +70,13 @@ func TestSharedServerRestartedOnSwitch(t *testing.T) {
 	home, h := twoAgyAccounts(t)
 	other := t.TempDir()
 	args := []string{"--add-dir=/w", "--log-file=/l/cli-server.log", "server", "run"}
-	spawnFakeAgy(t, home, args, "HTTPS_PROXY=http://proxy.example:1", tokenSeededEnv+"=1")
+	// server 是在某个 Zeta 托管的会话里、从工作区 ws 拉起的
+	server := fakeAgyCmd(t, home, args, "HTTPS_PROXY=http://proxy.example:1", tokenSeededEnv+"=1", "ZETA_HOST=zeta/k")
+	server.Dir = filepath.Join(t.TempDir(), "ws")
+	if err := os.Mkdir(server.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	proctest.Start(t, server)
 	spawnFakeAgy(t, other, args)
 	if procs := h.Procs(); len(procs) != 0 {
 		t.Fatalf("闲着的共享 server 不应挡换号：%+v", procs)
@@ -75,8 +85,8 @@ func TestSharedServerRestartedOnSwitch(t *testing.T) {
 	if err := h.Switch(context.Background(), "agy-a"); err != nil {
 		t.Fatalf("Switch: %v", err)
 	}
-	// 原来的全局参数与环境（代理）要带上，agy 自己加的日志参数与内部标记不带
-	if got, want := restartRecord(t, home), "--add-dir=/w server restart\nproxy=http://proxy.example:1"; got != want {
+	// 原来的全局参数、环境（代理）与工作目录要带上，agy 自己加的日志参数、内部标记与 Zeta 的托管标记不带
+	if got, want := restartRecord(t, home), "--add-dir=/w server restart\nproxy=http://proxy.example:1 cwd=ws"; got != want {
 		t.Fatalf("重启命令 = %q，应为 %q", got, want)
 	}
 	if got := restartRecord(t, other); got != "" {

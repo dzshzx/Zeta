@@ -15,7 +15,7 @@ import (
 //
 // 实测 agy 1.6.0：各种写法换算出的 token 数取自官方客户端发给 agy server 的 checkpointConfig.maxTokenLimit，
 // 默认值取自 server 报的 contextWindowUsage.maxContextTokens（Gemini 4 的各个模型）；agy acp --process-per-session 下变量生效，
-// 60K 时在 88K 压缩，没给时到 164K 仍不压缩，150% 时在 554K 压缩。1.5.32 的 60K 与 +60K 表现相同。
+// 60K 时在 88K 压缩，没给时到 164K 仍不压缩，150% 时在 554K 压缩。1.5.32 的 agy acp 下 60K 与 +60K 的表现与 1.6.0 相同（+60K 不认）。
 const (
 	compactOverrideEnv   = "AGY_CLI_AUTO_COMPACT_OVERRIDE"
 	defaultCompactWindow = 512_000

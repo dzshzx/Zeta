@@ -113,6 +113,7 @@ func TestStateEndConfirmPredicate(t *testing.T) {
 		{"协同工作板成员工作中", State{Process: true, Swarm: &coreapi.SwarmState{WorkingCount: 1}}, true, true},
 		{"协同工作板全部休眠不算忙", State{Process: true, Swarm: &coreapi.SwarmState{WorkingCount: 0}}, true, false},
 		{"外部占用", State{Blocked: true}, true, true},
+		{"共享 server 占着不能从这里结束", State{Blocked: true, Occupant: &sessionproto.Occupancy{Shared: true}}, false, true},
 	} {
 		if got := tc.state.CanEnd(); got != tc.wantCanEnd {
 			t.Errorf("%s: CanEnd() = %v, want %v", tc.name, got, tc.wantCanEnd)

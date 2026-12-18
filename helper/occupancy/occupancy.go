@@ -45,6 +45,8 @@ type Holder struct {
 	// Shared：持有会话锁的是 agy 的共享 server（见 agystore.SharedServerCommand），一个进程托管着多个会话。
 	// 会话确实被占着（agy acp 恢复它不会报错，但两边各写各的、历史分叉），却不能向这个进程发信号：会连带结束别的会话。
 	Shared bool
+	// unattached：共享 server 没持锁、只开着会话库、摘要说在跑才认出来的（见 agystore.SharedServerSessions）
+	unattached bool
 }
 
 // ScanOptions 控制扫描存活占用时的附加查询开关。

@@ -41,9 +41,9 @@
 
 ## 改动
 
-- `helper/agystore/proc.go`：`SharedServerCommand` 跳过全局参数认出共享 server；`IsAgySessionCmdline` 排除它与其余短命令。
-- `helper/occupancy/`：占着会话的是共享 server 时标 `Shared`，没人附着但还在跑的会话也算（`agystore.SharedServerSessions`）。会话仍报被占用，但接管不可用、结束时报错说明，任何路径都不向它发信号；此前接管其中一个闲着的会话会连带结束所有会话。
-- `helper/accounts/agy/server.go`：换登录后带着原来的参数与环境重启正在跑的共享 server，不带 `--force`。它托管的会话还在回答时算作换号的阻碍。扫描进程时不把它的命令沙箱当成终端。
+- `helper/agystore/proc.go`：`SharedServerCommand` 跳过全局参数认出共享 server；`IsAgySessionCmdline` 排除它与其余短命令；`IsCommandSandbox` 认出它的命令沙箱，换号扫描进程时不当成终端。
+- `helper/occupancy/`：占着会话的是共享 server 时标 `Shared`，没人附着但还在跑的会话也算（`agystore.SharedServerSessions`），同一会话另有占用者时除外（server 还没关会话库，跑的是别人）。会话仍报被占用，但接管不可用、结束时报错说明，任何路径都不向它发信号；此前接管其中一个闲着的会话会连带结束所有会话。
+- `helper/accounts/agy/server.go`：换登录后带着原来的参数与环境重启正在跑的共享 server，不带 `--force`。它托管的会话还在回答时算作换号的阻碍。
 
 ## 压缩窗口
 

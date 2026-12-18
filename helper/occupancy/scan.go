@@ -106,7 +106,19 @@ func (m *Manager) scanProcAndHosted(opts ScanOptions) []Holder {
 	if m.cfg.Host != nil {
 		out = append(out, m.scanHostedOtherHarnesses(opts, seenAgy, seenCodex)...)
 	}
-	return out
+	return dropShadowedUnattached(out)
+}
+
+// dropShadowedUnattached 去掉只靠会话库认出的共享 server 占用，如果同一会话另有占用者：用户退出终端后 server 还开着会话库约 30 秒，
+// 这时接着跑这个会话的是那个占用者（Zeta 托管的 agy acp、独立终端），不是 server。
+func dropShadowedUnattached(holders []Holder) []Holder {
+	held := map[string]bool{}
+	for _, h := range holders {
+		if !h.unattached {
+			held[h.Session] = true
+		}
+	}
+	return slices.DeleteFunc(holders, func(h Holder) bool { return h.unattached && held[h.Session] })
 }
 
 // agyScanPaths 是比对进程打开的文件用的 agy 路径（都已解析符号链接），每次扫描算一次。
@@ -143,11 +155,12 @@ func (m *Manager) scanAgyPID(pid int, paths agyScanPaths, opts ScanOptions, seen
 	}
 	cmdline, _ := m.proc.Cmdline(pid)
 	shared := agystore.IsSharedServer(cmdline, targets, paths.serverLock)
-	var matched []string
+	var matched, unattached []string
 	if shared {
-		matched = agystore.SharedServerSessions(targets, paths.presence, paths.conversations, func(id string) bool {
+		matched, unattached = agystore.SharedServerSessions(targets, paths.presence, paths.conversations, func(id string) bool {
 			return m.agyStatus(m.cfg.AgyDir, id) == sessionproto.StatusBusy
 		})
+		matched = append(matched, unattached...)
 	} else {
 		matched = agystore.SessionIDsIn(targets, paths.presence, ".lock")
 	}
@@ -190,6 +203,7 @@ func (m *Manager) scanAgyPID(pid int, paths agyScanPaths, opts ScanOptions, seen
 			Harness:    sessionproto.HarnessAgy,
 			OwnHost:    m.isOwnHost(hostDir),
 			Shared:     shared,
+			unattached: slices.Contains(unattached, sid),
 		})
 	}
 	return out

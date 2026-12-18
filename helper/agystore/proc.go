@@ -99,17 +99,18 @@ func SessionIDsIn(targets []string, prefix, ext string) []string {
 
 // SharedServerSessions 从共享 server 打开的文件 targets 里认出它正托管的会话，前缀取自 ResolvedPrefix。
 //
-// 有终端或 Agent View 附着的会话，server 持有 presence/<id>.lock。没人附着、在后台接着跑的会话它不持锁，只开着
-// conversations/<id>.db（agy 1.6.0 实测），这种只有 running 说它还在跑时才算：跑完闲下来后 server 约 30 秒才关掉会话库，
-// 这段时间它不再写，不算占着。
-func SharedServerSessions(targets []string, presencePrefix, conversationsPrefix string, running func(id string) bool) []string {
-	ids := SessionIDsIn(targets, presencePrefix, ".lock")
+// attached 是有终端或 Agent View 附着的，server 持有它们的 presence/<id>.lock。unattached 是没人附着、在后台接着跑的：
+// server 不持锁，只开着 conversations/<id>.db（agy 1.6.0 实测），只有 running 说它在跑时才算。跑完闲下来后 server
+// 约 30 秒才关掉会话库，这段时间它不再写，不算占着；但 running 读的是摘要库，分不出是谁在跑，这段时间别的进程
+// （如 Zeta 托管的 agy acp）接着跑这个会话时也会算进来，调用方要看还有没有别的占用者。
+func SharedServerSessions(targets []string, presencePrefix, conversationsPrefix string, running func(id string) bool) (attached, unattached []string) {
+	attached = SessionIDsIn(targets, presencePrefix, ".lock")
 	for _, id := range SessionIDsIn(targets, conversationsPrefix, ".db") {
-		if !slices.Contains(ids, id) && running(id) {
-			ids = append(ids, id)
+		if !slices.Contains(attached, id) && running(id) {
+			unattached = append(unattached, id)
 		}
 	}
-	return ids
+	return attached, unattached
 }
 
 func lockedSessionsForPID(pid int, presencePrefix, wantSession string) []string {
@@ -172,6 +173,9 @@ func SharedServerCommand(argv []string) (int, bool) {
 		return 0, false
 	}
 	for _, arg := range argv[i+1:] {
+		if arg == "--help" || arg == "-h" {
+			return i, false
+		}
 		if !strings.HasPrefix(arg, "-") {
 			return i, arg == "run"
 		}
@@ -185,7 +189,7 @@ func IsSharedServer(argv, targets []string, serverLock string) bool {
 	if _, ok := SharedServerCommand(argv); ok {
 		return true
 	}
-	return slices.Contains(targets, serverLock)
+	return slices.ContainsFunc(targets, func(target string) bool { return strings.TrimSuffix(target, " (deleted)") == serverLock })
 }
 
 // commandSandboxEnv 只出现在 agy 共享 server 执行命令时派生的沙箱进程里（agy 1.6.0 实测），它跑的命令不带。

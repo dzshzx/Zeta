@@ -117,6 +117,8 @@ func TestSharedServerCommand(t *testing.T) {
 		{[]string{"agy", "--add-dir", "/w", "server", "run"}, 3, true},
 		{[]string{"agy", "server", "status"}, 1, false},
 		{[]string{"agy", "server", "restart", "--force"}, 1, false},
+		{[]string{"agy", "server", "--help"}, 1, false},
+		{[]string{"agy", "server", "-h"}, 1, false},
 		{[]string{"agy", "--server"}, 0, false},
 		{[]string{"agy", "agentview"}, 0, false},
 		{[]string{"agy", "--add-dir", "server"}, 0, false},
@@ -312,8 +314,11 @@ func TestSharedServerSessions(t *testing.T) {
 		"/elsewhere/conversations/" + running + ".db",
 		"socket:[1]",
 	}
-	got := SharedServerSessions(targets, ResolvedPrefix(link, "presence"), ResolvedPrefix(link, "conversations"), func(id string) bool { return id != idle })
-	if want := []string{attached, running}; !slices.Equal(got, want) {
-		t.Fatalf("SharedServerSessions = %v, want %v", got, want)
+	gotAttached, gotUnattached := SharedServerSessions(targets, ResolvedPrefix(link, "presence"), ResolvedPrefix(link, "conversations"), func(id string) bool { return id != idle })
+	if !slices.Equal(gotAttached, []string{attached}) || !slices.Equal(gotUnattached, []string{running}) {
+		t.Fatalf("SharedServerSessions = %v, %v", gotAttached, gotUnattached)
+	}
+	if !IsSharedServer([]string{"agy", "remote-control", "run"}, []string{"socket:[1]", SharedServerLock(link) + " (deleted)"}, SharedServerLock(link)) {
+		t.Fatal("持有已删掉的 server 锁也是共享 server")
 	}
 }
