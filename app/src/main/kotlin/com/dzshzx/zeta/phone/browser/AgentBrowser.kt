@@ -654,8 +654,9 @@ internal object AgentBrowser {
         main.removeCallbacks(idleRelease)
         host = container
         val v = ensureView()
-        wrapper?.baseContext = activity
+        // 先摘下再换 base context：WebView 离开窗口时经 base context 注销回调，先换了就注销不到原来那个上
         (v.parent as? ViewGroup)?.takeIf { it !== container }?.removeView(v)
+        wrapper?.baseContext = activity
         if (v.parent == null)
             container.addView(
                 v,
@@ -768,11 +769,14 @@ internal object AgentBrowser {
         v.layout(0, 0, width, height)
     }
 
+    /** 收掉 WebView，离屏窗口（虚拟屏、取帧线程）跟着释放：没有 WebView 时它没有别的时机释放。 */
     private fun destroyView() {
         val v = view ?: return
         (v.parent as? ViewGroup)?.removeView(v)
         runCatching { v.stopLoading() }
         runCatching { v.destroy() }
+        offscreen?.release()
+        offscreen = null
         view = null
         wrapper = null
         busyLoading = false
@@ -808,11 +812,10 @@ internal object AgentBrowser {
     private fun releaseIfIdle() {
         val v = view ?: return
         if (host != null || op.isLocked) return scheduleIdle()
-        saved = Bundle().also { v.saveState(it) }
+        // 没打开过网页时没有记录可存；留一份空的会让下次读取白等它恢复
+        saved = Bundle().takeIf { v.saveState(it) != null }
         destroyView()
         loading = false
-        offscreen?.release()
-        offscreen = null
     }
 
     private fun updateHistory(v: WebView) {
