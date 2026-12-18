@@ -35,6 +35,12 @@ interface AgentDisplay {
     val asleep: StateFlow<Boolean>
     var onGone: (() -> Unit)?
 
+    /** 睡下了，或者要醒没醒成、还睡着：不管是谁让它睡的都会调用。在睡和醒的锁里，不在界面线程上。 */
+    var onAsleep: (() -> Unit)?
+
+    /** 在休眠、马上要醒：唤醒之前调用，不管是谁要它醒。锁和线程同 [onAsleep]。 */
+    var beforeWake: (() -> Unit)?
+
     fun wake(): Boolean
 
     fun sleep()
@@ -53,7 +59,7 @@ interface AgentDisplay {
  * 闲置时可以 [sleep]：虚拟屏关掉，屏上的应用像熄屏一样停下，任务和页面都留着；要用之前 [wake]。
  */
 class VirtualScreen
-private constructor(
+internal constructor(
     override val displayId: Int,
     override val width: Int,
     override val height: Int,
@@ -70,6 +76,10 @@ private constructor(
         private set
 
     @Volatile override var onGone: (() -> Unit)? = null
+
+    @Volatile override var onAsleep: (() -> Unit)? = null
+
+    @Volatile override var beforeWake: (() -> Unit)? = null
 
     private val lock = Any()
     private var latest: Image? = null
@@ -216,6 +226,7 @@ private constructor(
             pool.fill(null)
         }
         handler.post { publish() }
+        onAsleep?.invoke()
     }
 
     /** 唤醒并等到新的一帧（最多约 [WAKE_TIMEOUT_MS]），好让紧接着的截图是当前画面。本来就醒着时立即返回。 返回是否醒着。不要在界面线程上调用。 */
@@ -228,11 +239,15 @@ private constructor(
     private fun wakeLocked(waitFrame: Boolean): Boolean {
         if (!alive) return false
         if (!_asleep.value) return true
+        beforeWake?.invoke()
         val start = SystemClock.uptimeMillis()
         val fresh = CountDownLatch(1)
         frameWaiter = fresh
         try {
-            if (command("wake") != VdHelper.AWAKE) return false
+            if (command("wake") != VdHelper.AWAKE) {
+                onAsleep?.invoke()
+                return false
+            }
             _asleep.value = false
             if (waitFrame)
                 fresh.await(

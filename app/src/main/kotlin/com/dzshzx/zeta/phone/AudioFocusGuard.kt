@@ -9,13 +9,14 @@ import com.dzshzx.zeta.phone.tools.Shell
 import kotlin.concurrent.thread
 
 /**
- * 后台屏幕上的应用不抢音频焦点：开到后台屏幕上时，用 appops 把它的 TAKE_AUDIO_FOCUS 设成 ignore，
+ * 后台屏幕上的应用不抢音频焦点：应用在醒着的后台屏幕上时，用 appops 把它的 TAKE_AUDIO_FOCUS 设成 ignore，
  * 它在那边放声音也拿不到焦点，用户在主屏上听的东西不会被停掉。离开后台屏幕时改回原来的模式： 到了主屏上（show_to_user、open_app
- * 开到主屏、用户自己在主屏上打开它），或者开过它的后台屏幕都关了。
+ * 开到主屏、用户自己在主屏上打开它），或者它所在的后台屏幕都睡下或关了；屏再醒来时，还在上面的应用重新禁（[mute]）。
  *
  * - 只改原来是平常模式的：allow，或者 foreground（在前台才给焦点，Android 17 的 HyperOS 上几乎所有应用都是它）。 设成 ignore、deny、default
  *   的，和 uid 级单独设过的不碰；正开在主屏前台（用户正在用）的也不改。 改回时写回读到的那个模式，不一律写 allow。
- * - 改之前先把“包名=原来的模式”记进设置（测试版和正式版的设置各是各的，各还原各的）。Zeta 中途被杀、 或某次没改回去，进程启动和后台屏幕新建、关闭时补上。
+ * - 改之前先把“包名=原来的模式”记进设置（测试版和正式版的设置各是各的，各还原各的）。Zeta 中途被杀、 或某次没改回去，进程启动和后台屏幕新建、睡下、关闭时补上。被强行停止或卸载以后，要等
+ *   Zeta 的进程再启动才补得上。
  * - 改回之前先看它还是不是 ignore：期间被别人改过、或者应用重装过，就不覆盖，只丢掉记录。
  *
  * 每个进程一份（[of]）。要跑 root 命令，不要在界面线程上调用（[onWindowShown] 除外，它自己另起线程）。
@@ -68,7 +69,7 @@ internal class AudioFocusGuard(
     }
 
     /**
-     * [packageName] 要开到后台屏幕 [display] 上：先禁掉它的音频焦点。已经禁着就只记下这块屏也要它。 [mainForeground]
+     * [packageName] 要开到后台屏幕 [display] 上，或者这块屏要醒来、它还在上面：先禁掉它的音频焦点。已经禁着就只记下这块屏也要它。 [mainForeground]
      * 给出主屏前台的应用，正好是它（用户正在用）就不改。返回禁着没有。
      */
     fun mute(packageName: String, display: Int, mainForeground: () -> String?): Boolean =
@@ -100,7 +101,7 @@ internal class AudioFocusGuard(
             restoreLocked(packageName)
         }
 
-    /** 后台屏幕 [display] 关了：只为它改的改回去，顺带补上留下来的。 */
+    /** 后台屏幕 [display] 睡下或关了：只为它改的改回去，顺带补上留下来的。 */
     fun screenGone(display: Int) =
         synchronized(lock) {
             owners.values.forEach { it.remove(display) }

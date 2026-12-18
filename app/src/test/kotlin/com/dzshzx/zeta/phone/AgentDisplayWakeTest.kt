@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.phone
 
-import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.joinThreadsNamed
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -38,23 +37,14 @@ class AgentDisplayWakeTest {
         onChanged: () -> Unit = { changedCount++ },
         createDisplay: () -> AgentDisplay = { createDisplayAction() },
     ): AgentDisplaySlot {
-        val store =
-            object : AudioFocusGuard.Store {
-                private var entries: Set<String> = emptySet()
-
-                override fun load(): Set<String> = entries
-
-                override fun save(entries: Set<String>) {
-                    this.entries = entries
-                }
-            }
-        val guard = AudioFocusGuard(RecordingShell { CommandResult(0, "", "") }, store, user = 0)
+        val guard = AudioFocusGuard(FakePhone(), FakeAudioStore(), user = 0)
         return AgentDisplaySlot(
             context = testContext(),
             lock = slotLock,
             gate = slotGate,
             beforeCreate = beforeCreate,
             onScreenGone = onScreenGone,
+            muteApps = {},
             busy = slotBusy,
             onChanged = onChanged,
             main = main,

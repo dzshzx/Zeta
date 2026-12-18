@@ -183,6 +183,20 @@ private fun PhoneTools.foregroundOnMain(): String? =
 internal fun PhoneTools.rootTasks(): List<RootTask> =
     SystemOutput.rootTasks(root("am stack list").stdout)
 
+/**
+ * 后台屏幕 [screen] 要醒来：禁掉此刻还在上面的应用的音频焦点。按任务列表现查，睡着期间退出了、被用户拿到主屏上的不会再禁；读不到列表时（root
+ * 被收回的话连命令都起不来，会抛异常）剩下的不禁，屏照样醒。
+ */
+internal fun PhoneTools.muteTasksOn(screen: AgentDisplay) {
+    runCatching {
+        rootTasks()
+            .filter { it.displayId == screen.displayId }
+            .mapNotNull { it.packageName }
+            .distinct()
+            .forEach { slot.audio.mute(it, screen.displayId, ::foregroundOnMain) }
+    }
+}
+
 internal fun PhoneTools.showToUser(a: JsonObject): JsonObject {
     val screen =
         screenRef?.takeIf { it.alive }
