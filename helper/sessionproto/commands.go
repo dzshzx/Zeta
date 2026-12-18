@@ -66,3 +66,45 @@ func IsExitCommand(text string, attachments int) bool {
 	trimmed := strings.TrimSpace(text)
 	return trimmed == "/exit" || trimmed == "/quit"
 }
+
+// CommandShortName 返回命令名中最后一个 ':' 后的小写短名；不含 ':' 或短名为空时返回 ""。
+func CommandShortName(name string) string {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	i := strings.LastIndexByte(lower, ':')
+	if i < 0 || i+1 >= len(lower) {
+		return ""
+	}
+	return lower[i+1:]
+}
+
+// UniqueShortNames 从以小写全名为键的映射构建无歧义短名映射：
+// 若已有同名全名条目，或多个全名共享同一短名，则不建立该短名映射。
+func UniqueShortNames[T any](byFull map[string]T) map[string]T {
+	if len(byFull) == 0 {
+		return nil
+	}
+	byShort := map[string]T{}
+	ambiguous := map[string]bool{}
+	for fullKey, item := range byFull {
+		short := CommandShortName(fullKey)
+		if short == "" {
+			continue
+		}
+		if _, hasFull := byFull[short]; hasFull {
+			continue
+		}
+		if ambiguous[short] {
+			continue
+		}
+		if _, exists := byShort[short]; exists {
+			delete(byShort, short)
+			ambiguous[short] = true
+			continue
+		}
+		byShort[short] = item
+	}
+	if len(byShort) == 0 {
+		return nil
+	}
+	return byShort
+}

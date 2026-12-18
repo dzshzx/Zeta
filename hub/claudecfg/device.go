@@ -2,14 +2,14 @@
 // 主机级设置（默认 CLI、自动标题、压缩时机、默认工作目录、闲置超时）与 CLI 原生配置均由目标主机上的 Zeta 核心持久化管理。
 package claudecfg
 
-import "time"
+import "github.com/dzshzx/Zeta/helper/sessionproto"
 
 // 客户端调用远端配置与 CLI 慢操作时的共享超时，供移动端转发（hub/mobile）与桌面端配置页（windows/internal/ui/claudecfg）共用。
 const (
 	// SlowCallTimeout 是连 MCP 服务器、装卸插件等配置类慢请求的超时。
-	SlowCallTimeout = 3 * time.Minute
+	SlowCallTimeout = sessionproto.SlowConfigCallTimeout
 	// CLIActionTimeout 是安装或更新 CLI（claude/agy/codex install、update）的超时（核心端自身上限 5 分钟）。
-	CLIActionTimeout = 6 * time.Minute
+	CLIActionTimeout = sessionproto.CLIActionTimeout
 )
 
 // CompactPercents 是压缩时机可选的几档（有效窗口的百分比）。

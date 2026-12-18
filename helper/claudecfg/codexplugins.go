@@ -1,7 +1,6 @@
 package claudecfg
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -29,49 +29,6 @@ func defaultRunCodexPluginCmd(ctx context.Context, home string, args ...string) 
 	return runPluginShellCmd(ctx, home, script, args, extraEnv, envNames)
 }
 
-type codexPluginItem struct {
-	PluginID        string `json:"pluginId"`
-	Name            string `json:"name"`
-	MarketplaceName string `json:"marketplaceName"`
-	Version         string `json:"version"`
-	Description     string `json:"description"`
-	Enabled         bool   `json:"enabled"`
-}
-
-func parseCodexPluginList(raw []byte) ([]AgyPlugin, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return []AgyPlugin{}, nil
-	}
-	var payload struct {
-		Installed []codexPluginItem `json:"installed"`
-	}
-	if err := json.Unmarshal(trimmed, &payload); err != nil {
-		return nil, err
-	}
-	out := make([]AgyPlugin, 0, len(payload.Installed))
-	for _, it := range payload.Installed {
-		id := cmp.Or(strings.TrimSpace(it.PluginID), strings.TrimSpace(it.Name))
-		if id == "" {
-			continue
-		}
-		source := strings.TrimSpace(it.MarketplaceName)
-		if source == "" {
-			if _, after, ok := strings.Cut(id, "@"); ok {
-				source = after
-			}
-		}
-		out = append(out, AgyPlugin{
-			Name:        id,
-			Version:     strings.TrimSpace(it.Version),
-			Description: strings.TrimSpace(it.Description),
-			Enabled:     it.Enabled,
-			Source:      source,
-		})
-	}
-	return out, nil
-}
-
 func splitCodexPluginID(id string) (pluginName, marketplace string, ok bool) {
 	i := strings.LastIndexByte(id, '@')
 	if i <= 0 || i >= len(id)-1 {
@@ -83,10 +40,6 @@ func splitCodexPluginID(id string) (pluginName, marketplace string, ok bool) {
 		return "", "", false
 	}
 	return pluginName, marketplace, true
-}
-
-func isSafePathSegment(seg string) bool {
-	return seg != "" && seg != "." && seg != ".." && !strings.ContainsAny(seg, "/\\") && !hasControl(seg)
 }
 
 func parseVersionSegments(name string) ([]int, bool) {
@@ -135,21 +88,53 @@ func readCodexCachedPluginMeta(cacheDir string) (version, description string) {
 		return "", ""
 	}
 	type candidate struct {
-		dirName     string
-		modTime     time.Time
-		version     string
-		description string
-		valid       bool
+		dirName      string
+		manifestPath string
+		modTime      time.Time
 	}
-	var best candidate
+	candidates := make([]candidate, 0, len(entries))
 	for _, e := range entries {
 		verDir := filepath.Join(cacheDir, e.Name())
-		dirStat, err := os.Stat(verDir)
-		if err != nil || !dirStat.IsDir() {
+		var dirMod time.Time
+		if e.IsDir() {
+			if info, err := e.Info(); err == nil {
+				dirMod = info.ModTime()
+			}
+		} else if e.Type()&os.ModeSymlink != 0 {
+			if st, err := os.Stat(verDir); err == nil && st.IsDir() {
+				dirMod = st.ModTime()
+			} else {
+				continue
+			}
+		} else {
 			continue
 		}
 		manifestPath := filepath.Join(verDir, ".codex-plugin", "plugin.json")
-		data, _, ok := readHead(manifestPath, MaxText)
+		mst, err := os.Stat(manifestPath)
+		if err != nil || !mst.Mode().IsRegular() {
+			continue
+		}
+		modTime := dirMod
+		if mst.ModTime().After(modTime) {
+			modTime = mst.ModTime()
+		}
+		candidates = append(candidates, candidate{
+			dirName:      e.Name(),
+			manifestPath: manifestPath,
+			modTime:      modTime,
+		})
+	}
+	slices.SortStableFunc(candidates, func(a, b candidate) int {
+		if a.modTime.After(b.modTime) {
+			return -1
+		}
+		if b.modTime.After(a.modTime) {
+			return 1
+		}
+		return compareVersionDirNames(b.dirName, a.dirName)
+	})
+	for _, cand := range candidates {
+		data, _, ok := readHead(cand.manifestPath, MaxText)
 		if !ok {
 			continue
 		}
@@ -163,27 +148,13 @@ func readCodexCachedPluginMeta(cacheDir string) (version, description string) {
 		if json.Unmarshal(data, &manifest) != nil {
 			continue
 		}
-		modTime := dirStat.ModTime()
-		if mst, err := os.Stat(manifestPath); err == nil && mst.ModTime().After(modTime) {
-			modTime = mst.ModTime()
-		}
 		ifaceDesc := ""
 		if manifest.Interface != nil {
 			ifaceDesc = strings.TrimSpace(manifest.Interface.ShortDescription)
 		}
-		cand := candidate{
-			dirName:     e.Name(),
-			modTime:     modTime,
-			version:     strings.TrimSpace(manifest.Version),
-			description: cmp.Or(ifaceDesc, strings.TrimSpace(manifest.Description)),
-			valid:       true,
-		}
-		if !best.valid || cand.modTime.After(best.modTime) ||
-			(cand.modTime.Equal(best.modTime) && compareVersionDirNames(cand.dirName, best.dirName) > 0) {
-			best = cand
-		}
+		return strings.TrimSpace(manifest.Version), cmp.Or(ifaceDesc, strings.TrimSpace(manifest.Description))
 	}
-	return best.version, best.description
+	return "", ""
 }
 
 // codexListPlugins 直接从本地 config.toml 与插件缓存目录读取已安装插件，避免触发 codex plugin list 的远端市场同步。
@@ -192,9 +163,13 @@ func (s *Store) codexListPlugins(_ context.Context) ([]AgyPlugin, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.codexListPluginsFromConfig(cfg), nil
+}
+
+func (s *Store) codexListPluginsFromConfig(cfg *object) []AgyPlugin {
 	plugins := cfg.obj("plugins")
 	if plugins == nil {
-		return []AgyPlugin{}, nil
+		return []AgyPlugin{}
 	}
 	out := make([]AgyPlugin, 0, len(plugins.keys))
 	cacheBase := filepath.Join(codexDir(s.Home()), "plugins", "cache")
@@ -214,7 +189,8 @@ func (s *Store) codexListPlugins(_ context.Context) ([]AgyPlugin, error) {
 		}
 		if pluginName, marketplace, ok := splitCodexPluginID(id); ok {
 			item.Source = marketplace
-			if isSafePathSegment(marketplace) && isSafePathSegment(pluginName) {
+			if fsutil.IsSafePathSegment(marketplace) && !hasControl(marketplace) &&
+				fsutil.IsSafePathSegment(pluginName) && !hasControl(pluginName) {
 				ver, desc := readCodexCachedPluginMeta(filepath.Join(cacheBase, marketplace, pluginName))
 				item.Version = ver
 				item.Description = desc
@@ -223,15 +199,11 @@ func (s *Store) codexListPlugins(_ context.Context) ([]AgyPlugin, error) {
 		out = append(out, item)
 	}
 	slices.SortStableFunc(out, func(a, b AgyPlugin) int { return cmp.Compare(a.Name, b.Name) })
-	return out, nil
+	return out
 }
 
-func (s *Store) codexSetPluginEnabled(ctx context.Context, name string, enabled bool) ([]AgyPlugin, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return nil, locales.Err("cfgPluginNameEmpty")
-	}
-	_, err := s.updateSettings(func(cfg *object) error {
+func (s *Store) writeCodexPluginEnabled(name string, enabled bool) (*object, error) {
+	return s.updateSettings(func(cfg *object) error {
 		plugins, err := childObject(cfg, "plugins", invalidSettingsErr(s.settingsDisplayPath()))
 		if err != nil {
 			return err
@@ -243,8 +215,60 @@ func (s *Store) codexSetPluginEnabled(ctx context.Context, name string, enabled 
 		entry.set("enabled", enabled)
 		return nil
 	})
+}
+
+func (s *Store) codexSetPluginEnabled(_ context.Context, name string, enabled bool) ([]AgyPlugin, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, locales.Err("cfgPluginNameEmpty")
+	}
+	cfg, err := s.writeCodexPluginEnabled(name, enabled)
 	if err != nil {
 		return nil, err
+	}
+	return s.codexListPluginsFromConfig(cfg), nil
+}
+
+func (s *Store) codexUpdatePlugin(ctx context.Context, arg string) ([]AgyPlugin, error) {
+	_, marketplace, ok := splitCodexPluginID(arg)
+	if !ok {
+		return nil, locales.Err("cfgCodexPluginNeedMarketplace")
+	}
+	cfg, err := s.readSettings()
+	if err != nil {
+		return nil, err
+	}
+	sourceType := ""
+	if marketplaces := cfg.obj("marketplaces"); marketplaces != nil {
+		if mp := marketplaces.obj(marketplace); mp != nil {
+			sourceType, _ = mp.str("source_type")
+		}
+	}
+	if strings.EqualFold(strings.TrimSpace(sourceType), "git") {
+		if _, err := runCodexPluginCmd(ctx, s.Home(), "marketplace", "upgrade", marketplace); err != nil {
+			return nil, err
+		}
+	}
+	wasDisabled := false
+	if plugins := cfg.obj("plugins"); plugins != nil {
+		if entry := plugins.obj(arg); entry != nil {
+			if enabled, has := entry.vals["enabled"].(bool); has && !enabled {
+				wasDisabled = true
+			}
+		}
+	}
+	if _, err := runCodexPluginCmd(ctx, s.Home(), "remove", arg, "--json"); err != nil {
+		return nil, err
+	}
+	if _, err := runCodexPluginCmd(ctx, s.Home(), "add", arg, "--json"); err != nil {
+		return nil, err
+	}
+	if wasDisabled {
+		updated, err := s.writeCodexPluginEnabled(arg, false)
+		if err != nil {
+			return nil, err
+		}
+		return s.codexListPluginsFromConfig(updated), nil
 	}
 	return s.codexListPlugins(ctx)
 }
@@ -264,55 +288,7 @@ func (s *Store) codexPluginOp(ctx context.Context, verb, arg string, emptyErr er
 			return nil, err
 		}
 	case "update":
-		_, marketplace, ok := splitCodexPluginID(arg)
-		if !ok {
-			return nil, locales.Err("cfgCodexPluginNeedMarketplace")
-		}
-		cfg, err := s.readSettings()
-		if err != nil {
-			return nil, err
-		}
-		sourceType := ""
-		if marketplaces := cfg.obj("marketplaces"); marketplaces != nil {
-			if mp := marketplaces.obj(marketplace); mp != nil {
-				sourceType, _ = mp.str("source_type")
-			}
-		}
-		if strings.EqualFold(strings.TrimSpace(sourceType), "git") {
-			if _, err := runCodexPluginCmd(ctx, s.Home(), "marketplace", "upgrade", marketplace); err != nil {
-				return nil, err
-			}
-		}
-		wasDisabled := false
-		if plugins := cfg.obj("plugins"); plugins != nil {
-			if entry := plugins.obj(arg); entry != nil {
-				if enabled, has := entry.vals["enabled"].(bool); has && !enabled {
-					wasDisabled = true
-				}
-			}
-		}
-		if _, err := runCodexPluginCmd(ctx, s.Home(), "remove", arg, "--json"); err != nil {
-			return nil, err
-		}
-		if _, err := runCodexPluginCmd(ctx, s.Home(), "add", arg, "--json"); err != nil {
-			return nil, err
-		}
-		if wasDisabled {
-			if _, err := s.updateSettings(func(cfg *object) error {
-				plugins, err := childObject(cfg, "plugins", invalidSettingsErr(s.settingsDisplayPath()))
-				if err != nil {
-					return err
-				}
-				entry, err := childObject(plugins, arg, invalidSettingsErr(s.settingsDisplayPath()))
-				if err != nil {
-					return err
-				}
-				entry.set("enabled", false)
-				return nil
-			}); err != nil {
-				return nil, err
-			}
-		}
+		return s.codexUpdatePlugin(ctx, arg)
 	default:
 		return nil, locales.Err("errAgyConfigUnsupported")
 	}

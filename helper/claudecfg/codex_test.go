@@ -855,21 +855,6 @@ enabled = true
 	}
 }
 
-func TestParseCodexPluginList(t *testing.T) {
-	empty, err := parseCodexPluginList(nil)
-	if err != nil || len(empty) != 0 {
-		t.Fatalf("empty parseCodexPluginList = %+v, %v", empty, err)
-	}
-	got, err := parseCodexPluginList([]byte(`{"installed":[{"pluginId":"demo@mp","name":"demo","version":"1.2.3","description":"d","enabled":true}]}`))
-	if err != nil {
-		t.Fatalf("parseCodexPluginList: %v", err)
-	}
-	want := []AgyPlugin{{Name: "demo@mp", Version: "1.2.3", Description: "d", Enabled: true, Source: "mp"}}
-	if !slices.Equal(got, want) {
-		t.Fatalf("parseCodexPluginList = %+v, want %+v", got, want)
-	}
-}
-
 // 早先设置页写过的 untrusted 现在会让 Codex 起不来：设置页照原文显示，选一个就写回能用的值。
 func TestCodexUnsupportedApprovalPolicy(t *testing.T) {
 	ctx := context.Background()

@@ -66,7 +66,7 @@ func TestCoreForwardsSlowMethods(t *testing.T) {
 	if len(got) != 1 || got[0]["name"] != "gh" {
 		t.Fatalf("工具 %v", got)
 	}
-	if slowMethods["config.mcp.tools"] <= coreTimeout {
+	if coreCallTimeout("config.mcp.tools") <= coreTimeout {
 		t.Fatal("连 MCP 服务器的方法该比一般的等得久")
 	}
 }

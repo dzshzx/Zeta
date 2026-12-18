@@ -396,6 +396,8 @@ func TestCoreForwardContract(t *testing.T) {
 
 	for _, slowMethod := range []string{
 		"config.skills.import",
+		"config.models.read",
+		"config.agy.settings.read",
 		"config.mcp.status",
 		"config.mcp.tools",
 		"config.mcp.addHttp",
@@ -411,9 +413,8 @@ func TestCoreForwardContract(t *testing.T) {
 		"system.cli_update",
 		"system.cli_install",
 	} {
-		d, ok := slowMethods[slowMethod]
-		if !ok || d <= coreTimeout {
-			t.Errorf("slowMethods[%q] = %v (ok=%v), 必须大于 coreTimeout (%v)", slowMethod, d, ok, coreTimeout)
+		if d := coreCallTimeout(slowMethod); d <= coreTimeout {
+			t.Errorf("coreCallTimeout(%q) = %v, 必须大于 coreTimeout (%v)", slowMethod, d, coreTimeout)
 		}
 	}
 
