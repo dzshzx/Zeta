@@ -317,5 +317,5 @@ func (a *Page) binaryDocument(p *chatPane, d *artifactDoc, size int64) {
 	} else if !popArtifactDoc(p, d) {
 		return
 	}
-	a.openDownloadConfirm(p, d.name, d.path, "", size, false)
+	a.openDownloadConfirm(p, d.name, d.path, "", size, 0)
 }

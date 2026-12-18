@@ -1,6 +1,7 @@
 package chatview
 
 import (
+	"net/url"
 	"strings"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -14,6 +15,10 @@ import (
 // fileLinkTarget 认 file:// 链接；带行号的规范写法认不出时，再认 Windows 盘符与 UNC 路径。
 func fileLinkTarget(raw string) (sessionproto.FileTarget, bool) {
 	if ft, ok := sessionproto.ParseFileURL(raw); ok {
+		// file:///C:/a.txt 的盘符前多出一个斜杠
+		if local, ok := hostlink.FileURLPath((&url.URL{Scheme: "file", Path: ft.Path}).String()); ok {
+			ft.Path = local
+		}
 		return ft, true
 	}
 	path, ok := hostlink.FileURLPath(raw)

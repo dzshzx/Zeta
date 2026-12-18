@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -94,7 +95,7 @@ type downloadConfirm struct {
 	path        string
 	mime        string
 	size        int64
-	tooLarge    bool
+	limit       int64 // 超过应用内预览上限时是那个上限，否则为 0
 	archivePath string
 	entryPath   string
 }
@@ -318,7 +319,7 @@ func (a *Page) probeFile(p *chatPane, tab *workspaceTab, filePath string, startL
 				}
 			case tooLarge:
 				if finish() {
-					a.openDownloadConfirm(p, st.Name, st.Path, st.Mime, st.Size, true)
+					a.openDownloadConfirm(p, st.Name, st.Path, st.Mime, st.Size, previewSizeLimit(st.Kind))
 				}
 			case image:
 				if finish() {
@@ -342,7 +343,7 @@ func (a *Page) probeFile(p *chatPane, tab *workspaceTab, filePath string, startL
 				a.loadArtifactDoc(p, d)
 			default:
 				if finish() {
-					a.openDownloadConfirm(p, st.Name, st.Path, st.Mime, st.Size, false)
+					a.openDownloadConfirm(p, st.Name, st.Path, st.Mime, st.Size, 0)
 				}
 			}
 		}
@@ -376,7 +377,9 @@ func (a *Page) newDocRenderer(p *chatPane) *chatview.Document {
 		a.openConversationLink(p, id)
 		viewstate.Refresh()
 	}
-	md.LoadImage = a.docImageLoader(p, "", nil)
+	images := a.newDocImageScope(p, "", nil)
+	md.LoadImage = a.loadDocImages(p, images)
+	md.OnOpenImage = func(rawURL string) { a.openDocImage(p, images, rawURL) }
 	return md
 }
 
@@ -392,37 +395,89 @@ func (a *Page) bindDocImages(p *chatPane, d *artifactDoc) {
 			docPath = d.content.Path
 		}
 	}
-	d.md.LoadImage = a.docImageLoader(p, docPath, versions)
-	d.md.OnOpenImage = func(rawURL string) {
-		a.openDocImage(p, docPath, versions, rawURL)
+	images := a.newDocImageScope(p, docPath, versions)
+	images.inArchive = d.inArchive
+	if d.imageLoad == 0 {
+		d.imageLoad = images.load
+	}
+	images.load = d.imageLoad
+	d.md.LoadImage = a.loadDocImages(p, images)
+	d.md.OnOpenImage = func(rawURL string) { a.openDocImage(p, images, rawURL) }
+	// 音视频卡片里的相对路径和图片一样按文档所在目录找
+	d.md.OnOpenFile = func(file string) {
+		if file = images.local(file); file != "" {
+			a.openFileLink(p, file)
+		}
 	}
 }
 
-func (a *Page) resolveDocImagePath(p *chatPane, docPath, rawURL string) (target string, remote bool) {
+// docImageScope 记着一份文档里的图片地址要用到的东西。建它要在主线程；之后只读，加载图片的后台 goroutine 可以直接用。
+type docImageScope struct {
+	docPath   string // 文档在主机上的路径，不是文件的（计划、卡片）为空
+	cwd, home string
+	inArchive bool // 压缩包里的文档：旁边的文件不在主机上，本地图片一律不取
+	versions  map[string]string
+	load      uint64 // 第几次载入；核心没给版本的图按它区分，重新打开或刷新时不用旧图
+}
+
+func (a *Page) newDocImageScope(p *chatPane, docPath string, versions map[string]string) docImageScope {
+	a.docImageLoads++
+	d := docImageScope{docPath: docPath, versions: versions, load: a.docImageLoads}
+	d.cwd, d.home = a.resolveBaseDirs(p)
+	return d
+}
+
+// local 把文档里写的本地路径变成主机上的绝对路径，认不出时返回空。
+func (d docImageScope) local(file string) string {
+	switch {
+	case d.inArchive || file == "":
+		return ""
+	case path.IsAbs(file):
+		return path.Clean(file)
+	case file == "~" || strings.HasPrefix(file, "~/"):
+		if abs, ok := hub.NormalizeCwd(file, d.home); ok {
+			return path.Clean(abs)
+		}
+		return ""
+	case d.docPath != "":
+		return path.Join(path.Dir(d.docPath), file)
+	case d.cwd != "":
+		return path.Join(d.cwd, file)
+	}
+	return ""
+}
+
+func (d docImageScope) resolve(rawURL string) (target string, remote bool) {
 	u := strings.TrimSpace(rawURL)
-	if u == "" {
-		return "", false
-	}
 	if ft, ok := sessionproto.ParseFileURL(u); ok {
-		return ft.Path, false
+		return d.local(ft.Path), false
 	}
-	lower := strings.ToLower(u)
-	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+	if isWebURL(u) {
 		return u, true
 	}
 	if strings.Contains(u, "://") {
 		return "", false
 	}
-	if path.IsAbs(u) {
-		return path.Clean(u), false
+	if plain, err := url.PathUnescape(u); err == nil {
+		u = plain
 	}
-	if docPath != "" {
-		return path.Clean(path.Join(path.Dir(docPath), u)), false
+	return d.local(u), false
+}
+
+func (d docImageScope) cacheKey(backend, target, rawURL string, remote bool) docImageCacheKey {
+	if remote {
+		return docImageCacheKey{target: target}
 	}
-	if p != nil {
-		return a.resolveWorkspacePath(p, u), false
+	ver := lookupDocImageVersion(d.versions, target, rawURL)
+	if ver == "" {
+		ver = fmt.Sprintf("#%d", d.load)
 	}
-	return "", false
+	return docImageCacheKey{backend: backend, target: target, version: ver}
+}
+
+func isWebURL(u string) bool {
+	lower := strings.ToLower(u)
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 }
 
 const (
@@ -642,7 +697,7 @@ func lookupDocImageVersion(versions map[string]string, target, rawURL string) st
 	return versions[rawURL]
 }
 
-func (a *Page) docImageLoader(p *chatPane, docPath string, versions map[string]string) func(string) (ui.ImageSource, error) {
+func (a *Page) loadDocImages(p *chatPane, images docImageScope) func(string) (ui.ImageSource, error) {
 	if p == nil || p.src == nil || a.hub == nil {
 		return nil
 	}
@@ -653,18 +708,17 @@ func (a *Page) docImageLoader(p *chatPane, docPath string, versions map[string]s
 	if conv != nil {
 		mdLoad = a.hub.MarkdownImageLoader(backend, conv, "")
 	}
-	cache := a.docImages
+	cache, settings := a.docImages, a.hub.Settings()
 	return func(rawURL string) (ui.ImageSource, error) {
-		target, remote := a.resolveDocImagePath(p, docPath, rawURL)
+		target, remote := images.resolve(rawURL)
 		if target == "" {
 			return nil, errors.New("invalid image path")
 		}
-		ver := lookupDocImageVersion(versions, target, rawURL)
-		cacheBackend := backend
-		if remote {
-			cacheBackend = ""
+		// 没开「自动加载网络图片」时不取，点开看大图时再由看图器问
+		if remote && !settings.AutoLoadRemoteImages() {
+			return nil, errors.New("remote image not loaded")
 		}
-		key := docImageCacheKey{backend: cacheBackend, target: target, version: ver}
+		key := images.cacheKey(backend, target, rawURL, remote)
 		entry, err := cache.load(key, func() (docImageCacheEntry, error) {
 			var data []byte
 			var fetchErr error
@@ -696,7 +750,7 @@ func (a *Page) docImageLoader(p *chatPane, docPath string, versions map[string]s
 			return docImageCacheEntry{
 				src:        src,
 				data:       data,
-				contentKey: previewContentKey(target+"@"+ver, data),
+				contentKey: previewContentKey(target+"@"+key.version, data),
 			}, nil
 		})
 		if err != nil {
@@ -706,11 +760,11 @@ func (a *Page) docImageLoader(p *chatPane, docPath string, versions map[string]s
 	}
 }
 
-func (a *Page) openDocImage(p *chatPane, docPath string, versions map[string]string, rawURL string) {
+func (a *Page) openDocImage(p *chatPane, images docImageScope, rawURL string) {
 	if p == nil || p.list == nil {
 		return
 	}
-	target, remote := a.resolveDocImagePath(p, docPath, rawURL)
+	target, remote := images.resolve(rawURL)
 	if target == "" {
 		return
 	}
@@ -718,9 +772,9 @@ func (a *Page) openDocImage(p *chatPane, docPath string, versions map[string]str
 		a.openImages(p.list, []items.Image{{Kind: items.Remote, URL: target}}, 0)
 		return
 	}
-	ver := lookupDocImageVersion(versions, target, rawURL)
+	ver := lookupDocImageVersion(images.versions, target, rawURL)
 	if p.src != nil && a.docImages != nil {
-		if cached, ok := a.docImages.get(docImageCacheKey{backend: p.src.Backend, target: target, version: ver}); ok && len(cached.data) > 0 {
+		if cached, ok := a.docImages.get(images.cacheKey(p.src.Backend, target, rawURL, false)); ok && len(cached.data) > 0 {
 			a.async(func() func() {
 				im := inlineImageItem(cached.contentKey, target, cached.data)
 				return func() {
@@ -776,7 +830,7 @@ func (a *Page) openWebPreview(p *chatPane, tab *workspaceTab, fileKind string, n
 	}
 	kind := previewKindForArtifact(fileKind)
 	if size > previewSizeLimit(fileKind) {
-		a.openDownloadConfirm(p, name, remotePath, "", size, true)
+		a.openDownloadConfirm(p, name, remotePath, "", size, previewSizeLimit(fileKind))
 		return
 	}
 	wp := &webPreview{
@@ -1198,7 +1252,7 @@ func (a *Page) openWebPreviewDefault(wp *webPreview) {
 	})
 }
 
-func (a *Page) openDownloadConfirm(p *chatPane, name, remotePath, mime string, size int64, tooLarge bool) {
+func (a *Page) openDownloadConfirm(p *chatPane, name, remotePath, mime string, size, limit int64) {
 	if p == nil || remotePath == "" {
 		return
 	}
@@ -1207,16 +1261,30 @@ func (a *Page) openDownloadConfirm(p *chatPane, name, remotePath, mime string, s
 	}
 	p.prepareModal()
 	p.dialog.openDownload(&downloadConfirm{
-		name:     name,
-		path:     remotePath,
-		mime:     mime,
-		size:     size,
-		tooLarge: tooLarge,
+		name:  name,
+		path:  remotePath,
+		mime:  mime,
+		size:  size,
+		limit: limit,
 	})
 }
 
+// runnableExts 是在 Windows 上打开就会执行、安装、挂载或改系统设置的扩展名；主机上的这类文件只给「另存为」。
+var runnableExts = func() map[string]bool {
+	m := map[string]bool{}
+	for ext := range strings.FieldsSeq(`apk
+		exe com scr pif cpl dll ocx sys bat cmd ps1 psm1 psd1 ps1xml vbs vbe vb js jse wsf wsh ws wsc sct hta
+		msi msp mst msc msu msix msixbundle appx appxbundle appinstaller application appref-ms
+		lnk url website scf inf ins isp reg gadget chm hlp shb shs job jar jnlp py pyw pyz pyzw pyc rb pl
+		iso img vhd vhdx library-ms search-ms searchconnector-ms settingcontent-ms diagcab xll`) {
+		m["."+ext] = true
+	}
+	return m
+}()
+
 func canDirectOpenFile(name, mime string) bool {
-	if strings.EqualFold(filepath.Ext(strings.TrimSpace(name)), ".apk") {
+	// Windows 会去掉文件名结尾的点和空格
+	if runnableExts[strings.ToLower(path.Ext(strings.TrimRight(name, ". \t")))] {
 		return false
 	}
 	mediaType, _, _ := strings.Cut(mime, ";")
@@ -1231,9 +1299,9 @@ func (a *Page) downloadDialog(p *chatPane) {
 	open := true
 	title := locales.PreviewDownloadTitle()
 	summary := ""
-	if dc.tooLarge {
+	if dc.limit > 0 {
 		title = locales.PreviewDownloadTooLargeTitle()
-		summary = locales.PreviewDownloadTooLargeNote(attach.FormatBytes(hub.MaxPreviewFileBytes))
+		summary = locales.PreviewDownloadTooLargeNote(attach.FormatBytes(dc.limit))
 	}
 	sizeText := locales.PreviewDownloadUnknownSize()
 	if dc.size > 0 {
@@ -1302,7 +1370,8 @@ func (a *Page) openRemoteFileDirect(p *chatPane, dc *downloadConfirm) {
 			Title:   locales.PreviewOpeningFile(safeName),
 			Timeout: -1,
 		})
-		key := fmt.Sprintf("open:%s:%s:%s:%d", backend, remotePath, entryPath, dc.size)
+		// 每次打开都换一个目录：上次打开的那份可能还被别的程序占着，写不进去
+		key := fmt.Sprintf("open:%s:%s:%s:%d", backend, remotePath, entryPath, time.Now().UnixNano())
 		localPath, err := tempStore.PrepareTempPath(key, safeName)
 		if err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), fileDownloadTimeout)
@@ -1364,7 +1433,7 @@ func (a *Page) downloadToLocal(p *chatPane, backend, name, errTarget, toastID st
 	}
 	files := a.hub.FileClient(backend)
 	sys := a.sys
-	safeName := safeSaveFileName(name)
+	safeName := localFileName(name)
 
 	a.run(func() {
 		localPath, err := sys.SavePath(locales.PreviewSaveDialogTitle(), safeName, fileFiltersForName(safeName))
@@ -1471,6 +1540,27 @@ func safeSaveFileName(name string) string {
 	base := path.Base(cleaned)
 	if base == "" || base == "." || base == "/" || base == ".." {
 		return "file"
+	}
+	return base
+}
+
+// localFileName 是存到这台电脑上时用的文件名：主机上合法、Windows 不收的字符换成下划线。
+func localFileName(name string) string {
+	base := strings.Map(func(r rune) rune {
+		if r < 0x20 || strings.ContainsRune(`<>:"|?*`, r) {
+			return '_'
+		}
+		return r
+	}, safeSaveFileName(name))
+	if base = strings.TrimRight(base, ". "); base == "" {
+		return "file"
+	}
+	stem, _, _ := strings.Cut(base, ".")
+	switch strings.ToUpper(strings.TrimSpace(stem)) {
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		return "_" + base
 	}
 	return base
 }

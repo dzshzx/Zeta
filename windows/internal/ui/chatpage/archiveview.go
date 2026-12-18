@@ -298,7 +298,11 @@ func (a *Page) archivePreviewPage(p *chatPane, ar *archivePreview) {
 				})
 				list.TrackScroll(ar.scroll)
 				if ar.listing.Truncated {
-					widget.Footnote(locales.PreviewArchiveTruncated(len(ar.listing.Entries), ar.listing.Total)).Style(style.Padding(6, 14), style.NoShrink(true))
+					note := locales.PreviewArchivePartial(len(ar.listing.Entries))
+					if ar.listing.Total > len(ar.listing.Entries) {
+						note = locales.PreviewArchiveTruncated(len(ar.listing.Entries), ar.listing.Total)
+					}
+					widget.Footnote(note).Style(style.Padding(6, 14), style.NoShrink(true))
 				}
 			})
 		}
@@ -334,7 +338,7 @@ func (a *Page) archiveTreeRow(p *chatPane, ar *archivePreview, r archiveRow, act
 }
 
 func (a *Page) openArchiveEntry(p *chatPane, tab *workspaceTab, ar *archivePreview, entry coreapi.ArchiveEntry) {
-	if p == nil || ar == nil || a.hub == nil || entry.Dir || entry.Path == "" {
+	if p == nil || ar == nil || a.hub == nil || entry.Dir || entry.Path == "" || ar.busy {
 		return
 	}
 	name := safeSaveFileName(entry.Path)
@@ -347,11 +351,11 @@ func (a *Page) openArchiveEntry(p *chatPane, tab *workspaceTab, ar *archivePrevi
 		limit = textPreviewBytes
 	}
 	if entry.Size > limit {
-		a.openArchiveEntryDownloadConfirm(p, ar, entry, name, true)
+		a.openArchiveEntryDownloadConfirm(p, ar, entry, name, limit)
 		return
 	}
 	if kind == coreapi.ArtifactBinary || kind == coreapi.ArtifactArchive {
-		a.openArchiveEntryDownloadConfirm(p, ar, entry, name, false)
+		a.openArchiveEntryDownloadConfirm(p, ar, entry, name, 0)
 		return
 	}
 
@@ -376,11 +380,12 @@ func (a *Page) openArchiveEntry(p *chatPane, tab *workspaceTab, ar *archivePrevi
 		}
 		return func() {
 			ar.busy = false
-			if p != a.pane || !paneHasSubpage(p, subpage{archive: ar}) {
+			// 读的时候用户可能已经切走或返回：只在还看着这个压缩包时弹出来
+			if !a.archiveShown(p, tab, ar) {
 				return
 			}
 			if errors.Is(err, hostlink.ErrTooLarge) {
-				a.openArchiveEntryDownloadConfirm(p, ar, entry, name, true)
+				a.openArchiveEntryDownloadConfirm(p, ar, entry, name, limit)
 				return
 			}
 			if err != nil {
@@ -396,7 +401,7 @@ func (a *Page) openArchiveEntry(p *chatPane, tab *workspaceTab, ar *archivePrevi
 				return
 			}
 			if !utf8.Valid(data) {
-				a.openArchiveEntryDownloadConfirm(p, ar, entry, name, false)
+				a.openArchiveEntryDownloadConfirm(p, ar, entry, name, 0)
 				return
 			}
 			c := coreapi.ArtifactContent{
@@ -414,6 +419,8 @@ func (a *Page) openArchiveEntry(p *chatPane, tab *workspaceTab, ar *archivePrevi
 				content: &c,
 				table:   table,
 				md:      a.newDocRenderer(p),
+
+				inArchive: true,
 			}
 			if tab != nil {
 				tab.stack = append(tab.stack, subpage{doc: d})
@@ -424,14 +431,25 @@ func (a *Page) openArchiveEntry(p *chatPane, tab *workspaceTab, ar *archivePrevi
 	})
 }
 
-func (a *Page) openArchiveEntryDownloadConfirm(p *chatPane, ar *archivePreview, entry coreapi.ArchiveEntry, name string, tooLarge bool) {
+func (a *Page) archiveShown(p *chatPane, tab *workspaceTab, ar *archivePreview) bool {
+	if p != a.pane {
+		return false
+	}
+	if tab != nil {
+		return p.ws.visible() && p.ws.current() == tab && tab.top().archive == ar
+	}
+	n := len(p.pages.stack)
+	return n > 0 && p.pages.stack[n-1].archive == ar
+}
+
+func (a *Page) openArchiveEntryDownloadConfirm(p *chatPane, ar *archivePreview, entry coreapi.ArchiveEntry, name string, limit int64) {
 	p.prepareModal()
 	p.dialog.openDownload(&downloadConfirm{
 		name:        name,
 		path:        ar.path + " :: " + entry.Path,
 		mime:        entry.Mime,
 		size:        entry.Size,
-		tooLarge:    tooLarge,
+		limit:       limit,
 		archivePath: ar.path,
 		entryPath:   entry.Path,
 	})

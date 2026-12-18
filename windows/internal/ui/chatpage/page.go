@@ -88,6 +88,8 @@ type Page struct {
 	tempFiles *imageFiles
 	mermaid   *mermaidRenderer
 	docImages *docImageCache
+	// docImageLoads 给每次载入的文档编号，区分没有版本号的图片。
+	docImageLoads uint64
 	// imageStore 与 toolDetailStore 为跨对话切换复用的字节预算 LRU 不可变缓存（窗口生命周期内有效）。
 
 	imageStore      *chatview.ImageStore

@@ -7851,6 +7851,16 @@
       }
     }
   },
+  "previewArchivePartial": "压缩包太大，只列出了前 {count} 项",
+  "@previewArchivePartial": {
+    "description": "压缩包没能读完、不知道总数时的底部说明。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "5000"
+      }
+    }
+  },
   "previewArchiveEntries": "{count} 项",
   "@previewArchiveEntries": {
     "description": "压缩包顶栏副标题显示条目数。",

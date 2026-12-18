@@ -755,3 +755,99 @@ func TestMermaidOversizedDiagramRendersWithoutSpinnerLoop(t *testing.T) {
 		t.Fatalf("切回图表不应重新渲染：calls=%d", got)
 	}
 }
+
+// 音视频只有独占一行时换成卡片；表格、链接、句子里的换成普通链接，不拆散原来的排版。
+func TestMediaImagesInsideOtherBlocks(t *testing.T) {
+	for src, want := range map[string]string{
+		"| 片段 | ![演示](out/a%20b.mp4) |":     "| 片段 | [演示](file:///work/out/a%20b.mp4) |",
+		"[![封面](/w/a.mp4)](https://x.test)": "[封面](https://x.test)",
+		"先听 ![](~/v.mp3) 再说":                "先听 [v.mp3](file:///home/u/v.mp3) 再说",
+		"`x` ![a](/w/a.mp3)":                "`x` [a](file:///w/a.mp3)",
+		"![图](/w/a.png)":                    "![图](/w/a.png)",
+	} {
+		if got := prepareMarkdownDisplay(src, "/work", "/home/u", false); got != want {
+			t.Errorf("%q\n得到 %q\n应为 %q", src, got, want)
+		}
+	}
+	card := prepareMarkdownDisplay("![<mark>演示</mark>](/w/a.mp4)", "/work", "/home/u", false)
+	if !strings.Contains(card, mediaBlockLang) || strings.Contains(card, "mark") {
+		t.Errorf("独占一行的视频应换成卡片，标题不带查找标记：%q", card)
+	}
+}
+
+func TestFileLinkTargetDriveLetter(t *testing.T) {
+	ft, ok := fileLinkTarget("file:///C:/Users/a%20b.txt#L3")
+	if !ok || ft.Path != "C:/Users/a b.txt" || ft.StartLine != 3 {
+		t.Fatalf("盘符路径 = %+v %v", ft, ok)
+	}
+}
+
+// 没开「自动加载网络图片」时，流式回答和轮播里的网络图都不自动取；轮播里点一下能打开看图器。
+func TestRemoteImagesWaitForSetting(t *testing.T) {
+	for _, auto := range []bool{false, true} {
+		for name, it := range map[string]items.Item{
+			"流式": {ID: "s", Kind: items.Answer, Streaming: true, Text: "![远程](https://x.test/a.png)"},
+			"轮播": {ID: "c", Kind: items.Answer, Text: "````carousel\n![远程](https://x.test/a.png)\n<!-- slide -->\n二\n````"},
+		} {
+			var mu sync.Mutex
+			loads := 0
+			ch := New()
+			ch.AutoLoadRemote = func() bool { return auto }
+			ch.LoadMarkdownImage = func(string) ([]byte, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				loads++
+				return testPNGBytes(t, 8, 8), nil
+			}
+			var opened []items.Image
+			ch.OpenImages = func(list []items.Image, _ int) { opened = append(opened, list...) }
+			ch.SetItems([]items.Item{it})
+			tt := tester.New(t, func() { ch.View().Style(style.Width(style.Fill), style.Height(style.Fill)) }, 800, 600)
+			got := 0
+			for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				tt.Frame()
+				mu.Lock()
+				got = loads
+				mu.Unlock()
+				if got > 0 || !auto && time.Now().After(deadline.Add(-1800*time.Millisecond)) {
+					break
+				}
+			}
+			if (got > 0) != auto {
+				t.Errorf("%s，自动加载=%v：取了 %d 次", name, auto, got)
+			}
+			if name == "轮播" && !auto {
+				if err := tt.Click("远程"); err != nil {
+					t.Errorf("轮播里的网络图点不开：%v", err)
+				} else if len(opened) != 1 || !opened[0].Remote() {
+					t.Errorf("打开的图 = %+v", opened)
+				}
+			}
+		}
+	}
+}
+
+// 轮播里的代码块点折行开关，改的是这一页自己的排版选项。
+func TestCarouselCodeFollowsWrapSetting(t *testing.T) {
+	ch := New()
+	wrap := false
+	ch.WrapLines, ch.SetWrapLines = func() bool { return wrap }, func(on bool) { wrap = on }
+	ch.SetItems([]items.Item{{ID: "c", Kind: items.Answer, Text: "````carousel\n```go\n" + strings.Repeat("long ", 80) + "\n```\n````"}})
+	tt := tester.New(t, func() { ch.View().Style(style.Width(style.Fill), style.Height(style.Fill)) }, 500, 900)
+	tt.Frame()
+	height := func() float32 {
+		info, ok := tt.AccessByRole(ui.RoleGroup, locales.ChatCode())
+		if !ok {
+			t.Fatalf("没有代码块：%v", tt.Texts())
+		}
+		return info.Bounds.H
+	}
+	before := height()
+	if err := tt.Click(locales.ChatWrapLines()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if after := height(); after <= before {
+		t.Fatalf("折行后代码块没变高：%v → %v", before, after)
+	}
+}
