@@ -1,2 +1,5 @@
 # 更新清单签名的 Ed25519 公钥（与 release/update-signing.pub 相同），按设计公开，不是凭据
 82742a136cbdc4fe881cdbb441424121b56fcc0f:windows/internal/update/signature.go:generic-api-key:11
+# 上游 MIT 许可 mermaid@13.0.0 官方压缩包（sha256 已由 hub/scripts/assets.sh 校验）内的混淆压缩代码误报，不是凭据
+dd09de4e5028c5cc6405f07b7d98cf1f3178309d:app/src/main/assets/mermaid/mermaid.min.js:generic-api-key:434
+dd09de4e5028c5cc6405f07b7d98cf1f3178309d:app/src/main/assets/mermaid/mermaid.min.js:generic-api-key:492
