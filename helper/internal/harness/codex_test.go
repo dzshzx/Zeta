@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/klauspost/compress/zstd"
 )
@@ -113,9 +114,10 @@ func TestCodexRecordReadSubagentChunkZstCacheAndGrowthReset(t *testing.T) {
 	v1Body := strings.Join(v1Lines, "\n") + "\n"
 	size1 := writeTestZst(t, zstPath, v1Body)
 
-	rec := OpenRecord(zstPath)
+	e := NewEnvAt(home, "zeta")
+	rec := e.OpenRecord(zstPath)
 	if rec == nil {
-		t.Fatalf("OpenRecord(%q) = nil", zstPath)
+		t.Fatalf("e.OpenRecord(%q) = nil", zstPath)
 	}
 
 	// 1. 首次读取（offset=0）：Reset=false，返回完整解压数据与压缩文件大小
@@ -151,6 +153,9 @@ func TestCodexRecordReadSubagentChunkZstCacheAndGrowthReset(t *testing.T) {
 	evReopen, nextReopen := rec.SubagentEvents(rReopen.Data, rReopen.Line)
 	if nextReopen != next1 || len(evReopen) != len(ev1) {
 		t.Fatalf("evReopen = (%+v, %d)", evReopen, nextReopen)
+	}
+	if st := e.CodexSubagentCacheStats(); st.ZstHits != 1 || st.ZstParseHits != 1 {
+		t.Fatalf("重开应命中 e 的 .zst 与解析缓存: %+v", st)
 	}
 
 	// 4. .zst 文件增长后从旧 offset=size1 续读：安全重解并返回 Reset=true
@@ -208,5 +213,294 @@ func TestCodexRecordReadSubagentChunkZstCacheAndGrowthReset(t *testing.T) {
 			}
 		}()
 	}
+	wg.Wait()
+}
+
+func writeTestRollout(t *testing.T, path string, lines []string) []byte {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(strings.Join(lines, "\n") + "\n")
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func TestCodexSubagentCacheIsolatedAcrossEnvs(t *testing.T) {
+	home1 := t.TempDir()
+	home2 := t.TempDir()
+	e1 := NewEnvAt(home1, "zeta")
+	e2 := NewEnvAt(home2, "zeta")
+
+	sid := "019c8e12-bbbb-7000-8000-000000000101"
+	zstID := "019c8e12-bbbb-7000-8000-000000000102"
+	plainPath := filepath.Join(codexstore.Dir(home1), "sessions", "2026", "12", "15", "rollout-2026-12-15T18-00-00-"+sid+".jsonl")
+	zstPath := filepath.Join(codexstore.Dir(home1), "archived_sessions", "rollout-2026-12-15T18-00-01-"+zstID+".jsonl.zst")
+
+	plainLines := []string{
+		`{"ordinal":0,"timestamp":"2026-12-15T18:00:00Z","type":"session_meta","payload":{"id":"` + sid + `","cli_version":"0.177.3","history_mode":"paginated"}}`,
+		`{"ordinal":1,"timestamp":"2026-12-15T18:00:01Z","type":"turn_context","payload":{"model":"gpt-env-1","effort":"high"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-15T18:00:02Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"u1","content":[{"type":"text","text":"环境一任务"}]}}}`,
+		`{"ordinal":3,"timestamp":"2026-12-15T18:00:03Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"m1","content":[{"type":"Text","text":"环境一答复"}]}}}`,
+	}
+	writeTestRollout(t, plainPath, plainLines)
+	writeTestZst(t, zstPath, strings.Join(plainLines, "\n")+"\n")
+
+	chunk1 := []byte(strings.Join(plainLines[:3], "\n") + "\n")
+	chunk2 := []byte(plainLines[3] + "\n")
+
+	// e1 写入增量检查点与 .zst 缓存
+	rec1Plain := e1.OpenRecord(plainPath)
+	_, l1 := rec1Plain.SubagentEvents(chunk1, 0)
+	ev1, l2 := rec1Plain.SubagentEvents(chunk2, l1)
+	if l2 != 4 || len(ev1) != 1 || ev1[0].Message.Model != "gpt-env-1" {
+		t.Fatalf("e1 chunk2 = (%+v, %d)", ev1, l2)
+	}
+	rec1Zst := e1.OpenRecord(zstPath)
+	zRead1, err := rec1Zst.ReadSubagentChunk(0, 0, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = rec1Zst.SubagentEvents(zRead1.Data, zRead1.Line)
+
+	st1 := e1.CodexSubagentCacheStats()
+	if st1.StatePaths != 1 || st1.StateHits != 1 || st1.ZstEntries != 1 || st1.ZstMisses != 1 || st1.ZstBytes <= 0 {
+		t.Fatalf("e1 stats unexpected: %+v", st1)
+	}
+	if st2Init := e2.CodexSubagentCacheStats(); st2Init != (codexstore.SubagentCacheStats{}) {
+		t.Fatalf("新 Env e2 不得受 e1 污染: %+v", st2Init)
+	}
+
+	// 即便 e2 读取完全相同的路径，也不得复用 e1 的增量检查点或 .zst 缓存
+	rec2Plain := e2.OpenRecord(plainPath)
+	ev2, l2b := rec2Plain.SubagentEvents(chunk2, l1)
+	if l2b != 4 || len(ev2) != 1 || ev2[0].Message.Model != "gpt-env-1" {
+		t.Fatalf("e2 chunk2 = (%+v, %d)", ev2, l2b)
+	}
+	rec2Zst := e2.OpenRecord(zstPath)
+	zRead2, err := rec2Zst.ReadSubagentChunk(0, 0, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = rec2Zst.SubagentEvents(zRead2.Data, zRead2.Line)
+
+	st2 := e2.CodexSubagentCacheStats()
+	if st2.StateFullScans != 1 || st2.StateHits != 0 || st2.ZstMisses != 1 || st2.ZstHits != 0 || st2.ZstParseHits != 0 {
+		t.Fatalf("e2 必须从自身冷缓存出发，不可串入 e1: %+v", st2)
+	}
+	if st1After := e1.CodexSubagentCacheStats(); st1After != st1 {
+		t.Fatalf("e2 操作不应改动 e1 统计: before=%+v after=%+v", st1, st1After)
+	}
+
+	// nil *Env 与零值 &Env{} 兼容退化（无 panic、无全局残留）
+	var nilEnv *Env
+	for _, r := range []Record{nilEnv.OpenRecord(plainPath), (&Env{Home: home1}).OpenRecord(plainPath), OpenRecord(zstPath)} {
+		if strings.HasSuffix(r.(codexRecord).path, ".zst") {
+			zr, err := r.ReadSubagentChunk(0, 0, 1<<20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			zev, _ := r.SubagentEvents(zr.Data, zr.Line)
+			if len(zev) != 2 {
+				t.Fatalf("nil-env zst events = %+v", zev)
+			}
+		} else {
+			ev, ln := r.SubagentEvents(chunk2, l1)
+			if ln != 4 || len(ev) != 1 || ev[0].Message.Model != "gpt-env-1" {
+				t.Fatalf("nil-env plain events = (%+v, %d)", ev, ln)
+			}
+		}
+	}
+	nilEnv.ForgetSession(sid)
+	if st1Final := e1.CodexSubagentCacheStats(); st1Final != st1 {
+		t.Fatalf("nil/零值 Env 调用不应影响 e1 统计: %+v vs %+v", st1Final, st1)
+	}
+}
+
+func TestCodexSessionDeleteClearsSubagentAndZstCache(t *testing.T) {
+	setupTree := func(t *testing.T) (e *Env, parentID, parentPath, childID, childPath, grandID, grandPath string) {
+		t.Helper()
+		home := t.TempDir()
+		e = NewEnvAt(home, "zeta")
+		codexDir := codexstore.Dir(home)
+		parentID = "019c8e12-cccc-7000-8000-000000000001"
+		childID = "019c8e12-cccc-7000-8000-000000000002"
+		grandID = "019c8e12-cccc-7000-8000-000000000003"
+
+		parentPath = filepath.Join(codexDir, "sessions", "2026", "12", "15", "rollout-2026-12-15T19-00-00-"+parentID+".jsonl")
+		childPath = filepath.Join(codexDir, "sessions", "2026", "12", "15", "rollout-2026-12-15T19-00-01-"+childID+".jsonl")
+		grandPath = filepath.Join(codexDir, "archived_sessions", "rollout-2026-12-15T19-00-02-"+grandID+".jsonl.zst")
+
+		writeTestRollout(t, parentPath, []string{
+			`{"ordinal":0,"timestamp":"2026-12-15T19:00:00Z","type":"session_meta","payload":{"id":"` + parentID + `","cwd":"/repo"}}`,
+			`{"ordinal":1,"timestamp":"2026-12-15T19:00:01Z","type":"response_item","payload":{"type":"function_call","call_id":"c_child","name":"spawn_agent","arguments":"{\"prompt\":\"run child\"}"}}`,
+			`{"ordinal":2,"timestamp":"2026-12-15T19:00:02Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c_child","output":"{\"agent_id\":\"` + childID + `\"}"}}`,
+		})
+		writeTestRollout(t, childPath, []string{
+			`{"ordinal":0,"timestamp":"2026-12-15T19:00:01Z","type":"session_meta","payload":{"id":"` + childID + `","cli_version":"0.177.3","history_mode":"paginated","source":{"subagent":{"thread_spawn":{"parent_thread_id":"` + parentID + `"}}}}}`,
+			`{"ordinal":1,"timestamp":"2026-12-15T19:00:01Z","type":"turn_context","payload":{"model":"gpt-5.4","effort":"medium"}}`,
+			`{"ordinal":2,"timestamp":"2026-12-15T19:00:02Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"u1","content":[{"type":"text","text":"子线程任务"}]}}}`,
+			`{"ordinal":3,"timestamp":"2026-12-15T19:00:03Z","type":"response_item","payload":{"type":"function_call","call_id":"c_grand","name":"spawn_agent","arguments":"{\"prompt\":\"run grand\"}"}}`,
+			`{"ordinal":4,"timestamp":"2026-12-15T19:00:04Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c_grand","output":"{\"agent_id\":\"` + grandID + `\"}"}}`,
+		})
+		writeTestZst(t, grandPath, strings.Join([]string{
+			`{"ordinal":0,"timestamp":"2026-12-15T19:00:03Z","type":"session_meta","payload":{"id":"` + grandID + `","cli_version":"0.177.3","history_mode":"paginated","source":{"subagent":{"thread_spawn":{"parent_thread_id":"` + childID + `"}}}}}`,
+			`{"ordinal":1,"timestamp":"2026-12-15T19:00:03Z","type":"turn_context","payload":{"model":"gpt-5.4-mini","effort":"low"}}`,
+			`{"ordinal":2,"timestamp":"2026-12-15T19:00:04Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"u2","content":[{"type":"text","text":"孙线程任务"}]}}}`,
+		}, "\n")+"\n")
+		return
+	}
+
+	warmCaches := func(t *testing.T, e *Env, parentID, childPath, grandPath string, withTree bool) {
+		t.Helper()
+		if withTree {
+			if _, ok, err := For("codex").FindSubagent(e, "c_child", "", []string{parentID}); err != nil || !ok {
+				t.Fatalf("FindSubagent failed: ok=%v err=%v", ok, err)
+			}
+		}
+		rawChild, err := os.ReadFile(childPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rChild := e.OpenRecord(childPath)
+		_, _ = rChild.SubagentEvents(rawChild, 0)
+
+		rGrand := e.OpenRecord(grandPath)
+		zRead, err := rGrand.ReadSubagentChunk(0, 0, 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = rGrand.SubagentEvents(zRead.Data, zRead.Line)
+
+		st := e.CodexSubagentCacheStats()
+		if st.StatePaths != 1 || st.ZstEntries != 1 || st.ZstBytes <= 0 {
+			t.Fatalf("warmCaches stats unexpected: %+v", st)
+		}
+	}
+
+	t.Run("delete_parent_record_with_warm_tree", func(t *testing.T) {
+		e, parentID, parentPath, childID, childPath, _, grandPath := setupTree(t)
+		warmCaches(t, e, parentID, childPath, grandPath, true)
+
+		if _, err := DeleteRecord(e, parentPath); err != nil {
+			t.Fatal(err)
+		}
+		if st := e.CodexSubagentCacheStats(); st.StatePaths != 0 || st.ZstEntries != 0 || st.ZstBytes != 0 {
+			t.Fatalf("删除父会话后缓存未释放: %+v", st)
+		}
+		if snap := e.codexAgentTree().ReadSummary(codexstore.Dir(e.Home), parentID); snap != nil {
+			t.Fatalf("父会话删除后执行树快照应失效: %+v", snap)
+		}
+		// 确认未删磁盘的子线程若手动再读也能正常重建，且删除子线程本身也会清理缓存
+		if _, err := DeleteRecord(e, childPath); err != nil {
+			t.Fatal(err)
+		}
+		if codexstore.HasRecordNamed(codexstore.Dir(e.Home), childID) {
+			t.Fatal("childPath should be deleted")
+		}
+	})
+
+	t.Run("delete_parent_record_without_prior_tree_scan", func(t *testing.T) {
+		e, parentID, parentPath, _, childPath, _, grandPath := setupTree(t)
+		warmCaches(t, e, parentID, childPath, grandPath, false)
+
+		if _, err := DeleteRecord(e, parentPath); err != nil {
+			t.Fatal(err)
+		}
+		if st := e.CodexSubagentCacheStats(); st.StatePaths != 0 || st.ZstEntries != 0 || st.ZstBytes != 0 {
+			t.Fatalf("未预热执行树时删除父会话仍应释放子孙缓存: %+v", st)
+		}
+	})
+
+	t.Run("delete_unrecorded_clears_cache", func(t *testing.T) {
+		e, parentID, _, _, childPath, _, grandPath := setupTree(t)
+		warmCaches(t, e, parentID, childPath, grandPath, true)
+
+		del, ok, err := For("codex").DeleteUnrecorded(e, parentID)
+		if err != nil || !ok || del.File == "" {
+			t.Fatalf("DeleteUnrecorded = (%+v, %v, %v)", del, ok, err)
+		}
+		if st := e.CodexSubagentCacheStats(); st.StatePaths != 0 || st.ZstEntries != 0 || st.ZstBytes != 0 {
+			t.Fatalf("DeleteUnrecorded 后缓存未释放: %+v", st)
+		}
+	})
+
+	t.Run("forget_session_after_external_removal", func(t *testing.T) {
+		e, parentID, parentPath, _, childPath, _, grandPath := setupTree(t)
+		warmCaches(t, e, parentID, childPath, grandPath, true)
+
+		if err := os.Remove(parentPath); err != nil {
+			t.Fatal(err)
+		}
+		e.ForgetSession(parentID)
+		if st := e.CodexSubagentCacheStats(); st.StatePaths != 0 || st.ZstEntries != 0 || st.ZstBytes != 0 {
+			t.Fatalf("外部删文件后调用 ForgetSession 未释放缓存: %+v", st)
+		}
+	})
+}
+
+func TestCodexSubagentCacheEnvConcurrentReadAndDelete(t *testing.T) {
+	home := t.TempDir()
+	e1 := NewEnvAt(home, "zeta")
+	e2 := NewEnvAt(t.TempDir(), "zeta")
+
+	codexDir := codexstore.Dir(home)
+	parentID := "019c8e12-dddd-7000-8000-000000000001"
+	childID := "019c8e12-dddd-7000-8000-000000000002"
+	parentPath := filepath.Join(codexDir, "sessions", "2026", "12", "15", "rollout-2026-12-15T20-00-00-"+parentID+".jsonl")
+	childPath := filepath.Join(codexDir, "sessions", "2026", "12", "15", "rollout-2026-12-15T20-00-01-"+childID+".jsonl")
+	zstPath := filepath.Join(codexDir, "archived_sessions", "rollout-2026-12-15T20-00-02-019c8e12-dddd-7000-8000-000000000003.jsonl.zst")
+
+	childLines := []string{
+		`{"ordinal":0,"timestamp":"2026-12-15T20:00:01Z","type":"session_meta","payload":{"id":"` + childID + `","cli_version":"0.177.3","history_mode":"paginated","source":{"subagent":{"thread_spawn":{"parent_thread_id":"` + parentID + `"}}}}}`,
+		`{"ordinal":1,"timestamp":"2026-12-15T20:00:01Z","type":"turn_context","payload":{"model":"gpt-5.4","effort":"high"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-15T20:00:02Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"u1","content":[{"type":"text","text":"并发任务"}]}}}`,
+	}
+	writeTestRollout(t, parentPath, []string{
+		`{"ordinal":0,"timestamp":"2026-12-15T20:00:00Z","type":"session_meta","payload":{"id":"` + parentID + `"}}`,
+		`{"ordinal":1,"timestamp":"2026-12-15T20:00:01Z","type":"response_item","payload":{"type":"function_call","call_id":"c1","name":"spawn_agent","arguments":"{\"prompt\":\"go\"}"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-15T20:00:02Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"{\"agent_id\":\"` + childID + `\"}"}}`,
+	})
+	rawChild := writeTestRollout(t, childPath, childLines)
+	writeTestZst(t, zstPath, strings.Join(childLines, "\n")+"\n")
+
+	var wg sync.WaitGroup
+	for i := 0; i < 6; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				_, _, _ = For("codex").FindSubagent(e1, "c1", "", []string{parentID})
+				rc := e1.OpenRecord(childPath)
+				_, l := rc.SubagentEvents(rawChild[:len(rawChild)/2], 0)
+				_, _ = rc.SubagentEvents(rawChild[len(rawChild)/2:], l)
+				rz := e1.OpenRecord(zstPath)
+				if zr, err := rz.ReadSubagentChunk(0, 0, 1<<20); err == nil {
+					_, _ = rz.SubagentEvents(zr.Data, zr.Line)
+				}
+				_ = e1.CodexSubagentCacheStats()
+			}
+		}()
+	}
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for j := 0; j < 20; j++ {
+			e1.ForgetSession(parentID)
+			e1.ForgetSession("019c8e12-dddd-7000-8000-000000000003")
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for j := 0; j < 20; j++ {
+			rc2 := e2.OpenRecord(childPath)
+			_, _ = rc2.SubagentEvents(rawChild, 0)
+			if st := e2.CodexSubagentCacheStats(); st.StatePaths > 1 {
+				t.Errorf("e2 StatePaths = %d, want <= 1", st.StatePaths)
+			}
+		}
+	}()
 	wg.Wait()
 }

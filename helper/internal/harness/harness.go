@@ -187,6 +187,16 @@ func OpenRecord(path string) Record {
 	return claudeRecord{h: Of(harnessdef.Default).(claudeHarness), path: path}
 }
 
+// OpenRecord 打开会话记录并绑定当前 Env 持有的运行时缓存（e 为 nil 时退化为无缓存只读）。
+func (e *Env) OpenRecord(path string) Record {
+	r := OpenRecord(path)
+	if cr, ok := r.(codexRecord); ok {
+		cr.cache = e.codexSubagentCache()
+		return cr
+	}
+	return r
+}
+
 func RecordHarness(path string) Harness { return OpenRecord(path).Harness() }
 
 func SessionHarness(e *Env, id string) Harness {
