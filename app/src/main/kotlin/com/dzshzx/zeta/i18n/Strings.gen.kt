@@ -309,6 +309,55 @@ object Strings {
     fun chatFailed(): String = catalog.say("chatFailed")
 
     /**
+     * 「另外 {count} 项」
+     *
+     * 时间轴上合并的一行展开后，前几项下面点开其余项的按钮。
+     */
+    fun chatMoreSteps(count: Int): String = catalog.say("chatMoreSteps", mapOf("count" to count))
+
+    /**
+     * 「省略中间 {lines} 行」
+     *
+     * 改动预览头尾之间的一行，说明中间省掉了多少行。
+     */
+    fun chatOmittedLines(lines: Int): String = catalog.say("chatOmittedLines", mapOf("lines" to lines))
+
+    /**
+     * 「未改动 {lines} 行」
+     *
+     * 整页看改动时两处改动之间的一行，说明隔了多少没改的行。
+     */
+    fun chatUnchangedLines(lines: Int): String = catalog.say("chatUnchangedLines", mapOf("lines" to lines))
+
+    /**
+     * 「上一处」
+     *
+     * 整页看改动时跳到上一处改动的按钮。
+     */
+    fun chatDiffPrevious(): String = catalog.say("chatDiffPrevious")
+
+    /**
+     * 「下一处」
+     *
+     * 整页看改动时跳到下一处改动的按钮。
+     */
+    fun chatDiffNext(): String = catalog.say("chatDiffNext")
+
+    /**
+     * 「{count} 处改动」
+     *
+     * 整页看改动时顶栏副标题里的改动处数。
+     */
+    fun chatDiffPlaces(count: Int): String = catalog.say("chatDiffPlaces", mapOf("count" to count))
+
+    /**
+     * 「自动换行」
+     *
+     * 整页看改动时顶栏切换长行是否换行的按钮（读屏用）。
+     */
+    fun chatDiffWrap(): String = catalog.say("chatDiffWrap")
+
+    /**
      * 「还有 {count} 处改动，展开查看」
      *
      * 改文件卡片收起时下面的链接：还有几处改动没显示。
@@ -337,7 +386,7 @@ object Strings {
     fun chatNoChanges(): String = catalog.say("chatNoChanges")
 
     /**
-     * 「展开全部改动 · 共 {lines} 行」
+     * 「查看全部 {lines} 行」
      *
      * 改文件卡片底部：展开全部，共几行。
      */

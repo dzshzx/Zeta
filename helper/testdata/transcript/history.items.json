@@ -59,6 +59,7 @@
         "title_args": {
           "name": "x.png"
         },
+        "act": "read",
         "path": "/work/x.png",
         "has_detail": true
       }
@@ -100,6 +101,7 @@
         "title_args": {
           "pattern": "x"
         },
+        "act": "search",
         "has_detail": true
       }
     ]

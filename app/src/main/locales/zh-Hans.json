@@ -229,6 +229,54 @@
   "@chatFailed": {
     "description": "步骤失败的标记（读屏说明）。"
   },
+  "chatMoreSteps": "另外 {count} 项",
+  "@chatMoreSteps": {
+    "description": "时间轴上合并的一行展开后，前几项下面点开其余项的按钮。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatOmittedLines": "省略中间 {lines} 行",
+  "@chatOmittedLines": {
+    "description": "改动预览头尾之间的一行，说明中间省掉了多少行。",
+    "placeholders": {
+      "lines": {
+        "type": "int"
+      }
+    }
+  },
+  "chatUnchangedLines": "未改动 {lines} 行",
+  "@chatUnchangedLines": {
+    "description": "整页看改动时两处改动之间的一行，说明隔了多少没改的行。",
+    "placeholders": {
+      "lines": {
+        "type": "int"
+      }
+    }
+  },
+  "chatDiffPrevious": "上一处",
+  "@chatDiffPrevious": {
+    "description": "整页看改动时跳到上一处改动的按钮。"
+  },
+  "chatDiffNext": "下一处",
+  "@chatDiffNext": {
+    "description": "整页看改动时跳到下一处改动的按钮。"
+  },
+  "chatDiffPlaces": "{count} 处改动",
+  "@chatDiffPlaces": {
+    "description": "整页看改动时顶栏副标题里的改动处数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatDiffWrap": "自动换行",
+  "@chatDiffWrap": {
+    "description": "整页看改动时顶栏切换长行是否换行的按钮（读屏用）。"
+  },
   "chatMoreChanges": "还有 {count} 处改动，展开查看",
   "@chatMoreChanges": {
     "description": "改文件卡片收起时下面的链接：还有几处改动没显示。",
@@ -250,7 +298,7 @@
   "@chatNoChanges": {
     "description": "改文件卡片：前后一样。"
   },
-  "chatShowAllChanges": "展开全部改动 · 共 {lines} 行",
+  "chatShowAllChanges": "查看全部 {lines} 行",
   "@chatShowAllChanges": {
     "description": "改文件卡片底部：展开全部，共几行。",
     "placeholders": {

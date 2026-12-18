@@ -1,0 +1,161 @@
+package items
+
+import (
+	"github.com/dzshzx/Zeta/helper/locales"
+)
+
+// Row 是时间轴上的一行：一步，或相邻的几步同类操作合成的一行（Act 非空）。
+// Android 端 ui/chat/WorkTimeline.kt 用同一套规则，两边都跑 testdata/timeline.json 的用例。
+type Row struct {
+	Act   string
+	Steps []Step
+}
+
+// ID 是这一行的标识：取第一步的，后面再并进新的步骤时不变。
+func (r Row) ID() string { return r.Steps[0].ID }
+
+// Merged 报告这一行是不是几步合成的。
+func (r Row) Merged() bool { return len(r.Steps) > 1 }
+
+// mergeable 报告这一步能不能和相邻的同类合并：在跑的、失败的、带图的、起了子代理的都单独成行。
+func (s Step) mergeable() bool {
+	return s.Kind == Tool && s.Act != "" && s.ID != "" && s.Status == ToolSuccess && len(s.Images) == 0 && !s.Subagent && !s.LiveOutput
+}
+
+// Timeline 把工作组的各步排成时间轴：只合并相邻且同类的，不改先后。
+func Timeline(steps []Step) []Row {
+	rows := make([]Row, 0, len(steps))
+	for _, s := range steps {
+		act := ""
+		if s.mergeable() {
+			act = s.Act
+		}
+		if last := len(rows) - 1; last >= 0 && act != "" && rows[last].Act == act {
+			rows[last].Steps = append(rows[last].Steps, s)
+			continue
+		}
+		rows = append(rows, Row{Act: act, Steps: []Step{s}})
+	}
+	return rows
+}
+
+// TitleSaid 是合并后那一行的标题：读、改文件按不同的文件数，同一个文件时写它的名字；其余按次数。
+func (r Row) TitleSaid(locale string) string {
+	count := len(r.Steps)
+	paths := map[string]bool{}
+	files, last := 0, ""
+	for _, s := range r.Steps {
+		if s.Path == "" || !paths[s.Path] {
+			files++
+		}
+		paths[s.Path], last = true, s.Path
+	}
+	same := files == 1 && last != ""
+	switch r.Act {
+	case "read":
+		if same {
+			return locales.M("chatGroupReadSame", "name", BaseName(last), "count", count).In(locale)
+		}
+		return locales.M("chatGroupRead", "count", files).In(locale)
+	case "edit":
+		if same {
+			return locales.M("chatGroupEditSame", "name", BaseName(last), "count", count).In(locale)
+		}
+		return locales.M("chatGroupEdit", "count", files).In(locale)
+	case "search":
+		return locales.M("chatGroupSearch", "count", count).In(locale)
+	case "run":
+		return locales.M("chatGroupRun", "count", count).In(locale)
+	case "web":
+		return locales.M("chatGroupWeb", "count", count).In(locale)
+	case "screen":
+		return locales.M("chatGroupScreen", "count", count).In(locale)
+	case "phone":
+		return locales.M("chatGroupPhone", "count", count).In(locale)
+	case "browser":
+		return locales.M("chatGroupBrowser", "count", count).In(locale)
+	}
+	return locales.M("chatGroupOther", "count", count).In(locale)
+}
+
+// Counts 是这一行里各步增删行数之和；没有改文件的步骤时 ok 为假。
+func (r Row) Counts() (added, removed int, ok bool) {
+	for _, s := range r.Steps {
+		if s.Diff == nil {
+			continue
+		}
+		a, d, _ := s.Diff.Counts()
+		added, removed, ok = added+a, removed+d, true
+	}
+	return added, removed, ok
+}
+
+// ElapsedMs 是这一行各步用时之和，缺起止时刻的步骤不算。
+func (r Row) ElapsedMs(now int64) int64 {
+	var sum int64
+	for _, s := range r.Steps {
+		if ms, ok := s.ElapsedMs(now); ok {
+			sum += ms
+		}
+	}
+	return sum
+}
+
+// BaseName 是路径的最后一段。
+func BaseName(path string) string {
+	for len(path) > 1 && path[len(path)-1] == '/' {
+		path = path[:len(path)-1]
+	}
+	for i := len(path) - 1; i >= 0; i-- {
+		if path[i] == '/' {
+			return path[i+1:]
+		}
+	}
+	return path
+}
+
+// DirName 是路径去掉最后一段后的目录，没有目录时为空。
+func DirName(path string) string {
+	name := BaseName(path)
+	for len(path) > 1 && path[len(path)-1] == '/' {
+		path = path[:len(path)-1]
+	}
+	dir := path[:len(path)-len(name)]
+	if len(dir) > 1 {
+		return dir[:len(dir)-1]
+	}
+	return dir
+}
+
+// 对比的紧凑预览：总行数不超过 PreviewMax 时全画，否则只画头 PreviewHead 行和尾 PreviewTail 行。
+const (
+	PreviewMax  = 12
+	PreviewHead = 7
+	PreviewTail = 4
+)
+
+// Preview 取对比的紧凑预览：头、尾各几段，omitted 是中间省掉的行数（0 表示全在 head 里）。
+func Preview(hunks []Hunk) (head, tail []Hunk, omitted int) {
+	total := 0
+	for _, h := range hunks {
+		total += len(h.Lines)
+	}
+	if total <= PreviewMax {
+		return hunks, nil, 0
+	}
+	return cutHunks(hunks, 0, PreviewHead), cutHunks(hunks, total-PreviewTail, total), total - PreviewHead - PreviewTail
+}
+
+// cutHunks 取整份对比按行数算 [from, to) 的那一截，仍按原来的段分开。
+func cutHunks(hunks []Hunk, from, to int) []Hunk {
+	var out []Hunk
+	at := 0
+	for _, h := range hunks {
+		lo, hi := max(from-at, 0), min(to-at, len(h.Lines))
+		if lo < hi {
+			out = append(out, Hunk{Lines: h.Lines[lo:hi]})
+		}
+		at += len(h.Lines)
+	}
+	return out
+}

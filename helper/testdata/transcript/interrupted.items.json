@@ -55,6 +55,7 @@
         "title_args": {
           "name": "a.kt"
         },
+        "act": "edit",
         "path": "/w/a.kt",
         "has_detail": true
       },
@@ -73,6 +74,7 @@
         "title_args": {
           "name": "b.kt"
         },
+        "act": "edit",
         "path": "/w/b.kt",
         "has_detail": true
       },
@@ -87,7 +89,8 @@
         "title_code": "chatToolEdit",
         "title_args": {
           "name": ""
-        }
+        },
+        "act": "edit"
       },
       {
         "kind": "thinking",
@@ -104,7 +107,8 @@
         "started_at": 200,
         "icon": "terminal",
         "title": "执行命令",
-        "title_code": "chatToolRunCommand"
+        "title_code": "chatToolRunCommand",
+        "act": "run"
       }
     ]
   }

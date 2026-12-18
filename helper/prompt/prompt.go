@@ -198,6 +198,7 @@ func permission(r *requestBody) *Prompt {
 		p.Input = r.Input
 	}
 	p.Look = transcript.PresentLook(p.ToolName, p.Input, "")
+	p.Look.Act, p.Look.Hint = "", "" // 只给时间轴用
 	if p.AsksInput {
 		p.Questions = parseQuestions(p.Input)
 		p.AsyncQuestion = r.AsyncQuestion && len(p.Questions) > 0

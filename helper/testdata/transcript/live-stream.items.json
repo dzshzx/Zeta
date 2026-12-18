@@ -34,6 +34,7 @@
         "started_at": 4000,
         "icon": "terminal",
         "title": "ls",
+        "act": "run",
         "has_detail": true
       }
     ]

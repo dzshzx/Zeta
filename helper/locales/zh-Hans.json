@@ -1759,6 +1759,111 @@
       }
     }
   },
+  "chatGroupRead": "读取 {count} 个文件",
+  "@chatGroupRead": {
+    "description": "时间轴上合并的一行：连续读取了几个文件。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatGroupReadSame": "读取 {name} · {count} 次",
+  "@chatGroupReadSame": {
+    "description": "时间轴上合并的一行：连续几次读同一个文件，name 是文件名。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatGroupEdit": "修改 {count} 个文件",
+  "@chatGroupEdit": {
+    "description": "时间轴上合并的一行：连续改了几个文件。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatGroupEditSame": "修改 {name} · {count} 次",
+  "@chatGroupEditSame": {
+    "description": "时间轴上合并的一行：连续几次改同一个文件，name 是文件名。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatGroupSearch": "搜索 {count} 次",
+  "@chatGroupSearch": {
+    "description": "时间轴上合并的一行：连续搜了几次内容或文件。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatGroupRun": "运行 {count} 条命令",
+  "@chatGroupRun": {
+    "description": "时间轴上合并的一行：连续运行了几条命令。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatGroupWeb": "查网页 {count} 次",
+  "@chatGroupWeb": {
+    "description": "时间轴上合并的一行：连续几次搜网页或打开网页。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatGroupScreen": "看手机屏幕 {count} 次",
+  "@chatGroupScreen": {
+    "description": "时间轴上合并的一行：连续几次读手机屏幕。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatGroupPhone": "操作手机 {count} 次",
+  "@chatGroupPhone": {
+    "description": "时间轴上合并的一行：连续几次操作手机。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatGroupBrowser": "操作网页 {count} 次",
+  "@chatGroupBrowser": {
+    "description": "时间轴上合并的一行：连续几次操作手机上的内置浏览器。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatGroupOther": "{count} 步同类操作",
+  "@chatGroupOther": {
+    "description": "时间轴上合并的一行：认不出类别时的兜底说法。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "chatToolManageTask": "管理后台任务",
   "@chatToolManageTask": {
     "description": "工具步骤的标题：管理后台任务（无具体动作）。"

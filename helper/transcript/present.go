@@ -47,6 +47,20 @@ const (
 	IconWrench    ToolIcon = "wrench"
 )
 
+// ToolAct 是工具步骤在时间轴上的大类，相邻的同类步骤合并成一行（合并规则见 hub/chat/items 的 Timeline）。
+type ToolAct string
+
+const (
+	ActRead    ToolAct = "read"    // 读文件
+	ActSearch  ToolAct = "search"  // 搜内容、找文件
+	ActRun     ToolAct = "run"     // 在主机上运行命令
+	ActEdit    ToolAct = "edit"    // 改文件
+	ActWeb     ToolAct = "web"     // 搜网页、打开网页
+	ActScreen  ToolAct = "screen"  // 看手机屏幕
+	ActPhone   ToolAct = "phone"   // 操作手机
+	ActBrowser ToolAct = "browser" // 操作手机上的内置浏览器
+)
+
 // Look 是一次工具调用在聊天列表里的样子，不含展开后的详情：随 conv.items 的工具步骤（Step）和确认请求（prompt.Prompt）下发，
 // 客户端照着画，不认工具名。
 type Look struct {
@@ -62,6 +76,10 @@ type Look struct {
 	// PhoneArgs 是手机工具的参数不在参数顶层时的那份：Antigravity 经 call_mcp_tool 调手机工具，参数包在 Arguments 里。
 	// 直接调的手机工具参数就是整份参数，这里为空。
 	PhoneArgs map[string]any `json:"phone_args,omitempty"`
+	// Act 是这一步属于哪类操作（ToolAct），时间轴按它把相邻的同类步骤并成一行；不参与合并的工具为空。
+	Act ToolAct `json:"act,omitempty"`
+	// Hint 是标题后面的一小段灰字：命令有说明时是命令本身（标题是说明），别的不填，文件路径各端从 Path 取。
+	Hint string `json:"hint,omitempty"`
 	// Path 是读写文件工具操作的文件路径（Read、Write、Edit、MultiEdit 等），别的不填；客户端据此提供复制路径。
 	Path string `json:"path,omitempty"`
 	// HasDetail 指示该工具调用是否存在可展开的详情正文（由核心与 Detail 生成规则同口径计算），供精简推送后客户端判断是否可展开。
@@ -237,6 +255,9 @@ func presentToolMap(name string, input map[string]any, lang string, needDetail b
 	var out ToolPresentation
 	if t, known := harnessdef.ToolNamed(name); known {
 		out = presentKnown(t, input, pretty, lang, needDetail)
+		if out.Act == "" {
+			out.Act = knownAct(t.Kind)
+		}
 	} else {
 		out = presentMcpOrGenericTool(name, input, pretty, lang)
 	}
@@ -418,22 +439,31 @@ func presentCommandTool(summary, command, readPath, query, lang string) ToolPres
 	if strings.TrimSpace(summary) == "" {
 		switch {
 		case readPath != "":
-			return lookFileMsg(FileIcon(readPath), locales.M("chatToolRead", "name", baseName(readPath)), readPath, command, lang)
+			p := lookFileMsg(FileIcon(readPath), locales.M("chatToolRead", "name", baseName(readPath)), readPath, command, lang)
+			p.Act = ActRead
+			return p
 		case query != "":
-			return lookMsg(IconSearch, locales.M("chatToolGrep", "pattern", firstLine(query, 40)), command, lang)
+			p := lookMsg(IconSearch, locales.M("chatToolGrep", "pattern", firstLine(query, 40)), command, lang)
+			p.Act = ActSearch
+			return p
 		}
 	}
+	line := cmp.Or(firstLine(command[len(leadingCd.FindString(command)):], 80), firstLine(command, 80))
 	title := summary
 	if strings.ContainsAny(title, "\r\n") || (len(title) > 80 && utf8.RuneCountInString(title) > 80) {
 		title = firstLine(title, 80)
 	}
 	if strings.TrimSpace(title) == "" {
-		title = cmp.Or(firstLine(command[len(leadingCd.FindString(command)):], 80), firstLine(command, 80))
+		title = line
 	}
 	if title == "" {
 		return lookMsg(IconTerminal, locales.M("chatToolRunCommand"), command, lang)
 	}
-	return lookText(IconTerminal, title, command)
+	p := lookText(IconTerminal, title, command)
+	if !strings.Contains(title, line) {
+		p.Hint = line
+	}
+	return p
 }
 
 func presentWebSearchTool(query, domain, lang string) ToolPresentation {
@@ -670,8 +700,34 @@ func presentPhoneTool(tool string, in map[string]any, pretty func() string, lang
 		detail = pretty()
 	}
 	p := lookMsg(phoneToolIcon(tool, args), title, detail, lang)
-	p.PhoneTool, p.PhoneArgs = tool, nested
+	p.PhoneTool, p.PhoneArgs, p.Act = tool, nested, phoneAct(tool)
 	return p
+}
+
+func knownAct(kind harnessdef.ToolKind) ToolAct {
+	switch kind {
+	case harnessdef.ToolRead:
+		return ActRead
+	case harnessdef.ToolGrep, harnessdef.ToolGlob:
+		return ActSearch
+	case harnessdef.ToolCommand:
+		return ActRun
+	case harnessdef.ToolWrite, harnessdef.ToolEdit, harnessdef.ToolMultiEdit, harnessdef.ToolDelete, harnessdef.ToolMove:
+		return ActEdit
+	case harnessdef.ToolWebSearch, harnessdef.ToolWebFetch:
+		return ActWeb
+	}
+	return ""
+}
+
+func phoneAct(tool string) ToolAct {
+	switch tool {
+	case "screen", "wait":
+		return ActScreen
+	case BrowserTool:
+		return ActBrowser
+	}
+	return ActPhone
 }
 
 func phoneToolIcon(tool string, in map[string]any) ToolIcon {

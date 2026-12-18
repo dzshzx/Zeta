@@ -176,7 +176,10 @@ type Step struct {
 	// DetailVer 是精简推送下工具详情与延迟 Diff 的版本指纹，用于区分同步骤同状态的中间更新与终稿。
 	DetailVer string `json:"detail_ver,omitempty"`
 	// Swarm：这一步给协同工作板加了成员（核心定的），对话里第一次出现的地方留一行记录。
-	Swarm bool `json:"swarm,omitempty"`
+	// Act 是这一步属于哪类操作，Timeline 按它合并相邻的同类步骤；Hint 是标题后面的灰字（命令有说明时是命令本身）。
+	Act   string `json:"act,omitempty"`
+	Hint  string `json:"hint,omitempty"`
+	Swarm bool   `json:"swarm,omitempty"`
 	// LiveOutput：这一步此刻可通过 conv.task_output 旁路实时查看尾日志（核心定的）。
 	LiveOutput bool `json:"live_output,omitempty"`
 }
