@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
 
@@ -638,25 +639,20 @@ func TestCodexPluginsCRUDAndToggle(t *testing.T) {
 	home := t.TempDir()
 	cfgPath := filepath.Join(home, ".codex", "config.toml")
 	write(t, cfgPath, "model = \"gpt-5.4\"\n\n[plugins.\"demo@local\"]\nenabled = true\n")
+	write(t, filepath.Join(home, ".codex", "plugins", "cache", "local", "demo", "1.0.0", ".codex-plugin", "plugin.json"),
+		`{"version":"1.0.0","description":"Demo plugin"}`)
 
 	orig := runCodexPluginCmd
 	t.Cleanup(func() { runCodexPluginCmd = orig })
 
 	var calls [][]string
-	enabledFlag := true
 	runCodexPluginCmd = func(_ context.Context, _ string, args ...string) ([]byte, error) {
 		calls = append(calls, slices.Clone(args))
 		switch args[0] {
-		case "list":
-			state := "true"
-			if !enabledFlag {
-				state = "false"
-			}
-			return []byte(`{"installed":[{"pluginId":"demo@local","name":"demo","marketplaceName":"local","version":"1.0.0","enabled":` + state + `}],"available":[]}`), nil
 		case "add", "remove", "marketplace":
 			return []byte(`{}`), nil
 		default:
-			return nil, rawError("unexpected cmd")
+			return nil, rawError("unexpected cmd: " + args[0])
 		}
 	}
 
@@ -664,14 +660,19 @@ func TestCodexPluginsCRUDAndToggle(t *testing.T) {
 	ctx := context.Background()
 
 	list, err := st.ListPlugins(ctx)
-	if err != nil || len(list) != 1 || list[0].Name != "demo@local" || !list[0].Enabled || list[0].Source != "local" {
+	if err != nil || len(list) != 1 || list[0].Name != "demo@local" || !list[0].Enabled || list[0].Source != "local" || list[0].Version != "1.0.0" || list[0].Description != "Demo plugin" {
 		t.Fatalf("ListPlugins = %+v (%v)", list, err)
 	}
+	if len(calls) != 0 {
+		t.Fatalf("codexListPlugins 不应起子进程，实际调用：%v", calls)
+	}
 
-	enabledFlag = false
 	list, err = st.SetPluginEnabled(ctx, "demo@local", false)
 	if err != nil || len(list) != 1 || list[0].Enabled {
 		t.Fatalf("SetPluginEnabled(false) = %+v (%v)", list, err)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("SetPluginEnabled 不应起子进程，实际调用：%v", calls)
 	}
 	rawCfg := read(t, cfgPath)
 	if !strings.Contains(rawCfg, "enabled = false") || !strings.Contains(rawCfg, "gpt-5.4") {
@@ -684,18 +685,188 @@ func TestCodexPluginsCRUDAndToggle(t *testing.T) {
 	if _, err := st.UninstallPlugin(ctx, "foo@local"); err != nil {
 		t.Fatalf("UninstallPlugin: %v", err)
 	}
-	if _, err := st.UpdatePlugin(ctx, "demo@local"); err != nil {
-		t.Fatalf("UpdatePlugin: %v", err)
-	}
 	var verbs []string
 	for _, c := range calls {
 		verbs = append(verbs, strings.Join(c, " "))
 	}
 	joined := strings.Join(verbs, "\n")
-	for _, want := range []string{"add foo@local --json", "remove foo@local --json", "marketplace upgrade local"} {
+	for _, want := range []string{"add foo@local --json", "remove foo@local --json"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("缺少预期命令 %q，实际调用：\n%s", want, joined)
 		}
+	}
+}
+
+func TestCodexListPluginsLocalCacheAndSort(t *testing.T) {
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, ".codex", "config.toml")
+	write(t, cfgPath, `
+[plugins."zeta@mp"]
+enabled = false
+
+[plugins."alpha@mp"]
+enabled = true
+
+[plugins."nocache@other"]
+enabled = true
+`)
+	cacheRoot := filepath.Join(home, ".codex", "plugins", "cache")
+	oldManifest := filepath.Join(cacheRoot, "mp", "alpha", "0.9.0", ".codex-plugin", "plugin.json")
+	newManifest := filepath.Join(cacheRoot, "mp", "alpha", "1.2.0", ".codex-plugin", "plugin.json")
+	badManifest := filepath.Join(cacheRoot, "mp", "alpha", "9.9.9", ".codex-plugin", "plugin.json")
+	write(t, oldManifest, `{"version":"0.9.0","description":"Old desc"}`)
+	write(t, newManifest, `{"version":"1.2.0","description":"Long fallback","interface":{"shortDescription":"Short UI desc"}}`)
+	write(t, badManifest, `{invalid json`)
+
+	now := time.Now()
+	_ = os.Chtimes(filepath.Dir(filepath.Dir(oldManifest)), now.Add(-2*time.Hour), now.Add(-2*time.Hour))
+	_ = os.Chtimes(oldManifest, now.Add(-2*time.Hour), now.Add(-2*time.Hour))
+	_ = os.Chtimes(filepath.Dir(filepath.Dir(newManifest)), now.Add(-time.Hour), now.Add(-time.Hour))
+	_ = os.Chtimes(newManifest, now.Add(-time.Hour), now.Add(-time.Hour))
+	_ = os.Chtimes(filepath.Dir(filepath.Dir(badManifest)), now, now)
+	_ = os.Chtimes(badManifest, now, now)
+
+	write(t, filepath.Join(cacheRoot, "mp", "zeta", "local", ".codex-plugin", "plugin.json"),
+		`{"version":"0.1.0","description":"Fallback only"}`)
+
+	orig := runCodexPluginCmd
+	t.Cleanup(func() { runCodexPluginCmd = orig })
+	runCodexPluginCmd = func(context.Context, string, ...string) ([]byte, error) {
+		t.Fatal("codexListPlugins 不应调用 codex 子进程")
+		return nil, nil
+	}
+
+	got, err := New(home).ForHarness("codex").ListPlugins(context.Background())
+	if err != nil {
+		t.Fatalf("ListPlugins: %v", err)
+	}
+	want := []AgyPlugin{
+		{Name: "alpha@mp", Version: "1.2.0", Description: "Short UI desc", Enabled: true, Source: "mp"},
+		{Name: "nocache@other", Enabled: true, Source: "other"},
+		{Name: "zeta@mp", Version: "0.1.0", Description: "Fallback only", Enabled: false, Source: "mp"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ListPlugins = %+v, want %+v", got, want)
+	}
+}
+
+func TestCodexUpdatePluginMarketplacesAndDisabledState(t *testing.T) {
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, ".codex", "config.toml")
+	write(t, cfgPath, `model = "gpt-5.4"
+
+[marketplaces.gitmp]
+source_type = "git"
+
+[marketplaces.localmp]
+source_type = "local"
+
+[plugins."plugA@gitmp"]
+enabled = false
+
+[plugins."plugB@localmp"]
+enabled = true
+`)
+	cacheRoot := filepath.Join(home, ".codex", "plugins", "cache")
+	write(t, filepath.Join(cacheRoot, "gitmp", "plugA", "1.0.0", ".codex-plugin", "plugin.json"), `{"version":"1.0.0"}`)
+	write(t, filepath.Join(cacheRoot, "localmp", "plugB", "1.0.0", ".codex-plugin", "plugin.json"), `{"version":"1.0.0"}`)
+
+	orig := runCodexPluginCmd
+	t.Cleanup(func() { runCodexPluginCmd = orig })
+
+	var calls []string
+	runCodexPluginCmd = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		calls = append(calls, strings.Join(args, " "))
+		if args[0] == "add" {
+			id := args[1]
+			pName, mp, _ := splitCodexPluginID(id)
+			_, _ = New(home).ForHarness("codex").updateSettings(func(cfg *object) error {
+				plugins, err := childObject(cfg, "plugins", rawError("bad"))
+				if err != nil {
+					return err
+				}
+				entry, err := childObject(plugins, id, rawError("bad"))
+				if err != nil {
+					return err
+				}
+				entry.set("enabled", true)
+				return nil
+			})
+			v2 := filepath.Join(cacheRoot, mp, pName, "2.0.0", ".codex-plugin", "plugin.json")
+			write(t, v2, `{"version":"2.0.0","interface":{"shortDescription":"Updated"}}`)
+		}
+		return []byte(`{}`), nil
+	}
+
+	st := New(home).ForHarness("codex")
+	ctx := context.Background()
+
+	if _, err := st.UpdatePlugin(ctx, "missing-marketplace"); err == nil {
+		t.Fatal("缺少 @市场名 应报错")
+	}
+	if len(calls) != 0 {
+		t.Fatalf("格式校验失败不应调 CLI：%v", calls)
+	}
+
+	// 1. Git 市场 + 原先禁用：执行 marketplace upgrade -> remove -> add，并恢复 enabled = false
+	list, err := st.UpdatePlugin(ctx, "plugA@gitmp")
+	if err != nil {
+		t.Fatalf("UpdatePlugin gitmp: %v", err)
+	}
+	wantCalls := []string{
+		"marketplace upgrade gitmp",
+		"remove plugA@gitmp --json",
+		"add plugA@gitmp --json",
+	}
+	if !slices.Equal(calls, wantCalls) {
+		t.Fatalf("git 市场更新命令序列 = %v, want %v", calls, wantCalls)
+	}
+	var gotA AgyPlugin
+	for _, p := range list {
+		if p.Name == "plugA@gitmp" {
+			gotA = p
+		}
+	}
+	if gotA.Version != "2.0.0" || gotA.Enabled || gotA.Description != "Updated" {
+		t.Fatalf("更新后 plugA@gitmp 状态不对（应保持禁用且刷新版本）：%+v", gotA)
+	}
+
+	// 2. Local 市场：跳过 marketplace upgrade，只执行 remove -> add
+	calls = nil
+	list, err = st.UpdatePlugin(ctx, "plugB@localmp")
+	if err != nil {
+		t.Fatalf("UpdatePlugin localmp: %v", err)
+	}
+	wantLocalCalls := []string{
+		"remove plugB@localmp --json",
+		"add plugB@localmp --json",
+	}
+	if !slices.Equal(calls, wantLocalCalls) {
+		t.Fatalf("local 市场不应调 marketplace upgrade，实际 %v", calls)
+	}
+	var gotB AgyPlugin
+	for _, p := range list {
+		if p.Name == "plugB@localmp" {
+			gotB = p
+		}
+	}
+	if gotB.Version != "2.0.0" || !gotB.Enabled {
+		t.Fatalf("更新后 plugB@localmp 状态不对：%+v", gotB)
+	}
+}
+
+func TestParseCodexPluginList(t *testing.T) {
+	empty, err := parseCodexPluginList(nil)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("empty parseCodexPluginList = %+v, %v", empty, err)
+	}
+	got, err := parseCodexPluginList([]byte(`{"installed":[{"pluginId":"demo@mp","name":"demo","version":"1.2.3","description":"d","enabled":true}]}`))
+	if err != nil {
+		t.Fatalf("parseCodexPluginList: %v", err)
+	}
+	want := []AgyPlugin{{Name: "demo@mp", Version: "1.2.3", Description: "d", Enabled: true, Source: "mp"}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("parseCodexPluginList = %+v, want %+v", got, want)
 	}
 }
 

@@ -9809,6 +9809,10 @@
   "@setupAgyPluginInstall": {
     "description": "安装插件按钮和弹窗标题。"
   },
+  "setupAgyPluginUpdate": "更新",
+  "@setupAgyPluginUpdate": {
+    "description": "插件行更多菜单里的更新操作。"
+  },
   "setupAgyPluginUninstall": "卸载该插件？",
   "@setupAgyPluginUninstall": {
     "description": "卸载插件确认框标题。"

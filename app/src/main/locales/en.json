@@ -1909,6 +1909,7 @@
   "setupAgyPluginsFooter": "Managed via agy plugin commands.",
   "setupAgyPluginsEmpty": "No plugins installed",
   "setupAgyPluginInstall": "Install plugin",
+  "setupAgyPluginUpdate": "Update",
   "setupAgyPluginUninstall": "Uninstall plugin?",
   "setupAgyHooksTitle": "Hooks",
   "setupAgyHooksLoadFailed": "Failed to load hooks",

@@ -481,9 +481,40 @@ func matchUsedCommands(harness, text string, rawList json.RawMessage) []rawComma
 		return nil
 	}
 	byName := make(map[string]rawCommandMeta, len(all))
+	orderedNames := make([]string, 0, len(all))
 	for _, c := range all {
-		if c.Name != "" {
-			byName[strings.ToLower(c.Name)] = c
+		if c.Name == "" {
+			continue
+		}
+		key := strings.ToLower(c.Name)
+		if _, exists := byName[key]; !exists {
+			orderedNames = append(orderedNames, key)
+		}
+		byName[key] = c
+	}
+	shortCounts := map[string]int{}
+	shortCandidate := map[string]rawCommandMeta{}
+	for _, fullKey := range orderedNames {
+		i := strings.LastIndexByte(fullKey, ':')
+		if i < 0 {
+			continue
+		}
+		short := fullKey[i+1:]
+		if short == "" {
+			continue
+		}
+		if _, hasFull := byName[short]; hasFull {
+			continue
+		}
+		shortCounts[short]++
+		if shortCounts[short] == 1 {
+			shortCandidate[short] = byName[fullKey]
+		}
+	}
+	byShort := map[string]rawCommandMeta{}
+	for short, n := range shortCounts {
+		if n == 1 {
+			byShort[short] = shortCandidate[short]
 		}
 	}
 	seen := map[string]bool{}
@@ -491,13 +522,20 @@ func matchUsedCommands(harness, text string, rawList json.RawMessage) []rawComma
 	for _, tok := range tokens {
 		key := strings.ToLower(tok.Name)
 		meta, ok := byName[key]
-		if !ok || seen[key] {
+		if !ok {
+			meta, ok = byShort[key]
+		}
+		if !ok {
 			continue
 		}
 		if tok.Trigger == '$' && meta.Kind != "skill" {
 			continue
 		}
-		seen[key] = true
+		seenKey := strings.ToLower(meta.Name)
+		if seen[seenKey] {
+			continue
+		}
+		seen[seenKey] = true
 		out = append(out, meta)
 	}
 	return out

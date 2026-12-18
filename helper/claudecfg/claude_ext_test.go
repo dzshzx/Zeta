@@ -151,6 +151,9 @@ exit 9
 	if _, err := s.UpdatePlugin(ctx, "demo@market"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.UpdatePlugin(ctx, "plain-plug"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.UninstallPlugin(ctx, "demo@market"); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +164,15 @@ exit 9
 		t.Fatalf("claude plugin operation leaked into agy CLI: %s", read(t, agyLog))
 	}
 	logText := read(t, claudeLog)
-	for _, cmd := range []string{"plugin list --json", "plugin disable cc-plugin-diff@builtin", "plugin install demo@market", "plugin update demo@market", "plugin uninstall demo@market"} {
+	for _, cmd := range []string{
+		"plugin list --json",
+		"plugin disable cc-plugin-diff@builtin",
+		"plugin install demo@market",
+		"plugin marketplace update market",
+		"plugin update --yes demo@market",
+		"plugin update --yes plain-plug",
+		"plugin uninstall demo@market",
+	} {
 		if !strings.Contains(logText, home+"|"+cmd) {
 			t.Errorf("missing call %q in:\n%s", cmd, logText)
 		}

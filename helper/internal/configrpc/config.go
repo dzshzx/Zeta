@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/agybridge"
 	"github.com/dzshzx/Zeta/helper/agystore"
@@ -11,6 +14,11 @@ import (
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+)
+
+var (
+	defaultCallTimeout = 60 * time.Second
+	slowCallTimeout    = 3 * time.Minute
 )
 
 var errConfigParams = errors.New("参数不对")
@@ -29,15 +37,156 @@ func NewStoreFor(home, zetaName string, relay func(harnessdef.Harness, string) c
 	})
 }
 
-// Handler 做核心的 config.* RPC。
-type Handler struct{ Store *claudecfg.Store }
-
-func (h Handler) Request(c *core.Client, r core.Request) (any, error) {
-	return Handle(context.Background(), h.Store.In(c.Lang()), r.Method, r.Raw)
+type reqTracker struct {
+	mu       sync.Mutex
+	draining bool
+	nextID   uint64
+	byClient map[*core.Client]map[uint64]context.CancelFunc
+	all      map[uint64]context.CancelFunc
 }
 
-func (Handler) Gone(*core.Client) {}
-func (Handler) Idle() bool        { return true }
+func newReqTracker() *reqTracker {
+	return &reqTracker{
+		byClient: map[*core.Client]map[uint64]context.CancelFunc{},
+		all:      map[uint64]context.CancelFunc{},
+	}
+}
+
+func (t *reqTracker) track(c *core.Client, cancel context.CancelFunc) (uint64, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.draining {
+		return 0, false
+	}
+	t.nextID++
+	id := t.nextID
+	t.all[id] = cancel
+	if c != nil {
+		m := t.byClient[c]
+		if m == nil {
+			m = map[uint64]context.CancelFunc{}
+			t.byClient[c] = m
+		}
+		m[id] = cancel
+	}
+	return id, true
+}
+
+func (t *reqTracker) untrack(c *core.Client, id uint64) {
+	t.mu.Lock()
+	delete(t.all, id)
+	if c != nil {
+		if m := t.byClient[c]; m != nil {
+			delete(m, id)
+			if len(m) == 0 {
+				delete(t.byClient, c)
+			}
+		}
+	}
+	t.mu.Unlock()
+}
+
+func (t *reqTracker) cancelClient(c *core.Client) {
+	if c == nil {
+		return
+	}
+	t.mu.Lock()
+	m := t.byClient[c]
+	delete(t.byClient, c)
+	cancels := make([]context.CancelFunc, 0, len(m))
+	for id, fn := range m {
+		delete(t.all, id)
+		cancels = append(cancels, fn)
+	}
+	t.mu.Unlock()
+	for _, fn := range cancels {
+		fn()
+	}
+}
+
+func (t *reqTracker) drain() {
+	t.mu.Lock()
+	t.draining = true
+	cancels := make([]context.CancelFunc, 0, len(t.all))
+	for _, fn := range t.all {
+		cancels = append(cancels, fn)
+	}
+	clear(t.all)
+	clear(t.byClient)
+	t.mu.Unlock()
+	for _, fn := range cancels {
+		fn()
+	}
+}
+
+func (t *reqTracker) idle() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.all) == 0
+}
+
+func methodTimeout(method string) time.Duration {
+	switch {
+	case strings.HasPrefix(method, "config.plugins."),
+		strings.HasPrefix(method, "config.mcp."),
+		method == "config.skills.import",
+		strings.HasPrefix(method, "config.phone_mcp."),
+		strings.HasPrefix(method, "config.peer_mcp."),
+		method == "config.models.read",
+		strings.HasPrefix(method, "config.agy.settings."):
+		return slowCallTimeout
+	default:
+		return defaultCallTimeout
+	}
+}
+
+// Handler 做核心的 config.* RPC。
+type Handler struct {
+	Store   *claudecfg.Store
+	tracker *reqTracker
+}
+
+// NewHandler 构造带在途请求跟踪（客户端断开与退出排空时取消关联上下文）的 config.* 处理器。
+func NewHandler(store *claudecfg.Store) Handler {
+	return Handler{Store: store, tracker: newReqTracker()}
+}
+
+func (h Handler) Request(c *core.Client, r core.Request) (any, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), methodTimeout(r.Method))
+	defer cancel()
+	if h.tracker != nil {
+		id, ok := h.tracker.track(c, cancel)
+		if !ok {
+			cancel()
+			return nil, context.Canceled
+		}
+		defer h.tracker.untrack(c, id)
+	}
+	lang := ""
+	if c != nil {
+		lang = c.Lang()
+	}
+	return Handle(ctx, h.Store.In(lang), r.Method, r.Raw)
+}
+
+func (h Handler) Gone(c *core.Client) {
+	if h.tracker != nil {
+		h.tracker.cancelClient(c)
+	}
+}
+
+func (h Handler) Drain() {
+	if h.tracker != nil {
+		h.tracker.drain()
+	}
+}
+
+func (h Handler) Idle() bool {
+	if h.tracker != nil {
+		return h.tracker.idle()
+	}
+	return true
+}
 
 // Handle 处理一个 config.* 请求。
 func Handle(ctx context.Context, s *claudecfg.Store, method string, params json.RawMessage) (any, error) {

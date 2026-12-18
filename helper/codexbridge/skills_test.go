@@ -194,3 +194,88 @@ func TestCodexSkillInvocationForwardingAndConflict(t *testing.T) {
 		t.Fatal("timeout waiting for /review review/start")
 	}
 }
+
+func TestCodexSkillShortNameResolutionDisambiguationAndDedup(t *testing.T) {
+	h := newTestHarness(t, RunOptions{})
+	h.srv.on("skills/list", func(id, params json.RawMessage) {
+		h.srv.reply(id, map[string]any{
+			"data": []any{map[string]any{
+				"cwd": "/w",
+				"skills": []any{
+					map[string]any{"name": "myplug:simplify", "description": "s", "path": "/p/myplug/simplify/SKILL.md", "enabled": true},
+					map[string]any{"name": "plugA:deploy", "description": "da", "path": "/p/a/deploy/SKILL.md", "enabled": true},
+					map[string]any{"name": "plugB:deploy", "description": "db", "path": "/p/b/deploy/SKILL.md", "enabled": true},
+					map[string]any{"name": "review", "description": "full", "path": "/s/review/SKILL.md", "enabled": true},
+					map[string]any{"name": "plugA:review", "description": "pr", "path": "/p/a/review/SKILL.md", "enabled": true},
+					map[string]any{"name": "plugC:onlyshort", "description": "os", "path": "/p/c/onlyshort/SKILL.md", "enabled": true},
+				},
+			}},
+		})
+	})
+	h.b.loadSkills()
+
+	turnCh := make(chan []map[string]any, 6)
+	h.srv.on("turn/start", func(id, params json.RawMessage) {
+		var p struct {
+			Input []map[string]any `json:"input"`
+		}
+		_ = json.Unmarshal(params, &p)
+		turnCh <- p.Input
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-short", "status": "inProgress"}})
+		h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "t-short"}})
+		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "t-short", "status": "completed"}})
+	})
+
+	// 1. 唯一短名 /simplify 与全名 $MYPLUG:Simplify 同发时只附加一次且携带规范全名
+	h.sendInbound(map[string]any{
+		"type":    "user",
+		"uuid":    "u-s1",
+		"message": map[string]any{"content": "/simplify 再确认下 $MYPLUG:Simplify 和 $onlyshort"},
+	})
+	select {
+	case inputs := <-turnCh:
+		if len(inputs) != 3 {
+			t.Fatalf("应附加 1 text + 2 unique skills，实得 %+v", inputs)
+		}
+		if inputs[1]["name"] != "myplug:simplify" || inputs[1]["path"] != "/p/myplug/simplify/SKILL.md" {
+			t.Fatalf("第 1 个短名技能不对：%+v", inputs[1])
+		}
+		if inputs[2]["name"] != "plugC:onlyshort" || inputs[2]["path"] != "/p/c/onlyshort/SKILL.md" {
+			t.Fatalf("第 2 个短名技能不对：%+v", inputs[2])
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for short skill turn/start")
+	}
+	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+
+	// 2. 多插件同名短名（plugA:deploy / plugB:deploy）视为歧义不猜；写全名可命中
+	h.sendInbound(map[string]any{
+		"type":    "user",
+		"uuid":    "u-s2",
+		"message": map[string]any{"content": "$deploy 不猜，用 $plugB:deploy"},
+	})
+	select {
+	case inputs := <-turnCh:
+		if len(inputs) != 2 || inputs[1]["name"] != "plugB:deploy" {
+			t.Fatalf("歧义短名不应触发且全名应触发 plugB:deploy：%+v", inputs)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for ambiguous deploy turn/start")
+	}
+	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+
+	// 3. 存在同名全名技能 review 时，$review 命中全名 review 而非 plugA:review
+	h.sendInbound(map[string]any{
+		"type":    "user",
+		"uuid":    "u-s3",
+		"message": map[string]any{"content": "$review 与 $plugA:review"},
+	})
+	select {
+	case inputs := <-turnCh:
+		if len(inputs) != 3 || inputs[1]["name"] != "review" || inputs[2]["name"] != "plugA:review" {
+			t.Fatalf("全名优先与显式命名空间不对：%+v", inputs)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for review disambiguation")
+	}
+}

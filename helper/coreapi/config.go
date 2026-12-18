@@ -819,6 +819,11 @@ func (cl *Client) UninstallPlugin(ctx context.Context, name string) ([]AgyPlugin
 	return get[[]AgyPlugin](ctx, cl.c, "config.plugins.uninstall", params{"name": name})
 }
 
+// UpdatePlugin 更新插件（慢；config.plugins.update）。
+func (cl *Client) UpdatePlugin(ctx context.Context, name string) ([]AgyPlugin, error) {
+	return get[[]AgyPlugin](ctx, cl.c, "config.plugins.update", params{"name": name})
+}
+
 // AgyHookEntry 是 hooks.json 中的一个命名钩子条目。
 type AgyHookEntry struct {
 	Name         string   `json:"name"`

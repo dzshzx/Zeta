@@ -2,6 +2,7 @@ package chat
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -119,5 +120,56 @@ func TestCodexDollarSkillTriggerAndSuggest(t *testing.T) {
 	}
 	if got := SuggestFor(cmds, Slash{Trigger: '$', Prefix: "home"}, local...); len(got) != 0 {
 		t.Fatalf("$HOME 不应返回候选：%+v", got)
+	}
+}
+
+func TestSuggestShortNameTiersAndFrequencyOrder(t *testing.T) {
+	// 输入顺序模拟 CommandStore 按使用频次降序排好的结果
+	cmds := []Command{
+		{Name: "ops:deploy-all"},
+		{Name: "alpha:deploy"},
+		{Name: "deploy-other"},
+		{Name: "beta:deploy"},
+		{Name: "redeploy"},
+		{Name: "deploy"},
+		{Name: "other:sub-deploy"},
+		{Name: "a:b:rev"},
+		{Name: "trailing:"},
+	}
+
+	// prefix 为空时保持原顺序不变
+	empty := Suggest(cmds, "")
+	if len(empty) != len(cmds) {
+		t.Fatalf("empty len=%d, want %d", len(empty), len(cmds))
+	}
+	for i := range cmds {
+		if empty[i].Name != cmds[i].Name {
+			t.Fatalf("prefix 空未保持原顺序：%v", empty)
+		}
+	}
+
+	// prefix == "deploy" 按 5 档排序，且同档内严格保持原有使用频次顺序
+	got := Suggest(cmds, "DEPLOY")
+	var gotNames []string
+	for _, c := range got {
+		gotNames = append(gotNames, c.Name)
+	}
+	wantNames := []string{
+		"deploy",           // 1. 全名精确
+		"alpha:deploy",     // 2. 短名精确（频次高在前）
+		"beta:deploy",      // 2. 短名精确
+		"deploy-other",     // 3. 全名前缀
+		"ops:deploy-all",   // 4. 短名前缀
+		"redeploy",         // 5. 子串包含（频次高在前）
+		"other:sub-deploy", // 5. 子串包含
+	}
+	if !slices.Equal(gotNames, wantNames) {
+		t.Fatalf("Suggest(deploy) = %v, want %v", gotNames, wantNames)
+	}
+
+	// 多级冒号取最后一个 : 后的子串
+	rev := Suggest(cmds, "rev")
+	if len(rev) != 1 || rev[0].Name != "a:b:rev" {
+		t.Fatalf("多级冒号短名匹配失败：%v", rev)
 	}
 }

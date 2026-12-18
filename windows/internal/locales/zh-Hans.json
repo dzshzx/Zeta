@@ -406,6 +406,16 @@
       }
     }
   },
+  "claudecfgUpdateItem": "更新：{name}",
+  "@claudecfgUpdateItem": {
+    "description": "一行右边更新按钮的读屏名字与悬停提示。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "acme"
+      }
+    }
+  },
   "claudecfgDeleteFailed": "删除失败",
   "@claudecfgDeleteFailed": {
     "description": "删除没成功时弹出提示的标题。"
@@ -6000,7 +6010,7 @@
   "@claudecfgAgyPluginsLoadFailed": {
     "description": "读取插件列表失败标题。"
   },
-  "claudecfgAgyPluginsFooter": "管理该设备上已安装的插件，支持启用、停用、安装与卸载。",
+  "claudecfgAgyPluginsFooter": "管理该设备上已安装的插件，支持启用、停用、安装、更新与卸载。",
   "@claudecfgAgyPluginsFooter": {
     "description": "插件页底部说明。"
   },

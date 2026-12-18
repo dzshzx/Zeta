@@ -89,16 +89,52 @@ func (s Slash) Complete(text, name string) (string, int) {
 	return string(r[:s.Start]) + ins + string(rest), s.Start + utf8.RuneCountInString(ins) + 1
 }
 
-// Suggest 是要提示的命令：名字以 prefix 开头的排前面，名字里含有它的跟在后面，各自照原来的顺序（没有名字的核心已经滤掉）。本地命令排在核心命令后，替代同名的核心项。
+func commandShortName(lowerName string) string {
+	i := strings.LastIndexByte(lowerName, ':')
+	if i < 0 {
+		return ""
+	}
+	return lowerName[i+1:]
+}
+
+// Suggest 是要提示的命令：prefix 为空时保持原顺序；非空时按全名精确、短名精确（最后一个 : 后的子串）、
+// 全名前缀、短名前缀、子串包含分 5 档稳定排序，每档内严格保持原有使用频次顺序。本地命令排在核心命令后，替代同名的核心项。
 func Suggest(commands []Command, prefix string, local ...Command) []Command {
-	var starts, contains []Command
+	prefix = strings.ToLower(prefix)
+	if prefix == "" {
+		out := make([]Command, 0, len(commands)+len(local))
+		for _, c := range commands {
+			if c.Name == "" || strings.HasPrefix(c.Name, "__") {
+				continue
+			}
+			if !slices.ContainsFunc(local, func(l Command) bool { return strings.EqualFold(c.Name, l.Name) }) {
+				out = append(out, c)
+			}
+		}
+		for _, c := range local {
+			if c.Name == "" || strings.HasPrefix(c.Name, "__") {
+				continue
+			}
+			out = append(out, c)
+		}
+		return out
+	}
+
+	var tiers [5][]Command
 	add := func(c Command) {
 		name := strings.ToLower(c.Name)
+		short := commandShortName(name)
 		switch {
+		case name == prefix:
+			tiers[0] = append(tiers[0], c)
+		case short != "" && short == prefix:
+			tiers[1] = append(tiers[1], c)
 		case strings.HasPrefix(name, prefix):
-			starts = append(starts, c)
+			tiers[2] = append(tiers[2], c)
+		case short != "" && strings.HasPrefix(short, prefix):
+			tiers[3] = append(tiers[3], c)
 		case strings.Contains(name, prefix):
-			contains = append(contains, c)
+			tiers[4] = append(tiers[4], c)
 		}
 	}
 	for _, c := range commands {
@@ -110,9 +146,17 @@ func Suggest(commands []Command, prefix string, local ...Command) []Command {
 		}
 	}
 	for _, c := range local {
+		if c.Name == "" || strings.HasPrefix(c.Name, "__") {
+			continue
+		}
 		add(c)
 	}
-	return append(starts, contains...)
+	total := len(tiers[0]) + len(tiers[1]) + len(tiers[2]) + len(tiers[3]) + len(tiers[4])
+	out := make([]Command, 0, total)
+	for _, t := range tiers {
+		out = append(out, t...)
+	}
+	return out
 }
 
 // SuggestFor 按触发方式过滤候选命令：$ 仅列出技能且不追加本地设置命令，/ 列出全部命令与技能并按前缀/包含分档。

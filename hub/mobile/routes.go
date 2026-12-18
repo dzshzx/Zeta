@@ -322,6 +322,8 @@ var slowMethods = map[string]time.Duration{
 	"config.phone_mcp.uninstall": cfg.SlowCallTimeout,
 	"config.peer_mcp.install":    cfg.SlowCallTimeout,
 	"config.peer_mcp.uninstall":  cfg.SlowCallTimeout,
+	"config.plugins.list":        cfg.SlowCallTimeout,
+	"config.plugins.setEnabled":  cfg.SlowCallTimeout,
 	"config.plugins.install":     cfg.SlowCallTimeout,
 	"config.plugins.uninstall":   cfg.SlowCallTimeout,
 	"config.plugins.update":      cfg.SlowCallTimeout,

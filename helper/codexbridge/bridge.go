@@ -84,6 +84,7 @@ type bridge struct {
 	skillsMu       sync.RWMutex
 	skills         []codexSkill
 	skillByName    map[string]codexSkill
+	skillByShort   map[string]codexSkill
 
 	title            string
 	currentModel     string

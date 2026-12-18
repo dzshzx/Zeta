@@ -170,6 +170,86 @@ if [ "$3" = bad ]; then echo '找不到插件 bad' >&2; exit 3; fi
 	}
 }
 
+func TestAgyPluginUpdateWithRemoteAndDisabledState(t *testing.T) {
+	home := t.TempDir()
+	customPath := filepath.Join(home, "custom-plugins", "demo")
+	write(t, filepath.Join(customPath, ".git", "config"), "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://example.com/org/demo.git\n")
+
+	// gitfile 形式与相对路径，以及无远端的纯本地插件
+	gitfilePlugin := filepath.Join(agyConfigDir(home), "plugins", "gitfile-plug")
+	write(t, filepath.Join(gitfilePlugin, ".git"), "gitdir: ../../.git/modules/gitfile-plug\n")
+	write(t, filepath.Join(agyConfigDir(home), ".git", "modules", "gitfile-plug", "config"),
+		"[remote \"upstream\"]\n\turl = https://example.com/up.git\n[remote \"origin\"]\n\turl = \"git@github.com:org/plug.git\" # comment\n")
+
+	localOnly := filepath.Join(agyConfigDir(home), "plugins", "local-only")
+	if err := os.MkdirAll(localOnly, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	orig := runAgyPluginCmd
+	t.Cleanup(func() { runAgyPluginCmd = orig })
+
+	var calls []string
+	listJSON := `{"plugins":[` +
+		`{"name":"demo","version":"1.0.0","enabled":false,"path":` + `"` + filepath.ToSlash(customPath) + `"` + `},` +
+		`{"name":"gitfile-plug","version":"1.0.0","enabled":true},` +
+		`{"name":"local-only","version":"0.1.0","enabled":true}` +
+		`]}`
+	runAgyPluginCmd = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		calls = append(calls, strings.Join(args, " "))
+		if args[0] == "list" {
+			return []byte(listJSON), nil
+		}
+		return []byte(`{}`), nil
+	}
+
+	s := New(home).ForHarness("agy")
+	ctx := context.Background()
+
+	// 1. 禁用中的带远端插件：list -> uninstall -> install remoteURL -> disable -> list
+	if _, err := s.UpdatePlugin(ctx, "demo"); err != nil {
+		t.Fatalf("UpdatePlugin(demo): %v", err)
+	}
+	wantDemo := []string{
+		"list --json",
+		"uninstall demo",
+		"install https://example.com/org/demo.git",
+		"disable demo",
+		"list --json",
+	}
+	if !slices.Equal(calls, wantDemo) {
+		t.Fatalf("demo 更新命令序列 = %v, want %v", calls, wantDemo)
+	}
+
+	// 2. 启用中的 gitfile 插件（走默认目录回退）：list -> uninstall -> install remoteURL -> list（不调 disable）
+	calls = nil
+	if _, err := s.UpdatePlugin(ctx, "gitfile-plug"); err != nil {
+		t.Fatalf("UpdatePlugin(gitfile-plug): %v", err)
+	}
+	wantGitfile := []string{
+		"list --json",
+		"uninstall gitfile-plug",
+		"install git@github.com:org/plug.git",
+		"list --json",
+	}
+	if !slices.Equal(calls, wantGitfile) {
+		t.Fatalf("gitfile-plug 更新命令序列 = %v, want %v", calls, wantGitfile)
+	}
+
+	// 3. 本地无远端插件：直接报错且绝对不能调用 uninstall
+	calls = nil
+	err := func() error {
+		_, err := s.UpdatePlugin(ctx, "local-only")
+		return err
+	}()
+	if err == nil || !strings.Contains(err.Error(), "local-only") {
+		t.Fatalf("本地无远端插件应返回清晰错误，得到 %v", err)
+	}
+	if !slices.Equal(calls, []string{"list --json"}) {
+		t.Fatalf("本地无远端插件不得执行 uninstall 或 install：%v", calls)
+	}
+}
+
 func TestAgyPluginLocalBinPathFallback(t *testing.T) {
 	home := t.TempDir()
 	localBin := filepath.Join(home, ".local", "bin")
