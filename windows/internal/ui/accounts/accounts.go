@@ -106,15 +106,22 @@ func (p *Page) contents() {
 }
 
 type accountRows struct {
-	accounts                    coreapi.AccountList
-	loaded, logging, loggingOut bool
-	working                     string
+	accounts                               coreapi.AccountList
+	loaded, logging, preparing, loggingOut bool
+	working                                string
 }
 
 func (p *Page) accountRows() accountRows {
 	accounts, loaded := p.Accounts.State()
 	_, logging := p.Accounts.Login()
-	return accountRows{accounts: accounts, loaded: loaded, logging: logging, loggingOut: p.loggingOut, working: p.Accounts.Working()}
+	return accountRows{
+		accounts:   accounts,
+		loaded:     loaded,
+		logging:    logging,
+		preparing:  p.Accounts.PreparingLogin(),
+		loggingOut: p.loggingOut,
+		working:    p.Accounts.Working(),
+	}
 }
 
 type loginState struct {
@@ -259,7 +266,18 @@ func (p *Page) accounts(rows accountRows) {
 			}
 		}
 		if w := rows.working; w != "" {
-			widget.LoadingRow(l, w)
+			if rows.preparing {
+				l.Row(widget.Row{
+					Key:   "account-working",
+					Title: w,
+					End: func() {
+						widget.Spinner().Style(style.Width(widget.SpinnerSM), style.Height(widget.SpinnerSM)).Label(w)
+						widget.SmallButton(locales.CommonCancel()).OnClick(viewstate.Action(p.Accounts.CancelLogin))
+					},
+				})
+			} else {
+				widget.LoadingRow(l, w)
+			}
 		} else if rows.loggingOut {
 			widget.LoadingRow(l, locales.AccountsLoggingOut())
 		}

@@ -42,7 +42,6 @@
 - [ ] **缩短 Android 长篇 PDF 首屏等待时间，确保混合纸张尺寸的文档滚动时不跳页。**（起点 `PdfPreviewPage.kt` 的 `openPdfSession`）
 - [ ] **查清对话调用手机工具、下一轮报错结束后，切到空白新对话仍偶尔显示“正在思考”胶囊的原因并修复。**（起点 `LocalChatTest.threeTurnsFollowTheScenario`）
 - [ ] **「登录已记下新号」从额度推送拆成独立的账号推送，中枢的额度对象不再替账号服务转发。**（起点 `helper/internal/acctrpc/quotawatch.go`）
-- [ ] **开始登录尚未拿到授权网址时点击取消须真正中止登录，不再在网址到达后重新弹出「添加账号」对话框。**（起点 `hub/accounts/login.go`）
 - [ ] **Antigravity 在用账号套餐未知时自动补问套餐名，覆盖非网页登录路径。**（起点 `helper/accounts/agy/agy.go`）
 - [ ] **设备页工具列表的 CLI 版本与「版本 · 额度」摘要收进中枢按设备与工具缓存，两端只渲染。**（起点 `hub/harnesses.go`）
 - [ ] **Android 设备页改按远端设备下发的工具描述列工具，与桌面版一致。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/HostSettingsScreen.kt`）

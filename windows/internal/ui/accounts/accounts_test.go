@@ -18,6 +18,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	acct "github.com/dzshzx/Zeta/hub/accounts"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
@@ -521,6 +523,87 @@ func TestAddAccountCancel(t *testing.T) {
 	if showsPrefix(tt, "已登录") {
 		t.Fatalf("取消登录后不应出现已登录提示：%q", tt.Texts())
 	}
+}
+
+type interceptedServe struct {
+	base *fakeServe
+	call func(ctx context.Context, method string, p map[string]any, next func() (json.RawMessage, error)) (json.RawMessage, error)
+}
+
+func (s *interceptedServe) Call(ctx context.Context, method string, p map[string]any) (json.RawMessage, error) {
+	next := func() (json.RawMessage, error) { return s.base.Call(ctx, method, p) }
+	if s.call != nil {
+		return s.call(ctx, method, p, next)
+	}
+	return next()
+}
+
+func TestAddAccountCancelBeforeURL(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var starts atomic.Int32
+	base := &fakeServe{current: "claude", accounts: []coreapi.Account{
+		{Name: "claude", Email: "a@example.com", Organization: "Org A", Subscription: "max"},
+	}}
+	src := &source{}
+	posts := make(chan func(), 64)
+	loop := acct.Loop{Run: func(fn func()) { go fn() }, Post: func(fn func()) { posts <- fn }}
+	caller := &interceptedServe{
+		base: base,
+		call: func(_ context.Context, method string, _ map[string]any, next func() (json.RawMessage, error)) (json.RawMessage, error) {
+			switch method {
+			case "accounts.login_start":
+				if starts.Add(1) == 1 {
+					close(started)
+					<-release
+					return next()
+				}
+			case "accounts.login_cancel":
+				base.mu.Lock()
+				base.current = "claude"
+				base.mu.Unlock()
+			}
+			return next()
+		},
+	}
+	q := acct.NewQuota(coreapi.New(caller), src, loop, func() time.Time { return fixtureTime })
+	f := &fixture{
+		host:  base,
+		convs: &convs{},
+		src:   src,
+		posts: posts,
+		page:  &Page{Accounts: acct.NewServiceFor("", coreapi.New(caller), &convs{}, q, loop), Quota: q, Harness: builtinDefault()},
+	}
+	tt := f.window(t, 560, 1200)
+	f.until(t, tt, "读完", f.loaded)
+
+	click(t, tt, locales.CommonAdd())
+	f.until(t, tt, "准备登录显示取消", func() bool {
+		select {
+		case <-started:
+		default:
+			return false
+		}
+		return shows(tt, clientlocales.AccountsPreparingLogin()) && shows(tt, locales.CommonCancel())
+	})
+	click(t, tt, locales.CommonCancel())
+	if shows(tt, locales.AccountsLoginTitle()) {
+		t.Fatalf("未拿到网址前取消不应出现登录框：%q", tt.Texts())
+	}
+
+	close(release)
+	f.until(t, tt, "取消做完", func() bool {
+		return base.called("accounts.login_cancel") && f.page.Accounts.Working() == ""
+	})
+	if _, ok := f.page.Accounts.Login(); ok || shows(tt, locales.AccountsLoginTitle()) {
+		t.Fatalf("晚到网址后不应弹出登录新账号：%q", tt.Texts())
+	}
+
+	click(t, tt, locales.CommonAdd())
+	f.until(t, tt, "再次登录拿到网址", func() bool {
+		_, ok := f.page.Accounts.Login()
+		return ok && f.page.Accounts.Working() == "" && shows(tt, locales.AccountsLoginTitle())
+	})
 }
 
 func TestLoginEnded(t *testing.T) {

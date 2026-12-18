@@ -32,10 +32,12 @@ type Service struct {
 
 	state         *coreapi.AccountList
 	login         *Login
+	loginStart    *loginAttempt
 	saved         string
 	pushed        *coreapi.SavedLogin
 	ended         string
 	modelRevision uint64
+	opGen         uint64
 	working       func() string
 	problem       error
 	reads         int
@@ -162,7 +164,7 @@ func (s *Service) Remove(target coreapi.Account) {
 		s.problem = errBusy
 		return
 	}
-	s.begin(func() string { return locales.AccountsRemoving(target.Title()) })
+	gen := s.begin(func() string { return locales.AccountsRemoving(target.Title()) })
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
@@ -170,12 +172,14 @@ func (s *Service) Remove(target coreapi.Account) {
 		if err != nil {
 			err = locales.Wrap(err, locales.AccountsRemoveFailed)
 		}
-		s.finish(ctx, err, false, nil)
+		s.finish(gen, ctx, err, false, nil)
 	})
 }
 
-func (s *Service) begin(working func() string) {
+func (s *Service) begin(working func() string) uint64 {
+	s.opGen++
 	s.problem, s.working, s.saved, s.ended = nil, working, "", ""
+	return s.opGen
 }
 
 func (s *Service) change(working func() string, op func(ctx context.Context) error) {
@@ -187,26 +191,39 @@ func (s *Service) change(working func() string, op func(ctx context.Context) err
 		s.problem = errOwnBusy
 		return
 	}
-	s.begin(working)
+	gen := s.begin(working)
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		st, err := s.core.ListAccounts(ctx)
 		cancel()
 		switch {
 		case err != nil:
-			s.loop.Post(func() { s.working, s.problem = nil, locales.Wrap(err, locales.AccountsReadFailed) })
+			s.loop.Post(func() {
+				if gen != s.opGen {
+					return
+				}
+				s.working, s.problem = nil, locales.Wrap(err, locales.AccountsReadFailed)
+			})
 		case st.Blocker != "":
 			s.loop.Post(func() {
+				if gen != s.opGen {
+					return
+				}
 				s.working, s.problem = nil, errors.New(st.Blocker)
 				s.setState(st)
 			})
 		default:
-			s.loop.Post(func() { s.closeAndChange(op) })
+			s.loop.Post(func() {
+				if gen != s.opGen {
+					return
+				}
+				s.closeAndChange(gen, op)
+			})
 		}
 	})
 }
 
-func (s *Service) closeAndChange(op func(ctx context.Context) error) {
+func (s *Service) closeAndChange(gen uint64, op func(ctx context.Context) error) {
 	if !s.convs.CloseIdle() {
 		s.working, s.problem = nil, errOwnBusy
 		return
@@ -215,13 +232,16 @@ func (s *Service) closeAndChange(op func(ctx context.Context) error) {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
 		err := op(ctx)
-		s.finish(ctx, err, err == nil, nil)
+		s.finish(gen, ctx, err, err == nil, nil)
 	})
 }
 
-func (s *Service) finish(ctx context.Context, err error, switched bool, done func()) {
+func (s *Service) finish(gen uint64, ctx context.Context, err error, switched bool, done func()) {
 	st, listErr := s.core.ListAccounts(ctx)
 	s.loop.Post(func() {
+		if gen != s.opGen {
+			return
+		}
 		s.working = nil
 		if listErr == nil {
 			s.setState(st)
