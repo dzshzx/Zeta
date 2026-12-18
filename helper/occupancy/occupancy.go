@@ -17,7 +17,11 @@ import (
 )
 
 // ErrSharedServer：会话开在 agy 的共享 server 里，从外面结束不了单个会话，只能在打开它的终端或 Agent View 里退出。
-var ErrSharedServer = locales.Err("errAgySharedServer")
+// ErrCodexSharedServer 是 Codex 的：会话开在常驻后台服务或 IDE 起的 app-server 里。
+var (
+	ErrSharedServer      = locales.Err("errAgySharedServer")
+	ErrCodexSharedServer = locales.Err("errCodexSharedServer")
+)
 
 const (
 	defaultHandoffGrace = 15 * time.Second
@@ -42,7 +46,8 @@ type Holder struct {
 	Entrypoint      string
 	Harness         string
 	OwnHost         bool
-	// Shared：持有会话锁的是 agy 的共享 server（见 agystore.SharedServerCommand），一个进程托管着多个会话。
+	// Shared：占着会话的是一个进程托管多个会话的服务：agy 的共享 server（见 agystore.SharedServerCommand），
+	// 或 Codex 的 app-server（常驻后台服务、IDE 起的，见 codexWriterHolders）。
 	// 会话确实被占着（agy acp 恢复它不会报错，但两边各写各的、历史分叉），却不能向这个进程发信号：会连带结束别的会话。
 	Shared bool
 	// unattached：共享 server 没持锁、只开着会话库、摘要说在跑才认出来的（见 agystore.SharedServerSessions）
@@ -53,8 +58,6 @@ type Holder struct {
 type ScanOptions struct {
 	WithHost   bool
 	WithStatus bool
-	// 仅会话列表收集原生 Codex 写锁。共享服务不能成为结束或接管会话的对象。
-	writers map[string]string
 }
 
 // HostedProcess 表示 Zeta 某个包正在运行的托管进程。
@@ -174,8 +177,7 @@ func (m *Manager) SessionOwners() map[string]string {
 func (m *Manager) SessionMarks() (map[string]string, map[string]bool) {
 	owners := map[string]string{}
 	external := map[string]bool{}
-	writers := map[string]string{}
-	for _, h := range m.scanHolders(ScanOptions{WithHost: true, writers: writers}) {
+	for _, h := range m.scanHolders(ScanOptions{WithHost: true}) {
 		if h.Session == "" {
 			continue
 		}
@@ -185,12 +187,6 @@ func (m *Manager) SessionMarks() (map[string]string, map[string]bool) {
 		owner := strconv.Itoa(h.PID) + "/" + h.Start
 		if prev := owners[h.Session]; prev == "" || owner < prev {
 			owners[h.Session] = owner
-		}
-	}
-	for id, owner := range writers {
-		if owners[id] == "" {
-			owners[id] = owner
-			external[id] = true
 		}
 	}
 	return owners, external
@@ -208,11 +204,14 @@ func (m *Manager) Query(session string) sessionproto.Occupancy {
 	res := sessionproto.Occupancy{
 		Status:    &status,
 		HandsOver: canHandOver(holders, top),
-		Shared:    slices.ContainsFunc(holders, isShared),
 		App:       appOf(top),
 		Harness:   harness,
 		Device:    where.Name,
 		Local:     where.Local,
+	}
+	if i := slices.IndexFunc(holders, isShared); i >= 0 {
+		res.Shared = true
+		res.SharedNote = sharedNote(holders[i].Harness)
 	}
 	if status == sessionproto.StatusWaiting && top.WaitingFor != "" {
 		waiting := top.WaitingFor
@@ -249,7 +248,7 @@ func (m *Manager) HandOff(session string) sessionproto.Handoff {
 }
 
 // EndElsewhere 强制结束本包之外占着会话 session 的进程（先 SIGTERM，超时后 SIGKILL），返回发出信号的进程数。
-// 会话开在 agy 共享 server 里时不动它，返回 ErrSharedServer。
+// 会话开在 agy 共享 server 里时不动它，返回 ErrSharedServer；开在 Codex 的 app-server 里时返回 ErrCodexSharedServer。
 func (m *Manager) EndElsewhere(session string) (int, error) {
 	var holders []Holder
 	for _, h := range m.OutsideHolders(false) {
@@ -257,6 +256,9 @@ func (m *Manager) EndElsewhere(session string) (int, error) {
 			continue
 		}
 		if h.Shared {
+			if sessionproto.NormalizeHarness(h.Harness) == sessionproto.HarnessCodex {
+				return 0, ErrCodexSharedServer
+			}
 			return 0, ErrSharedServer
 		}
 		holders = append(holders, h)
@@ -339,6 +341,14 @@ func canHandOver(holders []Holder, top Holder) bool {
 }
 
 func isShared(h Holder) bool { return h.Shared }
+
+// sharedNote 是占着会话的共享服务是 harness 的时，给界面看的说明（helper/locales 的文案键）。
+func sharedNote(harness string) string {
+	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessCodex {
+		return "occupancySharedCodex"
+	}
+	return "occupancySharedAgy"
+}
 
 func (m *Manager) occupied(session string) (holders []Holder, top Holder) {
 	for _, h := range m.OutsideHolders(true) {

@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
-	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/locales"
@@ -55,7 +54,7 @@ func (h *Hub) occupantOfSession(s hostlink.Session) *sessionproto.Occupancy {
 
 func externalEndSummary(o *sessionproto.Occupancy, harnesses []sessionproto.HarnessInfo, locale string) string {
 	if o != nil && o.Shared {
-		return corelocales.In(locale).ErrAgySharedServer()
+		return chat.SharedNote(*o, locale)
 	}
 	msgs := locales.In(locale)
 	place := msgs.HandoffPlaceElsewhere()

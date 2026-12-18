@@ -602,7 +602,7 @@ func TestAgySharedServerOccupiesWithoutBeingSignaled(t *testing.T) {
 			for _, status := range []string{sessionproto.StatusIdle, sessionproto.StatusBusy} {
 				rig.agyStatus[testSessA] = status
 				occ := rig.mgr.Query(testSessA)
-				if occ.Status == nil || *occ.Status != status || occ.HandsOver || !occ.Shared || occ.App != sessionproto.AppTerminal || occ.Device != "" || occ.Local {
+				if occ.Status == nil || *occ.Status != status || occ.HandsOver || !occ.Shared || occ.SharedNote != "occupancySharedAgy" || occ.App != sessionproto.AppTerminal || occ.Device != "" || occ.Local {
 					t.Fatalf("占用 = %+v", occ)
 				}
 				if res := rig.mgr.HandOff(testSessA); res.Handed || res.Status == nil || *res.Status != status {
@@ -848,6 +848,40 @@ func TestEndElsewhereEscalatesAndProtectsPIDReuse(t *testing.T) {
 	}
 }
 
+// 命令行不带会话号的 Codex 进程按写锁认：自己持锁的终端是普通占用，能结束；Zeta 托管的 app-server 不算别处占着
+// （它持着的可能是刚换掉的旧会话），由托管记录认。
+func TestCodexWriterHoldersByKind(t *testing.T) {
+	rig := newTestRig(t, "zeta")
+	locks := filepath.Join(rig.home, ".codex", "thread-writer-locks")
+	rig.proc.add(210, &fakeProcEntry{
+		cmdline:   []string{"codex", "resume", "--last"},
+		fdTargets: []string{filepath.Join(locks, testSessA+".lock")},
+		onSignal:  func(sig syscall.Signal) bool { return sig == syscall.SIGTERM },
+	})
+	dir := rig.hostDir("zeta", "cx")
+	rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta", PID: 220, Harness: sessionproto.HarnessCodex, Session: testSessC}
+	rig.proc.add(220, &fakeProcEntry{cmdline: []string{"zeta-helper", "host-run", "--harness", "codex"}, env: map[string]string{HostMark: "zeta/cx"}})
+	rig.proc.add(221, &fakeProcEntry{
+		cmdline:   []string{"codex", "app-server"},
+		env:       map[string]string{HostMark: "zeta/cx"},
+		fdTargets: []string{filepath.Join(locks, testSessB+".lock"), filepath.Join(locks, testSessC+".lock")},
+	})
+
+	// 看不出忙闲，和带会话号的 codex resume 一样不提供接管，但能结束
+	if occ := rig.mgr.Query(testSessA); occ.Status == nil || occ.Shared {
+		t.Fatalf("自己持锁的终端是普通占用：%+v", occ)
+	}
+	if ended, err := rig.mgr.EndElsewhere(testSessA); ended != 1 || err != nil || !slices.Contains(rig.proc.received(210), syscall.SIGTERM) {
+		t.Fatalf("EndElsewhere = %d, %v，信号 %v", ended, err, rig.proc.received(210))
+	}
+	if occ := rig.mgr.Query(testSessB); occ.Status != nil {
+		t.Fatalf("Zeta 托管的 app-server 持着的旧会话不应算别处占着：%+v", occ)
+	}
+	if _, external := rig.mgr.SessionMarks(); external[testSessB] || external[testSessC] {
+		t.Fatalf("Zeta 托管的不应标成在别处运行：%v", external)
+	}
+}
+
 func TestListOwnersUseHostedCLIAndNativeCodexWriter(t *testing.T) {
 	rig := newTestRig(t, "zeta")
 	dir := rig.hostDir("zeta", "agy")
@@ -864,8 +898,21 @@ func TestListOwnersUseHostedCLIAndNativeCodexWriter(t *testing.T) {
 	if got := rig.mgr.SessionOwners(); got[testSessA] != owners[testSessA] || got[testSessB] != owners[testSessB] {
 		t.Fatalf("拖动和订阅使用的身份不同：%v", got)
 	}
-	if got := rig.mgr.OutsideHolders(false); len(got) != 0 {
-		t.Fatalf("不能把共享服务当成可结束的会话进程：%v", got)
+	// 常驻后台服务占着的会话：照报被占用，但不能接管、结束时报错，不向它发信号（Codex 拒绝别的进程恢复这个会话）
+	if got := rig.mgr.OutsideHolders(false); len(got) != 1 || got[0].PID != 204 || !got[0].Shared {
+		t.Fatalf("常驻后台服务应算作共享占用：%+v", got)
+	}
+	if occ := rig.mgr.Query(testSessB); occ.Status == nil || occ.HandsOver || !occ.Shared || occ.SharedNote != "occupancySharedCodex" || occ.Harness != sessionproto.HarnessCodex {
+		t.Fatalf("占用 = %+v", occ)
+	}
+	if res := rig.mgr.HandOff(testSessB); res.Handed {
+		t.Fatalf("不应交出：%+v", res)
+	}
+	if ended, err := rig.mgr.EndElsewhere(testSessB); ended != 0 || !errors.Is(err, ErrCodexSharedServer) {
+		t.Fatalf("EndElsewhere = %d, %v", ended, err)
+	}
+	if got := rig.proc.received(204); len(got) != 0 {
+		t.Fatalf("常驻后台服务收到了信号：%v", got)
 	}
 	rig.proc.remove(204)
 	if rig.mgr.SessionOwners()[testSessB] != "" {
