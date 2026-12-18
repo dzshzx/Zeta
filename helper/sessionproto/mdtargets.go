@@ -91,37 +91,6 @@ func markdownRewriteTargets(text string) iter.Seq[markdownTarget] {
 	}
 }
 
-// markdownLinkTargets 仅遍历不在其他链接或图片内部的顶层 parser.Link 节点，
-// 供仅关心会话链接提取/改写的场景跳过无关的 Text/Code/Image 节点收集。
-func markdownLinkTargets(text string, needLabel bool) iter.Seq[markdownTarget] {
-	return func(yield func(markdownTarget) bool) {
-		doc := parser.Parse(text)
-		for block := range doc.Len() {
-			nodes := doc.Inlines(block)
-			skipUntil := 0
-			for i := 0; i < len(nodes); i++ {
-				if i < skipUntil {
-					continue
-				}
-				n := nodes[i]
-				switch n.Kind {
-				case parser.Link:
-					skipUntil = n.Next
-					t := markdownTarget{Inline: n}
-					if needLabel && !n.Auto {
-						t.label = markdownBracketLabel(text, n, nodes[i+1:n.Next], 1)
-					}
-					if !yield(t) {
-						return
-					}
-				case parser.Image:
-					skipUntil = n.Next
-				}
-			}
-		}
-	}
-}
-
 // markdownBracketLabel 提取链接 [label](...)（offset=1）或图片 ![alt](...)（offset=2）方括号内未经转义的原始切片。
 // 标签可能含其他方括号或样式，最后一个子节点的末尾才是标签的结束位置。
 func markdownBracketLabel(text string, n parser.Inline, children []parser.Inline, offset int) string {

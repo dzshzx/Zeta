@@ -124,7 +124,7 @@ func (s *Store) agyListPluginsRaw(ctx context.Context) ([]agyPluginMeta, error) 
 	if err != nil {
 		return nil, err
 	}
-	return parsePluginListMeta(out)
+	return decodePluginList[agyPluginMeta](out)
 }
 
 // isValidPluginCLIArg 拒绝前导 '-' 与控制字符，防止把插件名、市场名或远端地址作为选项注入插件 CLI。
@@ -132,14 +132,7 @@ func isValidPluginCLIArg(s string) bool {
 	return s != "" && !strings.HasPrefix(s, "-") && !hasControl(s)
 }
 
-func (s *Store) agyPluginOp(ctx context.Context, verb, arg string, emptyErr error) ([]AgyPlugin, error) {
-	arg = strings.TrimSpace(arg)
-	if arg == "" {
-		return nil, emptyErr
-	}
-	if !isValidPluginCLIArg(arg) {
-		return nil, locales.Err("cfgSkillBadName")
-	}
+func (s *Store) agyPluginOp(ctx context.Context, verb, arg string) ([]AgyPlugin, error) {
 	if verb == "update" {
 		return s.agyUpdatePlugin(ctx, arg)
 	}
@@ -665,23 +658,31 @@ func (s *Store) pluginOp(ctx context.Context, verb, arg string, emptyErr error) 
 	if s.spec.plugins == nil {
 		return nil, locales.Err("errAgyConfigUnsupported")
 	}
-	return s.spec.plugins.op(s, ctx, verb, arg, emptyErr)
+	arg = strings.TrimSpace(arg)
+	if arg == "" {
+		return nil, emptyErr
+	}
+	if !isValidPluginCLIArg(arg) {
+		return nil, locales.Err("cfgSkillBadName")
+	}
+	return s.spec.plugins.op(s, ctx, verb, arg)
 }
 
-func parsePluginListMeta(raw []byte) ([]agyPluginMeta, error) {
+// decodePluginList 解码插件 CLI 的 JSON 清单，裸数组与 {"plugins": [...]} 两种外形都认；空输出给空清单。
+func decodePluginList[T any](raw []byte) ([]T, error) {
 	trimmed := bytes.TrimSpace(raw)
-	var out []agyPluginMeta
-	if len(trimmed) > 0 && json.Unmarshal(trimmed, &out) != nil {
-		var wrapped struct {
-			Plugins []agyPluginMeta `json:"plugins"`
-		}
-		if err := json.Unmarshal(trimmed, &wrapped); err != nil {
-			return nil, err
-		}
-		out = wrapped.Plugins
+	if len(trimmed) == 0 {
+		return nil, nil
 	}
-	if out == nil {
-		out = []agyPluginMeta{}
+	var items []T
+	if json.Unmarshal(trimmed, &items) == nil {
+		return items, nil
 	}
-	return out, nil
+	var wrapped struct {
+		Plugins []T `json:"plugins"`
+	}
+	if err := json.Unmarshal(trimmed, &wrapped); err != nil {
+		return nil, err
+	}
+	return wrapped.Plugins, nil
 }

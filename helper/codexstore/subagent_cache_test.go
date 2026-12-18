@@ -18,7 +18,12 @@ import (
 )
 
 func subagentChunkEventsUncached(path string, data []byte, startLine int64) ([]conv.SubagentEvent, int64) {
-	return SubagentChunkEvents(path, data, startLine)
+	return (*SubagentCache)(nil).SubagentChunkEvents(path, data, startLine)
+}
+
+func (c *SubagentCache) ReadSubagentZst(path string) ([]byte, error) {
+	data, _, err := c.ReadSubagentZstStat(path)
+	return data, err
 }
 
 func writeRolloutLines(t *testing.T, path string, lines []string) []byte {
@@ -735,23 +740,18 @@ func TestSubagentCacheIsolationInvalidateAndNilSafety(t *testing.T) {
 	fullRaw := strings.Join(lines, "\n") + "\n"
 	writeZst(t, zstPath, fullRaw)
 
-	// 1) nil 接收者与包级直调安全且结果等价，不写入任何全局状态
+	// 1) nil 接收者直调安全且结果等价，不写入任何全局状态
 	var nilCache *SubagentCache
-	want1, l1 := SubagentChunkEvents(plainPath, part1, 0)
+	want1, l1 := subagentChunkEventsUncached(plainPath, part1, 0)
 	want2, l2 := nilCache.SubagentChunkEvents(plainPath, part2, l1)
 	zRawNil, zStatNil, err := nilCache.ReadSubagentZstStat(zstPath)
 	if err != nil || string(zRawNil) != fullRaw || !zStatNil.Exists {
 		t.Fatalf("nilCache.ReadSubagentZstStat = (%d bytes, %+v, %v)", len(zRawNil), zStatNil, err)
 	}
-	wantZst, lZst := ReadSubagentZst(zstPath)
-	if lZst != nil || string(wantZst) != fullRaw {
-		t.Fatalf("ReadSubagentZst = (%d bytes, %v)", len(wantZst), lZst)
-	}
 	if s := nilCache.Stats(); s != (SubagentCacheStats{}) {
 		t.Fatalf("nilCache.Stats() = %+v, want zero", s)
 	}
 	nilCache.Invalidate(plainPath, zstPath)
-	nilCache.Clear()
 
 	// 2) 两个独立 SubagentCache 互不串缓存、互不影响计数与清理
 	c1 := NewSubagentCache()

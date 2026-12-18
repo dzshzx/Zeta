@@ -695,11 +695,7 @@ func tryTranscriptTailWindow(f *os.File, st fsutil.FileStat, win int64) (*transc
 	}
 	inBufEnd := firstNl + 1 + lastNl + 1
 	readOffset := startPos + int64(inBufEnd)
-	tailAnchor, ok := sliceOrReadTailAnchor(f, buf, inBufEnd, readOffset)
-	if !ok {
-		return nil, true
-	}
-	headAnchor, ok := fsutil.ReadExactAt(f, min(int64(fileAnchorBytes), readOffset), 0)
+	anchors, ok := fsutil.ReadFileAnchors(f, readOffset, fileAnchorBytes)
 	if !ok {
 		return nil, true
 	}
@@ -714,20 +710,13 @@ func tryTranscriptTailWindow(f *os.File, st fsutil.FileStat, win int64) (*transc
 	return &transcriptCacheEntry{
 		stat:          st,
 		readOffset:    readOffset,
-		anchors:       fsutil.FileAnchors{Head: headAnchor, Tail: tailAnchor},
+		anchors:       anchors,
 		rem:           bytes.Clone(remBuf),
 		completeCount: completeCount,
 		tailLines:     tailLines,
 		isPartial:     true,
 		summary:       summary,
 	}, true
-}
-
-func sliceOrReadTailAnchor(f *os.File, buf []byte, inBufEnd int, readOffset int64) ([]byte, bool) {
-	if inBufEnd >= fileAnchorBytes {
-		return bytes.Clone(buf[inBufEnd-fileAnchorBytes : inBufEnd]), true
-	}
-	return fsutil.ReadExactAt(f, min(int64(fileAnchorBytes), readOffset), max(int64(0), readOffset-fileAnchorBytes))
 }
 
 func applyTranscriptAppend(hit *transcriptCacheEntry, app *fileChunk) *transcriptCacheEntry {

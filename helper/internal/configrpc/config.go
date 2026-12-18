@@ -49,11 +49,6 @@ type Handler struct {
 	Store *claudecfg.Store
 }
 
-// NewHandler 构造 config.* 处理器。
-func NewHandler(store *claudecfg.Store) Handler {
-	return Handler{Store: store}
-}
-
 func (h Handler) Request(c *core.Client, r core.Request) (any, error) {
 	return h.RequestContext(context.Background(), c, r)
 }

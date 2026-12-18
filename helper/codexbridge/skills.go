@@ -3,6 +3,7 @@ package codexbridge
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -42,11 +43,10 @@ func (b *bridge) loadSkills() bool {
 	if err != nil {
 		return false
 	}
-	skills, byName, byShort := parseSkillsList(raw)
+	skills, byName := parseSkillsList(raw)
 	b.skillsMu.Lock()
 	b.skills = skills
 	b.skillByName = byName
-	b.skillByShort = byShort
 	b.skillsMu.Unlock()
 	return true
 }
@@ -70,7 +70,8 @@ func (b *bridge) reloadSkillsAndEmit() {
 	})
 }
 
-func parseSkillsList(raw json.RawMessage) ([]codexSkill, map[string]codexSkill, map[string]codexSkill) {
+// parseSkillsList 给出启用的技能，以及按小写名字查的表；表里也收不撞名的短名。
+func parseSkillsList(raw json.RawMessage) ([]codexSkill, map[string]codexSkill) {
 	var res struct {
 		Data []struct {
 			Skills []struct {
@@ -86,7 +87,7 @@ func parseSkillsList(raw json.RawMessage) ([]codexSkill, map[string]codexSkill, 
 		} `json:"data"`
 	}
 	if json.Unmarshal(raw, &res) != nil {
-		return nil, nil, nil
+		return nil, nil
 	}
 	byName := map[string]codexSkill{}
 	var ordered []codexSkill
@@ -111,7 +112,8 @@ func parseSkillsList(raw json.RawMessage) ([]codexSkill, map[string]codexSkill, 
 			ordered = append(ordered, sk)
 		}
 	}
-	return ordered, byName, sessionproto.UniqueShortNames(byName)
+	maps.Copy(byName, sessionproto.UniqueShortNames(byName))
+	return ordered, byName
 }
 
 func (b *bridge) buildCommandsList() []map[string]any {
@@ -147,9 +149,8 @@ func (b *bridge) appendMatchedSkills(dst []codexSkill, seen map[string]bool, tex
 	}
 	b.skillsMu.RLock()
 	byName := b.skillByName
-	byShort := b.skillByShort
 	b.skillsMu.RUnlock()
-	if len(byName) == 0 && len(byShort) == 0 {
+	if len(byName) == 0 {
 		return dst
 	}
 	for _, tok := range tokens {
@@ -158,9 +159,6 @@ func (b *bridge) appendMatchedSkills(dst []codexSkill, seen map[string]bool, tex
 			continue
 		}
 		sk, ok := byName[key]
-		if !ok {
-			sk, ok = byShort[key]
-		}
 		if !ok {
 			continue
 		}

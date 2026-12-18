@@ -60,9 +60,7 @@ func (agyHarness) Launch(e *Env, args []string, env map[string]string) ([]string
 }
 
 func (agyHarness) RelayOps(home string) claudecfg.RelayOps {
-	ops := relayOpsFor(agy.RelayProvider(), home)
-	ops.WithModelLock = func(fn func() error) error { return agy.WithModelLock(home, fn) }
-	return ops
+	return relayOpsFor(agy.RelayProvider(), home)
 }
 
 func (h agyHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {

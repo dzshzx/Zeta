@@ -345,12 +345,19 @@ func AccountsResolver(e *Env) acctrpc.Resolver {
 }
 
 func relayOpsFor(p accounts.RelayProvider, home string) claudecfg.RelayOps {
-	return claudecfg.RelayOps{
+	ops := claudecfg.RelayOps{
 		Active:          func() bool { return p.CurrentRelay(home) != "" },
 		ReadCatalog:     func(ctx context.Context) (claudecfg.ModelCatalog, error) { return p.ReadModelCatalog(ctx, home) },
 		DefaultModel:    func(ctx context.Context) (string, error) { return p.RelayDefaultModel(ctx, home) },
 		SetDefaultModel: func(ctx context.Context, v string) (bool, error) { return p.SetRelayDefaultModel(ctx, home, v) },
 	}
+	// 账号存在 slotstore 里的引擎，改模型要和换号串行。
+	if l, ok := p.(interface {
+		WithModelLock(home string, fn func() error) error
+	}); ok {
+		ops.WithModelLock = func(fn func() error) error { return l.WithModelLock(home, fn) }
+	}
+	return ops
 }
 
 func launchWithRelayEnv(args []string, env, relayEnv map[string]string) ([]string, map[string]string) {

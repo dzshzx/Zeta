@@ -62,7 +62,7 @@ type harnessHooks struct {
 type harnessPlugins struct {
 	list       func(s *Store, ctx context.Context) ([]AgyPlugin, error)
 	setEnabled func(s *Store, ctx context.Context, name string, enabled bool) ([]AgyPlugin, error)
-	op         func(s *Store, ctx context.Context, verb, arg string, emptyErr error) ([]AgyPlugin, error)
+	op         func(s *Store, ctx context.Context, verb, arg string) ([]AgyPlugin, error)
 }
 
 // harnessSpec 是一种工具的配置：名字和能力（harnessdef）加上按职责分组的配置适配器。

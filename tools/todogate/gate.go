@@ -1,14 +1,12 @@
-// todogate 机械校验仓根 TODO.md 与 docs/task/ 治理不变量，由 scripts/check.sh 调用。
-package main
+// todogate 机械校验仓根 TODO.md 与 docs/task/ 治理不变量，由 scripts/check.sh 跑本包的测试来执行。
+package todogate
 
 import (
 	"bufio"
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 )
 
@@ -27,11 +25,10 @@ func (v Violation) String() string {
 	return fmt.Sprintf("[%s] %s: %s", v.Rule, v.File, v.Message)
 }
 
-// Config 控制 TODO.md 与 docs/task/ 门禁阈值。
-type Config struct {
-	MaxNext        int
-	MaxActiveTasks int
-}
+const (
+	maxNext        = 5 // 「接下来做」的条数上限
+	maxActiveTasks = 4 // 活跃任务文档的份数上限
+)
 
 var (
 	inlineCodeRe = regexp.MustCompile("`[^`]*`")
@@ -55,7 +52,7 @@ func isExternalOrAnchor(raw string) bool {
 }
 
 // CheckRepo 检查指定仓库根下的 TODO.md 与 docs/task/ 治理不变量。
-func CheckRepo(root string, cfg Config) ([]Violation, error) {
+func CheckRepo(root string) ([]Violation, error) {
 	var out []Violation
 	todoPath := filepath.Join(root, "TODO.md")
 	data, err := os.ReadFile(todoPath)
@@ -133,12 +130,12 @@ func CheckRepo(root string, cfg Config) ([]Violation, error) {
 		}
 	}
 
-	if cfg.MaxNext > 0 && nextCount > cfg.MaxNext {
+	if nextCount > maxNext {
 		out = append(out, Violation{
 			Rule:    "next-limit",
 			File:    "TODO.md",
 			Line:    nextHeaderLine,
-			Message: fmt.Sprintf("「接下来做」当前 %d 条，超过上限 %d 条", nextCount, cfg.MaxNext),
+			Message: fmt.Sprintf("「接下来做」当前 %d 条，超过上限 %d 条", nextCount, maxNext),
 		})
 	}
 
@@ -154,7 +151,6 @@ func CheckRepo(root string, cfg Config) ([]Violation, error) {
 	taskDir := filepath.Join(root, "docs", "task")
 	entries, err := os.ReadDir(taskDir)
 	if err == nil {
-		sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 		activeTasks := 0
 		for _, e := range entries {
 			if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") || e.Name() == "README.md" {
@@ -183,11 +179,11 @@ func CheckRepo(root string, cfg Config) ([]Violation, error) {
 				})
 			}
 		}
-		if cfg.MaxActiveTasks > 0 && activeTasks > cfg.MaxActiveTasks {
+		if activeTasks > maxActiveTasks {
 			out = append(out, Violation{
 				Rule:    "active-task-limit",
 				File:    "docs/task",
-				Message: fmt.Sprintf("活跃任务文档当前 %d 份，超过上限 %d 份", activeTasks, cfg.MaxActiveTasks),
+				Message: fmt.Sprintf("活跃任务文档当前 %d 份，超过上限 %d 份", activeTasks, maxActiveTasks),
 			})
 		}
 	}
@@ -215,23 +211,4 @@ func countCheckboxes(content string) (checked, unchecked int) {
 		}
 	}
 	return checked, unchecked
-}
-
-func main() {
-	root := flag.String("root", ".", "repository root")
-	maxNext := flag.Int("max-next", 5, "max items allowed in ## 接下来做")
-	maxTasks := flag.Int("max-tasks", 4, "max active docs/task/*.md files")
-	flag.Parse()
-
-	vs, err := CheckRepo(*root, Config{MaxNext: *maxNext, MaxActiveTasks: *maxTasks})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "todogate: %v\n", err)
-		os.Exit(2)
-	}
-	if len(vs) > 0 {
-		for _, v := range vs {
-			fmt.Fprintln(os.Stderr, v.String())
-		}
-		os.Exit(1)
-	}
 }

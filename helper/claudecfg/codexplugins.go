@@ -103,18 +103,8 @@ func readCodexCachedPluginMeta(cacheDir string) (version, description string) {
 	candidates := make([]candidate, 0, len(entries))
 	for _, e := range entries {
 		verDir := filepath.Join(cacheDir, e.Name())
-		var dirMod time.Time
-		if e.IsDir() {
-			if info, err := e.Info(); err == nil {
-				dirMod = info.ModTime()
-			}
-		} else if e.Type()&os.ModeSymlink != 0 {
-			if st, err := os.Stat(verDir); err == nil && st.IsDir() {
-				dirMod = st.ModTime()
-			} else {
-				continue
-			}
-		} else {
+		dst, err := os.Stat(verDir)
+		if err != nil || !dst.IsDir() {
 			continue
 		}
 		manifestPath := filepath.Join(verDir, ".codex-plugin", "plugin.json")
@@ -122,7 +112,7 @@ func readCodexCachedPluginMeta(cacheDir string) (version, description string) {
 		if err != nil || !mst.Mode().IsRegular() {
 			continue
 		}
-		modTime := dirMod
+		modTime := dst.ModTime()
 		if mst.ModTime().After(modTime) {
 			modTime = mst.ModTime()
 		}
@@ -133,13 +123,7 @@ func readCodexCachedPluginMeta(cacheDir string) (version, description string) {
 		})
 	}
 	slices.SortStableFunc(candidates, func(a, b candidate) int {
-		if a.modTime.After(b.modTime) {
-			return -1
-		}
-		if b.modTime.After(a.modTime) {
-			return 1
-		}
-		return compareVersionDirNames(b.dirName, a.dirName)
+		return cmp.Or(b.modTime.Compare(a.modTime), compareVersionDirNames(b.dirName, a.dirName))
 	})
 	for _, cand := range candidates {
 		data, _, ok := readHead(cand.manifestPath, MaxText)
@@ -285,14 +269,7 @@ func (s *Store) codexUpdatePlugin(ctx context.Context, arg string) ([]AgyPlugin,
 	return s.codexListPlugins(ctx)
 }
 
-func (s *Store) codexPluginOp(ctx context.Context, verb, arg string, emptyErr error) ([]AgyPlugin, error) {
-	arg = strings.TrimSpace(arg)
-	if arg == "" {
-		return nil, emptyErr
-	}
-	if !isValidPluginCLIArg(arg) {
-		return nil, locales.Err("cfgSkillBadName")
-	}
+func (s *Store) codexPluginOp(ctx context.Context, verb, arg string) ([]AgyPlugin, error) {
 	switch verb {
 	case "install":
 		if _, err := runCodexPluginCmd(ctx, s.Home(), "add", arg, "--json"); err != nil {

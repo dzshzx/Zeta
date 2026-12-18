@@ -415,8 +415,7 @@ func ScanTranscriptUsage(agyDir, path string, state TranscriptUsageState) (Trans
 	}
 	defer f.Close()
 
-	rewritten := usageStateRewritten(f, realStat, state)
-	if rewritten {
+	if usageStateRewritten(f, realStat, state) {
 		state = TranscriptUsageState{}
 	}
 
@@ -425,7 +424,7 @@ func ScanTranscriptUsage(agyDir, path string, state TranscriptUsageState) (Trans
 	if err != nil {
 		return TranscriptUsageResult{State: state}, err
 	}
-	anchors, ok := refreshUsageAnchors(f, fsutil.FileAnchors{Head: state.HeadAnchor, Tail: state.TailAnchor}, rewritten, prevOffset, nextOffset)
+	anchors, ok := refreshAnchors(f, fsutil.FileAnchors{Head: state.HeadAnchor, Tail: state.TailAnchor}, prevOffset, nextOffset)
 	if !ok {
 		return TranscriptUsageResult{State: state}, io.ErrUnexpectedEOF
 	}
@@ -488,16 +487,6 @@ func readTranscriptSteps(f *os.File, offset, size int64) ([]rawStep, int64, erro
 		return nil, offset, err
 	}
 	return steps, nextOffset, nil
-}
-
-func refreshUsageAnchors(f *os.File, prev fsutil.FileAnchors, rewritten bool, prevOffset, nextOffset int64) (fsutil.FileAnchors, bool) {
-	if nextOffset <= 0 {
-		return fsutil.FileAnchors{}, true
-	}
-	if !rewritten && nextOffset == prevOffset && prev.Present() {
-		return prev, true
-	}
-	return fsutil.ReadFileAnchors(f, nextOffset, fileAnchorBytes)
 }
 
 func extractStepsUsage(agyDir, sid, path string, steps []rawStep, state TranscriptUsageState) TranscriptUsageResult {

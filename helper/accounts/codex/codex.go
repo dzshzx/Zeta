@@ -146,9 +146,6 @@ func NewQuotaStore(home string) slotstore.QuotaStore {
 // RelayProvider 返回 Codex 的中转能力提供方（供核心统一装配 claudecfg.RelayOps）。
 func RelayProvider() accounts.RelayProvider { return store }
 
-// WithModelLock 串行化模型配置与账号切换。
-func WithModelLock(home string, fn func() error) error { return store.WithModelLock(home, fn) }
-
 // CurrentRelay 返回当前启用的 Codex 中转名；处于官方登录或未登录时返回空串。
 func CurrentRelay(home string) string { return store.CurrentRelay(home) }
 

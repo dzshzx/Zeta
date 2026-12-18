@@ -137,10 +137,7 @@ func lsMethod(_ context.Context, _ *harness.Env, p OneShotParams) (any, error) {
 }
 
 func readMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error) {
-	path := p.Path
-	if e != nil {
-		path = e.ExpandUser(path)
-	}
+	path := e.ExpandUser(p.Path)
 	if !strings.HasPrefix(path, "/") || p.Bytes < 0 {
 		return nil, ErrBadRequest
 	}
@@ -154,22 +151,14 @@ func statMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error)
 	if p.Path == "" {
 		return nil, ErrBadRequest
 	}
-	var expand func(string) string
-	if e != nil {
-		expand = e.ExpandUser
-	}
-	return files.StatFile(expand, p.Path)
+	return files.StatFile(e.ExpandUser, p.Path)
 }
 
 func archiveLsMethod(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
 	if p.Path == "" {
 		return nil, ErrBadRequest
 	}
-	var expand func(string) string
-	if e != nil {
-		expand = e.ExpandUser
-	}
-	return files.ListArchiveContext(ctx, expand, p.Path)
+	return files.ListArchive(ctx, e.ExpandUser, p.Path)
 }
 
 func fileImageMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error) {

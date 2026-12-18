@@ -219,8 +219,8 @@ func TestSubagentSkipsInheritedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	cut := strings.Index(string(raw), `{"ordinal":6`)
-	first, line := SubagentChunkEvents(path, raw[:cut], 0)
-	second, _ := SubagentChunkEvents(path, raw[cut:], line)
+	first, line := subagentChunkEventsUncached(path, raw[:cut], 0)
+	second, _ := subagentChunkEventsUncached(path, raw[cut:], line)
 	var events []conv.HistoryEvent
 	for _, e := range append(first, second...) {
 		events = append(events, conv.HistoryEvent{Type: e.Type, Message: &e.Message, ToolUseResult: e.ToolUseResult})
@@ -390,7 +390,7 @@ func TestImageViewUsesRecordedOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, _ := SubagentChunkEvents(file, []byte(strings.SplitAfter(string(raw), "\n")[4]), 4)
+	events, _ := subagentChunkEventsUncached(file, []byte(strings.SplitAfter(string(raw), "\n")[4]), 4)
 	if len(events) != 2 || events[1].Message.Content.Blocks[0].Content.Blocks[0].Ref != "4.1" {
 		t.Fatalf("分段读取时没有更新旧步骤：%+v", events)
 	}

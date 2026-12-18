@@ -156,21 +156,19 @@ func IsTarMagic(head []byte) bool {
 // ClassifyArchive 结合扩展名与文件头魔数识别支持的压缩包格式，不匹配时返回空串。
 func ClassifyArchive(name string, head []byte) (format, mime string) {
 	format = ArchiveFormatByExt(name)
+	ok := false
 	switch format {
 	case "zip":
-		if IsZipMagic(head) {
-			return "zip", "application/zip"
-		}
+		ok = IsZipMagic(head)
 	case "tar.gz":
-		if IsGzipMagic(head) {
-			return "tar.gz", "application/gzip"
-		}
+		ok = IsGzipMagic(head)
 	case "tar":
-		if IsTarMagic(head) {
-			return "tar", "application/x-tar"
-		}
+		ok = IsTarMagic(head)
 	}
-	return "", ""
+	if !ok {
+		return "", ""
+	}
+	return format, ArchiveMime(format)
 }
 
 func mimeByLowerExt(ext string) string {
@@ -284,21 +282,27 @@ func ClassifyTextFile(name string, head []byte) (kind, mime string) {
 	return classifyTextWithLowerExt(strings.ToLower(fileExtension(name)), head)
 }
 
+// classifyKnownExt 认只凭扩展名就能定种类的文件；压缩包要看完整文件名，不在这里。
+func classifyKnownExt(ext string) (kind, mime string, ok bool) {
+	if k, m, ok := classifyTextExt(ext); ok {
+		return k, m, true
+	}
+	if ext == ".pdf" {
+		return ArtifactPDF, "application/pdf", true
+	}
+	if m := imageMimeByExt[ext]; m != "" {
+		return ArtifactImage, m, true
+	}
+	k, m := mediaKindByLowerExt(ext)
+	return k, m, k != ""
+}
+
 // ClassifyFile 结合文件名扩展名和开头字节（建议前 4 KiB），统一判定文件的预览种类与 MIME 类型。
 // 对话产物页与聊天 file:// 链接探测共用这一套规则。
 func ClassifyFile(name string, head []byte) (kind, mime string) {
 	ext := strings.ToLower(fileExtension(name))
 	if len(head) == 0 {
-		if k, m, ok := classifyTextExt(ext); ok {
-			return k, m
-		}
-		if ext == ".pdf" {
-			return ArtifactPDF, "application/pdf"
-		}
-		if m := imageMimeByExt[ext]; m != "" {
-			return ArtifactImage, m
-		}
-		if k, m := mediaKindByLowerExt(ext); k != "" {
+		if k, m, ok := classifyKnownExt(ext); ok {
 			return k, m
 		}
 	}
@@ -327,16 +331,7 @@ func ClassifyFile(name string, head []byte) (kind, mime string) {
 // ClassifyByExt 仅按文件名扩展名估算预览种类与 MIME（供压缩包目录项预览路由使用）。
 func ClassifyByExt(name string) (kind, mime string) {
 	ext := strings.ToLower(fileExtension(name))
-	if k, m, ok := classifyTextExt(ext); ok {
-		return k, m
-	}
-	if ext == ".pdf" {
-		return ArtifactPDF, "application/pdf"
-	}
-	if m := imageMimeByExt[ext]; m != "" {
-		return ArtifactImage, m
-	}
-	if k, m := mediaKindByLowerExt(ext); k != "" {
+	if k, m, ok := classifyKnownExt(ext); ok {
 		return k, m
 	}
 	if format := ArchiveFormatByExt(name); format != "" {

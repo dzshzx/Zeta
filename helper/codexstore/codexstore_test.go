@@ -306,11 +306,11 @@ func TestSubagentIncrementalSeedZstAndUsage(t *testing.T) {
 	// Incremental chunked parse: split after line 3 so chunk 2 must seed model/effort/hasPrompt from lines 0..2.
 	chunk1 := []byte(strings.Join(childLines[:3], "\n") + "\n")
 	chunk2 := []byte(strings.Join(childLines[3:], "\n") + "\n")
-	ev1, line1 := SubagentChunkEvents(childPath, chunk1, 0)
+	ev1, line1 := subagentChunkEventsUncached(childPath, chunk1, 0)
 	if line1 != 3 || len(ev1) != 1 || !ev1[0].Prompt {
 		t.Fatalf("chunk1 = (%+v, %d)", ev1, line1)
 	}
-	ev2, line2 := SubagentChunkEvents(childPath, chunk2, line1)
+	ev2, line2 := subagentChunkEventsUncached(childPath, chunk2, line1)
 	if line2 != 7 || len(ev2) != 3 {
 		t.Fatalf("chunk2 = (%+v, %d)", ev2, line2)
 	}
@@ -325,11 +325,11 @@ func TestSubagentIncrementalSeedZstAndUsage(t *testing.T) {
 	if !ok || gf.Path != grandPath || gf.Meta.AgentID != grandChildID {
 		t.Fatalf("FindSubagent(grandchild) = (%+v, %v)", gf, ok)
 	}
-	zdata, err := ReadSubagentZst(grandPath)
+	zdata, err := (*SubagentCache)(nil).ReadSubagentZst(grandPath)
 	if err != nil {
 		t.Fatalf("ReadSubagentZst: %v", err)
 	}
-	zev, _ := SubagentChunkEvents(grandPath, zdata, 0)
+	zev, _ := subagentChunkEventsUncached(grandPath, zdata, 0)
 	if len(zev) != 2 || !zev[0].Prompt || zev[1].Message.Content.Flatten() != "Nested done" {
 		t.Fatalf("zst subagent events = %+v", zev)
 	}

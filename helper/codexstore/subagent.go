@@ -80,6 +80,26 @@ func (m subAgentThreads) childOf(codexDir, callID, output string) string {
 	return extractChildThreadID(codexDir, output)
 }
 
+// spawnedChild 按 spawn_agent 的调用与输出配对，输出到达时给出子会话 ID，其余条目返回空；pending 是等输出的调用，由调用方持有。
+func (m subAgentThreads) spawnedChild(codexDir string, payload json.RawMessage, pending map[string]bool) string {
+	var ri responseItemPayload
+	if json.Unmarshal(payload, &ri) != nil {
+		return ""
+	}
+	switch ri.Type {
+	case "function_call", "custom_tool_call":
+		if isSubagentToolName(ri.Name) && ri.CallID != "" {
+			pending[ri.CallID] = true
+		}
+	case "function_call_output", "custom_tool_call_output":
+		if pending[ri.CallID] {
+			delete(pending, ri.CallID)
+			return m.childOf(codexDir, ri.CallID, outputText(ri.Output))
+		}
+	}
+	return ""
+}
+
 type subagentCallRecord struct {
 	callID  string
 	childID string
@@ -163,17 +183,6 @@ func parseSubagentSource(raw json.RawMessage) (role, nickname string) {
 	return src.Subagent.ThreadSpawn.AgentRole, src.Subagent.ThreadSpawn.AgentNickname
 }
 
-// ReadSubagentZst 无缓存解压读取 .jsonl.zst 格式的 Codex 子线程 rollout 全文；若需跨次复用请通过 SubagentCache 调用。
-func ReadSubagentZst(path string) ([]byte, error) {
-	return (*SubagentCache)(nil).ReadSubagentZst(path)
-}
-
-// ReadSubagentZst 解压读取 .jsonl.zst 格式的 Codex 子线程 rollout 全文；c 非空时复用有界 LRU 缓存。
-func (c *SubagentCache) ReadSubagentZst(path string) ([]byte, error) {
-	data, _, err := c.ReadSubagentZstStat(path)
-	return data, err
-}
-
 // ReadSubagentZstStat 解压读取 .jsonl.zst 全文并返回对应的文件元数据快照，避免调用方二次 stat 产生竞态。
 func (c *SubagentCache) ReadSubagentZstStat(path string) ([]byte, fsutil.FileStat, error) {
 	raw, st, err := c.readSubagentZst(path)
@@ -181,12 +190,6 @@ func (c *SubagentCache) ReadSubagentZstStat(path string) ([]byte, fsutil.FileSta
 		return nil, fsutil.FileStat{}, err
 	}
 	return bytes.Clone(raw), st, nil
-}
-
-// SubagentChunkEvents 将读取到的 Codex 子线程 rollout 整行块解析为强类型 SubagentEvent 流（无包级全局缓存）；
-// 当 startLine > 0 时从 path 前序行重建状态，若需跨块复用增量检查点与 .zst 缓存请使用 SubagentCache.SubagentChunkEvents。
-func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.SubagentEvent, int64) {
-	return (*SubagentCache)(nil).SubagentChunkEvents(path, data, startLine)
 }
 
 // SubagentChunkEvents 将读取到的 Codex 子线程 rollout 整行块解析为强类型 SubagentEvent 流；
@@ -239,7 +242,7 @@ func (c *SubagentCache) SubagentChunkEvents(path string, data []byte, startLine 
 	hasPromptAfter := hasPrompt || slices.ContainsFunc(b.tl.Events, isUserPromptEvent)
 
 	// 在 showPending() 之前抓取跨块状态快照：showPending 会推进 seq 并向 Events 追加临时调用，不能污染续读状态。
-	if c.hasState() && cleanPath != "" && !isZst && chunkData[len(chunkData)-1] == '\n' {
+	if c != nil && cleanPath != "" && !isZst && chunkData[len(chunkData)-1] == '\n' {
 		if startLine == 0 {
 			seeded = subagentSeedOutcome{stat: fsutil.StatFile(cleanPath)}
 			if st := seeded.stat; !st.Exists || !st.Regular || st.Size < int64(len(chunkData)) {
@@ -280,7 +283,7 @@ func (c *SubagentCache) SubagentChunkEvents(path string, data []byte, startLine 
 		events = append(events, ev)
 	}
 
-	if startLine == 0 && isZst && c.hasZst() {
+	if startLine == 0 && isZst && c != nil {
 		c.zst.storeParsed(cleanPath, chunkData, events, endLine)
 	}
 	return events, endLine
@@ -463,7 +466,9 @@ func (a *rolloutUsageAcc) consume(rl rolloutLine) {
 			a.auth.applyModelProvider(settings.ModelProviderID)
 		}
 	case "response_item":
-		a.consumeResponseItem(rl.Payload)
+		if cid := a.threads.spawnedChild(a.codexDir, rl.Payload, a.pending); cid != "" {
+			a.children = append(a.children, cid)
+		}
 	}
 }
 
@@ -491,26 +496,6 @@ func (a *rolloutUsageAcc) consumeTokenCount(rl rolloutLine) {
 			k = childUsageKey{a.model, usage.NormalizeTier(a.tier), billing, day, a.autoReview}
 		}
 		a.samples[k] = addTriplet(a.samples[k], delta)
-	}
-}
-
-func (a *rolloutUsageAcc) consumeResponseItem(payload json.RawMessage) {
-	var ri responseItemPayload
-	if json.Unmarshal(payload, &ri) != nil {
-		return
-	}
-	switch ri.Type {
-	case "function_call", "custom_tool_call":
-		if isSubagentToolName(ri.Name) && ri.CallID != "" {
-			a.pending[ri.CallID] = true
-		}
-	case "function_call_output", "custom_tool_call_output":
-		if a.pending[ri.CallID] {
-			delete(a.pending, ri.CallID)
-			if cid := a.threads.childOf(a.codexDir, ri.CallID, outputText(ri.Output)); cid != "" {
-				a.children = append(a.children, cid)
-			}
-		}
 	}
 }
 
