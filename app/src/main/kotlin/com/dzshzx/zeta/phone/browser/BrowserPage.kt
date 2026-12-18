@@ -365,6 +365,9 @@ internal object BrowserPage {
 
 /** 网址的规则：只开 http / https。 */
 internal object BrowserUrls {
+    /** 是否空白页（空串、纯空白或 about:blank）。 */
+    fun isBlankPage(url: String?): Boolean = url.isNullOrBlank() || url == "about:blank"
+
     /** 页面自己跳转、重定向时放行的网址（其余的拦下）。about:blank 是空白页。 */
     fun allowed(url: String): Boolean {
         val scheme = url.substringBefore(':', "").lowercase()

@@ -11,7 +11,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -84,18 +83,25 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
+import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+internal class ThumbnailFeed(
+    val frame: State<VirtualScreen.Frame?>,
+    val asleep: State<Boolean>,
+)
+
+internal fun thumbnailIdleBorder(colors: Colors): Color = colors.onBackground.copy(alpha = 0.14f)
 
 @Composable
 internal fun MicroLens(
-    frame: State<VirtualScreen.Frame?>,
-    asleep: State<Boolean>,
+    thumbnail: ThumbnailFeed,
     touch: TouchMark?,
-    accent: Color,
+    accent: State<Color>,
 ) {
     val pulse = rememberTouchPulse(touch)
     val colors = MiuixTheme.colorScheme
-    val idleBorder = colors.onBackground.copy(alpha = 0.14f)
+    val idleBorder = thumbnailIdleBorder(colors)
     Box(
         modifier =
             Modifier.size(width = MicroLensWidth, height = 32.dp)
@@ -104,29 +110,32 @@ internal fun MicroLens(
                     scaleX = scale
                     scaleY = scale
                 }
-                .drawBehind { drawLensGlow(pulse.value, accent) }
+                .drawBehind { drawLensGlow(pulse.value, accent.value) }
                 .clip(LensShape)
                 .background(colors.secondaryContainer)
                 .drawBehind {
-                    val p = pulse.value
-                    val current = frame.value
+                    val current = thumbnail.frame.value
                     if (current != null) {
-                        drawThumbnailFrame(current, asleep.value)
+                        drawThumbnailFrame(current, thumbnail.asleep.value)
                     } else {
                         drawCircle(
-                            color = accent.copy(alpha = 0.55f),
+                            color = accent.value.copy(alpha = 0.55f),
                             radius = 2.dp.toPx(),
                             center = center,
                         )
                     }
+                }
+                .drawBehind {
+                    val p = pulse.value
+                    val accentColor = accent.value
                     if (touch != null && p > 0.02f) {
                         drawCircle(
-                            accent.copy(alpha = 0.85f * p),
+                            accentColor.copy(alpha = 0.85f * p),
                             2.2.dp.toPx(),
                             Offset(touch.endX * size.width, touch.endY * size.height),
                         )
                     }
-                    drawThumbnailBorder(LensCorner, p, idleBorder, accent, activeAlpha = 0.78f)
+                    drawThumbnailBorder(LensCorner, p, idleBorder, accentColor, activeAlpha = 0.78f)
                 },
     )
 }
@@ -189,7 +198,7 @@ internal fun AgentDisplayStage(
     screen: VirtualScreen,
     canvas: StageSize,
     touch: TouchMark?,
-    accent: Color,
+    accent: State<Color>,
     onTakeOver: () -> Unit,
     onFullscreen: (Rect, VirtualScreen.Frame?) -> Unit,
 ) {
@@ -217,15 +226,18 @@ internal fun AgentDisplayStage(
                     .onGloballyPositioned { placement[0] = it }
                     .clip(StageCanvasShape)
                     .background(colors.secondaryContainer)
-                    .border(
-                        if (held) 1.dp else 0.75.dp,
-                        if (held) accent.copy(alpha = 0.55f) else colors.fill8,
-                        StageCanvasShape,
-                    )
                     .pointerInput(screen) { forwardTouches({ currentFocus }, { takeOver() }) }
                     .drawWithContent {
                         frame.value?.let { drawFrame(it, Rect(Offset.Zero, size)) }
                         drawContent()
+                        val stroke = (if (held) 1.dp else 0.75.dp).toPx()
+                        drawSquircleRect(
+                            color = if (held) accent.value.copy(alpha = 0.55f) else colors.fill8,
+                            topLeft = Offset(stroke / 2f, stroke / 2f),
+                            size = Size(size.width - stroke, size.height - stroke),
+                            cornerRadius = (StageCanvasCorner.toPx() - stroke / 2f).coerceAtLeast(0f),
+                            style = Stroke(stroke),
+                        )
                     },
             contentAlignment = Alignment.Center,
         ) {
@@ -278,12 +290,10 @@ private fun StageControls(
         }
         Spacer(Modifier.width(8.dp))
         // 暂停/接管态下移除「接管」入口时，「全屏」由左侧 weight(1f) 固定锚定右侧不跳位，同时避免出现重复操作按钮。
-        Box(contentAlignment = Alignment.CenterEnd) {
-            if (!held) {
-                ActionPill(text = Strings.overlayTakeOver(), onClick = onTakeOver)
-            }
+        if (!held) {
+            ActionPill(text = Strings.overlayTakeOver(), onClick = onTakeOver)
+            Spacer(Modifier.width(6.dp))
         }
-        if (!held) Spacer(Modifier.width(6.dp))
         ActionPill(text = Strings.overlayFullscreen(), onClick = onFullscreen)
     }
 }
@@ -358,7 +368,7 @@ private suspend fun AwaitPointerEventScope.followStroke(
 }
 
 @Composable
-private fun TouchEffect(mark: TouchMark?, accent: Color) {
+private fun TouchEffect(mark: TouchMark?, accent: State<Color>) {
     if (mark == null) return
     val progress = remember(mark) { Animatable(if (mark.isFreshTouch()) 0f else 1f) }
     LaunchedEffect(mark) {
@@ -373,7 +383,8 @@ private fun TouchEffect(mark: TouchMark?, accent: Color) {
     Canvas(Modifier.fillMaxSize()) {
         val p = progress.value
         if (p >= 0.99f) return@Canvas
-        if (!mark.swipe) drawTapRipple(mark, p, accent) else drawSwipeTrail(mark, p, accent)
+        val accentColor = accent.value
+        if (!mark.swipe) drawTapRipple(mark, p, accentColor) else drawSwipeTrail(mark, p, accentColor)
     }
 }
 
@@ -426,8 +437,14 @@ internal fun MaterializeOverlay(
     onDone: () -> Unit,
 ) {
     var still by remember { mutableStateOf<VirtualScreen.Frame?>(null) }
-    if (still == null) LiveFrames(screen, FrameRate.Live, keepAwake = true)
-    val live = screen.frames.collectAsState()
+    val live =
+        if (still == null) {
+            LiveFrames(screen, FrameRate.Live, keepAwake = true)
+            screen.frames.collectAsState()
+        } else {
+            null
+        }
+    val latestLive by rememberUpdatedState(live)
     val progress = remember { Animatable(0f) }
     val fade = remember { Animatable(1f) }
     val startCorner = with(LocalDensity.current) { StageCanvasCorner.toPx() }
@@ -435,7 +452,7 @@ internal fun MaterializeOverlay(
     LaunchedEffect(Unit) {
         val grow = launch { progress.animateTo(1f, spring(0.88f, Spring.StiffnessMediumLow)) }
         snapshotFlow { progress.value }.first { it >= 0.97f }
-        still = (live.value ?: initial)?.let(::freeze)
+        still = (latestLive?.value ?: initial)?.let(::freeze)
         onFull()
         delay(HandoffHoldMs)
         grow.join()
@@ -443,7 +460,7 @@ internal fun MaterializeOverlay(
         onDone()
     }
     Canvas(Modifier.fillMaxSize()) {
-        val frame = still ?: live.value ?: initial ?: return@Canvas
+        val frame = still ?: live?.value ?: initial ?: return@Canvas
         val p = progress.value
         val rect =
             Rect(

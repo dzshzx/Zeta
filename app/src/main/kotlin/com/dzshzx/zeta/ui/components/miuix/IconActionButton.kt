@@ -134,6 +134,9 @@ private fun IconActionContent(
     }
 }
 
+/** 输入栏右侧发送/停止键与麦克风听写底圆共用的直径，小于 [IconButtonSize.Medium] 的点按框以和旁边的图标键视觉协调。 */
+internal val ComposerActionCircle = 32.dp
+
 /** 平的图标按钮的尺寸档位：外框（按下时的圆）和图标的大小。调用处按位置选一档，不各自传数。点按区都由 Compose 补足到 48dp，档位只管看上去多大。 */
 enum class IconButtonSize(val box: Dp, val icon: Dp) {
     Mini(22.dp, 14.dp),

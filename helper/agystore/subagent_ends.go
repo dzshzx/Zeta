@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // 子代理停下的原因（SubagentProgress.Stopped）。
@@ -160,10 +161,7 @@ var (
 	markStopAllTasks = []byte(stopAllSubagentsNotice)
 )
 
-var (
-	bgTaskFinishedRe = regexp.MustCompile(`\[Message\][^\n]*?content=Task id "([^"]+)" finished with result:`)
-	bgCmdExitCodeRe  = regexp.MustCompile(`(?m)^Command exited with code (\d+)\.?$`)
-)
+var bgTaskFinishedRe = regexp.MustCompile(`\[Message\][^\n]*?content=Task id "([^"]+)" finished with result:`)
 
 // BgCommandExitStatus 只认回执里的退出码，命令输出中出现的同名行不算。
 // manage_task 的 DONE 可能只附日志路径，须等父会话报告退出码。
@@ -173,8 +171,8 @@ func BgCommandExitStatus(out string) string {
 		if line == "Command output:" || line == "Output:" {
 			break
 		}
-		if m := bgCmdExitCodeRe.FindStringSubmatch(line); len(m) == 2 {
-			if m[1] != "0" {
+		if code, ok := transcript.ParseBgExitCode(line); ok && code >= 0 {
+			if code != 0 {
 				return "failed"
 			}
 			return "completed"

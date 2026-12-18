@@ -1371,12 +1371,12 @@ internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
                 ?.str("code")
                 ?.toIntOrNull()
                 ?.takeIf { it != 0 }
+    if (exitCode != null) {
+        ExitCodePill(exitCode, Modifier.padding(start = 8.dp))
+        if (elapsed != null) ElapsedText(elapsed)
+        return
+    }
     if (place == StepPlace.Flat) {
-        if (exitCode != null) {
-            ExitCodePill(exitCode, Modifier.padding(start = 8.dp))
-            if (elapsed != null) ElapsedText(elapsed)
-            return
-        }
         StatusDotLabel(
             StatusTone.Error,
             if (elapsed != null) "${Strings.chatFailed()} · $elapsed" else Strings.chatFailed(),
@@ -1385,9 +1385,7 @@ internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
         )
         return
     }
-    if (exitCode != null) {
-        ExitCodePill(exitCode, Modifier.padding(start = 8.dp))
-    } else if (tool.outcomeSaid().isEmpty()) {
+    if (tool.outcomeSaid().isEmpty()) {
         // 原因已经用红字写在标题下面，行尾不再重复「失败」
         Text(
             text = Strings.chatFailed(),

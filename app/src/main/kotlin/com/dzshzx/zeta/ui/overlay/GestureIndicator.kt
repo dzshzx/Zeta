@@ -182,15 +182,16 @@ internal object GestureIndicator {
 
     /** 轨迹四周留的空：指尖外圈 14dp + 黑描边 3dp + 安全余量。 */
     private const val SWIPE_PAD_DP = 20f
-    private const val POP_IN_MS = 200L
     private const val TAP_HOLD_MS = 100L
-    private const val FADE_OUT_MS = 180L
     private const val LONG_PRESS_MIN_MS = 300L
     private const val MIN_LONG_PRESS_HOLD_MS = 240L
     private const val MAX_LONG_PRESS_HOLD_MS = 620L
-    private const val MIN_SWIPE_MS = 300L
-    private const val SWIPE_FADE_MS = 160L
 }
+
+private const val POP_IN_MS = 200L
+private const val FADE_OUT_MS = 180L
+private const val MIN_SWIPE_MS = 300L
+private const val SWIPE_FADE_MS = 160L
 
 internal abstract class IndicatorView(context: Context) : View(context) {
     abstract fun start(onFinished: () -> Unit)
@@ -216,14 +217,14 @@ internal class PressIndicatorView(
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(200L)
+            .setDuration(POP_IN_MS)
             .setInterpolator(OvershootInterpolator(2f))
             .withEndAction {
                 animate()
                     .alpha(0f)
                     .scaleX(grow)
                     .scaleY(grow)
-                    .setDuration(180L)
+                    .setDuration(FADE_OUT_MS)
                     .setStartDelay(holdMs)
                     .setInterpolator(DecelerateInterpolator())
                     .withEndAction { onFinished() }
@@ -246,41 +247,55 @@ internal class PressIndicatorView(
         paint.color = withAlpha(accentColor, if (longPress) 0.22f else 0.16f)
         canvas.drawCircle(cx, cy, ring, paint)
 
-        // 半透黑色对比外描边：确保纯白、高饱和蓝底上同样清晰可辨
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = (if (longPress) 4.4f else 3.8f) * density
-        paint.color = withAlpha(Color.BLACK, 0.46f)
-        canvas.drawCircle(cx, cy, ring, paint)
-
-        // 当前主题强调色主环
-        paint.strokeWidth = (if (longPress) 2.6f else 2.1f) * density
-        paint.color = withAlpha(accentColor, 0.98f)
-        canvas.drawCircle(cx, cy, ring, paint)
+        // 半透黑色对比外描边 + 主题强调色主环：确保纯白、高饱和蓝底上同样清晰可辨
+        drawContrastedRing(
+            canvas = canvas,
+            cx = cx,
+            cy = cy,
+            radius = ring,
+            outerStroke = (if (longPress) 4.4f else 3.8f) * density,
+            outerAlpha = 0.46f,
+            innerStroke = (if (longPress) 2.6f else 2.1f) * density,
+            innerAlpha = 0.98f,
+            accentColor = accentColor,
+            paint = paint,
+        )
 
         // 白色内高光细环
+        paint.style = Paint.Style.STROKE
         paint.strokeWidth = 0.9f * density
         paint.color = withAlpha(Color.WHITE, 0.62f)
         canvas.drawCircle(cx, cy, ring - (if (longPress) 1.2f else 1.0f) * density, paint)
 
         // 中心点：黑底对比圈 + 强调色环体 + 白色高光内核
-        paint.style = Paint.Style.FILL
-        paint.color = withAlpha(Color.BLACK, 0.42f)
-        canvas.drawCircle(cx, cy, (if (longPress) 5.2f else 4.2f) * density, paint)
-        paint.color = withAlpha(accentColor, 0.96f)
-        canvas.drawCircle(cx, cy, (if (longPress) 4.1f else 3.1f) * density, paint)
-        paint.color = withAlpha(Color.WHITE, 0.96f)
-        canvas.drawCircle(cx, cy, (if (longPress) 2.0f else 1.5f) * density, paint)
+        drawContrastedDot(
+            canvas = canvas,
+            cx = cx,
+            cy = cy,
+            outerRadius = (if (longPress) 5.2f else 4.2f) * density,
+            outerAlpha = 0.42f,
+            midRadius = (if (longPress) 4.1f else 3.1f) * density,
+            midAlpha = 0.96f,
+            coreRadius = (if (longPress) 2.0f else 1.5f) * density,
+            coreAlpha = 0.96f,
+            accentColor = accentColor,
+            paint = paint,
+        )
 
         // 长按外层扩散回声环（同样配对比黑描边）
         if (longPress) {
-            val outer = 25f * density
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2.4f * density
-            paint.color = withAlpha(Color.BLACK, 0.34f)
-            canvas.drawCircle(cx, cy, outer, paint)
-            paint.strokeWidth = 1.2f * density
-            paint.color = withAlpha(accentColor, 0.72f)
-            canvas.drawCircle(cx, cy, outer, paint)
+            drawContrastedRing(
+                canvas = canvas,
+                cx = cx,
+                cy = cy,
+                radius = 25f * density,
+                outerStroke = 2.4f * density,
+                outerAlpha = 0.34f,
+                innerStroke = 1.2f * density,
+                innerAlpha = 0.72f,
+                accentColor = accentColor,
+                paint = paint,
+            )
         }
     }
 }
@@ -316,7 +331,7 @@ internal class SwipeIndicatorView(
     override fun start(onFinished: () -> Unit) {
         val advance =
             ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = durationMs.coerceAtLeast(300L)
+                duration = durationMs.coerceAtLeast(MIN_SWIPE_MS)
                 interpolator = LinearInterpolator()
                 addUpdateListener {
                     progress = it.animatedValue as Float
@@ -325,7 +340,7 @@ internal class SwipeIndicatorView(
             }
         val fadeOut =
             ValueAnimator.ofFloat(1f, 0f).apply {
-                duration = 160L
+                duration = SWIPE_FADE_MS
                 addUpdateListener {
                     fade = it.animatedValue as Float
                     invalidate()
@@ -374,31 +389,10 @@ internal class SwipeIndicatorView(
                 }
                 lastSampledDistance = distance
             }
-            // 第 1 遍：半透黑色对比外描边
-            for (i in 0 until COMET_SEGMENTS) {
-                val t = (i + 0.5f) / COMET_SEGMENTS
-                val taper = t * t
-                paint.strokeWidth = lerp(1.5f, 8.6f, taper) * density
-                paint.color = withAlpha(Color.BLACK, fade * 0.42f * taper)
-                canvas.drawLine(sampleX[i], sampleY[i], sampleX[i + 1], sampleY[i + 1], paint)
-            }
-            // 第 2 遍：主题强调色锥形主尾
-            for (i in 0 until COMET_SEGMENTS) {
-                val t = (i + 0.5f) / COMET_SEGMENTS
-                val taper = t * t
-                paint.strokeWidth = lerp(0.9f, 5.6f, taper) * density
-                paint.color = withAlpha(accentColor, fade * 0.90f * taper)
-                canvas.drawLine(sampleX[i], sampleY[i], sampleX[i + 1], sampleY[i + 1], paint)
-            }
-            // 第 3 遍：接近彗头的白色高光丝线
-            for (i in 0 until COMET_SEGMENTS) {
-                val t = (i + 0.5f) / COMET_SEGMENTS
-                if (t <= 0.35f) continue
-                val core = (t - 0.35f) / 0.65f
-                paint.strokeWidth = lerp(0.5f, 2.2f, core) * density
-                paint.color = withAlpha(Color.WHITE, fade * 0.78f * core)
-                canvas.drawLine(sampleX[i], sampleY[i], sampleX[i + 1], sampleY[i + 1], paint)
-            }
+            // 第 1 遍：半透黑色对比外描边；第 2 遍：主题强调色锥形主尾；第 3 遍：接近彗头的白色高光丝线
+            drawCometLayer(canvas, Color.BLACK, fade, 0.42f, 1.5f, 8.6f)
+            drawCometLayer(canvas, accentColor, fade, 0.90f, 0.9f, 5.6f)
+            drawCometLayer(canvas, Color.WHITE, fade, 0.78f, 0.5f, 2.2f, minT = 0.35f)
             head[0] = sampleX[COMET_SEGMENTS]
             head[1] = sampleY[COMET_SEGMENTS]
         } else {
@@ -407,34 +401,71 @@ internal class SwipeIndicatorView(
 
         // 起点弱化锚点
         val startRadius = min(4.2f * density, 4.2f * density * (1f - progress) + 1.2f * density)
-        paint.style = Paint.Style.FILL
-        paint.color = withAlpha(Color.BLACK, fade * 0.30f)
-        canvas.drawCircle(start[0], start[1], startRadius + 0.9f * density, paint)
-        paint.color = withAlpha(accentColor, fade * 0.56f)
-        canvas.drawCircle(start[0], start[1], startRadius, paint)
-        paint.color = withAlpha(Color.WHITE, fade * 0.72f)
-        canvas.drawCircle(start[0], start[1], startRadius * 0.45f, paint)
+        drawContrastedDot(
+            canvas = canvas,
+            cx = start[0],
+            cy = start[1],
+            outerRadius = startRadius + 0.9f * density,
+            outerAlpha = fade * 0.30f,
+            midRadius = startRadius,
+            midAlpha = fade * 0.56f,
+            coreRadius = startRadius * 0.45f,
+            coreAlpha = fade * 0.72f,
+            accentColor = accentColor,
+            paint = paint,
+        )
 
         // 彗头：外光晕 + 黑边外环 + 强调色环 + 黑边圆点 + 强调色核 + 白色高光内核
         paint.style = Paint.Style.FILL
         paint.color = withAlpha(accentColor, fade * 0.18f)
         canvas.drawCircle(head[0], head[1], 14f * density, paint)
 
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 3.0f * density
-        paint.color = withAlpha(Color.BLACK, fade * 0.42f)
-        canvas.drawCircle(head[0], head[1], 13f * density, paint)
-        paint.strokeWidth = 1.8f * density
-        paint.color = withAlpha(accentColor, fade * 0.90f)
-        canvas.drawCircle(head[0], head[1], 13f * density, paint)
+        drawContrastedRing(
+            canvas = canvas,
+            cx = head[0],
+            cy = head[1],
+            radius = 13f * density,
+            outerStroke = 3.0f * density,
+            outerAlpha = fade * 0.42f,
+            innerStroke = 1.8f * density,
+            innerAlpha = fade * 0.90f,
+            accentColor = accentColor,
+            paint = paint,
+        )
 
-        paint.style = Paint.Style.FILL
-        paint.color = withAlpha(Color.BLACK, fade * 0.40f)
-        canvas.drawCircle(head[0], head[1], 7.4f * density, paint)
-        paint.color = withAlpha(accentColor, fade * 0.96f)
-        canvas.drawCircle(head[0], head[1], 6.2f * density, paint)
-        paint.color = withAlpha(Color.WHITE, fade * 0.96f)
-        canvas.drawCircle(head[0], head[1], 2.8f * density, paint)
+        drawContrastedDot(
+            canvas = canvas,
+            cx = head[0],
+            cy = head[1],
+            outerRadius = 7.4f * density,
+            outerAlpha = fade * 0.40f,
+            midRadius = 6.2f * density,
+            midAlpha = fade * 0.96f,
+            coreRadius = 2.8f * density,
+            coreAlpha = fade * 0.96f,
+            accentColor = accentColor,
+            paint = paint,
+        )
+    }
+
+    private fun drawCometLayer(
+        canvas: Canvas,
+        color: Int,
+        fade: Float,
+        baseAlpha: Float,
+        startWidth: Float,
+        endWidth: Float,
+        minT: Float = 0f,
+    ) {
+        val span = 1f - minT
+        for (i in 0 until COMET_SEGMENTS) {
+            val t = (i + 0.5f) / COMET_SEGMENTS
+            if (t <= minT) continue
+            val factor = if (minT == 0f) t * t else (t - minT) / span
+            paint.strokeWidth = lerp(startWidth, endWidth, factor) * density
+            paint.color = withAlpha(color, fade * baseAlpha * factor)
+            canvas.drawLine(sampleX[i], sampleY[i], sampleX[i + 1], sampleY[i + 1], paint)
+        }
     }
 
     private companion object {
@@ -444,6 +475,49 @@ internal class SwipeIndicatorView(
 
 private val LightAccentColor: Int by lazy { lightColorScheme().primary.toArgb() }
 private val DarkAccentColor: Int by lazy { darkColorScheme().primary.toArgb() }
+
+private fun drawContrastedRing(
+    canvas: Canvas,
+    cx: Float,
+    cy: Float,
+    radius: Float,
+    outerStroke: Float,
+    outerAlpha: Float,
+    innerStroke: Float,
+    innerAlpha: Float,
+    accentColor: Int,
+    paint: Paint,
+) {
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = outerStroke
+    paint.color = withAlpha(Color.BLACK, outerAlpha)
+    canvas.drawCircle(cx, cy, radius, paint)
+    paint.strokeWidth = innerStroke
+    paint.color = withAlpha(accentColor, innerAlpha)
+    canvas.drawCircle(cx, cy, radius, paint)
+}
+
+private fun drawContrastedDot(
+    canvas: Canvas,
+    cx: Float,
+    cy: Float,
+    outerRadius: Float,
+    outerAlpha: Float,
+    midRadius: Float,
+    midAlpha: Float,
+    coreRadius: Float,
+    coreAlpha: Float,
+    accentColor: Int,
+    paint: Paint,
+) {
+    paint.style = Paint.Style.FILL
+    paint.color = withAlpha(Color.BLACK, outerAlpha)
+    canvas.drawCircle(cx, cy, outerRadius, paint)
+    paint.color = withAlpha(accentColor, midAlpha)
+    canvas.drawCircle(cx, cy, midRadius, paint)
+    paint.color = withAlpha(Color.WHITE, coreAlpha)
+    canvas.drawCircle(cx, cy, coreRadius, paint)
+}
 
 private fun withAlpha(color: Int, alpha: Float): Int =
     Color.argb(

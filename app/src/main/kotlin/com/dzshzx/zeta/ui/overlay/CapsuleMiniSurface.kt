@@ -28,7 +28,6 @@ import androidx.compose.ui.util.lerp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.TouchMark
-import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.ui.components.IndicatorPace
 import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkSize
@@ -47,14 +46,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun SideMiniContent(
     phase: OverlayPhase,
-    frame: State<VirtualScreen.Frame?>?,
-    asleep: State<Boolean>?,
+    thumbnail: ThumbnailFeed?,
     touch: TouchMark?,
-    accent: Color,
+    accent: State<Color>,
     modifier: Modifier = Modifier,
 ) {
-    if (frame != null && asleep != null) {
-        SideMiniPipCard(phase, frame, asleep, touch, accent, modifier)
+    if (thumbnail != null) {
+        SideMiniPipCard(phase, thumbnail, touch, accent, modifier)
     } else {
         SideMiniCircleBadge(phase, accent, modifier)
     }
@@ -63,7 +61,7 @@ internal fun SideMiniContent(
 @Composable
 private fun SideMiniCircleBadge(
     phase: OverlayPhase,
-    accent: Color,
+    accent: State<Color>,
     modifier: Modifier = Modifier,
 ) {
     val size = CapsuleLayout.DOCKED_WIDTH_DP.dp
@@ -72,7 +70,7 @@ private fun SideMiniCircleBadge(
             modifier.size(size, CapsuleLayout.DOCKED_HEIGHT_DP.dp).drawBehind {
                 val stroke = 1.dp.toPx()
                 drawCircle(
-                    color = accent.copy(alpha = 0.24f),
+                    color = accent.value.copy(alpha = 0.24f),
                     radius = (minOf(this.size.width, this.size.height) - stroke) / 2f - 2.dp.toPx(),
                     style = Stroke(stroke),
                 )
@@ -86,16 +84,15 @@ private fun SideMiniCircleBadge(
 @Composable
 private fun SideMiniPipCard(
     phase: OverlayPhase,
-    frame: State<VirtualScreen.Frame?>,
-    asleep: State<Boolean>,
+    thumbnail: ThumbnailFeed,
     touch: TouchMark?,
-    accent: Color,
+    accent: State<Color>,
     modifier: Modifier = Modifier,
 ) {
-    val hasFrame by remember(frame) { derivedStateOf { frame.value != null } }
+    val hasFrame by remember(thumbnail) { derivedStateOf { thumbnail.frame.value != null } }
     val pulse = rememberTouchPulse(touch)
     val colors = MiuixTheme.colorScheme
-    val idleBorder = colors.onBackground.copy(alpha = 0.14f)
+    val idleBorder = thumbnailIdleBorder(colors)
     Box(
         modifier =
             modifier
@@ -111,15 +108,16 @@ private fun SideMiniPipCard(
                 }
                 .clip(PipInnerShape)
                 .background(colors.secondaryContainer)
+                .drawBehind { drawThumbnailFrame(thumbnail.frame.value, thumbnail.asleep.value) }
                 .drawBehind {
                     val p = pulse.value
-                    drawThumbnailFrame(frame.value, asleep.value)
-                    drawPipTouch(touch, p, accent)
+                    val accentColor = accent.value
+                    drawPipTouch(touch, p, accentColor)
                     drawThumbnailBorder(
                         corner = CapsuleLayout.DOCKED_PIP_INNER_CORNER_DP.dp,
                         pulse = p,
                         idleBorder = idleBorder,
-                        accent = accent,
+                        accent = accentColor,
                         activeAlpha = 0.85f,
                     )
                 },
@@ -135,7 +133,7 @@ private fun SideMiniPipCard(
 }
 
 @Composable
-private fun PipStatusIsland(accent: Color, pulse: State<Float>) {
+private fun PipStatusIsland(accent: State<Color>, pulse: State<Float>) {
     Box(
         modifier =
             Modifier.padding(top = 3.dp)
@@ -152,7 +150,7 @@ private fun PipStatusIsland(accent: Color, pulse: State<Float>) {
                     val glowAlpha = lerp(0.88f, 1f, pulse.value)
                     val inset = 1.dp.toPx()
                     drawRoundRect(
-                        color = accent.copy(alpha = glowAlpha),
+                        color = accent.value.copy(alpha = glowAlpha),
                         topLeft = Offset(inset, inset),
                         size =
                             Size(
@@ -191,7 +189,7 @@ internal fun EdgePeekBlade(
     onLeftEdge: Boolean,
     breathing: Boolean,
     touch: TouchMark?,
-    accent: Color,
+    accent: State<Color>,
     modifier: Modifier = Modifier,
 ) {
     val pulse = rememberTouchPulse(touch)
@@ -208,6 +206,7 @@ internal fun EdgePeekBlade(
                 .semantics { contentDescription = Strings.overlayEdgePeekLabel() }
                 .drawBehind {
                     val p = pulse.value
+                    val accentColor = accent.value
                     val breath =
                         if (clock != null) pingPong(clock.value, BladeBreathHalfMs, 0f, 1f)
                         else 0.55f
@@ -230,7 +229,7 @@ internal fun EdgePeekBlade(
                         val glowPad = lerp(1.5.dp.toPx(), 3.2.dp.toPx(), p)
                         val glowAlpha = lerp(0.10f + 0.14f * breath, 0.38f, p)
                         drawRoundRect(
-                            color = accent.copy(alpha = glowAlpha),
+                            color = accentColor.copy(alpha = glowAlpha),
                             topLeft = Offset(left - glowPad, top - glowPad),
                             size = Size(bladeW + glowPad * 2f, bladeH + glowPad * 2f),
                             cornerRadius = CornerRadius(radius + glowPad),
@@ -238,7 +237,7 @@ internal fun EdgePeekBlade(
                     }
                     val bladeAlpha = lerp(0.58f + 0.36f * breath, 1f, p)
                     drawRoundRect(
-                        color = accent.copy(alpha = bladeAlpha),
+                        color = accentColor.copy(alpha = bladeAlpha),
                         topLeft = Offset(left, top),
                         size = Size(bladeW, bladeH),
                         cornerRadius = CornerRadius(radius),

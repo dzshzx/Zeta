@@ -204,24 +204,39 @@ private fun ActiveRow(state: SpeechState, talk: Talk) {
 }
 
 @Composable
-private fun ProblemRow(problem: TalkProblem, talk: Talk) {
-    val colors = MiuixTheme.colorScheme
+internal fun RowScope.TalkProblemContent(
+    problem: TalkProblem,
+    talk: Talk,
+    textColor: Color,
+    closeTint: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    fillText: Boolean = true,
+) {
     val context = LocalContext.current
-    BarRow(Color.Transparent, end = true) {
-        Dot(colors.error)
-        BarText(
-            problem.message,
-            color = colors.onBackground,
-            maxLines = 2,
-            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-        )
-        if (problem.configure) {
-            BarAction(Strings.voiceOpenSettings(), primary = true) {
-                talk.dismissProblem()
-                openVoiceSettings(context)
-            }
+    Dot(MiuixTheme.colorScheme.error)
+    BarText(
+        problem.message,
+        color = textColor,
+        maxLines = 2,
+        modifier =
+            Modifier.weight(1f, fill = fillText).semantics { liveRegion = LiveRegionMode.Polite },
+    )
+    if (problem.configure) {
+        BarAction(Strings.voiceOpenSettings(), primary = true) {
+            talk.dismissProblem()
+            openVoiceSettings(context)
         }
-        CloseKey(Strings.commonClose(), talk::dismissProblem)
+    }
+    CloseKey(Strings.commonClose(), talk::dismissProblem, tint = closeTint)
+}
+
+@Composable
+private fun ProblemRow(problem: TalkProblem, talk: Talk) {
+    BarRow(Color.Transparent, end = true) {
+        TalkProblemContent(
+            problem = problem,
+            talk = talk,
+            textColor = MiuixTheme.colorScheme.onBackground,
+        )
     }
 }
 

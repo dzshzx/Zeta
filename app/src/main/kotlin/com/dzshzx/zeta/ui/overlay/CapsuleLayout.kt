@@ -4,6 +4,7 @@ internal data class StageSize(val width: Float, val height: Float)
 
 internal object CapsuleLayout {
     const val COLLAPSED_MAX_WIDTH_DP = 232f
+    const val COLLAPSED_MIN_HEIGHT_DP = 36f
 
     /** 无虚拟屏时的侧边磁吸挂件：44×44dp 正圆灵动扣。 */
     const val DOCKED_WIDTH_DP = 44f
@@ -40,8 +41,11 @@ internal object CapsuleLayout {
 
     /** 胶囊卡片内自带上下 6dp 触控留白；窗口再加顶部 8dp、底部 10dp 投影 bleed，合计顶部 14dp / 底部 16dp，不裁切 12dp 投影。 */
     const val CARD_TOUCH_PAD_V_DP = 6f
+    const val CARD_TOUCH_PAD_TOTAL_V_DP = CARD_TOUCH_PAD_V_DP * 2
     const val WINDOW_SHADOW_BLEED_TOP_DP = 8f
     const val WINDOW_SHADOW_BLEED_BOTTOM_DP = 10f
+    const val WINDOW_SHADOW_BLEED_V_DP = WINDOW_SHADOW_BLEED_TOP_DP + WINDOW_SHADOW_BLEED_BOTTOM_DP
+    const val CARD_TOP_OFFSET_DP = WINDOW_SHADOW_BLEED_TOP_DP + CARD_TOUCH_PAD_V_DP
 
     const val CONTROLS_WIDTH_DP = 272f
 
@@ -102,10 +106,7 @@ internal object CapsuleLayout {
     fun dockedWindowWidth(hasScreen: Boolean): Float = dockedWidth(hasScreen) + 2 * SIDE_MARGIN_DP
 
     fun dockedWindowHeight(hasScreen: Boolean): Float =
-        dockedHeight(hasScreen) +
-            2 * CARD_TOUCH_PAD_V_DP +
-            WINDOW_SHADOW_BLEED_TOP_DP +
-            WINDOW_SHADOW_BLEED_BOTTOM_DP
+        dockedHeight(hasScreen) + CARD_TOUCH_PAD_TOTAL_V_DP + WINDOW_SHADOW_BLEED_V_DP
 
     fun edgePeekWindowWidth(): Float = EDGE_PEEK_WIDTH_DP + EDGE_PEEK_INNER_BLEED_DP
 

@@ -31,11 +31,11 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.ComposerActionCircle
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import kotlin.math.sqrt
@@ -121,7 +121,7 @@ internal fun MicButton(talk: Talk, enabled: Boolean, modifier: Modifier = Modifi
                 }
                 .drawBehind {
                     if (wash.value > 0f) {
-                        val r = DictateCircle.toPx() / 2 * (0.84f + 0.16f * wash.value)
+                        val r = ComposerActionCircle.toPx() / 2 * (0.84f + 0.16f * wash.value)
                         drawCircle(dictateFill.copy(alpha = dictateFill.alpha * wash.value), r)
                     }
                     drawHeld(fill.value, grow.value, level.value)
@@ -131,9 +131,6 @@ internal fun MicButton(talk: Talk, enabled: Boolean, modifier: Modifier = Modifi
         MicGlyph(face, tint)
     }
 }
-
-/** 听写态次级底圆的直径，与发送键实心圆保持同尺寸协调。 */
-private val DictateCircle = 32.dp
 
 /** 按住时的实心圆和外面两圈光晕；[grow] 从 0 到 1 长出来，[level] 是音量。 */
 internal fun DrawScope.drawHeld(color: Color, grow: Float, level: Float) {

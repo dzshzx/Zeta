@@ -23,12 +23,6 @@ func (s *Step) outcome() string {
 	return out
 }
 
-// exitCode 仅在命令步骤失败且能解析出非零退出码时返回指针，其余情况返回 nil。
-func (s *Step) exitCode() *int {
-	_, code := s.outcomeAndExitCode()
-	return code
-}
-
 // outcomeAndExitCode 单次扫描同时计算步骤摘要与命令非零退出码，避免失败命令重复扫描和两遍正则清洗。
 func (s *Step) outcomeAndExitCode() (string, *int) {
 	failed := s.Status == ToolFailed
@@ -46,14 +40,14 @@ func (s *Step) outcomeAndExitCode() (string, *int) {
 		return "", nil
 	}
 	if s.Act == ActRun {
-		outcome, first, last, sawFirst := scanLastOutcome(s.Result)
+		outcome, first, last, lastCode, lastCodeOK, sawFirst := scanLastOutcome(s.Result)
 		if !failed {
 			return outcome, nil
 		}
 		if !sawFirst {
 			first = firstOutcomeLine(s.Result)
 		}
-		return outcome, exitCodeFromEdges(first, last)
+		return outcome, exitCodeFromEdges(first, last, lastCode, lastCodeOK)
 	}
 	line := firstOutcomeLine(s.Result)
 	if line == "" || (!failed && strings.ContainsAny(line[:1], "{[<")) {
@@ -62,9 +56,9 @@ func (s *Step) outcomeAndExitCode() (string, *int) {
 	return clipOutcome(line), nil
 }
 
-// scanLastOutcome 倒序扫描命令输出，一次取回摘要行与末尾非空行；只说退出码的行没有别的行可用时才作为摘要。
+// scanLastOutcome 倒序扫描命令输出，一次取回摘要行、末尾非空行及其退出码解析结果；只说退出码的行没有别的行可用时才作为摘要。
 // 若扫描抵达输出开头，同时返回首行有效内容并将 sawFirst 置为 true，避免再做正序扫描。
-func scanLastOutcome(out string) (outcome, firstLine, lastLine string, sawFirst bool) {
+func scanLastOutcome(out string) (outcome, firstLine, lastLine string, lastCode int, lastCodeOK, sawFirst bool) {
 	exit := ""
 	for out != "" {
 		out = strings.TrimRight(out, "\r\n")
@@ -74,19 +68,21 @@ func scanLastOutcome(out string) (outcome, firstLine, lastLine string, sawFirst 
 		if line == "" {
 			continue
 		}
+		code, ok, isExit := matchExitCodeLine(line)
 		if lastLine == "" {
 			lastLine = line
+			lastCode, lastCodeOK = code, ok
 		}
-		if exitCodeLine.MatchString(line) || bgExitCodeLine.MatchString(line) {
+		if isExit {
 			exit = line
 			continue
 		}
 		if out == "" {
-			return clipOutcome(line), line, lastLine, true
+			return clipOutcome(line), line, lastLine, lastCode, lastCodeOK, true
 		}
-		return clipOutcome(line), "", lastLine, false
+		return clipOutcome(line), "", lastLine, lastCode, lastCodeOK, false
 	}
-	return exit, exit, lastLine, true
+	return exit, exit, lastLine, lastCode, lastCodeOK, true
 }
 
 // cleanOutcomeLine 去掉终端控制码和错误标签；只有符号的行（分隔线、代码围栏）当空行。
@@ -113,25 +109,16 @@ func cleanOutcomeLine(line string) string {
 func clipOutcome(line string) string { return firstLine(line, maxOutcomeRunes) }
 
 // 只检查首尾两个非空有效行，避免把长输出中间的日志误判为命令退出码。
-func exitCodeFromEdges(first, last string) *int {
-	if first != "" {
-		if code, ok := parseExitCodeLine(first); ok && code != 0 {
+func exitCodeFromEdges(first, last string, lastCode int, lastCodeOK bool) *int {
+	if first != "" && first != last {
+		if code, ok, _ := matchExitCodeLine(first); ok && code != 0 {
 			return &code
 		}
 	}
-	if last != "" && last != first {
-		if code, ok := parseExitCodeLine(last); ok {
-			return nonZeroExitCode(code)
-		}
+	if last != "" && lastCodeOK && lastCode != 0 {
+		return &lastCode
 	}
 	return nil
-}
-
-func nonZeroExitCode(code int) *int {
-	if code == 0 {
-		return nil
-	}
-	return &code
 }
 
 func firstOutcomeLine(out string) string {
@@ -143,14 +130,24 @@ func firstOutcomeLine(out string) string {
 	return ""
 }
 
-func parseExitCodeLine(line string) (int, bool) {
-	m := exitCodeLine.FindStringSubmatch(line)
-	if len(m) != 2 {
-		m = bgExitCodeLine.FindStringSubmatch(line)
-	}
+// ParseBgExitCode 解析后台命令退出提示行（如 "Command exited with code 3."），返回退出码及是否匹配。
+func ParseBgExitCode(line string) (int, bool) {
+	m := bgExitCodeLine.FindStringSubmatch(line)
 	if len(m) != 2 {
 		return 0, false
 	}
 	code, err := strconv.Atoi(m[1])
 	return code, err == nil
+}
+
+func matchExitCodeLine(line string) (code int, ok, matched bool) {
+	m := exitCodeLine.FindStringSubmatch(line)
+	if len(m) != 2 {
+		m = bgExitCodeLine.FindStringSubmatch(line)
+	}
+	if len(m) != 2 {
+		return 0, false, false
+	}
+	code, err := strconv.Atoi(m[1])
+	return code, err == nil, true
 }

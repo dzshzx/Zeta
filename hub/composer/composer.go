@@ -370,6 +370,17 @@ func ShowUsageTotals(u usage.Usage, earlier int) bool {
 	return u.Total.Total() > 0 || len(u.Turns) > 0 || u.TotalCost != nil || earlier > 0 || u.AvgTTFTMs != nil || u.TokensPerSecond != nil
 }
 
+// FormatTurnMetrics 按界面语言格式化单轮的首字延迟与输出速度，缺少数据时对应项为空串。
+func FormatTurnMetrics(locale string, turn usage.Turn) (ttft, speed string) {
+	if ms, ok := turn.AvgTTFTMsValue(); ok {
+		ttft = usage.FormatTTFT(locale, ms)
+	}
+	if tps, ok := turn.TokensPerSecondValue(); ok {
+		speed = usage.FormatSpeed(tps)
+	}
+	return ttft, speed
+}
+
 // FormatTurnDetail 按界面语言与整场对话的缓存开关拼装单轮明细（token、首字延迟、输出速度）；均无有效项时返回空串。
 func FormatTurnDetail(locale string, turn usage.Turn, showCacheRead, showCacheWrite bool) string {
 	m := hublocales.In(locale)
@@ -390,15 +401,12 @@ func FormatTurnDetail(locale string, turn usage.Turn, showCacheRead, showCacheWr
 		}
 		parts = append(parts, m.UsageTurnOutput(usage.FormatTokens(t.Output)))
 	}
-	if ms, ok := turn.AvgTTFTMsValue(); ok {
-		if ttft := usage.FormatTTFT(locale, ms); ttft != "" {
-			parts = append(parts, m.UsageTurnTTFT(ttft))
-		}
+	ttft, speed := FormatTurnMetrics(locale, turn)
+	if ttft != "" {
+		parts = append(parts, m.UsageTurnTTFT(ttft))
 	}
-	if tps, ok := turn.TokensPerSecondValue(); ok {
-		if speed := usage.FormatSpeed(tps); speed != "" {
-			parts = append(parts, speed)
-		}
+	if speed != "" {
+		parts = append(parts, speed)
 	}
 	return strings.Join(parts, " · ")
 }

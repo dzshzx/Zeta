@@ -21,22 +21,25 @@ internal data class CapsuleSpot(
     val isEdgePeek: Boolean
         get() = edgePeek
 
+    val isLeftEdge: Boolean
+        get() = x < 0.5f
+
+    val edgeSide: Float
+        get() = if (isLeftEdge) 0f else 1f
+
     fun encode(): String = if (edgePeek) "$x,$y,true,peek" else "$x,$y,$docked"
 
     companion object {
         /** 没挪过时的位置：状态栏下面正中。 */
         val Home = CapsuleSpot(0.5f, 0f)
 
+        private fun normalizeSide(side: Float): Float = if (side < 0.5f) 0f else 1f
+
         fun docked(side: Float, y: Float) =
-            CapsuleSpot(if (side < 0.5f) 0f else 1f, y.coerceIn(0f, 1f), docked = true)
+            CapsuleSpot(normalizeSide(side), y.coerceIn(0f, 1f), docked = true)
 
         fun edgePeek(side: Float, y: Float) =
-            CapsuleSpot(
-                if (side < 0.5f) 0f else 1f,
-                y.coerceIn(0f, 1f),
-                docked = true,
-                edgePeek = true,
-            )
+            CapsuleSpot(normalizeSide(side), y.coerceIn(0f, 1f), docked = true, edgePeek = true)
 
         fun decode(text: String): CapsuleSpot {
             val parts = text.split(',')
@@ -103,16 +106,6 @@ internal object CapsulePlacement {
         dockedPeekThreshold: Int,
     ): Int = if (alreadyDocked) dockedPeekThreshold else peekThreshold
 
-    private fun edgeOvershoot(
-        area: Box,
-        left: Int,
-        width: Int,
-        velocity: Float,
-    ): Pair<Float, Float> {
-        val landing = left + velocity * FLING_S
-        return (area.left - landing) to (landing + width - area.right)
-    }
-
     /**
      * 拖到 ([left], [top]) 松手后放在哪。被推到侧边，或者带着速度甩向侧边（[velocity]，像素每秒）就停靠； 继续推出外缘超过 [peekThreshold]（已在
      * SideMini 时用 [dockedPeekThreshold]）就收为贴边半隐光刃耳标（EdgePeek）。 放回顶部正中附近时归位。[width] × [height]
@@ -134,22 +127,18 @@ internal object CapsulePlacement {
     ): CapsuleSpot {
         val y = fraction(area.top, area.bottom, height, top, 0f)
         if (canDock) {
-            val (leftOvershoot, rightOvershoot) = edgeOvershoot(area, left, width, velocity)
-            val threshold = peekThreshold(alreadyDocked, peekThreshold, dockedPeekThreshold)
-            if (leftOvershoot >= 0f) {
+            val landing = left + velocity * FLING_S
+            val leftOvershoot = area.left - landing
+            val rightOvershoot = landing + width - area.right
+            if (leftOvershoot >= 0f || rightOvershoot >= 0f) {
+                val dockLeft = leftOvershoot >= 0f
+                val overshoot = if (dockLeft) leftOvershoot else rightOvershoot
+                val threshold = peekThreshold(alreadyDocked, peekThreshold, dockedPeekThreshold)
                 return CapsuleSpot(
-                    0f,
-                    y,
+                    x = if (dockLeft) 0f else 1f,
+                    y = y,
                     docked = true,
-                    edgePeek = leftOvershoot >= threshold,
-                )
-            }
-            if (rightOvershoot >= 0f) {
-                return CapsuleSpot(
-                    1f,
-                    y,
-                    docked = true,
-                    edgePeek = rightOvershoot >= threshold,
+                    edgePeek = overshoot >= threshold,
                 )
             }
         }
@@ -172,7 +161,9 @@ internal object CapsulePlacement {
         alreadyDocked: Boolean,
         dockedPeekThreshold: Int = peekThreshold,
     ): Float? {
-        val (leftOvershoot, rightOvershoot) = edgeOvershoot(area, left, width, velocity)
+        val landing = left + velocity * FLING_S
+        val leftOvershoot = area.left - landing
+        val rightOvershoot = landing + width - area.right
         val threshold = peekThreshold(alreadyDocked, peekThreshold, dockedPeekThreshold)
         return when {
             leftOvershoot >= threshold -> 0f
