@@ -210,7 +210,7 @@ internal constructor(
         for (conversation in gone) parked.remove(conversation)
         gone.forEach { it.shutdown() }
         if (current.backend !in ids) current = blank()
-        phoneRegistry.prune()
+        phoneRegistry.prune(gone.mapTo(hashSetOf()) { it.openKey })
     }
 
     /** 换账号前关掉指定主机（及可选工具）上闲着的对话进程；有对话进行中时返回 false。 */
