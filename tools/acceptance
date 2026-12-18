@@ -128,6 +128,8 @@ rules=(
   "$P/phone/tools/*|local-chat phone-tool-gaps"
   "$P/phone/browser/*|$phone browser-release"
   "$P/phone/*|$phone"
+  "$P/core/PhoneHost.kt|$phone bridge-capsule"
+  "$P/core/hub/HubPhoneBridge.kt|$phone remote-host"
   # 输入栏、菜单、输入框
   "$P/core/CameraPhotos.kt|$composer"
   "$P/ui/components/miuix/Menus.kt|$composer"
