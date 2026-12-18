@@ -89,9 +89,7 @@ type Chat struct {
 	WatchStepOutput func(stepID string, watch bool)
 	// StepOutput 读取步骤 stepID 最近推来的实时输出（通常来自 conv.TaskOutput(stepID)）；没给时不显示实时尾日志块。
 	StepOutput func(stepID string) (tasks.Output, bool)
-	// HasRunningBgTask 报告步骤 stepID 是否关联着仍在跑的可读后台任务（Claude/Agy 后台命令卡片）；没给时返回 false。
-	HasRunningBgTask func(stepID string) bool
-	// StepOutputRevision 在实时输出或后台任务变化时递增，用于局部刷新展开态步骤尾日志而不重建整行。
+	// StepOutputRevision 在实时输出变化时递增，用于局部刷新展开态步骤尾日志而不重建整行。
 	StepOutputRevision func() uint64
 	// Images 与 ImageScope 为可选的跨会话共享图片缓存与作用域键映射；未设置时退化为仅在当前 Chat 内缓存。
 	Images     *ImageStore

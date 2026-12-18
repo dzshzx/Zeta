@@ -256,7 +256,7 @@ func (ch *Chat) stepRow(s items.Step, row int, card ui.Element) {
 		} else {
 			panel.Style(style.Gap(4))
 			ui.DynamicOn(func() string { return ch.stepBody(s, locale) }, func(text string) { ch.stepDetailView(s, text) })
-			if s.Kind == items.Tool && s.ID != "" && ch.StepOutput != nil {
+			if s.Kind == items.Tool && s.ID != "" && s.LiveOutput && ch.StepOutput != nil {
 				ch.liveStepOutputView(s)
 			}
 		}
@@ -299,60 +299,42 @@ func stepText(s items.Step, locale string) (title string, expandable bool) {
 		}
 		return title, strings.TrimSpace(s.Text) != ""
 	}
-	return lookOf(s, locale).title, s.HasDetail || len(s.Input) > 0 || len(s.Images) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.Path != "" || (s.Running() && isLiveCommandStep(s))
-}
-
-func isLiveCommandStep(s items.Step) bool {
-	return s.Kind == items.Tool && s.ID != "" && s.Icon == string(transcript.IconTerminal) && s.PhoneTool == ""
+	return lookOf(s, locale).title, s.HasDetail || len(s.Input) > 0 || len(s.Images) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.Path != "" || s.LiveOutput
 }
 
 func (ch *Chat) liveStepOutputView(s items.Step) {
-	wantWatch := func() bool {
+	ch.trackStepOutputWatch(s.ID)
+	type outKey struct {
+		text      string
+		total     int64
+		truncated bool
+		wrap      bool
+	}
+	ui.DynamicOn(func() outKey {
 		if ch.StepOutputRevision != nil {
 			ch.StepOutputRevision()
 		}
-		if s.Running() && isLiveCommandStep(s) {
-			return true
+		out, ok := ch.StepOutput(s.ID)
+		if !ok || out.Error != "" {
+			return outKey{wrap: ch.wrapLines()}
 		}
-		return ch.HasRunningBgTask != nil && ch.HasRunningBgTask(s.ID)
-	}
-	ui.Show(wantWatch, func() {
-		ch.trackStepOutputWatch(s.ID)
-		type outKey struct {
-			text      string
-			total     int64
-			truncated bool
-			wrap      bool
+		text := strings.TrimRight(out.Text, " \t\r\n")
+		return outKey{text: text, total: out.TotalBytes, truncated: out.Truncated, wrap: ch.wrapLines()}
+	}, func(v outKey) {
+		if v.text == "" {
+			return
 		}
-		ui.DynamicOn(func() outKey {
-			if ch.StepOutputRevision != nil {
-				ch.StepOutputRevision()
-			}
-			out, ok := ch.StepOutput(s.ID)
-			if !ok || out.Error != "" {
-				return outKey{wrap: ch.wrapLines()}
-			}
-			text := strings.TrimRight(out.Text, " \t\r\n")
-			return outKey{text: text, total: out.TotalBytes, truncated: out.Truncated, wrap: ch.wrapLines()}
-		}, func(v outKey) {
-			if v.text == "" {
-				return
-			}
-			ch.liveStepOutputBlock(v.text, v.total, v.truncated)
-		})
+		ch.liveStepOutputBlock(v.text, v.total, v.truncated)
 	})
 }
 
 func (ch *Chat) stepWatchable(stepID string) bool {
-	if ch.HasRunningBgTask != nil && ch.HasRunningBgTask(stepID) {
-		return true
-	}
 	for _, it := range ch.items {
 		if it.Kind != items.Work {
 			continue
 		}
 		for _, s := range it.Steps {
-			if s.ID == stepID && s.Running() && isLiveCommandStep(s) {
+			if s.Kind == items.Tool && s.ID == stepID && s.LiveOutput {
 				return true
 			}
 		}

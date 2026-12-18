@@ -72,6 +72,9 @@ type Look struct {
 	DetailVer string `json:"detail_ver,omitempty"`
 	// Swarm：这一步给协同工作板加了成员，客户端在对话里第一次出现的地方留一行记录，点了打开工作板。
 	Swarm bool `json:"swarm,omitempty"`
+	// LiveOutput 指示这一步此刻可通过 conv.task_output 旁路实时查看尾日志（运行中的主机命令或关联仍在跑的可读后台任务），
+	// 由核心统一定好并随状态变化更新，两端直接据此订阅与退订，不再按图标或后台任务列表猜测。
+	LiveOutput bool `json:"live_output,omitempty"`
 }
 
 // TitleIn 是标题在语言 lang 里怎么说：标题是原文时没有种类码，取字规则见 `locales.Msg.InOr`。
@@ -143,12 +146,20 @@ func (s Step) Present(lang string) ToolPresentation {
 	return PresentTool(s.Name, s.Input, lang)
 }
 
+// IsCommandTool 报告工具名是否属于主机命令工具（Bash、exec_command、run_command 等），排除手机工具 shell。
+func IsCommandTool(name string) bool {
+	t, ok := harnessdef.ToolNamed(name)
+	return ok && t.Kind == harnessdef.ToolCommand
+}
+
 func (s *Step) derive() {
 	if s.Kind != StepTool {
 		return
 	}
+	live := s.Look.LiveOutput
 	in := parseInputObject(s.Input)
 	s.Look = PresentLookMap(s.Name, in, "")
+	s.Look.LiveOutput = live
 	s.deriveResultWith(in)
 }
 

@@ -123,6 +123,45 @@ func (c *Conversation) stepRunning(id string) bool {
 	return ok && s.Status == transcript.ToolRunning
 }
 
+// syncLiveOutputSteps 统一按当前进程存亡、运行中主机命令与可读后台任务更新各步骤的 Look.LiveOutput，
+// 让两端直接依据该显式能力标志订阅或退订 conv.task_output。
+func (c *Conversation) syncLiveOutputSteps() {
+	if c.r == nil {
+		return
+	}
+	alive := c.proc != nil
+	var activeBg map[string]bool
+	if alive {
+		for _, t := range c.tasks.Tasks() {
+			if t.State != tasks.StateRunning || !t.Readable() {
+				continue
+			}
+			if activeBg == nil {
+				activeBg = map[string]bool{}
+			}
+			if t.ID != "" {
+				activeBg[t.ID] = true
+			}
+			if t.ToolUseID != "" {
+				activeBg[t.ToolUseID] = true
+			}
+		}
+	}
+	for _, it := range c.r.Items {
+		if it.Kind != transcript.KindWork {
+			continue
+		}
+		for _, s := range it.Steps {
+			if s.Kind != transcript.StepTool {
+				continue
+			}
+			want := alive && s.ID != "" &&
+				((s.Status == transcript.ToolRunning && transcript.IsCommandTool(s.Name)) || activeBg[s.ID])
+			it.SetStepLiveOutput(s, want)
+		}
+	}
+}
+
 // resolveTaskOutputID 解析传给子进程 get_task_output 的编号并判断来源是否仍在运行：
 // 1. 精确命中后台任务 ID 时沿用后台任务状态；
 // 2. 命中可读后台任务的 ToolUseID 时转查该后台任务（兼容 Claude/Agy 后台命令卡片按 step.ID 订阅）；

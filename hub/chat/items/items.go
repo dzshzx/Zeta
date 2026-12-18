@@ -176,6 +176,8 @@ type Step struct {
 	DetailVer string `json:"detail_ver,omitempty"`
 	// Swarm：这一步给协同工作板加了成员（核心定的），对话里第一次出现的地方留一行记录。
 	Swarm bool `json:"swarm,omitempty"`
+	// LiveOutput：这一步此刻可通过 conv.task_output 旁路实时查看尾日志（核心定的）。
+	LiveOutput bool `json:"live_output,omitempty"`
 }
 
 // ResultSaid 是结果用界面语言 locale 说出来的文字：工具的原文没有种类码，取字规则见 `locales.Msg.InOr`。

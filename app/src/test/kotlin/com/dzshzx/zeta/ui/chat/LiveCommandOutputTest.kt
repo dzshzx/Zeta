@@ -109,6 +109,7 @@ class LiveCommandOutputTest : ComposeUiTest() {
                                     title = "Run unit tests",
                                     hasDetail = true,
                                     resultInDetail = status == ToolStatus.Success,
+                                    liveOutput = status == ToolStatus.Running,
                                 ),
                         ),
                     ),
@@ -281,17 +282,8 @@ class LiveCommandOutputTest : ComposeUiTest() {
         settle(runtime)
 
         assertEquals(emptyList<WatchCall>(), outputWatchCalls(transport))
-        assertFalse(
-            ToolStep(
-                    id = "p",
-                    name = "mcp__phone__shell",
-                    input = null,
-                    status = ToolStatus.Running,
-                    result = "",
-                    look = ToolLook(icon = "terminal", phoneTool = "shell"),
-                )
-                .isLiveCommandStep(),
-        )
+        assertTrue(ToolLook.of(buildJsonObject { put("live_output", true) }).liveOutput)
+        assertFalse(ToolLook.of(buildJsonObject { put("icon", "terminal") }).liveOutput)
     }
 
     @Test
@@ -328,7 +320,7 @@ class LiveCommandOutputTest : ComposeUiTest() {
             )
 
         conv.core { it.copy(process = true, tasks = listOf(bgTask(TaskState.Running))) }
-        val work =
+        fun bgWork(live: Boolean) =
             WorkItem(
                 id = "w-bg",
                 steps =
@@ -344,11 +336,12 @@ class LiveCommandOutputTest : ComposeUiTest() {
                                     icon = "terminal",
                                     title = "npm run dev",
                                     hasDetail = true,
+                                    liveOutput = live,
                                 ),
                         ),
                     ),
             )
-        runtime.showChat("后台命令卡片", listOf(UserItem("u1", "启动服务"), work))
+        runtime.showChat("后台命令卡片", listOf(UserItem("u1", "启动服务"), bgWork(live = true)))
         transport.clearCalls()
 
         compose.setContent {
@@ -382,9 +375,10 @@ class LiveCommandOutputTest : ComposeUiTest() {
         }
         assertEquals(listOf(WatchCall(true, "toolu_bg1")), outputWatchCalls(transport))
 
-        // 后台任务结束后自动退订
+        // 核心在后台任务结束后清掉 live_output，卡片自动退订
         transport.clearCalls()
         conv.core { it.copy(tasks = listOf(bgTask(TaskState.Completed))) }
+        runtime.showChat("后台命令卡片", listOf(UserItem("u1", "启动服务"), bgWork(live = false)))
         settle(runtime)
         assertEquals(listOf(WatchCall(false, "toolu_bg1")), outputWatchCalls(transport))
     }

@@ -533,6 +533,7 @@ func (c *Conversation) flushSynced() {
 	urgent := c.urgentFlush
 	c.urgentFlush = false
 	c.dirty = false
+	c.syncLiveOutputSteps()
 	c.markRounds()
 	c.reportActivity()
 	activeBg := c.activeBackgroundCount() > 0
