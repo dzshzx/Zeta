@@ -84,8 +84,8 @@ func TestBuildModelMenuIconKey(t *testing.T) {
 		Tool:  "antigravity",
 		Ready: true,
 	})
-	if spec.IconKey != "agy.orch.carbon" {
-		t.Errorf("Orchestrator (Carbon) IconKey = %q, want agy.orch.carbon", spec.IconKey)
+	if spec.IconKey != "agy.orch.carbon" || spec.IconSymbol != "C" {
+		t.Errorf("Orchestrator (Carbon) Icon = (%q, %q), want (agy.orch.carbon, C)", spec.IconKey, spec.IconSymbol)
 	}
 	hydrogenModels := []ModelOption{
 		{Value: "gemini-pro-orchestrator", DisplayName: "Orchestrator (Hydrogen)"},
@@ -95,8 +95,8 @@ func TestBuildModelMenuIconKey(t *testing.T) {
 		Tool:  "antigravity",
 		Ready: true,
 	})
-	if specH.IconKey != "agy.orch.hydrogen" {
-		t.Errorf("Orchestrator (Hydrogen) IconKey = %q, want agy.orch.hydrogen", specH.IconKey)
+	if specH.IconKey != "agy.orch.hydrogen" || specH.IconSymbol != "H" {
+		t.Errorf("Orchestrator (Hydrogen) Icon = (%q, %q), want (agy.orch.hydrogen, H)", specH.IconKey, specH.IconSymbol)
 	}
 	heliumModels := []ModelOption{
 		{Value: "gemini-pro-orchestrator", DisplayName: "Orchestrator (Helium)"},
@@ -106,7 +106,13 @@ func TestBuildModelMenuIconKey(t *testing.T) {
 		Tool:  "antigravity",
 		Ready: true,
 	})
-	if specHe.IconKey != "agy.orch.helium" {
-		t.Errorf("Orchestrator (Helium) IconKey = %q, want agy.orch.helium", specHe.IconKey)
+	if specHe.IconKey != "agy.orch.helium" || specHe.IconSymbol != "He" {
+		t.Errorf("Orchestrator (Helium) Icon = (%q, %q), want (agy.orch.helium, He)", specHe.IconKey, specHe.IconSymbol)
+	}
+	if got := ModelIconSymbol("agy.helium"); got != "He" {
+		t.Errorf("ModelIconSymbol(agy.helium) = %q, want He", got)
+	}
+	if got := ModelIconSymbol("claude.opus"); got != "" {
+		t.Errorf("ModelIconSymbol(claude.opus) = %q, want empty", got)
 	}
 }

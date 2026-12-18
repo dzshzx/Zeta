@@ -49,7 +49,7 @@ internal fun ModelButton(conversation: Conversation) {
             },
             enabled = enabled,
         ) {
-            ModelIcon(menu.iconKey)
+            ModelIcon(menu.iconKey, menu.iconSymbol)
         }
         AnchoredMenu(show = show, entries = entries, onDismiss = { expanded = false })
     }
@@ -97,12 +97,10 @@ internal object ModelGlyph {
     val Halo: Dp = 26.dp
 }
 
-private val agyElements =
-    mapOf("neon" to "Ne", "helium" to "He", "hydrogen" to "H", "carbon" to "C", "argon" to "Ar")
-
 @Composable
 internal fun ModelIcon(
     key: String,
+    symbol: String = "",
     single: Dp = ModelGlyph.Single,
     double: Dp = ModelGlyph.Double,
     orchestrator: Dp = ModelGlyph.Orchestrator,
@@ -111,20 +109,18 @@ internal fun ModelIcon(
         Icon(it, contentDescription = null)
         return
     }
-    val orch = key.removePrefix("agy.orch").takeIf { it != key }
-    if (orch != null) {
+    if (key == "agy.orch" || key.startsWith("agy.orch.")) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 ZetaIcons.ModelOrchestratorHalo,
                 contentDescription = null,
                 modifier = Modifier.requiredSize(ModelGlyph.Halo),
             )
-            agyElements[orch.removePrefix(".")]?.let { ElementGlyph(it, orchestrator) }
+            if (symbol.isNotEmpty()) ElementGlyph(symbol, orchestrator)
         }
         return
     }
-    val symbol = agyElements[key.removePrefix("agy.")]
-    if (key.startsWith("agy.") && symbol != null) {
+    if (symbol.isNotEmpty()) {
         ElementGlyph(symbol, if (symbol.length == 1) single else double)
     } else {
         Icon(ZetaIcons.ModelGeneric, contentDescription = null)

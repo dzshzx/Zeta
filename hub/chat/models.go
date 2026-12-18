@@ -363,8 +363,8 @@ func shortenModelDisplayName(name string) string {
 		return name
 	}
 	if m := geminiElementDisplay.FindStringSubmatch(trimmed); m != nil {
-		if el, ok := agyElements[strings.ToLower(m[1])]; ok {
-			return el + m[2]
+		if el, ok := sessionproto.LookupAgyElement(m[1]); ok {
+			return el.Name + m[2]
 		}
 	}
 	return name
@@ -387,8 +387,8 @@ func ReadableModel(id string) string {
 		return name
 	}
 	lower := strings.ToLower(id)
-	if _, label, ok := geminiElementLower(lower); ok {
-		return label
+	if el, ok := geminiElementLower(lower); ok {
+		return el.Name
 	}
 	if name, ok := knownModelNames()[lower]; ok {
 		return name
@@ -457,17 +457,7 @@ func IsOrchestratorModel(id string) bool {
 
 // OrchestratorPresetLabel 从 "Orchestrator (Neon)" 中提取子菜单短名 "Neon"；不匹配时回退显示名或 ID。
 func OrchestratorPresetLabel(displayName, id string) string {
-	const prefix = "Orchestrator ("
-	name := strings.TrimSpace(displayName)
-	if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ")") {
-		if inner := strings.TrimSpace(name[len(prefix) : len(name)-1]); inner != "" {
-			return inner
-		}
-	}
-	if name != "" {
-		return name
-	}
-	return strings.TrimSpace(id)
+	return sessionproto.OrchestratorPresetLabel(displayName, id)
 }
 
 // SplitOrchestrators 按 IsOrchestratorModel 拆分列表：≥2 个 Orchestrator 预设放入 submenu，
@@ -592,8 +582,9 @@ type ModelMenuSpec struct {
 	ChosenName      string
 	InheritedEffort string
 	FallbackModel   string
-	// IconKey 是底栏模型按钮的图标键（ModelIconKey），按选的、在用的、「默认」指向的模型依次取。
+	// IconKey 是底栏模型按钮的图标键（ModelIconKey），IconSymbol 是对应的 Antigravity 元素符号（如 Ne、He），按选的、在用的、「默认」指向的模型依次取。
 	IconKey       string
+	IconSymbol    string
 	Orchestrators []MenuChoice
 	Latest        []MenuChoice
 	Older         []MenuChoice
@@ -657,7 +648,7 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 			})
 		}
 	}
-	spec.IconKey = modelIconKeyWithName(active, spec.ChosenName)
+	spec.IconKey, spec.IconSymbol = modelIconWithName(active, spec.ChosenName)
 	spec.Latest = nonDefaultMenuChoices(flat)
 	spec.Older = nonDefaultMenuChoices(older)
 	spec.CanOpen = spec.Available && len(spec.Latest)+len(spec.Older)+len(spec.Orchestrators) > 0

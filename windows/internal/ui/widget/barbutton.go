@@ -97,19 +97,17 @@ var modelIcons = map[string]*ui.SVG{
 	"default":       IconModelDefault,
 }
 
-// agyElements 是 Antigravity 各元素写的符号。
-var agyElements = map[string]string{"neon": "Ne", "helium": "He", "hydrogen": "H", "carbon": "C", "argon": "Ar"}
-
-// ModelMarkFor 按中枢给的模型图标键（hub/chat 的 ModelIconKey）选模型按钮上画什么；认不出的键（含空串、codex.gpt）一律是通用的面具。
-func ModelMarkFor(key string) ModelMark {
+// ModelMarkFor 按中枢给的模型图标键（hub/chat 的 ModelIconKey）与元素符号（IconSymbol）选模型按钮上画什么；
+// 认不出的键（含空串、codex.gpt）且无符号时一律是通用的面具。
+func ModelMarkFor(key, symbol string) ModelMark {
 	if icon, ok := modelIcons[key]; ok {
 		return ModelMark{Icon: icon}
 	}
-	if rest, ok := strings.CutPrefix(key, "agy.orch"); ok {
-		return ModelMark{Halo: true, Symbol: agyElements[strings.TrimPrefix(rest, ".")]}
+	if key == "agy.orch" || strings.HasPrefix(key, "agy.orch.") {
+		return ModelMark{Halo: true, Symbol: symbol}
 	}
-	if el, ok := strings.CutPrefix(key, "agy."); ok && agyElements[el] != "" {
-		return ModelMark{Symbol: agyElements[el]}
+	if symbol != "" {
+		return ModelMark{Symbol: symbol}
 	}
 	return ModelMark{Icon: IconModelGeneric}
 }

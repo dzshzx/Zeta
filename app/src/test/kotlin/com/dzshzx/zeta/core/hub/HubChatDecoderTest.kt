@@ -179,7 +179,7 @@ class HubChatDecoderTest {
                     delta(
                         """{"conv_id":"r1/w1","composer":{""" +
                             """"model":{"available":true,"can_open":true,"chosen":"opus","chosen_name":"Opus 5.5",""" +
-                            """"icon_key":"claude.opus",""" +
+                            """"icon_key":"agy.helium","icon_symbol":"He",""" +
                             """"orchestrators":[{"value":"orch-a","name":"Neon"}],""" +
                             """"latest":[{"value":"opus","name":"Opus 5.5"}],""" +
                             """"older":[{"value":"claude-opus-4-6","name":"Opus 4.6"}]},""" +
@@ -198,7 +198,8 @@ class HubChatDecoderTest {
                 canOpen = true,
                 chosen = "opus",
                 chosenName = "Opus 5.5",
-                iconKey = "claude.opus",
+                iconKey = "agy.helium",
+                iconSymbol = "He",
                 orchestrators = listOf(ComposerModelChoice("orch-a", "Neon")),
                 latest = listOf(ComposerModelChoice("opus", "Opus 5.5")),
                 older = listOf(ComposerModelChoice("claude-opus-4-6", "Opus 4.6")),

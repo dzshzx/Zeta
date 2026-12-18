@@ -483,6 +483,7 @@ internal object HubChatDecoder {
             chosen = menu.chosen,
             chosenName = menu.chosenName,
             iconKey = menu.iconKey,
+            iconSymbol = menu.iconSymbol,
             orchestrators = toModelChoices(menu.orchestrators),
             latest = toModelChoices(menu.latest),
             older = toModelChoices(menu.older),

@@ -171,8 +171,11 @@ data class ComposerModelMenu(
     val canOpen: Boolean = false,
     val chosen: String = "",
     val chosenName: String = "",
-    /** 底栏模型按钮的图标键（中枢 `chat.ModelIconKey`），空串时按 generic 画。 */
+    /**
+     * 底栏模型按钮的图标键（中枢 `chat.ModelIconKey`）与 Antigravity 元素符号（中枢 `icon_symbol`）；无匹配矢量且无符号时按 generic 画。
+     */
     val iconKey: String = "",
+    val iconSymbol: String = "",
     val orchestrators: List<ComposerModelChoice> = emptyList(),
     val latest: List<ComposerModelChoice> = emptyList(),
     val older: List<ComposerModelChoice> = emptyList(),
