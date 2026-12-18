@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
@@ -400,12 +401,23 @@ func isBarePathLeftBoundary(s string, start int) bool {
 		return true
 	}
 	prev := s[start-1]
-	// 排除 scheme://path（以 '/' 结尾）、user@host、已有路径拼接或单词中间
-	if prev == '/' || prev == '@' || prev == '_' || prev == '.' || prev == '-' || prev == ':' ||
+	// 排除 scheme://path（以 '/' 结尾）、user@host、反斜杠（Windows 路径或 Markdown 转义）、已有路径拼接或单词中间
+	if prev == '/' || prev == '\\' || prev == '@' || prev == '_' || prev == '.' || prev == '-' || prev == ':' ||
 		(prev >= 'a' && prev <= 'z') || (prev >= 'A' && prev <= 'Z') || (prev >= '0' && prev <= '9') {
 		return false
 	}
-	return true
+	if prev < utf8.RuneSelf {
+		return true
+	}
+	// 路径匹配只认 ASCII，前面紧挨着中文等文字时可能正切在一个更长的路径中间：「见src/a.go:12」照常成链接，
+	// 「src/组件/index.ts:12」「src/组件v2/a.go:12」不改写，免得指到别的文件。
+	before := strings.TrimRightFunc(s[:start], isPathRune)
+	run := s[len(before):start]
+	return run == "" || s[start] != '/' && !strings.ContainsAny(run, `/\`)
+}
+
+func isPathRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsNumber(r) || strings.ContainsRune(`_-./\`, r)
 }
 
 func isBarePathRightBoundary(s string, end int) bool {

@@ -711,7 +711,6 @@ enabled = true
 enabled = true
 
 [plugins."local-no-mp"]
-enabled = true
 `)
 	cacheRoot := filepath.Join(home, ".codex", "plugins", "cache")
 	oldManifest := filepath.Join(cacheRoot, "mp", "alpha", "0.9.0", ".codex-plugin", "plugin.json")
@@ -812,14 +811,13 @@ enabled = true
 		t.Fatalf("格式校验失败不应调 CLI：%v", calls)
 	}
 
-	// 1. Git 市场 + 原先禁用：执行 marketplace upgrade -> remove -> add，并恢复 enabled = false
+	// 1. Git 市场 + 原先禁用：执行 marketplace upgrade -> add，并恢复 enabled = false
 	list, err := st.UpdatePlugin(ctx, "plugA@gitmp")
 	if err != nil {
 		t.Fatalf("UpdatePlugin gitmp: %v", err)
 	}
 	wantCalls := []string{
 		"marketplace upgrade gitmp",
-		"remove plugA@gitmp --json",
 		"add plugA@gitmp --json",
 	}
 	if !slices.Equal(calls, wantCalls) {
@@ -835,14 +833,31 @@ enabled = true
 		t.Fatalf("更新后 plugA@gitmp 状态不对（应保持禁用且刷新版本）：%+v", gotA)
 	}
 
-	// 2. Local 市场：跳过 marketplace upgrade，只执行 remove -> add
+	// add 失败：报错，停用状态照样写回
+	ok := runCodexPluginCmd
+	runCodexPluginCmd = func(ctx context.Context, home string, args ...string) ([]byte, error) {
+		out, err := ok(ctx, home, args...)
+		if args[0] == "add" {
+			return nil, rawError("plugin not found in marketplace")
+		}
+		return out, err
+	}
+	if _, err := st.UpdatePlugin(ctx, "plugA@gitmp"); err == nil {
+		t.Fatal("add 失败应报错")
+	}
+	runCodexPluginCmd = ok
+	after, err := st.ListPlugins(ctx)
+	if err != nil || !slices.ContainsFunc(after, func(p AgyPlugin) bool { return p.Name == "plugA@gitmp" && !p.Enabled }) {
+		t.Fatalf("add 失败后插件应还在且保持停用：%+v %v", after, err)
+	}
+
+	// 2. Local 市场：跳过 marketplace upgrade，只执行 add
 	calls = nil
 	list, err = st.UpdatePlugin(ctx, "plugB@localmp")
 	if err != nil {
 		t.Fatalf("UpdatePlugin localmp: %v", err)
 	}
 	wantLocalCalls := []string{
-		"remove plugB@localmp --json",
 		"add plugB@localmp --json",
 	}
 	if !slices.Equal(calls, wantLocalCalls) {

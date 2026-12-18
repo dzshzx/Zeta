@@ -130,6 +130,9 @@ func (st *Store) relayActive() bool {
 
 // agyCatalog 按需返回 Antigravity 模型目录；当前处于中转模式时不探测，返回空目录。
 func (st *Store) agyCatalog(ctx context.Context) agystore.ModelCatalog {
+	if st.agyCat != nil {
+		return *st.agyCat
+	}
 	if st.relayActive() {
 		return agystore.ModelCatalog{}
 	}
@@ -138,6 +141,23 @@ func (st *Store) agyCatalog(ctx context.Context) agystore.ModelCatalog {
 		return agystore.ModelCatalog{}
 	}
 	return cat
+}
+
+// prepareAgyCatalog 返回一份带着模型目录的请求副本，供接下来要拿账号锁或 settings.lock 的读写用：探测可能要等
+// agyCatalogProbeTimeout，不能占着锁做，失败了也不在锁里重试。没设默认模型时用不着目录，除非 always。
+func (st *Store) prepareAgyCatalog(ctx context.Context, always bool) *Store {
+	if st.agyCat != nil {
+		return st
+	}
+	if !always {
+		if s, err := st.readSettings(); err != nil || nonBlank(s, "model") == "" {
+			return st
+		}
+	}
+	cat := st.agyCatalog(ctx)
+	c := *st
+	c.agyCat = &cat
+	return &c
 }
 
 // ModelCatalog 返回当前工具真实生效的模型目录与默认模型：

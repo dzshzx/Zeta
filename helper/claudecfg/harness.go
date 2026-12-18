@@ -23,6 +23,8 @@ type harnessPaths struct {
 
 type harnessDefaults struct {
 	read              func(ctx context.Context, st *Store, settings *object) Defaults
+	prepare           func(ctx context.Context, st *Store) *Store // 拿账号锁之前先取好慢的数据
+	prepareModel      func(ctx context.Context, st *Store) *Store // 同上，setModel 要用的
 	setModel          func(ctx context.Context, st *Store, model string) (Defaults, error)
 	applyMode         func(settings *object, mode string) error // 逐项设权限的工具没有，改用 applyPermission
 	applyPermission   func(settings *object, key, value string)
@@ -150,7 +152,9 @@ var (
 			lockSettings:       agycfg.WithSettingsLock,
 		},
 		defaults: harnessDefaults{
-			read: func(ctx context.Context, st *Store, s *object) Defaults { return st.agyDefaults(ctx, s) },
+			read:         func(ctx context.Context, st *Store, s *object) Defaults { return st.agyDefaults(ctx, s) },
+			prepare:      func(ctx context.Context, st *Store) *Store { return st.prepareAgyCatalog(ctx, false) },
+			prepareModel: func(ctx context.Context, st *Store) *Store { return st.prepareAgyCatalog(ctx, true) },
 			setModel: func(ctx context.Context, st *Store, model string) (Defaults, error) {
 				return st.setAgyDefaultModel(ctx, model)
 			},

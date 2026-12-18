@@ -101,7 +101,22 @@ func agyPluginRemote(home, name, rawPath string) (pluginDir, remoteURL string) {
 		return "", ""
 	}
 	pluginDir = resolveAgyPluginDir(home, name, rawPath)
-	return pluginDir, readGitOriginURL(pluginDir)
+	return pluginDir, agyInstallSource(readGitOriginURL(pluginDir))
+}
+
+// agyInstallSource 把 Git 远端地址换成 agy plugin install 认的写法：它只收 https://github.com/… 和本机目录。
+// GitHub 的 SSH 地址换成 https，其他地址返回空（没法更新）。
+func agyInstallSource(remote string) string {
+	const github = "https://github.com/"
+	for _, prefix := range []string{github, "git@github.com:", "ssh://git@github.com/"} {
+		if len(remote) > len(prefix) && strings.EqualFold(remote[:len(prefix)], prefix) {
+			return github + remote[len(prefix):]
+		}
+	}
+	if filepath.IsAbs(remote) {
+		return remote
+	}
+	return ""
 }
 
 func (s *Store) agyListPlugins(ctx context.Context) ([]AgyPlugin, error) {
@@ -143,8 +158,8 @@ func (s *Store) agyPluginOp(ctx context.Context, verb, arg string) ([]AgyPlugin,
 }
 
 // agyUpdatePlugin 通过解析插件目录中的 Git origin 远端地址，预检远端可达性并备份原目录后，
-// 先卸载再重装以实现 Antigravity 插件更新；安装失败时自动回滚原目录并恢复原禁用状态。
-// 若无法解析远端地址（例如纯手工本地插件），在卸载前直接拒绝并返回本地化错误。
+// 直接重装以实现 Antigravity 插件更新（agy 会替换已装的那份；先卸载会丢掉安装清单里的来源）；
+// 安装失败时自动回滚原目录并恢复原禁用状态。没有 agy 能装的远端地址（例如纯手工本地插件）时直接拒绝并返回本地化错误。
 func (s *Store) agyUpdatePlugin(ctx context.Context, name string) ([]AgyPlugin, error) {
 	items, err := s.agyListPluginsRaw(ctx)
 	if err != nil {
@@ -187,12 +202,6 @@ func (s *Store) agyUpdatePlugin(ctx context.Context, name string) ([]AgyPlugin, 
 			return locales.Err("cfgPluginRollbackFailed", "cause", locales.ErrArg(cause), "reason", locales.ErrArg(rollbackErr))
 		}
 		return cause
-	}
-	if _, err := runAgyPluginCmd(ctx, s.Home(), "uninstall", name); err != nil {
-		if _, statErr := os.Lstat(pluginDir); errors.Is(statErr, os.ErrNotExist) {
-			return nil, rollback(err)
-		}
-		return nil, err
 	}
 	if _, err := runAgyPluginCmd(ctx, s.Home(), "install", remoteURL); err != nil {
 		return nil, rollback(err)

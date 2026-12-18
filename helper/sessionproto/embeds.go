@@ -240,6 +240,21 @@ func normalizeWebEmbedsWith(text string, resolve func(raw string) (string, bool)
 	})
 }
 
+// embedTagPending 报告从 <agent-embed 开始的 tail 是不是还在写这个标记：已经闭合的不是；开始标签写完后
+// 接着写起了别的正文的也不是（漏写了结束标签，再等下去后面的正文一直不显示）。
+func embedTagPending(tail string) bool {
+	const closing = "</agent-embed>"
+	if strings.Contains(tail, "/>") || ContainsASCIIFold(tail, closing) {
+		return false
+	}
+	_, rest, opened := strings.Cut(tail, ">")
+	if !opened {
+		return true
+	}
+	rest = strings.TrimSpace(rest)
+	return len(rest) <= len(closing) && strings.EqualFold(rest, closing[:len(rest)])
+}
+
 // StripIncompleteEmbedTail 截掉流式正文末尾还没写完的嵌入标记，避免源码闪现；代码围栏与行内反引号里的不动。
 func StripIncompleteEmbedTail(src string) string {
 	visIdx := strings.LastIndex(src, visualizeStart)
@@ -247,7 +262,7 @@ func StripIncompleteEmbedTail(src string) string {
 		visIdx = -1
 	}
 	embIdx := lastIndexASCIIFold(src, agentEmbedOpen)
-	if embIdx >= 0 && (strings.Contains(src[embIdx:], "/>") || ContainsASCIIFold(src[embIdx:], "</agent-embed>")) {
+	if embIdx >= 0 && !embedTagPending(src[embIdx:]) {
 		embIdx = -1
 	}
 	if visIdx < 0 && embIdx < 0 {

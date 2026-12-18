@@ -176,7 +176,7 @@ if [ "$3" = bad ]; then echo '找不到插件 bad' >&2; exit 3; fi
 func TestAgyPluginUpdateWithRemoteAndDisabledState(t *testing.T) {
 	home := t.TempDir()
 	customPath := filepath.Join(home, "custom-plugins", "demo")
-	write(t, filepath.Join(customPath, ".git", "config"), "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://example.com/org/demo.git\n")
+	write(t, filepath.Join(customPath, ".git", "config"), "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/org/demo.git\n")
 
 	// gitfile 形式与相对路径，以及无远端的纯本地插件
 	gitfilePlugin := filepath.Join(agyConfigDir(home), "plugins", "gitfile-plug")
@@ -230,16 +230,15 @@ func TestAgyPluginUpdateWithRemoteAndDisabledState(t *testing.T) {
 		t.Fatalf("Updatable 判定异常：%v", updatableByName)
 	}
 
-	// 1. 禁用中的带远端插件：list -> check -> uninstall -> install remoteURL -> disable -> list
+	// 1. 禁用中的带远端插件：list -> check -> install remoteURL -> disable -> list
 	calls = nil
 	if _, err := s.UpdatePlugin(ctx, "demo"); err != nil {
 		t.Fatalf("UpdatePlugin(demo): %v", err)
 	}
 	wantDemo := []string{
 		"list --json",
-		"check https://example.com/org/demo.git",
-		"uninstall demo",
-		"install https://example.com/org/demo.git",
+		"check https://github.com/org/demo.git",
+		"install https://github.com/org/demo.git",
 		"disable demo",
 		"list --json",
 	}
@@ -247,16 +246,15 @@ func TestAgyPluginUpdateWithRemoteAndDisabledState(t *testing.T) {
 		t.Fatalf("demo 更新命令序列 = %v, want %v", calls, wantDemo)
 	}
 
-	// 2. 启用中的 gitfile 插件（走默认目录回退）：list -> check -> uninstall -> install remoteURL -> list（不调 disable）
+	// 2. 启用中的 gitfile 插件（走默认目录回退）：list -> check -> install remoteURL -> list（不调 disable）
 	calls = nil
 	if _, err := s.UpdatePlugin(ctx, "gitfile-plug"); err != nil {
 		t.Fatalf("UpdatePlugin(gitfile-plug): %v", err)
 	}
 	wantGitfile := []string{
 		"list --json",
-		"check git@github.com:org/plug.git",
-		"uninstall gitfile-plug",
-		"install git@github.com:org/plug.git",
+		"check https://github.com/org/plug.git",
+		"install https://github.com/org/plug.git",
 		"list --json",
 	}
 	if !slices.Equal(calls, wantGitfile) {
@@ -323,7 +321,7 @@ func TestAgyPluginUpdateRemotePrecheckFailsBeforeUninstall(t *testing.T) {
 	if _, err := s.UpdatePlugin(context.Background(), "net-plug"); err != nil {
 		t.Fatalf("真实可达远端应通过预检并完成更新：%v", err)
 	}
-	want := []string{"list --json", "uninstall net-plug", "install " + bareRepo, "list --json"}
+	want := []string{"list --json", "install " + bareRepo, "list --json"}
 	if !slices.Equal(calls, want) {
 		t.Fatalf("可达远端更新序列 = %v, want %v", calls, want)
 	}
@@ -332,7 +330,7 @@ func TestAgyPluginUpdateRemotePrecheckFailsBeforeUninstall(t *testing.T) {
 func TestAgyPluginUpdateRollsBackOnInstallFailure(t *testing.T) {
 	home := t.TempDir()
 	plugDir := filepath.Join(agyConfigDir(home), "plugins", "demo")
-	write(t, filepath.Join(plugDir, ".git", "config"), "[remote \"origin\"]\n\turl = https://example.com/org/demo.git\n")
+	write(t, filepath.Join(plugDir, ".git", "config"), "[remote \"origin\"]\n\turl = https://github.com/org/demo.git\n")
 	roObj := filepath.Join(plugDir, ".git", "objects", "aa", "bbcc")
 	write(t, roObj, "git-object-bytes")
 	if err := os.Chmod(roObj, 0o444); err != nil {
@@ -361,12 +359,10 @@ func TestAgyPluginUpdateRollsBackOnInstallFailure(t *testing.T) {
 		switch args[0] {
 		case "list":
 			return []byte(`{"plugins":[{"name":"demo","enabled":false}]}`), nil
-		case "uninstall":
+		case "install":
 			if err := os.RemoveAll(plugDir); err != nil {
 				return nil, err
 			}
-			return []byte(`{}`), nil
-		case "install":
 			// 模拟安装中途残留只读子目录半成品并遭遇断网 + 客户端取消上下文
 			write(t, filepath.Join(plugDir, "ro-dir", "partial.tmp"), "broken")
 			if err := os.Chmod(filepath.Join(plugDir, "ro-dir"), 0o555); err != nil {
@@ -400,8 +396,7 @@ func TestAgyPluginUpdateRollsBackOnInstallFailure(t *testing.T) {
 	}
 	wantCalls := []string{
 		"list --json",
-		"uninstall demo",
-		"install https://example.com/org/demo.git",
+		"install https://github.com/org/demo.git",
 		"disable demo",
 	}
 	if !slices.Equal(calls, wantCalls) {
@@ -413,7 +408,7 @@ func TestAgyPluginUpdateRollsBackOnInstallFailure(t *testing.T) {
 
 	// 符号链接形态的插件目录：卸载删掉链接、安装失败后应恢复原符号链接。
 	targetReal := filepath.Join(home, "external-plugin")
-	write(t, filepath.Join(targetReal, ".git", "config"), "[remote \"origin\"]\n\turl = https://example.com/org/sym.git\n")
+	write(t, filepath.Join(targetReal, ".git", "config"), "[remote \"origin\"]\n\turl = https://github.com/org/sym.git\n")
 	symPlug := filepath.Join(agyConfigDir(home), "plugins", "sym")
 	if err := os.Symlink(targetReal, symPlug); err != nil {
 		t.Fatal(err)
@@ -422,9 +417,8 @@ func TestAgyPluginUpdateRollsBackOnInstallFailure(t *testing.T) {
 		switch args[0] {
 		case "list":
 			return []byte(`{"plugins":[{"name":"sym","enabled":true}]}`), nil
-		case "uninstall":
-			return []byte(`{}`), os.Remove(symPlug)
 		case "install":
+			_ = os.Remove(symPlug)
 			return nil, rawError("install failed")
 		}
 		return []byte(`{}`), nil
@@ -441,8 +435,6 @@ func TestAgyPluginUpdateRollsBackOnInstallFailure(t *testing.T) {
 		switch args[0] {
 		case "list":
 			return []byte(`{"plugins":[{"name":"demo","enabled":false,"path":"rel-plugins/demo"}]}`), nil
-		case "uninstall":
-			return []byte(`{}`), nil
 		case "install":
 			return nil, locales.Err("cfgTimeout")
 		case "disable":
@@ -451,7 +443,7 @@ func TestAgyPluginUpdateRollsBackOnInstallFailure(t *testing.T) {
 		return []byte(`{}`), nil
 	}
 	relPlug := filepath.Join(home, "rel-plugins", "demo")
-	write(t, filepath.Join(relPlug, ".git", "config"), "[remote \"origin\"]\n\turl = https://example.com/org/rel.git\n")
+	write(t, filepath.Join(relPlug, ".git", "config"), "[remote \"origin\"]\n\turl = https://github.com/org/rel.git\n")
 	_, err = s.UpdatePlugin(context.Background(), "demo")
 	locErr, ok := errors.AsType[*locales.Error](err)
 	if !ok {
@@ -987,9 +979,9 @@ func TestAgyRejectsClaudeExclusivePermissionExtras(t *testing.T) {
 
 func TestAgyParseGitOriginURLAndArgGuard(t *testing.T) {
 	cfg := []byte(`[remote "origin"]
-	url = "https://example.com/"org/repo.git # comment
+	url = "https://github.com/"org/repo.git # comment
 `)
-	if got := parseGitOriginURL(cfg); got != "https://example.com/org/repo.git" {
+	if got := parseGitOriginURL(cfg); got != "https://github.com/org/repo.git" {
 		t.Fatalf("混合引号解析失败：%q", got)
 	}
 	for _, bad := range []string{
@@ -1007,5 +999,21 @@ func TestAgyParseGitOriginURLAndArgGuard(t *testing.T) {
 	}
 	if _, err := st.InstallPlugin(context.Background(), "-x"); err == nil {
 		t.Fatal("前导 '-' 安装目标应被拒绝")
+	}
+}
+
+func TestAgyInstallSource(t *testing.T) {
+	for remote, want := range map[string]string{
+		"https://github.com/org/p.git":   "https://github.com/org/p.git",
+		"git@github.com:org/p.git":       "https://github.com/org/p.git",
+		"ssh://git@github.com/org/p.git": "https://github.com/org/p.git",
+		"/srv/plugins/p":                 "/srv/plugins/p",
+		"https://gitlab.com/org/p.git":   "",
+		"git@example.com:org/p.git":      "",
+		"":                               "",
+	} {
+		if got := agyInstallSource(remote); got != want {
+			t.Errorf("%q → %q, want %q", remote, got, want)
+		}
 	}
 }

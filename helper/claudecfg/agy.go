@@ -105,6 +105,7 @@ func (st *Store) agyDefaults(ctx context.Context, s *object) Defaults {
 // setAgyDefaultModel 设 Antigravity 默认模型；空串清除 model 键，非空时只写原生展示名到 settings.json 的 model 键。
 func (st *Store) setAgyDefaultModel(ctx context.Context, baseID string) (Defaults, error) {
 	baseID = strings.TrimSpace(baseID)
+	st = st.prepareAgyCatalog(ctx, baseID != "")
 	return st.editDefaults(ctx, func(s *object) error {
 		if baseID == "" {
 			s.del("model")
@@ -124,6 +125,7 @@ func (st *Store) setAgyDefaultModel(ctx context.Context, baseID string) (Default
 // setAgyDefaultEffort 设 Antigravity 默认思考强度：只更新 settings.json 的 model 键为对应变体的原生展示名；空串恢复为无变体默认名。
 func (st *Store) setAgyDefaultEffort(ctx context.Context, level string) (Defaults, error) {
 	level = strings.TrimSpace(level)
+	st = st.prepareAgyCatalog(ctx, false)
 	return st.editDefaults(ctx, func(s *object) error {
 		raw := nonBlank(s, "model")
 		cat := st.agyCatalog(ctx)

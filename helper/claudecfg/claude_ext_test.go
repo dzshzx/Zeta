@@ -138,7 +138,7 @@ exit 9
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []AgyPlugin{{Name: "cc-plugin-diff@builtin", Version: "1.0.0", Description: "/diff command", Enabled: true, Source: "builtin", Updatable: true}}
+	want := []AgyPlugin{{Name: "cc-plugin-diff@builtin", Version: "1.0.0", Description: "/diff command", Enabled: true, Source: "builtin"}}
 	if !slices.Equal(list, want) {
 		t.Fatalf("ListPlugins = %+v, want %+v", list, want)
 	}
@@ -169,8 +169,8 @@ exit 9
 		"plugin disable cc-plugin-diff@builtin",
 		"plugin install demo@market",
 		"plugin marketplace update market",
-		"plugin update --yes demo@market",
-		"plugin update --yes plain-plug",
+		"plugin update demo@market",
+		"plugin update plain-plug",
 		"plugin uninstall demo@market",
 	} {
 		if !strings.Contains(logText, home+"|"+cmd) {
@@ -210,7 +210,7 @@ func TestClaudePluginUpdateBuiltinOfflineAndArgGuard(t *testing.T) {
 	if _, err := s.UpdatePlugin(ctx, "demo@offline"); err != nil {
 		t.Fatalf("marketplace update 失败时不应阻断 plugin update：%v", err)
 	}
-	if len(calls) < 2 || strings.Join(calls[0], " ") != "marketplace update offline" || strings.Join(calls[1], " ") != "update --yes demo@offline" {
+	if len(calls) < 2 || strings.Join(calls[0], " ") != "marketplace update offline" || strings.Join(calls[1], " ") != "update demo@offline" {
 		t.Fatalf("离线市场回落调用序列不对：%v", calls)
 	}
 

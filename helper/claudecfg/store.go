@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/agycfg"
@@ -71,11 +72,12 @@ const defaultTimeout = time.Minute
 type Store struct {
 	relayModel string // 仅 withEffectiveModel 的请求副本持有本次读取的中转模型。
 	home       string
-	lang       string            // 结果里 Zeta 自己写的说明（工具权限页的工具说明、MCP 遮蔽与批量摘要）用这个语言，见 In
-	spec       *harnessSpec      // specs 里的一份
-	opts       Options           // 外层注入的中转与探测回调
-	agyProbe   *agyCatalogProber // 同一 Store 及其派生副本共享的 Antigravity 目录探测去重器
-	permMu     *sync.Mutex       // 同一 Store 及其 In/ForHarness 副本共享的权限读写串行锁
+	lang       string                 // 结果里 Zeta 自己写的说明（工具权限页的工具说明、MCP 遮蔽与批量摘要）用这个语言，见 In
+	spec       *harnessSpec           // specs 里的一份
+	opts       Options                // 外层注入的中转与探测回调
+	agyCat     *agystore.ModelCatalog // 仅 prepareAgyCatalog 的请求副本持有：进锁之前取好的 Antigravity 模型目录。
+	agyProbe   *agyCatalogProber      // 同一 Store 及其派生副本共享的 Antigravity 目录探测去重器
+	permMu     *sync.Mutex            // 同一 Store 及其 In/ForHarness 副本共享的权限读写串行锁
 }
 
 var fallbackPermMu sync.Mutex
