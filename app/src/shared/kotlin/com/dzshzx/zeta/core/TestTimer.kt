@@ -16,4 +16,7 @@ enum class TestTimer(val key: String) {
 
     /** 一轮结束后后台屏幕闲置多久睡下（AgentDisplaySlot，正式版 10 分钟）。 */
     AgentDisplayIdle("testTimerAgentDisplayIdleMs"),
+
+    /** 内置浏览器闲置多久收掉 WebView 和离屏窗口（AgentBrowser.IDLE_RELEASE_MS，正式版 15 分钟）。 */
+    BrowserIdle("testTimerBrowserIdleMs"),
 }
