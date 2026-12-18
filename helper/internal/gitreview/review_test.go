@@ -2,6 +2,7 @@ package gitreview
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -74,7 +75,7 @@ func (f fixture) read(q coreapi.ReviewQuery) coreapi.ReviewResult {
 	if q.Cwd == "" {
 		q.Cwd = f.dir
 	}
-	r, err := Read(q)
+	r, err := Read(context.Background(), q)
 	if err != nil {
 		f.t.Fatalf("read %+v: %v", q, err)
 	}
@@ -97,7 +98,7 @@ func TestRepositorySummary(t *testing.T) {
 		t.Fatalf("未检出分支时仍在仓库内：%+v", got)
 	}
 	q.Cwd = filepath.Dir(f.dir)
-	if _, err := Read(q); !errors.Is(err, noRepo) {
+	if _, err := Read(context.Background(), q); !errors.Is(err, noRepo) {
 		t.Fatalf("非仓库目录：%v", err)
 	}
 }
@@ -213,11 +214,11 @@ func TestSafetyAndLimits(t *testing.T) {
 	}
 	for _, q := range []coreapi.ReviewQuery{{Scope: "staged", Path: "../a"}, {Scope: "unstaged", Path: "/etc/passwd"}, {Scope: "uncommitted", Path: ".git/config"}, {Scope: "commit", Commit: "--help"}, {Scope: "branch", Base: "--help"}, {Scope: "uncommitted", Context: 1001}, {Scope: "status"}} {
 		q.Cwd = f.dir
-		if _, err := Read(q); err == nil {
+		if _, err := Read(context.Background(), q); err == nil {
 			t.Fatalf("应拒绝: %+v", q)
 		}
 	}
-	if _, err := Read(coreapi.ReviewQuery{Cwd: filepath.Dir(f.dir), Scope: "staged"}); !errors.Is(err, noRepo) {
+	if _, err := Read(context.Background(), coreapi.ReviewQuery{Cwd: filepath.Dir(f.dir), Scope: "staged"}); !errors.Is(err, noRepo) {
 		t.Fatalf("非仓库: %v", err)
 	}
 }
@@ -255,7 +256,7 @@ func TestDirectoryIsNotAFileAndRecreatedFileIsUnique(t *testing.T) {
 	f.git("commit", "-qm", "init")
 	f.git("rm", "--cached", "d/a")
 	f.write("d/a", "after\n")
-	if _, err := Read(coreapi.ReviewQuery{Scope: "uncommitted", Cwd: f.dir, Path: "d"}); err == nil {
+	if _, err := Read(context.Background(), coreapi.ReviewQuery{Scope: "uncommitted", Cwd: f.dir, Path: "d"}); err == nil {
 		t.Fatal("目录不能取代文件路径")
 	}
 	r := f.read(coreapi.ReviewQuery{Scope: "uncommitted"})

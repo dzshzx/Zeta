@@ -41,13 +41,9 @@ type repo struct {
 	env     []string
 }
 
-// Read 的入口只接收受限的比较范围、引用和路径，既不接收命令行也不接收任意 revision 表达式。
-func Read(q coreapi.ReviewQuery) (coreapi.ReviewResult, error) {
-	return ReadContext(context.Background(), q)
-}
-
-// ReadContext 与 Read 相同，并允许通过父上下文在客户端断开或退出时提前中止 git 子进程。
-func ReadContext(ctx context.Context, q coreapi.ReviewQuery) (coreapi.ReviewResult, error) {
+// Read 的入口只接收受限的比较范围、引用和路径，既不接收命令行也不接收任意 revision 表达式，
+// 并允许通过父上下文在客户端断开或退出时提前中止 git 子进程。
+func Read(ctx context.Context, q coreapi.ReviewQuery) (coreapi.ReviewResult, error) {
 	var result coreapi.ReviewResult
 	if len(q.Cwd) > 4096 || len(q.Path) > 4096 || !filepath.IsAbs(q.Cwd) || q.Context < 0 || q.Context > 1000 || (q.Path != "" && !validPath(q.Path)) {
 		return result, readError

@@ -197,7 +197,7 @@ func (s *Store) codexListPluginsFromConfig(cfg *object) []AgyPlugin {
 		}
 		if pluginName, marketplace, ok := splitCodexPluginID(id); ok {
 			item.Source = marketplace
-			item.Updatable = isValidPluginCLIArg(marketplace)
+			item.Updatable = isValidPluginCLIArg(id) && isValidPluginCLIArg(marketplace)
 			if fsutil.IsSafePathSegment(marketplace) && !hasControl(marketplace) &&
 				fsutil.IsSafePathSegment(pluginName) && !hasControl(pluginName) {
 				ver, desc := readCodexCachedPluginMeta(filepath.Join(cacheBase, marketplace, pluginName))

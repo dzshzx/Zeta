@@ -35,6 +35,19 @@ type claudePluginRaw struct {
 	Scope       string `json:"scope"`
 }
 
+func claudePluginUpdateTarget(arg string) (marketplace string, ok bool) {
+	if !isValidPluginCLIArg(arg) {
+		return "", false
+	}
+	if i := strings.LastIndexByte(arg, '@'); i >= 0 {
+		marketplace = arg[i+1:]
+		if strings.TrimSpace(marketplace) != marketplace || !isValidPluginCLIArg(marketplace) {
+			return "", false
+		}
+	}
+	return marketplace, true
+}
+
 func parseClaudePluginList(raw []byte) ([]AgyPlugin, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
@@ -64,13 +77,14 @@ func parseClaudePluginList(raw []byte) ([]AgyPlugin, error) {
 				source = strings.TrimSpace(it.Scope)
 			}
 		}
+		_, updatable := claudePluginUpdateTarget(name)
 		out = append(out, AgyPlugin{
 			Name:        name,
 			Version:     strings.TrimSpace(it.Version),
 			Description: cmp.Or(strings.TrimSpace(it.Description), strings.TrimSpace(it.Summary), strings.TrimSpace(it.DisplayName)),
 			Enabled:     it.Enabled,
 			Source:      source,
-			Updatable:   true,
+			Updatable:   updatable,
 		})
 	}
 	return out, nil
@@ -93,15 +107,13 @@ func (s *Store) claudePluginOp(ctx context.Context, verb, arg string, emptyErr e
 		return nil, locales.Err("cfgSkillBadName")
 	}
 	if verb == "update" {
-		if i := strings.LastIndexByte(arg, '@'); i >= 0 {
-			marketplace := arg[i+1:]
-			if strings.TrimSpace(marketplace) != marketplace || !isValidPluginCLIArg(marketplace) {
-				return nil, locales.Err("cfgSkillBadName")
-			}
-			// 内置市场无需也不支持远端刷新；其余市场刷新失败时不阻断后续 plugin update（本地/离线市场仍可直接更新）。
-			if !strings.EqualFold(marketplace, "builtin") {
-				_, _ = runClaudePluginCmd(ctx, s.Home(), "marketplace", "update", marketplace)
-			}
+		marketplace, ok := claudePluginUpdateTarget(arg)
+		if !ok {
+			return nil, locales.Err("cfgSkillBadName")
+		}
+		// 内置市场无需也不支持远端刷新；其余市场刷新失败时不阻断后续 plugin update（本地/离线市场仍可直接更新）。
+		if marketplace != "" && !strings.EqualFold(marketplace, "builtin") {
+			_, _ = runClaudePluginCmd(ctx, s.Home(), "marketplace", "update", marketplace)
 		}
 		if _, err := runClaudePluginCmd(ctx, s.Home(), "update", "--yes", arg); err != nil {
 			return nil, err
