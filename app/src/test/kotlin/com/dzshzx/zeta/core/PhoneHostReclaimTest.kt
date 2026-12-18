@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.phone.FakeAgentDisplay
 import com.dzshzx.zeta.phone.MainThread
 import com.dzshzx.zeta.phone.PhoneTools
+import com.dzshzx.zeta.phone.RecordingShell
 import com.dzshzx.zeta.phone.mcpToolCall
 import com.dzshzx.zeta.phone.testPhoneTools
 import com.dzshzx.zeta.phone.toolIsError
@@ -47,6 +48,8 @@ class PhoneHostReclaimTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private var now = 1_000_000L
     private val screens = AtomicInteger(10)
+    private val opened = CopyOnWriteArrayList<FakeAgentDisplay>()
+    private val shell = RecordingShell()
     private val transport = InMemoryHubTransport().installDefaultConvHandlers()
 
     /** 建过的手机工具，按先后。 */
@@ -68,7 +71,12 @@ class PhoneHostReclaimTest {
                     onScreenGone = onScreenGone,
                     isBusy = isBusy,
                     onChanged = onChanged,
-                    createDisplay = { FakeAgentDisplay(displayId = screens.incrementAndGet()) },
+                    shell = shell,
+                    createDisplay = {
+                        FakeAgentDisplay(displayId = screens.incrementAndGet()).also {
+                            opened += it
+                        }
+                    },
                 )
                 .also { created += it }
         }
@@ -214,6 +222,37 @@ class PhoneHostReclaimTest {
         assertEquals(listOf(PhoneHost.localBridgeKey("term-1")), bridgeKeys)
         assertTrue("本机客户端一次调用连一次，标识不变，随时会再来", localScreen.alive)
         assertSame(local, host.localBridgeSession("term-1"))
+    }
+
+    @Test
+    fun modelComingBackAfterTheReclaimIsToldInsteadOfTappingTheMainScreen() {
+        host.phoneFor("s-gone", "r-1").openScreen()
+        host.openBridged("term-1", "r-1") { false }.openScreen()
+        pass(LIMIT)
+        assertEquals("两块都到点收掉了", listOf(1, 1), opened.map { it.closeCalls })
+
+        val tap =
+            mcpToolCall(
+                "tap",
+                buildJsonObject {
+                    put("x", 100)
+                    put("y", 200)
+                },
+            )
+        for (phone in
+            listOf(
+                host.phoneFor("s-gone", "r-1"),
+                host.openBridged("term-1", "r-1") { false },
+            )) {
+            shell.commands.clear()
+            val reply = phone.handle(tap)
+            assertTrue(toolTextOf(reply), toolIsError(reply))
+            assertTrue(toolTextOf(reply), "后台屏幕已经关掉了" in toolTextOf(reply))
+            assertTrue("没点到主屏上：${shell.commands}", shell.commands.none { "input" in it })
+        }
+
+        val fresh = host.phoneFor("s-fresh", "r-1")
+        assertFalse("没用过后台屏幕的会话照常从主屏开始", fresh.onAgentDisplay)
     }
 
     @Test

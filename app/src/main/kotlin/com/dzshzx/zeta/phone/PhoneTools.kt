@@ -193,7 +193,7 @@ internal constructor(
     /** 当前屏幕是后台屏幕但它已经没了：返回给模型的说明。 */
     internal fun lostAgentDisplay(): String? =
         if (onAgentDisplay && screenRef?.alive != true) {
-            "后台屏幕已经关掉了（用户在 Zeta 里关的，或者同时开着的后台屏幕太多、这块被腾掉了）。要继续就用 open_app 重新打开应用；要看主屏用 screen 并传 display: main。"
+            "后台屏幕已经关掉了（用户在 Zeta 里关的，太久没用收掉了，或者同时开着的后台屏幕太多、这块被腾掉了）。要继续就用 open_app 重新打开应用；要看主屏用 screen 并传 display: main。"
         } else null
 
     /** 要操作当前屏幕之前：后台屏幕没了返回说明；在休眠就先唤醒（等到新画面出来）。 */
