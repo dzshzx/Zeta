@@ -258,17 +258,54 @@ class PhoneHostReclaimTest {
         assertTrue(bridgeKeys.isEmpty())
     }
 
+    /** 中枢的事件经它进来，找不到手上的对话。 */
+    private fun hubBridge(onReply: () -> Unit = {}) =
+        HubPhoneBridge(
+            phoneToolsEnabled = { true },
+            phoneRegistry = host,
+            main = MainHandler(),
+            resolveConversation = { null },
+            sendMcpReply = { _, _, _ -> onReply() },
+        )
+
+    private fun rekeyEvent(from: String, to: String) =
+        HubEvent(
+            type = "conv_rekey",
+            convId = "c-1",
+            backend = "r-1",
+            sessionId = to,
+            fromKey = from,
+            toKey = to,
+            raw = buildJsonObject {},
+        )
+
+    @Test
+    fun rekeyOfAnUnknownConversationLeavesThePhoneUnderTheNewKeyAlone() {
+        val phone = host.phoneFor("s-new", "r-1")
+        val screen = phone.openScreen()
+
+        hubBridge().handleEvent(rekeyEvent(from = "k-old", to = "s-new"))
+        settle()
+        assertEquals("旧号下没有登记：没什么可换的", 0, screen.closeCalls)
+        assertSame(phone, host.phoneFor("s-new", "r-1"))
+    }
+
+    @Test
+    fun rekeyOfAConversationLetGoMovesItsPhone() {
+        val phone = host.phoneFor("k-old", "r-1")
+        val screen = phone.openScreen()
+
+        hubBridge().handleEvent(rekeyEvent(from = "k-old", to = "s-new"))
+        settle()
+        assertTrue(screen.alive)
+        assertSame("重开会话要用新号找回原来那块屏", phone, host.phoneFor("s-new", "r-1"))
+        assertNotSame(phone, host.phoneFor("k-old", "r-1"))
+    }
+
     @Test
     fun closeNoticeDuringACallFromTheHubWaitsForItsReply() {
         val replies = AtomicInteger()
-        val bridge =
-            HubPhoneBridge(
-                phoneToolsEnabled = { true },
-                phoneRegistry = host,
-                main = MainHandler(),
-                resolveConversation = { null },
-                sendMcpReply = { _, _, _ -> replies.incrementAndGet() },
-            )
+        val bridge = hubBridge { replies.incrementAndGet() }
         fun event(type: String, payload: JsonObjectBuilder.() -> Unit) =
             HubEvent(
                 type = type,

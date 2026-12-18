@@ -305,7 +305,8 @@ internal class HubPhoneBridge(
             if (conv != null) {
                 conv.applyHubSession(event.sessionId.ifEmpty { to }, event.key, event.title)
             }
-            val phone = conv?.phoneSession ?: phoneRegistry?.phoneFor(from, event.backend)
+            // 旧号下没有登记时不能新建一份：换到新号下会顶掉并销毁那里正用着的
+            val phone = conv?.phoneSession ?: phoneRegistry?.registered(from)
             if (phone != null) {
                 phoneRegistry?.rekey(phone, from, to)
             }
