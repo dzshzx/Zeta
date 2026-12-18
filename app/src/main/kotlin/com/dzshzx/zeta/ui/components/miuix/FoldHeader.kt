@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,6 +27,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,14 +37,20 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
-import com.dzshzx.zeta.ui.components.breathing
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.mono
+import com.dzshzx.zeta.ui.components.sweeping
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-class WorkInk(val border: Color, val muted: Color, val icon: Color, val title: Color)
+class WorkInk(
+    val border: Color,
+    val muted: Color,
+    val icon: Color,
+    val title: Color,
+    val rail: Color,
+)
 
 @Composable
 fun rememberWorkInk(): WorkInk {
@@ -55,11 +63,24 @@ fun rememberWorkInk(): WorkInk {
             muted = ink.copy(alpha = if (dark) 0.56f else 0.52f),
             icon = ink.copy(alpha = if (dark) 0.50f else 0.45f),
             title = ink.copy(alpha = if (dark) 0.88f else 0.84f),
+            rail = ink.copy(alpha = if (dark) 0.14f else 0.10f),
         )
     }
 }
 
-private val HaloRadius = 10.dp
+private val HaloRadius = 9.dp
+
+/** 步骤一级标题行的图标槽宽（图标居中）和它到文字的距离。 */
+internal val StepGutter = 18.dp
+internal val StepGutterGap = 8.dp
+
+private val StepTextPad = 6.dp
+private val StepTitleLine = 18.sp
+
+/** 步骤一级标题行首行文字的高度连同上下留白：图标、竖线断开处都对着它的中线，下面还有小字时不跟着往下挪。 */
+@Composable
+internal fun stepLineHeight(): Dp =
+    with(LocalDensity.current) { StepTitleLine.toDp() } + StepTextPad * 2
 
 enum class FoldHeaderLevel(
     internal val minHeight: Dp,
@@ -68,7 +89,7 @@ enum class FoldHeaderLevel(
     internal val chevron: Dp,
 ) {
     Card(42.dp, 14.dp, 10.dp, 17.dp),
-    Step(34.dp, 0.dp, 8.dp, 14.dp),
+    Step(30.dp, 0.dp, 8.dp, 13.dp),
 }
 
 /**
@@ -100,8 +121,8 @@ fun FoldBlock(
 }
 
 /**
- * 可折叠块的标题行：15dp 图标、标题（[active] 时轻微呼吸）、[trailing]（用时、增删行数、跳转键），末尾是展开箭头 [Chevron]。 [expanded] 为 null
- * 时不画箭头（不能展开，或点了是跳到别处）；[onClick] 为 null 时整行不能点。图标平时是 [rememberWorkInk] 的图标色，[active] 时是主题色， 给了
+ * 可折叠块的标题行：15dp 图标、标题（[active] 时有一道高光扫过）、[trailing]（用时、增删行数、跳转键），末尾是展开箭头 [Chevron]。 [expanded] 为
+ * null 时不画箭头（不能展开，或点了是跳到别处）；[onClick] 为 null 时整行不能点。图标平时是 [rememberWorkInk] 的图标色，[active] 时是主题色， 给了
  * [iconTint] 时用它；[icon] 为 null 时不占图标位。[bullet] 时改画一个小圆点。[hint] 是标题下面的一行小字（路径、命令），[hintFromEnd]
  * 时放不下先省略开头，[hintMono] 时用等宽字，颜色可用 [hintColor] 换。[halo] 时图标后面衬一圈淡色（在跑、失败）。
  */
@@ -135,6 +156,7 @@ fun FoldHeaderRow(
                     .clickable(onClickLabel = label, onClick = onClick)
             else -> Modifier.clickable(onClickLabel = label, onClick = onClick)
         }
+    val step = level == FoldHeaderLevel.Step
     Row(
         modifier =
             modifier
@@ -153,28 +175,38 @@ fun FoldHeaderRow(
                     Modifier.drawBehind {
                         drawCircle(tint.copy(alpha = 0.12f), radius = HaloRadius.toPx())
                     }
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = ring.size(15.dp).padding(if (halo) 1.dp else 0.dp),
-                tint = tint,
-            )
-            Spacer(Modifier.width(10.dp))
+            if (step) {
+                Box(
+                    Modifier.align(Alignment.Top).size(StepGutter, stepLineHeight()).then(ring),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, null, Modifier.size(if (halo) 12.dp else 13.5.dp), tint)
+                }
+                Spacer(Modifier.width(StepGutterGap))
+            } else {
+                Icon(icon, null, Modifier.size(15.dp), tint)
+                Spacer(Modifier.width(10.dp))
+            }
         } else if (bullet) {
-            Box(Modifier.size(5.dp).background(iconTint.takeOrElse { ink.icon }, CircleShape))
-            Spacer(Modifier.width(10.dp))
+            Box(
+                Modifier.align(Alignment.Top).height(stepLineHeight()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(5.dp).background(iconTint.takeOrElse { ink.icon }, CircleShape))
+            }
+            Spacer(Modifier.width(8.dp))
         }
-        val small = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 16.sp)
+        val small = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp, lineHeight = 15.sp)
         FoldHeaderTitle(
             title = title,
             hint = hint,
             hintStyle =
-                (if (hintMono) small.mono(fontSize = 11.5.sp) else small).copy(
+                (if (hintMono) small.mono(fontSize = 11.sp) else small).copy(
                     color =
                         hintColor.takeOrElse { ink.title.copy(alpha = ink.title.alpha * 0.85f) },
                 ),
             hintFromEnd = hintFromEnd,
-            color = if (active) ink.title else ink.muted,
+            color = ink.muted,
             active = active,
         )
         trailing?.invoke(this)
@@ -191,7 +223,7 @@ private fun RowScope.FoldHeaderTitle(
     color: Color,
     active: Boolean,
 ) {
-    val style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp)
+    val style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp, lineHeight = StepTitleLine)
     if (hint.isEmpty()) {
         Text(
             text = title,
@@ -199,18 +231,18 @@ private fun RowScope.FoldHeaderTitle(
             color = color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).breathing(active),
+            modifier = Modifier.weight(1f).sweeping(active, rememberWorkInk().title),
         )
         return
     }
-    Column(modifier = Modifier.weight(1f).padding(vertical = 5.dp)) {
+    Column(modifier = Modifier.weight(1f).padding(vertical = StepTextPad)) {
         Text(
             text = title,
             style = style,
             color = color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.breathing(active),
+            modifier = Modifier.sweeping(active, rememberWorkInk().title),
         )
         Text(
             text = hint,

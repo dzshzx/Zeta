@@ -1,8 +1,11 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -31,7 +34,7 @@ private const val MONO_BLOCK_MAX_CHARS = 4000
 /**
  * 等宽块：卡片或对话框里一段原样显示的等宽文字（工具调用的参数、权限确认里的命令、选项的预览、SSH 公钥）。外框是内嵌块（[nestedBlock]），字号和留白跟思考里的 Markdown
  * 代码块一样；折行行为跟随全局设置 [LocalWrapLines]（开启时按宽度折行，关闭时块内横向滚），高过 [MonoBlockMaxHeight]
- * 时上下滚，还有内容的那一头渐隐。能选中。给了 [title] 时顶上多一行：小标题和复制键。
+ * 时上下滚，还有内容的那一头渐隐。能选中。给了 [title] 时顶上多一行：小标题和复制键。[onPage] 时直接画在页面底色上（[pageBlock]）：带标题的描边，不带的是卡片色实底。
  */
 @Composable
 fun MonoBlock(
@@ -40,15 +43,17 @@ fun MonoBlock(
     containerColor: Color = Color.Unspecified,
     tail: Boolean = false,
     title: String? = null,
+    onPage: Boolean = false,
 ) {
     val wrap = LocalWrapLines.current
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
     val fadeColor =
-        if (containerColor.isSpecified && !LocalOnGlassPanel.current) {
-            nestedBlockCompositeColor(containerColor)
-        } else {
-            Color.Unspecified
+        when {
+            onPage -> if (title == null) cardSurfaceColor() else baseSurfaceColor()
+            containerColor.isSpecified && !LocalOnGlassPanel.current ->
+                nestedBlockCompositeColor(containerColor)
+            else -> Color.Unspecified
         }
     val textModifier =
         Modifier.overflowFade(vertical, fadeColor)
@@ -57,10 +62,12 @@ fun MonoBlock(
             .padding(
                 start = 14.dp,
                 end = 14.dp,
-                top = if (title == null) 11.dp else 0.dp,
-                bottom = 11.dp,
+                top = if (title == null) 11.dp else 9.dp,
+                bottom = if (title == null) 11.dp else 10.dp,
             )
-    Column(modifier.fillMaxWidth().nestedBlock()) {
+    val surface =
+        if (onPage) Modifier.pageBlock(outlined = title != null) else Modifier.nestedBlock()
+    Column(modifier.fillMaxWidth().then(surface)) {
         if (title != null) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 2.dp),
@@ -73,6 +80,12 @@ fun MonoBlock(
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
+            Box(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+                    .height(0.5.dp)
+                    .background(rememberWorkInk().border),
+            )
         }
         ProvideSelectionScrollViewport(
             scrollable = vertical,

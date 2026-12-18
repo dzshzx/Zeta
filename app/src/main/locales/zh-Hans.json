@@ -220,6 +220,15 @@
   "@chatFailed": {
     "description": "步骤失败的标记（读屏说明）。"
   },
+  "chatEarlierSteps": "前面还有 {count} 步",
+  "@chatEarlierSteps": {
+    "description": "工作组在跑、自动展开时只列最近几行，顶上这一行点开看全部。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "chatMoreSteps": "另外 {count} 项",
   "@chatMoreSteps": {
     "description": "时间轴上合并的一行展开后，前几项下面点开其余项的按钮。",

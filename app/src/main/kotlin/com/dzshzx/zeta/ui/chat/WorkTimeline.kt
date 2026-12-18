@@ -9,7 +9,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -18,7 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.DiffHunk
@@ -34,7 +33,10 @@ import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.LinkText
+import com.dzshzx.zeta.ui.components.miuix.StepGutter
+import com.dzshzx.zeta.ui.components.miuix.StepGutterGap
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
+import com.dzshzx.zeta.ui.components.miuix.stepLineHeight
 
 /**
  * 时间轴上的一行：一步，或相邻的几步同类操作合成的一行（[act] 非空）。合并与标题规则同 `hub/chat/items/timeline.go`，两边都跑
@@ -153,14 +155,15 @@ internal enum class StepPlace {
     Nested,
 }
 
-/** 展开的内容离左缘多远：时间轴上对齐标题文字（图标 15 加间距 10），别处与标题行同宽。 */
+/** 展开的内容离左缘多远：时间轴上对齐标题文字（让出图标槽），别处与标题行同宽。 */
 internal val StepPlace.bodyStart: Dp
     get() = if (this == StepPlace.Timeline) TimelineInset else 0.dp
 
-internal val TimelineInset = 25.dp
-private val TimelineRailX = 7.5.dp
-private val TimelineIconGap = 11.dp
+internal val TimelineInset = StepGutter + StepGutterGap
 private const val MergedPreview = 3
+
+/** 自动展开着的时候最多列最后几行，再早的收在顶上一行里：长任务一路跑下来不铺满几屏。 */
+private const val LiveRows = 8
 
 /** 一个工作组里各行的展开状态，按步骤标识记：一步做完并进合并行时，正展开着的不丢。 */
 @Stable
@@ -221,24 +224,44 @@ internal fun WorkTimeline(
     folds: WorkFolds,
     onOpenSubagent: ((String) -> Unit)?,
     liveThinkingText: ((ThinkingStep) -> String)?,
+    live: Boolean = false,
+    onShowAll: () -> Unit = {},
 ) {
     val rows = remember(steps) { timelineRows(steps) }
+    val earlier = if (live) rows.size - LiveRows else 0
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        if (earlier > 1) {
+            TimelineNode(above = true, below = true, icon = false) {
+                LinkText(
+                    text = Strings.chatEarlierSteps(rows.take(earlier).sumOf { it.steps.size }),
+                    onClick = onShowAll,
+                    modifier = Modifier.padding(start = TimelineInset),
+                )
+            }
+        }
         rows.forEachIndexed { index, row ->
+            if (earlier > 1 && index < earlier) return@forEachIndexed
             key(row.id.ifEmpty { index }) {
-                TimelineNode(above = true, below = index < rows.lastIndex) { header ->
+                TimelineNode(
+                    above = true,
+                    below = index < rows.lastIndex,
+                    halo = !row.merged && row.steps.first().highlighted(),
+                ) {
                     if (row.merged) {
-                        MergedStepRow(row, folds, onOpenSubagent, header)
+                        MergedStepRow(row, folds, onOpenSubagent)
                     } else {
                         val step = row.steps.first()
+                        // 正在想的那一步自己露出最近几行；点它看全文
+                        val tail =
+                            live && step is ThinkingStep && step.running && !folds.isOpen(step.id)
                         WorkStepRow(
                             step = step,
-                            expanded = folds.isOpen(step.id),
-                            onExpandedChange = { folds.set(step.id, it) },
+                            expanded = tail || folds.isOpen(step.id),
+                            onExpandedChange = { folds.set(step.id, tail || it) },
                             onOpenSubagent = onOpenSubagent,
                             liveThinkingText = liveThinkingText,
                             place = StepPlace.Timeline,
-                            headerModifier = header,
+                            tail = tail,
                         )
                     }
                 }
@@ -247,27 +270,36 @@ internal fun WorkTimeline(
     }
 }
 
-/** 给一行画上下两段竖线，在图标处断开。[content] 拿到的修饰符要加在标题行上，竖线按它的高度找图标的位置。 */
+/** 图标要衬一圈淡色的步骤：在跑的和失败的。 */
+internal fun WorkStep.highlighted(): Boolean =
+    running || (this is ToolStep && status == ToolStatus.Failed)
+
+/** 给一行画上下两段竖线，在图标处断开（[icon] 为假时连着画下来）；图标的位置由标题首行定（[stepLineHeight]），和下面展开了多少无关。 */
 @Composable
 internal fun TimelineNode(
     above: Boolean,
     below: Boolean,
-    content: @Composable (Modifier) -> Unit,
+    halo: Boolean = false,
+    icon: Boolean = true,
+    content: @Composable () -> Unit,
 ) {
-    var headerHeight by remember { mutableFloatStateOf(0f) }
-    val color = rememberWorkInk().border
+    val color = rememberWorkInk().rail
+    val center = stepLineHeight() / 2
     Box(
         Modifier.fillMaxWidth().drawBehind {
-            val center = headerHeight / 2
-            if (center <= 0f) return@drawBehind
-            val x = TimelineRailX.toPx()
-            val gap = TimelineIconGap.toPx()
+            val x = StepGutter.toPx() / 2
             val width = 1.dp.toPx()
-            if (above) drawLine(color, Offset(x, 0f), Offset(x, center - gap), width)
-            if (below) drawLine(color, Offset(x, center + gap), Offset(x, size.height), width)
+            fun rail(from: Float, to: Float) {
+                if (to > from)
+                    drawLine(color, Offset(x, from), Offset(x, to), width, StrokeCap.Round)
+            }
+            if (!icon) return@drawBehind rail(0f, size.height)
+            val gap = (if (halo) 11.5.dp else 10.25.dp).toPx()
+            if (above) rail(0f, center.toPx() - gap)
+            if (below) rail(center.toPx() + gap, size.height)
         },
     ) {
-        content(Modifier.onSizeChanged { headerHeight = it.height.toFloat() })
+        content()
     }
 }
 
@@ -276,7 +308,6 @@ private fun MergedStepRow(
     row: TimelineRow,
     folds: WorkFolds,
     onOpenSubagent: ((String) -> Unit)?,
-    headerModifier: Modifier,
 ) {
     val open = folds.rowOpen(row)
     val diffs = row.steps.mapNotNull { (it as? ToolStep)?.diff }
@@ -290,7 +321,6 @@ private fun MergedStepRow(
                 title = row.titleSaid(),
                 expanded = open,
                 onClick = { folds.setRow(row, !open) },
-                modifier = headerModifier,
                 level = FoldHeaderLevel.Step,
             ) {
                 if (diffs.isNotEmpty()) {

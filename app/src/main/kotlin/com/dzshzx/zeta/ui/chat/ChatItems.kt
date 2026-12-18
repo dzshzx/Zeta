@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -36,9 +37,14 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -73,7 +79,6 @@ import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
-import com.dzshzx.zeta.ui.components.breathing
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
@@ -90,13 +95,17 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.StepGutter
+import com.dzshzx.zeta.ui.components.miuix.StepGutterGap
 import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
+import com.dzshzx.zeta.ui.components.miuix.stepLineHeight
 import com.dzshzx.zeta.ui.components.rememberNow
+import com.dzshzx.zeta.ui.components.sweeping
 import com.dzshzx.zeta.ui.components.userBubble
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.FindableText
@@ -611,7 +620,7 @@ fun WorkCard(
 
 /**
  * 一组连续的思考与工具调用，不画外框：默认折叠成左对齐的一行摘要（下面露出思考预览和改了哪些文件），点开是逐步的时间轴（[WorkTimeline]）。 给了 [onOpenSubagent]
- * 时，点启动步骤进入子代理页。带图的启动步骤先展开，进入子代理的链接放在详情里。
+ * 时，点启动步骤进入子代理页。带图的启动步骤先展开，进入子代理的链接放在详情里。 [live] 是这一轮还停在这一组（它是对话的最后一项、回合没结束）：没点过时自动展开。
  */
 @Composable
 fun WorkGroup(
@@ -621,8 +630,11 @@ fun WorkGroup(
     onOpenSubagent: ((String) -> Unit)? = null,
     inset: Dp = LocalChatItemInsets.current.card,
     liveThinkingText: ((ThinkingStep) -> String)? = null,
+    live: Boolean = false,
 ) {
-    var expanded by rememberSaveable(item.id) { mutableStateOf(expandedByDefault) }
+    // 没点过时跟着进展走：这一轮还在这一组里干活时展开，开始回答就收起。直接在组合里推出来，和回答出现落在同一帧
+    var chosen by rememberSaveable(item.id) { mutableStateOf<Boolean?>(null) }
+    val expanded = chosen ?: (expandedByDefault || live)
     val folds = rememberWorkFolds(item.id)
     val running = item.steps.lastOrNull { it.running }
     val toolCount = item.steps.count { it is ToolStep }
@@ -635,7 +647,11 @@ fun WorkGroup(
     val open = expandable && expanded
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 4.dp)) {
         // 竖线从摘要行的图标接下来；只有一段思考时下面没有时间轴
-        TimelineNode(above = false, below = open && singleFinishedThinking == null) { header ->
+        TimelineNode(
+            above = false,
+            below = open && singleFinishedThinking == null,
+            halo = running != null,
+        ) {
             WorkSummaryRow(
                 title =
                     rememberWorkGroupTitle(
@@ -649,8 +665,7 @@ fun WorkGroup(
                 icon = if (toolCount == 0) ZetaIcons.Lightbulb else workIcon(running),
                 running = running,
                 expanded = expanded.takeIf { expandable },
-                onToggle = { expanded = !expanded },
-                modifier = header,
+                onToggle = { chosen = !expanded },
             )
         }
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
@@ -663,7 +678,14 @@ fun WorkGroup(
                     )
                 }
             } else {
-                WorkTimeline(item.steps, folds, onOpenSubagent, liveThinkingText)
+                WorkTimeline(
+                    item.steps,
+                    folds,
+                    onOpenSubagent,
+                    liveThinkingText,
+                    live = live && chosen == null,
+                    onShowAll = { chosen = true },
+                )
             }
         }
         AnimatedVisibility(visible = !open, enter = FoldEnter, exit = FoldExit) {
@@ -674,14 +696,14 @@ fun WorkGroup(
                     toolCount = toolCount,
                     onExpand = { stepId ->
                         if (stepId != null) folds.set(stepId, true)
-                        expanded = true
+                        chosen = true
                     },
                 )
                 CollapsedFileChanges(
                     item.steps,
                     onShowAll = {
                         folds.openChanges(item.steps)
-                        expanded = true
+                        chosen = true
                     },
                 )
             }
@@ -697,7 +719,6 @@ private fun WorkSummaryRow(
     running: WorkStep?,
     expanded: Boolean?,
     onToggle: () -> Unit,
-    modifier: Modifier,
 ) {
     val press =
         if (expanded == null) Modifier
@@ -708,23 +729,28 @@ private fun WorkSummaryRow(
                     onClick = onToggle,
                 )
     Row(
-        modifier = modifier.fillMaxWidth().heightIn(min = 36.dp).then(press),
+        modifier = Modifier.fillMaxWidth().heightIn(min = stepLineHeight()).then(press),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(15.dp),
-            tint = if (running != null) MiuixTheme.colorScheme.primary else rememberWorkInk().icon,
-        )
-        Spacer(Modifier.width(10.dp))
+        Box(Modifier.width(StepGutter), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(14.5.dp),
+                tint =
+                    if (running != null) MiuixTheme.colorScheme.primary else rememberWorkInk().icon,
+            )
+        }
+        Spacer(Modifier.width(StepGutterGap))
         Text(
             text = title,
             style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
             color = rememberWorkInk().muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false).breathing(running != null),
+            modifier =
+                Modifier.weight(1f, fill = false)
+                    .sweeping(running != null, rememberWorkInk().title),
         )
         if (running != null) StepElapsedLabel(running)
         if (expanded != null) Chevron(expanded, size = FoldHeaderLevel.Step.chevron)
@@ -798,15 +824,17 @@ private fun CollapsedThinkingPreview(
                 .clickable(onClickLabel = Strings.chatExpand(), onClick = onClick)
                 .padding(start = if (showIcon) 0.dp else TimelineInset, bottom = 8.dp),
         verticalAlignment = if (showIcon) Alignment.CenterVertically else Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(StepGutterGap),
     ) {
         if (showIcon) {
-            Icon(
-                imageVector = ZetaIcons.Lightbulb,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint = ink.icon,
-            )
+            Box(Modifier.width(StepGutter), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = ZetaIcons.Lightbulb,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.5.dp),
+                    tint = ink.icon,
+                )
+            }
         }
         Text(
             text = text,
@@ -1043,12 +1071,15 @@ internal fun WorkStepRow(
     onExpandedChange: (Boolean) -> Unit,
     onOpenSubagent: ((String) -> Unit)?,
     place: StepPlace,
-    headerModifier: Modifier = Modifier,
+    tail: Boolean = false,
     liveThinkingText: ((ThinkingStep) -> String)? = null,
 ) {
     if (step is ToolStep && step.diff != null) {
-        return FileEditStepRow(step, step.diff, expanded, onExpandedChange, place, headerModifier)
+        return FileEditStepRow(step, step.diff, expanded, onExpandedChange, place)
     }
+    // 想完的那一刻就收起：动画放完之前还只画尾部，不然会先闪出全文再收
+    val shownTail = remember(step.id) { mutableStateOf(tail) }
+    if (expanded) shownTail.value = tail
     val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     val summary = stepSummary(step)
     val detail = rememberWorkStepDetail(step, expanded, liveThinkingText)
@@ -1076,7 +1107,6 @@ internal fun WorkStepRow(
                     expanded = expanded,
                     subagent = subagent.takeIf { images.isEmpty() },
                     place = place,
-                    modifier = headerModifier,
                     onToggle = { onExpandedChange(!expanded) },
                 )
             }
@@ -1086,7 +1116,9 @@ internal fun WorkStepRow(
             LinkText(Strings.chatViewSubagentSteps(), onClick = { subagent(step.id) })
         }
         if (filePath.isNotBlank()) FilePathBar(path = filePath, inset = 0.dp)
-        if (step is ToolStep && step.look.act == "run") {
+        if (shownTail.value && step is ThinkingStep) {
+            ThinkingTail(step, liveThinkingText ?: { it.text })
+        } else if (step is ToolStep && step.look.act == "run") {
             CommandDetail(step, detail, rememberToolDetailData(step, load = expanded), place)
         } else if (detail.isNotBlank()) {
             WorkStepDetail(step, detail, place)
@@ -1150,7 +1182,12 @@ private fun LiveCommandOutputBlock(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SmallNote(TaskLabels.outputHeader(totalBytes, truncated))
-        MonoBlock(text, containerColor = place.backdrop(), tail = true)
+        MonoBlock(
+            text,
+            containerColor = place.backdrop(),
+            tail = true,
+            onPage = place != StepPlace.Flat,
+        )
     }
 }
 
@@ -1251,7 +1288,6 @@ private fun WorkStepHeaderRow(
     expanded: Boolean,
     subagent: ((String) -> Unit)?,
     place: StepPlace,
-    modifier: Modifier,
     onToggle: () -> Unit,
 ) {
     val tool = step as? ToolStep
@@ -1265,10 +1301,9 @@ private fun WorkStepHeaderRow(
         hintMono = tool?.look?.act == "run" && tool.resultCode.isEmpty(),
         hintColor =
             if (failed && outcome.isNotEmpty()) MiuixTheme.colorScheme.error else Color.Unspecified,
-        halo = place == StepPlace.Timeline && (failed || step.running),
+        halo = place == StepPlace.Timeline && step.highlighted(),
         bullet = place == StepPlace.Nested,
         iconTint = place.iconTint(step),
-        modifier = modifier,
         expanded = expanded.takeIf { subagent == null && expandable },
         onClick =
             when {
@@ -1290,7 +1325,8 @@ private fun WorkStepHeaderRow(
 private fun rememberStepElapsed(step: WorkStep): String? {
     val now = if (step.running && step.startedAt > 0L) rememberNow() else 0L
     val ms = step.elapsedMs(now) ?: return null
-    if (!step.running && ms < 1_000L) return null
+    // 很快做完的不闪一下用时
+    if (ms < (if (step.running) 3_000L else 1_000L)) return null
     return formatElapsed(ms)
 }
 
@@ -1362,9 +1398,51 @@ private fun CommandDetail(step: ToolStep, detail: String, data: ToolDetailData?,
             else -> detail.removePrefix(data?.head.orEmpty()).trim()
         }
     if (command.isNotEmpty()) {
-        MonoBlock(command, containerColor = place.backdrop(), title = Strings.tasksCommand())
+        MonoBlock(
+            command,
+            containerColor = place.backdrop(),
+            title = Strings.tasksCommand(),
+            onPage = place != StepPlace.Flat,
+        )
     }
-    if (output.isNotEmpty()) MonoBlock(output, containerColor = place.backdrop())
+    if (output.isNotEmpty())
+        MonoBlock(output, containerColor = place.backdrop(), onPage = place != StepPlace.Flat)
+}
+
+private const val ThinkingTailLines = 4
+
+/** 正在想的内容只露最后几行：底端对齐，超出的从顶上裁掉，裁口渐隐到页面底色。高度封顶，想得再多也不推着页面往上跑。 */
+@Composable
+private fun ThinkingTail(step: ThinkingStep, text: (ThinkingStep) -> String) {
+    val state = remember(step.id) { StreamingMarkdownState() }
+    DisposableEffect(state) {
+        state.attachContent()
+        onDispose { state.detachContent() }
+    }
+    val maxHeight = with(LocalDensity.current) { 19.sp.toDp() } * ThinkingTailLines
+    val page = baseSurfaceColor()
+    Box(
+        Modifier.fillMaxWidth().heightIn(max = maxHeight).clipToBounds().drawWithContent {
+            drawContent()
+            if (size.height >= maxHeight.toPx() - 1f) {
+                val fade = size.height * 0.4f
+                drawRect(
+                    Brush.verticalGradient(0f to page, 1f to page.copy(alpha = 0f), endY = fade),
+                    size = Size(size.width, fade),
+                )
+            }
+        },
+    ) {
+        Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Bottom, unbounded = true)) {
+            StreamingMarkdown(
+                state = state,
+                contentProvider = { text(step) },
+                isStreaming = true,
+                tone = MarkdownTone.Thinking,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
 @Composable
@@ -1378,6 +1456,6 @@ private fun WorkStepDetail(step: WorkStep, detail: String, place: StepPlace) {
             )
         }
     } else {
-        MonoBlock(detail, containerColor = place.backdrop())
+        MonoBlock(detail, containerColor = place.backdrop(), onPage = place != StepPlace.Flat)
     }
 }
