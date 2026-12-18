@@ -104,3 +104,7 @@ value = "tok-c-v1"
 [[values]]
 kind = "多工具账号切换与槽位测试里的假凭据（helper/accounts/codex/codex_test.go）"
 value = "tok-v2-refreshed"
+
+[[values]]
+kind = "语音识别回环测试的假密钥（hub/speech/speech_test.go）"
+value = "sk-test-0123456789"
