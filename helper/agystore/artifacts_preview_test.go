@@ -9,6 +9,10 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
+func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
+	return ReadArtifactWithContext(agyDir, sessionID, name, "", "")
+}
+
 func TestArtifactsHTMLPDFSVG(t *testing.T) {
 	agyDir := t.TempDir()
 	sid := "11111111-1111-1111-1111-111111111111"

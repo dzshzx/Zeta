@@ -5,8 +5,6 @@ import (
 	"io"
 )
 
-const anchorStackBufBytes = 512
-
 // FileAnchors 保存已扫描文件前缀 [0, offset) 的头尾内容锚点，
 // 用于在同 inode、甚至同 size/mtime 条件下识别文件截断、原子替换或原地覆写。
 //
@@ -147,18 +145,9 @@ func ReadExactAt(r io.ReaderAt, length, offset int64) ([]byte, bool) {
 }
 
 // EqualAt 判断 r 从 offset 起的 len(want) 字节是否与 want 完全一致；want 为空时返回 true。
-// 不超过 anchorStackBufBytes 时使用栈上缓冲区，避免高频缓存校验产生堆分配。
 func EqualAt(r io.ReaderAt, offset int64, want []byte) bool {
 	if len(want) == 0 {
 		return true
-	}
-	if r == nil || offset < 0 {
-		return false
-	}
-	if len(want) <= anchorStackBufBytes {
-		var buf [anchorStackBufBytes]byte
-		n, err := r.ReadAt(buf[:len(want)], offset)
-		return n == len(want) && (err == nil || err == io.EOF) && bytes.Equal(buf[:n], want)
 	}
 	got, ok := ReadExactAt(r, int64(len(want)), offset)
 	return ok && bytes.Equal(got, want)

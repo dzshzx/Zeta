@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -124,15 +123,11 @@ func (r *ArtifactReader) List(agyDir, sessionID string) []ArtifactInfo {
 	return out
 }
 
-// ReadArtifact 读取单份文字或 HTML 产物，拒绝路径穿越与指向 brain/<sessionID> 之外的符号链接，
+// ReadArtifactWithContext 读取单份文字或 HTML 产物，拒绝路径穿越与指向 brain/<sessionID> 之外的符号链接，
 // Markdown/纯文本/CSV 最多读取 512 KiB，HTML 最多读取 4 MiB（截在完整的字上）。
 // 图片、SVG、PDF、音视频、压缩包和认不出的二进制只给种类和大小，不带正文：图片/SVG 按 ArtifactInfo.Image 另取，其余按 Path 流式下载。
-func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
-	return ReadArtifactWithContext(agyDir, sessionID, name, "", "")
-}
-
-// ReadArtifactWithContext 同 ReadArtifact，并为 Markdown 产物结合产物目录、对话 cwd 与 home 改写本地文件链接、
-// 嵌入式本地图片（光栅与 SVG）及交互小网页标记，同时在 ImageVersions 中填入本地图片的磁盘版本串。
+// Markdown 产物会结合产物目录、对话 cwd 与 home 改写本地文件链接、嵌入式本地图片（光栅与 SVG）及交互小网页标记，
+// 并在 ImageVersions 中填入本地图片的磁盘版本串。
 func ReadArtifactWithContext(agyDir, sessionID, name, cwd, home string) (ArtifactContent, error) {
 	target, info, err := artifactFile(agyDir, sessionID, name)
 	if err != nil {
@@ -184,7 +179,7 @@ func ReadArtifactWithContext(agyDir, sessionID, name, cwd, home string) (Artifac
 }
 
 func artifactVersion(info os.FileInfo) string {
-	return strconv.FormatInt(info.ModTime().UnixNano(), 36) + "-" + strconv.FormatInt(info.Size(), 36)
+	return sessionproto.FormatFileVersion(info.ModTime().UnixNano(), info.Size())
 }
 
 func artifactFile(agyDir, sessionID, name string) (string, os.FileInfo, error) {

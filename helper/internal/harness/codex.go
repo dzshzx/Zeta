@@ -59,9 +59,7 @@ func (codexHarness) Launch(e *Env, args []string, env map[string]string) ([]stri
 }
 
 func (codexHarness) RelayOps(home string) claudecfg.RelayOps {
-	ops := relayOpsFor(codex.RelayProvider(), home)
-	ops.WithModelLock = func(fn func() error) error { return codex.WithModelLock(home, fn) }
-	return ops
+	return relayOpsFor(codex.RelayProvider(), home)
 }
 
 func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
@@ -223,7 +221,7 @@ func (codexHarness) DeleteUnrecorded(e *Env, id string) (DeletedRecord, bool, er
 		return DeletedRecord{}, false, nil
 	}
 	had, err := codexstore.Delete(dir, id)
-	e.invalidateCodexPaths(paths)
+	e.codexSubagentCache().Invalidate(paths...)
 	return DeletedRecord{File: filesList[0], Dir: had}, true, err
 }
 
@@ -303,12 +301,12 @@ func (r codexRecord) Delete(e *Env) (DeletedRecord, error) {
 	}
 	if r.id == "" || dir == "" {
 		paths := collectCodexPathVariants(r.path)
-		e.invalidateCodexPaths(paths)
+		e.codexSubagentCache().Invalidate(paths...)
 		return DeletedRecord{File: r.path}, nil
 	}
 	paths := e.prepareCodexSessionInvalidation(dir, r.id, r.path)
 	had, err := codexstore.Delete(dir, r.id)
-	e.invalidateCodexPaths(paths)
+	e.codexSubagentCache().Invalidate(paths...)
 	return DeletedRecord{File: r.path, Dir: had}, err
 }
 
@@ -354,57 +352,41 @@ func (e *Env) prepareCodexSessionInvalidation(codexDir, sessionID, extraPath str
 		addDir(codexstore.Dir(e.Home))
 	}
 
-	tree := e.peekCodexAgentTree()
-	subCache := e.peekCodexSubagentCache()
+	tree, subCache := e.codexCaches()
 	cachedPaths := subCache.CachedPaths()
-	if tree == nil && len(cachedPaths) == 0 {
-		return paths
-	}
 	for _, d := range dirs {
-		var seedPaths []string
+		for _, p := range tree.InvalidateSession(d, sessionID) {
+			add(p)
+		}
+		// 找同号记录要遍历整个会话目录，只为清子线程缓存；缓存是空的就不找。
+		if len(cachedPaths) == 0 {
+			continue
+		}
+		var seeds []string
 		if codexstore.IsSessionID(sessionID) {
-			seedPaths = codexstore.RecordsNamed(d, sessionID)
-			for _, p := range seedPaths {
+			seeds = codexstore.RecordsNamed(d, sessionID)
+			for _, p := range seeds {
 				add(p)
 			}
 		}
-		if tree != nil {
-			treePaths, _ := tree.InvalidateSession(d, sessionID)
-			for _, p := range treePaths {
-				add(p)
+		var remaining []string
+		for _, p := range cachedPaths {
+			if !seen[p] {
+				remaining = append(remaining, p)
 			}
 		}
-		if len(cachedPaths) > 0 {
-			var remaining []string
-			for _, p := range cachedPaths {
-				if !seen[p] {
-					remaining = append(remaining, p)
-				}
-			}
-			if len(remaining) > 0 {
-				seeds := slices.Clone(seedPaths)
-				if extraPath != "" && !slices.Contains(seeds, extraPath) {
-					seeds = append(seeds, extraPath)
-				}
-				for _, p := range codexstore.DiscoverCachedTreePaths(d, sessionID, seeds, paths, remaining) {
-					add(p)
-				}
-			}
+		if len(remaining) == 0 {
+			continue
+		}
+		if extraPath != "" && !slices.Contains(seeds, extraPath) {
+			seeds = append(seeds, extraPath)
+		}
+		for _, p := range codexstore.DiscoverCachedTreePaths(d, sessionID, seeds, paths, remaining) {
+			add(p)
 		}
 	}
-	if subCache != nil && len(paths) > 0 {
-		subCache.Invalidate(paths...)
-	}
+	subCache.Invalidate(paths...)
 	return paths
-}
-
-func (e *Env) invalidateCodexPaths(paths []string) {
-	if e == nil || len(paths) == 0 {
-		return
-	}
-	if subCache := e.peekCodexSubagentCache(); subCache != nil {
-		subCache.Invalidate(paths...)
-	}
 }
 
 func (r codexRecord) SessionID() string { return r.id }

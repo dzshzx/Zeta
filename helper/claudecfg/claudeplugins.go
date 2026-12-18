@@ -1,10 +1,8 @@
 package claudecfg
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"os"
 	"strings"
 
@@ -49,19 +47,9 @@ func claudePluginUpdateTarget(arg string) (marketplace string, ok bool) {
 }
 
 func parseClaudePluginList(raw []byte) ([]AgyPlugin, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return []AgyPlugin{}, nil
-	}
-	var items []claudePluginRaw
-	if json.Unmarshal(trimmed, &items) != nil {
-		var wrapped struct {
-			Plugins []claudePluginRaw `json:"plugins"`
-		}
-		if err := json.Unmarshal(trimmed, &wrapped); err != nil {
-			return nil, err
-		}
-		items = wrapped.Plugins
+	items, err := decodePluginList[claudePluginRaw](raw)
+	if err != nil {
+		return nil, err
 	}
 	out := make([]AgyPlugin, 0, len(items))
 	for _, it := range items {
@@ -98,14 +86,7 @@ func (s *Store) claudeListPlugins(ctx context.Context) ([]AgyPlugin, error) {
 	return parseClaudePluginList(out)
 }
 
-func (s *Store) claudePluginOp(ctx context.Context, verb, arg string, emptyErr error) ([]AgyPlugin, error) {
-	arg = strings.TrimSpace(arg)
-	if arg == "" {
-		return nil, emptyErr
-	}
-	if !isValidPluginCLIArg(arg) {
-		return nil, locales.Err("cfgSkillBadName")
-	}
+func (s *Store) claudePluginOp(ctx context.Context, verb, arg string) ([]AgyPlugin, error) {
 	if verb == "update" {
 		marketplace, ok := claudePluginUpdateTarget(arg)
 		if !ok {

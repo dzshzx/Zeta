@@ -28,68 +28,34 @@ func (m *Mux) Handle(prefix string, h Handler) {
 
 // HandleAsync 同 Handle，只是这些请求各在自己的 goroutine 里跑、做完再答，不挡同一个客户端后面的请求（要等外部程序的慢请求用）。
 // 应答的先后因此不一定和请求一样。
-// 若 h 同时实现 ContextHandler，会为每个异步请求派生按连接跟踪的上下文，在客户端断开（Gone）或核心排空（Drain）时取消。
+// 若 h 同时实现 ContextHandler，会为每个异步请求派生上下文，在客户端断开（Client.Context）或核心排空（Drain）时取消。
 func (m *Mux) HandleAsync(prefix string, h Handler) {
 	ch, _ := h.(ContextHandler)
-	m.Handle(prefix, &async{Handler: h, ctxHandler: ch})
+	a := &async{Handler: h, ctxHandler: ch}
+	a.base, a.stop = context.WithCancel(context.Background())
+	m.Handle(prefix, a)
 }
 
 type async struct {
 	Handler
 	ctxHandler ContextHandler
+	base       context.Context // 在途请求的上下文都从它派生，Drain 时取消
+	stop       context.CancelFunc
 	mu         sync.Mutex
 	draining   bool
 	inFlight   int
-	nextID     uint64
-	byClient   map[*Client]map[uint64]context.CancelFunc
 	wg         sync.WaitGroup
 }
 
-func (a *async) untrackLocked(c *Client, reqID uint64) {
-	if m := a.byClient[c]; m != nil {
-		delete(m, reqID)
-		if len(m) == 0 {
-			delete(a.byClient, c)
-		}
-	}
-}
-
 func (a *async) Request(c *Client, r Request) (any, error) {
-	withCtx := a.ctxHandler != nil
 	a.mu.Lock()
+	if a.ctxHandler != nil && (a.draining || c.Context().Err() != nil) {
+		a.mu.Unlock()
+		return nil, context.Canceled
+	}
 	if a.draining {
 		a.mu.Unlock()
-		if withCtx {
-			return nil, context.Canceled
-		}
-		return a.call(context.Background(), c, r)
-	}
-	var (
-		ctx    context.Context
-		cancel context.CancelFunc
-		reqID  uint64
-	)
-	if withCtx {
-		ctx, cancel = context.WithCancel(context.Background())
-		a.nextID++
-		reqID = a.nextID
-		if a.byClient == nil {
-			a.byClient = map[*Client]map[uint64]context.CancelFunc{}
-		}
-		m := a.byClient[c]
-		if m == nil {
-			m = map[uint64]context.CancelFunc{}
-			a.byClient[c] = m
-		}
-		m[reqID] = cancel
-		// 先登记再复检 c.Closed()，与 serveClient 先 hangUp 再 Gone(c) 形成发布-检查屏障，
-		// 避免已断连客户的请求漏取消并残留在 byClient 中。
-		if c != nil && c.Closed() {
-			a.untrackLocked(c, reqID)
-			a.mu.Unlock()
-			cancel()
-			return nil, context.Canceled
-		}
+		return a.call(a.base, c, r)
 	}
 	a.inFlight++
 	a.wg.Add(1)
@@ -99,14 +65,11 @@ func (a *async) Request(c *Client, r Request) (any, error) {
 		defer func() {
 			a.mu.Lock()
 			a.inFlight--
-			if withCtx {
-				a.untrackLocked(c, reqID)
-			}
 			a.mu.Unlock()
-			if cancel != nil {
-				cancel()
-			}
 		}()
+		ctx, cancel := context.WithCancel(a.base)
+		defer cancel()
+		defer context.AfterFunc(c.Context(), cancel)()
 		result, err := a.call(ctx, c, r)
 		if c != nil {
 			c.Reply(r.ID, result, err)
@@ -126,23 +89,6 @@ func (a *async) call(ctx context.Context, c *Client, r Request) (result any, err
 		return a.ctxHandler.RequestContext(ctx, c, r)
 	}
 	return a.Handler.Request(c, r)
-}
-
-func (a *async) Gone(c *Client) {
-	if c != nil {
-		a.mu.Lock()
-		m := a.byClient[c]
-		delete(a.byClient, c)
-		var cancels []context.CancelFunc
-		for _, fn := range m {
-			cancels = append(cancels, fn)
-		}
-		a.mu.Unlock()
-		for _, fn := range cancels {
-			fn()
-		}
-	}
-	a.Handler.Gone(c)
 }
 
 func (a *async) Idle() bool {
@@ -205,17 +151,8 @@ func (m *Mux) Drain() {
 func (a *async) Drain() {
 	a.mu.Lock()
 	a.draining = true
-	var cancels []context.CancelFunc
-	for _, m := range a.byClient {
-		for _, fn := range m {
-			cancels = append(cancels, fn)
-		}
-	}
-	clear(a.byClient)
 	a.mu.Unlock()
-	for _, fn := range cancels {
-		fn()
-	}
+	a.stop()
 	if d, ok := a.Handler.(Drainer); ok {
 		d.Drain()
 	}

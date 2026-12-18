@@ -132,127 +132,66 @@ func (c *Conversation) syncLiveOutputSteps() {
 	reducerChanged := c.liveOutputReducer != c.r
 	if reducerChanged {
 		c.liveOutputReducer = c.r
-		c.liveOutputActive = nil
-		c.liveOutputRev = nil
+		c.liveOutputActive, c.liveOutputRev, c.liveOutputBg = nil, nil, nil
 	}
 	if c.proc == nil {
 		if reducerChanged {
 			// 新替换进来的 reducer 可能继承了旧实时条目（历史加载合并或分叉复制），做一次清零扫描。
 			for _, it := range c.r.Items {
-				if it.Kind != transcript.KindWork {
-					continue
-				}
 				for _, s := range it.Steps {
-					if s.Kind == transcript.StepTool {
-						it.SetStepLiveOutput(s, false)
-					}
+					it.SetStepLiveOutput(s, false)
 				}
-				if c.liveOutputRev == nil {
-					c.liveOutputRev = map[*transcript.Item]int{}
-				}
-				c.liveOutputRev[it] = it.Rev()
 			}
-			return
 		}
 		for s, it := range c.liveOutputActive {
-			oldRev := it.Rev()
 			it.SetStepLiveOutput(s, false)
-			if c.liveOutputRev != nil {
-				if prev, ok := c.liveOutputRev[it]; ok && prev == oldRev {
-					c.liveOutputRev[it] = it.Rev()
-				}
-			}
 		}
-		clear(c.liveOutputActive)
+		c.liveOutputActive, c.liveOutputRev, c.liveOutputBg = nil, nil, nil
 		return
 	}
 
-	type bgPair struct{ id, toolUseID string }
-	var bgPairs []bgPair
-	var activeBg map[string]bool
+	// 步骤要么随条目版本变化被扫到，要么在对应后台任务刚出现时被扫到；所以只有出现新的后台任务 ID 才全量扫一次。
+	activeBg := map[string]bool{}
+	full := false
 	c.tasks.ForEachRunningReadable(func(id, toolUseID string) {
-		if activeBg == nil {
-			activeBg = map[string]bool{}
-		}
-		if id != "" {
-			activeBg[id] = true
-		}
-		if toolUseID != "" {
-			activeBg[toolUseID] = true
-		}
-		if id != "" || toolUseID != "" {
-			bgPairs = append(bgPairs, bgPair{id: id, toolUseID: toolUseID})
+		for _, k := range []string{id, toolUseID} {
+			if k != "" {
+				activeBg[k] = true
+				full = full || !c.liveOutputBg[k]
+			}
 		}
 	})
+	c.liveOutputBg = activeBg
+	if c.liveOutputActive == nil {
+		c.liveOutputActive = map[*transcript.Step]*transcript.Item{}
+		c.liveOutputRev = map[*transcript.Item]int{}
+	}
 
-	setLive := func(it *transcript.Item, s *transcript.Step, want bool) {
-		it.SetStepLiveOutput(s, want)
-		if want {
-			if c.liveOutputActive == nil {
-				c.liveOutputActive = map[*transcript.Step]*transcript.Item{}
-			}
+	sync := func(it *transcript.Item, s *transcript.Step) {
+		live := s.ID != "" &&
+			((s.Status == transcript.ToolRunning && transcript.IsCommandTool(s.Name)) || activeBg[s.ID])
+		it.SetStepLiveOutput(s, live)
+		if live {
 			c.liveOutputActive[s] = it
 		} else {
 			delete(c.liveOutputActive, s)
 		}
 	}
-	wantLive := func(s *transcript.Step) bool {
-		return s.ID != "" &&
-			((s.Status == transcript.ToolRunning && transcript.IsCommandTool(s.Name)) || activeBg[s.ID])
-	}
-	advanceIfUnchanged := func(it *transcript.Item, oldRev int) {
-		if c.liveOutputRev == nil {
-			return
-		}
-		if prev, ok := c.liveOutputRev[it]; ok && prev == oldRev {
-			c.liveOutputRev[it] = it.Rev()
-		}
-	}
-
 	// 先复核当前已置位的步骤（进程在但命令已结束或后台任务已退出时即时清回 false）。
 	for s, it := range c.liveOutputActive {
-		oldRev := it.Rev()
-		setLive(it, s, wantLive(s))
-		advanceIfUnchanged(it, oldRev)
+		sync(it, s)
 	}
-
-	// 按任务粒度定位步骤（优先 ToolUseID，回退任务 ID）；仅两者都未进 r.tools 索引时才退回全量扫一次。
-	needFullScan := false
-	for _, p := range bgPairs {
-		it, s, ok := c.r.ToolStep(p.toolUseID)
-		if !ok {
-			it, s, ok = c.r.ToolStep(p.id)
-		}
-		if !ok {
-			needFullScan = true
-			continue
-		}
-		if s.Kind != transcript.StepTool {
-			continue
-		}
-		oldRev := it.Rev()
-		setLive(it, s, true)
-		advanceIfUnchanged(it, oldRev)
-	}
-
-	// 仅扫描新增或版本已变化的工作组条目，跳过未变动历史项。
 	for _, it := range c.r.Items {
 		if it.Kind != transcript.KindWork {
 			continue
 		}
-		if !needFullScan && c.liveOutputRev != nil {
-			if rev, ok := c.liveOutputRev[it]; ok && rev == it.Rev() {
-				continue
-			}
+		if rev, ok := c.liveOutputRev[it]; ok && !full && rev == it.Rev() {
+			continue
 		}
 		for _, s := range it.Steps {
-			if s.Kind != transcript.StepTool {
-				continue
+			if s.Kind == transcript.StepTool {
+				sync(it, s)
 			}
-			setLive(it, s, wantLive(s))
-		}
-		if c.liveOutputRev == nil {
-			c.liveOutputRev = map[*transcript.Item]int{}
 		}
 		c.liveOutputRev[it] = it.Rev()
 	}

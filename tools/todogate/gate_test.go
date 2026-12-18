@@ -1,4 +1,4 @@
-package main
+package todogate
 
 import (
 	"os"
@@ -26,12 +26,10 @@ func hasRule(vs []Violation, rule string) bool {
 }
 
 func TestBrokenFixturesMustFail(t *testing.T) {
-	cfg := Config{MaxNext: 5, MaxActiveTasks: 4}
-
 	t.Run("broken-link", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFixture(t, filepath.Join(dir, "TODO.md"), "# 待办\n\n## 接下来做\n\n- [ ] **断链** [docs/task/26-12-99-missing.md](docs/task/26-12-99-missing.md)\n")
-		vs, err := CheckRepo(dir, cfg)
+		vs, err := CheckRepo(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,7 +42,7 @@ func TestBrokenFixturesMustFail(t *testing.T) {
 		dir := t.TempDir()
 		writeFixture(t, filepath.Join(dir, "docs/task/archive/26-12-01-old.md"), "# old\n")
 		writeFixture(t, filepath.Join(dir, "TODO.md"), "# 待办\n\n## 排队\n\n- [ ] **归档** [old](docs/task/archive/26-12-01-old.md)\n")
-		vs, err := CheckRepo(dir, cfg)
+		vs, err := CheckRepo(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -57,7 +55,7 @@ func TestBrokenFixturesMustFail(t *testing.T) {
 		dir := t.TempDir()
 		writeFixture(t, filepath.Join(dir, "docs/task/26-12-18-done.md"), "# Done\n\n## 进度\n\n- [x] a\n- [X] b\n")
 		writeFixture(t, filepath.Join(dir, "TODO.md"), "# 待办\n\n## 接下来做\n\n- [ ] **done** [docs/task/26-12-18-done.md](docs/task/26-12-18-done.md)\n")
-		vs, err := CheckRepo(dir, cfg)
+		vs, err := CheckRepo(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,7 +67,7 @@ func TestBrokenFixturesMustFail(t *testing.T) {
 	t.Run("next-limit", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFixture(t, filepath.Join(dir, "TODO.md"), "# 待办\n\n## 接下来做\n\n- [ ] 1\n- [ ] 2\n- [ ] 3\n- [ ] 4\n- [ ] 5\n- [ ] 6\n")
-		vs, err := CheckRepo(dir, cfg)
+		vs, err := CheckRepo(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -86,7 +84,7 @@ func TestBrokenFixturesMustFail(t *testing.T) {
 			todo += "- [ ] **t** [docs/task/" + name + "](docs/task/" + name + ")\n"
 		}
 		writeFixture(t, filepath.Join(dir, "TODO.md"), todo)
-		vs, err := CheckRepo(dir, cfg)
+		vs, err := CheckRepo(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +98,7 @@ func TestBrokenFixturesMustFail(t *testing.T) {
 		writeFixture(t, filepath.Join(dir, "docs/task/26-12-18-dup.md"), "# dup\n\n- [ ] a\n- [ ] b\n")
 		writeFixture(t, filepath.Join(dir, "docs/task/26-12-18-orphan.md"), "# orphan\n\n- [ ] a\n")
 		writeFixture(t, filepath.Join(dir, "TODO.md"), "# 待办\n\n## 排队\n\n- [ ] **a** [docs/task/26-12-18-dup.md](docs/task/26-12-18-dup.md)\n- [ ] **b** [docs/task/26-12-18-dup.md](docs/task/26-12-18-dup.md)\n")
-		vs, err := CheckRepo(dir, cfg)
+		vs, err := CheckRepo(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -112,7 +110,7 @@ func TestBrokenFixturesMustFail(t *testing.T) {
 
 func TestRepoTodoGate(t *testing.T) {
 	root := filepath.Clean("../..")
-	vs, err := CheckRepo(root, Config{MaxNext: 5, MaxActiveTasks: 4})
+	vs, err := CheckRepo(root)
 	if err != nil {
 		t.Fatal(err)
 	}

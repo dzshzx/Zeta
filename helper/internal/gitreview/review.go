@@ -42,21 +42,21 @@ type repo struct {
 	env     []string
 }
 
-func (r *repo) parentErr() error {
-	if r.parent != nil {
-		return r.parent.Err()
-	}
-	return nil
-}
-
-func (r *repo) mapErr(err, fallback error) error {
-	if perr := r.parentErr(); perr != nil {
-		return perr
-	}
-	if errors.Is(err, context.Canceled) {
-		return context.Canceled
+// failed 给出读取失败时要报的错：调用方自己取消或超时的报它的错，其余（含本包的 12 秒时限）报 fallback。
+func (r *repo) failed(fallback error) error {
+	if err := r.parent.Err(); err != nil {
+		return err
 	}
 	return fallback
+}
+
+// optional 读可有可无的信息，读不到时是空串；只有调用方已取消才报错。
+func (r *repo) optional(args ...string) (string, error) {
+	s, err := r.text(args...)
+	if err != nil {
+		return "", r.parent.Err()
+	}
+	return s, nil
 }
 
 // Read 的入口只接收受限的比较范围、引用和路径，既不接收命令行也不接收任意 revision 表达式，
@@ -84,14 +84,11 @@ func Read(ctx context.Context, q coreapi.ReviewQuery) (coreapi.ReviewResult, err
 		if q.Path != "" || q.Base != "" || q.Commit != "" {
 			return coreapi.ReviewResult{}, readError
 		}
-		branch, err := r.text("symbolic-ref", "--short", "-q", "HEAD")
+		branch, err := r.optional("symbolic-ref", "--short", "-q", "HEAD")
 		if err != nil {
-			if perr := r.parentErr(); perr != nil {
-				return coreapi.ReviewResult{}, perr
-			}
-		} else {
-			result.Branch = branch
+			return coreapi.ReviewResult{}, err
 		}
+		result.Branch = branch
 		return result, nil
 	}
 	args, err := r.comparison(q, &result)
@@ -132,7 +129,7 @@ func (r *repo) open() error {
 		if errors.Is(err, exec.ErrNotFound) {
 			return missingGit
 		}
-		return r.mapErr(err, noRepo)
+		return r.failed(noRepo)
 	}
 	cwd, err := filepath.EvalSymlinks(r.dir)
 	if err != nil {
@@ -146,7 +143,7 @@ func (r *repo) open() error {
 	// --no-ext-diff 和 --no-textconv 不会屏蔽工作树的 clean/process 过滤器。
 	keys, err := r.text("config", "-z", "--name-only", "--get-regexp", `^filter\..*\.(clean|process|required)$`)
 	if err != nil && !exitOne(err) {
-		return r.mapErr(err, readError)
+		return r.failed(readError)
 	}
 	for key := range strings.SplitSeq(keys, "\x00") {
 		if key == "" {
@@ -207,22 +204,19 @@ func (r *repo) text(args ...string) (string, error) {
 func (r *repo) comparison(q coreapi.ReviewQuery, out *coreapi.ReviewResult) ([]string, error) {
 	head, err := r.text("rev-parse", "--quiet", "--verify", "HEAD")
 	if err != nil && !exitOne(err) {
-		return nil, r.mapErr(err, readError)
+		return nil, r.failed(readError)
 	}
 	if q.Path == "" {
-		branch, err := r.text("symbolic-ref", "--short", "-q", "HEAD")
+		branch, err := r.optional("symbolic-ref", "--short", "-q", "HEAD")
 		if err != nil {
-			if perr := r.parentErr(); perr != nil {
-				return nil, perr
-			}
-		} else {
-			out.Branch = branch
+			return nil, err
 		}
+		out.Branch = branch
 	}
 	if q.Path == "" || q.Scope == "branch" {
 		refs, err := r.text("for-each-ref", "--count=500", "--format=%(refname:short)", "refs/heads", "refs/remotes")
 		if err != nil {
-			return nil, r.mapErr(err, readError)
+			return nil, r.failed(readError)
 		}
 		if refs != "" {
 			out.Branches = strings.Split(refs, "\n")
@@ -231,7 +225,7 @@ func (r *repo) comparison(q coreapi.ReviewQuery, out *coreapi.ReviewResult) ([]s
 	if q.Path == "" && head != "" {
 		log, cut, err := r.run(128<<10, "log", "--no-show-signature", "--no-decorate", "--max-count=50", "--format=%H %s", "-z", head, "--")
 		if err != nil {
-			return nil, r.mapErr(err, readError)
+			return nil, r.failed(readError)
 		}
 		if cut {
 			log = log[:bytes.LastIndexByte(log, 0)+1]
@@ -252,7 +246,7 @@ func (r *repo) comparison(q coreapi.ReviewQuery, out *coreapi.ReviewResult) ([]s
 			// 初次提交前，暂存区和工作树一并与空树比较，hash-object 不加 -w 不落盘。
 			head, err = r.text("hash-object", "-t", "tree", "--stdin")
 			if err != nil {
-				return nil, r.mapErr(err, readError)
+				return nil, r.failed(readError)
 			}
 		}
 		return []string{"diff", head}, nil
@@ -266,17 +260,15 @@ func (r *repo) comparison(q coreapi.ReviewQuery, out *coreapi.ReviewResult) ([]s
 		}
 		out.Commit, err = r.text("rev-parse", "--verify", "--quiet", id+"^{commit}")
 		if err != nil {
-			return nil, r.mapErr(err, badRef)
+			return nil, r.failed(badRef)
 		}
 		return []string{"diff-tree", "-r", "--root", "--no-commit-id", "--diff-merges=first-parent", out.Commit}, nil
 	case "branch":
 		base := q.Base
 		if base == "" {
-			upstream, err := r.text("rev-parse", "--abbrev-ref", "@{upstream}")
+			upstream, err := r.optional("rev-parse", "--abbrev-ref", "@{upstream}")
 			if err != nil {
-				if perr := r.parentErr(); perr != nil {
-					return nil, perr
-				}
+				return nil, err
 			}
 			for _, name := range []string{upstream, "origin/main", "main", "origin/master", "master"} {
 				if slices.Contains(out.Branches, name) {
@@ -297,7 +289,7 @@ func (r *repo) comparison(q coreapi.ReviewQuery, out *coreapi.ReviewResult) ([]s
 		}
 		common, err := r.text("merge-base", base, head)
 		if err != nil {
-			return nil, r.mapErr(err, badRef)
+			return nil, r.failed(badRef)
 		}
 		return []string{"diff", common, head}, nil
 	default:
@@ -308,7 +300,7 @@ func (r *repo) comparison(q coreapi.ReviewQuery, out *coreapi.ReviewResult) ([]s
 func (r *repo) files(args []string, out *coreapi.ReviewResult) error {
 	data, cut, err := r.run(maxList, append(args, "--raw", "--numstat", "-z", "--")...)
 	if err != nil {
-		return r.mapErr(err, readError)
+		return r.failed(readError)
 	}
 	out.Truncated = cut
 	// --no-renames 使每条 raw 状态只跟一个路径；-z 让制表符、空格、换行都能原样保留。
@@ -360,7 +352,7 @@ func (r *repo) files(args []string, out *coreapi.ReviewResult) error {
 func (r *repo) patch(args []string, q coreapi.ReviewQuery, out *coreapi.ReviewResult) error {
 	data, cut, err := r.run(maxPatch, append(args, "--raw", "-z", "--src-prefix=a/", "--dst-prefix=b/", "-U"+strconv.Itoa(q.Context), "--", q.Path)...)
 	if err != nil {
-		return r.mapErr(err, readError)
+		return r.failed(readError)
 	}
 	if len(data) == 0 {
 		return nil

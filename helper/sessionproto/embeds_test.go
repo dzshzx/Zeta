@@ -62,33 +62,61 @@ func TestWebEmbedsAndCDNAllowlist(t *testing.T) {
 	if !strings.Contains(wrappedDark, "color-scheme:dark") || !strings.Contains(wrappedDark, "<div>chart</div>") {
 		t.Fatalf("unexpected dark wrapper: %s", wrappedDark)
 	}
+}
 
-	// CDN allowlist
-	for _, u := range []string{
-		"https://cdn.jsdelivr.net/npm/chart.js",
-		"https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js",
-		"https://unpkg.com/echarts/dist/echarts.min.js",
-		"https://www.gstatic.com/charts/loader.js",
-		"https://fonts.googleapis.com/css2?family=Inter",
-		"https://fonts.gstatic.com/s/inter/v1/font.woff2",
-		"https://CDN.JSDELIVR.NET:443/npm/foo.js",
-	} {
-		if !IsAllowedPreviewCDN(u) {
-			t.Errorf("IsAllowedPreviewCDN(%q) = false, want true", u)
-		}
+func TestStripIncompleteEmbedTail(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "plain_text_fast_path",
+			src:  "普通流式回复第一行\n第二行正常内容",
+			want: "普通流式回复第一行\n第二行正常内容",
+		},
+		{
+			name: "mixed_case_unclosed_embed_stripped",
+			src:  "前文\n<AGENT-EMBED src=\"demo.html\"",
+			want: "前文\n",
+		},
+		{
+			name: "mixed_case_closed_embed_preserved",
+			src:  "前文 <Agent-Embed src=\"demo.html\"></AGENT-EMBED>",
+			want: "前文 <Agent-Embed src=\"demo.html\"></AGENT-EMBED>",
+		},
+		{
+			name: "closed_then_unclosed_embed",
+			src:  "<agent-embed src=\"a.html\" /> 后缀 <agent-embed src=\"b",
+			want: "<agent-embed src=\"a.html\" /> 后缀 ",
+		},
+		{
+			name: "visualize_closed_preserved",
+			src:  "完成 \uE200visualize\uE202{\"path\":\"a.html\"}\uE201",
+			want: "完成 \uE200visualize\uE202{\"path\":\"a.html\"}\uE201",
+		},
+		{
+			name: "visualize_unclosed_stripped",
+			src:  "生成中 \uE200visualize\uE202{\"path\":\"a",
+			want: "生成中 ",
+		},
+		{
+			name: "short_tilde_run_is_not_a_fence",
+			src:  "~/reports/demo 已生成\n~~旧版~~\n<agent-embed src=\"demo",
+			want: "~/reports/demo 已生成\n~~旧版~~\n",
+		},
+		{
+			name: "unclosed_embed_inside_code_kept",
+			src:  "~~~html\n~~~\n`<agent-embed src=\"a`\n```html\n<agent-embed src=\"b",
+			want: "~~~html\n~~~\n`<agent-embed src=\"a`\n```html\n<agent-embed src=\"b",
+		},
 	}
-	for _, u := range []string{
-		"http://cdn.jsdelivr.net/npm/chart.js",
-		"https://evil.cdn.jsdelivr.net/a.js",
-		"https://cdn.jsdelivr.net.evil.com/a.js",
-		"https://cdn.jsdelivr.net:8443/a.js",
-		"https://user@cdn.jsdelivr.net/a.js",
-		"https://example.com/a.js",
-		"javascript:alert(1)",
-	} {
-		if IsAllowedPreviewCDN(u) {
-			t.Errorf("IsAllowedPreviewCDN(%q) = true, want false", u)
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := StripIncompleteEmbedTail(tc.src); got != tc.want {
+				t.Fatalf("StripIncompleteEmbedTail(%q) = %q, want %q", tc.src, got, tc.want)
+			}
+		})
 	}
 }
 
@@ -106,14 +134,14 @@ func TestSplitCarouselSlides(t *testing.T) {
 }
 
 func TestContainsASCIIFoldAndTransformOutsideCode(t *testing.T) {
-	if !containsASCIIFold("AbC<AgEnT-EmBeD>", "<agent-embed") || containsASCIIFold("<agent-embe", "<agent-embed") {
-		t.Fatal("containsASCIIFold prefix/case check failed")
+	if !ContainsASCIIFold("AbC<AgEnT-EmBeD>", "<agent-embed") || ContainsASCIIFold("<agent-embe", "<agent-embed") {
+		t.Fatal("ContainsASCIIFold prefix/case check failed")
 	}
-	if !containsASCIIFold("CaRoUsEl", "carousel") || containsASCIIFold("carouse", "carousel") {
-		t.Fatal("containsASCIIFold letter-start check failed")
+	if !ContainsASCIIFold("CaRoUsEl", "carousel") || ContainsASCIIFold("carouse", "carousel") {
+		t.Fatal("ContainsASCIIFold letter-start check failed")
 	}
-	if !containsASCIIFold("", "") || containsASCIIFold("", "a") {
-		t.Fatal("containsASCIIFold empty edge check failed")
+	if !ContainsASCIIFold("", "") || ContainsASCIIFold("", "a") {
+		t.Fatal("ContainsASCIIFold empty edge check failed")
 	}
 
 	src := "a\r\n`x`\r\n```go\r\na\r\n```\r\n``` `backtick`\r\na\r\n~~~\r\na\r\n~~~\r\na\r\n"

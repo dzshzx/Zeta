@@ -106,7 +106,7 @@ func TestListAndExtractZipArchive(t *testing.T) {
 	dir := t.TempDir()
 	zipPath := buildTestZip(t, dir)
 
-	listing, err := ListArchive(nil, zipPath)
+	listing, err := ListArchive(context.Background(), nil, zipPath)
 	if err != nil {
 		t.Fatalf("ListArchive(zip): %v", err)
 	}
@@ -156,7 +156,7 @@ func TestListAndExtractZipArchive(t *testing.T) {
 		if err := os.WriteFile(p, raw, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ListArchive(nil, p); err == nil {
+		if _, err := ListArchive(context.Background(), nil, p); err == nil {
 			t.Errorf("ListArchive(%s) should reject non-archive container", name)
 		}
 	}
@@ -175,7 +175,7 @@ func TestListAndExtractTarAndTarGzArchives(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := buildTestTar(t, dir, tc.name, tc.gzipped)
-			listing, err := ListArchive(nil, p)
+			listing, err := ListArchive(context.Background(), nil, p)
 			if err != nil {
 				t.Fatalf("ListArchive(%s): %v", tc.name, err)
 			}
@@ -221,7 +221,7 @@ func TestArchiveHardeningCorruptBombTruncationAndContext(t *testing.T) {
 	if err := os.WriteFile(corruptZip, []byte{'P', 'K', 3, 4, 0xff, 0xff}, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ListArchive(nil, corruptZip); err == nil {
+	if _, err := ListArchive(context.Background(), nil, corruptZip); err == nil {
 		t.Fatal("expected error for corrupt zip")
 	}
 	truncatedTgz := filepath.Join(dir, "trunc.tar.gz")
@@ -232,7 +232,7 @@ func TestArchiveHardeningCorruptBombTruncationAndContext(t *testing.T) {
 	if err := os.WriteFile(truncatedTgz, gzBuf.Bytes()[:len(gzBuf.Bytes())/2], 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ListArchive(nil, truncatedTgz); err == nil {
+	if _, err := ListArchive(context.Background(), nil, truncatedTgz); err == nil {
 		t.Fatal("expected error for truncated tar.gz")
 	}
 
@@ -247,8 +247,8 @@ func TestArchiveHardeningCorruptBombTruncationAndContext(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := ListArchiveContext(canceled, nil, tgz); !errors.Is(err, context.Canceled) {
-		t.Fatalf("ListArchiveContext canceled: got %v, want context.Canceled", err)
+	if _, err := ListArchive(canceled, nil, tgz); !errors.Is(err, context.Canceled) {
+		t.Fatalf("ListArchive canceled: got %v, want context.Canceled", err)
 	}
 
 	// 4. MaxArchiveEntries 截断标志
@@ -270,7 +270,7 @@ func TestArchiveHardeningCorruptBombTruncationAndContext(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	listing, err := ListArchive(nil, bigZip)
+	listing, err := ListArchive(context.Background(), nil, bigZip)
 	if err != nil {
 		t.Fatalf("ListArchive(many): %v", err)
 	}
@@ -292,7 +292,7 @@ func TestArchiveHardeningCorruptBombTruncationAndContext(t *testing.T) {
 	}
 	_ = szw.Close()
 	_ = sf.Close()
-	sortListing, err := ListArchive(nil, sortZip)
+	sortListing, err := ListArchive(context.Background(), nil, sortZip)
 	if err != nil {
 		t.Fatalf("ListArchive(sort): %v", err)
 	}

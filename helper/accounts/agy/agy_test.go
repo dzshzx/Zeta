@@ -905,7 +905,7 @@ func TestWithModelLockAndSettingsLockNoDeadlockAndConcurrentWrite(t *testing.T) 
 	saveRelays(t, h, accounts.RelayInput{Name: "r1", Model: "gemini-2.5-pro"})
 
 	// 1. 验证同一 goroutine 在 WithModelLock 内调用 updateAgySettings 与 WithSettingsLock 不会嵌套死锁。
-	if err := WithModelLock(home, func() error {
+	if err := store.WithModelLock(home, func() error {
 		if err := updateAgySettings(home, func(obj map[string]json.RawMessage, _ bool) bool {
 			obj["insideModelLock"], _ = json.Marshal(true)
 			return true

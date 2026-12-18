@@ -114,6 +114,7 @@ type Conversation struct {
 	liveOutputReducer  *transcript.Reducer
 	liveOutputActive   map[*transcript.Step]*transcript.Item
 	liveOutputRev      map[*transcript.Item]int
+	liveOutputBg       map[string]bool
 
 	model                  *string // 这个对话指定的模型；nil 是不指定
 	reportedModel          string  // Claude Code 报的、实际在用的模型

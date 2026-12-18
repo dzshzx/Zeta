@@ -132,16 +132,12 @@ func parentSubagentEnds(agyDir, parentID string) subagentEnds {
 		return sc.ends
 	}
 	sc.offset = nextOffset
-	if sc.offset == 0 {
-		sc.anchors = fsutil.FileAnchors{}
-	} else if !canAppend || sc.offset != prevOffset {
-		anchors, ok := fsutil.ReadFileAnchors(f, sc.offset, fileAnchorBytes)
-		if !ok {
-			evictEndsCache(path)
-			return sc.ends
-		}
-		sc.anchors = anchors
+	anchors, ok := refreshAnchors(f, sc.anchors, prevOffset, sc.offset)
+	if !ok {
+		evictEndsCache(path)
+		return sc.ends
 	}
+	sc.anchors = anchors
 	sc.stat = realStat
 	endsCache.mu.Lock()
 	if endsCache.entries == nil {

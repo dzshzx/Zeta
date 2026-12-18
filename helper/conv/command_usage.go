@@ -501,19 +501,14 @@ func matchUsedCommands(harness, text string, rawList json.RawMessage) []rawComma
 	var out []rawCommandMeta
 	for _, tok := range tokens {
 		key := strings.ToLower(tok.Name)
-		var meta rawCommandMeta
-		var ok bool
+		full, short := byName, byShort
 		if tok.Trigger == '$' {
 			// $ 仅匹配技能命名空间（与 codexbridge 与 SuggestFor 对齐），避免同名内置命令遮蔽唯一插件技能短名。
-			meta, ok = bySkillName[key]
-			if !ok {
-				meta, ok = bySkillShort[key]
-			}
-		} else {
-			meta, ok = byName[key]
-			if !ok {
-				meta, ok = byShort[key]
-			}
+			full, short = bySkillName, bySkillShort
+		}
+		meta, ok := full[key]
+		if !ok {
+			meta, ok = short[key]
 		}
 		if !ok {
 			continue

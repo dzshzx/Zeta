@@ -61,7 +61,7 @@ type Handler interface {
 }
 
 // ContextHandler 是能响应请求上下文取消的处理器。
-// 经 Mux.HandleAsync 挂载时，Mux 会为每个异步请求派生上下文，并在客户端断开（Gone）或核心排空（Drain）时取消它。
+// 经 Mux.HandleAsync 挂载时，Mux 会为每个异步请求派生上下文，并在客户端断开（Client.Context）或核心排空（Drain）时取消它。
 type ContextHandler interface {
 	RequestContext(ctx context.Context, c *Client, r Request) (any, error)
 }
@@ -111,6 +111,8 @@ type Client struct {
 	conn       net.Conn
 	out        *OutboundQueue
 	writerDone chan struct{}
+	ctx        context.Context // 连接挂断时取消
+	cancel     context.CancelFunc
 
 	mu     sync.Mutex
 	closed bool
@@ -127,6 +129,7 @@ func newClient(id uint64, conn net.Conn) *Client {
 		out:        NewOutboundQueue(OutboundConfig{}),
 		writerDone: make(chan struct{}),
 	}
+	c.ctx, c.cancel = context.WithCancel(context.Background())
 	go c.writeLoop()
 	return c
 }
@@ -170,11 +173,12 @@ func (c *Client) Lang() string {
 	return c.lang
 }
 
-// Closed 报告客户端连接是否已挂断（hangUp 必早于 Handler.Gone 置为真）。
-func (c *Client) Closed() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.closed
+// Context 在这条连接挂断时取消（必早于 Handler.Gone）；没有连接的客户端永不取消。
+func (c *Client) Context() context.Context {
+	if c == nil || c.ctx == nil {
+		return context.Background()
+	}
+	return c.ctx
 }
 
 func (c *Client) introduce(raw []byte, protocol int) error {
@@ -288,6 +292,9 @@ func (c *Client) hangUp() {
 		out.Abort()
 	}
 	_ = c.conn.Close()
+	if c.cancel != nil {
+		c.cancel()
+	}
 	if done != nil {
 		<-done
 	}

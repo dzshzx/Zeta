@@ -14,20 +14,29 @@ import (
 
 const statHeadBytes = 4096
 
-// StatFile 查看主机上的路径 path（支持 ~ 展开），返回元信息与识别出的预览种类。
-// 目录返回 Dir=true；普通文件读前 4 KiB 经 sessionproto.ClassifyFile 分类；
-// 不存在、无权限或非普通文件/目录返回带 code 的 CodedError（missing / denied / not_file / error）。
-func StatFile(expandUser func(string) string, path string) (sessionproto.FileStat, error) {
+// statAbs 展开 ~ 并规整路径后取元信息；相对路径与取不到元信息时返回带 code 的 CodedError。
+func statAbs(expandUser func(string) string, path string) (string, os.FileInfo, error) {
 	if expandUser != nil {
 		path = expandUser(path)
 	}
 	if !strings.HasPrefix(path, "/") {
-		return sessionproto.FileStat{}, fsutil.NewCodedError("error", errors.New("path must be absolute"))
+		return "", nil, fsutil.NewCodedError("error", errors.New("path must be absolute"))
 	}
 	path = fsutil.NormPath(path)
 	info, err := os.Stat(path)
 	if err != nil {
-		return sessionproto.FileStat{}, fileProblem(err)
+		return "", nil, fileProblem(err)
+	}
+	return path, info, nil
+}
+
+// StatFile 查看主机上的路径 path（支持 ~ 展开），返回元信息与识别出的预览种类。
+// 目录返回 Dir=true；普通文件读前 4 KiB 经 sessionproto.ClassifyFile 分类；
+// 不存在、无权限或非普通文件/目录返回带 code 的 CodedError（missing / denied / not_file / error）。
+func StatFile(expandUser func(string) string, path string) (sessionproto.FileStat, error) {
+	path, info, err := statAbs(expandUser, path)
+	if err != nil {
+		return sessionproto.FileStat{}, err
 	}
 	out := sessionproto.FileStat{
 		Path:  path,

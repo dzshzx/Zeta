@@ -12,6 +12,7 @@ import (
 const (
 	visualizeStart = "\uE200visualize\uE202"
 	visualizeEnd   = "\uE201"
+	agentEmbedOpen = "<agent-embed"
 )
 
 // WebEmbed 表示从 Codex visualize 或 Antigravity <agent-embed> 标记中解析出的交互式小网页引用。
@@ -37,27 +38,6 @@ var AllowedPreviewCDNHosts = []string{
 	"www.gstatic.com",
 	"fonts.googleapis.com",
 	"fonts.gstatic.com",
-}
-
-var allowedPreviewCDNSet = func() map[string]bool {
-	m := make(map[string]bool, len(AllowedPreviewCDNHosts))
-	for _, h := range AllowedPreviewCDNHosts {
-		m[h] = true
-	}
-	return m
-}()
-
-// IsAllowedPreviewCDN 判断 rawURL 是否指向默认放行的只读公共前端库 CDN（仅允许 HTTPS 且精确匹配白名单域名）。
-func IsAllowedPreviewCDN(rawURL string) bool {
-	u, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.User != nil {
-		return false
-	}
-	if port := u.Port(); port != "" && port != "443" {
-		return false
-	}
-	host := strings.ToLower(u.Hostname())
-	return allowedPreviewCDNSet[host]
 }
 
 // ParseVisualizeMarker 解析单个 Codex visualize{"path":"..."} 标记。
@@ -175,8 +155,8 @@ func asciiFoldMatch(s, lowerNeedle string) bool {
 	return true
 }
 
-// containsASCIIFold 判断 s 中是否包含与全小写 ASCII 模式 lowerNeedle 大小写不敏感匹配的子串（零分配）。
-func containsASCIIFold(s, lowerNeedle string) bool {
+// ContainsASCIIFold 判断 s 中是否包含与全小写 ASCII 模式 lowerNeedle 大小写不敏感匹配的子串（零分配）。
+func ContainsASCIIFold(s, lowerNeedle string) bool {
 	n := len(lowerNeedle)
 	if n == 0 {
 		return true
@@ -207,63 +187,131 @@ func containsASCIIFold(s, lowerNeedle string) bool {
 	return false
 }
 
+func lastIndexASCIIFold(s, lowerNeedle string) int {
+	for i := len(s) - len(lowerNeedle); i >= 0; i-- {
+		if asciiFoldMatch(s[i:i+len(lowerNeedle)], lowerNeedle) {
+			return i
+		}
+	}
+	return -1
+}
+
+// HasAgentEmbed 判断 text 中是否可能有 <agent-embed> 标签。
+func HasAgentEmbed(text string) bool {
+	return ContainsASCIIFold(text, agentEmbedOpen)
+}
+
+// ReplaceAgentEmbeds 用 fn 的结果替换 text 中每个闭合的 <agent-embed> 标签；解析不出内容时 ok 为 false。
+func ReplaceAgentEmbeds(text string, fn func(match string, e WebEmbed, ok bool) string) string {
+	if !HasAgentEmbed(text) {
+		return text
+	}
+	return agentEmbedTagRe.ReplaceAllStringFunc(text, func(match string) string {
+		e, ok := ParseAgentEmbedTag(match)
+		return fn(match, e, ok)
+	})
+}
+
+// replaceEmbedMarkers 先换 Codex visualize 标记，再换 <agent-embed>（前一步换出来的标签也会经过后一步）。
+func replaceEmbedMarkers(text string, fn func(match string, e WebEmbed, ok bool) string) string {
+	if strings.Contains(text, visualizeStart) {
+		text = visualizeMarkerRe.ReplaceAllStringFunc(text, func(match string) string {
+			e, ok := ParseVisualizeMarker(match)
+			return fn(match, e, ok)
+		})
+	}
+	return ReplaceAgentEmbeds(text, fn)
+}
+
 func normalizeWebEmbedsWith(text string, resolve func(raw string) (string, bool)) string {
-	if !strings.Contains(text, visualizeStart) && !containsASCIIFold(text, "<agent-embed") {
+	if !strings.Contains(text, visualizeStart) && !HasAgentEmbed(text) {
 		return text
 	}
 	return TransformOutsideCode(text, func(seg string) string {
-		if strings.Contains(seg, visualizeStart) {
-			seg = visualizeMarkerRe.ReplaceAllStringFunc(seg, func(match string) string {
-				e, ok := ParseVisualizeMarker(match)
-				if !ok {
-					return match
-				}
-				src, ok := resolve(e.Path)
-				if !ok {
-					return match
-				}
-				e.Path = src
-				return formatAgentEmbedTag(e)
-			})
-		}
-		if containsASCIIFold(seg, "<agent-embed") {
-			seg = agentEmbedTagRe.ReplaceAllStringFunc(seg, func(match string) string {
-				e, ok := ParseAgentEmbedTag(match)
-				if !ok {
-					return match
-				}
-				src, ok := resolve(e.Path)
-				if !ok {
-					return match
-				}
-				e.Path = src
-				return formatAgentEmbedTag(e)
-			})
-		}
-		return seg
+		return replaceEmbedMarkers(seg, func(match string, e WebEmbed, ok bool) string {
+			if !ok {
+				return match
+			}
+			if e.Path, ok = resolve(e.Path); !ok {
+				return match
+			}
+			return formatAgentEmbedTag(e)
+		})
 	})
+}
+
+// StripIncompleteEmbedTail 截掉流式正文末尾还没写完的嵌入标记，避免源码闪现；代码围栏与行内反引号里的不动。
+func StripIncompleteEmbedTail(src string) string {
+	visIdx := strings.LastIndex(src, visualizeStart)
+	if visIdx >= 0 && strings.Contains(src[visIdx:], visualizeEnd) {
+		visIdx = -1
+	}
+	embIdx := lastIndexASCIIFold(src, agentEmbedOpen)
+	if embIdx >= 0 && (strings.Contains(src[embIdx:], "/>") || ContainsASCIIFold(src[embIdx:], "</agent-embed>")) {
+		embIdx = -1
+	}
+	if visIdx < 0 && embIdx < 0 {
+		return src
+	}
+
+	// 只裁最后一段围栏与行内代码之外的正文。
+	var fences fenceTracker
+	plainStart := 0
+	for pos := 0; pos < len(src); {
+		_, line, next := nextLine(src, pos)
+		pos = next
+		if _, closed, _ := fences.step(line); closed {
+			plainStart = pos
+		}
+	}
+	if fences.inFence() {
+		return src
+	}
+	for i := plainStart; i < len(src); {
+		if src[i] != '`' {
+			i++
+			continue
+		}
+		run := backtickRun(src, i)
+		end := closingBackticks(src, i+run, run)
+		if end < 0 {
+			return src // 末尾在未闭合的行内反引号里，不裁。
+		}
+		i, plainStart = end, end
+	}
+	cutAt := len(src)
+	for _, idx := range []int{visIdx, embIdx} {
+		if idx >= plainStart {
+			cutAt = min(cutAt, idx)
+		}
+	}
+	return src[:cutAt]
+}
+
+func backtickRun(s string, at int) int {
+	n := 0
+	for at+n < len(s) && s[at+n] == '`' {
+		n++
+	}
+	return n
+}
+
+// closingBackticks 从 from 起找恰好 run 个连续反引号，返回其后的位置；没有时返回 -1。
+func closingBackticks(s string, from, run int) int {
+	for j := from; j < len(s); {
+		n := backtickRun(s, j)
+		if n == run {
+			return j + n
+		}
+		j += max(n, 1)
+	}
+	return -1
 }
 
 // StripWebEmbedMarkers 从通知或摘要文本中剥离 Codex visualize 与 <agent-embed> 原始标记，
 // 优先保留其 title 文本。
 func StripWebEmbedMarkers(text string) string {
-	if strings.Contains(text, visualizeStart) {
-		text = visualizeMarkerRe.ReplaceAllStringFunc(text, func(match string) string {
-			if e, ok := ParseVisualizeMarker(match); ok && e.Title != "" {
-				return e.Title
-			}
-			return ""
-		})
-	}
-	if containsASCIIFold(text, "<agent-embed") {
-		text = agentEmbedTagRe.ReplaceAllStringFunc(text, func(match string) string {
-			if e, ok := ParseAgentEmbedTag(match); ok && e.Title != "" {
-				return e.Title
-			}
-			return ""
-		})
-	}
-	return text
+	return replaceEmbedMarkers(text, func(_ string, e WebEmbed, _ bool) string { return e.Title })
 }
 
 // WrapHTMLFragment 对缺少 <!doctype html> / <html> 外壳的 HTML 片段（如 Codex visualize 输出）
@@ -352,28 +400,8 @@ func transformLineOutsideInlineCode(line string, fn func(string) string) string 
 			i++
 			continue
 		}
-		run := 0
-		for i+run < len(line) && line[i+run] == '`' {
-			run++
-		}
-		// 寻找同长度的闭合反引号串
-		j := i + run
-		closed := -1
-		for j < len(line) {
-			if line[j] != '`' {
-				j++
-				continue
-			}
-			n := 0
-			for j+n < len(line) && line[j+n] == '`' {
-				n++
-			}
-			if n == run {
-				closed = j + n
-				break
-			}
-			j += n
-		}
+		run := backtickRun(line, i)
+		closed := closingBackticks(line, i+run, run)
 		if closed < 0 {
 			i += run
 			continue

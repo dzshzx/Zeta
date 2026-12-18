@@ -1996,10 +1996,10 @@ func (r *AgentTreeReader) ReadMessageContent(
 }
 
 // InvalidateSession 清理 codexDir 下 sessionID 及其已缓存后代子线程的快照、路径与扫描缓存，
-// 并返回关联到的 rollout 文件路径列表及是否命中过快照缓存。
-func (r *AgentTreeReader) InvalidateSession(codexDir, sessionID string) (paths []string, hadSnap bool) {
+// 并返回关联到的 rollout 文件路径列表。
+func (r *AgentTreeReader) InvalidateSession(codexDir, sessionID string) (paths []string) {
 	if r == nil || codexDir == "" || !IsSessionID(sessionID) {
-		return nil, false
+		return nil
 	}
 	cleanDir := filepath.Clean(codexDir)
 	lowerID := strings.ToLower(sessionID)
@@ -2018,7 +2018,6 @@ func (r *AgentTreeReader) InvalidateSession(codexDir, sessionID string) (paths [
 	for _, bit := range []string{"0", "1"} {
 		snapKey := baseKey + "\x00" + bit
 		if entry := r.snaps[snapKey]; entry != nil {
-			hadSnap = true
 			for p := range entry.fileStats {
 				addPath(p)
 			}
@@ -2050,10 +2049,10 @@ func (r *AgentTreeReader) InvalidateSession(codexDir, sessionID string) (paths [
 	}
 	r.scanMu.Unlock()
 
-	return paths, hadSnap
+	return paths
 }
 
-// DiscoverCachedTreePaths 从 seedPaths 出发顺着 spawn_agent / SubAgentActivity 向下追踪，
+// DiscoverCachedTreePaths 从 seedPaths（调用方已按会话 ID 查到的记录）出发顺着 spawn_agent / SubAgentActivity 向下追踪，
 // 找出 candidatePaths（来自 SubagentCache）中属于 sessionID 后代子树的 rollout 路径，避免扫描无关目录。
 // knownPaths 提供调用方已知路径（如执行树回收路径），便于未在 candidatePaths 中命中的中间节点直接复用而无需回盘查找。
 func DiscoverCachedTreePaths(codexDir, sessionID string, seedPaths, knownPaths, candidatePaths []string) []string {
@@ -2083,32 +2082,13 @@ func DiscoverCachedTreePaths(codexDir, sessionID string, seedPaths, knownPaths, 
 
 	rootID := strings.ToLower(sessionID)
 	visited := map[string]bool{rootID: true}
-	var out []string
-	outSeen := map[string]bool{}
-	addOut := func(p string) {
-		if p != "" && !outSeen[p] {
-			outSeen[p] = true
-			out = append(out, p)
-		}
-	}
-
-	if ps := byID[rootID]; len(ps) > 0 {
-		for _, p := range ps {
-			addOut(p)
-		}
-		delete(byID, rootID)
-	}
+	out := slices.Clone(byID[rootID])
+	delete(byID, rootID)
 	if len(byID) == 0 {
 		return out
 	}
 
-	var level []string
-	if len(seedPaths) > 0 {
-		level = slices.Clone(seedPaths)
-	} else if codexDir != "" {
-		level = RecordsNamed(codexDir, sessionID)
-	}
-
+	level := seedPaths
 	for len(level) > 0 && len(byID) > 0 {
 		var nextLevel []string
 		var missing map[string][]string
@@ -2119,18 +2099,13 @@ func DiscoverCachedTreePaths(codexDir, sessionID string, seedPaths, knownPaths, 
 					continue
 				}
 				visited[cid] = true
-				var nextPaths []string
-				if cached := byID[cid]; len(cached) > 0 {
-					for _, cp := range cached {
-						addOut(cp)
-						nextPaths = append(nextPaths, cp)
-					}
-					delete(byID, cid)
-				}
+				nextPaths := byID[cid]
+				out = append(out, nextPaths...)
+				delete(byID, cid)
 				if len(byID) == 0 {
 					break
 				}
-				if len(nextPaths) == 0 && len(knownByID) > 0 {
+				if len(nextPaths) == 0 {
 					nextPaths = knownByID[cid]
 				}
 				if len(nextPaths) > 0 {
@@ -2139,10 +2114,8 @@ func DiscoverCachedTreePaths(codexDir, sessionID string, seedPaths, knownPaths, 
 					if missing == nil {
 						missing = map[string][]string{}
 					}
-					if _, exists := missing[cid]; !exists {
-						missing[cid] = nil
-						missingIDs = append(missingIDs, cid)
-					}
+					missing[cid] = nil
+					missingIDs = append(missingIDs, cid)
 				}
 			}
 			if len(byID) == 0 {
@@ -2192,25 +2165,12 @@ func scanRolloutSpawnedChildren(codexDir, path string) []string {
 			if json.Unmarshal(raw, &rl) == nil && !own.skips(rl) {
 				switch rl.Type {
 				case "event_msg":
-					threads.observe(rl.Payload)
 					if act, ok := parseSubAgentActivity(rl.Payload); ok {
+						threads.record(act)
 						addChild(act.threadID)
 					}
 				case "response_item":
-					var ri responseItemPayload
-					if json.Unmarshal(rl.Payload, &ri) == nil {
-						switch ri.Type {
-						case "function_call", "custom_tool_call":
-							if isSubagentToolName(ri.Name) && ri.CallID != "" {
-								pending[ri.CallID] = true
-							}
-						case "function_call_output", "custom_tool_call_output":
-							if pending[ri.CallID] {
-								delete(pending, ri.CallID)
-								addChild(threads.childOf(codexDir, ri.CallID, outputText(ri.Output)))
-							}
-						}
-					}
+					addChild(threads.spawnedChild(codexDir, rl.Payload, pending))
 				}
 			}
 		}

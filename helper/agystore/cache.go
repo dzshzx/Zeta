@@ -364,15 +364,7 @@ func scanTranscriptIncrementalFrom(agyDir, sessionID, path string, base transcri
 			break
 		}
 	}
-	if base.offset == 0 {
-		base.anchors = fsutil.FileAnchors{}
-	} else if !canAppend || base.offset != prevOffset {
-		if anchors, ok := fsutil.ReadFileAnchors(f, base.offset, fileAnchorBytes); ok {
-			base.anchors = anchors
-		} else {
-			base.anchors = fsutil.FileAnchors{}
-		}
-	}
+	base.anchors, _ = refreshAnchors(f, base.anchors, prevOffset, base.offset)
 	base.stat = st
 	if len(eofTail) > 0 {
 		v := cloneTranscriptScan(&base)

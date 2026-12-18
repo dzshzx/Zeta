@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -102,16 +103,9 @@ func cleanArchiveEntryPath(raw string) (clean string, isDir bool, ok bool) {
 }
 
 func resolveArchiveFile(expandUser func(string) string, archivePath string) (absPath, format string, err error) {
-	if expandUser != nil {
-		archivePath = expandUser(archivePath)
-	}
-	if !strings.HasPrefix(archivePath, "/") {
-		return "", "", fsutil.NewCodedError("error", errors.New("path must be absolute"))
-	}
-	absPath = fsutil.NormPath(archivePath)
-	info, err := os.Stat(absPath)
+	absPath, info, err := statAbs(expandUser, archivePath)
 	if err != nil {
-		return "", "", fileProblem(err)
+		return "", "", err
 	}
 	if !info.Mode().IsRegular() {
 		return "", "", fsutil.NewCodedError("not_file", errors.New(absPath+" is not a regular file"))
@@ -128,16 +122,8 @@ func resolveArchiveFile(expandUser func(string) string, archivePath string) (abs
 }
 
 // ListArchive 流式读取 .zip / .tar.gz / .tgz / .tar 压缩包目录头并返回排序后的目录树清单。
-// 拒绝路径穿越（.. / 绝对路径 / 盘符路径）与符号链接条目，超过 MaxArchiveEntries 时截断并标明 Truncated。
-func ListArchive(expandUser func(string) string, archivePath string) (sessionproto.ArchiveListing, error) {
-	return ListArchiveContext(context.Background(), expandUser, archivePath)
-}
-
-// ListArchiveContext 同 ListArchive，支持在读取 tar / tar.gz 流时响应 ctx 取消并限制解压扫描总量。
-func ListArchiveContext(ctx context.Context, expandUser func(string) string, archivePath string) (sessionproto.ArchiveListing, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+// 拒绝路径穿越（.. / 绝对路径 / 盘符路径）与符号链接条目，超过 MaxArchiveEntries 时截断并标明 Truncated；读取 tar / tar.gz 流时响应 ctx 取消并限制解压扫描总量。
+func ListArchive(ctx context.Context, expandUser func(string) string, archivePath string) (sessionproto.ArchiveListing, error) {
 	if err := ctx.Err(); err != nil {
 		return sessionproto.ArchiveListing{}, err
 	}
@@ -147,15 +133,10 @@ func ListArchiveContext(ctx context.Context, expandUser func(string) string, arc
 	}
 	var entries []sessionproto.ArchiveEntry
 	var total int
-	switch format {
-	case "zip":
+	if format == "zip" {
 		entries, total, err = listZipArchive(absPath)
-	case "tar.gz":
-		entries, total, err = listTarArchive(ctx, absPath, true, maxTarListBytes)
-	case "tar":
-		entries, total, err = listTarArchive(ctx, absPath, false, maxTarListBytes)
-	default:
-		return sessionproto.ArchiveListing{}, fsutil.NewCodedError("error", errors.New("unsupported archive format"))
+	} else {
+		entries, total, err = listTarArchive(ctx, absPath, format == "tar.gz", maxTarListBytes)
 	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -175,7 +156,7 @@ func ListArchiveContext(ctx context.Context, expandUser func(string) string, arc
 		}
 		return cmp.Compare(a.Path, b.Path)
 	})
-	truncated := total > MaxArchiveEntries || len(entries) > MaxArchiveEntries
+	truncated := total > MaxArchiveEntries
 	if len(entries) > MaxArchiveEntries {
 		entries = entries[:MaxArchiveEntries]
 	}
@@ -196,42 +177,47 @@ func ListArchiveContext(ctx context.Context, expandUser func(string) string, arc
 	}, nil
 }
 
+// archiveCollector 收集压缩包条目：跳过非法与重复路径，超过扫描上限后只计数。
+type archiveCollector struct {
+	seen    map[string]bool
+	entries []sessionproto.ArchiveEntry
+	total   int
+}
+
+func (c *archiveCollector) add(rawName string, dir bool, size, compressed int64, mod time.Time) {
+	clean, trailingDir, ok := cleanArchiveEntryPath(rawName)
+	if !ok || c.seen[clean] {
+		return
+	}
+	c.total++
+	if len(c.entries) >= maxArchiveScanEntries {
+		return
+	}
+	if c.seen == nil {
+		c.seen = map[string]bool{}
+	}
+	c.seen[clean] = true
+	item := sessionproto.ArchiveEntry{Path: clean, Dir: dir || trailingDir, Size: size, CompressedSize: compressed}
+	if !mod.IsZero() {
+		item.Mtime = mod.Unix()
+	}
+	c.entries = append(c.entries, item)
+}
+
 func listZipArchive(absPath string) ([]sessionproto.ArchiveEntry, int, error) {
 	zr, err := zip.OpenReader(absPath)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer zr.Close()
-	seen := make(map[string]bool, min(len(zr.File), MaxArchiveEntries))
-	entries := make([]sessionproto.ArchiveEntry, 0, min(len(zr.File), MaxArchiveEntries))
-	total := 0
+	var c archiveCollector
 	for _, f := range zr.File {
-		mode := f.Mode()
-		if mode&fs.ModeSymlink != 0 {
+		if f.Mode()&fs.ModeSymlink != 0 {
 			continue
 		}
-		clean, trailingDir, ok := cleanArchiveEntryPath(f.Name)
-		if !ok || seen[clean] {
-			continue
-		}
-		total++
-		if len(entries) >= maxArchiveScanEntries {
-			continue
-		}
-		seen[clean] = true
-		isDir := trailingDir || f.FileInfo().IsDir()
-		item := sessionproto.ArchiveEntry{
-			Path:           clean,
-			Dir:            isDir,
-			Size:           clampInt64(f.UncompressedSize64),
-			CompressedSize: clampInt64(f.CompressedSize64),
-		}
-		if !f.Modified.IsZero() {
-			item.Mtime = f.Modified.Unix()
-		}
-		entries = append(entries, item)
+		c.add(f.Name, f.FileInfo().IsDir(), clampInt64(f.UncompressedSize64), clampInt64(f.CompressedSize64), f.Modified)
 	}
-	return entries, total, nil
+	return c.entries, c.total, nil
 }
 
 type boundedCtxReader struct {
@@ -293,9 +279,7 @@ func listTarArchive(ctx context.Context, absPath string, gzipped bool, scanLimit
 		return nil, 0, err
 	}
 	defer closeTar()
-	seen := map[string]bool{}
-	var entries []sessionproto.ArchiveEntry
-	total := 0
+	var c archiveCollector
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, 0, err
@@ -307,39 +291,13 @@ func listTarArchive(ctx context.Context, absPath string, gzipped bool, scanLimit
 		if err != nil {
 			return nil, 0, err
 		}
-		var isDir bool
-		switch hdr.Typeflag {
-		case tar.TypeDir:
-			isDir = true
-		case tar.TypeReg:
-			isDir = false
-		default:
-			// 跳过符号链接、硬链接、设备节点、PAX 扩展头等非常规项
+		// 跳过符号链接、硬链接、设备节点、PAX 扩展头等非常规项。
+		if hdr.Typeflag != tar.TypeDir && hdr.Typeflag != tar.TypeReg {
 			continue
 		}
-		clean, trailingDir, ok := cleanArchiveEntryPath(hdr.Name)
-		if !ok || seen[clean] {
-			continue
-		}
-		total++
-		if len(entries) >= maxArchiveScanEntries {
-			continue
-		}
-		seen[clean] = true
-		if trailingDir {
-			isDir = true
-		}
-		item := sessionproto.ArchiveEntry{
-			Path: clean,
-			Dir:  isDir,
-			Size: max(hdr.Size, 0),
-		}
-		if !hdr.ModTime.IsZero() {
-			item.Mtime = hdr.ModTime.Unix()
-		}
-		entries = append(entries, item)
+		c.add(hdr.Name, hdr.Typeflag == tar.TypeDir, max(hdr.Size, 0), 0, hdr.ModTime)
 	}
-	return entries, total, nil
+	return c.entries, c.total, nil
 }
 
 // WriteArchiveEntry 按需流式解压压缩包 archivePath 中的常规文件条目 entryPath 到 dst。
@@ -356,16 +314,10 @@ func WriteArchiveEntry(dst io.Writer, expandUser func(string) string, archivePat
 	if err != nil {
 		return err
 	}
-	switch format {
-	case "zip":
+	if format == "zip" {
 		return writeZipEntry(dst, absPath, want, limit)
-	case "tar.gz":
-		return writeTarEntry(dst, absPath, want, true, limit)
-	case "tar":
-		return writeTarEntry(dst, absPath, want, false, limit)
-	default:
-		return os.ErrInvalid
 	}
+	return writeTarEntry(dst, absPath, want, format == "tar.gz", limit)
 }
 
 func writeZipEntry(dst io.Writer, absPath, want string, limit int64) error {
@@ -397,9 +349,6 @@ func writeZipEntry(dst io.Writer, absPath, want string, limit int64) error {
 }
 
 func tarEntryScanLimit(limit int64) int64 {
-	if limit <= 0 {
-		return maxTarListBytes
-	}
 	if limit > (math.MaxInt64-maxTarListBytes)/4 {
 		return math.MaxInt64
 	}

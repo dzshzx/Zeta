@@ -68,11 +68,6 @@ var knownLinkableExts = func() map[string]bool {
 	return m
 }()
 
-// IsLikelyTextExt 报告扩展名（含前导点，小写）是否为常见源码/文本/配置文件扩展名。
-func IsLikelyTextExt(ext string) bool {
-	return knownTextExts[strings.ToLower(ext)]
-}
-
 func normalizeLineRange(start, end int) (int, int) {
 	if start <= 0 {
 		return 0, 0
@@ -440,7 +435,7 @@ func rewriteBareFileRefsWith(seg string, resolve func(clean string) string) stri
 	if strings.Contains(seg, visualizeStart) {
 		skipSpans = append(skipSpans, visualizeMarkerRe.FindAllStringIndex(seg, -1)...)
 	}
-	if containsASCIIFold(seg, "<agent-embed") {
+	if HasAgentEmbed(seg) {
 		skipSpans = append(skipSpans, agentEmbedSpanRe.FindAllStringIndex(seg, -1)...)
 	}
 	inSkip := func(s, e int) bool {
@@ -488,7 +483,7 @@ func rewriteBareFileRefsWith(seg string, resolve func(clean string) string) stri
 // rewriteCarouselBlocks 扫描顶层 carousel 围栏块，按 <!-- slide --> 拆分各页并对其正文应用 rewriteSlide
 // （忽略各页嵌套代码围栏内的分隔符），保留原始围栏与分隔行不变。
 func rewriteCarouselBlocks(text string, rewriteSlide func(string) string) string {
-	if !containsASCIIFold(text, "carousel") {
+	if !ContainsASCIIFold(text, "carousel") {
 		return text
 	}
 	var b strings.Builder

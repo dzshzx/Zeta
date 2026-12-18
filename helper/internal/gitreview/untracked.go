@@ -21,7 +21,7 @@ func (r *repo) untracked(path string, out *coreapi.ReviewResult) error {
 	}
 	data, cut, err := r.run(maxList, args...)
 	if err != nil {
-		return r.mapErr(err, readError)
+		return r.failed(readError)
 	}
 	out.Truncated = out.Truncated || cut
 	if len(data) == 0 {
@@ -53,11 +53,8 @@ func (r *repo) untracked(path string, out *coreapi.ReviewResult) error {
 			out.Truncated = true
 			break
 		}
-		if perr := r.parentErr(); perr != nil {
-			return perr
-		}
 		if r.ctx.Err() != nil {
-			return readError
+			return r.failed(readError)
 		}
 		limit := min(maxPatch, budget)
 		f := coreapi.ReviewFile{Path: p, Status: "?", Truncated: true}

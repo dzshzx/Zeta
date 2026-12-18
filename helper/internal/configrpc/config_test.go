@@ -269,7 +269,7 @@ func TestConfigRPCMethodTimeoutsAndCancel(t *testing.T) {
 			},
 		}
 	})
-	h := NewHandler(store)
+	h := Handler{Store: store}
 	for _, method := range []string{"config.models.read", "config.defaults.read"} {
 		_, err := h.Request(nil, core.Request{Method: method})
 		if !errors.Is(err, context.DeadlineExceeded) {
@@ -300,7 +300,7 @@ func TestConfigRPCGoneAndDrainCancelAsync(t *testing.T) {
 			},
 		}
 	})
-	h := NewHandler(store)
+	h := Handler{Store: store}
 	var mux core.Mux
 	mux.HandleAsync("config.", h)
 
@@ -378,7 +378,7 @@ func TestHandlerCancelsImmediatelyWhenClientAlreadyClosed(t *testing.T) {
 			},
 		}
 	})
-	h := NewHandler(store)
+	h := Handler{Store: store}
 	var mux core.Mux
 	mux.HandleAsync("config.", h)
 
@@ -413,8 +413,8 @@ func TestHandlerCancelsImmediatelyWhenClientAlreadyClosed(t *testing.T) {
 	<-goneDone
 	cancelSrv()
 
-	if !closedClient.Closed() {
-		t.Fatal("断连后的 Client.Closed() 应为 true")
+	if closedClient.Context().Err() == nil {
+		t.Fatal("断连后的 Client.Context() 应已取消")
 	}
 	if _, err := mux.Request(closedClient, core.Request{Method: "config.models.read"}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("已断开客户端的请求应立即返回 context.Canceled，实得 %v", err)

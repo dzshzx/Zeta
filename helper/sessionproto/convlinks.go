@@ -1,6 +1,7 @@
 package sessionproto
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -86,11 +87,9 @@ type MarkdownLinks struct {
 
 func mightHaveMarkdownLinkOrRef(text string) bool {
 	return strings.Contains(text, "](") ||
-		strings.Contains(text, "]:") ||
 		strings.ContainsRune(text, '`') ||
 		strings.ContainsRune(text, ':') ||
-		strings.Contains(text, "#L") ||
-		hasConversationScheme(text)
+		strings.Contains(text, "#L")
 }
 
 // ParseMarkdownLinks 解析回答或思考中的链接、本地音视频、行内代码与正文纯文本候选节点。
@@ -99,9 +98,7 @@ func ParseMarkdownLinks(text string) MarkdownLinks {
 	if !mightHaveMarkdownLinkOrRef(text) {
 		return p
 	}
-	for t := range markdownRewriteTargets(text) {
-		p.targets = append(p.targets, t)
-	}
+	p.targets = slices.Collect(markdownRewriteTargets(text))
 	return p
 }
 
@@ -130,15 +127,8 @@ func ExtractConversationLinkIDs(text string) []string {
 	if !mightHaveConversationLink(text) {
 		return nil
 	}
-	var ids []string
-	seen := map[string]bool{}
-	for t := range markdownLinkTargets(text, false) {
-		if id, ok := ParseConversationURL(t.Dest); ok && !seen[id] {
-			seen[id] = true
-			ids = append(ids, id)
-		}
-	}
-	return ids
+	p := MarkdownLinks{text: text, targets: slices.Collect(markdownRewriteTargets(text))}
+	return p.ConversationIDs()
 }
 
 // Rewrite 同时改写文件链接（含行号范围、本地音视频、行内反引号、正文裸路径与 carousel 轮播页内引用）、交互式小网页标记和会话链接，
@@ -160,7 +150,10 @@ func RewriteConversationLinks(text string, exists func(string) bool) (string, []
 		return text, nil
 	}
 	p := MarkdownLinks{text: text}
-	for t := range markdownLinkTargets(text, true) {
+	for t := range markdownRewriteTargets(text) {
+		if t.Kind != parser.Link {
+			continue
+		}
 		if _, ok := ParseConversationURL(t.Dest); ok {
 			p.targets = append(p.targets, t)
 		}
