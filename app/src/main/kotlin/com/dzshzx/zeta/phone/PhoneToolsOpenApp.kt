@@ -181,7 +181,7 @@ private fun PhoneTools.foregroundOnMain(): String? =
 
 /** 系统里的任务栈，最上层的在前（`am stack list`）。 */
 internal fun PhoneTools.rootTasks(): List<RootTask> =
-    SystemOutput.rootTasks(root("am stack list").stdout)
+    SystemOutput.rootTasks(root(LIST_TASKS).stdout)
 
 /**
  * 后台屏幕 [screen] 要醒来：禁掉此刻还在上面的应用的音频焦点。按任务列表现查，睡着期间退出了、被用户拿到主屏上的不会再禁；读不到列表时（root
@@ -227,7 +227,7 @@ internal fun PhoneTools.showToUser(a: JsonObject): JsonObject {
     )
 }
 
-/** 把后台屏幕最上面的应用移到主屏；屏上没有别的应用了就把后台屏幕收掉。返回问题。 */
+/** 把后台屏幕最上面的应用移到主屏；查明屏上没有别的应用了就把后台屏幕收掉，没查成就留着（收掉会连带关掉上面的应用）。返回问题。 */
 internal fun PhoneTools.moveTopToMain(screen: AgentDisplay): String? {
     if (screen.asleep.value && !screen.wake() && screen.alive) return "后台屏幕在休眠，没能唤醒"
     val task = rootTasks().firstOrNull { it.displayId == screen.displayId } ?: return "后台屏幕上没有应用"
@@ -235,9 +235,14 @@ internal fun PhoneTools.moveTopToMain(screen: AgentDisplay): String? {
         return it
     }
     task.packageName?.let { slot.audio.movedToMain(it) }
-    if (rootTasks().none { it.displayId == screen.displayId }) slot.release() else slot.changed()
+    val left = root(LIST_TASKS)
+    val emptied =
+        left.exitCode == 0 &&
+            SystemOutput.rootTasks(left.stdout).none { it.displayId == screen.displayId }
+    if (emptied) slot.release() else slot.changed()
     return null
 }
 
+private const val LIST_TASKS = "am stack list"
 private const val OPEN_SETTLE_MS = 1500L
 private const val HANDOFF_SETTLE_MS = 800L
