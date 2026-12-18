@@ -245,7 +245,10 @@ internal class FakeScreenObserver(
     var rootsProvider: (Int, Boolean, Boolean) -> List<AccessibilityNodeInfo>? = { _, _, _ ->
         null
     },
+    var mainLocked: Boolean = false,
 ) : ScreenObserver {
+    override fun locked(displayId: Int): Boolean = mainLocked
+
     var snapshotCalls = 0
         private set
 

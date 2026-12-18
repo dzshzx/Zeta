@@ -355,13 +355,87 @@ class PhoneToolsOrchestrationTest {
     }
 
     @Test
+    fun unreadableScreenIsReadAgainAndNeverCapturedWhileLocked() {
+        val blank = ScreenSnapshot(emptyList(), emptyList())
+        var loaded = false
+        val observer =
+            FakeScreenObserver(
+                snapshotProvider = { _, _, _ ->
+                    if (loaded) snapOf(Triple("刚加载出来", 100, 200)) else blank
+                },
+            )
+        val phone = testPhoneTools(observer = observer, sleep = { loaded = true })
+        val text = toolTextOf(phone.handle(mcpToolCall("screen")))
+        assertTrue("第一次空着就再读一次：$text", "刚加载出来" in text)
+        assertEquals(2, observer.snapshotCalls)
+
+        observer.mainLocked = true
+        observer.snapshotProvider = { _, _, _ -> blank }
+        val locked = phone.handle(mcpToolCall("screen"))
+        assertFalse(toolTextOf(locked), toolIsError(locked))
+        assertTrue(toolTextOf(locked), "手机锁着屏，没有截图" in toolTextOf(locked))
+        assertTrue(
+            "锁着时不往锁屏上输入",
+            toolIsError(
+                phone.handle(mcpToolCall("type_text", buildJsonObject { put("text", "1234") })),
+            ),
+        )
+    }
+
+    @Test
+    fun capturesAreRefusedWhileTypingPasswordsEvenWhenAsked() {
+        val observer =
+            FakeScreenObserver(
+                snapshotProvider = { _, _, _ ->
+                    ScreenSnapshot(
+                        emptyList(),
+                        listOf("[0] EditText (1,1) 密码"),
+                        typingPassword = true,
+                    )
+                },
+            )
+        val shell = RecordingShell()
+        val phone = testPhoneTools(observer = observer, shell = shell)
+        val text =
+            toolTextOf(
+                phone.handle(mcpToolCall("screen", buildJsonObject { put("screenshot", true) })),
+            )
+        assertTrue(text, "正在输入密码，没有截图" in text)
+        assertTrue("不换 root 截：${shell.commands}", shell.commands.none { "screencap" in it })
+    }
+
+    @Test
+    fun tapThatChangesNothingSaysSo() {
+        var label = "下一步"
+        val observer =
+            FakeScreenObserver(snapshotProvider = { _, _, _ -> snapOf(Triple(label, 100, 200)) })
+        val phone = testPhoneTools(observer = observer)
+        val tap =
+            mcpToolCall(
+                "tap",
+                buildJsonObject {
+                    put("x", 100)
+                    put("y", 200)
+                },
+            )
+        assertFalse("没看过屏，没得比", "没有变化" in toolTextOf(phone.handle(tap)))
+        assertTrue("没有变化" in toolTextOf(phone.handle(tap)))
+        label = "完成"
+        assertFalse("没有变化" in toolTextOf(phone.handle(tap)))
+    }
+
+    @Test
     fun openAppUsesInjectedSleepAndNeverBlocksWallTime() {
         val slept = ArrayList<Long>()
         val display = FakeAgentDisplay(displayId = 9)
         val phone =
             testPhoneTools(
                 sleep = { slept += it },
-                observer = FakeScreenObserver(apps = listOf(settingsApp)),
+                observer =
+                    FakeScreenObserver(
+                        apps = listOf(settingsApp),
+                        snapshotProvider = { _, _, _ -> snapOf(Triple("设置", 100, 200)) },
+                    ),
                 createDisplay = { display },
             )
         val startNs = System.nanoTime()

@@ -84,6 +84,14 @@ class PhoneToolTitlesTest {
         )
         assertEquals("输入「1+1」", title("type_text") { put("text", "1+1") })
         assertEquals("清空输入框", title("type_text") { put("text", "") })
+        assertEquals("核心抹掉的密码", "输入密码", title("type_text") { put("text", SECRET_MASK) })
+        assertEquals(
+            "输入密码",
+            title("browser") {
+                put("action", "type")
+                put("text", SECRET_MASK)
+            },
+        )
         assertEquals("等待「结果」出现", title("wait") { put("match", "结果") })
         assertEquals(
             "等待 id=progress 消失",

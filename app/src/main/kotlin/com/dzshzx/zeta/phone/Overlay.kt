@@ -108,6 +108,12 @@ object OverlayBridge {
      */
     @Volatile var capsuleBounds: Rect? = null
 
+    /** 胶囊停靠在侧边、收成了一个小标记：看不到步骤文字，所以 TurnAlerts 当它没显示，这个对话的超级岛和完成通知照常发。 */
+    @Volatile var capsuleDocked = false
+
+    /** 主屏上输入法键盘的上沿（屏幕像素），没开着时为 null。由无障碍服务更新，胶囊按它让开键盘。 */
+    val imeTop = MutableStateFlow<Int?>(null)
+
     /** 为 Claude 在主屏上的手势让路：为 true 时胶囊上移淡出、不接收触摸。由无障碍服务在手势前后设置。 */
     val yielded = MutableStateFlow(false)
 }

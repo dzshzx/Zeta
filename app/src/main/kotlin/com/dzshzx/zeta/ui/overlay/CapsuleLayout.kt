@@ -5,6 +5,12 @@ internal data class StageSize(val width: Float, val height: Float)
 internal object CapsuleLayout {
     const val COLLAPSED_MAX_WIDTH_DP = 232f
 
+    /** 和胶囊一样高，正好一个圆：12 的标记，两边各留 16。 */
+    const val DOCKED_WIDTH_DP = 44f
+
+    /** 12 + 标记 12 + 8 + 缩略画面 18 + 10。 */
+    const val DOCKED_WIDTH_LENS_DP = 60f
+
     const val CONTROLS_WIDTH_DP = 272f
 
     const val STAGE_WIDTH_DP = 296f
@@ -48,6 +54,12 @@ internal object CapsuleLayout {
             expanded -> CONTROLS_WIDTH_DP
             else -> contentWidth.coerceAtMost(COLLAPSED_MAX_WIDTH_DP)
         }
+
+    /** 停靠时的小标记有多宽：状态标记，有后台屏幕时加上缩略画面。 */
+    fun dockedWidth(hasScreen: Boolean): Float =
+        if (hasScreen) DOCKED_WIDTH_LENS_DP else DOCKED_WIDTH_DP
+
+    fun dockedWindowWidth(hasScreen: Boolean): Float = dockedWidth(hasScreen) + 2 * SIDE_MARGIN_DP
 
     fun windowWidth(expanded: Boolean, hasScreen: Boolean): Float =
         capsuleWidth(expanded, hasScreen, COLLAPSED_MAX_WIDTH_DP) + 2 * SIDE_MARGIN_DP

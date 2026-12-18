@@ -6990,6 +6990,10 @@
   "@settingsBackupMachineUpdateDevCert": {
     "description": "导入设置时跳过的这台手机特有的一项的原因。"
   },
+  "settingsBackupMachineCapsuleSpot": "状态胶囊在本机屏幕上被拖到的位置",
+  "@settingsBackupMachineCapsuleSpot": {
+    "description": "设置备份里不导出的一项的说明：顶部状态胶囊被拖到的位置。"
+  },
   "settingsBackupMachineMutedApps": "为后台运行临时静音且尚未恢复的应用，属于本机当前状态",
   "@settingsBackupMachineMutedApps": {
     "description": "导入设置时跳过的这台手机特有的一项的原因。"
@@ -9485,6 +9489,18 @@
   "overlayCapsuleExpand": "{step}，点按展开控制",
   "@overlayCapsuleExpand": {
     "description": "悬浮胶囊的无障碍朗读：已收起；step 是当前步骤。"
+  },
+  "overlayCapsuleDockLeft": "停靠到左边",
+  "@overlayCapsuleDockLeft": {
+    "description": "悬浮胶囊的无障碍动作：收成小标记停在屏幕左边。"
+  },
+  "overlayCapsuleDockRight": "停靠到右边",
+  "@overlayCapsuleDockRight": {
+    "description": "悬浮胶囊的无障碍动作：收成小标记停在屏幕右边。"
+  },
+  "overlayCapsuleHome": "放回顶部",
+  "@overlayCapsuleHome": {
+    "description": "悬浮胶囊的无障碍动作：放回屏幕顶部正中。"
   },
   "overlaySupplement": "补充",
   "@overlaySupplement": {

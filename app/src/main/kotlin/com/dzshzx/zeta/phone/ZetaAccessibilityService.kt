@@ -97,6 +97,11 @@ class ZetaAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            // 只有胶囊挂着时才用得上键盘的位置
+            if (OverlayBridge.capsuleBounds != null) trackKeyboard()
+            return
+        }
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         ScreenLock.onWindowChanged()
         AudioFocusGuard.current?.onWindowShown(event.packageName?.toString(), event.displayId) {
@@ -137,6 +142,18 @@ class ZetaAccessibilityService : AccessibilityService() {
                 .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
                 .maxByOrNull { it.layer } ?: return null
         return runCatching { top.root?.packageName?.toString() }.getOrNull()
+    }
+
+    /** 重新看一次主屏上的键盘占到哪（[OverlayBridge.imeTop]）。悬浮键盘不贴着屏幕底，不算占地方。 */
+    fun trackKeyboard() {
+        val display = OverlayWindow.mainDisplay(this)
+        val height = displaySize(display)?.y ?: return
+        OverlayBridge.imeTop.value =
+            windowsOn(display)
+                .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                .map(::boundsOf)
+                .firstOrNull { !it.isEmpty && it.bottom >= height - 2 && it.top > height / 5 }
+                ?.top
     }
 
     /** 某块屏幕上输入法键盘开着没有。 */
