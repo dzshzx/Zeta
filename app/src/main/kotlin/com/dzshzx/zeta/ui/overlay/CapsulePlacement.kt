@@ -15,11 +15,15 @@ internal data class CapsuleSpot(
     val docked: Boolean = false,
     val edgePeek: Boolean = false,
 ) {
+    init {
+        require(!edgePeek || docked) { "edgePeek requires docked" }
+    }
+
     val isSideMini: Boolean
         get() = docked && !edgePeek
 
     val isEdgePeek: Boolean
-        get() = edgePeek
+        get() = docked && edgePeek
 
     val isLeftEdge: Boolean
         get() = x < 0.5f

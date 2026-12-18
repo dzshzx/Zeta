@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.TouchMark
@@ -203,7 +204,7 @@ internal fun AgentDisplayStage(
     onFullscreen: (Rect, VirtualScreen.Frame?) -> Unit,
 ) {
     LiveFrames(screen, FrameRate.Live, keepAwake = true)
-    val frame = screen.frames.collectAsState()
+    val frame = screen.frames.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
     val hasFrame by remember { derivedStateOf { frame.value != null } }
     val colors = MiuixTheme.colorScheme
     val phase = focus.phase
@@ -440,11 +441,14 @@ internal fun MaterializeOverlay(
     val live =
         if (still == null) {
             LiveFrames(screen, FrameRate.Live, keepAwake = true)
-            screen.frames.collectAsState()
+            screen.frames.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
         } else {
             null
         }
     val latestLive by rememberUpdatedState(live)
+    val latestInitial by rememberUpdatedState(initial)
+    val latestOnFull by rememberUpdatedState(onFull)
+    val latestOnDone by rememberUpdatedState(onDone)
     val progress = remember { Animatable(0f) }
     val fade = remember { Animatable(1f) }
     val startCorner = with(LocalDensity.current) { StageCanvasCorner.toPx() }
@@ -452,12 +456,12 @@ internal fun MaterializeOverlay(
     LaunchedEffect(Unit) {
         val grow = launch { progress.animateTo(1f, spring(0.88f, Spring.StiffnessMediumLow)) }
         snapshotFlow { progress.value }.first { it >= 0.97f }
-        still = (latestLive?.value ?: initial)?.let(::freeze)
-        onFull()
+        still = (latestLive?.value ?: latestInitial)?.let(::freeze)
+        latestOnFull()
         delay(HandoffHoldMs)
         grow.join()
         fade.animateTo(0f, tween(220))
-        onDone()
+        latestOnDone()
     }
     Canvas(Modifier.fillMaxSize()) {
         val frame = still ?: live?.value ?: initial ?: return@Canvas

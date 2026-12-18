@@ -336,7 +336,7 @@ internal fun BrowserTopBar(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = Strings.browserCancelEdit(),
+                        text = Strings.commonCancel(),
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.primary,
                         maxLines = 1,

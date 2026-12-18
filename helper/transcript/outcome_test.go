@@ -1,6 +1,8 @@
 package transcript
 
 import (
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -97,5 +99,15 @@ func TestExitCode(t *testing.T) {
 	}
 	if _, gotCode := (&Step{Status: ToolFailed, Result: "Exit code 0\nCommand exited with code 4.", Look: Look{Act: ActRun}}).outcomeAndExitCode(); gotCode == nil || *gotCode != 4 {
 		t.Fatalf("首行 0 不应掩盖尾行后台非零退出码：code=%v", gotCode)
+	}
+	if _, gotCode := (&Step{Status: ToolFailed, Result: "err", ResultCode: "stepShellExit", ResultArgs: map[string]any{"code": int64(math.MaxInt)}, Look: Look{Act: ActRun}}).outcomeAndExitCode(); gotCode == nil || *gotCode != math.MaxInt {
+		t.Fatalf("stepShellExit 最大 int 应正常返回：code=%v", gotCode)
+	}
+	_, overflowCode := (&Step{Status: ToolFailed, Result: "err", ResultCode: "stepShellExit", ResultArgs: map[string]any{"code": int64(math.MaxInt64)}, Look: Look{Act: ActRun}}).outcomeAndExitCode()
+	if strconv.IntSize == 32 && overflowCode != nil {
+		t.Fatalf("32 位平台超出 int 范围时不应截断返回：code=%v", overflowCode)
+	}
+	if strconv.IntSize == 64 && (overflowCode == nil || *overflowCode != math.MaxInt64) {
+		t.Fatalf("64 位平台 MaxInt64 应正常返回：code=%v", overflowCode)
 	}
 }

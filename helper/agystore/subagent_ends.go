@@ -171,11 +171,23 @@ func BgCommandExitStatus(out string) string {
 		if line == "Command output:" || line == "Output:" {
 			break
 		}
-		if code, ok := transcript.ParseBgExitCode(line); ok && code >= 0 {
+		rest, ok := strings.CutPrefix(line, "Command exited with code ")
+		if !ok {
+			continue
+		}
+		if code, ok := transcript.ParseBgExitCode(line); ok {
+			if code < 0 {
+				continue
+			}
 			if code != 0 {
 				return "failed"
 			}
 			return "completed"
+		}
+		// 超长溢出纯数字退出码同样按非零失败处理，与原正则语义对齐。
+		digits := strings.TrimSuffix(rest, ".")
+		if digits != "" && !strings.ContainsFunc(digits, func(r rune) bool { return r < '0' || r > '9' }) {
+			return "failed"
 		}
 	}
 	return ""

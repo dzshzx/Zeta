@@ -302,3 +302,27 @@ func TestSubagentEndsSQLiteSpaceTimestampRecovery(t *testing.T) {
 		t.Fatalf("早于报错的时间戳应保留 SubagentFailed，实际 %+v", stopBefore)
 	}
 }
+
+func TestBgCommandExitStatusEdgeCases(t *testing.T) {
+	cases := []struct {
+		name string
+		out  string
+		want string
+	}{
+		{"正常零退出码", "Command exited with code 0.\n", "completed"},
+		{"前导零非零退出码", "Command exited with code 01.\n", "failed"},
+		{"超长溢出非零带句号", "Command exited with code 99999999999999999999999.\n", "failed"},
+		{"超长溢出非零无句号", "Command exited with code 99999999999999999999999\n", "failed"},
+		{"小写前缀不匹配", "command exited with code 1.\n", ""},
+		{"负退出码不匹配", "Command exited with code -1.\n", ""},
+		{"负向超长溢出不匹配", "Command exited with code -99999999999999999999999.\n", ""},
+		{"双句号不匹配", "Command exited with code 1..\n", ""},
+		{"非数字不匹配", "Command exited with code abc.\n", ""},
+		{"输出区同名行不算", "Command output:\nCommand exited with code 1.\n", ""},
+	}
+	for _, c := range cases {
+		if got := BgCommandExitStatus(c.out); got != c.want {
+			t.Errorf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+}

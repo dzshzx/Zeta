@@ -928,7 +928,6 @@
   "browserAddressHint": "Search or enter address",
   "browserViewInBrowser": "View in browser",
   "browserClearAddress": "Clear address",
-  "browserCancelEdit": "Cancel",
   "assistantCurrentScreen": "Current screen",
   "assistantNoEnv": "Select a remote host in Zeta's Assistant settings first",
   "assistantNotSent": "Not sent",

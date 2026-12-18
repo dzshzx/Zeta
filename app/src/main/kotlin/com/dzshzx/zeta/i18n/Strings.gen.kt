@@ -6504,13 +6504,6 @@ object Strings {
     fun browserClearAddress(): String = catalog.say("browserClearAddress")
 
     /**
-     * 「取消」
-     *
-     * 内置浏览器地址编辑态的取消按钮文案。
-     */
-    fun browserCancelEdit(): String = catalog.say("browserCancelEdit")
-
-    /**
      * 「当前屏幕」
      *
      * 数字助理浮窗里带上的屏幕那一块：读不到前台应用名时显示的字。
