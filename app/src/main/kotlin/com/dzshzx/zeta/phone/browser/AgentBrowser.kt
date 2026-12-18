@@ -36,8 +36,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.MainThreadTimeout
+import com.dzshzx.zeta.core.TestTimer
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.int
+import com.dzshzx.zeta.core.ms
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.tools.toolFailure
 import com.dzshzx.zeta.phone.tools.toolText
@@ -795,7 +797,7 @@ internal object AgentBrowser {
 
     private fun scheduleIdle() {
         main.removeCallbacks(idleRelease)
-        main.postDelayed(idleRelease, IDLE_RELEASE_MS)
+        main.postDelayed(idleRelease, TestTimer.BrowserIdle.ms(IDLE_RELEASE_MS))
     }
 
     /** 物理息屏时若浏览器页未打开且无工具操作在途，立刻保存记录并收掉离屏 WebView。 */
