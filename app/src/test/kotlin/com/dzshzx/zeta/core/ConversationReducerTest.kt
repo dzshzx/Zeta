@@ -623,6 +623,14 @@ class ConversationReducerTest {
     }
 
     @Test
+    fun hubClosedLetsGoOfThePhone() {
+        val sending = ConversationReducer.reduce(initialSnapshot(), ConversationEvent.SendStarted)
+        val closed = ConversationReducer.reduce(sending.snapshot, ConversationEvent.HubClosed)
+        assertFalse(closed.snapshot.busy)
+        assertTrue("对话收掉了，手机工具也要放开", closed.effects.detachPhone)
+    }
+
+    @Test
     fun lateSendSucceededAfterHubClosedDoesNotPromoteIdleToAttached() {
         val sending = ConversationReducer.reduce(initialSnapshot(), ConversationEvent.SendStarted)
         val closed = ConversationReducer.reduce(sending.snapshot, ConversationEvent.HubClosed)

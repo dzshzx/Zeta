@@ -596,6 +596,7 @@ internal object ConversationReducer {
             next,
             ConversationEffects(
                 pendingChanged = hadPrompts,
+                detachPhone = true,
                 stateChanged = true,
                 activityChanged = wasActive,
             ),

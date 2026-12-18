@@ -233,11 +233,15 @@ internal class AgentDisplaySlot(
         }
     }
 
-    private val idleCheck = Runnable {
-        if (current != null && !busy() && idle()) {
-            thread(name = "zeta-phone-idle", isDaemon = true) {
-                synchronized(lock) { if (idle()) current?.sleep() }
-            }
+    private val idleCheck: Runnable = Runnable {
+        when {
+            current == null -> Unit
+            // 后台任务能比闲置时间还长，做完以后不一定有新一轮来重新排
+            busy() -> main.postDelayed(idleCheck, idleSleepMs)
+            idle() ->
+                thread(name = "zeta-phone-idle", isDaemon = true) {
+                    synchronized(lock) { if (idle()) current?.sleep() }
+                }
         }
     }
 
