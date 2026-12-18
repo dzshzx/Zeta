@@ -148,6 +148,9 @@ func TestMobileComposerMultipleOrchestratorsAndUsageModelName(t *testing.T) {
 	if comp.Model.ChosenName != "Orchestrator (Neon)" {
 		t.Fatalf("ChosenName = %q, want Orchestrator (Neon)", comp.Model.ChosenName)
 	}
+	if comp.Model.IconKey != "agy.orch.neon" || comp.Model.IconSymbol != "Ne" {
+		t.Fatalf("Icon = (%q, %q), want (agy.orch.neon, Ne)", comp.Model.IconKey, comp.Model.IconSymbol)
+	}
 	if comp.Usage.Model != "Orchestrator (Neon)" {
 		t.Fatalf("Usage.Model = %q, want Orchestrator (Neon)", comp.Usage.Model)
 	}

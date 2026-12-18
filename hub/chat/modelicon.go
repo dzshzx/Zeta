@@ -15,9 +15,7 @@ const (
 
 var (
 	claudeIconSeries = map[string]bool{"fable": true, "opus": true, "sonnet": true, "haiku": true, "mythos": true}
-	// agyElements 是 Antigravity 的元素系列模型（键为小写元素名，值为展示名），图标映射与简名展示共用同一张表。
-	agyElements     = map[string]string{"neon": "Neon", "helium": "Helium", "hydrogen": "Hydrogen", "carbon": "Carbon", "argon": "Argon"}
-	codexIconSeries = map[string]bool{"astra": true, "sol": true, "terra": true, "luna": true}
+	codexIconSeries  = map[string]bool{"astra": true, "sol": true, "terra": true, "luna": true}
 )
 
 func stripModelIconSuffixes(lower string) string {
@@ -29,26 +27,25 @@ func stripModelIconSuffixes(lower string) string {
 	return strings.TrimSuffix(lower, "-tiered")
 }
 
-func geminiElementNorm(norm string) (key, label string, ok bool) {
+func geminiElementNorm(norm string) (sessionproto.AgyElement, bool) {
 	rest, cut := strings.CutPrefix(norm, "gemini-")
 	if !cut {
-		return "", "", false
+		return sessionproto.AgyElement{}, false
 	}
-	if label, exists := agyElements[rest]; exists {
-		return rest, label, true
+	if el, exists := sessionproto.LookupAgyElement(rest); exists {
+		return el, true
 	}
 	if m := dottedModelID.FindStringSubmatch(norm); m != nil && m[3] != "" {
-		el := strings.TrimSuffix(m[3], "-tiered")
-		if label, exists := agyElements[el]; exists {
-			return el, label, true
+		if el, exists := sessionproto.LookupAgyElement(strings.TrimSuffix(m[3], "-tiered")); exists {
+			return el, true
 		}
 	}
-	return "", "", false
+	return sessionproto.AgyElement{}, false
 }
 
-func geminiElementLower(lower string) (key, label string, ok bool) {
+func geminiElementLower(lower string) (sessionproto.AgyElement, bool) {
 	if !strings.HasPrefix(lower, "gemini-") {
-		return "", "", false
+		return sessionproto.AgyElement{}, false
 	}
 	return geminiElementNorm(stripModelIconSuffixes(lower))
 }
@@ -65,13 +62,9 @@ func ModelIconKey(id string) string {
 		return ModelIconDefault
 	}
 	id = stripModelIconSuffixes(id)
-	if rest, ok := strings.CutPrefix(id, "gemini-pro-orchestrator"); ok {
-		if el := strings.TrimPrefix(rest, "-"); agyElements[el] != "" {
-			return "agy.orch." + el
-		}
-		if rest == "" {
-			// Antigravity 的 Orchestrator (Carbon) 模型 ID 不带 -carbon 后缀。
-			return "agy.orch.carbon"
+	if IsOrchestratorModel(id) {
+		if el, ok := sessionproto.OrchestratorPresetElement(id, ""); ok {
+			return "agy.orch." + el.Key
 		}
 		return ModelIconGeneric
 	}
@@ -84,8 +77,8 @@ func ModelIconKey(id string) string {
 	if m := legacyModelID.FindStringSubmatch(id); m != nil {
 		return claudeIconKey(m[2])
 	}
-	if el, _, ok := geminiElementNorm(id); ok {
-		return "agy." + el
+	if el, ok := geminiElementNorm(id); ok {
+		return "agy." + el.Key
 	}
 	if m := dottedModelID.FindStringSubmatch(id); m != nil && m[1] == "gpt" {
 		if codexIconSeries[m[3]] {
@@ -96,6 +89,22 @@ func ModelIconKey(id string) string {
 	return ModelIconGeneric
 }
 
+// ModelIconSymbol 返回图标键对应的 Antigravity 元素化学符号（如 agy.neon / agy.orch.neon → "Ne"），非元素图标返回空串。
+func ModelIconSymbol(key string) string {
+	if rest, ok := strings.CutPrefix(key, "agy.orch."); ok {
+		if el, found := sessionproto.LookupAgyElement(rest); found {
+			return el.Symbol
+		}
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(key, "agy."); ok {
+		if el, found := sessionproto.LookupAgyElement(rest); found {
+			return el.Symbol
+		}
+	}
+	return ""
+}
+
 func claudeIconKey(series string) string {
 	if claudeIconSeries[series] {
 		return "claude." + series
@@ -103,11 +112,14 @@ func claudeIconKey(series string) string {
 	return ModelIconGeneric
 }
 
-func modelIconKeyWithName(id, displayName string) string {
-	if IsOrchestratorModel(strings.ToLower(strings.TrimSpace(id))) && displayName != "" {
-		if preset := strings.ToLower(OrchestratorPresetLabel(displayName, id)); agyElements[preset] != "" {
-			return "agy.orch." + preset
+func modelIconWithName(id, displayName string) (key, symbol string) {
+	norm := strings.ToLower(strings.TrimSpace(id))
+	if IsOrchestratorModel(norm) {
+		if el, ok := sessionproto.OrchestratorPresetElement(norm, displayName); ok {
+			return "agy.orch." + el.Key, el.Symbol
 		}
+		return ModelIconGeneric, ""
 	}
-	return ModelIconKey(id)
+	key = ModelIconKey(id)
+	return key, ModelIconSymbol(key)
 }

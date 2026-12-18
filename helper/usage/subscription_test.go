@@ -37,6 +37,8 @@ func TestNormalizeModelAndKeys(t *testing.T) {
 		{"agy", "Orchestrator (Carbon)", "gemini-pro-orchestrator", "gemini-pro-orchestrator"},
 		{"agy", "Orchestrator (Neon)", "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator-neon"},
 		{"agy", "Orchestrator (Argon)", "gemini-pro-orchestrator-argon", "gemini-pro-orchestrator-argon"},
+		{"agy", "Orchestrator (Helium)", "gemini-pro-orchestrator-helium", "gemini-pro-orchestrator-helium"},
+		{"agy", "orchestrator-helium", "gemini-pro-orchestrator-helium", "gemini-pro-orchestrator-helium"},
 		{"agy", "Claude Opus 5.5 (Low)", "claude-opus-5-5", "opus55"},
 		{"agy", "GPT-OSS 120B (Medium)", "gpt-oss-120b", "gpt-oss-120b"},
 	}
@@ -73,6 +75,11 @@ func TestPoolOf(t *testing.T) {
 	for _, tc := range cases {
 		if got := PoolOf(tc.tool, tc.model, tc.tier); got != tc.want {
 			t.Errorf("PoolOf(%q, %q, %q) = %+v, want %+v", tc.tool, tc.model, tc.tier, got, tc.want)
+		}
+	}
+	for _, model := range []string{"Neon", "Helium", "Carbon", "Argon", "hydrogen-tiered"} {
+		if got := inferTool(model); got != "agy" {
+			t.Errorf("inferTool(%q) = %q, want agy", model, got)
 		}
 	}
 }

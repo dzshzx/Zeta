@@ -176,9 +176,6 @@ var modelAliases = map[string]string{
 	"gpt-daybreak-red-latest":  "gpt-5.6-cyber",
 	"hydrogen-tiered":          "gemini-4-hydrogen-tiered",
 	"flash-worker":             "gemini-flash-worker-agy",
-	"orchestrator-carbon":      "gemini-pro-orchestrator",
-	"orchestrator-neon":        "gemini-pro-orchestrator-neon",
-	"orchestrator-argon":       "gemini-pro-orchestrator-argon",
 }
 
 func normTool(tool string) string {
@@ -232,14 +229,9 @@ func NormalizeModel(tool, model string) string {
 		t = inferTool(raw)
 	}
 	lower := strings.ToLower(raw)
-	// 先处理 Antigravity 原生 Orchestrator 展示名（括号里是系列名，不能按后缀剥掉）
-	switch lower {
-	case "orchestrator (carbon)":
-		return "gemini-pro-orchestrator"
-	case "orchestrator (neon)":
-		return "gemini-pro-orchestrator-neon"
-	case "orchestrator (argon)":
-		return "gemini-pro-orchestrator-argon"
+	// 先处理 Antigravity Orchestrator 预设展示名与别名（括号里是系列名，不能按后缀剥掉）
+	if norm, ok := sessionproto.NormalizeOrchestratorModel(raw); ok {
+		return norm
 	}
 	if t == "agy" && strings.Contains(lower, "claude") {
 		t = "claude"
@@ -316,9 +308,8 @@ func inferTool(model string) string {
 		return "claude"
 	case strings.Contains(lower, "gemini"),
 		strings.Contains(lower, "orchestrator"),
-		strings.Contains(lower, "hydrogen"),
-		strings.Contains(lower, "helium"),
-		strings.Contains(lower, "flash-worker"):
+		strings.Contains(lower, "flash-worker"),
+		sessionproto.HasAgyElementToken(lower):
 		return "agy"
 	default:
 		return "codex"

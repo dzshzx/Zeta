@@ -148,7 +148,7 @@ func (a *Page) modelMenu(spec chat.ModelMenuSpec, showName bool) {
 	if spec.ChosenName != "" {
 		label = locales.ComposerModelDescription(spec.ChosenName)
 	}
-	mark := widget.ModelMarkFor(spec.IconKey)
+	mark := widget.ModelMarkFor(spec.IconKey, spec.IconSymbol)
 	key := ui.KeyM
 	if !spec.CanOpen {
 		key = ui.KeyUnknown

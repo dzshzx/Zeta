@@ -11,45 +11,48 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 )
 
-// 模型按钮按图标键画什么（同手机版 ModelButton 的 ModelIcon）：Claude、Codex 各系列有自己的图标，Antigravity 写元素符号，
-// Orchestrator 是外框加中间的元素，「默认」是三笔星号，别的（含 codex.gpt、认不出的元素）一律是面具。
+// 模型按钮按图标键与中枢下发的元素符号画什么（同手机版 ModelButton 的 ModelIcon）：Claude、Codex 各系列有自己的图标，
+// Antigravity 直接画中枢下发的元素符号，Orchestrator 是外框加中间的符号，「默认」是三笔星号，别的（含 codex.gpt、无符号的未知键）一律是面具。
 func TestModelMarkFor(t *testing.T) {
 	cases := []struct {
-		key  string
-		want ModelMark
+		key    string
+		symbol string
+		want   ModelMark
 	}{
-		{"claude.fable", ModelMark{Icon: IconModelClaudeFable}},
-		{"claude.opus", ModelMark{Icon: IconModelClaudeOpus}},
-		{"claude.sonnet", ModelMark{Icon: IconModelClaudeSonnet}},
-		{"claude.haiku", ModelMark{Icon: IconModelClaudeHaiku}},
-		{"claude.mythos", ModelMark{Icon: IconModelClaudeMythos}},
-		{"codex.astra", ModelMark{Icon: IconModelCodexAstra}},
-		{"codex.sol", ModelMark{Icon: IconModelCodexSol}},
-		{"codex.terra", ModelMark{Icon: IconModelCodexTerra}},
-		{"codex.luna", ModelMark{Icon: IconModelCodexLuna}},
-		{"codex.gpt", ModelMark{Icon: IconModelGeneric}},
-		{"agy.neon", ModelMark{Symbol: "Ne"}},
-		{"agy.helium", ModelMark{Symbol: "He"}},
-		{"agy.hydrogen", ModelMark{Symbol: "H"}},
-		{"agy.carbon", ModelMark{Symbol: "C"}},
-		{"agy.argon", ModelMark{Symbol: "Ar"}},
-		{"agy.xenon", ModelMark{Icon: IconModelGeneric}},
-		{"agy.orch", ModelMark{Halo: true}},
-		{"agy.orch.neon", ModelMark{Halo: true, Symbol: "Ne"}},
-		{"agy.orch.helium", ModelMark{Halo: true, Symbol: "He"}},
-		{"agy.orch.argon", ModelMark{Halo: true, Symbol: "Ar"}},
-		{"agy.orch.xenon", ModelMark{Halo: true}},
-		{"default", ModelMark{Icon: IconModelDefault}},
-		{"generic", ModelMark{Icon: IconModelGeneric}},
-		{"", ModelMark{Icon: IconModelGeneric}},
-		{"claude", ModelMark{Icon: IconModelGeneric}},
+		{"claude.fable", "", ModelMark{Icon: IconModelClaudeFable}},
+		{"claude.opus", "", ModelMark{Icon: IconModelClaudeOpus}},
+		{"claude.sonnet", "", ModelMark{Icon: IconModelClaudeSonnet}},
+		{"claude.haiku", "", ModelMark{Icon: IconModelClaudeHaiku}},
+		{"claude.mythos", "", ModelMark{Icon: IconModelClaudeMythos}},
+		{"codex.astra", "", ModelMark{Icon: IconModelCodexAstra}},
+		{"codex.sol", "", ModelMark{Icon: IconModelCodexSol}},
+		{"codex.terra", "", ModelMark{Icon: IconModelCodexTerra}},
+		{"codex.luna", "", ModelMark{Icon: IconModelCodexLuna}},
+		{"codex.gpt", "", ModelMark{Icon: IconModelGeneric}},
+		{"agy.neon", "Ne", ModelMark{Symbol: "Ne"}},
+		{"agy.helium", "He", ModelMark{Symbol: "He"}},
+		{"agy.hydrogen", "H", ModelMark{Symbol: "H"}},
+		{"agy.carbon", "C", ModelMark{Symbol: "C"}},
+		{"agy.argon", "Ar", ModelMark{Symbol: "Ar"}},
+		{"agy.xenon", "Xe", ModelMark{Symbol: "Xe"}},
+		{"agy.xenon", "", ModelMark{Icon: IconModelGeneric}},
+		{"agy.orch", "", ModelMark{Halo: true}},
+		{"agy.orch.neon", "Ne", ModelMark{Halo: true, Symbol: "Ne"}},
+		{"agy.orch.helium", "He", ModelMark{Halo: true, Symbol: "He"}},
+		{"agy.orch.argon", "Ar", ModelMark{Halo: true, Symbol: "Ar"}},
+		{"agy.orch.xenon", "Xe", ModelMark{Halo: true, Symbol: "Xe"}},
+		{"agy.orch.xenon", "", ModelMark{Halo: true}},
+		{"default", "", ModelMark{Icon: IconModelDefault}},
+		{"generic", "", ModelMark{Icon: IconModelGeneric}},
+		{"", "", ModelMark{Icon: IconModelGeneric}},
+		{"claude", "", ModelMark{Icon: IconModelGeneric}},
 	}
 	for _, tc := range cases {
-		if got := ModelMarkFor(tc.key); got != tc.want {
-			t.Errorf("%q：%+v，应为 %+v", tc.key, got, tc.want)
+		if got := ModelMarkFor(tc.key, tc.symbol); got != tc.want {
+			t.Errorf("(%q, %q)：%+v，应为 %+v", tc.key, tc.symbol, got, tc.want)
 		}
 	}
-	// 和中枢的图标键接得上：模型 ID 经 chat.ModelIconKey 到图标
+	// 和中枢的图标键与元素符号接得上：模型 ID 经 chat.ModelIconKey / ModelIconSymbol 到图标
 	ids := map[string]ModelMark{
 		"claude-opus-5-5":                {Icon: IconModelClaudeOpus},
 		"gpt-6.2-astra":                  {Icon: IconModelCodexAstra},
@@ -62,42 +65,15 @@ func TestModelMarkFor(t *testing.T) {
 		"gpt-5.4":                        {Icon: IconModelGeneric},
 	}
 	for id, want := range ids {
-		if got := ModelMarkFor(chat.ModelIconKey(id)); got != want {
-			t.Errorf("%q（%s）：%+v，应为 %+v", id, chat.ModelIconKey(id), got, want)
+		key := chat.ModelIconKey(id)
+		sym := chat.ModelIconSymbol(key)
+		if got := ModelMarkFor(key, sym); got != want {
+			t.Errorf("%q（%s, %q）：%+v，应为 %+v", id, key, sym, got, want)
 		}
 	}
 }
 
-const (
-	zetaIconsKt   = "../../../../app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ZetaIcons.kt"
-	modelButtonKt = "../../../../app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ModelButton.kt"
-)
-
-func TestAgyElementsMatchAndroid(t *testing.T) {
-	raw, err := os.ReadFile(modelButtonKt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	block := regexp.MustCompile(`agyElements\s*=\s*mapOf\(([^)]*)\)`).FindSubmatch(raw)
-	if block == nil {
-		t.Fatal("ModelButton.kt 中未找到 agyElements = mapOf(...)")
-	}
-	got := map[string]string{}
-	for _, m := range regexp.MustCompile(`"([^"]+)"\s+to\s+"([^"]+)"`).FindAllSubmatch(block[1], -1) {
-		got[string(m[1])] = string(m[2])
-	}
-	if len(got) != len(agyElements) {
-		t.Fatalf("Android agyElements (%v) 与 Windows (%v) 数量不一致", got, agyElements)
-	}
-	for el, sym := range agyElements {
-		if got[el] != sym {
-			t.Errorf("元素 %q：Android=%q，Windows=%q", el, got[el], sym)
-		}
-		if key := chat.ModelIconKey("gemini-" + el); key != "agy."+el {
-			t.Errorf("中枢未识别元素 %q：ModelIconKey = %q，期望 %q", el, key, "agy."+el)
-		}
-	}
-}
+const zetaIconsKt = "../../../../app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ZetaIcons.kt"
 
 func TestBarIconsMatchAndroid(t *testing.T) {
 	kt, err := os.ReadFile(zetaIconsKt)

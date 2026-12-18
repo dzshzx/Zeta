@@ -75,8 +75,9 @@ type ModelMenu struct {
 	CanOpen    bool   `json:"can_open"`
 	Chosen     string `json:"chosen"`
 	ChosenName string `json:"chosen_name"`
-	// IconKey 是底栏模型按钮的图标键（chat.ModelIconKey）。
+	// IconKey 是底栏模型按钮的图标键（chat.ModelIconKey），IconSymbol 是 Antigravity 元素符号（如 Ne、He）。
 	IconKey       string   `json:"icon_key,omitempty"`
+	IconSymbol    string   `json:"icon_symbol,omitempty"`
 	Orchestrators []Choice `json:"orchestrators,omitempty"`
 	Latest        []Choice `json:"latest"`
 	Older         []Choice `json:"older"`
@@ -110,6 +111,7 @@ func (c *Core) modelMenu(convID, backend string, s chat.State) (out ModelMenu, s
 	out.Chosen = spec.Chosen
 	out.ChosenName = spec.ChosenName
 	out.IconKey = spec.IconKey
+	out.IconSymbol = spec.IconSymbol
 	out.Orchestrators = toMenuChoices(spec.Orchestrators)
 	out.Latest = toMenuChoices(spec.Latest)
 	out.Older = toMenuChoices(spec.Older)

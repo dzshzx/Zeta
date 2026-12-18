@@ -185,6 +185,7 @@ internal data class ComposerModelMenuWire(
     val chosen: String = "",
     @SerialName("chosen_name") val chosenName: String = "",
     @SerialName("icon_key") val iconKey: String = "",
+    @SerialName("icon_symbol") val iconSymbol: String = "",
     val orchestrators: List<ComposerChoiceWire>? = null,
     val latest: List<ComposerChoiceWire>? = null,
     val older: List<ComposerChoiceWire>? = null,
