@@ -111,7 +111,8 @@ internal fun ListItemRow(
 
 private fun markerVisibility(item: MarkdownListItem, reveal: RevealCoordinator?): Modifier {
     if (reveal == null) return Modifier
-    val key = firstContentKey(item.blocks)
+    // 只有图片、媒体或嵌入卡片的项没有逐字出现的文字，直接显示
+    val key = firstContentKey(item.blocks) ?: if (item.blocks.isEmpty()) null else return Modifier
     return Modifier.graphicsLayer { alpha = if (key != null && reveal.isStarted(key)) 1f else 0f }
 }
 

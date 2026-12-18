@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.BoundedTextRead
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.FileOpenAction
 import com.dzshzx.zeta.core.ImageRef
@@ -108,6 +110,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
+import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.tonalFill
@@ -126,6 +129,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -189,7 +193,9 @@ internal fun ArtifactsPage(
                         size = file.size,
                         // 半截网页渲染出来是错的，宁可报读取失败；表格截断了仍然有用。
                         fallbackReadText = {
-                            read(file.name)?.takeUnless { html && it.truncated }?.content
+                            read(file.name)
+                                ?.takeUnless { html && it.truncated }
+                                ?.let { BoundedTextRead(it.content, it.truncated, it.size) }
                         },
                     ),
                 )
@@ -590,11 +596,14 @@ private fun ArtifactOtherChipRow(
     onDownload: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    // 音视频和压缩包点开是应用内预览，其余的先问要不要下载
+    val downloads = classifyFileClickAction(file.kind, file.size) is FileOpenAction.ConfirmDownload
     LabelPill(
         text = file.name,
         overflow = TextOverflow.MiddleEllipsis,
         onClick = if (hasPath) onDownload else null,
-        onClickLabel = Strings.fileDownloadAction(),
+        onClickLabel =
+            if (downloads) Strings.fileDownloadAction() else Strings.filePreviewOpenAction(),
         trailing = {
             Text(
                 text = formatBytes(file.size),
@@ -604,8 +613,9 @@ private fun ArtifactOtherChipRow(
             )
             if (hasPath) {
                 Icon(
-                    imageVector = MiuixSymbolIcons.Download,
-                    contentDescription = Strings.fileDownloadAction(),
+                    imageVector =
+                        if (downloads) MiuixSymbolIcons.Download else fileIconFor(file.name),
+                    contentDescription = if (downloads) Strings.fileDownloadAction() else null,
                     modifier = Modifier.size(13.dp),
                     tint = colors.onSurfaceVariantSummary,
                 )
@@ -666,6 +676,7 @@ private fun loadRemoteDocument(
                 .getOrElse { err ->
                     return DocumentState.Failed(Strings.filePreviewLoadFailed(errorReason(err)))
                 }
+            if (read.binary) return DocumentState.Failed(Strings.filePreviewNotText())
             return readyRemote(target, read.text, read.truncated, read.totalBytes)
         }
     val files =
@@ -908,8 +919,9 @@ private fun ArtifactDocumentBody(
         val mdBase = remember(docDir, outerBase.home) { FileLinkBase(docDir, outerBase.home) }
         val body =
             remember(state.content.content, truncated) {
-                if (truncated == null) state.content.content
-                else "${state.content.content}\n\n---\n\n*$truncated*"
+                // 解析器只认 \n：带 \r 的代码围栏收不了口，后面全文都会被当成代码
+                val text = state.content.content.replace("\r\n", "\n")
+                if (truncated == null) text else "$text\n\n---\n\n*$truncated*"
             }
         CompositionLocalProvider(
             LocalArtifactImageVersions provides state.content.imageVersions,
@@ -987,10 +999,10 @@ internal fun ArtifactPlainTextBody(
     val dividerColor = colors.fill8
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
-    val noWrapContentWidth =
+    val noWrapLayout =
         remember(lines, mono, density, wrapLines) {
             if (wrapLines || lines.isEmpty()) {
-                0.dp
+                NoWrapLayout(0.dp, Int.MAX_VALUE)
             } else {
                 val charWidthPx =
                     textMeasurer
@@ -998,8 +1010,11 @@ internal fun ArtifactPlainTextBody(
                         .size
                         .width
                         .coerceAtLeast(1)
-                val widest = lines.maxBy(::estimateVisualColumns)
-                val longest = lines.maxBy { it.length }
+                // 压缩过的代码一行能有几十万字，超过的行按最大宽度折行，也不拿去量
+                val maxColumns = (MAX_NO_WRAP_WIDTH_PX / (charWidthPx * 1.1f)).toInt()
+                val fitting = lines.filter { estimateVisualColumns(it) <= maxColumns }
+                val widest = fitting.maxByOrNull(::estimateVisualColumns).orEmpty()
+                val longest = fitting.maxByOrNull { it.length }.orEmpty()
                 val measuredPx =
                     setOf(widest, longest).maxOf {
                         textMeasurer
@@ -1008,20 +1023,21 @@ internal fun ArtifactPlainTextBody(
                             .width
                     }
                 val estimatedPx = (estimateVisualColumns(widest) * charWidthPx * 1.05f).toInt()
-                val maxPx = maxOf(estimatedPx, measuredPx)
-                with(density) { maxPx.toDp() } + 32.dp
+                val maxPx =
+                    if (fitting.size < lines.size) MAX_NO_WRAP_WIDTH_PX
+                    else maxOf(estimatedPx, measuredPx).coerceAtMost(MAX_NO_WRAP_WIDTH_PX)
+                NoWrapLayout(with(density) { maxPx.toDp() } + 32.dp, maxColumns)
             }
         }
 
     var viewportHeightPx by remember { mutableIntStateOf(0) }
-    LaunchedEffect(highlightLines, lines.size, viewportHeightPx) {
+    // 只在打开时跳一次：旋转屏幕或切换折行会改变高度，不能把滚走的用户拉回来
+    LaunchedEffect(highlightLines, lines) {
         val targetLine = highlightLines?.first ?: return@LaunchedEffect
         if (lines.isEmpty()) return@LaunchedEffect
+        val height = snapshotFlow { viewportHeightPx }.first { it > 0 }
         val index = (targetLine - 1).coerceIn(0, lines.lastIndex)
-        val centerOffset =
-            if (viewportHeightPx > 0) -(viewportHeightPx / 3)
-            else -with(density) { 120.dp.roundToPx() }
-        listState.scrollToItem(index = index, scrollOffset = centerOffset)
+        listState.scrollToItem(index = index, scrollOffset = -(height / 3))
     }
 
     @Composable
@@ -1101,9 +1117,11 @@ internal fun ArtifactPlainTextBody(
                                         text = annotatedLine,
                                         style = mono,
                                         color = colors.onBackground,
-                                        softWrap = false,
+                                        softWrap =
+                                            estimateVisualColumns(annotatedLine.text) >
+                                                noWrapLayout.maxColumns,
                                         modifier =
-                                            Modifier.width(noWrapContentWidth)
+                                            Modifier.width(noWrapLayout.width)
                                                 .padding(start = 10.dp, end = 12.dp),
                                     )
                                 }
@@ -1140,6 +1158,12 @@ internal fun ArtifactPlainTextBody(
         }
     }
 }
+
+/** 不折行时的排版：每行共用的宽度 [width]，超过 [maxColumns] 列的行仍然折行。 */
+private class NoWrapLayout(val width: Dp, val maxColumns: Int)
+
+/** Compose 的固定宽度到 262143 px 会直接抛异常，留足余量。 */
+private const val MAX_NO_WRAP_WIDTH_PX = 100_000
 
 private fun estimateVisualColumns(line: String): Int {
     var cols = 0

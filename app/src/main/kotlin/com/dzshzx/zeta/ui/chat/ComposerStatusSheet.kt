@@ -118,6 +118,8 @@ internal data class SheetRow(
     val dotTone: StatusTone = StatusTone.Neutral,
     val breathing: Boolean = false,
     val agent: AgentTiming? = null,
+    /** 完整的状态。[status] 用在「进行中 / 已结束」分组里，和组名重复时为空；没有分组的地方用这个。 */
+    val fullStatus: String = status,
 )
 
 internal enum class SheetCardKind {
@@ -500,6 +502,7 @@ private fun agentRootRow(root: ChatAgentTreeRoot): SheetRow {
         statusTone = tone,
         target = SheetTarget.Subagent(root.id),
         agent = AgentTiming(root.id, active, waiting, root.startedAt, root.endedAt),
+        fullStatus = root.statusText.ifBlank { status },
     )
 }
 
@@ -530,6 +533,7 @@ private fun agentTaskRow(task: BackgroundTask): SheetRow {
                 task.startedAt,
                 task.endedAt ?: 0,
             ),
+        fullStatus = if (task.stopping) status else TaskLabels.state(task),
     )
 }
 

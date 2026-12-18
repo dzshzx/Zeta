@@ -97,7 +97,8 @@ class FindSegments(private val inline: MarkdownInlineStyle) {
         val document =
             staticMarkdownDocumentCache.get(text, inline)
                 ?: StreamingGfmParserSession()
-                    .parse(text, isComplete = true, style = inline)
+                    // 只要文字，不用给代码着色
+                    .parse(text, isComplete = true, style = inline.copy(syntax = null))
                     .document
         return document.findSegments().map { (block, content) -> FindSegment(id, block, content) }
     }

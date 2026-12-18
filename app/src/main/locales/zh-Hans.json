@@ -28,7 +28,7 @@
   },
   "chatDisconnectedBody": "{note}。重新连接后可继续查看。",
   "@chatDisconnectedBody": {
-    "description": "远程设备断开时聊天页的说明。note 是设备页共用的那句「Zeta 不连这台设备……」。",
+    "description": "远程设备断开时聊天页的说明。note 是 coreHostOffNote 那一句。",
     "placeholders": {
       "note": {
         "type": "String"
@@ -3152,7 +3152,7 @@
   },
   "coreHostOffNote": "已断开，设备上的对话仍在继续运行",
   "@coreHostOffNote": {
-    "description": "「连接」关着的远程设备现在怎样：设备页开关下的说明、聊天页已断开的说明。 ¦"
+    "description": "「连接」关着的远程设备现在怎样，用在聊天页已断开的说明里。 ¦"
   },
   "coreHostDirectHint": "地址格式为 用户@主机，非 22 端口请写为 用户@主机:端口",
   "@coreHostDirectHint": {
@@ -9893,7 +9893,7 @@
   "@chatArtifactsEmpty": {
     "description": "对话产物页没有任何产物时的一行。"
   },
-  "chatArtifactsOther": "无法在此预览的文件",
+  "chatArtifactsOther": "其他文件",
   "@chatArtifactsOther": {
     "description": "对话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。"
   },
@@ -11362,6 +11362,40 @@
         "type": "int"
       }
     }
+  },
+  "filePreviewArchivePartial": "压缩包太大，只列出了前 {count} 项",
+  "@filePreviewArchivePartial": {
+    "description": "压缩包没能读完、不知道总数时的提示条。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "filePreviewCsvRowsTruncated": "表格太长，只显示了前 {count} 行",
+  "@filePreviewCsvRowsTruncated": {
+    "description": "CSV/TSV 表格行数超过上限时，表格末尾的提示。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "filePreviewNotText": "这不是文本文件，无法在此显示",
+  "@filePreviewNotText": {
+    "description": "按文本或表格打开、内容却是二进制时页面中间的一行。"
+  },
+  "filePreviewRendererGone": "网页占用内存过多或已崩溃",
+  "@filePreviewRendererGone": {
+    "description": "HTML 预览的网页渲染进程退出后页面中间的一行，下面有重试按钮。"
+  },
+  "filePreviewOpenAction": "预览",
+  "@filePreviewOpenAction": {
+    "description": "产物页「其他文件」里能在应用内打开的文件，读屏念的点按动作。"
+  },
+  "copyTextTooLong": "内容太长，无法复制，可以改用保存或分享",
+  "@copyTextTooLong": {
+    "description": "文字超过系统剪贴板上限、没复制成时的提示。"
   },
   "filePreviewArchiveDownloadAll": "下载整个压缩包",
   "@filePreviewArchiveDownloadAll": {

@@ -9,6 +9,7 @@ import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -614,6 +615,45 @@ class MarkdownParseTest {
         val keys = (table.header + table.rows.flatten()).map { it.start }
         assertEquals(keys.size, keys.toSet().size)
         assertEquals(columns * 4, keys.size)
+    }
+
+    private fun streamed(source: String, complete: Boolean = false) =
+        StreamingGfmParserSession().parse(source, complete, TestInlineStyle).document.blocks
+
+    @Test
+    fun mathNextToImageIsTypeset() {
+        for (complete in listOf(true, false)) {
+            val blocks = streamed("![a](/x/a.png)\n其中 \\(a^2\\) 是平方", complete)
+            assertTrue(blocks.first() is MarkdownImageBlock)
+            val paragraph = blocks.last() as MarkdownParagraph
+            assertEquals(1, paragraph.maths.size)
+            assertEquals("![a](/x/a.png)\n".length, paragraph.start)
+        }
+    }
+
+    @Test
+    fun unfinishedEmbedMarkerIsHiddenWhileStreaming() {
+        fun text(source: String) = streamed(source).joinToString { (it as MarkdownTextBlock).text }
+        assertEquals("看这个", text("看这个\n\n<agent-embed src=\"/x/a.ht"))
+        assertEquals("看这个", text("看这个\n\n\uE200visualize\uE202{\"path\":"))
+        assertTrue("<agent-embed" in text("写法是 `<agent-embed src"))
+        assertTrue("后文" in text("<agent-embed src=\"/x/a.html\">\n\n后文"))
+    }
+
+    @Test
+    fun openFenceInsideListStaysOneBlock() {
+        val session = StreamingGfmParserSession()
+        fun item(source: String, complete: Boolean): List<MarkdownBlock> {
+            val blocks = session.parse(source, complete, TestInlineStyle).document.blocks
+            assertEquals(source, 1, blocks.size)
+            return (blocks.single() as MarkdownList).items.single().blocks
+        }
+        val open = item("- 说明\n\n  ```kotlin\n  val a = 1", false).last() as MarkdownCodeBlock
+        assertEquals("val a = 1", open.code)
+        assertFalse(open.closed)
+        val closed =
+            item("- 说明\n\n  ```kotlin\n  val a = 1\n  ```", true).last() as MarkdownCodeBlock
+        assertTrue(closed.closed)
     }
 
     private companion object {

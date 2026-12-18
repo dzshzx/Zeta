@@ -83,6 +83,32 @@ private fun collectSegments(blocks: List<MarkdownBlock>, into: MutableList<Pair<
     }
 }
 
+/** 当前查找到的那一处：在第 [group] 组块里、[block] 段的 [start]。 */
+internal data class FindLocation(val group: Int, val block: Int, val start: Int)
+
+/** 当前查找到的那一处落在 [groups] 的哪一组里，都不在时为 null。给没全部画出来的内容用：轮播的其他页、图表的源码。 */
+@Composable
+internal fun currentFindLocation(groups: List<List<MarkdownBlock>>): FindLocation? {
+    val finder = LocalTextFinder.current ?: return null
+    val itemId = LocalFindItem.current ?: return null
+    val query = finder.query
+    val hits =
+        remember(groups, query) {
+            if (query.isEmpty()) emptyList()
+            else
+                groups.flatMapIndexed { group, blocks ->
+                    ArrayList<Pair<Int, String>>()
+                        .also { collectSegments(blocks, it) }
+                        .flatMap { (block, text) ->
+                            findOccurrences(text, query).map {
+                                FindLocation(group, block, it.first)
+                            }
+                        }
+                }
+        }
+    return hits.firstOrNull { finder.isCurrent(itemId, it.block, it.start) }
+}
+
 private const val UNSEARCHABLE = '\uFFFC'
 
 /** `appendInlineContent` 写下的注解标签：从 Compose 自己的输出里取，不照抄它的内部常量。 */

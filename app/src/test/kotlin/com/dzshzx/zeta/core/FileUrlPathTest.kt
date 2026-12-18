@@ -271,4 +271,93 @@ class FileUrlPathTest {
             resolveLocalFileReference("D:/repo/../../../top.kt:9", cwd = "", home = ""),
         )
     }
+
+    @Test
+    fun encodedLineMarksStayInFileName() {
+        assertEquals(FileLinkTarget("/a/notes#1"), parseFileLinkTarget("file:///a/notes%231"))
+        assertEquals(FileLinkTarget("/a/log.txt:12"), parseFileLinkTarget("file:///a/log.txt%3A12"))
+        assertEquals(
+            FileLinkTarget("/a/b c.kt", 3, 5),
+            parseFileLinkTarget("file:///a/b%20c.kt#L3-L5"),
+        )
+    }
+
+    @Test
+    fun unusualHostNamesAreKept() {
+        assertEquals("//wsl$/Ubuntu/a.txt", fileUrlPath("file://wsl$/Ubuntu/a.txt"))
+        assertEquals("//my_srv/s/a.txt", fileUrlPath("file://my_srv/s/a.txt"))
+    }
+
+    @Test
+    fun linkTargetsAreDecodedOnceAndMayContainSpaces() {
+        fun target(raw: String) =
+            resolveLocalFileReference(raw, "/work", "/home/u", isLinkTarget = true)
+        assertEquals(FileLinkTarget("/a/My File.md"), target("/a/My%20File.md"))
+        assertEquals(FileLinkTarget("/a/My File.html"), target("/a/My File.html"))
+        assertEquals(FileLinkTarget("/work/a b.kt", 7, 7), target("a%20b.kt:7"))
+        assertNull(resolveLocalFileReference("/a/My File.md", "/work", "/home/u"))
+    }
+
+    @Test
+    fun inlineCodeWithCodePunctuationIsNotAFile() {
+        for (code in
+            listOf(
+                "localhost:8080/index.html",
+                "user@host:/a/b.txt",
+                "s3:bucket/a.txt",
+                "app/{a,b}.kt",
+                "a/b.json,c/d.json",
+            )) {
+            assertNull(
+                code,
+                resolveLocalFileReference(code, "/work", "/home/u", requireSlashOrLineSpec = true),
+            )
+        }
+        assertEquals(
+            FileLinkTarget("C:/a/b.txt", 3, 3),
+            resolveLocalFileReference(
+                "C:/a/b.txt:3",
+                "/work",
+                "/home/u",
+                requireSlashOrLineSpec = true,
+            ),
+        )
+    }
+
+    @Test
+    fun readFileTextBoundedDetectsEncodingAndBinary() {
+        val file = File.createTempFile("zeta-text", ".txt")
+        try {
+            val gbk = "名称,数量".toByteArray(charset("GBK"))
+            file.writeBytes(gbk)
+            assertEquals("名称,数量", readFileTextBounded(file).text)
+            // 截断点落在一个汉字中间
+            assertEquals("名称,数", readFileTextBounded(file, maxBytes = gbk.size - 1).text)
+            file.writeBytes(
+                byteArrayOf(0xff.toByte(), 0xfe.toByte()) + "a,中".toByteArray(Charsets.UTF_16LE),
+            )
+            assertEquals("a,中", readFileTextBounded(file).text)
+            file.writeBytes(byteArrayOf(0x61, 0, 0x62))
+            assertTrue(readFileTextBounded(file).binary)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun cacheTrimKeepsRecentlyUsedFiles() =
+        withTestDir("zeta-cache") { dir ->
+            val now = System.currentTimeMillis()
+            val old = File(dir, "old").apply { writeBytes(ByteArray(10)) }
+            old.setLastModified(now - 2 * 60 * 60 * 1000)
+            val recent = File(dir, "recent").apply { writeBytes(ByteArray(10)) }
+            PreviewFileCache.cleanOld(
+                dir,
+                maxTotalBytes = 1,
+                nowMs = now,
+                keepRecentMs = 60 * 60 * 1000,
+            )
+            assertFalse(old.exists())
+            assertTrue(recent.exists())
+        }
 }

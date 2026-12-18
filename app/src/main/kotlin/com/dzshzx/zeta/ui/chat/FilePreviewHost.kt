@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.dzshzx.zeta.core.BoundedTextRead
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.FileImage
@@ -73,7 +74,7 @@ internal class PreviewSource(
     val startLine: Int? = null,
     val endLine: Int? = null,
     val localFile: File? = null,
-    val fallbackReadText: (() -> String?)? = null,
+    val fallbackReadText: (() -> BoundedTextRead?)? = null,
 )
 
 @Stable

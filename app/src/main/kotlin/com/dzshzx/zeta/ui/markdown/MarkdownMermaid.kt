@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.util.Base64
 import android.view.View
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -115,6 +117,7 @@ internal object MermaidEngine {
 
     @Volatile private var webView: WebView? = null
     private var readyDeferred: CompletableDeferred<Boolean>? = null
+    private var pendingEval: CompletableDeferred<String?>? = null
     private var idleReleaseJob: Job? = null
 
     fun clearCache() {
@@ -129,6 +132,8 @@ internal object MermaidEngine {
         webView = null
         readyDeferred?.complete(false)
         readyDeferred = null
+        pendingEval?.complete(null)
+        pendingEval = null
         destroySandboxedWebView(wv)
     }
 
@@ -221,6 +226,8 @@ internal object MermaidEngine {
                         var poll = 0
                         while (poll < 240) {
                             val raw = evalJs(wv, "window.__zetaPollResult()")
+                            // 渲染进程没了，这个实例已经销毁
+                            if (wv !== webView) return@withContext null
                             val decoded = decodeJsJsonString(raw)
                             if (decoded != null && decoded != "pending") {
                                 return@withContext decoded
@@ -336,6 +343,16 @@ internal object MermaidEngine {
                             request: WebResourceRequest?,
                         ): Boolean = true
 
+                        // 不处理的话，渲染进程崩溃或被系统回收时整个应用会跟着退出
+                        override fun onRenderProcessGone(
+                            view: WebView,
+                            detail: RenderProcessGoneDetail,
+                        ): Boolean {
+                            if (view === webView) resetWebViewOnMain()
+                            else destroySandboxedWebView(view)
+                            return true
+                        }
+
                         override fun onPageFinished(view: WebView?, url: String?) {
                             if (url == ENTRY_URL && view === webView) {
                                 ready.complete(true)
@@ -357,6 +374,7 @@ internal object MermaidEngine {
 
     private suspend fun evalJs(wv: WebView, script: String): String? {
         val deferred = CompletableDeferred<String?>()
+        pendingEval = deferred
         wv.evaluateJavascript(script) { value -> deferred.complete(value) }
         return deferred.await()
     }
@@ -420,6 +438,9 @@ internal fun MermaidBlockView(
     val style = scope.style
     val openViewer = LocalOpenImageViewer.current
     var showSource by rememberSaveable(block.start, block.code.hashCode()) { mutableStateOf(false) }
+    // 查到的文字在图表源码里：切到源码才看得见
+    val found = currentFindLocation(remember(block) { listOf(listOf(block)) })
+    LaunchedEffect(found) { if (found != null) showSource = true }
 
     val cached =
         remember(block.code, dark, bgArgb) { MermaidEngine.cached(block.code, dark, bgArgb) }

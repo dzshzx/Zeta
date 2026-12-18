@@ -343,11 +343,12 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
                     ) {
                         if (current.listing.truncated) {
                             item(key = "truncated") {
+                                val shown = current.listing.entries.size
+                                val total = current.listing.total
                                 SmallNote(
-                                    Strings.filePreviewArchiveTruncated(
-                                        current.listing.entries.size,
-                                        current.listing.total,
-                                    ),
+                                    if (total > shown)
+                                        Strings.filePreviewArchiveTruncated(shown, total)
+                                    else Strings.filePreviewArchivePartial(shown),
                                     modifier =
                                         Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                 )

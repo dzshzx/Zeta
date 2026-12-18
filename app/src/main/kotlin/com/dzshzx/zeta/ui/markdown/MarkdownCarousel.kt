@@ -13,6 +13,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,8 @@ internal fun CarouselBlockView(
     val colors = MiuixTheme.colorScheme
     val pager = rememberPagerState { slides.size }
     val coroutineScope = rememberCoroutineScope()
+    val found = currentFindLocation(slides)
+    LaunchedEffect(found) { if (found != null) pager.scrollToPage(found.group) }
     val current = pager.currentPage.coerceIn(0, slides.lastIndex)
     val counter = Strings.markdownCarouselCounter(current + 1, slides.size)
 

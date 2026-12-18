@@ -5,6 +5,9 @@ import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.hub.HubFileOps
 import com.dzshzx.zeta.core.hub.RemoteFileStat
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
 import java.security.MessageDigest
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -12,13 +15,15 @@ import kotlin.concurrent.withLock
 /** 在应用内直接预览 HTML / PDF 的默认文件大小上限（30 MiB），超限时提示用户下载到本地。 */
 const val MAX_PREVIEW_FILE_BYTES: Long = 30L * 1024 * 1024
 
-internal data class BoundedTextRead(
+data class BoundedTextRead(
     val text: String,
     val truncated: Boolean,
     val totalBytes: Long,
+    /** 内容不是文字，[text] 为空。 */
+    val binary: Boolean = false,
 )
 
-/** 在不破坏 UTF-8 多字节字符边界的前提下，按 [maxBytes] 上限流式读取本地文本文件。 */
+/** 在不破坏多字节字符边界的前提下，按 [maxBytes] 上限流式读取本地文本文件；编码和主机上的文件一样认（[decodeText]）。 */
 internal fun readFileTextBounded(
     file: File,
     maxBytes: Int = HubFileOps.DEFAULT_TEXT_READ_BYTES.toInt(),
@@ -26,11 +31,42 @@ internal fun readFileTextBounded(
     val limit = maxBytes.coerceAtLeast(0)
     val totalBytes = file.length()
     val bytes = file.inputStream().use { it.readNBytes(limit + 1) }
+    val text = decodeText(bytes, limit)
     return BoundedTextRead(
-        text = utf8Prefix(bytes, limit),
+        text = text.orEmpty(),
         truncated = bytes.size > limit,
         totalBytes = totalBytes,
+        binary = text == null,
     )
+}
+
+/** 前 [limit] 个字节对应的文字：依次按带 BOM 的 UTF-16、UTF-8、GB18030 认，都不对时按 UTF-8 尽量显示；含空字节的不是文字，返回 null。 */
+private fun decodeText(bytes: ByteArray, limit: Int): String? {
+    val end = minOf(bytes.size, limit)
+    if (end >= 2) {
+        val bom = (bytes[0].toInt() and 0xff shl 8) or (bytes[1].toInt() and 0xff)
+        if (bom == 0xfeff || bom == 0xfffe)
+            return String(bytes, 0, end and 1.inv(), Charsets.UTF_16)
+    }
+    for (i in 0 until end) if (bytes[i].toInt() == 0) return null
+    val cut = if (end < bytes.size) MAX_CHAR_BYTES - 1 else 0
+    return decodeStrict(bytes, end, cut, Charsets.UTF_8)
+        ?: decodeStrict(bytes, end, cut, Charset.forName("GB18030"))
+        ?: utf8Prefix(bytes, limit)
+}
+
+private const val MAX_CHAR_BYTES = 4
+
+/** 严格解码，有一个字节不对就返回 null；末尾最多 [cut] 个字节可能是截断剩下的半个字，去掉再试。 */
+private fun decodeStrict(bytes: ByteArray, end: Int, cut: Int, charset: Charset): String? {
+    for (drop in 0..minOf(cut, end)) {
+        try {
+            return charset.newDecoder().decode(ByteBuffer.wrap(bytes, 0, end - drop)).toString()
+        } catch (_: CharacterCodingException) {
+            continue
+        }
+    }
+    return null
 }
 
 /** 前 [limit] 个字节对应的文字；截断点落在多字节字符中间时退到这个字符之前。 */
@@ -292,6 +328,8 @@ object PreviewFileCache {
         val file = File.createTempFile(prefix, suffix, dir)
         try {
             fill(file)
+            // 每次都新建的文件不会被下次复用，应用一直开着也要收；刚用过的可能还在看，或已交给别的应用
+            cleanOld(dir, keepRecentMs = STALE_TEMP_AGE_MS)
             file
         } catch (err: Throwable) {
             file.delete()
@@ -316,6 +354,7 @@ object PreviewFileCache {
         maxAgeMs: Long = MAX_AGE_MS,
         maxTotalBytes: Long = MAX_TOTAL_BYTES,
         nowMs: Long = System.currentTimeMillis(),
+        keepRecentMs: Long = 0L,
     ) {
         val entries = dir.listFiles()?.filter { it.isFile } ?: return
         val kept = ArrayList<File>(entries.size)
@@ -335,7 +374,7 @@ object PreviewFileCache {
         if (total <= maxTotalBytes) return
         kept.sortBy { it.lastModified() }
         for (file in kept) {
-            if (total <= maxTotalBytes) break
+            if (total <= maxTotalBytes || nowMs - file.lastModified() < keepRecentMs) break
             val len = file.length()
             if (file.delete()) {
                 total -= len

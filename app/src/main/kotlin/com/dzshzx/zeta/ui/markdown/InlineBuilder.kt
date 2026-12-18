@@ -465,7 +465,7 @@ private class InlineEmitter(private val context: InlineContext) {
                 raw = trimmed,
                 cwd = style.cwd,
                 home = style.home,
-                requireLineSpec = false,
+                isLinkTarget = true,
             ) ?: return null
         return toCanonicalFileUrl(local)
     }
@@ -611,9 +611,11 @@ private class InlineEmitter(private val context: InlineContext) {
     private companion object {
         const val PRESSED_ALPHA = 0.12f
         const val MATH_ID_PREFIX = "zeta.math."
+
+        // 字符类写全：`\w` 在 Android 上含汉字，在 JVM（单元测试）上不含。
         val BareFileLineRegex =
             Regex(
-                """(?<![\w/:@\\])((?:~/|\.\.?/|/|[A-Za-z]:/)?[\w.\-]+(?:/[\w.\-]+)*\.[A-Za-z][A-Za-z0-9]{0,9}:\d+(?::\d+|-\d+)?)(?![\w/])""",
+                """(?<![A-Za-z0-9_/:@\\])((?:~/|\.\.?/|/|[A-Za-z]:/)?[A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)*\.[A-Za-z][A-Za-z0-9]{0,9}:[0-9]+(?::[0-9]+|-[0-9]+)?)(?![A-Za-z0-9_/])""",
             )
     }
 }
