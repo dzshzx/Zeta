@@ -3,6 +3,7 @@ package com.dzshzx.zeta.devicetest
 import androidx.test.uiautomator.By
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.Keyboard
 import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
@@ -33,13 +34,24 @@ class AssistantTest {
         waitUntil("问题预填进浮窗的输入框", 10_000) {
             Device.ui.hasObject(By.pkg(Zeta.PKG).text("hello"))
         }
+        // 键盘还在顶起输入栏时按位置点会点空；键盘还没收完时返回键先归输入法
+        waitUntil("输入法弹出来", 10_000) { Keyboard.visible() }
+        waitUntil("输入栏被键盘顶稳", 10_000) {
+            val before = sendKeyTop()
+            Thread.sleep(300)
+            before != null && before == sendKeyTop()
+        }
         waitFor("浮窗的发送键", 10_000) { Device.ui.findObject(By.pkg(Zeta.PKG).desc("发送")) }.tap("浮窗的发送")
         waitUntil("面板上显示假 Claude 的回答 assistant-ok", 20_000) {
             Device.ui.hasObject(By.pkg(Zeta.PKG).textContains("assistant-ok"))
         }
+        waitUntil("发出去以后键盘收起", 10_000) { !Keyboard.visible() }
         backFromPanel()
         waitUntil("按返回键后浮窗收起", 10_000) { Zeta.resumedActivity() != PANEL }
     }
+
+    private fun sendKeyTop(): Int? =
+        Device.ui.findObject(By.pkg(Zeta.PKG).desc("发送"))?.visibleBounds?.top
 
     companion object {
         const val PANEL = "${Zeta.PKG}/com.dzshzx.zeta.assistant.AssistantActivity"
