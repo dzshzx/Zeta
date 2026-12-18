@@ -22,6 +22,8 @@ import androidx.compose.ui.geometry.Rect as ComposeRect
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationFocus
 import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.VirtualScreen
@@ -102,6 +104,18 @@ object OverlayHost {
     private val materializeTimeout = Runnable { finishMaterialize() }
     private val applyLater = Runnable { applyWindow() }
 
+    /**
+     * 退场动画的回报不一定有：放大动画已经先让胶囊退过场、或者焦点在同一帧里来了又走时，动画状态没有变化，不会再报一次。窗口的寿命因此由这边定，
+     * 到时限还挂着就直接收掉。记下来是为了分辨残留：有这条、或有“移除悬浮窗口失败”那条，说明是窗口没收走；两条都没有而胶囊还在，说明焦点一直没有清掉。
+     */
+    private val retireOverdue = Runnable {
+        DiagLog.warn(DiagTopic.Phone, "胶囊的退场动画没有回报，直接移除窗口（materializing=$retiredMidMaterialize）")
+        retireCapsule()
+    }
+
+    /** 焦点消失那一刻是不是正在放大：到时限时放大动画多半已经放完，那时再读就看不出来了。 */
+    private var retiredMidMaterialize = false
+
     private var watched: Conversation? = null
 
     fun attach(service: AccessibilityService) {
@@ -148,18 +162,21 @@ object OverlayHost {
     private fun onFocus(next: OverlayFocus?) {
         watch((next as? ConversationFocus)?.conversation)
         if (next == null) {
+            if (state.shown) retiredMidMaterialize = state.materializing
             state.shown = false
             state.expanded = false
             val lockedOut = ScreenLock.hides(service)
             if (lockedOut) cancelMaterialize()
             if (capsule?.isAttached != true || lockedOut) {
-                removeCapsule()
-                state.focus = null
+                retireCapsule()
             } else {
                 applyWindow()
+                main.removeCallbacks(retireOverdue)
+                main.postDelayed(retireOverdue, RetireTimeoutMs)
             }
             return
         }
+        main.removeCallbacks(retireOverdue)
         if (state.focus !== next) state.expanded = false
         state.focus = next
         state.shown = true
@@ -209,7 +226,15 @@ object OverlayHost {
         }
     }
 
+    /** 焦点没了、也不用再等退场动画：移除窗口。期间又有了焦点就不动。 */
+    private fun retireCapsule() {
+        if (state.shown) return
+        removeCapsule()
+        state.focus = null
+    }
+
     private fun removeCapsule() {
+        main.removeCallbacks(retireOverdue)
         capsule?.destroy()
         capsule = null
         windowExpanded = false
@@ -319,11 +344,7 @@ object OverlayHost {
             }
 
             override fun onExitSettled() {
-                main.post {
-                    if (state.shown || capsule == null) return@post
-                    removeCapsule()
-                    state.focus = null
-                }
+                main.post(::retireCapsule)
             }
 
             override fun setInputMode(enabled: Boolean) {
@@ -469,4 +490,7 @@ object OverlayHost {
     private const val InputHeightDp = 260
     private const val ContentMarginDp = 4
     private const val MaterializeTimeoutMs = 3_000L
+
+    /** 比退场动画（160 毫秒）长得多：动画放慢几倍时也等它放完。 */
+    private const val RetireTimeoutMs = 1_000L
 }
