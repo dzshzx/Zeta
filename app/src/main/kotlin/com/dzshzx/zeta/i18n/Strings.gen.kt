@@ -302,6 +302,13 @@ object Strings {
     fun chatFailed(): String = catalog.say("chatFailed")
 
     /**
+     * 「前面还有 {count} 步」
+     *
+     * 工作组在跑、自动展开时只列最近几行，顶上这一行点开看全部。
+     */
+    fun chatEarlierSteps(count: Int): String = catalog.say("chatEarlierSteps", mapOf("count" to count))
+
+    /**
      * 「另外 {count} 项」
      *
      * 时间轴上合并的一行展开后，前几项下面点开其余项的按钮。

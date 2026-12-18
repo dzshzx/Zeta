@@ -42,6 +42,7 @@
   "chatViewSubagentSteps": "View subagent steps",
   "chatDone": "Done",
   "chatFailed": "Failed",
+  "chatEarlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}",
   "chatMoreSteps": "{count, plural, one {# more} other {# more}}",
   "chatOmittedLines": "{lines, plural, one {# line omitted} other {# lines omitted}}",
   "chatUnchangedLines": "{lines, plural, one {# unchanged line} other {# unchanged lines}}",

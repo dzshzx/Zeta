@@ -74,7 +74,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
-import com.dzshzx.zeta.ui.components.miuix.nestedBlock
+import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.monoTextStyle
 import com.dzshzx.zeta.ui.components.success
@@ -171,7 +171,6 @@ internal fun FileEditStepRow(
     open: Boolean,
     onOpenChange: (Boolean) -> Unit,
     place: StepPlace,
-    headerModifier: Modifier,
 ) {
     FoldBlock(
         open = open,
@@ -183,11 +182,11 @@ internal fun FileEditStepRow(
                     title = place.stepTitle(step.titleSaid(), step.filePath),
                     expanded = open,
                     onClick = { onOpenChange(!open) },
-                    modifier = headerModifier,
                     level = FoldHeaderLevel.Step,
                     active = step.running,
                     hint = place.stepHint(step),
                     hintFromEnd = true,
+                    halo = place == StepPlace.Timeline && step.running,
                     bullet = place == StepPlace.Nested,
                     iconTint = place.iconTint(step),
                 ) {
@@ -281,7 +280,7 @@ fun FileChangeCard(
             detailVer = detailVer,
         )
     Column(
-        modifier = modifier.fillMaxWidth().nestedBlock(),
+        modifier = modifier.fillMaxWidth().pageBlock(),
     ) {
         FileChangeCardTop(resolved.diff, header, open) { open = !open }
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {

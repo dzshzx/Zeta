@@ -335,6 +335,7 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
                         visible,
                         onOpenSubagent = rows.openSubagent,
                         liveThinkingText = liveThinkingText,
+                        live = conversation.busy && index == conversation.items.lastIndex,
                     )
                 }
                 if (group != null) CrewRecords(group, conversation)
