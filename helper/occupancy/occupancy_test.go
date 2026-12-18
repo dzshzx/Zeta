@@ -880,6 +880,36 @@ func TestCodexWriterHoldersByKind(t *testing.T) {
 	if _, external := rig.mgr.SessionMarks(); external[testSessB] || external[testSessC] {
 		t.Fatalf("Zeta 托管的不应标成在别处运行：%v", external)
 	}
+
+	// 在托管的对话里拉起的常驻后台服务带着 ZETA_HOST，却不是 Zeta 托管的：照算共享占用
+	const sessD = "dddddddd-1111-4222-8333-444444444444"
+	rig.proc.add(230, &fakeProcEntry{
+		cmdline:   []string{"codex", "app-server", "--managed-daemon"},
+		env:       map[string]string{HostMark: "zeta/cx"},
+		fdTargets: []string{filepath.Join(locks, sessD+".lock")},
+	})
+	if occ := rig.mgr.Query(sessD); occ.Status == nil || !occ.Shared || occ.HandsOver {
+		t.Fatalf("带托管标记的常驻后台服务应算共享占用：%+v", occ)
+	}
+}
+
+// ~/.codex 是符号链接时，进程打开的文件给的是解析后的路径，照样认得出写锁。
+func TestCodexWriterHoldersFollowSymlinkedDir(t *testing.T) {
+	rig := newTestRig(t, "zeta")
+	real := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(real, "thread-writer-locks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, filepath.Join(rig.home, ".codex")); err != nil {
+		t.Fatal(err)
+	}
+	rig.proc.add(240, &fakeProcEntry{
+		cmdline:   []string{"codex", "resume", "--last"},
+		fdTargets: []string{filepath.Join(real, "thread-writer-locks", testSessA+".lock")},
+	})
+	if occ := rig.mgr.Query(testSessA); occ.Status == nil {
+		t.Fatalf("应认出解析后路径上的写锁：%+v", occ)
+	}
 }
 
 func TestListOwnersUseHostedCLIAndNativeCodexWriter(t *testing.T) {

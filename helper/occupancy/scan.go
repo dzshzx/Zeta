@@ -14,6 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -140,8 +141,8 @@ func (m *Manager) agyScanPaths() (agyScanPaths, bool) {
 		return agyScanPaths{}, false
 	}
 	return agyScanPaths{
-		presence:      agystore.ResolvedPrefix(dir, "presence"),
-		conversations: agystore.ResolvedPrefix(dir, "conversations"),
+		presence:      fsutil.ResolvedPrefix(dir, "presence"),
+		conversations: fsutil.ResolvedPrefix(dir, "conversations"),
 		serverLock:    agystore.SharedServerLock(dir),
 	}, true
 }
@@ -213,13 +214,15 @@ func (m *Manager) scanCodexPID(pid int, opts ScanOptions, seenHosts map[string]b
 	if !ok {
 		return nil
 	}
-	daemon := harnessdef.IsCodexManagedDaemonCmdline(cmdline)
-	if !daemon && !codexstore.IsCodexSessionCmdline(cmdline) {
+	if harnessdef.IsCodexManagedDaemonCmdline(cmdline) {
+		return m.codexWriterHolders(pid, cmdline, true)
+	}
+	if !codexstore.IsCodexSessionCmdline(cmdline) {
 		return nil
 	}
 	sid := codexstore.SessionIDFromCmdline(cmdline)
-	if sid == "" || daemon {
-		return m.codexWriterHolders(pid, cmdline, daemon)
+	if sid == "" {
+		return m.codexWriterHolders(pid, cmdline, false)
 	}
 	st, ok := m.proc.Stat(pid)
 	if !ok || !st.alive() {
@@ -248,26 +251,20 @@ func (m *Manager) scanCodexPID(pid int, opts ScanOptions, seenHosts map[string]b
 	}}
 }
 
-// codexWriterHolders 认命令行不带会话号的 Codex 进程占着的会话：codex resume --last、交互恢复，以及 Codex 常驻后台服务、
+// codexWriterHolders 认命令行不带会话号的 Codex 进程占着的会话：codex resume --last、交互恢复，以及 Codex 常驻后台服务（daemon）、
 // IDE 起的 app-server，都按它持有的 thread-writer-locks/<id>.lock 认，单纯读取 rollout 不算占用。有进程持锁时 Codex 拒绝
 // 别的进程恢复这个会话（0.179.0 实测报 already has an active writer）；终端连着常驻后台服务时锁在服务手里，终端退出约 1 分钟后放开。
 //
 // app-server（含常驻后台服务）一个进程托管多个会话，记为 Shared：不接管、不发信号。Zeta 托管的进程不在这里认，由 ListHosts 认，
-// 它持着锁的可能是刚换掉的旧会话，不能算成别处占着。
+// 它持着锁的可能是刚换掉的旧会话，不能算成别处占着；常驻后台服务例外，在托管的对话里拉起时它带着 ZETA_HOST，却不是 Zeta 托管的。
 func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool) []Holder {
-	if _, hosted := m.proc.Env(pid, HostMark); hosted && !daemon {
-		return nil
-	}
-	dir := filepath.Join(codexstore.Dir(m.cfg.Home), "thread-writer-locks")
-	var ids []string
-	for _, target := range m.proc.FDTargets(pid) {
-		if filepath.Dir(target) != dir {
-			continue
-		}
-		if id, ok := strings.CutSuffix(filepath.Base(target), ".lock"); ok && codexstore.IsSessionID(id) && !slices.Contains(ids, id) {
-			ids = append(ids, id)
+	if !daemon {
+		if _, hosted := m.proc.Env(pid, HostMark); hosted {
+			return nil
 		}
 	}
+	prefix := fsutil.ResolvedPrefix(codexstore.Dir(m.cfg.Home), "thread-writer-locks")
+	ids := fsutil.IDsIn(m.proc.FDTargets(pid), prefix, ".lock", codexstore.IsSessionID)
 	if len(ids) == 0 {
 		return nil
 	}
@@ -275,7 +272,7 @@ func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool) []H
 	if !ok || !st.alive() {
 		return nil
 	}
-	shared := daemon || slices.Contains(cmdline, "app-server")
+	shared := slices.Contains(cmdline, "app-server")
 	out := make([]Holder, 0, len(ids))
 	for _, id := range ids {
 		out = append(out, Holder{

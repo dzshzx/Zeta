@@ -82,7 +82,7 @@ func busySharedServer(home string) int {
 	agyDir := AgyDir(home)
 	running := func(id string) bool { return agystore.SessionRunStatus(agyDir, id) == sessionproto.StatusBusy }
 	attached, unattached := agystore.SharedServerSessions(fsutil.ProcFDTargets(pid),
-		agystore.ResolvedPrefix(agyDir, "presence"), agystore.ResolvedPrefix(agyDir, "conversations"), running)
+		fsutil.ResolvedPrefix(agyDir, "presence"), fsutil.ResolvedPrefix(agyDir, "conversations"), running)
 	if len(unattached) > 0 || slices.ContainsFunc(attached, running) {
 		return pid
 	}

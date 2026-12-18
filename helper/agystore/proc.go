@@ -26,7 +26,7 @@ func ActiveHolders(agyDir, session string) []Holder {
 	if st, err := os.Stat(filepath.Join(agyDir, "presence")); err != nil || !st.IsDir() {
 		return nil
 	}
-	prefix := ResolvedPrefix(agyDir, "presence")
+	prefix := fsutil.ResolvedPrefix(agyDir, "presence")
 	procEntries, err := os.ReadDir("/proc")
 	if err != nil {
 		return nil
@@ -69,37 +69,17 @@ func inspectProcLocks(pid int, presencePrefix, wantSession string) ([]Holder, bo
 	return holders, true
 }
 
-// ResolvedPrefix 是 agyDir 下子目录 sub 解析符号链接后的路径加上分隔符。/proc/<pid>/fd 里的目标是解析后的路径，
-// 拿它比对前要这样换算；扫描时算一次，不要逐个目标算。
-func ResolvedPrefix(agyDir, sub string) string {
-	dir := filepath.Clean(filepath.Join(agyDir, sub))
-	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = resolved
-	}
-	return dir + string(filepath.Separator)
-}
-
 // SharedServerLock 是共享 server 持有的锁文件（harnessdef.AgyServerLock）解析符号链接后的路径。
 func SharedServerLock(agyDir string) string {
-	return ResolvedPrefix(agyDir, path.Dir(harnessdef.AgyServerLock)) + path.Base(harnessdef.AgyServerLock)
+	return fsutil.ResolvedPrefix(agyDir, path.Dir(harnessdef.AgyServerLock)) + path.Base(harnessdef.AgyServerLock)
 }
 
-// SessionIDsIn 从进程打开的文件 targets 里取出 prefix（ResolvedPrefix）下名为「会话号+ext」的文件对应的会话号，去重，保持先后。
+// SessionIDsIn 从进程打开的文件 targets 里取出 prefix（fsutil.ResolvedPrefix）下名为「会话号+ext」的文件对应的 agy 会话号，去重，保持先后。
 func SessionIDsIn(targets []string, prefix, ext string) []string {
-	var ids []string
-	for _, target := range targets {
-		name, ok := strings.CutPrefix(strings.TrimSuffix(target, " (deleted)"), prefix)
-		if !ok {
-			continue
-		}
-		if id, ok := strings.CutSuffix(name, ext); ok && IsSessionID(id) && !slices.Contains(ids, id) {
-			ids = append(ids, id)
-		}
-	}
-	return ids
+	return fsutil.IDsIn(targets, prefix, ext, IsSessionID)
 }
 
-// SharedServerSessions 从共享 server 打开的文件 targets 里认出它正托管的会话，前缀取自 ResolvedPrefix。
+// SharedServerSessions 从共享 server 打开的文件 targets 里认出它正托管的会话，前缀取自 fsutil.ResolvedPrefix。
 //
 // attached 是有终端或 Agent View 附着的，server 持有它们的 presence/<id>.lock。unattached 是没人附着、在后台接着跑的：
 // server 不持锁，只开着 conversations/<id>.db（agy 1.6.0 实测），只有 running 说它在跑时才算。跑完闲下来后 server
