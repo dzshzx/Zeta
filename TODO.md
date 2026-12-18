@@ -46,9 +46,6 @@
 - [ ] **工具参数里的大整数照原样显示，不再经浮点数变成别的数（三家工具都一样）。**（起点 `helper/transcript/present.go` 的 `parseInputObject`）
 - [ ] **将 Codex 子线程增量与 `.zst` 缓存的生命周期从包级全局收进 `harness.Env`，会话删除或测试隔离时不再残留全局缓存。**（起点 `helper/codexstore/subagent_cache.go`）
 - [ ] **将 `agystore` 与 `codexstore` 共用的文件头尾内容锚点读写与校验抽至 `helper/internal/fsutil`。**（起点 `helper/codexstore/subagent_cache.go`）
-- [ ] **将异步请求的按连接取消与排空跟踪下沉到 `helper/core/mux.go`（支持带 `context.Context` 的异步处理器），让 `configrpc` 与 `sessions.OneShotHandler` 共用。**（起点 `helper/core/mux.go` 的 `HandleAsync`）
-- [ ] **为 `AgyPlugin` 补充 `Updatable` 能力字段，在两端插件列表页对不可更新的纯本地插件禁用或隐藏更新入口。**（起点 `helper/claudecfg/agyplugins.go` 的 `AgyPlugin`）
-- [ ] **Antigravity 插件更新前预检远端可达性或在安装失败时回滚原目录，避免卸载后断网导致插件丢失。**（起点 `helper/claudecfg/agyplugins.go` 的 `agyUpdatePlugin`）
 
 ### 跨端界面、侧栏与交互
 

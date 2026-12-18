@@ -113,6 +113,7 @@ data class AgyPlugin(
     val description: String = "",
     val enabled: Boolean = false,
     val source: String = "",
+    val updatable: Boolean = true,
 )
 
 data class AgyHookEntry(
@@ -315,6 +316,7 @@ private fun parseAgyPlugin(o: JsonObject): AgyPlugin =
         description = o.str("description").orEmpty(),
         enabled = o.bool("enabled") == true,
         source = o.str("source").orEmpty(),
+        updatable = o.bool("updatable") != false,
     )
 
 private fun parseAgyHooks(o: JsonObject): AgyHooksView =

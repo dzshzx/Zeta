@@ -790,13 +790,19 @@ func (cl *Client) SaveAgySettings(ctx context.Context, base AgySettings, draft A
 	return get[AgySettings](ctx, cl.c, "config.agy.settings.update", params{"base": base, "draft": draft})
 }
 
-// AgyPlugin 是一条已安装的 Antigravity 插件。
+// AgyPlugin 是一条已安装的插件摘要。
 type AgyPlugin struct {
 	Name        string `json:"name"`
 	Version     string `json:"version,omitempty"`
 	Description string `json:"description,omitempty"`
 	Enabled     bool   `json:"enabled"`
 	Source      string `json:"source,omitempty"`
+	Updatable   *bool  `json:"updatable,omitempty"`
+}
+
+// CanUpdate 报告插件是否支持更新；旧版核心未下发 updatable 字段（nil）时默认视为可更新。
+func (p AgyPlugin) CanUpdate() bool {
+	return p.Updatable == nil || *p.Updatable
 }
 
 // Plugins 列出已安装的 Antigravity 插件（config.plugins.list）。

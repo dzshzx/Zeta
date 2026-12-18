@@ -81,9 +81,11 @@ func (p *Page) pluginRow(l *widget.List, pl coreapi.AgyPlugin) {
 	}
 	item(l, pl.Name, summary, func() {
 		itemSwitch(locales.ClaudecfgEnableItem(pl.Name), pl.Enabled, s.working, func(on bool) { p.togglePlugin(pl.Name, on) }).Key("pl-" + pl.Name)
-		widget.FlatButton(widget.IconRefresh, locales.ClaudecfgUpdateItem(pl.Name), widget.FlatToolbar).Key("up-" + pl.Name).Disabled(s.working).OnClick(viewstate.Action(func() {
-			p.updatePlugin(pl.Name)
-		}))
+		if pl.CanUpdate() {
+			widget.FlatButton(widget.IconRefresh, locales.ClaudecfgUpdateItem(pl.Name), widget.FlatToolbar).Key("up-" + pl.Name).Disabled(s.working).OnClick(viewstate.Action(func() {
+				p.updatePlugin(pl.Name)
+			}))
+		}
 		deleteItemButton(pl.Name, s.working, func() {
 			cp := pl
 			s.removing, s.removeAsk = &cp, true

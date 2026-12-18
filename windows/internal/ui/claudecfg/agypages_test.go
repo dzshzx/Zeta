@@ -244,10 +244,23 @@ func TestAgyHookTimeoutValidation(t *testing.T) {
 }
 
 func TestAgyPluginsPage(t *testing.T) {
-	a := &fakeAgy{plugins: []coreapi.AgyPlugin{{Name: "acme", Version: "1.2.0", Description: "格式化", Enabled: true}}}
+	a := &fakeAgy{plugins: []coreapi.AgyPlugin{
+		{Name: "acme", Version: "1.2.0", Description: "格式化", Enabled: true, Updatable: new(true)},
+		{Name: "local-only", Version: "0.1.0", Description: "本地脚本", Enabled: true, Updatable: new(false)},
+	}}
 	f := newAgyFixture(t, a)
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgyPlugins()))
-	f.see("acme", "1.2.0 · 格式化")
+	f.see("acme", "1.2.0 · 格式化", "local-only", "0.1.0 · 本地脚本")
+
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, locales.ClaudecfgUpdateItem("acme")); !ok {
+		t.Fatal("可更新插件应显示更新按钮")
+	}
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, locales.ClaudecfgUpdateItem("local-only")); ok {
+		t.Fatal("不可更新的纯本地插件应隐藏更新按钮")
+	}
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, locales.ClaudecfgDeleteItem("local-only")); !ok {
+		t.Fatal("不可更新的纯本地插件仍应保留删除按钮")
+	}
 
 	f.press(locales.ClaudecfgEnableItem("acme"))
 	if m, p := a.last(t); m != "config.plugins.setEnabled" || p != `{"enabled":false,"harness":"agy","name":"acme"}` {

@@ -445,13 +445,16 @@ class ClaudeConfigCoreTest {
         assertEquals(false, toggleParams.bool("enabled"))
 
         transport.replyCore { _, _ ->
-            """[{"name":"demo@market","version":"2.0.0","description":"Updated","enabled":true,"source":"market"}]"""
+            """[{"name":"demo@market","version":"2.0.0","description":"Updated","enabled":true,"source":"market","updatable":true},{"name":"local-only","version":"0.1.0","enabled":true,"updatable":false},{"name":"legacy","version":"1.0.0","enabled":true}]"""
         }
         val updatedPlugins = codexClient.updatePlugin("demo@market")
-        assertEquals(1, updatedPlugins.size)
+        assertEquals(3, updatedPlugins.size)
         assertEquals("demo@market", updatedPlugins[0].name)
         assertEquals("2.0.0", updatedPlugins[0].version)
         assertTrue(updatedPlugins[0].enabled)
+        assertTrue(updatedPlugins[0].updatable)
+        assertFalse(updatedPlugins[1].updatable)
+        assertTrue("旧版核心缺省 updatable 时应默认视为可更新", updatedPlugins[2].updatable)
         val (updateMethod, updateParams) = transport.lastCore()
         assertEquals("config.plugins.update", updateMethod)
         assertEquals(Harnesses.CODEX, updateParams.str("harness"))

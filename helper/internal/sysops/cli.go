@@ -57,13 +57,13 @@ type CLITool struct {
 	EnrichStatus     func(home string, reply fsutil.Obj)
 }
 
-func (t *CLITool) runScript(home string, timeout time.Duration, script string, extraEnv []string, timeoutErr func() error, args ...string) (string, int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+func (t *CLITool) runScript(parent context.Context, home string, timeout time.Duration, script string, extraEnv []string, timeoutErr func() error, args ...string) (string, int, error) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", append([]string{"-lc", script, t.Argv0}, args...)...)
 	cmd.Dir = home
 	cmd.Env = append(append(os.Environ(), "HOME="+home), extraEnv...)
-	// 单独进程组，超时时连同 curl/wget/安装脚本派生的子进程一起结束，避免子进程占着管道阻塞 cmd.Run 导致互斥锁不释放。
+	// 单独进程组，超时或取消时连同 curl/wget/安装脚本派生的子进程一起结束，避免子进程占着管道阻塞 cmd.Run 导致互斥锁不释放。
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {
@@ -80,6 +80,9 @@ func (t *CLITool) runScript(home string, timeout time.Duration, script string, e
 	err := cmd.Run()
 	text := strings.TrimSpace(out.String())
 	if ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return text, -1, context.Canceled
+		}
 		return text, -1, timeoutErr()
 	}
 	var exit *exec.ExitError
@@ -90,7 +93,11 @@ func (t *CLITool) runScript(home string, timeout time.Duration, script string, e
 }
 
 func (t *CLITool) Version(home string) string {
-	out, code, err := t.runScript(home, cliVersionTimeout, t.Script, nil, func() error { return context.DeadlineExceeded }, "--version")
+	return t.VersionContext(context.Background(), home)
+}
+
+func (t *CLITool) VersionContext(ctx context.Context, home string) string {
+	out, code, err := t.runScript(ctx, home, cliVersionTimeout, t.Script, nil, func() error { return context.DeadlineExceeded }, "--version")
 	if err != nil || code != 0 || out == "" {
 		return ""
 	}
@@ -98,11 +105,23 @@ func (t *CLITool) Version(home string) string {
 }
 
 func (t *CLITool) Status(home string) fsutil.Obj {
-	reply := VersionReply(t.Version(home))
+	reply, _ := t.StatusContext(context.Background(), home)
+	return reply
+}
+
+func (t *CLITool) StatusContext(ctx context.Context, home string) (fsutil.Obj, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	ver := t.VersionContext(ctx, home)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	reply := VersionReply(ver)
 	if t.EnrichStatus != nil {
 		t.EnrichStatus(home, reply)
 	}
-	return reply
+	return reply, nil
 }
 
 func tailLines(out string, limit int) string {
@@ -148,17 +167,26 @@ func (t *CLITool) actionNote(isInstall, ok bool, before, after, output, lang str
 	return locales.M("cliUpToDate").In(lang)
 }
 
-func (t *CLITool) runAction(home, lang string, isInstall bool, extraEnv []string, timeoutErr func() error, script string, verifyBin bool, args ...string) (any, error) {
+func (t *CLITool) runAction(ctx context.Context, home, lang string, isInstall bool, extraEnv []string, timeoutErr func() error, script string, verifyBin bool, args ...string) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if !t.mu.TryLock() {
 		return nil, t.BusyErr()
 	}
 	defer t.mu.Unlock()
-	before := t.Version(home)
-	out, code, err := t.runScript(home, CLIUpdateTimeout, script, extraEnv, timeoutErr, args...)
+	before := t.VersionContext(ctx, home)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	out, code, err := t.runScript(ctx, home, CLIUpdateTimeout, script, extraEnv, timeoutErr, args...)
 	if err != nil {
 		return nil, err
 	}
-	after := t.Version(home)
+	after := t.VersionContext(ctx, home)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	ok := code == 0
 	if verifyBin && code == 0 && after == "" {
 		ok = false
@@ -191,10 +219,18 @@ func (t *CLITool) runAction(home, lang string, isInstall bool, extraEnv []string
 }
 
 func (t *CLITool) Update(home, lang string) (any, error) {
-	return t.runAction(home, lang, false, nil, func() error { return locales.Err("errClaudeUpdateTimeout") }, t.Script, true, "update")
+	return t.UpdateContext(context.Background(), home, lang)
+}
+
+func (t *CLITool) UpdateContext(ctx context.Context, home, lang string) (any, error) {
+	return t.runAction(ctx, home, lang, false, nil, func() error { return locales.Err("errClaudeUpdateTimeout") }, t.Script, true, "update")
 }
 
 func (t *CLITool) Install(home, lang string) (any, error) {
+	return t.InstallContext(context.Background(), home, lang)
+}
+
+func (t *CLITool) InstallContext(ctx context.Context, home, lang string) (any, error) {
 	tmp, err := os.CreateTemp("", "zeta-cli-install-*.sh")
 	if err != nil {
 		return nil, err
@@ -202,7 +238,7 @@ func (t *CLITool) Install(home, lang string) (any, error) {
 	tmpPath := tmp.Name()
 	_ = tmp.Close()
 	defer os.Remove(tmpPath)
-	return t.runAction(home, lang, true, t.InstallEnv, func() error { return locales.Err("errCliInstallTimeout") }, cliInstallScript, true, t.InstallURL, tmpPath)
+	return t.runAction(ctx, home, lang, true, t.InstallEnv, func() error { return locales.Err("errCliInstallTimeout") }, cliInstallScript, true, t.InstallURL, tmpPath)
 }
 
 func VersionReply(version string) fsutil.Obj {

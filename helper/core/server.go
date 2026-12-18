@@ -60,6 +60,12 @@ type Handler interface {
 	Idle() bool
 }
 
+// ContextHandler 是能响应请求上下文取消的处理器。
+// 经 Mux.HandleAsync 挂载时，Mux 会为每个异步请求派生上下文，并在客户端断开（Gone）或核心排空（Drain）时取消它。
+type ContextHandler interface {
+	RequestContext(ctx context.Context, c *Client, r Request) (any, error)
+}
+
 // Drainer 是退出前要等手上的事做完的处理器：Serve 在不再接新连接以后、断开客户端和放开锁之前调 Drain（收到 SIGTERM、
 // 闲满、交班都一样），Drain 返回前新核心起不来。
 type Drainer interface {

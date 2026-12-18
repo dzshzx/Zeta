@@ -709,6 +709,9 @@ enabled = true
 
 [plugins."nocache@other"]
 enabled = true
+
+[plugins."local-no-mp"]
+enabled = true
 `)
 	cacheRoot := filepath.Join(home, ".codex", "plugins", "cache")
 	oldManifest := filepath.Join(cacheRoot, "mp", "alpha", "0.9.0", ".codex-plugin", "plugin.json")
@@ -741,9 +744,10 @@ enabled = true
 		t.Fatalf("ListPlugins: %v", err)
 	}
 	want := []AgyPlugin{
-		{Name: "alpha@mp", Version: "1.2.0", Description: "Short UI desc", Enabled: true, Source: "mp"},
-		{Name: "nocache@other", Enabled: true, Source: "other"},
-		{Name: "zeta@mp", Version: "0.1.0", Description: "Fallback only", Enabled: false, Source: "mp"},
+		{Name: "alpha@mp", Version: "1.2.0", Description: "Short UI desc", Enabled: true, Source: "mp", Updatable: true},
+		{Name: "local-no-mp", Enabled: true, Updatable: false},
+		{Name: "nocache@other", Enabled: true, Source: "other", Updatable: true},
+		{Name: "zeta@mp", Version: "0.1.0", Description: "Fallback only", Enabled: false, Source: "mp", Updatable: true},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("ListPlugins = %+v, want %+v", got, want)

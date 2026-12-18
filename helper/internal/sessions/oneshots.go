@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,38 +40,58 @@ type OneShotParams struct {
 
 var ErrBadRequest = errors.New("参数不合要求")
 
-var oneShots = map[string]func(e *harness.Env, p OneShotParams) (any, error){
-	"storage.scan":       storageScanMethod,
-	"storage.sessions":   storageSessionsMethod,
-	"storage.clean":      storageCleanMethod,
-	"files.ls":           lsMethod,
-	"files.read":         readMethod,
-	"files.stat":         statMethod,
-	"files.review":       func(_ *harness.Env, p OneShotParams) (any, error) { return gitreview.Read(p.Review) },
-	"images.file":        fileImageMethod,
-	"system.cpu":         systemCPUMethod,
+var oneShots = map[string]func(ctx context.Context, e *harness.Env, p OneShotParams) (any, error){
+	"storage.scan":     noCtxOneShot(storageScanMethod),
+	"storage.sessions": noCtxOneShot(storageSessionsMethod),
+	"storage.clean":    noCtxOneShot(storageCleanMethod),
+	"files.ls":         noCtxOneShot(lsMethod),
+	"files.read":       noCtxOneShot(readMethod),
+	"files.stat":       noCtxOneShot(statMethod),
+	"files.review": func(ctx context.Context, _ *harness.Env, p OneShotParams) (any, error) {
+		return gitreview.ReadContext(ctx, p.Review)
+	},
+	"images.file":        noCtxOneShot(fileImageMethod),
+	"system.cpu":         noCtxOneShot(systemCPUMethod),
 	"system.cli":         systemCLIMethod,
 	"system.cli_update":  systemCLIUpdateMethod,
 	"system.cli_install": systemCLIInstallMethod,
-	"system.harnesses":   systemHarnessesMethod,
-	"diag.files":         diagFilesMethod,
-	"diag.tail":          diagTailMethod,
+	"system.harnesses":   noCtxOneShot(systemHarnessesMethod),
+	"diag.files":         noCtxOneShot(diagFilesMethod),
+	"diag.tail":          noCtxOneShot(diagTailMethod),
+}
+
+func noCtxOneShot(f func(e *harness.Env, p OneShotParams) (any, error)) func(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
+	return func(_ context.Context, e *harness.Env, p OneShotParams) (any, error) { return f(e, p) }
 }
 
 func init() {
 	for _, h := range harness.All {
 		name := h.Name()
 		tool := h.CLI()
-		oneShots["system."+name] = func(e *harness.Env, _ OneShotParams) (any, error) { return tool.Status(e.Tilde()), nil }
-		oneShots["system."+name+"_update"] = func(e *harness.Env, p OneShotParams) (any, error) { return tool.Update(e.Tilde(), p.lang) }
-		oneShots["system."+name+"_install"] = func(e *harness.Env, p OneShotParams) (any, error) { return tool.Install(e.Tilde(), p.lang) }
+		oneShots["system."+name] = func(ctx context.Context, e *harness.Env, _ OneShotParams) (any, error) {
+			return tool.StatusContext(ctx, e.Tilde())
+		}
+		oneShots["system."+name+"_update"] = func(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
+			return tool.UpdateContext(ctx, e.Tilde(), p.lang)
+		}
+		oneShots["system."+name+"_install"] = func(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
+			return tool.InstallContext(ctx, e.Tilde(), p.lang)
+		}
 	}
 }
 
-// OneShotHandler 挂载 storage.、files.、images.、system.、diag. 方法。
+// OneShotHandler 挂载 storage.、files.、images.、system.、diag. 方法，并实现 core.ContextHandler，
+// 经 core.Mux.HandleAsync 挂载后随客户端断开或核心排空取消在途子进程。
 type OneShotHandler struct{ Env *harness.Env }
 
 func (h OneShotHandler) Request(c *core.Client, r core.Request) (any, error) {
+	return h.RequestContext(context.Background(), c, r)
+}
+
+func (h OneShotHandler) RequestContext(ctx context.Context, c *core.Client, r core.Request) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	run := oneShots[r.Method]
 	if run == nil {
 		return nil, errors.New("unknown method: " + r.Method)
@@ -82,7 +103,7 @@ func (h OneShotHandler) Request(c *core.Client, r core.Request) (any, error) {
 	if c != nil {
 		p.lang = c.Lang()
 	}
-	return run(h.Env, p)
+	return run(ctx, h.Env, p)
 }
 
 func (OneShotHandler) Gone(*core.Client) {}
@@ -154,16 +175,16 @@ func systemCPUMethod(_ *harness.Env, _ OneShotParams) (any, error) {
 	return sysops.ReadHostCPU(), nil
 }
 
-func systemCLIMethod(e *harness.Env, p OneShotParams) (any, error) {
-	return harness.For(p.Harness).CLI().Status(e.Tilde()), nil
+func systemCLIMethod(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
+	return harness.For(p.Harness).CLI().StatusContext(ctx, e.Tilde())
 }
 
-func systemCLIUpdateMethod(e *harness.Env, p OneShotParams) (any, error) {
-	return harness.For(p.Harness).CLI().Update(e.Tilde(), p.lang)
+func systemCLIUpdateMethod(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
+	return harness.For(p.Harness).CLI().UpdateContext(ctx, e.Tilde(), p.lang)
 }
 
-func systemCLIInstallMethod(e *harness.Env, p OneShotParams) (any, error) {
-	return harness.For(p.Harness).CLI().Install(e.Tilde(), p.lang)
+func systemCLIInstallMethod(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
+	return harness.For(p.Harness).CLI().InstallContext(ctx, e.Tilde(), p.lang)
 }
 
 func systemHarnessesMethod(_ *harness.Env, _ OneShotParams) (any, error) {

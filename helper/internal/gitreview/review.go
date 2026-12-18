@@ -43,6 +43,11 @@ type repo struct {
 
 // Read 的入口只接收受限的比较范围、引用和路径，既不接收命令行也不接收任意 revision 表达式。
 func Read(q coreapi.ReviewQuery) (coreapi.ReviewResult, error) {
+	return ReadContext(context.Background(), q)
+}
+
+// ReadContext 与 Read 相同，并允许通过父上下文在客户端断开或退出时提前中止 git 子进程。
+func ReadContext(ctx context.Context, q coreapi.ReviewQuery) (coreapi.ReviewResult, error) {
 	var result coreapi.ReviewResult
 	if len(q.Cwd) > 4096 || len(q.Path) > 4096 || !filepath.IsAbs(q.Cwd) || q.Context < 0 || q.Context > 1000 || (q.Path != "" && !validPath(q.Path)) {
 		return result, readError
@@ -50,7 +55,7 @@ func Read(q coreapi.ReviewQuery) (coreapi.ReviewResult, error) {
 	if q.Context == 0 {
 		q.Context = 3
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	r := repo{ctx: ctx, dir: q.Cwd}
 	if err := r.open(); err != nil {
