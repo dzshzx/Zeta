@@ -1,10 +1,6 @@
 package chatpage
 
-import (
-	"strings"
-	"testing"
-	"time"
-)
+import "testing"
 
 func TestExpandedRunningCommandStepWatchesAndUnwatchesOutput(t *testing.T) {
 	f := newWideChatFixture(t)
@@ -48,8 +44,7 @@ func TestExpandedRunningCommandStepWatchesAndUnwatchesOutput(t *testing.T) {
 func TestExpandedBackgroundedCommandStepWatchesByToolUseID(t *testing.T) {
 	f := newWideChatFixture(t)
 	f.newChat(t)
-	bgState := `"process":true,"tasks":[{"id":"b1","type":"local_bash","kind":"command","description":"dev server","command":"npm run dev","tool_use_id":"toolu_bg1","started_at":` + ms(now.Add(-10*time.Second)) + `,"state":"running","running":true,"readable":true}]`
-	f.push(bgState)
+	f.push(`"process":true`)
 	f.link().Push(`{"type":"conv.items","conv":"w1","full":true,"items":[{"kind":"work","id":"w-bg","steps":[{"kind":"tool","id":"toolu_bg1","name":"Bash","icon":"terminal","title":"Start dev server","input":{"command":"npm run dev"},"status":"success","result":"running in background","has_detail":false,"live_output":true}]}]}`)
 	f.tt.Frame()
 
@@ -61,7 +56,6 @@ func TestExpandedBackgroundedCommandStepWatchesByToolUseID(t *testing.T) {
 	f.see(t, "listening :3000")
 
 	// 核心在后台任务结束后清掉步骤的 live_output，卡片自动退订
-	f.push(strings.Replace(bgState, `"state":"running","running":true`, `"state":"completed","running":false`, 1))
 	f.link().Push(`{"type":"conv.items","conv":"w1","full":true,"items":[{"kind":"work","id":"w-bg","steps":[{"kind":"tool","id":"toolu_bg1","name":"Bash","icon":"terminal","title":"Start dev server","input":{"command":"npm run dev"},"status":"success","result":"running in background","has_detail":false,"live_output":false}]}]}`)
 	f.tt.Frame()
 	if got := f.sent("conv.task_output"); len(got) != 1 || got[0] != `{"conv":"w1","task":"toolu_bg1","watch":false}` {

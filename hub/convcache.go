@@ -227,12 +227,7 @@ func estimateItemBytes(it items.Item) int {
 			len(s.Result) + len(s.ResultCode) + len(s.Icon) + len(s.Title) + len(s.TitleCode) +
 			len(s.PhoneTool) + len(s.Path) + len(s.DetailVer)
 		n += estimateImageListBytes(s.Images)
-		for k, v := range s.Input {
-			n += len(k) + 24
-			if sv, ok := v.(string); ok {
-				n += len(sv)
-			}
-		}
+		n += len(s.Input)
 		n += s.Diff.EstimateBytes()
 	}
 	return n

@@ -85,7 +85,7 @@ func cloneItems(src []items.Item) []items.Item {
 			steps := make([]items.Step, len(it.Steps))
 			for j, st := range it.Steps {
 				st.Seconds = clonePtr(st.Seconds)
-				st.Input = maps.Clone(st.Input)
+				st.Input = slices.Clone(st.Input)
 				st.Images = slices.Clone(st.Images)
 				st.Diff = st.Diff.Clone()
 				steps[j] = st

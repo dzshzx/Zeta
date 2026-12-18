@@ -932,16 +932,21 @@ func decodeRawToolInput(name string, rawArgs, rawInput json.RawMessage) map[stri
 		if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 			continue
 		}
-		if out, ok := fsutil.ParseObject(trimmed); ok && out != nil {
-			return out
-		}
-		var s string
-		if json.Unmarshal(trimmed, &s) == nil && s != "" {
-			if out, ok := fsutil.ParseObject([]byte(s)); ok && out != nil {
-				return out
-			}
-			if rawStr == "" {
-				rawStr = s
+		if v, ok := fsutil.ParseJSON(trimmed); ok {
+			switch x := v.(type) {
+			case fsutil.Obj:
+				if x != nil {
+					return x
+				}
+			case string:
+				if x != "" {
+					if out, ok := fsutil.ParseObject([]byte(x)); ok && out != nil {
+						return out
+					}
+					if rawStr == "" {
+						rawStr = x
+					}
+				}
 			}
 		}
 	}

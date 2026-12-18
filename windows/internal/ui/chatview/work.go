@@ -299,7 +299,7 @@ func stepText(s items.Step, locale string) (title string, expandable bool) {
 		}
 		return title, strings.TrimSpace(s.Text) != ""
 	}
-	return lookOf(s, locale).title, s.HasDetail || len(s.Input) > 0 || len(s.Images) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.Path != "" || s.LiveOutput
+	return lookOf(s, locale).title, s.HasDetail || s.HasInput() || len(s.Images) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.Path != "" || s.LiveOutput
 }
 
 func (ch *Chat) liveStepOutputView(s items.Step) {
@@ -657,7 +657,7 @@ func (ch *Chat) stepBody(s items.Step, locale string) string {
 		}
 		return stepDetail(detail, s.ResultSaid(locale))
 	}
-	if !s.HasDetail && len(s.Input) == 0 {
+	if !s.HasDetail && !s.HasInput() {
 		return stepDetail("", s.ResultSaid(locale))
 	}
 	if d, ok := ch.details[s.ID]; ok && d.locale == locale {
@@ -743,7 +743,7 @@ func stepBody(s items.Step, locale string) string {
 	if s.Kind == items.Thinking {
 		return s.Text
 	}
-	tool := transcript.PresentToolMap(s.Name, s.Input, locale)
+	tool := transcript.PresentTool(s.Name, s.Input, locale)
 	return stepDetail(tool.StepDetail(s.Name), s.ResultSaid(locale))
 }
 

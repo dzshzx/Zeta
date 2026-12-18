@@ -571,3 +571,17 @@ func (r *Reducer) Remove(it *Item) {
 		}
 	}
 }
+
+// ToolStep 按工具调用 ID（或当前在跑的 ! 命令 ID）O(1) 查找所在工作组条目与步骤。
+func (r *Reducer) ToolStep(id string) (*Item, *Step, bool) {
+	if id == "" {
+		return nil, nil, false
+	}
+	if ref, ok := r.tools[id]; ok {
+		return ref.item, ref.step, true
+	}
+	if r.shell != nil && r.shell.step.ID == id {
+		return r.shell.item, r.shell.step, true
+	}
+	return nil, nil, false
+}

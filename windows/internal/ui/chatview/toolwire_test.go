@@ -82,8 +82,12 @@ func TestStepBody(t *testing.T) {
 	if _, ok := stepText(grep, "en"); !ok {
 		t.Error("有参数的一步应能展开")
 	}
-	want := transcript.PresentToolMap("Grep", grep.Input, "en").Detail
+	want := transcript.PresentTool("Grep", grep.Input, "en").Detail
 	if got := stepBody(grep, "en"); got != want || got == "" {
 		t.Errorf("Grep 展开后 %q，应为 %q", got, want)
+	}
+	big := step(t, `{"kind":"tool","id":"2","name":"mcp__demo__get","input":{"id":9007199254740993}}`)
+	if got := stepBody(big, "en"); !strings.Contains(got, "9007199254740993") {
+		t.Errorf("stepBody 应保留大整数精度，实际 %q", got)
 	}
 }

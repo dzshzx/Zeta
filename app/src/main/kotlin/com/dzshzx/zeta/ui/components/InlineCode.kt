@@ -40,8 +40,9 @@ internal val InlineCodeFont =
 private val InlineCodePadStyle =
     SpanStyle(fontFamily = FontFamily.Default, fontSize = 1.05.em, letterSpacing = 0.sp)
 
-internal const val INLINE_CODE_PAD = '\u00A0'
-internal const val BREAK_OPPORTUNITY = '\u200B'
+private const val INLINE_CODE_PAD = '\u00A0'
+private const val BREAK_OPPORTUNITY = '\u200B'
+private const val INLINE_CODE_SYNTHETIC_TAG = "zeta.inlineCodeSynthetic"
 
 /**
  * 写入一段行内代码：等宽小一号字，前后各一个不间断空格撑出底块左右对称的留白，整段带上 [INLINE_CODE_TAG] 注解。 [color] 为 [Color.Unspecified]
@@ -64,12 +65,33 @@ fun AnnotatedString.Builder.withInlineBlock(
     content: AnnotatedString.Builder.() -> Unit,
 ) {
     // 不间断空格（U+00A0）属 UAX #14 GL 类，会和前文顿号/汉字粘连；前面补零宽空格允许在前导留白之前换行，但不拆开留白与代码本身。
-    if (length > 0) append(BREAK_OPPORTUNITY)
+    if (length > 0) {
+        val breakStart = length
+        append(BREAK_OPPORTUNITY)
+        addStringAnnotation(INLINE_CODE_SYNTHETIC_TAG, "", breakStart, length)
+    }
     pushStringAnnotation(INLINE_CODE_TAG, if (fill.isSpecified) fill.value.toString() else "")
+    val leftPadStart = length
     withStyle(InlineCodePadStyle) { append(INLINE_CODE_PAD) }
+    addStringAnnotation(INLINE_CODE_SYNTHETIC_TAG, "", leftPadStart, length)
     withStyle(style) { content() }
+    val rightPadStart = length
     withStyle(InlineCodePadStyle) { append(INLINE_CODE_PAD) }
+    addStringAnnotation(INLINE_CODE_SYNTHETIC_TAG, "", rightPadStart, length)
     pop()
+}
+
+/** 返回由 [withInlineBlock] 写入的合成断行点与两端留白偏移掩码；不含任何合成字符时返回 null。 */
+internal fun AnnotatedString.inlineCodeSyntheticMask(): BooleanArray? {
+    val synthetic = getStringAnnotations(INLINE_CODE_SYNTHETIC_TAG, 0, length)
+    if (synthetic.isEmpty()) return null
+    val marks = BooleanArray(length)
+    for (range in synthetic) {
+        val start = range.start.coerceAtLeast(0)
+        val end = range.end.coerceAtMost(length)
+        if (start < end) marks.fill(true, start, end)
+    }
+    return marks
 }
 
 /**
@@ -187,7 +209,9 @@ private fun AnnotatedString.blockFontPx(
     density: androidx.compose.ui.unit.Density,
 ): Float {
     val hasPads =
-        end - start > 2 && text[start] == INLINE_CODE_PAD && text[end - 1] == INLINE_CODE_PAD
+        end - start > 2 &&
+            getStringAnnotations(INLINE_CODE_SYNTHETIC_TAG, start, start + 1).isNotEmpty() &&
+            getStringAnnotations(INLINE_CODE_SYNTHETIC_TAG, end - 1, end).isNotEmpty()
     val innerStart = if (hasPads) start + 1 else start
     val innerEnd = if (hasPads) end - 1 else end
     val fontSize =

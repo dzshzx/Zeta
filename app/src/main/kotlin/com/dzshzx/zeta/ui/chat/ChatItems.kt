@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.ChatItem
+import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.NoticeItem
@@ -1023,8 +1024,12 @@ fun WorkStepRow(
     val detail = rememberWorkStepDetail(step, expanded, liveThinkingText)
     val images = (step as? ToolStep)?.images.orEmpty()
     val filePath = (step as? ToolStep)?.filePath.orEmpty()
-    val watchLiveOutput = step is ToolStep && rememberShouldWatchLiveOutput(step, expanded)
-    if (watchLiveOutput) WatchLiveCommandOutput(step.id)
+    val liveConversation =
+        if (expanded && step is ToolStep && step.id.isNotEmpty() && step.look.liveOutput) {
+            LocalToolDetailContext.current.takeIf { it.subagentId.isEmpty() }?.conversation
+        } else null
+    val watchLiveOutput = liveConversation != null
+    if (liveConversation != null) WatchLiveCommandOutput(liveConversation, step.id)
     val hasStaticBody = detail.isNotBlank() || filePath.isNotBlank() || images.isNotEmpty()
     val hasLiveOutputBody =
         if (watchLiveOutput && !hasStaticBody) rememberHasLiveCommandOutput(step.id) else false
@@ -1054,15 +1059,7 @@ fun WorkStepRow(
 }
 
 @Composable
-private fun rememberShouldWatchLiveOutput(step: ToolStep, expanded: Boolean): Boolean {
-    if (!expanded || step.id.isEmpty() || !step.look.liveOutput) return false
-    val ctx = LocalToolDetailContext.current
-    return ctx.conversation != null && ctx.subagentId.isEmpty()
-}
-
-@Composable
-private fun WatchLiveCommandOutput(stepId: String) {
-    val conversation = LocalToolDetailContext.current.conversation ?: return
+private fun WatchLiveCommandOutput(conversation: Conversation, stepId: String) {
     if (conversation.isProcessAlive) {
         WatchWhileStarted(
             conversation,

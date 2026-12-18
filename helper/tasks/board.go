@@ -108,6 +108,17 @@ func (b *Board) Find(id string) (Task, bool) {
 	return *t, true
 }
 
+// ForEachRunningReadable 零分配遍历所有仍在运行且可读的后台任务，不复制也不排序。
+func (b *Board) ForEachRunningReadable(fn func(id, toolUseID string)) {
+	for _, id := range b.order {
+		t := b.entries[id]
+		if t == nil || t.State != StateRunning || !t.Readable() {
+			continue
+		}
+		fn(t.ID, t.ToolUseID)
+	}
+}
+
 // FindReadableByToolUse 按发起工具调用 ID 零分配查找可读后台任务（优先在跑的，再按开始时间最新的优先）。
 func (b *Board) FindReadableByToolUse(toolUseID string) (Task, bool) {
 	var best *Task

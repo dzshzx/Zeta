@@ -2,6 +2,7 @@ package chatview
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -1081,7 +1082,7 @@ func TestSingleStepFlattenAndGrowMigration(t *testing.T) {
 		Icon:   "terminal",
 		Title:  "跑第一步测试",
 		Status: items.ToolSuccess,
-		Input:  map[string]any{"command": "go test ./..."},
+		Input:  json.RawMessage(`{"command":"go test ./..."}`),
 		Result: "PASS",
 	}
 	ch.SetItems([]items.Item{{Kind: items.Work, ID: "w-grow", Steps: []items.Step{step1}}})

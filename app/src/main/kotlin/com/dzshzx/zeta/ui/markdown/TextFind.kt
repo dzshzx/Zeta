@@ -17,11 +17,9 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import com.dzshzx.zeta.ui.components.BREAK_OPPORTUNITY
-import com.dzshzx.zeta.ui.components.INLINE_CODE_PAD
-import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.inlineCodeSyntheticMask
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.textHighlight
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -94,41 +92,32 @@ private val InlineContentTag: String = buildAnnotatedString {
 internal data class FindHit(val matchStart: Int, val range: IntRange)
 
 private class SearchableText(val text: String, private val sourceOffsets: IntArray?) {
-    fun mapRange(cleanRange: IntRange): IntRange =
+    fun findOccurrencesMapped(query: String): List<FindHit> {
+        if (query.isEmpty() || text.isEmpty()) return emptyList()
+        val cleanRanges = findOccurrences(text, query)
+        if (cleanRanges.isEmpty()) return emptyList()
+        return cleanRanges.map { clean -> FindHit(clean.first, mapRange(clean)) }
+    }
+
+    private fun mapRange(cleanRange: IntRange): IntRange =
         if (sourceOffsets == null) cleanRange
         else sourceOffsets[cleanRange.first]..sourceOffsets[cleanRange.last]
 }
 
-internal fun AnnotatedString.searchableText(): String = buildSearchableText().text
+internal fun AnnotatedString.searchableText(): String =
+    buildSearchableText(needOffsets = false).text
 
 internal fun AnnotatedString.findOccurrencesMapped(query: String): List<FindHit> {
     if (query.isEmpty() || isEmpty()) return emptyList()
-    val searchable = buildSearchableText()
-    val cleanRanges = findOccurrences(searchable.text, query)
-    if (cleanRanges.isEmpty()) return emptyList()
-    return cleanRanges.map { clean -> FindHit(clean.first, searchable.mapRange(clean)) }
+    return buildSearchableText(needOffsets = true).findOccurrencesMapped(query)
 }
 
-private fun AnnotatedString.buildSearchableText(): SearchableText {
+private fun AnnotatedString.buildSearchableText(needOffsets: Boolean): SearchableText {
     val inline = getStringAnnotations(InlineContentTag, 0, length)
-    val codeBlocks = getStringAnnotations(INLINE_CODE_TAG, 0, length)
-    if (inline.isEmpty() && codeBlocks.isEmpty()) return SearchableText(text, sourceOffsets = null)
+    val skipMarks = inlineCodeSyntheticMask()
+    if (inline.isEmpty() && skipMarks == null) return SearchableText(text, sourceOffsets = null)
 
-    var skipped: BooleanArray? = null
-    for (range in codeBlocks) {
-        val start = range.start
-        val end = minOf(range.end, length)
-        val hasPads =
-            end - start >= 2 && text[start] == INLINE_CODE_PAD && text[end - 1] == INLINE_CODE_PAD
-        if (!hasPads) continue
-        val marks = skipped ?: BooleanArray(length).also { skipped = it }
-        marks[start] = true
-        marks[end - 1] = true
-        if (start > 0 && text[start - 1] == BREAK_OPPORTUNITY) marks[start - 1] = true
-    }
-
-    if (skipped == null) {
-        if (inline.isEmpty()) return SearchableText(text, sourceOffsets = null)
+    if (skipMarks == null) {
         val chars = text.toCharArray()
         for (range in inline) chars.fill(UNSEARCHABLE, range.start, range.end)
         return SearchableText(String(chars), sourceOffsets = null)
@@ -140,16 +129,15 @@ private fun AnnotatedString.buildSearchableText(): SearchableText {
             BooleanArray(length).also { marks ->
                 for (range in inline) marks.fill(true, range.start, range.end)
             }
-    val skipMarks = skipped
     val out = StringBuilder(length)
-    val offsets = IntArray(length)
+    val offsets = if (needOffsets) IntArray(length) else null
     var outLen = 0
     for (i in 0 until length) {
         if (skipMarks[i]) continue
         out.append(if (unsearchable?.get(i) == true) UNSEARCHABLE else text[i])
-        offsets[outLen++] = i
+        if (offsets != null) offsets[outLen++] = i
     }
-    return SearchableText(out.toString(), offsets.copyOf(outLen))
+    return SearchableText(out.toString(), offsets?.copyOf(outLen))
 }
 
 @Composable
@@ -183,8 +171,12 @@ fun FindableText(
     val query = finder?.query.orEmpty()
     val backdrop = rememberInlineCodeBackdrop(text)
     val searching = finder != null && itemId != null && query.isNotEmpty()
+    val searchable =
+        if (searching) remember(text) { text.buildSearchableText(needOffsets = true) } else null
     val hits =
-        if (searching) remember(text, query) { text.findOccurrencesMapped(query) } else emptyList()
+        if (searchable != null) {
+            remember(searchable, query) { searchable.findOccurrencesMapped(query) }
+        } else emptyList()
     val current =
         if (finder != null && itemId != null) {
             hits.firstOrNull { finder.isCurrent(itemId, block, it.matchStart) }
