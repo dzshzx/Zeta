@@ -62,7 +62,7 @@ func TestExitCode(t *testing.T) {
 		{"已中断不下发", Step{Status: ToolFailed, Result: "已中断", ResultCode: "stepInterrupted", Look: Look{Act: ActRun}}, 0},
 		{"中间日志不误判", Step{Status: ToolFailed, Result: "start\nexit code 9\nend", Look: Look{Act: ActRun}}, 0},
 	} {
-		got := c.step.exitCode()
+		_, got := c.step.outcomeAndExitCode()
 		if c.want == 0 {
 			if got != nil {
 				t.Errorf("%s：got %d want nil", c.name, *got)

@@ -62,6 +62,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -112,10 +113,10 @@ import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
+import com.dzshzx.zeta.ui.components.miuix.uniformRoundedOutline
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -199,8 +200,6 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
         )
     val accent = animateColorAsState(phaseAccent(phase), tween(240), label = "capsule_accent")
     val step = focus.step.ifBlank { phaseLabel(phase) }
-    var lensScreen by remember(focus) { mutableStateOf(screen) }
-    if (screen != null) lensScreen = screen
 
     val verticalBleedPx = with(LocalDensity.current) { (CapsuleVerticalBleed * 2).roundToPx() }
     // 在顶部时从屏幕上沿滑进滑出；挪到别处或贴边后原地淡入淡出
@@ -235,7 +234,7 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
                 motion = motion,
                 breathing = phase == OverlayPhase.RUNNING && !state.yielded,
                 touch = touch.value,
-                accent = accent.value,
+                accent = accent,
                 source = headerSource,
                 controls = controls,
             )
@@ -251,8 +250,6 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
                 state = state,
                 focus = focus,
                 step = step,
-                hasScreen = screen != null,
-                lensScreen = lensScreen,
                 touch = touch,
                 accent = accent,
                 motion = motion,
@@ -276,11 +273,11 @@ private fun EdgePeekSlot(
     motion: CapsuleMotion,
     breathing: Boolean,
     touch: TouchMark?,
-    accent: Color,
+    accent: State<Color>,
     source: MutableInteractionSource,
     controls: CapsuleControls,
 ) {
-    val onLeftEdge = state.spot.x < 0.5f
+    val onLeftEdge = state.spot.isLeftEdge
     val innerBleed = CapsuleLayout.EDGE_PEEK_INNER_BLEED_DP.dp
     val verticalBleed = CapsuleLayout.EDGE_PEEK_VERTICAL_BLEED_DP.dp
     Box(
@@ -347,7 +344,6 @@ private fun rememberMorphProgress(
 
 @Composable
 private fun CapsulePanelFold(
-    expanded: Boolean,
     state: CapsuleState,
     focus: OverlayFocus,
     motion: CapsuleMotion,
@@ -358,6 +354,7 @@ private fun CapsulePanelFold(
     onCancelInput: () -> Unit,
     onSendInput: (String) -> Unit,
 ) {
+    val expanded = state.expanded
     val panelAlpha =
         animateFloatAsState(
             targetValue = if (expanded) 1f else 0f,
@@ -491,8 +488,6 @@ private fun CapsuleCard(
     state: CapsuleState,
     focus: OverlayFocus,
     step: String,
-    hasScreen: Boolean,
-    lensScreen: VirtualScreen?,
     touch: State<TouchMark?>,
     accent: State<Color>,
     motion: CapsuleMotion,
@@ -507,8 +502,13 @@ private fun CapsuleCard(
     onSendInput: (String) -> Unit,
 ) {
     val expanded = state.expanded
+    val screen = focus.screen
+    val hasScreen = screen != null
     val density = LocalDensity.current
-    val isMorphingCollapsed = !expanded && motion.expansion <= 0.001f
+    val isMorphingCollapsed by
+        remember(expanded, motion) {
+            derivedStateOf { !expanded && motion.expansion <= 0.001f }
+        }
     val isDragging by remember(state) { derivedStateOf { state.dragging } }
     val dimmed by
         remember(state, morph) {
@@ -528,16 +528,15 @@ private fun CapsuleCard(
             label = "capsule_peek_hint",
         )
     // 折叠态公共层只订阅一次缩略帧，供 MicroLens 与 SideMiniPipCard 共享，避免交叉溶解期间双订阅。
-    val thumbnailFrame: State<VirtualScreen.Frame?>?
-    val thumbnailAsleep: State<Boolean>?
-    if (hasScreen && !expanded && lensScreen != null) {
-        LiveFrames(lensScreen, FrameRate.Thumbnail)
-        thumbnailFrame = lensScreen.frames.collectAsState()
-        thumbnailAsleep = lensScreen.asleep.collectAsState()
-    } else {
-        thumbnailFrame = null
-        thumbnailAsleep = null
-    }
+    val thumbnail: ThumbnailFeed? =
+        if (screen != null && !expanded) {
+            LiveFrames(screen, FrameRate.Thumbnail)
+            val frame = screen.frames.collectAsState()
+            val asleep = screen.asleep.collectAsState()
+            remember(frame, asleep) { ThumbnailFeed(frame, asleep) }
+        } else {
+            null
+        }
     val onMeasureHome =
         remember(density, controls) {
             { wPx: Int, hPx: Int ->
@@ -572,12 +571,12 @@ private fun CapsuleCard(
                     size: Size,
                     layoutDirection: LayoutDirection,
                     density: Density,
-                ) =
-                    SquircleShape(
-                            if (isMorphingCollapsed) lerp(CapsuleCorner, miniCorner, morph.value)
-                            else motion.corner,
-                        )
-                        .createOutline(size, layoutDirection, density)
+                ): Outline {
+                    val radius =
+                        if (isMorphingCollapsed) lerp(CapsuleCorner, miniCorner, morph.value)
+                        else motion.corner
+                    return uniformRoundedOutline(size, with(density) { radius.toPx() })
+                }
             }
         }
     val sized =
@@ -638,8 +637,7 @@ private fun CapsuleCard(
                     focus = focus,
                     step = step,
                     hasScreen = hasScreen,
-                    thumbnailFrame = thumbnailFrame,
-                    thumbnailAsleep = thumbnailAsleep,
+                    thumbnail = thumbnail,
                     touch = touch,
                     accent = accent,
                     morph = morph,
@@ -658,19 +656,17 @@ private fun CapsuleCard(
                     step = step,
                     expanded = expanded,
                     hasScreen = hasScreen,
-                    thumbnailFrame = thumbnailFrame,
-                    thumbnailAsleep = thumbnailAsleep,
+                    thumbnail = thumbnail,
                     touch = touch,
                     accent = accent,
-                    toggle = toggle,
                     collapsedWidth = collapsedWidth,
                     collapsedHeight = collapsedHeight,
                     controls = controls,
                     onMeasureHome = onMeasureHome,
+                    toggle = if (expanded) toggle else Modifier,
                 )
             }
             CapsulePanelFold(
-                expanded = expanded,
                 state = state,
                 focus = focus,
                 motion = motion,
@@ -695,8 +691,7 @@ private fun MorphingCollapsedSurface(
     focus: OverlayFocus,
     step: String,
     hasScreen: Boolean,
-    thumbnailFrame: State<VirtualScreen.Frame?>?,
-    thumbnailAsleep: State<Boolean>?,
+    thumbnail: ThumbnailFeed?,
     touch: State<TouchMark?>,
     accent: State<Color>,
     morph: State<Float>,
@@ -747,7 +742,6 @@ private fun MorphingCollapsedSurface(
                 modifier =
                     Modifier.layout { measurable, constraints ->
                             val m = morph.value
-                            val targetHeight = lerp(nominalPillHeight, miniHeight, m)
                             val fixedW =
                                 if (m <= 0.001f) constraints.maxWidth
                                 else nominalPillWidth.roundToPx().coerceAtLeast(1)
@@ -762,8 +756,7 @@ private fun MorphingCollapsedSurface(
                                 )
                             val layoutW = if (m <= 0.001f) placeable.width else constraints.maxWidth
                             val layoutH =
-                                if (m <= 0.001f) placeable.height
-                                else targetHeight.roundToPx().coerceAtLeast(0)
+                                if (m <= 0.001f) placeable.height else constraints.minHeight
                             layout(layoutW, layoutH) {
                                 placeable.place(
                                     (layoutW - placeable.width) / 2,
@@ -778,11 +771,9 @@ private fun MorphingCollapsedSurface(
                     step = step,
                     expanded = false,
                     hasScreen = hasScreen,
-                    thumbnailFrame = thumbnailFrame,
-                    thumbnailAsleep = thumbnailAsleep,
+                    thumbnail = thumbnail,
                     touch = touch,
                     accent = accent,
-                    toggle = Modifier,
                     collapsedWidth = collapsedWidth,
                     collapsedHeight = collapsedHeight,
                     controls = controls,
@@ -793,10 +784,9 @@ private fun MorphingCollapsedSurface(
         if (showMini) {
             SideMiniContent(
                 phase = focus.phase,
-                frame = thumbnailFrame,
-                asleep = thumbnailAsleep,
+                thumbnail = thumbnail,
                 touch = touch.value,
-                accent = accent.value,
+                accent = accent,
                 modifier =
                     Modifier.graphicsLayer {
                         val miniAlpha = miniAlphaOf(morph.value)
@@ -816,15 +806,14 @@ private fun CapsuleHeader(
     step: String,
     expanded: Boolean,
     hasScreen: Boolean,
-    thumbnailFrame: State<VirtualScreen.Frame?>?,
-    thumbnailAsleep: State<Boolean>?,
+    thumbnail: ThumbnailFeed?,
     touch: State<TouchMark?>,
     accent: State<Color>,
-    toggle: Modifier,
     collapsedWidth: MutableState<Dp?>,
     collapsedHeight: MutableState<Dp?>,
     controls: CapsuleControls,
     onMeasureHome: (Int, Int) -> Unit,
+    toggle: Modifier = Modifier,
 ) {
     val phase = focus.phase
     val lensShown = hasScreen && !expanded
@@ -886,10 +875,13 @@ private fun CapsuleHeader(
         Spacer(Modifier.width(MarkGap))
         Column(
             Modifier.weight(1f).clipToBounds().layout { measurable, constraints ->
-                val text = measurable.maxIntrinsicWidth(constraints.maxHeight)
-                val width =
-                    CapsuleLayout.capsuleWidth(false, hasScreen, (chrome + text).toDp().value).dp
-                if (!expanded && collapsedWidth.value != width) collapsedWidth.value = width
+                if (!expanded) {
+                    val text = measurable.maxIntrinsicWidth(constraints.maxHeight)
+                    val width =
+                        CapsuleLayout.capsuleWidth(false, hasScreen, (chrome + text).toDp().value)
+                            .dp
+                    if (collapsedWidth.value != width) collapsedWidth.value = width
+                }
                 val placeable = measurable.measure(constraints)
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             },
@@ -909,10 +901,10 @@ private fun CapsuleHeader(
         ) { slot ->
             when (slot) {
                 HeaderTrailing.Lens ->
-                    if (thumbnailFrame != null && thumbnailAsleep != null) {
+                    if (thumbnail != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Spacer(Modifier.width(LensGap))
-                            MicroLens(thumbnailFrame, thumbnailAsleep, touch.value, accent.value)
+                            MicroLens(thumbnail, touch.value, accent)
                         }
                     }
                 HeaderTrailing.TitlePill ->
@@ -978,7 +970,7 @@ private fun CapsulePanel(
                 screen = screen,
                 canvas = state.stageCanvas,
                 touch = touch.value,
-                accent = accent.value,
+                accent = accent,
                 onTakeOver = controls::takeOver,
                 onFullscreen = controls::fullscreen,
             )
@@ -997,7 +989,6 @@ private fun CapsulePanel(
         } else {
             ActionRow(
                 focus = focus,
-                phase = focus.phase,
                 onSupplement = { controls.setInputMode(true) },
                 onEdgePeek = controls::edgePeek,
             )
@@ -1008,7 +999,6 @@ private fun CapsulePanel(
 @Composable
 private fun ActionRow(
     focus: OverlayFocus,
-    phase: OverlayPhase,
     onSupplement: () -> Unit,
     onEdgePeek: () -> Unit,
 ) {
@@ -1025,7 +1015,7 @@ private fun ActionRow(
                 onSupplement,
             )
         }
-        when (phase) {
+        when (focus.phase) {
             OverlayPhase.RUNNING ->
                 CapsuleAction(MiuixSymbolIcons.Pause, Strings.overlayPause(), colors.onBackground) {
                     focus.pause()
@@ -1149,12 +1139,12 @@ private const val MorphSettleMs = 180
 /** 停靠或贴边时淡一点，少挡后面的内容。 */
 private const val DockedAlpha = 0.88f
 
-private val CapsuleVerticalBleed = 14.dp
+private val CapsuleVerticalBleed = CapsuleLayout.CARD_TOP_OFFSET_DP.dp
 private val CapsuleCorner = 22.dp
 private val StageOuterCorner = 28.dp
 private val TitlePillMaxWidth = 128.dp
 
-private val CollapsedMinHeight = 36.dp
+private val CollapsedMinHeight = CapsuleLayout.COLLAPSED_MIN_HEIGHT_DP.dp
 private val HeaderPadV = 6.dp
 private val HeaderStart = 12.dp
 private val HeaderEnd = 14.dp

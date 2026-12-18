@@ -218,16 +218,16 @@ func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale stri
 	}
 	for i := len(u.Turns) - 1; i >= max(0, len(u.Turns)-usageTurnsShown); i-- {
 		t := u.Turns[i]
-		v := TurnView{N: i + 1, Cost: comp.FormatCost(t.CostUSD, t.CostEstimated),
-			Detail: comp.FormatTurnDetail(locale, t, showCacheRead, showCacheWrite)}
+		ttft, speed := comp.FormatTurnMetrics(locale, t)
+		v := TurnView{
+			N:      i + 1,
+			Cost:   comp.FormatCost(t.CostUSD, t.CostEstimated),
+			Detail: comp.FormatTurnDetail(locale, t, showCacheRead, showCacheWrite),
+			TTFT:   ttft,
+			Speed:  speed,
+		}
 		if t.DurationMs != nil {
 			v.Duration = tasks.FormatElapsedIn(locale, *t.DurationMs)
-		}
-		if ms, ok := t.AvgTTFTMsValue(); ok {
-			v.TTFT = usage.FormatTTFT(locale, ms)
-		}
-		if tps, ok := t.TokensPerSecondValue(); ok {
-			v.Speed = usage.FormatSpeed(tps)
 		}
 		out.Turns = append(out.Turns, v)
 	}

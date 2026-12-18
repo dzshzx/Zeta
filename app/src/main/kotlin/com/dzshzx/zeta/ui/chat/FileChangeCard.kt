@@ -96,19 +96,20 @@ private const val CollapsedCards = 3
 
 private val DiffAccentBarWidth = 2.5.dp
 
+private fun DiffKind.marker(): Char =
+    when (this) {
+        DiffKind.Added -> '+'
+        DiffKind.Removed -> '-'
+        DiffKind.Context -> ' '
+    }
+
 /** 拼出不含行号与文件头的纯改动文本，便于一键复制到剪贴板。 */
 internal fun diffCopyText(diff: FileDiff): String = buildString {
     diff.hunks.forEachIndexed { hunkIndex, hunk ->
         if (hunkIndex > 0) append("\n\n")
         hunk.lines.forEachIndexed { lineIndex, line ->
             if (lineIndex > 0) append('\n')
-            append(
-                when (line.kind) {
-                    DiffKind.Added -> '+'
-                    DiffKind.Removed -> '-'
-                    DiffKind.Context -> ' '
-                },
-            )
+            append(line.kind.marker())
             append(line.text)
         }
     }
@@ -152,15 +153,12 @@ internal fun FilePathBar(
     modifier: Modifier = Modifier,
     label: String? = null,
     inset: Dp = 8.dp,
-    hasCopyContent: Boolean = false,
-    onCopyContent: (() -> String)? = null,
-    copyKey: Any? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
-    val copyAction = onCopyContent?.takeIf { hasCopyContent }
-    if (path.isBlank() && label.isNullOrBlank() && copyAction == null) return
+    val hasPath = path.isNotBlank()
+    if (!hasPath && label.isNullOrBlank() && trailing == null) return
     val colors = MiuixTheme.colorScheme
-    val endPad =
-        if (path.isNotBlank()) (inset - IconButtonSize.Small.inset).coerceAtLeast(0.dp) else inset
+    val endPad = if (hasPath) (inset - IconButtonSize.Small.inset).coerceAtLeast(0.dp) else inset
     Row(
         modifier =
             modifier.fillMaxWidth().padding(start = inset, end = endPad, top = 4.dp, bottom = 2.dp),
@@ -175,7 +173,7 @@ internal fun FilePathBar(
                 maxLines = 1,
             )
         }
-        if (path.isNotBlank()) {
+        if (hasPath) {
             CopyPathMenu(path = path, modifier = Modifier.weight(1f)) {
                 Text(
                     text = path,
@@ -192,14 +190,8 @@ internal fun FilePathBar(
         } else {
             Spacer(Modifier.weight(1f))
         }
-        if (copyAction != null) {
-            DiffCopyContentButton(
-                onCopyContent = copyAction,
-                copyKey = copyKey ?: copyAction,
-                tint = colors.onSurfaceVariantSummary,
-            )
-        }
-        if (path.isNotBlank()) {
+        trailing?.invoke()
+        if (hasPath) {
             CopyIconButton(
                 text = path,
                 size = IconButtonSize.Small,
@@ -365,10 +357,20 @@ fun FileChangeCard(
             detailVer = detailVer,
         )
     val copyKey = resolved.diff.hunks
-    val hasCopyContent = remember(copyKey) { copyKey.any { it.lines.isNotEmpty() } }
     val onCopyContent =
-        remember(resolved.diff, hasCopyContent) {
-            if (hasCopyContent) ({ diffCopyText(resolved.diff) }) else null
+        remember(resolved.diff) {
+            if (resolved.diff.hunks.any { it.lines.isNotEmpty() }) ({ diffCopyText(resolved.diff) })
+            else null
+        }
+    val copyTrailing: (@Composable () -> Unit)? =
+        onCopyContent?.let { copy ->
+            {
+                DiffCopyContentButton(
+                    onCopyContent = copy,
+                    copyKey = copyKey,
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
         }
     Column(
         modifier = modifier.fillMaxWidth().pageBlock(),
@@ -377,9 +379,7 @@ fun FileChangeCard(
             resolved.diff,
             header,
             open,
-            hasCopyContent = hasCopyContent,
-            onCopyContent = onCopyContent,
-            copyKey = copyKey,
+            trailing = copyTrailing,
         ) {
             open = !open
         }
@@ -391,9 +391,7 @@ fun FileChangeCard(
                 expanded = expanded,
                 onToggleExpanded = { expanded = !expanded },
                 loading = resolved.loading,
-                hasCopyContent = hasCopyContent,
-                onCopyContent = onCopyContent,
-                copyKey = copyKey,
+                trailing = copyTrailing,
             )
         }
     }
@@ -404,9 +402,7 @@ private fun FileChangeCardTop(
     diff: FileDiff,
     header: Boolean,
     open: Boolean,
-    hasCopyContent: Boolean,
-    onCopyContent: (() -> String)?,
-    copyKey: Any?,
+    trailing: (@Composable () -> Unit)?,
     onToggle: () -> Unit,
 ) {
     if (header) FileChangeHeader(diff, open, onToggle)
@@ -414,9 +410,7 @@ private fun FileChangeCardTop(
         FilePathBar(
             path = diff.path,
             label = kindLabel(diff),
-            hasCopyContent = hasCopyContent,
-            onCopyContent = onCopyContent,
-            copyKey = copyKey,
+            trailing = trailing,
         )
     }
 }
@@ -429,18 +423,14 @@ private fun FileChangeCardBody(
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     loading: Boolean = false,
-    hasCopyContent: Boolean = false,
-    onCopyContent: (() -> String)? = null,
-    copyKey: Any? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     Column {
         if (header) {
             WorkCardDivider()
             FilePathBar(
                 path = diff.path,
-                hasCopyContent = hasCopyContent,
-                onCopyContent = onCopyContent,
-                copyKey = copyKey,
+                trailing = trailing,
             )
         }
         if (diff.deferred) {
@@ -756,12 +746,6 @@ internal fun DiffLineRow(
     wrap: Boolean = true,
     maxChars: Int = MaxLineChars,
 ) {
-    val highlight =
-        when (line.kind) {
-            DiffKind.Added -> palette.addedBackground to palette.added
-            DiffKind.Removed -> palette.removedBackground to palette.removed
-            DiffKind.Context -> null
-        }
     val gutter =
         remember(line, numbered, numberWidth, palette) {
             buildAnnotatedString { appendGutterLine(line, numbered, numberWidth, palette) }
@@ -769,12 +753,22 @@ internal fun DiffLineRow(
     val text = remember(line.text, maxChars) { displayLine(line.text, maxChars) }
     val rowModifier =
         modifier.fillMaxWidth().let { base ->
-            if (highlight != null) {
-                val (bg, accent) = highlight
-                base.background(bg).drawBehind {
-                    drawRect(accent, size = Size(DiffAccentBarWidth.toPx(), size.height))
+            val bg: Color
+            val accent: Color
+            when (line.kind) {
+                DiffKind.Added -> {
+                    bg = palette.addedBackground
+                    accent = palette.added
                 }
-            } else base
+                DiffKind.Removed -> {
+                    bg = palette.removedBackground
+                    accent = palette.removed
+                }
+                DiffKind.Context -> return@let base
+            }
+            base.background(bg).drawBehind {
+                drawRect(accent, size = Size(DiffAccentBarWidth.toPx(), size.height))
+            }
         }
     Row(modifier = rowModifier) {
         Gutter(gutter, style, palette, Modifier.alignByBaseline())
@@ -832,10 +826,11 @@ private fun AnnotatedString.Builder.appendGutterLine(
         }
         append(' ')
     }
+    val marker = line.kind.marker()
     when (line.kind) {
-        DiffKind.Added -> withStyle(SpanStyle(color = palette.added)) { append('+') }
-        DiffKind.Removed -> withStyle(SpanStyle(color = palette.removed)) { append('-') }
-        DiffKind.Context -> append(' ')
+        DiffKind.Added -> withStyle(SpanStyle(color = palette.added)) { append(marker) }
+        DiffKind.Removed -> withStyle(SpanStyle(color = palette.removed)) { append(marker) }
+        DiffKind.Context -> append(marker)
     }
 }
 
@@ -846,16 +841,23 @@ private fun DrawScope.drawLineBackgrounds(
 ) {
     val barWidth = DiffAccentBarWidth.toPx()
     lines.forEachIndexed { index, line ->
-        val (color, accent) =
-            when (line.kind) {
-                DiffKind.Added -> palette.addedBackground to palette.added
-                DiffKind.Removed -> palette.removedBackground to palette.removed
-                DiffKind.Context -> return@forEachIndexed
+        val bg: Color
+        val accent: Color
+        when (line.kind) {
+            DiffKind.Added -> {
+                bg = palette.addedBackground
+                accent = palette.added
             }
+            DiffKind.Removed -> {
+                bg = palette.removedBackground
+                accent = palette.removed
+            }
+            DiffKind.Context -> return@forEachIndexed
+        }
         if (index >= result.lineCount) return@forEachIndexed
         val top = result.getLineTop(index)
         val height = result.getLineBottom(index) - top
-        drawRect(color, topLeft = Offset(0f, top), size = Size(size.width, height))
+        drawRect(bg, topLeft = Offset(0f, top), size = Size(size.width, height))
         drawRect(accent, topLeft = Offset(0f, top), size = Size(barWidth, height))
     }
 }

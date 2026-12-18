@@ -47,6 +47,7 @@ class AlertReplyReceiver : BroadcastReceiver() {
             requestId: String,
             index: Int,
             reply: AlertReply,
+            forceUnlock: Boolean = false,
         ): Notification.Action {
             val intent =
                 Intent(context, AlertReplyReceiver::class.java)
@@ -67,7 +68,7 @@ class AlertReplyReceiver : BroadcastReceiver() {
                     reply.label,
                     pending,
                 )
-                .setAuthenticationRequired(reply.unlock)
+                .setAuthenticationRequired(reply.unlock || forceUnlock)
                 .build()
         }
     }

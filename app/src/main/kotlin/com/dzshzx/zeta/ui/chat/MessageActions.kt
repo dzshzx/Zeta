@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,19 +126,21 @@ internal fun rememberTurnStats(
     conversation: Conversation,
 ): String? {
     val turn = turns.byLast[itemId] ?: return null
-    val usage = conversation.usage
-    val busy = conversation.busy
-    return remember(turn, turns.count, turns.last, usage, busy) {
-        usageTurnFor(
-                turn = turn,
-                usage = usage,
-                turnCount = turns.count,
-                busy = busy,
-                isLast = turn === turns.last,
-            )
-            ?.let(::turnStatsText)
-            ?.ifEmpty { null }
-    }
+    val stats by
+        remember(turn, turns.count, turns.last, conversation) {
+            derivedStateOf {
+                usageTurnFor(
+                        turn = turn,
+                        usage = conversation.usage,
+                        turnCount = turns.count,
+                        busy = conversation.busy,
+                        isLast = turn === turns.last,
+                    )
+                    ?.let(::turnStatsText)
+                    ?.ifEmpty { null }
+            }
+        }
+    return stats
 }
 
 @Composable
@@ -411,18 +414,14 @@ fun TurnActionRow(
     turns: TurnIndex,
     conversation: Conversation,
     actions: MessageActions,
-    onOpenUsage: (() -> Unit)? = null,
+    onOpenUsage: () -> Unit,
 ) {
     if (itemId !in turns.byLast) return
     val inset = LocalChatItemInsets.current.text
-    val statsText =
-        if (onOpenUsage != null) rememberTurnStats(itemId, turns, conversation) else null
+    val statsText = rememberTurnStats(itemId, turns, conversation)
     ChatActionBar(
         modifier = Modifier.padding(start = inset, end = inset, top = 2.dp, bottom = 4.dp),
-        trailing =
-            if (statsText != null && onOpenUsage != null) {
-                { TurnStatsPill(text = statsText, onClick = onOpenUsage) }
-            } else null,
+        trailing = statsText?.let { { TurnStatsPill(text = it, onClick = onOpenUsage) } },
     ) {
         TurnActionButtons(itemId, turns, conversation, actions)
     }

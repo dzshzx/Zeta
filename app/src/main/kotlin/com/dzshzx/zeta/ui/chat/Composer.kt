@@ -86,6 +86,7 @@ import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelContentPadding
+import com.dzshzx.zeta.ui.components.miuix.ComposerActionCircle
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -231,6 +232,8 @@ internal data class ActionRowFit(
     val narrowToolCount: Int = -1,
 )
 
+private class FitHolder(var value: ActionRowFit = ActionRowFit())
+
 internal fun resolveActionRowFit(
     current: ActionRowFit,
     bounded: Boolean,
@@ -240,33 +243,31 @@ internal fun resolveActionRowFit(
 ): Pair<ActionRowFit, Dp> {
     if (!bounded) return ActionRowFit() to ComposerToolGap
     val currentGap = composerToolGap(maxWidth, fixedCount + toolCount)
+    val gap = currentGap ?: ComposerToolGapLeast
     if (!current.narrow) {
-        return if (currentGap != null) {
-            ActionRowFit() to currentGap
-        } else {
-            ActionRowFit(narrow = true, fullToolCount = toolCount, narrowToolCount = -1) to
-                ComposerToolGapLeast
-        }
+        val nextFit =
+            if (currentGap != null) ActionRowFit()
+            else ActionRowFit(narrow = true, fullToolCount = toolCount, narrowToolCount = -1)
+        return nextFit to gap
     }
+    val settled = current.narrowToolCount >= 0
     val nextFullToolCount =
-        if (current.narrowToolCount >= 0 && toolCount > current.narrowToolCount) {
+        if (settled && toolCount > current.narrowToolCount) {
             current.fullToolCount + (toolCount - current.narrowToolCount)
         } else {
             current.fullToolCount
         }
-    val fullFitsNow = composerToolGap(maxWidth, fixedCount + nextFullToolCount) != null
-    val toolDroppedInNarrow = current.narrowToolCount >= 0 && toolCount < current.narrowToolCount
-    val nextFit =
-        if (fullFitsNow || toolDroppedInNarrow) {
-            ActionRowFit()
-        } else {
-            ActionRowFit(
-                narrow = true,
-                fullToolCount = nextFullToolCount,
-                narrowToolCount = toolCount,
-            )
-        }
-    return nextFit to (currentGap ?: ComposerToolGapLeast)
+    if (
+        composerToolGap(maxWidth, fixedCount + nextFullToolCount) != null ||
+            (settled && toolCount < current.narrowToolCount)
+    ) {
+        return ActionRowFit() to gap
+    }
+    return ActionRowFit(
+        narrow = true,
+        fullToolCount = nextFullToolCount,
+        narrowToolCount = toolCount,
+    ) to gap
 }
 
 @Composable
@@ -281,8 +282,8 @@ private fun ComposerActionRow(
     onSend: (String) -> Unit,
     onStop: () -> Unit,
 ) {
-    var fit by remember { mutableStateOf(ActionRowFit()) }
-    val narrow = fit.narrow
+    val fitHolder = remember { FitHolder() }
+    var narrow by remember { mutableStateOf(false) }
     val attachContent: @Composable () -> Unit = {
         BarMenuButton(
             description = Strings.composerAttach(),
@@ -318,7 +319,7 @@ private fun ComposerActionRow(
             val fixedCount = attachMeasurables.size + trailingMeasurables.size
             val (nextFit, gapDp) =
                 resolveActionRowFit(
-                    current = fit,
+                    current = fitHolder.value,
                     bounded = bounded,
                     maxWidth = maxWidthDp,
                     fixedCount = fixedCount,
@@ -326,16 +327,19 @@ private fun ComposerActionRow(
                 )
             val gapPx = gapDp.roundToPx()
             val loose = constraints.copy(minWidth = 0, minHeight = 0)
-            val leadingPlaceables = (attachMeasurables + toolMeasurables).map { it.measure(loose) }
+            val attachPlaceables = attachMeasurables.map { it.measure(loose) }
+            val toolPlaceables = toolMeasurables.map { it.measure(loose) }
             val trailingPlaceables = trailingMeasurables.map { it.measure(loose) }
-            val totalCount = leadingPlaceables.size + trailingPlaceables.size
+            val totalCount = attachPlaceables.size + toolPlaceables.size + trailingPlaceables.size
             val rowHeight =
                 maxOf(
-                    leadingPlaceables.maxOfOrNull { it.height } ?: 0,
+                    attachPlaceables.maxOfOrNull { it.height } ?: 0,
+                    toolPlaceables.maxOfOrNull { it.height } ?: 0,
                     trailingPlaceables.maxOfOrNull { it.height } ?: 0,
                 )
             val totalWidth =
-                leadingPlaceables.sumOf { it.width } +
+                attachPlaceables.sumOf { it.width } +
+                    toolPlaceables.sumOf { it.width } +
                     trailingPlaceables.sumOf { it.width } +
                     gapPx * (totalCount - 1).coerceAtLeast(0)
             val layoutWidth =
@@ -344,9 +348,14 @@ private fun ComposerActionRow(
             val layoutHeight = rowHeight.coerceAtLeast(constraints.minHeight)
             val extra = if (bounded) (layoutWidth - totalWidth).coerceAtLeast(0) else 0
             layout(layoutWidth, layoutHeight) {
-                if (nextFit != fit) fit = nextFit
+                fitHolder.value = nextFit
+                if (narrow != nextFit.narrow) narrow = nextFit.narrow
                 var x = 0
-                leadingPlaceables.forEach { placeable ->
+                attachPlaceables.forEach { placeable ->
+                    placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
+                    x += placeable.width + gapPx
+                }
+                toolPlaceables.forEach { placeable ->
                     placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
                     x += placeable.width + gapPx
                 }
@@ -699,7 +708,7 @@ private fun SendButton(
                         }
                     },
                 )
-                .drawBehind { drawCircle(fill.value, SendCircle.toPx() / 2) },
+                .drawBehind { drawCircle(fill.value, ComposerActionCircle.toPx() / 2) },
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(
@@ -725,9 +734,6 @@ private fun SendButton(
         }
     }
 }
-
-/** 发送键那个圆看上去的直径，比点按区小一圈，和旁边的图标键排在一起不显得大。 */
-private val SendCircle = 32.dp
 
 /** 正在听写，不含按住说话和等最后的字。音量一直在变，这里只在开始和结束时重组。 */
 @Composable

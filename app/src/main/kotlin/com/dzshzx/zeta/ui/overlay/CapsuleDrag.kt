@@ -74,7 +74,7 @@ internal fun Modifier.capsuleMoves(state: CapsuleState, controls: CapsuleControl
                 true
             }
         val y = state.spot.y.takeIf { it > 0f } ?: DOCK_Y
-        val side = if (state.spot.x < 0.5f) 0f else 1f
+        val side = state.spot.edgeSide
         customActions =
             listOfNotNull(
                 action(Strings.overlayCapsuleDockLeft(), CapsuleSpot.docked(0f, y)),

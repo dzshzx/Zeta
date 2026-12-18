@@ -526,7 +526,7 @@ internal object AgentBrowser {
             settle()
         }
         val current = onMain { view?.url }
-        if (current.isNullOrBlank() || current == "about:blank")
+        if (BrowserUrls.isBlankPage(current))
             throw BrowserFailure("浏览器里还没有打开网页，先用 open")
     }
 
@@ -789,7 +789,7 @@ internal object AgentBrowser {
     }
 
     /** 浏览器页要显示的：现在有没有页面。 */
-    fun hasPage(): Boolean = url.isNotBlank() && url != "about:blank"
+    fun hasPage(): Boolean = !BrowserUrls.isBlankPage(url)
 
     /** 用户选的布局：没指定布局时用它。 */
     private fun chosenLayout(): BrowserLayout {

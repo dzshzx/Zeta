@@ -37,12 +37,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -57,19 +54,16 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.voice.AutoDismissTalkProblem
-import com.dzshzx.zeta.ui.voice.BarAction
 import com.dzshzx.zeta.ui.voice.BarShape
-import com.dzshzx.zeta.ui.voice.CloseKey
-import com.dzshzx.zeta.ui.voice.Dot
 import com.dzshzx.zeta.ui.voice.MicFace
 import com.dzshzx.zeta.ui.voice.Talk
 import com.dzshzx.zeta.ui.voice.TalkBarEnter
 import com.dzshzx.zeta.ui.voice.TalkBarExit
 import com.dzshzx.zeta.ui.voice.TalkProblem
+import com.dzshzx.zeta.ui.voice.TalkProblemContent
 import com.dzshzx.zeta.ui.voice.drawHeld
 import com.dzshzx.zeta.ui.voice.micFace
 import com.dzshzx.zeta.ui.voice.micSemantics
-import com.dzshzx.zeta.ui.voice.openVoiceSettings
 import com.dzshzx.zeta.ui.voice.rememberLoudness
 import com.dzshzx.zeta.ui.voice.talkGesture
 import kotlin.math.PI
@@ -201,7 +195,6 @@ private fun StatusCapsule(
 /** 出错时输入栏上面的一颗胶囊，带淡入展开/收起动画与关闭按钮，过几秒自己收起。 */
 @Composable
 internal fun TalkProblemChip(problem: TalkProblem?, talk: Talk, palette: AssistantPalette) {
-    val context = LocalContext.current
     AutoDismissTalkProblem(problem, talk)
     val shown = rememberRetained(problem)
     AnimatedVisibility(
@@ -215,29 +208,12 @@ internal fun TalkProblemChip(problem: TalkProblem?, talk: Talk, palette: Assista
         ) {
             shown?.let { item ->
                 StatusCapsule(palette, endPadding = 6.dp, verticalPadding = 6.dp) {
-                    Dot(MiuixTheme.colorScheme.error)
-                    Text(
-                        text = item.message,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        color = palette.text,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier =
-                            Modifier.weight(1f, fill = false).semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                    )
-                    if (item.configure) {
-                        BarAction(Strings.voiceOpenSettings(), primary = true) {
-                            talk.dismissProblem()
-                            openVoiceSettings(context)
-                        }
-                    }
-                    CloseKey(
-                        description = Strings.commonClose(),
-                        onClick = talk::dismissProblem,
-                        tint = palette.secondary,
+                    TalkProblemContent(
+                        problem = item,
+                        talk = talk,
+                        textColor = palette.text,
+                        closeTint = palette.secondary,
+                        fillText = false,
                     )
                 }
             }

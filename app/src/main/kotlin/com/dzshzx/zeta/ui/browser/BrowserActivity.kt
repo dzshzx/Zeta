@@ -155,7 +155,8 @@ internal fun BrowserScreen(
     var address by remember { mutableStateOf(TextFieldValue("")) }
     var editing by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    val host = BrowserUrls.host(url).ifEmpty { url.takeIf { it != "about:blank" }.orEmpty() }
+    val host =
+        BrowserUrls.host(url).ifEmpty { url.takeUnless(BrowserUrls::isBlankPage).orEmpty() }
 
     fun cancelEdit() {
         focus.clearFocus(force = true)
@@ -169,7 +170,7 @@ internal fun BrowserScreen(
 
     LaunchedEffect(editing) {
         if (editing) {
-            val initial = url.takeUnless { it.isBlank() || it == "about:blank" }.orEmpty()
+            val initial = url.takeUnless(BrowserUrls::isBlankPage).orEmpty()
             address = TextFieldValue(initial, TextRange(0, initial.length))
         }
     }
@@ -220,19 +221,21 @@ internal fun BrowserScreen(
                 .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))
         val currentCancelEdit by rememberUpdatedState(::cancelEdit)
         Box(Modifier.fillMaxSize().background(colors.surface)) {
-            BrowserPage(modifier = pageModifier)
-            if (editing) {
-                // 编辑地址时在页面上方叠透明拦截层：按下即消费并退出编辑，不穿透触发接管。
-                Box(
-                    modifier =
-                        pageModifier.pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false).consume()
-                                currentCancelEdit()
-                                waitForUpOrCancellation()?.consume()
-                            }
-                        },
-                )
+            Box(pageModifier) {
+                BrowserPage(modifier = Modifier.fillMaxSize())
+                if (editing) {
+                    // 编辑地址时在页面上方叠透明拦截层：按下即消费并退出编辑，不穿透触发接管。
+                    Box(
+                        modifier =
+                            Modifier.matchParentSize().pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false).consume()
+                                    currentCancelEdit()
+                                    waitForUpOrCancellation()?.consume()
+                                }
+                            },
+                    )
+                }
             }
             FloatingOverlayVisibility(
                 visible = !editing,

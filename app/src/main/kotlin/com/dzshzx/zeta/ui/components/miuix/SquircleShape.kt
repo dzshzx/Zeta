@@ -103,6 +103,9 @@ class AbsoluteSquircleShape(
     }
 }
 
+internal fun uniformRoundedOutline(size: Size, radiusPx: Float): Outline =
+    roundedOutline(size, radiusPx, radiusPx, radiusPx, radiusPx)
+
 private fun roundedOutline(
     size: Size,
     topLeft: Float,

@@ -449,6 +449,22 @@ private fun ConversationBody(
         },
     )
     MessageActionDialogs(actions)
+    ConversationUsageDialog(conversation = conversation, flow = flow, hasItems = hasItems)
+    IntakeProblemsDialog(sink)
+    SavedPromptsDialogs(prompts)
+    AttachPathDialogs(pathAttach, conversation, onAttach = uploads::addPath)
+    val filePreview = LocalFilePreviewHost.current
+    if (filePreview != null && !filePreview.hasOverlayOpen) {
+        FilePreviewDialogs(filePreview)
+    }
+}
+
+@Composable
+private fun ConversationUsageDialog(
+    conversation: Conversation,
+    flow: ChatFlowState,
+    hasItems: Boolean,
+) {
     val viewingUsage = flow.overlay is ChatOverlay.Usage
     UsageDialog(
         visible = viewingUsage,
@@ -465,13 +481,6 @@ private fun ConversationBody(
             )
         },
     )
-    IntakeProblemsDialog(sink)
-    SavedPromptsDialogs(prompts)
-    AttachPathDialogs(pathAttach, conversation, onAttach = uploads::addPath)
-    val filePreview = LocalFilePreviewHost.current
-    if (filePreview != null && !filePreview.hasOverlayOpen) {
-        FilePreviewDialogs(filePreview)
-    }
 }
 
 private val BottomBarTopBarGap = 8.dp
