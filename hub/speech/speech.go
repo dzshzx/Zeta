@@ -45,6 +45,7 @@ const (
 
 // 提前停下的原因（Status.Stop）。
 const (
+	StopEnd     = "end" // 说完了，停顿够 EndSilenceMS
 	StopSilence = "silence"
 	StopLimit   = "limit"
 )
@@ -63,6 +64,8 @@ type Config struct {
 	AllowPlain bool `json:"allow_plain"`
 	// MaxSeconds 是这一场最多录多少秒（当天额度剩下的），0 表示只受 MaxDuration 限制。
 	MaxSeconds int `json:"max_seconds"`
+	// EndSilenceMS：说过话以后静音这么久就当说完了，0 表示只由用户结束。
+	EndSilenceMS int `json:"end_silence_ms"`
 }
 
 // Status 是到现在为止的进展。
@@ -83,11 +86,14 @@ type Session struct {
 
 	// limit 是这一场最多收多少字节声音。
 	limit int
+	// endQuiet 是说完后静音多少字节算结束，0 不看。
+	endQuiet int
 
 	mu       sync.Mutex
 	queue    []byte
 	received int
 	quiet    int
+	spoke    bool
 	finished bool
 	closed   bool
 	text     transcript
@@ -102,7 +108,7 @@ func Start(cfg Config) (*Session, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Session{cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), limit: audioBytes(MaxDuration)}
+	s := &Session{cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), limit: audioBytes(MaxDuration), endQuiet: cfg.EndSilenceMS * bytesPerSecond / 1000}
 	if cfg.MaxSeconds > 0 {
 		s.limit = min(s.limit, cfg.MaxSeconds*bytesPerSecond)
 	}
@@ -206,7 +212,7 @@ func (s *Session) Push(pcm []byte) (Status, error) {
 	pcm = pcm[:len(pcm)&^1]
 	level := loudness(pcm)
 	if level >= silenceLevel {
-		s.quiet = 0
+		s.quiet, s.spoke = 0, true
 	} else {
 		s.quiet += len(pcm)
 	}
@@ -220,6 +226,8 @@ func (s *Session) Push(pcm []byte) (Status, error) {
 	switch {
 	case s.received >= s.limit:
 		st.Stop = StopLimit
+	case s.spoke && s.endQuiet > 0 && s.quiet >= s.endQuiet:
+		st.Stop = StopEnd
 	case s.quiet >= audioBytes(MaxSilence):
 		st.Stop = StopSilence
 	}
@@ -300,7 +308,7 @@ func (s *Session) sentence(text string, end bool) {
 	defer s.mu.Unlock()
 	if text != "" && text != s.text.current {
 		// 服务听出了新的字，就不算静音：小声说话时音量可能一直不过线
-		s.quiet = 0
+		s.quiet, s.spoke = 0, true
 	}
 	s.text.add(text, end)
 }

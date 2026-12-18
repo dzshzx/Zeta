@@ -31,11 +31,11 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.statusTextColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -62,7 +62,7 @@ internal fun AssistantEntry(onOpen: () -> Unit) {
     val current = rememberAssistantOwner(AssistantRole::owner)
     ArrowPreference(
         title = Strings.settingsAssistantTitle(),
-        startAction = { SettingsIcon(MiuixSymbolIcons.Mic) },
+        startAction = { SettingsIcon(ZetaIcons.Sparkle) },
         endActions = {
             PreferenceValue(current?.summary ?: Strings.commonReading())
         },

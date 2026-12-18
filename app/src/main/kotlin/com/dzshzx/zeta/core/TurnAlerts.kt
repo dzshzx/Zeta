@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.voice.ReadAloud
+import com.dzshzx.zeta.core.voice.VoiceInput
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import com.dzshzx.zeta.phone.OverlayBridge
@@ -391,6 +392,7 @@ internal constructor(
     private fun autoRead(conversation: Conversation, eventAnswer: String = "") {
         if (
             !settings.autoReadAnswers ||
+                VoiceInput.active ||
                 conversation !== conversations.current ||
                 conversation.unattended != null
         )

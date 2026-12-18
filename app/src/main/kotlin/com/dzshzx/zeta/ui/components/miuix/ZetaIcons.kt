@@ -277,6 +277,15 @@ object ZetaIcons {
         }
     }
 
+    val Keyboard: ImageVector by lazy {
+        icon {
+            line(
+                "M5.6 5.6h12.8a3 3 0 0 1 3 3v6.8a3 3 0 0 1-3 3H5.6a3 3 0 0 1-3-3V8.6a3 3 0 0 1 3-3Z",
+            )
+            line("M6.8 9.6h.01M10.3 9.6h.01M13.8 9.6h.01M17.2 9.6h.01M8.4 14.4h7.2")
+        }
+    }
+
     val Server: ImageVector by lazy {
         icon {
             line(

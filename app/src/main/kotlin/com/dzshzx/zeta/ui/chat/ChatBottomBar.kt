@@ -48,6 +48,8 @@ import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.floatingBottomEdgeFade
 import com.dzshzx.zeta.ui.components.whileStarted
+import com.dzshzx.zeta.ui.voice.TalkBar
+import com.dzshzx.zeta.ui.voice.rememberTalk
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -244,7 +246,10 @@ private fun ConversationInput(
                             modifier = Modifier.padding(bottom = 6.dp),
                         )
                     }
-                val voice = rememberHoldToTalk()
+                val talk = rememberTalk()
+                // 换了对话就丢掉这一场，免得话进了别的对话的草稿
+                DisposableEffect(talk, draft) { onDispose { talk?.cancel() } }
+                if (talk != null) TalkBar(talk, Modifier.padding(bottom = 6.dp))
                 val openConfig = onOpenClaudeConfig?.takeIf { actions.editing == null }
                 val slashController =
                     rememberHubSlash(
@@ -315,7 +320,7 @@ private fun ConversationInput(
                         if (hasItems && !LocalComposerNarrow.current)
                             HostCpuButton({ hostCpu.value }, onClick = flow::openHostCpu)
                     },
-                    voice = voice,
+                    talk = talk,
                     focus = composerFocus,
                 )
             }

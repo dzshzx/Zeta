@@ -33,9 +33,8 @@ new_chat() {
 }
 
 # send <文字>：在聊天页的输入框里输入并发送（vd text 只能输 ASCII，%s 输成空格）。冷启动后头几秒的点按和输入会整个丢掉，
-# 所以不靠固定的停顿：等有控件的文字和要发的完全一样才点发送；输入框里有东西可发时右下角的键是「发送」，
-# 发出去、输入框清空后换成「停止」或「按住说话」，等它不再是「发送」才算发出。等不到就重来，三轮都不成就截图退出。
-# 发送键隔 10 秒还在才重点：点早了可能落在发出后换上的「停止」上。
+# 所以不靠固定的停顿：等有控件的文字和要发的完全一样才点发送；发出去后输入框清空、重新出现提示语才算发出。
+# 等不到就重来，三轮都不成就截图退出。隔 10 秒还没清空才重点：点早了可能落在发出后换上的「停止」上。
 send() {
   local want=${1//%s/ } i
   for ((i = 1; ; i++)); do
@@ -46,7 +45,7 @@ send() {
   done
   for ((i = 1; ; i++)); do
     vd tap $SEND_X $SEND_Y >/dev/null
-    send_key_gone 10 && return 0
+    composer_cleared 10 && return 0
     ((i < 3)) || { echo "点了 3 次发送键，输入框还没清空"; vd shot send-stuck.png >/dev/null; exit 1; }
   done
 }
@@ -61,11 +60,11 @@ composer_shows() {
   return 1
 }
 
-# send_key_gone <最多等几秒>：等右下角的「发送」键消失
-send_key_gone() {
+# composer_cleared <最多等几秒>：等输入框清空（空着时显示提示语）
+composer_cleared() {
   local i
   for ((i = 0; i < $1 * 2; i++)); do
-    [[ -z $(vd nodes '^发送$') ]] && return 0
+    [[ -n $(vd nodes '^(告诉 .* 要做什么|.* 正在工作，可继续发送消息)$') ]] && return 0
     sleep 0.5
   done
   return 1

@@ -230,6 +230,17 @@ func TestStopsOnSilenceAndLimit(t *testing.T) {
 		t.Fatal("听出了字还算静音")
 	}
 
+	s = silentSession(audioBytes(MaxDuration))
+	s.endQuiet = bytesPerSecond
+	for i, step := range []struct {
+		pcm  []byte
+		want string
+	}{{quiet, ""}, {quiet, ""}, {tone(time.Second, 0.3), ""}, {tone(time.Second/2, 0), ""}, {tone(time.Second/2, 0), StopEnd}} {
+		if st, err := s.Push(step.pcm); err != nil || st.Stop != step.want {
+			t.Fatalf("step %d: %+v, %v", i, st, err)
+		}
+	}
+
 	s = silentSession(2 * bytesPerSecond)
 	if st, _ := s.Push(tone(3*time.Second, 0.3)); st.Stop != StopLimit || s.Seconds() != 2 {
 		t.Fatalf("over the limit: %+v, %v 秒", st, s.Seconds())

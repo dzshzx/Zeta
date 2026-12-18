@@ -932,7 +932,7 @@ object Strings {
     fun chatShareFailed(): String = catalog.say("chatShareFailed")
 
     /**
-     * 「可以按住说话了」
+     * 「可以说话了」
      *
      * 授了麦克风权限后的提示：现在能按住输入栏说话。
      */
@@ -1044,7 +1044,7 @@ object Strings {
     fun composerRecognizing(): String = catalog.say("composerRecognizing")
 
     /**
-     * 「正在听…」
+     * 「正在听，说完点「完成」」
      *
      * 语音输入：正在录音。
      */
@@ -1093,13 +1093,6 @@ object Strings {
     fun composerMenuPrompts(): String = catalog.say("composerMenuPrompts")
 
     /**
-     * 「已松开，正在识别」
-     *
-     * 按住说话：已松手，正在转文字。
-     */
-    fun composerTalkReleased(): String = catalog.say("composerTalkReleased")
-
-    /**
      * 「松开取消」
      *
      * 按住说话：手指滑进取消区时。
@@ -1107,18 +1100,11 @@ object Strings {
     fun composerTalkReleaseCancel(): String = catalog.say("composerTalkReleaseCancel")
 
     /**
-     * 「松开发送，上滑取消」
+     * 「松开发送，移开取消」
      *
      * 按住说话时底栏的提示。
      */
     fun composerTalkReleaseSend(): String = catalog.say("composerTalkReleaseSend")
-
-    /**
-     * 「按住说话」
-     *
-     * 按住说话按钮的无障碍说明。
-     */
-    fun composerHoldToTalk(): String = catalog.say("composerHoldToTalk")
 
     /**
      * 「停止」
@@ -2008,13 +1994,6 @@ object Strings {
      * 按住说话松开后没识别出字（提示条）。
      */
     fun composerNoSpeechHeard(): String = catalog.say("composerNoSpeechHeard")
-
-    /**
-     * 「按住说话，松开发送」
-     *
-     * 点了一下麦克风按钮而不是按住时的提示条。
-     */
-    fun composerHoldToTalkTip(): String = catalog.say("composerHoldToTalkTip")
 
     /**
      * 「后台命令」
@@ -6672,6 +6651,20 @@ object Strings {
     fun assistantInputDescription(): String = catalog.say("assistantInputDescription")
 
     /**
+     * 「正在听」
+     *
+     * 数字助理听写时状态胶囊里的字，识别出字之前显示。
+     */
+    fun assistantListening(): String = catalog.say("assistantListening")
+
+    /**
+     * 「改用键盘」
+     *
+     * 数字助理听写时换回输入栏的按钮。
+     */
+    fun assistantUseKeyboard(): String = catalog.say("assistantUseKeyboard")
+
+    /**
      * 「停止」
      *
      * 数字助理浮窗发送按钮在回答中时的无障碍说明。
@@ -6845,6 +6838,265 @@ object Strings {
      * 按住说话出错：识别服务查不了支持情况或不可用。
      */
     fun voiceErrorUnavailable(): String = catalog.say("voiceErrorUnavailable")
+
+    /**
+     * 「今天的云端识别额度用完了，手机上也没有可用的系统识别」
+     *
+     * 语音输入：云端当天额度用完，也没有系统识别可以替。
+     */
+    fun voiceCloudUsedUp(): String = catalog.say("voiceCloudUsedUp")
+
+    /**
+     * 「当前不能录音（可能正在通话）」
+     *
+     * 语音输入：拿不到音频焦点。
+     */
+    fun voiceMicBusy(): String = catalog.say("voiceMicBusy")
+
+    /**
+     * 「录音被打断，已经停下」
+     *
+     * 语音输入：来电、别的应用放声音或锁屏，录音停了。
+     */
+    fun voiceInterrupted(): String = catalog.say("voiceInterrupted")
+
+    /**
+     * 「去设置」
+     *
+     * 语音状态条上的按钮：打开语音输入设置。
+     */
+    fun voiceOpenSettings(): String = catalog.say("voiceOpenSettings")
+
+    /**
+     * 「语音输入」
+     *
+     * 设置页：语音输入这一页的标题和入口。
+     */
+    fun voiceInputTitle(): String = catalog.say("voiceInputTitle")
+
+    /**
+     * 「识别服务」
+     *
+     * 设置页语音输入：选哪种识别。
+     */
+    fun voiceProviderTitle(): String = catalog.say("voiceProviderTitle")
+
+    /**
+     * 「手机自带」
+     *
+     * 语音识别服务：手机自带的。
+     */
+    fun voiceProviderSystem(): String = catalog.say("voiceProviderSystem")
+
+    /**
+     * 「阿里云百炼」
+     *
+     * 语音识别服务：百炼的实时识别。
+     */
+    fun voiceProviderDashScope(): String = catalog.say("voiceProviderDashScope")
+
+    /**
+     * 「OpenAI 兼容接口」
+     *
+     * 语音识别服务：兼容 OpenAI 转写接口的服务。
+     */
+    fun voiceProviderOpenAI(): String = catalog.say("voiceProviderOpenAI")
+
+    /**
+     * 「不用配置，声音交给系统的识别服务处理。」
+     *
+     * 设置页语音输入：手机自带识别的说明。
+     */
+    fun voiceProviderSystemNote(): String = catalog.say("voiceProviderSystemNote")
+
+    /**
+     * 「边说边出字，中英混说更准。录音会发给阿里云，按它的价格计费。」
+     *
+     * 设置页语音输入：百炼的说明。
+     */
+    fun voiceProviderDashScopeNote(): String = catalog.say("voiceProviderDashScopeNote")
+
+    /**
+     * 「说完一次识别，没有实时文字。录音会发给你填的地址，可以是自己架的服务。」
+     *
+     * 设置页语音输入：OpenAI 兼容接口的说明。
+     */
+    fun voiceProviderOpenAINote(): String = catalog.say("voiceProviderOpenAINote")
+
+    /**
+     * 「连接」
+     *
+     * 设置页语音输入：密钥和地址的分组标题。
+     */
+    fun voiceConnection(): String = catalog.say("voiceConnection")
+
+    /**
+     * 「API Key」
+     *
+     * 设置页语音输入：密钥输入框的提示。
+     */
+    fun voiceApiKey(): String = catalog.say("voiceApiKey")
+
+    /**
+     * 「地址（选填）」
+     *
+     * 设置页语音输入：百炼地址输入框的提示。
+     */
+    fun voiceUrlOptional(): String = catalog.say("voiceUrlOptional")
+
+    /**
+     * 「密钥加密存在本机，不进备份。地址空着用百炼的通用地址；控制台给了工作空间专属地址的，填 wss:// 开头的那一个。」
+     *
+     * 设置页语音输入：百炼连接的说明。
+     */
+    fun voiceDashScopeUrlFooter(): String = catalog.say("voiceDashScopeUrlFooter")
+
+    /**
+     * 「密钥加密存在本机，不进备份。地址填到 /v1 为止，必须是 https；内网自己架的服务可以没有密钥。」
+     *
+     * 设置页语音输入：OpenAI 兼容接口连接的说明。
+     */
+    fun voiceOpenAIUrlFooter(): String = catalog.say("voiceOpenAIUrlFooter")
+
+    /**
+     * 「模型」
+     *
+     * 设置页语音输入：模型名和热词这一组的标题。
+     */
+    fun voiceModel(): String = catalog.say("voiceModel")
+
+    /**
+     * 「热词列表编号（选填）」
+     *
+     * 设置页语音输入：百炼热词列表编号输入框的提示。
+     */
+    fun voiceVocabulary(): String = catalog.say("voiceVocabulary")
+
+    /**
+     * 「模型空着用默认的。热词列表在百炼控制台建好后，把编号填在这里。」
+     *
+     * 设置页语音输入：百炼模型和热词的说明。
+     */
+    fun voiceVocabularyFooter(): String = catalog.say("voiceVocabularyFooter")
+
+    /**
+     * 「每天最多录」
+     *
+     * 设置页语音输入：云端识别每天的时长上限。
+     */
+    fun voiceDailyLimit(): String = catalog.say("voiceDailyLimit")
+
+    /**
+     * 「{count} 分钟」
+     *
+     * 时长，按分钟。
+     */
+    fun voiceMinutes(count: Int): String = catalog.say("voiceMinutes", mapOf("count" to count))
+
+    /**
+     * 「今天已录」
+     *
+     * 设置页语音输入：云端识别今天用了多久。
+     */
+    fun voiceUsedToday(): String = catalog.say("voiceUsedToday")
+
+    /**
+     * 「到了上限，或接连失败 3 次后的 10 分钟里，改用手机自带的识别。一次最多录 3 分钟。」
+     *
+     * 设置页语音输入：云端识别上限的说明。
+     */
+    fun voiceLimitsFooter(): String = catalog.say("voiceLimitsFooter")
+
+    /**
+     * 「允许不加密的内网地址」
+     *
+     * 设置页语音输入：放行 http、ws 的开关。
+     */
+    fun voiceAllowPlain(): String = catalog.say("voiceAllowPlain")
+
+    /**
+     * 「同一网络里的其他设备可能听到录音、看到密钥」
+     *
+     * 设置页语音输入：放行不加密地址的风险。
+     */
+    fun voiceAllowPlainSummary(): String = catalog.say("voiceAllowPlainSummary")
+
+    /**
+     * 「术语」
+     *
+     * 设置页语音输入：术语表的分组标题。
+     */
+    fun voiceTerms(): String = catalog.say("voiceTerms")
+
+    /**
+     * 「配森=Python Zeta」
+     *
+     * 设置页语音输入：术语输入框里的例子。
+     */
+    fun voiceTermsHint(): String = catalog.say("voiceTermsHint")
+
+    /**
+     * 「一行一条。「听错的=正确的」会在识别后替换；只写一个词的，作为提示交给 OpenAI 兼容接口。」
+     *
+     * 设置页语音输入：术语表的写法。
+     */
+    fun voiceTermsFooter(): String = catalog.say("voiceTermsFooter")
+
+    /**
+     * 「试一试」
+     *
+     * 设置页语音输入：试听的分组标题。
+     */
+    fun voiceTestTitle(): String = catalog.say("voiceTestTitle")
+
+    /**
+     * 「开始说话」
+     *
+     * 设置页语音输入：试听的按钮。
+     */
+    fun voiceTestStart(): String = catalog.say("voiceTestStart")
+
+    /**
+     * 「说完了」
+     *
+     * 设置页语音输入：试听时结束的按钮。
+     */
+    fun voiceTestFinish(): String = catalog.say("voiceTestFinish")
+
+    /**
+     * 「用上面填的设置识别，不必先保存。」
+     *
+     * 设置页语音输入：试听的说明。
+     */
+    fun voiceTestFooter(): String = catalog.say("voiceTestFooter")
+
+    /**
+     * 「录音会离开手机」
+     *
+     * 选云端识别时的确认框标题。
+     */
+    fun voiceConsentTitle(): String = catalog.say("voiceConsentTitle")
+
+    /**
+     * 「开启后，按麦克风说的话会实时发给阿里云百炼识别，费用由你的账号承担。只在你说话时录音，Zeta 不保存录音。」
+     *
+     * 选百炼时的确认说明。
+     */
+    fun voiceConsentDashScope(): String = catalog.say("voiceConsentDashScope")
+
+    /**
+     * 「开启后，按麦克风说的话会在说完时发给你填的地址识别，可能产生费用。只在你说话时录音，Zeta 不保存录音。」
+     *
+     * 选 OpenAI 兼容接口时的确认说明。
+     */
+    fun voiceConsentOpenAI(): String = catalog.say("voiceConsentOpenAI")
+
+    /**
+     * 「使用」
+     *
+     * 选云端识别时的确认按钮。
+     */
+    fun voiceConsentConfirm(): String = catalog.say("voiceConsentConfirm")
 
     /**
      * 「语音识别失败（{code}）」

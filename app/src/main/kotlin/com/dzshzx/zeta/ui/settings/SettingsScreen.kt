@@ -122,6 +122,7 @@ internal fun SettingsScreen(
                 SettingsSubPage.Credits -> CreditsScreen(onBack = closePage)
                 SettingsSubPage.Update -> UpdateScreen(onBack = closePage)
                 SettingsSubPage.Assistant -> AssistantSettingsScreen(onBack = closePage)
+                SettingsSubPage.Voice -> VoiceInputScreen(onBack = closePage)
                 SettingsSubPage.Backup -> SettingsBackupScreen(onBack = closePage)
                 SettingsSubPage.Storage ->
                     StorageScreen(
@@ -222,6 +223,7 @@ private fun SettingsHome(
                     )
                 }
                 item { AssistantEntry { onOpenSubPage(SettingsSubPage.Assistant) } }
+                item { VoiceInputEntry { onOpenSubPage(SettingsSubPage.Voice) } }
                 item {
                     ArrowPreference(
                         title = Strings.settingsHomeBrowser(),

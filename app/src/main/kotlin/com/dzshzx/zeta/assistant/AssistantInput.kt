@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,13 +65,16 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FloatingBarPlacement
 import com.dzshzx.zeta.ui.components.FloatingBarVisibility
@@ -81,6 +85,9 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.voice.Talk
+import com.dzshzx.zeta.ui.voice.TalkLine
+import com.dzshzx.zeta.ui.voice.talkLine
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -297,12 +304,49 @@ internal class ComposerState(
     val focus: FocusRequester,
     val submit: () -> Unit,
     val stop: () -> Unit,
+    val talk: Talk? = null,
 )
 
+/** 输入栏。点麦克风键听写时换成 [VoiceEntry]，点那里的键盘键回来并弹出键盘；按住说话时一直是输入栏，换掉会丢了手势。 */
 @Composable
-internal fun InputBar(state: ComposerState, keyboardUp: Boolean, palette: AssistantPalette) {
+internal fun ComposerRow(state: ComposerState, keyboardUp: Boolean, palette: AssistantPalette) {
+    val talk = state.talk
+    val speech = talk?.state?.collectAsStateWithLifecycle()
+    val dictating = talk != null && speech?.value?.active == true && !talk.holding
+    var typing by remember { mutableStateOf(false) }
+    talk?.problem?.let { TalkProblemChip(it, talk, palette) }
+    AnimatedContent(
+        targetState = dictating,
+        transitionSpec = {
+            fadeIn(tween(160, delayMillis = 40)) togetherWith fadeOut(tween(100)) using null
+        },
+        contentAlignment = Alignment.BottomCenter,
+        label = "voice-entry",
+    ) { voice ->
+        if (voice && talk != null) {
+            VoiceEntry(talk, palette) {
+                typing = true
+                talk.cancel()
+            }
+        } else {
+            InputBar(state, keyboardUp, palette)
+            val keyboard = LocalSoftwareKeyboardController.current
+            LaunchedEffect(typing) {
+                if (!typing) return@LaunchedEffect
+                typing = false
+                withFrameNanos {}
+                runCatching { state.focus.requestFocus() }
+                keyboard?.show()
+            }
+        }
+    }
+}
+
+@Composable
+private fun InputBar(state: ComposerState, keyboardUp: Boolean, palette: AssistantPalette) {
     var focused by remember { mutableStateOf(false) }
-    val lit = focused || keyboardUp
+    val holding = state.talk?.holding == true
+    val lit = focused || keyboardUp || holding
     val fill by
         animateFloatAsState(
             if (lit) 1f else 0f,
@@ -363,12 +407,16 @@ private fun DraftField(state: ComposerState, palette: AssistantPalette, modifier
         decorator = { field ->
             Box(contentAlignment = Alignment.CenterStart) {
                 if (state.draft.text.isEmpty()) {
-                    Text(
-                        text = state.hint,
-                        style = style.copy(color = palette.faint),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (state.talk?.holding == true) {
+                        HoldHint(state.talk, style, palette)
+                    } else {
+                        Text(
+                            text = state.hint,
+                            style = style.copy(color = palette.faint),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 field()
             }
@@ -379,8 +427,37 @@ private fun DraftField(state: ComposerState, palette: AssistantPalette, modifier
 private fun canSend(state: ComposerState): Boolean =
     !state.busy && state.editable && state.draft.text.isNotBlank()
 
+/** 按住说话时输入框里的提示：识别出字之前说怎么松手，之后显示最新的一截。 */
+@Composable
+private fun HoldHint(talk: Talk, style: TextStyle, palette: AssistantPalette) {
+    val speech by talk.state.collectAsStateWithLifecycle()
+    val line = talkLine(speech, talk.holding, talk.cancelling)
+    val colors = MiuixTheme.colorScheme
+    Text(
+        text = line.text,
+        style =
+            style.copy(
+                color =
+                    when (line.tone) {
+                        TalkLine.Tone.Plain -> palette.secondary
+                        TalkLine.Tone.Lead -> colors.primary
+                        TalkLine.Tone.Cancel -> colors.error
+                    },
+                fontWeight = if (line.tone == TalkLine.Tone.Plain) null else ZetaFontWeight.Label,
+            ),
+        maxLines = 1,
+        overflow = TextOverflow.StartEllipsis,
+    )
+}
+
+/** 尾部的圆键：有字时发送，回答时停止，空着又能用语音时是麦克风。 */
 @Composable
 private fun SendKey(state: ComposerState, palette: AssistantPalette) {
+    val talk = state.talk
+    if (talk != null && !state.busy && state.editable && state.draft.text.isBlank()) {
+        TalkKey(talk, palette)
+        return
+    }
     val sendable = canSend(state)
     val primary = MiuixTheme.colorScheme.primary
     val spec = tween<Color>(180, easing = FastOutSlowInEasing)

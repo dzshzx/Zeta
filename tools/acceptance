@@ -172,7 +172,8 @@ manual_rules=(
   "$P/assistant/ZetaVoiceInteraction.kt|assistant-reboot"
   "$P/assistant/ZetaRecognitionService.kt|assistant-reboot voice-input"
   "$P/xposed/PowerKey*|assistant-reboot"
-  "$P/core/voice/Speech*|voice-input"
+  "$P/core/voice/*|voice-input"
+  "$P/ui/voice/*|voice-input"
   # 小米自带应用与数据
   "$P/phone/tools/AppTool*|app-tools"
   "$P/xposed/AppToolBindHook.kt|app-tools"
