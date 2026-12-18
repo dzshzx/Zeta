@@ -569,7 +569,9 @@ internal constructor(
         slot.onTurnEnded()
     }
 
-    /** 对话的进程结束了：后台屏幕和上面的应用留着，只让它睡下，用 --resume 接着的 Claude 还在原来那块屏上。 控件编号跟着上一个进程作废。 */
+    /**
+     * 对话的进程结束了：后台屏幕和上面的应用留着，只让它睡下，用 --resume 接着的 Claude 还在原来那块屏上；一直没人接着，由登记处到点收掉。 控件编号跟着上一个进程作废。
+     */
     override fun detach() {
         slot.detach { forget() }
         resetOverlay()

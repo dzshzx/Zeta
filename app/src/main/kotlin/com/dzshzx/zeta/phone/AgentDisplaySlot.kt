@@ -69,7 +69,7 @@ internal fun defaultAgentDisplay(context: Context): AgentDisplay {
  * 一个对话的后台屏幕（agent display：Claude 操作手机用的那块虚拟显示屏，[AgentDisplay]）的一生，[PhoneTools]
  * 持有：要用时建（[ensure]），一轮结束后闲置 [IDLE_SLEEP_MS] 睡下，
  * 对话的进程结束时也睡下（[detach]），要用时唤醒（[wakeIfAsleep]）；用户在界面上关掉、全应用屏幕太多被腾掉（[releaseAsync]）、
- * 对话没了（[destroy]）或辅助进程意外退出时释放。屏醒着时上面的应用不抢音频焦点（[audio]），睡下就还给它们。
+ * 对话没了、太久没人用（[destroy]，由登记处定）或辅助进程意外退出时释放。屏醒着时上面的应用不抢音频焦点（[audio]），睡下就还给它们。
  *
  * 同步照 PhoneTools 的说明：建、睡、醒、释放都持着 PhoneTools 的屏幕锁 [lock]（标着“持锁调用”的由调用方拿锁， 自己起线程的这里拿）；界面看的
  * [agentDisplay]、[agentDisplayApp] 只在主线程上改，工具线程看 [current]。
