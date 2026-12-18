@@ -1053,25 +1053,11 @@ fun WorkStepRow(
     }
 }
 
-internal fun ToolStep.isLiveCommandStep(): Boolean =
-    look.icon == "terminal" && look.phoneTool.isEmpty()
-
 @Composable
 private fun rememberShouldWatchLiveOutput(step: ToolStep, expanded: Boolean): Boolean {
-    if (!expanded || step.id.isEmpty()) return false
+    if (!expanded || step.id.isEmpty() || !step.look.liveOutput) return false
     val ctx = LocalToolDetailContext.current
-    val conversation = ctx.conversation ?: return false
-    if (ctx.subagentId.isNotEmpty()) return false
-    if (step.status == ToolStatus.Running && step.isLiveCommandStep()) return true
-    val hasRunningBgTaskState =
-        remember(conversation, step.id) {
-            derivedStateOf {
-                conversation.tasks.list.any {
-                    it.running && it.readable && (it.toolUseId == step.id || it.id == step.id)
-                }
-            }
-        }
-    return whileStarted { hasRunningBgTaskState.value }
+    return ctx.conversation != null && ctx.subagentId.isEmpty()
 }
 
 @Composable
@@ -1169,7 +1155,7 @@ private fun stepSummary(step: WorkStep): StepSummary =
                 step.look.hasDetail ||
                     !step.input.isNullOrEmpty() ||
                     !step.resultSaid().isNullOrBlank() ||
-                    (step.status == ToolStatus.Running && step.isLiveCommandStep()),
+                    step.look.liveOutput,
                 step.status,
             )
     }

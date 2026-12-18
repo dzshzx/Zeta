@@ -187,15 +187,7 @@ func (a *Page) Sync() {
 			}
 			return p.src.Conv.TaskOutput(stepID)
 		}
-		p.list.HasRunningBgTask = func(stepID string) bool {
-			for _, t := range p.state.Tasks {
-				if t.Running() && t.Readable() && (t.ToolUseID == stepID || t.ID == stepID) {
-					return true
-				}
-			}
-			return false
-		}
-		p.list.StepOutputRevision = viewstate.Bind(func() uint64 { return p.revs.Watched + p.revs.Tasks })
+		p.list.StepOutputRevision = viewstate.Bind(func() uint64 { return p.revs.Watched })
 		p.list.Records = func(it items.Item) (items.Item, []chatview.Record) { return a.records(p, it) }
 		p.list.RecordsRevision = func() uint64 { return p.crews.revision }
 		p.list.OpenConversation = func(id string) { a.openConversationLink(p, id) }

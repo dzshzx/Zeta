@@ -191,6 +191,16 @@ type Step struct {
 // Rev 返回这步被归约器改动过的次数。
 func (s *Step) Rev() int { return s.rev }
 
+// SetStepLiveOutput 更新工作组内工具步骤的实时尾日志能力标志；值变化时递增步骤与所属条目版本号并返回 true。
+func (it *Item) SetStepLiveOutput(s *Step, on bool) bool {
+	if it == nil || s == nil || s.Kind != StepTool || s.Look.LiveOutput == on {
+		return false
+	}
+	s.Look.LiveOutput = on
+	touchStep(it, s)
+	return true
+}
+
 // Image 是聊天里的一张图：实时收到的带着数据，会话记录里的只有位置。
 type Image struct {
 	Kind string `json:"kind"`           // inline 或 session

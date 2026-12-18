@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/host"
 )
 
 func TestTaskOutputWatchForRunningToolStep(t *testing.T) {
@@ -124,5 +126,70 @@ func TestTaskOutputWatchByToolUseIDResolvesBackgroundTask(t *testing.T) {
 	h.respond(c, l, id3, `{"output":"listening :3000\nready\nexit 0\n","total_bytes":29,"truncated":false}`, "")
 	if tickTaskOutput(c, "toolu_bg1") {
 		t.Fatal("后台任务结束后不应继续轮询")
+	}
+}
+
+func TestSyncLiveOutputFlagLifecycle(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "跑测试"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine("s1"))
+
+	stepLive := func(stepID string) bool {
+		h.settle(c)
+		var got bool
+		_, _ = c.Call(func() (any, error) {
+			if s, ok := findWorkToolStep(c.r.Items, "", stepID); ok {
+				got = s.Look.LiveOutput
+			}
+			return nil, nil
+		})
+		return got
+	}
+
+	// 1. 运行中主机命令（Bash）置 LiveOutput=true；手机工具 shell 与普通 Read 保持 false。
+	h.feed(c, l, `{"type":"assistant","message":{"id":"m1","role":"assistant","content":[`+
+		`{"type":"tool_use","id":"cmd-1","name":"Bash","input":{"command":"go test ./..."}},`+
+		`{"type":"tool_use","id":"phone-1","name":"mcp__phone__shell","input":{"command":"id"}},`+
+		`{"type":"tool_use","id":"read-1","name":"Read","input":{"file_path":"/a.go"}}`+
+		`]}}`)
+	if !stepLive("cmd-1") {
+		t.Fatal("运行中 Bash 步骤的 Look.LiveOutput 应为 true")
+	}
+	if stepLive("phone-1") {
+		t.Fatal("手机工具 mcp__phone__shell 的 Look.LiveOutput 应为 false")
+	}
+	if stepLive("read-1") {
+		t.Fatal("Read 步骤的 Look.LiveOutput 应为 false")
+	}
+
+	// 2. 非后台命令结束：LiveOutput 变为 false。
+	h.feed(c, l, `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"cmd-1","content":"PASS"}]}}`)
+	if stepLive("cmd-1") {
+		t.Fatal("已结束非后台命令的 Look.LiveOutput 应为 false")
+	}
+
+	// 3. 转后台命令：步骤返回 Success 后仍因关联运行中可读后台任务保持 LiveOutput=true；后台任务结束后变 false。
+	h.feed(c, l, `{"type":"assistant","message":{"id":"m2","role":"assistant","content":[{"type":"tool_use","id":"bg-1","name":"Bash","input":{"command":"npm run dev","run_in_background":true}}]}}`)
+	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"bg-1","task_type":"local_bash","description":"dev server"}`)
+	h.feed(c, l, `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"dev server"}]}`)
+	h.feed(c, l, `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"bg-1","content":"running in background"}]}}`)
+	if !stepLive("bg-1") {
+		t.Fatal("关联运行中可读后台任务的步骤 Look.LiveOutput 应保持 true")
+	}
+	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed","summary":"exit 0"}`)
+	if stepLive("bg-1") {
+		t.Fatal("后台任务结束后步骤 Look.LiveOutput 应置为 false")
+	}
+
+	// 4. 运行中命令遇到进程退出：LiveOutput 自动清为 false。
+	h.feed(c, l, `{"type":"assistant","message":{"id":"m3","role":"assistant","content":[{"type":"tool_use","id":"cmd-exit","name":"exec_command","input":{"command":"sleep 99"}}]}}`)
+	if !stepLive("cmd-exit") {
+		t.Fatal("运行中 exec_command 步骤的 Look.LiveOutput 应为 true")
+	}
+	l.emit(host.Exit{Code: 0})
+	if stepLive("cmd-exit") {
+		t.Fatal("进程退出后步骤 Look.LiveOutput 应清为 false")
 	}
 }

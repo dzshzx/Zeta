@@ -20,7 +20,6 @@ func TestWorkStepLiveCommandOutputWatchLifecycle(t *testing.T) {
 	var calls []watchCall
 	rev := ui.NewSignal(uint64(0))
 	outputs := map[string]tasks.Output{}
-	bgRunning := map[string]bool{}
 
 	ch := New()
 	ch.WatchStepOutput = func(stepID string, watch bool) {
@@ -30,9 +29,6 @@ func TestWorkStepLiveCommandOutputWatchLifecycle(t *testing.T) {
 		o, ok := outputs[stepID]
 		return o, ok
 	}
-	ch.HasRunningBgTask = func(stepID string) bool {
-		return bgRunning[stepID]
-	}
 	ch.StepOutputRevision = rev.Get
 
 	ch.SetItems([]items.Item{
@@ -41,13 +37,14 @@ func TestWorkStepLiveCommandOutputWatchLifecycle(t *testing.T) {
 			Kind: items.Work,
 			Steps: []items.Step{
 				{
-					ID:     "cmd-1",
-					Kind:   items.Tool,
-					Name:   "exec_command",
-					Icon:   string(transcript.IconTerminal),
-					Title:  "go test ./...",
-					Input:  map[string]any{"command": "go test ./..."},
-					Status: items.ToolRunning,
+					ID:         "cmd-1",
+					Kind:       items.Tool,
+					Name:       "exec_command",
+					Icon:       string(transcript.IconTerminal),
+					Title:      "go test ./...",
+					Input:      map[string]any{"command": "go test ./..."},
+					Status:     items.ToolRunning,
+					LiveOutput: true,
 				},
 			},
 		},
@@ -148,26 +145,79 @@ func TestWorkStepLiveCommandOutputWatchLifecycle(t *testing.T) {
 		t.Fatalf("步骤结束后应显示终态结果，实际文字：%q", tt.Texts())
 	}
 
-	// 后台命令（步骤已 Success 但关联运行中可读后台任务）：订阅并在任务结束后退订
+	// 后台命令（步骤已 Success 但核心通过 LiveOutput=true 保持可订阅）：订阅并在核心清回 false 后退订
 	calls = nil
-	bgRunning["cmd-1"] = true
 	outputs["cmd-1"] = tasks.Output{Text: "bg tail line\n", TotalBytes: 13}
+	if err := ch.PatchSteps(0, items.StepPatch{
+		ID: "w1",
+		Updates: []items.StepPatchUpdate{
+			{
+				Index: 0,
+				Step: items.Step{
+					ID:         "cmd-1",
+					Kind:       items.Tool,
+					Name:       "exec_command",
+					Icon:       string(transcript.IconTerminal),
+					Title:      "go test ./...",
+					Input:      map[string]any{"command": "go test ./..."},
+					Status:     items.ToolSuccess,
+					Result:     "final ok output",
+					LiveOutput: true,
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	rev.Update(func(v uint64) uint64 { return v + 1 })
 	tt.Frame()
 	if !reflect.DeepEqual(calls, []watchCall{{"cmd-1", true}}) || !tt.HasText("bg tail line") {
 		t.Fatalf("后台命令卡片未订阅或未展示尾日志：calls=%v texts=%q", calls, tt.Texts())
 	}
 	calls = nil
-	bgRunning["cmd-1"] = false
-	rev.Update(func(v uint64) uint64 { return v + 1 })
+	if err := ch.PatchSteps(0, items.StepPatch{
+		ID: "w1",
+		Updates: []items.StepPatchUpdate{
+			{
+				Index: 0,
+				Step: items.Step{
+					ID:         "cmd-1",
+					Kind:       items.Tool,
+					Name:       "exec_command",
+					Icon:       string(transcript.IconTerminal),
+					Title:      "go test ./...",
+					Input:      map[string]any{"command": "go test ./..."},
+					Status:     items.ToolSuccess,
+					Result:     "final ok output",
+					LiveOutput: false,
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	if !reflect.DeepEqual(calls, []watchCall{{"cmd-1", false}}) {
 		t.Fatalf("后台任务结束后应退订：%v", calls)
 	}
 }
 
-func TestPhoneShellIsNotLiveCommandStep(t *testing.T) {
-	if isLiveCommandStep(items.Step{ID: "p1", Kind: items.Tool, Icon: string(transcript.IconTerminal), PhoneTool: "shell"}) {
-		t.Fatal("手机工具 shell 不应视作可走 conv.task_output 的主机命令")
+func TestLiveOutputFlagOverridesTerminalIconHeuristic(t *testing.T) {
+	ch := New()
+	ch.SetItems([]items.Item{
+		{
+			ID:   "w1",
+			Kind: items.Work,
+			Steps: []items.Step{
+				{ID: "p1", Kind: items.Tool, Icon: string(transcript.IconTerminal), PhoneTool: "shell", Status: items.ToolRunning, LiveOutput: false},
+				{ID: "c1", Kind: items.Tool, Icon: string(transcript.IconFile), Status: items.ToolRunning, LiveOutput: true},
+			},
+		},
+	})
+	if ch.stepWatchable("p1") {
+		t.Fatal("LiveOutput=false 的终端图标步骤不应订阅")
+	}
+	if !ch.stepWatchable("c1") {
+		t.Fatal("LiveOutput=true 的步骤即便不是终端图标也应支持订阅")
 	}
 }
