@@ -2,7 +2,9 @@ package host
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -19,6 +21,9 @@ import (
 // 正在 exec 的进程读出来是空的，用 env -i 清空了环境的后代更没有标记，只靠它会漏。
 //
 // host-run 不是会话首进程时（测试里在测试进程内直接跑守护进程），会话和它自己所在的进程组都不是它独占的，不按这两项认。
+//
+// agy 的共享 server 及其子孙不算后代：在托管的对话里拉起时它带着 ZETA_HOST、可能也还在这个会话里，但它同时托管着终端与
+// Agent View 打开的对话，不随这个对话结束。
 
 // detachSession 让 host-run 自成一个会话：托管的进程不随起它的那一方（核心、终端）的会话一起收到信号，停止时按会话认后代。
 // 在登录 shell exec 成 host-run 之后才开（spawnDaemon 不给 shell 设 Setsid），shell 读 profile 时拉起的后台进程不进这个会话。
@@ -78,6 +83,7 @@ func hostedPIDs(mark string, root int, rootStart string) []int {
 	procs := scanProcs()
 	leader := procs[self].sid == self
 	excluded := excludedPIDs(procs, self, root)
+	excludeAgySharedServers(procs, excluded)
 	in := hostedSeeds(procs, excluded, mark, root, rootStart)
 	growHosted(procs, excluded, in, leader, self)
 
@@ -100,7 +106,9 @@ func killAbortedSession(sid int) {
 			return
 		}
 		in := make(map[int]bool)
-		growHosted(procs, excludedPIDs(procs, os.Getpid(), sid), in, true, sid)
+		excluded := excludedPIDs(procs, os.Getpid(), sid)
+		excludeAgySharedServers(procs, excluded)
+		growHosted(procs, excluded, in, true, sid)
 		live := false
 		for pid := range in {
 			if !procs[pid].zombie {
@@ -132,6 +140,45 @@ func excludedPIDs(procs map[int]procLink, self, root int) map[int]bool {
 		excluded[p] = true
 	}
 	return excluded
+}
+
+// agyServerLock 是 agy 共享 server 持有的锁文件在 agy 数据目录（~/.gemini）下的位置，同 agystore.SharedServerLock；
+// 本包不能引用 agystore。按锁认也认得出命令行不是 agy server 的远程控制常驻进程。
+const agyServerLock = "/antigravity-cli/daemon/cli-server.lock"
+
+// excludeAgySharedServers 把 agy 共享 server 和它的子孙（它替各个对话执行的命令）加进 excluded。
+func excludeAgySharedServers(procs map[int]procLink, excluded map[int]bool) {
+	var stack []int
+	for pid, l := range procs {
+		if !l.zombie && !excluded[pid] && isAgySharedServer(pid) {
+			stack = append(stack, pid)
+		}
+	}
+	if len(stack) == 0 {
+		return
+	}
+	children := map[int][]int{}
+	for pid, l := range procs {
+		children[l.ppid] = append(children[l.ppid], pid)
+	}
+	for len(stack) > 0 {
+		pid := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if excluded[pid] {
+			continue
+		}
+		excluded[pid] = true
+		stack = append(stack, children[pid]...)
+	}
+}
+
+func isAgySharedServer(pid int) bool {
+	if argv := fsutil.ProcCmdline(pid); len(argv) == 0 || filepath.Base(argv[0]) != "agy" {
+		return false
+	}
+	return slices.ContainsFunc(fsutil.ProcFDTargets(pid), func(target string) bool {
+		return strings.HasSuffix(strings.TrimSuffix(target, " (deleted)"), agyServerLock)
+	})
 }
 
 func hostedSeeds(procs map[int]procLink, excluded map[int]bool, mark string, root int, rootStart string) map[int]bool {

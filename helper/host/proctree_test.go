@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -233,5 +234,55 @@ func TestAbortedDaemonReapsStartedCLI(t *testing.T) {
 	killAbortedSession(cmd.Process.Pid)
 	if _, err := br.ReadByte(); err != io.EOF {
 		t.Fatalf("启动失败后 CLI 仍持有管道：%v", err)
+	}
+}
+
+// 在托管的对话里拉起的 agy 共享 server 带着同一个 ZETA_HOST，但它和它替别的对话执行的命令都不算后代；
+// 带着标记的别的进程照算。
+func TestHostedPIDsSpareAgySharedServer(t *testing.T) {
+	mark := "zeta-test/" + t.Name()
+	lock := filepath.Join(t.TempDir(), ".gemini", "antigravity-cli", "daemon", "cli-server.lock")
+	if err := os.MkdirAll(filepath.Dir(lock), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	start := func(argv0, script string) (*exec.Cmd, *bufio.Reader) {
+		cmd := exec.Command("/bin/sh", "-c", script)
+		cmd.Args[0] = argv0
+		cmd.Env = append(os.Environ(), "ZETA_HOST="+mark, "LOCK="+lock)
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		})
+		return cmd, bufio.NewReader(out)
+	}
+	// server 持有锁，替别的对话起的命令不持锁
+	server, out := start("/opt/agy/agy", `exec 9>>"$LOCK"; sleep 300 9>&- >/dev/null & echo $!; wait`)
+	child, line, ok := readPID(out)
+	if !ok {
+		t.Fatalf("读子进程号失败：%q", line)
+	}
+	other, _ := start("sh", `exec sleep 300`)
+
+	var got []int
+	deadline := time.Now().Add(waitLimit)
+	for time.Now().Before(deadline) {
+		if got = hostedPIDs(mark, 0, ""); slices.Contains(got, other.Process.Pid) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !slices.Contains(got, other.Process.Pid) {
+		t.Fatalf("带标记的普通进程 %d 应算进来：%v", other.Process.Pid, got)
+	}
+	if slices.Contains(got, server.Process.Pid) || slices.Contains(got, child) {
+		t.Fatalf("共享 server %d 与它的子进程 %d 不该算进来：%v", server.Process.Pid, child, got)
 	}
 }
