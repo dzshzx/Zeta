@@ -34,6 +34,8 @@ internal data class ConversationSnapshot(
     val everOpened: Boolean = false,
     val sending: Boolean = false,
     val turnRunning: Boolean = false,
+    /** 已经重新连上，但 busy 还是断线时清掉的旧值：只听到过不带 busy 的消息，断线时那一轮怎样了还不知道。 */
+    val busyUnconfirmed: Boolean = false,
     val hubItemsStale: Boolean = false,
     val lastProjectionSeq: Long = 0L,
     val revision: Long = 0L,
@@ -48,6 +50,10 @@ internal data class ConversationSnapshot(
 ) {
     val released: Boolean
         get() = openPhase == ConversationOpenPhase.Released
+
+    /** view 里的 busy 说明不了那一轮还在不在跑。 */
+    val busyStale: Boolean
+        get() = !view.connected || busyUnconfirmed
 
     val sessionId: String?
         get() = view.state.session ?: initialSession
@@ -161,6 +167,8 @@ internal data class ConversationEffects(
     val busyChanged: Boolean = false,
     val turnEndingText: String? = null,
     val turnFinished: TurnFinishedEffect? = null,
+    /** 重连后不忙：断线时若还有一轮在跑，它已经结束，中枢不补发结束事件。 */
+    val turnEndedOffline: Boolean = false,
 )
 
 internal data class TurnFinishedEffect(
@@ -259,17 +267,15 @@ internal object ConversationReducer {
 
     private fun reduceMirror(cur: ConversationSnapshot, next: ConvView): ConversationReduceResult {
         if (next === cur.view) return ConversationReduceResult(cur)
-        val turnRunning =
-            if (next.connected && !cur.view.connected && !next.state.busy) false
-            else cur.turnRunning
         val updated =
             cur.copy(
                 view = next,
-                turnRunning = turnRunning,
+                turnRunning = nextTurnRunning(cur, next),
+                busyUnconfirmed = false,
                 everOpened = cur.everOpened || next.connected,
                 revision = cur.revision + 1,
             )
-        return finalizeViewTransition(cur, updated)
+        return finalizeViewTransition(cur, updated, turnEndedOffline(cur, next))
     }
 
     private fun reduceProjection(
@@ -317,6 +323,7 @@ internal object ConversationReducer {
             everOpened = everOpened,
             sending = sending,
             turnRunning = turnRunning,
+            busyUnconfirmed = false,
             hubItemsStale = !itemsFit,
             lastProjectionSeq = resolveProjectionSeq(cur.lastProjectionSeq, event.seq, event.full),
             revision = nextRev,
@@ -353,8 +360,10 @@ internal object ConversationReducer {
     }
 
     private fun nextTurnRunning(cur: ConversationSnapshot, nextView: ConvView): Boolean =
-        if (nextView.connected && !cur.view.connected && !nextView.state.busy) false
-        else cur.turnRunning
+        cur.turnRunning && !turnEndedOffline(cur, nextView)
+
+    private fun turnEndedOffline(cur: ConversationSnapshot, nextView: ConvView): Boolean =
+        nextView.connected && cur.busyStale && !nextView.state.busy
 
     private fun resolveProjectionSeq(prev: Long, incoming: Long, full: Boolean): Long =
         when {
@@ -369,7 +378,7 @@ internal object ConversationReducer {
         chat: HubChatState,
         itemsFit: Boolean,
     ): ConversationReduceResult {
-        val base = finalizeViewTransition(before, after)
+        val base = finalizeViewTransition(before, after, turnEndedOffline(before, after.view))
         val extraBusyOrLink =
             (after.view === before.view &&
                 (before.busy != after.busy || before.view.connected != after.view.connected)) ||
@@ -408,10 +417,12 @@ internal object ConversationReducer {
                 openPhase = ConversationOpenPhase.Attached,
                 everOpened = true,
                 sending = false,
-                turnRunning = nextTurnRunning(cur, nextView),
+                turnRunning = if (keepBusy) cur.turnRunning else nextTurnRunning(cur, nextView),
+                busyUnconfirmed = keepBusy && cur.busyStale,
                 revision = cur.revision + 1,
             )
-        val result = finalizeViewTransition(cur, updated)
+        val result =
+            finalizeViewTransition(cur, updated, !keepBusy && turnEndedOffline(cur, nextView))
         val extraBusy =
             cur.busy != updated.busy &&
                 (nextView === cur.view || cur.view.state.busy == nextState.busy)
@@ -613,10 +624,12 @@ internal object ConversationReducer {
             cur.copy(
                 view = nextView,
                 everOpened = true,
+                // 重连后这个事件可能抢在整份状态前面到，它不带 busy，那一轮结束没有要等后面的整份状态来定
+                busyUnconfirmed = cur.busyStale,
                 revision = nextRev,
                 promptsSettledAt = nextRev,
             )
-        return finalizeViewTransition(cur, updated)
+        return finalizeViewTransition(cur, updated, turnEndedOffline = false)
     }
 
     private fun reduceSendStarted(cur: ConversationSnapshot): ConversationReduceResult =
@@ -767,6 +780,7 @@ internal object ConversationReducer {
     private fun finalizeViewTransition(
         before: ConversationSnapshot,
         after: ConversationSnapshot,
+        turnEndedOffline: Boolean,
     ): ConversationReduceResult {
         val prevState = before.view.state
         val nextState = after.view.state
@@ -795,6 +809,7 @@ internal object ConversationReducer {
                     backgroundTasksDone = runningBefore > 0 && runningNow == 0 && !after.busy,
                     activityChanged = activityChanged,
                     stateChanged = stateChanged,
+                    turnEndedOffline = turnEndedOffline,
                 ),
         )
     }
