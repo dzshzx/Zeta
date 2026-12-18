@@ -118,7 +118,6 @@ type previewDocument struct {
 	fileName   string
 	data       []byte
 	mediaPath  string
-	mediaMime  string
 	dark       bool
 	fetch      previewByteReader
 }
@@ -314,12 +313,8 @@ func (s *previewSession) serveMediaContent(w http.ResponseWriter, req *http.Requ
 		http.NotFound(w, req)
 		return
 	}
-	mime := s.mediaMime
-	if mime == "" {
-		mime = sessionproto.MimeByExt(s.fileName)
-	}
 	h := w.Header()
-	h.Set("Content-Type", mime)
+	h.Set("Content-Type", sessionproto.MimeByExt(s.fileName))
 	h.Set("Accept-Ranges", "bytes")
 	if s.mediaPath != "" {
 		f, err := os.Open(s.mediaPath)

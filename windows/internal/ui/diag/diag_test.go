@@ -80,7 +80,7 @@ func TestFileRowsDeduplicateStatusPrefix(t *testing.T) {
 		}
 	}
 	for _, text := range texts {
-		for _, prefix := range []string{locales.DiagKindRunning() + " · ", locales.DiagKindFinished() + " · ", locales.DiagKindDebug() + " · "} {
+		for _, prefix := range []string{locales.DiagKindRunning() + " · ", locales.DiagKindFinished() + " · "} {
 			if strings.HasPrefix(text, prefix) {
 				t.Fatalf("副标题不应带状态前缀 %q：%q", prefix, text)
 			}

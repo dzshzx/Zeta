@@ -112,7 +112,7 @@ func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 		t.Fatalf("不可预览产物右键复制路径 = %q", got)
 	}
 	f.click(t, "trace.perfetto")
-	f.see(t, locales.PreviewDownloadTitle(), "/brain/s1/trace.perfetto", "2.31 MB", locales.PreviewDownloadAction())
+	f.see(t, locales.PreviewDownloadTitle(), "/brain/s1/trace.perfetto", "2.31 MB", locales.PreviewSaveAs(), locales.PreviewOpenDirect())
 	f.click(t, locales.CommonCancel())
 	f.tt.Frame()
 	if slices.Contains(f.tt.Texts(), locales.PreviewDownloadTitle()) {

@@ -2,7 +2,6 @@ package chatpage
 
 import (
 	"encoding/csv"
-	"io"
 	"path"
 	"strconv"
 	"strings"
@@ -45,42 +44,11 @@ func parseCSVTable(name, text string) *csvTable {
 	r.LazyQuotes = true
 	r.FieldsPerRecord = -1
 
-	var all [][]string
+	// LazyQuotes 且不限列数时，读字符串不会出错。
+	all, _ := r.ReadAll()
 	maxCols := 0
-	for {
-		rec, err := r.Read()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			// 解析异常时回退按行切分，确保页面可展示。
-			return fallbackCSVTable(name, trimmed)
-		}
-		if len(rec) > maxCols {
-			maxCols = len(rec)
-		}
-		all = append(all, rec)
-	}
-	return buildCSVTable(all, maxCols)
-}
-
-func fallbackCSVTable(name, text string) *csvTable {
-	sep := ","
-	if strings.EqualFold(path.Ext(strings.TrimSpace(name)), ".tsv") {
-		sep = "\t"
-	}
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	var all [][]string
-	maxCols := 0
-	for _, line := range lines {
-		if line == "" && len(all) > 0 {
-			continue
-		}
-		rec := strings.Split(line, sep)
-		if len(rec) > maxCols {
-			maxCols = len(rec)
-		}
-		all = append(all, rec)
+	for _, rec := range all {
+		maxCols = max(maxCols, len(rec))
 	}
 	return buildCSVTable(all, maxCols)
 }
@@ -138,9 +106,6 @@ func renderCSVTable(t *csvTable, footer string) {
 			widget.PageMessage(locales.PreviewTableEmpty(), "", "", nil)
 		})
 		return
-	}
-	if t.scrollX == nil {
-		t.scrollX = ui.NewScrollState()
 	}
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 		widget.ScrollRow().Key("csv-scroll-x").TrackScroll(t.scrollX).

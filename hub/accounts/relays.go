@@ -115,9 +115,7 @@ func (s *Service) relayOp(working func() string, how func(string) string, done f
 		return
 	}
 	gen := s.begin(working)
-	s.loop.Run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
-		defer cancel()
+	s.run(func(ctx context.Context) {
 		err := op(ctx)
 		if err != nil {
 			err = locales.Wrap(err, how)
@@ -134,9 +132,7 @@ func (s *Service) FetchRelayModels(d *RelayDraft) {
 	}
 	d.loading, d.modelsErr = true, nil
 	name, baseURL, key := strings.TrimSpace(d.Name), strings.TrimSpace(d.BaseURL), d.key()
-	s.loop.Run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
-		defer cancel()
+	s.run(func(ctx context.Context) {
 		models, err := s.core.RelayModels(ctx, name, baseURL, key)
 		s.loop.Post(func() {
 			d.loading = false

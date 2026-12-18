@@ -211,7 +211,7 @@ func (a *Page) loadArchivePreview(p *chatPane, ar *archivePreview) {
 			tree = buildArchiveTree(listing.Entries)
 		}
 		return func() {
-			if ar.round != round || !paneHasSubpage(p, func(s subpage) bool { return s.archive != nil && s.archive == ar }) {
+			if ar.round != round || !paneHasSubpage(p, subpage{archive: ar}) {
 				return
 			}
 			ar.loading = false
@@ -232,7 +232,7 @@ func (a *Page) loadArchivePreview(p *chatPane, ar *archivePreview) {
 }
 
 func (a *Page) archivePreviewPage(p *chatPane, ar *archivePreview) {
-	tab := p.subpageTab(func(s subpage) bool { return s.archive != nil && s.archive == ar })
+	tab := p.subpageTab(subpage{archive: ar})
 	subtitle := ""
 	if ar.listing != nil {
 		subtitle = locales.PreviewArchiveEntries(ar.listing.Total)
@@ -248,7 +248,7 @@ func (a *Page) archivePreviewPage(p *chatPane, ar *archivePreview) {
 			widget.IconButton(widget.IconFile, locales.ChatCopyFilePath()).Tooltip(ar.path).
 				OnClick(func() { chatview.CopyFilePath(ar.path) })
 			widget.IconButton(widget.IconDownload, locales.PreviewArchiveDownloadAll()).Disabled(ar.busy).
-				OnClick(viewstate.Action(func() { a.downloadRemoteFile(p, ar.name, ar.path, ar.size) }))
+				OnClick(viewstate.Action(func() { a.downloadRemoteFile(p, ar.name, ar.path) }))
 		}
 	}
 
@@ -342,7 +342,11 @@ func (a *Page) openArchiveEntry(p *chatPane, tab *workspaceTab, ar *archivePrevi
 	if kind == "" {
 		kind, _ = sessionproto.ClassifyFile(name, nil)
 	}
-	if entry.Size > hub.MaxPreviewFileBytes {
+	limit := hub.MaxPreviewFileBytes
+	if kind == coreapi.ArtifactMarkdown || kind == coreapi.ArtifactText || kind == coreapi.ArtifactCSV {
+		limit = textPreviewBytes
+	}
+	if entry.Size > limit {
 		a.openArchiveEntryDownloadConfirm(p, ar, entry, name, true)
 		return
 	}
@@ -352,11 +356,7 @@ func (a *Page) openArchiveEntry(p *chatPane, tab *workspaceTab, ar *archivePrevi
 	}
 
 	files := a.hub.FileClient(ar.backend)
-	limit := hub.MaxPreviewFileBytes
-	textKind := kind == coreapi.ArtifactMarkdown || kind == coreapi.ArtifactText || kind == coreapi.ArtifactCSV
-	if textKind {
-		limit = 512 << 10
-	}
+	dark := widget.Of().Dark
 	ar.busy = true
 	a.async(func() func() {
 		ctx, cancel := context.WithTimeout(context.Background(), filePreviewReadTimeout)
@@ -364,8 +364,11 @@ func (a *Page) openArchiveEntry(p *chatPane, tab *workspaceTab, ar *archivePrevi
 		cancel()
 		var im items.Image
 		var table *csvTable
+		var html []byte
 		if err == nil {
-			if kind == coreapi.ArtifactImage || kind == coreapi.ArtifactSVG {
+			if kind == coreapi.ArtifactHTML {
+				html = []byte(sessionproto.WrapHTMLFragment(string(data), dark))
+			} else if kind == coreapi.ArtifactImage || kind == coreapi.ArtifactSVG {
 				im = inlineImageItem(previewContentKey(ar.path+"#"+entry.Path, data), name, data)
 			} else if kind == coreapi.ArtifactCSV && utf8.Valid(data) {
 				table = parseCSVTable(name, string(data))
@@ -373,7 +376,7 @@ func (a *Page) openArchiveEntry(p *chatPane, tab *workspaceTab, ar *archivePrevi
 		}
 		return func() {
 			ar.busy = false
-			if p != a.pane || !paneHasSubpage(p, func(s subpage) bool { return s.archive != nil && s.archive == ar }) {
+			if p != a.pane || !paneHasSubpage(p, subpage{archive: ar}) {
 				return
 			}
 			if errors.Is(err, hostlink.ErrTooLarge) {
@@ -389,7 +392,7 @@ func (a *Page) openArchiveEntry(p *chatPane, tab *workspaceTab, ar *archivePrevi
 				return
 			}
 			if kind == coreapi.ArtifactHTML || kind == coreapi.ArtifactPDF || kind == coreapi.ArtifactAudio || kind == coreapi.ArtifactVideo {
-				a.openInMemoryWebPreview(p, tab, ar.backend, kind, name, data, entry.Mime)
+				a.openInMemoryWebPreview(p, tab, ar.backend, kind, name, data, html)
 				return
 			}
 			if !utf8.Valid(data) {
@@ -434,7 +437,8 @@ func (a *Page) openArchiveEntryDownloadConfirm(p *chatPane, ar *archivePreview, 
 	})
 }
 
-func (a *Page) openInMemoryWebPreview(p *chatPane, tab *workspaceTab, backend, fileKind, name string, data []byte, mediaMime string) {
+// openInMemoryWebPreview 预览已读进内存的压缩包条目；html 是 HTML 条目包好外壳后的正文，其余种类为空。
+func (a *Page) openInMemoryWebPreview(p *chatPane, tab *workspaceTab, backend, fileKind, name string, data, html []byte) {
 	if p == nil {
 		return
 	}
@@ -442,38 +446,19 @@ func (a *Page) openInMemoryWebPreview(p *chatPane, tab *workspaceTab, backend, f
 		backend = p.src.Backend
 	}
 	kind := previewKindForArtifact(fileKind)
-	if mediaMime == "" {
-		mediaMime = sessionproto.MimeByExt(name)
-	}
-	wp := &webPreview{
-		kind:      kind,
-		name:      name,
-		size:      int64(len(data)),
-		backend:   backend,
-		raw:       data,
-		mediaMime: mediaMime,
-	}
+	wp := &webPreview{kind: kind, name: name, size: int64(len(data)), backend: backend, raw: data}
+	doc := previewDocument{kind: kind, fileName: name, data: data, dark: widget.Of().Dark}
 	if kind == previewKindHTML {
 		wp.source = string(data)
-	}
-	doc := previewDocument{
-		kind:      kind,
-		fileName:  name,
-		data:      data,
-		mediaMime: mediaMime,
-		dark:      widget.Of().Dark,
-	}
-	if kind == previewKindHTML {
-		doc.data = []byte(sessionproto.WrapHTMLFragment(wp.source, widget.Of().Dark))
+		doc.data = html
 	}
 	wp.sess, wp.webErr = a.startPreview(doc, wp.allowExt, func(loadErr error) {
 		a.post(func() {
-			if paneHasSubpage(p, func(s subpage) bool { return s.web != nil && s.web == wp }) {
+			if paneHasSubpage(p, subpage{web: wp}) {
 				wp.webErr = loadErr
 			}
 		})
 	})
-	wp.unavail = wp.webErr != nil
 	if tab != nil {
 		tab.stack = append(tab.stack, subpage{web: wp})
 	} else {

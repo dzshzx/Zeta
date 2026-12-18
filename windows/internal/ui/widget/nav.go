@@ -28,7 +28,7 @@ func navRow(icon *ui.SVG, label string, selected bool, end func()) ui.Element {
 	k := Of()
 	row := ui.ButtonBase().Label(label).Style(s.Width(s.Fill), s.Height(ControlLG), s.Padding(0, 10), s.Gap(10), s.Align(s.Center), s.NoShrink(true))
 	if selected {
-		row.Style(s.Cursor(s.CursorPointer), s.Disabled(s.Cursor(s.CursorDefault)))
+		row.Style(PointerCursor())
 		Surface{Shape: ShapeControl, Fill: k.Selected, Edge: k.Divider}.Paint(row)
 	} else {
 		Surface{Shape: ShapeControl}.PaintSidebarInteractive(row)

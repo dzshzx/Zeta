@@ -105,23 +105,23 @@ func (a *Page) showWorkspaceFileRange(p *chatPane, file, name string, preview bo
 	return a.workspaceShow(p, t), true
 }
 
-func (p *chatPane) subpageTab(match func(subpage) bool) *workspaceTab {
+func (p *chatPane) subpageTab(page subpage) *workspaceTab {
 	if p == nil {
 		return nil
 	}
 	for _, t := range p.ws.tabs {
-		if slices.ContainsFunc(t.stack, match) {
+		if slices.Contains(t.stack, page) {
 			return t
 		}
 	}
 	return nil
 }
 
-func paneHasSubpage(p *chatPane, match func(subpage) bool) bool {
+func paneHasSubpage(p *chatPane, page subpage) bool {
 	if p == nil {
 		return false
 	}
-	return p.subpageTab(match) != nil || slices.ContainsFunc(p.pages.stack, match)
+	return p.subpageTab(page) != nil || slices.Contains(p.pages.stack, page)
 }
 
 func (a *Page) fileSubpageBody(p *chatPane, top func() subpage) {
@@ -132,7 +132,7 @@ func (a *Page) fileSubpageBody(p *chatPane, top func() subpage) {
 		failed, webErr         error
 		sess                   *previewSession
 		wrapped, busy, loading bool
-		unavail, dark          bool
+		dark                   bool
 		rawSize                int
 		mode, line, endLine    int
 	}
@@ -142,8 +142,8 @@ func (a *Page) fileSubpageBody(p *chatPane, top func() subpage) {
 			s.doc, s.failed, s.busy, s.mode, s.line, s.endLine = d.content, d.failed, d.saving, d.mode, d.code.line, d.code.endLine
 		}
 		if w := s.page.web; w != nil {
-			s.sess, s.failed, s.webErr, s.busy, s.loading, s.unavail, s.rawSize, s.mode, s.line, s.endLine =
-				w.sess, w.failed, w.webErr, w.busy, w.loading, w.unavail, len(w.raw), w.mode, w.code.line, w.code.endLine
+			s.sess, s.failed, s.webErr, s.busy, s.loading, s.rawSize, s.mode, s.line, s.endLine =
+				w.sess, w.failed, w.webErr, w.busy, w.loading, len(w.raw), w.mode, w.code.line, w.code.endLine
 		}
 		if ar := s.page.archive; ar != nil {
 			s.listing, s.failed, s.busy, s.loading = ar.listing, ar.failed, ar.busy, ar.loading
@@ -300,13 +300,18 @@ func (v *workspaceCode) view(name, src string, wrap bool, footer string) {
 	}
 }
 
+// dropFileTab 关掉先占的文件标签，返回它关掉前是不是正在看的那个。
+func (a *Page) dropFileTab(p *chatPane, t *workspaceTab) bool {
+	active := p == a.pane && p.ws.current() == t && p.ws.visible()
+	t.preview = true
+	a.workspaceClose(p, t.id)
+	return active
+}
+
 // 只有仍在前台的请求可以弹出下载确认框。后台标签读到二进制时不打断当前工作。
 func (a *Page) binaryDocument(p *chatPane, d *artifactDoc, size int64) {
-	if t := p.subpageTab(func(s subpage) bool { return s.doc != nil && s.doc == d }); t != nil {
-		active := p == a.pane && p.ws.current() == t && p.ws.visible()
-		t.preview = true
-		a.workspaceClose(p, t.id)
-		if !active {
+	if t := p.subpageTab(subpage{doc: d}); t != nil {
+		if !a.dropFileTab(p, t) {
 			return
 		}
 	} else if !popArtifactDoc(p, d) {

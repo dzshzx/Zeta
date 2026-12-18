@@ -226,23 +226,6 @@ func (s Step) ElapsedMs(now int64) (int64, bool) {
 	return s.EndedAt - s.StartedAt, true
 }
 
-// UnmarshalJSON 将省略或写成 null 的 input 统一归零为 nil，其余原样保留原始 JSON（避免大整数经 float64 失真）。
-func (s *Step) UnmarshalJSON(data []byte) error {
-	type alias Step
-	var aux alias
-	if err := json.Unmarshal(data, &aux); err != nil {
-		return err
-	}
-	trimmed := bytes.TrimSpace(aux.Input)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		aux.Input = nil
-	} else {
-		aux.Input = trimmed
-	}
-	*s = Step(aux)
-	return nil
-}
-
 // HasInput 报告工具参数是否为非空 JSON 对象（排除 nil、null 与含任意空白的空对象 {}）。
 func (s Step) HasInput() bool {
 	trimmed := bytes.TrimSpace(s.Input)
@@ -254,32 +237,6 @@ func (s Step) HasInput() bool {
 		return false
 	}
 	return true
-}
-
-// Str 取参数里的一个字符串；没有或不是字符串时返回空串。
-func (s Step) Str(key string) string {
-	if !s.HasInput() {
-		return ""
-	}
-	var m map[string]any
-	if json.Unmarshal(s.Input, &m) != nil {
-		return ""
-	}
-	v, _ := m[key].(string)
-	return v
-}
-
-// Bool 取参数里的一个布尔值；没有或不是布尔值时为 false。
-func (s Step) Bool(key string) bool {
-	if !s.HasInput() {
-		return false
-	}
-	var m map[string]any
-	if json.Unmarshal(s.Input, &m) != nil {
-		return false
-	}
-	v, _ := m[key].(bool)
-	return v
 }
 
 // ImageKind 是图片从哪来。

@@ -108,7 +108,6 @@ type Document struct {
 
 	opts         markdown.Options
 	theme        markdown.Theme
-	mermaid      *MermaidCache
 	wrapFallback bool
 }
 
@@ -124,7 +123,7 @@ func openDocumentLink(view *markdown.ViewElement, raw string, openFile func(stri
 
 // NewDocument 建一个。
 func NewDocument() *Document {
-	d := &Document{wrapFallback: true, mermaid: NewMermaidCache(0)}
+	d := &Document{wrapFallback: true, MermaidCache: NewMermaidCache(0)}
 	d.opts.Theme = &d.theme
 	codeHandler := CodeBlockHandler(&d.opts, d.wrapLines, d.setWrapLines)
 	d.opts.CodeBlock = codeHandler
@@ -134,12 +133,9 @@ func NewDocument() *Document {
 		return sessionproto.ResolveCodeLink(code, cwd, home)
 	}
 	setMath(&d.opts, &d.theme, answerMathScale)
-	prevBlock := d.opts.Block
+	mathBlock := d.opts.Block
 	d.opts.Block = func(doc *parser.Document, i int) bool {
-		if prevBlock != nil && prevBlock(doc, i) {
-			return true
-		}
-		return standaloneImageBlock(doc, i, &d.opts, func(u string) {
+		return mathBlock(doc, i) || standaloneImageBlock(doc, i, &d.opts, func(u string) {
 			if d.OnOpenImage != nil {
 				d.OnOpenImage(u)
 			}
@@ -173,23 +169,13 @@ func NewDocument() *Document {
 				d.OnOpenMermaidImage(png, name)
 			}
 		},
-		getMermaidCache: func() *MermaidCache {
-			if d.MermaidCache != nil {
-				return d.MermaidCache
-			}
-			return d.mermaid
-		},
-		allowCarousel: true,
+		getMermaidCache: func() *MermaidCache { return d.MermaidCache },
+		allowCarousel:   true,
 		loadImage: func(u string) (ui.ImageSource, error) {
 			if d.LoadImage != nil {
 				return d.LoadImage(u)
 			}
 			return nil, errNoLoader
-		},
-		onOpenImage: func(u string) {
-			if d.OnOpenImage != nil {
-				d.OnOpenImage(u)
-			}
 		},
 	})
 	return d

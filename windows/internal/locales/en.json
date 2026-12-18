@@ -859,7 +859,6 @@
   "diagRunningConversation": "Running conversation",
   "diagKindRunning": "Running",
   "diagKindFinished": "Ended",
-  "diagKindDebug": "Debug log",
   "diagWhenThisYear": "Jan 2 15:04",
   "diagWhenOlder": "Jan 2, 2006",
   "diagTailTruncated": "Showing the last 64 KB",
@@ -1275,7 +1274,6 @@
   "previewDownloadFilePath": "Path",
   "previewDownloadFileSize": "File size",
   "previewDownloadUnknownSize": "Unknown size",
-  "previewDownloadAction": "Download",
   "previewDownloading": "Downloading {name}…",
   "previewDownloadingProgress": "Downloading {name} ({done})…",
   "previewDownloaded": "Downloaded to {path}",
@@ -1426,8 +1424,6 @@
   "previewOpenDirect": "Open directly",
   "previewSaveAs": "Save as",
   "previewOpeningFile": "Preparing to open {name}…",
-  "previewEntryTooLarge": "Entry exceeds preview limit; save entry or download the archive",
-  "previewEntryBinary": "Binary entry; save to local to open",
   "previewCSVHint": "Spreadsheet table · Click to preview",
   "previewArchiveHint": "Archive · Click to browse contents"
 }

@@ -57,6 +57,29 @@ func NewServiceFor(harness string, core *coreapi.Client, convs Conversations, qu
 	return s
 }
 
+// run 在后台做 fn，给它一份限时的上下文。
+func (s *Service) run(fn func(ctx context.Context)) {
+	s.loop.Run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
+		defer cancel()
+		fn(ctx)
+	})
+}
+
+// post 回界面线程做 fn；这期间又开始了别的事（gen 已过时）就丢掉。
+func (s *Service) post(gen uint64, fn func()) {
+	s.loop.Post(func() {
+		if gen == s.opGen {
+			fn()
+		}
+	})
+}
+
+func (s *Service) nextGen() uint64 {
+	s.opGen++
+	return s.opGen
+}
+
 func (s *Service) setState(st coreapi.AccountList) {
 	s.readGen++
 	s.state = &st
@@ -124,9 +147,7 @@ func (s *Service) Refresh() {
 	s.reads++
 	s.readGen++
 	gen := s.readGen
-	s.loop.Run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
-		defer cancel()
+	s.run(func(ctx context.Context) {
 		st, err := s.core.ListAccounts(ctx)
 		s.loop.Post(func() {
 			s.reads--
@@ -165,9 +186,7 @@ func (s *Service) Remove(target coreapi.Account) {
 		return
 	}
 	gen := s.begin(func() string { return locales.AccountsRemoving(target.Title()) })
-	s.loop.Run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
-		defer cancel()
+	s.run(func(ctx context.Context) {
 		err := s.core.RemoveAccount(ctx, target.Name)
 		if err != nil {
 			err = locales.Wrap(err, locales.AccountsRemoveFailed)
@@ -177,16 +196,13 @@ func (s *Service) Remove(target coreapi.Account) {
 }
 
 func (s *Service) begin(working func() string) uint64 {
-	s.opGen++
 	s.problem, s.working, s.saved, s.ended = nil, working, "", ""
-	return s.opGen
+	return s.nextGen()
 }
 
 func (s *Service) change(working func() string, op func(ctx context.Context) error) {
 	s.precheck(working, nil, func(gen uint64) {
-		s.loop.Run(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
-			defer cancel()
+		s.run(func(ctx context.Context) {
 			err := op(ctx)
 			s.finish(gen, ctx, err, err == nil, nil)
 		})
@@ -211,17 +227,9 @@ func (s *Service) precheck(working func() string, attempt *loginAttempt, ready f
 	s.loop.Run(func() {
 		st, err := s.core.ListAccounts(ctx)
 		cancel()
-		s.loop.Post(func() {
-			if gen != s.opGen {
-				return
-			}
-			clearAttempt := func() {
-				if attempt != nil && s.loginStart == attempt {
-					s.loginStart = nil
-				}
-			}
+		s.post(gen, func() {
 			if attempt != nil && attempt.canceled {
-				clearAttempt()
+				s.loginStart = nil
 				if err == nil {
 					s.setState(st)
 				}
@@ -231,28 +239,24 @@ func (s *Service) precheck(working func() string, attempt *loginAttempt, ready f
 			}
 			switch {
 			case err != nil:
-				clearAttempt()
 				s.working, s.problem = nil, locales.Wrap(err, locales.AccountsReadFailed)
 			case st.Blocker != "":
-				clearAttempt()
 				s.working, s.problem = nil, errors.New(st.Blocker)
 				s.setState(st)
 			case !s.convs.CloseIdle():
-				clearAttempt()
 				s.working, s.problem = nil, errOwnBusy
 			default:
 				ready(gen)
+				return
 			}
+			s.loginStart = nil
 		})
 	})
 }
 
 func (s *Service) finish(gen uint64, ctx context.Context, err error, switched bool, done func()) {
 	st, listErr := s.core.ListAccounts(ctx)
-	s.loop.Post(func() {
-		if gen != s.opGen {
-			return
-		}
+	s.post(gen, func() {
 		s.working = nil
 		if listErr == nil {
 			s.setState(st)

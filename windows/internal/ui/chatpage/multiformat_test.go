@@ -83,11 +83,10 @@ func TestCodeViewerLineRangeHighlightAndPlanRenderedPlan(t *testing.T) {
 func TestMediaPreviewProtocolRangeAndProbeRouting(t *testing.T) {
 	mp4Bytes := []byte("0123456789abcdefMP4PAYLOAD")
 	sess := testPreview(t, previewDocument{
-		kind:      previewKindVideo,
-		fileName:  "clip.mp4",
-		data:      mp4Bytes,
-		mediaMime: "video/mp4",
-		dark:      true,
+		kind:     previewKindVideo,
+		fileName: "clip.mp4",
+		data:     mp4Bytes,
+		dark:     true,
 	})
 
 	// 1. 根路径返回沙盒 HTML5 播放器页（无脚本、仅允许自身媒体源）。
@@ -944,8 +943,8 @@ func TestOpenInMemoryWebPreviewHandlesNilPaneSrc(t *testing.T) {
 	tt := tester.New(t, func() { ui.Box() }, 400, 300)
 	p := &chatPane{} // p.src == nil
 	tester.Update(tt, func() {
-		a.openInMemoryWebPreview(p, nil, "box-backend", coreapi.ArtifactHTML, "index.html", []byte("<h1>hi</h1>"), "")
-		a.openInMemoryWebPreview(p, nil, "", coreapi.ArtifactPDF, "doc.pdf", []byte("%PDF-1.4"), "")
+		a.openInMemoryWebPreview(p, nil, "box-backend", coreapi.ArtifactHTML, "index.html", []byte("<h1>hi</h1>"), nil)
+		a.openInMemoryWebPreview(p, nil, "", coreapi.ArtifactPDF, "doc.pdf", []byte("%PDF-1.4"), nil)
 	})
 	if len(p.pages.stack) != 2 || p.pages.stack[0].web == nil || p.pages.stack[1].web == nil {
 		t.Fatalf("p.src 为 nil 时未正常压入内存网页预览：%v", p.pages.stack)

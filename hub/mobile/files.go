@@ -41,14 +41,21 @@ type fileDownloadReply struct {
 	Bytes int64 `json:"bytes"`
 }
 
+func (c *Core) fileClient(backend string) (fc hub.FileClient, err error) {
+	if !c.doOK(func() { fc = c.hub.FileClient(backend) }) {
+		return fc, errClosed
+	}
+	return fc, nil
+}
+
 func init() {
 	blocking("files.stat", func(c *Core, p fileStatParams) (any, error) {
 		if p.Path == "" {
 			return nil, errors.New("path required")
 		}
-		var fc hub.FileClient
-		if !c.doOK(func() { fc = c.hub.FileClient(p.Backend) }) {
-			return nil, errClosed
+		fc, err := c.fileClient(p.Backend)
+		if err != nil {
+			return nil, err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
 		defer cancel()
@@ -59,9 +66,9 @@ func init() {
 		if p.Path == "" {
 			return nil, errors.New("path required")
 		}
-		var fc hub.FileClient
-		if !c.doOK(func() { fc = c.hub.FileClient(p.Backend) }) {
-			return nil, errClosed
+		fc, err := c.fileClient(p.Backend)
+		if err != nil {
+			return nil, err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
 		defer cancel()
@@ -72,9 +79,9 @@ func init() {
 		if p.Path == "" || p.Local == "" {
 			return nil, errors.New("path and local required")
 		}
-		var fc hub.FileClient
-		if !c.doOK(func() { fc = c.hub.FileClient(p.Backend) }) {
-			return nil, errClosed
+		fc, err := c.fileClient(p.Backend)
+		if err != nil {
+			return nil, err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), fileDownloadTimeout)
 		defer cancel()
@@ -93,9 +100,9 @@ func init() {
 		if p.Path == "" {
 			return nil, errors.New("path required")
 		}
-		var fc hub.FileClient
-		if !c.doOK(func() { fc = c.hub.FileClient(p.Backend) }) {
-			return nil, errClosed
+		fc, err := c.fileClient(p.Backend)
+		if err != nil {
+			return nil, err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
 		defer cancel()
@@ -106,9 +113,9 @@ func init() {
 		if p.Path == "" || p.Entry == "" || p.Local == "" {
 			return nil, errors.New("path, entry and local required")
 		}
-		var fc hub.FileClient
-		if !c.doOK(func() { fc = c.hub.FileClient(p.Backend) }) {
-			return nil, errClosed
+		fc, err := c.fileClient(p.Backend)
+		if err != nil {
+			return nil, err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), fileDownloadTimeout)
 		defer cancel()

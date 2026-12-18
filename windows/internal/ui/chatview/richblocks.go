@@ -29,10 +29,8 @@ import (
 )
 
 const (
-	embedBlockLang   = "zeta-embed"
-	mediaBlockLang   = "zeta-media"
-	visPrefix        = "\uE200visualize\uE202"
-	agentEmbedPrefix = "<agent-embed"
+	embedBlockLang = "zeta-embed"
+	mediaBlockLang = "zeta-media"
 )
 
 type mediaBlockPayload struct {
@@ -41,10 +39,7 @@ type mediaBlockPayload struct {
 	Kind string `json:"kind"`
 }
 
-var (
-	agentEmbedInlineRe = regexp.MustCompile(`(?is)<agent-embed\b[^>]*?(?:/>|>\s*</agent-embed>)`)
-	mdImageInlineRe    = regexp.MustCompile(`!\[([^\]]*)\]\((<[^>\r\n]+>|[^)\s\r\n]+)(?:\s+"[^"]*")?\)`)
-)
+var mdImageInlineRe = regexp.MustCompile(`!\[([^\]]*)\]\((<[^>\r\n]+>|[^)\s\r\n]+)(?:\s+"[^"]*")?\)`)
 
 // prepareMarkdownDisplay 在送入 mygo Markdown 解析器之前，将交互式小网页标记与本地音视频图片转为专用展示块；
 // 流式未定稿阶段同时执行文件链接改写，并隐藏尾部尚未闭合的嵌入标记，避免源码闪烁。
@@ -53,30 +48,26 @@ func prepareMarkdownDisplay(src, cwd, home string, streaming bool) string {
 		return src
 	}
 	if streaming {
-		src = stripIncompleteTailMarker(src)
+		src = sessionproto.StripIncompleteEmbedTail(src)
 		src = sessionproto.RewriteFileLinks(src, cwd, home)
-	} else if strings.Contains(src, visPrefix) || containsASCIIFold(src, agentEmbedPrefix) {
+	} else {
 		src = sessionproto.NormalizeWebEmbeds(src, cwd, home)
 	}
-	hasEmbed := containsASCIIFold(src, agentEmbedPrefix)
 	hasMedia := strings.Contains(src, "![")
-	if !hasEmbed && !hasMedia {
+	if !hasMedia && !sessionproto.HasAgentEmbed(src) {
 		return src
 	}
 	return sessionproto.TransformOutsideCode(src, func(seg string) string {
-		if hasEmbed && containsASCIIFold(seg, agentEmbedPrefix) {
-			seg = agentEmbedInlineRe.ReplaceAllStringFunc(seg, func(match string) string {
-				e, ok := sessionproto.ParseAgentEmbedTag(match)
-				if !ok {
-					return match
-				}
-				raw, err := json.Marshal(e)
-				if err != nil {
-					return match
-				}
-				return "\n\n````" + embedBlockLang + "\n" + string(raw) + "\n````\n\n"
-			})
-		}
+		seg = sessionproto.ReplaceAgentEmbeds(seg, func(match string, e sessionproto.WebEmbed, ok bool) string {
+			if !ok {
+				return match
+			}
+			raw, err := json.Marshal(e)
+			if err != nil {
+				return match
+			}
+			return "\n\n````" + embedBlockLang + "\n" + string(raw) + "\n````\n\n"
+		})
 		if hasMedia && strings.Contains(seg, "![") {
 			seg = mdImageInlineRe.ReplaceAllStringFunc(seg, func(match string) string {
 				m := mdImageInlineRe.FindStringSubmatch(match)
@@ -109,164 +100,15 @@ func prepareMarkdownDisplay(src, cwd, home string, streaming bool) string {
 	})
 }
 
-func asciiLowerByte(c byte) byte {
-	if c >= 'A' && c <= 'Z' {
-		return c + ('a' - 'A')
-	}
-	return c
-}
-
-func asciiFoldMatch(s, lowerNeedle string) bool {
-	for i := 0; i < len(lowerNeedle); i++ {
-		if asciiLowerByte(s[i]) != lowerNeedle[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func containsASCIIFold(s, lowerNeedle string) bool {
-	n := len(lowerNeedle)
-	if n == 0 {
-		return true
-	}
-	if len(s) < n {
-		return false
-	}
-	first := lowerNeedle[0]
-	for i := 0; i <= len(s)-n; i++ {
-		if asciiLowerByte(s[i]) == first && asciiFoldMatch(s[i+1:i+n], lowerNeedle[1:]) {
-			return true
-		}
-	}
-	return false
-}
-
-func lastIndexASCIIFold(s, lowerNeedle string) int {
-	n := len(lowerNeedle)
-	if n == 0 {
-		return len(s)
-	}
-	if len(s) < n {
-		return -1
-	}
-	first := lowerNeedle[0]
-	for i := len(s) - n; i >= 0; i-- {
-		if asciiLowerByte(s[i]) == first && asciiFoldMatch(s[i+1:i+n], lowerNeedle[1:]) {
-			return i
-		}
-	}
-	return -1
-}
-
-func nextPlainLine(s string, pos int) (noNL string, nextPos int) {
-	nl := strings.IndexByte(s[pos:], '\n')
-	if nl < 0 {
-		noNL = s[pos:]
-		nextPos = len(s)
-	} else {
-		noNL = s[pos : pos+nl]
-		nextPos = pos + nl + 1
-	}
-	return strings.TrimRight(noNL, "\r"), nextPos
-}
-
-func stripIncompleteTailMarker(src string) string {
-	// 快路径：仅当原文尾部可能存在未闭合嵌入标记时才扫描代码围栏与行内反引号。
-	visIdx := strings.LastIndex(src, visPrefix)
-	hasUnclosedVis := visIdx >= 0 && !strings.Contains(src[visIdx:], "\uE201")
-	embIdx := lastIndexASCIIFold(src, agentEmbedPrefix)
-	hasUnclosedEmbed := embIdx >= 0 && !containsASCIIFold(src[embIdx:], "/>") && !containsASCIIFold(src[embIdx:], "</agent-embed>")
-	if !hasUnclosedVis && !hasUnclosedEmbed {
-		return src
-	}
-
-	// 仅在代码围栏与行内反引号之外的末尾纯文本区间裁剪尚未闭合的嵌入标记。
-	fenceChar := byte(0)
-	fenceLen := 0
-	plainStart := 0
-	for pos := 0; pos < len(src); {
-		noNL, nextPos := nextPlainLine(src, pos)
-		pos = nextPos
-		trimmed := strings.TrimLeft(noNL, " ")
-		if len(noNL)-len(trimmed) <= 3 && len(trimmed) >= 3 && (trimmed[0] == '`' || trimmed[0] == '~') {
-			ch := trimmed[0]
-			n := 0
-			for n < len(trimmed) && trimmed[n] == ch {
-				n++
-			}
-			rest := trimmed[n:]
-			if fenceChar == 0 {
-				if !(ch == '`' && strings.ContainsRune(rest, '`')) {
-					fenceChar, fenceLen = ch, n
-					continue
-				}
-			} else if ch == fenceChar && n >= fenceLen && strings.TrimSpace(rest) == "" {
-				fenceChar, fenceLen = 0, 0
-				plainStart = pos
-				continue
-			}
-		}
-	}
-	if fenceChar != 0 {
-		return src
-	}
-
-	tail := src[plainStart:]
-	i := 0
-	segStart := 0
-	for i < len(tail) {
-		if tail[i] != '`' {
-			i++
-			continue
-		}
-		ticks := 0
-		for i+ticks < len(tail) && tail[i+ticks] == '`' {
-			ticks++
-		}
-		marker := tail[i : i+ticks]
-		closeAt := -1
-		for j := i + ticks; j+ticks <= len(tail); j++ {
-			if tail[j:j+ticks] == marker {
-				prevOK := j == i+ticks || tail[j-1] != '`'
-				nextOK := j+ticks == len(tail) || tail[j+ticks] != '`'
-				if prevOK && nextOK {
-					closeAt = j + ticks
-					break
-				}
-			}
-		}
-		if closeAt < 0 {
-			// 末尾处于未闭合的行内反引号中，不裁剪。
-			return src
-		}
-		i = closeAt
-		segStart = closeAt
-	}
-	if segStart >= len(tail) {
-		return src
-	}
-
-	lastStart := plainStart + segStart
-	cutAt := len(src)
-	if hasUnclosedVis && visIdx >= lastStart {
-		cutAt = min(cutAt, visIdx)
-	}
-	if hasUnclosedEmbed && embIdx >= lastStart {
-		cutAt = min(cutAt, embIdx)
-	}
-	return src[:cutAt]
-}
-
 const (
 	defaultMermaidCacheBudget = 32 << 20 // 32 MiB 解码位图像素预算
 	maxMermaidFailedEntries   = 256
 	maxMermaidAttempts        = 3
 )
 
-// mermaidCacheKey 唯一标识一组 (Mermaid 源码哈希, 深浅色) 渲染结果。
+// mermaidCacheKey 唯一标识一组 (Mermaid 源码, 深浅色) 渲染结果。
 type mermaidCacheKey struct {
-	hash string
+	code string
 	dark bool
 }
 
@@ -354,20 +196,11 @@ func mermaidNow(nowFn func() time.Time) time.Time {
 	return time.Now()
 }
 
-func mermaidKey(code string, dark bool) mermaidCacheKey {
-	sum := sha256.Sum256([]byte(code))
-	return mermaidCacheKey{hash: hex.EncodeToString(sum[:16]), dark: dark}
-}
-
 func isTransientMermaidError(err error) bool {
 	return err != nil && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled))
 }
 
-func (c *MermaidCache) peek(code string, dark bool) *mermaidCacheEntry {
-	if c == nil {
-		return nil
-	}
-	key := mermaidKey(code, dark)
+func (c *MermaidCache) peek(key mermaidCacheKey) *mermaidCacheEntry {
 	c.mu.Lock()
 	it := c.entries[key]
 	c.mu.Unlock()
@@ -377,8 +210,7 @@ func (c *MermaidCache) peek(code string, dark bool) *mermaidCacheEntry {
 	return it.entry
 }
 
-func (c *MermaidCache) acquire(code string, dark bool, render func(string, bool) ([]byte, error), ctx *ui.Context, nowFn func() time.Time) *mermaidCacheEntry {
-	key := mermaidKey(code, dark)
+func (c *MermaidCache) acquire(key mermaidCacheKey, render func(string, bool) ([]byte, error), ctx *ui.Context, nowFn func() time.Time) *mermaidCacheEntry {
 	c.mu.Lock()
 	it, ok := c.entries[key]
 	if !ok {
@@ -389,7 +221,7 @@ func (c *MermaidCache) acquire(code string, dark bool, render func(string, bool)
 		it = &mermaidLRUItem{key: key, entry: e}
 		c.entries[key] = it
 		c.mu.Unlock()
-		c.startRender(it, code, dark, render, nowFn)
+		c.startRender(it, render, nowFn)
 		return e
 	}
 	e := it.entry
@@ -426,7 +258,7 @@ func (c *MermaidCache) acquire(code string, dark bool, render func(string, bool)
 		}
 		e.mu.Unlock()
 		c.mu.Unlock()
-		c.startRender(it, code, dark, render, nowFn)
+		c.startRender(it, render, nowFn)
 		return e
 	}
 	e.mu.Unlock()
@@ -434,10 +266,10 @@ func (c *MermaidCache) acquire(code string, dark bool, render func(string, bool)
 	return e
 }
 
-func (c *MermaidCache) startRender(it *mermaidLRUItem, code string, dark bool, render func(string, bool) ([]byte, error), nowFn func() time.Time) {
+func (c *MermaidCache) startRender(it *mermaidLRUItem, render func(string, bool) ([]byte, error), nowFn func() time.Time) {
 	e := it.entry
 	go func() {
-		pngData, err := render(code, dark)
+		pngData, err := render(it.key.code, it.key.dark)
 		var bmp *ui.Bitmap
 		if err == nil {
 			bmp, err = ui.DecodeBitmap(pngData)
@@ -560,7 +392,6 @@ type richBlockHooks struct {
 	now             func() time.Time
 	allowCarousel   bool
 	loadImage       func(string) (ui.ImageSource, error)
-	onOpenImage     func(string)
 }
 
 func installRichCodeBlocks(o *markdown.Options, h richBlockHooks) {
@@ -587,18 +418,6 @@ func renderMermaidBlock(b *markdown.CodeBlockView, h richBlockHooks) {
 	c := ui.Current()
 	showSource := ui.NewSignal(false)
 	copiedAt := new(time.Time)
-	var fallbackCache *MermaidCache
-	cacheOf := func() *MermaidCache {
-		if h.getMermaidCache != nil {
-			if mc := h.getMermaidCache(); mc != nil {
-				return mc
-			}
-		}
-		if fallbackCache == nil {
-			fallbackCache = NewMermaidCache(0)
-		}
-		return fallbackCache
-	}
 
 	var (
 		lastCache *MermaidCache
@@ -616,11 +435,10 @@ func renderMermaidBlock(b *markdown.CodeBlockView, h richBlockHooks) {
 		open := b.Open()
 		dark := widget.Of().Dark
 		st := state{open: open, source: showSource.Get(), dark: dark, code: code}
-		hasRenderer := h.renderMermaid != nil && (h.hasMermaid == nil || h.hasMermaid())
-		if !open && code != "" && hasRenderer {
-			cache := cacheOf()
-			key := mermaidKey(code, dark)
-			e := cache.peek(code, dark)
+		if !open && code != "" && h.hasMermaid() {
+			cache := h.getMermaidCache()
+			key := mermaidCacheKey{code, dark}
+			e := cache.peek(key)
 			if e == nil && lastEntry != nil && lastCache == cache && lastKey == key {
 				e = lastEntry
 			}
@@ -633,19 +451,18 @@ func renderMermaidBlock(b *markdown.CodeBlockView, h richBlockHooks) {
 		}
 		return st
 	}), func(st state) {
-		hasRenderer := h.renderMermaid != nil && (h.hasMermaid == nil || h.hasMermaid())
-		if st.open || st.code == "" || !hasRenderer {
+		if st.open || st.code == "" || !h.hasMermaid() {
 			lastCache = nil
 			lastKey = mermaidCacheKey{}
 			lastEntry = nil
 			h.fallbackCode(b)
 			return
 		}
-		cache := cacheOf()
-		key := mermaidKey(st.code, st.dark)
+		cache := h.getMermaidCache()
+		key := mermaidCacheKey{st.code, st.dark}
 		var e *mermaidCacheEntry
-		if ce := cache.peek(st.code, st.dark); ce != nil || lastEntry == nil || lastCache != cache || lastKey != key || st.retryReady {
-			e = cache.acquire(st.code, st.dark, h.renderMermaid, c, h.now)
+		if ce := cache.peek(key); ce != nil || lastEntry == nil || lastCache != cache || lastKey != key || st.retryReady {
+			e = cache.acquire(key, h.renderMermaid, c, h.now)
 		} else {
 			e = lastEntry
 		}

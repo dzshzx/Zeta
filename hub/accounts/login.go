@@ -55,13 +55,8 @@ func (s *Service) startLoginChecked(attempt *loginAttempt, gen uint64) {
 	s.loop.Run(func() {
 		start, err := s.core.LoginStart(ctx)
 		cancel()
-		s.loop.Post(func() {
-			if gen != s.opGen {
-				return
-			}
-			if s.loginStart == attempt {
-				s.loginStart = nil
-			}
+		s.post(gen, func() {
+			s.loginStart = nil
 			if attempt.canceled {
 				s.cancelStartedLogin(gen, start, err)
 				return
@@ -69,11 +64,7 @@ func (s *Service) startLoginChecked(attempt *loginAttempt, gen uint64) {
 			if err == nil {
 				s.login = &Login{URL: start.URL, id: start.ID}
 			}
-			s.loop.Run(func() {
-				finishCtx, done := context.WithTimeout(context.Background(), opTimeout)
-				defer done()
-				s.finish(gen, finishCtx, err, err == nil, nil)
-			})
+			s.run(func(ctx context.Context) { s.finish(gen, ctx, err, err == nil, nil) })
 		})
 	})
 }
@@ -93,9 +84,7 @@ func (s *Service) cancelStartedLogin(gen uint64, start coreapi.LoginStart, err e
 }
 
 func (s *Service) finishCancelLogin(gen uint64) {
-	s.loop.Run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
-		defer cancel()
+	s.run(func(ctx context.Context) {
 		_ = s.core.LoginCancel(ctx)
 		s.finish(gen, ctx, nil, false, nil)
 	})
@@ -117,28 +106,19 @@ func (s *Service) SubmitCode(code string) {
 		l.Notice = errIncompleteCode
 		return
 	}
-	s.opGen++
-	gen := s.opGen
+	gen := s.nextGen()
 	l.Notice, s.problem, s.working = nil, nil, locales.AccountsLoggingIn
-	s.loop.Run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
-		defer cancel()
+	s.run(func(ctx context.Context) {
 		name, err := s.core.LoginCode(ctx, code)
 		if code, _ := hostlink.ReplyCode(err); code == coreapi.CodeLoginIncomplete {
-			s.loop.Post(func() {
-				if gen != s.opGen {
-					return
-				}
+			s.post(gen, func() {
 				s.working, l.Notice = nil, err
 				s.claimPushed()
 			})
 			return
 		}
 		switched := err == nil
-		s.loop.Post(func() {
-			if gen != s.opGen {
-				return
-			}
+		s.post(gen, func() {
 			if s.login == l {
 				s.login = nil
 				if switched {
@@ -170,8 +150,7 @@ func (s *Service) CancelLogin() {
 		}
 		return
 	}
-	s.opGen++
-	gen := s.opGen
+	gen := s.nextGen()
 	s.login, s.ended, s.working = nil, s.login.id, locales.AccountsCancellingLogin
 	s.finishCancelLogin(gen)
 }
@@ -203,13 +182,8 @@ func (s *Service) claimPushed() {
 	default:
 		return
 	}
-	s.opGen++
-	gen := s.opGen
+	gen := s.nextGen()
 	s.ended, s.saved, s.pushed = "", p.Name, nil
 	s.problem, s.working = nil, locales.AccountsLoggingIn
-	s.loop.Run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
-		defer cancel()
-		s.finish(gen, ctx, nil, true, nil)
-	})
+	s.run(func(ctx context.Context) { s.finish(gen, ctx, nil, true, nil) })
 }

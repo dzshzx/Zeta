@@ -4792,10 +4792,6 @@
   "@diagKindFinished": {
     "description": "诊断页日志文件一行下面小字里的类别：对话已结束。"
   },
-  "diagKindDebug": "调试日志",
-  "@diagKindDebug": {
-    "description": "诊断页日志文件一行下面小字里的类别：Claude Code 的调试日志。"
-  },
   "diagWhenThisYear": "1 月 2 日 15:04",
   "@diagWhenThisYear": {
     "description": "诊断页日志文件的改动时间（今年的）。这是 Go 的时间格式模板：1 是月、Jan 是英文月份简称、2 是日、15:04 是时分，译文照这几个记号写。"
@@ -7105,10 +7101,6 @@
   "@previewDownloadUnknownSize": {
     "description": "确认下载对话框中文件大小未知时的占位文本。"
   },
-  "previewDownloadAction": "下载",
-  "@previewDownloadAction": {
-    "description": "确认下载对话框的主按钮。"
-  },
   "previewDownloading": "正在下载 {name}…",
   "@previewDownloading": {
     "description": "开始流式下载文件时的轻提示。",
@@ -7886,14 +7878,6 @@
         "example": "report.xlsx"
       }
     }
-  },
-  "previewEntryTooLarge": "条目超过预览上限，可先保存或下载整个压缩包",
-  "@previewEntryTooLarge": {
-    "description": "压缩包内单个条目超过预览上限时的轻提示。"
-  },
-  "previewEntryBinary": "该条目为二进制文件，请先保存到本地",
-  "@previewEntryBinary": {
-    "description": "压缩包内条目为二进制时的轻提示。"
   },
   "previewCSVHint": "表格文件 · 点击预览",
   "@previewCSVHint": {

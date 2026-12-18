@@ -409,14 +409,7 @@ func (p *Page) fileView() {
 	k := widget.Of()
 	wrapped := p.wrapLines()
 	widget.HeaderWith(fileTitle(v.f), func() { p.open = nil }, func() {
-		wrapLabel := locales.ChatWrapLines()
-		if wrapped {
-			wrapLabel = locales.ChatUnwrapLines()
-		}
-		widget.ToggleIconButton(widget.IconWrapText, wrapLabel, wrapped).Disabled(v.loading).OnClick(viewstate.Action(func() {
-			wrapped = !wrapped
-			p.setWrapLines(wrapped)
-		}))
+		widget.WrapLinesButton(wrapped, p.setWrapLines).Disabled(v.loading)
 		widget.CopyIconButton(&v.copiedAt, locales.CommonCopy(), func() string { return v.tail.Text }).Disabled(v.loading || v.err != nil || v.tail.Text == "")
 		widget.SmallButton(locales.CommonRefresh(), widget.ButtonHeight(widget.ControlMD)).Disabled(v.loading).OnClick(viewstate.Action(p.reload))
 	})
