@@ -145,6 +145,12 @@ func (h Handler) Request(c *core.Client, r core.Request) (any, error) {
 			return nil, context.Canceled
 		}
 		defer h.tracker.untrack(c, id)
+		// 先 track 再读 c.Closed()，与 serveClient 先 hangUp 再 Gone(c) 形成发布-检查屏障，
+		// 避免异步 goroutine 在 Gone(c) 之后才登记导致已断连客户的慢请求漏取消。
+		if c != nil && c.Closed() {
+			cancel()
+			return nil, context.Canceled
+		}
 	}
 	lang := ""
 	if c != nil {

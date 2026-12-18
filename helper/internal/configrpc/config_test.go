@@ -367,3 +367,80 @@ func TestConfigRPCGoneAndDrainCancelAsync(t *testing.T) {
 		t.Fatal("async.Drain() 卡死未及时返回")
 	}
 }
+
+func TestHandlerCancelsImmediatelyWhenClientAlreadyClosed(t *testing.T) {
+	called := make(chan struct{}, 1)
+	store := NewStoreFor(t.TempDir(), "", func(harnessdef.Harness, string) claudecfg.RelayOps {
+		return claudecfg.RelayOps{
+			ReadCatalog: func(ctx context.Context) (claudecfg.ModelCatalog, error) {
+				called <- struct{}{}
+				return claudecfg.ModelCatalog{}, ctx.Err()
+			},
+		}
+	})
+	h := NewHandler(store)
+
+	// 先通过真实 Server 让一个 Client 经历 hangUp + Gone，拿到已关闭的 *core.Client。
+	sock := filepath.Join(t.TempDir(), "closed.sock")
+	srv, err := core.Listen(core.Paths{Socket: sock, Lock: sock + ".lock"}, core.Info{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotClient := make(chan *core.Client, 1)
+	goneDone := make(chan struct{})
+	probe := &captureClientHandler{
+		onReq: func(c *core.Client) {
+			select {
+			case gotClient <- c:
+			default:
+			}
+		},
+		onGone: func() { close(goneDone) },
+	}
+	ctx, cancelSrv := context.WithCancel(context.Background())
+	defer cancelSrv()
+	go func() { _ = srv.Serve(ctx, probe, time.Hour) }()
+
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = conn.Write([]byte("{\"id\":1,\"method\":\"ping\"}\n"))
+	closedClient := <-gotClient
+	_ = conn.Close()
+	<-goneDone
+	cancelSrv()
+
+	if !closedClient.Closed() {
+		t.Fatal("断连后的 Client.Closed() 应为 true")
+	}
+	if _, err := h.Request(closedClient, core.Request{Method: "config.models.read"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("已断开客户端的请求应立即返回 context.Canceled，实得 %v", err)
+	}
+	select {
+	case <-called:
+		t.Fatal("已断开客户端不应进入实际 Handle 执行")
+	default:
+	}
+	if !h.Idle() {
+		t.Fatal("提前取消后 Handler.Idle() 应为 true")
+	}
+}
+
+type captureClientHandler struct {
+	onReq  func(*core.Client)
+	onGone func()
+}
+
+func (h *captureClientHandler) Request(c *core.Client, _ core.Request) (any, error) {
+	if h.onReq != nil {
+		h.onReq(c)
+	}
+	return "ok", nil
+}
+func (h *captureClientHandler) Gone(*core.Client) {
+	if h.onGone != nil {
+		h.onGone()
+	}
+}
+func (h *captureClientHandler) Idle() bool { return true }

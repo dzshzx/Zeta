@@ -164,6 +164,13 @@ func (c *Client) Lang() string {
 	return c.lang
 }
 
+// Closed 报告客户端连接是否已挂断（hangUp 必早于 Handler.Gone 置为真）。
+func (c *Client) Closed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
+}
+
 func (c *Client) introduce(raw []byte, protocol int) error {
 	var p struct {
 		Protocol int    `json:"protocol"`

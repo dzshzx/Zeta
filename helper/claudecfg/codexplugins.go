@@ -34,9 +34,11 @@ func splitCodexPluginID(id string) (pluginName, marketplace string, ok bool) {
 	if i <= 0 || i >= len(id)-1 {
 		return "", "", false
 	}
-	pluginName = strings.TrimSpace(id[:i])
-	marketplace = strings.TrimSpace(id[i+1:])
-	if pluginName == "" || marketplace == "" {
+	pluginName = id[:i]
+	marketplace = id[i+1:]
+	if pluginName == "" || marketplace == "" ||
+		strings.TrimSpace(pluginName) != pluginName ||
+		strings.TrimSpace(marketplace) != marketplace {
 		return "", "", false
 	}
 	return pluginName, marketplace, true
@@ -63,19 +65,25 @@ func parseVersionSegments(name string) ([]int, bool) {
 }
 
 func compareVersionDirNames(a, b string) int {
-	if va, okA := parseVersionSegments(a); okA {
-		if vb, okB := parseVersionSegments(b); okB {
-			for i := 0; i < max(len(va), len(vb)); i++ {
-				var na, nb int
-				if i < len(va) {
-					na = va[i]
-				}
-				if i < len(vb) {
-					nb = vb[i]
-				}
-				if c := cmp.Compare(na, nb); c != 0 {
-					return c
-				}
+	va, okA := parseVersionSegments(a)
+	vb, okB := parseVersionSegments(b)
+	if okA != okB {
+		if okA {
+			return 1
+		}
+		return -1
+	}
+	if okA && okB {
+		for i := 0; i < max(len(va), len(vb)); i++ {
+			var na, nb int
+			if i < len(va) {
+				na = va[i]
+			}
+			if i < len(vb) {
+				nb = vb[i]
+			}
+			if c := cmp.Compare(na, nb); c != 0 {
+				return c
 			}
 		}
 	}
@@ -234,6 +242,9 @@ func (s *Store) codexUpdatePlugin(ctx context.Context, arg string) ([]AgyPlugin,
 	if !ok {
 		return nil, locales.Err("cfgCodexPluginNeedMarketplace")
 	}
+	if !isValidPluginCLIArg(marketplace) {
+		return nil, locales.Err("cfgSkillBadName")
+	}
 	cfg, err := s.readSettings()
 	if err != nil {
 		return nil, err
@@ -277,6 +288,9 @@ func (s *Store) codexPluginOp(ctx context.Context, verb, arg string, emptyErr er
 	arg = strings.TrimSpace(arg)
 	if arg == "" {
 		return nil, emptyErr
+	}
+	if !isValidPluginCLIArg(arg) {
+		return nil, locales.Err("cfgSkillBadName")
 	}
 	switch verb {
 	case "install":

@@ -179,6 +179,48 @@ exit 9
 	}
 }
 
+func TestClaudePluginUpdateBuiltinOfflineAndArgGuard(t *testing.T) {
+	orig := runClaudePluginCmd
+	t.Cleanup(func() { runClaudePluginCmd = orig })
+
+	var calls [][]string
+	runClaudePluginCmd = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		calls = append(calls, slices.Clone(args))
+		if len(args) >= 3 && args[0] == "marketplace" && args[1] == "update" && args[2] == "offline" {
+			return nil, rawError("network unreachable")
+		}
+		if len(args) > 0 && args[0] == "list" {
+			return []byte(`[]`), nil
+		}
+		return []byte(`{}`), nil
+	}
+	s := New(t.TempDir())
+	ctx := context.Background()
+
+	if _, err := s.UpdatePlugin(ctx, "cc-plugin-diff@builtin"); err != nil {
+		t.Fatalf("builtin 插件更新失败：%v", err)
+	}
+	for _, c := range calls {
+		if len(c) > 0 && c[0] == "marketplace" {
+			t.Fatalf("@builtin 不应调用 marketplace update，实际 %v", calls)
+		}
+	}
+
+	calls = nil
+	if _, err := s.UpdatePlugin(ctx, "demo@offline"); err != nil {
+		t.Fatalf("marketplace update 失败时不应阻断 plugin update：%v", err)
+	}
+	if len(calls) < 2 || strings.Join(calls[0], " ") != "marketplace update offline" || strings.Join(calls[1], " ") != "update --yes demo@offline" {
+		t.Fatalf("离线市场回落调用序列不对：%v", calls)
+	}
+
+	for _, bad := range []string{"--help", "demo@-bad", "demo@", "demo@ bad"} {
+		if _, err := s.UpdatePlugin(ctx, bad); err == nil {
+			t.Fatalf("非法参数 %q 应被拒绝", bad)
+		}
+	}
+}
+
 func TestClaudeAutoModeAndExtraPermissions(t *testing.T) {
 	home, c := newHost(t)
 	path := settingsPath(home)

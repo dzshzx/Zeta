@@ -78,10 +78,18 @@ func (s *Store) agyListPluginsRaw(ctx context.Context) ([]agyPluginMeta, error) 
 	return parsePluginListMeta(out)
 }
 
+// isValidPluginCLIArg 拒绝前导 '-' 与控制字符，防止把插件名、市场名或远端地址作为选项注入插件 CLI。
+func isValidPluginCLIArg(s string) bool {
+	return s != "" && !strings.HasPrefix(s, "-") && !hasControl(s)
+}
+
 func (s *Store) agyPluginOp(ctx context.Context, verb, arg string, emptyErr error) ([]AgyPlugin, error) {
 	arg = strings.TrimSpace(arg)
 	if arg == "" {
 		return nil, emptyErr
+	}
+	if !isValidPluginCLIArg(arg) {
+		return nil, locales.Err("cfgSkillBadName")
 	}
 	if verb == "update" {
 		return s.agyUpdatePlugin(ctx, arg)
@@ -289,40 +297,71 @@ func parseGitOriginURLKeyValue(line string) string {
 	if !ok || !strings.EqualFold(strings.TrimSpace(k), "url") {
 		return ""
 	}
-	val := strings.TrimSpace(stripGitConfigComment(v))
-	if len(val) >= 2 && strings.HasPrefix(val, `"`) && strings.HasSuffix(val, `"`) {
-		val = strings.TrimSpace(unquoteGitString(val))
-	}
-	if val == "" || hasControl(val) {
+	val, ok := parseGitConfigValue(v)
+	if !ok || !isValidPluginCLIArg(val) {
 		return ""
 	}
 	return val
 }
 
-func stripGitConfigComment(s string) string {
+// parseGitConfigValue 按 Git config 语法解析单行配置值：
+// 支持引号与非引号片段混合拼接、标准反斜杠转义（\" \\ \n \t \b）、未加引号的 #/; 行内注释，
+// 并拒绝未闭合引号或未知转义。
+func parseGitConfigValue(raw string) (string, bool) {
+	var b strings.Builder
 	inQuotes := false
 	escaped := false
-	for i := 0; i < len(s); i++ {
-		ch := s[i]
+	lastNonSpace := 0
+	started := false
+	for i := 0; i < len(raw); i++ {
+		ch := raw[i]
 		if escaped {
 			escaped = false
+			switch ch {
+			case '\\', '"':
+				b.WriteByte(ch)
+			case 'n':
+				b.WriteByte('\n')
+			case 't':
+				b.WriteByte('\t')
+			case 'b':
+				b.WriteByte('\b')
+			default:
+				return "", false
+			}
+			started = true
+			lastNonSpace = b.Len()
 			continue
 		}
-		if inQuotes {
-			if ch == '\\' {
-				escaped = true
-			} else if ch == '"' {
-				inQuotes = false
-			}
+		if ch == '\\' {
+			escaped = true
 			continue
 		}
 		if ch == '"' {
-			inQuotes = true
-		} else if ch == '#' || ch == ';' {
-			return s[:i]
+			inQuotes = !inQuotes
+			started = true
+			lastNonSpace = b.Len()
+			continue
 		}
+		if !inQuotes {
+			if ch == '#' || ch == ';' {
+				break
+			}
+			if ch == ' ' || ch == '\t' || ch == '\r' {
+				if started {
+					b.WriteByte(ch)
+				}
+				continue
+			}
+		}
+		b.WriteByte(ch)
+		started = true
+		lastNonSpace = b.Len()
 	}
-	return s
+	if inQuotes || escaped {
+		return "", false
+	}
+	return b.String()[:lastNonSpace], true
 }
 
 func (s *Store) verbSetPluginEnabled(ctx context.Context, name string, enabled bool) ([]AgyPlugin, error) {

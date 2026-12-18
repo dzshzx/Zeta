@@ -284,12 +284,19 @@ func TestCommandUsageShortNameMatchAndDedup(t *testing.T) {
 		t.Fatalf("手打短名累积后应排在首位，实际 %v", gotCodex)
 	}
 
-	// 3. 存在全名命令 review 时，/review 记入全名 review，$review 不把命令当技能；$plugA:review 命中技能
+	// 3. 存在全名命令 review 时，/review 记入全名 review；$ 仅匹配技能命名空间，因此 $compact 不命中，$review 命中唯一技能 plugA:review
 	if !store.RecordFromMessage(sessionproto.HarnessCodex, "/review", rawCodex) {
 		t.Fatal("/review 应命中全名命令 review")
 	}
-	if store.RecordFromMessage(sessionproto.HarnessCodex, "$review", rawCodex) {
-		t.Fatal("全名 review 不是技能，$review 不应命中")
+	if store.RecordFromMessage(sessionproto.HarnessCodex, "$compact", rawCodex) {
+		t.Fatal("compact 不是技能，$compact 不应命中")
+	}
+	if !store.RecordFromMessage(sessionproto.HarnessCodex, "$review", rawCodex) {
+		t.Fatal("$review 应与 codexbridge 一致命中唯一插件技能 plugA:review")
+	}
+	mentions = readCodexUsageArray(filepath.Join(codexDir, "mention_usage.json"))
+	if len(mentions) != 3 || mentions[2] != plugRevPath {
+		t.Fatalf("$review 应将 plugRevPath 写入 mention_usage，实得 %v", mentions)
 	}
 
 	// 4. 普通 harness（如 agy）手打短名也能累计本地频次并影响排序

@@ -769,3 +769,28 @@ func TestAgyRejectsClaudeExclusivePermissionExtras(t *testing.T) {
 		t.Fatalf("被拒后不应写出 agy settings.json，err=%v", err)
 	}
 }
+
+func TestAgyParseGitOriginURLAndArgGuard(t *testing.T) {
+	cfg := []byte(`[remote "origin"]
+	url = "https://example.com/"org/repo.git # comment
+`)
+	if got := parseGitOriginURL(cfg); got != "https://example.com/org/repo.git" {
+		t.Fatalf("混合引号解析失败：%q", got)
+	}
+	for _, bad := range []string{
+		"[remote \"origin\"]\n\turl = --help\n",
+		"[remote \"origin\"]\n\turl = \"https://example.com/a\\nb\"\n",
+		"[remote \"origin\"]\n\turl = \"unclosed\n",
+	} {
+		if got := parseGitOriginURL([]byte(bad)); got != "" {
+			t.Fatalf("畸形/危险 URL %q 不应通过，got=%q", bad, got)
+		}
+	}
+	st := New(t.TempDir()).ForHarness("agy")
+	if _, err := st.UpdatePlugin(context.Background(), "--help"); err == nil {
+		t.Fatal("前导 '-' 插件名应被拒绝")
+	}
+	if _, err := st.InstallPlugin(context.Background(), "-x"); err == nil {
+		t.Fatal("前导 '-' 安装目标应被拒绝")
+	}
+}

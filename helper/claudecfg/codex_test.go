@@ -855,6 +855,39 @@ enabled = true
 	}
 }
 
+func TestCodexCompareVersionDirNamesStrictWeakOrderAndArgGuard(t *testing.T) {
+	items := []string{"1.0", "main", "v0.5", "2.0", "alpha"}
+	for _, a := range items {
+		for _, b := range items {
+			for _, c := range items {
+				ab := compareVersionDirNames(a, b)
+				bc := compareVersionDirNames(b, c)
+				ac := compareVersionDirNames(a, c)
+				if ab < 0 && bc < 0 && !(ac < 0) {
+					t.Fatalf("违反传递性：%q < %q < %q 但 compare(%q,%q)=%d", a, b, c, a, c, ac)
+				}
+				if ab > 0 && bc > 0 && !(ac > 0) {
+					t.Fatalf("违反传递性：%q > %q > %q 但 compare(%q,%q)=%d", a, b, c, a, c, ac)
+				}
+			}
+		}
+	}
+	if compareVersionDirNames("v0.5", "main") <= 0 || compareVersionDirNames("1.0", "v0.5") <= 0 {
+		t.Fatalf("版本号应统一排在非版本号之后并按数字比较")
+	}
+
+	st := New(t.TempDir()).ForHarness("codex")
+	ctx := context.Background()
+	for _, bad := range []string{"--help", "-v", "plug@-evil", "plug @ market"} {
+		if _, err := st.UpdatePlugin(ctx, bad); err == nil {
+			t.Fatalf("UpdatePlugin(%q) 应被拒绝", bad)
+		}
+	}
+	if _, err := st.InstallPlugin(ctx, "--flag"); err == nil {
+		t.Fatal("InstallPlugin 前导 '-' 应被拒绝")
+	}
+}
+
 // 早先设置页写过的 untrusted 现在会让 Codex 起不来：设置页照原文显示，选一个就写回能用的值。
 func TestCodexUnsupportedApprovalPolicy(t *testing.T) {
 	ctx := context.Background()

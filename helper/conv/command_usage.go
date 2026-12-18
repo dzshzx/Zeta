@@ -481,25 +481,41 @@ func matchUsedCommands(harness, text string, rawList json.RawMessage) []rawComma
 		return nil
 	}
 	byName := make(map[string]rawCommandMeta, len(all))
+	var bySkillName map[string]rawCommandMeta
+	if allowDollar {
+		bySkillName = make(map[string]rawCommandMeta)
+	}
 	for _, c := range all {
 		if c.Name == "" {
 			continue
 		}
-		byName[strings.ToLower(c.Name)] = c
+		key := strings.ToLower(c.Name)
+		byName[key] = c
+		if allowDollar && c.Kind == "skill" {
+			bySkillName[key] = c
+		}
 	}
 	byShort := sessionproto.UniqueShortNames(byName)
+	bySkillShort := sessionproto.UniqueShortNames(bySkillName)
 	seen := map[string]bool{}
 	var out []rawCommandMeta
 	for _, tok := range tokens {
 		key := strings.ToLower(tok.Name)
-		meta, ok := byName[key]
-		if !ok {
-			meta, ok = byShort[key]
+		var meta rawCommandMeta
+		var ok bool
+		if tok.Trigger == '$' {
+			// $ 仅匹配技能命名空间（与 codexbridge 与 SuggestFor 对齐），避免同名内置命令遮蔽唯一插件技能短名。
+			meta, ok = bySkillName[key]
+			if !ok {
+				meta, ok = bySkillShort[key]
+			}
+		} else {
+			meta, ok = byName[key]
+			if !ok {
+				meta, ok = byShort[key]
+			}
 		}
 		if !ok {
-			continue
-		}
-		if tok.Trigger == '$' && meta.Kind != "skill" {
 			continue
 		}
 		seenKey := strings.ToLower(meta.Name)
