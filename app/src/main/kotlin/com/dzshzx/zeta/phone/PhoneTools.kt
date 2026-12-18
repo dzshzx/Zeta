@@ -123,6 +123,8 @@ internal constructor(
         val centerY: Int,
         val label: String? = node?.let(::extractNodeLabel),
         val password: Boolean = node?.isPassword == true,
+        /** 看到它时的样子，动手前用来核对还是不是它（见 [target]）。 */
+        val identity: ControlIdentity? = null,
     ) {
         constructor(
             node: AccessibilityNodeInfo,
@@ -140,6 +142,9 @@ internal constructor(
     @Volatile private var seen: List<Seen> = emptyList()
     @Volatile internal var latest: List<Seen> = emptyList()
     @Volatile private var replyId: String? = null
+
+    /** 上一次交回去的控件列表的原文，动手之后拿来比界面变没变。 */
+    @Volatile internal var lastLines: List<String> = emptyList()
 
     /** 屏幕锁：屏幕动作、用户的手势、后台屏幕的建睡醒放互斥（见类的说明）。 */
     internal val lock = Any()
@@ -391,6 +396,7 @@ internal constructor(
     internal fun forget() {
         seen = emptyList()
         latest = emptyList()
+        lastLines = emptyList()
     }
 
     /** 编号对应的控件。没收到过回复的通知（比如子代理里的调用）就退回最新的一份。 */

@@ -96,6 +96,47 @@ class ScrollCheckTest {
     }
 
     @Test
+    fun exhaustedOuterLayerYieldsToInnerList() {
+        val outerAtEnd = ScrollCandidate(1000, 4, 1, can = false)
+        assertEquals(
+            "外层到头了，换里层还能滚的",
+            1,
+            ScrollPlan.best(listOf(outerAtEnd, ScrollCandidate(800, 2, 3, can = true))),
+        )
+        assertEquals(
+            "旁边的小列表不算",
+            0,
+            ScrollPlan.best(listOf(outerAtEnd, ScrollCandidate(300, 4, 3, can = true))),
+        )
+        assertEquals(
+            "外层还能滚就滚外层",
+            0,
+            ScrollPlan.best(
+                listOf(
+                    ScrollCandidate(1000, 2, 1, can = true),
+                    ScrollCandidate(800, 4, 3, can = true),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun nearestSkipsOtherAxisAndExhaustedLayers() {
+        val carousel = ScrollOption(supports = 0, can = null)
+        val exhausted = ScrollOption(supports = 4, can = false)
+        val list = ScrollOption(supports = 2, can = true)
+        val unknown = ScrollOption(supports = 0, can = null, silent = true)
+        assertEquals("横着的轮播外面是竖列表", 1, ScrollPlan.nearest(listOf(carousel, list)))
+        assertEquals("里层到头轮到外层", 1, ScrollPlan.nearest(listOf(exhausted, list)))
+        assertEquals("点名的就是它，到头也不往外找", 0, ScrollPlan.nearest(listOf(exhausted, list), self = true))
+        assertEquals("点名的是横轮播，照样找竖的", 1, ScrollPlan.nearest(listOf(carousel, list), self = true))
+        assertEquals("都到头了滚最里层，由它报到头", 0, ScrollPlan.nearest(listOf(exhausted, exhausted)))
+        assertEquals("走向不明的也试", 1, ScrollPlan.nearest(listOf(exhausted, unknown)))
+        assertEquals("都不在这条轴上：留给调用方说明", 0, ScrollPlan.nearest(listOf(carousel)))
+        assertNull(ScrollPlan.nearest(emptyList()))
+    }
+
+    @Test
     fun strokeMovesFingerAgainstContent() {
         val area = Box(0, 100, 1000, 1101)
         assertEquals(

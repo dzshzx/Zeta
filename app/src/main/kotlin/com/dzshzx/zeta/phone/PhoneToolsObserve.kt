@@ -5,17 +5,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.os.PowerManager
 import android.util.Base64
 import android.util.DisplayMetrics
+import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.phone.PhoneTools.Companion.clip
 import com.dzshzx.zeta.phone.PhoneTools.Screen
-import com.dzshzx.zeta.phone.PhoneTools.Seen
 import com.dzshzx.zeta.phone.tools.toolFailure
 import com.dzshzx.zeta.phone.tools.toolText
 import java.io.ByteArrayOutputStream
@@ -26,13 +26,25 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 internal class ScreenSnapshot(
-    val found: List<Seen>,
+    val found: List<PhoneTools.Seen>,
     val lines: List<String>,
     val truncated: Boolean = false,
     val packageName: String? = null,
     val topApp: String? = null,
     val imeShown: Boolean = false,
-)
+    /** 正在输入密码（见 [typingPassword]）。 */
+    val typingPassword: Boolean = false,
+) {
+    /** 读不出有用的东西：一行都没有，或者只有一两个没有字的壳（游戏、视频、自绘的界面）。 */
+    val blank: Boolean
+        get() = lines.isEmpty() || (found.size <= 2 && lines.none { '"' in it })
+}
+
+/** 某个位置上盖着控件的东西。 */
+internal enum class Cover {
+    Keyboard,
+    Window,
+}
 
 internal interface ScreenObserver {
     /** 读某块屏的物理尺寸；查不到（例如他进程虚拟屏）返回 null，调用方再问 `wm size`。 */
@@ -47,6 +59,12 @@ internal interface ScreenObserver {
         dropCache: Boolean = true,
         enableIfOff: Boolean = false,
     ): List<AccessibilityNodeInfo>?
+
+    /** [displayId] 上 ([x], [y]) 这一点，比窗口 [windowId] 更靠上的是什么；没被盖住为 null。 */
+    fun cover(displayId: Int, windowId: Int, x: Int, y: Int): Cover? = null
+
+    /** 主屏现在锁着。 */
+    fun locked(displayId: Int): Boolean = false
 
     /** 查某块屏最前面的应用（返回 null 时由调用方回退 `am stack list`）。 */
     fun foregroundApp(displayId: Int): String? = null
@@ -81,19 +99,43 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
 
     override fun snapshot(displayId: Int, screen: Screen, maxNodes: Int): ScreenSnapshot? {
         val service = service(enableIfOff = true) ?: return null
-        val listing = ControlListing(screen, maxNodes)
         // 读最新的：缓存里的位置可能停在页面切换动画的半路上
         service.dropCache()
-        for (root in service.roots(displayId)) listing.visit(root, 0)
+        val whole = Box(0, 0, screen.width, screen.height)
+        val reader = ControlReader()
+        val roots = service.appRoots(displayId, whole).mapNotNull { reader.read(it) }
+        val digest = ControlDigest.of(roots, whole, maxNodes)
         return ScreenSnapshot(
-            found = listing.found,
-            lines = listing.lines,
-            truncated = listing.truncated,
-            packageName = listing.packageName,
+            found = digest.entries.map { seen(it, whole) },
+            lines = digest.entries.mapIndexed { i, entry -> controlLine(i, entry, screen) },
+            truncated = digest.truncated || reader.cut,
+            packageName =
+                digest.entries.firstNotNullOfOrNull { it.control.node?.packageName }?.toString(),
             topApp = service.topApp(displayId),
             imeShown = service.imeShown(displayId),
+            typingPassword = roots.any { it.typingPassword() },
         )
     }
+
+    private fun seen(entry: DigestEntry, whole: Box): PhoneTools.Seen {
+        val control = entry.control
+        val bounds = control.bounds
+        return PhoneTools.Seen(
+            node = control.node,
+            centerX = (bounds.left + bounds.right) / 2,
+            centerY = (bounds.top + bounds.bottom) / 2,
+            label = entry.label.takeIf { it.isNotBlank() }?.clipLine(12),
+            password = control.password,
+            identity = control.node?.let { ControlIdentity.of(control, it.windowId, whole) },
+        )
+    }
+
+    override fun cover(displayId: Int, windowId: Int, x: Int, y: Int): Cover? =
+        ZetaAccessibilityService.instance?.coverOf(displayId, windowId, x, y)
+
+    override fun locked(displayId: Int): Boolean =
+        displayId == Display.DEFAULT_DISPLAY &&
+            context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
 
     override fun roots(
         displayId: Int,
@@ -159,7 +201,7 @@ private fun PhoneTools.mainScreenNotes(): List<String> {
     return buildList {
         if (display == 0 && power?.isInteractive == false)
             add("屏幕是关着的（可以用 shell 执行 input keyevent WAKEUP）")
-        if (display == 0 && guard?.isKeyguardLocked == true) add("手机处于锁屏状态")
+        if (display == 0 && guard?.isKeyguardLocked == true) add("手机锁着屏，要用户自己解锁（后台屏幕照常能用）")
         if (other != null) {
             add(
                 "后台屏幕上还开着" +
@@ -178,14 +220,34 @@ private fun PhoneTools.topActivity(): String? {
         ?.let(SystemOutput::shortComponent)
 }
 
-private fun PhoneTools.describe(screen: Screen, maxNodes: Int, detail: Boolean = false): String {
-    val snap =
-        observer.snapshot(display, screen, maxNodes)
-            ?: run {
-                forget()
-                return stateLine(screen) +
-                    "\n无障碍服务没有开启，读不到控件列表（只能靠截图和坐标操作）。请用户到 Zeta 的 设置 → 手机操作 里开启。"
-            }
+/** 读一次屏：给 Claude 的文字，加上要不要补截图、能不能截要看的几样。 */
+private class Described(
+    val text: String,
+    val lines: List<String>,
+    val blank: Boolean,
+    val typingPassword: Boolean,
+    /** 读得到控件。读不到时说不准屏上是不是密码页，不主动截图。 */
+    val readable: Boolean,
+)
+
+private fun PhoneTools.describe(screen: Screen, maxNodes: Int, detail: Boolean): Described {
+    var snap = observer.snapshot(display, screen, maxNodes)
+    if (snap?.blank == true) {
+        // 页面刚打开时窗口先有、控件后到：再读一次才算真的没有
+        sleep(BLANK_RETRY_MS)
+        snap = observer.snapshot(display, screen, maxNodes)
+    }
+    if (snap == null) {
+        forget()
+        val off = "无障碍服务没有开启，读不到控件列表（只能靠截图和坐标操作）。请用户到 Zeta 的 设置 → 手机操作 里开启。"
+        return Described(
+            stateLine(screen) + "\n" + off,
+            emptyList(),
+            false,
+            false,
+            readable = false,
+        )
+    }
     latest = snap.found
     // 最上层的应用窗口比第一个控件准：主屏上排在最前的是状态栏
     val front =
@@ -193,119 +255,93 @@ private fun PhoneTools.describe(screen: Screen, maxNodes: Int, detail: Boolean =
             ?: snap.topApp
             ?: observer.foregroundApp(display)
             ?: snap.packageName
-    return buildString {
+    val text = buildString {
         append(stateLine(screen))
         front?.let { append("；前台应用 ").append(it) }
-        if (snap.imeShown) append("；输入法键盘开着")
+        if (snap.imeShown) append("；输入法键盘开着（键盘的键没有列出来，收起用 press_key back）")
+        if (front?.substringBefore('/') in SYSTEM_PROMPTS)
+            append("；这是系统的授权或安装弹窗：要用户决定的交给用户，和手上的事无关就关掉它再继续")
         append('\n')
-        if (snap.lines.isEmpty()) append("（没有读到控件。可能是游戏、视频这类自绘界面，用 screenshot=true 看截图。）")
+        if (snap.lines.isEmpty()) append("（没有读到控件，多半是游戏、视频这类自绘的界面，只能看截图用坐标操作。）")
         else append(snap.lines.joinToString("\n"))
         if (snap.truncated)
-            append("\n…控件太多，只列了前 ").append(maxNodes).append(" 个（可以调大 max_nodes，或滚动后再看）")
+            append("\n…控件太多，只列了前 ").append(snap.lines.size).append(" 个（可以调大 max_nodes，或滚动后再看）")
     }
+    return Described(text, snap.lines, snap.blank, snap.typingPassword, readable = true)
 }
 
-private class ControlListing(private val screen: Screen, private val maxNodes: Int) {
-    val found = ArrayList<Seen>()
-    val lines = ArrayList<String>()
-    var truncated = false
-    var packageName: String? = null
+/** 弹出来要用户拿主意的系统应用：授权、安装、安全中心。 */
+private val SYSTEM_PROMPTS =
+    setOf(
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
+        "com.lbe.security.miui",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        "com.miui.packageinstaller",
+    )
 
-    fun visit(node: AccessibilityNodeInfo, depth: Int) {
-        if (depth > 60) return
-        if (!node.isVisibleToUser) return
-        val label = node.text?.toString()?.trim().orEmpty()
-        val description = node.contentDescription?.toString()?.trim().orEmpty()
-        if (isInteresting(node, label, description)) {
-            if (found.size >= maxNodes) {
-                truncated = true
-                return
-            }
-            add(node, label, description)
-        }
-        for (i in 0 until node.childCount) {
-            val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
-            visit(child, depth + 1)
-        }
-    }
-
-    private fun add(node: AccessibilityNodeInfo, label: String, description: String) {
-        val bounds = Rect().also(node::getBoundsInScreen)
-        if (bounds.width() <= 0 || bounds.height() <= 0) return
-        if (packageName == null) packageName = node.packageName?.toString()
-        lines += line(node, label, description, bounds)
-        found += Seen(node, bounds)
-    }
-
-    private fun line(
-        node: AccessibilityNodeInfo,
-        label: String,
-        description: String,
-        bounds: Rect,
-    ): String = buildString {
-        append('[').append(found.size).append("] ")
-        append(node.className?.toString()?.substringAfterLast('.') ?: "View")
-        if (label.isNotEmpty()) append(" \"").append(clip(label)).append('"')
-        if (description.isNotEmpty() && description != label)
-            append(" 描述=\"").append(clip(description)).append('"')
-        node.viewIdResourceName?.substringAfterLast('/')?.let { append(" id=").append(it) }
-        append(" (")
-            .append(screen.toModel(bounds.centerX()))
-            .append(',')
-            .append(screen.toModel(bounds.centerY()))
-            .append(')')
-        val flags = flags(node)
-        if (flags.isNotEmpty()) append(' ').append(flags.joinToString("·"))
-    }
-
-    private fun isInteresting(
-        node: AccessibilityNodeInfo,
-        label: String,
-        description: String,
-    ): Boolean =
-        label.isNotEmpty() ||
-            description.isNotEmpty() ||
-            node.isClickable ||
-            node.isLongClickable ||
-            node.isEditable ||
-            node.isScrollable ||
-            node.isCheckable
-
-    private fun flags(node: AccessibilityNodeInfo): List<String> {
-        val flags = ArrayList<String>()
-        if (node.isClickable) flags += "可点"
-        if (node.isLongClickable) flags += "可长按"
-        if (node.isEditable) flags += "可输入"
-        if (node.isScrollable) flags += "可滚动"
-        if (node.isCheckable) flags += if (node.isChecked) "已勾选" else "未勾选"
-        if (node.isSelected) flags += "已选中"
-        if (node.isFocused) flags += "有焦点"
-        if (!node.isEnabled) flags += "不可用"
-        if (node.isPassword) flags += "密码"
-        return flags
-    }
+private fun controlLine(index: Int, entry: DigestEntry, screen: Screen): String = buildString {
+    val control = entry.control
+    append('[').append(index).append("] ").append(control.kind)
+    if (entry.label.isNotEmpty()) append(" \"").append(clip(entry.label)).append('"')
+    if (control.description.isNotEmpty() && control.description != entry.label)
+        append(" 描述=\"").append(clip(control.description)).append('"')
+    if (control.editable && control.hint.isNotEmpty() && control.hint != entry.label)
+        append(" 提示=\"").append(clip(control.hint)).append('"')
+    control.viewId?.substringAfterLast('/')?.let { append(" id=").append(it) }
+    append(" (")
+        .append(screen.toModel((control.bounds.left + control.bounds.right) / 2))
+        .append(',')
+        .append(screen.toModel((control.bounds.top + control.bounds.bottom) / 2))
+        .append(')')
+    val flags = flags(control, entry.checked)
+    if (flags.isNotEmpty()) append(' ').append(flags.joinToString("·"))
 }
 
+private fun flags(control: RawControl, checked: Boolean?): List<String> = buildList {
+    if (control.clickable) add("可点")
+    if (control.longClickable) add("可长按")
+    if (control.editable) add("可输入")
+    if (control.scrollable) add("可滚动")
+    if (checked != null) add(if (checked) "已勾选" else "未勾选")
+    if (control.selected) add("已选中")
+    if (control.focused) add("有焦点")
+    if (!control.enabled) add("不可用")
+    if (control.password) add("密码")
+}
+
+/**
+ * 交回当前画面。[screenshot] 为 false 时，读不到控件的界面也会自动补一张截图；锁着屏、禁止截屏、正在输密码时哪种都不截（[CaptureGuard]）。 [before]
+ * 是动手之前那一份列表，动完还一模一样就提醒一句。
+ */
 internal fun PhoneTools.observe(
     screenshot: Boolean,
     maxNodes: Int,
     notes: List<String> = emptyList(),
     detail: Boolean = false,
+    before: List<String>? = null,
 ): JsonObject {
     val woke = slot.takeWokeNote()
     lostAgentDisplay()?.let {
         return toolFailure((woke + notes + it).joinToString("\n"))
     }
     val screen = screen() ?: return toolFailure("找不到编号为 $display 的屏幕")
-    val tree = (woke + notes + describe(screen, maxNodes, detail)).joinToString("\n")
-    if (!screenshot) return toolText(tree)
-    val image = capture(screen) ?: return toolText("$tree\n（截图失败）")
+    val seen = describe(screen, maxNodes, detail)
+    val same = !before.isNullOrEmpty() && before == seen.lines
+    lastLines = seen.lines
+    val head = woke + notes + listOfNotNull(UNCHANGED_NOTE.takeIf { same })
+    val tree = (head + seen.text).joinToString("\n")
+    if (!screenshot && !(seen.blank && seen.readable)) return toolText(tree)
+    val shot = capture(screen, seen.typingPassword)
+    val image = shot.image ?: return toolText(tree + "\n" + shot.problem)
+    val text = if (screenshot) tree else "$tree\n（附上了截图）"
     return buildJsonObject {
         putJsonArray("content") {
             add(
                 buildJsonObject {
                     put("type", "text")
-                    put("text", tree)
+                    put("text", text)
                 },
             )
             add(
@@ -319,21 +355,37 @@ internal fun PhoneTools.observe(
     }
 }
 
-private fun PhoneTools.capture(screen: Screen): String? {
+/** 截下来的图（base64），或者没截成的原因。 */
+private class Captured(val image: String?, val problem: String = "（截图失败）")
+
+private fun PhoneTools.capture(screen: Screen, typingPassword: Boolean): Captured {
+    fun blocked(secure: Boolean) =
+        CaptureGuard.check(onAgentDisplay, observer.locked(display), secure, typingPassword)?.let {
+            Captured(null, CaptureGuard.explain(it, onAgentDisplay))
+        }
+    blocked(secure = false)?.let {
+        return it
+    }
+    val service = ZetaAccessibilityService.instance
     val raw: Bitmap =
-        if (onAgentDisplay) (screenRef as? VirtualScreen)?.capture() ?: return null
-        else
-            ZetaAccessibilityService.instance?.screenshot(display)
-                ?: run {
-                    // 没有无障碍服务时，主屏可以经 root 截
-                    if (display != 0) return null
-                    ScreenCapture.rootScreencap() ?: return null
-                }
+        if (onAgentDisplay) {
+            if (service?.secureOnTop(display) == true) return blocked(secure = true)!!
+            (screenRef as? VirtualScreen)?.capture() ?: return Captured(null)
+        } else {
+            // 主屏只经无障碍截：root 的截屏分不出是不是密码页、安全窗口，不拿它当退路
+            if (service == null) return Captured(null, "（无障碍服务没有开启，截不了图）")
+            val shot = service.capture(display)
+            if (shot.secure) return blocked(secure = true)!!
+            shot.bitmap ?: return Captured(null)
+        }
     val scaled =
         if (screen.scale < 1f)
             Bitmap.createScaledBitmap(raw, screen.modelWidth, screen.modelHeight, true)
         else raw
     val out = ByteArrayOutputStream()
     scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
-    return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    return Captured(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
 }
+
+private const val BLANK_RETRY_MS = 400L
+private const val UNCHANGED_NOTE = "动作做了，但界面看上去没有变化：可能没点到地方，也可能还在加载（等一下用 wait）"

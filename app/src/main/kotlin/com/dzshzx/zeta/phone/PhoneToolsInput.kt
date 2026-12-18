@@ -18,13 +18,15 @@ internal fun PhoneTools.typeText(
     notes: MutableList<String>,
 ): String? {
     val value = a.str("text") ?: return "缺少 text"
+    if (!onAgentDisplay && observer.locked(display)) return "手机锁着屏，不往锁屏上输入：请用户自己解锁"
     val target = ControlTarget.parse(a, allowPoint = false).let { it.value ?: return it.problem }
     var noFocusWithService = false
     val node =
         when (target) {
             is ControlTarget.Index -> {
                 val item =
-                    listed(target.index) ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
+                    target(screen, target.index, notes)
+                        ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
                 item.node
             }
             is ControlTarget.Find -> editableAt(screen, target.selector, notes)
@@ -43,6 +45,7 @@ internal fun PhoneTools.typeText(
             return it
         }
     }
+    if (value.isNotEmpty() && node?.isPassword == true) notes += SECRET_TYPED_MARK
     if (a.bool("submit") == true) {
         val entered =
             node != null &&

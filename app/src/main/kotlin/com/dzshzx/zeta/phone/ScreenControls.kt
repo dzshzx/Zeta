@@ -57,6 +57,29 @@ internal object ScreenControls {
         return Found(controls[pick.index], pick.ties)
     }
 
+    /** 样子和 [wanted] 一样的控件，只认得出一个时才算找到。 */
+    fun identical(
+        roots: List<AccessibilityNodeInfo>,
+        wanted: ControlIdentity,
+        screen: Box,
+    ): Live? {
+        val found = ArrayList<AccessibilityNodeInfo>()
+        fun visit(control: RawControl) {
+            val node = control.node
+            if (
+                node != null &&
+                    !control.bounds.isEmpty &&
+                    ControlIdentity.of(control, node.windowId, screen) == wanted
+            )
+                found += node
+            control.children.forEach(::visit)
+        }
+        val reader = ControlReader()
+        roots.mapNotNull { reader.read(it) }.forEach(::visit)
+        val node = found.singleOrNull() ?: return null
+        return Live(node, Rect().also(node::getBoundsInScreen), facts(node), 0)
+    }
+
     /** 某处文字或 id 对得上的控件现在有没有（wait 用）。 */
     fun present(roots: List<AccessibilityNodeInfo>, selector: ControlSelector): Boolean =
         visible(roots).any { selector.score(it.facts) > 0 }
@@ -77,19 +100,44 @@ internal object ScreenControls {
             cls.endsWith("ViewPager2")
     }
 
-    /** 控件本身或它的上层里第一个能滚的。 */
-    fun scrollableAround(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    /**
+     * 从控件往上找该滚哪一个：控件自己就能在这条轴上滚时是它；否则是最近的、这条轴上还能滚的上层，里层到了头就轮到外层，和手指滑一样。
+     * 横着的轮播里的控件要竖着滚时，找到的是外面的竖列表。一个都没有时退到最近的能滚的（由调用方说它滚不了这个方向）。
+     */
+    fun scrollableAround(
+        node: AccessibilityNodeInfo,
+        direction: ScrollDirection,
+    ): AccessibilityNodeInfo? {
+        val chain = ArrayList<AccessibilityNodeInfo>()
         var current: AccessibilityNodeInfo? = node
         var hops = 0
         while (current != null && hops < MAX_DEPTH) {
-            if (canScrollAtAll(current)) return current
+            if (canScrollAtAll(current)) chain += current
             current = runCatching { current.parent }.getOrNull()
             hops++
         }
-        return null
+        val index =
+            ScrollPlan.nearest(
+                chain.map { option(it, direction) },
+                self = chain.firstOrNull() == node,
+            )
+        return index?.let(chain::get)
     }
 
-    /** 屏上的主列表：在这条轴上能滚的控件里面积最大的。只说能滚、不报滚动动作的控件（不知道走向）也算。 没有返回 null（改为在整屏中间滑）。 */
+    private fun option(node: AccessibilityNodeInfo, direction: ScrollDirection): ScrollOption {
+        val actions = actions(node)
+        val horizontal = horizontal(node)
+        return ScrollOption(
+            supports = ScrollPlan.supportRank(actions, direction, horizontal),
+            can = ScrollPlan.canScroll(actions, direction, horizontal),
+            silent = actions.none { it in ScrollPlan.SCROLL_ACTIONS },
+        )
+    }
+
+    /**
+     * 屏上的主列表：在这条轴上能滚的控件里面积最大的；大小差不多的几层套着时，取还能往这个方向滚的那层。只说能滚、不报滚动动作的控件（不知道走向）也算。 没有返回
+     * null（改为在整屏中间滑）。
+     */
     fun mainScrollable(
         roots: List<AccessibilityNodeInfo>,
         direction: ScrollDirection,
@@ -106,7 +154,13 @@ internal object ScreenControls {
             if (area.isEmpty || ScrollPlan.stroke(area, direction, ScrollAmount.PAGE) == null)
                 continue
             candidates +=
-                live to ScrollCandidate(area.width.toLong() * area.height, rank, live.depth)
+                live to
+                    ScrollCandidate(
+                        area.width.toLong() * area.height,
+                        rank,
+                        live.depth,
+                        can = ScrollPlan.canScroll(actions, direction, horizontal(node)),
+                    )
         }
         val index = ScrollPlan.best(candidates.map { it.second }) ?: return null
         return candidates[index].first.node

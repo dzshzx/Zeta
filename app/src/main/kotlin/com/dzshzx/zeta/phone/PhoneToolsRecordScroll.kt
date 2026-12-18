@@ -41,7 +41,8 @@ internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList
             is ControlTarget.Find -> {
                 val item =
                     if (target is ControlTarget.Index) {
-                        listed(target.index) ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
+                        target(screen, target.index, notes)
+                            ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
                     } else
                         locate(
                             screen,
@@ -50,7 +51,7 @@ internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList
                             notes,
                         )
                 // 有的列表（自绘的、包了一层的）不报可滚动：照样在整屏中间滑，看内容动没动
-                val around = item.node?.let(ScreenControls::scrollableAround)
+                val around = item.node?.let { ScreenControls.scrollableAround(it, direction) }
                 if (around == null) notes += "这个控件外面没有报可滚动的列表，改为在整屏中间滑"
                 around
             }
