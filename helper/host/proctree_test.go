@@ -241,14 +241,16 @@ func TestAbortedDaemonReapsStartedCLI(t *testing.T) {
 // 带着标记的别的进程照算。
 func TestHostedPIDsSpareSharedServices(t *testing.T) {
 	mark := "zeta-test/" + t.Name()
-	lock := filepath.Join(t.TempDir(), ".gemini", "antigravity-cli", "daemon", "cli-server.lock")
+	// agy 数据目录是指向别的名字的符号链接时，fd 目标是解析后的路径，目录名不是 antigravity-cli
+	lock := filepath.Join(t.TempDir(), "agy-data", "daemon", "cli-server.lock")
 	if err := os.MkdirAll(filepath.Dir(lock), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// start 用 sh 跑 script，命令行显示为 argv；服务替别的对话起的命令是它的子进程，号码由 script 打印出来
-	start := func(script string, argv ...string) (server, child int) {
+	// start 用 sh 跑 script，命令行显示为 argv；服务替别的对话起的命令号码由 script 打印出来。setsid 时服务自成会话
+	start := func(setsid bool, script string, argv ...string) (server, child int) {
 		cmd := exec.Command("/bin/sh", append([]string{"-c", script}, argv[1:]...)...)
 		cmd.Args[0] = argv[0]
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: setsid}
 		cmd.Env = append(os.Environ(), "ZETA_HOST="+mark, "LOCK="+lock)
 		out, err := cmd.StdoutPipe()
 		if err != nil {
@@ -258,6 +260,9 @@ func TestHostedPIDsSpareSharedServices(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
+			if setsid { // 自成会话也自成进程组，连同它起的、被收养的一起结束
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			}
 			_ = cmd.Process.Kill()
 			_ = cmd.Wait()
 		})
@@ -272,9 +277,11 @@ func TestHostedPIDsSpareSharedServices(t *testing.T) {
 		return cmd.Process.Pid, child
 	}
 	// agy server 持有锁，替别的对话起的命令不持锁；Codex 常驻后台服务按命令行认
-	agy, agyChild := start(`exec 9>>"$LOCK"; sleep 300 9>&- >/dev/null & echo $!; wait`, "/opt/agy/agy")
-	codex, codexChild := start(`sleep 300 >/dev/null & echo $!; wait`, "/opt/codex/codex", "app-server", "--managed-daemon")
-	other, _ := start("exec sleep 300", "sh")
+	agy, agyChild := start(false, `exec 9>>"$LOCK"; sleep 300 9>&- >/dev/null & echo $!; wait`, "/opt/agy/agy")
+	codex, codexChild := start(false, `sleep 300 >/dev/null & echo $!; wait`, "/opt/codex/codex", "app-server", "--managed-daemon")
+	// 自成会话的服务替对话起的后台命令，中间那层 shell 退出后被收养，只剩会话还连着
+	daemon, orphan := start(true, `(sleep 300 >/dev/null & echo $!); sleep 300 >/dev/null & wait`, "/opt/codex/codex", "app-server", "--managed-daemon")
+	other, _ := start(false, "exec sleep 300", "sh")
 
 	var got []int
 	deadline := time.Now().Add(waitLimit)
@@ -287,9 +294,10 @@ func TestHostedPIDsSpareSharedServices(t *testing.T) {
 	if !slices.Contains(got, other) {
 		t.Fatalf("带标记的普通进程 %d 应算进来：%v", other, got)
 	}
-	for _, pid := range []int{agy, agyChild, codex, codexChild} {
+	for _, pid := range []int{agy, agyChild, codex, codexChild, daemon, orphan} {
 		if slices.Contains(got, pid) {
-			t.Fatalf("常驻服务 agy %d（子进程 %d）、codex %d（子进程 %d）都不该算进来：%v", agy, agyChild, codex, codexChild, got)
+			t.Fatalf("常驻服务 agy %d（子进程 %d）、codex %d（子进程 %d）、自成会话的 %d（被收养的 %d）都不该算进来：%v",
+				agy, agyChild, codex, codexChild, daemon, orphan, got)
 		}
 	}
 }

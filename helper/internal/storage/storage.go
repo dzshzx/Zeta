@@ -115,6 +115,13 @@ func NewCtx(paths HostPaths, keep []string) *Ctx {
 		ctx.Keep[id] = true
 	}
 	for _, h := range paths.OccupancyHolders() {
+		if h.Shared {
+			// 共享服务（agy 共享 server、Codex app-server）一跑好几天，按它的启动时刻划线会让这几天建的都清不掉；只留它占着的会话
+			if h.Session != "" {
+				ctx.Keep[h.Session] = true
+			}
+			continue
+		}
 		ctx.live(h.PID, h.Session)
 	}
 	for _, hp := range (&occupancy.HostSocketBackend{Home: paths.Home}).ListHosts() {
