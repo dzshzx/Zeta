@@ -313,8 +313,7 @@ private fun ComposerActionRow(
                 trailingPlaceables.sumOf { it.width } +
                 gapPx * (totalCount - 1).coerceAtLeast(0)
         val layoutWidth =
-            if (bounded) constraints.maxWidth
-            else totalWidth.coerceAtLeast(constraints.minWidth)
+            if (bounded) constraints.maxWidth else totalWidth.coerceAtLeast(constraints.minWidth)
         val layoutHeight = rowHeight.coerceAtLeast(constraints.minHeight)
         val extra = if (bounded) (layoutWidth - totalWidth).coerceAtLeast(0) else 0
         layout(layoutWidth, layoutHeight) {

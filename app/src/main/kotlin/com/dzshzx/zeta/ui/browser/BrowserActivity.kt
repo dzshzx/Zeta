@@ -155,8 +155,7 @@ internal fun BrowserScreen(
     var address by remember { mutableStateOf(TextFieldValue("")) }
     var editing by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    val host =
-        BrowserUrls.host(url).ifEmpty { url.takeUnless(BrowserUrls::isBlankPage).orEmpty() }
+    val host = BrowserUrls.host(url).ifEmpty { url.takeUnless(BrowserUrls::isBlankPage).orEmpty() }
 
     fun cancelEdit() {
         focus.clearFocus(force = true)

@@ -236,7 +236,8 @@ internal fun AgentDisplayStage(
                             color = if (held) accent.value.copy(alpha = 0.55f) else colors.fill8,
                             topLeft = Offset(stroke / 2f, stroke / 2f),
                             size = Size(size.width - stroke, size.height - stroke),
-                            cornerRadius = (StageCanvasCorner.toPx() - stroke / 2f).coerceAtLeast(0f),
+                            cornerRadius =
+                                (StageCanvasCorner.toPx() - stroke / 2f).coerceAtLeast(0f),
                             style = Stroke(stroke),
                         )
                     },
@@ -385,7 +386,8 @@ private fun TouchEffect(mark: TouchMark?, accent: State<Color>) {
         val p = progress.value
         if (p >= 0.99f) return@Canvas
         val accentColor = accent.value
-        if (!mark.swipe) drawTapRipple(mark, p, accentColor) else drawSwipeTrail(mark, p, accentColor)
+        if (!mark.swipe) drawTapRipple(mark, p, accentColor)
+        else drawSwipeTrail(mark, p, accentColor)
     }
 }
 
