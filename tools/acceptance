@@ -126,12 +126,14 @@ rules=(
   # 手机工具与外部入口
   "$P/phone/AccessibilityGuard.kt|$phone overlays-cold"
   "$P/phone/tools/*|local-chat phone-tool-gaps"
+  "$P/phone/browser/*|$phone browser-release"
   "$P/phone/*|$phone"
   # 输入栏、菜单、输入框
   "$P/core/CameraPhotos.kt|$composer"
   "$P/ui/components/miuix/Menus.kt|$composer"
   "$P/ui/components/miuix/TextFields.kt|$composer"
   # 界面
+  "$P/ui/browser/*|local-chat browser-release"
   "$P/ui/*|local-chat"
   # 账号逻辑：起 claude 时带不带中转设置由它定，本机和远程主机上各起一次
   'helper/claudeswitch/*|local-chat remote-host'
