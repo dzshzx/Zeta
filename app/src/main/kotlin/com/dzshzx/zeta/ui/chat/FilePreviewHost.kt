@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.BoundedTextRead
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.FileLinkTarget
@@ -92,6 +93,7 @@ internal class FilePreviewHostState(
     var openMedia: MediaPreviewTarget? by mutableStateOf(null)
     var openCsv: CsvPreviewTarget? by mutableStateOf(null)
     var openArchive: ArchivePreviewTarget? by mutableStateOf(null)
+    var openDiff: FileDiff? by mutableStateOf(null)
     var pendingDownload: PendingDownloadTarget? by mutableStateOf(null)
 
     private var probeJob: Job? = null
@@ -104,7 +106,8 @@ internal class FilePreviewHostState(
                 openPdf != null ||
                 openMedia != null ||
                 openCsv != null ||
-                openArchive != null
+                openArchive != null ||
+                openDiff != null
 
     fun openFileLink(target: FileLinkTarget) {
         if (hub == null || backend.isBlank()) {
@@ -415,6 +418,9 @@ internal fun FilePreviewOverlays(state: FilePreviewHostState) {
         }
         SlideInPage(state.openArchive, onBack = { state.openArchive = null }) { archive ->
             ArchivePreviewPage(target = archive, onBack = { state.openArchive = null })
+        }
+        SlideInPage(state.openDiff, onBack = { state.openDiff = null }) { diff ->
+            DiffPreviewPage(diff = diff, onBack = { state.openDiff = null })
         }
     }
 }

@@ -1,5 +1,8 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -250,7 +253,8 @@ class ToolDetailRegressionTest : ComposeUiTest() {
             conv.toolDetailCache.get(runningKey),
         )
 
-        // 展开长对比，确认超过 12 行预览上限的第 15 行可见。
+        // 收着的长对比只露头尾，中间写省掉了多少；「查看全部」进整页，能看到中间的行，返回后再往下。
+        compose.onNodeWithText(Strings.chatOmittedLines(4)).assertExists()
         val showAllText = Strings.chatShowAllChanges(15)
         awaitUi(5_000) {
             compose.onAllNodesWithText(showAllText).fetchSemanticsNodes().isNotEmpty()
@@ -258,12 +262,22 @@ class ToolDetailRegressionTest : ComposeUiTest() {
         compose.onNodeWithText(showAllText).performClick()
         awaitUi(5_000) {
             compose
-                .onAllNodesWithText("running preview line 15", substring = true)
+                .onAllNodesWithText("running preview line 9", substring = true)
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
+        compose
+            .onAllNodesWithContentDescription(Strings.commonBack())
+            .filterToOne(hasClickAction())
+            .performClick()
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText("running preview line 9", substring = true)
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
 
-        // 工具结束并更新行数统计与 detailVer，确认自动重拉且 ChangeBody 保持展开、末尾第 18 行直接可见。
+        // 工具结束并更新行数统计与 detailVer，确认自动重拉且这一步保持展开、预览尾部露出最后一行。
         currentResponse.set(
             deferredDiffResponse(
                 numbered = true,

@@ -54,7 +54,6 @@ fun ImageGallery(refs: List<ImageRef>, modifier: Modifier = Modifier) {
     WorkCard(
         icon = MiuixSymbolIcons.Image,
         title = Strings.chatImageCount(refs.size),
-        active = false,
         expanded = expanded,
         onToggle = { expanded = !expanded },
         modifier = modifier,

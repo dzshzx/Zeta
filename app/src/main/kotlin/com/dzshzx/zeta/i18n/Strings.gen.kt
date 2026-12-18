@@ -351,13 +351,6 @@ object Strings {
     fun chatDiffPlaces(count: Int): String = catalog.say("chatDiffPlaces", mapOf("count" to count))
 
     /**
-     * 「自动换行」
-     *
-     * 整页看改动时顶栏切换长行是否换行的按钮（读屏用）。
-     */
-    fun chatDiffWrap(): String = catalog.say("chatDiffWrap")
-
-    /**
      * 「还有 {count} 处改动，展开查看」
      *
      * 改文件卡片收起时下面的链接：还有几处改动没显示。

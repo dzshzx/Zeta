@@ -1165,7 +1165,7 @@ private class NoWrapLayout(val width: Dp, val maxColumns: Int)
 /** Compose 的固定宽度到 262143 px 会直接抛异常，留足余量。 */
 private const val MAX_NO_WRAP_WIDTH_PX = 100_000
 
-private fun estimateVisualColumns(line: String): Int {
+internal fun estimateVisualColumns(line: String): Int {
     var cols = 0
     for (ch in line) {
         cols +=

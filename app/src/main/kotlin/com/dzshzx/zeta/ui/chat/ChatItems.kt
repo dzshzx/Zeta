@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -70,7 +72,9 @@ import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
+import com.dzshzx.zeta.ui.components.breathing
 import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
@@ -88,6 +92,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.rememberNow
@@ -581,54 +586,30 @@ fun NoticeRow(
     }
 }
 
-/**
- * 思考与工具调用一组（[WorkGroup]）的卡片：分组卡（Miuix [Card]）里一个卡片头一级的可折叠块（[FoldBlock]），点标题行收起或展开，高度变化有动画。
- * [content] 是展开后的内容，[collapsed] 是收着时标题行下面露出的部分。图片组（[ImageGallery]）也是这张卡片。
- */
+/** 聊天里的可折叠卡片（图片组 [ImageGallery]）：分组卡（Miuix [Card]）里一个卡片头一级的可折叠块（[FoldBlock]），点标题行收起或展开，高度变化有动画。 */
 @Composable
 fun WorkCard(
     icon: ImageVector,
     title: String,
-    active: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
-    expandable: Boolean = true,
-    dynamicTitle: (@Composable () -> String)? = null,
-    trailing: (@Composable () -> Unit)? = null,
-    collapsed: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(modifier = modifier.fillMaxWidth()) {
         FoldBlock(
-            open = expandable && expanded,
+            open = expanded,
             level = FoldHeaderLevel.Card,
             header = {
-                FoldHeaderRow(
-                    icon = icon,
-                    title = dynamicTitle?.invoke() ?: title,
-                    expanded = expanded.takeIf { expandable },
-                    onClick = if (expandable) onToggle else null,
-                    active = active,
-                    trailing = trailing?.let { { it() } },
-                )
+                FoldHeaderRow(icon = icon, title = title, expanded = expanded, onClick = onToggle)
             },
             content = content,
         )
-        if (collapsed != null) {
-            AnimatedVisibility(
-                visible = !expanded || !expandable,
-                enter = FoldEnter,
-                exit = FoldExit,
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) { collapsed() }
-            }
-        }
     }
 }
 
 /**
- * 一组连续的思考与工具调用：默认折叠成一行摘要，点开是逐步的时间线（[expandedByDefault] 时一开始就展开）。 给了 [onOpenSubagent]
+ * 一组连续的思考与工具调用，不画外框：默认折叠成左对齐的一行摘要（下面露出思考预览和改了哪些文件），点开是逐步的时间轴（[WorkTimeline]）。 给了 [onOpenSubagent]
  * 时，点启动步骤进入子代理页。带图的启动步骤先展开，进入子代理的链接放在详情里。
  */
 @Composable
@@ -641,71 +622,105 @@ fun WorkGroup(
     liveThinkingText: ((ThinkingStep) -> String)? = null,
 ) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(expandedByDefault) }
-    var pendingExpandStepId by remember(item.id) { mutableStateOf<String?>(null) }
+    val folds = rememberWorkFolds(item.id)
     val running = item.steps.lastOrNull { it.running }
     val toolCount = item.steps.count { it is ToolStep }
-    val pureThinking = toolCount == 0
     val singleFinishedThinking =
         (item.steps.singleOrNull() as? ThinkingStep)?.takeIf { !it.running }
     val expandable =
-        !pureThinking ||
+        toolCount > 0 ||
             running != null ||
             item.steps.any { it is ThinkingStep && it.text.isNotBlank() }
-    val hasChanges = remember(item.steps) { item.steps.any { it is ToolStep && it.diff != null } }
-    WorkCard(
-        icon = workIcon(running, pureThinking),
-        title = "",
-        expandable = expandable,
-        dynamicTitle = {
-            rememberWorkGroupTitle(
-                expanded = expanded,
-                running = running,
-                toolCount = toolCount,
-                singleFinishedThinking = singleFinishedThinking,
-                liveThinkingText = liveThinkingText,
-            )
-        },
-        active = running != null,
-        expanded = expanded,
-        onToggle = { expanded = !expanded },
-        modifier = modifier.padding(horizontal = inset, vertical = 4.dp),
-        trailing = running?.let { { StepElapsedLabel(it) } },
-        collapsed = {
-            CollapsedThinkingSection(
-                steps = item.steps,
-                running = running,
-                toolCount = toolCount,
-                hasFollowingChanges = hasChanges,
-                onExpand = { stepId ->
-                    if (singleFinishedThinking == null && stepId != null) {
-                        pendingExpandStepId = stepId
-                    }
-                    expanded = true
-                },
-            )
-            CollapsedFileChanges(item.steps, onShowAll = { expanded = true })
-        },
-    ) {
-        Column {
-            WorkCardDivider()
+    val open = expandable && expanded
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 4.dp)) {
+        WorkSummaryRow(
+            title =
+                rememberWorkGroupTitle(
+                    expanded = expanded,
+                    running = running,
+                    toolCount = toolCount,
+                    singleFinishedThinking = singleFinishedThinking,
+                    liveThinkingText = liveThinkingText,
+                ),
+            running = running,
+            expanded = expanded.takeIf { expandable },
+            onToggle = { expanded = !expanded },
+        )
+        AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
             if (singleFinishedThinking != null && singleFinishedThinking.text.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                WorkStepDetail(singleFinishedThinking, singleFinishedThinking.text)
-            } else {
-                Spacer(Modifier.height(4.dp))
-                item.steps.forEach { step ->
-                    WorkStepRow(
-                        step = step,
-                        onOpenSubagent = onOpenSubagent,
-                        liveThinkingText = liveThinkingText,
-                        expandRequested = pendingExpandStepId == step.id,
-                        onExpandConsumed = {
-                            if (pendingExpandStepId == step.id) pendingExpandStepId = null
-                        },
+                Box(Modifier.padding(bottom = 8.dp)) {
+                    WorkStepDetail(
+                        singleFinishedThinking,
+                        singleFinishedThinking.text,
+                        StepPlace.Timeline,
                     )
                 }
+            } else {
+                WorkTimeline(item.steps, folds, onOpenSubagent, liveThinkingText)
             }
         }
+        AnimatedVisibility(visible = !open, enter = FoldEnter, exit = FoldExit) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                CollapsedThinkingSection(
+                    steps = item.steps,
+                    running = running,
+                    toolCount = toolCount,
+                    onExpand = { stepId ->
+                        if (stepId != null) folds.set(stepId, true)
+                        expanded = true
+                    },
+                )
+                CollapsedFileChanges(
+                    item.steps,
+                    onShowAll = {
+                        folds.openChanges(item.steps)
+                        expanded = true
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** 工作组的一行摘要：左对齐的灰字，箭头紧跟在后面；在跑时前面是当前这一步的图标，后面是用时。 */
+@Composable
+private fun WorkSummaryRow(
+    title: String,
+    running: WorkStep?,
+    expanded: Boolean?,
+    onToggle: () -> Unit,
+) {
+    val press =
+        if (expanded == null) Modifier
+        else
+            Modifier.clip(SquircleShape(ZetaCorner.Control))
+                .clickable(
+                    onClickLabel = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
+                    onClick = onToggle,
+                )
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).then(press),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (running != null) {
+            Icon(
+                imageVector = workIcon(running),
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                tint = MiuixTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
+            color = rememberWorkInk().muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).breathing(running != null),
+        )
+        if (running != null) StepElapsedLabel(running)
+        if (expanded != null) Chevron(expanded)
     }
 }
 
@@ -714,7 +729,6 @@ private fun CollapsedThinkingSection(
     steps: List<WorkStep>,
     running: WorkStep?,
     toolCount: Int,
-    hasFollowingChanges: Boolean,
     onExpand: (String?) -> Unit,
 ) {
     if (running is ThinkingStep) return
@@ -749,7 +763,6 @@ private fun CollapsedThinkingSection(
         text = text,
         maxLines = if (pure) 3 else 1,
         showIcon = !pure,
-        bottomPadding = if (hasFollowingChanges) 8.dp else 10.dp,
         onClick = { onExpand(stepId) },
     )
 }
@@ -759,7 +772,6 @@ private fun CollapsedThinkingPreview(
     text: String,
     maxLines: Int,
     showIcon: Boolean,
-    bottomPadding: Dp,
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -777,7 +789,7 @@ private fun CollapsedThinkingPreview(
         modifier =
             Modifier.fillMaxWidth()
                 .clickable(onClickLabel = Strings.chatExpand(), onClick = onClick)
-                .padding(start = 14.dp, end = 14.dp, bottom = bottomPadding),
+                .padding(bottom = 8.dp),
         verticalAlignment = if (showIcon) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -996,30 +1008,40 @@ private fun stripThinkingBlockPrefixes(line: String): String {
     return s
 }
 
-fun workIcon(running: WorkStep?, pureThinking: Boolean = false): ImageVector =
+fun workIcon(running: WorkStep?): ImageVector =
     when (running) {
         is ToolStep -> running.look.iconVector()
-        null -> if (pureThinking) ZetaIcons.Lightbulb else MiuixSymbolIcons.SelectAll
+        null -> MiuixSymbolIcons.SelectAll
         else -> ZetaIcons.Lightbulb
     }
 
+/** 数字助理浮窗里平铺的一步，展开状态自己记。 */
 @Composable
-fun WorkStepRow(
-    step: WorkStep,
-    onOpenSubagent: ((String) -> Unit)?,
-    liveThinkingText: ((ThinkingStep) -> String)? = null,
-    expandRequested: Boolean = false,
-    onExpandConsumed: (() -> Unit)? = null,
-) {
-    if (step is ToolStep && step.diff != null) return FileEditStepRow(step, step.diff)
-    val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
+fun WorkStepRow(step: WorkStep, onOpenSubagent: ((String) -> Unit)?) {
     var expanded by rememberSaveable(step.id) { mutableStateOf(false) }
-    if (expandRequested) {
-        LaunchedEffect(step.id) {
-            expanded = true
-            onExpandConsumed?.invoke()
-        }
+    WorkStepRow(
+        step = step,
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        onOpenSubagent = onOpenSubagent,
+        place = StepPlace.Flat,
+    )
+}
+
+@Composable
+internal fun WorkStepRow(
+    step: WorkStep,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onOpenSubagent: ((String) -> Unit)?,
+    place: StepPlace,
+    headerModifier: Modifier = Modifier,
+    liveThinkingText: ((ThinkingStep) -> String)? = null,
+) {
+    if (step is ToolStep && step.diff != null) {
+        return FileEditStepRow(step, step.diff, expanded, onExpandedChange, place, headerModifier)
     }
+    val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     val summary = stepSummary(step)
     val detail = rememberWorkStepDetail(step, expanded, liveThinkingText)
     val images = (step as? ToolStep)?.images.orEmpty()
@@ -1036,16 +1058,19 @@ fun WorkStepRow(
             rememberHasLiveCommandOutput(liveConversation, step.id)
     FoldBlock(
         open = expanded && (hasStaticBody || hasLiveOutputBody),
+        bodyStart = place.bodyStart,
         header = {
-            WorkStepHeader(
-                step,
-                summary,
-                images.isNotEmpty(),
-                expanded,
-                filePath,
-                subagent.takeIf { images.isEmpty() },
-            ) {
-                expanded = !expanded
+            CopyPathMenu(path = filePath) {
+                WorkStepHeaderRow(
+                    step = step,
+                    summary = summary,
+                    expandable = summary.expandable || images.isNotEmpty() || filePath.isNotBlank(),
+                    expanded = expanded,
+                    subagent = subagent.takeIf { images.isEmpty() },
+                    place = place,
+                    modifier = headerModifier,
+                    onToggle = { onExpandedChange(!expanded) },
+                )
             }
         },
     ) {
@@ -1053,8 +1078,8 @@ fun WorkStepRow(
             LinkText(Strings.chatViewSubagentSteps(), onClick = { subagent(step.id) })
         }
         if (filePath.isNotBlank()) FilePathBar(path = filePath, inset = 0.dp)
-        if (detail.isNotBlank()) WorkStepDetail(step, detail)
-        if (liveConversation != null) LiveCommandOutputSection(liveConversation, step.id)
+        if (detail.isNotBlank()) WorkStepDetail(step, detail, place)
+        if (liveConversation != null) LiveCommandOutputSection(liveConversation, step.id, place)
         images.forEach { image -> ChatImage(image) }
     }
 }
@@ -1085,7 +1110,11 @@ private fun rememberHasLiveCommandOutput(conversation: Conversation, stepId: Str
 }
 
 @Composable
-private fun LiveCommandOutputSection(conversation: Conversation, stepId: String) {
+private fun LiveCommandOutputSection(
+    conversation: Conversation,
+    stepId: String,
+    place: StepPlace,
+) {
     val outputState =
         remember(conversation, stepId) { derivedStateOf { conversation.tasks.outputs[stepId] } }
     val liveOutput = whileStarted { outputState.value } ?: return
@@ -1096,6 +1125,7 @@ private fun LiveCommandOutputSection(conversation: Conversation, stepId: String)
         text = text,
         totalBytes = liveOutput.totalBytes,
         truncated = liveOutput.truncated,
+        place = place,
     )
 }
 
@@ -1104,10 +1134,11 @@ private fun LiveCommandOutputBlock(
     text: String,
     totalBytes: Long,
     truncated: Boolean,
+    place: StepPlace,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SmallNote(TaskLabels.outputHeader(totalBytes, truncated))
-        MonoBlock(text, containerColor = cardSurfaceColor(), tail = true)
+        MonoBlock(text, containerColor = place.backdrop(), tail = true)
     }
 }
 
@@ -1177,27 +1208,32 @@ private fun toolDetail(presented: String, result: String?): String = buildString
         }
 }
 
+/** 内嵌块衬着的底色：聊天里直接在页面底色上，浮窗里在卡片上。 */
 @Composable
-private fun WorkStepHeader(
-    step: WorkStep,
-    summary: StepSummary,
-    hasImages: Boolean,
-    expanded: Boolean,
-    filePath: String,
-    subagent: ((String) -> Unit)?,
-    onToggle: () -> Unit,
-) {
-    CopyPathMenu(path = filePath) {
-        WorkStepHeaderRow(
-            step = step,
-            summary = summary,
-            expandable = summary.expandable || hasImages || filePath.isNotBlank(),
-            expanded = expanded,
-            subagent = subagent,
-            onToggle = onToggle,
-        )
+private fun StepPlace.backdrop(): Color =
+    if (this == StepPlace.Flat) cardSurfaceColor() else baseSurfaceColor()
+
+/** 时间轴上的标题：合并行里的一项只留文件名，目录另成灰字。 */
+internal fun StepPlace.stepTitle(title: String, filePath: String): String =
+    if (this == StepPlace.Nested && filePath.isNotBlank()) pathName(filePath) else title
+
+internal fun StepPlace.stepHint(step: ToolStep): String =
+    when {
+        this == StepPlace.Flat -> ""
+        step.filePath.isNotBlank() -> pathDir(step.filePath)
+        else -> step.look.hint
     }
-}
+
+@Composable
+internal fun StepPlace.titleColor(step: WorkStep): Color =
+    if (this == StepPlace.Timeline && step is ToolStep) rememberWorkInk().title
+    else Color.Unspecified
+
+@Composable
+internal fun StepPlace.iconTint(step: WorkStep): Color =
+    if (this != StepPlace.Flat && step is ToolStep && step.status == ToolStatus.Failed)
+        MiuixTheme.colorScheme.error
+    else Color.Unspecified
 
 @Composable
 private fun WorkStepHeaderRow(
@@ -1206,11 +1242,17 @@ private fun WorkStepHeaderRow(
     expandable: Boolean,
     expanded: Boolean,
     subagent: ((String) -> Unit)?,
+    place: StepPlace,
+    modifier: Modifier,
     onToggle: () -> Unit,
 ) {
     FoldHeaderRow(
-        icon = summary.icon,
-        title = summary.title,
+        icon = summary.icon.takeIf { place != StepPlace.Nested },
+        title = place.stepTitle(summary.title, (step as? ToolStep)?.filePath.orEmpty()),
+        hint = (step as? ToolStep)?.let(place::stepHint).orEmpty(),
+        titleColor = place.titleColor(step),
+        iconTint = place.iconTint(step),
+        modifier = modifier,
         expanded = expanded.takeIf { subagent == null && expandable },
         onClick =
             when {
@@ -1222,7 +1264,7 @@ private fun WorkStepHeaderRow(
         active = step.running,
         onClickLabel = if (subagent != null) Strings.chatViewSubagentSteps() else null,
     ) {
-        ToolStatusTrail(step)
+        ToolStatusTrail(step, place)
         if (step is ToolStep && step.look.phoneTool == BrowserTools.NAME) BrowserStepButton()
         if (subagent != null) SubagentOpener()
     }
@@ -1238,9 +1280,13 @@ private fun rememberStepElapsed(step: WorkStep): String? {
 
 @Composable
 internal fun StepElapsedLabel(step: WorkStep) {
-    val elapsed = rememberStepElapsed(step) ?: return
+    rememberStepElapsed(step)?.let { ElapsedText(it) }
+}
+
+@Composable
+internal fun ElapsedText(text: String) {
     Text(
-        text = elapsed,
+        text = text,
         style =
             MiuixTheme.textStyles.footnote1.copy(
                 fontSize = 12.sp,
@@ -1253,25 +1299,27 @@ internal fun StepElapsedLabel(step: WorkStep) {
 }
 
 @Composable
-private fun ToolStatusTrail(step: WorkStep) {
-    if (step is ThinkingStep) {
-        StepElapsedLabel(step)
+internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
+    val tool = step as? ToolStep
+    if (tool?.status != ToolStatus.Failed) return StepElapsedLabel(step)
+    val elapsed = rememberStepElapsed(tool)
+    if (place == StepPlace.Flat) {
+        StatusDotLabel(
+            StatusTone.Error,
+            if (elapsed != null) "${Strings.chatFailed()} · $elapsed" else Strings.chatFailed(),
+            Modifier.padding(start = 8.dp),
+            mutedText = true,
+        )
         return
     }
-    val tool = step as? ToolStep ?: return
-    when (tool.status) {
-        ToolStatus.Running,
-        ToolStatus.Success -> StepElapsedLabel(tool)
-        ToolStatus.Failed -> {
-            val elapsed = rememberStepElapsed(tool)
-            StatusDotLabel(
-                StatusTone.Error,
-                if (elapsed != null) "${Strings.chatFailed()} · $elapsed" else Strings.chatFailed(),
-                Modifier.padding(start = 8.dp),
-                mutedText = true,
-            )
-        }
-    }
+    Text(
+        text = Strings.chatFailed(),
+        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+        color = MiuixTheme.colorScheme.error,
+        maxLines = 1,
+        modifier = Modifier.padding(start = 8.dp),
+    )
+    if (elapsed != null) ElapsedText(elapsed)
 }
 
 @Composable
@@ -1285,7 +1333,7 @@ private fun SubagentOpener() {
 }
 
 @Composable
-private fun WorkStepDetail(step: WorkStep, detail: String) {
+private fun WorkStepDetail(step: WorkStep, detail: String, place: StepPlace) {
     if (step is ThinkingStep) {
         TextSelectionContainer(Modifier.fillMaxWidth()) {
             StaticMarkdown(
@@ -1295,6 +1343,6 @@ private fun WorkStepDetail(step: WorkStep, detail: String) {
             )
         }
     } else {
-        MonoBlock(detail, containerColor = cardSurfaceColor())
+        MonoBlock(detail, containerColor = place.backdrop())
     }
 }

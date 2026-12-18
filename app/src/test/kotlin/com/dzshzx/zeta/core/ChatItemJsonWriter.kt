@@ -136,6 +136,8 @@ private fun JsonObjectBuilder.putLook(look: ToolLook) {
     if (look.titleCode.isNotEmpty()) put("title_code", look.titleCode)
     look.titleArgs?.let { put("title_args", it) }
     if (look.phoneTool.isNotEmpty()) put("phone_tool", look.phoneTool)
+    if (look.act.isNotEmpty()) put("act", look.act)
+    if (look.hint.isNotEmpty()) put("hint", look.hint)
     look.phoneArgs?.let { put("phone_args", it) }
     if (look.path.isNotEmpty()) put("path", look.path)
     if (look.hasDetail) put("has_detail", true)
