@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
@@ -366,8 +367,11 @@ func TestAgyPluginUpdateRollsBackOnInstallFailure(t *testing.T) {
 			}
 			return []byte(`{}`), nil
 		case "install":
-			// 模拟安装中途残留半成品并遭遇断网 + 客户端取消上下文
-			write(t, filepath.Join(plugDir, "partial.tmp"), "broken")
+			// 模拟安装中途残留只读子目录半成品并遭遇断网 + 客户端取消上下文
+			write(t, filepath.Join(plugDir, "ro-dir", "partial.tmp"), "broken")
+			if err := os.Chmod(filepath.Join(plugDir, "ro-dir"), 0o555); err != nil {
+				t.Fatal(err)
+			}
 			cancel()
 			return nil, rawError("network dropped mid-install")
 		case "disable":
@@ -382,8 +386,8 @@ func TestAgyPluginUpdateRollsBackOnInstallFailure(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "network dropped mid-install") {
 		t.Fatalf("安装失败应返回原始错误，实得：%v", err)
 	}
-	if _, statErr := os.Stat(filepath.Join(plugDir, "partial.tmp")); !errors.Is(statErr, os.ErrNotExist) {
-		t.Fatalf("回滚后不应残留半成品文件 partial.tmp：%v", statErr)
+	if _, statErr := os.Stat(filepath.Join(plugDir, "ro-dir", "partial.tmp")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("回滚后不应残留只读半成品文件 partial.tmp：%v", statErr)
 	}
 	if got, readErr := os.ReadFile(filepath.Join(plugDir, "sub", "data.txt")); readErr != nil || string(got) != "keep-me" {
 		t.Fatalf("回滚后原文件内容丢失：got=%q err=%v", got, readErr)
@@ -430,6 +434,34 @@ func TestAgyPluginUpdateRollsBackOnInstallFailure(t *testing.T) {
 	}
 	if gotTarget, err := os.Readlink(symPlug); err != nil || gotTarget != targetReal {
 		t.Fatalf("符号链接插件回滚失败：target=%q err=%v", gotTarget, err)
+	}
+
+	// 回滚同时失败（恢复禁用状态失败）时应返回本地化 *locales.Error 且不丢失回滚失败原因。
+	runAgyPluginCmd = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		switch args[0] {
+		case "list":
+			return []byte(`{"plugins":[{"name":"demo","enabled":false,"path":"rel-plugins/demo"}]}`), nil
+		case "uninstall":
+			return []byte(`{}`), nil
+		case "install":
+			return nil, locales.Err("cfgTimeout")
+		case "disable":
+			return nil, rawError("config locked")
+		}
+		return []byte(`{}`), nil
+	}
+	relPlug := filepath.Join(home, "rel-plugins", "demo")
+	write(t, filepath.Join(relPlug, ".git", "config"), "[remote \"origin\"]\n\turl = https://example.com/org/rel.git\n")
+	_, err = s.UpdatePlugin(context.Background(), "demo")
+	locErr, ok := errors.AsType[*locales.Error](err)
+	if !ok {
+		t.Fatalf("回滚失败应返回 *locales.Error，实得 %T: %v", err, err)
+	}
+	if zh := locErr.In("zh-Hans"); !strings.Contains(zh, "回滚原插件失败") || !strings.Contains(zh, "config locked") {
+		t.Fatalf("中文回滚报错缺少原因：%q", zh)
+	}
+	if en := locErr.In("en"); !strings.Contains(en, "failed to roll back original plugin") || !strings.Contains(en, "config locked") {
+		t.Fatalf("英文回滚报错缺少原因：%q", en)
 	}
 }
 

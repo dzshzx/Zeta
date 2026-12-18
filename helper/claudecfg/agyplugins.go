@@ -5,8 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,6 +89,9 @@ func resolveAgyPluginDir(home, name, rawPath string) string {
 	}
 	if rest, ok := strings.CutPrefix(pluginDir, "~/"); ok {
 		return resolve(home, rest)
+	}
+	if !filepath.IsAbs(pluginDir) {
+		return resolve(home, pluginDir)
 	}
 	return pluginDir
 }
@@ -188,7 +191,7 @@ func (s *Store) agyUpdatePlugin(ctx context.Context, name string) ([]AgyPlugin, 
 			}
 		}
 		if rollbackErr != nil {
-			return fmt.Errorf("%w (rollback failed: %v)", cause, rollbackErr)
+			return locales.Err("cfgPluginRollbackFailed", "cause", locales.ErrArg(cause), "reason", locales.ErrArg(rollbackErr))
 		}
 		return cause
 	}
@@ -280,7 +283,7 @@ func (b *agyPluginBackup) restore() error {
 	if b == nil {
 		return nil
 	}
-	if err := os.RemoveAll(b.origPath); err != nil {
+	if err := removeAllWritable(b.origPath); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(b.origPath), 0o755); err != nil {
@@ -297,8 +300,40 @@ func (b *agyPluginBackup) restore() error {
 
 func (b *agyPluginBackup) cleanup() {
 	if b != nil && b.tempDir != "" {
-		_ = os.RemoveAll(b.tempDir)
+		_ = removeAllWritable(b.tempDir)
 	}
+}
+
+func removeAllWritable(path string) error {
+	err := os.RemoveAll(path)
+	if err == nil {
+		return nil
+	}
+	info, statErr := os.Lstat(path)
+	if statErr != nil {
+		if errors.Is(statErr, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if !info.IsDir() {
+		return err
+	}
+	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			_ = os.Chmod(p, 0o700)
+			return nil
+		}
+		if d.IsDir() {
+			if fi, infoErr := d.Info(); infoErr == nil {
+				_ = os.Chmod(p, fi.Mode().Perm()|0o700)
+			} else {
+				_ = os.Chmod(p, 0o700)
+			}
+		}
+		return nil
+	})
+	return os.RemoveAll(path)
 }
 
 func copyDirTree(src, dst string) error {

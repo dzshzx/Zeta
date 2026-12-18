@@ -1662,6 +1662,10 @@
   "@cfgPluginNoRemote": {
     "description": "Antigravity 插件更新出错：插件目录缺少 Git 远端 origin 地址，拒绝卸载。"
   },
+  "cfgPluginRollbackFailed": "{cause}（回滚原插件失败：{reason}）",
+  "@cfgPluginRollbackFailed": {
+    "description": "Antigravity 插件更新失败且回滚原目录或恢复禁用状态也失败时的报错，cause 是更新失败原因，reason 是回滚失败原因。"
+  },
   "cfgSidecarIDEmpty": "sidecar ID 不能为空",
   "@cfgSidecarIDEmpty": {
     "description": "Antigravity Sidecar 管理出错：ID 为空。"

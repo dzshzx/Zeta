@@ -411,6 +411,7 @@
   "cfgPluginTargetEmpty": "Plugin install target can't be empty",
   "cfgCodexPluginNeedMarketplace": "Codex plugins must use the name@marketplace format to update",
   "cfgPluginNoRemote": "No Git remote URL found for plugin {name}; local or non-Git plugins can't be updated automatically",
+  "cfgPluginRollbackFailed": "{cause} (failed to roll back original plugin: {reason})",
   "cfgSidecarIDEmpty": "Sidecar ID can't be empty",
   "chatToolRunCommand": "Run command",
   "chatToolRead": "Read {name}",

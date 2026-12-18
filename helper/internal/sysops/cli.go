@@ -80,8 +80,8 @@ func (t *CLITool) runScript(parent context.Context, home string, timeout time.Du
 	err := cmd.Run()
 	text := strings.TrimSpace(out.String())
 	if ctx.Err() != nil {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return text, -1, context.Canceled
+		if parent.Err() != nil {
+			return text, -1, parent.Err()
 		}
 		return text, -1, timeoutErr()
 	}
@@ -97,8 +97,8 @@ func (t *CLITool) version(ctx context.Context, home string) (string, error) {
 		return "", err
 	}
 	out, code, err := t.runScript(ctx, home, cliVersionTimeout, t.Script, nil, func() error { return context.DeadlineExceeded }, "--version")
-	if errors.Is(err, context.Canceled) {
-		return "", err
+	if ctx.Err() != nil {
+		return "", ctx.Err()
 	}
 	if err != nil || code != 0 || out == "" {
 		return "", nil
