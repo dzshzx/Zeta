@@ -100,7 +100,9 @@ internal fun AgentListRow(
                                 color =
                                     statusTextColor(
                                         statusTone?.takeUnless {
-                                            it == StatusTone.Neutral || it == StatusTone.Disabled
+                                            it == StatusTone.Neutral ||
+                                                it == StatusTone.Disabled ||
+                                                it == StatusTone.Success
                                         },
                                         secondary,
                                     ),

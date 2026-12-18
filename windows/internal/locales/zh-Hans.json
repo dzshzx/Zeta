@@ -3479,20 +3479,6 @@
   "@tasksStateEnded": {
     "description": "任务的状态：别的结束情形。"
   },
-  "tasksSummaryStopping": "{kind} · {elapsed}",
-  "@tasksSummaryStopping": {
-    "description": "任务列表里一行的说明：正在停止的任务。",
-    "placeholders": {
-      "kind": {
-        "type": "String",
-        "example": "监视器"
-      },
-      "elapsed": {
-        "type": "String",
-        "example": "1 小时 40 分"
-      }
-    }
-  },
   "tasksSummaryRunning": "{kind} · {elapsed}",
   "@tasksSummaryRunning": {
     "description": "任务列表里一行的说明：运行中的任务。",
@@ -6887,10 +6873,6 @@
         "example": "2"
       }
     }
-  },
-  "inspectorEnded": "已结束",
-  "@inspectorEnded": {
-    "description": "右侧会话详情轨后台运行白卡在无运行中项目时的状态标签。"
   },
   "inspectorViewAgentTree": "查看多代理执行树",
   "@inspectorViewAgentTree": {

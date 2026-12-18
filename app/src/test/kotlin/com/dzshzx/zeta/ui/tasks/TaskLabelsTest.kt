@@ -91,30 +91,22 @@ class TaskLabelsTest {
 
     @Test
     fun elapsedOrNullGuardsTimestampsAndDropsRunningPrefix() {
-        var nowReads = 0
-        val readNow = {
-            nowReads++
-            125_000L
-        }
-        assertNull(TaskLabels.elapsedOrNull(task(TaskKind.Command), readNow))
+        assertNull(TaskLabels.elapsedOrNull(task(TaskKind.Command), 125_000L))
         assertNull(
             TaskLabels.elapsedOrNull(
                 task(TaskKind.Command, state = TaskState.Completed)
                     .copy(startedAt = 1_000L, endedAt = null),
-                readNow,
+                125_000L,
             ),
         )
-        assertEquals(0, nowReads)
 
         val running = task(TaskKind.Command).copy(startedAt = 10_000L)
-        assertEquals("1 分 55 秒", TaskLabels.elapsedOrNull(running, readNow))
-        assertEquals(1, nowReads)
+        assertEquals("1 分 55 秒", TaskLabels.elapsedOrNull(running, 125_000L))
 
         val completed =
             task(TaskKind.Command, state = TaskState.Completed)
                 .copy(startedAt = 1_000L, endedAt = 7_000L)
-        assertEquals("用时 6 秒", TaskLabels.elapsedOrNull(completed, readNow))
-        assertEquals(1, nowReads)
+        assertEquals("用时 6 秒", TaskLabels.elapsedOrNull(completed, 125_000L))
     }
 
     @Test

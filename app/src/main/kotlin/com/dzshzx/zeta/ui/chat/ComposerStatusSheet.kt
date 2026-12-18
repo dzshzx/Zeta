@@ -106,10 +106,6 @@ internal data class AgentTiming(
     val waiting: Boolean,
     val startedAt: Long,
     val endedAt: Long,
-    val completed: Boolean,
-    val statusCode: String = "",
-    val stopping: Boolean = false,
-    val killed: Boolean = false,
 )
 
 @Immutable
@@ -486,43 +482,49 @@ private fun agentRootRow(root: ChatAgentTreeRoot): SheetRow {
     val active = root.ongoing
     val waiting = active && root.status == "waiting"
     val running = active && !waiting
+    val tone =
+        if (!active && root.status == "running") StatusTone.Neutral
+        else agentNodeTextTone(root.status)
     val status =
-        if (!active && (root.status == "running" || root.status == "waiting"))
-            Strings.tasksStateEnded()
-        else root.statusText
+        agentGroupedRowStatus(
+            activeGroup = active,
+            statusCode = root.status,
+            statusText = root.statusText,
+            ongoing = active,
+            waiting = waiting,
+            killed = root.killed,
+            tone = tone,
+        )
     return SheetRow(
         title = title,
         detail = if (active) root.activity.singleLine().takeIf { it != title }.orEmpty() else "",
         status = status,
-        statusTone =
-            if (!active && root.status == "running") StatusTone.Neutral
-            else agentNodeTextTone(root.status),
+        statusTone = tone,
         dotTone = agentNodeDotTone(root.status),
         breathing = running,
         target = SheetTarget.Subagent(root.id),
-        agent =
-            AgentTiming(
-                root.id,
-                active,
-                waiting,
-                root.startedAt,
-                root.endedAt,
-                root.status == "completed",
-                statusCode = root.status,
-                killed = root.killed,
-            ),
+        agent = AgentTiming(root.id, active, waiting, root.startedAt, root.endedAt),
     )
 }
 
 private fun agentTaskRow(task: BackgroundTask): SheetRow {
     val title = TaskLabels.title(task)
     val tone = taskStateTone(task.state) ?: StatusTone.Neutral
+    val status =
+        agentGroupedRowStatus(
+            activeGroup = task.running,
+            statusCode = task.state.name.lowercase(),
+            statusText = TaskLabels.state(task),
+            ongoing = task.running,
+            stopping = task.stopping,
+            tone = tone,
+        )
     return SheetRow(
         title = title,
         detail =
             if (task.running) task.progress.orEmpty().singleLine().takeIf { it != title }.orEmpty()
             else "",
-        status = TaskLabels.state(task),
+        status = status,
         statusTone = tone,
         dotTone = tone,
         breathing = task.running,
@@ -534,9 +536,6 @@ private fun agentTaskRow(task: BackgroundTask): SheetRow {
                 false,
                 task.startedAt,
                 task.endedAt ?: 0,
-                task.state == TaskState.Completed,
-                statusCode = task.state.name.lowercase(),
-                stopping = task.stopping,
             ),
     )
 }
@@ -597,25 +596,13 @@ private fun AgentGroup(
         rows.take(limit).forEach { row ->
             val a = requireNotNull(row.agent)
             val time = agentTimeText(a.startedAt, a.endedAt, active)
-            val status =
-                agentGroupedRowStatus(
-                    activeGroup = active,
-                    statusCode = a.statusCode,
-                    statusText = row.status,
-                    ongoing = active,
-                    waiting = a.waiting,
-                    stopping = a.stopping,
-                    killed = a.killed,
-                    hasAlert =
-                        row.statusTone == StatusTone.Error || row.statusTone == StatusTone.Warning,
-                )
             AgentListRow(
                 id = a.id,
                 title = row.title,
                 preview = row.detail,
                 trailing = time,
-                status = status,
-                statusTone = row.statusTone.takeUnless { it == StatusTone.Success },
+                status = row.status,
+                statusTone = row.statusTone,
                 onClick = { onOpen(row.target) },
             )
         }

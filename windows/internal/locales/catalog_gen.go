@@ -10119,22 +10119,6 @@ func (msgs Messages) TasksStateEnded() string {
 	return Catalog.Format(msgs.locale, "tasksStateEnded", nil)
 }
 
-// TasksSummaryStopping says "{kind} · {elapsed}"
-// in the language the app shows.
-//
-// 任务列表里一行的说明：正在停止的任务。
-func TasksSummaryStopping(kind string, elapsed string) string {
-	return i18n.Say(func(l string) string { return In(l).TasksSummaryStopping(kind, elapsed) })
-}
-
-// TasksSummaryStopping says "{kind} · {elapsed}"
-// in the language of msgs.
-//
-// 任务列表里一行的说明：正在停止的任务。
-func (msgs Messages) TasksSummaryStopping(kind string, elapsed string) string {
-	return Catalog.Format(msgs.locale, "tasksSummaryStopping", map[string]any{"kind": kind, "elapsed": elapsed})
-}
-
 // TasksSummaryRunning says "{kind} · {elapsed}"
 // in the language the app shows.
 //
@@ -20151,22 +20135,6 @@ func SubagentsBackground(count int) string {
 // 输入框上方可展开的后台代理数量。
 func (msgs Messages) SubagentsBackground(count int) string {
 	return Catalog.Format(msgs.locale, "subagentsBackground", map[string]any{"count": count})
-}
-
-// InspectorEnded says "已结束"
-// in the language the app shows.
-//
-// 右侧会话详情轨后台运行白卡在无运行中项目时的状态标签。
-func InspectorEnded() string {
-	return i18n.Say(func(l string) string { return In(l).InspectorEnded() })
-}
-
-// InspectorEnded says "已结束"
-// in the language of msgs.
-//
-// 右侧会话详情轨后台运行白卡在无运行中项目时的状态标签。
-func (msgs Messages) InspectorEnded() string {
-	return Catalog.Format(msgs.locale, "inspectorEnded", nil)
 }
 
 // InspectorViewAgentTree says "查看多代理执行树"

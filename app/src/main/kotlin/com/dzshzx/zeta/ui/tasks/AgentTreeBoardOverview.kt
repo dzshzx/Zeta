@@ -18,6 +18,7 @@ import com.dzshzx.zeta.ui.components.AgentSectionTitle
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.agentGroupedRowStatus
 import com.dzshzx.zeta.ui.components.agentTimeText
+import com.dzshzx.zeta.ui.components.agentUngroupedRowStatus
 import com.dzshzx.zeta.ui.components.alertSeverityTone
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
@@ -210,18 +211,26 @@ private fun AgentTreeNodeRow(
     val tone = alertSeverityTone(node.alertSeverity) ?: hubBoardTone(node.tone)
     val rawStatus = node.displayStatusText.ifBlank { node.statusText.ifBlank { node.status } }
     val status =
-        agentGroupedRowStatus(
-            grouped = grouped,
-            activeGroup = node.branchActive,
-            statusCode = node.status,
-            statusText = rawStatus,
-            ongoing = node.ongoing,
-            killed = node.killed,
-            hasAlert =
-                node.alertSeverity.isNotBlank() ||
-                    tone == StatusTone.Error ||
-                    tone == StatusTone.Warning,
-        )
+        if (grouped) {
+            agentGroupedRowStatus(
+                activeGroup = node.branchActive,
+                statusCode = node.status,
+                statusText = rawStatus,
+                ongoing = node.ongoing,
+                killed = node.killed,
+                tone = tone,
+                hasAlert = node.alertSeverity.isNotBlank(),
+            )
+        } else {
+            agentUngroupedRowStatus(
+                statusCode = node.status,
+                statusText = rawStatus,
+                ongoing = node.ongoing,
+                killed = node.killed,
+                tone = tone,
+                hasAlert = node.alertSeverity.isNotBlank(),
+            )
+        }
     val preview = node.detailText.ifBlank { secondary }
     val meta =
         listOf(secondary.takeUnless { it == preview }.orEmpty(), node.metaLine)
@@ -234,7 +243,7 @@ private fun AgentTreeNodeRow(
         trailing = time,
         modifier = modifier.padding(start = (indentLevel * 16).dp),
         status = status,
-        statusTone = tone.takeUnless { it == StatusTone.Success },
+        statusTone = tone,
         meta = meta,
         tag = tag,
         onClick = if (node.id.isNotBlank()) ({ onOpenNode(node.id) }) else null,
