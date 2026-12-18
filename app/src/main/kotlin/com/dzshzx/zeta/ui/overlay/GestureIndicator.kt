@@ -124,11 +124,8 @@ internal object GestureIndicator {
     }
 
     fun dismiss() {
-        synchronized(stateLock) {
-            generation++
-            visibleUntil = 0L
-        }
-        main.post { actives.toList().forEach(::finish) }
+        synchronized(stateLock) { invalidateLocked() }
+        main.post(::finishAll)
     }
 
     /** 截图兜底期间成对隐藏手势指示：隐藏期间跳过新指示并让已排队的旧指示失效。任意线程可调用。 */
@@ -137,8 +134,7 @@ internal object GestureIndicator {
             synchronized(stateLock) {
                 if (hidden) {
                     captureHideCount++
-                    generation++
-                    visibleUntil = 0L
+                    invalidateLocked()
                     true
                 } else {
                     if (captureHideCount > 0) captureHideCount--
@@ -146,22 +142,28 @@ internal object GestureIndicator {
                 }
             }
         if (shouldClear) {
-            main.post { actives.toList().forEach(::finish) }
+            main.post(::finishAll)
         }
     }
 
     /** 服务断开：收掉所有指示。在主线程上调用。 */
     fun release() {
-        synchronized(stateLock) {
-            generation++
-            visibleUntil = 0L
-            captureHideCount = 0
-        }
+        synchronized(stateLock) { invalidateLocked(resetCaptureHide = true) }
+        finishAll()
+    }
+
+    private fun invalidateLocked(resetCaptureHide: Boolean = false) {
+        generation++
+        visibleUntil = 0L
+        if (resetCaptureHide) captureHideCount = 0
+    }
+
+    private fun finishAll() {
         actives.toList().forEach(::finish)
     }
 
     private fun isCurrentGeneration(token: Long): Boolean =
-        synchronized(stateLock) { captureHideCount == 0 && token == generation }
+        synchronized(stateLock) { token == generation }
 
     private fun params(width: Int, height: Int, x: Int, y: Int) =
         WindowManager.LayoutParams(

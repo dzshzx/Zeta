@@ -186,8 +186,6 @@ type TurnView struct {
 	Duration string `json:"duration"`
 	Cost     string `json:"cost"`
 	Detail   string `json:"detail"`
-	TTFT     string `json:"ttft,omitempty"`
-	Speed    string `json:"speed,omitempty"`
 }
 
 func usageView(u usage.Usage, earlier int, busy, supportsAutoCompact bool, locale string, modelLists ...[]chat.ModelOption) UsageView {
@@ -218,33 +216,42 @@ func usageView(u usage.Usage, earlier int, busy, supportsAutoCompact bool, local
 		}
 	}
 	var turnStats map[string]string
-	for _, t := range u.Turns {
-		if t.TurnID == "" || (t.InFlight && busy) {
-			continue
+	firstShown := max(0, len(u.Turns)-usageTurnsShown)
+	for i := len(u.Turns) - 1; i >= 0; i-- {
+		t := u.Turns[i]
+		shown := i >= firstShown
+		var duration string
+		if shown && t.DurationMs != nil {
+			duration = tasks.FormatElapsedIn(locale, *t.DurationMs)
 		}
-		if stats := comp.FormatTurnStats(locale, t); stats != "" {
-			if turnStats == nil {
-				turnStats = make(map[string]string, len(u.Turns))
+		if t.TurnID != "" && !(t.InFlight && busy) {
+			if _, exists := turnStats[t.TurnID]; !exists {
+				var stats string
+				if shown {
+					noDur := t
+					noDur.DurationMs = nil
+					stats = cmp.Or(comp.FormatTurnStats(locale, noDur), duration)
+				} else {
+					stats = comp.FormatTurnStats(locale, t)
+				}
+				if stats != "" {
+					if turnStats == nil {
+						turnStats = make(map[string]string, len(u.Turns))
+					}
+					turnStats[t.TurnID] = stats
+				}
 			}
-			turnStats[t.TurnID] = stats
+		}
+		if shown {
+			out.Turns = append(out.Turns, TurnView{
+				N:        i + 1,
+				Duration: duration,
+				Cost:     comp.FormatCost(t.CostUSD, t.CostEstimated),
+				Detail:   comp.FormatTurnDetail(locale, t, showCacheRead, showCacheWrite),
+			})
 		}
 	}
 	out.TurnStats = turnStats
-	for i := len(u.Turns) - 1; i >= max(0, len(u.Turns)-usageTurnsShown); i-- {
-		t := u.Turns[i]
-		ttft, speed := comp.FormatTurnMetrics(locale, t)
-		v := TurnView{
-			N:      i + 1,
-			Cost:   comp.FormatCost(t.CostUSD, t.CostEstimated),
-			Detail: comp.FormatTurnDetail(locale, t, showCacheRead, showCacheWrite),
-			TTFT:   ttft,
-			Speed:  speed,
-		}
-		if t.DurationMs != nil {
-			v.Duration = tasks.FormatElapsedIn(locale, *t.DurationMs)
-		}
-		out.Turns = append(out.Turns, v)
-	}
 	return out
 }
 

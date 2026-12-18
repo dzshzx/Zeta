@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"slices"
@@ -138,11 +139,14 @@ func (c *Conversation) receive(p *process, line []byte) {
 		m.phase = awaitingStart
 	}
 	now := c.deps.now()
-	c.usage.SetLiveTurnID(c.latestUserTurnID())
+	if bytes.Contains(line, []byte(`"result"`)) {
+		c.usage.SetLiveTurnID(c.latestUserTurnID())
+	}
+	prevTID := c.usage.LiveCodexTurnID()
 	if c.usage.ObserveAt(line, now) {
 		c.changed()
 	}
-	if tid := c.usage.LiveCodexTurnID(); tid != "" {
+	if tid := c.usage.LiveCodexTurnID(); tid != "" && (tid != prevTID || bytes.Contains(line, []byte(`"codex_usage"`)) || bytes.Contains(line, []byte(`"codex_turn_id"`))) {
 		c.bindCodexTurnID(tid)
 	}
 	if c.tasks.Observe(line, now) {
@@ -876,12 +880,18 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 	return true
 }
 
-func (c *Conversation) setLastUserForkAnchor(anchor string) {
+func (c *Conversation) lastUserItem() (int, *transcript.Item) {
 	for i := len(c.r.Items) - 1; i >= 0; i-- {
 		if isUser(c.r.Items[i]) {
-			c.r.Items[i].ForkAnchor = anchor
-			return
+			return i, c.r.Items[i]
 		}
+	}
+	return -1, nil
+}
+
+func (c *Conversation) setLastUserForkAnchor(anchor string) {
+	if _, it := c.lastUserItem(); it != nil {
+		it.ForkAnchor = anchor
 	}
 }
 
@@ -1001,10 +1011,8 @@ func (c *Conversation) endTurn(outcome string) {
 }
 
 func (c *Conversation) latestUserTurnID() string {
-	for i := len(c.r.Items) - 1; i >= 0; i-- {
-		if it := c.r.Items[i]; it.Kind == transcript.KindUser {
-			return cmp.Or(it.TurnID, it.ID)
-		}
+	if _, it := c.lastUserItem(); it != nil {
+		return cmp.Or(it.TurnID, it.ID)
 	}
 	return ""
 }
@@ -1013,18 +1021,12 @@ func (c *Conversation) bindCodexTurnID(tid string) {
 	if tid == "" {
 		return
 	}
-	var last *transcript.Item
-	for i := len(c.r.Items) - 1; i >= 0; i-- {
-		if it := c.r.Items[i]; it.Kind == transcript.KindUser {
-			last = it
-			break
-		}
-	}
-	if last == nil || last.TurnID == tid || last.TurnID != "" {
+	lastIdx, last := c.lastUserItem()
+	if last == nil || last.TurnID != "" {
 		return
 	}
-	for i := len(c.r.Items) - 1; i >= 0; i-- {
-		if it := c.r.Items[i]; it.Kind == transcript.KindUser && it.TurnID == tid {
+	for i := lastIdx - 1; i >= 0; i-- {
+		if it := c.r.Items[i]; isUser(it) && it.TurnID == tid {
 			it.SetTurnID("")
 		}
 	}

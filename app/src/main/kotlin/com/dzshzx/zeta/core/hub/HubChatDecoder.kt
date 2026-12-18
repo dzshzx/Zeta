@@ -468,8 +468,6 @@ internal object HubChatDecoder {
             duration = wire.duration,
             cost = wire.cost,
             detail = wire.detail,
-            ttft = wire.ttft,
-            speed = wire.speed,
         )
 
     private fun toAllowAll(wire: AllowAllWire): AllowAll =

@@ -566,7 +566,7 @@ func (b *timelineBuilder) consumeThreadSettings(raw json.RawMessage) {
 }
 
 func (b *timelineBuilder) consumeTokenCount(ts int64, raw json.RawMessage) {
-	if !fsutil.HasAny(raw, `"token_count"`, `"task_started"`, `"turn_aborted"`, `"task_complete"`) {
+	if !fsutil.HasAny(raw, `"task_started"`, `"turn_aborted"`, `"task_complete"`) && !(b.collectUsage && bytes.Contains(raw, []byte(`"token_count"`))) {
 		return
 	}
 	var ev eventMsgPayload

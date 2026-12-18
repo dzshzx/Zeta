@@ -74,7 +74,8 @@ func finishShell(ref *stepRef, text string, at int64) {
 	var said locales.Msg
 	raw, _ := tagged(text, "bash-exit-code")
 	code, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 32)
-	switch failed := err == nil && code != 0; {
+	failed := err == nil && code != 0
+	switch {
 	case failed && output == "":
 		said = locales.M("stepShellNoOutputExit", "code", strconv.FormatInt(code, 10))
 	case failed:
@@ -83,7 +84,7 @@ func finishShell(ref *stepRef, text string, at int64) {
 		said = locales.M("stepShellNoOutput")
 	}
 	var exitCode *int
-	if err == nil && code != 0 {
+	if failed {
 		status = ToolFailed
 		c := int(code)
 		exitCode = &c

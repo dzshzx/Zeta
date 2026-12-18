@@ -95,10 +95,6 @@ class HubToolLookWireTest {
         val conv =
             HubChatDecoder.decodeDelta(ZetaHubProtocol.decodeDelta(raw)).conversations.single()
         val usage = conv.state.usage
-        assertEquals("1.2 秒", usage.turns[0].ttft)
-        assertEquals("42 tok/s", usage.turns[0].speed)
-        assertEquals("", usage.turns[1].ttft)
-        assertEquals("", usage.turns[1].speed)
         assertEquals(mapOf("u1" to "3 秒", "codex-t2" to "1.2 秒 · 42 tok/s"), usage.turnStats)
         val user = conv.itemChanges.single().items.single() as UserItem
         assertEquals("codex-t2", user.turnId)

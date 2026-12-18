@@ -91,7 +91,6 @@ internal object Notifier {
         bigText: String? = null,
         silent: Boolean = false,
     ) {
-        val privacy = LockPrivacy.alert()
         post(
             context,
             tag = null,
@@ -101,13 +100,9 @@ internal object Notifier {
             open = conversationOpen(context, key),
             bigText = bigText,
             silent = silent,
-            lockedTitle = privacy.title,
-            lockedText = privacy.text,
+            lockPrivacy = LockPrivacy.alert(),
         )
     }
-
-    internal fun isScreenLocked(context: Context, forceLocked: Boolean = false): Boolean =
-        ScreenLock.isLocked(context, forceLocked)
 
     /** 锁屏公开版本通知：只展示通用状态文案，不泄露对话标题、步骤或确认详情。 */
     internal fun publicNotification(
@@ -189,8 +184,7 @@ internal object Notifier {
         bigText: String? = null,
         silent: Boolean = false,
         channel: String = CHANNEL_ALERT,
-        lockedTitle: String? = null,
-        lockedText: String? = null,
+        lockPrivacy: LockPrivacy? = null,
     ) {
         if (
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
@@ -207,14 +201,14 @@ internal object Notifier {
                 .apply {
                     if (!bigText.isNullOrBlank())
                         setStyle(Notification.BigTextStyle().bigText(bigText))
-                    if (lockedTitle != null && lockedText != null) {
+                    if (lockPrivacy != null) {
                         setVisibility(Notification.VISIBILITY_PRIVATE)
                             .setPublicVersion(
                                 publicNotification(
                                     context = context,
                                     channel = channel,
-                                    title = lockedTitle,
-                                    text = lockedText,
+                                    title = lockPrivacy.title,
+                                    text = lockPrivacy.text,
                                     open = open,
                                     silent = silent,
                                 ),
@@ -255,8 +249,7 @@ internal fun Notification.Builder.applyLockPrivacy(
     context: Context,
     channel: String,
     locked: Boolean,
-    lockedTitle: String,
-    lockedText: String,
+    privacy: LockPrivacy,
     open: PendingIntent? = null,
     silent: Boolean = false,
 ): Notification.Builder =
@@ -268,8 +261,8 @@ internal fun Notification.Builder.applyLockPrivacy(
                 Notifier.publicNotification(
                     context,
                     channel,
-                    lockedTitle,
-                    lockedText,
+                    privacy.title,
+                    privacy.text,
                     open = open,
                     silent = silent,
                 ),
@@ -346,7 +339,7 @@ class AgentService : Service() {
 
     private fun show(
         state: StatusNotice,
-        locked: Boolean = Notifier.isScreenLocked(this),
+        locked: Boolean = ScreenLock.isLocked(this),
         lockRefresh: Boolean = false,
     ) {
         lastShownLocked = locked
@@ -369,7 +362,7 @@ class AgentService : Service() {
 
     internal fun notification(
         state: StatusNotice,
-        locked: Boolean = Notifier.isScreenLocked(this),
+        locked: Boolean = ScreenLock.isLocked(this),
         lockRefresh: Boolean = false,
     ): Notification {
         val manager = getSystemService(NotificationManager::class.java)
@@ -407,8 +400,7 @@ class AgentService : Service() {
                     context = this,
                     channel = Notifier.CHANNEL_ALERT,
                     locked = locked,
-                    lockedTitle = privacy.title,
-                    lockedText = privacy.text,
+                    privacy = privacy,
                     open = open,
                     silent = quiet,
                 )
@@ -521,8 +513,7 @@ class AgentService : Service() {
                     context = this,
                     channel = Notifier.CHANNEL_SERVICE,
                     locked = locked,
-                    lockedTitle = privacy.title,
-                    lockedText = privacy.text,
+                    privacy = privacy,
                     open = open,
                     silent = true,
                 )
@@ -628,19 +619,21 @@ class AgentService : Service() {
         }
 
         /** 将 [FocusCoordinator] 归约出的 [state] 渲染到前台服务通知与唤醒锁；状态未变但服务活跃时仍重读锁屏态，防止冻结恢复漏广播。在主线程上调用。 */
-        internal fun update(context: Context, state: StatusNotice) {
+        internal fun update(
+            context: Context,
+            state: StatusNotice,
+            interactive: Boolean? = null,
+        ) {
             if (state == published) {
-                val service = instance
-                if (service != null && state.active) {
-                    val locked =
-                        ScreenLock.refresh(
-                            context,
-                            assumeUnlocked = ScreenLock.isMainActivityResumed(),
-                        )
-                    if (locked != service.lastShownLocked) {
-                        service.show(state, locked = locked, lockRefresh = true)
-                    }
-                }
+                val service = instance ?: return
+                if (!state.active) return
+                val locked =
+                    ScreenLock.refresh(
+                        context,
+                        assumeUnlocked = ScreenLock.isMainActivityResumed(),
+                        interactive = interactive,
+                    )
+                service.refreshForLockState(locked)
                 return
             }
             published = state

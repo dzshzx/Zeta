@@ -26,8 +26,6 @@ data class UsageTurnView(
     val duration: String = "",
     val cost: String = "",
     val detail: String = "",
-    val ttft: String = "",
-    val speed: String = "",
 )
 
 /** 界面直接消费的对话用量视图（中枢 `hub/mobile.UsageView`）：数值与明细已由中枢按当前界面语言格式化好。 */
