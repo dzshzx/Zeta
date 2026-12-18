@@ -30,28 +30,39 @@ func (m *Mux) Handle(prefix string, h Handler) {
 // 应答的先后因此不一定和请求一样。
 // 若 h 同时实现 ContextHandler，会为每个异步请求派生按连接跟踪的上下文，在客户端断开（Gone）或核心排空（Drain）时取消。
 func (m *Mux) HandleAsync(prefix string, h Handler) {
-	m.Handle(prefix, &async{Handler: h})
+	ch, _ := h.(ContextHandler)
+	m.Handle(prefix, &async{Handler: h, ctxHandler: ch})
 }
 
 type async struct {
 	Handler
-	mu       sync.Mutex
-	draining bool
-	inFlight int
-	nextID   uint64
-	byClient map[*Client]map[uint64]context.CancelFunc
-	wg       sync.WaitGroup
+	ctxHandler ContextHandler
+	mu         sync.Mutex
+	draining   bool
+	inFlight   int
+	nextID     uint64
+	byClient   map[*Client]map[uint64]context.CancelFunc
+	wg         sync.WaitGroup
+}
+
+func (a *async) untrackLocked(c *Client, reqID uint64) {
+	if m := a.byClient[c]; m != nil {
+		delete(m, reqID)
+		if len(m) == 0 {
+			delete(a.byClient, c)
+		}
+	}
 }
 
 func (a *async) Request(c *Client, r Request) (any, error) {
-	ch, withCtx := a.Handler.(ContextHandler)
+	withCtx := a.ctxHandler != nil
 	a.mu.Lock()
 	if a.draining {
 		a.mu.Unlock()
 		if withCtx {
 			return nil, context.Canceled
 		}
-		return a.call(c, r)
+		return a.call(nil, c, r)
 	}
 	var (
 		ctx    context.Context
@@ -59,10 +70,6 @@ func (a *async) Request(c *Client, r Request) (any, error) {
 		reqID  uint64
 	)
 	if withCtx {
-		if c != nil && c.Closed() {
-			a.mu.Unlock()
-			return nil, context.Canceled
-		}
 		ctx, cancel = context.WithCancel(context.Background())
 		a.nextID++
 		reqID = a.nextID
@@ -78,10 +85,7 @@ func (a *async) Request(c *Client, r Request) (any, error) {
 		// 先登记再复检 c.Closed()，与 serveClient 先 hangUp 再 Gone(c) 形成发布-检查屏障，
 		// 避免已断连客户的请求漏取消并残留在 byClient 中。
 		if c != nil && c.Closed() {
-			delete(m, reqID)
-			if len(m) == 0 {
-				delete(a.byClient, c)
-			}
+			a.untrackLocked(c, reqID)
 			a.mu.Unlock()
 			cancel()
 			return nil, context.Canceled
@@ -96,25 +100,14 @@ func (a *async) Request(c *Client, r Request) (any, error) {
 			a.mu.Lock()
 			a.inFlight--
 			if withCtx {
-				if m := a.byClient[c]; m != nil {
-					delete(m, reqID)
-					if len(m) == 0 {
-						delete(a.byClient, c)
-					}
-				}
+				a.untrackLocked(c, reqID)
 			}
 			a.mu.Unlock()
 			if cancel != nil {
 				cancel()
 			}
 		}()
-		var result any
-		var err error
-		if withCtx {
-			result, err = a.callContext(ctx, ch, c, r)
-		} else {
-			result, err = a.call(c, r)
-		}
+		result, err := a.call(ctx, c, r)
 		if c != nil {
 			c.Reply(r.ID, result, err)
 		}
@@ -122,24 +115,17 @@ func (a *async) Request(c *Client, r Request) (any, error) {
 	return Later, nil
 }
 
-func (a *async) call(c *Client, r Request) (result any, err error) {
+func (a *async) call(ctx context.Context, c *Client, r Request) (result any, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			log.Printf("%s panic: %v\n%s", r.Method, p, debug.Stack())
 			result, err = nil, fmt.Errorf("核心处理 %s 时出错：%v", r.Method, p)
 		}
 	}()
+	if a.ctxHandler != nil {
+		return a.ctxHandler.RequestContext(ctx, c, r)
+	}
 	return a.Handler.Request(c, r)
-}
-
-func (a *async) callContext(ctx context.Context, ch ContextHandler, c *Client, r Request) (result any, err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			log.Printf("%s panic: %v\n%s", r.Method, p, debug.Stack())
-			result, err = nil, fmt.Errorf("核心处理 %s 时出错：%v", r.Method, p)
-		}
-	}()
-	return ch.RequestContext(ctx, c, r)
 }
 
 func (a *async) Gone(c *Client) {

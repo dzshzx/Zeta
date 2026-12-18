@@ -92,29 +92,23 @@ func (t *CLITool) runScript(parent context.Context, home string, timeout time.Du
 	return text, 0, err
 }
 
-func (t *CLITool) Version(home string) string {
-	return t.VersionContext(context.Background(), home)
-}
-
-func (t *CLITool) VersionContext(ctx context.Context, home string) string {
+func (t *CLITool) version(ctx context.Context, home string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	out, code, err := t.runScript(ctx, home, cliVersionTimeout, t.Script, nil, func() error { return context.DeadlineExceeded }, "--version")
+	if errors.Is(err, context.Canceled) {
+		return "", err
+	}
 	if err != nil || code != 0 || out == "" {
-		return ""
+		return "", nil
 	}
-	return t.ParseVersion(out)
+	return t.ParseVersion(out), nil
 }
 
-func (t *CLITool) Status(home string) fsutil.Obj {
-	reply, _ := t.StatusContext(context.Background(), home)
-	return reply
-}
-
-func (t *CLITool) StatusContext(ctx context.Context, home string) (fsutil.Obj, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	ver := t.VersionContext(ctx, home)
-	if err := ctx.Err(); err != nil {
+func (t *CLITool) Status(ctx context.Context, home string) (fsutil.Obj, error) {
+	ver, err := t.version(ctx, home)
+	if err != nil {
 		return nil, err
 	}
 	reply := VersionReply(ver)
@@ -175,16 +169,16 @@ func (t *CLITool) runAction(ctx context.Context, home, lang string, isInstall bo
 		return nil, t.BusyErr()
 	}
 	defer t.mu.Unlock()
-	before := t.VersionContext(ctx, home)
-	if err := ctx.Err(); err != nil {
+	before, err := t.version(ctx, home)
+	if err != nil {
 		return nil, err
 	}
 	out, code, err := t.runScript(ctx, home, CLIUpdateTimeout, script, extraEnv, timeoutErr, args...)
 	if err != nil {
 		return nil, err
 	}
-	after := t.VersionContext(ctx, home)
-	if err := ctx.Err(); err != nil {
+	after, err := t.version(ctx, home)
+	if err != nil {
 		return nil, err
 	}
 	ok := code == 0
@@ -218,19 +212,11 @@ func (t *CLITool) runAction(ctx context.Context, home, lang string, isInstall bo
 	return reply, nil
 }
 
-func (t *CLITool) Update(home, lang string) (any, error) {
-	return t.UpdateContext(context.Background(), home, lang)
-}
-
-func (t *CLITool) UpdateContext(ctx context.Context, home, lang string) (any, error) {
+func (t *CLITool) Update(ctx context.Context, home, lang string) (any, error) {
 	return t.runAction(ctx, home, lang, false, nil, func() error { return locales.Err("errClaudeUpdateTimeout") }, t.Script, true, "update")
 }
 
-func (t *CLITool) Install(home, lang string) (any, error) {
-	return t.InstallContext(context.Background(), home, lang)
-}
-
-func (t *CLITool) InstallContext(ctx context.Context, home, lang string) (any, error) {
+func (t *CLITool) Install(ctx context.Context, home, lang string) (any, error) {
 	tmp, err := os.CreateTemp("", "zeta-cli-install-*.sh")
 	if err != nil {
 		return nil, err

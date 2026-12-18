@@ -159,7 +159,7 @@ echo "Installed codex 0.173.0"
 	if r := result(c, "system.agy_install", ""); r["ok"] != false || r["version"] != nil {
 		t.Fatalf("agy 装完不可运行不应报成功：%v", r)
 	}
-	if enRep, err := agyCLI.Install(e.Tilde(), "en"); err != nil {
+	if enRep, err := agyCLI.Install(context.Background(), e.Tilde(), "en"); err != nil {
 		t.Fatal(err)
 	} else if m := enRep.(obj); m["ok"] != false || !strings.Contains(asString(m["output"]), "executable could not be found") {
 		t.Fatalf("英文连接应返回英文提示：%v", m)
@@ -242,7 +242,7 @@ func TestSystemCLIInstallTimeoutKillsProcessGroupAndUnlocks(t *testing.T) {
 	agyCLI.InstallURL = srv.URL + "/hang.sh"
 	sysops.CLIUpdateTimeout = 200 * time.Millisecond
 	start := time.Now()
-	if _, err := agyCLI.Install(e.Tilde(), "zh-Hans"); err == nil {
+	if _, err := agyCLI.Install(context.Background(), e.Tilde(), "zh-Hans"); err == nil {
 		t.Fatal("卡住的安装脚本应触发超时错误")
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
@@ -252,7 +252,7 @@ func TestSystemCLIInstallTimeoutKillsProcessGroupAndUnlocks(t *testing.T) {
 	// 锁必须已释放，紧接着的调用不会报忙。
 	agyCLI.InstallURL = srv.URL + "/fast-fail.sh"
 	sysops.CLIUpdateTimeout = 5 * time.Second
-	rep, err := agyCLI.Install(e.Tilde(), "zh-Hans")
+	rep, err := agyCLI.Install(context.Background(), e.Tilde(), "zh-Hans")
 	if err != nil {
 		t.Fatalf("超时后互斥锁未释放：%v", err)
 	}
@@ -337,18 +337,6 @@ func TestOneShotCLIUpdateCancelsOnClientGoneAndDrain(t *testing.T) {
 	srvDone := make(chan error, 1)
 	go func() { srvDone <- srv.Serve(ctx, &mux, time.Hour) }()
 
-	waitFile := func(path string) {
-		t.Helper()
-		deadline := time.Now().Add(3 * time.Second)
-		for time.Now().Before(deadline) {
-			if _, err := os.Stat(path); err == nil {
-				return
-			}
-			time.Sleep(15 * time.Millisecond)
-		}
-		t.Fatalf("等待 %s 超时", path)
-	}
-
 	// 1. 客户端断开后应立即取消 system.cli_update 并释放更新锁，让 Mux 恢复空闲。
 	conn1, err := net.Dial("unix", sock)
 	if err != nil {
@@ -357,16 +345,9 @@ func TestOneShotCLIUpdateCancelsOnClientGoneAndDrain(t *testing.T) {
 	if _, err := conn1.Write([]byte("{\"id\":1,\"method\":\"system.cli_update\",\"harness\":\"agy\"}\n")); err != nil {
 		t.Fatal(err)
 	}
-	waitFile(startedFile)
+	waitFile(t, startedFile)
 	_ = conn1.Close()
-
-	deadline := time.Now().Add(3 * time.Second)
-	for !mux.Idle() && time.Now().Before(deadline) {
-		time.Sleep(15 * time.Millisecond)
-	}
-	if !mux.Idle() {
-		t.Fatal("客户端断开后 OneShotHandler 在途 system.cli_update 未取消退出")
-	}
+	waitFor(t, mux.Idle)
 
 	// 2. Serve 退出 Drain 时应立即取消在途 system.cli_update 而不卡死。
 	_ = os.Remove(startedFile)
@@ -378,7 +359,7 @@ func TestOneShotCLIUpdateCancelsOnClientGoneAndDrain(t *testing.T) {
 	if _, err := conn2.Write([]byte("{\"id\":2,\"method\":\"system.cli_update\",\"harness\":\"agy\"}\n")); err != nil {
 		t.Fatal(err)
 	}
-	waitFile(startedFile)
+	waitFile(t, startedFile)
 	cancelSrv()
 	select {
 	case err := <-srvDone:

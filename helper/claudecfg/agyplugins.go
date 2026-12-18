@@ -93,6 +93,14 @@ func resolveAgyPluginDir(home, name, rawPath string) string {
 	return pluginDir
 }
 
+func agyPluginRemote(home, name, rawPath string) (pluginDir, remoteURL string) {
+	if !isValidPluginCLIArg(strings.TrimSpace(name)) {
+		return "", ""
+	}
+	pluginDir = resolveAgyPluginDir(home, name, rawPath)
+	return pluginDir, readGitOriginURL(pluginDir)
+}
+
 func (s *Store) agyListPlugins(ctx context.Context) ([]AgyPlugin, error) {
 	meta, err := s.agyListPluginsRaw(ctx)
 	if err != nil {
@@ -101,8 +109,8 @@ func (s *Store) agyListPlugins(ctx context.Context) ([]AgyPlugin, error) {
 	out := make([]AgyPlugin, len(meta))
 	for i, m := range meta {
 		item := m.AgyPlugin
-		pluginDir := resolveAgyPluginDir(s.Home(), item.Name, m.Path)
-		item.Updatable = readGitOriginURL(pluginDir) != ""
+		_, remoteURL := agyPluginRemote(s.Home(), item.Name, m.Path)
+		item.Updatable = remoteURL != ""
 		out[i] = item
 	}
 	return out, nil
@@ -160,8 +168,7 @@ func (s *Store) agyUpdatePlugin(ctx context.Context, name string) ([]AgyPlugin, 
 	if !found {
 		wasDisabled = s.agyDisabledPlugins()[name]
 	}
-	pluginDir := resolveAgyPluginDir(s.Home(), name, rawPath)
-	remoteURL := readGitOriginURL(pluginDir)
+	pluginDir, remoteURL := agyPluginRemote(s.Home(), name, rawPath)
 	if remoteURL == "" {
 		return nil, locales.Err("cfgPluginNoRemote", "name", name)
 	}
@@ -173,31 +180,26 @@ func (s *Store) agyUpdatePlugin(ctx context.Context, name string) ([]AgyPlugin, 
 		return nil, err
 	}
 	defer backup.cleanup()
-	if _, err := runAgyPluginCmd(ctx, s.Home(), "uninstall", name); err != nil {
-		if backup != nil {
-			if _, statErr := os.Lstat(pluginDir); errors.Is(statErr, os.ErrNotExist) {
-				_ = backup.restore()
-				if wasDisabled {
-					_ = s.restoreAgyPluginDisabled(ctx, name)
-				}
-			}
-		}
-		return nil, err
-	}
-	if _, err := runAgyPluginCmd(ctx, s.Home(), "install", remoteURL); err != nil {
-		var rollbackErr error
-		if backup != nil {
-			rollbackErr = backup.restore()
-		}
+	rollback := func(cause error) error {
+		rollbackErr := backup.restore()
 		if wasDisabled {
 			if disErr := s.restoreAgyPluginDisabled(ctx, name); disErr != nil && rollbackErr == nil {
 				rollbackErr = disErr
 			}
 		}
 		if rollbackErr != nil {
-			return nil, fmt.Errorf("%w (rollback failed: %v)", err, rollbackErr)
+			return fmt.Errorf("%w (rollback failed: %v)", cause, rollbackErr)
+		}
+		return cause
+	}
+	if _, err := runAgyPluginCmd(ctx, s.Home(), "uninstall", name); err != nil {
+		if _, statErr := os.Lstat(pluginDir); errors.Is(statErr, os.ErrNotExist) {
+			return nil, rollback(err)
 		}
 		return nil, err
+	}
+	if _, err := runAgyPluginCmd(ctx, s.Home(), "install", remoteURL); err != nil {
+		return nil, rollback(err)
 	}
 	if wasDisabled {
 		if err := s.restoreAgyPluginDisabled(ctx, name); err != nil {
@@ -253,9 +255,14 @@ func backupAgyPluginDir(home, pluginDir string) (*agyPluginBackup, error) {
 	if !info.IsDir() {
 		return nil, nil
 	}
-	tempDir, err := os.MkdirTemp("", "zeta-agy-plugin-backup-*")
+	// 优先在配置根（同文件系统且不落入 plugins/ 扫描目录）建临时备份，使回滚时的 os.Rename 走 O(1) 同盘移动；
+	// 不可写时回退系统临时目录。
+	tempDir, err := os.MkdirTemp(agyConfigDir(home), ".zeta-agy-plugin-backup-*")
 	if err != nil {
-		return nil, err
+		tempDir, err = os.MkdirTemp("", "zeta-agy-plugin-backup-*")
+		if err != nil {
+			return nil, err
+		}
 	}
 	backupPath := filepath.Join(tempDir, "plugin")
 	if err := copyDirTree(cleaned, backupPath); err != nil {
@@ -299,7 +306,12 @@ func copyDirTree(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dst, info.Mode().Perm()|0o700); err != nil {
+	buf := make([]byte, 32<<10)
+	return copyDirTreeWithMode(src, dst, info.Mode().Perm(), buf)
+}
+
+func copyDirTreeWithMode(src, dst string, dirPerm os.FileMode, buf []byte) error {
+	if err := os.MkdirAll(dst, dirPerm|0o700); err != nil {
 		return err
 	}
 	entries, err := os.ReadDir(src)
@@ -309,12 +321,9 @@ func copyDirTree(src, dst string) error {
 	for _, entry := range entries {
 		srcPath := filepath.Join(src, entry.Name())
 		dstPath := filepath.Join(dst, entry.Name())
-		eInfo, err := os.Lstat(srcPath)
-		if err != nil {
-			return err
-		}
+		typ := entry.Type()
 		switch {
-		case eInfo.Mode()&os.ModeSymlink != 0:
+		case typ&os.ModeSymlink != 0:
 			target, err := os.Readlink(srcPath)
 			if err != nil {
 				return err
@@ -322,12 +331,20 @@ func copyDirTree(src, dst string) error {
 			if err := os.Symlink(target, dstPath); err != nil {
 				return err
 			}
-		case eInfo.IsDir():
-			if err := copyDirTree(srcPath, dstPath); err != nil {
+		case entry.IsDir():
+			info, err := entry.Info()
+			if err != nil {
 				return err
 			}
-		case eInfo.Mode().IsRegular():
-			if err := copyRegularFile(srcPath, dstPath, eInfo.Mode().Perm()); err != nil {
+			if err := copyDirTreeWithMode(srcPath, dstPath, info.Mode().Perm(), buf); err != nil {
+				return err
+			}
+		case typ.IsRegular():
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			if err := copyRegularFile(srcPath, dstPath, info.Mode().Perm(), buf); err != nil {
 				return err
 			}
 		}
@@ -335,7 +352,7 @@ func copyDirTree(src, dst string) error {
 	return nil
 }
 
-func copyRegularFile(src, dst string, perm os.FileMode) error {
+func copyRegularFile(src, dst string, perm os.FileMode, buf []byte) error {
 	in, err := os.Open(src)
 	if err != nil {
 		return err
@@ -345,7 +362,7 @@ func copyRegularFile(src, dst string, perm os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	_, copyErr := io.Copy(out, in)
+	_, copyErr := io.CopyBuffer(out, in, buf)
 	closeErr := out.Close()
 	if copyErr != nil {
 		return copyErr

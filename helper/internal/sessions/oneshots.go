@@ -41,27 +41,23 @@ type OneShotParams struct {
 var ErrBadRequest = errors.New("参数不合要求")
 
 var oneShots = map[string]func(ctx context.Context, e *harness.Env, p OneShotParams) (any, error){
-	"storage.scan":     noCtxOneShot(storageScanMethod),
-	"storage.sessions": noCtxOneShot(storageSessionsMethod),
-	"storage.clean":    noCtxOneShot(storageCleanMethod),
-	"files.ls":         noCtxOneShot(lsMethod),
-	"files.read":       noCtxOneShot(readMethod),
-	"files.stat":       noCtxOneShot(statMethod),
+	"storage.scan":     storageScanMethod,
+	"storage.sessions": storageSessionsMethod,
+	"storage.clean":    storageCleanMethod,
+	"files.ls":         lsMethod,
+	"files.read":       readMethod,
+	"files.stat":       statMethod,
 	"files.review": func(ctx context.Context, _ *harness.Env, p OneShotParams) (any, error) {
-		return gitreview.ReadContext(ctx, p.Review)
+		return gitreview.Read(ctx, p.Review)
 	},
-	"images.file":        noCtxOneShot(fileImageMethod),
-	"system.cpu":         noCtxOneShot(systemCPUMethod),
+	"images.file":        fileImageMethod,
+	"system.cpu":         systemCPUMethod,
 	"system.cli":         systemCLIMethod,
 	"system.cli_update":  systemCLIUpdateMethod,
 	"system.cli_install": systemCLIInstallMethod,
-	"system.harnesses":   noCtxOneShot(systemHarnessesMethod),
-	"diag.files":         noCtxOneShot(diagFilesMethod),
-	"diag.tail":          noCtxOneShot(diagTailMethod),
-}
-
-func noCtxOneShot(f func(e *harness.Env, p OneShotParams) (any, error)) func(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
-	return func(_ context.Context, e *harness.Env, p OneShotParams) (any, error) { return f(e, p) }
+	"system.harnesses":   systemHarnessesMethod,
+	"diag.files":         diagFilesMethod,
+	"diag.tail":          diagTailMethod,
 }
 
 func init() {
@@ -69,13 +65,13 @@ func init() {
 		name := h.Name()
 		tool := h.CLI()
 		oneShots["system."+name] = func(ctx context.Context, e *harness.Env, _ OneShotParams) (any, error) {
-			return tool.StatusContext(ctx, e.Tilde())
+			return tool.Status(ctx, e.Tilde())
 		}
 		oneShots["system."+name+"_update"] = func(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
-			return tool.UpdateContext(ctx, e.Tilde(), p.lang)
+			return tool.Update(ctx, e.Tilde(), p.lang)
 		}
 		oneShots["system."+name+"_install"] = func(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
-			return tool.InstallContext(ctx, e.Tilde(), p.lang)
+			return tool.Install(ctx, e.Tilde(), p.lang)
 		}
 	}
 }
@@ -111,35 +107,35 @@ func (OneShotHandler) Idle() bool        { return true }
 
 func keepIDs(ids []string) bool { return fsutil.AllOf(ids, fsutil.IsSessionID) }
 
-func storageScanMethod(e *harness.Env, p OneShotParams) (any, error) {
+func storageScanMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error) {
 	if !keepIDs(p.Keep) {
 		return nil, ErrBadRequest
 	}
 	return storage.Scan(e.StorageHostPaths(), harness.StorageProviders(), p.Keep), nil
 }
 
-func storageSessionsMethod(e *harness.Env, p OneShotParams) (any, error) {
+func storageSessionsMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error) {
 	if p.Project == "" || !keepIDs(p.Keep) {
 		return nil, ErrBadRequest
 	}
 	return storage.Sessions(e.StorageHostPaths(), harness.StorageProviders(), p.Project, p.Keep)
 }
 
-func storageCleanMethod(e *harness.Env, p OneShotParams) (any, error) {
+func storageCleanMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error) {
 	if !storage.Cleanable(harness.StorageProviders(), p.Kind) || !keepIDs(p.Keep) {
 		return nil, ErrBadRequest
 	}
 	return storage.Clean(e.StorageHostPaths(), harness.StorageProviders(), p.Kind, p.Keep), nil
 }
 
-func lsMethod(_ *harness.Env, p OneShotParams) (any, error) {
+func lsMethod(_ context.Context, _ *harness.Env, p OneShotParams) (any, error) {
 	if !strings.HasPrefix(p.Path, "/") {
 		return nil, ErrBadRequest
 	}
 	return files.ListPath(p.Path, p.DirsOnly)
 }
 
-func readMethod(e *harness.Env, p OneShotParams) (any, error) {
+func readMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error) {
 	path := p.Path
 	if e != nil {
 		path = e.ExpandUser(path)
@@ -153,7 +149,7 @@ func readMethod(e *harness.Env, p OneShotParams) (any, error) {
 	return files.ReadPreview(path, p.Bytes)
 }
 
-func statMethod(e *harness.Env, p OneShotParams) (any, error) {
+func statMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error) {
 	if p.Path == "" {
 		return nil, ErrBadRequest
 	}
@@ -164,38 +160,38 @@ func statMethod(e *harness.Env, p OneShotParams) (any, error) {
 	return files.StatFile(expand, p.Path)
 }
 
-func fileImageMethod(e *harness.Env, p OneShotParams) (any, error) {
+func fileImageMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error) {
 	if p.Path == "" {
 		return nil, ErrBadRequest
 	}
 	return files.FileImage(e.ExpandUser, p.Path)
 }
 
-func systemCPUMethod(_ *harness.Env, _ OneShotParams) (any, error) {
+func systemCPUMethod(_ context.Context, _ *harness.Env, _ OneShotParams) (any, error) {
 	return sysops.ReadHostCPU(), nil
 }
 
 func systemCLIMethod(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
-	return harness.For(p.Harness).CLI().StatusContext(ctx, e.Tilde())
+	return harness.For(p.Harness).CLI().Status(ctx, e.Tilde())
 }
 
 func systemCLIUpdateMethod(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
-	return harness.For(p.Harness).CLI().UpdateContext(ctx, e.Tilde(), p.lang)
+	return harness.For(p.Harness).CLI().Update(ctx, e.Tilde(), p.lang)
 }
 
 func systemCLIInstallMethod(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
-	return harness.For(p.Harness).CLI().InstallContext(ctx, e.Tilde(), p.lang)
+	return harness.For(p.Harness).CLI().Install(ctx, e.Tilde(), p.lang)
 }
 
-func systemHarnessesMethod(_ *harness.Env, _ OneShotParams) (any, error) {
+func systemHarnessesMethod(_ context.Context, _ *harness.Env, _ OneShotParams) (any, error) {
 	return sessionproto.HarnessesReply{Harnesses: harnessdef.Infos()}, nil
 }
 
-func diagFilesMethod(e *harness.Env, _ OneShotParams) (any, error) {
+func diagFilesMethod(_ context.Context, e *harness.Env, _ OneShotParams) (any, error) {
 	return sysops.ListDiagFiles(e.Hosts, e.DiagCache(), e.DebugLogSources()), nil
 }
 
-func diagTailMethod(e *harness.Env, p OneShotParams) (any, error) {
+func diagTailMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error) {
 	if !sysops.DiagReadable(e.Hosts, e.DiagCache(), e.DebugLogSources(), p.Path) {
 		return nil, ErrBadRequest
 	}
