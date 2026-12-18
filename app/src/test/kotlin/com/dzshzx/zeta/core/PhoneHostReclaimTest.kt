@@ -309,6 +309,18 @@ class PhoneHostReclaimTest {
         assertTrue(remoteScreen.alive && localScreen.alive)
     }
 
+    @Test
+    fun removingAHostDestroysOnlyTheScreensOfItsConversations() {
+        val goneScreen = parked("s-gone", "r-1").phone.openScreen()
+        val keptScreen = parked("s-kept", "r-2").phone.openScreen()
+
+        rt.conversations.removeHostsNotIn(setOf("r-2", rt.conversations.current.backend))
+        settle()
+        assertEquals("主机删了，上面的会话再也打不开", 1, goneScreen.closeCalls)
+        assertTrue(keptScreen.alive)
+        assertFalse(keptScreen.asleep.value)
+    }
+
     private companion object {
         const val LIMIT = PhoneHost.UNHELD_LIMIT_MS
         const val IDLE_SLEEP = 10 * 60_000L
