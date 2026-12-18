@@ -28,8 +28,6 @@ import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class McpHarness(
     val harness: String,
@@ -236,12 +234,6 @@ private fun McpHarnessRow(
                     !configured -> Strings.setupPhoneMcpNotConfigured()
                     upToDate -> Strings.setupPhoneMcpInstalledLatest()
                     else -> Strings.setupPhoneMcpNeedsUpdate()
-                },
-            summaryColor =
-                if (!missing && error.isNotBlank()) {
-                    BasicComponentDefaults.summaryColor(color = MiuixTheme.colorScheme.error)
-                } else {
-                    BasicComponentDefaults.summaryColor()
                 },
             endActions =
                 if (missing) null

@@ -383,7 +383,10 @@ private fun LazyListScope.subagentStepsContent(
     }
     if (tail) {
         item(key = "working") {
-            TypingRow(inset = LocalChatItemInsets.current.text)
+            TypingRow(
+                inset = LocalChatItemInsets.current.text,
+                contentDescription = Strings.chatWorking(),
+            )
         }
     }
 }

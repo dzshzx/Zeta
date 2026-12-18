@@ -4,11 +4,9 @@ import (
 	"context"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
-	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -219,21 +217,6 @@ func workflowMarkTone(m chat.WorkflowMark) widget.StatusTone {
 	}
 }
 
-func stripWorkflowStatusPrefix(summary string, prefixes ...string) string {
-	for _, p := range prefixes {
-		if p == "" {
-			continue
-		}
-		if summary == p {
-			return ""
-		}
-		if rest, ok := strings.CutPrefix(summary, p+" · "); ok {
-			return rest
-		}
-	}
-	return summary
-}
-
 func (a *Page) workflowAgentRow(l *widget.List, p *chatPane, key string, agent chat.WorkflowAgent, wide bool) {
 	k := widget.Of()
 	var onClick func()
@@ -280,24 +263,14 @@ func (a *Page) workflowRows(p *chatPane, runs []chat.WorkflowRun) {
 		return
 	}
 	lang := c.Locale()
-	ongoing := clientlocales.In(lang).RecordOngoing()
 	widget.Group(locales.WorkflowGroup(), "", func(l *widget.List) {
 		for _, r := range runs {
-			markText := r.Mark.Text(lang)
-			state, tone := markText, workflowMarkTone(r.Mark)
+			state, tone := r.Mark.Text(lang), workflowMarkTone(r.Mark)
 			if r.Stopping {
 				state, tone = locales.TasksStateStopping(), widget.StatusRunning
 			}
-			summary := stripWorkflowStatusPrefix(r.Now, markText, ongoing)
-			if r.Mark == chat.WorkflowRunning && r.Failures != "" {
-				if summary == "" {
-					summary = r.Failures
-				} else {
-					summary += " · " + r.Failures
-				}
-			}
 			l.Row(widget.Row{
-				Key: "workflow/" + r.ID, Title: r.Title, Summary: summary, SummaryMaxLines: 2, Arrow: true,
+				Key: "workflow/" + r.ID, Title: r.Title, Summary: r.EntrySummary(lang), SummaryMaxLines: 2, Arrow: true,
 				End: func() {
 					widget.StatusText(state, tone)
 				},

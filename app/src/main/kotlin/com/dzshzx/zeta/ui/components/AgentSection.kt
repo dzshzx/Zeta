@@ -59,10 +59,7 @@ internal fun AgentEmptyActiveNote(modifier: Modifier = Modifier) {
     )
 }
 
-/**
- * 非「进行中 / 已结束」分组（如协同/阶段分组）的子代理行状态归一化：
- * 保留正常状态显示，仅处理告警、已终止，以及失去活跃分支的残留 running/waiting。
- */
+/** 非「进行中 / 已结束」分组（如协同/阶段分组）的子代理行状态归一化： 保留正常状态显示，仅处理告警、已终止，以及失去活跃分支的残留 running/waiting。 */
 internal fun agentUngroupedRowStatus(
     statusCode: String,
     statusText: String,

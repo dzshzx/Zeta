@@ -291,6 +291,15 @@ func (r WorkflowRun) record(lang string) string {
 	if r.Mark != WorkflowDone {
 		parts = append(parts, r.Mark.Text(lang))
 	}
+	if detail := r.metrics(lang); detail != "" {
+		parts = append(parts, detail)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (r WorkflowRun) metrics(lang string) string {
+	msgs := locales.In(lang)
+	var parts []string
 	if r.Total > 0 {
 		parts = append(parts, msgs.WorkflowAgentCount(r.Total))
 	}
@@ -301,6 +310,27 @@ func (r WorkflowRun) record(lang string) string {
 		parts = append(parts, tasks.FormatElapsedIn(lang, r.EndedAt-r.StartedAt))
 	}
 	return strings.Join(parts, " · ")
+}
+
+// EntrySummary 返回工作流列表行的无状态前缀摘要：
+// 运行中有当前阶段时返回「阶段名 进度」（有失败时追加失败计数），其余运行态只返回失败计数或空；
+// 结束态返回子代理数、失败数与耗时，避免与行尾状态词重复。
+func (r WorkflowRun) EntrySummary(lang string) string {
+	if r.Running() {
+		summary := ""
+		if r.Current >= 0 && r.Current < len(r.Phases) {
+			p := r.Phases[r.Current]
+			summary = p.Title + " " + p.Progress
+		}
+		if r.Failures != "" {
+			if summary == "" {
+				return r.Failures
+			}
+			return summary + " · " + r.Failures
+		}
+		return summary
+	}
+	return r.metrics(lang)
 }
 
 // WorkflowPage 是一次工作流的页面：阶段连同各自的子代理，正在做的在最前、展开，做完的随后，没开始的在最后；

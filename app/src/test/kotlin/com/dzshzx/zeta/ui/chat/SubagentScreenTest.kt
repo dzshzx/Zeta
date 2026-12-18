@@ -432,5 +432,6 @@ class SubagentScreenTest : ComposeUiTest() {
         }
         compose.waitForIdle()
         compose.onAllNodesWithText(Strings.chatWorking()).assertCountEquals(0)
+        compose.onNodeWithContentDescription(Strings.chatWorking()).assertExists()
     }
 }

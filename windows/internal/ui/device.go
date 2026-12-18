@@ -248,6 +248,8 @@ func (a *App) checkConnectionRow(l *widget.List, x sshlink.Host) {
 	}
 	if !a.edit.checking && !a.edit.changing {
 		row.OnClick = func() { a.checkHost(x) }
+	} else if !a.edit.checking {
+		row.Disabled = true
 	}
 	l.Row(row)
 }

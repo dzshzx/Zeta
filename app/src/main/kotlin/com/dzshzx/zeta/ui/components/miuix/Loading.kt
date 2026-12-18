@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.IndicatorPace
@@ -100,9 +102,15 @@ fun TypingIndicator(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun TypingRow(text: String? = null, inset: Dp = 20.dp) {
+fun TypingRow(text: String? = null, inset: Dp = 20.dp, contentDescription: String? = null) {
+    val label = contentDescription?.takeIf { it.isNotBlank() && text.isNullOrBlank() }
     Row(
-        modifier = Modifier.padding(horizontal = inset, vertical = 10.dp),
+        modifier =
+            Modifier.padding(horizontal = inset, vertical = 10.dp)
+                .then(
+                    if (label != null) Modifier.semantics { this.contentDescription = label }
+                    else Modifier,
+                ),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

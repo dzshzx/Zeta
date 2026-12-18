@@ -276,7 +276,7 @@ func TestInspectorEndedBackgroundCardShowsFailedCount(t *testing.T) {
 		{"id":"cmd2","kind":"command","description":"npm run lint","state":"failed","started_at":%d,"ended_at":%d}
 	]`, at(14), at(14)+5000, at(14), at(14)+2000))
 	f.click(t, "显示摘要")
-	f.see(t, "后台运行", "2 个任务已结束 · 1 个失败")
+	f.see(t, "后台运行", "2 个任务已结束", "1 个失败")
 	f.notSee(t, "查看后台任务")
 }
 
