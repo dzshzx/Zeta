@@ -112,7 +112,7 @@ internal object ScreenToolDefs {
         val value = a.str("text").orEmpty()
         return when {
             value.isEmpty() -> Strings.phoneTitleClearField()
-            control?.password == true -> Strings.phoneTitleTypePassword()
+            control?.password == true || value == SECRET_MASK -> Strings.phoneTitleTypePassword()
             else -> Strings.phoneTitleType(value.clipLine(16))
         }
     }

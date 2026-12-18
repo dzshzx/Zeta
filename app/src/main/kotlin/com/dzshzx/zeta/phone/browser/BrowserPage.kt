@@ -6,6 +6,7 @@ import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.safeCut
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.phone.SECRET_MASK
 import java.net.URI
 import java.net.URLEncoder
 import kotlin.math.max
@@ -491,10 +492,12 @@ internal data class BrowserRequest(
                             ?: Strings.phoneBrowserElement(),
                     )
                 "type" ->
-                    Strings.phoneTitleBrowserType(
-                        BrowserPage.clip(input.str("text").orEmpty(), 24),
-                        (input.bool("submit") == true).toString(),
-                    )
+                    if (input.str("text") == SECRET_MASK) Strings.phoneTitleTypePassword()
+                    else
+                        Strings.phoneTitleBrowserType(
+                            BrowserPage.clip(input.str("text").orEmpty(), 24),
+                            (input.bool("submit") == true).toString(),
+                        )
                 "scroll" ->
                     if (element != null) Strings.phoneTitleBrowserScrollTo(element)
                     else Strings.phoneTitleBrowserScroll(input.str("direction").orEmpty())

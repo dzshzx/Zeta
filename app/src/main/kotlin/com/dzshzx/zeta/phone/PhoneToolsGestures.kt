@@ -17,6 +17,8 @@ import kotlinx.serialization.json.JsonPrimitive
 internal fun PhoneTools.act(
     a: JsonObject,
     settleMs: Long = 500,
+    /** 动完和动手前比一比，一模一样就提醒一句：只给做完一定看得出变化的动作用。 */
+    visible: Boolean = false,
     action: (Screen, MutableList<String>) -> String?,
 ): JsonObject {
     ready()?.let {
@@ -24,6 +26,7 @@ internal fun PhoneTools.act(
     }
     val screen = screen() ?: return toolFailure("找不到编号为 $display 的屏幕")
     val notes = ArrayList<String>()
+    val before = lastLines.takeIf { visible }
     val error =
         try {
             action(screen, notes)
@@ -49,7 +52,12 @@ internal fun PhoneTools.act(
             )
         }
     }
-    return observe(screenshot = a.bool("screenshot") == true, maxNodes = 60, notes = notes)
+    return observe(
+        screenshot = a.bool("screenshot") == true,
+        maxNodes = 60,
+        notes = notes,
+        before = before,
+    )
 }
 
 /** 当前屏幕上按文字、id 找控件。找不到抛 [Missing]；有几个一样好的时在 [notes] 里说一句，并说清用的是哪个。 */
@@ -93,7 +101,8 @@ internal fun PhoneTools.tap(
     val item =
         when (target) {
             is ControlTarget.Index ->
-                listed(target.index) ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
+                target(screen, target.index, notes)
+                    ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
             is ControlTarget.Find ->
                 locate(
                     screen,
@@ -102,7 +111,7 @@ internal fun PhoneTools.tap(
                     notes,
                 )
             else -> null
-        }
+        }?.let { reachable(it, touching = !canClick(it, longPressMs != null), notes) }
     val clickable = item?.takeIf { canClick(it, longPressMs != null) }
     if (clickable != null) {
         mark(screen, clickable.centerX, clickable.centerY, longPress = longPressMs != null)
@@ -144,12 +153,17 @@ private fun PhoneTools.multiTap(
     val (x, y) =
         when (target) {
             is ControlTarget.Index ->
-                listed(target.index)?.let { it.centerX to it.centerY }
+                target(screen, target.index, notes)
+                    ?.let { reachable(it, touching = true, notes) }
+                    ?.let { it.centerX to it.centerY }
                     ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
             is ControlTarget.Find ->
-                locate(screen, target.selector, ControlPurpose.TAP, notes).let {
-                    it.centerX to it.centerY
-                }
+                reachable(
+                        locate(screen, target.selector, ControlPurpose.TAP, notes),
+                        touching = true,
+                        notes,
+                    )
+                    .let { it.centerX to it.centerY }
             is ControlTarget.Point -> screen.toScreen(target.x) to screen.toScreen(target.y)
             ControlTarget.Unset -> return "要给出 node（控件编号）、match / id（按文字或 id 找控件），或者 x 和 y"
         }

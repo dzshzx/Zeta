@@ -176,6 +176,7 @@ func (s *Step) derive() {
 	if s.Kind != StepTool {
 		return
 	}
+	s.hideTypedSecret()
 	live := s.Look.LiveOutput
 	in := parseInputObject(s.Input)
 	s.Look = PresentLookMap(s.Name, in, "")
@@ -185,6 +186,10 @@ func (s *Step) derive() {
 
 func (s *Step) deriveResult() {
 	if s.Kind != StepTool {
+		return
+	}
+	if s.hideTypedSecret() {
+		s.derive()
 		return
 	}
 	if s.Status == ToolFailed && len(s.Images) == 0 {

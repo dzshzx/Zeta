@@ -73,9 +73,9 @@ private fun PhoneTools.skippedAction(a: JsonObject): JsonObject =
 private fun PhoneTools.screenTool(name: String, a: JsonObject): JsonObject =
     when (name) {
         "screen" -> look(a)
-        "tap" -> act(a) { screen, notes -> tapTimes(screen, a, notes) }
+        "tap" -> act(a, visible = true) { screen, notes -> tapTimes(screen, a, notes) }
         "long_press" ->
-            act(a) { screen, notes ->
+            act(a, visible = true) { screen, notes ->
                 tap(
                     screen,
                     a,
@@ -83,10 +83,11 @@ private fun PhoneTools.screenTool(name: String, a: JsonObject): JsonObject =
                     notes,
                 )
             }
-        "swipe" -> act(a) { screen, _ -> swipe(screen, a) }
+        "swipe" -> act(a, visible = true) { screen, _ -> swipe(screen, a) }
         "scroll" -> act(a, settleMs = 0) { screen, notes -> scroll(screen, a, notes) }
         "type_text" -> act(a) { screen, notes -> typeText(screen, a, notes) }
-        "press_key" -> act(a) { _, notes -> pressKey(a.str("key").orEmpty(), notes) }
+        "press_key" ->
+            act(a, visible = true) { _, notes -> pressKey(a.str("key").orEmpty(), notes) }
         "wait" -> waitFor(a)
         "open_app" -> openApp(a)
         "show_to_user" -> showToUser(a)

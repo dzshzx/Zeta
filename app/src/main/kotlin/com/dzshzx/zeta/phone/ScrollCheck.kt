@@ -74,8 +74,16 @@ internal data class Box(val left: Int, val top: Int, val right: Int, val bottom:
 /** 一次滑动：从 (x1, y1) 到 (x2, y2)。 */
 internal data class Stroke(val x1: Int, val y1: Int, val x2: Int, val y2: Int)
 
-/** 一个可滚动的控件，挑主列表用。[supports] 见 [ScrollPlan.supportRank]。 */
-internal data class ScrollCandidate(val area: Long, val supports: Int, val depth: Int)
+/** 一个可滚动的控件，挑主列表用。[supports] 见 [ScrollPlan.supportRank]，[can] 见 [ScrollPlan.canScroll]。 */
+internal data class ScrollCandidate(
+    val area: Long,
+    val supports: Int,
+    val depth: Int,
+    val can: Boolean? = null,
+)
+
+/** 控件外面的一层能滚的，由里到外排。[silent]：只说能滚，没报任何滚动动作，走向不明。 */
+internal data class ScrollOption(val supports: Int, val can: Boolean?, val silent: Boolean = false)
 
 /** 滚动之前、之后，控件在屏上的位置（拿来比内容有没有动）。[key] 是控件的 id、类名、文字、描述拼起来的。 */
 internal data class Anchor(val key: String, val x: Int, val y: Int)
@@ -207,13 +215,37 @@ internal object ScrollPlan {
         return if (action(actions, direction.opposite, horizontal) != null) false else null
     }
 
-    /** 几个可滚动的控件里挑主列表：面积最大的，再看对这个方向支持得好的，再看层级深的（里层的列表才真正在滚）。 */
-    fun best(candidates: List<ScrollCandidate>): Int? =
-        candidates.indices.maxWithOrNull(
+    /**
+     * 几个可滚动的控件里挑主列表：面积最大的，再看对这个方向支持得好的，再看层级深的（里层的列表才真正在滚）。
+     * 最大的那个已经到头时，换成不小于它一半、还能往这个方向滚的（外层的折叠头部收完了，接着滚里层的列表）。
+     */
+    fun best(candidates: List<ScrollCandidate>): Int? {
+        val order =
             compareBy<Int> { candidates[it].area }
+                .thenBy { candidates[it].can == true }
                 .thenBy { candidates[it].supports }
-                .thenBy { candidates[it].depth },
-        )
+                .thenBy { candidates[it].depth }
+        val largest = candidates.indices.maxWithOrNull(order) ?: return null
+        if (candidates[largest].can != false) return largest
+        return candidates.indices
+            .filter {
+                candidates[it].can == true && candidates[it].area * 2 >= candidates[largest].area
+            }
+            .maxWithOrNull(order) ?: largest
+    }
+
+    /**
+     * 控件外面几层能滚的（由里到外）里该滚哪一层。[self]：第一层就是指定的控件自己，它在这条轴上能滚时只滚它，到头了也不往外找。
+     * 否则取最近的还能滚的，其次是说不准的，再次是到了头的；都不在这条轴上时取第一层。
+     */
+    fun nearest(chain: List<ScrollOption>, self: Boolean = false): Int? {
+        if (chain.isEmpty()) return null
+        fun onAxis(o: ScrollOption) = o.supports > 0 || o.silent
+        if (self && onAxis(chain[0])) return 0
+        fun first(test: (ScrollOption) -> Boolean) =
+            chain.indices.firstOrNull { onAxis(chain[it]) && test(chain[it]) }
+        return first { it.can == true } ?: first { it.can == null } ?: first { true } ?: 0
+    }
 
     /**
      * 在 [area] 里滑一下，让内容往 [direction] 走：手指和内容方向相反（要看下面的内容，手指往上滑）。 竖着滑走在区域的横向正中，横着滑走在纵向正中。区域太小返回

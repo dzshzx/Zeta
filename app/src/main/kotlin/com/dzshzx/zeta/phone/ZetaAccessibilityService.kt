@@ -132,26 +132,60 @@ class ZetaAccessibilityService : AccessibilityService() {
 
     /** 某块屏幕最上层的应用窗口属于哪个包（状态栏、输入法这些系统窗口不算）。读不到返回 null。 */
     fun topApp(displayId: Int): String? {
-        val windows = runCatching { windowsOnAllDisplays.get(displayId) }.getOrNull().orEmpty()
         val top =
-            windows
+            windowsOn(displayId)
                 .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
                 .maxByOrNull { it.layer } ?: return null
         return runCatching { top.root?.packageName?.toString() }.getOrNull()
     }
 
     /** 某块屏幕上输入法键盘开着没有。 */
-    fun imeShown(displayId: Int): Boolean = runCatching {
+    fun imeShown(displayId: Int): Boolean =
+        windowsOn(displayId).any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+
+    /** 列控件时要读的窗口的根节点，最上层的在前：输入法键盘（一键一个控件，会挤掉应用的）和贴着屏幕上下边的系统条（状态栏、导航条）不算。 拉下来的通知栏盖住大半个屏，照样读。 */
+    internal fun appRoots(displayId: Int, screen: Box): List<AccessibilityNodeInfo> {
+        val skipped =
+            windowsOn(displayId)
+                .filter { window ->
+                    window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
+                        window.type == AccessibilityWindowInfo.TYPE_SYSTEM &&
+                            boundsOf(window).height() * 10 <= screen.height
+                }
+                .mapTo(HashSet()) { it.id }
+        return roots(displayId).filterNot { it.windowId in skipped }
+    }
+
+    /** ([x], [y]) 这一点上，比窗口 [windowId] 更靠上、会接走触摸的是输入法键盘还是别的应用窗口；Zeta 自己的悬浮层会让开，不算。 */
+    internal fun coverOf(displayId: Int, windowId: Int, x: Int, y: Int): Cover? {
+        val windows = windowsOn(displayId)
+        val own = windows.firstOrNull { it.id == windowId } ?: return null
+        val over =
+            windows.filter { it.layer > own.layer && boundsOf(it).contains(x, y) }.map { it.type }
+        return when {
+            AccessibilityWindowInfo.TYPE_APPLICATION in over -> Cover.Window
+            AccessibilityWindowInfo.TYPE_INPUT_METHOD in over -> Cover.Keyboard
+            else -> null
+        }
+    }
+
+    private fun windowsOn(displayId: Int): List<AccessibilityWindowInfo> = runCatching {
         windowsOnAllDisplays.get(displayId)
     }
         .getOrNull()
         .orEmpty()
-        .any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+
+    private fun boundsOf(window: AccessibilityWindowInfo) = Rect().also(window::getBoundsInScreen)
 
     private fun readRoots(displayId: Int, withOwnOverlays: Boolean): List<AccessibilityNodeInfo> {
-        val windows = runCatching { windowsOnAllDisplays.get(displayId) }.getOrNull().orEmpty()
-        return windows
-            .sortedByDescending { it.layer }
+        return windowsOn(displayId)
+            // 键盘排在最后：按文字找控件时先在应用里找，别找到键盘的键上
+            .sortedWith(
+                compareBy<AccessibilityWindowInfo> {
+                        it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
+                    }
+                    .thenByDescending { it.layer },
+            )
             .mapNotNull { window ->
                 val root = runCatching { window.root }.getOrNull() ?: return@mapNotNull null
                 root.takeUnless {
@@ -366,46 +400,82 @@ class ZetaAccessibilityService : AccessibilityService() {
             }
         }
 
+    /** 截屏的结果：图，或者因为最上面是安全窗口（应用不许截屏）而没有图。 */
+    internal class Capture(val bitmap: Bitmap?, val secure: Boolean = false)
+
+    fun screenshot(displayId: Int): Bitmap? = capture(displayId).bitmap
+
     /**
-     * 截一张屏，不含 Zeta 自己的悬浮层（胶囊、边缘光、触摸指示），Claude 看到的只有屏幕上的应用本身。
+     * 截一张屏，不含 Zeta 自己的悬浮层（胶囊、边缘光、触摸指示），Claude 看到的只有屏幕上的应用本身。最上面是安全窗口时不截，告诉调用方。
      *
      * 屏上有我们的悬浮层时，逐个窗口截（takeScreenshotOfWindow，Android 14 起），跳过自己的浮层再按层级拼起来；
      * 没有时直接整屏截。逐窗口拼不出来时，先请悬浮层都让开再整屏截。 系统限制两次截图的间隔，太快会失败一次，所以失败后稍等再试。
      */
-    fun screenshot(displayId: Int): Bitmap? {
+    internal fun capture(displayId: Int): Capture {
         var overlaid = false
         for (attempt in 0 until 3) {
             if (attempt > 0) Thread.sleep(450)
-            val windows = runCatching { windowsOnAllDisplays.get(displayId) }.getOrNull().orEmpty()
+            val windows = windowsOn(displayId)
             if (!overlaysShown(displayId, windows)) {
+                if (secureOnTop(displayId)) return Capture(null, secure = true)
                 displayShot(displayId)?.let {
-                    return it
+                    return Capture(it)
                 }
                 continue
             }
             overlaid = true
             val shot = compositeShot(displayId, windows)
-            shot.bitmap?.let {
-                return it
-            }
+            if (shot.bitmap != null || shot.secure) return Capture(shot.bitmap, shot.secure)
             if (!shot.retry) break
         }
-        if (!overlaid) return null
+        if (!overlaid) return Capture(null)
         // 兜底：胶囊让开、边缘光和触摸指示先藏起来，整屏截完再放回来。胶囊会闪一下，但 Claude 不会看到它
         val wait = holdCapsule()
         EdgeGlowHost.hideForCapture(true)
         GestureIndicator.dismiss()
         try {
             Thread.sleep(maxOf(wait, ASIDE_SETTLE_MS))
-            return displayShot(displayId)
-                ?: run {
-                    Thread.sleep(450)
-                    displayShot(displayId)
-                }
+            return Capture(
+                displayShot(displayId)
+                    ?: run {
+                        Thread.sleep(450)
+                        displayShot(displayId)
+                    },
+            )
         } finally {
             EdgeGlowHost.hideForCapture(false)
             releaseCapsule(0L)
         }
+    }
+
+    /** 某块屏最上层的应用窗口不许截屏（FLAG_SECURE）。窗口的标记读不到，截一次看系统给的错误；问不出来当作不是。 */
+    internal fun secureOnTop(displayId: Int): Boolean {
+        val top =
+            windowsOn(displayId)
+                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .maxByOrNull { it.layer } ?: return false
+        val done = CountDownLatch(1)
+        val secure = AtomicBoolean(false)
+        runCatching {
+            takeScreenshotOfWindow(
+                top.id,
+                executor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(result: ScreenshotResult) {
+                        result.hardwareBuffer.close()
+                        done.countDown()
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        secure.set(errorCode == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW)
+                        done.countDown()
+                    }
+                },
+            )
+        }
+            .onFailure { done.countDown() }
+        done.await(1, TimeUnit.SECONDS)
+        return secure.get()
     }
 
     /** 整屏截图（截屏发给 Claude 用 root screencap）之前：胶囊让开，边缘光和触摸指示藏起来，[block] 做完再放回来。 在后台线程上调用。 */
@@ -449,7 +519,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         return owner == null || owner == packageName
     }
 
-    private class Shot(val bitmap: Bitmap?, val retry: Boolean)
+    private class Shot(val bitmap: Bitmap?, val retry: Boolean, val secure: Boolean = false)
 
     /** 要截的一个窗口。[frame] 是窗口内容在屏上的位置（根节点的范围），[bounds] 是无障碍报的（触摸）范围。 */
     private class Target(val id: Int, val frame: Rect, val bounds: Rect, val critical: Boolean)
@@ -533,7 +603,9 @@ class ZetaAccessibilityService : AccessibilityService() {
         val finished = done.await(3, TimeUnit.SECONDS)
         open.set(false)
         try {
-            // 安全窗口（FLAG_SECURE）本来在整屏截图里也是黑的，涂黑即可，不算缺
+            // 画面的主体不许截屏：不截。别的安全窗口（FLAG_SECURE）在整屏截图里也是黑的，涂黑即可，不算缺
+            if (failures[topApp.id] == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW)
+                return Shot(null, retry = false, secure = true)
             val missing = targets.filter {
                 !bitmaps.containsKey(it.id) &&
                     failures[it.id] != ERROR_TAKE_SCREENSHOT_SECURE_WINDOW

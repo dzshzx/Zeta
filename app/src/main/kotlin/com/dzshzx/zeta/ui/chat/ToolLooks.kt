@@ -17,7 +17,9 @@ import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.toolDetail
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.PhoneToolCatalog
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -52,7 +54,17 @@ fun ToolLook.titleFor(input: JsonObject?): String =
     phoneTool.takeIf { it.isNotEmpty() }?.let { PhoneToolCatalog.title(it, phoneInput(input)) }
         ?: titleSaid()
 
-fun ToolStep.titleSaid(): String = look.titleFor(input)
+fun ToolStep.titleSaid(): String =
+    if (hidesTyping()) Strings.phoneToolTypeText() else look.titleFor(input)
+
+/** 往手机上输入的字，等结果回来才知道是不是密码（核心那时已经抹掉）：还在输的时候标题里先不写出来。 */
+private fun ToolStep.hidesTyping(): Boolean {
+    if (status != ToolStatus.Running) return false
+    val typing =
+        look.phoneTool == "type_text" ||
+            (look.phoneTool == "browser" && look.phoneInput(input).str("action") == "type")
+    return typing && !look.phoneInput(input).str("text").isNullOrEmpty()
+}
 
 fun PermissionRequest.titleSaid(): String = look.titleFor(input)
 

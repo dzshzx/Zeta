@@ -8,6 +8,7 @@ app/src/main/kotlin/com/dzshzx/zeta/phone/AgentDisplaySlot.kt | * | 手机工具
 app/src/main/kotlin/com/dzshzx/zeta/phone/browser/AgentBrowser.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/browser/BrowserPage.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/browser/BrowserScripts.kt | 藏起来的复选框 | 注入网页的脚本里的注释，不显示
+app/src/main/kotlin/com/dzshzx/zeta/phone/CaptureGuard.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/ControlGate.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/ControlSelector.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneTools.kt | * | 手机工具交给 Claude 的结果和出错
@@ -17,6 +18,7 @@ app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsInput.kt | * | 手机工具�
 app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsObserve.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsOpenApp.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsRecordScroll.kt | * | 手机工具交给 Claude 的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsTarget.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsWait.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenControls.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenRecorder.kt | * | 手机工具交给 Claude 的结果和出错
