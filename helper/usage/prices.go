@@ -230,7 +230,7 @@ func NormalizeModel(tool, model string) string {
 	}
 	lower := strings.ToLower(raw)
 	// 先处理 Antigravity Orchestrator 预设展示名与别名（括号里是系列名，不能按后缀剥掉）
-	if norm, ok := sessionproto.NormalizeOrchestratorModel(raw); ok {
+	if norm, ok := sessionproto.NormalizeOrchestratorModel(lower); ok {
 		return norm
 	}
 	if t == "agy" && strings.Contains(lower, "claude") {
@@ -246,6 +246,9 @@ func NormalizeModel(tool, model string) string {
 	resolveKnown := func(s string) (string, bool) {
 		if alias, ok := modelAliases[s]; ok {
 			return alias, true
+		}
+		if norm, ok := sessionproto.NormalizeOrchestratorModel(s); ok {
+			return norm, true
 		}
 		if _, ok := basePrices[s]; ok {
 			return s, true

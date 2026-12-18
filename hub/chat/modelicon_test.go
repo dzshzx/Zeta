@@ -1,6 +1,10 @@
 package chat
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
 
 func TestModelIconKey(t *testing.T) {
 	cases := map[string]string{
@@ -114,5 +118,30 @@ func TestBuildModelMenuIconKey(t *testing.T) {
 	}
 	if got := ModelIconSymbol("claude.opus"); got != "" {
 		t.Errorf("ModelIconSymbol(claude.opus) = %q, want empty", got)
+	}
+	xenonModels := []ModelOption{
+		{Value: "gemini-pro-orchestrator", DisplayName: "Orchestrator (Xenon)"},
+	}
+	specXe := BuildModelMenu(ModelMenuInput{
+		State: State{Models: xenonModels, Model: &orchChosen},
+		Tool:  "antigravity",
+		Ready: true,
+	})
+	if specXe.IconKey != ModelIconGeneric || specXe.IconSymbol != "" {
+		t.Errorf("Orchestrator (Xenon) Icon = (%q, %q), want (generic, \"\")", specXe.IconKey, specXe.IconSymbol)
+	}
+	for _, el := range sessionproto.AgyElements() {
+		if k := ModelIconKey("gemini-" + el.Key); k != "agy."+el.Key {
+			t.Errorf("ModelIconKey(gemini-%s) = %q, want agy.%s", el.Key, k, el.Key)
+		}
+		if k := ModelIconKey("gemini-pro-orchestrator-" + el.Key); k != "agy.orch."+el.Key {
+			t.Errorf("ModelIconKey(gemini-pro-orchestrator-%s) = %q, want agy.orch.%s", el.Key, k, el.Key)
+		}
+		if s := ModelIconSymbol("agy." + el.Key); s != el.Symbol {
+			t.Errorf("ModelIconSymbol(agy.%s) = %q, want %q", el.Key, s, el.Symbol)
+		}
+		if s := ModelIconSymbol("agy.orch." + el.Key); s != el.Symbol {
+			t.Errorf("ModelIconSymbol(agy.orch.%s) = %q, want %q", el.Key, s, el.Symbol)
+		}
 	}
 }

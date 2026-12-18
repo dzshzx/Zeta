@@ -24,22 +24,38 @@ func LookupAgyElement(name string) (AgyElement, bool) {
 	return el, ok
 }
 
-// HasAgyElementToken 报告模型字符串 s（按空白、连字符、下划线、斜杠与括号切分后的独立词元）是否命中已知 Antigravity 元素名。
-func HasAgyElementToken(s string) bool {
-	s = strings.ToLower(strings.TrimSpace(s))
-	if s == "" {
-		return false
+// AgyElements 返回全部已注册 Antigravity 元素元数据的副本。
+func AgyElements() []AgyElement {
+	out := make([]AgyElement, 0, len(agyElements))
+	for _, el := range agyElements {
+		out = append(out, el)
 	}
-	for _, tok := range strings.FieldsFunc(s, isModelTokenSep) {
-		if _, ok := agyElements[tok]; ok {
-			return true
+	return out
+}
+
+// HasAgyElementToken 报告模型字符串 s（按空白、连字符、下划线、斜杠、点号、冒号与括号切分后的独立词元）是否命中已知 Antigravity 元素名。
+func HasAgyElementToken(s string) bool {
+	lower := strings.ToLower(strings.TrimSpace(s))
+	for i := 0; i < len(lower); {
+		for i < len(lower) && isModelTokenSepByte(lower[i]) {
+			i++
+		}
+		start := i
+		for i < len(lower) && !isModelTokenSepByte(lower[i]) {
+			i++
+		}
+		if start < i {
+			if _, ok := agyElements[lower[start:i]]; ok {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-func isModelTokenSep(r rune) bool {
-	return r == '-' || r == '_' || r == ' ' || r == '\t' || r == '(' || r == ')' || r == '[' || r == ']' || r == '/'
+func isModelTokenSepByte(b byte) bool {
+	return b == '-' || b == '_' || b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\v' || b == '\f' ||
+		b == '(' || b == ')' || b == '[' || b == ']' || b == '/' || b == '.' || b == ':'
 }
 
 // OrchestratorPresetLabel 从 "Orchestrator (Neon)" 中提取子菜单短名 "Neon"；不匹配时回退显示名或 ID。
@@ -63,33 +79,36 @@ func orchestratorParenInner(name string) (string, bool) {
 		return "", false
 	}
 	inner := strings.TrimSpace(name[len(prefix) : len(name)-1])
-	return inner, inner != ""
+	return inner, inner != "" && !strings.ContainsAny(inner, "()")
 }
 
 // OrchestratorPresetElement 解析 Orchestrator 模型 ID 或原生展示名对应的 Antigravity 元素。
 // 优先按 displayName 中 "Orchestrator (<Element>)" 的括号内预设识别，其次按 ID 解析（"gemini-pro-orchestrator" 默认对应 Carbon）。
 func OrchestratorPresetElement(id, displayName string) (AgyElement, bool) {
-	if inner, ok := orchestratorParenInner(strings.TrimSpace(displayName)); ok {
-		if el, found := LookupAgyElement(inner); found {
-			return el, true
+	return orchestratorPresetElementNorm(strings.ToLower(strings.TrimSpace(id)), displayName)
+}
+
+func orchestratorPresetElementNorm(norm, displayName string) (AgyElement, bool) {
+	if displayName != "" {
+		if inner, ok := orchestratorParenInner(strings.TrimSpace(displayName)); ok {
+			return LookupAgyElement(inner)
 		}
 	}
-	norm := strings.ToLower(strings.TrimSpace(id))
 	if inner, ok := orchestratorParenInner(norm); ok {
-		return LookupAgyElement(inner)
+		el, found := agyElements[inner]
+		return el, found
 	}
-	if rest, ok := strings.CutPrefix(norm, "gemini-pro-orchestrator"); ok {
-		if rest == "" {
-			// Antigravity 的 Orchestrator (Carbon) 模型 ID 不带 -carbon 后缀。
-			return agyElements["carbon"], true
-		}
-		if el, cut := strings.CutPrefix(rest, "-"); cut {
-			return LookupAgyElement(el)
-		}
-		return AgyElement{}, false
+	if norm == orchestratorModelPrefix {
+		// Antigravity 的 Orchestrator (Carbon) 模型 ID 不带 -carbon 后缀。
+		return agyElements["carbon"], true
+	}
+	if el, ok := strings.CutPrefix(norm, orchestratorModelPrefix+"-"); ok {
+		foundEl, found := agyElements[strings.TrimSpace(el)]
+		return foundEl, found
 	}
 	if el, ok := strings.CutPrefix(norm, "orchestrator-"); ok {
-		return LookupAgyElement(el)
+		foundEl, found := agyElements[strings.TrimSpace(el)]
+		return foundEl, found
 	}
 	return AgyElement{}, false
 }
@@ -97,17 +116,16 @@ func OrchestratorPresetElement(id, displayName string) (AgyElement, bool) {
 // NormalizeOrchestratorModel 将 Orchestrator 原生展示名或短别名（如 "Orchestrator (Carbon)"、"orchestrator-neon"）
 // 归一为标准模型 ID（"gemini-pro-orchestrator" 或 "gemini-pro-orchestrator-<element>"）；非已知 Orchestrator 预设返回 false。
 func NormalizeOrchestratorModel(raw string) (string, bool) {
-	trimmed := strings.TrimSpace(raw)
-	norm := strings.ToLower(trimmed)
-	if !strings.HasPrefix(norm, "orchestrator") && !strings.HasPrefix(norm, "gemini-pro-orchestrator") {
+	norm := strings.ToLower(strings.TrimSpace(raw))
+	if !strings.HasPrefix(norm, "orchestrator") && !strings.HasPrefix(norm, orchestratorModelPrefix) {
 		return "", false
 	}
-	el, ok := OrchestratorPresetElement(trimmed, "")
+	el, ok := orchestratorPresetElementNorm(norm, "")
 	if !ok {
 		return "", false
 	}
 	if el.Key == "carbon" {
-		return "gemini-pro-orchestrator", true
+		return orchestratorModelPrefix, true
 	}
-	return "gemini-pro-orchestrator-" + el.Key, true
+	return orchestratorModelPrefix + "-" + el.Key, true
 }

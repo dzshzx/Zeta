@@ -39,6 +39,12 @@ func TestNormalizeModelAndKeys(t *testing.T) {
 		{"agy", "Orchestrator (Argon)", "gemini-pro-orchestrator-argon", "gemini-pro-orchestrator-argon"},
 		{"agy", "Orchestrator (Helium)", "gemini-pro-orchestrator-helium", "gemini-pro-orchestrator-helium"},
 		{"agy", "orchestrator-helium", "gemini-pro-orchestrator-helium", "gemini-pro-orchestrator-helium"},
+		{"agy", "orchestrator_carbon", "gemini-pro-orchestrator", "gemini-pro-orchestrator"},
+		{"agy", "Orchestrator Carbon", "gemini-pro-orchestrator", "gemini-pro-orchestrator"},
+		{"agy", "orchestrator-neon-high", "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator-neon"},
+		{"agy", "orchestrator-argon-20261201", "gemini-pro-orchestrator-argon", "gemini-pro-orchestrator-argon"},
+		{"agy", "orchestrator-carbon[1m]", "gemini-pro-orchestrator", "gemini-pro-orchestrator"},
+		{"agy", "gemini-pro-orchestrator-carbon-high", "gemini-pro-orchestrator", "gemini-pro-orchestrator"},
 		{"agy", "Claude Opus 5.5 (Low)", "claude-opus-5-5", "opus55"},
 		{"agy", "GPT-OSS 120B (Medium)", "gpt-oss-120b", "gpt-oss-120b"},
 	}
