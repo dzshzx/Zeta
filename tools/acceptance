@@ -126,7 +126,7 @@ rules=(
   # 手机工具与外部入口
   "$P/phone/AccessibilityGuard.kt|$phone overlays-cold"
   "$P/phone/tools/*|local-chat phone-tool-gaps sensitive-screen"
-  "$P/phone/browser/*|$phone browser-release"
+  "$P/phone/browser/*|$phone browser-release browser-use"
   "$P/phone/*|$phone"
   "$P/core/PhoneHost.kt|$phone bridge-capsule"
   "$P/core/hub/HubPhoneBridge.kt|$phone remote-host"

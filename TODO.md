@@ -7,7 +7,6 @@
 ## 接下来做
 
 - [ ] **加固 `zeta-peers` 投递台账与 `waiting` 守卫完成三家主会话互通验证，并落地单层只读跨工具子代理委派与六向验收。** [docs/task/26-12-13-agent-coordination.md](docs/task/26-12-13-agent-coordination.md)
-- [ ] **分阶段推进工具调用时间轴与 Diff 展示、高速语音输入（ASR）、手机操控与内置浏览器体验升级。** [docs/task/26-12-18-mobile-experience-roadmap.md](docs/task/26-12-18-mobile-experience-roadmap.md)
 
 ## 先核实
 
@@ -15,6 +14,10 @@
 
 - [ ] **在 Android 15 核实个人热点的开关和状态查询能否使用系统共享网络接口。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HotspotHelper.kt`）
 - [ ] **查清数字助理答完后按返回键偶尔不收起浮窗（`AssistantTest` 在模拟器上偶发失败）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantActivity.kt`）
+
+### 语音识别
+
+- [ ] **用真实的百炼账号和转写接口实测云端语音识别（回环测试只覆盖协议）。**（起点 `hub/speech/dashscope.go`）
 
 ### 在真实 Claude Code 上取样
 

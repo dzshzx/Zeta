@@ -13203,6 +13203,13 @@ object Strings {
     fun thirdPartyXCryptoNote(): String = catalog.say("thirdPartyXCryptoNote")
 
     /**
+     * 「Go 团队维护的网络库，zeta-hub 用它的 WebSocket 客户端连云端语音识别，静态链接进 lib/arm64-v8a/libzeta_hub.so。」
+     *
+     * 开源许可页 golang.org/x/net 一条的说明。
+     */
+    fun thirdPartyXNetNote(): String = catalog.say("thirdPartyXNetNote")
+
+    /**
      * 「Go 团队维护的图像编解码与缩放库，zeta-helper（静态链接进 assets/zeta-helper/linux-arm64、linux-amd64）与 zeta-hub（静态链接进 lib/arm64-v8a/libzeta_hub.so）处理对话图片附件时用（BMP、WebP 与缩放）。」
      *
      * 开源许可页 golang.org/x/image 一条的说明。
