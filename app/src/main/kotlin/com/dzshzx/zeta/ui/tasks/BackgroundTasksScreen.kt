@@ -257,6 +257,8 @@ private fun LazyListScope.backgroundTaskPageItems(
                 title = taskGroupTitle(c, all, current = c === conversations.current),
                 footer = if (index == withTasks.lastIndex) Strings.tasksListFooter() else null,
             ) { task ->
+                // 任务页只跟着当前对话刷新
+                focusConversation(conversations, c)
                 opened.open(c.key, task)
             }
         }
