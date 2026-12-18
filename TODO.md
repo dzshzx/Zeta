@@ -14,6 +14,7 @@
 ### Android 平台行为
 
 - [ ] **在 Android 15 核实个人热点的开关和状态查询能否使用系统共享网络接口。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HotspotHelper.kt`）
+- [ ] **查清数字助理答完后按返回键偶尔不收起浮窗（`AssistantTest` 在模拟器上偶发失败）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantActivity.kt`）
 
 ### 在真实 Claude Code 上取样
 
