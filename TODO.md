@@ -45,6 +45,7 @@
 - [ ] **在 `codexstore` 内维护内存级父子路径索引以省去删会话时的磁盘回溯，并让 `Env.ForgetSession` 同步清理 Agy 与 Claude 缓存。**（起点 `helper/internal/harness/env.go`）
 - [ ] **为 `codexstore` 已缓存的 `.jsonl.zst` 子线程读取补充直返解析结果路径，避免命中缓存时仍做全文拷贝与二次校验。**（起点 `helper/codexstore/subagent.go`）
 - [ ] **`helper/transcript/text.go` 的 `finishShell` 补齐退出码派生并重录夹具，随后移除移动端 `resultArgs` 退出码回退。**（起点 `helper/transcript/text.go`）
+- [ ] **将命令退出码收敛为步骤结构化字段并由 `codexitem` 直接透传，避免有输出失败命令丢码与展示层文本反爬。**（起点 `helper/codexitem/step.go`）
 
 ### 跨端界面、侧栏与交互
 
