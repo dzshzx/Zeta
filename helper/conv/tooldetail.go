@@ -15,7 +15,9 @@ import (
 var errNoToolStep = locales.Err("errNoToolDetail")
 
 type toolDetailReply struct {
-	Text string           `json:"text"`
+	Text string `json:"text"`
+	// Head 是 Text 里排在结果前面的那段（命令、参数），没接结果时为空；客户端据此把两段分开画。
+	Head string           `json:"head,omitempty"`
 	Diff *transcript.Diff `json:"diff,omitempty"`
 }
 
@@ -36,7 +38,9 @@ func (m *Manager) toolDetail(client int, r request) (any, error) {
 		return nil, err
 	}
 	d := v.(toolDetail)
+	head := ""
 	if d.preview != "" {
+		head = d.text
 		result := d.preview
 		if d.expandMCP {
 			if match := savedMCP.FindStringSubmatch(d.preview); match != nil {
@@ -51,7 +55,7 @@ func (m *Manager) toolDetail(client int, r request) (any, error) {
 		}
 		d.text += result
 	}
-	return toolDetailReply{Text: d.text, Diff: d.diff}, nil
+	return toolDetailReply{Text: d.text, Head: head, Diff: d.diff}, nil
 }
 
 type toolDetail struct {

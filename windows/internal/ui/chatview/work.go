@@ -54,12 +54,16 @@ func (ch *Chat) workGroup(it items.Item, row int) {
 	running, tools := items.LastRunningStep(it.Steps)
 	card.Children(func() {
 		p := ch.workFold(open, row, card)
-		trig := p.Trigger.Style(style.Gap(6))
+		trig := p.Trigger.Style(style.Gap(10))
 		trig.Children(func() {
+			lead := iconChecklist
 			if running != nil {
-				stepLeadIcon(stepIcon(*running), !ch.WaitingPrompt, k.Tertiary)
+				lead = stepIcon(*running)
+			} else if tools == 0 {
+				lead = iconThinking
 			}
-			stepTitleText(func() string { return workTitle(tools, running, c.Locale(), !open.Get()) }).Style(style.TextColor(k.Tertiary))
+			stepLeadIcon(lead, running != nil && !ch.WaitingPrompt, k.Tertiary)
+			stepTitleText(func() string { return workTitle(it.Steps, tools, running, c.Locale(), !open.Get()) }).Style(style.TextColor(k.Tertiary))
 			ch.runningStepElapsed(running)
 			widget.FoldChevron(open.Get, 16)
 		})
@@ -73,7 +77,7 @@ func (ch *Chat) workGroup(it items.Item, row int) {
 			rows := items.Timeline(it.Steps)
 			for i, r := range rows {
 				ui.Column().Key(r.ID()).Style(style.Width(style.Fill), style.Position(style.Relative)).Children(func() {
-					timelineRailLine(i > 0, i < len(rows)-1)
+					timelineRailLine(true, i < len(rows)-1)
 					if r.Merged() {
 						ch.mergedRow(r, row)
 					} else {
@@ -251,7 +255,7 @@ func (ch *Chat) stepImages(images []items.Image) {
 	}
 }
 
-func workTitle(tools int, running *items.Step, locale string, collapsed bool) string {
+func workTitle(steps []items.Step, tools int, running *items.Step, locale string, collapsed bool) string {
 	switch {
 	case running != nil && running.Kind == items.Tool:
 		return locales.ChatWorkRunningStep(tools, lookOf(*running, locale).title)
@@ -263,7 +267,7 @@ func workTitle(tools int, running *items.Step, locale string, collapsed bool) st
 	case running != nil:
 		return locales.ChatThinking()
 	case tools > 0:
-		return locales.ChatStepsDone(tools)
+		return items.Summary(steps, locale)
 	}
 	return locales.ChatThinkingDone()
 }
@@ -385,10 +389,17 @@ func stepLabel(s items.Step, title string, change *changeView, place stepPlace, 
 	if s.Path != "" {
 		hint = items.DirName(s.Path)
 	}
+	hintColor := k.Tertiary
+	if said := s.OutcomeSaid(ui.Current().Locale()); said != "" {
+		hint = said
+		if s.Status == items.ToolFailed {
+			hintColor = k.Error
+		}
+	}
 	ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
 		stepTitleText(title).Style(style.TextColor(color))
 		if hint != "" {
-			ui.Text(hint).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(50), style.MinWidth(0)).TruncateMiddle()
+			ui.Text(hint).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(hintColor), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(50), style.MinWidth(0)).TruncateMiddle()
 		}
 	})
 	if change != nil {

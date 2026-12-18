@@ -80,6 +80,8 @@ type Look struct {
 	Act ToolAct `json:"act,omitempty"`
 	// Hint 是标题后面的一小段灰字：命令有说明时是命令本身（标题是说明），别的不填，文件路径各端从 Path 取。
 	Hint string `json:"hint,omitempty"`
+	// Outcome 是结果的一句话（outcome.go）：命令输出的最后一行、失败的原因。精简推送去掉结果原文后仍带着它；没什么可说的不填。
+	Outcome string `json:"outcome,omitempty"`
 	// Path 是读写文件工具操作的文件路径（Read、Write、Edit、MultiEdit 等），别的不填；客户端据此提供复制路径。
 	Path string `json:"path,omitempty"`
 	// HasDetail 指示该工具调用是否存在可展开的详情正文（由核心与 Detail 生成规则同口径计算），供精简推送后客户端判断是否可展开。
@@ -187,6 +189,7 @@ func (s *Step) deriveResult() {
 	}
 	if s.Status == ToolFailed && len(s.Images) == 0 {
 		s.Diff = nil
+		s.Outcome = s.outcome()
 		return
 	}
 	s.deriveResultWith(parseInputObject(s.Input))
@@ -194,6 +197,7 @@ func (s *Step) deriveResult() {
 
 func (s *Step) deriveResultWith(in map[string]any) {
 	s.Diff = nil
+	s.Outcome = s.outcome()
 	if s.Status != ToolFailed {
 		s.Diff = diffOf(s.Name, in, s.Patch, s.Clipped)
 	}

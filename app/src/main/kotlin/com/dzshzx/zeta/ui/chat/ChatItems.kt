@@ -53,6 +53,7 @@ import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
+import com.dzshzx.zeta.core.ToolDetailData
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.UserItem
@@ -633,22 +634,28 @@ fun WorkGroup(
             item.steps.any { it is ThinkingStep && it.text.isNotBlank() }
     val open = expandable && expanded
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 4.dp)) {
-        WorkSummaryRow(
-            title =
-                rememberWorkGroupTitle(
-                    expanded = expanded,
-                    running = running,
-                    toolCount = toolCount,
-                    singleFinishedThinking = singleFinishedThinking,
-                    liveThinkingText = liveThinkingText,
-                ),
-            running = running,
-            expanded = expanded.takeIf { expandable },
-            onToggle = { expanded = !expanded },
-        )
+        // 竖线从摘要行的图标接下来；只有一段思考时下面没有时间轴
+        TimelineNode(above = false, below = open && singleFinishedThinking == null) { header ->
+            WorkSummaryRow(
+                title =
+                    rememberWorkGroupTitle(
+                        steps = item.steps,
+                        expanded = expanded,
+                        running = running,
+                        toolCount = toolCount,
+                        singleFinishedThinking = singleFinishedThinking,
+                        liveThinkingText = liveThinkingText,
+                    ),
+                icon = if (toolCount == 0) ZetaIcons.Lightbulb else workIcon(running),
+                running = running,
+                expanded = expanded.takeIf { expandable },
+                onToggle = { expanded = !expanded },
+                modifier = header,
+            )
+        }
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
             if (singleFinishedThinking != null && singleFinishedThinking.text.isNotBlank()) {
-                Box(Modifier.padding(bottom = 8.dp)) {
+                Box(Modifier.padding(start = TimelineInset, bottom = 8.dp)) {
                     WorkStepDetail(
                         singleFinishedThinking,
                         singleFinishedThinking.text,
@@ -682,13 +689,15 @@ fun WorkGroup(
     }
 }
 
-/** 工作组的一行摘要：左对齐的灰字，箭头紧跟在后面；在跑时前面是当前这一步的图标，后面是用时。 */
+/** 工作组的一行摘要：图标和灰字，箭头紧跟在后面；在跑时是当前这一步的蓝色图标，后面带用时。 */
 @Composable
 private fun WorkSummaryRow(
     title: String,
+    icon: ImageVector,
     running: WorkStep?,
     expanded: Boolean?,
     onToggle: () -> Unit,
+    modifier: Modifier,
 ) {
     val press =
         if (expanded == null) Modifier
@@ -699,18 +708,16 @@ private fun WorkSummaryRow(
                     onClick = onToggle,
                 )
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).then(press),
+        modifier = modifier.fillMaxWidth().heightIn(min = 36.dp).then(press),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (running != null) {
-            Icon(
-                imageVector = workIcon(running),
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint = MiuixTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.width(10.dp))
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(15.dp),
+            tint = if (running != null) MiuixTheme.colorScheme.primary else rememberWorkInk().icon,
+        )
+        Spacer(Modifier.width(10.dp))
         Text(
             text = title,
             style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
@@ -720,7 +727,7 @@ private fun WorkSummaryRow(
             modifier = Modifier.weight(1f, fill = false).breathing(running != null),
         )
         if (running != null) StepElapsedLabel(running)
-        if (expanded != null) Chevron(expanded)
+        if (expanded != null) Chevron(expanded, size = FoldHeaderLevel.Step.chevron)
     }
 }
 
@@ -789,15 +796,15 @@ private fun CollapsedThinkingPreview(
         modifier =
             Modifier.fillMaxWidth()
                 .clickable(onClickLabel = Strings.chatExpand(), onClick = onClick)
-                .padding(bottom = 8.dp),
+                .padding(start = if (showIcon) 0.dp else TimelineInset, bottom = 8.dp),
         verticalAlignment = if (showIcon) Alignment.CenterVertically else Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (showIcon) {
             Icon(
                 imageVector = ZetaIcons.Lightbulb,
                 contentDescription = null,
-                modifier = Modifier.size(13.dp),
+                modifier = Modifier.size(15.dp),
                 tint = ink.icon,
             )
         }
@@ -814,6 +821,7 @@ private fun CollapsedThinkingPreview(
 
 @Composable
 private fun rememberWorkGroupTitle(
+    steps: List<WorkStep>,
     expanded: Boolean,
     running: WorkStep?,
     toolCount: Int,
@@ -834,7 +842,7 @@ private fun rememberWorkGroupTitle(
             } else {
                 Strings.chatThinking()
             }
-        toolCount > 0 -> Strings.chatStepsDone(toolCount)
+        toolCount > 0 -> workSummarySaid(steps)
         singleFinishedThinking?.seconds != null ->
             Strings.chatThinkingDoneIn(singleFinishedThinking.seconds)
         else -> Strings.chatThinkingDone()
@@ -1078,7 +1086,11 @@ internal fun WorkStepRow(
             LinkText(Strings.chatViewSubagentSteps(), onClick = { subagent(step.id) })
         }
         if (filePath.isNotBlank()) FilePathBar(path = filePath, inset = 0.dp)
-        if (detail.isNotBlank()) WorkStepDetail(step, detail, place)
+        if (step is ToolStep && step.look.act == "run") {
+            CommandDetail(step, detail, rememberToolDetailData(step, load = expanded), place)
+        } else if (detail.isNotBlank()) {
+            WorkStepDetail(step, detail, place)
+        }
         if (liveConversation != null) LiveCommandOutputSection(liveConversation, step.id, place)
         images.forEach { image -> ChatImage(image) }
     }
@@ -1194,17 +1206,16 @@ private fun thinkingTitle(step: ThinkingStep): String =
         else -> Strings.chatThinkingDone()
     }
 
+private fun clipResult(result: String): String =
+    result.trim().let { if (it.length > 3000) it.take(3000) + "\n…" else it }
+
 private fun toolDetail(presented: String, result: String?): String = buildString {
     append(presented.trim())
     result
         ?.takeIf { it.isNotBlank() }
         ?.let {
             if (isNotEmpty()) append("\n\n")
-            append(
-                it.trim().let { text ->
-                    if (text.length > 3000) text.take(3000) + "\n…" else text
-                },
-            )
+            append(clipResult(it))
         }
 }
 
@@ -1213,21 +1224,18 @@ private fun toolDetail(presented: String, result: String?): String = buildString
 private fun StepPlace.backdrop(): Color =
     if (this == StepPlace.Flat) cardSurfaceColor() else baseSurfaceColor()
 
-/** 时间轴上的标题：合并行里的一项只留文件名，目录另成灰字。 */
+/** 时间轴上的标题：合并行里的一项只留文件名，目录写在下面一行。 */
 internal fun StepPlace.stepTitle(title: String, filePath: String): String =
     if (this == StepPlace.Nested && filePath.isNotBlank()) pathName(filePath) else title
 
+/** 标题下面的小字：有结果的一句话（或失败的原因）就写它，否则是文件所在的目录、命令本身。 */
 internal fun StepPlace.stepHint(step: ToolStep): String =
     when {
         this == StepPlace.Flat -> ""
+        step.outcomeSaid().isNotEmpty() -> step.outcomeSaid()
         step.filePath.isNotBlank() -> pathDir(step.filePath)
         else -> step.look.hint
     }
-
-@Composable
-internal fun StepPlace.titleColor(step: WorkStep): Color =
-    if (this == StepPlace.Timeline && step is ToolStep) rememberWorkInk().title
-    else Color.Unspecified
 
 @Composable
 internal fun StepPlace.iconTint(step: WorkStep): Color =
@@ -1246,11 +1254,19 @@ private fun WorkStepHeaderRow(
     modifier: Modifier,
     onToggle: () -> Unit,
 ) {
+    val tool = step as? ToolStep
+    val outcome = tool?.outcomeSaid().orEmpty()
+    val failed = tool?.status == ToolStatus.Failed
     FoldHeaderRow(
         icon = summary.icon.takeIf { place != StepPlace.Nested },
-        title = place.stepTitle(summary.title, (step as? ToolStep)?.filePath.orEmpty()),
-        hint = (step as? ToolStep)?.let(place::stepHint).orEmpty(),
-        titleColor = place.titleColor(step),
+        title = place.stepTitle(summary.title, tool?.filePath.orEmpty()),
+        hint = tool?.let(place::stepHint).orEmpty(),
+        hintFromEnd = outcome.isEmpty() && !tool?.filePath.isNullOrEmpty(),
+        hintMono = tool?.look?.act == "run" && tool.resultCode.isEmpty(),
+        hintColor =
+            if (failed && outcome.isNotEmpty()) MiuixTheme.colorScheme.error else Color.Unspecified,
+        halo = place == StepPlace.Timeline && (failed || step.running),
+        bullet = place == StepPlace.Nested,
         iconTint = place.iconTint(step),
         modifier = modifier,
         expanded = expanded.takeIf { subagent == null && expandable },
@@ -1312,13 +1328,16 @@ internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
         )
         return
     }
-    Text(
-        text = Strings.chatFailed(),
-        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
-        color = MiuixTheme.colorScheme.error,
-        maxLines = 1,
-        modifier = Modifier.padding(start = 8.dp),
-    )
+    // 原因已经用红字写在标题下面，行尾不再重复「失败」
+    if (tool.outcomeSaid().isEmpty()) {
+        Text(
+            text = Strings.chatFailed(),
+            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+            color = MiuixTheme.colorScheme.error,
+            maxLines = 1,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
     if (elapsed != null) ElapsedText(elapsed)
 }
 
@@ -1330,6 +1349,22 @@ private fun SubagentOpener() {
         modifier = Modifier.padding(start = 6.dp).size(IconButtonSize.Small.icon),
         tint = MiuixTheme.colorScheme.primary,
     )
+}
+
+/** 命令的详情分两块：命令本身（能一键复制）和它的输出。核心没说哪段是命令时合成一块。 */
+@Composable
+private fun CommandDetail(step: ToolStep, detail: String, data: ToolDetailData?, place: StepPlace) {
+    val bundled = step.look.resultInDetail
+    val command = (if (bundled) data?.head else data?.text).orEmpty().trim()
+    val output =
+        when {
+            !bundled -> step.resultSaid()?.let(::clipResult).orEmpty()
+            else -> detail.removePrefix(data?.head.orEmpty()).trim()
+        }
+    if (command.isNotEmpty()) {
+        MonoBlock(command, containerColor = place.backdrop(), title = Strings.tasksCommand())
+    }
+    if (output.isNotEmpty()) MonoBlock(output, containerColor = place.backdrop())
 }
 
 @Composable

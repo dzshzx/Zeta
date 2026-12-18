@@ -665,7 +665,7 @@ internal constructor(
             val obj = client.call("tool.detail", params) as? JsonObject ?: return@runCatching null
             val text = obj.str("text") ?: return@runCatching null
             val diff = obj.obj("diff")?.let(::fileDiffOf)
-            ToolDetailData(text = text, diff = diff)
+            ToolDetailData(text = text, diff = diff, head = obj.str("head").orEmpty())
         }
         .getOrNull()
 

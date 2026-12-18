@@ -112,6 +112,26 @@ func TestBackgroundMCPDetailRPC(t *testing.T) {
 	}
 }
 
+// 命令和它的输出拼在一份详情里，head 标出前面那段，客户端据此分成两块。
+func TestToolDetailHeadSplitsCommandAndResult(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "w", "cwd": "/w", "options": map[string]any{"lean_steps": true, "step_patch": true}})
+	h.call(1, "conv.send", map[string]any{"conv": "w", "text": "go"})
+	c, l := h.conv(1, "w"), h.link(0)
+	h.feed(c, l, initLine("demo"),
+		`{"type":"assistant","message":{"id":"msg","content":[{"type":"tool_use","id":"tool","name":"Bash","input":{"command":"make test"}}]}}`)
+	detail := func() toolDetailReply {
+		return h.call(3, "conv.tool_detail", map[string]any{"key": h.state(1, "key"), "step_id": "tool"}).(toolDetailReply)
+	}
+	if d := detail(); d.Text != "make test" || d.Head != "" {
+		t.Fatalf("还在跑时 = %+v", d)
+	}
+	h.feed(c, l, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tool","content":"3 passed"}]}}`)
+	if d := detail(); d.Text != "make test\n\n3 passed" || d.Head != "make test" {
+		t.Fatalf("做完后 = %+v", d)
+	}
+}
+
 func TestBackgroundMCPNoticeChangesDetailVerWire(t *testing.T) {
 	h := newHarness(t)
 	dir := t.TempDir()

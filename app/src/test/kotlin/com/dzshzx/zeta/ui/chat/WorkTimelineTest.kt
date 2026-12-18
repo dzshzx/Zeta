@@ -69,7 +69,18 @@ class WorkTimelineTest {
     fun sharedTimelineCases() {
         for (case in cases.getValue("timeline").jsonArray.map { it.jsonObject }) {
             val name = case.text("name")
-            val rows = timelineRows(case.getValue("steps").jsonArray.map { step(it.jsonObject) })
+            val steps = case.getValue("steps").jsonArray.map { step(it.jsonObject) }
+            assertEquals(
+                name,
+                case.text("summary"),
+                UiLanguage.within("zh-Hans") { workSummarySaid(steps) },
+            )
+            assertEquals(
+                name,
+                case.text("summary_en"),
+                UiLanguage.within("en") { workSummarySaid(steps) },
+            )
+            val rows = timelineRows(steps)
             val want = case.getValue("rows").jsonArray.map { it.jsonObject }
             assertEquals(
                 name,

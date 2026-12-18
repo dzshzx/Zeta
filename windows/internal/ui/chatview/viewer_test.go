@@ -217,7 +217,7 @@ func TestToolImagesOfAGroup(t *testing.T) {
 		return shown
 	}
 	pictures(1)
-	uitest.Click(t, tt, "已完成 2 个步骤")
+	uitest.Click(t, tt, "调用 2 个工具")
 	pictures(1)
 	uitest.Click(t, tt, "校对图片")
 	second := pictures(3)[1]
@@ -232,7 +232,7 @@ func TestToolImagesOfAGroup(t *testing.T) {
 	pictures(1)
 	uitest.Click(t, tt, "读取 b.png")
 	pictures(2)
-	uitest.Click(t, tt, "已完成 2 个步骤")
+	uitest.Click(t, tt, "调用 2 个工具")
 	pictures(1)
 }
 
@@ -253,7 +253,7 @@ func TestSubagentStepImagesAndNavigation(t *testing.T) {
 		ch.SetItems([]items.Item{{Kind: items.Work, ID: "w", Steps: steps}})
 		tt := newTester(t, ch, 900, 700, false)
 		if grouped {
-			uitest.Click(t, tt, "已完成 2 个步骤")
+			uitest.Click(t, tt, "调用 2 个工具")
 		}
 		assertFolded := func() {
 			t.Helper()

@@ -34,7 +34,7 @@ func TestTimelineMergesSameActs(t *testing.T) {
 	ch.SetItems(timelineItems(t, readStep(1), readStep(2), readStep(3), readStep(4), readStep(5), fail))
 	tt := newTester(t, ch, 900, 1200, false)
 	tt.Frame()
-	uitest.Click(t, tt, "已完成 6 个步骤")
+	uitest.Click(t, tt, "调用 6 个工具 · 1 个失败")
 	if !tt.HasText("读取 5 个文件") || tt.HasText("读取 f1.go") {
 		t.Fatalf("相邻的读取该并成一行：%q", tt.Texts())
 	}

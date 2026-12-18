@@ -1759,6 +1759,33 @@
       }
     }
   },
+  "chatSummaryThinking": "思考 {count} 次",
+  "@chatSummaryThinking": {
+    "description": "工作组摘要：一共思考了几次，后面接「 · 调用 N 个工具」。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatSummaryTools": "调用 {count} 个工具",
+  "@chatSummaryTools": {
+    "description": "工作组摘要：一共调用了几次工具。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatSummaryFailed": "{count} 个失败",
+  "@chatSummaryFailed": {
+    "description": "工作组摘要：其中失败了几个，接在「调用 N 个工具 · 」后面。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "chatGroupRead": "读取 {count} 个文件",
   "@chatGroupRead": {
     "description": "时间轴上合并的一行：连续读取了几个文件。",

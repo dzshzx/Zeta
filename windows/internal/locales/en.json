@@ -950,7 +950,6 @@
   "chatImageOpenFailed": "Couldn't open: {error}",
   "chatWorkRunningStep": "Working on step {step} · {title}",
   "chatThinking": "Thinking",
-  "chatStepsDone": "{count, plural, one {Completed # step} other {Completed # steps}}",
   "chatThinkingDone": "Finished thinking",
   "chatThinkingDoneIn": "Finished thinking · {seconds}s",
   "chatViewSubagentSteps": "View subagent steps",

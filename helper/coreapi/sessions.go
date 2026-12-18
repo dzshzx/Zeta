@@ -157,6 +157,7 @@ func (cl *Client) ConvImage(ctx context.Context, convKey, key string) (Image, er
 // ToolDetail 是 conv.tool_detail 返回的步骤或待确认请求展开详情（文本与按需延迟的 Diff 原文）。
 type ToolDetail struct {
 	Text string          `json:"text"`
+	Head string          `json:"head,omitempty"` // Text 里排在结果前面的那段
 	Diff json.RawMessage `json:"diff,omitempty"`
 }
 

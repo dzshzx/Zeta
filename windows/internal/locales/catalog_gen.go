@@ -15547,22 +15547,6 @@ func (msgs Messages) ChatThinking() string {
 	return Catalog.Format(msgs.locale, "chatThinking", nil)
 }
 
-// ChatStepsDone says "已完成 {count} 个步骤"
-// in the language the app shows.
-//
-// 工作组标题：做完了几步工具调用。
-func ChatStepsDone(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatStepsDone(count) })
-}
-
-// ChatStepsDone says "已完成 {count} 个步骤"
-// in the language of msgs.
-//
-// 工作组标题：做完了几步工具调用。
-func (msgs Messages) ChatStepsDone(count int) string {
-	return Catalog.Format(msgs.locale, "chatStepsDone", map[string]any{"count": count})
-}
-
 // ChatThinkingDone says "思考已完成"
 // in the language the app shows.
 //

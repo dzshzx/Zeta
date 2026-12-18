@@ -18,6 +18,7 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.ComposeUiTest
@@ -85,9 +86,12 @@ class ToolDetailRegressionTest : ComposeUiTest() {
 
         // Expand WorkGroup and expand the MCP step.
         awaitUi(10_000) {
-            compose.onAllNodesWithText(Strings.chatStepsDone(1)).fetchSemanticsNodes().isNotEmpty()
+            compose
+                .onAllNodesWithText(CoreStrings.chatSummaryTools(1))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
         }
-        compose.onNodeWithText(Strings.chatStepsDone(1)).performClick()
+        compose.onNodeWithText(CoreStrings.chatSummaryTools(1)).performClick()
         awaitUi(10_000) {
             compose
                 .onAllNodesWithText("Run MCP job", substring = true)

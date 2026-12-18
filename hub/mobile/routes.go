@@ -41,6 +41,7 @@ type (
 	// ToolDetailReply 是 tool.detail 的应答：携带文本详情与（可选）完整 Diff。
 	ToolDetailReply struct {
 		Text string      `json:"text"`
+		Head string      `json:"head,omitempty"`
 		Diff *items.Diff `json:"diff,omitempty"`
 	}
 )

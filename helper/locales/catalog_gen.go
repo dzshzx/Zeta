@@ -7312,6 +7312,58 @@ func (msgs Messages) ChatToolUpdateStepsCount(count int) string {
 	return Catalog.Format(msgs.locale, "chatToolUpdateStepsCount", map[string]any{"count": count})
 }
 
+// ChatSummaryThinking says "思考 {count} 次"
+// in the language the app shows.
+//
+// 工作组摘要：一共思考了几次，后面接「 · 调用 N
+// 个工具」。
+func ChatSummaryThinking(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatSummaryThinking(count) })
+}
+
+// ChatSummaryThinking says "思考 {count} 次"
+// in the language of msgs.
+//
+// 工作组摘要：一共思考了几次，后面接「 · 调用 N
+// 个工具」。
+func (msgs Messages) ChatSummaryThinking(count int) string {
+	return Catalog.Format(msgs.locale, "chatSummaryThinking", map[string]any{"count": count})
+}
+
+// ChatSummaryTools says "调用 {count} 个工具"
+// in the language the app shows.
+//
+// 工作组摘要：一共调用了几次工具。
+func ChatSummaryTools(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatSummaryTools(count) })
+}
+
+// ChatSummaryTools says "调用 {count} 个工具"
+// in the language of msgs.
+//
+// 工作组摘要：一共调用了几次工具。
+func (msgs Messages) ChatSummaryTools(count int) string {
+	return Catalog.Format(msgs.locale, "chatSummaryTools", map[string]any{"count": count})
+}
+
+// ChatSummaryFailed says "{count} 个失败"
+// in the language the app shows.
+//
+// 工作组摘要：其中失败了几个，接在「调用 N 个工具 ·
+// 」后面。
+func ChatSummaryFailed(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatSummaryFailed(count) })
+}
+
+// ChatSummaryFailed says "{count} 个失败"
+// in the language of msgs.
+//
+// 工作组摘要：其中失败了几个，接在「调用 N 个工具 ·
+// 」后面。
+func (msgs Messages) ChatSummaryFailed(count int) string {
+	return Catalog.Format(msgs.locale, "chatSummaryFailed", map[string]any{"count": count})
+}
+
 // ChatGroupRead says "读取 {count} 个文件"
 // in the language the app shows.
 //

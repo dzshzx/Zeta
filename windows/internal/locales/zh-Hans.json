@@ -5384,15 +5384,6 @@
   "@chatThinking": {
     "description": "工作组标题、思考步骤的标题：还在思考。"
   },
-  "chatStepsDone": "已完成 {count} 个步骤",
-  "@chatStepsDone": {
-    "description": "工作组标题：做完了几步工具调用。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "chatThinkingDone": "思考已完成",
   "@chatThinkingDone": {
     "description": "工作组标题、思考步骤的标题：想完了。"

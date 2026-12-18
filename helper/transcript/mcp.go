@@ -43,6 +43,7 @@ func (r *Reducer) ApplyMCPNotice(text string) bool {
 	if m[2] == "failed" {
 		s.Status = ToolFailed
 	}
+	s.Outcome = s.outcome()
 	s.Look.HasDetail = true
 	s.Look.ResultInDetail = true
 	touchStep(ref.item, s)

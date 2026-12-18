@@ -3046,6 +3046,27 @@ object CoreStrings {
     fun chatToolUpdateStepsCount(count: Int): String = catalog.say("chatToolUpdateStepsCount", mapOf("count" to count))
 
     /**
+     * 「思考 {count} 次」
+     *
+     * 工作组摘要：一共思考了几次，后面接「 · 调用 N 个工具」。
+     */
+    fun chatSummaryThinking(count: Int): String = catalog.say("chatSummaryThinking", mapOf("count" to count))
+
+    /**
+     * 「调用 {count} 个工具」
+     *
+     * 工作组摘要：一共调用了几次工具。
+     */
+    fun chatSummaryTools(count: Int): String = catalog.say("chatSummaryTools", mapOf("count" to count))
+
+    /**
+     * 「{count} 个失败」
+     *
+     * 工作组摘要：其中失败了几个，接在「调用 N 个工具 · 」后面。
+     */
+    fun chatSummaryFailed(count: Int): String = catalog.say("chatSummaryFailed", mapOf("count" to count))
+
+    /**
      * 「读取 {count} 个文件」
      *
      * 时间轴上合并的一行：连续读取了几个文件。

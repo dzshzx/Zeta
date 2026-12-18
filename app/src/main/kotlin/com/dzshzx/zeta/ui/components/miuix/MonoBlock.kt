@@ -1,11 +1,14 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
@@ -27,7 +30,8 @@ private const val MONO_BLOCK_MAX_CHARS = 4000
 
 /**
  * 等宽块：卡片或对话框里一段原样显示的等宽文字（工具调用的参数、权限确认里的命令、选项的预览、SSH 公钥）。外框是内嵌块（[nestedBlock]），字号和留白跟思考里的 Markdown
- * 代码块一样；折行行为跟随全局设置 [LocalWrapLines]（开启时按宽度折行，关闭时块内横向滚），高过 [MonoBlockMaxHeight] 时上下滚，还有内容的那一头渐隐。能选中。
+ * 代码块一样；折行行为跟随全局设置 [LocalWrapLines]（开启时按宽度折行，关闭时块内横向滚），高过 [MonoBlockMaxHeight]
+ * 时上下滚，还有内容的那一头渐隐。能选中。给了 [title] 时顶上多一行：小标题和复制键。
  */
 @Composable
 fun MonoBlock(
@@ -35,6 +39,7 @@ fun MonoBlock(
     modifier: Modifier = Modifier,
     containerColor: Color = Color.Unspecified,
     tail: Boolean = false,
+    title: String? = null,
 ) {
     val wrap = LocalWrapLines.current
     val vertical = rememberScrollState()
@@ -49,19 +54,39 @@ fun MonoBlock(
         Modifier.overflowFade(vertical, fadeColor)
             .verticalScroll(vertical)
             .let { if (wrap) it.fillMaxWidth() else it.horizontalScrollOnOverflow(horizontal) }
-            .padding(horizontal = 14.dp, vertical = 11.dp)
-    ProvideSelectionScrollViewport(
-        scrollable = vertical,
-        modifier = modifier.fillMaxWidth().heightIn(max = MonoBlockMaxHeight).nestedBlock(),
-    ) {
-        TextSelectionContainer(Modifier.fillMaxWidth(), scrollsInternally = true) {
-            SelectableText(
-                text = clipMonoBlockText(text, tail),
-                style = MiuixTheme.textStyles.footnote1.mono(fontSize = 12.sp),
-                color = MiuixTheme.colorScheme.onBackground,
-                softWrap = wrap,
-                modifier = textModifier,
+            .padding(
+                start = 14.dp,
+                end = 14.dp,
+                top = if (title == null) 11.dp else 0.dp,
+                bottom = 11.dp,
             )
+    Column(modifier.fillMaxWidth().nestedBlock()) {
+        if (title != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SmallNote(title, modifier = Modifier.weight(1f))
+                CopyIconButton(
+                    text = text,
+                    size = IconButtonSize.Small,
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        }
+        ProvideSelectionScrollViewport(
+            scrollable = vertical,
+            modifier = Modifier.fillMaxWidth().heightIn(max = MonoBlockMaxHeight),
+        ) {
+            TextSelectionContainer(Modifier.fillMaxWidth(), scrollsInternally = true) {
+                SelectableText(
+                    text = clipMonoBlockText(text, tail),
+                    style = MiuixTheme.textStyles.footnote1.mono(fontSize = 12.sp),
+                    color = MiuixTheme.colorScheme.onBackground,
+                    softWrap = wrap,
+                    modifier = textModifier,
+                )
+            }
         }
     }
 }
