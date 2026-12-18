@@ -185,3 +185,32 @@ func TestAgySettingsConcurrentWritesPreserveAllFields(t *testing.T) {
 		})
 	}
 }
+
+// 探测模型目录可能要等很久，不能占着账号锁做；失败了也不在锁里重试。
+func TestAgyDefaultsProbesCatalogOutsideModelLock(t *testing.T) {
+	home := t.TempDir()
+	write(t, agySettingsPath(home), `{"model":"Gemini 4 Neon (High)"}`)
+	locked, probes := false, 0
+	s := NewWithOptions(home, Options{
+		ProbeAgyModels: func(context.Context, string) (agystore.ModelCatalog, error) {
+			probes++
+			if locked {
+				t.Error("占着账号锁探测模型目录")
+			}
+			return agystore.ModelCatalog{}, rawError("offline")
+		},
+		Relay: func(harnessdef.Harness, string) RelayOps {
+			return RelayOps{WithModelLock: func(fn func() error) error {
+				locked = true
+				defer func() { locked = false }()
+				return fn()
+			}}
+		},
+	}).ForHarness("agy")
+	if _, err := s.Defaults(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if probes != 1 {
+		t.Fatalf("探测了 %d 次", probes)
+	}
+}

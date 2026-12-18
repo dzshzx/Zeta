@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -71,7 +72,16 @@ func compareASCIIFold(a, b string) int {
 	return cmp.Compare(len(a), len(b))
 }
 
+// cleanArchiveEntryPath 规整条目路径并拒绝越界的。没标 UTF-8 的名字按 GB18030 解（中文 Windows 打的包）；
+// 列表与取条目都经过这里，两边名字才对得上。解码要在换反斜杠之前：GBK 的第二个字节可能就是反斜杠。
 func cleanArchiveEntryPath(raw string) (clean string, isDir bool, ok bool) {
+	if !utf8.ValidString(raw) {
+		if s, ok := decodeGB18030([]byte(raw)); ok {
+			raw = s
+		} else {
+			raw = displayName(raw)
+		}
+	}
 	if raw == "" || strings.ContainsFunc(raw, unicode.IsControl) {
 		return "", false, false
 	}
@@ -122,7 +132,8 @@ func resolveArchiveFile(expandUser func(string) string, archivePath string) (abs
 }
 
 // ListArchive 流式读取 .zip / .tar.gz / .tgz / .tar 压缩包目录头并返回排序后的目录树清单。
-// 拒绝路径穿越（.. / 绝对路径 / 盘符路径）与符号链接条目，超过 MaxArchiveEntries 时截断并标明 Truncated；读取 tar / tar.gz 流时响应 ctx 取消并限制解压扫描总量。
+// 拒绝路径穿越（.. / 绝对路径 / 盘符路径）与符号链接条目，超过 MaxArchiveEntries 时截断并标明 Truncated；
+// 读取 tar / tar.gz 流时响应 ctx 取消并限制解压扫描总量，到了上限只列已读到的部分（Truncated，Total 是已读到的条目数）。
 func ListArchive(ctx context.Context, expandUser func(string) string, archivePath string) (sessionproto.ArchiveListing, error) {
 	if err := ctx.Err(); err != nil {
 		return sessionproto.ArchiveListing{}, err
@@ -133,10 +144,15 @@ func ListArchive(ctx context.Context, expandUser func(string) string, archivePat
 	}
 	var entries []sessionproto.ArchiveEntry
 	var total int
+	partial := false
 	if format == "zip" {
 		entries, total, err = listZipArchive(absPath)
 	} else {
 		entries, total, err = listTarArchive(ctx, absPath, format == "tar.gz", maxTarListBytes)
+		// 解压量到了上限：已经读到的照常列出，标明不全。
+		if errors.Is(err, ErrArchiveTooLarge) && len(entries) > 0 {
+			partial, err = true, nil
+		}
 	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -156,7 +172,7 @@ func ListArchive(ctx context.Context, expandUser func(string) string, archivePat
 		}
 		return cmp.Compare(a.Path, b.Path)
 	})
-	truncated := total > MaxArchiveEntries
+	truncated := partial || total > MaxArchiveEntries
 	if len(entries) > MaxArchiveEntries {
 		entries = entries[:MaxArchiveEntries]
 	}
@@ -251,6 +267,7 @@ func openTarReader(ctx context.Context, absPath string, gzipped bool, scanLimit 
 	if err != nil {
 		return nil, nil, err
 	}
+	// 没压缩的 tar 直接交给 tar.Reader，它能跳读，不用把条目内容读一遍。
 	var r io.Reader = f
 	var gz *gzip.Reader
 	if gzipped {
@@ -261,7 +278,7 @@ func openTarReader(ctx context.Context, absPath string, gzipped bool, scanLimit 
 		}
 		r = gz
 	}
-	if scanLimit > 0 {
+	if gzipped && scanLimit > 0 {
 		r = &boundedCtxReader{ctx: ctx, r: r, remaining: scanLimit}
 	}
 	cleanup := func() {
@@ -289,7 +306,7 @@ func listTarArchive(ctx context.Context, absPath string, gzipped bool, scanLimit
 			break
 		}
 		if err != nil {
-			return nil, 0, err
+			return c.entries, c.total, err
 		}
 		// 跳过符号链接、硬链接、设备节点、PAX 扩展头等非常规项。
 		if hdr.Typeflag != tar.TypeDir && hdr.Typeflag != tar.TypeReg {

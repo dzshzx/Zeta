@@ -65,7 +65,9 @@ func parseClaudePluginList(raw []byte) ([]AgyPlugin, error) {
 				source = strings.TrimSpace(it.Scope)
 			}
 		}
-		_, updatable := claudePluginUpdateTarget(name)
+		marketplace, updatable := claudePluginUpdateTarget(name)
+		// 内置插件随 Claude Code 更新，plugin update 不认它们
+		updatable = updatable && !strings.EqualFold(marketplace, "builtin")
 		out = append(out, AgyPlugin{
 			Name:        name,
 			Version:     strings.TrimSpace(it.Version),
@@ -96,7 +98,8 @@ func (s *Store) claudePluginOp(ctx context.Context, verb, arg string) ([]AgyPlug
 		if marketplace != "" && !strings.EqualFold(marketplace, "builtin") {
 			_, _ = runClaudePluginCmd(ctx, s.Home(), "marketplace", "update", marketplace)
 		}
-		if _, err := runClaudePluginCmd(ctx, s.Home(), "update", "--yes", arg); err != nil {
+		// 不带 --yes：市场改了要执行的安装命令时，让 CLI 拒绝并把命令报给用户，不替用户同意。
+		if _, err := runClaudePluginCmd(ctx, s.Home(), "update", arg); err != nil {
 			return nil, err
 		}
 		return s.claudeListPlugins(ctx)

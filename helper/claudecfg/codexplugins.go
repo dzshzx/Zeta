@@ -174,7 +174,9 @@ func (s *Store) codexListPluginsFromConfig(cfg *object) []AgyPlugin {
 		if entry == nil {
 			continue
 		}
-		enabled, _ := entry.vals["enabled"].(bool)
+		// 没写 enabled 时 Codex 按启用算
+		enabled, written := entry.vals["enabled"].(bool)
+		enabled = enabled || !written
 		item := AgyPlugin{
 			Name:    id,
 			Enabled: enabled,
@@ -253,18 +255,16 @@ func (s *Store) codexUpdatePlugin(ctx context.Context, arg string) ([]AgyPlugin,
 			}
 		}
 	}
-	if _, err := runCodexPluginCmd(ctx, s.Home(), "remove", arg, "--json"); err != nil {
-		return nil, err
-	}
-	if _, err := runCodexPluginCmd(ctx, s.Home(), "add", arg, "--json"); err != nil {
-		return nil, err
-	}
+	// 直接 add 就会换成新版本；先 remove 会删掉这个插件的整段配置（各 MCP 的停用与审批方式），add 再失败插件就没了。
+	// add 会把 enabled 写成 true，原来停用的不论成败都写回去。
+	_, addErr := runCodexPluginCmd(ctx, s.Home(), "add", arg, "--json")
 	if wasDisabled {
-		updated, err := s.writeCodexPluginEnabled(arg, false)
-		if err != nil {
+		if _, err := s.writeCodexPluginEnabled(arg, false); err != nil && addErr == nil {
 			return nil, err
 		}
-		return s.codexListPluginsFromConfig(updated), nil
+	}
+	if addErr != nil {
+		return nil, addErr
 	}
 	return s.codexListPlugins(ctx)
 }

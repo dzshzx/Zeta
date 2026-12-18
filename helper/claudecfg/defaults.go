@@ -93,6 +93,9 @@ func (st *Store) localDefaults(ctx context.Context) (Defaults, error) {
 func (st *Store) withEffectiveModel(ctx context.Context, fn func(*Store) (Defaults, error)) (Defaults, error) {
 	ops := st.relayOps()
 	if ops.WithModelLock != nil {
+		if prepare := st.spec.defaults.prepare; prepare != nil {
+			st = prepare(ctx, st)
+		}
 		var result Defaults
 		err := ops.WithModelLock(func() error {
 			var err error
@@ -163,6 +166,9 @@ func (st *Store) SetDefaultModel(ctx context.Context, model string) (Defaults, e
 	if !changed {
 		if ops.WithModelLock == nil {
 			return st.spec.defaults.setModel(ctx, st, model)
+		}
+		if prepare := st.spec.defaults.prepareModel; prepare != nil && strings.TrimSpace(model) != "" {
+			st = prepare(ctx, st)
 		}
 		return st.withEffectiveModel(ctx, func(scoped *Store) (Defaults, error) {
 			if ops.Active != nil && ops.Active() {

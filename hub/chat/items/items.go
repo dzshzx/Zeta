@@ -139,7 +139,7 @@ type Step struct {
 	Text     string `json:"text"`
 	Thinking bool   `json:"running"`
 	Seconds  *int   `json:"seconds"`
-	// 工具调用：Name 是工具名，Input 是原始参数 JSON（还没收到或为 null 时为 nil），Result 是结果的文字，Images 是结果里的图，
+	// 工具调用：Name 是工具名，Input 是原始参数 JSON（还没收到时为 nil，有没有参数用 HasInput 判断），Result 是结果的文字，Images 是结果里的图，
 	// Diff 是改文件的工具改了什么、该怎么画（核心算好的）。
 	Name   string          `json:"name"`
 	Input  json.RawMessage `json:"input"`

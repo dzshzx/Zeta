@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -308,5 +309,60 @@ func TestArchiveHardeningCorruptBombTruncationAndContext(t *testing.T) {
 		if _, _, ok := cleanArchiveEntryPath(bad); ok {
 			t.Errorf("cleanArchiveEntryPath(%q) should be rejected", bad)
 		}
+	}
+}
+
+func TestArchiveGBKNamesRoundTrip(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "gbk.zip")
+	f, err := os.Create(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	// “中文.txt” 与第二个字节是反斜杠的 “誠.txt”
+	for _, raw := range []string{"\xd6\xd0\xce\xc4.txt", "\xd5\x5c.txt"} {
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: raw, NonUTF8: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.WriteString(w, "ok")
+	}
+	if err := errors.Join(zw.Close(), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	list, err := ListArchive(context.Background(), nil, name)
+	if err != nil || len(list.Entries) != 2 {
+		t.Fatalf("entries = %+v, err = %v", list.Entries, err)
+	}
+	for _, e := range list.Entries {
+		if e.Path != "中文.txt" && e.Path != "誠.txt" {
+			t.Errorf("名字没解出来：%q", e.Path)
+		}
+		var out bytes.Buffer
+		if err := WriteArchiveEntry(&out, nil, name, e.Path, 0); err != nil || out.String() != "ok" {
+			t.Errorf("取 %q：%q %v", e.Path, out.String(), err)
+		}
+	}
+}
+
+func TestListTarKeepsEntriesReadBeforeScanLimit(t *testing.T) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for _, size := range []int{4, 4096, 4} {
+		_ = tw.WriteHeader(&tar.Header{Name: fmt.Sprintf("f%d-%d", size, buf.Len()), Typeflag: tar.TypeReg, Size: int64(size), Mode: 0o644})
+		_, _ = tw.Write(bytes.Repeat([]byte("x"), size))
+		_ = gz.Flush()
+	}
+	if err := errors.Join(tw.Close(), gz.Close()); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(t.TempDir(), "big.tar.gz")
+	if err := os.WriteFile(name, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entries, total, err := listTarArchive(context.Background(), name, true, 2048)
+	if !errors.Is(err, ErrArchiveTooLarge) || len(entries) != 2 || total != 2 {
+		t.Fatalf("entries=%d total=%d err=%v", len(entries), total, err)
 	}
 }

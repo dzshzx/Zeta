@@ -328,7 +328,17 @@ func ClassifyFile(name string, head []byte) (kind, mime string) {
 	return classifyTextWithLowerExt(ext, head)
 }
 
-// ClassifyByExt 仅按文件名扩展名估算预览种类与 MIME（供压缩包目录项预览路由使用）。
+// knownTextNames 是常见的没有扩展名（或只有点前缀）的文本文件名，小写。
+var knownTextNames = map[string]bool{
+	"makefile": true, "dockerfile": true, "containerfile": true, "justfile": true, "jenkinsfile": true,
+	"gemfile": true, "podfile": true, "procfile": true, "vagrantfile": true, "rakefile": true,
+	"readme": true, "license": true, "licence": true, "copying": true, "notice": true, "authors": true,
+	"changelog": true, "changes": true, "todo": true, "version": true, "codeowners": true,
+	".gitignore": true, ".gitattributes": true, ".gitmodules": true, ".dockerignore": true, ".editorconfig": true,
+	".npmrc": true, ".nvmrc": true, ".env": true, ".bashrc": true, ".zshrc": true, ".profile": true,
+}
+
+// ClassifyByExt 仅按文件名与扩展名估算预览种类与 MIME（供压缩包目录项预览路由使用）。
 func ClassifyByExt(name string) (kind, mime string) {
 	ext := strings.ToLower(fileExtension(name))
 	if k, m, ok := classifyKnownExt(ext); ok {
@@ -338,7 +348,10 @@ func ClassifyByExt(name string) (kind, mime string) {
 		return ArtifactArchive, ArchiveMime(format)
 	}
 	m := mimeByLowerExt(ext)
-	if knownTextExts[ext] {
+	if knownTextExts[ext] || knownTextNames[strings.ToLower(path.Base(name))] {
+		if m == "application/octet-stream" {
+			m = "text/plain; charset=utf-8"
+		}
 		return ArtifactText, m
 	}
 	if m != "application/octet-stream" {

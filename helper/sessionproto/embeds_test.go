@@ -153,3 +153,15 @@ func TestContainsASCIIFoldAndTransformOutsideCode(t *testing.T) {
 		t.Fatalf("TransformOutsideCode:\ngot:  %q\nwant: %q", got, want)
 	}
 }
+
+func TestStripIncompleteEmbedTailKeepsTextAfterUnclosedTag(t *testing.T) {
+	for src, want := range map[string]string{
+		`a <agent-embed src="a.html`:               "a ",
+		`a <agent-embed src="a.html"></agent-`:     "a ",
+		"a <agent-embed src=\"a.html\">\n\n接着写的正文": "a <agent-embed src=\"a.html\">\n\n接着写的正文",
+	} {
+		if got := StripIncompleteEmbedTail(src); got != want {
+			t.Errorf("%q → %q, want %q", src, got, want)
+		}
+	}
+}

@@ -149,6 +149,10 @@ func (s *Store) mutateAgySettings(ctx context.Context, apply func(map[string]any
 		once.Do(func() { cat = s.agyCatalog(ctx) })
 		return cat
 	}
+	// 目录探测可能要等很久，不能占着 settings.lock 做：先在锁外照现在的文件走一遍，要用目录就在这里取好。
+	if raw, err := s.readJSONMap(path); err == nil && apply(raw, loadCatalog) == nil {
+		_ = parseAgySettings(raw, loadCatalog)
+	}
 	var out AgySettings
 	err := agycfg.WithSettingsLock(s.Home(), func() error {
 		return s.mutateJSONMap(path, func(raw map[string]any) error {

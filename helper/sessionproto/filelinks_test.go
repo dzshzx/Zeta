@@ -314,3 +314,16 @@ func TestMarkdownParentAfterSymlink(t *testing.T) {
 		}
 	}
 }
+
+func TestBarePathNotCutFromLongerPath(t *testing.T) {
+	for _, src := range []string{
+		"src/组件/index.ts:12", "src/组件v2/a.go:12", `C:\a\b.go:12`, `src/\_foo.py:12`,
+	} {
+		if got := rewriteBareFileRefs(src, "/w", "/h"); got != src {
+			t.Errorf("%q 被切开改写成 %q", src, got)
+		}
+	}
+	if got, want := rewriteBareFileRefs("见src/a.go:12", "/w", "/h"), "见[src/a.go:12](file:///w/src/a.go#L12)"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
