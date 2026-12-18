@@ -128,9 +128,6 @@ class HubBridge private constructor(private val parts: Parts) {
             chatPatch: HubChatPatch?,
         ) {
             val hasChat = chatPatch != null && conversationOps.hasChatChanges(chatPatch)
-            if (!hasChat && chatPatch != null) {
-                conversationOps.refreshExtrasWhenNoChatChanges()
-            }
             if (sessionPatch == null && !hasChat) return
             runtime.main.post {
                 sessionPatch?.let(sessionOps::applyOnMain)
