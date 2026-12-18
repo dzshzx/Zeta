@@ -16,14 +16,14 @@ type HandoffCard struct {
 	Place   string `json:"place,omitempty"`
 }
 
-// BuildHandoffCard 按占用状态 o（还没查到时为 nil）、接管进行中 handing、上次没接过来的原因 problem、
-// 该设备的工具描述 harnesses 与界面语言 locale 算出「别处运行」卡片。
 // SharedNote 是对话被一个进程托管多个对话的服务占着时的说明：核心按工具给出文案键（Occupancy.SharedNote），
 // 核心旧、没给或这一端还不认识这个键时用不点名工具的说法。
 func SharedNote(o sessionproto.Occupancy, locale string) string {
 	return corelocales.Msg{Key: o.SharedNote}.InOr(locale, locales.In(locale).HandoffShared())
 }
 
+// BuildHandoffCard 按占用状态 o（还没查到时为 nil）、接管进行中 handing、上次没接过来的原因 problem、
+// 该设备的工具描述 harnesses 与界面语言 locale 算出「别处运行」卡片。
 func BuildHandoffCard(o *sessionproto.Occupancy, handing bool, problem string, harnesses []sessionproto.HarnessInfo, locale string) HandoffCard {
 	msgs := locales.In(locale)
 	title := msgs.HandoffTitle()

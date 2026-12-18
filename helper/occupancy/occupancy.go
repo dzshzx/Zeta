@@ -48,7 +48,7 @@ type Holder struct {
 	OwnHost         bool
 	// Shared：占着会话的是一个进程托管多个会话的服务：agy 的共享 server（见 agystore.SharedServerCommand），
 	// 或 Codex 的 app-server（常驻后台服务、IDE 起的，见 codexWriterHolders）。
-	// 会话确实被占着（agy acp 恢复它不会报错，但两边各写各的、历史分叉），却不能向这个进程发信号：会连带结束别的会话。
+	// 会话确实被占着（agy acp 恢复它不会报错，但两边各写各的、历史分叉；Codex 直接拒绝恢复），却不能向这个进程发信号：会连带结束别的会话。
 	Shared bool
 	// unattached：共享 server 没持锁、只开着会话库、摘要说在跑才认出来的（见 agystore.SharedServerSessions）
 	unattached bool
@@ -209,9 +209,9 @@ func (m *Manager) Query(session string) sessionproto.Occupancy {
 		Device:    where.Name,
 		Local:     where.Local,
 	}
-	if i := slices.IndexFunc(holders, isShared); i >= 0 {
+	if slices.ContainsFunc(holders, isShared) {
 		res.Shared = true
-		res.SharedNote = sharedNote(holders[i].Harness)
+		res.SharedNote, _ = sharedServer(harness)
 	}
 	if status == sessionproto.StatusWaiting && top.WaitingFor != "" {
 		waiting := top.WaitingFor
@@ -220,7 +220,7 @@ func (m *Manager) Query(session string) sessionproto.Occupancy {
 	return res
 }
 
-// HandOff 将会话 session 从本包之外接管到当前包：空闲或等确认时通知退出并等待，忙时不动，开在 agy 共享 server 里时也不动。
+// HandOff 将会话 session 从本包之外接管到当前包：空闲或等确认时通知退出并等待，忙时不动，开在共享服务（agy 共享 server、Codex app-server）里时也不动。
 func (m *Manager) HandOff(session string) sessionproto.Handoff {
 	holders, top := m.occupied(session)
 	if len(holders) == 0 {
@@ -256,10 +256,8 @@ func (m *Manager) EndElsewhere(session string) (int, error) {
 			continue
 		}
 		if h.Shared {
-			if sessionproto.NormalizeHarness(h.Harness) == sessionproto.HarnessCodex {
-				return 0, ErrCodexSharedServer
-			}
-			return 0, ErrSharedServer
+			_, err := sharedServer(h.Harness)
+			return 0, err
 		}
 		holders = append(holders, h)
 	}
@@ -310,7 +308,7 @@ func (m *Manager) Active(session string) bool {
 }
 
 // DeviceOf 返回占用进程 h 所在的设备：托管进程读托管目录记录，外部进程按 SSH_CONNECTION 解析。
-// agy 共享 server 的环境是最先拉起它的那个终端的，和打开这个会话的终端未必在同一台设备上，所以不知道。
+// 共享服务（agy 共享 server、Codex app-server）的环境是最先拉起它的那个终端的，和打开这个会话的终端未必在同一台设备上，所以不知道。
 func (m *Manager) DeviceOf(h Holder) Device {
 	if h.Shared {
 		return Device{}
@@ -342,12 +340,12 @@ func canHandOver(holders []Holder, top Holder) bool {
 
 func isShared(h Holder) bool { return h.Shared }
 
-// sharedNote 是占着会话的共享服务是 harness 的时，给界面看的说明（helper/locales 的文案键）。
-func sharedNote(harness string) string {
+// sharedServer 是占着会话的共享服务属于 harness 时，给界面看的说明（helper/locales 的文案键）与结束会话时的报错。
+func sharedServer(harness string) (note string, err error) {
 	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessCodex {
-		return "occupancySharedCodex"
+		return "occupancySharedCodex", ErrCodexSharedServer
 	}
-	return "occupancySharedAgy"
+	return "occupancySharedAgy", ErrSharedServer
 }
 
 func (m *Manager) occupied(session string) (holders []Holder, top Holder) {

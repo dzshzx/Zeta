@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -163,6 +165,32 @@ func ProcFDTargets(pid int) []string {
 		}
 	}
 	return targets
+}
+
+// ResolvedPrefix 是 dir 下子目录 sub 解析符号链接后的路径加上分隔符。ProcFDTargets 给出的是解析后的路径，
+// 拿它比对前要这样换算；扫描时算一次，不要逐个目标算。
+func ResolvedPrefix(dir, sub string) string {
+	dir = filepath.Clean(filepath.Join(dir, sub))
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	return dir + string(filepath.Separator)
+}
+
+// IDsIn 从进程打开的文件 targets（ProcFDTargets）里取出 prefix（ResolvedPrefix）下名为「id+ext」、valid(id) 为真的文件
+// 对应的 id（会话号），去重，保持先后。已删掉的文件（目标带 " (deleted)"）照样算。
+func IDsIn(targets []string, prefix, ext string, valid func(string) bool) []string {
+	var ids []string
+	for _, target := range targets {
+		name, ok := strings.CutPrefix(strings.TrimSuffix(target, " (deleted)"), prefix)
+		if !ok {
+			continue
+		}
+		if id, ok := strings.CutSuffix(name, ext); ok && valid(id) && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // ProcIDs 是 /proc 下的进程号。

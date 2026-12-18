@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/testfs"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
@@ -317,7 +318,7 @@ func TestSharedServerSessions(t *testing.T) {
 		"/elsewhere/conversations/" + running + ".db",
 		"socket:[1]",
 	}
-	gotAttached, gotUnattached := SharedServerSessions(targets, ResolvedPrefix(link, "presence"), ResolvedPrefix(link, "conversations"), func(id string) bool { return id != idle })
+	gotAttached, gotUnattached := SharedServerSessions(targets, fsutil.ResolvedPrefix(link, "presence"), fsutil.ResolvedPrefix(link, "conversations"), func(id string) bool { return id != idle })
 	if !slices.Equal(gotAttached, []string{attached}) || !slices.Equal(gotUnattached, []string{running}) {
 		t.Fatalf("SharedServerSessions = %v, %v", gotAttached, gotUnattached)
 	}

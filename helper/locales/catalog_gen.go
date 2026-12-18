@@ -6684,7 +6684,7 @@ func (msgs Messages) ErrAgySharedServer() string {
 	return Catalog.Format(msgs.locale, "errAgySharedServer", nil)
 }
 
-// ErrCodexSharedServer says "该对话开在 Codex 后台服务中，无法从这里单独结束。请在终端中退出该对话。"
+// ErrCodexSharedServer says "该对话开在 Codex 后台服务或 IDE 中，无法从这里单独结束。请在打开它的终端或 IDE …"
 // in the language the app shows.
 //
 // 出错应答：要结束的对话由 Codex 的
@@ -6694,7 +6694,7 @@ func ErrCodexSharedServer() string {
 	return i18n.Say(func(l string) string { return In(l).ErrCodexSharedServer() })
 }
 
-// ErrCodexSharedServer says "该对话开在 Codex 后台服务中，无法从这里单独结束。请在终端中退出该对话。"
+// ErrCodexSharedServer says "该对话开在 Codex 后台服务或 IDE 中，无法从这里单独结束。请在打开它的终端或 IDE …"
 // in the language of msgs.
 //
 // 出错应答：要结束的对话由 Codex 的
@@ -6724,7 +6724,7 @@ func (msgs Messages) OccupancySharedAgy() string {
 	return Catalog.Format(msgs.locale, "occupancySharedAgy", nil)
 }
 
-// OccupancySharedCodex says "该对话开在 Codex 后台服务中，Zeta 无法接管或结束它。在终端中退出该对话约 1 …"
+// OccupancySharedCodex says "该对话开在 Codex 后台服务或 IDE 中，Zeta 无法接管或结束它。在打开它的终端或 IDE …"
 // in the language the app shows.
 //
 // 别处运行卡片与结束确认里的说明：对话由 Codex 的
@@ -6736,7 +6736,7 @@ func OccupancySharedCodex() string {
 	return i18n.Say(func(l string) string { return In(l).OccupancySharedCodex() })
 }
 
-// OccupancySharedCodex says "该对话开在 Codex 后台服务中，Zeta 无法接管或结束它。在终端中退出该对话约 1 …"
+// OccupancySharedCodex says "该对话开在 Codex 后台服务或 IDE 中，Zeta 无法接管或结束它。在打开它的终端或 IDE …"
 // in the language of msgs.
 //
 // 别处运行卡片与结束确认里的说明：对话由 Codex 的
