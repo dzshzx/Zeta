@@ -158,3 +158,20 @@ func TestAgentDockCountMatchesActiveRows(t *testing.T) {
 		t.Fatalf("未归入执行树的代理额外占一行：%+v", bg)
 	}
 }
+
+func TestBackgroundStatusIgnoresKilledRoots(t *testing.T) {
+	s := State{
+		Process: true,
+		AgentTree: &coreapi.AgentTreeState{
+			TotalNodes: 2,
+			Roots: []coreapi.AgentTreeRootSummary{
+				{ID: "w", Role: "被杀等待根", Status: sessionproto.AgentNodeWaiting, Killed: true, Activity: "等待中"},
+				{ID: "r", Role: "被杀运行根", Status: sessionproto.AgentNodeRunning, Killed: true, Activity: "旧动作"},
+			},
+		},
+	}
+	bg := s.BackgroundStatus(false)
+	if bg.Active || bg.Running != 0 || bg.Rest != 0 || bg.Activity != "" {
+		t.Fatalf("已终止根节点不应计入等待或当前动作：%+v", bg)
+	}
+}

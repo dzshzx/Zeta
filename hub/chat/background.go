@@ -216,7 +216,7 @@ func (s State) waitingRoots(roots []coreapi.AgentTreeRootSummary) int {
 	}
 	n := 0
 	for _, r := range roots {
-		if r.Status == sessionproto.AgentNodeWaiting {
+		if normalizedAgentNodeStatus(r.Status, r.Killed) == sessionproto.AgentNodeWaiting {
 			n++
 		}
 	}
@@ -228,7 +228,7 @@ func isNonAgentTask(t tasks.Task) bool { return t.Kind != tasks.KindAgent && t.T
 func (s State) backgroundActivity(roots []coreapi.AgentTreeRootSummary, extra []tasks.Task) string {
 	if s.Process {
 		for _, r := range roots {
-			if r.ActiveCount == 0 && r.Status != sessionproto.AgentNodeRunning {
+			if r.ActiveCount == 0 && normalizedAgentNodeStatus(r.Status, r.Killed) != sessionproto.AgentNodeRunning {
 				continue
 			}
 			name := tasks.SingleLine(cmp.Or(r.Role, r.Label))
