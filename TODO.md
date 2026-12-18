@@ -45,7 +45,6 @@
 - [ ] **设备页工具列表的 CLI 版本与「版本 · 额度」摘要收进中枢按设备与工具缓存，两端只渲染。**（起点 `hub/harnesses.go`）
 - [ ] **Android 设备页改按远端设备下发的工具描述列工具，与桌面版一致。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/HostSettingsScreen.kt`）
 - [ ] **在聊天中显示 MCP 工具返回结果里的图片（开工前按 agy 1.5.32+ 复核）。**（起点 `helper/agystore/transcript.go`）
-- [ ] **收敛 Windows 桌面端控件禁用态传入时机，避免禁用控件仍显手型光标与悬停高亮。**（起点 `windows/internal/ui/widget/`）
 - [ ] **启动项 `--add-dir` 与 Android 定时任务、通知触发器的工作目录改用远程主机目录选择器。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/schedule/UnattendedRun.kt`）
 - [ ] **连接层和设置里给用户看的报错统一纳入文字表。**（起点 `hub/locales/literals_test.go`）
 - [ ] **将常见模型接口报错分类并翻译为易懂提示与处理建议。**（起点 `helper/conv/`）

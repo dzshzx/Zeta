@@ -186,7 +186,7 @@ func TestFixedHeightControlsIgnoreLineHeight(t *testing.T) {
 			SmallButton("小按钮")
 			SmallButton("高小按钮", ButtonHeight(ControlLG))
 			DialogButton("大按钮", Plain)
-			CopyButton(&copiedAt, "复制", "文字", true)
+			CopyButton(&copiedAt, "复制", "文字")
 			Segmented("seg", "分段", &sel, "甲", "乙")
 			Dropdown(ui.ButtonBase(), "下拉值")
 			Input(&value).Label("单行")
@@ -235,7 +235,7 @@ func TestFormFieldTracksModelAndSubmits(t *testing.T) {
 // 布局只挂载一次，复制按钮仍须在点击、再次点击和超时时逐次切换反馈。
 func TestCopyFeedbackUsesWindowClock(t *testing.T) {
 	var copiedAt time.Time
-	tt := tester.New(t, func() { CopyButton(&copiedAt, "复制内容", "要复制的文本", true) }, 220, 80)
+	tt := tester.New(t, func() { CopyButton(&copiedAt, "复制内容", "要复制的文本") }, 220, 80)
 	if err := tt.Click("复制内容"); err != nil {
 		t.Fatal(err)
 	}
@@ -298,8 +298,8 @@ func TestFlatButtonVariantsKeepTarget(t *testing.T) {
 			FlatButton(IconClose, "关闭", FlatSM)
 			FlatButtonOf(ui.ButtonBase(), IconMore, "更多", FlatPanel.WithIcon(14))
 			FlatToggleButton(IconWrapText, "折行", FlatToolbar, true)
-			FlatCopyButton(&copied, "复制内容", func() string { return "正文" }, FlatMD, true)
-			SendButton("发送", false)
+			FlatCopyButton(&copied, "复制内容", func() string { return "正文" }, FlatMD)
+			SendButton("发送").Disabled(true)
 			StopButton("停止")
 		})
 	}, 340, 80)

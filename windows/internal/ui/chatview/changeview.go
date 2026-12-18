@@ -250,7 +250,7 @@ func changeBody(v *changeView, wrap bool) {
 func changeHeader(row ui.Element, v *changeView, open *ui.Signal[bool]) {
 	k := widget.Of()
 	d := v.change
-	row.Style(style.Width(style.Fill), style.Gap(7), style.Align(style.Center), style.Padding(7, 10), style.Cursor(style.CursorPointer)).FocusRingOffset(-2).Tooltip(d.Path)
+	row.Style(style.Width(style.Fill), style.Gap(7), style.Align(style.Center), style.Padding(7, 10), widget.PointerCursor()).FocusRingOffset(-2).Tooltip(d.Path)
 	if d.Path != "" {
 		row.ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, d.Path) })
 	}
@@ -278,7 +278,7 @@ func expandToggle(v *changeView) {
 		}
 		return locales.ChatCollapse()
 	}
-	b := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(7, 10), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(label).FocusRingOffset(-2)
+	b := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(7, 10), style.Gap(6), style.Align(style.Center), widget.PointerCursor()).Label(label).FocusRingOffset(-2)
 	b.Children(func() {
 		ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.FontWeight(style.Weight(widget.WeightAction)), style.TextColor(k.PrimaryText), style.Grow(1))
 		widget.VerticalChevron(v.expanded.Get, 16)

@@ -82,7 +82,7 @@ type Record struct {
 func (ch *Chat) records(recs []Record) {
 	k := widget.Of()
 	for i, r := range recs {
-		b := workHeader(ui.ButtonBase()).Key("record/"+strconv.Itoa(i)).Label(r.Title).Description(r.End).Style(style.Margin(4, 0), style.Cursor(style.CursorPointer)).OnClick(r.Open)
+		b := workHeader(ui.ButtonBase()).Key("record/" + strconv.Itoa(i)).Label(r.Title).Description(r.End).Style(style.Margin(4, 0)).OnClick(r.Open)
 		widget.Surface{Shape: widget.ShapeRow, Fill: k.Card, Edge: k.Divider}.PaintInteractive(b)
 		b.Children(func() {
 			ui.Icon(r.Icon).Style(style.Width(16), style.Height(16), style.TextColor(k.Secondary), style.NoShrink(true))
@@ -136,7 +136,7 @@ func workHeader(e ui.Element) ui.Element {
 // 工作组和独立步骤共用吸顶标题，组内各步只在原位展开。
 func (ch *Chat) workFold(open *ui.Signal[bool], row int, card ui.Element) *ui.CollapsibleParts {
 	p := ui.CollapsibleBase(open)
-	p.Trigger.Style(style.Cursor(style.CursorPointer))
+	p.Trigger.Style(widget.PointerCursor())
 	if !card.Valid() {
 		p.Trigger.OnChange(ch.list.HoldPlace)
 		return p
@@ -190,7 +190,7 @@ func (ch *Chat) stepRow(s items.Step, row int, card ui.Element) {
 	switch {
 	case jump:
 		visit := ch.OpenSubagent
-		header = ui.ButtonBase().Label(title).Description(locales.ChatViewSubagentSteps()).Style(style.Cursor(style.CursorPointer))
+		header = ui.ButtonBase().Label(title).Description(locales.ChatViewSubagentSteps()).Style(widget.PointerCursor())
 		header.OnClick(viewstate.Action(func() { visit(s.ID) }))
 		if standalone {
 			widget.Surface{Shape: widget.ShapeRow}.PaintInteractive(header)
@@ -461,7 +461,7 @@ func (ch *Chat) collapsedThinkingPreview(text string, maxLines int, withIcon boo
 		Style(
 			style.Width(style.Fill),
 			style.Padding(top, right, bottom, left),
-			style.Cursor(style.CursorPointer),
+			widget.PointerCursor(),
 		).FocusRingOffset(-2).OnClick(onClick)
 	if withIcon {
 		b.Style(style.Gap(6), style.Align(style.Center))

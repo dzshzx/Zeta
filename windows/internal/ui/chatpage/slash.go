@@ -132,7 +132,7 @@ func (a *Page) slashList(p *chatPane) {
 func slashRow(cmd chat.Command, trigger string, chosen bool) ui.Element {
 	k := widget.Of()
 	prefix := trigger + cmd.Name
-	row := ui.Column().Label(prefix).Role(ui.RoleButton).Style(style.Width(style.Fill), style.Padding(7, widget.ScrollbarGutter, 7, 6), style.Gap(1), style.Cursor(style.CursorPointer))
+	row := ui.Column().Label(prefix).Role(ui.RoleButton).Style(style.Width(style.Fill), style.Padding(7, widget.ScrollbarGutter, 7, 6), style.Gap(1), widget.PointerCursor())
 	var fill style.Color
 	if chosen {
 		fill = k.Hover

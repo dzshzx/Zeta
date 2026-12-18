@@ -69,7 +69,7 @@ func InputWithEnd(key string, value *string, placeholder, label string, mono boo
 	box := ui.Row().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(ControlLG), s.Padding(0, 6, 0, 10), s.Gap(6), s.Align(s.Center))
 	box.Children(func() {
 		in = textInput(value).Placeholder(placeholder)
-		in.Key("in").Style(s.Grow(1), s.MinWidth(0), s.FontSize(SizeBodyM), s.PlaceholderColor(k.Tertiary), s.TextColor(k.Text)).Label(label).FocusRing(false)
+		in.Key("in").Style(s.Grow(1), s.MinWidth(0), s.FontSize(SizeBodyM), s.PlaceholderColor(k.Tertiary), s.TextColor(k.Text), TextCursor()).Label(label).FocusRing(false)
 		if mono {
 			in.Style(s.Font(Mono))
 		}

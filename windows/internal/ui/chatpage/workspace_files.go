@@ -213,7 +213,7 @@ func (a *Page) workspaceTreeRow(p *chatPane, t *workspaceTab, r workspaceFileRow
 	if r.notice && !r.retry {
 		row = ui.Row()
 	} else {
-		row = ui.ButtonBase().Label(r.name).FocusRingOffset(-2).Style(style.Cursor(style.CursorPointer))
+		row = ui.ButtonBase().Label(r.name).FocusRingOffset(-2)
 		widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(row)
 		row.OnClick(viewstate.Action(func() { activate(r) }))
 	}

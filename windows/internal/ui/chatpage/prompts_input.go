@@ -137,7 +137,7 @@ func (a *Page) questionCard(p *chatPane, pr prompt.Prompt, qsState *questionProm
 	if pr.AsyncQuestion {
 		if f.minimized || p.editorExpanded {
 			widget.DockTray(func() {
-				ui.ButtonBase().Key("expandQuestions").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(10, 16), style.Cursor(style.CursorPointer)).Expanded(false).Label(locales.NotifyQuestions()).OnClick(viewstate.Action(func() { p.editorExpanded = false; f.minimized = false })).Children(func() {
+				ui.ButtonBase().Key("expandQuestions").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(10, 16), widget.PointerCursor()).Expanded(false).Label(locales.NotifyQuestions()).OnClick(viewstate.Action(func() { p.editorExpanded = false; f.minimized = false })).Children(func() {
 					ui.Text(locales.NotifyQuestions()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary))
 					ui.Text(activeQ.Question).Style(style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.FontSize(widget.SizeBodyM), style.TextColor(k.Text))
 					ui.Icon(widget.IconChevronUp).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary))
@@ -174,13 +174,11 @@ func (a *Page) questionCard(p *chatPane, pr prompt.Prompt, qsState *questionProm
 			}, func() { questionOptions(activeQ, qa, a.wrapLines()) })
 		})
 		if !pr.NoClarify {
-			clarify := ui.Text(locales.PromptQuestionClarify()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.PrimaryText), style.Padding(12, widget.DialogPadding), style.Cursor(style.CursorPointer)).Role(ui.RoleButton)
-			if !f.sending {
-				clarify.OnClick(viewstate.Action(func() {
-					answers, notes := qsState.replies(qs)
-					a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyClarify, Answers: answers, Notes: notes})
-				}))
-			}
+			clarify := ui.Text(locales.PromptQuestionClarify()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.PrimaryText), style.Padding(12, widget.DialogPadding), widget.PointerCursor()).Role(ui.RoleButton).Disabled(f.sending)
+			clarify.OnClick(viewstate.Action(func() {
+				answers, notes := qsState.replies(qs)
+				a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyClarify, Answers: answers, Notes: notes})
+			}))
 		}
 	}, func() {
 		button(locales.PromptQuestionSkip(), false, func() bool { return f.sending }, func() {

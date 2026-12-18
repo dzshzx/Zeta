@@ -309,7 +309,7 @@ func (a *Page) agentTreeNodesCard(p *chatPane, nodes []chat.AgentTreeBoardNode, 
 				b := ui.ButtonBase().Key("node/"+key).Label(primary).Style(style.Width(style.Fill), style.Align(style.Start), style.Gap(agentRowGap), style.Padding(8, 8, 8, 8+float32(depth)*20), style.Margin(0, 0, 4, 0)).Disabled(n.ID == "")
 				if n.ID != "" {
 					widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(b)
-					b.Style(style.Cursor(style.CursorPointer)).OnClick(viewstate.Action(func() { a.openSubagent(p, n.ID) }))
+					b.Style(widget.PointerCursor()).OnClick(viewstate.Action(func() { a.openSubagent(p, n.ID) }))
 				}
 				b.Children(func() {
 					agentAvatar(key, agentRowAvatar)

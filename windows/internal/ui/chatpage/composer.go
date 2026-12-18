@@ -155,11 +155,11 @@ func (a *Page) composerToolbar(p *chatPane, ready func() bool) {
 					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Interrupt(ctx) })
 				}))
 			})
-			chatBranch(func() bool { return ready() && sendable(p, p.draft) }, func() {
-				widget.SendButton(locales.ComposerSend(), ready() && sendable(p, p.draft)).OnClick(viewstate.Action(func() {
+			widget.SendButton(locales.ComposerSend()).
+				Disabled(viewstate.Bind(func() bool { return !(ready() && sendable(p, p.draft)) })).
+				OnClick(viewstate.Action(func() {
 					a.sendDraft(p)
 				}))
-			})
 		})
 	})
 }

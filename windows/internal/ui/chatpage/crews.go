@@ -209,7 +209,7 @@ func dockRow(label string, icon *ui.SVG, open *bool, fn func()) {
 
 func foldButton(label string, open *bool) ui.Element {
 	k := widget.Of()
-	b := ui.ButtonBase().Key("fold").Label(label).Style(style.Width(style.Fill), style.Padding(0, stripContentX), style.Align(style.Center), style.Cursor(style.CursorPointer)).Expanded(*open).FocusRingOffset(-2)
+	b := ui.ButtonBase().Key("fold").Label(label).Style(style.Width(style.Fill), style.Padding(0, stripContentX), style.Align(style.Center)).Expanded(*open).FocusRingOffset(-2)
 	paintRowState(k, b)
 	b.OnClick(viewstate.Action(func() { *open = !*open }))
 	return b

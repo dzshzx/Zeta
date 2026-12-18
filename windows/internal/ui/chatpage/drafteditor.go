@@ -128,7 +128,7 @@ func (a *Page) draftField(p *chatPane, ready func() bool, line float32) (ui.Elem
 				natural.Set(h)
 			}
 		})
-		in.Style(style.Width(style.Fill), style.MinHeight(0), style.Dynamic(func() style.Attr {
+		in.Style(style.Width(style.Fill), style.MinHeight(0), widget.TextCursor(), style.Dynamic(func() style.Attr {
 			if expanded() {
 				return style.Of(style.Grow(1), style.Height(0))
 			}

@@ -384,7 +384,7 @@ func (a *Page) artifactDocCard(p *chatPane, art coreapi.ArtifactInfo) ui.Element
 			widget.PathLabel(art.Name, widget.SizeBodyS, k.Text).Style(style.FontWeight(style.Weight(widget.WeightItemTitle)), style.Shrink(1))
 			ui.Text(artifactMeta(art)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.NoShrink(true))
 		})
-		open := ui.ButtonBase().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Cursor(style.CursorPointer)).Label(art.Name).FocusRingOffset(-2)
+		open := ui.ButtonBase().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Label(art.Name).FocusRingOffset(-2)
 		if art.Path != "" {
 			open.Tooltip(art.Path).ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(m, art.Path) })
 		}
@@ -441,7 +441,7 @@ func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
 					wrapped = !wrapped
 					a.setWrapLines(wrapped)
 				}))
-				widget.CopyIconButton(&d.copiedAt, locales.ChatCopyAll(), func() string { return d.content.Content }, true)
+				widget.CopyIconButton(&d.copiedAt, locales.ChatCopyAll(), func() string { return d.content.Content })
 				widget.IconButton(widget.IconDownload, locales.PreviewSaveToLocal()).Disabled(d.saving).
 					OnClick(viewstate.Action(func() { a.saveArtifactDocToLocal(p, d) }))
 			}

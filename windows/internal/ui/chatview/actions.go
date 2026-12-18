@@ -126,7 +126,7 @@ func (ch *Chat) opensShown(e ui.Element, list []items.Image, index int, shown it
 	if open == nil {
 		return e
 	}
-	return e.Style(s.Cursor(s.CursorPointer)).OnClick(viewstate.Action(func() {
+	return e.Style(widget.PointerCursor()).OnClick(viewstate.Action(func() {
 		ch.thumbnails[layoutKey] = e
 		open(slices.Clone(list), index)
 	}))

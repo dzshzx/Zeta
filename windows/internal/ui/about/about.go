@@ -231,7 +231,7 @@ func (p *Page) license(l *widget.List, key, title string, text func() string) {
 	l.Custom(func() {
 		ui.Column().Key(key).Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 			parts := ui.CollapsibleBase(open)
-			parts.Trigger.Style(style.Width(style.Fill), style.MinHeight(32), style.Gap(8), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(title).
+			parts.Trigger.Style(style.Width(style.Fill), style.MinHeight(32), style.Gap(8), style.Align(style.Center), widget.PointerCursor()).Label(title).
 				Children(func() {
 					widget.RowLabel(title, widget.SizeBodyM, k.Text)
 					widget.FoldChevron(open.Get, 16).Style(style.Margin(0, -4, 0, -4))

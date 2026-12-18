@@ -422,7 +422,7 @@ func (a *App) sessionRow(key string, item func() sideRow) {
 			return style.CursorGrabbing
 		}
 		return style.CursorPointer
-	})), style.Opacity(viewstate.Bind(func() float32 {
+	})), style.Disabled(style.Cursor(style.CursorDefault)), style.Opacity(viewstate.Bind(func() float32 {
 		if a.sort.isDragging(key) {
 			return 0
 		}

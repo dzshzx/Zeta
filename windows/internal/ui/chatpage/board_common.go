@@ -67,11 +67,11 @@ func boardFollowLatestSwitch(follow *bool, onChange func(bool)) {
 }
 
 func paintRowState(k *widget.Colors, b ui.Element) {
-	b.Style(s.Hover(s.Background(k.Hover)), s.Pressed(s.Background(k.Press)))
+	b.Style(widget.ButtonFeedback(s.Transparent, k.Hover, k.Press))
 }
 
 func boardFoldHeader(label string, open bool, toggle func()) ui.Element {
-	b := widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(ui.ButtonBase().Label(label).Expanded(open).Style(s.Cursor(s.CursorPointer)))
+	b := widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(ui.ButtonBase().Label(label).Expanded(open))
 	b.OnClick(viewstate.Action(toggle))
 	return b.Style(s.Margin(4, 20), s.Padding(0, 8, 0, 12))
 }
@@ -82,7 +82,7 @@ func boardAlertRow(keyPrefix string, alert boardAlertItem, onClick func(targetID
 	key := keyPrefix + alert.key
 	var row ui.Element
 	if targetID != "" && onClick != nil {
-		row = ui.ButtonBase().Key(key).Label(alert.text).Style(s.Cursor(s.CursorPointer)).FocusRingOffset(-2)
+		row = ui.ButtonBase().Key(key).Label(alert.text).FocusRingOffset(-2)
 		paintRowState(k, row)
 		row.OnClick(viewstate.Action(func() { onClick(targetID) }))
 	} else {

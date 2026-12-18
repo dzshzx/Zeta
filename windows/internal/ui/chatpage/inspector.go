@@ -219,7 +219,7 @@ func (a *Page) inspectorToggleButton(p *chatPane) {
 		return locales.InspectorShow()
 	}
 	b := ui.ButtonBase().Key("inspector-toggle").Label(label).Tooltip(label).Expanded(active).KeepFocus().
-		Style(style.Height(widget.ControlMD), style.MinWidth(widget.ControlMD), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer))
+		Style(style.Height(widget.ControlMD), style.MinWidth(widget.ControlMD), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
 	widget.Surface{Shape: widget.ShapeControl}.PaintToggle(b, active)
 	b.Children(func() {
 		ui.DynamicOn(viewstate.Bind(func() inspectorPillInfo {
@@ -384,7 +384,7 @@ func (a *Page) summaryFiles(p *chatPane) {
 
 func (a *Page) summaryLink(label, detail string, icon *ui.SVG, open func()) {
 	k := widget.Of()
-	b := ui.ButtonBase().Label(label).Style(style.Width(style.Fill), style.MinHeight(34), style.Padding(3, 6), style.Gap(8), style.Align(style.Center), style.Cursor(style.CursorPointer))
+	b := ui.ButtonBase().Label(label).Style(style.Width(style.Fill), style.MinHeight(34), style.Padding(3, 6), style.Gap(8), style.Align(style.Center))
 	widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(b)
 	b.OnClick(viewstate.Action(open)).Children(func() {
 		ui.Icon(icon).Style(style.Width(15), style.Height(15), style.NoShrink(true), style.TextColor(k.Secondary))
@@ -513,7 +513,7 @@ func (a *Page) inspectorTaskItem(p *chatPane, t tasks.Task) {
 		detail = taskKind(t)
 	}
 	elapsed := a.formatElapsedSince(t.StartedAt)
-	b := ui.ButtonBase().Key("inspector-task/"+t.ID).Label(title).Style(style.Width(style.Fill), style.Padding(4, 6), style.Margin(-4, -6), style.Cursor(style.CursorPointer)).FocusRingOffset(-2)
+	b := ui.ButtonBase().Key("inspector-task/"+t.ID).Label(title).Style(style.Width(style.Fill), style.Padding(4, 6), style.Margin(-4, -6)).FocusRingOffset(-2)
 	widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(b)
 	b.Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
@@ -537,7 +537,7 @@ func (a *Page) inspectorTaskItem(p *chatPane, t tasks.Task) {
 func inspectorJumpRow(key, label string, onClick func()) {
 	k := widget.Of()
 	ui.Divider()
-	b := ui.ButtonBase().Key(key).Label(label).Style(style.Width(style.Fill), style.MinHeight(36), style.Padding(6, 14), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer)).FocusRingOffset(-2)
+	b := ui.ButtonBase().Key(key).Label(label).Style(style.Width(style.Fill), style.MinHeight(36), style.Padding(6, 14), style.Gap(6), style.Align(style.Center)).FocusRingOffset(-2)
 	paintRowState(k, b)
 	b.Children(func() {
 		widget.RowLabel(label, widget.SizeBodyS, k.Text)

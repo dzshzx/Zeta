@@ -262,7 +262,7 @@ func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side
 	now := a.agentClock(interval)
 	ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 		for _, r := range rows {
-			b := ui.ButtonBase().Key("agent/"+r.id).Label(r.name).Description(r.status).Style(style.Width(style.Fill), style.MinHeight(agentRowAvatar+2*8), style.Gap(agentRowGap), style.Padding(8), style.Align(style.Start), style.Cursor(style.CursorPointer))
+			b := ui.ButtonBase().Key("agent/"+r.id).Label(r.name).Description(r.status).Style(style.Width(style.Fill), style.MinHeight(agentRowAvatar+2*8), style.Gap(agentRowGap), style.Padding(8), style.Align(style.Start))
 			widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(b)
 			b.OnClick(viewstate.Action(func() { a.openPanelRow(p, r, side) }))
 			if side && r.id != "" && r.task == nil {
@@ -342,7 +342,7 @@ func (a *Page) agentTooltip(p *chatPane, r agentPanelRow) string {
 
 func (a *Page) agentShortcut(p *chatPane, r agentPanelRow, prefix string) {
 	k := widget.Of()
-	b := ui.ButtonBase().Key(prefix+"/agent/"+r.id).Label(r.name).Description(r.status).Style(style.Width(style.Fill), style.MinHeight(28), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), style.Padding(3, 6), style.Cursor(style.CursorPointer))
+	b := ui.ButtonBase().Key(prefix+"/agent/"+r.id).Label(r.name).Description(r.status).Style(style.Width(style.Fill), style.MinHeight(28), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), style.Padding(3, 6))
 	widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(b)
 	title := a.agentTooltip(p, r)
 	if title != "" {

@@ -83,7 +83,7 @@ type CheckEntry struct {
 // 样子同 Choice，名字下面多一行副文字；读屏看到的是勾选框菜单项。
 func (m *Menu) Check(e CheckEntry) ui.Element {
 	k := Of()
-	it := m.styleItem(m.parts.CheckItem(ui.NewSignal(e.On)).Disabled(e.Disabled).Label(e.Label).Style(s.Padding(5, 10)), e.Disabled)
+	it := m.styleItem(m.parts.CheckItem(ui.NewSignal(e.On)).Disabled(e.Disabled).Label(e.Label).Style(s.Padding(5, 10)))
 	it.Children(func() {
 		ui.Column().Style(s.Grow(1), s.Gap(2), s.MinWidth(0)).Children(func() {
 			ui.Text(e.Label).Style(s.FontSize(SizeBodyM), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
@@ -124,26 +124,33 @@ func (m *Menu) Add(e Entry) ui.Element {
 	return m.entry(e, it)
 }
 
-func (m *Menu) styleItem(it ui.Element, disabled bool) ui.Element {
-	it.Style(s.MinHeight(30), s.Margin(0, 4), s.Gap(10), s.Align(s.Center))
-	if !disabled {
-		it.Style(s.Cursor(s.CursorPointer))
-		// 指针和键盘都会把焦点移到当前菜单项。
-		fill := Surface{Shape: ShapePopup.Inner(4), Fill: Of().Hover}
-		ui.Watch(it.Focused, func(on, _ bool) {
-			if on {
-				it.Material(fill)
-			} else {
-				it.Material(nil)
-			}
-		})
+type disabledGuardedSurface struct {
+	Surface
+}
+
+func (g disabledGuardedSurface) PaintMaterial(p *ui.Painter, box ui.Rect, r [4]float32) {
+	if !p.Disabled() {
+		g.Surface.PaintMaterial(p, box, r)
 	}
+}
+
+func (m *Menu) styleItem(it ui.Element) ui.Element {
+	it.Style(s.MinHeight(30), s.Margin(0, 4), s.Gap(10), s.Align(s.Center), PointerCursor())
+	// 指针和键盘都会把焦点移到当前菜单项；禁用态在绘制材质时拦截悬停/焦点底色，保证构造传参和链式 .Disabled(...) 一致。
+	fill := disabledGuardedSurface{Surface{Shape: ShapePopup.Inner(4), Fill: Of().Hover}}
+	ui.Watch(it.Focused, func(on, _ bool) {
+		if on {
+			it.Material(fill)
+		} else {
+			it.Material(nil)
+		}
+	})
 	return it
 }
 
 func (m *Menu) entry(e Entry, it ui.Element) ui.Element {
 	k := Of()
-	m.styleItem(it.Label(e.Label).Style(s.Padding(5, 10)), e.Disabled)
+	m.styleItem(it.Label(e.Label).Style(s.Padding(5, 10)))
 	color := k.Text
 	switch {
 	case e.Danger:
@@ -176,7 +183,7 @@ func menuPanel(panel ui.Element) ui.Element {
 func (m *Menu) Sub(label, hint string, build func(m *Menu)) {
 	k := Of()
 	sub := m.parts.Submenu()
-	it := m.styleItem(sub.Trigger.Label(label).Style(s.Padding(5, 6, 5, 10)), false)
+	it := m.styleItem(sub.Trigger.Label(label).Style(s.Padding(5, 6, 5, 10)))
 	it.Children(func() {
 		RowLabel(label, SizeBodyM, k.Text)
 		if hint != "" {

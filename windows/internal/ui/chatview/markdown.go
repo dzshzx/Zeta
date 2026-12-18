@@ -70,7 +70,7 @@ func CodeBlockHandler(opts *markdown.Options, getWrap func() bool, setWrap func(
 							opts.WrapCode = wrapped
 						}
 					}))
-					widget.FlatCopyButton(copiedAt, locales.ChatCopyCode(), b.Code, widget.FlatSM, !b.Open())
+					widget.FlatCopyButton(copiedAt, locales.ChatCopyCode(), b.Code, widget.FlatSM).Disabled(b.Open())
 				})
 				ui.Divider().Style(s.Background(k.CodeEdge))
 				opts.WrapCode = wrapped

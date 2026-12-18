@@ -415,7 +415,7 @@ func (p *Page) fileView() {
 			wrapped = !wrapped
 			p.setWrapLines(wrapped)
 		}))
-		widget.CopyIconButton(&v.copiedAt, locales.CommonCopy(), func() string { return v.tail.Text }, !v.loading && v.err == nil && v.tail.Text != "")
+		widget.CopyIconButton(&v.copiedAt, locales.CommonCopy(), func() string { return v.tail.Text }).Disabled(v.loading || v.err != nil || v.tail.Text == "")
 		widget.SmallButton(locales.CommonRefresh(), widget.ButtonHeight(widget.ControlMD)).Disabled(v.loading).OnClick(viewstate.Action(p.reload))
 	})
 	widget.PageColumn().Style(style.Grow(1), style.MinHeight(0), style.Padding(8, 0, 16, 0), style.Gap(8)).

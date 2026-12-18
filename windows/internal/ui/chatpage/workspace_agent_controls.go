@@ -194,7 +194,7 @@ func (a *Page) agentMessageField(p *chatPane, v *subagentView) {
 						input.Focus()
 					}
 				})
-				chatBranch(ready, func() { widget.SendButton(locales.WsAgentSend(), ready()).OnClick(viewstate.Action(submit)) })
+				widget.SendButton(locales.WsAgentSend()).Disabled(viewstate.Bind(func() bool { return !ready() })).OnClick(viewstate.Action(submit))
 			})
 		})
 	})
