@@ -97,33 +97,55 @@ class HubWatchedExtrasRefreshTest {
     }
 
     @Test
-    fun otherConversationStreamingDoesNotRefetchOnEveryDelta() {
+    fun otherConversationStreamingDoesNotRefetchOrScheduleFallback() {
         val snapshots = transport.snapshotRequests
         repeat(5) { i -> pushChat(BG, text = "后台第 $i 段") }
         settle()
         assertEquals("后台对话的增量不应触发整份重同步", snapshots, transport.snapshotRequests)
-        assertEquals("别的对话变化不立刻拉取", 0, taskOutputCalls())
+        assertEquals("别的对话变化不拉取", 0, taskOutputCalls())
 
-        advance(Duration.ofSeconds(1))
-        assertEquals("一秒内的多条增量只补拉一次", 1, taskOutputCalls())
-
-        advance(Duration.ofSeconds(1))
-        assertEquals("没有新增量时不再补拉", 1, taskOutputCalls())
+        advance(Duration.ofSeconds(2))
+        assertEquals("不再存在延迟兜底补拉", 0, taskOutputCalls())
     }
 
     @Test
-    fun currentConversationTasksChangeRefetchesImmediately() {
-        pushChat(BG, text = "后台")
-        pushChat(FG, tasks = true)
+    fun currentConversationNonWatchedFieldChangesDoNotRefetch() {
+        pushChat(FG, text = "标题变化", tasks = true)
         settle()
-        assertEquals("当前对话的任务字段变了立刻拉取", 1, taskOutputCalls())
+        assertEquals("watched_rev 未变时不应靠字段嗅探触发拉取", 0, taskOutputCalls())
 
-        advance(Duration.ofSeconds(1))
-        assertEquals(1, taskOutputCalls())
+        advance(Duration.ofSeconds(2))
+        assertEquals("watched_rev 未变时也不应延迟兜底补拉", 0, taskOutputCalls())
     }
 
     @Test
-    fun deltaWithoutConversationChangesRefetchesImmediately() {
+    fun currentConversationWatchedRevChangeRefetchesWatchedExtrasImmediately() {
+        val conv = conversations.current
+        bridge.conversations.watchSubagent(conv, "sub-1", watching = true)
+        bridge.conversations.watchSwarm(conv, watching = true, member = "member")
+        bridge.conversations.watchAgentTree(conv, on = true, nodeId = "node")
+        settle()
+        transport.clearCalls()
+
+        pushChat(BG, text = "后台", watchedRev = 9L)
+        settle()
+        assertEquals("非当前对话的 watched_rev 变化不触发拉取", 0, taskOutputCalls())
+
+        pushChat(FG, watchedRev = 1L)
+        settle()
+        assertEquals("当前对话 watched_rev 变化立刻拉取任务输出", 1, taskOutputCalls())
+        assertEquals("当前对话 watched_rev 变化立刻拉取子代理", 1, transport.calls("subagent").size)
+        assertEquals("当前对话 watched_rev 变化立刻拉取协同工作板", 1, transport.calls("swarm").size)
+        assertEquals("当前对话 watched_rev 变化立刻拉取执行树", 1, transport.calls("agent_tree").size)
+
+        pushChat(FG, text = "流式更新", watchedRev = 1L)
+        settle()
+        advance(Duration.ofSeconds(2))
+        assertEquals("watched_rev 相同且推进时间后不再重复拉取", 1, taskOutputCalls())
+    }
+
+    @Test
+    fun deltaWithoutConversationChangesDoesNotRefetch() {
         transport.pushDelta(
             buildJsonObject {
                 put("seq", transport.nextSeq())
@@ -131,7 +153,29 @@ class HubWatchedExtrasRefreshTest {
             },
         )
         settle()
-        assertEquals(1, taskOutputCalls())
+        advance(Duration.ofSeconds(2))
+        assertEquals("无对话变化的增量不再盲刷", 0, taskOutputCalls())
+    }
+
+    @Test
+    fun fullSnapshotRefreshesWatchedExtrasEvenIfWatchedRevUnchanged() {
+        val nextSeq = transport.nextSeq()
+        transport.pushDelta(
+            buildJsonObject {
+                put("seq", nextSeq)
+                put("full", true)
+                put(
+                    "state",
+                    buildJsonObject {
+                        put("seq", nextSeq)
+                        put("foreground_conv_id", FG)
+                        put("conversations", buildJsonArray { add(chat(FG)) })
+                    },
+                )
+            },
+        )
+        settle()
+        assertEquals("全量快照应刷新已订阅扩展", 1, taskOutputCalls())
     }
 
     @Test
@@ -184,13 +228,19 @@ class HubWatchedExtrasRefreshTest {
                 it.params["on"]?.jsonPrimitive?.boolean == false
         }
 
-    private fun pushChat(convId: String, text: String? = null, tasks: Boolean = false) {
+    private fun pushChat(
+        convId: String,
+        text: String? = null,
+        tasks: Boolean = false,
+        watchedRev: Long? = null,
+    ) {
         val chat = buildJsonObject {
             put("conv_id", convId)
             put("backend", BACKEND)
             put("busy", true)
             put("connected", true)
             if (text != null) put("title", text)
+            if (watchedRev != null) put("watched_rev", watchedRev)
             if (tasks) {
                 put(
                     "tasks",

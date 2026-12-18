@@ -90,8 +90,6 @@ internal constructor(
         WatchedBoard("agent_tree", detail = "workflow", fetch = ::fetchWorkflowNow)
     private val watchedBoards = listOf(swarmBoard, agentTreeBoard, workflowBoard)
 
-    private var watchedExtrasRefreshTask: Runnable? = null
-
     private var watchingCount: Int = 0
     private val watchLiveCounts = IdentityHashMap<Conversation, Int>()
     private val activeDetailWatchers = IdentityHashMap<Conversation, MutableSet<String>>()
@@ -841,9 +839,6 @@ internal constructor(
         @Volatile private var selected: String = ""
         private val refreshPending = AtomicBoolean(false)
 
-        val watched: Boolean
-            get() = target != null
-
         fun watch(conversation: Conversation, on: Boolean, id: String) {
             updateDetailWatch(conversation, detail, on)
             if (on) {
@@ -1207,14 +1202,6 @@ internal constructor(
             patch.removedConvIds.isNotEmpty() ||
             patch.hasForegroundConvId
 
-    internal fun refreshExtrasWhenNoChatChanges() {
-        if (runtime.closed.get()) return
-        runtime.main.post {
-            if (runtime.closed.get()) return@post
-            conversations?.current?.let(::refreshWatchedExtras)
-        }
-    }
-
     internal fun applyOnMain(seq: Long, patch: HubChatPatch) {
         if (runtime.closed.get()) return
         if (patch.full) {
@@ -1236,40 +1223,14 @@ internal constructor(
             val target = resolveOrCreateProjectionTarget(chat) ?: continue
             val prevWatchedRev = target.conv.view.state.watchedRev
             if (!applyProjectionOrResync(seq, patch, target, chat)) return
-            if (target.conv === current && touchesWatchedExtras(patch, chat, prevWatchedRev)) {
+            if (
+                target.conv === current &&
+                    (patch.full || target.conv.view.state.watchedRev != prevWatchedRev)
+            ) {
                 currentExtrasChanged = true
             }
         }
-        if (current == null) return
-        if (currentExtrasChanged) refreshWatchedExtras(current) else scheduleWatchedExtrasFallback()
-    }
-
-    private fun touchesWatchedExtras(
-        patch: HubChatPatch,
-        chat: HubChatState,
-        prevWatchedRev: Long,
-    ): Boolean =
-        patch.full ||
-            chat.state.watchedRev != prevWatchedRev ||
-            ChatOmittedField.Tasks !in chat.omittedFields ||
-            ChatOmittedField.Swarm !in chat.omittedFields ||
-            ChatOmittedField.AgentTree !in chat.omittedFields
-
-    private fun scheduleWatchedExtrasFallback() {
-        if (watchedExtrasRefreshTask != null) return
-        if (
-            watchedTasks.isEmpty() &&
-                watchedSubagents.isEmpty() &&
-                watchedBoards.none { it.watched }
-        ) {
-            return
-        }
-        val task = Runnable {
-            watchedExtrasRefreshTask = null
-            if (!runtime.closed.get()) conversations?.current?.let(::refreshWatchedExtras)
-        }
-        watchedExtrasRefreshTask = task
-        runtime.main.postDelayed(task, EXTRAS_FALLBACK_DELAY_MS)
+        if (current != null && currentExtrasChanged) refreshWatchedExtras(current)
     }
 
     private fun trackServerConvIds(patch: HubChatPatch) {
@@ -1415,10 +1376,6 @@ internal constructor(
     }
 
     private fun refreshWatchedExtras(target: Conversation) {
-        watchedExtrasRefreshTask?.let {
-            runtime.main.removeCallbacks(it)
-            watchedExtrasRefreshTask = null
-        }
         val client = runtime.binding.running ?: return
         if (watchedTasks.isNotEmpty() || watchedSubagents.isNotEmpty()) {
             scheduleExtrasRefresh(target)
@@ -1943,6 +1900,5 @@ internal constructor(
         private const val LONG_CALL_TIMEOUT_MS = 60_000L
         private const val MCP_CALL_TIMEOUT_MS = 150_000L
         private const val REST_EARLIER_TIMEOUT_MS = 10 * 60_000L
-        private const val EXTRAS_FALLBACK_DELAY_MS = 1_000L
     }
 }

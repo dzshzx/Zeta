@@ -668,7 +668,11 @@ func (c *Conversation) applyState(line []byte) bool {
 	} else if _, hasEarlier := msg.present["earlier"]; hasEarlier {
 		c.syncCursor.Earlier = state.Earlier
 	}
+	prevRevs := c.revs
 	bumpStateRevs(&c.revs, prev, state, msg.present, msg.Full)
+	if c.watchedAffectedByState(prevRevs, c.revs, prev.Process != state.Process) {
+		c.revs.Watched++
+	}
 	c.mu.Unlock()
 	if fn := c.client.eventsSnapshot().OnState; fn != nil {
 		fn(c, prev, state)
@@ -769,6 +773,37 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 	if urgent {
 		r.StateUrgent++
 	}
+}
+
+// watchedAffectedByState 报告这次 conv.state 变化是否会影响已订阅扩展视图的读取结果：
+// TaskOutput 仅依赖 conv.task_output；Subagent/未加载看板/WorkflowPage 还会读取 state.Tasks/Swarm/AgentTree/Process。
+func (c *Conversation) watchedAffectedByState(prev, next Revs, processChanged bool) bool {
+	if len(c.watched) == 0 {
+		return false
+	}
+	tasksChanged := next.Tasks != prev.Tasks
+	swarmChanged := next.Swarm != prev.Swarm
+	agentTreeChanged := next.AgentTree != prev.AgentTree
+	if !tasksChanged && !swarmChanged && !agentTreeChanged && !processChanged {
+		return false
+	}
+	for target, val := range c.watched {
+		switch target.kind {
+		case watchSubagent:
+			if tasksChanged || swarmChanged || agentTreeChanged {
+				return true
+			}
+		case watchSwarm:
+			if swarmChanged {
+				if b, _ := val.(*SwarmBoard); b == nil || !b.Loaded {
+					return true
+				}
+			}
+		case watchAgentTree:
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Conversation) applyItems(line []byte) bool {

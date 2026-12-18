@@ -6,7 +6,7 @@
 
 - [ ] 跨对话侧栏后台任务总入口汇总下沉至 `hub`/`hub/mobile`，并统一 `SessionTitle`（见「后台任务入口统一」）
 - [ ] Android 侧栏会话操作全面切复合键 `pinKey` 并迁移导出至中枢 RPC（见「Android 侧栏切 pinKey 与导出迁中枢」）
-- [ ] 清理 Android 端后台扩展状态盲刷、字段嗅探与 1 秒延迟兜底（见「清理 Android 后台扩展状态兜底」）
+- [x] 清理 Android 端后台扩展状态盲刷、字段嗅探与 1 秒延迟兜底（见「清理 Android 后台扩展状态兜底」）
 - [ ] 两端侧栏与后台任务文案表收敛（见「侧栏与后台任务文案表收敛」）
 
 ## 后台任务入口统一
@@ -26,9 +26,8 @@
 
 ## 清理 Android 后台扩展状态兜底
 
-- **现状**：`hub/chat/conv.go` 的 `Revs.Watched` 与 `hub/mobile/delta.go` 的 `watched_rev` 已落地并下发，Android 端 `app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubConversationOps.kt` 也已比对 `watchedRev`；但 Android 仍残留 `refreshExtrasWhenNoChatChanges` 无对话变化盲刷、`touchesWatchedExtras` 字段嗅探与 `scheduleWatchedExtrasFallback` 1 秒兜底定时器。
-- **做法**：移除 Android 端 `refreshExtrasWhenNoChatChanges` 盲刷、`touchesWatchedExtras` 字段嗅探与 `scheduleWatchedExtrasFallback` 兜底定时器，统一只由 `watched_rev` 精确驱动刷新。
-- **验收**：Android 端移除盲刷与定时器后，扩展状态（`taskoutput`/`subagent`/`swarm`/`agent_tree`）变更刷新与单元测试全部通过。
+- **现状**：已完成。中枢 `hub/chat/conv.go` 在 `applyTaskOutput`/`applySubagent`/`applySwarm`/`applyAgentTree` 及影响已订阅视图的 `applyState` 均精确推进 `Revs.Watched`，经 `hub/mobile/delta.go` 的 `watched_rev` 下发；Android 端 `HubBridge.kt` 与 `HubConversationOps.kt` 已移除 `refreshExtrasWhenNoChatChanges` 盲刷、`touchesWatchedExtras` 字段嗅探与 `scheduleWatchedExtrasFallback` 1 秒兜底定时器，统一由全量快照或 `watchedRev` 变化触发刷新。
+- **验收**：`hub/chat`、`hub/mobile` 与 Android `HubWatchedExtrasRefreshTest` 单元测试全部通过。
 
 ## 侧栏与后台任务文案表收敛
 

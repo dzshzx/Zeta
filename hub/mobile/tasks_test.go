@@ -79,6 +79,64 @@ func TestTasks(t *testing.T) {
 	until(t, c, changed, func() bool { return took(l, "conv.stop_task") })
 }
 
+func TestWatchedExtrasPushViaWatchedRevDelta(t *testing.T) {
+	c, d, changed := newWatchedCore(t)
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(call hubtest.Call) (json.RawMessage, error) {
+			if call.Method == "conv.open" {
+				for _, line := range hubtest.Recorded("open", call.Conv()) {
+					l.Push(line)
+				}
+			}
+			return nil, nil
+		})
+	}
+	id := addDevice(t, c, d)
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && ch.Conv != nil })
+	convName := c.hub.Conv(c.hub.ForegroundID()).Conv.Name()
+	l := d.Chat(id)
+
+	dc := newDeltaClient(t, c)
+	prevRev := dc.state.ForegroundChat().WatchedRev
+
+	call[OKReply](t, c, "watch", map[string]any{"kind": "output", "id": "t1", "on": true})
+	until(t, c, changed, func() bool { return took(l, "conv.task_output") })
+	l.Push(`{"type":"conv.task_output","conv":"` + convName + `","task":"t1","text":"line1\n","total_bytes":6}`)
+	until(t, c, changed, func() bool { _, ok := c.hub.Conv(c.hub.ForegroundID()).Conv.TaskOutput("t1"); return ok })
+	dOut := dc.pull(t, c)
+	if dOut.Full || len(dOut.Conversations) != 1 || dOut.Conversations[0].WatchedRev <= prevRev {
+		t.Fatalf("conv.task_output 应经 WatchedRev 推增量 StateDelta：prev=%d delta=%+v", prevRev, dOut)
+	}
+	if dOut.Conversations[0].Tasks.Set {
+		t.Fatalf("仅 WatchedRev 变化时不应重推未变的 tasks：%+v", dOut.Conversations[0].Tasks)
+	}
+	prevRev = dOut.Conversations[0].WatchedRev
+
+	call[OKReply](t, c, "watch", map[string]any{"kind": "subagent", "id": "tu1", "on": true})
+	until(t, c, changed, func() bool { _, ok := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("tu1"); return ok })
+	l.Push(`{"type":"conv.subagent","conv":"` + convName + `","tool_use_id":"tu1","full":true,"items":[],"state":"running"}`)
+	until(t, c, changed, func() bool { s, _ := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("tu1"); return s.Rev > 0 })
+	dSub := dc.pull(t, c)
+	if dSub.Full || len(dSub.Conversations) != 1 || dSub.Conversations[0].WatchedRev <= prevRev {
+		t.Fatalf("conv.subagent 应经 WatchedRev 推增量 StateDelta：prev=%d delta=%+v", prevRev, dSub)
+	}
+	prevRev = dSub.Conversations[0].WatchedRev
+
+	call[OKReply](t, c, "watch", map[string]any{"kind": "swarm", "on": true})
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.SwarmBoard().Watched })
+	l.Push(`{"type":"conv.swarm","conv":"` + convName + `","full":true,"id":"sw1","head":1,"total":1}`)
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.SwarmBoard().Loaded })
+	dSwarm := dc.pull(t, c)
+	if dSwarm.Full || len(dSwarm.Conversations) != 1 || dSwarm.Conversations[0].WatchedRev <= prevRev {
+		t.Fatalf("conv.swarm 应经 WatchedRev 推增量 StateDelta：prev=%d delta=%+v", prevRev, dSwarm)
+	}
+	if dSwarm.Conversations[0].Swarm.Set {
+		t.Fatalf("仅 WatchedRev 变化时不应重推未变的 swarm：%+v", dSwarm.Conversations[0].Swarm)
+	}
+}
+
 func took(l *hubtest.ChatLink, method string) bool {
 	for _, x := range l.Took() {
 		if x.Method == method {
