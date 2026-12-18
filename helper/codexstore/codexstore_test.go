@@ -450,6 +450,36 @@ func TestReadTimelineMCPToolCallObjectArgumentsAndResult(t *testing.T) {
 	}
 }
 
+func TestReadTimelinePreservesBigIntegersInToolInput(t *testing.T) {
+	const big = "9007199254740993"
+	home := t.TempDir()
+	p := filepath.Join(Dir(home), "sessions", "2026", "12", "07", "rollout-2026-12-07T11-05-00-"+testSID1+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := strings.Join([]string{
+		`{"ordinal":1,"timestamp":"2026-12-07T11:05:00Z","type":"response_item","payload":{"type":"function_call","call_id":"fc-big","name":"mcp__demo__fetch","arguments":"{\"id\":` + big + `}"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-07T11:05:01Z","type":"response_item","payload":{"type":"mcp_tool_call","call_id":"mc-big","server":"demo","tool":"fetch","arguments":{"id":` + big + `}}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tl, err := ReadTimeline(p)
+	if err != nil {
+		t.Fatalf("ReadTimeline: %v", err)
+	}
+	if len(tl.Events) < 2 {
+		t.Fatalf("events = %+v", tl.Events)
+	}
+	for i, ev := range tl.Events {
+		blk := ev.Message.Content.Blocks[0]
+		detail := transcript.PresentTool(blk.Name, blk.Input, "zh-Hans").Detail
+		if !strings.Contains(detail, big) || strings.Contains(detail, "9007199254740992") {
+			t.Fatalf("event %d 丢失大整数精度：raw=%s detail=%s", i, blk.Input, detail)
+		}
+	}
+}
+
 func TestReadTimelineFiltersInjectedSkillMessage(t *testing.T) {
 	home := t.TempDir()
 	p := filepath.Join(Dir(home), "sessions", "2026", "12", "08", "rollout-2026-12-08T10-00-00-"+testSID1+".jsonl")

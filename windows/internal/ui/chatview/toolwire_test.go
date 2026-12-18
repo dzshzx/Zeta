@@ -2,6 +2,7 @@ package chatview
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -48,8 +49,11 @@ func TestLookFollowsPushedLook(t *testing.T) {
 	if got, want := lookOf(pushedStep(t, "Read", `{"file_path":"/w/dir/a.go"}`), "en").title, transcript.PresentTool("Read", json.RawMessage(`{"file_path":"/w/dir/a.go"}`), "en").Title; got != want {
 		t.Errorf("lookOf 未跟随传入语言：%q，应为 %q", got, want)
 	}
-	if got, want := ToolDetail("Grep", map[string]any{"pattern": "x", "path": "/w"}, "en"), transcript.PresentToolMap("Grep", map[string]any{"pattern": "x", "path": "/w"}, "en").Detail; got != want {
+	if got, want := ToolDetail("Grep", json.RawMessage(`{"pattern":"x","path":"/w"}`), "en"), transcript.PresentTool("Grep", json.RawMessage(`{"pattern":"x","path":"/w"}`), "en").Detail; got != want {
 		t.Errorf("ToolDetail 未跟随传入语言：%q，应为 %q", got, want)
+	}
+	if got := ToolDetail("mcp__demo__query", json.RawMessage(`{"id":9007199254740993}`), "en"); !strings.Contains(got, "9007199254740993") || strings.Contains(got, "9007199254740992") {
+		t.Errorf("ToolDetail 丢失大整数精度：%q", got)
 	}
 }
 

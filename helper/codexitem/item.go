@@ -330,7 +330,9 @@ func (it *Item) parseToolCall(f fields) {
 	it.Server = get[string](f, "server")
 	it.Namespace = get[string](f, "namespace")
 	it.Tool = get[string](f, "tool")
-	it.Arguments = get[map[string]any](f, "arguments")
+	if raw := f.raw("arguments"); raw != nil {
+		it.Arguments, _ = fsutil.ParseObject(raw)
+	}
 	it.Success = get[*bool](f, "success")
 	it.ErrorText = get[string](f, "error")
 	if it.ErrorText == "" {

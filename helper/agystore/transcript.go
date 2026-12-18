@@ -131,6 +131,26 @@ type rawTool struct {
 	Args map[string]any `json:"args"`
 }
 
+func (tc *rawTool) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		ID   string          `json:"id"`
+		Name string          `json:"name"`
+		Args json.RawMessage `json:"args"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	tc.ID, tc.Name, tc.Args = wire.ID, wire.Name, nil
+	if trimmed := bytes.TrimSpace(wire.Args); len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+		args, ok := fsutil.ParseObject(trimmed)
+		if !ok {
+			return json.Unmarshal(trimmed, &tc.Args)
+		}
+		tc.Args = args
+	}
+	return nil
+}
+
 // Timeline 是从 agy transcript.jsonl 转出的 Zeta 强类型历史事件序列。
 type Timeline struct {
 	Events []conv.HistoryEvent

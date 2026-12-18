@@ -235,3 +235,29 @@ func TestSwarmLaunchMark(t *testing.T) {
 		}
 	}
 }
+
+func TestPresentToolAndCompactPhoneInputPreserveBigIntegers(t *testing.T) {
+	const (
+		bigPos = "9007199254740993"
+		bigNeg = "-9007199254740993"
+		maxU64 = "18446744073709551615"
+	)
+	raw := rawJSON(`{"id":` + bigPos + `,"neg":` + bigNeg + `,"u64":` + maxU64 + `,"nested":{"seq":` + bigPos + `}}`)
+	got := PresentTool("mcp__demo__query", raw, "zh-Hans")
+	for _, want := range []string{bigPos, bigNeg, maxU64} {
+		if !strings.Contains(got.Detail, want) {
+			t.Fatalf("PresentTool 丢失大整数精度，缺少 %s：\n%s", want, got.Detail)
+		}
+	}
+	if strings.Contains(got.Detail, "9007199254740992") || strings.Contains(got.Detail, "e+") {
+		t.Fatalf("PresentTool 不应经 float64 改写大整数：\n%s", got.Detail)
+	}
+
+	// CompactPhoneInput 在触发字段裁剪重序列化时也须保留大整数原样。
+	longText := strings.Repeat("a", maxCompactFieldBytes+64)
+	phoneRaw := rawJSON(`{"id":` + bigPos + `,"text":"` + longText + `"}`)
+	compacted := string(CompactPhoneInput(phoneRaw))
+	if !strings.Contains(compacted, bigPos) || strings.Contains(compacted, "9007199254740992") || strings.Contains(compacted, "e+") {
+		t.Fatalf("CompactPhoneInput 丢失大整数精度：%s", compacted)
+	}
+}

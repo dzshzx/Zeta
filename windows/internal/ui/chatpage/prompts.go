@@ -331,9 +331,7 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 		if len(pr.Input) == 0 {
 			return ""
 		}
-		var input map[string]any
-		_ = json.Unmarshal(pr.Input, &input)
-		return chatview.ToolDetail(pr.ToolName, input, c.Locale())
+		return chatview.ToolDetail(pr.ToolName, pr.Input, c.Locale())
 	}
 	summary := []string{pr.TitleIn(c.Locale())}
 	if pr.AgentID != "" {

@@ -222,3 +222,24 @@ func TestParseOutputLeftovers(t *testing.T) {
 		t.Errorf("截断的结果 = %q %v", got, ok)
 	}
 }
+
+func TestParseToolCallPreservesBigIntegers(t *testing.T) {
+	const big = "9007199254740993"
+	raw := json.RawMessage(`{"type":"mcpToolCall","id":"m1","server":"demo","tool":"lookup","arguments":{"id":` + big + `,"nested":{"n":18446744073709551615}}}`)
+	it, ok := Parse(raw)
+	if !ok {
+		t.Fatal("Parse failed")
+	}
+	steps := it.Steps()
+	if len(steps) != 1 {
+		t.Fatalf("steps = %+v", steps)
+	}
+	b, err := json.Marshal(steps[0].Input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if !strings.Contains(s, big) || !strings.Contains(s, "18446744073709551615") || strings.Contains(s, "9007199254740992") {
+		t.Fatalf("Codex mcpToolCall 参数丢失大整数精度：%s", s)
+	}
+}
