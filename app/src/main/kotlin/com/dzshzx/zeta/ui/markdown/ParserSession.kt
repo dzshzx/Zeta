@@ -33,6 +33,7 @@ class StreamingGfmParserSession(private val baseOffset: Int = 0) {
     private var previousLinks: Map<String, String> = emptyMap()
     private var previousOpenFence = -1
     private val slides = CarouselSlideCache()
+    private val highlights = CodeHighlightCache()
 
     fun parse(
         source: String,
@@ -87,6 +88,7 @@ class StreamingGfmParserSession(private val baseOffset: Int = 0) {
                 openFenceOffset = currentOpenFence,
                 baseOffset = baseOffset,
                 slides = slides,
+                highlights = highlights,
             )
         val starts = IntArrayList()
         val ends = IntArrayList()
@@ -97,7 +99,9 @@ class StreamingGfmParserSession(private val baseOffset: Int = 0) {
             val start = node.startOffset
             val end = node.endOffset
             while (k < previousStarts.size && previousStarts[k] < start) k++
-            val fenceStateUnchanged = (previousOpenFence == start) == (currentOpenFence == start)
+            // 开着的围栏可能在列表里，不一定就是这个顶层块的开头
+            val here = start until end
+            val fenceStateUnchanged = (previousOpenFence in here) == (currentOpenFence in here)
             val old =
                 if (
                     reusable &&
@@ -117,6 +121,7 @@ class StreamingGfmParserSession(private val baseOffset: Int = 0) {
             blocks += emitted
         }
         slides.retainUsed()
+        highlights.retainUsed()
         remember(starts, ends, groups, blocks, original, currentOpenFence)
         previousStyle = style
         previousLinks = links
@@ -229,6 +234,7 @@ class StreamingGfmParserSession(private val baseOffset: Int = 0) {
 
     private fun fallback(source: String): MarkdownDocument {
         slides.retainUsed()
+        highlights.retainUsed()
         remember(IntArrayList(), IntArrayList(), ArrayList(), ArrayList(), "", -1)
         return fallbackDocument(source)
     }

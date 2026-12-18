@@ -36,16 +36,16 @@ internal fun parseFileLinkTarget(raw: String): FileLinkTarget? {
     if (!trimmed.startsWith(FileScheme, ignoreCase = true)) return null
     val parsed = parseFileUrlParts(trimmed) ?: return null
     val (host, rawPath, fragment) = parsed
-    val rawHostPath =
+    // 行号在解码之前拆：文件名里的 `#1`、`:12` 是编码过的（`%231`、`%3A12`），不能当成行号。
+    val (encodedPath, pathRange) = splitTrailingLineSpec(rawPath)
+    if (encodedPath.isEmpty()) return null
+    val path = decodePercentUtf8(encodedPath) ?: encodedPath
+    val cleanPath =
         when {
-            host.isNotEmpty() && !host.equals("localhost", ignoreCase = true) ->
-                if (rawPath.isEmpty()) return null else "//$host$rawPath"
-            isWindowsDrivePath(rawPath) -> rawPath.substring(1)
-            else -> rawPath
+            host.isNotEmpty() && !host.equals("localhost", ignoreCase = true) -> "//$host$path"
+            isWindowsDrivePath(path) -> path.substring(1)
+            else -> path
         }
-    if (rawHostPath.isEmpty()) return null
-    val (cleanPath, pathRange) = splitTrailingLineSpec(rawHostPath)
-    if (cleanPath.isEmpty()) return null
     val range = parseFragmentLineRange(fragment) ?: pathRange
     return FileLinkTarget(
         path = cleanPath,
@@ -85,14 +85,16 @@ private fun encodeFileUriPath(path: String): String =
         else URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
     }
 
+/** 拆开的 `file://` 链接，[path] 还没解码。 */
 private data class ParsedFileUrl(val host: String, val path: String, val fragment: String)
 
 private fun parseFileUrlParts(trimmed: String): ParsedFileUrl? {
     val parsed = runCatching {
         val uri = URI(trimmed)
         ParsedFileUrl(
-            host = uri.host.orEmpty(),
-            path = uri.path.orEmpty(),
+            // `wsl$`、`my_srv` 这类不合 Java 主机名规则的，host 为空，只在 authority 里
+            host = (uri.host ?: uri.rawAuthority).orEmpty(),
+            path = uri.rawPath.orEmpty(),
             fragment = uri.fragment.orEmpty(),
         )
     }
@@ -108,7 +110,7 @@ private fun parseFileUrlParts(trimmed: String): ParsedFileUrl? {
     if (slash < 0) return null
     val host = rest.substring(0, slash)
     val rawPath = rest.substring(slash)
-    return ParsedFileUrl(host, decodePercentUtf8(rawPath) ?: rawPath, fragment)
+    return ParsedFileUrl(host, rawPath, fragment)
 }
 
 private val FragmentLineRegex = Regex("""^[Ll]?(\d+)(?:[Cc]\d+)?(?:-[Ll]?(\d+)(?:[Cc]\d+)?)?$""")
@@ -166,7 +168,8 @@ private fun isPlausibleExtension(ext: String): Boolean =
  * 解析流式输出或未改写正文中的本地文件引用（支持绝对路径、`~/` 与相对路径，以及可选 `#L...` / `:line(:col)` / `:line-end`）。
  * - [requireLineSpec] 为 true 时仅接受带显式行号的引用（用于正文裸路径匹配）。
  * - [requireSlashOrLineSpec] 为 true 时要求包含路径分隔符或显式行号（用于行内反引号，避免把
- *   `console.log`/`process.env`/`data.sum` 等代码成员访问误判为文件）。
+ *   `console.log`/`process.env`/`data.sum` 等代码成员访问误判为文件），规则同 Go 侧 `sessionproto.ResolveCodeLink`。
+ * - [isLinkTarget] 为 true 时 [raw] 是链接、图片或嵌入标记里写的目标：可以带空格，拆完行号后解一次百分号编码。
  */
 internal fun resolveLocalFileReference(
     raw: String,
@@ -174,17 +177,23 @@ internal fun resolveLocalFileReference(
     home: String,
     requireLineSpec: Boolean = false,
     requireSlashOrLineSpec: Boolean = false,
+    isLinkTarget: Boolean = false,
 ): FileLinkTarget? {
     val trimmed = raw.trim()
-    if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it.code < 0x20 }) return null
+    if (trimmed.isEmpty()) return null
+    if (trimmed.any { it.code < 0x20 || it.isWhitespace() && !(isLinkTarget && it == ' ') }) {
+        return null
+    }
     if (trimmed.startsWith(FileScheme, ignoreCase = true)) {
         val target = parseFileLinkTarget(trimmed) ?: return null
         if (requireLineSpec && target.startLine == null) return null
         return target
     }
     if ("://" in trimmed || trimmed.startsWith("mailto:", ignoreCase = true)) return null
-    val (pathPart, lineRange) = splitTrailingLineSpec(trimmed)
+    if (requireSlashOrLineSpec && !couldBeInlineCodePath(trimmed)) return null
+    val (rawPart, lineRange) = splitTrailingLineSpec(trimmed)
     if (requireLineSpec && lineRange == null) return null
+    val pathPart = if (isLinkTarget) decodePercentUtf8(rawPart) ?: rawPart else rawPart
     if (
         !looksLikeLocalFilePath(
             path = pathPart,
@@ -200,6 +209,16 @@ internal fun resolveLocalFileReference(
         startLine = lineRange?.first,
         endLine = lineRange?.last,
     )
+}
+
+private const val CODE_PUNCTUATION = "<>\"'|;,()[]{}"
+
+/** 行内代码里带这些标点的是代码不是路径；第一段带冒号的是 `host:port/…`、`user@host:/…`、`s3:bucket/…`。 */
+private fun couldBeInlineCodePath(code: String): Boolean {
+    if (code.any { it in CODE_PUNCTUATION }) return false
+    val slash = code.indexOfFirst { it == '/' || it == '\\' }
+    if (slash < 0 || isBareWindowsDrivePath(code)) return true
+    return ':' !in code.substring(0, slash)
 }
 
 private fun looksLikeDomainPath(normalized: String): Boolean {

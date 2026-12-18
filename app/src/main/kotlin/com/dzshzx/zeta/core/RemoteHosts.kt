@@ -42,7 +42,7 @@ object RemoteHosts {
         }
     }
 
-    /** 「连接」关着的远程主机怎样（主机页的开关下面、聊天页的已断开说明）。 */
+    /** 「连接」关着的远程主机怎样（聊天页的已断开说明）。 */
     val OFF_NOTE: String
         get() = Strings.coreHostOffNote()
 

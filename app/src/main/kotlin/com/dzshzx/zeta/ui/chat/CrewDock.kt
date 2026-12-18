@@ -157,7 +157,7 @@ internal fun AgentDock(
                         DockTitle(row.title, Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            row.status.ifBlank {
+                            row.fullStatus.ifBlank {
                                 if (agent.active) Strings.chatWorking()
                                 else Strings.tasksStateEnded()
                             },

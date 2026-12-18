@@ -3,6 +3,8 @@ package com.dzshzx.zeta.ui.chat
 import android.content.Context
 import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.view.Surface
 import android.view.TextureView
@@ -42,6 +44,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.PreviewFileCache
 import com.dzshzx.zeta.core.errorReason
@@ -211,19 +215,46 @@ private fun NativeMediaPlayerView(
         }
     }
 
+    val context = LocalContext.current
+    val attributes =
+        remember(isVideo) {
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(
+                    if (isVideo) AudioAttributes.CONTENT_TYPE_MOVIE
+                    else AudioAttributes.CONTENT_TYPE_MUSIC,
+                )
+                .build()
+        }
+
+    fun pause() {
+        runCatching { player?.takeIf { it.isPlaying }?.pause() }
+        playing = false
+    }
+
+    val audioManager = remember { context.getSystemService(AudioManager::class.java) }
+    val audioFocus =
+        remember(attributes) {
+            AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attributes)
+                .setOnAudioFocusChangeListener { change ->
+                    if (
+                        change == AudioManager.AUDIOFOCUS_LOSS ||
+                            change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                    )
+                        pause()
+                }
+                .build()
+        }
+    DisposableEffect(audioFocus) { onDispose { audioManager.abandonAudioFocusRequest(audioFocus) } }
+    // 没有通知可以停，退到后台或锁屏就暂停
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { pause() }
+
     DisposableEffect(Unit) {
         val mp = MediaPlayer()
         var disposed = false
         runCatching {
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(
-                        if (isVideo) AudioAttributes.CONTENT_TYPE_MOVIE
-                        else AudioAttributes.CONTENT_TYPE_MUSIC,
-                    )
-                    .build(),
-            )
+            mp.setAudioAttributes(attributes)
             mp.setDataSource(file.absolutePath)
             mp.setOnPreparedListener { readyPlayer ->
                 if (disposed) return@setOnPreparedListener
@@ -413,8 +444,7 @@ private fun NativeMediaPlayerView(
                         if (!prepared) return@IconActionButton
                         runCatching {
                             if (mp.isPlaying) {
-                                mp.pause()
-                                playing = false
+                                pause()
                             } else {
                                 if (
                                     durationMs > 0L && positionState.longValue >= durationMs - 200L
@@ -422,6 +452,7 @@ private fun NativeMediaPlayerView(
                                     mp.seekTo(0)
                                     positionState.longValue = 0L
                                 }
+                                audioManager.requestAudioFocus(audioFocus)
                                 mp.start()
                                 playing = true
                             }

@@ -72,6 +72,8 @@ internal fun LoginScreen(
                             if (account?.loggedIn == true) Strings.setupLoginAnother()
                             else Strings.setupLoginStart(),
                             role = ButtonRole.Primary,
+                            // 上一次登录还在取消时中枢不接新的登录
+                            enabled = service.working == null,
                         ) {
                             code = ""
                             flow.start()

@@ -16,6 +16,12 @@ internal class StreamingEnd(val keep: Int, val append: String, val openFence: In
  * 取的是全长，直接返回原串，不拷贝。
  */
 internal fun streamingEnd(text: String): StreamingEnd {
+    val embed = pendingEmbedStart(text)
+    if (embed >= 0) {
+        // 在代码里的不是标记，照常显示
+        val head = streamingEnd(text.substring(0, embed))
+        if (head.openFence < 0 && '`' !in head.append) return head
+    }
     // 只有表格、围栏、链接、行内代码或强调可能改变结尾。
     if (text.none { it == '|' || it == '`' || it == '~' || it == '[' || it == '*' || it == '_' }) {
         return StreamingEnd(text.length, "")
@@ -23,7 +29,13 @@ internal fun streamingEnd(text: String): StreamingEnd {
     val lines = TailLines(text)
     if (lines.fence.isOpen) {
         val newline = if (text.isEmpty() || text.endsWith('\n')) "" else "\n"
-        return StreamingEnd(text.length, newline + lines.fence.marker(), lines.openFence)
+        // 缩进和开头那行一样，否则列表里的代码块收不了口，还会在后面多开出一个
+        val indent = text.substring(lines.openFence).takeWhile { it == ' ' }
+        return StreamingEnd(
+            text.length,
+            newline + indent + lines.fence.marker(),
+            lines.openFence,
+        )
     }
     val cut = lines.tableCut()
     val kept = text.substring(0, cut)
@@ -31,6 +43,31 @@ internal fun streamingEnd(text: String): StreamingEnd {
     val linkCut = unfinishedLinkStart(kept, code)
     val visible = kept.substring(0, linkCut)
     return StreamingEnd(linkCut, inlineClosers(visible, code))
+}
+
+private const val EMBED_OPEN = "<agent-embed"
+private const val EMBED_CLOSE = "</agent-embed>"
+private const val VISUALIZE_OPEN = "\uE200visualize"
+private const val VISUALIZE_CLOSE = '\uE201'
+
+/** 末尾还没写完的嵌入标记从哪里开始，没有时 -1。规则同 Go 侧 `sessionproto.StripIncompleteEmbedTail`。 */
+private fun pendingEmbedStart(text: String): Int {
+    val visualize =
+        text.lastIndexOf(VISUALIZE_OPEN).takeIf {
+            it >= 0 && text.indexOf(VISUALIZE_CLOSE, it) < 0
+        }
+    val embed =
+        text.lastIndexOf(EMBED_OPEN, ignoreCase = true).takeIf {
+            it >= 0 && embedTagPending(text.substring(it))
+        }
+    return listOfNotNull(visualize, embed).minOrNull() ?: -1
+}
+
+/** 开始标签写完后接着写起了别的正文的不算没写完：漏写了结束标签，再等下去后面的正文一直不显示。 */
+private fun embedTagPending(tail: String): Boolean {
+    if ("/>" in tail || tail.contains(EMBED_CLOSE, ignoreCase = true)) return false
+    val open = tail.indexOf('>')
+    return open < 0 || EMBED_CLOSE.startsWith(tail.substring(open + 1).trim(), ignoreCase = true)
 }
 
 @JvmInline

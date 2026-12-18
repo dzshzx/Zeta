@@ -6,19 +6,20 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CsvAndArchiveLogicTest {
     @Test
-    fun parsesRfc4180CsvAndTsvWithQuotesEscapesAndPadding() {
+    fun parsesRfc4180CsvAndTsvWithQuotesAndEscapes() {
         val csv =
             "\uFEFFName,Role,Note\r\nAlice,\"Lead, \"\"Eng\"\"\",\"Line1\nLine2\"\r\nBob,PM\r\n"
         val table = parseDelimitedTable(csv, ',')
         assertEquals(listOf("Name", "Role", "Note"), table.header)
         assertEquals(2, table.rows.size)
         assertEquals(listOf("Alice", "Lead, \"Eng\"", "Line1\nLine2"), table.rows[0])
-        assertEquals(listOf("Bob", "PM", ""), table.rows[1])
+        assertEquals(listOf("Bob", "PM"), table.rows[1])
 
         val tsv = "k\tv\nalpha\t10\nbeta\t20\n"
         val tsvTable = parseDelimitedTable(tsv, '\t')
@@ -176,5 +177,20 @@ class CsvAndArchiveLogicTest {
             expanded.size,
             expanded.map { "${if (it.isDir) "d" else "f"}:${it.fullPath}" }.distinct().size,
         )
+    }
+
+    @Test
+    fun csvKeepsRaggedRowsAndReportsLimits() {
+        val ragged = parseDelimitedTable("h\n1,2,3\n4\n", ',')
+        assertEquals(listOf("h", "", ""), ragged.header)
+        assertEquals(listOf(listOf("1", "2", "3"), listOf("4")), ragged.rows)
+        assertFalse(ragged.rowsTruncated)
+        assertEquals(3, csvColumnWidthsDp(ragged).size)
+
+        val long = parseDelimitedTable("h\n" + "1\n".repeat(20_001), ',')
+        assertTrue(long.rowsTruncated)
+        assertEquals(19_999, long.rows.size)
+
+        assertTrue(parseDelimitedTable(",".repeat(300) + "\n1", ',').tooWide)
     }
 }

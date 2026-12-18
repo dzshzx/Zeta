@@ -117,8 +117,7 @@ class AgyBoostTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.chatLaneAgents(1)).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Zeta Boost Adapter").assertExists()
-        // 「进行中」分组里的行不再重复写「运行中」
-        compose.onAllNodesWithText(Strings.tasksStateRunning()).assertCountEquals(0)
+        compose.onNodeWithText(Strings.tasksStateRunning()).assertExists()
         compose.onNodeWithText("Zeta Boost Adapter").performClick()
         assertEquals("call_boost_1", opened)
         compose.onNodeWithText(Strings.chatStatusTabAgents(1)).performClick()

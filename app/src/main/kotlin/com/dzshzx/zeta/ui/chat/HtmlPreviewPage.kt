@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.dzshzx.zeta.core.BoundedTextRead
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.PreviewFileCache
@@ -67,7 +69,7 @@ data class HtmlPreviewTarget(
     val size: Long = 0L,
     val mtime: Long = 0L,
     val localFile: File? = null,
-    val fallbackReadText: (() -> String?)? = null,
+    val fallbackReadText: (() -> BoundedTextRead?)? = null,
 )
 
 /** 纯策略判断模块：隔离 WebView 虚拟域资源解析、外部网络请求拦截与外链跳转判定，便于 JVM 单元测试。 */
@@ -379,6 +381,7 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
             value = withContext(Dispatchers.IO) { loadHtmlPreview(context, hub, target, dark) }
         }
 
+    var rendererGone by remember(state) { mutableStateOf(false) }
     val ready = state as? HtmlPreviewState.Ready
     val listState = rememberLazyListState()
     val horizontalScrollState = rememberScrollState()
@@ -490,6 +493,12 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
                             languageHint = "html",
                         )
                     }
+                } else if (rendererGone) {
+                    FilePreviewFailure(
+                        message = Strings.filePreviewRendererGone(),
+                        modifier = Modifier.padding(scope.contentPadding),
+                        onRetry = { retryKey += 1 },
+                    )
                 } else {
                     val topOffset =
                         (scope.contentPadding.calculateTopPadding() - 12.dp).coerceAtLeast(0.dp)
@@ -503,6 +512,7 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
                             allowExternalFlag = allowExternalFlag,
                             onWebViewReady = { webViewRef = it },
                             onWebViewDisposed = { webViewRef = null },
+                            onRendererGone = { rendererGone = true },
                         )
                     }
                 }
@@ -521,6 +531,7 @@ private fun SandboxedHtmlWebView(
     allowExternalFlag: AtomicBoolean,
     onWebViewReady: (WebView) -> Unit,
     onWebViewDisposed: () -> Unit,
+    onRendererGone: () -> Unit,
 ) {
     val context = LocalContext.current
     val webViewHolder = remember { arrayOfNulls<WebView>(1) }
@@ -548,6 +559,7 @@ private fun SandboxedHtmlWebView(
                         backend = backend,
                         hub = hub,
                         allowExternalFlag = allowExternalFlag,
+                        onRendererGone = onRendererGone,
                     )
                 onWebViewReady(this)
                 loadUrl(HtmlPreviewPolicy.ENTRY_URL)
@@ -576,8 +588,15 @@ private fun createSandboxedClient(
     backend: String,
     hub: HubBridge?,
     allowExternalFlag: AtomicBoolean,
+    onRendererGone: () -> Unit,
 ): WebViewClient =
     object : WebViewClient() {
+        // 不处理的话，渲染进程崩溃或被系统回收时整个应用会跟着退出；WebView 随页面换成失败提示一起销毁
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            onRendererGone()
+            return true
+        }
+
         override fun shouldInterceptRequest(
             view: WebView?,
             request: WebResourceRequest?,
@@ -722,7 +741,7 @@ private fun loadHtmlPreview(
                 ?: return HtmlPreviewState.Failed(
                     downloadError?.let(::errorReason) ?: Strings.sshNoResponse(),
                 )
-        rawHtmlBytes = fallback.toByteArray(Charsets.UTF_8)
+        rawHtmlBytes = fallback.text.toByteArray(Charsets.UTF_8)
         cacheFile =
             PreviewFileCache.newFile(PreviewFileCache.cacheDir(context), "preview-", ".html") {
                     it.writeBytes(rawHtmlBytes)

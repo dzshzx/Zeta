@@ -45,7 +45,7 @@ object Strings {
     /**
      * 「{note}。重新连接后可继续查看。」
      *
-     * 远程设备断开时聊天页的说明。note 是设备页共用的那句「Zeta 不连这台设备……」。
+     * 远程设备断开时聊天页的说明。note 是 coreHostOffNote 那一句。
      */
     fun chatDisconnectedBody(note: String): String = catalog.say("chatDisconnectedBody", mapOf("note" to note))
 
@@ -4049,7 +4049,7 @@ object Strings {
     /**
      * 「已断开，设备上的对话仍在继续运行」
      *
-     * 「连接」关着的远程设备现在怎样：设备页开关下的说明、聊天页已断开的说明。 ¦
+     * 「连接」关着的远程设备现在怎样，用在聊天页已断开的说明里。 ¦
      */
     fun coreHostOffNote(): String = catalog.say("coreHostOffNote")
 
@@ -13518,7 +13518,7 @@ object Strings {
     fun chatArtifactsEmpty(): String = catalog.say("chatArtifactsEmpty")
 
     /**
-     * 「无法在此预览的文件」
+     * 「其他文件」
      *
      * 对话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。
      */
@@ -15455,6 +15455,48 @@ object Strings {
      * 压缩包条目超过展示上限时的提示条。
      */
     fun filePreviewArchiveTruncated(shown: Int, total: Int): String = catalog.say("filePreviewArchiveTruncated", mapOf("shown" to shown, "total" to total))
+
+    /**
+     * 「压缩包太大，只列出了前 {count} 项」
+     *
+     * 压缩包没能读完、不知道总数时的提示条。
+     */
+    fun filePreviewArchivePartial(count: Int): String = catalog.say("filePreviewArchivePartial", mapOf("count" to count))
+
+    /**
+     * 「表格太长，只显示了前 {count} 行」
+     *
+     * CSV/TSV 表格行数超过上限时，表格末尾的提示。
+     */
+    fun filePreviewCsvRowsTruncated(count: Int): String = catalog.say("filePreviewCsvRowsTruncated", mapOf("count" to count))
+
+    /**
+     * 「这不是文本文件，无法在此显示」
+     *
+     * 按文本或表格打开、内容却是二进制时页面中间的一行。
+     */
+    fun filePreviewNotText(): String = catalog.say("filePreviewNotText")
+
+    /**
+     * 「网页占用内存过多或已崩溃」
+     *
+     * HTML 预览的网页渲染进程退出后页面中间的一行，下面有重试按钮。
+     */
+    fun filePreviewRendererGone(): String = catalog.say("filePreviewRendererGone")
+
+    /**
+     * 「预览」
+     *
+     * 产物页「其他文件」里能在应用内打开的文件，读屏念的点按动作。
+     */
+    fun filePreviewOpenAction(): String = catalog.say("filePreviewOpenAction")
+
+    /**
+     * 「内容太长，无法复制，可以改用保存或分享」
+     *
+     * 文字超过系统剪贴板上限、没复制成时的提示。
+     */
+    fun copyTextTooLong(): String = catalog.say("copyTextTooLong")
 
     /**
      * 「下载整个压缩包」

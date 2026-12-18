@@ -130,6 +130,27 @@ internal class CarouselSlideCache {
     }
 }
 
+/** 着过色的代码：流式时末尾的列表每个分片都要重建，里面已经写完的代码块不重新着色。同一会话内有效。 */
+internal class CodeHighlightCache {
+    private data class Key(val code: String, val language: String?, val palette: SyntaxPalette)
+
+    private var previous: Map<Key, AnnotatedString> = emptyMap()
+    private var current = HashMap<Key, AnnotatedString>()
+
+    fun text(code: String, language: String?, palette: SyntaxPalette): AnnotatedString {
+        val key = Key(code, language, palette)
+        val text = previous[key] ?: highlightCode(code, language, palette)
+        current[key] = text
+        return text
+    }
+
+    /** 一轮解析结束：只留这一轮用到的。 */
+    fun retainUsed() {
+        previous = current
+        current = HashMap()
+    }
+}
+
 /** 语法树转成文档模型。[context] 的原文与解析文本等长，公式原文按它取；块的偏移再加上 [baseOffset]，即这段原文在整篇消息里的起点。 */
 internal class DocumentBuilder(
     private val context: InlineContext,
@@ -138,6 +159,7 @@ internal class DocumentBuilder(
     private val openFenceOffset: Int = -1,
     private val baseOffset: Int = 0,
     private val slides: CarouselSlideCache = CarouselSlideCache(),
+    private val highlights: CodeHighlightCache = CodeHighlightCache(),
 ) {
     private val source = context.source
 
@@ -304,22 +326,16 @@ internal class DocumentBuilder(
         slice: String,
         into: MutableList<MarkdownBlock>,
     ) {
-        val trimmed = slice.trim()
-        if (trimmed.isEmpty()) return
-        val lead = slice.indexOf(trimmed[0]).coerceAtLeast(0)
-        val subParser = MarkdownParser(ChatGfmFlavourDescriptor(originalSource = trimmed))
-        val subInline =
-            subParser
-                .parseInline(MarkdownElementTypes.PARAGRAPH, trimmed, 0, trimmed.length)
+        val text = slice.trim()
+        if (text.isEmpty()) return
+        val at = start + slice.indexOf(text[0])
+        val from = at - baseOffset
+        val children =
+            parser
+                .parseInline(MarkdownElementTypes.PARAGRAPH, normalized, from, from + text.length)
                 .children
-        val built =
-            buildInline(
-                subInline,
-                InlineContext(trimmed, context.style, context.links),
-            )
-        if (built.text.isNotEmpty()) {
-            into += MarkdownParagraph(start + lead, built.text, built.maths)
-        }
+        val built = buildInline(children, context)
+        if (built.text.isNotEmpty()) into += MarkdownParagraph(at, built.text, built.maths)
     }
 
     private fun parseAgentEmbed(offset: Int, attrsRaw: String): MarkdownEmbedBlock? {
@@ -353,7 +369,7 @@ internal class DocumentBuilder(
                     raw = raw,
                     cwd = context.style.cwd,
                     home = context.style.home,
-                    requireLineSpec = false,
+                    isLinkTarget = true,
                 ))
             ?.path
 
@@ -431,7 +447,9 @@ internal class DocumentBuilder(
                 ?.firstOrNull()
                 ?.takeIf { it.isNotEmpty() }
         val end = node.children.firstOrNull { it.type == MarkdownTokenTypes.CODE_FENCE_END }
-        val closed = end != null && node.startOffset != openFenceOffset
+        // 流式时补上的闭合不算写完；openFenceOffset 是开头那一行的行首
+        val lineStart = source.lastIndexOf('\n', node.startOffset - 1) + 1
+        val closed = end != null && lineStart != openFenceOffset
         val openEnd = source.indexOf('\n', node.startOffset)
         if (openEnd < 0 || openEnd >= node.endOffset) {
             return MarkdownCodeBlock(node.start, lang, "", closed = closed)
@@ -462,7 +480,7 @@ internal class DocumentBuilder(
         }
         val syntax = context.style.syntax
         val text =
-            if (closed && syntax != null) highlightCode(code, lang, syntax)
+            if (closed && syntax != null) highlights.text(code, lang, syntax)
             else AnnotatedString(code)
         return MarkdownCodeBlock(node.start, lang, code, closed, text)
     }
