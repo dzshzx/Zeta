@@ -77,11 +77,23 @@ func (f *fakeAccounts) called(method string) []hubtest.Call {
 
 func accountsCore(t *testing.T) (*Core, string, chan struct{}, *fakeAccounts) {
 	t.Helper()
+	return accountsCoreWith(t, nil)
+}
+
+func accountsCoreWith(t *testing.T, onCall func(f *fakeAccounts, req hubtest.Call) (json.RawMessage, error, bool)) (*Core, string, chan struct{}, *fakeAccounts) {
+	t.Helper()
 	c, d, changed := newWatchedCore(t)
 	f := &fakeAccounts{current: "a"}
 	d.OnChat = func(l *hubtest.ChatLink) {
 		l.Connect()
-		l.OnCall(f.answer)
+		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+			if onCall != nil {
+				if res, err, handled := onCall(f, req); handled {
+					return res, err
+				}
+			}
+			return f.answer(req)
+		})
 	}
 	id := addBareDevice(t, c)
 	call[map[string]bool](t, c, "accounts.open", map[string]string{"id": id})
@@ -156,28 +168,16 @@ func TestAccountsLogin(t *testing.T) {
 }
 
 func TestAccountsCancelLoginBeforeURL(t *testing.T) {
-	c, d, changed := newWatchedCore(t)
-	f := &fakeAccounts{current: "a"}
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var starts atomic.Int32
-	d.OnChat = func(l *hubtest.ChatLink) {
-		l.Connect()
-		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
-			if req.Method == "accounts.login_start" && starts.Add(1) == 1 {
-				close(started)
-				<-release
-				return json.RawMessage(`{"url":"https://claude.ai/oauth/authorize?x=1","id":"boot-1"}`), nil
-			}
-			return f.answer(req)
-		})
-	}
-	id := addBareDevice(t, c)
-	call[map[string]bool](t, c, "accounts.open", map[string]string{"id": id})
-	until(t, c, changed, func() bool {
-		r := c.hub.Remote(id)
-		_, loaded := r.AccountsFor("").State()
-		return loaded && !r.QuotaFor("").Refreshing() && r.QuotaFor("").Shown()
+	c, id, changed, f := accountsCoreWith(t, func(_ *fakeAccounts, req hubtest.Call) (json.RawMessage, error, bool) {
+		if req.Method == "accounts.login_start" && starts.Add(1) == 1 {
+			close(started)
+			<-release
+			return json.RawMessage(`{"url":"https://claude.ai/oauth/authorize?x=1","id":"boot-1"}`), nil, true
+		}
+		return nil, nil, false
 	})
 
 	call[map[string]bool](t, c, "accounts.login", map[string]string{"id": id})

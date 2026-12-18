@@ -206,13 +206,7 @@ func awaitEvent(t *testing.T, l *loop, what string, ch <-chan struct{}) {
 
 func newInterceptedFixture(call func(ctx context.Context, method string, p map[string]any, next func() (json.RawMessage, error)) (json.RawMessage, error)) *fixture {
 	serve := newServe()
-	convs := &fakeConvs{}
-	src := &source{serve: serve}
-	l := newLoop()
-	caller := &interceptedCaller{base: serve, call: call}
-	quota := NewQuota(coreapi.New(caller), src, l.accounts(), nil)
-	svc := NewServiceFor("", coreapi.New(caller), convs, quota, l.accounts())
-	return &fixture{serve: serve, convs: convs, src: src, loop: l, quota: quota, svc: svc}
+	return newFixtureWith(serve, &interceptedCaller{base: serve, call: call})
 }
 
 func TestCancelLoginBeforeURLLateReply(t *testing.T) {

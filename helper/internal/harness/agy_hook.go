@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/internal/agycfg"
@@ -33,9 +32,9 @@ func ensureAgySessionStartHook(home string) error {
 
 func ensureAgySessionStartHookLocked(home string) error {
 	settingsPath := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
-	writePath := fsutil.RealPath(settingsPath)
-	if fsutil.IsLink(writePath) {
-		return &os.PathError{Op: "readlink", Path: settingsPath, Err: syscall.ELOOP}
+	writePath, err := fsutil.ResolveWritePath(settingsPath)
+	if err != nil {
+		return err
 	}
 
 	mode := os.FileMode(0o600)
@@ -94,14 +93,11 @@ func ensureAgySessionStartHookLocked(home string) error {
 	hooks["SessionStart"] = filtered
 	root["hooks"] = hooks
 
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(root); err != nil {
+	encoded, err := fsutil.MarshalIndentJSON(root)
+	if err != nil {
 		return err
 	}
-	return atomicfile.Write(writePath, buf.Bytes(), mode)
+	return atomicfile.Write(writePath, encoded, mode)
 }
 
 func isZetaSessionStartCommand(cmd string) bool {

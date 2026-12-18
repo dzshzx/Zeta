@@ -101,43 +101,32 @@ func (c *SubagentCache) Invalidate(paths ...string) {
 	}
 }
 
-// HasEntries 报告当前缓存实例是否持有任意增量状态或 .zst 条目。
-func (c *SubagentCache) HasEntries() bool {
-	if c == nil {
-		return false
-	}
-	if c.state != nil && c.state.len() > 0 {
-		return true
-	}
-	if c.zst != nil {
-		n, _ := c.zst.stats()
-		return n > 0
-	}
-	return false
-}
-
-// CachedPaths 返回当前缓存中所有已登记的 rollout 文件路径快照（已去重）。
+// CachedPaths 返回当前缓存中所有已登记的 rollout 文件路径快照（已去重）；空缓存零分配返回 nil。
 func (c *SubagentCache) CachedPaths() []string {
 	if c == nil {
 		return nil
 	}
 	var out []string
-	seen := map[string]bool{}
-	if c.state != nil {
-		for _, p := range c.state.cachedPaths() {
+	var seen map[string]bool
+	addAll := func(paths []string) {
+		if len(paths) == 0 {
+			return
+		}
+		if seen == nil {
+			seen = make(map[string]bool, len(paths))
+		}
+		for _, p := range paths {
 			if !seen[p] {
 				seen[p] = true
 				out = append(out, p)
 			}
 		}
 	}
+	if c.state != nil {
+		addAll(c.state.cachedPaths())
+	}
 	if c.zst != nil {
-		for _, p := range c.zst.cachedPaths() {
-			if !seen[p] {
-				seen[p] = true
-				out = append(out, p)
-			}
-		}
+		addAll(c.zst.cachedPaths())
 	}
 	return out
 }
@@ -516,7 +505,15 @@ func (c *SubagentCache) seedSubagentState(cleanPath, codexDir, sid string, start
 		}
 		c.metrics.stateHits.Add(1)
 		b := cp.builder.cloneSubagentState()
-		hasPrompt, endOff, anchors, complete := c.scanPlainPrefix(f, b, cp.line, startLine, cp.offset, cp.anchors)
+		hasPrompt, endOff, complete := c.scanPlainPrefix(f, b, cp.line, startLine, cp.offset)
+		var anchors fsutil.FileAnchors
+		if complete && endOff > 0 {
+			if a, ok := fsutil.ReadFileAnchors(f, endOff, subagentAnchorBytes); ok {
+				anchors = a
+			} else {
+				complete = false
+			}
+		}
 		_ = f.Close()
 		clearPendingViewResults(b)
 		if !complete {
@@ -544,11 +541,9 @@ func (c *SubagentCache) scanPlainPrefix(
 	b *timelineBuilder,
 	fromLine, stopLine int64,
 	startOffset int64,
-	anchors fsutil.FileAnchors,
-) (hasPrompt bool, endOffset int64, nextAnchors fsutil.FileAnchors, complete bool) {
+) (hasPrompt bool, endOffset int64, complete bool) {
 	br := bufio.NewReaderSize(src, 64*1024)
 	curOffset := startOffset
-	nextAnchors = anchors
 	scanned := fromLine
 	allNewline := true
 	for scanned < stopLine {
@@ -564,7 +559,6 @@ func (c *SubagentCache) scanPlainPrefix(
 		if len(raw) == 0 || raw[len(raw)-1] != '\n' {
 			allNewline = false
 		}
-		nextAnchors = nextAnchors.Extend(raw, subagentAnchorBytes)
 		b.consumeRaw(raw, 0)
 		if !hasPrompt && slices.ContainsFunc(b.tl.Events, isUserPromptEvent) {
 			hasPrompt = true
@@ -573,7 +567,7 @@ func (c *SubagentCache) scanPlainPrefix(
 		b.tl.Owners = b.tl.Owners[:0]
 		scanned++
 	}
-	return hasPrompt, curOffset, nextAnchors, scanned == stopLine && allNewline
+	return hasPrompt, curOffset, scanned == stopLine && allNewline
 }
 
 func (c *SubagentCache) fullSeedPlainSubagentState(cleanPath, codexDir, sid string, stopLine int64, invalidated bool) subagentSeedOutcome {
@@ -586,7 +580,15 @@ func (c *SubagentCache) fullSeedPlainSubagentState(cleanPath, codexDir, sid stri
 		return subagentSeedOutcome{builder: b, offset: -1, invalidated: invalidated}
 	}
 	defer f.Close()
-	hasPrompt, endOff, anchors, complete := c.scanPlainPrefix(f, b, 0, stopLine, 0, fsutil.FileAnchors{})
+	hasPrompt, endOff, complete := c.scanPlainPrefix(f, b, 0, stopLine, 0)
+	var anchors fsutil.FileAnchors
+	if complete && endOff > 0 {
+		if a, ok := fsutil.ReadFileAnchors(f, endOff, subagentAnchorBytes); ok {
+			anchors = a
+		} else {
+			complete = false
+		}
+	}
 	clearPendingViewResults(b)
 	if !complete {
 		endOff = -1
@@ -608,7 +610,7 @@ func (c *SubagentCache) fullSeedZstSubagentState(cleanPath, codexDir, sid string
 	}
 	out := subagentSeedOutcome{builder: newSubagentTimelineBuilder(codexDir, sid), offset: -1}
 	if raw, _, err := c.readSubagentZst(cleanPath); err == nil {
-		out.hasPrompt, _, _, _ = c.scanPlainPrefix(bytes.NewReader(raw), out.builder, 0, stopLine, 0, fsutil.FileAnchors{})
+		out.hasPrompt, _, _ = c.scanPlainPrefix(bytes.NewReader(raw), out.builder, 0, stopLine, 0)
 		clearPendingViewResults(out.builder)
 	}
 	return out

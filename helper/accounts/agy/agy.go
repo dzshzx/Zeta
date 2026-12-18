@@ -14,7 +14,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
@@ -338,7 +337,7 @@ func clearRelaySettings(home string, clearProvider, clearModel bool, prevModel s
 
 func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, existed bool) bool) error {
 	return agycfg.WithSettingsLock(home, func() error {
-		path, err := resolveSettingsWritePath(agySettingsPath(home))
+		path, err := fsutil.ResolveWritePath(agySettingsPath(home))
 		if err != nil {
 			return err
 		}
@@ -349,25 +348,12 @@ func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, 
 		if !mutate(obj, existed) {
 			return nil
 		}
-		var buf bytes.Buffer
-		enc := json.NewEncoder(&buf)
-		enc.SetEscapeHTML(false)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(obj); err != nil {
+		encoded, err := fsutil.MarshalIndentJSON(obj)
+		if err != nil {
 			return err
 		}
-		return atomicfile.Write(path, buf.Bytes(), 0o600)
+		return atomicfile.Write(path, encoded, 0o600)
 	})
-}
-
-// resolveSettingsWritePath 是 settings.json 实际要写的位置：原子替换会把符号链接换成普通文件，所以先解到最终目标，
-// 目标还不存在的也解。解完仍是链接说明成环或读不了，报错。
-func resolveSettingsWritePath(path string) (string, error) {
-	real := fsutil.RealPath(path)
-	if fsutil.IsLink(real) {
-		return "", &os.PathError{Op: "readlink", Path: path, Err: syscall.ELOOP}
-	}
-	return real, nil
 }
 
 func loadAgySettingsMap(path string) (map[string]json.RawMessage, bool, error) {

@@ -176,18 +176,23 @@ type fixture struct {
 }
 
 func newFixture() *fixture {
+	host := &fakeServe{current: "claude", accounts: []coreapi.Account{
+		{Name: "claude", Email: "a@example.com", Organization: "Org A", Subscription: "max"},
+		{Name: "claude-b", Email: "b@example.com", Subscription: "pro"},
+	}}
+	return newFixtureWith(host, host)
+}
+
+func newFixtureWith(host *fakeServe, caller coreapi.Caller) *fixture {
 	f := &fixture{
-		host: &fakeServe{current: "claude", accounts: []coreapi.Account{
-			{Name: "claude", Email: "a@example.com", Organization: "Org A", Subscription: "max"},
-			{Name: "claude-b", Email: "b@example.com", Subscription: "pro"},
-		}},
+		host:  host,
 		convs: &convs{},
 		src:   &source{},
 		posts: make(chan func(), 64),
 	}
 	loop := acct.Loop{Run: func(fn func()) { go fn() }, Post: func(fn func()) { f.posts <- fn }}
-	q := acct.NewQuota(coreapi.New(f.host), f.src, loop, func() time.Time { return fixtureTime })
-	f.page = &Page{Accounts: acct.NewServiceFor("", coreapi.New(f.host), f.convs, q, loop), Quota: q, Harness: builtinDefault()}
+	q := acct.NewQuota(coreapi.New(caller), f.src, loop, func() time.Time { return fixtureTime })
+	f.page = &Page{Accounts: acct.NewServiceFor("", coreapi.New(caller), f.convs, q, loop), Quota: q, Harness: builtinDefault()}
 	return f
 }
 
@@ -302,10 +307,6 @@ func TestUnknownLoginCanBeSaved(t *testing.T) {
 
 func shows(tt *ui.Tester, s string) bool { return slices.Contains(tt.Texts(), s) }
 
-func showsPrefix(tt *ui.Tester, prefix string) bool {
-	return slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, prefix) })
-}
-
 // 添加账号：点「添加」后主机把在用的号存档、给出授权网址；缺 # 的码不发，不完整的码退回、登录接着等，对的码登录成新号。
 func TestAddAccount(t *testing.T) {
 	f := newFixture()
@@ -336,7 +337,7 @@ func TestAddAccount(t *testing.T) {
 	if _, ok := f.page.Accounts.Login(); !ok {
 		t.Fatal("不完整的码退回后登录该接着等")
 	}
-	if showsPrefix(tt, "已登录") {
+	if uitest.ShowsPrefix(tt, "已登录") {
 		t.Fatalf("未登录完成时不该出现已登录提示：%q", tt.Texts())
 	}
 
@@ -400,7 +401,7 @@ func TestAddAccountCallbackAutoFinish(t *testing.T) {
 
 	// 无邮箱/显示名时回落到账号槽位名；开始下一次登录时先清掉上一次提示。
 	click(t, tt, "添加")
-	if showsPrefix(tt, "已登录") {
+	if uitest.ShowsPrefix(tt, "已登录") {
 		t.Fatalf("开始新登录时应清掉上次成功提示：%q", tt.Texts())
 	}
 	f.until(t, tt, "再次拿到授权网址", func() bool { _, ok := f.page.Accounts.Login(); return ok && f.page.Accounts.Working() == "" })
@@ -425,7 +426,7 @@ func TestAddAccountCallbackAutoFinish(t *testing.T) {
 
 	// 退出登录应清掉登录成功提示。
 	tester.Update(tt, f.page.runLogout)
-	if logoutCalls != 1 || showsPrefix(tt, "已登录") {
+	if logoutCalls != 1 || uitest.ShowsPrefix(tt, "已登录") {
 		t.Fatalf("退出登录后不应保留已登录提示：calls=%d texts=%q", logoutCalls, tt.Texts())
 	}
 }
@@ -444,7 +445,7 @@ func TestAddAccountFailedCodeHasNoLoginSuccess(t *testing.T) {
 		_, logging := f.page.Accounts.Login()
 		return !logging && f.page.Accounts.Working() == "" && f.page.Accounts.Problem() != ""
 	})
-	if showsPrefix(tt, "已登录") {
+	if uitest.ShowsPrefix(tt, "已登录") {
 		t.Fatalf("登录失败不应显示已登录：%q", tt.Texts())
 	}
 }
@@ -473,7 +474,7 @@ func TestAddAccountLoginSuccessDoesNotLeakAcrossPages(t *testing.T) {
 	// 进入中转编辑页再取消返回，不应残留上次登录成功提示。
 	click(t, tt, "添加中转")
 	click(t, tt, "取消")
-	if showsPrefix(tt, "已登录") {
+	if uitest.ShowsPrefix(tt, "已登录") {
 		t.Fatalf("从中转编辑页返回后不应残留已登录提示：%q", tt.Texts())
 	}
 
@@ -504,7 +505,7 @@ func TestAddAccountLoginSuccessDoesNotLeakAcrossPages(t *testing.T) {
 	show = true
 	tester.Refresh(tt)
 	f.until(t, tt, "重新打开读完", f.loaded)
-	if showsPrefix(tt, "已登录") {
+	if uitest.ShowsPrefix(tt, "已登录") {
 		t.Fatalf("重进账号页后不应残留已登录提示：%q", tt.Texts())
 	}
 }
@@ -520,7 +521,7 @@ func TestAddAccountCancel(t *testing.T) {
 	if _, ok := f.page.Accounts.Login(); ok || shows(tt, "登录新账号") {
 		t.Fatalf("取消后还在登录：%q", tt.Texts())
 	}
-	if showsPrefix(tt, "已登录") {
+	if uitest.ShowsPrefix(tt, "已登录") {
 		t.Fatalf("取消登录后不应出现已登录提示：%q", tt.Texts())
 	}
 }
@@ -545,9 +546,6 @@ func TestAddAccountCancelBeforeURL(t *testing.T) {
 	base := &fakeServe{current: "claude", accounts: []coreapi.Account{
 		{Name: "claude", Email: "a@example.com", Organization: "Org A", Subscription: "max"},
 	}}
-	src := &source{}
-	posts := make(chan func(), 64)
-	loop := acct.Loop{Run: func(fn func()) { go fn() }, Post: func(fn func()) { posts <- fn }}
 	caller := &interceptedServe{
 		base: base,
 		call: func(_ context.Context, method string, _ map[string]any, next func() (json.RawMessage, error)) (json.RawMessage, error) {
@@ -566,14 +564,7 @@ func TestAddAccountCancelBeforeURL(t *testing.T) {
 			return next()
 		},
 	}
-	q := acct.NewQuota(coreapi.New(caller), src, loop, func() time.Time { return fixtureTime })
-	f := &fixture{
-		host:  base,
-		convs: &convs{},
-		src:   src,
-		posts: posts,
-		page:  &Page{Accounts: acct.NewServiceFor("", coreapi.New(caller), &convs{}, q, loop), Quota: q, Harness: builtinDefault()},
-	}
+	f := newFixtureWith(base, caller)
 	tt := f.window(t, 560, 1200)
 	f.until(t, tt, "读完", f.loaded)
 

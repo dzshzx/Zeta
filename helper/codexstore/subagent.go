@@ -168,11 +168,6 @@ func ReadSubagentZst(path string) ([]byte, error) {
 	return (*SubagentCache)(nil).ReadSubagentZst(path)
 }
 
-// ReadSubagentZstStat 无缓存解压读取 .jsonl.zst 全文并返回文件元数据快照；若需跨次复用请通过 SubagentCache 调用。
-func ReadSubagentZstStat(path string) ([]byte, fsutil.FileStat, error) {
-	return (*SubagentCache)(nil).ReadSubagentZstStat(path)
-}
-
 // ReadSubagentZst 解压读取 .jsonl.zst 格式的 Codex 子线程 rollout 全文；c 非空时复用有界 LRU 缓存。
 func (c *SubagentCache) ReadSubagentZst(path string) ([]byte, error) {
 	data, _, err := c.ReadSubagentZstStat(path)

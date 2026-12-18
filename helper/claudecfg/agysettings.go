@@ -1,7 +1,6 @@
 package claudecfg
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"slices"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/internal/agycfg"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -221,14 +221,11 @@ func mutateJSONMapFor(path, displayPath string, fn func(map[string]any) error) e
 		if err := fn(m); err != nil {
 			return err
 		}
-		var buf bytes.Buffer
-		enc := json.NewEncoder(&buf)
-		enc.SetEscapeHTML(false)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(m); err != nil {
+		encoded, err := fsutil.MarshalIndentJSON(m)
+		if err != nil {
 			return err
 		}
-		if _, err := storeFile(path, buf.Bytes(), writeOptions{expectedSHA: doc.SHA, private: true}); err == ErrConflict {
+		if _, err := storeFile(path, encoded, writeOptions{expectedSHA: doc.SHA, private: true}); err == ErrConflict {
 			continue
 		} else {
 			return err

@@ -45,13 +45,13 @@ func ReadSubagent(e *harness.Env, req conv.SubagentRequest, chunk int) (conv.Sub
 	if reset {
 		offset, line = 0, 0
 	}
-	rec := e.OpenRecord(found.Path)
-	read, err := rec.ReadSubagentChunk(offset, line, chunk)
+	rec := harness.OpenRecord(found.Path)
+	read, err := rec.ReadSubagentChunk(e, offset, line, chunk)
 	if err != nil {
 		return conv.SubagentResult{}, err
 	}
 	reset = reset || read.Reset
-	rawEvents, next := rec.SubagentEvents(read.Data, read.Line)
+	rawEvents, next := rec.SubagentEvents(e, read.Data, read.Line)
 	skipped := max(0, len(rawEvents)-MaxEvents)
 	events := rawEvents[skipped:]
 	if events == nil {
