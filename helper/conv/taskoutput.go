@@ -129,12 +129,31 @@ func (c *Conversation) syncLiveOutputSteps() {
 	if c.r == nil {
 		return
 	}
-	if c.liveOutputReducer != c.r {
+	reducerChanged := c.liveOutputReducer != c.r
+	if reducerChanged {
 		c.liveOutputReducer = c.r
 		c.liveOutputActive = nil
 		c.liveOutputRev = nil
 	}
 	if c.proc == nil {
+		if reducerChanged {
+			// 新替换进来的 reducer 可能继承了旧实时条目（历史加载合并或分叉复制），做一次清零扫描。
+			for _, it := range c.r.Items {
+				if it.Kind != transcript.KindWork {
+					continue
+				}
+				for _, s := range it.Steps {
+					if s.Kind == transcript.StepTool {
+						it.SetStepLiveOutput(s, false)
+					}
+				}
+				if c.liveOutputRev == nil {
+					c.liveOutputRev = map[*transcript.Item]int{}
+				}
+				c.liveOutputRev[it] = it.Rev()
+			}
+			return
+		}
 		for s, it := range c.liveOutputActive {
 			oldRev := it.Rev()
 			it.SetStepLiveOutput(s, false)
@@ -148,6 +167,8 @@ func (c *Conversation) syncLiveOutputSteps() {
 		return
 	}
 
+	type bgPair struct{ id, toolUseID string }
+	var bgPairs []bgPair
 	var activeBg map[string]bool
 	c.tasks.ForEachRunningReadable(func(id, toolUseID string) {
 		if activeBg == nil {
@@ -158,6 +179,9 @@ func (c *Conversation) syncLiveOutputSteps() {
 		}
 		if toolUseID != "" {
 			activeBg[toolUseID] = true
+		}
+		if id != "" || toolUseID != "" {
+			bgPairs = append(bgPairs, bgPair{id: id, toolUseID: toolUseID})
 		}
 	})
 
@@ -192,10 +216,13 @@ func (c *Conversation) syncLiveOutputSteps() {
 		advanceIfUnchanged(it, oldRev)
 	}
 
-	// 再把新近进入可读后台任务列表的步骤置位；若未进 r.tools 索引（如合成历史项）则退回全量扫一次。
+	// 按任务粒度定位步骤（优先 ToolUseID，回退任务 ID）；仅两者都未进 r.tools 索引时才退回全量扫一次。
 	needFullScan := false
-	for id := range activeBg {
-		it, s, ok := c.r.ToolStep(id)
+	for _, p := range bgPairs {
+		it, s, ok := c.r.ToolStep(p.toolUseID)
+		if !ok {
+			it, s, ok = c.r.ToolStep(p.id)
+		}
 		if !ok {
 			needFullScan = true
 			continue

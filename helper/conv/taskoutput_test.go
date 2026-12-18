@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 func TestTaskOutputWatchForRunningToolStep(t *testing.T) {
@@ -192,4 +193,28 @@ func TestSyncLiveOutputFlagLifecycle(t *testing.T) {
 	if stepLive("cmd-exit") {
 		t.Fatal("进程退出后步骤 Look.LiveOutput 应清为 false")
 	}
+
+	// 5. 死进程对话被替换进带残留 LiveOutput=true 的新 reducer（如历史合并场景）时，首次 sync 仍须将其清零；
+	// copyItems 产出的分支副本也应立即清掉 LiveOutput。
+	_, _ = c.Call(func() (any, error) {
+		stale := &transcript.Step{
+			Kind:   transcript.StepTool,
+			ID:     "stale-bg",
+			Name:   "Bash",
+			Status: transcript.ToolSuccess,
+			Look:   transcript.Look{LiveOutput: true},
+		}
+		it := &transcript.Item{Kind: transcript.KindWork, ID: "w-stale", Steps: []*transcript.Step{stale}}
+		if copied := copyItems([]*transcript.Item{it}); copied[0].Steps[0].Look.LiveOutput {
+			t.Error("copyItems 复制出的分支步骤不应保留 LiveOutput=true")
+		}
+		next := transcript.New("h-")
+		next.Items = []*transcript.Item{it}
+		c.r = next
+		c.syncLiveOutputSteps()
+		if stale.Look.LiveOutput {
+			t.Error("无活跃进程时替换进来的 reducer 残留 LiveOutput=true 应被清零")
+		}
+		return nil, nil
+	})
 }

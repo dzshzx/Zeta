@@ -144,9 +144,9 @@ type Step struct {
 	Name   string          `json:"name"`
 	Input  json.RawMessage `json:"input"`
 	Status ToolStatus      `json:"status"`
-	Result string         `json:"result"`
-	Images []Image        `json:"images"`
-	Diff   *Diff          `json:"diff"`
+	Result string          `json:"result"`
+	Images []Image         `json:"images"`
+	Diff   *Diff           `json:"diff"`
 	// Clipped：参数里有长字符串被核心截断了（会话记录里读来的，截断处是 "\n…"），改文件的对比只画得出一部分。
 	Clipped bool `json:"clipped"`
 	// Subagent：这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理查看页。核心定的，界面不看工具名。
@@ -243,10 +243,17 @@ func (s *Step) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// HasInput 报告工具参数是否为非空 JSON 对象（排除 nil、null 与空对象 {}）。
+// HasInput 报告工具参数是否为非空 JSON 对象（排除 nil、null 与含任意空白的空对象 {}）。
 func (s Step) HasInput() bool {
 	trimmed := bytes.TrimSpace(s.Input)
-	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) && !bytes.Equal(trimmed, []byte("{}"))
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return false
+	}
+	if len(trimmed) >= 2 && trimmed[0] == '{' && trimmed[len(trimmed)-1] == '}' &&
+		len(bytes.TrimSpace(trimmed[1:len(trimmed)-1])) == 0 {
+		return false
+	}
+	return true
 }
 
 // Str 取参数里的一个字符串；没有或不是字符串时返回空串。
