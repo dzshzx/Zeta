@@ -402,6 +402,8 @@ func TestCoreForwardContract(t *testing.T) {
 		"config.mcp.addStdio",
 		"config.mcp.remove",
 		"config.mcp.setToken",
+		"config.plugins.list",
+		"config.plugins.setEnabled",
 		"config.plugins.install",
 		"config.plugins.uninstall",
 		"config.plugins.update",

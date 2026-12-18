@@ -973,6 +973,22 @@ func (msgs Messages) ClaudecfgDeleteItem(name string) string {
 	return Catalog.Format(msgs.locale, "claudecfgDeleteItem", map[string]any{"name": name})
 }
 
+// ClaudecfgUpdateItem says "更新：{name}"
+// in the language the app shows.
+//
+// 一行右边更新按钮的读屏名字与悬停提示。
+func ClaudecfgUpdateItem(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgUpdateItem(name) })
+}
+
+// ClaudecfgUpdateItem says "更新：{name}"
+// in the language of msgs.
+//
+// 一行右边更新按钮的读屏名字与悬停提示。
+func (msgs Messages) ClaudecfgUpdateItem(name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgUpdateItem", map[string]any{"name": name})
+}
+
 // ClaudecfgDeleteFailed says "删除失败"
 // in the language the app shows.
 //
@@ -17473,7 +17489,7 @@ func (msgs Messages) ClaudecfgAgyPluginsLoadFailed() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyPluginsLoadFailed", nil)
 }
 
-// ClaudecfgAgyPluginsFooter says "管理该设备上已安装的插件，支持启用、停用、安装与卸载。"
+// ClaudecfgAgyPluginsFooter says "管理该设备上已安装的插件，支持启用、停用、安装、更新与卸载。"
 // in the language the app shows.
 //
 // 插件页底部说明。
@@ -17481,7 +17497,7 @@ func ClaudecfgAgyPluginsFooter() string {
 	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyPluginsFooter() })
 }
 
-// ClaudecfgAgyPluginsFooter says "管理该设备上已安装的插件，支持启用、停用、安装与卸载。"
+// ClaudecfgAgyPluginsFooter says "管理该设备上已安装的插件，支持启用、停用、安装、更新与卸载。"
 // in the language of msgs.
 //
 // 插件页底部说明。

@@ -443,6 +443,19 @@ class ClaudeConfigCoreTest {
         assertNull(toggleParams.str("harness"))
         assertEquals("*", toggleParams.str("name"))
         assertEquals(false, toggleParams.bool("enabled"))
+
+        transport.replyCore { _, _ ->
+            """[{"name":"demo@market","version":"2.0.0","description":"Updated","enabled":true,"source":"market"}]"""
+        }
+        val updatedPlugins = codexClient.updatePlugin("demo@market")
+        assertEquals(1, updatedPlugins.size)
+        assertEquals("demo@market", updatedPlugins[0].name)
+        assertEquals("2.0.0", updatedPlugins[0].version)
+        assertTrue(updatedPlugins[0].enabled)
+        val (updateMethod, updateParams) = transport.lastCore()
+        assertEquals("config.plugins.update", updateMethod)
+        assertEquals(Harnesses.CODEX, updateParams.str("harness"))
+        assertEquals("demo@market", updateParams.str("name"))
     }
 
     @Test

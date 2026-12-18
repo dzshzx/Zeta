@@ -239,3 +239,66 @@ func TestCodexRecencyScaleAndOversizedBatchError(t *testing.T) {
 		t.Fatal("超限写入应返回错误，避免上层误判成功")
 	}
 }
+
+func TestCommandUsageShortNameMatchAndDedup(t *testing.T) {
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	codexDir := filepath.Join(home, ".codex")
+	if err := os.MkdirAll(codexDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	simplifyPath := filepath.Join(codexDir, "plugins", "cache", "mp", "myplug", "v1", "skills", "simplify", "SKILL.md")
+	deployAPath := filepath.Join(codexDir, "plugins", "cache", "mp", "plugA", "v1", "skills", "deploy", "SKILL.md")
+	deployBPath := filepath.Join(codexDir, "plugins", "cache", "mp", "plugB", "v1", "skills", "deploy", "SKILL.md")
+	plugRevPath := filepath.Join(codexDir, "plugins", "cache", "mp", "plugA", "v1", "skills", "review", "SKILL.md")
+
+	rawCodex := json.RawMessage(`[` +
+		`{"name":"compact"},` +
+		`{"name":"review"},` +
+		`{"name":"myplug:simplify","kind":"skill","skillPath":` + jsonString(simplifyPath) + `},` +
+		`{"name":"plugA:deploy","kind":"skill","skillPath":` + jsonString(deployAPath) + `},` +
+		`{"name":"plugB:deploy","kind":"skill","skillPath":` + jsonString(deployBPath) + `},` +
+		`{"name":"plugA:review","kind":"skill","skillPath":` + jsonString(plugRevPath) + `}` +
+		`]`)
+
+	store := NewCommandStore(filepath.Join(dir, "commands.json")).WithHome(home)
+
+	// 1. 歧义短名不记录
+	if store.RecordFromMessage(sessionproto.HarnessCodex, "/deploy and $deploy", rawCodex) {
+		t.Fatal("多插件歧义短名不应累积频次")
+	}
+	// 2. 全名与唯一短名同句只去重记 1 次，并写入规范全名对应的 skillPath
+	if !store.RecordFromMessage(sessionproto.HarnessCodex, "/simplify and $MYPLUG:Simplify", rawCodex) {
+		t.Fatal("唯一短名应命中 myplug:simplify")
+	}
+	if !store.RecordFromMessage(sessionproto.HarnessCodex, "$simplify 再来一次", rawCodex) {
+		t.Fatal("$simplify 应命中 myplug:simplify")
+	}
+	mentions := readCodexUsageArray(filepath.Join(codexDir, "mention_usage.json"))
+	if len(mentions) != 2 || mentions[0] != simplifyPath || mentions[1] != simplifyPath {
+		t.Fatalf("mention_usage 应累计 2 次 simplifyPath，实得 %v", mentions)
+	}
+	gotCodex := commandNamesFromJSON(t, store.rankFor(sessionproto.HarnessCodex, rawCodex))
+	if gotCodex[0] != "myplug:simplify" {
+		t.Fatalf("手打短名累积后应排在首位，实际 %v", gotCodex)
+	}
+
+	// 3. 存在全名命令 review 时，/review 记入全名 review，$review 不把命令当技能；$plugA:review 命中技能
+	if !store.RecordFromMessage(sessionproto.HarnessCodex, "/review", rawCodex) {
+		t.Fatal("/review 应命中全名命令 review")
+	}
+	if store.RecordFromMessage(sessionproto.HarnessCodex, "$review", rawCodex) {
+		t.Fatal("全名 review 不是技能，$review 不应命中")
+	}
+
+	// 4. 普通 harness（如 agy）手打短名也能累计本地频次并影响排序
+	rawAgy := json.RawMessage(`[{"name":"compact"},{"name":"ops:check"},{"name":"plan"}]`)
+	if !store.RecordFromMessage(sessionproto.HarnessAgy, "/check 检查一下 /ops:check", rawAgy) {
+		t.Fatal("agy 唯一短名 /check 应命中 ops:check")
+	}
+	gotAgy := commandNamesFromJSON(t, store.rankFor(sessionproto.HarnessAgy, rawAgy))
+	if gotAgy[0] != "ops:check" {
+		t.Fatalf("agy 短名累计后应排首位，实际 %v", gotAgy)
+	}
+}

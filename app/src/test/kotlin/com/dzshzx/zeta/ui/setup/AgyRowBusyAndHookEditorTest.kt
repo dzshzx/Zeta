@@ -292,4 +292,57 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
         assertEquals("PostCompact", saved?.event)
         assertEquals("echo compact", saved?.command)
     }
+
+    @Test
+    fun pluginsRowMoreMenuShowsUpdateAboveDeleteAndCallsUpdateRpc() {
+        val listJson =
+            """[{"name":"demo@market","version":"1.0.0","description":"Demo","enabled":true,"source":"market"}]"""
+        val updatedJson =
+            """[{"name":"demo@market","version":"2.0.0","description":"Demo","enabled":true,"source":"market"}]"""
+        val transport =
+            InMemoryHubTransport()
+                .onCore("config.plugins.list") { Json.parseToJsonElement(listJson) }
+                .onCore("config.plugins.update") { Json.parseToJsonElement(updatedJson) }
+
+        testDeviceHarness(app, transport = transport).use { harness ->
+            compose.setContent {
+                CompositionLocalProvider(
+                    LocalSettings provides harness.settings,
+                    LocalDeviceSettings provides harness.deviceSettings,
+                    LocalHubBridge provides harness.bridge,
+                ) {
+                    ZetaTheme {
+                        AgyPluginsScreen(
+                            backend = Fixtures.workstation.id,
+                            harness = Harnesses.CODEX,
+                            onBack = {},
+                        )
+                    }
+                }
+            }
+            awaitNodes(hasText("demo@market"))
+            compose
+                .onNodeWithContentDescription(Strings.setupClaudeMoreFor("demo@market"))
+                .performClick()
+            compose.waitForIdle()
+
+            val updateNode = compose.onNodeWithText(Strings.setupAgyPluginUpdate())
+            val deleteNode = compose.onNodeWithText(Strings.setupClaudeDelete())
+            updateNode.assertIsDisplayed()
+            deleteNode.assertIsDisplayed()
+            val updateTop = updateNode.fetchSemanticsNode().boundsInRoot.top
+            val deleteTop = deleteNode.fetchSemanticsNode().boundsInRoot.top
+            assertTrue(
+                "Update ($updateTop) must appear above Delete ($deleteTop)",
+                updateTop < deleteTop,
+            )
+
+            updateNode.performClick()
+            awaitNodes(hasText("2.0.0 · Demo"))
+            val calls = transport.coreCalls("config.plugins.update")
+            assertEquals(1, calls.size)
+            assertEquals("demo@market", calls.single().str("name"))
+            assertEquals(Harnesses.CODEX, calls.single().str("harness"))
+        }
+    }
 }

@@ -6,12 +6,16 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
@@ -205,5 +209,161 @@ func TestConfigRPCNewMethodsAndIsolation(t *testing.T) {
 	out = mustCallConfig(t, store, `{"id":8,"method":"config.permissions.setDisableBypassPermissions","value":"disable"}`)
 	if !strings.Contains(out, `"disableBypassPermissionsMode":"disable"`) {
 		t.Fatalf("setDisableBypassPermissions: %s", out)
+	}
+}
+
+func TestConfigRPCMethodTimeoutsAndCancel(t *testing.T) {
+	for _, slow := range []string{
+		"config.plugins.list",
+		"config.plugins.setEnabled",
+		"config.plugins.install",
+		"config.plugins.uninstall",
+		"config.plugins.update",
+		"config.mcp.list",
+		"config.mcp.status",
+		"config.skills.import",
+		"config.phone_mcp.install",
+		"config.peer_mcp.status",
+		"config.models.read",
+		"config.agy.settings.read",
+		"config.agy.settings.update",
+	} {
+		if got := methodTimeout(slow); got != slowCallTimeout {
+			t.Errorf("methodTimeout(%q) = %v, want %v", slow, got, slowCallTimeout)
+		}
+	}
+	for _, fast := range []string{
+		"config.defaults.read",
+		"config.memory.read",
+		"config.skills.list",
+		"config.agents.list",
+		"config.permissions.read",
+		"config.hooks.read",
+		"config.sidecars.list",
+	} {
+		if got := methodTimeout(fast); got != defaultCallTimeout {
+			t.Errorf("methodTimeout(%q) = %v, want %v", fast, got, defaultCallTimeout)
+		}
+	}
+
+	origSlow, origDef := slowCallTimeout, defaultCallTimeout
+	slowCallTimeout = 40 * time.Millisecond
+	defaultCallTimeout = 40 * time.Millisecond
+	t.Cleanup(func() {
+		slowCallTimeout = origSlow
+		defaultCallTimeout = origDef
+	})
+
+	canceled := make(chan error, 2)
+	store := NewStoreFor(t.TempDir(), "", func(harnessdef.Harness, string) claudecfg.RelayOps {
+		return claudecfg.RelayOps{
+			ReadCatalog: func(ctx context.Context) (claudecfg.ModelCatalog, error) {
+				<-ctx.Done()
+				canceled <- ctx.Err()
+				return claudecfg.ModelCatalog{}, ctx.Err()
+			},
+			DefaultModel: func(ctx context.Context) (string, error) {
+				<-ctx.Done()
+				canceled <- ctx.Err()
+				return "", ctx.Err()
+			},
+		}
+	})
+	h := NewHandler(store)
+	for _, method := range []string{"config.models.read", "config.defaults.read"} {
+		_, err := h.Request(nil, core.Request{Method: method})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("%s err = %v, want DeadlineExceeded", method, err)
+		}
+		select {
+		case perr := <-canceled:
+			if !errors.Is(perr, context.DeadlineExceeded) {
+				t.Fatalf("%s ctx err = %v, want DeadlineExceeded", method, perr)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("超时后 %s 上下文未取消", method)
+		}
+	}
+}
+
+func TestConfigRPCGoneAndDrainCancelAsync(t *testing.T) {
+	started := make(chan struct{}, 2)
+	canceled := make(chan struct{}, 2)
+
+	store := NewStoreFor(t.TempDir(), "", func(harnessdef.Harness, string) claudecfg.RelayOps {
+		return claudecfg.RelayOps{
+			ReadCatalog: func(ctx context.Context) (claudecfg.ModelCatalog, error) {
+				started <- struct{}{}
+				<-ctx.Done()
+				canceled <- struct{}{}
+				return claudecfg.ModelCatalog{}, ctx.Err()
+			},
+		}
+	})
+	h := NewHandler(store)
+	var mux core.Mux
+	mux.HandleAsync("config.", h)
+
+	sock := filepath.Join(t.TempDir(), "core.sock")
+	lock := sock + ".lock"
+	srv, err := core.Listen(core.Paths{Socket: sock, Lock: lock}, core.Info{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancelSrv := context.WithCancel(context.Background())
+	defer cancelSrv()
+	srvDone := make(chan error, 1)
+	go func() {
+		srvDone <- srv.Serve(ctx, &mux, time.Hour)
+	}()
+
+	// 1. 客户端断开触发 Gone(c)，立即取消在途请求
+	conn1, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn1.Write([]byte("{\"id\":1,\"method\":\"config.models.read\"}\n")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("未收到第一次 ReadCatalog 调用")
+	}
+	_ = conn1.Close()
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("客户端断开后未立即取消 configrpc 上下文")
+	}
+
+	// 2. Drain 时立即取消在途请求，确保 async.Drain() 不卡死
+	conn2, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn2.Close()
+	if _, err := conn2.Write([]byte("{\"id\":2,\"method\":\"config.models.read\"}\n")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("未收到第二次 ReadCatalog 调用")
+	}
+	cancelSrv()
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Serve 退出 Drain 未取消在途 configrpc 上下文")
+	}
+	select {
+	case err := <-srvDone:
+		if err != nil {
+			t.Fatalf("Serve 返回错误：%v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("async.Drain() 卡死未及时返回")
 	}
 }

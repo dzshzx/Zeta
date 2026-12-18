@@ -87,6 +87,19 @@ func (s *Store) claudePluginOp(ctx context.Context, verb, arg string, emptyErr e
 	if arg == "" {
 		return nil, emptyErr
 	}
+	if verb == "update" {
+		if i := strings.LastIndexByte(arg, '@'); i >= 0 {
+			if marketplace := strings.TrimSpace(arg[i+1:]); marketplace != "" {
+				if _, err := runClaudePluginCmd(ctx, s.Home(), "marketplace", "update", marketplace); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if _, err := runClaudePluginCmd(ctx, s.Home(), "update", "--yes", arg); err != nil {
+			return nil, err
+		}
+		return s.claudeListPlugins(ctx)
+	}
 	if _, err := runClaudePluginCmd(ctx, s.Home(), verb, arg); err != nil {
 		return nil, err
 	}

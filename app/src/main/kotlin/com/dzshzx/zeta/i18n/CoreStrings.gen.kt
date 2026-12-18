@@ -2871,6 +2871,20 @@ object CoreStrings {
     fun cfgPluginTargetEmpty(): String = catalog.say("cfgPluginTargetEmpty")
 
     /**
+     * 「Codex 插件需按 名称@市场名 格式更新」
+     *
+     * Codex 插件管理出错：更新时未提供 名称@市场名 格式。
+     */
+    fun cfgCodexPluginNeedMarketplace(): String = catalog.say("cfgCodexPluginNeedMarketplace")
+
+    /**
+     * 「未找到插件 {name} 的 Git 远端地址，无法自动更新本地或非 Git 插件」
+     *
+     * Antigravity 插件更新出错：插件目录缺少 Git 远端 origin 地址，拒绝卸载。
+     */
+    fun cfgPluginNoRemote(name: String): String = catalog.say("cfgPluginNoRemote", mapOf("name" to name))
+
+    /**
      * 「sidecar ID 不能为空」
      *
      * Antigravity Sidecar 管理出错：ID 为空。

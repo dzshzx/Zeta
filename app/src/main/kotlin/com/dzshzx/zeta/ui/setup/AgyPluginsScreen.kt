@@ -116,6 +116,11 @@ internal fun AgyPluginsScreen(
                                             client.setPluginEnabled(plugin.name, on)
                                         }
                                     },
+                                    onUpdate = {
+                                        state.change(key = plugin.name) {
+                                            client.updatePlugin(plugin.name)
+                                        }
+                                    },
                                     onUninstall = { removing = plugin },
                                 )
                             }
@@ -133,6 +138,7 @@ private fun PluginRow(
     plugin: AgyPlugin,
     busy: Boolean,
     onToggle: (Boolean) -> Unit,
+    onUpdate: () -> Unit,
     onUninstall: () -> Unit,
 ) {
     val summary =
@@ -155,6 +161,11 @@ private fun PluginRow(
                         MenuEntry(
                             items =
                                 listOf(
+                                    MenuItem(
+                                        text = Strings.setupAgyPluginUpdate(),
+                                        enabled = !busy,
+                                        onClick = onUpdate,
+                                    ),
                                     MenuItem(
                                         text = Strings.setupClaudeDelete(),
                                         enabled = !busy,

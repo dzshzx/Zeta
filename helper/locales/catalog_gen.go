@@ -6896,6 +6896,40 @@ func (msgs Messages) CfgPluginTargetEmpty() string {
 	return Catalog.Format(msgs.locale, "cfgPluginTargetEmpty", nil)
 }
 
+// CfgCodexPluginNeedMarketplace says "Codex 插件需按 名称@市场名 格式更新"
+// in the language the app shows.
+//
+// Codex 插件管理出错：更新时未提供 名称@市场名 格式。
+func CfgCodexPluginNeedMarketplace() string {
+	return i18n.Say(func(l string) string { return In(l).CfgCodexPluginNeedMarketplace() })
+}
+
+// CfgCodexPluginNeedMarketplace says "Codex 插件需按 名称@市场名 格式更新"
+// in the language of msgs.
+//
+// Codex 插件管理出错：更新时未提供 名称@市场名 格式。
+func (msgs Messages) CfgCodexPluginNeedMarketplace() string {
+	return Catalog.Format(msgs.locale, "cfgCodexPluginNeedMarketplace", nil)
+}
+
+// CfgPluginNoRemote says "未找到插件 {name} 的 Git 远端地址，无法自动更新本地或非 Git 插件"
+// in the language the app shows.
+//
+// Antigravity 插件更新出错：插件目录缺少 Git 远端 origin
+// 地址，拒绝卸载。
+func CfgPluginNoRemote(name string) string {
+	return i18n.Say(func(l string) string { return In(l).CfgPluginNoRemote(name) })
+}
+
+// CfgPluginNoRemote says "未找到插件 {name} 的 Git 远端地址，无法自动更新本地或非 Git 插件"
+// in the language of msgs.
+//
+// Antigravity 插件更新出错：插件目录缺少 Git 远端 origin
+// 地址，拒绝卸载。
+func (msgs Messages) CfgPluginNoRemote(name string) string {
+	return Catalog.Format(msgs.locale, "cfgPluginNoRemote", map[string]any{"name": name})
+}
+
 // CfgSidecarIDEmpty says "sidecar ID 不能为空"
 // in the language the app shows.
 //

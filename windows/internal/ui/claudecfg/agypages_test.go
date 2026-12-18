@@ -68,6 +68,14 @@ func (a *fakeAgy) answer(method string, params map[string]any) (any, bool, error
 		record()
 		a.plugins = slices.DeleteFunc(a.plugins, func(p coreapi.AgyPlugin) bool { return p.Name == params["name"] })
 		return a.plugins, true, nil
+	case "config.plugins.update":
+		record()
+		for i := range a.plugins {
+			if a.plugins[i].Name == params["name"] {
+				a.plugins[i].Version = "2.0.0"
+			}
+		}
+		return a.plugins, true, nil
 	case "config.sidecars.setEnabled":
 		record()
 		for i := range a.sidecars {
@@ -253,6 +261,12 @@ func TestAgyPluginsPage(t *testing.T) {
 		t.Errorf("安装：%s %s", m, p)
 	}
 	f.see("lint-kit")
+
+	f.press(locales.ClaudecfgUpdateItem("acme"))
+	if m, p := a.last(t); m != "config.plugins.update" || p != `{"harness":"agy","name":"acme"}` {
+		t.Errorf("更新：%s %s", m, p)
+	}
+	f.see("2.0.0 · 格式化")
 
 	f.press(locales.ClaudecfgDeleteItem("acme"))
 	f.see(locales.ClaudecfgAgyPluginUninstall())

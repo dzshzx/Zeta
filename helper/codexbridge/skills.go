@@ -42,10 +42,11 @@ func (b *bridge) loadSkills() bool {
 	if err != nil {
 		return false
 	}
-	skills, byName := parseSkillsList(raw)
+	skills, byName, byShort := parseSkillsList(raw)
 	b.skillsMu.Lock()
 	b.skills = skills
 	b.skillByName = byName
+	b.skillByShort = byShort
 	b.skillsMu.Unlock()
 	return true
 }
@@ -69,7 +70,16 @@ func (b *bridge) reloadSkillsAndEmit() {
 	})
 }
 
-func parseSkillsList(raw json.RawMessage) ([]codexSkill, map[string]codexSkill) {
+func skillShortName(name string) string {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	i := strings.LastIndexByte(lower, ':')
+	if i < 0 {
+		return ""
+	}
+	return lower[i+1:]
+}
+
+func parseSkillsList(raw json.RawMessage) ([]codexSkill, map[string]codexSkill, map[string]codexSkill) {
 	var res struct {
 		Data []struct {
 			Skills []struct {
@@ -85,7 +95,7 @@ func parseSkillsList(raw json.RawMessage) ([]codexSkill, map[string]codexSkill) 
 		} `json:"data"`
 	}
 	if json.Unmarshal(raw, &res) != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	byName := map[string]codexSkill{}
 	var ordered []codexSkill
@@ -110,7 +120,31 @@ func parseSkillsList(raw json.RawMessage) ([]codexSkill, map[string]codexSkill) 
 			ordered = append(ordered, sk)
 		}
 	}
-	return ordered, byName
+	byShort := map[string]codexSkill{}
+	if len(ordered) > 0 {
+		shortCounts := map[string]int{}
+		shortCandidate := map[string]codexSkill{}
+		for _, sk := range ordered {
+			short := skillShortName(sk.Name)
+			if short == "" {
+				continue
+			}
+			// 已有同名全名技能时保留精确全名语义，不建立短名映射；多插件共享同一短名时视为歧义跳过。
+			if _, hasFull := byName[short]; hasFull {
+				continue
+			}
+			shortCounts[short]++
+			if shortCounts[short] == 1 {
+				shortCandidate[short] = sk
+			}
+		}
+		for short, n := range shortCounts {
+			if n == 1 {
+				byShort[short] = shortCandidate[short]
+			}
+		}
+	}
+	return ordered, byName, byShort
 }
 
 func (b *bridge) buildCommandsList() []map[string]any {
@@ -146,8 +180,9 @@ func (b *bridge) appendMatchedSkills(dst []codexSkill, seen map[string]bool, tex
 	}
 	b.skillsMu.RLock()
 	byName := b.skillByName
+	byShort := b.skillByShort
 	b.skillsMu.RUnlock()
-	if len(byName) == 0 {
+	if len(byName) == 0 && len(byShort) == 0 {
 		return dst
 	}
 	for _, tok := range tokens {
@@ -155,8 +190,16 @@ func (b *bridge) appendMatchedSkills(dst []codexSkill, seen map[string]bool, tex
 		if tok.Trigger == '/' && isBuiltinCodexCommand(key) {
 			continue
 		}
-		if sk, ok := byName[key]; ok && !seen[key] {
-			seen[key] = true
+		sk, ok := byName[key]
+		if !ok {
+			sk, ok = byShort[key]
+		}
+		if !ok {
+			continue
+		}
+		seenKey := strings.ToLower(sk.Name)
+		if !seen[seenKey] {
+			seen[seenKey] = true
 			dst = append(dst, sk)
 		}
 	}

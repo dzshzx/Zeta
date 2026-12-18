@@ -169,9 +169,7 @@ func apiMethods(t *testing.T) map[string]bool {
 
 // serverOnlyMethods 是服务端有意处理但不经 coreapi 封装的少数方法（例如兼容旧路由或仅内部直连）。
 // 任何条目若已补进 coreapi 或已从服务端移除，测试会自动报错提示删掉过时豁免。
-var serverOnlyMethods = map[string]string{
-	"config.plugins.update": "当前由 hub/mobile/routes.go 直接透传，尚未在 coreapi 建强类型封装；补齐封装后删掉本条",
-}
+var serverOnlyMethods = map[string]string{}
 
 func TestMethodsMatchServerHandlers(t *testing.T) {
 	srv, api := serverMethods(t), apiMethods(t)

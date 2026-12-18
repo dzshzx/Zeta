@@ -13371,6 +13371,13 @@ object Strings {
     fun setupAgyPluginInstall(): String = catalog.say("setupAgyPluginInstall")
 
     /**
+     * 「更新」
+     *
+     * 插件行更多菜单里的更新操作。
+     */
+    fun setupAgyPluginUpdate(): String = catalog.say("setupAgyPluginUpdate")
+
+    /**
      * 「卸载该插件？」
      *
      * 卸载插件确认框标题。

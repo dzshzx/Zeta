@@ -208,6 +208,9 @@ class AgyConfigCore(
     fun uninstallPlugin(name: String): List<AgyPlugin> =
         core.list("config.plugins.uninstall") { put("name", name) }.map(::parseAgyPlugin)
 
+    fun updatePlugin(name: String): List<AgyPlugin> =
+        core.list("config.plugins.update") { put("name", name) }.map(::parseAgyPlugin)
+
     fun hooks(cwd: String): AgyHooksView =
         parseAgyHooks(core.result("config.hooks.read") { put("cwd", cwd) })
 
