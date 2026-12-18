@@ -179,7 +179,7 @@ func (l *List) Row(r Row) ui.Element {
 	}
 	row := cardRowContainer(r.Title, r.OnClick).Style(s.MinHeight(44), s.Gap(12), s.Align(s.Center))
 	if r.Disabled {
-		row.Style(s.Opacity(0.55))
+		row.Disabled(true).DimDisabled(false).Style(s.Opacity(0.55))
 	}
 	if r.Key != nil {
 		row.Key(r.Key)
@@ -225,7 +225,7 @@ func (r Row) texts(k *Colors) {
 			if r.SummaryMaxLines > 0 {
 				t.Style(s.MaxLines(r.SummaryMaxLines), s.Ellipsis("…"))
 			}
-			if r.OnClick == nil {
+			if r.OnClick == nil && !r.Disabled {
 				t.Selectable()
 			}
 		}

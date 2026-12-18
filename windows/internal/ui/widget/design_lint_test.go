@@ -23,7 +23,9 @@ import (
 //  6. 按钮链式覆写高度：禁止对 Small*Button / PrimaryButton 设置 style.MinHeight(...)，须传 widget.ButtonHeight；
 //  7. 越界微小字号：禁止显式小于 12 DIP 的 .FontSize(数字字面量)（不误杀公式或大标题）；
 //  8. 新增 PopoverMenu：除侧栏行尾既定白名单（sidebar.go）外，禁止散落新增 PopoverMenu / PopoverMenuButton；
-//  9. 滚动视图和滑块样式由 widget 统一提供。
+//  9. 滚动视图和滑块样式由 widget 统一提供；
+//
+// 10. 交互光标与禁用态退回：禁止业务层直接设置 style.Cursor(CursorPointer / CursorText)，且声明交互光标时同组样式须带 Disabled(Cursor(CursorDefault))。
 func TestDesignLint(t *testing.T) {
 	uiRoot := filepath.Clean("..")
 	fset := token.NewFileSet()
@@ -191,6 +193,13 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 		if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Obj == nil && pkg.Name == stylePkg {
 			if (method == "Hex" || method == "RGB" || method == "RGBA") && rel != "widget/colors.go" {
 				add(call.Pos(), "禁止在 widget/colors.go 之外硬编码颜色 style."+method+"(...)")
+			}
+			if method == "Cursor" && len(call.Args) == 1 && mentionsCursorShape(call.Args[0], stylePkg, "CursorPointer", "CursorText") {
+				if !inWidget && isCursorShape(call.Args[0], stylePkg, "CursorPointer", "CursorText") {
+					add(call.Pos(), "禁止业务层直接设置 "+exprIdentName(call.Args[0])+"，请使用 widget.PointerCursor / widget.TextCursor / widget.ButtonFeedback / widget.Surface.PaintInteractive")
+				} else if group := enclosingAttrs(stack); group == nil || !hasDisabledDefaultCursor(group, stylePkg) {
+					add(call.Pos(), "设置 CursorPointer / CursorText 时同组样式必须包含 style.Disabled(style.Cursor(style.CursorDefault))")
+				}
 			}
 		}
 
@@ -495,5 +504,82 @@ func f() {
 	}
 	if got := lintFile(fset, file, "page/sample.go"); len(got) != 1 || !strings.Contains(got[0], "ScrollBody") {
 		t.Fatalf("应识别点导入的 ScrollView 且放行其他类型的同名方法：%v", got)
+	}
+}
+
+func isCursorShape(expr ast.Expr, stylePkg string, names ...string) bool {
+	var name string
+	switch e := expr.(type) {
+	case *ast.SelectorExpr:
+		if id, ok := e.X.(*ast.Ident); ok && id.Obj == nil && id.Name == stylePkg {
+			name = e.Sel.Name
+		}
+	case *ast.Ident:
+		if stylePkg == "." && e.Obj == nil {
+			name = e.Name
+		}
+	}
+	for _, want := range names {
+		if name == want {
+			return true
+		}
+	}
+	return false
+}
+
+func mentionsCursorShape(expr ast.Expr, stylePkg string, names ...string) bool {
+	found := false
+	ast.Inspect(expr, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		if e, ok := n.(ast.Expr); ok && isCursorShape(e, stylePkg, names...) {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+func hasDisabledDefaultCursor(group *ast.CallExpr, stylePkg string) bool {
+	isStyleCall := func(c *ast.CallExpr, method string) bool {
+		return uiReference(c, stylePkg) == method
+	}
+	for _, arg := range group.Args {
+		dis, ok := arg.(*ast.CallExpr)
+		if !ok || !isStyleCall(dis, "Disabled") {
+			continue
+		}
+		for _, da := range dis.Args {
+			cur, ok := da.(*ast.CallExpr)
+			if ok && isStyleCall(cur, "Cursor") && len(cur.Args) == 1 && isCursorShape(cur.Args[0], stylePkg, "CursorDefault") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestDesignLintCursorDisabledRule(t *testing.T) {
+	const src = `package p
+import s "github.com/egoist/mygo/style"
+func f() {
+	b.Style(s.Cursor(s.CursorPointer))
+	b.Style(s.Cursor(s.CursorText))
+	b.Style(s.Cursor(s.CursorPointer), s.Disabled(s.Cursor(s.CursorDefault)))
+	b.Style(s.Cursor(bindFn()), s.Disabled(s.Cursor(s.CursorDefault)))
+}
+func bindFn() s.CursorShape { return s.CursorPointer }`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "sample.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lintFile(fset, file, "page/sample.go"); len(got) != 3 {
+		t.Fatalf("业务层应拦截 3 处直接设置的 CursorPointer/CursorText：%v", got)
+	}
+	if got := lintFile(fset, file, "widget/sample.go"); len(got) != 2 {
+		t.Fatalf("widget 层应拦截 2 处缺 Disabled(CursorDefault) 的 CursorPointer/CursorText：%v", got)
 	}
 }

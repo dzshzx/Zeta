@@ -47,7 +47,7 @@ func (ch *Chat) userBubble(it items.Item, row int) {
 						}
 					}))
 				})
-				widget.FlatCopyAction(new(time.Time), locales.ChatCopyMessage(), func() { copyMessage(it.Text, ch.FormatPrompt) }, widget.FlatMD, true).KeepFocus()
+				widget.FlatCopyAction(new(time.Time), locales.ChatCopyMessage(), func() { copyMessage(it.Text, ch.FormatPrompt) }, widget.FlatMD).KeepFocus()
 			})
 		})
 		menu := func(m *ui.Menu) {

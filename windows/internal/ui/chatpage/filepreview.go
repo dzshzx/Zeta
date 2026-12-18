@@ -468,7 +468,7 @@ func (a *Page) webPreviewPage(p *chatPane, wp *webPreview) {
 						wrapped = !wrapped
 						a.setWrapLines(wrapped)
 					}))
-					widget.CopyIconButton(&wp.copiedAt, locales.ChatCopyAll(), func() string { return wp.source }, true)
+					widget.CopyIconButton(&wp.copiedAt, locales.ChatCopyAll(), func() string { return wp.source })
 				}
 			}
 			if wp.path != "" {

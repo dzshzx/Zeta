@@ -338,7 +338,7 @@ func thumbTile(thumb *ui.Bitmap, label, tooltip string, overlay func(), view, re
 		box := widget.PaintImage(ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Label(label), widget.ShapeRow, thumb, ui.Cover, 0.5, k.Chip)
 		widget.Surface{Shape: widget.ShapeRow, Edge: k.Divider}.Paint(box)
 		if thumb != nil {
-			box.Style(style.Cursor(style.CursorPointer)).Role(ui.RoleButton).OnClick(viewstate.Action(view))
+			box.Style(widget.PointerCursor()).Role(ui.RoleButton).OnClick(viewstate.Action(view))
 		}
 		if tooltip != "" {
 			widget.Tooltip(box, tooltip, 10)
@@ -353,7 +353,7 @@ func thumbTile(thumb *ui.Bitmap, label, tooltip string, overlay func(), view, re
 				return 1
 			}
 			return 0
-		}), style.Width(20), style.Height(20), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.Background(k.Mask), style.Cursor(style.CursorPointer))
+		}), style.Width(20), style.Height(20), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.Background(k.Mask), widget.PointerCursor())
 		x.Children(func() {
 			ui.Icon(widget.IconClose).Style(style.Width(13), style.Height(13), style.TextColor(k.OnDanger))
 		})

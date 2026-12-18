@@ -40,7 +40,7 @@ func (a *Page) workspaceAgentSummary(p *chatPane) {
 				}
 			}
 		}
-		title := ui.ButtonBase().Label(locales.WsAgentList()).Style(style.Width(style.Fill), style.Padding(3, 6), style.Align(style.Center), style.Gap(6), style.Cursor(style.CursorPointer))
+		title := ui.ButtonBase().Label(locales.WsAgentList()).Style(style.Width(style.Fill), style.Padding(3, 6), style.Align(style.Center), style.Gap(6))
 		widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(title)
 		title.OnClick(open).Children(func() {
 			ui.Text(locales.SubagentTitle()).Style(style.Grow(1), style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary))
@@ -64,7 +64,7 @@ func (a *Page) workspaceAgentSummary(p *chatPane) {
 				parts = append(parts, locales.WsAgentDone(done))
 			}
 			label := strings.Join(parts, " · ")
-			b := ui.ButtonBase().Label(label).Style(style.Width(style.Fill), style.Padding(4, 6), style.Align(style.Center), style.Justify(style.Start), style.Gap(8), style.Cursor(style.CursorPointer))
+			b := ui.ButtonBase().Label(label).Style(style.Width(style.Fill), style.Padding(4, 6), style.Align(style.Center), style.Justify(style.Start), style.Gap(8))
 			widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(b)
 			b.OnClick(open).Children(func() {
 				ui.Row().Style(style.Gap(3), style.NoShrink(true)).Children(func() {

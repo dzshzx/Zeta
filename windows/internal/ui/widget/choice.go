@@ -41,7 +41,7 @@ func ChoiceWithBadge(title, summary, badge string, mark Mark, on bool) ui.Elemen
 	case MarkRadio:
 		row.Role(ui.RoleRadio).Checked(on)
 	}
-	row.Style(buttonFeedback(s.Transparent, k.Hover, k.Press))
+	row.Style(ButtonFeedback(s.Transparent, k.Hover, k.Press))
 	row.Children(func() {
 		if mark != MarkSwitch {
 			ui.Box().Style(s.Padding(1, 0, 0, 0), s.NoShrink(true)).Children(func() { MarkLook(mark, on) })

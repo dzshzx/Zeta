@@ -162,7 +162,6 @@ func (d *Dialog) upButton() {
 	k := widget.Of()
 	b := ui.ButtonBase().Key("up").Style(s.Width(widget.ControlLG), s.Height(widget.ControlLG), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Label(locales.DirPickerParent()).Tooltip(locales.DirPickerParent()).
 		Disabled(viewstate.Bind(func() bool { return d.state.Checking }))
-	b.Style(s.Cursor(s.CursorPointer))
 	widget.Surface{Shape: widget.ShapeControl, Fill: k.Card, Edge: k.Divider}.PaintInteractive(b)
 	b.Children(func() {
 		ui.Icon(widget.IconArrowUp).Style(s.Width(16), s.Height(16), s.TextColor(k.Text))

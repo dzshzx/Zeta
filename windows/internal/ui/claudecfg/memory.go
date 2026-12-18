@@ -368,7 +368,7 @@ func (p *Page) documentTitleActions() {
 	widget.ToggleIconButton(widget.IconWrapText, wrapLabel, wrapped).Disabled(s.loading).OnClick(viewstate.Action(func() {
 		p.setWrapLines(!wrapped)
 	}))
-	widget.CopyIconButton(&s.copiedAt, locales.ChatCopyAll(), func() string { return s.draft }, true).
+	widget.CopyIconButton(&s.copiedAt, locales.ChatCopyAll(), func() string { return s.draft }).
 		Disabled(viewstate.Bind(func() bool { return s.loading || s.draft == "" }))
 	ui.Show(viewstate.Bind(func() bool { return s.doc.deletable }), func() {
 		widget.SmallDangerButton(locales.CommonDelete(), widget.ButtonHeight(widget.ControlMD)).Disabled(s.loading || s.saving).OnClick(viewstate.Action(func() { s.deleting = true }))
@@ -406,7 +406,7 @@ func (p *Page) documentPreview(draft string) {
 	k := widget.Of()
 	body := stripFrontmatter(draft)
 	if strings.TrimSpace(body) == "" {
-		empty := ui.ButtonBase().Key("empty").Label(locales.ClaudecfgDocumentEmptyEdit()).Style(style.Grow(1), style.Width(style.Fill), style.Cursor(style.CursorText), style.Padding(24))
+		empty := ui.ButtonBase().Key("empty").Label(locales.ClaudecfgDocumentEmptyEdit()).Style(style.Grow(1), style.Width(style.Fill), widget.TextCursor(), style.Padding(24))
 		widget.CardSurface(k).Paint(empty)
 		empty.OnClick(viewstate.Action(func() { s.preview = false }))
 		empty.Children(func() {

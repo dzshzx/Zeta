@@ -490,8 +490,7 @@ func (ch *Chat) remotePrompt(im items.Image) {
 	if i := strings.IndexByte(site, '/'); i >= 0 {
 		site = site[:i]
 	}
-	b := ui.ButtonBase().Label(locales.ChatLoadImage(site)).Tooltip(im.URL).Style(style.Cursor(style.CursorPointer), style.Radius(widget.RadiusPill), style.Padding(7, 11))
-	b.Style(style.Background(k.Tint), style.Hover(style.Background(k.Hover)), style.Pressed(style.Background(k.Press)))
+	b := ui.ButtonBase().Label(locales.ChatLoadImage(site)).Tooltip(im.URL).Style(widget.ButtonFeedback(k.Tint, k.Hover, k.Press), style.Radius(widget.RadiusPill), style.Padding(7, 11))
 	b.Children(func() {
 		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 			ui.Icon(iconImage).Style(style.Width(15), style.Height(15), style.TextColor(k.PrimaryText))

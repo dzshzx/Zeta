@@ -156,7 +156,7 @@ func (a *Page) reviewNavButton(p *chatPane, t *workspaceTab) {
 func reviewMenu(title, hint string, build func(*widget.Menu)) {
 	k := widget.Of()
 	widget.MenuButton(func(b ui.Element) {
-		b.Style(s.MaxWidth(180), s.MinHeight(28), s.Padding(0, 6), s.Gap(4), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(title).Tooltip(hint)
+		b.Style(s.MaxWidth(180), s.MinHeight(28), s.Padding(0, 6), s.Gap(4), s.Align(s.Center)).Label(title).Tooltip(hint)
 		widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(b)
 		b.Children(func() {
 			ui.Text(title).Style(s.Shrink(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(widget.SizeBodyS), s.TextColor(k.Text), s.FontWeight(s.Weight(widget.WeightItemTitle))).TruncateMiddle()
@@ -204,7 +204,7 @@ const (
 
 func reviewSection(label string, expanded bool, onClick func()) {
 	k := widget.Of()
-	b := ui.ButtonBase().Label(label).Expanded(expanded).Style(s.Width(s.Fill), s.MinHeight(reviewSectionHeight), s.Padding(0, 6), s.Gap(5), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer), s.NoShrink(true))
+	b := ui.ButtonBase().Label(label).Expanded(expanded).Style(s.Width(s.Fill), s.MinHeight(reviewSectionHeight), s.Padding(0, 6), s.Gap(5), s.Align(s.Center), s.Justify(s.Start), s.NoShrink(true))
 	widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(b)
 	b.OnClick(viewstate.Action(onClick)).Children(func() {
 		widget.FoldChevron(func() bool { return expanded }, 13)
@@ -245,7 +245,7 @@ func (a *Page) reviewTree(p *chatPane, t *workspaceTab, wide bool) {
 					r.scroll = ui.NewScrollState()
 				}
 				list := ui.List(files, func(f coreapi.ReviewFile) string { return f.Path }, func(f coreapi.ReviewFile, _ ui.ListRow) {
-					b := ui.ButtonBase().Label(f.Path).Tooltip(f.Path+" · "+reviewStatus(f.Status)).Style(s.Width(s.Fill), s.Height(workspaceFileRowHeight), s.Padding(0, 10), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer))
+					b := ui.ButtonBase().Label(f.Path).Tooltip(f.Path+" · "+reviewStatus(f.Status)).Style(s.Width(s.Fill), s.Height(workspaceFileRowHeight), s.Padding(0, 10), s.Gap(6), s.Align(s.Center))
 					shape := widget.Surface{Shape: widget.ShapeCompact}
 					if r.selected == f.Path {
 						shape.Fill = k.Chip

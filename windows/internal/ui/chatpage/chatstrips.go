@@ -157,7 +157,7 @@ func (a *Page) turnStreamStatus(p *chatPane, act chat.TurnActivity) {
 			}, k.Secondary).Style(style.Font(widget.Mono))
 		}
 		if actionText != "" && onClick != nil {
-			b := ui.ButtonBase().Key("turn-stream-action").Label(actionText).Style(style.Padding(3, 8), style.Radius(widget.RadiusPill), style.Gap(2), style.Align(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true))
+			b := ui.ButtonBase().Key("turn-stream-action").Label(actionText).Style(style.Padding(3, 8), style.Radius(widget.RadiusPill), style.Gap(2), style.Align(style.Center), style.NoShrink(true))
 			paintRowState(k, b)
 			b.Children(func() {
 				ui.Text(actionText).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.StatusTextColor(k, tone)), style.SingleLine(true))
@@ -214,8 +214,7 @@ func (a *Page) queueStrip(p *chatPane, act chat.TurnActivity) {
 			}
 			ui.Spacer()
 			if !p.state.Steering {
-				steer := ui.ButtonBase().Label(locales.ChatSteerNow()).Style(style.Padding(4, 10), style.Radius(widget.RadiusPill), style.Gap(4), style.Align(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true))
-				steer.Style(style.Hover(style.Background(k.Halftone)))
+				steer := ui.ButtonBase().Label(locales.ChatSteerNow()).Style(style.Padding(4, 10), style.Radius(widget.RadiusPill), style.Gap(4), style.Align(style.Center), widget.ButtonFeedback(style.Transparent, k.Halftone, k.Halftone), style.NoShrink(true))
 				steer.Children(func() {
 					ui.Icon(widget.IconBolt).Style(style.Width(14), style.Height(14), style.TextColor(k.PrimaryText))
 					ui.Text(locales.ChatSteerNow()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.PrimaryText))
@@ -235,7 +234,7 @@ func (a *Page) queueStrip(p *chatPane, act chat.TurnActivity) {
 			ui.Row().Key("queued/"+m.UUID).Style(style.Width(style.Fill), style.MinHeight(widget.DockRowHeight), style.Padding(0, rightPad, 0, stripContentX), style.Gap(8), style.Align(style.Center)).Children(func() {
 				preview := widget.RowLabel(queuedPreview(m), widget.SizeBodyS, k.Text)
 				if cancellable {
-					preview.Style(style.Cursor(style.CursorPointer)).Role(ui.RoleButton).Tooltip(locales.ChatUnqueue())
+					preview.Style(widget.PointerCursor()).Role(ui.RoleButton).Tooltip(locales.ChatUnqueue())
 					preview.OnClick(viewstate.Action(func() {
 						a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, m.UUID, true) })
 					}))

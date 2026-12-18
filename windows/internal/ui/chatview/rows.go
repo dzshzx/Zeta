@@ -141,7 +141,7 @@ func (ch *Chat) scrollToMatch(view *markdown.ViewElement, id string) {
 }
 
 func copyButton(text string) {
-	widget.FlatCopyAction(new(time.Time), locales.CommonCopy(), func() { copyMessage(text, richtext.ParseMarkdown) }, widget.FlatMD, true)
+	widget.FlatCopyAction(new(time.Time), locales.CommonCopy(), func() { copyMessage(text, richtext.ParseMarkdown) }, widget.FlatMD)
 }
 
 func typingDots() {

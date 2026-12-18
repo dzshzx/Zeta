@@ -352,7 +352,7 @@ func (a *Page) swarmMessageBody(p *chatPane, v *swarmView, m chat.SwarmBoardMess
 			case chat.SwarmTokenSeqRef:
 				seq := tok.Seq
 				jumpTip := locales.SwarmJumpToSeq(seq)
-				ref := ui.Text(tok.Text).Key(i).Style(s.TextColor(k.PrimaryText), s.FontWeight(s.Weight(widget.WeightLabel)), widget.InlineBadge(widget.StatusFill(k, widget.StatusRunning)), s.Cursor(s.CursorPointer)).
+				ref := ui.Text(tok.Text).Key(i).Style(s.TextColor(k.PrimaryText), s.FontWeight(s.Weight(widget.WeightLabel)), widget.InlineBadge(widget.StatusFill(k, widget.StatusRunning)), widget.PointerCursor()).
 					Role(ui.RoleButton).
 					Label(jumpTip).
 					Tooltip(jumpTip)

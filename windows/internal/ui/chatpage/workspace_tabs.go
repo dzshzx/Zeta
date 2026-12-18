@@ -192,7 +192,7 @@ func (a *Page) workspaceTabButton(p *chatPane, t *workspaceTab, strip ui.Element
 	})
 	box.Children(func() {
 		tab := ui.ButtonBase().Role(ui.RoleTab).Label(label).Checked(selected).Tooltip(tooltip).Drag(t).
-			Style(style.Height(widget.ControlMD), style.MinWidth(0), style.Align(style.Center), style.Gap(6), style.Padding(0, tabEndInset, 0, tabBarInset), style.MaxWidth(maxLabelWidth), style.Cursor(style.CursorPointer)).
+			Style(style.Height(widget.ControlMD), style.MinWidth(0), style.Align(style.Center), style.Gap(6), style.Padding(0, tabEndInset, 0, tabBarInset), style.MaxWidth(maxLabelWidth), widget.PointerCursor()).
 			OnClick(viewstate.Action(func() { a.workspaceSelect(p, t.id) }))
 		widget.Surface{Shape: widget.ShapeCompact}.Paint(tab)
 		tab.OnPointer(func(e ui.PointerEvent) {
@@ -314,7 +314,7 @@ func (a *Page) workspaceEmpty(p *chatPane) {
 				ui.Show(viewstate.Bind(func() bool { return len(a.workspaceChoices(p)) == 0 }), func() { widget.Footnote(locales.WsFileNoRoot()) })
 				ui.For(viewstate.Bind(func() []string { return a.workspaceChoices(p) }), func(kind string) string { return kind }, func(kind string) {
 					title := workspaceTabTitle(kind)
-					b := ui.ButtonBase().Label(title).Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Start), style.Height(40), style.Padding(0, 12), style.Gap(10), style.Cursor(style.CursorPointer))
+					b := ui.ButtonBase().Label(title).Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Start), style.Height(40), style.Padding(0, 12), style.Gap(10))
 					widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(b)
 					b.OnClick(viewstate.Action(func() { a.launchChoice(p, kind) })).Children(func() {
 						ui.Icon(workspaceTabIcon(kind, "")).Style(style.Width(17), style.Height(17), style.TextColor(k.Secondary))

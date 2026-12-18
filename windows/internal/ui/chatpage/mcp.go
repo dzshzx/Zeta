@@ -376,7 +376,7 @@ func (a *Page) mcpLoginView(p *chatPane, s *mcpPanel, l *mcpLogin) {
 		})
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			widget.SmallButton(locales.McpLoginReopen()).OnClick(func() { c.OpenURL(l.url) })
-			widget.CopyButton(&l.copiedAt, locales.McpLoginCopy(), l.url, true).Key("mcp-copy")
+			widget.CopyButton(&l.copiedAt, locales.McpLoginCopy(), l.url).Key("mcp-copy")
 		})
 		in := widget.TextArea(&l.input, 1, 3).Placeholder(locales.McpLoginPlaceholder())
 		in.Key("mcp-callback").Label(locales.McpLoginPlaceholder()).Style(style.Width(style.Fill)).Disabled(viewstate.Bind(func() bool { return l.working })).AutoFocus()
