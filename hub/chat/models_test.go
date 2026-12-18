@@ -109,35 +109,37 @@ func TestSplitModelsCodexSeries(t *testing.T) {
 
 func TestReadableModel(t *testing.T) {
 	cases := map[string]string{
-		"claude-opus-5-5":               "Opus 5.5",
-		"claude-haiku-4-5-20251001":     "Haiku 4.5",
-		"claude-opus-5-5[1m]":           "Opus 5.5 (1M)",
-		"claude-opus-4-6-thinking":      "Opus 4.6 (Thinking)",
-		"claude-3-5-sonnet-20241022":    "Sonnet 3.5",
-		"claude-3-7-sonnet-20250219":    "Sonnet 3.7",
-		"claude-3-opus-20240229":        "Opus 3",
-		"opus":                          "Opus",
-		"sonnet":                        "Sonnet",
-		"haiku":                         "Haiku",
-		"fable":                         "Fable",
-		"flash_lite":                    "Flash Lite",
-		"flash":                         "Flash",
-		"pro":                           "Pro",
-		"gemini-4-neon":                 "Neon",
-		"gemini-4-neon-high":            "Neon",
-		"gemini-helium":                 "Helium",
-		"gemini-helium-tiered-xhigh":    "Helium",
-		"gemini-4-hydrogen-tiered-high": "Hydrogen",
-		"gemini-4-carbon":               "Carbon",
-		"gemini-4-argon":                "Argon",
-		"gemini-3.5-flash-lite":         "gemini-3.5-flash-lite",
-		"gemini-4-pro":                  "gemini-4-pro",
-		"Gemini 4 Neon":                 "Neon",
-		"Gemini Helium":                 "Helium",
-		"Gemini 4 Neon (High)":          "Neon (High)",
-		"Gemini 3.5 Flash Lite":         "Gemini 3.5 Flash Lite",
-		"inherit":                       "inherit",
-		"gpt":                           "gpt",
+		"claude-opus-5-5":                 "Opus 5.5",
+		"claude-haiku-4-5-20251001":       "Haiku 4.5",
+		"claude-opus-5-5[1m]":             "Opus 5.5 (1M)",
+		"claude-opus-4-6-thinking":        "Opus 4.6 (Thinking)",
+		"claude-3-5-sonnet-20241022":      "Sonnet 3.5",
+		"claude-3-7-sonnet-20250219":      "Sonnet 3.7",
+		"claude-3-opus-20240229":          "Opus 3",
+		"opus":                            "Opus",
+		"sonnet":                          "Sonnet",
+		"haiku":                           "Haiku",
+		"fable":                           "Fable",
+		"flash_lite":                      "Flash Lite",
+		"flash":                           "Flash",
+		"pro":                             "Pro",
+		"gemini-4-neon":                   "Neon",
+		"gemini-4-neon-high":              "Neon",
+		"gemini-helium":                   "Helium",
+		"gemini-helium-tiered-xhigh":      "Helium",
+		"gemini-4-hydrogen-tiered-high":   "Hydrogen",
+		"gemini-4-carbon":                 "Carbon",
+		"gemini-4-argon":                  "Argon",
+		"gemini-3.5-flash-lite":           "gemini-3.5-flash-lite",
+		"gemini-4-pro":                    "gemini-4-pro",
+		"Gemini 4 Neon":                   "Neon",
+		"Gemini Helium":                   "Helium",
+		"Gemini 4 Neon (High)":            "Neon (High)",
+		"Gemini 4 Hydrogen Tiered (High)": "Hydrogen (High)",
+		"Gemini Helium Tiered":            "Helium",
+		"Gemini 3.5 Flash Lite":           "Gemini 3.5 Flash Lite",
+		"inherit":                         "inherit",
+		"gpt":                             "gpt",
 	}
 	for id, want := range cases {
 		if got := ReadableModel(id); got != want {
@@ -151,6 +153,7 @@ func TestModelNameVariantsAndCatalog(t *testing.T) {
 		{Value: "gemini-4-neon-low", DisplayName: "Gemini 4 Neon (Low)"},
 		{Value: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
 		{Value: "gemini-helium-xhigh", DisplayName: "Gemini Helium (XHigh)"},
+		{Value: "gemini-4-hydrogen-tiered-high", DisplayName: "Gemini 4 Hydrogen Tiered (High)"},
 		{Value: "gemini-4-flash-lite", DisplayName: "Gemini 4 Flash Lite (Medium)"},
 		{Value: "gemini-3.5-flash-lite", DisplayName: "Gemini 3.5 Flash Lite"},
 	}
@@ -159,6 +162,9 @@ func TestModelNameVariantsAndCatalog(t *testing.T) {
 	}
 	if got := ModelName("gemini-helium-xhigh", variantOpts); got != "Helium" {
 		t.Fatalf("Helium 变体条目解析失败：%q", got)
+	}
+	if got := ModelName("gemini-4-hydrogen-tiered-high", variantOpts); got != "Hydrogen" {
+		t.Fatalf("带 Tiered 展示名变体解析失败：%q", got)
 	}
 	if got := ModelName("gemini-4-flash-lite", variantOpts); got != "Gemini 4 Flash Lite" {
 		t.Fatalf("非元素带档位后缀显示名应保留前缀：%q", got)
