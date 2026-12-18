@@ -69,6 +69,9 @@ app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantRole.kt | 装上了 | 认
 app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantRole.kt | 没装 | 认 LSPosed 模块日志里装没装上的那一行
 app/src/main/kotlin/com/dzshzx/zeta/core/diag/DiagnosticsCore.kt | * | 导出的诊断包正文，给维护者看
 app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechInput.kt | 端侧识别 | 识别服务的名字，只进诊断日志
+app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechConfig.kt | 、 | 术语之间的分隔，交给识别服务的提示词
+app/src/main/kotlin/com/dzshzx/zeta/core/voice/VoiceInput.kt | 锁屏 | 录音停下的原因，只进诊断日志
+app/src/main/kotlin/com/dzshzx/zeta/core/voice/VoiceInput.kt | 音频焦点被拿走 | 录音停下的原因，只进诊断日志
 app/src/main/kotlin/com/dzshzx/zeta/core/voice/ReadAloud.kt | 系统还会调旧的这个 | @Deprecated 注解的说明，不显示
 app/src/main/kotlin/com/dzshzx/zeta/core/diag/DiagEvents.kt | * | 诊断日志的正文
 app/src/main/kotlin/com/dzshzx/zeta/core/diag/HubExits.kt | * | 运行日志与诊断包里 zeta-hub 子进程退出记录的正文
