@@ -125,19 +125,26 @@ func (m *Menu) Add(e Entry) ui.Element {
 }
 
 type disabledGuardedSurface struct {
-	Surface
+	surface Surface
 }
 
 func (g disabledGuardedSurface) PaintMaterial(p *ui.Painter, box ui.Rect, r [4]float32) {
 	if !p.Disabled() {
-		g.Surface.PaintMaterial(p, box, r)
+		g.surface.PaintMaterial(p, box, r)
 	}
+}
+
+func (g disabledGuardedSurface) AttachMaterial(el ui.Element) ui.Material {
+	if attached, ok := g.surface.AttachMaterial(el).(Surface); ok {
+		g.surface = attached
+	}
+	return g
 }
 
 func (m *Menu) styleItem(it ui.Element) ui.Element {
 	it.Style(s.MinHeight(30), s.Margin(0, 4), s.Gap(10), s.Align(s.Center), PointerCursor())
 	// 指针和键盘都会把焦点移到当前菜单项；禁用态在绘制材质时拦截悬停/焦点底色，保证构造传参和链式 .Disabled(...) 一致。
-	fill := disabledGuardedSurface{Surface{Shape: ShapePopup.Inner(4), Fill: Of().Hover}}
+	fill := disabledGuardedSurface{surface: Surface{Shape: ShapePopup.Inner(4), Fill: Of().Hover}}
 	ui.Watch(it.Focused, func(on, _ bool) {
 		if on {
 			it.Material(fill)

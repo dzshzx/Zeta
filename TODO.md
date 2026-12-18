@@ -35,6 +35,8 @@
 
 - [ ] **统一 Antigravity 与 Claude Code 在实时与历史中的 hook 附加上下文显示、指纹去重与 `!` 首条提示位置。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **为工作流页在中枢拆分独立的扩展订阅目标，避免执行树看板与工作流页互拖 `watched_rev` 刷新。**（起点 `hub/chat/watch.go`）
+- [ ] **在 `codexstore` 内维护内存级父子路径索引以省去删会话时的磁盘回溯，并让 `Env.ForgetSession` 同步清理 Agy 与 Claude 缓存。**（起点 `helper/internal/harness/env.go`）
+- [ ] **为 `codexstore` 已缓存的 `.jsonl.zst` 子线程读取补充直返解析结果路径，避免命中缓存时仍做全文拷贝与二次校验。**（起点 `helper/codexstore/subagent.go`）
 
 ### 跨端界面、侧栏与交互
 
@@ -57,6 +59,8 @@
 
 - [ ] **钩子保存补齐多命令保留、重命名碰撞校验与并发保护。**（起点 `helper/claudecfg/`）
 - [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU。**（起点 `hub/mobile/devices.go`）
+- [ ] **将 `slotstore` 与 `accounts/relays` 的裸 `flock` 文件锁迁移复用 `fsutil.WithFileLock`。**（起点 `helper/accounts/slotstore/store.go`）
+- [ ] **将 `claudecfg` 的 Claude/Codex/Agy 配置写入统一迁至按路径 `fsutil.WithFileLock`，并将 Antigravity `settings.json` 加锁写盘收口至 `agycfg`。**（起点 `helper/claudecfg/settings.go`）
 
 ### CI、测试与文档
 

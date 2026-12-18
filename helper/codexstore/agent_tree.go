@@ -2112,6 +2112,7 @@ func DiscoverCachedTreePaths(codexDir, sessionID string, seedPaths, knownPaths, 
 	for len(level) > 0 && len(byID) > 0 {
 		var nextLevel []string
 		var missing map[string][]string
+		var missingIDs []string
 		for _, p := range level {
 			for _, cid := range scanRolloutSpawnedChildren(codexDir, p) {
 				if visited[cid] {
@@ -2138,7 +2139,10 @@ func DiscoverCachedTreePaths(codexDir, sessionID string, seedPaths, knownPaths, 
 					if missing == nil {
 						missing = map[string][]string{}
 					}
-					missing[cid] = nil
+					if _, exists := missing[cid]; !exists {
+						missing[cid] = nil
+						missingIDs = append(missingIDs, cid)
+					}
 				}
 			}
 			if len(byID) == 0 {
@@ -2147,8 +2151,8 @@ func DiscoverCachedTreePaths(codexDir, sessionID string, seedPaths, knownPaths, 
 		}
 		if len(byID) > 0 && len(missing) > 0 {
 			AppendRecordsNamed(context.Background(), codexDir, missing)
-			for _, ps := range missing {
-				nextLevel = append(nextLevel, ps...)
+			for _, cid := range missingIDs {
+				nextLevel = append(nextLevel, missing[cid]...)
 			}
 		}
 		level = nextLevel
