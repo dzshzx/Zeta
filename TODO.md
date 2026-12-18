@@ -67,7 +67,6 @@
 - [ ] **两端侧栏与后台任务文案表收敛。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **默认配置写入统一经中枢返回最新 `EffortConfig` 投影，移除 `claudecfg.effort` 与移动端二次同步状态机。**（起点 `hub/mobile/claudecfg.go`）
 - [ ] **Android 助手设置的思考强度改为只认中枢 `BuildEffortConfig` 投影，删掉投影未到时按自己的规则推算的回退（现不看 `model_efforts`，换模型时据此清掉已选档位）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/AssistantSettings.kt` 的 `assistantAllowedEfforts`）
-- [ ] **Android 页内查找忽略行内代码两端留白，使跨行内代码边界的搜索词也能命中高亮。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/TextFind.kt`）
 - [ ] **将思考步骤折叠摘要（单行预览与多行节选）的 Markdown 清洗与截断统一收进核心/中枢管线，删除 Android 端重复解析。**（起点 `helper/sessionproto/preview.go`）
 - [ ] **在 `Look` 下发显式实时尾日志能力标志，替代两端按 `icon == "terminal"` 且非手机工具再扫后台任务的启发式判断。**（起点 `helper/transcript/present.go` 的 `Look`）
 

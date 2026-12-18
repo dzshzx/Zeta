@@ -40,8 +40,8 @@ internal val InlineCodeFont =
 private val InlineCodePadStyle =
     SpanStyle(fontFamily = FontFamily.Default, fontSize = 1.05.em, letterSpacing = 0.sp)
 
-private const val INLINE_CODE_PAD = '\u00A0'
-private const val BREAK_OPPORTUNITY = '\u200B'
+internal const val INLINE_CODE_PAD = '\u00A0'
+internal const val BREAK_OPPORTUNITY = '\u200B'
 
 /**
  * 写入一段行内代码：等宽小一号字，前后各一个不间断空格撑出底块左右对称的留白，整段带上 [INLINE_CODE_TAG] 注解。 [color] 为 [Color.Unspecified]

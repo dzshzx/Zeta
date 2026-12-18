@@ -30,6 +30,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
@@ -47,6 +48,7 @@ import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.inlineCodeBlocks
+import com.dzshzx.zeta.ui.components.withInlineCode
 import io.ratex.DisplayList
 import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
@@ -375,6 +377,55 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
                 lineStartChar != '、' && lineStartChar != '）',
             )
         }
+    }
+
+    @Test
+    fun findIgnoresInlineCodePaddingAndMapsExactHighlightRanges() {
+        MathTypesetter.engine = MathEngine { _, _ -> MathLayout(1f, 0.7f, 0.2f) }
+        val source = "算 \$\\alpha\$ 与调用 `alpha` 方法，配置：`k`=`v`"
+        val document =
+            StreamingGfmParserSession()
+                .parse(source, isComplete = true, style = TestInlineStyle)
+                .document
+        val block = document.blocks.single() as MarkdownParagraph
+        val segments = document.findSegments()
+        assertEquals(
+            "算 ${"\uFFFC".repeat("\$\\alpha\$".length)} 与调用 alpha 方法，配置：k=v",
+            segments.single().second,
+        )
+
+        // 1. 跨公式 + 行内代码：只命中行内代码处，且 matchStart 与 ChatFind 对齐，高亮首尾精准落在真实字符上。
+        val crossMatches =
+            ChatFind.matches(segments.map { FindSegment("a", it.first, it.second) }, "调用 alpha 方法")
+        val crossHits = block.text.findOccurrencesMapped("调用 alpha 方法")
+        assertEquals(1, crossMatches.size)
+        assertEquals(1, crossHits.size)
+        assertEquals(crossMatches.single().start, crossHits.single().matchStart)
+        val crossSlice = block.text.text.substring(crossHits.single().range)
+        assertTrue(crossSlice.startsWith("调用 "))
+        assertTrue(crossSlice.endsWith(" 方法"))
+
+        // 2. 仅查行内代码内容本身时，高亮区间不包含两端合成的 U+00A0 留白。
+        val innerHits = block.text.findOccurrencesMapped("alpha")
+        assertEquals(1, innerHits.size)
+        assertEquals("alpha", block.text.text.substring(innerHits.single().range))
+
+        // 3. 连续两个行内代码跨 `=` 边界也能命中并精确映射首尾字符。
+        val pairHits = block.text.findOccurrencesMapped("k=v")
+        assertEquals(1, pairHits.size)
+        val pairSlice = block.text.text.substring(pairHits.single().range)
+        assertEquals('k', pairSlice.first())
+        assertEquals('v', pairSlice.last())
+
+        // 4. 紧挨着的两段 withInlineCode（中间仅有 U+00A0 + U+200B + U+00A0）也能跨界命中。
+        val adjacent = buildAnnotatedString {
+            withInlineCode { append("foo") }
+            withInlineCode { append("bar") }
+        }
+        assertEquals("foobar", adjacent.searchableText())
+        val adjHit = adjacent.findOccurrencesMapped("foobar").single()
+        assertEquals('f', adjacent.text[adjHit.range.first])
+        assertEquals('r', adjacent.text[adjHit.range.last])
     }
 
     private companion object {
