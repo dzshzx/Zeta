@@ -99,6 +99,12 @@ internal class PhoneHost(
         },
 ) : PhoneRegistry {
     private val phones = HashMap<String, PhoneTools>()
+
+    /**
+     * 收掉时还停在后台屏幕上的会话和远程客户端（[phones] 的键和 [BridgeFocus.key]，和 [phones] 同一把锁）。会话会重开，客户端可能还活着：
+     * 再来时新建的那份照样停在后台屏幕上（[startWhereLeft]），先让模型知道屏没了，免得它接着点、点到主屏上。
+     */
+    private val leftOnScreen = HashSet<String>()
     private val main = MainHandler()
     private val recheck = Runnable { prune() }
 
@@ -168,14 +174,16 @@ internal class PhoneHost(
             focusOf(focusKey)
                 ?: BridgeFocus(
                         focusKey,
-                        phoneTools.create(
-                            backend = backend,
-                            beforeCreate = ::makeRoom,
-                            onScreenGone = {},
-                            isBusy = { busy() },
-                            onChanged = ::onPhoneChanged,
-                            recordDelivery = recordDelivery,
-                        ),
+                        phoneTools
+                            .create(
+                                backend = backend,
+                                beforeCreate = ::makeRoom,
+                                onScreenGone = {},
+                                isBusy = { busy() },
+                                onChanged = ::onPhoneChanged,
+                                recordDelivery = recordDelivery,
+                            )
+                            .also { startWhereLeft(focusKey, it) },
                     )
                     .also { bridgeFoci += it }
         onPhoneChanged()
@@ -230,16 +238,24 @@ internal class PhoneHost(
     override fun phoneFor(key: String, backend: String): PhoneTools =
         synchronized(phones) {
             phones.getOrPut(key) {
-                phoneTools.create(
-                    backend = backend,
-                    beforeCreate = ::makeRoom,
-                    onScreenGone = { prune() },
-                    isBusy = ::phoneBusy,
-                    onChanged = ::onPhoneChanged,
-                    recordDelivery = uploadTo(backend),
-                )
+                phoneTools
+                    .create(
+                        backend = backend,
+                        beforeCreate = ::makeRoom,
+                        onScreenGone = { prune() },
+                        isBusy = ::phoneBusy,
+                        onChanged = ::onPhoneChanged,
+                        recordDelivery = uploadTo(backend),
+                    )
+                    .also { startWhereLeft(key, it) }
             }
         }
+
+    private fun startWhereLeft(key: String, phone: PhoneTools) =
+        synchronized(phones) { if (leftOnScreen.remove(key)) phone.onAgentDisplay = true }
+
+    private fun rememberWhereLeft(key: String, phone: PhoneTools) =
+        synchronized(phones) { if (phone.onAgentDisplay) leftOnScreen += key }
 
     override fun registered(key: String): PhoneSession? = synchronized(phones) { phones[key] }
 
@@ -269,13 +285,22 @@ internal class PhoneHost(
         val held = heldPhones()
         val unused =
             synchronized(phones) {
-                ids.mapNotNull { phones.remove(it) } +
-                    phones.values
-                        .filter { it !in held && (it.slot.alive == null || expired(it, held)) }
-                        .also { phones.values.removeAll(it.toSet()) }
+                leftOnScreen -= ids
+                val deleted = ids.mapNotNull { phones.remove(it) }
+                val left = phones.filterValues {
+                    it !in held && (it.slot.alive == null || expired(it, held))
+                }
+                left.forEach(::rememberWhereLeft)
+                phones -= left.keys
+                deleted + left.values
             }
         unused.forEach { it.destroy() }
-        remoteFoci().filter { expired(it.phone, held) }.forEach(::drop)
+        remoteFoci()
+            .filter { expired(it.phone, held) }
+            .forEach {
+                rememberWhereLeft(it.key, it.phone)
+                drop(it)
+            }
         scheduleRecheck()
     }
 
