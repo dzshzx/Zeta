@@ -475,7 +475,7 @@ func TestDeleteSessionForgetsDraftAndPreservesActiveDraft(t *testing.T) {
 			switch c.Method {
 			case "conv.open":
 				sid := c.Str("session")
-				for _, line := range hubtest.Recorded(hubfix.OpenRecording(c), c.Conv()) {
+				for _, line := range hubfix.OpenRecorded(c) {
 					l.Push(line)
 				}
 				if sid != "" {
