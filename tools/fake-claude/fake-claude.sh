@@ -594,6 +594,9 @@ step_error() {
   uuid
   out "{\"type\":\"system\",\"subtype\":\"status\",\"status\":\"requesting\",\"session_id\":\"$SESSION\",\"uuid\":\"$U\",\"user_message_uuids\":[\"$CMD\"]}"
   if [ "${f[2]}" = success ]; then
+    # 2.1.352 起：不能重试的错误先报一次「换到更低的模型」，再给出错误
+    uuid
+    out "{\"type\":\"system\",\"subtype\":\"model_fallback\",\"trigger\":\"last_resort\",\"original_model\":\"$MODEL\",\"fallback_model\":\"claude-opus-5\",\"content\":\"Switched to a fallback model because the API returned an error that could not be retried\",\"session_id\":\"$SESSION\",\"uuid\":\"$U\"}"
     uuid
     MSG=$U
     assistant "[{\"type\":\"text\",\"text\":${f[0]}}]" ",\"error\":\"unknown\",\"is_api_error_message\":true,\"api_error_status\":${f[1]}"
