@@ -17,11 +17,3 @@ func TestStepDetail(t *testing.T) {
 		t.Errorf("长结果没截断：%d 字", len([]rune(got)))
 	}
 }
-
-func TestBaseName(t *testing.T) {
-	for in, want := range map[string]string{"/a/b/": "b", "c": "c", "": "", "/": ""} {
-		if got := baseName(in); got != want {
-			t.Errorf("baseName(%q) = %q", in, got)
-		}
-	}
-}

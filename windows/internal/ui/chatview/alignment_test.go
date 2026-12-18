@@ -247,7 +247,7 @@ func TestActionRowTopGapUniform(t *testing.T) {
 	if thoughtGap < 5 || thoughtGap > 9 {
 		t.Errorf("thoughtBlock 操作排顶距 %v 超出 6~8 DIP 范围", thoughtGap)
 	}
-	// 单步 workGroup 扁平化为单层卡片，高度 42 DIP，按钮紧贴卡片下缘（MarginY 4 + actionRow top 2 = 6 DIP）。
+	// 单步 workGroup 没有外框，标题行高 34 DIP，按钮在它下缘 10 DIP 处（下边距 8 + actionRow 顶距 2）。
 	workTitle, ok := tt.Find("Bash")
 	if !ok {
 		t.Fatalf("找不到单步工作组标题：%q", tt.Texts())
@@ -256,7 +256,7 @@ func TestActionRowTopGapUniform(t *testing.T) {
 	if !ok {
 		t.Fatal("找不到工作组操作按钮")
 	}
-	// 单步卡片高 42、标题竖直居中，按钮在卡片下方 6 DIP：按钮距标题底 = (42 - 标题行高) / 2 + 6，行高 6~24 时落在 15~24。
+	// 标题竖直居中：按钮距标题底 = (34 - 标题行高) / 2 + 10，行高 6~24 时落在 15~24。
 	if workGap := workBtn.Bounds.Y - (workTitle.Y + workTitle.H); workGap < 15 || workGap > 24 {
 		t.Errorf("workGroup 操作排距标题底 %v 超出预期范围（15~24 DIP）", workGap)
 	}

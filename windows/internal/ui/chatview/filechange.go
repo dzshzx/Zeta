@@ -98,10 +98,8 @@ func displayLine(text string) string {
 	return text
 }
 
-func hunkStart(header string) int {
-	var oldStart, oldLines, newStart, newLines int
-	if _, err := fmt.Sscanf(header, "@@ -%d,%d +%d,%d @@", &oldStart, &oldLines, &newStart, &newLines); err != nil {
-		return 0
-	}
-	return newStart
+// hunkRange 读出分隔条标题里的旧起始行、旧行数、新起始行、新行数。
+func hunkRange(header string) (at [4]int, ok bool) {
+	_, err := fmt.Sscanf(header, "@@ -%d,%d +%d,%d @@", &at[0], &at[1], &at[2], &at[3])
+	return at, err == nil
 }

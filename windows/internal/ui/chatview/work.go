@@ -23,50 +23,148 @@ import (
 
 const collapsedCards = 3
 
-// workGroup 画一组连续的思考与工具调用：仅含 1 步时扁平化为单层卡片，消除父子复读；
-// 含多步时默认折叠成一行摘要（折叠时露出改了哪些文件），展开后顶行整行吸顶。
+// stepPlace 是一步画在哪：整组只有这一步、时间轴上的一行、合并行展开后的一项（不画图标，标题只留文件名）。
+type stepPlace int
+
+const (
+	stepStandalone stepPlace = iota
+	stepTimeline
+	stepNested
+)
+
+// 时间轴上一行的尺寸：行高、竖线的横向位置（图标宽 15 的中线），以及正文左缘（图标 15 加间距 10）。
+const (
+	timelineRow   = 34
+	timelineRail  = 7
+	timelineInset = 25
+	mergedPreview = 3
+)
+
+// workGroup 画一组连续的思考与工具调用，不画外框：仅含 1 步时直接是那一步；含多步时默认折叠成左对齐的一行摘要
+// （下面露出改了哪些文件），展开后是时间轴，摘要行整行吸顶。
 func (ch *Chat) workGroup(it items.Item, row int) {
 	c := ui.Current()
 	k := widget.Of()
+	card := ui.Column().Style(style.Width(style.Fill), style.Margin(4, 0, 8, 0), style.Overflow(style.Clip))
 	if len(it.Steps) == 1 {
-		card := widget.Surface{Shape: widget.ShapeRow, Edge: k.Divider}.Paint(ui.Column()).Style(style.Width(style.Fill), style.Margin(4, 0, 4, 0), style.Overflow(style.Clip))
-		card.Children(func() { ch.stepRow(it.Steps[0], row, card) })
+		card.Children(func() { ch.stepRow(it.Steps[0], row, stepStandalone, card) })
 		return
 	}
 	open := ch.flag("work:"+it.ID, false)
 	running, tools := items.LastRunningStep(it.Steps)
-	// 已结束的步骤折成正文左边的一行，展开后才用边框划出整组范围。
-	compact := func() bool { return running == nil && !open.Get() }
-	card := widget.Surface{Shape: widget.ShapeRow}.PaintFocused(ui.Column(), func() bool { return !compact() }, k.Divider).Style(style.Width(style.Fill), style.Margin(4, 0, 4, 0), style.Overflow(style.Clip))
 	card.Children(func() {
 		p := ch.workFold(open, row, card)
-		trig := p.Trigger.Style(style.When(compact, style.Padding(0), style.Gap(4)))
+		trig := p.Trigger.Style(style.Gap(6))
 		trig.Children(func() {
-			ui.Show(compact, func() {
-				stepTitleText(workTitle(tools, nil, c.Locale(), true)).Style(style.TextColor(k.Tertiary))
-			}, func() {
-				ic := iconDone
-				if running != nil {
-					ic = stepIcon(*running)
-				}
-				stepLeadIcon(ic, running != nil && !ch.WaitingPrompt)
-				stepTitleText(func() string { return workTitle(tools, running, c.Locale(), !open.Get()) }).Style(style.Grow(1))
-				ch.runningStepElapsed(running)
-			})
+			if running != nil {
+				stepLeadIcon(stepIcon(*running), !ch.WaitingPrompt, k.Tertiary)
+			}
+			stepTitleText(func() string { return workTitle(tools, running, c.Locale(), !open.Get()) }).Style(style.TextColor(k.Tertiary))
+			ch.runningStepElapsed(running)
 			widget.FoldChevron(open.Get, 16)
 		})
 		ui.Show(func() bool { return !open.Get() }, func() {
 			ch.workRunning[row] = trig
-			ch.collapsedThinking(it.Steps, tools, running, running == nil, open)
+			ch.collapsedThinking(it.Steps, tools, running, open)
 			ch.collapsedChanges(it.Steps, open)
 		})
 		p.Panel(func(panel ui.Element) {
-			panel.Style(style.Width(style.Fill), style.Padding(4, 14, 8, 14))
-			for _, s := range it.Steps {
-				ui.Column().Key(s.ID).Style(style.Width(style.Fill)).Children(func() { ch.stepRow(s, row, ui.Element{}) })
+			panel.Style(style.Width(style.Fill), style.Padding(0, 0, 6, 0))
+			rows := items.Timeline(it.Steps)
+			for i, r := range rows {
+				ui.Column().Key(r.ID()).Style(style.Width(style.Fill), style.Position(style.Relative)).Children(func() {
+					timelineRailLine(i > 0, i < len(rows)-1)
+					if r.Merged() {
+						ch.mergedRow(r, row)
+					} else {
+						ch.stepRow(r.Steps[0], row, stepTimeline, ui.Element{})
+					}
+				})
 			}
 		})
 	})
+}
+
+// timelineRailLine 画串起各步的竖线，在图标上下各断开一点。
+func timelineRailLine(above, below bool) {
+	line := func(attrs ...style.Attr) {
+		ui.Box().Style(style.Position(style.Absolute), style.Left(timelineRail), style.Width(1), style.Background(widget.Of().Divider)).Style(attrs...)
+	}
+	const gap = 11
+	if above {
+		line(style.Top(0), style.Height(timelineRow/2-gap))
+	}
+	if below {
+		line(style.Top(timelineRow/2+gap), style.Bottom(0))
+	}
+}
+
+// mergedRow 是相邻的几步同类操作合成的一行：点开先列前几步，其余收在「另外 N 项」里。
+func (ch *Chat) mergedRow(r items.Row, row int) {
+	k := widget.Of()
+	locale := ui.Current().Locale()
+	key := "rows:" + r.ID()
+	// 刚并进来的一步正展开着：这一行跟着展开，正在看的内容不消失。
+	if !ch.isOpen(key) && slices.ContainsFunc(r.Steps, ch.stepOpen) {
+		ch.open[key] = ui.NewSignal(true)
+	}
+	open := ch.flag(key, false)
+	title := r.TitleSaid(locale)
+	p := ui.CollapsibleBase(open)
+	p.Trigger.Style(widget.PointerCursor()).OnChange(func() {
+		if !open.Peek() {
+			for _, s := range r.Steps {
+				ch.closeStep(s)
+			}
+		}
+		ch.list.HoldPlace()
+	})
+	timelineHeader(p.Trigger).Children(func() {
+		stepLeadIcon(stepIcon(r.Steps[0]), false, k.Tertiary)
+		stepTitleText(title).Style(style.TextColor(k.Text), style.Grow(1))
+		if added, removed, ok := r.Counts(); ok {
+			changeCounts(added, removed)
+		}
+		if ms := r.ElapsedMs(ch.nowMs()); ms >= 1000 {
+			widget.NumericMeta(tasks.FormatElapsedIn(locale, ms), k.Secondary)
+		}
+		widget.FoldChevron(open.Get, 16)
+	})
+	p.Panel(func(panel ui.Element) {
+		panel.Style(style.Width(style.Fill), style.Padding(0, 0, 4, timelineInset))
+		more := ch.flag("more:"+r.ID(), false)
+		ui.Dynamic(func() {
+			shown := r.Steps
+			if rest := len(shown) - mergedPreview; rest > 1 && !more.Get() && !slices.ContainsFunc(shown[mergedPreview:], ch.stepOpen) {
+				shown = shown[:mergedPreview]
+			}
+			for _, s := range shown {
+				ui.Column().Key(s.ID).Style(style.Width(style.Fill)).Children(func() { ch.stepRow(s, row, stepNested, ui.Element{}) })
+			}
+			if rest := len(r.Steps) - len(shown); rest > 0 {
+				widget.TextButton(locales.ChatMoreSteps(rest)).Style(style.AlignSelf(style.Start)).OnClick(func() {
+					more.Set(true)
+					ch.list.HoldPlace()
+				})
+			}
+		})
+	})
+}
+
+func (ch *Chat) stepOpen(s items.Step) bool {
+	return ch.isOpen("step:"+s.ID) || ch.isOpen("edit:"+s.ID)
+}
+
+func (ch *Chat) closeStep(s items.Step) {
+	for _, key := range []string{"step:" + s.ID, "edit:" + s.ID} {
+		if p := ch.open[key]; p != nil {
+			p.Set(false)
+		}
+	}
+}
+
+func timelineHeader(e ui.Element) ui.Element {
+	return widget.Surface{Shape: widget.ShapeControl}.Paint(e).Style(style.Width(style.Fill), style.MinHeight(timelineRow), style.Gap(10), style.Align(style.Center))
 }
 
 // Record 是聊天里的一行记录：工作流或协同队伍在这里发起，之后的进度在右侧栏和它自己的页面，这一行只说有过这回事。
@@ -82,7 +180,7 @@ type Record struct {
 func (ch *Chat) records(recs []Record) {
 	k := widget.Of()
 	for i, r := range recs {
-		b := workHeader(ui.ButtonBase()).Key("record/" + strconv.Itoa(i)).Label(r.Title).Description(r.End).Style(style.Margin(4, 0)).OnClick(r.Open)
+		b := workHeader(ui.ButtonBase()).Key("record/"+strconv.Itoa(i)).Label(r.Title).Description(r.End).Style(style.Margin(4, 0), style.MinHeight(42), style.Padding(0, 14)).OnClick(r.Open)
 		widget.Surface{Shape: widget.ShapeRow, Fill: k.Card, Edge: k.Divider}.PaintInteractive(b)
 		b.Children(func() {
 			ui.Icon(r.Icon).Style(style.Width(16), style.Height(16), style.TextColor(k.Secondary), style.NoShrink(true))
@@ -130,7 +228,7 @@ func (ch *Chat) opensSubagentDirectly(s *items.Step) bool {
 }
 
 func workHeader(e ui.Element) ui.Element {
-	return e.Style(style.Width(style.Fill), style.MinHeight(42), style.Padding(0, 14), style.Gap(10), style.Align(style.Center)).FocusRingOffset(-2)
+	return e.Style(style.Width(style.Fill), style.MinHeight(timelineRow), style.Gap(10), style.Align(style.Center)).FocusRingOffset(-2)
 }
 
 // 工作组和独立步骤共用吸顶标题，组内各步只在原位展开。
@@ -177,12 +275,15 @@ func stepIcon(s items.Step) *ui.SVG {
 	return toolIcon(s.Icon)
 }
 
-// stepRow 画思考、工具或文件编辑这一步。单步卡片传入 card，组内行传空元素。
-func (ch *Chat) stepRow(s items.Step, row int, card ui.Element) {
+// stepRow 画思考、工具或文件编辑这一步。整组只有这一步时传入 card，标题行吸顶。
+func (ch *Chat) stepRow(s items.Step, row int, place stepPlace, card ui.Element) {
 	locale := ui.Current().Locale()
-	standalone := card.Valid()
+	standalone := place == stepStandalone
 	change := ch.changeView(s)
 	title, expandable := stepText(s, locale)
+	if place == stepNested && s.Path != "" {
+		title = items.BaseName(s.Path)
+	}
 	jump := change == nil && ch.opensSubagentDirectly(&s)
 	var header ui.Element
 	var fold *ui.CollapsibleParts
@@ -192,9 +293,6 @@ func (ch *Chat) stepRow(s items.Step, row int, card ui.Element) {
 		visit := ch.OpenSubagent
 		header = ui.ButtonBase().Label(title).Description(locales.ChatViewSubagentSteps()).Style(widget.PointerCursor())
 		header.OnClick(viewstate.Action(func() { visit(s.ID) }))
-		if standalone {
-			widget.Surface{Shape: widget.ShapeRow}.PaintInteractive(header)
-		}
 	case expandable:
 		if change != nil {
 			open = ch.editOpen(s.ID)
@@ -207,7 +305,7 @@ func (ch *Chat) stepRow(s items.Step, row int, card ui.Element) {
 		header = ui.Row()
 	}
 	if !standalone {
-		widget.Surface{Shape: widget.ShapeControl}.Paint(header).Style(style.Width(style.Fill), style.MinHeight(34), style.Gap(10), style.Align(style.Center))
+		timelineHeader(header)
 	} else if fold == nil {
 		workHeader(header)
 	}
@@ -215,11 +313,18 @@ func (ch *Chat) stepRow(s items.Step, row int, card ui.Element) {
 		header.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, path) })
 	}
 	header.Children(func() {
-		stepLeadIcon(stepIcon(s), s.Running() && !ch.WaitingPrompt)
-		stepLabel(s, title, change, standalone, open)
+		k := widget.Of()
+		if place != stepNested {
+			color := k.Tertiary
+			if s.Status == items.ToolFailed {
+				color = k.Error
+			}
+			stepLeadIcon(stepIcon(s), s.Running() && !ch.WaitingPrompt, color)
+		}
+		stepLabel(s, title, change, place, open)
 		ch.statusMark(s)
 		if jump {
-			ui.Icon(iconForward).Style(style.Width(16), style.Height(16), style.TextColor(widget.Of().PrimaryText), style.NoShrink(standalone))
+			ui.Icon(iconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.PrimaryText), style.NoShrink(true))
 		} else if open != nil {
 			widget.FoldChevron(open.Get, 16)
 		}
@@ -233,8 +338,7 @@ func (ch *Chat) stepRow(s items.Step, row int, card ui.Element) {
 	if standalone && s.Kind == items.Thinking && !s.Thinking {
 		if excerpt := sessionproto.ThinkingPreviewExcerpt(s.Text, sessionproto.MaxThinkingExcerptRunes); excerpt != "" {
 			ui.Show(func() bool { return !open.Get() }, func() {
-				// 左内边距 39 DIP 与标题文本和展开后思考正文左缘对齐。
-				ch.collapsedThinkingPreview(excerpt, 3, false, 0, 14, 10, 39, func() {
+				ch.collapsedThinkingPreview(excerpt, 3, false, 0, 0, 6, timelineInset, func() {
 					open.Set(true)
 					ch.list.HoldPlace()
 				})
@@ -242,15 +346,12 @@ func (ch *Chat) stepRow(s items.Step, row int, card ui.Element) {
 		}
 	}
 	fold.Panel(func(panel ui.Element) {
-		panel.Style(style.Width(style.Fill))
-		if !standalone {
-			panel.Style(style.Padding(0, 0, 8, 25))
-		} else if change != nil {
-			panel.Style(style.Padding(6, 14, 10, 14))
-		} else {
-			// 左内边距 14 + 图标 15 + 间距 10 = 39 DIP，详情与标题左缘对齐。
-			panel.Style(style.Padding(6, 14, 10, 39))
+		// 详情与标题左缘对齐；合并行里的一项没有图标，不再缩进。
+		left := float32(timelineInset)
+		if place == stepNested {
+			left = 0
 		}
+		panel.Style(style.Width(style.Fill), style.Padding(2, 0, 8, left))
 		if change != nil {
 			ch.changeCard(s, change, false)
 		} else {
@@ -263,14 +364,9 @@ func (ch *Chat) stepRow(s items.Step, row int, card ui.Element) {
 	})
 }
 
-func stepLabel(s items.Step, title string, change *changeView, standalone bool, open *ui.Signal[bool]) {
-	switch {
-	case change != nil:
-		ui.Row().Style(style.Grow(1), style.Gap(8), style.Align(style.Center)).Children(func() {
-			stepTitleText(title)
-			changeCounts(change)
-		})
-	case standalone && s.Kind == items.Thinking && s.Thinking && open != nil:
+func stepLabel(s items.Step, title string, change *changeView, place stepPlace, open *ui.Signal[bool]) {
+	k := widget.Of()
+	if place == stepStandalone && s.Kind == items.Thinking && s.Thinking && open != nil {
 		stepTitleText(func() string {
 			if !open.Get() {
 				if preview := sessionproto.ThinkingPreviewLine(s.Text); preview != "" {
@@ -279,8 +375,24 @@ func stepLabel(s items.Step, title string, change *changeView, standalone bool, 
 			}
 			return title
 		}).Style(style.Grow(1))
-	default:
-		stepTitleText(title).Style(style.Grow(1))
+		return
+	}
+	color := k.Text
+	if place == stepNested || s.Kind == items.Thinking {
+		color = k.Secondary
+	}
+	hint := s.Hint
+	if s.Path != "" {
+		hint = items.DirName(s.Path)
+	}
+	ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
+		stepTitleText(title).Style(style.TextColor(color))
+		if hint != "" {
+			ui.Text(hint).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(50), style.MinWidth(0)).TruncateMiddle()
+		}
+	})
+	if change != nil {
+		changeCounts(change.added, change.removed)
 	}
 }
 
@@ -423,7 +535,7 @@ func (ch *Chat) liveStepOutputBlock(text string, total int64, truncated bool) {
 	})
 }
 
-func (ch *Chat) collapsedThinking(steps []items.Step, tools int, running *items.Step, compact bool, groupOpen *ui.Signal[bool]) {
+func (ch *Chat) collapsedThinking(steps []items.Step, tools int, running *items.Step, groupOpen *ui.Signal[bool]) {
 	if running != nil && running.Kind == items.Thinking {
 		return
 	}
@@ -436,17 +548,13 @@ func (ch *Chat) collapsedThinking(steps []items.Step, tools int, running *items.
 	if text == "" {
 		return
 	}
-	top, right, bottom, left := float32(0), float32(14), float32(8), float32(14)
-	if compact {
-		top, right, bottom, left = 2, 0, 6, 0
-	}
 	maxLines := 1
 	withIcon := true
 	if pure {
 		maxLines = 3
 		withIcon = false
 	}
-	ch.collapsedThinkingPreview(text, maxLines, withIcon, top, right, bottom, left, func() {
+	ch.collapsedThinkingPreview(text, maxLines, withIcon, 0, 0, 6, 0, func() {
 		if stepID != "" {
 			ch.flag("step:"+stepID, false).Set(true)
 		}
@@ -807,8 +915,7 @@ func (ch *Chat) statusMark(s items.Step) {
 		}
 		k := widget.Of()
 		ui.Row().Style(style.Gap(5), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-			widget.StatusDot(widget.StatusError, widget.StatusDotSM)
-			ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
+			ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Error), style.SingleLine(true))
 		})
 	}
 }
@@ -856,10 +963,10 @@ func (ch *Chat) stepElapsedText(s items.Step) string {
 	return tasks.FormatElapsedIn(c.Locale(), ms)
 }
 
-func stepLeadIcon(ic *ui.SVG, active bool) {
+func stepLeadIcon(ic *ui.SVG, active bool, idle style.Color) {
 	k := widget.Of()
 	if !active {
-		ui.Icon(ic).Style(style.Width(15), style.Height(15), style.TextColor(k.Tertiary), style.NoShrink(true))
+		ui.Icon(ic).Style(style.Width(15), style.Height(15), style.TextColor(idle), style.NoShrink(true))
 		return
 	}
 	color := widget.StatusColor(k, widget.StatusRunning)

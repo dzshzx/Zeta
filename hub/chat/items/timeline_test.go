@@ -87,7 +87,7 @@ func TestRowElapsedAndPaths(t *testing.T) {
 	if got := r.ElapsedMs(9000); got != 2500 {
 		t.Errorf("用时之和 %d", got)
 	}
-	for _, c := range [][3]string{{"/w/a/b.go", "b.go", "/w/a"}, {"b.go", "b.go", ""}, {"/b.go", "b.go", "/"}, {"/w/dir/", "dir", "/w"}} {
+	for _, c := range [][3]string{{"/w/a/b.go", "b.go", "/w/a"}, {"b.go", "b.go", ""}, {"/b.go", "b.go", "/"}, {"/w/dir/", "dir", "/w"}, {"/", "", "/"}, {"", "", ""}} {
 		if BaseName(c[0]) != c[1] || DirName(c[0]) != c[2] {
 			t.Errorf("%s：%q %q", c[0], BaseName(c[0]), DirName(c[0]))
 		}

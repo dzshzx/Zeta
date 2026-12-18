@@ -40,7 +40,7 @@ func TestRendersHelperFixtures(t *testing.T) {
 func TestCollapseScrolledWorkGroup(t *testing.T) {
 	ch := New()
 	ch.Top = 52
-	ch.SetItems(append(manyEdits(t, 30), longConversation("after", 8)...))
+	ch.SetItems(append(unmerged(manyEdits(t, 30)), longConversation("after", 8)...))
 	ch.ScrollToRow(1)
 	tt := newTester(t, ch, 800, 400, false)
 	tt.Frame()
@@ -84,7 +84,7 @@ func TestWorkGroupExpands(t *testing.T) {
 		}
 	}
 	uitest.Click(t, tt, "已完成 5 个步骤")
-	for _, title := range []string{"思考已完成 · 用时 4 秒", "读取 config.go", "跑配置包的测试", "编辑 config.go", "写入 env.go", "读取 screenshot.png"} {
+	for _, title := range []string{"思考已完成 · 用时 4 秒", "读取 config.go", "跑配置包的测试", "修改 2 个文件", "读取 screenshot.png"} {
 		if !tt.HasText(title) {
 			t.Errorf("展开后没有 %q：%q", title, tt.Texts())
 		}
@@ -146,7 +146,7 @@ func TestRunningGroupAndSubagent(t *testing.T) {
 
 func TestEditStepShowsDiff(t *testing.T) {
 	ch := New()
-	ch.SetItems(demoItems(t))
+	ch.SetItems(unmerged(demoItems(t)))
 	tt := newTester(t, ch, 900, 3000, false)
 	settleImages(ch, tt)
 	uitest.Click(t, tt, "已完成 5 个步骤")
@@ -212,7 +212,7 @@ func TestCollapsedChangesLimit(t *testing.T) {
 		}
 	}
 	uitest.Click(t, tt, "还有 2 处改动，展开查看")
-	if !ch.open["work:w"].Peek() || !tt.HasText("编辑 file4.go") {
+	if !ch.open["work:w"].Peek() || !tt.HasText("修改 5 个文件") || !tt.HasText("file4.go") {
 		t.Errorf("点「还有」没展开整组：%q", tt.Texts())
 	}
 }
@@ -237,7 +237,7 @@ func TestLongChangeExpands(t *testing.T) {
 	if v == nil || v.total != 30 {
 		t.Fatalf("对比：%+v", v)
 	}
-	// 第 12 行是 line L，第 13 行是 line M
+	// 收着时露头 7 行（到 line G）和尾 4 行，中间写省掉了多少
 	shows := func(line string) bool {
 		a, ok := tt.AccessNamed(line)
 		return ok && a.Role == ui.RoleInsertion
@@ -246,11 +246,11 @@ func TestLongChangeExpands(t *testing.T) {
 		t.Error("卡片默认该收成一行")
 	}
 	uitest.Click(t, tt, "写入 big.txt")
-	if !shows("line L") || shows("line M") {
-		t.Errorf("预览该只露前 %d 行", previewLines)
+	if !shows("line G") || shows("line H") || !tt.HasText("省略中间 19 行") {
+		t.Errorf("预览该只露头尾几行：%q", tt.Texts())
 	}
 	uitest.Click(t, tt, "展开全部改动 · 共 30 行")
-	if !tt.HasText("收起") || !shows("line M") {
+	if !tt.HasText("收起") || !shows("line M") || tt.HasText("省略中间 19 行") {
 		t.Errorf("展开后：%q", tt.Texts())
 	}
 	uitest.Click(t, tt, "收起")

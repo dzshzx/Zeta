@@ -103,7 +103,8 @@ func TestDisplayLineAndHunkStart(t *testing.T) {
 	if displayLine("a\r") != "a" {
 		t.Error("回车没去掉")
 	}
-	if hunkStart("@@ -12,7 +14,8 @@") != 14 || hunkStart("不是标题") != 0 {
+	at, ok := hunkRange("@@ -12,7 +14,8 @@")
+	if _, bad := hunkRange("不是标题"); !ok || bad || at != [4]int{12, 7, 14, 8} {
 		t.Error("读不出分隔条的起始行")
 	}
 }

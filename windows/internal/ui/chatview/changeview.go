@@ -11,11 +11,8 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// 对比的行数上限：折叠时先露出的行数，和展开后最多画的行数（再多的只报个数，比如整份重写的大文件）。
-const (
-	previewLines  = 12
-	maxShownLines = 1500
-)
+// maxShownLines 是对比展开后最多画的行数，再多的只报个数，比如整份重写的大文件。收着时的头尾预览见 items.Preview。
+const maxShownLines = 1500
 
 // changeView 是一步文件改动的对比：算好的改动，展开全部没有，以及给 mygo 对比视图的状态（换了显示的行数时重建）。
 type changeView struct {
@@ -24,8 +21,9 @@ type changeView struct {
 	removed  int
 	total    int
 	expanded *ui.Signal[bool]
-	diff     *editor.DiffState
-	shown    int // diff 里画了几行
+	diff     *editor.DiffState // 整份，或预览的头几行
+	tail     *editor.DiffState // 预览的尾几行；没省掉行时为空
+	full     bool              // diff 画的是整份
 }
 
 func (ch *Chat) changeView(s items.Step) *changeView {
@@ -53,40 +51,48 @@ func (v *changeView) applyDiff(d *items.Diff) {
 	}
 	v.change = d
 	v.added, v.removed, v.total = d.Counts()
-	v.diff = nil
-	v.shown = 0
+	v.diff, v.tail = nil, nil
 }
 
-func (v *changeView) long() bool { return v.total > previewLines }
+func (v *changeView) long() bool { return v.total > items.PreviewMax }
 
-func (v *changeView) limit() int {
-	switch {
-	case !v.long():
-		return v.total
-	case v.expanded.Get():
-		return maxShownLines
+// hidden 是展开后仍因过长没画的行数。
+func (v *changeView) hidden() int { return max(v.total-maxShownLines, 0) }
+
+// states 是要画的对比：整份时只有 head；收着的长对比是头、尾两截，tail 的第一条分隔条写省掉了多少行。
+func (v *changeView) states(wrap bool) (head, tail *editor.DiffState) {
+	full := !v.long() || v.expanded.Get()
+	if v.diff == nil || v.full != full {
+		v.full, v.tail = full, nil
+		if full {
+			v.diff = newDiffState(takeLines(v.change.Hunks, maxShownLines), v.change.Numbered)
+		} else {
+			top, rest, omitted := items.Preview(v.change.Hunks)
+			v.diff, v.tail = newDiffState(top, v.change.Numbered), newTailState(rest, v.change.Numbered, omitted)
+		}
 	}
-	return previewLines
+	v.diff.Wrap = wrap
+	if v.tail != nil {
+		v.tail.Wrap = wrap
+	}
+	return v.diff, v.tail
 }
 
-func (v *changeView) state(wrap bool) *editor.DiffState {
-	if v.diff != nil && v.shown == v.limit() {
-		v.diff.Wrap = wrap
-		return v.diff
-	}
-	shown := takeLines(v.change.Hunks, v.limit())
-	numbered := v.change.Numbered
-	d := &editor.DiffState{
+func emptyDiffState(numbered bool) *editor.DiffState {
+	return &editor.DiffState{
 		Font:          editor.Font{Family: widget.Mono},
 		Layout:        editor.DiffUnified,
 		Indicators:    editor.DiffClassic,
 		FitContent:    true,
-		Wrap:          wrap,
 		NoLineNumbers: !numbered,
 		LineHeight:    1.45,
 	}
+}
+
+func newDiffState(shown []items.Hunk, numbered bool) *editor.DiffState {
+	d := emptyDiffState(numbered)
 	d.RenderSeparator = func(sep ui.Element, s *editor.DiffSeparator) {
-		hunkGap(sep, s, numbered)
+		hunkGap(sep, hunkGapText(s.Header, numbered))
 	}
 	if len(shown) == 1 && (!numbered || startsAtTop(shown[0])) {
 		// 只有一段、行号又从 1 起（或不显示行号）：直接给两边的文字，前面不用分隔条说明从哪行起
@@ -94,7 +100,24 @@ func (v *changeView) state(wrap bool) *editor.DiffState {
 	} else {
 		d.SetPatch(toPatch(shown))
 	}
-	v.diff, v.shown = d, v.limit()
+	return d
+}
+
+func newTailState(shown []items.Hunk, numbered bool, omitted int) *editor.DiffState {
+	if len(shown) == 0 {
+		return nil
+	}
+	patch := toPatch(shown)
+	first := patch.Hunks[0]
+	d := emptyDiffState(numbered)
+	d.RenderSeparator = func(sep ui.Element, s *editor.DiffSeparator) {
+		if at, ok := hunkRange(s.Header); ok && at == [4]int{first.OldStart, first.OldLines, first.NewStart, first.NewLines} {
+			hunkGap(sep, locales.ChatOmittedLines(omitted))
+			return
+		}
+		hunkGap(sep, hunkGapText(s.Header, numbered))
+	}
+	d.SetPatch(patch)
 	return d
 }
 
@@ -113,12 +136,15 @@ func sideText(h items.Hunk, skip items.LineKind) string {
 	return joinLines(lines)
 }
 
-func hunkGap(sep ui.Element, s *editor.DiffSeparator, numbered bool) {
-	k := widget.Of()
-	text := "⋯"
-	if n := hunkStart(s.Header); numbered && n > 0 {
-		text = locales.ChatHunkLine(n)
+func hunkGapText(header string, numbered bool) string {
+	if at, ok := hunkRange(header); ok && numbered && at[2] > 0 {
+		return locales.ChatHunkLine(at[2])
 	}
+	return "⋯"
+}
+
+func hunkGap(sep ui.Element, text string) {
+	k := widget.Of()
 	sep.Style(style.Padding(4, 8)).Children(func() {
 		widget.Surface{Shape: widget.ShapeCompact, Fill: k.Tint}.Paint(ui.Row()).Style(style.Grow(1), style.AlignSelf(style.Stretch), style.Align(style.Center), style.Padding(0, 10)).Children(func() {
 			ui.Text(text).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
@@ -143,7 +169,7 @@ func (ch *Chat) collapsedChanges(steps []items.Step, groupOpen *ui.Signal[bool])
 	if count == 0 {
 		return
 	}
-	ui.Column().Style(style.Width(style.Fill), style.Gap(8), style.Padding(0, 14, 10, 14)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(8), style.Padding(2, 0, 6, 0)).Children(func() {
 		for _, s := range shown {
 			ui.Column().Key(s.ID).Style(style.Width(style.Fill)).Children(func() {
 				ch.changeCard(s, ch.changeView(s), true)
@@ -151,6 +177,13 @@ func (ch *Chat) collapsedChanges(steps []items.Step, groupOpen *ui.Signal[bool])
 		}
 		if count > collapsedCards {
 			widget.TextButton(locales.ChatMoreChanges(count - collapsedCards)).Style(style.AlignSelf(style.Start)).OnClick(func() {
+				// 点它是要看其余的改动：把时间轴上合并的改文件行也一并点开。
+				for _, r := range items.Timeline(steps) {
+					if r.Merged() && r.Steps[0].Diff != nil {
+						ch.flag("rows:"+r.ID(), false).Set(true)
+						ch.flag("more:"+r.ID(), false).Set(true)
+					}
+				}
 				groupOpen.Set(true)
 				ch.list.HoldPlace()
 			})
@@ -158,20 +191,20 @@ func (ch *Chat) collapsedChanges(steps []items.Step, groupOpen *ui.Signal[bool])
 	})
 }
 
-func changeCounts(v *changeView) {
+func changeCounts(added, removed int) {
 	k := widget.Of()
 	ui.Row().Style(style.Gap(5), style.NoShrink(true)).Children(func() {
-		if v.added > 0 || v.removed == 0 {
-			ui.Text("+"+strconv.Itoa(v.added)).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Success))
+		if added > 0 || removed == 0 {
+			ui.Text("+"+strconv.Itoa(added)).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Success))
 		}
-		if v.removed > 0 {
-			ui.Text("−"+strconv.Itoa(v.removed)).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Error))
+		if removed > 0 {
+			ui.Text("−"+strconv.Itoa(removed)).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Error))
 		}
 	})
 }
 
 // changeCard 是一处文件改动的红绿对比。header 时是工作组折叠时露出的卡片：顶上一行文件名和增删行数，点它展开或收起
-// 下面的对比，默认收成这一行；不带 header 的在时间线里，标题行已经管着收起展开。长的先只露前 previewLines 行。
+// 下面的对比，默认收成这一行；不带 header 的在时间线里，标题行已经管着收起展开。长的先只露头尾几行（items.Preview）。
 func (ch *Chat) changeCard(s items.Step, v *changeView, header bool) {
 	c := ui.Current()
 	k := widget.Of()
@@ -228,11 +261,16 @@ func changeBody(v *changeView, wrap bool) {
 		ui.Text(note).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(8, 10))
 	} else {
 		ui.Dynamic(func() {
-			st := v.state(wrap)
-			if st.Theme == nil || st.Theme.Background != k.NestedBlock {
-				st.Theme = widget.EditorTheme(k.NestedBlock)
+			head, tail := v.states(wrap)
+			for _, st := range []*editor.DiffState{head, tail} {
+				if st != nil && (st.Theme == nil || st.Theme.Background != k.NestedBlock) {
+					st.Theme = widget.EditorTheme(k.NestedBlock)
+				}
 			}
-			editor.DiffView(st).Key("diff").Style(style.Width(style.Fill))
+			editor.DiffView(head).Key("diff").Style(style.Width(style.Fill))
+			if tail != nil {
+				editor.DiffView(tail).Key("diff-tail").Style(style.Width(style.Fill))
+			}
 		})
 	}
 	if v.long() {
@@ -257,12 +295,12 @@ func changeHeader(row ui.Element, v *changeView, open *ui.Signal[bool]) {
 	row.Children(func() {
 		ui.Icon(iconEdit).Style(style.Width(14), style.Height(14), style.TextColor(k.Tertiary))
 		ui.Row().Style(style.Grow(1), style.Gap(6), style.Align(style.Center)).Children(func() {
-			ui.Text(baseName(d.Path)).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.MaxLines(1), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).TruncateMiddle().Tooltip(d.Path)
+			ui.Text(items.BaseName(d.Path)).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.MaxLines(1), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).TruncateMiddle().Tooltip(d.Path)
 			if label := diffLabel(d); label != "" {
 				ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
 			}
 		})
-		changeCounts(v)
+		changeCounts(v.added, v.removed)
 		widget.FoldChevron(open.Get, 16)
 	})
 }
@@ -273,7 +311,7 @@ func expandToggle(v *changeView) {
 		if !v.expanded.Get() {
 			return locales.ChatShowAllChanges(v.total)
 		}
-		if hidden := v.total - v.limit(); hidden > 0 {
+		if hidden := v.hidden(); hidden > 0 {
 			return locales.ChatCollapseHidden(hidden)
 		}
 		return locales.ChatCollapse()
