@@ -4,8 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -33,6 +31,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.PreviewFileCache
+import com.dzshzx.zeta.core.errorReason
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubFileOps
 import com.dzshzx.zeta.core.resolveHtmlAssetPath
@@ -42,6 +41,10 @@ import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
+import com.dzshzx.zeta.ui.components.applySandboxedWebViewDefaults
+import com.dzshzx.zeta.ui.components.destroySandboxedWebView
+import com.dzshzx.zeta.ui.components.forbiddenWebResponse
+import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
@@ -62,6 +65,8 @@ data class HtmlPreviewTarget(
     val path: String,
     val size: Long = 0L,
     val mtime: Long = 0L,
+    val isFragment: Boolean = false,
+    val localFile: File? = null,
     val fallbackReadText: (() -> String?)? = null,
 )
 
@@ -70,6 +75,88 @@ object HtmlPreviewPolicy {
     const val VIRTUAL_HOST = "zeta-preview.local"
     const val VIRTUAL_DOC_PREFIX = "/__zeta_doc__/"
     const val ENTRY_URL = "https://$VIRTUAL_HOST$VIRTUAL_DOC_PREFIX"
+
+    /** 默认只读放行的常用公共前端库与字体 CDN 主机名白名单（仅 HTTPS GET）。 */
+    val ALLOWED_CDN_HOSTS: Set<String> =
+        setOf(
+            "cdn.jsdelivr.net",
+            "cdnjs.cloudflare.com",
+            "unpkg.com",
+            "www.gstatic.com",
+            "fonts.googleapis.com",
+            "fonts.gstatic.com",
+        )
+
+    private val ALLOWED_CDN_ORIGINS: String = ALLOWED_CDN_HOSTS.joinToString(" ") { "https://$it" }
+
+    val strictHTMLCSP: String =
+        "default-src 'self' data: blob:; " +
+            "script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: $ALLOWED_CDN_ORIGINS; " +
+            "style-src 'self' 'unsafe-inline' data: blob: $ALLOWED_CDN_ORIGINS; " +
+            "img-src 'self' data: blob: $ALLOWED_CDN_ORIGINS; " +
+            "font-src 'self' data: blob: $ALLOWED_CDN_ORIGINS; " +
+            "media-src 'self' data: blob:; " +
+            "connect-src 'self' data: blob:; " +
+            "worker-src 'self' blob:; " +
+            "frame-src 'self' data: blob:; " +
+            "object-src 'none'; " +
+            "base-uri 'self'"
+
+    const val relaxedHTMLCSP: String =
+        "default-src 'self' http: https: data: blob:; " +
+            "script-src 'self' 'unsafe-inline' 'unsafe-eval' http: https: data: blob:; " +
+            "style-src 'self' 'unsafe-inline' http: https: data: blob:; " +
+            "img-src 'self' http: https: data: blob:; " +
+            "font-src 'self' http: https: data: blob:; " +
+            "media-src 'self' http: https: data: blob:; " +
+            "connect-src 'self' http: https: data: blob:; " +
+            "worker-src 'self' blob:; " +
+            "frame-src 'self' http: https: data: blob:; " +
+            "object-src 'none'; " +
+            "base-uri 'self'"
+
+    const val strictSVGCSP: String =
+        "default-src 'none'; " +
+            "style-src 'self' 'unsafe-inline' data:; " +
+            "img-src 'self' data: blob:; " +
+            "font-src 'self' data:; " +
+            "script-src 'none'; " +
+            "object-src 'none'; " +
+            "base-uri 'none'"
+
+    fun htmlCsp(allowExternal: Boolean): String =
+        if (allowExternal) relaxedHTMLCSP else strictHTMLCSP
+
+    fun responseHeadersFor(
+        decision: RequestDecision,
+        allowExternal: Boolean,
+    ): Map<String, String> {
+        val csp =
+            when (decision) {
+                RequestDecision.ServeMainHtml -> htmlCsp(allowExternal)
+                is RequestDecision.ServeAsset ->
+                    if (decision.mime.startsWith("image/svg", ignoreCase = true)) strictSVGCSP
+                    else htmlCsp(allowExternal)
+                RequestDecision.PassThrough,
+                RequestDecision.BlockForbidden -> return emptyMap()
+            }
+        return mapOf(
+            "Content-Security-Policy" to csp,
+            "X-Content-Type-Options" to "nosniff",
+            "Referrer-Policy" to "no-referrer",
+            "Cache-Control" to "no-store",
+        )
+    }
+
+    fun isAllowedCdnRequest(url: String, method: String): Boolean {
+        if (!method.equals("GET", ignoreCase = true)) return false
+        val parsed = runCatching { URI(url.trim()) }.getOrNull() ?: return false
+        if (!parsed.scheme.equals("https", ignoreCase = true)) return false
+        if (parsed.rawUserInfo != null) return false
+        if (parsed.port != -1 && parsed.port != 443) return false
+        val host = parsed.host?.lowercase().orEmpty()
+        return host in ALLOWED_CDN_HOSTS
+    }
 
     sealed interface RequestDecision {
         data object ServeMainHtml : RequestDecision
@@ -114,7 +201,12 @@ object HtmlPreviewPolicy {
         if (host.isEmpty()) return RequestDecision.BlockForbidden
 
         if (host == VIRTUAL_HOST) {
-            if (scheme != "https" || !method.equals("GET", ignoreCase = true)) {
+            if (
+                scheme != "https" ||
+                    !method.equals("GET", ignoreCase = true) ||
+                    parsed.rawUserInfo != null ||
+                    parsed.port != -1
+            ) {
                 return RequestDecision.BlockForbidden
             }
             val rawPath = parsed.rawPath ?: return RequestDecision.BlockForbidden
@@ -134,7 +226,41 @@ object HtmlPreviewPolicy {
             )
         }
 
-        return if (allowExternal) RequestDecision.PassThrough else RequestDecision.BlockForbidden
+        if (allowExternal) return RequestDecision.PassThrough
+        if (isAllowedCdnRequest(trimmed, method)) return RequestDecision.PassThrough
+        return RequestDecision.BlockForbidden
+    }
+
+    fun decideSubframeNavigation(
+        url: String,
+        method: String,
+        htmlFilePath: String,
+        allowExternal: Boolean,
+    ): NavigationDecision {
+        return when (
+            decideRequest(
+                url = url,
+                method = method,
+                htmlFilePath = htmlFilePath,
+                allowExternal = allowExternal,
+            )
+        ) {
+            RequestDecision.ServeMainHtml,
+            is RequestDecision.ServeAsset -> NavigationDecision.AllowInWebView
+            RequestDecision.PassThrough -> {
+                if (allowExternal) {
+                    NavigationDecision.AllowInWebView
+                } else {
+                    val scheme = url.trim().substringBefore(':', "").lowercase()
+                    if (scheme == "data" || scheme == "blob" || scheme == "about") {
+                        NavigationDecision.AllowInWebView
+                    } else {
+                        NavigationDecision.BlockNavigation
+                    }
+                }
+            }
+            RequestDecision.BlockForbidden -> NavigationDecision.BlockNavigation
+        }
     }
 
     fun decideNavigation(url: String, userGesture: Boolean): NavigationDecision {
@@ -160,6 +286,52 @@ object HtmlPreviewPolicy {
         }
         return NavigationDecision.BlockNavigation
     }
+}
+
+internal fun wrapHtmlFragmentIfNeeded(
+    raw: String,
+    dark: Boolean,
+): String {
+    if (hasFullHtmlDocument(raw)) return raw
+    val scheme = if (dark) "dark" else "light"
+    val bg = if (dark) "#121212" else "#ffffff"
+    val fg = if (dark) "#ececec" else "#1a1a1a"
+    val muted = if (dark) "#a0a0a0" else "#666666"
+    val border = if (dark) "#2c2c2e" else "#e5e5ea"
+    return buildString(raw.length + 320) {
+        append("<!doctype html>\n<html>\n<head>\n")
+        append("<meta charset=\"utf-8\">\n")
+        append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n")
+        append("<style>:root{color-scheme:")
+        append(scheme)
+        append(";--bg:")
+        append(bg)
+        append(";--fg:")
+        append(fg)
+        append(";--muted:")
+        append(muted)
+        append(";--border:")
+        append(border)
+        append(";}html,body{margin:0;padding:12px;background:")
+        append(bg)
+        append(";color:")
+        append(fg)
+        append(
+            ";font-family:system-ui,-apple-system,sans-serif;box-sizing:border-box;}img,svg,canvas{max-width:100%;height:auto;}</style>\n",
+        )
+        append("</head>\n<body>\n")
+        append(raw)
+        append("\n</body>\n</html>")
+    }
+}
+
+private val FullHtmlDocumentRegex =
+    Regex(
+        """(?i)^\uFEFF?\s*(?:<!--[\s\S]*?-->\s*)*(?:<\?xml[\s\S]*?\?>\s*)*(?:<!doctype\s+html\b|<html(?=[\s>]))""",
+    )
+
+private fun hasFullHtmlDocument(raw: String): Boolean {
+    return FullHtmlDocumentRegex.containsMatchIn(raw.take(4096))
 }
 
 internal fun htmlSourceText(
@@ -203,6 +375,7 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
+    val dark = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.isDark
     val state by
         produceState<HtmlPreviewState>(
             HtmlPreviewState.Loading,
@@ -210,24 +383,22 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
             target.path,
             target.mtime,
             target.size,
+            target.isFragment,
+            target.localFile,
+            dark,
             retryKey,
         ) {
             value = HtmlPreviewState.Loading
-            value = withContext(Dispatchers.IO) { loadHtmlPreview(context, hub, target) }
+            value = withContext(Dispatchers.IO) { loadHtmlPreview(context, hub, target, dark) }
         }
 
     val ready = state as? HtmlPreviewState.Ready
     val listState = rememberLazyListState()
-    val verticalScrollState = rememberScrollState()
     val horizontalScrollState = rememberScrollState()
     val scrolled by
-        remember(ready, showSource, wrapLines, listState, verticalScrollState) {
+        remember(ready, showSource, listState) {
             androidx.compose.runtime.derivedStateOf {
-                when {
-                    ready == null || !showSource -> false
-                    wrapLines -> listState.canScrollBackward
-                    else -> verticalScrollState.value > 0
-                }
+                ready != null && showSource && listState.canScrollBackward
             }
         }
 
@@ -242,7 +413,7 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
             ready == null -> ""
             showSource -> Strings.filePreviewModeSource()
             allowExternalResources -> Strings.filePreviewExternalAllowed()
-            else -> Strings.filePreviewExternalBlocked()
+            else -> Strings.filePreviewExternalCdnOnly()
         }
 
     MiuixPageScaffold(
@@ -328,8 +499,8 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
                             padding = documentPadding(scope.contentPadding),
                             wrapLines = wrapLines,
                             listState = listState,
-                            verticalScrollState = verticalScrollState,
                             horizontalScrollState = horizontalScrollState,
+                            languageHint = "html",
                         )
                     }
                 } else {
@@ -372,14 +543,7 @@ private fun SandboxedHtmlWebView(
             val wv = webViewHolder[0]
             webViewHolder[0] = null
             onWebViewDisposed()
-            if (wv != null) {
-                (wv.parent as? ViewGroup)?.removeView(wv)
-                wv.stopLoading()
-                wv.loadUrl("about:blank")
-                wv.clearHistory()
-                wv.removeAllViews()
-                wv.destroy()
-            }
+            destroySandboxedWebView(wv)
         }
     }
 
@@ -389,7 +553,6 @@ private fun SandboxedHtmlWebView(
             WebView(ctx).apply {
                 webViewHolder[0] = this
                 configureSandboxedSettings(this, allowExternalFlag.get())
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                 webViewClient =
                     createSandboxedClient(
                         context = ctx,
@@ -411,29 +574,16 @@ private fun SandboxedHtmlWebView(
     )
 }
 
-@Suppress("DEPRECATION")
 @SuppressLint("SetJavaScriptEnabled")
 private fun configureSandboxedSettings(webView: WebView, allowExternal: Boolean) {
+    applySandboxedWebViewDefaults(webView, allowMixedContent = allowExternal)
     webView.settings.apply {
-        allowFileAccess = false
-        allowContentAccess = false
-        allowFileAccessFromFileURLs = false
-        allowUniversalAccessFromFileURLs = false
-        javaScriptEnabled = true
-        domStorageEnabled = false
-        databaseEnabled = false
-        setSupportMultipleWindows(false)
-        javaScriptCanOpenWindowsAutomatically = false
-        setGeolocationEnabled(false)
         setSupportZoom(true)
         builtInZoomControls = true
         displayZoomControls = false
         useWideViewPort = true
         loadWithOverviewMode = true
         isAlgorithmicDarkeningAllowed = true
-        mixedContentMode =
-            if (allowExternal) WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            else WebSettings.MIXED_CONTENT_NEVER_ALLOW
     }
 }
 
@@ -450,13 +600,14 @@ private fun createSandboxedClient(
             view: WebView?,
             request: WebResourceRequest?,
         ): WebResourceResponse? {
-            val req = request ?: return forbiddenResponse()
+            val req = request ?: return forbiddenWebResponse()
+            val allowExternal = allowExternalFlag.get()
             val decision =
                 HtmlPreviewPolicy.decideRequest(
                     url = req.url?.toString().orEmpty(),
                     method = req.method.orEmpty(),
                     htmlFilePath = htmlFilePath,
-                    allowExternal = allowExternalFlag.get(),
+                    allowExternal = allowExternal,
                 )
             return when (decision) {
                 HtmlPreviewPolicy.RequestDecision.ServeMainHtml ->
@@ -465,7 +616,7 @@ private fun createSandboxedClient(
                         "utf-8",
                         200,
                         "OK",
-                        emptyMap(),
+                        HtmlPreviewPolicy.responseHeadersFor(decision, allowExternal),
                         ByteArrayInputStream(htmlBytes),
                     )
                 is HtmlPreviewPolicy.RequestDecision.ServeAsset -> {
@@ -494,10 +645,17 @@ private fun createSandboxedClient(
                         }
                             .getOrNull() ?: return notFoundResponse()
                     val encoding = if (isTextualMime(decision.mime)) "utf-8" else null
-                    WebResourceResponse(decision.mime, encoding, 200, "OK", emptyMap(), stream)
+                    WebResourceResponse(
+                        decision.mime,
+                        encoding,
+                        200,
+                        "OK",
+                        HtmlPreviewPolicy.responseHeadersFor(decision, allowExternal),
+                        stream,
+                    )
                 }
                 HtmlPreviewPolicy.RequestDecision.PassThrough -> null
-                HtmlPreviewPolicy.RequestDecision.BlockForbidden -> forbiddenResponse()
+                HtmlPreviewPolicy.RequestDecision.BlockForbidden -> forbiddenWebResponse()
             }
         }
 
@@ -508,14 +666,12 @@ private fun createSandboxedClient(
             val req = request ?: return true
             val url = req.url?.toString().orEmpty()
             if (!req.isForMainFrame) {
-                val sub =
-                    HtmlPreviewPolicy.decideRequest(
-                        url = url,
-                        method = req.method.orEmpty(),
-                        htmlFilePath = htmlFilePath,
-                        allowExternal = allowExternalFlag.get(),
-                    )
-                return sub == HtmlPreviewPolicy.RequestDecision.BlockForbidden
+                return HtmlPreviewPolicy.decideSubframeNavigation(
+                    url = url,
+                    method = req.method.orEmpty(),
+                    htmlFilePath = htmlFilePath,
+                    allowExternal = allowExternalFlag.get(),
+                ) == HtmlPreviewPolicy.NavigationDecision.BlockNavigation
             }
             return when (val nav = HtmlPreviewPolicy.decideNavigation(url, req.hasGesture())) {
                 HtmlPreviewPolicy.NavigationDecision.AllowInWebView -> false
@@ -533,16 +689,6 @@ private fun createSandboxedClient(
             }
         }
     }
-
-private fun forbiddenResponse(): WebResourceResponse =
-    WebResourceResponse(
-        "text/plain",
-        "utf-8",
-        403,
-        "Forbidden",
-        emptyMap(),
-        ByteArrayInputStream(ByteArray(0)),
-    )
 
 private fun notFoundResponse(): WebResourceResponse =
     WebResourceResponse(
@@ -564,56 +710,63 @@ private fun loadHtmlPreview(
     context: Context,
     hub: HubBridge?,
     target: HtmlPreviewTarget,
+    dark: Boolean,
 ): HtmlPreviewState {
     var downloadError: Throwable? = null
     val downloadedFile =
-        if (target.path.isNotBlank() && hub != null) {
-            PreviewFileCache.getOrDownload(
-                    context = context,
-                    files = hub.files,
-                    backend = target.backend,
-                    path = target.path,
-                    mtime = target.mtime,
-                    size = target.size,
-                    limitBytes = MAX_PREVIEW_FILE_BYTES,
-                )
-                .onFailure { downloadError = it }
-                .getOrNull()
-        } else {
-            null
-        }
+        target.localFile?.takeIf { it.isFile }
+            ?: if (target.path.isNotBlank() && hub != null) {
+                PreviewFileCache.getOrDownload(
+                        context = context,
+                        files = hub.files,
+                        backend = target.backend,
+                        path = target.path,
+                        mtime = target.mtime,
+                        size = target.size,
+                        limitBytes = MAX_PREVIEW_FILE_BYTES,
+                    )
+                    .onFailure { downloadError = it }
+                    .getOrNull()
+            } else {
+                null
+            }
 
     val downloaded = downloadedFile?.let { file ->
         runCatching { file.readBytes() }.onFailure { downloadError = it }.getOrNull()
     }
-    val htmlBytes: ByteArray
+    val rawHtmlBytes: ByteArray
     val cacheFile: File
     if (downloaded != null) {
-        htmlBytes = downloaded
+        rawHtmlBytes = downloaded
         cacheFile = downloadedFile
     } else {
         val fallback =
             target.fallbackReadText?.let { runCatching(it).getOrNull() }
-                ?: return HtmlPreviewState.Failed(downloadError?.message ?: Strings.sshNoResponse())
-        htmlBytes = fallback.toByteArray(Charsets.UTF_8)
+                ?: return HtmlPreviewState.Failed(
+                    downloadError?.let(::errorReason) ?: Strings.sshNoResponse(),
+                )
+        rawHtmlBytes = fallback.toByteArray(Charsets.UTF_8)
         cacheFile =
             runCatching {
                 val dir = PreviewFileCache.cacheDir(context).apply { mkdirs() }
-                File.createTempFile("preview-", ".html", dir).apply { writeBytes(htmlBytes) }
+                File.createTempFile("preview-", ".html", dir).apply { writeBytes(rawHtmlBytes) }
             }
                 .getOrElse {
                     return HtmlPreviewState.Failed(it.message ?: Strings.chatSaveFailed())
                 }
     }
-    val truncated = htmlBytes.size > HubFileOps.DEFAULT_TEXT_READ_BYTES
-    val sourceText = htmlSourceText(htmlBytes)
-    val lines = textChunks(sourceText)
+    val truncated = rawHtmlBytes.size > HubFileOps.DEFAULT_TEXT_READ_BYTES
+    val sourceText = htmlSourceText(rawHtmlBytes)
+    val renderBytes =
+        wrapHtmlFragmentIfNeeded(String(rawHtmlBytes, Charsets.UTF_8), dark)
+            .toByteArray(Charsets.UTF_8)
+    val lines = sourceText.lines()
     return HtmlPreviewState.Ready(
-        htmlBytes = htmlBytes,
+        htmlBytes = renderBytes,
         cacheFile = cacheFile,
         sourceText = sourceText,
         sourceLines = lines,
         sourceTruncated = truncated,
-        totalBytes = htmlBytes.size.toLong(),
+        totalBytes = rawHtmlBytes.size.toLong(),
     )
 }

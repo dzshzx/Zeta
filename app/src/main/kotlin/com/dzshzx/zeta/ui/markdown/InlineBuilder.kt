@@ -8,7 +8,11 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
+import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.isWide
+import com.dzshzx.zeta.core.parseFileLinkTarget
+import com.dzshzx.zeta.core.resolveLocalFileReference
+import com.dzshzx.zeta.core.toCanonicalFileUrl
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.withInlineCode
 import org.intellij.markdown.IElementType
@@ -109,8 +113,43 @@ private class InlineEmitter(private val context: InlineContext) {
 
     private fun flush() {
         if (pending.isEmpty()) return
-        out.append(decodeText(pending.toString()))
+        val decoded = decodeText(pending.toString())
         pending.setLength(0)
+        if (linkNesting == 0 && ':' in decoded) {
+            appendTextWithBareFileLinks(decoded)
+        } else {
+            out.append(decoded)
+        }
+    }
+
+    private fun appendTextWithBareFileLinks(decoded: String) {
+        var cursor = 0
+        for (match in BareFileLineRegex.findAll(decoded)) {
+            val raw = match.value
+            val startIdx = match.range.first
+            val endIdx = match.range.last + 1
+            if (startIdx < cursor) continue
+            // 排除紧跟在协议后的 URL 片段（如 https://host/a.go:12）
+            if (startIdx >= 2 && decoded[startIdx - 1] == '/' && decoded[startIdx - 2] == '/') {
+                continue
+            }
+            val target =
+                resolveLocalFileReference(
+                    raw = raw,
+                    cwd = style.cwd,
+                    home = style.home,
+                    requireLineSpec = true,
+                ) ?: continue
+            if (startIdx > cursor) out.append(decoded, cursor, startIdx)
+            val url = toCanonicalFileUrl(target)
+            val linkStart = out.length
+            out.pushLink(LinkAnnotation.Url(url, linkStyles))
+            out.append(raw)
+            out.pop()
+            if (out.length > linkStart) linkRanges += linkStart until out.length
+            cursor = endIdx
+        }
+        if (cursor < decoded.length) out.append(decoded, cursor, decoded.length)
     }
 
     fun siblings(nodes: List<ASTNode>) {
@@ -395,11 +434,57 @@ private class InlineEmitter(private val context: InlineContext) {
             code = code.substring(1, code.length - 1)
         }
         flush()
-        out.withInlineCode(inlineCodeColor()) { append(code) }
+        val fileTarget =
+            if (linkNesting == 0) {
+                resolveLocalFileReference(
+                    raw = code,
+                    cwd = style.cwd,
+                    home = style.home,
+                    requireLineSpec = false,
+                    requireSlashOrLineSpec = true,
+                )
+            } else {
+                null
+            }
+        if (fileTarget != null) {
+            val url = toCanonicalFileUrl(fileTarget)
+            val start = out.length
+            out.pushLink(LinkAnnotation.Url(url, linkStyles))
+            activeLinkDepth++
+            try {
+                out.withInlineCode(inlineCodeColor()) { append(code) }
+            } finally {
+                activeLinkDepth--
+                out.pop()
+                if (out.length > start) linkRanges += start until out.length
+            }
+        } else {
+            out.withInlineCode(inlineCodeColor()) { append(code) }
+        }
+    }
+
+    private fun normalizeLinkTarget(url: String?): String? {
+        if (url == null) return null
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("file://", ignoreCase = true)) {
+            return parseFileLinkTarget(trimmed)?.let(::toCanonicalFileUrl) ?: trimmed
+        }
+        safeLinkUrl(trimmed)?.let {
+            return it
+        }
+        val local: FileLinkTarget =
+            resolveLocalFileReference(
+                raw = trimmed,
+                cwd = style.cwd,
+                home = style.home,
+                requireLineSpec = false,
+            ) ?: return null
+        return toCanonicalFileUrl(local)
     }
 
     private inline fun link(url: String?, content: () -> Unit) {
-        val safe = if (linkNesting == 0) url?.let(::safeLinkUrl) else null
+        val safe = if (linkNesting == 0) normalizeLinkTarget(url)?.let(::safeLinkUrl) else null
         flush()
         linkNesting++
         if (safe == null) {
@@ -533,6 +618,10 @@ private class InlineEmitter(private val context: InlineContext) {
     private companion object {
         const val PRESSED_ALPHA = 0.12f
         const val MATH_ID_PREFIX = "zeta.math."
+        val BareFileLineRegex =
+            Regex(
+                """(?<![\w/:@\\])((?:~/|\.\.?/|/|[A-Za-z]:/)?[\w.\-]+(?:/[\w.\-]+)*\.[A-Za-z][A-Za-z0-9]{0,9}:\d+(?::\d+|-\d+)?)(?![\w/])""",
+            )
     }
 }
 

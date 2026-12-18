@@ -100,8 +100,17 @@ fun rememberMarkdownStyle(tone: MarkdownTone): MarkdownStyle {
     val colors = MiuixTheme.colorScheme
     val text = MiuixTheme.textStyles
     val dark = colors.isDark
-    return remember(tone, dark, colors.primary, colors.onBackground, text.body1, text.body2) {
-        buildMarkdownStyle(tone, colors, text)
+    val linkBase = LocalFileLinkBase.current
+    return remember(
+        tone,
+        dark,
+        colors.primary,
+        colors.onBackground,
+        text.body1,
+        text.body2,
+        linkBase,
+    ) {
+        buildMarkdownStyle(tone, colors, text, linkBase)
     }
 }
 
@@ -180,6 +189,7 @@ private fun buildMarkdownStyle(
     tone: MarkdownTone,
     colors: Colors,
     text: TextStyles,
+    linkBase: FileLinkBase,
 ): MarkdownStyle {
     val tokens =
         if (tone == MarkdownTone.Answer) answerTokens(colors, text)
@@ -192,6 +202,8 @@ private fun buildMarkdownStyle(
                 linkColor = colors.primary,
                 emphasisColor = tokens.emphasis,
                 codeColor = tokens.code,
+                cwd = linkBase.cwd,
+                home = linkBase.home,
             ),
         secondaryColor = secondary,
         textColor = tokens.textColor,

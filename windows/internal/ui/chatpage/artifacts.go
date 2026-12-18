@@ -1,13 +1,13 @@
 package chatpage
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
@@ -32,6 +32,8 @@ type artifactDoc struct {
 	backend  string
 	byFile   bool
 	content  *coreapi.ArtifactContent
+	mode     int // 0: 表格视图，1: 纯文本源码（仅 CSV/TSV）
+	table    *csvTable
 	code     workspaceCode
 	scroll   *ui.ScrollState
 	failed   error
@@ -45,9 +47,11 @@ func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
 	if p == nil || p.src == nil || p.src.Conv == nil {
 		return
 	}
-	web := (art.Kind == coreapi.ArtifactHTML || art.Kind == coreapi.ArtifactPDF) && art.Path != ""
-	if web && art.Size > hub.MaxPreviewFileBytes {
-		a.openDownloadConfirm(p, art.Name, art.Path, art.Size, true)
+	media := art.Kind == coreapi.ArtifactAudio || art.Kind == coreapi.ArtifactVideo
+	web := (art.Kind == coreapi.ArtifactHTML || art.Kind == coreapi.ArtifactPDF || media) && art.Path != ""
+	archive := art.Kind == coreapi.ArtifactArchive && art.Path != ""
+	if (web || media) && art.Size > previewSizeLimit(art.Kind) {
+		a.openDownloadConfirm(p, art.Name, art.Path, "", art.Size, true)
 		return
 	}
 	var tab *workspaceTab
@@ -58,8 +62,12 @@ func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
 			return
 		}
 	}
+	if archive {
+		a.openArchivePreview(p, tab, art.Name, art.Path, art.Size)
+		return
+	}
 	if web {
-		a.openWebPreview(p, tab, art.Kind, art.Name, art.Path, art.Size, 0)
+		a.openWebPreview(p, tab, art.Kind, art.Name, art.Path, art.Size, 0, 0)
 		return
 	}
 	var d *artifactDoc
@@ -81,6 +89,7 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 	round := d.round
 	d.failed = nil
 	d.content = nil
+	d.table = nil
 	d.code.state = nil
 
 	if d.byFile {
@@ -95,12 +104,21 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 		files := a.hub.FileClient(backend)
 		remotePath := d.path
 		kind := d.kind
+		docName := d.name
 		a.run(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			got, err := files.ReadText(ctx, remotePath, 512<<10)
 			cancel()
+			docKind := kind
+			if docKind == "" {
+				docKind = coreapi.ArtifactText
+			}
+			var table *csvTable
+			if err == nil && !got.Binary && docKind == coreapi.ArtifactCSV {
+				table = parseCSVTable(docName, got.Text)
+			}
 			a.post(func() {
-				if d.round != round || !paneHasArtifactDoc(p, d) {
+				if d.round != round || !paneHasSubpage(p, func(s subpage) bool { return s.doc != nil && s.doc == d }) {
 					return
 				}
 				if err != nil {
@@ -111,10 +129,6 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 					a.binaryDocument(p, d, got.Size)
 					return
 				}
-				docKind := kind
-				if docKind == "" {
-					docKind = coreapi.ArtifactText
-				}
 				c := coreapi.ArtifactContent{
 					Kind:      docKind,
 					Path:      remotePath,
@@ -123,6 +137,7 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 					Content:   got.Text,
 				}
 				d.content = &c
+				d.table = table
 			})
 		})
 		return
@@ -137,8 +152,12 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		got, err := conv.ReadArtifact(ctx, name)
 		cancel()
+		var table *csvTable
+		if err == nil && got.Kind == coreapi.ArtifactCSV {
+			table = parseCSVTable(cmp.Or(got.Name, name), got.Content)
+		}
 		a.post(func() {
-			if d.round != round || !paneHasArtifactDoc(p, d) {
+			if d.round != round || !paneHasSubpage(p, func(s subpage) bool { return s.doc != nil && s.doc == d }) {
 				return
 			}
 			if err != nil {
@@ -146,10 +165,11 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 				return
 			}
 			d.content = &got
+			d.table = table
 			if d.path == "" {
 				d.path = got.Path
 			}
-			if tab := p.fileTab(d, nil); tab != nil && tab.path == "" && d.path != "" {
+			if tab := p.subpageTab(func(s subpage) bool { return s.doc != nil && s.doc == d }); tab != nil && tab.path == "" && d.path != "" {
 				a.resolveArtifactTab(p, tab, d.path)
 			}
 		})
@@ -188,13 +208,6 @@ func (a *Page) resolveArtifactTab(p *chatPane, t *workspaceTab, file string) {
 		}
 	}
 	a.workspaceSave(p)
-}
-
-func paneHasArtifactDoc(p *chatPane, d *artifactDoc) bool {
-	if p == nil || d == nil {
-		return false
-	}
-	return p.fileTab(d, nil) != nil || slices.ContainsFunc(p.pages.stack, func(s subpage) bool { return s.doc == d })
 }
 
 func popArtifactDoc(p *chatPane, d *artifactDoc) bool {
@@ -305,11 +318,8 @@ func artifactImages(p *chatPane, images []coreapi.ArtifactInfo) {
 
 func (a *Page) artifactDocs(p *chatPane, docs []coreapi.ArtifactInfo) {
 	if p.artifactPreview == nil {
-		p.artifactPreview = chatview.NewDocument()
-		p.artifactPreview.WrapLines = a.wrapLines
-		p.artifactPreview.SetWrapLines = a.setWrapLines
+		p.artifactPreview = a.newDocRenderer(p)
 	}
-	p.artifactPreview.OnOpenFile = func(path string) { a.openFileLink(p, path) }
 	col := ui.Column().Style(style.Width(style.Fill), style.Padding(0, 16, 16, 16), style.Gap(12))
 	col.Children(func() {
 		ui.DynamicOn(func() bool { return col.Size().Get().Width < 610 }, func(narrow bool) {
@@ -333,6 +343,20 @@ func (a *Page) artifactDocs(p *chatPane, docs []coreapi.ArtifactInfo) {
 	})
 }
 
+func artifactDocBadgeBody(k *widget.Colors, badge string, tone widget.StatusTone, title, hint string, pathTitle bool) {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(8), style.NoShrink(true)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			widget.Tag(badge, tone)
+			if pathTitle {
+				widget.PathLabel(title, widget.SizeBodyS, k.Text).Style(style.FontWeight(style.Weight(widget.WeightSectionTitle)))
+			} else {
+				widget.CompactTitle(title, widget.WeightSectionTitle)
+			}
+		})
+		ui.Text(hint).Style(style.FontSize(widget.SizeBodyXS), style.LineHeight(1.45), style.TextColor(k.Secondary), style.MaxLines(4), style.Ellipsis("…"))
+	})
+}
+
 // artifactDocCard 是一份文档产物的卡片：上面是正文开头的样子（Markdown 照回答的样子排，别的文字用等宽字），下面一行小字是文件名、
 // 大小和改动时间。整张卡片是一个按钮，盖在最上面：预览里的链接、代码块都点不到，点哪里都是打开这份文档。
 func (a *Page) artifactDocCard(p *chatPane, art coreapi.ArtifactInfo) ui.Element {
@@ -346,36 +370,17 @@ func (a *Page) artifactDocCard(p *chatPane, art coreapi.ArtifactInfo) ui.Element
 				case coreapi.ArtifactMarkdown:
 					p.artifactPreview.View(art.Preview).Style(style.Width(style.Fill), style.NoShrink(true))
 				case coreapi.ArtifactHTML:
-					ui.Column().Style(style.Width(style.Fill), style.Gap(8), style.NoShrink(true)).Children(func() {
-						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-							widget.Tag("HTML", widget.StatusRunning)
-							title := strings.TrimSpace(art.Preview)
-							if title == "" {
-								title = art.Name
-							}
-							widget.CompactTitle(title, widget.WeightSectionTitle)
-						})
-						hint := strings.TrimSpace(art.Summary)
-						if hint == "" {
-							hint = locales.PreviewHTMLHint()
-						}
-						ui.Text(hint).Style(style.FontSize(widget.SizeBodyXS), style.LineHeight(1.45), style.TextColor(k.Secondary), style.MaxLines(4), style.Ellipsis("…"))
-					})
+					artifactDocBadgeBody(k, "HTML", widget.StatusRunning, cmp.Or(strings.TrimSpace(art.Preview), art.Name), cmp.Or(strings.TrimSpace(art.Summary), locales.PreviewHTMLHint()), false)
 				case coreapi.ArtifactPDF:
-					ui.Column().Style(style.Width(style.Fill), style.Gap(8), style.NoShrink(true)).Children(func() {
-						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-							widget.Tag("PDF", widget.StatusWarning)
-							widget.PathLabel(art.Name, widget.SizeBodyS, k.Text).Style(style.FontWeight(style.Weight(widget.WeightSectionTitle)))
-						})
-						hint := strings.TrimSpace(art.Summary)
-						if hint == "" {
-							hint = locales.PreviewPDFHint()
-						}
-						if art.Size > 0 {
-							hint = attach.FormatBytes(art.Size) + " · " + hint
-						}
-						ui.Text(hint).Style(style.FontSize(widget.SizeBodyXS), style.LineHeight(1.45), style.TextColor(k.Secondary), style.MaxLines(4), style.Ellipsis("…"))
-					})
+					hint := cmp.Or(strings.TrimSpace(art.Summary), locales.PreviewPDFHint())
+					if art.Size > 0 {
+						hint = attach.FormatBytes(art.Size) + " · " + hint
+					}
+					artifactDocBadgeBody(k, "PDF", widget.StatusWarning, art.Name, hint, true)
+				case coreapi.ArtifactCSV:
+					artifactDocBadgeBody(k, "CSV", widget.StatusSuccess, art.Name, cmp.Or(strings.TrimSpace(art.Summary), locales.PreviewCSVHint()), true)
+				case coreapi.ArtifactArchive:
+					artifactDocBadgeBody(k, "ZIP", widget.StatusRunning, art.Name, cmp.Or(strings.TrimSpace(art.Summary), locales.PreviewArchiveHint()), true)
 				default:
 					ui.Text(art.Preview).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.5), style.TextColor(k.Text), style.NoShrink(true))
 				}
@@ -406,7 +411,13 @@ func (a *Page) artifactOthers(p *chatPane, others []coreapi.ArtifactInfo) {
 			if art.Path != "" {
 				btn := ui.ButtonBase().Key(art.Name).Label(art.Name).Tooltip(art.Path).
 					ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(m, art.Path) })
-				btn.OnClick(viewstate.Action(func() { a.openDownloadConfirm(p, art.Name, art.Path, art.Size, false) }))
+				btn.OnClick(viewstate.Action(func() {
+					if art.Kind == coreapi.ArtifactArchive || art.Kind == coreapi.ArtifactAudio || art.Kind == coreapi.ArtifactVideo {
+						a.openArtifact(p, art)
+						return
+					}
+					a.openDownloadConfirm(p, art.Name, art.Path, "", art.Size, false)
+				}))
 				chip = surface.PaintInteractive(btn)
 			} else {
 				chip = surface.Paint(ui.Row().Key(art.Name))
@@ -423,24 +434,35 @@ func (a *Page) artifactOthers(p *chatPane, others []coreapi.ArtifactInfo) {
 }
 
 func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
-	tab := p.fileTab(d, nil)
+	tab := p.subpageTab(func(s subpage) bool { return s.doc != nil && s.doc == d })
 	wrapped := a.wrapLines()
+	isCSV := d.content != nil && d.content.Kind == coreapi.ArtifactCSV
+	subtitle := ""
+	if isCSV && d.table != nil && len(d.table.headers) > 0 {
+		subtitle = locales.PreviewTableRows(len(d.table.rows), len(d.table.headers))
+	}
 	var right func()
 	if d.path != "" || d.content != nil {
 		right = func() {
+			if isCSV && d.code.line == 0 {
+				widget.Segmented("csv-mode", locales.PreviewModeLabel(), &d.mode,
+					locales.PreviewModeTable(), locales.PreviewModeSource())
+			}
 			if d.path != "" {
 				widget.IconButton(widget.IconFile, locales.ChatCopyFilePath()).Tooltip(d.path).
 					OnClick(func() { chatview.CopyFilePath(d.path) })
 			}
 			if d.content != nil {
-				wrapLabel := locales.ChatWrapLines()
-				if wrapped {
-					wrapLabel = locales.ChatUnwrapLines()
+				if !isCSV || d.mode == 1 || d.code.line > 0 {
+					wrapLabel := locales.ChatWrapLines()
+					if wrapped {
+						wrapLabel = locales.ChatUnwrapLines()
+					}
+					widget.ToggleIconButton(widget.IconWrapText, wrapLabel, wrapped).OnClick(viewstate.Action(func() {
+						wrapped = !wrapped
+						a.setWrapLines(wrapped)
+					}))
 				}
-				widget.ToggleIconButton(widget.IconWrapText, wrapLabel, wrapped).OnClick(viewstate.Action(func() {
-					wrapped = !wrapped
-					a.setWrapLines(wrapped)
-				}))
 				widget.CopyIconButton(&d.copiedAt, locales.ChatCopyAll(), func() string { return d.content.Content })
 				widget.IconButton(widget.IconDownload, locales.PreviewSaveToLocal()).Disabled(d.saving).
 					OnClick(viewstate.Action(func() { a.saveArtifactDocToLocal(p, d) }))
@@ -448,29 +470,29 @@ func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
 		}
 	}
 	if tab != nil {
-		a.fileToolbar(p, tab, "", right)
+		a.fileToolbar(p, tab, subtitle, right)
 	} else {
 		ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
-		widget.HeaderWith(d.name, func() { a.back(p) }, right)
+		widget.HeaderSubtitle(d.name, subtitle, func() { a.back(p) }, right)
 	}
 	switch {
 	case d.failed != nil:
 		ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 			failure := locales.ChatArtifactLoadFailed(clientlocales.ErrorText(d.failed))
 			if d.byFile {
-				failure = formatFileOpenError(d.path, d.failed)
+				failure = fileReplyErrorText(d.path, d.failed, true)
 			}
 			widget.PageMessage(failure, "", locales.CommonRetry(), func() {
 				if tab != nil && d.byFile && d.kind == "" {
 					d.failed = nil
-					a.probeFile(p, tab, d.path, d.code.line)
+					a.probeFile(p, tab, d.path, d.code.line, d.code.endLine)
 					return
 				}
 				a.loadArtifactDoc(p, d)
 			})
 		})
 	case d.content != nil:
-		a.fileContent(p, tab, func() { artifactDocBody(d, wrapped) })
+		a.fileContent(p, tab, func() { a.artifactDocBody(p, d, wrapped) })
 	default:
 		ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 			widget.LoadingCenter("")
@@ -478,16 +500,22 @@ func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
 	}
 }
 
-func artifactDocBody(d *artifactDoc, wrapLines bool) {
+func (a *Page) artifactDocBody(p *chatPane, d *artifactDoc, wrapLines bool) {
 	isMarkdown := d.content.Kind == coreapi.ArtifactMarkdown
+	isCSV := d.content.Kind == coreapi.ArtifactCSV
 	footer := ""
 	if d.content.Truncated {
 		footer = locales.ChatArtifactTruncated(attach.FormatBytes(d.content.Size))
+	}
+	if isCSV && d.mode == 0 && d.code.line == 0 {
+		renderCSVTable(d.table, footer)
+		return
 	}
 	if !isMarkdown || d.code.line > 0 {
 		d.code.view(d.name, d.content.Content, wrapLines, footer)
 		return
 	}
+	a.bindDocImages(p, d)
 	k := widget.Of()
 	if d.scroll == nil {
 		d.scroll = ui.NewScrollState()

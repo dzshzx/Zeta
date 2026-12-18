@@ -6,7 +6,6 @@
 
 ## 接下来做
 
-- [ ] **对齐对话与产物的多格式文件交付与跨端预览（代码跳行、SVG/音视频、Mermaid/轮播、小网页卡片、CSV/压缩包/外部打开）。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
 - [ ] **加固 `zeta-peers` 投递台账与 `waiting` 守卫完成三家主会话互通验证，并落地单层只读跨工具子代理委派与六向验收。** [docs/task/26-12-13-agent-coordination.md](docs/task/26-12-13-agent-coordination.md)
 
 ## 先核实
@@ -55,6 +54,10 @@
 - [ ] **Android 助手设置的思考强度改为只认中枢 `BuildEffortConfig` 投影，移除本地回退推算。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/AssistantSettings.kt` 的 `assistantAllowedEfforts`）
 - [ ] **将思考步骤折叠摘要（单行预览与多行节选）的 Markdown 清洗与截断统一收进核心/中枢管线，删除 Android 端重复解析。**（起点 `helper/sessionproto/preview.go`）
 - [ ] **将执行树节点活跃态（`Ongoing`）及失活分支展示态收敛进中枢投影，移除双端界面层残留的原始状态码解析与色码降级逻辑。**（起点 `hub/chat/agent_tree.go`）
+- [ ] **将 Android 端重复实现的本地文件链接解析、嵌入标记、CSV 解析、扩展名 MIME 映射与 HTML 片段外壳收口至 Go 核心 `hub/mobile` 统一提供。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/FileUrlPath.kt`）
+- [ ] **将 Windows 端嵌入与音视频卡片从源文本改写合成代码块迁移为 `mygo/ui/markdown` 原生块渲染，避免选中复制泄露内部围栏标记。**（起点 `windows/internal/ui/chatview/richblocks.go`）
+- [ ] **为 Android `ImageStore` 补充本地文件直读路径并优化 `HtmlPreviewPage` 主题切换复用现有 WebView，避免大图 Base64 内存放大与切主题重读磁盘。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ArchivePreviewPage.kt`）
+- [ ] **将 Windows 产物文档图片缓存 `docImageCache` 统一收口到 `chatview.ImageStore`。**（起点 `windows/internal/ui/chatpage/filepreview.go`）
 
 ### 安全、配置与远端连接
 

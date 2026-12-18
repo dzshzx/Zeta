@@ -137,7 +137,7 @@ type Harness struct {
 	AllowAllLocked func() bool
 	// Artifacts 列出会话 session 的可见产物；ReadArtifact 读其中一份的正文
 	Artifacts    func(session string) []sessionproto.ArtifactInfo
-	ReadArtifact func(session, name string) (sessionproto.ArtifactContent, error)
+	ReadArtifact func(session, name, cwd, home string) (sessionproto.ArtifactContent, error)
 	// Swarm 读会话 session 磁盘上的协同工作板，没有工作板时返回 nil
 	Swarm func(session string) *sessionproto.SwarmSnapshot
 	// AgentTree 读会话 session 磁盘上的多代理执行树快照（includeMessages 为假时跳过常规消息正文与已读位）；无子节点时返回 nil

@@ -12,8 +12,21 @@ import java.io.File
 
 class NoAppToOpenException(cause: Throwable) : Exception(cause)
 
+class ApkOpenBlockedException : Exception("apk direct open is blocked")
+
+internal fun errorReason(err: Throwable): String =
+    err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
+
 object FileExport {
     private const val BUFFER_BYTES = 32 * 1024
+    private const val APK_MIME = "application/vnd.android.package-archive"
+
+    fun isApk(fileName: String, mime: String? = null): Boolean {
+        val cleanMime = mime?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        if (cleanMime == APK_MIME) return true
+        val base = fileName.substringBefore('#').substringBefore('?').trim().lowercase()
+        return base.endsWith(".apk")
+    }
 
     fun normalizeMimeType(mime: String?, fileName: String = ""): String {
         val clean = mime?.substringBefore(';')?.trim()?.lowercase().orEmpty()
@@ -42,9 +55,32 @@ object FileExport {
             "pdf" -> "application/pdf"
             "md",
             "markdown" -> "text/markdown"
+            "csv" -> "text/csv"
+            "tsv" -> "text/tab-separated-values"
+            "mp3" -> "audio/mpeg"
+            "wav" -> "audio/wav"
+            "m4a" -> "audio/mp4"
+            "aac" -> "audio/aac"
+            "ogg" -> "audio/ogg"
+            "flac" -> "audio/flac"
+            "opus" -> "audio/opus"
+            "weba" -> "audio/webm"
+            "mp4",
+            "m4v" -> "video/mp4"
+            "webm" -> "video/webm"
+            "mov" -> "video/quicktime"
+            "mkv" -> "video/x-matroska"
+            "ogv" -> "video/ogg"
+            "zip" -> "application/zip"
+            "tar" -> "application/x-tar"
+            "gz",
+            "tgz" -> "application/gzip"
+            "apk" -> APK_MIME
+            "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
             "txt",
             "log",
-            "csv",
             "yaml",
             "yml" -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "text/plain"
             else -> {
@@ -106,19 +142,30 @@ object FileExport {
         context.startActivity(chooser)
     }
 
-    fun openWithOtherApp(context: Context, file: File, mime: String?): Result<Unit> = runCatching {
+    fun openWithOtherApp(
+        context: Context,
+        file: File,
+        mime: String?,
+        chooserTitle: String = file.name,
+    ): Result<Unit> = runCatching {
         require(file.isFile) { "file missing: ${file.absolutePath}" }
+        if (isApk(file.name, mime)) throw ApkOpenBlockedException()
         val resolvedMime = normalizeMimeType(mime, file.name)
+        if (isApk(file.name, resolvedMime)) throw ApkOpenBlockedException()
         val uri = FileProvider.getUriForFile(context, AppVariant.current.authority("images"), file)
         val view =
             Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, resolvedMime)
                 clipData = ClipData.newUri(context.contentResolver, file.name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        val chooser =
+            Intent.createChooser(view, chooserTitle).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         try {
-            context.startActivity(view)
+            context.startActivity(chooser)
         } catch (err: ActivityNotFoundException) {
             throw NoAppToOpenException(err)
         }

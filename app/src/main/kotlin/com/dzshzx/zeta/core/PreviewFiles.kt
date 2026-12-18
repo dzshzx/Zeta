@@ -12,17 +12,59 @@ import kotlin.concurrent.withLock
 /** 在应用内直接预览 HTML / PDF 的默认文件大小上限（30 MiB），超限时提示用户下载到本地。 */
 const val MAX_PREVIEW_FILE_BYTES: Long = 30L * 1024 * 1024
 
+internal data class BoundedTextRead(
+    val text: String,
+    val truncated: Boolean,
+    val totalBytes: Long,
+)
+
+/** 在不破坏 UTF-8 多字节字符边界的前提下，按 [maxBytes] 上限流式读取本地文本文件。 */
+internal fun readFileTextBounded(
+    file: File,
+    maxBytes: Int = HubFileOps.DEFAULT_TEXT_READ_BYTES.toInt(),
+): BoundedTextRead {
+    val limit = maxBytes.coerceAtLeast(0)
+    val totalBytes = file.length()
+    val buf = ByteArray(limit + 1)
+    var read = 0
+    file.inputStream().use { input ->
+        while (read < buf.size) {
+            val n = input.read(buf, read, buf.size - read)
+            if (n < 0) break
+            read += n
+        }
+    }
+    val truncated = read > limit
+    var end = minOf(read, limit)
+    if (truncated) {
+        while (end > 0 && (buf[end].toInt() and 0xc0) == 0x80) end--
+    }
+    return BoundedTextRead(
+        text = String(buf, 0, end, Charsets.UTF_8),
+        truncated = truncated,
+        totalBytes = totalBytes,
+    )
+}
+
 /** 点击聊天里的 `file://` 链接并在 `files.stat` 之后决定打开或下载的分类动作。 */
 sealed interface FileOpenAction {
     data object Directory : FileOpenAction
 
     data object Image : FileOpenAction
 
+    data object Audio : FileOpenAction
+
+    data object Video : FileOpenAction
+
     data object Document : FileOpenAction
+
+    data object Csv : FileOpenAction
 
     data object Html : FileOpenAction
 
     data object Pdf : FileOpenAction
+
+    data object Archive : FileOpenAction
 
     data class ConfirmDownload(val tooLargeForPreview: Boolean) : FileOpenAction
 }
@@ -38,8 +80,15 @@ internal fun classifyFileClickAction(kind: String, size: Long): FileOpenAction {
         ArtifactKind.SVG ->
             if (size <= MAX_PREVIEW_FILE_BYTES) FileOpenAction.Image
             else FileOpenAction.ConfirmDownload(true)
+        ArtifactKind.AUDIO ->
+            if (size <= MAX_PREVIEW_FILE_BYTES) FileOpenAction.Audio
+            else FileOpenAction.ConfirmDownload(true)
+        ArtifactKind.VIDEO ->
+            if (size <= MAX_PREVIEW_FILE_BYTES) FileOpenAction.Video
+            else FileOpenAction.ConfirmDownload(true)
         ArtifactKind.MARKDOWN,
         ArtifactKind.TEXT -> FileOpenAction.Document
+        ArtifactKind.CSV -> FileOpenAction.Csv
         ArtifactKind.HTML ->
             if (size <= MAX_PREVIEW_FILE_BYTES) {
                 FileOpenAction.Html
@@ -52,9 +101,29 @@ internal fun classifyFileClickAction(kind: String, size: Long): FileOpenAction {
             } else {
                 FileOpenAction.ConfirmDownload(tooLargeForPreview = true)
             }
+        ArtifactKind.ARCHIVE -> FileOpenAction.Archive
         else -> FileOpenAction.ConfirmDownload(tooLargeForPreview = false)
     }
 }
+
+private val AudioExtensions = setOf("mp3", "wav", "m4a", "aac", "ogg", "flac", "opus", "weba")
+private val VideoExtensions = setOf("mp4", "webm", "mov", "m4v", "mkv", "ogv")
+private val ImageExtensions =
+    setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "avif", "svg", "ico")
+
+internal fun fileExtensionLower(path: String): String {
+    val clean = path.substringBefore('#').substringBefore('?')
+    val base = clean.substringAfterLast('/').substringAfterLast('\\')
+    return base.substringAfterLast('.', "").lowercase()
+}
+
+internal fun isAudioFilePath(path: String): Boolean = fileExtensionLower(path) in AudioExtensions
+
+internal fun isVideoFilePath(path: String): Boolean = fileExtensionLower(path) in VideoExtensions
+
+internal fun isImageFilePath(path: String): Boolean = fileExtensionLower(path) in ImageExtensions
+
+internal fun isTsvFilePath(path: String): Boolean = fileExtensionLower(path) == "tsv"
 
 /**
  * 安全解析 HTML 相对资源路径：

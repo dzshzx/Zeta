@@ -129,6 +129,7 @@ func paneSessionFn(p *chatPane) func() string {
 func (a *Page) wireStores(list *chatview.Chat, backend, convKey, subagentID string, sessionFn func() string) {
 	list.Images = a.imageStore
 	list.ImageScope = imageScopeFor(backend, convKey, subagentID, sessionFn)
+	list.MermaidCache = a.mermaidCache
 	list.ToolDetails = a.toolDetailStore
 	list.ToolDetailScope = toolDetailScopeFor(backend, subagentID, sessionFn)
 }
@@ -199,7 +200,10 @@ func (a *Page) Sync() {
 		}
 		p.list.OpenImages = func(list []items.Image, index int) { a.openImages(p.list, list, index) }
 		p.list.OnOpenFile = func(path string) { a.openFileLink(p, path) }
-		p.list.OnOpenFileAt = func(path string, line int) { a.openFileAt(p, path, line) }
+		p.list.OnOpenFileAt = func(path string, startLine, endLine int) { a.openFileAt(p, path, startLine, endLine) }
+		p.list.OnOpenEmbed = func(embed sessionproto.WebEmbed) { a.openWebEmbed(p, embed) }
+		p.list.ResolveBase = func() (string, string) { return a.resolveBaseDirs(p) }
+		p.list.RenderMermaid = a.renderMermaidDiagram
 		p.list.NewSVGWebView = a.newSVGWebView
 		p.list.Files = a.images
 		a.wireStores(p.list, c.Backend, c.ConvID, "", paneSessionFn(p))

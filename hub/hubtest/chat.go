@@ -402,6 +402,28 @@ func (d *Devices) Download(_ context.Context, _ sshlink.Host, path, document str
 	return int64(n), err
 }
 
+// DownloadArchiveEntry 见 hub.Files：从测试桩预置的 ArchiveEntries[archive][entry] 读内容。
+func (d *Devices) DownloadArchiveEntry(_ context.Context, _ sshlink.Host, archive, entry string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
+	d.mu.Lock()
+	var data []byte
+	var ok bool
+	if byEntry := d.ArchiveEntries[archive]; byEntry != nil {
+		data, ok = byEntry[entry]
+	}
+	d.mu.Unlock()
+	if !ok {
+		return 0, os.ErrNotExist
+	}
+	if limit > 0 && int64(len(data)) > limit {
+		return 0, hostlink.ErrTooLarge
+	}
+	n, err := dst.Write(data)
+	if progress != nil {
+		progress(int64(n))
+	}
+	return int64(n), err
+}
+
 func (l *ChatLink) pushes() int64 {
 	return l.pushed.Load()
 }

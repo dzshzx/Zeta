@@ -67,7 +67,10 @@ func TestRewriteConversationLinks(t *testing.T) {
 }
 
 func TestRewriteConversationLinksNoMatchKeepsOriginal(t *testing.T) {
-	src := "普通文本与 `[代码](conversation://deadbeef)` 不变"
+	src := "普通文本与 `[代码](conversation://deadbeef)`、[文件](out/a.zip) 及 ![[内链](conversation://deadbeef)](out/a.png) 不变"
+	if ids := ExtractConversationLinkIDs(src); len(ids) != 0 {
+		t.Fatalf("ExtractConversationLinkIDs = %v, want empty", ids)
+	}
 	got, links := RewriteConversationLinks(src, func(string) bool { return false })
 	if got != src || links != nil {
 		t.Fatalf("got=(%q, %+v), want original with nil links", got, links)

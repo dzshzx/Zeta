@@ -37,6 +37,7 @@ func TestImageFileName(t *testing.T) {
 	}{
 		{"会话记录里的", "", "image/png", stamp + ".png"},
 		{"JPEG 用 jpg", "", "image/jpeg", stamp + ".jpg"},
+		{"SVG 用 svg", "/tmp/diagram.svg", "image/svg+xml", "diagram.svg"},
 		{"主机上的文件", "/home/me/out/截图 1.jpeg", "image/png", "截图_1.png"},
 		{"相对家目录", "~/a.b.png", "image/png", "a.b.png"},
 		{"没有扩展名", "/tmp/chart", "image/jpeg", "chart.jpg"},
@@ -64,6 +65,8 @@ func TestImageMimeByExt(t *testing.T) {
 		"/a/old.bmp":     "image/bmp",
 		"/a/ios.heic":    "image/heic",
 		"/a/modern.avif": "image/avif",
+		"/a/chart.svg":   "image/svg+xml",
+		"/a/CHART.SVG":   "image/svg+xml",
 		"/a/.png":        "",
 		"/a/..png":       "",
 		"/a.b/c":         "",

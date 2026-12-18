@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -62,8 +63,14 @@ type Chat struct {
 	OpenLink func(url string)
 	// OnOpenFile：回答或文档里的 file:// 链接点了调它；没给时退回复制文件路径。
 	OnOpenFile func(path string)
-	// OnOpenFileAt 处理带行号的文件链接，行号从 1 开始。
-	OnOpenFileAt func(path string, line int)
+	// OnOpenFileAt 处理带行号/行范围的文件链接，行号从 1 开始。
+	OnOpenFileAt func(path string, startLine, endLine int)
+	// OnOpenEmbed 处理交互式小网页嵌入卡片的点击。
+	OnOpenEmbed func(embed sessionproto.WebEmbed)
+	// ResolveBase 返回当前对话的工作目录与主机家目录，供流式链接与行内代码路径解析使用。
+	ResolveBase func() (cwd, home string)
+	// RenderMermaid 将闭合的 Mermaid 图表源码按深浅色离线渲染为 PNG；未提供或失败时自动回退源码框。
+	RenderMermaid func(code string, dark bool) ([]byte, error)
 	// OpenImages：点了图时调它（同一组的图、点的是第几张），由调用方打开看大图（NewViewer）；没给时图点不开。
 	OpenImages func(list []items.Image, index int)
 	// NewSVGWebView：为包含复杂特性的 SVG 创建沙盒预览控件；没给时在看图器中提示并允许用默认应用打开。
@@ -93,6 +100,8 @@ type Chat struct {
 	// Images 与 ImageScope 为可选的跨会话共享图片缓存与作用域键映射；未设置时退化为仅在当前 Chat 内缓存。
 	Images     *ImageStore
 	ImageScope func(items.Image) string
+	// MermaidCache 为可选的跨会话共享 Mermaid 渲染 LRU 缓存；未设置时退化为仅在当前 Chat 内缓存。
+	MermaidCache *MermaidCache
 	// ToolDetails 与 ToolDetailScope 为可选的跨会话已结束工具详情缓存与作用域提供者；未设置或 Scope 为空时仅在当前 Chat 内缓存。
 	ToolDetails     *ToolDetailStore
 	ToolDetailScope func() string
@@ -142,6 +151,7 @@ type Chat struct {
 	outputWatchActive map[string]bool
 	outputWatchQueued bool
 	images            imageCache
+	mermaid           *MermaidCache
 	// allowed 是用户点过「加载图片」的网络图（按缓存键）。
 	allowed map[string]bool
 	// saved 记着各张图（按缓存键）这次存到了本机的哪，右键菜单据此给「在文件夹中显示」。
@@ -169,7 +179,7 @@ const loadAhead = 3
 func New() *Chat {
 	ch := &Chat{open: map[string]*ui.Signal[bool]{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
 		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, outputWatchRefs: map[string]int{}, outputWatchActive: map[string]bool{},
-		marks: map[string]*widget.MarkdownCache{},
+		marks: map[string]*widget.MarkdownCache{}, mermaid: NewMermaidCache(0),
 		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{},
 		wrapFallback: true, scroll: ui.NewScrollState(), streams: map[string]*ui.Signal[string]{}, revision: ui.NewSignal(uint64(0)), hidden: ui.NewSignal(""), pendingRow: -1}
 	ch.turns.dialog = ui.NewSignal[*outline](nil)
@@ -180,23 +190,115 @@ func New() *Chat {
 	noRevealAnim := &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
 	ch.answer.Reveal = noRevealAnim
 	ch.thinking.Reveal = noRevealAnim
-	ch.answer.CodeBlock = CodeBlockHandler(&ch.answer, ch.wrapLines, ch.setWrapLines)
-	ch.thinking.CodeBlock = CodeBlockHandler(&ch.thinking, ch.wrapLines, ch.setWrapLines)
+	answerCode := CodeBlockHandler(&ch.answer, ch.wrapLines, ch.setWrapLines)
+	thinkingCode := CodeBlockHandler(&ch.thinking, ch.wrapLines, ch.setWrapLines)
+	ch.answer.CodeBlock = answerCode
+	ch.thinking.CodeBlock = thinkingCode
 	onLink := func(raw string) {
 		openMarkdownLinkAt(raw, ch.OnOpenFile, ch.OnOpenFileAt, ch.OpenConversation, ch.OpenLink)
 	}
+	codeLink := func(code string) (string, bool) {
+		cwd, home := ch.resolveBase()
+		return sessionproto.ResolveCodeLink(code, cwd, home)
+	}
 	ch.answer.OnLink = onLink
 	ch.thinking.OnLink = onLink
+	ch.answer.CodeLink = codeLink
+	ch.thinking.CodeLink = codeLink
 	ch.answer.LinkMenu = MarkdownLinkMenu
 	ch.thinking.LinkMenu = MarkdownLinkMenu
 	ch.prompt.ShareSelection = true
 	ch.prompt.Theme = &ch.answerTheme
 	ch.prompt.OnLink = onLink
+	ch.prompt.CodeLink = codeLink
 	ch.prompt.LinkMenu = MarkdownLinkMenu
 	ch.answer.ShareSelection = true
 	setMath(&ch.answer, &ch.answerTheme, answerMathScale)
 	setMath(&ch.thinking, &ch.thinkingTheme, thinkingMathScale)
+	openMermaid := func(png []byte, name string) {
+		if ch.OpenImages != nil && len(png) > 0 {
+			ch.OpenImages([]items.Image{mermaidInlineImage(png, name)}, 0)
+		}
+	}
+	loadChatMDImage := func(rawURL string) (ui.ImageSource, error) {
+		if ch.LoadMarkdownImage == nil {
+			return nil, errNoLoader
+		}
+		target := rawURL
+		if ft, ok := sessionproto.ParseFileURL(rawURL); ok {
+			target = ft.Path
+		}
+		data, err := ch.LoadMarkdownImage(target)
+		if err != nil {
+			return nil, err
+		}
+		if sessionproto.IsSVG(data) {
+			return ui.ParseSVG(data)
+		}
+		return ui.DecodeBitmap(data)
+	}
+	ch.answer.LoadImage = loadChatMDImage
+	ch.thinking.LoadImage = loadChatMDImage
+	renderMermaid := func(code string, dark bool) ([]byte, error) {
+		if ch.RenderMermaid == nil {
+			return nil, errNoLoader
+		}
+		return ch.RenderMermaid(code, dark)
+	}
+	baseHooks := richBlockHooks{
+		getWrap:     ch.wrapLines,
+		setWrap:     ch.setWrapLines,
+		resolveBase: ch.resolveBase,
+		onOpenFile: func(p string) {
+			if ch.OnOpenFile != nil {
+				ch.OnOpenFile(p)
+			}
+		},
+		onOpenEmbed: func(e sessionproto.WebEmbed) {
+			if ch.OnOpenEmbed != nil {
+				ch.OnOpenEmbed(e)
+			}
+		},
+		hasMermaid:    func() bool { return ch.RenderMermaid != nil },
+		renderMermaid: renderMermaid,
+		openMermaid:   openMermaid,
+		getMermaidCache: func() *MermaidCache {
+			if ch.MermaidCache != nil {
+				return ch.MermaidCache
+			}
+			return ch.mermaid
+		},
+		now: func() time.Time {
+			if ch.Now != nil {
+				return ch.Now()
+			}
+			return time.Now()
+		},
+		allowCarousel: true,
+		loadImage:     loadChatMDImage,
+	}
+	answerHooks := baseHooks
+	answerHooks.opts = &ch.answer
+	answerHooks.fallbackCode = answerCode
+	installRichCodeBlocks(&ch.answer, answerHooks)
+
+	thinkingHooks := baseHooks
+	thinkingHooks.opts = &ch.thinking
+	thinkingHooks.fallbackCode = thinkingCode
+	installRichCodeBlocks(&ch.thinking, thinkingHooks)
 	return ch
+}
+
+func (ch *Chat) resolveBase() (string, string) {
+	if ch.ResolveBase != nil {
+		return ch.ResolveBase()
+	}
+	return "", ""
+}
+
+func (ch *Chat) prepareDisplay(src string, streaming bool) string {
+	cwd, home := ch.resolveBase()
+	return prepareMarkdownDisplay(src, cwd, home, streaming)
 }
 
 // Items 返回现在显示的条目。

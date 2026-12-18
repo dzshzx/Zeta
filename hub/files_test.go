@@ -73,4 +73,38 @@ func TestHubFileClientStatReadAndDownload(t *testing.T) {
 	if _, err := fc.ReadBytes(context.Background(), "/home/box/report.pdf", 4); !errors.Is(err, hostlink.ErrTooLarge) {
 		t.Fatalf("expected ErrTooLarge, got %v", err)
 	}
+
+	f.devices.ArchiveEntries = map[string]map[string][]byte{
+		"/home/box/pkg.zip": {"src/a.go": []byte("package a\n")},
+	}
+	f.devices.Handle("files.archive_ls", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		return json.Marshal(coreapi.ArchiveListing{
+			Path: c.Str("path"), Format: "zip", Total: 1,
+			Entries: []coreapi.ArchiveEntry{{Path: "src/a.go", Size: 10, Kind: coreapi.ArtifactText, Mime: "text/plain; charset=utf-8"}},
+		})
+	})
+	archList, err := fc.ListArchive(context.Background(), "/home/box/pkg.zip")
+	if err != nil || archList.Format != "zip" || len(archList.Entries) != 1 || archList.Entries[0].Path != "src/a.go" {
+		t.Fatalf("ListArchive: %+v %v", archList, err)
+	}
+	entryBytes, err := fc.ReadArchiveEntry(context.Background(), "/home/box/pkg.zip", "src/a.go", 0)
+	if err != nil || string(entryBytes) != "package a\n" {
+		t.Fatalf("ReadArchiveEntry: %q %v", entryBytes, err)
+	}
+	entryDest := filepath.Join(t.TempDir(), "extracted", "a.go")
+	if n, err := fc.DownloadArchiveEntryTo(context.Background(), "/home/box/pkg.zip", "src/a.go", entryDest, 0, nil); err != nil || n != 10 {
+		t.Fatalf("DownloadArchiveEntryTo: n=%d err=%v", n, err)
+	}
+	if _, err := fc.ReadArchiveEntry(context.Background(), "/home/box/pkg.zip", "src/a.go", 3); !errors.Is(err, hostlink.ErrTooLarge) {
+		t.Fatalf("expected ErrTooLarge on archive entry, got %v", err)
+	}
+
+	// 写入失败时自动清理临时 .part 文件
+	failDir := filepath.Join(t.TempDir(), "faildl")
+	if _, err := fc.DownloadTo(context.Background(), "/home/box/report.pdf", filepath.Join(failDir, "report.pdf"), 4, nil); !errors.Is(err, hostlink.ErrTooLarge) {
+		t.Fatalf("expected ErrTooLarge on DownloadTo, got %v", err)
+	}
+	if leftovers, _ := os.ReadDir(failDir); len(leftovers) != 0 {
+		t.Fatalf("failed DownloadTo left temp files: %+v", leftovers)
+	}
 }

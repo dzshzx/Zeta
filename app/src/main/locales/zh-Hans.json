@@ -11233,5 +11233,191 @@
   "notifyLimitReachedSummary": "删除任意设备上的旧规则后可继续添加。",
   "@notifyLimitReachedSummary": {
     "description": "通知触发规则达到全局上限提示卡片的补充说明。"
+  },
+  "filePreviewLineSingle": "第 {line} 行",
+  "@filePreviewLineSingle": {
+    "description": "代码预览页定位到单行时顶栏副标题显示。",
+    "placeholders": {
+      "line": {
+        "type": "int"
+      }
+    }
+  },
+  "filePreviewLineRange": "第 {start}–{end} 行",
+  "@filePreviewLineRange": {
+    "description": "代码预览页定位到多行范围时顶栏副标题显示。",
+    "placeholders": {
+      "start": {
+        "type": "int"
+      },
+      "end": {
+        "type": "int"
+      }
+    }
+  },
+  "filePreviewAudioBadge": "音频",
+  "@filePreviewAudioBadge": {
+    "description": "音频媒体卡片与产物角标文字。"
+  },
+  "filePreviewVideoBadge": "视频",
+  "@filePreviewVideoBadge": {
+    "description": "视频媒体卡片与产物角标文字。"
+  },
+  "filePreviewPlay": "播放",
+  "@filePreviewPlay": {
+    "description": "应用内音视频播放器的播放按钮描述。"
+  },
+  "filePreviewPause": "暂停",
+  "@filePreviewPause": {
+    "description": "应用内音视频播放器的暂停按钮描述。"
+  },
+  "filePreviewMediaLoadFailed": "无法播放此媒体文件",
+  "@filePreviewMediaLoadFailed": {
+    "description": "应用内音视频播放器无法解码或加载时的错误提示。"
+  },
+  "markdownMermaidTitle": "Mermaid 图表",
+  "@markdownMermaidTitle": {
+    "description": "Markdown 中 Mermaid 图表卡片的标题。"
+  },
+  "markdownMermaidShowSource": "查看源码",
+  "@markdownMermaidShowSource": {
+    "description": "Mermaid 图表卡片右上角切换为源码视图的按钮描述。"
+  },
+  "markdownMermaidShowDiagram": "查看图表",
+  "@markdownMermaidShowDiagram": {
+    "description": "Mermaid 图表卡片右上角切回图表渲染视图的按钮描述。"
+  },
+  "markdownMermaidRendering": "正在渲染图表…",
+  "@markdownMermaidRendering": {
+    "description": "Mermaid 图表离线渲染期间的占位提示。"
+  },
+  "markdownCarouselTitle": "轮播卡片",
+  "@markdownCarouselTitle": {
+    "description": "Markdown 轮播块卡片的标题。"
+  },
+  "markdownCarouselPrev": "上一页",
+  "@markdownCarouselPrev": {
+    "description": "轮播卡片上一页按钮的无障碍描述。"
+  },
+  "markdownCarouselNext": "下一页",
+  "@markdownCarouselNext": {
+    "description": "轮播卡片下一页按钮的无障碍描述。"
+  },
+  "markdownCarouselCounter": "{current} / {total}",
+  "@markdownCarouselCounter": {
+    "description": "轮播卡片当前页码与总页数指示。",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "thirdPartyMermaidNote": "离线渲染对话与文档中的 Mermaid 图表",
+  "@thirdPartyMermaidNote": {
+    "description": "设置「开源许可」页中内置 Mermaid.js 资源的用途说明。"
+  },
+  "markdownInteractiveEmbed": "交互图表",
+  "@markdownInteractiveEmbed": {
+    "description": "聊天流中交互式小网页嵌入卡片的徽标与标题。"
+  },
+  "markdownInteractiveEmbedOpen": "点击在沙盒中打开",
+  "@markdownInteractiveEmbedOpen": {
+    "description": "聊天流中交互式小网页嵌入卡片的副标题提示。"
+  },
+  "filePreviewExternalCdnOnly": "已放行常用前端库，其余外站已拦截",
+  "@filePreviewExternalCdnOnly": {
+    "description": "沙盒 HTML 预览默认开启白名单公共 CDN 放行时的顶栏副标题。"
+  },
+  "filePreviewCsvBadge": "表格",
+  "@filePreviewCsvBadge": {
+    "description": "产物卡片与预览入口的 CSV/TSV 表格角标。"
+  },
+  "filePreviewModeTable": "表格",
+  "@filePreviewModeTable": {
+    "description": "CSV/TSV 预览处于表格模式时的顶栏副标题。"
+  },
+  "filePreviewSwitchToTable": "切换到表格视图",
+  "@filePreviewSwitchToTable": {
+    "description": "CSV/TSV 源码视图切回固定表头表格的按钮描述。"
+  },
+  "filePreviewCsvEmpty": "表格为空",
+  "@filePreviewCsvEmpty": {
+    "description": "CSV/TSV 文件无内容时的空状态提示。"
+  },
+  "filePreviewCsvRowsMeta": "{rows} 行 · {cols} 列",
+  "@filePreviewCsvRowsMeta": {
+    "description": "CSV/TSV 表格视图顶栏的行列统计副标题。",
+    "placeholders": {
+      "rows": {
+        "type": "int"
+      },
+      "cols": {
+        "type": "int"
+      }
+    }
+  },
+  "filePreviewArchiveBadge": "压缩包",
+  "@filePreviewArchiveBadge": {
+    "description": "压缩包产物与预览角标。"
+  },
+  "filePreviewArchiveEmpty": "压缩包为空",
+  "@filePreviewArchiveEmpty": {
+    "description": "压缩包内没有条目时的提示。"
+  },
+  "filePreviewArchiveCount": "{count} 项",
+  "@filePreviewArchiveCount": {
+    "description": "压缩包目录预览页的条目总数副标题。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "filePreviewArchiveTruncated": "仅显示前 {shown} 项（共 {total} 项）",
+  "@filePreviewArchiveTruncated": {
+    "description": "压缩包条目超过展示上限时的提示条。",
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "filePreviewArchiveDownloadAll": "下载整个压缩包",
+  "@filePreviewArchiveDownloadAll": {
+    "description": "压缩包目录浏览页顶部按钮，用于下载完整压缩包。"
+  },
+  "filePreviewArchiveParentDir": "返回上一级",
+  "@filePreviewArchiveParentDir": {
+    "description": "压缩包目录浏览页子目录中返回上一级目录的行文字。"
+  },
+  "fileOpenDirectAction": "直接打开",
+  "@fileOpenDirectAction": {
+    "description": "二进制文件弹窗中下载至受管缓存并用系统应用选择器直接打开的按钮。"
+  },
+  "fileSaveAsAction": "另存为",
+  "@fileSaveAsAction": {
+    "description": "二进制文件弹窗中另存到设备本地位置的按钮。"
+  },
+  "fileOpenApkBlocked": "为防误触安装，APK 文件不支持直接打开，请使用另存为",
+  "@fileOpenApkBlocked": {
+    "description": "尝试直接打开 APK 安装包时的拦截提示。"
+  },
+  "filePreviewArchiveEntryTooLargeSummary": "“{name}”（{size}）超过单文件 30 MiB 解压上限，请下载整个压缩包后在本地查看。",
+  "@filePreviewArchiveEntryTooLargeSummary": {
+    "description": "压缩包内单个文件超过 30 MiB 解压上限时，提示用户下载整个压缩包的弹窗说明。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
   }
 }

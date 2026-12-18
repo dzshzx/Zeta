@@ -360,6 +360,15 @@ internal object ThirdParty {
                     files = listOf(APP_SOURCES + "ui/components/miuix/ZetaIcons.kt"),
                 ),
                 Component(
+                    name = "Mermaid",
+                    version = "13.0.0",
+                    license = "MIT",
+                    url = "https://github.com/mermaid-js/mermaid",
+                    copyright = listOf("Copyright (c) 2014 - 2026 Knut Sveidqvist"),
+                    note = Strings.thirdPartyMermaidNote(),
+                    files = listOf("app/src/main/assets/mermaid/mermaid.min.js"),
+                ),
+                Component(
                     name = Strings.thirdPartyRatexRust(),
                     version = Strings.thirdPartyWithRatex(RATEX_VERSION),
                     license = "Apache-2.0 AND MIT AND Unicode-3.0",

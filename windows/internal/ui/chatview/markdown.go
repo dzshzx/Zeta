@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/mathtex"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -93,17 +94,25 @@ type Document struct {
 	SetWrapLines func(bool)
 	// OnOpenFile：文档里的 file:// 链接点了调它；未提供时退回复制文件路径。
 	OnOpenFile         func(path string)
-	OnOpenFileAt       func(path string, line int)
+	OnOpenFileAt       func(path string, startLine, endLine int)
 	OnOpenConversation func(id string)
+	OnOpenEmbed        func(embed sessionproto.WebEmbed)
+	ResolveBase        func() (cwd, home string)
+	LoadImage          func(url string) (ui.ImageSource, error)
+	OnOpenImage        func(url string)
+	RenderMermaid      func(code string, dark bool) ([]byte, error)
+	OnOpenMermaidImage func(pngBytes []byte, name string)
+	MermaidCache       *MermaidCache
 	// Compact 为真时使用紧凑正文（SizeBodyS，标题与正文同字号、仅加粗），供计划审批卡片等窄弹窗使用。
 	Compact bool
 
 	opts         markdown.Options
 	theme        markdown.Theme
+	mermaid      *MermaidCache
 	wrapFallback bool
 }
 
-func openDocumentLink(view *markdown.ViewElement, raw string, openFile func(string), openAt func(string, int), openConversation func(string)) {
+func openDocumentLink(view *markdown.ViewElement, raw string, openFile func(string), openAt func(string, int, int), openConversation func(string)) {
 	if strings.HasPrefix(raw, "#") {
 		if view != nil {
 			view.ScrollToAnchor(raw)
@@ -115,12 +124,82 @@ func openDocumentLink(view *markdown.ViewElement, raw string, openFile func(stri
 
 // NewDocument 建一个。
 func NewDocument() *Document {
-	d := &Document{wrapFallback: true}
+	d := &Document{wrapFallback: true, mermaid: NewMermaidCache(0)}
 	d.opts.Theme = &d.theme
-	d.opts.CodeBlock = CodeBlockHandler(&d.opts, d.wrapLines, d.setWrapLines)
+	codeHandler := CodeBlockHandler(&d.opts, d.wrapLines, d.setWrapLines)
+	d.opts.CodeBlock = codeHandler
 	d.opts.LinkMenu = MarkdownLinkMenu
+	d.opts.CodeLink = func(code string) (string, bool) {
+		cwd, home := d.resolveBase()
+		return sessionproto.ResolveCodeLink(code, cwd, home)
+	}
 	setMath(&d.opts, &d.theme, answerMathScale)
+	prevBlock := d.opts.Block
+	d.opts.Block = func(doc *parser.Document, i int) bool {
+		if prevBlock != nil && prevBlock(doc, i) {
+			return true
+		}
+		return standaloneImageBlock(doc, i, &d.opts, func(u string) {
+			if d.OnOpenImage != nil {
+				d.OnOpenImage(u)
+			}
+		})
+	}
+	installRichCodeBlocks(&d.opts, richBlockHooks{
+		opts:         &d.opts,
+		fallbackCode: codeHandler,
+		getWrap:      d.wrapLines,
+		setWrap:      d.setWrapLines,
+		resolveBase:  d.resolveBase,
+		onOpenFile: func(p string) {
+			if d.OnOpenFile != nil {
+				d.OnOpenFile(p)
+			}
+		},
+		onOpenEmbed: func(e sessionproto.WebEmbed) {
+			if d.OnOpenEmbed != nil {
+				d.OnOpenEmbed(e)
+			}
+		},
+		hasMermaid: func() bool { return d.RenderMermaid != nil },
+		renderMermaid: func(code string, dark bool) ([]byte, error) {
+			if d.RenderMermaid != nil {
+				return d.RenderMermaid(code, dark)
+			}
+			return nil, errNoLoader
+		},
+		openMermaid: func(png []byte, name string) {
+			if d.OnOpenMermaidImage != nil {
+				d.OnOpenMermaidImage(png, name)
+			}
+		},
+		getMermaidCache: func() *MermaidCache {
+			if d.MermaidCache != nil {
+				return d.MermaidCache
+			}
+			return d.mermaid
+		},
+		allowCarousel: true,
+		loadImage: func(u string) (ui.ImageSource, error) {
+			if d.LoadImage != nil {
+				return d.LoadImage(u)
+			}
+			return nil, errNoLoader
+		},
+		onOpenImage: func(u string) {
+			if d.OnOpenImage != nil {
+				d.OnOpenImage(u)
+			}
+		},
+	})
 	return d
+}
+
+func (d *Document) resolveBase() (string, string) {
+	if d.ResolveBase != nil {
+		return d.ResolveBase()
+	}
+	return "", ""
 }
 
 func (d *Document) wrapLines() bool {
@@ -143,13 +222,15 @@ func (d *Document) View(text string) ui.Element {
 	d.opts.OnLink = func(raw string) {
 		openDocumentLink(view, raw, d.OnOpenFile, d.OnOpenFileAt, d.OnOpenConversation)
 	}
+	d.opts.LoadImage = d.LoadImage
 	d.opts.WrapCode = d.wrapLines()
 	if d.Compact {
 		styleCompactMarkdown(&d.theme)
 	} else {
 		styleMarkdown(&d.theme, nil)
 	}
-	view = markdown.View(mathtex.Source(text), &d.opts)
+	cwd, home := d.resolveBase()
+	view = markdown.View(mathtex.Source(prepareMarkdownDisplay(text, cwd, home, false)), &d.opts)
 	return view.Element
 }
 

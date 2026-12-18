@@ -42,7 +42,15 @@ func TestStatFileClassifiesFormats(t *testing.T) {
 		{"chart.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>`), sessionproto.ArtifactSVG},
 		{"notes.md", []byte("# Title\nBody"), sessionproto.ArtifactMarkdown},
 		{"plain.txt", []byte("hello world"), sessionproto.ArtifactText},
+		{"data.csv", []byte("a,b\n1,2\n"), sessionproto.ArtifactCSV},
+		{"data.tsv", []byte("a\tb\n1\t2\n"), sessionproto.ArtifactCSV},
+		{"gbk.csv", []byte{0xd6, 0xd0, 0xce, 0xc4, ',', '1', '\n'}, sessionproto.ArtifactCSV},
+		{"clip.mp3", []byte{0xff, 0xfb, 0x90, 0x00, 0x00}, sessionproto.ArtifactAudio},
+		{"clip.mp4", []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'}, sessionproto.ArtifactVideo},
+		{"pkg.zip", []byte{'P', 'K', 3, 4, 0, 0, 0xff}, sessionproto.ArtifactArchive},
+		{"pkg.tar.gz", []byte{0x1f, 0x8b, 0x08, 0x00, 0x00}, sessionproto.ArtifactArchive},
 		{"sheet.xlsx", []byte{'P', 'K', 3, 4, 0, 0, 0xff}, sessionproto.ArtifactBinary},
+		{"app.apk", []byte{'P', 'K', 3, 4, 0, 0, 0xff}, sessionproto.ArtifactBinary},
 	}
 
 	for _, tc := range cases {

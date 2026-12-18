@@ -58,8 +58,12 @@ internal constructor(
 
 @Immutable
 class MarkdownCodeBlock
-internal constructor(override val start: Int, val language: String?, val code: String) :
-    MarkdownTextBlock {
+internal constructor(
+    override val start: Int,
+    val language: String?,
+    val code: String,
+    val closed: Boolean = true,
+) : MarkdownTextBlock {
     override val text: AnnotatedString = AnnotatedString(code)
     override val maths: List<InlineMath>
         get() = emptyList()
@@ -140,3 +144,40 @@ internal constructor(
 ) : MarkdownBlock
 
 @Immutable class MarkdownRule internal constructor(override val start: Int) : MarkdownBlock
+
+/** Markdown 内的 `carousel` 四反引号轮播块：每页是一组普通 Markdown 块（支持嵌套代码块与图片）。 */
+@Immutable
+class MarkdownCarousel
+internal constructor(
+    override val start: Int,
+    val slides: List<List<MarkdownBlock>>,
+) : MarkdownBlock
+
+/** 独立段落中的本地/产物图片（产物文档与轮播页直接渲染光栅图与 SVG）。 */
+@Immutable
+class MarkdownImageBlock
+internal constructor(
+    override val start: Int,
+    val path: String,
+    val alt: String = "",
+) : MarkdownBlock
+
+/** 聊天流中指向本地音视频的 `![说明](路径)` 拆出的紧凑媒体卡片。 */
+@Immutable
+class MarkdownMediaBlock
+internal constructor(
+    override val start: Int,
+    val path: String,
+    val caption: String = "",
+    val isVideo: Boolean = false,
+) : MarkdownBlock
+
+/** 交互式小网页嵌入卡片（来自 `<agent-embed ...>` 或 Codex `visualize` 标记）。 */
+@Immutable
+class MarkdownEmbedBlock
+internal constructor(
+    override val start: Int,
+    val path: String,
+    val title: String = "",
+    val isFragment: Boolean = false,
+) : MarkdownBlock

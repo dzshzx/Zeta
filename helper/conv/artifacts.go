@@ -22,5 +22,5 @@ func (c *Conversation) readArtifact(name string) (sessionproto.ArtifactContent, 
 	if c.session == "" || read == nil {
 		return sessionproto.ArtifactContent{}, locales.Err("errNoArtifacts")
 	}
-	return read(c.session, name)
+	return read(c.session, name, c.cwd, c.deps.Store.Home)
 }

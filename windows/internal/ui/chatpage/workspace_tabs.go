@@ -49,6 +49,8 @@ func workspaceTabIcon(kind, path string) *ui.SVG {
 		return widget.IconPulse
 	case wsWeb:
 		return widget.IconGlobe
+	case wsArchive:
+		return widget.IconFileArchive
 	}
 	return chatview.FileIcon(path)
 }

@@ -7,6 +7,7 @@
 //	usage [...]          多工具用量统计、周期估算与跨机同步
 //	switch [...]         统一管理 claude / codex / agy 账号与中转冷切换
 //	file-asset <文档> <资源>  仅在文档目录内打开 HTML 资源，直接输出原始字节
+//	archive-entry <压缩包> <条目> [<上限>] 流式解压压缩包内的单个常规文件条目，直接输出原始字节
 //	phone-mcp <包名> [<标识>] 把标准输入输出接到这个包的 Zeta 手机工具（MCP），要 root
 //	host-run [参数] -- [CLI 参数] 独立托管守护进程，负责管理单个 CLI 或进程内桥接的生命周期与 host.sock，见 helper/host
 //	serve                常驻连接：一行一个 JSON 的请求和推送，除 ping 外都转给核心，见 serve.go
@@ -27,6 +28,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -52,7 +54,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/usagestats"
 )
 
-const usageText = "usage: session-start | file-asset <document> <asset>" +
+const usageText = "usage: session-start | file-asset <document> <asset> | archive-entry <archive> <entry> [<limit>]" +
 	" | usage [...] | switch [...]" +
 	" | phone-mcp <package> [<client key>] | phone-use | host-run [flags] -- [args] | serve | core"
 
@@ -184,6 +186,26 @@ func runWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			}
 			if err := files.WriteHTMLAsset(stdout, args[1], args[2]); err != nil {
 				fmt.Fprintln(stderr, files.AssetErrorText(err))
+				return 1
+			}
+			return 0
+		case "archive-entry":
+			if len(args) != 3 && len(args) != 4 {
+				fmt.Fprintln(stderr, errUsage)
+				return 1
+			}
+			var limit int64
+			if len(args) == 4 {
+				n, err := strconv.ParseInt(args[3], 10, 64)
+				if err != nil || n <= 0 {
+					fmt.Fprintln(stderr, errUsage)
+					return 1
+				}
+				limit = n
+			}
+			e := harness.NewEnv()
+			if err := files.WriteArchiveEntry(stdout, e.ExpandUser, args[1], args[2], limit); err != nil {
+				fmt.Fprintln(stderr, files.ArchiveErrorText(err))
 				return 1
 			}
 			return 0

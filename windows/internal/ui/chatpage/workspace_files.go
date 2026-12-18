@@ -157,7 +157,7 @@ func (a *Page) loadWorkspaceDir(p *chatPane, t *workspaceTab, dir string) {
 			d.loading = false
 			f.revision++
 			if err != nil {
-				d.problem = formatFileOpenError(dir, err)
+				d.problem = fileReplyErrorText(dir, err, true)
 				return
 			}
 			d.content = listing
@@ -207,35 +207,39 @@ func (f *workspaceFiles) rows() []workspaceFileRow {
 	return rows
 }
 
-func (a *Page) workspaceTreeRow(p *chatPane, t *workspaceTab, r workspaceFileRow, activate func(workspaceFileRow)) {
+type fileTreeRowSpec struct {
+	name, tooltip string
+	indent        int
+	rightPad      float32
+	folder, open  bool
+	notice, retry bool
+	meta          string
+	onClick       func()
+	contextMenu   func(*ui.Menu)
+}
+
+func fileTreeRow(spec fileTreeRowSpec) {
 	k := widget.Of()
 	var row ui.Element
-	if r.notice && !r.retry {
+	if spec.notice && !spec.retry {
 		row = ui.Row()
 	} else {
-		row = ui.ButtonBase().Label(r.name).FocusRingOffset(-2)
+		row = ui.ButtonBase().Label(spec.name).FocusRingOffset(-2)
 		widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(row)
-		row.OnClick(viewstate.Action(func() { activate(r) }))
+		if spec.onClick != nil {
+			row.OnClick(viewstate.Action(spec.onClick))
+		}
 	}
-	if !r.notice {
-		row.Tooltip(r.file).ContextMenu(func(m *ui.Menu) {
-			if !r.folder {
-				m.Item(locales.WsFileTab()).OnClick(viewstate.Action(func() { t.files.selected = r.file; t.files.revision++; a.workspaceFile(p, r.file, 0, false) }))
-				m.Separator()
-			}
-			chatview.CopyFilePathItem(m, r.file)
-		})
-	} else {
-		row.Tooltip(r.name)
+	if spec.tooltip != "" {
+		row.Tooltip(spec.tooltip)
 	}
-	indent := min(r.depth, 9) * 14
-	if t.kind == wsReview {
-		indent = min(r.depth, 4) * 10
+	if spec.contextMenu != nil {
+		row.ContextMenu(spec.contextMenu)
 	}
-	row.Style(style.Width(style.Fill), style.Height(workspaceFileRowHeight), style.Align(style.Center), style.Gap(6), style.Padding(0, 6, 0, float32(6+indent))).Children(func() {
-		if r.folder {
+	row.Style(style.Width(style.Fill), style.Height(workspaceFileRowHeight), style.Align(style.Center), style.Gap(6), style.Padding(0, spec.rightPad, 0, float32(6+spec.indent))).Children(func() {
+		if spec.folder {
 			chevron := widget.IconForward
-			if r.open {
+			if spec.open {
 				chevron = widget.IconChevronDown
 			}
 			ui.Icon(chevron).Style(style.Width(12), style.Height(12), style.NoShrink(true), style.TextColor(k.Secondary))
@@ -243,22 +247,55 @@ func (a *Page) workspaceTreeRow(p *chatPane, t *workspaceTab, r workspaceFileRow
 			ui.Box().Style(style.Width(12), style.NoShrink(true))
 		}
 		ink := k.Text
-		if r.notice {
+		if spec.notice {
 			ink = k.Secondary
-			if r.retry {
+			if spec.retry {
 				ui.Icon(widget.IconRefresh).Style(style.Width(14), style.Height(14), style.TextColor(k.Secondary), style.NoShrink(true))
 			}
 		} else {
-			icon := chatview.FileIcon(r.name)
-			if r.folder {
+			icon := chatview.FileIcon(spec.name)
+			if spec.folder {
 				icon = widget.IconFolder
 			}
 			ui.Icon(icon).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(k.Secondary))
 		}
-		workspacePathLabel(r.name, ink)
-		if r.retry {
+		workspacePathLabel(spec.name, ink)
+		if spec.retry {
 			ui.Text(locales.CommonRetry()).Style(style.FontSize(widget.SizeBodyXS), style.NoShrink(true), style.TextColor(k.PrimaryText))
+		} else if spec.meta != "" {
+			widget.NumericMeta(spec.meta, k.Tertiary)
 		}
+	})
+}
+
+func (a *Page) workspaceTreeRow(p *chatPane, t *workspaceTab, r workspaceFileRow, activate func(workspaceFileRow)) {
+	tooltip := r.name
+	var menu func(*ui.Menu)
+	if !r.notice {
+		tooltip = r.file
+		menu = func(m *ui.Menu) {
+			if !r.folder {
+				m.Item(locales.WsFileTab()).OnClick(viewstate.Action(func() { t.files.selected = r.file; t.files.revision++; a.workspaceFile(p, r.file, 0, false) }))
+				m.Separator()
+			}
+			chatview.CopyFilePathItem(m, r.file)
+		}
+	}
+	indent := min(r.depth, 9) * 14
+	if t.kind == wsReview {
+		indent = min(r.depth, 4) * 10
+	}
+	fileTreeRow(fileTreeRowSpec{
+		name:        r.name,
+		tooltip:     tooltip,
+		indent:      indent,
+		rightPad:    6,
+		folder:      r.folder,
+		open:        r.open,
+		notice:      r.notice,
+		retry:       r.retry,
+		onClick:     func() { activate(r) },
+		contextMenu: menu,
 	})
 }
 

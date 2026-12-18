@@ -83,6 +83,15 @@ func TestShellDownloadAsset(t *testing.T) {
 	if _, err := sh.DownloadAsset(t.Context(), program, doc, asset, &dst, 2, nil); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("资源上限未生效：%v", err)
 	}
+
+	dst.Reset()
+	const archive = "/dir/my bundle.zip"
+	const entry = "src/main.go"
+	wantArchive := "archive-entry\n" + archive + "\n" + entry + "\n1024\n"
+	n, err = sh.DownloadArchiveEntry(t.Context(), program, archive, entry, &dst, 1024, nil)
+	if err != nil || dst.String() != wantArchive || n != int64(len(wantArchive)) {
+		t.Fatalf("压缩包条目命令参数不匹配：%q %v", dst.String(), err)
+	}
 }
 
 func TestAssetDownloadErrors(t *testing.T) {
@@ -95,6 +104,9 @@ func TestAssetDownloadErrors(t *testing.T) {
 	}
 	if _, ok := ReplyCode(s.downloadProblem(1, "读取中断")); ok {
 		t.Fatal("传输错误不能归为文件错误")
+	}
+	if err := s.downloadProblem(1, "too_large\n"); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("too_large 未映射为 ErrTooLarge：%v", err)
 	}
 }
 

@@ -83,3 +83,31 @@ val Colors.diffAdded: Color
     get() = if (isDark) Color(0xFF5BC27A) else statusTextColor(StatusTone.Success, this)
 
 val GestureIndicatorColor = Color(0xFF2879FB)
+
+/** 代码语法高亮色板（随深浅色主题切换）：关键词、字符串、注释、数字、类型、函数、注解与代码行跳转标亮底色。 */
+val Colors.syntaxKeyword: Color
+    get() = if (isDark) Color(0xFFC792EA) else Color(0xFF8E24AA)
+
+val Colors.syntaxString: Color
+    get() = if (isDark) Color(0xFF98C379) else Color(0xFF2E7D32)
+
+val Colors.syntaxComment: Color
+    get() = if (isDark) Color(0xFF7F8999) else Color(0xFF6B7280)
+
+val Colors.syntaxNumber: Color
+    get() = if (isDark) Color(0xFFE5A164) else Color(0xFFC25E00)
+
+val Colors.syntaxType: Color
+    get() = if (isDark) Color(0xFF61AFEF) else Color(0xFF0B63CE)
+
+val Colors.syntaxFunction: Color
+    get() = if (isDark) Color(0xFF56B6C2) else Color(0xFF00796B)
+
+val Colors.syntaxAnnotation: Color
+    get() = if (isDark) Color(0xFFE5C07B) else Color(0xFF9A6700)
+
+val Colors.codeLineHighlight: Color
+    get() = tintFill(primary, if (isDark) 0.22f else 0.14f)
+
+val Colors.codeLineHighlightBar: Color
+    get() = primary.copy(alpha = if (isDark) 0.85f else 0.75f)

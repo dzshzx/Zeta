@@ -517,12 +517,19 @@ func (ch *Chat) findFrame() {
 const findAnchor = "zeta-find"
 
 func (f *finder) anchorBlock(d *parser.Document, name string) int {
-	if name != findAnchor || d.Source() != f.marked {
+	if name != findAnchor {
 		return -1
+	}
+	at := f.at
+	if d.Source() != f.marked {
+		at = strings.Index(d.Source(), "<mark><u>")
+		if at < 0 {
+			return -1
+		}
 	}
 	found := -1
 	for i := 1; i < d.Len(); i++ {
-		if b := d.Block(i); b.Start <= f.at && f.at < b.End {
+		if b := d.Block(i); b.Start <= at && at < b.End {
 			found = i
 		}
 	}

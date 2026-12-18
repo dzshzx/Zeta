@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"fmt"
 	"os"
@@ -50,10 +51,45 @@ func TestFileAssetFailureCodes(t *testing.T) {
 	}
 }
 
+func TestArchiveEntrySubcommand(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	archive := dir + "/pkg.zip"
+	f, err := os.Create(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	w, err := zw.Create("a/hello.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.Write([]byte("hello archive"))
+	_ = zw.Close()
+	_ = f.Close()
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"archive-entry", archive, "a/hello.txt"}, &stdout, &stderr); code != 0 || stdout.String() != "hello archive" || stderr.Len() != 0 {
+		t.Fatalf("archive-entry ok: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"archive-entry", archive, "a/hello.txt", "4"}, &stdout, &stderr); code == 0 || strings.TrimSpace(stderr.String()) != "too_large" {
+		t.Fatalf("archive-entry too_large: code=%d stderr=%q", code, stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"archive-entry", archive, "missing.txt"}, &stdout, &stderr); code == 0 || strings.TrimSpace(stderr.String()) != "missing" {
+		t.Fatalf("archive-entry missing: code=%d stderr=%q", code, stderr.String())
+	}
+}
+
 func TestBadArgumentsPrintUsageAndExit1(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	bad := [][]string{
-		{}, {"nope"}, {"list"}, {"history", "/x"}, {"session-start", "x"}, {"file-asset", "/x"}, {"serve", "x"},
+		{}, {"nope"}, {"list"}, {"history", "/x"}, {"session-start", "x"}, {"file-asset", "/x"}, {"archive-entry", "/x"}, {"archive-entry", "/x", "a", "bad"}, {"archive-entry", "/x", "a", "0"}, {"archive-entry", "/x", "a", "-1"}, {"serve", "x"},
 	}
 	for _, args := range bad {
 		var stdout, stderr bytes.Buffer

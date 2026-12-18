@@ -489,6 +489,10 @@ const (
 	ArtifactText     = sessionproto.ArtifactText     // 别的纯文本
 	ArtifactHTML     = sessionproto.ArtifactHTML     // HTML 网页文档
 	ArtifactPDF      = sessionproto.ArtifactPDF      // PDF 文档
+	ArtifactAudio    = sessionproto.ArtifactAudio    // 音频文件
+	ArtifactVideo    = sessionproto.ArtifactVideo    // 视频文件
+	ArtifactCSV      = sessionproto.ArtifactCSV      // CSV / TSV 表格文件
+	ArtifactArchive  = sessionproto.ArtifactArchive  // 压缩包
 	ArtifactBinary   = sessionproto.ArtifactBinary   // 认不出的二进制或其他需下载打开的格式
 )
 

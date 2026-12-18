@@ -84,10 +84,14 @@ type Page struct {
 	// sys 是碰这台电脑的系统的几样（选文件、保存对话框、默认应用、资源管理器，attachments.go）；New 给真的，测试里换掉。
 	sys System
 	// images 是聊天里、看大图里的图碰本机的几样（imagefiles.go），交给各个聊天列表；碰系统也经 sys。
-	images *imageFiles
+	images    *imageFiles
+	tempFiles *imageFiles
+	mermaid   *mermaidRenderer
+	docImages *docImageCache
 	// imageStore 与 toolDetailStore 为跨对话切换复用的字节预算 LRU 不可变缓存（窗口生命周期内有效）。
 
 	imageStore      *chatview.ImageStore
+	mermaidCache    *chatview.MermaidCache
 	toolDetailStore *chatview.ToolDetailStore
 	// viewer 是开着的看大图（盖住整个窗口），没开时为 nil。
 	viewer *chatview.Viewer
@@ -100,7 +104,8 @@ type Page struct {
 	pendingOpenURLs []string
 	toasts          []ui.Toast
 
-	newWebView func(mygo.WebViewOptions) (previewWebView, error)
+	newWebView      func(mygo.WebViewOptions) (previewWebView, error)
+	renderMermaidFn func(code string, dark bool) ([]byte, error)
 }
 
 // New 建聊天页。run 把要等设备的事放到后台，post 把结果交回主线程（窗口的 Update），now 是时钟，shell 是窗口外壳；
@@ -114,7 +119,11 @@ func New(h *hub.Hub, run, post func(func()), now func() time.Time, shell Shell, 
 		shell:           shell,
 		sys:             sys,
 		images:          newImageFiles(tempImages, sys),
+		tempFiles:       newImageFiles(tempFilesDirFor(tempImages), sys),
+		mermaid:         &mermaidRenderer{},
+		docImages:       newDocImageCache(),
 		imageStore:      chatview.NewImageStore(0),
+		mermaidCache:    chatview.NewMermaidCache(0),
 		toolDetailStore: chatview.NewToolDetailStore(0),
 	}
 	a.scope = async.NewScope(async.FromRunPost(func(fn func()) { a.run(fn) }, func(fn func()) { a.post(fn) }))
@@ -171,6 +180,15 @@ func (a *Page) Close() {
 	if a.viewer != nil {
 		a.viewer.Close()
 		a.viewer = nil
+	}
+	if a.mermaid != nil {
+		a.mermaid.close()
+	}
+	if a.mermaidCache != nil {
+		a.mermaidCache.Clear()
+	}
+	if a.docImages != nil {
+		a.docImages.clear()
 	}
 	if a.scope != nil {
 		a.scope.Close()

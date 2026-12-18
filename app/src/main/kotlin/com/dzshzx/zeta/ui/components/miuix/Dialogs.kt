@@ -294,6 +294,9 @@ fun ConfirmDialog(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     cancelText: String = Strings.commonCancel(),
+    secondaryText: String? = null,
+    onSecondary: (() -> Unit)? = null,
+    secondaryEnabled: Boolean = true,
     confirmEnabled: Boolean = true,
     destructive: Boolean = false,
     options: (@Composable () -> Unit)? = null,
@@ -312,6 +315,9 @@ fun ConfirmDialog(
             onConfirm = onConfirm,
             onDismissRequest = onDismissRequest,
             cancelText = cancelText,
+            secondaryText = secondaryText,
+            onSecondary = onSecondary,
+            secondaryEnabled = secondaryEnabled,
             confirmEnabled = confirmEnabled,
             destructive = destructive,
         )
@@ -325,12 +331,20 @@ internal fun ConfirmButtonBar(
     onConfirm: () -> Unit,
     onDismissRequest: () -> Unit,
     cancelText: String = Strings.commonCancel(),
+    secondaryText: String? = null,
+    onSecondary: (() -> Unit)? = null,
+    secondaryEnabled: Boolean = true,
     confirmEnabled: Boolean = true,
     cancelEnabled: Boolean = true,
     destructive: Boolean = false,
 ) {
     ButtonBar(
         ButtonBarAction(cancelText, enabled = cancelEnabled, onClick = onDismissRequest),
+        if (secondaryText != null && onSecondary != null) {
+            ButtonBarAction(secondaryText, enabled = secondaryEnabled, onClick = onSecondary)
+        } else {
+            null
+        },
         ButtonBarAction(
             confirmText,
             enabled = confirmEnabled,

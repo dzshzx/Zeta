@@ -49,8 +49,8 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.whileStarted
+import com.dzshzx.zeta.ui.markdown.FileLinkBase
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
-import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -95,130 +95,140 @@ fun ChatScreen(
     val currentOpenSwarm by rememberUpdatedState(onOpenSwarm)
     val reloginTransition = remember(conversation) { MutableTransitionState(false) }
     val filePreview = rememberFilePreviewHost(conversation.backend, conversation)
-    CompositionLocalProvider(
-        LocalChatBottomBarHeightPx provides bottomBarHeightPx,
-        LocalImageContext provides remember(conversation) { ImageLoadContext(conversation) },
-        LocalToolDetailContext provides remember(conversation) { ToolDetailContext(conversation) },
-        LocalOpenConversationLink provides rememberOpenConversationLink(conversation),
-        LocalOpenFileLink provides filePreview::openFileLink,
-        LocalFilePreviewHost provides filePreview,
-        LocalCrewPages provides
-            remember(conversation) {
-                CrewPages(
-                    openWorkflow = { run -> currentOpenWorkflow(conversation.key, run) },
-                    openSwarm = { currentOpenSwarm(conversation.key) },
-                    openSubagent = { id -> currentOpenAgent(conversation.key, id) },
-                    openTask = { id -> currentOpenTask(conversation.key, id) },
-                )
-            },
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            ProvidePageOcclusion(
-                occluded = {
-                    (flow.overlay is ChatOverlay.RemoteDirPicker &&
-                        remoteDirTransition.isSettledVisible) ||
-                        (flow.overlay is ChatOverlay.Relogin &&
-                            reloginTransition.isSettledVisible) ||
-                        filePreview.hasOverlayOpen
+    val hostHome = deviceSettings.home(conversation.backend).orEmpty()
+    val linkBase = remember(conversation.cwd, hostHome) { FileLinkBase(conversation.cwd, hostHome) }
+    ProvideFilePreviewMarkdownLocals(filePreview = filePreview, linkBase = linkBase) {
+        CompositionLocalProvider(
+            LocalChatBottomBarHeightPx provides bottomBarHeightPx,
+            LocalImageContext provides remember(conversation) { ImageLoadContext(conversation) },
+            LocalToolDetailContext provides
+                remember(conversation) { ToolDetailContext(conversation) },
+            LocalOpenConversationLink provides rememberOpenConversationLink(conversation),
+            LocalCrewPages provides
+                remember(conversation) {
+                    CrewPages(
+                        openWorkflow = { run -> currentOpenWorkflow(conversation.key, run) },
+                        openSwarm = { currentOpenSwarm(conversation.key) },
+                        openSubagent = { id -> currentOpenAgent(conversation.key, id) },
+                        openTask = { id -> currentOpenTask(conversation.key, id) },
+                    )
                 },
-            ) {
-                Scaffold(
-                    modifier = Modifier.fillMaxSize(),
-                    containerColor = baseSurfaceColor(),
-                    contentWindowInsets =
-                        barSafeInsets()
-                            .only(
-                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                            ),
-                    topBar = {
-                        val endAction =
-                            remember(conversations, flow) {
-                                {
-                                    conversations.endCurrent(
-                                        confirmed = false,
-                                        onConfirm = flow::openEndConfirm,
-                                    )
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                ProvidePageOcclusion(
+                    occluded = {
+                        (flow.overlay is ChatOverlay.RemoteDirPicker &&
+                            remoteDirTransition.isSettledVisible) ||
+                            (flow.overlay is ChatOverlay.Relogin &&
+                                reloginTransition.isSettledVisible) ||
+                            filePreview.hasOverlayOpen
+                    },
+                ) {
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        containerColor = baseSurfaceColor(),
+                        contentWindowInsets =
+                            barSafeInsets()
+                                .only(
+                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                                ),
+                        topBar = {
+                            val endAction =
+                                remember(conversations, flow) {
+                                    {
+                                        conversations.endCurrent(
+                                            confirmed = false,
+                                            onConfirm = flow::openEndConfirm,
+                                        )
+                                    }
                                 }
+                            val openArtifactsAction =
+                                remember(onOpenArtifacts, conversation.key) {
+                                    { onOpenArtifacts(conversation.key) }
+                                }
+                            val copyLinkAction =
+                                remember(context, conversation.sessionLink) {
+                                    copySessionLinkAction(context, conversation.sessionLink)
+                                }
+                            val statusSummary = rememberComposerStatusSummary(conversation)
+                            ChatTopBar(
+                                listState = listState.takeIf { usable },
+                                onOpenPane = onOpenPane,
+                                onNewChat = conversations::startNew,
+                                onEnd = endAction.takeIf { canEnd(usable, conversation) },
+                                onOpenSettings = onOpenSettings,
+                                onFind = find::open.takeIf { usable && conversation.hasItems },
+                                onLaunch =
+                                    flow::openLaunch.takeIf { canEditLaunch(usable, conversation) },
+                                launchActive = conversation.hasLaunchOptions(),
+                                onMcp = flow::openMcp.takeIf { mcpAvailable },
+                                backgroundCount = statusSummary.background?.total,
+                                onBackground =
+                                    remember(flow) {
+                                        { flow.openStatusSheet(StatusSheetTab.Agents) }
+                                    },
+                                artifactCount = conversation.artifacts.size,
+                                onArtifacts = openArtifactsAction,
+                                onCopyLink = copyLinkAction,
+                            ) {
+                                ChatTopBarTitle(
+                                    conversation = conversation,
+                                    usable = usable,
+                                    lane =
+                                        statusSummary.agents != null || statusSummary.todos != null,
+                                )
                             }
-                        val openArtifactsAction =
-                            remember(onOpenArtifacts, conversation.key) {
-                                { onOpenArtifacts(conversation.key) }
-                            }
-                        val copyLinkAction =
-                            remember(context, conversation.sessionLink) {
-                                copySessionLinkAction(context, conversation.sessionLink)
-                            }
-                        val statusSummary = rememberComposerStatusSummary(conversation)
-                        ChatTopBar(
-                            listState = listState.takeIf { usable },
-                            onOpenPane = onOpenPane,
-                            onNewChat = conversations::startNew,
-                            onEnd = endAction.takeIf { canEnd(usable, conversation) },
-                            onOpenSettings = onOpenSettings,
-                            onFind = find::open.takeIf { usable && conversation.hasItems },
-                            onLaunch =
-                                flow::openLaunch.takeIf { canEditLaunch(usable, conversation) },
-                            launchActive = conversation.hasLaunchOptions(),
-                            onMcp = flow::openMcp.takeIf { mcpAvailable },
-                            backgroundCount = statusSummary.background?.total,
-                            onBackground =
-                                remember(flow) { { flow.openStatusSheet(StatusSheetTab.Agents) } },
-                            artifactCount = conversation.artifacts.size,
-                            onArtifacts = openArtifactsAction,
-                            onCopyLink = copyLinkAction,
-                        ) {
-                            ChatTopBarTitle(
+                        },
+                    ) { padding ->
+                        Box(Modifier.fillMaxSize()) {
+                            ChatMainContent(
                                 conversation = conversation,
                                 usable = usable,
-                                lane = statusSummary.agents != null || statusSummary.todos != null,
+                                padding = padding,
+                                listState = listState,
+                                find = find,
+                                paneOpen = paneOpen,
+                                flow = flow,
+                                onOpenRemoteHosts = onOpenRemoteHosts,
+                                onOpenSettings = onOpenSettings,
+                                onOpenSubagent = onOpenSubagent,
+                                onOpenClaudeConfig = onOpenClaudeConfig,
+                                backToBottom = backToBottom,
+                            )
+                            ChatScreenSheets(
+                                conversation = conversation,
+                                paneOpen = paneOpen,
+                                flow = flow,
+                                mcp = mcp,
+                                mcpAvailable = mcpAvailable,
+                                usable = usable,
+                                onOpenTasks = onOpenTasks,
+                                onOpenSwarm = onOpenSwarm,
+                                onOpenAgentTree = onOpenAgentTree,
+                                onOpenWorkflow = onOpenWorkflow,
+                                onOpenSubagent = onOpenSubagent,
+                                onOpenTask = onOpenTask,
+                            )
+                            BackToBottomOverlay(
+                                usable = usable,
+                                state = backToBottom,
+                                topClearance = padding.calculateTopPadding() + BottomBarTopBarGap,
                             )
                         }
-                    },
-                ) { padding ->
-                    Box(Modifier.fillMaxSize()) {
-                        ChatMainContent(
-                            conversation = conversation,
-                            usable = usable,
-                            padding = padding,
-                            listState = listState,
-                            find = find,
-                            paneOpen = paneOpen,
-                            flow = flow,
-                            onOpenRemoteHosts = onOpenRemoteHosts,
-                            onOpenSettings = onOpenSettings,
-                            onOpenSubagent = onOpenSubagent,
-                            onOpenClaudeConfig = onOpenClaudeConfig,
-                            backToBottom = backToBottom,
-                        )
-                        ChatScreenSheets(
-                            conversation = conversation,
-                            paneOpen = paneOpen,
-                            flow = flow,
-                            mcp = mcp,
-                            mcpAvailable = mcpAvailable,
-                            usable = usable,
-                            onOpenTasks = onOpenTasks,
-                            onOpenSwarm = onOpenSwarm,
-                            onOpenAgentTree = onOpenAgentTree,
-                            onOpenWorkflow = onOpenWorkflow,
-                            onOpenSubagent = onOpenSubagent,
-                            onOpenTask = onOpenTask,
-                        )
-                        BackToBottomOverlay(
-                            usable = usable,
-                            state = backToBottom,
-                            topClearance = padding.calculateTopPadding() + BottomBarTopBarGap,
-                        )
                     }
                 }
+                ChatRemoteDirPickerOverlay(
+                    conversation = conversation,
+                    flow = flow,
+                    state = remoteDirTransition,
+                )
+                ChatReloginOverlay(
+                    conversation = conversation,
+                    flow = flow,
+                    state = reloginTransition,
+                )
+                FilePreviewOverlays(filePreview)
             }
-            ChatRemoteDirPickerOverlay(
-                conversation = conversation,
-                flow = flow,
-                state = remoteDirTransition,
-            )
-            ChatReloginOverlay(conversation = conversation, flow = flow, state = reloginTransition)
-            FilePreviewOverlays(filePreview)
         }
     }
 }

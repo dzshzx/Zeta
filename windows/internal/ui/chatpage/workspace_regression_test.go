@@ -150,7 +150,7 @@ func TestSubagentPageStackOpensFileAtLine(t *testing.T) {
 	if v == nil {
 		t.Fatal("缺少整页代理")
 	}
-	tester.Update(f.tt, func() { v.list.OnOpenFileAt("src/main.go", 121) })
+	tester.Update(f.tt, func() { v.list.OnOpenFileAt("src/main.go", 121, 121) })
 	waitFor(t, f, func() bool { d := a.location().top.doc; return d != nil && d.code.state != nil })
 	d := a.location().top.doc
 	if d.path != root+"/src/main.go" || d.code.state.CursorPos().Line != 120 || p.ws.visible() {
@@ -163,7 +163,7 @@ func TestSubagentPageStackOpensFileAtLine(t *testing.T) {
 	var job func()
 	run := a.run
 	a.run = func(fn func()) { job = fn }
-	v.list.OnOpenFileAt("src/main.go", 42)
+	v.list.OnOpenFileAt("src/main.go", 42, 42)
 	a.run = run
 	f.click(t, locales.WidgetBack())
 	if job == nil {

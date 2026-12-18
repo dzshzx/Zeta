@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -43,6 +44,18 @@ func (s Shell) DownloadAsset(ctx context.Context, helper *Program, document, pat
 		return 0, errors.New("缺少资源读取参数")
 	}
 	return s.downloadCommand(ctx, helper.Command(s.Name, "file-asset", document, path), dst, limit, progress)
+}
+
+// DownloadArchiveEntry 通过主机上的 helper 流式解压压缩包内的单个常规文件条目，并由双端共同限制解压字节上限。
+func (s Shell) DownloadArchiveEntry(ctx context.Context, helper *Program, archive, entry string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
+	if helper == nil || archive == "" || entry == "" {
+		return 0, errors.New("缺少压缩包条目读取参数")
+	}
+	args := []string{archive, entry}
+	if limit > 0 {
+		args = append(args, strconv.FormatInt(limit, 10))
+	}
+	return s.downloadCommand(ctx, helper.Command(s.Name, "archive-entry", args...), dst, limit, progress)
 }
 
 func (s Shell) downloadCommand(ctx context.Context, cmd string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
@@ -126,6 +139,8 @@ func (s Shell) downloadProblem(code int, stderr string) error {
 		return errors.New("文件不存在或不是普通文件")
 	case "denied":
 		return &ReplyError{code: reason, Message: "没有读取该文件的权限"}
+	case "too_large":
+		return ErrTooLarge
 	}
 	if why := lastLine(stderr); why != "" {
 		return errors.New("读取文件失败：" + why)

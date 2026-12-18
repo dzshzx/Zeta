@@ -49,11 +49,10 @@ func StatFile(expandUser func(string) string, path string) (sessionproto.FileSta
 	}
 	head = fsutil.TrimPartialRune(head)
 	kind, mime := sessionproto.ClassifyFile(out.Name, head)
-	// 纯文本可能用 GB18030 编码，UTF-8 校验失败但无 NUL 且解码为可读文本时归为纯文本。
+	// 纯文本可能用 GB18030 编码，UTF-8 校验失败但无 NUL 且解码为可读文本时归为文本预览（含 CSV/TSV/Markdown/HTML 等）。
 	if kind == sessionproto.ArtifactBinary && len(head) > 0 && bytes.IndexByte(head, 0) < 0 {
 		if text, ok := decodeGB18030(head); ok && oddChars(text)*20 <= utf8.RuneCountInString(text) {
-			kind = sessionproto.ArtifactText
-			mime = "text/plain; charset=utf-8"
+			kind, mime = sessionproto.ClassifyTextFile(out.Name, []byte(text))
 		}
 	}
 	out.Kind = kind

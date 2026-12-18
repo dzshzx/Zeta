@@ -1,0 +1,803 @@
+package chatview
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image"
+	"image/color"
+	"image/png"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func testPNGBytes(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.Set(x, y, color.RGBA{R: 0x22, G: 0x66, B: 0xCC, A: 0xFF})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestOpenMarkdownLinkLineRange(t *testing.T) {
+	type hit struct {
+		path       string
+		start, end int
+	}
+	var got []hit
+	var plain []string
+	openFile := func(p string) { plain = append(plain, p) }
+	openAt := func(p string, s, e int) { got = append(got, hit{p, s, e}) }
+
+	openMarkdownLinkAt("file:///work/a.go#L10-L20", openFile, openAt, nil, nil)
+	openMarkdownLinkAt("file:///work/b.go#L12", openFile, openAt, nil, nil)
+	openMarkdownLinkAt("file:///work/c.go:15:4", openFile, openAt, nil, nil)
+	openMarkdownLinkAt("file:///work/d.go:5-9", openFile, openAt, nil, nil)
+	openMarkdownLinkAt("file:///work/e.go", openFile, openAt, nil, nil)
+
+	want := []hit{
+		{"/work/a.go", 10, 20},
+		{"/work/b.go", 12, 12},
+		{"/work/c.go", 15, 15},
+		{"/work/d.go", 5, 9},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("OnOpenFileAt = %+v, want %+v", got, want)
+	}
+	if !slices.Equal(plain, []string{"/work/e.go"}) {
+		t.Fatalf("OnOpenFile = %v, want [/work/e.go]", plain)
+	}
+}
+
+func TestStreamingFileLinksAndInlineCodeLink(t *testing.T) {
+	ch := New()
+	ch.ResolveBase = func() (string, string) { return "/work", "/home/u" }
+	type hit struct {
+		path       string
+		start, end int
+	}
+	var hits []hit
+	ch.OnOpenFileAt = func(p string, s, e int) { hits = append(hits, hit{p, s, e}) }
+
+	ch.SetItems([]items.Item{{
+		ID:        "a1",
+		Kind:      items.Answer,
+		Streaming: true,
+		Text:      "查看 [main](src/main.go:10-20) 与 `src/util.go:12` 以及 src/app.go:8。",
+	}})
+
+	tt := tester.New(t, func() {
+		ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+	}, 800, 500)
+	tt.Frame()
+
+	for _, label := range []string{"main", "src/util.go:12", "src/app.go:8"} {
+		info, ok := tt.AccessByRole(ui.RoleLink, label)
+		if !ok {
+			t.Fatalf("未找到链接 %q（界面：%v）", label, tt.Texts())
+		}
+		tt.ClickAt(info.Bounds.Center())
+		tt.Frame()
+	}
+	want := []hit{
+		{"/work/src/main.go", 10, 20},
+		{"/work/src/util.go", 12, 12},
+		{"/work/src/app.go", 8, 8},
+	}
+	if !slices.Equal(hits, want) {
+		t.Fatalf("流式文件链接命中 = %+v, want %+v", hits, want)
+	}
+}
+
+func TestLocalAudioVideoMediaCards(t *testing.T) {
+	ch := New()
+	var opened []string
+	ch.OnOpenFile = func(p string) { opened = append(opened, p) }
+
+	ch.SetItems([]items.Item{{
+		ID:   "m1",
+		Kind: items.Answer,
+		Text: "试听：\n\n![语音说明](file:///work/voice.mp3)\n\n![演示录像](file:///work/demo.mp4)",
+	}})
+
+	tt := tester.New(t, func() {
+		ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+	}, 800, 600)
+	tt.Frame()
+
+	if !tt.HasText(locales.PreviewAudioCard()) || !tt.HasText(locales.PreviewVideoCard()) {
+		t.Fatalf("未渲染音视频卡片：%v", tt.Texts())
+	}
+	if err := tt.Click("语音说明"); err != nil {
+		t.Fatalf("点击音频卡片失败：%v", err)
+	}
+	if err := tt.Click("演示录像"); err != nil {
+		t.Fatalf("点击视频卡片失败：%v", err)
+	}
+	want := []string{"/work/voice.mp3", "/work/demo.mp4"}
+	if !slices.Equal(opened, want) {
+		t.Fatalf("打开媒体路径 = %v, want %v", opened, want)
+	}
+}
+
+func TestMermaidDiagramRenderToggleZoomAndFallback(t *testing.T) {
+	pngBytes := testPNGBytes(t, 120, 80)
+
+	t.Run("render_toggle_and_zoom", func(t *testing.T) {
+		ch := New()
+		var zoomed []items.Image
+		ch.OpenImages = func(list []items.Image, _ int) { zoomed = list }
+		ch.RenderMermaid = func(code string, dark bool) ([]byte, error) {
+			if strings.Contains(code, "A --> B") {
+				return pngBytes, nil
+			}
+			return nil, errors.New("syntax error")
+		}
+		ch.SetItems([]items.Item{{
+			ID:   "mm1",
+			Kind: items.Answer,
+			Text: "```mermaid\ngraph TD\n  A --> B\n```",
+		}})
+		tt := tester.New(t, func() {
+			ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+		}, 800, 600)
+
+		hasLabel := func(label string) bool { _, ok := tt.Find(label); return ok }
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Frame()
+			if hasLabel(locales.PreviewMermaidZoom()) && hasLabel(locales.PreviewMermaidShowSource()) {
+				break
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		if !hasLabel(locales.PreviewMermaidZoom()) {
+			t.Fatalf("未渲染 Mermaid 图表：%v", tt.Texts())
+		}
+		if err := tt.Click(locales.PreviewMermaidZoom()); err != nil {
+			t.Fatalf("点击全屏查看失败：%v", err)
+		}
+		if len(zoomed) != 1 || zoomed[0].Kind != items.Inline || zoomed[0].Data == "" {
+			t.Fatalf("点击图表未打开看图器：%v", zoomed)
+		}
+		if err := tt.Click(locales.PreviewMermaidShowSource()); err != nil {
+			t.Fatalf("切换源码失败：%v", err)
+		}
+		tt.Frame()
+		if !tt.HasText("A --> B") || !hasLabel(locales.PreviewMermaidShowDiagram()) {
+			t.Fatalf("切换源码后未显示源码或切回图表按钮：%v", tt.Texts())
+		}
+		if err := tt.Click(locales.PreviewMermaidShowDiagram()); err != nil {
+			t.Fatalf("切回图表失败：%v", err)
+		}
+		tt.Frame()
+		if !hasLabel(locales.PreviewMermaidShowSource()) {
+			t.Fatalf("未切回 Mermaid 图表视图：%v", tt.Texts())
+		}
+	})
+
+	t.Run("streaming_open_and_syntax_error_fallback", func(t *testing.T) {
+		ch := New()
+		called := 0
+		ch.RenderMermaid = func(code string, _ bool) ([]byte, error) {
+			called++
+			return nil, errors.New("bad syntax")
+		}
+		ch.SetItems([]items.Item{
+			{ID: "mm-open", Kind: items.Answer, Streaming: true, Text: "```mermaid\ngraph TD\n  X -->"},
+			{ID: "mm-err", Kind: items.Answer, Text: "```mermaid\nnot valid mermaid\n```"},
+		})
+		tt := tester.New(t, func() {
+			ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+		}, 800, 600)
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Frame()
+			if called > 0 && tt.HasText("not valid mermaid") {
+				break
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		if !tt.HasText("not valid mermaid") || !tt.HasText("X -->") {
+			t.Fatalf("流式未闭合或语法错误未回退源码：%v", tt.Texts())
+		}
+	})
+}
+
+func TestCarouselBlockNavigationAndNestedCode(t *testing.T) {
+	ch := New()
+	carouselMD := "````carousel\n第一页说明\n\n```go\n// <!-- slide --> inside code\nfmt.Println(1)\n```\n<!-- slide -->\n第二页内容\n<!-- slide -->\n第三页结尾\n````"
+	ch.SetItems([]items.Item{{
+		ID:   "c1",
+		Kind: items.Answer,
+		Text: carouselMD,
+	}})
+	tt := tester.New(t, func() {
+		ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+	}, 800, 600)
+	tt.Frame()
+
+	if !tt.HasText("第一页说明") || !tt.HasText("fmt.Println(1)") || !tt.HasText(locales.PreviewCarouselPage(1, 3)) {
+		t.Fatalf("首屏轮播卡片内容异常：%v", tt.Texts())
+	}
+	if err := tt.Click(locales.PreviewCarouselNext()); err != nil {
+		t.Fatalf("点下一页失败：%v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("第二页内容") || !tt.HasText(locales.PreviewCarouselPage(2, 3)) {
+		t.Fatalf("未翻到第 2 页：%v", tt.Texts())
+	}
+	if err := tt.Click(locales.PreviewCarouselPrev()); err != nil {
+		t.Fatalf("点上一页失败：%v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("第一页说明") || !tt.HasText(locales.PreviewCarouselPage(1, 3)) {
+		t.Fatalf("未翻回第 1 页：%v", tt.Texts())
+	}
+}
+
+func TestWebEmbedCardsNoRawMarkers(t *testing.T) {
+	ch := New()
+	ch.ResolveBase = func() (string, string) { return "/work", "/home/u" }
+	var embeds []sessionproto.WebEmbed
+	ch.OnOpenEmbed = func(e sessionproto.WebEmbed) { embeds = append(embeds, e) }
+
+	ch.SetItems([]items.Item{
+		{
+			ID:   "e1",
+			Kind: items.Answer,
+			Text: "统计如下：\n\uE200visualize\uE202{\"path\":\"charts/sales.html\",\"title\":\"销售趋势\"}\uE201\n\n<agent-embed src=\"file:///work/app.html\" title=\"交互演示\"></agent-embed>",
+		},
+		{
+			ID:        "e2",
+			Kind:      items.Answer,
+			Streaming: true,
+			Text:      "生成中 \uE200visualize\uE202{\"path\":\"/work/half.html",
+		},
+	})
+
+	tt := tester.New(t, func() {
+		ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+	}, 800, 600)
+	tt.Frame()
+
+	joined := strings.Join(tt.Texts(), "\n")
+	if strings.Contains(joined, "visualize") || strings.Contains(joined, "agent-embed") || strings.Contains(joined, "half.html") {
+		t.Fatalf("正文中裸露了原始嵌入标记：%q", joined)
+	}
+	if err := tt.Click("销售趋势"); err != nil {
+		t.Fatalf("点击 Codex 可视化卡片失败：%v（%v）", err, tt.Texts())
+	}
+	if err := tt.Click("交互演示"); err != nil {
+		t.Fatalf("点击 agent-embed 卡片失败：%v（%v）", err, tt.Texts())
+	}
+	if len(embeds) != 2 || embeds[0].Title != "销售趋势" || !embeds[0].Fragment || embeds[1].Title != "交互演示" {
+		t.Fatalf("嵌入回调异常：%+v", embeds)
+	}
+}
+
+func TestEmbedMarkersPreservedInsideInlineCodeAndFences(t *testing.T) {
+	cases := []struct {
+		name      string
+		src       string
+		streaming bool
+		wantSub   string
+	}{
+		{
+			name:      "streaming_inline_code_closed",
+			src:       "用法：`<agent-embed src=\"a.html\">` 继续说明",
+			streaming: true,
+			wantSub:   `<agent-embed src="a.html">`,
+		},
+		{
+			name:      "streaming_inline_code_unclosed",
+			src:       "用法：`<agent-embed src=\"a.html",
+			streaming: true,
+			wantSub:   `<agent-embed src="a.html`,
+		},
+		{
+			name:      "streaming_fenced_html_unclosed",
+			src:       "示例：\n```html\n<agent-embed src=\"a.html\">\n",
+			streaming: true,
+			wantSub:   `<agent-embed src="a.html">`,
+		},
+		{
+			name:      "finalized_inline_and_fenced_visualize",
+			src:       "代码：`\uE200visualize\uE202{\"path\":\"x.html\"}\uE201` 与\n```html\n<agent-embed src=\"b.html\" />\n```",
+			streaming: false,
+			wantSub:   `<agent-embed src="b.html" />`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := prepareMarkdownDisplay(tc.src, "/work", "/home/u", tc.streaming)
+			if strings.Contains(got, embedBlockLang) {
+				t.Fatalf("代码块内的嵌入标记不应被提取为卡片：%q", got)
+			}
+			if !strings.Contains(got, tc.wantSub) {
+				t.Fatalf("代码块内的嵌入标记被错误裁剪：got %q, want substring %q", got, tc.wantSub)
+			}
+		})
+	}
+}
+
+func TestMermaidUnsupportedAndTransientRetry(t *testing.T) {
+	t.Run("err_unsupported_cached_no_infinite_retry", func(t *testing.T) {
+		ch := New()
+		var calls atomic.Int32
+		ch.RenderMermaid = func(code string, dark bool) ([]byte, error) {
+			calls.Add(1)
+			return nil, errors.ErrUnsupported
+		}
+		ch.SetItems([]items.Item{{
+			ID:   "m-unsup",
+			Kind: items.Answer,
+			Text: "```mermaid\ngraph TD\n  U --> V\n```",
+		}})
+		tt := tester.New(t, func() {
+			ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+		}, 800, 600)
+
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Frame()
+			if calls.Load() >= 1 && tt.HasText("U --> V") {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		for range 8 {
+			tester.Refresh(tt)
+			tt.Advance(2 * time.Second)
+			tt.Frame()
+		}
+		if got := calls.Load(); got != 1 {
+			t.Fatalf("errors.ErrUnsupported 不应触发无限重试：实际调用 %d 次", got)
+		}
+		if !tt.HasText("U --> V") {
+			t.Fatalf("errors.ErrUnsupported 应回退源码：%v", tt.Texts())
+		}
+	})
+
+	t.Run("deadline_exceeded_retries_bounded_with_backoff", func(t *testing.T) {
+		pngBytes := testPNGBytes(t, 120, 80)
+		var mu sync.Mutex
+		now := time.Unix(1700000000, 0)
+		var calls atomic.Int32
+
+		ch := New()
+		ch.Now = func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return now
+		}
+		ch.RenderMermaid = func(code string, dark bool) ([]byte, error) {
+			n := calls.Add(1)
+			if n < 3 {
+				return nil, context.DeadlineExceeded
+			}
+			return pngBytes, nil
+		}
+		ch.SetItems([]items.Item{{
+			ID:   "m-retry",
+			Kind: items.Answer,
+			Text: "```mermaid\ngraph TD\n  R1 --> R2\n```",
+		}})
+		tt := tester.New(t, func() {
+			ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+		}, 800, 600)
+
+		// 第 1 次尝试超时后回退源码，退避未到前刷新不重拉。
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Frame()
+			if calls.Load() == 1 && tt.HasText("R1 --> R2") {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		for range 4 {
+			tester.Refresh(tt)
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("退避期内不应提前重试：calls=%d", calls.Load())
+		}
+
+		// 推进第 1 轮退避（1s），触发第 2 次尝试（仍超时）。
+		mu.Lock()
+		now = now.Add(1100 * time.Millisecond)
+		mu.Unlock()
+		tt.Advance(1100 * time.Millisecond)
+		deadline = time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Frame()
+			if calls.Load() == 2 && tt.HasText("R1 --> R2") {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if calls.Load() != 2 {
+			t.Fatalf("第 1 轮退避到期后应重试到第 2 次：calls=%d", calls.Load())
+		}
+
+		// 推进第 2 轮退避（2s），触发第 3 次尝试并渲染成功。
+		mu.Lock()
+		now = now.Add(2100 * time.Millisecond)
+		mu.Unlock()
+		tt.Advance(2100 * time.Millisecond)
+		deadline = time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Frame()
+			if calls.Load() == 3 {
+				if _, ok := tt.Find(locales.PreviewMermaidZoom()); ok {
+					break
+				}
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if calls.Load() != 3 {
+			t.Fatalf("第 2 轮退避到期后应完成第 3 次渲染：calls=%d", calls.Load())
+		}
+		if _, ok := tt.Find(locales.PreviewMermaidZoom()); !ok {
+			t.Fatalf("第 3 次成功后应展示 Mermaid 图表：%v", tt.Texts())
+		}
+	})
+
+	t.Run("deadline_exceeded_stops_at_max_attempts", func(t *testing.T) {
+		var mu sync.Mutex
+		now := time.Unix(1700000000, 0)
+		var calls atomic.Int32
+
+		ch := New()
+		ch.Now = func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return now
+		}
+		ch.RenderMermaid = func(code string, dark bool) ([]byte, error) {
+			calls.Add(1)
+			return nil, context.DeadlineExceeded
+		}
+		ch.SetItems([]items.Item{{
+			ID:   "m-max",
+			Kind: items.Answer,
+			Text: "```mermaid\ngraph TD\n  Z1 --> Z2\n```",
+		}})
+		tt := tester.New(t, func() {
+			ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+		}, 800, 600)
+
+		waitCalls := func(want int32) {
+			deadline := time.Now().Add(2 * time.Second)
+			for time.Now().Before(deadline) {
+				tt.Frame()
+				if calls.Load() >= want && tt.HasText("Z1 --> Z2") {
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			t.Fatalf("等待调用 %d 次超时，当前 %d 次", want, calls.Load())
+		}
+
+		waitCalls(1)
+		mu.Lock()
+		now = now.Add(1100 * time.Millisecond)
+		mu.Unlock()
+		tt.Advance(1100 * time.Millisecond)
+		waitCalls(2)
+
+		mu.Lock()
+		now = now.Add(2100 * time.Millisecond)
+		mu.Unlock()
+		tt.Advance(2100 * time.Millisecond)
+		waitCalls(3)
+
+		// 达到最大尝试次数后不再继续调度重试。
+		for range 5 {
+			mu.Lock()
+			now = now.Add(10 * time.Second)
+			mu.Unlock()
+			tt.Advance(10 * time.Second)
+			tester.Refresh(tt)
+		}
+		if got := calls.Load(); got != maxMermaidAttempts {
+			t.Fatalf("达到最大重试上限后不应继续调用：calls=%d want=%d", got, maxMermaidAttempts)
+		}
+	})
+}
+
+func TestMermaidCacheLRUEvictionAndOversizedSkip(t *testing.T) {
+	pngSmall := testPNGBytes(t, 20, 20) // 20*20*4 = 1600B + len(pngSmall) (~100B)
+	pngHuge := testPNGBytes(t, 80, 80)  // 80*80*4 = 25600B > budget
+
+	cache := NewMermaidCache(4000) // 可容纳 2 张 20x20 图，第 3 张触发 LRU 淘汰
+	done := make(chan struct{})
+	render := func(code string, _ bool) ([]byte, error) {
+		if code == "huge" {
+			return pngHuge, nil
+		}
+		return pngSmall, nil
+	}
+	waitEntry := func(e *mermaidCacheEntry) {
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			_, _, d, _, _, _ := e.snapshot()
+			if d {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("等待 Mermaid 渲染超时")
+	}
+	_ = done
+
+	e1 := cache.acquire("d1", false, render, nil, nil)
+	waitEntry(e1)
+	e2 := cache.acquire("d2", false, render, nil, nil)
+	waitEntry(e2)
+	if cache.Len() != 2 || cache.UsedBytes() == 0 || cache.UsedBytes() > cache.BudgetBytes() {
+		t.Fatalf("初始缓存异常：len=%d used=%d budget=%d", cache.Len(), cache.UsedBytes(), cache.BudgetBytes())
+	}
+
+	// 访问 d1 提升至 MRU，写入 d3 淘汰 LRU 的 d2。
+	cache.acquire("d1", false, render, nil, nil)
+	e3 := cache.acquire("d3", false, render, nil, nil)
+	waitEntry(e3)
+	if cache.peek("d2", false) != nil {
+		t.Fatal("LRU 尾部 d2 应已被淘汰")
+	}
+	if cache.peek("d1", false) == nil || cache.peek("d3", false) == nil {
+		t.Fatal("MRU d1 与新项 d3 应保留在缓存中")
+	}
+
+	// 超预算大图不入缓存且不驱逐已有项。
+	eHuge := cache.acquire("huge", false, render, nil, nil)
+	waitEntry(eHuge)
+	if cache.peek("huge", false) != nil || cache.peek("d1", false) == nil || cache.peek("d3", false) == nil {
+		t.Fatal("超预算大图不应进入缓存且不应清空已有缓存")
+	}
+
+	cache.Clear()
+	if cache.Len() != 0 || cache.UsedBytes() != 0 {
+		t.Fatalf("Clear 后应清空缓存：len=%d used=%d", cache.Len(), cache.UsedBytes())
+	}
+}
+
+func TestCarouselPreservesSlideOptsImageCache(t *testing.T) {
+	pngBytes := testPNGBytes(t, 24, 24)
+	var mu sync.Mutex
+	counts := map[string]int{}
+
+	ch := New()
+	ch.LoadMarkdownImage = func(u string) ([]byte, error) {
+		mu.Lock()
+		counts[u]++
+		mu.Unlock()
+		return pngBytes, nil
+	}
+	ch.SetItems([]items.Item{{
+		ID:   "c-img",
+		Kind: items.Answer,
+		Text: "````carousel\n![图一](/a/s1.png)\n<!-- slide -->\n![图二](/a/s2.png)\n````",
+	}})
+
+	tt := tester.New(t, func() {
+		ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+	}, 800, 600)
+
+	waitFetch := func(path string, want int) {
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Frame()
+			mu.Lock()
+			got := counts[path]
+			mu.Unlock()
+			if got >= want {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("等待加载图片 %s 超时", path)
+	}
+
+	waitFetch("/a/s1.png", 1)
+	if err := tt.Click(locales.PreviewCarouselNext()); err != nil {
+		t.Fatalf("翻到第 2 页失败：%v", err)
+	}
+	waitFetch("/a/s2.png", 1)
+	if err := tt.Click(locales.PreviewCarouselPrev()); err != nil {
+		t.Fatalf("翻回第 1 页失败：%v", err)
+	}
+	tt.Frame()
+	time.Sleep(30 * time.Millisecond)
+	tt.Frame()
+
+	mu.Lock()
+	c1, c2 := counts["/a/s1.png"], counts["/a/s2.png"]
+	mu.Unlock()
+	if c1 != 1 || c2 != 1 {
+		t.Fatalf("轮播翻页不应重建 slideOpts 丢弃内嵌图片缓存：s1=%d s2=%d", c1, c2)
+	}
+}
+
+func TestStripIncompleteTailMarkerEdgeCases(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "plain_text_fast_path",
+			src:  "普通流式回复第一行\n第二行正常内容",
+			want: "普通流式回复第一行\n第二行正常内容",
+		},
+		{
+			name: "mixed_case_unclosed_embed_stripped",
+			src:  "前文\n<AGENT-EMBED src=\"demo.html\"",
+			want: "前文\n",
+		},
+		{
+			name: "mixed_case_closed_embed_preserved",
+			src:  "前文 <Agent-Embed src=\"demo.html\"></AGENT-EMBED>",
+			want: "前文 <Agent-Embed src=\"demo.html\"></AGENT-EMBED>",
+		},
+		{
+			name: "closed_then_unclosed_embed",
+			src:  "<agent-embed src=\"a.html\" /> 后缀 <agent-embed src=\"b",
+			want: "<agent-embed src=\"a.html\" /> 后缀 ",
+		},
+		{
+			name: "visualize_closed_preserved",
+			src:  "完成 \uE200visualize\uE202{\"path\":\"a.html\"}\uE201",
+			want: "完成 \uE200visualize\uE202{\"path\":\"a.html\"}\uE201",
+		},
+		{
+			name: "visualize_unclosed_stripped",
+			src:  "生成中 \uE200visualize\uE202{\"path\":\"a",
+			want: "生成中 ",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := stripIncompleteTailMarker(tc.src); got != tc.want {
+				t.Fatalf("stripIncompleteTailMarker(%q) = %q, want %q", tc.src, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDocumentStandaloneImageClickAfterNewDocument(t *testing.T) {
+	pngBytes := testPNGBytes(t, 48, 32)
+	bmp, err := ui.DecodeImage(pngBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	doc := NewDocument()
+	doc.LoadImage = func(u string) (ui.ImageSource, error) {
+		if u == "diagram.png" {
+			return bmp, nil
+		}
+		return nil, errors.New("not found")
+	}
+
+	var firstOpened []string
+	var secondOpened []string
+	// 在 NewDocument() 之后再设置 OnOpenImage，确认独立图片块仍能触发回调。
+	doc.OnOpenImage = func(u string) { firstOpened = append(firstOpened, u) }
+
+	tt := tester.New(t, func() {
+		doc.View("![架构示意图](diagram.png)\n\n![缺失图片](missing.png)").Style(style.Width(style.Fill), style.Height(style.Fill))
+	}, 640, 480)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if _, ok := tt.Find("架构示意图"); ok {
+			if _, ok2 := tt.Find("缺失图片"); ok2 {
+				break
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := tt.Click("架构示意图"); err != nil {
+		t.Fatalf("点击独立图片失败：%v", err)
+	}
+	if !slices.Equal(firstOpened, []string{"diagram.png"}) {
+		t.Fatalf("首次独立图片回调 = %v, want [diagram.png]", firstOpened)
+	}
+
+	// 渲染后再替换 OnOpenImage，转发闭包也应动态读取最新回调。
+	doc.OnOpenImage = func(u string) { secondOpened = append(secondOpened, u) }
+	if err := tt.Click("架构示意图"); err != nil {
+		t.Fatalf("替换回调后点击独立图片失败：%v", err)
+	}
+	if err := tt.Click("缺失图片"); err != nil {
+		t.Fatalf("点击占位独立图片失败：%v", err)
+	}
+	if !slices.Equal(secondOpened, []string{"diagram.png", "missing.png"}) {
+		t.Fatalf("更新后的独立图片回调 = %v, want [diagram.png missing.png]", secondOpened)
+	}
+}
+
+func TestMermaidOversizedDiagramRendersWithoutSpinnerLoop(t *testing.T) {
+	pngHuge := testPNGBytes(t, 80, 80) // 80*80*4 = 25600B > budget 4000B
+	cache := NewMermaidCache(4000)
+	var calls atomic.Int32
+
+	ch := New()
+	ch.MermaidCache = cache
+	ch.RenderMermaid = func(code string, dark bool) ([]byte, error) {
+		calls.Add(1)
+		return pngHuge, nil
+	}
+	const diagram = "graph TD\n  BigA --> BigB"
+	ch.SetItems([]items.Item{{
+		ID:   "mm-huge",
+		Kind: items.Answer,
+		Text: "```mermaid\n" + diagram + "\n```",
+	}})
+
+	tt := tester.New(t, func() {
+		ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+	}, 800, 600)
+
+	hasLabel := func(label string) bool { _, ok := tt.Find(label); return ok }
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if hasLabel(locales.PreviewMermaidZoom()) && hasLabel(locales.PreviewMermaidShowSource()) {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !hasLabel(locales.PreviewMermaidZoom()) {
+		t.Fatalf("超预算单张 Mermaid 图不应永久转圈：%v", tt.Texts())
+	}
+	if cache.peek(diagram, false) != nil || cache.UsedBytes() != 0 {
+		t.Fatalf("超预算 Mermaid 图不应占满或写入 LRU 缓存：peek=%v used=%d", cache.peek(diagram, false), cache.UsedBytes())
+	}
+	for range 5 {
+		tester.Refresh(tt)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("超预算 Mermaid 图完成后不应重复触发渲染：calls=%d", got)
+	}
+
+	// 切换源码与图表视图也应直接复用该节点保存的条目。
+	if err := tt.Click(locales.PreviewMermaidShowSource()); err != nil {
+		t.Fatalf("切换源码失败：%v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("BigA --> BigB") {
+		t.Fatalf("未展示 Mermaid 源码：%v", tt.Texts())
+	}
+	if err := tt.Click(locales.PreviewMermaidShowDiagram()); err != nil {
+		t.Fatalf("切回图表失败：%v", err)
+	}
+	tt.Frame()
+	if !hasLabel(locales.PreviewMermaidZoom()) {
+		t.Fatalf("切回图表后应直接显示超预算图表：%v", tt.Texts())
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("切回图表不应重新渲染：calls=%d", got)
+	}
+}

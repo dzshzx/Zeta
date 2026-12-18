@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.PreviewFileCache
+import com.dzshzx.zeta.core.errorReason
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
@@ -80,6 +81,7 @@ data class PdfPreviewTarget(
     val path: String,
     val size: Long = 0L,
     val mtime: Long = 0L,
+    val localFile: File? = null,
 )
 
 private data class PdfPageCacheKey(val pageIndex: Int, val widthPx: Int)
@@ -171,7 +173,10 @@ internal fun PdfPreviewPage(target: PdfPreviewTarget, onBack: () -> Unit) {
     val hub = LocalHubBridge.current
     val exporter = rememberOptionalFileExporter()
 
-    var retryKey by remember(target.backend, target.path, target.mtime) { mutableIntStateOf(0) }
+    var retryKey by
+        remember(target.backend, target.path, target.mtime, target.localFile) {
+            mutableIntStateOf(0)
+        }
     val state by
         produceState<PdfLoadState>(
             PdfLoadState.Loading,
@@ -179,6 +184,7 @@ internal fun PdfPreviewPage(target: PdfPreviewTarget, onBack: () -> Unit) {
             target.path,
             target.mtime,
             target.size,
+            target.localFile,
             retryKey,
         ) {
             value = PdfLoadState.Loading
@@ -443,20 +449,25 @@ private fun openPdfSession(
     hub: HubBridge?,
     target: PdfPreviewTarget,
 ): PdfLoadState {
-    val files = hub?.files ?: return PdfLoadState.Failed(null, Strings.sshNoResponse())
     val file =
-        PreviewFileCache.getOrDownload(
-                context = context,
-                files = files,
-                backend = target.backend,
-                path = target.path,
-                mtime = target.mtime,
-                size = target.size,
-                limitBytes = MAX_PREVIEW_FILE_BYTES,
-            )
-            .getOrElse { err ->
-                val reason = err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
-                return PdfLoadState.Failed(null, Strings.filePreviewLoadFailed(reason))
+        target.localFile?.takeIf { it.isFile }
+            ?: run {
+                val files = hub?.files ?: return PdfLoadState.Failed(null, Strings.sshNoResponse())
+                PreviewFileCache.getOrDownload(
+                        context = context,
+                        files = files,
+                        backend = target.backend,
+                        path = target.path,
+                        mtime = target.mtime,
+                        size = target.size,
+                        limitBytes = MAX_PREVIEW_FILE_BYTES,
+                    )
+                    .getOrElse { err ->
+                        return PdfLoadState.Failed(
+                            null,
+                            Strings.filePreviewLoadFailed(errorReason(err)),
+                        )
+                    }
             }
 
     return runCatching {

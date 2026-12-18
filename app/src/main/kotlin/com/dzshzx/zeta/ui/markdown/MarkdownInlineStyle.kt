@@ -13,4 +13,6 @@ data class MarkdownInlineStyle(
     val linkColor: Color,
     val emphasisColor: Color = Color.Unspecified,
     val codeColor: Color = Color.Unspecified,
+    val cwd: String = "",
+    val home: String = "",
 )

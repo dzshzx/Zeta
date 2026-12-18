@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactGroup
@@ -31,6 +32,7 @@ import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.withTestDir
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
@@ -109,10 +111,11 @@ class FilePreviewFlowTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.filePreviewPdfBadge()).assertIsDisplayed()
         compose.onNodeWithText("huge.pdf").assertIsDisplayed()
 
-        // 点击其他文件芯片弹出下载确认弹窗
+        // 点击其他文件芯片弹出下载/直接打开确认弹窗（非 APK 同时提供直接打开与另存为）
         compose.onNodeWithText("dataset.xlsx").performClick()
         awaitNodes(hasText(Strings.fileDownloadConfirmTitle()))
-        compose.onNodeWithText(Strings.fileDownloadAction()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.fileOpenDirectAction()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.fileSaveAsAction()).assertIsDisplayed()
         compose
             .onNodeWithText(
                 Strings.fileDownloadConfirmSummary(
@@ -145,7 +148,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
 
     @Test
     fun markdownFileLinkDispatchesToLocalOpenFileLinkWhenProvidedAndKeepsLongPressMenu() {
-        val openedFiles = mutableListOf<String>()
+        val openedFiles = mutableListOf<FileLinkTarget>()
         lateinit var context: Context
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -177,7 +180,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
 
         compose.onNodeWithText("查看表格").performTouchInput { click(Offset(28f, 16f)) }
         advanceUi(400)
-        assertEquals(listOf("/srv/out/report.xlsx"), openedFiles)
+        assertEquals(listOf(FileLinkTarget("/srv/out/report.xlsx")), openedFiles)
 
         // 长按仍保留复制路径而不触发打开
         compose.onNodeWithText("查看表格").performTouchInput { longClick(Offset(28f, 16f)) }
@@ -235,7 +238,8 @@ class FilePreviewFlowTest : ComposeUiTest() {
         }
         awaitNodes(hasText(Strings.fileDownloadConfirmTitle()))
         advanceUi()
-        compose.onNodeWithText(Strings.fileDownloadAction()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.fileOpenDirectAction()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.fileSaveAsAction()).assertIsDisplayed()
     }
 
     @Test
@@ -346,5 +350,73 @@ class FilePreviewFlowTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.fileSaveToDevice()).assertIsDisplayed()
         compose.onNodeWithText(Strings.fileOpenWithOtherApp()).assertIsDisplayed()
         compose.onNodeWithText(Strings.chatShare()).assertIsDisplayed()
+    }
+
+    @Test
+    fun switchingLocalFileUpdatesRemoteDocumentAndCsvPreviews() {
+        withTestDir("local-preview-switch") { dir ->
+            val docOne = java.io.File(dir, "one.md").apply { writeText("# First Markdown Doc") }
+            val docTwo = java.io.File(dir, "two.kt").apply { writeText("fun secondDoc() = 2") }
+            val csvOne = java.io.File(dir, "a.csv").apply { writeText("Col\nAlphaRow\n") }
+            val csvTwo = java.io.File(dir, "b.csv").apply { writeText("Col\nBetaRow\n") }
+
+            val docTarget =
+                mutableStateOf(
+                    RemoteDocumentTarget(
+                        title = "one.md",
+                        backend = Fixtures.workstation.id,
+                        path = "",
+                        size = docOne.length(),
+                        kind = ArtifactKind.MARKDOWN,
+                        localFile = docOne,
+                    ),
+                )
+            val csvTarget =
+                mutableStateOf(
+                    CsvPreviewTarget(
+                        title = "a.csv",
+                        backend = Fixtures.workstation.id,
+                        path = "",
+                        size = csvOne.length(),
+                        localFile = csvOne,
+                    ),
+                )
+
+            compose.mainClock.autoAdvance = false
+            compose.setContent {
+                ZetaTheme(darkTheme = false) {
+                    Box(Modifier.fillMaxSize()) {
+                        ArtifactDocumentPage(target = docTarget.value, onBack = {})
+                        CsvPreviewPage(target = csvTarget.value, onBack = {})
+                    }
+                }
+            }
+            awaitNodes(hasText("First Markdown Doc"))
+            awaitNodes(hasText("AlphaRow"))
+            advanceUi(300)
+
+            docTarget.value =
+                RemoteDocumentTarget(
+                    title = "two.kt",
+                    backend = Fixtures.workstation.id,
+                    path = "",
+                    size = docTwo.length(),
+                    kind = ArtifactKind.TEXT,
+                    localFile = docTwo,
+                )
+            csvTarget.value =
+                CsvPreviewTarget(
+                    title = "b.csv",
+                    backend = Fixtures.workstation.id,
+                    path = "",
+                    size = csvTwo.length(),
+                    localFile = csvTwo,
+                )
+
+            awaitNodes(hasText("fun secondDoc() = 2"))
+            awaitNodes(hasText("BetaRow"))
+            compose.onNodeWithText("First Markdown Doc").assertDoesNotExist()
+            compose.onNodeWithText("AlphaRow").assertDoesNotExist()
+        }
     }
 }

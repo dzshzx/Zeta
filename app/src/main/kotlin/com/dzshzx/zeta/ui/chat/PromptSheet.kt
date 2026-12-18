@@ -347,7 +347,7 @@ private fun PlanSheet(
     onReply: (PermissionRequest, PermissionReply) -> Unit,
     onMinimize: (() -> Unit)? = null,
 ) {
-    val inlinePlan = request.input.str("plan").orEmpty()
+    val inlinePlan = request.renderedPlan.ifBlank { request.input.str("plan").orEmpty() }
     val loadedPlan = rememberPromptDetail(request, load = visible && inlinePlan.isEmpty()).orEmpty()
     val plan = inlinePlan.ifEmpty { loadedPlan }
     var mode by remember(request.requestId) { mutableStateOf("acceptEdits") }

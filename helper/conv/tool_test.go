@@ -24,7 +24,7 @@ func TestArtifactsFollowTheTool(t *testing.T) {
 			asked = append(asked, session)
 			return []sessionproto.ArtifactInfo{{Name: "plan.md", Kind: "text"}}
 		}
-		agy.ReadArtifact = func(session, name string) (sessionproto.ArtifactContent, error) {
+		agy.ReadArtifact = func(session, name, _, _ string) (sessionproto.ArtifactContent, error) {
 			return sessionproto.ArtifactContent{Name: name}, nil
 		}
 	})

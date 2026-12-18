@@ -8,6 +8,10 @@ const (
 	ArtifactText     = "text"     // 别的纯文本
 	ArtifactHTML     = "html"     // HTML 网页文档
 	ArtifactPDF      = "pdf"      // PDF 文档
+	ArtifactAudio    = "audio"    // 音频文件
+	ArtifactVideo    = "video"    // 视频文件
+	ArtifactCSV      = "csv"      // CSV / TSV 表格文件
+	ArtifactArchive  = "archive"  // 压缩包（zip / tar.gz / tgz / tar）
 	ArtifactBinary   = "binary"   // 认不出的二进制或其他需下载打开的格式
 )
 
@@ -41,13 +45,14 @@ type ArtifactImageRef struct {
 	Ref  string `json:"ref"`
 }
 
-// ArtifactContent 是单份产物的正文内容（conv.artifact_read）。Content 只在 Kind 是 markdown、text 时有。
+// ArtifactContent 是单份产物的正文内容（conv.artifact_read）。Content 只在 Kind 是 markdown、text、csv、html 时有。
 type ArtifactContent struct {
-	Name      string `json:"name"`
-	Path      string `json:"path,omitempty"`
-	Kind      string `json:"kind"`
-	Summary   string `json:"summary,omitempty"`
-	Content   string `json:"content"`
-	Truncated bool   `json:"truncated,omitempty"`
-	Size      int64  `json:"size"`
+	Name          string            `json:"name"`
+	Path          string            `json:"path,omitempty"`
+	Kind          string            `json:"kind"`
+	Summary       string            `json:"summary,omitempty"`
+	Content       string            `json:"content"`
+	Truncated     bool              `json:"truncated,omitempty"`
+	Size          int64             `json:"size"`
+	ImageVersions map[string]string `json:"image_versions,omitempty"`
 }

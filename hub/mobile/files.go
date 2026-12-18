@@ -29,6 +29,14 @@ type fileDownloadParams struct {
 	Document string `json:"document"`
 }
 
+type fileArchiveEntryParams struct {
+	Backend string `json:"backend"`
+	Path    string `json:"path"`
+	Entry   string `json:"entry"`
+	Local   string `json:"local"`
+	Limit   int64  `json:"limit"`
+}
+
 type fileDownloadReply struct {
 	Bytes int64 `json:"bytes"`
 }
@@ -75,6 +83,40 @@ func init() {
 			p.Limit = hub.MaxPreviewFileBytes
 		}
 		n, err := fc.DownloadTo(ctx, p.Path, p.Local, p.Limit, nil)
+		if err != nil {
+			return nil, err
+		}
+		return fileDownloadReply{Bytes: n}, nil
+	})
+
+	blocking("files.archive_ls", func(c *Core, p fileStatParams) (any, error) {
+		if p.Path == "" {
+			return nil, errors.New("path required")
+		}
+		var fc hub.FileClient
+		if !c.doOK(func() { fc = c.hub.FileClient(p.Backend) }) {
+			return nil, errClosed
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
+		defer cancel()
+		return fc.ListArchive(ctx, p.Path)
+	})
+
+	blocking("files.archive_entry", func(c *Core, p fileArchiveEntryParams) (any, error) {
+		if p.Path == "" || p.Entry == "" || p.Local == "" {
+			return nil, errors.New("path, entry and local required")
+		}
+		var fc hub.FileClient
+		if !c.doOK(func() { fc = c.hub.FileClient(p.Backend) }) {
+			return nil, errClosed
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), fileDownloadTimeout)
+		defer cancel()
+		limit := p.Limit
+		if limit <= 0 || limit > hub.MaxPreviewFileBytes {
+			limit = hub.MaxPreviewFileBytes
+		}
+		n, err := fc.DownloadArchiveEntryTo(ctx, p.Path, p.Entry, p.Local, limit, nil)
 		if err != nil {
 			return nil, err
 		}

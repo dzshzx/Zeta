@@ -49,8 +49,8 @@ type Colors struct {
 	Error, Warning, Success s.Color
 	// 色板：行首图标、Markdown 标记这类点缀色。
 	Red, Orange, Yellow, Green, Blue, Purple s.Color
-	// FindMatch、FindCurrent 是页内查找的高亮底色（普通命中、当前命中）。
-	FindMatch, FindCurrent s.Color
+	// FindMatch、FindCurrent 是页内查找的高亮底色（普通命中、当前命中）；LineHighlight 是代码预览目标行范围的柔和底色。
+	FindMatch, FindCurrent, LineHighlight s.Color
 	// Mask 是对话框后面的遮罩，Shadow 是浮起元素/菜单/弹窗的阴影色，PanelShadow 是底部主底座的阴影色，
 	// ControlShadow 是开关/分段滑块的微阴影色，TooltipShadow 是悬停提示气泡的阴影色。
 	Mask, Shadow, PanelShadow, ControlShadow, TooltipShadow s.Color
@@ -113,8 +113,9 @@ var (
 		Blue:    s.Hex("#0169CC"),
 		Purple:  s.Hex("#924FF7"),
 
-		FindMatch:   s.Hex("#FFC300").Alpha(0.30),
-		FindCurrent: s.Hex("#FFC300").Alpha(0.75),
+		FindMatch:     s.Hex("#FFC300").Alpha(0.30),
+		FindCurrent:   s.Hex("#FFC300").Alpha(0.75),
+		LineHighlight: s.Hex("#0169CC").Alpha(0.12),
 
 		Mask:          argb(0x80000000),
 		Shadow:        s.RGBA(0, 0, 0, 0.08),
@@ -177,8 +178,9 @@ var (
 		Blue:    s.Hex("#339CFF"),
 		Purple:  s.Hex("#B588FF"),
 
-		FindMatch:   s.Hex("#FFD240").Alpha(0.20),
-		FindCurrent: s.Hex("#FFD240").Alpha(0.45),
+		FindMatch:     s.Hex("#FFD240").Alpha(0.20),
+		FindCurrent:   s.Hex("#FFD240").Alpha(0.45),
+		LineHighlight: s.Hex("#339CFF").Alpha(0.18),
 
 		Mask:          argb(0x80000000),
 		Shadow:        s.RGBA(0, 0, 0, 0.38),

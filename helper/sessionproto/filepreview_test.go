@@ -31,6 +31,20 @@ func TestClassifyFile(t *testing.T) {
 		{"empty html", "empty.html", nil, ArtifactHTML, "text/html; charset=utf-8"},
 		{"empty pdf", "empty.pdf", nil, ArtifactPDF, "application/pdf"},
 		{"empty svg", "empty.svg", nil, ArtifactSVG, "image/svg+xml"},
+		{"csv text", "sales.csv", []byte("a,b\n1,2\n"), ArtifactCSV, "text/csv; charset=utf-8"},
+		{"tsv text", "sales.tsv", []byte("a\tb\n1\t2\n"), ArtifactCSV, "text/tab-separated-values; charset=utf-8"},
+		{"empty csv", "empty.csv", nil, ArtifactCSV, "text/csv; charset=utf-8"},
+		{"audio mp3", "clip.mp3", []byte{0xff, 0xfb, 0x90, 0x00, 0x00}, ArtifactAudio, "audio/mpeg"},
+		{"audio m4a", "voice.m4a", []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'M', '4', 'A', ' '}, ArtifactAudio, "audio/mp4"},
+		{"video mp4", "demo.mp4", []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'}, ArtifactVideo, "video/mp4"},
+		{"video webm", "demo.webm", []byte{0x1a, 0x45, 0xdf, 0xa3, 0x00}, ArtifactVideo, "video/webm"},
+		{"zip archive", "bundle.zip", []byte{'P', 'K', 3, 4, 0, 0, 0xff}, ArtifactArchive, "application/zip"},
+		{"targz archive", "src.tar.gz", []byte{0x1f, 0x8b, 0x08, 0x00, 0x00}, ArtifactArchive, "application/gzip"},
+		{"tgz archive", "src.tgz", []byte{0x1f, 0x8b, 0x08, 0x00, 0x00}, ArtifactArchive, "application/gzip"},
+		{"binary docx not archive", "doc.docx", []byte{'P', 'K', 3, 4, 0, 0, 0xff}, ArtifactBinary, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+		{"binary pptx not archive", "deck.pptx", []byte{'P', 'K', 3, 4, 0, 0, 0xff}, ArtifactBinary, "application/vnd.openxmlformats-officedocument.presentationml.presentation"},
+		{"binary apk not archive", "app.apk", []byte{'P', 'K', 3, 4, 0, 0, 0xff}, ArtifactBinary, "application/vnd.android.package-archive"},
+		{"binary jar not archive", "lib.jar", []byte{'P', 'K', 3, 4, 0, 0, 0xff}, ArtifactBinary, "application/octet-stream"},
 	}
 
 	for _, tc := range tests {
@@ -40,6 +54,16 @@ func TestClassifyFile(t *testing.T) {
 				t.Fatalf("ClassifyFile(%q) = (%q, %q), want (%q, %q)", tc.file, kind, mime, tc.wantKind, tc.wantMime)
 			}
 		})
+	}
+
+	if k, m := ClassifyTextFile("data.TSV", []byte("a\tb")); k != ArtifactCSV || m != "text/tab-separated-values; charset=utf-8" {
+		t.Fatalf("ClassifyTextFile(TSV) = (%q, %q)", k, m)
+	}
+	if k, m := ClassifyTextFile("graph.xml", []byte("<svg/>")); k != ArtifactSVG || m != "image/svg+xml" {
+		t.Fatalf("ClassifyTextFile(inline svg) = (%q, %q)", k, m)
+	}
+	if k, m := ClassifyByExt("app.JS"); k != ArtifactText || m != "application/javascript; charset=utf-8" {
+		t.Fatalf("ClassifyByExt(JS) = (%q, %q)", k, m)
 	}
 }
 

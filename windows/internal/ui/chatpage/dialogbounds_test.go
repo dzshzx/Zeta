@@ -14,9 +14,9 @@ func TestCompactDialogActions(t *testing.T) {
 	t.Run("下载长路径", func(t *testing.T) {
 		f := newChatFixture(t)
 		f.newChat(t)
-		f.app.openDownloadConfirm(f.app.pane, "notes.txt", "/"+strings.Repeat("项目文档/", 80)+"notes.txt", 2048, true)
+		f.app.openDownloadConfirm(f.app.pane, "notes.txt", "/"+strings.Repeat("项目文档/", 80)+"notes.txt", "", 2048, true)
 		tester.Refresh(f.tt)
-		f.checkCompactAction(t, locales.PreviewDownloadAction())
+		f.checkCompactAction(t, locales.PreviewOpenDirect())
 	})
 	t.Run("无效路径", func(t *testing.T) {
 		f := newChatFixture(t)

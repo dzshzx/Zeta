@@ -79,8 +79,8 @@ func (h agyHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 		QueryQuota:     func() (json.RawMessage, error) { return quota.FetchUsage(context.Background()) },
 		AllowAllLocked: func() bool { return toolPermission() == harnessdef.AgyToolAlwaysProceed },
 		Artifacts:      func(session string) []sessionproto.ArtifactInfo { return artifacts.List(e.Agy, session) },
-		ReadArtifact: func(session, name string) (sessionproto.ArtifactContent, error) {
-			return agystore.ReadArtifact(e.Agy, session, name)
+		ReadArtifact: func(session, name, cwd, home string) (sessionproto.ArtifactContent, error) {
+			return agystore.ReadArtifactWithContext(e.Agy, session, name, cwd, home)
 		},
 		Swarm: func(session string) *sessionproto.SwarmSnapshot { return swarm.Read(e.Agy, session) },
 		AgentTree: func(session string, includeMessages bool) *sessionproto.AgentTreeSnapshot {

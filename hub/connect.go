@@ -182,6 +182,13 @@ func (g gatedFiles) Download(ctx context.Context, x sshlink.Host, path, document
 	return g.Files.Download(ctx, x, path, document, dst, limit, progress)
 }
 
+func (g gatedFiles) DownloadArchiveEntry(ctx context.Context, x sshlink.Host, archive, entry string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
+	if x.Off {
+		return 0, offline(x)
+	}
+	return g.Files.DownloadArchiveEntry(ctx, x, archive, entry, dst, limit, progress)
+}
+
 type offLink struct{ err error }
 
 func (l offLink) Call(context.Context, string, map[string]any) (json.RawMessage, error) {

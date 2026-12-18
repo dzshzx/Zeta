@@ -47,6 +47,7 @@ var oneShots = map[string]func(ctx context.Context, e *harness.Env, p OneShotPar
 	"files.ls":         lsMethod,
 	"files.read":       readMethod,
 	"files.stat":       statMethod,
+	"files.archive_ls": archiveLsMethod,
 	"files.review": func(ctx context.Context, _ *harness.Env, p OneShotParams) (any, error) {
 		return gitreview.Read(ctx, p.Review)
 	},
@@ -158,6 +159,17 @@ func statMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error)
 		expand = e.ExpandUser
 	}
 	return files.StatFile(expand, p.Path)
+}
+
+func archiveLsMethod(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
+	if p.Path == "" {
+		return nil, ErrBadRequest
+	}
+	var expand func(string) string
+	if e != nil {
+		expand = e.ExpandUser
+	}
+	return files.ListArchiveContext(ctx, expand, p.Path)
 }
 
 func fileImageMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error) {

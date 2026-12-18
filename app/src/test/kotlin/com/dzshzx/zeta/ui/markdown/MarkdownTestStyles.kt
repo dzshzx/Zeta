@@ -22,6 +22,11 @@ private fun describe(block: MarkdownBlock): String =
         is MarkdownList -> describeList(block)
         is MarkdownTable -> describeTable(block)
         is MarkdownRule -> "分隔线"
+        is MarkdownCarousel -> "轮播[${block.slides.joinToString(" | ") { describe(it) }}]"
+        is MarkdownImageBlock -> "图片(${block.alt})\"${block.path}\""
+        is MarkdownMediaBlock ->
+            (if (block.isVideo) "视频" else "音频") + "(${block.caption})\"${block.path}\""
+        is MarkdownEmbedBlock -> "嵌入(${block.title},frag=${block.isFragment})\"${block.path}\""
     }
 
 private fun maths(block: MarkdownTextBlock): String =

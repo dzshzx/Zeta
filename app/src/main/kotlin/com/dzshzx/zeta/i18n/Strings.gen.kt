@@ -15294,4 +15294,242 @@ object Strings {
      * 通知触发规则达到全局上限提示卡片的补充说明。
      */
     fun notifyLimitReachedSummary(): String = catalog.say("notifyLimitReachedSummary")
+
+    /**
+     * 「第 {line} 行」
+     *
+     * 代码预览页定位到单行时顶栏副标题显示。
+     */
+    fun filePreviewLineSingle(line: Int): String = catalog.say("filePreviewLineSingle", mapOf("line" to line))
+
+    /**
+     * 「第 {start}–{end} 行」
+     *
+     * 代码预览页定位到多行范围时顶栏副标题显示。
+     */
+    fun filePreviewLineRange(start: Int, end: Int): String = catalog.say("filePreviewLineRange", mapOf("start" to start, "end" to end))
+
+    /**
+     * 「音频」
+     *
+     * 音频媒体卡片与产物角标文字。
+     */
+    fun filePreviewAudioBadge(): String = catalog.say("filePreviewAudioBadge")
+
+    /**
+     * 「视频」
+     *
+     * 视频媒体卡片与产物角标文字。
+     */
+    fun filePreviewVideoBadge(): String = catalog.say("filePreviewVideoBadge")
+
+    /**
+     * 「播放」
+     *
+     * 应用内音视频播放器的播放按钮描述。
+     */
+    fun filePreviewPlay(): String = catalog.say("filePreviewPlay")
+
+    /**
+     * 「暂停」
+     *
+     * 应用内音视频播放器的暂停按钮描述。
+     */
+    fun filePreviewPause(): String = catalog.say("filePreviewPause")
+
+    /**
+     * 「无法播放此媒体文件」
+     *
+     * 应用内音视频播放器无法解码或加载时的错误提示。
+     */
+    fun filePreviewMediaLoadFailed(): String = catalog.say("filePreviewMediaLoadFailed")
+
+    /**
+     * 「Mermaid 图表」
+     *
+     * Markdown 中 Mermaid 图表卡片的标题。
+     */
+    fun markdownMermaidTitle(): String = catalog.say("markdownMermaidTitle")
+
+    /**
+     * 「查看源码」
+     *
+     * Mermaid 图表卡片右上角切换为源码视图的按钮描述。
+     */
+    fun markdownMermaidShowSource(): String = catalog.say("markdownMermaidShowSource")
+
+    /**
+     * 「查看图表」
+     *
+     * Mermaid 图表卡片右上角切回图表渲染视图的按钮描述。
+     */
+    fun markdownMermaidShowDiagram(): String = catalog.say("markdownMermaidShowDiagram")
+
+    /**
+     * 「正在渲染图表…」
+     *
+     * Mermaid 图表离线渲染期间的占位提示。
+     */
+    fun markdownMermaidRendering(): String = catalog.say("markdownMermaidRendering")
+
+    /**
+     * 「轮播卡片」
+     *
+     * Markdown 轮播块卡片的标题。
+     */
+    fun markdownCarouselTitle(): String = catalog.say("markdownCarouselTitle")
+
+    /**
+     * 「上一页」
+     *
+     * 轮播卡片上一页按钮的无障碍描述。
+     */
+    fun markdownCarouselPrev(): String = catalog.say("markdownCarouselPrev")
+
+    /**
+     * 「下一页」
+     *
+     * 轮播卡片下一页按钮的无障碍描述。
+     */
+    fun markdownCarouselNext(): String = catalog.say("markdownCarouselNext")
+
+    /**
+     * 「{current} / {total}」
+     *
+     * 轮播卡片当前页码与总页数指示。
+     */
+    fun markdownCarouselCounter(current: Int, total: Int): String = catalog.say("markdownCarouselCounter", mapOf("current" to current, "total" to total))
+
+    /**
+     * 「离线渲染对话与文档中的 Mermaid 图表」
+     *
+     * 设置「开源许可」页中内置 Mermaid.js 资源的用途说明。
+     */
+    fun thirdPartyMermaidNote(): String = catalog.say("thirdPartyMermaidNote")
+
+    /**
+     * 「交互图表」
+     *
+     * 聊天流中交互式小网页嵌入卡片的徽标与标题。
+     */
+    fun markdownInteractiveEmbed(): String = catalog.say("markdownInteractiveEmbed")
+
+    /**
+     * 「点击在沙盒中打开」
+     *
+     * 聊天流中交互式小网页嵌入卡片的副标题提示。
+     */
+    fun markdownInteractiveEmbedOpen(): String = catalog.say("markdownInteractiveEmbedOpen")
+
+    /**
+     * 「已放行常用前端库，其余外站已拦截」
+     *
+     * 沙盒 HTML 预览默认开启白名单公共 CDN 放行时的顶栏副标题。
+     */
+    fun filePreviewExternalCdnOnly(): String = catalog.say("filePreviewExternalCdnOnly")
+
+    /**
+     * 「表格」
+     *
+     * 产物卡片与预览入口的 CSV/TSV 表格角标。
+     */
+    fun filePreviewCsvBadge(): String = catalog.say("filePreviewCsvBadge")
+
+    /**
+     * 「表格」
+     *
+     * CSV/TSV 预览处于表格模式时的顶栏副标题。
+     */
+    fun filePreviewModeTable(): String = catalog.say("filePreviewModeTable")
+
+    /**
+     * 「切换到表格视图」
+     *
+     * CSV/TSV 源码视图切回固定表头表格的按钮描述。
+     */
+    fun filePreviewSwitchToTable(): String = catalog.say("filePreviewSwitchToTable")
+
+    /**
+     * 「表格为空」
+     *
+     * CSV/TSV 文件无内容时的空状态提示。
+     */
+    fun filePreviewCsvEmpty(): String = catalog.say("filePreviewCsvEmpty")
+
+    /**
+     * 「{rows} 行 · {cols} 列」
+     *
+     * CSV/TSV 表格视图顶栏的行列统计副标题。
+     */
+    fun filePreviewCsvRowsMeta(rows: Int, cols: Int): String = catalog.say("filePreviewCsvRowsMeta", mapOf("rows" to rows, "cols" to cols))
+
+    /**
+     * 「压缩包」
+     *
+     * 压缩包产物与预览角标。
+     */
+    fun filePreviewArchiveBadge(): String = catalog.say("filePreviewArchiveBadge")
+
+    /**
+     * 「压缩包为空」
+     *
+     * 压缩包内没有条目时的提示。
+     */
+    fun filePreviewArchiveEmpty(): String = catalog.say("filePreviewArchiveEmpty")
+
+    /**
+     * 「{count} 项」
+     *
+     * 压缩包目录预览页的条目总数副标题。
+     */
+    fun filePreviewArchiveCount(count: Int): String = catalog.say("filePreviewArchiveCount", mapOf("count" to count))
+
+    /**
+     * 「仅显示前 {shown} 项（共 {total} 项）」
+     *
+     * 压缩包条目超过展示上限时的提示条。
+     */
+    fun filePreviewArchiveTruncated(shown: Int, total: Int): String = catalog.say("filePreviewArchiveTruncated", mapOf("shown" to shown, "total" to total))
+
+    /**
+     * 「下载整个压缩包」
+     *
+     * 压缩包目录浏览页顶部按钮，用于下载完整压缩包。
+     */
+    fun filePreviewArchiveDownloadAll(): String = catalog.say("filePreviewArchiveDownloadAll")
+
+    /**
+     * 「返回上一级」
+     *
+     * 压缩包目录浏览页子目录中返回上一级目录的行文字。
+     */
+    fun filePreviewArchiveParentDir(): String = catalog.say("filePreviewArchiveParentDir")
+
+    /**
+     * 「直接打开」
+     *
+     * 二进制文件弹窗中下载至受管缓存并用系统应用选择器直接打开的按钮。
+     */
+    fun fileOpenDirectAction(): String = catalog.say("fileOpenDirectAction")
+
+    /**
+     * 「另存为」
+     *
+     * 二进制文件弹窗中另存到设备本地位置的按钮。
+     */
+    fun fileSaveAsAction(): String = catalog.say("fileSaveAsAction")
+
+    /**
+     * 「为防误触安装，APK 文件不支持直接打开，请使用另存为」
+     *
+     * 尝试直接打开 APK 安装包时的拦截提示。
+     */
+    fun fileOpenApkBlocked(): String = catalog.say("fileOpenApkBlocked")
+
+    /**
+     * 「“{name}”（{size}）超过单文件 30 MiB 解压上限，请下载整个压缩包后在本地查看。」
+     *
+     * 压缩包内单个文件超过 30 MiB 解压上限时，提示用户下载整个压缩包的弹窗说明。
+     */
+    fun filePreviewArchiveEntryTooLargeSummary(name: String, size: String): String = catalog.say("filePreviewArchiveEntryTooLargeSummary", mapOf("name" to name, "size" to size))
 }

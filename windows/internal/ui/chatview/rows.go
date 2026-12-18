@@ -71,9 +71,10 @@ func (ch *Chat) answerBlock(it items.Item, row int) {
 	ui.Column().Style(s.Width(s.Fill), s.Padding(4, 0, 6, 0)).Children(func() {
 		if it.Streaming {
 			src := ch.streamSource(it)
+			rewriteStream := it.RenderedText == ""
 			ui.Show(func() bool { return strings.TrimSpace(src.Get()) == "" }, typingDots, func() {
 				ch.answerContent(func() ui.Element {
-					return markdown.Stream(func() string { return mathtex.Source(src.Get()) }, false, &ch.answer).Style(s.Width(s.Fill))
+					return markdown.Stream(func() string { return mathtex.Source(ch.prepareDisplay(src.Get(), rewriteStream)) }, false, &ch.answer).Style(s.Width(s.Fill))
 				})
 				ch.answerImages(it.AnswerImages)
 			})
@@ -81,7 +82,7 @@ func (ch *Chat) answerBlock(it items.Item, row int) {
 		}
 		if strings.TrimSpace(shown.Text) != "" {
 			ch.answerContent(func() ui.Element {
-				md := markdown.View(mathtex.Source(ch.answerSource(shown)), &ch.answer)
+				md := markdown.View(mathtex.Source(ch.prepareDisplay(ch.answerSource(shown), false)), &ch.answer)
 				ch.scrollToMatch(md, it.ID)
 				return md.Style(s.Width(s.Fill))
 			})
@@ -113,9 +114,10 @@ func (ch *Chat) thoughtBlock(it items.Item, row int) {
 		ch.answerContent(func() ui.Element {
 			if it.Streaming {
 				src := ch.streamSource(it)
-				return markdown.Stream(func() string { return mathtex.Source(src.Get()) }, false, &ch.answer).Style(s.Width(s.Fill))
+				rewriteStream := it.RenderedText == ""
+				return markdown.Stream(func() string { return mathtex.Source(ch.prepareDisplay(src.Get(), rewriteStream)) }, false, &ch.answer).Style(s.Width(s.Fill))
 			}
-			md := markdown.View(mathtex.Source(ch.answerSource(shown)), &ch.answer)
+			md := markdown.View(mathtex.Source(ch.prepareDisplay(ch.answerSource(shown), false)), &ch.answer)
 			ch.scrollToMatch(md, it.ID)
 			return md.Style(s.Width(s.Fill))
 		})

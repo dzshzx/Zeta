@@ -275,7 +275,11 @@ private fun collectLeafKeys(blocks: List<MarkdownBlock>, into: MutableSet<Int>) 
                 block.header.forEach { into += it.start }
                 block.rows.forEach { row -> row.forEach { into += it.start } }
             }
-            is MarkdownRule -> Unit
+            is MarkdownCarousel -> block.slides.forEach { collectLeafKeys(it, into) }
+            is MarkdownRule,
+            is MarkdownImageBlock,
+            is MarkdownMediaBlock,
+            is MarkdownEmbedBlock -> Unit
         }
     }
 }

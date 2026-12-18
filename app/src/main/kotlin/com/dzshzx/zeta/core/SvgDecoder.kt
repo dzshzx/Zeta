@@ -96,7 +96,12 @@ internal object SvgDecoder {
         return null
     }
 
-    fun decodeWithin(bytes: ByteArray, edge: Int, cropPx: Int = 0): Images.Decoded {
+    fun decodeWithin(
+        bytes: ByteArray,
+        edge: Int,
+        cropPx: Int = 0,
+        backgroundColor: Int = Color.WHITE,
+    ): Images.Decoded {
         val targetEdge = edge.coerceAtLeast(1)
         return synchronized(renderLock) {
             SVG.registerExternalFileResolver(disabledExternalResolver)
@@ -137,7 +142,7 @@ internal object SvgDecoder {
             svg.documentPreserveAspectRatio = PreserveAspectRatio.LETTERBOX
             val bitmap = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
-            canvas.drawColor(Color.WHITE)
+            canvas.drawColor(backgroundColor)
             svg.renderToCanvas(canvas)
             Images.Decoded(
                 bitmap = bitmap,
