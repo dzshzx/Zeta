@@ -43,7 +43,7 @@ interface PhoneRegistry {
     /** 对话的会话号从 [from] 换成了 [to]：按会话登记的手机工具跟着换键。 */
     fun rekey(phone: PhoneSession, from: String, to: String)
 
-    /** hub 手上的对话变了（换、收、删）：没人用的手机工具收掉。[ids] 是要删的会话，它们的一并收掉。 */
+    /** hub 手上的对话变了（换、收、删）：没人用的手机工具收掉，还有后台屏幕的再留一阵。[ids] 是要删的会话，它们的马上收掉。 */
     fun prune(ids: Set<String> = emptySet())
 
     /** 打开或复用一个按 `(backend, key)` 隔离的外部客户端手机工具会话（带外部胶囊）。需在主线程上调用。 */
@@ -59,17 +59,45 @@ interface PhoneRegistry {
     fun onBridgeClosed(key: String, backend: String) {}
 }
 
+/** 建一份手机工具：默认是真的 [PhoneTools]，单元测试换成用假屏、假 root 和可控时钟的。 */
+internal fun interface PhoneToolsFactory {
+    fun create(
+        backend: String,
+        beforeCreate: (PhoneTools) -> Unit,
+        onScreenGone: () -> Unit,
+        isBusy: (PhoneTools) -> Boolean,
+        onChanged: () -> Unit,
+        recordDelivery: RecordDelivery,
+    ): PhoneTools
+}
+
 /**
  * 手机工具与后台虚拟屏宿主：按会话保管各对话的 [PhoneTools]、托管经 root 连进来的外部客户端 （[PhoneBridge] 与
- * [bridgeFoci]），并在全应用内统一控制后台屏幕上限（[MAX_SCREENS]）与息屏休眠。
+ * [bridgeFoci]），并在全应用内统一控制后台屏幕的块数上限（[MAX_SCREENS]）、没人用了最多留多久（[prune]）与息屏休眠。
  */
 internal class PhoneHost(
     private val app: Application,
     private val settings: Settings,
     private val conversationsProvider: () -> ConversationStore,
     private val bridgeProvider: () -> HubBridge? = { null },
+    private val phoneTools: PhoneToolsFactory =
+        PhoneToolsFactory { backend, beforeCreate, onScreenGone, isBusy, onChanged, recordDelivery
+            ->
+            PhoneTools(
+                context = app,
+                settings = settings,
+                backend = backend,
+                beforeCreate = beforeCreate,
+                onScreenGone = onScreenGone,
+                isBusy = isBusy,
+                onChanged = onChanged,
+                recordDelivery = recordDelivery,
+            )
+        },
 ) : PhoneRegistry {
     private val phones = HashMap<String, PhoneTools>()
+    private val main = MainHandler()
+    private val recheck = Runnable { prune() }
 
     private val bridge by lazy {
         PhoneBridge(
@@ -83,8 +111,8 @@ internal class PhoneHost(
     /**
      * Zeta 之外经 root 连进来用手机工具的客户端（工作站上的 Claude Code），按客户端标识各一个，带着它那一份手机工具（[BridgeFocus.phone]）。
      * 手机工具不进 [phones]：一次调用连一次，调用之间没有连接也要留着（控件编号、后台屏幕上的应用），不跟着对话收掉。它们的后台屏幕和对话的 一起算 [MAX_SCREENS]
-     * 的上限、一起被腾（[makeRoom]），连接断开后照样闲置休眠（[onBridgeClosed]）。胶囊和对话一起从这里挑。 可观察，只在主线程上加；工具线程上的 [makeRoom]
-     * 只读。
+     * 的上限、一起被腾（[makeRoom]），连接断开后照样闲置休眠（[onBridgeClosed]）。远程客户端每次启动换一个标识，太久没来就收掉（[prune]）；
+     * 本机的标识重连时接着用，一直留着。胶囊和对话一起从这里挑。 可观察，只在主线程上增减；工具线程上的 [makeRoom] 只读。
      */
     val bridgeFoci = mutableStateListOf<BridgeFocus>()
 
@@ -134,18 +162,17 @@ internal class PhoneHost(
             focusOf(focusKey)
                 ?: BridgeFocus(
                         focusKey,
-                        PhoneTools(
-                            context = app,
-                            settings = settings,
+                        phoneTools.create(
                             backend = backend,
                             beforeCreate = ::makeRoom,
+                            onScreenGone = {},
                             isBusy = { busy() },
-                            onChanged = { conversationsProvider().onActivityChanged() },
+                            onChanged = ::onPhoneChanged,
                             recordDelivery = recordDelivery,
                         ),
                     )
                     .also { bridgeFoci += it }
-        conversationsProvider().onActivityChanged()
+        onPhoneChanged()
         return focus.phone
     }
 
@@ -174,6 +201,12 @@ internal class PhoneHost(
         conversationsProvider().onActivityChanged()
     }
 
+    private fun drop(focus: BridgeFocus) {
+        bridgeFoci -= focus
+        focus.phone.destroy()
+        conversationsProvider().onActivityChanged()
+    }
+
     /** 录屏传到主机 [backend] 上：对话在那台主机上跑，读不到手机里的文件。 */
     private fun uploadTo(backend: String): RecordDelivery =
         RecordDelivery.Remote(backend) { target, file, name ->
@@ -184,14 +217,12 @@ internal class PhoneHost(
     override fun phoneFor(key: String, backend: String): PhoneTools =
         synchronized(phones) {
             phones.getOrPut(key) {
-                PhoneTools(
-                    context = app,
-                    settings = settings,
+                phoneTools.create(
                     backend = backend,
                     beforeCreate = ::makeRoom,
                     onScreenGone = { prune() },
                     isBusy = ::phoneBusy,
-                    onChanged = { conversationsProvider().onActivityChanged() },
+                    onChanged = ::onPhoneChanged,
                     recordDelivery = uploadTo(backend),
                 )
             }
@@ -214,21 +245,60 @@ internal class PhoneHost(
         stale?.destroy()
     }
 
-    /** 丢掉没有后台屏幕、也没有对话在用的那些（和要删的会话 [ids] 的），免得登记越积越多。在主线程上调用。 */
+    /**
+     * 收掉没有对话拿着的手机工具（和要删的会话 [ids] 的）：没有后台屏幕的马上收；有屏的等手上的调用做完，从最后一次使用算起留
+     * [UNHELD_LIMIT_MS]，重开会话还能接着用。在远程主机上正在回答、等确认或有后台任务的对话（[ConversationStore.liveConversations]），手机上没打开也算拿着，
+     * 闲下来放开以后就不算。远程外部客户端的关闭通知会丢，同样按最后一次使用收。在主线程上调用。
+     */
     override fun prune(ids: Set<String>) {
-        val inUse = conversationsProvider().liveConversations.mapTo(HashSet()) { it.phoneSession }
+        val held = heldPhones()
         val unused =
             synchronized(phones) {
                 ids.mapNotNull { phones.remove(it) } +
                     phones.values
-                        .filter { it !in inUse && it.slot.alive == null }
+                        .filter { it !in held && (it.slot.alive == null || expired(it, held)) }
                         .also { phones.values.removeAll(it.toSet()) }
             }
         unused.forEach { it.destroy() }
+        remoteFoci().filter { expired(it.phone, held) }.forEach(::drop)
+        scheduleRecheck()
     }
 
+    private fun heldPhones(): Set<PhoneSession?> =
+        conversationsProvider().liveConversations.mapTo(HashSet()) { it.phoneSession }
+
+    private fun remoteFoci(): List<BridgeFocus> = bridgeFoci.filter {
+        it.key.startsWith(REMOTE_BRIDGE_PREFIX)
+    }
+
+    /** [phone] 没人用多久了；有对话拿着（[held]）、有调用在处理时是 0。 */
+    private fun unusedMs(phone: PhoneTools, held: Set<PhoneSession?>): Long =
+        if (phone in held || phone.inCall || phone.slot.busy()) 0
+        else phone.clock() - phone.slot.lastUse
+
+    private fun expired(phone: PhoneTools, held: Set<PhoneSession?>): Boolean =
+        unusedMs(phone, held) >= unheldLimitMs
+
+    /** 还留着后台屏幕或远程客户端时，排一次复查，落在其中最先到点的那个上；同一时刻只排一个。有对话拿着的屏也算：对话不是每条路走掉时都会来 [prune]。 */
+    private fun scheduleRecheck() {
+        main.removeCallbacks(recheck)
+        val held = heldPhones()
+        val kept =
+            synchronized(phones) { phones.values.filter { it.slot.alive != null } } +
+                remoteFoci().map { it.phone }
+        val longest = kept.maxOfOrNull { unusedMs(it, held) } ?: return
+        main.postDelayed(recheck, unheldLimitMs - longest)
+    }
+
+    /** 手机工具报来的变化：调用起止，后台屏幕有了、没了或换了应用。在主线程上调用。 */
+    private fun onPhoneChanged() {
+        conversationsProvider().onActivityChanged()
+        scheduleRecheck()
+    }
+
+    /** 全部手机工具。工具线程上也会调用：[bridgeFoci] 要先取快照，边遍历边增减会抛异常。 */
     private fun allPhones(): List<PhoneTools> =
-        synchronized(phones) { phones.values.toList() } + bridgeFoci.map { it.phone }
+        synchronized(phones) { phones.values.toList() } + bridgeFoci.toList().map { it.phone }
 
     /** 有手机工具调用正在处理（对话的，或 Zeta 之外的客户端的）：这时结束本应用，那次调用会失败。在主线程上调用。 */
     fun phoneCallRunning(): Boolean = allPhones().any { it.inCall }
@@ -264,5 +334,11 @@ internal class PhoneHost(
 
         /** 全应用最多同时留几块后台屏幕：每块都连着一个 root 辅助进程和屏上开着的应用，太多了内存吃不消。 */
         const val MAX_SCREENS = 3
+
+        /** 没人用的后台屏幕最多再留多久。睡下时音频焦点已经还了，留着只占内存；太短，重开会话就接不上原来那块屏。 */
+        const val UNHELD_LIMIT_MS = 30 * 60_000L
+
+        private val unheldLimitMs
+            get() = TestTimer.AgentDisplayUnheld.ms(UNHELD_LIMIT_MS)
     }
 }
