@@ -9,7 +9,9 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.schedule.RunReport
 import com.dzshzx.zeta.core.schedule.UnattendedRun
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
+import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.ui.Fixtures
+import java.time.Duration
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -114,6 +116,30 @@ class TurnAlertsTest {
 
     private fun Conversation.withdraw(id: String) = core { s ->
         s.copy(prompts = s.prompts.filterNot { it.requestId == id })
+    }
+
+    private fun idle(ms: Long = 0) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    private fun Conversation.usePhone() {
+        phone.engage()
+        idle()
+    }
+
+    /** 用手机答完一轮，返回时胶囊正停留在它的“已完成”上。 */
+    private fun finishPhoneTurn(rt: ZetaRuntime): Conversation {
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
+        val alerts = rt.platform.alerts
+        chat.core { it.copy(busy = true) }
+        chat.usePhone()
+        assertSame("正在用手机", chat.overlay, alerts.overlayFocus)
+        chat.applyHubTurnEnding("已完成")
+        alerts.sync()
+        chat.applyHubTurnFinished(stopped = false, text = "已完成", answer = "")
+        assertFalse(chat.busy)
+        assertSame("收尾途中的状态刷新不打断停留", chat.overlay, alerts.overlayFocus)
+        assertEquals("已完成", chat.overlay!!.step)
+        return chat
     }
 
     @Test
@@ -417,6 +443,82 @@ class TurnAlertsTest {
         val (rt, _) = newRuntime()
         assertNull(rt.platform.alerts.overlayFocus)
         assertNull(rt.platform.alerts.resultCard)
+    }
+
+    @Test
+    fun finishedCapsuleDoesNotReturnBetweenSendingAndBusy() {
+        val (rt, _) = newRuntime()
+        val chat = finishPhoneTurn(rt)
+        chat.core { it.copy(busy = true) }
+        assertNull("下一轮没用手机", rt.platform.alerts.overlayFocus)
+        chat.core { it.copy(busy = false) }
+        assertNull("发送应答到了、busy 还没到的空档", rt.platform.alerts.overlayFocus)
+        chat.applyHubTurnEnding("发生错误")
+        chat.applyHubTurnFinished(stopped = false, text = "发生错误", answer = "")
+        assertNull("这一轮出错结束，不该冒出上一轮的“已完成”", rt.platform.alerts.overlayFocus)
+    }
+
+    @Test
+    fun finishedCapsuleDoesNotReturnAfterAQuickNextTurn() {
+        val (rt, _) = newRuntime()
+        val chat = finishPhoneTurn(rt)
+        chat.applyHubTurnEnding("发生错误")
+        chat.applyHubTurnFinished(stopped = false, text = "发生错误", answer = "")
+        assertNull("下一轮快到 busy 都没推来就结束了", rt.platform.alerts.overlayFocus)
+    }
+
+    @Test
+    fun finishedCapsuleGivesWayToAMessageAlreadySent() {
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
+        chat.core { it.copy(busy = true) }
+        chat.usePhone()
+        chat.applyHubTurnEnding("已完成")
+        chat.core { it.copy(busy = false) }
+        chat.beginBackgroundSend()
+        chat.applyHubTurnFinished(
+            stopped = false,
+            text = "已完成",
+            answer = "",
+            preserveNewerState = true,
+        )
+        assertTrue("下一条已经在发", chat.busy)
+        chat.finishBackgroundSend(null, recordErrorNotice = false, notify = false)
+        assertFalse(chat.busy)
+        assertNull("发完、busy 还没到：不回头显示上一轮的“已完成”", rt.platform.alerts.overlayFocus)
+    }
+
+    @Test
+    fun finishedTextStaysWhileTheCapsuleExits() {
+        val (rt, _) = newRuntime()
+        val chat = finishPhoneTurn(rt)
+        val focus = chat.overlay!!
+        idle(2_100)
+        assertNull("停留满了收起", rt.platform.alerts.overlayFocus)
+        assertEquals("退场动画还在读它", "已完成", focus.step)
+        assertEquals(OverlayPhase.FINISHED, focus.phase)
+
+        chat.phone.pauseByUser()
+        assertSame(focus, rt.platform.alerts.overlayFocus)
+        assertEquals("又因为暂停显示：说现在的状态", "已暂停", focus.step)
+        assertEquals(OverlayPhase.PAUSED, focus.phase)
+        chat.phone.resumeByUser()
+
+        chat.core { it.copy(busy = true) }
+        assertEquals("正在思考", focus.step)
+        chat.core { it.copy(busy = false) }
+        assertEquals("新一轮开始过，上一轮的结束文案已经丢掉", "正在思考", focus.step)
+    }
+
+    @Test
+    fun releasedConversationLeavesTheCapsule() {
+        val (rt, _) = newRuntime()
+        val chat = finishPhoneTurn(rt)
+        chat.leave()
+        assertTrue(chat.isReleased)
+        assertNull("对话放开了：不再停留", rt.platform.alerts.overlayFocus)
+        assertEquals("不再留着它的结束文案", "正在思考", chat.overlay!!.step)
     }
 
     @Test
