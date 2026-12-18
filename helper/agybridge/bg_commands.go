@@ -6,14 +6,15 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 func decodeRawToolArgs(raw json.RawMessage) map[string]any {
 	if len(raw) == 0 {
 		return nil
 	}
-	var in map[string]any
-	if json.Unmarshal(raw, &in) != nil {
+	in, ok := fsutil.ParseObject(raw)
+	if !ok {
 		return nil
 	}
 	return agystore.DecodeToolArgs(in)

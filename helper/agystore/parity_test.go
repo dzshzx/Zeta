@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/internal/testfs"
@@ -207,5 +208,32 @@ func TestDecodeToolArgsAndUnpackMCPArgumentsEdges(t *testing.T) {
 				t.Fatalf("Arguments = %#v, want %#v", tc.input["Arguments"], tc.want)
 			}
 		})
+	}
+}
+
+func TestReadTimelinePreservesBigIntegersInToolInput(t *testing.T) {
+	const (
+		big1 = "9007199254740993"
+		big2 = "18446744073709551615"
+	)
+	line := `{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-18T00:00:00Z","tool_calls":[` +
+		`{"id":"c1","name":"mcp_demo_query","args":{"raw_num":` + big1 + `,"quoted_num":"` + big2 + `"}},` +
+		`{"id":"c2","name":"call_mcp_tool","args":{"ServerName":"\"demo\"","ToolName":"\"query\"","Arguments":"\"{\\\"id\\\":` + big1 + `}\""}}` +
+		`]}`
+	var st rawStep
+	if err := json.Unmarshal([]byte(line), &st); err != nil {
+		t.Fatalf("unmarshal rawStep: %v", err)
+	}
+	msg, _ := plannerMessageFor(st, "s-big", &mcpNameResolver{})
+	if len(msg.Content.Blocks) != 2 {
+		t.Fatalf("blocks = %+v", msg.Content.Blocks)
+	}
+	d0 := transcript.PresentTool(msg.Content.Blocks[0].Name, msg.Content.Blocks[0].Input, "zh-Hans").Detail
+	if !strings.Contains(d0, big1) || !strings.Contains(d0, big2) || strings.Contains(d0, "9007199254740992") {
+		t.Fatalf("Antigravity 工具参数丢失大整数精度：raw=%s detail=%s", msg.Content.Blocks[0].Input, d0)
+	}
+	d1 := transcript.PresentTool(msg.Content.Blocks[1].Name, msg.Content.Blocks[1].Input, "zh-Hans").Detail
+	if !strings.Contains(d1, big1) || strings.Contains(d1, "9007199254740992") {
+		t.Fatalf("Antigravity call_mcp_tool 参数丢失大整数精度：raw=%s detail=%s", msg.Content.Blocks[1].Input, d1)
 	}
 }

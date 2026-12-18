@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 	"unsafe"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 const (
@@ -188,8 +190,8 @@ func CompactPhoneInput(raw json.RawMessage) json.RawMessage {
 	if len(raw) == 0 {
 		return nil
 	}
-	var m map[string]any
-	if json.Unmarshal(raw, &m) != nil || m == nil {
+	m, ok := fsutil.ParseObject(raw)
+	if !ok || m == nil {
 		return nil
 	}
 	if len(raw) <= MaxCompactPhoneInputBytes && !hasLongStringInMap(m) {

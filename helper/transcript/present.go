@@ -688,8 +688,8 @@ func parseInputObject(raw json.RawMessage) map[string]any {
 	if len(raw) == 0 {
 		return nil
 	}
-	var m map[string]any
-	if json.Unmarshal(raw, &m) != nil {
+	m, ok := fsutil.ParseObject(raw)
+	if !ok {
 		return nil
 	}
 	return m

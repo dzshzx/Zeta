@@ -1,6 +1,7 @@
 package chatview
 
 import (
+	"encoding/json"
 	"strings"
 	"unicode/utf8"
 
@@ -37,10 +38,10 @@ func FileIcon(name string) *ui.SVG {
 	return toolIcon(string(transcript.FileIcon(name)))
 }
 
-// ToolDetail 是一次工具调用（工具名 name、参数 input）展开后先显示的参数说明，按界面语言 locale 出字。
-// 桌面版和核心在同一个进程里，直接调核心的 transcript.PresentToolMap；要显示时才算（整份参数、Write 的整个文件可能很长）。
-func ToolDetail(name string, input map[string]any, locale string) string {
-	return transcript.PresentToolMap(name, input, locale).Detail
+// ToolDetail 是一次工具调用（工具名 name、原始参数 JSON input）展开后先显示的参数说明，按界面语言 locale 出字。
+// 桌面版和核心在同一个进程里，直接调核心的 transcript.PresentTool；要显示时才算（整份参数、Write 的整个文件可能很长）。
+func ToolDetail(name string, input json.RawMessage, locale string) string {
+	return transcript.PresentTool(name, input, locale).Detail
 }
 
 var toolIcons = map[transcript.ToolIcon]*ui.SVG{
