@@ -25,6 +25,7 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.util.lerp
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
@@ -54,8 +55,7 @@ internal object GestureIndicator {
             settingDark
                 ?: ((context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                     Configuration.UI_MODE_NIGHT_YES)
-        val scheme = if (isDark) darkColorScheme() else lightColorScheme()
-        return scheme.primary.toArgb()
+        return if (isDark) DarkAccentColor else LightAccentColor
     }
 
     /** 在 [displayId] 上沿 [path]（屏幕像素）画一次手势指示，[durationMs] 和真正注入的手势一样长。连续并发手势各自播完，不粗暴掐断前一手势。 */
@@ -303,6 +303,7 @@ internal class SwipeIndicatorView(
     private val sampleY = FloatArray(COMET_SEGMENTS + 1)
     private val head = FloatArray(2)
     private val start = FloatArray(2).also { measure.getPosTan(0f, it, null) }
+    private var lastSampledDistance = Float.NaN
     private var progress = 0f
     private var fade = 1f
     private var animator: AnimatorSet? = null
@@ -350,7 +351,6 @@ internal class SwipeIndicatorView(
 
     override fun onDraw(canvas: Canvas) {
         val distance = length * progress
-        measure.getPosTan(distance, head, null)
 
         // 全程极淡导向线（黑底衬托，兼顾浅色与深色画面）
         paint.style = Paint.Style.STROKE
@@ -361,15 +361,18 @@ internal class SwipeIndicatorView(
         paint.color = withAlpha(accentColor, fade * 0.18f)
         canvas.drawPath(path, paint)
 
-        // 锥形渐隐滑动彗尾：预分配采样缓冲，零逐帧对象分配
+        // 锥形渐隐滑动彗尾：预分配采样缓冲，淡出期复用末帧采样零重采样
         val tailLength = min(distance, maxOf(length * 0.56f, 44f * density))
         if (tailLength > 0.5f) {
-            val tailStart = (distance - tailLength).coerceAtLeast(0f)
-            for (i in 0..COMET_SEGMENTS) {
-                val d = tailStart + tailLength * (i / COMET_SEGMENTS.toFloat())
-                measure.getPosTan(d, head, null)
-                sampleX[i] = head[0]
-                sampleY[i] = head[1]
+            if (distance != lastSampledDistance) {
+                val tailStart = (distance - tailLength).coerceAtLeast(0f)
+                for (i in 0..COMET_SEGMENTS) {
+                    val d = tailStart + tailLength * (i / COMET_SEGMENTS.toFloat())
+                    measure.getPosTan(d, head, null)
+                    sampleX[i] = head[0]
+                    sampleY[i] = head[1]
+                }
+                lastSampledDistance = distance
             }
             // 第 1 遍：半透黑色对比外描边
             for (i in 0 until COMET_SEGMENTS) {
@@ -398,6 +401,8 @@ internal class SwipeIndicatorView(
             }
             head[0] = sampleX[COMET_SEGMENTS]
             head[1] = sampleY[COMET_SEGMENTS]
+        } else {
+            measure.getPosTan(distance, head, null)
         }
 
         // 起点弱化锚点
@@ -437,6 +442,9 @@ internal class SwipeIndicatorView(
     }
 }
 
+private val LightAccentColor: Int by lazy { lightColorScheme().primary.toArgb() }
+private val DarkAccentColor: Int by lazy { darkColorScheme().primary.toArgb() }
+
 private fun withAlpha(color: Int, alpha: Float): Int =
     Color.argb(
         (alpha.coerceIn(0f, 1f) * 255f).toInt(),
@@ -444,5 +452,3 @@ private fun withAlpha(color: Int, alpha: Float): Int =
         Color.green(color),
         Color.blue(color),
     )
-
-private fun lerp(from: Float, to: Float, t: Float): Float = from + (to - from) * t

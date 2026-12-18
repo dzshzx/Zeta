@@ -80,4 +80,10 @@ func TestExitCode(t *testing.T) {
 	if lean.Result != "" || lean.ExitCode == nil || *lean.ExitCode != 2 {
 		t.Fatalf("精简推送应保留退出码：result=%q exit_code=%v", lean.Result, lean.ExitCode)
 	}
+	if gotOut, gotCode := (&Step{Status: ToolFailed, Result: "Exit code 2\nExit code 1", Look: Look{Act: ActRun}}).outcomeAndExitCode(); gotOut != "Exit code 2" || gotCode == nil || *gotCode != 2 {
+		t.Fatalf("首尾都是退出码行时应取首行：out=%q code=%v", gotOut, gotCode)
+	}
+	if gotOut, gotCode := (&Step{Status: ToolFailed, Result: "boom\n\x1b[31mExit code: 1\x1b[0m\n", Look: Look{Act: ActRun}}).outcomeAndExitCode(); gotOut != "boom" || gotCode == nil || *gotCode != 1 {
+		t.Fatalf("尾行退出码应同时返回摘要与退出码：out=%q code=%v", gotOut, gotCode)
+	}
 }

@@ -82,8 +82,6 @@ val Colors.userBubble: Color
 val Colors.diffAdded: Color
     get() = if (isDark) Color(0xFF5BC27A) else statusTextColor(StatusTone.Success, this)
 
-val GestureIndicatorColor = Color(0xFF2879FB)
-
 /** 代码语法高亮色板（随深浅色主题切换）：关键词、字符串、注释、数字、类型、函数、注解与代码行跳转标亮底色。 */
 val Colors.syntaxKeyword: Color
     get() = if (isDark) Color(0xFFC792EA) else Color(0xFF8E24AA)

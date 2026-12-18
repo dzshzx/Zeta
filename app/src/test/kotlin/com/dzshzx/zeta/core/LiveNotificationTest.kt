@@ -152,7 +152,8 @@ class LiveNotificationTest {
         val svc = service()
 
         val lockedProgress = svc.notification(runningState)
-        assertEquals(Notification.VISIBILITY_PRIVATE, lockedProgress.visibility)
+        assertEquals(Notification.VISIBILITY_PUBLIC, lockedProgress.visibility)
+        assertNull(lockedProgress.publicVersion)
         assertEquals(
             AppVariant.current.notificationTitle(Strings.notifyLockedRunningTitle()),
             lockedProgress.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
@@ -161,20 +162,36 @@ class LiveNotificationTest {
             Strings.notifyLockedRunningBody(),
             lockedProgress.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
         )
+        val lockedProgressFocus = focus(lockedProgress)
         assertEquals(
             Strings.notifyLockedRunningTitle(),
-            focus(lockedProgress)["iconTextInfo"]!!.jsonObject["title"]!!.jsonPrimitive.content,
+            lockedProgressFocus["iconTextInfo"]!!.jsonObject["title"]!!.jsonPrimitive.content,
         )
         assertEquals(
             Strings.notifyLockedRunningBody(),
-            focus(lockedProgress)["iconTextInfo"]!!.jsonObject["content"]!!.jsonPrimitive.content,
+            lockedProgressFocus["iconTextInfo"]!!.jsonObject["content"]!!.jsonPrimitive.content,
         )
+        assertEquals(
+            Strings.notifyLockedRunningTitle(),
+            lockedProgressFocus["aodTitle"]!!.jsonPrimitive.content,
+        )
+        assertEquals(
+            Strings.notifyLockedRunningTitle(),
+            big(lockedProgressFocus, "imageTextInfoLeft"),
+        )
+        assertEquals(
+            Strings.notifyLockedRunningBody().clipLine(FocusParam.ISLAND_CHARS),
+            big(lockedProgressFocus, "imageTextInfoRight"),
+        )
+        assertFalse(lockedProgressFocus.toString().contains(live().short))
+        assertFalse(lockedProgressFocus.toString().contains("运行 ls"))
 
         val lockedService =
             svc.notification(
                 StatusNotice(active = true, busy = true, running = listOf("机密对话标题")),
             )
-        assertEquals(Notification.VISIBILITY_PRIVATE, lockedService.visibility)
+        assertEquals(Notification.VISIBILITY_PUBLIC, lockedService.visibility)
+        assertNull(lockedService.publicVersion)
         assertEquals(
             AppVariant.current.notificationTitle(Strings.notifyLockedRunningTitle()),
             lockedService.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
@@ -183,9 +200,11 @@ class LiveNotificationTest {
             Strings.notifyLockedRunningBody(),
             lockedService.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
         )
+        assertEquals("锁屏保活通知不暴露运行控制或截屏按钮", 0, lockedService.actions?.size ?: 0)
 
         val lockedWaiting = svc.notification(runningState.copy(focus = waiting))
-        assertEquals(Notification.VISIBILITY_PRIVATE, lockedWaiting.visibility)
+        assertEquals(Notification.VISIBILITY_PUBLIC, lockedWaiting.visibility)
+        assertNull(lockedWaiting.publicVersion)
         assertEquals(
             AppVariant.current.notificationTitle(Strings.notifyLockedAlertTitle()),
             lockedWaiting.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
@@ -203,16 +222,48 @@ class LiveNotificationTest {
             lockedWaiting.actions.first().isAuthenticationRequired,
         )
         assertFalse(lockedWaiting.actions.last().isAuthenticationRequired)
+        val lockedWaitingFocus = focus(lockedWaiting)
         assertEquals(
             Strings.notifyLockedAlertTitle(),
-            focus(lockedWaiting)["iconTextInfo"]!!.jsonObject["title"]!!.jsonPrimitive.content,
+            lockedWaitingFocus["iconTextInfo"]!!.jsonObject["title"]!!.jsonPrimitive.content,
         )
         assertEquals(
             Strings.notifyLockedAlertBody(),
-            focus(lockedWaiting)["iconTextInfo"]!!.jsonObject["content"]!!.jsonPrimitive.content,
+            lockedWaitingFocus["iconTextInfo"]!!.jsonObject["content"]!!.jsonPrimitive.content,
         )
+        assertEquals(
+            Strings.notifyLockedAlertTitle(),
+            lockedWaitingFocus["aodTitle"]!!.jsonPrimitive.content,
+        )
+        assertEquals(
+            Strings.notifyLockedAlertTitle(),
+            big(lockedWaitingFocus, "imageTextInfoLeft"),
+        )
+        assertEquals(
+            Strings.notifyLockedAlertBody().clipLine(FocusParam.ISLAND_CHARS),
+            big(lockedWaitingFocus, "imageTextInfoRight"),
+        )
+        assertNull("锁屏焦点参数不附带回复按钮文案", lockedWaitingFocus["textButton"])
+        assertTrue(
+            "锁屏焦点参数不附带按钮 Bundle",
+            lockedWaiting.extras.getBundle(FocusParam.ACTIONS)!!.isEmpty,
+        )
+        assertFalse(lockedWaitingFocus.toString().contains(waiting.short))
+        assertFalse(lockedWaitingFocus.toString().contains("rm -rf /tmp/demo"))
 
-        // 完成通知在锁屏与解锁态均设 VISIBILITY_PRIVATE + publicVersion，且锁屏时主动脱敏主体
+        val lockedQuestion =
+            svc.notification(
+                runningState.copy(
+                    focus =
+                        waiting.copy(
+                            replies = listOf(AlertReply.Answer("删除生产数据库")),
+                        ),
+                ),
+            )
+        assertEquals("锁屏态隐藏带明文选项的 Answer 按钮", 0, lockedQuestion.actions?.size ?: 0)
+        assertFalse(focus(lockedQuestion).toString().contains("删除生产数据库"))
+
+        // 完成通知在解锁态设 VISIBILITY_PRIVATE + publicVersion，锁屏态直接脱敏并设 VISIBILITY_PUBLIC
         Notifier.completed(
             app,
             key = "s-secret",
@@ -223,7 +274,8 @@ class LiveNotificationTest {
         val manager = shadowOf(app.getSystemService(NotificationManager::class.java))
         val lockedCompleted =
             manager.activeNotifications.single { it.id == Notifier.ID_ALERT }.notification
-        assertEquals(Notification.VISIBILITY_PRIVATE, lockedCompleted.visibility)
+        assertEquals(Notification.VISIBILITY_PUBLIC, lockedCompleted.visibility)
+        assertNull(lockedCompleted.publicVersion)
         assertEquals(
             AppVariant.current.notificationTitle(Strings.notifyLockedAlertTitle()),
             lockedCompleted.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
@@ -233,12 +285,6 @@ class LiveNotificationTest {
             lockedCompleted.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
         )
         assertNull(lockedCompleted.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
-        assertEquals(
-            Strings.notifyLockedAlertBody(),
-            lockedCompleted.publicVersion.extras
-                .getCharSequence(Notification.EXTRA_TEXT)
-                .toString(),
-        )
 
         // 前台服务随解锁/息屏广播自动切换原文与脱敏版本
         val controller =

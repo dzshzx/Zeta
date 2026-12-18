@@ -1,18 +1,14 @@
 package com.dzshzx.zeta.ui.overlay
 
-import android.os.SystemClock
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,18 +16,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -40,20 +29,14 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.TouchMark
 import com.dzshzx.zeta.phone.VirtualScreen
-import com.dzshzx.zeta.ui.components.AsleepFrameAlpha
-import com.dzshzx.zeta.ui.components.FrameRate
 import com.dzshzx.zeta.ui.components.IndicatorPace
-import com.dzshzx.zeta.ui.components.LiveFrames
 import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkSize
-import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.miuix.AbsoluteSquircleShape
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
-import com.dzshzx.zeta.ui.components.miuix.drawSquircleRect
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
+import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
-import kotlin.math.PI
-import kotlin.math.sin
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -64,13 +47,14 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun SideMiniContent(
     phase: OverlayPhase,
-    screen: VirtualScreen?,
+    frame: State<VirtualScreen.Frame?>?,
+    asleep: State<Boolean>?,
     touch: TouchMark?,
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    if (screen != null) {
-        SideMiniPipCard(phase, screen, touch, accent, modifier)
+    if (frame != null && asleep != null) {
+        SideMiniPipCard(phase, frame, asleep, touch, accent, modifier)
     } else {
         SideMiniCircleBadge(phase, accent, modifier)
     }
@@ -102,20 +86,14 @@ private fun SideMiniCircleBadge(
 @Composable
 private fun SideMiniPipCard(
     phase: OverlayPhase,
-    screen: VirtualScreen,
+    frame: State<VirtualScreen.Frame?>,
+    asleep: State<Boolean>,
     touch: TouchMark?,
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    LiveFrames(screen, FrameRate.Thumbnail)
-    val frame = screen.frames.collectAsState()
-    val asleep = screen.asleep.collectAsState()
-    val pulse = remember { Animatable(0f) }
-    LaunchedEffect(touch) {
-        if (touch == null || !touch.isFreshTouch()) return@LaunchedEffect
-        pulse.snapTo(1f)
-        pulse.animateTo(0f, tween(TouchPulseMs, easing = FastOutSlowInEasing))
-    }
+    val hasFrame by remember(frame) { derivedStateOf { frame.value != null } }
+    val pulse = rememberTouchPulse(touch)
     val colors = MiuixTheme.colorScheme
     val idleBorder = colors.onBackground.copy(alpha = 0.14f)
     Box(
@@ -134,12 +112,20 @@ private fun SideMiniPipCard(
                 .clip(PipInnerShape)
                 .background(colors.secondaryContainer)
                 .drawBehind {
-                    drawPipFrame(frame.value, asleep)
-                    drawPipTouchAndBorder(touch, pulse.value, idleBorder, accent)
+                    val p = pulse.value
+                    drawThumbnailFrame(frame.value, asleep.value)
+                    drawPipTouch(touch, p, accent)
+                    drawThumbnailBorder(
+                        corner = CapsuleLayout.DOCKED_PIP_INNER_CORNER_DP.dp,
+                        pulse = p,
+                        idleBorder = idleBorder,
+                        accent = accent,
+                        activeAlpha = 0.85f,
+                    )
                 },
         contentAlignment = Alignment.TopCenter,
     ) {
-        if (frame.value == null) {
+        if (!hasFrame) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 StatusMark(phaseMark(phase), StatusMarkSize.Compact)
             }
@@ -149,7 +135,7 @@ private fun SideMiniPipCard(
 }
 
 @Composable
-private fun PipStatusIsland(accent: Color, pulse: Animatable<Float, *>) {
+private fun PipStatusIsland(accent: Color, pulse: State<Float>) {
     Box(
         modifier =
             Modifier.padding(top = 3.dp)
@@ -179,49 +165,23 @@ private fun PipStatusIsland(accent: Color, pulse: Animatable<Float, *>) {
     )
 }
 
-private fun DrawScope.drawPipFrame(current: VirtualScreen.Frame?, asleep: State<Boolean>) {
-    if (current != null) {
-        drawFrame(
-            current,
-            Rect(Offset.Zero, size),
-            alpha = if (asleep.value) AsleepFrameAlpha else 1f,
-            crop = true,
-        )
-    }
-}
-
-private fun DrawScope.drawPipTouchAndBorder(
-    mark: TouchMark?,
-    p: Float,
-    idleBorder: Color,
-    accent: Color,
-) {
-    if (mark != null && p > 0.02f) {
-        val center = Offset(mark.endX * size.width, mark.endY * size.height)
-        drawCircle(
-            color = accent.copy(alpha = 0.34f * p),
-            radius = lerp(3.5.dp.toPx(), 7.dp.toPx(), 1f - p),
-            center = center,
-        )
-        drawCircle(
-            color = accent.copy(alpha = 0.92f * p),
-            radius = 2.6.dp.toPx(),
-            center = center,
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = 0.94f * p),
-            radius = 1.2.dp.toPx(),
-            center = center,
-        )
-    }
-    val stroke = 0.85.dp.toPx()
-    drawSquircleRect(
-        color = lerp(idleBorder, accent.copy(alpha = 0.85f), p),
-        topLeft = Offset(stroke / 2f, stroke / 2f),
-        size = Size(size.width - stroke, size.height - stroke),
-        cornerRadius =
-            (CapsuleLayout.DOCKED_PIP_INNER_CORNER_DP.dp.toPx() - stroke / 2f).coerceAtLeast(0f),
-        style = Stroke(stroke),
+private fun DrawScope.drawPipTouch(mark: TouchMark?, p: Float, accent: Color) {
+    if (mark == null || p <= 0.02f) return
+    val center = Offset(mark.endX * size.width, mark.endY * size.height)
+    drawCircle(
+        color = accent.copy(alpha = 0.34f * p),
+        radius = lerp(3.5.dp.toPx(), 7.dp.toPx(), 1f - p),
+        center = center,
+    )
+    drawCircle(
+        color = accent.copy(alpha = 0.92f * p),
+        radius = 2.6.dp.toPx(),
+        center = center,
+    )
+    drawCircle(
+        color = Color.White.copy(alpha = 0.94f * p),
+        radius = 1.2.dp.toPx(),
+        center = center,
     )
 }
 
@@ -229,19 +189,13 @@ private fun DrawScope.drawPipTouchAndBorder(
 @Composable
 internal fun EdgePeekBlade(
     onLeftEdge: Boolean,
-    phase: OverlayPhase,
+    breathing: Boolean,
     touch: TouchMark?,
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    val pulse = remember { Animatable(0f) }
-    LaunchedEffect(touch) {
-        if (touch == null || !touch.isFreshTouch()) return@LaunchedEffect
-        pulse.snapTo(1f)
-        pulse.animateTo(0f, tween(TouchPulseMs, easing = FastOutSlowInEasing))
-    }
-    val clock =
-        if (phase == OverlayPhase.RUNNING) rememberIndicatorClock(IndicatorPace.Slow) else null
+    val pulse = rememberTouchPulse(touch)
+    val clock = if (breathing) rememberIndicatorClock(IndicatorPace.Slow) else null
     val shape = if (onLeftEdge) EdgePeekLeftShape else EdgePeekRightShape
     Box(
         modifier =
@@ -255,14 +209,8 @@ internal fun EdgePeekBlade(
                 .drawBehind {
                     val p = pulse.value
                     val breath =
-                        if (clock != null) {
-                            (sin(
-                                (clock.value % BladeBreathPeriodMs) /
-                                    BladeBreathPeriodMs.toFloat() * 2f * PI.toFloat(),
-                            ) + 1f) * 0.5f
-                        } else {
-                            0.55f
-                        }
+                        if (clock != null) pingPong(clock.value, BladeBreathHalfMs, 0f, 1f)
+                        else 0.55f
                     val bladeW =
                         lerp(
                             CapsuleLayout.EDGE_PEEK_BLADE_WIDTH_DP.dp.toPx(),
@@ -307,31 +255,7 @@ internal fun EdgePeekBlade(
     )
 }
 
-/** “贴边收起”按钮图标（24×24，右向箭头收至竖边光刃，与 ZetaIcons 描边 1.7 圆头风格一致）。 */
-internal val EdgePeekActionIcon: ImageVector by lazy {
-    ImageVector.Builder(
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        )
-        .apply {
-            addPath(
-                addPathNodes("M3.5 12h11M11 8.4l3.6 3.6-3.6 3.6M19.5 5.2v13.6"),
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.7f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }
-        .build()
-}
-
-private fun TouchMark.isFreshTouch() = SystemClock.uptimeMillis() - at < FreshTouchMs
-
-private const val FreshTouchMs = 800L
-private const val TouchPulseMs = 420
-private const val BladeBreathPeriodMs = 2_400L
+private const val BladeBreathHalfMs = 1_200
 
 private val PipInnerShape = SquircleShape(CapsuleLayout.DOCKED_PIP_INNER_CORNER_DP.dp)
 

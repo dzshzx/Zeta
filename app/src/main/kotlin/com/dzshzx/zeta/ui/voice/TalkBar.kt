@@ -69,7 +69,22 @@ import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val BarShape = clearGlassShape(19.dp)
+internal val BarShape = clearGlassShape(19.dp)
+
+internal val TalkBarEnter =
+    fadeIn(tween(170)) + expandVertically(spring(0.85f, 460f), expandFrom = Alignment.Bottom)
+
+internal val TalkBarExit =
+    fadeOut(tween(110)) + shrinkVertically(spring(0.9f, 520f), shrinkTowards = Alignment.Bottom)
+
+@Composable
+internal fun AutoDismissTalkProblem(problem: TalkProblem?, talk: Talk) {
+    LaunchedEffect(problem) {
+        if (problem == null) return@LaunchedEffect
+        delay(ProblemMillis)
+        talk.dismissProblem()
+    }
+}
 
 /** 状态条此刻说的话。听写和按住说话时，识别出的字一来就换成字。 */
 internal data class TalkLine(val text: String, val tone: Tone) {
@@ -97,19 +112,11 @@ internal fun talkLine(state: SpeechState, holding: Boolean, cancelling: Boolean)
 internal fun TalkBar(talk: Talk, modifier: Modifier = Modifier) {
     val state by talk.state.collectAsStateWithLifecycle()
     val problem = talk.problem
-    LaunchedEffect(problem) {
-        if (problem == null) return@LaunchedEffect
-        delay(ProblemMillis)
-        talk.dismissProblem()
-    }
+    AutoDismissTalkProblem(problem, talk)
     AnimatedVisibility(
         visible = state.active || problem != null,
-        enter =
-            fadeIn(tween(170)) +
-                expandVertically(spring(0.85f, 460f), expandFrom = Alignment.Bottom),
-        exit =
-            fadeOut(tween(110)) +
-                shrinkVertically(spring(0.9f, 520f), shrinkTowards = Alignment.Bottom),
+        enter = TalkBarEnter,
+        exit = TalkBarExit,
     ) {
         // 收起的动画里照着收起前的样子画
         val active = rememberRetained(state.takeIf { it.active })

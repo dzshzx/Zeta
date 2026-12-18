@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -83,6 +82,7 @@ import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
@@ -108,7 +108,10 @@ import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.miuix.stepLineHeight
 import com.dzshzx.zeta.ui.components.rememberNow
+import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.sweeping
+import com.dzshzx.zeta.ui.components.tintFill
 import com.dzshzx.zeta.ui.components.userBubble
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.FindableText
@@ -484,27 +487,16 @@ fun AnswerBlock(
         }
         AnswerImageGroups(imageGroups)
         if (copyable && !item.streaming && item.text.isNotBlank()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            ChatActionBar(
+                modifier = Modifier.padding(top = 6.dp),
+                trailing = trailing,
             ) {
-                Row(
-                    modifier = Modifier.offset(x = -IconButtonSize.Small.inset),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CopyIconButton(
-                        text = item.text,
-                        size = IconButtonSize.Small,
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    actions?.invoke()
-                }
-                if (trailing != null) {
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        trailing()
-                    }
-                }
+                CopyIconButton(
+                    text = item.text,
+                    size = IconButtonSize.Small,
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                actions?.invoke()
             }
         }
     }
@@ -1410,11 +1402,17 @@ internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
 
 @Composable
 internal fun ExitCodePill(code: Int, modifier: Modifier = Modifier) {
-    val error = MiuixTheme.colorScheme.error
+    val colors = MiuixTheme.colorScheme
     Box(
         modifier =
             modifier
-                .background(error.copy(alpha = 0.12f), CircleShape)
+                .background(
+                    colors.tintFill(
+                        statusColor(StatusTone.Error),
+                        if (colors.isDark) 0.18f else 0.11f,
+                    ),
+                    CircleShape,
+                )
                 .padding(horizontal = 7.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -1427,7 +1425,7 @@ internal fun ExitCodePill(code: Int, modifier: Modifier = Modifier) {
                     fontWeight = ZetaFontWeight.Label,
                     fontFeatureSettings = "tnum",
                 ),
-            color = error,
+            color = statusTextColor(StatusTone.Error),
             maxLines = 1,
         )
     }

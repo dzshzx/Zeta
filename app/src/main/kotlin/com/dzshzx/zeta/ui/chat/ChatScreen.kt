@@ -391,6 +391,7 @@ private fun ConversationBody(
     }
     DisposableEffect(backToBottom) { onDispose { backToBottom.visible = false } }
     val showEmpty = !conversation.loadingHistory && !hasItems
+    val openUsage = remember(flow) { flow::openUsage }
     ChatBottomAwareLayout(
         modifier = Modifier.fillMaxSize().findViewport(find),
         topPadding = padding.calculateTopPadding(),
@@ -423,6 +424,7 @@ private fun ConversationBody(
                 prompts = prompts,
                 markdownCache = markdownCache,
                 openSubagent = openSubagent,
+                openUsage = openUsage,
                 listState = listState,
                 padding = padding,
                 bottomBarHeightPx = measuredBottomHeightPx,
@@ -527,6 +529,7 @@ private fun ConversationMessagesLayer(
     prompts: PromptsUi,
     markdownCache: StreamingMarkdownStateCache,
     openSubagent: (String) -> Unit,
+    openUsage: () -> Unit,
     listState: LazyListState,
     padding: PaddingValues,
     bottomBarHeightPx: Int,
@@ -561,6 +564,7 @@ private fun ConversationMessagesLayer(
             prompts,
             markdownCache,
             openSubagent,
+            openUsage,
         ) {
             ChatRows(
                 conversation,
@@ -570,6 +574,7 @@ private fun ConversationMessagesLayer(
                 prompts,
                 markdownCache,
                 openSubagent,
+                openUsage,
             )
         }
     if (!showEmpty) {

@@ -311,15 +311,6 @@
   "@chatNoChanges": {
     "description": "改文件卡片：前后一样。"
   },
-  "chatShowAllChanges": "查看全部 {lines} 行",
-  "@chatShowAllChanges": {
-    "description": "改文件卡片底部：展开全部，共几行。",
-    "placeholders": {
-      "lines": {
-        "type": "int"
-      }
-    }
-  },
   "chatCollapseHidden": "收起 · 另有 {lines} 行因过长未显示",
   "@chatCollapseHidden": {
     "description": "改文件卡片底部：收起；有几行太长没画。",

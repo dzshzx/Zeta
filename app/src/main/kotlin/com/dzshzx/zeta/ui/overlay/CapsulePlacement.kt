@@ -97,6 +97,22 @@ internal object CapsulePlacement {
     /** 两个坐标点之间的欧氏距离。 */
     fun distance(x1: Float, y1: Float, x2: Float, y2: Float): Float = hypot(x1 - x2, y1 - y2)
 
+    private fun peekThreshold(
+        alreadyDocked: Boolean,
+        peekThreshold: Int,
+        dockedPeekThreshold: Int,
+    ): Int = if (alreadyDocked) dockedPeekThreshold else peekThreshold
+
+    private fun edgeOvershoot(
+        area: Box,
+        left: Int,
+        width: Int,
+        velocity: Float,
+    ): Pair<Float, Float> {
+        val landing = left + velocity * FLING_S
+        return (area.left - landing) to (landing + width - area.right)
+    }
+
     /**
      * 拖到 ([left], [top]) 松手后放在哪。被推到侧边，或者带着速度甩向侧边（[velocity]，像素每秒）就停靠； 继续推出外缘超过 [peekThreshold]（已在
      * SideMini 时用 [dockedPeekThreshold]）就收为贴边半隐光刃耳标（EdgePeek）。 放回顶部正中附近时归位。[width] × [height]
@@ -118,10 +134,8 @@ internal object CapsulePlacement {
     ): CapsuleSpot {
         val y = fraction(area.top, area.bottom, height, top, 0f)
         if (canDock) {
-            val landing = left + velocity * FLING_S
-            val leftOvershoot = area.left - landing
-            val rightOvershoot = landing + width - area.right
-            val threshold = if (alreadyDocked) dockedPeekThreshold else peekThreshold
+            val (leftOvershoot, rightOvershoot) = edgeOvershoot(area, left, width, velocity)
+            val threshold = peekThreshold(alreadyDocked, peekThreshold, dockedPeekThreshold)
             if (leftOvershoot >= 0f) {
                 return CapsuleSpot(
                     0f,
@@ -158,11 +172,11 @@ internal object CapsulePlacement {
         alreadyDocked: Boolean,
         dockedPeekThreshold: Int = peekThreshold,
     ): Float? {
-        val landing = left + velocity * FLING_S
-        val threshold = if (alreadyDocked) dockedPeekThreshold else peekThreshold
+        val (leftOvershoot, rightOvershoot) = edgeOvershoot(area, left, width, velocity)
+        val threshold = peekThreshold(alreadyDocked, peekThreshold, dockedPeekThreshold)
         return when {
-            area.left - landing >= threshold -> 0f
-            landing + width - area.right >= threshold -> 1f
+            leftOvershoot >= threshold -> 0f
+            rightOvershoot >= threshold -> 1f
             else -> null
         }
     }

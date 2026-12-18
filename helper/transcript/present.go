@@ -196,8 +196,7 @@ func (s *Step) deriveResult() {
 	}
 	if s.Status == ToolFailed && len(s.Images) == 0 {
 		s.Diff = nil
-		s.Outcome = s.outcome()
-		s.ExitCode = s.exitCode()
+		s.Outcome, s.ExitCode = s.outcomeAndExitCode()
 		return
 	}
 	s.deriveResultWith(parseInputObject(s.Input))
@@ -205,8 +204,7 @@ func (s *Step) deriveResult() {
 
 func (s *Step) deriveResultWith(in map[string]any) {
 	s.Diff = nil
-	s.Outcome = s.outcome()
-	s.ExitCode = s.exitCode()
+	s.Outcome, s.ExitCode = s.outcomeAndExitCode()
 	if s.Status != ToolFailed {
 		s.Diff = diffOf(s.Name, in, s.Patch, s.Clipped)
 	}
@@ -598,6 +596,11 @@ func presentSwarmWaitTool(in map[string]any, pretty func() string, lang string) 
 }
 
 func positiveIntArg(m map[string]any, key string) (int64, bool) {
+	n, ok := intArg(m, key)
+	return n, ok && n > 0
+}
+
+func intArg(m map[string]any, key string) (int64, bool) {
 	if m == nil {
 		return 0, false
 	}
@@ -605,28 +608,22 @@ func positiveIntArg(m map[string]any, key string) (int64, bool) {
 	if !ok || v == nil {
 		return 0, false
 	}
-	var n int64
 	switch x := v.(type) {
 	case float64:
-		n = int64(x)
+		return int64(x), true
 	case int:
-		n = int64(x)
+		return int64(x), true
 	case int64:
-		n = x
+		return x, true
 	case json.Number:
-		var err error
-		if n, err = x.Int64(); err != nil {
-			return 0, false
-		}
+		n, err := x.Int64()
+		return n, err == nil
 	case string:
-		var err error
-		if n, err = strconv.ParseInt(strings.TrimSpace(x), 10, 64); err != nil {
-			return 0, false
-		}
+		n, err := strconv.ParseInt(strings.TrimSpace(x), 10, 64)
+		return n, err == nil
 	default:
 		return 0, false
 	}
-	return n, n > 0
 }
 
 func todoToolTitle(kind harnessdef.ToolKind, in map[string]any) locales.Msg {

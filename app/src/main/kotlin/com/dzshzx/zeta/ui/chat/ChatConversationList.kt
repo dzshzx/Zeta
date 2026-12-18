@@ -56,6 +56,7 @@ internal class ChatRows(
     val prompts: PromptsUi,
     val markdownCache: StreamingMarkdownStateCache,
     val openSubagent: (String) -> Unit,
+    val openUsage: () -> Unit,
 )
 
 internal fun listIndexOf(shown: List<ChatItem>, key: Any, leading: Int): Int =
@@ -97,8 +98,6 @@ internal fun ChatContent(
                 bottomExtra = 16.dp,
                 bottomPx = bottomBarHeightPx,
             )
-        var showUsage by remember(conversation) { mutableStateOf(false) }
-        val openUsage = remember { { showUsage = true } }
         ConversationList(
             conversation = conversation,
             items = shown,
@@ -109,14 +108,6 @@ internal fun ChatContent(
             swipeKeyboard = swipeKeyboard,
             follow = follow,
             rows = rows,
-            openUsage = openUsage,
-        )
-        UsageDialog(
-            visible = showUsage,
-            usage = conversation.usage,
-            canCompact = !conversation.busy && !conversation.loadingHistory && shown.isNotEmpty(),
-            onCompact = conversation::compact,
-            onDismissRequest = { showUsage = false },
         )
     }
 }
@@ -132,7 +123,6 @@ private fun ConversationList(
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
     rows: ChatRows,
-    openUsage: () -> Unit,
 ) {
     val idleReached = rememberIdleReached(conversation)
     val activityProminent by
@@ -177,7 +167,7 @@ private fun ConversationList(
                 key = { _, item -> item.id },
                 contentType = { _, item -> item::class },
             ) { index, item ->
-                ChatRow(index, item, rows, openUsage)
+                ChatRow(index, item, rows)
             }
             if (waiting) {
                 item(key = WaitingRowKey) {
@@ -280,7 +270,7 @@ private inline fun <reified T : ChatItem> Conversation.liveRow(index: Int, item:
     (liveMessageAt(index) as? T)?.takeIf { it.id == item.id } ?: item
 
 @Composable
-private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows, openUsage: () -> Unit) {
+private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
     val conversation = rows.conversation
     val turns = rows.turns
     val actions = rows.actions
@@ -305,7 +295,7 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows, openUsage: () ->
             )
         }
         is AnswerItem -> {
-            val statsText = turnStatsFor(item.id, turns, conversation)
+            val statsText = rememberTurnStats(item.id, turns, conversation)
             AnswerBlock(
                 item,
                 rows.markdownCache,
@@ -319,7 +309,7 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows, openUsage: () ->
                 },
                 trailing =
                     if (statsText != null) {
-                        { TurnStatsPill(text = statsText, onClick = openUsage) }
+                        { TurnStatsPill(text = statsText, onClick = rows.openUsage) }
                     } else null,
             )
         }
@@ -333,7 +323,7 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows, openUsage: () ->
                             { conversation.liveRow(index, item).displayText }
                         } else null,
                 )
-                TurnActionRow(item.id, turns, conversation, actions, onOpenUsage = openUsage)
+                TurnActionRow(item.id, turns, conversation, actions, onOpenUsage = rows.openUsage)
             }
         is WorkItem ->
             Column {
@@ -356,12 +346,12 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows, openUsage: () ->
                     )
                 }
                 if (group != null) CrewRecords(group, conversation)
-                TurnActionRow(item.id, turns, conversation, actions, onOpenUsage = openUsage)
+                TurnActionRow(item.id, turns, conversation, actions, onOpenUsage = rows.openUsage)
             }
         is NoticeItem ->
             Column {
                 NoticeRow(item)
-                TurnActionRow(item.id, turns, conversation, actions, onOpenUsage = openUsage)
+                TurnActionRow(item.id, turns, conversation, actions, onOpenUsage = rows.openUsage)
             }
     }
 }
