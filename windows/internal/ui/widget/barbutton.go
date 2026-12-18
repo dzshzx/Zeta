@@ -77,7 +77,7 @@ func BarDigits(n int, ink s.Color) ui.Element {
 }
 
 // ModelMark 是模型按钮上画什么（同手机版 ModelButton 的 ModelIcon）：Icon 不为空时画它；否则 Halo 时先画 Orchestrator 的外框，
-// Symbol 不为空时写这个元素符号（Antigravity 的 Ne、H、C、Ar）。
+// Symbol 不为空时写这个元素符号（Antigravity 的 Ne、He、H、C、Ar）。
 type ModelMark struct {
 	Icon   *ui.SVG
 	Symbol string
@@ -98,7 +98,7 @@ var modelIcons = map[string]*ui.SVG{
 }
 
 // agyElements 是 Antigravity 各元素写的符号。
-var agyElements = map[string]string{"neon": "Ne", "hydrogen": "H", "carbon": "C", "argon": "Ar"}
+var agyElements = map[string]string{"neon": "Ne", "helium": "He", "hydrogen": "H", "carbon": "C", "argon": "Ar"}
 
 // ModelMarkFor 按中枢给的模型图标键（hub/chat 的 ModelIconKey）选模型按钮上画什么；认不出的键（含空串、codex.gpt）一律是通用的面具。
 func ModelMarkFor(key string) ModelMark {

@@ -49,12 +49,12 @@ func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 	f.see(t, "Antigravity")
 
 	f.click(t, "模型")
-	f.clickMenuItem(t, "Gemini 4 Neon")
+	f.clickMenuItem(t, "Neon")
 	if got := f.sent("conv.model"); len(got) != 1 || !strings.Contains(got[0], `"value":"gemini-4-neon"`) {
 		t.Fatalf("conv.model: %v", got)
 	}
 	f.push(`"model":"gemini-4-neon"`)
-	f.see(t, "Gemini 4 Neon")
+	f.see(t, "Neon")
 
 	f.click(t, "思考强度")
 	f.clickMenuItem(t, "超高")
@@ -155,7 +155,7 @@ func TestDevicePageOpensClaudeAndAntigravity(t *testing.T) {
 	f.clickMenuItem(t, "Antigravity")
 	uitest.Until(t, f.tt, posts, "保存默认命令行工具", 10*time.Second, func() bool { return f.hub.DefaultHarness(hostID) == "agy" })
 	f.clickButton(t, "Antigravity", 0)
-	uitest.Until(t, f.tt, posts, "读到 Antigravity 新对话默认", 10*time.Second, func() bool { return f.shows("Gemini 4 Neon") })
+	uitest.Until(t, f.tt, posts, "读到 Antigravity 新对话默认", 10*time.Second, func() bool { return f.shows("Neon") })
 	f.see(t, "box", "账号与程序", "Antigravity CLI", "0.2.1", "新对话默认设置", "Antigravity 配置", "规则与指令", "工具权限", "默认思考强度", "高", "默认模式", "逐项确认", "默认工具放行", "全部放行")
 	f.notSee(t, "默认命令行工具", "上下文与压缩")
 	f.press(t, "默认思考强度")
@@ -232,7 +232,7 @@ func TestDevicePageInstallsMissingAntigravityCLI(t *testing.T) {
 
 	f.clickButton(t, "安装", 0)
 	uitest.Until(t, f.tt, posts, "安装完 Antigravity CLI 并刷新模型", 10*time.Second, func() bool {
-		return agyInstalled && f.shows("1.5.20") && f.shows("已安装 1.5.20") && f.shows("Gemini 4 Neon") && hasButton("更新")
+		return agyInstalled && f.shows("1.5.20") && f.shows("已安装 1.5.20") && f.shows("Neon") && hasButton("更新")
 	})
 	if agyUpdated {
 		t.Fatal("未安装时点击安装不应调用 system.agy_update")

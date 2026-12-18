@@ -90,8 +90,8 @@ func TestBuildModelMenuResolvesDisplayNameBeforeReady(t *testing.T) {
 		Tool:  sessionproto.HarnessAgy,
 		Ready: false,
 	})
-	if spec.ChosenName != "Gemini 4 Neon" {
-		t.Fatalf("Ready=false 时 ChosenName = %q，期望 Gemini 4 Neon", spec.ChosenName)
+	if spec.ChosenName != "Neon" {
+		t.Fatalf("Ready=false 时 ChosenName = %q，期望 Neon", spec.ChosenName)
 	}
 
 	specFromCatalog := BuildModelMenu(ModelMenuInput{
@@ -102,8 +102,8 @@ func TestBuildModelMenuResolvesDisplayNameBeforeReady(t *testing.T) {
 		Tool:  sessionproto.HarnessAgy,
 		Ready: false,
 	})
-	if specFromCatalog.ChosenName != "Gemini 4 Neon" {
-		t.Fatalf("从缓存 Catalog 解析 InUse = %q，期望 Gemini 4 Neon", specFromCatalog.ChosenName)
+	if specFromCatalog.ChosenName != "Neon" {
+		t.Fatalf("从缓存 Catalog 解析 InUse = %q，期望 Neon", specFromCatalog.ChosenName)
 	}
 }
 
@@ -123,8 +123,8 @@ func TestBuildModelMenuDefaultVariantAndEffortFallbackLists(t *testing.T) {
 		Tool:          sessionproto.HarnessAgy,
 		Ready:         true,
 	})
-	if spec.Chosen != "gemini-4-neon" || spec.ChosenName != "Gemini 4 Neon" {
-		t.Fatalf("应选中 Gemini 4 Neon, got %+v", spec)
+	if spec.Chosen != "gemini-4-neon" || spec.ChosenName != "Neon" {
+		t.Fatalf("应选中 Neon, got %+v", spec)
 	}
 	xhigh := "xhigh"
 	eff := BuildEffortSpec(State{

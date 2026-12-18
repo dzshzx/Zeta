@@ -18,12 +18,17 @@ func TestModelIconKey(t *testing.T) {
 		"claude-instant-1":               ModelIconGeneric,
 		"gemini-4-neon":                  "agy.neon",
 		"gemini-4-neon-high":             "agy.neon",
+		"gemini-helium":                  "agy.helium",
+		"gemini-helium-xhigh":            "agy.helium",
+		"gemini-helium-tiered-xhigh":     "agy.helium",
+		"gemini-4-helium":                "agy.helium",
 		"gemini-4-hydrogen-tiered-high":  "agy.hydrogen",
 		"gemini-4-hydrogen-low":          "agy.hydrogen",
 		"gemini-4-carbon":                "agy.carbon",
 		"gemini-4-argon":                 "agy.argon",
 		"gemini-4-pro":                   ModelIconGeneric,
 		"gemini-pro-orchestrator-neon":   "agy.orch.neon",
+		"gemini-pro-orchestrator-helium": "agy.orch.helium",
 		"gemini-pro-orchestrator-argon":  "agy.orch.argon",
 		"gemini-pro-orchestrator-carbon": "agy.orch.carbon",
 		"gemini-pro-orchestrator":        "agy.orch.carbon",
@@ -91,5 +96,16 @@ func TestBuildModelMenuIconKey(t *testing.T) {
 	})
 	if specH.IconKey != "agy.orch.hydrogen" {
 		t.Errorf("Orchestrator (Hydrogen) IconKey = %q, want agy.orch.hydrogen", specH.IconKey)
+	}
+	heliumModels := []ModelOption{
+		{Value: "gemini-pro-orchestrator", DisplayName: "Orchestrator (Helium)"},
+	}
+	specHe := BuildModelMenu(ModelMenuInput{
+		State: State{Models: heliumModels, Model: &orchChosen},
+		Tool:  "antigravity",
+		Ready: true,
+	})
+	if specHe.IconKey != "agy.orch.helium" {
+		t.Errorf("Orchestrator (Helium) IconKey = %q, want agy.orch.helium", specHe.IconKey)
 	}
 }

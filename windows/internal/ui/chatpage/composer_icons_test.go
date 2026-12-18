@@ -219,14 +219,20 @@ func TestComposerModelButtonDrawsIconKey(t *testing.T) {
 	f := agyChat(t, `{"on":false,"locked":false}`)
 	f.tt.Resize(760, 860)
 	f.tt.Frame()
-	name := locales.ComposerModelDescription("gemini-4-neon")
+	name := locales.ComposerModelDescription("Neon")
 	f.checkIconsOnly(t, []string{name}, []string{"Ne"}, nil)
 	if r, ok := f.tt.Find("Ne"); !ok || !f.within(t, r, name) {
 		t.Fatalf("模型按钮上没写 Ne：%q", f.tt.Texts())
 	}
+	f.push(`"reported_model":"gemini-helium-xhigh"`)
+	name = locales.ComposerModelDescription("Helium")
+	f.checkIconsOnly(t, []string{name}, []string{"He"}, []string{"Ne"})
+	if r, ok := f.tt.Find("He"); !ok || !f.within(t, r, name) {
+		t.Fatalf("Helium 模型按钮上没写 He：%q", f.tt.Texts())
+	}
 	f.push(`"reported_model":"gemini-pro-orchestrator"`)
 	name = locales.ComposerModelDescription("gemini-pro-orchestrator")
-	f.checkIconsOnly(t, []string{name}, []string{"C"}, []string{"Ne"})
+	f.checkIconsOnly(t, []string{name}, []string{"C"}, []string{"He"})
 	if r, ok := f.tt.Find("C"); !ok || !f.within(t, r, name) {
 		t.Fatalf("Orchestrator (Carbon) 外框中间没写 C：%q", f.tt.Texts())
 	}
