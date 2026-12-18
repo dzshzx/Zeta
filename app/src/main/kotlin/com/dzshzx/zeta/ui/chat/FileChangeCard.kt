@@ -78,6 +78,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
@@ -153,6 +154,7 @@ internal fun FilePathBar(
     inset: Dp = 8.dp,
     hasCopyContent: Boolean = false,
     onCopyContent: (() -> String)? = null,
+    copyKey: Any? = null,
 ) {
     val copyAction = onCopyContent?.takeIf { hasCopyContent }
     if (path.isBlank() && label.isNullOrBlank() && copyAction == null) return
@@ -193,6 +195,7 @@ internal fun FilePathBar(
         if (copyAction != null) {
             DiffCopyContentButton(
                 onCopyContent = copyAction,
+                copyKey = copyKey ?: copyAction,
                 tint = colors.onSurfaceVariantSummary,
             )
         }
@@ -208,9 +211,13 @@ internal fun FilePathBar(
 }
 
 @Composable
-private fun DiffCopyContentButton(onCopyContent: () -> String, tint: Color) {
+private fun DiffCopyContentButton(
+    onCopyContent: () -> String,
+    copyKey: Any?,
+    tint: Color,
+) {
     val context = LocalContext.current
-    val (copied, markCopied) = rememberCopiedFeedback(onCopyContent)
+    val (copied, markCopied) = rememberCopiedFeedback(copyKey)
     val label = if (copied) Strings.commonCopied() else Strings.chatCopyDiffContent()
     val color = if (copied) MiuixTheme.colorScheme.primary else tint
     Row(
@@ -357,8 +364,8 @@ fun FileChangeCard(
             load = open,
             detailVer = detailVer,
         )
-    val hasCopyContent =
-        remember(resolved.diff) { resolved.diff.hunks.any { it.lines.isNotEmpty() } }
+    val copyKey = resolved.diff.hunks
+    val hasCopyContent = remember(copyKey) { copyKey.any { it.lines.isNotEmpty() } }
     val onCopyContent =
         remember(resolved.diff, hasCopyContent) {
             if (hasCopyContent) ({ diffCopyText(resolved.diff) }) else null
@@ -372,6 +379,7 @@ fun FileChangeCard(
             open,
             hasCopyContent = hasCopyContent,
             onCopyContent = onCopyContent,
+            copyKey = copyKey,
         ) {
             open = !open
         }
@@ -385,6 +393,7 @@ fun FileChangeCard(
                 loading = resolved.loading,
                 hasCopyContent = hasCopyContent,
                 onCopyContent = onCopyContent,
+                copyKey = copyKey,
             )
         }
     }
@@ -397,6 +406,7 @@ private fun FileChangeCardTop(
     open: Boolean,
     hasCopyContent: Boolean,
     onCopyContent: (() -> String)?,
+    copyKey: Any?,
     onToggle: () -> Unit,
 ) {
     if (header) FileChangeHeader(diff, open, onToggle)
@@ -406,6 +416,7 @@ private fun FileChangeCardTop(
             label = kindLabel(diff),
             hasCopyContent = hasCopyContent,
             onCopyContent = onCopyContent,
+            copyKey = copyKey,
         )
     }
 }
@@ -420,6 +431,7 @@ private fun FileChangeCardBody(
     loading: Boolean = false,
     hasCopyContent: Boolean = false,
     onCopyContent: (() -> String)? = null,
+    copyKey: Any? = null,
 ) {
     Column {
         if (header) {
@@ -428,6 +440,7 @@ private fun FileChangeCardBody(
                 path = diff.path,
                 hasCopyContent = hasCopyContent,
                 onCopyContent = onCopyContent,
+                copyKey = copyKey,
             )
         }
         if (diff.deferred) {
@@ -476,19 +489,27 @@ private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -
                 onToggle = showAll,
             )
         } else {
-            DiffCardFooter(omitted = preview.omitted, onClick = showAll)
+            DiffCardFooter(
+                omitted = preview.omitted,
+                opensPage = page != null,
+                onClick = showAll,
+            )
         }
     }
     if (diff.truncated) TruncatedNote()
 }
 
 @Composable
-private fun DiffCardFooter(omitted: Int, onClick: () -> Unit) {
+private fun DiffCardFooter(omitted: Int, opensPage: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .clickable(role = Role.Button, onClick = onClick)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = if (opensPage) null else Strings.chatExpand(),
+                    onClick = onClick,
+                )
                 .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -518,9 +539,9 @@ private fun DiffCardFooter(omitted: Int, onClick: () -> Unit) {
             )
         }
         Icon(
-            imageVector = MiuixSymbolIcons.Forward,
+            imageVector = if (opensPage) MiuixSymbolIcons.Forward else ZetaIcons.ChevronDown,
             contentDescription = null,
-            modifier = Modifier.size(13.dp),
+            modifier = Modifier.size(if (opensPage) 13.dp else 17.dp),
             tint = colors.onSurfaceVariantSummary,
         )
     }

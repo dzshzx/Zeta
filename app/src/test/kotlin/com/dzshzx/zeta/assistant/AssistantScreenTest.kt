@@ -55,6 +55,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
@@ -364,6 +365,7 @@ class AssistantScreenTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun voiceEntrySupportsMultipleLinesWithoutOverflowing() {
         val engine = FakeSpeechEngine()
         val talk = Talk(engine)

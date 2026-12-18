@@ -327,27 +327,11 @@ private fun ConversationInput(
         },
     )
     val viewingCpu = flow.overlay is ChatOverlay.HostCpu
-    val viewingUsage = flow.overlay is ChatOverlay.Usage
     HostCpuDialog(
         visible = viewingCpu,
         host = deviceSettings.backendName(conversation.backend),
         cpu = { hostCpu.value },
         onDismissRequest = { flow.dismissIf<ChatOverlay.HostCpu>() },
-    )
-    UsageDialog(
-        visible = viewingUsage,
-        usage = conversation.usage,
-        canCompact = !conversation.busy && !conversation.loadingHistory && hasItems,
-        onCompact = conversation::compact,
-        onDismissRequest = { flow.dismissIf<ChatOverlay.Usage>() },
-        quota = {
-            QuotaDialogSection(
-                backend = conversation.backend,
-                visible = viewingUsage,
-                harness = conversation.harness,
-                onRelogin = flow::openRelogin,
-            )
-        },
     )
 }
 

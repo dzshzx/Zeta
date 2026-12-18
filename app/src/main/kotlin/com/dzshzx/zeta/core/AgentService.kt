@@ -107,8 +107,10 @@ internal object Notifier {
             lockedText = Strings.notifyLockedAlertBody(),
         )
 
-    internal fun isKeyguardLocked(context: Context): Boolean =
-        context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+    internal fun isScreenLocked(context: Context, forceLocked: Boolean = false): Boolean =
+        forceLocked ||
+            context.getSystemService(PowerManager::class.java)?.isInteractive == false ||
+            context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
 
     /** 锁屏公开版本通知：只展示通用状态文案，不泄露对话标题、步骤或确认详情。 */
     internal fun publicNotification(
@@ -204,24 +206,19 @@ internal object Notifier {
             return
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(channel) == null) ensureChannels(context)
-        val redactOnLock = lockedTitle != null && lockedText != null
-        val locked = redactOnLock && isKeyguardLocked(context)
-        val shownTitle = if (locked) lockedTitle else title
-        val shownText = if (locked) lockedText else text
-        val shownBigText = if (locked) null else bigText
         val notification =
             Notification.Builder(context, channel)
                 .setSmallIcon(R.drawable.ic_stat_zeta)
-                .setContentTitle(AppVariant.current.notificationTitle(shownTitle))
-                .setContentText(shownText)
+                .setContentTitle(AppVariant.current.notificationTitle(title))
+                .setContentText(text)
                 .apply {
-                    if (!shownBigText.isNullOrBlank())
-                        setStyle(Notification.BigTextStyle().bigText(shownBigText))
-                    if (redactOnLock) {
+                    if (!bigText.isNullOrBlank())
+                        setStyle(Notification.BigTextStyle().bigText(bigText))
+                    if (lockedTitle != null && lockedText != null) {
                         applyLockPrivacy(
                             context = context,
                             channel = channel,
-                            locked = locked,
+                            locked = false,
                             lockedTitle = lockedTitle,
                             lockedText = lockedText,
                             open = open,
@@ -286,7 +283,7 @@ class AgentService : Service() {
     private val lockReceiver =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                refreshForLockState()
+                refreshForLockState(forceLocked = intent.action == Intent.ACTION_SCREEN_OFF)
             }
         }
 
@@ -306,11 +303,14 @@ class AgentService : Service() {
         lockReceiverRegistered = true
     }
 
-    private fun refreshForLockState() {
+    private fun isScreenLocked(forceLocked: Boolean = false): Boolean =
+        Notifier.isScreenLocked(this, forceLocked)
+
+    private fun refreshForLockState(forceLocked: Boolean = false) {
         val state = published ?: return
-        val locked = Notifier.isKeyguardLocked(this)
+        val locked = isScreenLocked(forceLocked)
         if (!state.active || locked == lastShownLocked) return
-        show(state)
+        show(state, locked = locked, lockRefresh = true)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -353,12 +353,15 @@ class AgentService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun show(state: StatusNotice) {
-        val locked = Notifier.isKeyguardLocked(this)
+    private fun show(
+        state: StatusNotice,
+        locked: Boolean = isScreenLocked(),
+        lockRefresh: Boolean = false,
+    ) {
         lastShownLocked = locked
         startForeground(
             Notifier.ID_STATUS,
-            notification(state, locked),
+            notification(state, locked = locked, lockRefresh = lockRefresh),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
         if (state.wakeLock) {
@@ -375,15 +378,16 @@ class AgentService : Service() {
 
     internal fun notification(
         state: StatusNotice,
-        locked: Boolean = Notifier.isKeyguardLocked(this),
+        locked: Boolean = isScreenLocked(),
+        lockRefresh: Boolean = false,
     ): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         val neededChannel =
             if (state.focus != null) Notifier.CHANNEL_ALERT else Notifier.CHANNEL_SERVICE
         if (manager.getNotificationChannel(neededChannel) == null) Notifier.ensureChannels(this)
         return when (val focus = state.focus) {
-            is AgentFocus.Waiting -> waitingNotification(focus, locked)
-            is AgentFocus.Progress -> progressNotification(focus.live, locked)
+            is AgentFocus.Waiting -> waitingNotification(focus, locked, lockRefresh)
+            is AgentFocus.Progress -> progressNotification(focus.live, locked, lockRefresh)
             null -> serviceNotification(state, locked)
         }
     }
@@ -397,15 +401,18 @@ class AgentService : Service() {
         lockedText: String,
         silent: Boolean,
         island: IslandContent,
+        lockRefresh: Boolean = false,
         actions: List<Notification.Action> = emptyList(),
         configure: Notification.Builder.() -> Unit = {},
     ): Notification {
         val open = Notifier.conversationOpen(this, key)
+        val quiet = silent || lockRefresh
+        val shownIsland = if (lockRefresh) island.copy(float = false) else island
         val builder =
             Notification.Builder(this, Notifier.CHANNEL_ALERT)
                 .setSmallIcon(R.drawable.ic_stat_zeta)
                 .setOngoing(true)
-                .setOnlyAlertOnce(silent)
+                .setOnlyAlertOnce(quiet)
                 .applyLockPrivacy(
                     context = this,
                     channel = Notifier.CHANNEL_ALERT,
@@ -413,10 +420,10 @@ class AgentService : Service() {
                     lockedTitle = lockedTitle,
                     lockedText = lockedText,
                     open = open,
-                    silent = silent,
+                    silent = quiet,
                 )
                 .apply {
-                    if (silent) {
+                    if (quiet) {
                         setGroup(Notifier.SILENT_GROUP)
                             .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
                     }
@@ -426,20 +433,32 @@ class AgentService : Service() {
                 .setContentIntent(open)
                 .apply(configure)
         actions.forEach(builder::addAction)
-        Notifier.island(this, builder, island, if (locked) emptyList() else actions)
+        Notifier.island(this, builder, shownIsland, if (locked) emptyList() else actions)
         return builder.build()
     }
 
-    private fun waitingNotification(focus: AgentFocus.Waiting, locked: Boolean): Notification {
+    private fun waitingNotification(
+        focus: AgentFocus.Waiting,
+        locked: Boolean,
+        lockRefresh: Boolean = false,
+    ): Notification {
         val lockedTitle = Strings.notifyLockedAlertTitle()
         val lockedText = Strings.notifyLockedAlertBody()
         val shownTitle = if (locked) lockedTitle else focus.title
         val shownText = if (locked) lockedText else focus.text
-        // 锁屏时移除带明文选项文字的 Answer 按钮，保留允许/拒绝等固定按钮并维持原 index。
+        // 锁屏时移除带明文选项文字的 Answer 按钮，其余固定按钮维持原 index 并强制要求解锁后再执行。
         val actions =
             focus.replies.mapIndexedNotNull { index, reply ->
                 if (locked && reply is AlertReply.Answer) null
-                else AlertReplyReceiver.action(this, focus.key, focus.requestId, index, reply)
+                else {
+                    val action =
+                        AlertReplyReceiver.action(this, focus.key, focus.requestId, index, reply)
+                    if (locked && !action.isAuthenticationRequired) {
+                        Notification.Action.Builder(action).setAuthenticationRequired(true).build()
+                    } else {
+                        action
+                    }
+                }
             }
         val island =
             if (locked) {
@@ -463,6 +482,7 @@ class AgentService : Service() {
             lockedText = lockedText,
             silent = focus.silent,
             island = island,
+            lockRefresh = lockRefresh,
             actions = actions,
         ) {
             if (!locked && focus.detail.isNotBlank()) {
@@ -471,7 +491,11 @@ class AgentService : Service() {
         }
     }
 
-    private fun progressNotification(live: LiveStatus, locked: Boolean): Notification {
+    private fun progressNotification(
+        live: LiveStatus,
+        locked: Boolean,
+        lockRefresh: Boolean = false,
+    ): Notification {
         val lockedTitle = Strings.notifyLockedRunningTitle()
         val lockedText = Strings.notifyLockedRunningBody()
         val fullText =
@@ -497,6 +521,7 @@ class AgentService : Service() {
             lockedText = lockedText,
             silent = !live.kind.needsUser,
             island = island,
+            lockRefresh = lockRefresh,
         ) {
             setWhen(live.startedAt).setShowWhen(true).setUsesChronometer(true)
         }

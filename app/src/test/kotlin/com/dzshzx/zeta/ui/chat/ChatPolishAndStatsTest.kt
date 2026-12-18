@@ -2,14 +2,28 @@ package com.dzshzx.zeta.ui.chat
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
@@ -21,13 +35,20 @@ import com.dzshzx.zeta.core.Turn
 import com.dzshzx.zeta.core.UsageTurnView
 import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.core.userTurns
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -152,21 +173,247 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
             )
         val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 
+        val diffState = mutableStateOf(diff)
         compose.setContent {
             ZetaTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalFilePreviewHost provides null) {
-                    FileChangeCard(diff = diff, header = false)
+                    FileChangeCard(diff = diffState.value, header = false)
                 }
             }
         }
 
+        val footerClickLabel =
+            compose
+                .onNodeWithText(Strings.chatViewFullDiff())
+                .fetchSemanticsNode()
+                .config[SemanticsActions.OnClick]
+                .label
+        assertEquals(Strings.chatExpand(), footerClickLabel)
+
         compose.onNodeWithText(Strings.chatCopyDiffContent()).performClick()
         val copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
         assertEquals(diffCopyText(diff), copied)
+        compose.onNodeWithText(Strings.commonCopied()).assertIsDisplayed()
+
+        // 仅元数据变化且 hunks 内容未变时，已复制勾号不应被重置。
+        compose.runOnUiThread { diffState.value = diff.copy(truncated = true, overwrite = true) }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.commonCopied()).assertIsDisplayed()
 
         compose.onNodeWithText(Strings.chatOmittedLines(4)).assertIsDisplayed()
         compose.onNodeWithText(Strings.chatViewFullDiff()).performClick()
         compose.onNodeWithText("line 10", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun rememberTurnStatsDoesNotShiftDuringRewindWithEarlierHistory() {
+        val runtime = Fixtures.readyRuntime(app)
+        val u1 = UserItem("u1", "一", roundLast = "a1")
+        val a1 = AnswerItem("a1", "答一", streaming = false)
+        val u2 = UserItem("u2", "二", roundLast = "a2")
+        val a2 = AnswerItem("a2", "答二", streaming = false)
+        val turns = TurnIndex(userTurns(listOf(u1, a1, u2, a2)))
+        runtime.conversations.current.core {
+            it.copy(
+                busy = false,
+                rewinding = true,
+                usage =
+                    UsageView(
+                        earlier = true,
+                        turnCount = 8,
+                        turns =
+                            listOf(
+                                UsageTurnView(n = 8, duration = "8 秒"),
+                                UsageTurnView(n = 7, duration = "7 秒"),
+                            ),
+                    ),
+            )
+        }
+        var firstStats: String? = null
+        var secondStats: String? = null
+        compose.setContent {
+            firstStats = rememberTurnStats("a1", turns, runtime.conversations.current)
+            secondStats = rememberTurnStats("a2", turns, runtime.conversations.current)
+        }
+        compose.waitForIdle()
+        assertEquals("7 秒", firstStats)
+        assertEquals("8 秒", secondStats)
+    }
+
+    @Test
+    fun usageDialogOpensWhileFindBarActive() {
+        val runtime =
+            Fixtures.readyRuntime(app).also {
+                it.showChat(
+                    "统计弹窗测试",
+                    listOf(
+                        UserItem("u1", "你好", roundLast = "a1"),
+                        AnswerItem("a1", "世界", streaming = false),
+                    ),
+                )
+            }
+        runtime.conversations.current.core {
+            it.copy(
+                usage =
+                    UsageView(
+                        turnCount = 1,
+                        turns =
+                            listOf(
+                                UsageTurnView(
+                                    n = 1,
+                                    duration = "3 秒",
+                                    ttft = "0.8 秒",
+                                    speed = "40 tok/s",
+                                ),
+                            ),
+                    ),
+            )
+        }
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    ChatScreen(onOpenPane = {}, onOpenSettings = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.tapNode(compose.onNodeWithContentDescription(Strings.componentsMore()))
+        compose.tap(Strings.chatFindInChat())
+        compose.onNodeWithContentDescription(Strings.chatCloseFind()).assertIsDisplayed()
+
+        compose.tap("0.8 秒 · 40 tok/s")
+        compose.onNodeWithText(Strings.composerUsageTitle()).assertIsDisplayed()
+        compose.onNodeWithContentDescription(Strings.chatCloseFind()).assertExists()
+    }
+
+    @Test
+    fun resolveActionRowFitTransitionsAndUnboundedWidth() {
+        val (unboundedFit, unboundedGap) =
+            resolveActionRowFit(
+                current = ActionRowFit(narrow = true, fullToolCount = 5, narrowToolCount = 4),
+                bounded = false,
+                maxWidth = Dp.Infinity,
+                fixedCount = 3,
+                toolCount = 4,
+            )
+        assertFalse(unboundedFit.narrow)
+        assertNotNull(unboundedGap)
+
+        val (wideFit, _) = resolveActionRowFit(ActionRowFit(), true, 300.dp, fixedCount = 3, 4)
+        assertFalse(wideFit.narrow)
+
+        val (enterNarrow, _) =
+            resolveActionRowFit(ActionRowFit(), true, 250.dp, fixedCount = 3, toolCount = 4)
+        assertEquals(
+            ActionRowFit(narrow = true, fullToolCount = 4, narrowToolCount = -1),
+            enterNarrow,
+        )
+
+        val (settledNarrow, _) =
+            resolveActionRowFit(enterNarrow, true, 250.dp, fixedCount = 3, toolCount = 3)
+        assertEquals(
+            ActionRowFit(narrow = true, fullToolCount = 4, narrowToolCount = 3),
+            settledNarrow,
+        )
+
+        val (stayNarrow, _) =
+            resolveActionRowFit(settledNarrow, true, 250.dp, fixedCount = 3, toolCount = 3)
+        assertEquals(settledNarrow, stayNarrow)
+
+        val (growFull, _) =
+            resolveActionRowFit(settledNarrow, true, 300.dp, fixedCount = 3, toolCount = 3)
+        assertEquals(ActionRowFit(), growFull)
+
+        val (reprobeOnDrop, _) =
+            resolveActionRowFit(settledNarrow, true, 250.dp, fixedCount = 3, toolCount = 2)
+        assertEquals(ActionRowFit(), reprobeOnDrop)
+
+        val (bumpOnAdd, _) =
+            resolveActionRowFit(settledNarrow, true, 250.dp, fixedCount = 3, toolCount = 4)
+        assertEquals(ActionRowFit(narrow = true, fullToolCount = 5, narrowToolCount = 4), bumpOnAdd)
+    }
+
+    @Test
+    fun composerActionRowKeepsToolStateAcrossWidthChange() {
+        val widthState = mutableStateOf(300.dp)
+        compose.setContent {
+            ZetaTheme {
+                val draft = rememberTextFieldState()
+                Box(Modifier.width(widthState.value)) {
+                    Composer(
+                        state = draft,
+                        busy = false,
+                        enabled = true,
+                        attachments = emptyList(),
+                        files = emptyList(),
+                        onPickImages = {},
+                        onTakePhoto = {},
+                        onPickFiles = {},
+                        onEnterPath = {},
+                        onOpenPrompts = {},
+                        onRemoveAttachment = {},
+                        onRemoveFile = {},
+                        onSend = {},
+                        onStop = {},
+                        tools = {
+                            var taps by remember { mutableStateOf(0) }
+                            BarButton("taps-$taps", onClick = { taps += 1 }) {}
+                            repeat(3) { i -> BarButton("tool-$i", onClick = {}) {} }
+                            if (!LocalComposerNarrow.current) {
+                                BarButton("cpu-optional", onClick = {}) {}
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("cpu-optional").assertExists()
+        compose.onNodeWithContentDescription("taps-0").performClick()
+        compose.onNodeWithContentDescription("taps-1").assertExists()
+
+        compose.runOnUiThread { widthState.value = 240.dp }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("cpu-optional").assertDoesNotExist()
+        compose.onNodeWithContentDescription("taps-1").assertExists()
+
+        compose.runOnUiThread { widthState.value = 300.dp }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("cpu-optional").assertExists()
+        compose.onNodeWithContentDescription("taps-1").assertExists()
+    }
+
+    @Test
+    fun composerActionRowHandlesUnboundedWidth() {
+        compose.setContent {
+            ZetaTheme {
+                val draft = rememberTextFieldState()
+                Box(Modifier.horizontalScroll(rememberScrollState())) {
+                    Composer(
+                        state = draft,
+                        busy = false,
+                        enabled = true,
+                        attachments = emptyList(),
+                        files = emptyList(),
+                        onPickImages = {},
+                        onTakePhoto = {},
+                        onPickFiles = {},
+                        onEnterPath = {},
+                        onOpenPrompts = {},
+                        onRemoveAttachment = {},
+                        onRemoveFile = {},
+                        onSend = {},
+                        onStop = {},
+                        tools = {
+                            BarButton("unbounded-tool", onClick = {}) {}
+                        },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("unbounded-tool").assertExists()
     }
 
     @Test
@@ -208,12 +455,14 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
 
     private fun resolvedTextColor(text: String) =
         mutableListOf<TextLayoutResult>().run {
-            compose
-                .onNodeWithText(text, useUnmergedTree = true)
-                .fetchSemanticsNode()
-                .config[SemanticsActions.GetTextLayoutResult]
-                .action
-                ?.invoke(this)
+            check(
+                compose
+                    .onNodeWithText(text, useUnmergedTree = true)
+                    .fetchSemanticsNode()
+                    .config[SemanticsActions.GetTextLayoutResult]
+                    .action
+                    ?.invoke(this) == true,
+            )
             first().layoutInput.style.color
         }
 }

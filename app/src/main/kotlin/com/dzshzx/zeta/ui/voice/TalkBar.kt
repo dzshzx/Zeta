@@ -79,7 +79,7 @@ internal val TalkBarExit =
 
 @Composable
 internal fun AutoDismissTalkProblem(problem: TalkProblem?, talk: Talk) {
-    LaunchedEffect(problem) {
+    LaunchedEffect(problem, talk) {
         if (problem == null) return@LaunchedEffect
         delay(ProblemMillis)
         talk.dismissProblem()

@@ -449,6 +449,22 @@ private fun ConversationBody(
         },
     )
     MessageActionDialogs(actions)
+    val viewingUsage = flow.overlay is ChatOverlay.Usage
+    UsageDialog(
+        visible = viewingUsage,
+        usage = conversation.usage,
+        canCompact = !conversation.busy && !conversation.loadingHistory && hasItems,
+        onCompact = conversation::compact,
+        onDismissRequest = { flow.dismissIf<ChatOverlay.Usage>() },
+        quota = {
+            QuotaDialogSection(
+                backend = conversation.backend,
+                visible = viewingUsage,
+                harness = conversation.harness,
+                onRelogin = flow::openRelogin,
+            )
+        },
+    )
     IntakeProblemsDialog(sink)
     SavedPromptsDialogs(prompts)
     AttachPathDialogs(pathAttach, conversation, onAttach = uploads::addPath)
