@@ -21,14 +21,10 @@ type Holder struct {
 
 // ActiveHolders 扫描 /proc/<pid>/fd，找出正持有着 presence/<session>.lock（session 为空时为全部会话）的本用户进程。
 func ActiveHolders(agyDir, session string) []Holder {
-	presenceDir := filepath.Clean(filepath.Join(agyDir, "presence"))
-	if st, err := os.Stat(presenceDir); err != nil || !st.IsDir() {
+	if st, err := os.Stat(filepath.Join(agyDir, "presence")); err != nil || !st.IsDir() {
 		return nil
 	}
-	if resolved, err := filepath.EvalSymlinks(presenceDir); err == nil {
-		presenceDir = resolved
-	}
-	prefix := presenceDir + string(filepath.Separator)
+	prefix := ResolvedPrefix(agyDir, "presence")
 	procEntries, err := os.ReadDir("/proc")
 	if err != nil {
 		return nil
@@ -71,70 +67,57 @@ func inspectProcLocks(pid int, presencePrefix, wantSession string) ([]Holder, bo
 	return holders, true
 }
 
-// SharedServerSessions 从共享 server 打开的文件 targets（ReadFDTargets）里认出它正托管的会话。
-//
-// 有终端或 Agent View 附着的会话，server 持有 presence/<id>.lock。没人附着、在后台接着跑的会话它不持锁，只开着
-// conversations/<id>.db（agy 1.6.0 实测），这种只有 running 说它还在跑时才算：跑完闲下来后 server 约 30 秒才关掉会话库，
-// 这段时间它不再写，不算占着。
-func SharedServerSessions(agyDir string, targets []string, running func(id string) bool) []string {
+// ResolvedPrefix 是 agyDir 下子目录 sub 解析符号链接后的路径加上分隔符。/proc/<pid>/fd 里的目标是解析后的路径，
+// 拿它比对前要这样换算；扫描时算一次，不要逐个目标算。
+func ResolvedPrefix(agyDir, sub string) string {
+	dir := filepath.Clean(filepath.Join(agyDir, sub))
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	return dir + string(filepath.Separator)
+}
+
+// SharedServerLock 是共享 server 持有的 daemon/cli-server.lock 解析符号链接后的路径。
+func SharedServerLock(agyDir string) string {
+	return ResolvedPrefix(agyDir, "daemon") + "cli-server.lock"
+}
+
+// SessionIDsIn 从进程打开的文件 targets 里取出 prefix（ResolvedPrefix）下名为「会话号+ext」的文件对应的会话号，去重，保持先后。
+func SessionIDsIn(targets []string, prefix, ext string) []string {
 	var ids []string
 	for _, target := range targets {
-		if id, ok := sessionFileID(agyDir, "presence", ".lock", target); ok && !slices.Contains(ids, id) {
-			ids = append(ids, id)
+		name, ok := strings.CutPrefix(strings.TrimSuffix(target, " (deleted)"), prefix)
+		if !ok {
+			continue
 		}
-	}
-	for _, target := range targets {
-		if id, ok := sessionFileID(agyDir, "conversations", ".db", target); ok && !slices.Contains(ids, id) && running(id) {
+		if id, ok := strings.CutSuffix(name, ext); ok && IsSessionID(id) && !slices.Contains(ids, id) {
 			ids = append(ids, id)
 		}
 	}
 	return ids
 }
 
-func sessionFileID(agyDir, sub, ext, target string) (string, bool) {
-	dir := filepath.Join(agyDir, sub)
-	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = resolved
+// SharedServerSessions 从共享 server 打开的文件 targets 里认出它正托管的会话，前缀取自 ResolvedPrefix。
+//
+// 有终端或 Agent View 附着的会话，server 持有 presence/<id>.lock。没人附着、在后台接着跑的会话它不持锁，只开着
+// conversations/<id>.db（agy 1.6.0 实测），这种只有 running 说它还在跑时才算：跑完闲下来后 server 约 30 秒才关掉会话库，
+// 这段时间它不再写，不算占着。
+func SharedServerSessions(targets []string, presencePrefix, conversationsPrefix string, running func(id string) bool) []string {
+	ids := SessionIDsIn(targets, presencePrefix, ".lock")
+	for _, id := range SessionIDsIn(targets, conversationsPrefix, ".db") {
+		if !slices.Contains(ids, id) && running(id) {
+			ids = append(ids, id)
+		}
 	}
-	name, ok := strings.CutPrefix(strings.TrimSuffix(target, " (deleted)"), dir+string(filepath.Separator))
-	if !ok {
-		return "", false
-	}
-	id, ok := strings.CutSuffix(name, ext)
-	return id, ok && IsSessionID(id)
+	return ids
 }
 
 func lockedSessionsForPID(pid int, presencePrefix, wantSession string) []string {
-	fdDir := "/proc/" + strconv.Itoa(pid) + "/fd"
-	fds, err := os.ReadDir(fdDir)
-	if err != nil {
-		return nil
+	ids := SessionIDsIn(fsutil.ProcFDTargets(pid), presencePrefix, ".lock")
+	if wantSession != "" {
+		ids = slices.DeleteFunc(ids, func(id string) bool { return id != wantSession })
 	}
-	var matched []string
-	seen := map[string]bool{}
-	for _, fd := range fds {
-		id, ok := parseLockFDTarget(fdDir+"/"+fd.Name(), presencePrefix)
-		if !ok || seen[id] || (wantSession != "" && id != wantSession) {
-			continue
-		}
-		seen[id] = true
-		matched = append(matched, id)
-	}
-	return matched
-}
-
-func parseLockFDTarget(fdPath, presencePrefix string) (string, bool) {
-	target, err := os.Readlink(fdPath)
-	if err != nil {
-		return "", false
-	}
-	target = strings.TrimSuffix(target, " (deleted)")
-	rest, ok := strings.CutPrefix(target, presencePrefix)
-	if !ok {
-		return "", false
-	}
-	id, ok := strings.CutSuffix(rest, ".lock")
-	return id, ok && IsSessionID(id)
+	return ids
 }
 
 // ReadProcStat 读 /proc/<pid>/stat，返回启动时刻（第 22 项）和状态字符（第 3 项）。
@@ -146,11 +129,6 @@ func ReadProcStat(pid int) (start string, state byte, ok bool) {
 func ReadProcEnv(pid int, key string) string {
 	val, _ := fsutil.ProcEnv(pid, key)
 	return val
-}
-
-// ReadFDTargets 读取 /proc/<pid>/fd 里各描述符指向的路径。
-func ReadFDTargets(pid int) []string {
-	return fsutil.ProcFDTargets(pid)
 }
 
 // ReadCmdline 读取 /proc/<pid>/cmdline，去掉空段后返回参数切片。
@@ -201,8 +179,27 @@ func SharedServerCommand(argv []string) (int, bool) {
 	return i, true
 }
 
+// IsSharedServer 报告命令行是 argv、打开着 targets 的进程是不是共享 server：命令行是 agy server（SharedServerCommand），
+// 或持有 serverLock（SharedServerLock）。远程控制的常驻进程也是共享 server，命令行不同，但用的是同一把锁。
+func IsSharedServer(argv, targets []string, serverLock string) bool {
+	if _, ok := SharedServerCommand(argv); ok {
+		return true
+	}
+	return slices.Contains(targets, serverLock)
+}
+
+// commandSandboxEnv 只出现在 agy 共享 server 执行命令时派生的沙箱进程里（agy 1.6.0 实测），它跑的命令不带。
+const commandSandboxEnv = "_EXEBOX_SBOXSERVE"
+
+// IsCommandSandbox 报告 pid 是不是共享 server 执行命令时派生的沙箱进程。它的命令行只有 agy 一项，
+// 与独立终端一样，IsAgySessionCmdline 分不出来，按命令行找会话进程时要再用它排除。
+func IsCommandSandbox(pid int) bool {
+	_, ok := fsutil.ProcEnv(pid, commandSandboxEnv)
+	return ok
+}
+
 // IsAgySessionCmdline 识别活着的 agy 会话进程（交互式 agy、agy acp 或 zeta-helper host-run --harness agy），
-// 排除短命令、-p 单次调用与共享 server（见 SharedServerCommand）。
+// 排除短命令、-p 单次调用与共享 server（见 SharedServerCommand）。共享 server 的命令沙箱要另用 IsCommandSandbox 排除。
 func IsAgySessionCmdline(argv []string) bool {
 	if len(argv) == 0 {
 		return false
@@ -215,9 +212,8 @@ func IsAgySessionCmdline(argv []string) bool {
 	}
 	if len(argv) >= 2 {
 		switch argv[1] {
-		case "--version", "-v", "--help", "-h":
-			return false
-		case "--bg-updater": // 终端起的后台自更新进程，终端退出后可能还在下载
+		// --bg-updater 是终端起的后台自更新进程，终端退出后可能还在下载
+		case "--version", "-v", "--help", "-h", "--bg-updater":
 			return false
 		}
 	}

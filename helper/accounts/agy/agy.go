@@ -381,7 +381,7 @@ func scanAgyProcs(home string) []accounts.Proc {
 		if seen[holder.PID] {
 			continue
 		}
-		// 共享 server 不是会话进程，在这里跳过，由 busySharedServer 另看
+		// 命令行不是会话进程的跳过，其中共享 server 由 busySharedServer 另看
 		if cmd := agystore.ReadCmdline(holder.PID); len(cmd) > 0 && filepath.Base(cmd[0]) == "agy" && !agystore.IsAgySessionCmdline(cmd) {
 			continue
 		}
@@ -429,17 +429,12 @@ func scanAgyBridgeProcs(home string) []accounts.Proc {
 	return out
 }
 
-// commandSandboxEnv 只出现在 agy 共享 server 执行命令时派生的沙箱进程里（agy 1.6.0 实测）：命令行只有 agy 一项，
-// 与独立终端一样，但它不是会话。它跑的命令不带这个变量。
-const commandSandboxEnv = "_EXEBOX_SBOXSERVE"
-
 func inspectAgyProc(pid int, cleanHome string) (accounts.Proc, bool) {
 	return accounts.InspectSessionProc(pid, accounts.SessionProcMatch{
 		Kind:    "agy",
 		Cmdline: agystore.IsAgySessionCmdline,
 		Env: func(pid int) bool {
-			_, sandbox := fsutil.ProcEnv(pid, commandSandboxEnv)
-			return !sandbox && agyProcMatchesHome(pid, cleanHome)
+			return !agystore.IsCommandSandbox(pid) && agyProcMatchesHome(pid, cleanHome)
 		},
 	})
 }

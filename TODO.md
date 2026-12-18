@@ -40,6 +40,8 @@
 
 ### 会话、桥接与工具链
 
+- [ ] **换 Antigravity 账号后重启共享 server 改到释放账号锁之后再做：现在在 `OnAuthChanged` 里同步执行，空闲时约 4 秒、最长 30 秒，期间改模型等账号操作都被挡住。**（起点 `helper/accounts/agy/server.go` 的 `restartSharedServer`、`helper/accounts/slotstore/store.go` 调 `OnAuthChanged` 处）
+- [ ] **实测 Codex 托管 daemon 正持有会话时从 Zeta 恢复会怎样，必要时与 agy 共享 server 一样作为不能单独结束的占用者（`Holder.Shared`），不再只走 writers 旁路。**（起点 `helper/occupancy/scan.go` 的 `collectCodexWriters`）
 - [ ] **统一 Antigravity 与 Claude Code 在实时与历史中的 hook 附加上下文显示、指纹去重与 `!` 首条提示位置。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **为工作流页在中枢拆分独立的扩展订阅目标，避免执行树看板与工作流页互拖 `watched_rev` 刷新。**（起点 `hub/chat/watch.go`）
 - [ ] **在 `codexstore` 内维护内存级父子路径索引以省去删会话时的磁盘回溯，并让 `Env.ForgetSession` 同步清理 Agy 与 Claude 缓存。**（起点 `helper/internal/harness/env.go`）

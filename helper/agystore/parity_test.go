@@ -312,7 +312,7 @@ func TestSharedServerSessions(t *testing.T) {
 		"/elsewhere/conversations/" + running + ".db",
 		"socket:[1]",
 	}
-	got := SharedServerSessions(link, targets, func(id string) bool { return id != idle })
+	got := SharedServerSessions(targets, ResolvedPrefix(link, "presence"), ResolvedPrefix(link, "conversations"), func(id string) bool { return id != idle })
 	if want := []string{attached, running}; !slices.Equal(got, want) {
 		t.Fatalf("SharedServerSessions = %v, want %v", got, want)
 	}

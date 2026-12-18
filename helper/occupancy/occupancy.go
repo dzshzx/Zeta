@@ -205,8 +205,8 @@ func (m *Manager) Query(session string) sessionproto.Occupancy {
 	harness := sessionproto.NormalizeHarness(top.Harness)
 	res := sessionproto.Occupancy{
 		Status:    &status,
-		HandsOver: !top.Shared && handsOver(harness, status),
-		Shared:    top.Shared,
+		HandsOver: canHandOver(holders, top),
+		Shared:    slices.ContainsFunc(holders, isShared),
 		App:       appOf(top),
 		Harness:   harness,
 		Device:    where.Name,
@@ -226,7 +226,7 @@ func (m *Manager) HandOff(session string) sessionproto.Handoff {
 		return sessionproto.Handoff{Handed: true}
 	}
 	status := statusOf(top)
-	if top.Shared || !handsOver(top.Harness, status) {
+	if !canHandOver(holders, top) {
 		return sessionproto.Handoff{Status: &status}
 	}
 	var terminal, hosted []Holder
@@ -330,6 +330,13 @@ func (m *Manager) PlaceOf(sshConnection, reported string) Device {
 func (m *Manager) IntroducedDevice(device, ssh string, ok bool) Device {
 	return m.tailscale.IntroducedDevice(device, ssh, ok)
 }
+
+// canHandOver 报告占着会话的 holders（top 是其中状态最要紧的）能否交出：开在共享 server 里的不能，向它发信号会连带结束它托管的所有会话。
+func canHandOver(holders []Holder, top Holder) bool {
+	return !slices.ContainsFunc(holders, isShared) && handsOver(top.Harness, statusOf(top))
+}
+
+func isShared(h Holder) bool { return h.Shared }
 
 func (m *Manager) occupied(session string) (holders []Holder, top Holder) {
 	for _, h := range m.OutsideHolders(true) {

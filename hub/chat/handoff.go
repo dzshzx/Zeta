@@ -27,9 +27,10 @@ func BuildHandoffCard(o *sessionproto.Occupancy, handing bool, problem string, h
 		if place = OccupantPlace(*o, harnesses, locale); place != "" {
 			title = locales.SpaceWide(msgs.HandoffTitleAt(place))
 		}
-		summary = occupantSummary(msgs, o.App, derefStr(o.Status), derefStr(o.WaitingFor))
 		if o.Shared {
 			summary = msgs.HandoffShared()
+		} else {
+			summary = occupantSummary(msgs, o.App, derefStr(o.Status), derefStr(o.WaitingFor))
 		}
 	}
 	if problem != "" {

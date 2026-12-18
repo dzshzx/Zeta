@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -51,18 +50,14 @@ func restartSharedServer(home string) {
 	}
 }
 
+// findSharedServer 找属于该家目录的共享 server。只认命令行（SharedServerCommand）：远程控制的常驻进程也持有 server 锁，
+// 但这里不重启它，换号时 scanAgyBridgeProcs 把它当作还在运行的 agy 挡住，请用户自己退出。
 func findSharedServer(home string) (int, []string) {
 	cleanHome := filepath.Clean(home)
-	match := accounts.SessionProcMatch{
-		Cmdline: func(argv []string) bool {
-			_, ok := agystore.SharedServerCommand(argv)
-			return ok
-		},
-		Env: func(pid int) bool { return agyProcMatchesHome(pid, cleanHome) },
-	}
 	for _, pid := range fsutil.ProcIDs() {
-		if _, ok := accounts.InspectSessionProc(pid, match); ok {
-			return pid, agystore.ReadCmdline(pid)
+		argv := agystore.ReadCmdline(pid)
+		if _, ok := agystore.SharedServerCommand(argv); ok && agyProcMatchesHome(pid, cleanHome) {
+			return pid, argv
 		}
 	}
 	return 0, nil
@@ -76,8 +71,10 @@ func busySharedServer(home string) int {
 		return 0
 	}
 	agyDir := AgyDir(home)
-	running := func(id string) bool { return agystore.SessionRunStatus(agyDir, id) == sessionproto.StatusBusy }
-	if slices.ContainsFunc(agystore.SharedServerSessions(agyDir, agystore.ReadFDTargets(pid), running), running) {
+	targets := fsutil.ProcFDTargets(pid)
+	hosted := append(agystore.SessionIDsIn(targets, agystore.ResolvedPrefix(agyDir, "presence"), ".lock"),
+		agystore.SessionIDsIn(targets, agystore.ResolvedPrefix(agyDir, "conversations"), ".db")...)
+	if slices.ContainsFunc(hosted, func(id string) bool { return agystore.SessionRunStatus(agyDir, id) == sessionproto.StatusBusy }) {
 		return pid
 	}
 	return 0
@@ -97,10 +94,7 @@ func serverBinary(pid int, home string) string {
 // serverRestartArgs 把 server 的命令行 argv 换成重启它的：全局参数（如 --add-dir）照旧，agy 不会替它们续上；
 // --log-file 是 agy 起后台进程时自己加的，去掉。
 func serverRestartArgs(argv []string) []string {
-	at, ok := agystore.SharedServerCommand(argv)
-	if !ok {
-		return []string{"server", "restart"}
-	}
+	at, _ := agystore.SharedServerCommand(argv)
 	var args []string
 	for i := 1; i < at; i++ {
 		if argv[i] == "--log-file" {

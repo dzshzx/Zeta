@@ -195,6 +195,10 @@ func (m *Manager) ancestors(pid int) map[int]bool {
 func (m *Manager) signalHolders(holders []Holder, sig syscall.Signal) map[int]string {
 	signaled := map[int]string{}
 	for _, h := range holders {
+		// 调用方已经挡下共享 server，这里再兜一次底：向它发信号会连带结束它托管的所有会话
+		if h.Shared {
+			continue
+		}
 		if m.aliveSessionProcess(h.PID, h.Start) && m.proc.Signal(h.PID, sig) == nil {
 			signaled[h.PID] = h.Start
 		}
