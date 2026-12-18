@@ -110,7 +110,8 @@ object FileExport {
         require(source.isFile) { "source file missing: ${source.absolutePath}" }
         val resolver = context.contentResolver
         val out =
-            resolver.openOutputStream(destUri)
+            // 单写 "w" 不保证清空原有内容，覆盖更大的旧文件会留下尾巴
+            resolver.openOutputStream(destUri, "wt")
                 ?: throw IllegalStateException("cannot open output stream for $destUri")
         out.use { output ->
             source.inputStream().use { input -> input.copyTo(output, BUFFER_BYTES) }
