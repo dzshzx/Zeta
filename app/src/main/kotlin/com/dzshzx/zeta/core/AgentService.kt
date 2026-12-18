@@ -218,16 +218,14 @@ internal object Notifier {
                     if (!shownBigText.isNullOrBlank())
                         setStyle(Notification.BigTextStyle().bigText(shownBigText))
                     if (redactOnLock) {
-                        setVisibility(Notification.VISIBILITY_PRIVATE)
-                        setPublicVersion(
-                            publicNotification(
-                                context,
-                                channel,
-                                lockedTitle,
-                                lockedText,
-                                open = open,
-                                silent = silent,
-                            ),
+                        applyLockPrivacy(
+                            context = context,
+                            channel = channel,
+                            locked = locked,
+                            lockedTitle = lockedTitle,
+                            lockedText = lockedText,
+                            open = open,
+                            silent = silent,
                         )
                     }
                 }
@@ -248,6 +246,32 @@ internal object Notifier {
         context.getSystemService(NotificationManager::class.java).cancel(tag, id)
     }
 }
+
+/** 统一设置锁屏可见性：主体已脱敏时直接公开并省去重复构造 publicVersion，否则设私有并附脱敏公开版本。 */
+internal fun Notification.Builder.applyLockPrivacy(
+    context: Context,
+    channel: String,
+    locked: Boolean,
+    lockedTitle: String,
+    lockedText: String,
+    open: PendingIntent? = null,
+    silent: Boolean = false,
+): Notification.Builder =
+    if (locked) {
+        setVisibility(Notification.VISIBILITY_PUBLIC)
+    } else {
+        setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                Notifier.publicNotification(
+                    context,
+                    channel,
+                    lockedTitle,
+                    lockedText,
+                    open = open,
+                    silent = silent,
+                ),
+            )
+    }
 
 /**
  * 保活与对话实时状态的唯一通知载体：有对话在忙或有事需要保活时，只保留这一条前台服务通知（[Notifier.ID_STATUS]）。
@@ -368,6 +392,7 @@ class AgentService : Service() {
         key: String,
         title: String,
         text: String,
+        locked: Boolean,
         lockedTitle: String,
         lockedText: String,
         silent: Boolean,
@@ -381,16 +406,14 @@ class AgentService : Service() {
                 .setSmallIcon(R.drawable.ic_stat_zeta)
                 .setOngoing(true)
                 .setOnlyAlertOnce(silent)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setPublicVersion(
-                    Notifier.publicNotification(
-                        this,
-                        Notifier.CHANNEL_ALERT,
-                        lockedTitle,
-                        lockedText,
-                        open = open,
-                        silent = silent,
-                    ),
+                .applyLockPrivacy(
+                    context = this,
+                    channel = Notifier.CHANNEL_ALERT,
+                    locked = locked,
+                    lockedTitle = lockedTitle,
+                    lockedText = lockedText,
+                    open = open,
+                    silent = silent,
                 )
                 .apply {
                     if (silent) {
@@ -403,7 +426,7 @@ class AgentService : Service() {
                 .setContentIntent(open)
                 .apply(configure)
         actions.forEach(builder::addAction)
-        Notifier.island(this, builder, island, actions)
+        Notifier.island(this, builder, island, if (locked) emptyList() else actions)
         return builder.build()
     }
 
@@ -412,26 +435,34 @@ class AgentService : Service() {
         val lockedText = Strings.notifyLockedAlertBody()
         val shownTitle = if (locked) lockedTitle else focus.title
         val shownText = if (locked) lockedText else focus.text
+        // 锁屏时移除带明文选项文字的 Answer 按钮，保留允许/拒绝等固定按钮并维持原 index。
         val actions =
-            focus.replies.mapIndexed { index, reply ->
-                AlertReplyReceiver.action(this, focus.key, focus.requestId, index, reply)
+            focus.replies.mapIndexedNotNull { index, reply ->
+                if (locked && reply is AlertReply.Answer) null
+                else AlertReplyReceiver.action(this, focus.key, focus.requestId, index, reply)
+            }
+        val island =
+            if (locked) {
+                FocusParam.redacted(lockedTitle, lockedText, float = !focus.silent)
+            } else {
+                FocusParam.waiting(
+                    focus.title,
+                    focus.text,
+                    focus.short,
+                    focus.right,
+                    actions.map { it.title.toString() },
+                    focus.silent,
+                )
             }
         return focusNotification(
             key = focus.key,
             title = shownTitle,
             text = shownText,
+            locked = locked,
             lockedTitle = lockedTitle,
             lockedText = lockedText,
             silent = focus.silent,
-            island =
-                FocusParam.waiting(
-                    shownTitle,
-                    shownText,
-                    focus.short,
-                    if (locked) lockedText else focus.right,
-                    actions.map { it.title.toString() },
-                    focus.silent,
-                ),
+            island = island,
             actions = actions,
         ) {
             if (!locked && focus.detail.isNotBlank()) {
@@ -451,15 +482,21 @@ class AgentService : Service() {
             }
         val shownTitle = if (locked) lockedTitle else live.title
         val shownText = if (locked) lockedText else fullText
-        val islandLive = if (locked) live.copy(title = lockedTitle, text = lockedText) else live
+        val island =
+            if (locked) {
+                FocusParam.redacted(lockedTitle, lockedText, float = live.kind.needsUser)
+            } else {
+                FocusParam.of(live, fullText)
+            }
         return focusNotification(
             key = live.key,
             title = shownTitle,
             text = shownText,
+            locked = locked,
             lockedTitle = lockedTitle,
             lockedText = lockedText,
             silent = !live.kind.needsUser,
-            island = FocusParam.of(islandLive, shownText),
+            island = island,
         ) {
             setWhen(live.startedAt).setShowWhen(true).setUsesChronometer(true)
         }
@@ -475,16 +512,14 @@ class AgentService : Service() {
                 .setSmallIcon(R.drawable.ic_stat_zeta)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setPublicVersion(
-                    Notifier.publicNotification(
-                        this,
-                        Notifier.CHANNEL_SERVICE,
-                        lockedTitle,
-                        lockedText,
-                        open = open,
-                        silent = true,
-                    ),
+                .applyLockPrivacy(
+                    context = this,
+                    channel = Notifier.CHANNEL_SERVICE,
+                    locked = locked,
+                    lockedTitle = lockedTitle,
+                    lockedText = lockedText,
+                    open = open,
+                    silent = true,
                 )
                 .setContentTitle(
                     AppVariant.current.notificationTitle(
@@ -498,12 +533,12 @@ class AgentService : Service() {
                 .setContentIntent(open)
         if (locked) {
             builder.setContentText(lockedText)
-        } else {
-            when (running.size) {
-                0 -> Unit
-                1 -> builder.setContentText(running.first())
-                else -> builder.setContentText(Strings.coreStatusRunningCount(running.size))
-            }
+            return builder.build()
+        }
+        when (running.size) {
+            0 -> Unit
+            1 -> builder.setContentText(running.first())
+            else -> builder.setContentText(Strings.coreStatusRunningCount(running.size))
         }
         if (running.isNotEmpty()) {
             val stop =

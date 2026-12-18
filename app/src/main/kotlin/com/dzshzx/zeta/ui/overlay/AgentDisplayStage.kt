@@ -87,16 +87,13 @@ import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-internal fun MicroLens(screen: VirtualScreen, touch: TouchMark?, accent: Color) {
-    LiveFrames(screen, FrameRate.Thumbnail)
-    val frame = screen.frames.collectAsState()
-    val asleep = screen.asleep.collectAsState()
-    val pulse = remember { Animatable(0f) }
-    LaunchedEffect(touch) {
-        if (touch == null || !touch.fresh()) return@LaunchedEffect
-        pulse.snapTo(1f)
-        pulse.animateTo(0f, tween(420, easing = FastOutSlowInEasing))
-    }
+internal fun MicroLens(
+    frame: State<VirtualScreen.Frame?>,
+    asleep: State<Boolean>,
+    touch: TouchMark?,
+    accent: Color,
+) {
+    val pulse = rememberTouchPulse(touch)
     val colors = MiuixTheme.colorScheme
     val idleBorder = colors.onBackground.copy(alpha = 0.14f)
     Box(
@@ -112,8 +109,24 @@ internal fun MicroLens(screen: VirtualScreen, touch: TouchMark?, accent: Color) 
                 .background(colors.secondaryContainer)
                 .drawBehind {
                     val p = pulse.value
-                    drawLensFrame(frame.value, asleep, accent)
-                    drawLensTouch(touch, p, idleBorder, accent)
+                    val current = frame.value
+                    if (current != null) {
+                        drawThumbnailFrame(current, asleep.value)
+                    } else {
+                        drawCircle(
+                            color = accent.copy(alpha = 0.55f),
+                            radius = 2.dp.toPx(),
+                            center = center,
+                        )
+                    }
+                    if (touch != null && p > 0.02f) {
+                        drawCircle(
+                            accent.copy(alpha = 0.85f * p),
+                            2.2.dp.toPx(),
+                            Offset(touch.endX * size.width, touch.endY * size.height),
+                        )
+                    }
+                    drawThumbnailBorder(LensCorner, p, idleBorder, accent, activeAlpha = 0.78f)
                 },
     )
 }
@@ -139,46 +152,33 @@ private fun DrawScope.drawGlowLayer(
     )
 }
 
-private fun DrawScope.drawLensFrame(
-    current: VirtualScreen.Frame?,
-    asleep: State<Boolean>,
-    accent: Color,
+internal fun DrawScope.drawThumbnailFrame(
+    frame: VirtualScreen.Frame?,
+    asleep: Boolean,
 ) {
-    if (current != null) {
+    if (frame != null) {
         drawFrame(
-            current,
+            frame,
             Rect(Offset.Zero, size),
-            alpha = if (asleep.value) AsleepFrameAlpha else 1f,
+            alpha = if (asleep) AsleepFrameAlpha else 1f,
             crop = true,
-        )
-    } else {
-        drawCircle(
-            color = accent.copy(alpha = 0.55f),
-            radius = 2.dp.toPx(),
-            center = center,
         )
     }
 }
 
-private fun DrawScope.drawLensTouch(
-    mark: TouchMark?,
-    p: Float,
+internal fun DrawScope.drawThumbnailBorder(
+    corner: Dp,
+    pulse: Float,
     idleBorder: Color,
     accent: Color,
+    activeAlpha: Float,
 ) {
-    if (mark != null && p > 0.02f) {
-        drawCircle(
-            accent.copy(alpha = 0.85f * p),
-            2.2.dp.toPx(),
-            Offset(mark.endX * size.width, mark.endY * size.height),
-        )
-    }
     val stroke = 0.85.dp.toPx()
     drawSquircleRect(
-        color = lerp(idleBorder, accent.copy(alpha = 0.78f), p),
-        topLeft = Offset(stroke / 2, stroke / 2),
+        color = lerp(idleBorder, accent.copy(alpha = activeAlpha), pulse),
+        topLeft = Offset(stroke / 2f, stroke / 2f),
         size = Size(size.width - stroke, size.height - stroke),
-        cornerRadius = (LensCorner.toPx() - stroke / 2).coerceAtLeast(0f),
+        cornerRadius = (corner.toPx() - stroke / 2f).coerceAtLeast(0f),
         style = Stroke(stroke),
     )
 }
@@ -360,7 +360,7 @@ private suspend fun AwaitPointerEventScope.followStroke(
 @Composable
 private fun TouchEffect(mark: TouchMark?, accent: Color) {
     if (mark == null) return
-    val progress = remember(mark) { Animatable(if (mark.fresh()) 0f else 1f) }
+    val progress = remember(mark) { Animatable(if (mark.isFreshTouch()) 0f else 1f) }
     LaunchedEffect(mark) {
         progress.animateTo(
             1f,
@@ -468,9 +468,21 @@ private fun freeze(frame: VirtualScreen.Frame): VirtualScreen.Frame = runCatchin
 }
     .getOrDefault(frame)
 
-private fun TouchMark.fresh() = SystemClock.uptimeMillis() - at < FreshTouchMs
+internal fun TouchMark.isFreshTouch(): Boolean = SystemClock.uptimeMillis() - at < FreshTouchMs
+
+@Composable
+internal fun rememberTouchPulse(touch: TouchMark?): State<Float> {
+    val pulse = remember { Animatable(0f) }
+    LaunchedEffect(touch) {
+        if (touch == null || !touch.isFreshTouch()) return@LaunchedEffect
+        pulse.snapTo(1f)
+        pulse.animateTo(0f, tween(TouchPulseMs, easing = FastOutSlowInEasing))
+    }
+    return pulse.asState()
+}
 
 private const val FreshTouchMs = 800L
+private const val TouchPulseMs = 420
 
 /** 滑动光效的默认时长（Claude 的滑动时长不随触摸一起给）。 */
 private const val SwipeEffectMs = 420

@@ -1,23 +1,22 @@
 package com.dzshzx.zeta.ui.browser
 
-import android.os.SystemClock
-import android.view.MotionEvent
-import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
@@ -38,18 +37,6 @@ class BrowserBackHandlerTest : ComposeUiTest() {
     @After
     fun resetBrowserControl() {
         AgentBrowser.handBackByUser()
-    }
-
-    private fun findTakeOverFrame(view: View): FrameLayout? {
-        if (view.javaClass.simpleName == "TakeOverFrame" && view is FrameLayout) return view
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) {
-                findTakeOverFrame(view.getChildAt(i))?.let {
-                    return it
-                }
-            }
-        }
-        return null
     }
 
     @Test
@@ -174,16 +161,7 @@ class BrowserBackHandlerTest : ComposeUiTest() {
         advanceUi(400)
         compose.onNodeWithText(Strings.browserCancelEdit()).assertIsDisplayed()
 
-        val frame = findTakeOverFrame(compose.activity.window.decorView)!!
-        compose.runOnIdle {
-            val now = SystemClock.uptimeMillis()
-            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 20f, 20f, 0)
-            val up = MotionEvent.obtain(now, now + 20, MotionEvent.ACTION_UP, 20f, 20f, 0)
-            frame.dispatchTouchEvent(down)
-            frame.dispatchTouchEvent(up)
-            down.recycle()
-            up.recycle()
-        }
+        compose.onRoot().performTouchInput { click(Offset(centerX, height * 0.75f)) }
         advanceUi(400)
 
         assertFalse("编辑态点空白退出编辑不应触发用户接管", AgentBrowser.userControlling)

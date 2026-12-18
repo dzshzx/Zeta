@@ -18,6 +18,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -57,6 +60,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -100,6 +104,7 @@ import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SearchClearButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -130,34 +135,9 @@ class BrowserActivity : ComponentActivity() {
 
 @SuppressLint("ViewConstructor")
 private class TakeOverFrame(context: Context) : FrameLayout(context) {
-    var editing: Boolean = false
-    var onExitEdit: (() -> Unit)? = null
-    private var swallowedEditTap = false
-
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            if (editing) {
-                swallowedEditTap = true
-                onExitEdit?.invoke()
-                return true
-            }
-            swallowedEditTap = false
-            AgentBrowser.takeOverByUser()
-        }
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) AgentBrowser.takeOverByUser()
         return false
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (swallowedEditTap) {
-            if (
-                event.actionMasked == MotionEvent.ACTION_UP ||
-                    event.actionMasked == MotionEvent.ACTION_CANCEL
-            ) {
-                swallowedEditTap = false
-            }
-            return true
-        }
-        return super.onTouchEvent(event)
     }
 }
 
@@ -231,19 +211,29 @@ internal fun BrowserScreen(
             )
         },
     ) { innerPadding ->
+        val pageModifier =
+            Modifier.fillMaxSize()
+                .padding(top = innerPadding.calculateTopPadding())
+                .windowInsetsPadding(
+                    barSafeInsets().only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                )
+                .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))
+        val currentCancelEdit by rememberUpdatedState(::cancelEdit)
         Box(Modifier.fillMaxSize().background(colors.surface)) {
-            BrowserPage(
-                editing = editing,
-                onExitEdit = ::cancelEdit,
-                modifier =
-                    Modifier.fillMaxSize()
-                        .padding(top = innerPadding.calculateTopPadding())
-                        .windowInsetsPadding(
-                            barSafeInsets()
-                                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
-                        )
-                        .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom)),
-            )
+            BrowserPage(modifier = pageModifier)
+            if (editing) {
+                // 编辑地址时在页面上方叠透明拦截层：按下即消费并退出编辑，不穿透触发接管。
+                Box(
+                    modifier =
+                        pageModifier.pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false).consume()
+                                currentCancelEdit()
+                                waitForUpOrCancellation()?.consume()
+                            }
+                        },
+                )
+            }
             FloatingOverlayVisibility(
                 visible = !editing,
                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -433,11 +423,10 @@ private fun AddressPill(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (address.text.isNotEmpty()) {
-                    FlatIconButton(
-                        icon = MiuixSymbolIcons.Close1,
-                        contentDescription = Strings.browserClearAddress(),
-                        size = IconButtonSize.Medium,
+                    SearchClearButton(
                         onClick = { onAddressChange(TextFieldValue("")) },
+                        modifier = Modifier.size(IconButtonSize.Medium.box),
+                        contentDescription = Strings.browserClearAddress(),
                     )
                 }
                 FlatIconButton(
@@ -540,14 +529,9 @@ private fun openExternalBrowser(context: Context, url: String) {
 }
 
 @Composable
-private fun BrowserPage(
-    editing: Boolean,
-    onExitEdit: () -> Unit,
-    modifier: Modifier,
-) {
+private fun BrowserPage(modifier: Modifier) {
     val context = LocalContext.current
     val frame = remember { TakeOverFrame(context) }
-    val currentOnExitEdit by rememberUpdatedState(onExitEdit)
     LifecycleStartEffect(frame) {
         AgentBrowser.attach(frame, context)
         onStopOrDispose { AgentBrowser.hostStopped(frame) }
@@ -555,10 +539,6 @@ private fun BrowserPage(
     Box(modifier) {
         AndroidView(
             factory = { frame },
-            update = {
-                it.editing = editing
-                it.onExitEdit = currentOnExitEdit
-            },
             onRelease = { AgentBrowser.detach(it) },
             modifier = Modifier.fillMaxSize(),
         )

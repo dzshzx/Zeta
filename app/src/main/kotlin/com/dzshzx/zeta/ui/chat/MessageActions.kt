@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -19,6 +20,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,32 +96,48 @@ internal fun usageTurnFor(
 ): UsageTurnView? {
     if (isLast && busy) return null
     val total = usage.turnCount
-    if (total <= 0 || usage.turns.isEmpty()) return null
+    val turns = usage.turns
+    if (total <= 0 || turns.isEmpty()) return null
     val inFlightOffset = if (busy && (usage.earlier || total < turnCount)) 1 else 0
     val n = total - turn.laterTurns + inFlightOffset
-    return usage.turns.firstOrNull { it.n == n }
+    // 中枢按新在前倒序下发（首项为最新轮次），优先 O(1) 命中倒序与正序下标，异常时再回退线性查找。
+    return turns.getOrNull(turns[0].n - n)?.takeIf { it.n == n }
+        ?: turns.getOrNull(n - 1)?.takeIf { it.n == n }
+        ?: turns.firstOrNull { it.n == n }
 }
 
 /** 优先展示首字延迟与输出速度，缺失计时数据时回退到该轮耗时。 */
-internal fun turnStatsText(turn: UsageTurnView): String =
-    listOfNotNull(
-            turn.ttft.ifEmpty { null },
-            turn.speed.ifEmpty { null },
-        )
-        .ifEmpty { listOfNotNull(turn.duration.ifEmpty { null }) }
-        .joinToString(" · ")
+internal fun turnStatsText(turn: UsageTurnView): String {
+    val hasTtft = turn.ttft.isNotEmpty()
+    val hasSpeed = turn.speed.isNotEmpty()
+    return when {
+        hasTtft && hasSpeed -> "${turn.ttft} · ${turn.speed}"
+        hasTtft -> turn.ttft
+        hasSpeed -> turn.speed
+        else -> turn.duration
+    }
+}
 
-internal fun turnStatsFor(itemId: String, turns: TurnIndex, conversation: Conversation): String? {
+@Composable
+internal fun rememberTurnStats(
+    itemId: String,
+    turns: TurnIndex,
+    conversation: Conversation,
+): String? {
     val turn = turns.byLast[itemId] ?: return null
-    val usageTurn =
+    val usage = conversation.usage
+    val busy = conversation.busy || conversation.rewinding
+    return remember(turn, turns.count, turns.last, usage, busy) {
         usageTurnFor(
-            turn = turn,
-            usage = conversation.usage,
-            turnCount = turns.count,
-            busy = conversation.busy || conversation.rewinding,
-            isLast = turn === turns.last,
-        ) ?: return null
-    return turnStatsText(usageTurn).ifEmpty { null }
+                turn = turn,
+                usage = usage,
+                turnCount = turns.count,
+                busy = busy,
+                isLast = turn === turns.last,
+            )
+            ?.let(::turnStatsText)
+            ?.ifEmpty { null }
+    }
 }
 
 @Composable
@@ -364,6 +382,30 @@ fun ReadAloudButton(answer: AnswerItem) {
 }
 
 @Composable
+internal fun ChatActionBar(
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.offset(x = -IconButtonSize.Small.inset),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                trailing()
+            }
+        }
+    }
+}
+
+@Composable
 fun TurnActionRow(
     itemId: String,
     turns: TurnIndex,
@@ -373,24 +415,16 @@ fun TurnActionRow(
 ) {
     if (itemId !in turns.byLast) return
     val inset = LocalChatItemInsets.current.text
-    val statsText = if (onOpenUsage != null) turnStatsFor(itemId, turns, conversation) else null
-    Row(
-        modifier =
-            Modifier.fillMaxWidth().padding(start = inset, end = inset, top = 2.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val statsText =
+        if (onOpenUsage != null) rememberTurnStats(itemId, turns, conversation) else null
+    ChatActionBar(
+        modifier = Modifier.padding(start = inset, end = inset, top = 2.dp, bottom = 4.dp),
+        trailing =
+            if (statsText != null && onOpenUsage != null) {
+                { TurnStatsPill(text = statsText, onClick = onOpenUsage) }
+            } else null,
     ) {
-        Row(
-            modifier = Modifier.offset(x = -IconButtonSize.Small.inset),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TurnActionButtons(itemId, turns, conversation, actions)
-        }
-        if (statsText != null && onOpenUsage != null) {
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                TurnStatsPill(text = statsText, onClick = onOpenUsage)
-            }
-        }
+        TurnActionButtons(itemId, turns, conversation, actions)
     }
 }
 

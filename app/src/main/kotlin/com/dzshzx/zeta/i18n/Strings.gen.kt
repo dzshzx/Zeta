@@ -400,13 +400,6 @@ object Strings {
     fun chatNoChanges(): String = catalog.say("chatNoChanges")
 
     /**
-     * 「查看全部 {lines} 行」
-     *
-     * 改文件卡片底部：展开全部，共几行。
-     */
-    fun chatShowAllChanges(lines: Int): String = catalog.say("chatShowAllChanges", mapOf("lines" to lines))
-
-    /**
      * 「收起 · 另有 {lines} 行因过长未显示」
      *
      * 改文件卡片底部：收起；有几行太长没画。

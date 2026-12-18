@@ -96,18 +96,22 @@ private const val CollapsedCards = 3
 private val DiffAccentBarWidth = 2.5.dp
 
 /** 拼出不含行号与文件头的纯改动文本，便于一键复制到剪贴板。 */
-internal fun diffCopyText(diff: FileDiff): String =
-    diff.hunks.joinToString("\n\n") { hunk ->
-        hunk.lines.joinToString("\n") { line ->
-            val prefix =
+internal fun diffCopyText(diff: FileDiff): String = buildString {
+    diff.hunks.forEachIndexed { hunkIndex, hunk ->
+        if (hunkIndex > 0) append("\n\n")
+        hunk.lines.forEachIndexed { lineIndex, line ->
+            if (lineIndex > 0) append('\n')
+            append(
                 when (line.kind) {
-                    DiffKind.Added -> "+"
-                    DiffKind.Removed -> "-"
-                    DiffKind.Context -> " "
-                }
-            prefix + line.text
+                    DiffKind.Added -> '+'
+                    DiffKind.Removed -> '-'
+                    DiffKind.Context -> ' '
+                },
+            )
+            append(line.text)
         }
     }
+}
 
 @Composable
 internal fun CopyPathMenu(
@@ -147,10 +151,11 @@ internal fun FilePathBar(
     modifier: Modifier = Modifier,
     label: String? = null,
     inset: Dp = 8.dp,
-    copyContent: String? = null,
+    hasCopyContent: Boolean = false,
+    onCopyContent: (() -> String)? = null,
 ) {
-    val content = copyContent?.takeIf { it.isNotEmpty() }
-    if (path.isBlank() && label.isNullOrBlank() && content == null) return
+    val copyAction = onCopyContent?.takeIf { hasCopyContent }
+    if (path.isBlank() && label.isNullOrBlank() && copyAction == null) return
     val colors = MiuixTheme.colorScheme
     val endPad =
         if (path.isNotBlank()) (inset - IconButtonSize.Small.inset).coerceAtLeast(0.dp) else inset
@@ -185,8 +190,11 @@ internal fun FilePathBar(
         } else {
             Spacer(Modifier.weight(1f))
         }
-        if (content != null) {
-            DiffCopyContentButton(text = content, tint = colors.onSurfaceVariantSummary)
+        if (copyAction != null) {
+            DiffCopyContentButton(
+                onCopyContent = copyAction,
+                tint = colors.onSurfaceVariantSummary,
+            )
         }
         if (path.isNotBlank()) {
             CopyIconButton(
@@ -200,17 +208,20 @@ internal fun FilePathBar(
 }
 
 @Composable
-private fun DiffCopyContentButton(text: String, tint: Color) {
+private fun DiffCopyContentButton(onCopyContent: () -> String, tint: Color) {
     val context = LocalContext.current
-    val (copied, markCopied) = rememberCopiedFeedback(text)
+    val (copied, markCopied) = rememberCopiedFeedback(onCopyContent)
     val label = if (copied) Strings.commonCopied() else Strings.chatCopyDiffContent()
     val color = if (copied) MiuixTheme.colorScheme.primary else tint
     Row(
         modifier =
             Modifier.clip(SquircleShape(ZetaCorner.Control))
                 .clickable(role = Role.Button, onClickLabel = label) {
-                    copyText(context, "diff", text)
-                    markCopied()
+                    val text = onCopyContent()
+                    if (text.isNotEmpty()) {
+                        copyText(context, "diff", text)
+                        markCopied()
+                    }
                 }
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -346,10 +357,24 @@ fun FileChangeCard(
             load = open,
             detailVer = detailVer,
         )
+    val hasCopyContent =
+        remember(resolved.diff) { resolved.diff.hunks.any { it.lines.isNotEmpty() } }
+    val onCopyContent =
+        remember(resolved.diff, hasCopyContent) {
+            if (hasCopyContent) ({ diffCopyText(resolved.diff) }) else null
+        }
     Column(
         modifier = modifier.fillMaxWidth().pageBlock(),
     ) {
-        FileChangeCardTop(resolved.diff, header, open) { open = !open }
+        FileChangeCardTop(
+            resolved.diff,
+            header,
+            open,
+            hasCopyContent = hasCopyContent,
+            onCopyContent = onCopyContent,
+        ) {
+            open = !open
+        }
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
             FileChangeCardBody(
                 resolved.diff,
@@ -358,6 +383,8 @@ fun FileChangeCard(
                 expanded = expanded,
                 onToggleExpanded = { expanded = !expanded },
                 loading = resolved.loading,
+                hasCopyContent = hasCopyContent,
+                onCopyContent = onCopyContent,
             )
         }
     }
@@ -368,12 +395,18 @@ private fun FileChangeCardTop(
     diff: FileDiff,
     header: Boolean,
     open: Boolean,
+    hasCopyContent: Boolean,
+    onCopyContent: (() -> String)?,
     onToggle: () -> Unit,
 ) {
     if (header) FileChangeHeader(diff, open, onToggle)
     else {
-        val copyContent = remember(diff) { diffCopyText(diff).ifEmpty { null } }
-        FilePathBar(path = diff.path, label = kindLabel(diff), copyContent = copyContent)
+        FilePathBar(
+            path = diff.path,
+            label = kindLabel(diff),
+            hasCopyContent = hasCopyContent,
+            onCopyContent = onCopyContent,
+        )
     }
 }
 
@@ -385,12 +418,17 @@ private fun FileChangeCardBody(
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     loading: Boolean = false,
+    hasCopyContent: Boolean = false,
+    onCopyContent: (() -> String)? = null,
 ) {
     Column {
         if (header) {
             WorkCardDivider()
-            val copyContent = remember(diff) { diffCopyText(diff).ifEmpty { null } }
-            FilePathBar(path = diff.path, copyContent = copyContent)
+            FilePathBar(
+                path = diff.path,
+                hasCopyContent = hasCopyContent,
+                onCopyContent = onCopyContent,
+            )
         }
         if (diff.deferred) {
             DeferredDiffNote(loading = loading)
@@ -697,16 +735,10 @@ internal fun DiffLineRow(
     wrap: Boolean = true,
     maxChars: Int = MaxLineChars,
 ) {
-    val bg =
+    val highlight =
         when (line.kind) {
-            DiffKind.Added -> palette.addedBackground
-            DiffKind.Removed -> palette.removedBackground
-            DiffKind.Context -> null
-        }
-    val accent =
-        when (line.kind) {
-            DiffKind.Added -> palette.added
-            DiffKind.Removed -> palette.removed
+            DiffKind.Added -> palette.addedBackground to palette.added
+            DiffKind.Removed -> palette.removedBackground to palette.removed
             DiffKind.Context -> null
         }
     val gutter =
@@ -716,7 +748,8 @@ internal fun DiffLineRow(
     val text = remember(line.text, maxChars) { displayLine(line.text, maxChars) }
     val rowModifier =
         modifier.fillMaxWidth().let { base ->
-            if (bg != null && accent != null) {
+            if (highlight != null) {
+                val (bg, accent) = highlight
                 base.background(bg).drawBehind {
                     drawRect(accent, size = Size(DiffAccentBarWidth.toPx(), size.height))
                 }

@@ -56,7 +56,6 @@
   "chatDiffClipped": "Too long: the record keeps only the beginning, so the diff stops where it was cut off",
   "chatEmptyFile": "Empty file",
   "chatNoChanges": "No changes",
-  "chatShowAllChanges": "{lines, plural, one {View # line} other {View all # lines}}",
   "chatCollapseHidden": "{lines, plural, one {Collapse · # line too long to show} other {Collapse · # lines too long to show}}",
   "chatNewFile": "New file",
   "chatRewritten": "Rewritten",

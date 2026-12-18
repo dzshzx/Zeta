@@ -363,7 +363,6 @@ class StatusCapsuleTest : ComposeUiTest() {
             CapsuleState().apply {
                 focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "正在整理截图文件", thought = "")
                 shown = true
-                dragging = true
                 dragMorph = 0f
             }
         val windowW = CapsuleLayout.windowWidth(expanded = false, hasScreen = false).dp

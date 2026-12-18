@@ -7,10 +7,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -59,13 +55,16 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.clearGlassShape
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.voice.AutoDismissTalkProblem
 import com.dzshzx.zeta.ui.voice.BarAction
+import com.dzshzx.zeta.ui.voice.BarShape
 import com.dzshzx.zeta.ui.voice.CloseKey
 import com.dzshzx.zeta.ui.voice.Dot
 import com.dzshzx.zeta.ui.voice.MicFace
 import com.dzshzx.zeta.ui.voice.Talk
+import com.dzshzx.zeta.ui.voice.TalkBarEnter
+import com.dzshzx.zeta.ui.voice.TalkBarExit
 import com.dzshzx.zeta.ui.voice.TalkProblem
 import com.dzshzx.zeta.ui.voice.drawHeld
 import com.dzshzx.zeta.ui.voice.micFace
@@ -75,7 +74,6 @@ import com.dzshzx.zeta.ui.voice.rememberLoudness
 import com.dzshzx.zeta.ui.voice.talkGesture
 import kotlin.math.PI
 import kotlin.math.sin
-import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -175,8 +173,6 @@ internal fun VoiceEntry(talk: Talk, palette: AssistantPalette, onKeyboard: () ->
     }
 }
 
-private val StatusCapsuleShape = clearGlassShape(19.dp)
-
 @Composable
 private fun StatusCapsule(
     palette: AssistantPalette,
@@ -186,7 +182,7 @@ private fun StatusCapsule(
 ) =
     Row(
         modifier =
-            Modifier.floating(palette, Lift.Chip, shape = StatusCapsuleShape)
+            Modifier.floating(palette, Lift.Chip, shape = BarShape)
                 // 在胶囊里面变宽：放外面会把圆角裁平
                 .animateContentSize(spring(0.92f, 480f))
                 .pointerInput(Unit) { detectTapGestures {} }
@@ -206,20 +202,12 @@ private fun StatusCapsule(
 @Composable
 internal fun TalkProblemChip(problem: TalkProblem?, talk: Talk, palette: AssistantPalette) {
     val context = LocalContext.current
-    LaunchedEffect(problem) {
-        if (problem == null) return@LaunchedEffect
-        delay(8_000)
-        talk.dismissProblem()
-    }
+    AutoDismissTalkProblem(problem, talk)
     val shown = rememberRetained(problem)
     AnimatedVisibility(
         visible = problem != null,
-        enter =
-            fadeIn(tween(170)) +
-                expandVertically(spring(0.85f, 460f), expandFrom = Alignment.Bottom),
-        exit =
-            fadeOut(tween(110)) +
-                shrinkVertically(spring(0.9f, 520f), shrinkTowards = Alignment.Bottom),
+        enter = TalkBarEnter,
+        exit = TalkBarExit,
     ) {
         Box(
             Modifier.fillMaxWidth()

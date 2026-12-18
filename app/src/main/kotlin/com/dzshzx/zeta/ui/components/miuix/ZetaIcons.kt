@@ -755,6 +755,11 @@ object ZetaIcons {
         }
     }
 
+    /** 悬浮胶囊「贴边收起」：向右推向右侧边框的箭头与贴边竖线。 */
+    val EdgePeek: ImageVector by lazy {
+        icon { line("M3.5 12h11M11 8.4l3.6 3.6-3.6 3.6M19.5 5.2v13.6") }
+    }
+
     private fun polar(cx: Float, cy: Float, r: Float, degrees: Float): Pair<Float, Float> {
         val rad = Math.toRadians(degrees.toDouble())
         return (cx + r * cos(rad)).toFloat() to (cy + r * sin(rad)).toFloat()
