@@ -29,8 +29,8 @@
 ### 在真实 Antigravity 上取样
 
 - [ ] **实测以工具结果收尾的一轮，实时结果的分叉锚点与重开历史算出的锚点是否一致，不一致时统一取法。**（起点 `helper/agystore/transcript.go` 的 `bumpForkAnchor`）
-- [ ] **确认是否重新开放 Antigravity 的上下文自动压缩阈值设置（已实测 1.5.32 与 1.6.0 的 `agy acp` 都按 `AGY_CLI_AUTO_COMPACT_OVERRIDE` 生效）。**（起点 `helper/agybridge/compactwindow.go`）
-- [ ] **实测 Antigravity 里 Claude 模型的默认自动压缩窗口是不是 512000（agy 下发的配置里写的是 256000 与 840000 两档），不是时按模型区分。**（起点 `helper/agybridge/compactwindow.go`）
+- [ ] **实测 Antigravity 里 Claude 模型的默认自动压缩窗口是不是 512000。**（起点 `helper/agybridge/compactwindow.go`）
+- [ ] **实测 Codex 托管 daemon 正持有会话时从 Zeta 恢复会怎样。**（起点 `helper/occupancy/scan.go` 的 `collectCodexWriters`）
 
 ### 设备连接
 
@@ -40,8 +40,9 @@
 
 ### 会话、桥接与工具链
 
-- [ ] **换 Antigravity 账号后重启共享 server 改到释放账号锁之后再做：现在在 `OnAuthChanged` 里同步执行，空闲时约 4 秒、最长 30 秒，期间改模型等账号操作都被挡住。**（起点 `helper/accounts/agy/server.go` 的 `restartSharedServer`、`helper/accounts/slotstore/store.go` 调 `OnAuthChanged` 处）
-- [ ] **实测 Codex 托管 daemon 正持有会话时从 Zeta 恢复会怎样，必要时与 agy 共享 server 一样作为不能单独结束的占用者（`Holder.Shared`），不再只走 writers 旁路。**（起点 `helper/occupancy/scan.go` 的 `collectCodexWriters`）
+- [ ] **确认是否重新开放 Antigravity 的上下文自动压缩阈值设置。**（起点 `helper/agybridge/compactwindow.go`）
+- [ ] **换 Antigravity 账号后在释放账号锁之后再重启共享 server。**（起点 `helper/accounts/agy/server.go` 的 `restartSharedServer`）
+- [ ] **Zeta 托管的对话结束时不连带结束在其中拉起的 agy 共享 server。**（起点 `helper/host/proctree.go` 的 `hostedSeeds`）
 - [ ] **统一 Antigravity 与 Claude Code 在实时与历史中的 hook 附加上下文显示、指纹去重与 `!` 首条提示位置。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **为工作流页在中枢拆分独立的扩展订阅目标，避免执行树看板与工作流页互拖 `watched_rev` 刷新。**（起点 `hub/chat/watch.go`）
 - [ ] **在 `codexstore` 内维护内存级父子路径索引以省去删会话时的磁盘回溯，并让 `Env.ForgetSession` 同步清理 Agy 与 Claude 缓存。**（起点 `helper/internal/harness/env.go`）

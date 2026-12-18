@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/occupancy"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -39,10 +40,18 @@ func restartSharedServer(home string) {
 	if pid <= 0 {
 		return
 	}
+	env, ok := serverRestartEnv(pid)
+	if !ok {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), serverRestartTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, serverBinary(pid, home), serverRestartArgs(argv)...)
-	cmd.Env = serverRestartEnv(pid, home)
+	cmd.Env = env
+	// 新 server 也继承执行 restart 的进程的工作目录
+	if cwd, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd"); err == nil {
+		cmd.Dir = cwd
+	}
 	cmd.WaitDelay = time.Second
 	if out, err := cmd.CombinedOutput(); err != nil {
 		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
@@ -71,10 +80,10 @@ func busySharedServer(home string) int {
 		return 0
 	}
 	agyDir := AgyDir(home)
-	targets := fsutil.ProcFDTargets(pid)
-	hosted := append(agystore.SessionIDsIn(targets, agystore.ResolvedPrefix(agyDir, "presence"), ".lock"),
-		agystore.SessionIDsIn(targets, agystore.ResolvedPrefix(agyDir, "conversations"), ".db")...)
-	if slices.ContainsFunc(hosted, func(id string) bool { return agystore.SessionRunStatus(agyDir, id) == sessionproto.StatusBusy }) {
+	running := func(id string) bool { return agystore.SessionRunStatus(agyDir, id) == sessionproto.StatusBusy }
+	attached, unattached := agystore.SharedServerSessions(fsutil.ProcFDTargets(pid),
+		agystore.ResolvedPrefix(agyDir, "presence"), agystore.ResolvedPrefix(agyDir, "conversations"), running)
+	if len(unattached) > 0 || slices.ContainsFunc(attached, running) {
 		return pid
 	}
 	return 0
@@ -109,15 +118,18 @@ func serverRestartArgs(argv []string) []string {
 }
 
 // serverRestartEnv 是重启用的环境：新 server 继承执行 restart 的进程的环境，所以用旧 server 自己的那份
-// （代理、AGY_* 设置都在里面），而不是核心进程的。
-func serverRestartEnv(pid int, home string) []string {
+// （代理、AGY_* 设置都在里面），而不是核心进程的。读不到时（server 刚好退出了）ok 为假，不重启。
+//
+// 去掉 ZETA_HOST：server 若是在某个 Zeta 托管的会话里拉起的，会带着那个会话的标记，托管进程结束时会按标记把它当后代一起结束。
+func serverRestartEnv(pid int) (env []string, ok bool) {
 	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
 	if err != nil || len(data) == 0 {
-		return append(os.Environ(), "HOME="+home)
+		return nil, false
 	}
-	var env []string
 	for item := range bytes.SplitSeq(bytes.TrimRight(data, "\x00"), []byte{0}) {
 		env = append(env, string(item))
 	}
-	return slices.DeleteFunc(env, func(kv string) bool { return strings.HasPrefix(kv, tokenSeededEnv+"=") })
+	return slices.DeleteFunc(env, func(kv string) bool {
+		return strings.HasPrefix(kv, tokenSeededEnv+"=") || strings.HasPrefix(kv, occupancy.HostMark+"=")
+	}), true
 }

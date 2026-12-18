@@ -213,7 +213,12 @@ func (s State) AgentTask(toolUseID string) (t tasks.Task, ok bool) {
 
 // CanEnd 报告当前是否存在可结束的存活进程或外部占用。
 func (s State) CanEnd() bool {
-	return s.Process || s.Blocked
+	return s.Process || (s.Blocked && !s.blockedByShared())
+}
+
+// blockedByShared 报告对话被 agy 的共享 server 占着：那个进程托管着别的会话，Zeta 不能结束它。
+func (s State) blockedByShared() bool {
+	return s.Blocked && s.Occupant != nil && s.Occupant.Shared
 }
 
 // HasRunningWork 报告对话是否正在进行（回答中、等待确认/提问、存在运行中的后台任务、执行树节点或协同工作板工作中成员）。

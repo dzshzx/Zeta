@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
@@ -156,5 +157,16 @@ func TestRequestEndChatAndTryExitChat(t *testing.T) {
 	}
 	if h.ForegroundID() != "" || len(h.Convs()) != 0 {
 		t.Fatalf("归档并停进程后前台对话应被收口，不留在后台：fg=%q convs=%d", h.ForegroundID(), len(h.Convs()))
+	}
+}
+
+// 共享 server 占着的会话，结束确认说明它不能从这里结束，而不是「会停止那边的进程」。
+func TestExternalEndSummaryForSharedServer(t *testing.T) {
+	got := externalEndSummary(&sessionproto.Occupancy{Shared: true, App: sessionproto.AppTerminal}, nil, "zh-Hans")
+	if !strings.Contains(got, "无法从这里单独结束") {
+		t.Fatalf("summary = %q", got)
+	}
+	if plain := externalEndSummary(&sessionproto.Occupancy{App: sessionproto.AppTerminal}, nil, "zh-Hans"); plain == got {
+		t.Fatalf("普通外部占用的说明不应变：%q", plain)
 	}
 }

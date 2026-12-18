@@ -222,6 +222,10 @@ func newTestRig(t *testing.T, pkg string) *testRig {
 	if err := os.MkdirAll(filepath.Join(agyDir, "presence"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// /proc/<pid>/fd 里是解析过符号链接的路径，假进程表照此给出
+	if resolved, err := filepath.EvalSymlinks(agyDir); err == nil {
+		agyDir = resolved
+	}
 	rig := &testRig{
 		t:         t,
 		home:      home,
@@ -667,6 +671,42 @@ func TestAgySharedServerOccupiesUnattachedRunningSession(t *testing.T) {
 	rig.proc.add(302, &fakeProcEntry{cmdline: []string{"agy", "acp", "--worker"}, fdTargets: []string{db(testSessA)}})
 	if occ := rig.mgr.Query(testSessA); occ.Status != nil {
 		t.Fatalf("只有共享 server 才看会话库：%+v", occ)
+	}
+}
+
+// 用户退出终端后 server 还开着会话库约 30 秒，这时在 Zeta 或独立终端接着跑这个会话，不算 server 占着。
+func TestAgyUnattachedSharedServerYieldsToOtherHolders(t *testing.T) {
+	rig := newTestRig(t, "zeta")
+	db := filepath.Join(rig.agyDir, "conversations", testSessA+".db")
+	rig.proc.add(300, &fakeProcEntry{cmdline: []string{"agy", "server"}, fdTargets: []string{db}, onSignal: func(syscall.Signal) bool { return true }})
+	rig.agyStatus[testSessA] = sessionproto.StatusBusy
+
+	// Zeta 自己托管的 agy acp 在跑
+	dir := rig.hostDir("zeta", "k")
+	rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta", PID: 400, Harness: sessionproto.HarnessAgy, Session: testSessA}
+	rig.proc.add(400, &fakeProcEntry{cmdline: []string{"zeta-helper", "host-run", "--harness", "agy"}, env: map[string]string{HostMark: "zeta/k"}})
+	if occ := rig.mgr.Query(testSessA); occ.Status != nil || occ.Shared {
+		t.Fatalf("自己在跑的会话不应报被占用：%+v", occ)
+	}
+	if _, external := rig.mgr.SessionMarks(); external[testSessA] {
+		t.Fatal("自己在跑的会话不应标成在别处运行")
+	}
+
+	// 换成独立终端接着跑：照旧能交接
+	delete(rig.host.hosts, dir)
+	rig.proc.remove(400)
+	rig.agyStatus[testSessA] = sessionproto.StatusIdle
+	rig.proc.add(310, &fakeProcEntry{
+		cmdline:   []string{"agy", "--no-server"},
+		fdTargets: []string{filepath.Join(rig.agyDir, "presence", testSessA+".lock")},
+		onSignal:  func(sig syscall.Signal) bool { return sig == syscall.SIGINT },
+	})
+	rig.agyStatus[testSessA] = sessionproto.StatusIdle
+	if occ := rig.mgr.Query(testSessA); !occ.HandsOver || occ.Shared {
+		t.Fatalf("占用 = %+v", occ)
+	}
+	if got := rig.proc.received(300); len(got) != 0 {
+		t.Fatalf("共享 server 收到了信号：%v", got)
 	}
 }
 
