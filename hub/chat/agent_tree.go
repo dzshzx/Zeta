@@ -233,18 +233,30 @@ func agentTreeModeFromState(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState
 	return AgentTreeModeTree, ""
 }
 
-// effectiveAgentNodeStatus 把执行树节点一维状态码与 Killed 标记合成为有效展示状态码：
+// normalizedAgentNodeStatus 把执行树节点一维状态码规范化为小写并归并 Killed 标记：
 // 已正常完成或已失败的节点保留原结局，其余被终止节点统一归入 AgentNodeKilled。
-func effectiveAgentNodeStatus(status string, killed bool) string {
+func normalizedAgentNodeStatus(status string, killed bool) string {
 	norm := strings.ToLower(strings.TrimSpace(status))
 	if killed && norm != sessionproto.AgentNodeCompleted && norm != sessionproto.AgentNodeFailed {
+		return sessionproto.AgentNodeKilled
+	}
+	return norm
+}
+
+// effectiveAgentNodeStatus 返回用于出字的有效状态码，未触发 Killed 覆写时保留原串以便未知状态原样兜底。
+func effectiveAgentNodeStatus(status string, killed bool) string {
+	if !killed {
+		return status
+	}
+	norm := strings.ToLower(strings.TrimSpace(status))
+	if norm != sessionproto.AgentNodeCompleted && norm != sessionproto.AgentNodeFailed {
 		return sessionproto.AgentNodeKilled
 	}
 	return status
 }
 
 func agentNodeTone(status string, killed bool) (tone string, hollow bool) {
-	switch strings.ToLower(strings.TrimSpace(effectiveAgentNodeStatus(status, killed))) {
+	switch normalizedAgentNodeStatus(status, killed) {
 	case sessionproto.AgentNodeFailed:
 		return "error", false
 	case sessionproto.AgentNodeRunning:
@@ -272,13 +284,11 @@ func AgentTreeRootTerminated(r coreapi.AgentTreeRootSummary) bool {
 
 // AgentTreeRootTone 返回顶层根节点的语义色码（失活的历史残留 running/waiting 归中性）。
 func AgentTreeRootTone(r coreapi.AgentTreeRootSummary, processAlive bool) (tone string, hollow bool) {
-	if !AgentTreeRootOngoing(r, processAlive) {
-		eff := strings.ToLower(strings.TrimSpace(effectiveAgentNodeStatus(r.Status, r.Killed)))
-		if eff == sessionproto.AgentNodeRunning || eff == sessionproto.AgentNodeWaiting {
-			return "neutral", false
-		}
+	tone, hollow = agentNodeTone(r.Status, r.Killed)
+	if !AgentTreeRootOngoing(r, processAlive) && (tone == "running" || hollow) {
+		return "neutral", false
 	}
-	return agentNodeTone(r.Status, r.Killed)
+	return tone, hollow
 }
 
 // AgentTreeStatusText 把执行树节点一维状态码转为界面语言 lang 的展示词。
@@ -422,7 +432,7 @@ func (n AgentTreeBoardNode) Tone() (tone string, hollow bool) {
 
 // DetailText 返回节点详情行：运行中优先当前动作，其次阶段摘要、失败原因与最后动作。
 func (n AgentTreeBoardNode) DetailText() string {
-	if strings.EqualFold(strings.TrimSpace(effectiveAgentNodeStatus(n.Status, n.Killed)), sessionproto.AgentNodeRunning) {
+	if normalizedAgentNodeStatus(n.Status, n.Killed) == sessionproto.AgentNodeRunning {
 		if act := strings.TrimSpace(n.Activity); act != "" {
 			return act
 		}
@@ -748,7 +758,7 @@ func (b AgentTreeBoard) Subtitle(lang string) string {
 	}
 	var running, completed, failed, stopped int
 	for _, n := range b.Nodes {
-		switch strings.ToLower(strings.TrimSpace(effectiveAgentNodeStatus(n.Status, n.Killed))) {
+		switch normalizedAgentNodeStatus(n.Status, n.Killed) {
 		case sessionproto.AgentNodeRunning:
 			running++
 		case sessionproto.AgentNodeCompleted:
@@ -931,7 +941,7 @@ func ProjectAgentTree(push coreapi.AgentTreePush, rev int) AgentTreeBoard {
 }
 
 func isAgentNodeTerminated(status string, killed bool) bool {
-	eff := strings.ToLower(strings.TrimSpace(effectiveAgentNodeStatus(status, killed)))
+	eff := normalizedAgentNodeStatus(status, killed)
 	return eff == sessionproto.AgentNodeKilled || eff == sessionproto.AgentNodeStopped
 }
 
