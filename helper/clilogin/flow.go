@@ -91,11 +91,18 @@ type Hooks struct {
 type Flow struct {
 	starting  sync.Mutex
 	mu        sync.Mutex
+	pending   *pendingStart
 	cur       *loginRun
 	last      *loginRun
 	saved     Saved
 	onSaved   func(Saved)
 	onAborted func()
+}
+
+// pendingStart 是还没拿到授权网址的 Start：取消它会让 Start 结束登录进程、恢复登录前的号并返回错误。
+type pendingStart struct {
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 // Saved 是一次收尾记下了新号的登录：ID 是 Start 结果里的 id，Name 是记下的账号名，Before 是开始登录时
@@ -210,6 +217,18 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	pending := &pendingStart{cancel: cancel, done: make(chan struct{})}
+	f.mu.Lock()
+	f.pending = pending
+	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		f.pending = nil
+		f.mu.Unlock()
+		cancel()
+		close(pending.done)
+	}()
 	before := ""
 	if current, ok := ctx.Value(beforeKey{}).(func() string); ok && current != nil {
 		before = current()
@@ -241,6 +260,14 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 		return nil, err
 	}
 	f.mu.Lock()
+	// 网址和取消可能同时到：在锁内再看一次，之后 Stop 就能从 cur 找到这次登录。
+	if err := ctx.Err(); err != nil {
+		f.mu.Unlock()
+		run.kill()
+		<-run.done
+		run.abort()
+		return nil, err
+	}
 	run.id = loginIDs.Next("")
 	run.before = before
 	f.cur, f.last = run, run
@@ -436,17 +463,22 @@ func (f *Flow) Cancel() {
 	}
 }
 
-// Stop 终止正在进行的登录进程并触发 OnAbort，不等收尾做完就返回（「取消登录」请求用）；
-// 进程已经自己退出、正在保存新账号的不受影响。没有时什么也不做。
+// Stop 终止正在进行的登录进程并触发 OnAbort，不等收尾做完就返回（「取消登录」请求用）；还没拿到授权网址的 Start
+// 也在内，等它恢复完登录前的号才返回。进程已经自己退出、正在保存新账号的不受影响。没有时什么也不做。
 func (f *Flow) Stop() {
 	if f == nil {
 		return
 	}
 	f.mu.Lock()
-	run := f.cur
+	run, pending := f.cur, f.pending
 	f.mu.Unlock()
 	if run != nil {
 		f.stop(run)
+		return
+	}
+	if pending != nil {
+		pending.cancel()
+		<-pending.done
 	}
 }
 

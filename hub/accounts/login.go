@@ -137,16 +137,17 @@ func (s *Service) SubmitCode(code string) {
 
 // CancelLogin 结束正在进行的登录。在用的号开始登录时已经存档，切换能换回去。
 func (s *Service) CancelLogin() {
-	if s.login == nil {
-		attempt := s.loginStart
-		if attempt == nil {
-			return
-		}
+	attempt := s.loginStart
+	if attempt != nil {
 		s.loginStart = nil
 		attempt.canceled = true
-		s.working = locales.AccountsCancellingLogin
 		if attempt.cancel != nil {
 			attempt.cancel()
+		}
+	}
+	if s.login == nil {
+		if attempt != nil {
+			s.working = locales.AccountsCancellingLogin
 		}
 		return
 	}
