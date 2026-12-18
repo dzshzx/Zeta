@@ -389,13 +389,13 @@ func agentTreeNodeLeft(n chat.AgentTreeBoardNode, primary, tag, secondary string
 	})
 }
 
-func agentNodeStatusAndTone(n chat.AgentTreeBoardNode, lang string) (status string, tone widget.StatusTone, interrupted bool) {
+func agentNodeStatusAndTone(n chat.AgentTreeBoardNode, lang string) (status string, tone widget.StatusTone) {
 	raw, _ := n.Tone()
 	tone = agentTreeStatusTone(raw)
 	if tone == widget.StatusSuccess {
 		tone = widget.StatusNeutral
 	}
-	return n.DisplayStatusText(lang), tone, n.Terminated
+	return n.DisplayStatusText(lang), tone
 }
 
 func agentNodeLiveTimer(n chat.AgentTreeBoardNode) bool {
@@ -403,14 +403,14 @@ func agentNodeLiveTimer(n chat.AgentTreeBoardNode) bool {
 }
 
 func agentNodeGroupedSpec(n chat.AgentTreeBoardNode, lang string) (agentGroupedTrailingSpec, string) {
-	status, tone, interrupted := agentNodeStatusAndTone(n, lang)
+	status, tone := agentNodeStatusAndTone(n, lang)
 	showInActive := n.Status == sessionproto.AgentNodeWaiting || n.Status == sessionproto.AgentNodeCompleted
 	ended := int64(0)
 	if !n.BranchActive {
 		ended = cmp.Or(n.UpdatedAt, n.TranscriptMtime)
 	}
 	return agentGroupedTrailingSpec{
-		status:    agentGroupedDisplayStatus(n.BranchActive, showInActive, interrupted, tone, status),
+		status:    agentGroupedDisplayStatus(n.BranchActive, showInActive, n.Terminated, tone, status),
 		tone:      tone,
 		liveTimer: agentNodeLiveTimer(n),
 		started:   n.StartedAt,
@@ -421,7 +421,7 @@ func agentNodeGroupedSpec(n chat.AgentTreeBoardNode, lang string) (agentGroupedT
 func (a *Page) agentTreeNodeRight(n chat.AgentTreeBoardNode, clickable bool) {
 	k := widget.Of()
 	lang := ui.Current().Locale()
-	status, tone, _ := agentNodeStatusAndTone(n, lang)
+	status, tone := agentNodeStatusAndTone(n, lang)
 	live := agentNodeLiveTimer(n) && n.StartedAt > 0
 	if status == "" && !live && !clickable {
 		return
