@@ -1,0 +1,73 @@
+{
+  "timeline": [
+    {
+      "name": "相邻同类合并，中间隔了别的就断开",
+      "steps": [
+        {"kind": "thinking", "id": "t1", "text": "想"},
+        {"kind": "tool", "id": "r1", "status": "success", "act": "read", "path": "/w/a.go"},
+        {"kind": "tool", "id": "r2", "status": "success", "act": "read", "path": "/w/b.go"},
+        {"kind": "tool", "id": "r3", "status": "success", "act": "read", "path": "/w/a.go"},
+        {"kind": "tool", "id": "s1", "status": "success", "act": "search"},
+        {"kind": "tool", "id": "r4", "status": "success", "act": "read", "path": "/w/a.go"}
+      ],
+      "rows": [
+        {"ids": ["t1"]},
+        {"ids": ["r1", "r2", "r3"], "title": "读取 2 个文件", "title_en": "Read 2 files"},
+        {"ids": ["s1"]},
+        {"ids": ["r4"]}
+      ]
+    },
+    {
+      "name": "失败、在跑、带图、子代理、还在输出的单独成行",
+      "steps": [
+        {"kind": "tool", "id": "c1", "status": "success", "act": "run"},
+        {"kind": "tool", "id": "c2", "status": "success", "act": "run"},
+        {"kind": "tool", "id": "c3", "status": "failed", "act": "run"},
+        {"kind": "tool", "id": "c4", "status": "success", "act": "run", "live_output": true},
+        {"kind": "tool", "id": "p1", "status": "success", "act": "screen", "images": [{"kind": "inline", "key": "k"}]},
+        {"kind": "tool", "id": "p2", "status": "success", "act": "screen", "subagent": true},
+        {"kind": "tool", "id": "c5", "status": "running", "act": "run"}
+      ],
+      "rows": [
+        {"ids": ["c1", "c2"], "title": "运行 2 条命令", "title_en": "Ran 2 commands"},
+        {"ids": ["c3"]},
+        {"ids": ["c4"]},
+        {"ids": ["p1"]},
+        {"ids": ["p2"]},
+        {"ids": ["c5"]}
+      ]
+    },
+    {
+      "name": "同一个文件改了几次写文件名，增删行数相加",
+      "steps": [
+        {"kind": "tool", "id": "e1", "status": "success", "act": "edit", "path": "/w/a.go", "diff": {"path": "/w/a.go", "added": 3, "removed": 1, "line_count": 9, "deferred": true, "hunks": []}},
+        {"kind": "tool", "id": "e2", "status": "success", "act": "edit", "path": "/w/a.go", "diff": {"path": "/w/a.go", "added": 2, "line_count": 4, "deferred": true, "hunks": []}}
+      ],
+      "rows": [
+        {"ids": ["e1", "e2"], "title": "修改 a.go · 2 次", "title_en": "Edited a.go · 2 times", "added": 5, "removed": 1}
+      ]
+    },
+    {
+      "name": "没有类别的不合并，手机操作与看屏幕分开",
+      "steps": [
+        {"kind": "tool", "id": "x1", "status": "success"},
+        {"kind": "tool", "id": "x2", "status": "success"},
+        {"kind": "tool", "id": "o1", "status": "success", "act": "phone"},
+        {"kind": "tool", "id": "o2", "status": "success", "act": "phone"},
+        {"kind": "tool", "id": "l1", "status": "success", "act": "screen"},
+        {"kind": "tool", "id": "l2", "status": "success", "act": "screen"}
+      ],
+      "rows": [
+        {"ids": ["x1"]},
+        {"ids": ["x2"]},
+        {"ids": ["o1", "o2"], "title": "操作手机 2 次", "title_en": "Used the phone 2 times"},
+        {"ids": ["l1", "l2"], "title": "看手机屏幕 2 次", "title_en": "Looked at the phone screen 2 times"}
+      ]
+    }
+  ],
+  "preview": [
+    {"name": "不长全画", "hunks": [5, 7], "head": [5, 7], "tail": [], "omitted": 0},
+    {"name": "一段取头尾", "hunks": [13], "head": [7], "tail": [4], "omitted": 2},
+    {"name": "头尾跨段", "hunks": [3, 20, 2], "head": [3, 4], "tail": [2, 2], "omitted": 14}
+  ]
+}

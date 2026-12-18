@@ -3046,6 +3046,83 @@ object CoreStrings {
     fun chatToolUpdateStepsCount(count: Int): String = catalog.say("chatToolUpdateStepsCount", mapOf("count" to count))
 
     /**
+     * 「读取 {count} 个文件」
+     *
+     * 时间轴上合并的一行：连续读取了几个文件。
+     */
+    fun chatGroupRead(count: Int): String = catalog.say("chatGroupRead", mapOf("count" to count))
+
+    /**
+     * 「读取 {name} · {count} 次」
+     *
+     * 时间轴上合并的一行：连续几次读同一个文件，name 是文件名。
+     */
+    fun chatGroupReadSame(name: String, count: Int): String = catalog.say("chatGroupReadSame", mapOf("name" to name, "count" to count))
+
+    /**
+     * 「修改 {count} 个文件」
+     *
+     * 时间轴上合并的一行：连续改了几个文件。
+     */
+    fun chatGroupEdit(count: Int): String = catalog.say("chatGroupEdit", mapOf("count" to count))
+
+    /**
+     * 「修改 {name} · {count} 次」
+     *
+     * 时间轴上合并的一行：连续几次改同一个文件，name 是文件名。
+     */
+    fun chatGroupEditSame(name: String, count: Int): String = catalog.say("chatGroupEditSame", mapOf("name" to name, "count" to count))
+
+    /**
+     * 「搜索 {count} 次」
+     *
+     * 时间轴上合并的一行：连续搜了几次内容或文件。
+     */
+    fun chatGroupSearch(count: Int): String = catalog.say("chatGroupSearch", mapOf("count" to count))
+
+    /**
+     * 「运行 {count} 条命令」
+     *
+     * 时间轴上合并的一行：连续运行了几条命令。
+     */
+    fun chatGroupRun(count: Int): String = catalog.say("chatGroupRun", mapOf("count" to count))
+
+    /**
+     * 「查网页 {count} 次」
+     *
+     * 时间轴上合并的一行：连续几次搜网页或打开网页。
+     */
+    fun chatGroupWeb(count: Int): String = catalog.say("chatGroupWeb", mapOf("count" to count))
+
+    /**
+     * 「看手机屏幕 {count} 次」
+     *
+     * 时间轴上合并的一行：连续几次读手机屏幕。
+     */
+    fun chatGroupScreen(count: Int): String = catalog.say("chatGroupScreen", mapOf("count" to count))
+
+    /**
+     * 「操作手机 {count} 次」
+     *
+     * 时间轴上合并的一行：连续几次操作手机。
+     */
+    fun chatGroupPhone(count: Int): String = catalog.say("chatGroupPhone", mapOf("count" to count))
+
+    /**
+     * 「操作网页 {count} 次」
+     *
+     * 时间轴上合并的一行：连续几次操作手机上的内置浏览器。
+     */
+    fun chatGroupBrowser(count: Int): String = catalog.say("chatGroupBrowser", mapOf("count" to count))
+
+    /**
+     * 「{count} 步同类操作」
+     *
+     * 时间轴上合并的一行：认不出类别时的兜底说法。
+     */
+    fun chatGroupOther(count: Int): String = catalog.say("chatGroupOther", mapOf("count" to count))
+
+    /**
      * 「管理后台任务」
      *
      * 工具步骤的标题：管理后台任务（无具体动作）。

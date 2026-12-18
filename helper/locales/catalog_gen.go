@@ -7312,6 +7312,186 @@ func (msgs Messages) ChatToolUpdateStepsCount(count int) string {
 	return Catalog.Format(msgs.locale, "chatToolUpdateStepsCount", map[string]any{"count": count})
 }
 
+// ChatGroupRead says "读取 {count} 个文件"
+// in the language the app shows.
+//
+// 时间轴上合并的一行：连续读取了几个文件。
+func ChatGroupRead(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatGroupRead(count) })
+}
+
+// ChatGroupRead says "读取 {count} 个文件"
+// in the language of msgs.
+//
+// 时间轴上合并的一行：连续读取了几个文件。
+func (msgs Messages) ChatGroupRead(count int) string {
+	return Catalog.Format(msgs.locale, "chatGroupRead", map[string]any{"count": count})
+}
+
+// ChatGroupReadSame says "读取 {name} · {count} 次"
+// in the language the app shows.
+//
+// 时间轴上合并的一行：连续几次读同一个文件，name
+// 是文件名。
+func ChatGroupReadSame(name string, count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatGroupReadSame(name, count) })
+}
+
+// ChatGroupReadSame says "读取 {name} · {count} 次"
+// in the language of msgs.
+//
+// 时间轴上合并的一行：连续几次读同一个文件，name
+// 是文件名。
+func (msgs Messages) ChatGroupReadSame(name string, count int) string {
+	return Catalog.Format(msgs.locale, "chatGroupReadSame", map[string]any{"name": name, "count": count})
+}
+
+// ChatGroupEdit says "修改 {count} 个文件"
+// in the language the app shows.
+//
+// 时间轴上合并的一行：连续改了几个文件。
+func ChatGroupEdit(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatGroupEdit(count) })
+}
+
+// ChatGroupEdit says "修改 {count} 个文件"
+// in the language of msgs.
+//
+// 时间轴上合并的一行：连续改了几个文件。
+func (msgs Messages) ChatGroupEdit(count int) string {
+	return Catalog.Format(msgs.locale, "chatGroupEdit", map[string]any{"count": count})
+}
+
+// ChatGroupEditSame says "修改 {name} · {count} 次"
+// in the language the app shows.
+//
+// 时间轴上合并的一行：连续几次改同一个文件，name
+// 是文件名。
+func ChatGroupEditSame(name string, count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatGroupEditSame(name, count) })
+}
+
+// ChatGroupEditSame says "修改 {name} · {count} 次"
+// in the language of msgs.
+//
+// 时间轴上合并的一行：连续几次改同一个文件，name
+// 是文件名。
+func (msgs Messages) ChatGroupEditSame(name string, count int) string {
+	return Catalog.Format(msgs.locale, "chatGroupEditSame", map[string]any{"name": name, "count": count})
+}
+
+// ChatGroupSearch says "搜索 {count} 次"
+// in the language the app shows.
+//
+// 时间轴上合并的一行：连续搜了几次内容或文件。
+func ChatGroupSearch(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatGroupSearch(count) })
+}
+
+// ChatGroupSearch says "搜索 {count} 次"
+// in the language of msgs.
+//
+// 时间轴上合并的一行：连续搜了几次内容或文件。
+func (msgs Messages) ChatGroupSearch(count int) string {
+	return Catalog.Format(msgs.locale, "chatGroupSearch", map[string]any{"count": count})
+}
+
+// ChatGroupRun says "运行 {count} 条命令"
+// in the language the app shows.
+//
+// 时间轴上合并的一行：连续运行了几条命令。
+func ChatGroupRun(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatGroupRun(count) })
+}
+
+// ChatGroupRun says "运行 {count} 条命令"
+// in the language of msgs.
+//
+// 时间轴上合并的一行：连续运行了几条命令。
+func (msgs Messages) ChatGroupRun(count int) string {
+	return Catalog.Format(msgs.locale, "chatGroupRun", map[string]any{"count": count})
+}
+
+// ChatGroupWeb says "查网页 {count} 次"
+// in the language the app shows.
+//
+// 时间轴上合并的一行：连续几次搜网页或打开网页。
+func ChatGroupWeb(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatGroupWeb(count) })
+}
+
+// ChatGroupWeb says "查网页 {count} 次"
+// in the language of msgs.
+//
+// 时间轴上合并的一行：连续几次搜网页或打开网页。
+func (msgs Messages) ChatGroupWeb(count int) string {
+	return Catalog.Format(msgs.locale, "chatGroupWeb", map[string]any{"count": count})
+}
+
+// ChatGroupScreen says "看手机屏幕 {count} 次"
+// in the language the app shows.
+//
+// 时间轴上合并的一行：连续几次读手机屏幕。
+func ChatGroupScreen(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatGroupScreen(count) })
+}
+
+// ChatGroupScreen says "看手机屏幕 {count} 次"
+// in the language of msgs.
+//
+// 时间轴上合并的一行：连续几次读手机屏幕。
+func (msgs Messages) ChatGroupScreen(count int) string {
+	return Catalog.Format(msgs.locale, "chatGroupScreen", map[string]any{"count": count})
+}
+
+// ChatGroupPhone says "操作手机 {count} 次"
+// in the language the app shows.
+//
+// 时间轴上合并的一行：连续几次操作手机。
+func ChatGroupPhone(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatGroupPhone(count) })
+}
+
+// ChatGroupPhone says "操作手机 {count} 次"
+// in the language of msgs.
+//
+// 时间轴上合并的一行：连续几次操作手机。
+func (msgs Messages) ChatGroupPhone(count int) string {
+	return Catalog.Format(msgs.locale, "chatGroupPhone", map[string]any{"count": count})
+}
+
+// ChatGroupBrowser says "操作网页 {count} 次"
+// in the language the app shows.
+//
+// 时间轴上合并的一行：连续几次操作手机上的内置浏览器。
+func ChatGroupBrowser(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatGroupBrowser(count) })
+}
+
+// ChatGroupBrowser says "操作网页 {count} 次"
+// in the language of msgs.
+//
+// 时间轴上合并的一行：连续几次操作手机上的内置浏览器。
+func (msgs Messages) ChatGroupBrowser(count int) string {
+	return Catalog.Format(msgs.locale, "chatGroupBrowser", map[string]any{"count": count})
+}
+
+// ChatGroupOther says "{count} 步同类操作"
+// in the language the app shows.
+//
+// 时间轴上合并的一行：认不出类别时的兜底说法。
+func ChatGroupOther(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatGroupOther(count) })
+}
+
+// ChatGroupOther says "{count} 步同类操作"
+// in the language of msgs.
+//
+// 时间轴上合并的一行：认不出类别时的兜底说法。
+func (msgs Messages) ChatGroupOther(count int) string {
+	return Catalog.Format(msgs.locale, "chatGroupOther", map[string]any{"count": count})
+}
+
 // ChatToolManageTask says "管理后台任务"
 // in the language the app shows.
 //

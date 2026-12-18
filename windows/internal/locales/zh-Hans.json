@@ -5057,6 +5057,24 @@
       }
     }
   },
+  "chatMoreSteps": "另外 {count} 项",
+  "@chatMoreSteps": {
+    "description": "时间轴上合并的一行展开后，前几项下面点开其余项的按钮。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatOmittedLines": "省略中间 {lines} 行",
+  "@chatOmittedLines": {
+    "description": "改动预览头尾之间的一行，说明中间省掉了多少行。",
+    "placeholders": {
+      "lines": {
+        "type": "int"
+      }
+    }
+  },
   "chatMoreChanges": "还有 {count} 处改动，展开查看",
   "@chatMoreChanges": {
     "description": "一轮里改了很多文件、改动卡片收着一部分时，底下点开看其余的一行。",

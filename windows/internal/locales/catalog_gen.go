@@ -14593,6 +14593,38 @@ func (msgs Messages) ChatHunkLine(line int) string {
 	return Catalog.Format(msgs.locale, "chatHunkLine", map[string]any{"line": line})
 }
 
+// ChatMoreSteps says "另外 {count} 项"
+// in the language the app shows.
+//
+// 时间轴上合并的一行展开后，前几项下面点开其余项的按钮。
+func ChatMoreSteps(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatMoreSteps(count) })
+}
+
+// ChatMoreSteps says "另外 {count} 项"
+// in the language of msgs.
+//
+// 时间轴上合并的一行展开后，前几项下面点开其余项的按钮。
+func (msgs Messages) ChatMoreSteps(count int) string {
+	return Catalog.Format(msgs.locale, "chatMoreSteps", map[string]any{"count": count})
+}
+
+// ChatOmittedLines says "省略中间 {lines} 行"
+// in the language the app shows.
+//
+// 改动预览头尾之间的一行，说明中间省掉了多少行。
+func ChatOmittedLines(lines int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatOmittedLines(lines) })
+}
+
+// ChatOmittedLines says "省略中间 {lines} 行"
+// in the language of msgs.
+//
+// 改动预览头尾之间的一行，说明中间省掉了多少行。
+func (msgs Messages) ChatOmittedLines(lines int) string {
+	return Catalog.Format(msgs.locale, "chatOmittedLines", map[string]any{"lines": lines})
+}
+
 // ChatMoreChanges says "还有 {count} 处改动，展开查看"
 // in the language the app shows.
 //

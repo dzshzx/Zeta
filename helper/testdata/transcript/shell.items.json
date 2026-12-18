@@ -20,6 +20,7 @@
         },
         "icon": "terminal",
         "title": "! ls -la",
+        "act": "run",
         "has_detail": true
       }
     ]
@@ -40,7 +41,8 @@
         "result": "（无输出）",
         "result_code": "stepShellNoOutput",
         "icon": "terminal",
-        "title": "! "
+        "title": "! ",
+        "act": "run"
       }
     ]
   },
@@ -60,6 +62,7 @@
         "result": "ok",
         "icon": "terminal",
         "title": "! true",
+        "act": "run",
         "has_detail": true
       }
     ]
