@@ -163,24 +163,40 @@ func parseSubagentSource(raw json.RawMessage) (role, nickname string) {
 	return src.Subagent.ThreadSpawn.AgentRole, src.Subagent.ThreadSpawn.AgentNickname
 }
 
-// ReadSubagentZst 解压读取 .jsonl.zst 格式的 Codex 子线程 rollout 全文（带按文件元数据与锚点校验的有界 LRU 缓存）。
+// ReadSubagentZst 无缓存解压读取 .jsonl.zst 格式的 Codex 子线程 rollout 全文；若需跨次复用请通过 SubagentCache 调用。
 func ReadSubagentZst(path string) ([]byte, error) {
-	data, _, err := ReadSubagentZstStat(path)
+	return (*SubagentCache)(nil).ReadSubagentZst(path)
+}
+
+// ReadSubagentZstStat 无缓存解压读取 .jsonl.zst 全文并返回文件元数据快照；若需跨次复用请通过 SubagentCache 调用。
+func ReadSubagentZstStat(path string) ([]byte, fsutil.FileStat, error) {
+	return (*SubagentCache)(nil).ReadSubagentZstStat(path)
+}
+
+// ReadSubagentZst 解压读取 .jsonl.zst 格式的 Codex 子线程 rollout 全文；c 非空时复用有界 LRU 缓存。
+func (c *SubagentCache) ReadSubagentZst(path string) ([]byte, error) {
+	data, _, err := c.ReadSubagentZstStat(path)
 	return data, err
 }
 
 // ReadSubagentZstStat 解压读取 .jsonl.zst 全文并返回对应的文件元数据快照，避免调用方二次 stat 产生竞态。
-func ReadSubagentZstStat(path string) ([]byte, fsutil.FileStat, error) {
-	raw, st, err := readSubagentZstCached(path)
+func (c *SubagentCache) ReadSubagentZstStat(path string) ([]byte, fsutil.FileStat, error) {
+	raw, st, err := c.readSubagentZst(path)
 	if err != nil {
 		return nil, fsutil.FileStat{}, err
 	}
 	return bytes.Clone(raw), st, nil
 }
 
-// SubagentChunkEvents 将读取到的 Codex 子线程 rollout 整行块解析为强类型 SubagentEvent 流；
-// 当 startLine > 0 时优先命中增量状态缓存续读，缓存未命中或文件发生截断/替换时安全回退从第 0 行重读。
+// SubagentChunkEvents 将读取到的 Codex 子线程 rollout 整行块解析为强类型 SubagentEvent 流（无包级全局缓存）；
+// 当 startLine > 0 时从 path 前序行重建状态，若需跨块复用增量检查点与 .zst 缓存请使用 SubagentCache.SubagentChunkEvents。
 func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.SubagentEvent, int64) {
+	return (*SubagentCache)(nil).SubagentChunkEvents(path, data, startLine)
+}
+
+// SubagentChunkEvents 将读取到的 Codex 子线程 rollout 整行块解析为强类型 SubagentEvent 流；
+// c 非空且 startLine > 0 时优先命中增量状态缓存续读，缓存未命中或文件发生截断/替换时安全回退从第 0 行重读。
+func (c *SubagentCache) SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.SubagentEvent, int64) {
 	if len(data) == 0 {
 		return nil, startLine
 	}
@@ -191,7 +207,7 @@ func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.Suba
 		isZst = strings.HasSuffix(cleanPath, ".zst")
 	}
 	if startLine == 0 && isZst {
-		if events, nextLine, ok := defaultSubagentZstCache.lookupParsed(cleanPath, data); ok {
+		if events, nextLine, ok := c.lookupZstParsed(cleanPath, data); ok {
 			return events, nextLine
 		}
 	}
@@ -203,7 +219,7 @@ func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.Suba
 	)
 	hasPrompt := false
 	if startLine > 0 && cleanPath != "" {
-		seeded = seedSubagentState(cleanPath, codexDir, sid, startLine)
+		seeded = c.seedSubagentState(cleanPath, codexDir, sid, startLine)
 		b = seeded.builder
 		hasPrompt = seeded.hasPrompt
 	} else {
@@ -228,15 +244,18 @@ func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.Suba
 	hasPromptAfter := hasPrompt || slices.ContainsFunc(b.tl.Events, isUserPromptEvent)
 
 	// 在 showPending() 之前抓取跨块状态快照：showPending 会推进 seq 并向 Events 追加临时调用，不能污染续读状态。
-	if cleanPath != "" && !isZst && chunkData[len(chunkData)-1] == '\n' {
+	if c.hasState() && cleanPath != "" && !isZst && chunkData[len(chunkData)-1] == '\n' {
 		if startLine == 0 {
 			seeded = subagentSeedOutcome{stat: fsutil.StatFile(cleanPath)}
 			if st := seeded.stat; !st.Exists || !st.Regular || st.Size < int64(len(chunkData)) {
 				seeded.offset = -1
+				if !st.Exists || !st.Regular {
+					c.state.invalidate(cleanPath)
+				}
 			}
 		}
 		if seeded.offset >= 0 {
-			defaultSubagentStateCache.put(cleanPath, &subagentStateCheckpoint{
+			c.state.put(cleanPath, &subagentStateCheckpoint{
 				stat:      seeded.stat,
 				line:      endLine,
 				offset:    seeded.offset + int64(len(chunkData)),
@@ -266,8 +285,8 @@ func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.Suba
 		events = append(events, ev)
 	}
 
-	if startLine == 0 && isZst {
-		defaultSubagentZstCache.storeParsed(cleanPath, chunkData, events, endLine)
+	if startLine == 0 && isZst && c.hasZst() {
+		c.zst.storeParsed(cleanPath, chunkData, events, endLine)
 	}
 	return events, endLine
 }

@@ -92,8 +92,9 @@ type envAgentTrees struct {
 	agyCache *agystore.SharedCache
 	agyTree  *agystore.AgentTreeReader
 
-	codexOnce sync.Once
-	codex     *codexstore.AgentTreeReader
+	codexMu       sync.Mutex
+	codex         *codexstore.AgentTreeReader
+	codexSubagent *codexstore.SubagentCache
 }
 
 func (e *Env) claudeAgentTree() *claudestore.AgentTreeReader {
@@ -122,10 +123,59 @@ func (e *Env) codexAgentTree() *codexstore.AgentTreeReader {
 	if e == nil || e.trees == nil {
 		return codexstore.NewAgentTreeReader()
 	}
-	e.trees.codexOnce.Do(func() {
+	e.trees.codexMu.Lock()
+	if e.trees.codex == nil {
 		e.trees.codex = codexstore.NewAgentTreeReader()
-	})
-	return e.trees.codex
+	}
+	tree := e.trees.codex
+	e.trees.codexMu.Unlock()
+	return tree
+}
+
+func (e *Env) peekCodexAgentTree() *codexstore.AgentTreeReader {
+	if e == nil || e.trees == nil {
+		return nil
+	}
+	e.trees.codexMu.Lock()
+	tree := e.trees.codex
+	e.trees.codexMu.Unlock()
+	return tree
+}
+
+func (e *Env) codexSubagentCache() *codexstore.SubagentCache {
+	if e == nil || e.trees == nil {
+		return nil
+	}
+	e.trees.codexMu.Lock()
+	if e.trees.codexSubagent == nil {
+		e.trees.codexSubagent = codexstore.NewSubagentCache()
+	}
+	cache := e.trees.codexSubagent
+	e.trees.codexMu.Unlock()
+	return cache
+}
+
+func (e *Env) peekCodexSubagentCache() *codexstore.SubagentCache {
+	if e == nil || e.trees == nil {
+		return nil
+	}
+	e.trees.codexMu.Lock()
+	cache := e.trees.codexSubagent
+	e.trees.codexMu.Unlock()
+	return cache
+}
+
+// CodexSubagentCacheStats 返回当前 Env 持有的 Codex 子线程增量与 .zst 缓存统计快照。
+func (e *Env) CodexSubagentCacheStats() codexstore.SubagentCacheStats {
+	return e.peekCodexSubagentCache().Stats()
+}
+
+// ForgetSession 清理当前 Env 中与会话 id 关联的运行时缓存（即使磁盘记录已提前删除也能释放内存）。
+func (e *Env) ForgetSession(id string) {
+	if e == nil || id == "" || (e.Home == "" && e.trees == nil) {
+		return
+	}
+	e.prepareCodexSessionInvalidation(codexstore.Dir(e.Home), id, "")
 }
 
 func NewEnv() *Env {

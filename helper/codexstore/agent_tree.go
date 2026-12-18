@@ -1994,6 +1994,201 @@ func (r *AgentTreeReader) ReadMessageContent(
 	return readCodexMessageFromRollout(codexDir, realPath, nodeID, messageID)
 }
 
+// InvalidateSession 清理 codexDir 下 sessionID 及其已缓存后代子线程的快照、路径与扫描缓存，
+// 并返回关联到的 rollout 文件路径列表及是否命中过快照缓存。
+func (r *AgentTreeReader) InvalidateSession(codexDir, sessionID string) (paths []string, hadSnap bool) {
+	if r == nil || codexDir == "" || !IsSessionID(sessionID) {
+		return nil, false
+	}
+	cleanDir := filepath.Clean(codexDir)
+	lowerID := strings.ToLower(sessionID)
+	baseKey := cleanDir + "\x00" + lowerID
+
+	ids := map[string]bool{lowerID: true}
+	pathSet := map[string]bool{}
+	addPath := func(p string) {
+		if p != "" && !pathSet[p] {
+			pathSet[p] = true
+			paths = append(paths, p)
+		}
+	}
+
+	r.snapMu.Lock()
+	for _, bit := range []string{"0", "1"} {
+		snapKey := baseKey + "\x00" + bit
+		if entry := r.snaps[snapKey]; entry != nil {
+			hadSnap = true
+			for p := range entry.fileStats {
+				addPath(p)
+			}
+			if entry.snap != nil {
+				for _, n := range entry.snap.Nodes {
+					if IsSessionID(n.ID) {
+						ids[strings.ToLower(n.ID)] = true
+					}
+				}
+			}
+			delete(r.snaps, snapKey)
+		}
+	}
+	r.snapMu.Unlock()
+
+	r.pathMu.Lock()
+	for id := range ids {
+		key := cleanDir + "\x00" + id
+		if p := r.pathCache[key]; p != "" {
+			addPath(p)
+		}
+		delete(r.pathCache, key)
+	}
+	r.pathMu.Unlock()
+
+	r.scanMu.Lock()
+	for p := range pathSet {
+		delete(r.scanCache, p)
+	}
+	r.scanMu.Unlock()
+
+	return paths, hadSnap
+}
+
+// DiscoverCachedTreePaths 从 seedPaths 出发顺着 spawn_agent / SubAgentActivity 向下追踪，
+// 找出 candidatePaths（来自 SubagentCache）中属于 sessionID 后代子树的 rollout 路径，避免扫描无关目录。
+func DiscoverCachedTreePaths(codexDir, sessionID string, seedPaths, candidatePaths []string) []string {
+	if !IsSessionID(sessionID) || len(candidatePaths) == 0 {
+		return nil
+	}
+	byID := map[string][]string{}
+	for _, p := range candidatePaths {
+		if _, sid, ok := ParseTranscriptPath(p); ok {
+			low := strings.ToLower(sid)
+			byID[low] = append(byID[low], p)
+		}
+	}
+	if len(byID) == 0 {
+		return nil
+	}
+
+	visited := map[string]bool{strings.ToLower(sessionID): true}
+	var out []string
+	outSeen := map[string]bool{}
+	addOut := func(p string) {
+		if p != "" && !outSeen[p] {
+			outSeen[p] = true
+			out = append(out, p)
+		}
+	}
+
+	type queueItem struct {
+		id    string
+		paths []string
+	}
+	var queue []queueItem
+	if len(seedPaths) > 0 {
+		queue = append(queue, queueItem{id: strings.ToLower(sessionID), paths: seedPaths})
+	} else if codexDir != "" {
+		if ps := RecordsNamed(codexDir, sessionID); len(ps) > 0 {
+			queue = append(queue, queueItem{id: strings.ToLower(sessionID), paths: ps})
+		}
+	}
+	if ps := byID[strings.ToLower(sessionID)]; len(ps) > 0 {
+		for _, p := range ps {
+			addOut(p)
+		}
+		delete(byID, strings.ToLower(sessionID))
+	}
+
+	for i := 0; i < len(queue); i++ {
+		item := queue[i]
+		for _, p := range item.paths {
+			for _, cid := range scanRolloutSpawnedChildren(codexDir, p) {
+				if visited[cid] {
+					continue
+				}
+				visited[cid] = true
+				var nextPaths []string
+				if cached := byID[cid]; len(cached) > 0 {
+					for _, cp := range cached {
+						addOut(cp)
+						nextPaths = append(nextPaths, cp)
+					}
+					delete(byID, cid)
+				}
+				if len(byID) > 0 {
+					if len(nextPaths) == 0 && codexDir != "" {
+						nextPaths = RecordsNamed(codexDir, cid)
+					}
+					if len(nextPaths) > 0 {
+						queue = append(queue, queueItem{id: cid, paths: nextPaths})
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func scanRolloutSpawnedChildren(codexDir, path string) []string {
+	rr, err := openRollout(path)
+	if err != nil {
+		return nil
+	}
+	defer rr.Close()
+
+	var (
+		threads  subAgentThreads
+		own      ownLines
+		children []string
+	)
+	pending := map[string]bool{}
+	seen := map[string]bool{}
+	addChild := func(cid string) {
+		if !IsSessionID(cid) {
+			return
+		}
+		low := strings.ToLower(cid)
+		if !seen[low] {
+			seen[low] = true
+			children = append(children, low)
+		}
+	}
+
+	for {
+		raw, rerr := rr.nextLine()
+		if len(raw) > 0 && fsutil.HasAny(raw, `"session_meta"`, `"SubAgentActivity"`, `"function_call"`, `"function_call_output"`, `"custom_tool_call"`, `"custom_tool_call_output"`) {
+			var rl rolloutLine
+			if json.Unmarshal(raw, &rl) == nil && !own.skips(rl) {
+				switch rl.Type {
+				case "event_msg":
+					threads.observe(rl.Payload)
+					if act, ok := parseSubAgentActivity(rl.Payload); ok {
+						addChild(act.threadID)
+					}
+				case "response_item":
+					var ri responseItemPayload
+					if json.Unmarshal(rl.Payload, &ri) == nil {
+						switch ri.Type {
+						case "function_call", "custom_tool_call":
+							if isSubagentToolName(ri.Name) && ri.CallID != "" {
+								pending[ri.CallID] = true
+							}
+						case "function_call_output", "custom_tool_call_output":
+							if pending[ri.CallID] {
+								delete(pending, ri.CallID)
+								addChild(threads.childOf(codexDir, ri.CallID, outputText(ri.Output)))
+							}
+						}
+					}
+				}
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	return children
+}
+
 func (r *AgentTreeReader) nodeInSessions(codexDir string, rootSessions []string, nodeID string) bool {
 	for _, root := range rootSessions {
 		if !IsSessionID(root) {

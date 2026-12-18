@@ -262,6 +262,7 @@ func Delete(codexDir, id string) (bool, error) {
 	}
 	had := false
 	for _, p := range files {
+		subagentRecords.Delete(p)
 		if err := os.Remove(p); err != nil {
 			if os.IsNotExist(err) {
 				continue
