@@ -92,34 +92,55 @@ class BrowserUseTest {
     fun screenOffPausesThePageAndNextUseContinuesIt() =
         LocalPage(TICK_PAGE).use { page ->
             browser("open", "url" to page.url)
-            Device.sh("input keyevent KEYCODE_SLEEP")
+            sleepScreen()
             try {
-                waitUntil("息屏", 10_000) { "mWakefulness=Awake" !in Device.sh("dumpsys power") }
                 val before = ticks()
                 // 操作做完 10 秒才歇下，歇够 15 秒再看：没歇的话要多出两百多下
-                waitUntil("网页歇下一阵子", 40_000, 1_000) {
-                    Device.sh("cat /proc/uptime").substringBefore('.').toLong() >=
-                        before.second + 25
-                }
+                awaitUptime(before.up + 25)
                 val after = ticks()
                 assertTrue(
-                    "息屏后网页还在跑：${before.first} → ${after.first}",
-                    after.first - before.first in 0..170,
+                    "息屏后网页还在跑：${before.count} → ${after.count}",
+                    after.count - before.count in 0..170,
                 )
-                assertEquals("应当还是原来那个页面", before.third, after.third)
+                assertEquals("应当还是原来那个页面", before.born, after.born)
+
+                // 亮一下屏、没人用浏览器又息掉：网页照样停着
+                awaitUptime(after.up + 12)
+                Device.sh("input keyevent KEYCODE_WAKEUP")
+                waitUntil("亮屏", 10_000) { awake() }
+                sleepScreen()
+                awaitUptime(after.up + 27)
+                val again = ticks()
+                assertTrue(
+                    "再次息屏后网页还在跑：${after.count} → ${again.count}",
+                    again.count - after.count in 0..170,
+                )
             } finally {
                 Device.sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
             }
         }
 
+    private fun awake() = "mWakefulness=Awake" in Device.sh("dumpsys power")
+
+    private fun sleepScreen() {
+        Device.sh("input keyevent KEYCODE_SLEEP")
+        waitUntil("息屏", 10_000) { !awake() }
+    }
+
+    private fun uptime(): Long = Device.sh("cat /proc/uptime").substringBefore('.').toLong()
+
+    private fun awaitUptime(seconds: Long) =
+        waitUntil("网页歇一阵子", 40_000, 1_000) { uptime() >= seconds }
+
     /** 页面上数到几了、这时开机多少秒、页面是哪一次载入的。 */
-    private fun ticks(): Triple<Int, Long, String> {
+    private class Ticks(val count: Int, val up: Long, val born: String)
+
+    private fun ticks(): Ticks {
         val text = browser("read")
         val (count, born) =
             Regex("""ticks=(\d+) born=(\d+)""").find(text)?.destructured
                 ?: throw AssertionError("读不到计数：$text")
-        val up = Device.sh("cat /proc/uptime").substringBefore('.').toLong()
-        return Triple(count.toInt(), up, born)
+        return Ticks(count.toInt(), uptime(), born)
     }
 
     /** 调一次 browser 工具，返回交给 Claude 的文字；[ok] 是应不应该成功。 */
