@@ -197,6 +197,8 @@ internal data class ComposerTurnWire(
     val duration: String = "",
     val cost: String = "",
     val detail: String = "",
+    val ttft: String = "",
+    val speed: String = "",
 )
 
 @Serializable

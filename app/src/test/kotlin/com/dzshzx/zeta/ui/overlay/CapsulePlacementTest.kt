@@ -103,8 +103,89 @@ class CapsulePlacementTest {
     fun savedSpotSurvivesAndBadDataGoesHome() {
         val spot = CapsuleSpot(1f, 0.375f, docked = true)
         assertEquals(spot, CapsuleSpot.decode(spot.encode()))
+        val peek = CapsuleSpot.edgePeek(0f, 0.25f)
+        assertTrue(peek.docked && peek.isEdgePeek && !peek.isSideMini)
+        assertEquals(peek, CapsuleSpot.decode(peek.encode()))
         for (bad in listOf("", "x,y", "2,0,false", "NaN,0,false")) {
             assertEquals(CapsuleSpot.Home, CapsuleSpot.decode(bad))
         }
+    }
+
+    @Test
+    fun smoothstepMorphMapsDisplacementMonotonically() {
+        assertEquals(0f, CapsulePlacement.morphProgress(0f, 20f, 108f), 0.0001f)
+        assertEquals(0f, CapsulePlacement.morphProgress(20f, 20f, 108f), 0.0001f)
+        assertEquals(0.5f, CapsulePlacement.morphProgress(64f, 20f, 108f), 0.0001f)
+        assertEquals(1f, CapsulePlacement.morphProgress(108f, 20f, 108f), 0.0001f)
+        assertEquals(1f, CapsulePlacement.morphProgress(200f, 20f, 108f), 0.0001f)
+        val q1 = CapsulePlacement.morphProgress(42f, 20f, 108f)
+        val q3 = CapsulePlacement.morphProgress(86f, 20f, 108f)
+        assertTrue("25% 处应慢启动小于 0.25：$q1", q1 > 0f && q1 < 0.25f)
+        assertTrue("75% 处应缓收尾大于 0.75：$q3", q3 > 0.75f && q3 < 1f)
+    }
+
+    @Test
+    fun pushingPastEdgeThresholdEntersEdgePeek() {
+        val sideMini =
+            CapsulePlacement.release(
+                area = portrait,
+                left = 20,
+                top = 500,
+                width = 144,
+                height = 258,
+                restWidth = 500,
+                velocity = 0f,
+                snap = 70,
+                canDock = true,
+                peekThreshold = 108,
+            )
+        assertEquals(CapsuleSpot(0f, sideMini.y, docked = true, edgePeek = false), sideMini)
+
+        val leftPeek =
+            CapsulePlacement.release(
+                area = portrait,
+                left = -70,
+                top = 500,
+                width = 144,
+                height = 258,
+                restWidth = 500,
+                velocity = 0f,
+                snap = 70,
+                canDock = true,
+                peekThreshold = 108,
+            )
+        assertTrue("继续推出左缘应进入 EdgePeek", leftPeek.isEdgePeek && leftPeek.x == 0f)
+
+        val rightNudgePeek =
+            CapsulePlacement.release(
+                area = portrait,
+                left = 1070,
+                top = 500,
+                width = 144,
+                height = 258,
+                restWidth = 500,
+                velocity = 0f,
+                snap = 70,
+                canDock = true,
+                peekThreshold = 108,
+                alreadyDocked = true,
+                dockedPeekThreshold = 60,
+            )
+        assertTrue(
+            "已在 SideMini 时轻推右缘应进入 EdgePeek",
+            rightNudgePeek.isEdgePeek && rightNudgePeek.x == 1f,
+        )
+        assertEquals(
+            1f,
+            CapsulePlacement.peekPreviewSide(
+                area = portrait,
+                left = 1070,
+                width = 144,
+                velocity = 0f,
+                peekThreshold = 108,
+                alreadyDocked = true,
+                dockedPeekThreshold = 60,
+            ),
+        )
     }
 }

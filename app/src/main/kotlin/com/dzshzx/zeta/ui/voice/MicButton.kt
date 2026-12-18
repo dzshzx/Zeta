@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.core.voice.SpeechState
@@ -68,7 +69,8 @@ internal fun micFace(phase: SpeechPhase, holding: Boolean, cancelling: Boolean):
     }
 
 /**
- * 输入栏的麦克风键：轻点听写，按住说话松手发送（[talkGesture]）。听写时垫一层淡淡的主色、图标变成对勾；按住时变成实心主色圆，外面两圈光晕跟着音量起伏， 移开手指整个变红、图标变成叉。
+ * 输入栏的麦克风键：轻点听写，按住说话松手发送（[talkGesture]）。听写时用柔和次级容器底色、图标变成对勾，把实心主色留给右下角直接发送键；按住时变成实心主色圆，外面两圈光晕跟着音量起伏，
+ * 移开手指整个变红、图标变成叉。
  */
 @Composable
 internal fun MicButton(talk: Talk, enabled: Boolean, modifier: Modifier = Modifier) {
@@ -89,14 +91,15 @@ internal fun MicButton(talk: Talk, enabled: Boolean, modifier: Modifier = Modifi
             tween(160),
             label = "mic-fill",
         )
+    val dictateFill = colors.secondaryContainer
     val level = rememberLoudness(state, held)
     val tint by
         animateColorAsState(
             when (face) {
                 MicFace.Holding,
                 MicFace.Cancelling -> colors.onPrimary
-                MicFace.Dictating -> colors.primary
-                MicFace.Finishing -> colors.primary.copy(alpha = 0.56f)
+                MicFace.Dictating -> colors.onSecondaryContainer
+                MicFace.Finishing -> colors.onSurfaceVariantSummary.copy(alpha = 0.72f)
                 MicFace.Idle -> if (enabled) colors.onBackground else colors.disabledOnSurface
             },
             tween(160, easing = FastOutSlowInEasing),
@@ -118,8 +121,8 @@ internal fun MicButton(talk: Talk, enabled: Boolean, modifier: Modifier = Modifi
                 }
                 .drawBehind {
                     if (wash.value > 0f) {
-                        val r = size.minDimension / 2 * (0.84f + 0.16f * wash.value)
-                        drawCircle(fill.value.copy(alpha = 0.12f * wash.value), r)
+                        val r = DictateCircle.toPx() / 2 * (0.84f + 0.16f * wash.value)
+                        drawCircle(dictateFill.copy(alpha = dictateFill.alpha * wash.value), r)
                     }
                     drawHeld(fill.value, grow.value, level.value)
                 },
@@ -128,6 +131,9 @@ internal fun MicButton(talk: Talk, enabled: Boolean, modifier: Modifier = Modifi
         MicGlyph(face, tint)
     }
 }
+
+/** 听写态次级底圆的直径，与发送键实心圆保持同尺寸协调。 */
+private val DictateCircle = 32.dp
 
 /** 按住时的实心圆和外面两圈光晕；[grow] 从 0 到 1 长出来，[level] 是音量。 */
 internal fun DrawScope.drawHeld(color: Color, grow: Float, level: Float) {

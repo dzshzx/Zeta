@@ -5,11 +5,43 @@ internal data class StageSize(val width: Float, val height: Float)
 internal object CapsuleLayout {
     const val COLLAPSED_MAX_WIDTH_DP = 232f
 
-    /** 和胶囊一样高，正好一个圆：12 的标记，两边各留 16。 */
+    /** 无虚拟屏时的侧边磁吸挂件：44×44dp 正圆灵动扣。 */
     const val DOCKED_WIDTH_DP = 44f
+    const val DOCKED_HEIGHT_DP = 44f
+    const val DOCKED_CORNER_DP = 22f
 
-    /** 12 + 标记 12 + 8 + 缩略画面 18 + 10。 */
-    const val DOCKED_WIDTH_LENS_DP = 60f
+    /** 有虚拟屏时的侧边磁吸挂件：48×86dp 竖向画中画卡片（3dp 留白衬底 + 10.5dp 内画框 + 顶部 14×5dp 微型状态岛）。 */
+    const val DOCKED_PIP_WIDTH_DP = 48f
+    const val DOCKED_PIP_HEIGHT_DP = 86f
+    const val DOCKED_PIP_CORNER_DP = 13.5f
+    const val DOCKED_PIP_PAD_DP = 3f
+    const val DOCKED_PIP_INNER_CORNER_DP = 10.5f
+    const val DOCKED_PIP_ISLAND_WIDTH_DP = 14f
+    const val DOCKED_PIP_ISLAND_HEIGHT_DP = 5f
+
+    /** 贴物理屏边的半隐光刃耳标：20×58dp（外边直切 0dp、内角 12dp），居中 3×22dp 呼吸光刃，触摸时脉冲至 4.2×28dp。 */
+    const val EDGE_PEEK_WIDTH_DP = 20f
+    const val EDGE_PEEK_HEIGHT_DP = 58f
+    const val EDGE_PEEK_CORNER_DP = 12f
+    const val EDGE_PEEK_BLADE_WIDTH_DP = 3f
+    const val EDGE_PEEK_BLADE_HEIGHT_DP = 22f
+    const val EDGE_PEEK_BLADE_ACTIVE_WIDTH_DP = 4.2f
+    const val EDGE_PEEK_BLADE_ACTIVE_HEIGHT_DP = 28f
+    const val EDGE_PEEK_INNER_BLEED_DP = 12f
+    const val EDGE_PEEK_VERTICAL_BLEED_DP = 12f
+
+    /** 拖动时相对顶中锚点位移进入/完成 Smoothstep 流变的距离（dp）。 */
+    const val MORPH_START_DP = 20f
+    const val MORPH_END_DP = 108f
+
+    /** 后台虚拟屏激活且处于 Home 未手动定位时，自动归边延迟与纵向比例。 */
+    const val AUTO_DOCK_DELAY_MS = 1_600L
+    const val AUTO_DOCK_Y = 0.12f
+
+    /** 胶囊卡片内自带上下 6dp 触控留白；窗口再加顶部 8dp、底部 10dp 投影 bleed，合计顶部 14dp / 底部 16dp，不裁切 12dp 投影。 */
+    const val CARD_TOUCH_PAD_V_DP = 6f
+    const val WINDOW_SHADOW_BLEED_TOP_DP = 8f
+    const val WINDOW_SHADOW_BLEED_BOTTOM_DP = 10f
 
     const val CONTROLS_WIDTH_DP = 272f
 
@@ -55,11 +87,29 @@ internal object CapsuleLayout {
             else -> contentWidth.coerceAtMost(COLLAPSED_MAX_WIDTH_DP)
         }
 
-    /** 停靠时的小标记有多宽：状态标记，有后台屏幕时加上缩略画面。 */
+    /** 侧边磁吸挂件（SideMini）的宽：无屏 44dp 正圆，有屏 48dp 竖向画中画。 */
     fun dockedWidth(hasScreen: Boolean): Float =
-        if (hasScreen) DOCKED_WIDTH_LENS_DP else DOCKED_WIDTH_DP
+        if (hasScreen) DOCKED_PIP_WIDTH_DP else DOCKED_WIDTH_DP
+
+    /** 侧边磁吸挂件（SideMini）的高：无屏 44dp 正圆，有屏 86dp 竖向画中画。 */
+    fun dockedHeight(hasScreen: Boolean): Float =
+        if (hasScreen) DOCKED_PIP_HEIGHT_DP else DOCKED_HEIGHT_DP
+
+    /** 侧边磁吸挂件（SideMini）的圆角：无屏 22dp 正圆，有屏 13.5dp。 */
+    fun dockedCorner(hasScreen: Boolean): Float =
+        if (hasScreen) DOCKED_PIP_CORNER_DP else DOCKED_CORNER_DP
 
     fun dockedWindowWidth(hasScreen: Boolean): Float = dockedWidth(hasScreen) + 2 * SIDE_MARGIN_DP
+
+    fun dockedWindowHeight(hasScreen: Boolean): Float =
+        dockedHeight(hasScreen) +
+            2 * CARD_TOUCH_PAD_V_DP +
+            WINDOW_SHADOW_BLEED_TOP_DP +
+            WINDOW_SHADOW_BLEED_BOTTOM_DP
+
+    fun edgePeekWindowWidth(): Float = EDGE_PEEK_WIDTH_DP + EDGE_PEEK_INNER_BLEED_DP
+
+    fun edgePeekWindowHeight(): Float = EDGE_PEEK_HEIGHT_DP + 2 * EDGE_PEEK_VERTICAL_BLEED_DP
 
     fun windowWidth(expanded: Boolean, hasScreen: Boolean): Float =
         capsuleWidth(expanded, hasScreen, COLLAPSED_MAX_WIDTH_DP) + 2 * SIDE_MARGIN_DP

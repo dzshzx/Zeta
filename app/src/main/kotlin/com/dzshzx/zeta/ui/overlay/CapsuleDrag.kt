@@ -74,10 +74,14 @@ internal fun Modifier.capsuleMoves(state: CapsuleState, controls: CapsuleControl
                 true
             }
         val y = state.spot.y.takeIf { it > 0f } ?: DOCK_Y
+        val side = if (state.spot.x < 0.5f) 0f else 1f
         customActions =
             listOfNotNull(
-                action(Strings.overlayCapsuleDockLeft(), CapsuleSpot(0f, y, docked = true)),
-                action(Strings.overlayCapsuleDockRight(), CapsuleSpot(1f, y, docked = true)),
+                action(Strings.overlayCapsuleDockLeft(), CapsuleSpot.docked(0f, y)),
+                action(Strings.overlayCapsuleDockRight(), CapsuleSpot.docked(1f, y)),
+                action(Strings.overlayEdgePeek(), CapsuleSpot.edgePeek(side, y)).takeIf {
+                    !state.spot.isEdgePeek
+                },
                 action(Strings.overlayCapsuleHome(), CapsuleSpot.Home).takeIf {
                     state.spot != CapsuleSpot.Home
                 },

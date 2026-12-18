@@ -2,13 +2,17 @@ package com.dzshzx.zeta.core
 
 import android.Manifest
 import android.app.Application
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Intent
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.ui.Fixtures
 import kotlinx.serialization.json.Json
@@ -18,8 +22,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -45,6 +51,12 @@ class LiveNotificationTest {
     @Before
     fun grantNotifications() =
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+    @After
+    fun resetLockAndService() {
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(false)
+        AgentService.forgetState()
+    }
 
     private fun service() = Robolectric.buildService(AgentService::class.java).create().get()
 
@@ -101,6 +113,173 @@ class LiveNotificationTest {
             multi.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
         )
         assertEquals("运行 ls", big(focus(multi), "imageTextInfoRight"))
+        assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility)
+        assertNotNull(n.publicVersion)
+        assertEquals(
+            AppVariant.current.notificationTitle(Strings.notifyLockedRunningTitle()),
+            n.publicVersion.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+        )
+        assertEquals(
+            Strings.notifyLockedRunningBody(),
+            n.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
+    }
+
+    @Test
+    fun notificationsRedactContentWhenLockedAndRefreshOnBroadcast() {
+        val keyguard = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        val waiting =
+            AgentFocus.Waiting(
+                key = "s-secret",
+                requestId = "req-1",
+                title = "机密对话标题",
+                text = "需要你确认：rm -rf /tmp/demo",
+                short = "待确认",
+                right = "rm -rf /tmp/demo",
+                detail = "命令原文：rm -rf /tmp/demo",
+                replies = listOf(AlertReply.Allow, AlertReply.Deny),
+                silent = false,
+            )
+        val runningState =
+            StatusNotice(
+                active = true,
+                busy = true,
+                running = listOf("机密对话标题"),
+                focus = AgentFocus.Progress(live()),
+            )
+
+        keyguard.setKeyguardLocked(true)
+        val svc = service()
+
+        val lockedProgress = svc.notification(runningState)
+        assertEquals(Notification.VISIBILITY_PRIVATE, lockedProgress.visibility)
+        assertEquals(
+            AppVariant.current.notificationTitle(Strings.notifyLockedRunningTitle()),
+            lockedProgress.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+        )
+        assertEquals(
+            Strings.notifyLockedRunningBody(),
+            lockedProgress.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
+        assertEquals(
+            Strings.notifyLockedRunningTitle(),
+            focus(lockedProgress)["iconTextInfo"]!!.jsonObject["title"]!!.jsonPrimitive.content,
+        )
+        assertEquals(
+            Strings.notifyLockedRunningBody(),
+            focus(lockedProgress)["iconTextInfo"]!!.jsonObject["content"]!!.jsonPrimitive.content,
+        )
+
+        val lockedService =
+            svc.notification(
+                StatusNotice(active = true, busy = true, running = listOf("机密对话标题")),
+            )
+        assertEquals(Notification.VISIBILITY_PRIVATE, lockedService.visibility)
+        assertEquals(
+            AppVariant.current.notificationTitle(Strings.notifyLockedRunningTitle()),
+            lockedService.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+        )
+        assertEquals(
+            Strings.notifyLockedRunningBody(),
+            lockedService.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
+
+        val lockedWaiting = svc.notification(runningState.copy(focus = waiting))
+        assertEquals(Notification.VISIBILITY_PRIVATE, lockedWaiting.visibility)
+        assertEquals(
+            AppVariant.current.notificationTitle(Strings.notifyLockedAlertTitle()),
+            lockedWaiting.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+        )
+        assertEquals(
+            Strings.notifyLockedAlertBody(),
+            lockedWaiting.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
+        assertNull(
+            "锁屏态不得附加确认详情 BigText",
+            lockedWaiting.extras.getCharSequence(Notification.EXTRA_BIG_TEXT),
+        )
+        assertTrue(
+            "保留锁屏解锁校验",
+            lockedWaiting.actions.first().isAuthenticationRequired,
+        )
+        assertFalse(lockedWaiting.actions.last().isAuthenticationRequired)
+        assertEquals(
+            Strings.notifyLockedAlertTitle(),
+            focus(lockedWaiting)["iconTextInfo"]!!.jsonObject["title"]!!.jsonPrimitive.content,
+        )
+        assertEquals(
+            Strings.notifyLockedAlertBody(),
+            focus(lockedWaiting)["iconTextInfo"]!!.jsonObject["content"]!!.jsonPrimitive.content,
+        )
+
+        // 完成通知在锁屏与解锁态均设 VISIBILITY_PRIVATE + publicVersion，且锁屏时主动脱敏主体
+        Notifier.completed(
+            app,
+            key = "s-secret",
+            title = "机密完成标题",
+            text = "已完成：机密结论",
+            bigText = "展开后的机密详情",
+        )
+        val manager = shadowOf(app.getSystemService(NotificationManager::class.java))
+        val lockedCompleted =
+            manager.activeNotifications.single { it.id == Notifier.ID_ALERT }.notification
+        assertEquals(Notification.VISIBILITY_PRIVATE, lockedCompleted.visibility)
+        assertEquals(
+            AppVariant.current.notificationTitle(Strings.notifyLockedAlertTitle()),
+            lockedCompleted.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+        )
+        assertEquals(
+            Strings.notifyLockedAlertBody(),
+            lockedCompleted.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
+        assertNull(lockedCompleted.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+        assertEquals(
+            Strings.notifyLockedAlertBody(),
+            lockedCompleted.publicVersion.extras
+                .getCharSequence(Notification.EXTRA_TEXT)
+                .toString(),
+        )
+
+        // 前台服务随解锁/息屏广播自动切换原文与脱敏版本
+        val controller =
+            Robolectric.buildService(
+                AgentService::class.java,
+                Intent(app, AgentService::class.java),
+            )
+        AgentService.update(app, runningState)
+        controller.create().startCommand(0, 1)
+        val started = controller.get()
+        assertEquals(
+            Strings.notifyLockedRunningBody(),
+            shadowOf(started)
+                .lastForegroundNotification
+                .extras
+                .getCharSequence(Notification.EXTRA_TEXT)
+                .toString(),
+        )
+        keyguard.setKeyguardLocked(false)
+        app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(
+            "运行 ls",
+            shadowOf(started)
+                .lastForegroundNotification
+                .extras
+                .getCharSequence(Notification.EXTRA_TEXT)
+                .toString(),
+        )
+        keyguard.setKeyguardLocked(true)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(
+            Strings.notifyLockedRunningBody(),
+            shadowOf(started)
+                .lastForegroundNotification
+                .extras
+                .getCharSequence(Notification.EXTRA_TEXT)
+                .toString(),
+        )
+        controller.destroy()
     }
 
     @Test

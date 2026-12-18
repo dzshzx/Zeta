@@ -186,6 +186,155 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         settleMotion()
     }
 
+    @Test
+    fun edgePeekSticksToPhysicalEdgeAndPublishesDockedFlag() {
+        callPhone()
+        controls().toggle()
+        settleMotion()
+        controls().edgePeek()
+        settleMotion()
+        val density = app.resources.displayMetrics.density
+        val screenW = app.resources.displayMetrics.widthPixels
+        val lp = params()
+        val expectedW = (CapsuleLayout.edgePeekWindowWidth() * density).toInt()
+        assertTrue(
+            "EdgePeek 窗口宽度应紧贴耳标加内侧 bleed：${lp.width}",
+            kotlin.math.abs(lp.width - expectedW) <= 2,
+        )
+        val winRight = (screenW - lp.width) / 2 + lp.width + lp.x
+        assertTrue(
+            "右侧 EdgePeek 应直贴物理右边缘：winRight=$winRight screenW=$screenW",
+            kotlin.math.abs(winRight - screenW) <= 2,
+        )
+        assertTrue("EdgePeek 应置 capsuleDocked = true 放行超级岛与完成通知", OverlayBridge.capsuleDocked)
+
+        controls().moveTo(CapsuleSpot.Home)
+        settleMotion()
+    }
+
+    @Test
+    fun edgePeekAutoRevealsWhenPausedOrControlling() {
+        callPhone()
+        controls().moveTo(CapsuleSpot.edgePeek(1f, 0.25f))
+        settleMotion()
+        assertTrue(OverlayBridge.capsuleDocked)
+        val peekWidth = params().width
+
+        client.pause()
+        idle(60)
+        settleMotion()
+        assertTrue("暂停后应从 EdgePeek 探出为 SideMini", params().width > peekWidth)
+        assertTrue("SideMini 仍保持 capsuleDocked = true", OverlayBridge.capsuleDocked)
+
+        controls().moveTo(CapsuleSpot.Home)
+        settleMotion()
+    }
+
+    @Test
+    fun virtualScreenAutoDocksAfterDelayUnlessUserMoved() {
+        val worker = android.os.HandlerThread("host-autodock-screen").apply { start() }
+        val reader =
+            android.media.ImageReader.newInstance(
+                320,
+                640,
+                android.graphics.PixelFormat.RGBA_8888,
+                2,
+            )
+        val screen = com.dzshzx.zeta.ui.newFakeScreen(reader, worker)
+        val screenFocus =
+            object : com.dzshzx.zeta.phone.OverlayFocus {
+                override val phase = com.dzshzx.zeta.phone.OverlayPhase.RUNNING
+                override val step = "在后台操作相册"
+                override val thought = ""
+                override val title = "整理相册"
+                override val inZeta = true
+                override val appName = "相册"
+                override val actingOnMain = false
+                override val userControlling = false
+                override val screen = screen
+                override val touches =
+                    kotlinx.coroutines.flow.MutableSharedFlow<com.dzshzx.zeta.phone.TouchMark>()
+
+                override fun takeOver() = Unit
+
+                override fun resumeAuto() = Unit
+
+                override fun pause() = Unit
+
+                override fun resume() = Unit
+
+                override fun stop() = Unit
+
+                override fun supplement(text: String) = Unit
+
+                override fun userTap(x: Float, y: Float, longPress: Boolean) = Unit
+
+                override fun userSwipe(
+                    startX: Float,
+                    startY: Float,
+                    endX: Float,
+                    endY: Float,
+                    durationMs: Int,
+                ) = Unit
+
+                override fun handoffToMain() = Unit
+
+                override fun openInZeta() = Unit
+            }
+        try {
+            // 先排空 attach 时 combine 的初始 null 发射，避免随后覆盖测试焦点
+            idle()
+            OverlayHost.onFocusForTest(screenFocus)
+            idle()
+            animate()
+            assertEquals("初始应位于顶中 Home", 0, params().x)
+            assertFalse(OverlayBridge.capsuleDocked)
+
+            idle(CapsuleLayout.AUTO_DOCK_DELAY_MS - 100)
+            advanceUi(100)
+            assertEquals("未满 1.6s 不应提前归边", 0, params().x)
+
+            idle(200)
+            settleMotion()
+            assertTrue("满 1.6s 应自动归至右上 SideMini", params().x > 0 && OverlayBridge.capsuleDocked)
+
+            // 手动挪回 Home 后不应再自动归边
+            controls().moveTo(CapsuleSpot.Home)
+            settleMotion()
+            idle(CapsuleLayout.AUTO_DOCK_DELAY_MS + 300)
+            settleMotion()
+            assertEquals("用户手动定位后不再自动归边", 0, params().x)
+        } finally {
+            OverlayHost.onFocusForTest(null)
+            idle()
+            animate()
+            reader.close()
+            worker.quitSafely()
+        }
+    }
+
+    @Test
+    fun dragEndNearEdgeShrinksImmediatelyWithoutDeadZone() {
+        callPhone()
+        val wide = params().width
+        controls().onDragStart()
+        idle(16)
+        advanceUi(16)
+        val density = app.resources.displayMetrics.density
+        controls().onDrag(240f * density, 120f * density)
+        idle(16)
+        advanceUi(16)
+        controls().onDragEnd(0f)
+        idle(16)
+        advanceUi(16)
+        assertTrue(
+            "拖离顶中达阈值后松手应立刻收敛到 SideMini 紧凑窗：${params().width} vs $wide",
+            params().width < wide / 2,
+        )
+        controls().moveTo(CapsuleSpot.Home)
+        settleMotion()
+    }
+
     private fun controls() = OverlayHost.controls
 
     private companion object {

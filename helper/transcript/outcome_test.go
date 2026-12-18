@@ -43,3 +43,41 @@ func TestLeanKeepsOutcome(t *testing.T) {
 		t.Errorf("result=%q outcome=%q", lean.Result, lean.Outcome)
 	}
 }
+
+func TestExitCode(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		step Step
+		want int // 0 表示预期为 nil
+	}{
+		{"Claude 首行退出码", Step{Status: ToolFailed, Result: "Exit code 2\nls: no such file", Look: Look{Act: ActRun}}, 2},
+		{"Codex 仅退出码", Step{Status: ToolFailed, Result: "exit code 127", Look: Look{Act: ActRun}}, 127},
+		{"带冒号与 ANSI", Step{Status: ToolFailed, Result: "boom\n\x1b[31mExit code: 1\x1b[0m\n", Look: Look{Act: ActRun}}, 1},
+		{"后台退出语式", Step{Status: ToolFailed, Result: "failed\nCommand exited with code 3.", Look: Look{Act: ActRun}}, 3},
+		{"感叹号命令带输出", Step{Status: ToolFailed, Result: "err\n退出码 4", ResultCode: "stepShellExit", ResultArgs: map[string]any{"code": "4"}, Look: Look{Act: ActRun}}, 4},
+		{"感叹号命令无输出", Step{Status: ToolFailed, Result: "（无输出）\n退出码 5", ResultCode: "stepShellNoOutputExit", ResultArgs: map[string]any{"code": 5}, Look: Look{Act: ActRun}}, 5},
+		{"零退出码不下发", Step{Status: ToolFailed, Result: "exit code 0", Look: Look{Act: ActRun}}, 0},
+		{"成功命令不下发", Step{Status: ToolSuccess, Result: "exit code 2", Look: Look{Act: ActRun}}, 0},
+		{"非命令步骤不下发", Step{Status: ToolFailed, Result: "Exit code 2", Look: Look{Act: ActRead}}, 0},
+		{"已中断不下发", Step{Status: ToolFailed, Result: "已中断", ResultCode: "stepInterrupted", Look: Look{Act: ActRun}}, 0},
+		{"中间日志不误判", Step{Status: ToolFailed, Result: "start\nexit code 9\nend", Look: Look{Act: ActRun}}, 0},
+	} {
+		got := c.step.exitCode()
+		if c.want == 0 {
+			if got != nil {
+				t.Errorf("%s：got %d want nil", c.name, *got)
+			}
+			continue
+		}
+		if got == nil || *got != c.want {
+			t.Errorf("%s：got %v want %d", c.name, got, c.want)
+		}
+	}
+
+	s := &Step{Kind: StepTool, ID: "b", Name: "Bash", Input: []byte(`{"command":"false"}`), Status: ToolFailed, Result: "Exit code 2\nnope"}
+	s.derive()
+	lean := LeanStepWith(s, true, true)
+	if lean.Result != "" || lean.ExitCode == nil || *lean.ExitCode != 2 {
+		t.Fatalf("精简推送应保留退出码：result=%q exit_code=%v", lean.Result, lean.ExitCode)
+	}
+}

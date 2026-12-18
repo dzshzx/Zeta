@@ -144,6 +144,7 @@ private fun JsonObjectBuilder.putLook(look: ToolLook) {
     if (look.hasDetail) put("has_detail", true)
     if (look.resultInDetail) put("result_in_detail", true)
     if (look.detailVer.isNotEmpty()) put("detail_ver", look.detailVer)
+    look.exitCode?.takeIf { it != 0 }?.let { put("exit_code", it) }
 }
 
 private fun imageRefJson(image: ImageRef): JsonObject {

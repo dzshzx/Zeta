@@ -97,6 +97,8 @@ internal fun ChatContent(
                 bottomExtra = 16.dp,
                 bottomPx = bottomBarHeightPx,
             )
+        var showUsage by remember(conversation) { mutableStateOf(false) }
+        val openUsage = remember { { showUsage = true } }
         ConversationList(
             conversation = conversation,
             items = shown,
@@ -107,6 +109,14 @@ internal fun ChatContent(
             swipeKeyboard = swipeKeyboard,
             follow = follow,
             rows = rows,
+            openUsage = openUsage,
+        )
+        UsageDialog(
+            visible = showUsage,
+            usage = conversation.usage,
+            canCompact = !conversation.busy && !conversation.loadingHistory && shown.isNotEmpty(),
+            onCompact = conversation::compact,
+            onDismissRequest = { showUsage = false },
         )
     }
 }
@@ -122,6 +132,7 @@ private fun ConversationList(
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
     rows: ChatRows,
+    openUsage: () -> Unit,
 ) {
     val idleReached = rememberIdleReached(conversation)
     val activityProminent by
@@ -166,7 +177,7 @@ private fun ConversationList(
                 key = { _, item -> item.id },
                 contentType = { _, item -> item::class },
             ) { index, item ->
-                ChatRow(index, item, rows)
+                ChatRow(index, item, rows, openUsage)
             }
             if (waiting) {
                 item(key = WaitingRowKey) {
@@ -269,7 +280,7 @@ private inline fun <reified T : ChatItem> Conversation.liveRow(index: Int, item:
     (liveMessageAt(index) as? T)?.takeIf { it.id == item.id } ?: item
 
 @Composable
-private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
+private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows, openUsage: () -> Unit) {
     val conversation = rows.conversation
     val turns = rows.turns
     val actions = rows.actions
@@ -293,7 +304,8 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
                 onSave = { rows.prompts.saveMessage(item.text) }.takeIf { item.text.isNotBlank() },
             )
         }
-        is AnswerItem ->
+        is AnswerItem -> {
+            val statsText = turnStatsFor(item.id, turns, conversation)
             AnswerBlock(
                 item,
                 rows.markdownCache,
@@ -305,7 +317,12 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
                     ReadAloudButton(item)
                     TurnActionButtons(item.id, turns, conversation, actions)
                 },
+                trailing =
+                    if (statsText != null) {
+                        { TurnStatsPill(text = statsText, onClick = openUsage) }
+                    } else null,
             )
+        }
         is ThoughtItem ->
             Column {
                 ThoughtBlock(
@@ -316,7 +333,7 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
                             { conversation.liveRow(index, item).displayText }
                         } else null,
                 )
-                TurnActionRow(item.id, turns, conversation, actions)
+                TurnActionRow(item.id, turns, conversation, actions, onOpenUsage = openUsage)
             }
         is WorkItem ->
             Column {
@@ -339,12 +356,12 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
                     )
                 }
                 if (group != null) CrewRecords(group, conversation)
-                TurnActionRow(item.id, turns, conversation, actions)
+                TurnActionRow(item.id, turns, conversation, actions, onOpenUsage = openUsage)
             }
         is NoticeItem ->
             Column {
                 NoticeRow(item)
-                TurnActionRow(item.id, turns, conversation, actions)
+                TurnActionRow(item.id, turns, conversation, actions, onOpenUsage = openUsage)
             }
     }
 }

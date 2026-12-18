@@ -3,12 +3,15 @@ package com.dzshzx.zeta.assistant
 import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
@@ -18,19 +21,30 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.voice.SpeechEngine
+import com.dzshzx.zeta.core.voice.SpeechInputError
+import com.dzshzx.zeta.core.voice.SpeechPhase
+import com.dzshzx.zeta.core.voice.SpeechState
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.voice.Talk
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -292,5 +306,78 @@ class AssistantScreenTest {
         compose.onAllNodes(hasContentDescription("在 Zeta 中继续")).assertCountEquals(1)
         compose.onNodeWithText("在 Zeta 中继续").performClick()
         assertEquals(1, opened)
+    }
+
+    private class FakeSpeechEngine : SpeechEngine {
+        override val state = MutableStateFlow(SpeechState())
+        var onError: ((SpeechInputError) -> Unit)? = null
+
+        override fun start(
+            autoEnd: Boolean,
+            onResult: (String) -> Unit,
+            onError: (SpeechInputError) -> Unit,
+        ) {
+            state.value = SpeechState(SpeechPhase.Listening)
+            this.onError = {
+                state.value = SpeechState()
+                onError(it)
+            }
+        }
+
+        override fun finish() {
+            state.value = state.value.copy(phase = SpeechPhase.Finishing)
+        }
+
+        override fun cancel() {
+            state.value = SpeechState()
+        }
+    }
+
+    @Test
+    fun talkProblemChipAnimatesAndHasCloseButton() {
+        val engine = FakeSpeechEngine()
+        val talk = Talk(engine)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                TalkProblemChip(talk.problem, talk, assistantPalette())
+            }
+        }
+        compose.waitForIdle()
+        compose.onAllNodesWithText("连不上语音识别服务").assertCountEquals(0)
+
+        compose.runOnUiThread {
+            talk.tap()
+            engine.onError?.invoke(SpeechInputError(SpeechInputError.CLOUD, "连不上语音识别服务"))
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        compose.onNodeWithText("连不上语音识别服务").assertExists()
+        compose.onNodeWithText(Strings.voiceOpenSettings()).assertExists()
+        compose.onNodeWithContentDescription(Strings.commonClose()).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        assertNull(talk.problem)
+        compose.onAllNodesWithText("连不上语音识别服务").assertCountEquals(0)
+    }
+
+    @Test
+    fun voiceEntrySupportsMultipleLinesWithoutOverflowing() {
+        val engine = FakeSpeechEngine()
+        val talk = Talk(engine)
+        val longText = "这是一段比较长的实时语音听写文本，用来确认胶囊在两行或三行换行时能正常撑高并使用固定圆角而不是变形"
+        engine.state.value = SpeechState(SpeechPhase.Listening, longText)
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                Box(Modifier.width(300.dp)) {
+                    VoiceEntry(talk, assistantPalette(), onKeyboard = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+        val textBounds = compose.onNodeWithText(longText).getBoundsInRoot()
+        assertTrue("多行听写文本应撑高超过单行", textBounds.height > 28.dp)
     }
 }

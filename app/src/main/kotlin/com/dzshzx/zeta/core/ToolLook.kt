@@ -40,6 +40,8 @@ data class ToolLook(
     val detailVer: String = "",
     /** 核心指示该步骤此刻可通过 `conv.task_output` 旁路实时查看尾日志。 */
     val liveOutput: Boolean = false,
+    /** 命令非零退出时的退出码（仅命令非零退出时由核心下发）。 */
+    val exitCode: Int? = null,
 ) {
     /** 标题用界面语言说出来；核心没给标题时是「工具」。 */
     fun titleSaid(): String =
@@ -66,6 +68,7 @@ data class ToolLook(
                 resultInDetail = o.bool("result_in_detail") == true,
                 detailVer = o.str("detail_ver").orEmpty(),
                 liveOutput = o.bool("live_output") == true,
+                exitCode = o.int("exit_code")?.takeIf { it != 0 },
             )
     }
 }

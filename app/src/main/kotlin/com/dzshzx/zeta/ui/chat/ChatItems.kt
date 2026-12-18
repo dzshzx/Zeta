@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -67,6 +68,7 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.singleLine
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.tools.BrowserTools
 import com.dzshzx.zeta.ui.browser.BrowserStepButton
@@ -79,6 +81,7 @@ import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
@@ -436,6 +439,7 @@ fun AnswerBlock(
     cache: StreamingMarkdownStateCache,
     modifier: Modifier = Modifier,
     actions: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
     inset: Dp = LocalChatItemInsets.current.text,
     copyable: Boolean = true,
     liveText: (() -> String)? = null,
@@ -481,15 +485,26 @@ fun AnswerBlock(
         AnswerImageGroups(imageGroups)
         if (copyable && !item.streaming && item.text.isNotBlank()) {
             Row(
-                modifier = Modifier.padding(top = 6.dp).offset(x = -IconButtonSize.Small.inset),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CopyIconButton(
-                    text = item.text,
-                    size = IconButtonSize.Small,
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                actions?.invoke()
+                Row(
+                    modifier = Modifier.offset(x = -IconButtonSize.Small.inset),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CopyIconButton(
+                        text = item.text,
+                        size = IconButtonSize.Small,
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    actions?.invoke()
+                }
+                if (trailing != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        trailing()
+                    }
+                }
             }
         }
     }
@@ -1355,7 +1370,21 @@ internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
     val tool = step as? ToolStep
     if (tool?.status != ToolStatus.Failed) return StepElapsedLabel(step)
     val elapsed = rememberStepElapsed(tool)
+    val exitCode =
+        tool.look.exitCode?.takeIf { it != 0 }
+            ?: tool.resultArgs
+                ?.takeIf {
+                    tool.resultCode == "stepShellExit" || tool.resultCode == "stepShellNoOutputExit"
+                }
+                ?.str("code")
+                ?.toIntOrNull()
+                ?.takeIf { it != 0 }
     if (place == StepPlace.Flat) {
+        if (exitCode != null) {
+            ExitCodePill(exitCode, Modifier.padding(start = 8.dp))
+            if (elapsed != null) ElapsedText(elapsed)
+            return
+        }
         StatusDotLabel(
             StatusTone.Error,
             if (elapsed != null) "${Strings.chatFailed()} · $elapsed" else Strings.chatFailed(),
@@ -1364,8 +1393,10 @@ internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
         )
         return
     }
-    // 原因已经用红字写在标题下面，行尾不再重复「失败」
-    if (tool.outcomeSaid().isEmpty()) {
+    if (exitCode != null) {
+        ExitCodePill(exitCode, Modifier.padding(start = 8.dp))
+    } else if (tool.outcomeSaid().isEmpty()) {
+        // 原因已经用红字写在标题下面，行尾不再重复「失败」
         Text(
             text = Strings.chatFailed(),
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
@@ -1375,6 +1406,31 @@ internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
         )
     }
     if (elapsed != null) ElapsedText(elapsed)
+}
+
+@Composable
+internal fun ExitCodePill(code: Int, modifier: Modifier = Modifier) {
+    val error = MiuixTheme.colorScheme.error
+    Box(
+        modifier =
+            modifier
+                .background(error.copy(alpha = 0.12f), CircleShape)
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = Strings.chatExitCode(code),
+            style =
+                MiuixTheme.textStyles.footnote2.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = ZetaFontWeight.Label,
+                    fontFeatureSettings = "tnum",
+                ),
+            color = error,
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable
