@@ -269,7 +269,6 @@ type codexRecord struct {
 	path     string
 	codexDir string
 	id       string
-	cache    *codexstore.SubagentCache
 }
 
 func (r codexRecord) Harness() Harness { return r.h }
@@ -304,13 +303,11 @@ func (r codexRecord) Delete(e *Env) (DeletedRecord, error) {
 	}
 	if r.id == "" || dir == "" {
 		paths := collectCodexPathVariants(r.path)
-		r.cache.Invalidate(paths...)
 		e.invalidateCodexPaths(paths)
 		return DeletedRecord{File: r.path}, nil
 	}
 	paths := e.prepareCodexSessionInvalidation(dir, r.id, r.path)
 	had, err := codexstore.Delete(dir, r.id)
-	r.cache.Invalidate(paths...)
 	e.invalidateCodexPaths(paths)
 	return DeletedRecord{File: r.path, Dir: had}, err
 }
@@ -359,6 +356,10 @@ func (e *Env) prepareCodexSessionInvalidation(codexDir, sessionID, extraPath str
 
 	tree := e.peekCodexAgentTree()
 	subCache := e.peekCodexSubagentCache()
+	cachedPaths := subCache.CachedPaths()
+	if tree == nil && len(cachedPaths) == 0 {
+		return paths
+	}
 	for _, d := range dirs {
 		var seedPaths []string
 		if codexstore.IsSessionID(sessionID) {
@@ -373,9 +374,9 @@ func (e *Env) prepareCodexSessionInvalidation(codexDir, sessionID, extraPath str
 				add(p)
 			}
 		}
-		if subCache != nil && subCache.HasEntries() {
+		if len(cachedPaths) > 0 {
 			var remaining []string
-			for _, p := range subCache.CachedPaths() {
+			for _, p := range cachedPaths {
 				if !seen[p] {
 					remaining = append(remaining, p)
 				}
@@ -385,7 +386,7 @@ func (e *Env) prepareCodexSessionInvalidation(codexDir, sessionID, extraPath str
 				if extraPath != "" && !slices.Contains(seeds, extraPath) {
 					seeds = append(seeds, extraPath)
 				}
-				for _, p := range codexstore.DiscoverCachedTreePaths(d, sessionID, seeds, remaining) {
+				for _, p := range codexstore.DiscoverCachedTreePaths(d, sessionID, seeds, paths, remaining) {
 					add(p)
 				}
 			}
@@ -474,7 +475,7 @@ func (r codexRecord) SubagentUsages(*Env) SubagentUsages {
 	return SubagentUsages{NewModelSubagents("codex-children", codexstore.HistoryUsage(r.codexDir, r.path))}
 }
 
-func (r codexRecord) ReadSubagentChunk(offset, line int64, chunk int) (claudestore.SubagentRead, error) {
+func (r codexRecord) ReadSubagentChunk(e *Env, offset, line int64, chunk int) (claudestore.SubagentRead, error) {
 	if !strings.HasSuffix(r.path, ".zst") {
 		return claudestore.ReadJSONLSubagentChunk(r.path, offset, line, chunk)
 	}
@@ -485,13 +486,13 @@ func (r codexRecord) ReadSubagentChunk(offset, line int64, chunk int) (claudesto
 	if offset == fi.Size() {
 		return claudestore.SubagentRead{Offset: offset, NextOffset: offset, Line: line}, nil
 	}
-	data, st, err := r.cache.ReadSubagentZstStat(r.path)
+	data, st, err := e.codexSubagentCache().ReadSubagentZstStat(r.path)
 	if err != nil {
 		return claudestore.SubagentRead{}, err
 	}
 	return claudestore.SubagentRead{Data: data, Offset: 0, NextOffset: st.Size, Line: 0, Reset: offset > 0}, nil
 }
 
-func (r codexRecord) SubagentEvents(data []byte, line int64) ([]conv.SubagentEvent, int64) {
-	return r.cache.SubagentChunkEvents(r.path, data, line)
+func (r codexRecord) SubagentEvents(e *Env, data []byte, line int64) ([]conv.SubagentEvent, int64) {
+	return e.codexSubagentCache().SubagentChunkEvents(r.path, data, line)
 }

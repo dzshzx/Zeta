@@ -37,71 +37,19 @@ func (s *Service) Login() (l Login, ok bool) {
 
 // PreparingLogin 报告是否正在准备登录（尚未拿到授权网址，也尚未收到取消请求）。
 func (s *Service) PreparingLogin() bool {
-	return s.loginStart != nil && !s.loginStart.canceled
+	return s.loginStart != nil
 }
 
 // StartLogin 开始登录一个新号：和换号一样先看能不能动登录状态、收掉本客户端闲着的对话进程，再请主机把在用的号存档、
 // 起登录命令。拿到授权网址后 Login 有值。
 func (s *Service) StartLogin() {
-	switch {
-	case s.working != nil:
-		s.problem = errBusy
-		return
-	case s.convs.Busy():
-		s.problem = errOwnBusy
-		return
-	}
-	gen := s.begin(locales.AccountsPreparingLogin)
 	attempt := &loginAttempt{}
-	s.loginStart = attempt
-
-	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
-	attempt.cancel = cancel
-	s.loop.Run(func() {
-		st, err := s.core.ListAccounts(ctx)
-		cancel()
-		s.loop.Post(func() {
-			if gen != s.opGen {
-				return
-			}
-			if attempt.canceled {
-				if s.loginStart == attempt {
-					s.loginStart = nil
-				}
-				if err == nil {
-					s.setState(st)
-				}
-				s.working, s.problem = nil, nil
-				s.claimPushed()
-				return
-			}
-			switch {
-			case err != nil:
-				if s.loginStart == attempt {
-					s.loginStart = nil
-				}
-				s.working, s.problem = nil, locales.Wrap(err, locales.AccountsReadFailed)
-			case st.Blocker != "":
-				if s.loginStart == attempt {
-					s.loginStart = nil
-				}
-				s.working, s.problem = nil, errors.New(st.Blocker)
-				s.setState(st)
-			default:
-				s.startLoginChecked(attempt, gen)
-			}
-		})
+	s.precheck(locales.AccountsPreparingLogin, attempt, func(gen uint64) {
+		s.startLoginChecked(attempt, gen)
 	})
 }
 
 func (s *Service) startLoginChecked(attempt *loginAttempt, gen uint64) {
-	if !s.convs.CloseIdle() {
-		if s.loginStart == attempt {
-			s.loginStart = nil
-		}
-		s.working, s.problem = nil, errOwnBusy
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	attempt.cancel = cancel
 	s.loop.Run(func() {
@@ -137,16 +85,20 @@ func (s *Service) cancelStartedLogin(gen uint64, start coreapi.LoginStart, err e
 		if err == nil && start.ID != "" {
 			s.ended = start.ID
 		}
-		s.loop.Run(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
-			defer cancel()
-			_ = s.core.LoginCancel(ctx)
-			s.finish(gen, ctx, nil, false, nil)
-		})
+		s.finishCancelLogin(gen)
 		return
 	}
 	s.working, s.problem = nil, nil
 	s.claimPushed()
+}
+
+func (s *Service) finishCancelLogin(gen uint64) {
+	s.loop.Run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
+		defer cancel()
+		_ = s.core.LoginCancel(ctx)
+		s.finish(gen, ctx, nil, false, nil)
+	})
 }
 
 // SubmitCode 把授权码交给主机上在等的登录命令。授权码不完整时退回，登录接着等；登录成功或彻底失败时登录结束，
@@ -207,9 +159,10 @@ func (s *Service) SubmitCode(code string) {
 func (s *Service) CancelLogin() {
 	if s.login == nil {
 		attempt := s.loginStart
-		if attempt == nil || attempt.canceled {
+		if attempt == nil {
 			return
 		}
+		s.loginStart = nil
 		attempt.canceled = true
 		s.working = locales.AccountsCancellingLogin
 		if attempt.cancel != nil {
@@ -220,12 +173,7 @@ func (s *Service) CancelLogin() {
 	s.opGen++
 	gen := s.opGen
 	s.login, s.ended, s.working = nil, s.login.id, locales.AccountsCancellingLogin
-	s.loop.Run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
-		defer cancel()
-		_ = s.core.LoginCancel(ctx)
-		s.finish(gen, ctx, nil, false, nil)
-	})
+	s.finishCancelLogin(gen)
 }
 
 // LoginSaved 是刚结束的那次登录记下的新号名：贴码完成或登录命令自己完成时有，界面据此说登录成功；没有时为空。

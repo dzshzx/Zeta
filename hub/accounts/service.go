@@ -183,6 +183,17 @@ func (s *Service) begin(working func() string) uint64 {
 }
 
 func (s *Service) change(working func() string, op func(ctx context.Context) error) {
+	s.precheck(working, nil, func(gen uint64) {
+		s.loop.Run(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
+			defer cancel()
+			err := op(ctx)
+			s.finish(gen, ctx, err, err == nil, nil)
+		})
+	})
+}
+
+func (s *Service) precheck(working func() string, attempt *loginAttempt, ready func(gen uint64)) {
 	switch {
 	case s.working != nil:
 		s.problem = errBusy
@@ -192,47 +203,47 @@ func (s *Service) change(working func() string, op func(ctx context.Context) err
 		return
 	}
 	gen := s.begin(working)
-	s.loop.Run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
-		st, err := s.core.ListAccounts(ctx)
-		cancel()
-		switch {
-		case err != nil:
-			s.loop.Post(func() {
-				if gen != s.opGen {
-					return
-				}
-				s.working, s.problem = nil, locales.Wrap(err, locales.AccountsReadFailed)
-			})
-		case st.Blocker != "":
-			s.loop.Post(func() {
-				if gen != s.opGen {
-					return
-				}
-				s.working, s.problem = nil, errors.New(st.Blocker)
-				s.setState(st)
-			})
-		default:
-			s.loop.Post(func() {
-				if gen != s.opGen {
-					return
-				}
-				s.closeAndChange(gen, op)
-			})
-		}
-	})
-}
-
-func (s *Service) closeAndChange(gen uint64, op func(ctx context.Context) error) {
-	if !s.convs.CloseIdle() {
-		s.working, s.problem = nil, errOwnBusy
-		return
+	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
+	if attempt != nil {
+		s.loginStart = attempt
+		attempt.cancel = cancel
 	}
 	s.loop.Run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
-		defer cancel()
-		err := op(ctx)
-		s.finish(gen, ctx, err, err == nil, nil)
+		st, err := s.core.ListAccounts(ctx)
+		cancel()
+		s.loop.Post(func() {
+			if gen != s.opGen {
+				return
+			}
+			clearAttempt := func() {
+				if attempt != nil && s.loginStart == attempt {
+					s.loginStart = nil
+				}
+			}
+			if attempt != nil && attempt.canceled {
+				clearAttempt()
+				if err == nil {
+					s.setState(st)
+				}
+				s.working, s.problem = nil, nil
+				s.claimPushed()
+				return
+			}
+			switch {
+			case err != nil:
+				clearAttempt()
+				s.working, s.problem = nil, locales.Wrap(err, locales.AccountsReadFailed)
+			case st.Blocker != "":
+				clearAttempt()
+				s.working, s.problem = nil, errors.New(st.Blocker)
+				s.setState(st)
+			case !s.convs.CloseIdle():
+				clearAttempt()
+				s.working, s.problem = nil, errOwnBusy
+			default:
+				ready(gen)
+			}
+		})
 	})
 }
 

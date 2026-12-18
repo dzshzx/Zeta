@@ -115,26 +115,26 @@ func TestCodexRecordReadSubagentChunkZstCacheAndGrowthReset(t *testing.T) {
 	size1 := writeTestZst(t, zstPath, v1Body)
 
 	e := NewEnvAt(home, "zeta")
-	rec := e.OpenRecord(zstPath)
+	rec := OpenRecord(zstPath)
 	if rec == nil {
-		t.Fatalf("e.OpenRecord(%q) = nil", zstPath)
+		t.Fatalf("OpenRecord(%q) = nil", zstPath)
 	}
 
 	// 1. 首次读取（offset=0）：Reset=false，返回完整解压数据与压缩文件大小
-	r1, err := rec.ReadSubagentChunk(0, 0, 1<<20)
+	r1, err := rec.ReadSubagentChunk(e, 0, 0, 1<<20)
 	if err != nil {
 		t.Fatalf("ReadSubagentChunk(0): %v", err)
 	}
 	if r1.Reset || r1.Offset != 0 || r1.NextOffset != size1 || r1.Line != 0 || string(r1.Data) != v1Body {
 		t.Fatalf("r1 = %+v", r1)
 	}
-	ev1, next1 := rec.SubagentEvents(r1.Data, r1.Line)
+	ev1, next1 := rec.SubagentEvents(e, r1.Data, r1.Line)
 	if next1 != 4 || len(ev1) != 2 || !ev1[0].Prompt || ev1[1].Message.Model != "gpt-5.4" {
 		t.Fatalf("ev1 = (%+v, %d)", ev1, next1)
 	}
 
 	// 2. 文件未变时以 offset=size1 轮询：直接返回空块且不触发 Reset
-	rPoll, err := rec.ReadSubagentChunk(size1, next1, 1<<20)
+	rPoll, err := rec.ReadSubagentChunk(e, size1, next1, 1<<20)
 	if err != nil {
 		t.Fatalf("ReadSubagentChunk(size1): %v", err)
 	}
@@ -143,14 +143,14 @@ func TestCodexRecordReadSubagentChunkZstCacheAndGrowthReset(t *testing.T) {
 	}
 
 	// 3. 文件未变时重开从 0 读取：命中 .zst 缓存，结果一致
-	rReopen, err := rec.ReadSubagentChunk(0, 0, 1<<20)
+	rReopen, err := rec.ReadSubagentChunk(e, 0, 0, 1<<20)
 	if err != nil {
 		t.Fatalf("ReadSubagentChunk(reopen): %v", err)
 	}
 	if rReopen.Reset || rReopen.NextOffset != size1 || string(rReopen.Data) != v1Body {
 		t.Fatalf("rReopen = %+v", rReopen)
 	}
-	evReopen, nextReopen := rec.SubagentEvents(rReopen.Data, rReopen.Line)
+	evReopen, nextReopen := rec.SubagentEvents(e, rReopen.Data, rReopen.Line)
 	if nextReopen != next1 || len(evReopen) != len(ev1) {
 		t.Fatalf("evReopen = (%+v, %d)", evReopen, nextReopen)
 	}
@@ -167,14 +167,14 @@ func TestCodexRecordReadSubagentChunkZstCacheAndGrowthReset(t *testing.T) {
 	if size2 <= size1 {
 		t.Fatalf("expected grown zst size > %d, got %d", size1, size2)
 	}
-	rGrown, err := rec.ReadSubagentChunk(size1, next1, 1<<20)
+	rGrown, err := rec.ReadSubagentChunk(e, size1, next1, 1<<20)
 	if err != nil {
 		t.Fatalf("ReadSubagentChunk(grown): %v", err)
 	}
 	if !rGrown.Reset || rGrown.Offset != 0 || rGrown.NextOffset != size2 || rGrown.Line != 0 || string(rGrown.Data) != v2Body {
 		t.Fatalf("rGrown = %+v", rGrown)
 	}
-	evGrown, nextGrown := rec.SubagentEvents(rGrown.Data, rGrown.Line)
+	evGrown, nextGrown := rec.SubagentEvents(e, rGrown.Data, rGrown.Line)
 	if nextGrown != 5 || len(evGrown) != 3 || evGrown[2].Message.Content.Flatten() != "增长后的第二段归档输出" {
 		t.Fatalf("evGrown = (%+v, %d)", evGrown, nextGrown)
 	}
@@ -185,7 +185,7 @@ func TestCodexRecordReadSubagentChunkZstCacheAndGrowthReset(t *testing.T) {
 	if size3 >= size2 {
 		t.Fatalf("expected shrunk zst size < %d, got %d", size2, size3)
 	}
-	rShrunk, err := rec.ReadSubagentChunk(size2, nextGrown, 1<<20)
+	rShrunk, err := rec.ReadSubagentChunk(e, size2, nextGrown, 1<<20)
 	if err != nil {
 		t.Fatalf("ReadSubagentChunk(shrunk): %v", err)
 	}
@@ -200,12 +200,12 @@ func TestCodexRecordReadSubagentChunkZstCacheAndGrowthReset(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 10; j++ {
-				rd, err := rec.ReadSubagentChunk(0, 0, 1<<20)
+				rd, err := rec.ReadSubagentChunk(e, 0, 0, 1<<20)
 				if err != nil || string(rd.Data) != v3Body {
 					t.Errorf("concurrent ReadSubagentChunk = (%+v, %v)", rd, err)
 					return
 				}
-				evs, ln := rec.SubagentEvents(rd.Data, rd.Line)
+				evs, ln := rec.SubagentEvents(e, rd.Data, rd.Line)
 				if ln != 3 || len(evs) != 1 || !evs[0].Prompt {
 					t.Errorf("concurrent SubagentEvents = (%+v, %d)", evs, ln)
 					return
@@ -252,18 +252,18 @@ func TestCodexSubagentCacheIsolatedAcrossEnvs(t *testing.T) {
 	chunk2 := []byte(plainLines[3] + "\n")
 
 	// e1 写入增量检查点与 .zst 缓存
-	rec1Plain := e1.OpenRecord(plainPath)
-	_, l1 := rec1Plain.SubagentEvents(chunk1, 0)
-	ev1, l2 := rec1Plain.SubagentEvents(chunk2, l1)
+	recPlain := OpenRecord(plainPath)
+	_, l1 := recPlain.SubagentEvents(e1, chunk1, 0)
+	ev1, l2 := recPlain.SubagentEvents(e1, chunk2, l1)
 	if l2 != 4 || len(ev1) != 1 || ev1[0].Message.Model != "gpt-env-1" {
 		t.Fatalf("e1 chunk2 = (%+v, %d)", ev1, l2)
 	}
-	rec1Zst := e1.OpenRecord(zstPath)
-	zRead1, err := rec1Zst.ReadSubagentChunk(0, 0, 1<<20)
+	recZst := OpenRecord(zstPath)
+	zRead1, err := recZst.ReadSubagentChunk(e1, 0, 0, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = rec1Zst.SubagentEvents(zRead1.Data, zRead1.Line)
+	_, _ = recZst.SubagentEvents(e1, zRead1.Data, zRead1.Line)
 
 	st1 := e1.CodexSubagentCacheStats()
 	if st1.StatePaths != 1 || st1.StateHits != 1 || st1.ZstEntries != 1 || st1.ZstMisses != 1 || st1.ZstBytes <= 0 {
@@ -274,17 +274,15 @@ func TestCodexSubagentCacheIsolatedAcrossEnvs(t *testing.T) {
 	}
 
 	// 即便 e2 读取完全相同的路径，也不得复用 e1 的增量检查点或 .zst 缓存
-	rec2Plain := e2.OpenRecord(plainPath)
-	ev2, l2b := rec2Plain.SubagentEvents(chunk2, l1)
+	ev2, l2b := recPlain.SubagentEvents(e2, chunk2, l1)
 	if l2b != 4 || len(ev2) != 1 || ev2[0].Message.Model != "gpt-env-1" {
 		t.Fatalf("e2 chunk2 = (%+v, %d)", ev2, l2b)
 	}
-	rec2Zst := e2.OpenRecord(zstPath)
-	zRead2, err := rec2Zst.ReadSubagentChunk(0, 0, 1<<20)
+	zRead2, err := recZst.ReadSubagentChunk(e2, 0, 0, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = rec2Zst.SubagentEvents(zRead2.Data, zRead2.Line)
+	_, _ = recZst.SubagentEvents(e2, zRead2.Data, zRead2.Line)
 
 	st2 := e2.CodexSubagentCacheStats()
 	if st2.StateFullScans != 1 || st2.StateHits != 0 || st2.ZstMisses != 1 || st2.ZstHits != 0 || st2.ZstParseHits != 0 {
@@ -296,21 +294,18 @@ func TestCodexSubagentCacheIsolatedAcrossEnvs(t *testing.T) {
 
 	// nil *Env 与零值 &Env{} 兼容退化（无 panic、无全局残留）
 	var nilEnv *Env
-	for _, r := range []Record{nilEnv.OpenRecord(plainPath), (&Env{Home: home1}).OpenRecord(plainPath), OpenRecord(zstPath)} {
-		if strings.HasSuffix(r.(codexRecord).path, ".zst") {
-			zr, err := r.ReadSubagentChunk(0, 0, 1<<20)
-			if err != nil {
-				t.Fatal(err)
-			}
-			zev, _ := r.SubagentEvents(zr.Data, zr.Line)
-			if len(zev) != 2 {
-				t.Fatalf("nil-env zst events = %+v", zev)
-			}
-		} else {
-			ev, ln := r.SubagentEvents(chunk2, l1)
-			if ln != 4 || len(ev) != 1 || ev[0].Message.Model != "gpt-env-1" {
-				t.Fatalf("nil-env plain events = (%+v, %d)", ev, ln)
-			}
+	for _, env := range []*Env{nilEnv, {Home: home1}} {
+		ev, ln := recPlain.SubagentEvents(env, chunk2, l1)
+		if ln != 4 || len(ev) != 1 || ev[0].Message.Model != "gpt-env-1" {
+			t.Fatalf("nil/zero-env plain events = (%+v, %d)", ev, ln)
+		}
+		zr, err := recZst.ReadSubagentChunk(env, 0, 0, 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		zev, _ := recZst.SubagentEvents(env, zr.Data, zr.Line)
+		if len(zev) != 2 {
+			t.Fatalf("nil/zero-env zst events = %+v", zev)
 		}
 	}
 	nilEnv.ForgetSession(sid)
@@ -364,15 +359,15 @@ func TestCodexSessionDeleteClearsSubagentAndZstCache(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rChild := e.OpenRecord(childPath)
-		_, _ = rChild.SubagentEvents(rawChild, 0)
+		rChild := OpenRecord(childPath)
+		_, _ = rChild.SubagentEvents(e, rawChild, 0)
 
-		rGrand := e.OpenRecord(grandPath)
-		zRead, err := rGrand.ReadSubagentChunk(0, 0, 1<<20)
+		rGrand := OpenRecord(grandPath)
+		zRead, err := rGrand.ReadSubagentChunk(e, 0, 0, 1<<20)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = rGrand.SubagentEvents(zRead.Data, zRead.Line)
+		_, _ = rGrand.SubagentEvents(e, zRead.Data, zRead.Line)
 
 		st := e.CodexSubagentCacheStats()
 		if st.StatePaths != 1 || st.ZstEntries != 1 || st.ZstBytes <= 0 {
@@ -473,12 +468,12 @@ func TestCodexSubagentCacheEnvConcurrentReadAndDelete(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < 20; j++ {
 				_, _, _ = For("codex").FindSubagent(e1, "c1", "", []string{parentID})
-				rc := e1.OpenRecord(childPath)
-				_, l := rc.SubagentEvents(rawChild[:len(rawChild)/2], 0)
-				_, _ = rc.SubagentEvents(rawChild[len(rawChild)/2:], l)
-				rz := e1.OpenRecord(zstPath)
-				if zr, err := rz.ReadSubagentChunk(0, 0, 1<<20); err == nil {
-					_, _ = rz.SubagentEvents(zr.Data, zr.Line)
+				rc := OpenRecord(childPath)
+				_, l := rc.SubagentEvents(e1, rawChild[:len(rawChild)/2], 0)
+				_, _ = rc.SubagentEvents(e1, rawChild[len(rawChild)/2:], l)
+				rz := OpenRecord(zstPath)
+				if zr, err := rz.ReadSubagentChunk(e1, 0, 0, 1<<20); err == nil {
+					_, _ = rz.SubagentEvents(e1, zr.Data, zr.Line)
 				}
 				_ = e1.CodexSubagentCacheStats()
 			}
@@ -495,8 +490,8 @@ func TestCodexSubagentCacheEnvConcurrentReadAndDelete(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for j := 0; j < 20; j++ {
-			rc2 := e2.OpenRecord(childPath)
-			_, _ = rc2.SubagentEvents(rawChild, 0)
+			rc2 := OpenRecord(childPath)
+			_, _ = rc2.SubagentEvents(e2, rawChild, 0)
 			if st := e2.CodexSubagentCacheStats(); st.StatePaths > 1 {
 				t.Errorf("e2 StatePaths = %d, want <= 1", st.StatePaths)
 			}

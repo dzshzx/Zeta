@@ -352,15 +352,16 @@ func (s Surface) PaintFocused(e ui.Element, focused func() bool, edge style.Colo
 	return e.DrawOver(func(p *ui.Painter, box ui.Rect) { border.paint(p, box) })
 }
 
+var (
+	pointerCursor = style.Of(style.Cursor(style.CursorPointer), style.Disabled(style.Cursor(style.CursorDefault)))
+	textCursor    = style.Of(style.Cursor(style.CursorText), style.Disabled(style.Cursor(style.CursorDefault)))
+)
+
 // PointerCursor 返回可点击元素使用的手型光标，并在禁用态（含祖先容器被禁用）自动退回默认箭头。
-func PointerCursor() style.Attr {
-	return style.Of(style.Cursor(style.CursorPointer), style.Disabled(style.Cursor(style.CursorDefault)))
-}
+func PointerCursor() style.Attr { return pointerCursor }
 
 // TextCursor 返回输入区域使用的文本光标，并在禁用态自动退回默认箭头。
-func TextCursor() style.Attr {
-	return style.Of(style.Cursor(style.CursorText), style.Disabled(style.Cursor(style.CursorDefault)))
-}
+func TextCursor() style.Attr { return textCursor }
 
 // PaintInteractive 按元素的悬停和按下状态绘制底色；禁用时保留默认底色和光标。
 func (s Surface) PaintInteractive(e ui.Element) ui.Element {

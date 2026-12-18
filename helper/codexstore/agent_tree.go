@@ -3,6 +3,7 @@ package codexstore
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -2054,7 +2055,8 @@ func (r *AgentTreeReader) InvalidateSession(codexDir, sessionID string) (paths [
 
 // DiscoverCachedTreePaths 从 seedPaths 出发顺着 spawn_agent / SubAgentActivity 向下追踪，
 // 找出 candidatePaths（来自 SubagentCache）中属于 sessionID 后代子树的 rollout 路径，避免扫描无关目录。
-func DiscoverCachedTreePaths(codexDir, sessionID string, seedPaths, candidatePaths []string) []string {
+// knownPaths 提供调用方已知路径（如执行树回收路径），便于未在 candidatePaths 中命中的中间节点直接复用而无需回盘查找。
+func DiscoverCachedTreePaths(codexDir, sessionID string, seedPaths, knownPaths, candidatePaths []string) []string {
 	if !IsSessionID(sessionID) || len(candidatePaths) == 0 {
 		return nil
 	}
@@ -2068,8 +2070,19 @@ func DiscoverCachedTreePaths(codexDir, sessionID string, seedPaths, candidatePat
 	if len(byID) == 0 {
 		return nil
 	}
+	var knownByID map[string][]string
+	if len(knownPaths) > 0 {
+		knownByID = make(map[string][]string, len(knownPaths))
+		for _, p := range knownPaths {
+			if _, sid, ok := ParseTranscriptPath(p); ok {
+				low := strings.ToLower(sid)
+				knownByID[low] = append(knownByID[low], p)
+			}
+		}
+	}
 
-	visited := map[string]bool{strings.ToLower(sessionID): true}
+	rootID := strings.ToLower(sessionID)
+	visited := map[string]bool{rootID: true}
 	var out []string
 	outSeen := map[string]bool{}
 	addOut := func(p string) {
@@ -2079,28 +2092,27 @@ func DiscoverCachedTreePaths(codexDir, sessionID string, seedPaths, candidatePat
 		}
 	}
 
-	type queueItem struct {
-		id    string
-		paths []string
-	}
-	var queue []queueItem
-	if len(seedPaths) > 0 {
-		queue = append(queue, queueItem{id: strings.ToLower(sessionID), paths: seedPaths})
-	} else if codexDir != "" {
-		if ps := RecordsNamed(codexDir, sessionID); len(ps) > 0 {
-			queue = append(queue, queueItem{id: strings.ToLower(sessionID), paths: ps})
-		}
-	}
-	if ps := byID[strings.ToLower(sessionID)]; len(ps) > 0 {
+	if ps := byID[rootID]; len(ps) > 0 {
 		for _, p := range ps {
 			addOut(p)
 		}
-		delete(byID, strings.ToLower(sessionID))
+		delete(byID, rootID)
+	}
+	if len(byID) == 0 {
+		return out
 	}
 
-	for i := 0; i < len(queue); i++ {
-		item := queue[i]
-		for _, p := range item.paths {
+	var level []string
+	if len(seedPaths) > 0 {
+		level = slices.Clone(seedPaths)
+	} else if codexDir != "" {
+		level = RecordsNamed(codexDir, sessionID)
+	}
+
+	for len(level) > 0 && len(byID) > 0 {
+		var nextLevel []string
+		var missing map[string][]string
+		for _, p := range level {
 			for _, cid := range scanRolloutSpawnedChildren(codexDir, p) {
 				if visited[cid] {
 					continue
@@ -2114,16 +2126,32 @@ func DiscoverCachedTreePaths(codexDir, sessionID string, seedPaths, candidatePat
 					}
 					delete(byID, cid)
 				}
-				if len(byID) > 0 {
-					if len(nextPaths) == 0 && codexDir != "" {
-						nextPaths = RecordsNamed(codexDir, cid)
+				if len(byID) == 0 {
+					break
+				}
+				if len(nextPaths) == 0 && len(knownByID) > 0 {
+					nextPaths = knownByID[cid]
+				}
+				if len(nextPaths) > 0 {
+					nextLevel = append(nextLevel, nextPaths...)
+				} else if codexDir != "" {
+					if missing == nil {
+						missing = map[string][]string{}
 					}
-					if len(nextPaths) > 0 {
-						queue = append(queue, queueItem{id: cid, paths: nextPaths})
-					}
+					missing[cid] = nil
 				}
 			}
+			if len(byID) == 0 {
+				break
+			}
 		}
+		if len(byID) > 0 && len(missing) > 0 {
+			AppendRecordsNamed(context.Background(), codexDir, missing)
+			for _, ps := range missing {
+				nextLevel = append(nextLevel, ps...)
+			}
+		}
+		level = nextLevel
 	}
 	return out
 }

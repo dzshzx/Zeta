@@ -325,10 +325,10 @@ func (r claudeRecord) SubagentUsages(e *Env) SubagentUsages {
 	return SubagentUsages{claudeSubagentTally{claudestore.LoadSubagentUsage(e.Root, r.path)}}
 }
 
-func (r claudeRecord) ReadSubagentChunk(offset, line int64, chunk int) (claudestore.SubagentRead, error) {
+func (r claudeRecord) ReadSubagentChunk(_ *Env, offset, line int64, chunk int) (claudestore.SubagentRead, error) {
 	return claudestore.ReadJSONLSubagentChunk(r.path, offset, line, chunk)
 }
 
-func (claudeRecord) SubagentEvents(data []byte, line int64) ([]conv.SubagentEvent, int64) {
+func (claudeRecord) SubagentEvents(_ *Env, data []byte, line int64) ([]conv.SubagentEvent, int64) {
 	return claudestore.SubagentChunkEvents(data, line)
 }

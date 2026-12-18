@@ -227,10 +227,14 @@ type fixture struct {
 }
 
 func newFixture() *fixture {
-	f := &fixture{serve: newServe(), convs: &fakeConvs{}, src: &source{}, loop: newLoop()}
-	f.src.serve = f.serve
-	f.quota = NewQuota(coreapi.New(f.serve), f.src, f.loop.accounts(), nil)
-	f.svc = NewServiceFor("", coreapi.New(f.serve), f.convs, f.quota, f.loop.accounts())
+	serve := newServe()
+	return newFixtureWith(serve, serve)
+}
+
+func newFixtureWith(serve *fakeServe, caller coreapi.Caller) *fixture {
+	f := &fixture{serve: serve, convs: &fakeConvs{}, src: &source{serve: serve}, loop: newLoop()}
+	f.quota = NewQuota(coreapi.New(caller), f.src, f.loop.accounts(), nil)
+	f.svc = NewServiceFor("", coreapi.New(caller), f.convs, f.quota, f.loop.accounts())
 	return f
 }
 

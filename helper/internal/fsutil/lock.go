@@ -40,15 +40,24 @@ func acquireProcessLock(key string) func() {
 	}
 }
 
+// ResolveWritePath 将目标路径解引到实际要写入的目标；若解引后仍为符号链接（成环或无法继续解引），返回 ELOOP 错误。
+func ResolveWritePath(path string) (string, error) {
+	real := RealPath(path)
+	if IsLink(real) {
+		return "", &os.PathError{Op: "readlink", Path: path, Err: lockLoopErr}
+	}
+	return real, nil
+}
+
 // WithFileLock 对 lockPath 执行进程内互斥锁与跨进程文件锁保护后运行 fn。
 // 进程内按解析符号链接后的锁文件路径键控互斥锁，避免进程内锁与跨进程文件锁割裂。
 func WithFileLock(lockPath string, fn func() error) error {
 	if lockPath == "" {
 		return os.ErrInvalid
 	}
-	target := RealPath(lockPath)
-	if IsLink(target) {
-		return &os.PathError{Op: "readlink", Path: lockPath, Err: lockLoopErr}
+	target, err := ResolveWritePath(lockPath)
+	if err != nil {
+		return err
 	}
 	releaseProc := acquireProcessLock(target)
 	defer releaseProc()

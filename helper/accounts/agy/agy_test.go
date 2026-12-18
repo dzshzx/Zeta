@@ -22,6 +22,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/internal/agycfg"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/proctest"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -229,8 +230,8 @@ func TestRelaySettingsPreservesSymlink(t *testing.T) {
 	if err := os.Symlink(loopA, loopB); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolveSettingsWritePath(loopA); err == nil {
-		t.Fatalf("resolveSettingsWritePath(loop) = nil, want error")
+	if _, err := fsutil.ResolveWritePath(loopA); err == nil {
+		t.Fatalf("fsutil.ResolveWritePath(loop) = nil, want error")
 	}
 }
 

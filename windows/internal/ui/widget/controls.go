@@ -349,8 +349,8 @@ func composerButton(icon *ui.SVG, iconSize float32, label string, disabledFill s
 	k := Of()
 	b := ui.ButtonBase().Label(label).Tooltip(label)
 	b.Style(iconBox(BarButtonSize), s.Radius(RadiusPill),
-		s.Cursor(s.CursorPointer), s.Background(k.Primary), s.Hover(s.Background(k.Primary.Mix(k.OnPrimary, 0.12))), s.Pressed(s.Background(k.Primary.Mix(k.OnPrimary, 0.18))),
-		s.Disabled(s.Cursor(s.CursorDefault), s.Background(disabledFill)))
+		ButtonFeedback(k.Primary, k.Primary.Mix(k.OnPrimary, 0.12), k.Primary.Mix(k.OnPrimary, 0.18)),
+		s.Disabled(s.Background(disabledFill)))
 	b.Children(func() {
 		ui.Icon(icon).Style(s.Width(iconSize), s.Height(iconSize), s.TextColor(k.OnPrimary))
 	})
