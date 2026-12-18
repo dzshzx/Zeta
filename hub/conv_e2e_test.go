@@ -117,6 +117,7 @@ func TestConversationThroughCore(t *testing.T) {
 		t.Fatalf("重新打开后：会话 %s（原来 %s），条目 %v", e.state.Session, session, e.texts())
 	}
 	e.record("reopened")
+	e.recordColdOpen(t, "history", session, len(before))
 	e.turn(t, "重连后继续问", "重连后继续")
 	if got := e.hostedPid(t); got != pid {
 		t.Fatalf("托管进程换了（%d → %d）：不是接回原来的那个", pid, got)
@@ -132,10 +133,11 @@ func TestConversationThroughCore(t *testing.T) {
 }
 
 type e2e struct {
-	hub     *Hub
-	server  *sshtest.Server
-	posts   chan func()
-	another func(t *testing.T) *Hub
+	hub        *Hub
+	server     *sshtest.Server
+	posts      chan func()
+	another    func(t *testing.T) *Hub
+	anotherTee func(t *testing.T, tee func([]byte)) *Hub
 
 	conv      *chat.Conversation
 	itemSeq   uint64
@@ -175,7 +177,7 @@ func newE2E(t *testing.T, scenario string) *e2e {
 		tee: e.received}
 	run, post := func(f func()) { go f() }, func(f func()) { e.posts <- f }
 	e.hub = New(s, Ports{Conn: devices, Files: devices}, run, post)
-	e.another = func(t *testing.T) *Hub {
+	e.anotherTee = func(t *testing.T, tee func([]byte)) *Hub {
 		s, err := settings.Load(t.TempDir())
 		if err == nil {
 			err = s.SetHosts([]sshlink.Host{x})
@@ -184,8 +186,13 @@ func newE2E(t *testing.T, scenario string) *e2e {
 			t.Fatal(err)
 		}
 		other := &host.Devices{Links: sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute), Helper: program}
+		if tee != nil {
+			wrapped := &teeDevices{Devices: other, tee: tee}
+			return New(s, Ports{Conn: wrapped, Files: wrapped}, run, post)
+		}
 		return New(s, Ports{Conn: other, Files: other}, run, post)
 	}
+	e.another = func(t *testing.T) *Hub { return e.anotherTee(t, nil) }
 	t.Cleanup(func() { hubtest.StopCore(server.Home) })
 	return e
 }
@@ -388,6 +395,8 @@ var recordedStages = []string{
 	"queued", "steered", "stopped", "reopened",
 }
 
+var recordedStandaloneStages = []string{"history"}
+
 type noopChatCaller struct{}
 
 func (noopChatCaller) Call(context.Context, string, map[string]any) (json.RawMessage, error) {
@@ -501,7 +510,7 @@ func normalizeStageSnapshot(stage string, st chat.State, list []items.Item) reco
 			}
 		}
 	}
-	if stage == "queued" || stage == "steered" || stage == "stopped" || stage == "reopened" {
+	if stage == "queued" || stage == "steered" || stage == "stopped" || stage == "reopened" || stage == "history" {
 		st.Usage.ContextTokens = nil
 		st.Usage.Fraction = nil
 		st.Usage.CostPartial = false
@@ -530,6 +539,46 @@ func (e *e2e) verifyRecorded(t *testing.T) {
 				stage, live[stage], stored[stage])
 		}
 	}
+	for _, stage := range recordedStandaloneStages {
+		liveOne := replayStageSnapshots(t, []string{stage}, map[string][]string{stage: liveLines[stage]}, e.server.Home)
+		storedOne := replayStageSnapshots(t, []string{stage}, map[string][]string{stage: hubtest.Recorded(stage, hubtest.RecordedConv)}, "")
+		if liveOne[stage] != storedOne[stage] {
+			t.Errorf("独立录音阶段 %q 终态与真实核心输出不一致（若协议有意变动，请跑 ZETA_RECORD_DIR=hubtest/recorded go test ./hub -run TestConversationThroughCore 更新录音）：\n实际：%s\n录音：%s",
+				stage, liveOne[stage], storedOne[stage])
+		}
+	}
+}
+
+func (e *e2e) recordColdOpen(t *testing.T, name, session string, wantItems int) {
+	t.Helper()
+	var (
+		mu    sync.Mutex
+		lines []string
+	)
+	cold := e.anotherTee(t, func(line []byte) {
+		var head struct {
+			Conv *string `json:"conv"`
+		}
+		if json.Unmarshal(line, &head) != nil || head.Conv == nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		lines = append(lines, string(line))
+	})
+	coldID := cold.OpenSession(hostlink.Session{ID: session, Backend: "r-e2e", Cwd: e.server.Home})
+	e.until(t, "冷客户端打开已有会话", func() bool {
+		c := cold.Conv(coldID)
+		return c != nil && !c.Opening && c.Conv != nil && len(c.Conv.Items()) == wantItems && c.Conv.State().Session == session
+	})
+	mu.Lock()
+	captured := slices.Clone(lines)
+	mu.Unlock()
+	cold.CloseChat()
+	_ = cold.SetConnected("r-e2e", false)
+	e.mu.Lock()
+	e.recorded[name] = captured
+	e.mu.Unlock()
 }
 
 func (e *e2e) record(name string) {
@@ -545,7 +594,19 @@ func (e *e2e) flush(t *testing.T) {
 		return
 	}
 	ids := map[string]string{}
+	// 先按字典序输出主流程阶段，再输出独立冷开阶段，保证已有录音的 UUID 稳定编号不漂移。
+	var names []string
 	for _, name := range slices.Sorted(maps.Keys(e.recorded)) {
+		if !slices.Contains(recordedStandaloneStages, name) {
+			names = append(names, name)
+		}
+	}
+	for _, name := range slices.Sorted(slices.Values(recordedStandaloneStages)) {
+		if _, ok := e.recorded[name]; ok {
+			names = append(names, name)
+		}
+	}
+	for _, name := range names {
 		lines := e.recorded[name]
 		var b bytes.Buffer
 		for _, line := range lines {
