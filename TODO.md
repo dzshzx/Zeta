@@ -28,6 +28,10 @@
 - [ ] **实测 Antigravity 1.5.32+ 发图后保存的用户媒体是否落在 `brain/<id>/` 根目录导致出现在产物面板，必要时过滤。**（起点 `helper/agystore/artifacts.go` 的 `ArtifactReader.List`）
 - [ ] **实测 Antigravity 1.5.32+ `agy acp` 是否按 `AGY_CLI_AUTO_COMPACT_OVERRIDE` 生效，并确认是否重新开放上下文自动压缩阈值设置。**（起点 `helper/agybridge/compactwindow.go`）
 
+### 设备连接
+
+- [ ] **实测 CLI 更新途中断开连接会不会留下装到一半的工具，据此决定断线时是否仍中止更新。**（起点 `helper/internal/sysops/cli.go`）
+
 ## 排队
 
 ### 会话、桥接与工具链
@@ -54,9 +58,10 @@
 - [ ] **Android 助手设置的思考强度改为只认中枢 `BuildEffortConfig` 投影，移除本地回退推算。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/AssistantSettings.kt` 的 `assistantAllowedEfforts`）
 - [ ] **将思考步骤折叠摘要（单行预览与多行节选）的 Markdown 清洗与截断统一收进核心/中枢管线，删除 Android 端重复解析。**（起点 `helper/sessionproto/preview.go`）
 - [ ] **将执行树节点活跃态（`Ongoing`）及失活分支展示态收敛进中枢投影，移除双端界面层残留的原始状态码解析与色码降级逻辑。**（起点 `hub/chat/agent_tree.go`）
-- [ ] **将 Android 端重复实现的本地文件链接解析、嵌入标记、CSV 解析、扩展名 MIME 映射与 HTML 片段外壳收口至 Go 核心 `hub/mobile` 统一提供。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/FileUrlPath.kt`）
+- [ ] **将 Android 端重复实现的本地文件链接解析、嵌入标记、轮播拆页、CSV 解析、压缩包目录树、扩展名 MIME 映射与 HTML 片段外壳收口至 Go 核心 `hub/mobile` 统一提供。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/FileUrlPath.kt`）
 - [ ] **将 Windows 端嵌入与音视频卡片从源文本改写合成代码块迁移为 `mygo/ui/markdown` 原生块渲染，避免选中复制泄露内部围栏标记。**（起点 `windows/internal/ui/chatview/richblocks.go`）
 - [ ] **为 Android `ImageStore` 补充本地文件直读路径并优化 `HtmlPreviewPage` 主题切换复用现有 WebView，避免大图 Base64 内存放大与切主题重读磁盘。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ArchivePreviewPage.kt`）
+- [ ] **合并 Android 各文件预览页重复的加载、失败与重试流程。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/FilePreviewHost.kt`）
 - [ ] **将 Windows 产物文档图片缓存 `docImageCache` 统一收口到 `chatview.ImageStore`。**（起点 `windows/internal/ui/chatpage/filepreview.go`）
 
 ### 安全、配置与远端连接
