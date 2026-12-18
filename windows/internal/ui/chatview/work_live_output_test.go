@@ -1,6 +1,7 @@
 package chatview
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -42,7 +43,7 @@ func TestWorkStepLiveCommandOutputWatchLifecycle(t *testing.T) {
 					Name:       "exec_command",
 					Icon:       string(transcript.IconTerminal),
 					Title:      "go test ./...",
-					Input:      map[string]any{"command": "go test ./..."},
+					Input:      json.RawMessage(`{"command":"go test ./..."}`),
 					Status:     items.ToolRunning,
 					LiveOutput: true,
 				},
@@ -85,7 +86,7 @@ func TestWorkStepLiveCommandOutputWatchLifecycle(t *testing.T) {
 				Name:   "read_file",
 				Icon:   string(transcript.IconFile),
 				Title:  "Read a.go",
-				Input:  map[string]any{"path": "a.go"},
+				Input:  json.RawMessage(`{"path":"a.go"}`),
 				Status: items.ToolRunning,
 			},
 		},
@@ -128,7 +129,7 @@ func TestWorkStepLiveCommandOutputWatchLifecycle(t *testing.T) {
 					Name:   "exec_command",
 					Icon:   string(transcript.IconTerminal),
 					Title:  "go test ./...",
-					Input:  map[string]any{"command": "go test ./..."},
+					Input:  json.RawMessage(`{"command":"go test ./..."}`),
 					Status: items.ToolSuccess,
 					Result: "final ok output",
 				},
@@ -159,7 +160,7 @@ func TestWorkStepLiveCommandOutputWatchLifecycle(t *testing.T) {
 					Name:       "exec_command",
 					Icon:       string(transcript.IconTerminal),
 					Title:      "go test ./...",
-					Input:      map[string]any{"command": "go test ./..."},
+					Input:      json.RawMessage(`{"command":"go test ./..."}`),
 					Status:     items.ToolSuccess,
 					Result:     "final ok output",
 					LiveOutput: true,
@@ -186,7 +187,7 @@ func TestWorkStepLiveCommandOutputWatchLifecycle(t *testing.T) {
 					Name:       "exec_command",
 					Icon:       string(transcript.IconTerminal),
 					Title:      "go test ./...",
-					Input:      map[string]any{"command": "go test ./..."},
+					Input:      json.RawMessage(`{"command":"go test ./..."}`),
 					Status:     items.ToolSuccess,
 					Result:     "final ok output",
 					LiveOutput: false,

@@ -111,6 +111,9 @@ type Conversation struct {
 	peerHopCount       int // 无人工介入时的连续自动跨对话触发跳数，用于防止互发死循环
 	seenLivePeers      map[string]bool
 	launchHint         string
+	liveOutputReducer  *transcript.Reducer
+	liveOutputActive   map[*transcript.Step]*transcript.Item
+	liveOutputRev      map[*transcript.Item]int
 
 	model                  *string // 这个对话指定的模型；nil 是不指定
 	reportedModel          string  // Claude Code 报的、实际在用的模型

@@ -2,6 +2,7 @@ package chatview
 
 import (
 	"bytes"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ func TestRunningWorkAndTypingDotsDoNotRebuildView(t *testing.T) {
 			ID:   "w1",
 			Kind: items.Work,
 			Steps: []items.Step{
-				{ID: "s1", Kind: items.Tool, Name: "Bash", Status: items.ToolRunning, Input: map[string]any{"description": "跑测试"}},
+				{ID: "s1", Kind: items.Tool, Name: "Bash", Status: items.ToolRunning, Input: json.RawMessage(`{"description":"跑测试"}`)},
 			},
 		},
 		{ID: "a1", Kind: items.Answer, Streaming: true},

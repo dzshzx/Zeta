@@ -3,6 +3,7 @@
 package items
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -138,11 +139,11 @@ type Step struct {
 	Text     string `json:"text"`
 	Thinking bool   `json:"running"`
 	Seconds  *int   `json:"seconds"`
-	// 工具调用：Name 是工具名，Input 是参数（还没收到时为 nil），Result 是结果的文字，Images 是结果里的图，
+	// 工具调用：Name 是工具名，Input 是原始参数 JSON（还没收到或为 null 时为 nil），Result 是结果的文字，Images 是结果里的图，
 	// Diff 是改文件的工具改了什么、该怎么画（核心算好的）。
-	Name   string         `json:"name"`
-	Input  map[string]any `json:"input"`
-	Status ToolStatus     `json:"status"`
+	Name   string          `json:"name"`
+	Input  json.RawMessage `json:"input"`
+	Status ToolStatus      `json:"status"`
 	Result string         `json:"result"`
 	Images []Image        `json:"images"`
 	Diff   *Diff          `json:"diff"`
@@ -225,15 +226,52 @@ func (s Step) ElapsedMs(now int64) (int64, bool) {
 	return s.EndedAt - s.StartedAt, true
 }
 
+// UnmarshalJSON 将省略或写成 null 的 input 统一归零为 nil，其余原样保留原始 JSON（避免大整数经 float64 失真）。
+func (s *Step) UnmarshalJSON(data []byte) error {
+	type alias Step
+	var aux alias
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	trimmed := bytes.TrimSpace(aux.Input)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		aux.Input = nil
+	} else {
+		aux.Input = trimmed
+	}
+	*s = Step(aux)
+	return nil
+}
+
+// HasInput 报告工具参数是否为非空 JSON 对象（排除 nil、null 与空对象 {}）。
+func (s Step) HasInput() bool {
+	trimmed := bytes.TrimSpace(s.Input)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) && !bytes.Equal(trimmed, []byte("{}"))
+}
+
 // Str 取参数里的一个字符串；没有或不是字符串时返回空串。
 func (s Step) Str(key string) string {
-	v, _ := s.Input[key].(string)
+	if !s.HasInput() {
+		return ""
+	}
+	var m map[string]any
+	if json.Unmarshal(s.Input, &m) != nil {
+		return ""
+	}
+	v, _ := m[key].(string)
 	return v
 }
 
 // Bool 取参数里的一个布尔值；没有或不是布尔值时为 false。
 func (s Step) Bool(key string) bool {
-	v, _ := s.Input[key].(bool)
+	if !s.HasInput() {
+		return false
+	}
+	var m map[string]any
+	if json.Unmarshal(s.Input, &m) != nil {
+		return false
+	}
+	v, _ := m[key].(bool)
 	return v
 }
 

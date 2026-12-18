@@ -4,7 +4,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/mathtex"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -104,14 +103,14 @@ type Document struct {
 	wrapFallback bool
 }
 
-func openDocumentLink(view *markdown.ViewElement, raw string, openFile func(string), openAt func(string, int)) {
+func openDocumentLink(view *markdown.ViewElement, raw string, openFile func(string), openAt func(string, int), openConversation func(string)) {
 	if strings.HasPrefix(raw, "#") {
 		if view != nil {
 			view.ScrollToAnchor(raw)
 		}
 		return
 	}
-	openMarkdownLinkAt(raw, openFile, openAt, nil)
+	openMarkdownLinkAt(raw, openFile, openAt, openConversation, nil)
 }
 
 // NewDocument 建一个。
@@ -142,13 +141,7 @@ func (d *Document) setWrapLines(on bool) {
 func (d *Document) View(text string) ui.Element {
 	var view *markdown.ViewElement
 	d.opts.OnLink = func(raw string) {
-		if d.OnOpenConversation != nil {
-			if id, ok := sessionproto.ParseConversationURL(raw); ok {
-				d.OnOpenConversation(id)
-				return
-			}
-		}
-		openDocumentLink(view, raw, d.OnOpenFile, d.OnOpenFileAt)
+		openDocumentLink(view, raw, d.OnOpenFile, d.OnOpenFileAt, d.OnOpenConversation)
 	}
 	d.opts.WrapCode = d.wrapLines()
 	if d.Compact {

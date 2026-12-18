@@ -8,10 +8,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.dzshzx.zeta.core.BackgroundTask
-import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskOutput
-import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
@@ -306,20 +303,7 @@ class LiveCommandOutputTest : ComposeUiTest() {
         settle(runtime)
         awaitMain { runtime.bridge.convIdOf(conv) != null }
 
-        fun bgTask(state: TaskState) =
-            BackgroundTask(
-                id = "b1",
-                type = "local_bash",
-                kind = TaskKind.Command,
-                description = "dev server",
-                command = "npm run dev",
-                agentType = null,
-                toolUseId = "toolu_bg1",
-                startedAt = 1_700_000_000_000L,
-                state = state,
-            )
-
-        conv.core { it.copy(process = true, tasks = listOf(bgTask(TaskState.Running))) }
+        conv.core { it.copy(process = true) }
         fun bgWork(live: Boolean) =
             WorkItem(
                 id = "w-bg",
@@ -377,7 +361,6 @@ class LiveCommandOutputTest : ComposeUiTest() {
 
         // 核心在后台任务结束后清掉 live_output，卡片自动退订
         transport.clearCalls()
-        conv.core { it.copy(tasks = listOf(bgTask(TaskState.Completed))) }
         runtime.showChat("后台命令卡片", listOf(UserItem("u1", "启动服务"), bgWork(live = false)))
         settle(runtime)
         assertEquals(listOf(WatchCall(false, "toolu_bg1")), outputWatchCalls(transport))

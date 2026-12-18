@@ -129,36 +129,105 @@ func (c *Conversation) syncLiveOutputSteps() {
 	if c.r == nil {
 		return
 	}
-	alive := c.proc != nil
-	var activeBg map[string]bool
-	if alive {
-		for _, t := range c.tasks.Tasks() {
-			if t.State != tasks.StateRunning || !t.Readable() {
-				continue
-			}
-			if activeBg == nil {
-				activeBg = map[string]bool{}
-			}
-			if t.ID != "" {
-				activeBg[t.ID] = true
-			}
-			if t.ToolUseID != "" {
-				activeBg[t.ToolUseID] = true
+	if c.liveOutputReducer != c.r {
+		c.liveOutputReducer = c.r
+		c.liveOutputActive = nil
+		c.liveOutputRev = nil
+	}
+	if c.proc == nil {
+		for s, it := range c.liveOutputActive {
+			oldRev := it.Rev()
+			it.SetStepLiveOutput(s, false)
+			if c.liveOutputRev != nil {
+				if prev, ok := c.liveOutputRev[it]; ok && prev == oldRev {
+					c.liveOutputRev[it] = it.Rev()
+				}
 			}
 		}
+		clear(c.liveOutputActive)
+		return
 	}
+
+	var activeBg map[string]bool
+	c.tasks.ForEachRunningReadable(func(id, toolUseID string) {
+		if activeBg == nil {
+			activeBg = map[string]bool{}
+		}
+		if id != "" {
+			activeBg[id] = true
+		}
+		if toolUseID != "" {
+			activeBg[toolUseID] = true
+		}
+	})
+
+	setLive := func(it *transcript.Item, s *transcript.Step, want bool) {
+		it.SetStepLiveOutput(s, want)
+		if want {
+			if c.liveOutputActive == nil {
+				c.liveOutputActive = map[*transcript.Step]*transcript.Item{}
+			}
+			c.liveOutputActive[s] = it
+		} else {
+			delete(c.liveOutputActive, s)
+		}
+	}
+	wantLive := func(s *transcript.Step) bool {
+		return s.ID != "" &&
+			((s.Status == transcript.ToolRunning && transcript.IsCommandTool(s.Name)) || activeBg[s.ID])
+	}
+	advanceIfUnchanged := func(it *transcript.Item, oldRev int) {
+		if c.liveOutputRev == nil {
+			return
+		}
+		if prev, ok := c.liveOutputRev[it]; ok && prev == oldRev {
+			c.liveOutputRev[it] = it.Rev()
+		}
+	}
+
+	// 先复核当前已置位的步骤（进程在但命令已结束或后台任务已退出时即时清回 false）。
+	for s, it := range c.liveOutputActive {
+		oldRev := it.Rev()
+		setLive(it, s, wantLive(s))
+		advanceIfUnchanged(it, oldRev)
+	}
+
+	// 再把新近进入可读后台任务列表的步骤置位；若未进 r.tools 索引（如合成历史项）则退回全量扫一次。
+	needFullScan := false
+	for id := range activeBg {
+		it, s, ok := c.r.ToolStep(id)
+		if !ok {
+			needFullScan = true
+			continue
+		}
+		if s.Kind != transcript.StepTool {
+			continue
+		}
+		oldRev := it.Rev()
+		setLive(it, s, true)
+		advanceIfUnchanged(it, oldRev)
+	}
+
+	// 仅扫描新增或版本已变化的工作组条目，跳过未变动历史项。
 	for _, it := range c.r.Items {
 		if it.Kind != transcript.KindWork {
 			continue
+		}
+		if !needFullScan && c.liveOutputRev != nil {
+			if rev, ok := c.liveOutputRev[it]; ok && rev == it.Rev() {
+				continue
+			}
 		}
 		for _, s := range it.Steps {
 			if s.Kind != transcript.StepTool {
 				continue
 			}
-			want := alive && s.ID != "" &&
-				((s.Status == transcript.ToolRunning && transcript.IsCommandTool(s.Name)) || activeBg[s.ID])
-			it.SetStepLiveOutput(s, want)
+			setLive(it, s, wantLive(s))
 		}
+		if c.liveOutputRev == nil {
+			c.liveOutputRev = map[*transcript.Item]int{}
+		}
+		c.liveOutputRev[it] = it.Rev()
 	}
 }
 

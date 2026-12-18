@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -184,13 +183,7 @@ func New() *Chat {
 	ch.answer.CodeBlock = CodeBlockHandler(&ch.answer, ch.wrapLines, ch.setWrapLines)
 	ch.thinking.CodeBlock = CodeBlockHandler(&ch.thinking, ch.wrapLines, ch.setWrapLines)
 	onLink := func(raw string) {
-		if id, ok := sessionproto.ParseConversationURL(raw); ok {
-			if ch.OpenConversation != nil {
-				ch.OpenConversation(id)
-			}
-			return
-		}
-		openMarkdownLinkAt(raw, ch.OnOpenFile, ch.OnOpenFileAt, ch.OpenLink)
+		openMarkdownLinkAt(raw, ch.OnOpenFile, ch.OnOpenFileAt, ch.OpenConversation, ch.OpenLink)
 	}
 	ch.answer.OnLink = onLink
 	ch.thinking.OnLink = onLink

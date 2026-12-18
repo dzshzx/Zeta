@@ -1,6 +1,7 @@
 package chatview
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -121,7 +122,7 @@ func TestStepDetailFilePathAlignment(t *testing.T) {
 			Kind:   items.Tool,
 			ID:     "s-read",
 			Name:   "Read",
-			Input:  map[string]any{"file_path": "/workspace/src/app.go"},
+			Input:  json.RawMessage(`{"file_path":"/workspace/src/app.go"}`),
 			Status: items.ToolSuccess,
 			Result: "package main",
 			Icon:   "file",

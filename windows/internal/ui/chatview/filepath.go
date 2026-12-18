@@ -22,10 +22,10 @@ func OpenMarkdownLink(raw string, fallback func(string)) {
 // 未提供时保持直接复制文件路径；conversation: 协议留给会话跳转不走外部浏览器；
 // 其余交给 fallback，未给 fallback 时仅对 ui.SafeToOpen 放行的安全网址（http、https、mailto）调用系统打开。
 func OpenMarkdownLinkWith(raw string, onOpenFile, fallback func(string)) {
-	openMarkdownLinkAt(raw, onOpenFile, nil, fallback)
+	openMarkdownLinkAt(raw, onOpenFile, nil, nil, fallback)
 }
 
-func openMarkdownLinkAt(raw string, onOpenFile func(string), openAt func(string, int), fallback func(string)) {
+func openMarkdownLinkAt(raw string, onOpenFile func(string), openAt func(string, int), openConversation, fallback func(string)) {
 	if path, ok := hostlink.FileURLPath(raw); ok {
 		// 单行与范围链接都定位到起始行。路径复制仍丢弃锚点。
 		if _, frag, found := strings.Cut(raw, "#L"); found && openAt != nil {
@@ -41,6 +41,12 @@ func openMarkdownLinkAt(raw string, onOpenFile func(string), openAt func(string,
 			return
 		}
 		CopyFilePath(path)
+		return
+	}
+	if id, ok := sessionproto.ParseConversationURL(raw); ok {
+		if openConversation != nil {
+			openConversation(id)
+		}
 		return
 	}
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(raw)), "conversation:") {
