@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 var runClaudePluginCmd = defaultRunClaudePluginCmd
@@ -87,12 +88,18 @@ func (s *Store) claudePluginOp(ctx context.Context, verb, arg string, emptyErr e
 	if arg == "" {
 		return nil, emptyErr
 	}
+	if !isValidPluginCLIArg(arg) {
+		return nil, locales.Err("cfgSkillBadName")
+	}
 	if verb == "update" {
 		if i := strings.LastIndexByte(arg, '@'); i >= 0 {
-			if marketplace := strings.TrimSpace(arg[i+1:]); marketplace != "" {
-				if _, err := runClaudePluginCmd(ctx, s.Home(), "marketplace", "update", marketplace); err != nil {
-					return nil, err
-				}
+			marketplace := arg[i+1:]
+			if strings.TrimSpace(marketplace) != marketplace || !isValidPluginCLIArg(marketplace) {
+				return nil, locales.Err("cfgSkillBadName")
+			}
+			// 内置市场无需也不支持远端刷新；其余市场刷新失败时不阻断后续 plugin update（本地/离线市场仍可直接更新）。
+			if !strings.EqualFold(marketplace, "builtin") {
+				_, _ = runClaudePluginCmd(ctx, s.Home(), "marketplace", "update", marketplace)
 			}
 		}
 		if _, err := runClaudePluginCmd(ctx, s.Home(), "update", "--yes", arg); err != nil {
