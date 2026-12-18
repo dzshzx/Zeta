@@ -32,13 +32,32 @@ internal object BrowserScripts {
             }
         }
 
-    /** 在元素 [id]（没给就是当前焦点）里输入 [text]，替换原有内容；下拉框按选项文字选。[submit]：再按回车提交。 */
-    fun type(id: Int?, text: String, submit: Boolean): String =
-        run(TYPE) {
+    /**
+     * 输入分几步走，步与步之间要让页面喘口气：富文本编辑器要等 selectionchange 才认选区，受控的输入框（React 这类）下一拍才决定留不留改动。
+     *
+     * 第一步：找到元素 [id]（没给就是当前焦点）对应的输入框，聚焦并选中全部内容。下拉框和日期、颜色这类定了格式的框当场填好。
+     */
+    fun typeStart(id: Int?, text: String): String =
+        run(TYPE_START) {
             if (id != null) put("id", id)
             put("text", text)
-            put("submit", submit)
         }
+
+    /** 第二步：像键盘那样用 [text] 换掉选中的内容，页面自己的格式化、校验照常起作用。 */
+    fun typeInsert(text: String): String = run(TYPE_INSERT) { put("text", text) }
+
+    /** 第三步：看输入进去没有。内容一点没变时换个办法再填一次（`retried`），隔一会儿要再看一遍。 */
+    fun typeCheck(text: String, retry: Boolean): String =
+        run(TYPE_CHECK) {
+            put("text", text)
+            put("retry", retry)
+        }
+
+    /** 最后一步：报 change 事件；[submit] 时再按回车提交。 */
+    fun typeFinish(submit: Boolean): String = run(TYPE_FINISH) { put("submit", submit) }
+
+    /** 把页面排版的宽度固定成 [width] 个 CSS 像素，页面自己写的 viewport 也改掉；后加进来的由它盯着改到加载完。重复执行没有关系。 */
+    fun fixWidth(width: Int): String = run(FIX_WIDTH) { put("width", width) }
 
     /** 向上、向下滚大半屏；给了 [id] 就把那个元素滚到视口中间。 */
     fun scroll(id: Int?, down: Boolean): String =
@@ -107,6 +126,21 @@ function hiddenControl(label) {
   var r = c.getBoundingClientRect();
   return (!vis(c) || r.width < 4 || r.height < 4) ? c : null;
 }
+function plain(el) { return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'; }
+function isField(el) {
+  if (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
+  return el.tagName === 'INPUT' && !/^(checkbox|radio|submit|button|reset|file|image|hidden)$/i.test(el.type || '');
+}
+function secret(el) {
+  return el.tagName === 'INPUT' && (el.type === 'password' || /(current|new)-password/.test(el.autocomplete || ''));
+}
+// 绕过框架挂在元素上的 value，它才看得出值变了
+function setValue(el, v) {
+  var proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
+  el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: v }));
+}
+function contentOf(el) { return plain(el) ? el.value : textOf(el); }
 function info(el, r) {
   var tag = el.tagName.toLowerCase(), type = (el.getAttribute('type') || '').toLowerCase();
   var o = { id: idOf(el), tag: tag, name: nameOf(el), top: Math.round(r.top), bottom: Math.round(r.bottom) };
@@ -128,7 +162,7 @@ function info(el, r) {
   if (tag === 'input' || tag === 'textarea') {
     if (el.placeholder) o.placeholder = clean(el.placeholder, 80);
     if (type === 'checkbox' || type === 'radio') o.checked = !!el.checked;
-    else if (type === 'password') o.value = el.value ? '••••' : '';
+    else if (secret(el)) o.value = el.value ? '••••' : '';
     else if (type !== 'submit' && type !== 'button' && type !== 'reset') o.value = clean(el.value, 80);
   }
   if (tag === 'select') {
@@ -262,18 +296,27 @@ el.click();
 return JSON.stringify({ ok: true, what: describe(el), covered: covered });
 """
 
-    private const val TYPE =
+    private const val TYPE_START =
         """
 var el = A.id != null ? find(A.id) : document.activeElement;
 if (!el || el === document.body || el === document.documentElement) return JSON.stringify({ error: A.id != null ? 'gone' : 'nofocus' });
-var tag = el.tagName;
+if (!isField(el)) {
+  // 外壳（label、组合框、搜索框的外层）：用它里面的输入框
+  var inner = el.tagName === 'LABEL' && el.control && isField(el.control) ? el.control : null;
+  var found = inner ? [] : el.querySelectorAll('input,textarea,select,[contenteditable]');
+  for (var n = 0; n < found.length && !inner; n++) if (isField(found[n]) && vis(found[n])) inner = found[n];
+  if (!inner) return JSON.stringify({ error: 'noteditable', what: describe(el) });
+  el = inner;
+}
+if (el.matches(':disabled') || el.readOnly) return JSON.stringify({ error: 'readonly', what: describe(el) });
+var tag = el.tagName, i;
 if (tag === 'SELECT') {
-  var want = String(A.text).trim().toLowerCase(), pick = -1, i;
+  var want = String(A.text).trim().toLowerCase(), pick = -1;
   for (i = 0; i < el.options.length; i++) {
     var op = el.options[i];
     if (op.text.trim().toLowerCase() === want || String(op.value).toLowerCase() === want) { pick = i; break; }
   }
-  if (pick < 0) for (i = 0; i < el.options.length; i++) {
+  if (pick < 0 && want) for (i = 0; i < el.options.length; i++) {
     if (el.options[i].text.toLowerCase().indexOf(want) >= 0) { pick = i; break; }
   }
   if (pick < 0) {
@@ -286,33 +329,79 @@ if (tag === 'SELECT') {
   el.dispatchEvent(new Event('change', { bubbles: true }));
   return JSON.stringify({ ok: true, what: describe(el), selected: clean(el.options[pick].text, 60) });
 }
-var editable = el.isContentEditable || tag === 'TEXTAREA' ||
-  (tag === 'INPUT' && !/^(checkbox|radio|submit|button|reset|file|image|hidden|range|color)$/i.test(el.type || ''));
-if (!editable) return JSON.stringify({ error: 'noteditable', what: describe(el) });
-if (el.disabled || el.readOnly) return JSON.stringify({ error: 'readonly', what: describe(el) });
 el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
 el.focus();
-var done = false;
-try {
-  if (el.isContentEditable && tag !== 'INPUT' && tag !== 'TEXTAREA') {
-    var sel = window.getSelection(), rg = document.createRange();
-    rg.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(rg);
-  } else {
-    el.select();
+// 有的页面一聚焦就换上真正的输入框
+var now = document.activeElement;
+if (now && now !== el && now !== document.body && isField(now) && now.tagName !== 'SELECT' && (!el.isConnected || el.contains(now))) el = now;
+var Z = state();
+Z.typing = { el: el, before: contentOf(el) };
+if (tag === 'INPUT' && /^(date|time|datetime-local|month|week|color|range)$/i.test(el.type)) {
+  var old = el.value;
+  setValue(el, A.text);
+  var kept = el.type === 'range' ? Number(el.value) === Number(A.text) : el.value.toLowerCase() === String(A.text).toLowerCase();
+  if (!kept && !(el.type !== 'range' && el.value && el.value.indexOf(A.text) === 0)) {
+    var got = el.value;
+    setValue(el, old);
+    return JSON.stringify({ error: 'format', type: el.type, got: got, min: el.min, max: el.max, step: el.step, what: describe(el) });
   }
-  done = A.text === '' ? document.execCommand('delete', false) : document.execCommand('insertText', false, A.text);
-} catch (e) { done = false; }
-var now = (el.isContentEditable && tag !== 'INPUT' && tag !== 'TEXTAREA') ? textOf(el) : el.value;
-if (!done || now !== A.text) {
-  if (el.isContentEditable && tag !== 'INPUT' && tag !== 'TEXTAREA') {
-    el.textContent = A.text;
-  } else {
-    var proto = tag === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    var d = Object.getOwnPropertyDescriptor(proto, 'value');
-    if (d && d.set) d.set.call(el, A.text); else el.value = A.text;
-  }
-  el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: A.text }));
+  return JSON.stringify({ ok: true, what: describe(el), fixed: true });
 }
+if (plain(el)) el.select();
+else {
+  var sel = window.getSelection(), rg = document.createRange();
+  rg.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(rg);
+}
+return JSON.stringify({ ok: true, what: describe(el), secret: secret(el) });
+"""
+
+    private const val TYPE_INSERT =
+        """
+var T = state().typing;
+if (!T || !T.el.isConnected) return JSON.stringify({ error: 'lost' });
+try {
+  if (A.text === '') document.execCommand('delete', false);
+  else document.execCommand('insertText', false, A.text);
+} catch (e) {}
+return JSON.stringify({ ok: true });
+"""
+
+    private const val TYPE_CHECK =
+        """
+var T = state().typing, el = T && T.el;
+if (el && !el.isConnected) {
+  // 页面重画时换掉了这个输入框，焦点通常在新的那个上
+  var a = document.activeElement;
+  el = a && isField(a) ? (T.el = a) : null;
+}
+if (!el) return JSON.stringify({ error: 'lost' });
+function flat(v) { return String(v).replace(/\s+/g, ' ').trim(); }
+var now = contentOf(el), same = plain(el) ? now === A.text : flat(now) === flat(A.text);
+// 只差空格、横线这些的是页面自己排的格式（卡号、电话），算输进去了
+function bare(v) { return String(v).replace(/[^\p{L}\p{N}]+/gu, ''); }
+var unchanged = !same && now === T.before && !(bare(A.text) && bare(now) === bare(A.text));
+if (unchanged && A.retry) {
+  if (plain(el)) setValue(el, A.text);
+  else {
+    // 编辑器自己管内容、不认直接插字：当成粘贴交给它；它不处理才直接改
+    var data = new DataTransfer();
+    data.setData('text/plain', A.text);
+    var ignored = el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    if (ignored && contentOf(el) === T.before) {
+      el.textContent = A.text;
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: A.text }));
+    }
+  }
+  return JSON.stringify({ ok: true, retried: true });
+}
+return JSON.stringify({ ok: true, same: same, unchanged: unchanged, length: now.length, value: secret(el) ? '' : clean(now, 200), secret: secret(el), what: describe(el) });
+"""
+
+    private const val TYPE_FINISH =
+        """
+var T = state().typing, el = T && T.el;
+state().typing = null;
+if (!el || !el.isConnected) return JSON.stringify({ error: 'lost' });
 el.dispatchEvent(new Event('change', { bubbles: true }));
 var submitted = false;
 if (A.submit) {
@@ -320,13 +409,35 @@ if (A.submit) {
   var go = el.dispatchEvent(new KeyboardEvent('keydown', k));
   go = el.dispatchEvent(new KeyboardEvent('keypress', k)) && go;
   el.dispatchEvent(new KeyboardEvent('keyup', k));
-  var form = tag === 'TEXTAREA' ? null : (el.form || (el.closest && el.closest('form')));
+  var form = el.tagName === 'TEXTAREA' ? null : (el.form || (el.closest && el.closest('form')));
   if (go && form) {
     if (form.requestSubmit) form.requestSubmit(); else form.submit();
     submitted = true;
   }
 }
-return JSON.stringify({ ok: true, what: describe(el), submitted: submitted });
+return JSON.stringify({ ok: true, submitted: submitted });
+"""
+
+    private const val FIX_WIDTH =
+        """
+var want = 'width=' + A.width;
+function fix() {
+  var all = document.querySelectorAll('meta[name=viewport i]');
+  for (var i = 0; i < all.length; i++) if (all[i].content !== want) all[i].content = want;
+  if (!all.length && document.head) {
+    var m = document.createElement('meta');
+    m.name = 'viewport'; m.content = want;
+    document.head.appendChild(m);
+  }
+}
+fix();
+if (document.readyState !== 'complete' && !window.__zetaWidth) {
+  window.__zetaWidth = true;
+  var watch = new MutationObserver(fix);
+  watch.observe(document.documentElement, { childList: true, subtree: true });
+  window.addEventListener('load', function () { fix(); watch.disconnect(); }, { once: true });
+}
+return JSON.stringify({ ok: true });
 """
 
     private const val SCROLL =

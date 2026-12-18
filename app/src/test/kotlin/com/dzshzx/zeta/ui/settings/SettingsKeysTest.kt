@@ -44,6 +44,7 @@ class SettingsKeysTest {
         mapOf(
             "setPhoneTools" to false,
             "setAgentDisplay" to false,
+            "setBrowserDesktop" to false,
             "setCapsuleSpot" to "1.0,0.4,true",
             "setMutedApps" to setOf("com.example.music=allow"),
             "setAutoReadAnswers" to true,

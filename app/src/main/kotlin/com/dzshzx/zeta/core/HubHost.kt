@@ -76,7 +76,8 @@ internal constructor(
     private val attachHubBridge: Boolean,
     private val startAndroidServices: Boolean = true,
     private val transportOverride: HubTransport? = null,
-    private val releaseIdleBrowser: () -> Unit = AgentBrowser::releaseIfIdleNow,
+    private val browserScreenOff: () -> Unit = AgentBrowser::screenOff,
+    private val browserScreenOn: () -> Unit = AgentBrowser::screenBack,
     private val activityDisplay: (Activity) -> Display? = {
         runCatching { it.display }.getOrNull()
     },
@@ -376,7 +377,7 @@ internal constructor(
 
     private fun handleScreenOff() {
         platformProvider().phoneHost.sleepIdleScreens()
-        releaseIdleBrowser()
+        browserScreenOff()
         if (hasInteractiveSecondaryActivity()) {
             silentState = false
             cancelLockGrace()
@@ -421,6 +422,7 @@ internal constructor(
     }
 
     private fun handleScreenOnOrUnlocked(isUserPresent: Boolean) {
+        browserScreenOn()
         if (!isUserPresent && !isUiInteractive(screenInteractive = true)) {
             return
         }

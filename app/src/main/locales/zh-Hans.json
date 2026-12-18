@@ -4945,6 +4945,18 @@
   "@browserHandBack": {
     "description": "浏览器页下方条上的按钮：用户操作完，让 Claude 接着做。"
   },
+  "browserGo": "前往",
+  "@browserGo": {
+    "description": "地址栏编辑时末尾箭头按钮的无障碍说明：打开输入的网址或搜索。"
+  },
+  "browserDesktopSite": "桌面版网页",
+  "@browserDesktopSite": {
+    "description": "浏览器页右上菜单里的开关，也是设置备份里这一项的名字：打勾时按电脑浏览器的样子打开网页。"
+  },
+  "browserOpenExternal": "用其他浏览器打开",
+  "@browserOpenExternal": {
+    "description": "浏览器页右上菜单里的一项：把当前网址交给手机上的浏览器。"
+  },
   "browserAddressHint": "搜索或输入网址",
   "@browserAddressHint": {
     "description": "浏览器页地址栏的占位。"

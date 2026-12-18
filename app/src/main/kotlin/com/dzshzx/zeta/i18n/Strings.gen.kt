@@ -6448,6 +6448,27 @@ object Strings {
     fun browserHandBack(): String = catalog.say("browserHandBack")
 
     /**
+     * 「前往」
+     *
+     * 地址栏编辑时末尾箭头按钮的无障碍说明：打开输入的网址或搜索。
+     */
+    fun browserGo(): String = catalog.say("browserGo")
+
+    /**
+     * 「桌面版网页」
+     *
+     * 浏览器页右上菜单里的开关，也是设置备份里这一项的名字：打勾时按电脑浏览器的样子打开网页。
+     */
+    fun browserDesktopSite(): String = catalog.say("browserDesktopSite")
+
+    /**
+     * 「用其他浏览器打开」
+     *
+     * 浏览器页右上菜单里的一项：把当前网址交给手机上的浏览器。
+     */
+    fun browserOpenExternal(): String = catalog.say("browserOpenExternal")
+
+    /**
      * 「搜索或输入网址」
      *
      * 浏览器页地址栏的占位。

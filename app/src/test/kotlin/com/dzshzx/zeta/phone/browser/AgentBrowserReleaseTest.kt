@@ -54,7 +54,7 @@ class AgentBrowserReleaseTest : ComposeUiTest() {
     }
 
     private fun screenOff() {
-        AgentBrowser.releaseIfIdleNow()
+        AgentBrowser.screenOff()
         idle(Duration.ZERO)
     }
 
@@ -138,6 +138,44 @@ class AgentBrowserReleaseTest : ComposeUiTest() {
 
         idle(IDLE)
         assertFalse("停在后台时排的计时不该留到回来以后", shadowOf(shown).wasDestroyCalled())
+    }
+
+    @Test
+    fun screenOffRestsTheOffscreenPageUntilTheNextUse() {
+        val container = FrameLayout(app)
+        AgentBrowser.attach(container, app)
+        val web = container.getChildAt(0) as WebView
+        shadowOf(web).pushEntryToHistory(PAGE)
+        AgentBrowser.detach(container)
+
+        screenOff()
+        assertFalse("息屏只是歇下，不该收掉", shadowOf(web).wasDestroyCalled())
+        assertTrue("息屏后网页应当停下", shadowOf(web).wasOnPauseCalled())
+
+        AgentBrowser.screenBack()
+        idle(Duration.ZERO)
+        assertFalse("亮屏本身不用网页接着跑", shadowOf(web).wasOnResumeCalled())
+
+        AgentBrowser.attach(container, app)
+        assertSame("没到闲置上限，还是原来那个页面", web, container.getChildAt(0))
+        assertTrue("用到时接着跑", shadowOf(web).wasOnResumeCalled())
+    }
+
+    @Test
+    fun switchingLayoutRebuildsThePageWithTheOtherIdentity() {
+        val frame = openPage()
+        val desktop = shown
+        assertFalse("默认桌面版", "Android" in desktop.settings.userAgentString)
+        shadowOf(desktop).pushEntryToHistory(PAGE)
+
+        AgentBrowser.switchLayoutByUser(BrowserLayout.Mobile)
+        advanceUi(400)
+
+        assertNotSame("换布局要换一个新的 WebView，旧编号才不会对上", desktop, shown)
+        assertTrue(shadowOf(desktop).wasDestroyCalled())
+        assertSame(frame, shown.parent)
+        assertEquals("换了布局还是那个网页", PAGE, shown.url)
+        AgentBrowser.switchLayoutByUser(BrowserLayout.Desktop)
     }
 
     @Test

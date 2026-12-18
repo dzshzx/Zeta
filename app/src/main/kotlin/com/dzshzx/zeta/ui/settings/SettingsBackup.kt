@@ -106,6 +106,7 @@ internal object SettingsBackup {
             "autoReadAnswers" to boolPresentation(Strings::settingsHomeAutoRead),
             "phoneTools" to boolPresentation(Strings::settingsTitlePhone),
             "backgroundScreen" to boolPresentation(Strings::settingsPhoneAgentDisplay),
+            "browserDesktop" to boolPresentation(Strings::browserDesktopSite),
             "accessibilityGuard" to boolPresentation(Strings::settingsBackupAccessibilityGuard),
             "assistantHarness" to
                 optionalPresentation(

@@ -530,6 +530,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigationevent)
+    implementation(libs.androidx.webkit)
     implementation(libs.intellij.markdown)
     implementation(libs.ratex.android)
     implementation(libs.androidsvg.aar)

@@ -47,7 +47,7 @@ class HubHostScreenOffTest {
         label: String,
         attachHubBridge: Boolean = false,
         transportOverride: HubTransport? = null,
-        releaseIdleBrowser: () -> Unit = {},
+        browserScreenOff: () -> Unit = {},
         activityDisplay: (Activity) -> Display? = { null },
     ): Pair<ZetaRuntime, HubHost> {
         val key = SshKey.generate(label)
@@ -75,7 +75,7 @@ class HubHostScreenOffTest {
                     attachHubBridge = attachHubBridge,
                     startAndroidServices = true,
                     transportOverride = transportOverride,
-                    releaseIdleBrowser = releaseIdleBrowser,
+                    browserScreenOff = browserScreenOff,
                     activityDisplay = activityDisplay,
                 )
                 .also(hosts::add)
@@ -89,7 +89,7 @@ class HubHostScreenOffTest {
         val (runtime, host) =
             createTestHost(
                 label = "zeta-screen-off-test",
-                releaseIdleBrowser = { releaseCalls++ },
+                browserScreenOff = { releaseCalls++ },
             )
 
         val remote =
