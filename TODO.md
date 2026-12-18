@@ -44,6 +44,7 @@
 - [ ] **为工作流页在中枢拆分独立的扩展订阅目标，避免执行树看板与工作流页互拖 `watched_rev` 刷新。**（起点 `hub/chat/watch.go`）
 - [ ] **在 `codexstore` 内维护内存级父子路径索引以省去删会话时的磁盘回溯，并让 `Env.ForgetSession` 同步清理 Agy 与 Claude 缓存。**（起点 `helper/internal/harness/env.go`）
 - [ ] **为 `codexstore` 已缓存的 `.jsonl.zst` 子线程读取补充直返解析结果路径，避免命中缓存时仍做全文拷贝与二次校验。**（起点 `helper/codexstore/subagent.go`）
+- [ ] **`codexbridge` 在开轮时透出原生 `turn_id` 生命周期事件，由 `conv` 直接绑定用户消息轮次标识并移除经 `usage.Tracker` 反向回传。**（起点 `helper/codexbridge/stream.go`）
 
 ### 跨端界面、侧栏与交互
 
@@ -66,6 +67,8 @@
 - [ ] **为 Android `ImageStore` 补充本地文件直读路径并优化 `HtmlPreviewPage` 主题切换复用现有 WebView，避免大图 Base64 内存放大与切主题重读磁盘。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ArchivePreviewPage.kt`）
 - [ ] **合并 Android 各文件预览页重复的加载、失败与重试流程。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/FilePreviewHost.kt`）
 - [ ] **将 Windows 产物文档图片缓存 `docImageCache` 统一收口到 `chatview.ImageStore`。**（起点 `windows/internal/ui/chatpage/filepreview.go`）
+- [ ] **将 `HubHost` 的亮息屏解锁广播与解锁提示收口到 `ScreenLock` 统一派发，消除双轨监听与监听出口重复。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/ScreenLock.kt`）
+- [ ] **Windows 端命令失败步骤展示结构化退出码（`Step.ExitCode`）并补齐对应本地化文案。**（起点 `windows/internal/ui/chatview/work.go`）
 
 ### 安全、配置与远端连接
 
