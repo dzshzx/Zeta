@@ -24,6 +24,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.browser.AgentBrowser
+import com.dzshzx.zeta.phone.browser.BrowserUrls
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.BackHandler
@@ -129,7 +130,7 @@ class BrowserBackHandlerTest : ComposeUiTest() {
         advanceUi(400)
         compose.onNode(hasSetTextAction()).assertTextEquals("")
         compose.onNodeWithContentDescription(Strings.browserClearAddress()).assertDoesNotExist()
-        compose.onNodeWithText(Strings.browserCancelEdit()).assertIsDisplayed().performClick()
+        compose.onNodeWithText(Strings.commonCancel()).assertIsDisplayed().performClick()
         advanceUi(400)
         compose.onNodeWithContentDescription(Strings.browserReload()).assertIsDisplayed()
 
@@ -142,7 +143,7 @@ class BrowserBackHandlerTest : ComposeUiTest() {
         advanceUi(400)
         compose.onNode(hasSetTextAction()).assertTextEquals("")
         compose.onNodeWithContentDescription(Strings.browserClearAddress()).assertDoesNotExist()
-        compose.onNodeWithText(Strings.browserCancelEdit()).assertIsDisplayed().performClick()
+        compose.onNodeWithText(Strings.commonCancel()).assertIsDisplayed().performClick()
         advanceUi(400)
         compose.onNodeWithContentDescription(Strings.browserReload()).assertIsDisplayed()
     }
@@ -159,12 +160,36 @@ class BrowserBackHandlerTest : ComposeUiTest() {
 
         compose.onNodeWithText("example.com").performClick()
         advanceUi(400)
-        compose.onNodeWithText(Strings.browserCancelEdit()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.commonCancel()).assertIsDisplayed()
 
         compose.onRoot().performTouchInput { click(Offset(centerX, height * 0.75f)) }
         advanceUi(400)
 
         assertFalse("编辑态点空白退出编辑不应触发用户接管", AgentBrowser.userControlling)
+        compose.onNodeWithContentDescription(Strings.browserReload()).assertIsDisplayed()
+    }
+
+    @Test
+    fun uppercaseAboutBlankIsTreatedAsBlankPage() {
+        assertTrue(BrowserUrls.isBlankPage("ABOUT:BLANK"))
+        assertTrue(BrowserUrls.isBlankPage("About:Blank"))
+        assertTrue(BrowserUrls.isBlankPage("   "))
+        assertFalse(BrowserUrls.isBlankPage("https://example.com"))
+
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                BrowserScreen(onExit = {}, url = "ABOUT:BLANK")
+            }
+        }
+        advanceUi(400)
+
+        compose.onNodeWithText(Strings.browserAddressHint()).performClick()
+        advanceUi(400)
+        compose.onNode(hasSetTextAction()).assertTextEquals("")
+        compose.onNodeWithContentDescription(Strings.browserClearAddress()).assertDoesNotExist()
+        compose.onNodeWithText(Strings.commonCancel()).assertIsDisplayed().performClick()
+        advanceUi(400)
         compose.onNodeWithContentDescription(Strings.browserReload()).assertIsDisplayed()
     }
 

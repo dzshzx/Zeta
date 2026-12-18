@@ -188,4 +188,9 @@ class CapsulePlacementTest {
             ),
         )
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun undockedEdgePeekIsRejected() {
+        CapsuleSpot(0.5f, 0.25f, docked = false, edgePeek = true)
+    }
 }

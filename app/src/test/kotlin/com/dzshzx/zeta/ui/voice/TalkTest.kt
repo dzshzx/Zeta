@@ -27,7 +27,6 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.BarButton
 import com.dzshzx.zeta.ui.chat.Composer
-import com.dzshzx.zeta.ui.chat.LocalComposerNarrow
 import com.dzshzx.zeta.ui.chat.composerToolGap
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -331,10 +330,8 @@ class TalkTest : ComposeUiTest() {
                             repeat(3) { i ->
                                 BarButton("工具$i", onClick = {}) {}
                             }
-                            if (!LocalComposerNarrow.current) {
-                                BarButton("负载", onClick = {}) {}
-                            }
                         },
+                        secondaryTools = listOf { BarButton("负载", onClick = {}) {} },
                     )
                 }
             }

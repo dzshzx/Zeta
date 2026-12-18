@@ -40,10 +40,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +88,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
@@ -527,16 +529,34 @@ private fun CapsuleCard(
             animationSpec = tween(120, easing = FastOutSlowInEasing),
             label = "capsule_peek_hint",
         )
-    // 折叠态公共层只订阅一次缩略帧，供 MicroLens 与 SideMiniPipCard 共享，避免交叉溶解期间双订阅。
+    // 折叠态公共层只订阅一次缩略帧，供 MicroLens 与 SideMiniPipCard 共享，避免交叉溶解期间双订阅；
+    // 展开或关屏时立即停止 LiveFrames 采集，仅保留最后一次非空静态快照供 HeaderTrailing.Lens 完成 80ms 淡出。
+    val cachedFrame = remember(focus) { mutableStateOf<VirtualScreen.Frame?>(null) }
+    val cachedAsleep = remember(focus) { mutableStateOf(false) }
+    val cachedThumbnail =
+        remember(cachedFrame, cachedAsleep) { ThumbnailFeed(cachedFrame, cachedAsleep) }
     val thumbnail: ThumbnailFeed? =
         if (screen != null && !expanded) {
             LiveFrames(screen, FrameRate.Thumbnail)
-            val frame = screen.frames.collectAsState()
-            val asleep = screen.asleep.collectAsState()
-            remember(frame, asleep) { ThumbnailFeed(frame, asleep) }
+            val frame =
+                screen.frames.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
+            val asleep =
+                screen.asleep.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
+            remember(frame, asleep) { ThumbnailFeed(frame, asleep) }.also { feed ->
+                DisposableEffect(feed) {
+                    onDispose {
+                        val last = frame.value
+                        if (last != null) {
+                            cachedFrame.value = last
+                            cachedAsleep.value = asleep.value
+                        }
+                    }
+                }
+            }
         } else {
             null
         }
+    val lensThumbnail = thumbnail ?: cachedThumbnail
     val onMeasureHome =
         remember(density, controls) {
             { wPx: Int, hPx: Int ->
@@ -638,6 +658,7 @@ private fun CapsuleCard(
                     step = step,
                     hasScreen = hasScreen,
                     thumbnail = thumbnail,
+                    lensThumbnail = lensThumbnail,
                     touch = touch,
                     accent = accent,
                     morph = morph,
@@ -656,7 +677,7 @@ private fun CapsuleCard(
                     step = step,
                     expanded = expanded,
                     hasScreen = hasScreen,
-                    thumbnail = thumbnail,
+                    thumbnail = lensThumbnail,
                     touch = touch,
                     accent = accent,
                     collapsedWidth = collapsedWidth,
@@ -692,6 +713,7 @@ private fun MorphingCollapsedSurface(
     step: String,
     hasScreen: Boolean,
     thumbnail: ThumbnailFeed?,
+    lensThumbnail: ThumbnailFeed,
     touch: State<TouchMark?>,
     accent: State<Color>,
     morph: State<Float>,
@@ -771,7 +793,7 @@ private fun MorphingCollapsedSurface(
                     step = step,
                     expanded = false,
                     hasScreen = hasScreen,
-                    thumbnail = thumbnail,
+                    thumbnail = lensThumbnail,
                     touch = touch,
                     accent = accent,
                     collapsedWidth = collapsedWidth,

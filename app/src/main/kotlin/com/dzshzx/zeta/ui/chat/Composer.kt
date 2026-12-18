@@ -33,10 +33,8 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,8 +51,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.MultiContentMeasurePolicy
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
@@ -130,8 +127,8 @@ fun permissionModeLabel(mode: String, harness: String? = null): String =
     Harnesses.permissionModeLabel(mode, harness)
 
 /**
- * 输入卡片：圆角面板里是输入框，下面是底栏：左边附件键和 [tools]，右边是麦克风键（有 [talk] 时）和圆形发送/停止键，空出来的地方在中间。
- * 底栏只放定宽的图标按钮（[BarButton]、[BarMenuButton]），间距在这里统一给，窄屏也不会挤。
+ * 输入卡片：圆角面板里是输入框，下面是底栏：左边附件键和 [tools]（宽度富余时附带 [secondaryTools]），右边是麦克风键（有 [talk]
+ * 时）和圆形发送/停止键，空出来的地方在中间。底栏只放定宽的图标按钮（[BarButton]、[BarMenuButton]），间距在这里统一给，窄屏也不会挤。
  */
 @Composable
 fun Composer(
@@ -153,6 +150,7 @@ fun Composer(
     slash: ComposerSlashState = ComposerSlashState(),
     onPickSlash: (String) -> Unit = {},
     tools: @Composable () -> Unit = {},
+    secondaryTools: List<@Composable () -> Unit> = emptyList(),
     talk: Talk? = null,
     focus: FocusRequester = remember { FocusRequester() },
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
@@ -217,6 +215,7 @@ fun Composer(
                     enabled = enabled,
                     attachEntries = attachEntries,
                     tools = tools,
+                    secondaryTools = secondaryTools,
                     talk = talk,
                     onSend = onSend,
                     onStop = onStop,
@@ -224,50 +223,6 @@ fun Composer(
             }
         }
     }
-}
-
-internal data class ActionRowFit(
-    val narrow: Boolean = false,
-    val fullToolCount: Int = 0,
-    val narrowToolCount: Int = -1,
-)
-
-private class FitHolder(var value: ActionRowFit = ActionRowFit())
-
-internal fun resolveActionRowFit(
-    current: ActionRowFit,
-    bounded: Boolean,
-    maxWidth: Dp,
-    fixedCount: Int,
-    toolCount: Int,
-): Pair<ActionRowFit, Dp> {
-    if (!bounded) return ActionRowFit() to ComposerToolGap
-    val currentGap = composerToolGap(maxWidth, fixedCount + toolCount)
-    val gap = currentGap ?: ComposerToolGapLeast
-    if (!current.narrow) {
-        val nextFit =
-            if (currentGap != null) ActionRowFit()
-            else ActionRowFit(narrow = true, fullToolCount = toolCount, narrowToolCount = -1)
-        return nextFit to gap
-    }
-    val settled = current.narrowToolCount >= 0
-    val nextFullToolCount =
-        if (settled && toolCount > current.narrowToolCount) {
-            current.fullToolCount + (toolCount - current.narrowToolCount)
-        } else {
-            current.fullToolCount
-        }
-    if (
-        composerToolGap(maxWidth, fixedCount + nextFullToolCount) != null ||
-            (settled && toolCount < current.narrowToolCount)
-    ) {
-        return ActionRowFit() to gap
-    }
-    return ActionRowFit(
-        narrow = true,
-        fullToolCount = nextFullToolCount,
-        narrowToolCount = toolCount,
-    ) to gap
 }
 
 @Composable
@@ -278,12 +233,11 @@ private fun ComposerActionRow(
     enabled: Boolean,
     attachEntries: List<MenuEntry>,
     tools: @Composable () -> Unit,
+    secondaryTools: List<@Composable () -> Unit>,
     talk: Talk?,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
 ) {
-    val fitHolder = remember { FitHolder() }
-    var narrow by remember { mutableStateOf(false) }
     val attachContent: @Composable () -> Unit = {
         BarMenuButton(
             description = Strings.composerAttach(),
@@ -292,11 +246,6 @@ private fun ComposerActionRow(
         ) {
             Icon(imageVector = ZetaIcons.Plus, contentDescription = null)
         }
-    }
-    // 固定放在单一槽位内，仅通过 Snapshot 状态切换 LocalComposerNarrow，
-    // 避免跨宽度阈值时销毁重建工具按钮、关掉正在打开的菜单或丢失局部 remember 状态。
-    val toolsContent: @Composable () -> Unit = {
-        CompositionLocalProvider(LocalComposerNarrow provides narrow, content = tools)
     }
     val trailingContent: @Composable () -> Unit = {
         if (talk != null) MicButton(talk, enabled)
@@ -309,69 +258,86 @@ private fun ComposerActionRow(
             onStop = onStop,
         )
     }
-    val measurePolicy = remember {
-        MultiContentMeasurePolicy { measurables, constraints ->
-            val attachMeasurables = measurables[0]
-            val toolMeasurables = measurables[1]
-            val trailingMeasurables = measurables[2]
-            val bounded = constraints.hasBoundedWidth
-            val maxWidthDp = if (bounded) constraints.maxWidth.toDp() else Dp.Infinity
-            val fixedCount = attachMeasurables.size + trailingMeasurables.size
-            val (nextFit, gapDp) =
-                resolveActionRowFit(
-                    current = fitHolder.value,
-                    bounded = bounded,
-                    maxWidth = maxWidthDp,
-                    fixedCount = fixedCount,
-                    toolCount = toolMeasurables.size,
-                )
-            val gapPx = gapDp.roundToPx()
-            val loose = constraints.copy(minWidth = 0, minHeight = 0)
-            val attachPlaceables = attachMeasurables.map { it.measure(loose) }
-            val toolPlaceables = toolMeasurables.map { it.measure(loose) }
-            val trailingPlaceables = trailingMeasurables.map { it.measure(loose) }
-            val totalCount = attachPlaceables.size + toolPlaceables.size + trailingPlaceables.size
-            val rowHeight =
-                maxOf(
-                    attachPlaceables.maxOfOrNull { it.height } ?: 0,
-                    toolPlaceables.maxOfOrNull { it.height } ?: 0,
-                    trailingPlaceables.maxOfOrNull { it.height } ?: 0,
-                )
-            val totalWidth =
-                attachPlaceables.sumOf { it.width } +
-                    toolPlaceables.sumOf { it.width } +
-                    trailingPlaceables.sumOf { it.width } +
-                    gapPx * (totalCount - 1).coerceAtLeast(0)
-            val layoutWidth =
-                if (bounded) constraints.maxWidth
-                else totalWidth.coerceAtLeast(constraints.minWidth)
-            val layoutHeight = rowHeight.coerceAtLeast(constraints.minHeight)
-            val extra = if (bounded) (layoutWidth - totalWidth).coerceAtLeast(0) else 0
-            layout(layoutWidth, layoutHeight) {
-                fitHolder.value = nextFit
-                if (narrow != nextFit.narrow) narrow = nextFit.narrow
-                var x = 0
-                attachPlaceables.forEach { placeable ->
-                    placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
-                    x += placeable.width + gapPx
-                }
-                toolPlaceables.forEach { placeable ->
-                    placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
-                    x += placeable.width + gapPx
-                }
-                x += extra
-                trailingPlaceables.forEach { placeable ->
-                    placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
-                    x += placeable.width + gapPx
-                }
+    // 主槽位固定使用同一套 slotId，跨宽窄变化时不销毁重建主工具按钮或关闭已展开菜单；
+    // 次要工具仅在放得下时于同遍测量中 subcompose，避免 layout 阶段回写状态和首帧闪烁。
+    SubcomposeLayout(modifier = Modifier.fillMaxWidth().padding(top = 2.dp)) { constraints ->
+        val attachMeasurables = subcompose("attach", attachContent)
+        val toolMeasurables = subcompose("tools", tools)
+        val trailingMeasurables = subcompose("trailing", trailingContent)
+        val bounded = constraints.hasBoundedWidth
+        val maxWidthDp = if (bounded) constraints.maxWidth.toDp() else Dp.Infinity
+        val baseCount = attachMeasurables.size + toolMeasurables.size + trailingMeasurables.size
+        val secondaryGap =
+            if (bounded && secondaryTools.isNotEmpty()) {
+                composerToolGap(maxWidthDp, baseCount + secondaryTools.size)
+            } else {
+                ComposerToolGap
+            }
+        val showSecondary = secondaryTools.isNotEmpty() && (!bounded || secondaryGap != null)
+        val secondaryMeasurables =
+            if (showSecondary) {
+                subcompose("secondary") { secondaryTools.forEach { it() } }
+            } else {
+                emptyList()
+            }
+        val gapDp =
+            if (showSecondary) {
+                secondaryGap ?: ComposerToolGap
+            } else if (bounded) {
+                composerToolGap(maxWidthDp, baseCount) ?: ComposerToolGapLeast
+            } else {
+                ComposerToolGap
+            }
+        val gapPx = gapDp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val attachPlaceables = attachMeasurables.map { it.measure(loose) }
+        val toolPlaceables = toolMeasurables.map { it.measure(loose) }
+        val secondaryPlaceables = secondaryMeasurables.map { it.measure(loose) }
+        val trailingPlaceables = trailingMeasurables.map { it.measure(loose) }
+        val totalCount =
+            attachPlaceables.size +
+                toolPlaceables.size +
+                secondaryPlaceables.size +
+                trailingPlaceables.size
+        val rowHeight =
+            maxOf(
+                attachPlaceables.maxOfOrNull { it.height } ?: 0,
+                toolPlaceables.maxOfOrNull { it.height } ?: 0,
+                secondaryPlaceables.maxOfOrNull { it.height } ?: 0,
+                trailingPlaceables.maxOfOrNull { it.height } ?: 0,
+            )
+        val totalWidth =
+            attachPlaceables.sumOf { it.width } +
+                toolPlaceables.sumOf { it.width } +
+                secondaryPlaceables.sumOf { it.width } +
+                trailingPlaceables.sumOf { it.width } +
+                gapPx * (totalCount - 1).coerceAtLeast(0)
+        val layoutWidth =
+            if (bounded) constraints.maxWidth
+            else totalWidth.coerceAtLeast(constraints.minWidth)
+        val layoutHeight = rowHeight.coerceAtLeast(constraints.minHeight)
+        val extra = if (bounded) (layoutWidth - totalWidth).coerceAtLeast(0) else 0
+        layout(layoutWidth, layoutHeight) {
+            var x = 0
+            attachPlaceables.forEach { placeable ->
+                placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
+                x += placeable.width + gapPx
+            }
+            toolPlaceables.forEach { placeable ->
+                placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
+                x += placeable.width + gapPx
+            }
+            secondaryPlaceables.forEach { placeable ->
+                placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
+                x += placeable.width + gapPx
+            }
+            x += extra
+            trailingPlaceables.forEach { placeable ->
+                placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
+                x += placeable.width + gapPx
             }
         }
     }
-    Layout(
-        contents = listOf(attachContent, toolsContent, trailingContent),
-        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-        measurePolicy = measurePolicy,
-    )
 }
 
 private val ComposerToolGap = 6.dp
@@ -384,8 +350,6 @@ internal fun composerToolGap(width: Dp, buttons: Int): Dp? {
     val room = (width - IconButtonSize.Medium.box * buttons) / (buttons - 1)
     return room.coerceAtMost(ComposerToolGap).takeIf { it >= ComposerToolGapLeast }
 }
-
-internal val LocalComposerNarrow = compositionLocalOf { false }
 
 private fun hasSomethingToSend(
     enabled: Boolean,

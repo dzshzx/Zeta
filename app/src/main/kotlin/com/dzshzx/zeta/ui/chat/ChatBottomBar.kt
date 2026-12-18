@@ -317,9 +317,15 @@ private fun ConversationInput(
                             onSpeed = conversation::chooseSpeed,
                         )
                         UsageButton(conversation.usage, onClick = flow::openUsage)
-                        if (hasItems && !LocalComposerNarrow.current)
-                            HostCpuButton({ hostCpu.value }, onClick = flow::openHostCpu)
                     },
+                    secondaryTools =
+                        if (hasItems) {
+                            listOf {
+                                HostCpuButton({ hostCpu.value }, onClick = flow::openHostCpu)
+                            }
+                        } else {
+                            emptyList()
+                        },
                     talk = talk,
                     focus = composerFocus,
                 )

@@ -390,9 +390,18 @@ internal class SwipeIndicatorView(
                 lastSampledDistance = distance
             }
             // 第 1 遍：半透黑色对比外描边；第 2 遍：主题强调色锥形主尾；第 3 遍：接近彗头的白色高光丝线
-            drawCometLayer(canvas, Color.BLACK, fade, 0.42f, 1.5f, 8.6f)
-            drawCometLayer(canvas, accentColor, fade, 0.90f, 0.9f, 5.6f)
-            drawCometLayer(canvas, Color.WHITE, fade, 0.78f, 0.5f, 2.2f, minT = 0.35f)
+            drawCometLayer(canvas, Color.BLACK, fade, 0.42f, 1.5f, 8.6f, quadratic = true)
+            drawCometLayer(canvas, accentColor, fade, 0.90f, 0.9f, 5.6f, quadratic = true)
+            drawCometLayer(
+                canvas,
+                Color.WHITE,
+                fade,
+                0.78f,
+                0.5f,
+                2.2f,
+                quadratic = false,
+                minT = 0.35f,
+            )
             head[0] = sampleX[COMET_SEGMENTS]
             head[1] = sampleY[COMET_SEGMENTS]
         } else {
@@ -455,13 +464,14 @@ internal class SwipeIndicatorView(
         baseAlpha: Float,
         startWidth: Float,
         endWidth: Float,
+        quadratic: Boolean,
         minT: Float = 0f,
     ) {
         val span = 1f - minT
         for (i in 0 until COMET_SEGMENTS) {
             val t = (i + 0.5f) / COMET_SEGMENTS
             if (t <= minT) continue
-            val factor = if (minT == 0f) t * t else (t - minT) / span
+            val factor = if (quadratic) t * t else (t - minT) / span
             paint.strokeWidth = lerp(startWidth, endWidth, factor) * density
             paint.color = withAlpha(color, fade * baseAlpha * factor)
             canvas.drawLine(sampleX[i], sampleY[i], sampleX[i + 1], sampleY[i + 1], paint)

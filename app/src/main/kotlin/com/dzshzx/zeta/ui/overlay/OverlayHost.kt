@@ -185,13 +185,10 @@ object OverlayHost {
         val startSpot: CapsuleSpot,
         val pillWidthPx: Int,
         val pillHeightPx: Int,
-        val dockedWidthPx: Int,
-        val dockedHeightPx: Int,
         val startWidthPx: Int,
         val startHeightPx: Int,
         val expanded: Boolean,
         val density: Float,
-        val area: Box,
         val homeCenterX: Float,
         val homeCenterY: Float,
         val topOffsetPx: Int,
@@ -230,6 +227,8 @@ object OverlayHost {
     /** 窗口当前的紧凑形态；展开、拖动或流变前先切回 [WindowForm.Normal]，落位完成后立刻收紧。 */
     private var windowForm = WindowForm.Normal
     private var pendingShrink = false
+    private var pendingRevealOnCollapse = false
+    private var pendingEdgePeekSpot: CapsuleSpot? = null
     private var appliedExclusion: List<Rect>? = null
     private val shrinkFallback = Runnable { shrinkIfReady(force = true) }
 
@@ -281,18 +280,17 @@ object OverlayHost {
                     snapshotFlow { state.focus?.phase }
                         .collect { phase ->
                             val held = phase?.held == true
-                            if (
-                                held &&
-                                    !lastHeld &&
-                                    state.shown &&
-                                    state.spot.isEdgePeek &&
-                                    !state.expanded &&
-                                    drag == null
-                            ) {
-                                land(
-                                    CapsuleSpot.docked(state.spot.x, state.spot.y),
-                                    persist = false,
-                                )
+                            if (!held) {
+                                pendingRevealOnCollapse = false
+                            } else if (!lastHeld && state.shown && state.spot.isEdgePeek) {
+                                if (state.expanded || windowExpanded || drag != null) {
+                                    pendingRevealOnCollapse = true
+                                } else {
+                                    land(
+                                        CapsuleSpot.docked(state.spot.x, state.spot.y),
+                                        persist = false,
+                                    )
+                                }
                             }
                             lastHeld = held
                         }
@@ -341,6 +339,8 @@ object OverlayHost {
         watch((next as? ConversationFocus)?.conversation)
         if (next == null) {
             if (state.shown) retiredMidMaterialize = state.materializing
+            pendingRevealOnCollapse = false
+            pendingEdgePeekSpot = null
             clearTransientMotion(cancelAutoDock = true)
             state.shown = false
             state.expanded = false
@@ -359,6 +359,8 @@ object OverlayHost {
         main.removeCallbacks(retireOverdue)
         val switched = state.focus !== next
         if (switched) {
+            pendingRevealOnCollapse = false
+            pendingEdgePeekSpot = null
             clearTransientMotion()
             state.expanded = false
             state.autoDockBlocked = false
@@ -410,7 +412,7 @@ object OverlayHost {
                 val edgePeek = state.isEdgePeek && !dragging && !windowExpanded
                 // 折叠态拖拽切为顶部对齐以匹配 cardTopOffsetPx；展开态按整体窗口平移，保留原竖向对齐避免起拖跳变
                 val fall =
-                    if (dragging && !state.expanded) Alignment.Top
+                    if (dragging && !windowExpanded) Alignment.Top
                     else BiasAlignment.Vertical(state.spot.y * 2 - 1)
                 val pad =
                     if (edgePeek) Modifier
@@ -455,6 +457,8 @@ object OverlayHost {
 
     private fun removeCapsule() {
         main.removeCallbacks(retireOverdue)
+        pendingRevealOnCollapse = false
+        pendingEdgePeekSpot = null
         clearTransientMotion(cancelAutoDock = true)
         edgePeekExclusion = null
         appliedExclusion = null
@@ -469,6 +473,7 @@ object OverlayHost {
         state.homePillWidthDp = 0f
         state.homePillHeightDp = 0f
         OverlayBridge.capsuleBounds = null
+        OverlayBridge.capsuleDocked = false
     }
 
     /** 窗口外的触摸（FLAG_WATCH_OUTSIDE_TOUCH，只在展开时开着）：收起。输入补充时点输入法也算窗口外，不收。 */
@@ -608,7 +613,7 @@ object OverlayHost {
                 compactForm == WindowForm.EdgePeek -> CapsuleLayout.edgePeekWindowHeight()
                 compactForm == WindowForm.SideMini ->
                     CapsuleLayout.dockedWindowHeight(hasAgentDisplay)
-                state.dragging && !windowExpanded ->
+                (state.dragging || (pendingShrink && state.spot.isSideMini)) && !windowExpanded ->
                     maxOf(
                         CollapsedHeightDp,
                         CapsuleLayout.dockedWindowHeight(hasAgentDisplay),
@@ -630,11 +635,21 @@ object OverlayHost {
                 state.yielded || state.materializing || !state.shown,
             )
         flags = flags.with(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, windowExpanded)
-        // 拖着、正滑向停靠处时位置归它们管
+        // 拖着、正滑向停靠处时位置归它们管；拖曳期间若虚拟屏变化则实时同步尺寸与锚点
+        val activeDrag = drag
         val at =
             when {
                 reposition != null -> reposition(width, height)
-                drag != null || settle != null -> Point(lp.x, lp.y)
+                activeDrag != null -> {
+                    updateDragSize(activeDrag, state.dragMorph ?: 0f)
+                    dragWindowPosition(
+                        activeDrag,
+                        activeDrag.peekSide,
+                        width,
+                        activeDrag.windowPos,
+                    )
+                }
+                settle != null -> Point(lp.x, lp.y)
                 else -> place(state.spot, width, height, density)
             }
         if (
@@ -694,7 +709,15 @@ object OverlayHost {
     private fun updateGestureExclusion() {
         val view = capsule?.view ?: return
         val nextRect =
-            if (state.shown && state.isEdgePeek && !state.dragging && !state.materializing) {
+            if (
+                state.shown &&
+                    state.isEdgePeek &&
+                    !windowExpanded &&
+                    windowForm == WindowForm.EdgePeek &&
+                    !state.dragging &&
+                    !state.materializing &&
+                    !state.yielded
+            ) {
                 edgePeekExclusion?.takeIf { !it.isEmpty }
             } else {
                 null
@@ -742,6 +765,7 @@ object OverlayHost {
                     return
                 }
                 if (!state.shown || state.materializing) return
+                pendingEdgePeekSpot = null
                 clearTransientMotion(cancelAutoDock = true)
                 windowExpanded = true
                 state.expanded = true
@@ -750,6 +774,7 @@ object OverlayHost {
             }
 
             override fun collapse() {
+                if (drag != null) return
                 state.expanded = false
                 syncAutoDock()
             }
@@ -757,7 +782,19 @@ object OverlayHost {
             override fun onCollapsedSettled() {
                 if (state.expanded || !windowExpanded) return
                 windowExpanded = false
-                applyWindow()
+                val edgePeekSpot = pendingEdgePeekSpot
+                pendingEdgePeekSpot = null
+                when {
+                    edgePeekSpot != null -> {
+                        pendingRevealOnCollapse = false
+                        land(edgePeekSpot, persist = true)
+                    }
+                    revealIfPending() -> Unit
+                    else -> {
+                        if (drag == null) pendingRevealOnCollapse = false
+                        applyWindow()
+                    }
+                }
                 syncAutoDock()
             }
 
@@ -812,7 +849,7 @@ object OverlayHost {
                 val window = capsule ?: return
                 clearTransientMotion()
                 measureScreen(window)
-                applyWindow()
+                if (!revealIfPending()) applyWindow()
                 syncAutoDock()
             }
 
@@ -820,6 +857,7 @@ object OverlayHost {
                 val window = capsule ?: return
                 val lp = window.params
                 if (!state.shown || state.materializing || state.inputMode) return
+                if (windowExpanded && !state.expanded) return
                 val density = window.context.resources.displayMetrics.density
                 val hasScreen = state.focus?.screen != null
                 clearTransientMotion(cancelAutoDock = true, clearDrag = false)
@@ -899,13 +937,10 @@ object OverlayHost {
                         startSpot = state.spot,
                         pillWidthPx = nominalPillWidthPx(density, hasScreen),
                         pillHeightPx = pillHeightPx,
-                        dockedWidthPx = dockedW,
-                        dockedHeightPx = dockedH,
                         startWidthPx = lp.width.coerceAtLeast(1),
                         startHeightPx = lp.height.coerceAtLeast(1),
                         expanded = isExpanded,
                         density = density,
-                        area = area,
                         homeCenterX = area.left + (area.right - area.left) / 2f,
                         homeCenterY = area.top + topOffsetPx + pillHeightPx / 2f,
                         topOffsetPx = topOffsetPx,
@@ -947,11 +982,12 @@ object OverlayHost {
                         )
                 state.dragMorph = morph
                 updateDragSize(d, morph)
+                val area = area(d.density)
                 val peekSide =
-                    if (d.expanded) null
+                    if (d.expanded || state.focus?.phase?.held == true) null
                     else
                         CapsulePlacement.peekPreviewSide(
-                            area = d.area,
+                            area = area,
                             left = d.centerX - d.curWidthPx / 2,
                             width = d.curWidthPx,
                             velocity = 0f,
@@ -974,17 +1010,18 @@ object OverlayHost {
                 capsule ?: return
                 val morph = state.dragMorph ?: 0f
                 updateDragSize(d, morph)
+                val area = area(d.density)
                 val curW = d.curWidthPx
                 val curH = d.curHeightPx
                 val restW = if (d.expanded) d.startWidthPx else d.pillWidthPx
                 val rawTarget =
                     CapsulePlacement.release(
-                        area = d.area,
+                        area = area,
                         left = d.centerX - curW / 2,
                         top =
                             (d.centerY - curH / 2).clamp(
-                                d.area.top,
-                                d.area.bottom - curH,
+                                area.top,
+                                area.bottom - curH,
                             ),
                         width = curW,
                         height = curH,
@@ -1004,7 +1041,7 @@ object OverlayHost {
                         rawTarget
                     }
                 val edgeGive = if (d.peekSide != null) d.peekElasticPx else 0
-                clampDragCenter(d.centerX, d.centerY, d.area, curW, curH, edgeGive, d.clampedCenter)
+                clampDragCenter(d.centerX, d.centerY, area, curW, curH, edgeGive, d.clampedCenter)
                 val alreadyMorphed = target.isSideMini && morph >= 0.99f
                 state.dragPeek = false
                 state.dragMorph = null
@@ -1026,21 +1063,28 @@ object OverlayHost {
             override fun moveTo(spot: CapsuleSpot) {
                 if (drag != null || !state.shown || state.materializing) return
                 state.autoDockBlocked = true
-                main.removeCallbacks(autoDock)
-                finishSettle()
+                pendingEdgePeekSpot = null
+                clearTransientMotion(cancelAutoDock = true)
                 land(spot, persist = true)
             }
 
             override fun edgePeek() {
                 if (!state.shown || state.materializing) return
                 state.autoDockBlocked = true
-                main.removeCallbacks(autoDock)
-                finishSettle()
+                pendingRevealOnCollapse = false
+                clearTransientMotion(cancelAutoDock = true)
                 val side = state.spot.edgeSide
                 val y = state.spot.y.takeIf { it > 0f } ?: DefaultPeekY
-                windowExpanded = false
-                state.expanded = false
-                land(CapsuleSpot.edgePeek(side, y), persist = true)
+                val target = CapsuleSpot.edgePeek(side, y)
+                if (state.expanded || windowExpanded) {
+                    pendingEdgePeekSpot = target
+                    state.inputMode = false
+                    state.expanded = false
+                    applyWindow()
+                } else {
+                    pendingEdgePeekSpot = null
+                    land(target, persist = true)
+                }
             }
 
             override fun takeOver() {
@@ -1061,6 +1105,23 @@ object OverlayHost {
             }
         }
 
+    private fun revealIfPending(): Boolean {
+        if (
+            !pendingRevealOnCollapse ||
+                drag != null ||
+                state.expanded ||
+                windowExpanded ||
+                !state.shown ||
+                !state.spot.isEdgePeek ||
+                state.focus?.phase?.held != true
+        ) {
+            return false
+        }
+        pendingRevealOnCollapse = false
+        land(CapsuleSpot.docked(state.spot.x, state.spot.y), persist = false)
+        return true
+    }
+
     private fun updateDragSize(d: Drag, morph: Float) {
         if (d.expanded) {
             d.curWidthPx = d.startWidthPx
@@ -1068,8 +1129,9 @@ object OverlayHost {
             return
         }
         val t = morph.coerceIn(0f, 1f)
-        d.curWidthPx = lerp(d.pillWidthPx, d.dockedWidthPx, t)
-        d.curHeightPx = lerp(d.pillHeightPx, d.dockedHeightPx, t)
+        val hasScreen = state.focus?.screen != null
+        d.curWidthPx = lerp(d.pillWidthPx, dockedWidthPx(d.density, hasScreen), t)
+        d.curHeightPx = lerp(d.pillHeightPx, dockedHeightPx(d.density, hasScreen), t)
     }
 
     private fun sidePadPx(density: Float): Int =
@@ -1113,7 +1175,7 @@ object OverlayHost {
         clampDragCenter(
             d.centerX,
             d.centerY,
-            d.area,
+            area(d.density),
             d.curWidthPx,
             d.curHeightPx,
             edgeGive,
@@ -1158,6 +1220,7 @@ object OverlayHost {
         val window = capsule ?: return
         val lp = window.params
         val density = window.context.resources.displayMetrics.density
+        val windowBleedV = windowBleedVPx(density)
         val hasScreen = state.focus?.screen != null
         val old = state.spot
         val oldVisualX =
@@ -1165,8 +1228,10 @@ object OverlayHost {
                 lp.x +
                 ((lp.width - contentWidthPx).coerceAtLeast(0) * old.x).roundToInt()
         val oldVisualY =
-            lp.y + ((lp.height - contentHeightPx).coerceAtLeast(0) * old.y).roundToInt()
+            lp.y +
+                ((lp.height - windowBleedV - contentHeightPx).coerceAtLeast(0) * old.y).roundToInt()
         val changed = spot.docked != old.docked || spot.edgePeek != old.edgePeek
+        if (!spot.isEdgePeek) pendingRevealOnCollapse = false
         state.spot = spot
         if (persist) {
             service?.let { ZetaRuntime.get(it.application).settings.capsuleSpot = spot.saved() }
@@ -1248,11 +1313,14 @@ object OverlayHost {
     ): Point {
         if (!keepVisualAnchor) return fallbackPos
         if (anchor == null) {
+            val windowBleedV = windowBleedVPx(density)
             return Point(
                 oldVisualX -
                     ((width - contentWidthPx).coerceAtLeast(0) * spot.x).roundToInt() -
                     centered(width),
-                oldVisualY - ((height - contentHeightPx).coerceAtLeast(0) * spot.y).roundToInt(),
+                oldVisualY -
+                    ((height - windowBleedV - contentHeightPx).coerceAtLeast(0) * spot.y)
+                        .roundToInt(),
             )
         }
         if (anchor.expanded) {

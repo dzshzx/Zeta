@@ -4977,10 +4977,6 @@
   "@browserClearAddress": {
     "description": "内置浏览器地址编辑态的清空按钮说明。"
   },
-  "browserCancelEdit": "取消",
-  "@browserCancelEdit": {
-    "description": "内置浏览器地址编辑态的取消按钮文案。"
-  },
   "assistantCurrentScreen": "当前屏幕",
   "@assistantCurrentScreen": {
     "description": "数字助理浮窗里带上的屏幕那一块：读不到前台应用名时显示的字。"

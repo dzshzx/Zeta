@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -27,7 +28,7 @@ func (s *Step) outcome() string {
 func (s *Step) outcomeAndExitCode() (string, *int) {
 	failed := s.Status == ToolFailed
 	if failed && s.Act == ActRun && (s.ResultCode == "stepShellExit" || s.ResultCode == "stepShellNoOutputExit") {
-		if n, ok := intArg(s.ResultArgs, "code"); ok && n != 0 {
+		if n, ok := intArg(s.ResultArgs, "code"); ok && n != 0 && n >= math.MinInt && n <= math.MaxInt {
 			code := int(n)
 			return "", &code
 		}
