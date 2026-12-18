@@ -4628,13 +4628,6 @@ object Strings {
     fun setupClaudeEmptyDoc(): String = catalog.say("setupClaudeEmptyDoc")
 
     /**
-     * 「保存中」
-     *
-     * 保存按钮在保存时的字。
-     */
-    fun setupClaudeSaving(): String = catalog.say("setupClaudeSaving")
-
-    /**
      * 「保存」
      *
      * Claude Code 配置页的保存按钮。
@@ -6320,6 +6313,13 @@ object Strings {
      * 「连接」开关打开时的说明。
      */
     fun setupRemoteConnectOn(): String = catalog.say("setupRemoteConnectOn")
+
+    /**
+     * 「关闭后不会连接该设备，设备上的对话仍在继续运行」
+     *
+     * 「连接」开关关闭时的说明。
+     */
+    fun setupRemoteConnectOff(): String = catalog.say("setupRemoteConnectOff")
 
     /**
      * 「地址」
@@ -12230,13 +12230,6 @@ object Strings {
     fun updateActionUpdate(): String = catalog.say("updateActionUpdate")
 
     /**
-     * 「校验」
-     *
-     * 胶囊按钮：正在核对（不能点）。
-     */
-    fun updateActionVerify(): String = catalog.say("updateActionVerify")
-
-    /**
      * 「授权」
      *
      * 胶囊按钮：去给「安装未知应用」权限。
@@ -12977,13 +12970,6 @@ object Strings {
      * 设备页一组的标题：这台设备上的各个编程工具（Claude Code、Antigravity、Codex），每个一行，点进去是这个工具的设置。
      */
     fun settingsHostHarnesses(): String = catalog.say("settingsHostHarnesses")
-
-    /**
-     * 「默认」
-     *
-     * 设备页「编程工具」一组里，新对话默认工具那一行右边的小标签。
-     */
-    fun settingsHostHarnessDefaultTag(): String = catalog.say("settingsHostHarnessDefaultTag")
 
     /**
      * 「{version} · 额度已用 {percent}」

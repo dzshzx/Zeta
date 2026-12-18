@@ -158,11 +158,14 @@ fun ActionPill(
     PillFrame(
         modifier = modifier,
         interaction =
-            Modifier.clickable(
-                enabled = active,
-                role = Role.Button,
-                onClick = onClick,
-            ),
+            if (active) {
+                Modifier.clickable(
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+            } else {
+                Modifier.disabledButton(active = false)
+            },
         background = background,
         hasIcon = icon != null || loading,
         hasTrailing = false,

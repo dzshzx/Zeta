@@ -40,8 +40,8 @@ func TestBackgroundTaskThroughServe(t *testing.T) {
 	})
 
 	f.click(t, "查看后台任务")
-	f.see(t, "每秒报时")
-	if !strings.Contains(strings.Join(f.tt.Texts(), "\n"), "后台命令 · 已运行") {
+	f.see(t, "每秒报时", "运行中")
+	if !strings.Contains(strings.Join(f.tt.Texts(), "\n"), "后台命令 · ") {
 		t.Fatalf("列表：%q", f.tt.Texts())
 	}
 	// 聊天步骤也叫“每秒报时”，从工作区的后台命令行进入。
@@ -64,7 +64,8 @@ func TestBackgroundTaskThroughServe(t *testing.T) {
 	f.until(t, "停下", func() bool { return f.shows("已停止") })
 	f.notSee(t, "停止这个任务")
 	f.click(t, "返回")
-	if !strings.Contains(strings.Join(f.tt.Texts(), "\n"), "后台命令 · 已停止 · 用时") {
+	f.see(t, "已停止")
+	if !strings.Contains(strings.Join(f.tt.Texts(), "\n"), "后台命令 · 用时") {
 		t.Fatalf("停下以后的列表：%q", f.tt.Texts())
 	}
 

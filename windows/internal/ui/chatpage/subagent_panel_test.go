@@ -2,6 +2,7 @@ package chatpage
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -232,4 +233,30 @@ func TestAgentDockCurrentTurnAndOlderWork(t *testing.T) {
 	f.notSee(t, "上轮核查", "全部停止")
 	f.click(t, "查看所有子代理")
 	f.see(t, "上轮核查")
+}
+
+func TestAgentPanelOmitsGenericRunningAndEndedStatuses(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	// 进行中无 activity 不回退为「运行中」；已结束的 completed（无 endedAt）与非终态退出不输出「已完成」「已结束」。
+	f.push(`"process":false,"busy":false,"agent_tree":{"roots":[` +
+		`{"id":"done-notime","role":"完成无时间","status":"completed"},` +
+		`{"id":"nonterm","role":"异常断线","status":"running"},` +
+		`{"id":"stopped","role":"人工停下","status":"stopped"}` +
+		`]}`)
+	f.agentList(t)
+	f.see(t, "完成无时间", "异常断线", "人工停下", "已停止")
+	for _, dup := range []string{"已完成", "已结束", "运行中"} {
+		if slices.Contains(f.tt.Texts(), dup) {
+			t.Fatalf("已结束组不应渲染泛化状态 %q：%q", dup, f.tt.Texts())
+		}
+	}
+
+	f.push(`"process":true,"busy":true,"agent_tree":{"roots":[` +
+		`{"id":"live-empty","role":"空白运行","status":"running"}` +
+		`]}`)
+	f.see(t, "空白运行")
+	if slices.Contains(f.tt.Texts(), "运行中") {
+		t.Fatalf("进行中缺省 preview 不应回退成「运行中」：%q", f.tt.Texts())
+	}
 }

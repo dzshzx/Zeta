@@ -63,7 +63,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayFocus
@@ -242,7 +241,7 @@ internal fun AgentDisplayStage(
 
         Spacer(Modifier.height(10.dp))
 
-        StageControls(focus, onTakeOver) {
+        StageControls(focus, hasFrame, onTakeOver) {
             openFullscreen(placement[0], view, frame.value, onFullscreen)
         }
     }
@@ -251,6 +250,7 @@ internal fun AgentDisplayStage(
 @Composable
 private fun StageControls(
     focus: OverlayFocus,
+    hasFrame: Boolean,
     onTakeOver: () -> Unit,
     onFullscreen: () -> Unit,
 ) {
@@ -260,17 +260,22 @@ private fun StageControls(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val mode = stageModeLabel(phase)
-        val app = focus.appName
-        Text(
-            text = if (!app.isNullOrBlank()) "$app · $mode" else mode,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            fontSize = 11.5.sp,
-            fontWeight = ZetaFontWeight.Label,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        val label =
+            focus.appName?.takeIf { it.isNotBlank() }
+                ?: Strings.overlayStageCanvas().takeIf { hasFrame }
+        if (label != null) {
+            Text(
+                text = label,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = MiuixTheme.textStyles.footnote2,
+                fontWeight = ZetaFontWeight.Label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
         Spacer(Modifier.width(8.dp))
         if (!held) {
             ActionPill(text = Strings.overlayTakeOver(), onClick = onTakeOver)

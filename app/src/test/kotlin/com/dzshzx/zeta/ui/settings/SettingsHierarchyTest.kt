@@ -190,6 +190,8 @@ class SettingsHierarchyTest : ComposeUiTest() {
         // 命令行工具分组首行即默认工具，这台设备分组含自动生成对话标题，设备分组含默认工作目录
         compose.onNodeWithText(Strings.settingsHostHarnesses()).assertExists()
         compose.onNodeWithText(Strings.settingsHostDefaultHarness()).assertExists()
+        compose.onNodeWithText(Strings.settingsHostDefaultHarnessSummary()).assertExists()
+        compose.onAllNodesWithText("默认").assertCountEquals(0)
         compose.scrollListTo(Strings.settingsHostThisDevice()).assertExists()
         compose.scrollListTo(Strings.settingsCompactAutoTitle()).assertExists()
         compose.scrollListTo(Strings.setupDefaultCwd()).assertHasClickAction().assertIsEnabled()

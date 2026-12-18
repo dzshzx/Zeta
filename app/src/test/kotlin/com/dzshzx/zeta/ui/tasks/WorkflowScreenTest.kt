@@ -50,6 +50,13 @@ class WorkflowScreenTest : ComposeUiTest() {
         compose.onNodeWithText("审查:文档配置一致").assertHasClickAction().performClick()
         assertEquals(listOf("a1"), opened)
         compose.onNodeWithText("审查:保留期安全").assertHasNoClickAction()
+        compose.onNodeWithText("排队中").assertIsDisplayed()
+        compose.onAllNodesWithText("失败").assertCountEquals(0)
+        compose.onAllNodesWithText("运行中").assertCountEquals(0)
+        compose.onAllNodesWithText("已完成").assertCountEquals(0)
+        compose.onNodeWithContentDescription("失败").assertExists()
+        compose.onAllNodesWithContentDescription("运行中").assertCountEquals(2)
+        compose.onAllNodesWithContentDescription("已完成").assertCountEquals(2)
 
         compose.onAllNodesWithText("修改:甲仓").assertCountEquals(0)
         val list = compose.onNode(hasScrollToNodeAction())

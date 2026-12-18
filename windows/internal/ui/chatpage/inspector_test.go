@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -255,12 +256,28 @@ func TestInspectorRetainsEndedExtraTasksWithoutAutoOpen(t *testing.T) {
 		at(14), at(14)+5000))
 
 	f.see(t, "显示摘要")
-	f.notSee(t, "后台运行", "查看后台任务")
+	f.notSee(t, "后台运行", "1 个任务已结束")
 
 	f.click(t, "显示摘要")
-	f.see(t, "后台运行", "已结束", "1 个任务已结束", "查看后台任务")
-	f.click(t, "查看后台任务")
+	f.see(t, "后台运行", "1 个任务已结束")
+	if slices.Contains(f.tt.Texts(), "已结束") {
+		t.Fatalf("折叠态不应显示独立「已结束」标签：%q", f.tt.Texts())
+	}
+	f.notSee(t, "查看后台任务")
+	f.click(t, "后台运行")
 	f.see(t, "后台任务", "go test ./...", "已完成")
+}
+
+func TestInspectorEndedBackgroundCardShowsFailedCount(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(fmt.Sprintf(`"process":false,"busy":false,"tasks":[
+		{"id":"cmd1","kind":"command","description":"go test ./...","state":"completed","started_at":%d,"ended_at":%d},
+		{"id":"cmd2","kind":"command","description":"npm run lint","state":"failed","started_at":%d,"ended_at":%d}
+	]`, at(14), at(14)+5000, at(14), at(14)+2000))
+	f.click(t, "显示摘要")
+	f.see(t, "后台运行", "2 个任务已结束 · 1 个失败")
+	f.notSee(t, "查看后台任务")
 }
 
 func TestInspectorToggleHiddenWhileOpeningOrLoadingHistory(t *testing.T) {

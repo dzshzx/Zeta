@@ -145,6 +145,11 @@ func TestWorkflowPageFoldsAgentsAndStop(t *testing.T) {
 	f.pushEvent(cleanupAgents)
 	f.see(t, "已结束", "2 个运行中", "1 个失败", "用时 3 分 46 秒", "共 715K Token",
 		"审查:文档配置一致", "接口返回 400：请求内容过长", "Haiku 5.5 · 38 秒 · 41K Token", "审查:保留期安全", "排队中", "4/4 · 1 分 55 秒")
+	for _, dup := range []string{"运行中", "出错", "已停止"} {
+		if _, ok := f.tt.AccessByRole(ui.RoleText, dup); ok {
+			t.Fatalf("工作流代理行有 StatusMark 时不应重复渲染可见 %q 文字：%q", dup, f.tt.Texts())
+		}
+	}
 	f.notSee(t, "修改:手册", "正在读取…")
 	f.pushEvent(strings.Replace(cleanupAgents, "读取 internal/storage/migrate.go", "运行 go vet ./...", 1))
 	f.see(t, "运行 go vet ./...")
@@ -244,6 +249,25 @@ func TestCrewDockWhenRailDoesNotFit(t *testing.T) {
 
 	f.tt.Resize(summaryWindowWidth, 860)
 	f.notSee(t, "2 个工作流正在运行")
+}
+
+func TestWorkflowListRowsStoppingAndPrefixDedup(t *testing.T) {
+	f := newWideChatFixture(t)
+	f.newChat(t)
+	// stopping 的运行中工作流、无当前阶段的运行中工作流，以及已失败工作流：行尾显示状态，副标题去掉重复前缀。
+	f.push(`"process":true,"tasks":[` +
+		`{"id":"wf-stop","type":"local_workflow","kind":"agent","description":"正在停下的流","state":"running","running":true,"stopping":true,"workflow":{"name":"stop-wf","phases":[]}},` +
+		`{"id":"wf-run","type":"local_workflow","kind":"agent","description":"刚发起的流","state":"running","running":true,"workflow":{"name":"run-wf","phases":[]}}` +
+		`],"agent_tree":{"roots":[],"workflows":[` +
+		`{"id":"wf-fail","title":"挂掉的流","status":"failed","workflow":{"name":"fail-wf","phases":[{"title":"核对","total":2,"done":1,"failed":1}]}}` +
+		`]}`)
+	f.click(t, "后台任务")
+	f.see(t, "正在停下的流", "正在停止", "刚发起的流", "运行中", "挂掉的流", "失败", "2 个子代理 · 1 个失败")
+	for _, dup := range []string{"进行中", "失败 · 2 个子代理 · 1 个失败"} {
+		if slices.Contains(f.tt.Texts(), dup) {
+			t.Fatalf("工作流入口行副标题不应与行尾状态重复 %q：%q", dup, f.tt.Texts())
+		}
+	}
 }
 
 func TestSwarmBoardLayoutAndOrder(t *testing.T) {

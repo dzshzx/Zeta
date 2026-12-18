@@ -10119,7 +10119,7 @@ func (msgs Messages) TasksStateEnded() string {
 	return Catalog.Format(msgs.locale, "tasksStateEnded", nil)
 }
 
-// TasksSummaryStopping says "{kind} · 正在停止 · 已运行 {elapsed}"
+// TasksSummaryStopping says "{kind} · {elapsed}"
 // in the language the app shows.
 //
 // 任务列表里一行的说明：正在停止的任务。
@@ -10127,7 +10127,7 @@ func TasksSummaryStopping(kind string, elapsed string) string {
 	return i18n.Say(func(l string) string { return In(l).TasksSummaryStopping(kind, elapsed) })
 }
 
-// TasksSummaryStopping says "{kind} · 正在停止 · 已运行 {elapsed}"
+// TasksSummaryStopping says "{kind} · {elapsed}"
 // in the language of msgs.
 //
 // 任务列表里一行的说明：正在停止的任务。
@@ -10135,7 +10135,7 @@ func (msgs Messages) TasksSummaryStopping(kind string, elapsed string) string {
 	return Catalog.Format(msgs.locale, "tasksSummaryStopping", map[string]any{"kind": kind, "elapsed": elapsed})
 }
 
-// TasksSummaryRunning says "{kind} · 已运行 {elapsed}"
+// TasksSummaryRunning says "{kind} · {elapsed}"
 // in the language the app shows.
 //
 // 任务列表里一行的说明：运行中的任务。
@@ -10143,7 +10143,7 @@ func TasksSummaryRunning(kind string, elapsed string) string {
 	return i18n.Say(func(l string) string { return In(l).TasksSummaryRunning(kind, elapsed) })
 }
 
-// TasksSummaryRunning says "{kind} · 已运行 {elapsed}"
+// TasksSummaryRunning says "{kind} · {elapsed}"
 // in the language of msgs.
 //
 // 任务列表里一行的说明：运行中的任务。
@@ -10151,20 +10151,20 @@ func (msgs Messages) TasksSummaryRunning(kind string, elapsed string) string {
 	return Catalog.Format(msgs.locale, "tasksSummaryRunning", map[string]any{"kind": kind, "elapsed": elapsed})
 }
 
-// TasksSummaryDone says "{kind} · {state} · 用时 {elapsed}"
+// TasksSummaryDone says "{kind} · 用时 {elapsed}"
 // in the language the app shows.
 //
 // 任务列表里一行的说明：结束了的任务。
-func TasksSummaryDone(kind string, state string, elapsed string) string {
-	return i18n.Say(func(l string) string { return In(l).TasksSummaryDone(kind, state, elapsed) })
+func TasksSummaryDone(kind string, elapsed string) string {
+	return i18n.Say(func(l string) string { return In(l).TasksSummaryDone(kind, elapsed) })
 }
 
-// TasksSummaryDone says "{kind} · {state} · 用时 {elapsed}"
+// TasksSummaryDone says "{kind} · 用时 {elapsed}"
 // in the language of msgs.
 //
 // 任务列表里一行的说明：结束了的任务。
-func (msgs Messages) TasksSummaryDone(kind string, state string, elapsed string) string {
-	return Catalog.Format(msgs.locale, "tasksSummaryDone", map[string]any{"kind": kind, "state": state, "elapsed": elapsed})
+func (msgs Messages) TasksSummaryDone(kind string, elapsed string) string {
+	return Catalog.Format(msgs.locale, "tasksSummaryDone", map[string]any{"kind": kind, "elapsed": elapsed})
 }
 
 // TasksStopAgentNote says "{title}\n子代理停止后，主对话会收到通知并继续处理。"
@@ -10293,6 +10293,22 @@ func TasksSummaryFinishedTasks(count int) string {
 // 侧栏后台任务入口的悬停说明里的一段：几个任务已结束。
 func (msgs Messages) TasksSummaryFinishedTasks(count int) string {
 	return Catalog.Format(msgs.locale, "tasksSummaryFinishedTasks", map[string]any{"count": count})
+}
+
+// TasksFailedCount says "{count, plural, other {# 个失败}}"
+// in the language the app shows.
+//
+// 详情轨「后台运行」折叠卡副标题里拼在已结束任务数后面的失败数。
+func TasksFailedCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).TasksFailedCount(count) })
+}
+
+// TasksFailedCount says "{count, plural, other {# 个失败}}"
+// in the language of msgs.
+//
+// 详情轨「后台运行」折叠卡副标题里拼在已结束任务数后面的失败数。
+func (msgs Messages) TasksFailedCount(count int) string {
+	return Catalog.Format(msgs.locale, "tasksFailedCount", map[string]any{"count": count})
 }
 
 // SettingsUnofficial says "Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI …"
@@ -11429,7 +11445,7 @@ func (msgs Messages) DeviceConnectSummary() string {
 	return Catalog.Format(msgs.locale, "deviceConnectSummary", nil)
 }
 
-// DeviceOffSummary says "已断开：Zeta 不会连接该设备，设备上的对话仍会继续运行"
+// DeviceOffSummary says "Zeta 不会连接该设备，设备上的对话仍会继续运行"
 // in the language the app shows.
 //
 // 「连接」开关关着时下面的说明。
@@ -11437,7 +11453,7 @@ func DeviceOffSummary() string {
 	return i18n.Say(func(l string) string { return In(l).DeviceOffSummary() })
 }
 
-// DeviceOffSummary says "已断开：Zeta 不会连接该设备，设备上的对话仍会继续运行"
+// DeviceOffSummary says "Zeta 不会连接该设备，设备上的对话仍会继续运行"
 // in the language of msgs.
 //
 // 「连接」开关关着时下面的说明。

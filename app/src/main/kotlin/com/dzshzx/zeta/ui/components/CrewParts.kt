@@ -40,15 +40,20 @@ private val Colors.crewInk: Color
     get() = onBackground.copy(alpha = 0.78f).compositeOver(surface)
 
 @Composable
-internal fun WorkflowMarkIcon(mark: WorkflowMark) {
+internal fun WorkflowMarkIcon(mark: WorkflowMark, modifier: Modifier = Modifier) {
     val size = StatusMarkSize.Regular
     when (mark) {
         WorkflowMark.Done ->
-            StatusMark(StatusMarkKind.Done, size, tint = MiuixTheme.colorScheme.crewInk)
-        WorkflowMark.Running -> StatusMark(StatusMarkKind.Running, size)
-        WorkflowMark.Failed -> StatusMark(StatusMarkKind.Failed, size)
-        WorkflowMark.Stopped -> StatusMark(StatusMarkKind.Stopped, size)
-        WorkflowMark.Pending -> StatusMark(StatusMarkKind.Idle, size)
+            StatusMark(
+                StatusMarkKind.Done,
+                size,
+                modifier = modifier,
+                tint = MiuixTheme.colorScheme.crewInk,
+            )
+        WorkflowMark.Running -> StatusMark(StatusMarkKind.Running, size, modifier = modifier)
+        WorkflowMark.Failed -> StatusMark(StatusMarkKind.Failed, size, modifier = modifier)
+        WorkflowMark.Stopped -> StatusMark(StatusMarkKind.Stopped, size, modifier = modifier)
+        WorkflowMark.Pending -> StatusMark(StatusMarkKind.Idle, size, modifier = modifier)
     }
 }
 

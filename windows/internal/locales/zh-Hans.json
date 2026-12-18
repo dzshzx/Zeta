@@ -3479,7 +3479,7 @@
   "@tasksStateEnded": {
     "description": "任务的状态：别的结束情形。"
   },
-  "tasksSummaryStopping": "{kind} · 正在停止 · 已运行 {elapsed}",
+  "tasksSummaryStopping": "{kind} · {elapsed}",
   "@tasksSummaryStopping": {
     "description": "任务列表里一行的说明：正在停止的任务。",
     "placeholders": {
@@ -3493,7 +3493,7 @@
       }
     }
   },
-  "tasksSummaryRunning": "{kind} · 已运行 {elapsed}",
+  "tasksSummaryRunning": "{kind} · {elapsed}",
   "@tasksSummaryRunning": {
     "description": "任务列表里一行的说明：运行中的任务。",
     "placeholders": {
@@ -3507,17 +3507,13 @@
       }
     }
   },
-  "tasksSummaryDone": "{kind} · {state} · 用时 {elapsed}",
+  "tasksSummaryDone": "{kind} · 用时 {elapsed}",
   "@tasksSummaryDone": {
     "description": "任务列表里一行的说明：结束了的任务。",
     "placeholders": {
       "kind": {
         "type": "String",
         "example": "子代理"
-      },
-      "state": {
-        "type": "String",
-        "example": "已完成"
       },
       "elapsed": {
         "type": "String",
@@ -3584,6 +3580,16 @@
       "count": {
         "type": "int",
         "example": "4"
+      }
+    }
+  },
+  "tasksFailedCount": "{count, plural, other {# 个失败}}",
+  "@tasksFailedCount": {
+    "description": "详情轨「后台运行」折叠卡副标题里拼在已结束任务数后面的失败数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
       }
     }
   },
@@ -3921,7 +3927,7 @@
   "@deviceConnectSummary": {
     "description": "「连接」开关开着时下面的说明。"
   },
-  "deviceOffSummary": "已断开：Zeta 不会连接该设备，设备上的对话仍会继续运行",
+  "deviceOffSummary": "Zeta 不会连接该设备，设备上的对话仍会继续运行",
   "@deviceOffSummary": {
     "description": "「连接」开关关着时下面的说明。"
   },

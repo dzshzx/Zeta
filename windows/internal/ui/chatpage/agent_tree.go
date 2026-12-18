@@ -283,6 +283,7 @@ func (a *Page) agentTreeNodesCard(p *chatPane, nodes []chat.AgentTreeBoardNode, 
 			waiting++
 		}
 	}
+	lang := ui.Current().Locale()
 	ui.Column().Style(style.Width(style.Fill), style.Padding(12, 24, 16, 24)).Children(func() {
 		for _, live := range []bool{true, false} {
 			if live {
@@ -299,24 +300,26 @@ func (a *Page) agentTreeNodesCard(p *chatPane, nodes []chat.AgentTreeBoardNode, 
 				ui.Box().Style(style.Height(20))
 				agentGroupHeading(false, ended, 0)
 			}
-			for _, n := range nodes {
-				if n.BranchActive != live {
-					continue
-				}
-				key := cmp.Or(n.ID, n.Label, n.Role, n.TypeName)
-				primary, tag, secondary := n.TitleParts("")
-				depth := min(max(n.Depth-1, 0), 4)
-				b := ui.ButtonBase().Key("node/"+key).Label(primary).Style(style.Width(style.Fill), style.Align(style.Start), style.Gap(agentRowGap), style.Padding(8, 8, 8, 8+float32(depth)*20), style.Margin(0, 0, 4, 0)).Disabled(n.ID == "")
-				if n.ID != "" {
-					widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(b)
-					b.Style(widget.PointerCursor()).OnClick(viewstate.Action(func() { a.openSubagent(p, n.ID) }))
-				}
-				b.Children(func() {
-					agentAvatar(key, agentRowAvatar)
-					agentTreeNodeLeft(n, primary, tag, secondary, models)
-					a.agentTreeNodeRight(n, false)
-				})
+			interval := time.Minute
+			if live {
+				interval = time.Second
 			}
+			now := a.agentClock(interval)
+			ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+				for _, n := range nodes {
+					if n.BranchActive != live {
+						continue
+					}
+					key := cmp.Or(n.ID, n.Label, n.Role, n.TypeName)
+					primary, tag, secondary := n.TitleParts("")
+					depth := min(max(n.Depth-1, 0), 4)
+					spec := agentNodeTrailingSpec(n, true, lang)
+					agentGroupRow("node/"+key, primary, spec.status, key, float32(depth)*20, n.ID != "", func() { a.openSubagent(p, n.ID) }, nil, func() {
+						agentTreeNodeLeft(n, primary, tag, secondary, models)
+						a.agentRowTrailing(spec, now, false)
+					})
+				}
+			})
 		}
 		if showFooter {
 			widget.Footnote(locales.AgentTreeNodesFooter()).Style(style.Padding(8))
@@ -377,23 +380,38 @@ func agentTreeNodeLeft(n chat.AgentTreeBoardNode, primary, tag, secondary string
 	})
 }
 
-func (a *Page) agentTreeNodeRight(n chat.AgentTreeBoardNode, clickable bool) {
-	c := ui.Current()
-	k := widget.Of()
+func agentNodeTrailingSpec(n chat.AgentTreeBoardNode, grouped bool, lang string) agentTrailingSpec {
 	raw, _ := n.Tone()
 	tone := agentTreeStatusTone(raw)
-	statusText := n.DisplayStatusText(c.Locale())
-	ui.Row().Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-		ui.Text(statusText).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.StatusTextColor(k, tone)), style.SingleLine(true))
-		if n.BranchActive && !n.Killed && n.StartedAt > 0 && (n.Status == sessionproto.AgentNodeRunning || n.Status == sessionproto.AgentNodeWaiting) {
-			now := a.agentClock(time.Second)
-			lang := c.Locale()
-			widget.NumericMeta(func() string { return tasks.FormatElapsedIn(lang, max(now().UnixMilli()-n.StartedAt, 0)) }, k.Secondary)
+	if tone == widget.StatusSuccess {
+		tone = widget.StatusNeutral
+	}
+	interrupted := n.Killed || n.Status == sessionproto.AgentNodeStopped || n.Status == sessionproto.AgentNodeKilled
+	status := n.DisplayStatusText(lang)
+	if n.Killed && n.Status != sessionproto.AgentNodeKilled && n.AlertSeverity == "" && n.Status != sessionproto.AgentNodeFailed {
+		status = chat.AgentTreeStatusText(sessionproto.AgentNodeKilled, lang)
+		if tone == widget.StatusRunning || tone == widget.StatusNeutral {
+			tone = widget.StatusDisabled
 		}
-		if clickable {
-			ui.Icon(widget.IconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary), style.NoShrink(true))
-		}
-	})
+	}
+	return agentTrailingSpec{
+		grouped:     grouped,
+		activeGroup: n.BranchActive,
+		liveTimer:   n.BranchActive && !n.Killed && (n.Status == sessionproto.AgentNodeRunning || n.Status == sessionproto.AgentNodeWaiting),
+		waiting:     n.Status == sessionproto.AgentNodeWaiting,
+		completed:   n.Status == sessionproto.AgentNodeCompleted,
+		failed:      n.Status == sessionproto.AgentNodeFailed,
+		interrupted: interrupted,
+		status:      status,
+		tone:        tone,
+		started:     n.StartedAt,
+		ended:       cmp.Or(n.UpdatedAt, n.TranscriptMtime),
+	}
+}
+
+func (a *Page) agentTreeNodeRight(n chat.AgentTreeBoardNode, clickable bool) {
+	lang := ui.Current().Locale()
+	a.agentRowTrailing(agentNodeTrailingSpec(n, false, lang), nil, clickable)
 }
 
 func agentTreeStageTagTone(n chat.AgentTreeBoardNode) widget.StatusTone {

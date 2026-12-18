@@ -501,8 +501,21 @@ class ChatEntryTableTest : ComposeUiTest() {
         }
         val open = buildAgentsSheetCards(conv, null).single()
         assertEquals(listOf("任务 c"), open.rows.map { it.title })
+        assertEquals("", open.rows.single().status)
         assertEquals(Strings.tasksFailedCount(1), open.subtitle)
         assertEquals(StatusTone.Error, open.dotTone)
+
+        conv.core {
+            it.copy(tasks = listOf(task("d", TaskState.Completed)))
+        }
+        val completedOnly = buildAgentsSheetCards(conv, null).single()
+        assertEquals(StatusTone.Neutral, completedOnly.dotTone)
+
+        conv.core {
+            it.copy(tasks = listOf(task("e", TaskState.Running).copy(stopping = true)))
+        }
+        val stoppingOpen = buildAgentsSheetCards(conv, null).single()
+        assertEquals(Strings.tasksStopping(), stoppingOpen.rows.single().status)
     }
 
     @Test

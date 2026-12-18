@@ -227,7 +227,6 @@ func (a *Page) mcpDialog(p *chatPane) {
 }
 
 func (a *Page) mcpListView(p *chatPane, s *mcpPanel) {
-	k := widget.Of()
 	widget.DialogTitleWith(locales.McpTitle(), locales.McpSummary(a.hub.Name(p.src.Backend)), func() {
 		if s.loading && s.servers != nil {
 			widget.Spinner().Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
@@ -241,12 +240,13 @@ func (a *Page) mcpListView(p *chatPane, s *mcpPanel) {
 	}
 	switch {
 	case s.servers == nil && s.loading:
-		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Padding(16, widget.DialogPadding)).Children(func() {
-			widget.Spinner().Style(style.Width(widget.SpinnerSM), style.Height(widget.SpinnerSM))
-			ui.Text(locales.McpLoading()).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary))
-		})
+		widget.Card(func(l *widget.List) {
+			widget.LoadingRow(l, locales.McpLoading())
+		}).Style(style.Margin(0, widget.DialogPadding))
 	case s.servers != nil && len(s.servers) == 0:
-		ui.Text(locales.McpEmpty()).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.Padding(16, widget.DialogPadding))
+		widget.Card(func(l *widget.List) {
+			widget.EmptyRow(l, locales.McpEmpty())
+		}).Style(style.Margin(0, widget.DialogPadding))
 	case s.servers != nil:
 		own, zeta := splitMCP(s.servers)
 		widget.ScrollBody().Key("mcp-list").Style(style.MaxHeight(440)).Children(func() {
@@ -276,19 +276,30 @@ func (a *Page) mcpGroup(p *chatPane, s *mcpPanel, list []coreapi.MCPServer) {
 	if len(list) == 0 {
 		return
 	}
-	widget.DialogList(func() {
-		for i, srv := range list {
-			if i > 0 {
-				ui.Divider().Style(style.Margin(0, 16))
-			}
-			a.mcpRow(p, s, srv)
+	widget.Card(func(l *widget.List) {
+		for _, srv := range list {
+			a.mcpRow(l, p, s, srv)
 		}
-	})
+	}).Style(style.Margin(0, widget.DialogPadding))
 }
 
-func (a *Page) mcpRow(p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
+func (a *Page) mcpRow(l *widget.List, p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
 	k := widget.Of()
-	row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(44), style.Padding(8, 16), style.Gap(12), style.Align(style.Center))
+	row := l.CustomRow("mcp/"+srv.Name, srv.Name, 12, nil, func() {
+		widget.StatusDot(mcpTone(srv.Status), widget.StatusDotMD)
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			ui.Text(srv.Name).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"))
+			if srv.Status == "failed" && srv.Summary != "" {
+				widget.InlineError(srv.Summary).Style(style.MaxLines(3), style.Ellipsis("…"))
+			} else if srv.Summary != "" {
+				ui.Text(srv.Summary).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.MaxLines(3), style.Ellipsis("…")).Selectable()
+			}
+			if err := s.rowFailed[srv.Name]; err != nil {
+				widget.InlineError(clientlocales.ErrorText(err)).Style(style.MaxLines(4), style.Ellipsis("…"))
+			}
+		})
+		a.mcpAction(p, s, srv)
+	})
 	if srv.CanLogout {
 		row.ContextMenu(func(m *ui.Menu) {
 			m.Item(locales.McpLogout()).OnClick(viewstate.Action(func() {
@@ -298,21 +309,6 @@ func (a *Page) mcpRow(p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
 			}))
 		})
 	}
-	row.Children(func() {
-		widget.StatusDot(mcpTone(srv.Status), widget.StatusDotMD)
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-			ui.Text(srv.Name).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"))
-			if srv.Status == "failed" && srv.Summary != "" {
-				widget.InlineError(srv.Summary).Style(style.MaxLines(3), style.Ellipsis("…"))
-			} else if srv.Summary != "" {
-				ui.Text(srv.Summary).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.MaxLines(3), style.Ellipsis("…")).Selectable()
-			}
-			if err := s.rowFailed[srv.Name]; err != nil {
-				widget.InlineError(clientlocales.ErrorText(err)).Style(style.MaxLines(4), style.Ellipsis("…"))
-			}
-		})
-		a.mcpAction(p, s, srv)
-	})
 }
 
 func (a *Page) mcpAction(p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
@@ -323,13 +319,11 @@ func (a *Page) mcpAction(p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
 	name := srv.Name
 	switch srv.Action {
 	case coreapi.MCPActionToggle:
-		on := srv.Status == "connected"
-		widget.Switch(&on).Key("switch").Label(name).OnChange(viewstate.Action(func() {
-			enabled := on
+		widget.SettingSwitch(func() bool { return srv.Status == "connected" }, func(enabled bool) {
 			a.mcpAct(p, name, func(ctx context.Context, conv *chat.Conversation) (coreapi.MCPStatus, error) {
 				return conv.MCPToggle(ctx, name, enabled)
 			})
-		}))
+		}).Key("switch").Label(name)
 	case coreapi.MCPActionLogin:
 		widget.SmallPrimaryButton(locales.McpLogin()).Key("login").OnClick(viewstate.Action(func() { a.mcpLoginStart(p, name) }))
 	case coreapi.MCPActionReconnect:

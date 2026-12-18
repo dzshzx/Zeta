@@ -375,3 +375,34 @@ func TestAgentTreeMessageListKeepsScrollPosition(t *testing.T) {
 		t.Fatal("消息总数不变时仍应跟随最新消息")
 	}
 }
+
+func TestAgentTreeGroupedDeduplicatesStatusAndShowsEndedAge(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"process":true,"key":"k-dedup","agent_tree":{"roots":[{"id":"r-run","typeName":"worker","role":"主跑者","status":"running"}]}`)
+	f.agentList(t)
+	f.click(t, "查看多代理执行树")
+	ended2m := ms(now.Add(-2 * time.Minute))
+	f.pushEvent(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":5,"activeCount":1,"totalMessages":0,
+		"nodes":[
+			{"id":"r-run","parentId":"s1","depth":1,"typeName":"worker","role":"活跃运行中","status":"running","startedAt":` + ms(now.Add(-15*time.Second)) + `},
+			{"id":"r-wait","parentId":"s1","depth":1,"typeName":"worker","role":"活跃等待","status":"waiting","startedAt":` + ms(now.Add(-25*time.Second)) + `},
+			{"id":"r-child-done","parentId":"r-run","depth":2,"typeName":"worker","role":"活跃子树已完成子节点","status":"completed"},
+			{"id":"e-done","parentId":"s1","depth":1,"typeName":"worker","role":"已结束完成节点","status":"completed","updatedAt":` + ended2m + `},
+			{"id":"e-killed","parentId":"s1","depth":1,"typeName":"worker","role":"已结束被终止","status":"killed","killed":true}
+		],"messages":[]}`)
+	f.see(t, "活跃运行中", "15 秒", "活跃等待", "等待中 · 25 秒", "活跃子树已完成子节点", "已完成", "已结束完成节点", "2 分钟前", "已结束被终止", "已终止")
+	if slices.Contains(f.tt.Texts(), "运行中") {
+		t.Fatalf("活跃组内无告警的运行中节点不应渲染「运行中」：%q", f.tt.Texts())
+	}
+	// 「已完成」只能出现在活跃子树已完成子节点上，不能出现在已结束组节点上（只有 1 次）。
+	completedCount := 0
+	for _, s := range f.tt.Texts() {
+		if s == "已完成" {
+			completedCount++
+		}
+	}
+	if completedCount != 1 {
+		t.Fatalf("仅活跃子树下的已完成子节点保留「已完成」，实际出现 %d 次：%q", completedCount, f.tt.Texts())
+	}
+}

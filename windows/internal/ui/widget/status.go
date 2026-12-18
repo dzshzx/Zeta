@@ -105,3 +105,8 @@ func StatusDot(tone StatusTone, size float32) ui.Element {
 func StatusDotHollow(tone StatusTone, size float32) ui.Element {
 	return ui.Box().Style(s.Width(size), s.Height(size), s.Radius(size/2), s.BorderWidth(1.5), s.BorderColor(StatusColor(Of(), tone)), s.NoShrink(true))
 }
+
+// StatusText 画行尾状态短标签（13 DIP + 语义状态色，不换行且不压缩）。
+func StatusText(text string, tone StatusTone) ui.Element {
+	return ui.Text(text).Style(s.FontSize(SizeBodyS), s.TextColor(StatusTextColor(Of(), tone)), s.SingleLine(true), s.NoShrink(true))
+}

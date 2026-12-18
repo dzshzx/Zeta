@@ -66,13 +66,18 @@ func quotaDetails(q *acct.Quota) {
 			note(credit.Label)
 		}
 	}
-	label := locales.CommonRefresh()
-	if q.Refreshing() {
-		label = locales.AccountsRefreshing()
-	}
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 		note(q.Footnote(c.Now())).Style(style.Grow(1), style.MinWidth(0))
-		widget.SmallButton(label).Key("quota-refresh").Disabled(q.Refreshing()).Style(style.NoShrink(true)).
+		refreshQuotaButton(q)
+	})
+}
+
+func refreshQuotaButton(q *acct.Quota) ui.Element {
+	return ui.Row().Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Children(func() {
+		if q.Refreshing() {
+			widget.Spinner().Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS)).Label(locales.AccountsRefreshing())
+		}
+		widget.SmallButton(locales.CommonRefresh()).Key("quota-refresh").Disabled(q.Refreshing()).
 			OnClick(viewstate.Action(func() { q.Refresh(true) }))
 	})
 }

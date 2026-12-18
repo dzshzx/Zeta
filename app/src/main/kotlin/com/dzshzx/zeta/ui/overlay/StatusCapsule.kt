@@ -103,6 +103,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
+import com.dzshzx.zeta.ui.components.tonalFill
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -645,7 +646,7 @@ private fun CapsuleAction(icon: ImageVector, label: String, tint: Color, onClick
         icon,
         label,
         IconButtonSize.Medium,
-        backgroundColor = MiuixTheme.colorScheme.secondaryVariant,
+        backgroundColor = MiuixTheme.colorScheme.tonalFill,
         tint = tint,
         onClick = onClick,
     )

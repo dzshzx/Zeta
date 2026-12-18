@@ -4,9 +4,11 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -204,39 +206,64 @@ func (a *Page) workflowGroup(p *chatPane, v *workflowView, g chat.WorkflowPageGr
 	}).Style(s.Margin(0, 16, 8, 16))
 }
 
+func workflowMarkTone(m chat.WorkflowMark) widget.StatusTone {
+	switch m {
+	case chat.WorkflowRunning:
+		return widget.StatusRunning
+	case chat.WorkflowFailed:
+		return widget.StatusError
+	case chat.WorkflowStopped:
+		return widget.StatusDisabled
+	default:
+		return widget.StatusNeutral
+	}
+}
+
+func stripWorkflowStatusPrefix(summary string, prefixes ...string) string {
+	for _, p := range prefixes {
+		if p == "" {
+			continue
+		}
+		if summary == p {
+			return ""
+		}
+		if rest, ok := strings.CutPrefix(summary, p+" · "); ok {
+			return rest
+		}
+	}
+	return summary
+}
+
 func (a *Page) workflowAgentRow(l *widget.List, p *chatPane, key string, agent chat.WorkflowAgent, wide bool) {
 	k := widget.Of()
 	var onClick func()
 	if agent.ID != "" {
 		onClick = func() { a.openSubagent(p, agent.ID) }
 	}
-	titleInk, statusInk := k.Text, k.Secondary
-	switch agent.Mark {
-	case chat.WorkflowRunning:
-		statusInk = widget.StatusTextColor(k, widget.StatusRunning)
-	case chat.WorkflowFailed:
-		statusInk = k.Error
-	case chat.WorkflowPending:
+	titleInk := k.Text
+	if agent.Mark == chat.WorkflowPending {
 		titleInk = k.Tertiary
 	}
-	meta := func() ui.Element {
-		return ui.Text(agent.Meta).Style(s.FontSize(widget.SizeBodyXS), s.FontFeatures("tnum"), s.TextColor(k.Tertiary), s.SingleLine(true), s.Ellipsis("…"))
-	}
 	l.CustomRow(key, agent.Label, 12, onClick, func() {
-		widget.StatusMark(stepMark(agent.Mark), 16)
+		mark := widget.StatusMark(stepMark(agent.Mark), 16)
+		if agent.Mark != chat.WorkflowPending && agent.Status != "" {
+			mark.Label(agent.Status)
+		}
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text(agent.Label).Style(s.FontSize(widget.SizeBodyM), s.TextColor(titleInk), s.SingleLine(true), s.Ellipsis("…"))
 			if agent.Detail != "" {
 				ui.Text(agent.Detail).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.MaxLines(2), s.Ellipsis("…"))
 			}
 			if !wide && agent.Meta != "" {
-				meta()
+				ui.Text(agent.Meta).Style(s.FontSize(widget.SizeBodyXS), s.FontFeatures("tnum"), s.TextColor(k.Tertiary), s.SingleLine(true), s.Ellipsis("…"))
 			}
 		})
 		if wide && agent.Meta != "" {
-			meta().Style(s.NoShrink(true))
+			widget.NumericMeta(agent.Meta, k.Tertiary)
 		}
-		ui.Text(agent.Status).Style(s.FontSize(widget.SizeBodyS), s.TextColor(statusInk), s.SingleLine(true), s.MinWidth(44), s.TextAlign(s.End), s.NoShrink(true))
+		if agent.Mark == chat.WorkflowPending && agent.Status != "" {
+			widget.StatusText(agent.Status, workflowMarkTone(agent.Mark))
+		}
 		// 点不了的也留出箭头的位置，状态才对得齐
 		arrow := ui.Box().Style(s.Width(16), s.Height(16), s.Margin(0, -4, 0, -4), s.NoShrink(true))
 		if agent.ID != "" {
@@ -252,25 +279,27 @@ func (a *Page) workflowRows(p *chatPane, runs []chat.WorkflowRun) {
 	if len(runs) == 0 {
 		return
 	}
-	k := widget.Of()
+	lang := c.Locale()
+	ongoing := clientlocales.In(lang).RecordOngoing()
 	widget.Group(locales.WorkflowGroup(), "", func(l *widget.List) {
 		for _, r := range runs {
-			summary, tone := r.Now, widget.StatusNeutral
-			switch r.Mark {
-			case chat.WorkflowRunning:
-				tone = widget.StatusRunning
-				if r.Failures != "" {
+			markText := r.Mark.Text(lang)
+			state, tone := markText, workflowMarkTone(r.Mark)
+			if r.Stopping {
+				state, tone = locales.TasksStateStopping(), widget.StatusRunning
+			}
+			summary := stripWorkflowStatusPrefix(r.Now, markText, ongoing)
+			if r.Mark == chat.WorkflowRunning && r.Failures != "" {
+				if summary == "" {
+					summary = r.Failures
+				} else {
 					summary += " · " + r.Failures
 				}
-			case chat.WorkflowFailed:
-				tone = widget.StatusError
-			case chat.WorkflowStopped:
-				tone = widget.StatusDisabled
 			}
 			l.Row(widget.Row{
 				Key: "workflow/" + r.ID, Title: r.Title, Summary: summary, SummaryMaxLines: 2, Arrow: true,
 				End: func() {
-					ui.Text(r.Mark.Text(c.Locale())).Style(s.FontSize(widget.SizeBodyS), s.TextColor(widget.StatusTextColor(k, tone)), s.SingleLine(true), s.NoShrink(true))
+					widget.StatusText(state, tone)
 				},
 				OnClick: func() { a.openWorkflow(p, r.ID) },
 			})

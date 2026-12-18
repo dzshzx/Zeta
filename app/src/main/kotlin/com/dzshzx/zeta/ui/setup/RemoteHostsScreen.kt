@@ -485,13 +485,16 @@ private fun ConnectionGroup(
     val deviceSettings = LocalDeviceSettings.current
     val ssh = LocalSsh.current
     val imported = ssh.keyStore.entries
-    PreferenceGroup(title = Strings.setupRemoteConnectionGroup()) {
+    PreferenceGroup(
+        title = Strings.setupRemoteConnectionGroup(),
+        footer =
+            if (host.connected) Strings.setupRemoteConnectOn() else Strings.setupRemoteConnectOff(),
+    ) {
         item {
             SwitchPreference(
                 title = Strings.setupRemoteConnect(),
-                summary =
-                    if (host.connected) Strings.setupRemoteConnectOn() else RemoteHosts.OFF_NOTE,
                 checked = host.connected,
+                enabled = !checking,
                 onCheckedChange = onConnect,
             )
         }

@@ -2,8 +2,10 @@ package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -65,6 +67,7 @@ class PhoneMcpScreenTest : ComposeUiTest() {
             assertTrue(present(hasText(Strings.setupPhoneMcpInstalledLatest())))
             assertTrue(present(hasText(Strings.setupPhoneMcpNeedsUpdate())))
             assertTrue(present(hasText(Strings.setupPhoneMcpCliMissing())))
+            compose.onAllNodesWithText(Strings.commonNotInstalled()).assertCountEquals(0)
 
             compose.tapNode(compose.onNodeWithText(Strings.setupPhoneMcpUpdate()))
             awaitUi {
@@ -103,6 +106,7 @@ class PhoneMcpScreenTest : ComposeUiTest() {
             }
             awaitNodes(hasText(Strings.setupPhoneMcpNeedsUpdate()))
             assertTrue(!present(hasText(Strings.setupPhoneMcpCachedToolsCount(28))))
+            compose.onAllNodesWithText(Strings.commonNotInstalled()).assertCountEquals(0)
             compose.tapNode(compose.onNodeWithText(Strings.setupPhoneMcpUpdate()))
             awaitNodes(hasText(Strings.setupPhoneMcpNeedsUpdate()), present = false)
             assertEquals(listOf(Harnesses.AGY), updated.single())

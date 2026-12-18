@@ -458,3 +458,45 @@ func scrollToTop(f *chatFixture) {
 	}
 	f.tt.Frame()
 }
+
+func TestSubagentFooterSuppressionAndReadFailedRetry(t *testing.T) {
+	f := newChatFixture(t)
+	// 末尾是流式回答时，不画底部运行圈；结束后或非流式间隙才画（且不带可见「正在工作」文字）。
+	streamingLog := `{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","full":true,"at":0,"remove":0,"items":[` +
+		`{"kind":"answer","id":"s1","text":"正在组织输出","streaming":true}` +
+		`],"meta":{"agent_type":"Explore","description":"查找读配置的地方"},"tool_uses":0,"running":true,"loaded":true,"state":"running"}`
+	f.openSubagentWith(t, streamingLog)
+	if _, ok := f.tt.Find("正在工作"); ok {
+		t.Fatalf("末尾已是流式回答时不应重复显示底部转圈：%q", f.tt.Texts())
+	}
+
+	// 末尾是运行中工具步时也不重复画底部转圈。
+	toolRunningLog := `{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","full":true,"at":0,"remove":0,"items":[` +
+		`{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"t1","name":"Grep","status":"running","input":{"pattern":"foo"}}]}` +
+		`],"meta":{"agent_type":"Explore","description":"查找读配置的地方"},"tool_uses":1,"running":true,"loaded":true,"state":"running"}`
+	f.link().Push(uitest.ToolLooks(toolRunningLog))
+	f.tt.Frame()
+	if _, ok := f.tt.Find("正在工作"); ok {
+		t.Fatalf("末尾已有运行中工具步时不应重复显示底部转圈：%q", f.tt.Texts())
+	}
+
+	// 空隙期（末尾条目已定稿）渲染蓝色转圈（仅读屏 Label，无可见「正在工作」文字）。
+	f.link().Push(uitest.ToolLooks(agentLog))
+	f.tt.Frame()
+	if _, ok := f.tt.Find("正在工作"); !ok {
+		t.Fatalf("运行间隙应渲染带读屏 Label 的底部转圈")
+	}
+	if _, ok := f.tt.AccessByRole(ui.RoleText, "正在工作"); ok {
+		t.Fatalf("子代理页底部不应重复渲染可见文字「正在工作」：%q", f.tt.Texts())
+	}
+
+	// 读取失败时显示详情和重试按钮，点重试重新发 conv.subagent 订阅。
+	f.link().Push(`{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","full":true,"items":[],"failure":"权限不足","state":"read_failed"}`)
+	f.tt.Frame()
+	f.see(t, "读取失败", "权限不足", "重试")
+	f.sent("conv.subagent")
+	f.click(t, "重试")
+	if got := f.sent("conv.subagent"); len(got) != 1 || !strings.Contains(got[0], `"watch":true`) {
+		t.Fatalf("点重试应重新订阅 conv.subagent：%v", got)
+	}
+}

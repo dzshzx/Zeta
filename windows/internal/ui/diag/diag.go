@@ -340,11 +340,23 @@ func (p *Page) fileRows(l *widget.List, d Device, files []coreapi.DiagFile, empt
 			continue
 		}
 		n++
-		l.Row(widget.Row{Title: fileTitle(f), Summary: fileSummary(f, p.o.Now()), Arrow: true, Key: f.Path,
-			OnClick: func() { p.show(d, f) }})
+		row := widget.Row{
+			Title:   fileTitle(f),
+			Summary: fileSummary(f, p.o.Now()),
+			Arrow:   true,
+			Key:     f.Path,
+			OnClick: func() { p.show(d, f) },
+		}
+		switch f.Kind {
+		case coreapi.DiagRunning:
+			row.End = func() { widget.StatusText(locales.DiagKindRunning(), widget.StatusRunning) }
+		case coreapi.DiagFinished:
+			row.End = func() { widget.StatusText(locales.DiagKindFinished(), widget.StatusNeutral) }
+		}
+		l.Row(row)
 	}
 	if n == 0 {
-		l.Message(empty)
+		widget.EmptyRow(l, empty)
 	}
 }
 
@@ -368,17 +380,7 @@ func fileTitle(f coreapi.DiagFile) string {
 }
 
 func fileSummary(f coreapi.DiagFile, now time.Time) string {
-	return kindLabel(f.Kind) + " · " + sizeText(f.Size) + " · " + when(time.UnixMilli(f.Modified), now)
-}
-
-func kindLabel(kind string) string {
-	switch kind {
-	case coreapi.DiagRunning:
-		return locales.DiagKindRunning()
-	case coreapi.DiagFinished:
-		return locales.DiagKindFinished()
-	}
-	return locales.DiagKindDebug()
+	return sizeText(f.Size) + " · " + when(time.UnixMilli(f.Modified), now)
 }
 
 func sizeText(n int64) string {
