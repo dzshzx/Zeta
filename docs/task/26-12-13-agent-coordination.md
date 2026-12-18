@@ -31,7 +31,7 @@
 
 - Claude Code 2.1.346 的 MCP `initialize` 和 `tools/list` 返回全部 23 个工具（含 `Agent`、`ListAgents`、`SendMessage` 和 `TaskStop`）且无工具过滤参数，`Agent` 缺少 `run_in_background` 与 `resume`。用 `--setting-sources ""` 隔离用户配置会同时丢弃 `~/.claude.json` 中的 `zeta-peers`，且无头进程仍会写入 `~/.claude/sessions/<pid>.json`（含 `messagingSocketPath` 与 `peerProtocol`），会被 [占用扫描](../../helper/occupancy/scan.go) 纳入同机 Claude 对等列表。
 - Codex 0.177.4 的 `codex app-server generate-json-schema` 中，`CollabAgentTool` 包含 `listAgents`、`sendMessage` 等事件取值，公开 `ClientRequest` 无跨主会话发信方法；`turn/steer` 必须指定 `expectedTurnId`。`thread/start` 的 `sandbox` 接受 `"read-only"`，而 `turn/start` 的 `sandboxPolicy` 仅接受 `{"type":"readOnly","networkAccess":false}`（传 `"read-only"` 返回 `-32600`）。
-- Antigravity 1.5.30 的 ACP `initialize` 返回协议版本 1，声明 `list`、`load`、`resume`、`fork` 和 `close` 等会话能力，支持 `--cli_dir_name` 隔离 CLI 子目录的 `settings.json` 并共享 `conversations`/`brain`。实测 `--sandbox` 仅限制代理终端命令，不阻断 stdio MCP（`zeta-peers`）访问本机 TCP 与 Unix 套接字。已有[同机互通实测](archive/26-12-11-conversation-peers.md)记录了会话锁与进程内订阅的限制。
+- Antigravity 1.5.30 实测（当前 Zeta 最低要求已升至 1.5.32，开工时按 1.5.32+ 复核）：ACP `initialize` 返回协议版本 1，声明 `list`、`load`、`resume`、`fork` 和 `close` 等会话能力，支持 `--cli_dir_name` 隔离 CLI 子目录的 `settings.json` 并共享 `conversations`/`brain`。实测 `--sandbox` 仅限制代理终端命令，不阻断 stdio MCP（`zeta-peers`）访问本机 TCP 与 Unix 套接字。已有[同机互通实测](archive/26-12-11-conversation-peers.md)记录了会话锁与进程内订阅的限制。
 
 ### 社区做法与适用范围
 
@@ -59,7 +59,7 @@
 **现状。**
 - **权限门禁**：[Codex 桥接](../../helper/codexbridge/modes.go)按 `config.toml` 和对话里另选的三项发送审批策略、审批方和沙箱，`sandbox_mode=read-only` 已能单独选；审批策略是从不询问时会自动同意主线程的 MCP 工具调用，且 `onElicitationRequest` 未检查 `deniedTools`。[Antigravity 桥接](../../helper/agybridge/bridge.go)的 `allowAllLocked` 读取默认 `settings.json`，可用 `--cli_dir_name` 隔离只读子配置。
 - **生命周期与热交班**：[会话管理](../../helper/conv/manager.go)在无持有者 30 秒后经 `Leave()` 脱附进程（不停止托管进程，后续可按会话号复接或 `--resume`；[host-run](../../helper/host/daemon.go) 的 `unopenedIdleLimit` 仅作用于尚无会话号的进程），[热交班](../../helper/conv/adopt.go)仅接回活跃进程。向离线会话排队不会产生独立执行者。
-- **审批路由与双端同步**：无持有者的对话在 [conv.go](../../helper/conv/conv.go) 不推送状态；[hub/events.go](../../hub/events.go) 的 `SetTrackRunning` 与 `EventPendingChanged` 仅 Android 启用，Windows 不消费；[prompts.go](../../helper/conv/prompts.go) 的答复、打断标记与 `dismissPrompts()` 绑定单对话进程，不能把子会话审批直接混入父对话 `c.prompts`。
+- **审批路由与双端同步**：无持有者的对话在 [conv.go](../../helper/conv/conv.go) 不推送状态；[hub/events.go](../../hub/events.go) 的 `SetTrackRunning` 与 `EventPendingChanged` 仅 Android 启用，Windows 不消费（桌面端已通过 `windows/internal/ui/chatpage/notify.go` 接入原生 WinRT Toast，当前不对 `KindPeerHold` 等非普通工具请求提供快捷按钮，后续代理子会话审批须同步约束 Toast 快捷按钮行为）；[prompts.go](../../helper/conv/prompts.go) 的答复、打断标记与 `dismissPrompts()` 绑定单对话进程，不能把子会话审批直接混入父对话 `c.prompts`。
 - **台账与执行树**：[执行树](../../helper/sessionproto/agent_tree.go)已有节点、活动、消息与失败摘要；[消息台账](../../helper/conv/peerledger.go)的 `persist` 忽略写入错误且 `DrainPending` 先清空后投递，需在里程碑 1 一并替换。
 
 **先做对照。** 在同一份只读样例中预埋一处可核实的缺陷，让父会话要求子代理给出文件、行号、理由，再追问一个边界条件。以 Zeta 核心直驱三家桥接为主力路径，同时对 `codex-plugin-cc`（Claude Code → Codex）与 `claude mcp serve`（Codex → Claude Code）做短对照，记录定位能力、审批归属、取消、续问、自动回传、人工操作次数与两边用量。
