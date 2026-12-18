@@ -211,7 +211,8 @@ func (m *Manager) Query(session string) sessionproto.Occupancy {
 	}
 	if slices.ContainsFunc(holders, isShared) {
 		res.Shared = true
-		res.SharedNote, _ = sharedServer(harness)
+		code, _ := sharedServer(harness)
+		res.SharedNoteCode, res.SharedNote = code, locales.Msg{Key: code}.String()
 	}
 	if status == sessionproto.StatusWaiting && top.WaitingFor != "" {
 		waiting := top.WaitingFor

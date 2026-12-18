@@ -78,8 +78,10 @@ type Occupancy struct {
 	// （连着常驻后台服务的终端、远程控制、IDE 打开的）。这个进程同时托管着别的会话，
 	// Zeta 不能让它退出，所以 HandsOver 总是假；这一轮跑完、用户在那边退出这个对话后它就放开（Codex 约 1 分钟后）
 	Shared bool `json:"shared,omitempty"`
-	// SharedNote：Shared 时给界面看的说明，是 helper/locales 的文案键（按工具不同），界面用 locales.Msg{Key}.InOr 出字
-	SharedNote string `json:"shared_note,omitempty"`
+	// SharedNoteCode：Shared 时给界面看的说明的种类码（docs/i18n.md，按工具不同），客户端按自己的语言出字（SharedNoteIn）；
+	// SharedNote 是源语言原文
+	SharedNoteCode string `json:"shared_note_code,omitempty"`
+	SharedNote     string `json:"shared_note,omitempty"`
 	// App：占着会话的是什么应用（几个占着时取 Status 那个）：AppTerminal、AppZeta、AppZetaDev（Zeta 托管的给托管它的包名），
 	// 别的给 Claude Code 登记的 entrypoint 原样（比如 claude-vscode、claude-desktop、sdk-ts）；登记里没有时省掉
 	App string `json:"app,omitempty"`
@@ -91,6 +93,14 @@ type Occupancy struct {
 	// 对不上时 Zeta 用它的客户端自己报的设备名（core.client），终端用地址。都省掉是不知道
 	Device string `json:"device,omitempty"`
 	Local  bool   `json:"local,omitempty"`
+}
+
+// SharedNoteIn 是共享占用的说明在语言 lang 里怎么说；核心旧、没给说明时是 fallback。
+func (o Occupancy) SharedNoteIn(lang, fallback string) string {
+	if o.SharedNote == "" {
+		return fallback
+	}
+	return locales.Msg{Key: o.SharedNoteCode}.InOr(lang, o.SharedNote)
 }
 
 // Occupancy.App 的取值里 Zeta 自己认的几个。

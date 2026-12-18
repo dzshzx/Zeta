@@ -82,12 +82,14 @@ func TestBuildHandoffCard(t *testing.T) {
 			"对话正在别处运行", "当前空闲", "正在接管…", false},
 		{&sessionproto.Occupancy{Status: strPtr("idle"), HandsOver: true}, false, "接管失败：连不上",
 			"对话正在别处运行", "接管失败：连不上", "接管对话", true},
-		{&sessionproto.Occupancy{Status: strPtr("idle"), Shared: true, SharedNote: "occupancySharedAgy", App: "terminal", Harness: "agy"}, false, "",
+		{&sessionproto.Occupancy{Status: strPtr("idle"), Shared: true, SharedNoteCode: "occupancySharedAgy", SharedNote: "原文", App: "terminal", Harness: "agy"}, false, "",
 			"对话正在终端中运行", "并在终端或 Agent View 中退出该对话后", "接管对话", false},
-		// 核心按工具给出说明的键；没给或不认识时用不点名工具的说法
-		{&sessionproto.Occupancy{Status: strPtr("unknown"), Shared: true, SharedNote: "occupancySharedCodex", App: "terminal", Harness: "codex"}, false, "",
+		// 核心按工具给出说明；这一端不认识种类码时用核心带来的原文，核心没给时用不点名工具的说法
+		{&sessionproto.Occupancy{Status: strPtr("unknown"), Shared: true, SharedNoteCode: "occupancySharedCodex", SharedNote: "原文", App: "terminal", Harness: "codex"}, false, "",
 			"对话正在终端中运行", "Codex 后台服务", "接管对话", false},
-		{&sessionproto.Occupancy{Status: strPtr("idle"), Shared: true, SharedNote: "occupancySharedFuture", App: "terminal"}, false, "",
+		{&sessionproto.Occupancy{Status: strPtr("idle"), Shared: true, SharedNoteCode: "occupancySharedFuture", SharedNote: "核心带来的原文", App: "terminal"}, false, "",
+			"对话正在终端中运行", "核心带来的原文", "接管对话", false},
+		{&sessionproto.Occupancy{Status: strPtr("idle"), Shared: true, App: "terminal"}, false, "",
 			"对话正在终端中运行", "同时托管多个对话的服务", "接管对话", false},
 	} {
 		card := BuildHandoffCard(c.o, c.handing, c.problem, harnesses, "zh-Hans")
