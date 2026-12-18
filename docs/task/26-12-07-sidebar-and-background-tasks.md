@@ -2,6 +2,8 @@
 
 目标：统一核心与中枢的后台任务入口汇总口径，补齐两端侧栏投影、复合键操作、导出 RPC 与扩展状态版本号同步，并收敛侧栏和后台任务文字表。
 
+> 本文档处于排队阶段，开工前按当前源码复核并补充具体做法。
+
 ## 进度
 
 - [ ] 跨对话侧栏后台任务总入口汇总下沉至 `hub`/`hub/mobile`，并统一 `SessionTitle`（见「后台任务入口统一」）
@@ -11,26 +13,20 @@
 
 ## 后台任务入口统一
 
-- **现状**：单对话的 `BackgroundStatus`（含 `Extra`、`Order` 与 `swarmBoards` 汇总）已在 `hub/chat/background.go` 统一并经 `hub/mobile/state.go` 下发，Android 端 `extraBackgroundTasks` 已直接消费中枢字段；剩余缺口为侧栏顶部的跨对话「后台任务」全局入口汇总仍分散在各端统计（Android `BackgroundTasksScreen.kt` 的 `hasBackgroundTasksEntry`/`BackgroundTasksEntry` 与 Windows `windows/internal/ui/chatpage/alltasks.go` 的 `TasksEntry`），且 `hub/mobile/state.go`、`hub/mobile/sessions.go` 仍调用 `hub.SessionLabel` 未统一改用 `SessionTitle`。
-- **做法**：在 `hub`/`hub/mobile` 统一计算并下发跨对话后台任务全局入口计数与显隐口径，两端只渲染不再各自汇总；`hub/mobile/state.go` 与 `hub/mobile/sessions.go` 统一改用 `SessionTitle`。
+- **现状**：单对话的 `BackgroundStatus`（含 `Extra`、`Order` 与 `swarmBoards` 汇总）已在 `hub/chat/background.go` 统一并经 `hub/mobile/state.go` 下发；剩余缺口为侧栏顶部跨对话「后台任务」全局入口汇总仍分散在各端统计（Android `BackgroundTasksScreen.kt` 与 Windows `windows/internal/ui/chatpage/alltasks.go`），且 `hub/mobile/state.go`、`hub/mobile/sessions.go` 仍调用 `hub.SessionLabel` 未统一改用 `SessionTitle`。
 - **验收**：中枢与双端单元测试覆盖跨对话入口计数和显隐，两端均消费统一字段。
 
 ## Android 侧栏切 pinKey 与导出迁中枢
 
-- **现状**：Android 端 `app/src/main/kotlin/com/dzshzx/zeta/ui/pane/SessionPane.kt`、`app/src/main/kotlin/com/dzshzx/zeta/core/SessionList.kt` 与 `app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubSessionOps.kt` 中部分会话操作仍以裸 `id` 索引，保留了 `hubPinnedKeys`/`mergeActivities` 本地镜像且删除会话时会提前 `closeSessions`；`app/src/main/kotlin/com/dzshzx/zeta/ui/pane/SessionExporter.kt` 尚未迁移至 `hub/mobile` 的 `export` RPC；另有三处依赖中枢投影的侧栏细节待补齐。
-- **做法**：
-  - 将上述会话操作全面切换为复合键 `pinKey`，删除会话不再提前 `closeSessions`，移除 `hubPinnedKeys`/`mergeActivities` 本地镜像。
-  - 将 `SessionExporter.kt` 迁移至 `hub/mobile` 的 `export` RPC。
-  - 补齐三处侧栏口径细节：删除弹窗摘要无标题兜底、重命名默认草稿在线模式 40 字截断、结束确认框透传 `occupant`。
+- **现状**：Android 端 `app/src/main/kotlin/com/dzshzx/zeta/ui/pane/SessionPane.kt`、`SessionList.kt` 与 `HubSessionOps.kt` 中部分会话操作仍以裸 `id` 索引，保留了 `hubPinnedKeys`/`mergeActivities` 本地镜像且删除会话时会提前 `closeSessions`；`SessionExporter.kt` 尚未迁移至 `hub/mobile` 的 `export` RPC；另有删除弹窗摘要兜底、重命名在线 40 字截断与结束确认框透传 `occupant` 三处侧栏口径待补齐。
 - **验收**：同 ID 跨设备/跨工具会话在侧栏置顶、重命名、删除、导出互不串扰，Robolectric 单元测试覆盖上述全部交互与口径细节。
 
 ## 清理 Android 后台扩展状态兜底
 
-- **现状**：已完成。中枢 `hub/chat/conv.go` 在 `applyTaskOutput`/`applySubagent`/`applySwarm`/`applyAgentTree` 及影响已订阅视图的 `applyState` 均精确推进 `Revs.Watched`，经 `hub/mobile/delta.go` 的 `watched_rev` 下发；Android 端 `HubBridge.kt` 与 `HubConversationOps.kt` 已移除 `refreshExtrasWhenNoChatChanges` 盲刷、`touchesWatchedExtras` 字段嗅探与 `scheduleWatchedExtrasFallback` 1 秒兜底定时器，统一由全量快照或 `watchedRev` 变化触发刷新。
+- **现状**：已完成（`3e4011d62`），统一由全量快照或 `watchedRev` 变化触发刷新。
 - **验收**：`hub/chat`、`hub/mobile` 与 Android `HubWatchedExtrasRefreshTest` 单元测试全部通过。
 
 ## 侧栏与后台任务文案表收敛
 
 - **现状**：`helper/locales/`、`app/src/main/locales/` 与 `windows/` 中存在重复的 `tasks*` 条目及 Android 内部重复键；Windows 侧栏存在 `searchStatus*` 命名、`Monitor` 文案与英文复数形式问题。
-- **做法**：合并两端与核心重复的 `tasks*` 条目和 Android 内部重复键；修正 Windows 侧栏 `searchStatus*` 命名、`Monitor` 文案与英文复数形式。
 - **验收**：中文字面量扫描与文字表完整性测试全部通过，两端中英文界面无缺词、无重复键。

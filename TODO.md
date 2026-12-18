@@ -1,19 +1,15 @@
 # 待办
 
-只记「要做什么」，确有必要时在句末括号附 1 个起点路径或符号，不写做法与分析过程；做完在同一次合入里删掉。登记前先读当前源码核实问题仍在，并确认值得单独排期解决（能顺手改完的小事直接做，无实际收益的局部清理直接丢弃）。仅在准备开工或完成专题调研、需要多阶段拆解或跨会话接力时建在 `docs/task/`（见 `docs/task/README.md`），对应条目末尾附相对路径链接。GitHub issue 仅用于接收外部反馈，确认要做的转入本文件并附编号（修完在提交说明里写 `Closes #编号`）。
+只记「要做什么」，确有必要时在句末括号附 1 个起点路径或符号，不写做法、现状展开与分析过程；做完在同一次合入里删掉。登记前先读当前源码核实问题仍在，并确认值得单独排期解决（能顺手改完的小事直接做，无实际收益的局部清理直接丢弃）。仅在准备开工或完成专题调研、需要多阶段拆解或跨会话接力时按需建在 `docs/task/`（活跃不超过 4 份，见 [docs/task/README.md](docs/task/README.md)），1 份任务文档在本文件只占 1 条主条目并附相对路径链接。GitHub issue 仅用于接收外部反馈，确认要做的转入本文件并附编号（修完在提交说明里写 `Closes #编号`）。
 
-- **接下来做**：已排好先后顺序，从上往下认领，由维护者决定，不超过 10 条。
+- **接下来做**：已排好先后顺序，从上往下认领，由维护者决定，不超过 5 条。
 - **先核实**：需先在真实环境取样或复现再定改法的项。
 - **排队**：确认要做、暂未排上的项（新加前先搜一遍，避免重复）。
 - **延后**：等前提条件成立后再做的项，写明触发条件。
 
 ## 接下来做
 
-- [ ] **代码与文件引用（链接、反引号路径、带 `:行号` 裸路径）在流式、定稿、弹窗与产物文档中全可点击，两端支持目标行范围自动跳转标亮并补齐 Android 行号列与语法高亮。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
-- [ ] **补齐聊天本地 SVG 与产物文档内嵌图片直接渲染，并支持本地音视频在应用内直接播放。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
-- [ ] **对话与文档原生渲染 Mermaid 图表（支持缩放、保存与切源码）及 `carousel` 左右翻页轮播卡片。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
-- [ ] **识别内嵌交互小网页标记展示为预览卡片，并在沙盒网页预览默认白名单放行常用公共前端库 CDN。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
-- [ ] **支持 CSV/TSV 固定表头表格预览、`.zip`/`.tar.gz` 目录树直接浏览，以及 Office 等二进制文件一键用外部默认应用打开。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
+- [ ] **对齐对话与产物的多格式文件交付与跨端预览（代码跳行、SVG/音视频、Mermaid/轮播、小网页卡片、CSV/压缩包/外部打开）。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
 - [ ] **加固 `zeta-peers` 投递台账与 `waiting` 守卫完成三家主会话互通验证，并落地单层只读跨工具子代理委派与六向验收。** [docs/task/26-12-13-agent-coordination.md](docs/task/26-12-13-agent-coordination.md)
 
 ## 先核实
@@ -40,33 +36,28 @@
 
 ### 会话、桥接与工具链
 
-- [ ] **Antigravity 对话进行中也实时显示 SessionStart hook 注入的内容。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
-- [ ] **超过一万字的 hook 附加上下文统一实时与历史视图的显示和指纹。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
-- [ ] **修正进程启动后首条消息为 `!` 命令时 hook 附加上下文提示的位置不一致。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
+- [ ] **统一 Antigravity 与 Claude Code 在实时与历史中的 hook 附加上下文显示、指纹去重与 `!` 首条提示位置。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **将 Codex 子线程增量与 `.zst` 缓存的生命周期从包级全局收进 `harness.Env`，会话删除或测试隔离时不再残留全局缓存。**（起点 `helper/codexstore/subagent_cache.go`）
 - [ ] **将 `agystore` 与 `codexstore` 共用的文件头尾内容锚点读写与校验抽至 `helper/internal/fsutil`。**（起点 `helper/codexstore/subagent_cache.go`）
 
 ### 跨端界面、侧栏与交互
 
 - [ ] **缩短 Android 长篇 PDF 首屏等待时间，确保混合纸张尺寸的文档滚动时不跳页。**（起点 `PdfPreviewPage.kt` 的 `openPdfSession`）
-
 - [ ] **查清对话调用手机工具、下一轮报错结束后，切到空白新对话仍偶尔显示“正在思考”胶囊的原因并修复。**（起点 `LocalChatTest.threeTurnsFollowTheScenario`）
 - [ ] **桌面版添加账号因登录完成而结束时说明登录成功（如「已登录 X」），与手机版一致。**（起点 `windows/internal/ui/accounts/accounts.go`）
 - [ ] **「登录已记下新号」从额度推送拆成独立的账号推送，中枢的额度对象不再替账号服务转发。**（起点 `helper/internal/acctrpc/quotawatch.go`）
-- [ ] **开始登录还没拿到授权网址时点取消要真正取消：现在中枢不发取消，网址到了「添加账号」对话框又弹回来。**（起点 `hub/accounts/login.go`）
-- [ ] **Antigravity 在用的号套餐未知时自己补问套餐名，不只靠网页登录收尾问一次（终端存档、主机上直接登录、换到从没开过会话的旧号、收尾时没问到）。**（起点 `helper/accounts/agy/agy.go`）
-- [ ] **设备页工具列表的 CLI 版本与「版本 · 额度」摘要收进中枢按设备与工具缓存，两端只渲染（现为 Android、桌面各读各拼）。**（起点 `hub/harnesses.go`）
-- [ ] **Android 设备页按那台设备下发的工具描述列工具（现按编进包的 `Harnesses.DISPLAY` 列，那台的 Zeta 服务较旧时会多列它不认的工具，桌面版已按设备列；改用状态里的 `devices[].harnesses`，还没有设备时调中枢 `harnesses` 路由、不带 `backend` 取中枢编进去的那份）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/HostSettingsScreen.kt`）
-- [ ] **在聊天中显示 MCP 工具返回结果里的图片。** [docs/task/26-12-07-images-and-artifacts-rendering.md](docs/task/26-12-07-images-and-artifacts-rendering.md)
+- [ ] **开始登录尚未拿到授权网址时点击取消须真正中止登录，不再在网址到达后重新弹出「添加账号」对话框。**（起点 `hub/accounts/login.go`）
+- [ ] **Antigravity 在用账号套餐未知时自动补问套餐名，覆盖非网页登录路径。**（起点 `helper/accounts/agy/agy.go`）
+- [ ] **设备页工具列表的 CLI 版本与「版本 · 额度」摘要收进中枢按设备与工具缓存，两端只渲染。**（起点 `hub/harnesses.go`）
+- [ ] **Android 设备页改按远端设备下发的工具描述列工具，与桌面版一致。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/HostSettingsScreen.kt`）
+- [ ] **在聊天中显示 MCP 工具返回结果里的图片（开工前按 agy 1.5.32+ 复核）。**（起点 `helper/agystore/transcript.go`）
 - [ ] **收敛 Windows 桌面端控件禁用态传入时机，避免禁用控件仍显手型光标与悬停高亮。**（起点 `windows/internal/ui/widget/`）
-- [ ] **启动项 `--add-dir` 与 Android 定时任务、通知触发器的工作目录改用远程主机目录选择器。** [docs/task/26-12-07-dirpicker-adoption-and-sync.md](docs/task/26-12-07-dirpicker-adoption-and-sync.md)
-- [ ] **连接层和设置里给用户看的报错统一纳入文字表。** [docs/task/26-12-07-errors-and-i18n.md](docs/task/26-12-07-errors-and-i18n.md)
-- [ ] **将常见模型接口报错分类并翻译为易懂提示与处理建议。** [docs/task/26-12-07-errors-and-i18n.md](docs/task/26-12-07-errors-and-i18n.md)
-- [ ] **将跨对话侧栏后台任务总入口汇总下沉至中枢，并统一 `hub/mobile` 的 `SessionTitle`。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
-- [ ] **消除 Android 侧栏会话操作跨端同 ID 串扰，并将导出统一迁至中枢。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
-- [ ] **两端侧栏与后台任务文案表收敛。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
+- [ ] **启动项 `--add-dir` 与 Android 定时任务、通知触发器的工作目录改用远程主机目录选择器。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/schedule/UnattendedRun.kt`）
+- [ ] **连接层和设置里给用户看的报错统一纳入文字表。**（起点 `hub/locales/literals_test.go`）
+- [ ] **将常见模型接口报错分类并翻译为易懂提示与处理建议。**（起点 `helper/conv/`）
+- [ ] **统一跨对话侧栏后台任务总入口与 `SessionTitle`、Android 侧栏切 `pinKey` 及导出迁中枢，并收敛两端侧栏与后台任务文案表。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **默认配置写入统一经中枢返回最新 `EffortConfig` 投影，移除 `claudecfg.effort` 与移动端二次同步状态机。**（起点 `hub/mobile/claudecfg.go`）
-- [ ] **Android 助手设置的思考强度改为只认中枢 `BuildEffortConfig` 投影，删掉投影未到时按自己的规则推算的回退（现不看 `model_efforts`，换模型时据此清掉已选档位）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/AssistantSettings.kt` 的 `assistantAllowedEfforts`）
+- [ ] **Android 助手设置的思考强度改为只认中枢 `BuildEffortConfig` 投影，移除本地回退推算。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/AssistantSettings.kt` 的 `assistantAllowedEfforts`）
 - [ ] **将思考步骤折叠摘要（单行预览与多行节选）的 Markdown 清洗与截断统一收进核心/中枢管线，删除 Android 端重复解析。**（起点 `helper/sessionproto/preview.go`）
 - [ ] **在 `Look` 下发显式实时尾日志能力标志，替代两端按 `icon == "terminal"` 且非手机工具再扫后台任务的启发式判断。**（起点 `helper/transcript/present.go` 的 `Look`）
 
@@ -74,7 +65,7 @@
 
 - [ ] **钩子保存补齐多命令保留、重命名碰撞校验与并发保护。**（起点 `helper/claudecfg/`）
 - [ ] **Antigravity 的 `accounts/agy` 与 `claudecfg` 写 `settings.json` 接入共享文件锁（`WithModelLock`），避免并发写覆盖。**（起点 `helper/internal/harness/agy.go`）
-- [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU。** [docs/task/26-12-07-remote-host-tofu.md](docs/task/26-12-07-remote-host-tofu.md)
+- [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU。**（起点 `hub/mobile/devices.go`）
 
 ### CI、测试与文档
 

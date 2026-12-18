@@ -31,7 +31,7 @@
 
 - Claude Code 2.1.346 的 MCP `initialize` 和 `tools/list` 返回全部 23 个工具（含 `Agent`、`ListAgents`、`SendMessage` 和 `TaskStop`）且无工具过滤参数，`Agent` 缺少 `run_in_background` 与 `resume`。用 `--setting-sources ""` 隔离用户配置会同时丢弃 `~/.claude.json` 中的 `zeta-peers`，且无头进程仍会写入 `~/.claude/sessions/<pid>.json`（含 `messagingSocketPath` 与 `peerProtocol`），会被 [占用扫描](../../helper/occupancy/scan.go) 纳入同机 Claude 对等列表。
 - Codex 0.177.4 的 `codex app-server generate-json-schema` 中，`CollabAgentTool` 包含 `listAgents`、`sendMessage` 等事件取值，公开 `ClientRequest` 无跨主会话发信方法；`turn/steer` 必须指定 `expectedTurnId`。`thread/start` 的 `sandbox` 接受 `"read-only"`，而 `turn/start` 的 `sandboxPolicy` 仅接受 `{"type":"readOnly","networkAccess":false}`（传 `"read-only"` 返回 `-32600`）。
-- Antigravity 1.5.30 实测（当前 Zeta 最低要求已升至 1.5.32，开工时按 1.5.32+ 复核）：ACP `initialize` 返回协议版本 1，声明 `list`、`load`、`resume`、`fork` 和 `close` 等会话能力，支持 `--cli_dir_name` 隔离 CLI 子目录的 `settings.json` 并共享 `conversations`/`brain`。实测 `--sandbox` 仅限制代理终端命令，不阻断 stdio MCP（`zeta-peers`）访问本机 TCP 与 Unix 套接字。已有[同机互通实测](archive/26-12-11-conversation-peers.md)记录了会话锁与进程内订阅的限制。
+- Antigravity 1.5.30 实测（当前 Zeta 最低要求已升至 1.5.32，开工时按 1.5.32+ 复核）：ACP `initialize` 返回协议版本 1，声明 `list`、`load`、`resume`、`fork` 和 `close` 等会话能力，支持 `--cli_dir_name` 隔离 CLI 子目录的 `settings.json` 并共享 `conversations`/`brain`。实测 `--sandbox` 仅限制代理终端命令，不阻断 stdio MCP（`zeta-peers`）访问本机 TCP 与 Unix 套接字。此前同机互通实测已记录会话锁与进程内订阅限制（见 `978c37ee0`）。
 
 ### 社区做法与适用范围
 
