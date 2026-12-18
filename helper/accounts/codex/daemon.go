@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
-	"github.com/dzshzx/Zeta/helper/codexstore"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/occupancy"
 )
 
 // daemonRestartTimeout 是重启 Codex 常驻后台服务的上限；实测一次约 0.4 秒。
@@ -32,7 +34,9 @@ func restartManagedDaemon(home string) {
 	ctx, cancel := context.WithTimeout(context.Background(), daemonRestartTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "app-server", "daemon", "restart")
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	// 去掉 ZETA_HOST：在 Zeta 托管的会话里运行 zeta switch 时带着那个会话的标记，新服务继承了也不算那个会话的进程
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, occupancy.HostMark+"=") })
+	cmd.Env = append(env, "HOME="+home)
 	if codexHome := accounts.ReadProcEnv(pid, "CODEX_HOME"); codexHome != "" {
 		cmd.Env = append(cmd.Env, "CODEX_HOME="+codexHome)
 	}
@@ -44,7 +48,7 @@ func findManagedDaemon(home string) int {
 	cleanCodexDir := filepath.Clean(CodexDir(home))
 	match := accounts.SessionProcMatch{
 		Cmdline: func(argv []string) bool {
-			return slices.Contains(argv, "--managed-daemon") && codexstore.IsCodexManagedDaemonCmdline(argv)
+			return slices.Contains(argv, "--managed-daemon") && harnessdef.IsCodexManagedDaemonCmdline(argv)
 		},
 		Env: func(pid int) bool { return codexProcMatchesHome(pid, cleanHome, cleanCodexDir) },
 	}

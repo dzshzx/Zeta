@@ -33,7 +33,8 @@ const (
 func TestMain(m *testing.M) {
 	if os.Getenv(fakeCodexEnv) == "1" {
 		if slices.Equal(os.Args[1:], []string{"app-server", "daemon", "restart"}) {
-			_ = os.WriteFile(filepath.Join(os.Getenv("HOME"), daemonRestartedMark), nil, 0o600)
+			// 记下重启时带的 ZETA_HOST，应为空
+			_ = os.WriteFile(filepath.Join(os.Getenv("HOME"), daemonRestartedMark), []byte(os.Getenv("ZETA_HOST")), 0o600)
 			os.Exit(0)
 		}
 		fmt.Println("ready")
@@ -455,11 +456,12 @@ func TestManagedDaemonRestartedOnSwitch(t *testing.T) {
 	}
 
 	t.Setenv(fakeCodexEnv, "1")
+	t.Setenv("ZETA_HOST", "zeta-test/hosted") // 在托管的会话里运行 zeta switch
 	if err := host.Switch(ctx, "r1"); err != nil {
 		t.Fatalf("Switch: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(home, daemonRestartedMark)); err != nil {
-		t.Fatalf("切换后应重启本账号目录的后台服务：%v", err)
+	if mark, err := os.ReadFile(filepath.Join(home, daemonRestartedMark)); err != nil || len(mark) != 0 {
+		t.Fatalf("切换后应重启本账号目录的后台服务，且不带托管标记：%q %v", mark, err)
 	}
 	if _, err := os.Stat(filepath.Join(otherHome, daemonRestartedMark)); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("不应重启别的家目录下的后台服务：%v", err)
