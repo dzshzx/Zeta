@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -1306,5 +1307,62 @@ func TestDemoAgentSlotNamingContract(t *testing.T) {
 	}
 	if _, err := os.Stat(rig2.store.SlotPath(rig2.home, "demo-a")); err != nil {
 		t.Fatalf("first cred should be archived as demo-a: %v", err)
+	}
+}
+
+// 耗时的收尾（重启常驻服务）在放开账号锁之后、操作返回之前做，每次登录变动只做一次；没有变动时不做。
+func TestAfterAuthChangedRunsOutsideLock(t *testing.T) {
+	var calls []string
+	var rig *testRig
+	rig = newTestRig(t, func(s *Spec) {
+		s.OnAuthChanged = func(string) { calls = append(calls, "in-lock") }
+		s.AfterAuthChanged = func(home string) {
+			if !rig.store.changing.TryLock() {
+				t.Error("AfterAuthChanged 时换号锁还没放开")
+			} else {
+				rig.store.changing.Unlock()
+			}
+			f, err := os.OpenFile(filepath.Join(rig.store.StateDir(home), rig.store.spec.LockFile), os.O_RDWR, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+				t.Errorf("AfterAuthChanged 时状态文件锁还没放开：%v", err)
+			}
+			calls = append(calls, "after")
+		}
+	})
+	ctx := context.Background()
+	rig.writeCred(t, "a1")
+	if _, err := rig.host.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.host.SaveRelay(ctx, accounts.RelayInput{Name: "r1", Key: "k1", Create: true}); err != nil {
+		t.Fatal(err)
+	}
+	calls = nil
+
+	if err := rig.host.Switch(ctx, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"in-lock", "after"}; !slices.Equal(calls, want) {
+		t.Fatalf("Switch 的回调 = %v，应为 %v", calls, want)
+	}
+	calls = nil
+	if err := rig.host.Switch(ctx, "nope"); !errors.Is(err, accounts.ErrMissing) {
+		t.Fatalf("Switch(nope) = %v", err)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("登录没变时不应有回调：%v", calls)
+	}
+
+	// 登录准备移走登录文件，取消后恢复原来的中转：两次变动各收尾一次
+	if _, err := rig.host.PrepareLogin(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rig.host.RestorePendingLogin()
+	if want := []string{"in-lock", "after", "in-lock", "after"}; !slices.Equal(calls, want) {
+		t.Fatalf("登录准备与恢复的回调 = %v，应为 %v", calls, want)
 	}
 }

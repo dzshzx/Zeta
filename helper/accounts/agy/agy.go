@@ -64,6 +64,7 @@ var store = slotstore.New(slotstore.Spec{
 	EnableRelaySettings: enableRelaySettings,
 	ClearRelaySettings:  clearRelaySettings,
 	OnAuthChanged:       onAuthChanged,
+	AfterAuthChanged:    restartSharedServer,
 	ScanProcs:           scanAgyProcs,
 })
 
@@ -100,7 +101,6 @@ func agySettingsPath(home string) string {
 func onAuthChanged(home string) {
 	agystore.InvalidateModelCatalog(home)
 	clearAccountCaches(home)
-	restartSharedServer(home)
 }
 
 // clearAccountCaches 在账号或中转切换、登录、退出时移除 agy 不按账号区分的单文件缓存，

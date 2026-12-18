@@ -17,7 +17,7 @@ import (
 // daemonRestartTimeout 是重启 Codex 常驻后台服务的上限；实测一次约 0.4 秒。
 const daemonRestartTimeout = 30 * time.Second
 
-// restartManagedDaemon 在登录文件变动后重启属于该账号目录的 Codex 常驻后台服务（远程控制用的 app-server --managed-daemon），
+// restartManagedDaemon 在登录文件变动、放开账号锁之后（slotstore.Spec.AfterAuthChanged）重启属于该账号目录的 Codex 常驻后台服务（远程控制用的 app-server --managed-daemon），
 // 让它丢掉内存里的旧登录、按新的 auth.json 重新启动；没有在跑的服务时不做事，避免替用户拉起本未开启的服务。
 // 服务由 Codex 自己的看门进程续命，切换账号时不把它当作需要用户退出的会话，改由这里重启。
 func restartManagedDaemon(home string) {

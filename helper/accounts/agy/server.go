@@ -26,7 +26,7 @@ const (
 	tokenSeededEnv = "AGY_CLI_TOKEN_SEEDED"
 )
 
-// restartSharedServer 在登录文件变动后重启属于该家目录的 agy 共享 server（agy server，见 agystore.SharedServerCommand）。
+// restartSharedServer 在登录文件变动、放开账号锁之后（slotstore.Spec.AfterAuthChanged）重启属于该家目录的 agy 共享 server（agy server，见 agystore.SharedServerCommand）。
 // 登录文件被换掉后，正在跑的 server 还会拿内存里的旧登录答话（agy 1.6.0 实测），重启才会改用新的。
 // 没有在跑的 server 时不做事。登录文件不在时（退出登录、登录流程进行中）也不做：agy 会先停掉旧 server 再因为没登录起不来，
 // 而旧 server 自己认得出登录没了；登录完成后会再走到这里。

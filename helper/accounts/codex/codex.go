@@ -65,7 +65,7 @@ var store = slotstore.New(slotstore.Spec{
 	ActiveCredPath:    authFilePath,
 	ParseCred:         parseCodexCred,
 	MetaDefaults:      codexMetaDefaults,
-	OnAuthChanged:     restartManagedDaemon,
+	AfterAuthChanged:  restartManagedDaemon,
 	ScanProcs:         scanCodexProcs,
 })
 

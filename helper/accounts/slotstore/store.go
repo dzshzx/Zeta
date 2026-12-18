@@ -96,7 +96,10 @@ type Spec struct {
 	CheckRelaySettings  func(home string) error
 	EnableRelaySettings func(home, model string, recordPrev bool) (prevModel string, setModel bool, err error)
 	ClearRelaySettings  func(home string, clearMode, clearModel bool, prevModel string) error
-	OnAuthChanged       func(home string)
+	// OnAuthChanged 在账号锁里、登录或中转变动后调用，做必须和变动一起完成的事（清缓存）。
+	OnAuthChanged func(home string)
+	// AfterAuthChanged 在同一次操作放开账号锁之后调用，做耗时的收尾（重启常驻服务），免得挡住别的账号操作。
+	AfterAuthChanged func(home string)
 
 	ScanProcs func(home string) []accounts.Proc
 }
@@ -128,6 +131,10 @@ type Store struct {
 	spec     Spec
 	changing sync.Mutex
 	quotaMu  sync.Mutex
+
+	// afterMu 保护 afterAuth（登录变动过、还没做 AfterAuthChanged 的家目录），并让各次 AfterAuthChanged 依次执行
+	afterMu   sync.Mutex
+	afterAuth map[string]bool
 }
 
 // New 按 spec 创建槽位存储实例。
@@ -369,6 +376,34 @@ func (s *Store) withStateLock(home string, fn func() error) error {
 	return s.withFileLock(home, fn)
 }
 
+// authChanged 在账号锁里登录或中转变动后调用：先做 OnAuthChanged，再记下放开锁后要做的 AfterAuthChanged。
+func (s *Store) authChanged(home string) {
+	if s.spec.OnAuthChanged != nil {
+		s.spec.OnAuthChanged(home)
+	}
+	if s.spec.AfterAuthChanged == nil {
+		return
+	}
+	s.afterMu.Lock()
+	defer s.afterMu.Unlock()
+	if s.afterAuth == nil {
+		s.afterAuth = map[string]bool{}
+	}
+	s.afterAuth[home] = true
+}
+
+// flushAuthChanged 在放开账号锁之后调用：home 的登录变动过就做 AfterAuthChanged。各次依次执行，
+// 记号在执行前就清掉，执行期间又有变动时会再记上，由那次操作再做一遍，所以最后一次总在最后一次变动之后。
+func (s *Store) flushAuthChanged(home string) {
+	s.afterMu.Lock()
+	defer s.afterMu.Unlock()
+	if !s.afterAuth[home] {
+		return
+	}
+	delete(s.afterAuth, home)
+	s.spec.AfterAuthChanged(home)
+}
+
 func (h *Host) begin(ctx context.Context) (context.Context, func(), error) {
 	ctx, leave, err := h.Gate.Enter(ctx)
 	if err != nil {
@@ -377,6 +412,7 @@ func (h *Host) begin(ctx context.Context) (context.Context, func(), error) {
 	h.Store.changing.Lock()
 	return ctx, func() {
 		h.Store.changing.Unlock()
+		h.Store.flushAuthChanged(h.Home)
 		leave()
 	}, nil
 }
@@ -1121,9 +1157,7 @@ func (s *Store) activateAccountLocked(home, name string, ds *DiskState) error {
 		if err := s.saveDiskState(home, *ds); err != nil {
 			return err
 		}
-		if s.spec.OnAuthChanged != nil {
-			s.spec.OnAuthChanged(home)
-		}
+		s.authChanged(home)
 		s.syncQuotaCache(home)
 		return nil
 	})
@@ -1161,9 +1195,7 @@ func (s *Store) activateRelayLocked(home string, r accounts.Relay, ds *DiskState
 		if err := s.saveDiskState(home, *ds); err != nil {
 			return err
 		}
-		if s.spec.OnAuthChanged != nil {
-			s.spec.OnAuthChanged(home)
-		}
+		s.authChanged(home)
 		s.syncQuotaCache(home)
 		return nil
 	})
@@ -1224,9 +1256,7 @@ func (h *Host) PrepareLogin(ctx context.Context) (string, error) {
 				restoreCred()
 				return err
 			}
-			if h.Store.spec.OnAuthChanged != nil {
-				h.Store.spec.OnAuthChanged(h.Home)
-			}
+			h.Store.authChanged(h.Home)
 			h.Store.syncQuotaCache(h.Home)
 			return nil
 		})
@@ -1236,6 +1266,7 @@ func (h *Host) PrepareLogin(ctx context.Context) (string, error) {
 
 // RestorePendingLogin 在登录取消或失败且未生成新凭据时，恢复登录前活跃的账号或中转。
 func (h *Host) RestorePendingLogin() {
+	defer h.Store.flushAuthChanged(h.Home)
 	_ = h.Store.withStateLock(h.Home, func() error {
 		snap := h.Store.readStateLocked(h.Home)
 		if snap.ds.PendingLogin == "" {
@@ -1294,9 +1325,7 @@ func (h *Host) FinishLogin(ctx context.Context, preferred string) (string, error
 			if err := h.Store.saveDiskState(h.Home, snap.ds); err != nil {
 				return err
 			}
-			if h.Store.spec.OnAuthChanged != nil {
-				h.Store.spec.OnAuthChanged(h.Home)
-			}
+			h.Store.authChanged(h.Home)
 			h.Store.syncQuotaCache(h.Home)
 			name = archived
 			return nil
@@ -1338,9 +1367,7 @@ func (h *Host) Logout(ctx context.Context) error {
 			if err := h.Store.saveDiskState(h.Home, snap.ds); err != nil {
 				return err
 			}
-			if h.Store.spec.OnAuthChanged != nil {
-				h.Store.spec.OnAuthChanged(h.Home)
-			}
+			h.Store.authChanged(h.Home)
 			h.Store.syncQuotaCache(h.Home)
 			return nil
 		})

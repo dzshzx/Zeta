@@ -41,8 +41,6 @@
 ### 会话、桥接与工具链
 
 - [ ] **确认是否重新开放 Antigravity 的上下文自动压缩阈值设置。**（起点 `helper/agybridge/compactwindow.go`）
-- [ ] **换 Antigravity 账号后在释放账号锁之后再重启共享 server。**（起点 `helper/accounts/agy/server.go` 的 `restartSharedServer`）
-- [ ] **Zeta 托管的对话结束时不连带结束在其中拉起的 agy 共享 server。**（起点 `helper/host/proctree.go` 的 `hostedSeeds`）
 - [ ] **统一 Antigravity 与 Claude Code 在实时与历史中的 hook 附加上下文显示、指纹去重与 `!` 首条提示位置。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **为工作流页在中枢拆分独立的扩展订阅目标，避免执行树看板与工作流页互拖 `watched_rev` 刷新。**（起点 `hub/chat/watch.go`）
 - [ ] **在 `codexstore` 内维护内存级父子路径索引以省去删会话时的磁盘回溯，并让 `Env.ForgetSession` 同步清理 Agy 与 Claude 缓存。**（起点 `helper/internal/harness/env.go`）
