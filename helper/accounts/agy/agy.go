@@ -22,6 +22,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -215,6 +216,9 @@ func NewQuotaStore(home string) slotstore.QuotaStore {
 // RelayProvider 返回 Antigravity 的中转能力提供方（供核心统一装配 claudecfg.RelayOps）。
 func RelayProvider() accounts.RelayProvider { return store }
 
+// WithModelLock 串行化模型配置与账号切换。
+func WithModelLock(home string, fn func() error) error { return store.WithModelLock(home, fn) }
+
 // CurrentRelay 返回当前启用的 agy 中转名；处于 Google OAuth 账号或未登录时返回空串。
 func CurrentRelay(home string) string { return store.CurrentRelay(home) }
 
@@ -333,22 +337,27 @@ func clearRelaySettings(home string, clearProvider, clearModel bool, prevModel s
 }
 
 func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, existed bool) bool) error {
-	path, err := resolveSettingsWritePath(agySettingsPath(home))
-	if err != nil {
-		return err
-	}
-	obj, existed, err := loadAgySettingsMap(path)
-	if err != nil {
-		return err
-	}
-	if !mutate(obj, existed) {
-		return nil
-	}
-	encoded, err := json.MarshalIndent(obj, "", "  ")
-	if err != nil {
-		return err
-	}
-	return atomicfile.Write(path, append(encoded, '\n'), 0o600)
+	return agycfg.WithSettingsLock(home, func() error {
+		path, err := resolveSettingsWritePath(agySettingsPath(home))
+		if err != nil {
+			return err
+		}
+		obj, existed, err := loadAgySettingsMap(path)
+		if err != nil {
+			return err
+		}
+		if !mutate(obj, existed) {
+			return nil
+		}
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(obj); err != nil {
+			return err
+		}
+		return atomicfile.Write(path, buf.Bytes(), 0o600)
+	})
 }
 
 // resolveSettingsWritePath 是 settings.json 实际要写的位置：原子替换会把符号链接换成普通文件，所以先解到最终目标，

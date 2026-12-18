@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 )
 
 type harnessPaths struct {
@@ -17,6 +18,7 @@ type harnessPaths struct {
 	workspaceRoot  func(cwd, home string) string
 	// workspaceAgentsRel 是工作区根下 Subagent 的相对目录（例如 ".claude/agents"、".agents/agents" 或 ".codex/agents"）。
 	workspaceAgentsRel string
+	lockSettings       func(home string, fn func() error) error
 }
 
 type harnessDefaults struct {
@@ -145,6 +147,7 @@ var (
 			agentToolsList:     true,
 			workspaceRoot:      agyWorkspaceRoot,
 			workspaceAgentsRel: ".agents/agents",
+			lockSettings:       agycfg.WithSettingsLock,
 		},
 		defaults: harnessDefaults{
 			read: func(ctx context.Context, st *Store, s *object) Defaults { return st.agyDefaults(ctx, s) },
