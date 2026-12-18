@@ -65,7 +65,7 @@ func tempFilesDirFor(tempImages string) string {
 func (f *imageFiles) PrepareTempPath(key, name string) (string, error) {
 	f.sweep.Do(func() { sweepTempImages(f.dir, time.Now().Add(-tempImageAge)) })
 	sum := sha256.Sum256([]byte(key))
-	dst := filepath.Join(f.dir, hex.EncodeToString(sum[:8]), safeSaveFileName(name))
+	dst := filepath.Join(f.dir, hex.EncodeToString(sum[:8]), localFileName(name))
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return "", err
 	}

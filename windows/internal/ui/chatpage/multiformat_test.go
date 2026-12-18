@@ -444,7 +444,7 @@ func TestDocImageLoaderVersionedCacheAndSaveMediaStream(t *testing.T) {
 	}
 
 	// 1. 同版本命中缓存（不再重复远端读取），版本号变化后自动失效重拉。
-	loaderV1 := f.app.docImageLoader(f.app.pane, "/home/box/brain/doc.md", map[string]string{"/home/box/brain/diagram.png": "v1"})
+	loaderV1 := f.app.loadDocImages(f.app.pane, f.app.newDocImageScope(f.app.pane, "/home/box/brain/doc.md", map[string]string{"/home/box/brain/diagram.png": "v1"}))
 	if _, err := loaderV1("diagram.png"); err != nil {
 		t.Fatalf("首次加载失败：%v", err)
 	}
@@ -454,7 +454,7 @@ func TestDocImageLoaderVersionedCacheAndSaveMediaStream(t *testing.T) {
 		t.Fatalf("同版本二次加载应命中缓存：%v", err)
 	}
 	// 版本升级为 v2 时必须重拉远端；此时远端不存在应返回错误，证明缓存按版本号失效。
-	loaderV2 := f.app.docImageLoader(f.app.pane, "/home/box/brain/doc.md", map[string]string{"/home/box/brain/diagram.png": "v2"})
+	loaderV2 := f.app.loadDocImages(f.app.pane, f.app.newDocImageScope(f.app.pane, "/home/box/brain/doc.md", map[string]string{"/home/box/brain/diagram.png": "v2"}))
 	if _, err := loaderV2("diagram.png"); err == nil {
 		t.Fatal("版本变更后未触发缓存失效")
 	}
@@ -874,6 +874,9 @@ func TestBinaryDirectOpenExcludesAPKMime(t *testing.T) {
 		{"payload.bin", "Application/VND.Android.Package-Archive; charset=binary", false},
 		{"report.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", true},
 		{"raw.bin", "", true},
+		{"setup.EXE", "", false},
+		{"run.bat. ", "", false},
+		{"link.lnk", "", false},
 	} {
 		if got := canDirectOpenFile(tc.name, tc.mime); got != tc.want {
 			t.Fatalf("canDirectOpenFile(%q, %q) = %v, want %v", tc.name, tc.mime, got, tc.want)
@@ -957,4 +960,101 @@ func TestOpenInMemoryWebPreviewHandlesNilPaneSrc(t *testing.T) {
 	}
 	p.pages.stack[0].web.close()
 	p.pages.stack[1].web.close()
+}
+
+func TestDocImageScopeResolve(t *testing.T) {
+	doc := docImageScope{docPath: "/w/docs/a.md", cwd: "/w", home: "/home/u"}
+	card := docImageScope{cwd: "/w", home: "/home/u"}
+	sealed := docImageScope{cwd: "/w", home: "/home/u", inArchive: true}
+	for _, tc := range []struct {
+		scope  docImageScope
+		raw    string
+		want   string
+		remote bool
+	}{
+		{doc, "img/a%20b.png", "/w/docs/img/a b.png", false},
+		{doc, "~/x.png", "/home/u/x.png", false},
+		{doc, "file:///srv/x.png", "/srv/x.png", false},
+		{doc, "HTTPS://x.test/a%20b.png", "HTTPS://x.test/a%20b.png", true},
+		{doc, "ftp://x.test/a.png", "", false},
+		{card, "img/a.png", "/w/img/a.png", false},
+		{sealed, "img/a.png", "", false},
+		{sealed, "/etc/a.png", "", false},
+	} {
+		if got, remote := tc.scope.resolve(tc.raw); got != tc.want || remote != tc.remote {
+			t.Errorf("%q → %q %v，应为 %q %v", tc.raw, got, remote, tc.want, tc.remote)
+		}
+	}
+}
+
+func TestDocImagesReloadPerOpenAndRespectRemoteSetting(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.devices.DownloadFiles = map[string][]byte{"/w/a.png": makeTinyPNG(t)}
+	p := f.app.pane
+	if _, err := f.app.loadDocImages(p, f.app.newDocImageScope(p, "/w/a.md", nil))("a.png"); err != nil {
+		t.Fatal(err)
+	}
+	delete(f.devices.DownloadFiles, "/w/a.png")
+	if _, err := f.app.loadDocImages(p, f.app.newDocImageScope(p, "/w/a.md", nil))("a.png"); err == nil {
+		t.Error("重新载入文档后还在用旧图")
+	}
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		w.Write(makeTinyPNG(t))
+	}))
+	t.Cleanup(srv.Close)
+	load := f.app.loadDocImages(p, f.app.newDocImageScope(p, "/w/a.md", nil))
+	if _, err := load(srv.URL + "/a.png"); err == nil || hits != 0 {
+		t.Errorf("没开自动加载也取了网络图：%d 次，%v", hits, err)
+	}
+}
+
+func TestLocalFileName(t *testing.T) {
+	for name, want := range map[string]string{
+		"/a/报告.pdf": "报告.pdf", "a:b?.txt": "a_b_.txt", "x.exe. ": "x.exe", "con.txt": "_con.txt", "COM1": "_COM1", "...": "file",
+	} {
+		if got := localFileName(name); got != want {
+			t.Errorf("%q → %q，应为 %q", name, got, want)
+		}
+	}
+}
+
+func TestCSVTableRaggedAndTooWide(t *testing.T) {
+	tbl := parseCSVTable("a.csv", "h\n1,2,3\n4\n")
+	if len(tbl.headers) != 3 || len(tbl.colWidths) != 3 || len(tbl.rows) != 2 || len(tbl.rows[1].cells) != 1 {
+		t.Fatalf("长短不一的表 = %+v", tbl)
+	}
+	if parseCSVTable("a.csv", strings.Repeat(",", csvMaxColumns)+"\n1\n") != nil {
+		t.Fatal("列太多时不应给表格视图")
+	}
+}
+
+func TestArchiveEntryOpensOnceAndOnlyWhileShown(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.devices.ArchiveEntries = map[string]map[string][]byte{"/w/a.zip": {"a.txt": []byte("hi")}}
+	p := f.app.pane
+	ar := &archivePreview{name: "a.zip", path: "/w/a.zip", backend: p.src.Backend, openDirs: map[string]bool{}}
+	entry := coreapi.ArchiveEntry{Path: "a.txt", Size: 2, Kind: coreapi.ArtifactText}
+	stack := func() int { return len(p.pages.stack) }
+	tester.Update(f.tt, func() {
+		p.pages.stack = []subpage{{archive: ar}}
+		f.app.openArchiveEntry(p, nil, ar, entry)
+		f.app.openArchiveEntry(p, nil, ar, entry)
+	})
+	waitFor(t, f, func() bool { return !ar.busy })
+	if stack() != 2 {
+		t.Fatalf("连点两次打开了 %d 页", stack()-1)
+	}
+	tester.Update(f.tt, func() {
+		p.pages.stack = p.pages.stack[:1]
+		f.app.openArchiveEntry(p, nil, ar, entry)
+		p.pages.stack = nil
+	})
+	waitFor(t, f, func() bool { return !ar.busy })
+	if stack() != 0 {
+		t.Fatal("返回之后又弹出了条目")
+	}
 }

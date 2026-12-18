@@ -19,6 +19,8 @@ const (
 	csvRowHeight    float32 = 32
 	csvHeaderHeight float32 = 36
 	csvSampleRows           = 200
+	// 一行的格子全部要画，列再多就排不动了：超过时不给表格视图，只看源码。
+	csvMaxColumns = 256
 )
 
 type csvRowItem struct {
@@ -35,6 +37,7 @@ type csvTable struct {
 	scrollX    *ui.ScrollState
 }
 
+// parseCSVTable 解析出表格；列数超过 csvMaxColumns 时返回 nil。
 func parseCSVTable(name, text string) *csvTable {
 	trimmed := strings.TrimPrefix(text, "\uFEFF")
 	r := csv.NewReader(strings.NewReader(trimmed))
@@ -50,6 +53,9 @@ func parseCSVTable(name, text string) *csvTable {
 	for _, rec := range all {
 		maxCols = max(maxCols, len(rec))
 	}
+	if maxCols > csvMaxColumns {
+		return nil
+	}
 	return buildCSVTable(all, maxCols)
 }
 
@@ -58,25 +64,20 @@ func buildCSVTable(all [][]string, maxCols int) *csvTable {
 	if len(all) == 0 || maxCols == 0 {
 		return t
 	}
-	padRow := func(rec []string) []string {
-		if len(rec) == maxCols {
-			return rec
-		}
-		out := make([]string, maxCols)
-		copy(out, rec)
-		return out
-	}
-	t.headers = padRow(all[0])
+	t.headers = make([]string, maxCols)
+	copy(t.headers, all[0])
 	t.rows = make([]csvRowItem, 0, max(0, len(all)-1))
 	for i := 1; i < len(all); i++ {
-		t.rows = append(t.rows, csvRowItem{index: i, cells: padRow(all[i])})
+		t.rows = append(t.rows, csvRowItem{index: i, cells: all[i]})
 	}
 	t.colWidths = make([]float32, maxCols)
 	for c := range maxCols {
 		w := estimateCellWidth(t.headers[c])
 		limit := min(len(t.rows), csvSampleRows)
 		for i := range limit {
-			w = max(w, estimateCellWidth(t.rows[i].cells[c]))
+			if cells := t.rows[i].cells; c < len(cells) {
+				w = max(w, estimateCellWidth(cells[c]))
+			}
 		}
 		t.colWidths[c] = min(max(w, csvMinColWidth), csvMaxColWidth)
 		t.totalWidth += t.colWidths[c]

@@ -23061,6 +23061,22 @@ func (msgs Messages) PreviewArchiveTruncated(count int, total int) string {
 	return Catalog.Format(msgs.locale, "previewArchiveTruncated", map[string]any{"count": count, "total": total})
 }
 
+// PreviewArchivePartial says "压缩包太大，只列出了前 {count} 项"
+// in the language the app shows.
+//
+// 压缩包没能读完、不知道总数时的底部说明。
+func PreviewArchivePartial(count int) string {
+	return i18n.Say(func(l string) string { return In(l).PreviewArchivePartial(count) })
+}
+
+// PreviewArchivePartial says "压缩包太大，只列出了前 {count} 项"
+// in the language of msgs.
+//
+// 压缩包没能读完、不知道总数时的底部说明。
+func (msgs Messages) PreviewArchivePartial(count int) string {
+	return Catalog.Format(msgs.locale, "previewArchivePartial", map[string]any{"count": count})
+}
+
 // PreviewArchiveEntries says "{count} 项"
 // in the language the app shows.
 //

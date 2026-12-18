@@ -26,21 +26,24 @@ import (
 // artifactDoc 是点开的一份文档产物：name 是文件名，content 是读到的正文，读不到时 failed 是原因，两样都还没有就是在读。
 // 纯文字和带定位的 Markdown 使用只读编辑器，普通 Markdown 按文档预览。
 type artifactDoc struct {
-	name     string
-	path     string
-	kind     string
-	backend  string
-	byFile   bool
-	content  *coreapi.ArtifactContent
-	mode     int // 0: 表格视图，1: 纯文本源码（仅 CSV/TSV）
-	table    *csvTable
-	code     workspaceCode
-	scroll   *ui.ScrollState
-	failed   error
-	round    uint64
-	md       *chatview.Document
-	copiedAt time.Time
-	saving   bool
+	name    string
+	path    string
+	kind    string
+	backend string
+	byFile  bool
+	content *coreapi.ArtifactContent
+	mode    int // 0: 表格视图，1: 纯文本源码（仅 CSV/TSV）
+	table   *csvTable
+	code    workspaceCode
+	scroll  *ui.ScrollState
+	failed  error
+	round   uint64
+	md      *chatview.Document
+	// inArchive：这是压缩包里的一份文档
+	inArchive bool
+	imageLoad uint64 // 这次载入的编号（docImageScope.load）
+	copiedAt  time.Time
+	saving    bool
 }
 
 func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
@@ -51,7 +54,7 @@ func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
 	web := (art.Kind == coreapi.ArtifactHTML || art.Kind == coreapi.ArtifactPDF || media) && art.Path != ""
 	archive := art.Kind == coreapi.ArtifactArchive && art.Path != ""
 	if (web || media) && art.Size > previewSizeLimit(art.Kind) {
-		a.openDownloadConfirm(p, art.Name, art.Path, "", art.Size, true)
+		a.openDownloadConfirm(p, art.Name, art.Path, "", art.Size, previewSizeLimit(art.Kind))
 		return
 	}
 	var tab *workspaceTab
@@ -91,6 +94,11 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 	d.content = nil
 	d.table = nil
 	d.code.state = nil
+	d.imageLoad = 0
+	if round > 1 {
+		// 刷新时换一个渲染器，旧的还记着上次取到的图
+		d.md = a.newDocRenderer(p)
+	}
 
 	name := d.name
 	var fetch func(context.Context) (content coreapi.ArtifactContent, binary bool, err error)
@@ -388,7 +396,7 @@ func (a *Page) artifactOthers(p *chatPane, others []coreapi.ArtifactInfo) {
 						a.openArtifact(p, art)
 						return
 					}
-					a.openDownloadConfirm(p, art.Name, art.Path, "", art.Size, false)
+					a.openDownloadConfirm(p, art.Name, art.Path, "", art.Size, 0)
 				}))
 				chip = surface.PaintInteractive(btn)
 			} else {
@@ -408,9 +416,9 @@ func (a *Page) artifactOthers(p *chatPane, others []coreapi.ArtifactInfo) {
 func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
 	tab := p.subpageTab(subpage{doc: d})
 	wrapped := a.wrapLines()
-	isCSV := d.content != nil && d.content.Kind == coreapi.ArtifactCSV
+	isCSV := d.content != nil && d.table != nil
 	subtitle := ""
-	if isCSV && d.table != nil && len(d.table.headers) > 0 {
+	if isCSV && len(d.table.headers) > 0 {
 		subtitle = locales.PreviewTableRows(len(d.table.rows), len(d.table.headers))
 	}
 	var right func()
@@ -467,12 +475,11 @@ func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
 
 func (a *Page) artifactDocBody(p *chatPane, d *artifactDoc, wrapLines bool) {
 	isMarkdown := d.content.Kind == coreapi.ArtifactMarkdown
-	isCSV := d.content.Kind == coreapi.ArtifactCSV
 	footer := ""
 	if d.content.Truncated {
 		footer = locales.ChatArtifactTruncated(attach.FormatBytes(d.content.Size))
 	}
-	if isCSV && d.mode == 0 && d.code.line == 0 {
+	if d.table != nil && d.mode == 0 && d.code.line == 0 {
 		renderCSVTable(d.table, footer)
 		return
 	}

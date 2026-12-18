@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -57,6 +58,10 @@ func prepareMarkdownDisplay(src, cwd, home string, streaming bool) string {
 	if !hasMedia && !sessionproto.HasAgentEmbed(src) {
 		return src
 	}
+	var ownLines map[string]bool
+	if hasMedia {
+		ownLines = imageOnlyLines(src)
+	}
 	return sessionproto.TransformOutsideCode(src, func(seg string) string {
 		seg = sessionproto.ReplaceAgentEmbeds(seg, func(match string, e sessionproto.WebEmbed, ok bool) string {
 			if !ok {
@@ -68,36 +73,102 @@ func prepareMarkdownDisplay(src, cwd, home string, streaming bool) string {
 			}
 			return "\n\n````" + embedBlockLang + "\n" + string(raw) + "\n````\n\n"
 		})
-		if hasMedia && strings.Contains(seg, "![") {
-			seg = mdImageInlineRe.ReplaceAllStringFunc(seg, func(match string) string {
-				m := mdImageInlineRe.FindStringSubmatch(match)
-				if len(m) < 3 {
-					return match
-				}
-				alt := strings.TrimSpace(m[1])
-				dest := strings.TrimSpace(m[2])
-				if strings.HasPrefix(dest, "<") && strings.HasSuffix(dest, ">") {
-					dest = dest[1 : len(dest)-1]
-				}
-				filePath := dest
-				if ft, ok := sessionproto.ParseFileURL(dest); ok {
-					filePath = ft.Path
-				} else if strings.Contains(dest, "://") {
-					return match
-				}
-				kind, _ := sessionproto.MediaKindByExt(filePath)
-				if kind == "" {
-					return match
-				}
-				raw, err := json.Marshal(mediaBlockPayload{Path: filePath, Alt: alt, Kind: kind})
-				if err != nil {
-					return match
-				}
-				return "\n\n````" + mediaBlockLang + "\n" + string(raw) + "\n````\n\n"
-			})
+		if hasMedia {
+			seg = rewriteMediaImages(seg, cwd, home, ownLines)
 		}
 		return seg
 	})
+}
+
+var (
+	mdImageOnlyLineRe = regexp.MustCompile(`^(?:` + mdImageInlineRe.String() + `[ \t]*)+\r?$`)
+	findMarkStripper  = strings.NewReplacer("<mark>", "", "</mark>", "", "<u>", "", "</u>", "")
+)
+
+// imageOnlyLines 收集顶格写、整行只有图片的行：只有这些行里的音视频能换成卡片，别处（表格、列表、句子、链接里）插进
+// 一个代码块会把原来的排版拆散。
+func imageOnlyLines(src string) map[string]bool {
+	own := map[string]bool{}
+	for line := range strings.SplitSeq(src, "\n") {
+		if strings.HasPrefix(line, "![") && mdImageOnlyLineRe.MatchString(line) {
+			own[line] = true
+		}
+	}
+	return own
+}
+
+// rewriteMediaImages 把用图片写法引用的本地音视频换成卡片；不是独占一行的换成普通文件链接。
+func rewriteMediaImages(seg, cwd, home string, ownLines map[string]bool) string {
+	if !strings.Contains(seg, "![") {
+		return seg
+	}
+	lines := strings.Split(seg, "\n")
+	for n, line := range lines {
+		hits := mdImageInlineRe.FindAllStringSubmatchIndex(line, -1)
+		if len(hits) == 0 {
+			continue
+		}
+		var b strings.Builder
+		from := 0
+		for _, h := range hits {
+			alt := findMarkStripper.Replace(strings.TrimSpace(line[h[2]:h[3]]))
+			file, kind := localMediaTarget(line[h[4]:h[5]])
+			if kind == "" {
+				continue
+			}
+			b.WriteString(line[from:h[0]])
+			from = h[1]
+			name := cmp.Or(alt, path.Base(file))
+			switch {
+			case ownLines[line]:
+				// 编码字符串组成的结构不会失败
+				raw, _ := json.Marshal(mediaBlockPayload{Path: file, Alt: alt, Kind: kind})
+				b.WriteString("\n\n````" + mediaBlockLang + "\n" + string(raw) + "\n````\n\n")
+			case h[0] > 0 && line[h[0]-1] == '[' && strings.HasPrefix(line[h[1]:], "]("):
+				b.WriteString(name) // 已经在链接里，只留文字
+			default:
+				if abs := absoluteIn(file, cwd, home); abs != "" {
+					b.WriteString("[" + name + "](" + sessionproto.FormatFileURL(abs, 0, 0) + ")")
+				} else {
+					b.WriteString(name)
+				}
+			}
+		}
+		b.WriteString(line[from:])
+		lines[n] = b.String()
+	}
+	return strings.Join(lines, "\n")
+}
+
+// localMediaTarget 认图片地址里的本地音视频文件，不是时 kind 为空。
+func localMediaTarget(dest string) (file, kind string) {
+	dest = strings.TrimSpace(dest)
+	if strings.HasPrefix(dest, "<") && strings.HasSuffix(dest, ">") {
+		dest = dest[1 : len(dest)-1]
+	}
+	if ft, ok := fileLinkTarget(dest); ok {
+		file = ft.Path
+	} else if strings.Contains(dest, "://") {
+		return "", ""
+	} else if plain, err := url.PathUnescape(dest); err == nil {
+		file = plain
+	} else {
+		file = dest
+	}
+	kind, _ = sessionproto.MediaKindByExt(file)
+	return file, kind
+}
+
+func absoluteIn(file, cwd, home string) string {
+	switch rest, inHome := strings.CutPrefix(file, "~/"); {
+	case path.IsAbs(file):
+		return path.Clean(file)
+	case inHome && home != "":
+		return path.Join(home, rest)
+	case !inHome && cwd != "":
+		return path.Join(cwd, file)
+	}
+	return ""
 }
 
 const (
@@ -392,6 +463,7 @@ type richBlockHooks struct {
 	now             func() time.Time
 	allowCarousel   bool
 	loadImage       func(string) (ui.ImageSource, error)
+	openImage       func(string)
 }
 
 func installRichCodeBlocks(o *markdown.Options, h richBlockHooks) {
@@ -412,6 +484,16 @@ func installRichCodeBlocks(o *markdown.Options, h richBlockHooks) {
 			renderCarouselBlock(b, h)
 		}
 	}
+	// 语言名不分大小写：mygo 按原样查，没查到的会落到这里
+	if plain := o.CodeBlock; plain != nil {
+		o.CodeBlock = func(b *markdown.CodeBlockView) {
+			if draw := o.Code[strings.ToLower(b.Language)]; draw != nil {
+				draw(b)
+				return
+			}
+			plain(b)
+		}
+	}
 }
 
 func renderMermaidBlock(b *markdown.CodeBlockView, h richBlockHooks) {
@@ -426,15 +508,15 @@ func renderMermaidBlock(b *markdown.CodeBlockView, h richBlockHooks) {
 	)
 
 	type state struct {
-		open, source, dark, done, retryReady bool
-		attempts                             int
-		code                                 string
+		open, source, dark, done, retryReady, wrap bool
+		attempts                                   int
+		code                                       string
 	}
 	ui.DynamicOn(viewstate.Bind(func() state {
 		code := strings.TrimSpace(b.Code())
 		open := b.Open()
 		dark := widget.Of().Dark
-		st := state{open: open, source: showSource.Get(), dark: dark, code: code}
+		st := state{open: open, source: showSource.Get(), dark: dark, wrap: h.getWrap != nil && h.getWrap(), code: code}
 		if !open && code != "" && h.hasMermaid() {
 			cache := h.getMermaidCache()
 			key := mermaidCacheKey{code, dark}
@@ -493,6 +575,9 @@ func renderMermaidBlock(b *markdown.CodeBlockView, h richBlockHooks) {
 					widget.FlatCopyButton(copiedAt, locales.ChatCopyCode(), b.Code, widget.FlatSM)
 				})
 				ui.Divider().Style(s.Background(k.CodeEdge))
+				if h.getWrap != nil {
+					h.opts.WrapCode = st.wrap
+				}
 				b.Body().Style(s.Padding(6, 0, 0, 0))
 			})
 			return
@@ -537,7 +622,7 @@ func renderMermaidBlock(b *markdown.CodeBlockView, h richBlockHooks) {
 				btn.OnClick(viewstate.Action(func() { h.openMermaid(pngData, "mermaid.png") }))
 			}
 			btn.Children(func() {
-				ui.Image(bmp).Fit(ui.Contain).Style(s.MaxWidth(s.Percent(100)), s.Width(w), s.Height(hDip)).Label(locales.PreviewMermaidTitle())
+				ui.Image(bmp).Fit(ui.Contain).Style(s.MaxWidth(s.Percent(100)), s.Width(w), s.Height(s.Auto), s.AspectRatio(w/hDip)).Label(locales.PreviewMermaidTitle())
 			})
 		})
 	})
@@ -546,62 +631,100 @@ func renderMermaidBlock(b *markdown.CodeBlockView, h richBlockHooks) {
 func renderCarouselBlock(b *markdown.CodeBlockView, h richBlockHooks) {
 	active := ui.NewSignal(0)
 	slideOpts := cloneMarkdownOptions(h.opts)
+	// 代码块的折行写在 opts 上，这一页要用自己的那份
+	slideCode := CodeBlockHandler(&slideOpts, h.getWrap, h.setWrap)
+	slideOpts.CodeBlock = slideCode
 	slideH := h
 	slideH.opts = &slideOpts
+	slideH.fallbackCode = slideCode
 	slideH.allowCarousel = false
 	installRichCodeBlocks(&slideOpts, slideH)
 	if h.loadImage != nil {
-		slideOpts.LoadImage = h.loadImage
+		slideOpts.LoadImage = rememberImages(h.loadImage)
+	}
+	if h.openImage != nil {
+		block := slideOpts.Block
+		slideOpts.Block = func(doc *parser.Document, i int) bool {
+			return block != nil && block(doc, i) || standaloneImageBlock(doc, i, &slideOpts, h.openImage)
+		}
 	}
 
+	// 只跟着正在看的这一页变：流式写后面几页时不重排它。
 	type state struct {
-		code string
-		open bool
-		idx  int
-		dark bool
+		slide      string
+		idx, count int
+		open, dark bool
 	}
 	ui.DynamicOn(viewstate.Bind(func() state {
-		return state{code: b.Code(), open: b.Open(), idx: active.Get(), dark: widget.Of().Dark}
+		st := state{dark: widget.Of().Dark}
+		slides := sessionproto.SplitCarouselSlides(b.Code())
+		if st.count = len(slides); st.count == 0 {
+			st.open = b.Open()
+			return st
+		}
+		st.idx = min(max(active.Get(), 0), st.count-1)
+		st.slide = slides[st.idx]
+		return st
 	}), func(st state) {
-		slides := sessionproto.SplitCarouselSlides(st.code)
-		if len(slides) == 0 {
+		if st.count == 0 {
 			if !st.open {
 				h.fallbackCode(b)
 			}
 			return
 		}
-		idx := min(max(st.idx, 0), len(slides)-1)
+		idx := st.idx
 		k := widget.Of()
 
 		var cwd, home string
 		if h.resolveBase != nil {
 			cwd, home = h.resolveBase()
 		}
-		slideSrc := mathtex.Source(prepareMarkdownDisplay(slides[idx], cwd, home, false))
+		slideSrc := mathtex.Source(prepareMarkdownDisplay(st.slide, cwd, home, false))
 
 		card := widget.CardSurface(k).Paint(ui.Column()).Style(s.AlignSelf(s.Stretch), s.Overflow(s.Clip), s.Margin(4, 0, 4, 0))
-		card.Role(ui.RoleGroup).Label(locales.PreviewCarouselPage(idx+1, len(slides)))
+		card.Role(ui.RoleGroup).Label(locales.PreviewCarouselPage(idx+1, st.count))
 		card.Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16)).Children(func() {
 				markdown.View(slideSrc, &slideOpts).Style(s.Width(s.Fill))
 			})
-			if len(slides) > 1 {
+			if st.count > 1 {
 				ui.Divider().Style(s.Background(k.Divider))
 				ui.Row().Style(s.Width(s.Fill), s.MinHeight(38), s.Padding(6, 10), s.Align(s.Center), s.Gap(8)).Children(func() {
 					widget.FlatButton(widget.IconChevronBack, locales.PreviewCarouselPrev(), widget.FlatSM).
 						Disabled(idx == 0).
 						OnClick(viewstate.Action(func() { active.Set(max(0, idx-1)) }))
 					ui.Spacer()
-					ui.Text(locales.PreviewCarouselPage(idx+1, len(slides))).
+					ui.Text(locales.PreviewCarouselPage(idx+1, st.count)).
 						Style(s.FontSize(widget.SizeBodyXS), s.FontWeight(s.Weight(widget.WeightLabel)), s.TextColor(k.Secondary)).Unselectable()
 					ui.Spacer()
 					widget.FlatButton(widget.IconForward, locales.PreviewCarouselNext(), widget.FlatSM).
-						Disabled(idx >= len(slides)-1).
-						OnClick(viewstate.Action(func() { active.Set(min(len(slides)-1, idx+1)) }))
+						Disabled(idx >= st.count-1).
+						OnClick(viewstate.Action(func() { active.Set(min(st.count-1, idx+1)) }))
 				})
 			}
 		})
 	})
+}
+
+// rememberImages 记住取到的图，来回翻页时不重新下载；没取到的下次再取。
+func rememberImages(load func(string) (ui.ImageSource, error)) func(string) (ui.ImageSource, error) {
+	var mu sync.Mutex
+	loaded := map[string]ui.ImageSource{}
+	return func(rawURL string) (ui.ImageSource, error) {
+		mu.Lock()
+		src, ok := loaded[rawURL]
+		mu.Unlock()
+		if ok {
+			return src, nil
+		}
+		src, err := load(rawURL)
+		if err == nil {
+			mu.Lock()
+			loaded[rawURL] = src
+			mu.Unlock()
+		}
+		return src, err
+	}
 }
 
 func cloneMarkdownOptions(src *markdown.Options) markdown.Options {

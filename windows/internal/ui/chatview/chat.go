@@ -4,6 +4,8 @@
 package chatview
 
 import (
+	"cmp"
+	"strings"
 	"sync"
 	"time"
 
@@ -223,10 +225,12 @@ func New() *Chat {
 		if ch.LoadMarkdownImage == nil {
 			return nil, errNoLoader
 		}
-		target := rawURL
-		if ft, ok := sessionproto.ParseFileURL(rawURL); ok {
-			target = ft.Path
+		im := markdownImageItem(rawURL)
+		// 没开「自动加载网络图片」时不取：写完后由「加载图片」按钮问，轮播里点开看大图时再问
+		if im.Remote() && (ch.AutoLoadRemote == nil || !ch.AutoLoadRemote()) {
+			return nil, errNoLoader
 		}
+		target := cmp.Or(im.URL, im.Path)
 		data, err := ch.LoadMarkdownImage(target)
 		if err != nil {
 			return nil, err
@@ -270,6 +274,11 @@ func New() *Chat {
 		},
 		allowCarousel: true,
 		loadImage:     loadChatMDImage,
+		openImage: func(rawURL string) {
+			if ch.OpenImages != nil {
+				ch.OpenImages([]items.Image{markdownImageItem(rawURL)}, 0)
+			}
+		},
 	}
 	answerHooks := baseHooks
 	answerHooks.opts = &ch.answer
@@ -281,6 +290,18 @@ func New() *Chat {
 	thinkingHooks.fallbackCode = thinkingCode
 	installRichCodeBlocks(&ch.thinking, thinkingHooks)
 	return ch
+}
+
+// markdownImageItem 把 Markdown 里写的图片地址变成看图器要的条目。
+func markdownImageItem(rawURL string) items.Image {
+	if ft, ok := fileLinkTarget(rawURL); ok {
+		return items.Image{Kind: items.File, Path: ft.Path}
+	}
+	lower := strings.ToLower(rawURL)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		return items.Image{Kind: items.Remote, URL: rawURL}
+	}
+	return items.Image{Kind: items.File, Path: rawURL}
 }
 
 func (ch *Chat) resolveBase() (string, string) {
