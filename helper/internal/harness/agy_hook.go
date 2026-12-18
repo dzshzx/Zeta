@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
@@ -25,6 +26,12 @@ func ensureAgySessionStartHook(home string) error {
 	if strings.TrimSpace(home) == "" {
 		return nil
 	}
+	return agycfg.WithSettingsLock(home, func() error {
+		return ensureAgySessionStartHookLocked(home)
+	})
+}
+
+func ensureAgySessionStartHookLocked(home string) error {
 	settingsPath := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 	writePath := fsutil.RealPath(settingsPath)
 	if fsutil.IsLink(writePath) {

@@ -1,6 +1,7 @@
 package claudecfg
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -138,7 +140,7 @@ func (s *Store) UpdateAgySettings(ctx context.Context, patch AgySettingsPatch) (
 }
 
 func (s *Store) mutateAgySettings(ctx context.Context, apply func(map[string]any, catalogLoader) error) (AgySettings, error) {
-	path := agySettingsPath(s.home)
+	path := agySettingsPath(s.Home())
 	var (
 		once sync.Once
 		cat  agystore.ModelCatalog
@@ -148,12 +150,14 @@ func (s *Store) mutateAgySettings(ctx context.Context, apply func(map[string]any
 		return cat
 	}
 	var out AgySettings
-	err := s.mutateJSONMap(path, func(raw map[string]any) error {
-		if err := apply(raw, loadCatalog); err != nil {
-			return err
-		}
-		out = parseAgySettings(raw, loadCatalog)
-		return nil
+	err := agycfg.WithSettingsLock(s.Home(), func() error {
+		return s.mutateJSONMap(path, func(raw map[string]any) error {
+			if err := apply(raw, loadCatalog); err != nil {
+				return err
+			}
+			out = parseAgySettings(raw, loadCatalog)
+			return nil
+		})
 	})
 	return out, err
 }
@@ -217,12 +221,14 @@ func mutateJSONMapFor(path, displayPath string, fn func(map[string]any) error) e
 		if err := fn(m); err != nil {
 			return err
 		}
-		buf, err := json.MarshalIndent(m, "", "  ")
-		if err != nil {
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(m); err != nil {
 			return err
 		}
-		buf = append(buf, '\n')
-		if _, err := storeFile(path, buf, writeOptions{expectedSHA: doc.SHA, private: true}); err == ErrConflict {
+		if _, err := storeFile(path, buf.Bytes(), writeOptions{expectedSHA: doc.SHA, private: true}); err == ErrConflict {
 			continue
 		} else {
 			return err

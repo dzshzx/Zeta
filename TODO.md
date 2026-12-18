@@ -58,7 +58,6 @@
 ### 安全、配置与远端连接
 
 - [ ] **钩子保存补齐多命令保留、重命名碰撞校验与并发保护。**（起点 `helper/claudecfg/`）
-- [ ] **Antigravity 的 `accounts/agy` 与 `claudecfg` 写 `settings.json` 接入共享文件锁（`WithModelLock`），避免并发写覆盖。**（起点 `helper/internal/harness/agy.go`）
 - [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU。**（起点 `hub/mobile/devices.go`）
 
 ### CI、测试与文档

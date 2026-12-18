@@ -14,12 +14,14 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/internal/proctest"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -892,5 +894,96 @@ func TestDefaultLoginCommandUsesLoginNoBrowser(t *testing.T) {
 	err := explainAgyLogin(`Error: token exchange failed: oauth2: "invalid_grant" "Malformed auth code."`)
 	if err == nil || !strings.Contains(err.Error(), "授权码") && !strings.Contains(strings.ToLower(err.Error()), "rejected") && !strings.Contains(strings.ToLower(err.Error()), "invalid") {
 		t.Fatalf("explainAgyLogin 应识别 invalid_grant：%v", err)
+	}
+}
+
+func TestWithModelLockAndSettingsLockNoDeadlockAndConcurrentWrite(t *testing.T) {
+	home, h := loggedInAgy(t)
+	ctx := context.Background()
+	writeAgySettings(t, home, `{"model":"orig-model","keep":"base"}`)
+	saveRelays(t, h, accounts.RelayInput{Name: "r1", Model: "gemini-2.5-pro"})
+
+	// 1. 验证同一 goroutine 在 WithModelLock 内调用 updateAgySettings 与 WithSettingsLock 不会嵌套死锁。
+	if err := WithModelLock(home, func() error {
+		if err := updateAgySettings(home, func(obj map[string]json.RawMessage, _ bool) bool {
+			obj["insideModelLock"], _ = json.Marshal(true)
+			return true
+		}); err != nil {
+			return err
+		}
+		return agycfg.WithSettingsLock(home, func() error {
+			return nil
+		})
+	}); err != nil {
+		t.Fatalf("WithModelLock 内嵌套 settings 锁不应死锁：%v", err)
+	}
+
+	// 2. 验证 SetRelayDefaultModel / Switch 与外部持 WithSettingsLock 改不同字段并发时互不覆盖。
+	if err := h.Switch(ctx, "r1"); err != nil {
+		t.Fatalf("Switch r1: %v", err)
+	}
+
+	const iterations = 15
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		for i := range iterations {
+			m := fmt.Sprintf("gemini-2.5-pro-%d", i)
+			if _, err := store.SetRelayDefaultModel(ctx, home, m); err != nil {
+				t.Errorf("SetRelayDefaultModel %d: %v", i, err)
+				return
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := range iterations {
+			err := agycfg.WithSettingsLock(home, func() error {
+				raw, err := os.ReadFile(agySettingsPath(home))
+				if err != nil {
+					return err
+				}
+				m := map[string]any{}
+				if err := json.Unmarshal(raw, &m); err != nil {
+					return err
+				}
+				m["extA"] = i
+				buf, err := json.MarshalIndent(m, "", "  ")
+				if err != nil {
+					return err
+				}
+				return os.WriteFile(agySettingsPath(home), append(buf, '\n'), 0o600)
+			})
+			if err != nil {
+				t.Errorf("worker extA %d: %v", i, err)
+				return
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := range iterations {
+			err := updateAgySettings(home, func(obj map[string]json.RawMessage, _ bool) bool {
+				obj["extB"], _ = json.Marshal(i)
+				return true
+			})
+			if err != nil {
+				t.Errorf("worker extB %d: %v", i, err)
+				return
+			}
+		}
+	}()
+	wg.Wait()
+
+	got := readAgySettings(t, home)
+	if got["keep"] != "base" || got["insideModelLock"] != true || got["modelProvider"] != "gemini" {
+		t.Fatalf("保留字段或中转字段丢失：%v", got)
+	}
+	if got["model"] != fmt.Sprintf("gemini-2.5-pro-%d", iterations-1) {
+		t.Fatalf("model = %v, want gemini-2.5-pro-%d", got["model"], iterations-1)
+	}
+	if got["extA"] != float64(iterations-1) || got["extB"] != float64(iterations-1) {
+		t.Fatalf("并发写入字段被覆盖：%v", got)
 	}
 }

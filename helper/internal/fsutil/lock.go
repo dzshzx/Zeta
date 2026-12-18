@@ -1,0 +1,69 @@
+package fsutil
+
+import (
+	"os"
+	"path/filepath"
+	"sync"
+)
+
+type fileLockEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
+var fileLocks = struct {
+	mu sync.Mutex
+	m  map[string]*fileLockEntry
+}{
+	m: map[string]*fileLockEntry{},
+}
+
+func acquireProcessLock(key string) func() {
+	fileLocks.mu.Lock()
+	entry := fileLocks.m[key]
+	if entry == nil {
+		entry = &fileLockEntry{}
+		fileLocks.m[key] = entry
+	}
+	entry.refs++
+	fileLocks.mu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		fileLocks.mu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(fileLocks.m, key)
+		}
+		fileLocks.mu.Unlock()
+	}
+}
+
+// WithFileLock 对 lockPath 执行进程内互斥锁与跨进程文件锁保护后运行 fn。
+// 进程内按解析符号链接后的锁文件路径键控互斥锁，避免进程内锁与跨进程文件锁割裂。
+func WithFileLock(lockPath string, fn func() error) error {
+	if lockPath == "" {
+		return os.ErrInvalid
+	}
+	target := RealPath(lockPath)
+	if IsLink(target) {
+		return &os.PathError{Op: "readlink", Path: lockPath, Err: lockLoopErr}
+	}
+	releaseProc := acquireProcessLock(target)
+	defer releaseProc()
+
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return err
+	}
+	unlockFile, err := lockOSFile(target)
+	if err != nil {
+		return err
+	}
+	defer unlockFile()
+
+	if fn == nil {
+		return nil
+	}
+	return fn()
+}

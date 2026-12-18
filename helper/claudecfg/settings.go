@@ -79,6 +79,15 @@ func (s *Store) updateSettings(edit func(*object) error) (*object, error) {
 	if s.spec.paths.tomlSettings {
 		return updateTOMLFile(s.settingsFile(), s.settingsDisplayPath(), &settingsMu, edit)
 	}
+	if s.spec.paths.lockSettings != nil {
+		var out *object
+		err := s.spec.paths.lockSettings(s.Home(), func() error {
+			var err error
+			out, err = updateJSONFile(s.settingsFile(), s.settingsDisplayPath(), nil, edit)
+			return err
+		})
+		return out, err
+	}
 	return updateJSONFile(s.settingsFile(), s.settingsDisplayPath(), &settingsMu, edit)
 }
 
@@ -97,8 +106,10 @@ func updateObjectFile(
 	render func(*object) ([]byte, error),
 	edit func(*object) error,
 ) (*object, error) {
-	mu.Lock()
-	defer mu.Unlock()
+	if mu != nil {
+		mu.Lock()
+		defer mu.Unlock()
+	}
 	for range 3 {
 		doc, err := load(path, MaxText)
 		if err != nil {
