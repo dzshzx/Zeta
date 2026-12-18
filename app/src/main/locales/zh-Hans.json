@@ -195,15 +195,6 @@
   "@chatThinking": {
     "description": "步骤卡片、思考条目的标题：还在思考。"
   },
-  "chatStepsDone": "已完成 {count} 个步骤",
-  "@chatStepsDone": {
-    "description": "步骤卡片的标题：都做完了，做了几步。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "chatThinkingDone": "思考已完成",
   "@chatThinkingDone": {
     "description": "思考条目的标题：想完了。"

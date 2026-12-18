@@ -29,8 +29,10 @@ data class ToolLook(
     val path: String = "",
     /** 属于哪类操作（read、search、run……），时间轴按它合并相邻的同类步骤；不参与合并的为空。 */
     val act: String = "",
-    /** 标题后面的一小段灰字：命令有说明时是命令本身。 */
+    /** 标题旁的一行小字：命令有说明时是命令本身。 */
     val hint: String = "",
+    /** 结果的一句话（命令输出的最后一行、失败的原因），核心挑好的；没什么可说的为空。 */
+    val outcome: String = "",
     /** 核心是否保存着该步骤/确认的展开详情文本，点开时按 `conv.tool_detail` 懒加载。 */
     val hasDetail: Boolean = false,
     val resultInDetail: Boolean = false,
@@ -59,6 +61,7 @@ data class ToolLook(
                 path = o.str("path").orEmpty(),
                 act = o.str("act").orEmpty(),
                 hint = o.str("hint").orEmpty(),
+                outcome = o.str("outcome").orEmpty(),
                 hasDetail = o.bool("has_detail") == true,
                 resultInDetail = o.bool("result_in_detail") == true,
                 detailVer = o.str("detail_ver").orEmpty(),
@@ -72,6 +75,8 @@ data class ToolLook(
 data class ToolDetailData(
     val text: String,
     val diff: FileDiff? = null,
+    /** [text] 里排在结果前面的那段（命令、参数），没接结果或核心没分开给时为空。 */
+    val head: String = "",
 )
 
 internal data class ToolDetailCacheKey(

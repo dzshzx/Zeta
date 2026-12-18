@@ -2,6 +2,7 @@
   "timeline": [
     {
       "name": "相邻同类合并，中间隔了别的就断开",
+      "summary": "思考 1 次 · 调用 5 个工具", "summary_en": "Thought 1 time · Used 5 tools",
       "steps": [
         {"kind": "thinking", "id": "t1", "text": "想"},
         {"kind": "tool", "id": "r1", "status": "success", "act": "read", "path": "/w/a.go"},
@@ -19,6 +20,7 @@
     },
     {
       "name": "失败、在跑、带图、子代理、还在输出的单独成行",
+      "summary": "调用 7 个工具 · 1 个失败", "summary_en": "Used 7 tools · 1 failed",
       "steps": [
         {"kind": "tool", "id": "c1", "status": "success", "act": "run"},
         {"kind": "tool", "id": "c2", "status": "success", "act": "run"},
@@ -39,6 +41,7 @@
     },
     {
       "name": "同一个文件改了几次写文件名，增删行数相加",
+      "summary": "调用 2 个工具", "summary_en": "Used 2 tools",
       "steps": [
         {"kind": "tool", "id": "e1", "status": "success", "act": "edit", "path": "/w/a.go", "diff": {"path": "/w/a.go", "added": 3, "removed": 1, "line_count": 9, "deferred": true, "hunks": []}},
         {"kind": "tool", "id": "e2", "status": "success", "act": "edit", "path": "/w/a.go", "diff": {"path": "/w/a.go", "added": 2, "line_count": 4, "deferred": true, "hunks": []}}
@@ -49,6 +52,7 @@
     },
     {
       "name": "没有类别的不合并，手机操作与看屏幕分开",
+      "summary": "调用 6 个工具", "summary_en": "Used 6 tools",
       "steps": [
         {"kind": "tool", "id": "x1", "status": "success"},
         {"kind": "tool", "id": "x2", "status": "success"},

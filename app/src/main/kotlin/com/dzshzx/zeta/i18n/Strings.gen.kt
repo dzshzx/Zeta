@@ -267,13 +267,6 @@ object Strings {
     fun chatThinking(): String = catalog.say("chatThinking")
 
     /**
-     * 「已完成 {count} 个步骤」
-     *
-     * 步骤卡片的标题：都做完了，做了几步。
-     */
-    fun chatStepsDone(count: Int): String = catalog.say("chatStepsDone", mapOf("count" to count))
-
-    /**
      * 「思考已完成」
      *
      * 思考条目的标题：想完了。

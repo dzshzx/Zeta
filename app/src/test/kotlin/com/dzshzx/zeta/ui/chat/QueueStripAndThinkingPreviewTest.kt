@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.ConvMessage
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -201,7 +202,11 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
 
         toolStatus = ToolStatus.Success
         compose.waitForIdle()
-        compose.onNodeWithText(Strings.chatStepsDone(1)).assertExists()
+        compose
+            .onNodeWithText(
+                "${CoreStrings.chatSummaryThinking(1)} · ${CoreStrings.chatSummaryTools(1)}",
+            )
+            .assertExists()
         compose.onNodeWithText("接下来检查工具调用衔接时的中文摘要露出。").assertExists()
 
         // 点击混合工作组的思考预览行，一步展开工作组并直接展开该思考步骤全文。
@@ -300,7 +305,11 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText(Strings.chatStepsDone(1)).assertExists()
+        compose
+            .onNodeWithText(
+                "${CoreStrings.chatSummaryThinking(1)} · ${CoreStrings.chatSummaryTools(1)}",
+            )
+            .assertExists()
         compose.onNodeWithText("---").assertDoesNotExist()
     }
 }

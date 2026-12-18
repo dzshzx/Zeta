@@ -18,7 +18,9 @@ const toolDetailTimeout = 15 * time.Second
 
 // ToolDetailResult 是 conv.tool_detail 返回的结构化展开详情（文本与按需取回的完整 Diff）。
 type ToolDetailResult struct {
-	Text string      `json:"text"`
+	Text string `json:"text"`
+	// Head 是 Text 里排在结果前面的那段（命令、参数），没接结果时为空。
+	Head string      `json:"head,omitempty"`
 	Diff *items.Diff `json:"diff,omitempty"`
 }
 
@@ -49,7 +51,7 @@ func (h *Hub) ToolDetailCaller(backend string, conv *chat.Conversation) ToolDeta
 				}
 				diff = &parsed
 			}
-			return ToolDetailResult{Text: raw.Text, Diff: diff}, nil
+			return ToolDetailResult{Text: raw.Text, Head: raw.Head, Diff: diff}, nil
 		}
 		if res, ok := fallbackToolDetail(conv, stepID, subagentID, promptID, lang); ok {
 			return res, nil
@@ -107,12 +109,12 @@ func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, l
 		}
 		for _, s := range slices.Backward(it.Steps) {
 			if s.Kind == items.Tool && s.ID == stepID {
-				var text string
+				var text, head string
 				if s.HasInput() {
 					text = transcript.PresentTool(s.Name, s.Input, lang).StepDetail(s.Name)
 				}
 				if s.Result != "" && s.ResultCode == "" && s.Status != items.ToolRunning {
-					if text != "" {
+					if head = text; text != "" {
 						text += "\n\n"
 					}
 					text += s.Result
@@ -124,7 +126,7 @@ func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, l
 				if text == "" && diff == nil {
 					return ToolDetailResult{}, false
 				}
-				return ToolDetailResult{Text: text, Diff: diff}, true
+				return ToolDetailResult{Text: text, Head: head, Diff: diff}, true
 			}
 		}
 	}

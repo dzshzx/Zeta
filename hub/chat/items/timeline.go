@@ -1,6 +1,8 @@
 package items
 
 import (
+	"strings"
+
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -76,6 +78,41 @@ func (r Row) TitleSaid(locale string) string {
 		return locales.M("chatGroupBrowser", "count", count).In(locale)
 	}
 	return locales.M("chatGroupOther", "count", count).In(locale)
+}
+
+// Summary 是整组做完后的一行摘要：想了几次、调了几个工具、失败几个，没有的不写。
+func Summary(steps []Step, locale string) string {
+	var thinking, tools, failed int
+	for _, s := range steps {
+		switch {
+		case s.Kind == Thinking:
+			thinking++
+		case s.Status == ToolFailed:
+			failed++
+			tools++
+		default:
+			tools++
+		}
+	}
+	var parts []string
+	for _, p := range []struct {
+		key   string
+		count int
+	}{{"chatSummaryThinking", thinking}, {"chatSummaryTools", tools}, {"chatSummaryFailed", failed}} {
+		if p.count > 0 {
+			parts = append(parts, locales.M(p.key, "count", p.count).In(locale))
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+// OutcomeSaid 是这一步结果的一句话；结果是核心自己写的（已中断、已跳过）时按语言出字。
+func (s Step) OutcomeSaid(locale string) string {
+	if s.ResultCode == "" || s.Status == ToolRunning {
+		return s.Outcome
+	}
+	said, _, _ := strings.Cut(strings.TrimSpace(s.ResultSaid(locale)), "\n")
+	return said
 }
 
 // Counts 是这一行里各步增删行数之和；没有改文件的步骤时 ok 为假。

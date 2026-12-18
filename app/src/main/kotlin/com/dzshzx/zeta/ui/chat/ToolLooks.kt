@@ -71,18 +71,21 @@ data class ResolvedToolDiff(
 
 @Composable
 fun rememberToolDetail(step: ToolStep, load: Boolean = true): String? =
+    rememberToolDetailData(step, load)?.text
+
+@Composable
+fun rememberToolDetailData(step: ToolStep, load: Boolean = true): ToolDetailData? =
     rememberCachedToolDetailData(
-            stepId = step.id,
-            promptId = "",
-            name = step.name,
-            input = step.input,
-            hasDetail = step.look.hasDetail,
-            resultInDetail = step.look.resultInDetail,
-            detailVer = step.look.detailVer,
-            running = step.status == ToolStatus.Running,
-            load = load,
-        )
-        ?.text
+        stepId = step.id,
+        promptId = "",
+        name = step.name,
+        input = step.input,
+        hasDetail = step.look.hasDetail,
+        resultInDetail = step.look.resultInDetail,
+        detailVer = step.look.detailVer,
+        running = step.status == ToolStatus.Running,
+        load = load,
+    )
 
 @Composable
 fun rememberToolDiff(

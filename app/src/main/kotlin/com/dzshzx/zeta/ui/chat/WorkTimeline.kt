@@ -95,6 +95,18 @@ internal fun TimelineRow.titleSaid(): String {
     }
 }
 
+/** 整组做完后的一行摘要：想了几次、调了几个工具、失败几个，没有的不写。 */
+internal fun workSummarySaid(steps: List<WorkStep>): String {
+    val tools = steps.count { it is ToolStep }
+    val failed = steps.count { it is ToolStep && it.status == ToolStatus.Failed }
+    return listOfNotNull(
+            (steps.size - tools).takeIf { it > 0 }?.let { CoreStrings.chatSummaryThinking(it) },
+            tools.takeIf { it > 0 }?.let { CoreStrings.chatSummaryTools(it) },
+            failed.takeIf { it > 0 }?.let { CoreStrings.chatSummaryFailed(it) },
+        )
+        .joinToString(" · ")
+}
+
 internal fun pathName(path: String): String = path.trimEnd('/').substringAfterLast('/')
 
 internal fun pathDir(path: String): String {
@@ -134,7 +146,7 @@ internal fun cutHunks(hunks: List<DiffHunk>, from: Int, to: Int): List<DiffHunk>
     return out
 }
 
-/** 一步画在哪：数字助理浮窗里的平铺列表、聊天里的时间轴、合并行展开后的一项（不画图标，标题只留文件名）。 */
+/** 一步画在哪：数字助理浮窗里的平铺列表、聊天里的时间轴、合并行展开后的一项（图标换成圆点，标题只留文件名）。 */
 internal enum class StepPlace {
     Flat,
     Timeline,
@@ -145,7 +157,7 @@ internal enum class StepPlace {
 internal val StepPlace.bodyStart: Dp
     get() = if (this == StepPlace.Timeline) TimelineInset else 0.dp
 
-private val TimelineInset = 25.dp
+internal val TimelineInset = 25.dp
 private val TimelineRailX = 7.5.dp
 private val TimelineIconGap = 11.dp
 private const val MergedPreview = 3
@@ -214,7 +226,7 @@ internal fun WorkTimeline(
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         rows.forEachIndexed { index, row ->
             key(row.id.ifEmpty { index }) {
-                TimelineNode(above = index > 0, below = index < rows.lastIndex) { header ->
+                TimelineNode(above = true, below = index < rows.lastIndex) { header ->
                     if (row.merged) {
                         MergedStepRow(row, folds, onOpenSubagent, header)
                     } else {
@@ -237,7 +249,7 @@ internal fun WorkTimeline(
 
 /** 给一行画上下两段竖线，在图标处断开。[content] 拿到的修饰符要加在标题行上，竖线按它的高度找图标的位置。 */
 @Composable
-private fun TimelineNode(
+internal fun TimelineNode(
     above: Boolean,
     below: Boolean,
     content: @Composable (Modifier) -> Unit,
@@ -280,7 +292,6 @@ private fun MergedStepRow(
                 onClick = { folds.setRow(row, !open) },
                 modifier = headerModifier,
                 level = FoldHeaderLevel.Step,
-                titleColor = rememberWorkInk().title,
             ) {
                 if (diffs.isNotEmpty()) {
                     ChangeCounts(

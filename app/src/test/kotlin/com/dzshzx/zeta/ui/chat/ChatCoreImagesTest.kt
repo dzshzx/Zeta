@@ -29,6 +29,7 @@ import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
@@ -178,7 +179,7 @@ class ChatCoreImagesTest : ComposeUiTest() {
         }
         awaitCore { conversation.items.size == 3 }
         show(runtime)
-        compose.onNodeWithText(Strings.chatStepsDone(1)).performClick()
+        compose.onNodeWithText(CoreStrings.chatSummaryTools(1)).performClick()
         compose.onNodeWithText("读取 shot.png").performClick()
         awaitPicture()
         val fetched = transport.coreCalls("sessions.image").single()
@@ -235,7 +236,7 @@ class ChatCoreImagesTest : ComposeUiTest() {
         awaitPicture()
         images.assertCountEquals(1)
         if (!expandedByDefault) {
-            compose.onNodeWithText(Strings.chatStepsDone(1)).performClick()
+            compose.onNodeWithText(CoreStrings.chatSummaryTools(1)).performClick()
             images.assertCountEquals(1)
         }
         compose.onNodeWithText("校对记录").assertDoesNotExist()

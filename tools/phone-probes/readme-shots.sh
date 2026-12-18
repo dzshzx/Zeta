@@ -37,7 +37,7 @@ done
 wait_result 1 30 || { vd shot 01-timeout.png >/dev/null; exit 1; }
 sleep 2
 vd shot 01-chat.png >/dev/null
-# 点开「已完成 2 个步骤」：思考、Bash 和 Read 的时间线；截完再点一下收起来
+# 点开工作组的摘要行：思考、Bash 和 Read 的时间线；截完再点一下收起来
 vd tap 540 556 >/dev/null
 sleep 1.5
 vd shot 02-steps.png >/dev/null
@@ -46,8 +46,8 @@ sleep 1
 
 share '打开系统设置'
 vd shot 01b-intake.png >/dev/null
-# 「放进哪个对话」对话框：右边的「接着这个对话」
-vd tap "${KEEP_X:-850}" "${KEEP_Y:-2440}" >/dev/null
+# 「选择目标对话」对话框：上面的「继续当前对话」
+vd tap "${KEEP_X:-610}" "${KEEP_Y:-2300}" >/dev/null
 sleep 1.5
 vd shot 01c-composer.png >/dev/null
 vd tap $SEND_X $SEND_Y >/dev/null

@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -15,8 +16,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private val ChevronRotationSpec = tween<Float>(180)
 
 @Composable
-fun Chevron(expanded: Boolean, modifier: Modifier = Modifier.padding(start = 6.dp)) {
-    RotatingChevron(if (expanded) 0f else -90f, modifier)
+fun Chevron(
+    expanded: Boolean,
+    modifier: Modifier = Modifier.padding(start = 6.dp),
+    size: Dp = 17.dp,
+) {
+    RotatingChevron(if (expanded) 0f else -90f, modifier, size)
 }
 
 /** 底部展开/收起行用的纵向箭头：收起朝下，展开朝上。 */
@@ -26,13 +31,13 @@ fun VerticalChevron(expanded: Boolean, modifier: Modifier = Modifier.padding(sta
 }
 
 @Composable
-private fun RotatingChevron(targetDegrees: Float, modifier: Modifier) {
+private fun RotatingChevron(targetDegrees: Float, modifier: Modifier, size: Dp = 17.dp) {
     val rotation = animateFloatAsState(targetDegrees, ChevronRotationSpec, label = "chevron")
     Icon(
         imageVector = ZetaIcons.ChevronDown,
         contentDescription = null,
         modifier =
-            modifier.size(17.dp).drawWithContent {
+            modifier.size(size).drawWithContent {
                 val deg = rotation.value
                 if (deg == 0f) drawContent() else rotate(deg) { this@drawWithContent.drawContent() }
             },

@@ -45,7 +45,7 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			return ToolDetailReply{Text: res.Text, Diff: res.Diff}, nil
+			return ToolDetailReply{Text: res.Text, Head: res.Head, Diff: res.Diff}, nil
 		}
 		tool := transcript.PresentTool(p.Name, p.Input, locale)
 		if p.StepID != "" {

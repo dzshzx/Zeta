@@ -1,8 +1,10 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,15 +16,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -32,6 +37,7 @@ import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.breathing
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.mono
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -53,13 +59,16 @@ fun rememberWorkInk(): WorkInk {
     }
 }
 
+private val HaloRadius = 10.dp
+
 enum class FoldHeaderLevel(
     internal val minHeight: Dp,
     internal val inset: Dp,
     internal val bodyBottom: Dp,
+    internal val chevron: Dp,
 ) {
-    Card(42.dp, 14.dp, 10.dp),
-    Step(34.dp, 0.dp, 8.dp),
+    Card(42.dp, 14.dp, 10.dp, 17.dp),
+    Step(34.dp, 0.dp, 8.dp, 14.dp),
 }
 
 /**
@@ -93,7 +102,8 @@ fun FoldBlock(
 /**
  * 可折叠块的标题行：15dp 图标、标题（[active] 时轻微呼吸）、[trailing]（用时、增删行数、跳转键），末尾是展开箭头 [Chevron]。 [expanded] 为 null
  * 时不画箭头（不能展开，或点了是跳到别处）；[onClick] 为 null 时整行不能点。图标平时是 [rememberWorkInk] 的图标色，[active] 时是主题色， 给了
- * [iconTint] 时用它；[icon] 为 null 时不占图标位。[hint] 是标题后面的灰字（路径、命令），放不下时先省略它的开头。
+ * [iconTint] 时用它；[icon] 为 null 时不占图标位。[bullet] 时改画一个小圆点。[hint] 是标题下面的一行小字（路径、命令），[hintFromEnd]
+ * 时放不下先省略开头，[hintMono] 时用等宽字，颜色可用 [hintColor] 换。[halo] 时图标后面衬一圈淡色（在跑、失败）。
  */
 @Composable
 fun FoldHeaderRow(
@@ -106,7 +116,11 @@ fun FoldHeaderRow(
     active: Boolean = false,
     onClickLabel: String? = null,
     hint: String = "",
-    titleColor: Color = Color.Unspecified,
+    hintFromEnd: Boolean = false,
+    hintMono: Boolean = false,
+    hintColor: Color = Color.Unspecified,
+    halo: Boolean = false,
+    bullet: Boolean = false,
     iconTint: Color = Color.Unspecified,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
@@ -131,26 +145,52 @@ fun FoldHeaderRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
+            val tint =
+                if (active) MiuixTheme.colorScheme.primary else iconTint.takeOrElse { ink.icon }
+            val ring =
+                if (!halo) Modifier
+                else
+                    Modifier.drawBehind {
+                        drawCircle(tint.copy(alpha = 0.12f), radius = HaloRadius.toPx())
+                    }
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint =
-                    when {
-                        active -> MiuixTheme.colorScheme.primary
-                        else -> iconTint.takeOrElse { ink.icon }
-                    },
+                modifier = ring.size(15.dp).padding(if (halo) 1.dp else 0.dp),
+                tint = tint,
             )
             Spacer(Modifier.width(10.dp))
+        } else if (bullet) {
+            Box(Modifier.size(5.dp).background(iconTint.takeOrElse { ink.icon }, CircleShape))
+            Spacer(Modifier.width(10.dp))
         }
-        FoldHeaderTitle(title, hint, titleColor.takeOrElse { ink.muted }, active)
+        val small = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 16.sp)
+        FoldHeaderTitle(
+            title = title,
+            hint = hint,
+            hintStyle =
+                (if (hintMono) small.mono(fontSize = 11.5.sp) else small).copy(
+                    color =
+                        hintColor.takeOrElse { ink.title.copy(alpha = ink.title.alpha * 0.85f) },
+                ),
+            hintFromEnd = hintFromEnd,
+            color = if (active) ink.title else ink.muted,
+            active = active,
+        )
         trailing?.invoke(this)
-        if (expanded != null) Chevron(expanded)
+        if (expanded != null) Chevron(expanded, size = level.chevron)
     }
 }
 
 @Composable
-private fun RowScope.FoldHeaderTitle(title: String, hint: String, color: Color, active: Boolean) {
+private fun RowScope.FoldHeaderTitle(
+    title: String,
+    hint: String,
+    hintStyle: TextStyle,
+    hintFromEnd: Boolean,
+    color: Color,
+    active: Boolean,
+) {
     val style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp)
     if (hint.isEmpty()) {
         Text(
@@ -163,8 +203,7 @@ private fun RowScope.FoldHeaderTitle(title: String, hint: String, color: Color, 
         )
         return
     }
-    Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-        // 标题先占满自己的宽度，灰字用剩下的
+    Column(modifier = Modifier.weight(1f).padding(vertical = 5.dp)) {
         Text(
             text = title,
             style = style,
@@ -175,11 +214,9 @@ private fun RowScope.FoldHeaderTitle(title: String, hint: String, color: Color, 
         )
         Text(
             text = hint,
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
-            color = rememberWorkInk().icon,
+            style = hintStyle,
             maxLines = 1,
-            overflow = TextOverflow.StartEllipsis,
-            modifier = Modifier.weight(1f).padding(start = 8.dp),
+            overflow = if (hintFromEnd) TextOverflow.StartEllipsis else TextOverflow.Ellipsis,
         )
     }
 }

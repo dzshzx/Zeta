@@ -44,7 +44,7 @@ func TestCollapseScrolledWorkGroup(t *testing.T) {
 	ch.ScrollToRow(1)
 	tt := newTester(t, ch, 800, 400, false)
 	tt.Frame()
-	const summary = "已完成 30 个步骤"
+	const summary = "调用 30 个工具"
 	uitest.Click(t, tt, summary)
 	tt.Scroll(ui.Point{X: 350, Y: 240}, 0, 550)
 	tt.Frame()
@@ -71,7 +71,7 @@ func TestWorkGroupExpands(t *testing.T) {
 	ch.SetItems(demoItems(t))
 	tt := newTester(t, ch, 900, 3000, false)
 	settleImages(ch, tt)
-	if !tt.HasText("已完成 5 个步骤") {
+	if !tt.HasText("思考 1 次 · 调用 5 个工具 · 1 个失败") {
 		t.Fatalf("没有工作组的摘要：%q", tt.Texts())
 	}
 	if tt.HasText("跑配置包的测试") {
@@ -83,7 +83,7 @@ func TestWorkGroupExpands(t *testing.T) {
 			t.Errorf("折叠时没露出 %s 的改动", name)
 		}
 	}
-	uitest.Click(t, tt, "已完成 5 个步骤")
+	uitest.Click(t, tt, "思考 1 次 · 调用 5 个工具 · 1 个失败")
 	for _, title := range []string{"思考已完成 · 用时 4 秒", "读取 config.go", "跑配置包的测试", "修改 2 个文件", "读取 screenshot.png"} {
 		if !tt.HasText(title) {
 			t.Errorf("展开后没有 %q：%q", title, tt.Texts())
@@ -95,7 +95,7 @@ func TestWorkGroupExpands(t *testing.T) {
 	if slices.Contains(tt.Texts(), "已完成") {
 		t.Errorf("已完成的工具调用不应再显示「已完成」标签：%q", tt.Texts())
 	}
-	head, _ := tt.Find("已完成 5 个步骤")
+	head, _ := tt.Find("思考 1 次 · 调用 5 个工具 · 1 个失败")
 	first, _ := tt.Find("思考已完成 · 用时 4 秒")
 	last, _ := tt.Find("读取 screenshot.png")
 	if !(head.Y < first.Y && first.Y < last.Y) {
@@ -114,7 +114,7 @@ func TestWorkGroupExpands(t *testing.T) {
 		t.Errorf("点开思考没看到内容：%q", tt.Texts())
 	}
 	// 再点摘要收起
-	uitest.Click(t, tt, "已完成 5 个步骤")
+	uitest.Click(t, tt, "思考 1 次 · 调用 5 个工具 · 1 个失败")
 	if tt.HasText("跑配置包的测试") {
 		t.Error("收起后各步还在")
 	}
@@ -149,7 +149,7 @@ func TestEditStepShowsDiff(t *testing.T) {
 	ch.SetItems(unmerged(demoItems(t)))
 	tt := newTester(t, ch, 900, 3000, false)
 	settleImages(ch, tt)
-	uitest.Click(t, tt, "已完成 5 个步骤")
+	uitest.Click(t, tt, "思考 1 次 · 调用 5 个工具 · 1 个失败")
 	if !tt.HasText("编辑 config.go") || !tt.HasText("+5") || !tt.HasText("−1") {
 		t.Fatalf("改文件那一步没有增删行数：%q", tt.Texts())
 	}
@@ -176,7 +176,7 @@ func TestCollapsedChangeCardFolds(t *testing.T) {
 	if !tt.HasText("编辑 file0.go") {
 		t.Fatalf("单步编辑卡片缺少标题行：%q", tt.Texts())
 	}
-	if tt.HasText("已完成 1 个步骤") {
+	if tt.HasText("调用 1 个工具") {
 		t.Fatalf("单步工作组不应再套父摘要层：%q", tt.Texts())
 	}
 	diffShown := func() bool {
@@ -349,7 +349,7 @@ func TestExpandedStepFollowsSplice(t *testing.T) {
 	ch := New()
 	ch.SetItems(demoItems(t))
 	tt := newTester(t, ch, 900, 3000, false)
-	uitest.Click(t, tt, "已完成 5 个步骤")
+	uitest.Click(t, tt, "思考 1 次 · 调用 5 个工具 · 1 个失败")
 	uitest.Click(t, tt, "跑配置包的测试")
 	tt.Frame()
 	shows := func(part string) bool {
@@ -756,7 +756,7 @@ func TestGlobalWrapControlsToolDetailAndDiff(t *testing.T) {
 	}})
 	tt := newTester(t, ch, 420, 900, false)
 	tt.Frame()
-	uitest.Click(t, tt, "已完成 2 个步骤")
+	uitest.Click(t, tt, "调用 2 个工具")
 	uitest.Click(t, tt, "运行命令")
 	tt.Frame()
 	uitest.Click(t, tt, "编辑 main.go")
@@ -1088,7 +1088,7 @@ func TestSingleStepFlattenAndGrowMigration(t *testing.T) {
 	ch.SetItems([]items.Item{{Kind: items.Work, ID: "w-grow", Steps: []items.Step{step1}}})
 	tt := newTester(t, ch, 800, 600, false)
 	tt.Frame()
-	if tt.HasText("已完成 1 个步骤") {
+	if tt.HasText("调用 1 个工具") {
 		t.Fatalf("单步工作组不应展示父级摘要：%q", tt.Texts())
 	}
 	uitest.Click(t, tt, "跑第一步测试")

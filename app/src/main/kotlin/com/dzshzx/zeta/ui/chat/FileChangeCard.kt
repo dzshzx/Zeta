@@ -187,7 +187,8 @@ internal fun FileEditStepRow(
                     level = FoldHeaderLevel.Step,
                     active = step.running,
                     hint = place.stepHint(step),
-                    titleColor = place.titleColor(step),
+                    hintFromEnd = true,
+                    bullet = place == StepPlace.Nested,
                     iconTint = place.iconTint(step),
                 ) {
                     ChangeCounts(diff.added, diff.removed, Modifier.padding(start = 8.dp))

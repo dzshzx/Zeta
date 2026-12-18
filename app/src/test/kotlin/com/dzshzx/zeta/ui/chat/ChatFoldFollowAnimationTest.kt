@@ -41,6 +41,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
@@ -313,9 +314,9 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
             abs(gapAfterSheet - expectedGap) <= 2,
         )
 
-        compose.onNodeWithText(Strings.chatStepsDone(8)).performClick()
+        compose.onNodeWithText(CoreStrings.chatSummaryTools(8)).performClick()
         assertGapAcrossFrames("chat-work-expand", 16)
-        compose.onNodeWithText(Strings.chatStepsDone(8)).performClick()
+        compose.onNodeWithText(CoreStrings.chatSummaryTools(8)).performClick()
         assertGapAcrossFrames("chat-work-collapse", 14)
     }
 

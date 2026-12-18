@@ -176,7 +176,7 @@ data class ThoughtItem(
         get() = renderedText?.takeIf { it.isNotEmpty() } ?: text
 }
 
-/** 连续的思考与工具调用折叠成一组（界面上折叠显示为“已完成 N 个步骤”）。 */
+/** 连续的思考与工具调用折叠成一组（界面上折叠显示为“思考 N 次 · 调用 N 个工具”）。 */
 @Immutable
 data class WorkItem(override val id: String, val steps: List<WorkStep>) : ChatItem {
     val running: Boolean
@@ -252,6 +252,11 @@ data class ToolStep(
     /** 结果用界面语言说出来：核心写的按种类码出字，Claude Code 给的原样。 */
     fun resultSaid(): String? =
         if (resultCode.isEmpty()) result else coreSaid(resultCode, resultArgs, result.orEmpty())
+
+    /** 结果的一句话，规则同中枢的 OutcomeSaid：结果是核心自己写的（已中断、已跳过）时按界面语言出字。 */
+    fun outcomeSaid(): String =
+        if (resultCode.isEmpty() || running) look.outcome
+        else resultSaid().orEmpty().trim().lineSequence().first()
 
     /** 这一步关联的文件路径，由核心识别。 */
     val filePath: String

@@ -15,9 +15,11 @@ func TestTimelineContract(t *testing.T) {
 	}
 	var cases struct {
 		Timeline []struct {
-			Name  string
-			Steps []Step
-			Rows  []struct {
+			Name      string
+			Steps     []Step
+			Summary   string
+			SummaryEn string `json:"summary_en"`
+			Rows      []struct {
 				IDs            []string
 				Title          string
 				TitleEn        string `json:"title_en"`
@@ -34,6 +36,9 @@ func TestTimelineContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range cases.Timeline {
+		if zh, en := Summary(c.Steps, "zh-Hans"), Summary(c.Steps, "en"); zh != c.Summary || en != c.SummaryEn {
+			t.Errorf("%s 摘要：%q / %q", c.Name, zh, en)
+		}
 		rows := Timeline(c.Steps)
 		if len(rows) != len(c.Rows) {
 			t.Errorf("%s：%d 行，应为 %d 行", c.Name, len(rows), len(c.Rows))

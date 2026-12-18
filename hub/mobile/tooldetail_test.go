@@ -101,7 +101,7 @@ func TestToolDetailFromConvRPC(t *testing.T) {
 		if strings.Contains(req.JSON(), `"step_id":"diff-1"`) {
 			return json.RawMessage(`{"text":"remote diff detail","diff":{"path":"/w/big.go","created":true,"numbered":true,"added":1,"line_count":1,"hunks":[{"lines":[{"kind":"added","text":"x","new":1}]}]}}`), nil
 		}
-		return json.RawMessage(`{"text":"remote detail"}`), nil
+		return json.RawMessage(`{"text":"remote detail","head":"remote"}`), nil
 	})
 
 	opened := call[OpenReply](t, c, "new", map[string]string{"backend": backend})
@@ -125,7 +125,7 @@ func TestToolDetailFromConvRPC(t *testing.T) {
 		"step_id":     "s1",
 		"subagent_id": "sub1",
 	})
-	if reply.Text != "remote detail" || reply.Diff != nil {
+	if reply.Text != "remote detail" || reply.Head != "remote" || reply.Diff != nil {
 		t.Fatalf("tool.detail = %+v", reply)
 	}
 	diffReply := call[ToolDetailReply](t, c, "tool.detail", map[string]any{

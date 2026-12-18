@@ -173,7 +173,7 @@ func TestCollapsedMultiStepWorkCardThinkingPreviewAndRevert(t *testing.T) {
 		t.Fatalf("切到工具步骤后应显示工具标题并在下方保留思考预览：%q", tt.Texts())
 	}
 
-	// 全部步骤完成后恢复为「已完成 N 个步骤」，仍保留一行思考预览；点击预览直接展开工作组并打开该思考步。
+	// 全部步骤完成后恢复为摘要，仍保留一行思考预览；点击预览直接展开工作组并打开该思考步。
 	ch.SetItems([]items.Item{{
 		Kind: items.Work,
 		ID:   "w-multi",
@@ -184,8 +184,8 @@ func TestCollapsedMultiStepWorkCardThinkingPreviewAndRevert(t *testing.T) {
 		},
 	}})
 	tt.Frame()
-	if !tt.HasText(locales.ChatStepsDone(2)) || !tt.HasText("接下来补充折叠预览与双端回归测试。") {
-		t.Fatalf("全部完成后应显示「已完成 2 个步骤」并保留思考预览：%q", tt.Texts())
+	if !tt.HasText("思考 1 次 · 调用 2 个工具") || !tt.HasText("接下来补充折叠预览与双端回归测试。") {
+		t.Fatalf("全部完成后应显示摘要并保留思考预览：%q", tt.Texts())
 	}
 	uitest.Click(t, tt, "接下来补充折叠预览与双端回归测试。")
 	if !tt.HasText("读取 work.go") || !tt.HasText("第一段分析：已确认布局边界。") {
@@ -225,8 +225,8 @@ func TestCollapsedThinkingPureMultiStepAndMixedEdges(t *testing.T) {
 		},
 	}})
 	tt.Frame()
-	if !tt.HasText(locales.ChatStepsDone(1)) {
-		t.Fatalf("混合组应显示完成步骤数：%q", tt.Texts())
+	if !tt.HasText("思考 1 次 · 调用 1 个工具") {
+		t.Fatalf("混合组应显示摘要：%q", tt.Texts())
 	}
 	if len(tt.Texts()) != 2 {
 		t.Fatalf("空思考混合组不应渲染额外预览：%q", tt.Texts())

@@ -90,7 +90,8 @@
         "title_args": {
           "name": ""
         },
-        "act": "edit"
+        "act": "edit",
+        "outcome": "失败一"
       },
       {
         "kind": "thinking",
@@ -108,7 +109,8 @@
         "icon": "terminal",
         "title": "执行命令",
         "title_code": "chatToolRunCommand",
-        "act": "run"
+        "act": "run",
+        "outcome": "晚到的结果"
       }
     ]
   }

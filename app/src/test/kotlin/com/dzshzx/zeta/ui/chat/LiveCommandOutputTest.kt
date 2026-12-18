@@ -18,6 +18,7 @@ import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
@@ -340,7 +341,7 @@ class LiveCommandOutputTest : ComposeUiTest() {
         }
         settle(runtime)
 
-        val groupHeader = Strings.chatStepsDone(1)
+        val groupHeader = CoreStrings.chatSummaryTools(1)
         awaitUi(5_000) {
             compose.onAllNodesWithText(groupHeader).fetchSemanticsNodes().isNotEmpty()
         }
