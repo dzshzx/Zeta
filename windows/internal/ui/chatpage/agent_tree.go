@@ -144,7 +144,7 @@ func (a *Page) agentTreePage(p *chatPane, v *agentTreeView) {
 			right = func() { widget.Badge(badge, widget.StatusRunning) }
 		}
 		var subtitle string
-		if !head.Loaded || head.Mode == chat.AgentTreeModeBoost || head.AlertCount > 0 || slices.ContainsFunc(head.Nodes, func(n chat.AgentTreeBoardNode) bool { return n.Status == sessionproto.AgentNodeFailed }) {
+		if !head.Loaded || head.Mode == chat.AgentTreeModeBoost || head.AlertCount > 0 || slices.ContainsFunc(head.Nodes, func(n chat.AgentTreeBoardNode) bool { return n.Status == sessionproto.AgentNodeFailed || n.Terminated }) {
 			subtitle = head.Subtitle(c.Locale())
 		}
 		widget.HeaderSubtitle(title, subtitle, func() { a.back(p) }, right)

@@ -394,7 +394,7 @@ func TestAgentTreeGroupedDeduplicatesStatusAndShowsEndedAge(t *testing.T) {
 			{"id":"e-done-killed","parentId":"s1","depth":1,"typeName":"worker","role":"先完成再级联终止","status":"completed","killed":true,"updatedAt":` + ended2m + `},
 			{"id":"e-killed","parentId":"s1","depth":1,"typeName":"worker","role":"已结束被终止","status":"running","killed":true}
 		],"messages":[]}`)
-	f.see(t, "活跃运行中", "15 秒", "活跃等待", "等待中 · 25 秒", "活跃子树已完成子节点", "已完成", "已结束完成节点", "先完成再级联终止", "2 分钟前", "已结束被终止", "已终止")
+	f.see(t, "1 运行中 · 3 已完成 · 1 已停止", "活跃运行中", "15 秒", "活跃等待", "等待中 · 25 秒", "活跃子树已完成子节点", "已完成", "已结束完成节点", "先完成再级联终止", "2 分钟前", "已结束被终止", "已终止")
 	if slices.Contains(f.tt.Texts(), "运行中") {
 		t.Fatalf("活跃组内无告警的运行中节点不应渲染「运行中」：%q", f.tt.Texts())
 	}
