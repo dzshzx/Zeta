@@ -36,10 +36,10 @@ class AssistantTest {
         }
         // 键盘还在顶起输入栏时按位置点会点空；键盘还没收完时返回键先归输入法
         waitUntil("输入法弹出来", 10_000) { Keyboard.visible() }
+        var top: Int? = null
         waitUntil("输入栏被键盘顶稳", 10_000) {
-            val before = sendKeyTop()
-            Thread.sleep(300)
-            before != null && before == sendKeyTop()
+            val now = sendKeyTop()
+            (now != null && now == top).also { top = now }
         }
         waitFor("浮窗的发送键", 10_000) { Device.ui.findObject(By.pkg(Zeta.PKG).desc("发送")) }.tap("浮窗的发送")
         waitUntil("面板上显示假 Claude 的回答 assistant-ok", 20_000) {
