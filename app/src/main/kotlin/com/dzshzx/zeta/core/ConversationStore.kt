@@ -115,6 +115,13 @@ internal constructor(
     val parkedConversations: List<Conversation>
         get() = parked.filter { it !== current }
 
+    /** 正在等中枢分叉出来的子对话：手机工具已经登记，人还没接手，不在 [liveConversations] 里。 */
+    private val forking = ArrayList<Conversation>()
+
+    /** 手机工具还有人要的对话：Zeta 手上的全部，加上正在分叉的子对话。在主线程上读。 */
+    internal val phoneHolders: List<Conversation>
+        get() = liveConversations + forking
+
     /** 用户正看着这个对话（应用在前台且显示的正是它）。 */
     fun isWatching(conversation: Conversation): Boolean = foreground && conversation === current
 
@@ -332,14 +339,19 @@ internal constructor(
             replaceCurrent(child)
             return
         }
+        forking += child
         bridge.fork(
             source = source,
             child = child,
             last = turnItemId,
             onForked = {
+                forking -= child
                 if (current === source) replaceCurrent(child) else bridge.leaveBackground(child)
             },
-            onFailed = { detail -> source.notice(detail) },
+            onFailed = { detail ->
+                forking -= child
+                detail?.let(source::notice)
+            },
         )
     }
 
