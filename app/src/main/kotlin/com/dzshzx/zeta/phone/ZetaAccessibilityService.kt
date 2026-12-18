@@ -21,6 +21,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.dzshzx.zeta.core.Notifier
+import com.dzshzx.zeta.core.ScreenLock
 import com.dzshzx.zeta.core.SwipedAway
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLog
@@ -31,7 +32,6 @@ import com.dzshzx.zeta.ui.overlay.OverlayDisplays
 import com.dzshzx.zeta.ui.overlay.OverlayHost
 import com.dzshzx.zeta.ui.overlay.OverlayWindow
 import com.dzshzx.zeta.ui.overlay.ResultCardHost
-import com.dzshzx.zeta.ui.overlay.ScreenLock
 import com.dzshzx.zeta.ui.overlay.SnapshotNotifier
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -53,7 +53,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         instance = this
         // 悬浮层的 snapshotFlow 靠它收到状态变化：这个服务可能比任何界面都先起来
         SnapshotNotifier.ensureStarted()
-        ScreenLock.attach(this)
+        ScreenLock.attach(this, ScreenLock.OWNER_ACCESSIBILITY)
         if (ZetaRuntime.ifCreated() == null && SwipedAway.lastExit(this)) {
             DiagLog.info(DiagTopic.App, "上次是从最近任务划掉的：先不启动中枢，等打开界面或有任务时再启动")
             Notifier.clearProgress(this)
@@ -88,7 +88,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         ResultCardHost.detach()
         GestureIndicator.release()
         OverlayDisplays.release()
-        ScreenLock.detach()
+        ScreenLock.detach(ScreenLock.OWNER_ACCESSIBILITY)
         synchronized(yieldLock) {
             yieldHolds = 0
             main.removeCallbacks(restoreCapsule)
@@ -449,7 +449,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         // 兜底：胶囊让开、边缘光和触摸指示先藏起来，整屏截完再放回来。胶囊会闪一下，但 Claude 不会看到它
         val wait = holdCapsule()
         EdgeGlowHost.hideForCapture(true)
-        GestureIndicator.dismiss()
+        GestureIndicator.hideForCapture(true)
         try {
             Thread.sleep(maxOf(wait, ASIDE_SETTLE_MS))
             return Capture(
@@ -460,6 +460,7 @@ class ZetaAccessibilityService : AccessibilityService() {
                     },
             )
         } finally {
+            GestureIndicator.hideForCapture(false)
             EdgeGlowHost.hideForCapture(false)
             releaseCapsule(0L)
         }
@@ -499,11 +500,12 @@ class ZetaAccessibilityService : AccessibilityService() {
     fun <T> withOverlaysHidden(block: () -> T): T {
         val wait = holdCapsule()
         EdgeGlowHost.hideForCapture(true)
-        GestureIndicator.dismiss()
+        GestureIndicator.hideForCapture(true)
         try {
             Thread.sleep(maxOf(wait, ASIDE_SETTLE_MS))
             return block()
         } finally {
+            GestureIndicator.hideForCapture(false)
             EdgeGlowHost.hideForCapture(false)
             releaseCapsule(0L)
         }

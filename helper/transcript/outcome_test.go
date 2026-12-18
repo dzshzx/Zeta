@@ -111,3 +111,75 @@ func TestExitCode(t *testing.T) {
 		t.Fatalf("64 位平台 MaxInt64 应正常返回：code=%v", overflowCode)
 	}
 }
+
+func TestStructuredExitCode(t *testing.T) {
+	intPtr := func(v int) *int { return &v }
+
+	t.Run("structured exitCode overrides text scraping and survives derive", func(t *testing.T) {
+		r := New("")
+		r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{
+			{Type: "tool_use", ID: "c1", Name: "Bash", Input: rawJSON(`{"command":"false"}`)},
+			{Type: "tool_use", ID: "c2", Name: "Bash", Input: rawJSON(`{"command":"exit 5"}`)},
+		}}}, false)
+		callerCode := 3
+		r.ApplyUser(Message{Content: Content{Blocks: []Block{
+			{Type: "tool_result", ToolUseID: "c1", IsError: true, Content: Content{Text: "exit code 9\nboom\nCommand exited with code 4."}},
+		}}}, false, UserOptions{Result: &ToolUseResult{ExitCode: &callerCode}})
+		callerCode = 99
+		r.ApplyUser(Message{Content: Content{Blocks: []Block{
+			{Type: "tool_result", ToolUseID: "c2", IsError: true, Content: Content{Text: ""}},
+		}}}, false, UserOptions{Result: &ToolUseResult{ExitCode: intPtr(5)}})
+
+		s1, s2 := r.Items[0].Steps[0], r.Items[0].Steps[1]
+		if s1.ExitCode == nil || *s1.ExitCode != 3 || s1.Outcome != "boom" {
+			t.Fatalf("有输出失败命令未优先使用结构化退出码：exit_code=%v outcome=%q", s1.ExitCode, s1.Outcome)
+		}
+		if s2.ExitCode == nil || *s2.ExitCode != 5 || s2.Outcome != "" {
+			t.Fatalf("无输出失败命令丢失结构化退出码：exit_code=%v outcome=%q", s2.ExitCode, s2.Outcome)
+		}
+		s1.derive()
+		if s1.ExitCode == nil || *s1.ExitCode != 3 || s1.Outcome != "boom" {
+			t.Fatalf("derive() 重建 Look 后丢失结构化退出码：exit_code=%v outcome=%q", s1.ExitCode, s1.Outcome)
+		}
+		// 后续结果不带 ExitCode 时必须清空旧值，避免沿用前一次退出码
+		r.ApplyUser(Message{Content: Content{Blocks: []Block{
+			{Type: "tool_result", ToolUseID: "c1", IsError: true, Content: Content{Text: "plain error"}},
+		}}}, false, UserOptions{})
+		if s1.ExitCode != nil || s1.Outcome != "plain error" {
+			t.Fatalf("后续结果未清空旧 exitCode：exit_code=%v outcome=%q", s1.ExitCode, s1.Outcome)
+		}
+	})
+
+	t.Run("result_code does not swallow structured exitCode", func(t *testing.T) {
+		s := Step{Status: ToolFailed, Result: "err", ResultCode: "stepShellExit", exitCode: intPtr(6), Look: Look{Act: ActRun}}
+		out, code := s.outcomeAndExitCode()
+		if out != "" || code == nil || *code != 6 {
+			t.Fatalf("ResultCode 非空时应直接返回结构化退出码：out=%q code=%v", out, code)
+		}
+	})
+
+	t.Run("structured zero suppresses text scraping", func(t *testing.T) {
+		s := Step{Status: ToolFailed, Result: "exit code 9\nboom", exitCode: intPtr(0), Look: Look{Act: ActRun}}
+		out, code := s.outcomeAndExitCode()
+		if out != "boom" || code != nil {
+			t.Fatalf("结构化退出码为 0 时不应从文本反爬：out=%q code=%v", out, code)
+		}
+	})
+
+	t.Run("multiple results ignore message-level exitCode", func(t *testing.T) {
+		r := New("")
+		r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{
+			{Type: "tool_use", ID: "c1", Name: "Bash", Input: rawJSON(`{"command":"a"}`)},
+			{Type: "tool_use", ID: "c2", Name: "Bash", Input: rawJSON(`{"command":"b"}`)},
+		}}}, false)
+		r.ApplyUser(Message{Content: Content{Blocks: []Block{
+			{Type: "tool_result", ToolUseID: "c1", IsError: true, Content: Content{Text: "failed a"}},
+			{Type: "tool_result", ToolUseID: "c2", IsError: true, Content: Content{Text: "failed b"}},
+		}}}, false, UserOptions{Result: &ToolUseResult{ExitCode: intPtr(7)}})
+		for _, s := range r.Items[0].Steps {
+			if s.ExitCode != nil {
+				t.Fatalf("多条 tool_result 不应绑定消息级 ExitCode：%s=%d", s.ID, *s.ExitCode)
+			}
+		}
+	})
+}

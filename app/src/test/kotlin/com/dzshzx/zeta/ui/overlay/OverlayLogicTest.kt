@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.ui.overlay
 
+import com.dzshzx.zeta.core.overlayHiddenByLock
+import com.dzshzx.zeta.core.screenLocked
 import com.dzshzx.zeta.phone.OverlayPhase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

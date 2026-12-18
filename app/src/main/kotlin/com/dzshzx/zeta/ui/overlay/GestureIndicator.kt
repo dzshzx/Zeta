@@ -36,11 +36,17 @@ import top.yukonga.miuix.kmp.theme.lightColorScheme
 internal object GestureIndicator {
     private val main = Handler(Looper.getMainLooper())
     private val actives = mutableListOf<Active>()
+    private val stateLock = Any()
 
-    @Volatile private var visibleUntil = 0L
+    private var generation = 0L
+    private var visibleUntil = 0L
+    private var captureHideCount = 0
 
     val showing: Boolean
-        get() = SystemClock.uptimeMillis() < visibleUntil
+        get() =
+            synchronized(stateLock) {
+                captureHideCount == 0 && SystemClock.uptimeMillis() < visibleUntil
+            }
 
     internal val activeCount: Int
         get() = actives.size
@@ -76,8 +82,14 @@ internal object GestureIndicator {
         val totalMs =
             if (swipe) durationMs.coerceAtLeast(MIN_SWIPE_MS) + SWIPE_FADE_MS
             else POP_IN_MS + holdMs + FADE_OUT_MS
-        visibleUntil = maxOf(visibleUntil, SystemClock.uptimeMillis() + totalMs + 200)
+        val token =
+            synchronized(stateLock) {
+                if (captureHideCount > 0) return
+                visibleUntil = maxOf(visibleUntil, SystemClock.uptimeMillis() + totalMs + 200)
+                generation
+            }
         main.post {
+            if (!isCurrentGeneration(token)) return@post
             val context = OverlayDisplays.context(service, displayId) ?: return@post
             val windowManager = context.getSystemService(WindowManager::class.java) ?: return@post
             val accent = resolveAccentColor(context)
@@ -112,15 +124,44 @@ internal object GestureIndicator {
     }
 
     fun dismiss() {
-        visibleUntil = 0L
+        synchronized(stateLock) {
+            generation++
+            visibleUntil = 0L
+        }
         main.post { actives.toList().forEach(::finish) }
+    }
+
+    /** 截图兜底期间成对隐藏手势指示：隐藏期间跳过新指示并让已排队的旧指示失效。任意线程可调用。 */
+    fun hideForCapture(hidden: Boolean) {
+        val shouldClear =
+            synchronized(stateLock) {
+                if (hidden) {
+                    captureHideCount++
+                    generation++
+                    visibleUntil = 0L
+                    true
+                } else {
+                    if (captureHideCount > 0) captureHideCount--
+                    false
+                }
+            }
+        if (shouldClear) {
+            main.post { actives.toList().forEach(::finish) }
+        }
     }
 
     /** 服务断开：收掉所有指示。在主线程上调用。 */
     fun release() {
-        visibleUntil = 0L
+        synchronized(stateLock) {
+            generation++
+            visibleUntil = 0L
+            captureHideCount = 0
+        }
         actives.toList().forEach(::finish)
     }
+
+    private fun isCurrentGeneration(token: Long): Boolean =
+        synchronized(stateLock) { captureHideCount == 0 && token == generation }
 
     private fun params(width: Int, height: Int, x: Int, y: Int) =
         WindowManager.LayoutParams(

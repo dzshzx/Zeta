@@ -37,6 +37,7 @@ import androidx.compose.ui.util.lerp
 import androidx.core.animation.doOnEnd
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationFocus
+import com.dzshzx.zeta.core.ScreenLock
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic

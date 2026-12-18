@@ -151,32 +151,33 @@ const usageTurnsShown = 50
 
 // UsageView 是用量：数都按给人看的写好了，说明的句子由界面按这几个标记出字（同桌面版 contextNotes、totalsNote）。
 type UsageView struct {
-	Fraction         *float32   `json:"fraction"`
-	Level            string     `json:"level"`
-	Context          string     `json:"context"`
-	ContextKnown     bool       `json:"context_known"`
-	ContextEstimated bool       `json:"context_estimated"`
-	AutoCompactOff   bool       `json:"auto_compact_off"`
-	CompactAt        string     `json:"compact_at"`
-	CompactPercent   *int       `json:"compact_percent"`
-	Compactions      int        `json:"compactions"`
-	Model            string     `json:"model"`
-	AppliedEffort    string     `json:"applied_effort"`
-	ShowTotals       bool       `json:"show_totals"`
-	ShowCacheRead    bool       `json:"show_cache_read"`
-	ShowCacheWrite   bool       `json:"show_cache_write"`
-	CacheHitRate     string     `json:"cache_hit_rate"`
-	Input            string     `json:"input"`
-	CacheRead        string     `json:"cache_read"`
-	CacheWrite       string     `json:"cache_write"`
-	Output           string     `json:"output"`
-	Cost             string     `json:"cost"`
-	TTFT             string     `json:"ttft,omitempty"`
-	Speed            string     `json:"speed,omitempty"`
-	CostPartial      bool       `json:"cost_partial"`
-	Earlier          bool       `json:"earlier"`
-	TurnCount        int        `json:"turn_count"`
-	Turns            []TurnView `json:"turns"`
+	Fraction         *float32          `json:"fraction"`
+	Level            string            `json:"level"`
+	Context          string            `json:"context"`
+	ContextKnown     bool              `json:"context_known"`
+	ContextEstimated bool              `json:"context_estimated"`
+	AutoCompactOff   bool              `json:"auto_compact_off"`
+	CompactAt        string            `json:"compact_at"`
+	CompactPercent   *int              `json:"compact_percent"`
+	Compactions      int               `json:"compactions"`
+	Model            string            `json:"model"`
+	AppliedEffort    string            `json:"applied_effort"`
+	ShowTotals       bool              `json:"show_totals"`
+	ShowCacheRead    bool              `json:"show_cache_read"`
+	ShowCacheWrite   bool              `json:"show_cache_write"`
+	CacheHitRate     string            `json:"cache_hit_rate"`
+	Input            string            `json:"input"`
+	CacheRead        string            `json:"cache_read"`
+	CacheWrite       string            `json:"cache_write"`
+	Output           string            `json:"output"`
+	Cost             string            `json:"cost"`
+	TTFT             string            `json:"ttft,omitempty"`
+	Speed            string            `json:"speed,omitempty"`
+	CostPartial      bool              `json:"cost_partial"`
+	Earlier          bool              `json:"earlier"`
+	TurnCount        int               `json:"turn_count"`
+	Turns            []TurnView        `json:"turns"`
+	TurnStats        map[string]string `json:"turn_stats,omitempty"`
 }
 
 // TurnView 是一轮：新的在前。
@@ -189,7 +190,7 @@ type TurnView struct {
 	Speed    string `json:"speed,omitempty"`
 }
 
-func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale string, modelLists ...[]chat.ModelOption) UsageView {
+func usageView(u usage.Usage, earlier int, busy, supportsAutoCompact bool, locale string, modelLists ...[]chat.ModelOption) UsageView {
 	f := usage.FormatTokens
 	showCacheRead := u.Total.CacheRead > 0
 	showCacheWrite := u.Total.CacheWrite > 0
@@ -216,6 +217,19 @@ func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale stri
 			out.CompactPercent = &p
 		}
 	}
+	var turnStats map[string]string
+	for _, t := range u.Turns {
+		if t.TurnID == "" || (t.InFlight && busy) {
+			continue
+		}
+		if stats := comp.FormatTurnStats(locale, t); stats != "" {
+			if turnStats == nil {
+				turnStats = make(map[string]string, len(u.Turns))
+			}
+			turnStats[t.TurnID] = stats
+		}
+	}
+	out.TurnStats = turnStats
 	for i := len(u.Turns) - 1; i >= max(0, len(u.Turns)-usageTurnsShown); i-- {
 		t := u.Turns[i]
 		ttft, speed := comp.FormatTurnMetrics(locale, t)
@@ -315,7 +329,7 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, convCanSwitch bool, l
 		Speed:         chat.BuildSpeedSpec(s, spec.Harness, spec.FallbackModel, spec.LatestOptions, spec.OlderOptions),
 		Mode:          proj.EffectiveMode, ModeLabel: proj.ModeLabel, Modes: proj.Modes, Permissions: proj.Permissions,
 		AllowAll: proj.AllowAll, Queued: queued(proj.Queued), Steering: s.Steering,
-		Usage: usageView(s.Usage, s.Earlier, supportsAutoCompact, locale, s.Models, spec.LatestOptions, spec.OlderOptions),
+		Usage: usageView(s.Usage, s.Earlier, s.Busy, supportsAutoCompact, locale, s.Models, spec.LatestOptions, spec.OlderOptions),
 	}
 	if s.Effort != nil {
 		v.Effort = *s.Effort

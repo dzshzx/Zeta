@@ -80,8 +80,10 @@ func TestRealSteps(t *testing.T) {
 
 	find("exec_command", "command", `cd src && printf "it's \"quoted\" \$HOME\n" | tee /tmp/q.txt`)
 	find("exec_command", "command", "python3 - <<'PY'\nprint('one')\n")
-	if s := find("exec_command", "command", "exit 3"); !s.IsErr || s.Result == "" {
+	if s := find("exec_command", "command", "exit 3"); !s.IsErr || s.Result == "" || s.ExitCode == nil || *s.ExitCode != 3 {
 		t.Errorf("退出码非 0 的命令 = %+v", s)
+	} else if got := s.ToolUseResultMap(); got["exitCode"] != 3 || string(s.ToolUseResultJSON()) != `{"exitCode":3}` {
+		t.Errorf("退出码非 0 的 tool_use_result = %#v / %s", got, s.ToolUseResultJSON())
 	}
 	if s := find("exec_command", "search_query", "fmt"); s.Input["command"] != `rg "fmt"` {
 		t.Errorf("搜索命令 = %+v", s)
@@ -112,6 +114,51 @@ func TestRealSteps(t *testing.T) {
 		t.Errorf("联网搜索 = %+v", s)
 	}
 	find("web_search", "query", "loopvar")
+}
+
+func TestCommandStepExitCode(t *testing.T) {
+	live, rollout := samples(t)
+	exit3Count := 0
+	for i := range live {
+		if live[i].Type != "commandExecution" || live[i].ExitCode == nil || *live[i].ExitCode != 3 {
+			continue
+		}
+		exit3Count++
+		ls, rs := live[i].Steps()[0], rollout[i].Steps()[0]
+		if ls.ExitCode == nil || *ls.ExitCode != 3 || rs.ExitCode == nil || *rs.ExitCode != 3 {
+			t.Fatalf("样本 %s 未一致透传退出码：live=%+v rollout=%+v", live[i].ID, ls.ExitCode, rs.ExitCode)
+		}
+	}
+	if exit3Count == 0 {
+		t.Fatal("样本中未找到 exit 3 命令")
+	}
+
+	emptyFail, ok := Parse(json.RawMessage(`{"type":"commandExecution","id":"c-empty","command":"/bin/bash -lc 'exit 7'","status":"failed","exitCode":7,"aggregatedOutput":""}`))
+	if !ok {
+		t.Fatal("Parse failed")
+	}
+	s := emptyFail.Steps()[0]
+	if !s.IsErr || s.Result != "" || s.ExitCode == nil || *s.ExitCode != 7 {
+		t.Fatalf("空输出失败命令不应伪造结果文本：%+v", s)
+	}
+	if got := s.ToolUseResultMap(); got["exitCode"] != 7 || string(s.ToolUseResultJSON()) != `{"exitCode":7}` {
+		t.Fatalf("空输出失败命令 tool_use_result 不对：%#v / %s", got, s.ToolUseResultJSON())
+	}
+
+	zeroExit, _ := Parse(json.RawMessage(`{"type":"commandExecution","id":"c-ok","command":"true","status":"completed","exitCode":0,"aggregatedOutput":""}`))
+	if okStep := zeroExit.Steps()[0]; okStep.IsErr || okStep.ExitCode != nil || okStep.ToolUseResultMap() != nil {
+		t.Fatalf("退出码 0 不应设置 ExitCode：%#v", okStep)
+	}
+
+	code := 2
+	merged := Step{Extra: map[string]any{"type": "update"}, ExitCode: &code}
+	got := merged.ToolUseResultMap()
+	if got["type"] != "update" || got["exitCode"] != 2 {
+		t.Fatalf("ToolUseResultMap 未合并 Extra 与 ExitCode：%#v", got)
+	}
+	if _, leaked := merged.Extra["exitCode"]; leaked {
+		t.Fatalf("ToolUseResultMap 不应原地修改 Extra：%#v", merged.Extra)
+	}
 }
 
 func TestUnknownFieldShapeKeepsStep(t *testing.T) {

@@ -508,9 +508,7 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 			if bytes.Contains(rl.Payload, []byte(`"task_started"`)) {
 				b.items.review.read(rl.Payload)
 			}
-			if b.collectUsage {
-				b.consumeTokenCount(ts, rl.Payload)
-			}
+			b.consumeTokenCount(ts, rl.Payload)
 			b.consumeThreadSettings(rl.Payload)
 		}
 	case "response_item":
@@ -584,7 +582,7 @@ func (b *timelineBuilder) consumeTokenCount(ts int64, raw json.RawMessage) {
 			b.tl.openTurnID = ""
 		}
 	}
-	if ev.Type != "token_count" || ev.Info == nil {
+	if !b.collectUsage || ev.Type != "token_count" || ev.Info == nil {
 		return
 	}
 	sample := usage.CodexUsage{
@@ -633,6 +631,7 @@ func (b *timelineBuilder) addUserMessage(ts int64, text string, images []transcr
 	}
 	b.addEvent(conv.HistoryEvent{
 		Type:            "user",
+		TurnID:          b.turnID,
 		Timestamp:       ts,
 		Peer:            peerMeta.Name,
 		PeerSession:     peerMeta.Session,

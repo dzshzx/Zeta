@@ -14,7 +14,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.phone.OverlayFocus
-import com.dzshzx.zeta.ui.overlay.ScreenLock
 
 /** 一轮的进展交给谁提醒（手机上是 [TurnAlerts]：胶囊、结果卡片、对话那条通知）。 */
 interface TurnEvents {

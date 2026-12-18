@@ -246,7 +246,10 @@ func TestCodexUsageStateIncludesRunningTurn(t *testing.T) {
 	h := newHarness(t)
 	history := usage.New()
 	history.ObserveCodex(usage.CodexUsage{TurnID: "one", Model: "gpt-6.3-astra", Total: &usage.Tokens{Input: 100, Output: 10}})
-	h.history = HistoryResult{FullUsage: history, Events: []HistoryEvent{histUser("u1", "旧问题")}}
+	h.history = HistoryResult{FullUsage: history, Skipped: 6, Anchor: "u0", Events: []HistoryEvent{
+		{Type: "user", UUID: "u1", TurnID: "one", Message: &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "旧问题"}}}}},
+		histAnswer("m1", "旧回答"),
+	}}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w", "harness": "codex"})
 	c := h.conv(1, "a")
 	waitFor(t, "加载历史用量", func() bool {
@@ -256,20 +259,31 @@ func TestCodexUsageStateIncludesRunningTurn(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续"})
 	l := h.link(0)
 	h.feed(c, l, initLine("s1"), `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"two","model":"gpt-6.3-astra","total":{"input":120,"cache_read":80,"output":15}}}}`)
-	check := func() {
+	readUsage := func() usage.Usage {
 		t.Helper()
 		var u usage.Usage
 		b, _ := json.Marshal(h.state(1, "usage"))
 		if err := json.Unmarshal(b, &u); err != nil {
 			t.Fatal(err)
 		}
-		if len(u.Turns) != 2 || u.Turns[1].Tokens != (usage.Tokens{Input: 20, CacheRead: 80, Output: 5}) || u.Total.Input != 120 || u.CostPartial {
-			t.Fatalf("客户端收到的用量 = %s", b)
-		}
+		return u
 	}
-	check()
+	u := readUsage()
+	if len(u.Turns) != 2 || u.Turns[0].TurnID != "one" || u.Turns[0].InFlight || u.Turns[1].TurnID != "two" || !u.Turns[1].InFlight ||
+		u.Turns[1].Tokens != (usage.Tokens{Input: 20, CacheRead: 80, Output: 5}) || u.Total.Input != 120 || u.CostPartial {
+		t.Fatalf("在途时客户端收到的用量 = %+v", u)
+	}
+	if got := h.item(1, "user", "旧问题")["turn_id"]; got != "one" {
+		t.Fatalf("历史用户消息 turn_id = %v, want one", got)
+	}
+	if got := h.item(1, "user", "继续")["turn_id"]; got != "two" {
+		t.Fatalf("实时用户消息 turn_id = %v, want two", got)
+	}
 	h.feed(c, l, `{"type":"result","subtype":"success","codex_turn_id":"two","duration_ms":50,"stop_reason":"cancelled","usage":{"input_tokens":20,"output_tokens":5}}`)
-	check()
+	u = readUsage()
+	if len(u.Turns) != 2 || u.Turns[1].TurnID != "two" || u.Turns[1].InFlight || u.Turns[1].DurationMs == nil || *u.Turns[1].DurationMs != 50 {
+		t.Fatalf("结算后客户端收到的用量 = %+v", u)
+	}
 }
 
 func TestCodexUsageForkAndEarlier(t *testing.T) {

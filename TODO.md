@@ -44,8 +44,6 @@
 - [ ] **为工作流页在中枢拆分独立的扩展订阅目标，避免执行树看板与工作流页互拖 `watched_rev` 刷新。**（起点 `hub/chat/watch.go`）
 - [ ] **在 `codexstore` 内维护内存级父子路径索引以省去删会话时的磁盘回溯，并让 `Env.ForgetSession` 同步清理 Agy 与 Claude 缓存。**（起点 `helper/internal/harness/env.go`）
 - [ ] **为 `codexstore` 已缓存的 `.jsonl.zst` 子线程读取补充直返解析结果路径，避免命中缓存时仍做全文拷贝与二次校验。**（起点 `helper/codexstore/subagent.go`）
-- [ ] **`helper/transcript/text.go` 的 `finishShell` 补齐退出码派生并重录夹具，随后移除移动端 `resultArgs` 退出码回退。**（起点 `helper/transcript/text.go`）
-- [ ] **将命令退出码收敛为步骤结构化字段并由 `codexitem` 直接透传，避免有输出失败命令丢码与展示层文本反爬。**（起点 `helper/codexitem/step.go`）
 
 ### 跨端界面、侧栏与交互
 
@@ -68,9 +66,6 @@
 - [ ] **为 Android `ImageStore` 补充本地文件直读路径并优化 `HtmlPreviewPage` 主题切换复用现有 WebView，避免大图 Base64 内存放大与切主题重读磁盘。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ArchivePreviewPage.kt`）
 - [ ] **合并 Android 各文件预览页重复的加载、失败与重试流程。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/FilePreviewHost.kt`）
 - [ ] **将 Windows 产物文档图片缓存 `docImageCache` 统一收口到 `chatview.ImageStore`。**（起点 `windows/internal/ui/chatpage/filepreview.go`）
-- [ ] **轮次耗时与速率统计由中枢按稳定轮次标识预格式化下发，移除移动端 `usageTurnFor` 的在途偏移反推。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/MessageActions.kt`）
-- [ ] **收口 `AgentService` 与 `ScreenLock` 锁屏状态监测，补齐 HyperOS 冻结恢复后的通知刷新与定时任务锁屏脱敏。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/AgentService.kt`）
-- [ ] **`GestureIndicator.show` 补充代际校验，防止收尾或撤销后延迟挂窗并在截图时误显。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/overlay/GestureIndicator.kt`）
 
 ### 安全、配置与远端连接
 

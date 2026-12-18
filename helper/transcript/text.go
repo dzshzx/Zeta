@@ -82,16 +82,20 @@ func finishShell(ref *stepRef, text string, at int64) {
 	case output == "":
 		said = locales.M("stepShellNoOutput")
 	}
+	var exitCode *int
 	if err == nil && code != 0 {
 		status = ToolFailed
+		c := int(code)
+		exitCode = &c
 	}
 	if at > 0 && ref.step.StartedAt > 0 {
 		ref.step.EndedAt = at
 	}
-	ref.step.Status, ref.step.Result, ref.step.ResultCode, ref.step.ResultArgs = status, output, "", nil
+	ref.step.Status, ref.step.Result, ref.step.ResultCode, ref.step.ResultArgs, ref.step.exitCode = status, output, "", nil, exitCode
 	if said.Key != "" {
 		ref.step.setResult(said)
 	}
+	ref.step.deriveResult()
 	touchStep(ref.item, ref.step)
 }
 

@@ -54,6 +54,7 @@ type HistoryEvent struct {
 	HookEvent       string
 	Text            string
 	UUID            string
+	TurnID          string
 	ForkAnchor      string
 	Peer            string
 	PeerSession     string
@@ -103,6 +104,7 @@ type HistoryResult struct {
 type historyRead struct {
 	res     HistoryResult
 	reducer *transcript.Reducer
+	userIDs map[int]string
 }
 
 var rawUserTurn = json.RawMessage(`{"type":"user","message":{"content":[{"type":"text"}]}}`)
@@ -113,7 +115,8 @@ func readHistory(res HistoryResult, file, prefix string, keepRunningTools bool) 
 
 func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, keepRunningTools bool, ledger *PeerLedger) historyRead {
 	r := transcript.New(prefix)
-	for _, ev := range res.Events {
+	userIDs := map[int]string{}
+	for i, ev := range res.Events {
 		switch {
 		case ev.Type == "system" && ev.Subtype == "mcp_result":
 			r.ApplyMCPNotice(ev.Text)
@@ -124,8 +127,15 @@ func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, ke
 		case ev.Type == "assistant" && ev.Message != nil:
 			r.ApplyAssistantAt(*ev.Message, true, ev.Timestamp)
 		case ev.Type == "user" && ev.Message != nil:
+			prev := len(r.Items)
 			msg, opts := resolvePeerHistoryEvent(ev, file, sessionID, ledger)
 			r.ApplyUser(msg, true, opts)
+			for j := prev; j < len(r.Items); j++ {
+				if r.Items[j].Kind == transcript.KindUser {
+					userIDs[i] = cmp.Or(r.Items[j].TurnID, r.Items[j].ID)
+					break
+				}
+			}
 		}
 	}
 	for _, notice := range res.LaterMCPNotices {
@@ -135,7 +145,7 @@ func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, ke
 		r.ApplyMCPNotice(notice)
 	}
 	r.FinishTurn(keepRunningTools)
-	return historyRead{res: res, reducer: r}
+	return historyRead{res: res, reducer: r, userIDs: userIDs}
 }
 
 func resolvePeerHistoryEvent(ev HistoryEvent, file, sessionID string, ledger *PeerLedger) (transcript.Message, transcript.UserOptions) {
@@ -143,6 +153,7 @@ func resolvePeerHistoryEvent(ev HistoryEvent, file, sessionID string, ledger *Pe
 	opts := transcript.UserOptions{
 		SessionFile: file,
 		UUID:        ev.UUID,
+		TurnID:      ev.TurnID,
 		ForkAnchor:  ev.ForkAnchor,
 		Peer:        ev.Peer,
 		PeerSession: ev.PeerSession,
@@ -200,7 +211,11 @@ func (read historyRead) usage() *usage.Tracker {
 		return read.res.FullUsage
 	}
 	t := usage.New()
-	for _, ev := range read.res.Events {
+	for i, ev := range read.res.Events {
+		if id := read.userIDs[i]; id != "" {
+			t.BeginHistoryTurn(id)
+			continue
+		}
 		switch {
 		case len(ev.Raw) > 0:
 			t.ObserveHistory(ev.Raw)
@@ -293,6 +308,9 @@ func (c *Conversation) loadHistory(file string, needTitle bool) {
 // withBaseline：读的就是这个对话现在的会话，记下它带的磁盘用量基线。
 func (c *Conversation) takeHistory(read historyRead, file string, withBaseline bool) {
 	c.usage.PrependHistory(read.usage())
+	if tid := c.usage.LiveCodexTurnID(); tid != "" {
+		c.bindCodexTurnID(tid)
+	}
 	if b := read.res.UsageBaseline; b != nil && withBaseline {
 		c.usage.SetExternalBaseline(b.Main, b.Children)
 	}

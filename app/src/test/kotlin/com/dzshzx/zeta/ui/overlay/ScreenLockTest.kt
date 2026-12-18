@@ -3,14 +3,18 @@ package com.dzshzx.zeta.ui.overlay
 import android.accessibilityservice.AccessibilityService
 import android.app.Application
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Looper
 import android.os.PowerManager
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
+import com.dzshzx.zeta.core.ScreenLock
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.testRuntime
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
@@ -42,14 +46,14 @@ class ScreenLockTest {
 
     @Before
     fun setUp() {
-        ScreenLock.detach()
+        ScreenLock.resetForTest()
         shadowOf(powerManager).setIsInteractive(true)
         shadowOf(keyguardManager).setKeyguardLocked(false)
     }
 
     @After
     fun tearDown() {
-        ScreenLock.detach()
+        ScreenLock.resetForTest()
         runtimes.forEach { runCatching { it.host.shutdown() } }
         runtimes.clear()
         ZetaRuntime.setForTest(null)
@@ -160,6 +164,87 @@ class ScreenLockTest {
         } finally {
             controller.destroy()
         }
+    }
+
+    @Test
+    fun screenOffRaceLocksImmediatelyAndNotifiesListeners() {
+        val events = mutableListOf<Boolean>()
+        ScreenLock.addListener { events.add(it) }
+        ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE)
+        assertFalse(ScreenLock.locked.value)
+
+        // 息屏瞬间系统可能仍报 isInteractive=true 且 isKeyguardLocked=false
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        idle()
+        assertTrue(ScreenLock.locked.value)
+        assertEquals(listOf(true), events)
+
+        app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        idle()
+        assertFalse(ScreenLock.locked.value)
+        assertEquals(listOf(true, false), events)
+    }
+
+    @Test
+    fun multipleOwnersKeepReceiverAliveUntilLastOwnerDetaches() {
+        ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE)
+        ScreenLock.attach(app, ScreenLock.OWNER_ACCESSIBILITY)
+        assertEquals(1, screenReceiverCount())
+
+        shadowOf(keyguardManager).setKeyguardLocked(true)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+        idle()
+        assertTrue(ScreenLock.locked.value)
+
+        // 仅断开无障碍时，AgentService 的锁屏监听与当前状态均须保留
+        ScreenLock.detach(ScreenLock.OWNER_ACCESSIBILITY)
+        assertEquals(1, screenReceiverCount())
+        assertTrue(ScreenLock.locked.value)
+
+        shadowOf(keyguardManager).setKeyguardLocked(false)
+        app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        idle()
+        assertFalse(ScreenLock.locked.value)
+
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        idle()
+        assertTrue(ScreenLock.locked.value)
+
+        // 最后一个 owner 断开后才注销接收器并复位状态
+        ScreenLock.detach(ScreenLock.OWNER_AGENT_SERVICE)
+        assertEquals(0, screenReceiverCount())
+        assertFalse(ScreenLock.locked.value)
+    }
+
+    @Test
+    fun attachRebindsSafelyWhenApplicationInstanceChanges() {
+        var otherReceiverCount = 0
+        val otherApp =
+            object : ContextWrapper(app) {
+                override fun getApplicationContext(): Context = this
+
+                override fun registerReceiver(
+                    receiver: BroadcastReceiver?,
+                    filter: IntentFilter,
+                    flags: Int,
+                ): Intent? {
+                    otherReceiverCount++
+                    return null
+                }
+
+                override fun unregisterReceiver(receiver: BroadcastReceiver?) {
+                    otherReceiverCount--
+                }
+            }
+        ScreenLock.attach(app, ScreenLock.OWNER_ACCESSIBILITY)
+        assertEquals(1, screenReceiverCount())
+
+        ScreenLock.attach(otherApp, ScreenLock.OWNER_AGENT_SERVICE)
+        assertEquals(0, screenReceiverCount())
+        assertEquals(1, otherReceiverCount)
+
+        ScreenLock.detach(ScreenLock.OWNER_AGENT_SERVICE)
+        assertEquals(0, otherReceiverCount)
     }
 
     @Test

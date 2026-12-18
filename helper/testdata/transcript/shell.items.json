@@ -21,7 +21,8 @@
         "icon": "terminal",
         "title": "! ls -la",
         "act": "run",
-        "has_detail": true
+        "has_detail": true,
+        "exit_code": 2
       }
     ]
   },
@@ -63,6 +64,7 @@
         "icon": "terminal",
         "title": "! true",
         "act": "run",
+        "outcome": "ok",
         "has_detail": true
       }
     ]

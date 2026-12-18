@@ -32,7 +32,6 @@ import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
-import com.dzshzx.zeta.core.Turn
 import com.dzshzx.zeta.core.UsageTurnView
 import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.UserItem
@@ -47,6 +46,8 @@ import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -78,51 +79,51 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
     }
 
     @Test
-    fun usageTurnMappingAndStatsText() {
-        val t1 = Turn(UserItem("u1", "一"), laterTurns = 2)
-        val t2 = Turn(UserItem("u2", "二"), laterTurns = 1)
-        val t3 = Turn(UserItem("u3", "三"), laterTurns = 0)
-        val usage =
-            UsageView(
-                turnCount = 3,
-                turns =
-                    listOf(
-                        UsageTurnView(n = 3, duration = "6 秒", ttft = "1.2 秒", speed = "42 tok/s"),
-                        UsageTurnView(n = 2, duration = "4 秒"),
-                        UsageTurnView(n = 1),
+    fun rememberTurnStatsReadsHubPreformattedMapByStableIdWithoutOffset() {
+        val runtime = Fixtures.readyRuntime(app)
+        // Codex 截断历史 + 在途新轮：各轮带稳定 turnId，中枢已排除在途轮并按稳定标识下发预格式化文本。
+        val items =
+            listOf(
+                UserItem("h1", "一", turnId = "codex-t7", roundLast = "a1"),
+                AnswerItem("a1", "答一", streaming = false),
+                UserItem("h2", "无用量命令", turnId = "codex-t-zero", roundLast = "a2"),
+                AnswerItem("a2", "答二", streaming = false),
+                UserItem("h3", "三", turnId = "codex-t8", roundLast = "a3"),
+                AnswerItem("a3", "答三", streaming = false),
+                UserItem("u4", "在途四", turnId = "codex-t9", roundLast = "a4"),
+                AnswerItem("a4", "生成中", streaming = true),
+            )
+        val turns = TurnIndex(userTurns(items))
+        runtime.conversations.current.core {
+            it.copy(
+                busy = true,
+                usage =
+                    UsageView(
+                        earlier = true,
+                        turnCount = 9,
+                        turnStats =
+                            mapOf(
+                                "codex-t7" to "4 秒",
+                                "codex-t8" to "1.2 秒 · 42 tok/s",
+                            ),
                     ),
             )
-        assertEquals(3, usageTurnFor(t3, usage, turnCount = 3, busy = false, isLast = true)?.n)
-        assertEquals(2, usageTurnFor(t2, usage, turnCount = 3, busy = false, isLast = false)?.n)
-        assertEquals(1, usageTurnFor(t1, usage, turnCount = 3, busy = false, isLast = false)?.n)
-
-        // 进行中的新轮次尚未写入 usage.turns，旧轮次按偏移 +1 对齐，末轮隐藏。
-        val t1Busy = Turn(UserItem("u1", "一"), laterTurns = 3)
-        val t3Busy = Turn(UserItem("u3", "三"), laterTurns = 1)
-        val t4Busy = Turn(UserItem("u4", "四"), laterTurns = 0)
-        assertNull(usageTurnFor(t4Busy, usage, turnCount = 4, busy = true, isLast = true))
-        assertEquals(3, usageTurnFor(t3Busy, usage, turnCount = 4, busy = true, isLast = false)?.n)
-        assertEquals(1, usageTurnFor(t1Busy, usage, turnCount = 4, busy = true, isLast = false)?.n)
-
-        // 跳过早期历史但仅按末尾对齐时依然命中正确轮次。
-        val earlierUsage =
-            usage.copy(
-                earlier = true,
-                turnCount = 8,
-                turns = listOf(UsageTurnView(n = 8, speed = "50 tok/s")),
-            )
-        assertEquals(
-            8,
-            usageTurnFor(t3, earlierUsage, turnCount = 3, busy = false, isLast = true)?.n,
-        )
-        assertEquals(
-            8,
-            usageTurnFor(t3Busy, earlierUsage, turnCount = 4, busy = true, isLast = false)?.n,
-        )
-
-        assertEquals("1.2 秒 · 42 tok/s", turnStatsText(usage.turns[0]))
-        assertEquals("4 秒", turnStatsText(usage.turns[1]))
-        assertEquals("", turnStatsText(usage.turns[2]))
+        }
+        var s1: String? = null
+        var s2: String? = null
+        var s3: String? = null
+        var s4: String? = null
+        compose.setContent {
+            s1 = rememberTurnStats("a1", turns, runtime.conversations.current)
+            s2 = rememberTurnStats("a2", turns, runtime.conversations.current)
+            s3 = rememberTurnStats("a3", turns, runtime.conversations.current)
+            s4 = rememberTurnStats("a4", turns, runtime.conversations.current)
+        }
+        compose.waitForIdle()
+        assertEquals("4 秒", s1)
+        assertNull(s2)
+        assertEquals("1.2 秒 · 42 tok/s", s3)
+        assertNull(s4)
     }
 
     @Test
@@ -226,6 +227,7 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
                                 UsageTurnView(n = 8, duration = "8 秒"),
                                 UsageTurnView(n = 7, duration = "7 秒"),
                             ),
+                        turnStats = mapOf("u1" to "7 秒", "u2" to "8 秒"),
                     ),
             )
         }
@@ -266,6 +268,7 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
                                     speed = "40 tok/s",
                                 ),
                             ),
+                        turnStats = mapOf("u1" to "0.8 秒 · 40 tok/s"),
                     ),
             )
         }
@@ -476,6 +479,18 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
                 result = "ok",
                 look = ToolLook(icon = "terminal", title = "Run ok", act = "run"),
             )
+        // 已移除移动端 resultArgs 回退：没有结构化 look.exitCode 时不再从 resultArgs 反推退出码胶囊。
+        val legacyResultArgsOnly =
+            ToolStep(
+                id = "c3",
+                name = "Bash",
+                input = null,
+                status = ToolStatus.Failed,
+                result = "boom",
+                resultCode = "stepShellExit",
+                resultArgs = buildJsonObject { put("code", "7") },
+                look = ToolLook(icon = "terminal", title = "Legacy shell", act = "run"),
+            )
         var clicked = false
 
         compose.setContent {
@@ -483,12 +498,14 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
                 Column {
                     ToolStatusTrail(failedCmd, StepPlace.Timeline)
                     ToolStatusTrail(okCmd, StepPlace.Timeline)
+                    ToolStatusTrail(legacyResultArgsOnly, StepPlace.Timeline)
                     TurnStatsPill(text = "1.2 秒 · 42 tok/s", onClick = { clicked = true })
                 }
             }
         }
 
         compose.onNodeWithText(Strings.chatExitCode(2)).assertIsDisplayed()
+        compose.onNodeWithText(Strings.chatExitCode(7)).assertDoesNotExist()
         compose.onNodeWithText("1.2 秒 · 42 tok/s").performClick()
         assertTrue("点击统计胶囊应触发回调", clicked)
     }

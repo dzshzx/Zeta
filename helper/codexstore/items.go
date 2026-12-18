@@ -234,7 +234,7 @@ func (b *timelineBuilder) addSteps(started, done int64, it codexitem.Item) {
 		content := b.resultContent(s.Result, s.Images, images)
 		images += len(s.Images)
 		var res *transcript.ToolUseResult
-		if extra := s.ExtraJSON(); extra != nil {
+		if extra := s.ToolUseResultJSON(); extra != nil {
 			res = &transcript.ToolUseResult{}
 			_ = json.Unmarshal(extra, res)
 		}

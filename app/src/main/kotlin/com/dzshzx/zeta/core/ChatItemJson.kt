@@ -19,6 +19,7 @@ fun chatItemOf(o: JsonObject, conv: String = ""): ChatItem {
                 images = imagesOf(o, conv),
                 files = o.arr("files").orEmpty().mapNotNull { (it as? JsonPrimitive)?.content },
                 uuid = o.str("uuid")?.ifEmpty { null },
+                turnId = o.str("turn_id")?.ifEmpty { null },
                 rewindable = o.bool("rewindable") == true,
                 forkable = o.bool("forkable") == true,
                 roundLast = o.str("round_last")?.ifEmpty { null },

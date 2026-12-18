@@ -27,7 +27,15 @@ func (s *Step) outcome() string {
 // outcomeAndExitCode 单次扫描同时计算步骤摘要与命令非零退出码，避免失败命令重复扫描和两遍正则清洗。
 func (s *Step) outcomeAndExitCode() (string, *int) {
 	failed := s.Status == ToolFailed
-	if failed && s.Act == ActRun && (s.ResultCode == "stepShellExit" || s.ResultCode == "stepShellNoOutputExit") {
+	if failed && s.Act == ActRun && s.exitCode != nil && *s.exitCode != 0 {
+		code := *s.exitCode
+		if s.ResultCode != "" || s.Result == "" {
+			return "", &code
+		}
+		outcome, _, _, _, _, _ := scanLastOutcome(s.Result)
+		return outcome, &code
+	}
+	if failed && s.Act == ActRun && s.exitCode == nil && (s.ResultCode == "stepShellExit" || s.ResultCode == "stepShellNoOutputExit") {
 		if n, ok := intArg(s.ResultArgs, "code"); ok && n != 0 && n >= math.MinInt && n <= math.MaxInt {
 			code := int(n)
 			return "", &code
@@ -43,6 +51,10 @@ func (s *Step) outcomeAndExitCode() (string, *int) {
 	if s.Act == ActRun {
 		outcome, first, last, lastCode, lastCodeOK, sawFirst := scanLastOutcome(s.Result)
 		if !failed {
+			return outcome, nil
+		}
+		if s.exitCode != nil {
+			// 已有结构化退出码 0 时不再从文本首尾行反爬退出码
 			return outcome, nil
 		}
 		if !sawFirst {

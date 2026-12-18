@@ -153,11 +153,11 @@ func TestApplyShellAtCombinedMessage(t *testing.T) {
 		t.Fatalf("items = %+v", r.Items)
 	}
 	step := r.Items[0].Steps[0]
-	if step.Title != "! echo hi" || step.Status != ToolFailed || step.ResultCode != "stepShellExit" {
+	if step.Title != "! echo hi" || step.Status != ToolFailed || step.ResultCode != "stepShellExit" || step.ExitCode == nil || *step.ExitCode != 2 || step.Outcome != "" {
 		t.Fatalf("合并命令步骤不对：%+v", step)
 	}
 	r.ApplyShellAt("<bash-stdout>stale</bash-stdout>", 2000)
-	if step.Status != ToolFailed || step.ResultCode != "stepShellExit" {
+	if step.Status != ToolFailed || step.ResultCode != "stepShellExit" || step.ExitCode == nil || *step.ExitCode != 2 {
 		t.Fatalf("后续孤立输出误改了已完成步骤：%+v", step)
 	}
 
@@ -166,8 +166,17 @@ func TestApplyShellAtCombinedMessage(t *testing.T) {
 		t.Fatal("ApplyShellAt 未识别空行分隔的合并 ! 命令")
 	}
 	step2 := r.Items[1].Steps[0]
-	if step2.Title != "! pwd" || step2.Status != ToolSuccess || step2.Result != "/tmp" {
+	if step2.Title != "! pwd" || step2.Status != ToolSuccess || step2.Result != "/tmp" || step2.ExitCode != nil || step2.Outcome != "/tmp" {
 		t.Fatalf("成功命令步骤不对：%+v", step2)
+	}
+
+	emptyFailMsg := "<bash-input>false</bash-input>\n<bash-stdout></bash-stdout><bash-exit-code>5</bash-exit-code>"
+	if !r.ApplyShellAt(emptyFailMsg, 4000) {
+		t.Fatal("ApplyShellAt 未识别无输出失败的合并 ! 命令")
+	}
+	step3 := r.Items[2].Steps[0]
+	if step3.Status != ToolFailed || step3.ResultCode != "stepShellNoOutputExit" || step3.ExitCode == nil || *step3.ExitCode != 5 || step3.Outcome != "" {
+		t.Fatalf("无输出失败命令步骤不对：%+v", step3)
 	}
 
 	if cmd, rest, ok := SplitShellInput(okMsg); !ok || cmd != "pwd" || !strings.HasPrefix(rest, "<bash-stdout>") {

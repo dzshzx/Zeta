@@ -340,3 +340,52 @@ func TestFormatTurnDetail(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatTurnStats(t *testing.T) {
+	dur := int64(4000)
+	cases := []struct {
+		name   string
+		locale string
+		turn   usage.Turn
+		want   string
+	}{
+		{
+			name:   "ttft and speed preferred over duration",
+			locale: "zh-Hans",
+			turn: usage.Turn{
+				DurationMs: &dur,
+				StepTiming: usage.StepTiming{TTFTMs: 1200, TTFTSteps: 1, DecodeMs: 4717, DecodeTokens: 200},
+			},
+			want: "1.2 秒 · 42 tok/s",
+		},
+		{
+			name:   "ttft only",
+			locale: "en",
+			turn:   usage.Turn{DurationMs: &dur, StepTiming: usage.StepTiming{TTFTMs: 800, TTFTSteps: 1}},
+			want:   "0.8 s",
+		},
+		{
+			name:   "speed only",
+			locale: "zh-Hans",
+			turn:   usage.Turn{DurationMs: &dur, StepTiming: usage.StepTiming{DecodeMs: 2000, DecodeTokens: 100}},
+			want:   "50 tok/s",
+		},
+		{
+			name:   "duration fallback",
+			locale: "zh-Hans",
+			turn:   usage.Turn{DurationMs: &dur},
+			want:   "4 秒",
+		},
+		{
+			name:   "empty when no timing or duration",
+			locale: "zh-Hans",
+			turn:   usage.Turn{},
+			want:   "",
+		},
+	}
+	for _, tc := range cases {
+		if got := FormatTurnStats(tc.locale, tc.turn); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

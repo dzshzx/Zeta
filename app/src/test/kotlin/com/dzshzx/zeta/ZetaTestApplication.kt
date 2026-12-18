@@ -2,6 +2,7 @@ package com.dzshzx.zeta
 
 import android.app.Application
 import com.dzshzx.zeta.core.AgentService
+import com.dzshzx.zeta.core.ScreenLock
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.i18n.UiLanguage
 
@@ -17,6 +18,7 @@ class ZetaTestApplication : Application() {
         super.onCreate()
         ZetaRuntime.setForTest(null)
         AgentService.forgetState()
+        ScreenLock.resetForTest()
         UiLanguage.current = UiLanguage.SOURCE
     }
 }

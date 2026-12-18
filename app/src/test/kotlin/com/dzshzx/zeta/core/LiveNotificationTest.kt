@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core
 
 import android.Manifest
+import android.app.Activity
 import android.app.Application
 import android.app.KeyguardManager
 import android.app.Notification
@@ -15,7 +16,9 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneTools
+import com.dzshzx.zeta.phone.ZetaAccessibilityService
 import com.dzshzx.zeta.ui.Fixtures
+import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -58,6 +61,7 @@ class LiveNotificationTest {
         shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(false)
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
         AgentService.forgetState()
+        ScreenLock.resetForTest()
     }
 
     private fun service() = Robolectric.buildService(AgentService::class.java).create().get()
@@ -460,6 +464,179 @@ class LiveNotificationTest {
         assertEquals(false, focus(silentRefresh)["enableFloat"]?.jsonPrimitive?.boolean)
         assertEquals(false, focus(silentRefresh)["islandFirstFloat"]?.jsonPrimitive?.boolean)
         controller.destroy()
+    }
+
+    @Test
+    fun agentServiceRedactsWithoutAccessibilityAndRecoversWhenUserPresentIsMissed() {
+        val keyguard = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        val power = shadowOf(app.getSystemService(PowerManager::class.java))
+        assertNull("前提：无障碍服务未连接", ZetaAccessibilityService.instance)
+        keyguard.setKeyguardLocked(false)
+        power.setIsInteractive(true)
+
+        val waiting =
+            AgentFocus.Waiting(
+                key = "s-secret",
+                requestId = "req-hyperos",
+                title = "机密任务",
+                text = "需要你确认：rm -rf /tmp/demo",
+                short = "待确认",
+                right = "rm -rf /tmp/demo",
+                detail = "命令原文：rm -rf /tmp/demo",
+                replies = listOf(AlertReply.Allow, AlertReply.Deny),
+                silent = false,
+            )
+        val waitingState =
+            StatusNotice(
+                active = true,
+                busy = true,
+                running = listOf("机密任务"),
+                focus = waiting,
+            )
+        val controller =
+            Robolectric.buildService(
+                AgentService::class.java,
+                Intent(app, AgentService::class.java),
+            )
+        AgentService.update(app, waitingState)
+        controller.create().startCommand(0, 1)
+        val started = controller.get()
+        try {
+            fun assertSilentPlaintext(note: Notification, expectedText: String) {
+                assertEquals(Notification.VISIBILITY_PRIVATE, note.visibility)
+                assertEquals(
+                    expectedText,
+                    note.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+                )
+                assertTrue(note.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+                assertEquals(Notifier.SILENT_GROUP, note.group)
+                val f = focus(note)
+                assertEquals(false, f["enableFloat"]?.jsonPrimitive?.boolean)
+                assertEquals(false, f["islandFirstFloat"]?.jsonPrimitive?.boolean)
+            }
+
+            // 1. 无障碍未连接时息屏仍立即脱敏
+            app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(
+                Strings.notifyLockedAlertBody(),
+                shadowOf(started)
+                    .lastForegroundNotification
+                    .extras
+                    .getCharSequence(Notification.EXTRA_TEXT)
+                    .toString(),
+            )
+
+            // 2. 漏掉 USER_PRESENT 后经 ScreenLock.onWindowChanged() 静默恢复明文
+            ScreenLock.onWindowChanged()
+            assertSilentPlaintext(
+                shadowOf(started).lastForegroundNotification,
+                "需要你确认：rm -rf /tmp/demo",
+            )
+
+            // 3. 再次锁屏后经 AgentService.update(sameState) 静默恢复明文
+            app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(
+                Strings.notifyLockedAlertBody(),
+                shadowOf(started)
+                    .lastForegroundNotification
+                    .extras
+                    .getCharSequence(Notification.EXTRA_TEXT)
+                    .toString(),
+            )
+            AgentService.update(app, waitingState)
+            assertSilentPlaintext(
+                shadowOf(started).lastForegroundNotification,
+                "需要你确认：rm -rf /tmp/demo",
+            )
+        } finally {
+            controller.destroy()
+        }
+
+        // 4. 冻结恢复后经 HubHost.onActivityResumed() 解锁并静默恢复明文（含 isKeyguardLocked 尚未清零的早恢复场景）
+        AgentService.forgetState()
+        ScreenLock.resetForTest()
+        val runtime =
+            testRuntime(
+                app = app,
+                attachHubBridge = false,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+            )
+        val host =
+            HubHost(
+                app = app,
+                settings = runtime.settings,
+                deviceSettingsProvider = { runtime.deviceSettings },
+                conversationsProvider = { runtime.conversations },
+                sessionListProvider = { runtime.sessionList },
+                draftsProvider = { runtime.drafts },
+                accountsProvider = { runtime.accounts },
+                platformProvider = { runtime.platform },
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+                hubProgram = { File("/nonexistent/zeta-hub") },
+                attachHubBridge = false,
+                startAndroidServices = true,
+            )
+        host.start()
+        val resumeController =
+            Robolectric.buildService(
+                AgentService::class.java,
+                Intent(app, AgentService::class.java),
+            )
+        val activity = Robolectric.buildActivity(Activity::class.java).create().start()
+        try {
+            val bg =
+                Conversation(
+                    store = runtime.conversations,
+                    cwd = "/w",
+                    sessionId = "s-bg",
+                    title = "后台机密会话",
+                    backend = "r-1",
+                )
+            runtime.conversations.park(bg)
+            bg.core { it.copy(busy = true, title = "后台机密会话") }
+            runtime.platform.turnEvents.activityChanged()
+            resumeController.create().startCommand(0, 1)
+            val svc = resumeController.get()
+
+            keyguard.setKeyguardLocked(true)
+            power.setIsInteractive(false)
+            app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+            activity.stop()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(
+                Strings.notifyLockedRunningBody(),
+                shadowOf(svc)
+                    .lastForegroundNotification
+                    .extras
+                    .getCharSequence(Notification.EXTRA_TEXT)
+                    .toString(),
+            )
+
+            // 亮屏但系统仍报 keyguardLocked=true 且未派发 USER_PRESENT；主屏 Activity resume 后须切回明文并保持静默
+            power.setIsInteractive(true)
+            activity.restart().resume()
+            shadowOf(Looper.getMainLooper()).idle()
+            val afterResume = shadowOf(svc).lastForegroundNotification
+            assertFalse(ScreenLock.locked.value)
+            assertEquals(Notification.VISIBILITY_PRIVATE, afterResume.visibility)
+            assertEquals(
+                Strings.coreStepThinking(),
+                afterResume.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+            )
+            assertTrue(afterResume.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+            assertEquals(Notifier.SILENT_GROUP, afterResume.group)
+            assertEquals(false, focus(afterResume)["enableFloat"]?.jsonPrimitive?.boolean)
+            assertEquals(false, focus(afterResume)["islandFirstFloat"]?.jsonPrimitive?.boolean)
+        } finally {
+            activity.pause().stop().destroy()
+            resumeController.destroy()
+            host.shutdown()
+            runtime.host.shutdown()
+        }
     }
 
     @Test

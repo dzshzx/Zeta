@@ -44,11 +44,38 @@ func (t *Tracker) AwaitHistory() {
 
 func (t *Tracker) observeCodexEvent(e event) bool {
 	if e.Event != nil && e.Event.CodexUsage != nil {
-		return t.ObserveCodex(*e.Event.CodexUsage)
+		s := *e.Event.CodexUsage
+		if !t.ObserveCodex(s) {
+			return false
+		}
+		if id := cmp.Or(s.TurnID, t.codexTurn); id != "" {
+			t.liveCodexTurn = id
+		}
+		if len(t.turns) > 0 && t.turns[len(t.turns)-1].TurnID == t.codexTurn && !t.turns[len(t.turns)-1].InFlight {
+			t.turns[len(t.turns)-1].InFlight = true
+			return t.changed()
+		}
+		return true
 	}
-	if e.CodexTurnID != "" && e.CodexTurnID == t.codexTurn && e.DurationMs != nil {
-		t.turns[len(t.turns)-1].DurationMs = e.DurationMs
-		return t.changed()
+	if e.CodexTurnID != "" || e.Type == "result" {
+		if e.CodexTurnID != "" {
+			t.liveCodexTurn = e.CodexTurnID
+		}
+		if len(t.turns) > 0 && (e.CodexTurnID == "" || e.CodexTurnID == t.codexTurn) {
+			turn := &t.turns[len(t.turns)-1]
+			changed := false
+			if turn.InFlight {
+				turn.InFlight = false
+				changed = true
+			}
+			if e.DurationMs != nil {
+				turn.DurationMs = e.DurationMs
+				changed = true
+			}
+			if changed {
+				return t.changed()
+			}
+		}
 	}
 	return false
 }
@@ -56,6 +83,24 @@ func (t *Tracker) observeCodexEvent(e event) bool {
 // ResumeCodexTurn 标记记录末尾仍在运行的轮次。可能已经开轮，但还没收到第一笔用量。
 func (t *Tracker) ResumeCodexTurn(id string) {
 	t.legacyResumeTurn = id
+	if id != "" && len(t.turns) > 0 && t.turns[len(t.turns)-1].TurnID == id {
+		t.turns[len(t.turns)-1].InFlight = true
+	}
+}
+
+// LiveCodexTurnID 返回当前实时事件流观测到的 Codex 轮次标识（仅由实时事件写入，不含历史预填）。
+func (t *Tracker) LiveCodexTurnID() string {
+	return t.liveCodexTurn
+}
+
+// FinishLiveTurn 在本轮结束或进程中断时收尾实时轮次状态，避免 Codex 中断后残留 InFlight 标记。
+func (t *Tracker) FinishLiveTurn() bool {
+	t.liveCodexTurn = ""
+	if len(t.turns) > 0 && t.turns[len(t.turns)-1].InFlight {
+		t.turns[len(t.turns)-1].InFlight = false
+		return t.changed()
+	}
+	return false
 }
 
 // 核心升级时旧桥仍可能在运行。它只在 result 里给出会话累计和最后一次请求。
@@ -70,9 +115,17 @@ func (t *Tracker) observeLegacyCodexResult(e event) bool {
 		s.Last = &last
 	}
 	changed := t.ObserveCodex(s)
-	if id == t.codexTurn && e.DurationMs != nil {
-		t.turns[len(t.turns)-1].DurationMs = e.DurationMs
-		changed = t.changed()
+	t.liveCodexTurn = id
+	if id == t.codexTurn && len(t.turns) > 0 {
+		turn := &t.turns[len(t.turns)-1]
+		if turn.InFlight {
+			turn.InFlight = false
+			changed = t.changed()
+		}
+		if e.DurationMs != nil {
+			turn.DurationMs = e.DurationMs
+			changed = t.changed()
+		}
 	}
 	t.legacyResumeTurn = ""
 	return changed
@@ -128,7 +181,10 @@ func (t *Tracker) AddCodexChild(s CodexUsage, tokens Tokens) {
 
 func (t *Tracker) addCodexTokens(s CodexUsage, tokens Tokens) {
 	if len(t.turns) == 0 || t.codexTurn != s.TurnID {
-		t.turns = append(t.turns, Turn{CostUSD: ptr(0.0), CostEstimated: true})
+		if len(t.turns) > 0 {
+			t.turns[len(t.turns)-1].InFlight = false
+		}
+		t.turns = append(t.turns, Turn{TurnID: s.TurnID, CostUSD: ptr(0.0), CostEstimated: true})
 		t.codexTurn = s.TurnID
 	}
 	turn := &t.turns[len(t.turns)-1]
