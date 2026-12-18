@@ -75,13 +75,23 @@ internal constructor(
 
     private val focusState = derivedStateOf { pickFocus() }
 
-    private class Linger(val focus: ConversationFocus, val text: String)
+    /**
+     * 正显示在胶囊上的对话答完了一轮，[text] 是那一轮结束的那一句。先停留一会儿（[lingering]），停留完了 [text]
+     * 还留着，退场动画读它；对话又开始一轮或放开了才整个丢掉（[dropStaleEnding]）。
+     */
+    private class Ending(val focus: ConversationFocus, val text: String) {
+        var lingering by mutableStateOf(true)
 
-    private var linger by mutableStateOf<Linger?>(null)
+        /** 那一轮已经收尾完。收尾途中对话还算在忙，置真以后再忙起来就是下一轮了。 */
+        var settled = false
+    }
+
+    private var ending by mutableStateOf<Ending?>(null)
     private val endLinger = Runnable {
-        val released = linger?.focus?.conversation
-        linger = null
-        if (released != null) conversations.onWatchOrOverlayReleased(released)
+        ending?.let {
+            it.lingering = false
+            conversations.onWatchOrOverlayReleased(it.focus.conversation)
+        }
     }
 
     /**
@@ -98,7 +108,8 @@ internal constructor(
     private fun pickFocus(): OverlayFocus? {
         fun visible(c: Conversation) =
             !(conversations.isWatching(c) && c.phoneTools?.agentDisplay == null)
-        linger
+        ending
+            ?.takeIf { it.lingering }
             ?.focus
             ?.takeIf { !it.conversation.busy && visible(it.conversation) }
             ?.let {
@@ -118,15 +129,32 @@ internal constructor(
         return choose(items + clients)
     }
 
+    /** [focus] 上一轮结束的那一句。停留完了也给，退场动画要用；这时又暂停或接管着的除外，胶囊是为它们显示的。 */
     internal fun finishingText(focus: ConversationFocus): String? =
-        linger?.takeIf { it.focus === focus && !focus.conversation.busy }?.text
+        ending
+            ?.takeIf {
+                it.focus === focus &&
+                    !focus.conversation.busy &&
+                    (it.lingering || !(focus.phone.paused || focus.userControlling))
+            }
+            ?.text
+
+    private fun dropStaleEnding() {
+        val last = ending ?: return
+        val conversation = last.focus.conversation
+        if (conversation.isReleased || (last.settled && conversation.busy)) {
+            ending = null
+            main.removeCallbacks(endLinger)
+        }
+    }
 
     /** 对话的这一轮就要结束（还没清 busy 和手机工具的状态）。正显示在胶囊上的话，先停留一会儿显示 [text]（“已完成”；后台还有任务时见 [endText]）。 */
     override fun turnEnding(conversation: Conversation, text: String) {
+        dropStaleEnding()
         endingWithPhone = conversation.takeIf { it.phoneTools?.engagedThisTurn == true }
         val focus = conversation.overlay ?: return
         if (focusState.value !== focus) return
-        linger = Linger(focus, endText(conversation, text))
+        ending = Ending(focus, endText(conversation, text))
         main.removeCallbacks(endLinger)
         main.postDelayed(endLinger, FINISHED_LINGER_MS)
     }
@@ -142,6 +170,8 @@ internal constructor(
         preview: String,
         answer: String,
     ) {
+        ending?.takeIf { it.focus.conversation === conversation }?.settled = true
+        dropStaleEnding()
         val showed =
             offerResultCard(
                 conversation,
@@ -185,6 +215,7 @@ internal constructor(
         conversations.isWatching(conversation) || conversation.unattended != null
 
     internal fun sync() {
+        dropStaleEnding()
         var decision = coordinator.reconcile(snapshot())
         var clearCompleted = decision.completed == CompletedNoticeAction.Clear
         val fetch = decision.fetchToolDetail
