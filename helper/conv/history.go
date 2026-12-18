@@ -313,7 +313,7 @@ func (c *Conversation) loadHistory(file string, needTitle bool) {
 // withBaseline：读的就是这个对话现在的会话，记下它带的磁盘用量基线。
 func (c *Conversation) takeHistory(read historyRead, file string, withBaseline bool) {
 	c.usage.PrependHistory(read.usage())
-	if tid := c.usage.LiveCodexTurnID(); tid != "" {
+	if tid := c.usage.TakeObservedCodexTurnID(); tid != "" {
 		c.bindCodexTurnID(tid)
 	}
 	if b := read.res.UsageBaseline; b != nil && withBaseline {

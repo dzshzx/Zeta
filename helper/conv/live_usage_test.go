@@ -328,3 +328,64 @@ func TestCodexUsageForkAndEarlier(t *testing.T) {
 		t.Fatalf("分支改动了父会话用量：%v %v", v, err)
 	}
 }
+
+func TestCodexQueuedTurnDoesNotStealPreviousTurnID(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "codex"})
+	c := h.conv(1, "a")
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一轮"})
+	l := h.link(0)
+	h.feed(c, l,
+		initLine("s1"),
+		`{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"t1","model":"gpt-6.3-astra","total":{"input":100,"output":10}}}}`,
+	)
+	readUsage := func() usage.Usage {
+		t.Helper()
+		var u usage.Usage
+		b, _ := json.Marshal(h.state(1, "usage"))
+		if err := json.Unmarshal(b, &u); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	if got := h.item(1, "user", "第一轮")["turn_id"]; got != "t1" {
+		t.Fatalf("u1 应已绑定 t1，实际 %v", got)
+	}
+	if u := readUsage(); len(u.Turns) != 1 || !u.Turns[0].InFlight {
+		t.Fatalf("第一轮在途状态不对：%+v", u)
+	}
+
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第二轮", "busy_mode": "after_turn"})
+	h.feed(c, l, `{"type":"result","subtype":"success","codex_turn_id":"t1","duration_ms":40}`)
+	if u := readUsage(); len(u.Turns) != 1 || u.Turns[0].InFlight {
+		t.Fatalf("排队切轮后上一轮 InFlight 应已清零：%+v", u)
+	}
+	if got := h.item(1, "user", "第一轮")["turn_id"]; got != "t1" {
+		t.Fatalf("切轮后 u1 应保留 t1，实际 %v", got)
+	}
+	if got := h.item(1, "user", "第二轮")["turn_id"]; got != nil && got != "" {
+		t.Fatalf("切轮后 u2 不应预先绑定 turn_id，实际 %v", got)
+	}
+
+	// 第 2 轮收到首笔有效 codex_usage 之前，依次收到含 "codex_usage" 的普通文本 delta、重复 t1 读数、codex_turn_id 为空的取消 result
+	h.feed(c, l,
+		`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"\"codex_usage\":\"t1\""}}}`,
+		`{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"t1","model":"gpt-6.3-astra","total":{"input":100,"output":10}}}}`,
+		`{"type":"result","subtype":"success","codex_turn_id":"","stop_reason":"cancelled"}`,
+	)
+	if got := h.item(1, "user", "第一轮")["turn_id"]; got != "t1" {
+		t.Fatalf("噪声事件后 u1 应保留 t1，实际 %v", got)
+	}
+	if got := h.item(1, "user", "第二轮")["turn_id"]; got != nil && got != "" {
+		t.Fatalf("噪声事件不应把 t1 偷绑到 u2，实际 %v", got)
+	}
+
+	// 真正属于第 2 轮的 t2 读数到达后，应正确绑定到 u2 且保留 u1 的 t1
+	h.feed(c, l, `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"t2","model":"gpt-6.3-astra","total":{"input":160,"output":25}}}}`)
+	if got := h.item(1, "user", "第一轮")["turn_id"]; got != "t1" {
+		t.Fatalf("t2 到达后 u1 应保留 t1，实际 %v", got)
+	}
+	if got := h.item(1, "user", "第二轮")["turn_id"]; got != "t2" {
+		t.Fatalf("t2 到达后 u2 应绑定 t2，实际 %v", got)
+	}
+}

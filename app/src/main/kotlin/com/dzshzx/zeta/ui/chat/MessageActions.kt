@@ -66,6 +66,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.components.whileStarted
 import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -92,11 +93,11 @@ internal fun rememberTurnStats(
 ): String? {
     val turn = turns.byLast[itemId] ?: return null
     val key = turn.user.turnId ?: turn.user.id
-    val stats by
+    val stats =
         remember(key, conversation) {
             derivedStateOf { conversation.usage.turnStats[key]?.ifEmpty { null } }
         }
-    return stats
+    return whileStarted { stats.value }
 }
 
 @Composable

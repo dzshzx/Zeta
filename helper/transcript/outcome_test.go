@@ -182,4 +182,18 @@ func TestStructuredExitCode(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("non-run actions preserve structured exitCode and first-line outcome", func(t *testing.T) {
+		searchEmpty := Step{Status: ToolFailed, Result: "", exitCode: intPtr(1), Look: Look{Act: ActSearch}}
+		out, code := searchEmpty.outcomeAndExitCode()
+		if out != "" || code == nil || *code != 1 {
+			t.Fatalf("ActSearch 空输出失败应保留结构化退出码 1：out=%q code=%v", out, code)
+		}
+
+		readWithOutput := Step{Status: ToolFailed, Result: "first line\nsecond line", exitCode: intPtr(2), Look: Look{Act: ActRead}}
+		out, code = readWithOutput.outcomeAndExitCode()
+		if out != "first line" || code == nil || *code != 2 {
+			t.Fatalf("ActRead 有输出失败应保留首行摘要与结构化退出码 2：out=%q code=%v", out, code)
+		}
+	})
 }

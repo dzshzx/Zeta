@@ -617,9 +617,13 @@ func appendExportUser(blocks []claudestore.ExportBlock, results map[string]fsuti
 	for _, b := range ev.Message.Content.Blocks {
 		if b.Type == "tool_result" {
 			hasResult = true
+			content := b.Content.Flatten()
+			if b.IsError && content == "" && ev.ToolUseResult != nil && ev.ToolUseResult.ExitCode != nil && *ev.ToolUseResult.ExitCode != 0 {
+				content = fmt.Sprintf("exit code %d", *ev.ToolUseResult.ExitCode)
+			}
 			results[b.ToolUseID] = fsutil.Obj{
 				"is_error": b.IsError,
-				"content":  b.Content.Flatten(),
+				"content":  content,
 			}
 		}
 	}

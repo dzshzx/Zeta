@@ -448,6 +448,7 @@ class LiveNotificationTest {
 
         // 息屏（isInteractive == false）即使 keyguard 未锁，也按锁屏脱敏并强制解锁验证
         power.setIsInteractive(false)
+        ScreenLock.refresh(app)
         val nonInteractive = started.notification(waitingState)
         assertEquals(
             Strings.notifyLockedAlertBody(),
@@ -527,14 +528,25 @@ class LiveNotificationTest {
                     .toString(),
             )
 
-            // 2. 漏掉 USER_PRESENT 后经 ScreenLock.onWindowChanged() 静默恢复明文
+            // 2. 息屏状态落位后再模拟解锁漏掉 USER_PRESENT，经 ScreenLock.onWindowChanged() 静默恢复明文
+            power.setIsInteractive(false)
+            ScreenLock.refresh(app)
+            assertEquals(
+                Strings.notifyLockedAlertBody(),
+                shadowOf(started)
+                    .lastForegroundNotification
+                    .extras
+                    .getCharSequence(Notification.EXTRA_TEXT)
+                    .toString(),
+            )
+            power.setIsInteractive(true)
             ScreenLock.onWindowChanged()
             assertSilentPlaintext(
                 shadowOf(started).lastForegroundNotification,
                 "需要你确认：rm -rf /tmp/demo",
             )
 
-            // 3. 再次锁屏后经 AgentService.update(sameState) 静默恢复明文
+            // 3. 再次锁屏并待系统状态落位后，模拟解锁漏广播，经 AgentService.update(sameState) 静默恢复明文
             app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(
@@ -545,6 +557,9 @@ class LiveNotificationTest {
                     .getCharSequence(Notification.EXTRA_TEXT)
                     .toString(),
             )
+            power.setIsInteractive(false)
+            ScreenLock.refresh(app)
+            power.setIsInteractive(true)
             AgentService.update(app, waitingState)
             assertSilentPlaintext(
                 shadowOf(started).lastForegroundNotification,
@@ -631,11 +646,208 @@ class LiveNotificationTest {
             assertEquals(Notifier.SILENT_GROUP, afterResume.group)
             assertEquals(false, focus(afterResume)["enableFloat"]?.jsonPrimitive?.boolean)
             assertEquals(false, focus(afterResume)["islandFirstFloat"]?.jsonPrimitive?.boolean)
+
+            // 早恢复后（isKeyguardLocked 仍为 true）发生 StatusNotice 变更或迟到 ACTION_SCREEN_ON 均须保持明文不回退脱敏
+            bg.core { it.copy(busy = true, title = "后台机密会话·更新") }
+            runtime.platform.turnEvents.activityChanged()
+            shadowOf(Looper.getMainLooper()).idle()
+            val afterNoticeChange = shadowOf(svc).lastForegroundNotification
+            assertFalse(ScreenLock.locked.value)
+            assertEquals(Notification.VISIBILITY_PRIVATE, afterNoticeChange.visibility)
+            assertEquals(
+                AppVariant.current.notificationTitle("后台机密会话·更新"),
+                afterNoticeChange.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+            )
+            assertEquals(
+                Strings.coreStepThinking(),
+                afterNoticeChange.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+            )
+
+            app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+            shadowOf(Looper.getMainLooper()).idle()
+            val afterLateScreenOn = shadowOf(svc).lastForegroundNotification
+            assertFalse(ScreenLock.locked.value)
+            assertEquals(Notification.VISIBILITY_PRIVATE, afterLateScreenOn.visibility)
+            assertEquals(
+                AppVariant.current.notificationTitle("后台机密会话·更新"),
+                afterLateScreenOn.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+            )
+            assertEquals(
+                Strings.coreStepThinking(),
+                afterLateScreenOn.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+            )
         } finally {
             activity.pause().stop().destroy()
             resumeController.destroy()
             host.shutdown()
             runtime.host.shutdown()
+        }
+    }
+
+    @Test
+    fun screenOffRaceWindowIgnoresSyncRefreshNoticeChangeAndHubHostScreenOff() {
+        val keyguard = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        val power = shadowOf(app.getSystemService(PowerManager::class.java))
+        keyguard.setKeyguardLocked(false)
+        power.setIsInteractive(true)
+
+        val runtime =
+            testRuntime(
+                app = app,
+                attachHubBridge = false,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+            )
+        val host =
+            HubHost(
+                app = app,
+                settings = runtime.settings,
+                deviceSettingsProvider = { runtime.deviceSettings },
+                conversationsProvider = { runtime.conversations },
+                sessionListProvider = { runtime.sessionList },
+                draftsProvider = { runtime.drafts },
+                accountsProvider = { runtime.accounts },
+                platformProvider = { runtime.platform },
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+                hubProgram = { File("/nonexistent/zeta-hub") },
+                attachHubBridge = false,
+                startAndroidServices = true,
+            )
+        host.start()
+        val controller =
+            Robolectric.buildService(
+                AgentService::class.java,
+                Intent(app, AgentService::class.java),
+            )
+        try {
+            val bg =
+                Conversation(
+                    store = runtime.conversations,
+                    cwd = "/w",
+                    sessionId = "s-race-bg",
+                    title = "机密后台会话",
+                    backend = "r-1",
+                )
+            runtime.conversations.park(bg)
+            bg.core { it.copy(busy = true, title = "机密后台会话") }
+            runtime.platform.turnEvents.activityChanged()
+            controller.create().startCommand(0, 1)
+            val svc = controller.get()
+
+            assertEquals(
+                Strings.coreStepThinking(),
+                shadowOf(svc)
+                    .lastForegroundNotification
+                    .extras
+                    .getCharSequence(Notification.EXTRA_TEXT)
+                    .toString(),
+            )
+
+            fun assertRedacted(note: Notification) {
+                assertTrue(ScreenLock.locked.value)
+                assertEquals(Notification.VISIBILITY_PUBLIC, note.visibility)
+                assertEquals(
+                    AppVariant.current.notificationTitle(Strings.notifyLockedRunningTitle()),
+                    note.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+                )
+                assertEquals(
+                    Strings.notifyLockedRunningBody(),
+                    note.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+                )
+                val f = focus(note)
+                assertFalse(f.toString().contains("机密"))
+                assertFalse(f.toString().contains("运行 ls"))
+                assertFalse(f.toString().contains(Strings.coreStepThinking()))
+            }
+
+            // 竞态窗口（isInteractive=true && isKeyguardLocked=false）内触发 ACTION_SCREEN_OFF（含
+            // HubHost.handleScreenOff）
+            app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertRedacted(shadowOf(svc).lastForegroundNotification)
+
+            // 重复触发 HubHost.handleScreenOff()（覆盖 silentState=true 分支）
+            app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertRedacted(shadowOf(svc).lastForegroundNotification)
+
+            // StatusNotice 变更（state != published）且显式传入滞后 interactive=true 仍须保持脱敏
+            val updatedNotice =
+                StatusNotice(
+                    active = true,
+                    busy = true,
+                    running = listOf("机密后台会话"),
+                    focus = AgentFocus.Progress(live()),
+                )
+            AgentService.update(app, updatedNotice, interactive = true)
+            assertRedacted(shadowOf(svc).lastForegroundNotification)
+
+            // 同状态（state == published）显式传入滞后 interactive=true 仍须保持脱敏
+            AgentService.update(app, updatedNotice, interactive = true)
+            assertRedacted(shadowOf(svc).lastForegroundNotification)
+
+            // 竞态窗口内窗口变化回调也不得提前撤销脱敏
+            ScreenLock.onWindowChanged()
+            assertRedacted(shadowOf(svc).lastForegroundNotification)
+        } finally {
+            controller.destroy()
+            host.shutdown()
+            runtime.host.shutdown()
+        }
+    }
+
+    @Test
+    fun staleAgentServiceDestroyDoesNotDetachActiveInstance() {
+        val keyguard = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        val power = shadowOf(app.getSystemService(PowerManager::class.java))
+        keyguard.setKeyguardLocked(false)
+        power.setIsInteractive(true)
+
+        val runningState =
+            StatusNotice(
+                active = true,
+                busy = true,
+                running = listOf("机密任务"),
+                focus = AgentFocus.Progress(live()),
+            )
+        val oldController =
+            Robolectric.buildService(
+                AgentService::class.java,
+                Intent(app, AgentService::class.java),
+            )
+        val newController =
+            Robolectric.buildService(
+                AgentService::class.java,
+                Intent(app, AgentService::class.java),
+            )
+        AgentService.update(app, runningState)
+        oldController.create().startCommand(0, 1)
+        // 新实例接管后，旧实例延迟到达的 onDestroy 不得摘掉新实例的锁屏监听
+        newController.create().startCommand(0, 2)
+        val active = newController.get()
+        try {
+            oldController.destroy()
+
+            assertEquals(
+                "运行 ls",
+                shadowOf(active)
+                    .lastForegroundNotification
+                    .extras
+                    .getCharSequence(Notification.EXTRA_TEXT)
+                    .toString(),
+            )
+            app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+            shadowOf(Looper.getMainLooper()).idle()
+            val locked = shadowOf(active).lastForegroundNotification
+            assertTrue(ScreenLock.locked.value)
+            assertEquals(Notification.VISIBILITY_PUBLIC, locked.visibility)
+            assertEquals(
+                Strings.notifyLockedRunningBody(),
+                locked.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+            )
+        } finally {
+            newController.destroy()
         }
     }
 

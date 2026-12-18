@@ -19,6 +19,7 @@ import com.dzshzx.zeta.R
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.ScreenCapture
 import com.dzshzx.zeta.ui.MainActivity
+import java.util.concurrent.atomic.AtomicLong
 
 internal object Notifier {
     /** 前台服务安静渠道：用于保活、进行中与静默等待，不出声、不弹横幅。 */
@@ -277,6 +278,7 @@ internal fun Notification.Builder.applyLockPrivacy(
 class AgentService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastShownLocked: Boolean? = null
+    private val lockOwner = "${ScreenLock.OWNER_AGENT_SERVICE}:${nextOwnerId.incrementAndGet()}"
 
     private val lockListener: (Boolean) -> Unit = { locked -> refreshForLockState(locked) }
 
@@ -287,7 +289,7 @@ class AgentService : Service() {
         instance = this
         Notifier.ensureChannels(this)
         // 先按系统真值同步 ScreenLock，再订阅后续状态翻转，避免 onCreate 内误触 startForeground
-        ScreenLock.attach(this, ScreenLock.OWNER_AGENT_SERVICE)
+        ScreenLock.attach(this, lockOwner)
         ScreenLock.addListener(lockListener)
     }
 
@@ -339,7 +341,7 @@ class AgentService : Service() {
 
     private fun show(
         state: StatusNotice,
-        locked: Boolean = ScreenLock.isLocked(this),
+        locked: Boolean = ScreenLock.locked.value,
         lockRefresh: Boolean = false,
     ) {
         lastShownLocked = locked
@@ -362,7 +364,7 @@ class AgentService : Service() {
 
     internal fun notification(
         state: StatusNotice,
-        locked: Boolean = ScreenLock.isLocked(this),
+        locked: Boolean = ScreenLock.locked.value,
         lockRefresh: Boolean = false,
     ): Notification {
         val manager = getSystemService(NotificationManager::class.java)
@@ -574,7 +576,7 @@ class AgentService : Service() {
 
     override fun onDestroy() {
         ScreenLock.removeListener(lockListener)
-        ScreenLock.detach(ScreenLock.OWNER_AGENT_SERVICE)
+        ScreenLock.detach(lockOwner)
         // 只有当前仍是活跃实例时才清 starting：避免上一实例延迟到达的 onDestroy
         // 清掉新一轮 startForegroundService 设下的 starting，导致 onStartCommand 前被 stopService。
         if (instance === this) {
@@ -595,6 +597,7 @@ class AgentService : Service() {
     companion object {
         private val ACTION_STOP = AppVariant.current.action("STOP")
         private val ACTION_CAPTURE = AppVariant.current.action("CAPTURE")
+        private val nextOwnerId = AtomicLong(0L)
 
         private var instance: AgentService? = null
 
@@ -611,8 +614,10 @@ class AgentService : Service() {
          * 叫起过一次，[starting] 就一直是 true，后面的用例既叫不起服务也停不掉它。测试的 Application 每个用例开始时调用。
          */
         internal fun forgetState() {
-            instance?.let { ScreenLock.removeListener(it.lockListener) }
-            ScreenLock.detach(ScreenLock.OWNER_AGENT_SERVICE)
+            instance?.let {
+                ScreenLock.removeListener(it.lockListener)
+                ScreenLock.detach(it.lockOwner)
+            }
             instance = null
             starting = false
             published = null
@@ -637,10 +642,20 @@ class AgentService : Service() {
                 return
             }
             published = state
-            publish(context.applicationContext, state)
+            val locked =
+                if (instance != null && state.active) {
+                    ScreenLock.refresh(
+                        context,
+                        assumeUnlocked = ScreenLock.isMainActivityResumed(),
+                        interactive = interactive,
+                    )
+                } else {
+                    ScreenLock.locked.value
+                }
+            publish(context.applicationContext, state, locked)
         }
 
-        private fun publish(context: Context, state: StatusNotice) {
+        private fun publish(context: Context, state: StatusNotice, locked: Boolean) {
             if (!state.active) {
                 val running = instance
                 instance = null
@@ -649,7 +664,7 @@ class AgentService : Service() {
                 return
             }
             instance?.let { service ->
-                service.show(state)
+                service.show(state, locked = locked)
                 return
             }
             if (starting) return

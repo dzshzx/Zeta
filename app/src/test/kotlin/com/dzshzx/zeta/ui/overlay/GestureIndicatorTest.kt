@@ -241,4 +241,47 @@ class GestureIndicatorTest : ComposeUiTest(motionScale = 1f) {
             setDurationScale.invoke(null, 0f)
         }
     }
+
+    @Test
+    fun staleCaptureHideReleaseAfterServiceReleaseDoesNotDecrementNewHide() {
+        Fixtures.readyRuntime(app)
+        val service = Robolectric.buildService(ZetaAccessibilityService::class.java).get()
+        val tap = Path().apply { moveTo(120f, 180f) }
+        val looper = shadowOf(Looper.getMainLooper())
+        val handler = android.os.Handler(Looper.getMainLooper())
+        fun drainPosted() {
+            var drained = false
+            handler.post { drained = true }
+            while (!drained) looper.runOneTask()
+        }
+        val setDurationScale =
+            android.animation.ValueAnimator::class
+                .java
+                .getMethod("setDurationScale", Float::class.javaPrimitiveType)
+        setDurationScale.invoke(null, 1f)
+        try {
+            val staleRelease = GestureIndicator.acquireCaptureHide()
+            GestureIndicator.release()
+
+            val activeRelease = GestureIndicator.acquireCaptureHide()
+            // release() 之后调用旧释放句柄不得误减新一次 acquireCaptureHide() 的抑制计数
+            staleRelease()
+            GestureIndicator.show(service, displayId = 0, tap, durationMs = 1_500L)
+            drainPosted()
+            assertEquals(0, GestureIndicator.activeCount)
+            assertTrue(indicatorWindows().isEmpty())
+            assertFalse(GestureIndicator.showing)
+
+            // 重复释放应保持幂等，不越界递减
+            activeRelease()
+            activeRelease()
+            GestureIndicator.show(service, displayId = 0, tap, durationMs = 2_000L)
+            assertTrue(GestureIndicator.showing)
+            drainPosted()
+            assertEquals(1, GestureIndicator.activeCount)
+            assertEquals(1, indicatorWindows().size)
+        } finally {
+            setDurationScale.invoke(null, 0f)
+        }
+    }
 }

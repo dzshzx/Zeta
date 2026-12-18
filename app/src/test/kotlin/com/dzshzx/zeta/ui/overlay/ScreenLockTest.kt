@@ -276,4 +276,32 @@ class ScreenLockTest {
             controller.destroy()
         }
     }
+
+    @Test
+    fun screenOnPreservesMainActivityResumedAndDetachKeepsFlag() {
+        ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE)
+        shadowOf(keyguardManager).setKeyguardLocked(true)
+        shadowOf(powerManager).setIsInteractive(true)
+
+        ScreenLock.setMainActivityResumed(true)
+        assertFalse(ScreenLock.refresh(app, assumeUnlocked = true, interactive = true))
+        assertFalse(ScreenLock.locked.value)
+
+        // detach 只移除接收器持有者，不得清除由 HubHost 维护的 mainActivityResumed
+        ScreenLock.detach(ScreenLock.OWNER_AGENT_SERVICE)
+        assertTrue(ScreenLock.isMainActivityResumed())
+
+        // 重新附着后收到迟到的 ACTION_SCREEN_ON，仍须保留前台 MainActivity 已确立的解锁态
+        ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE)
+        assertTrue(ScreenLock.locked.value)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+        idle()
+        assertFalse(ScreenLock.locked.value)
+
+        // 息屏广播仍须清除 mainActivityResumed 并立即锁上
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        idle()
+        assertFalse(ScreenLock.isMainActivityResumed())
+        assertTrue(ScreenLock.locked.value)
+    }
 }

@@ -93,6 +93,7 @@ rules=(
   "$P/core/hub/ZetaHubProtocol.kt|$process"
   "$P/core/hub/HubAssets.kt|$process helper-install"
   "$P/core/AgentService.kt|$process"
+  "$P/core/ScreenLock.kt|$process $overlay"
   "$P/core/SwipedAway.kt|$process"
   "$P/core/BackgroundStart.kt|$process"
   "$P/core/schedule/*|$process"
@@ -159,6 +160,7 @@ manual_rules=(
   "$P/phone/ZetaAccessibilityService.kt|swipe-away"
   # 通知与超级岛
   "$P/core/TurnAlerts.kt|island-waiting notice-card island-progress capsule-island"
+  "$P/core/ScreenLock.kt|notice-card capsule-island"
   "$P/core/LiveUpdate.kt|notice-card island-progress"
   "$P/core/FocusParam.kt|island-waiting island-progress"
   "$P/xposed/FocusAuthHook.kt|island-waiting island-progress"

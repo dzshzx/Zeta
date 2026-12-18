@@ -492,12 +492,12 @@ class ZetaAccessibilityService : AccessibilityService() {
     fun <T> withOverlaysHidden(block: () -> T): T {
         val wait = holdCapsule()
         EdgeGlowHost.hideForCapture(true)
-        GestureIndicator.hideForCapture(true)
+        val releaseGesture = GestureIndicator.acquireCaptureHide()
         try {
             Thread.sleep(maxOf(wait, ASIDE_SETTLE_MS))
             return block()
         } finally {
-            GestureIndicator.hideForCapture(false)
+            releaseGesture()
             EdgeGlowHost.hideForCapture(false)
             releaseCapsule(0L)
         }
