@@ -99,9 +99,7 @@ func (m *Manager) scanProcAndHosted(opts ScanOptions) []Holder {
 		if scanAgy {
 			out = append(out, m.scanAgyPID(pid, agyPaths, opts, seenAgy)...)
 		}
-		if h, ok := m.scanCodexPID(pid, opts, seenCodex); ok {
-			out = append(out, h)
-		}
+		out = append(out, m.scanCodexPID(pid, opts, seenCodex)...)
 	}
 	if m.cfg.Host != nil {
 		out = append(out, m.scanHostedOtherHarnesses(opts, seenAgy, seenCodex)...)
@@ -209,27 +207,22 @@ func (m *Manager) scanAgyPID(pid int, paths agyScanPaths, opts ScanOptions, seen
 	return out
 }
 
-func (m *Manager) scanCodexPID(pid int, opts ScanOptions, seenHosts map[string]bool) (Holder, bool) {
+func (m *Manager) scanCodexPID(pid int, opts ScanOptions, seenHosts map[string]bool) []Holder {
 	cmdline, ok := m.proc.Cmdline(pid)
 	if !ok {
-		return Holder{}, false
+		return nil
 	}
-	if !codexstore.IsCodexSessionCmdline(cmdline) {
-		if opts.writers != nil && codexstore.IsCodexManagedDaemonCmdline(cmdline) {
-			m.collectCodexWriters(pid, opts.writers)
-		}
-		return Holder{}, false
+	daemon := codexstore.IsCodexManagedDaemonCmdline(cmdline)
+	if !daemon && !codexstore.IsCodexSessionCmdline(cmdline) {
+		return nil
 	}
 	sid := codexstore.SessionIDFromCmdline(cmdline)
-	if sid == "" && opts.writers != nil {
-		m.collectCodexWriters(pid, opts.writers)
-	}
-	if sid == "" {
-		return Holder{}, false
+	if sid == "" || daemon {
+		return m.codexWriterHolders(pid, cmdline, daemon)
 	}
 	st, ok := m.proc.Stat(pid)
 	if !ok || !st.alive() {
-		return Holder{}, false
+		return nil
 	}
 	ep := "cli"
 	if strings.HasPrefix(filepath.Base(cmdline[0]), "zeta-helper") {
@@ -242,7 +235,7 @@ func (m *Manager) scanCodexPID(pid int, opts ScanOptions, seenHosts map[string]b
 	if hostDir != "" {
 		seenHosts[hostDir] = true
 	}
-	return Holder{
+	return []Holder{{
 		PID:        pid,
 		Start:      st.Start,
 		Session:    sid,
@@ -251,25 +244,49 @@ func (m *Manager) scanCodexPID(pid int, opts ScanOptions, seenHosts map[string]b
 		Entrypoint: ep,
 		Harness:    sessionproto.HarnessCodex,
 		OwnHost:    m.isOwnHost(hostDir),
-	}, true
+	}}
 }
 
-// codex resume --last 和交互恢复不在命令行带会话号。原生 app-server
-// 持有 thread-writer-locks/<id>.lock，单纯读取 rollout 不算占用。
-func (m *Manager) collectCodexWriters(pid int, writers map[string]string) {
+// codexWriterHolders 认命令行不带会话号的 Codex 进程占着的会话：codex resume --last、交互恢复，以及 Codex 常驻后台服务、
+// IDE 起的 app-server，都按它持有的 thread-writer-locks/<id>.lock 认，单纯读取 rollout 不算占用。有进程持锁时 Codex 拒绝
+// 别的进程恢复这个会话（0.179.0 实测报 already has an active writer）；终端连着常驻后台服务时锁在服务手里，终端退出约 1 分钟后放开。
+//
+// app-server（含常驻后台服务）一个进程托管多个会话，记为 Shared：不接管、不发信号。Zeta 托管的进程不在这里认，由 ListHosts 认，
+// 它持着锁的可能是刚换掉的旧会话，不能算成别处占着。
+func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool) []Holder {
+	if _, hosted := m.proc.Env(pid, HostMark); hosted && !daemon {
+		return nil
+	}
 	dir := filepath.Join(codexstore.Dir(m.cfg.Home), "thread-writer-locks")
+	var ids []string
 	for _, target := range m.proc.FDTargets(pid) {
 		if filepath.Dir(target) != dir {
 			continue
 		}
-		id, ok := strings.CutSuffix(filepath.Base(target), ".lock")
-		if !ok || !codexstore.IsSessionID(id) {
-			continue
-		}
-		if st, ok := m.proc.Stat(pid); ok && st.alive() {
-			writers[id] = strconv.Itoa(pid) + "/" + st.Start
+		if id, ok := strings.CutSuffix(filepath.Base(target), ".lock"); ok && codexstore.IsSessionID(id) && !slices.Contains(ids, id) {
+			ids = append(ids, id)
 		}
 	}
+	if len(ids) == 0 {
+		return nil
+	}
+	st, ok := m.proc.Stat(pid)
+	if !ok || !st.alive() {
+		return nil
+	}
+	shared := daemon || slices.Contains(cmdline, "app-server")
+	out := make([]Holder, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, Holder{
+			PID:        pid,
+			Start:      st.Start,
+			Session:    id,
+			Entrypoint: "cli",
+			Harness:    sessionproto.HarnessCodex,
+			Shared:     shared,
+		})
+	}
+	return out
 }
 
 func (m *Manager) scanHostedOtherHarnesses(opts ScanOptions, seenAgy, seenCodex map[string]bool) []Holder {

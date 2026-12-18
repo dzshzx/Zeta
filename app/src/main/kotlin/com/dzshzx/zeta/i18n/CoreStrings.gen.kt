@@ -2780,6 +2780,27 @@ object CoreStrings {
     fun errAgySharedServer(): String = catalog.say("errAgySharedServer")
 
     /**
+     * 「该对话开在 Codex 后台服务中，无法从这里单独结束。请在终端中退出该对话。」
+     *
+     * 出错应答：要结束的对话由 Codex 的 app-server（常驻后台服务或 IDE 起的，一个进程托管多个对话）开着，结束那个进程会连带结束别的对话，所以不动。
+     */
+    fun errCodexSharedServer(): String = catalog.say("errCodexSharedServer")
+
+    /**
+     * 「该对话开在 agy 共享服务中，Zeta 无法接管或结束它。等它回答结束，并在终端或 Agent View 中退出该对话后，可在 Zeta 继续。」
+     *
+     * 别处运行卡片与结束确认里的说明：对话由 agy server（一个进程托管多个对话）开着，Zeta 不能让它退出。Agent View 是 agy 的界面名，不译。
+     */
+    fun occupancySharedAgy(): String = catalog.say("occupancySharedAgy")
+
+    /**
+     * 「该对话开在 Codex 后台服务中，Zeta 无法接管或结束它。在终端中退出该对话约 1 分钟后，可在 Zeta 继续。」
+     *
+     * 别处运行卡片与结束确认里的说明：对话由 Codex 的 app-server（常驻后台服务或 IDE 起的，一个进程托管多个对话）开着，Zeta 不能让它退出；终端退出后服务约 1 分钟才放开这个对话。
+     */
+    fun occupancySharedCodex(): String = catalog.say("occupancySharedCodex")
+
+    /**
      * 「Antigravity 暂不支持单独停止后台任务」
      *
      * 后台任务页出错：对 Antigravity 后台任务调用 stop_task。

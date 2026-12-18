@@ -202,7 +202,7 @@
   "handoffUnknown": "Can't tell whether it's idle. Taking over makes it exit and interrupts anything in progress.",
   "handoffShell": "Running a ! command. You can take over when it finishes.",
   "handoffBusy": "Responding. You can take over when this turn ends.",
-  "handoffShared": "This conversation is open in agy's shared server and can't be taken over from here. Once it finishes responding and you've exited it in the terminal or Agent View, you can continue in Zeta.",
+  "handoffShared": "This conversation is open in a service that hosts several conversations, so Zeta can't take it over or end it. Exit it in the terminal or app where it's open, then continue in Zeta.",
   "handoffEffectZeta": "Taking over stops it on the other device and continues the conversation here.",
   "handoffEffectOther": "Taking over makes it exit there and continues the conversation in Zeta.",
   "handoffEndExternal": "It's running {place}. Ending it stops the process there, along with whatever it's doing. The conversation is kept, so you can continue it from history later.",
