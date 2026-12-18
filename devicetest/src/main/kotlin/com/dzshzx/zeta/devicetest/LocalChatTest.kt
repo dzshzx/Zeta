@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.devicetest
 
+import androidx.test.uiautomator.By
+import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
 import com.dzshzx.zeta.devicetest.kit.FakeLog
 import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
@@ -7,6 +9,7 @@ import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.turn
+import com.dzshzx.zeta.devicetest.kit.waitUntil
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,10 +42,7 @@ class LocalChatTest {
             turn(
                 "假 Claude · 出错",
                 Step.pause(800),
-                Step.error(
-                    """API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}""",
-                    529,
-                ),
+                Step.error(OVERLOADED, 529),
             ),
         )
         val log = FakeLog()
@@ -71,9 +71,19 @@ class LocalChatTest {
         val error = log.awaitResult(3, TURN_MS)
         assertTrue("出错这一轮应当是出错结束：$error", error.getBoolean("is_error"))
         assertEquals("出错这一轮的结束原因不对：$error", "api_error", error.optString("terminal_reason"))
+        // 日志里有了 result 只说明远端答完了。应用还没处理到这里时胶囊可以合法地显示着，等它把这条提示显示出来再结束，
+        // 应用状态滞后就在这一步失败，不留到收尾时看成胶囊没收走
+        waitUntil("聊天页上出现第 3 轮的出错提示（应用处理完这一轮）", UI_MS) {
+            Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text(OVERLOADED))
+        }
     }
 
     private companion object {
         const val TURN_MS = 20_000L
+        const val UI_MS = 10_000L
+
+        /** 聊天页的出错提示照 Claude Code 给的原文显示，一字不改。 */
+        const val OVERLOADED =
+            """API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"""
     }
 }
