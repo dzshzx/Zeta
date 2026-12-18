@@ -2,11 +2,13 @@ package agystore
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
@@ -77,9 +79,9 @@ func ResolvedPrefix(agyDir, sub string) string {
 	return dir + string(filepath.Separator)
 }
 
-// SharedServerLock 是共享 server 持有的 daemon/cli-server.lock 解析符号链接后的路径。
+// SharedServerLock 是共享 server 持有的锁文件（harnessdef.AgyServerLock）解析符号链接后的路径。
 func SharedServerLock(agyDir string) string {
-	return ResolvedPrefix(agyDir, "daemon") + "cli-server.lock"
+	return ResolvedPrefix(agyDir, path.Dir(harnessdef.AgyServerLock)) + path.Base(harnessdef.AgyServerLock)
 }
 
 // SessionIDsIn 从进程打开的文件 targets 里取出 prefix（ResolvedPrefix）下名为「会话号+ext」的文件对应的会话号，去重，保持先后。

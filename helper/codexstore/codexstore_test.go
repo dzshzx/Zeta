@@ -510,25 +510,6 @@ func TestReadTimelineFiltersInjectedSkillMessage(t *testing.T) {
 	}
 }
 
-func TestManagedDaemonCmdline(t *testing.T) {
-	cases := []struct {
-		argv []string
-		want bool
-	}{
-		{[]string{"/opt/codex/bin/codex", "app-server", "--remote-control", "--listen", "unix://", "--managed-daemon"}, true},
-		{[]string{"/opt/codex/bin/codex", "app-server", "daemon", "pid-update-loop"}, true},
-		{[]string{"codex", "app-server", "--listen", "stdio://"}, false},
-		{[]string{"codex", "resume", "daemon"}, false},
-		{[]string{"/path/to/zeta-helper", "host-run", "--harness", "codex", "--", "app-server", "--managed-daemon"}, false},
-		{nil, false},
-	}
-	for _, tc := range cases {
-		if got := IsCodexManagedDaemonCmdline(tc.argv); got != tc.want {
-			t.Errorf("IsCodexManagedDaemonCmdline(%v) = %v, want %v", tc.argv, got, tc.want)
-		}
-	}
-}
-
 func TestReadTimelineSpeed(t *testing.T) {
 	settings := func(tier string) string {
 		return `{"timestamp":"2026-12-05T10:00:09.000Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol",` + tier + `"cwd":"/w"}}}` + "\n"

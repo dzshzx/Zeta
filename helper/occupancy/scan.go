@@ -13,6 +13,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/codexstore"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -212,7 +213,7 @@ func (m *Manager) scanCodexPID(pid int, opts ScanOptions, seenHosts map[string]b
 	if !ok {
 		return nil
 	}
-	daemon := codexstore.IsCodexManagedDaemonCmdline(cmdline)
+	daemon := harnessdef.IsCodexManagedDaemonCmdline(cmdline)
 	if !daemon && !codexstore.IsCodexSessionCmdline(cmdline) {
 		return nil
 	}

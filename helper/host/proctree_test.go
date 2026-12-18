@@ -239,15 +239,16 @@ func TestAbortedDaemonReapsStartedCLI(t *testing.T) {
 
 // 在托管的对话里拉起的 agy 共享 server 带着同一个 ZETA_HOST，但它和它替别的对话执行的命令都不算后代；
 // 带着标记的别的进程照算。
-func TestHostedPIDsSpareAgySharedServer(t *testing.T) {
+func TestHostedPIDsSpareSharedServices(t *testing.T) {
 	mark := "zeta-test/" + t.Name()
 	lock := filepath.Join(t.TempDir(), ".gemini", "antigravity-cli", "daemon", "cli-server.lock")
 	if err := os.MkdirAll(filepath.Dir(lock), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	start := func(argv0, script string) (*exec.Cmd, *bufio.Reader) {
-		cmd := exec.Command("/bin/sh", "-c", script)
-		cmd.Args[0] = argv0
+	// start 用 sh 跑 script，命令行显示为 argv；服务替别的对话起的命令是它的子进程，号码由 script 打印出来
+	start := func(script string, argv ...string) (server, child int) {
+		cmd := exec.Command("/bin/sh", append([]string{"-c", script}, argv[1:]...)...)
+		cmd.Args[0] = argv[0]
 		cmd.Env = append(os.Environ(), "ZETA_HOST="+mark, "LOCK="+lock)
 		out, err := cmd.StdoutPipe()
 		if err != nil {
@@ -257,32 +258,38 @@ func TestHostedPIDsSpareAgySharedServer(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			_ = cmd.Process.Kill()
 			_ = cmd.Wait()
 		})
-		return cmd, bufio.NewReader(out)
+		if script == "exec sleep 300" {
+			return cmd.Process.Pid, 0
+		}
+		child, line, ok := readPID(bufio.NewReader(out))
+		if !ok {
+			t.Fatalf("读子进程号失败：%q", line)
+		}
+		t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+		return cmd.Process.Pid, child
 	}
-	// server 持有锁，替别的对话起的命令不持锁
-	server, out := start("/opt/agy/agy", `exec 9>>"$LOCK"; sleep 300 9>&- >/dev/null & echo $!; wait`)
-	child, line, ok := readPID(out)
-	if !ok {
-		t.Fatalf("读子进程号失败：%q", line)
-	}
-	other, _ := start("sh", `exec sleep 300`)
+	// agy server 持有锁，替别的对话起的命令不持锁；Codex 常驻后台服务按命令行认
+	agy, agyChild := start(`exec 9>>"$LOCK"; sleep 300 9>&- >/dev/null & echo $!; wait`, "/opt/agy/agy")
+	codex, codexChild := start(`sleep 300 >/dev/null & echo $!; wait`, "/opt/codex/codex", "app-server", "--managed-daemon")
+	other, _ := start("exec sleep 300", "sh")
 
 	var got []int
 	deadline := time.Now().Add(waitLimit)
 	for time.Now().Before(deadline) {
-		if got = hostedPIDs(mark, 0, ""); slices.Contains(got, other.Process.Pid) {
+		if got = hostedPIDs(mark, 0, ""); slices.Contains(got, other) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !slices.Contains(got, other.Process.Pid) {
-		t.Fatalf("带标记的普通进程 %d 应算进来：%v", other.Process.Pid, got)
+	if !slices.Contains(got, other) {
+		t.Fatalf("带标记的普通进程 %d 应算进来：%v", other, got)
 	}
-	if slices.Contains(got, server.Process.Pid) || slices.Contains(got, child) {
-		t.Fatalf("共享 server %d 与它的子进程 %d 不该算进来：%v", server.Process.Pid, child, got)
+	for _, pid := range []int{agy, agyChild, codex, codexChild} {
+		if slices.Contains(got, pid) {
+			t.Fatalf("常驻服务 agy %d（子进程 %d）、codex %d（子进程 %d）都不该算进来：%v", agy, agyChild, codex, codexChild, got)
+		}
 	}
 }
