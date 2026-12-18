@@ -475,20 +475,38 @@ func (a *Page) inspectorBackgroundCard(p *chatPane, list []tasks.Task) {
 			active++
 		}
 	}
-	tone := widget.StatusNeutral
-	if active > 0 {
-		tone = widget.StatusRunning
+	if active == 0 {
+		failed := 0
+		for _, t := range list {
+			if t.State == tasks.StateFailed {
+				failed++
+			}
+		}
+		summary := locales.TasksSummaryFinishedTasks(len(list))
+		var summaryColor style.Color
+		if failed > 0 {
+			summary += " · " + locales.TasksFailedCount(failed)
+			summaryColor = widget.StatusTextColor(k, widget.StatusError)
+		}
+		widget.Card(func(l *widget.List) {
+			l.Row(widget.Row{
+				Key:          "inspector-all-tasks",
+				Title:        locales.InspectorBackgroundTitle(),
+				Summary:      summary,
+				SummaryColor: summaryColor,
+				Arrow:        true,
+				OnClick:      func() { a.openWorkspace(p, wsTasks) },
+			})
+		})
+		return
 	}
+	tone := widget.StatusRunning
 	card := widget.CardSurface(k).Paint(ui.Column()).Style(style.Width(style.Fill), style.Overflow(style.Clip))
 	card.Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Padding(10, 14), style.Gap(8), style.Align(style.Center)).Children(func() {
 			widget.StatusDot(tone, widget.StatusDotSM)
 			widget.CompactTitle(locales.InspectorBackgroundTitle(), widget.WeightSectionTitle)
-			if active > 0 {
-				widget.Badge(locales.InspectorRunningCount(active), tone)
-			} else {
-				ui.Text(locales.InspectorEnded()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true), style.NoShrink(true))
-			}
+			widget.NumericMeta(locales.InspectorRunningCount(active), widget.StatusTextColor(k, tone))
 		})
 		ui.Divider()
 		ui.Column().Style(style.Width(style.Fill), style.Padding(10, 14, 12, 14), style.Gap(10)).Children(func() {
@@ -496,9 +514,6 @@ func (a *Page) inspectorBackgroundCard(p *chatPane, list []tasks.Task) {
 				if t.Running() {
 					a.inspectorTaskItem(p, t)
 				}
-			}
-			if active == 0 {
-				ui.Text(locales.TasksSummaryFinishedTasks(len(list))).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Width(style.Fill))
 			}
 		})
 		inspectorJumpRow("inspector-all-tasks", locales.TasksView(), func() { a.openWorkspace(p, wsTasks) })

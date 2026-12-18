@@ -12,6 +12,8 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.conv.AgentTreeEntrySummary
 import com.dzshzx.zeta.core.conv.AgentTreeNode
 import com.dzshzx.zeta.core.conv.AgentTreePage
+import com.dzshzx.zeta.core.conv.BoostPipeline
+import com.dzshzx.zeta.core.conv.BoostRound
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.WorkflowRun
@@ -145,6 +147,95 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.tasksStateFailed()).assertExists()
         compose.onNodeWithText("不再显示的进度").assertDoesNotExist()
         compose.onNodeWithText("npm run build").assertExists()
+        compose.onAllNodesWithText(Strings.tasksStateRunning()).assertCountEquals(0)
+    }
+
+    @Test
+    fun taskRowsDropBogusElapsedAndRedundantStatusLabels() {
+        val runningCmd =
+            command.copy(
+                id = "cmd-run",
+                description = "持续日志",
+                command = "tail -f app.log",
+                startedAt = TestNow - 15_000L,
+                endedAt = null,
+                state = TaskState.Running,
+            )
+        val noStartAgent =
+            command.copy(
+                id = "ag-run",
+                kind = TaskKind.Agent,
+                type = "local_agent",
+                description = "无起点运行代理",
+                command = null,
+                startedAt = 0L,
+                endedAt = null,
+                state = TaskState.Running,
+            )
+        val noEndAgent =
+            command.copy(
+                id = "ag-done",
+                kind = TaskKind.Agent,
+                type = "local_agent",
+                description = "无结束点完成代理",
+                command = null,
+                startedAt = 0L,
+                endedAt = null,
+                state = TaskState.Completed,
+            )
+        show(agents = listOf(runningCmd, noStartAgent, noEndAgent)) { it }
+        compose.onNodeWithText(formatElapsed(15_000L)).assertExists()
+        compose
+            .onNodeWithText(Strings.tasksSummaryRunning(formatElapsed(15_000L)))
+            .assertDoesNotExist()
+        // 运行中的命令任务行尾只保留一个「运行中」，代理分组行不再兜底显示「运行中」或「已完成」
+        compose.onAllNodesWithText(Strings.tasksStateRunning()).assertCountEquals(1)
+        compose.onAllNodesWithText(Strings.tasksStateCompleted()).assertCountEquals(1)
+        compose.onAllNodesWithText("用时", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun boostPipelineKeepsStatusTextWhileGenericTreeGroupsDeduplicateIt() {
+        val runtime = Fixtures.readyRuntime(app)
+        val coord =
+            AgentTreeNode(
+                id = "coord",
+                depth = 0,
+                displayTitle = "协调者",
+                status = "completed",
+                statusText = "已完成",
+                branchActive = false,
+            )
+        val stage =
+            AgentTreeNode(
+                id = "stage-1",
+                depth = 1,
+                displayTitle = "编码阶段",
+                status = "running",
+                statusText = "运行中",
+                branchActive = true,
+            )
+        val board =
+            AgentTreePage(
+                loaded = true,
+                pipelines =
+                    listOf(
+                        BoostPipeline(
+                            kind = "coding",
+                            title = "编码",
+                            coordinator = coord,
+                            rounds = listOf(BoostRound(1, "第 1 轮", stages = listOf(stage))),
+                        ),
+                    ),
+                nodes = listOf(coord, stage),
+            )
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme { AgentTreeBoardPage(board = board, onBack = {}) }
+            }
+        }
+        compose.onNodeWithText("已完成").assertExists()
+        compose.onNodeWithText("运行中").assertExists()
     }
 
     @Test

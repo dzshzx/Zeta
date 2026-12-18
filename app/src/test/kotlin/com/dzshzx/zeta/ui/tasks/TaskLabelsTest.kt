@@ -5,6 +5,7 @@ import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.formatElapsed
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TaskLabelsTest {
@@ -86,6 +87,34 @@ class TaskLabelsTest {
             "用时 6 秒",
             TaskLabels.elapsed(task(TaskKind.Command, state = TaskState.Completed), 99_000),
         )
+    }
+
+    @Test
+    fun elapsedOrNullGuardsTimestampsAndDropsRunningPrefix() {
+        var nowReads = 0
+        val readNow = {
+            nowReads++
+            125_000L
+        }
+        assertNull(TaskLabels.elapsedOrNull(task(TaskKind.Command), readNow))
+        assertNull(
+            TaskLabels.elapsedOrNull(
+                task(TaskKind.Command, state = TaskState.Completed)
+                    .copy(startedAt = 1_000L, endedAt = null),
+                readNow,
+            ),
+        )
+        assertEquals(0, nowReads)
+
+        val running = task(TaskKind.Command).copy(startedAt = 10_000L)
+        assertEquals("1 分 55 秒", TaskLabels.elapsedOrNull(running, readNow))
+        assertEquals(1, nowReads)
+
+        val completed =
+            task(TaskKind.Command, state = TaskState.Completed)
+                .copy(startedAt = 1_000L, endedAt = 7_000L)
+        assertEquals("用时 6 秒", TaskLabels.elapsedOrNull(completed, readNow))
+        assertEquals(1, nowReads)
     }
 
     @Test

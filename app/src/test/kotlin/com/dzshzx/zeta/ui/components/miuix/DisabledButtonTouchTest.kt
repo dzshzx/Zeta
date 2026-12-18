@@ -97,6 +97,33 @@ class DisabledButtonTouchTest : ComposeUiTest() {
         assertTapStaysOnButton()
     }
 
+    @Test
+    fun disabledActionPillKeepsTap() {
+        showOverLayer {
+            ActionPill(
+                text = "保存",
+                onClick = {},
+                modifier = Modifier.testTag(TAG),
+                enabled = false,
+            )
+        }
+        assertTapStaysOnButton()
+    }
+
+    @Test
+    fun loadingActionPillKeepsTap() {
+        showOverLayer {
+            ActionPill(
+                text = "保存",
+                onClick = {},
+                modifier = Modifier.testTag(TAG),
+                loading = true,
+                primary = true,
+            )
+        }
+        assertTapStaysOnButton()
+    }
+
     private companion object {
         const val TAG = "button"
     }

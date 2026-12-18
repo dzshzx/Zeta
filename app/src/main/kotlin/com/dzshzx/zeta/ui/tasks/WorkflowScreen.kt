@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -331,26 +332,39 @@ private val AgentTextStart = CardRowHorizontalPadding + 16.dp + 12.dp
 @Composable
 private fun WorkflowAgentRow(agent: WorkflowAgent, onOpen: (() -> Unit)?) {
     val colors = MiuixTheme.colorScheme
+    val pending = agent.mark == WorkflowMark.Pending
     BoardMemberRow(
         onOpen,
         leading = {
             Box(Modifier.align(Alignment.Top).height(22.dp), contentAlignment = Alignment.Center) {
-                WorkflowMarkIcon(agent.mark)
+                WorkflowMarkIcon(
+                    agent.mark,
+                    modifier =
+                        if (!pending && agent.status.isNotBlank()) {
+                            Modifier.semantics { contentDescription = agent.status }
+                        } else {
+                            Modifier
+                        },
+                )
             }
         },
-        status = {
-            Text(
-                text = agent.status,
-                style = MiuixTheme.textStyles.body2,
-                color = statusTextColor(agent.mark.textTone),
-                maxLines = 1,
-                softWrap = false,
-            )
-        },
+        status =
+            if (pending && agent.status.isNotBlank()) {
+                {
+                    Text(
+                        text = agent.status,
+                        style = MiuixTheme.textStyles.body2,
+                        color = statusTextColor(agent.mark.textTone),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            } else null,
     ) {
         Text(
             text = agent.label,
             style = MiuixTheme.textStyles.body1,
+            fontWeight = ZetaFontWeight.ItemTitle,
             color = if (onOpen == null) colors.onSurfaceVariantSummary else colors.onBackground,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -359,7 +373,7 @@ private fun WorkflowAgentRow(agent: WorkflowAgent, onOpen: (() -> Unit)?) {
             Text(
                 text = agent.detail,
                 style = MiuixTheme.textStyles.body2,
-                color = colors.onBackground,
+                color = colors.onSurfaceVariantSummary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

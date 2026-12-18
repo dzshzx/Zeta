@@ -35,7 +35,7 @@ func TestBackgroundTasksPage(t *testing.T) {
 	f.see(t, "后台 1", "后台运行", "1 运行中", "监听构建日志", "查看后台任务")
 	f.see(t, "查找读配置的地方", "查看所有子代理")
 	f.click(t, "查看后台任务")
-	f.see(t, "后台任务", "监听构建日志", "后台命令 · 已运行 2 分 05 秒", "查找读配置的地方", "4 分钟前")
+	f.see(t, "后台任务", "监听构建日志", "后台命令 · 2 分 05 秒", "运行中", "查找读配置的地方", "4 分钟前")
 	if got := f.sent("conv.task_output"); got != nil {
 		t.Fatalf("列表页就读了输出：%v", got)
 	}
@@ -127,12 +127,12 @@ func TestTaskLabels(t *testing.T) {
 		task tasks.Task
 		want string
 	}{
-		{tasks.Task{Kind: tasks.KindCommand, Command: "\n  npm   run   dev  \nx", StartedAt: 0, State: tasks.StateRunning}, "npm run dev|后台命令 · 已运行 1 小时 40 分"},
-		{tasks.Task{Kind: tasks.KindCommand, Description: "  构建\n\t后端服务  \n第三行", StartedAt: 0, State: tasks.StateRunning}, "构建 后端服务 第三行|后台命令 · 已运行 1 小时 40 分"},
-		{tasks.Task{Kind: tasks.KindMonitor, Description: "盯日志", StartedAt: 0, State: tasks.StateRunning, Stopping: true}, "盯日志|监视器 · 正在停止 · 已运行 1 小时 40 分"},
-		{tasks.Task{Kind: tasks.KindAgent, StartedAt: 1000, EndedAt: &end, State: tasks.StateFailed}, "子代理|子代理 · 失败 · 用时 1 分 05 秒"},
-		{tasks.Task{Kind: tasks.KindOther, Type: "remote_agent", State: tasks.StateEnded, EndedAt: &end}, "remote_agent|remote_agent · 已结束 · 用时 1 分 06 秒"},
-		{tasks.Task{Kind: tasks.KindOther, State: tasks.StateCompleted, EndedAt: &end, StartedAt: 60_500}, "后台任务|后台任务 · 已完成 · 用时 5 秒"},
+		{tasks.Task{Kind: tasks.KindCommand, Command: "\n  npm   run   dev  \nx", StartedAt: 0, State: tasks.StateRunning}, "npm run dev|后台命令 · 1 小时 40 分"},
+		{tasks.Task{Kind: tasks.KindCommand, Description: "  构建\n\t后端服务  \n第三行", StartedAt: 0, State: tasks.StateRunning}, "构建 后端服务 第三行|后台命令 · 1 小时 40 分"},
+		{tasks.Task{Kind: tasks.KindMonitor, Description: "盯日志", StartedAt: 0, State: tasks.StateRunning, Stopping: true}, "盯日志|监视器 · 1 小时 40 分"},
+		{tasks.Task{Kind: tasks.KindAgent, StartedAt: 1000, EndedAt: &end, State: tasks.StateFailed}, "子代理|子代理 · 用时 1 分 05 秒"},
+		{tasks.Task{Kind: tasks.KindOther, Type: "remote_agent", State: tasks.StateEnded, EndedAt: &end}, "remote_agent|remote_agent · 用时 1 分 06 秒"},
+		{tasks.Task{Kind: tasks.KindOther, State: tasks.StateCompleted, EndedAt: &end, StartedAt: 60_500}, "后台任务|后台任务 · 用时 5 秒"},
 	}
 	for _, c := range cases {
 		if got := taskTitle(c.task) + "|" + taskSummary(c.task, 6_000_000); got != c.want {

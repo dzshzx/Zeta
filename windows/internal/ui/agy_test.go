@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -134,7 +135,7 @@ func newAgyDeviceFixture(t *testing.T, onCall func(hubtest.Call) (json.RawMessag
 	return f, posts, x.ID
 }
 
-// 设备页：首页可设默认对话工具（工具列表跟着标「默认」），工具列表点进 Claude Code / Antigravity 的工具页查看对应 CLI 版本与更新、
+// 设备页：首页可设默认对话工具（默认工具仅在首行选择器体现，各工具行不重复贴「默认」标签），工具列表点进 Claude Code / Antigravity 的工具页查看对应 CLI 版本与更新、
 // 规则与指令及各自账号与额度；工具页标题是「设备名 › 工具名」，返回回到首页。
 func TestDevicePageOpensClaudeAndAntigravity(t *testing.T) {
 	var agyUpdated bool
@@ -144,7 +145,10 @@ func TestDevicePageOpensClaudeAndAntigravity(t *testing.T) {
 
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
-	f.see(t, "默认命令行工具", "命令行工具", "Claude Code", "Antigravity", "默认")
+	f.see(t, "默认命令行工具", "命令行工具", "Claude Code", "Antigravity")
+	if slices.Contains(f.tt.Texts(), "默认") {
+		t.Fatalf("各工具行不应再重复显示独立「默认」标签：%q", f.tt.Texts())
+	}
 	uitest.Until(t, f.tt, posts, "工具列表读到 Antigravity CLI 版本", 10*time.Second, func() bool { return f.shows("0.2.1") })
 
 	f.press(t, "默认命令行工具")

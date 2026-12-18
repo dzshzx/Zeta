@@ -171,7 +171,9 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             .performClick()
         compose.waitForIdle()
         compose.onNodeWithText(Strings.chatStatusTabTodos(3, 5)).assertIsDisplayed()
-        compose.onNodeWithText(Strings.chatStatusTodoInProgress()).assertIsDisplayed()
+        compose.onAllNodesWithText(Strings.chatStatusTodoInProgress()).assertCountEquals(0)
+        compose.onNodeWithContentDescription(Strings.chatStatusTodoInProgress()).assertIsDisplayed()
+        compose.onAllNodesWithText("正在做阶段三").assertCountEquals(2)
         compose.onNodeWithText("阶段一").assertIsDisplayed()
     }
 
@@ -472,6 +474,124 @@ class ComposerStatusLaneTest : ComposeUiTest() {
 
         compose.onNodeWithText("远端协同").assertIsDisplayed()
         compose.onNodeWithText(Strings.tasksSwarmRemoteShort()).assertIsDisplayed()
+    }
+
+    @Test
+    fun statusSheetAgentGroupsAndTasksDeduplicateRedundantStates() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("去重检查", listOf(UserItem("u1", "开始")))
+        val conv = runtime.conversations.current
+        conv.core {
+            it.copy(
+                busy = true,
+                process = true,
+                agentTree =
+                    ChatAgentTree(
+                        hasNonSwarm = true,
+                        totalNodes = 5,
+                        activeCount = 2,
+                        roots =
+                            listOf(
+                                ChatAgentTreeRoot(
+                                    id = "r-run",
+                                    role = "无时间戳运行代理",
+                                    status = "running",
+                                    statusText = "运行中",
+                                    ongoing = true,
+                                ),
+                                ChatAgentTreeRoot(
+                                    id = "r-wait",
+                                    role = "等待确认代理",
+                                    status = "waiting",
+                                    statusText = "等待中",
+                                    ongoing = true,
+                                ),
+                                ChatAgentTreeRoot(
+                                    id = "r-done",
+                                    role = "无时间戳完成代理",
+                                    status = "completed",
+                                    statusText = "已完成",
+                                    ongoing = false,
+                                ),
+                                ChatAgentTreeRoot(
+                                    id = "r-stale",
+                                    role = "残留状态代理",
+                                    status = "running",
+                                    statusText = "运行中",
+                                    ongoing = false,
+                                ),
+                                ChatAgentTreeRoot(
+                                    id = "r-fail",
+                                    role = "失败代理",
+                                    status = "failed",
+                                    statusText = "失败",
+                                    ongoing = false,
+                                ),
+                            ),
+                    ),
+                tasks =
+                    listOf(
+                        com.dzshzx.zeta.core.BackgroundTask(
+                            id = "t-run",
+                            type = "local_bash",
+                            kind = com.dzshzx.zeta.core.TaskKind.Command,
+                            description = "持续构建",
+                            command = "npm run watch",
+                            agentType = null,
+                            toolUseId = null,
+                            startedAt = TestNow - 5_000L,
+                            state = com.dzshzx.zeta.core.TaskState.Running,
+                        ),
+                        com.dzshzx.zeta.core.BackgroundTask(
+                            id = "t-stop",
+                            type = "local_bash",
+                            kind = com.dzshzx.zeta.core.TaskKind.Command,
+                            description = "停止中任务",
+                            command = "sleep 60",
+                            agentType = null,
+                            toolUseId = null,
+                            startedAt = TestNow - 5_000L,
+                            state = com.dzshzx.zeta.core.TaskState.Running,
+                            stopping = true,
+                        ),
+                    ),
+                background =
+                    BackgroundStatus(active = true, running = 2, total = 7, hasEntries = true),
+            )
+        }
+
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    Scaffold { _ ->
+                        ComposerStatusSheet(
+                            show = true,
+                            initialTab = StatusSheetTab.Agents,
+                            conversation = conv,
+                            onOpen = {},
+                            onDismissRequest = {},
+                        )
+                    }
+                }
+            }
+        }
+        advanceUi()
+
+        compose.onNodeWithText("无时间戳运行代理").assertIsDisplayed()
+        compose.onNodeWithText("等待确认代理").assertIsDisplayed()
+        compose.onNodeWithText(Strings.agentTreeStatusWaiting()).assertIsDisplayed()
+        compose.onNodeWithText("无时间戳完成代理").assertIsDisplayed()
+        compose.onNodeWithText("失败代理").assertIsDisplayed()
+        compose.onNodeWithText(Strings.tasksStateFailed()).assertIsDisplayed()
+
+        compose.onAllNodesWithText(Strings.tasksStateRunning()).assertCountEquals(0)
+        compose.onAllNodesWithText(Strings.chatWorking()).assertCountEquals(0)
+        compose.onAllNodesWithText(Strings.tasksStateCompleted()).assertCountEquals(0)
+        compose.onAllNodesWithText(Strings.tasksStateEnded()).assertCountEquals(0)
+
+        compose.onNodeWithText("持续构建").assertIsDisplayed()
+        compose.onNodeWithText("停止中任务").assertIsDisplayed()
+        compose.onAllNodesWithText(Strings.tasksStopping()).assertCountEquals(1)
     }
 
     @Test

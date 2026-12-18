@@ -21,10 +21,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionSnapshot
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.diag.DiagEntries
@@ -60,6 +62,7 @@ import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.ListRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -363,15 +366,25 @@ private fun LogFileRow(file: LogFile, onClick: () -> Unit) {
             LogKind.Running -> file.title.ifBlank { Strings.diagRunningConversation() }
             else -> file.name
         }
-    ArrowPreference(
+    val harness =
+        file.harness
+            .takeIf { it.isNotBlank() }
+            ?.let { if (it in Harnesses.ALL) Harnesses.shortTitle(it) else it }
+    ListRow(
         title = title,
         summary =
-            listOf(
-                    file.kind.label,
+            listOfNotNull(
+                    harness,
                     DiagScripts.size(file.size),
                     DiagEntries.shortTime(file.modified, zone),
                 )
                 .joinToString(" · "),
+        titleMaxLines = 2,
+        summaryMaxLines = 1,
+        endText = file.kind.label.takeIf { file.kind != LogKind.Debug },
+        endTextColor =
+            if (file.kind == LogKind.Running) statusTextColor(StatusTone.Running)
+            else Color.Unspecified,
         onClick = onClick,
     )
 }

@@ -24,11 +24,12 @@ import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class McpHarness(
     val harness: String,
@@ -236,23 +237,29 @@ private fun McpHarnessRow(
                     upToDate -> Strings.setupPhoneMcpInstalledLatest()
                     else -> Strings.setupPhoneMcpNeedsUpdate()
                 },
-            endActions = {
-                if (missing) {
-                    PreferenceValue(Strings.commonNotInstalled())
+            summaryColor =
+                if (!missing && error.isNotBlank()) {
+                    BasicComponentDefaults.summaryColor(color = MiuixTheme.colorScheme.error)
                 } else {
-                    ActionPill(
-                        text =
-                            when {
-                                !configured -> Strings.setupPhoneMcpInstall()
-                                canInstall -> Strings.setupPhoneMcpUpdate()
-                                else -> Strings.setupPhoneMcpUninstall()
-                            },
-                        onClick = if (canInstall) onInstall else onUninstall,
-                        enabled = !working,
-                        loading = busy,
-                        primary = canInstall,
-                    )
-                }
-            },
+                    BasicComponentDefaults.summaryColor()
+                },
+            endActions =
+                if (missing) null
+                else {
+                    {
+                        ActionPill(
+                            text =
+                                when {
+                                    !configured -> Strings.setupPhoneMcpInstall()
+                                    canInstall -> Strings.setupPhoneMcpUpdate()
+                                    else -> Strings.setupPhoneMcpUninstall()
+                                },
+                            onClick = if (canInstall) onInstall else onUninstall,
+                            enabled = !working,
+                            loading = busy,
+                            primary = canInstall,
+                        )
+                    }
+                },
         )
     }

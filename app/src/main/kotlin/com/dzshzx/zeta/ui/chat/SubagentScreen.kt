@@ -360,7 +360,7 @@ private fun LazyListScope.subagentStepsContent(
             )
         }
     }
-    val tail = log.state == SubagentState.Running
+    val tail = log.state == SubagentState.Running && !isTailProducing(items.lastOrNull())
     val count = items.size + if (tail) 1 else 0
     if (count == 0 && log.state != SubagentState.Loading) {
         item(key = "empty") { NoSteps(log, onRetry) }
@@ -383,7 +383,7 @@ private fun LazyListScope.subagentStepsContent(
     }
     if (tail) {
         item(key = "working") {
-            TypingRow(Strings.chatWorking(), inset = LocalChatItemInsets.current.text)
+            TypingRow(inset = LocalChatItemInsets.current.text)
         }
     }
 }

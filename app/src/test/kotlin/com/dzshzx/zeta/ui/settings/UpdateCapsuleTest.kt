@@ -1,77 +1,123 @@
 package com.dzshzx.zeta.ui.settings
 
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import com.dzshzx.zeta.core.formatBytes
+import com.dzshzx.zeta.core.update.AppUpdates
+import com.dzshzx.zeta.core.update.UpdateManifest
+import com.dzshzx.zeta.core.update.UpdateState
 import com.dzshzx.zeta.core.update.UpdateStep
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
-import com.dzshzx.zeta.ui.components.miuix.CapsuleLook
-import com.dzshzx.zeta.ui.components.miuix.ProgressCapsule
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdateCapsuleTest : ComposeUiTest() {
+    private val manifest =
+        UpdateManifest(
+            versionCode = 999,
+            versionName = "0.9.9",
+            notes = "- 更新说明",
+            apk = "Zeta-v0.9.9.apk",
+            url = "https://github.com/dzshzx/Zeta/releases/download/v0.9.9/Zeta-v0.9.9.apk",
+            size = 1_000L,
+            sha256 = "0".repeat(64),
+            publishedAt = "2026-12-04T08:00:00Z",
+        )
+
     @Test
-    fun capsuleGuardsNonPositiveSizeAgainstDivideByZero() {
-        val (zeroLabel, zeroLook, zeroProgress) = capsule(UpdateStep.Downloading(512L), 0L)
-        assertEquals("0%", zeroLabel)
-        assertEquals(CapsuleLook.Loading, zeroLook)
-        assertEquals(0f, zeroProgress, 0.0001f)
-
-        val (negLabel, negLook, negProgress) = capsule(UpdateStep.Downloading(512L), -100L)
-        assertEquals("0%", negLabel)
-        assertEquals(CapsuleLook.Loading, negLook)
-        assertEquals(0f, negProgress, 0.0001f)
-
-        val (okLabel, okLook, okProgress) = capsule(UpdateStep.Downloading(500L), 1000L)
-        assertEquals("50%", okLabel)
-        assertEquals(CapsuleLook.Loading, okLook)
-        assertEquals(0.5f, okProgress, 0.0001f)
+    fun downloadFractionGuardsNonPositiveSizeAgainstDivideByZero() {
+        assertEquals(0f, downloadFraction(512L, 0L), 0.0001f)
+        assertEquals(0f, downloadFraction(512L, -100L), 0.0001f)
+        assertEquals(0.5f, downloadFraction(500L, 1_000L), 0.0001f)
+        assertEquals(1f, downloadFraction(1_500L, 1_000L), 0.0001f)
     }
 
     @Test
-    fun nonClickableCapsuleOmitsButtonSemantics() {
-        compose.setContent {
-            ZetaTheme {
-                ProgressCapsule(
-                    text = "核对",
-                    look = CapsuleLook.Loading,
-                    progress = 1f,
-                    onClick = null,
-                )
-            }
-        }
+    fun downloadingStateShowsDeterministicProgressBarPercentAndCancelPill() {
+        val updates = AppUpdates.get(app)
+        updates.preview(
+            enabled = true,
+            state = UpdateState.Available(manifest, UpdateStep.Downloading(500L)),
+        )
+        compose.setContent { ZetaTheme { UpdateScreen(onBack = {}) } }
         compose.waitForIdle()
 
-        val node = compose.onNodeWithText("核对")
-        node.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Role))
-        node.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        compose
+            .onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(0.5f, 0f..1f)))
+            .assertIsDisplayed()
+        compose
+            .onNodeWithText(
+                "${Strings.updateDownloading(formatBytes(500L), formatBytes(1_000L))} · 50%",
+            )
+            .assertIsDisplayed()
+        compose
+            .onNodeWithText(Strings.commonCancel())
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertIsDisplayed()
     }
 
     @Test
-    fun clickableCapsuleHasButtonSemanticsAndHandlesClick() {
-        var clicked = false
-        compose.setContent {
-            ZetaTheme {
-                ProgressCapsule(
-                    text = "更新",
-                    look = CapsuleLook.Idle,
-                    progress = 0f,
-                    onClick = { clicked = true },
-                )
-            }
-        }
+    fun verifyingAndInstallingShowSpinnerWithoutFakeActionCapsules() {
+        val updates = AppUpdates.get(app)
+        updates.preview(
+            enabled = true,
+            state = UpdateState.Available(manifest, UpdateStep.Verifying),
+        )
+        compose.setContent { ZetaTheme { UpdateScreen(onBack = {}) } }
         compose.waitForIdle()
 
-        val node = compose.onNodeWithText("更新")
-        node.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-        node.performClick()
-        assertTrue(clicked)
+        compose.onNodeWithText(Strings.updateVerifying()).assertIsDisplayed()
+        compose.onAllNodesWithText(Strings.updateActionInstall()).assertCountEquals(0)
+
+        compose.runOnIdle {
+            updates.preview(
+                enabled = true,
+                state = UpdateState.Available(manifest, UpdateStep.Installing(root = false)),
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.updateInstallingSystem()).assertIsDisplayed()
+        compose.onAllNodesWithText(Strings.updateActionInstall()).assertCountEquals(0)
+    }
+
+    @Test
+    fun actionableStepsRenderActionPills() {
+        val updates = AppUpdates.get(app)
+        updates.preview(
+            enabled = true,
+            state = UpdateState.Available(manifest, UpdateStep.Ready),
+        )
+        compose.setContent { ZetaTheme { UpdateScreen(onBack = {}) } }
+        compose.waitForIdle()
+
+        val cases =
+            listOf(
+                UpdateStep.Ready to Strings.updateActionUpdate(),
+                UpdateStep.WaitingIdle to Strings.commonCancel(),
+                UpdateStep.NeedsPermission to Strings.updateActionAllow(),
+                UpdateStep.Downloaded to Strings.updateActionInstall(),
+                UpdateStep.Failed("网络异常", retryable = true) to Strings.commonRetry(),
+                UpdateStep.Failed("校验失败", retryable = false) to Strings.updateActionReleasePage(),
+            )
+        for ((step, label) in cases) {
+            compose.runOnIdle {
+                updates.preview(enabled = true, state = UpdateState.Available(manifest, step))
+            }
+            compose.waitForIdle()
+            compose
+                .onNodeWithText(label)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+                .assertIsDisplayed()
+        }
     }
 }

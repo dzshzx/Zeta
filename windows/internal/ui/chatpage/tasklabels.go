@@ -75,8 +75,7 @@ func taskSummary(t tasks.Task, now int64) string {
 	case t.Running():
 		return locales.TasksSummaryRunning(taskKind(t), elapsed)
 	}
-	state, _ := taskState(t.State, false)
-	return locales.TasksSummaryDone(taskKind(t), state, elapsed)
+	return locales.TasksSummaryDone(taskKind(t), elapsed)
 }
 
 func outputHeader(o tasks.Output) string {

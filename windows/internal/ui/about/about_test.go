@@ -90,13 +90,16 @@ func TestCheck(t *testing.T) {
 	if !tt.HasText("正在检查…") {
 		t.Errorf("checking: %q", tt.Texts())
 	}
+	if _, ok := tt.AccessByRole(ui.RoleText, "正在检查…"); ok {
+		t.Errorf("checking 不应重复渲染可见「正在检查…」文字：%q", tt.Texts())
+	}
 	tt.Click("检查更新") // 正在查时点不了
 	if len(u.calls) != 1 {
 		t.Errorf("checked again while checking: %q", u.calls)
 	}
 	u.status = update.Status{Phase: update.CheckFailed, Reason: "连 github.com 超时；连 gh-proxy.com 超时"}
 	tester.Refresh(tt)
-	if !tt.HasText("检查失败") || !tt.HasText("连 github.com 超时；连 gh-proxy.com 超时") {
+	if !tt.HasText("重试") || !tt.HasText("连 github.com 超时；连 gh-proxy.com 超时") {
 		t.Errorf("failed: %q", tt.Texts())
 	}
 	u.status = update.Status{Phase: update.UpToDate}

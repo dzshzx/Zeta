@@ -1,10 +1,15 @@
 package diag
 
 import (
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 )
 
 func TestDebugGroups(t *testing.T) {
@@ -43,6 +48,42 @@ func TestDebugGroups(t *testing.T) {
 	for i, want := range wantTitles {
 		if gs[i].title != want || len(gs[i].files) != 1 {
 			t.Errorf("第 %d 组 = %q (%d 个)，要 %q (1 个)", i, gs[i].title, len(gs[i].files), want)
+		}
+	}
+}
+
+func TestFileRowsDeduplicateStatusPrefix(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	p := New(Options{Now: func() time.Time { return now }})
+	files := []coreapi.DiagFile{
+		{Kind: coreapi.DiagRunning, Path: "/tmp/run.log", Title: "活跃会话", Size: 2048, Modified: now.Add(-2 * time.Minute).UnixMilli()},
+		{Kind: coreapi.DiagFinished, Path: "/tmp/done.log", Size: 1024, Modified: now.Add(-10 * time.Minute).UnixMilli()},
+		{Kind: coreapi.DiagDebug, Path: "/tmp/debug.log", Size: 4096, Modified: now.Add(-5 * time.Minute).UnixMilli()},
+	}
+	tt := tester.New(t, func() {
+		widget.Body("diag-test", func() {
+			widget.Group("stderr", "", func(l *widget.List) {
+				p.fileRows(l, Device{}, files, locales.DiagStderrEmpty(), coreapi.DiagRunning, coreapi.DiagFinished)
+			})
+			widget.Group("debug", "", func(l *widget.List) {
+				p.fileRows(l, Device{}, files, locales.DiagDebugEmpty(), coreapi.DiagDebug)
+			})
+			widget.Group("empty", "", func(l *widget.List) {
+				p.fileRows(l, Device{}, nil, locales.DiagDebugEmpty(), coreapi.DiagDebug)
+			})
+		})
+	}, 720, 900)
+	texts := tt.Texts()
+	for _, want := range []string{"活跃会话", "运行中", "done.log", "已结束", "debug.log", locales.DiagDebugEmpty()} {
+		if !slices.Contains(texts, want) {
+			t.Fatalf("缺少 %q：%q", want, texts)
+		}
+	}
+	for _, text := range texts {
+		for _, prefix := range []string{locales.DiagKindRunning() + " · ", locales.DiagKindFinished() + " · ", locales.DiagKindDebug() + " · "} {
+			if strings.HasPrefix(text, prefix) {
+				t.Fatalf("副标题不应带状态前缀 %q：%q", prefix, text)
+			}
 		}
 	}
 }

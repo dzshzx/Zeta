@@ -411,4 +411,26 @@ class SubagentScreenTest : ComposeUiTest() {
             compose.onAllNodesWithText("回答第一段，逐字追加完成").fetchSemanticsNodes().isNotEmpty()
         }
     }
+
+    @Test
+    fun runningPageOmitsDuplicateWorkingTextAndHidesIndicatorWhileTailProducing() {
+        val runtime = Fixtures.readyRuntime(app)
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    SubagentPage(
+                        log =
+                            ConvSubagent(
+                                toolUseId = "ag-gap",
+                                state = SubagentState.Running,
+                                items = listOf(AnswerItem("a1", "已完成一段", streaming = false)),
+                            ),
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onAllNodesWithText(Strings.chatWorking()).assertCountEquals(0)
+    }
 }

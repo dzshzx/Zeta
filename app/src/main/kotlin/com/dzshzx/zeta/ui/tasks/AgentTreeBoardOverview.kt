@@ -12,17 +12,17 @@ import com.dzshzx.zeta.core.conv.AgentTreeNode
 import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.core.conv.BoostPipeline
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.AgentEmptyActiveNote
 import com.dzshzx.zeta.ui.components.AgentListRow
 import com.dzshzx.zeta.ui.components.AgentSectionTitle
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.agentGroupedRowStatus
 import com.dzshzx.zeta.ui.components.agentTimeText
 import com.dzshzx.zeta.ui.components.alertSeverityTone
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal fun LazyListScope.agentTreeOverviewItems(
     board: AgentTreePage,
@@ -104,6 +104,7 @@ private fun LazyListScope.boostPipelinesItems(
                     AgentTreeNodeRow(
                         node = pipeline.coordinator,
                         showStagePill = false,
+                        grouped = false,
                         onOpenNode = onOpenNode,
                     )
                 }
@@ -124,6 +125,7 @@ private fun LazyListScope.boostPipelinesItems(
                                 node = stage,
                                 showStagePill = extraDepth == 0,
                                 indentLevel = extraDepth.coerceAtMost(4),
+                                grouped = false,
                                 onOpenNode = onOpenNode,
                             )
                         }
@@ -159,12 +161,7 @@ private fun LazyListScope.genericTreeNodes(
                     waiting = active.count { it.ongoing && it.status == "waiting" },
                 )
                 if (active.isEmpty()) {
-                    Text(
-                        Strings.subagentsNoActive(),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
+                    AgentEmptyActiveNote()
                 }
             }
         }
@@ -204,23 +201,27 @@ private fun AgentTreeNodeRow(
     node: AgentTreeNode,
     showStagePill: Boolean,
     indentLevel: Int = 0,
+    grouped: Boolean = true,
     onOpenNode: (String) -> Unit,
     modifier: Modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
 ) {
     val (tag, title, secondary) = resolveNodeTitleParts(node, showStagePill)
     val time = agentTimeText(node.startedAt, node.updatedAt, node.ongoing)
-    val status =
-        when {
-            node.alertSeverity.isNotBlank() -> node.displayStatusText
-            node.killed -> Strings.agentTreeStatusKilled()
-            !node.ongoing && (node.status == "running" || node.status == "waiting") ->
-                Strings.tasksStateEnded()
-            time.isNotEmpty() &&
-                (node.status == "running" || (node.status == "completed" && !node.branchActive)) ->
-                ""
-            else -> node.displayStatusText.ifBlank { node.statusText.ifBlank { node.status } }
-        }
     val tone = alertSeverityTone(node.alertSeverity) ?: hubBoardTone(node.tone)
+    val rawStatus = node.displayStatusText.ifBlank { node.statusText.ifBlank { node.status } }
+    val status =
+        agentGroupedRowStatus(
+            grouped = grouped,
+            activeGroup = node.branchActive,
+            statusCode = node.status,
+            statusText = rawStatus,
+            ongoing = node.ongoing,
+            killed = node.killed,
+            hasAlert =
+                node.alertSeverity.isNotBlank() ||
+                    tone == StatusTone.Error ||
+                    tone == StatusTone.Warning,
+        )
     val preview = node.detailText.ifBlank { secondary }
     val meta =
         listOf(secondary.takeUnless { it == preview }.orEmpty(), node.metaLine)
@@ -233,7 +234,7 @@ private fun AgentTreeNodeRow(
         trailing = time,
         modifier = modifier.padding(start = (indentLevel * 16).dp),
         status = status,
-        statusTone = tone.takeIf { it == StatusTone.Error || it == StatusTone.Warning },
+        statusTone = tone.takeUnless { it == StatusTone.Success },
         meta = meta,
         tag = tag,
         onClick = if (node.id.isNotBlank()) ({ onOpenNode(node.id) }) else null,

@@ -207,13 +207,7 @@ func (p *Page) quota() {
 	if !hasWindows {
 		footer = ""
 	}
-	refresh := func() {
-		label := locales.CommonRefresh()
-		if q.Refreshing() {
-			label = locales.AccountsRefreshing()
-		}
-		widget.SmallButton(label).Disabled(q.Refreshing()).OnClick(viewstate.Action(func() { q.Refresh(true) }))
-	}
+	refresh := func() { refreshQuotaButton(q) }
 	widget.GroupWith(locales.AccountsQuotaTitle(), footer, refresh, func(l *widget.List) {
 		if hasWindows {
 			l.Custom(func() {

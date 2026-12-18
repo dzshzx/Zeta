@@ -17,6 +17,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -108,6 +109,49 @@ class StatusCapsuleTest : ComposeUiTest() {
                     )
             }
             entries(Strings.overlayTakeOver()).assertCountEquals(1)
+
+            compose.runOnUiThread {
+                state.focus =
+                    FakeOverlayFocus(
+                        OverlayPhase.PAUSED,
+                        step = "已暂停",
+                        thought = "",
+                        screen = screen,
+                        appName = null,
+                    )
+            }
+            compose.onAllNodesWithText(Strings.overlayStageCanvas()).assertCountEquals(1)
+            compose.onAllNodesWithText("已暂停，等待继续").assertCountEquals(0)
+        } finally {
+            reader.close()
+            worker.quitSafely()
+        }
+    }
+
+    @Test
+    fun stageControlsShowAppNameWithoutDuplicatePhaseLabel() {
+        Fixtures.readyRuntime(app)
+        val worker = HandlerThread("capsule-stage-label").apply { start() }
+        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
+        val screen = newFakeScreen(reader, worker)
+        val state =
+            CapsuleState().apply {
+                focus =
+                    FakeOverlayFocus(
+                        OverlayPhase.PAUSED,
+                        step = "已暂停",
+                        thought = "",
+                        screen = screen,
+                        appName = "相册",
+                    )
+                shown = true
+                expanded = true
+            }
+        try {
+            compose.setContent { ZetaTheme { StatusCapsule(state, NoCapsuleControls) } }
+            compose.onAllNodesWithText("相册").assertCountEquals(2)
+            compose.onAllNodesWithText("相册 · 已暂停，等待继续").assertCountEquals(0)
+            compose.onAllNodesWithText("已暂停，等待继续").assertCountEquals(0)
         } finally {
             reader.close()
             worker.quitSafely()
@@ -276,8 +320,8 @@ class StatusCapsuleTest : ComposeUiTest() {
         override val screen: VirtualScreen? = null,
         override val title: String = "整理相册里的截图",
         override val inZeta: Boolean = true,
+        override val appName: String? = "相册",
     ) : OverlayFocus {
-        override val appName = "相册"
         override val actingOnMain = false
         override val userControlling = phase == OverlayPhase.CONTROLLING
         override val touches: SharedFlow<TouchMark> = MutableSharedFlow()

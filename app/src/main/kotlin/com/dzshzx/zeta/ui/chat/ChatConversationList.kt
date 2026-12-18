@@ -247,6 +247,11 @@ private fun ConversationWaitingRow(
     TypingRow(text)
 }
 
+internal fun isTailProducing(last: ChatItem?): Boolean =
+    (last is AnswerItem && last.streaming) ||
+        (last is ThoughtItem && last.streaming) ||
+        (last is WorkItem && last.running)
+
 private fun showsWaiting(
     conversation: Conversation,
     last: ChatItem?,
@@ -256,11 +261,7 @@ private fun showsWaiting(
     if (!conversation.busy || conversation.pending?.asyncQuestion == false) return false
     if (activityProminent) return false
     if (hasStatusHint) return true
-    val producing =
-        (last is AnswerItem && last.streaming) ||
-            (last is ThoughtItem && last.streaming) ||
-            (last is WorkItem && last.running)
-    return !producing
+    return !isTailProducing(last)
 }
 
 // 编辑时只截去末尾，行号不变。翻页或重排时旧组合不能读到占据同一下标的别条消息。

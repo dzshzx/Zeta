@@ -3641,10 +3641,6 @@
   "@setupClaudeEmptyDoc": {
     "description": "编辑文件页预览模式下文件是空的时，点一下开始写。"
   },
-  "setupClaudeSaving": "保存中",
-  "@setupClaudeSaving": {
-    "description": "保存按钮在保存时的字。"
-  },
   "setupClaudeSave": "保存",
   "@setupClaudeSave": {
     "description": "Claude Code 配置页的保存按钮。"
@@ -4852,6 +4848,10 @@
   "setupRemoteConnectOn": "使用此设备时自动连接，断开后自动重连",
   "@setupRemoteConnectOn": {
     "description": "「连接」开关打开时的说明。"
+  },
+  "setupRemoteConnectOff": "关闭后不会连接该设备，设备上的对话仍在继续运行",
+  "@setupRemoteConnectOff": {
+    "description": "「连接」开关关闭时的说明。"
   },
   "setupRemoteAddress": "地址",
   "@setupRemoteAddress": {
@@ -9126,10 +9126,6 @@
   "@updateActionUpdate": {
     "description": "新版本一行右边的胶囊按钮：开始下载（地方只够两个汉字、一个短词）。"
   },
-  "updateActionVerify": "校验",
-  "@updateActionVerify": {
-    "description": "胶囊按钮：正在核对（不能点）。"
-  },
   "updateActionAllow": "授权",
   "@updateActionAllow": {
     "description": "胶囊按钮：去给「安装未知应用」权限。"
@@ -9576,10 +9572,6 @@
   "settingsHostHarnesses": "命令行工具",
   "@settingsHostHarnesses": {
     "description": "设备页一组的标题：这台设备上的各个编程工具（Claude Code、Antigravity、Codex），每个一行，点进去是这个工具的设置。"
-  },
-  "settingsHostHarnessDefaultTag": "默认",
-  "@settingsHostHarnessDefaultTag": {
-    "description": "设备页「编程工具」一组里，新对话默认工具那一行右边的小标签。"
   },
   "settingsHostHarnessQuota": "{version} · 额度已用 {percent}",
   "@settingsHostHarnessQuota": {

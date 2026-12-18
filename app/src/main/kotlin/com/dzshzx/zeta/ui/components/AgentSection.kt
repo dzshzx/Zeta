@@ -50,6 +50,58 @@ internal fun AgentSectionTitle(active: Boolean, count: Int, waiting: Int = 0) {
 }
 
 @Composable
+internal fun AgentEmptyActiveNote(modifier: Modifier = Modifier) {
+    Text(
+        Strings.subagentsNoActive(),
+        style = MiuixTheme.textStyles.body2,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+/**
+ * 统一在「进行中 / 已结束」分组内的子代理行状态显隐规则：
+ * - [grouped] 为 false（不在进行中/已结束分组，如协同/阶段分组）：保留正常状态显示，仅把失去活跃分支的残留 running/waiting 记为「已结束」。
+ * - 在「进行中」分组内（[activeGroup] = true）：去掉泛化「运行中 / 正在工作」兜底；保留等待中、正在停止、告警态，以及活跃子树内已完成的非运行子节点。
+ * - 在「已结束」分组内（[activeGroup] = false）：去掉泛化「已结束」与「已完成」；仅保留异常/中断结局（失败、出错、已停止、已终止、告警）。
+ */
+internal fun agentGroupedRowStatus(
+    grouped: Boolean = true,
+    activeGroup: Boolean,
+    statusCode: String,
+    statusText: String,
+    ongoing: Boolean = activeGroup,
+    waiting: Boolean = false,
+    stopping: Boolean = false,
+    killed: Boolean = false,
+    hasAlert: Boolean = false,
+): String {
+    val code = statusCode.trim().lowercase()
+    val isWaiting = waiting || code == "waiting"
+    val isKilled = killed || code == "killed"
+    if (hasAlert) return statusText
+    if (isKilled) return Strings.agentTreeStatusKilled()
+    if (!grouped) {
+        if (!ongoing && (code == "running" || code == "waiting")) {
+            return Strings.tasksStateEnded()
+        }
+        return statusText
+    }
+    if (activeGroup) {
+        if (stopping) return Strings.tasksStopping()
+        if (isWaiting) return Strings.agentTreeStatusWaiting()
+        if (!ongoing || (code.isNotEmpty() && code != "running")) return statusText
+        return ""
+    }
+    return when (code) {
+        "failed",
+        "error",
+        "stopped" -> statusText
+        else -> ""
+    }
+}
+
+@Composable
 internal fun agentTimeText(startedAt: Long, endedAt: Long, active: Boolean): String {
     if (active) return if (startedAt > 0) formatElapsed(rememberNow() - startedAt) else ""
     if (endedAt <= 0) return ""

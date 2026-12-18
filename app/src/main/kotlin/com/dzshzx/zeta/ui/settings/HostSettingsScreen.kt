@@ -21,7 +21,6 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
-import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.setup.LocalHostSetup
 import com.dzshzx.zeta.ui.setup.PeerMcpScreen
@@ -147,7 +146,7 @@ private fun DefaultHarnessPreference(backend: String, enabled: Boolean, problemT
     val conversations = LocalConversations.current
     FollowDropdownPreference(
         title = Strings.settingsHostDefaultHarness(),
-        summary = problemText ?: Strings.settingsHostDefaultHarnessSummary(),
+        summary = problemText,
         choices = Harnesses.DISPLAY.map { it to Harnesses.title(it) },
         value = deviceSettings.defaultHarness(backend),
         followLabel = null,
@@ -170,7 +169,10 @@ private fun LazyListScope.hostCliItems(
     onOpen: (HostPage) -> Unit,
 ) {
     item(key = "harnesses") {
-        PreferenceGroup(title = Strings.settingsHostHarnesses()) {
+        PreferenceGroup(
+            title = Strings.settingsHostHarnesses(),
+            footer = Strings.settingsHostDefaultHarnessSummary(),
+        ) {
             item { DefaultHarnessPreference(backend, ready, problem) }
             Harnesses.DISPLAY.forEach { harness ->
                 item {
@@ -215,13 +217,11 @@ private fun HarnessRow(
     problem: String?,
     onClick: () -> Unit,
 ) {
-    val isDefault = LocalDeviceSettings.current.defaultHarness(backend) == harness
     val headline = entryQuotaHeadline(backend, harness)
     ArrowPreference(
         title = Harnesses.title(harness),
         summary = harnessSummary(problem, version.label, headline),
         startAction = { SettingsIcon(ZetaIcons.harness(harness)) },
-        endActions = { if (isDefault) TextTag(Strings.settingsHostHarnessDefaultTag()) },
         onClick = onClick,
     )
 }

@@ -31,21 +31,22 @@ type toolEditState struct {
 }
 
 type editing struct {
-	generation uint64                    // 每次进入设备页都换一代，拒绝上次检查连接的回包。
-	loaded     bool                      // 已加载设备首页；直达工具页或它的子页时不读首页数据
-	tool       string                    // 点进的工具页（工具名），空时在设备首页；非空当且仅当 App.cfg 非空
-	tools      map[string]*toolEditState // 各工具的配置页状态，按工具名；那台的工具描述里本版认得的每种一份
-	host       *claudecfg.Host           // 整台主机一份的设置（跨对话互通、自动生成对话标题、闲置超时）；「连接」关着时 core 为 nil
-	remote     *hub.Remote               // 配置页绑定的设备连接
-	name       string                    // 名称输入框
-	checking   bool                      // 正在检查连接
-	check      func() string             // 上次检查的结果（显示时出字），没有时为 nil
-	changing   bool                      // 正在试着改用另一把私钥
-	changedKey string                    // 检查时发现对方现在的主机公钥（和记下的不一样），等用户决定认不认
-	trusting   bool                      // 正问着认不认新的指纹
-	removing   bool                      // 正问着删不删
-	cutting    bool                      // 正问着断不断开（那台上有对话在进行）
-	naming     bool                      // 正在改名（对话框开着）
+	generation  uint64                    // 每次进入设备页都换一代，拒绝上次检查连接的回包。
+	loaded      bool                      // 已加载设备首页；直达工具页或它的子页时不读首页数据
+	tool        string                    // 点进的工具页（工具名），空时在设备首页；非空当且仅当 App.cfg 非空
+	tools       map[string]*toolEditState // 各工具的配置页状态，按工具名；那台的工具描述里本版认得的每种一份
+	host        *claudecfg.Host           // 整台主机一份的设置（跨对话互通、自动生成对话标题、闲置超时）；「连接」关着时 core 为 nil
+	remote      *hub.Remote               // 配置页绑定的设备连接
+	name        string                    // 名称输入框
+	checking    bool                      // 正在检查连接
+	check       func() string             // 上次检查的结果（显示时出字），没有时为 nil
+	checkFailed bool                      // 上次检查是否失败
+	changing    bool                      // 正在试着改用另一把私钥
+	changedKey  string                    // 检查时发现对方现在的主机公钥（和记下的不一样），等用户决定认不认
+	trusting    bool                      // 正问着认不认新的指纹
+	removing    bool                      // 正问着删不删
+	cutting     bool                      // 正问着断不断开（那台上有对话在进行）
+	naming      bool                      // 正在改名（对话框开着）
 	// cwdPicker 是改默认工作目录的远程目录选择器；核对不了（连不上、「连接」关着）时 unchecked 问用户仍然保存 pendingCwd 吗。
 	cwdPicker    dirpicker.Dialog
 	unchecked    bool
@@ -193,10 +194,11 @@ func (a *App) deviceHome(x sshlink.Host) {
 		type connection struct {
 			x                  sshlink.Host
 			checking, changing bool
+			failed             bool
 			result             string
 		}
 		ui.DynamicOn(viewstate.Bind(func() connection {
-			return connection{host(), a.edit.checking, a.edit.changing, clientlocales.Now(a.edit.check)}
+			return connection{host(), a.edit.checking, a.edit.changing, a.edit.checkFailed, clientlocales.Now(a.edit.check)}
 		}), func(c connection) { a.connectionSection(c.x) })
 		widget.Group("", "", func(l *widget.List) {
 			l.Row(widget.Row{Title: locales.DeviceRemove(), Danger: true, OnClick: func() { a.edit.removing = true }})
@@ -231,20 +233,26 @@ func (a *App) deviceToolPage(x sshlink.Host) {
 
 func (a *App) checkConnectionRow(l *widget.List, x sshlink.Host) {
 	k := widget.Of()
-	title := locales.DeviceCheck()
-	if a.edit.checking {
-		title = locales.CommonConnecting()
+	row := widget.Row{
+		Key:     "check-connection",
+		Title:   locales.DeviceCheck(),
+		Summary: clientlocales.Now(a.edit.check),
 	}
-	l.Custom(func() {
-		widget.SmallButton(title).Disabled(a.edit.checking || a.edit.changing).OnClick(viewstate.Action(func() { a.checkHost(x) }))
-		if note := clientlocales.Now(a.edit.check); note != "" {
-			ui.Text(note).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.Grow(1), s.MinWidth(0))
+	if a.edit.checkFailed && row.Summary != "" {
+		row.SummaryColor = k.Error
+	}
+	if a.edit.checking {
+		row.End = func() {
+			widget.Spinner().Style(s.Width(widget.SpinnerXS), s.Height(widget.SpinnerXS)).Label(locales.CommonConnecting())
 		}
-	})
+	}
+	if !a.edit.checking && !a.edit.changing {
+		row.OnClick = func() { a.checkHost(x) }
+	}
+	l.Row(row)
 }
 
 func (a *App) connectionSection(x sshlink.Host) {
-	k := widget.Of()
 	widget.Group(locales.DeviceConnection(), "", func(l *widget.List) {
 		summary := locales.DeviceConnectSummary()
 		if x.Off {
@@ -259,7 +267,7 @@ func (a *App) connectionSection(x sshlink.Host) {
 		l.Row(widget.Row{Title: locales.DevicesAddress(), Value: sshlink.DisplayTarget(x.Target)})
 		l.Row(widget.Row{Title: locales.DevicesSshKey(), End: func() {
 			if a.edit.changing {
-				ui.Text(locales.CommonConnecting()).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary))
+				widget.Spinner().Style(s.Width(widget.SpinnerXS), s.Height(widget.SpinnerXS)).Label(locales.CommonConnecting())
 			}
 			modelRows(func() []string { return a.add.keys }, func(keys []string) {
 				keyChoice(keys, x.Key, a.edit.changing || a.edit.checking, func(key string) { a.changeKey(x, key) })
@@ -316,7 +324,6 @@ func (a *App) defaultHarnessRow(l *widget.List, x sshlink.Host) {
 // 图标、名字、版本与额度，新对话默认的那种带「默认」，点进工具页；没装的也能点进去（工具页里能安装）。「连接」关着时整组灰着、点不了，组下说明换成先开「连接」。
 func (a *App) toolsSection(x sshlink.Host) {
 	r := a.edit.remote
-	def := a.hub.DefaultHarness(x.ID)
 	footer := locales.DeviceToolsFooter()
 	if r == nil {
 		footer = locales.DeviceToolsOffFooter()
@@ -330,9 +337,6 @@ func (a *App) toolsSection(x sshlink.Host) {
 				Title:    h.Names.Title,
 				Arrow:    true,
 				Disabled: r == nil,
-			}
-			if h.Name == def {
-				row.Tag = locales.ComposerDefault()
 			}
 			if r != nil {
 				row.Summary = a.toolSummary(r, h.Name)
@@ -420,6 +424,7 @@ func (a *App) checkHost(x sshlink.Host) {
 	generation := a.edit.generation
 	a.edit.checking = true
 	a.edit.check = nil
+	a.edit.checkFailed = false
 	a.async(func() func() {
 		f, err := a.hub.Probe(x.Target, x.HostKey, x.Key)
 		return func() {
@@ -431,12 +436,15 @@ func (a *App) checkHost(x sshlink.Host) {
 			switch {
 			case errors.As(err, &changed):
 				a.edit.check = locales.DeviceCheckMismatch
+				a.edit.checkFailed = true
 				a.edit.changedKey = changed.Seen
 				a.edit.trusting = true
 			case err != nil:
 				a.edit.check = func() string { return locales.DeviceCheckFailed(sshlink.Describe(err)) }
+				a.edit.checkFailed = true
 			default:
 				a.edit.check = func() string { return locales.DeviceCheckOk(f.Summary()) }
+				a.edit.checkFailed = false
 				if current, ok := a.hub.Host(x.ID); ok && (f.Home != current.Home || f.Hostname != current.Hostname) {
 					a.save(refreshed(current, f))
 				}
@@ -479,6 +487,7 @@ func (a *App) deviceDialogs(x sshlink.Host) {
 				key := e.changedKey
 				a.updateHost(x.ID, func(h *sshlink.Host) { h.HostKey = key })
 				e.check = locales.DeviceTrusted
+				e.checkFailed = false
 			}})
 		ui.OnCleanup(func() { e.changedKey = "" })
 	})

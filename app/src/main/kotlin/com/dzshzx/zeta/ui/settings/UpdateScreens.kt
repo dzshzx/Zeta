@@ -17,19 +17,19 @@ import com.dzshzx.zeta.core.update.UpdateStep
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
-import com.dzshzx.zeta.ui.components.miuix.CapsuleLook
+import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.components.miuix.ProgressCapsule
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -146,6 +146,8 @@ private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
     val manifest = available.manifest
     val step = available.step
     val size = formatBytes(manifest.size)
+    val fraction =
+        if (step is UpdateStep.Downloading) downloadFraction(step.done, manifest.size) else 0f
     val summary =
         when (step) {
             UpdateStep.Ready,
@@ -158,7 +160,10 @@ private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
                             ?.let { Strings.updatePublished(it) },
                     )
                     .joinToString(" · ")
-            is UpdateStep.Downloading -> Strings.updateDownloading(formatBytes(step.done), size)
+            is UpdateStep.Downloading -> {
+                val percent = (fraction * 100).toInt()
+                "${Strings.updateDownloading(formatBytes(step.done), size)} · $percent%"
+            }
             UpdateStep.Verifying -> Strings.updateVerifying()
             UpdateStep.WaitingIdle -> Strings.updateWaitingIdle()
             UpdateStep.NeedsPermission -> Strings.updateNeedsPermission()
@@ -166,47 +171,56 @@ private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
             is UpdateStep.Installing ->
                 if (step.root) Strings.updateInstallingRoot() else Strings.updateInstallingSystem()
         }
-    val (label, look, progress) = capsule(step, manifest.size)
-    val onCapsuleClick: (() -> Unit)? =
-        when (step) {
-            UpdateStep.Ready -> ({ updates.start() })
-            is UpdateStep.Failed -> ({
-                    if (step.retryable) updates.start()
-                    else openLink(context, ZetaInfo.releaseUrl(manifest.versionName))
-                })
-            is UpdateStep.Downloading,
-            UpdateStep.WaitingIdle -> ({ updates.cancel() })
-            UpdateStep.Downloaded -> ({ updates.installNow() })
-            UpdateStep.NeedsPermission -> ({
-                    if (UpdateInstaller.canRequestInstalls(context)) updates.installNow()
-                    else UpdateInstaller.openInstallPermission(context)
-                })
-            UpdateStep.Verifying,
-            is UpdateStep.Installing -> null
-        }
     BasicComponent(
         title = "Zeta ${manifest.versionName}",
         summary = summary,
-        endActions = { ProgressCapsule(label, look, progress, onCapsuleClick) },
+        endActions = {
+            when (step) {
+                UpdateStep.Ready ->
+                    ActionPill(
+                        text = Strings.updateActionUpdate(),
+                        primary = true,
+                        onClick = updates::start,
+                    )
+                is UpdateStep.Downloading,
+                UpdateStep.WaitingIdle ->
+                    ActionPill(text = Strings.commonCancel(), onClick = updates::cancel)
+                UpdateStep.Verifying,
+                is UpdateStep.Installing -> LoadingSpinner()
+                UpdateStep.NeedsPermission ->
+                    ActionPill(
+                        text = Strings.updateActionAllow(),
+                        primary = true,
+                        onClick = {
+                            if (UpdateInstaller.canRequestInstalls(context)) updates.installNow()
+                            else UpdateInstaller.openInstallPermission(context)
+                        },
+                    )
+                UpdateStep.Downloaded ->
+                    ActionPill(
+                        text = Strings.updateActionInstall(),
+                        primary = true,
+                        onClick = updates::installNow,
+                    )
+                is UpdateStep.Failed ->
+                    ActionPill(
+                        text =
+                            if (step.retryable) Strings.commonRetry()
+                            else Strings.updateActionReleasePage(),
+                        primary = true,
+                        onClick = {
+                            if (step.retryable) updates.start()
+                            else openLink(context, ZetaInfo.releaseUrl(manifest.versionName))
+                        },
+                    )
+            }
+        },
+        bottomAction =
+            if (step is UpdateStep.Downloading) {
+                { LinearProgressIndicator(progress = { fraction }) }
+            } else null,
     )
 }
 
-internal fun capsule(step: UpdateStep, size: Long): Triple<String, CapsuleLook, Float> =
-    when (step) {
-        UpdateStep.Ready -> Triple(Strings.updateActionUpdate(), CapsuleLook.Idle, 0f)
-        is UpdateStep.Downloading -> {
-            val fraction = if (size > 0L) (step.done.toFloat() / size).coerceIn(0f, 1f) else 0f
-            Triple("${(fraction * 100).toInt()}%", CapsuleLook.Loading, fraction)
-        }
-        UpdateStep.Verifying -> Triple(Strings.updateActionVerify(), CapsuleLook.Loading, 1f)
-        UpdateStep.WaitingIdle -> Triple(Strings.commonCancel(), CapsuleLook.Idle, 0f)
-        UpdateStep.NeedsPermission -> Triple(Strings.updateActionAllow(), CapsuleLook.Idle, 0f)
-        UpdateStep.Downloaded -> Triple(Strings.updateActionInstall(), CapsuleLook.Idle, 0f)
-        is UpdateStep.Installing -> Triple(Strings.updateActionInstall(), CapsuleLook.Loading, 1f)
-        is UpdateStep.Failed ->
-            Triple(
-                if (step.retryable) Strings.commonRetry() else Strings.updateActionReleasePage(),
-                CapsuleLook.Idle,
-                0f,
-            )
-    }
+internal fun downloadFraction(done: Long, size: Long): Float =
+    if (size > 0L) (done.toFloat() / size).coerceIn(0f, 1f) else 0f

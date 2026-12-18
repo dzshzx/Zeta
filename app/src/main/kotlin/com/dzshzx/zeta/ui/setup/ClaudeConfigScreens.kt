@@ -788,8 +788,7 @@ private fun SaveBar(
                         onClick = onDiscard,
                     )
                     ActionPill(
-                        text =
-                            if (saving) Strings.setupClaudeSaving() else Strings.setupClaudeSave(),
+                        text = Strings.setupClaudeSave(),
                         enabled = !overLimit,
                         loading = saving,
                         primary = true,

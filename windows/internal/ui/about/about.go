@@ -2,6 +2,7 @@
 package about
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/dzshzx/Zeta/hub/appversion"
@@ -105,9 +106,15 @@ func (p *Page) aboutSection(st update.Status) {
 }
 
 func (p *Page) checkRow(l *widget.List, st update.Status) {
-	row := widget.Row{Title: locales.AboutCheck(), End: func() { checkResult(st) }}
+	k := widget.Of()
+	row := widget.Row{
+		Title: locales.AboutCheck(),
+		Arrow: st.Phase == update.Idle,
+		End:   func() { checkResult(st) },
+	}
 	if st.Phase == update.CheckFailed {
-		row.Summary = st.Reason
+		row.Summary = cmp.Or(st.Reason, locales.AboutCheckFailed())
+		row.SummaryColor = widget.StatusTextColor(k, widget.StatusError)
 	}
 	if st.Phase != update.Checking && st.Phase != update.Available {
 		row.OnClick = p.Updates.Check
@@ -122,14 +129,13 @@ func checkResult(st update.Status) {
 	}
 	switch st.Phase {
 	case update.Checking:
-		widget.Spinner().Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
-		value(locales.AboutChecking(), k.Tertiary)
+		widget.Spinner().Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS)).Label(locales.AboutChecking())
 	case update.UpToDate:
-		value(locales.AboutUpToDate(), k.Tertiary)
+		value(locales.AboutUpToDate(), widget.StatusTextColor(k, widget.StatusNeutral))
 	case update.CheckFailed:
-		value(locales.AboutCheckFailed(), k.Error)
+		value(locales.CommonRetry(), widget.StatusTextColor(k, widget.StatusNeutral))
 	case update.Available:
-		value(locales.AboutAvailable(st.Manifest.VersionName), k.PrimaryText)
+		value(locales.AboutAvailable(st.Manifest.VersionName), widget.StatusTextColor(k, widget.StatusRunning))
 	}
 }
 

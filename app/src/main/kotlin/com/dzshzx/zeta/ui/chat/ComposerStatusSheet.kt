@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,7 +28,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,6 +44,7 @@ import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.AgentEmptyActiveNote
 import com.dzshzx.zeta.ui.components.AgentListRow
 import com.dzshzx.zeta.ui.components.AgentRowTextInset
 import com.dzshzx.zeta.ui.components.AgentSectionTitle
@@ -58,6 +57,7 @@ import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TabContent
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.agentGroupedRowStatus
 import com.dzshzx.zeta.ui.components.agentTimeText
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
@@ -79,6 +79,7 @@ import com.dzshzx.zeta.ui.tasks.agentNodeTextTone
 import com.dzshzx.zeta.ui.tasks.extraBackgroundTasks
 import com.dzshzx.zeta.ui.tasks.hubBoardTone
 import com.dzshzx.zeta.ui.tasks.taskStateTone
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -106,6 +107,9 @@ internal data class AgentTiming(
     val startedAt: Long,
     val endedAt: Long,
     val completed: Boolean,
+    val statusCode: String = "",
+    val stopping: Boolean = false,
+    val killed: Boolean = false,
 )
 
 @Immutable
@@ -285,20 +289,30 @@ private fun SheetTodoRow(entry: TodoEntry, showDivider: Boolean) {
             modifier = Modifier.fillMaxWidth().then(rowBg).padding(CardRowPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TodoRowStatusMark(entry.status, completed)
+            TodoRowStatusMark(entry.status)
             Spacer(Modifier.width(12.dp))
             TodoRowLabel(entry, inProgress, completed, Modifier.weight(1f))
-            if (inProgress) TodoInProgressTag()
         }
     }
 }
 
 @Composable
-private fun TodoRowStatusMark(status: TodoStatus, completed: Boolean) {
+private fun TodoRowStatusMark(status: TodoStatus) {
+    val description =
+        when (status) {
+            TodoStatus.Completed -> Strings.chatDone()
+            TodoStatus.InProgress -> Strings.chatStatusTodoInProgress()
+            TodoStatus.Pending -> null
+        }
     StatusMark(
         kind = todoMark(status),
         size = StatusMarkSize.Regular,
-        modifier = Modifier.semantics { if (completed) contentDescription = Strings.chatDone() },
+        modifier =
+            if (description != null) {
+                Modifier.semantics { contentDescription = description }
+            } else {
+                Modifier
+            },
     )
 }
 
@@ -328,19 +342,6 @@ private fun TodoRowLabel(
             ),
         color = if (completed) colors.onSurfaceVariantSummary else colors.onBackground,
         modifier = modifier,
-    )
-}
-
-@Composable
-private fun TodoInProgressTag() {
-    Text(
-        text = Strings.chatStatusTodoInProgress(),
-        style = MiuixTheme.textStyles.footnote2,
-        fontWeight = ZetaFontWeight.Label,
-        color = statusTextColor(StatusTone.Running),
-        maxLines = 1,
-        softWrap = false,
-        modifier = Modifier.padding(start = 8.dp),
     )
 }
 
@@ -507,6 +508,8 @@ private fun agentRootRow(root: ChatAgentTreeRoot): SheetRow {
                 root.startedAt,
                 root.endedAt,
                 root.status == "completed",
+                statusCode = root.status,
+                killed = root.killed,
             ),
     )
 }
@@ -517,9 +520,7 @@ private fun agentTaskRow(task: BackgroundTask): SheetRow {
     return SheetRow(
         title = title,
         detail =
-            if (task.stopping) Strings.tasksStopping()
-            else if (task.running)
-                task.progress.orEmpty().singleLine().takeIf { it != title }.orEmpty()
+            if (task.running) task.progress.orEmpty().singleLine().takeIf { it != title }.orEmpty()
             else "",
         status = TaskLabels.state(task),
         statusTone = tone,
@@ -534,6 +535,8 @@ private fun agentTaskRow(task: BackgroundTask): SheetRow {
                 task.startedAt,
                 task.endedAt ?: 0,
                 task.state == TaskState.Completed,
+                statusCode = task.state.name.lowercase(),
+                stopping = task.stopping,
             ),
     )
 }
@@ -588,32 +591,31 @@ private fun AgentGroup(
     val colors = MiuixTheme.colorScheme
     AgentSectionTitle(active, rows.size, rows.count { it.agent?.waiting == true })
     if (rows.isEmpty()) {
-        Text(
-            Strings.subagentsNoActive(),
-            style = MiuixTheme.textStyles.body2,
-            color = colors.onSurfaceVariantSummary,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
+        AgentEmptyActiveNote()
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         rows.take(limit).forEach { row ->
             val a = requireNotNull(row.agent)
             val time = agentTimeText(a.startedAt, a.endedAt, active)
             val status =
-                when {
-                    a.waiting -> Strings.agentTreeStatusWaiting()
-                    row.statusTone == StatusTone.Error || row.statusTone == StatusTone.Warning ->
-                        row.status
-                    !active && (!a.completed || time.isBlank()) -> row.status
-                    else -> ""
-                }
+                agentGroupedRowStatus(
+                    activeGroup = active,
+                    statusCode = a.statusCode,
+                    statusText = row.status,
+                    ongoing = active,
+                    waiting = a.waiting,
+                    stopping = a.stopping,
+                    killed = a.killed,
+                    hasAlert =
+                        row.statusTone == StatusTone.Error || row.statusTone == StatusTone.Warning,
+                )
             AgentListRow(
                 id = a.id,
                 title = row.title,
-                preview = row.detail.ifBlank { if (row.breathing) Strings.chatWorking() else "" },
+                preview = row.detail,
                 trailing = time,
                 status = status,
-                statusTone = row.statusTone,
+                statusTone = row.statusTone.takeUnless { it == StatusTone.Success },
                 onClick = { onOpen(row.target) },
             )
         }
@@ -676,7 +678,7 @@ private fun tasksCard(tasks: List<BackgroundTask>): SheetCard {
         kind = SheetCardKind.Tasks,
         title = Strings.tasksTitle(),
         subtitle = subtitle,
-        dotTone = StatusTone.Error.takeIf { failed > 0 },
+        dotTone = StatusTone.Error.takeIf { failed > 0 } ?: StatusTone.Neutral.takeIf { collapsed },
         rowTarget = SheetTarget.TasksPanel.takeIf { collapsed },
         rows =
             running.map { task ->
@@ -684,7 +686,7 @@ private fun tasksCard(tasks: List<BackgroundTask>): SheetCard {
                 SheetRow(
                     title = TaskLabels.title(task),
                     detail = TaskLabels.kind(task),
-                    status = TaskLabels.state(task),
+                    status = if (task.stopping) Strings.tasksStopping() else "",
                     statusTone = tone,
                     dotTone = StatusTone.Running,
                     breathing = true,
@@ -718,66 +720,57 @@ private fun screenCard(screen: SheetScreen): SheetCard =
 private fun sheetCardTitleStyle() =
     MiuixTheme.textStyles.body1.copy(fontSize = 16.sp, fontWeight = ZetaFontWeight.SectionTitle)
 
-/** 状态页里整行跳转的入口。没有目标时只展示标题，行尾不留箭头。 */
-@Composable
-private fun SheetNavigationRow(
-    onClick: (() -> Unit)?,
-    dividerStart: Dp? = null,
-    padding: PaddingValues = CardRowPadding,
-    content: @Composable RowScope.() -> Unit,
-) {
-    if (dividerStart != null)
-        PanelRowDivider(startIndent = dividerStart, endIndent = CardRowHorizontalPadding)
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
-                .padding(padding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        content()
-        if (onClick != null) RowArrow()
-    }
-}
-
 @Composable
 private fun SheetCardView(card: SheetCard, onOpen: (SheetTarget) -> Unit) {
     val colors = MiuixTheme.colorScheme
+    val headerClick = card.rowTarget?.let { target -> { onOpen(target) } }
     GlassSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
-        SheetNavigationRow(onClick = card.rowTarget?.let { target -> { onOpen(target) } }) {
-            card.dotTone?.let { tone ->
-                StatusDot(tone = tone, breathing = tone == StatusTone.Running)
-                Spacer(Modifier.width(10.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = card.title,
-                    style = sheetCardTitleStyle(),
-                    color = colors.onBackground,
+        BasicComponent(
+            startAction =
+                card.dotTone?.let { tone ->
+                    { StatusDot(tone = tone, breathing = tone == StatusTone.Running) }
+                },
+            endActions = headerClick?.let { { RowArrow() } },
+            insideMargin = CardRowPadding,
+            onClick = headerClick,
+        ) {
+            Text(
+                text = card.title,
+                style = sheetCardTitleStyle(),
+                color = colors.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (card.subtitle.isNotBlank()) {
+                SmallNote(
+                    card.subtitle,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                if (card.subtitle.isNotBlank()) {
-                    SmallNote(
-                        card.subtitle,
-                        maxLines = 1,
-                    )
-                }
             }
         }
-        card.rows.forEach { row -> SheetRowView(row = row, onClick = { onOpen(row.target) }) }
+        card.rows.forEach { row ->
+            PanelRowDivider(
+                startIndent = CardRowHorizontalPadding + 18.dp,
+                endIndent = CardRowHorizontalPadding,
+            )
+            SheetRowView(row = row, onClick = { onOpen(row.target) })
+        }
         val footerTarget = card.footerTarget
         if (card.footer != null && footerTarget != null) {
-            SheetNavigationRow(
+            PanelRowDivider(
+                startIndent = CardRowHorizontalPadding,
+                endIndent = CardRowHorizontalPadding,
+            )
+            BasicComponent(
+                endActions = { RowArrow() },
+                insideMargin = CardRowPadding,
                 onClick = { onOpen(footerTarget) },
-                dividerStart = CardRowHorizontalPadding,
             ) {
                 Text(
                     text = card.footer,
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = ZetaFontWeight.Action,
                     color = statusTextColor(StatusTone.Running),
-                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -787,38 +780,37 @@ private fun SheetCardView(card: SheetCard, onOpen: (SheetTarget) -> Unit) {
 @Composable
 private fun SheetRowView(row: SheetRow, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    SheetNavigationRow(
-        onClick = onClick,
-        dividerStart = CardRowHorizontalPadding + 18.dp,
-        padding = PaddingValues(horizontal = CardRowHorizontalPadding, vertical = 11.dp),
-    ) {
-        StatusDot(tone = row.dotTone, breathing = row.breathing)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = row.title,
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = ZetaFontWeight.ItemTitle,
-                color = colors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (row.detail.isNotBlank()) {
-                SmallNote(
-                    row.detail,
+    BasicComponent(
+        startAction = { StatusDot(tone = row.dotTone, breathing = row.breathing) },
+        endActions = {
+            if (row.status.isNotBlank()) {
+                Text(
+                    text = row.status,
+                    style = MiuixTheme.textStyles.footnote1,
+                    fontWeight = ZetaFontWeight.Label,
+                    color = statusTextColor(row.statusTone),
                     maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(end = 4.dp),
                 )
             }
-        }
-        if (row.status.isNotBlank()) {
-            Text(
-                text = row.status,
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = ZetaFontWeight.Label,
-                color = statusTextColor(row.statusTone),
+            RowArrow()
+        },
+        insideMargin = PaddingValues(horizontal = CardRowHorizontalPadding, vertical = 11.dp),
+        onClick = onClick,
+    ) {
+        Text(
+            text = row.title,
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = ZetaFontWeight.ItemTitle,
+            color = colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (row.detail.isNotBlank()) {
+            SmallNote(
+                row.detail,
                 maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.padding(start = 8.dp, end = 4.dp),
             )
         }
     }

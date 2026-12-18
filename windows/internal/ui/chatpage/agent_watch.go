@@ -55,6 +55,21 @@ func (a *Page) syncAgentWatch(p *chatPane) {
 	a.applyAgentWatch(id, feed)
 }
 
+func (a *Page) retryAgentWatch(p *chatPane, v *subagentView) {
+	if p == nil || v == nil {
+		return
+	}
+	v.failed = ""
+	if feed := a.agentFeeds[p.convID]; feed != nil && feed.owner == p.src.Conv && feed.desired == v {
+		if !feed.pending {
+			feed.active = ""
+			a.applyAgentWatch(p.convID, feed)
+		}
+		return
+	}
+	a.syncAgentWatch(p)
+}
+
 func (a *Page) applyAgentWatch(id string, feed *agentFeed) {
 	if feed.pending {
 		return

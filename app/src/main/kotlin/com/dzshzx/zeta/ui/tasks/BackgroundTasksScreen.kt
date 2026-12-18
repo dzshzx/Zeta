@@ -39,6 +39,7 @@ import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.agentGroupedRowStatus
 import com.dzshzx.zeta.ui.components.agentTimeText
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
@@ -451,12 +452,16 @@ private fun BackgroundAgentGroup(
         tasks.forEach { task ->
             key(task.id) {
                 val time = agentTimeText(task.startedAt, task.endedAt ?: 0, active)
+                val tone = taskStateTone(task.state)
                 val status =
-                    when {
-                        task.stopping || time.isBlank() -> TaskLabels.state(task)
-                        active || task.state == TaskState.Completed -> ""
-                        else -> TaskLabels.state(task)
-                    }
+                    agentGroupedRowStatus(
+                        activeGroup = active,
+                        statusCode = task.state.name.lowercase(),
+                        statusText = TaskLabels.state(task),
+                        ongoing = active,
+                        stopping = task.stopping,
+                        hasAlert = tone == StatusTone.Error || tone == StatusTone.Warning,
+                    )
                 AgentListRow(
                     id = task.toolUseId?.ifBlank { null } ?: task.id,
                     title = TaskLabels.title(task),
@@ -467,7 +472,7 @@ private fun BackgroundAgentGroup(
                     trailing = time,
                     modifier = Modifier.padding(vertical = 2.dp),
                     status = status,
-                    statusTone = taskStateTone(task.state),
+                    statusTone = tone.takeUnless { it == StatusTone.Success },
                     onClick = { onOpen(task) },
                 )
             }
@@ -496,7 +501,14 @@ private fun TaskPage(
     )
 }
 
-@Composable private fun elapsedNow(task: BackgroundTask): Long = task.endedAt ?: rememberNow()
+@Composable
+private fun rememberTaskElapsedNow(task: BackgroundTask): () -> Long {
+    val fixed = task.endedAt
+    if (fixed != null) return { fixed }
+    if (!TaskLabels.hasElapsed(task)) return { 0L }
+    val now = rememberNow()
+    return { now }
+}
 
 @Composable
 private fun TaskRow(task: BackgroundTask, onClick: () -> Unit) {
@@ -504,11 +516,12 @@ private fun TaskRow(task: BackgroundTask, onClick: () -> Unit) {
         remember(task.description, task.command, task.kind, task.agentType, task.type) {
             TaskLabels.title(task)
         }
+    val now = rememberTaskElapsedNow(task)
     ListRow(
         title = title,
         summary = TaskLabels.kind(task),
         summaryMaxLines = 1,
-        meta = TaskLabels.elapsed(task, elapsedNow(task)),
+        meta = TaskLabels.elapsedOrNull(task, now),
         endText = TaskLabels.state(task),
         endTextColor = taskStateColor(task.state),
         onClick = onClick,
@@ -517,9 +530,11 @@ private fun TaskRow(task: BackgroundTask, onClick: () -> Unit) {
 
 @Composable
 internal fun ElapsedRow(task: BackgroundTask) {
+    if (!TaskLabels.hasElapsed(task)) return
+    val now = rememberTaskElapsedNow(task)()
     ValueRow(
         if (task.running) Strings.tasksElapsedRunning() else Strings.tasksElapsedTook(),
-        formatElapsed(task.elapsedMs(elapsedNow(task))),
+        formatElapsed(task.elapsedMs(now)),
     )
 }
 
@@ -600,7 +615,9 @@ private fun TaskInfoGroup(
                 color = taskStateColor(task.state),
             )
         }
-        item(key = "elapsed") { ElapsedRow(task) }
+        if (TaskLabels.hasElapsed(task)) {
+            item(key = "elapsed") { ElapsedRow(task) }
+        }
         if (task.kind == TaskKind.Agent) agentItems(task)
         item(key = "conversation") {
             ValuePickerRow(Strings.tasksConversation(), conversation.label(), onOpenConversation)

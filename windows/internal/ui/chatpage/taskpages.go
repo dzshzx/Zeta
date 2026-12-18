@@ -305,7 +305,6 @@ func (a *Page) chatTasksBody(p *chatPane, groupTitle string) (running bool) {
 // taskRows 是一个对话的后台任务，一行一个，点一个看详情（这个对话的列表页和后台任务面板共用）；返回有没有在跑的。
 // 子代理单独在 agentPanelList 中列出。
 func (a *Page) taskRows(l *widget.List, p *chatPane, list []tasks.Task) (running bool) {
-	k := widget.Of()
 	now := a.now().UnixMilli()
 	for _, t := range list {
 		running = running || t.Running()
@@ -317,7 +316,7 @@ func (a *Page) taskRows(l *widget.List, p *chatPane, list []tasks.Task) (running
 			SummaryMaxLines: 2,
 			Arrow:           true,
 			End: func() {
-				ui.Text(state).Style(style.FontSize(widget.SizeBodyS), style.TextColor(widget.StatusTextColor(k, stateTone)), style.SingleLine(true), style.NoShrink(true))
+				widget.StatusText(state, stateTone)
 			},
 			OnClick: func() { a.openTask(p, t) },
 		}

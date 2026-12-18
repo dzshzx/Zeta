@@ -217,7 +217,10 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 		})
 	}
 	l.Footer = func() {
-		ui.Show(func() bool { return current().State == sessionproto.SubagentRunning }, func() { working().Style(style.Padding(10, 0, 14, 0)) })
+		ui.Show(func() bool {
+			s := current()
+			return s.State == sessionproto.SubagentRunning && !subagentTailProducing(s.Items)
+		}, func() { working().Style(style.Padding(10, 0, 14, 0)) })
 	}
 	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Background(widget.Of().Window)).Children(func() {
 		type headerKey struct {
@@ -259,7 +262,7 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 				return status{s.State, s.Failure, v.failed != ""}
 			}, func() {
 				if v.failed == "" {
-					noSteps(current())
+					a.noSteps(p, v, current())
 				}
 			})
 		})
@@ -423,24 +426,45 @@ func promptBlock(v *subagentView, prompt string) {
 	})
 }
 
-func noSteps(s chat.Subagent) {
-	if s.State == sessionproto.SubagentRunning {
+func subagentTailProducing(list []items.Item) bool {
+	if len(list) == 0 {
+		return false
+	}
+	last := list[len(list)-1]
+	switch last.Kind {
+	case items.Answer, items.Thought:
+		return last.Streaming
+	case items.Work:
+		running, _ := items.LastRunningStep(last.Steps)
+		return running != nil
+	}
+	return false
+}
+
+func (a *Page) noSteps(p *chatPane, v *subagentView, s chat.Subagent) {
+	switch s.State {
+	case sessionproto.SubagentRunning:
 		working().Style(style.Padding(10, 0, 14, 0))
 		return
-	}
-	text := noStepsText(s)
-	if s.State == sessionproto.SubagentReadFailed {
-		widget.Group("", "", func(l *widget.List) { widget.ErrorRow(l, text, "", nil) })
+	case sessionproto.SubagentLoading, "":
+		widget.Group("", "", func(l *widget.List) {
+			widget.LoadingRow(l, locales.SubagentStateLoading())
+		})
+		return
+	case sessionproto.SubagentReadFailed:
+		widget.Group("", "", func(l *widget.List) {
+			widget.ErrorRow(l, locales.SubagentStateReadFailed(), s.Failure, func() { a.retryAgentWatch(p, v) })
+		})
 		return
 	}
-	if text != "" {
+	if text := noStepsText(s); text != "" {
 		widget.Footnote(text).Style(style.Padding(10, 0))
 	}
 }
 
 func working() ui.Element {
-	return ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-		widget.Spinner().Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
-		ui.Text(locales.SubagentWorking()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(widget.Of().Secondary))
+	k := widget.Of()
+	return ui.Row().Style(style.Align(style.Center)).Children(func() {
+		widget.SpinnerColored(widget.StatusColor(k, widget.StatusRunning)).Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS)).Label(locales.SubagentWorking())
 	})
 }
