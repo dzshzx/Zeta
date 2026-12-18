@@ -80,7 +80,7 @@ class BrowserPageTest {
         val text = BrowserPage.render(BrowserPage.parseSnapshot(sample))
         val lines = text.lines()
         assertEquals("「Example Domain」 https://example.com/a", lines[0])
-        assertEquals("视口 412×800（CSS 像素）；页面高 2000，看到的是 0–800，下面还有 1200", lines[1])
+        assertEquals("视口 412×800（CSS 像素，桌面版布局）；页面高 2000，看到的是 0–800，下面还有 1200", lines[1])
         val i4 = lines.indexOfFirst { it.startsWith("[4]") }
         val i5 = lines.indexOfFirst { it.startsWith("[5]") }
         val i3 = lines.indexOfFirst { it.startsWith("[3]") }
@@ -154,9 +154,9 @@ class BrowserPageTest {
                     ),
                 )
                 .lines()[1]
-        assertEquals("视口 400×800（CSS 像素）；页面高 2400，看到的是 640–1440，下面还有 960", at(640))
-        assertEquals("视口 400×800（CSS 像素）；页面高 2400，看到的是 1600–2400，已到底", at(1600))
-        assertEquals("视口 400×800（CSS 像素），整页都在视口里", at(0, height = 500))
+        assertEquals("视口 400×800（CSS 像素，桌面版布局）；页面高 2400，看到的是 640–1440，下面还有 960", at(640))
+        assertEquals("视口 400×800（CSS 像素，桌面版布局）；页面高 2400，看到的是 1600–2400，已到底", at(1600))
+        assertEquals("视口 400×800（CSS 像素，桌面版布局），整页都在视口里", at(0, height = 500))
         val short =
             BrowserPage.render(
                 PageSnapshot(
@@ -268,6 +268,12 @@ class BrowserPageTest {
         )
         assertNotNull(parse("""{"action":"type","element":2}""").second)
         assertEquals("", parse("""{"action":"type","element":2,"text":""}""").first!!.text)
+        assertEquals(
+            BrowserLayout.Mobile,
+            parse("""{"action":"open","url":"example.com","layout":"mobile"}""").first!!.layout,
+        )
+        assertNotNull(parse("""{"action":"reload","layout":"tablet"}""").second)
+        assertNotNull(parse("""{"action":"click","element":2,"layout":"mobile"}""").second)
         assertNotNull(parse("""{"action":"scroll","direction":"left"}""").second)
         assertEquals("down", parse("""{"action":"scroll"}""").first!!.direction)
         assertEquals(0, parse("""{"action":"read","offset":-5}""").first!!.offset)

@@ -185,6 +185,7 @@ object SettingsBackupCore {
             boolSpec("autoReadAnswers", default = false),
             boolSpec("phoneTools", default = true),
             boolSpec("backgroundScreen", default = true),
+            boolSpec("browserDesktop", default = true),
             boolSpec("accessibilityGuard", default = true),
             optionalSpec("assistantHarness") { v -> choice(v, Harnesses.ALL) },
             optionalSpec("assistantModel", ::modelName),

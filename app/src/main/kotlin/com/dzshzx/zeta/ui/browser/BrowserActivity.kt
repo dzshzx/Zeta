@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.browser
 
 import android.annotation.SuppressLint
+import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -10,15 +11,20 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -30,10 +36,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -45,20 +52,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -67,6 +76,7 @@ import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.browser.AgentBrowser
+import com.dzshzx.zeta.phone.browser.BrowserLayout
 import com.dzshzx.zeta.phone.browser.BrowserUrls
 import com.dzshzx.zeta.ui.app.SystemBarsFollowTheme
 import com.dzshzx.zeta.ui.app.ZetaWindowRoot
@@ -75,31 +85,22 @@ import com.dzshzx.zeta.ui.components.FloatingOverlayVisibility
 import com.dzshzx.zeta.ui.components.FloatingShadowBleed
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
-import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
-import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
-import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
-import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
-import com.dzshzx.zeta.ui.components.miuix.PageTopBar
-import com.dzshzx.zeta.ui.components.miuix.TextField
-import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
+import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
-import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -190,13 +191,15 @@ internal fun BrowserScreen(
                 editing = editing,
                 host = host,
                 address = address,
-                secure = url.startsWith("https://"),
+                url = url,
+                canGoBack = canGoBack,
+                onGoBack = onGoBack,
+                onExit = onExit,
                 onStartEdit = { editing = true },
                 onAddressChange = { address = it },
                 onGo = ::go,
                 onCancelEdit = ::cancelEdit,
-                onExit = onExit,
-                onClearData = { confirmClear = true },
+                menu = browserMenu(url, onClearData = { confirmClear = true }, onExit = onExit),
             )
         },
     ) { innerPadding ->
@@ -206,7 +209,8 @@ internal fun BrowserScreen(
                     Modifier.fillMaxSize()
                         .padding(top = innerPadding.calculateTopPadding())
                         .windowInsetsPadding(
-                            barSafeInsets().only(WindowInsetsSides.Horizontal),
+                            barSafeInsets()
+                                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                         )
                         .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom)),
             )
@@ -218,10 +222,13 @@ internal fun BrowserScreen(
                 shadowBleed = PaddingValues(top = FloatingShadowBleed),
                 label = "browser-bottom-overlay",
             ) {
-                BrowserBottomOverlay(
-                    canGoBack = canGoBack,
-                    onGoBack = onGoBack,
-                    url = url,
+                StatusPill(
+                    Modifier.windowInsetsPadding(
+                            barSafeInsets()
+                                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                        )
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 10.dp),
                 )
             }
             ConfirmDialog(
@@ -242,136 +249,190 @@ internal fun BrowserScreen(
     }
 }
 
+/** 一行放下：后退、前进｜地址｜刷新、更多。编辑地址时两边的按钮收起，地址框占满。 */
 @Composable
-private fun BrowserTopBar(
+internal fun BrowserTopBar(
     editing: Boolean,
     host: String,
     address: TextFieldValue,
-    secure: Boolean,
+    url: String,
+    canGoBack: Boolean,
+    onGoBack: () -> Unit,
+    onExit: () -> Unit,
     onStartEdit: () -> Unit,
     onAddressChange: (TextFieldValue) -> Unit,
     onGo: () -> Unit,
     onCancelEdit: () -> Unit,
-    onExit: () -> Unit,
-    onClearData: () -> Unit,
+    menu: List<MenuEntry>,
 ) {
-    PageTopBar(
-        title = "",
-        isContentScrolled = true,
-        centeredTitle = true,
-        navigationIcon = {
-            IconActionButton(
-                icon = MiuixSymbolIcons.Close1,
-                contentDescription = Strings.browserClose(),
-                onClick = if (editing) onCancelEdit else onExit,
-            )
-        },
-        actions = {
-            TopBarMoreMenu(
-                listOf(
-                    MenuEntry(
-                        items =
-                            listOf(
-                                MenuItem(
-                                    text = Strings.browserClearData(),
-                                    onClick = onClearData,
-                                ),
-                            ),
-                    ),
-                ),
-            )
-        },
-        bottomContent = {
-            LoadingLine(visible = AgentBrowser.loading, progress = AgentBrowser.progress)
-        },
-        titleContent = {
-            BrowserAddressTitle(
+    Column(
+        Modifier.fillMaxWidth()
+            .background(MiuixTheme.colorScheme.surface)
+            .windowInsetsPadding(
+                barSafeInsets().only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BarSide(visible = !editing) {
+                FlatIconButton(
+                    icon = MiuixSymbolIcons.ChevronBackward,
+                    contentDescription =
+                        if (canGoBack) Strings.browserBack() else Strings.browserClose(),
+                    size = IconButtonSize.Large,
+                    onClick = if (canGoBack) onGoBack else onExit,
+                )
+                FlatIconButton(
+                    icon = MiuixSymbolIcons.ChevronForward,
+                    contentDescription = Strings.browserForward(),
+                    size = IconButtonSize.Large,
+                    enabled = AgentBrowser.canGoForward,
+                    onClick = AgentBrowser::forwardByUser,
+                )
+            }
+            AddressPill(
                 editing = editing,
                 host = host,
                 address = address,
-                secure = secure,
+                url = url,
                 onStartEdit = onStartEdit,
                 onAddressChange = onAddressChange,
                 onGo = onGo,
                 onCancelEdit = onCancelEdit,
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
             )
-        },
-    )
+            BarSide(visible = !editing) {
+                val loading = AgentBrowser.loading
+                FlatIconButton(
+                    icon = if (loading) MiuixSymbolIcons.Close1 else MiuixSymbolIcons.Refresh,
+                    contentDescription =
+                        if (loading) Strings.browserStop() else Strings.browserReload(),
+                    size = IconButtonSize.Large,
+                    enabled = AgentBrowser.hasPage(),
+                    onClick = AgentBrowser::reloadOrStopByUser,
+                )
+                RowMoreMenu(Strings.componentsMore(), menu)
+            }
+        }
+        LoadingLine(visible = AgentBrowser.loading, progress = AgentBrowser.progress)
+    }
 }
 
 @Composable
-private fun BrowserAddressTitle(
+private fun RowScope.BarSide(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + expandHorizontally(),
+        exit = fadeOut() + shrinkHorizontally(),
+    ) {
+        Row { content() }
+    }
+}
+
+/** 地址：平时只显示主机名，点一下换成整个网址来改。 */
+@Composable
+private fun AddressPill(
     editing: Boolean,
     host: String,
     address: TextFieldValue,
-    secure: Boolean,
+    url: String,
     onStartEdit: () -> Unit,
     onAddressChange: (TextFieldValue) -> Unit,
     onGo: () -> Unit,
     onCancelEdit: () -> Unit,
+    modifier: Modifier,
 ) {
-    if (editing) {
-        BrowserAddressInput(
-            address = address,
-            secure = secure,
-            onAddressChange = onAddressChange,
-            onGo = onGo,
-            onCancelEdit = onCancelEdit,
-        )
-        return
-    }
     val colors = MiuixTheme.colorScheme
-    val display = host.ifEmpty { Strings.browserAddressHint() }
-    Box(
+    val hint = Strings.browserAddressHint()
+    Row(
         modifier =
-            Modifier.fillMaxWidth()
+            modifier
+                .height(AddressHeight)
                 .clip(CircleShape)
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = Strings.browserAddressHint(),
-                    onClick = onStartEdit,
+                .background(colors.secondaryContainer)
+                .then(
+                    if (editing) Modifier
+                    else
+                        Modifier.clickable(
+                            role = Role.Button,
+                            onClickLabel = hint,
+                            onClick = onStartEdit,
+                        ),
                 )
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
+                .padding(start = 12.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = display,
-            style = MiuixTheme.textStyles.title3,
-            fontWeight = ZetaFontWeight.PageTitle,
-            color = if (host.isNotEmpty()) colors.onBackground else colors.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+        Icon(
+            imageVector =
+                if (url.startsWith("https://")) MiuixSymbolIcons.Lock else ZetaIcons.Globe,
+            contentDescription = null,
+            modifier = Modifier.size(15.dp),
+            tint = colors.onSurfaceVariantSummary,
         )
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (if (editing) address.text.isEmpty() else host.isEmpty()) {
+                AddressText(hint, colors.onSurfaceVariantSummary)
+            }
+            if (editing) AddressInput(address, onAddressChange, onGo, onCancelEdit)
+            else if (host.isNotEmpty()) AddressText(host, colors.onSurface)
+        }
+        // 放「前往」的地方一直留着，进出编辑时文字不跟着挪
+        Box(Modifier.size(IconButtonSize.Medium.box)) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = editing,
+                enter = fadeIn() + slideInHorizontally { it / 2 },
+                exit = fadeOut() + slideOutHorizontally { it / 2 },
+            ) {
+                FlatIconButton(
+                    icon = ZetaIcons.ArrowUp,
+                    contentDescription = Strings.browserGo(),
+                    size = IconButtonSize.Medium,
+                    iconModifier = Modifier.rotate(90f),
+                    enabled = address.text.isNotBlank(),
+                    onClick = onGo,
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun BrowserAddressInput(
+private fun AddressText(text: String, color: Color) =
+    Text(
+        text = text,
+        style = MiuixTheme.textStyles.body2,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+
+@Composable
+private fun AddressInput(
     address: TextFieldValue,
-    secure: Boolean,
     onAddressChange: (TextFieldValue) -> Unit,
     onGo: () -> Unit,
     onCancelEdit: () -> Unit,
 ) {
+    val colors = MiuixTheme.colorScheme
+    val label = Strings.browserAddressHint()
     val focusRequester = remember { FocusRequester() }
     var hadFocus by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
-    TextField(
+    BasicTextField(
         value = address,
         onValueChange = onAddressChange,
         modifier =
-            Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged { state ->
-                if (state.hasFocus) {
-                    hadFocus = true
-                } else if (hadFocus) {
-                    onCancelEdit()
-                }
-            },
-        label = Strings.browserAddressHint(),
-        compact = true,
-        leadingIcon = if (secure) MiuixSymbolIcons.Lock else ZetaIcons.Globe,
-        showClearButton = true,
+            Modifier.fillMaxWidth()
+                .semantics { contentDescription = label }
+                .focusRequester(focusRequester)
+                .onFocusChanged { state ->
+                    if (state.hasFocus) hadFocus = true else if (hadFocus) onCancelEdit()
+                },
+        textStyle = MiuixTheme.textStyles.body2.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.primary),
         singleLine = true,
         keyboardOptions =
             KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
@@ -379,88 +440,43 @@ private fun BrowserAddressInput(
     )
 }
 
-@Composable
-private fun BrowserBottomOverlay(canGoBack: Boolean, onGoBack: () -> Unit, url: String) {
-    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        StatusPill(Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp))
-        BrowserBottomBar(canGoBack = canGoBack, onGoBack = onGoBack, url = url)
-    }
-}
-
-internal const val BrowserBottomBarBackgroundTag = "browser_bottom_bar_background"
+private val BarHeight = 52.dp
+private val AddressHeight = 40.dp
 
 @Composable
-internal fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: String) {
-    val bottomSafe = barSafeInsets()
-    Box(Modifier.fillMaxWidth()) {
-        Box(
-            Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .testTag(BrowserBottomBarBackgroundTag)
-                .bottomBarSurface(),
-        ) {
-            Column {
-                Spacer(Modifier.height(BottomBarBandHeight))
-                Spacer(Modifier.windowInsetsBottomHeight(bottomSafe))
-            }
-        }
-        EdgeBarHost {
-            Row(
-                modifier =
-                    Modifier.align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .windowInsetsPadding(
-                            bottomSafe.only(
-                                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
-                            ),
-                        )
-                        .padding(
-                            horizontal = GlassTopAppBarDefaults.HorizontalPadding,
-                            vertical = BottomBarVerticalPadding,
-                        ),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconActionButton(
-                    icon = MiuixSymbolIcons.ChevronBackward,
-                    contentDescription = Strings.browserBack(),
-                    enabled = canGoBack,
-                    onClick = onGoBack,
-                )
-                BrowserActionPill(url = url)
-            }
-        }
-    }
-}
-
-@Composable
-private fun BrowserActionPill(url: String) {
+private fun browserMenu(
+    url: String,
+    onClearData: () -> Unit,
+    onExit: () -> Unit,
+): List<MenuEntry> {
     val context = LocalContext.current
-    val loading = AgentBrowser.loading
-    val hasPage = AgentBrowser.hasPage()
-    GlassActionPillGroup {
-        FlatIconButton(
-            icon = MiuixSymbolIcons.ChevronForward,
-            contentDescription = Strings.browserForward(),
-            size = IconButtonSize.Large,
-            enabled = AgentBrowser.canGoForward,
-            onClick = AgentBrowser::forwardByUser,
-        )
-        FlatIconButton(
-            icon = if (loading) MiuixSymbolIcons.Close1 else MiuixSymbolIcons.Refresh,
-            contentDescription = if (loading) Strings.browserStop() else Strings.browserReload(),
-            size = IconButtonSize.Large,
-            enabled = hasPage,
-            onClick = AgentBrowser::reloadOrStopByUser,
-        )
-        FlatIconButton(
-            icon = ZetaIcons.Globe,
-            contentDescription = Strings.browserViewInBrowser(),
-            size = IconButtonSize.Large,
-            enabled = hasPage && url.isNotBlank(),
-            onClick = { openExternalBrowser(context, url) },
-        )
-    }
+    val settings = ZetaRuntime.get(context.applicationContext as Application).settings
+    val desktop = AgentBrowser.layout == BrowserLayout.Desktop
+    return listOf(
+        MenuEntry(
+            listOf(
+                MenuItem(
+                    text = Strings.browserDesktopSite(),
+                    selected = desktop,
+                    onClick = {
+                        settings.browserDesktop = !desktop
+                        AgentBrowser.switchLayoutByUser(BrowserLayout.of(desktop = !desktop))
+                    },
+                ),
+                MenuItem(
+                    text = Strings.browserOpenExternal(),
+                    enabled = AgentBrowser.hasPage(),
+                    onClick = { openExternalBrowser(context, url) },
+                ),
+            ),
+        ),
+        MenuEntry(
+            listOf(
+                MenuItem(text = Strings.browserClearData(), onClick = onClearData),
+                MenuItem(text = Strings.browserClose(), onClick = onExit),
+            ),
+        ),
+    )
 }
 
 private fun openExternalBrowser(context: Context, url: String) {

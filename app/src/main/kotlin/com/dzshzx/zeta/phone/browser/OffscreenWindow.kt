@@ -23,12 +23,18 @@ private constructor(
     private val thread: HandlerThread,
     private val display: VirtualDisplay,
     private val presentation: Presentation,
+    val viewport: Viewport,
     /** 放 WebView 的容器。 */
     val container: FrameLayout,
 ) {
     /** 容器所在窗口的 Context（WebView 挂在这里时用它当 base context）。 */
     val context: Context
         get() = presentation.context
+
+    /** 停帧：虚拟屏没有地方送画面就当熄了，窗口里的东西不再画；[on] 为 false 时接着送。 */
+    fun freeze(on: Boolean) {
+        runCatching { display.surface = if (on) null else reader.surface }
+    }
 
     fun release() {
         runCatching { presentation.dismiss() }
@@ -38,8 +44,9 @@ private constructor(
     }
 
     companion object {
-        /** 建一块 [width]×[height]、[dpi] 的私有虚拟屏并在上面显示一个空窗口。建不成返回 null（调用方退回不挂窗口的做法）。 */
-        fun create(context: Context, width: Int, height: Int, dpi: Int): OffscreenWindow? {
+        /** 建一块 [viewport] 那么大的私有虚拟屏并在上面显示一个空窗口。建不成返回 null（调用方退回不挂窗口的做法）。 */
+        fun create(context: Context, viewport: Viewport): OffscreenWindow? {
+            val (width, height, dpi) = viewport
             val thread = HandlerThread("zeta-browser-frames").apply { start() }
             val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
             // 帧不用：来了就丢，免得缓冲区占满卡住合成
@@ -63,7 +70,7 @@ private constructor(
                 val container = FrameLayout(presentation.context)
                 presentation.setContentView(container)
                 presentation.show()
-                OffscreenWindow(reader, thread, display, presentation, container)
+                OffscreenWindow(reader, thread, display, presentation, viewport, container)
             } catch (_: Exception) {
                 runCatching { display?.release() }
                 reader.close()

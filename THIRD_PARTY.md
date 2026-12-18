@@ -348,6 +348,7 @@ Go 团队维护的加密库，zeta-hub 用它的 SSH 客户端直连远程主机
 | Saved State Compose | 1.5.0 | Apache-2.0 | `androidx.savedstate:savedstate-compose`<br>`androidx.savedstate:savedstate-compose-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | SavedState Kotlin Extensions | 1.5.0 | Apache-2.0 | `androidx.savedstate:savedstate-ktx` | https://cs.android.com/androidx/platform/frameworks/support |
 | VersionedParcelable | 1.1.1 | Apache-2.0 | `androidx.versionedparcelable:versionedparcelable` | http://source.android.com |
+| Webkit | 1.18.0 | Apache-2.0 | `androidx.webkit:webkit` | https://cs.android.com/androidx/platform/frameworks/support |
 | WindowManager | 1.5.0 | Apache-2.0 | `androidx.window:window` | https://cs.android.com/androidx/platform/frameworks/support |
 | WindowManager Core | 1.5.0 | Apache-2.0 | `androidx.window:window-core`<br>`androidx.window:window-core-android` | https://cs.android.com/androidx/platform/frameworks/support |
 

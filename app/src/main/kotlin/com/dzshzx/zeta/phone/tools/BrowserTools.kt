@@ -2,6 +2,7 @@ package com.dzshzx.zeta.phone.tools
 
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.browser.AgentBrowser
+import com.dzshzx.zeta.phone.browser.BrowserLayout
 import com.dzshzx.zeta.phone.browser.BrowserRequest
 import kotlinx.serialization.json.JsonObject
 
@@ -18,7 +19,8 @@ internal object BrowserTools : PhoneToolGroup {
                     "Use it instead of WebFetch when a page needs JavaScript, a login or interaction. Cookies stay inside Zeta. " +
                     "open, click, type, scroll, back, forward, reload and wait return a page view: numbered interactive elements in or just below the viewport, plus the visible text. " +
                     "Element numbers stay valid on the same page. read returns the full page text in chunks (offset). " +
-                    "screenshot returns an image of the viewport; click also takes x/y in its pixels. Only http(s) pages; downloads, popups and file uploads are blocked.",
+                    "screenshot returns an image of the viewport; click also takes x/y in its pixels. Pages use a desktop layout by default; layout switches to the phone version, which reloads the page and invalidates element numbers and screenshot coordinates. " +
+                    "Only http(s) pages; downloads, popups and file uploads are blocked.",
             ) {
                 schema(required = listOf("action")) {
                     enumProp("action", BrowserRequest.ACTIONS, "What to do.")
@@ -44,6 +46,11 @@ internal object BrowserTools : PhoneToolGroup {
                         "direction",
                         listOf("up", "down"),
                         "scroll: page direction, default down.",
+                    )
+                    enumProp(
+                        "layout",
+                        BrowserLayout.IDS,
+                        "open / reload: page layout. open without it uses the user's setting (desktop unless they changed it); reload without it keeps the current one.",
                     )
                     prop("offset", "integer", "read: character offset to continue from.")
                     prop(

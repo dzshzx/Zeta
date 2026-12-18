@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -49,8 +48,6 @@ import com.dzshzx.zeta.core.conv.SubagentMeta
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
-import com.dzshzx.zeta.ui.browser.BrowserBottomBar
-import com.dzshzx.zeta.ui.browser.BrowserBottomBarBackgroundTag
 import com.dzshzx.zeta.ui.chat.ArtifactDocumentPage
 import com.dzshzx.zeta.ui.chat.FileChangeCard
 import com.dzshzx.zeta.ui.chat.McpActions
@@ -212,38 +209,6 @@ class UiAlignmentContractTest : ComposeUiTest() {
             compose.onNodeWithTag("chatSidebar", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertDpClose("弹键盘时侧栏顶栏不偏移", paneBefore.top, paneWithIme.top)
         assertDpClose("弹键盘时聊天顶栏不偏移", chatBefore.top, chatWithIme.top)
-    }
-
-    @Test
-    fun browserBottomBarStaysAnchoredAtBottomUnderCutoutAndIme() {
-        setThemedContent {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                BrowserBottomBar(canGoBack = true, onGoBack = {}, url = "https://example.com")
-            }
-        }
-        dispatchWindowInsets(displayCutout = Insets.of(0, 0, 0, 80))
-        val backBefore =
-            compose.onNodeWithContentDescription(Strings.browserBack()).getUnclippedBoundsInRoot()
-        val bgBefore =
-            compose.onNodeWithTag(BrowserBottomBarBackgroundTag).getUnclippedBoundsInRoot()
-        assertTrue(
-            "底部挖孔下背景带应包住前景按钮：bg=[${bgBefore.top}..${bgBefore.bottom}], back=[${backBefore.top}..${backBefore.bottom}]",
-            bgBefore.top <= backBefore.top && bgBefore.bottom >= backBefore.bottom,
-        )
-
-        dispatchWindowInsets(
-            displayCutout = Insets.of(0, 0, 0, 80),
-            ime = Insets.of(0, 0, 0, 900),
-        )
-        val backAfter =
-            compose.onNodeWithContentDescription(Strings.browserBack()).getUnclippedBoundsInRoot()
-        val bgAfter =
-            compose.onNodeWithTag(BrowserBottomBarBackgroundTag).getUnclippedBoundsInRoot()
-        assertDpClose("网页弹键盘时浏览器底栏不与背景分离上浮", backBefore.bottom, backAfter.bottom)
-        assertTrue(
-            "网页弹键盘时背景带仍包住前景按钮：bg=[${bgAfter.top}..${bgAfter.bottom}], back=[${backAfter.top}..${backAfter.bottom}]",
-            bgAfter.top <= backAfter.top && bgAfter.bottom >= backAfter.bottom,
-        )
     }
 
     @Test

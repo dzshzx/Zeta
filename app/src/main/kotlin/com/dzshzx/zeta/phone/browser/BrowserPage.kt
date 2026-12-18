@@ -233,14 +233,18 @@ internal object BrowserPage {
     }
 
     /** 动作之后交给 Claude 的页面概况：地址和位置、视口里（和紧挨着下方）的可交互元素编号列表、视口里的文字。都有条数和长度上限。 */
-    fun render(page: PageSnapshot, loading: Boolean = false): String = buildString {
+    fun render(
+        page: PageSnapshot,
+        loading: Boolean = false,
+        layout: BrowserLayout = BrowserLayout.Desktop,
+    ): String = buildString {
         append('「')
             .append(clip(page.title.ifBlank { "无标题" }, 100))
             .append("」 ")
             .append(page.url)
             .append('\n')
         val vh = max(page.viewportHeight, 1)
-        appendViewport(page, vh)
+        appendViewport(page, vh, layout)
         if (loading) append("；页面还在加载")
         append('\n')
         appendElements(page, vh)
@@ -248,11 +252,17 @@ internal object BrowserPage {
     }
         .trimEnd()
 
-    private fun StringBuilder.appendViewport(page: PageSnapshot, vh: Int) {
+    private fun StringBuilder.appendViewport(page: PageSnapshot, vh: Int, layout: BrowserLayout) {
         val height = max(page.pageHeight, vh)
         val top = page.scrollY.coerceIn(0, height)
         val bottom = min(top + vh, height)
-        append("视口 ").append(page.viewportWidth).append('×').append(vh).append("（CSS 像素）")
+        append("视口 ")
+            .append(page.viewportWidth)
+            .append('×')
+            .append(vh)
+            .append("（CSS 像素，")
+            .append(layoutName(layout))
+            .append("）")
         if (height <= vh + 2) {
             append("，整页都在视口里")
         } else {
@@ -261,6 +271,9 @@ internal object BrowserPage {
             append(if (below > 2) "，下面还有 $below" else "，已到底")
         }
     }
+
+    fun layoutName(layout: BrowserLayout): String =
+        if (layout == BrowserLayout.Desktop) "桌面版布局" else "手机版布局"
 
     private fun StringBuilder.appendElements(page: PageSnapshot, vh: Int) {
         val inView =
@@ -415,6 +428,8 @@ internal data class BrowserRequest(
     val direction: String = "down",
     val offset: Int = 0,
     val ms: Int = 0,
+    /** open、reload 时指定的布局，没指定时为 null。 */
+    val layout: BrowserLayout? = null,
 ) {
     companion object {
         val ACTIONS =
@@ -440,6 +455,11 @@ internal data class BrowserRequest(
             val y = input.int("y")
             if ((x == null) != (y == null)) return null to "x 和 y 要一起给"
             val text = input.str("text")
+            val layout = input.str("layout")?.takeIf { it.isNotBlank() }
+            if (layout != null && BrowserLayout.of(layout) == null)
+                return null to "layout 只能是 ${BrowserLayout.IDS.joinToString(" 或 ")}"
+            if (layout != null && action != "open" && action != "reload")
+                return null to "layout 只在 open、reload 时有用：要换布局就带着它 reload"
             val request =
                 BrowserRequest(
                     action = action,
@@ -452,6 +472,7 @@ internal data class BrowserRequest(
                     direction = input.str("direction")?.lowercase() ?: "down",
                     offset = (input.int("offset") ?: 0).coerceAtLeast(0),
                     ms = input.int("ms") ?: 0,
+                    layout = BrowserLayout.of(layout),
                 )
             val problem =
                 when (action) {

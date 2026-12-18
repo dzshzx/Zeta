@@ -123,6 +123,9 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
     /** Claude 打开应用时默认放到后台屏幕上，不占用主屏。立即生效：之后打开的应用放到哪块屏上。键名 backgroundScreen 是历史名字，存盘的键不改。 */
     var agentDisplay: Boolean by pref("backgroundScreen", true)
 
+    /** 内置浏览器默认用桌面版布局；在浏览器页的菜单里改。 */
+    var browserDesktop: Boolean by pref("browserDesktop", true)
+
     /** 顶部胶囊被拖到了哪（`CapsuleSpot.encode`），空串是没挪过。 */
     var capsuleSpot: String by
         pref(
