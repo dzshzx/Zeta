@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -290,7 +291,10 @@ func TestHandoverRetryBeforeSendAndNoRetryInFlight(t *testing.T) {
 	<-runDone
 }
 
-func TestExternalClientSendsClientClosedOnEOF(t *testing.T) {
+// externalClientAfterCall 起一份外部 zeta-phone-use（标识 ext-cli-99）并等它完成一次工具调用。
+// 返回它的标准输入、结束信号，以及手机端收到的 phone.client_closed 标识。
+func externalClientAfterCall(t *testing.T) (stdin io.Closer, done <-chan int, closed <-chan string) {
+	t.Helper()
 	coreDir := t.TempDir()
 	t.Setenv(core.DirEnv, coreDir)
 	p, err := core.Locate(coreDir, "zeta")
@@ -305,14 +309,14 @@ func TestExternalClientSendsClientClosedOnEOF(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	t.Cleanup(cancel)
 	go func() { _ = srv.Serve(ctx, &mux, time.Minute) }()
 
 	provConn, _, err := core.DialExisting(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer provConn.Close()
+	t.Cleanup(func() { _ = provConn.Close() })
 	provBR := bufio.NewReader(provConn)
 	_, _ = io.WriteString(provConn, `{"id":"r1","method":"phone.register","tools":[]}`+"\n")
 	_, _ = provBR.ReadBytes('\n')
@@ -368,16 +372,43 @@ func TestExternalClientSendsClientClosedOnEOF(t *testing.T) {
 	if _, err := bufio.NewReader(outR).ReadBytes('\n'); err != nil {
 		t.Fatalf("read call reply: %v", err)
 	}
-	_ = inW.Close()
-	<-runDone
+	return inW, runDone, gotClosed
+}
 
+func requireClientClosed(t *testing.T, closed <-chan string) {
+	t.Helper()
 	select {
-	case ck := <-gotClosed:
+	case ck := <-closed:
 		if ck != "ext-cli-99" {
 			t.Fatalf("unexpected client_key: %q", ck)
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("did not receive phone.client_closed on EOF")
+		t.Fatal("did not receive phone.client_closed")
+	}
+}
+
+func TestExternalClientSendsClientClosedOnEOF(t *testing.T) {
+	stdin, done, closed := externalClientAfterCall(t)
+	_ = stdin.Close()
+	<-done
+	requireClientClosed(t, closed)
+}
+
+// Claude Code 结束 MCP 服务器时直接发 SIGINT，不先关标准输入。
+func TestExternalClientSendsClientClosedOnSignal(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		t.Run(sig.String(), func(t *testing.T) {
+			_, done, closed := externalClientAfterCall(t)
+			if err := syscall.Kill(os.Getpid(), sig); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatal("still running after the signal")
+			}
+			requireClientClosed(t, closed)
+		})
 	}
 }
 
