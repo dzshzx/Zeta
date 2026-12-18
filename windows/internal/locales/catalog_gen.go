@@ -16087,6 +16087,22 @@ func (msgs Messages) AccountsSignIn() string {
 	return Catalog.Format(msgs.locale, "accountsSignIn", nil)
 }
 
+// AccountsSignedIn says "已登录 {name}"
+// in the language the app shows.
+//
+// 账号页：添加账号或重新登录完成后的成功提示。
+func AccountsSignedIn(name string) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsSignedIn(name) })
+}
+
+// AccountsSignedIn says "已登录 {name}"
+// in the language of msgs.
+//
+// 账号页：添加账号或重新登录完成后的成功提示。
+func (msgs Messages) AccountsSignedIn(name string) string {
+	return Catalog.Format(msgs.locale, "accountsSignedIn", map[string]any{"name": name})
+}
+
 // AboutLicenseGoStdlib says "Go 标准库与运行时 {version}"
 // in the language the app shows.
 //

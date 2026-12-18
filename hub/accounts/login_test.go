@@ -56,6 +56,20 @@ func TestLoginSavedAfterCode(t *testing.T) {
 	if f.svc.LoginSaved() != "" {
 		t.Fatal("开始下一件事时应清掉")
 	}
+
+	startLogin(t, f)
+	f.serve.loginCode = "claude-c"
+	f.svc.SubmitCode("good#code")
+	f.loop.until(t, "再次交码完成", func() bool { _, logging := f.svc.Login(); return !logging && f.svc.Working() == "" })
+	if f.svc.LoginSaved() != "claude-c" {
+		t.Fatalf("saved = %q", f.svc.LoginSaved())
+	}
+	if got := f.svc.TakeSaved(); got != "claude-c" {
+		t.Fatalf("TakeSaved = %q, want claude-c", got)
+	}
+	if f.svc.LoginSaved() != "" || f.svc.TakeSaved() != "" {
+		t.Fatalf("TakeSaved 后应清掉，got %q", f.svc.LoginSaved())
+	}
 }
 
 func TestLoginSavedPushDuringIncompleteCode(t *testing.T) {

@@ -983,6 +983,7 @@
   "accountsCopyUrl": "Copy URL",
   "accountsCode": "Authorization code",
   "accountsSignIn": "Sign in",
+  "accountsSignedIn": "Signed in as {name}",
   "aboutLicenseGoStdlib": "Go standard library and runtime {version}",
   "accountsRelaysTitle": "Relays",
   "accountsRelaysFooter": "{name} reaches models through a relay with an API key; the only protocol is {protocol}. Click a row to switch to it; like switching accounts, idle conversation processes are closed first. There is no subscription quota while a relay is in use.",

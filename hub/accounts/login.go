@@ -104,6 +104,13 @@ func (s *Service) CancelLogin() {
 // LoginSaved 是刚结束的那次登录记下的新号名：贴码完成或登录命令自己完成时有，界面据此说登录成功；没有时为空。
 func (s *Service) LoginSaved() string { return s.saved }
 
+// TakeSaved 取出并清掉刚结束的那次登录记下的新号名，避免离开页面或重建视图后重复提示。
+func (s *Service) TakeSaved() string {
+	saved := s.saved
+	s.saved = ""
+	return saved
+}
+
 func (s *Service) loginSaved(l coreapi.SavedLogin) {
 	s.pushed = &l
 	s.claimPushed()

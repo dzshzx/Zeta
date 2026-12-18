@@ -54,12 +54,14 @@ func (p *Page) Back() bool {
 	}
 	p.edit = nil
 	p.Accounts.DismissProblem()
+	p.clearLoginSuccess()
 	return true
 }
 
 func (p *Page) openEditor(d *acct.RelayDraft) {
 	p.edit, p.modelFilter, p.showKey = d, "", false
 	p.Accounts.DismissProblem()
+	p.clearLoginSuccess()
 }
 
 func (p *Page) relays(rows accountRows) {
