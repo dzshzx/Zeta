@@ -425,7 +425,7 @@ func ScanTranscriptUsage(agyDir, path string, state TranscriptUsageState) (Trans
 	if err != nil {
 		return TranscriptUsageResult{State: state}, err
 	}
-	headAnchor, tailAnchor, ok := refreshUsageAnchors(f, state, rewritten, prevOffset, nextOffset)
+	anchors, ok := refreshUsageAnchors(f, fsutil.FileAnchors{Head: state.HeadAnchor, Tail: state.TailAnchor}, rewritten, prevOffset, nextOffset)
 	if !ok {
 		return TranscriptUsageResult{State: state}, io.ErrUnexpectedEOF
 	}
@@ -434,7 +434,7 @@ func ScanTranscriptUsage(agyDir, path string, state TranscriptUsageState) (Trans
 	res.State.Scanned = true
 	res.State.Ino = realStat.Ino
 	res.State.MtimeNs = realStat.MtimeNs
-	res.State.HeadAnchor, res.State.TailAnchor = headAnchor, tailAnchor
+	res.State.HeadAnchor, res.State.TailAnchor = anchors.Head, anchors.Tail
 	res.FilesRead = true
 	return res, nil
 }
@@ -463,13 +463,15 @@ func usageStateRewritten(f *os.File, realStat fsutil.FileStat, state TranscriptU
 	if state.Offset <= 0 {
 		return false
 	}
-	if (state.Ino != 0 || state.MtimeNs != 0) && (len(state.HeadAnchor) == 0 || len(state.TailAnchor) == 0) {
-		return true
+	anchors := fsutil.FileAnchors{Head: state.HeadAnchor, Tail: state.TailAnchor}
+	if !anchors.Present() {
+		// 仅无 inode/mtime 的旧版持久化游标允许缺少锚点；其余状态缺失锚点一律视为不可信并重扫。
+		return state.Ino != 0 || state.MtimeNs != 0
 	}
 	if state.Ino != 0 && state.Ino != realStat.Ino {
 		return true
 	}
-	return !anchorsMatch(f, state.Offset, state.HeadAnchor, state.TailAnchor)
+	return !anchors.Match(f, state.Offset)
 }
 
 func readTranscriptSteps(f *os.File, offset, size int64) ([]rawStep, int64, error) {
@@ -488,14 +490,14 @@ func readTranscriptSteps(f *os.File, offset, size int64) ([]rawStep, int64, erro
 	return steps, nextOffset, nil
 }
 
-func refreshUsageAnchors(f *os.File, state TranscriptUsageState, rewritten bool, prevOffset, nextOffset int64) ([]byte, []byte, bool) {
+func refreshUsageAnchors(f *os.File, prev fsutil.FileAnchors, rewritten bool, prevOffset, nextOffset int64) (fsutil.FileAnchors, bool) {
 	if nextOffset <= 0 {
-		return nil, nil, true
+		return fsutil.FileAnchors{}, true
 	}
-	if !rewritten && nextOffset == prevOffset && len(state.HeadAnchor) > 0 && len(state.TailAnchor) > 0 {
-		return state.HeadAnchor, state.TailAnchor, true
+	if !rewritten && nextOffset == prevOffset && prev.Present() {
+		return prev, true
 	}
-	return readAnchors(f, nextOffset)
+	return fsutil.ReadFileAnchors(f, nextOffset, fileAnchorBytes)
 }
 
 func extractStepsUsage(agyDir, sid, path string, steps []rawStep, state TranscriptUsageState) TranscriptUsageResult {
