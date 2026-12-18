@@ -43,6 +43,7 @@
 
 ### 跨端界面、侧栏与交互
 
+- [ ] **分阶段推进工具调用时间轴与 Diff 展示、高速语音输入（ASR）、手机操控与内置浏览器体验升级。** [docs/task/26-12-18-mobile-experience-roadmap.md](docs/task/26-12-18-mobile-experience-roadmap.md)
 - [ ] **缩短 Android 长篇 PDF 首屏等待时间，确保混合纸张尺寸的文档滚动时不跳页。**（起点 `PdfPreviewPage.kt` 的 `openPdfSession`）
 - [ ] **查清对话调用手机工具、下一轮报错结束后，切到空白新对话仍偶尔显示“正在思考”胶囊的原因并修复。**（起点 `LocalChatTest.threeTurnsFollowTheScenario`）
 - [ ] **「登录已记下新号」从额度推送拆成独立的账号推送，中枢的额度对象不再替账号服务转发。**（起点 `helper/internal/acctrpc/quotawatch.go`）
