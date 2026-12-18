@@ -496,6 +496,6 @@ class TextSelectionCacheTest : ComposeUiTest() {
         repeat(6) { advanceUi(32) }
         doc.performTouchInput { up() }
         advanceUi()
-        assertTrue(toolbar.hasCopy)
+        awaitUi { toolbar.hasCopy }
     }
 }

@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -86,6 +87,8 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
             }
         }
         awaitNodes(hasText(Strings.setupAgentsNone()))
+        // 空态文字和顶栏按钮不一定在同一帧出现
+        awaitNodes(hasContentDescription(Strings.setupAgentsNew()))
 
         compose.onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
         advanceUi(400)
