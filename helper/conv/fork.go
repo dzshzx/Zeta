@@ -219,6 +219,9 @@ func copyItems(items []*transcript.Item) []*transcript.Item {
 	}
 	for i := range out {
 		out[i].ForkAnchor = items[i].ForkAnchor
+		for _, s := range out[i].Steps {
+			s.Look.LiveOutput = false
+		}
 	}
 	return out
 }

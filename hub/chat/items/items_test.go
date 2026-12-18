@@ -108,11 +108,29 @@ func TestDecodeMissingFields(t *testing.T) {
 		t.Errorf("思考：%+v", think)
 	}
 	tool := list[2].Steps[1]
-	if tool.Input != nil || tool.Result != "" || !tool.Running() || !list[2].Running() {
+	if tool.Input != nil || tool.HasInput() || tool.Result != "" || !tool.Running() || !list[2].Running() {
 		t.Errorf("工具：%+v", tool)
 	}
 	if list[3].Error {
 		t.Error("error 为 null 的提示当成了出错")
+	}
+
+	inputCases, err := Decode([]byte(`[
+		{"kind":"work","id":"w-in","steps":[
+			{"kind":"tool","id":"empty1","name":"Bash","input":{}},
+			{"kind":"tool","id":"empty2","name":"Bash","input":{ }},
+			{"kind":"tool","id":"big","name":"mcp__demo__get","input":{"id":9007199254740993}}
+		]}
+	]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := inputCases[0].Steps
+	if steps[0].HasInput() || steps[1].HasInput() {
+		t.Errorf("空对象（含空白）HasInput 应为 false：%q / %q", steps[0].Input, steps[1].Input)
+	}
+	if !steps[2].HasInput() || string(steps[2].Input) != `{"id":9007199254740993}` {
+		t.Errorf("大整数原始 JSON 应原样保留，实际 %q", steps[2].Input)
 	}
 }
 
