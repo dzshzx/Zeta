@@ -1366,3 +1366,52 @@ func TestAfterAuthChangedRunsOutsideLock(t *testing.T) {
 		t.Fatalf("登录准备与恢复的回调 = %v，应为 %v", calls, want)
 	}
 }
+
+// 前一次收尾（重启常驻服务）还在跑时，下一次换号照常拿账号锁做完锁里的部分、随即放开，收尾排在后面依次做。
+func TestAfterAuthChangedDoesNotHoldUpNextChange(t *testing.T) {
+	inLock := make(chan struct{}, 4)
+	after := make(chan struct{}, 4)
+	release := make(chan struct{})
+	rig := newTestRig(t, func(s *Spec) {
+		s.OnAuthChanged = func(string) { inLock <- struct{}{} }
+		s.AfterAuthChanged = func(string) {
+			after <- struct{}{}
+			<-release
+		}
+	})
+	ctx := context.Background()
+	rig.writeCred(t, "a1")
+	name, err := rig.host.Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.host.SaveRelay(ctx, accounts.RelayInput{Name: "r1", Key: "k1", Create: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(inLock) != 0 || len(after) != 0 {
+		t.Fatalf("保存账号与中转不应有回调")
+	}
+
+	errs := make(chan error, 2)
+	go func() { errs <- rig.host.Switch(ctx, "r1") }()
+	<-inLock
+	<-after // 第一次换号卡在收尾里
+	go func() { errs <- rig.host.Switch(ctx, name) }()
+	<-inLock // 第二次换号拿到了账号锁，做完了锁里的部分
+	for deadline := time.Now().Add(2 * time.Second); !rig.store.changing.TryLock(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			close(release)
+			t.Fatal("前一次收尾还在跑时，下一次换号一直占着账号锁")
+		}
+	}
+	rig.store.changing.Unlock()
+	close(release)
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(after); n != 1 {
+		t.Fatalf("第二次换号的收尾应在第一次之后做一次，余下 %d 次", n)
+	}
+}

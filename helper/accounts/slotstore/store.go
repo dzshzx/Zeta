@@ -132,9 +132,10 @@ type Store struct {
 	changing sync.Mutex
 	quotaMu  sync.Mutex
 
-	// afterMu 保护 afterAuth（登录变动过、还没做 AfterAuthChanged 的家目录），并让各次 AfterAuthChanged 依次执行
-	afterMu   sync.Mutex
+	// afterAuth 由 changing 保护：这次持锁期间登录变动过的家目录，放开 changing 后对它们做 AfterAuthChanged（见 unlockChanging）
 	afterAuth map[string]bool
+	// afterRun 让各次 AfterAuthChanged 依次执行；不和 changing 嵌套，执行期间别的账号操作照常进行
+	afterRun sync.Mutex
 }
 
 // New 按 spec 创建槽位存储实例。
@@ -372,7 +373,7 @@ func (s *Store) withFileLock(home string, fn func() error) error {
 
 func (s *Store) withStateLock(home string, fn func() error) error {
 	s.changing.Lock()
-	defer s.changing.Unlock()
+	defer s.unlockChanging()
 	return s.withFileLock(home, fn)
 }
 
@@ -384,24 +385,26 @@ func (s *Store) authChanged(home string) {
 	if s.spec.AfterAuthChanged == nil {
 		return
 	}
-	s.afterMu.Lock()
-	defer s.afterMu.Unlock()
 	if s.afterAuth == nil {
 		s.afterAuth = map[string]bool{}
 	}
 	s.afterAuth[home] = true
 }
 
-// flushAuthChanged 在放开账号锁之后调用：home 的登录变动过就做 AfterAuthChanged。各次依次执行，
-// 记号在执行前就清掉，执行期间又有变动时会再记上，由那次操作再做一遍，所以最后一次总在最后一次变动之后。
-func (s *Store) flushAuthChanged(home string) {
-	s.afterMu.Lock()
-	defer s.afterMu.Unlock()
-	if !s.afterAuth[home] {
+// unlockChanging 放开 changing；这次持锁期间登录变动过的，放开之后再做 AfterAuthChanged，耗时的重启不挡住别的账号操作。
+// 每次操作收尾自己那次的变动，各次依次执行，所以最后一次总在最后一次变动之后。
+func (s *Store) unlockChanging() {
+	pending := s.afterAuth
+	s.afterAuth = nil
+	s.changing.Unlock()
+	if len(pending) == 0 {
 		return
 	}
-	delete(s.afterAuth, home)
-	s.spec.AfterAuthChanged(home)
+	s.afterRun.Lock()
+	defer s.afterRun.Unlock()
+	for home := range pending {
+		s.spec.AfterAuthChanged(home)
+	}
 }
 
 func (h *Host) begin(ctx context.Context) (context.Context, func(), error) {
@@ -411,8 +414,7 @@ func (h *Host) begin(ctx context.Context) (context.Context, func(), error) {
 	}
 	h.Store.changing.Lock()
 	return ctx, func() {
-		h.Store.changing.Unlock()
-		h.Store.flushAuthChanged(h.Home)
+		h.Store.unlockChanging()
 		leave()
 	}, nil
 }
@@ -1266,7 +1268,6 @@ func (h *Host) PrepareLogin(ctx context.Context) (string, error) {
 
 // RestorePendingLogin 在登录取消或失败且未生成新凭据时，恢复登录前活跃的账号或中转。
 func (h *Host) RestorePendingLogin() {
-	defer h.Store.flushAuthChanged(h.Home)
 	_ = h.Store.withStateLock(h.Home, func() error {
 		snap := h.Store.readStateLocked(h.Home)
 		if snap.ds.PendingLogin == "" {
