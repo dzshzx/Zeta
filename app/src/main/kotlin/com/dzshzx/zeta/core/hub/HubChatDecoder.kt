@@ -458,6 +458,7 @@ internal object HubChatDecoder {
             earlier = wire.earlier,
             turnCount = wire.turnCount,
             turns = wire.turns.orEmpty().map(::toUsageTurnView),
+            turnStats = wire.turnStats.orEmpty(),
         )
     }
 

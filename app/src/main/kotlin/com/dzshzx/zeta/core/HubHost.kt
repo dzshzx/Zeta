@@ -231,6 +231,8 @@ internal constructor(
     fun shutdown() {
         silentState = false
         cancelLockGrace()
+        resumedActivities.clear()
+        ScreenLock.setMainActivityResumed(false)
         systemReceiver?.let {
             runCatching { app.unregisterReceiver(it) }
             systemReceiver = null
@@ -532,6 +534,7 @@ internal constructor(
                 override fun onActivityDestroyed(activity: Activity) {
                     startedActivities.remove(activity)
                     resumedActivities.remove(activity)
+                    ScreenLock.setMainActivityResumed(hasResumedMainActivity())
                     onActivitiesChanged()
                 }
 
@@ -540,14 +543,22 @@ internal constructor(
 
                 override fun onActivityResumed(activity: Activity) {
                     val wasInteractive = isUiInteractive()
+                    val wasScreenLocked = ScreenLock.locked.value
                     resumedActivities.add(activity)
+                    val mainResumed = hasResumedMainActivity()
+                    ScreenLock.setMainActivityResumed(mainResumed)
+                    val isScreenLocked = ScreenLock.refresh(app, assumeUnlocked = mainResumed)
+                    val unlockedByResume = wasScreenLocked && !isScreenLocked
                     if (!wasInteractive && isUiInteractive()) {
                         handleScreenOnOrUnlocked(isUserPresent = true)
+                    } else if (unlockedByResume) {
+                        platformProvider().turnEvents.activityChanged()
                     }
                 }
 
                 override fun onActivityPaused(activity: Activity) {
                     resumedActivities.remove(activity)
+                    ScreenLock.setMainActivityResumed(hasResumedMainActivity())
                 }
 
                 override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) =

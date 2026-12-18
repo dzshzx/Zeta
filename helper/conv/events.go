@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strconv"
@@ -137,8 +138,12 @@ func (c *Conversation) receive(p *process, line []byte) {
 		m.phase = awaitingStart
 	}
 	now := c.deps.now()
+	c.usage.SetLiveTurnID(c.latestUserTurnID())
 	if c.usage.ObserveAt(line, now) {
 		c.changed()
+	}
+	if tid := c.usage.LiveCodexTurnID(); tid != "" {
+		c.bindCodexTurnID(tid)
 	}
 	if c.tasks.Observe(line, now) {
 		c.changed()
@@ -798,6 +803,7 @@ func (c *Conversation) finishShell() {
 	c.busy = false
 	c.interruptRequested = false
 	c.steeringUUID = ""
+	c.usage.FinishLiveTurn()
 	c.r.FinishTurnAt(false, c.deps.now())
 	c.changed()
 }
@@ -987,10 +993,43 @@ func (c *Conversation) setBusy() {
 func (c *Conversation) endTurn(outcome string) {
 	c.turnActive = false
 	c.busy = false
+	c.usage.FinishLiveTurn()
 	if outcome == outcomeDone {
 		c.requestTitle()
 	}
 	c.turnFinished(outcome)
+}
+
+func (c *Conversation) latestUserTurnID() string {
+	for i := len(c.r.Items) - 1; i >= 0; i-- {
+		if it := c.r.Items[i]; it.Kind == transcript.KindUser {
+			return cmp.Or(it.TurnID, it.ID)
+		}
+	}
+	return ""
+}
+
+func (c *Conversation) bindCodexTurnID(tid string) {
+	if tid == "" {
+		return
+	}
+	var last *transcript.Item
+	for i := len(c.r.Items) - 1; i >= 0; i-- {
+		if it := c.r.Items[i]; it.Kind == transcript.KindUser {
+			last = it
+			break
+		}
+	}
+	if last == nil || last.TurnID == tid || last.TurnID != "" {
+		return
+	}
+	for i := len(c.r.Items) - 1; i >= 0; i-- {
+		if it := c.r.Items[i]; it.Kind == transcript.KindUser && it.TurnID == tid {
+			it.SetTurnID("")
+		}
+	}
+	last.SetTurnID(tid)
+	c.changed()
 }
 
 func (c *Conversation) hasSilentHolder() bool {

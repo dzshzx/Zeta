@@ -36,6 +36,8 @@ type Tracker struct {
 	turns             []Turn
 	codexTotal        Tokens
 	codexTurn         string
+	liveCodexTurn     string
+	liveTurnID        string
 	codexBilling      string
 	legacyResumeTurn  string
 	pendingCodex      []event
@@ -50,6 +52,7 @@ type Tracker struct {
 	historyTurn     []historyMessage
 	historyIndex    map[string]int
 	historyDuration *int64
+	historyTurnID   string
 
 	liveMsgs map[string]liveMessage
 
@@ -99,6 +102,17 @@ type claudeStepState struct {
 // SetExternalTiming 声明本对话的步级计时是否由外部桥接显式上报（非 Claude 原生流时设为真）。
 func (t *Tracker) SetExternalTiming(on bool) {
 	t.externalTiming = on
+}
+
+// SetLiveTurnID 记录当前实时轮次对应的稳定轮次标识（用户消息条目 ID），供非 Codex 引擎在 result 落账时绑定。
+func (t *Tracker) SetLiveTurnID(id string) {
+	t.liveTurnID = id
+}
+
+// BeginHistoryTurn 在回放历史遇到一条生成用户消息条目的 user 事件时调用：先结算上一轮，再记下新轮次的稳定标识。
+func (t *Tracker) BeginHistoryTurn(id string) {
+	t.flushHistoryTurn()
+	t.historyTurnID = id
 }
 
 // MarkRequestStart 记录主对话发起模型请求的时刻（Unix 毫秒），供 Claude 原生流计算首字延迟。
@@ -536,7 +550,7 @@ func (t *Tracker) observeResult(e *event) bool {
 	}
 	// 斜杠命令（/context 之类）也会出一个 result，但没有请求模型
 	if tokens.Total() > 0 || (turnCost != nil && *turnCost > 0) {
-		turn := Turn{Tokens: tokens, CostUSD: turnCost, DurationMs: e.DurationMs, CostEstimated: estimated}
+		turn := Turn{TurnID: t.liveTurnID, Tokens: tokens, CostUSD: turnCost, DurationMs: e.DurationMs, CostEstimated: estimated}
 		turn.addTiming(t.liveTiming)
 		t.turns = append(t.turns, turn)
 		if tokens.Total() > 0 {
@@ -698,6 +712,7 @@ func (t *Tracker) ObserveHistory(line []byte) {
 	case "user":
 		if e.Message != nil && typedByUser(e.Message) {
 			t.flushHistoryTurn()
+			t.historyTurnID = ""
 		}
 	case "assistant":
 		t.historyMessage(e.Message)
@@ -820,11 +835,12 @@ func (t *Tracker) flushHistoryTurn() {
 		}
 	}
 	dur := t.historyDuration
+	turnID := t.historyTurnID
 	t.historyTurn = t.historyTurn[:0]
 	t.historyDuration = nil
 	clear(t.historyIndex)
 	if tokens.Total() > 0 {
-		t.turns = append(t.turns, Turn{Tokens: tokens, CostUSD: cost, DurationMs: dur, CostEstimated: cost != nil})
+		t.turns = append(t.turns, Turn{TurnID: turnID, Tokens: tokens, CostUSD: cost, DurationMs: dur, CostEstimated: cost != nil})
 	}
 }
 

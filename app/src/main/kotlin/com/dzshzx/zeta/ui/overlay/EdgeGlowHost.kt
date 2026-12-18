@@ -10,6 +10,7 @@ import android.view.WindowManager
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
+import com.dzshzx.zeta.core.ScreenLock
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase

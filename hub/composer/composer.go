@@ -17,6 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -379,6 +380,23 @@ func FormatTurnMetrics(locale string, turn usage.Turn) (ttft, speed string) {
 		speed = usage.FormatSpeed(tps)
 	}
 	return ttft, speed
+}
+
+// FormatTurnStats 按界面语言预格式化单轮操作栏胶囊文案：优先「首字延迟 · 输出速度」，缺一项取另一项，均无计时数据时回退到该轮耗时。
+func FormatTurnStats(locale string, turn usage.Turn) string {
+	ttft, speed := FormatTurnMetrics(locale, turn)
+	switch {
+	case ttft != "" && speed != "":
+		return ttft + " · " + speed
+	case ttft != "":
+		return ttft
+	case speed != "":
+		return speed
+	case turn.DurationMs != nil:
+		return tasks.FormatElapsedIn(locale, *turn.DurationMs)
+	default:
+		return ""
+	}
 }
 
 // FormatTurnDetail 按界面语言与整场对话的缓存开关拼装单轮明细（token、首字延迟、输出速度）；均无有效项时返回空串。

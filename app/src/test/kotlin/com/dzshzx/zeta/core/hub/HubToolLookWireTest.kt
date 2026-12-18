@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core.hub
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStep
+import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -86,20 +87,20 @@ class HubToolLookWireTest {
         val raw =
             ZetaHubProtocol.parseObject(
                 """{"seq":6,"base_seq":5,"full":false,"conversations":[{"conv_id":"r1/w1","backend":"r1",""" +
-                    """"key":"c1","composer":{"usage":{"turn_count":2,"turns":[""" +
+                    """"key":"c1","items":[{"at":0,"items":[{"kind":"user","id":"u2","turn_id":"codex-t2","text":"hi"}]}],""" +
+                    """"composer":{"usage":{"turn_count":2,"turn_stats":{"u1":"3 秒","codex-t2":"1.2 秒 · 42 tok/s"},"turns":[""" +
                     """{"n":2,"duration":"6 秒","cost":"$0.01","detail":"d2","ttft":"1.2 秒","speed":"42 tok/s"},""" +
                     """{"n":1,"duration":"3 秒","cost":"$0.01","detail":"d1"}]}}}]}""",
             )
-        val turns =
-            HubChatDecoder.decodeDelta(ZetaHubProtocol.decodeDelta(raw))
-                .conversations
-                .single()
-                .state
-                .usage
-                .turns
-        assertEquals("1.2 秒", turns[0].ttft)
-        assertEquals("42 tok/s", turns[0].speed)
-        assertEquals("", turns[1].ttft)
-        assertEquals("", turns[1].speed)
+        val conv =
+            HubChatDecoder.decodeDelta(ZetaHubProtocol.decodeDelta(raw)).conversations.single()
+        val usage = conv.state.usage
+        assertEquals("1.2 秒", usage.turns[0].ttft)
+        assertEquals("42 tok/s", usage.turns[0].speed)
+        assertEquals("", usage.turns[1].ttft)
+        assertEquals("", usage.turns[1].speed)
+        assertEquals(mapOf("u1" to "3 秒", "codex-t2" to "1.2 秒 · 42 tok/s"), usage.turnStats)
+        val user = conv.itemChanges.single().items.single() as UserItem
+        assertEquals("codex-t2", user.turnId)
     }
 }

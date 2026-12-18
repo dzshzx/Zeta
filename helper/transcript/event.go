@@ -133,6 +133,7 @@ type ToolUseResult struct {
 	Type            string            `json:"type"`
 	StructuredPatch []json.RawMessage `json:"structuredPatch"` // 一段一项，解不出的段跳过
 	AgentID         string            `json:"agentId"`         // 这次调用起的子代理（Agent 一类的工具、在子代理里跑的技能）
+	ExitCode        *int              `json:"exitCode,omitempty"`
 }
 
 // UnmarshalJSON 只认对象，别的当作没有。

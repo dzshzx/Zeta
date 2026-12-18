@@ -3,7 +3,6 @@ package codexitem
 import (
 	"cmp"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"path"
 	"regexp"
@@ -24,9 +23,10 @@ type Step struct {
 	// Pending：参数还不知道（联网搜索开始时不带搜索词，生成图片开始时不带提示词），等做完再给。
 	Pending bool
 
-	Result string
-	IsErr  bool
-	Images []Image
+	Result   string
+	IsErr    bool
+	ExitCode *int
+	Images   []Image
 	// Extra 是 tool_use_result（改动的对比），没有时为 nil。
 	Extra map[string]any
 }
@@ -87,10 +87,9 @@ func (it Item) commandStep(s *Step) {
 	}
 	s.Result = it.Output
 	if it.ExitCode != nil && *it.ExitCode != 0 {
+		code := *it.ExitCode
+		s.ExitCode = &code
 		s.IsErr = true
-		if s.Result == "" {
-			s.Result = fmt.Sprintf("exit code %d", *it.ExitCode)
-		}
 	}
 }
 
@@ -297,6 +296,33 @@ func (s Step) ExtraJSON() json.RawMessage {
 		return nil
 	}
 	b, err := json.Marshal(s.Extra)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// ToolUseResultMap 合并 Extra 与 ExitCode（键名 "exitCode"），都没有时返回 nil。
+func (s Step) ToolUseResultMap() map[string]any {
+	if s.Extra == nil && s.ExitCode == nil {
+		return nil
+	}
+	if s.ExitCode == nil {
+		return maps.Clone(s.Extra)
+	}
+	out := make(map[string]any, len(s.Extra)+1)
+	maps.Copy(out, s.Extra)
+	out["exitCode"] = *s.ExitCode
+	return out
+}
+
+// ToolUseResultJSON 是 ToolUseResultMap 的 JSON，没有时为 nil。
+func (s Step) ToolUseResultJSON() json.RawMessage {
+	m := s.ToolUseResultMap()
+	if m == nil {
+		return nil
+	}
+	b, err := json.Marshal(m)
 	if err != nil {
 		return nil
 	}

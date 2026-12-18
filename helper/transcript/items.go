@@ -33,6 +33,7 @@ type Item struct {
 	Images      []Image  `json:"images,omitempty"`       // user
 	Files       []string `json:"files,omitempty"`        // user：随消息附带的路径（附件行，见 SplitAttachedFiles）
 	UUID        string   `json:"uuid,omitempty"`         // user：这条消息在会话记录里的 uuid
+	TurnID      string   `json:"turn_id,omitempty"`      // user：本轮对应的稳定轮次标识（Codex 为原生 turn_id，缺省时按 ID 对应）
 	Peer        string   `json:"peer,omitempty"`         // user：另一个对话发来的（会话互通）时，发信对话的名字
 	PeerSession string   `json:"peer_session,omitempty"` // user：发信对话的会话号（已知时用于点击跳转）
 	PeerHarness string   `json:"peer_harness,omitempty"` // user：发信对话的工具标识（跨 CLI 互通时标明来源工具）
@@ -77,6 +78,15 @@ type Round struct {
 	Rewindable bool
 	Forkable   bool
 	Last       string
+}
+
+// SetTurnID 记下用户消息所属的稳定轮次标识；变了才推进修订号以便增量推送。
+func (it *Item) SetTurnID(id string) {
+	if it.TurnID == id {
+		return
+	}
+	it.TurnID = id
+	touch(it)
 }
 
 // SetRound 记下这一轮能做什么；变了才算改过一次，推送时据此重推这一项。
@@ -185,7 +195,9 @@ type Step struct {
 	Look
 	// agent 是那个子代理的 id，Claude Code 报了才有。技能起的子代理，记录的 meta 里没有调用 id，要靠它找记录
 	agent string
-	rev   int
+	// exitCode 是命令步骤的结构化退出码源字段（来自 ToolUseResult 或 finishShell），与 Patch/agent 同级避免 derive 重建 Look 时丢失。
+	exitCode *int
+	rev      int
 }
 
 // Rev 返回这步被归约器改动过的次数。

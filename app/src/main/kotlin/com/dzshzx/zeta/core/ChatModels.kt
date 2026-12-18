@@ -33,6 +33,7 @@ data class UserItem(
     val images: List<ImageRef> = emptyList(),
     val files: List<String> = emptyList(),
     val uuid: String? = null,
+    val turnId: String? = null,
     val rewindable: Boolean = false,
     val forkable: Boolean = false,
     val roundLast: String? = null,

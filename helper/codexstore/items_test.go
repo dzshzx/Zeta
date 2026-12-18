@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -427,5 +428,41 @@ func TestImageViewAvoidsAmbiguousOutput(t *testing.T) {
 		if got := strings.Join(outline(tl.Events), "\n"); strings.Contains(got, "图") || len(tl.Events) != 2*tc.views {
 			t.Fatalf("不能确定归属的图片被分给了步骤：%s", got)
 		}
+	}
+}
+
+func TestCommandExitCodeInRollout(t *testing.T) {
+	path := rollout(t, Dir(t.TempDir()), testSID1, 0,
+		meta(testSID1, ""),
+		item(`{"type":"CommandExecution","id":"c-out","command":["sh","-c","false"],"cwd":"file:///repo","aggregated_output":"exit code 9\nboom\n","exit_code":3,"status":"failed"}`),
+		item(`{"type":"CommandExecution","id":"c-empty","command":["sh","-c","exit 5"],"cwd":"file:///repo","aggregated_output":"","exit_code":5,"status":"failed"}`),
+	)
+	tl, err := ReadTimeline(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := transcript.New("")
+	for _, ev := range tl.Events {
+		if ev.Message == nil {
+			continue
+		}
+		switch ev.Type {
+		case "assistant":
+			r.ApplyAssistant(*ev.Message, true)
+		case "user":
+			r.ApplyUser(*ev.Message, false, transcript.UserOptions{Result: ev.ToolUseResult})
+		}
+	}
+	byID := map[string]*transcript.Step{}
+	for _, it := range r.Items {
+		for _, s := range it.Steps {
+			byID[s.ID] = s
+		}
+	}
+	if s := byID["c-out"]; s == nil || s.Status != transcript.ToolFailed || s.ExitCode == nil || *s.ExitCode != 3 || s.Outcome != "boom" {
+		t.Fatalf("有输出非零退出码步骤不对：%+v", s)
+	}
+	if s := byID["c-empty"]; s == nil || s.Status != transcript.ToolFailed || s.ExitCode == nil || *s.ExitCode != 5 || s.Outcome != "" || s.Result != "" {
+		t.Fatalf("空输出非零退出码步骤不对：%+v", s)
 	}
 }

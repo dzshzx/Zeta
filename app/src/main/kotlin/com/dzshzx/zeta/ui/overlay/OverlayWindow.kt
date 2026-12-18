@@ -26,6 +26,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.dzshzx.zeta.core.ScreenLock
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
@@ -154,6 +155,10 @@ internal class OverlayUriHandler(private val context: Context) : UriHandler {
         }
     }
 }
+
+/** 悬浮窗侧按无障碍服务主屏判断锁屏隐藏，避免 `core/` 反向依赖 `ui/overlay/`。 */
+internal fun ScreenLock.hides(service: AccessibilityService?): Boolean =
+    service != null && hides(OverlayWindow.mainDisplay(service))
 
 /** 悬浮窗里接系统返回：[enabled] 时调 [onBack]。targetSdk 37 走 OnBackInvokedCallback，按悬浮层的优先级登记；窗口可获焦点时才收得到。 */
 @Composable

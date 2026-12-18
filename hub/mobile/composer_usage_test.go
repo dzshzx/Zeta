@@ -16,6 +16,7 @@ func TestUsageViewTTFTAndSpeed(t *testing.T) {
 		TokensPerSecond: &tps,
 		Turns: []usage.Turn{
 			{
+				TurnID:     "t-1",
 				Tokens:     usage.Tokens{Input: 1000, Output: 200},
 				DurationMs: &dur,
 				StepTiming: usage.StepTiming{TTFTMs: 1200, TTFTSteps: 1, DecodeMs: 4717, DecodeTokens: 200},
@@ -23,7 +24,7 @@ func TestUsageViewTTFTAndSpeed(t *testing.T) {
 		},
 	}
 
-	zh := usageView(u, 0, true, "zh-Hans")
+	zh := usageView(u, 0, false, true, "zh-Hans")
 	if zh.TTFT != "1.2 秒" || zh.Speed != "42 tok/s" {
 		t.Fatalf("zh usageView = (ttft=%q, speed=%q), want (1.2 秒, 42 tok/s)", zh.TTFT, zh.Speed)
 	}
@@ -33,8 +34,11 @@ func TestUsageViewTTFTAndSpeed(t *testing.T) {
 	if zh.Turns[0].TTFT != "1.2 秒" || zh.Turns[0].Speed != "42 tok/s" {
 		t.Fatalf("zh turn timing = (ttft=%q, speed=%q), want (1.2 秒, 42 tok/s)", zh.Turns[0].TTFT, zh.Turns[0].Speed)
 	}
+	if got := zh.TurnStats["t-1"]; got != "1.2 秒 · 42 tok/s" {
+		t.Fatalf("zh turn_stats[t-1] = %q, want 1.2 秒 · 42 tok/s", got)
+	}
 
-	en := usageView(u, 0, true, "en")
+	en := usageView(u, 0, false, true, "en")
 	if en.TTFT != "1.2 s" || en.Speed != "42 tok/s" {
 		t.Fatalf("en usageView = (ttft=%q, speed=%q), want (1.2 s, 42 tok/s)", en.TTFT, en.Speed)
 	}
@@ -44,12 +48,54 @@ func TestUsageViewTTFTAndSpeed(t *testing.T) {
 	if en.Turns[0].TTFT != "1.2 s" || en.Turns[0].Speed != "42 tok/s" {
 		t.Fatalf("en turn timing = (ttft=%q, speed=%q), want (1.2 s, 42 tok/s)", en.Turns[0].TTFT, en.Turns[0].Speed)
 	}
+	if got := en.TurnStats["t-1"]; got != "1.2 s · 42 tok/s" {
+		t.Fatalf("en turn_stats[t-1] = %q, want 1.2 s · 42 tok/s", got)
+	}
 
 	plain := usageView(usage.Usage{
 		Total: usage.Tokens{Input: 100, Output: 50},
-		Turns: []usage.Turn{{Tokens: usage.Tokens{Input: 100, Output: 50}}},
-	}, 0, true, "zh-Hans")
-	if plain.TTFT != "" || plain.Speed != "" || plain.Turns[0].TTFT != "" || plain.Turns[0].Speed != "" {
-		t.Fatalf("无计时数据时应隐藏 ttft 和 speed，实际 (%q, %q) turn=(%q, %q)", plain.TTFT, plain.Speed, plain.Turns[0].TTFT, plain.Turns[0].Speed)
+		Turns: []usage.Turn{{TurnID: "t-plain", Tokens: usage.Tokens{Input: 100, Output: 50}}},
+	}, 0, false, true, "zh-Hans")
+	if plain.TTFT != "" || plain.Speed != "" || plain.Turns[0].TTFT != "" || plain.Turns[0].Speed != "" || len(plain.TurnStats) != 0 {
+		t.Fatalf("无计时数据时应隐藏 ttft、speed 与 turn_stats，实际 (%q, %q) turn=(%q, %q) stats=%v", plain.TTFT, plain.Speed, plain.Turns[0].TTFT, plain.Turns[0].Speed, plain.TurnStats)
+	}
+}
+
+func TestUsageViewTurnStatsStableWithEarlierAndCodexInFlight(t *testing.T) {
+	dur1, dur2, dur3 := int64(3000), int64(5000), int64(2000)
+	u := usage.Usage{
+		Total: usage.Tokens{Input: 300, Output: 90},
+		Turns: []usage.Turn{
+			{TurnID: "turn-1", Tokens: usage.Tokens{Input: 100, Output: 30}, DurationMs: &dur1},
+			{
+				TurnID:     "turn-2",
+				Tokens:     usage.Tokens{Input: 100, Output: 30},
+				DurationMs: &dur2,
+				StepTiming: usage.StepTiming{TTFTMs: 800, TTFTSteps: 1, DecodeMs: 1000, DecodeTokens: 30},
+			},
+			{
+				TurnID:     "turn-3",
+				InFlight:   true,
+				Tokens:     usage.Tokens{Input: 100, Output: 30},
+				DurationMs: &dur3,
+				StepTiming: usage.StepTiming{TTFTMs: 500, TTFTSteps: 1},
+			},
+		},
+	}
+
+	// 截断历史（earlier > 0）且 Codex 在途轮已进入 Turns 时：
+	// 已完成轮次按稳定 TurnID 原位保留，不发生 +1 错位；在途轮在 busy=true 时不展示。
+	busyView := usageView(u, 12, true, true, "zh-Hans")
+	if busyView.TurnStats["turn-1"] != "3 秒" || busyView.TurnStats["turn-2"] != "0.8 秒 · 30 tok/s" {
+		t.Fatalf("截断历史在途时已完成轮次统计错位：%v", busyView.TurnStats)
+	}
+	if _, ok := busyView.TurnStats["turn-3"]; ok {
+		t.Fatalf("busy=true 时在途轮次不应出现在 turn_stats：%v", busyView.TurnStats)
+	}
+
+	// 进程空闲（如异常退出重开历史）或结算后，turn-3 按自身稳定标识展示。
+	idleView := usageView(u, 12, false, true, "zh-Hans")
+	if idleView.TurnStats["turn-3"] != "0.5 秒" {
+		t.Fatalf("busy=false 时 turn-3 统计 = %q, want 0.5 秒", idleView.TurnStats["turn-3"])
 	}
 }

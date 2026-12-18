@@ -843,3 +843,27 @@ func TestCodexTrackerBillingModesAndHistoryPrepend(t *testing.T) {
 	// turn 0 (API fast 100K): $1.60；turn 1 (Subscription standard 100K delta * $8/1M * 1.5x): $1.20 -> 合计 $2.80
 	near(t, "resumed subscription after api history", snapSubAfterAPI.TotalCost, 2.80, 1e-12)
 }
+
+func TestHistoryAndLiveTurnIDsSkipZeroTokenTurnsWithoutShifting(t *testing.T) {
+	hist := New()
+	hist.BeginHistoryTurn("h1")
+	hist.ObserveHistory([]byte(`{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-4-6","usage":{"input_tokens":100,"output_tokens":20}}}`))
+	// 中间插入一轮无模型调用（0 token），不应把下一轮的 TurnID 挤错位
+	hist.BeginHistoryTurn("h2")
+	hist.BeginHistoryTurn("h3")
+	hist.ObserveHistory([]byte(`{"type":"assistant","message":{"id":"m2","model":"claude-sonnet-4-6","usage":{"input_tokens":200,"output_tokens":40}}}`))
+	hist.FinishHistory()
+
+	live := New()
+	live.PrependHistory(hist)
+	live.SetLiveTurnID("u4")
+	observe(live, `{"type":"result","subtype":"success","duration_ms":3000,"usage":{"input_tokens":50,"output_tokens":10}}`)
+
+	snap := live.Snapshot(nil)
+	if len(snap.Turns) != 3 {
+		t.Fatalf("turns len = %d, want 3: %+v", len(snap.Turns), snap.Turns)
+	}
+	if snap.Turns[0].TurnID != "h1" || snap.Turns[1].TurnID != "h3" || snap.Turns[2].TurnID != "u4" {
+		t.Fatalf("turn IDs = [%q, %q, %q], want [h1, h3, u4]", snap.Turns[0].TurnID, snap.Turns[1].TurnID, snap.Turns[2].TurnID)
+	}
+}

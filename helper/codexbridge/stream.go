@@ -482,7 +482,12 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 		b.trackSubagentStarted(it.ID, agentID, it.AgentName())
 	}
 	if agentID != "" {
-		ev["tool_use_result"] = map[string]any{"agentId": agentID}
+		tur, _ := ev["tool_use_result"].(map[string]any)
+		if tur == nil {
+			tur = map[string]any{}
+			ev["tool_use_result"] = tur
+		}
+		tur["agentId"] = agentID
 	}
 	b.Emit(ev)
 	ts.AdvanceMsg()
@@ -499,8 +504,8 @@ func stepResult(s codexitem.Step) map[string]any {
 		}
 	}
 	ev := bridgekit.ToolResultEvent("", s.ID, s.IsErr, bridgekit.ResultContent(s.Result, images))
-	if s.Extra != nil {
-		ev["tool_use_result"] = s.Extra
+	if tur := s.ToolUseResultMap(); tur != nil {
+		ev["tool_use_result"] = tur
 	}
 	return ev
 }

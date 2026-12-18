@@ -4,7 +4,11 @@ import "math"
 
 // Turn 是一轮（用户发一次、到 result 为止）的用量。
 type Turn struct {
-	Tokens Tokens `json:"tokens"`
+	// TurnID 是本轮对应的稳定轮次标识（Codex 为原生 turn_id，其余工具为对应用户消息条目 ID），供中枢按标识映射统计。
+	TurnID string `json:"turn_id,omitempty"`
+	// InFlight 为真表示这一轮仍在生成中（如 Codex 流式增量已入账但尚未收到 result / 终态）；已结算轮次为 false。
+	InFlight bool   `json:"in_flight,omitempty"`
+	Tokens   Tokens `json:"tokens"`
 	// CostUSD 是实际费用或按价目表折算的费用，算不出来时没有。Codex 订阅号用订阅等值美元，官方 API Key 用 API 标价，第三方中转不估价。
 	CostUSD    *float64 `json:"cost_usd,omitempty"`
 	DurationMs *int64   `json:"duration_ms,omitempty"`

@@ -229,6 +229,7 @@ internal data class ComposerUsageWire(
     val earlier: Boolean = false,
     @SerialName("turn_count") val turnCount: Int = 0,
     val turns: List<ComposerTurnWire>? = null,
+    @SerialName("turn_stats") val turnStats: Map<String, String>? = null,
 )
 
 @Serializable

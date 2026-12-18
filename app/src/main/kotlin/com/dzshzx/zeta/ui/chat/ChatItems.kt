@@ -67,7 +67,6 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.singleLine
-import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.tools.BrowserTools
 import com.dzshzx.zeta.ui.browser.BrowserStepButton
@@ -1362,15 +1361,7 @@ internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
     val tool = step as? ToolStep
     if (tool?.status != ToolStatus.Failed) return StepElapsedLabel(step)
     val elapsed = rememberStepElapsed(tool)
-    val exitCode =
-        tool.look.exitCode?.takeIf { it != 0 }
-            ?: tool.resultArgs
-                ?.takeIf {
-                    tool.resultCode == "stepShellExit" || tool.resultCode == "stepShellNoOutputExit"
-                }
-                ?.str("code")
-                ?.toIntOrNull()
-                ?.takeIf { it != 0 }
+    val exitCode = tool.look.exitCode?.takeIf { it != 0 }
     if (exitCode != null) {
         ExitCodePill(exitCode, Modifier.padding(start = 8.dp))
         if (elapsed != null) ElapsedText(elapsed)

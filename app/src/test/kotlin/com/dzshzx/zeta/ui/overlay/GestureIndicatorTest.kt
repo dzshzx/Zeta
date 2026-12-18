@@ -13,6 +13,7 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -159,6 +160,83 @@ class GestureIndicatorTest : ComposeUiTest(motionScale = 1f) {
             drainPosted()
             assertEquals(0, GestureIndicator.activeCount)
             assertTrue(indicatorWindows().isEmpty())
+        } finally {
+            setDurationScale.invoke(null, 0f)
+        }
+    }
+
+    @Test
+    fun staleShowIsDroppedAfterDismissReleaseAndHideForCapture() {
+        Fixtures.readyRuntime(app)
+        val service = Robolectric.buildService(ZetaAccessibilityService::class.java).get()
+        val tap = Path().apply { moveTo(120f, 180f) }
+        val looper = shadowOf(Looper.getMainLooper())
+        val handler = android.os.Handler(Looper.getMainLooper())
+        fun drainPosted() {
+            var drained = false
+            handler.post { drained = true }
+            while (!drained) looper.runOneTask()
+        }
+
+        // 1. show() 未 drain 时 dismiss()
+        GestureIndicator.show(service, displayId = 0, tap, durationMs = 1_500L)
+        assertTrue(GestureIndicator.showing)
+        GestureIndicator.dismiss()
+        assertFalse(GestureIndicator.showing)
+        drainPosted()
+        assertEquals(0, GestureIndicator.activeCount)
+        assertTrue(indicatorWindows().isEmpty())
+        assertFalse(GestureIndicator.showing)
+
+        // 2. show() 未 drain 时 release()
+        GestureIndicator.show(service, displayId = 0, tap, durationMs = 1_500L)
+        GestureIndicator.release()
+        assertFalse(GestureIndicator.showing)
+        drainPosted()
+        assertEquals(0, GestureIndicator.activeCount)
+        assertTrue(indicatorWindows().isEmpty())
+        assertFalse(GestureIndicator.showing)
+
+        // 3. show() 未 drain 时 hideForCapture(true)，且隐藏期间新 show() 不挂窗，成对解除后恢复
+        val setDurationScale =
+            android.animation.ValueAnimator::class
+                .java
+                .getMethod("setDurationScale", Float::class.javaPrimitiveType)
+        setDurationScale.invoke(null, 1f)
+        try {
+            GestureIndicator.show(service, displayId = 0, tap, durationMs = 1_500L)
+            GestureIndicator.hideForCapture(true)
+            GestureIndicator.hideForCapture(true)
+            assertFalse(GestureIndicator.showing)
+            GestureIndicator.show(service, displayId = 0, tap, durationMs = 1_500L)
+            drainPosted()
+            assertEquals(0, GestureIndicator.activeCount)
+            assertTrue(indicatorWindows().isEmpty())
+            assertFalse(GestureIndicator.showing)
+
+            // 仅解除一层仍处于隐藏态
+            GestureIndicator.hideForCapture(false)
+            GestureIndicator.show(service, displayId = 0, tap, durationMs = 1_500L)
+            drainPosted()
+            assertEquals(0, GestureIndicator.activeCount)
+            assertTrue(indicatorWindows().isEmpty())
+
+            // 完全解除后恢复正常挂窗
+            GestureIndicator.hideForCapture(false)
+            GestureIndicator.show(service, displayId = 0, tap, durationMs = 2_000L)
+            assertTrue(GestureIndicator.showing)
+            drainPosted()
+            assertEquals(1, GestureIndicator.activeCount)
+            assertEquals(1, indicatorWindows().size)
+
+            // 4. 旧 show() 被 dismiss() 丢弃后，紧接着的新 show() 正常挂窗
+            GestureIndicator.show(service, displayId = 0, tap, durationMs = 2_000L)
+            GestureIndicator.dismiss()
+            GestureIndicator.show(service, displayId = 0, tap, durationMs = 2_000L)
+            drainPosted()
+            assertEquals(1, GestureIndicator.activeCount)
+            assertEquals(1, indicatorWindows().size)
+            assertTrue(GestureIndicator.showing)
         } finally {
             setDurationScale.invoke(null, 0f)
         }

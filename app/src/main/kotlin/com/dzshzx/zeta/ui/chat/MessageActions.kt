@@ -48,8 +48,6 @@ import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.SessionImage
 import com.dzshzx.zeta.core.Turn
-import com.dzshzx.zeta.core.UsageTurnView
-import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.imageMediaType
 import com.dzshzx.zeta.core.str
@@ -80,43 +78,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
 class TurnIndex(list: List<Turn>) {
-    val count: Int = list.size
     val byUser: Map<String, Turn> = list.associateBy { it.user.id }
     val byLast: Map<String, Turn> =
         list.mapNotNull { turn -> turn.user.roundLast?.let { it to turn } }.toMap()
     val last: Turn? = list.lastOrNull()
-}
-
-/** 按末尾偏移把聊天列表中的 [turn] 对齐到 [usage] 中已结算的对应轮次。 */
-internal fun usageTurnFor(
-    turn: Turn,
-    usage: UsageView,
-    turnCount: Int,
-    busy: Boolean,
-    isLast: Boolean,
-): UsageTurnView? {
-    if (isLast && busy) return null
-    val total = usage.turnCount
-    val turns = usage.turns
-    if (total <= 0 || turns.isEmpty()) return null
-    val inFlightOffset = if (busy && (usage.earlier || total < turnCount)) 1 else 0
-    val n = total - turn.laterTurns + inFlightOffset
-    // 中枢按新在前倒序下发（首项为最新轮次），优先 O(1) 命中倒序与正序下标，异常时再回退线性查找。
-    return turns.getOrNull(turns[0].n - n)?.takeIf { it.n == n }
-        ?: turns.getOrNull(n - 1)?.takeIf { it.n == n }
-        ?: turns.firstOrNull { it.n == n }
-}
-
-/** 优先展示首字延迟与输出速度，缺失计时数据时回退到该轮耗时。 */
-internal fun turnStatsText(turn: UsageTurnView): String {
-    val hasTtft = turn.ttft.isNotEmpty()
-    val hasSpeed = turn.speed.isNotEmpty()
-    return when {
-        hasTtft && hasSpeed -> "${turn.ttft} · ${turn.speed}"
-        hasTtft -> turn.ttft
-        hasSpeed -> turn.speed
-        else -> turn.duration
-    }
 }
 
 @Composable
@@ -126,19 +91,10 @@ internal fun rememberTurnStats(
     conversation: Conversation,
 ): String? {
     val turn = turns.byLast[itemId] ?: return null
+    val key = turn.user.turnId ?: turn.user.id
     val stats by
-        remember(turn, turns.count, turns.last, conversation) {
-            derivedStateOf {
-                usageTurnFor(
-                        turn = turn,
-                        usage = conversation.usage,
-                        turnCount = turns.count,
-                        busy = conversation.busy,
-                        isLast = turn === turns.last,
-                    )
-                    ?.let(::turnStatsText)
-                    ?.ifEmpty { null }
-            }
+        remember(key, conversation) {
+            derivedStateOf { conversation.usage.turnStats[key]?.ifEmpty { null } }
         }
     return stats
 }

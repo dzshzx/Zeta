@@ -315,6 +315,7 @@ func (r *Reducer) finalizeServerToolResult(b Block, at int64) {
 	}
 	s.Result = b.Content.Flatten()
 	s.ResultCode, s.ResultArgs = "", nil
+	s.exitCode = nil
 	s.deriveResult()
 	touchStep(ref.item, s)
 }
@@ -362,6 +363,7 @@ func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock, at int64) {
 type UserOptions struct {
 	SessionFile string         // 这条消息所在的会话记录：历史里的图片只带位置，要靠它去取
 	UUID        string         // 这条消息在记录里的 uuid
+	TurnID      string         // 本轮对应的稳定轮次标识（如 Codex 的 turn_id）
 	ForkAnchor  string         // 这一轮末尾的分叉锚点（如 Antigravity 的 "step-<N>"）
 	Peer        string         // 另一个对话发来的（会话互通）时，发信对话的名字
 	PeerSession string         // 另一个对话发来的（会话互通）时，发信对话的会话号
@@ -379,10 +381,15 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 	// 结构化的改动是整条消息的，只有一个工具结果时才知道它属于谁
 	var patch *Patch
 	var agent string
+	var exitCode *int
 	if countResults(blocks) == 1 {
 		patch = ParsePatch(opts.Result)
 		if opts.Result != nil {
 			agent = opts.Result.AgentID
+			if opts.Result.ExitCode != nil {
+				code := *opts.Result.ExitCode
+				exitCode = &code
+			}
 		}
 	}
 	for _, b := range blocks {
@@ -406,7 +413,7 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 		if opts.At > 0 && s.StartedAt > 0 && (s.EndedAt == 0 || s.Status == ToolRunning || s.ResultCode != "") {
 			s.EndedAt = opts.At
 		}
-		s.Status, s.Result, s.Images, s.Patch = ToolSuccess, b.Content.Flatten(), images, patch
+		s.Status, s.Result, s.Images, s.Patch, s.exitCode = ToolSuccess, b.Content.Flatten(), images, patch, exitCode
 		r.trackMCP(s)
 		s.ResultCode, s.ResultArgs = "", nil
 		if b.IsError {
@@ -443,6 +450,7 @@ func (r *Reducer) replayUser(blocks []Block, opts UserOptions) bool {
 	PairOriginals(images, files)
 	if len(images) > 0 || len(files) > 0 || text != "" {
 		u := r.AddUser(text, images, files, opts.UUID)
+		u.TurnID = opts.TurnID
 		u.Peer = opts.Peer
 		u.PeerSession = opts.PeerSession
 		u.PeerHarness = opts.PeerHarness

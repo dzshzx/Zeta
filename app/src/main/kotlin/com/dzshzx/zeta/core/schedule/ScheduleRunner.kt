@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.LockPrivacy
 import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.SessionList
@@ -568,6 +569,7 @@ class ScheduleRunner(
     ) {
         val open =
             if (key == null) Notifier.openAppIntent(app) else Notifier.conversationOpen(app, key)
+        val privacy = LockPrivacy.alert()
         Notifier.post(
             app,
             tag,
@@ -577,6 +579,8 @@ class ScheduleRunner(
             open,
             bigText = text,
             silent = silent,
+            lockedTitle = privacy.title,
+            lockedText = privacy.text,
         )
     }
 

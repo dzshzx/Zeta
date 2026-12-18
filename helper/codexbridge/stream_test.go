@@ -12,6 +12,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // notifyRaw 发一条通知；params 按 codex-cli 0.177.3 的真实写法给。
@@ -560,5 +561,70 @@ func TestGetTaskOutputStreamsTailUTF8AndFinishStepFallback(t *testing.T) {
 	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
 	if got := parseReply("r-4", "cmd-1"); got.Error == "" {
 		t.Fatalf("轮次结束后应报错，实际：%+v", got)
+	}
+}
+
+func TestCommandExitCodeEmitsStructuredResult(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	lines := h.runTurn(func() {
+		// 1. 有输出且含误导性退出码文本
+		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"cmd-out","command":"false","status":"inProgress"}}`)
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"cmd-out","command":"false","status":"failed","exitCode":3,"aggregatedOutput":"boom\nexit code 9\n"}}`)
+		// 2. 结束时 aggregatedOutput 为空，但运行期间有 outputDelta（不应被伪造文本遮蔽）
+		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"cmd-delta","command":"sh -c fail","status":"inProgress"}}`)
+		h.notifyRaw("item/commandExecution/outputDelta", `{"threadId":"thr-1","turnId":"t-1","itemId":"cmd-delta","delta":"streamed stderr\n"}`)
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"cmd-delta","command":"sh -c fail","status":"failed","exitCode":4,"aggregatedOutput":""}}`)
+		// 3. 完全空输出且非零退出码
+		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"cmd-empty","command":"exit 5","status":"inProgress"}}`)
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"cmd-empty","command":"exit 5","status":"failed","exitCode":5,"aggregatedOutput":""}}`)
+		h.notifyRaw("turn/completed", turnDone)
+	})
+
+	r := transcript.New("")
+	for _, m := range lines {
+		b, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ev struct {
+			Type          string                    `json:"type"`
+			Message       *transcript.Message       `json:"message"`
+			ToolUseResult *transcript.ToolUseResult `json:"tool_use_result"`
+		}
+		if err := json.Unmarshal(b, &ev); err != nil || ev.Message == nil {
+			continue
+		}
+		switch ev.Type {
+		case "assistant":
+			r.ApplyAssistant(*ev.Message, false)
+		case "user":
+			r.ApplyUser(*ev.Message, false, transcript.UserOptions{Result: ev.ToolUseResult})
+		}
+	}
+
+	gotSteps := map[string]*transcript.Step{}
+	for _, it := range r.Items {
+		for _, s := range it.Steps {
+			gotSteps[s.ID] = s
+		}
+	}
+	want := []struct {
+		id      string
+		code    int
+		outcome string
+		result  string
+	}{
+		{"cmd-out", 3, "boom", "boom\nexit code 9\n"},
+		{"cmd-delta", 4, "streamed stderr", "streamed stderr\n"},
+		{"cmd-empty", 5, "", ""},
+	}
+	for _, tc := range want {
+		s := gotSteps[tc.id]
+		if s == nil {
+			t.Fatalf("缺少步骤 %s", tc.id)
+		}
+		if s.Status != transcript.ToolFailed || s.ExitCode == nil || *s.ExitCode != tc.code || s.Outcome != tc.outcome || s.Result != tc.result {
+			t.Errorf("步骤 %s不对：status=%s exit_code=%v outcome=%q result=%q", tc.id, s.Status, s.ExitCode, s.Outcome, s.Result)
+		}
 	}
 }

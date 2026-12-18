@@ -199,6 +199,7 @@ func (c *Conversation) recall(m Message) {
 func (c *Conversation) abandon(m *outgoing, reason any) {
 	c.turnActive = false
 	c.busy = false
+	c.usage.FinishLiveTurn()
 	c.recalled = merge(c.recalled, m)
 	c.r.AddNoticeMsg(locales.M("noticeNotSent", "reason", reason), true)
 	c.turnFinished(outcomeFailed)

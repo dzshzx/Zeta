@@ -2,16 +2,13 @@ package com.dzshzx.zeta.core
 
 import android.Manifest
 import android.app.Application
-import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
@@ -110,9 +107,7 @@ internal object Notifier {
     }
 
     internal fun isScreenLocked(context: Context, forceLocked: Boolean = false): Boolean =
-        forceLocked ||
-            context.getSystemService(PowerManager::class.java)?.isInteractive == false ||
-            context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        ScreenLock.isLocked(context, forceLocked)
 
     /** 锁屏公开版本通知：只展示通用状态文案，不泄露对话标题、步骤或确认详情。 */
     internal fun publicNotification(
@@ -238,7 +233,7 @@ internal object Notifier {
     }
 }
 
-private class LockPrivacy(val title: String, val text: String) {
+internal class LockPrivacy(val title: String, val text: String) {
     companion object {
         fun alert() = LockPrivacy(Strings.notifyLockedAlertTitle(), Strings.notifyLockedAlertBody())
 
@@ -288,15 +283,9 @@ internal fun Notification.Builder.applyLockPrivacy(
  */
 class AgentService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
-    private var lockReceiverRegistered = false
     private var lastShownLocked: Boolean? = null
 
-    private val lockReceiver =
-        object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                refreshForLockState(forceLocked = intent.action == Intent.ACTION_SCREEN_OFF)
-            }
-        }
+    private val lockListener: (Boolean) -> Unit = { locked -> refreshForLockState(locked) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -304,19 +293,13 @@ class AgentService : Service() {
         super.onCreate()
         instance = this
         Notifier.ensureChannels(this)
-        val filter =
-            IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_USER_PRESENT)
-            }
-        registerReceiver(lockReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        lockReceiverRegistered = true
+        // 先按系统真值同步 ScreenLock，再订阅后续状态翻转，避免 onCreate 内误触 startForeground
+        ScreenLock.attach(this, ScreenLock.OWNER_AGENT_SERVICE)
+        ScreenLock.addListener(lockListener)
     }
 
-    private fun refreshForLockState(forceLocked: Boolean = false) {
+    private fun refreshForLockState(locked: Boolean) {
         val state = published ?: return
-        val locked = Notifier.isScreenLocked(this, forceLocked)
         if (!state.active || locked == lastShownLocked) return
         show(state, locked = locked, lockRefresh = true)
     }
@@ -599,10 +582,8 @@ class AgentService : Service() {
     }
 
     override fun onDestroy() {
-        if (lockReceiverRegistered) {
-            lockReceiverRegistered = false
-            runCatching { unregisterReceiver(lockReceiver) }.getOrNull()
-        }
+        ScreenLock.removeListener(lockListener)
+        ScreenLock.detach(ScreenLock.OWNER_AGENT_SERVICE)
         // 只有当前仍是活跃实例时才清 starting：避免上一实例延迟到达的 onDestroy
         // 清掉新一轮 startForegroundService 设下的 starting，导致 onStartCommand 前被 stopService。
         if (instance === this) {
@@ -639,14 +620,29 @@ class AgentService : Service() {
          * 叫起过一次，[starting] 就一直是 true，后面的用例既叫不起服务也停不掉它。测试的 Application 每个用例开始时调用。
          */
         internal fun forgetState() {
+            instance?.let { ScreenLock.removeListener(it.lockListener) }
+            ScreenLock.detach(ScreenLock.OWNER_AGENT_SERVICE)
             instance = null
             starting = false
             published = null
         }
 
-        /** 将 [FocusCoordinator] 归约出的 [state] 渲染到前台服务通知与唤醒锁；与上次一致则跳过。在主线程上调用。 */
+        /** 将 [FocusCoordinator] 归约出的 [state] 渲染到前台服务通知与唤醒锁；状态未变但服务活跃时仍重读锁屏态，防止冻结恢复漏广播。在主线程上调用。 */
         internal fun update(context: Context, state: StatusNotice) {
-            if (state == published) return
+            if (state == published) {
+                val service = instance
+                if (service != null && state.active) {
+                    val locked =
+                        ScreenLock.refresh(
+                            context,
+                            assumeUnlocked = ScreenLock.isMainActivityResumed(),
+                        )
+                    if (locked != service.lastShownLocked) {
+                        service.show(state, locked = locked, lockRefresh = true)
+                    }
+                }
+                return
+            }
             published = state
             publish(context.applicationContext, state)
         }

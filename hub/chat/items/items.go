@@ -31,10 +31,11 @@ type Item struct {
 	ID   string `json:"id"`
 	// Text：user、answer、notice、thought 的文字。
 	Text string `json:"text"`
-	// Images、Files、UUID：user 随消息带的图、附带的路径（见 Kotlin 的 AttachedPaths）、在会话记录里的 uuid。
+	// Images、Files、UUID、TurnID：user 随消息带的图、附带的路径（见 Kotlin 的 AttachedPaths）、在会话记录里的 uuid、所属稳定轮次标识（Codex 原生 turn_id）。
 	Images []Image  `json:"images"`
 	Files  []string `json:"files"`
 	UUID   string   `json:"uuid"`
+	TurnID string   `json:"turn_id,omitempty"`
 	// Peer：user 是另一个对话发来的（会话互通）时，发信对话的名字（核心的 peer），Text 是不带外壳的正文。
 	Peer        string `json:"peer"`
 	PeerSession string `json:"peer_session,omitempty"`
