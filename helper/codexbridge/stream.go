@@ -410,7 +410,7 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	if ts == nil {
 		if it.Type == "commandExecution" {
 			for _, s := range it.Steps() {
-				b.Emit(stepResult(s))
+				b.Emit(stepResult(s, ""))
 			}
 		}
 		return
@@ -472,7 +472,6 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 	if s.Result == "" {
 		s.Result = tr.outputBuf.String()
 	}
-	ev := stepResult(s)
 	agentID := ""
 	switch {
 	case it.Type == "collabAgentToolCall" && !s.IsErr:
@@ -481,22 +480,14 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 		agentID = it.AgentThreadID
 		b.trackSubagentStarted(it.ID, agentID, it.AgentName())
 	}
-	if agentID != "" {
-		tur, _ := ev["tool_use_result"].(map[string]any)
-		if tur == nil {
-			tur = map[string]any{}
-			ev["tool_use_result"] = tur
-		}
-		tur["agentId"] = agentID
-	}
-	b.Emit(ev)
+	b.Emit(stepResult(s, agentID))
 	ts.AdvanceMsg()
 	if !ts.hasRunningTool() {
 		ts.timing.MarkRequestStart(b.Now().UnixMilli())
 	}
 }
 
-func stepResult(s codexitem.Step) map[string]any {
+func stepResult(s codexitem.Step, agentID string) map[string]any {
 	var images []any
 	for _, img := range s.Images {
 		if mediaType, data, ok := img.Load(); ok {
@@ -504,7 +495,14 @@ func stepResult(s codexitem.Step) map[string]any {
 		}
 	}
 	ev := bridgekit.ToolResultEvent("", s.ID, s.IsErr, bridgekit.ResultContent(s.Result, images))
-	if tur := s.ToolUseResultMap(); tur != nil {
+	tur := s.ToolUseResultMap()
+	if agentID != "" {
+		if tur == nil {
+			tur = map[string]any{}
+		}
+		tur["agentId"] = agentID
+	}
+	if tur != nil {
 		ev["tool_use_result"] = tur
 	}
 	return ev

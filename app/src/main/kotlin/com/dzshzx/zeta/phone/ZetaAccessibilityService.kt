@@ -447,22 +447,14 @@ class ZetaAccessibilityService : AccessibilityService() {
         }
         if (!overlaid) return Capture(null)
         // 兜底：胶囊让开、边缘光和触摸指示先藏起来，整屏截完再放回来。胶囊会闪一下，但 Claude 不会看到它
-        val wait = holdCapsule()
-        EdgeGlowHost.hideForCapture(true)
-        GestureIndicator.hideForCapture(true)
-        try {
-            Thread.sleep(maxOf(wait, ASIDE_SETTLE_MS))
-            return Capture(
+        return withOverlaysHidden {
+            Capture(
                 displayShot(displayId)
                     ?: run {
                         Thread.sleep(450)
                         displayShot(displayId)
                     },
             )
-        } finally {
-            GestureIndicator.hideForCapture(false)
-            EdgeGlowHost.hideForCapture(false)
-            releaseCapsule(0L)
         }
     }
 

@@ -569,7 +569,6 @@ class ScheduleRunner(
     ) {
         val open =
             if (key == null) Notifier.openAppIntent(app) else Notifier.conversationOpen(app, key)
-        val privacy = LockPrivacy.alert()
         Notifier.post(
             app,
             tag,
@@ -579,8 +578,7 @@ class ScheduleRunner(
             open,
             bigText = text,
             silent = silent,
-            lockedTitle = privacy.title,
-            lockedText = privacy.text,
+            lockPrivacy = LockPrivacy.alert(),
         )
     }
 

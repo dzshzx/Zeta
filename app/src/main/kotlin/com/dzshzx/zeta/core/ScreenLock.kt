@@ -112,10 +112,14 @@ internal object ScreenLock {
         listeners.clear()
     }
 
-    fun isLocked(context: Context, forceLocked: Boolean = false): Boolean =
+    fun isLocked(
+        context: Context,
+        forceLocked: Boolean = false,
+        interactive: Boolean? = null,
+    ): Boolean =
         forceLocked ||
             screenLocked(
-                interactive = isScreenInteractive(context),
+                interactive = interactive ?: isScreenInteractive(context),
                 keyguardLocked =
                     context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true,
             )
@@ -124,12 +128,15 @@ internal object ScreenLock {
         context: Context,
         forceLocked: Boolean = false,
         assumeUnlocked: Boolean = false,
+        interactive: Boolean? = null,
     ): Boolean {
         val next =
-            when {
-                forceLocked -> true
-                assumeUnlocked && isScreenInteractive(context) -> false
-                else -> isLocked(context)
+            if (forceLocked) {
+                true
+            } else {
+                val screenInteractive = interactive ?: isScreenInteractive(context)
+                if (assumeUnlocked && screenInteractive) false
+                else isLocked(context, interactive = screenInteractive)
             }
         return updateState(next)
     }
@@ -145,7 +152,7 @@ internal object ScreenLock {
 
     fun hides(displayId: Int): Boolean = overlayHiddenByLock(displayId, locked = state.value)
 
-    private fun isScreenInteractive(context: Context): Boolean =
+    internal fun isScreenInteractive(context: Context): Boolean =
         context.getSystemService(PowerManager::class.java)?.isInteractive != false
 
     private fun updateState(next: Boolean): Boolean {

@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core
 
 import android.app.Application
-import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -216,15 +215,17 @@ internal constructor(
 
     internal fun sync() {
         dropStaleEnding()
-        var decision = coordinator.reconcile(snapshot())
+        var snap = snapshot()
+        var decision = coordinator.reconcile(snap)
         var clearCompleted = decision.completed == CompletedNoticeAction.Clear
         val fetch = decision.fetchToolDetail
         if (fetch != null && fetchToolDetailSync(fetch)) {
-            decision = coordinator.reconcile(snapshot())
+            snap = snapshot()
+            decision = coordinator.reconcile(snap)
             clearCompleted = clearCompleted || decision.completed == CompletedNoticeAction.Clear
         }
         if (clearCompleted) Notifier.clearAlerts(app)
-        applyServiceDecision(decision)
+        applyServiceDecision(decision, snap.interactive)
     }
 
     private fun fetchToolDetailSync(fetch: ToolDetailFetch): Boolean {
@@ -278,7 +279,7 @@ internal constructor(
                 )
             }
         val phoneHost = phoneHostProvider()
-        val interactive = app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+        val interactive = ScreenLock.isScreenInteractive(app)
         return FocusSnapshot(
             conversations = statuses,
             externalClientConnected = phoneHost.externalClientConnected,
@@ -292,12 +293,12 @@ internal constructor(
         )
     }
 
-    private fun applyServiceDecision(decision: FocusDecision) {
+    private fun applyServiceDecision(decision: FocusDecision, interactive: Boolean) {
         main.removeCallbacks(liveTick)
         decision.liveTickDelayMs?.let { main.postDelayed(liveTick, it) }
         main.removeCallbacks(flushProgress)
         decision.progressFlushDelayMs?.let { main.postDelayed(flushProgress, it) }
-        AgentService.update(app, decision.service)
+        AgentService.update(app, decision.service, interactive)
     }
 
     private fun applyCompleted(action: CompletedNoticeAction) {
@@ -408,7 +409,7 @@ internal constructor(
             ReadAloud.speak(app, readId, eventAnswer)
             return
         }
-        val interactive = app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+        val interactive = ScreenLock.isScreenInteractive(app)
         if (!interactive) return
         if (localAnswer != null && localAnswer.text.isNotBlank()) {
             ReadAloud.speak(app, localAnswer.id, localAnswer.text)

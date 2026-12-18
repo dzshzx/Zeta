@@ -115,7 +115,7 @@ func readHistory(res HistoryResult, file, prefix string, keepRunningTools bool) 
 
 func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, keepRunningTools bool, ledger *PeerLedger) historyRead {
 	r := transcript.New(prefix)
-	userIDs := map[int]string{}
+	var userIDs map[int]string
 	for i, ev := range res.Events {
 		switch {
 		case ev.Type == "system" && ev.Subtype == "mcp_result":
@@ -130,10 +130,15 @@ func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, ke
 			prev := len(r.Items)
 			msg, opts := resolvePeerHistoryEvent(ev, file, sessionID, ledger)
 			r.ApplyUser(msg, true, opts)
-			for j := prev; j < len(r.Items); j++ {
-				if r.Items[j].Kind == transcript.KindUser {
-					userIDs[i] = cmp.Or(r.Items[j].TurnID, r.Items[j].ID)
-					break
+			if res.FullUsage == nil {
+				for j := prev; j < len(r.Items); j++ {
+					if isUser(r.Items[j]) {
+						if userIDs == nil {
+							userIDs = map[int]string{}
+						}
+						userIDs[i] = cmp.Or(r.Items[j].TurnID, r.Items[j].ID)
+						break
+					}
 				}
 			}
 		}

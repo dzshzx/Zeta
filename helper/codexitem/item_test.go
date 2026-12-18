@@ -97,7 +97,7 @@ func TestRealSteps(t *testing.T) {
 		t.Errorf("修改 = %+v", s)
 	}
 	find("file_delete", "content", "to be deleted")
-	if s := find("file_move", "from", "/repo/before.txt"); s.Input["path"] != "/repo/after.txt" || strings.Contains(string(s.ExtraJSON()), "Moved to") {
+	if s := find("file_move", "from", "/repo/before.txt"); s.Input["path"] != "/repo/after.txt" || strings.Contains(string(s.ToolUseResultJSON()), "Moved to") {
 		t.Errorf("改名 = %+v", s)
 	}
 

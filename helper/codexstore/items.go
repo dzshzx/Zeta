@@ -234,9 +234,15 @@ func (b *timelineBuilder) addSteps(started, done int64, it codexitem.Item) {
 		content := b.resultContent(s.Result, s.Images, images)
 		images += len(s.Images)
 		var res *transcript.ToolUseResult
-		if extra := s.ToolUseResultJSON(); extra != nil {
-			res = &transcript.ToolUseResult{}
-			_ = json.Unmarshal(extra, res)
+		switch {
+		case s.Extra != nil:
+			if extra := s.ToolUseResultJSON(); extra != nil {
+				res = &transcript.ToolUseResult{}
+				_ = json.Unmarshal(extra, res)
+			}
+		case s.ExitCode != nil:
+			code := *s.ExitCode
+			res = &transcript.ToolUseResult{ExitCode: &code}
 		}
 		result := b.addToolResultContent(done, s.ID, s.IsErr, content, res)
 		if it.Type == "imageView" {

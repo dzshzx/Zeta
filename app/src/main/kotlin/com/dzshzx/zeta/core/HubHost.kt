@@ -308,9 +308,6 @@ internal constructor(
         previous.close()
     }
 
-    private fun isScreenInteractive(): Boolean =
-        app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
-
     private fun secondaryDisplayOf(activity: Activity): Display? =
         activityDisplay(activity)?.takeIf { it.displayId != Display.DEFAULT_DISPLAY }
 
@@ -327,7 +324,9 @@ internal constructor(
         secondaryDisplayOf(it) == null
     }
 
-    private fun isUiInteractive(screenInteractive: Boolean = isScreenInteractive()): Boolean =
+    private fun isUiInteractive(
+        screenInteractive: Boolean = ScreenLock.isScreenInteractive(app),
+    ): Boolean =
         (screenInteractive && (hasResumedMainActivity() || !isKeyguardLocked())) ||
             hasInteractiveSecondaryActivity()
 
@@ -542,14 +541,20 @@ internal constructor(
                     Unit
 
                 override fun onActivityResumed(activity: Activity) {
-                    val wasInteractive = isUiInteractive()
+                    val screenInteractive = ScreenLock.isScreenInteractive(app)
+                    val wasInteractive = isUiInteractive(screenInteractive)
                     val wasScreenLocked = ScreenLock.locked.value
                     resumedActivities.add(activity)
                     val mainResumed = hasResumedMainActivity()
                     ScreenLock.setMainActivityResumed(mainResumed)
-                    val isScreenLocked = ScreenLock.refresh(app, assumeUnlocked = mainResumed)
+                    val isScreenLocked =
+                        ScreenLock.refresh(
+                            app,
+                            assumeUnlocked = mainResumed,
+                            interactive = screenInteractive,
+                        )
                     val unlockedByResume = wasScreenLocked && !isScreenLocked
-                    if (!wasInteractive && isUiInteractive()) {
+                    if (!wasInteractive && isUiInteractive(screenInteractive)) {
                         handleScreenOnOrUnlocked(isUserPresent = true)
                     } else if (unlockedByResume) {
                         platformProvider().turnEvents.activityChanged()

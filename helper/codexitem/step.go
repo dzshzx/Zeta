@@ -290,18 +290,6 @@ func hunkCount(s string) int {
 	return atoi(s)
 }
 
-// ExtraJSON 是 Extra 的 JSON，没有时为 nil。
-func (s Step) ExtraJSON() json.RawMessage {
-	if s.Extra == nil {
-		return nil
-	}
-	b, err := json.Marshal(s.Extra)
-	if err != nil {
-		return nil
-	}
-	return b
-}
-
 // ToolUseResultMap 合并 Extra 与 ExitCode（键名 "exitCode"），都没有时返回 nil。
 func (s Step) ToolUseResultMap() map[string]any {
 	if s.Extra == nil && s.ExitCode == nil {
@@ -318,11 +306,14 @@ func (s Step) ToolUseResultMap() map[string]any {
 
 // ToolUseResultJSON 是 ToolUseResultMap 的 JSON，没有时为 nil。
 func (s Step) ToolUseResultJSON() json.RawMessage {
-	m := s.ToolUseResultMap()
-	if m == nil {
+	if s.Extra == nil && s.ExitCode == nil {
 		return nil
 	}
-	b, err := json.Marshal(m)
+	v := s.Extra
+	if s.ExitCode != nil {
+		v = s.ToolUseResultMap()
+	}
+	b, err := json.Marshal(v)
 	if err != nil {
 		return nil
 	}

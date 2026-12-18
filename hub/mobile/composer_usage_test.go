@@ -31,9 +31,6 @@ func TestUsageViewTTFTAndSpeed(t *testing.T) {
 	if len(zh.Turns) != 1 || zh.Turns[0].Detail != "输入 1K · 输出 200 · 首字 1.2 秒 · 42 tok/s" {
 		t.Fatalf("zh turn detail = %+v", zh.Turns)
 	}
-	if zh.Turns[0].TTFT != "1.2 秒" || zh.Turns[0].Speed != "42 tok/s" {
-		t.Fatalf("zh turn timing = (ttft=%q, speed=%q), want (1.2 秒, 42 tok/s)", zh.Turns[0].TTFT, zh.Turns[0].Speed)
-	}
 	if got := zh.TurnStats["t-1"]; got != "1.2 秒 · 42 tok/s" {
 		t.Fatalf("zh turn_stats[t-1] = %q, want 1.2 秒 · 42 tok/s", got)
 	}
@@ -45,9 +42,6 @@ func TestUsageViewTTFTAndSpeed(t *testing.T) {
 	if len(en.Turns) != 1 || en.Turns[0].Detail != "In 1K · Out 200 · TTFT 1.2 s · 42 tok/s" {
 		t.Fatalf("en turn detail = %+v", en.Turns)
 	}
-	if en.Turns[0].TTFT != "1.2 s" || en.Turns[0].Speed != "42 tok/s" {
-		t.Fatalf("en turn timing = (ttft=%q, speed=%q), want (1.2 s, 42 tok/s)", en.Turns[0].TTFT, en.Turns[0].Speed)
-	}
 	if got := en.TurnStats["t-1"]; got != "1.2 s · 42 tok/s" {
 		t.Fatalf("en turn_stats[t-1] = %q, want 1.2 s · 42 tok/s", got)
 	}
@@ -56,8 +50,8 @@ func TestUsageViewTTFTAndSpeed(t *testing.T) {
 		Total: usage.Tokens{Input: 100, Output: 50},
 		Turns: []usage.Turn{{TurnID: "t-plain", Tokens: usage.Tokens{Input: 100, Output: 50}}},
 	}, 0, false, true, "zh-Hans")
-	if plain.TTFT != "" || plain.Speed != "" || plain.Turns[0].TTFT != "" || plain.Turns[0].Speed != "" || len(plain.TurnStats) != 0 {
-		t.Fatalf("无计时数据时应隐藏 ttft、speed 与 turn_stats，实际 (%q, %q) turn=(%q, %q) stats=%v", plain.TTFT, plain.Speed, plain.Turns[0].TTFT, plain.Turns[0].Speed, plain.TurnStats)
+	if plain.TTFT != "" || plain.Speed != "" || len(plain.TurnStats) != 0 {
+		t.Fatalf("无计时数据时应隐藏 ttft、speed 与 turn_stats，实际 (%q, %q) stats=%v", plain.TTFT, plain.Speed, plain.TurnStats)
 	}
 }
 

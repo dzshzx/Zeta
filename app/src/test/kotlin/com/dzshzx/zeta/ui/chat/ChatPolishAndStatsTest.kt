@@ -259,15 +259,7 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
                 usage =
                     UsageView(
                         turnCount = 1,
-                        turns =
-                            listOf(
-                                UsageTurnView(
-                                    n = 1,
-                                    duration = "3 秒",
-                                    ttft = "0.8 秒",
-                                    speed = "40 tok/s",
-                                ),
-                            ),
+                        turns = listOf(UsageTurnView(n = 1, duration = "3 秒")),
                         turnStats = mapOf("u1" to "0.8 秒 · 40 tok/s"),
                     ),
             )
