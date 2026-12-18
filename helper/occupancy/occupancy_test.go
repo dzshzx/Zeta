@@ -891,6 +891,29 @@ func TestCodexWriterHoldersByKind(t *testing.T) {
 	if occ := rig.mgr.Query(sessD); occ.Status == nil || !occ.Shared || occ.HandsOver {
 		t.Fatalf("带托管标记的常驻后台服务应算共享占用：%+v", occ)
 	}
+
+	// 托管的 Claude Code 对话里运行的 codex resume --last 带着那个对话的 ZETA_HOST，却不是 Zeta 托管的 Codex：照算别处占着
+	const sessE = "eeeeeeee-1111-4222-8333-444444444444"
+	cl := rig.hostDir("zeta", "cl")
+	rig.host.hosts[cl] = HostedProcess{Dir: cl, Package: "zeta", PID: 240, Harness: sessionproto.HarnessClaude, Session: testSessA}
+	rig.proc.add(241, &fakeProcEntry{
+		cmdline:   []string{"codex", "resume", "--last"},
+		env:       map[string]string{HostMark: "zeta/cl"},
+		fdTargets: []string{filepath.Join(locks, sessE+".lock")},
+	})
+	if occ := rig.mgr.Query(sessE); occ.Status == nil || occ.Shared {
+		t.Fatalf("别的托管对话里的 codex 应算普通占用：%+v", occ)
+	}
+
+	// 锁文件已删掉的不算
+	const sessF = "ffffffff-1111-4222-8333-444444444444"
+	rig.proc.add(250, &fakeProcEntry{
+		cmdline:   []string{"codex", "app-server"},
+		fdTargets: []string{filepath.Join(locks, sessF+".lock") + " (deleted)"},
+	})
+	if occ := rig.mgr.Query(sessF); occ.Status != nil {
+		t.Fatalf("锁文件已删掉的不应算占用：%+v", occ)
+	}
 }
 
 // ~/.codex 是符号链接时，进程打开的文件给的是解析后的路径，照样认得出写锁。

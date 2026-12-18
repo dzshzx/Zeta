@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/occupancy"
 )
 
 func TestRemoveCandidateRefusesSymlinks(t *testing.T) {
@@ -39,5 +40,22 @@ func TestRemoveCandidateRefusesSymlinks(t *testing.T) {
 	}
 	if !fsutil.Lexists(filepath.Join(outside, "keep")) {
 		t.Error("nested symlink target was touched")
+	}
+}
+
+// 共享服务（agy 共享 server、Codex app-server）占着的会话照留，它的启动时刻不参与「可能还活着」的划线。
+func TestNewCtxSharedHoldersKeepSessionOnly(t *testing.T) {
+	holders := []occupancy.Holder{{PID: os.Getpid(), Session: "shared", Shared: true}}
+	paths := HostPaths{
+		Home:             t.TempDir(),
+		SessionIDs:       func() map[string]bool { return nil },
+		OccupancyHolders: func() []occupancy.Holder { return holders },
+	}
+	if ctx := NewCtx(paths, nil); !ctx.Keep["shared"] || ctx.HasOldest {
+		t.Fatalf("共享服务：Keep=%v HasOldest=%v", ctx.Keep, ctx.HasOldest)
+	}
+	holders = append(holders, occupancy.Holder{PID: os.Getpid(), Session: "own"})
+	if ctx := NewCtx(paths, nil); !ctx.Keep["own"] || !ctx.HasOldest {
+		t.Fatalf("普通占用：Keep=%v HasOldest=%v", ctx.Keep, ctx.HasOldest)
 	}
 }

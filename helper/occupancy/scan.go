@@ -255,16 +255,18 @@ func (m *Manager) scanCodexPID(pid int, opts ScanOptions, seenHosts map[string]b
 // IDE 起的 app-server，都按它持有的 thread-writer-locks/<id>.lock 认，单纯读取 rollout 不算占用。有进程持锁时 Codex 拒绝
 // 别的进程恢复这个会话（0.179.0 实测报 already has an active writer）；终端连着常驻后台服务时锁在服务手里，终端退出约 1 分钟后放开。
 //
-// app-server（含常驻后台服务）一个进程托管多个会话，记为 Shared：不接管、不发信号。Zeta 托管的进程不在这里认，由 ListHosts 认，
-// 它持着锁的可能是刚换掉的旧会话，不能算成别处占着；常驻后台服务例外，在托管的对话里拉起时它带着 ZETA_HOST，却不是 Zeta 托管的。
+// app-server（含常驻后台服务）一个进程托管多个会话，记为 Shared：不接管、不发信号。Zeta 托管的 Codex 进程（hostsCodex）不在这里认，
+// 由 ListHosts 认，它持着锁的可能是刚换掉的旧会话，不能算成别处占着；常驻后台服务例外，在托管的 Codex 对话里拉起时它带着
+// 那个对话的 ZETA_HOST，却不是 Zeta 托管的。
+//
+// 锁文件已删掉的（fd 目标带 " (deleted)"）不算：别的进程在原路径新建的锁是另一个文件，Codex 不会因此拒绝恢复。
 func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool) []Holder {
-	if !daemon {
-		if _, hosted := m.proc.Env(pid, HostMark); hosted {
-			return nil
-		}
+	if !daemon && m.hostsCodex(pid) {
+		return nil
 	}
 	prefix := fsutil.ResolvedPrefix(codexstore.Dir(m.cfg.Home), "thread-writer-locks")
-	ids := fsutil.IDsIn(m.proc.FDTargets(pid), prefix, ".lock", codexstore.IsSessionID)
+	targets := slices.DeleteFunc(slices.Clone(m.proc.FDTargets(pid)), func(target string) bool { return strings.HasSuffix(target, " (deleted)") })
+	ids := fsutil.IDsIn(targets, prefix, ".lock", codexstore.IsSessionID)
 	if len(ids) == 0 {
 		return nil
 	}
@@ -352,7 +354,19 @@ func (m *Manager) hostedCodexStatus(hostDir string, withStatus bool) string {
 
 // HostDirOf 根据进程环境中的 ZETA_HOST 与托管目录当前会话确认该进程所属的托管目录。
 func (m *Manager) HostDirOf(pid int, session string) (string, bool) {
-	if session == "" || m.cfg.Host == nil {
+	if session == "" {
+		return "", false
+	}
+	dir, ok := m.markedHostDir(pid)
+	if !ok || m.cfg.Host.SessionOf(dir) != session {
+		return "", false
+	}
+	return dir, true
+}
+
+// markedHostDir 是 pid 环境里 ZETA_HOST 指向的托管目录，还没核对那边托管着什么。
+func (m *Manager) markedHostDir(pid int) (string, bool) {
+	if m.cfg.Host == nil {
 		return "", false
 	}
 	mark, ok := m.proc.Env(pid, HostMark)
@@ -363,11 +377,19 @@ func (m *Manager) HostDirOf(pid int, session string) (string, bool) {
 	if !ok || !strings.HasPrefix(pkg, "zeta") || key == "" || key[0] == '.' || strings.Contains(key, "/") {
 		return "", false
 	}
-	dir := filepath.Join(m.cfg.Home, ".cache", pkg, "hosts", key)
-	if m.cfg.Host.SessionOf(dir) != session {
-		return "", false
+	return filepath.Join(m.cfg.Home, ".cache", pkg, "hosts", key), true
+}
+
+// hostsCodex 报告 pid 是不是 Zeta 托管的 Codex 进程：ZETA_HOST 指向的托管记录托管的是 Codex。
+// 别的托管对话（Claude Code、agy）里运行的 codex 也带着 ZETA_HOST，不算。
+func (m *Manager) hostsCodex(pid int) bool {
+	dir, ok := m.markedHostDir(pid)
+	if !ok {
+		return false
 	}
-	return dir, true
+	return slices.ContainsFunc(m.cfg.Host.ListHosts(), func(hp HostedProcess) bool {
+		return hp.Dir == dir && sessionproto.NormalizeHarness(hp.Harness) == sessionproto.HarnessCodex
+	})
 }
 
 func (m *Manager) isOwnHost(hostDir string) bool {
