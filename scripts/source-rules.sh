@@ -63,9 +63,9 @@ while IFS= read -r f; do
 done < <(files "$devicetest_dir/*.kt")
 report '设备测试类放 devicetest/ 下、类名以 Test 结尾，并挂 @get:Rule val zeta = ZetaRule()' "${bad%$'\n'}"
 
-# 任务文档（docs/task/README.md）按日期起名，看板和归档按文件名排序。
-bad=$(files 'docs/task/*.md' | grep -vxE 'docs/task/README\.md|docs/task/(archive/)?[0-9]{2}-[0-9]{2}-[0-9]{2}-[^/]+\.md' || true)
-report '任务文档命名为 docs/task/YY-MM-DD-<简短主题>.md（归档在 archive/ 下同名）' "$bad"
+# 任务文档（docs/task/README.md）按日期起名，完成后直接删除，不设 archive/。
+bad=$(files 'docs/task/*.md' 'docs/task/**' | grep -vxE 'docs/task/README\.md|docs/task/[0-9]{2}-[0-9]{2}-[0-9]{2}-[^/]+\.md' || true)
+report '任务文档仅命名为 docs/task/YY-MM-DD-<简短主题>.md（做完直接删除，禁留 archive/）' "$bad"
 
 ban_api 'Android 界面字符串走 Zeta 文字表（Strings / CoreStrings），别用 stringResource' \
   '(^[[:space:]]*import[[:space:]]+androidx\.compose\.ui\.res\.(stringResource|\*)([[:space:]]+as[[:space:]]+[[:alnum:]_]+)?([[:space:]]*(;|//|/\*|$))|(^|[^[:alnum:]_])stringResource([^[:alnum:]_]|$))' app/src/main/kotlin

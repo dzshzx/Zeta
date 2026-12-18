@@ -38,7 +38,7 @@ gradle_blind() {
   case $1 in
     scripts/source-rules.sh) ;;
     tools/phone-probes/* | tools/emu | tools/phone-lock | tools/phone-run | tools/devicetest | tools/device-queue.sh | tools/acceptance | tools/nightly-acceptance | tools/install.sh | tools/config.sh | tools/ssh-fixture.sh) ;;
-    tools/vd | tools/vdisplay/*) ;;
+    tools/vd | tools/vdisplay/* | tools/todogate/*) ;;
     *) return 1 ;;
   esac
 }
@@ -202,7 +202,7 @@ check_go_version .
 go_root=$(go env GOROOT)
 staticcheck_goproxy="file://$("$go_root/bin/go" env GOMODCACHE)/cache/download,$("$go_root/bin/go" env GOPROXY)"
 main_mod=$(go list -m)
-main_pkgs=(./helper/... ./tools/release/... ./tools/vdisplay/... ./client/... ./hub/... ./windows/...)
+main_pkgs=(./helper/... ./tools/release/... ./tools/vdisplay/... ./tools/todogate/... ./client/... ./hub/... ./windows/...)
 
 go_test_flags=(-short)
 go_race_flags=()
@@ -281,6 +281,7 @@ par_start env GOOS=windows GOARCH=amd64 "$go_root/bin/go" vet ./client/... ./hub
 par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run -exec "env GOOS=windows GOARCH=amd64" "$STATICCHECK" ./client/... ./hub/... ./windows/...
 par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_race_flags[@]}" "${go_test_flags[@]}" -timeout=3m -vet=off ./helper/... ./client/... ./hub/...
 par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_test_flags[@]}" -timeout=3m -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
+par_start run_go_test_tmpdir "$go_root/bin/go" test -count=1 -vet=off ./tools/todogate/...
 par_start check_main_deps helper linux helper
 par_start check_main_deps tools/release linux tools/release
 par_start check_main_deps tools/vdisplay linux tools/vdisplay
