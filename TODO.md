@@ -14,14 +14,14 @@
 - [ ] **对话与文档原生渲染 Mermaid 图表（支持缩放、保存与切源码）及 `carousel` 左右翻页轮播卡片。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
 - [ ] **识别内嵌交互小网页标记展示为预览卡片，并在沙盒网页预览默认白名单放行常用公共前端库 CDN。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
 - [ ] **支持 CSV/TSV 固定表头表格预览、`.zip`/`.tar.gz` 目录树直接浏览，以及 Office 等二进制文件一键用外部默认应用打开。** [docs/task/26-12-15-multi-format-file-delivery.md](docs/task/26-12-15-multi-format-file-delivery.md)
-- [ ] **重点研究 Claude Code、Codex、Antigravity 的主会话互通与跨工具子代理委派，验证从派发、跟进到取消和收回结果的全过程。** [研究方案](docs/task/26-12-13-agent-coordination.md)
+- [ ] **加固 `zeta-peers` 投递台账与 `waiting` 守卫完成三家主会话互通验证，并落地单层只读跨工具子代理委派与六向验收。** [docs/task/26-12-13-agent-coordination.md](docs/task/26-12-13-agent-coordination.md)
 
 ## 先核实
 
 ### Android 平台行为
 
-- [ ] **在 Android 15 核实个人热点的开关和状态查询能否使用系统共享网络接口。**（起点 `phone/tools/HotspotHelper.kt`）
-- [ ] **核实内置浏览器退出和闲置后是否释放界面引用，并检查截图编码所在的线程。**（起点 `phone/browser/AgentBrowser.kt`）
+- [ ] **在 Android 15 核实个人热点的开关和状态查询能否使用系统共享网络接口。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HotspotHelper.kt`）
+- [ ] **真机核实内置浏览器退出和闲置后是否释放界面引用。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/phone/browser/AgentBrowser.kt`）
 
 ### 在真实 Claude Code 上取样
 
@@ -63,14 +63,14 @@
 - [ ] **启动项 `--add-dir` 与 Android 定时任务、通知触发器的工作目录改用远程主机目录选择器。** [docs/task/26-12-07-dirpicker-adoption-and-sync.md](docs/task/26-12-07-dirpicker-adoption-and-sync.md)
 - [ ] **连接层和设置里给用户看的报错统一纳入文字表。** [docs/task/26-12-07-errors-and-i18n.md](docs/task/26-12-07-errors-and-i18n.md)
 - [ ] **将常见模型接口报错分类并翻译为易懂提示与处理建议。** [docs/task/26-12-07-errors-and-i18n.md](docs/task/26-12-07-errors-and-i18n.md)
-- [ ] **在核心与中枢统一后台任务入口汇总口径。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
+- [ ] **将跨对话侧栏后台任务总入口汇总下沉至中枢，并统一 `hub/mobile` 的 `SessionTitle`。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **消除 Android 侧栏会话操作跨端同 ID 串扰，并将导出统一迁至中枢。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
-- [ ] **由中枢精确推送后台扩展状态变更，消除 Android 端盲刷与延迟兜底。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
+- [ ] **清理 Android 端后台扩展状态的无变更盲刷、字段嗅探与 1 秒延迟兜底（中枢 `WatchedRev` 已下发）。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **两端侧栏与后台任务文案表收敛。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **默认配置写入统一经中枢返回最新 `EffortConfig` 投影，移除 `claudecfg.effort` 与移动端二次同步状态机。**（起点 `hub/mobile/claudecfg.go`）
 - [ ] **Android 助手设置的思考强度改为只认中枢 `BuildEffortConfig` 投影，删掉投影未到时按自己的规则推算的回退（现不看 `model_efforts`，换模型时据此清掉已选档位）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/AssistantSettings.kt` 的 `assistantAllowedEfforts`）
 - [ ] **Android 页内查找忽略行内代码两端留白，使跨行内代码边界的搜索词也能命中高亮。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/TextFind.kt`）
-- [ ] **桌面端计划审批卡片复用统一文档视图，消除全局状态并补齐数学公式渲染。**（起点 `windows/internal/ui/chatpage/prompts.go`）
+- [ ] **桌面端计划审批卡片复用统一文档视图并补齐数学公式渲染。**（起点 `windows/internal/ui/chatpage/prompts.go`）
 - [ ] **将思考步骤折叠摘要（单行预览与多行节选）的 Markdown 清洗与截断统一收进核心/中枢管线，删除 Android 端重复解析。**（起点 `helper/sessionproto/preview.go`）
 - [ ] **在 `Look` 下发显式实时尾日志能力标志，替代两端按 `icon == "terminal"` 且非手机工具再扫后台任务的启发式判断。**（起点 `helper/transcript/present.go` 的 `Look`）
 
@@ -89,7 +89,7 @@
 ## 延后
 
 - [ ] **Skills 页支持识别带版本子目录的 Antigravity 技能。** 触发条件：手头出现 `<包>/<版本>/SKILL.md` 这类目录结构的技能时再做。
-- [ ] **Android 端将手机自动化（`phone/`）、数字助理（`assistant/`）与 LSPosed（`xposed/`）拆出 Gradle 内部子模块。** 触发条件：核心逻辑向 Go 中枢收敛告一段落、模块边界稳定后再拆。
+- [ ] **Android 端将手机自动化（`phone/`）、数字助理（`assistant/`）与 LSPosed（`xposed/`）拆出 Gradle 内部子模块。** 触发条件：先解除 `phone/`、`assistant/`、`xposed/` 对 `ui/` 的反向依赖并稳定与 `core/` 的接口边界后再拆。
 - [ ] **Codex 敏感提问（`isSecret`）支持两端遮罩输入。** 触发条件：实际遇到 Codex 在提问弹窗索要密码或密钥的场景时再做。
 - [ ] **Windows 端连续圆角切回 mygo 原生 D3D11 着色器路径（含 `mygo/ui/markdown` 内部元素）。** 触发条件：上游 `github.com/egoist/mygo` 为 Windows D3D11 后端补齐连续圆角 SDF 后再做。
 - [ ] **桌面端 Markdown 行内代码补齐真实排版水平留白、禁用字距透传、对称垂直包络，并将行内留白纳入点击与无障碍热区。** 触发条件：上游 `github.com/egoist/mygo` 的 `ui/markdown` 与 `ui/inline` 支持后再跟进升级。
