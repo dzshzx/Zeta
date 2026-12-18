@@ -406,7 +406,9 @@ internal fun toolTextOf(reply: JsonObject): String {
 internal fun toolIsError(reply: JsonObject): Boolean = toolResult(reply).bool("isError") == true
 
 internal fun testPhoneTools(
+    context: Context = testContext(),
     settings: Settings = testSettings(),
+    backend: String = "r-1",
     shell: Shell = RecordingShell(),
     clock: () -> Long = { 1_000L },
     sleep: (Long) -> Unit = {},
@@ -420,9 +422,9 @@ internal fun testPhoneTools(
     audio: AudioFocusGuard = AudioFocusGuard(shell, FakeAudioStore(), user = 0),
 ): PhoneTools =
     PhoneTools(
-        context = testContext(),
+        context = context,
         settings = settings,
-        backend = "r-1",
+        backend = backend,
         beforeCreate = beforeCreate,
         onScreenGone = onScreenGone,
         isBusy = isBusy,

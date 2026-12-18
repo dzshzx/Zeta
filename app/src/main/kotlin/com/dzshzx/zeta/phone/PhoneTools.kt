@@ -527,6 +527,7 @@ internal constructor(
                             .getOrElse { toolFailure(it.message ?: it.javaClass.simpleName) }
                             .also { DiagEvents.phoneTool(name, it) }
                     } finally {
+                        slot.lastUse = clock()
                         if (callsInFlight.decrementAndGet() == 0) main.post { onChanged() }
                     }
                 }

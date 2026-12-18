@@ -136,6 +136,29 @@ class AgentDisplayWakeTest {
     }
 
     @Test
+    fun callFinishingAfterTheTurnOnlyPostponesTheSleep() {
+        val display = FakeAgentDisplay(displayId = 12)
+        createDisplayAction = { display }
+        val slot = newSlot(idleSleepMs = 10_000L)
+        synchronized(lock) { slot.ensure { "没了" } }
+
+        // 用户点了停止：这一轮先结束，手上的调用 4 秒后才做完
+        slot.onTurnEnded()
+        now += 4_000L
+        slot.lastUse = now
+        now += 6_000L
+        main.runAllDelayed()
+        joinThreadsNamed("zeta-phone-idle")
+        assertEquals("从调用做完算起才过 6 秒", 0, display.sleepCalls)
+        assertEquals("还要再看一次", listOf(4_000L), main.delayed.map { it.delayMs })
+
+        now += 4_000L
+        main.runAllDelayed()
+        joinThreadsNamed("zeta-phone-idle")
+        assertEquals(1, display.sleepCalls)
+    }
+
+    @Test
     fun idleCheckComesBackWhileBusyAndSleepsOnceDone() {
         val display = FakeAgentDisplay(displayId = 13)
         createDisplayAction = { display }

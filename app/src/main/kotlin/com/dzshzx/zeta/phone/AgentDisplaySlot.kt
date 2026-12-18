@@ -116,8 +116,8 @@ internal class AgentDisplaySlot(
     var current: AgentDisplay? = null
         private set
 
-    /** 最近一次被 Claude Code 调用的时间：闲置休眠看它，腾地方时先收最久没用的。 */
-    @Volatile var lastUse = 0L
+    /** 最近一次被 Claude Code 调用的时间，工具调用从开始到结束都算，还没调用过就是刚建好的时候：闲置休眠、没人用了到点收掉看它，腾地方时先收最久没用的。 */
+    @Volatile var lastUse = clock()
 
     /** [destroy] 过了：不再建后台屏幕，免得还没结束的工具调用给已经没人要的会话建出一块没人管的屏。 */
     @Volatile private var destroyed = false
@@ -238,14 +238,18 @@ internal class AgentDisplaySlot(
             current == null -> Unit
             // 后台任务能比闲置时间还长，做完以后不一定有新一轮来重新排
             busy() -> main.postDelayed(idleCheck, idleSleepMs)
-            idle() ->
+            // 一轮被停止后，手上的调用可能过一会儿才做完，从那时算起还没闲够
+            !idle() -> main.postDelayed(idleCheck, idleSleepMs - idleFor())
+            else ->
                 thread(name = "zeta-phone-idle", isDaemon = true) {
-                    synchronized(lock) { if (idle()) current?.sleep() }
+                    synchronized(lock) { if (idle()) current?.sleep() else main.post(idleCheck) }
                 }
         }
     }
 
-    private fun idle() = clock() - lastUse >= idleSleepMs - 1000
+    private fun idleFor() = clock() - lastUse
+
+    private fun idle() = idleFor() >= idleSleepMs - 1000
 
     /** 对话的进程结束了：屏和上面的应用留着，只让它睡下（马上就睡，不再等闲置检查）。[also] 在同一把锁里接着做。 */
     fun detach(also: () -> Unit) {
