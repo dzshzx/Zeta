@@ -395,15 +395,7 @@ func agentNodeStatusAndTone(n chat.AgentTreeBoardNode, lang string) (status stri
 	if tone == widget.StatusSuccess {
 		tone = widget.StatusNeutral
 	}
-	interrupted = n.Killed || n.Status == sessionproto.AgentNodeStopped || n.Status == sessionproto.AgentNodeKilled
-	status = n.DisplayStatusText(lang)
-	if n.Killed && n.Status != sessionproto.AgentNodeKilled && n.AlertSeverity == "" && n.Status != sessionproto.AgentNodeFailed {
-		status = chat.AgentTreeStatusText(sessionproto.AgentNodeKilled, lang)
-		if tone == widget.StatusRunning || tone == widget.StatusNeutral {
-			tone = widget.StatusDisabled
-		}
-	}
-	return status, tone, interrupted
+	return n.DisplayStatusText(lang), tone, n.Terminated
 }
 
 func agentNodeLiveTimer(n chat.AgentTreeBoardNode) bool {
@@ -451,7 +443,7 @@ func (a *Page) agentTreeNodeRight(n chat.AgentTreeBoardNode, clickable bool) {
 }
 
 func agentTreeStageTagTone(n chat.AgentTreeBoardNode) widget.StatusTone {
-	if n.Status == sessionproto.AgentNodeRunning {
+	if raw, _ := n.Tone(); raw == "running" {
 		return widget.StatusRunning
 	}
 	return widget.StatusNeutral

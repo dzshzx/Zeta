@@ -816,3 +816,76 @@ func TestAgentTreeBranchesStayTogether(t *testing.T) {
 		t.Error("单个等待中的节点也属于进行中")
 	}
 }
+
+func TestAgentTreeKilledProjection(t *testing.T) {
+	board := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "run-killed", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeRunning, Killed: true, Activity: "旧动作", Summary: "终止前摘要"},
+			{ID: "wait-killed", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeWaiting, Killed: true},
+			{ID: "stop-killed", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeStopped, Killed: true},
+			{ID: "done-killed", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeCompleted, Killed: true},
+			{ID: "fail-killed", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeFailed, Killed: true},
+			{ID: "quota-killed", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeRunning, Killed: true, Failure: &sessionproto.AgentFailure{Kind: "quota"}},
+		},
+	}, 1)
+	byID := map[string]AgentTreeBoardNode{}
+	for _, n := range board.Nodes {
+		byID[n.ID] = n
+	}
+
+	for _, tc := range []struct {
+		id         string
+		wantText   string
+		wantTone   string
+		wantHollow bool
+		wantTerm   bool
+	}{
+		{"run-killed", "已终止", "disabled", false, true},
+		{"wait-killed", "已终止", "disabled", false, true},
+		{"stop-killed", "已终止", "disabled", false, true},
+		{"done-killed", "已完成", "success", false, false},
+		{"fail-killed", "出错", "error", false, false},
+		{"quota-killed", "额度用完", "warning", false, true},
+	} {
+		n := byID[tc.id]
+		if got := n.DisplayStatusText("zh-Hans"); got != tc.wantText {
+			t.Errorf("%s DisplayStatusText=%q，期望 %q", tc.id, got, tc.wantText)
+		}
+		if tone, hollow := n.Tone(); tone != tc.wantTone || hollow != tc.wantHollow {
+			t.Errorf("%s Tone=(%q,%v)，期望 (%q,%v)", tc.id, tone, hollow, tc.wantTone, tc.wantHollow)
+		}
+		if n.Terminated != tc.wantTerm {
+			t.Errorf("%s Terminated=%v，期望 %v", tc.id, n.Terminated, tc.wantTerm)
+		}
+	}
+	if got := byID["run-killed"].DetailText(); got != "终止前摘要" {
+		t.Errorf("run-killed 已终止后 DetailText 应优先摘要而非运行动作：got=%q", got)
+	}
+	if got := board.Subtitle("zh-Hans"); got != "1 出错 · 1 已完成 · 4 已停止" {
+		t.Errorf("Subtitle 应按 Killed 归并统计：got=%q", got)
+	}
+
+	for _, tc := range []struct {
+		r        coreapi.AgentTreeRootSummary
+		alive    bool
+		wantText string
+		wantTone string
+		wantTerm bool
+	}{
+		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeRunning, Killed: true}, true, "已终止", "disabled", true},
+		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeCompleted, Killed: true}, true, "已完成", "success", false},
+		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeFailed, Killed: true}, true, "出错", "error", false},
+		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeRunning}, false, "运行中", "neutral", false},
+	} {
+		if got := AgentTreeRootStatusText(tc.r, "zh-Hans"); got != tc.wantText {
+			t.Errorf("root %+v StatusText=%q，期望 %q", tc.r, got, tc.wantText)
+		}
+		if tone, _ := AgentTreeRootTone(tc.r, tc.alive); tone != tc.wantTone {
+			t.Errorf("root %+v alive=%v Tone=%q，期望 %q", tc.r, tc.alive, tone, tc.wantTone)
+		}
+		if got := AgentTreeRootTerminated(tc.r); got != tc.wantTerm {
+			t.Errorf("root %+v Terminated=%v，期望 %v", tc.r, got, tc.wantTerm)
+		}
+	}
+}

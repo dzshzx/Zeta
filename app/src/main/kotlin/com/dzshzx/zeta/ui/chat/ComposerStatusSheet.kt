@@ -482,9 +482,11 @@ private fun agentRootRow(root: ChatAgentTreeRoot): SheetRow {
     val active = root.ongoing
     val waiting = active && root.status == "waiting"
     val running = active && !waiting
+    val hubTone = hubBoardTone(root.tone)
     val tone =
-        if (!active && root.status == "running") StatusTone.Neutral
-        else agentNodeTextTone(root.status)
+        hubTone
+            ?: if (!active && root.status == "running") StatusTone.Neutral
+            else agentNodeTextTone(root.status)
     val status =
         agentGroupedRowStatus(
             activeGroup = active,
@@ -492,7 +494,7 @@ private fun agentRootRow(root: ChatAgentTreeRoot): SheetRow {
             statusText = root.statusText,
             ongoing = active,
             waiting = waiting,
-            killed = root.killed,
+            terminated = root.terminated,
             tone = tone,
         )
     return SheetRow(
@@ -500,7 +502,7 @@ private fun agentRootRow(root: ChatAgentTreeRoot): SheetRow {
         detail = if (active) root.activity.singleLine().takeIf { it != title }.orEmpty() else "",
         status = status,
         statusTone = tone,
-        dotTone = agentNodeDotTone(root.status),
+        dotTone = hubTone ?: agentNodeDotTone(root.status),
         breathing = running,
         target = SheetTarget.Subagent(root.id),
         agent = AgentTiming(root.id, active, waiting, root.startedAt, root.endedAt),
