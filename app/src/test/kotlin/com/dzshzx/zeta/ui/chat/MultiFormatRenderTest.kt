@@ -590,6 +590,31 @@ class MultiFormatRenderTest : ComposeUiTest() {
     }
 
     @Test
+    fun noWrapCodeViewerSurvivesHugeSingleLine() {
+        val lines = listOf("head", "x".repeat(60_000), "tail")
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold(
+                    title = "min.js",
+                    onBack = {},
+                ) { scope ->
+                    ArtifactPlainTextBody(
+                        lines = lines,
+                        truncated = null,
+                        scope = scope,
+                        padding = scope.contentPadding,
+                        wrapLines = false,
+                        listState = rememberLazyListState(),
+                        horizontalScrollState = rememberScrollState(),
+                    )
+                }
+            }
+        }
+        advanceUi()
+        compose.onNodeWithText("head").assertIsDisplayed()
+    }
+
+    @Test
     fun artifactPlainTextBodyResetsHighlightOnThemeAndLanguageChange() {
         val darkState = mutableStateOf(false)
         val langState = mutableStateOf("kotlin")
