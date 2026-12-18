@@ -22,14 +22,17 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.FileLinkTarget
+import com.dzshzx.zeta.core.fileBaseName
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
@@ -98,7 +101,12 @@ internal fun MarkdownBlockView(
                 scope,
                 modifier.semantics { heading() },
             )
-        is MarkdownCodeBlock -> CodeBlockView(block, scope, modifier)
+        is MarkdownCodeBlock ->
+            if (block.closed && block.language.equals("mermaid", ignoreCase = true)) {
+                MermaidBlockView(block, scope, modifier)
+            } else {
+                CodeBlockView(block, scope, modifier)
+            }
         is MarkdownTableCell -> MarkdownTextView(block, style.table, scope, modifier)
         is MarkdownQuote -> QuoteView(block, scope, modifier)
         is MarkdownAlert -> AlertView(block, scope, modifier)
@@ -272,7 +280,7 @@ private fun ImageBlockView(block: MarkdownImageBlock, modifier: Modifier) {
         return
     }
     val openFile = LocalOpenFileLink.current
-    val label = block.alt.ifBlank { block.path.substringAfterLast('/').substringAfterLast('\\') }
+    val label = block.alt.ifBlank { fileBaseName(block.path) }
     LabelPill(
         text = label,
         icon = MiuixSymbolIcons.Image,
@@ -283,24 +291,68 @@ private fun ImageBlockView(block: MarkdownImageBlock, modifier: Modifier) {
 
 @Composable
 private fun MediaBlockView(block: MarkdownMediaBlock, modifier: Modifier) {
-    val colors = MiuixTheme.colorScheme
-    val styles = MiuixTheme.textStyles
     val openFile = LocalOpenFileLink.current
-    val fileName =
-        block.path.substringAfterLast('/').substringAfterLast('\\').ifBlank { block.path }
+    val fileName = fileBaseName(block.path).ifBlank { block.path }
     val title = block.caption.ifBlank { fileName }
     val badge =
         if (block.isVideo) Strings.filePreviewVideoBadge() else Strings.filePreviewAudioBadge()
-    val icon = if (block.isVideo) MiuixSymbolIcons.Video else MiuixSymbolIcons.Music1
+    MarkdownFileCard(
+        surface = modifier.fillMaxWidth().nestedBlock(),
+        icon = if (block.isVideo) MiuixSymbolIcons.Video else MiuixSymbolIcons.Music1,
+        badge = badge,
+        title = title,
+        subtitle = fileName.takeIf { it != title },
+        trailingIcon = MiuixSymbolIcons.Play,
+        trailingDescription = Strings.filePreviewPlay(),
+        trailingSize = 16.dp,
+        onClick = openFile?.let { { it(FileLinkTarget(block.path)) } },
+    )
+}
+
+@Composable
+private fun EmbedBlockView(block: MarkdownEmbedBlock, modifier: Modifier) {
+    val openEmbed = LocalOpenWebEmbed.current
+    val openFile = LocalOpenFileLink.current
+    val title = block.title.ifBlank { fileBaseName(block.path).ifBlank { block.path } }
+    val onOpen: (() -> Unit)? =
+        when {
+            openEmbed != null -> ({ openEmbed(block.path, title) })
+            openFile != null -> ({ openFile(FileLinkTarget(block.path)) })
+            else -> null
+        }
+    MarkdownFileCard(
+        surface = modifier.fillMaxWidth().cardSurface(),
+        icon = ZetaIcons.Globe,
+        badge = Strings.markdownInteractiveEmbed(),
+        title = title,
+        subtitle = Strings.markdownInteractiveEmbedOpen(),
+        trailingIcon = MiuixSymbolIcons.ChevronForward,
+        trailingDescription = null,
+        trailingSize = 15.dp,
+        onClick = onOpen,
+    )
+}
+
+/** 正文里整行的文件卡片：类型图标、标题与副标题、类型角标和行尾图标。[badge] 同时是类型图标的读屏文字；[onClick] 为 null 时点不动。 */
+@Composable
+private fun MarkdownFileCard(
+    surface: Modifier,
+    icon: ImageVector,
+    badge: String,
+    title: String,
+    subtitle: String?,
+    trailingIcon: ImageVector,
+    trailingDescription: String?,
+    trailingSize: Dp,
+    onClick: (() -> Unit)?,
+) {
+    val colors = MiuixTheme.colorScheme
+    val styles = MiuixTheme.textStyles
     DisableSelection {
         Row(
             modifier =
-                modifier
-                    .fillMaxWidth()
-                    .nestedBlock()
-                    .clickable(enabled = openFile != null) {
-                        openFile?.invoke(FileLinkTarget(block.path))
-                    }
+                surface
+                    .clickable(enabled = onClick != null) { onClick?.invoke() }
                     .padding(CardRowPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -320,9 +372,9 @@ private fun MediaBlockView(block: MarkdownMediaBlock, modifier: Modifier) {
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
                 )
-                if (title != fileName) {
+                if (subtitle != null) {
                     Text(
-                        text = fileName,
+                        text = subtitle,
                         style = styles.footnote1,
                         color = colors.onSurfaceVariantSummary,
                         maxLines = 1,
@@ -332,69 +384,9 @@ private fun MediaBlockView(block: MarkdownMediaBlock, modifier: Modifier) {
             }
             TextTag(badge)
             Icon(
-                imageVector = MiuixSymbolIcons.Play,
-                contentDescription = Strings.filePreviewPlay(),
-                modifier = Modifier.size(16.dp),
-                tint = colors.onSurfaceVariantSummary,
-            )
-        }
-    }
-}
-
-@Composable
-private fun EmbedBlockView(block: MarkdownEmbedBlock, modifier: Modifier) {
-    val colors = MiuixTheme.colorScheme
-    val styles = MiuixTheme.textStyles
-    val openEmbed = LocalOpenWebEmbed.current
-    val openFile = LocalOpenFileLink.current
-    val fileName =
-        block.path.substringAfterLast('/').substringAfterLast('\\').ifBlank { block.path }
-    val title = block.title.ifBlank { fileName }
-    val onOpen: (() -> Unit)? =
-        when {
-            openEmbed != null -> ({ openEmbed(block.path, title, block.isFragment) })
-            openFile != null -> ({ openFile(FileLinkTarget(block.path)) })
-            else -> null
-        }
-    DisableSelection {
-        Row(
-            modifier =
-                modifier
-                    .fillMaxWidth()
-                    .cardSurface()
-                    .clickable(enabled = onOpen != null) { onOpen?.invoke() }
-                    .padding(CardRowPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(
-                imageVector = ZetaIcons.Globe,
-                contentDescription = Strings.markdownInteractiveEmbed(),
-                modifier = Modifier.size(20.dp),
-                tint = colors.primary,
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = styles.body2,
-                    fontWeight = ZetaFontWeight.ItemTitle,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis,
-                )
-                Text(
-                    text = Strings.markdownInteractiveEmbedOpen(),
-                    style = styles.footnote1,
-                    color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            TextTag(Strings.markdownInteractiveEmbed())
-            Icon(
-                imageVector = MiuixSymbolIcons.ChevronForward,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
+                imageVector = trailingIcon,
+                contentDescription = trailingDescription,
+                modifier = Modifier.size(trailingSize),
                 tint = colors.onSurfaceVariantSummary,
             )
         }

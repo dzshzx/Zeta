@@ -7,6 +7,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import com.dzshzx.zeta.core.fileBaseName
+import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.syntaxAnnotation
 import com.dzshzx.zeta.ui.components.syntaxComment
 import com.dzshzx.zeta.ui.components.syntaxFunction
@@ -14,10 +16,11 @@ import com.dzshzx.zeta.ui.components.syntaxKeyword
 import com.dzshzx.zeta.ui.components.syntaxNumber
 import com.dzshzx.zeta.ui.components.syntaxString
 import com.dzshzx.zeta.ui.components.syntaxType
+import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
-internal data class SyntaxPalette(
+data class SyntaxPalette(
     val keyword: Color,
     val string: Color,
     val comment: Color,
@@ -27,63 +30,60 @@ internal data class SyntaxPalette(
     val annotation: Color,
 )
 
+/** 语法色只随深浅色变。 */
+internal fun syntaxPalette(colors: Colors): SyntaxPalette =
+    SyntaxPalette(
+        keyword = colors.syntaxKeyword,
+        string = colors.syntaxString,
+        comment = colors.syntaxComment,
+        number = colors.syntaxNumber,
+        type = colors.syntaxType,
+        function = colors.syntaxFunction,
+        annotation = colors.syntaxAnnotation,
+    )
+
 @Composable
 internal fun rememberSyntaxPalette(): SyntaxPalette {
     val colors = MiuixTheme.colorScheme
-    val kw = colors.syntaxKeyword
-    val str = colors.syntaxString
-    val cmt = colors.syntaxComment
-    val num = colors.syntaxNumber
-    val typ = colors.syntaxType
-    val fn = colors.syntaxFunction
-    val ann = colors.syntaxAnnotation
-    return remember(kw, str, cmt, num, typ, fn, ann) {
-        SyntaxPalette(
-            keyword = kw,
-            string = str,
-            comment = cmt,
-            number = num,
-            type = typ,
-            function = fn,
-            annotation = ann,
-        )
-    }
+    return remember(colors.isDark) { syntaxPalette(colors) }
 }
 
-private enum class CodeLang {
-    Go,
-    Kotlin,
-    Java,
-    Python,
-    JsTs,
-    Rust,
-    CFamily,
-    Shell,
-    Json,
-    Yaml,
-    Toml,
-    Sql,
-    Markup,
-    Css,
-    Diff,
-    Markdown,
+private enum class CodeLang(val id: String) {
+    Go("go"),
+    Kotlin("kotlin"),
+    Java("java"),
+    Python("python"),
+    JsTs("ts"),
+    Rust("rust"),
+    CFamily("c"),
+    Shell("shell"),
+    Json("json"),
+    Yaml("yaml"),
+    Toml("toml"),
+    Sql("sql"),
+    Markup("html"),
+    Css("css"),
+    Diff("diff"),
+    Markdown("markdown"),
 }
 
-internal fun inferCodeLanguage(hint: String?): String? {
+internal fun inferCodeLanguage(hint: String?): String? = resolveLang(hint)?.id
+
+private fun resolveLang(hint: String?): CodeLang? {
     val raw = hint?.trim()?.lowercase().orEmpty()
     if (raw.isEmpty()) return null
-    val base = raw.substringAfterLast('/').substringAfterLast('\\')
+    val base = fileBaseName(raw)
     val key = if ('.' in base) base.substringAfterLast('.') else base
     return when (key) {
         "go",
-        "golang" -> "go"
+        "golang" -> CodeLang.Go
         "kt",
         "kts",
-        "kotlin" -> "kotlin"
-        "java" -> "java"
+        "kotlin" -> CodeLang.Kotlin
+        "java" -> CodeLang.Java
         "py",
         "python",
-        "pyw" -> "python"
+        "pyw" -> CodeLang.Python
         "js",
         "mjs",
         "cjs",
@@ -91,9 +91,9 @@ internal fun inferCodeLanguage(hint: String?): String? {
         "javascript",
         "ts",
         "tsx",
-        "typescript" -> "ts"
+        "typescript" -> CodeLang.JsTs
         "rs",
-        "rust" -> "rust"
+        "rust" -> CodeLang.Rust
         "c",
         "h",
         "cc",
@@ -109,7 +109,7 @@ internal fun inferCodeLanguage(hint: String?): String? {
         "dart",
         "cs",
         "csharp",
-        "zig" -> "c"
+        "zig" -> CodeLang.CFamily
         "sh",
         "bash",
         "zsh",
@@ -117,56 +117,35 @@ internal fun inferCodeLanguage(hint: String?): String? {
         "shell",
         "makefile",
         "dockerfile",
-        "containerfile" -> "shell"
+        "containerfile" -> CodeLang.Shell
         "json",
         "jsonc",
-        "jsonl" -> "json"
+        "jsonl" -> CodeLang.Json
         "yaml",
-        "yml" -> "yaml"
+        "yml" -> CodeLang.Yaml
         "toml",
         "ini",
         "conf",
         "cfg",
         "env",
-        "properties" -> "toml"
-        "sql" -> "sql"
+        "properties" -> CodeLang.Toml
+        "sql" -> CodeLang.Sql
         "html",
         "htm",
         "xml",
         "svg",
-        "plist" -> "html"
+        "plist" -> CodeLang.Markup
         "css",
         "scss",
         "sass",
-        "less" -> "css"
+        "less" -> CodeLang.Css
         "diff",
-        "patch" -> "diff"
+        "patch" -> CodeLang.Diff
         "md",
-        "markdown" -> "markdown"
-        else -> null
-    }
-}
-
-private fun resolveLang(hint: String?): CodeLang? =
-    when (inferCodeLanguage(hint)) {
-        "go" -> CodeLang.Go
-        "kotlin" -> CodeLang.Kotlin
-        "java" -> CodeLang.Java
-        "python" -> CodeLang.Python
-        "ts" -> CodeLang.JsTs
-        "rust" -> CodeLang.Rust
-        "c" -> CodeLang.CFamily
-        "shell" -> CodeLang.Shell
-        "json" -> CodeLang.Json
-        "yaml" -> CodeLang.Yaml
-        "toml" -> CodeLang.Toml
-        "sql" -> CodeLang.Sql
-        "html" -> CodeLang.Markup
-        "css" -> CodeLang.Css
-        "diff" -> CodeLang.Diff
         "markdown" -> CodeLang.Markdown
         else -> null
     }
+}
 
 private const val MAX_HIGHLIGHT_CHARS = 200_000
 
@@ -201,13 +180,7 @@ internal fun highlightCodeLines(
     for (line in lines) {
         val lineEnd = lineStart + line.length
         while (spanIdx < spans.size && spans[spanIdx].end <= lineStart) spanIdx++
-        var k = spanIdx
-        var hasSpan = false
-        while (k < spans.size && spans[k].start < lineEnd) {
-            hasSpan = true
-            k++
-        }
-        if (!hasSpan) {
+        if (spanIdx >= spans.size || spans[spanIdx].start >= lineEnd) {
             result += AnnotatedString(line)
         } else {
             result += buildAnnotatedString {
@@ -405,8 +378,8 @@ private fun tokenizeKeyValue(code: String, lang: CodeLang, p: SyntaxPalette): Li
             continue
         }
         if (lang == CodeLang.Toml && i < nl && code[i] == '[') {
-            val close = code.indexOf(']', i + 1)
-            if (close in (i + 1) until nl) {
+            val close = indexInLine(code, ']', i + 1, nl)
+            if (close >= 0) {
                 val end = if (close + 1 < nl && code[close + 1] == ']') close + 2 else close + 1
                 out += ColorSpan(i, end, p.keyword)
                 pos = nl + 1
@@ -417,7 +390,7 @@ private fun tokenizeKeyValue(code: String, lang: CodeLang, p: SyntaxPalette): Li
             i += 2
         }
         val sepChar = if (lang == CodeLang.Toml) '=' else ':'
-        val sep = code.indexOf(sepChar, i).takeIf { it in (i + 1) until nl }
+        val sep = indexInLine(code, sepChar, i, nl).takeIf { it > i }
         val scanStart =
             if (sep != null && (lang == CodeLang.Toml || sep + 1 == nl || code[sep + 1] == ' ')) {
                 out += ColorSpan(i, sep, p.type)
@@ -457,6 +430,11 @@ private fun tokenizeKeyValue(code: String, lang: CodeLang, p: SyntaxPalette): Li
         pos = nl + 1
     }
     return out
+}
+
+private fun indexInLine(code: String, c: Char, from: Int, lineEnd: Int): Int {
+    for (i in from until lineEnd) if (code[i] == c) return i
+    return -1
 }
 
 private fun tokenizeCLike(code: String, lang: CodeLang, p: SyntaxPalette): List<ColorSpan> {

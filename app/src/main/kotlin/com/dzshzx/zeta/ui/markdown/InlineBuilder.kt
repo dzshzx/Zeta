@@ -141,12 +141,7 @@ private class InlineEmitter(private val context: InlineContext) {
                     requireLineSpec = true,
                 ) ?: continue
             if (startIdx > cursor) out.append(decoded, cursor, startIdx)
-            val url = toCanonicalFileUrl(target)
-            val linkStart = out.length
-            out.pushLink(LinkAnnotation.Url(url, linkStyles))
-            out.append(raw)
-            out.pop()
-            if (out.length > linkStart) linkRanges += linkStart until out.length
+            pushedLink(toCanonicalFileUrl(target)) { out.append(raw) }
             cursor = endIdx
         }
         if (cursor < decoded.length) out.append(decoded, cursor, decoded.length)
@@ -447,16 +442,8 @@ private class InlineEmitter(private val context: InlineContext) {
                 null
             }
         if (fileTarget != null) {
-            val url = toCanonicalFileUrl(fileTarget)
-            val start = out.length
-            out.pushLink(LinkAnnotation.Url(url, linkStyles))
-            activeLinkDepth++
-            try {
+            pushedLink(toCanonicalFileUrl(fileTarget)) {
                 out.withInlineCode(inlineCodeColor()) { append(code) }
-            } finally {
-                activeLinkDepth--
-                out.pop()
-                if (out.length > start) linkRanges += start until out.length
             }
         } else {
             out.withInlineCode(inlineCodeColor()) { append(code) }
@@ -487,24 +474,30 @@ private class InlineEmitter(private val context: InlineContext) {
         val safe = if (linkNesting == 0) normalizeLinkTarget(url)?.let(::safeLinkUrl) else null
         flush()
         linkNesting++
-        if (safe == null) {
-            try {
+        try {
+            if (safe == null) {
                 content()
                 flush()
-            } finally {
-                linkNesting--
+            } else {
+                pushedLink(safe) {
+                    content()
+                    flush()
+                }
             }
-            return
+        } finally {
+            linkNesting--
         }
+    }
+
+    /** 把 [content] 写出的文字整段做成指向 [url] 的链接，并记下区间，供粗体等后加的颜色避开。 */
+    private inline fun pushedLink(url: String, content: () -> Unit) {
         val start = out.length
-        out.pushLink(LinkAnnotation.Url(safe, linkStyles))
+        out.pushLink(LinkAnnotation.Url(url, linkStyles))
         activeLinkDepth++
         try {
             content()
-            flush()
         } finally {
             activeLinkDepth--
-            linkNesting--
             out.pop()
             if (out.length > start) linkRanges += start until out.length
         }

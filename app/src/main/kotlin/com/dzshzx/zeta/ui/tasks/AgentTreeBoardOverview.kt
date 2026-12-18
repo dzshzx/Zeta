@@ -225,7 +225,6 @@ private fun AgentTreeNodeRow(
                 ongoing = node.ongoing,
                 terminated = node.terminated,
                 tone = tone,
-                hasAlert = node.alertSeverity.isNotBlank(),
             )
         } else {
             agentUngroupedRowStatus(
@@ -234,7 +233,6 @@ private fun AgentTreeNodeRow(
                 ongoing = node.ongoing,
                 terminated = node.terminated,
                 tone = tone,
-                hasAlert = node.alertSeverity.isNotBlank(),
             )
         }
     val preview = node.detailText.ifBlank { secondary }

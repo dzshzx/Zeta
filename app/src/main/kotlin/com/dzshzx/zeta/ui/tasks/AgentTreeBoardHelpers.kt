@@ -19,15 +19,6 @@ internal fun hubBoardTone(raw: String): StatusTone? =
         else -> null
     }
 
-internal fun agentNodeDotTone(status: String): StatusTone =
-    when (status.trim().lowercase()) {
-        "running" -> StatusTone.Running
-        "completed" -> StatusTone.Success
-        "failed" -> StatusTone.Error
-        "waiting" -> StatusTone.Neutral
-        else -> StatusTone.Disabled
-    }
-
 internal fun agentNodeTextTone(status: String): StatusTone =
     when (status.trim().lowercase()) {
         "running" -> StatusTone.Running

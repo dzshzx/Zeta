@@ -2052,13 +2052,6 @@ object Strings {
     fun tasksStateEnded(): String = catalog.say("tasksStateEnded")
 
     /**
-     * 「已运行 {time}」
-     *
-     * 后台任务列表里一行的说明（接在种类后面）：在跑或正在停止，time 是已经跑了多久；状态写在行尾。
-     */
-    fun tasksSummaryRunning(time: String): String = catalog.say("tasksSummaryRunning", mapOf("time" to time))
-
-    /**
      * 「用时 {time}」
      *
      * 后台任务列表里一行的说明（接在种类后面）：结束了，time 是一共跑了多久；结局（已完成、失败）写在行尾。
@@ -12517,20 +12510,6 @@ object Strings {
     fun overlayPhaseFinished(): String = catalog.say("overlayPhaseFinished")
 
     /**
-     * 「已暂停，等待继续」
-     *
-     * 展开的悬浮画面下方：暂停中。
-     */
-    fun overlayStagePaused(): String = catalog.say("overlayStagePaused")
-
-    /**
-     * 「手动接管中」
-     *
-     * 展开的悬浮画面下方：用户接管中。
-     */
-    fun overlayStageControlling(): String = catalog.say("overlayStageControlling")
-
-    /**
      * 「后台画布」
      *
      * 展开的悬浮画面下方：Claude 在后台屏幕上操作（没有应用名时）。
@@ -15366,13 +15345,6 @@ object Strings {
     fun markdownMermaidShowDiagram(): String = catalog.say("markdownMermaidShowDiagram")
 
     /**
-     * 「正在渲染图表…」
-     *
-     * Mermaid 图表离线渲染期间的占位提示。
-     */
-    fun markdownMermaidRendering(): String = catalog.say("markdownMermaidRendering")
-
-    /**
      * 「轮播卡片」
      *
      * Markdown 轮播块卡片的标题。
@@ -15464,13 +15436,6 @@ object Strings {
     fun filePreviewCsvRowsMeta(rows: Int, cols: Int): String = catalog.say("filePreviewCsvRowsMeta", mapOf("rows" to rows, "cols" to cols))
 
     /**
-     * 「压缩包」
-     *
-     * 压缩包产物与预览角标。
-     */
-    fun filePreviewArchiveBadge(): String = catalog.say("filePreviewArchiveBadge")
-
-    /**
      * 「压缩包为空」
      *
      * 压缩包内没有条目时的提示。
@@ -15497,13 +15462,6 @@ object Strings {
      * 压缩包目录浏览页顶部按钮，用于下载完整压缩包。
      */
     fun filePreviewArchiveDownloadAll(): String = catalog.say("filePreviewArchiveDownloadAll")
-
-    /**
-     * 「返回上一级」
-     *
-     * 压缩包目录浏览页子目录中返回上一级目录的行文字。
-     */
-    fun filePreviewArchiveParentDir(): String = catalog.say("filePreviewArchiveParentDir")
 
     /**
      * 「直接打开」

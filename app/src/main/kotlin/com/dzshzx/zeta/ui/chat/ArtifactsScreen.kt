@@ -82,7 +82,6 @@ import com.dzshzx.zeta.core.readFileTextBounded
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalConversations
-import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
@@ -136,14 +135,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun ArtifactsScreen(conversationKey: String, onBack: () -> Unit) {
     val conversations = LocalConversations.current
-    val deviceSettings = LocalDeviceSettings.current
     val conversation = conversations.liveConversations.firstOrNull { it.key == conversationKey }
     val backend = conversation?.backend.orEmpty()
-    val hostHome = deviceSettings.home(backend).orEmpty()
-    val linkBase =
-        remember(conversation?.cwd, hostHome) {
-            FileLinkBase(conversation?.cwd.orEmpty(), hostHome)
-        }
+    val linkBase = rememberFileLinkBase(conversation)
     androidx.compose.runtime.key(conversationKey) {
         CompositionLocalProvider(
             LocalBackend provides backend,
@@ -175,70 +169,31 @@ internal fun ArtifactsPage(
 
     fun openArtifactEntry(file: ArtifactInfo) {
         when (val action = classifyFileClickAction(file.kind, file.size)) {
-            FileOpenAction.Html ->
-                filePreview.openHtml(
-                    HtmlPreviewTarget(
-                        title = file.preview.ifBlank { file.name },
-                        backend = backend,
-                        path = file.path,
-                        size = file.size,
-                        fallbackReadText = {
-                            read(file.name)?.takeUnless { it.truncated }?.content
-                        },
-                    ),
-                )
-            FileOpenAction.Pdf ->
-                filePreview.openPdf(
-                    PdfPreviewTarget(
-                        title = file.name,
-                        backend = backend,
-                        path = file.path,
-                        size = file.size,
-                    ),
-                )
-            FileOpenAction.Csv ->
-                filePreview.openCsv(
-                    CsvPreviewTarget(
-                        title = file.name,
-                        backend = backend,
-                        path = file.path,
-                        size = file.size,
-                        mime = FileExport.normalizeMimeType(null, file.name),
-                        fallbackReadText = { read(file.name)?.content },
-                    ),
-                )
-            FileOpenAction.Archive ->
-                filePreview.openArchive(
-                    ArchivePreviewTarget(
-                        title = file.name,
-                        backend = backend,
-                        path = file.path,
-                        size = file.size,
-                        mime = FileExport.normalizeMimeType(null, file.name),
-                    ),
-                )
-            FileOpenAction.Audio,
-            FileOpenAction.Video ->
-                filePreview.openMedia(
-                    MediaPreviewTarget(
-                        title = file.name,
-                        backend = backend,
-                        path = file.path,
-                        isVideo = action == FileOpenAction.Video,
-                        size = file.size,
-                        mime = FileExport.normalizeMimeType(null, file.name),
-                    ),
-                )
             is FileOpenAction.ConfirmDownload ->
                 filePreview.promptDownload(
-                    backend = backend,
                     path = file.path,
                     name = file.name,
                     size = file.size,
-                    mime = FileExport.normalizeMimeType(null, file.name),
+                    mime = "",
                     tooLargeForPreview = action.tooLargeForPreview,
                 )
-            else -> openDocument = file
+            FileOpenAction.Document,
+            FileOpenAction.Image -> openDocument = file
+            else -> {
+                val html = action == FileOpenAction.Html
+                filePreview.openPreview(
+                    action,
+                    PreviewSource(
+                        title = if (html) file.preview.ifBlank { file.name } else file.name,
+                        path = file.path,
+                        size = file.size,
+                        // 半截网页渲染出来是错的，宁可报读取失败；表格截断了仍然有用。
+                        fallbackReadText = {
+                            read(file.name)?.takeUnless { html && it.truncated }?.content
+                        },
+                    ),
+                )
+            }
         }
     }
 
@@ -501,9 +456,6 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
                     ArtifactKind.HTML -> Strings.filePreviewHtmlBadge()
                     ArtifactKind.PDF -> Strings.filePreviewPdfBadge()
                     ArtifactKind.CSV -> Strings.filePreviewCsvBadge()
-                    ArtifactKind.ARCHIVE -> Strings.filePreviewArchiveBadge()
-                    ArtifactKind.AUDIO -> Strings.filePreviewAudioBadge()
-                    ArtifactKind.VIDEO -> Strings.filePreviewVideoBadge()
                     else -> null
                 }
             Row(
@@ -714,25 +666,7 @@ private fun loadRemoteDocument(
                 .getOrElse { err ->
                     return DocumentState.Failed(Strings.filePreviewLoadFailed(errorReason(err)))
                 }
-            val resolvedKind =
-                if (target.kind == ArtifactKind.MARKDOWN) ArtifactKind.MARKDOWN
-                else ArtifactKind.TEXT
-            val content =
-                ArtifactContent(
-                    name = target.title,
-                    path = target.path,
-                    content = read.text,
-                    truncated = read.truncated,
-                    size = read.totalBytes,
-                    kind = resolvedKind,
-                )
-            val lines =
-                if (resolvedKind == ArtifactKind.MARKDOWN && target.highlightLines == null) {
-                    emptyList()
-                } else {
-                    read.text.lines()
-                }
-            return DocumentState.Ready(content, lines, fromRemoteFile = true)
+            return readyRemote(target, read.text, read.truncated, read.totalBytes)
         }
     val files =
         hub?.files
@@ -743,23 +677,31 @@ private fun loadRemoteDocument(
             return DocumentState.Failed(Strings.filePreviewLoadFailed(errorReason(err)))
         }
     if (remote.isBinary) return DocumentState.Binary(remote.size)
-    val resolvedKind =
-        if (target.kind == ArtifactKind.MARKDOWN) ArtifactKind.MARKDOWN else ArtifactKind.TEXT
+    return readyRemote(
+        target,
+        remote.text,
+        remote.truncated,
+        if (remote.size > 0L) remote.size else target.size,
+    )
+}
+
+private fun readyRemote(
+    target: RemoteDocumentTarget,
+    text: String,
+    truncated: Boolean,
+    size: Long,
+): DocumentState.Ready {
+    val markdown = target.kind == ArtifactKind.MARKDOWN
     val content =
         ArtifactContent(
             name = target.title,
             path = target.path,
-            content = remote.text,
-            truncated = remote.truncated,
-            size = if (remote.size > 0L) remote.size else target.size,
-            kind = resolvedKind,
+            content = text,
+            truncated = truncated,
+            size = size,
+            kind = if (markdown) ArtifactKind.MARKDOWN else ArtifactKind.TEXT,
         )
-    val lines =
-        if (resolvedKind == ArtifactKind.MARKDOWN && target.highlightLines == null) {
-            emptyList()
-        } else {
-            content.content.lines()
-        }
+    val lines = if (markdown && target.highlightLines == null) emptyList() else text.lines()
     return DocumentState.Ready(content, lines, fromRemoteFile = true)
 }
 
@@ -819,12 +761,11 @@ internal fun ArtifactDocumentPage(
         androidx.compose.runtime.LaunchedEffect(target, binary) {
             onBack()
             preview.promptDownload(
-                target.backend,
-                target.path,
-                target.title,
-                binary.size,
-                target.mime,
-                false,
+                path = target.path,
+                name = target.title,
+                size = binary.size,
+                mime = target.mime,
+                tooLargeForPreview = false,
             )
         }
         return
@@ -1057,36 +998,17 @@ internal fun ArtifactPlainTextBody(
                         .size
                         .width
                         .coerceAtLeast(1)
-                var maxCols = 0
-                var widestByCols = ""
-                var longestByLength = ""
-                for (line in lines) {
-                    val cols = estimateVisualColumns(line)
-                    if (cols > maxCols) {
-                        maxCols = cols
-                        widestByCols = line
-                    }
-                    if (line.length > longestByLength.length) {
-                        longestByLength = line
-                    }
-                }
-                var maxPx = (maxCols * charWidthPx * 1.05f).toInt()
-                if (widestByCols.isNotEmpty()) {
-                    val measured =
+                val widest = lines.maxBy(::estimateVisualColumns)
+                val longest = lines.maxBy { it.length }
+                val measuredPx =
+                    setOf(widest, longest).maxOf {
                         textMeasurer
-                            .measure(widestByCols, style = mono, softWrap = false, maxLines = 1)
+                            .measure(it, style = mono, softWrap = false, maxLines = 1)
                             .size
                             .width
-                    if (measured > maxPx) maxPx = measured
-                }
-                if (longestByLength.isNotEmpty() && longestByLength != widestByCols) {
-                    val measured =
-                        textMeasurer
-                            .measure(longestByLength, style = mono, softWrap = false, maxLines = 1)
-                            .size
-                            .width
-                    if (measured > maxPx) maxPx = measured
-                }
+                    }
+                val estimatedPx = (estimateVisualColumns(widest) * charWidthPx * 1.05f).toInt()
+                val maxPx = maxOf(estimatedPx, measuredPx)
                 with(density) { maxPx.toDp() } + 32.dp
             }
         }

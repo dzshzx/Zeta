@@ -19,9 +19,10 @@ internal constructor(
  * 解析会话：先解析块结构，只对不能复用的块展开行内语法。同一个会话连续解析时，起始位置相同、原文片段没变的顶层块返回上一次的同一个对象；
  * 行内样式或引用式链接定义变了时全部重建。不要求线程安全，调用方保证串行使用。不碰静态缓存。
  *
- * [isComplete] 为 false 表示流式中途：解析的是在原文末尾补齐或藏起半截语法之后的文本，且不解析引用式链接。
+ * [isComplete] 为 false 表示流式中途：解析的是在原文末尾补齐或藏起半截语法之后的文本，且不解析引用式链接。 [baseOffset]
+ * 是这段原文在整篇消息里的起点，块的偏移都加上它（轮播的一页用）。
  */
-class StreamingGfmParserSession {
+class StreamingGfmParserSession(private val baseOffset: Int = 0) {
     private var previousStarts = IntArrayList()
     private var previousEnds = IntArrayList()
     private var previousGroups = ArrayList<List<MarkdownBlock>>()
@@ -31,6 +32,7 @@ class StreamingGfmParserSession {
     private var previousStyle: MarkdownInlineStyle? = null
     private var previousLinks: Map<String, String> = emptyMap()
     private var previousOpenFence = -1
+    private val slides = CarouselSlideCache()
 
     fun parse(
         source: String,
@@ -83,6 +85,8 @@ class StreamingGfmParserSession {
                 parser,
                 text,
                 openFenceOffset = currentOpenFence,
+                baseOffset = baseOffset,
+                slides = slides,
             )
         val starts = IntArrayList()
         val ends = IntArrayList()
@@ -112,6 +116,7 @@ class StreamingGfmParserSession {
             groups += emitted
             blocks += emitted
         }
+        slides.retainUsed()
         remember(starts, ends, groups, blocks, original, currentOpenFence)
         previousStyle = style
         previousLinks = links
@@ -145,7 +150,7 @@ class StreamingGfmParserSession {
                         return null
                     val end = if (original.last() == ' ') original.length - 1 else original.length
                     MarkdownParagraph(
-                        start,
+                        baseOffset + start,
                         AnnotatedString(original.substring(start, end)),
                         emptyList(),
                     )
@@ -162,7 +167,7 @@ class StreamingGfmParserSession {
                     val marker = original.substring(start, start + 3)
                     if (original.indexOf(marker, body) < end) return null
                     MarkdownCodeBlock(
-                        start,
+                        baseOffset + start,
                         last.language,
                         original.substring(body, end),
                         closed = false,
@@ -223,6 +228,7 @@ class StreamingGfmParserSession {
     }
 
     private fun fallback(source: String): MarkdownDocument {
+        slides.retainUsed()
         remember(IntArrayList(), IntArrayList(), ArrayList(), ArrayList(), "", -1)
         return fallbackDocument(source)
     }
@@ -230,8 +236,8 @@ class StreamingGfmParserSession {
     private fun fallbackDocument(source: String): MarkdownDocument {
         val text = source.trim()
         if (text.isEmpty()) return MarkdownDocument(emptyList())
-        val paragraph =
-            MarkdownParagraph(source.indexOf(text[0]), AnnotatedString(text), emptyList())
+        val start = baseOffset + source.indexOf(text[0])
+        val paragraph = MarkdownParagraph(start, AnnotatedString(text), emptyList())
         return MarkdownDocument(listOf(paragraph))
     }
 }

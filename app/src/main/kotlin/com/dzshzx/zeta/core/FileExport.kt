@@ -94,7 +94,7 @@ object FileExport {
     }
 
     fun safeDownloadName(raw: String, fallback: String = "download"): String {
-        val base = raw.substringAfterLast('/').substringAfterLast('\\').trim()
+        val base = fileBaseName(raw).trim()
         val sanitized =
             buildString(base.length) {
                     for (ch in base) {
@@ -149,7 +149,6 @@ object FileExport {
         chooserTitle: String = file.name,
     ): Result<Unit> = runCatching {
         require(file.isFile) { "file missing: ${file.absolutePath}" }
-        if (isApk(file.name, mime)) throw ApkOpenBlockedException()
         val resolvedMime = normalizeMimeType(mime, file.name)
         if (isApk(file.name, resolvedMime)) throw ApkOpenBlockedException()
         val uri = FileProvider.getUriForFile(context, AppVariant.current.authority("images"), file)

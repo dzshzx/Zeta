@@ -98,9 +98,7 @@ internal data class FindHit(val matchStart: Int, val range: IntRange)
 private class SearchableText(val text: String, private val sourceOffsets: IntArray?) {
     fun findOccurrencesMapped(query: String): List<FindHit> {
         if (query.isEmpty() || text.isEmpty()) return emptyList()
-        val cleanRanges = findOccurrences(text, query)
-        if (cleanRanges.isEmpty()) return emptyList()
-        return cleanRanges.map { clean -> FindHit(clean.first, mapRange(clean)) }
+        return findOccurrences(text, query).map { clean -> FindHit(clean.first, mapRange(clean)) }
     }
 
     private fun mapRange(cleanRange: IntRange): IntRange =
@@ -121,27 +119,19 @@ private fun AnnotatedString.buildSearchableText(needOffsets: Boolean): Searchabl
     val skipMarks = inlineCodeSyntheticMask()
     if (inline.isEmpty() && skipMarks == null) return SearchableText(text, sourceOffsets = null)
 
-    if (skipMarks == null) {
-        val chars = text.toCharArray()
-        for (range in inline) chars.fill(UNSEARCHABLE, range.start, range.end)
-        return SearchableText(String(chars), sourceOffsets = null)
-    }
+    val chars = text.toCharArray()
+    for (range in inline) chars.fill(UNSEARCHABLE, range.start, range.end)
+    if (skipMarks == null) return SearchableText(String(chars), sourceOffsets = null)
 
-    val unsearchable =
-        if (inline.isEmpty()) null
-        else
-            BooleanArray(length).also { marks ->
-                for (range in inline) marks.fill(true, range.start, range.end)
-            }
-    val out = StringBuilder(length)
     val offsets = if (needOffsets) IntArray(length) else null
-    var outLen = 0
-    for (i in 0 until length) {
+    var kept = 0
+    for (i in chars.indices) {
         if (skipMarks[i]) continue
-        out.append(if (unsearchable?.get(i) == true) UNSEARCHABLE else text[i])
-        if (offsets != null) offsets[outLen++] = i
+        chars[kept] = chars[i]
+        offsets?.set(kept, i)
+        kept++
     }
-    return SearchableText(out.toString(), offsets?.copyOf(outLen))
+    return SearchableText(chars.concatToString(0, kept), offsets?.copyOf(kept))
 }
 
 @Composable

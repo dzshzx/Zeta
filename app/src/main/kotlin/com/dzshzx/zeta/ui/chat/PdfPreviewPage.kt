@@ -50,7 +50,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.FileExport
-import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.PreviewFileCache
 import com.dzshzx.zeta.core.errorReason
 import com.dzshzx.zeta.core.hub.HubBridge
@@ -449,26 +448,19 @@ private fun openPdfSession(
     hub: HubBridge?,
     target: PdfPreviewTarget,
 ): PdfLoadState {
-    val file =
-        target.localFile?.takeIf { it.isFile }
-            ?: run {
-                val files = hub?.files ?: return PdfLoadState.Failed(null, Strings.sshNoResponse())
-                PreviewFileCache.getOrDownload(
-                        context = context,
-                        files = files,
-                        backend = target.backend,
-                        path = target.path,
-                        mtime = target.mtime,
-                        size = target.size,
-                        limitBytes = MAX_PREVIEW_FILE_BYTES,
-                    )
-                    .getOrElse { err ->
-                        return PdfLoadState.Failed(
-                            null,
-                            Strings.filePreviewLoadFailed(errorReason(err)),
-                        )
-                    }
-            }
+    val loaded =
+        PreviewFileCache.localOrDownload(
+            context = context,
+            files = hub?.files,
+            localFile = target.localFile,
+            backend = target.backend,
+            path = target.path,
+            mtime = target.mtime,
+            size = target.size,
+        ) ?: return PdfLoadState.Failed(null, Strings.sshNoResponse())
+    val file = loaded.getOrElse { err ->
+        return PdfLoadState.Failed(null, Strings.filePreviewLoadFailed(errorReason(err)))
+    }
 
     return runCatching {
         val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)

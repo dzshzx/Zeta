@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import com.dzshzx.zeta.core.utf8Prefix
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,8 +12,8 @@ class HtmlPreviewPolicyTest {
             HtmlPreviewPolicy.NavigationDecision.BlockNavigation,
             HtmlPreviewPolicy.decideNavigation("https://example.com/docs", userGesture = false),
         )
-        assertEquals("图", htmlSourceText("图📄文".toByteArray(), 6))
-        assertEquals("图📄", htmlSourceText("图📄文".toByteArray(), 7))
+        assertEquals("图", utf8Prefix("图📄文".toByteArray(), 6))
+        assertEquals("图📄", utf8Prefix("图📄文".toByteArray(), 7))
     }
 
     private val docPath = "/home/user/site/index.html"

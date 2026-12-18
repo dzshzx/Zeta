@@ -36,6 +36,7 @@ import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubFileOps
 import com.dzshzx.zeta.core.resolveHtmlAssetPath
 import com.dzshzx.zeta.core.showToast
+import com.dzshzx.zeta.core.utf8Prefix
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -65,7 +66,6 @@ data class HtmlPreviewTarget(
     val path: String,
     val size: Long = 0L,
     val mtime: Long = 0L,
-    val isFragment: Boolean = false,
     val localFile: File? = null,
     val fallbackReadText: (() -> String?)? = null,
 )
@@ -247,18 +247,13 @@ object HtmlPreviewPolicy {
         ) {
             RequestDecision.ServeMainHtml,
             is RequestDecision.ServeAsset -> NavigationDecision.AllowInWebView
-            RequestDecision.PassThrough -> {
-                if (allowExternal) {
+            // 放行的请求里，没开外部资源时的公共库只供页面引用，不能当子框架打开。
+            RequestDecision.PassThrough ->
+                if (allowExternal || !isAllowedCdnRequest(url.trim(), method)) {
                     NavigationDecision.AllowInWebView
                 } else {
-                    val scheme = url.trim().substringBefore(':', "").lowercase()
-                    if (scheme == "data" || scheme == "blob" || scheme == "about") {
-                        NavigationDecision.AllowInWebView
-                    } else {
-                        NavigationDecision.BlockNavigation
-                    }
+                    NavigationDecision.BlockNavigation
                 }
-            }
             RequestDecision.BlockForbidden -> NavigationDecision.BlockNavigation
         }
     }
@@ -330,17 +325,10 @@ private val FullHtmlDocumentRegex =
         """(?i)^\uFEFF?\s*(?:<!--[\s\S]*?-->\s*)*(?:<\?xml[\s\S]*?\?>\s*)*(?:<!doctype\s+html\b|<html(?=[\s>]))""",
     )
 
+private const val FULL_DOCUMENT_PROBE_BYTES = 16 * 1024
+
 private fun hasFullHtmlDocument(raw: String): Boolean {
     return FullHtmlDocumentRegex.containsMatchIn(raw.take(4096))
-}
-
-internal fun htmlSourceText(
-    bytes: ByteArray,
-    limit: Int = HubFileOps.DEFAULT_TEXT_READ_BYTES.toInt(),
-): String {
-    var end = minOf(bytes.size, limit)
-    while (end > 0 && end < bytes.size && (bytes[end].toInt() and 0xc0) == 0x80) end--
-    return String(bytes, 0, end, Charsets.UTF_8)
 }
 
 private sealed interface HtmlPreviewState {
@@ -383,7 +371,6 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
             target.path,
             target.mtime,
             target.size,
-            target.isFragment,
             target.localFile,
             dark,
             retryKey,
@@ -566,11 +553,6 @@ private fun SandboxedHtmlWebView(
                 loadUrl(HtmlPreviewPolicy.ENTRY_URL)
             }
         },
-        update = { wv ->
-            wv.settings.mixedContentMode =
-                if (allowExternalFlag.get()) WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                else WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        },
     )
 }
 
@@ -714,22 +696,17 @@ private fun loadHtmlPreview(
 ): HtmlPreviewState {
     var downloadError: Throwable? = null
     val downloadedFile =
-        target.localFile?.takeIf { it.isFile }
-            ?: if (target.path.isNotBlank() && hub != null) {
-                PreviewFileCache.getOrDownload(
-                        context = context,
-                        files = hub.files,
-                        backend = target.backend,
-                        path = target.path,
-                        mtime = target.mtime,
-                        size = target.size,
-                        limitBytes = MAX_PREVIEW_FILE_BYTES,
-                    )
-                    .onFailure { downloadError = it }
-                    .getOrNull()
-            } else {
-                null
-            }
+        PreviewFileCache.localOrDownload(
+                context = context,
+                files = hub?.files?.takeIf { target.path.isNotBlank() },
+                localFile = target.localFile,
+                backend = target.backend,
+                path = target.path,
+                mtime = target.mtime,
+                size = target.size,
+            )
+            ?.onFailure { downloadError = it }
+            ?.getOrNull()
 
     val downloaded = downloadedFile?.let { file ->
         runCatching { file.readBytes() }.onFailure { downloadError = it }.getOrNull()
@@ -747,19 +724,22 @@ private fun loadHtmlPreview(
                 )
         rawHtmlBytes = fallback.toByteArray(Charsets.UTF_8)
         cacheFile =
-            runCatching {
-                val dir = PreviewFileCache.cacheDir(context).apply { mkdirs() }
-                File.createTempFile("preview-", ".html", dir).apply { writeBytes(rawHtmlBytes) }
-            }
+            PreviewFileCache.newFile(PreviewFileCache.cacheDir(context), "preview-", ".html") {
+                    it.writeBytes(rawHtmlBytes)
+                }
                 .getOrElse {
                     return HtmlPreviewState.Failed(it.message ?: Strings.chatSaveFailed())
                 }
     }
-    val truncated = rawHtmlBytes.size > HubFileOps.DEFAULT_TEXT_READ_BYTES
-    val sourceText = htmlSourceText(rawHtmlBytes)
+    val sourceLimit = HubFileOps.DEFAULT_TEXT_READ_BYTES.toInt()
+    val truncated = rawHtmlBytes.size > sourceLimit
+    val sourceText = utf8Prefix(rawHtmlBytes, sourceLimit)
+    // 完整网页直接用原字节；判断只看开头 4096 个字符，最多占 12 KiB。
     val renderBytes =
-        wrapHtmlFragmentIfNeeded(String(rawHtmlBytes, Charsets.UTF_8), dark)
-            .toByteArray(Charsets.UTF_8)
+        if (hasFullHtmlDocument(utf8Prefix(rawHtmlBytes, FULL_DOCUMENT_PROBE_BYTES))) rawHtmlBytes
+        else
+            wrapHtmlFragmentIfNeeded(String(rawHtmlBytes, Charsets.UTF_8), dark)
+                .toByteArray(Charsets.UTF_8)
     val lines = sourceText.lines()
     return HtmlPreviewState.Ready(
         htmlBytes = renderBytes,

@@ -282,7 +282,7 @@ class MultiFormatRenderTest : ComposeUiTest() {
 
     @Test
     fun carouselEmbedAndMediaCardsRenderAndNavigate() {
-        val openedEmbeds = mutableListOf<Triple<String, String, Boolean>>()
+        val openedEmbeds = mutableListOf<Pair<String, String>>()
         val openedFiles = mutableListOf<FileLinkTarget>()
         val md =
             """
@@ -303,7 +303,7 @@ class MultiFormatRenderTest : ComposeUiTest() {
         compose.setContent {
             ZetaTheme(darkTheme = false) {
                 CompositionLocalProvider(
-                    LocalOpenWebEmbed provides { p, t, f -> openedEmbeds += Triple(p, t, f) },
+                    LocalOpenWebEmbed provides { path, title -> openedEmbeds += path to title },
                     LocalOpenFileLink provides { openedFiles += it },
                 ) {
                     Box(Modifier.fillMaxSize().padding(16.dp)) {
@@ -326,7 +326,7 @@ class MultiFormatRenderTest : ComposeUiTest() {
 
         compose.onNodeWithText("仪表盘").performClick()
         advanceUi(200)
-        assertEquals(listOf(Triple("/srv/viz.html", "仪表盘", true)), openedEmbeds)
+        assertEquals(listOf("/srv/viz.html" to "仪表盘"), openedEmbeds)
 
         compose.onNodeWithText("播客").performClick()
         advanceUi(200)
@@ -449,7 +449,6 @@ class MultiFormatRenderTest : ComposeUiTest() {
                     val host = rememberFilePreviewHost(Fixtures.workstation.id)
                     androidx.compose.runtime.LaunchedEffect(host) {
                         host.promptDownload(
-                            backend = Fixtures.workstation.id,
                             path = "/srv/update.apk",
                             name = "update.apk",
                             size = 1024L,

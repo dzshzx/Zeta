@@ -39,9 +39,6 @@ class OverlayLogicTest {
     fun pauseAndTakeoverReadDifferently() {
         assertEquals("已暂停", phaseLabel(OverlayPhase.PAUSED))
         assertEquals("接管中", phaseLabel(OverlayPhase.CONTROLLING))
-        assertEquals("已暂停，等待继续", stageModeLabel(OverlayPhase.PAUSED))
-        assertEquals("手动接管中", stageModeLabel(OverlayPhase.CONTROLLING))
-        assertEquals("后台画布", stageModeLabel(OverlayPhase.RUNNING))
         for (colors in listOf(lightColorScheme(), darkColorScheme())) {
             val accents = OverlayPhase.entries.map { phaseAccent(it, colors) }
             assertEquals("四个阶段的颜色各不相同", accents.size, accents.toSet().size)

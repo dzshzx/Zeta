@@ -5,13 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -30,7 +26,6 @@ import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -50,62 +45,43 @@ internal fun CarouselBlockView(
     val counter = Strings.markdownCarouselCounter(current + 1, slides.size)
 
     Column(modifier.fillMaxWidth().nestedBlock()) {
-        DisableSelection {
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .heightIn(min = 36.dp)
-                        .background(style.container)
-                        .padding(start = 14.dp, end = 14.dp - IconButtonSize.Small.inset),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = MiuixSymbolIcons.Layers,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
+        NestedCodeCardHeader(
+            title = Strings.markdownCarouselTitle(),
+            style = style,
+            icon = MiuixSymbolIcons.Layers,
+            minHeight = 36.dp,
+        ) {
+            Text(
+                text = counter,
+                style = style.codeLabel,
+                modifier = Modifier.padding(end = 4.dp).semantics { stateDescription = counter },
+                maxLines = 1,
+            )
+            if (slides.size > 1) {
+                FlatIconButton(
+                    icon = MiuixSymbolIcons.ChevronBackward,
+                    contentDescription = Strings.markdownCarouselPrev(),
+                    size = IconButtonSize.Small,
+                    enabled = current > 0,
                     tint = style.secondaryColor,
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = Strings.markdownCarouselTitle(),
-                    style = style.codeLabel,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                )
-                Text(
-                    text = counter,
-                    style = style.codeLabel,
-                    modifier =
-                        Modifier.padding(end = 4.dp).semantics { stateDescription = counter },
-                    maxLines = 1,
-                )
-                if (slides.size > 1) {
-                    FlatIconButton(
-                        icon = MiuixSymbolIcons.ChevronBackward,
-                        contentDescription = Strings.markdownCarouselPrev(),
-                        size = IconButtonSize.Small,
-                        enabled = current > 0,
-                        tint = style.secondaryColor,
-                    ) {
-                        coroutineScope.launch {
-                            pager.animateScrollToPage((current - 1).coerceAtLeast(0))
-                        }
+                ) {
+                    coroutineScope.launch {
+                        pager.animateScrollToPage((current - 1).coerceAtLeast(0))
                     }
-                    FlatIconButton(
-                        icon = MiuixSymbolIcons.ChevronForward,
-                        contentDescription = Strings.markdownCarouselNext(),
-                        size = IconButtonSize.Small,
-                        enabled = current < slides.lastIndex,
-                        tint = style.secondaryColor,
-                    ) {
-                        coroutineScope.launch {
-                            pager.animateScrollToPage((current + 1).coerceAtMost(slides.lastIndex))
-                        }
+                }
+                FlatIconButton(
+                    icon = MiuixSymbolIcons.ChevronForward,
+                    contentDescription = Strings.markdownCarouselNext(),
+                    size = IconButtonSize.Small,
+                    enabled = current < slides.lastIndex,
+                    tint = style.secondaryColor,
+                ) {
+                    coroutineScope.launch {
+                        pager.animateScrollToPage((current + 1).coerceAtMost(slides.lastIndex))
                     }
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(style.hairline))
         HorizontalPager(
             state = pager,
             modifier = Modifier.fillMaxWidth(),

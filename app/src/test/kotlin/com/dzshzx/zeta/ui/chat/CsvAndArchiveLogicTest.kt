@@ -58,12 +58,13 @@ class CsvAndArchiveLogicTest {
                     mime = "image/svg+xml",
                 ),
             )
-        val collapsed = buildArchiveVisibleNodes(entries, emptySet())
+        val root = buildArchiveTree(entries)
+        val collapsed = visibleArchiveNodes(root, emptySet())
         assertEquals(listOf("docs", "src", "README.md"), collapsed.map { it.name })
         assertTrue(collapsed[0].isDir)
         assertTrue(collapsed[1].isDir)
 
-        val expanded = buildArchiveVisibleNodes(entries, setOf("src"))
+        val expanded = visibleArchiveNodes(root, setOf("src"))
         assertEquals(listOf("docs", "src", "main.go", "README.md"), expanded.map { it.name })
         assertEquals(1, expanded[2].depth)
     }
@@ -159,11 +160,12 @@ class CsvAndArchiveLogicTest {
                 file("./src\\main.go", 250L),
             )
 
-        val collapsed = buildArchiveVisibleNodes(entries, emptySet())
+        val root = buildArchiveTree(entries)
+        val collapsed = visibleArchiveNodes(root, emptySet())
         assertEquals(listOf("assets", "docs", "pkg", "src"), collapsed.map { it.fullPath })
         assertTrue(collapsed.all { it.isDir })
 
-        val expanded = buildArchiveVisibleNodes(entries, setOf("assets", "docs", "pkg", "src"))
+        val expanded = visibleArchiveNodes(root, setOf("assets", "docs", "pkg", "src"))
         assertEquals(
             listOf("assets", "docs", "docs/guide.md", "pkg", "pkg/mod.go", "src", "src/main.go"),
             expanded.map { it.fullPath },

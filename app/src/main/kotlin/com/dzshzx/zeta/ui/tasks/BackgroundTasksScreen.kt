@@ -458,7 +458,6 @@ private fun BackgroundAgentGroup(
                         activeGroup = active,
                         statusCode = task.state.name.lowercase(),
                         statusText = TaskLabels.state(task),
-                        ongoing = active,
                         stopping = task.stopping,
                         tone = tone,
                     )
@@ -502,12 +501,8 @@ private fun TaskPage(
 }
 
 @Composable
-private fun rememberTaskElapsedNow(task: BackgroundTask): Long {
-    val fixed = task.endedAt
-    if (fixed != null) return fixed
-    if (!TaskLabels.hasElapsed(task)) return 0L
-    return rememberNow()
-}
+private fun rememberTaskElapsedNow(task: BackgroundTask): Long =
+    if (task.endedAt == null && TaskLabels.hasElapsed(task)) rememberNow() else 0L
 
 @Composable
 private fun TaskRow(task: BackgroundTask, onClick: () -> Unit) {
@@ -529,7 +524,6 @@ private fun TaskRow(task: BackgroundTask, onClick: () -> Unit) {
 
 @Composable
 internal fun ElapsedRow(task: BackgroundTask) {
-    if (!TaskLabels.hasElapsed(task)) return
     val now = rememberTaskElapsedNow(task)
     ValueRow(
         if (task.running) Strings.tasksElapsedRunning() else Strings.tasksElapsedTook(),

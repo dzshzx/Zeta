@@ -70,12 +70,7 @@ internal fun toCanonicalFileUrl(target: FileLinkTarget): String {
                 "file://$host$pathPart"
             }
         } else {
-            val normalizedPath =
-                when {
-                    slashPath.startsWith("/") -> slashPath
-                    isBareWindowsDrivePath(slashPath) -> "/$slashPath"
-                    else -> "/$slashPath"
-                }
+            val normalizedPath = if (slashPath.startsWith("/")) slashPath else "/$slashPath"
             "file://${encodeFileUriPath(normalizedPath)}"
         }
     val range = target.lineRange ?: return encoded
@@ -146,18 +141,9 @@ internal fun splitTrailingLineSpec(raw: String): Pair<String, IntRange?> {
     val base = raw.substring(0, colonMatch.range.first)
     // 仅当冒号前具备有效文件扩展名或常见无扩展名构建文件时才剥离 `:行号`，避免破坏 `release:2026` 等真实文件名
     if (!hasFileBaseForColonLine(base)) return raw to null
-    val spec = colonMatch.value.removePrefix(":")
-    val range =
-        if ('-' in spec) {
-            val parts = spec.split('-', limit = 2)
-            val s = parts[0].toIntOrNull()?.takeIf { it > 0 }
-            val e = parts[1].toIntOrNull()?.takeIf { it > 0 }
-            if (s != null) s..(if (e != null && e >= s) e else s) else null
-        } else {
-            val s = spec.substringBefore(':').toIntOrNull()?.takeIf { it > 0 }
-            s?.let { it..it }
-        }
-    return if (range != null && base.isNotEmpty()) base to range else raw to null
+    val spec = colonMatch.value.drop(1).substringBefore(':')
+    val range = parseFragmentLineRange(spec) ?: return raw to null
+    return base to range
 }
 
 private fun hasFileBaseForColonLine(path: String): Boolean {
@@ -268,23 +254,22 @@ private fun looksLikeLocalFilePath(
 private fun resolveAgainstBase(path: String, cwd: String, home: String): String? {
     val clean = path.replace('\\', '/')
     return when {
-        clean.startsWith("/") -> normalizePosixPath(clean)
-        isBareWindowsDrivePath(clean) -> normalizePosixPath(clean)
-        clean.startsWith("~/") -> {
-            val rawHome = home.trim().replace('\\', '/')
-            val h = if (rawHome == "/") "/" else rawHome.trimEnd('/')
-            if (h.isEmpty()) null else normalizePosixPath("$h/${clean.removePrefix("~/")}")
-        }
-        else -> {
-            val rawBase = cwd.trim().replace('\\', '/')
-            val base = if (rawBase == "/") "/" else rawBase.trimEnd('/')
-            if (base.isEmpty()) null else normalizePosixPath("$base/$clean")
-        }
+        clean.startsWith("/") || isBareWindowsDrivePath(clean) -> normalizePosixPath(clean)
+        clean.startsWith("~/") -> joinBase(home, clean.removePrefix("~/"))
+        else -> joinBase(cwd, clean)
     }
 }
 
-private fun normalizePosixPath(raw: String): String {
-    val slash = raw.replace('\\', '/')
+/** 把相对路径接到 [base] 后面；[base] 为空时没法解析，返回 null。 */
+private fun joinBase(base: String, relative: String): String? {
+    val dir = base.trim().replace('\\', '/')
+    if (dir.isEmpty()) return null
+    val trimmed = dir.trimEnd('/')
+    if (trimmed.isEmpty() && dir != "/") return null
+    return normalizePosixPath("$trimmed/$relative")
+}
+
+private fun normalizePosixPath(slash: String): String {
     val driveRoot = if (isBareWindowsDrivePath(slash)) slash.substring(0, 2) + "/" else null
     val prefix =
         when {

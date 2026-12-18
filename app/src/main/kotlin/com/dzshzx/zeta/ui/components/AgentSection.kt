@@ -66,10 +66,9 @@ internal fun agentUngroupedRowStatus(
     ongoing: Boolean,
     terminated: Boolean = false,
     tone: StatusTone? = null,
-    hasAlert: Boolean = false,
 ): String {
     val code = statusCode.trim().lowercase()
-    if (hasAlert || tone == StatusTone.Error || tone == StatusTone.Warning || terminated) {
+    if (tone == StatusTone.Error || tone == StatusTone.Warning || terminated) {
         return statusText
     }
     if (!ongoing && (code == "running" || code == "waiting")) {
@@ -88,20 +87,17 @@ internal fun agentGroupedRowStatus(
     statusCode: String,
     statusText: String,
     ongoing: Boolean = activeGroup,
-    waiting: Boolean = false,
     stopping: Boolean = false,
     terminated: Boolean = false,
     tone: StatusTone? = null,
-    hasAlert: Boolean = false,
 ): String {
     val code = statusCode.trim().lowercase()
-    val isWaiting = waiting || code == "waiting"
-    if (hasAlert || tone == StatusTone.Error || tone == StatusTone.Warning || terminated) {
+    if (tone == StatusTone.Error || tone == StatusTone.Warning || terminated) {
         return statusText
     }
     if (activeGroup) {
         if (stopping) return Strings.tasksStopping()
-        if (isWaiting) return Strings.agentTreeStatusWaiting()
+        if (code == "waiting") return Strings.agentTreeStatusWaiting()
         if (!ongoing || (code.isNotEmpty() && code != "running")) return statusText
         return ""
     }

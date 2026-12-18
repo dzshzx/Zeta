@@ -30,12 +30,12 @@ import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.PreviewFileCache
 import com.dzshzx.zeta.core.classifyFileClickAction
-import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.errorReason
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.hub.ArchiveEntry
 import com.dzshzx.zeta.core.hub.ArchiveListing
 import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -72,124 +72,73 @@ data class ArchivePreviewTarget(
     val mime: String = "",
 )
 
-@Immutable
-internal data class ArchiveTreeNode(
-    val fullPath: String,
-    val name: String,
-    val isDir: Boolean,
-    val depth: Int,
-    val size: Long,
-    val entry: ArchiveEntry? = null,
-)
+/** 压缩包目录树的一个节点。[entry] 为 null 的是条目里没有单独列出、由子路径推出来的目录。 */
+internal class ArchiveNode(val fullPath: String, entry: ArchiveEntry?) {
+    var entry: ArchiveEntry? = entry
+        private set
 
-/** 按当前展开目录集合把扁平压缩包条目构造成可折叠树列表（目录优先，按名称排序，同路径与文件/目录冲突去重合并）。 */
-internal fun buildArchiveVisibleNodes(
-    entries: List<ArchiveEntry>,
-    expandedDirs: Set<String>,
-): List<ArchiveTreeNode> {
-    if (entries.isEmpty()) return emptyList()
+    val children = ArrayList<ArchiveNode>()
+    val name: String = fullPath.substringAfterLast('/')
+    val depth: Int = fullPath.count { it == '/' }
+    val isDir: Boolean
+        get() = entry?.isDir ?: true
 
-    class MutableNode(
-        val fullPath: String,
-        val name: String,
-        var isDir: Boolean,
-        val depth: Int,
-        var size: Long,
-        var entry: ArchiveEntry?,
-        val children: MutableList<MutableNode> = ArrayList(),
-    )
+    val size: Long
+        get() = entry?.size ?: 0L
 
-    val roots = ArrayList<MutableNode>()
-    val nodesByPath = HashMap<String, MutableNode>()
-
-    fun ensureDir(dirPath: String, entry: ArchiveEntry?) {
-        if (dirPath.isEmpty()) return
-        val existing = nodesByPath[dirPath]
-        if (existing != null) {
-            val wasFile = !existing.isDir
-            existing.isDir = true
-            if (entry != null) {
-                existing.size = entry.size
-                existing.entry = entry
-            } else if (wasFile) {
-                // 普通文件被后续隐式子路径升级为目录时，剥离旧文件条目元数据
-                existing.size = 0L
-                existing.entry = null
-            }
-            return
-        }
-        val parentPath = dirPath.substringBeforeLast('/', "")
-        if (parentPath.isNotEmpty()) ensureDir(parentPath, null)
-        val node =
-            MutableNode(
-                fullPath = dirPath,
-                name = dirPath.substringAfterLast('/'),
-                isDir = true,
-                depth = dirPath.count { it == '/' },
-                size = entry?.size ?: 0L,
-                entry = entry,
-            )
-        nodesByPath[dirPath] = node
-        val parentChildren =
-            if (parentPath.isEmpty()) roots else nodesByPath.getValue(parentPath).children
-        parentChildren += node
-    }
-
-    for (entry in entries) {
-        val clean = normalizeArchiveEntryPath(entry.path)
-        if (clean.isEmpty()) continue
-        if (entry.isDir) {
-            ensureDir(clean, entry)
-        } else {
-            val parentPath = clean.substringBeforeLast('/', "")
-            if (parentPath.isNotEmpty()) ensureDir(parentPath, null)
-            val existing = nodesByPath[clean]
-            if (existing != null) {
-                if (!existing.isDir) {
-                    existing.size = entry.size
-                    existing.entry = entry
-                }
-            } else {
-                val node =
-                    MutableNode(
-                        fullPath = clean,
-                        name = clean.substringAfterLast('/'),
-                        isDir = false,
-                        depth = clean.count { it == '/' },
-                        size = entry.size,
-                        entry = entry,
-                    )
-                nodesByPath[clean] = node
-                val parentChildren =
-                    if (parentPath.isEmpty()) roots else nodesByPath.getValue(parentPath).children
-                parentChildren += node
-            }
+    /** 同一路径又出现一条：目录盖过文件，文件盖不过目录，同类以后来的为准。 */
+    fun merge(next: ArchiveEntry?) {
+        if (next == null) {
+            if (!isDir) entry = null
+        } else if (next.isDir || !isDir) {
+            entry = next
         }
     }
 
-    val out = ArrayList<ArchiveTreeNode>(nodesByPath.size)
-    fun append(kids: MutableList<MutableNode>) {
-        kids.sortWith(
-            compareByDescending<MutableNode> { it.isDir }
+    fun sort() {
+        children.sortWith(
+            compareByDescending<ArchiveNode> { it.isDir }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
         )
-        for (node in kids) {
-            out +=
-                ArchiveTreeNode(
-                    fullPath = node.fullPath,
-                    name = node.name,
-                    isDir = node.isDir,
-                    depth = node.depth,
-                    size = node.size,
-                    entry = node.entry,
-                )
-            if (node.isDir && node.fullPath in expandedDirs) {
-                append(node.children)
-            }
+        children.forEach { it.sort() }
+    }
+}
+
+/** 把扁平的压缩包条目建成目录树，返回不显示的根节点：补上缺的父目录，同路径合并，目录在前、按名称排序。 */
+internal fun buildArchiveTree(entries: List<ArchiveEntry>): ArchiveNode {
+    val root = ArchiveNode("", null)
+    val nodes = hashMapOf("" to root)
+    fun put(path: String, entry: ArchiveEntry?): ArchiveNode {
+        nodes[path]?.let {
+            it.merge(entry)
+            return it
+        }
+        val parent = put(path.substringBeforeLast('/', ""), null)
+        val node = ArchiveNode(path, entry)
+        nodes[path] = node
+        parent.children += node
+        return node
+    }
+    for (entry in entries) {
+        val path = normalizeArchiveEntryPath(entry.path)
+        if (path.isNotEmpty()) put(path, entry)
+    }
+    root.sort()
+    return root
+}
+
+/** 当前该显示的行：从 [root] 往下，只展开 [expandedDirs] 里的目录。 */
+internal fun visibleArchiveNodes(
+    root: ArchiveNode,
+    expandedDirs: Set<String>,
+): List<ArchiveNode> = buildList {
+    fun append(nodes: List<ArchiveNode>) {
+        for (node in nodes) {
+            add(node)
+            if (node.isDir && node.fullPath in expandedDirs) append(node.children)
         }
     }
-    append(roots)
-    return out
+    append(root.children)
 }
 
 private fun normalizeArchiveEntryPath(raw: String): String =
@@ -200,7 +149,7 @@ private sealed interface ArchiveLoadState {
 
     data class Failed(val reason: String) : ArchiveLoadState
 
-    data class Ready(val listing: ArchiveListing) : ArchiveLoadState
+    class Ready(val listing: ArchiveListing, val root: ArchiveNode) : ArchiveLoadState
 }
 
 @Composable
@@ -216,7 +165,7 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
     var extractingEntry by remember { mutableStateOf<String?>(null) }
     var oversizedEntry by
         remember(target.backend, target.path, target.mtime) {
-            mutableStateOf<ArchiveTreeNode?>(null)
+            mutableStateOf<ArchiveNode?>(null)
         }
 
     val state by
@@ -233,8 +182,8 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
 
     val ready = state as? ArchiveLoadState.Ready
     val visibleNodes =
-        remember(ready?.listing?.entries, expandedDirs) {
-            ready?.listing?.entries?.let { buildArchiveVisibleNodes(it, expandedDirs) }.orEmpty()
+        remember(ready, expandedDirs) {
+            ready?.let { visibleArchiveNodes(it.root, expandedDirs) }.orEmpty()
         }
     val listState = rememberLazyListState()
     val scrolled by
@@ -253,14 +202,15 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
                 .joinToString(" · ")
         } ?: ""
 
-    fun openArchiveEntry(node: ArchiveTreeNode) {
+    fun saveArchive() {
+        exporter?.saveRemoteFile(target.backend, target.path, downloadName, downloadMime)
+    }
+
+    fun openArchiveEntry(node: ArchiveNode) {
         val entry = node.entry ?: return
         if (extractingEntry != null) return
         val action = classifyFileClickAction(entry.kind, entry.size)
-        if (
-            entry.size > MAX_PREVIEW_FILE_BYTES ||
-                (action is FileOpenAction.ConfirmDownload && action.tooLargeForPreview)
-        ) {
+        if (entry.size > MAX_PREVIEW_FILE_BYTES) {
             oversizedEntry = node
             return
         }
@@ -298,67 +248,24 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
                                 )
                             }
                         }
-                        FileOpenAction.Document -> {
-                            entryPreview.openDocument(
-                                RemoteDocumentTarget(
-                                    title = node.name,
-                                    backend = target.backend,
-                                    path = "",
-                                    size = entry.size,
-                                    kind = entry.kind.ifBlank { ArtifactKind.TEXT },
-                                    mime = entryMime,
-                                    localFile = localFile,
-                                ),
-                            )
-                        }
-                        FileOpenAction.Csv -> {
-                            entryPreview.openCsv(
-                                CsvPreviewTarget(
-                                    title = node.name,
-                                    backend = target.backend,
-                                    path = "",
-                                    size = entry.size,
-                                    mime = entryMime,
-                                    localFile = localFile,
-                                ),
-                            )
-                        }
-                        FileOpenAction.Html -> {
-                            entryPreview.openHtml(
-                                HtmlPreviewTarget(
-                                    title = node.name,
-                                    backend = target.backend,
-                                    path = "",
-                                    size = entry.size,
-                                    localFile = localFile,
-                                ),
-                            )
-                        }
-                        FileOpenAction.Pdf -> {
-                            entryPreview.openPdf(
-                                PdfPreviewTarget(
-                                    title = node.name,
-                                    backend = target.backend,
-                                    path = "",
-                                    size = entry.size,
-                                    localFile = localFile,
-                                ),
-                            )
-                        }
+                        FileOpenAction.Document,
+                        FileOpenAction.Csv,
+                        FileOpenAction.Html,
+                        FileOpenAction.Pdf,
                         FileOpenAction.Audio,
-                        FileOpenAction.Video -> {
-                            entryPreview.openMedia(
-                                MediaPreviewTarget(
+                        FileOpenAction.Video ->
+                            entryPreview.openPreview(
+                                action,
+                                PreviewSource(
                                     title = node.name,
-                                    backend = target.backend,
                                     path = "",
-                                    isVideo = action == FileOpenAction.Video,
                                     size = entry.size,
+                                    kind = entry.kind,
                                     mime = entryMime,
                                     localFile = localFile,
                                 ),
                             )
-                        }
+                        // 压缩包里的压缩包与其他文件没有应用内预览，交给其他应用。
                         else -> {
                             if (FileExport.isApk(node.name, entryMime)) {
                                 exporter?.saveLocalFile(localFile, node.name, entryMime)
@@ -380,28 +287,14 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
             IconActionButton(
                 icon = MiuixSymbolIcons.Download,
                 contentDescription = Strings.filePreviewArchiveDownloadAll(),
-                onClick = {
-                    exporter?.saveRemoteFile(
-                        target.backend,
-                        target.path,
-                        downloadName,
-                        downloadMime,
-                    )
-                },
+                onClick = ::saveArchive,
             )
             FilePreviewMenu {
                 copyPath(target.path)
                 if (exporter != null) {
                     export(
                         openIcon = MiuixSymbolIcons.Compress,
-                        onSaveLocal = {
-                            exporter.saveRemoteFile(
-                                target.backend,
-                                target.path,
-                                downloadName,
-                                downloadMime,
-                            )
-                        },
+                        onSaveLocal = ::saveArchive,
                         onOpenOther = {
                             exporter.openRemoteWithOtherApp(
                                 backend = target.backend,
@@ -505,14 +398,7 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
                 confirmText = Strings.filePreviewArchiveDownloadAll(),
                 onConfirm = {
                     oversizedEntry = null
-                    if (target.path.isNotBlank()) {
-                        exporter?.saveRemoteFile(
-                            target.backend,
-                            target.path,
-                            downloadName,
-                            downloadMime,
-                        )
-                    }
+                    if (target.path.isNotBlank()) saveArchive()
                 },
                 onDismissRequest = { oversizedEntry = null },
             )
@@ -529,7 +415,7 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
 
 @Composable
 private fun ArchiveTreeRow(
-    node: ArchiveTreeNode,
+    node: ArchiveNode,
     expanded: Boolean,
     busy: Boolean,
     onClick: () -> Unit,
@@ -590,7 +476,7 @@ private fun loadArchiveListing(hub: HubBridge?, target: ArchivePreviewTarget): A
     return files
         .archiveList(target.backend, target.path)
         .fold(
-            onSuccess = { ArchiveLoadState.Ready(it) },
+            onSuccess = { ArchiveLoadState.Ready(it, buildArchiveTree(it.entries)) },
             onFailure = { err ->
                 ArchiveLoadState.Failed(Strings.filePreviewLoadFailed(errorReason(err)))
             },
@@ -603,24 +489,18 @@ private fun extractEntryToCache(
     backend: String,
     archivePath: String,
     entry: ArchiveEntry,
-): Result<File> = runCatching {
-    val files = hub?.files ?: error(Strings.sshNoResponse())
-    val dir = PreviewFileCache.cacheDir(context).apply { mkdirs() }
+): Result<File> {
+    val files = hub?.files ?: return Result.failure(HubException(Strings.sshNoResponse()))
     val safeName = FileExport.safeDownloadName(entry.path.substringAfterLast('/'), "entry")
-    val targetFile = File.createTempFile("arc-", "-$safeName", dir)
-    try {
+    return PreviewFileCache.newFile(PreviewFileCache.cacheDir(context), "arc-", "-$safeName") {
         files
             .archiveExtractEntry(
                 backend = backend,
                 archivePath = archivePath,
                 entryPath = entry.path,
-                localFile = targetFile,
+                localFile = it,
                 limitBytes = MAX_PREVIEW_FILE_BYTES,
             )
             .getOrThrow()
-        targetFile
-    } catch (err: Throwable) {
-        targetFile.delete()
-        throw err
     }
 }

@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core.ssh
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.dzshzx.zeta.core.fileBaseName
 import com.dzshzx.zeta.i18n.Strings
 import java.io.IOException
 import java.util.UUID
@@ -66,8 +67,7 @@ interface ImportedKeyStore {
         fun newId(): String = "k-" + UUID.randomUUID().toString().replace("-", "").take(8)
 
         /** 把用户给定的文件/路径名提炼成干净的密钥显示名。 */
-        fun defaultName(raw: String): String =
-            raw.substringAfterLast('/').substringAfterLast('\\').trim().ifEmpty { "id_key" }
+        fun defaultName(raw: String): String = fileBaseName(raw).trim().ifEmpty { "id_key" }
 
         /**
          * 算出 [save] 要写入的条目：[meta] 里已有同指纹的就沿用其编号与创建时间、更新名称等字段，否则新建。 返回该条目与它在 [meta] 中的下标（新建时为

@@ -74,7 +74,6 @@ import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.textTone
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.tasks.TaskLabels
-import com.dzshzx.zeta.ui.tasks.agentNodeDotTone
 import com.dzshzx.zeta.ui.tasks.agentNodeTextTone
 import com.dzshzx.zeta.ui.tasks.extraBackgroundTasks
 import com.dzshzx.zeta.ui.tasks.hubBoardTone
@@ -114,9 +113,10 @@ internal data class SheetRow(
     val detail: String,
     val status: String,
     val statusTone: StatusTone,
-    val dotTone: StatusTone,
-    val breathing: Boolean,
     val target: SheetTarget,
+    /** 行首圆点的颜色与是否呼吸；子代理行（[agent] 不为 null）自带头像，不画圆点。 */
+    val dotTone: StatusTone = StatusTone.Neutral,
+    val breathing: Boolean = false,
     val agent: AgentTiming? = null,
 )
 
@@ -481,10 +481,8 @@ private fun agentRootRow(root: ChatAgentTreeRoot): SheetRow {
             .singleLine()
     val active = root.ongoing
     val waiting = active && root.status == "waiting"
-    val running = active && !waiting
-    val hubTone = hubBoardTone(root.tone)
     val tone =
-        hubTone
+        hubBoardTone(root.tone)
             ?: if (!active && root.status == "running") StatusTone.Neutral
             else agentNodeTextTone(root.status)
     val status =
@@ -492,8 +490,6 @@ private fun agentRootRow(root: ChatAgentTreeRoot): SheetRow {
             activeGroup = active,
             statusCode = root.status,
             statusText = root.statusText,
-            ongoing = active,
-            waiting = waiting,
             terminated = root.terminated,
             tone = tone,
         )
@@ -502,8 +498,6 @@ private fun agentRootRow(root: ChatAgentTreeRoot): SheetRow {
         detail = if (active) root.activity.singleLine().takeIf { it != title }.orEmpty() else "",
         status = status,
         statusTone = tone,
-        dotTone = hubTone ?: agentNodeDotTone(root.status),
-        breathing = running,
         target = SheetTarget.Subagent(root.id),
         agent = AgentTiming(root.id, active, waiting, root.startedAt, root.endedAt),
     )
@@ -517,7 +511,6 @@ private fun agentTaskRow(task: BackgroundTask): SheetRow {
             activeGroup = task.running,
             statusCode = task.state.name.lowercase(),
             statusText = TaskLabels.state(task),
-            ongoing = task.running,
             stopping = task.stopping,
             tone = tone,
         )
@@ -528,8 +521,6 @@ private fun agentTaskRow(task: BackgroundTask): SheetRow {
             else "",
         status = status,
         statusTone = tone,
-        dotTone = tone,
-        breathing = task.running,
         target = taskTarget(task),
         agent =
             AgentTiming(

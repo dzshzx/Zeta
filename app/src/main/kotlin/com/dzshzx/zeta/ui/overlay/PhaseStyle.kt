@@ -30,11 +30,3 @@ internal fun phaseLabel(phase: OverlayPhase) =
         OverlayPhase.CONTROLLING -> Strings.overlayPhaseControlling()
         OverlayPhase.FINISHED -> Strings.overlayPhaseFinished()
     }
-
-internal fun stageModeLabel(phase: OverlayPhase) =
-    when (phase) {
-        OverlayPhase.PAUSED -> Strings.overlayStagePaused()
-        OverlayPhase.CONTROLLING -> Strings.overlayStageControlling()
-        OverlayPhase.RUNNING,
-        OverlayPhase.FINISHED -> Strings.overlayStageCanvas()
-    }

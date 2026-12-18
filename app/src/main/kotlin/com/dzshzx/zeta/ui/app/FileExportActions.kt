@@ -147,28 +147,18 @@ internal constructor(
         scope.launch {
             val result =
                 withContext(Dispatchers.IO) {
-                    runCatching {
-                        val dir = PreviewFileCache.cacheDir(context).apply { mkdirs() }
-                        val file =
-                            File.createTempFile(
-                                "export-",
-                                "-" + FileExport.safeDownloadName(name),
-                                dir,
-                            )
-                        try {
-                            if (path.isNotEmpty()) {
-                                val files = hub?.files ?: error(Strings.sshNoResponse())
-                                check(
-                                    files.download(backend, path, file).getOrThrow() ==
-                                        file.length(),
-                                )
-                            } else {
-                                file.writeText(text)
-                            }
-                            file
-                        } catch (err: Throwable) {
-                            file.delete()
-                            throw err
+                    val suffix = "-" + FileExport.safeDownloadName(name)
+                    PreviewFileCache.newFile(
+                        PreviewFileCache.cacheDir(context),
+                        "export-",
+                        suffix,
+                    ) { file ->
+                        if (path.isNotEmpty()) {
+                            val files = hub?.files ?: error(Strings.sshNoResponse())
+                            val bytes = files.download(backend, path, file).getOrThrow()
+                            check(bytes == file.length())
+                        } else {
+                            file.writeText(text)
                         }
                     }
                 }
