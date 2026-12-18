@@ -70,31 +70,16 @@ internal fun splitCarouselSlides(body: String): List<String> {
     if (body.isBlank()) return emptyList()
     val slides = ArrayList<String>()
     val current = StringBuilder()
-    var fenceChar = '\u0000'
-    var fenceLen = 0
-    val lines = body.lines()
-    for (idx in lines.indices) {
-        val line = lines[idx]
-        val trimmed = line.trim()
-        val marker = parseFenceLine(line)
-        if (fenceLen == 0) {
-            if (marker != null) {
-                fenceChar = marker.first
-                fenceLen = marker.second
-            } else if (isCarouselSlideSeparator(trimmed)) {
-                val slide = current.toString().trim()
-                if (slide.isNotEmpty()) slides += slide
-                current.setLength(0)
-                continue
-            }
-        } else if (
-            marker != null &&
-                marker.first == fenceChar &&
-                marker.second >= fenceLen &&
-                trimmed.all { it == fenceChar }
-        ) {
-            fenceChar = '\u0000'
-            fenceLen = 0
+    var fence: String? = null
+    for (line in body.lines()) {
+        val next = TexMathDelimiters.fenceAfterLine(fence, line)
+        val separator = fence == null && next == null && isCarouselSlideSeparator(line.trim())
+        fence = next
+        if (separator) {
+            val slide = current.toString().trim()
+            if (slide.isNotEmpty()) slides += slide
+            current.setLength(0)
+            continue
         }
         if (current.isNotEmpty()) current.append('\n')
         current.append(line)
@@ -104,89 +89,62 @@ internal fun splitCarouselSlides(body: String): List<String> {
     return slides
 }
 
-private fun parseFenceLine(line: String): Pair<Char, Int>? {
-    var i = 0
-    while (i < line.length && i < 3 && line[i] == ' ') i++
-    if (i >= line.length) return null
-    val c = line[i]
-    if (c != '`' && c != '~') return null
-    var j = i
-    while (j < line.length && line[j] == c) j++
-    val len = j - i
-    return if (len >= 3) c to len else null
-}
-
 private fun isCarouselSlideSeparator(trimmed: String): Boolean {
     if (!trimmed.startsWith("<!--") || !trimmed.endsWith("-->")) return false
     return trimmed.substring(4, trimmed.length - 3).trim().equals("slide", ignoreCase = true)
 }
 
-/** 将子文档块的起始偏移平移 [delta]，避免轮播页之间或与顶层块的 `start` 键冲突。 */
-private fun shiftBlockOffsets(blocks: List<MarkdownBlock>, delta: Int): List<MarkdownBlock> {
-    if (delta == 0 || blocks.isEmpty()) return blocks
-    return blocks.map { shiftBlockOffset(it, delta) }
-}
+/** 轮播里解析好的各页：整块轮播重新解析时，原文没变的页直接复用，同一会话内有效。 */
+internal class CarouselSlideCache {
+    private data class Key(
+        val start: Int,
+        val source: String,
+        val closed: Boolean,
+        val style: MarkdownInlineStyle,
+    )
 
-private fun shiftBlockOffset(block: MarkdownBlock, delta: Int): MarkdownBlock =
-    when (block) {
-        is MarkdownParagraph -> MarkdownParagraph(block.start + delta, block.text, block.maths)
-        is MarkdownHeading ->
-            MarkdownHeading(block.start + delta, block.level, block.text, block.maths)
-        is MarkdownCodeBlock ->
-            MarkdownCodeBlock(block.start + delta, block.language, block.code, block.closed)
-        is MarkdownTableCell -> MarkdownTableCell(block.start + delta, block.text, block.maths)
-        is MarkdownQuote ->
-            MarkdownQuote(block.start + delta, shiftBlockOffsets(block.blocks, delta))
-        is MarkdownAlert ->
-            MarkdownAlert(block.start + delta, block.kind, shiftBlockOffsets(block.blocks, delta))
-        is MarkdownList ->
-            MarkdownList(
-                block.start + delta,
-                block.ordered,
-                block.loose,
-                block.items.map { item ->
-                    MarkdownListItem(
-                        item.start + delta,
-                        item.number,
-                        item.checked,
-                        shiftBlockOffsets(item.blocks, delta),
-                    )
-                },
-            )
-        is MarkdownTable ->
-            MarkdownTable(
-                block.start + delta,
-                block.alignments,
-                block.header.map { shiftBlockOffset(it, delta) as MarkdownTableCell },
-                block.rows.map { row ->
-                    row.map { shiftBlockOffset(it, delta) as MarkdownTableCell }
-                },
-            )
-        is MarkdownMath ->
-            MarkdownMath(block.start + delta, block.latex, block.source, block.layout)
-        is MarkdownRule -> MarkdownRule(block.start + delta)
-        is MarkdownCarousel ->
-            MarkdownCarousel(
-                block.start + delta,
-                block.slides.map { shiftBlockOffsets(it, delta) },
-            )
-        is MarkdownImageBlock -> MarkdownImageBlock(block.start + delta, block.path, block.alt)
-        is MarkdownMediaBlock ->
-            MarkdownMediaBlock(block.start + delta, block.path, block.caption, block.isVideo)
-        is MarkdownEmbedBlock ->
-            MarkdownEmbedBlock(block.start + delta, block.path, block.title, block.isFragment)
+    private var previous: Map<Key, List<MarkdownBlock>> = emptyMap()
+    private var current = HashMap<Key, List<MarkdownBlock>>()
+
+    fun blocks(
+        start: Int,
+        source: String,
+        closed: Boolean,
+        style: MarkdownInlineStyle,
+    ): List<MarkdownBlock> {
+        val key = Key(start, source, closed, style)
+        val blocks =
+            previous[key]
+                ?: StreamingGfmParserSession(start)
+                    .parse(source, isComplete = closed, style = style)
+                    .document
+                    .blocks
+        current[key] = blocks
+        return blocks
     }
 
-/** 语法树转成文档模型。[context] 的原文与解析文本等长，块的偏移、公式原文都按它取。 */
+    /** 一轮解析结束：只留这一轮用到的页。 */
+    fun retainUsed() {
+        previous = current
+        current = HashMap()
+    }
+}
+
+/** 语法树转成文档模型。[context] 的原文与解析文本等长，公式原文按它取；块的偏移再加上 [baseOffset]，即这段原文在整篇消息里的起点。 */
 internal class DocumentBuilder(
     private val context: InlineContext,
     private val parser: MarkdownParser,
     private val normalized: String,
     private val openFenceOffset: Int = -1,
+    private val baseOffset: Int = 0,
+    private val slides: CarouselSlideCache = CarouselSlideCache(),
 ) {
     private val source = context.source
 
     private var depth = 0
+
+    private val ASTNode.start: Int
+        get() = baseOffset + startOffset
 
     fun blocks(nodes: List<ASTNode>): List<MarkdownBlock> = nodes.flatMap(::blockNodes)
 
@@ -202,7 +160,7 @@ internal class DocumentBuilder(
             type == MarkdownElementTypes.CODE_BLOCK -> listOf(indentedCode(node))
             type in Containers -> listOfNotNull(container(node))
             type == GFMElementTypes.TABLE -> listOf(table(node))
-            type == MarkdownTokenTypes.HORIZONTAL_RULE -> listOf(MarkdownRule(node.startOffset))
+            type == MarkdownTokenTypes.HORIZONTAL_RULE -> listOf(MarkdownRule(node.start))
             type == GFMElementTypes.BLOCK_MATH -> listOf(blockMath(node))
             else -> listOfNotNull(rawParagraph(node))
         }
@@ -217,8 +175,7 @@ internal class DocumentBuilder(
         depth++
         try {
             return when (node.type) {
-                MarkdownElementTypes.BLOCK_QUOTE ->
-                    MarkdownQuote(node.startOffset, blocks(node.children))
+                MarkdownElementTypes.BLOCK_QUOTE -> MarkdownQuote(node.start, blocks(node.children))
                 GFMElementTypes.ALERT -> alert(node)
                 else -> list(node)
             }
@@ -231,28 +188,23 @@ internal class DocumentBuilder(
         val raw = source.substring(node.startOffset, node.endOffset)
         val text = raw.trim()
         if (text.isEmpty()) return null
-        val offset = node.startOffset + raw.indexOf(text[0])
+        val offset = node.start + raw.indexOf(text[0])
         return MarkdownParagraph(offset, AnnotatedString(text), emptyList())
     }
 
     private fun htmlBlockNodes(node: ASTNode): List<MarkdownBlock> {
         val raw = source.substring(node.startOffset, node.endOffset)
-        if ("<agent-embed" in raw.lowercase() || '\uE200' in raw) {
-            val extracted = splitSpecialParagraph(node.startOffset, raw)
-            if (extracted.isNotEmpty()) return extracted
-        }
-        return listOfNotNull(rawParagraph(node))
+        val hasSpecial = raw.contains("<agent-embed", ignoreCase = true) || '\uE200' in raw
+        val split = if (hasSpecial) splitSpecialParagraph(node.start, raw) else emptyList()
+        return split.ifEmpty { listOfNotNull(rawParagraph(node)) }
     }
 
     private fun paragraphBlocks(node: ASTNode): List<MarkdownBlock> {
         val raw = source.substring(node.startOffset, node.endOffset)
         val hasSpecial =
             '\uE200' in raw || raw.contains("<agent-embed", ignoreCase = true) || "![" in raw
-        if (hasSpecial) {
-            val extracted = splitSpecialParagraph(node.startOffset, raw)
-            if (extracted.any { it !is MarkdownParagraph }) return extracted
-        }
-        return listOfNotNull(paragraph(node))
+        val split = if (hasSpecial) splitSpecialParagraph(node.start, raw) else emptyList()
+        return split.ifEmpty { listOfNotNull(paragraph(node)) }
     }
 
     private fun findInlineCodeRanges(text: String): List<IntRange> {
@@ -292,7 +244,8 @@ internal class DocumentBuilder(
         return ranges
     }
 
-    private fun splitSpecialParagraph(baseOffset: Int, raw: String): List<MarkdownBlock> {
+    /** 把段落按嵌入标记、独立成行的图片与音视频拆开；[start] 是 [raw] 在整篇消息里的起点。没有这类内容时返回空。 */
+    private fun splitSpecialParagraph(start: Int, raw: String): List<MarkdownBlock> {
         val codeRanges = if ('`' in raw) findInlineCodeRanges(raw) else emptyList()
         fun insideInlineCode(range: IntRange): Boolean = codeRanges.any {
             it.first <= range.first && it.last >= range.last
@@ -300,13 +253,13 @@ internal class DocumentBuilder(
         val specialMatches = ArrayList<Pair<IntRange, MarkdownBlock>>()
         for (m in AgentEmbedRegex.findAll(raw)) {
             if (insideInlineCode(m.range)) continue
-            parseAgentEmbed(baseOffset + m.range.first, m.groupValues[1])?.let {
+            parseAgentEmbed(start + m.range.first, m.groupValues[1])?.let {
                 specialMatches += m.range to it
             }
         }
         for (m in CodexVisualizeRegex.findAll(raw)) {
             if (insideInlineCode(m.range)) continue
-            parseCodexVisualize(baseOffset + m.range.first, m.groupValues[1])?.let {
+            parseCodexVisualize(start + m.range.first, m.groupValues[1])?.let {
                 specialMatches += m.range to it
             }
         }
@@ -320,7 +273,7 @@ internal class DocumentBuilder(
                 it.first.first <= lineRange.last && it.first.last >= lineRange.first
             }
             if (!overlaps && "![" in line) {
-                parseStandaloneMediaOrImage(baseOffset + lineStart, line)?.let { block ->
+                parseStandaloneMediaOrImage(start + lineStart, line)?.let { block ->
                     val endIncl = if (nl < raw.length) nl else (nl - 1).coerceAtLeast(lineStart)
                     specialMatches += (lineStart..endIncl) to block
                 }
@@ -335,19 +288,19 @@ internal class DocumentBuilder(
         for ((range, block) in specialMatches) {
             if (range.first < cursor) continue
             if (range.first > cursor) {
-                emitSubParagraph(baseOffset + cursor, raw.substring(cursor, range.first), out)
+                emitSubParagraph(start + cursor, raw.substring(cursor, range.first), out)
             }
             out += block
             cursor = (range.last + 1).coerceAtMost(raw.length)
         }
         if (cursor < raw.length) {
-            emitSubParagraph(baseOffset + cursor, raw.substring(cursor), out)
+            emitSubParagraph(start + cursor, raw.substring(cursor), out)
         }
         return out
     }
 
     private fun emitSubParagraph(
-        baseOffset: Int,
+        start: Int,
         slice: String,
         into: MutableList<MarkdownBlock>,
     ) {
@@ -365,7 +318,7 @@ internal class DocumentBuilder(
                 InlineContext(trimmed, context.style, context.links),
             )
         if (built.text.isNotEmpty()) {
-            into += MarkdownParagraph(baseOffset + lead, built.text, built.maths)
+            into += MarkdownParagraph(start + lead, built.text, built.maths)
         }
     }
 
@@ -380,9 +333,7 @@ internal class DocumentBuilder(
         if (src.isEmpty()) return null
         val path = resolveEmbedPath(src) ?: return null
         val title = attrs["title"]?.trim().orEmpty()
-        val fragRaw = attrs["fragment"]?.trim().orEmpty()
-        val isFragment = fragRaw.equals("true", ignoreCase = true) || fragRaw == "1"
-        return MarkdownEmbedBlock(offset, path, title, isFragment)
+        return MarkdownEmbedBlock(offset, path, title)
     }
 
     private fun parseCodexVisualize(offset: Int, jsonRaw: String): MarkdownEmbedBlock? {
@@ -393,7 +344,7 @@ internal class DocumentBuilder(
         if (rawPath.isEmpty()) return null
         val path = resolveEmbedPath(rawPath) ?: return null
         val title = obj.str("title")?.trim().orEmpty()
-        return MarkdownEmbedBlock(offset, path, title, isFragment = true)
+        return MarkdownEmbedBlock(offset, path, title)
     }
 
     private fun resolveEmbedPath(raw: String): String? =
@@ -433,11 +384,11 @@ internal class DocumentBuilder(
             val open = only.children.first()
             val close = only.children.last()
             val latex = source.substring(open.endOffset, close.startOffset).trim('\n', ' ', '\t')
-            return MarkdownMath(node.startOffset, latex, raw, MathTypesetter.layout(latex, true))
+            return MarkdownMath(node.start, latex, raw, MathTypesetter.layout(latex, true))
         }
         val built = buildInline(children, context)
         if (built.text.isEmpty()) return null
-        return MarkdownParagraph(node.startOffset, built.text, built.maths)
+        return MarkdownParagraph(node.start, built.text, built.maths)
     }
 
     private fun isFromParenthesis(node: ASTNode) = source.startsWith("\\(", node.startOffset)
@@ -449,7 +400,7 @@ internal class DocumentBuilder(
                     it.type == MarkdownTokenTypes.SETEXT_CONTENT
             }
         val built = buildInline(content?.let(::inlines).orEmpty(), context)
-        return MarkdownHeading(node.startOffset, level, built.text, built.maths)
+        return MarkdownHeading(node.start, level, built.text, built.maths)
     }
 
     private fun linesOf(node: ASTNode, type: IElementType, from: Int, to: Int): List<String> {
@@ -483,7 +434,7 @@ internal class DocumentBuilder(
         val closed = end != null && node.startOffset != openFenceOffset
         val openEnd = source.indexOf('\n', node.startOffset)
         if (openEnd < 0 || openEnd >= node.endOffset) {
-            return MarkdownCodeBlock(node.startOffset, lang, "", closed = closed)
+            return MarkdownCodeBlock(node.start, lang, "", closed = closed)
         }
         var bodyEnd =
             end?.let { source.lastIndexOf('\n', it.startOffset - 1).coerceAtLeast(openEnd) }
@@ -501,20 +452,19 @@ internal class DocumentBuilder(
                         val found = code.indexOf(slideSource, slideCursor)
                         val slideBase = openEnd + 1 + if (found >= 0) found else slideCursor + idx
                         if (found >= 0) slideCursor = found + slideSource.length
-                        val rawBlocks =
-                            StreamingGfmParserSession()
-                                .parse(slideSource, isComplete = closed, style = context.style)
-                                .document
-                                .blocks
-                        shiftBlockOffsets(rawBlocks, slideBase)
+                        slides.blocks(baseOffset + slideBase, slideSource, closed, context.style)
                     }
-                    return MarkdownCarousel(node.startOffset, parsedSlides)
+                    return MarkdownCarousel(node.start, parsedSlides)
                 } finally {
                     depth--
                 }
             }
         }
-        return MarkdownCodeBlock(node.startOffset, lang, code, closed = closed)
+        val syntax = context.style.syntax
+        val text =
+            if (closed && syntax != null) highlightCode(code, lang, syntax)
+            else AnnotatedString(code)
+        return MarkdownCodeBlock(node.start, lang, code, closed, text)
     }
 
     private fun indentedCode(node: ASTNode): MarkdownBlock {
@@ -525,7 +475,7 @@ internal class DocumentBuilder(
                 it.substring(cut)
             }
         val code = lines.joinToString("\n").trimEnd('\n')
-        return MarkdownCodeBlock(node.startOffset, null, code, closed = true)
+        return MarkdownCodeBlock(node.start, null, code, closed = true)
     }
 
     private fun alert(node: ASTNode): MarkdownBlock {
@@ -538,7 +488,7 @@ internal class DocumentBuilder(
                 ?.removeSuffix("]")
                 ?.uppercase()
         val kind = AlertKinds[name] ?: MarkdownAlertKind.Note
-        return MarkdownAlert(node.startOffset, kind, blocks(node.children))
+        return MarkdownAlert(node.start, kind, blocks(node.children))
     }
 
     private fun list(node: ASTNode): MarkdownBlock {
@@ -567,9 +517,9 @@ internal class DocumentBuilder(
             val checked = box?.let {
                 source.substring(it.startOffset, it.endOffset).contains('x', true)
             }
-            MarkdownListItem(item.startOffset, startNumber + index, checked, blocks(content))
+            MarkdownListItem(item.start, startNumber + index, checked, blocks(content))
         }
-        return MarkdownList(node.startOffset, ordered, loose, items)
+        return MarkdownList(node.start, ordered, loose, items)
     }
 
     private fun blankBetween(from: Int, to: Int): Boolean {
@@ -598,17 +548,17 @@ internal class DocumentBuilder(
                         cells.getOrNull(col)?.let(::cell) ?: emptyCell(row, col, columns)
                     }
                 }
-        return MarkdownTable(node.startOffset, alignments, headerCells.map(::cell), rows)
+        return MarkdownTable(node.start, alignments, headerCells.map(::cell), rows)
     }
 
     private fun cell(node: ASTNode): MarkdownTableCell {
         val built = buildInline(inlines(node), context)
-        return MarkdownTableCell(node.startOffset, built.text, built.maths)
+        return MarkdownTableCell(node.start, built.text, built.maths)
     }
 
     private fun emptyCell(row: ASTNode, col: Int, columns: Int) =
         MarkdownTableCell(
-            -(row.endOffset * (columns + 1) + col + 1),
+            -((baseOffset + row.endOffset) * (columns + 1) + col + 1),
             AnnotatedString(""),
             emptyList(),
         )
@@ -644,7 +594,7 @@ internal class DocumentBuilder(
             source.substring(open.startOffset, open.endOffset) +
                 body +
                 source.substring(close.startOffset, close.endOffset)
-        return MarkdownMath(node.startOffset, latex, raw, MathTypesetter.layout(latex, true))
+        return MarkdownMath(node.start, latex, raw, MathTypesetter.layout(latex, true))
     }
 
     private companion object {

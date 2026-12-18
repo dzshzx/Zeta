@@ -151,10 +151,8 @@ class MultiFormatMarkdownTest {
         assertEquals(2, embeds.size)
         assertEquals("/srv/chart.html", embeds[0].path)
         assertEquals("销售趋势", embeds[0].title)
-        assertFalse(embeds[0].isFragment)
         assertEquals("/srv/frag.html", embeds[1].path)
         assertEquals("交互片段", embeds[1].title)
-        assertTrue(embeds[1].isFragment)
 
         assertEquals(2, media.size)
         assertEquals("/srv/meeting.mp3", media[0].path)
@@ -188,7 +186,6 @@ class MultiFormatMarkdownTest {
         val embeds = doc.blocks.filterIsInstance<MarkdownEmbedBlock>()
         assertEquals(2, embeds.size)
         assertEquals("/srv/flag1.html", embeds[0].path)
-        assertTrue(embeds[0].isFragment)
         assertEquals("/srv/spaced.html", embeds[1].path)
         assertEquals("带空格", embeds[1].title)
 

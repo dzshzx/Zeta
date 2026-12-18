@@ -22,6 +22,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,7 +47,6 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
-import java.io.ByteArrayInputStream
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -114,10 +114,8 @@ internal object MermaidEngine {
     private val idleScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
 
     @Volatile private var webView: WebView? = null
-    private var harnessReady = false
     private var readyDeferred: CompletableDeferred<Boolean>? = null
     private var idleReleaseJob: Job? = null
-    private var renderEpoch = 0L
 
     fun clearCache() {
         cache.evictAll()
@@ -129,21 +127,19 @@ internal object MermaidEngine {
         idleReleaseJob = null
         val wv = webView
         webView = null
-        harnessReady = false
         readyDeferred?.complete(false)
         readyDeferred = null
         destroySandboxedWebView(wv)
     }
 
-    private fun scheduleIdleRelease(expectedEpoch: Long) {
+    private fun scheduleIdleRelease() {
         idleReleaseJob?.cancel()
         idleReleaseJob = idleScope.launch {
             delay(WEBVIEW_IDLE_RELEASE_MS)
+            // 下一次渲染在锁内取消这个任务，拿到锁就说明期间没有新的渲染。
             renderMutex.withLock {
-                if (renderEpoch == expectedEpoch) {
-                    idleReleaseJob = null
-                    resetWebViewOnMain()
-                }
+                idleReleaseJob = null
+                resetWebViewOnMain()
             }
         }
     }
@@ -160,8 +156,13 @@ internal object MermaidEngine {
         digest.update((backgroundArgb ushr 8).toByte())
         digest.update(backgroundArgb.toByte())
         digest.update(code.toByteArray(Charsets.UTF_8))
-        return "mermaid:" + digest.digest().joinToString("") { "%02x".format(it) }
+        return "mermaid:" + digest.digest().toHexString()
     }
+
+    /** 已经渲染过的图，没有时为 null；供界面首帧直接显示。 */
+    fun cached(code: String, dark: Boolean, backgroundArgb: Int): MermaidRenderResult? =
+        if (overrideRenderer != null) null
+        else cache.get(cacheKey(code.trim(), dark, backgroundArgb))
 
     suspend fun render(
         context: Context,
@@ -206,7 +207,6 @@ internal object MermaidEngine {
         cache.get(key)?.let {
             return@withLock it
         }
-        val epoch = ++renderEpoch
         idleReleaseJob?.cancel()
         idleReleaseJob = null
         val svgOrError =
@@ -233,7 +233,7 @@ internal object MermaidEngine {
                 }
             } finally {
                 if (webView != null) {
-                    scheduleIdleRelease(epoch)
+                    scheduleIdleRelease()
                 }
             }
         if (svgOrError == null) {
@@ -298,16 +298,9 @@ internal object MermaidEngine {
 
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun ensureWebView(appContext: Context): WebView? {
-        webView
-            ?.takeIf { harnessReady }
-            ?.let {
-                return it
-            }
-        val existingDeferred = readyDeferred
-        if (webView != null && existingDeferred != null && !existingDeferred.isCompleted) {
-            return if (existingDeferred.await()) webView else null
+        webView?.let {
+            return if (readyDeferred?.await() == true) it else null
         }
-        if (webView != null) resetWebViewOnMain()
         val ready = CompletableDeferred<Boolean>()
         readyDeferred = ready
         val wv = runCatching {
@@ -322,31 +315,20 @@ internal object MermaidEngine {
                             request: WebResourceRequest?,
                         ): WebResourceResponse {
                             val url = request?.url?.toString().orEmpty()
-                            return when (url) {
-                                ENTRY_URL ->
-                                    WebResourceResponse(
-                                        "text/html",
-                                        "utf-8",
-                                        200,
-                                        "OK",
-                                        emptyMap(),
-                                        ByteArrayInputStream(
-                                            HARNESS_HTML.toByteArray(Charsets.UTF_8),
-                                        ),
-                                    )
-                                SCRIPT_URL -> runCatching {
-                                        WebResourceResponse(
-                                            "text/javascript",
-                                            "utf-8",
-                                            200,
-                                            "OK",
-                                            emptyMap(),
-                                            appContext.assets.open(ASSET_PATH),
-                                        )
-                                    }
-                                        .getOrElse { forbiddenWebResponse() }
-                                else -> forbiddenWebResponse()
+                            if (!isAllowedAssetRequest(url)) return forbiddenWebResponse()
+                            val entry = url == ENTRY_URL
+                            return runCatching {
+                                WebResourceResponse(
+                                    if (entry) "text/html" else "text/javascript",
+                                    "utf-8",
+                                    200,
+                                    "OK",
+                                    emptyMap(),
+                                    if (entry) HARNESS_HTML.byteInputStream()
+                                    else appContext.assets.open(ASSET_PATH),
+                                )
                             }
+                                .getOrElse { forbiddenWebResponse() }
                         }
 
                         override fun shouldOverrideUrlLoading(
@@ -356,7 +338,6 @@ internal object MermaidEngine {
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             if (url == ENTRY_URL && view === webView) {
-                                harnessReady = true
                                 ready.complete(true)
                             }
                         }
@@ -440,15 +421,19 @@ internal fun MermaidBlockView(
     val openViewer = LocalOpenImageViewer.current
     var showSource by rememberSaveable(block.start, block.code.hashCode()) { mutableStateOf(false) }
 
-    val renderState by
+    val cached =
+        remember(block.code, dark, bgArgb) { MermaidEngine.cached(block.code, dark, bgArgb) }
+    val rendered by
         produceState<MermaidRenderResult>(MermaidRenderResult.Loading, block.code, dark, bgArgb) {
+            if (cached != null) return@produceState
             value = MermaidRenderResult.Loading
             value = MermaidEngine.render(context, block.code, dark, bgArgb)
         }
+    val renderState = cached ?: rendered
 
     // 语法错误或无法渲染时优雅回退为源码框
     if (renderState is MermaidRenderResult.Failed) {
-        CodeBlockView(block, scope, modifier, allowMermaid = false)
+        CodeBlockView(block, scope, modifier)
         return
     }
 
@@ -457,7 +442,6 @@ internal fun MermaidBlockView(
             block = block,
             scope = scope,
             modifier = modifier,
-            allowMermaid = false,
             extraHeaderAction = {
                 FlatIconButton(
                     icon = MiuixSymbolIcons.MindMap,

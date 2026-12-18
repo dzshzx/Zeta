@@ -25,26 +25,24 @@ internal fun readFileTextBounded(
 ): BoundedTextRead {
     val limit = maxBytes.coerceAtLeast(0)
     val totalBytes = file.length()
-    val buf = ByteArray(limit + 1)
-    var read = 0
-    file.inputStream().use { input ->
-        while (read < buf.size) {
-            val n = input.read(buf, read, buf.size - read)
-            if (n < 0) break
-            read += n
-        }
-    }
-    val truncated = read > limit
-    var end = minOf(read, limit)
-    if (truncated) {
-        while (end > 0 && (buf[end].toInt() and 0xc0) == 0x80) end--
-    }
+    val bytes = file.inputStream().use { it.readNBytes(limit + 1) }
     return BoundedTextRead(
-        text = String(buf, 0, end, Charsets.UTF_8),
-        truncated = truncated,
+        text = utf8Prefix(bytes, limit),
+        truncated = bytes.size > limit,
         totalBytes = totalBytes,
     )
 }
+
+/** 前 [limit] 个字节对应的文字；截断点落在多字节字符中间时退到这个字符之前。 */
+internal fun utf8Prefix(bytes: ByteArray, limit: Int): String {
+    var end = minOf(bytes.size, limit)
+    while (end > 0 && end < bytes.size && (bytes[end].toInt() and 0xc0) == 0x80) end--
+    return String(bytes, 0, end, Charsets.UTF_8)
+}
+
+/** 路径的最后一段，`/` 与 `\` 都当分隔符；以分隔符结尾时为空。 */
+internal fun fileBaseName(path: String): String =
+    path.substringAfterLast('/').substringAfterLast('\\')
 
 /** 点击聊天里的 `file://` 链接并在 `files.stat` 之后决定打开或下载的分类动作。 */
 sealed interface FileOpenAction {
@@ -75,35 +73,23 @@ fun classifyFileClickAction(stat: RemoteFileStat): FileOpenAction {
 }
 
 internal fun classifyFileClickAction(kind: String, size: Long): FileOpenAction {
-    return when (kind.lowercase()) {
-        ArtifactKind.IMAGE,
-        ArtifactKind.SVG ->
-            if (size <= MAX_PREVIEW_FILE_BYTES) FileOpenAction.Image
-            else FileOpenAction.ConfirmDownload(true)
-        ArtifactKind.AUDIO ->
-            if (size <= MAX_PREVIEW_FILE_BYTES) FileOpenAction.Audio
-            else FileOpenAction.ConfirmDownload(true)
-        ArtifactKind.VIDEO ->
-            if (size <= MAX_PREVIEW_FILE_BYTES) FileOpenAction.Video
-            else FileOpenAction.ConfirmDownload(true)
-        ArtifactKind.MARKDOWN,
-        ArtifactKind.TEXT -> FileOpenAction.Document
-        ArtifactKind.CSV -> FileOpenAction.Csv
-        ArtifactKind.HTML ->
-            if (size <= MAX_PREVIEW_FILE_BYTES) {
-                FileOpenAction.Html
-            } else {
-                FileOpenAction.ConfirmDownload(tooLargeForPreview = true)
-            }
-        ArtifactKind.PDF ->
-            if (size <= MAX_PREVIEW_FILE_BYTES) {
-                FileOpenAction.Pdf
-            } else {
-                FileOpenAction.ConfirmDownload(tooLargeForPreview = true)
-            }
-        ArtifactKind.ARCHIVE -> FileOpenAction.Archive
-        else -> FileOpenAction.ConfirmDownload(tooLargeForPreview = false)
-    }
+    val action =
+        when (kind.lowercase()) {
+            ArtifactKind.IMAGE,
+            ArtifactKind.SVG -> FileOpenAction.Image
+            ArtifactKind.AUDIO -> FileOpenAction.Audio
+            ArtifactKind.VIDEO -> FileOpenAction.Video
+            ArtifactKind.HTML -> FileOpenAction.Html
+            ArtifactKind.PDF -> FileOpenAction.Pdf
+            // 以下几类读取时自行截断，不受预览大小上限约束。
+            ArtifactKind.MARKDOWN,
+            ArtifactKind.TEXT -> return FileOpenAction.Document
+            ArtifactKind.CSV -> return FileOpenAction.Csv
+            ArtifactKind.ARCHIVE -> return FileOpenAction.Archive
+            else -> return FileOpenAction.ConfirmDownload(tooLargeForPreview = false)
+        }
+    return if (size <= MAX_PREVIEW_FILE_BYTES) action
+    else FileOpenAction.ConfirmDownload(tooLargeForPreview = true)
 }
 
 private val AudioExtensions = setOf("mp3", "wav", "m4a", "aac", "ogg", "flac", "opus", "weba")
@@ -113,8 +99,7 @@ private val ImageExtensions =
 
 internal fun fileExtensionLower(path: String): String {
     val clean = path.substringBefore('#').substringBefore('?')
-    val base = clean.substringAfterLast('/').substringAfterLast('\\')
-    return base.substringAfterLast('.', "").lowercase()
+    return fileBaseName(clean).substringAfterLast('.', "").lowercase()
 }
 
 internal fun isAudioFilePath(path: String): Boolean = fileExtensionLower(path) in AudioExtensions
@@ -209,7 +194,7 @@ object PreviewFileCache {
         digest.update(mtime.toString().toByteArray(Charsets.UTF_8))
         digest.update(0)
         digest.update(size.toString().toByteArray(Charsets.UTF_8))
-        val hex = digest.digest().joinToString("") { "%02x".format(it) }
+        val hex = digest.digest().toHexString()
         val ext = safeExtensionOf(path)
         return if (ext.isNotEmpty()) "$hex.$ext" else hex
     }
@@ -244,19 +229,9 @@ object PreviewFileCache {
     ): Result<File> {
         // 没有版本的产物不能跨次复用，也不能改写已交给外部应用的文件。
         if (mtime == 0L)
-            return runCatching {
-                cacheDir.mkdirs()
-                val file = File.createTempFile("preview-", "." + safeExtensionOf(path), cacheDir)
-                try {
-                    check(
-                        files.download(backend, path, file, limitBytes).getOrThrow() ==
-                            file.length(),
-                    )
-                    file
-                } catch (err: Throwable) {
-                    file.delete()
-                    throw err
-                }
+            return newFile(cacheDir, "preview-", "." + safeExtensionOf(path)) { file ->
+                val bytes = files.download(backend, path, file, limitBytes).getOrThrow()
+                check(bytes == file.length())
             }
         val key = cacheKey(backend, path, mtime, size)
         val lock = keyLocks[key.hashCode().mod(keyLocks.size)]
@@ -283,6 +258,44 @@ object PreviewFileCache {
                 }
                 target
             }
+        }
+    }
+
+    /** 预览用的文件：已有本地文件就直接用，否则按预览大小上限下载。没有连接时返回 null。 */
+    fun localOrDownload(
+        context: Context,
+        files: HubFileOps?,
+        localFile: File?,
+        backend: String,
+        path: String,
+        mtime: Long,
+        size: Long,
+    ): Result<File>? {
+        localFile
+            ?.takeIf { it.isFile }
+            ?.let {
+                return Result.success(it)
+            }
+        return files?.let {
+            getOrDownload(context, it, backend, path, mtime, size, MAX_PREVIEW_FILE_BYTES)
+        }
+    }
+
+    /** 在缓存目录新建一个独立文件并由 [fill] 写入，写入失败时删掉它。 */
+    fun newFile(
+        dir: File,
+        prefix: String,
+        suffix: String,
+        fill: (File) -> Unit,
+    ): Result<File> = runCatching {
+        dir.mkdirs()
+        val file = File.createTempFile(prefix, suffix, dir)
+        try {
+            fill(file)
+            file
+        } catch (err: Throwable) {
+            file.delete()
+            throw err
         }
     }
 
@@ -331,8 +344,7 @@ object PreviewFileCache {
     }
 
     private fun safeExtensionOf(path: String): String {
-        val base = path.substringAfterLast('/').substringAfterLast('\\')
-        val ext = base.substringAfterLast('.', "").lowercase()
+        val ext = fileBaseName(path).substringAfterLast('.', "").lowercase()
         if (ext.isEmpty() || ext.length > 12) return ""
         return if (ext.all { it in 'a'..'z' || it in '0'..'9' }) ext else ""
     }

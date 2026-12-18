@@ -49,7 +49,6 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.whileStarted
-import com.dzshzx.zeta.ui.markdown.FileLinkBase
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
@@ -95,8 +94,7 @@ fun ChatScreen(
     val currentOpenSwarm by rememberUpdatedState(onOpenSwarm)
     val reloginTransition = remember(conversation) { MutableTransitionState(false) }
     val filePreview = rememberFilePreviewHost(conversation.backend, conversation)
-    val hostHome = deviceSettings.home(conversation.backend).orEmpty()
-    val linkBase = remember(conversation.cwd, hostHome) { FileLinkBase(conversation.cwd, hostHome) }
+    val linkBase = rememberFileLinkBase(conversation)
     ProvideFilePreviewMarkdownLocals(filePreview = filePreview, linkBase = linkBase) {
         CompositionLocalProvider(
             LocalChatBottomBarHeightPx provides bottomBarHeightPx,

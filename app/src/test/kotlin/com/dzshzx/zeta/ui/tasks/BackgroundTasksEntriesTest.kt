@@ -185,9 +185,7 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
             )
         show(agents = listOf(runningCmd, noStartAgent, noEndAgent)) { it }
         compose.onNodeWithText(formatElapsed(15_000L)).assertExists()
-        compose
-            .onNodeWithText(Strings.tasksSummaryRunning(formatElapsed(15_000L)))
-            .assertDoesNotExist()
+        compose.onAllNodesWithText("已运行", substring = true).assertCountEquals(0)
         // 运行中的命令任务行尾只保留一个「运行中」，代理分组行不再兜底显示「运行中」或「已完成」
         compose.onAllNodesWithText(Strings.tasksStateRunning()).assertCountEquals(1)
         compose.onAllNodesWithText(Strings.tasksStateCompleted()).assertCountEquals(1)

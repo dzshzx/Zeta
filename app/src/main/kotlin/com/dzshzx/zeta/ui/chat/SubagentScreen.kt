@@ -68,7 +68,6 @@ import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
-import com.dzshzx.zeta.ui.markdown.FileLinkBase
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.tasks.StopTaskRow
@@ -139,8 +138,7 @@ fun SubagentScreen(
             }
         }
     val filePreview = rememberFilePreviewHost(conversation.backend, conversation.key to toolUseId)
-    val hostHome = LocalDeviceSettings.current.home(conversation.backend).orEmpty()
-    val linkBase = remember(conversation.cwd, hostHome) { FileLinkBase(conversation.cwd, hostHome) }
+    val linkBase = rememberFileLinkBase(conversation)
     ProvideFilePreviewMarkdownLocals(filePreview = filePreview, linkBase = linkBase) {
         CompositionLocalProvider(
             LocalBackend provides conversation.backend,

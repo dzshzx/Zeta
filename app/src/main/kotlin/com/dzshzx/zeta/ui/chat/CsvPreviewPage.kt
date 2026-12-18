@@ -72,7 +72,12 @@ data class CsvPreviewTarget(
     val mime: String = "",
     val localFile: File? = null,
     val fallbackReadText: (() -> String?)? = null,
-)
+) {
+    internal val isTsv: Boolean
+        get() =
+            isTsvFilePath(path.ifBlank { title }) ||
+                mime.contains("tab-separated", ignoreCase = true)
+}
 
 @Immutable
 internal data class DelimitedTable(
@@ -96,6 +101,15 @@ internal fun parseDelimitedTable(text: String, delimiter: Char): DelimitedTable 
     val row = ArrayList<String>()
     val cell = StringBuilder()
     var inQuotes = false
+    fun endCell() {
+        row += cell.toString()
+        cell.setLength(0)
+    }
+    fun endRow() {
+        endCell()
+        allRows += ArrayList(row)
+        row.clear()
+    }
     var i = 0
     val n = clean.length
     while (i < n && allRows.size < MAX_CSV_PARSE_ROWS) {
@@ -125,22 +139,15 @@ internal fun parseDelimitedTable(text: String, delimiter: Char): DelimitedTable 
                     }
                 }
                 delimiter -> {
-                    row += cell.toString()
-                    cell.setLength(0)
+                    endCell()
                     i++
                 }
                 '\r' -> {
-                    row += cell.toString()
-                    cell.setLength(0)
-                    allRows += ArrayList(row)
-                    row.clear()
+                    endRow()
                     i += if (i + 1 < n && clean[i + 1] == '\n') 2 else 1
                 }
                 '\n' -> {
-                    row += cell.toString()
-                    cell.setLength(0)
-                    allRows += ArrayList(row)
-                    row.clear()
+                    endRow()
                     i++
                 }
                 else -> {
@@ -151,8 +158,7 @@ internal fun parseDelimitedTable(text: String, delimiter: Char): DelimitedTable 
         }
     }
     if (i >= n && allRows.size < MAX_CSV_PARSE_ROWS && (cell.isNotEmpty() || row.isNotEmpty())) {
-        row += cell.toString()
-        allRows += ArrayList(row)
+        endRow()
     }
     while (allRows.isNotEmpty() && allRows.last().all { it.isEmpty() }) {
         allRows.removeAt(allRows.lastIndex)
@@ -231,13 +237,10 @@ internal fun CsvPreviewPage(target: CsvPreviewTarget, onBack: () -> Unit) {
         }
 
     val pageTitle = target.title.ifBlank { Strings.filePreviewFallbackTitle() }
-    val isTsv =
-        isTsvFilePath(target.path.ifBlank { pageTitle }) ||
-            target.mime.contains("tab-separated", true)
     val exportName =
         FileExport.safeDownloadName(
             target.path.ifBlank { pageTitle },
-            fallback = if (isTsv) "table.tsv" else "table.csv",
+            fallback = if (target.isTsv) "table.tsv" else "table.csv",
         )
     val exportMime = FileExport.normalizeMimeType(target.mime, exportName)
     val subtitle =
@@ -449,31 +452,16 @@ internal fun CsvStickyTableBody(
 }
 
 private fun loadCsvPreview(hub: HubBridge?, target: CsvPreviewTarget): CsvLoadState {
-    val delimiter =
-        if (
-            isTsvFilePath(target.path.ifBlank { target.title }) ||
-                target.mime.contains("tab-separated", ignoreCase = true)
-        ) {
-            '\t'
-        } else {
-            ','
-        }
     target.localFile
         ?.takeIf { it.isFile }
         ?.let { local ->
-            val read = runCatching {
-                readFileTextBounded(local)
-            }
-                .getOrElse { err ->
-                    return CsvLoadState.Failed(Strings.filePreviewLoadFailed(errorReason(err)))
-                }
-            return CsvLoadState.Ready(
-                rawText = read.text,
-                rawLines = read.text.lines(),
-                table = parseDelimitedTable(read.text, delimiter),
-                truncated = read.truncated,
-                totalBytes = read.totalBytes,
-            )
+            return runCatching { readFileTextBounded(local) }
+                .fold(
+                    onSuccess = { csvReady(target, it.text, it.truncated, it.totalBytes) },
+                    onFailure = {
+                        CsvLoadState.Failed(Strings.filePreviewLoadFailed(errorReason(it)))
+                    },
+                )
         }
     val files = hub?.files
     val remote =
@@ -484,25 +472,32 @@ private fun loadCsvPreview(hub: HubBridge?, target: CsvPreviewTarget): CsvLoadSt
         }
     if (remote != null && remote.isSuccess) {
         val text = remote.getOrThrow()
-        return CsvLoadState.Ready(
-            rawText = text.text,
-            rawLines = text.text.lines(),
-            table = parseDelimitedTable(text.text, delimiter),
-            truncated = text.truncated,
-            totalBytes = if (text.size > 0L) text.size else target.size,
+        return csvReady(
+            target,
+            text.text,
+            text.truncated,
+            if (text.size > 0L) text.size else target.size,
         )
     }
     val fallback = target.fallbackReadText?.let { runCatching(it).getOrNull() }
     if (fallback != null) {
-        return CsvLoadState.Ready(
-            rawText = fallback,
-            rawLines = fallback.lines(),
-            table = parseDelimitedTable(fallback, delimiter),
-            truncated = false,
-            totalBytes = fallback.toByteArray().size.toLong(),
-        )
+        return csvReady(target, fallback, false, fallback.toByteArray().size.toLong())
     }
     val reason =
         remote?.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: Strings.sshNoResponse()
     return CsvLoadState.Failed(Strings.filePreviewLoadFailed(reason))
 }
+
+private fun csvReady(
+    target: CsvPreviewTarget,
+    text: String,
+    truncated: Boolean,
+    totalBytes: Long,
+): CsvLoadState.Ready =
+    CsvLoadState.Ready(
+        rawText = text,
+        rawLines = text.lines(),
+        table = parseDelimitedTable(text, if (target.isTsv) '\t' else ','),
+        truncated = truncated,
+        totalBytes = totalBytes,
+    )

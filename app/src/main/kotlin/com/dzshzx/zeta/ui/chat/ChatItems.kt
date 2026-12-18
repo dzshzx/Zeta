@@ -1028,11 +1028,12 @@ fun WorkStepRow(
         if (expanded && step is ToolStep && step.id.isNotEmpty() && step.look.liveOutput) {
             LocalToolDetailContext.current.takeIf { it.subagentId.isEmpty() }?.conversation
         } else null
-    val watchLiveOutput = liveConversation != null
     if (liveConversation != null) WatchLiveCommandOutput(liveConversation, step.id)
     val hasStaticBody = detail.isNotBlank() || filePath.isNotBlank() || images.isNotEmpty()
     val hasLiveOutputBody =
-        if (watchLiveOutput && !hasStaticBody) rememberHasLiveCommandOutput(step.id) else false
+        liveConversation != null &&
+            !hasStaticBody &&
+            rememberHasLiveCommandOutput(liveConversation, step.id)
     FoldBlock(
         open = expanded && (hasStaticBody || hasLiveOutputBody),
         header = {
@@ -1053,7 +1054,7 @@ fun WorkStepRow(
         }
         if (filePath.isNotBlank()) FilePathBar(path = filePath, inset = 0.dp)
         if (detail.isNotBlank()) WorkStepDetail(step, detail)
-        if (watchLiveOutput) LiveCommandOutputSection(step.id)
+        if (liveConversation != null) LiveCommandOutputSection(liveConversation, step.id)
         images.forEach { image -> ChatImage(image) }
     }
 }
@@ -1071,8 +1072,7 @@ private fun WatchLiveCommandOutput(conversation: Conversation, stepId: String) {
 }
 
 @Composable
-private fun rememberHasLiveCommandOutput(stepId: String): Boolean {
-    val conversation = LocalToolDetailContext.current.conversation ?: return false
+private fun rememberHasLiveCommandOutput(conversation: Conversation, stepId: String): Boolean {
     val hasOutputState =
         remember(conversation, stepId) {
             derivedStateOf {
@@ -1085,8 +1085,7 @@ private fun rememberHasLiveCommandOutput(stepId: String): Boolean {
 }
 
 @Composable
-private fun LiveCommandOutputSection(stepId: String) {
-    val conversation = LocalToolDetailContext.current.conversation ?: return
+private fun LiveCommandOutputSection(conversation: Conversation, stepId: String) {
     val outputState =
         remember(conversation, stepId) { derivedStateOf { conversation.tasks.outputs[stepId] } }
     val liveOutput = whileStarted { outputState.value } ?: return

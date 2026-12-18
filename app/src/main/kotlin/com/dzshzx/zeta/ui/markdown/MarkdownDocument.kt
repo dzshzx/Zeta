@@ -63,8 +63,9 @@ internal constructor(
     val language: String?,
     val code: String,
     val closed: Boolean = true,
+    /** 内容就是 [code]，已闭合且认得语言时带语法高亮。 */
+    override val text: AnnotatedString = AnnotatedString(code),
 ) : MarkdownTextBlock {
-    override val text: AnnotatedString = AnnotatedString(code)
     override val maths: List<InlineMath>
         get() = emptyList()
 }
@@ -179,5 +180,4 @@ internal constructor(
     override val start: Int,
     val path: String,
     val title: String = "",
-    val isFragment: Boolean = false,
 ) : MarkdownBlock

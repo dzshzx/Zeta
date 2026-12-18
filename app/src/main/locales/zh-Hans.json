@@ -1594,15 +1594,6 @@
   "@tasksStateEnded": {
     "description": "后台任务的状态：结束了，不知道结局。"
   },
-  "tasksSummaryRunning": "已运行 {time}",
-  "@tasksSummaryRunning": {
-    "description": "后台任务列表里一行的说明（接在种类后面）：在跑或正在停止，time 是已经跑了多久；状态写在行尾。",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
   "tasksSummaryTook": "用时 {time}",
   "@tasksSummaryTook": {
     "description": "后台任务列表里一行的说明（接在种类后面）：结束了，time 是一共跑了多久；结局（已完成、失败）写在行尾。",
@@ -9290,14 +9281,6 @@
   "@overlayPhaseFinished": {
     "description": "悬浮胶囊上、结果卡片标题：这一轮做完了。"
   },
-  "overlayStagePaused": "已暂停，等待继续",
-  "@overlayStagePaused": {
-    "description": "展开的悬浮画面下方：暂停中。"
-  },
-  "overlayStageControlling": "手动接管中",
-  "@overlayStageControlling": {
-    "description": "展开的悬浮画面下方：用户接管中。"
-  },
   "overlayStageCanvas": "后台画布",
   "@overlayStageCanvas": {
     "description": "展开的悬浮画面下方：Claude 在后台屏幕上操作（没有应用名时）。"
@@ -11287,10 +11270,6 @@
   "@markdownMermaidShowDiagram": {
     "description": "Mermaid 图表卡片右上角切回图表渲染视图的按钮描述。"
   },
-  "markdownMermaidRendering": "正在渲染图表…",
-  "@markdownMermaidRendering": {
-    "description": "Mermaid 图表离线渲染期间的占位提示。"
-  },
   "markdownCarouselTitle": "轮播卡片",
   "@markdownCarouselTitle": {
     "description": "Markdown 轮播块卡片的标题。"
@@ -11359,10 +11338,6 @@
       }
     }
   },
-  "filePreviewArchiveBadge": "压缩包",
-  "@filePreviewArchiveBadge": {
-    "description": "压缩包产物与预览角标。"
-  },
   "filePreviewArchiveEmpty": "压缩包为空",
   "@filePreviewArchiveEmpty": {
     "description": "压缩包内没有条目时的提示。"
@@ -11391,10 +11366,6 @@
   "filePreviewArchiveDownloadAll": "下载整个压缩包",
   "@filePreviewArchiveDownloadAll": {
     "description": "压缩包目录浏览页顶部按钮，用于下载完整压缩包。"
-  },
-  "filePreviewArchiveParentDir": "返回上一级",
-  "@filePreviewArchiveParentDir": {
-    "description": "压缩包目录浏览页子目录中返回上一级目录的行文字。"
   },
   "fileOpenDirectAction": "直接打开",
   "@fileOpenDirectAction": {

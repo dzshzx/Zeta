@@ -25,6 +25,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -42,7 +43,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.dzshzx.zeta.core.FileExport
-import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.PreviewFileCache
 import com.dzshzx.zeta.core.errorReason
 import com.dzshzx.zeta.core.formatBytes
@@ -84,7 +84,7 @@ data class MediaPreviewTarget(
 private sealed interface MediaLoadState {
     data object Loading : MediaLoadState
 
-    data class Failed(val file: File?, val reason: String) : MediaLoadState
+    data class Failed(val reason: String) : MediaLoadState
 
     data class Ready(val file: File) : MediaLoadState
 }
@@ -120,8 +120,7 @@ internal fun MediaPreviewPage(target: MediaPreviewTarget, onBack: () -> Unit) {
         }
     val mime =
         remember(target.mime, fileName) { FileExport.normalizeMimeType(target.mime, fileName) }
-    val activeFile =
-        (state as? MediaLoadState.Ready)?.file ?: (state as? MediaLoadState.Failed)?.file
+    val activeFile = (state as? MediaLoadState.Ready)?.file
     val subtitle =
         listOfNotNull(
                 if (target.isVideo) Strings.filePreviewVideoBadge()
@@ -166,23 +165,21 @@ internal fun MediaPreviewPage(target: MediaPreviewTarget, onBack: () -> Unit) {
                     message = current.reason,
                     modifier = Modifier.padding(scope.contentPadding),
                     onRetry = { retryKey += 1 },
-                    onOpenOther =
-                        current.file
-                            ?.takeIf { it.isFile }
-                            ?.let { f -> { exporter?.openLocalWithOtherApp(f, mime, pageTitle) } },
                 )
             is MediaLoadState.Ready ->
-                NativeMediaPlayerView(
-                    file = current.file,
-                    title = pageTitle,
-                    isVideo = target.isVideo,
-                    retryKey = retryKey,
-                    modifier = Modifier.fillMaxSize().padding(scope.contentPadding),
-                    onOpenOther = {
-                        exporter?.openLocalWithOtherApp(current.file, mime, pageTitle)
-                    },
-                    onRetry = { retryKey += 1 },
-                )
+                // 换文件或重试都从头来过，播放器里的状态不必各自带键。
+                key(current.file.absolutePath, retryKey) {
+                    NativeMediaPlayerView(
+                        file = current.file,
+                        title = pageTitle,
+                        isVideo = target.isVideo,
+                        modifier = Modifier.fillMaxSize().padding(scope.contentPadding),
+                        onOpenOther = {
+                            exporter?.openLocalWithOtherApp(current.file, mime, pageTitle)
+                        },
+                        onRetry = { retryKey += 1 },
+                    )
+                }
         }
     }
 }
@@ -192,7 +189,6 @@ private fun NativeMediaPlayerView(
     file: File,
     title: String,
     isVideo: Boolean,
-    retryKey: Int,
     modifier: Modifier,
     onOpenOther: () -> Unit,
     onRetry: () -> Unit,
@@ -200,16 +196,22 @@ private fun NativeMediaPlayerView(
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
 
-    var player by remember(file.absolutePath, retryKey) { mutableStateOf<MediaPlayer?>(null) }
-    var prepared by remember(file.absolutePath, retryKey) { mutableStateOf(false) }
-    var playing by remember(file.absolutePath, retryKey) { mutableStateOf(false) }
-    var playbackFailed by remember(file.absolutePath, retryKey) { mutableStateOf(false) }
-    var durationMs by remember(file.absolutePath, retryKey) { mutableLongStateOf(0L) }
-    val positionState = remember(file.absolutePath, retryKey) { mutableLongStateOf(0L) }
-    var videoRatio by remember(file.absolutePath, retryKey) { mutableFloatStateOf(16f / 9f) }
-    var surfaceRef by remember(file.absolutePath, retryKey) { mutableStateOf<Surface?>(null) }
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    var prepared by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+    var playbackFailed by remember { mutableStateOf(false) }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    val positionState = remember { mutableLongStateOf(0L) }
+    var videoRatio by remember { mutableFloatStateOf(16f / 9f) }
+    var surfaceRef by remember { mutableStateOf<Surface?>(null) }
 
-    DisposableEffect(file.absolutePath, retryKey) {
+    fun updateRatio(width: Int, height: Int) {
+        if (isVideo && width > 0 && height > 0) {
+            videoRatio = (width.toFloat() / height).coerceIn(0.4f, 2.5f)
+        }
+    }
+
+    DisposableEffect(Unit) {
         val mp = MediaPlayer()
         var disposed = false
         runCatching {
@@ -227,19 +229,11 @@ private fun NativeMediaPlayerView(
                 if (disposed) return@setOnPreparedListener
                 prepared = true
                 durationMs = readyPlayer.duration.toLong().coerceAtLeast(0L)
-                if (isVideo && readyPlayer.videoWidth > 0 && readyPlayer.videoHeight > 0) {
-                    videoRatio =
-                        (readyPlayer.videoWidth.toFloat() / readyPlayer.videoHeight).coerceIn(
-                            0.4f,
-                            2.5f,
-                        )
-                }
+                updateRatio(readyPlayer.videoWidth, readyPlayer.videoHeight)
                 surfaceRef?.let { runCatching { readyPlayer.setSurface(it) } }
             }
             mp.setOnVideoSizeChangedListener { _, width, height ->
-                if (!disposed && isVideo && width > 0 && height > 0) {
-                    videoRatio = (width.toFloat() / height).coerceIn(0.4f, 2.5f)
-                }
+                if (!disposed) updateRatio(width, height)
             }
             mp.setOnCompletionListener {
                 if (disposed) return@setOnCompletionListener
@@ -312,51 +306,49 @@ private fun NativeMediaPlayerView(
                             .background(colors.tonalFill),
                     contentAlignment = Alignment.Center,
                 ) {
-                    androidx.compose.runtime.key(file.absolutePath, retryKey) {
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { ctx ->
-                                TextureView(ctx).apply {
-                                    surfaceTextureListener =
-                                        object : TextureView.SurfaceTextureListener {
-                                            override fun onSurfaceTextureAvailable(
-                                                st: SurfaceTexture,
-                                                width: Int,
-                                                height: Int,
-                                            ) {
-                                                surfaceRef?.let { runCatching { it.release() } }
-                                                val s = Surface(st)
-                                                surfaceRef = s
-                                                player?.let { mp ->
-                                                    runCatching { mp.setSurface(s) }
-                                                }
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            TextureView(ctx).apply {
+                                surfaceTextureListener =
+                                    object : TextureView.SurfaceTextureListener {
+                                        override fun onSurfaceTextureAvailable(
+                                            st: SurfaceTexture,
+                                            width: Int,
+                                            height: Int,
+                                        ) {
+                                            surfaceRef?.let { runCatching { it.release() } }
+                                            val s = Surface(st)
+                                            surfaceRef = s
+                                            player?.let { mp ->
+                                                runCatching { mp.setSurface(s) }
                                             }
-
-                                            override fun onSurfaceTextureSizeChanged(
-                                                st: SurfaceTexture,
-                                                width: Int,
-                                                height: Int,
-                                            ) = Unit
-
-                                            override fun onSurfaceTextureDestroyed(
-                                                st: SurfaceTexture,
-                                            ): Boolean {
-                                                player?.let { mp ->
-                                                    runCatching { mp.setSurface(null) }
-                                                }
-                                                surfaceRef?.let { runCatching { it.release() } }
-                                                surfaceRef = null
-                                                return true
-                                            }
-
-                                            override fun onSurfaceTextureUpdated(
-                                                st: SurfaceTexture,
-                                            ) = Unit
                                         }
-                                }
-                            },
-                        )
-                    }
+
+                                        override fun onSurfaceTextureSizeChanged(
+                                            st: SurfaceTexture,
+                                            width: Int,
+                                            height: Int,
+                                        ) = Unit
+
+                                        override fun onSurfaceTextureDestroyed(
+                                            st: SurfaceTexture,
+                                        ): Boolean {
+                                            player?.let { mp ->
+                                                runCatching { mp.setSurface(null) }
+                                            }
+                                            surfaceRef?.let { runCatching { it.release() } }
+                                            surfaceRef = null
+                                            return true
+                                        }
+
+                                        override fun onSurfaceTextureUpdated(
+                                            st: SurfaceTexture,
+                                        ) = Unit
+                                    }
+                            }
+                        },
+                    )
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -496,25 +488,20 @@ private fun loadMediaFile(
     hub: HubBridge?,
     target: MediaPreviewTarget,
 ): MediaLoadState {
-    target.localFile
-        ?.takeIf { it.isFile }
-        ?.let {
-            return MediaLoadState.Ready(it)
-        }
-    val files = hub?.files ?: return MediaLoadState.Failed(null, Strings.sshNoResponse())
-    return PreviewFileCache.getOrDownload(
+    val loaded =
+        PreviewFileCache.localOrDownload(
             context = context,
-            files = files,
+            files = hub?.files,
+            localFile = target.localFile,
             backend = target.backend,
             path = target.path,
             mtime = target.mtime,
             size = target.size,
-            limitBytes = MAX_PREVIEW_FILE_BYTES,
-        )
-        .fold(
-            onSuccess = { MediaLoadState.Ready(it) },
-            onFailure = { err ->
-                MediaLoadState.Failed(null, Strings.filePreviewLoadFailed(errorReason(err)))
-            },
-        )
+        ) ?: return MediaLoadState.Failed(Strings.sshNoResponse())
+    return loaded.fold(
+        onSuccess = { MediaLoadState.Ready(it) },
+        onFailure = { err ->
+            MediaLoadState.Failed(Strings.filePreviewLoadFailed(errorReason(err)))
+        },
+    )
 }

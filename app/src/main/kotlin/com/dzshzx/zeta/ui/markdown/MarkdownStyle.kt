@@ -204,6 +204,7 @@ private fun buildMarkdownStyle(
                 codeColor = tokens.code,
                 cwd = linkBase.cwd,
                 home = linkBase.home,
+                syntax = syntaxPalette(colors),
             ),
         secondaryColor = secondary,
         textColor = tokens.textColor,

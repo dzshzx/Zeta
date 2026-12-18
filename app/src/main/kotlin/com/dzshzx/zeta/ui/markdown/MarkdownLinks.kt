@@ -33,8 +33,8 @@ val LocalOpenConversationLink = staticCompositionLocalOf<((String) -> Unit)?> { 
 /** 点击 Markdown 里的 `file://` 链接时的当前页预览/打开处理回调（保留行号范围）；未提供时保持复制路径到剪贴板兜底。 */
 val LocalOpenFileLink = staticCompositionLocalOf<((FileLinkTarget) -> Unit)?> { null }
 
-/** 点击 Markdown 里的交互图表嵌入卡片时的打开回调（路径、标题、是否为无 `<html>` 外壳片段）。 */
-val LocalOpenWebEmbed = staticCompositionLocalOf<((String, String, Boolean) -> Unit)?> { null }
+/** 点击 Markdown 里的交互图表嵌入卡片时的打开回调（路径、标题）。 */
+val LocalOpenWebEmbed = staticCompositionLocalOf<((String, String) -> Unit)?> { null }
 
 /** Markdown 内联本地图片块的渲染委托（由聊天页/产物页注入 `ChatImage`），保持 `ui.markdown` 不反向依赖 `ui.chat`。 */
 val LocalMarkdownImageRenderer =

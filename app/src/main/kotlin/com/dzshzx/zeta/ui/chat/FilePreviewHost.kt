@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.FileLinkTarget
@@ -20,12 +21,14 @@ import com.dzshzx.zeta.core.FileOpenAction
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.classifyFileClickAction
 import com.dzshzx.zeta.core.errorReason
+import com.dzshzx.zeta.core.fileBaseName
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.FileExporter
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
@@ -36,6 +39,7 @@ import com.dzshzx.zeta.ui.markdown.LocalMarkdownImageRenderer
 import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
 import com.dzshzx.zeta.ui.markdown.LocalOpenImageViewer
 import com.dzshzx.zeta.ui.markdown.LocalOpenWebEmbed
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,6 +61,20 @@ internal data class PendingDownloadTarget(
     val canOpenDirectly: Boolean
         get() = !FileExport.isApk(name, mime) && !FileExport.isApk(path, mime)
 }
+
+/** 待预览的文件；各类预览页只取自己用得到的字段。[localFile] 有值时直接读本地文件，不再按 [path] 下载。 */
+internal class PreviewSource(
+    val title: String,
+    val path: String,
+    val size: Long,
+    val kind: String = "",
+    val mime: String = "",
+    val mtime: Long = 0L,
+    val startLine: Int? = null,
+    val endLine: Int? = null,
+    val localFile: File? = null,
+    val fallbackReadText: (() -> String?)? = null,
+)
 
 @Stable
 internal class FilePreviewHostState(
@@ -87,12 +105,8 @@ internal class FilePreviewHostState(
                 openCsv != null ||
                 openArchive != null
 
-    fun openFileLink(path: String) = openFileLink(FileLinkTarget(path))
-
     fun openFileLink(target: FileLinkTarget) {
-        val currentBackend = backend
-        val bridge = hub
-        if (bridge == null || currentBackend.isBlank()) {
+        if (hub == null || backend.isBlank()) {
             context.showToast(Strings.filePreviewStatFailed(Strings.sshNoResponse()), long = true)
             return
         }
@@ -111,7 +125,7 @@ internal class FilePreviewHostState(
             }
             val result =
                 try {
-                    withContext(Dispatchers.IO) { bridge.files.stat(currentBackend, target.path) }
+                    withContext(Dispatchers.IO) { hub.files.stat(backend, target.path) }
                 } finally {
                     loadingHint.cancel()
                     loadingToast?.cancel()
@@ -129,102 +143,123 @@ internal class FilePreviewHostState(
                         FileOpenAction.Image -> {
                             viewingImage = FileImage(stat.path, stat.mtime, stat.size)
                         }
-                        FileOpenAction.Audio,
-                        FileOpenAction.Video -> {
-                            openMedia =
-                                MediaPreviewTarget(
+                        is FileOpenAction.ConfirmDownload ->
+                            promptDownload(
+                                path = stat.path,
+                                name = stat.name,
+                                size = stat.size,
+                                mime = stat.mime,
+                                tooLargeForPreview = action.tooLargeForPreview,
+                                mtime = stat.mtime,
+                            )
+                        else ->
+                            openPreview(
+                                action,
+                                PreviewSource(
                                     title = stat.name,
-                                    backend = currentBackend,
-                                    path = stat.path,
-                                    isVideo = action == FileOpenAction.Video,
-                                    size = stat.size,
-                                    mtime = stat.mtime,
-                                    mime = FileExport.normalizeMimeType(stat.mime, stat.name),
-                                )
-                        }
-                        FileOpenAction.Document -> {
-                            openDocument =
-                                RemoteDocumentTarget(
-                                    title = stat.name,
-                                    backend = currentBackend,
                                     path = stat.path,
                                     size = stat.size,
                                     kind = stat.kind,
                                     mime = stat.mime,
+                                    mtime = stat.mtime,
                                     startLine = target.startLine,
                                     endLine = target.endLine,
-                                )
-                        }
-                        FileOpenAction.Csv -> {
-                            openCsv =
-                                CsvPreviewTarget(
-                                    title = stat.name,
-                                    backend = currentBackend,
-                                    path = stat.path,
-                                    size = stat.size,
-                                    mime = FileExport.normalizeMimeType(stat.mime, stat.name),
-                                )
-                        }
-                        FileOpenAction.Html -> {
-                            openHtml =
-                                HtmlPreviewTarget(
-                                    title = stat.name,
-                                    backend = currentBackend,
-                                    path = stat.path,
-                                    size = stat.size,
-                                    mtime = stat.mtime,
-                                )
-                        }
-                        FileOpenAction.Pdf -> {
-                            openPdf =
-                                PdfPreviewTarget(
-                                    title = stat.name,
-                                    backend = currentBackend,
-                                    path = stat.path,
-                                    size = stat.size,
-                                    mtime = stat.mtime,
-                                )
-                        }
-                        FileOpenAction.Archive -> {
-                            openArchive =
-                                ArchivePreviewTarget(
-                                    title = stat.name,
-                                    backend = currentBackend,
-                                    path = stat.path,
-                                    size = stat.size,
-                                    mtime = stat.mtime,
-                                    mime = FileExport.normalizeMimeType(stat.mime, stat.name),
-                                )
-                        }
-                        is FileOpenAction.ConfirmDownload -> {
-                            promptDownload(
-                                backend = currentBackend,
-                                path = stat.path,
-                                name = stat.name,
-                                size = stat.size,
-                                mime = FileExport.normalizeMimeType(stat.mime, stat.name),
-                                tooLargeForPreview = action.tooLargeForPreview,
-                                mtime = stat.mtime,
+                                ),
                             )
-                        }
                     }
                 }
         }
     }
 
-    fun openWebEmbed(path: String, title: String, isFragment: Boolean) {
-        val currentBackend = backend
-        if (currentBackend.isBlank() || path.isBlank()) {
+    /** 打开 [action] 对应的预览页。目录、图片和需要先确认下载的文件没有预览页，返回 false，由调用方处理。 */
+    fun openPreview(action: FileOpenAction, src: PreviewSource): Boolean {
+        val mime = FileExport.normalizeMimeType(src.mime, src.title)
+        when (action) {
+            FileOpenAction.Document ->
+                openDocument =
+                    RemoteDocumentTarget(
+                        title = src.title,
+                        backend = backend,
+                        path = src.path,
+                        size = src.size,
+                        kind = src.kind,
+                        mime = src.mime,
+                        startLine = src.startLine,
+                        endLine = src.endLine,
+                        localFile = src.localFile,
+                    )
+            FileOpenAction.Csv ->
+                openCsv =
+                    CsvPreviewTarget(
+                        title = src.title,
+                        backend = backend,
+                        path = src.path,
+                        size = src.size,
+                        mime = mime,
+                        localFile = src.localFile,
+                        fallbackReadText = src.fallbackReadText,
+                    )
+            FileOpenAction.Html ->
+                openHtml =
+                    HtmlPreviewTarget(
+                        title = src.title,
+                        backend = backend,
+                        path = src.path,
+                        size = src.size,
+                        mtime = src.mtime,
+                        localFile = src.localFile,
+                        fallbackReadText = src.fallbackReadText,
+                    )
+            FileOpenAction.Pdf ->
+                openPdf =
+                    PdfPreviewTarget(
+                        title = src.title,
+                        backend = backend,
+                        path = src.path,
+                        size = src.size,
+                        mtime = src.mtime,
+                        localFile = src.localFile,
+                    )
+            FileOpenAction.Audio,
+            FileOpenAction.Video ->
+                openMedia =
+                    MediaPreviewTarget(
+                        title = src.title,
+                        backend = backend,
+                        path = src.path,
+                        isVideo = action == FileOpenAction.Video,
+                        size = src.size,
+                        mtime = src.mtime,
+                        mime = mime,
+                        localFile = src.localFile,
+                    )
+            FileOpenAction.Archive ->
+                openArchive =
+                    ArchivePreviewTarget(
+                        title = src.title,
+                        backend = backend,
+                        path = src.path,
+                        size = src.size,
+                        mtime = src.mtime,
+                        mime = mime,
+                    )
+            FileOpenAction.Directory,
+            FileOpenAction.Image,
+            is FileOpenAction.ConfirmDownload -> return false
+        }
+        return true
+    }
+
+    fun openWebEmbed(path: String, title: String) {
+        if (backend.isBlank() || path.isBlank()) {
             context.showToast(Strings.filePreviewStatFailed(Strings.sshNoResponse()), long = true)
             return
         }
-        val fallbackName = path.substringAfterLast('/').substringAfterLast('\\')
         openHtml =
             HtmlPreviewTarget(
-                title = title.ifBlank { fallbackName },
-                backend = currentBackend,
+                title = title.ifBlank { fileBaseName(path) },
+                backend = backend,
                 path = path,
-                isFragment = isFragment,
             )
     }
 
@@ -232,32 +267,11 @@ internal class FilePreviewHostState(
         viewingImage = ref
     }
 
-    fun openDocument(target: RemoteDocumentTarget) {
-        openDocument = target
-    }
-
-    fun openHtml(target: HtmlPreviewTarget) {
-        openHtml = target
-    }
-
-    fun openPdf(target: PdfPreviewTarget) {
-        openPdf = target
-    }
-
-    fun openMedia(target: MediaPreviewTarget) {
-        openMedia = target
-    }
-
-    fun openCsv(target: CsvPreviewTarget) {
-        openCsv = target
-    }
-
-    fun openArchive(target: ArchivePreviewTarget) {
-        openArchive = target
+    fun takePendingDownload(): PendingDownloadTarget? = pendingDownload.also {
+        pendingDownload = null
     }
 
     fun promptDownload(
-        backend: String,
         path: String,
         name: String,
         size: Long,
@@ -302,6 +316,14 @@ private val ChatMarkdownImageRenderer: @Composable (ImageRef, Modifier) -> Unit 
     ChatImage(ref, mod)
 }
 
+/** [conversation] 里相对路径与 `~/` 的解析基准。 */
+@Composable
+internal fun rememberFileLinkBase(conversation: Conversation?): FileLinkBase {
+    val cwd = conversation?.cwd.orEmpty()
+    val home = LocalDeviceSettings.current.home(conversation?.backend.orEmpty()).orEmpty()
+    return remember(cwd, home) { FileLinkBase(cwd, home) }
+}
+
 /** 统一注入 Markdown 文件跳行、交互嵌入、内联本地图片渲染与 Mermaid 全屏看图所需的 CompositionLocals。 */
 @Composable
 internal fun ProvideFilePreviewMarkdownLocals(
@@ -336,63 +358,42 @@ internal fun FilePreviewDialogs(state: FilePreviewHostState) {
                 )
         }
     val canDirectOpen = pending?.canOpenDirectly == true
+    fun save() {
+        val target = state.takePendingDownload() ?: return
+        state.exporter?.saveRemoteFile(
+            backend = target.backend,
+            remotePath = target.path,
+            fileName = target.name,
+            mime = target.mime,
+        )
+    }
+    fun open() {
+        val target = state.takePendingDownload() ?: return
+        state.exporter?.openRemoteWithOtherApp(
+            backend = target.backend,
+            remotePath = target.path,
+            fileName = target.name,
+            mime = target.mime,
+            mtime = target.mtime,
+            size = target.size,
+        )
+    }
     ConfirmDialog(
         show = pending != null,
         title = Strings.fileDownloadConfirmTitle(),
         summary = summary,
         secondaryText = if (canDirectOpen) Strings.fileSaveAsAction() else null,
-        onSecondary =
-            if (canDirectOpen) {
-                {
-                    val target = state.pendingDownload
-                    state.pendingDownload = null
-                    if (target != null) {
-                        state.exporter?.saveRemoteFile(
-                            backend = target.backend,
-                            remotePath = target.path,
-                            fileName = target.name,
-                            mime = target.mime,
-                        )
-                    }
-                }
-            } else {
-                null
-            },
+        onSecondary = if (canDirectOpen) ::save else null,
         confirmText =
             if (canDirectOpen) Strings.fileOpenDirectAction() else Strings.fileDownloadAction(),
-        onConfirm = {
-            val target = state.pendingDownload
-            state.pendingDownload = null
-            if (target != null) {
-                if (target.canOpenDirectly) {
-                    state.exporter?.openRemoteWithOtherApp(
-                        backend = target.backend,
-                        remotePath = target.path,
-                        fileName = target.name,
-                        mime = target.mime,
-                        mtime = target.mtime,
-                        size = target.size,
-                    )
-                } else {
-                    state.exporter?.saveRemoteFile(
-                        backend = target.backend,
-                        remotePath = target.path,
-                        fileName = target.name,
-                        mime = target.mime,
-                    )
-                }
-            }
-        },
+        onConfirm = if (canDirectOpen) ::open else ::save,
         onDismissRequest = { state.pendingDownload = null },
     )
 }
 
 @Composable
 internal fun FilePreviewOverlays(state: FilePreviewHostState) {
-    CompositionLocalProvider(
-        LocalBackend provides state.backend,
-        LocalFilePreviewHost provides state,
-    ) {
+    CompositionLocalProvider(LocalBackend provides state.backend) {
         state.viewingImage?.let { ref ->
             ImageViewer(listOf(ref), 0) { state.viewingImage = null }
         }
