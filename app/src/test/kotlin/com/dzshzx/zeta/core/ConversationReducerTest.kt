@@ -514,6 +514,115 @@ class ConversationReducerTest {
     }
 
     @Test
+    fun onlyReconnectingIdleReportsTheTurnThatEndedOffline() {
+        val running =
+            ConversationReducer.reduce(
+                    initialSnapshot("s-1"),
+                    ConversationEvent.HubProjection(chatState(busy = true), seq = 1L),
+                )
+                .snapshot
+        assertTrue(running.busy)
+        val offline =
+            ConversationReducer.reduce(
+                running,
+                ConversationEvent.HubProjection(chatState(connected = false), seq = 2L),
+            )
+        assertFalse(offline.snapshot.view.connected)
+        assertFalse("断线时还不知道结束没有", offline.effects.turnEndedOffline)
+
+        fun reconnect(event: ConversationEvent) =
+            ConversationReducer.reduce(offline.snapshot, event)
+
+        fun background(busy: Boolean) =
+            ConversationEvent.HubBackgroundSnapshot(
+                HubBackgroundInfo(
+                    convId = "c-1",
+                    backend = "r-1",
+                    sessionId = "s-1",
+                    key = "k-1",
+                    title = "",
+                    cwd = "/workspace",
+                    harness = Harnesses.CLAUDE,
+                    busy = busy,
+                    prompts = emptyList(),
+                ),
+            )
+        val view = offline.snapshot.view
+        val idle =
+            listOf(
+                ConversationEvent.HubProjection(chatState(), seq = 3L),
+                ConversationEvent.MirrorView(view.copy(connected = true)),
+                background(busy = false),
+            )
+        for (event in idle) {
+            val result = reconnect(event)
+            assertTrue(result.snapshot.view.connected)
+            assertTrue("$event", result.effects.turnEndedOffline)
+        }
+        val stillRunning =
+            listOf(
+                ConversationEvent.HubProjection(chatState(busy = true), seq = 3L),
+                ConversationEvent.MirrorView(
+                    view.copy(state = view.state.copy(busy = true), connected = true),
+                ),
+                background(busy = true),
+                // 等确认的事件会抢在重连后的整份状态前面到，这时 busy 还是断线时清掉的旧值
+                ConversationEvent.HubPendingChanged(listOf(permission("req-1")), seq = 3L),
+            )
+        for (event in stillRunning) {
+            val result = reconnect(event)
+            assertTrue(result.snapshot.view.connected)
+            assertFalse("$event", result.effects.turnEndedOffline)
+        }
+
+        // 停在等确认上断线，重连后先听说“没有要确认的了”：结论推迟到下一份带 busy 的状态，不能丢掉
+        val prompting =
+            ConversationReducer.reduce(
+                    offline.snapshot,
+                    ConversationEvent.HubPendingChanged(listOf(permission("req-1")), seq = 3L),
+                )
+                .snapshot
+        val heard =
+            ConversationReducer.reduce(
+                prompting,
+                ConversationEvent.HubPendingChanged(emptyList(), seq = 3L),
+            )
+        assertFalse(heard.effects.turnEndedOffline)
+        fun afterwards(busy: Boolean) =
+            ConversationReducer.reduce(
+                    heard.snapshot,
+                    ConversationEvent.HubProjection(chatState(busy = busy), seq = 4L),
+                )
+                .effects
+                .turnEndedOffline
+        assertTrue("那一轮确实结束了", afterwards(busy = false))
+        assertFalse("那一轮还在跑", afterwards(busy = true))
+
+        // 断线前取的后台快照晚到：它的 busy 比断线还旧，不作数
+        val staleInfo =
+            ConversationReducer.reduce(
+                offline.snapshot,
+                background(busy = true).copy(baseRevision = 0L),
+            )
+        assertFalse(staleInfo.effects.turnEndedOffline)
+        assertTrue(
+            ConversationReducer.reduce(
+                    staleInfo.snapshot,
+                    ConversationEvent.HubProjection(chatState(), seq = 3L),
+                )
+                .effects
+                .turnEndedOffline,
+        )
+
+        val idleAgain =
+            ConversationReducer.reduce(
+                running,
+                ConversationEvent.HubProjection(chatState(), seq = 2L),
+            )
+        assertFalse("一直连着的正常结束走结束事件", idleAgain.effects.turnEndedOffline)
+    }
+
+    @Test
     fun lateSendSucceededAfterHubClosedDoesNotPromoteIdleToAttached() {
         val sending = ConversationReducer.reduce(initialSnapshot(), ConversationEvent.SendStarted)
         val closed = ConversationReducer.reduce(sending.snapshot, ConversationEvent.HubClosed)

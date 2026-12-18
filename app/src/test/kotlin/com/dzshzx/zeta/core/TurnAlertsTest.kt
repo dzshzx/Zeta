@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.schedule.RunReport
 import com.dzshzx.zeta.core.schedule.UnattendedRun
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.phone.OverlayPhase
+import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.ui.Fixtures
 import java.time.Duration
 import kotlinx.serialization.json.JsonObject
@@ -124,6 +125,9 @@ class TurnAlertsTest {
         phone.engage()
         idle()
     }
+
+    private fun Conversation.goOffline() =
+        mirror(view.copy(state = view.state.copy(busy = false), connected = false))
 
     /** 用手机答完一轮，返回时胶囊正停留在它的“已完成”上。 */
     private fun finishPhoneTurn(rt: ZetaRuntime): Conversation {
@@ -519,6 +523,55 @@ class TurnAlertsTest {
         assertTrue(chat.isReleased)
         assertNull("对话放开了：不再停留", rt.platform.alerts.overlayFocus)
         assertEquals("不再留着它的结束文案", "正在思考", chat.overlay!!.step)
+    }
+
+    /** 用户按住手机操作的两种方式。接管平时要有后台屏幕才行，这里直接拨闸门。 */
+    private val holds: List<(PhoneTools) -> Unit> =
+        listOf({ it.pauseByUser() }, { it.gate.set(pause = false, control = true) })
+
+    @Test
+    fun turnEndedWhileOfflineReleasesThePhone() {
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
+        for (hold in holds) {
+            chat.core { it.copy(busy = true) }
+            chat.usePhone()
+            hold(chat.phone)
+            chat.goOffline()
+            assertTrue("断线时还不知道这一轮结束没有", chat.phone.engagedThisTurn && chat.phone.gate.held)
+
+            chat.core { it.copy(busy = false) }
+            assertFalse("重连后不忙：这一轮已经结束", chat.phone.engagedThisTurn)
+            assertFalse("按住的是那一轮，和正常结束一样放开", chat.phone.gate.held)
+            assertNull(rt.platform.alerts.overlayFocus)
+            chat.core { it.copy(busy = true) }
+            assertNull("下一轮没用手机，不冒出胶囊", rt.platform.alerts.overlayFocus)
+        }
+    }
+
+    @Test
+    fun reconnectKeepsTheGateWhenNoPhoneTurnEnded() {
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
+        for (hold in holds) {
+            chat.core { it.copy(busy = true) }
+            chat.usePhone()
+            hold(chat.phone)
+            chat.goOffline()
+            chat.core { it.copy(busy = true) }
+            assertTrue("这一轮还在跑：照旧按住", chat.phone.engagedThisTurn && chat.phone.gate.held)
+            assertSame(chat.overlay, rt.platform.alerts.overlayFocus)
+
+            chat.applyHubTurnEnding("已完成")
+            chat.applyHubTurnFinished(stopped = false, text = "已完成", answer = "")
+            assertFalse(chat.phone.gate.held)
+            hold(chat.phone)
+            chat.goOffline()
+            chat.core { it.copy(busy = false) }
+            assertTrue("一轮结束以后用户才按住的，断线重连不替他放开", chat.phone.gate.held)
+        }
     }
 
     @Test
