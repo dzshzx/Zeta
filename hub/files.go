@@ -91,17 +91,20 @@ func (f FileClient) ReadBytes(ctx context.Context, remotePath string, limit int6
 	if limit <= 0 {
 		limit = MaxPreviewFileBytes
 	}
-	var buf bytes.Buffer
-	if _, err := f.Download(ctx, remotePath, &buf, limit, nil); err != nil {
+	return readAll(func(w io.Writer) (int64, error) { return f.Download(ctx, remotePath, w, limit, nil) })
+}
+
+// readAll 把 download 写出的内容收进内存；空内容是非 nil 的空切片。
+func readAll(download func(io.Writer) (int64, error)) ([]byte, error) {
+	buf := bytes.NewBuffer([]byte{})
+	if _, err := download(buf); err != nil {
 		return nil, err
-	}
-	if buf.Len() == 0 {
-		return []byte{}, nil
 	}
 	return buf.Bytes(), nil
 }
 
-func writeFileAtomic(localPath string, write func(io.Writer) (int64, error)) (int64, error) {
+// WriteFileAtomic 把 write 写出的内容原子写入 localPath：先写同目录的临时文件再改名，失败时清掉临时文件。
+func WriteFileAtomic(localPath string, write func(io.Writer) (int64, error)) (int64, error) {
 	dir := filepath.Dir(localPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 0, err
@@ -138,7 +141,7 @@ func (f FileClient) DownloadTo(ctx context.Context, remotePath, localPath string
 	if !f.ok || f.files == nil {
 		return 0, locales.Err(locales.MobileDeviceGone)
 	}
-	return writeFileAtomic(localPath, func(w io.Writer) (int64, error) {
+	return WriteFileAtomic(localPath, func(w io.Writer) (int64, error) {
 		return f.Download(ctx, remotePath, w, limit, progress)
 	})
 }
@@ -156,14 +159,7 @@ func (f FileClient) DownloadArchiveEntry(ctx context.Context, archive, entry str
 
 // ReadArchiveEntry 把主机上压缩包 archive 内的条目 entry 解压读入内存；limit <= 0 时默认按 MaxPreviewFileBytes 上限保护。
 func (f FileClient) ReadArchiveEntry(ctx context.Context, archive, entry string, limit int64) ([]byte, error) {
-	var buf bytes.Buffer
-	if _, err := f.DownloadArchiveEntry(ctx, archive, entry, &buf, limit, nil); err != nil {
-		return nil, err
-	}
-	if buf.Len() == 0 {
-		return []byte{}, nil
-	}
-	return buf.Bytes(), nil
+	return readAll(func(w io.Writer) (int64, error) { return f.DownloadArchiveEntry(ctx, archive, entry, w, limit, nil) })
 }
 
 // DownloadArchiveEntryTo 把主机上压缩包 archive 内的条目 entry 流式原子写入本机 localPath。
@@ -171,7 +167,7 @@ func (f FileClient) DownloadArchiveEntryTo(ctx context.Context, archive, entry, 
 	if !f.ok || f.files == nil {
 		return 0, locales.Err(locales.MobileDeviceGone)
 	}
-	return writeFileAtomic(localPath, func(w io.Writer) (int64, error) {
+	return WriteFileAtomic(localPath, func(w io.Writer) (int64, error) {
 		return f.DownloadArchiveEntry(ctx, archive, entry, w, limit, progress)
 	})
 }

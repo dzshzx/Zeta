@@ -227,34 +227,24 @@ if mermaid_ready; then
 fi
 
 pids=()
+# spawn 在子 shell 里后台跑 $1，各自清理自己的临时路径。
+spawn() {
+  (
+    cleanup_paths=()
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    "$1"
+  ) &
+  pids+=("$!")
+}
 build_helper arm64 &
 pids+=("$!")
 build_helper amd64 &
 pids+=("$!")
-(
-  cleanup_paths=()
-  trap cleanup EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  extract_ratex
-) &
-pids+=("$!")
-(
-  cleanup_paths=()
-  trap cleanup EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  extract_mermaid
-) &
-pids+=("$!")
-(
-  cleanup_paths=()
-  trap cleanup EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  extract_misans
-) &
-pids+=("$!")
+spawn extract_ratex
+spawn extract_mermaid
+spawn extract_misans
 wait_all "${pids[@]}"
 sync_dir "$tmp/helper" "$helper_out"
 

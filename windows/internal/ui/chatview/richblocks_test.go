@@ -549,29 +549,29 @@ func TestMermaidCacheLRUEvictionAndOversizedSkip(t *testing.T) {
 	}
 	_ = done
 
-	e1 := cache.acquire("d1", false, render, nil, nil)
+	e1 := cache.acquire(mermaidCacheKey{"d1", false}, render, nil, nil)
 	waitEntry(e1)
-	e2 := cache.acquire("d2", false, render, nil, nil)
+	e2 := cache.acquire(mermaidCacheKey{"d2", false}, render, nil, nil)
 	waitEntry(e2)
 	if cache.Len() != 2 || cache.UsedBytes() == 0 || cache.UsedBytes() > cache.BudgetBytes() {
 		t.Fatalf("初始缓存异常：len=%d used=%d budget=%d", cache.Len(), cache.UsedBytes(), cache.BudgetBytes())
 	}
 
 	// 访问 d1 提升至 MRU，写入 d3 淘汰 LRU 的 d2。
-	cache.acquire("d1", false, render, nil, nil)
-	e3 := cache.acquire("d3", false, render, nil, nil)
+	cache.acquire(mermaidCacheKey{"d1", false}, render, nil, nil)
+	e3 := cache.acquire(mermaidCacheKey{"d3", false}, render, nil, nil)
 	waitEntry(e3)
-	if cache.peek("d2", false) != nil {
+	if cache.peek(mermaidCacheKey{"d2", false}) != nil {
 		t.Fatal("LRU 尾部 d2 应已被淘汰")
 	}
-	if cache.peek("d1", false) == nil || cache.peek("d3", false) == nil {
+	if cache.peek(mermaidCacheKey{"d1", false}) == nil || cache.peek(mermaidCacheKey{"d3", false}) == nil {
 		t.Fatal("MRU d1 与新项 d3 应保留在缓存中")
 	}
 
 	// 超预算大图不入缓存且不驱逐已有项。
-	eHuge := cache.acquire("huge", false, render, nil, nil)
+	eHuge := cache.acquire(mermaidCacheKey{"huge", false}, render, nil, nil)
 	waitEntry(eHuge)
-	if cache.peek("huge", false) != nil || cache.peek("d1", false) == nil || cache.peek("d3", false) == nil {
+	if cache.peek(mermaidCacheKey{"huge", false}) != nil || cache.peek(mermaidCacheKey{"d1", false}) == nil || cache.peek(mermaidCacheKey{"d3", false}) == nil {
 		t.Fatal("超预算大图不应进入缓存且不应清空已有缓存")
 	}
 
@@ -635,52 +635,6 @@ func TestCarouselPreservesSlideOptsImageCache(t *testing.T) {
 	mu.Unlock()
 	if c1 != 1 || c2 != 1 {
 		t.Fatalf("轮播翻页不应重建 slideOpts 丢弃内嵌图片缓存：s1=%d s2=%d", c1, c2)
-	}
-}
-
-func TestStripIncompleteTailMarkerEdgeCases(t *testing.T) {
-	cases := []struct {
-		name string
-		src  string
-		want string
-	}{
-		{
-			name: "plain_text_fast_path",
-			src:  "普通流式回复第一行\n第二行正常内容",
-			want: "普通流式回复第一行\n第二行正常内容",
-		},
-		{
-			name: "mixed_case_unclosed_embed_stripped",
-			src:  "前文\n<AGENT-EMBED src=\"demo.html\"",
-			want: "前文\n",
-		},
-		{
-			name: "mixed_case_closed_embed_preserved",
-			src:  "前文 <Agent-Embed src=\"demo.html\"></AGENT-EMBED>",
-			want: "前文 <Agent-Embed src=\"demo.html\"></AGENT-EMBED>",
-		},
-		{
-			name: "closed_then_unclosed_embed",
-			src:  "<agent-embed src=\"a.html\" /> 后缀 <agent-embed src=\"b",
-			want: "<agent-embed src=\"a.html\" /> 后缀 ",
-		},
-		{
-			name: "visualize_closed_preserved",
-			src:  "完成 \uE200visualize\uE202{\"path\":\"a.html\"}\uE201",
-			want: "完成 \uE200visualize\uE202{\"path\":\"a.html\"}\uE201",
-		},
-		{
-			name: "visualize_unclosed_stripped",
-			src:  "生成中 \uE200visualize\uE202{\"path\":\"a",
-			want: "生成中 ",
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := stripIncompleteTailMarker(tc.src); got != tc.want {
-				t.Fatalf("stripIncompleteTailMarker(%q) = %q, want %q", tc.src, got, tc.want)
-			}
-		})
 	}
 }
 
@@ -772,8 +726,8 @@ func TestMermaidOversizedDiagramRendersWithoutSpinnerLoop(t *testing.T) {
 	if !hasLabel(locales.PreviewMermaidZoom()) {
 		t.Fatalf("超预算单张 Mermaid 图不应永久转圈：%v", tt.Texts())
 	}
-	if cache.peek(diagram, false) != nil || cache.UsedBytes() != 0 {
-		t.Fatalf("超预算 Mermaid 图不应占满或写入 LRU 缓存：peek=%v used=%d", cache.peek(diagram, false), cache.UsedBytes())
+	if cache.peek(mermaidCacheKey{diagram, false}) != nil || cache.UsedBytes() != 0 {
+		t.Fatalf("超预算 Mermaid 图不应占满或写入 LRU 缓存：peek=%v used=%d", cache.peek(mermaidCacheKey{diagram, false}), cache.UsedBytes())
 	}
 	for range 5 {
 		tester.Refresh(tt)

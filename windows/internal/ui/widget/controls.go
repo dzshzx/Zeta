@@ -608,3 +608,12 @@ func itoa(n int) string {
 	}
 	return string(buf[i:])
 }
+
+// WrapLinesButton 是工具栏上的自动折行开关，点击后以新状态调 set。
+func WrapLinesButton(wrapped bool, set func(bool)) ui.Element {
+	label := locales.ChatWrapLines()
+	if wrapped {
+		label = locales.ChatUnwrapLines()
+	}
+	return ToggleIconButton(IconWrapText, label, wrapped).OnClick(viewstate.Action(func() { set(!wrapped) }))
+}

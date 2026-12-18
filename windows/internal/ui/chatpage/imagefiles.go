@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/hub/appversion"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
-	"github.com/egoist/mygo"
 )
 
 // 聊天里、看大图里的图碰本机的几样（chatview.ImageFiles 的窗口实现）：另存为弹系统的保存对话框，打开、在文件夹中显示交给系统
@@ -73,11 +73,7 @@ func (f *imageFiles) PrepareTempPath(key, name string) (string, error) {
 }
 
 func (f *imageFiles) Save(data []byte, name string) (string, error) {
-	var filters []mygo.FileFilter
-	if ext := strings.TrimPrefix(filepath.Ext(name), "."); ext != "" {
-		filters = []mygo.FileFilter{{Name: strings.ToUpper(ext), Extensions: []string{ext}}}
-	}
-	return f.sys.SaveFile(locales.AppSaveImage(), name, filters, data)
+	return f.sys.SaveFile(locales.AppSaveImage(), name, fileFiltersForName(name), data)
 }
 
 // Temp 把缓存键为 key 的图写成临时目录里的 <缓存键的哈希>/<name>。这次运行里写过、文件还在时直接返回它；
@@ -125,17 +121,11 @@ func (f *imageFiles) write(key, name string, data func() ([]byte, error)) (strin
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(key))
-	path := filepath.Join(f.dir, hex.EncodeToString(sum[:8]), name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	path, err := f.PrepareTempPath(key, name)
+	if err != nil {
 		return "", err
 	}
-	tmp := path + ".part"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := atomicfile.WriteAtomic(path, b); err != nil {
 		return "", err
 	}
 	return path, nil

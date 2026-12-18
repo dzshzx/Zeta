@@ -305,6 +305,17 @@ func (r agentPanelRow) trailingSpec() agentGroupedTrailingSpec {
 	}
 }
 
+// agentGroupClock 给有动态时间的分组一个时钟：进行中按秒走，已结束按分钟走；没有动态时间时返回 nil。
+func (a *Page) agentGroupClock(live bool, specs []agentGroupedTrailingSpec) func() time.Time {
+	if !slices.ContainsFunc(specs, agentGroupedTrailingSpec.dynamic) {
+		return nil
+	}
+	if live {
+		return a.agentClock(time.Second)
+	}
+	return a.agentClock(time.Minute)
+}
+
 func agentGroupedEnd(spec agentGroupedTrailingSpec, now time.Time, lang string) string {
 	var t string
 	if spec.liveTimer && spec.started > 0 {
@@ -321,13 +332,13 @@ func agentGroupedEnd(spec agentGroupedTrailingSpec, now time.Time, lang string) 
 	return spec.status + " · " + t
 }
 
-func agentGroupRow(key, label, desc, avatarID string, indent float32, clickable bool, onClick func(), configure func(ui.Element), body func()) {
+func agentGroupRow(key, label, desc, avatarID string, indent float32, onClick func(), configure func(ui.Element), body func()) {
 	b := ui.ButtonBase().Key(key).Label(label).Description(desc).
 		Style(style.Width(style.Fill), style.MinHeight(agentRowAvatar+2*8), style.Gap(agentRowGap), style.Padding(8, 8, 8, 8+indent), style.Align(style.Start)).
-		Disabled(!clickable)
-	if clickable && onClick != nil {
+		Disabled(onClick == nil)
+	if onClick != nil {
 		widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(b)
-		b.Style(widget.PointerCursor()).OnClick(viewstate.Action(onClick))
+		b.OnClick(viewstate.Action(onClick))
 	}
 	if configure != nil {
 		configure(b)
@@ -362,18 +373,14 @@ func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side
 	if len(rows) == 0 {
 		return
 	}
-	var now func() time.Time
-	if slices.ContainsFunc(rows, func(r agentPanelRow) bool { return r.trailingSpec().dynamic() }) {
-		interval := time.Minute
-		if rows[0].active {
-			interval = time.Second
-		}
-		now = a.agentClock(interval)
+	specs := make([]agentGroupedTrailingSpec, len(rows))
+	for i, r := range rows {
+		specs[i] = r.trailingSpec()
 	}
+	now := a.agentGroupClock(rows[0].active, specs)
 	ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-		for _, r := range rows {
-			spec := r.trailingSpec()
-			agentGroupRow("agent/"+r.id, r.name, r.status, r.id, 0, true, func() { a.openPanelRow(p, r, side) }, func(b ui.Element) {
+		for i, r := range rows {
+			agentGroupRow("agent/"+r.id, r.name, r.status, r.id, 0, func() { a.openPanelRow(p, r, side) }, func(b ui.Element) {
 				if side && r.id != "" && r.task == nil {
 					b.ContextMenu(func(menu *ui.Menu) {
 						menu.Item(locales.WsAgentOpenTab()).OnClick(viewstate.Action(func() { a.workspaceAgent(p, r.id, true) }))
@@ -386,7 +393,7 @@ func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side
 				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.MinHeight(agentRowAvatar), style.Align(style.Center), style.Gap(8)).Children(func() {
 						widget.RowLabel(r.name, widget.SizeBodyM, k.Text)
-						agentGroupedTrailing(spec, now)
+						agentGroupedTrailing(specs[i], now)
 					})
 					if r.preview != "" {
 						ui.Text(r.preview).Style(style.Width(style.Fill), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.LineHeight(1.43))

@@ -13939,24 +13939,6 @@ func (msgs Messages) DiagKindFinished() string {
 	return Catalog.Format(msgs.locale, "diagKindFinished", nil)
 }
 
-// DiagKindDebug says "调试日志"
-// in the language the app shows.
-//
-// 诊断页日志文件一行下面小字里的类别：Claude Code
-// 的调试日志。
-func DiagKindDebug() string {
-	return i18n.Say(func(l string) string { return In(l).DiagKindDebug() })
-}
-
-// DiagKindDebug says "调试日志"
-// in the language of msgs.
-//
-// 诊断页日志文件一行下面小字里的类别：Claude Code
-// 的调试日志。
-func (msgs Messages) DiagKindDebug() string {
-	return Catalog.Format(msgs.locale, "diagKindDebug", nil)
-}
-
 // DiagWhenThisYear says "1 月 2 日 15:04"
 // in the language the app shows.
 //
@@ -20731,22 +20713,6 @@ func (msgs Messages) PreviewDownloadUnknownSize() string {
 	return Catalog.Format(msgs.locale, "previewDownloadUnknownSize", nil)
 }
 
-// PreviewDownloadAction says "下载"
-// in the language the app shows.
-//
-// 确认下载对话框的主按钮。
-func PreviewDownloadAction() string {
-	return i18n.Say(func(l string) string { return In(l).PreviewDownloadAction() })
-}
-
-// PreviewDownloadAction says "下载"
-// in the language of msgs.
-//
-// 确认下载对话框的主按钮。
-func (msgs Messages) PreviewDownloadAction() string {
-	return Catalog.Format(msgs.locale, "previewDownloadAction", nil)
-}
-
 // PreviewDownloading says "正在下载 {name}…"
 // in the language the app shows.
 //
@@ -23157,38 +23123,6 @@ func PreviewOpeningFile(name string) string {
 // 直接打开远程二进制文件时的下载提示。
 func (msgs Messages) PreviewOpeningFile(name string) string {
 	return Catalog.Format(msgs.locale, "previewOpeningFile", map[string]any{"name": name})
-}
-
-// PreviewEntryTooLarge says "条目超过预览上限，可先保存或下载整个压缩包"
-// in the language the app shows.
-//
-// 压缩包内单个条目超过预览上限时的轻提示。
-func PreviewEntryTooLarge() string {
-	return i18n.Say(func(l string) string { return In(l).PreviewEntryTooLarge() })
-}
-
-// PreviewEntryTooLarge says "条目超过预览上限，可先保存或下载整个压缩包"
-// in the language of msgs.
-//
-// 压缩包内单个条目超过预览上限时的轻提示。
-func (msgs Messages) PreviewEntryTooLarge() string {
-	return Catalog.Format(msgs.locale, "previewEntryTooLarge", nil)
-}
-
-// PreviewEntryBinary says "该条目为二进制文件，请先保存到本地"
-// in the language the app shows.
-//
-// 压缩包内条目为二进制时的轻提示。
-func PreviewEntryBinary() string {
-	return i18n.Say(func(l string) string { return In(l).PreviewEntryBinary() })
-}
-
-// PreviewEntryBinary says "该条目为二进制文件，请先保存到本地"
-// in the language of msgs.
-//
-// 压缩包内条目为二进制时的轻提示。
-func (msgs Messages) PreviewEntryBinary() string {
-	return Catalog.Format(msgs.locale, "previewEntryBinary", nil)
 }
 
 // PreviewCSVHint says "表格文件 · 点击预览"

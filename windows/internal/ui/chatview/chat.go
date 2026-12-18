@@ -151,7 +151,6 @@ type Chat struct {
 	outputWatchActive map[string]bool
 	outputWatchQueued bool
 	images            imageCache
-	mermaid           *MermaidCache
 	// allowed 是用户点过「加载图片」的网络图（按缓存键）。
 	allowed map[string]bool
 	// saved 记着各张图（按缓存键）这次存到了本机的哪，右键菜单据此给「在文件夹中显示」。
@@ -179,7 +178,7 @@ const loadAhead = 3
 func New() *Chat {
 	ch := &Chat{open: map[string]*ui.Signal[bool]{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
 		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, outputWatchRefs: map[string]int{}, outputWatchActive: map[string]bool{},
-		marks: map[string]*widget.MarkdownCache{}, mermaid: NewMermaidCache(0),
+		marks: map[string]*widget.MarkdownCache{}, MermaidCache: NewMermaidCache(0),
 		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{},
 		wrapFallback: true, scroll: ui.NewScrollState(), streams: map[string]*ui.Signal[string]{}, revision: ui.NewSignal(uint64(0)), hidden: ui.NewSignal(""), pendingRow: -1}
 	ch.turns.dialog = ui.NewSignal[*outline](nil)
@@ -259,15 +258,10 @@ func New() *Chat {
 				ch.OnOpenEmbed(e)
 			}
 		},
-		hasMermaid:    func() bool { return ch.RenderMermaid != nil },
-		renderMermaid: renderMermaid,
-		openMermaid:   openMermaid,
-		getMermaidCache: func() *MermaidCache {
-			if ch.MermaidCache != nil {
-				return ch.MermaidCache
-			}
-			return ch.mermaid
-		},
+		hasMermaid:      func() bool { return ch.RenderMermaid != nil },
+		renderMermaid:   renderMermaid,
+		openMermaid:     openMermaid,
+		getMermaidCache: func() *MermaidCache { return ch.MermaidCache },
 		now: func() time.Time {
 			if ch.Now != nil {
 				return ch.Now()

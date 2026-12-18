@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -42,7 +43,7 @@ func TestDecodeFixtures(t *testing.T) {
 		t.Errorf("第一条用户消息：%+v", user)
 	}
 	read := stepsOf(history, "Read")[0]
-	if read.Str("file_path") != "/work/x.png" || read.Status != ToolSuccess || read.Result != "读到图片" {
+	if !strings.Contains(string(read.Input), `"/work/x.png"`) || read.Status != ToolSuccess || read.Result != "读到图片" {
 		t.Errorf("Read 那一步：%+v", read)
 	}
 	if len(read.Images) != 2 || read.Images[0].Kind != Session || read.Images[1].Kind != Inline || read.Images[1].Data != "AAAA" ||
@@ -108,7 +109,7 @@ func TestDecodeMissingFields(t *testing.T) {
 		t.Errorf("思考：%+v", think)
 	}
 	tool := list[2].Steps[1]
-	if tool.Input != nil || tool.HasInput() || tool.Result != "" || !tool.Running() || !list[2].Running() {
+	if tool.HasInput() || tool.Result != "" || !tool.Running() || !list[2].Running() {
 		t.Errorf("工具：%+v", tool)
 	}
 	if list[3].Error {

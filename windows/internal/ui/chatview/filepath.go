@@ -11,21 +11,20 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// OpenMarkdownLink 处理 Markdown 里的链接点击：file:// 链接直接复制文件路径，conversation: 协议留给会话跳转不走外部浏览器，
-// 其余交给 fallback；未给 fallback 时仅对 ui.SafeToOpen 放行的安全网址（http、https、mailto）调用系统打开。
-func OpenMarkdownLink(raw string, fallback func(string)) {
-	OpenMarkdownLinkWith(raw, nil, fallback)
-}
-
-// OpenMarkdownLinkWith 处理 Markdown 里的链接点击：file:// 链接在提供 onOpenFile 时交由它处理，
-// 未提供时保持直接复制文件路径；conversation: 协议留给会话跳转不走外部浏览器；
-// 其余交给 fallback，未给 fallback 时仅对 ui.SafeToOpen 放行的安全网址（http、https、mailto）调用系统打开。
-func OpenMarkdownLinkWith(raw string, onOpenFile, fallback func(string)) {
-	openMarkdownLinkAt(raw, onOpenFile, nil, nil, fallback)
-}
-
-func openMarkdownLinkAt(raw string, onOpenFile func(string), openAt func(string, int, int), openConversation, fallback func(string)) {
+// fileLinkTarget 认 file:// 链接；带行号的规范写法认不出时，再认 Windows 盘符与 UNC 路径。
+func fileLinkTarget(raw string) (sessionproto.FileTarget, bool) {
 	if ft, ok := sessionproto.ParseFileURL(raw); ok {
+		return ft, true
+	}
+	path, ok := hostlink.FileURLPath(raw)
+	return sessionproto.FileTarget{Path: path}, ok
+}
+
+// openMarkdownLinkAt 处理 Markdown 里的链接点击：file:// 链接交给 openAt（带行号时）或 onOpenFile，都没有就复制文件路径；
+// conversation: 协议留给会话跳转，不走外部浏览器；其余交给 fallback，未给 fallback 时仅对 ui.SafeToOpen 放行的
+// 安全网址（http、https、mailto）调用系统打开。
+func openMarkdownLinkAt(raw string, onOpenFile func(string), openAt func(string, int, int), openConversation, fallback func(string)) {
+	if ft, ok := fileLinkTarget(raw); ok {
 		if ft.StartLine > 0 && openAt != nil {
 			openAt(ft.Path, ft.StartLine, ft.EndLine)
 			return
@@ -35,14 +34,6 @@ func openMarkdownLinkAt(raw string, onOpenFile func(string), openAt func(string,
 			return
 		}
 		CopyFilePath(ft.Path)
-		return
-	}
-	if path, ok := hostlink.FileURLPath(raw); ok {
-		if onOpenFile != nil {
-			onOpenFile(path)
-			return
-		}
-		CopyFilePath(path)
 		return
 	}
 	if id, ok := sessionproto.ParseConversationURL(raw); ok {
@@ -94,11 +85,8 @@ func copyMenuItem(m *ui.Menu, label, value, toast string) {
 // MarkdownLinkMenu 构建 Markdown 超链接的右键菜单：file:// 链接提供「复制路径」，
 // 安全网址（http、https、mailto）与合法 conversation:// 链接提供「复制链接」，末尾保留文本的「复制」与「全选」。
 func MarkdownLinkMenu(m *ui.Menu, url string) {
-	if ft, ok := sessionproto.ParseFileURL(url); ok {
+	if ft, ok := fileLinkTarget(url); ok {
 		CopyFilePathItem(m, ft.Path)
-		m.Separator()
-	} else if path, ok := hostlink.FileURLPath(url); ok {
-		CopyFilePathItem(m, path)
 		m.Separator()
 	} else if link, ok := copyableLink(url); ok {
 		copyMenuItem(m, locales.ChatCopyLink(), link, locales.ChatLinkCopied())

@@ -245,12 +245,8 @@ func normalizedAgentNodeStatus(status string, killed bool) string {
 
 // effectiveAgentNodeStatus 返回用于出字的有效状态码，未触发 Killed 覆写时保留原串以便未知状态原样兜底。
 func effectiveAgentNodeStatus(status string, killed bool) string {
-	if !killed {
-		return status
-	}
-	norm := strings.ToLower(strings.TrimSpace(status))
-	if norm != sessionproto.AgentNodeCompleted && norm != sessionproto.AgentNodeFailed {
-		return sessionproto.AgentNodeKilled
+	if norm := normalizedAgentNodeStatus(status, killed); norm == sessionproto.AgentNodeKilled {
+		return norm
 	}
 	return status
 }

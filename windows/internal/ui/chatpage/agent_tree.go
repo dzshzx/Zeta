@@ -300,32 +300,28 @@ func (a *Page) agentTreeNodesCard(p *chatPane, nodes []chat.AgentTreeBoardNode, 
 				ui.Box().Style(style.Height(20))
 				agentGroupHeading(false, ended, 0)
 			}
-			var now func() time.Time
+			var group []chat.AgentTreeBoardNode
+			var specs []agentGroupedTrailingSpec
+			var statuses []string
 			for _, n := range nodes {
-				if n.BranchActive != live {
-					continue
-				}
-				if spec, _ := agentNodeGroupedSpec(n, lang); spec.dynamic() {
-					interval := time.Minute
-					if live {
-						interval = time.Second
-					}
-					now = a.agentClock(interval)
-					break
+				if n.BranchActive == live {
+					spec, status := agentNodeGroupedSpec(n, lang)
+					group, specs, statuses = append(group, n), append(specs, spec), append(statuses, status)
 				}
 			}
+			now := a.agentGroupClock(live, specs)
 			ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-				for _, n := range nodes {
-					if n.BranchActive != live {
-						continue
-					}
+				for i, n := range group {
 					key := cmp.Or(n.ID, n.Label, n.Role, n.TypeName)
 					primary, tag, secondary := n.TitleParts("")
 					depth := min(max(n.Depth-1, 0), 4)
-					spec, fullStatus := agentNodeGroupedSpec(n, lang)
-					agentGroupRow("node/"+key, primary, fullStatus, key, float32(depth)*20, n.ID != "", func() { a.openSubagent(p, n.ID) }, nil, func() {
+					var open func()
+					if n.ID != "" {
+						open = func() { a.openSubagent(p, n.ID) }
+					}
+					agentGroupRow("node/"+key, primary, statuses[i], key, float32(depth)*20, open, nil, func() {
 						agentTreeNodeLeft(n, primary, tag, secondary, models)
-						agentGroupedTrailing(spec, now)
+						agentGroupedTrailing(specs[i], now)
 					})
 				}
 			})

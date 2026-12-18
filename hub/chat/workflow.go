@@ -316,21 +316,17 @@ func (r WorkflowRun) metrics(lang string) string {
 // 运行中有当前阶段时返回「阶段名 进度」（有失败时追加失败计数），其余运行态只返回失败计数或空；
 // 结束态返回子代理数、失败数与耗时，避免与行尾状态词重复。
 func (r WorkflowRun) EntrySummary(lang string) string {
-	if r.Running() {
-		summary := ""
-		if r.Current >= 0 && r.Current < len(r.Phases) {
-			p := r.Phases[r.Current]
-			summary = p.Title + " " + p.Progress
-		}
-		if r.Failures != "" {
-			if summary == "" {
-				return r.Failures
-			}
-			return summary + " · " + r.Failures
-		}
-		return summary
+	if !r.Running() {
+		return r.metrics(lang)
 	}
-	return r.metrics(lang)
+	var parts []string
+	if r.Current >= 0 {
+		parts = append(parts, r.Now)
+	}
+	if r.Failures != "" {
+		parts = append(parts, r.Failures)
+	}
+	return strings.Join(parts, " · ")
 }
 
 // WorkflowPage 是一次工作流的页面：阶段连同各自的子代理，正在做的在最前、展开，做完的随后，没开始的在最后；

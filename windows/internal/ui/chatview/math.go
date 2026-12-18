@@ -32,16 +32,7 @@ func setMath(o *markdown.Options, th *markdown.Theme, blockScale float32) {
 			Draw: func(p *ui.Painter, r ui.Rect) { l.Draw(p, r.X, r.Y, fs, th.Text) }}, true
 	}
 	// 块公式经 Block 建（不用 Options.Math：mygo 把它包在和内容一样宽的列里，居中不了）；排不出时交回 mygo，照原文显示
-	prevBlock := o.Block
-	o.Block = func(d *parser.Document, i int) bool {
-		if renderMathBlock(d, i, th, blockScale) {
-			return true
-		}
-		if prevBlock != nil {
-			return prevBlock(d, i)
-		}
-		return false
-	}
+	o.Block = func(d *parser.Document, i int) bool { return renderMathBlock(d, i, th, blockScale) }
 }
 
 func renderMathBlock(d *parser.Document, i int, th *markdown.Theme, blockScale float32) bool {

@@ -209,7 +209,7 @@ func TestAnchorsFromBytesAndExtendEquivalence(t *testing.T) {
 
 func TestReadExactAtAndEqualAtLargeAndErrorCases(t *testing.T) {
 	t.Parallel()
-	// 覆盖超过 anchorStackBufBytes(512) 的堆分配路径与 512 栈路径
+	// 覆盖超过 512(512) 的堆分配路径与 512 栈路径
 	payload := bytes.Repeat([]byte("0123456789abcdef"), 64) // 1024 字节
 	r := bytes.NewReader(payload)
 
@@ -235,7 +235,7 @@ func TestReadExactAtAndEqualAtLargeAndErrorCases(t *testing.T) {
 	if EqualAt(nil, 0, []byte("a")) || EqualAt(r, -1, []byte("a")) {
 		t.Fatal("nil ReaderAt 或负 offset 应返回 false")
 	}
-	if !EqualAt(r, 128, payload[128:128+anchorStackBufBytes]) {
+	if !EqualAt(r, 128, payload[128:128+512]) {
 		t.Fatal("栈缓冲区路径匹配失败")
 	}
 	if !EqualAt(r, 64, payload[64:64+700]) {

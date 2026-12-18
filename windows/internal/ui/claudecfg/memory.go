@@ -361,13 +361,7 @@ func (p *Page) documentPage() {
 func (p *Page) documentTitleActions() {
 	s := &p.doc
 	wrapped := p.wrapLines()
-	wrapLabel := locales.ChatWrapLines()
-	if wrapped {
-		wrapLabel = locales.ChatUnwrapLines()
-	}
-	widget.ToggleIconButton(widget.IconWrapText, wrapLabel, wrapped).Disabled(s.loading).OnClick(viewstate.Action(func() {
-		p.setWrapLines(!wrapped)
-	}))
+	widget.WrapLinesButton(wrapped, p.setWrapLines).Disabled(s.loading)
 	widget.CopyIconButton(&s.copiedAt, locales.ChatCopyAll(), func() string { return s.draft }).
 		Disabled(viewstate.Bind(func() bool { return s.loading || s.draft == "" }))
 	ui.Show(viewstate.Bind(func() bool { return s.doc.deletable }), func() {

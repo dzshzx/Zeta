@@ -34,6 +34,7 @@ import (
 
 const (
 	filePreviewReadTimeout = 30 * time.Second
+	textPreviewBytes       = 512 << 10 // 文本类预览最多读这么多
 	fileDownloadTimeout    = 30 * time.Minute
 	mediaStreamThreshold   = 4 << 20
 	maxMediaPreviewBytes   = 256 << 20
@@ -74,15 +75,13 @@ type webPreview struct {
 
 	raw       []byte
 	mediaPath string
-	mediaMime string
 	source    string
 	mode      int  // 0: 渲染预览，1: 源码（仅 HTML）
 	allowExt  bool // 允许加载外部资源（仅 HTML 预览模式）
 	copiedAt  time.Time
 
-	sess    *previewSession
-	webErr  error
-	unavail bool
+	sess   *previewSession
+	webErr error // sess 为空时是预览组件起不来，否则是页面加载失败
 
 	round      uint64
 	busy       bool
@@ -295,10 +294,7 @@ func (a *Page) probeFile(p *chatPane, tab *workspaceTab, filePath string, startL
 				if tab == nil {
 					return true
 				}
-				active := p.ws.current() == tab && p.ws.visible()
-				tab.preview = true
-				a.workspaceClose(p, tab.id)
-				return active
+				return a.dropFileTab(p, tab)
 			}
 			switch {
 			case err != nil:
@@ -367,18 +363,14 @@ func (a *Page) newDocRenderer(p *chatPane) *chatview.Document {
 		if p == nil || p.list == nil || len(png) == 0 {
 			return
 		}
-		if a.run != nil && a.post != nil {
-			a.async(func() func() {
-				im := inlineImageItem(previewContentKey(name, png), name, png)
-				return func() {
-					if p == a.pane {
-						a.openImages(p.list, []items.Image{im}, 0)
-					}
+		a.async(func() func() {
+			im := inlineImageItem(previewContentKey(name, png), name, png)
+			return func() {
+				if p == a.pane {
+					a.openImages(p.list, []items.Image{im}, 0)
 				}
-			})
-			return
-		}
-		a.openImages(p.list, []items.Image{inlineImageItem(previewContentKey(name, png), name, png)}, 0)
+			}
+		})
 	}
 	md.OnOpenConversation = func(id string) {
 		a.openConversationLink(p, id)
@@ -729,20 +721,14 @@ func (a *Page) openDocImage(p *chatPane, docPath string, versions map[string]str
 	ver := lookupDocImageVersion(versions, target, rawURL)
 	if p.src != nil && a.docImages != nil {
 		if cached, ok := a.docImages.get(docImageCacheKey{backend: p.src.Backend, target: target, version: ver}); ok && len(cached.data) > 0 {
-			key := cached.contentKey
-			data := cached.data
-			if a.run != nil && a.post != nil {
-				a.async(func() func() {
-					im := inlineImageItem(key, target, data)
-					return func() {
-						if p == a.pane {
-							a.openImages(p.list, []items.Image{im}, 0)
-						}
+			a.async(func() func() {
+				im := inlineImageItem(cached.contentKey, target, cached.data)
+				return func() {
+					if p == a.pane {
+						a.openImages(p.list, []items.Image{im}, 0)
 					}
-				})
-				return
-			}
-			a.openImages(p.list, []items.Image{inlineImageItem(key, target, data)}, 0)
+				}
+			})
 			return
 		}
 	}
@@ -794,13 +780,12 @@ func (a *Page) openWebPreview(p *chatPane, tab *workspaceTab, fileKind string, n
 		return
 	}
 	wp := &webPreview{
-		kind:      kind,
-		name:      name,
-		path:      remotePath,
-		size:      size,
-		backend:   p.src.Backend,
-		mediaMime: sessionproto.MimeByExt(name),
-		loading:   true,
+		kind:    kind,
+		name:    name,
+		path:    remotePath,
+		size:    size,
+		backend: p.src.Backend,
+		loading: true,
 	}
 	if tab != nil && tab.top().doc != nil && startLine == 0 {
 		startLine, endLine = tab.top().doc.code.line, tab.top().doc.code.endLine
@@ -830,7 +815,6 @@ func (a *Page) loadWebPreview(p *chatPane, wp *webPreview) {
 	wp.loading = true
 	wp.failed = nil
 	wp.webErr = nil
-	wp.unavail = false
 
 	backend := wp.backend
 	if backend == "" && p.src != nil {
@@ -844,13 +828,18 @@ func (a *Page) loadWebPreview(p *chatPane, wp *webPreview) {
 	size := wp.size
 	isMedia := kind == previewKindAudio || kind == previewKindVideo
 	tempStore := a.tempFiles
+	// HTML 片段在后台包装，深浅色须先在界面线程取好；其余种类启动预览时再取。
+	var dark bool
+	if kind == previewKindHTML {
+		dark = widget.Of().Dark
+	}
 
 	a.async(func() func() {
 		defer loadCancel()
 		var data []byte
 		var mediaPath string
 		var err error
-		if isMedia && size > mediaStreamThreshold && tempStore != nil {
+		if isMedia && size > mediaStreamThreshold {
 			var dst string
 			dst, err = tempStore.PrepareTempPath("media:"+backend+":"+remotePath, name)
 			if err == nil {
@@ -870,16 +859,19 @@ func (a *Page) loadWebPreview(p *chatPane, wp *webPreview) {
 			data, err = files.ReadBytes(ctx, remotePath, limit)
 			cancel()
 		}
+		doc := previewDocument{kind: kind, remotePath: remotePath, fileName: name, data: data, mediaPath: mediaPath, dark: dark}
 		var source string
 		if err == nil && kind == previewKindHTML {
 			source = string(data)
+			doc.data = []byte(sessionproto.WrapHTMLFragment(source, dark))
+			doc.fetch = files.HTMLAssets(remotePath).ReadBytes
 		}
 		return func() {
 			if wp.round != round {
 				return
 			}
 			wp.loadCancel = nil
-			if !paneHasSubpage(p, func(s subpage) bool { return s.web != nil && s.web == wp }) {
+			if !paneHasSubpage(p, subpage{web: wp}) {
 				return
 			}
 			wp.loading = false
@@ -893,28 +885,16 @@ func (a *Page) loadWebPreview(p *chatPane, wp *webPreview) {
 				wp.size = int64(len(data))
 			}
 			wp.source = source
-			dark := widget.Of().Dark
-			doc := previewDocument{
-				kind:       kind,
-				remotePath: remotePath,
-				fileName:   name,
-				data:       data,
-				mediaPath:  mediaPath,
-				mediaMime:  wp.mediaMime,
-				dark:       dark,
-			}
-			if kind == previewKindHTML {
-				doc.data = []byte(sessionproto.WrapHTMLFragment(source, dark))
-				doc.fetch = files.HTMLAssets(remotePath).ReadBytes
+			if kind != previewKindHTML {
+				doc.dark = widget.Of().Dark
 			}
 			wp.sess, wp.webErr = a.startPreview(doc, wp.allowExt, func(loadErr error) {
 				a.post(func() {
-					if wp.round == round && paneHasSubpage(p, func(s subpage) bool { return s.web != nil && s.web == wp }) {
+					if wp.round == round && paneHasSubpage(p, subpage{web: wp}) {
 						wp.webErr = loadErr
 					}
 				})
 			})
-			wp.unavail = wp.webErr != nil
 		}
 	})
 }
@@ -939,17 +919,13 @@ func (wp *webPreview) close() {
 }
 
 func (a *Page) webPreviewPage(p *chatPane, wp *webPreview) {
-	tab := p.subpageTab(func(s subpage) bool { return s.web != nil && s.web == wp })
+	tab := p.subpageTab(subpage{web: wp})
 	wrapped := a.wrapLines()
 
 	subtitle := ""
 	if wp.kind == previewKindPDF || wp.kind == previewKindAudio || wp.kind == previewKindVideo {
-		sz := wp.size
-		if sz <= 0 && len(wp.raw) > 0 {
-			sz = int64(len(wp.raw))
-		}
-		if sz > 0 {
-			subtitle = attach.FormatBytes(sz)
+		if wp.size > 0 {
+			subtitle = attach.FormatBytes(wp.size)
 		}
 	}
 
@@ -971,14 +947,7 @@ func (a *Page) webPreviewPage(p *chatPane, wp *webPreview) {
 						})
 					})
 				} else {
-					wrapLabel := locales.ChatWrapLines()
-					if wrapped {
-						wrapLabel = locales.ChatUnwrapLines()
-					}
-					widget.ToggleIconButton(widget.IconWrapText, wrapLabel, wrapped).OnClick(viewstate.Action(func() {
-						wrapped = !wrapped
-						a.setWrapLines(wrapped)
-					}))
+					widget.WrapLinesButton(wrapped, a.setWrapLines)
 					widget.CopyIconButton(&wp.copiedAt, locales.ChatCopyAll(), func() string { return wp.source })
 				}
 			}
@@ -1030,7 +999,7 @@ func (a *Page) webPreviewFallback(p *chatPane, wp *webPreview) {
 	k := widget.Of()
 	title := locales.PreviewWebViewUnavailableTitle()
 	detail := locales.PreviewWebViewUnavailableSummary()
-	if !wp.unavail && wp.webErr != nil {
+	if wp.sess != nil && wp.webErr != nil {
 		title = locales.PreviewWebViewLoadFailed(clientlocales.ErrorText(wp.webErr))
 	}
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(32), style.Gap(16)).Children(func() {
@@ -1070,7 +1039,7 @@ func (a *Page) saveWebPreviewToLocal(p *chatPane, wp *webPreview) {
 		return
 	}
 	if wp.path != "" {
-		a.downloadRemoteFile(p, wp.name, wp.path, wp.size)
+		a.downloadRemoteFile(p, wp.name, wp.path)
 	}
 }
 
@@ -1080,33 +1049,8 @@ func copyFileAtomic(srcPath, dstPath string) error {
 		return err
 	}
 	defer in.Close()
-	dir := filepath.Dir(dstPath)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".zeta-save-*.part")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	keep := false
-	defer func() {
-		if !keep {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if _, err := io.Copy(tmp, in); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, dstPath); err != nil {
-		return err
-	}
-	keep = true
-	return nil
+	_, err = hub.WriteFileAtomic(dstPath, func(w io.Writer) (int64, error) { return io.Copy(w, in) })
+	return err
 }
 
 func (a *Page) saveBytesToLocal(name string, data []byte, busy *bool) {
@@ -1239,10 +1183,8 @@ func (a *Page) openWebPreviewDefault(wp *webPreview) {
 		var err error
 		if mediaPath != "" {
 			tempPath = mediaPath
-		} else if imgs != nil {
-			tempPath, err = imgs.Temp(previewContentKey(name, raw), name, func() ([]byte, error) { return raw, nil })
 		} else {
-			tempPath, err = writeAtomicTempFile(name, raw)
+			tempPath, err = imgs.Temp(previewContentKey(name, raw), name, func() ([]byte, error) { return raw, nil })
 		}
 		if err == nil {
 			err = sys.OpenPath(tempPath)
@@ -1254,24 +1196,6 @@ func (a *Page) openWebPreviewDefault(wp *webPreview) {
 			}
 		})
 	})
-}
-
-func writeAtomicTempFile(name string, data []byte) (string, error) {
-	dir, err := os.MkdirTemp("", "zeta-preview-*")
-	if err != nil {
-		return "", err
-	}
-	dst := filepath.Join(dir, safeSaveFileName(name))
-	tmp := dst + ".part"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		_ = os.Remove(tmp)
-		return "", err
-	}
-	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.Remove(tmp)
-		return "", err
-	}
-	return dst, nil
 }
 
 func (a *Page) openDownloadConfirm(p *chatPane, name, remotePath, mime string, size int64, tooLarge bool) {
@@ -1323,7 +1247,7 @@ func (a *Page) downloadDialog(p *chatPane) {
 			a.downloadArchiveEntryFile(p, "", dc.archivePath, dc.entryPath, dc.name, dc.size)
 			return
 		}
-		a.downloadRemoteFile(p, dc.name, dc.path, dc.size)
+		a.downloadRemoteFile(p, dc.name, dc.path)
 	}
 
 	widget.Dialog(&open, func() {
@@ -1378,18 +1302,8 @@ func (a *Page) openRemoteFileDirect(p *chatPane, dc *downloadConfirm) {
 			Title:   locales.PreviewOpeningFile(safeName),
 			Timeout: -1,
 		})
-		var localPath string
-		var err error
 		key := fmt.Sprintf("open:%s:%s:%s:%d", backend, remotePath, entryPath, dc.size)
-		if tempStore != nil {
-			localPath, err = tempStore.PrepareTempPath(key, safeName)
-		} else {
-			var dir string
-			dir, err = os.MkdirTemp("", "zeta-open-*")
-			if err == nil {
-				localPath = filepath.Join(dir, safeName)
-			}
-		}
+		localPath, err := tempStore.PrepareTempPath(key, safeName)
 		if err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), fileDownloadTimeout)
 			if archivePath != "" && entryPath != "" {
@@ -1472,25 +1386,19 @@ func (a *Page) downloadToLocal(p *chatPane, backend, name, errTarget, toastID st
 			Timeout: -1,
 		})
 
-		var mu sync.Mutex
+		// 每次更新都会让整窗重新求值，只按时间限流。
 		var lastAt time.Time
-		var lastBytes int64
 		progress := func(done int64) {
 			now := time.Now()
-			mu.Lock()
-			shouldUpdate := done > 0 && (now.Sub(lastAt) >= 150*time.Millisecond || done-lastBytes >= 256<<10)
-			if shouldUpdate {
-				lastAt = now
-				lastBytes = done
+			if done <= 0 || now.Sub(lastAt) < 150*time.Millisecond {
+				return
 			}
-			mu.Unlock()
-			if shouldUpdate {
-				a.enqueueToast(ui.Toast{
-					ID:      toastID,
-					Title:   locales.PreviewDownloadingProgress(safeName, attach.FormatBytes(done)),
-					Timeout: -1,
-				})
-			}
+			lastAt = now
+			a.enqueueToast(ui.Toast{
+				ID:      toastID,
+				Title:   locales.PreviewDownloadingProgress(safeName, attach.FormatBytes(done)),
+				Timeout: -1,
+			})
 		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), fileDownloadTimeout)
@@ -1517,7 +1425,7 @@ func (a *Page) downloadToLocal(p *chatPane, backend, name, errTarget, toastID st
 	})
 }
 
-func (a *Page) downloadRemoteFile(p *chatPane, name, remotePath string, size int64) {
+func (a *Page) downloadRemoteFile(p *chatPane, name, remotePath string) {
 	if remotePath == "" {
 		return
 	}

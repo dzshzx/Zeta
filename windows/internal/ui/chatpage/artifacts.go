@@ -92,87 +92,59 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 	d.table = nil
 	d.code.state = nil
 
+	name := d.name
+	var fetch func(context.Context) (content coreapi.ArtifactContent, binary bool, err error)
 	if d.byFile {
 		if a.hub == nil {
 			return
 		}
-		backend := d.backend
-		if backend == "" && p.src != nil {
-			backend = p.src.Backend
-			d.backend = backend
+		if d.backend == "" && p.src != nil {
+			d.backend = p.src.Backend
 		}
-		files := a.hub.FileClient(backend)
-		remotePath := d.path
-		kind := d.kind
-		docName := d.name
-		a.run(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			got, err := files.ReadText(ctx, remotePath, 512<<10)
-			cancel()
-			docKind := kind
-			if docKind == "" {
-				docKind = coreapi.ArtifactText
-			}
-			var table *csvTable
-			if err == nil && !got.Binary && docKind == coreapi.ArtifactCSV {
-				table = parseCSVTable(docName, got.Text)
-			}
-			a.post(func() {
-				if d.round != round || !paneHasSubpage(p, func(s subpage) bool { return s.doc != nil && s.doc == d }) {
-					return
-				}
-				if err != nil {
-					d.failed = err
-					return
-				}
-				if got.Binary {
-					a.binaryDocument(p, d, got.Size)
-					return
-				}
-				c := coreapi.ArtifactContent{
-					Kind:      docKind,
-					Path:      remotePath,
-					Size:      got.Size,
-					Truncated: got.Truncated,
-					Content:   got.Text,
-				}
-				d.content = &c
-				d.table = table
-			})
-		})
-		return
+		files := a.hub.FileClient(d.backend)
+		remotePath, kind := d.path, cmp.Or(d.kind, coreapi.ArtifactText)
+		fetch = func(ctx context.Context) (coreapi.ArtifactContent, bool, error) {
+			got, err := files.ReadText(ctx, remotePath, textPreviewBytes)
+			return coreapi.ArtifactContent{Kind: kind, Path: remotePath, Size: got.Size, Truncated: got.Truncated, Content: got.Text}, got.Binary, err
+		}
+	} else {
+		if p.src == nil || p.src.Conv == nil {
+			return
+		}
+		conv := p.src.Conv
+		fetch = func(ctx context.Context) (coreapi.ArtifactContent, bool, error) {
+			got, err := conv.ReadArtifact(ctx, name)
+			return got, false, err
+		}
 	}
-
-	if p.src == nil || p.src.Conv == nil {
-		return
-	}
-	conv := p.src.Conv
-	name := d.name
-	a.run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		got, err := conv.ReadArtifact(ctx, name)
+	a.async(func() func() {
+		ctx, cancel := context.WithTimeout(context.Background(), filePreviewReadTimeout)
+		got, binary, err := fetch(ctx)
 		cancel()
 		var table *csvTable
-		if err == nil && got.Kind == coreapi.ArtifactCSV {
+		if err == nil && !binary && got.Kind == coreapi.ArtifactCSV {
 			table = parseCSVTable(cmp.Or(got.Name, name), got.Content)
 		}
-		a.post(func() {
-			if d.round != round || !paneHasSubpage(p, func(s subpage) bool { return s.doc != nil && s.doc == d }) {
+		return func() {
+			if d.round != round || !paneHasSubpage(p, subpage{doc: d}) {
 				return
 			}
 			if err != nil {
 				d.failed = err
 				return
 			}
-			d.content = &got
-			d.table = table
+			if binary {
+				a.binaryDocument(p, d, got.Size)
+				return
+			}
+			d.content, d.table = &got, table
 			if d.path == "" {
 				d.path = got.Path
 			}
-			if tab := p.subpageTab(func(s subpage) bool { return s.doc != nil && s.doc == d }); tab != nil && tab.path == "" && d.path != "" {
+			if tab := p.subpageTab(subpage{doc: d}); tab != nil && tab.path == "" && d.path != "" {
 				a.resolveArtifactTab(p, tab, d.path)
 			}
-		})
+		}
 	})
 }
 
@@ -434,7 +406,7 @@ func (a *Page) artifactOthers(p *chatPane, others []coreapi.ArtifactInfo) {
 }
 
 func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
-	tab := p.subpageTab(func(s subpage) bool { return s.doc != nil && s.doc == d })
+	tab := p.subpageTab(subpage{doc: d})
 	wrapped := a.wrapLines()
 	isCSV := d.content != nil && d.content.Kind == coreapi.ArtifactCSV
 	subtitle := ""
@@ -454,14 +426,7 @@ func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
 			}
 			if d.content != nil {
 				if !isCSV || d.mode == 1 || d.code.line > 0 {
-					wrapLabel := locales.ChatWrapLines()
-					if wrapped {
-						wrapLabel = locales.ChatUnwrapLines()
-					}
-					widget.ToggleIconButton(widget.IconWrapText, wrapLabel, wrapped).OnClick(viewstate.Action(func() {
-						wrapped = !wrapped
-						a.setWrapLines(wrapped)
-					}))
+					widget.WrapLinesButton(wrapped, a.setWrapLines)
 				}
 				widget.CopyIconButton(&d.copiedAt, locales.ChatCopyAll(), func() string { return d.content.Content })
 				widget.IconButton(widget.IconDownload, locales.PreviewSaveToLocal()).Disabled(d.saving).
