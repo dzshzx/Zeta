@@ -115,8 +115,21 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         assertEquals("动画报过了：时限不再响", before, warnings(FALLBACK).size)
     }
 
+    @Test
+    fun failedWindowRemovalIsLogged() {
+        val before = warnings(REMOVE_FAILED).size
+        callPhone()
+        app.getSystemService(WindowManager::class.java)
+            .removeViewImmediate(capsuleWindows().single())
+        OverlayHost.detach()
+        val logged = warnings(REMOVE_FAILED).drop(before)
+        assertEquals("系统里移不掉要留下记录", 1, logged.size)
+        assertTrue(logged.single(), "ZetaCapsule" in logged.single())
+    }
+
     private companion object {
         const val CLIENT = "workstation"
         const val FALLBACK = "退场动画没有回报"
+        const val REMOVE_FAILED = "移除悬浮窗口"
     }
 }

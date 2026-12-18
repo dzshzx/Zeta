@@ -27,6 +27,8 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.ui.app.ZetaWindowRoot
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 
@@ -105,6 +107,7 @@ internal class OverlayWindow(
         attached = false
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
         runCatching { windowManager.removeViewImmediate(view) }
+            .onFailure { DiagLog.warn(DiagTopic.Phone, "移除悬浮窗口 ${params.title} 失败：$it") }
     }
 
     /** 不再使用：移除窗口、结束生命周期。 */
