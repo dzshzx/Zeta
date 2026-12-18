@@ -136,6 +136,44 @@ class AgentDisplayWakeTest {
     }
 
     @Test
+    fun idleCheckComesBackWhileBusyAndSleepsOnceDone() {
+        val display = FakeAgentDisplay(displayId = 13)
+        createDisplayAction = { display }
+        val slot = newSlot(idleSleepMs = 10_000L)
+        synchronized(lock) { slot.ensure { "没了" } }
+        slot.lastUse = now
+
+        slot.onTurnEnded()
+        busy = true
+        repeat(2) {
+            now += 10_000L
+            main.runAllDelayed()
+            assertEquals("还忙着：没睡，过一阵再看", 0, display.sleepCalls)
+            assertEquals(listOf(10_000L), main.delayed.map { it.delayMs })
+        }
+
+        busy = false
+        now += 10_000L
+        main.runAllDelayed()
+        joinThreadsNamed("zeta-phone-idle")
+        assertTrue("忙完以后没有新一轮也睡下", display.asleep.value)
+        assertTrue("睡下就不再看", main.delayed.isEmpty())
+    }
+
+    @Test
+    fun idleCheckStopsOnceTheScreenIsReleased() {
+        createDisplayAction = { FakeAgentDisplay(displayId = 14) }
+        val slot = newSlot()
+        synchronized(lock) { slot.ensure { "没了" } }
+        busy = true
+        slot.onTurnEnded()
+        assertEquals(1, main.delayed.size)
+        synchronized(lock) { slot.release() }
+        main.runAllDelayed()
+        assertTrue(main.delayed.isEmpty())
+    }
+
+    @Test
     fun sleepIfIdleSkipsBusyAndSleepsIdleDisplay() {
         val display = FakeAgentDisplay(displayId = 12)
         createDisplayAction = { display }

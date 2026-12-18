@@ -53,6 +53,7 @@ class HubPhoneBridgeTest {
         val handled = CopyOnWriteArrayList<Pair<String, String>>()
         val replies = CopyOnWriteArrayList<String>()
         var cancelled = 0
+        var detached = 0
 
         override fun handle(message: JsonObject, harness: String): JsonObject {
             val method = message.str("method").orEmpty()
@@ -75,7 +76,9 @@ class HubPhoneBridgeTest {
 
         override fun onTurnEnded() = Unit
 
-        override fun detach() = Unit
+        override fun detach() {
+            detached++
+        }
     }
 
     private class RecordingRegistry(
@@ -323,6 +326,54 @@ class HubPhoneBridgeTest {
             bridgedSession.replies == listOf("msg-123") &&
                 bridgedSession.cancelled == 1 &&
                 registry.closed == listOf("term-9" to "r-2")
+        }
+    }
+
+    @Test
+    fun closedConversationLetsGoOfItsPhoneOnce() {
+        val session = RecordingSession()
+        val rt =
+            testRuntime(
+                app = app,
+                transport = InMemoryHubTransport(),
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+                phoneRegistry =
+                    object : PhoneRegistry {
+                        override fun phoneFor(key: String, backend: String): PhoneSession = session
+
+                        override fun rekey(phone: PhoneSession, from: String, to: String) = Unit
+
+                        override fun prune(ids: Set<String>) = Unit
+                    },
+            )
+        try {
+            val conv = rt.conversations.current
+            val closed = CopyOnWriteArrayList<String>()
+            val bridge =
+                HubPhoneBridge(
+                    phoneToolsEnabled = { true },
+                    phoneRegistry = null,
+                    main = MainHandler(),
+                    resolveConversation = { conv.takeIf { closed.isEmpty() } },
+                    sendMcpReply = { _, _, _ -> },
+                    onConvClosed = { closed += it },
+                )
+
+            for (type in listOf("conv_closed", "phone_cleanup")) {
+                val event =
+                    HubEvent(
+                        type = type,
+                        convId = "c-1",
+                        backend = "r-1",
+                        raw = JsonObject(emptyMap()),
+                    )
+                assertTrue(bridge.handleEvent(event))
+            }
+            awaitMain(5_000L) { closed.size == 2 }
+            assertEquals(1, session.detached)
+        } finally {
+            rt.host.shutdown()
         }
     }
 

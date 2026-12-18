@@ -310,9 +310,7 @@ internal class HubPhoneBridge(
 
     private fun closeOnMain(event: HubEvent, prune: Boolean) {
         main.post {
-            val conv = resolveConversation(event)
-            conv?.phoneSession?.detach()
-            conv?.applyHubClosed()
+            resolveConversation(event)?.applyHubClosed()
             if (event.convId.isNotEmpty()) onConvClosed(event.convId)
             if (prune) phoneRegistry?.prune()
         }
