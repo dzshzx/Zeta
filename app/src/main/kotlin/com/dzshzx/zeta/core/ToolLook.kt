@@ -27,6 +27,10 @@ data class ToolLook(
     val phoneArgs: JsonObject? = null,
     /** 读写文件工具操作的文件路径（Read、Write、Edit、MultiEdit 等），别的不填。 */
     val path: String = "",
+    /** 属于哪类操作（read、search、run……），时间轴按它合并相邻的同类步骤；不参与合并的为空。 */
+    val act: String = "",
+    /** 标题后面的一小段灰字：命令有说明时是命令本身。 */
+    val hint: String = "",
     /** 核心是否保存着该步骤/确认的展开详情文本，点开时按 `conv.tool_detail` 懒加载。 */
     val hasDetail: Boolean = false,
     val resultInDetail: Boolean = false,
@@ -53,6 +57,8 @@ data class ToolLook(
                 phoneTool = o.str("phone_tool").orEmpty(),
                 phoneArgs = o.obj("phone_args"),
                 path = o.str("path").orEmpty(),
+                act = o.str("act").orEmpty(),
+                hint = o.str("hint").orEmpty(),
                 hasDetail = o.bool("has_detail") == true,
                 resultInDetail = o.bool("result_in_detail") == true,
                 detailVer = o.str("detail_ver").orEmpty(),

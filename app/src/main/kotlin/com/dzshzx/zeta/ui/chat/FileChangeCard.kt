@@ -82,8 +82,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private const val PreviewLines = 12
-
 private const val MaxShownLines = 1500
 
 private const val MaxLineChars = 400
@@ -167,22 +165,33 @@ internal fun FilePathBar(
 }
 
 @Composable
-fun FileEditStepRow(step: ToolStep, diff: FileDiff) {
-    var open by rememberSaveable(step.id) { mutableStateOf(false) }
+internal fun FileEditStepRow(
+    step: ToolStep,
+    diff: FileDiff,
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
+    place: StepPlace,
+    headerModifier: Modifier,
+) {
     FoldBlock(
         open = open,
+        bodyStart = place.bodyStart,
         header = {
             CopyPathMenu(path = step.filePath) {
                 FoldHeaderRow(
-                    icon = step.look.iconVector(),
-                    title = step.titleSaid(),
+                    icon = step.look.iconVector().takeIf { place != StepPlace.Nested },
+                    title = place.stepTitle(step.titleSaid(), step.filePath),
                     expanded = open,
-                    onClick = { open = !open },
+                    onClick = { onOpenChange(!open) },
+                    modifier = headerModifier,
                     level = FoldHeaderLevel.Step,
                     active = step.running,
+                    hint = place.stepHint(step),
+                    titleColor = place.titleColor(step),
+                    iconTint = place.iconTint(step),
                 ) {
-                    ChangeCounts(diff, Modifier.padding(start = 8.dp))
-                    StepElapsedLabel(step)
+                    ChangeCounts(diff.added, diff.removed, Modifier.padding(start = 8.dp))
+                    ToolStatusTrail(step, place)
                 }
             }
         },
@@ -207,7 +216,7 @@ fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
     }
     if (changes.isEmpty()) return
     Column(
-        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         changes.take(CollapsedCards).forEachIndexed { index, (step, diff, images) ->
@@ -234,20 +243,19 @@ fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
 }
 
 @Composable
-private fun ChangeCounts(diff: FileDiff, modifier: Modifier = Modifier) {
+internal fun ChangeCounts(added: Int, removed: Int, modifier: Modifier = Modifier) {
     val palette = rememberDiffPalette()
     val style = MiuixTheme.textStyles.footnote1.copy(fontFamily = MonoFont, fontSize = 11.5.sp)
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        if (diff.added > 0 || diff.removed == 0)
-            Text("+${diff.added}", style = style, color = palette.added)
-        if (diff.added > 0 && diff.removed > 0) Spacer(Modifier.width(5.dp))
-        if (diff.removed > 0) Text("−${diff.removed}", style = style, color = palette.removed)
+        if (added > 0 || removed == 0) Text("+$added", style = style, color = palette.added)
+        if (added > 0 && removed > 0) Spacer(Modifier.width(5.dp))
+        if (removed > 0) Text("−$removed", style = style, color = palette.removed)
     }
 }
 
 /**
- * 一处文件改动的红绿对比：行号、增删记号、内容；长的先只露前 [PreviewLines] 行。 [header] 时是工作组折叠时露出的卡片：顶上一行文件名和增删行数，
- * 点它展开或收起对比，默认收成这一行；不带 [header] 的在时间线里，标题行已经管着收起展开。
+ * 一处文件改动的红绿对比：行号、增删记号、内容；长的只露头尾几行（[previewHunks]），点「查看全部」进整页（[DiffPreviewPage]），没有整页可用的地方（数字助理浮窗）在原位展开。
+ * [header] 时是工作组折叠时露出的卡片：顶上一行文件名和增删行数， 点它展开或收起对比，默认收成这一行；不带 [header] 的在时间线里，标题行已经管着收起展开。
  */
 @Composable
 fun FileChangeCard(
@@ -333,36 +341,37 @@ private fun DeferredDiffNote(loading: Boolean) {
 @Composable
 private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -> Unit) {
     val palette = rememberDiffPalette()
-    val long = diff.lineCount > PreviewLines
-    val limit =
-        when {
-            !long -> diff.lineCount
-            expanded -> MaxShownLines
-            else -> PreviewLines
+    val page = LocalFilePreviewHost.current
+    val long = diff.lineCount > PREVIEW_MAX
+    val inPlace = expanded && page == null
+    val preview =
+        remember(diff, inPlace) {
+            if (inPlace) DiffPreview(cutHunks(diff.hunks, 0, MaxShownLines), emptyList(), 0)
+            else previewHunks(diff.hunks)
         }
-    val shown = remember(diff, limit) { takeLines(diff.hunks, limit) }
     val numberWidth = remember(diff) { numberWidth(diff) }
+    val showAll = { if (page != null) page.openDiff = diff else onToggleExpanded() }
     if (diff.hunks.isEmpty()) NoLinesNote(diff)
-    HunkList(shown, diff.numbered, numberWidth, palette)
-    val hidden = diff.lineCount - shown.sumOf { it.lines.size }
+    HunkList(preview, diff.numbered, numberWidth, palette, showAll)
+    val hidden = diff.lineCount - MaxShownLines
     if (long) {
         FoldToggleRow(
             text =
                 when {
-                    !expanded -> Strings.chatShowAllChanges(diff.lineCount)
+                    !inPlace -> Strings.chatShowAllChanges(diff.lineCount)
                     hidden > 0 -> Strings.chatCollapseHidden(hidden)
                     else -> Strings.chatCollapse()
                 },
-            expanded = expanded,
+            expanded = inPlace,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
-            onToggle = onToggleExpanded,
+            onToggle = showAll,
         )
     }
     if (diff.truncated) TruncatedNote()
 }
 
 @Composable
-private fun TruncatedNote() {
+internal fun TruncatedNote() {
     SmallNote(
         Strings.chatDiffClipped(),
         Modifier.padding(horizontal = 10.dp).padding(bottom = 8.dp),
@@ -384,14 +393,29 @@ private fun NoLinesNote(diff: FileDiff) {
 
 @Composable
 private fun HunkList(
-    shown: List<DiffHunk>,
+    preview: DiffPreview,
     numbered: Boolean,
     numberWidth: Int,
     palette: DiffPalette,
+    onShowAll: () -> Unit,
 ) {
     TextSelectionContainer(Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            shown.forEachIndexed { index, hunk ->
+            preview.head.forEachIndexed { index, hunk ->
+                if (index > 0) HunkGap(palette)
+                HunkText(hunk.lines, numbered, numberWidth, palette)
+            }
+            if (preview.omitted > 0) {
+                HunkGap(
+                    palette,
+                    Strings.chatOmittedLines(preview.omitted),
+                    Modifier.clickable(
+                        onClickLabel = Strings.chatExpand(),
+                        onClick = onShowAll,
+                    ),
+                )
+            }
+            preview.tail.forEachIndexed { index, hunk ->
                 if (index > 0) HunkGap(palette)
                 HunkText(hunk.lines, numbered, numberWidth, palette)
             }
@@ -447,13 +471,13 @@ private fun FileChangeHeader(diff: FileDiff, open: Boolean, onToggle: () -> Unit
                 }
             }
             Spacer(Modifier.width(8.dp))
-            ChangeCounts(diff)
+            ChangeCounts(diff.added, diff.removed)
             Chevron(open)
         }
     }
 }
 
-private fun kindLabel(diff: FileDiff): String? =
+internal fun kindLabel(diff: FileDiff): String? =
     when {
         diff.created -> Strings.chatNewFile()
         diff.overwrite -> Strings.chatRewritten()
@@ -462,11 +486,12 @@ private fun kindLabel(diff: FileDiff): String? =
     }
 
 @Composable
-private fun HunkGap(palette: DiffPalette) {
+internal fun HunkGap(palette: DiffPalette, text: String = "⋯", modifier: Modifier = Modifier) {
     DisableSelection {
         Box(
             modifier =
-                Modifier.fillMaxWidth()
+                modifier
+                    .fillMaxWidth()
                     .padding(vertical = 2.dp)
                     .heightIn(min = 18.dp)
                     .background(palette.gap)
@@ -474,7 +499,7 @@ private fun HunkGap(palette: DiffPalette) {
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
-                text = "⋯",
+                text = text,
                 style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
                 color = palette.number,
                 modifier = Modifier.padding(start = 10.dp),
@@ -484,15 +509,22 @@ private fun HunkGap(palette: DiffPalette) {
 }
 
 @Composable
+internal fun rememberDiffTextStyle(): TextStyle = remember {
+    monoTextStyle(fontSize = 11.5.sp, lineHeight = 17.sp)
+}
+
+@Composable
 private fun HunkText(
     lines: List<DiffLine>,
     numbered: Boolean,
     numberWidth: Int,
     palette: DiffPalette,
 ) {
-    val style = remember { monoTextStyle(fontSize = 11.5.sp, lineHeight = 17.sp) }
+    val style = rememberDiffTextStyle()
     if (LocalWrapLines.current) {
-        WrappedHunkText(lines, numbered, numberWidth, palette, style)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            lines.forEach { DiffLineRow(it, numbered, numberWidth, palette, style) }
+        }
         return
     }
     val gutter =
@@ -528,41 +560,38 @@ private fun HunkText(
     }
 }
 
+/** 对比里单独成行的一行：整行铺底色，长的按 [wrap] 折行。 */
 @Composable
-private fun WrappedHunkText(
-    lines: List<DiffLine>,
+internal fun DiffLineRow(
+    line: DiffLine,
     numbered: Boolean,
     numberWidth: Int,
     palette: DiffPalette,
     style: TextStyle,
+    modifier: Modifier = Modifier,
+    wrap: Boolean = true,
+    maxChars: Int = MaxLineChars,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        lines.forEach { line ->
-            val bg =
-                when (line.kind) {
-                    DiffKind.Added -> palette.addedBackground
-                    DiffKind.Removed -> palette.removedBackground
-                    DiffKind.Context -> null
-                }
-            val gutter =
-                remember(line, numbered, numberWidth, palette) {
-                    gutterLine(line, numbered, numberWidth, palette)
-                }
-            val text = remember(line.text) { displayLine(line.text) }
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth().let { if (bg != null) it.background(bg) else it },
-            ) {
-                Gutter(gutter, style, palette, Modifier.alignByBaseline())
-                SelectableText(
-                    text = text,
-                    style = style,
-                    color = palette.text,
-                    softWrap = true,
-                    modifier = Modifier.alignByBaseline().weight(1f).padding(end = 10.dp),
-                )
-            }
+    val bg =
+        when (line.kind) {
+            DiffKind.Added -> palette.addedBackground
+            DiffKind.Removed -> palette.removedBackground
+            DiffKind.Context -> null
         }
+    val gutter =
+        remember(line, numbered, numberWidth, palette) {
+            buildAnnotatedString { appendGutterLine(line, numbered, numberWidth, palette) }
+        }
+    val text = remember(line.text, maxChars) { displayLine(line.text, maxChars) }
+    Row(modifier = modifier.fillMaxWidth().let { if (bg != null) it.background(bg) else it }) {
+        Gutter(gutter, style, palette, Modifier.alignByBaseline())
+        SelectableText(
+            text = text,
+            style = style,
+            color = palette.text,
+            softWrap = wrap,
+            modifier = Modifier.alignByBaseline().weight(1f).padding(end = 10.dp),
+        )
     }
 }
 
@@ -584,13 +613,6 @@ private fun Gutter(
         )
     }
 }
-
-private fun gutterLine(
-    line: DiffLine,
-    numbered: Boolean,
-    numberWidth: Int,
-    palette: DiffPalette,
-): AnnotatedString = buildAnnotatedString { appendGutterLine(line, numbered, numberWidth, palette) }
 
 private fun gutterText(
     lines: List<DiffLine>,
@@ -646,29 +668,18 @@ private fun DrawScope.drawLineBackgrounds(
     }
 }
 
-private fun displayLine(text: String): String {
+internal fun displayLine(text: String, limit: Int = MaxLineChars): String {
     val clean = text.replace("\t", "    ").replace("\r", "").replace(' ', ' ').replace(' ', ' ')
-    return if (clean.length > MaxLineChars) clean.take(MaxLineChars) + " …" else clean
+    return if (clean.length > limit) clean.take(limit) + " …" else clean
 }
 
-private fun takeLines(hunks: List<DiffHunk>, limit: Int): List<DiffHunk> {
-    var left = limit
-    val result = ArrayList<DiffHunk>()
-    for (hunk in hunks) {
-        if (left <= 0) break
-        result.add(if (hunk.lines.size <= left) hunk else DiffHunk(hunk.lines.take(left)))
-        left -= hunk.lines.size
-    }
-    return result
-}
-
-private fun numberWidth(diff: FileDiff): Int =
+internal fun numberWidth(diff: FileDiff): Int =
     if (diff.numbered) maxLineNumber(diff.hunks).toString().length else 0
 
 private fun maxLineNumber(hunks: List<DiffHunk>): Int =
     hunks.maxOfOrNull { hunk -> hunk.lines.maxOf { maxOf(it.oldLine ?: 0, it.newLine ?: 0) } } ?: 0
 
-private class DiffPalette(
+internal class DiffPalette(
     val added: Color,
     val removed: Color,
     val addedBackground: Color,
@@ -679,7 +690,7 @@ private class DiffPalette(
 )
 
 @Composable
-private fun rememberDiffPalette(): DiffPalette {
+internal fun rememberDiffPalette(): DiffPalette {
     val dark = MiuixTheme.colorScheme.isDark
     val ink = MiuixTheme.colorScheme.onBackground
     val error = MiuixTheme.colorScheme.error

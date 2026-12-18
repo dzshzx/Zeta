@@ -49,7 +49,6 @@
   "chatDiffPrevious": "Previous",
   "chatDiffNext": "Next",
   "chatDiffPlaces": "{count, plural, one {# change} other {# changes}}",
-  "chatDiffWrap": "Wrap lines",
   "chatMoreChanges": "{count, plural, one {Show # more change} other {Show # more changes}}",
   "chatDiffClipped": "Too long: the record keeps only the beginning, so the diff stops where it was cut off",
   "chatEmptyFile": "Empty file",

@@ -273,10 +273,6 @@
       }
     }
   },
-  "chatDiffWrap": "自动换行",
-  "@chatDiffWrap": {
-    "description": "整页看改动时顶栏切换长行是否换行的按钮（读屏用）。"
-  },
   "chatMoreChanges": "还有 {count} 处改动，展开查看",
   "@chatMoreChanges": {
     "description": "改文件卡片收起时下面的链接：还有几处改动没显示。",
