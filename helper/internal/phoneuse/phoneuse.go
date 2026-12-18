@@ -7,6 +7,7 @@ package phoneuse
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -16,10 +17,12 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
@@ -46,7 +49,7 @@ type Options struct {
 	ClientKey          string
 }
 
-// Run 以 stdio JSON-RPC 运行 zeta-phone-use，直到 stdin 结束，返回进程退出码。
+// Run 以 stdio JSON-RPC 运行 zeta-phone-use，直到 stdin 结束或收到 SIGINT / SIGTERM，返回进程退出码。
 func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 	if opts.Getenv == nil {
 		opts.Getenv = os.Getenv
@@ -89,7 +92,10 @@ func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 		stdout:    stdout,
 		inFlight:  map[string]*activeCall{},
 	}
-	return s.serve(stdin)
+	// Claude Code 结束 MCP 服务器时直接发 SIGINT，不先关 stdin：两种结束都要走收尾，手机端才知道这个客户端不会再来。
+	ctx, release := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer release()
+	return s.serve(ctx, stdin)
 }
 
 // ResolveCorePaths 按优先级解析核心套接字与目录：
@@ -211,6 +217,7 @@ type server struct {
 
 	mu       sync.Mutex
 	inFlight map[string]*activeCall
+	stopped  bool
 	wg       sync.WaitGroup
 
 	usedAsExternal atomic.Bool
@@ -223,7 +230,26 @@ type rpcEnvelope struct {
 	Params  json.RawMessage `json:"params"`
 }
 
-func (s *server) serve(stdin io.Reader) int {
+func (s *server) serve(ctx context.Context, stdin io.Reader) int {
+	eof := make(chan struct{})
+	go func() {
+		defer close(eof)
+		s.readLines(stdin)
+	}()
+	select {
+	case <-eof:
+	case <-ctx.Done():
+	}
+	// 先取消所有仍在等待的 calls（关闭到 core.sock 的短连接，触发手机端取消）并不再接新的，再等 goroutine 收尾。
+	s.stop()
+	s.wg.Wait()
+	if s.hostEnv == "" && s.usedAsExternal.Load() {
+		s.notifyClientClosed()
+	}
+	return 0
+}
+
+func (s *server) readLines(stdin io.Reader) {
 	br := bufio.NewReaderSize(stdin, 64*1024)
 	for {
 		line, err := readLine(br)
@@ -232,16 +258,9 @@ func (s *server) serve(stdin io.Reader) int {
 			s.handleLine(trimmed)
 		}
 		if err != nil {
-			break
+			return
 		}
 	}
-	// stdin 结束：先取消所有仍在等待的 calls（关闭到 core.sock 的短连接，触发手机端取消），再等 goroutine 收尾。
-	s.cancelAll()
-	s.wg.Wait()
-	if s.hostEnv == "" && s.usedAsExternal.Load() {
-		s.notifyClientClosed()
-	}
-	return 0
 }
 
 func readLine(br *bufio.Reader) ([]byte, error) {
@@ -411,16 +430,20 @@ func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool) {
 }
 
 func (s *server) startToolCall(id json.RawMessage, rawMsg []byte) {
-	if s.hostEnv == "" {
-		s.usedAsExternal.Store(true)
-	}
 	key := canonicalID(id)
 	ac := &activeCall{}
 	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return
+	}
 	s.inFlight[key] = ac
+	s.wg.Add(1)
+	if s.hostEnv == "" {
+		s.usedAsExternal.Store(true)
+	}
 	s.mu.Unlock()
 
-	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		defer func() {
@@ -548,8 +571,9 @@ func (s *server) handleCancelled(params json.RawMessage) {
 	}
 }
 
-func (s *server) cancelAll() {
+func (s *server) stop() {
 	s.mu.Lock()
+	s.stopped = true
 	calls := make([]*activeCall, 0, len(s.inFlight))
 	for _, ac := range s.inFlight {
 		calls = append(calls, ac)
