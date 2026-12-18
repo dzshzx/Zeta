@@ -18,6 +18,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/dirpicker"
+	"github.com/dzshzx/Zeta/hub/speech"
 )
 
 func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
@@ -35,6 +36,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"core", "sessions.lookup_any", "claudecfg.defaults", "claudecfg.effort", "claudecfg.local", "claudecfg.setlocal", "claudecfg.models",
 		"watch", "swarm", "swarm.earlier", "agent_tree", "agent_tree.message",
 		"files.stat", "files.read", "files.download", "files.archive_ls", "files.archive_entry",
+		"speech.check", "speech.open", "speech.push", "speech.finish", "speech.cancel",
 	} {
 		if !slices.Contains(methods, mustHave) {
 			t.Fatalf("RegisteredMethods() missing %q", mustHave)
@@ -142,6 +144,8 @@ func TestJSONContractFixtures(t *testing.T) {
 		{file: "claudecfg_defaults.json", value: contractClaudeCfgDefaults(), make: func() any { return new(cfg.DeviceDefaults) }},
 		{file: "accounts.json", value: contractAccounts(), make: func() any { return new(Accounts) }},
 		{file: "dirpicker.json", value: contractDirPicker(), make: func() any { return new(DirPickerSnapshot) }},
+		{file: "speech_push.json", value: speech.Status{Text: "打开 Zeta 的设置", Level: 0.5, Stop: speech.StopSilence}, make: func() any { return new(speech.Status) }},
+		{file: "speech_finish.json", value: SpeechFinishReply{Text: "打开 Zeta 的设置。", Seconds: 2.5}, make: func() any { return new(SpeechFinishReply) }},
 		{file: "system_harnesses.json", value: contractSystemHarnesses(), make: func() any { return new(sessionproto.HarnessesReply) }},
 	}
 
