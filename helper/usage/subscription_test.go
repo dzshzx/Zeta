@@ -63,6 +63,7 @@ func TestPoolOf(t *testing.T) {
 		{"codex", "gpt-6-astra", "fast", PoolInfo{"codex", true}},
 		{"codex", "gpt-5.3-codex-spark", "standard", PoolInfo{"codex_bengalfox", true}},
 		{"agy", "gemini-4-neon-high", "", PoolInfo{"gemini", true}},
+		{"agy", "gemini-helium-tiered-xhigh", "", PoolInfo{"gemini", true}},
 		{"agy", "gemini-3.8-flash-high", "", PoolInfo{"gemini", true}},
 		{"agy", "Orchestrator (Carbon)", "", PoolInfo{"gemini", true}},
 		{"agy", "claude-opus-5-5-low", "", PoolInfo{"claude_gpt", true}},

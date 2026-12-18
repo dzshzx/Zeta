@@ -97,7 +97,8 @@ internal object ModelGlyph {
     val Halo: Dp = 26.dp
 }
 
-private val agyElements = mapOf("neon" to "Ne", "hydrogen" to "H", "carbon" to "C", "argon" to "Ar")
+private val agyElements =
+    mapOf("neon" to "Ne", "helium" to "He", "hydrogen" to "H", "carbon" to "C", "argon" to "Ar")
 
 @Composable
 internal fun ModelIcon(

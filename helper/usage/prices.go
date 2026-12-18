@@ -317,6 +317,7 @@ func inferTool(model string) string {
 	case strings.Contains(lower, "gemini"),
 		strings.Contains(lower, "orchestrator"),
 		strings.Contains(lower, "hydrogen"),
+		strings.Contains(lower, "helium"),
 		strings.Contains(lower, "flash-worker"):
 		return "agy"
 	default:

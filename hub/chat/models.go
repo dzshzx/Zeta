@@ -291,9 +291,10 @@ func (m ModelOption) FullID() string {
 }
 
 var (
-	fullModelID   = regexp.MustCompile(`^claude-([a-z]+)-(\d+(?:-\d{1,2})*)(?:-\d{8})?(\[1m\])?$`)
-	legacyModelID = regexp.MustCompile(`^claude-(\d+(?:-\d{1,2})*)-([a-z]+)(?:-\d{8})?(\[1m\])?$`)
-	dottedModelID = regexp.MustCompile(`^([a-z]+)-(\d+(?:\.\d+)*)(?:-([a-z][a-z0-9-]*?))?(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$`)
+	fullModelID          = regexp.MustCompile(`^claude-([a-z]+)-(\d+(?:-\d{1,2})*)(?:-\d{8})?(\[1m\])?$`)
+	legacyModelID        = regexp.MustCompile(`^claude-(\d+(?:-\d{1,2})*)-([a-z]+)(?:-\d{8})?(\[1m\])?$`)
+	dottedModelID        = regexp.MustCompile(`^([a-z]+)-(\d+(?:\.\d+)*)(?:-([a-z][a-z0-9-]*?))?(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$`)
+	geminiElementDisplay = regexp.MustCompile(`^(?i)gemini(?:\s+\d+(?:\.\d+)*)?\s+([a-z]+)(\s*\(.*\))?$`)
 )
 
 var knownModelNames = sync.OnceValue(func() map[string]string {
@@ -353,8 +354,22 @@ func compareVersions(a, b []int) int {
 	return len(a) - len(b)
 }
 
-// ReadableModel 把完整模型 ID（claude-opus-5-5、claude-haiku-4-5-20251001、claude-opus-5-5[1m]、claude-3-5-sonnet-20241022）
-// 及工具内置别名（opus、sonnet、haiku、fable、flash_lite、flash、pro）写成人看的名字；认不出的原样返回。
+// shortenModelDisplayName 将 Antigravity 的 Gemini 元素模型展示名精简为对应元素名
+// （如 "Gemini 4 Neon" → "Neon"、"Gemini Helium" → "Helium"、"Gemini 4 Hydrogen (High)" → "Hydrogen (High)"）；
+// 非元素模型（如 "Gemini 3.5 Flash Lite"、"Gemini 4 Pro"）与其他品牌保持原名。
+func shortenModelDisplayName(name string) string {
+	trimmed := strings.TrimSpace(name)
+	if m := geminiElementDisplay.FindStringSubmatch(trimmed); m != nil {
+		if el, ok := agyElements[strings.ToLower(m[1])]; ok {
+			return el + m[2]
+		}
+	}
+	return name
+}
+
+// ReadableModel 把完整模型 ID（claude-opus-5-5、claude-haiku-4-5-20251001、claude-opus-5-5[1m]、claude-3-5-sonnet-20241022）、
+// Antigravity 元素模型（gemini-4-neon、gemini-helium-tiered-xhigh 等）及工具内置别名（opus、sonnet、haiku、fable、flash_lite、flash、pro）
+// 写成人看的名字；认不出的原样返回。
 func ReadableModel(id string) string {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -368,10 +383,13 @@ func ReadableModel(id string) string {
 	if name := readableClaudeModel(id); name != "" {
 		return name
 	}
+	if _, label, ok := geminiElement(id); ok {
+		return label
+	}
 	if name, ok := knownModelNames()[strings.ToLower(id)]; ok {
 		return name
 	}
-	return id
+	return shortenModelDisplayName(id)
 }
 
 func readableClaudeModel(id string) string {
@@ -390,10 +408,10 @@ func readableClaudeModel(id string) string {
 	return name
 }
 
-// Name 是菜单里给人看的名字：Claude Code 报了显示名就用它，没报时按 ID 写（ReadableModel）。
+// Name 是菜单里给人看的名字：上报了显示名就按展示规则精简后返回，没报时按 ID 写（ReadableModel）。
 func (o ModelOption) Name() string {
 	if o.DisplayName != "" {
-		return o.DisplayName
+		return shortenModelDisplayName(o.DisplayName)
 	}
 	return ReadableModel(o.Value)
 }
@@ -701,7 +719,7 @@ func resolveModelName(id string, lists [][]ModelOption, catalog []coreapi.RelayM
 func lookupCatalogModelName(id string, catalog []coreapi.RelayModel) (string, bool) {
 	for _, m := range catalog {
 		if m.ID == id {
-			name := m.DisplayName
+			name := shortenModelDisplayName(m.DisplayName)
 			if name == "" {
 				name = ReadableModel(m.ID)
 			}

@@ -201,7 +201,7 @@ func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
 	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 		if c.Method == "config.models.read" && c.Str("harness") == "agy" {
 			return json.RawMessage(`{"relay":"","model":"","models":[` +
-				`{"id":"gemini-4-neon","displayName":"Gemini 4 Neon"},` +
+				`{"id":"gemini-helium","displayName":"Gemini Helium"},` +
 				`{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)"},` +
 				`{"id":"gemini-pro-orchestrator","displayName":"Orchestrator (Carbon)"}` +
 				`]}`), nil
@@ -212,7 +212,7 @@ func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
 	f.clickMenuItem(t, "Antigravity")
 	f.push(`"harness":"agy"`)
 	f.click(t, "模型")
-	f.see(t, "Orchestrator", "Gemini 4 Neon")
+	f.see(t, "Orchestrator", "Helium")
 	for _, hidden := range []string{"Neon", "Carbon", "Orchestrator (Neon)", "Orchestrator (Carbon)"} {
 		if f.shows(hidden) {
 			t.Fatalf("展开子菜单前不应直接列出 %q：%q", hidden, f.tt.Texts())

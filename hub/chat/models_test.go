@@ -109,22 +109,35 @@ func TestSplitModelsCodexSeries(t *testing.T) {
 
 func TestReadableModel(t *testing.T) {
 	cases := map[string]string{
-		"claude-opus-5-5":            "Opus 5.5",
-		"claude-haiku-4-5-20251001":  "Haiku 4.5",
-		"claude-opus-5-5[1m]":        "Opus 5.5 (1M)",
-		"claude-opus-4-6-thinking":   "Opus 4.6 (Thinking)",
-		"claude-3-5-sonnet-20241022": "Sonnet 3.5",
-		"claude-3-7-sonnet-20250219": "Sonnet 3.7",
-		"claude-3-opus-20240229":     "Opus 3",
-		"opus":                       "Opus",
-		"sonnet":                     "Sonnet",
-		"haiku":                      "Haiku",
-		"fable":                      "Fable",
-		"flash_lite":                 "Flash Lite",
-		"flash":                      "Flash",
-		"pro":                        "Pro",
-		"inherit":                    "inherit",
-		"gpt":                        "gpt",
+		"claude-opus-5-5":               "Opus 5.5",
+		"claude-haiku-4-5-20251001":     "Haiku 4.5",
+		"claude-opus-5-5[1m]":           "Opus 5.5 (1M)",
+		"claude-opus-4-6-thinking":      "Opus 4.6 (Thinking)",
+		"claude-3-5-sonnet-20241022":    "Sonnet 3.5",
+		"claude-3-7-sonnet-20250219":    "Sonnet 3.7",
+		"claude-3-opus-20240229":        "Opus 3",
+		"opus":                          "Opus",
+		"sonnet":                        "Sonnet",
+		"haiku":                         "Haiku",
+		"fable":                         "Fable",
+		"flash_lite":                    "Flash Lite",
+		"flash":                         "Flash",
+		"pro":                           "Pro",
+		"gemini-4-neon":                 "Neon",
+		"gemini-4-neon-high":            "Neon",
+		"gemini-helium":                 "Helium",
+		"gemini-helium-tiered-xhigh":    "Helium",
+		"gemini-4-hydrogen-tiered-high": "Hydrogen",
+		"gemini-4-carbon":               "Carbon",
+		"gemini-4-argon":                "Argon",
+		"gemini-3.5-flash-lite":         "gemini-3.5-flash-lite",
+		"gemini-4-pro":                  "gemini-4-pro",
+		"Gemini 4 Neon":                 "Neon",
+		"Gemini Helium":                 "Helium",
+		"Gemini 4 Neon (High)":          "Neon (High)",
+		"Gemini 3.5 Flash Lite":         "Gemini 3.5 Flash Lite",
+		"inherit":                       "inherit",
+		"gpt":                           "gpt",
 	}
 	for id, want := range cases {
 		if got := ReadableModel(id); got != want {
@@ -137,17 +150,31 @@ func TestModelNameVariantsAndCatalog(t *testing.T) {
 	variantOpts := []ModelOption{
 		{Value: "gemini-4-neon-low", DisplayName: "Gemini 4 Neon (Low)"},
 		{Value: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
+		{Value: "gemini-helium-xhigh", DisplayName: "Gemini Helium (XHigh)"},
 		{Value: "gemini-4-flash-lite", DisplayName: "Gemini 4 Flash Lite (Medium)"},
+		{Value: "gemini-3.5-flash-lite", DisplayName: "Gemini 3.5 Flash Lite"},
 	}
-	if got := ModelName("gemini-4-neon-high", variantOpts); got != "Gemini 4 Neon" {
+	if got := ModelName("gemini-4-neon-high", variantOpts); got != "Neon" {
 		t.Fatalf("变体条目解析失败：%q", got)
 	}
-	if got := ModelName("gemini-4-flash-lite", variantOpts); got != "Gemini 4 Flash Lite" {
-		t.Fatalf("带档位后缀显示名解析失败：%q", got)
+	if got := ModelName("gemini-helium-xhigh", variantOpts); got != "Helium" {
+		t.Fatalf("Helium 变体条目解析失败：%q", got)
 	}
-	baseOnly := []ModelOption{{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}}
-	if got := ModelName("gemini-4-neon-high", baseOnly); got != "Gemini 4 Neon" {
+	if got := ModelName("gemini-4-flash-lite", variantOpts); got != "Gemini 4 Flash Lite" {
+		t.Fatalf("非元素带档位后缀显示名应保留前缀：%q", got)
+	}
+	if got := ModelName("gemini-3.5-flash-lite", variantOpts); got != "Gemini 3.5 Flash Lite" {
+		t.Fatalf("非元素模型应保留原名：%q", got)
+	}
+	baseOnly := []ModelOption{
+		{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon"},
+		{Value: "gemini-helium", DisplayName: "Gemini Helium"},
+	}
+	if got := ModelName("gemini-4-neon-high", baseOnly); got != "Neon" {
 		t.Fatalf("按基础模型回退解析变体失败：%q", got)
+	}
+	if got := ModelName("gemini-helium-tiered-xhigh"); got != "Helium" {
+		t.Fatalf("无清单时 Helium 分档变体解析失败：%q", got)
 	}
 	if got := ModelName("claude-opus-4-6-high"); got != "Opus 4.6" {
 		t.Fatalf("Claude 带档位后缀解析失败：%q", got)
@@ -193,17 +220,21 @@ func TestSplitModelsAndEffortForAgy(t *testing.T) {
 	f, tr := false, true
 	agyModels := []ModelOption{
 		{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon", ResolvedModel: "gemini-4-neon", SupportsEffort: &tr, SupportedEffortLevels: []string{"low", "medium", "high", "xhigh"}},
+		{Value: "gemini-helium", DisplayName: "Gemini Helium", ResolvedModel: "gemini-helium", SupportsEffort: &tr, SupportedEffortLevels: []string{"low", "medium", "high", "xhigh"}},
 		{Value: "claude-opus-5-5", DisplayName: "Claude Opus 5.5", ResolvedModel: "claude-opus-5-5", SupportsEffort: &tr, SupportedEffortLevels: []string{"low", "medium", "high"}},
 		{Value: "gemini-pro-orchestrator-neon", DisplayName: "Orchestrator (Neon)", ResolvedModel: "gemini-pro-orchestrator-neon", SupportsEffort: &f},
 		{Value: "gpt-oss-120b-medium", DisplayName: "GPT-OSS 120B (Medium)", ResolvedModel: "gpt-oss-120b-medium", SupportsEffort: &f},
 	}
 	latest, older := SplitModels(agyModels)
-	want := []string{"gemini-4-neon", "claude-opus-5-5", "gemini-pro-orchestrator-neon", "gpt-oss-120b-medium"}
+	want := []string{"gemini-4-neon", "gemini-helium", "claude-opus-5-5", "gemini-pro-orchestrator-neon", "gpt-oss-120b-medium"}
 	if !slices.Equal(values(latest), want) || len(older) != 0 {
 		t.Fatalf("agy split: latest=%q older=%q", values(latest), values(older))
 	}
-	if ModelName("gemini-4-neon", latest) != "Gemini 4 Neon" {
+	if ModelName("gemini-4-neon", latest) != "Neon" {
 		t.Errorf("display name: %q", ModelName("gemini-4-neon", latest))
+	}
+	if ModelName("gemini-helium", latest) != "Helium" {
+		t.Errorf("helium display name: %q", ModelName("gemini-helium", latest))
 	}
 	if got := effortLevelsIn(harnessInfo(sessionproto.HarnessAgy), "gemini-4-neon", agyModels); !slices.Equal(got, []string{"low", "medium", "high", "xhigh"}) {
 		t.Errorf("neon effort levels = %v", got)
