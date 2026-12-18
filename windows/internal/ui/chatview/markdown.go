@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/mathtex"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -28,6 +29,14 @@ func styleMarkdown(answer, thinking *markdown.Theme) {
 	thinking.Text, thinking.Strong = k.Secondary, k.Secondary
 	for i := range thinking.Headings {
 		thinking.Headings[i].Weight = widget.WeightMarkdownHeading
+	}
+}
+
+func styleCompactMarkdown(th *markdown.Theme) {
+	*th = widget.MarkdownBaseTheme(widget.SizeBodyS)
+	for i := range th.Headings {
+		h := &th.Headings[i]
+		h.Size, h.Weight, h.Top, h.Bottom = 1, widget.WeightMarkdownHeading, 0.6, 0.3
 	}
 }
 
@@ -84,17 +93,15 @@ type Document struct {
 	WrapLines    func() bool
 	SetWrapLines func(bool)
 	// OnOpenFile：文档里的 file:// 链接点了调它；未提供时退回复制文件路径。
-	OnOpenFile   func(path string)
-	OnOpenFileAt func(path string, line int)
+	OnOpenFile         func(path string)
+	OnOpenFileAt       func(path string, line int)
+	OnOpenConversation func(id string)
+	// Compact 为真时使用紧凑正文（SizeBodyS，标题与正文同字号、仅加粗），供计划审批卡片等窄弹窗使用。
+	Compact bool
 
 	opts         markdown.Options
 	theme        markdown.Theme
 	wrapFallback bool
-}
-
-// DocumentLinkHandler 让文内锚点滚到目标块，文件和外部网址交给对应的处理函数。
-func DocumentLinkHandler(view **markdown.ViewElement, openFile func(string)) func(string) {
-	return func(raw string) { openDocumentLink(*view, raw, openFile, nil) }
 }
 
 func openDocumentLink(view *markdown.ViewElement, raw string, openFile func(string), openAt func(string, int)) {
@@ -134,9 +141,21 @@ func (d *Document) setWrapLines(on bool) {
 // View 排 text，使用当前窗口配色，代码块订阅全局 WrapLines；file:// 链接点击复制路径，其余交给系统打开。
 func (d *Document) View(text string) ui.Element {
 	var view *markdown.ViewElement
-	d.opts.OnLink = func(raw string) { openDocumentLink(view, raw, d.OnOpenFile, d.OnOpenFileAt) }
+	d.opts.OnLink = func(raw string) {
+		if d.OnOpenConversation != nil {
+			if id, ok := sessionproto.ParseConversationURL(raw); ok {
+				d.OnOpenConversation(id)
+				return
+			}
+		}
+		openDocumentLink(view, raw, d.OnOpenFile, d.OnOpenFileAt)
+	}
 	d.opts.WrapCode = d.wrapLines()
-	styleMarkdown(&d.theme, nil)
+	if d.Compact {
+		styleCompactMarkdown(&d.theme)
+	} else {
+		styleMarkdown(&d.theme, nil)
+	}
 	view = markdown.View(mathtex.Source(text), &d.opts)
 	return view.Element
 }

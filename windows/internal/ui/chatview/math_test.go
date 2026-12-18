@@ -5,6 +5,9 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -69,5 +72,35 @@ func TestWideMathScrolls(t *testing.T) {
 	body, _ := tt.Find("开头")
 	if after.X >= r.X || body != text {
 		t.Errorf("横向滚动后公式 %+v、正文 %+v，之前为 %+v、%+v", after, body, r, text)
+	}
+}
+
+func TestCompactDocumentRendersMath(t *testing.T) {
+	doc := NewDocument()
+	doc.Compact = true
+	const blockTex = `x^2 + y^2 = r^2`
+	src := "# 标题\n\n行内 $a+b=c$。\n\n$$\n" + blockTex + "\n$$\n"
+	tt := tester.New(t, func() {
+		c := ui.Current()
+		c.SetTheme(widget.Theme(c.Theme().Dark))
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			doc.View(src)
+		})
+	}, 520, 480)
+	tt.Frame()
+	if doc.theme.FontSize != widget.SizeBodyS {
+		t.Fatalf("Compact 字号 = %v，期望 %v", doc.theme.FontSize, widget.SizeBodyS)
+	}
+	for i, h := range doc.theme.Headings {
+		if h.Size != 1 {
+			t.Fatalf("Compact 标题 %d 字号倍率 = %v，期望 1", i, h.Size)
+		}
+	}
+	all := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(all, "行内 \uFFFC。") || strings.Contains(all, "a+b=c") {
+		t.Fatalf("Compact 文档行内公式未渲染：%q", all)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleImage, blockTex); !ok {
+		t.Fatalf("Compact 文档块公式未渲染：%q", all)
 	}
 }

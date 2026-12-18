@@ -372,3 +372,27 @@ func TestQuestionCardLayout(t *testing.T) {
 		t.Errorf("可多选徽章被拉伸到右侧（徽章底色 %v 与右侧 120px 处 %v 相同，hint=%v）", badgeBg, farBg, hint)
 	}
 }
+
+func TestPlanCardRendersMathViaDocument(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	const blockTex = `\sum_{i=1}^{n} i = \frac{n(n+1)}{2}`
+	plan := "# 变更方案\n\n复杂度满足 $O(n \\log n)$，求和为：\n\n$$\n" + blockTex + "\n$$\n"
+	planJSON, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.push(`"prompts":[{"kind":"permission","request_id":"p-math","tool_name":"ExitPlanMode","input":{"plan":` + string(planJSON) + `},"is_plan":true}]`)
+
+	all := strings.Join(f.tt.Texts(), "\n")
+	if !strings.Contains(all, "复杂度满足 \uFFFC，求和为：") {
+		t.Fatalf("计划卡片行内公式未走 RaTeX 渲染：%q", all)
+	}
+	if strings.Contains(all, `O(n \log n)`) {
+		t.Fatalf("计划卡片行内公式不应露出原始 TeX：%q", all)
+	}
+	img, ok := f.tt.AccessByRole(ui.RoleImage, blockTex)
+	if !ok || img.Bounds.W <= 0 || img.Bounds.H <= 0 {
+		t.Fatalf("计划卡片块公式未渲染为图像节点：ok=%v bounds=%+v texts=%q", ok, img.Bounds, all)
+	}
+}
