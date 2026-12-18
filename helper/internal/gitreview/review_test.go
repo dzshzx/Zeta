@@ -268,3 +268,19 @@ func TestDirectoryIsNotAFileAndRecreatedFileIsUnique(t *testing.T) {
 		t.Errorf("丢失删除或重建：%s", d.Diff)
 	}
 }
+
+func TestReadCanceledContextReturnsCanceled(t *testing.T) {
+	f := checkout(t)
+	f.write("a", "one\n")
+	f.git("add", ".")
+	f.git("commit", "-qm", "init")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Read(ctx, coreapi.ReviewQuery{Scope: coreapi.ReviewRepository, Cwd: f.dir}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("已取消上下文应返回 context.Canceled，实得 %v", err)
+	}
+	if _, err := Read(ctx, coreapi.ReviewQuery{Scope: "uncommitted", Cwd: f.dir}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("已取消上下文（uncommitted）应返回 context.Canceled，实得 %v", err)
+	}
+}

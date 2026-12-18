@@ -6930,6 +6930,26 @@ func (msgs Messages) CfgPluginNoRemote(name string) string {
 	return Catalog.Format(msgs.locale, "cfgPluginNoRemote", map[string]any{"name": name})
 }
 
+// CfgPluginRollbackFailed says "{cause}（回滚原插件失败：{reason}）"
+// in the language the app shows.
+//
+// Antigravity
+// 插件更新失败且回滚原目录或恢复禁用状态也失败时的报错，cause
+// 是更新失败原因，reason 是回滚失败原因。
+func CfgPluginRollbackFailed(cause string, reason string) string {
+	return i18n.Say(func(l string) string { return In(l).CfgPluginRollbackFailed(cause, reason) })
+}
+
+// CfgPluginRollbackFailed says "{cause}（回滚原插件失败：{reason}）"
+// in the language of msgs.
+//
+// Antigravity
+// 插件更新失败且回滚原目录或恢复禁用状态也失败时的报错，cause
+// 是更新失败原因，reason 是回滚失败原因。
+func (msgs Messages) CfgPluginRollbackFailed(cause string, reason string) string {
+	return Catalog.Format(msgs.locale, "cfgPluginRollbackFailed", map[string]any{"cause": cause, "reason": reason})
+}
+
 // CfgSidecarIDEmpty says "sidecar ID 不能为空"
 // in the language the app shows.
 //

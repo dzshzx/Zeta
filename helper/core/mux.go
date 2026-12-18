@@ -62,7 +62,7 @@ func (a *async) Request(c *Client, r Request) (any, error) {
 		if withCtx {
 			return nil, context.Canceled
 		}
-		return a.call(nil, c, r)
+		return a.call(context.Background(), c, r)
 	}
 	var (
 		ctx    context.Context

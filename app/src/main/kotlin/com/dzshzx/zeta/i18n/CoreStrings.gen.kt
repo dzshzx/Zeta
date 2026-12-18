@@ -2885,6 +2885,13 @@ object CoreStrings {
     fun cfgPluginNoRemote(name: String): String = catalog.say("cfgPluginNoRemote", mapOf("name" to name))
 
     /**
+     * 「{cause}（回滚原插件失败：{reason}）」
+     *
+     * Antigravity 插件更新失败且回滚原目录或恢复禁用状态也失败时的报错，cause 是更新失败原因，reason 是回滚失败原因。
+     */
+    fun cfgPluginRollbackFailed(cause: String, reason: String): String = catalog.say("cfgPluginRollbackFailed", mapOf("cause" to cause, "reason" to reason))
+
+    /**
      * 「sidecar ID 不能为空」
      *
      * Antigravity Sidecar 管理出错：ID 为空。
