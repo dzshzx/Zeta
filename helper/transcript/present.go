@@ -3,6 +3,7 @@ package transcript
 import (
 	"cmp"
 	"encoding/json"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -610,6 +611,9 @@ func intArg(m map[string]any, key string) (int64, bool) {
 	}
 	switch x := v.(type) {
 	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x || x < -0x1p63 || x >= 0x1p63 {
+			return 0, false
+		}
 		return int64(x), true
 	case int:
 		return int64(x), true

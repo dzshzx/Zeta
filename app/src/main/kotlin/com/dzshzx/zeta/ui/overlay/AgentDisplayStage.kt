@@ -474,7 +474,10 @@ internal fun TouchMark.isFreshTouch(): Boolean = SystemClock.uptimeMillis() - at
 internal fun rememberTouchPulse(touch: TouchMark?): State<Float> {
     val pulse = remember { Animatable(0f) }
     LaunchedEffect(touch) {
-        if (touch == null || !touch.isFreshTouch()) return@LaunchedEffect
+        if (touch == null || !touch.isFreshTouch()) {
+            pulse.snapTo(0f)
+            return@LaunchedEffect
+        }
         pulse.snapTo(1f)
         pulse.animateTo(0f, tween(TouchPulseMs, easing = FastOutSlowInEasing))
     }

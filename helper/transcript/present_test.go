@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"encoding/json"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -259,5 +260,30 @@ func TestPresentToolAndCompactPhoneInputPreserveBigIntegers(t *testing.T) {
 	compacted := string(CompactPhoneInput(phoneRaw))
 	if !strings.Contains(compacted, bigPos) || strings.Contains(compacted, "9007199254740992") || strings.Contains(compacted, "e+") {
 		t.Fatalf("CompactPhoneInput 丢失大整数精度：%s", compacted)
+	}
+}
+
+func TestIntArgFloat64Validation(t *testing.T) {
+	cases := []struct {
+		name   string
+		val    any
+		want   int64
+		wantOK bool
+	}{
+		{"普通整数浮点", float64(42), 42, true},
+		{"负整数浮点", float64(-3), -3, true},
+		{"最小 int64 边界", float64(-0x1p63), math.MinInt64, true},
+		{"低于最小 int64 边界", math.Nextafter(-0x1p63, math.Inf(-1)), 0, false},
+		{"达到 2^63 溢出", float64(0x1p63), 0, false},
+		{"非整数浮点", 3.5, 0, false},
+		{"NaN", math.NaN(), 0, false},
+		{"正无穷", math.Inf(1), 0, false},
+		{"负无穷", math.Inf(-1), 0, false},
+	}
+	for _, tc := range cases {
+		got, ok := intArg(map[string]any{"n": tc.val}, "n")
+		if got != tc.want || ok != tc.wantOK {
+			t.Errorf("%s：got (%d, %v), want (%d, %v)", tc.name, got, ok, tc.want, tc.wantOK)
+		}
 	}
 }

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.overlay
 
+import android.animation.ValueAnimator
 import android.os.Looper
 import android.view.View
 import android.view.WindowManager
@@ -10,10 +11,15 @@ import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.phone.OverlayBridge
+import com.dzshzx.zeta.phone.OverlayFocus
+import com.dzshzx.zeta.phone.OverlayPhase
+import com.dzshzx.zeta.phone.TouchMark
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import java.time.Duration
+import kotlin.math.abs
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -333,6 +339,285 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         )
         controls().moveTo(CapsuleSpot.Home)
         settleMotion()
+    }
+
+    @Test
+    fun switchingToHeldFocusFromEdgePeekResizesWindowToSideMini() {
+        callPhone()
+        controls().moveTo(CapsuleSpot.edgePeek(1f, 0.25f))
+        settleMotion()
+        val peekWidth = params().width
+        assertTrue(OverlayBridge.capsuleDocked)
+
+        val heldFocus =
+            object : OverlayFocus {
+                override val phase = OverlayPhase.PAUSED
+                override val step = "已暂停"
+                override val thought = ""
+                override val title = "暂停任务"
+                override val inZeta = true
+                override val appName: String? = null
+                override val actingOnMain = false
+                override val userControlling = false
+                override val screen = null
+                override val touches = MutableSharedFlow<TouchMark>()
+
+                override fun takeOver() = Unit
+
+                override fun resumeAuto() = Unit
+
+                override fun pause() = Unit
+
+                override fun resume() = Unit
+
+                override fun stop() = Unit
+
+                override fun supplement(text: String) = Unit
+
+                override fun userTap(x: Float, y: Float, longPress: Boolean) = Unit
+
+                override fun userSwipe(
+                    startX: Float,
+                    startY: Float,
+                    endX: Float,
+                    endY: Float,
+                    durationMs: Int,
+                ) = Unit
+
+                override fun handoffToMain() = Unit
+
+                override fun openInZeta() = Unit
+            }
+        try {
+            OverlayHost.onFocusForTest(heldFocus)
+            idle(60)
+            advanceUi(60)
+            assertTrue(
+                "切到 held 焦点后窗口应从 EdgePeek 扩为 SideMini：now=${params().width} peek=$peekWidth",
+                params().width > peekWidth,
+            )
+            assertTrue(OverlayBridge.capsuleDocked)
+        } finally {
+            controls().moveTo(CapsuleSpot.Home)
+            settleMotion()
+            OverlayHost.onFocusForTest(null)
+            idle()
+            animate()
+        }
+    }
+
+    @Test
+    fun onFocusNullDuringDragCancelsDragAndLaterDragEndIsNoop() {
+        callPhone()
+        val density = app.resources.displayMetrics.density
+        controls().onDragStart()
+        idle(16)
+        advanceUi(16)
+        controls().onDrag(240f * density, 120f * density)
+        idle(16)
+        advanceUi(16)
+
+        OverlayHost.onFocusForTest(null)
+        idle(16)
+        controls().onDragEnd(0f)
+        assertEquals("焦点清空取消拖拽后，后续 onDragEnd 不应持久化位置", "", runtime.settings.capsuleSpot)
+        animate()
+        assertEquals(emptyList<View>(), capsuleWindows())
+    }
+
+    @Test
+    fun finishSettleCancelDoesNotTriggerEarlyShrink() {
+        callPhone()
+        val setDurationScale =
+            ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType)
+        setDurationScale.invoke(null, 1f)
+        try {
+            val wide = params().width
+            controls().moveTo(CapsuleSpot.docked(1f, 0.3f))
+            assertEquals("settle 启动后窗口应保持 Normal 宽", wide, params().width)
+
+            // 焦点置空应取消旧 settle 并清 pendingShrink，cancel() 不得同步触发 doOnEnd 提前缩窗
+            OverlayHost.onFocusForTest(null)
+            assertEquals("取消 settle 瞬间不应同步缩成 SideMini", wide, params().width)
+            idle(260)
+            assertEquals("取消 settle 后不应误缩成 SideMini", wide, params().width)
+            animate()
+            assertEquals(emptyList<View>(), capsuleWindows())
+        } finally {
+            setDurationScale.invoke(null, 0f)
+        }
+    }
+
+    @Test
+    fun screenChangedDuringDragRestoresCompactWindowForm() {
+        callPhone()
+        controls().moveTo(CapsuleSpot.docked(1f, 0.3f))
+        settleMotion()
+        val miniWidth = params().width
+
+        controls().onDragStart()
+        idle(16)
+        advanceUi(16)
+        assertTrue("起拖后应切到拖曳宽窗", params().width > miniWidth)
+
+        controls().onScreenChanged()
+        idle(16)
+        advanceUi(16)
+        assertEquals("旋转中断拖拽后应立即恢复 SideMini 紧凑窗口", miniWidth, params().width)
+
+        controls().moveTo(CapsuleSpot.Home)
+        settleMotion()
+    }
+
+    @Test
+    fun expandedDragPreservesWindowSizeAndClampsWithoutJumping() {
+        callPhone()
+        controls().toggle()
+        settleMotion()
+        val expandedW = params().width
+        val expandedH = params().height
+        val expandedX = params().x
+        val expandedY = params().y
+        val density = app.resources.displayMetrics.density
+
+        controls().onDragStart()
+        idle(16)
+        advanceUi(16)
+        assertEquals(expandedW, params().width)
+        assertEquals(expandedH, params().height)
+        assertTrue("展开态起拖不应横向跳变", abs(params().x - expandedX) <= 1)
+        assertTrue("展开态起拖不应纵向跳变", abs(params().y - expandedY) <= 1)
+
+        controls().onDrag(0f, 120f * density)
+        idle(16)
+        advanceUi(16)
+        assertEquals(expandedW, params().width)
+        assertEquals(expandedH, params().height)
+        assertTrue("展开态应随手势下移", params().y > expandedY)
+
+        controls().onDragEnd(0f)
+        idle(16)
+        advanceUi(16)
+        assertEquals(expandedW, params().width)
+        assertEquals(expandedH, params().height)
+        assertFalse("展开态拖动不应进入停靠", OverlayBridge.capsuleDocked)
+
+        controls().collapse()
+        settleMotion()
+        controls().moveTo(CapsuleSpot.Home)
+        settleMotion()
+    }
+
+    @Test
+    fun dragStartFromBottomAndFreeReleaseKeepVisualAnchor() {
+        callPhone()
+        val density = app.resources.displayMetrics.density
+        val screenW = app.resources.displayMetrics.widthPixels
+        controls().moveTo(CapsuleSpot(0.5f, 1f))
+        settleMotion()
+        val bottomY = params().y
+
+        controls().onDragStart()
+        idle(16)
+        advanceUi(16)
+        val dragStartY = params().y
+        assertTrue(
+            "从底部起拖应计入 spot.y 竖向余量：bottomY=$bottomY dragStartY=$dragStartY",
+            dragStartY >= bottomY,
+        )
+
+        controls().onDrag(95f * density, -160f * density)
+        idle(16)
+        advanceUi(16)
+        val dragLp = params()
+        val dragCenterX = (screenW - dragLp.width) / 2 + dragLp.x + dragLp.width / 2f
+
+        controls().onDragEnd(0f)
+        val saved = CapsuleSpot.decode(runtime.settings.capsuleSpot)
+        assertFalse("自由位置松手不应停靠：$saved", saved.docked)
+        val expectedContentW =
+            (CapsuleLayout.dockedWidth(false) + CapsuleLayout.SIDE_MARGIN_DP * 2) * density
+        val landLp = params()
+        val landWinLeft = (screenW - landLp.width) / 2 + landLp.x
+        val landCardCenterX =
+            landWinLeft +
+                ((landLp.width - expectedContentW).coerceAtLeast(0f) * saved.x) +
+                expectedContentW / 2f
+        assertTrue(
+            "松手瞬间卡片视觉中心应对齐拖拽结束中心：drag=$dragCenterX land=$landCardCenterX",
+            abs(landCardCenterX - dragCenterX) <= 3f,
+        )
+
+        settleMotion()
+        controls().moveTo(CapsuleSpot.Home)
+        settleMotion()
+    }
+
+    @Test
+    fun heldPhaseDuringDragDoesNotInterruptAndEdgePeekReleaseFallsBackToSideMini() {
+        callPhone()
+        controls().moveTo(CapsuleSpot.edgePeek(1f, 0.25f))
+        settleMotion()
+        val peekW = params().width
+
+        controls().onDragStart()
+        idle(16)
+        advanceUi(16)
+        val dragW = params().width
+        assertTrue(dragW > peekW)
+
+        client.pause()
+        idle(60)
+        advanceUi(60)
+        assertEquals("拖拽中途切为 held 不应打断拖拽", dragW, params().width)
+
+        controls().onDrag(80f * app.resources.displayMetrics.density, 0f)
+        idle(16)
+        advanceUi(16)
+        controls().onDragEnd(0f)
+        settleMotion()
+        assertTrue("held 状态下松手在 EdgePeek 应回落为 SideMini", params().width > peekW)
+        assertFalse(CapsuleSpot.decode(runtime.settings.capsuleSpot).isEdgePeek)
+
+        controls().moveTo(CapsuleSpot.Home)
+        settleMotion()
+    }
+
+    @Test
+    fun edgePeekToggleClearsExclusionAndExpandsWindow() {
+        callPhone()
+        controls().moveTo(CapsuleSpot.edgePeek(1f, 0.25f))
+        settleMotion()
+        val peekView = capsuleWindows().single()
+        val peekW = params().width
+        controls().reportEdgePeekRect(0, 0, 40, 120)
+        idle(16)
+
+        controls().toggle()
+        idle(16)
+        advanceUi(16)
+        assertTrue("展开后应清空系统手势排除区", peekView.systemGestureExclusionRects.isEmpty())
+        assertTrue("展开后窗口宽度应立即离开 EdgePeek", params().width > peekW)
+
+        controls().collapse()
+        settleMotion()
+        controls().moveTo(CapsuleSpot.Home)
+        settleMotion()
+    }
+
+    @Test
+    fun oddScreenWidthEdgePeekAlignsFlush() {
+        for ((screenW, width) in listOf(1081 to 96, 1081 to 95, 1080 to 96)) {
+            val centerOffset = (screenW - width) / 2
+            val leftX = OverlayHost.edgePeekWindowX(screenW, width, leftEdge = true)
+            val rightX = OverlayHost.edgePeekWindowX(screenW, width, leftEdge = false)
+            assertEquals("左侧 EdgePeek 应直贴 x=0", 0, centerOffset + leftX)
+            assertEquals(
+                "右侧 EdgePeek 应直贴 x=$screenW",
+                screenW,
+                centerOffset + rightX + width,
+            )
+        }
     }
 
     private fun controls() = OverlayHost.controls

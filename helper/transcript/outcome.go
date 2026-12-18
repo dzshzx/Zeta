@@ -77,7 +77,7 @@ func scanLastOutcome(out string) (outcome, firstLine, lastLine string, sawFirst 
 		if lastLine == "" {
 			lastLine = line
 		}
-		if exitCodeLine.MatchString(line) {
+		if exitCodeLine.MatchString(line) || bgExitCodeLine.MatchString(line) {
 			exit = line
 			continue
 		}
@@ -115,8 +115,8 @@ func clipOutcome(line string) string { return firstLine(line, maxOutcomeRunes) }
 // 只检查首尾两个非空有效行，避免把长输出中间的日志误判为命令退出码。
 func exitCodeFromEdges(first, last string) *int {
 	if first != "" {
-		if code, ok := parseExitCodeLine(first); ok {
-			return nonZeroExitCode(code)
+		if code, ok := parseExitCodeLine(first); ok && code != 0 {
+			return &code
 		}
 	}
 	if last != "" && last != first {

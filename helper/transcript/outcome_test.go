@@ -86,4 +86,16 @@ func TestExitCode(t *testing.T) {
 	if gotOut, gotCode := (&Step{Status: ToolFailed, Result: "boom\n\x1b[31mExit code: 1\x1b[0m\n", Look: Look{Act: ActRun}}).outcomeAndExitCode(); gotOut != "boom" || gotCode == nil || *gotCode != 1 {
 		t.Fatalf("尾行退出码应同时返回摘要与退出码：out=%q code=%v", gotOut, gotCode)
 	}
+	if gotOut, gotCode := (&Step{Status: ToolFailed, Result: "failed\nCommand exited with code 3.", Look: Look{Act: ActRun}}).outcomeAndExitCode(); gotOut != "failed" || gotCode == nil || *gotCode != 3 {
+		t.Fatalf("后台退出语式应被跳过作为摘要且提取退出码：out=%q code=%v", gotOut, gotCode)
+	}
+	if gotOut, gotCode := (&Step{Status: ToolFailed, Result: "Command exited with code 3.", Look: Look{Act: ActRun}}).outcomeAndExitCode(); gotOut != "Command exited with code 3." || gotCode == nil || *gotCode != 3 {
+		t.Fatalf("仅后台退出语式时保留其作摘要并提取退出码：out=%q code=%v", gotOut, gotCode)
+	}
+	if gotOut, gotCode := (&Step{Status: ToolFailed, Result: "Exit code 0\nExit code 2", Look: Look{Act: ActRun}}).outcomeAndExitCode(); gotOut != "Exit code 0" || gotCode == nil || *gotCode != 2 {
+		t.Fatalf("首行 0 不应掩盖尾行非零退出码：out=%q code=%v", gotOut, gotCode)
+	}
+	if _, gotCode := (&Step{Status: ToolFailed, Result: "Exit code 0\nCommand exited with code 4.", Look: Look{Act: ActRun}}).outcomeAndExitCode(); gotCode == nil || *gotCode != 4 {
+		t.Fatalf("首行 0 不应掩盖尾行后台非零退出码：code=%v", gotCode)
+	}
 }

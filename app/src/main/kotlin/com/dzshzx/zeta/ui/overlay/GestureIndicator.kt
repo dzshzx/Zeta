@@ -168,7 +168,7 @@ internal object GestureIndicator {
         indicator.view.cancel()
         try {
             indicator.windowManager.removeViewImmediate(indicator.view)
-        } catch (_: Throwable) {
+        } catch (_: RuntimeException) {
             // 窗口已被系统移除或宿主已销毁
         }
     }

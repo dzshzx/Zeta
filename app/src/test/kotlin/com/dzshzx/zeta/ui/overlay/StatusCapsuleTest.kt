@@ -3,11 +3,13 @@ package com.dzshzx.zeta.ui.overlay
 import android.graphics.PixelFormat
 import android.media.ImageReader
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
@@ -570,82 +572,175 @@ class StatusCapsuleTest : ComposeUiTest() {
     private fun assertClose(expected: Dp, actual: Dp) {
         assertTrue("应是 $expected，实际 $actual", abs((expected - actual).value) <= 0.5f)
     }
+}
 
-    private class FakeOverlayFocus(
-        override val phase: OverlayPhase,
-        override val step: String,
-        override val thought: String,
-        override val screen: VirtualScreen? = null,
-        override val title: String = "整理相册里的截图",
-        override val inZeta: Boolean = true,
-        override val appName: String? = "相册",
-    ) : OverlayFocus {
-        override val actingOnMain = false
-        override val userControlling = phase == OverlayPhase.CONTROLLING
-        override val touches: SharedFlow<TouchMark> = MutableSharedFlow()
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class StatusCapsuleMotionTest : ComposeUiTest(motionScale = 1f) {
+    @Test
+    fun edgePeekCollapseKeepsCardUntilExpansionFinishes() {
+        Fixtures.readyRuntime(app)
+        val state =
+            CapsuleState().apply {
+                focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "执行中", thought = "")
+                shown = true
+                expanded = true
+                spot = CapsuleSpot.edgePeek(1f, 0.25f)
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme {
+                Box(
+                    Modifier.width(
+                        CapsuleLayout.windowWidth(expanded = true, hasScreen = false).dp,
+                    ),
+                ) {
+                    StatusCapsule(state, NoCapsuleControls)
+                }
+            }
+        }
+        advanceUi(300)
+        compose.onNodeWithContentDescription(Strings.overlayEdgePeekLabel()).assertDoesNotExist()
+        compose.onNodeWithText("整理相册里的截图").assertExists()
 
-        override fun takeOver() = Unit
+        compose.runOnUiThread { state.expanded = false }
+        // 第 0 帧及折叠动画进行中应保持 CapsuleCard，不提前切成光刃耳标
+        advanceUi(0)
+        compose.onNodeWithContentDescription(Strings.overlayEdgePeekLabel()).assertDoesNotExist()
+        advanceUi(40)
+        compose.onNodeWithContentDescription(Strings.overlayEdgePeekLabel()).assertDoesNotExist()
 
-        override fun resumeAuto() = Unit
-
-        override fun pause() = Unit
-
-        override fun resume() = Unit
-
-        override fun stop() = Unit
-
-        override fun supplement(text: String) = Unit
-
-        override fun userTap(x: Float, y: Float, longPress: Boolean) = Unit
-
-        override fun userSwipe(
-            startX: Float,
-            startY: Float,
-            endX: Float,
-            endY: Float,
-            durationMs: Int,
-        ) = Unit
-
-        override fun handoffToMain() = Unit
-
-        override fun openInZeta() = Unit
+        advanceUi(220)
+        compose.onNodeWithContentDescription(Strings.overlayEdgePeekLabel()).assertExists()
     }
 
-    private object NoCapsuleControls : CapsuleControls {
-        override fun toggle() = Unit
+    @Test
+    fun touchPulseResetsWhenTouchBecomesNullOrStale() {
+        val touch = mutableStateOf<TouchMark?>(null)
+        var latestPulse = -1f
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            val pulse = rememberTouchPulse(touch.value)
+            latestPulse = pulse.value
+        }
+        advanceUi(16)
+        assertEquals(0f, latestPulse, 0.001f)
 
-        override fun collapse() = Unit
+        compose.runOnUiThread {
+            touch.value =
+                TouchMark(
+                    onAgentDisplay = true,
+                    x = 0.5f,
+                    y = 0.5f,
+                    at = SystemClock.uptimeMillis(),
+                )
+        }
+        advanceUi(60)
+        assertTrue("新鲜触摸应触发脉冲：latestPulse=$latestPulse", latestPulse > 0.1f)
 
-        override fun onCollapsedSettled() = Unit
+        compose.runOnUiThread { touch.value = null }
+        advanceUi(32)
+        assertEquals("清空 touch 后脉冲应归零", 0f, latestPulse, 0.001f)
 
-        override fun onMorphSettled() = Unit
+        compose.runOnUiThread {
+            touch.value =
+                TouchMark(
+                    onAgentDisplay = true,
+                    x = 0.2f,
+                    y = 0.2f,
+                    at = SystemClock.uptimeMillis(),
+                )
+        }
+        advanceUi(60)
+        assertTrue("再次收到新鲜触摸应重新触发脉冲：latestPulse=$latestPulse", latestPulse > 0.1f)
 
-        override fun onExitSettled() = Unit
-
-        override fun setInputMode(enabled: Boolean) = Unit
-
-        override fun reportContentSize(width: Int, height: Int) = Unit
-
-        override fun reportHomePillSize(widthDp: Float, heightDp: Float) = Unit
-
-        override fun reportEdgePeekRect(left: Int, top: Int, right: Int, bottom: Int) = Unit
-
-        override fun onDragStart() = Unit
-
-        override fun onDrag(dx: Float, dy: Float) = Unit
-
-        override fun onDragEnd(velocityX: Float) = Unit
-
-        override fun moveTo(spot: CapsuleSpot) = Unit
-
-        override fun edgePeek() = Unit
-
-        override fun onScreenChanged() = Unit
-
-        override fun takeOver() = Unit
-
-        override fun fullscreen(stage: Rect, frame: VirtualScreen.Frame?) = Unit
-
-        override fun openInZeta() = Unit
+        compose.runOnUiThread {
+            touch.value =
+                TouchMark(
+                    onAgentDisplay = true,
+                    x = 0.2f,
+                    y = 0.2f,
+                    at = SystemClock.uptimeMillis() - 5_000L,
+                )
+        }
+        advanceUi(32)
+        assertEquals("过期 touch 后脉冲应归零", 0f, latestPulse, 0.001f)
     }
+}
+
+private class FakeOverlayFocus(
+    override val phase: OverlayPhase,
+    override val step: String,
+    override val thought: String,
+    override val screen: VirtualScreen? = null,
+    override val title: String = "整理相册里的截图",
+    override val inZeta: Boolean = true,
+    override val appName: String? = "相册",
+) : OverlayFocus {
+    override val actingOnMain = false
+    override val userControlling = phase == OverlayPhase.CONTROLLING
+    override val touches: SharedFlow<TouchMark> = MutableSharedFlow()
+
+    override fun takeOver() = Unit
+
+    override fun resumeAuto() = Unit
+
+    override fun pause() = Unit
+
+    override fun resume() = Unit
+
+    override fun stop() = Unit
+
+    override fun supplement(text: String) = Unit
+
+    override fun userTap(x: Float, y: Float, longPress: Boolean) = Unit
+
+    override fun userSwipe(
+        startX: Float,
+        startY: Float,
+        endX: Float,
+        endY: Float,
+        durationMs: Int,
+    ) = Unit
+
+    override fun handoffToMain() = Unit
+
+    override fun openInZeta() = Unit
+}
+
+private object NoCapsuleControls : CapsuleControls {
+    override fun toggle() = Unit
+
+    override fun collapse() = Unit
+
+    override fun onCollapsedSettled() = Unit
+
+    override fun onMorphSettled() = Unit
+
+    override fun onExitSettled() = Unit
+
+    override fun setInputMode(enabled: Boolean) = Unit
+
+    override fun reportContentSize(width: Int, height: Int) = Unit
+
+    override fun reportHomePillSize(widthDp: Float, heightDp: Float) = Unit
+
+    override fun reportEdgePeekRect(left: Int, top: Int, right: Int, bottom: Int) = Unit
+
+    override fun onDragStart() = Unit
+
+    override fun onDrag(dx: Float, dy: Float) = Unit
+
+    override fun onDragEnd(velocityX: Float) = Unit
+
+    override fun moveTo(spot: CapsuleSpot) = Unit
+
+    override fun edgePeek() = Unit
+
+    override fun onScreenChanged() = Unit
+
+    override fun takeOver() = Unit
+
+    override fun fullscreen(stage: Rect, frame: VirtualScreen.Frame?) = Unit
+
+    override fun openInZeta() = Unit
 }

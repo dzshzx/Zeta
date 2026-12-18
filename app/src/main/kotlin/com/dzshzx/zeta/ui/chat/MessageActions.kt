@@ -126,7 +126,7 @@ internal fun rememberTurnStats(
 ): String? {
     val turn = turns.byLast[itemId] ?: return null
     val usage = conversation.usage
-    val busy = conversation.busy || conversation.rewinding
+    val busy = conversation.busy
     return remember(turn, turns.count, turns.last, usage, busy) {
         usageTurnFor(
                 turn = turn,

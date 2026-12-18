@@ -181,8 +181,8 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
             .collect { hidden -> if (hidden) controls.onExitSettled() }
     }
 
-    val collapsedWidth = remember { mutableStateOf<Dp?>(null) }
-    val collapsedHeight = remember { mutableStateOf<Dp?>(null) }
+    val collapsedWidth = remember(focus) { mutableStateOf<Dp?>(null) }
+    val collapsedHeight = remember(focus) { mutableStateOf<Dp?>(null) }
     val morph =
         rememberMorphProgress(
             state = state,
@@ -205,8 +205,11 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
     val verticalBleedPx = with(LocalDensity.current) { (CapsuleVerticalBleed * 2).roundToPx() }
     // 在顶部时从屏幕上沿滑进滑出；挪到别处或贴边后原地淡入淡出
     val atTop = state.spot.y == 0f && !state.spot.docked
-    val isDragging by remember(state) { derivedStateOf { state.dragging } }
-    val showEdgePeek = state.isEdgePeek && !isDragging
+    // 从 EdgePeek 展开再收起时保持 CapsuleCard 直到折叠动画结束，避免宽窗口第 0 帧突变回光刃耳标
+    val showEdgePeek by
+        remember(state, motion) {
+            derivedStateOf { state.isEdgePeek && !state.dragging && motion.expansion <= 0.001f }
+        }
     FloatingOverlayVisibility(
         visibleState = visibility,
         enter =
