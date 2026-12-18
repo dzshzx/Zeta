@@ -542,17 +542,18 @@ private fun CapsuleCard(
                 screen.frames.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
             val asleep =
                 screen.asleep.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
-            remember(frame, asleep) { ThumbnailFeed(frame, asleep) }.also { feed ->
-                DisposableEffect(feed) {
-                    onDispose {
-                        val last = frame.value
-                        if (last != null) {
-                            cachedFrame.value = last
-                            cachedAsleep.value = asleep.value
+            remember(frame, asleep) { ThumbnailFeed(frame, asleep) }
+                .also { feed ->
+                    DisposableEffect(feed) {
+                        onDispose {
+                            val last = frame.value
+                            if (last != null) {
+                                cachedFrame.value = last
+                                cachedAsleep.value = asleep.value
+                            }
                         }
                     }
                 }
-            }
         } else {
             null
         }

@@ -526,8 +526,7 @@ internal object AgentBrowser {
             settle()
         }
         val current = onMain { view?.url }
-        if (BrowserUrls.isBlankPage(current))
-            throw BrowserFailure("浏览器里还没有打开网页，先用 open")
+        if (BrowserUrls.isBlankPage(current)) throw BrowserFailure("浏览器里还没有打开网页，先用 open")
     }
 
     private fun loadingNow(): Boolean = busyLoading

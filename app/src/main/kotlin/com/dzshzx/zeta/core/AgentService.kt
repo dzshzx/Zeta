@@ -240,8 +240,7 @@ internal object Notifier {
 
 private class LockPrivacy(val title: String, val text: String) {
     companion object {
-        fun alert() =
-            LockPrivacy(Strings.notifyLockedAlertTitle(), Strings.notifyLockedAlertBody())
+        fun alert() = LockPrivacy(Strings.notifyLockedAlertTitle(), Strings.notifyLockedAlertBody())
 
         fun running() =
             LockPrivacy(Strings.notifyLockedRunningTitle(), Strings.notifyLockedRunningBody())

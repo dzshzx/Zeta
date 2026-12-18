@@ -725,8 +725,7 @@ object OverlayHost {
         val prev = appliedExclusion
         val unchanged =
             prev != null &&
-                if (nextRect == null) prev.isEmpty()
-                else prev.size == 1 && prev[0] == nextRect
+                if (nextRect == null) prev.isEmpty() else prev.size == 1 && prev[0] == nextRect
         if (unchanged) return
         val rects = if (nextRect != null) listOf(nextRect) else emptyList()
         try {
@@ -1237,10 +1236,7 @@ object OverlayHost {
             service?.let { ZetaRuntime.get(it.application).settings.capsuleSpot = spot.saved() }
         }
         main.removeCallbacks(shrinkFallback)
-        pendingShrink =
-            !windowExpanded &&
-                spot.isSideMini &&
-                !immediateDockShrink
+        pendingShrink = !windowExpanded && spot.isSideMini && !immediateDockShrink
         val keepVisualAnchor = !spot.isEdgePeek && (anchor != null || !old.isEdgePeek)
         val fallbackPos = Point(lp.x, lp.y)
         applyWindow { width, height ->
@@ -1334,8 +1330,7 @@ object OverlayHost {
         val windowBleedV = windowBleedVPx(density)
         val dockImmediate = spot.isSideMini && immediateDockShrink
         val targetContentW =
-            (if (dockImmediate) dockedWidthPx(density, hasScreen) else anchor.widthPx) +
-                sidePad * 2
+            (if (dockImmediate) dockedWidthPx(density, hasScreen) else anchor.widthPx) + sidePad * 2
         val targetContentH =
             (if (dockImmediate) dockedHeightPx(density, hasScreen) else anchor.heightPx) + padV
         val innerRoomX = (width - targetContentW).coerceAtLeast(0)

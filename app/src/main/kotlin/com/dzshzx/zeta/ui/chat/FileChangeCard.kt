@@ -362,16 +362,15 @@ fun FileChangeCard(
             if (resolved.diff.hunks.any { it.lines.isNotEmpty() }) ({ diffCopyText(resolved.diff) })
             else null
         }
-    val copyTrailing: (@Composable () -> Unit)? =
-        onCopyContent?.let { copy ->
-            {
-                DiffCopyContentButton(
-                    onCopyContent = copy,
-                    copyKey = copyKey,
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
+    val copyTrailing: (@Composable () -> Unit)? = onCopyContent?.let { copy ->
+        {
+            DiffCopyContentButton(
+                onCopyContent = copy,
+                copyKey = copyKey,
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
         }
+    }
     Column(
         modifier = modifier.fillMaxWidth().pageBlock(),
     ) {
