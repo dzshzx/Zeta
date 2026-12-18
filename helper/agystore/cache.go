@@ -31,8 +31,7 @@ type dirListEntry struct {
 type transcriptScanSnapshot struct {
 	stat         fsutil.FileStat
 	offset       int64
-	headAnchor   []byte
-	tailAnchor   []byte
+	anchors      fsutil.FileAnchors
 	firstStepAt  string
 	toolUses     int
 	pending      callQueue
@@ -212,7 +211,7 @@ func (c *SharedCache) ReadTranscriptSummary(agyDir, convID string) (*transcriptS
 
 	var next *transcriptCacheEntry
 	if hit != nil && hit.readOffset > 0 && st.Size >= hit.stat.Size && st.Ino == hit.stat.Ino && st.Size-hit.readOffset <= swarmTranscriptTailBytes {
-		if delta, ok := readAppendedTail(path, hit.stat, hit.readOffset, hit.headAnchor, hit.tailAnchor, hit.rem, swarmTranscriptMaxFullBytes); ok {
+		if delta, ok := readAppendedTail(path, hit.stat, hit.readOffset, hit.anchors, hit.rem, swarmTranscriptMaxFullBytes); ok {
 			next = applyTranscriptAppend(hit, delta)
 		}
 	}
@@ -252,8 +251,7 @@ func readTranscriptFullEntry(path string, st fsutil.FileStat) *transcriptCacheEn
 	return &transcriptCacheEntry{
 		stat:          full.stat,
 		readOffset:    full.readOffset,
-		headAnchor:    full.headAnchor,
-		tailAnchor:    full.tailAnchor,
+		anchors:       full.anchors,
 		rem:           full.remBuf,
 		completeCount: len(completeLines),
 		tailLines:     tailLines,
@@ -334,8 +332,7 @@ func scanTranscriptIncrementalFrom(agyDir, sessionID, path string, base transcri
 	canAppend := base.offset > 0 &&
 		st.Ino == base.stat.Ino &&
 		st.Size >= base.offset &&
-		len(base.headAnchor) > 0 && len(base.tailAnchor) > 0 &&
-		anchorsMatch(f, base.offset, base.headAnchor, base.tailAnchor)
+		base.anchors.Match(f, base.offset)
 	if !canAppend {
 		base = transcriptScanSnapshot{}
 	}
@@ -368,13 +365,12 @@ func scanTranscriptIncrementalFrom(agyDir, sessionID, path string, base transcri
 		}
 	}
 	if base.offset == 0 {
-		base.headAnchor, base.tailAnchor = nil, nil
+		base.anchors = fsutil.FileAnchors{}
 	} else if !canAppend || base.offset != prevOffset {
-		head, tail, ok := readAnchors(f, base.offset)
-		if ok {
-			base.headAnchor, base.tailAnchor = head, tail
+		if anchors, ok := fsutil.ReadFileAnchors(f, base.offset, fileAnchorBytes); ok {
+			base.anchors = anchors
 		} else {
-			base.headAnchor, base.tailAnchor = nil, nil
+			base.anchors = fsutil.FileAnchors{}
 		}
 	}
 	base.stat = st

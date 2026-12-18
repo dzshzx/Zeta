@@ -2,74 +2,12 @@ package agystore
 
 import (
 	"bufio"
-	"bytes"
 	"io"
 	"os"
 )
 
+// fileAnchorBytes 是 agystore 文件头尾内容锚点的字节宽度。
 const fileAnchorBytes = 64
-
-func readExactAt(f *os.File, length, offset int64) ([]byte, bool) {
-	if length <= 0 {
-		return nil, true
-	}
-	buf := make([]byte, length)
-	n, err := f.ReadAt(buf, offset)
-	if err != nil || int64(n) != length {
-		return nil, false
-	}
-	return buf, true
-}
-
-func equalAt(f *os.File, offset int64, want []byte) bool {
-	if len(want) == 0 {
-		return true
-	}
-	if len(want) <= fileAnchorBytes {
-		var buf [fileAnchorBytes]byte
-		n, err := f.ReadAt(buf[:len(want)], offset)
-		return err == nil && n == len(want) && bytes.Equal(buf[:n], want)
-	}
-	got, ok := readExactAt(f, int64(len(want)), offset)
-	return ok && bytes.Equal(got, want)
-}
-
-func anchorsMatch(f *os.File, offset int64, head, tail []byte) bool {
-	if len(head) > 0 && !equalAt(f, 0, head) {
-		return false
-	}
-	if len(tail) > 0 {
-		if offset < int64(len(tail)) {
-			return false
-		}
-		if offset == int64(len(tail)) && bytes.Equal(head, tail) {
-			return true
-		}
-		if !equalAt(f, offset-int64(len(tail)), tail) {
-			return false
-		}
-	}
-	return true
-}
-
-func readAnchors(f *os.File, offset int64) (head, tail []byte, ok bool) {
-	if offset <= 0 {
-		return nil, nil, true
-	}
-	n := min(int64(fileAnchorBytes), offset)
-	head, ok = readExactAt(f, n, 0)
-	if !ok {
-		return nil, nil, false
-	}
-	if n == offset {
-		return head, bytes.Clone(head), true
-	}
-	tail, ok = readExactAt(f, n, offset-n)
-	if !ok {
-		return nil, nil, false
-	}
-	return head, tail, true
-}
 
 func readCompleteLinesFromFile(f *os.File, offset, size int64, onLine func([]byte)) (int64, error) {
 	offset = max(int64(0), offset)

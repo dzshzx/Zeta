@@ -21,7 +21,6 @@ const (
 	maxSwarmPlanBytes    = 64 * 1024
 	maxSwarmBoardBytes   = 16 * 1024 * 1024
 
-	swarmAnchorCheckBytes       = fileAnchorBytes
 	swarmTranscriptTailBytes    = 256 * 1024
 	swarmTranscriptMaxTailBytes = 2 * 1024 * 1024
 	swarmTranscriptMaxFullBytes = 16 * 1024 * 1024
@@ -80,8 +79,7 @@ type rawBoardMsg struct {
 type boardFileEntry struct {
 	stat         fsutil.FileStat
 	readOffset   int64
-	headAnchor   []byte
-	tailAnchor   []byte
+	anchors      fsutil.FileAnchors
 	rem          []byte
 	completeMsgs []rawBoardMsg
 	msgs         []rawBoardMsg
@@ -98,39 +96,12 @@ type boardReadResult struct {
 type fileChunk struct {
 	stat        fsutil.FileStat
 	readOffset  int64
-	headAnchor  []byte
-	tailAnchor  []byte
+	anchors     fsutil.FileAnchors
 	completeBuf []byte
 	remBuf      []byte
 }
 
-func nextTailAnchor(prev, complete []byte) []byte {
-	if len(complete) >= swarmAnchorCheckBytes {
-		return bytes.Clone(complete[len(complete)-swarmAnchorCheckBytes:])
-	}
-	keep := make([]byte, 0, len(prev)+len(complete))
-	keep = append(keep, prev...)
-	keep = append(keep, complete...)
-	if len(keep) > swarmAnchorCheckBytes {
-		keep = keep[len(keep)-swarmAnchorCheckBytes:]
-	}
-	return bytes.Clone(keep)
-}
-
-func nextHeadAnchor(prev, complete []byte) []byte {
-	if len(prev) >= swarmAnchorCheckBytes || len(complete) == 0 {
-		return prev
-	}
-	keep := make([]byte, 0, len(prev)+len(complete))
-	keep = append(keep, prev...)
-	keep = append(keep, complete...)
-	if len(keep) > swarmAnchorCheckBytes {
-		keep = keep[:swarmAnchorCheckBytes]
-	}
-	return bytes.Clone(keep)
-}
-
-func readAppendedTail(path string, hitStat fsutil.FileStat, hitOffset int64, hitHead, hitTail, hitRem []byte, maxBytes int64) (*fileChunk, bool) {
+func readAppendedTail(path string, hitStat fsutil.FileStat, hitOffset int64, hitAnchors fsutil.FileAnchors, hitRem []byte, maxBytes int64) (*fileChunk, bool) {
 	f, st, err := fsutil.OpenRegularFile(path)
 	if err != nil {
 		return nil, false
@@ -139,10 +110,10 @@ func readAppendedTail(path string, hitStat fsutil.FileStat, hitOffset int64, hit
 	if st.Ino != hitStat.Ino || st.Size < hitStat.Size || hitOffset > st.Size || st.Size > maxBytes {
 		return nil, false
 	}
-	if !anchorsMatch(f, hitOffset, hitHead, hitTail) {
+	if !hitAnchors.Match(f, hitOffset) {
 		return nil, false
 	}
-	slice, ok := readExactAt(f, st.Size-hitOffset, hitOffset)
+	slice, ok := fsutil.ReadExactAt(f, st.Size-hitOffset, hitOffset)
 	if !ok {
 		return nil, false
 	}
@@ -151,22 +122,19 @@ func readAppendedTail(path string, hitStat fsutil.FileStat, hitOffset int64, hit
 	}
 	lastNl := bytes.LastIndexByte(slice, '\n')
 	readOffset := hitOffset
-	tailAnchor := hitTail
-	headAnchor := hitHead
+	anchors := hitAnchors
 	var completeBuf []byte
 	if lastNl >= 0 {
 		completeLen := lastNl + 1
 		completeBuf = slice[:completeLen]
 		readOffset = hitOffset + int64(completeLen)
-		tailAnchor = nextTailAnchor(hitTail, completeBuf)
-		headAnchor = nextHeadAnchor(hitHead, completeBuf)
+		anchors = hitAnchors.Extend(completeBuf, fileAnchorBytes)
 	}
 	remBuf := bytes.Clone(slice[lastNl+1:])
 	return &fileChunk{
 		stat:        st,
 		readOffset:  readOffset,
-		headAnchor:  headAnchor,
-		tailAnchor:  tailAnchor,
+		anchors:     anchors,
 		completeBuf: completeBuf,
 		remBuf:      remBuf,
 	}, true
@@ -184,13 +152,10 @@ func readFullBounded(path string, maxBytes int64) (*fileChunk, bool, string) {
 		readOffset = int64(lastNl + 1)
 		completeBuf = buf[:readOffset]
 	}
-	tailStart := max(int64(0), readOffset-swarmAnchorCheckBytes)
-	headEnd := min(int64(swarmAnchorCheckBytes), readOffset)
 	return &fileChunk{
 		stat:        st,
 		readOffset:  readOffset,
-		headAnchor:  bytes.Clone(buf[:headEnd]),
-		tailAnchor:  bytes.Clone(buf[tailStart:readOffset]),
+		anchors:     fsutil.AnchorsFromBytes(buf[:readOffset], fileAnchorBytes),
 		completeBuf: completeBuf,
 		remBuf:      bytes.Clone(buf[lastNl+1:]),
 	}, false, ""
@@ -246,7 +211,7 @@ func (r *SwarmReader) readBoardCached(path string) boardReadResult {
 	var chunk *fileChunk
 	isAppend := false
 	if hit != nil && hit.readOffset > 0 && st.Size >= hit.stat.Size && st.Ino == hit.stat.Ino {
-		if delta, ok := readAppendedTail(path, hit.stat, hit.readOffset, hit.headAnchor, hit.tailAnchor, hit.rem, r.maxBoardBytes); ok {
+		if delta, ok := readAppendedTail(path, hit.stat, hit.readOffset, hit.anchors, hit.rem, r.maxBoardBytes); ok {
 			chunk = delta
 			isAppend = true
 		}
@@ -300,8 +265,7 @@ func (r *SwarmReader) readBoardCached(path string) boardReadResult {
 	r.boards[path] = &boardFileEntry{
 		stat:         chunk.stat,
 		readOffset:   chunk.readOffset,
-		headAnchor:   chunk.headAnchor,
-		tailAnchor:   chunk.tailAnchor,
+		anchors:      chunk.anchors,
 		rem:          chunk.remBuf,
 		completeMsgs: completeMsgs,
 		msgs:         msgs,
@@ -341,8 +305,7 @@ type transcriptSummary struct {
 type transcriptCacheEntry struct {
 	stat          fsutil.FileStat
 	readOffset    int64
-	headAnchor    []byte
-	tailAnchor    []byte
+	anchors       fsutil.FileAnchors
 	rem           []byte
 	completeCount int
 	tailLines     []string
@@ -698,7 +661,7 @@ func readTranscriptTailFromEOF(path string) *transcriptCacheEntry {
 
 func tryTranscriptTailWindow(f *os.File, st fsutil.FileStat, win int64) (*transcriptCacheEntry, bool) {
 	startPos := st.Size - win
-	buf, ok := readExactAt(f, win, startPos)
+	buf, ok := fsutil.ReadExactAt(f, win, startPos)
 	if !ok {
 		return nil, true
 	}
@@ -736,7 +699,7 @@ func tryTranscriptTailWindow(f *os.File, st fsutil.FileStat, win int64) (*transc
 	if !ok {
 		return nil, true
 	}
-	headAnchor, ok := readExactAt(f, min(int64(swarmAnchorCheckBytes), readOffset), 0)
+	headAnchor, ok := fsutil.ReadExactAt(f, min(int64(fileAnchorBytes), readOffset), 0)
 	if !ok {
 		return nil, true
 	}
@@ -751,8 +714,7 @@ func tryTranscriptTailWindow(f *os.File, st fsutil.FileStat, win int64) (*transc
 	return &transcriptCacheEntry{
 		stat:          st,
 		readOffset:    readOffset,
-		headAnchor:    headAnchor,
-		tailAnchor:    tailAnchor,
+		anchors:       fsutil.FileAnchors{Head: headAnchor, Tail: tailAnchor},
 		rem:           bytes.Clone(remBuf),
 		completeCount: completeCount,
 		tailLines:     tailLines,
@@ -762,10 +724,10 @@ func tryTranscriptTailWindow(f *os.File, st fsutil.FileStat, win int64) (*transc
 }
 
 func sliceOrReadTailAnchor(f *os.File, buf []byte, inBufEnd int, readOffset int64) ([]byte, bool) {
-	if inBufEnd >= swarmAnchorCheckBytes {
-		return bytes.Clone(buf[inBufEnd-swarmAnchorCheckBytes : inBufEnd]), true
+	if inBufEnd >= fileAnchorBytes {
+		return bytes.Clone(buf[inBufEnd-fileAnchorBytes : inBufEnd]), true
 	}
-	return readExactAt(f, min(int64(swarmAnchorCheckBytes), readOffset), max(int64(0), readOffset-swarmAnchorCheckBytes))
+	return fsutil.ReadExactAt(f, min(int64(fileAnchorBytes), readOffset), max(int64(0), readOffset-fileAnchorBytes))
 }
 
 func applyTranscriptAppend(hit *transcriptCacheEntry, app *fileChunk) *transcriptCacheEntry {
@@ -798,8 +760,7 @@ func applyTranscriptAppend(hit *transcriptCacheEntry, app *fileChunk) *transcrip
 	return &transcriptCacheEntry{
 		stat:          app.stat,
 		readOffset:    app.readOffset,
-		headAnchor:    app.headAnchor,
-		tailAnchor:    app.tailAnchor,
+		anchors:       app.anchors,
 		rem:           app.remBuf,
 		completeCount: completeCount,
 		tailLines:     tailLines,

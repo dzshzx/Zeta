@@ -237,13 +237,12 @@ func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.Suba
 		}
 		if seeded.offset >= 0 {
 			defaultSubagentStateCache.put(cleanPath, &subagentStateCheckpoint{
-				stat:       seeded.stat,
-				line:       endLine,
-				offset:     seeded.offset + int64(len(chunkData)),
-				headAnchor: extendHeadAnchor(seeded.headAnchor, chunkData),
-				tailAnchor: extendTailAnchor(seeded.tailAnchor, chunkData),
-				hasPrompt:  hasPromptAfter,
-				builder:    b.cloneSubagentState(),
+				stat:      seeded.stat,
+				line:      endLine,
+				offset:    seeded.offset + int64(len(chunkData)),
+				anchors:   seeded.anchors.Extend(chunkData, subagentAnchorBytes),
+				hasPrompt: hasPromptAfter,
+				builder:   b.cloneSubagentState(),
 			}, seeded.matchedLine, seeded.invalidated)
 		}
 	}

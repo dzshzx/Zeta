@@ -425,14 +425,14 @@ func TestScanTranscriptUsageRewriteAndAtomicReplace(t *testing.T) {
 		t.Fatalf("missing anchors on non-legacy state should rescan and refill anchors: (%+v, %v)", res4, err)
 	}
 
-	// readAnchors 在偏移超过文件长度时必须报告 ok=false（避免并发截断后产生空锚点）
+	// ReadFileAnchors 在偏移超过文件长度时必须报告 ok=false（避免并发截断后产生空锚点）
 	f, _, err := fsutil.OpenRegularFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if h, tl, ok := readAnchors(f, res4.State.Offset+1024); ok || h != nil || tl != nil {
-		t.Fatalf("readAnchors beyond EOF should fail: ok=%v head=%v tail=%v", ok, h, tl)
+	if anchors, ok := fsutil.ReadFileAnchors(f, res4.State.Offset+1024, fileAnchorBytes); ok || anchors.Head != nil || anchors.Tail != nil {
+		t.Fatalf("ReadFileAnchors beyond EOF should fail: ok=%v anchors=%+v", ok, anchors)
 	}
 }
 

@@ -41,14 +41,13 @@ type subagentEnds struct {
 }
 
 type endsScan struct {
-	stat       fsutil.FileStat
-	offset     int64
-	headAnchor []byte
-	tailAnchor []byte
-	calls      []pendingEndCall // 最近一个 PLANNER_RESPONSE 里还没见到结果的调用队列
-	children   []string
-	bgTasks    []string
-	ends       subagentEnds
+	stat     fsutil.FileStat
+	offset   int64
+	anchors  fsutil.FileAnchors
+	calls    []pendingEndCall // 最近一个 PLANNER_RESPONSE 里还没见到结果的调用队列
+	children []string
+	bgTasks  []string
+	ends     subagentEnds
 }
 
 type pendingEndCall struct {
@@ -69,14 +68,13 @@ var endsCache struct {
 
 func (sc *endsScan) cloneForAppend() *endsScan {
 	return &endsScan{
-		stat:       sc.stat,
-		offset:     sc.offset,
-		headAnchor: sc.headAnchor,
-		tailAnchor: sc.tailAnchor,
-		calls:      slices.Clone(sc.calls),
-		children:   slices.Clone(sc.children),
-		bgTasks:    slices.Clone(sc.bgTasks),
-		ends:       sc.ends,
+		stat:     sc.stat,
+		offset:   sc.offset,
+		anchors:  sc.anchors,
+		calls:    slices.Clone(sc.calls),
+		children: slices.Clone(sc.children),
+		bgTasks:  slices.Clone(sc.bgTasks),
+		ends:     sc.ends,
 	}
 }
 
@@ -120,8 +118,7 @@ func parentSubagentEnds(agyDir, parentID string) subagentEnds {
 	canAppend := prev != nil && prev.offset > 0 &&
 		realStat.Ino == prev.stat.Ino &&
 		realStat.Size >= prev.offset &&
-		len(prev.headAnchor) > 0 && len(prev.tailAnchor) > 0 &&
-		anchorsMatch(f, prev.offset, prev.headAnchor, prev.tailAnchor)
+		prev.anchors.Match(f, prev.offset)
 	var sc *endsScan
 	if canAppend {
 		sc = prev.cloneForAppend()
@@ -136,14 +133,14 @@ func parentSubagentEnds(agyDir, parentID string) subagentEnds {
 	}
 	sc.offset = nextOffset
 	if sc.offset == 0 {
-		sc.headAnchor, sc.tailAnchor = nil, nil
+		sc.anchors = fsutil.FileAnchors{}
 	} else if !canAppend || sc.offset != prevOffset {
-		head, tail, ok := readAnchors(f, sc.offset)
+		anchors, ok := fsutil.ReadFileAnchors(f, sc.offset, fileAnchorBytes)
 		if !ok {
 			evictEndsCache(path)
 			return sc.ends
 		}
-		sc.headAnchor, sc.tailAnchor = head, tail
+		sc.anchors = anchors
 	}
 	sc.stat = realStat
 	endsCache.mu.Lock()
