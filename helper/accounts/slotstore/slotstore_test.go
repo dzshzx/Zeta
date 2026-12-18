@@ -1330,6 +1330,14 @@ func TestAfterAuthChangedRunsOutsideLock(t *testing.T) {
 			if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 				t.Errorf("AfterAuthChanged 时状态文件锁还没放开：%v", err)
 			}
+			r, err := os.OpenFile(filepath.Join(rig.store.StateDir(home), rig.store.spec.LockFile+".restart"), os.O_RDWR, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			if err := syscall.Flock(int(r.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
+				t.Error("AfterAuthChanged 时别的进程不该拿得到重启锁")
+			}
 			calls = append(calls, "after")
 		}
 	})
@@ -1367,8 +1375,8 @@ func TestAfterAuthChangedRunsOutsideLock(t *testing.T) {
 	}
 }
 
-// 前一次收尾（重启常驻服务）还在跑时，下一次换号照常拿账号锁做完锁里的部分、随即放开，收尾排在后面依次做。
-func TestAfterAuthChangedDoesNotHoldUpNextChange(t *testing.T) {
+// 前一次收尾（重启常驻服务）还在跑时，不改登录的操作照常进行；下一次换号等它做完才动登录文件，不会把重启要用的登录换走。
+func TestAfterAuthChangedOrdersLoginChanges(t *testing.T) {
 	inLock := make(chan struct{}, 4)
 	after := make(chan struct{}, 4)
 	release := make(chan struct{})
@@ -1379,6 +1387,23 @@ func TestAfterAuthChangedDoesNotHoldUpNextChange(t *testing.T) {
 			<-release
 		}
 	})
+	var released bool
+	unblock := func() {
+		if !released {
+			released = true
+			close(release)
+		}
+	}
+	t.Cleanup(unblock)
+	recv := func(ch <-chan struct{}, what string) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-time.After(5 * time.Second):
+			unblock()
+			t.Fatalf("等%s超时", what)
+		}
+	}
 	ctx := context.Background()
 	rig.writeCred(t, "a1")
 	name, err := rig.host.Save(ctx)
@@ -1394,24 +1419,34 @@ func TestAfterAuthChangedDoesNotHoldUpNextChange(t *testing.T) {
 
 	errs := make(chan error, 2)
 	go func() { errs <- rig.host.Switch(ctx, "r1") }()
-	<-inLock
-	<-after // 第一次换号卡在收尾里
+	recv(inLock, "第一次换号改登录")
+	recv(after, "第一次换号的收尾") // 第一次换号卡在收尾里
+
+	modelDone := make(chan struct{})
+	go func() {
+		_ = rig.store.WithModelLock(rig.home, func() error { return nil })
+		close(modelDone)
+	}()
+	recv(modelDone, "收尾期间改模型设置")
+
 	go func() { errs <- rig.host.Switch(ctx, name) }()
-	<-inLock // 第二次换号拿到了账号锁，做完了锁里的部分
-	for deadline := time.Now().Add(2 * time.Second); !rig.store.changing.TryLock(); time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			close(release)
-			t.Fatal("前一次收尾还在跑时，下一次换号一直占着账号锁")
-		}
+	select {
+	case <-inLock:
+		unblock()
+		t.Fatal("前一次收尾还在跑时，下一次换号不该改登录")
+	case <-time.After(100 * time.Millisecond):
 	}
-	rig.store.changing.Unlock()
-	close(release)
+	unblock()
+	recv(inLock, "第二次换号改登录")
+	recv(after, "第二次换号的收尾")
 	for range 2 {
-		if err := <-errs; err != nil {
-			t.Fatal(err)
+		select {
+		case err := <-errs:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("等换号返回超时")
 		}
-	}
-	if n := len(after); n != 1 {
-		t.Fatalf("第二次换号的收尾应在第一次之后做一次，余下 %d 次", n)
 	}
 }

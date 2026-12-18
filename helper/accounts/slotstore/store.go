@@ -98,7 +98,8 @@ type Spec struct {
 	ClearRelaySettings  func(home string, clearMode, clearModel bool, prevModel string) error
 	// OnAuthChanged 在账号锁里、登录或中转变动后调用，做必须和变动一起完成的事（清缓存）。
 	OnAuthChanged func(home string)
-	// AfterAuthChanged 在同一次操作放开账号锁之后调用，做耗时的收尾（重启常驻服务），免得挡住别的账号操作。
+	// AfterAuthChanged 在同一次操作放开账号锁之后调用，做耗时的收尾（重启常驻服务），免得挡住别的账号操作；
+	// 改登录的操作仍等它做完才开始（见 lockRestart）。
 	AfterAuthChanged func(home string)
 
 	ScanProcs func(home string) []accounts.Proc
@@ -134,8 +135,6 @@ type Store struct {
 
 	// afterAuth 由 changing 保护：这次持锁期间登录变动过的家目录，放开 changing 后对它们做 AfterAuthChanged（见 unlockChanging）
 	afterAuth map[string]bool
-	// afterRun 让各次 AfterAuthChanged 依次执行；不和 changing 嵌套，执行期间别的账号操作照常进行
-	afterRun sync.Mutex
 }
 
 // New 按 spec 创建槽位存储实例。
@@ -343,7 +342,18 @@ func (s *Store) saveDiskState(home string, ds DiskState) error {
 }
 
 func (s *Store) lockState(home string) (func(), error) {
-	path := filepath.Join(s.StateDir(home), s.spec.LockFile)
+	return s.lockFile(home, s.spec.LockFile)
+}
+
+// lockRestart 拿重启锁：改登录的操作从开始一直拿到做完收尾（AfterAuthChanged，重启常驻服务）。前一次重启做完之前，
+// 下一次（同一进程或别的进程，如 zeta switch）不改登录文件、不起它的重启，重启看到的登录不会在中途被换走；
+// 不改登录的（List、额度、模型设置）不拿它，不被重启挡住。拿的顺序在 changing 之前。
+func (s *Store) lockRestart(home string) (func(), error) {
+	return s.lockFile(home, s.spec.LockFile+".restart")
+}
+
+func (s *Store) lockFile(home, name string) (func(), error) {
+	path := filepath.Join(s.StateDir(home), name)
 	writeErr := locales.Err("errRelayWrite", "path", path)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, writeErr
@@ -378,6 +388,7 @@ func (s *Store) withStateLock(home string, fn func() error) error {
 }
 
 // authChanged 在账号锁里登录或中转变动后调用：先做 OnAuthChanged，再记下放开锁后要做的 AfterAuthChanged。
+// 调用方还要拿着 lockRestart。
 func (s *Store) authChanged(home string) {
 	if s.spec.OnAuthChanged != nil {
 		s.spec.OnAuthChanged(home)
@@ -392,16 +403,11 @@ func (s *Store) authChanged(home string) {
 }
 
 // unlockChanging 放开 changing；这次持锁期间登录变动过的，放开之后再做 AfterAuthChanged，耗时的重启不挡住别的账号操作。
-// 每次操作收尾自己那次的变动，各次依次执行，所以最后一次总在最后一次变动之后。
+// 调用方拿着 lockRestart，各次重启依次执行，最后一次总在最后一次变动之后。
 func (s *Store) unlockChanging() {
 	pending := s.afterAuth
 	s.afterAuth = nil
 	s.changing.Unlock()
-	if len(pending) == 0 {
-		return
-	}
-	s.afterRun.Lock()
-	defer s.afterRun.Unlock()
 	for home := range pending {
 		s.spec.AfterAuthChanged(home)
 	}
@@ -412,9 +418,15 @@ func (h *Host) begin(ctx context.Context) (context.Context, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	unlockRestart, err := h.Store.lockRestart(h.Home)
+	if err != nil {
+		leave()
+		return nil, nil, err
+	}
 	h.Store.changing.Lock()
 	return ctx, func() {
 		h.Store.unlockChanging()
+		unlockRestart()
 		leave()
 	}, nil
 }
@@ -1268,6 +1280,11 @@ func (h *Host) PrepareLogin(ctx context.Context) (string, error) {
 
 // RestorePendingLogin 在登录取消或失败且未生成新凭据时，恢复登录前活跃的账号或中转。
 func (h *Host) RestorePendingLogin() {
+	unlockRestart, err := h.Store.lockRestart(h.Home)
+	if err != nil {
+		return
+	}
+	defer unlockRestart()
 	_ = h.Store.withStateLock(h.Home, func() error {
 		snap := h.Store.readStateLocked(h.Home)
 		if snap.ds.PendingLogin == "" {
