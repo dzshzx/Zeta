@@ -50,7 +50,7 @@ func fileChip(entry string) {
 	k := widget.Of()
 	folder := strings.HasPrefix(entry, "@") && strings.HasSuffix(entry, "/")
 	path := strings.TrimPrefix(entry, "@")
-	name := baseName(path)
+	name := items.BaseName(path)
 	if name == "" {
 		name = "/"
 	}

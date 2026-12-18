@@ -85,8 +85,3 @@ func stepDetail(detail, result string) string {
 	}
 	return b.String()
 }
-
-func baseName(path string) string {
-	path = strings.TrimRight(path, "/")
-	return path[strings.LastIndexByte(path, '/')+1:]
-}
