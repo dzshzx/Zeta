@@ -294,7 +294,7 @@ var (
 	fullModelID          = regexp.MustCompile(`^claude-([a-z]+)-(\d+(?:-\d{1,2})*)(?:-\d{8})?(\[1m\])?$`)
 	legacyModelID        = regexp.MustCompile(`^claude-(\d+(?:-\d{1,2})*)-([a-z]+)(?:-\d{8})?(\[1m\])?$`)
 	dottedModelID        = regexp.MustCompile(`^([a-z]+)-(\d+(?:\.\d+)*)(?:-([a-z][a-z0-9-]*?))?(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$`)
-	geminiElementDisplay = regexp.MustCompile(`^(?i)gemini(?:\s+\d+(?:\.\d+)*)?\s+([a-z]+)(\s*\(.*\))?$`)
+	geminiElementDisplay = regexp.MustCompile(`^(?i)gemini(?:\s+\d+(?:\.\d+)*)?\s+([a-z]+)(?:\s+tiered)?(\s*\(.*\))?$`)
 )
 
 var knownModelNames = sync.OnceValue(func() map[string]string {
@@ -359,6 +359,9 @@ func compareVersions(a, b []int) int {
 // 非元素模型（如 "Gemini 3.5 Flash Lite"、"Gemini 4 Pro"）与其他品牌保持原名。
 func shortenModelDisplayName(name string) string {
 	trimmed := strings.TrimSpace(name)
+	if len(trimmed) < 8 || (trimmed[0] != 'g' && trimmed[0] != 'G') || !strings.ContainsAny(trimmed, " \t") {
+		return name
+	}
 	if m := geminiElementDisplay.FindStringSubmatch(trimmed); m != nil {
 		if el, ok := agyElements[strings.ToLower(m[1])]; ok {
 			return el + m[2]
@@ -383,10 +386,11 @@ func ReadableModel(id string) string {
 	if name := readableClaudeModel(id); name != "" {
 		return name
 	}
-	if _, label, ok := geminiElement(id); ok {
+	lower := strings.ToLower(id)
+	if _, label, ok := geminiElementLower(lower); ok {
 		return label
 	}
-	if name, ok := knownModelNames()[strings.ToLower(id)]; ok {
+	if name, ok := knownModelNames()[lower]; ok {
 		return name
 	}
 	return shortenModelDisplayName(id)
@@ -719,11 +723,7 @@ func resolveModelName(id string, lists [][]ModelOption, catalog []coreapi.RelayM
 func lookupCatalogModelName(id string, catalog []coreapi.RelayModel) (string, bool) {
 	for _, m := range catalog {
 		if m.ID == id {
-			name := shortenModelDisplayName(m.DisplayName)
-			if name == "" {
-				name = ReadableModel(m.ID)
-			}
-			return sessionproto.StripDisplayEffortSuffix(name), true
+			return sessionproto.StripDisplayEffortSuffix(ModelOption{Value: m.ID, DisplayName: m.DisplayName}.Name()), true
 		}
 	}
 	return "", false

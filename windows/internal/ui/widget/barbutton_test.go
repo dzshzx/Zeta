@@ -68,7 +68,36 @@ func TestModelMarkFor(t *testing.T) {
 	}
 }
 
-const zetaIconsKt = "../../../../app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ZetaIcons.kt"
+const (
+	zetaIconsKt   = "../../../../app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ZetaIcons.kt"
+	modelButtonKt = "../../../../app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ModelButton.kt"
+)
+
+func TestAgyElementsMatchAndroid(t *testing.T) {
+	raw, err := os.ReadFile(modelButtonKt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := regexp.MustCompile(`agyElements\s*=\s*mapOf\(([^)]*)\)`).FindSubmatch(raw)
+	if block == nil {
+		t.Fatal("ModelButton.kt 中未找到 agyElements = mapOf(...)")
+	}
+	got := map[string]string{}
+	for _, m := range regexp.MustCompile(`"([^"]+)"\s+to\s+"([^"]+)"`).FindAllSubmatch(block[1], -1) {
+		got[string(m[1])] = string(m[2])
+	}
+	if len(got) != len(agyElements) {
+		t.Fatalf("Android agyElements (%v) 与 Windows (%v) 数量不一致", got, agyElements)
+	}
+	for el, sym := range agyElements {
+		if got[el] != sym {
+			t.Errorf("元素 %q：Android=%q，Windows=%q", el, got[el], sym)
+		}
+		if key := chat.ModelIconKey("gemini-" + el); key != "agy."+el {
+			t.Errorf("中枢未识别元素 %q：ModelIconKey = %q，期望 %q", el, key, "agy."+el)
+		}
+	}
+}
 
 func TestBarIconsMatchAndroid(t *testing.T) {
 	kt, err := os.ReadFile(zetaIconsKt)

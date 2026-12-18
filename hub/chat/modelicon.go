@@ -20,32 +20,37 @@ var (
 	codexIconSeries = map[string]bool{"astra": true, "sol": true, "terra": true, "luna": true}
 )
 
-func geminiElement(id string) (key, label string, ok bool) {
-	norm := strings.ToLower(strings.TrimSpace(id))
-	if norm == "" {
+func stripModelIconSuffixes(lower string) string {
+	if base, _, split := sessionproto.SplitEffortVariant(lower); split {
+		lower = base
+	}
+	lower = strings.TrimSuffix(lower, "-thinking")
+	// Antigravity 的分档变体（gemini-4-hydrogen-tiered、gemini-helium-tiered）与本体共用图标与元素名。
+	return strings.TrimSuffix(lower, "-tiered")
+}
+
+func geminiElementNorm(norm string) (key, label string, ok bool) {
+	rest, cut := strings.CutPrefix(norm, "gemini-")
+	if !cut {
 		return "", "", false
 	}
-	if base, _, split := sessionproto.SplitEffortVariant(norm); split {
-		norm = base
+	if label, exists := agyElements[rest]; exists {
+		return rest, label, true
 	}
-	norm = strings.TrimSuffix(norm, "-thinking")
-	norm = strings.TrimSuffix(norm, "-tiered")
-	if el, cut := strings.CutPrefix(norm, "gemini-"); cut {
+	if m := dottedModelID.FindStringSubmatch(norm); m != nil && m[3] != "" {
+		el := strings.TrimSuffix(m[3], "-tiered")
 		if label, exists := agyElements[el]; exists {
 			return el, label, true
 		}
 	}
-	series, _, matched := modelSeries(norm)
-	if !matched {
+	return "", "", false
+}
+
+func geminiElementLower(lower string) (key, label string, ok bool) {
+	if !strings.HasPrefix(lower, "gemini-") {
 		return "", "", false
 	}
-	family, variant, _ := strings.Cut(series, "-")
-	if family == "gemini" {
-		if label, exists := agyElements[variant]; exists {
-			return variant, label, true
-		}
-	}
-	return "", "", false
+	return geminiElementNorm(stripModelIconSuffixes(lower))
 }
 
 // ModelIconKey 按模型 ID 或别名给出图标键（沿用 modelSeries 的分系列规则），例如：
@@ -59,12 +64,7 @@ func ModelIconKey(id string) string {
 	if id == "" || id == DefaultModel {
 		return ModelIconDefault
 	}
-	if base, _, ok := sessionproto.SplitEffortVariant(id); ok {
-		id = base
-	}
-	id = strings.TrimSuffix(id, "-thinking")
-	// Antigravity 的分档变体（gemini-4-hydrogen-tiered、gemini-helium-tiered）与本体同一个图标。
-	id = strings.TrimSuffix(id, "-tiered")
+	id = stripModelIconSuffixes(id)
 	if rest, ok := strings.CutPrefix(id, "gemini-pro-orchestrator"); ok {
 		if el := strings.TrimPrefix(rest, "-"); agyElements[el] != "" {
 			return "agy.orch." + el
@@ -84,17 +84,12 @@ func ModelIconKey(id string) string {
 	if m := legacyModelID.FindStringSubmatch(id); m != nil {
 		return claudeIconKey(m[2])
 	}
-	if el, _, ok := geminiElement(id); ok {
+	if el, _, ok := geminiElementNorm(id); ok {
 		return "agy." + el
 	}
-	series, _, ok := modelSeries(id)
-	if !ok {
-		return ModelIconGeneric
-	}
-	family, variant, _ := strings.Cut(series, "-")
-	if family == "gpt" {
-		if codexIconSeries[variant] {
-			return "codex." + variant
+	if m := dottedModelID.FindStringSubmatch(id); m != nil && m[1] == "gpt" {
+		if codexIconSeries[m[3]] {
+			return "codex." + m[3]
 		}
 		return "codex.gpt"
 	}
@@ -109,8 +104,7 @@ func claudeIconKey(series string) string {
 }
 
 func modelIconKeyWithName(id, displayName string) string {
-	norm := strings.ToLower(strings.TrimSpace(id))
-	if strings.HasPrefix(norm, "gemini-pro-orchestrator") && displayName != "" {
+	if IsOrchestratorModel(strings.ToLower(strings.TrimSpace(id))) && displayName != "" {
 		if preset := strings.ToLower(OrchestratorPresetLabel(displayName, id)); agyElements[preset] != "" {
 			return "agy.orch." + preset
 		}
