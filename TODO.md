@@ -54,7 +54,6 @@
 - [ ] **默认配置写入统一经中枢返回最新 `EffortConfig` 投影，移除 `claudecfg.effort` 与移动端二次同步状态机。**（起点 `hub/mobile/claudecfg.go`）
 - [ ] **Android 助手设置的思考强度改为只认中枢 `BuildEffortConfig` 投影，移除本地回退推算。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/AssistantSettings.kt` 的 `assistantAllowedEfforts`）
 - [ ] **将思考步骤折叠摘要（单行预览与多行节选）的 Markdown 清洗与截断统一收进核心/中枢管线，删除 Android 端重复解析。**（起点 `helper/sessionproto/preview.go`）
-- [ ] **将执行树节点 `Killed` 状态纳入中枢 `DisplayStatusText` 与 `Tone` 投影，移除双端界面层的 `killed` 覆写补丁。**（起点 `hub/chat/agent_tree.go`）
 
 ### 安全、配置与远端连接
 

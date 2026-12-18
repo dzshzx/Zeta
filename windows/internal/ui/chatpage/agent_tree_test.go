@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	s "github.com/egoist/mygo/style"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -389,20 +391,47 @@ func TestAgentTreeGroupedDeduplicatesStatusAndShowsEndedAge(t *testing.T) {
 			{"id":"r-wait","parentId":"s1","depth":1,"typeName":"worker","role":"活跃等待","status":"waiting","startedAt":` + ms(now.Add(-25*time.Second)) + `},
 			{"id":"r-child-done","parentId":"r-run","depth":2,"typeName":"worker","role":"活跃子树已完成子节点","status":"completed"},
 			{"id":"e-done","parentId":"s1","depth":1,"typeName":"worker","role":"已结束完成节点","status":"completed","updatedAt":` + ended2m + `},
-			{"id":"e-killed","parentId":"s1","depth":1,"typeName":"worker","role":"已结束被终止","status":"killed","killed":true}
+			{"id":"e-done-killed","parentId":"s1","depth":1,"typeName":"worker","role":"先完成再级联终止","status":"completed","killed":true,"updatedAt":` + ended2m + `},
+			{"id":"e-killed","parentId":"s1","depth":1,"typeName":"worker","role":"已结束被终止","status":"running","killed":true}
 		],"messages":[]}`)
-	f.see(t, "活跃运行中", "15 秒", "活跃等待", "等待中 · 25 秒", "活跃子树已完成子节点", "已完成", "已结束完成节点", "2 分钟前", "已结束被终止", "已终止")
+	f.see(t, "活跃运行中", "15 秒", "活跃等待", "等待中 · 25 秒", "活跃子树已完成子节点", "已完成", "已结束完成节点", "先完成再级联终止", "2 分钟前", "已结束被终止", "已终止")
 	if slices.Contains(f.tt.Texts(), "运行中") {
 		t.Fatalf("活跃组内无告警的运行中节点不应渲染「运行中」：%q", f.tt.Texts())
 	}
 	// 「已完成」只能出现在活跃子树已完成子节点上，不能出现在已结束组节点上（只有 1 次）。
 	completedCount := 0
+	killedCount := 0
 	for _, s := range f.tt.Texts() {
 		if s == "已完成" {
 			completedCount++
 		}
+		if s == "已终止" {
+			killedCount++
+		}
 	}
 	if completedCount != 1 {
 		t.Fatalf("仅活跃子树下的已完成子节点保留「已完成」，实际出现 %d 次：%q", completedCount, f.tt.Texts())
+	}
+	if killedCount != 1 {
+		t.Fatalf("仅非完成被终止节点渲染「已终止」，实际出现 %d 次：%q", killedCount, f.tt.Texts())
+	}
+
+	panel := buildAgentPanel(chat.State{
+		Process: true,
+		AgentTree: &coreapi.AgentTreeState{
+			Roots: []coreapi.AgentTreeRootSummary{
+				{ID: "r-run-k", Role: "被杀运行根", Status: sessionproto.AgentNodeRunning, Killed: true, StartedAt: 2000},
+				{ID: "r-done-k", Role: "先完成根", Status: sessionproto.AgentNodeCompleted, Killed: true, StartedAt: 1000},
+			},
+		},
+	})
+	if len(panel.active) != 0 || len(panel.done) != 2 {
+		t.Fatalf("killed 根节点均应归入已结束组：%+v", panel)
+	}
+	if panel.done[0].id != "r-run-k" || panel.done[0].displayStatus != "已终止" || panel.done[0].tone != widget.StatusDisabled {
+		t.Fatalf("被杀运行根应按中枢投影展示已终止禁用态：%+v", panel.done[0])
+	}
+	if panel.done[1].id != "r-done-k" || panel.done[1].displayStatus != "" || panel.done[1].tone != widget.StatusNeutral {
+		t.Fatalf("已完成再被级联标记的根不应误标已终止：%+v", panel.done[1])
 	}
 }

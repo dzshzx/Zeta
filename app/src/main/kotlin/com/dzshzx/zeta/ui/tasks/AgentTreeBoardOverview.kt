@@ -210,11 +210,7 @@ private fun AgentTreeNodeRow(
     val time = agentTimeText(node.startedAt, node.updatedAt, node.ongoing)
     val rawTone = alertSeverityTone(node.alertSeverity) ?: hubBoardTone(node.tone)
     val tone =
-        if (
-            node.alertSeverity.isBlank() &&
-                ((node.killed && node.status != "failed") ||
-                    (!node.branchActive && node.status == "running"))
-        ) {
+        if (node.alertSeverity.isBlank() && !node.branchActive && rawTone == StatusTone.Running) {
             StatusTone.Neutral
         } else {
             rawTone
@@ -227,7 +223,7 @@ private fun AgentTreeNodeRow(
                 statusCode = node.status,
                 statusText = rawStatus,
                 ongoing = node.ongoing,
-                killed = node.killed,
+                terminated = node.terminated,
                 tone = tone,
                 hasAlert = node.alertSeverity.isNotBlank(),
             )
@@ -236,7 +232,7 @@ private fun AgentTreeNodeRow(
                 statusCode = node.status,
                 statusText = rawStatus,
                 ongoing = node.ongoing,
-                killed = node.killed,
+                terminated = node.terminated,
                 tone = tone,
                 hasAlert = node.alertSeverity.isNotBlank(),
             )

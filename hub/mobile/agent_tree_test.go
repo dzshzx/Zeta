@@ -216,4 +216,34 @@ func TestAgentTreePageGenericOrderAndFallback(t *testing.T) {
 	if len(page.FilterChoices) != 3 || page.FilterChoices[0].ID != "new-1" {
 		t.Fatalf("移动端筛选芯片顺序不对：%+v", page.FilterChoices)
 	}
+
+	l.Push(`{"type":"conv.state","conv":"` + convName + `","full":false,"key":"k-order","process":true,"agent_tree":{` +
+		`"totalNodes":2,"activeCount":0,"roots":[` +
+		`{"id":"done-k","typeName":"research","role":"先完成","status":"completed","killed":true},` +
+		`{"id":"run-k","typeName":"worker","role":"运行被杀","status":"running","killed":true}]}}`)
+	until(t, c, changed, func() bool {
+		st := c.hub.Conv(c.hub.ForegroundID()).Conv.State().AgentTree
+		return st != nil && len(st.Roots) == 2 && st.Roots[1].ID == "run-k"
+	})
+	dc.pull(t, c)
+	roots := dc.state.ForegroundChat().AgentTree.Value.Roots
+	if len(roots) != 2 ||
+		roots[0].ID != "run-k" || roots[0].StatusText != "已终止" || roots[0].Tone != "disabled" || !roots[0].Terminated || roots[0].Ongoing ||
+		roots[1].ID != "done-k" || roots[1].StatusText != "已完成" || roots[1].Tone != "success" || roots[1].Terminated || roots[1].Ongoing {
+		t.Fatalf("移动端根节点 Killed 投影不对：%+v", roots)
+	}
+
+	l.Push(`{"type":"conv.agent_tree","conv":"` + convName + `","sessionId":"s1","totalNodes":2,"activeCount":0,"nodes":[` +
+		`{"id":"done-k","parentId":"s1","depth":1,"typeName":"research","role":"先完成","status":"completed","killed":true,"spawnStepIndex":10,"startedAt":1000},` +
+		`{"id":"run-k","parentId":"s1","depth":1,"typeName":"worker","role":"运行被杀","status":"running","killed":true,"spawnStepIndex":20,"startedAt":2000}]}`)
+	until(t, c, changed, func() bool {
+		b := c.hub.Conv(c.hub.ForegroundID()).Conv.AgentTreeBoard()
+		return len(b.Nodes) == 2 && b.Nodes[0].ID == "run-k"
+	})
+	killedPage := call[AgentTreePage](t, c, "agent_tree", nil)
+	if len(killedPage.Nodes) != 2 ||
+		killedPage.Nodes[0].DisplayStatusText != "已终止" || killedPage.Nodes[0].Tone != "disabled" || !killedPage.Nodes[0].Terminated ||
+		killedPage.Nodes[1].DisplayStatusText != "已完成" || killedPage.Nodes[1].Tone != "success" || killedPage.Nodes[1].Terminated {
+		t.Fatalf("移动端看板节点 Killed 投影不对：%+v", killedPage.Nodes)
+	}
 }

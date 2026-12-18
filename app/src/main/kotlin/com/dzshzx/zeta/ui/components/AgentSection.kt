@@ -59,18 +59,19 @@ internal fun AgentEmptyActiveNote(modifier: Modifier = Modifier) {
     )
 }
 
-/** 非「进行中 / 已结束」分组（如协同/阶段分组）的子代理行状态归一化： 保留正常状态显示，仅处理告警、已终止，以及失去活跃分支的残留 running/waiting。 */
+/** 非「进行中 / 已结束」分组（如协同/阶段分组）的子代理行状态归一化： 保留中枢投影的状态词，仅处理失去活跃分支且未终止的残留 running/waiting。 */
 internal fun agentUngroupedRowStatus(
     statusCode: String,
     statusText: String,
     ongoing: Boolean,
-    killed: Boolean = false,
+    terminated: Boolean = false,
     tone: StatusTone? = null,
     hasAlert: Boolean = false,
 ): String {
     val code = statusCode.trim().lowercase()
-    if (hasAlert || tone == StatusTone.Error || tone == StatusTone.Warning) return statusText
-    if (killed || code == "killed") return Strings.agentTreeStatusKilled()
+    if (hasAlert || tone == StatusTone.Error || tone == StatusTone.Warning || terminated) {
+        return statusText
+    }
     if (!ongoing && (code == "running" || code == "waiting")) {
         return Strings.tasksStateEnded()
     }
@@ -89,15 +90,15 @@ internal fun agentGroupedRowStatus(
     ongoing: Boolean = activeGroup,
     waiting: Boolean = false,
     stopping: Boolean = false,
-    killed: Boolean = false,
+    terminated: Boolean = false,
     tone: StatusTone? = null,
     hasAlert: Boolean = false,
 ): String {
     val code = statusCode.trim().lowercase()
     val isWaiting = waiting || code == "waiting"
-    val isKilled = killed || code == "killed"
-    if (hasAlert || tone == StatusTone.Error || tone == StatusTone.Warning) return statusText
-    if (isKilled) return Strings.agentTreeStatusKilled()
+    if (hasAlert || tone == StatusTone.Error || tone == StatusTone.Warning || terminated) {
+        return statusText
+    }
     if (activeGroup) {
         if (stopping) return Strings.tasksStopping()
         if (isWaiting) return Strings.agentTreeStatusWaiting()
@@ -107,7 +108,8 @@ internal fun agentGroupedRowStatus(
     return when (code) {
         "failed",
         "error",
-        "stopped" -> statusText
+        "stopped",
+        "killed" -> statusText
         else -> ""
     }
 }

@@ -83,22 +83,14 @@ func buildAgentPanel(s chat.State) agentPanel {
 		t, _ := s.AgentTask(root.ID)
 		active := chat.AgentTreeRootOngoing(root, s.Process)
 		waiting := active && root.Status == sessionproto.AgentNodeWaiting
-		interrupted := root.Killed || root.Status == sessionproto.AgentNodeStopped || root.Status == sessionproto.AgentNodeKilled
-		status := chat.AgentTreeStatusText(root.Status, i18n.Locale())
-		tone := widget.StatusNeutral
-		switch {
-		case root.Status == sessionproto.AgentNodeFailed:
-			tone = widget.StatusError
-		case interrupted:
-			tone = widget.StatusDisabled
-			if root.Killed && root.Status != sessionproto.AgentNodeKilled {
-				status = chat.AgentTreeStatusText(sessionproto.AgentNodeKilled, i18n.Locale())
-			}
-		case active:
-			if !waiting {
-				tone = widget.StatusRunning
-			}
-		case !sessionproto.IsAgentNodeTerminal(root.Status):
+		interrupted := chat.AgentTreeRootTerminated(root)
+		status := chat.AgentTreeRootStatusText(root, i18n.Locale())
+		rawTone, _ := chat.AgentTreeRootTone(root, s.Process)
+		tone := agentTreeStatusTone(rawTone)
+		if tone == widget.StatusSuccess {
+			tone = widget.StatusNeutral
+		}
+		if !active && !interrupted && !sessionproto.IsAgentNodeTerminal(root.Status) {
 			status = ""
 		}
 		ended := int64(0)

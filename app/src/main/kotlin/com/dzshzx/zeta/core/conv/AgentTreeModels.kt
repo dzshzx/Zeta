@@ -21,11 +21,13 @@ data class ChatAgentTreeRoot(
     val startedAt: Long = 0L,
     val endedAt: Long = 0L,
     val statusText: String = "",
+    val tone: String = "",
     val stageKind: String = "",
     /** 只是协同工作板的成员（中枢算好，含会话 ID 落在工作板成员里的），归工作板卡片，不在执行树卡片里列出。 */
     val pureSwarm: Boolean = false,
     /** 这一摊活还没完（中枢按进程在不在、是否被结束、在跑或在等算好），面板将它列入进行中。 */
     val ongoing: Boolean = false,
+    val terminated: Boolean = false,
 )
 
 /** 汇报流节点筛选芯片项（同角色重名节点已由中枢消歧，对应 `hub/chat.AgentTreeFilterChoice`）。 */

@@ -13,6 +13,9 @@ import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.chat.buildLaneAgentSummary
+import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.agentGroupedRowStatus
+import com.dzshzx.zeta.ui.components.agentUngroupedRowStatus
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -96,6 +99,63 @@ class AgentTreeBoardHelpersTest {
         assertNull(buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false))
         assertFalse(
             swarmEntrySummary(swarm, conversation = null, processAlive = false).contains("1 工作中"),
+        )
+    }
+
+    @Test
+    fun agentRowStatusFollowsHubTerminatedAndDisplayStatusWithoutKilledOverride() {
+        assertEquals(
+            "已终止",
+            agentGroupedRowStatus(
+                activeGroup = false,
+                statusCode = "running",
+                statusText = "已终止",
+                ongoing = false,
+                terminated = true,
+                tone = StatusTone.Disabled,
+            ),
+        )
+        assertEquals(
+            "已终止",
+            agentUngroupedRowStatus(
+                statusCode = "running",
+                statusText = "已终止",
+                ongoing = false,
+                terminated = true,
+                tone = StatusTone.Disabled,
+            ),
+        )
+        assertEquals(
+            "",
+            agentGroupedRowStatus(
+                activeGroup = false,
+                statusCode = "completed",
+                statusText = "已完成",
+                ongoing = false,
+                terminated = false,
+                tone = StatusTone.Success,
+            ),
+        )
+        assertEquals(
+            "已完成",
+            agentUngroupedRowStatus(
+                statusCode = "completed",
+                statusText = "已完成",
+                ongoing = false,
+                terminated = false,
+                tone = StatusTone.Success,
+            ),
+        )
+        assertEquals(
+            "出错",
+            agentGroupedRowStatus(
+                activeGroup = false,
+                statusCode = "failed",
+                statusText = "出错",
+                ongoing = false,
+                terminated = false,
+                tone = StatusTone.Error,
+            ),
         )
     }
 }

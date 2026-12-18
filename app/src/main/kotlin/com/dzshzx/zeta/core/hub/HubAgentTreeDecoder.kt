@@ -68,8 +68,10 @@ internal object HubAgentTreeDecoder {
             startedAt = wire.startedAt,
             endedAt = wire.endedAt,
             statusText = wire.statusText,
+            tone = wire.tone,
             pureSwarm = wire.pureSwarm,
             ongoing = wire.ongoing,
+            terminated = wire.terminated,
             stageKind = wire.stageKind,
         )
 
