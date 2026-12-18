@@ -70,6 +70,8 @@ var literalExceptions = []literalcheck.Exception{
 	{"host/proc.go", "进不去工作目录", whyNoWorkDir},
 	{"host/proc.go", "不是目录", whyNoWorkDir},
 	{"host/stderr.go", "# zeta: %s 退出码 %d，%s\n", whyHostStderr},
+	{"transcript/secret.go", "填的是密码框，内容不显示", whyMatch},
+	{"transcript/secret.go", `(?i)密码|口令|password|passwd|passcode|\bpwd\b|_pwd|pwd_|pin_?code|\bcvv\b`, whyMatch},
 }
 
 func TestNoHanLiteralsOutsideTheCatalog(t *testing.T) {
