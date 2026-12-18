@@ -37,8 +37,11 @@ interface PhoneSession {
 
 /** 会话级手机工具的登记与回收入口：真机上是 [PhoneHost]，测试可按需注入假 [PhoneSession]。 */
 interface PhoneRegistry {
-    /** 主机 [backend] 上会话 [key] 的手机工具：登记过就接着用原来那份；没有时是 null。 */
+    /** 主机 [backend] 上会话 [key] 的手机工具：登记过就接着用原来那份，没有就建一份登记上。不提供手机工具的实现返回 null。 */
     fun phoneFor(key: String, backend: String): PhoneSession?
+
+    /** 会话 [key] 登记着的手机工具，只查不建；没有登记时是 null。 */
+    fun registered(key: String): PhoneSession? = null
 
     /** 对话的会话号从 [from] 换成了 [to]：按会话登记的手机工具跟着换键。 */
     fun rekey(phone: PhoneSession, from: String, to: String)
@@ -237,6 +240,8 @@ internal class PhoneHost(
                 )
             }
         }
+
+    override fun registered(key: String): PhoneSession? = synchronized(phones) { phones[key] }
 
     private fun phoneBusy(phone: PhoneTools): Boolean =
         conversationsProvider().liveConversations.any {
