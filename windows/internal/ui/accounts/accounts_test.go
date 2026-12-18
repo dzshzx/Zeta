@@ -20,6 +20,7 @@ import (
 	acct "github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -67,7 +68,7 @@ func (h *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 		h.accounts = slices.DeleteFunc(h.accounts, func(a coreapi.Account) bool { return a.Name == name })
 	case "accounts.login_start":
 		h.current = ""
-		out = map[string]any{"url": "https://claude.ai/oauth/authorize?state=fake", "name": "claude-c"}
+		out = map[string]any{"url": "https://claude.ai/oauth/authorize?state=fake", "name": "claude-c", "id": "boot-7"}
 	case "accounts.login_code":
 		switch code, _ := p["code"].(string); code {
 		case "good#code":
@@ -299,6 +300,10 @@ func TestUnknownLoginCanBeSaved(t *testing.T) {
 
 func shows(tt *ui.Tester, s string) bool { return slices.Contains(tt.Texts(), s) }
 
+func showsPrefix(tt *ui.Tester, prefix string) bool {
+	return slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, prefix) })
+}
+
 // 添加账号：点「添加」后主机把在用的号存档、给出授权网址；缺 # 的码不发，不完整的码退回、登录接着等，对的码登录成新号。
 func TestAddAccount(t *testing.T) {
 	f := newFixture()
@@ -329,6 +334,9 @@ func TestAddAccount(t *testing.T) {
 	if _, ok := f.page.Accounts.Login(); !ok {
 		t.Fatal("不完整的码退回后登录该接着等")
 	}
+	if showsPrefix(tt, "已登录") {
+		t.Fatalf("未登录完成时不该出现已登录提示：%q", tt.Texts())
+	}
 
 	f.page.code = "good#code"
 	tester.Refresh(tt)
@@ -338,7 +346,165 @@ func TestAddAccount(t *testing.T) {
 		_, logging := f.page.Accounts.Login()
 		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude-c"
 	})
-	hasAll(t, tt, "c@example.com", "添加")
+	hasAll(t, tt, "c@example.com", "添加", "已登录 c@example.com")
+
+	tt.SetLocale("en")
+	tt.Frame()
+	hasAll(t, tt, "Signed in as c@example.com")
+	if shows(tt, "已登录 c@example.com") {
+		t.Errorf("切到英文后不应保留中文提示：%q", tt.Texts())
+	}
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	hasAll(t, tt, "已登录 c@example.com")
+}
+
+func TestAddAccountCallbackAutoFinish(t *testing.T) {
+	f := newFixture()
+	logoutCalls := 0
+	f.page.Logout = func(done func(error)) {
+		logoutCalls++
+		f.host.mu.Lock()
+		f.host.current = ""
+		f.host.mu.Unlock()
+		done(nil)
+	}
+	tt := f.window(t, 560, 1200)
+	f.until(t, tt, "读完", f.loaded)
+
+	click(t, tt, "添加")
+	f.until(t, tt, "拿到授权网址", func() bool { _, ok := f.page.Accounts.Login(); return ok && f.page.Accounts.Working() == "" })
+
+	f.host.mu.Lock()
+	f.host.accounts = append(f.host.accounts, coreapi.Account{Name: "claude-c", Email: "c@example.com", Subscription: "pro"})
+	f.host.current = "claude-c"
+	f.host.mu.Unlock()
+
+	tester.Update(tt, func() {
+		f.page.Quota.ApplyState(coreapi.QuotaState{
+			Login:     &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"},
+			LoginOnly: true,
+		})
+	})
+	f.until(t, tt, "回调登录完成", func() bool {
+		st, _ := f.page.Accounts.State()
+		_, logging := f.page.Accounts.Login()
+		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude-c"
+	})
+	if shows(tt, "登录新账号") {
+		t.Fatalf("回调完成后登录卡片应关闭：%q", tt.Texts())
+	}
+	hasAll(t, tt, "c@example.com", "已登录 c@example.com")
+
+	// 无邮箱/显示名时回落到账号槽位名；开始下一次登录时先清掉上一次提示。
+	click(t, tt, "添加")
+	if showsPrefix(tt, "已登录") {
+		t.Fatalf("开始新登录时应清掉上次成功提示：%q", tt.Texts())
+	}
+	f.until(t, tt, "再次拿到授权网址", func() bool { _, ok := f.page.Accounts.Login(); return ok && f.page.Accounts.Working() == "" })
+
+	f.host.mu.Lock()
+	f.host.accounts = append(f.host.accounts, coreapi.Account{Name: "claude-d", Subscription: "pro"})
+	f.host.current = "claude-d"
+	f.host.mu.Unlock()
+
+	tester.Update(tt, func() {
+		f.page.Quota.ApplyState(coreapi.QuotaState{
+			Login:     &coreapi.SavedLogin{ID: "boot-7", Name: "claude-d"},
+			LoginOnly: true,
+		})
+	})
+	f.until(t, tt, "无邮箱回调登录完成", func() bool {
+		st, _ := f.page.Accounts.State()
+		_, logging := f.page.Accounts.Login()
+		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude-d"
+	})
+	hasAll(t, tt, "已登录 claude-d")
+
+	// 退出登录应清掉登录成功提示。
+	tester.Update(tt, f.page.runLogout)
+	if logoutCalls != 1 || showsPrefix(tt, "已登录") {
+		t.Fatalf("退出登录后不应保留已登录提示：calls=%d texts=%q", logoutCalls, tt.Texts())
+	}
+}
+
+func TestAddAccountFailedCodeHasNoLoginSuccess(t *testing.T) {
+	f := newFixture()
+	tt := f.window(t, 560, 1200)
+	f.until(t, tt, "读完", f.loaded)
+	click(t, tt, "添加")
+	f.until(t, tt, "拿到授权网址", func() bool { _, ok := f.page.Accounts.Login(); return ok && f.page.Accounts.Working() == "" })
+
+	f.page.code = "bad#code"
+	tester.Refresh(tt)
+	click(t, tt, "登录")
+	f.until(t, tt, "登录失败", func() bool {
+		_, logging := f.page.Accounts.Login()
+		return !logging && f.page.Accounts.Working() == "" && f.page.Accounts.Problem() != ""
+	})
+	if showsPrefix(tt, "已登录") {
+		t.Fatalf("登录失败不应显示已登录：%q", tt.Texts())
+	}
+}
+
+func TestAddAccountLoginSuccessDoesNotLeakAcrossPages(t *testing.T) {
+	f := newFixture()
+	page := f.page
+	show := true
+	tt := tester.NewWith(t, func() {
+		ui.Show(viewstate.Bind(func() bool { return show }), func() { page.View() })
+	}, 560, 1200, ui.TesterOptions{Now: fixtureTime})
+	f.until(t, tt, "读完", f.loaded)
+
+	click(t, tt, "添加")
+	f.until(t, tt, "拿到授权网址", func() bool { _, ok := page.Accounts.Login(); return ok && page.Accounts.Working() == "" })
+	page.code = "good#code"
+	tester.Refresh(tt)
+	click(t, tt, "登录")
+	f.until(t, tt, "登录成", func() bool {
+		st, _ := page.Accounts.State()
+		_, logging := page.Accounts.Login()
+		return !logging && page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude-c"
+	})
+	hasAll(t, tt, "已登录 c@example.com")
+
+	// 进入中转编辑页再取消返回，不应残留上次登录成功提示。
+	click(t, tt, "添加中转")
+	click(t, tt, "取消")
+	if showsPrefix(tt, "已登录") {
+		t.Fatalf("从中转编辑页返回后不应残留已登录提示：%q", tt.Texts())
+	}
+
+	// 再次登录成功后离开账号页再重新进入，新页面不应残留上次登录成功提示。
+	click(t, tt, "添加")
+	f.until(t, tt, "再次拿到授权网址", func() bool { _, ok := page.Accounts.Login(); return ok && page.Accounts.Working() == "" })
+	f.host.mu.Lock()
+	f.host.accounts = append(f.host.accounts, coreapi.Account{Name: "claude-d", Email: "d@example.com", Subscription: "pro"})
+	f.host.current = "claude-d"
+	f.host.mu.Unlock()
+	tester.Update(tt, func() {
+		page.Quota.ApplyState(coreapi.QuotaState{
+			Login:     &coreapi.SavedLogin{ID: "boot-7", Name: "claude-d"},
+			LoginOnly: true,
+		})
+	})
+	f.until(t, tt, "第二次回调登录成", func() bool {
+		st, _ := page.Accounts.State()
+		_, logging := page.Accounts.Login()
+		return !logging && page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude-d"
+	})
+	hasAll(t, tt, "已登录 d@example.com")
+
+	show = false
+	tester.Refresh(tt)
+	page = &Page{Accounts: f.page.Accounts, Quota: f.page.Quota, Harness: builtinDefault()}
+	f.page = page
+	show = true
+	tester.Refresh(tt)
+	f.until(t, tt, "重新打开读完", f.loaded)
+	if showsPrefix(tt, "已登录") {
+		t.Fatalf("重进账号页后不应残留已登录提示：%q", tt.Texts())
+	}
 }
 
 func TestAddAccountCancel(t *testing.T) {
@@ -351,6 +517,9 @@ func TestAddAccountCancel(t *testing.T) {
 	f.until(t, tt, "取消做完", func() bool { return f.host.called("accounts.login_cancel") && f.page.Accounts.Working() == "" })
 	if _, ok := f.page.Accounts.Login(); ok || shows(tt, "登录新账号") {
 		t.Fatalf("取消后还在登录：%q", tt.Texts())
+	}
+	if showsPrefix(tt, "已登录") {
+		t.Fatalf("取消登录后不应出现已登录提示：%q", tt.Texts())
 	}
 }
 
@@ -388,7 +557,7 @@ func TestLoginEnded(t *testing.T) {
 		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude" &&
 			!st.Current.LoginEnded && f.loaded()
 	})
-	hasAll(t, tt, "当前", "已用 86%", "刷新")
+	hasAll(t, tt, "当前", "已用 86%", "刷新", "已登录 a@example.com")
 	if shows(tt, "登录已失效") || shows(tt, "重新登录") {
 		t.Errorf("登回来以后：%q", tt.Texts())
 	}

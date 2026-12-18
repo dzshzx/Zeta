@@ -5568,6 +5568,15 @@
   "@accountsSignIn": {
     "description": "账号页添加账号：交上授权码的按钮。"
   },
+  "accountsSignedIn": "已登录 {name}",
+  "@accountsSignedIn": {
+    "description": "账号页：添加账号或重新登录完成后的成功提示。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "aboutLicenseGoStdlib": "Go 标准库与运行时 {version}",
   "@aboutLicenseGoStdlib": {
     "description": "关于页开源许可列表里 Go 标准库那一项，后面是 Go 的版本。",

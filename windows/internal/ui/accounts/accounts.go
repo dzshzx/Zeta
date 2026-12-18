@@ -31,6 +31,7 @@ type Page struct {
 
 	code        string    // 登录时输入框里的授权码
 	copiedURLAt time.Time // 最近一次复制授权网址的时间
+	signedIn    string    // 当前页已消费并展示的登录成功账号槽位名
 
 	switching, removing  coreapi.Account
 	askSwitch, askRemove bool
@@ -86,6 +87,11 @@ func (p *Page) contents() {
 			p.login(l)
 		}
 	})
+	ui.DynamicOn(viewstate.Bind(p.loginSuccess), func(message string) {
+		if message != "" {
+			ui.Column().Style(style.Padding(0, 16, 12, 16)).Children(func() { widget.Notice(message, widget.Success) })
+		}
+	})
 	ui.Dynamic(func() { p.relays(rows.Get()) })
 	ui.DynamicOn(viewstate.Bind(func() string {
 		if s := p.Accounts.Problem(); s != "" {
@@ -118,6 +124,38 @@ type loginState struct {
 func (p *Page) loginState() loginState {
 	l, _ := p.Accounts.Login()
 	return loginState{l.URL, clientlocales.ErrorText(l.Notice), p.Accounts.Working()}
+}
+
+func (p *Page) clearLoginSuccess() {
+	p.signedIn = ""
+	_ = p.Accounts.TakeSaved()
+}
+
+func (p *Page) loginSuccess() string {
+	if p.Accounts.Working() != "" {
+		p.signedIn = ""
+		return ""
+	}
+	if p.Accounts.Problem() != "" || p.logoutProblem != "" {
+		p.clearLoginSuccess()
+		return ""
+	}
+	if saved := p.Accounts.TakeSaved(); saved != "" {
+		p.signedIn = saved
+	}
+	if p.signedIn == "" {
+		return ""
+	}
+	return locales.AccountsSignedIn(p.signedInName(p.signedIn))
+}
+
+func (p *Page) signedInName(saved string) string {
+	if st, ok := p.Accounts.State(); ok && st.Current != nil && st.Current.Name == saved {
+		if title := st.Current.Title(); title != "" {
+			return title
+		}
+	}
+	return saved
 }
 
 type dialogTitles struct {
@@ -259,6 +297,7 @@ func (p *Page) row(l *widget.List, a coreapi.Account, current bool, now time.Tim
 func (p *Page) startLogin() {
 	p.code = ""
 	p.logoutProblem = ""
+	p.clearLoginSuccess()
 	p.Accounts.StartLogin()
 }
 
@@ -268,6 +307,7 @@ func (p *Page) runLogout() {
 	}
 	p.loggingOut = true
 	p.logoutProblem = ""
+	p.clearLoginSuccess()
 	p.Logout(func(err error) {
 		p.loggingOut = false
 		if err != nil {
