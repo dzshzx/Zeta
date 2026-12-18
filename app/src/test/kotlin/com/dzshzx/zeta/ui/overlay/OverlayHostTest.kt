@@ -9,12 +9,14 @@ import com.dzshzx.zeta.core.PhoneHost
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -126,6 +128,65 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         assertEquals("系统里移不掉要留下记录", 1, logged.size)
         assertTrue(logged.single(), "ZetaCapsule" in logged.single())
     }
+
+    private fun params() = capsuleWindows().single().layoutParams as WindowManager.LayoutParams
+
+    private fun settleMotion() {
+        repeat(12) {
+            idle(60)
+            advanceUi(60)
+        }
+    }
+
+    @Test
+    fun draggedCapsuleDocksAndComesBackWhereItWasLeft() {
+        callPhone()
+        assertEquals("没挪过：居中靠系统", 0, params().x)
+        val wide = params().width
+        controls().moveTo(CapsuleSpot(1f, 0.5f, docked = true))
+        settleMotion()
+        assertTrue("停靠后窗口缩到小标记那么大：${params().width}", params().width < wide / 2)
+        assertTrue("在屏幕右半边", params().x > 0)
+        assertTrue("停靠着不算显示：超级岛照常", OverlayBridge.capsuleDocked)
+
+        controls().toggle()
+        settleMotion()
+        assertFalse("展开了就算显示", OverlayBridge.capsuleDocked)
+        controls().collapse()
+        settleMotion()
+        assertTrue(OverlayBridge.capsuleDocked)
+        val docked = params().x to params().y
+
+        stopClient()
+        animate()
+        idle(1_100)
+        callPhone()
+        settleMotion()
+        assertEquals("下次出现还在原处", docked, params().x to params().y)
+        controls().moveTo(CapsuleSpot.Home)
+        settleMotion()
+        assertEquals(0, params().x)
+        assertEquals(wide, params().width)
+        assertEquals("", runtime.settings.capsuleSpot)
+    }
+
+    @Test
+    fun keyboardPushesTheCapsuleUpAndBack() {
+        callPhone()
+        controls().moveTo(CapsuleSpot(0.3f, 1f))
+        settleMotion()
+        val bottom = params().y
+        OverlayBridge.imeTop.value = bottom - 100
+        idle()
+        assertTrue("键盘开着：让到键盘上面", params().y + params().height <= bottom - 100)
+        OverlayBridge.imeTop.value = null
+        idle()
+        assertEquals("键盘收了：回到原处", bottom, params().y)
+        controls().moveTo(CapsuleSpot.Home)
+        settleMotion()
+    }
+
+    private fun controls() = OverlayHost.controls
 
     private companion object {
         const val CLIENT = "workstation"

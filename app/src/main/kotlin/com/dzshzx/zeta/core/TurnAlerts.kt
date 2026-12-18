@@ -256,7 +256,8 @@ internal constructor(
             resultCard?.conversation === conversation
 
     private fun snapshot(): FocusSnapshot {
-        val capsuleVisible = OverlayBridge.capsuleBounds != null
+        // 停靠在侧边的小标记看不到在做什么：当作没显示，超级岛和完成通知照常
+        val capsuleVisible = OverlayBridge.capsuleBounds != null && !OverlayBridge.capsuleDocked
         val capsuleKey =
             if (capsuleVisible) (overlayFocus as? ConversationFocus)?.conversation?.openKey
             else null

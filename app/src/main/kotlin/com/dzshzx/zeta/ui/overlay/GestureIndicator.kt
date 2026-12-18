@@ -57,10 +57,20 @@ internal object GestureIndicator {
             val context = OverlayDisplays.context(service, displayId) ?: return@post
             val windowManager = context.getSystemService(WindowManager::class.java) ?: return@post
             if (swipe) {
+                // 窗口只盖住轨迹那一块，不铺满整屏：每一帧要合成的少得多
+                val area = RectF().also { copy.computeBounds(it, true) }
+                val pad = SWIPE_PAD_DP * density
+                area.inset(-pad, -pad)
+                copy.offset(-area.left, -area.top)
                 attach(
                     windowManager,
                     SwipeIndicatorView(context, copy, durationMs),
-                    params(WindowManager.LayoutParams.MATCH_PARENT, 0, 0),
+                    params(
+                        area.width().toInt(),
+                        area.height().toInt(),
+                        area.left.toInt(),
+                        area.top.toInt(),
+                    ),
                 )
             } else {
                 val point = RectF().also { copy.computeBounds(it, true) }
@@ -70,7 +80,7 @@ internal object GestureIndicator {
                 attach(
                     windowManager,
                     PressIndicatorView(context, longPress, holdMs),
-                    params(sizePx, x, y),
+                    params(sizePx, sizePx, x, y),
                 )
             }
         }
@@ -87,10 +97,10 @@ internal object GestureIndicator {
         active?.let(::finish)
     }
 
-    private fun params(size: Int, x: Int, y: Int) =
+    private fun params(width: Int, height: Int, x: Int, y: Int) =
         WindowManager.LayoutParams(
-                size,
-                size,
+                width,
+                height,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -134,6 +144,9 @@ internal object GestureIndicator {
 
     private const val PRESS_WINDOW_DP = 60f
     private const val SWIPE_MIN_DP = 4f
+
+    /** 轨迹四周留的空：指尖外圈的半径 13，加上线宽。 */
+    private const val SWIPE_PAD_DP = 16f
     private const val POP_IN_MS = 200L
     private const val TAP_HOLD_MS = 100L
     private const val FADE_OUT_MS = 180L

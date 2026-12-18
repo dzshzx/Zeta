@@ -51,12 +51,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -83,6 +85,8 @@ import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.TouchMark
 import com.dzshzx.zeta.phone.VirtualScreen
+import com.dzshzx.zeta.ui.components.FloatingOverlayEnter
+import com.dzshzx.zeta.ui.components.FloatingOverlayExit
 import com.dzshzx.zeta.ui.components.FloatingOverlayVisibility
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
@@ -168,7 +172,9 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
             yielded = state.yielded,
             expanded = expanded,
             hasScreen = screen != null,
-            collapsedWidth = collapsedWidth.value,
+            collapsedWidth =
+                if (state.spot.docked) CapsuleLayout.dockedWidth(screen != null).dp
+                else collapsedWidth.value,
             onCollapsedSettled = controls::onCollapsedSettled,
         )
     val accent = animateColorAsState(phaseAccent(phase), tween(240), label = "capsule_accent")
@@ -177,25 +183,32 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
     if (screen != null) lensScreen = screen
 
     val verticalBleedPx = with(LocalDensity.current) { (CapsuleVerticalBleed * 2).roundToPx() }
+    // 在顶部时从屏幕上沿滑进滑出；挪到别处以后原地淡入淡出
+    val atTop = state.spot.y == 0f && !state.spot.docked
     FloatingOverlayVisibility(
         visibleState = visibility,
         enter =
-            slideInVertically(spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)) {
-                -(it - verticalBleedPx).coerceAtLeast(0)
-            } + fadeIn(tween(160)),
+            if (!atTop) FloatingOverlayEnter
+            else
+                slideInVertically(spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)) {
+                    -(it - verticalBleedPx).coerceAtLeast(0)
+                } + fadeIn(tween(160)),
         exit =
-            slideOutVertically(tween(160)) { -(it - verticalBleedPx).coerceAtLeast(0) } +
-                fadeOut(tween(140)),
+            if (!atTop) FloatingOverlayExit
+            else
+                slideOutVertically(tween(160)) { -(it - verticalBleedPx).coerceAtLeast(0) } +
+                    fadeOut(tween(140)),
         shadowBleed = PaddingValues(vertical = CapsuleVerticalBleed),
         label = "status-capsule",
     ) {
         val headerSource = remember { MutableInteractionSource() }
         val toggle = capsuleToggle(expanded, step, headerSource, controls::toggle)
-        CapsuleCard(motion, expanded, headerSource, toggle, controls) {
+        CapsuleCard(state, motion, headerSource, toggle, controls) {
             CapsuleHeader(
                 focus = focus,
                 step = step,
                 expanded = expanded,
+                compact = state.compact,
                 hasScreen = screen != null,
                 lensScreen = lensScreen,
                 touch = touch,
@@ -372,13 +385,21 @@ private fun Modifier.capsuleFoldReveal(
 
 @Composable
 private fun CapsuleCard(
+    state: CapsuleState,
     motion: CapsuleMotion,
-    expanded: Boolean,
     headerSource: MutableInteractionSource,
     toggle: Modifier,
     controls: CapsuleControls,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val expanded = state.expanded
+    val rest by
+        animateFloatAsState(
+            if (state.compact) DockedAlpha else 1f,
+            tween(240, easing = FastOutLinearInEasing),
+            label = "capsule_docked",
+        )
+    val align = BiasAlignment(state.spot.x * 2 - 1, -1f)
     val sized =
         Modifier.padding(horizontal = CapsuleLayout.SIDE_MARGIN_DP.dp, vertical = 6.dp).layout {
             measurable,
@@ -389,15 +410,21 @@ private fun CapsuleCard(
         }
     Box(
         modifier =
-            Modifier.fillMaxWidth()
-                .wrapContentHeight(align = Alignment.Top, unbounded = true)
-                .onSizeChanged { controls.reportContentHeight(it.height) },
-        contentAlignment = Alignment.TopCenter,
+            Modifier.fillMaxWidth().wrapContentHeight(align = Alignment.Top, unbounded = true),
+        contentAlignment = align,
     ) {
         Column(
             modifier =
-                (if (expanded) sized
-                    else toggle.then(sized).indication(headerSource, CapsulePressFeedback))
+                Modifier.onSizeChanged { controls.reportContentSize(it.width, it.height) }
+                    .then(
+                        if (expanded) sized
+                        else
+                            toggle
+                                .capsuleMoves(state, controls)
+                                .then(rememberCapsuleDrag(controls))
+                                .then(sized)
+                                .indication(headerSource, CapsulePressFeedback),
+                    )
                     .graphicsLayer {
                         val expansion = motion.expansion
                         val clearance = motion.clearance
@@ -406,7 +433,9 @@ private fun CapsuleCard(
                         scaleX = press * shrink
                         scaleY = press * shrink
                         translationY = -12.dp.toPx() * clearance
-                        alpha = 1f - clearance
+                        alpha = (1f - clearance) * rest
+                        // 半透明时不另开一层画：那样投影会被齐着胶囊的边切掉
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
                         transformOrigin = TransformOrigin(0.5f, 0f)
                     }
                     .floatSurface(motion.shape, elevation = 12.dp),
@@ -420,6 +449,7 @@ private fun CapsuleHeader(
     focus: OverlayFocus,
     step: String,
     expanded: Boolean,
+    compact: Boolean,
     hasScreen: Boolean,
     lensScreen: VirtualScreen?,
     touch: State<TouchMark?>,
@@ -430,12 +460,20 @@ private fun CapsuleHeader(
 ) {
     val phase = focus.phase
     val lensShown = hasScreen && !expanded
+    val words = animateFloatAsState(if (compact) 0f else 1f, tween(160), label = "capsule_words")
     val end =
         when {
             lensShown -> HeaderEndLens
+            compact -> DockedPad
             expanded && focus.inZeta -> HeaderPadV
             else -> HeaderEnd
         }
+    val start by
+        animateDpAsState(
+            if (compact && !hasScreen) DockedPad else HeaderStart,
+            tween(160),
+            label = "capsule_header_start",
+        )
     val density = LocalDensity.current
     val chrome =
         remember(hasScreen, density) {
@@ -453,25 +491,32 @@ private fun CapsuleHeader(
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .then(if (expanded) toggle else Modifier)
+                .then(
+                    if (expanded) toggle.then(rememberCapsuleDrag(controls)) else Modifier,
+                )
                 .heightIn(min = CollapsedMinHeight)
-                .padding(start = HeaderStart, end = end, top = HeaderPadV, bottom = HeaderPadV),
+                .padding(start = start, end = end, top = HeaderPadV, bottom = HeaderPadV),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusMark(phaseMark(phase), StatusMarkSize.Compact)
-        Spacer(Modifier.width(MarkGap))
+        // 停靠时文字让出全部宽度，缩略画面自己带着左边的间隔
+        if (!compact) Spacer(Modifier.width(MarkGap))
         Column(
-            Modifier.weight(1f).layout { measurable, constraints ->
-                val text = measurable.maxIntrinsicWidth(constraints.maxHeight)
-                val width =
-                    CapsuleLayout.capsuleWidth(false, hasScreen, (chrome + text).toDp().value).dp
-                if (collapsedWidth.value != width) collapsedWidth.value = width
-                val placeable = measurable.measure(constraints)
-                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-            },
+            Modifier.weight(1f)
+                .clipToBounds()
+                .graphicsLayer { alpha = words.value }
+                .layout { measurable, constraints ->
+                    val text = measurable.maxIntrinsicWidth(constraints.maxHeight)
+                    val width =
+                        CapsuleLayout.capsuleWidth(false, hasScreen, (chrome + text).toDp().value)
+                            .dp
+                    if (!compact && collapsedWidth.value != width) collapsedWidth.value = width
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                },
         ) {
             StepText(step)
-            ThoughtLine(focus.thought)
+            ThoughtLine(if (compact) "" else focus.thought)
         }
         Box(contentAlignment = Alignment.CenterEnd) {
             androidx.compose.animation.AnimatedVisibility(
@@ -702,6 +747,9 @@ private fun SupplementInput(
 
 private const val StaleTouchMs = 1_500L
 
+/** 停靠时淡一点，少挡后面的内容。 */
+private const val DockedAlpha = 0.86f
+
 private val CapsuleVerticalBleed = 12.dp
 private val CapsuleCorner = 22.dp
 private val StageOuterCorner = 28.dp
@@ -712,6 +760,9 @@ private val HeaderPadV = 6.dp
 private val HeaderStart = 12.dp
 private val HeaderEnd = 14.dp
 private val HeaderEndLens = 10.dp
+
+/** 停靠、没有缩略画面时标记左右各留的空：连标记正好一个圆。 */
+private val DockedPad = 16.dp
 private val MarkGap = 8.dp
 private val LensGap = 8.dp
 

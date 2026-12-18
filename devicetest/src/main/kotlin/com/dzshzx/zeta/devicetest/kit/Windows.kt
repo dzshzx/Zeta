@@ -33,3 +33,39 @@ fun Zeta.focusedWindow(): String? =
             "dumpsys window displays | awk '/^ *Display: mDisplayId=/ { d = $2 } d ~ /^mDisplayId=0$/ && /mCurrentFocus=/ { print; exit }'",
         )
         .let { Regex("""Window\{\S+ \S+ ([^}]+)\}""").find(it)?.groupValues?.get(1) }
+
+/** 一个窗口在屏幕上的位置（像素）。 */
+data class WindowFrame(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+    val width
+        get() = right - left
+
+    val height
+        get() = bottom - top
+
+    val centerX
+        get() = (left + right) / 2
+
+    val centerY
+        get() = (top + bottom) / 2
+
+    companion object {
+        /** 标题是 [title] 的窗口此刻在哪；没有这个窗口时为 null。 */
+        fun of(title: String): WindowFrame? =
+            parse(Device.sh("dumpsys window windows").lines(), title)
+
+        internal fun parse(lines: List<String>, title: String): WindowFrame? {
+            val head = lines.indexOfFirst {
+                Regex("""^\s*Window #\d+ .* $title\}:""").find(it) != null
+            }
+            if (head < 0) return null
+            return lines
+                .drop(head + 1)
+                .takeWhile { !it.contains(Regex("""^\s*Window #\d+ """)) }
+                .firstNotNullOfOrNull {
+                    Regex("""[ \[]frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]""").find(it)
+                }
+                ?.destructured
+                ?.let { (l, t, r, b) -> WindowFrame(l.toInt(), t.toInt(), r.toInt(), b.toInt()) }
+        }
+    }
+}

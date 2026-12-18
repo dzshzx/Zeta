@@ -95,6 +95,7 @@ object SettingsBackupCore {
             "assistantBackend" to Strings::settingsBackupMachineAssistantBackend,
             "updateDevManifest" to Strings::settingsBackupMachineUpdateDevManifest,
             "updateDevCert" to Strings::settingsBackupMachineUpdateDevCert,
+            "capsuleSpot" to Strings::settingsBackupMachineCapsuleSpot,
             "mutedApps" to Strings::settingsBackupMachineMutedApps,
             "updateCheckedAt" to Strings::settingsBackupMachineAlarms,
             "updateNotified" to Strings::settingsBackupMachineAlarms,

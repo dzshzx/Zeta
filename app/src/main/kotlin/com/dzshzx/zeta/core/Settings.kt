@@ -123,6 +123,13 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
     /** Claude 打开应用时默认放到后台屏幕上，不占用主屏。立即生效：之后打开的应用放到哪块屏上。键名 backgroundScreen 是历史名字，存盘的键不改。 */
     var agentDisplay: Boolean by pref("backgroundScreen", true)
 
+    /** 顶部胶囊被拖到了哪（`CapsuleSpot.encode`），空串是没挪过。 */
+    var capsuleSpot: String by
+        pref(
+            { getString("capsuleSpot", null).orEmpty() },
+            { if (it.isEmpty()) remove("capsuleSpot") else putString("capsuleSpot", it) },
+        )
+
     /**
      * 为后台运行禁掉了音频焦点、还没恢复的应用（“包名=原来的设置”，见 AudioFocusGuard）。 同步写盘：先记下再改，改完马上被杀，下次启动也知道要改回什么。不要在界面线程上写。
      */

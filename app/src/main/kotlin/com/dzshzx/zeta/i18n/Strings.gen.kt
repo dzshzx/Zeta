@@ -9346,6 +9346,13 @@ object Strings {
     fun settingsBackupMachineUpdateDevCert(): String = catalog.say("settingsBackupMachineUpdateDevCert")
 
     /**
+     * 「状态胶囊在本机屏幕上被拖到的位置」
+     *
+     * 设置备份里不导出的一项的说明：顶部状态胶囊被拖到的位置。
+     */
+    fun settingsBackupMachineCapsuleSpot(): String = catalog.say("settingsBackupMachineCapsuleSpot")
+
+    /**
      * 「为后台运行临时静音且尚未恢复的应用，属于本机当前状态」
      *
      * 导入设置时跳过的这台手机特有的一项的原因。
@@ -12823,6 +12830,27 @@ object Strings {
      * 悬浮胶囊的无障碍朗读：已收起；step 是当前步骤。
      */
     fun overlayCapsuleExpand(step: String): String = catalog.say("overlayCapsuleExpand", mapOf("step" to step))
+
+    /**
+     * 「停靠到左边」
+     *
+     * 悬浮胶囊的无障碍动作：收成小标记停在屏幕左边。
+     */
+    fun overlayCapsuleDockLeft(): String = catalog.say("overlayCapsuleDockLeft")
+
+    /**
+     * 「停靠到右边」
+     *
+     * 悬浮胶囊的无障碍动作：收成小标记停在屏幕右边。
+     */
+    fun overlayCapsuleDockRight(): String = catalog.say("overlayCapsuleDockRight")
+
+    /**
+     * 「放回顶部」
+     *
+     * 悬浮胶囊的无障碍动作：放回屏幕顶部正中。
+     */
+    fun overlayCapsuleHome(): String = catalog.say("overlayCapsuleHome")
 
     /**
      * 「补充」

@@ -43,7 +43,7 @@ process='local-chat hub-exit blank-chat-hub-late release-when-unwatched mode-rea
 stored='local-chat upgrade'
 overlay='bridge-capsule capsule-live overlays-cold result-card'
 assistant='assistant assistant-chat-window'
-phone='local-chat phone-bridge phone-gate phone-tool-gaps'
+phone='local-chat phone-bridge phone-gate phone-tool-gaps sensitive-screen'
 composer='local-chat composer-camera ime-menu textfield-cursor'
 rules=(
   # 进了仓但影响不到测试版和仪器测试的：其余的说明文件、检查脚本、单元测试代码
@@ -125,7 +125,7 @@ rules=(
   "$P/assistant/*|$assistant"
   # 手机工具与外部入口
   "$P/phone/AccessibilityGuard.kt|$phone overlays-cold"
-  "$P/phone/tools/*|local-chat phone-tool-gaps"
+  "$P/phone/tools/*|local-chat phone-tool-gaps sensitive-screen"
   "$P/phone/browser/*|$phone browser-release"
   "$P/phone/*|$phone"
   "$P/core/PhoneHost.kt|$phone bridge-capsule"
@@ -167,6 +167,8 @@ manual_rules=(
   "$P/core/AlertNotice.kt|island-waiting"
   "$P/core/AlertReplyReceiver.kt|island-waiting"
   "$P/ui/overlay/StatusCapsule.kt|capsule-island"
+  "$P/ui/overlay/CapsuleDrag.kt|capsule-island"
+  "$P/ui/overlay/CapsulePlacement.kt|capsule-island"
   # 默认助理与语音识别
   "$P/assistant/AssistantRole.kt|assistant-reboot"
   "$P/assistant/ZetaVoiceInteraction.kt|assistant-reboot"

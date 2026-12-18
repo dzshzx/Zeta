@@ -364,7 +364,15 @@ class StatusCapsuleTest : ComposeUiTest() {
 
         override fun setInputMode(enabled: Boolean) = Unit
 
-        override fun reportContentHeight(px: Int) = Unit
+        override fun reportContentSize(width: Int, height: Int) = Unit
+
+        override fun onDragStart() = Unit
+
+        override fun onDrag(dx: Float, dy: Float) = Unit
+
+        override fun onDragEnd(velocityX: Float) = Unit
+
+        override fun moveTo(spot: CapsuleSpot) = Unit
 
         override fun onScreenChanged() = Unit
 
