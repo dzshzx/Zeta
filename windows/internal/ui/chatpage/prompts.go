@@ -16,7 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 )
 
 type promptKind int
@@ -371,29 +370,6 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 	})
 }
 
-// planOptions 把计划正文的链接和代码块绑定到显示它的窗口与对话。标题与正文同字号，只加粗。
-func (a *Page) planOptions(p *chatPane, view **markdown.ViewElement) *markdown.Options {
-	theme := widget.MarkdownBaseTheme(widget.SizeBodyS)
-	for i := range theme.Headings {
-		h := &theme.Headings[i]
-		h.Size, h.Weight, h.Top, h.Bottom = 1, widget.WeightMarkdownHeading, 0.6, 0.3
-	}
-	opts := &markdown.Options{Theme: &theme, WrapCode: a.wrapLines()}
-	opts.CodeBlock = chatview.CodeBlockHandler(opts, a.wrapLines, a.setWrapLines)
-	openFile := func(path string) { a.openFileLink(p, path) }
-	docLink := chatview.DocumentLinkHandler(view, openFile)
-	opts.OnLink = func(raw string) {
-		if id, ok := sessionproto.ParseConversationURL(raw); ok {
-			a.openConversationLink(p, id)
-			viewstate.Refresh()
-			return
-		}
-		docLink(raw)
-	}
-	opts.LinkMenu = chatview.MarkdownLinkMenu
-	return opts
-}
-
 // planCard 是计划审批（PlanSheet）：计划正文；批准后自动接受改动或逐项确认；不批准就写下要改什么，Claude 接着完善计划。
 func (a *Page) planCard(p *chatPane, pr prompt.Prompt, ps *planPromptState) {
 	var input struct {
@@ -405,14 +381,14 @@ func (a *Page) planCard(p *chatPane, pr prompt.Prompt, ps *planPromptState) {
 	f := &p.form
 	widget.Panel(locales.PromptPlanTitle(), "", 520, func() {
 		ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(4, widget.DialogPadding)).Children(func() {
-			var view *markdown.ViewElement
-			opts := a.planOptions(p, &view)
+			doc := a.newDocRenderer(p)
+			doc.Compact = true
 			ui.DynamicOn(func() string {
 				if planText == "" && pr.HasDetail {
 					return a.promptDetail(p, pr)
 				}
 				return planText
-			}, func(text string) { view = markdown.View(text, opts); view.Style(mygostyle.Width(mygostyle.Fill)) })
+			}, func(text string) { doc.View(text).Style(mygostyle.Width(mygostyle.Fill)) })
 		})
 		chatBranch(func() string { return ps.mode }, func() {
 			for _, m := range []struct{ value, label string }{{"acceptEdits", locales.PromptPlanAcceptEdits()}, {"default", locales.PromptPlanAskEach()}} {

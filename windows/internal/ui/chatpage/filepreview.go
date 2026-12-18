@@ -301,6 +301,10 @@ func (a *Page) newDocRenderer(p *chatPane) *chatview.Document {
 	md.SetWrapLines = a.setWrapLines
 	md.OnOpenFile = func(path string) { a.openFileLink(p, path) }
 	md.OnOpenFileAt = func(path string, line int) { a.openFileAt(p, path, line) }
+	md.OnOpenConversation = func(id string) {
+		a.openConversationLink(p, id)
+		viewstate.Refresh()
+	}
 	return md
 }
 
