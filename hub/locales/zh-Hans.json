@@ -643,6 +643,63 @@
   "@mobileProbeFirst": {
     "description": "手机版：添加设备时探测结果已过期或没探测过。"
   },
+  "speechBadProvider": "不认识的语音识别服务",
+  "@speechBadProvider": {
+    "description": "语音识别：设置里的服务种类认不出。"
+  },
+  "speechNoKey": "还没填语音识别的 API Key",
+  "@speechNoKey": {
+    "description": "语音识别：选了云端服务但没存密钥。"
+  },
+  "speechBadKey": "API Key 里有空格或不能用的字符",
+  "@speechBadKey": {
+    "description": "语音识别：密钥粘贴时带进了换行、空格或全角字符。"
+  },
+  "speechBadURL": "语音识别的地址不对",
+  "@speechBadURL": {
+    "description": "语音识别：地址解析不了、协议不对，或带了用户名、参数。"
+  },
+  "speechPlainPublic": "公网地址必须加密（https 或 wss）",
+  "@speechPlainPublic": {
+    "description": "语音识别：填了不加密的公网地址，拒绝使用。"
+  },
+  "speechPlainPrivate": "这个地址不加密，要先在设置里允许",
+  "@speechPlainPrivate": {
+    "description": "语音识别：不加密的回环或私网地址，用户还没打开允许的开关。"
+  },
+  "speechClosed": "这次语音识别已经结束",
+  "@speechClosed": {
+    "description": "语音识别：结束或断开之后又送来声音。"
+  },
+  "speechTimeout": "语音识别服务没有回应",
+  "@speechTimeout": {
+    "description": "语音识别：连接或等结果超时。"
+  },
+  "speechNetwork": "连不上语音识别服务",
+  "@speechNetwork": {
+    "description": "语音识别：网络不通或连接中途断开。"
+  },
+  "speechUnauthorized": "语音识别服务不接受这个 API Key",
+  "@speechUnauthorized": {
+    "description": "语音识别：密钥无效、过期或没有权限。"
+  },
+  "speechHandshake": "语音识别服务拒绝了连接，请核对 API Key 和地址",
+  "@speechHandshake": {
+    "description": "语音识别：WebSocket 握手被拒，多半是密钥不对或地址不是这家服务的。"
+  },
+  "speechThrottled": "语音识别服务限流或额度用完了",
+  "@speechThrottled": {
+    "description": "语音识别：服务答请求太多或额度不足。"
+  },
+  "speechRefused": "语音识别服务出错：{detail}",
+  "@speechRefused": {
+    "description": "语音识别：服务答了别的错误，detail 是它的原文。",
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "mobileChatNotOpen": "对话尚未打开",
   "@mobileChatNotOpen": {
     "description": "对话还在打开时就发消息、停止或回应确认。"
