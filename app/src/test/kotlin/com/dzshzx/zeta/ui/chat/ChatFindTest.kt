@@ -111,6 +111,27 @@ class ChatFindTest {
     }
 
     @Test
+    fun findCrossesInlineCodeBoundaries() {
+        val document =
+            StreamingGfmParserSession()
+                .parse(
+                    "调用 `foo` 方法，配置：`key`=`val`，段首如下：\n\n`head` 结尾与 `a`·`b`",
+                    isComplete = true,
+                    style = TestInlineStyle,
+                )
+                .document
+        val segments = document.findSegments().map { FindSegment("a", it.first, it.second) }
+        assertEquals(
+            listOf("调用 foo 方法，配置：key=val，段首如下：", "head 结尾与 a·b"),
+            segments.map { it.text },
+        )
+        for (query in listOf("调用 foo", "foo 方法", "配置：key=val", "head 结尾", "a·b")) {
+            val matches = ChatFind.matches(segments, query)
+            assertEquals("跨行内代码查找 $query 应命中 1 次", 1, matches.size)
+        }
+    }
+
+    @Test
     fun aPrependedPageKeepsTheCurrentMatch() {
         val state = ChatFindState()
         val order = mapOf("u1" to 0, "a1" to 1)

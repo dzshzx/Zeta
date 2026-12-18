@@ -17,6 +17,9 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import com.dzshzx.zeta.ui.components.BREAK_OPPORTUNITY
+import com.dzshzx.zeta.ui.components.INLINE_CODE_PAD
+import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
@@ -88,12 +91,65 @@ private val InlineContentTag: String = buildAnnotatedString {
     .first()
     .tag
 
-internal fun AnnotatedString.searchableText(): String {
+internal data class FindHit(val matchStart: Int, val range: IntRange)
+
+private class SearchableText(val text: String, private val sourceOffsets: IntArray?) {
+    fun mapRange(cleanRange: IntRange): IntRange =
+        if (sourceOffsets == null) cleanRange
+        else sourceOffsets[cleanRange.first]..sourceOffsets[cleanRange.last]
+}
+
+internal fun AnnotatedString.searchableText(): String = buildSearchableText().text
+
+internal fun AnnotatedString.findOccurrencesMapped(query: String): List<FindHit> {
+    if (query.isEmpty() || isEmpty()) return emptyList()
+    val searchable = buildSearchableText()
+    val cleanRanges = findOccurrences(searchable.text, query)
+    if (cleanRanges.isEmpty()) return emptyList()
+    return cleanRanges.map { clean -> FindHit(clean.first, searchable.mapRange(clean)) }
+}
+
+private fun AnnotatedString.buildSearchableText(): SearchableText {
     val inline = getStringAnnotations(InlineContentTag, 0, length)
-    if (inline.isEmpty()) return text
-    val chars = text.toCharArray()
-    for (range in inline) chars.fill(UNSEARCHABLE, range.start, range.end)
-    return String(chars)
+    val codeBlocks = getStringAnnotations(INLINE_CODE_TAG, 0, length)
+    if (inline.isEmpty() && codeBlocks.isEmpty()) return SearchableText(text, sourceOffsets = null)
+
+    var skipped: BooleanArray? = null
+    for (range in codeBlocks) {
+        val start = range.start
+        val end = minOf(range.end, length)
+        val hasPads =
+            end - start >= 2 && text[start] == INLINE_CODE_PAD && text[end - 1] == INLINE_CODE_PAD
+        if (!hasPads) continue
+        val marks = skipped ?: BooleanArray(length).also { skipped = it }
+        marks[start] = true
+        marks[end - 1] = true
+        if (start > 0 && text[start - 1] == BREAK_OPPORTUNITY) marks[start - 1] = true
+    }
+
+    if (skipped == null) {
+        if (inline.isEmpty()) return SearchableText(text, sourceOffsets = null)
+        val chars = text.toCharArray()
+        for (range in inline) chars.fill(UNSEARCHABLE, range.start, range.end)
+        return SearchableText(String(chars), sourceOffsets = null)
+    }
+
+    val unsearchable =
+        if (inline.isEmpty()) null
+        else
+            BooleanArray(length).also { marks ->
+                for (range in inline) marks.fill(true, range.start, range.end)
+            }
+    val skipMarks = skipped
+    val out = StringBuilder(length)
+    val offsets = IntArray(length)
+    var outLen = 0
+    for (i in 0 until length) {
+        if (skipMarks[i]) continue
+        out.append(if (unsearchable?.get(i) == true) UNSEARCHABLE else text[i])
+        offsets[outLen++] = i
+    }
+    return SearchableText(out.toString(), offsets.copyOf(outLen))
 }
 
 @Composable
@@ -127,27 +183,23 @@ fun FindableText(
     val query = finder?.query.orEmpty()
     val backdrop = rememberInlineCodeBackdrop(text)
     val searching = finder != null && itemId != null && query.isNotEmpty()
-    val ranges =
-        if (searching)
-            remember(text, query) {
-                findOccurrences(text.searchableText(), query)
-            }
-        else emptyList()
+    val hits =
+        if (searching) remember(text, query) { text.findOccurrencesMapped(query) } else emptyList()
     val current =
         if (finder != null && itemId != null) {
-            ranges.firstOrNull { finder.isCurrent(itemId, block, it.first) }
+            hits.firstOrNull { finder.isCurrent(itemId, block, it.matchStart) }
         } else null
     val shown =
-        if (ranges.isEmpty()) text
+        if (hits.isEmpty()) text
         else {
             val (soft, strong) = findStyles()
-            remember(text, ranges, current, soft, strong) {
-                highlightOccurrences(text, ranges, current, soft, strong)
+            remember(text, hits, current, soft, strong) {
+                highlightOccurrences(text, hits, current, soft, strong)
             }
         }
     val place = if (searching) remember { arrayOfNulls<Any>(2) } else null
     fun report() {
-        val start = current?.first ?: return
+        val start = current?.range?.first ?: return
         val layout = place?.get(0) as? TextLayoutResult ?: return
         val coordinates = place[1] as? LayoutCoordinates ?: return
         currentMatchBounds(start, layout, coordinates)?.let { finder?.placeCurrent(it) }
@@ -177,16 +229,16 @@ fun FindableText(
 
 private fun highlightOccurrences(
     text: AnnotatedString,
-    ranges: List<IntRange>,
-    current: IntRange?,
+    hits: List<FindHit>,
+    current: FindHit?,
     soft: SpanStyle,
     strong: SpanStyle,
 ): AnnotatedString = buildAnnotatedString {
     append(text)
-    for (range in ranges) addStyle(
-        if (range == current) strong else soft,
-        range.first,
-        range.last + 1,
+    for (hit in hits) addStyle(
+        if (hit == current) strong else soft,
+        hit.range.first,
+        hit.range.last + 1,
     )
 }
 
