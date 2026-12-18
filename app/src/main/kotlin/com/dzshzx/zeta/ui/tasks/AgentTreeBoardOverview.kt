@@ -208,7 +208,17 @@ private fun AgentTreeNodeRow(
 ) {
     val (tag, title, secondary) = resolveNodeTitleParts(node, showStagePill)
     val time = agentTimeText(node.startedAt, node.updatedAt, node.ongoing)
-    val tone = alertSeverityTone(node.alertSeverity) ?: hubBoardTone(node.tone)
+    val rawTone = alertSeverityTone(node.alertSeverity) ?: hubBoardTone(node.tone)
+    val tone =
+        if (
+            node.alertSeverity.isBlank() &&
+                ((node.killed && node.status != "failed") ||
+                    (!node.branchActive && node.status == "running"))
+        ) {
+            StatusTone.Neutral
+        } else {
+            rawTone
+        }
     val rawStatus = node.displayStatusText.ifBlank { node.statusText.ifBlank { node.status } }
     val status =
         if (grouped) {

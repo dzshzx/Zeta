@@ -482,21 +482,20 @@ func (a *Page) inspectorBackgroundCard(p *chatPane, list []tasks.Task) {
 				failed++
 			}
 		}
-		summary := locales.TasksSummaryFinishedTasks(len(list))
-		var summaryColor style.Color
+		row := widget.Row{
+			Key:     "inspector-all-tasks",
+			Title:   locales.InspectorBackgroundTitle(),
+			Summary: locales.TasksSummaryFinishedTasks(len(list)),
+			Arrow:   true,
+			OnClick: func() { a.openWorkspace(p, wsTasks) },
+		}
 		if failed > 0 {
-			summary += " · " + locales.TasksFailedCount(failed)
-			summaryColor = widget.StatusTextColor(k, widget.StatusError)
+			row.End = func() {
+				widget.StatusText(locales.TasksFailedCount(failed), widget.StatusError)
+			}
 		}
 		widget.Card(func(l *widget.List) {
-			l.Row(widget.Row{
-				Key:          "inspector-all-tasks",
-				Title:        locales.InspectorBackgroundTitle(),
-				Summary:      summary,
-				SummaryColor: summaryColor,
-				Arrow:        true,
-				OnClick:      func() { a.openWorkspace(p, wsTasks) },
-			})
+			l.Row(row)
 		})
 		return
 	}
