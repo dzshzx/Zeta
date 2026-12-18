@@ -261,6 +261,16 @@ Go 团队维护的加密库，zeta-hub 用它的 SSH 客户端直连远程主机
 
     Copyright 2009 The Go Authors.
 
+### golang.org/x/net
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| v0.63.0 | BSD-3-Clause | https://go.googlesource.com/net |
+
+Go 团队维护的网络库，zeta-hub 用它的 WebSocket 客户端连云端语音识别，静态链接进 lib/arm64-v8a/libzeta_hub.so。
+
+    Copyright 2009 The Go Authors.
+
 ## 依赖库
 
 | 组件 | 版本 | 许可证 | 构件 | 上游 |

@@ -309,6 +309,14 @@ internal object ThirdParty {
                     copyright = listOf("Copyright 2009 The Go Authors."),
                     note = Strings.thirdPartyXCryptoNote(),
                 ),
+                Component(
+                    name = "golang.org/x/net",
+                    version = "v0.63.0",
+                    license = "BSD-3-Clause",
+                    url = "https://go.googlesource.com/net",
+                    copyright = listOf("Copyright 2009 The Go Authors."),
+                    note = Strings.thirdPartyXNetNote(),
+                ),
             )
 
     /** 不在 Maven 依赖里、手写的条目。 */
