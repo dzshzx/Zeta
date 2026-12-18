@@ -16,7 +16,6 @@ var (
 	iconSparkle   = widget.IconSparkle
 	iconPlug      = widget.IconPuzzle
 	iconWrench    = widget.IconWrench
-	iconDone      = widget.IconTodo
 	iconFolder    = widget.IconFolder
 	iconForward   = widget.IconForward
 	iconImage     = widget.IconImage
