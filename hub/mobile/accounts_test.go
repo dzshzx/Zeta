@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -151,6 +152,59 @@ func TestAccountsLogin(t *testing.T) {
 	until(t, c, changed, func() bool { _, ok := c.hub.Remote(id).AccountsFor("").Login(); return !ok })
 	if got := f.called("accounts.login_code"); len(got) != 1 || got[0].Str("code") != "abc#def" {
 		t.Fatalf("交给设备的 %+v", got)
+	}
+}
+
+func TestAccountsCancelLoginBeforeURL(t *testing.T) {
+	c, d, changed := newWatchedCore(t)
+	f := &fakeAccounts{current: "a"}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var starts atomic.Int32
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+			if req.Method == "accounts.login_start" && starts.Add(1) == 1 {
+				close(started)
+				<-release
+				return json.RawMessage(`{"url":"https://claude.ai/oauth/authorize?x=1","id":"boot-1"}`), nil
+			}
+			return f.answer(req)
+		})
+	}
+	id := addBareDevice(t, c)
+	call[map[string]bool](t, c, "accounts.open", map[string]string{"id": id})
+	until(t, c, changed, func() bool {
+		r := c.hub.Remote(id)
+		_, loaded := r.AccountsFor("").State()
+		return loaded && !r.QuotaFor("").Refreshing() && r.QuotaFor("").Shown()
+	})
+
+	call[map[string]bool](t, c, "accounts.login", map[string]string{"id": id})
+	<-started
+	call[map[string]bool](t, c, "accounts.cancel", map[string]string{"id": id})
+	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); v.Login != nil || v.Working == "" {
+		t.Fatalf("取消中不应出现 Login 且 Working 应非空：%+v", v)
+	}
+
+	close(release)
+	until(t, c, changed, func() bool {
+		a := c.hub.Remote(id).AccountsFor("")
+		return a.Working() == "" && len(f.called("accounts.login_cancel")) == 1
+	})
+	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
+	if v.Login != nil || v.Problem != "" || v.Working != "" {
+		t.Fatalf("晚到网址后不应弹出登录：%+v", v)
+	}
+
+	call[map[string]bool](t, c, "accounts.login", map[string]string{"id": id})
+	until(t, c, changed, func() bool {
+		a := c.hub.Remote(id).AccountsFor("")
+		_, ok := a.Login()
+		return ok && a.Working() == ""
+	})
+	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); v.Login == nil || v.Login.URL == "" {
+		t.Fatalf("取消后再次登录失败：%+v", v)
 	}
 }
 

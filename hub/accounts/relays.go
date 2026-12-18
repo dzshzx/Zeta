@@ -114,7 +114,7 @@ func (s *Service) relayOp(working func() string, how func(string) string, done f
 		s.problem = errBusy
 		return
 	}
-	s.begin(working)
+	gen := s.begin(working)
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
@@ -122,7 +122,7 @@ func (s *Service) relayOp(working func() string, how func(string) string, done f
 		if err != nil {
 			err = locales.Wrap(err, how)
 		}
-		s.finish(ctx, err, false, done)
+		s.finish(gen, ctx, err, false, done)
 	})
 }
 
