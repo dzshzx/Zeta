@@ -26,12 +26,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -74,7 +76,10 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
+import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
+import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.monoTextStyle
 import com.dzshzx.zeta.ui.components.success
@@ -87,6 +92,22 @@ private const val MaxShownLines = 1500
 private const val MaxLineChars = 400
 
 private const val CollapsedCards = 3
+
+private val DiffAccentBarWidth = 2.5.dp
+
+/** 拼出不含行号与文件头的纯改动文本，便于一键复制到剪贴板。 */
+internal fun diffCopyText(diff: FileDiff): String =
+    diff.hunks.joinToString("\n\n") { hunk ->
+        hunk.lines.joinToString("\n") { line ->
+            val prefix =
+                when (line.kind) {
+                    DiffKind.Added -> "+"
+                    DiffKind.Removed -> "-"
+                    DiffKind.Context -> " "
+                }
+            prefix + line.text
+        }
+    }
 
 @Composable
 internal fun CopyPathMenu(
@@ -126,10 +147,13 @@ internal fun FilePathBar(
     modifier: Modifier = Modifier,
     label: String? = null,
     inset: Dp = 8.dp,
+    copyContent: String? = null,
 ) {
-    if (path.isBlank() && label.isNullOrBlank()) return
+    val content = copyContent?.takeIf { it.isNotEmpty() }
+    if (path.isBlank() && label.isNullOrBlank() && content == null) return
     val colors = MiuixTheme.colorScheme
-    val endPad = (inset - IconButtonSize.Small.inset).coerceAtLeast(0.dp)
+    val endPad =
+        if (path.isNotBlank()) (inset - IconButtonSize.Small.inset).coerceAtLeast(0.dp) else inset
     Row(
         modifier =
             modifier.fillMaxWidth().padding(start = inset, end = endPad, top = 4.dp, bottom = 2.dp),
@@ -145,15 +169,26 @@ internal fun FilePathBar(
             )
         }
         if (path.isNotBlank()) {
-            Text(
-                text = path,
-                style =
-                    MiuixTheme.textStyles.footnote2.copy(fontFamily = MonoFont, fontSize = 11.sp),
-                color = colors.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
-                modifier = Modifier.weight(1f),
-            )
+            CopyPathMenu(path = path, modifier = Modifier.weight(1f)) {
+                Text(
+                    text = path,
+                    style =
+                        MiuixTheme.textStyles.footnote2.copy(
+                            fontFamily = MonoFont,
+                            fontSize = 11.sp,
+                        ),
+                    color = colors.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        if (content != null) {
+            DiffCopyContentButton(text = content, tint = colors.onSurfaceVariantSummary)
+        }
+        if (path.isNotBlank()) {
             CopyIconButton(
                 text = path,
                 size = IconButtonSize.Small,
@@ -161,6 +196,38 @@ internal fun FilePathBar(
                 contentDescription = Strings.chatCopyFilePath(),
             )
         }
+    }
+}
+
+@Composable
+private fun DiffCopyContentButton(text: String, tint: Color) {
+    val context = LocalContext.current
+    val (copied, markCopied) = rememberCopiedFeedback(text)
+    val label = if (copied) Strings.commonCopied() else Strings.chatCopyDiffContent()
+    val color = if (copied) MiuixTheme.colorScheme.primary else tint
+    Row(
+        modifier =
+            Modifier.clip(SquircleShape(ZetaCorner.Control))
+                .clickable(role = Role.Button, onClickLabel = label) {
+                    copyText(context, "diff", text)
+                    markCopied()
+                }
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(
+            imageVector = if (copied) MiuixSymbolIcons.Ok else MiuixSymbolIcons.Copy,
+            contentDescription = null,
+            modifier = Modifier.size(12.dp),
+            tint = color,
+        )
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
+            color = color,
+            maxLines = 1,
+        )
     }
 }
 
@@ -186,7 +253,7 @@ internal fun FileEditStepRow(
                     active = step.running,
                     hint = place.stepHint(step),
                     hintFromEnd = true,
-                    halo = place == StepPlace.Timeline && step.running,
+                    halo = place == StepPlace.Timeline && step.highlighted(),
                     bullet = place == StepPlace.Nested,
                     iconTint = place.iconTint(step),
                 ) {
@@ -304,7 +371,10 @@ private fun FileChangeCardTop(
     onToggle: () -> Unit,
 ) {
     if (header) FileChangeHeader(diff, open, onToggle)
-    else FilePathBar(path = diff.path, label = kindLabel(diff))
+    else {
+        val copyContent = remember(diff) { diffCopyText(diff).ifEmpty { null } }
+        FilePathBar(path = diff.path, label = kindLabel(diff), copyContent = copyContent)
+    }
 }
 
 @Composable
@@ -319,7 +389,8 @@ private fun FileChangeCardBody(
     Column {
         if (header) {
             WorkCardDivider()
-            FilePathBar(path = diff.path)
+            val copyContent = remember(diff) { diffCopyText(diff).ifEmpty { null } }
+            FilePathBar(path = diff.path, copyContent = copyContent)
         }
         if (diff.deferred) {
             DeferredDiffNote(loading = loading)
@@ -352,22 +423,69 @@ private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -
     val numberWidth = remember(diff) { numberWidth(diff) }
     val showAll = { if (page != null) page.openDiff = diff else onToggleExpanded() }
     if (diff.hunks.isEmpty()) NoLinesNote(diff)
-    HunkList(preview, diff.numbered, numberWidth, palette, showAll)
+    // 紧凑预览态默认单行横滑不折行，原位全量展开与整页 DiffPreviewPage 仍遵循 LocalWrapLines。
+    val wrap = inPlace && LocalWrapLines.current
+    HunkList(preview, diff.numbered, numberWidth, palette, wrap, showAll)
     val hidden = diff.lineCount - MaxShownLines
     if (long) {
-        FoldToggleRow(
-            text =
-                when {
-                    !inPlace -> Strings.chatShowAllChanges(diff.lineCount)
-                    hidden > 0 -> Strings.chatCollapseHidden(hidden)
-                    else -> Strings.chatCollapse()
-                },
-            expanded = inPlace,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
-            onToggle = showAll,
-        )
+        WorkCardDivider()
+        if (inPlace) {
+            FoldToggleRow(
+                text =
+                    if (hidden > 0) Strings.chatCollapseHidden(hidden) else Strings.chatCollapse(),
+                expanded = true,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                onToggle = showAll,
+            )
+        } else {
+            DiffCardFooter(omitted = preview.omitted, onClick = showAll)
+        }
     }
     if (diff.truncated) TruncatedNote()
+}
+
+@Composable
+private fun DiffCardFooter(omitted: Int, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = Strings.chatViewFullDiff(),
+            style =
+                MiuixTheme.textStyles.footnote1.copy(
+                    fontSize = 12.sp,
+                    fontWeight = ZetaFontWeight.Label,
+                ),
+            color = colors.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (omitted > 0) {
+            Text(
+                text = Strings.chatOmittedLines(omitted),
+                style =
+                    MiuixTheme.textStyles.footnote2.copy(
+                        fontSize = 11.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                color = colors.onSurfaceVariantSummary,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+            )
+        }
+        Icon(
+            imageVector = MiuixSymbolIcons.Forward,
+            contentDescription = null,
+            modifier = Modifier.size(13.dp),
+            tint = colors.onSurfaceVariantSummary,
+        )
+    }
 }
 
 @Composable
@@ -397,27 +515,28 @@ private fun HunkList(
     numbered: Boolean,
     numberWidth: Int,
     palette: DiffPalette,
+    wrap: Boolean,
     onShowAll: () -> Unit,
 ) {
     TextSelectionContainer(Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             preview.head.forEachIndexed { index, hunk ->
                 if (index > 0) HunkGap(palette)
-                HunkText(hunk.lines, numbered, numberWidth, palette)
+                HunkText(hunk.lines, numbered, numberWidth, palette, wrap)
             }
             if (preview.omitted > 0) {
                 HunkGap(
                     palette,
-                    Strings.chatOmittedLines(preview.omitted),
-                    Modifier.clickable(
-                        onClickLabel = Strings.chatExpand(),
-                        onClick = onShowAll,
-                    ),
+                    modifier =
+                        Modifier.clickable(
+                            onClickLabel = Strings.chatViewFullDiff(),
+                            onClick = onShowAll,
+                        ),
                 )
             }
             preview.tail.forEachIndexed { index, hunk ->
                 if (index > 0) HunkGap(palette)
-                HunkText(hunk.lines, numbered, numberWidth, palette)
+                HunkText(hunk.lines, numbered, numberWidth, palette, wrap)
             }
         }
     }
@@ -492,17 +611,22 @@ internal fun HunkGap(palette: DiffPalette, text: String = "⋯", modifier: Modif
             modifier =
                 modifier
                     .fillMaxWidth()
-                    .padding(vertical = 2.dp)
-                    .heightIn(min = 18.dp)
+                    .padding(vertical = 1.dp)
+                    .heightIn(min = 16.dp)
                     .background(palette.gap)
                     .padding(vertical = 2.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
                 text = text,
-                style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                style =
+                    MiuixTheme.textStyles.footnote2.copy(
+                        fontSize = 10.5.sp,
+                        lineHeight = 13.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
                 color = palette.number,
-                modifier = Modifier.padding(start = 10.dp),
+                modifier = Modifier.padding(start = 8.dp),
             )
         }
     }
@@ -519,9 +643,10 @@ private fun HunkText(
     numbered: Boolean,
     numberWidth: Int,
     palette: DiffPalette,
+    wrap: Boolean,
 ) {
     val style = rememberDiffTextStyle()
-    if (LocalWrapLines.current) {
+    if (wrap) {
         Column(modifier = Modifier.fillMaxWidth()) {
             lines.forEach { DiffLineRow(it, numbered, numberWidth, palette, style) }
         }
@@ -578,12 +703,26 @@ internal fun DiffLineRow(
             DiffKind.Removed -> palette.removedBackground
             DiffKind.Context -> null
         }
+    val accent =
+        when (line.kind) {
+            DiffKind.Added -> palette.added
+            DiffKind.Removed -> palette.removed
+            DiffKind.Context -> null
+        }
     val gutter =
         remember(line, numbered, numberWidth, palette) {
             buildAnnotatedString { appendGutterLine(line, numbered, numberWidth, palette) }
         }
     val text = remember(line.text, maxChars) { displayLine(line.text, maxChars) }
-    Row(modifier = modifier.fillMaxWidth().let { if (bg != null) it.background(bg) else it }) {
+    val rowModifier =
+        modifier.fillMaxWidth().let { base ->
+            if (bg != null && accent != null) {
+                base.background(bg).drawBehind {
+                    drawRect(accent, size = Size(DiffAccentBarWidth.toPx(), size.height))
+                }
+            } else base
+        }
+    Row(modifier = rowModifier) {
         Gutter(gutter, style, palette, Modifier.alignByBaseline())
         SelectableText(
             text = text,
@@ -651,20 +790,19 @@ private fun DrawScope.drawLineBackgrounds(
     result: TextLayoutResult,
     palette: DiffPalette,
 ) {
+    val barWidth = DiffAccentBarWidth.toPx()
     lines.forEachIndexed { index, line ->
-        val color =
+        val (color, accent) =
             when (line.kind) {
-                DiffKind.Added -> palette.addedBackground
-                DiffKind.Removed -> palette.removedBackground
+                DiffKind.Added -> palette.addedBackground to palette.added
+                DiffKind.Removed -> palette.removedBackground to palette.removed
                 DiffKind.Context -> return@forEachIndexed
             }
         if (index >= result.lineCount) return@forEachIndexed
         val top = result.getLineTop(index)
-        drawRect(
-            color,
-            topLeft = Offset(0f, top),
-            size = Size(size.width, result.getLineBottom(index) - top),
-        )
+        val height = result.getLineBottom(index) - top
+        drawRect(color, topLeft = Offset(0f, top), size = Size(size.width, height))
+        drawRect(accent, topLeft = Offset(0f, top), size = Size(barWidth, height))
     }
 }
 
@@ -715,5 +853,5 @@ private fun diffPalette(
         removedBackground = error.copy(alpha = if (dark) 0.18f else 0.10f),
         number = ink.copy(alpha = if (dark) 0.38f else 0.36f),
         text = ink.copy(alpha = if (dark) 0.88f else 0.84f),
-        gap = ink.copy(alpha = if (dark) 0.04f else 0.03f),
+        gap = ink.copy(alpha = if (dark) 0.028f else 0.022f),
     )

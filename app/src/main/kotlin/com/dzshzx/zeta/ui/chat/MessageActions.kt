@@ -1,12 +1,17 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -17,9 +22,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.Attachments
@@ -36,12 +45,15 @@ import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.SessionImage
 import com.dzshzx.zeta.core.Turn
+import com.dzshzx.zeta.core.UsageTurnView
+import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.imageMediaType
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.voice.ReadAloud
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -65,10 +77,85 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
 class TurnIndex(list: List<Turn>) {
+    val count: Int = list.size
     val byUser: Map<String, Turn> = list.associateBy { it.user.id }
     val byLast: Map<String, Turn> =
         list.mapNotNull { turn -> turn.user.roundLast?.let { it to turn } }.toMap()
     val last: Turn? = list.lastOrNull()
+}
+
+/** 按末尾偏移把聊天列表中的 [turn] 对齐到 [usage] 中已结算的对应轮次。 */
+internal fun usageTurnFor(
+    turn: Turn,
+    usage: UsageView,
+    turnCount: Int,
+    busy: Boolean,
+    isLast: Boolean,
+): UsageTurnView? {
+    if (isLast && busy) return null
+    val total = usage.turnCount
+    if (total <= 0 || usage.turns.isEmpty()) return null
+    val inFlightOffset = if (busy && (usage.earlier || total < turnCount)) 1 else 0
+    val n = total - turn.laterTurns + inFlightOffset
+    return usage.turns.firstOrNull { it.n == n }
+}
+
+/** 优先展示首字延迟与输出速度，缺失计时数据时回退到该轮耗时。 */
+internal fun turnStatsText(turn: UsageTurnView): String =
+    listOfNotNull(
+            turn.ttft.ifEmpty { null },
+            turn.speed.ifEmpty { null },
+        )
+        .ifEmpty { listOfNotNull(turn.duration.ifEmpty { null }) }
+        .joinToString(" · ")
+
+internal fun turnStatsFor(itemId: String, turns: TurnIndex, conversation: Conversation): String? {
+    val turn = turns.byLast[itemId] ?: return null
+    val usageTurn =
+        usageTurnFor(
+            turn = turn,
+            usage = conversation.usage,
+            turnCount = turns.count,
+            busy = conversation.busy || conversation.rewinding,
+            isLast = turn === turns.last,
+        ) ?: return null
+    return turnStatsText(usageTurn).ifEmpty { null }
+}
+
+@Composable
+fun TurnStatsPill(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier =
+            modifier
+                .clip(CircleShape)
+                .background(colors.fill8, CircleShape)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = Strings.composerUsageTitle(),
+                    onClick = onClick,
+                )
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style =
+                MiuixTheme.textStyles.footnote2.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+            color = colors.onSurfaceVariantSummary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 enum class DeleteScope {
@@ -282,16 +369,28 @@ fun TurnActionRow(
     turns: TurnIndex,
     conversation: Conversation,
     actions: MessageActions,
+    onOpenUsage: (() -> Unit)? = null,
 ) {
     if (itemId !in turns.byLast) return
     val inset = LocalChatItemInsets.current.text
+    val statsText = if (onOpenUsage != null) turnStatsFor(itemId, turns, conversation) else null
     Row(
         modifier =
-            Modifier.padding(start = inset, top = 2.dp, bottom = 4.dp)
-                .offset(x = -IconButtonSize.Small.inset),
+            Modifier.fillMaxWidth().padding(start = inset, end = inset, top = 2.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TurnActionButtons(itemId, turns, conversation, actions)
+        Row(
+            modifier = Modifier.offset(x = -IconButtonSize.Small.inset),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TurnActionButtons(itemId, turns, conversation, actions)
+        }
+        if (statsText != null && onOpenUsage != null) {
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                TurnStatsPill(text = statsText, onClick = onOpenUsage)
+            }
+        }
     }
 }
 

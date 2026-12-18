@@ -314,7 +314,7 @@ internal fun ComposerRow(state: ComposerState, keyboardUp: Boolean, palette: Ass
     val speech = talk?.state?.collectAsStateWithLifecycle()
     val dictating = talk != null && speech?.value?.active == true && !talk.holding
     var typing by remember { mutableStateOf(false) }
-    talk?.problem?.let { TalkProblemChip(it, talk, palette) }
+    if (talk != null) TalkProblemChip(talk.problem, talk, palette)
     AnimatedContent(
         targetState = dictating,
         transitionSpec = {

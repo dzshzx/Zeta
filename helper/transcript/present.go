@@ -95,6 +95,8 @@ type Look struct {
 	// LiveOutput 指示这一步此刻可通过 conv.task_output 旁路实时查看尾日志（运行中的主机命令或关联仍在跑的可读后台任务），
 	// 由核心统一定好并随状态变化更新，两端直接据此订阅与退订，不再按图标或后台任务列表猜测。
 	LiveOutput bool `json:"live_output,omitempty"`
+	// ExitCode 是命令非零退出时的退出码；成功、运行中或非命令步骤为 nil。
+	ExitCode *int `json:"exit_code,omitempty"`
 }
 
 // TitleIn 是标题在语言 lang 里怎么说：标题是原文时没有种类码，取字规则见 `locales.Msg.InOr`。
@@ -195,6 +197,7 @@ func (s *Step) deriveResult() {
 	if s.Status == ToolFailed && len(s.Images) == 0 {
 		s.Diff = nil
 		s.Outcome = s.outcome()
+		s.ExitCode = s.exitCode()
 		return
 	}
 	s.deriveResultWith(parseInputObject(s.Input))
@@ -203,6 +206,7 @@ func (s *Step) deriveResult() {
 func (s *Step) deriveResultWith(in map[string]any) {
 	s.Diff = nil
 	s.Outcome = s.outcome()
+	s.ExitCode = s.exitCode()
 	if s.Status != ToolFailed {
 		s.Diff = diffOf(s.Name, in, s.Patch, s.Clipped)
 	}

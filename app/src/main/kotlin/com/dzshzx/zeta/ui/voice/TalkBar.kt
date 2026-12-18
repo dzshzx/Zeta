@@ -135,7 +135,7 @@ private fun BarRow(edge: Color, end: Boolean, content: @Composable RowScope.() -
             modifier =
                 Modifier.fillMaxWidth()
                     .border(0.75.dp, shownEdge, BarShape)
-                    .heightIn(min = 38.dp)
+                    .heightIn(min = 40.dp)
                     .padding(
                         start = 14.dp,
                         end = if (end) 6.dp else 14.dp,
@@ -219,12 +219,16 @@ private fun ProblemRow(problem: TalkProblem, talk: Talk) {
 }
 
 @Composable
-private fun CloseKey(description: String, onClick: () -> Unit) =
+internal fun CloseKey(
+    description: String,
+    onClick: () -> Unit,
+    tint: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+) =
     FlatIconButton(
         MiuixSymbolIcons.Close1,
         description,
         size = IconButtonSize.Small,
-        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        tint = tint,
         onClick = onClick,
     )
 
@@ -255,22 +259,27 @@ internal fun Dot(color: Color) = Box(Modifier.size(6.5.dp).background(color, Cir
 internal fun BarAction(text: String, primary: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val ink = if (primary) colors.primary else colors.onSurfaceVariantSummary
-    Text(
-        text = text,
-        color = ink,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontWeight = ZetaFontWeight.Action,
-        maxLines = 1,
+    Box(
         modifier =
-            Modifier.clip(CircleShape)
+            Modifier.heightIn(min = IconButtonSize.Small.box)
+                .clip(CircleShape)
                 .background(
                     if (primary) ink.copy(alpha = if (colors.isDark) 0.22f else 0.12f)
                     else colors.onBackground.copy(alpha = 0.06f),
                 )
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = 11.dp, vertical = 5.dp),
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = ink,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = ZetaFontWeight.Action,
+            maxLines = 1,
+        )
+    }
 }
 
 /** 五根竖条跟着音量起伏，中间高两边低；没声音时收成五个点。 */

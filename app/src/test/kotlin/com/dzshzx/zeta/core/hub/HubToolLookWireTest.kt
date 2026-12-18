@@ -72,5 +72,34 @@ class HubToolLookWireTest {
         val bare = chat(step, request)
         assertEquals(ToolLook(), stepOf(bare).look)
         assertEquals(ToolLook(), (bare.state.prompts.single() as PermissionRequest).look)
+
+        val failedWithExit =
+            chat("""$step,"icon":"terminal","title":"make","exit_code":2""", request)
+        assertEquals(2, stepOf(failedWithExit).look.exitCode)
+
+        val zeroExit = chat("""$step,"icon":"terminal","title":"make","exit_code":0""", request)
+        assertEquals(null, stepOf(zeroExit).look.exitCode)
+    }
+
+    @Test
+    fun composerTurnOptionalTimingFieldsAreDecoded() {
+        val raw =
+            ZetaHubProtocol.parseObject(
+                """{"seq":6,"base_seq":5,"full":false,"conversations":[{"conv_id":"r1/w1","backend":"r1",""" +
+                    """"key":"c1","composer":{"usage":{"turn_count":2,"turns":[""" +
+                    """{"n":2,"duration":"6 秒","cost":"$0.01","detail":"d2","ttft":"1.2 秒","speed":"42 tok/s"},""" +
+                    """{"n":1,"duration":"3 秒","cost":"$0.01","detail":"d1"}]}}}]}""",
+            )
+        val turns =
+            HubChatDecoder.decodeDelta(ZetaHubProtocol.decodeDelta(raw))
+                .conversations
+                .single()
+                .state
+                .usage
+                .turns
+        assertEquals("1.2 秒", turns[0].ttft)
+        assertEquals("42 tok/s", turns[0].speed)
+        assertEquals("", turns[1].ttft)
+        assertEquals("", turns[1].speed)
     }
 }

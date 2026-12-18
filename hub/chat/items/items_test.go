@@ -417,3 +417,23 @@ func TestApplyStepPatch(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeStepExitCode(t *testing.T) {
+	list, err := Decode([]byte(`[
+		{"kind":"work","id":"w1","steps":[
+			{"kind":"tool","id":"s1","name":"Bash","status":"success"},
+			{"kind":"tool","id":"s2","name":"Bash","status":"failed","exit_code":null},
+			{"kind":"tool","id":"s3","name":"Bash","status":"failed","exit_code":2}
+		]}
+	]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := list[0].Steps
+	if steps[0].ExitCode != nil || steps[1].ExitCode != nil {
+		t.Fatalf("缺失或 null 的 exit_code 应解码为 nil：%v / %v", steps[0].ExitCode, steps[1].ExitCode)
+	}
+	if steps[2].ExitCode == nil || *steps[2].ExitCode != 2 {
+		t.Fatalf("显式 exit_code 解码错误：%v", steps[2].ExitCode)
+	}
+}

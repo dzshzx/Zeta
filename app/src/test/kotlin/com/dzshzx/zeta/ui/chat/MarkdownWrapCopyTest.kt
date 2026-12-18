@@ -178,8 +178,12 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
             (monoUnwrapped.bottom - monoUnwrapped.top) < (monoWrapped.bottom - monoWrapped.top),
         )
         assertTrue(
-            "FileChangeCard 关闭折行后高度应变小",
-            (diffUnwrapped.bottom - diffUnwrapped.top) < (diffWrapped.bottom - diffWrapped.top),
+            "FileChangeCard 紧凑预览态默认单行横滑不折行，不随 LocalWrapLines 增高",
+            kotlin.math.abs(
+                ((diffWrapped.bottom - diffWrapped.top) -
+                        (diffUnwrapped.bottom - diffUnwrapped.top))
+                    .value,
+            ) < 0.5f,
         )
     }
 

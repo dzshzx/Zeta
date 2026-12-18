@@ -185,6 +185,8 @@ type TurnView struct {
 	Duration string `json:"duration"`
 	Cost     string `json:"cost"`
 	Detail   string `json:"detail"`
+	TTFT     string `json:"ttft,omitempty"`
+	Speed    string `json:"speed,omitempty"`
 }
 
 func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale string, modelLists ...[]chat.ModelOption) UsageView {
@@ -220,6 +222,12 @@ func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale stri
 			Detail: comp.FormatTurnDetail(locale, t, showCacheRead, showCacheWrite)}
 		if t.DurationMs != nil {
 			v.Duration = tasks.FormatElapsedIn(locale, *t.DurationMs)
+		}
+		if ms, ok := t.AvgTTFTMsValue(); ok {
+			v.TTFT = usage.FormatTTFT(locale, ms)
+		}
+		if tps, ok := t.TokensPerSecondValue(); ok {
+			v.Speed = usage.FormatSpeed(tps)
 		}
 		out.Turns = append(out.Turns, v)
 	}

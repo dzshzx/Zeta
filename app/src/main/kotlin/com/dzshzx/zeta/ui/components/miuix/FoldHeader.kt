@@ -197,16 +197,18 @@ fun FoldHeaderRow(
             Spacer(Modifier.width(8.dp))
         }
         val small = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp, lineHeight = 15.sp)
+        val dark = MiuixTheme.colorScheme.isDark
+        val sweep = MiuixTheme.colorScheme.surface.copy(alpha = if (dark) 0.42f else 0.58f)
         FoldHeaderTitle(
             title = title,
             hint = hint,
             hintStyle =
                 (if (hintMono) small.mono(fontSize = 11.sp) else small).copy(
-                    color =
-                        hintColor.takeOrElse { ink.title.copy(alpha = ink.title.alpha * 0.85f) },
+                    color = hintColor.takeOrElse { ink.muted },
                 ),
             hintFromEnd = hintFromEnd,
-            color = ink.muted,
+            color = ink.title,
+            sweepColor = sweep,
             active = active,
         )
         trailing?.invoke(this)
@@ -221,6 +223,7 @@ private fun RowScope.FoldHeaderTitle(
     hintStyle: TextStyle,
     hintFromEnd: Boolean,
     color: Color,
+    sweepColor: Color,
     active: Boolean,
 ) {
     val style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp, lineHeight = StepTitleLine)
@@ -231,7 +234,7 @@ private fun RowScope.FoldHeaderTitle(
             color = color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).sweeping(active, rememberWorkInk().title),
+            modifier = Modifier.weight(1f).sweeping(active, sweepColor),
         )
         return
     }
@@ -242,7 +245,7 @@ private fun RowScope.FoldHeaderTitle(
             color = color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.sweeping(active, rememberWorkInk().title),
+            modifier = Modifier.sweeping(active, sweepColor),
         )
         Text(
             text = hint,

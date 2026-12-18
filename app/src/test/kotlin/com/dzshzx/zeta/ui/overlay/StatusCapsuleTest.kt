@@ -184,6 +184,242 @@ class StatusCapsuleTest : ComposeUiTest() {
         compose.onNodeWithText("电脑在操作").assertDoesNotExist()
         compose.onNodeWithContentDescription(Strings.overlayPause()).assertExists()
         compose.onNodeWithContentDescription(Strings.overlayStop()).assertExists()
+        compose.onNodeWithContentDescription(Strings.overlayEdgePeek()).assertExists()
+    }
+
+    @Test
+    fun sideMiniMatchesCircleWithoutScreenAndPipWithScreen() {
+        Fixtures.readyRuntime(app)
+        val worker = HandlerThread("capsule-mini-pip").apply { start() }
+        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
+        val screen = newFakeScreen(reader, worker)
+        val noScreen =
+            CapsuleState().apply {
+                focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "正在思考", thought = "")
+                shown = true
+                spot = CapsuleSpot.docked(1f, 0.3f)
+            }
+        val withScreen =
+            CapsuleState().apply {
+                focus =
+                    FakeOverlayFocus(
+                        OverlayPhase.RUNNING,
+                        step = "在后台操作相册",
+                        thought = "",
+                        screen = screen,
+                    )
+                shown = true
+                spot = CapsuleSpot.docked(1f, 0.12f)
+            }
+        val marginH = CapsuleLayout.SIDE_MARGIN_DP.dp * 2
+        val marginV = CapsuleLayout.CARD_TOUCH_PAD_V_DP.dp * 2
+        try {
+            compose.setContent {
+                ZetaTheme {
+                    Column {
+                        Box(Modifier.width(CapsuleLayout.dockedWindowWidth(false).dp)) {
+                            StatusCapsule(noScreen, NoCapsuleControls)
+                        }
+                        Box(Modifier.width(CapsuleLayout.dockedWindowWidth(true).dp)) {
+                            StatusCapsule(withScreen, NoCapsuleControls)
+                        }
+                    }
+                }
+            }
+            advanceUi()
+            val circleBounds =
+                bounds(compose.onNodeWithContentDescription(Strings.overlayCapsuleExpand("正在思考")))
+            assertClose(44.dp, circleBounds.right - circleBounds.left - marginH)
+            assertClose(44.dp, circleBounds.bottom - circleBounds.top - marginV)
+
+            val pipBounds =
+                bounds(
+                    compose.onNodeWithContentDescription(Strings.overlayCapsuleExpand("在后台操作相册")),
+                )
+            assertClose(48.dp, pipBounds.right - pipBounds.left - marginH)
+            assertClose(86.dp, pipBounds.bottom - pipBounds.top - marginV)
+        } finally {
+            reader.close()
+            worker.quitSafely()
+        }
+    }
+
+    @Test
+    fun edgePeekHasExactBladeSizeAndReportsExclusionRect() {
+        Fixtures.readyRuntime(app)
+        var reportedRect: IntArray? = null
+        var toggled = false
+        val state =
+            CapsuleState().apply {
+                focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "执行中", thought = "")
+                shown = true
+                spot = CapsuleSpot.edgePeek(1f, 0.25f)
+            }
+        val controls =
+            object : CapsuleControls by NoCapsuleControls {
+                override fun toggle() {
+                    toggled = true
+                }
+
+                override fun reportEdgePeekRect(left: Int, top: Int, right: Int, bottom: Int) {
+                    reportedRect = intArrayOf(left, top, right, bottom)
+                }
+            }
+        compose.setContent {
+            ZetaTheme {
+                Box(Modifier.width(CapsuleLayout.edgePeekWindowWidth().dp)) {
+                    StatusCapsule(state, controls)
+                }
+            }
+        }
+        advanceUi()
+        val earNode = compose.onNodeWithContentDescription(Strings.overlayEdgePeekLabel())
+        val ear = bounds(earNode)
+        assertClose(20.dp, ear.right - ear.left)
+        assertClose(58.dp, ear.bottom - ear.top)
+        val rect = reportedRect
+        assertTrue("应上报系统手势排除矩形", rect != null && rect[2] > rect[0])
+        earNode.performClick()
+        assertTrue("点按光刃耳标应触发 toggle 展开", toggled)
+    }
+
+    @Test
+    fun expandedHeaderIsSymmetricAndFullscreenDoesNotJumpOnPhaseChange() {
+        Fixtures.readyRuntime(app)
+        val worker = HandlerThread("capsule-stage-symmetry").apply { start() }
+        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
+        val screen = newFakeScreen(reader, worker)
+        val state =
+            CapsuleState().apply {
+                focus =
+                    FakeOverlayFocus(
+                        OverlayPhase.RUNNING,
+                        step = "在后台操作相册",
+                        thought = "",
+                        screen = screen,
+                    )
+                shown = true
+                expanded = true
+            }
+        try {
+            compose.setContent {
+                ZetaTheme {
+                    Box(
+                        Modifier.width(
+                            CapsuleLayout.windowWidth(expanded = true, hasScreen = true).dp,
+                        ),
+                    ) {
+                        StatusCapsule(state, NoCapsuleControls)
+                    }
+                }
+            }
+            advanceUi()
+            val header =
+                bounds(
+                    compose.onNodeWithContentDescription(Strings.overlayCapsuleCollapse("在后台操作相册")),
+                )
+            val title = bounds(compose.onNodeWithText("整理相册里的截图"))
+            // 标题胶囊右侧留白接近 12dp（内部含 LabelPill 右侧圆角内边距，检查对称且不挤贴到 6dp）
+            val titleRightGap = header.right - title.right
+            assertTrue("展开顶栏右侧应保持 12dp 左右对称留白：$titleRightGap", titleRightGap >= 11.dp)
+
+            val fsRunning = bounds(compose.onNodeWithText(Strings.overlayFullscreen()))
+            compose.runOnUiThread {
+                state.focus =
+                    FakeOverlayFocus(
+                        OverlayPhase.PAUSED,
+                        step = "已暂停",
+                        thought = "",
+                        screen = screen,
+                    )
+            }
+            advanceUi()
+            val fsPaused = bounds(compose.onNodeWithText(Strings.overlayFullscreen()))
+            compose.runOnUiThread {
+                state.focus =
+                    FakeOverlayFocus(
+                        OverlayPhase.CONTROLLING,
+                        step = "接管中",
+                        thought = "",
+                        screen = screen,
+                    )
+            }
+            advanceUi()
+            val fsControlling = bounds(compose.onNodeWithText(Strings.overlayFullscreen()))
+            assertClose(fsRunning.left, fsPaused.left)
+            assertClose(fsRunning.left, fsControlling.left)
+            assertClose(fsRunning.right, fsPaused.right)
+            assertClose(fsRunning.right, fsControlling.right)
+        } finally {
+            reader.close()
+            worker.quitSafely()
+        }
+    }
+
+    @Test
+    fun morphProgressTransitionsCleanlyBetweenHomeAndSideMini() {
+        Fixtures.readyRuntime(app)
+        val state =
+            CapsuleState().apply {
+                focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "正在整理截图文件", thought = "")
+                shown = true
+                dragging = true
+                dragMorph = 0f
+            }
+        val windowW = CapsuleLayout.windowWidth(expanded = false, hasScreen = false).dp
+        val marginH = CapsuleLayout.SIDE_MARGIN_DP.dp * 2
+        compose.setContent {
+            ZetaTheme { Box(Modifier.width(windowW)) { StatusCapsule(state, NoCapsuleControls) } }
+        }
+        advanceUi()
+        val startW =
+            bounds(compose.onNodeWithContentDescription(Strings.overlayCapsuleExpand("正在整理截图文件")))
+                .let { it.right - it.left - marginH }
+        compose.runOnUiThread { state.dragMorph = 0.5f }
+        advanceUi(16)
+        val midW =
+            bounds(compose.onNodeWithContentDescription(Strings.overlayCapsuleExpand("正在整理截图文件")))
+                .let { it.right - it.left - marginH }
+        compose.runOnUiThread { state.dragMorph = 1f }
+        advanceUi(16)
+        val endW =
+            bounds(compose.onNodeWithContentDescription(Strings.overlayCapsuleExpand("正在整理截图文件")))
+                .let { it.right - it.left - marginH }
+        assertTrue(
+            "流变 0.5 宽度应介于顶中与圆扣之间：start=$startW mid=$midW end=$endW",
+            midW < startW && midW > endW,
+        )
+        assertClose(44.dp, endW)
+    }
+
+    @Test
+    fun inputModeCollapsesCornerAndHidesStage() {
+        Fixtures.readyRuntime(app)
+        val worker = HandlerThread("capsule-input-corner").apply { start() }
+        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
+        val screen = newFakeScreen(reader, worker)
+        val state =
+            CapsuleState().apply {
+                focus =
+                    FakeOverlayFocus(
+                        OverlayPhase.RUNNING,
+                        step = "在后台操作相册",
+                        thought = "",
+                        screen = screen,
+                    )
+                shown = true
+                expanded = true
+                inputMode = true
+            }
+        try {
+            compose.setContent { ZetaTheme { StatusCapsule(state, NoCapsuleControls) } }
+            advanceUi(300)
+            compose.onNodeWithText(Strings.overlayFullscreen()).assertDoesNotExist()
+            compose.onNodeWithText(Strings.overlaySend()).assertExists()
+        } finally {
+            reader.close()
+            worker.quitSafely()
+        }
     }
 
     /**
@@ -259,6 +495,29 @@ class StatusCapsuleTest : ComposeUiTest() {
             bounds(compose.onNodeWithContentDescription(Strings.overlayCapsuleCollapse("已暂停")))
         assertCentered(bounds(compose.onNodeWithTag("expanded")), header)
         assertClose(CapsuleLayout.CONTROLS_WIDTH_DP.dp, header.right - header.left)
+    }
+
+    @Test
+    fun homePillTextRemainsVisibleInUnboundedHeight() {
+        Fixtures.readyRuntime(app)
+        val home =
+            CapsuleState().apply {
+                focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "点击相册", thought = "准备筛选")
+                shown = true
+                expanded = false
+                spot = CapsuleSpot.Home
+            }
+        compose.setContent {
+            ZetaTheme {
+                Box(Modifier.width(CapsuleLayout.windowWidth(false, false).dp)) {
+                    StatusCapsule(home, NoCapsuleControls)
+                }
+            }
+        }
+        advanceUi()
+        val textBounds = bounds(compose.onNodeWithText("点击相册"))
+        assertTrue("顶中胶囊文字不应掉出视口：$textBounds", textBounds.top in 0.dp..100.dp)
+        assertTrue("顶中胶囊文字高度有效：$textBounds", textBounds.bottom > textBounds.top)
     }
 
     @Test
@@ -360,11 +619,17 @@ class StatusCapsuleTest : ComposeUiTest() {
 
         override fun onCollapsedSettled() = Unit
 
+        override fun onMorphSettled() = Unit
+
         override fun onExitSettled() = Unit
 
         override fun setInputMode(enabled: Boolean) = Unit
 
         override fun reportContentSize(width: Int, height: Int) = Unit
+
+        override fun reportHomePillSize(widthDp: Float, heightDp: Float) = Unit
+
+        override fun reportEdgePeekRect(left: Int, top: Int, right: Int, bottom: Int) = Unit
 
         override fun onDragStart() = Unit
 
@@ -373,6 +638,8 @@ class StatusCapsuleTest : ComposeUiTest() {
         override fun onDragEnd(velocityX: Float) = Unit
 
         override fun moveTo(spot: CapsuleSpot) = Unit
+
+        override fun edgePeek() = Unit
 
         override fun onScreenChanged() = Unit
 

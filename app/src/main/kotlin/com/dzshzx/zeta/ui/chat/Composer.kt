@@ -53,6 +53,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
@@ -223,6 +224,11 @@ fun Composer(
     }
 }
 
+private enum class ActionRowSlot {
+    Full,
+    Narrow,
+}
+
 @Composable
 private fun ComposerActionRow(
     state: TextFieldState,
@@ -235,32 +241,60 @@ private fun ComposerActionRow(
     onSend: (String) -> Unit,
     onStop: () -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val gap = composerToolGap(maxWidth, buttons = if (talk == null) 7 else 8)
-        CompositionLocalProvider(LocalComposerNarrow provides (gap == null)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(gap ?: ComposerToolGap),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BarMenuButton(
-                    description = Strings.composerAttach(),
-                    entries = attachEntries,
-                    enabled = enabled,
-                ) {
-                    Icon(imageVector = ZetaIcons.Plus, contentDescription = null)
+    val content: @Composable () -> Unit = {
+        BarMenuButton(
+            description = Strings.composerAttach(),
+            entries = attachEntries,
+            enabled = enabled,
+        ) {
+            Icon(imageVector = ZetaIcons.Plus, contentDescription = null)
+        }
+        tools()
+        if (talk != null) MicButton(talk, enabled)
+        SendButton(
+            state = state,
+            talk = talk,
+            busy = busy,
+            canSend = canSend,
+            onSend = onSend,
+            onStop = onStop,
+        )
+    }
+    // 按实际可见按钮数算间距：未渲染 EffortChip / HostCpuButton 时不提前进窄屏模式，
+    // 真的放不下才以 LocalComposerNarrow = true 收起次要按钮。
+    SubcomposeLayout(Modifier.fillMaxWidth().padding(top = 2.dp)) { constraints ->
+        val maxWidthPx = constraints.maxWidth
+        val maxWidthDp = maxWidthPx.toDp()
+        val fullMeasurables =
+            subcompose(ActionRowSlot.Full) {
+                CompositionLocalProvider(LocalComposerNarrow provides false, content = content)
+            }
+        val fullGap = composerToolGap(maxWidthDp, fullMeasurables.size)
+        val chosen =
+            if (fullGap != null) {
+                fullMeasurables
+            } else {
+                subcompose(ActionRowSlot.Narrow) {
+                    CompositionLocalProvider(LocalComposerNarrow provides true, content = content)
                 }
-                tools()
-                Spacer(Modifier.weight(1f))
-                if (talk != null) MicButton(talk, enabled)
-                SendButton(
-                    state = state,
-                    talk = talk,
-                    busy = busy,
-                    canSend = canSend,
-                    onSend = onSend,
-                    onStop = onStop,
-                )
+            }
+        val gapDp = fullGap ?: composerToolGap(maxWidthDp, chosen.size) ?: ComposerToolGapLeast
+        val gapPx = gapDp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val placeables = chosen.map { it.measure(loose) }
+        val rowHeight = placeables.maxOfOrNull { it.height } ?: 0
+        val trailingCount = if (talk != null) 2 else 1
+        val trailingStart = (placeables.size - trailingCount).coerceAtLeast(0)
+        val totalWidth =
+            placeables.sumOf { it.width } + gapPx * (placeables.size - 1).coerceAtLeast(0)
+        val extra = (maxWidthPx - totalWidth).coerceAtLeast(0)
+        layout(maxWidthPx, rowHeight) {
+            var x = 0
+            placeables.forEachIndexed { index, placeable ->
+                if (index == trailingStart) x += extra
+                val y = (rowHeight - placeable.height) / 2
+                placeable.placeRelative(x, y)
+                x += placeable.width + gapPx
             }
         }
     }
@@ -272,6 +306,7 @@ private val ComposerToolGapLeast = 2.dp
 
 /** 一行放 [buttons] 个键时的间距：放不下先收紧，收到头还放不下返回 null，有的键就不显示。 */
 internal fun composerToolGap(width: Dp, buttons: Int): Dp? {
+    if (buttons <= 1) return ComposerToolGap
     val room = (width - IconButtonSize.Medium.box * buttons) / (buttons - 1)
     return room.coerceAtMost(ComposerToolGap).takeIf { it >= ComposerToolGapLeast }
 }

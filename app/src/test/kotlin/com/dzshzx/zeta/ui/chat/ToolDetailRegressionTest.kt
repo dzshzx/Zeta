@@ -257,9 +257,9 @@ class ToolDetailRegressionTest : ComposeUiTest() {
             conv.toolDetailCache.get(runningKey),
         )
 
-        // 收着的长对比只露头尾，中间写省掉了多少；「查看全部」进整页，能看到中间的行，返回后再往下。
+        // 收着的长对比只露头尾，底栏显示「查看完整 Diff」与省略行数；点击进整页，能看到中间的行，返回后再往下。
         compose.onNodeWithText(Strings.chatOmittedLines(4)).assertExists()
-        val showAllText = Strings.chatShowAllChanges(15)
+        val showAllText = Strings.chatViewFullDiff()
         awaitUi(5_000) {
             compose.onAllNodesWithText(showAllText).fetchSemanticsNodes().isNotEmpty()
         }

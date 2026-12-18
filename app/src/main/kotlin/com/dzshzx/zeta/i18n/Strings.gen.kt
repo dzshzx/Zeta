@@ -225,6 +225,27 @@ object Strings {
     fun chatCopyFilePath(): String = catalog.say("chatCopyFilePath")
 
     /**
+     * 「复制内容」
+     *
+     * 文件改动卡片顶栏复制改动内容的按钮说明。
+     */
+    fun chatCopyDiffContent(): String = catalog.say("chatCopyDiffContent")
+
+    /**
+     * 「查看完整 Diff」
+     *
+     * 文件改动卡片底部蓝字入口：打开整页查看完整改动对比。
+     */
+    fun chatViewFullDiff(): String = catalog.say("chatViewFullDiff")
+
+    /**
+     * 「退出码 {code}」
+     *
+     * 命令执行非零退出码红色徽标。
+     */
+    fun chatExitCode(code: Int): String = catalog.say("chatExitCode", mapOf("code" to code))
+
+    /**
      * 「复制链接」
      *
      * 回答、思考、文档等 Markdown 里的超链接长按或右键菜单项：把链接地址复制到剪贴板。
@@ -6483,6 +6504,20 @@ object Strings {
     fun browserViewInBrowser(): String = catalog.say("browserViewInBrowser")
 
     /**
+     * 「清空地址」
+     *
+     * 内置浏览器地址编辑态的清空按钮说明。
+     */
+    fun browserClearAddress(): String = catalog.say("browserClearAddress")
+
+    /**
+     * 「取消」
+     *
+     * 内置浏览器地址编辑态的取消按钮文案。
+     */
+    fun browserCancelEdit(): String = catalog.say("browserCancelEdit")
+
+    /**
      * 「当前屏幕」
      *
      * 数字助理浮窗里带上的屏幕那一块：读不到前台应用名时显示的字。
@@ -9990,6 +10025,34 @@ object Strings {
     fun notifyListenerIdle(): String = catalog.say("notifyListenerIdle")
 
     /**
+     * 「Zeta 正在处理任务」
+     *
+     * 锁屏时运行中前台通知的脱敏标题。
+     */
+    fun notifyLockedRunningTitle(): String = catalog.say("notifyLockedRunningTitle")
+
+    /**
+     * 「解锁查看进度」
+     *
+     * 锁屏时运行中前台通知的脱敏正文。
+     */
+    fun notifyLockedRunningBody(): String = catalog.say("notifyLockedRunningBody")
+
+    /**
+     * 「Zeta 有新动态」
+     *
+     * 锁屏时完成或待确认通知的脱敏标题。
+     */
+    fun notifyLockedAlertTitle(): String = catalog.say("notifyLockedAlertTitle")
+
+    /**
+     * 「解锁查看详情」
+     *
+     * 锁屏时完成或待确认通知的脱敏正文。
+     */
+    fun notifyLockedAlertBody(): String = catalog.say("notifyLockedAlertBody")
+
+    /**
      * 「{count, plural, other {已开启 {count} 条}}」
      *
      * 设备页「通知触发」一行右边：几条规则开着。
@@ -12963,6 +13026,20 @@ object Strings {
      * 展开画面的按钮：全屏看后台屏幕。
      */
     fun overlayFullscreen(): String = catalog.say("overlayFullscreen")
+
+    /**
+     * 「贴边收起」
+     *
+     * 展开画面的按钮或无障碍动作：把胶囊收为贴边半隐光刃耳标。
+     */
+    fun overlayEdgePeek(): String = catalog.say("overlayEdgePeek")
+
+    /**
+     * 「助手任务进行中，点按展开」
+     *
+     * 贴边半隐光刃耳标的无障碍说明。
+     */
+    fun overlayEdgePeekLabel(): String = catalog.say("overlayEdgePeekLabel")
 
     /**
      * 「代码」

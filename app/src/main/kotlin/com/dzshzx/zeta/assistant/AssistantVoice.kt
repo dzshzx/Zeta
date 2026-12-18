@@ -1,11 +1,16 @@
 package com.dzshzx.zeta.assistant
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -44,6 +49,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,7 +59,10 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.clearGlassShape
+import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.voice.BarAction
+import com.dzshzx.zeta.ui.voice.CloseKey
 import com.dzshzx.zeta.ui.voice.Dot
 import com.dzshzx.zeta.ui.voice.MicFace
 import com.dzshzx.zeta.ui.voice.Talk
@@ -166,49 +175,82 @@ internal fun VoiceEntry(talk: Talk, palette: AssistantPalette, onKeyboard: () ->
     }
 }
 
+private val StatusCapsuleShape = clearGlassShape(19.dp)
+
 @Composable
-private fun StatusCapsule(palette: AssistantPalette, content: @Composable RowScope.() -> Unit) =
+private fun StatusCapsule(
+    palette: AssistantPalette,
+    endPadding: Dp = 16.dp,
+    verticalPadding: Dp = 8.dp,
+    content: @Composable RowScope.() -> Unit,
+) =
     Row(
         modifier =
-            Modifier.floating(palette, Lift.Chip)
+            Modifier.floating(palette, Lift.Chip, shape = StatusCapsuleShape)
                 // 在胶囊里面变宽：放外面会把圆角裁平
                 .animateContentSize(spring(0.92f, 480f))
                 .pointerInput(Unit) { detectTapGestures {} }
                 .heightIn(min = 44.dp)
-                .padding(start = 13.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                .padding(
+                    start = 13.dp,
+                    end = endPadding,
+                    top = verticalPadding,
+                    bottom = verticalPadding,
+                ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
     )
 
-/** 出错时输入栏上面的一颗胶囊，过几秒自己收起。 */
+/** 出错时输入栏上面的一颗胶囊，带淡入展开/收起动画与关闭按钮，过几秒自己收起。 */
 @Composable
-internal fun TalkProblemChip(problem: TalkProblem, talk: Talk, palette: AssistantPalette) {
+internal fun TalkProblemChip(problem: TalkProblem?, talk: Talk, palette: AssistantPalette) {
     val context = LocalContext.current
     LaunchedEffect(problem) {
+        if (problem == null) return@LaunchedEffect
         delay(8_000)
         talk.dismissProblem()
     }
-    Box(
-        Modifier.fillMaxWidth().padding(start = ColumnGutter, end = ColumnGutter, bottom = 8.dp),
+    val shown = rememberRetained(problem)
+    AnimatedVisibility(
+        visible = problem != null,
+        enter =
+            fadeIn(tween(170)) +
+                expandVertically(spring(0.85f, 460f), expandFrom = Alignment.Bottom),
+        exit =
+            fadeOut(tween(110)) +
+                shrinkVertically(spring(0.9f, 520f), shrinkTowards = Alignment.Bottom),
     ) {
-        StatusCapsule(palette) {
-            Dot(MiuixTheme.colorScheme.error)
-            Text(
-                text = problem.message,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                color = palette.text,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier =
-                    Modifier.weight(1f, fill = false).semantics {
-                        liveRegion = LiveRegionMode.Polite
-                    },
-            )
-            if (problem.configure) {
-                BarAction(Strings.voiceOpenSettings(), primary = true) {
-                    openVoiceSettings(context)
+        Box(
+            Modifier.fillMaxWidth()
+                .padding(start = ColumnGutter, end = ColumnGutter, bottom = 8.dp),
+        ) {
+            shown?.let { item ->
+                StatusCapsule(palette, endPadding = 6.dp, verticalPadding = 6.dp) {
+                    Dot(MiuixTheme.colorScheme.error)
+                    Text(
+                        text = item.message,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = palette.text,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier =
+                            Modifier.weight(1f, fill = false).semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                    )
+                    if (item.configure) {
+                        BarAction(Strings.voiceOpenSettings(), primary = true) {
+                            talk.dismissProblem()
+                            openVoiceSettings(context)
+                        }
+                    }
+                    CloseKey(
+                        description = Strings.commonClose(),
+                        onClick = talk::dismissProblem,
+                        tint = palette.secondary,
+                    )
                 }
             }
         }

@@ -16,8 +16,6 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -48,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,6 +96,7 @@ import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
+import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -130,9 +130,34 @@ class BrowserActivity : ComponentActivity() {
 
 @SuppressLint("ViewConstructor")
 private class TakeOverFrame(context: Context) : FrameLayout(context) {
+    var editing: Boolean = false
+    var onExitEdit: (() -> Unit)? = null
+    private var swallowedEditTap = false
+
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) AgentBrowser.takeOverByUser()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (editing) {
+                swallowedEditTap = true
+                onExitEdit?.invoke()
+                return true
+            }
+            swallowedEditTap = false
+            AgentBrowser.takeOverByUser()
+        }
         return false
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (swallowedEditTap) {
+            if (
+                event.actionMasked == MotionEvent.ACTION_UP ||
+                    event.actionMasked == MotionEvent.ACTION_CANCEL
+            ) {
+                swallowedEditTap = false
+            }
+            return true
+        }
+        return super.onTouchEvent(event)
     }
 }
 
@@ -141,6 +166,7 @@ internal fun BrowserScreen(
     onExit: () -> Unit,
     canGoBack: Boolean = AgentBrowser.canGoBack,
     onGoBack: () -> Unit = AgentBrowser::backByUser,
+    url: String = AgentBrowser.url,
 ) {
     val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
@@ -149,7 +175,6 @@ internal fun BrowserScreen(
     var address by remember { mutableStateOf(TextFieldValue("")) }
     var editing by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    val url = AgentBrowser.url
     val host = BrowserUrls.host(url).ifEmpty { url.takeIf { it != "about:blank" }.orEmpty() }
 
     fun cancelEdit() {
@@ -163,7 +188,10 @@ internal fun BrowserScreen(
     }
 
     LaunchedEffect(editing) {
-        if (editing) address = TextFieldValue(url, TextRange(0, url.length))
+        if (editing) {
+            val initial = url.takeUnless { it.isBlank() || it == "about:blank" }.orEmpty()
+            address = TextFieldValue(initial, TextRange(0, initial.length))
+        }
     }
     LaunchedEffect(url, editing) {
         if (!editing) address = TextFieldValue(host)
@@ -205,6 +233,8 @@ internal fun BrowserScreen(
     ) { innerPadding ->
         Box(Modifier.fillMaxSize().background(colors.surface)) {
             BrowserPage(
+                editing = editing,
+                onExitEdit = ::cancelEdit,
                 modifier =
                     Modifier.fillMaxSize()
                         .padding(top = innerPadding.calculateTopPadding())
@@ -224,7 +254,7 @@ internal fun BrowserScreen(
             ) {
                 StatusPill(
                     Modifier.windowInsetsPadding(
-                            barSafeInsets()
+                            barSafeWithImeInsets()
                                 .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                         )
                         .padding(horizontal = 16.dp)
@@ -303,6 +333,23 @@ internal fun BrowserTopBar(
                 onCancelEdit = onCancelEdit,
                 modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
             )
+            BarSide(visible = editing) {
+                Box(
+                    modifier =
+                        Modifier.heightIn(min = AddressHeight)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = onCancelEdit)
+                            .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = Strings.browserCancelEdit(),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
+                }
+            }
             BarSide(visible = !editing) {
                 val loading = AgentBrowser.loading
                 FlatIconButton(
@@ -361,7 +408,7 @@ private fun AddressPill(
                             onClick = onStartEdit,
                         ),
                 )
-                .padding(start = 12.dp, end = 2.dp),
+                .padding(start = 12.dp, end = if (editing) 2.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -379,13 +426,20 @@ private fun AddressPill(
             if (editing) AddressInput(address, onAddressChange, onGo, onCancelEdit)
             else if (host.isNotEmpty()) AddressText(host, colors.onSurface)
         }
-        // 放「前往」的地方一直留着，进出编辑时文字不跟着挪
-        Box(Modifier.size(IconButtonSize.Medium.box)) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = editing,
-                enter = fadeIn() + slideInHorizontally { it / 2 },
-                exit = fadeOut() + slideOutHorizontally { it / 2 },
-            ) {
+        AnimatedVisibility(
+            visible = editing,
+            enter = fadeIn() + expandHorizontally(expandFrom = Alignment.End),
+            exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.End),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (address.text.isNotEmpty()) {
+                    FlatIconButton(
+                        icon = MiuixSymbolIcons.Close1,
+                        contentDescription = Strings.browserClearAddress(),
+                        size = IconButtonSize.Medium,
+                        onClick = { onAddressChange(TextFieldValue("")) },
+                    )
+                }
                 FlatIconButton(
                     icon = ZetaIcons.ArrowUp,
                     contentDescription = Strings.browserGo(),
@@ -486,9 +540,14 @@ private fun openExternalBrowser(context: Context, url: String) {
 }
 
 @Composable
-private fun BrowserPage(modifier: Modifier) {
+private fun BrowserPage(
+    editing: Boolean,
+    onExitEdit: () -> Unit,
+    modifier: Modifier,
+) {
     val context = LocalContext.current
     val frame = remember { TakeOverFrame(context) }
+    val currentOnExitEdit by rememberUpdatedState(onExitEdit)
     LifecycleStartEffect(frame) {
         AgentBrowser.attach(frame, context)
         onStopOrDispose { AgentBrowser.hostStopped(frame) }
@@ -496,6 +555,10 @@ private fun BrowserPage(modifier: Modifier) {
     Box(modifier) {
         AndroidView(
             factory = { frame },
+            update = {
+                it.editing = editing
+                it.onExitEdit = currentOnExitEdit
+            },
             onRelease = { AgentBrowser.detach(it) },
             modifier = Modifier.fillMaxSize(),
         )

@@ -162,6 +162,23 @@
   "@chatCopyFilePath": {
     "description": "文件改动卡片、读写文件步骤和对话产物里复制文件路径的按钮或长按菜单项。"
   },
+  "chatCopyDiffContent": "复制内容",
+  "@chatCopyDiffContent": {
+    "description": "文件改动卡片顶栏复制改动内容的按钮说明。"
+  },
+  "chatViewFullDiff": "查看完整 Diff",
+  "@chatViewFullDiff": {
+    "description": "文件改动卡片底部蓝字入口：打开整页查看完整改动对比。"
+  },
+  "chatExitCode": "退出码 {code}",
+  "@chatExitCode": {
+    "description": "命令执行非零退出码红色徽标。",
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
   "chatCopyLink": "复制链接",
   "@chatCopyLink": {
     "description": "回答、思考、文档等 Markdown 里的超链接长按或右键菜单项：把链接地址复制到剪贴板。"
@@ -4965,6 +4982,14 @@
   "@browserViewInBrowser": {
     "description": "聊天里浏览器工具那一步右边小按钮的无障碍说明。"
   },
+  "browserClearAddress": "清空地址",
+  "@browserClearAddress": {
+    "description": "内置浏览器地址编辑态的清空按钮说明。"
+  },
+  "browserCancelEdit": "取消",
+  "@browserCancelEdit": {
+    "description": "内置浏览器地址编辑态的取消按钮文案。"
+  },
   "assistantCurrentScreen": "当前屏幕",
   "@assistantCurrentScreen": {
     "description": "数字助理浮窗里带上的屏幕那一块：读不到前台应用名时显示的字。"
@@ -7495,6 +7520,22 @@
   "@notifyListenerIdle": {
     "description": "权限页「通知使用权」未允许、也没有开着的规则时的说明。"
   },
+  "notifyLockedRunningTitle": "Zeta 正在处理任务",
+  "@notifyLockedRunningTitle": {
+    "description": "锁屏时运行中前台通知的脱敏标题。"
+  },
+  "notifyLockedRunningBody": "解锁查看进度",
+  "@notifyLockedRunningBody": {
+    "description": "锁屏时运行中前台通知的脱敏正文。"
+  },
+  "notifyLockedAlertTitle": "Zeta 有新动态",
+  "@notifyLockedAlertTitle": {
+    "description": "锁屏时完成或待确认通知的脱敏标题。"
+  },
+  "notifyLockedAlertBody": "解锁查看详情",
+  "@notifyLockedAlertBody": {
+    "description": "锁屏时完成或待确认通知的脱敏正文。"
+  },
   "notifyOnCount": "{count, plural, other {已开启 {count} 条}}",
   "@notifyOnCount": {
     "description": "设备页「通知触发」一行右边：几条规则开着。",
@@ -9565,6 +9606,14 @@
   "overlayFullscreen": "全屏",
   "@overlayFullscreen": {
     "description": "展开画面的按钮：全屏看后台屏幕。"
+  },
+  "overlayEdgePeek": "贴边收起",
+  "@overlayEdgePeek": {
+    "description": "展开画面的按钮或无障碍动作：把胶囊收为贴边半隐光刃耳标。"
+  },
+  "overlayEdgePeekLabel": "助手任务进行中，点按展开",
+  "@overlayEdgePeekLabel": {
+    "description": "贴边半隐光刃耳标的无障碍说明。"
   },
   "markdownCode": "代码",
   "@markdownCode": {

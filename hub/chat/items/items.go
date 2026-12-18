@@ -184,6 +184,8 @@ type Step struct {
 	Swarm bool `json:"swarm,omitempty"`
 	// LiveOutput：这一步此刻可通过 conv.task_output 旁路实时查看尾日志（核心定的）。
 	LiveOutput bool `json:"live_output,omitempty"`
+	// ExitCode：命令非零退出时的退出码；成功、运行中或非命令步骤为 nil。
+	ExitCode *int `json:"exit_code,omitempty"`
 }
 
 // ResultSaid 是结果用界面语言 locale 说出来的文字：工具的原文没有种类码，取字规则见 `locales.Msg.InOr`。

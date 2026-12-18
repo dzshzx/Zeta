@@ -1,14 +1,23 @@
 package com.dzshzx.zeta.ui.voice
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import com.dzshzx.zeta.core.voice.SpeechEngine
 import com.dzshzx.zeta.core.voice.SpeechInputError
 import com.dzshzx.zeta.core.voice.SpeechPhase
@@ -16,9 +25,14 @@ import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.chat.BarButton
 import com.dzshzx.zeta.ui.chat.Composer
+import com.dzshzx.zeta.ui.chat.LocalComposerNarrow
+import com.dzshzx.zeta.ui.chat.composerToolGap
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -261,5 +275,72 @@ class TalkTest : ComposeUiTest() {
         val start = TextFieldState("设置", TextRange(0))
         start.insertSpoken("打开 Zeta")
         assertEquals("打开 Zeta设置", start.text.toString())
+    }
+
+    @Test
+    fun talkBarHeightStaysStableFromDictatingToFinishing() {
+        compose.setContent {
+            ZetaTheme {
+                Column {
+                    TalkBar(talk, Modifier.testTag("talk-bar"))
+                }
+            }
+        }
+        compose.runOnIdle {
+            talk.tap()
+            engine.state.value = SpeechState(SpeechPhase.Listening, "正在听写")
+        }
+        compose.waitForIdle()
+        val dictatingHeight = compose.onNodeWithTag("talk-bar").getBoundsInRoot().height
+
+        compose.runOnIdle { talk.finish() }
+        compose.waitForIdle()
+        val finishingHeight = compose.onNodeWithTag("talk-bar").getBoundsInRoot().height
+
+        assertEquals(40.dp.value, dictatingHeight.value, 0.5f)
+        assertEquals(dictatingHeight.value, finishingHeight.value, 0.5f)
+    }
+
+    @Test
+    fun composerToolGapUsesVisibleButtonCount() {
+        assertNotNull(composerToolGap(270.dp, buttons = 1))
+        assertNotNull("7 个按钮在 270dp 可放下", composerToolGap(270.dp, buttons = 7))
+        assertNull("8 个按钮在 270dp 才需进窄屏模式", composerToolGap(270.dp, buttons = 8))
+
+        // Composer 内边距：ChatPanelContentPadding 左右各需扣除，这里给足 270dp 以上内容宽但不到 8 个按钮的宽度
+        compose.setContent {
+            ZetaTheme {
+                Box(Modifier.width(300.dp)) {
+                    Composer(
+                        state = draft,
+                        busy = false,
+                        enabled = true,
+                        attachments = emptyList(),
+                        files = emptyList(),
+                        onPickImages = {},
+                        onTakePhoto = {},
+                        onPickFiles = {},
+                        onEnterPath = {},
+                        onOpenPrompts = {},
+                        onRemoveAttachment = {},
+                        onRemoveFile = {},
+                        onSend = {},
+                        onStop = {},
+                        talk = talk,
+                        tools = {
+                            repeat(3) { i ->
+                                BarButton("工具$i", onClick = {}) {}
+                            }
+                            if (!LocalComposerNarrow.current) {
+                                BarButton("负载", onClick = {}) {}
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        // 3 个工具 + 1 个负载 + 附件 + 麦克风 + 发送 = 7 个按钮，不应被误判为窄屏而隐藏「负载」
+        compose.onNodeWithContentDescription("负载").assertExists()
     }
 }

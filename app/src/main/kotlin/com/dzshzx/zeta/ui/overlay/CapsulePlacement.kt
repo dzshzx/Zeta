@@ -2,25 +2,49 @@ package com.dzshzx.zeta.ui.overlay
 
 import com.dzshzx.zeta.phone.Box
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * 胶囊放在哪：[x]、[y] 是在能放的范围里走了几成（0 是贴左、贴上，1 是贴右、贴下），不是像素：转屏、展开变大以后照样算得出地方。 [docked] 是停靠在侧边，收成一个小标记（x
- * 只会是 0 或 1）。
+ * 胶囊放在哪：[x]、[y] 是在能放的范围里走了几成（0 是贴左、贴上，1 是贴右、贴下），不是像素：转屏、展开变大以后照样算得出地方。 [docked] 是停靠在侧边（x 只会是 0 或
+ * 1）：[edgePeek] 为 false 时是侧边磁吸挂件（SideMini），为 true 时收成贴物理屏边的半隐光刃耳标（EdgePeek）。
  */
-internal data class CapsuleSpot(val x: Float, val y: Float, val docked: Boolean = false) {
-    fun encode(): String = "$x,$y,$docked"
+internal data class CapsuleSpot(
+    val x: Float,
+    val y: Float,
+    val docked: Boolean = false,
+    val edgePeek: Boolean = false,
+) {
+    val isSideMini: Boolean
+        get() = docked && !edgePeek
+
+    val isEdgePeek: Boolean
+        get() = edgePeek
+
+    fun encode(): String = if (edgePeek) "$x,$y,true,peek" else "$x,$y,$docked"
 
     companion object {
         /** 没挪过时的位置：状态栏下面正中。 */
         val Home = CapsuleSpot(0.5f, 0f)
 
+        fun docked(side: Float, y: Float) =
+            CapsuleSpot(if (side < 0.5f) 0f else 1f, y.coerceIn(0f, 1f), docked = true)
+
+        fun edgePeek(side: Float, y: Float) =
+            CapsuleSpot(
+                if (side < 0.5f) 0f else 1f,
+                y.coerceIn(0f, 1f),
+                docked = true,
+                edgePeek = true,
+            )
+
         fun decode(text: String): CapsuleSpot {
             val parts = text.split(',')
             val x = parts.getOrNull(0)?.toFloatOrNull()?.takeIf { it in 0f..1f } ?: return Home
             val y = parts.getOrNull(1)?.toFloatOrNull()?.takeIf { it in 0f..1f } ?: return Home
-            val docked = parts.getOrNull(2) == "true"
-            return CapsuleSpot(if (docked) x.roundToInt().toFloat() else x, y, docked)
+            val edgePeek = parts.getOrNull(3) == "peek"
+            val docked = edgePeek || parts.getOrNull(2) == "true"
+            return CapsuleSpot(if (docked) x.roundToInt().toFloat() else x, y, docked, edgePeek)
         }
     }
 }
@@ -63,9 +87,20 @@ internal object CapsulePlacement {
         return if (room <= 0) otherwise else ((start - from) / room.toFloat()).coerceIn(0f, 1f)
     }
 
+    /** Smoothstep [0f, 1f]：把距顶中锚点的位移 [distance] 从 [start]..[end] 平滑映射到形态进度 （0 为顶中胶囊，1 为侧边磁吸挂件）。 */
+    fun morphProgress(distance: Float, start: Float, end: Float): Float {
+        if (end <= start) return if (distance >= end) 1f else 0f
+        val t = ((distance - start) / (end - start)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /** 两个坐标点之间的欧氏距离。 */
+    fun distance(x1: Float, y1: Float, x2: Float, y2: Float): Float = hypot(x1 - x2, y1 - y2)
+
     /**
-     * 拖到 ([left], [top]) 松手后放在哪。被推到侧边，或者带着速度甩向侧边（[velocity]，像素每秒）就停靠；放回顶部正中附近时归位。 [width] ×
-     * [height] 是拖着的胶囊，[restWidth] 是它展成普通胶囊时的宽（从停靠处拖出来的这时还小），按中心对齐。
+     * 拖到 ([left], [top]) 松手后放在哪。被推到侧边，或者带着速度甩向侧边（[velocity]，像素每秒）就停靠； 继续推出外缘超过 [peekThreshold]（已在
+     * SideMini 时用 [dockedPeekThreshold]）就收为贴边半隐光刃耳标（EdgePeek）。 放回顶部正中附近时归位。[width] × [height]
+     * 是拖着的胶囊，[restWidth] 是它展成普通胶囊时的宽，按中心对齐。
      */
     fun release(
         area: Box,
@@ -77,12 +112,32 @@ internal object CapsulePlacement {
         velocity: Float,
         snap: Int,
         canDock: Boolean,
+        peekThreshold: Int = Int.MAX_VALUE,
+        alreadyDocked: Boolean = false,
+        dockedPeekThreshold: Int = peekThreshold,
     ): CapsuleSpot {
         val y = fraction(area.top, area.bottom, height, top, 0f)
         if (canDock) {
             val landing = left + velocity * FLING_S
-            if (landing <= area.left) return CapsuleSpot(0f, y, docked = true)
-            if (landing + width >= area.right) return CapsuleSpot(1f, y, docked = true)
+            val leftOvershoot = area.left - landing
+            val rightOvershoot = landing + width - area.right
+            val threshold = if (alreadyDocked) dockedPeekThreshold else peekThreshold
+            if (leftOvershoot >= 0f) {
+                return CapsuleSpot(
+                    0f,
+                    y,
+                    docked = true,
+                    edgePeek = leftOvershoot >= threshold,
+                )
+            }
+            if (rightOvershoot >= 0f) {
+                return CapsuleSpot(
+                    1f,
+                    y,
+                    docked = true,
+                    edgePeek = rightOvershoot >= threshold,
+                )
+            }
         }
         val center = left + width / 2
         if (abs(center - (area.left + area.right) / 2) <= snap && top - area.top <= snap)
@@ -91,6 +146,25 @@ internal object CapsulePlacement {
             fraction(area.left, area.right, restWidth, center - restWidth / 2, 0.5f),
             y,
         )
+    }
+
+    /** 判断拖动中是否已越过“贴边收起为光刃耳标”阈值，返回目标侧边（0 左 / 1 右）或 null。 */
+    fun peekPreviewSide(
+        area: Box,
+        left: Int,
+        width: Int,
+        velocity: Float,
+        peekThreshold: Int,
+        alreadyDocked: Boolean,
+        dockedPeekThreshold: Int = peekThreshold,
+    ): Float? {
+        val landing = left + velocity * FLING_S
+        val threshold = if (alreadyDocked) dockedPeekThreshold else peekThreshold
+        return when {
+            area.left - landing >= threshold -> 0f
+            landing + width - area.right >= threshold -> 1f
+            else -> null
+        }
     }
 
     /** 松手后按当时的速度再滑出去这么久，看会不会碰到侧边。 */

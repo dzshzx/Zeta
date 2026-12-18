@@ -277,10 +277,13 @@ private fun StageControls(
             Spacer(Modifier.weight(1f))
         }
         Spacer(Modifier.width(8.dp))
-        if (!held) {
-            ActionPill(text = Strings.overlayTakeOver(), onClick = onTakeOver)
-            Spacer(Modifier.width(6.dp))
+        // 暂停/接管态下移除「接管」入口时，「全屏」由左侧 weight(1f) 固定锚定右侧不跳位，同时避免出现重复操作按钮。
+        Box(contentAlignment = Alignment.CenterEnd) {
+            if (!held) {
+                ActionPill(text = Strings.overlayTakeOver(), onClick = onTakeOver)
+            }
         }
+        if (!held) Spacer(Modifier.width(6.dp))
         ActionPill(text = Strings.overlayFullscreen(), onClick = onFullscreen)
     }
 }
