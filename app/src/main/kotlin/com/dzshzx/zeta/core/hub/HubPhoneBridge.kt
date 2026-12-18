@@ -11,6 +11,7 @@ import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.PhoneSetConfigParamsWire
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.PhoneToolCatalog
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -43,7 +44,8 @@ internal class HubPhoneBridge(
         val bridged: Boolean,
     )
 
-    private val bridgedInFlight = HashMap<String, AtomicInteger>()
+    /** 各外部客户端（[bridgedKey]）正在处理的调用数。最后一个结束就去掉，标识用过就不再来的客户端不留下条目。 */
+    private val bridgedInFlight = ConcurrentHashMap<String, Int>()
 
     /** 构造传给 `zeta-hub` `init` 或 `phone.set_config` 的手机提供端快照。 */
     fun currentPhoneConfig(): PhoneConfigSpec = phoneConfigFor(phoneToolsEnabled())
@@ -172,7 +174,6 @@ internal class HubPhoneBridge(
         val explicitHarness: String,
         val backend: String,
         val externalKey: String,
-        val counter: AtomicInteger,
     ) {
         val fallbackHarness: String = explicitHarness.ifEmpty { Harnesses.DEFAULT }
         val ref = AtomicReference<ResolvedPhoneCall?>()
@@ -185,9 +186,8 @@ internal class HubPhoneBridge(
         backend: String,
         externalKey: String,
     ): ResolvedPhoneCall {
-        val counter = bridgedCounter(backend, externalKey)
-        counter.incrementAndGet()
-        val pending = PendingMainOpen(event, explicitHarness, backend, externalKey, counter)
+        bridgedInFlight.merge(bridgedKey(backend, externalKey), 1, Int::plus)
+        val pending = PendingMainOpen(event, explicitHarness, backend, externalKey)
         val latch = CountDownLatch(1)
         main.post {
             try {
@@ -198,7 +198,7 @@ internal class HubPhoneBridge(
         }
         latch.await(mainOpenWaitMs, TimeUnit.MILLISECONDS)
         if (pending.state.compareAndSet(OPEN_PENDING, OPEN_ABANDONED)) {
-            counter.decrementAndGet()
+            bridgedCallDone(backend, externalKey)
             return ResolvedPhoneCall(null, pending.fallbackHarness, bridged = false)
         }
         return pending.ref.get()
@@ -218,13 +218,14 @@ internal class HubPhoneBridge(
                 ),
             )
             if (pending.state.compareAndSet(OPEN_PENDING, OPEN_OWNED)) {
-                pending.counter.decrementAndGet()
+                bridgedCallDone(pending.backend, pending.externalKey)
             }
             return
         }
+        val inFlightKey = bridgedKey(pending.backend, pending.externalKey)
         val session =
             phoneRegistry?.openBridged(pending.externalKey, pending.backend) {
-                pending.counter.get() > 0
+                bridgedInFlight.containsKey(inFlightKey)
             } ?: return
         pending.ref.set(ResolvedPhoneCall(session, pending.fallbackHarness, bridged = true))
         if (pending.state.compareAndSet(OPEN_PENDING, OPEN_OWNED)) {
@@ -237,16 +238,19 @@ internal class HubPhoneBridge(
     }
 
     private fun finishBridgedCall(backend: String, externalKey: String) {
-        bridgedCounter(backend, externalKey).decrementAndGet()
+        bridgedCallDone(backend, externalKey)
         main.post {
             phoneRegistry?.onBridgeCall(externalKey, started = false, backend = backend)
         }
     }
 
-    private fun bridgedCounter(backend: String, externalKey: String): AtomicInteger =
-        synchronized(bridgedInFlight) {
-            bridgedInFlight.getOrPut("$backend/$externalKey") { AtomicInteger(0) }
+    private fun bridgedCallDone(backend: String, externalKey: String) {
+        bridgedInFlight.computeIfPresent(bridgedKey(backend, externalKey)) { _, calls ->
+            (calls - 1).takeIf { it > 0 }
         }
+    }
+
+    private fun bridgedKey(backend: String, externalKey: String) = "$backend/$externalKey"
 
     private fun mcpErrorReply(message: JsonObject, reason: String): JsonObject {
         val id = message["id"]?.takeUnless { it is JsonNull } ?: return JsonObject(emptyMap())
