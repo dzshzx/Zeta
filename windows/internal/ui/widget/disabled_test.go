@@ -329,3 +329,20 @@ func TestDisabledParentContainerCascadesCursorAndHover(t *testing.T) {
 		t.Errorf("恢复启用后输入框光标 = %v，应为 %v", got, s.CursorText)
 	}
 }
+
+func TestDisabledGuardedSurfacePreservesWrapperOnAttach(t *testing.T) {
+	var el ui.Element
+	tt := tester.New(t, func() {
+		el = ui.Box().Style(s.Width(80), s.Height(30))
+		fill := disabledGuardedSurface{surface: Surface{Shape: ShapePopup.Inner(4), Fill: Of().Hover}}
+		attached := fill.AttachMaterial(el)
+		if _, ok := attached.(disabledGuardedSurface); !ok {
+			t.Fatalf("AttachMaterial 解包丢失了 disabledGuardedSurface，实际 %T", attached)
+		}
+		el.Material(fill).Disabled(true)
+	}, 160, 80)
+	tt.Frame()
+	if el == (ui.Element{}) {
+		t.Fatal("未创建测试元素")
+	}
+}

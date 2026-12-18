@@ -1,6 +1,7 @@
 package fsutil
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -40,16 +41,19 @@ func acquireProcessLock(key string) func() {
 	}
 }
 
-// ResolveWritePath 将目标路径解引到实际要写入的目标；若解引后仍为符号链接（成环或无法继续解引），返回 ELOOP 错误。
+// ResolveWritePath 将目标路径解引到实际要写入的目标；若解引后仍为符号链接或父目录段存在符号链接成环，返回 ELOOP 错误。
 func ResolveWritePath(path string) (string, error) {
 	real := RealPath(path)
 	if IsLink(real) {
 		return "", &os.PathError{Op: "readlink", Path: path, Err: lockLoopErr}
 	}
+	if _, err := os.Lstat(real); err != nil && errors.Is(err, lockLoopErr) {
+		return "", &os.PathError{Op: "readlink", Path: path, Err: lockLoopErr}
+	}
 	return real, nil
 }
 
-// WithFileLock 对 lockPath 执行进程内互斥锁与跨进程文件锁保护后运行 fn。
+// WithFileLock 对 lockPath 执行进程内互斥锁保护（Unix 平台同步加跨进程 flock，!unix 仅进程内互斥）后运行 fn。
 // 进程内按解析符号链接后的锁文件路径键控互斥锁，避免进程内锁与跨进程文件锁割裂。
 func WithFileLock(lockPath string, fn func() error) error {
 	if lockPath == "" {
