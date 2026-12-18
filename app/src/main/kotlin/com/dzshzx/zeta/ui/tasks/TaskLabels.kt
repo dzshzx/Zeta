@@ -55,10 +55,10 @@ object TaskLabels {
     fun hasElapsed(task: BackgroundTask): Boolean =
         task.startedAt > 0L && (task.running || task.endedAt != null)
 
-    /** 仅当有有效起始时间且仍在运行或已记录结束时间时才读取 [now]；运行中直接返回纯耗时，避免与行尾「运行中」重复。 */
-    fun elapsedOrNull(task: BackgroundTask, now: () -> Long): String? {
+    /** 仅当有有效起始时间且仍在运行或已记录结束时间时才返回耗时；运行中直接返回纯耗时，避免与行尾「运行中」重复。 */
+    fun elapsedOrNull(task: BackgroundTask, now: Long): String? {
         if (!hasElapsed(task)) return null
-        val t = task.endedAt ?: now()
+        val t = task.endedAt ?: now
         val time = formatElapsed(task.elapsedMs(t))
         return if (task.running) time else Strings.tasksSummaryTook(time)
     }

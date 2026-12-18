@@ -69,10 +69,7 @@ func taskState(s tasks.State, stopping bool) (string, widget.StatusTone) {
 
 func taskSummary(t tasks.Task, now int64) string {
 	elapsed := tasks.FormatElapsedIn(i18n.Locale(), t.ElapsedMs(now))
-	switch {
-	case t.Stopping:
-		return locales.TasksSummaryStopping(taskKind(t), elapsed)
-	case t.Running():
+	if t.Running() {
 		return locales.TasksSummaryRunning(taskKind(t), elapsed)
 	}
 	return locales.TasksSummaryDone(taskKind(t), elapsed)

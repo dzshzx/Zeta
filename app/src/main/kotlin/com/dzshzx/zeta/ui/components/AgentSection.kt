@@ -60,13 +60,32 @@ internal fun AgentEmptyActiveNote(modifier: Modifier = Modifier) {
 }
 
 /**
- * 统一在「进行中 / 已结束」分组内的子代理行状态显隐规则：
- * - [grouped] 为 false（不在进行中/已结束分组，如协同/阶段分组）：保留正常状态显示，仅把失去活跃分支的残留 running/waiting 记为「已结束」。
+ * 非「进行中 / 已结束」分组（如协同/阶段分组）的子代理行状态归一化：
+ * 保留正常状态显示，仅处理告警、已终止，以及失去活跃分支的残留 running/waiting。
+ */
+internal fun agentUngroupedRowStatus(
+    statusCode: String,
+    statusText: String,
+    ongoing: Boolean,
+    killed: Boolean = false,
+    tone: StatusTone? = null,
+    hasAlert: Boolean = false,
+): String {
+    val code = statusCode.trim().lowercase()
+    if (hasAlert || tone == StatusTone.Error || tone == StatusTone.Warning) return statusText
+    if (killed || code == "killed") return Strings.agentTreeStatusKilled()
+    if (!ongoing && (code == "running" || code == "waiting")) {
+        return Strings.tasksStateEnded()
+    }
+    return statusText
+}
+
+/**
+ * 统一「进行中 / 已结束」分组内的子代理行状态显隐规则：
  * - 在「进行中」分组内（[activeGroup] = true）：去掉泛化「运行中 / 正在工作」兜底；保留等待中、正在停止、告警态，以及活跃子树内已完成的非运行子节点。
  * - 在「已结束」分组内（[activeGroup] = false）：去掉泛化「已结束」与「已完成」；仅保留异常/中断结局（失败、出错、已停止、已终止、告警）。
  */
 internal fun agentGroupedRowStatus(
-    grouped: Boolean = true,
     activeGroup: Boolean,
     statusCode: String,
     statusText: String,
@@ -74,19 +93,14 @@ internal fun agentGroupedRowStatus(
     waiting: Boolean = false,
     stopping: Boolean = false,
     killed: Boolean = false,
+    tone: StatusTone? = null,
     hasAlert: Boolean = false,
 ): String {
     val code = statusCode.trim().lowercase()
     val isWaiting = waiting || code == "waiting"
     val isKilled = killed || code == "killed"
-    if (hasAlert) return statusText
+    if (hasAlert || tone == StatusTone.Error || tone == StatusTone.Warning) return statusText
     if (isKilled) return Strings.agentTreeStatusKilled()
-    if (!grouped) {
-        if (!ongoing && (code == "running" || code == "waiting")) {
-            return Strings.tasksStateEnded()
-        }
-        return statusText
-    }
     if (activeGroup) {
         if (stopping) return Strings.tasksStopping()
         if (isWaiting) return Strings.agentTreeStatusWaiting()

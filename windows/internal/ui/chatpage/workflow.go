@@ -255,7 +255,7 @@ func (a *Page) workflowAgentRow(l *widget.List, p *chatPane, key string, agent c
 				ui.Text(agent.Detail).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.MaxLines(2), s.Ellipsis("…"))
 			}
 			if !wide && agent.Meta != "" {
-				ui.Text(agent.Meta).Style(s.FontSize(widget.SizeBodyXS), s.FontFeatures("tnum"), s.TextColor(k.Tertiary), s.SingleLine(true), s.Ellipsis("…"))
+				widget.NumericMeta(agent.Meta, k.Tertiary).Style(s.Ellipsis("…"))
 			}
 		})
 		if wide && agent.Meta != "" {

@@ -28,15 +28,14 @@ type agentPanelState struct {
 }
 
 type agentPanelRow struct {
-	id, name, preview, status                    string
-	tone                                         widget.StatusTone
-	started, ended                               int64
-	active, waiting, stopping, failed, completed bool
-	interrupted                                  bool
-	root                                         bool
-	taskID                                       string
-	role, model                                  string
-	task                                         *tasks.Task // 没有发起调用 ID 时只能开任务详情。
+	id, name, preview, status, displayStatus string
+	tone                                     widget.StatusTone
+	started, ended                           int64
+	active, waiting                          bool
+	root                                     bool
+	taskID                                   string
+	role, model                              string
+	task                                     *tasks.Task // 没有发起调用 ID 时只能开任务详情。
 }
 
 type agentPanel struct {
@@ -83,13 +82,12 @@ func buildAgentPanel(s chat.State) agentPanel {
 	for _, root := range roots {
 		t, _ := s.AgentTask(root.ID)
 		active := chat.AgentTreeRootOngoing(root, s.Process)
-		failed := root.Status == sessionproto.AgentNodeFailed
-		completed := root.Status == sessionproto.AgentNodeCompleted
+		waiting := active && root.Status == sessionproto.AgentNodeWaiting
 		interrupted := root.Killed || root.Status == sessionproto.AgentNodeStopped || root.Status == sessionproto.AgentNodeKilled
 		status := chat.AgentTreeStatusText(root.Status, i18n.Locale())
 		tone := widget.StatusNeutral
 		switch {
-		case failed:
+		case root.Status == sessionproto.AgentNodeFailed:
 			tone = widget.StatusError
 		case interrupted:
 			tone = widget.StatusDisabled
@@ -97,33 +95,35 @@ func buildAgentPanel(s chat.State) agentPanel {
 				status = chat.AgentTreeStatusText(sessionproto.AgentNodeKilled, i18n.Locale())
 			}
 		case active:
-			if root.Status != sessionproto.AgentNodeWaiting {
+			if !waiting {
 				tone = widget.StatusRunning
 			}
 		case !sessionproto.IsAgentNodeTerminal(root.Status):
 			status = ""
 		}
+		ended := int64(0)
+		if !active {
+			ended = root.EndedAt
+			if ended == 0 && t.EndedAt != nil {
+				ended = *t.EndedAt
+			}
+		}
 		r := agentPanelRow{
 			id: root.ID, root: true, role: root.TypeName, model: root.Model, taskID: t.ID,
-			name:        tasks.SingleLine(cmp.Or(root.Role, root.Label, t.Description, root.TypeName, locales.SubagentTitle())),
-			status:      status,
-			tone:        tone,
-			active:      active,
-			failed:      failed,
-			completed:   completed,
-			interrupted: interrupted,
-			started:     cmp.Or(root.StartedAt, t.StartedAt),
-			ended:       root.EndedAt,
+			name:          tasks.SingleLine(cmp.Or(root.Role, root.Label, t.Description, root.TypeName, locales.SubagentTitle())),
+			status:        status,
+			displayStatus: agentGroupedDisplayStatus(active, waiting, interrupted, tone, status),
+			tone:          tone,
+			active:        active,
+			waiting:       waiting,
+			started:       cmp.Or(root.StartedAt, t.StartedAt),
+			ended:         ended,
 		}
 		if r.active {
-			r.waiting = root.Status == sessionproto.AgentNodeWaiting
 			r.preview = cmp.Or(agentObjective(t, r.name), root.Activity, t.Progress)
 			if len(roots) == 1 && r.preview == "" {
 				r.preview = s.AgentTree.ActiveAction
 			}
-		}
-		if !r.active && r.ended == 0 && t.EndedAt != nil {
-			r.ended = *t.EndedAt
 		}
 		m.add(r)
 	}
@@ -133,16 +133,22 @@ func buildAgentPanel(s chat.State) agentPanel {
 			continue
 		}
 		label, stateTone := taskState(t.State, t.Stopping)
+		active := t.Running()
+		ended := int64(0)
+		if !active && t.EndedAt != nil {
+			ended = *t.EndedAt
+		}
 		r := agentPanelRow{
-			id: cmp.Or(t.ToolUseID, t.ID), taskID: t.ID, name: taskTitle(t), role: t.AgentType, status: label, tone: stateTone, started: t.StartedAt,
-			active: t.Running(), stopping: t.Stopping, failed: t.State == tasks.StateFailed, completed: t.State == tasks.StateCompleted,
-			interrupted: t.State == tasks.StateStopped,
+			id: cmp.Or(t.ToolUseID, t.ID), taskID: t.ID, name: taskTitle(t), role: t.AgentType,
+			status:        label,
+			displayStatus: agentGroupedDisplayStatus(active, t.Stopping, t.State == tasks.StateStopped, stateTone, label),
+			tone:          stateTone,
+			started:       t.StartedAt,
+			ended:         ended,
+			active:        active,
 		}
 		if r.active && !t.Stopping {
 			r.preview = cmp.Or(agentObjective(t, r.name), t.Progress)
-		}
-		if !r.active && t.EndedAt != nil {
-			r.ended = *t.EndedAt
 		}
 		if t.ToolUseID == "" {
 			r.task = &t
@@ -226,7 +232,7 @@ func (a *Page) agentPanelList(p *chatPane, m agentPanel, side bool) {
 	}
 	agentGroupHeading(true, len(m.active), m.waiting)
 	if len(m.active) == 0 {
-		ui.Text(locales.SubagentsNoActive()).Style(style.Padding(4, 8), style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary))
+		agentEmptyActiveNote()
 	}
 	const activeLimit, doneLimit = 4, 10
 	limit := activeLimit
@@ -269,90 +275,58 @@ func agentPanelMore(all bool, onClick func()) {
 	widget.TextButton(label).Style(style.Margin(8, 0, 0, agentRowAvatar+agentRowGap), style.AlignSelf(style.Start)).OnClick(viewstate.Action(onClick))
 }
 
-type agentTrailingSpec struct {
-	grouped     bool
-	activeGroup bool
-	liveTimer   bool
-	waiting     bool
-	stopping    bool
-	completed   bool
-	failed      bool
-	interrupted bool
-	status      string
-	tone        widget.StatusTone
-	started     int64
-	ended       int64
+func agentEmptyActiveNote() {
+	ui.Text(locales.SubagentsNoActive()).Style(style.Padding(4, 8), style.FontSize(widget.SizeBodyM), style.TextColor(widget.Of().Secondary))
 }
 
-func (r agentPanelRow) trailingSpec() agentTrailingSpec {
-	return agentTrailingSpec{
-		grouped:     true,
-		activeGroup: r.active,
-		liveTimer:   r.active,
-		waiting:     r.waiting,
-		stopping:    r.stopping,
-		completed:   r.completed,
-		failed:      r.failed,
-		interrupted: r.interrupted,
-		status:      r.status,
-		tone:        r.tone,
-		started:     r.started,
-		ended:       r.ended,
+// agentGroupedDisplayStatus 统一「进行中 / 已结束」分组内的行尾状态显隐：
+// 进行中组去掉泛化「运行中」，已结束组去掉泛化「已完成 / 已结束」，仅保留异常、中断或组内需区分的子状态。
+func agentGroupedDisplayStatus(activeGroup, showInActive, interrupted bool, tone widget.StatusTone, status string) string {
+	if tone == widget.StatusError || tone == widget.StatusWarning || interrupted {
+		return status
 	}
-}
-
-func agentTrailingStatus(spec agentTrailingSpec) string {
-	if !spec.grouped {
-		return spec.status
-	}
-	if spec.activeGroup {
-		// 进行中组去掉泛化「运行中」，仅保留等待中、停止中、告警/异常以及活跃子树下的完成/中断子节点状态。
-		if spec.tone == widget.StatusError || spec.tone == widget.StatusWarning ||
-			spec.waiting || spec.stopping || spec.completed || spec.interrupted {
-			return spec.status
-		}
-		return ""
-	}
-	// 已结束组去掉泛化「已完成 / 已结束」，仅保留异常与中断态。
-	if spec.tone == widget.StatusError || spec.tone == widget.StatusWarning ||
-		spec.failed || spec.interrupted {
-		return spec.status
+	if activeGroup && showInActive {
+		return status
 	}
 	return ""
 }
 
-func agentTrailingColor(k *widget.Colors, spec agentTrailingSpec) style.Color {
-	if !spec.grouped {
-		tone := spec.tone
-		if tone == widget.StatusSuccess {
-			tone = widget.StatusNeutral
-		}
-		return widget.StatusTextColor(k, tone)
-	}
-	if spec.tone == widget.StatusError || spec.tone == widget.StatusWarning {
-		return widget.StatusTextColor(k, spec.tone)
-	}
-	return k.Secondary
+type agentGroupedTrailingSpec struct {
+	status    string
+	tone      widget.StatusTone
+	liveTimer bool
+	started   int64
+	ended     int64
 }
 
-func agentGroupedEnd(spec agentTrailingSpec, now time.Time, lang string) string {
-	var parts []string
-	if status := agentTrailingStatus(spec); status != "" {
-		parts = append(parts, status)
-	}
-	if spec.liveTimer && spec.started > 0 {
-		parts = append(parts, tasks.FormatElapsedIn(lang, max(now.UnixMilli()-spec.started, 0)))
-	} else if spec.grouped && !spec.activeGroup && spec.ended > 0 {
-		parts = append(parts, accounts.AgeText(time.UnixMilli(spec.ended), now))
-	}
-	return strings.Join(parts, " · ")
+func (s agentGroupedTrailingSpec) dynamic() bool {
+	return (s.liveTimer && s.started > 0) || s.ended > 0
 }
 
-func agentTrailingDynamic(spec agentTrailingSpec) bool {
-	if spec.liveTimer && spec.started > 0 {
-		return true
+func (r agentPanelRow) trailingSpec() agentGroupedTrailingSpec {
+	return agentGroupedTrailingSpec{
+		status:    r.displayStatus,
+		tone:      r.tone,
+		liveTimer: r.active,
+		started:   r.started,
+		ended:     r.ended,
 	}
-	return spec.grouped && !spec.activeGroup && spec.ended > 0
+}
+
+func agentGroupedEnd(spec agentGroupedTrailingSpec, now time.Time, lang string) string {
+	var t string
+	if spec.liveTimer && spec.started > 0 {
+		t = tasks.FormatElapsedIn(lang, max(now.UnixMilli()-spec.started, 0))
+	} else if spec.ended > 0 {
+		t = accounts.AgeText(time.UnixMilli(spec.ended), now)
+	}
+	if spec.status == "" {
+		return t
+	}
+	if t == "" {
+		return spec.status
+	}
+	return spec.status + " · " + t
 }
 
 func agentGroupRow(key, label, desc, avatarID string, indent float32, clickable bool, onClick func(), configure func(ui.Element), body func()) {
@@ -372,49 +346,22 @@ func agentGroupRow(key, label, desc, avatarID string, indent float32, clickable 
 	})
 }
 
-func (a *Page) agentRowTrailing(spec agentTrailingSpec, now func() time.Time, clickable bool) {
-	k := widget.Of()
-	lang := ui.Current().Locale()
-	ink := agentTrailingColor(k, spec)
-	status := agentTrailingStatus(spec)
-	dynamic := agentTrailingDynamic(spec)
-	if !spec.grouped {
-		if status == "" && !dynamic && !clickable {
-			return
-		}
-		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-			if status != "" {
-				widget.NumericMeta(status, ink)
-			}
-			if dynamic {
-				if now == nil {
-					now = a.agentClock(time.Second)
-				}
-				widget.NumericMeta(func() string {
-					return tasks.FormatElapsedIn(lang, max(now().UnixMilli()-spec.started, 0))
-				}, k.Secondary)
-			}
-			if clickable {
-				ui.Icon(widget.IconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary), style.NoShrink(true))
-			}
-		})
+func agentGroupedTrailing(spec agentGroupedTrailingSpec, now func() time.Time) {
+	dynamic := spec.dynamic()
+	if !dynamic && spec.status == "" {
 		return
 	}
-	if !dynamic && status == "" {
-		return
+	k := widget.Of()
+	ink := k.Secondary
+	if spec.tone == widget.StatusError || spec.tone == widget.StatusWarning {
+		ink = widget.StatusTextColor(k, spec.tone)
 	}
 	if dynamic {
-		if now == nil {
-			interval := time.Minute
-			if spec.liveTimer {
-				interval = time.Second
-			}
-			now = a.agentClock(interval)
-		}
+		lang := ui.Current().Locale()
 		widget.NumericMeta(func() string { return agentGroupedEnd(spec, now(), lang) }, ink)
 		return
 	}
-	widget.NumericMeta(status, ink)
+	widget.NumericMeta(spec.status, ink)
 }
 
 func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side bool) {
@@ -423,11 +370,14 @@ func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side
 	if len(rows) == 0 {
 		return
 	}
-	interval := time.Minute
-	if rows[0].active {
-		interval = time.Second
+	var now func() time.Time
+	if slices.ContainsFunc(rows, func(r agentPanelRow) bool { return r.trailingSpec().dynamic() }) {
+		interval := time.Minute
+		if rows[0].active {
+			interval = time.Second
+		}
+		now = a.agentClock(interval)
 	}
-	now := a.agentClock(interval)
 	ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 		for _, r := range rows {
 			spec := r.trailingSpec()
@@ -444,7 +394,7 @@ func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side
 				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.MinHeight(agentRowAvatar), style.Align(style.Center), style.Gap(8)).Children(func() {
 						widget.RowLabel(r.name, widget.SizeBodyM, k.Text)
-						a.agentRowTrailing(spec, now, false)
+						agentGroupedTrailing(spec, now)
 					})
 					if r.preview != "" {
 						ui.Text(r.preview).Style(style.Width(style.Fill), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.LineHeight(1.43))
