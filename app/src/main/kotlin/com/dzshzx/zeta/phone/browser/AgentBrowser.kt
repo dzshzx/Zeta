@@ -106,8 +106,11 @@ internal object AgentBrowser {
     private var view: WebView? = null
     private var wrapper: MutableContextWrapper? = null
 
-    /** 浏览器页上放 WebView 的容器；不在浏览器页时为 null。 */
+    /** 浏览器页上放 WebView 的容器，页面停在后台时也留着；没有浏览器页时为 null。 */
     private var host: ViewGroup? = null
+
+    /** [host] 那个浏览器页在屏幕上（onStart 之后、onStop 之前）。停在后台的页面照样闲置回收，回来时由 [attach] 恢复。 */
+    private var hostVisible = false
 
     /** 屏幕外的窗口：WebView 不在浏览器页上时挂在这里。建不成时为 null，退回不挂窗口、自己量布局。 */
     private var offscreen: OffscreenWindow? = null
@@ -645,16 +648,18 @@ internal object AgentBrowser {
         notes.add("用户清除了浏览器数据（Cookie、登录状态、缓存都没了），之前的页面已关闭")
         CookieManager.getInstance().removeAllCookies {
             CookieManager.getInstance().flush()
-            if (container != null && host === container) attach(container, container.context)
+            if (container != null && host === container && hostVisible)
+                attach(container, container.context)
             done()
         }
     }
 
-    /** 浏览器页打开：把 WebView 放进 [container]（主线程上）。还没有 WebView 就建一个（闲置收掉的会恢复上次的页面）。 */
+    /** 浏览器页到了屏幕上（onStart）：把 WebView 放进 [container]（主线程上）。还没有 WebView 就建一个（闲置收掉的会恢复上次的页面）。 */
     fun attach(container: ViewGroup, activity: Context) {
         app = activity.applicationContext
         main.removeCallbacks(idleRelease)
         host = container
+        hostVisible = true
         val v = ensureView()
         // 先摘下再换 base context：WebView 离开窗口时经 base context 注销回调，先换了就注销不到原来那个上
         (v.parent as? ViewGroup)?.takeIf { it !== container }?.removeView(v)
@@ -669,10 +674,22 @@ internal object AgentBrowser {
         v.setLayerType(View.LAYER_TYPE_NONE, null)
     }
 
+    /**
+     * 浏览器页停到后台（onStop，主线程上）：开始闲置计时，接管不交还。
+     *
+     * WebView 留在原处，不搬去离屏窗口：那里对 Chromium 一直可见，本该停帧的网页会在后台持续出帧。
+     */
+    fun hostStopped(container: ViewGroup) {
+        if (host !== container) return
+        hostVisible = false
+        scheduleIdle()
+    }
+
     /** 浏览器页关了（主线程上）：WebView 回到屏幕外；用户接管着就交还。 */
     fun detach(container: ViewGroup) {
         if (host !== container) return
         host = null
+        hostVisible = false
         view?.let(::park)
         handBackByUser()
         scheduleIdle()
@@ -720,7 +737,7 @@ internal object AgentBrowser {
         }
         wrapper = wrap
         view = v
-        if (host == null) park(v)
+        if (!hostVisible) park(v)
         saved?.let {
             v.restoreState(it)
             saved = null
@@ -800,7 +817,7 @@ internal object AgentBrowser {
         main.postDelayed(idleRelease, TestTimer.BrowserIdle.ms(IDLE_RELEASE_MS))
     }
 
-    /** 物理息屏时若浏览器页未打开且无工具操作在途，立刻保存记录并收掉离屏 WebView。 */
+    /** 物理息屏时若浏览器页未打开且无工具操作在途，立刻保存记录并收掉离屏 WebView。页面停在后台的不收：锁一下屏不该丢掉填到一半的表单。 */
     fun releaseIfIdleNow() {
         main.post {
             if (view != null && host == null && !op.isLocked) {
@@ -810,10 +827,10 @@ internal object AgentBrowser {
         }
     }
 
-    /** 闲置太久：存下浏览记录，收掉 WebView（连同它的渲染进程），下次要用时恢复。浏览器页开着或正在操作时不收。 */
+    /** 闲置太久：存下浏览记录，收掉 WebView（连同它的渲染进程），下次要用时恢复。浏览器页在屏幕上或正在操作时不收。 */
     private fun releaseIfIdle() {
         val v = view ?: return
-        if (host != null || op.isLocked) return scheduleIdle()
+        if (hostVisible || op.isLocked) return scheduleIdle()
         // 没打开过网页时没有记录可存；留一份空的会让下次读取白等它恢复
         saved = Bundle().takeIf { v.saveState(it) != null }
         destroyView()
@@ -896,7 +913,7 @@ internal object AgentBrowser {
                     (if (last.isNotBlank()) "（之前在 ${BrowserUrls.describe(last)}）" else "") +
                     "，要继续请重新 open",
             )
-            host?.let { attach(it, it.context) }
+            if (hostVisible) host?.let { attach(it, it.context) }
             return true
         }
     }

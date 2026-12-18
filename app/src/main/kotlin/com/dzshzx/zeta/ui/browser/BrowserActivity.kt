@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
@@ -470,9 +471,15 @@ private fun openExternalBrowser(context: Context, url: String) {
 
 @Composable
 private fun BrowserPage(modifier: Modifier) {
+    val context = LocalContext.current
+    val frame = remember { TakeOverFrame(context) }
+    LifecycleStartEffect(frame) {
+        AgentBrowser.attach(frame, context)
+        onStopOrDispose { AgentBrowser.hostStopped(frame) }
+    }
     Box(modifier) {
         AndroidView(
-            factory = { ctx -> TakeOverFrame(ctx).also { AgentBrowser.attach(it, ctx) } },
+            factory = { frame },
             onRelease = { AgentBrowser.detach(it) },
             modifier = Modifier.fillMaxSize(),
         )
