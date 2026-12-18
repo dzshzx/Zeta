@@ -228,7 +228,11 @@ func IsAgySessionCmdline(argv []string) bool {
 	case "acp":
 		return !slices.Contains(argv[1:], "--login")
 	}
-	return !slices.Contains(argv[1:], "-p")
+	// -p、--print、--prompt 是单次调用，答完就退出（agy --help）
+	return !slices.ContainsFunc(argv[1:], func(arg string) bool {
+		name, _, _ := strings.Cut(arg, "=")
+		return name == "-p" || name == "--print" || name == "--prompt"
+	})
 }
 
 func isHostRunFor(argv []string, harness string) bool {

@@ -96,6 +96,9 @@ func TestIsAgySessionCmdline(t *testing.T) {
 		{[]string{"agy", "--add-dir", "server"}, true},
 		{[]string{"agy", "-i", "usage"}, true},
 		{[]string{"agy", "-p", "server"}, false},
+		{[]string{"agy", "--print", "hi"}, false},
+		{[]string{"agy", "--prompt=hi"}, false},
+		{[]string{"agy", "--prompt-interactive", "hi"}, true},
 		{[]string{"agy", "--model", "m", "acp", "--login"}, false},
 	}
 	for _, tc := range cases {
