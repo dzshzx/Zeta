@@ -115,25 +115,34 @@ func TestBundledCreditsMatchAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var wantMisans string
+	var wantMisans, wantMermaid string
 	for line := range strings.SplitSeq(string(raw), "\n") {
-		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "misans_version="); ok {
+		trimmed := strings.TrimSpace(line)
+		if v, ok := strings.CutPrefix(trimmed, "misans_version="); ok {
 			wantMisans = strings.Trim(v, `"'`)
-			break
+		}
+		if v, ok := strings.CutPrefix(trimmed, "mermaid_version="); ok {
+			wantMermaid = strings.Trim(v, `"'`)
 		}
 	}
 	if wantMisans == "" {
 		t.Fatal("hub/scripts/assets.sh 中未找到 misans_version")
 	}
+	if wantMermaid == "" {
+		t.Fatal("hub/scripts/assets.sh 中未找到 mermaid_version")
+	}
 	if got := byModule["MiSans VF"].Version; got != wantMisans {
 		t.Errorf("MiSans VF 许可版本 = %q，与 hub/scripts/assets.sh 的 misans_version = %q 不一致", got, wantMisans)
+	}
+	if got := byModule["github.com/mermaid-js/mermaid"].Version; got != wantMermaid {
+		t.Errorf("Mermaid 许可版本 = %q，与 hub/scripts/assets.sh 的 mermaid_version = %q 不一致", got, wantMermaid)
 	}
 
 	creditNames := make(map[string]bool, len(credits))
 	for _, c := range credits {
 		creditNames[c.name()] = true
 	}
-	for _, name := range []string{"Miuix", "MiSans"} {
+	for _, name := range []string{"Miuix", "MiSans", "Mermaid"} {
 		if !creditNames[name] {
 			t.Errorf("credits 缺少 %q 鸣谢项", name)
 		}

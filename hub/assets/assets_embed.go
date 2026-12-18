@@ -4,7 +4,7 @@ package assets
 
 import "embed"
 
-//go:embed gen/licenses gen/ratex
+//go:embed gen/licenses gen/ratex gen/mermaid
 var files embed.FS
 
 func IsEmbedded() bool { return true }

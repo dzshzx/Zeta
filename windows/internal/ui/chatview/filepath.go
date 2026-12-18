@@ -1,7 +1,6 @@
 package chatview
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -25,17 +24,20 @@ func OpenMarkdownLinkWith(raw string, onOpenFile, fallback func(string)) {
 	openMarkdownLinkAt(raw, onOpenFile, nil, nil, fallback)
 }
 
-func openMarkdownLinkAt(raw string, onOpenFile func(string), openAt func(string, int), openConversation, fallback func(string)) {
-	if path, ok := hostlink.FileURLPath(raw); ok {
-		// 单行与范围链接都定位到起始行。路径复制仍丢弃锚点。
-		if _, frag, found := strings.Cut(raw, "#L"); found && openAt != nil {
-			first, _, _ := strings.Cut(frag, "-")
-			first, _, _ = strings.Cut(first, "C")
-			if line, err := strconv.Atoi(first); err == nil && line > 0 {
-				openAt(path, line)
-				return
-			}
+func openMarkdownLinkAt(raw string, onOpenFile func(string), openAt func(string, int, int), openConversation, fallback func(string)) {
+	if ft, ok := sessionproto.ParseFileURL(raw); ok {
+		if ft.StartLine > 0 && openAt != nil {
+			openAt(ft.Path, ft.StartLine, ft.EndLine)
+			return
 		}
+		if onOpenFile != nil {
+			onOpenFile(ft.Path)
+			return
+		}
+		CopyFilePath(ft.Path)
+		return
+	}
+	if path, ok := hostlink.FileURLPath(raw); ok {
 		if onOpenFile != nil {
 			onOpenFile(path)
 			return
@@ -92,7 +94,10 @@ func copyMenuItem(m *ui.Menu, label, value, toast string) {
 // MarkdownLinkMenu 构建 Markdown 超链接的右键菜单：file:// 链接提供「复制路径」，
 // 安全网址（http、https、mailto）与合法 conversation:// 链接提供「复制链接」，末尾保留文本的「复制」与「全选」。
 func MarkdownLinkMenu(m *ui.Menu, url string) {
-	if path, ok := hostlink.FileURLPath(url); ok {
+	if ft, ok := sessionproto.ParseFileURL(url); ok {
+		CopyFilePathItem(m, ft.Path)
+		m.Separator()
+	} else if path, ok := hostlink.FileURLPath(url); ok {
 		CopyFilePathItem(m, path)
 		m.Separator()
 	} else if link, ok := copyableLink(url); ok {

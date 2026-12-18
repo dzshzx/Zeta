@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.ui.markdown
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,16 +25,26 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.core.FileImage
+import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
+import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.cardSurface
+import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.noticeSurface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class BlockGaps {
     Normal,
@@ -94,6 +106,10 @@ internal fun MarkdownBlockView(
         is MarkdownTable -> TableView(block, scope, modifier)
         is MarkdownMath -> BlockMathView(block, scope, modifier)
         is MarkdownRule -> RuleView(style, modifier)
+        is MarkdownCarousel -> CarouselBlockView(block, scope, modifier)
+        is MarkdownImageBlock -> ImageBlockView(block, modifier)
+        is MarkdownMediaBlock -> MediaBlockView(block, modifier)
+        is MarkdownEmbedBlock -> EmbedBlockView(block, modifier)
     }
 }
 
@@ -117,7 +133,11 @@ private fun MarkdownBlock.isBoxed(): Boolean =
         this is MarkdownMath ||
         this is MarkdownAlert ||
         this is MarkdownTable ||
-        this is MarkdownRule
+        this is MarkdownRule ||
+        this is MarkdownCarousel ||
+        this is MarkdownImageBlock ||
+        this is MarkdownMediaBlock ||
+        this is MarkdownEmbedBlock
 
 private fun normalGap(previous: MarkdownBlock, current: MarkdownBlock): Float {
     if (previous is MarkdownRule || current is MarkdownRule) return 16f
@@ -240,4 +260,143 @@ private fun RuleView(style: MarkdownStyle, modifier: Modifier) {
     Box(
         modifier.fillMaxWidth().padding(vertical = 2.dp).height(0.5.dp).background(style.divider),
     )
+}
+
+@Composable
+private fun ImageBlockView(block: MarkdownImageBlock, modifier: Modifier) {
+    val renderer = LocalMarkdownImageRenderer.current
+    val versions = LocalArtifactImageVersions.current
+    val ref = FileImage(block.path, versions[block.path].orEmpty())
+    if (renderer != null) {
+        renderer(ref, modifier)
+        return
+    }
+    val openFile = LocalOpenFileLink.current
+    val label = block.alt.ifBlank { block.path.substringAfterLast('/').substringAfterLast('\\') }
+    LabelPill(
+        text = label,
+        icon = MiuixSymbolIcons.Image,
+        onClick = openFile?.let { { it(FileLinkTarget(block.path)) } },
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun MediaBlockView(block: MarkdownMediaBlock, modifier: Modifier) {
+    val colors = MiuixTheme.colorScheme
+    val styles = MiuixTheme.textStyles
+    val openFile = LocalOpenFileLink.current
+    val fileName =
+        block.path.substringAfterLast('/').substringAfterLast('\\').ifBlank { block.path }
+    val title = block.caption.ifBlank { fileName }
+    val badge =
+        if (block.isVideo) Strings.filePreviewVideoBadge() else Strings.filePreviewAudioBadge()
+    val icon = if (block.isVideo) MiuixSymbolIcons.Video else MiuixSymbolIcons.Music1
+    DisableSelection {
+        Row(
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .nestedBlock()
+                    .clickable(enabled = openFile != null) {
+                        openFile?.invoke(FileLinkTarget(block.path))
+                    }
+                    .padding(CardRowPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = badge,
+                modifier = Modifier.size(20.dp),
+                tint = colors.primary,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = styles.body2,
+                    fontWeight = ZetaFontWeight.ItemTitle,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+                if (title != fileName) {
+                    Text(
+                        text = fileName,
+                        style = styles.footnote1,
+                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                    )
+                }
+            }
+            TextTag(badge)
+            Icon(
+                imageVector = MiuixSymbolIcons.Play,
+                contentDescription = Strings.filePreviewPlay(),
+                modifier = Modifier.size(16.dp),
+                tint = colors.onSurfaceVariantSummary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmbedBlockView(block: MarkdownEmbedBlock, modifier: Modifier) {
+    val colors = MiuixTheme.colorScheme
+    val styles = MiuixTheme.textStyles
+    val openEmbed = LocalOpenWebEmbed.current
+    val openFile = LocalOpenFileLink.current
+    val fileName =
+        block.path.substringAfterLast('/').substringAfterLast('\\').ifBlank { block.path }
+    val title = block.title.ifBlank { fileName }
+    val onOpen: (() -> Unit)? =
+        when {
+            openEmbed != null -> ({ openEmbed(block.path, title, block.isFragment) })
+            openFile != null -> ({ openFile(FileLinkTarget(block.path)) })
+            else -> null
+        }
+    DisableSelection {
+        Row(
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .cardSurface()
+                    .clickable(enabled = onOpen != null) { onOpen?.invoke() }
+                    .padding(CardRowPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = ZetaIcons.Globe,
+                contentDescription = Strings.markdownInteractiveEmbed(),
+                modifier = Modifier.size(20.dp),
+                tint = colors.primary,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = styles.body2,
+                    fontWeight = ZetaFontWeight.ItemTitle,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+                Text(
+                    text = Strings.markdownInteractiveEmbedOpen(),
+                    style = styles.footnote1,
+                    color = colors.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TextTag(Strings.markdownInteractiveEmbed())
+            Icon(
+                imageVector = MiuixSymbolIcons.ChevronForward,
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                tint = colors.onSurfaceVariantSummary,
+            )
+        }
+    }
 }

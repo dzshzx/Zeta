@@ -73,8 +73,12 @@ private fun collectSegments(blocks: List<MarkdownBlock>, into: MutableList<Pair<
                 (block.header + block.rows.flatten()).forEach {
                     into += it.start to it.text.searchableText()
                 }
+            is MarkdownCarousel -> block.slides.forEach { collectSegments(it, into) }
             is MarkdownMath,
-            is MarkdownRule -> Unit
+            is MarkdownRule,
+            is MarkdownImageBlock,
+            is MarkdownMediaBlock,
+            is MarkdownEmbedBlock -> Unit
         }
     }
 }

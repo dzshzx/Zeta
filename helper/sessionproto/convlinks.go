@@ -78,22 +78,29 @@ type linkMatch struct {
 	autolink bool
 }
 
-// MarkdownLinks 保存链接在原文中的位置，异步核对会话后可直接生成展示正文。
+// MarkdownLinks 保存链接与候选文件引用在原文中的位置，异步核对会话后可直接生成展示正文。
 type MarkdownLinks struct {
 	text    string
 	targets []markdownTarget
 }
 
-// ParseMarkdownLinks 解析回答或思考中的链接，跳过代码和图片。
+func mightHaveMarkdownLinkOrRef(text string) bool {
+	return strings.Contains(text, "](") ||
+		strings.Contains(text, "]:") ||
+		strings.ContainsRune(text, '`') ||
+		strings.ContainsRune(text, ':') ||
+		strings.Contains(text, "#L") ||
+		hasConversationScheme(text)
+}
+
+// ParseMarkdownLinks 解析回答或思考中的链接、本地音视频、行内代码与正文纯文本候选节点。
 func ParseMarkdownLinks(text string) MarkdownLinks {
 	p := MarkdownLinks{text: text}
-	if !strings.Contains(text, "](") && !strings.Contains(text, "]:") && !hasConversationScheme(text) {
+	if !mightHaveMarkdownLinkOrRef(text) {
 		return p
 	}
-	for t := range markdownTargets(text) {
-		if t.Kind == parser.Link {
-			p.targets = append(p.targets, t)
-		}
+	for t := range markdownRewriteTargets(text) {
+		p.targets = append(p.targets, t)
 	}
 	return p
 }
@@ -103,6 +110,9 @@ func (p MarkdownLinks) ConversationIDs() []string {
 	var ids []string
 	seen := map[string]bool{}
 	for _, t := range p.targets {
+		if t.Kind != parser.Link {
+			continue
+		}
 		if id, ok := ParseConversationURL(t.Dest); ok && !seen[id] {
 			seen[id] = true
 			ids = append(ids, id)
@@ -111,22 +121,64 @@ func (p MarkdownLinks) ConversationIDs() []string {
 	return ids
 }
 
-// ExtractConversationLinkIDs 供历史读取阶段批量核对会话是否存在。
-func ExtractConversationLinkIDs(text string) []string {
-	return ParseMarkdownLinks(text).ConversationIDs()
+func mightHaveConversationLink(text string) bool {
+	return hasConversationScheme(text) || strings.Contains(text, "](") || strings.Contains(text, "]:")
 }
 
-// Rewrite 同时改写文件和会话链接，返回展示正文及去重后的会话引用。
+// ExtractConversationLinkIDs 供历史读取阶段批量核对会话是否存在。
+func ExtractConversationLinkIDs(text string) []string {
+	if !mightHaveConversationLink(text) {
+		return nil
+	}
+	var ids []string
+	seen := map[string]bool{}
+	for t := range markdownLinkTargets(text, false) {
+		if id, ok := ParseConversationURL(t.Dest); ok && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// Rewrite 同时改写文件链接（含行号范围、本地音视频、行内反引号、正文裸路径与 carousel 轮播页内引用）、交互式小网页标记和会话链接，
+// 返回展示正文及去重后的会话引用。
 func (p MarkdownLinks) Rewrite(cwd, home string, exists map[string]bool) (string, []ConversationLink) {
-	return p.rewrite(func(t markdownTarget) string { return fileLink(p.text, t, cwd, home) }, func(id string) bool { return exists[id] })
+	if out := NormalizeWebEmbeds(p.text, cwd, home); out != p.text {
+		p = ParseMarkdownLinks(out)
+	}
+	rewritten, links := p.rewriteBody(cwd, home, true, func(id string) bool { return exists[id] })
+	rewritten = rewriteCarouselBlocks(rewritten, func(slide string) string {
+		return rewriteCarouselSlideLinks(slide, cwd, home)
+	})
+	return rewritten, links
 }
 
 // RewriteConversationLinks 只改写会话链接，供通知预览使用。
 func RewriteConversationLinks(text string, exists func(string) bool) (string, []ConversationLink) {
-	return ParseMarkdownLinks(text).rewrite(nil, exists)
+	if !mightHaveConversationLink(text) {
+		return text, nil
+	}
+	p := MarkdownLinks{text: text}
+	for t := range markdownLinkTargets(text, true) {
+		if _, ok := ParseConversationURL(t.Dest); ok {
+			p.targets = append(p.targets, t)
+		}
+	}
+	if len(p.targets) == 0 {
+		return text, nil
+	}
+	return p.rewriteWith(nil, nil, nil, nil, true, exists)
 }
 
-func (p MarkdownLinks) rewrite(file func(markdownTarget) string, exists func(string) bool) (string, []ConversationLink) {
+func (p MarkdownLinks) rewriteWith(
+	file func(markdownTarget) string,
+	media func(markdownTarget) string,
+	codeLink func(string) (string, bool),
+	bareText func(string) string,
+	rewriteConv bool,
+	exists func(string) bool,
+) (string, []ConversationLink) {
 	var b strings.Builder
 	var links []ConversationLink
 	linkIdx := map[string]int{}
@@ -135,37 +187,60 @@ func (p MarkdownLinks) rewrite(file func(markdownTarget) string, exists func(str
 	remaining := 8*len(p.text) + 4096
 	at := 0
 	for _, t := range p.targets {
-		if t.Start < at {
+		if t.Start < at || t.End > len(p.text) || t.Start > t.End {
 			continue
 		}
 		var repl string
-		if id, ok := ParseConversationURL(t.Dest); ok {
-			m := linkMatch{id: id, label: strings.TrimSpace(t.label), autolink: t.Auto}
-			found := exists != nil && exists(id)
-			if idx, seen := linkIdx[id]; !seen {
-				linkIdx[id] = len(links)
-				links = append(links, ConversationLink{ID: id, Label: m.label, Exists: found})
-			} else if links[idx].Label == "" && m.label != "" {
-				links[idx].Label = m.label
-			}
-			if found {
-				repl = formatExistingLink(m)
-			} else {
-				repl = formatMissingLink(m)
-			}
-		} else if file != nil {
-			reference := !t.Auto && !t.inlineLink(p.text)
-			if reference && len(t.Dest)+len(t.Title) > remaining {
-				continue
-			}
-			repl = file(t)
-			if reference {
-				extra := len(repl) - (t.End - t.Start)
-				if extra > remaining {
-					remaining = 0
+		switch t.Kind {
+		case parser.Link:
+			if id, ok := ParseConversationURL(t.Dest); ok {
+				if !rewriteConv {
 					continue
 				}
-				remaining -= max(0, extra)
+				m := linkMatch{id: id, label: strings.TrimSpace(t.label), autolink: t.Auto}
+				found := exists != nil && exists(id)
+				if idx, seen := linkIdx[id]; !seen {
+					linkIdx[id] = len(links)
+					links = append(links, ConversationLink{ID: id, Label: m.label, Exists: found})
+				} else if links[idx].Label == "" && m.label != "" {
+					links[idx].Label = m.label
+				}
+				if found {
+					repl = formatExistingLink(m)
+				} else {
+					repl = formatMissingLink(m)
+				}
+			} else if file != nil {
+				reference := !t.Auto && !t.inlineLink(p.text)
+				if reference && len(t.Dest)+len(t.Title) > remaining {
+					continue
+				}
+				repl = file(t)
+				if reference {
+					extra := len(repl) - (t.End - t.Start)
+					if extra > remaining {
+						remaining = 0
+						continue
+					}
+					remaining -= max(0, extra)
+				}
+			}
+		case parser.Image:
+			if media != nil {
+				repl = media(t)
+			}
+		case parser.Code:
+			if codeLink != nil {
+				if dest, ok := codeLink(t.Text); ok {
+					repl = "[" + p.text[t.Start:t.End] + "](" + dest + ")"
+				}
+			}
+		case parser.Text:
+			if bareText != nil {
+				orig := p.text[t.Start:t.End]
+				if next := bareText(orig); next != orig {
+					repl = next
+				}
 			}
 		}
 		if repl == "" {
@@ -176,7 +251,7 @@ func (p MarkdownLinks) rewrite(file func(markdownTarget) string, exists func(str
 		at = t.End
 	}
 	if at == 0 {
-		return p.text, nil
+		return p.text, links
 	}
 	b.WriteString(p.text[at:])
 	return b.String(), links

@@ -113,11 +113,14 @@ func TestWorkspaceFilesMarkdownAnchorAndRestore(t *testing.T) {
 	f, _ := workspaceTestFiles(t)
 	p := f.app.pane
 	clickLink(t, f.tt, "main.go")
-	waitFor(t, f, func() bool { return f.shows(locales.WsFileLine(121)) })
+	waitFor(t, f, func() bool { return f.shows(locales.WsFileLineRange(121, 127)) })
 	tab := p.ws.current()
 	code := tab.top().doc.code.state
 	if tab.preview || code.CursorPos().Line != 120 {
 		t.Fatalf("聊天链接未定位到首行：%v", code.CursorPos())
+	}
+	if len(code.LineBackgrounds) != 1 || code.LineBackgrounds[0].First != 120 || code.LineBackgrounds[0].Last != 126 {
+		t.Fatalf("未标亮目标行范围：%v", code.LineBackgrounds)
 	}
 	f.app.workspaceClose(p, tab.id)
 	f.app.workspaceRestore(p)

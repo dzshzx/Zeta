@@ -81,6 +81,8 @@ data class PermissionRequest(
     val toolUseId: String? = null,
     /** 这是计划审批（ExitPlanMode）。 */
     val isPlan: Boolean = false,
+    /** 核心改写完本地文件链接与交互嵌入标记后的计划正文；为空时回退读取 [input] 的 `plan`。 */
+    val renderedPlan: String = "",
     /** 底层协议不支持「先和工具讨论」（如 ACP 表单转换来的问答），界面不展示讨论入口。 */
     val noClarify: Boolean = false,
     override val asyncQuestion: Boolean = false,

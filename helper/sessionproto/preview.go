@@ -105,6 +105,7 @@ func cleanPreviewLine(raw string) string {
 }
 
 func cleanPreviewInline(line string) string {
+	line = StripWebEmbedMarkers(line)
 	if strings.Contains(line, "![") {
 		line = previewImageRe.ReplaceAllString(line, "$1")
 	}

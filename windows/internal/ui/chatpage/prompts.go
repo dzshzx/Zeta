@@ -370,11 +370,14 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 
 // planCard 是计划审批（PlanSheet）：计划正文；批准后自动接受改动或逐项确认；不批准就写下要改什么，Claude 接着完善计划。
 func (a *Page) planCard(p *chatPane, pr prompt.Prompt, ps *planPromptState) {
-	var input struct {
-		Plan string `json:"plan"`
+	planText := strings.TrimSpace(pr.RenderedPlan)
+	if planText == "" {
+		var input struct {
+			Plan string `json:"plan"`
+		}
+		_ = json.Unmarshal(pr.Input, &input)
+		planText = input.Plan
 	}
-	_ = json.Unmarshal(pr.Input, &input)
-	planText := input.Plan
 
 	f := &p.form
 	widget.Panel(locales.PromptPlanTitle(), "", 520, func() {

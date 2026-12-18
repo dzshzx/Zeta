@@ -145,9 +145,20 @@ func (cl *Client) ReadFile(ctx context.Context, path string, bytes int64) (FileP
 // FileStat 是 files.stat 的结果，与 sessionproto 共用。
 type FileStat = sessionproto.FileStat
 
+// ArchiveEntry、ArchiveListing 是 files.archive_ls 的结果，与 sessionproto 共用。
+type (
+	ArchiveEntry   = sessionproto.ArchiveEntry
+	ArchiveListing = sessionproto.ArchiveListing
+)
+
 // StatFile 查看主机上路径 path 的元信息与预览种类（files.stat）；path 支持 ~ 展开。
 func (cl *Client) StatFile(ctx context.Context, path string) (FileStat, error) {
 	return get[FileStat](ctx, cl.c, "files.stat", params{"path": path})
+}
+
+// ListArchive 列出主机上压缩包 path 的目录树（files.archive_ls）；path 支持 ~ 展开。
+func (cl *Client) ListArchive(ctx context.Context, path string) (ArchiveListing, error) {
+	return get[ArchiveListing](ctx, cl.c, "files.archive_ls", params{"path": path})
 }
 
 // FileImage 取主机上的一个图片文件（images.file）；path 以 ~ 开头的从家目录算。

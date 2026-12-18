@@ -28,6 +28,7 @@ var credits = []credit{
 	{fixed("MiSans"), locales.AboutCreditMisans, "https://hyperos.mi.com/font", ""},
 	{fixed("RaTeX"), locales.AboutCreditRatex, "https://github.com/erweixin/RaTeX", ""},
 	{locales.AboutCreditKatexFonts, locales.AboutCreditKatex, "https://github.com/KaTeX/KaTeX", ""},
+	{fixed("Mermaid"), locales.AboutCreditMermaid, "https://mermaid.js.org", ""},
 	{fixed("wazero"), locales.AboutCreditWazero, "https://github.com/tetratelabs/wazero", "github.com/tetratelabs/wazero"},
 	{fixed("klauspost/compress"), locales.AboutCreditCompress, "https://github.com/klauspost/compress", "github.com/klauspost/compress"},
 	{fixed("go-toml"), locales.AboutCreditGoToml, "https://github.com/pelletier/go-toml", "github.com/pelletier/go-toml/v2"},

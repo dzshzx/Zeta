@@ -18,6 +18,7 @@ var imageMimeByExt = map[string]string{
 	".bmp":  "image/bmp",
 	".heic": "image/heic",
 	".avif": "image/avif",
+	".svg":  "image/svg+xml",
 }
 
 // ImageMimeByExt 按路径的文件扩展名返回图片 MIME 类型；以点开头的隐藏文件名（如 .png）或非图片扩展名返回空串。
@@ -59,8 +60,11 @@ func ImageMime(data []byte) string {
 }
 
 func imageExtension(mime string) string {
-	if mime == "image/jpeg" {
+	switch mime {
+	case "image/jpeg":
 		return "jpg"
+	case "image/svg+xml":
+		return "svg"
 	}
 	return strings.TrimPrefix(mime, "image/")
 }

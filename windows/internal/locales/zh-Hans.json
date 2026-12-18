@@ -7734,5 +7734,173 @@
   "claudecfgModelOrchestrator": "Orchestrator",
   "@claudecfgModelOrchestrator": {
     "description": "模型菜单里归类 Orchestrator 预设的子菜单标题。"
+  },
+  "aboutCreditMermaid": "离线渲染对话与文档中的 Mermaid 图表（MIT）",
+  "@aboutCreditMermaid": {
+    "description": "关于页鸣谢里 Mermaid 项目的说明。"
+  },
+  "wsFileLineRange": "第 {start}-{end} 行",
+  "@wsFileLineRange": {
+    "description": "代码预览底部状态栏显示目标行范围。",
+    "placeholders": {
+      "start": {
+        "type": "int",
+        "example": "10"
+      },
+      "end": {
+        "type": "int",
+        "example": "20"
+      }
+    }
+  },
+  "previewModeTable": "表格",
+  "@previewModeTable": {
+    "description": "CSV/TSV 预览模式切换按钮：表格视图。"
+  },
+  "previewTableEmpty": "表格为空",
+  "@previewTableEmpty": {
+    "description": "CSV/TSV 表格内容为空时的占位提示。"
+  },
+  "previewTableRows": "{rows} 行 · {cols} 列",
+  "@previewTableRows": {
+    "description": "CSV/TSV 表格顶栏副标题显示行列数。",
+    "placeholders": {
+      "rows": {
+        "type": "int",
+        "example": "12"
+      },
+      "cols": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "previewAudioCard": "音频文件",
+  "@previewAudioCard": {
+    "description": "聊天与文档中本地音频媒体卡片的副标题。"
+  },
+  "previewVideoCard": "视频文件",
+  "@previewVideoCard": {
+    "description": "聊天与文档中本地视频媒体卡片的副标题。"
+  },
+  "previewPlayMedia": "播放",
+  "@previewPlayMedia": {
+    "description": "媒体卡片上的播放提示。"
+  },
+  "previewEmbedCard": "交互图表",
+  "@previewEmbedCard": {
+    "description": "聊天与文档中内嵌交互小网页卡片的副标题。"
+  },
+  "previewOpenEmbed": "打开预览",
+  "@previewOpenEmbed": {
+    "description": "内嵌交互小网页卡片的打开按钮提示。"
+  },
+  "previewMermaidTitle": "Mermaid 图表",
+  "@previewMermaidTitle": {
+    "description": "Mermaid 图表卡片顶栏标题。"
+  },
+  "previewMermaidShowSource": "查看源码",
+  "@previewMermaidShowSource": {
+    "description": "Mermaid 图表卡片切换为源码的按钮。"
+  },
+  "previewMermaidShowDiagram": "查看图表",
+  "@previewMermaidShowDiagram": {
+    "description": "Mermaid 源码视图切回图表的按钮。"
+  },
+  "previewMermaidZoom": "全屏查看",
+  "@previewMermaidZoom": {
+    "description": "Mermaid 图表点击全屏缩放查看的提示。"
+  },
+  "previewCarouselPrev": "上一页",
+  "@previewCarouselPrev": {
+    "description": "轮播卡片的上一页按钮。"
+  },
+  "previewCarouselNext": "下一页",
+  "@previewCarouselNext": {
+    "description": "轮播卡片的下一页按钮。"
+  },
+  "previewCarouselPage": "{current} / {total}",
+  "@previewCarouselPage": {
+    "description": "轮播卡片的页码指示。",
+    "placeholders": {
+      "current": {
+        "type": "int",
+        "example": "1"
+      },
+      "total": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "previewArchiveDownloadAll": "下载整个压缩包",
+  "@previewArchiveDownloadAll": {
+    "description": "压缩包预览顶栏下载整包按钮。"
+  },
+  "previewArchiveSaveEntry": "保存条目",
+  "@previewArchiveSaveEntry": {
+    "description": "压缩包内条目保存按钮。"
+  },
+  "previewArchiveEmpty": "压缩包为空",
+  "@previewArchiveEmpty": {
+    "description": "压缩包内没有条目时的提示。"
+  },
+  "previewArchiveTruncated": "仅显示前 {count} 项（共 {total} 项）",
+  "@previewArchiveTruncated": {
+    "description": "压缩包条目过多截断时的底部说明。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "5000"
+      },
+      "total": {
+        "type": "int",
+        "example": "6200"
+      }
+    }
+  },
+  "previewArchiveEntries": "{count} 项",
+  "@previewArchiveEntries": {
+    "description": "压缩包顶栏副标题显示条目数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "18"
+      }
+    }
+  },
+  "previewOpenDirect": "直接打开",
+  "@previewOpenDirect": {
+    "description": "二进制文件确认框用系统默认应用直接打开的按钮。"
+  },
+  "previewSaveAs": "另存为",
+  "@previewSaveAs": {
+    "description": "二进制文件确认框另存为的按钮。"
+  },
+  "previewOpeningFile": "正在准备打开 {name}…",
+  "@previewOpeningFile": {
+    "description": "直接打开远程二进制文件时的下载提示。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "report.xlsx"
+      }
+    }
+  },
+  "previewEntryTooLarge": "条目超过预览上限，可先保存或下载整个压缩包",
+  "@previewEntryTooLarge": {
+    "description": "压缩包内单个条目超过预览上限时的轻提示。"
+  },
+  "previewEntryBinary": "该条目为二进制文件，请先保存到本地",
+  "@previewEntryBinary": {
+    "description": "压缩包内条目为二进制时的轻提示。"
+  },
+  "previewCSVHint": "表格文件 · 点击预览",
+  "@previewCSVHint": {
+    "description": "产物页 CSV/TSV 卡片提示。"
+  },
+  "previewArchiveHint": "压缩包 · 点击浏览内容",
+  "@previewArchiveHint": {
+    "description": "产物页压缩包卡片提示。"
   }
 }

@@ -62,6 +62,9 @@ type Prompt struct {
 	ToolUseID string `json:"tool_use_id,omitempty"`
 	// IsPlan：这是计划审批（ExitPlanMode）。
 	IsPlan bool `json:"is_plan,omitempty"`
+	// RenderedPlan：计划审批正文经主机改写文件链接（保留行号范围）与交互式小网页标记后的展示正文；
+	// 不修改 Input（批准时 Input 须原样交回 CLI）；无改写时为空，客户端回退读取 Input.plan。
+	RenderedPlan string `json:"rendered_plan,omitempty"`
 	// NoClarify：底层协议不支持「暂不回答，先和工具讨论」（如 ACP elicitation 转换来的问答），界面不显示该入口。
 	NoClarify bool `json:"no_clarify,omitempty"`
 	// 异步问题允许继续输入，跳过时不打断当前轮次。

@@ -61,3 +61,9 @@ func (d *Devices) Download(ctx context.Context, h sshlink.Host, path, document s
 	}
 	return shell.Download(ctx, path, dst, limit, progress)
 }
+
+// DownloadArchiveEntry 把设备 h 上压缩包 archive 内的条目 entry 流式解压写入 dst（见 hostlink.Shell.DownloadArchiveEntry）。阻塞。
+func (d *Devices) DownloadArchiveEntry(ctx context.Context, h sshlink.Host, archive, entry string, dst io.Writer, limit int64, progress func(int64)) (int64, error) {
+	shell := d.shell(h)
+	return shell.DownloadArchiveEntry(ctx, d.Helper, archive, entry, dst, limit, progress)
+}

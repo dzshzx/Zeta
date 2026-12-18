@@ -75,10 +75,11 @@ type Devices struct {
 	OnRPC func(l *ChatLink, c Call) (res json.RawMessage, handled bool, err error)
 
 	// 文件传输与路径检查桩
-	DirProblems   map[string]error
-	DirCheckErr   map[string]error
-	Paths         map[string]hostlink.PathKind
-	DownloadFiles map[string][]byte
+	DirProblems    map[string]error
+	DirCheckErr    map[string]error
+	Paths          map[string]hostlink.PathKind
+	DownloadFiles  map[string][]byte
+	ArchiveEntries map[string]map[string][]byte
 
 	// 可选平台扩展桩（SSHConfig）
 	Config    []string

@@ -55,7 +55,7 @@ func TestAttachmentLinksFromSessionID(t *testing.T) {
 			if item["text"] != answer {
 				t.Errorf("回答原文改变：%q", item["text"])
 			}
-			want := "    ![示例](example.png)\n\n[包](file://" + cwd + "/out/app.zip) [源码](file:///repo/main.go) [说明](file:///repo/README.md#L5)"
+			want := "    ![示例](example.png)\n\n[包](file://" + cwd + "/out/app.zip) [源码](file:///repo/main.go#L42) [说明](file:///repo/README.md#L5)"
 			if item["rendered_text"] != want {
 				t.Errorf("展示正文 = %v，期望 %s", item["rendered_text"], want)
 			}

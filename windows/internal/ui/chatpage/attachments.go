@@ -1,7 +1,6 @@
 package chatpage
 
 import (
-	"encoding/base64"
 	"os"
 	"strconv"
 	"strings"
@@ -134,7 +133,7 @@ func (a *Page) viewDraftImage(p *chatPane, im *comp.InlineImage) {
 
 // viewInline 用看大图打开手里的一张图 data，key 是它的缓存键。
 func (a *Page) viewInline(p *chatPane, key string, data []byte) {
-	a.openImages(p.list, []items.Image{{Kind: items.Inline, Key: key, Data: base64.StdEncoding.EncodeToString(data)}}, 0)
+	a.openImages(p.list, []items.Image{inlineImageItem(key, "", data)}, 0)
 }
 
 // System 是窗口碰这台电脑的系统的几样：选文件和保存的系统对话框、用默认应用打开、在资源管理器里选中。New 给的是真的

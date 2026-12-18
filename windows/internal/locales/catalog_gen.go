@@ -22758,3 +22758,467 @@ func ClaudecfgModelOrchestrator() string {
 func (msgs Messages) ClaudecfgModelOrchestrator() string {
 	return Catalog.Format(msgs.locale, "claudecfgModelOrchestrator", nil)
 }
+
+// AboutCreditMermaid says "离线渲染对话与文档中的 Mermaid 图表（MIT）"
+// in the language the app shows.
+//
+// 关于页鸣谢里 Mermaid 项目的说明。
+func AboutCreditMermaid() string {
+	return i18n.Say(func(l string) string { return In(l).AboutCreditMermaid() })
+}
+
+// AboutCreditMermaid says "离线渲染对话与文档中的 Mermaid 图表（MIT）"
+// in the language of msgs.
+//
+// 关于页鸣谢里 Mermaid 项目的说明。
+func (msgs Messages) AboutCreditMermaid() string {
+	return Catalog.Format(msgs.locale, "aboutCreditMermaid", nil)
+}
+
+// WsFileLineRange says "第 {start}-{end} 行"
+// in the language the app shows.
+//
+// 代码预览底部状态栏显示目标行范围。
+func WsFileLineRange(start int, end int) string {
+	return i18n.Say(func(l string) string { return In(l).WsFileLineRange(start, end) })
+}
+
+// WsFileLineRange says "第 {start}-{end} 行"
+// in the language of msgs.
+//
+// 代码预览底部状态栏显示目标行范围。
+func (msgs Messages) WsFileLineRange(start int, end int) string {
+	return Catalog.Format(msgs.locale, "wsFileLineRange", map[string]any{"start": start, "end": end})
+}
+
+// PreviewModeTable says "表格"
+// in the language the app shows.
+//
+// CSV/TSV 预览模式切换按钮：表格视图。
+func PreviewModeTable() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewModeTable() })
+}
+
+// PreviewModeTable says "表格"
+// in the language of msgs.
+//
+// CSV/TSV 预览模式切换按钮：表格视图。
+func (msgs Messages) PreviewModeTable() string {
+	return Catalog.Format(msgs.locale, "previewModeTable", nil)
+}
+
+// PreviewTableEmpty says "表格为空"
+// in the language the app shows.
+//
+// CSV/TSV 表格内容为空时的占位提示。
+func PreviewTableEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewTableEmpty() })
+}
+
+// PreviewTableEmpty says "表格为空"
+// in the language of msgs.
+//
+// CSV/TSV 表格内容为空时的占位提示。
+func (msgs Messages) PreviewTableEmpty() string {
+	return Catalog.Format(msgs.locale, "previewTableEmpty", nil)
+}
+
+// PreviewTableRows says "{rows} 行 · {cols} 列"
+// in the language the app shows.
+//
+// CSV/TSV 表格顶栏副标题显示行列数。
+func PreviewTableRows(rows int, cols int) string {
+	return i18n.Say(func(l string) string { return In(l).PreviewTableRows(rows, cols) })
+}
+
+// PreviewTableRows says "{rows} 行 · {cols} 列"
+// in the language of msgs.
+//
+// CSV/TSV 表格顶栏副标题显示行列数。
+func (msgs Messages) PreviewTableRows(rows int, cols int) string {
+	return Catalog.Format(msgs.locale, "previewTableRows", map[string]any{"rows": rows, "cols": cols})
+}
+
+// PreviewAudioCard says "音频文件"
+// in the language the app shows.
+//
+// 聊天与文档中本地音频媒体卡片的副标题。
+func PreviewAudioCard() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewAudioCard() })
+}
+
+// PreviewAudioCard says "音频文件"
+// in the language of msgs.
+//
+// 聊天与文档中本地音频媒体卡片的副标题。
+func (msgs Messages) PreviewAudioCard() string {
+	return Catalog.Format(msgs.locale, "previewAudioCard", nil)
+}
+
+// PreviewVideoCard says "视频文件"
+// in the language the app shows.
+//
+// 聊天与文档中本地视频媒体卡片的副标题。
+func PreviewVideoCard() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewVideoCard() })
+}
+
+// PreviewVideoCard says "视频文件"
+// in the language of msgs.
+//
+// 聊天与文档中本地视频媒体卡片的副标题。
+func (msgs Messages) PreviewVideoCard() string {
+	return Catalog.Format(msgs.locale, "previewVideoCard", nil)
+}
+
+// PreviewPlayMedia says "播放"
+// in the language the app shows.
+//
+// 媒体卡片上的播放提示。
+func PreviewPlayMedia() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewPlayMedia() })
+}
+
+// PreviewPlayMedia says "播放"
+// in the language of msgs.
+//
+// 媒体卡片上的播放提示。
+func (msgs Messages) PreviewPlayMedia() string {
+	return Catalog.Format(msgs.locale, "previewPlayMedia", nil)
+}
+
+// PreviewEmbedCard says "交互图表"
+// in the language the app shows.
+//
+// 聊天与文档中内嵌交互小网页卡片的副标题。
+func PreviewEmbedCard() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewEmbedCard() })
+}
+
+// PreviewEmbedCard says "交互图表"
+// in the language of msgs.
+//
+// 聊天与文档中内嵌交互小网页卡片的副标题。
+func (msgs Messages) PreviewEmbedCard() string {
+	return Catalog.Format(msgs.locale, "previewEmbedCard", nil)
+}
+
+// PreviewOpenEmbed says "打开预览"
+// in the language the app shows.
+//
+// 内嵌交互小网页卡片的打开按钮提示。
+func PreviewOpenEmbed() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewOpenEmbed() })
+}
+
+// PreviewOpenEmbed says "打开预览"
+// in the language of msgs.
+//
+// 内嵌交互小网页卡片的打开按钮提示。
+func (msgs Messages) PreviewOpenEmbed() string {
+	return Catalog.Format(msgs.locale, "previewOpenEmbed", nil)
+}
+
+// PreviewMermaidTitle says "Mermaid 图表"
+// in the language the app shows.
+//
+// Mermaid 图表卡片顶栏标题。
+func PreviewMermaidTitle() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewMermaidTitle() })
+}
+
+// PreviewMermaidTitle says "Mermaid 图表"
+// in the language of msgs.
+//
+// Mermaid 图表卡片顶栏标题。
+func (msgs Messages) PreviewMermaidTitle() string {
+	return Catalog.Format(msgs.locale, "previewMermaidTitle", nil)
+}
+
+// PreviewMermaidShowSource says "查看源码"
+// in the language the app shows.
+//
+// Mermaid 图表卡片切换为源码的按钮。
+func PreviewMermaidShowSource() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewMermaidShowSource() })
+}
+
+// PreviewMermaidShowSource says "查看源码"
+// in the language of msgs.
+//
+// Mermaid 图表卡片切换为源码的按钮。
+func (msgs Messages) PreviewMermaidShowSource() string {
+	return Catalog.Format(msgs.locale, "previewMermaidShowSource", nil)
+}
+
+// PreviewMermaidShowDiagram says "查看图表"
+// in the language the app shows.
+//
+// Mermaid 源码视图切回图表的按钮。
+func PreviewMermaidShowDiagram() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewMermaidShowDiagram() })
+}
+
+// PreviewMermaidShowDiagram says "查看图表"
+// in the language of msgs.
+//
+// Mermaid 源码视图切回图表的按钮。
+func (msgs Messages) PreviewMermaidShowDiagram() string {
+	return Catalog.Format(msgs.locale, "previewMermaidShowDiagram", nil)
+}
+
+// PreviewMermaidZoom says "全屏查看"
+// in the language the app shows.
+//
+// Mermaid 图表点击全屏缩放查看的提示。
+func PreviewMermaidZoom() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewMermaidZoom() })
+}
+
+// PreviewMermaidZoom says "全屏查看"
+// in the language of msgs.
+//
+// Mermaid 图表点击全屏缩放查看的提示。
+func (msgs Messages) PreviewMermaidZoom() string {
+	return Catalog.Format(msgs.locale, "previewMermaidZoom", nil)
+}
+
+// PreviewCarouselPrev says "上一页"
+// in the language the app shows.
+//
+// 轮播卡片的上一页按钮。
+func PreviewCarouselPrev() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewCarouselPrev() })
+}
+
+// PreviewCarouselPrev says "上一页"
+// in the language of msgs.
+//
+// 轮播卡片的上一页按钮。
+func (msgs Messages) PreviewCarouselPrev() string {
+	return Catalog.Format(msgs.locale, "previewCarouselPrev", nil)
+}
+
+// PreviewCarouselNext says "下一页"
+// in the language the app shows.
+//
+// 轮播卡片的下一页按钮。
+func PreviewCarouselNext() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewCarouselNext() })
+}
+
+// PreviewCarouselNext says "下一页"
+// in the language of msgs.
+//
+// 轮播卡片的下一页按钮。
+func (msgs Messages) PreviewCarouselNext() string {
+	return Catalog.Format(msgs.locale, "previewCarouselNext", nil)
+}
+
+// PreviewCarouselPage says "{current} / {total}"
+// in the language the app shows.
+//
+// 轮播卡片的页码指示。
+func PreviewCarouselPage(current int, total int) string {
+	return i18n.Say(func(l string) string { return In(l).PreviewCarouselPage(current, total) })
+}
+
+// PreviewCarouselPage says "{current} / {total}"
+// in the language of msgs.
+//
+// 轮播卡片的页码指示。
+func (msgs Messages) PreviewCarouselPage(current int, total int) string {
+	return Catalog.Format(msgs.locale, "previewCarouselPage", map[string]any{"current": current, "total": total})
+}
+
+// PreviewArchiveDownloadAll says "下载整个压缩包"
+// in the language the app shows.
+//
+// 压缩包预览顶栏下载整包按钮。
+func PreviewArchiveDownloadAll() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewArchiveDownloadAll() })
+}
+
+// PreviewArchiveDownloadAll says "下载整个压缩包"
+// in the language of msgs.
+//
+// 压缩包预览顶栏下载整包按钮。
+func (msgs Messages) PreviewArchiveDownloadAll() string {
+	return Catalog.Format(msgs.locale, "previewArchiveDownloadAll", nil)
+}
+
+// PreviewArchiveSaveEntry says "保存条目"
+// in the language the app shows.
+//
+// 压缩包内条目保存按钮。
+func PreviewArchiveSaveEntry() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewArchiveSaveEntry() })
+}
+
+// PreviewArchiveSaveEntry says "保存条目"
+// in the language of msgs.
+//
+// 压缩包内条目保存按钮。
+func (msgs Messages) PreviewArchiveSaveEntry() string {
+	return Catalog.Format(msgs.locale, "previewArchiveSaveEntry", nil)
+}
+
+// PreviewArchiveEmpty says "压缩包为空"
+// in the language the app shows.
+//
+// 压缩包内没有条目时的提示。
+func PreviewArchiveEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewArchiveEmpty() })
+}
+
+// PreviewArchiveEmpty says "压缩包为空"
+// in the language of msgs.
+//
+// 压缩包内没有条目时的提示。
+func (msgs Messages) PreviewArchiveEmpty() string {
+	return Catalog.Format(msgs.locale, "previewArchiveEmpty", nil)
+}
+
+// PreviewArchiveTruncated says "仅显示前 {count} 项（共 {total} 项）"
+// in the language the app shows.
+//
+// 压缩包条目过多截断时的底部说明。
+func PreviewArchiveTruncated(count int, total int) string {
+	return i18n.Say(func(l string) string { return In(l).PreviewArchiveTruncated(count, total) })
+}
+
+// PreviewArchiveTruncated says "仅显示前 {count} 项（共 {total} 项）"
+// in the language of msgs.
+//
+// 压缩包条目过多截断时的底部说明。
+func (msgs Messages) PreviewArchiveTruncated(count int, total int) string {
+	return Catalog.Format(msgs.locale, "previewArchiveTruncated", map[string]any{"count": count, "total": total})
+}
+
+// PreviewArchiveEntries says "{count} 项"
+// in the language the app shows.
+//
+// 压缩包顶栏副标题显示条目数。
+func PreviewArchiveEntries(count int) string {
+	return i18n.Say(func(l string) string { return In(l).PreviewArchiveEntries(count) })
+}
+
+// PreviewArchiveEntries says "{count} 项"
+// in the language of msgs.
+//
+// 压缩包顶栏副标题显示条目数。
+func (msgs Messages) PreviewArchiveEntries(count int) string {
+	return Catalog.Format(msgs.locale, "previewArchiveEntries", map[string]any{"count": count})
+}
+
+// PreviewOpenDirect says "直接打开"
+// in the language the app shows.
+//
+// 二进制文件确认框用系统默认应用直接打开的按钮。
+func PreviewOpenDirect() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewOpenDirect() })
+}
+
+// PreviewOpenDirect says "直接打开"
+// in the language of msgs.
+//
+// 二进制文件确认框用系统默认应用直接打开的按钮。
+func (msgs Messages) PreviewOpenDirect() string {
+	return Catalog.Format(msgs.locale, "previewOpenDirect", nil)
+}
+
+// PreviewSaveAs says "另存为"
+// in the language the app shows.
+//
+// 二进制文件确认框另存为的按钮。
+func PreviewSaveAs() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewSaveAs() })
+}
+
+// PreviewSaveAs says "另存为"
+// in the language of msgs.
+//
+// 二进制文件确认框另存为的按钮。
+func (msgs Messages) PreviewSaveAs() string {
+	return Catalog.Format(msgs.locale, "previewSaveAs", nil)
+}
+
+// PreviewOpeningFile says "正在准备打开 {name}…"
+// in the language the app shows.
+//
+// 直接打开远程二进制文件时的下载提示。
+func PreviewOpeningFile(name string) string {
+	return i18n.Say(func(l string) string { return In(l).PreviewOpeningFile(name) })
+}
+
+// PreviewOpeningFile says "正在准备打开 {name}…"
+// in the language of msgs.
+//
+// 直接打开远程二进制文件时的下载提示。
+func (msgs Messages) PreviewOpeningFile(name string) string {
+	return Catalog.Format(msgs.locale, "previewOpeningFile", map[string]any{"name": name})
+}
+
+// PreviewEntryTooLarge says "条目超过预览上限，可先保存或下载整个压缩包"
+// in the language the app shows.
+//
+// 压缩包内单个条目超过预览上限时的轻提示。
+func PreviewEntryTooLarge() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewEntryTooLarge() })
+}
+
+// PreviewEntryTooLarge says "条目超过预览上限，可先保存或下载整个压缩包"
+// in the language of msgs.
+//
+// 压缩包内单个条目超过预览上限时的轻提示。
+func (msgs Messages) PreviewEntryTooLarge() string {
+	return Catalog.Format(msgs.locale, "previewEntryTooLarge", nil)
+}
+
+// PreviewEntryBinary says "该条目为二进制文件，请先保存到本地"
+// in the language the app shows.
+//
+// 压缩包内条目为二进制时的轻提示。
+func PreviewEntryBinary() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewEntryBinary() })
+}
+
+// PreviewEntryBinary says "该条目为二进制文件，请先保存到本地"
+// in the language of msgs.
+//
+// 压缩包内条目为二进制时的轻提示。
+func (msgs Messages) PreviewEntryBinary() string {
+	return Catalog.Format(msgs.locale, "previewEntryBinary", nil)
+}
+
+// PreviewCSVHint says "表格文件 · 点击预览"
+// in the language the app shows.
+//
+// 产物页 CSV/TSV 卡片提示。
+func PreviewCSVHint() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewCSVHint() })
+}
+
+// PreviewCSVHint says "表格文件 · 点击预览"
+// in the language of msgs.
+//
+// 产物页 CSV/TSV 卡片提示。
+func (msgs Messages) PreviewCSVHint() string {
+	return Catalog.Format(msgs.locale, "previewCSVHint", nil)
+}
+
+// PreviewArchiveHint says "压缩包 · 点击浏览内容"
+// in the language the app shows.
+//
+// 产物页压缩包卡片提示。
+func PreviewArchiveHint() string {
+	return i18n.Say(func(l string) string { return In(l).PreviewArchiveHint() })
+}
+
+// PreviewArchiveHint says "压缩包 · 点击浏览内容"
+// in the language of msgs.
+//
+// 产物页压缩包卡片提示。
+func (msgs Messages) PreviewArchiveHint() string {
+	return Catalog.Format(msgs.locale, "previewArchiveHint", nil)
+}

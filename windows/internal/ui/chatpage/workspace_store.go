@@ -23,7 +23,7 @@ func workspaceRoute(t *workspaceTab) settings.WorkspaceTab {
 func (a *Page) workspaceFromRoute(p *chatPane, r settings.WorkspaceTab) *workspaceTab {
 	t := &workspaceTab{id: r.ID, kind: r.Kind, title: workspaceTabTitle(r.Kind), path: r.Path, opener: r.Opener}
 	switch r.Kind {
-	case wsDoc, wsWeb:
+	case wsDoc, wsWeb, wsArchive:
 		t.title = path.Base(r.Path)
 		t.kind = wsDoc
 	case wsAgent, wsAgents:

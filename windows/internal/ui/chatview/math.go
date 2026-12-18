@@ -32,24 +32,35 @@ func setMath(o *markdown.Options, th *markdown.Theme, blockScale float32) {
 			Draw: func(p *ui.Painter, r ui.Rect) { l.Draw(p, r.X, r.Y, fs, th.Text) }}, true
 	}
 	// 块公式经 Block 建（不用 Options.Math：mygo 把它包在和内容一样宽的列里，居中不了）；排不出时交回 mygo，照原文显示
+	prevBlock := o.Block
 	o.Block = func(d *parser.Document, i int) bool {
-		if d.Block(i).Kind != parser.MathBlock {
-			return false
+		if renderMathBlock(d, i, th, blockScale) {
+			return true
 		}
-		tex := strings.TrimRight(d.Lines(i), "\n")
-		l, err := mathtex.Layout(tex, true)
-		if err != nil || l.Width <= 0 {
-			return false
+		if prevBlock != nil {
+			return prevBlock(d, i)
 		}
-		fs := th.FontSize * blockScale
-		// 占满一行的列让公式居中；滚动的那层最宽一行，宽过一行的横着滚，底部预留滚动条轨道高度以免遮挡下标和分母
-		ui.Column().Style(s.AlignSelf(s.Stretch), s.Align(s.Center)).Children(func() {
-			widget.ScrollRow().Style(s.MaxWidth(s.Percent(100)), s.Padding(2, 0, widget.ScrollbarGutter, 0)).Children(func() {
-				ui.Box().Style(s.Width(l.Width*fs), s.Height((l.Height+l.Depth)*fs), s.NoShrink(true)).
-					Role(ui.RoleImage).Label(strings.TrimSpace(tex)).
-					Draw(func(p *ui.Painter, r ui.Rect) { l.Draw(p, r.X, r.Y, fs, th.Text) })
-			})
-		})
-		return true
+		return false
 	}
+}
+
+func renderMathBlock(d *parser.Document, i int, th *markdown.Theme, blockScale float32) bool {
+	if d.Block(i).Kind != parser.MathBlock {
+		return false
+	}
+	tex := strings.TrimRight(d.Lines(i), "\n")
+	l, err := mathtex.Layout(tex, true)
+	if err != nil || l.Width <= 0 {
+		return false
+	}
+	fs := th.FontSize * blockScale
+	// 占满一行的列让公式居中；滚动的那层最宽一行，宽过一行的横着滚，底部预留滚动条轨道高度以免遮挡下标和分母
+	ui.Column().Style(s.AlignSelf(s.Stretch), s.Align(s.Center)).Children(func() {
+		widget.ScrollRow().Style(s.MaxWidth(s.Percent(100)), s.Padding(2, 0, widget.ScrollbarGutter, 0)).Children(func() {
+			ui.Box().Style(s.Width(l.Width*fs), s.Height((l.Height+l.Depth)*fs), s.NoShrink(true)).
+				Role(ui.RoleImage).Label(strings.TrimSpace(tex)).
+				Draw(func(p *ui.Painter, r ui.Rect) { l.Draw(p, r.X, r.Y, fs, th.Text) })
+		})
+	})
+	return true
 }

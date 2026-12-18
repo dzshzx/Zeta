@@ -100,12 +100,34 @@ misans_version=4.009
 misans_zip_url=https://hyperos.mi.com/font-download/MiSans.zip
 misans_zip_sha256=b6aa1fc827035922612df8edf36e5609bca1c5441e25cd57572204569b7b81d9
 misans_ttf_sha256=0ddef90648998900175cfdca9a6f087a2544c182f130b0ad4f7e94a03a115e79
+# 离线渲染 Mermaid 图表（MIT）
+mermaid_version=13.0.0
+mermaid_sha256=b53f1c4cf2da9c6c17fc1f09c47e5468a53df95b946bf971de53fcd675e0400f
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/zeta-assets
 tgz=$cache/ratex-wasm-$ratex_version.tgz
+mermaid_tgz=$cache/mermaid-$mermaid_version.tgz
 misans_ttf=$cache/MiSansVF-$misans_version.ttf
 
 ensure_ratex_tgz() {
   ensure_cached_file "$tgz" "https://registry.npmjs.org/ratex-wasm/-/ratex-wasm-$ratex_version.tgz" "$ratex_sha256" "ratex-wasm-$ratex_version.tgz"
+}
+
+ensure_mermaid_tgz() {
+  ensure_cached_file "$mermaid_tgz" "https://registry.npmjs.org/mermaid/-/mermaid-$mermaid_version.tgz" "$mermaid_sha256" "mermaid-$mermaid_version.tgz"
+}
+
+mermaid_ready() {
+  local dir=$out/mermaid stamp=$out/mermaid/.stamp
+  [[ -f $stamp && $(cat "$stamp") == "$mermaid_version $mermaid_sha256" && -s $dir/mermaid.min.js ]]
+}
+
+extract_mermaid() {
+  mermaid_ready && return 0
+  ensure_mermaid_tgz
+  rm -rf "$out/mermaid"
+  mkdir -p "$out/mermaid"
+  tar -xzf "$mermaid_tgz" -O package/dist/mermaid.min.js >"$out/mermaid/mermaid.min.js"
+  printf '%s %s\n' "$mermaid_version" "$mermaid_sha256" >"$out/mermaid/.stamp"
 }
 
 ratex_ready() {
@@ -199,6 +221,10 @@ ratex_was_ready=0
 if ratex_ready; then
   ratex_was_ready=1
 fi
+mermaid_was_ready=0
+if mermaid_ready; then
+  mermaid_was_ready=1
+fi
 
 pids=()
 build_helper arm64 &
@@ -211,6 +237,14 @@ pids+=("$!")
   trap 'exit 130' INT
   trap 'exit 143' TERM
   extract_ratex
+) &
+pids+=("$!")
+(
+  cleanup_paths=()
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  extract_mermaid
 ) &
 pids+=("$!")
 (
@@ -306,5 +340,12 @@ printf 'app\tgithub.com/erweixin/RaTeX（ratex-wasm）\t%s\tratex\n' "$ratex_ver
   cat "$root/app/src/main/assets/licenses/OFL-1.1.txt"
 } >"$lic/katex-fonts"
 printf 'app\tgithub.com/KaTeX/KaTeX（KaTeX 字体）\t随 RaTeX %s\tkatex-fonts\n' "$ratex_version" >>"$lic/index.tsv"
+if ((mermaid_was_ready)) && [[ -s $out/licenses/mermaid ]]; then
+  cp "$out/licenses/mermaid" "$lic/mermaid"
+else
+  ensure_mermaid_tgz
+  tar -xzf "$mermaid_tgz" -O package/LICENSE >"$lic/mermaid"
+fi
+printf 'app\tgithub.com/mermaid-js/mermaid\t%s\tmermaid\n' "$mermaid_version" >>"$lic/index.tsv"
 write_licenses host "$tmp/host.list"
 sync_dir "$lic" "$out/licenses"

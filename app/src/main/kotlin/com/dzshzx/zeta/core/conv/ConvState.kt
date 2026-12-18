@@ -213,10 +213,14 @@ data class ArtifactInfo(
 object ArtifactKind {
     const val IMAGE = "image"
     const val SVG = "svg"
+    const val AUDIO = "audio"
+    const val VIDEO = "video"
     const val MARKDOWN = "markdown"
     const val TEXT = "text"
+    const val CSV = "csv"
     const val HTML = "html"
     const val PDF = "pdf"
+    const val ARCHIVE = "archive"
     const val BINARY = "binary"
 }
 
@@ -236,6 +240,7 @@ data class ArtifactContent(
     val truncated: Boolean = false,
     val size: Long = 0,
     val kind: String = ArtifactKind.TEXT,
+    val imageVersions: Map<String, String> = emptyMap(),
 )
 
 /** 工作板名册里的一个成员，这里只认它是哪个代理；画出来的样子在 [SwarmCrew]。 */
@@ -307,6 +312,15 @@ internal fun artifactContentOf(o: JsonObject): ArtifactContent =
         truncated = o.bool("truncated") == true,
         size = o.long("size") ?: 0,
         kind = o.str("kind") ?: ArtifactKind.TEXT,
+        imageVersions =
+            o.obj("image_versions")
+                ?.entries
+                ?.mapNotNull { (k, v) ->
+                    val ver = (v as? kotlinx.serialization.json.JsonPrimitive)?.content
+                    if (k.isNotEmpty() && !ver.isNullOrEmpty()) k to ver else null
+                }
+                ?.toMap()
+                .orEmpty(),
     )
 
 internal fun convMessageOf(o: JsonObject): ConvMessage =
@@ -382,6 +396,7 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                 agentLabelCode = o.str("agent_label_code").orEmpty(),
                 toolUseId = o.textOrNull("tool_use_id"),
                 isPlan = o.bool("is_plan") == true,
+                renderedPlan = o.str("rendered_plan").orEmpty(),
                 noClarify = o.bool("no_clarify") == true,
                 asyncQuestion = o.bool("async_question") == true,
                 look = ToolLook.of(o),

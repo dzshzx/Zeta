@@ -34,6 +34,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"composer.suggest", "composer.complete", "composer.settings_command",
 		"core", "sessions.lookup_any", "claudecfg.defaults", "claudecfg.effort", "claudecfg.local", "claudecfg.setlocal", "claudecfg.models",
 		"watch", "swarm", "swarm.earlier", "agent_tree", "agent_tree.message",
+		"files.stat", "files.read", "files.download", "files.archive_ls", "files.archive_entry",
 	} {
 		if !slices.Contains(methods, mustHave) {
 			t.Fatalf("RegisteredMethods() missing %q", mustHave)

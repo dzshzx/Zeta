@@ -49,6 +49,29 @@ func SystemTempImages() string {
 	return filepath.Join(os.TempDir(), appversion.Current().AppName(), "images")
 }
 
+// SystemTempFiles 是直接打开或媒体流式缓存使用的受管临时目录：%TEMP%\<应用名>\files。
+func SystemTempFiles() string {
+	return filepath.Join(os.TempDir(), appversion.Current().AppName(), "files")
+}
+
+func tempFilesDirFor(tempImages string) string {
+	if strings.TrimSpace(tempImages) == "" {
+		return SystemTempFiles()
+	}
+	return filepath.Join(filepath.Dir(filepath.Clean(tempImages)), "files")
+}
+
+// PrepareTempPath 为受管临时缓存目录准备目标路径并清理 24 小时前的过期目录。
+func (f *imageFiles) PrepareTempPath(key, name string) (string, error) {
+	f.sweep.Do(func() { sweepTempImages(f.dir, time.Now().Add(-tempImageAge)) })
+	sum := sha256.Sum256([]byte(key))
+	dst := filepath.Join(f.dir, hex.EncodeToString(sum[:8]), safeSaveFileName(name))
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return "", err
+	}
+	return dst, nil
+}
+
 func (f *imageFiles) Save(data []byte, name string) (string, error) {
 	var filters []mygo.FileFilter
 	if ext := strings.TrimPrefix(filepath.Ext(name), "."); ext != "" {

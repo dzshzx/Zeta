@@ -23,6 +23,7 @@ const (
 	wsArtifacts = "artifacts"
 	wsDoc       = "doc"
 	wsWeb       = "web"
+	wsArchive   = "archive"
 )
 
 // 标签的身份与内容分开；同一个资源重新定位不重建页面，名单标签在自己的栈中打开详情。
@@ -188,6 +189,15 @@ func (a *Page) workspaceBack(p *chatPane) {
 		a.workspaceSave(p)
 		return
 	}
+	if len(t.stack) > 1 {
+		top := t.stack[len(t.stack)-1]
+		if top.web != nil {
+			top.web.close()
+		}
+		t.stack = t.stack[:len(t.stack)-1]
+		a.workspaceSave(p)
+		return
+	}
 	a.workspaceClose(p, t.id)
 }
 
@@ -342,7 +352,7 @@ func (a *Page) workspaceBody(p *chatPane, t *workspaceTab) {
 		a.workspaceReviewBody(p, t)
 	case wsFiles:
 		a.workspaceFilesBody(p, t)
-	case wsDoc, wsWeb, wsArtifacts:
+	case wsDoc, wsWeb, wsArchive, wsArtifacts:
 		a.workspaceFileBody(p, t)
 	default:
 		widget.PageMessage(locales.WsMissing(), "", "", nil)

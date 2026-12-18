@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -334,5 +336,39 @@ func TestReloadHistoryResolvesAttachmentCwd(t *testing.T) {
 	got := h.item(1, "answer", src)
 	if got["rendered_text"] != "[包](file:///work/out/pkg.zip)" || got["answer_images"] == nil || h.state(1, "cwd") != "/work" {
 		t.Errorf("解锁重读未恢复工作目录和图片：%v", got)
+	}
+}
+
+func TestPlanPromptRenderedPlanKeepsInputUntouchedAndSVGSplit(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/work"})
+	c := h.conv(1, "a")
+
+	const rawInput = `{"plan":"修改 ` + "`src/main.go:12`" + ` 与 [配置](cfg.yaml:3-8)\n\uE200visualize\uE202{\"path\":\"out/c.html\"}\uE201","planFilePath":"/h/.claude/plans/x.md"}`
+	line := []byte(`{"type":"control_request","request_id":"req-plan","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","input":` + rawInput + `}}`)
+	p := prompt.Parse(line)
+	if p == nil || !p.IsPlan {
+		t.Fatalf("prompt.Parse failed: %+v", p)
+	}
+	origInput := string(p.Input)
+	_, err := c.Call(func() (any, error) {
+		c.enqueuePrompt(p)
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(p.Input) != origInput {
+		t.Fatalf("Prompt.Input was mutated: got %s want %s", p.Input, origInput)
+	}
+	wantPlan := "修改 [`src/main.go:12`](file:///work/src/main.go#L12) 与 [配置](file:///work/cfg.yaml#L3-L8)\n<agent-embed src=\"file:///work/out/c.html\" fragment=\"true\"></agent-embed>"
+	if p.RenderedPlan != wantPlan {
+		t.Fatalf("RenderedPlan:\ngot:  %q\nwant: %q", p.RenderedPlan, wantPlan)
+	}
+
+	// 本地 .svg 纳入聊天图片拆出
+	parsed := sessionproto.SplitMarkdownImages("架构图：\n\n![图](docs/arch.svg)", "/work", "")
+	if parsed == nil || len(parsed.Groups) != 1 || len(parsed.Groups[0]) != 1 || parsed.Groups[0][0].Path != "/work/docs/arch.svg" {
+		t.Fatalf("local svg not split: %+v", parsed)
 	}
 }

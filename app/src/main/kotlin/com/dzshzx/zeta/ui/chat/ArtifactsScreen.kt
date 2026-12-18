@@ -32,10 +32,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -55,6 +59,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -68,11 +75,14 @@ import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ArtifactKind
+import com.dzshzx.zeta.core.errorReason
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.hub.HubFileOps
+import com.dzshzx.zeta.core.readFileTextBounded
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
@@ -81,6 +91,9 @@ import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.codeLineHighlight
+import com.dzshzx.zeta.ui.components.codeLineHighlightBar
+import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
@@ -99,10 +112,16 @@ import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.tonalFill
+import com.dzshzx.zeta.ui.markdown.FileLinkBase
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
-import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
+import com.dzshzx.zeta.ui.markdown.LocalArtifactImageVersions
+import com.dzshzx.zeta.ui.markdown.LocalFileLinkBase
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
+import com.dzshzx.zeta.ui.markdown.highlightCodeLines
+import com.dzshzx.zeta.ui.markdown.inferCodeLanguage
+import com.dzshzx.zeta.ui.markdown.rememberSyntaxPalette
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -117,10 +136,18 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun ArtifactsScreen(conversationKey: String, onBack: () -> Unit) {
     val conversations = LocalConversations.current
+    val deviceSettings = LocalDeviceSettings.current
     val conversation = conversations.liveConversations.firstOrNull { it.key == conversationKey }
+    val backend = conversation?.backend.orEmpty()
+    val hostHome = deviceSettings.home(backend).orEmpty()
+    val linkBase =
+        remember(conversation?.cwd, hostHome) {
+            FileLinkBase(conversation?.cwd.orEmpty(), hostHome)
+        }
     androidx.compose.runtime.key(conversationKey) {
         CompositionLocalProvider(
-            LocalBackend provides (conversation?.backend.orEmpty()),
+            LocalBackend provides backend,
+            LocalFileLinkBase provides linkBase,
             LocalImageContext provides remember(conversation) { ImageLoadContext(conversation) },
         ) {
             ArtifactsPage(
@@ -140,15 +167,82 @@ internal fun ArtifactsPage(
     imageOf: (ArtifactInfo) -> ImageRef? = { it.image },
 ) {
     val backend = LocalBackend.current
+    val linkBase = LocalFileLinkBase.current
     val filePreview = rememberFilePreviewHost(backend)
     val groups = remember(artifacts, imageOf) { groupArtifacts(artifacts, imageOf) }
     var viewingImage by remember { mutableStateOf<Int?>(null) }
     var openDocument by remember { mutableStateOf<ArtifactInfo?>(null) }
 
-    CompositionLocalProvider(
-        LocalFilePreviewHost provides filePreview,
-        LocalOpenFileLink provides filePreview::openFileLink,
-    ) {
+    fun openArtifactEntry(file: ArtifactInfo) {
+        when (val action = classifyFileClickAction(file.kind, file.size)) {
+            FileOpenAction.Html ->
+                filePreview.openHtml(
+                    HtmlPreviewTarget(
+                        title = file.preview.ifBlank { file.name },
+                        backend = backend,
+                        path = file.path,
+                        size = file.size,
+                        fallbackReadText = {
+                            read(file.name)?.takeUnless { it.truncated }?.content
+                        },
+                    ),
+                )
+            FileOpenAction.Pdf ->
+                filePreview.openPdf(
+                    PdfPreviewTarget(
+                        title = file.name,
+                        backend = backend,
+                        path = file.path,
+                        size = file.size,
+                    ),
+                )
+            FileOpenAction.Csv ->
+                filePreview.openCsv(
+                    CsvPreviewTarget(
+                        title = file.name,
+                        backend = backend,
+                        path = file.path,
+                        size = file.size,
+                        mime = FileExport.normalizeMimeType(null, file.name),
+                        fallbackReadText = { read(file.name)?.content },
+                    ),
+                )
+            FileOpenAction.Archive ->
+                filePreview.openArchive(
+                    ArchivePreviewTarget(
+                        title = file.name,
+                        backend = backend,
+                        path = file.path,
+                        size = file.size,
+                        mime = FileExport.normalizeMimeType(null, file.name),
+                    ),
+                )
+            FileOpenAction.Audio,
+            FileOpenAction.Video ->
+                filePreview.openMedia(
+                    MediaPreviewTarget(
+                        title = file.name,
+                        backend = backend,
+                        path = file.path,
+                        isVideo = action == FileOpenAction.Video,
+                        size = file.size,
+                        mime = FileExport.normalizeMimeType(null, file.name),
+                    ),
+                )
+            is FileOpenAction.ConfirmDownload ->
+                filePreview.promptDownload(
+                    backend = backend,
+                    path = file.path,
+                    name = file.name,
+                    size = file.size,
+                    mime = FileExport.normalizeMimeType(null, file.name),
+                    tooLargeForPreview = action.tooLargeForPreview,
+                )
+            else -> openDocument = file
+        }
+    }
+
+    ProvideFilePreviewMarkdownLocals(filePreview = filePreview, linkBase = linkBase) {
         MiuixPage(
             title = Strings.chatArtifactsTitle(),
             onBack = onBack,
@@ -172,62 +266,11 @@ internal fun ArtifactsPage(
                 }
             }
             items(groups.documents, key = { doc -> "doc:${doc.name}" }) { doc ->
-                ArtifactDocumentCard(
-                    doc,
-                    onOpen = {
-                        when (val action = classifyFileClickAction(doc.kind, doc.size)) {
-                            FileOpenAction.Html ->
-                                filePreview.openHtml(
-                                    HtmlPreviewTarget(
-                                        title = doc.preview.ifBlank { doc.name },
-                                        backend = backend,
-                                        path = doc.path,
-                                        size = doc.size,
-                                        fallbackReadText = {
-                                            read(doc.name)?.takeUnless { it.truncated }?.content
-                                        },
-                                    ),
-                                )
-                            FileOpenAction.Pdf ->
-                                filePreview.openPdf(
-                                    PdfPreviewTarget(
-                                        title = doc.name,
-                                        backend = backend,
-                                        path = doc.path,
-                                        size = doc.size,
-                                    ),
-                                )
-                            is FileOpenAction.ConfirmDownload ->
-                                filePreview.promptDownload(
-                                    backend = backend,
-                                    path = doc.path,
-                                    name = doc.name,
-                                    size = doc.size,
-                                    mime =
-                                        if (doc.kind == ArtifactKind.HTML) "text/html"
-                                        else "application/pdf",
-                                    tooLargeForPreview = action.tooLargeForPreview,
-                                )
-                            else -> openDocument = doc
-                        }
-                    },
-                )
+                ArtifactDocumentCard(doc, onOpen = { openArtifactEntry(doc) })
             }
             if (groups.others.isNotEmpty()) {
                 item(key = "others") {
-                    ArtifactOtherFiles(
-                        groups.others,
-                        onDownload = { file ->
-                            filePreview.promptDownload(
-                                backend = backend,
-                                path = file.path,
-                                name = file.name,
-                                size = file.size,
-                                mime = FileExport.normalizeMimeType(null, file.name),
-                                tooLargeForPreview = false,
-                            )
-                        },
-                    )
+                    ArtifactOtherFiles(groups.others, onDownload = ::openArtifactEntry)
                 }
             }
         }
@@ -457,6 +500,10 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
                 when (item.kind) {
                     ArtifactKind.HTML -> Strings.filePreviewHtmlBadge()
                     ArtifactKind.PDF -> Strings.filePreviewPdfBadge()
+                    ArtifactKind.CSV -> Strings.filePreviewCsvBadge()
+                    ArtifactKind.ARCHIVE -> Strings.filePreviewArchiveBadge()
+                    ArtifactKind.AUDIO -> Strings.filePreviewAudioBadge()
+                    ArtifactKind.VIDEO -> Strings.filePreviewVideoBadge()
                     else -> null
                 }
             Row(
@@ -623,7 +670,13 @@ internal data class RemoteDocumentTarget(
     val size: Long = 0L,
     val kind: String = ArtifactKind.TEXT,
     val mime: String = "",
-)
+    val startLine: Int? = null,
+    val endLine: Int? = null,
+    val localFile: File? = null,
+) {
+    val highlightLines: IntRange?
+        get() = startLine?.let { s -> s..(endLine?.coerceAtLeast(s) ?: s) }
+}
 
 private sealed interface DocumentState {
     data object Loading : DocumentState
@@ -632,7 +685,7 @@ private sealed interface DocumentState {
 
     data class Binary(val size: Long) : DocumentState
 
-    /** [lines] 是纯文字时按块切好的正文；Markdown 用 [content] 整篇交给渲染器。 */
+    /** [lines] 是纯文字按行切分的列表；Markdown 用 [content] 整篇交给渲染器。 */
     class Ready(
         val content: ArtifactContent,
         val lines: List<String>,
@@ -640,17 +693,11 @@ private sealed interface DocumentState {
     ) : DocumentState
 }
 
-private const val TEXT_CHUNK_LINES = 40
-
-internal fun textChunks(text: String): List<String> =
-    text.lineSequence().chunked(TEXT_CHUNK_LINES) { it.joinToString("\n") }.toList()
-
 private fun loadDocument(read: (String) -> ArtifactContent?, name: String): DocumentState {
     val content =
         runCatching { read(name) }.getOrNull()
             ?: return DocumentState.Failed(Strings.chatArtifactLoadFailed())
-    val lines =
-        if (content.kind == ArtifactKind.MARKDOWN) emptyList() else textChunks(content.content)
+    val lines = if (content.kind == ArtifactKind.MARKDOWN) emptyList() else content.content.lines()
     return DocumentState.Ready(content, lines, fromRemoteFile = false)
 }
 
@@ -658,14 +705,42 @@ private fun loadRemoteDocument(
     hub: com.dzshzx.zeta.core.hub.HubBridge?,
     target: RemoteDocumentTarget,
 ): DocumentState {
+    target.localFile
+        ?.takeIf { it.isFile }
+        ?.let { local ->
+            val read = runCatching {
+                readFileTextBounded(local)
+            }
+                .getOrElse { err ->
+                    return DocumentState.Failed(Strings.filePreviewLoadFailed(errorReason(err)))
+                }
+            val resolvedKind =
+                if (target.kind == ArtifactKind.MARKDOWN) ArtifactKind.MARKDOWN
+                else ArtifactKind.TEXT
+            val content =
+                ArtifactContent(
+                    name = target.title,
+                    path = target.path,
+                    content = read.text,
+                    truncated = read.truncated,
+                    size = read.totalBytes,
+                    kind = resolvedKind,
+                )
+            val lines =
+                if (resolvedKind == ArtifactKind.MARKDOWN && target.highlightLines == null) {
+                    emptyList()
+                } else {
+                    read.text.lines()
+                }
+            return DocumentState.Ready(content, lines, fromRemoteFile = true)
+        }
     val files =
         hub?.files
             ?: return DocumentState.Failed(Strings.filePreviewLoadFailed(Strings.sshNoResponse()))
     val remote =
         files.read(target.backend, target.path, HubFileOps.DEFAULT_TEXT_READ_BYTES).getOrElse { err
             ->
-            val reason = err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
-            return DocumentState.Failed(Strings.filePreviewLoadFailed(reason))
+            return DocumentState.Failed(Strings.filePreviewLoadFailed(errorReason(err)))
         }
     if (remote.isBinary) return DocumentState.Binary(remote.size)
     val resolvedKind =
@@ -680,7 +755,11 @@ private fun loadRemoteDocument(
             kind = resolvedKind,
         )
     val lines =
-        if (resolvedKind == ArtifactKind.MARKDOWN) emptyList() else textChunks(content.content)
+        if (resolvedKind == ArtifactKind.MARKDOWN && target.highlightLines == null) {
+            emptyList()
+        } else {
+            content.content.lines()
+        }
     return DocumentState.Ready(content, lines, fromRemoteFile = true)
 }
 
@@ -716,12 +795,18 @@ internal fun ArtifactDocumentPage(
     onBack: () -> Unit,
 ) {
     val hub = LocalHubBridge.current
-    var retryKey by remember(target.backend, target.path) { mutableIntStateOf(0) }
+    var retryKey by
+        remember(target.backend, target.path, target.localFile, target.kind, target.size) {
+            mutableIntStateOf(0)
+        }
     val state by
         produceState<DocumentState>(
             DocumentState.Loading,
             target.backend,
             target.path,
+            target.localFile,
+            target.kind,
+            target.size,
             hub,
             retryKey,
         ) {
@@ -753,6 +838,8 @@ internal fun ArtifactDocumentPage(
         docPath = target.path,
         defaultMime = defaultMime,
         state = state,
+        highlightLines = target.highlightLines,
+        localFile = target.localFile,
         onRetry = { retryKey += 1 },
         onBack = onBack,
     )
@@ -764,34 +851,40 @@ private fun ArtifactDocumentPageContent(
     docPath: String,
     defaultMime: String,
     state: DocumentState,
+    highlightLines: IntRange? = null,
+    localFile: File? = null,
     onRetry: () -> Unit,
     onBack: () -> Unit,
 ) {
     val backend = LocalBackend.current
     val exporter =
         rememberOptionalFileExporter()?.takeUnless {
-            docPath.isEmpty() && (state as? DocumentState.Ready)?.content?.truncated == true
+            docPath.isEmpty() &&
+                localFile == null &&
+                (state as? DocumentState.Ready)?.content?.truncated == true
         }
     val filePreview = LocalFilePreviewHost.current
     val ready = state as? DocumentState.Ready
     val wrapLines = LocalWrapLines.current
     val setWrapLines = LocalSetWrapLines.current
     val listState = rememberLazyListState()
-    val verticalScrollState = rememberScrollState()
     val horizontalScrollState = rememberScrollState()
-    val usesLazyList = ready?.content?.kind == ArtifactKind.MARKDOWN || wrapLines
     val scrolled by
-        remember(ready, usesLazyList, listState, verticalScrollState) {
-            derivedStateOf {
-                when {
-                    ready == null -> false
-                    usesLazyList -> listState.canScrollBackward
-                    else -> verticalScrollState.value > 0
-                }
+        remember(ready, listState) {
+            derivedStateOf { ready != null && listState.canScrollBackward }
+        }
+    val subtitle =
+        remember(highlightLines) {
+            when {
+                highlightLines == null -> ""
+                highlightLines.first == highlightLines.last ->
+                    Strings.filePreviewLineSingle(highlightLines.first)
+                else -> Strings.filePreviewLineRange(highlightLines.first, highlightLines.last)
             }
         }
     MiuixPageScaffold(
         title = title,
+        subtitle = subtitle,
         onBack = onBack,
         isContentScrolled = scrolled,
         actions = {
@@ -803,25 +896,15 @@ private fun ArtifactDocumentPageContent(
                 copyPath(docPath)
                 if (text != null) wrapToggle(wrapLines) { setWrapLines(!wrapLines) }
                 if (text != null && exporter != null) {
-                    export(
-                        onSaveLocal = {
-                            if (docPath.isNotEmpty())
-                                exporter.saveRemoteFile(backend, docPath, exportName, exportMime)
-                            else
-                                exporter.withDocumentFile(backend, docPath, exportName, text) {
-                                    exporter.saveLocalFile(it, exportName, exportMime)
-                                }
-                        },
-                        onOpenOther = {
-                            exporter.withDocumentFile(backend, docPath, exportName, text) {
-                                exporter.openLocalWithOtherApp(it, exportMime)
-                            }
-                        },
-                        onShare = {
-                            exporter.withDocumentFile(backend, docPath, exportName, text) {
-                                exporter.shareLocalFile(it, exportMime, title)
-                            }
-                        },
+                    exportDocument(
+                        exporter = exporter,
+                        backend = backend,
+                        path = docPath,
+                        fileName = exportName,
+                        mime = exportMime,
+                        title = title,
+                        text = text,
+                        localFile = localFile,
                     )
                 }
             }
@@ -847,8 +930,9 @@ private fun ArtifactDocumentPageContent(
                     scope = scope,
                     wrapLines = wrapLines,
                     listState = listState,
-                    verticalScrollState = verticalScrollState,
                     horizontalScrollState = horizontalScrollState,
+                    languageHint = docPath.ifBlank { title },
+                    highlightLines = highlightLines,
                 )
         }
         if (filePreview != null && filePreview.pendingDownload != null) {
@@ -863,38 +947,67 @@ private fun ArtifactDocumentBody(
     scope: MiuixPageContentScope,
     wrapLines: Boolean,
     listState: LazyListState,
-    verticalScrollState: ScrollState,
     horizontalScrollState: ScrollState,
+    languageHint: String,
+    highlightLines: IntRange?,
 ) {
     val padding = documentPadding(scope.contentPadding)
     val truncated =
         if (!state.content.truncated) null
         else if (state.fromRemoteFile) Strings.fileReadTruncated(formatBytes(state.content.size))
         else Strings.chatArtifactTruncated(formatBytes(state.content.size))
-    if (state.content.kind == ArtifactKind.MARKDOWN) {
+    if (state.content.kind == ArtifactKind.MARKDOWN && highlightLines == null) {
+        val outerBase = LocalFileLinkBase.current
+        val docDir =
+            remember(state.content.path, outerBase.cwd) {
+                val p = state.content.path.replace('\\', '/')
+                val slash = p.lastIndexOf('/')
+                if (slash > 0) p.substring(0, slash) else outerBase.cwd
+            }
+        val mdBase = remember(docDir, outerBase.home) { FileLinkBase(docDir, outerBase.home) }
         val body =
             remember(state.content.content, truncated) {
                 if (truncated == null) state.content.content
                 else "${state.content.content}\n\n---\n\n*$truncated*"
             }
-        LazyStaticMarkdown(
-            content = body,
-            tone = MarkdownTone.Answer,
-            modifier = Modifier.miuixPageScroll(),
-            contentPadding = padding,
-            listState = listState,
-        )
+        CompositionLocalProvider(
+            LocalArtifactImageVersions provides state.content.imageVersions,
+            LocalFileLinkBase provides mdBase,
+        ) {
+            LazyStaticMarkdown(
+                content = body,
+                tone = MarkdownTone.Answer,
+                modifier = Modifier.miuixPageScroll(),
+                contentPadding = padding,
+                listState = listState,
+            )
+        }
         return
     }
+    val lines =
+        if (state.lines.isNotEmpty() || state.content.content.isEmpty()) {
+            state.lines
+        } else {
+            remember(state.content.content) { state.content.content.lines() }
+        }
+    val resolvedLanguageHint =
+        if (
+            state.content.kind == ArtifactKind.MARKDOWN && inferCodeLanguage(languageHint) == null
+        ) {
+            "markdown"
+        } else {
+            languageHint
+        }
     ArtifactPlainTextBody(
-        lines = state.lines,
+        lines = lines,
         truncated = truncated,
         scope = scope,
         padding = padding,
         wrapLines = wrapLines,
         listState = listState,
-        verticalScrollState = verticalScrollState,
         horizontalScrollState = horizontalScrollState,
+        languageHint = resolvedLanguageHint,
+        highlightLines = highlightLines,
     )
 }
 
@@ -906,56 +1019,217 @@ internal fun ArtifactPlainTextBody(
     padding: PaddingValues,
     wrapLines: Boolean,
     listState: LazyListState,
-    verticalScrollState: ScrollState,
     horizontalScrollState: ScrollState,
+    languageHint: String? = null,
+    highlightLines: IntRange? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
     val mono = styles.footnote1.mono()
-    @Composable
-    fun Chunk(text: String, note: Boolean = false) {
-        val width = if (wrapLines) Modifier.fillMaxWidth() else Modifier
-        SelectableText(
-            text = text,
-            style = if (note) styles.footnote1 else mono,
-            color = if (note) colors.onSurfaceVariantSummary else colors.onBackground,
-            softWrap = wrapLines,
-            modifier = if (note) width.padding(top = 12.dp) else width,
-        )
+    val palette = rememberSyntaxPalette()
+    val plainLines = remember(lines) { lines.map(::AnnotatedString) }
+    var highlighted by remember(lines, languageHint, palette) { mutableStateOf(plainLines) }
+    LaunchedEffect(lines, languageHint, palette) {
+        if (lines.isEmpty() || inferCodeLanguage(languageHint) == null) {
+            highlighted = plainLines
+        } else {
+            highlighted =
+                withContext(Dispatchers.Default) {
+                    highlightCodeLines(lines, languageHint, palette)
+                }
+        }
     }
+    val gutterDigits = remember(lines.size) { maxOf(lines.size.toString().length, 2) }
+    val gutterWidth = remember(gutterDigits) { (gutterDigits * 8 + 18).dp }
+    val highlightBg = colors.codeLineHighlight
+    val highlightBar = colors.codeLineHighlightBar
+    val dividerColor = colors.fill8
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val noWrapContentWidth =
+        remember(lines, mono, density, wrapLines) {
+            if (wrapLines || lines.isEmpty()) {
+                0.dp
+            } else {
+                val charWidthPx =
+                    textMeasurer
+                        .measure("M", style = mono, maxLines = 1)
+                        .size
+                        .width
+                        .coerceAtLeast(1)
+                var maxCols = 0
+                var widestByCols = ""
+                var longestByLength = ""
+                for (line in lines) {
+                    val cols = estimateVisualColumns(line)
+                    if (cols > maxCols) {
+                        maxCols = cols
+                        widestByCols = line
+                    }
+                    if (line.length > longestByLength.length) {
+                        longestByLength = line
+                    }
+                }
+                var maxPx = (maxCols * charWidthPx * 1.05f).toInt()
+                if (widestByCols.isNotEmpty()) {
+                    val measured =
+                        textMeasurer
+                            .measure(widestByCols, style = mono, softWrap = false, maxLines = 1)
+                            .size
+                            .width
+                    if (measured > maxPx) maxPx = measured
+                }
+                if (longestByLength.isNotEmpty() && longestByLength != widestByCols) {
+                    val measured =
+                        textMeasurer
+                            .measure(longestByLength, style = mono, softWrap = false, maxLines = 1)
+                            .size
+                            .width
+                    if (measured > maxPx) maxPx = measured
+                }
+                with(density) { maxPx.toDp() } + 32.dp
+            }
+        }
+
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+    LaunchedEffect(highlightLines, lines.size, viewportHeightPx) {
+        val targetLine = highlightLines?.first ?: return@LaunchedEffect
+        if (lines.isEmpty()) return@LaunchedEffect
+        val index = (targetLine - 1).coerceIn(0, lines.lastIndex)
+        val centerOffset =
+            if (viewportHeightPx > 0) -(viewportHeightPx / 3)
+            else -with(density) { 120.dp.roundToPx() }
+        listState.scrollToItem(index = index, scrollOffset = centerOffset)
+    }
+
     @Composable
-    fun Document() {
+    fun Document(contentPadding: PaddingValues) {
         ProvideSelectionScrollViewport(
-            scrollable = if (wrapLines) listState else verticalScrollState,
-            contentPadding = if (wrapLines) padding else PaddingValues(),
-            modifier = Modifier.fillMaxSize(),
+            scrollable = listState,
+            contentPadding = contentPadding,
+            modifier = Modifier.fillMaxSize().onSizeChanged { viewportHeightPx = it.height },
         ) {
             TextSelectionContainer(Modifier.fillMaxSize(), scrollsInternally = true) {
-                if (wrapLines) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.miuixPageScroll(),
-                        contentPadding = padding,
-                    ) {
-                        items(lines) { Chunk(it) }
-                        if (truncated != null)
-                            item(key = "truncated") { Chunk(truncated, note = true) }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().miuixPageScroll(),
+                    contentPadding = contentPadding,
+                ) {
+                    itemsIndexed(highlighted, key = { idx, _ -> idx }) { idx, annotatedLine ->
+                        val lineNo = idx + 1
+                        val isTarget = highlightLines != null && lineNo in highlightLines
+                        Row(
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .then(
+                                        if (isTarget) {
+                                            Modifier.background(highlightBg).drawBehind {
+                                                drawRect(
+                                                    color = highlightBar,
+                                                    topLeft = Offset.Zero,
+                                                    size = Size(3.dp.toPx(), size.height),
+                                                )
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .padding(vertical = 1.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            DisableSelection {
+                                Text(
+                                    text = lineNo.toString(),
+                                    style = mono,
+                                    color =
+                                        if (isTarget) colors.primary
+                                        else colors.onBackgroundVariant,
+                                    textAlign = TextAlign.End,
+                                    maxLines = 1,
+                                    modifier =
+                                        Modifier.width(gutterWidth)
+                                            .drawBehind {
+                                                val x = size.width - 0.5.dp.toPx()
+                                                drawLine(
+                                                    color = dividerColor,
+                                                    start = Offset(x, 0f),
+                                                    end = Offset(x, size.height),
+                                                    strokeWidth = 0.5.dp.toPx(),
+                                                )
+                                            }
+                                            .padding(end = 8.dp),
+                                )
+                            }
+                            if (wrapLines) {
+                                SelectableText(
+                                    text = annotatedLine,
+                                    style = mono,
+                                    color = colors.onBackground,
+                                    softWrap = true,
+                                    modifier =
+                                        Modifier.weight(1f).padding(start = 10.dp, end = 8.dp),
+                                )
+                            } else {
+                                // 每行共享相同内容宽度，避免短行覆写 horizontalScrollState.maxValue 导致横向滚动回弹归零。
+                                Box(
+                                    modifier =
+                                        Modifier.weight(1f).horizontalScroll(horizontalScrollState),
+                                ) {
+                                    SelectableText(
+                                        text = annotatedLine,
+                                        style = mono,
+                                        color = colors.onBackground,
+                                        softWrap = false,
+                                        modifier =
+                                            Modifier.width(noWrapContentWidth)
+                                                .padding(start = 10.dp, end = 12.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
-                } else {
-                    Column(
-                        Modifier.fillMaxSize()
-                            .verticalScroll(verticalScrollState)
-                            .horizontalScroll(horizontalScrollState)
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                    ) {
-                        lines.forEach { Chunk(it) }
-                        if (truncated != null) Chunk(truncated, note = true)
+                    if (truncated != null) {
+                        item(key = "truncated") {
+                            SelectableText(
+                                text = truncated,
+                                style = styles.footnote1,
+                                color = colors.onSurfaceVariantSummary,
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                            )
+                        }
                     }
                 }
             }
         }
     }
-    if (wrapLines) Document() else NoWrapDocumentFrame(scope) { Document() }
+
+    if (wrapLines) {
+        val edgePadding =
+            PaddingValues(
+                top = padding.calculateTopPadding(),
+                bottom = padding.calculateBottomPadding(),
+            )
+        Document(edgePadding)
+    } else {
+        NoWrapDocumentFrame(scope) {
+            Document(PaddingValues(vertical = 10.dp))
+        }
+    }
+}
+
+private fun estimateVisualColumns(line: String): Int {
+    var cols = 0
+    for (ch in line) {
+        cols +=
+            when {
+                ch == '\t' -> 8
+                ch.code > 0x7F -> 2
+                else -> 1
+            }
+    }
+    return cols
 }
 
 @Composable

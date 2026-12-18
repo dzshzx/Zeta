@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.app.FileExporter
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -16,6 +17,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import java.io.File
 
 /** 预览页按当前内容和文件可用性排列操作。没有可用操作时不显示「更多」。 */
 @Composable
@@ -65,6 +67,42 @@ internal class FilePreviewMenuScope(
         items += MenuItem(Strings.fileSaveToDevice(), MiuixSymbolIcons.Download, onSaveLocal)
         items += MenuItem(Strings.fileOpenWithOtherApp(), openIcon, onOpenOther)
         items += MenuItem(Strings.chatShare(), MiuixSymbolIcons.Share, onShare)
+    }
+
+    /** 统一处理「保存到本地 / 其他应用打开 / 分享」的三路文件来源分派（本地缓存 > 远端文件 > 内存文本）。 */
+    fun exportDocument(
+        exporter: FileExporter,
+        backend: String,
+        path: String,
+        fileName: String,
+        mime: String,
+        title: String,
+        text: String,
+        localFile: File? = null,
+    ) {
+        export(
+            onSaveLocal = {
+                val existing = localFile?.takeIf { it.isFile }
+                when {
+                    existing != null -> exporter.saveLocalFile(existing, fileName, mime)
+                    path.isNotEmpty() -> exporter.saveRemoteFile(backend, path, fileName, mime)
+                    else ->
+                        exporter.withDocumentFile(backend, path, fileName, text) {
+                            exporter.saveLocalFile(it, fileName, mime)
+                        }
+                }
+            },
+            onOpenOther = {
+                exporter.withDocumentFile(backend, path, fileName, text, localFile) {
+                    exporter.openLocalWithOtherApp(it, mime, title)
+                }
+            },
+            onShare = {
+                exporter.withDocumentFile(backend, path, fileName, text, localFile) {
+                    exporter.shareLocalFile(it, mime, title)
+                }
+            },
+        )
     }
 }
 

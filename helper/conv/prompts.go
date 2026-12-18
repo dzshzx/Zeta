@@ -29,6 +29,16 @@ func (c *Conversation) enqueuePrompt(p *prompt.Prompt) {
 	if p.AgentID != "" && p.AgentLabel == "" {
 		p.AgentLabel, p.AgentLabelCode = c.subagentLabel(p.AgentID)
 	}
+	if p.IsPlan && p.RenderedPlan == "" && len(p.Input) > 0 {
+		var in struct {
+			Plan string `json:"plan"`
+		}
+		if json.Unmarshal(p.Input, &in) == nil && in.Plan != "" {
+			if rewritten := sessionproto.RewriteFileLinks(in.Plan, c.cwd, c.deps.Store.Home); rewritten != in.Plan {
+				p.RenderedPlan = rewritten
+			}
+		}
+	}
 	// 同步请求会阻塞工具，始终排在可以稍后回答的问题之前。
 	at := len(c.prompts)
 	if !p.AsyncQuestion {

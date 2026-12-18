@@ -38,9 +38,10 @@ type fakePreviewWebView struct {
 	reloaded  int
 	destroyed int
 
-	willNav  func(*mygo.NavigateEvent)
-	winOpen  func(mygo.WindowOpenRequest) *mygo.WindowOptions
-	failLoad func(*mygo.LoadError)
+	willNav    func(*mygo.NavigateEvent)
+	winOpen    func(mygo.WindowOpenRequest) *mygo.WindowOptions
+	finishLoad func()
+	failLoad   func(*mygo.LoadError)
 }
 
 func (f *fakePreviewWebView) callerPage() *mygo.Page { return &f.page }
@@ -81,6 +82,17 @@ func (f *fakePreviewWebView) SetWindowOpenHandler(fn func(req mygo.WindowOpenReq
 	f.mu.Lock()
 	f.winOpen = fn
 	f.mu.Unlock()
+}
+
+func (f *fakePreviewWebView) OnDidFinishLoad(fn func()) func() {
+	f.mu.Lock()
+	f.finishLoad = fn
+	f.mu.Unlock()
+	return func() {
+		f.mu.Lock()
+		f.finishLoad = nil
+		f.mu.Unlock()
+	}
 }
 
 func (f *fakePreviewWebView) OnDidFailLoad(fn func(err *mygo.LoadError)) func() {
@@ -246,8 +258,16 @@ func TestPreviewHTMLAssetsAndCSP(t *testing.T) {
 	if !strings.Contains(csp, "'self'") || !strings.Contains(csp, "data:") || !strings.Contains(csp, "blob:") {
 		t.Fatalf("严格 CSP 缺少允许策略：%q", csp)
 	}
-	if strings.Contains(csp, "http:") || strings.Contains(csp, "https:") {
-		t.Fatalf("严格 CSP 不得放行 http:/https:：%q", csp)
+	if strings.Contains(csp, " http:") || strings.Contains(csp, " https: ") {
+		t.Fatalf("默认严格 CSP 不得放行通配 http:/https:：%q", csp)
+	}
+	for _, host := range []string{"https://cdn.jsdelivr.net", "https://cdnjs.cloudflare.com", "https://unpkg.com", "https://www.gstatic.com", "https://fonts.googleapis.com", "https://fonts.gstatic.com"} {
+		if !strings.Contains(csp, host) {
+			t.Fatalf("默认严格 CSP 应放行白名单 CDN %s：%q", host, csp)
+		}
+	}
+	if !strings.Contains(csp, "connect-src 'self' data: blob:;") {
+		t.Fatalf("默认严格 CSP 的 connect-src 不得放行外网：%q", csp)
 	}
 	if hdr.Get("Cache-Control") != "no-store" || hdr.Get("X-Content-Type-Options") != "nosniff" || hdr.Get("Referrer-Policy") != "no-referrer" {
 		t.Fatal("预览页缺少保护响应头", hdr)
@@ -312,8 +332,8 @@ func TestPreviewHTMLAssetsAndCSP(t *testing.T) {
 	}
 	sess.setAllowExternal(false)
 	_, hdr, _ = getPreview(t, sess, "")
-	if strings.Contains(hdr.Get("Content-Security-Policy"), "http:") || strings.Contains(hdr.Get("Content-Security-Policy"), "https:") {
-		t.Fatalf("关掉开关后应恢复严格 CSP：%q", hdr.Get("Content-Security-Policy"))
+	if hdr.Get("Content-Security-Policy") != strictHTMLCSP {
+		t.Fatalf("关掉开关后应恢复默认严格 CSP：%q", hdr.Get("Content-Security-Policy"))
 	}
 }
 
@@ -614,7 +634,7 @@ func TestFileLinkRoutingAndDownloadConfirmation(t *testing.T) {
 	clickLink(t, f.tt, "archive.zip")
 	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), locales.PreviewDownloadTitle()) })
 	f.see(t, "/home/box/archive.zip", "1.02 KB")
-	f.click(t, locales.PreviewDownloadAction())
+	f.click(t, locales.PreviewSaveAs())
 	waitFor(t, f, func() bool {
 		return slices.Contains(f.tt.Texts(), locales.PreviewDownloaded(localDest))
 	})

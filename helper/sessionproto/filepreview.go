@@ -21,6 +21,26 @@ type FileStat struct {
 	Mime  string `json:"mime,omitempty"`
 }
 
+var audioMimeByExt = map[string]string{
+	".mp3":  "audio/mpeg",
+	".wav":  "audio/wav",
+	".m4a":  "audio/mp4",
+	".aac":  "audio/aac",
+	".ogg":  "audio/ogg",
+	".flac": "audio/flac",
+	".opus": "audio/opus",
+	".weba": "audio/webm",
+}
+
+var videoMimeByExt = map[string]string{
+	".mp4":  "video/mp4",
+	".webm": "video/webm",
+	".mov":  "video/quicktime",
+	".m4v":  "video/x-m4v",
+	".mkv":  "video/x-matroska",
+	".ogv":  "video/ogg",
+}
+
 // 常见交付物与 HTML 伴随静态资源的 MIME 映射。
 var mimeByExt = map[string]string{
 	".html":  "text/html; charset=utf-8",
@@ -38,6 +58,7 @@ var mimeByExt = map[string]string{
 	".md":    "text/markdown; charset=utf-8",
 	".txt":   "text/plain; charset=utf-8",
 	".csv":   "text/csv; charset=utf-8",
+	".tsv":   "text/tab-separated-values; charset=utf-8",
 	".xml":   "application/xml; charset=utf-8",
 	".woff":  "font/woff",
 	".woff2": "font/woff2",
@@ -45,30 +66,132 @@ var mimeByExt = map[string]string{
 	".otf":   "font/otf",
 	".eot":   "application/vnd.ms-fontobject",
 	".wasm":  "application/wasm",
-	".mp3":   "audio/mpeg",
-	".wav":   "audio/wav",
-	".ogg":   "audio/ogg",
-	".mp4":   "video/mp4",
-	".webm":  "video/webm",
 	".zip":   "application/zip",
+	".tar":   "application/x-tar",
+	".gz":    "application/gzip",
+	".tgz":   "application/gzip",
 	".xlsx":  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 	".xls":   "application/vnd.ms-excel",
 	".docx":  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 	".doc":   "application/msword",
 	".pptx":  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 	".ppt":   "application/vnd.ms-powerpoint",
+	".apk":   "application/vnd.android.package-archive",
 }
 
-// MimeByExt 按扩展名返回常见文件的 MIME 类型；认不出时返回 application/octet-stream。
-func MimeByExt(name string) string {
-	ext := strings.ToLower(fileExtension(name))
+func mediaKindByLowerExt(ext string) (kind, mime string) {
+	if m := audioMimeByExt[ext]; m != "" {
+		return ArtifactAudio, m
+	}
+	if m := videoMimeByExt[ext]; m != "" {
+		return ArtifactVideo, m
+	}
+	return "", ""
+}
+
+// MediaKindByExt 按路径扩展名判断是否为本地音视频，返回 ArtifactAudio / ArtifactVideo 及 MIME。
+func MediaKindByExt(name string) (kind, mime string) {
+	return mediaKindByLowerExt(strings.ToLower(fileExtension(name)))
+}
+
+// ArchiveFormatByExt 按文件名扩展名返回支持的压缩包格式（"zip"、"tar.gz"、"tar"）；
+// 严格按扩展名区分，不匹配 .xlsx/.docx/.pptx/.apk/.jar 等容器格式。
+func ArchiveFormatByExt(name string) string {
+	base := name
+	if sep := max(strings.LastIndexByte(base, '/'), strings.LastIndexByte(base, '\\')); sep >= 0 {
+		base = base[sep+1:]
+	}
+	lower := strings.ToLower(base)
+	if strings.HasSuffix(lower, ".tar.gz") {
+		prefix := lower[:len(lower)-len(".tar.gz")]
+		if strings.Trim(prefix, ".") != "" {
+			return "tar.gz"
+		}
+		return ""
+	}
+	switch strings.ToLower(fileExtension(base)) {
+	case ".zip":
+		return "zip"
+	case ".tgz":
+		return "tar.gz"
+	case ".tar":
+		return "tar"
+	default:
+		return ""
+	}
+}
+
+// ArchiveMime 返回压缩包格式对应的 MIME 类型。
+func ArchiveMime(format string) string {
+	switch format {
+	case "zip":
+		return "application/zip"
+	case "tar.gz":
+		return "application/gzip"
+	case "tar":
+		return "application/x-tar"
+	default:
+		return "application/octet-stream"
+	}
+}
+
+// IsZipMagic 判断文件头是否为 ZIP 魔数（PK\x03\x04、空包 PK\x05\x06 或分卷 PK\x07\x08）。
+func IsZipMagic(head []byte) bool {
+	if len(head) < 4 || head[0] != 'P' || head[1] != 'K' {
+		return false
+	}
+	return (head[2] == 3 && head[3] == 4) || (head[2] == 5 && head[3] == 6) || (head[2] == 7 && head[3] == 8)
+}
+
+// IsGzipMagic 判断文件头是否为 Gzip 魔数（0x1f 0x8b）。
+func IsGzipMagic(head []byte) bool {
+	return len(head) >= 2 && head[0] == 0x1f && head[1] == 0x8b
+}
+
+// IsTarMagic 判断文件头是否为 POSIX ustar tar 魔数（偏移 257 为 "ustar"）。
+func IsTarMagic(head []byte) bool {
+	return len(head) >= 262 && string(head[257:262]) == "ustar"
+}
+
+// ClassifyArchive 结合扩展名与文件头魔数识别支持的压缩包格式，不匹配时返回空串。
+func ClassifyArchive(name string, head []byte) (format, mime string) {
+	format = ArchiveFormatByExt(name)
+	switch format {
+	case "zip":
+		if IsZipMagic(head) {
+			return "zip", "application/zip"
+		}
+	case "tar.gz":
+		if IsGzipMagic(head) {
+			return "tar.gz", "application/gzip"
+		}
+	case "tar":
+		if IsTarMagic(head) {
+			return "tar", "application/x-tar"
+		}
+	}
+	return "", ""
+}
+
+func mimeByLowerExt(ext string) string {
 	if m := imageMimeByExt[ext]; m != "" {
+		return m
+	}
+	if m := audioMimeByExt[ext]; m != "" {
+		return m
+	}
+	if m := videoMimeByExt[ext]; m != "" {
 		return m
 	}
 	if m := mimeByExt[ext]; m != "" {
 		return m
 	}
 	return "application/octet-stream"
+}
+
+// MimeByExt 按扩展名返回常见文件的 MIME 类型；认不出时返回 application/octet-stream。
+func MimeByExt(name string) string {
+	return mimeByLowerExt(strings.ToLower(fileExtension(name)))
 }
 
 // IsPDF 判断文件头是否为 PDF 魔数（%PDF-）。
@@ -129,16 +252,54 @@ func ImageOrSVGMime(data []byte) string {
 	return ""
 }
 
+func classifyTextExt(ext string) (kind, mime string, ok bool) {
+	switch ext {
+	case ".svg":
+		return ArtifactSVG, "image/svg+xml", true
+	case ".html", ".htm":
+		return ArtifactHTML, "text/html; charset=utf-8", true
+	case ".md", ".markdown":
+		return ArtifactMarkdown, "text/markdown; charset=utf-8", true
+	case ".csv":
+		return ArtifactCSV, "text/csv; charset=utf-8", true
+	case ".tsv":
+		return ArtifactCSV, "text/tab-separated-values; charset=utf-8", true
+	default:
+		return "", "", false
+	}
+}
+
+func classifyTextWithLowerExt(ext string, head []byte) (kind, mime string) {
+	if k, m, ok := classifyTextExt(ext); ok {
+		return k, m
+	}
+	if IsSVG(head) {
+		return ArtifactSVG, "image/svg+xml"
+	}
+	return ArtifactText, "text/plain; charset=utf-8"
+}
+
+// ClassifyTextFile 在已知内容为可读文本时，按扩展名和开头字节（如内联 SVG）判定预览种类与 MIME。
+func ClassifyTextFile(name string, head []byte) (kind, mime string) {
+	return classifyTextWithLowerExt(strings.ToLower(fileExtension(name)), head)
+}
+
 // ClassifyFile 结合文件名扩展名和开头字节（建议前 4 KiB），统一判定文件的预览种类与 MIME 类型。
 // 对话产物页与聊天 file:// 链接探测共用这一套规则。
 func ClassifyFile(name string, head []byte) (kind, mime string) {
 	ext := strings.ToLower(fileExtension(name))
 	if len(head) == 0 {
+		if k, m, ok := classifyTextExt(ext); ok {
+			return k, m
+		}
 		if ext == ".pdf" {
 			return ArtifactPDF, "application/pdf"
 		}
 		if m := imageMimeByExt[ext]; m != "" {
 			return ArtifactImage, m
+		}
+		if k, m := mediaKindByLowerExt(ext); k != "" {
+			return k, m
 		}
 	}
 
@@ -148,25 +309,51 @@ func ClassifyFile(name string, head []byte) (kind, mime string) {
 	if IsPDF(head) {
 		return ArtifactPDF, "application/pdf"
 	}
+	if format, m := ClassifyArchive(name, head); format != "" {
+		return ArtifactArchive, m
+	}
 
 	isText := utf8.Valid(head) && bytes.IndexByte(head, 0) < 0
 	if !isText {
-		return ArtifactBinary, MimeByExt(name)
+		if k, m := mediaKindByLowerExt(ext); k != "" {
+			return k, m
+		}
+		return ArtifactBinary, mimeByLowerExt(ext)
 	}
 
-	switch ext {
-	case ".svg":
-		return ArtifactSVG, "image/svg+xml"
-	case ".html", ".htm":
-		return ArtifactHTML, "text/html; charset=utf-8"
-	case ".md", ".markdown":
-		return ArtifactMarkdown, "text/markdown; charset=utf-8"
-	}
+	return classifyTextWithLowerExt(ext, head)
+}
 
-	if IsSVG(head) {
-		return ArtifactSVG, "image/svg+xml"
+// ClassifyByExt 仅按文件名扩展名估算预览种类与 MIME（供压缩包目录项预览路由使用）。
+func ClassifyByExt(name string) (kind, mime string) {
+	ext := strings.ToLower(fileExtension(name))
+	if k, m, ok := classifyTextExt(ext); ok {
+		return k, m
 	}
-	return ArtifactText, "text/plain; charset=utf-8"
+	if ext == ".pdf" {
+		return ArtifactPDF, "application/pdf"
+	}
+	if m := imageMimeByExt[ext]; m != "" {
+		return ArtifactImage, m
+	}
+	if k, m := mediaKindByLowerExt(ext); k != "" {
+		return k, m
+	}
+	if format := ArchiveFormatByExt(name); format != "" {
+		return ArtifactArchive, ArchiveMime(format)
+	}
+	m := mimeByLowerExt(ext)
+	if knownTextExts[ext] {
+		return ArtifactText, m
+	}
+	if m != "application/octet-stream" {
+		if strings.HasPrefix(m, "text/") || strings.HasPrefix(m, "application/json") ||
+			strings.HasPrefix(m, "application/javascript") || strings.HasPrefix(m, "application/xml") {
+			return ArtifactText, m
+		}
+		return ArtifactBinary, m
+	}
+	return ArtifactBinary, "application/octet-stream"
 }
 
 var htmlTitle = regexp.MustCompile(`(?is)<title(?:[\t\r\n ]+[^>]*)?>(.*?)</title>`)

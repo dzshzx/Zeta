@@ -55,6 +55,20 @@ RaTeX 0.1.16 排版公式所用的字体，随其 AAR 打包进 assets/fonts/（
 
 - `app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ZetaIcons.kt`
 
+### Mermaid
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| 13.0.0 | MIT | https://github.com/mermaid-js/mermaid |
+
+离线渲染对话与文档中的 Mermaid 图表
+
+    Copyright (c) 2014 - 2026 Knut Sveidqvist
+
+文件：
+
+- `app/src/main/assets/mermaid/mermaid.min.js`
+
 ### RaTeX 原生库里的 Rust 代码
 
 | 版本 | 许可证 | 上游 |

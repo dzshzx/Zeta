@@ -60,6 +60,12 @@ func TestNoEmbedMissingReturnsError(t *testing.T) {
 		if _, err := Read("licenses/Zeta"); err != nil {
 			t.Fatalf("embedded build should read licenses/Zeta: %v", err)
 		}
+		if data, err := Read("mermaid/mermaid.min.js"); err != nil || len(data) == 0 {
+			t.Fatalf("embedded build should read mermaid/mermaid.min.js: len=%d err=%v", len(data), err)
+		}
+		if data, err := Read("licenses/mermaid"); err != nil || len(data) == 0 {
+			t.Fatalf("embedded build should read licenses/mermaid: len=%d err=%v", len(data), err)
+		}
 		return
 	}
 	if _, err := Read("licenses/Zeta"); err == nil {

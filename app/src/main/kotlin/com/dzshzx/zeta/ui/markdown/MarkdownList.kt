@@ -221,7 +221,11 @@ internal fun firstContentKey(blocks: List<MarkdownBlock>): Int? {
                 is MarkdownAlert -> firstContentKey(block.blocks)
                 is MarkdownList -> block.items.firstOrNull()?.let { firstContentKey(it.blocks) }
                 is MarkdownTable -> block.header.firstOrNull { it.text.isNotEmpty() }?.start
-                is MarkdownRule -> null
+                is MarkdownCarousel -> block.slides.firstOrNull()?.let(::firstContentKey)
+                is MarkdownRule,
+                is MarkdownImageBlock,
+                is MarkdownMediaBlock,
+                is MarkdownEmbedBlock -> null
             }
         if (key != null) return key
     }

@@ -51,6 +51,9 @@ func (a *Page) newSubagentView(p *chatPane, toolUseID string) *subagentView {
 	v.list.OpenImages = func(list []items.Image, index int) { a.openImages(v.list, list, index) }
 	v.list.OnOpenFile = p.list.OnOpenFile
 	v.list.OnOpenFileAt = p.list.OnOpenFileAt
+	v.list.OnOpenEmbed = p.list.OnOpenEmbed
+	v.list.ResolveBase = p.list.ResolveBase
+	v.list.RenderMermaid = p.list.RenderMermaid
 	v.list.NewSVGWebView = p.list.NewSVGWebView
 	v.list.Files = a.images
 	a.wireStores(v.list, p.src.Backend, p.convID, toolUseID, paneSessionFn(p))

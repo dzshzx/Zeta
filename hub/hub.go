@@ -67,6 +67,8 @@ type Files interface {
 	RemoveUploaded(h sshlink.Host, path string)
 	// Download 把设备 h 上的普通文件 path 流式读入 dst（见 host.Devices.Download）。阻塞。
 	Download(ctx context.Context, h sshlink.Host, path, document string, dst io.Writer, limit int64, progress func(int64)) (int64, error)
+	// DownloadArchiveEntry 把设备 h 上压缩包 archive 内的常规文件条目 entry 流式解压写入 dst。阻塞。
+	DownloadArchiveEntry(ctx context.Context, h sshlink.Host, archive, entry string, dst io.Writer, limit int64, progress func(int64)) (int64, error)
 }
 
 // SSHConfig 是本机 OpenSSH 配置的可选平台扩展端口：Windows 桌面版注入 *sshlink.OpenSSH，移动端留 nil。

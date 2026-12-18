@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -32,6 +31,7 @@ type subpage struct {
 	artifacts bool
 	doc       *artifactDoc
 	web       *webPreview
+	archive   *archivePreview
 }
 
 type taskView struct {
@@ -221,26 +221,8 @@ func (a *Page) chatSubpage(p *chatPane) bool {
 			a.agentTreePage(p, top.agentTree)
 		case top.workflow != nil:
 			a.workflowPage(p, top.workflow)
-		case top.doc != nil:
-			d := top.doc
-			type docState struct {
-				content      *coreapi.ArtifactContent
-				failed       error
-				saving, wrap bool
-			}
-			ui.DynamicOn(viewstate.Bind(func() docState { return docState{d.content, d.failed, d.saving, a.wrapLines()} }), func(docState) { a.artifactDocPage(p, d) })
-		case top.web != nil:
-			w := top.web
-			type webState struct {
-				mode                             int
-				loading, busy, unavailable, wrap bool
-				failed, webErr                   error
-				rawSize                          int
-				sess                             *previewSession
-			}
-			ui.DynamicOn(viewstate.Bind(func() webState {
-				return webState{w.mode, w.loading, w.busy, w.unavail, a.wrapLines(), w.failed, w.webErr, len(w.raw), w.sess}
-			}), func(webState) { a.webPreviewPage(p, w) })
+		case top.doc != nil || top.web != nil || top.archive != nil:
+			a.fileSubpageBody(p, func() subpage { return top })
 		case top.artifacts:
 			a.artifactsPage(p)
 		default:

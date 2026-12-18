@@ -65,7 +65,7 @@ func (r *ArtifactReader) head(path, name string, info os.FileInfo) artifactHead 
 	head := readHead(path)
 	h := artifactHead{size: info.Size(), modTime: info.ModTime(), kind: artifactKind(name, head)}
 	switch h.kind {
-	case sessionproto.ArtifactMarkdown, sessionproto.ArtifactText:
+	case sessionproto.ArtifactMarkdown, sessionproto.ArtifactText, sessionproto.ArtifactCSV:
 		h.preview = artifactPreview(head)
 	case sessionproto.ArtifactHTML:
 		h.preview = sessionproto.ExtractHTMLTitle(head)
@@ -125,9 +125,15 @@ func (r *ArtifactReader) List(agyDir, sessionID string) []ArtifactInfo {
 }
 
 // ReadArtifact 读取单份文字或 HTML 产物，拒绝路径穿越与指向 brain/<sessionID> 之外的符号链接，
-// Markdown/纯文本最多读取 512 KiB，HTML 最多读取 4 MiB（截在完整的字上）。
-// 图片、SVG、PDF 和认不出的二进制只给种类和大小，不带正文：图片/SVG 按 ArtifactInfo.Image 另取，PDF 与大文件按 Path 流式下载。
+// Markdown/纯文本/CSV 最多读取 512 KiB，HTML 最多读取 4 MiB（截在完整的字上）。
+// 图片、SVG、PDF、音视频、压缩包和认不出的二进制只给种类和大小，不带正文：图片/SVG 按 ArtifactInfo.Image 另取，其余按 Path 流式下载。
 func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
+	return ReadArtifactWithContext(agyDir, sessionID, name, "", "")
+}
+
+// ReadArtifactWithContext 同 ReadArtifact，并为 Markdown 产物结合产物目录、对话 cwd 与 home 改写本地文件链接、
+// 嵌入式本地图片（光栅与 SVG）及交互小网页标记，同时在 ImageVersions 中填入本地图片的磁盘版本串。
+func ReadArtifactWithContext(agyDir, sessionID, name, cwd, home string) (ArtifactContent, error) {
 	target, info, err := artifactFile(agyDir, sessionID, name)
 	if err != nil {
 		return ArtifactContent{}, err
@@ -147,7 +153,7 @@ func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
 	out := ArtifactContent{Name: name, Path: target, Kind: kind, Summary: strings.TrimSpace(meta.Summary), Size: info.Size()}
 	var limit int64
 	switch kind {
-	case sessionproto.ArtifactMarkdown, sessionproto.ArtifactText:
+	case sessionproto.ArtifactMarkdown, sessionproto.ArtifactText, sessionproto.ArtifactCSV:
 		limit = maxArtifactBytes
 	case sessionproto.ArtifactHTML:
 		limit = maxArtifactHTMLBytes
@@ -163,6 +169,17 @@ func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
 		buf = fsutil.TrimPartialRune(buf[:limit])
 	}
 	out.Content, out.Truncated = strings.ToValidUTF8(string(buf), "\uFFFD"), truncated
+	if kind == sessionproto.ArtifactMarkdown {
+		artifactDir := filepath.Dir(target)
+		stat := func(p string) (bool, string) {
+			st := fsutil.StatFile(p)
+			if !st.Exists || !st.Regular {
+				return false, ""
+			}
+			return true, sessionproto.FormatFileVersion(st.MtimeNs, st.Size)
+		}
+		out.Content, out.ImageVersions = sessionproto.RewriteArtifactMarkdown(out.Content, artifactDir, cwd, home, stat)
+	}
 	return out, nil
 }
 
@@ -226,7 +243,7 @@ func artifactGroup(a ArtifactInfo) string {
 	case (a.Kind == sessionproto.ArtifactImage || a.Kind == sessionproto.ArtifactSVG) && a.Image != nil:
 		return sessionproto.ArtifactGroupImage
 	case a.Kind == sessionproto.ArtifactMarkdown || a.Kind == sessionproto.ArtifactText ||
-		a.Kind == sessionproto.ArtifactHTML || a.Kind == sessionproto.ArtifactPDF:
+		a.Kind == sessionproto.ArtifactCSV || a.Kind == sessionproto.ArtifactHTML || a.Kind == sessionproto.ArtifactPDF:
 		return sessionproto.ArtifactGroupDocument
 	}
 	return sessionproto.ArtifactGroupOther

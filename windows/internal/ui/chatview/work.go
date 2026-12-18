@@ -750,7 +750,7 @@ func stepBody(s items.Step, locale string) string {
 func (ch *Chat) stepDetailView(s items.Step, detail string) {
 	if s.Kind == items.Thinking {
 		ch.SelectableContent(func() ui.Element {
-			return markdown.View(mathtex.Source(detail), &ch.thinking).Style(style.Width(style.Fill))
+			return markdown.View(mathtex.Source(ch.prepareDisplay(detail, false)), &ch.thinking).Style(style.Width(style.Fill))
 		})
 		return
 	}

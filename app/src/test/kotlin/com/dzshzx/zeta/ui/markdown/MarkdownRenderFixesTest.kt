@@ -277,7 +277,7 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
                     outerOpened += uri
                 }
             }
-        val filesOpened = ArrayList<String>()
+        val filesOpened = ArrayList<com.dzshzx.zeta.core.FileLinkTarget>()
         val handler =
             MarkdownUriHandler(
                 outer,
@@ -288,7 +288,14 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         handler.openUri("conversation://11112222-aaaa-bbbb-cccc-1234567890ab")
         handler.openUri("conversation://bad")
         handler.openUri("file:///workspace/sample%20image.png")
-        assertEquals(listOf("/workspace/sample image.png"), filesOpened)
+        handler.openUri("file:///workspace/main.go#L10-L20")
+        assertEquals(
+            listOf(
+                com.dzshzx.zeta.core.FileLinkTarget("/workspace/sample image.png"),
+                com.dzshzx.zeta.core.FileLinkTarget("/workspace/main.go", 10, 20),
+            ),
+            filesOpened,
+        )
         assertEquals(listOf("11112222-aaaa-bbbb-cccc-1234567890ab"), convOpened)
         assertEquals(emptyList<String>(), outerOpened)
     }

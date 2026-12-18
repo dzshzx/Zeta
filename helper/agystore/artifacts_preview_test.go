@@ -76,3 +76,68 @@ func TestArtifactsHTMLPDFSVG(t *testing.T) {
 		t.Fatalf("svg payload mismatch: %q, %v", string(decoded), err)
 	}
 }
+
+func TestReadArtifactMarkdownRewritesLinksAndImageVersionsAndCSV(t *testing.T) {
+	agyDir := t.TempDir()
+	cwd := t.TempDir()
+	sid := "22222222-2222-2222-2222-222222222222"
+	brain := filepath.Join(agyDir, "brain", sid)
+	if err := os.MkdirAll(brain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(brain, "diag.svg"), []byte("<svg></svg>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cwd, "shot.png"), []byte("\x89PNG\r\n\x1a\nxxxx"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(brain, "table.csv"), []byte("k,v\na,1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	md := "# 报告\n![图](diag.svg)\n![截图](shot.png)\n详见 `src/app.go:18` 与 [源码](src/main.go:10-20)"
+	if err := os.WriteFile(filepath.Join(brain, "report.md"), []byte(md), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var reader ArtifactReader
+	byName := map[string]ArtifactInfo{}
+	for _, a := range reader.List(agyDir, sid) {
+		byName[a.Name] = a
+	}
+	if byName["table.csv"].Kind != sessionproto.ArtifactCSV || byName["table.csv"].Group != sessionproto.ArtifactGroupDocument {
+		t.Fatalf("unexpected csv artifact: %+v", byName["table.csv"])
+	}
+	csvContent, err := ReadArtifactWithContext(agyDir, sid, "table.csv", cwd, "")
+	if err != nil || csvContent.Kind != sessionproto.ArtifactCSV || csvContent.Content != "k,v\na,1\n" {
+		t.Fatalf("ReadArtifact(csv) = %+v, %v", csvContent, err)
+	}
+
+	mdContent, err := ReadArtifactWithContext(agyDir, sid, "report.md", cwd, "")
+	if err != nil {
+		t.Fatalf("ReadArtifactWithContext(md): %v", err)
+	}
+	realBrain, _ := filepath.EvalSymlinks(brain)
+	wantSVG := filepath.Join(realBrain, "diag.svg")
+	wantPNG := filepath.Join(cwd, "shot.png")
+	if mdContent.ImageVersions[wantSVG] == "" || mdContent.ImageVersions[wantPNG] == "" {
+		t.Fatalf("missing image versions: %+v", mdContent.ImageVersions)
+	}
+	if wantSub := "![图](file://" + wantSVG + ")"; !containsString(mdContent.Content, wantSub) {
+		t.Fatalf("missing rewritten brain svg %q in %q", wantSub, mdContent.Content)
+	}
+	if wantSub := "[`src/app.go:18`](file://" + cwd + "/src/app.go#L18)"; !containsString(mdContent.Content, wantSub) {
+		t.Fatalf("missing rewritten backtick link %q in %q", wantSub, mdContent.Content)
+	}
+	if wantSub := "[源码](file://" + cwd + "/src/main.go#L10-L20)"; !containsString(mdContent.Content, wantSub) {
+		t.Fatalf("missing rewritten range link %q in %q", wantSub, mdContent.Content)
+	}
+}
+
+func containsString(s, sub string) bool {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
+}

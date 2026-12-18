@@ -24,11 +24,13 @@ internal constructor(
 class StreamingGfmParserSession {
     private var previousStarts = IntArrayList()
     private var previousEnds = IntArrayList()
+    private var previousGroups = ArrayList<List<MarkdownBlock>>()
     private var previousBlocks = ArrayList<MarkdownBlock>()
     private var previousSource = ""
     private var plainTail = false
     private var previousStyle: MarkdownInlineStyle? = null
     private var previousLinks: Map<String, String> = emptyMap()
+    private var previousOpenFence = -1
 
     fun parse(
         source: String,
@@ -74,32 +76,43 @@ class StreamingGfmParserSession {
         val root = parser.parse(MarkdownElementTypes.MARKDOWN_FILE, text, parseInlines = false)
         val links = if (isComplete) collectLinkDefinitions(root, original) else emptyMap()
         val reusable = style == previousStyle && links == previousLinks
+        val currentOpenFence = projection?.openFence ?: -1
         val builder =
             DocumentBuilder(
                 InlineContext(original, style, if (isComplete) links else null),
                 parser,
                 text,
+                openFenceOffset = currentOpenFence,
             )
         val starts = IntArrayList()
         val ends = IntArrayList()
+        val groups = ArrayList<List<MarkdownBlock>>()
         val blocks = ArrayList<MarkdownBlock>()
         var k = 0
         for (node in root.children) {
             val start = node.startOffset
             val end = node.endOffset
             while (k < previousStarts.size && previousStarts[k] < start) k++
+            val fenceStateUnchanged = (previousOpenFence == start) == (currentOpenFence == start)
             val old =
-                if (reusable && k < previousStarts.size && sameSlice(k, original, start, end)) {
-                    previousBlocks[k]
+                if (
+                    reusable &&
+                        fenceStateUnchanged &&
+                        k < previousStarts.size &&
+                        sameSlice(k, original, start, end)
+                ) {
+                    previousGroups[k]
                 } else {
                     null
                 }
-            val block = old ?: builder.block(node) ?: continue
+            val emitted = old ?: builder.blockNodes(node)
+            if (emitted.isEmpty()) continue
             starts.add(start)
             ends.add(end)
-            blocks += block
+            groups += emitted
+            blocks += emitted
         }
-        remember(starts, ends, blocks, original)
+        remember(starts, ends, groups, blocks, original, currentOpenFence)
         previousStyle = style
         previousLinks = links
         return MarkdownDocument(blocks)
@@ -107,10 +120,13 @@ class StreamingGfmParserSession {
 
     /** 尾段仍是单行普通文字，或还在同一顶格代码围栏里时，前面已排好的块和行内样式都不需要重算。 */
     private fun extendTail(original: String, projection: StreamingEnd): MarkdownDocument? {
+        val groupIdx = previousGroups.lastIndex
+        if (groupIdx < 0 || previousEnds[groupIdx] != previousSource.length) return null
+        val lastGroup = previousGroups[groupIdx]
+        if (lastGroup.size != 1) return null
         val index = previousBlocks.lastIndex
-        if (index < 0 || previousEnds[index] != previousSource.length) return null
-        val last = previousBlocks[index]
-        val start = previousStarts[index]
+        val last = lastGroup[0]
+        val start = previousStarts[groupIdx]
         val next =
             when (last) {
                 is MarkdownParagraph -> {
@@ -135,6 +151,7 @@ class StreamingGfmParserSession {
                     )
                 }
                 is MarkdownCodeBlock -> {
+                    if (last.language.equals("carousel", ignoreCase = true)) return null
                     if (projection.openFence != start || original[start] !in "`~") return null
                     val body = original.indexOf('\n', start) + 1
                     if (body == 0 || !original.regionMatches(0, previousSource, 0, body))
@@ -144,13 +161,20 @@ class StreamingGfmParserSession {
                     val end = original.lastIndexOf('\n').coerceAtLeast(body)
                     val marker = original.substring(start, start + 3)
                     if (original.indexOf(marker, body) < end) return null
-                    MarkdownCodeBlock(start, last.language, original.substring(body, end))
+                    MarkdownCodeBlock(
+                        start,
+                        last.language,
+                        original.substring(body, end),
+                        closed = false,
+                    )
                 }
                 else -> return null
             }
-        previousEnds[index] = original.length
+        previousEnds[groupIdx] = original.length
         plainTail = next is MarkdownParagraph
         previousSource = original
+        previousOpenFence = projection.openFence
+        previousGroups = ArrayList(previousGroups).also { it[groupIdx] = listOf(next) }
         previousBlocks = ArrayList(previousBlocks).also { it[index] = next }
         return MarkdownDocument(previousBlocks)
     }
@@ -184,18 +208,22 @@ class StreamingGfmParserSession {
     private fun remember(
         starts: IntArrayList,
         ends: IntArrayList,
+        groups: ArrayList<List<MarkdownBlock>>,
         blocks: ArrayList<MarkdownBlock>,
         source: String,
+        openFence: Int,
     ) {
         previousStarts = starts
         previousEnds = ends
+        previousGroups = groups
         previousBlocks = blocks
         previousSource = source
+        previousOpenFence = openFence
         plainTail = false
     }
 
     private fun fallback(source: String): MarkdownDocument {
-        remember(IntArrayList(), IntArrayList(), ArrayList(), "")
+        remember(IntArrayList(), IntArrayList(), ArrayList(), ArrayList(), "", -1)
         return fallbackDocument(source)
     }
 

@@ -17,9 +17,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import com.dzshzx.zeta.core.ApkOpenBlockedException
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.NoAppToOpenException
 import com.dzshzx.zeta.core.PreviewFileCache
+import com.dzshzx.zeta.core.errorReason
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
@@ -76,20 +78,72 @@ internal constructor(
         }
     }
 
-    fun openLocalWithOtherApp(file: File, mime: String?) {
-        FileExport.openWithOtherApp(context, file, mime).onFailure { err ->
+    fun openLocalWithOtherApp(file: File, mime: String?, title: String = file.name) {
+        FileExport.openWithOtherApp(context, file, mime, chooserTitle = title).onFailure { err ->
             showOpenFailureToast(context, err)
         }
     }
 
-    /** 对外授权的文件每次使用独立路径，不覆盖仍在被其他应用读取的副本。 */
+    /** 将远端文件下载至受管临时缓存目录后唤起系统应用选择器打开（`.apk` 禁止直接打开）。 */
+    fun openRemoteWithOtherApp(
+        backend: String,
+        remotePath: String,
+        fileName: String,
+        mime: String?,
+        mtime: Long = 0L,
+        size: Long = 0L,
+    ) {
+        if (FileExport.isApk(fileName, mime)) {
+            context.showToast(Strings.fileOpenApkBlocked(), long = true)
+            return
+        }
+        scope.launch {
+            context.showToast(Strings.fileDownloading(fileName))
+            val result =
+                withContext(Dispatchers.IO) {
+                    val files =
+                        hub?.files
+                            ?: return@withContext Result.failure(
+                                IllegalStateException(Strings.sshNoResponse()),
+                            )
+                    PreviewFileCache.getOrDownload(
+                        context = context,
+                        files = files,
+                        backend = backend,
+                        path = remotePath,
+                        mtime = mtime,
+                        size = size,
+                        limitBytes = 0L,
+                    )
+                }
+            result
+                .onSuccess { cached ->
+                    openLocalWithOtherApp(
+                        cached,
+                        FileExport.normalizeMimeType(mime, fileName),
+                        fileName,
+                    )
+                }
+                .onFailure { err ->
+                    context.showToast(Strings.fileDownloadFailed(errorReason(err)), long = true)
+                }
+        }
+    }
+
+    /** 对外授权的文件每次使用独立路径，不覆盖仍在被其他应用读取的副本；已有可用的 [localFile] 时直接复用。 */
     fun withDocumentFile(
         backend: String,
         path: String,
         name: String,
         text: String,
+        localFile: File? = null,
         use: (File) -> Unit,
     ) {
+        val existing = localFile?.takeIf { it.isFile }
+        if (existing != null) {
+            use(existing)
+            return
+        }
         scope.launch {
             val result =
                 withContext(Dispatchers.IO) {
@@ -259,10 +313,10 @@ private fun downloadRemoteToUri(
 
 private fun showOpenFailureToast(context: Context, err: Throwable) {
     val msg =
-        if (err is NoAppToOpenException) Strings.fileNoAppToOpen()
-        else Strings.fileOpenOtherAppFailed(errorReason(err))
+        when (err) {
+            is ApkOpenBlockedException -> Strings.fileOpenApkBlocked()
+            is NoAppToOpenException -> Strings.fileNoAppToOpen()
+            else -> Strings.fileOpenOtherAppFailed(errorReason(err))
+        }
     context.showToast(msg, long = true)
 }
-
-private fun errorReason(err: Throwable): String =
-    err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
