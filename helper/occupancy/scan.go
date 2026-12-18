@@ -89,15 +89,15 @@ func (m *Manager) scanProcAndHosted(opts ScanOptions) []Holder {
 	var out []Holder
 	seenAgy := map[string]bool{}
 	seenCodex := map[string]bool{}
-	presencePrefix := m.agyPresencePrefix()
+	agyPaths, scanAgy := m.agyScanPaths()
 	self := m.proc.SelfPID()
 
 	for _, pid := range m.proc.PIDs() {
 		if pid <= 1 || pid == self {
 			continue
 		}
-		if presencePrefix != "" {
-			out = append(out, m.scanAgyPID(pid, presencePrefix, opts, seenAgy)...)
+		if scanAgy {
+			out = append(out, m.scanAgyPID(pid, agyPaths, opts, seenAgy)...)
 		}
 		if h, ok := m.scanCodexPID(pid, opts, seenCodex); ok {
 			out = append(out, h)
@@ -109,32 +109,47 @@ func (m *Manager) scanProcAndHosted(opts ScanOptions) []Holder {
 	return out
 }
 
-func (m *Manager) agyPresencePrefix() string {
-	if m.cfg.AgyDir == "" {
-		return ""
-	}
-	dir := filepath.Clean(filepath.Join(m.cfg.AgyDir, "presence"))
-	st, err := os.Stat(dir)
-	if err != nil || !st.IsDir() {
-		return ""
-	}
-	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = resolved
-	}
-	return dir + string(filepath.Separator)
+// agyScanPaths 是比对进程打开的文件用的 agy 路径（都已解析符号链接），每次扫描算一次。
+type agyScanPaths struct {
+	presence, conversations, serverLock string
 }
 
-func (m *Manager) scanAgyPID(pid int, presencePrefix string, opts ScanOptions, seenHosts map[string]bool) []Holder {
+// holdsSession 报告打开的文件 target 是不是会话锁或会话库，二者都不开的进程不可能占着会话。
+func (p agyScanPaths) holdsSession(target string) bool {
+	return strings.HasPrefix(target, p.presence) || strings.HasPrefix(target, p.conversations)
+}
+
+// agyScanPaths 在有 presence 目录时返回扫描 agy 进程要比对的路径，没有时 ok 为假，不扫 agy。
+func (m *Manager) agyScanPaths() (agyScanPaths, bool) {
+	dir := m.cfg.AgyDir
+	if dir == "" {
+		return agyScanPaths{}, false
+	}
+	if st, err := os.Stat(filepath.Join(dir, "presence")); err != nil || !st.IsDir() {
+		return agyScanPaths{}, false
+	}
+	return agyScanPaths{
+		presence:      agystore.ResolvedPrefix(dir, "presence"),
+		conversations: agystore.ResolvedPrefix(dir, "conversations"),
+		serverLock:    agystore.SharedServerLock(dir),
+	}, true
+}
+
+func (m *Manager) scanAgyPID(pid int, paths agyScanPaths, opts ScanOptions, seenHosts map[string]bool) []Holder {
 	targets := m.proc.FDTargets(pid)
+	// 每个进程都会走到这里，先用打开的文件排除绝大多数，再读命令行
+	if !slices.ContainsFunc(targets, paths.holdsSession) {
+		return nil
+	}
 	cmdline, _ := m.proc.Cmdline(pid)
-	shared := m.isAgySharedServer(cmdline, targets)
+	shared := agystore.IsSharedServer(cmdline, targets, paths.serverLock)
 	var matched []string
 	if shared {
-		matched = agystore.SharedServerSessions(m.cfg.AgyDir, targets, func(id string) bool {
+		matched = agystore.SharedServerSessions(targets, paths.presence, paths.conversations, func(id string) bool {
 			return m.agyStatus(m.cfg.AgyDir, id) == sessionproto.StatusBusy
 		})
 	} else {
-		matched = lockedAgySessions(targets, presencePrefix)
+		matched = agystore.SessionIDsIn(targets, paths.presence, ".lock")
 	}
 	if len(matched) == 0 {
 		return nil
@@ -178,38 +193,6 @@ func (m *Manager) scanAgyPID(pid int, presencePrefix string, opts ScanOptions, s
 		})
 	}
 	return out
-}
-
-// isAgySharedServer 报告命令行是 cmdline、打开着 targets 的进程是不是 agy 的共享 server：命令行是 agy server，
-// 或正持有 daemon/cli-server.lock（远程控制的常驻进程也是共享 server，命令行不同，但用的是同一把锁）。
-func (m *Manager) isAgySharedServer(cmdline, targets []string) bool {
-	if _, ok := agystore.SharedServerCommand(cmdline); ok {
-		return true
-	}
-	dir := filepath.Join(m.cfg.AgyDir, "daemon")
-	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = resolved
-	}
-	return slices.Contains(targets, filepath.Join(dir, "cli-server.lock"))
-}
-
-func lockedAgySessions(targets []string, presencePrefix string) []string {
-	var matched []string
-	seen := map[string]bool{}
-	for _, target := range targets {
-		target = strings.TrimSuffix(target, " (deleted)")
-		rest, ok := strings.CutPrefix(target, presencePrefix)
-		if !ok {
-			continue
-		}
-		id, ok := strings.CutSuffix(rest, ".lock")
-		if !ok || !agystore.IsSessionID(id) || seen[id] {
-			continue
-		}
-		seen[id] = true
-		matched = append(matched, id)
-	}
-	return matched
 }
 
 func (m *Manager) scanCodexPID(pid int, opts ScanOptions, seenHosts map[string]bool) (Holder, bool) {

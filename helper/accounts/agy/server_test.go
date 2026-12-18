@@ -121,7 +121,6 @@ func TestSharedServerRefusingRestartDoesNotFailSwitch(t *testing.T) {
 	}
 }
 
-// 共享 server 托管的会话还在回答时挡住换号（重启会打断那一轮）；它持有几把会话锁都只算一个进程。
 // 共享 server 执行命令时派生的沙箱进程，命令行与独立终端一样是裸 agy，不算会话进程。
 func TestCommandSandboxIsNotASession(t *testing.T) {
 	home, h := loggedInAgy(t)
@@ -135,6 +134,7 @@ func TestCommandSandboxIsNotASession(t *testing.T) {
 	}
 }
 
+// 共享 server 托管的会话还在回答时挡住换号（重启会打断那一轮）；它持有几把会话锁都只算一个进程。
 func TestSharedServerBlocksSwitchWhileAnswering(t *testing.T) {
 	sqlite := fsutil.SQLite3Path()
 	harness.Require(t, "sqlite3", sqlite != "")

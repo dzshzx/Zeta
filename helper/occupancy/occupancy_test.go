@@ -614,6 +614,10 @@ func TestAgySharedServerOccupiesWithoutBeingSignaled(t *testing.T) {
 			if released, busy := rig.mgr.ReleaseHosted(testSessA); released != 0 || busy {
 				t.Fatalf("ReleaseHosted = %d, %v", released, busy)
 			}
+			// 根上兜底：哪条路径把共享 server 交给 signalHolders 都不发信号
+			if signaled := rig.mgr.signalHolders(rig.mgr.OutsideHolders(false), syscall.SIGTERM); len(signaled) != 0 {
+				t.Fatalf("signalHolders 不应向共享 server 发信号：%v", signaled)
+			}
 			if got := rig.proc.received(300); len(got) != 0 {
 				t.Fatalf("共享 server 收到了信号：%v", got)
 			}
@@ -680,6 +684,25 @@ func TestAgyStandaloneTerminalStillHandsOver(t *testing.T) {
 	}
 	if res := rig.mgr.HandOff(testSessA); !res.Handed || !slices.Equal(rig.proc.received(310), []syscall.Signal{syscall.SIGINT}) {
 		t.Fatalf("交接 = %+v，信号 %v", res, rig.proc.received(310))
+	}
+}
+
+// 同一会话的占用者里只要有共享 server 就不能交出，哪怕排在前面的是独立终端（各路径与 EndElsewhere 一致）。
+func TestAgyAnySharedHolderBlocksHandOff(t *testing.T) {
+	rig := newTestRig(t, "zeta")
+	rig.agyStatus[testSessA] = sessionproto.StatusIdle
+	lock := filepath.Join(rig.agyDir, "presence", testSessA+".lock")
+	rig.proc.add(290, &fakeProcEntry{cmdline: []string{"agy", "--no-server"}, fdTargets: []string{lock}, onSignal: func(syscall.Signal) bool { return true }})
+	rig.proc.add(300, &fakeProcEntry{cmdline: []string{"agy", "server"}, fdTargets: []string{lock}, onSignal: func(syscall.Signal) bool { return true }})
+
+	if occ := rig.mgr.Query(testSessA); occ.HandsOver || !occ.Shared {
+		t.Fatalf("占用 = %+v", occ)
+	}
+	if res := rig.mgr.HandOff(testSessA); res.Handed {
+		t.Fatalf("不应交出：%+v", res)
+	}
+	if got := append(rig.proc.received(290), rig.proc.received(300)...); len(got) != 0 {
+		t.Fatalf("不应发信号：%v", got)
 	}
 }
 
