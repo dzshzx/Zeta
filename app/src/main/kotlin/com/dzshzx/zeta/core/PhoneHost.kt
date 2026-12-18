@@ -55,7 +55,7 @@ interface PhoneRegistry {
     /** 通知外部客户端工具调用开始或结束，驱动外部胶囊展示与停留收起。需在主线程上调用。 */
     fun onBridgeCall(key: String, started: Boolean, backend: String) {}
 
-    /** 通知外部客户端已断开，允许其后台虚拟屏闲置休眠。需在主线程上调用。 */
+    /** 通知外部客户端已退出：它的标识不会再来，手机工具和后台虚拟屏收掉，还有调用在处理的等最后一个结束。需在主线程上调用。 */
     fun onBridgeClosed(key: String, backend: String) {}
 }
 
@@ -103,7 +103,7 @@ internal class PhoneHost(
         PhoneBridge(
             PhoneBridge.socketName(app.packageName),
             { key, busy -> openLocalBridged(key, busy) },
-            { key -> onLocalBridgeClosed(key) },
+            { onLocalBridgeClosed() },
             { key, started -> onLocalBridgeCall(key, started) },
         )
     }
@@ -111,8 +111,8 @@ internal class PhoneHost(
     /**
      * Zeta 之外经 root 连进来用手机工具的客户端（工作站上的 Claude Code），按客户端标识各一个，带着它那一份手机工具（[BridgeFocus.phone]）。
      * 手机工具不进 [phones]：一次调用连一次，调用之间没有连接也要留着（控件编号、后台屏幕上的应用），不跟着对话收掉。它们的后台屏幕和对话的 一起算 [MAX_SCREENS]
-     * 的上限、一起被腾（[makeRoom]），连接断开后照样闲置休眠（[onBridgeClosed]）。远程客户端每次启动换一个标识，太久没来就收掉（[prune]）；
-     * 本机的标识重连时接着用，一直留着。胶囊和对话一起从这里挑。 可观察，只在主线程上增减；工具线程上的 [makeRoom] 只读。
+     * 的上限、一起被腾（[makeRoom]），最后一个调用结束后闲置满时间就休眠。远程客户端每次启动换一个标识，退出了就收掉（[onBridgeClosed]），
+     * 通知丢了也会到点收掉（[prune]）；本机的标识重连时接着用，一直留着。胶囊和对话一起从这里挑。 可观察，只在主线程上增减；工具线程上的 [makeRoom] 只读。
      */
     val bridgeFoci = mutableStateListOf<BridgeFocus>()
 
@@ -141,8 +141,11 @@ internal class PhoneHost(
     /** 通知本机 root 桥接客户端 [key] 的工具调用开始或结束。需在主线程上调用。 */
     fun onLocalBridgeCall(key: String, started: Boolean) = focusCall(localBridgeKey(key), started)
 
-    /** 通知本机 root 桥接客户端 [key] 断开连接。需在主线程上调用。 */
-    fun onLocalBridgeClosed(key: String) = focusClosed(localBridgeKey(key))
+    /**
+     * 本机 root 桥接的一条连接断开：保活跟着更新（[externalClientConnected]）。手机工具和后台屏幕留着：一次调用连一次，
+     * 同一个标识随时会再连上来。需在主线程上调用。
+     */
+    fun onLocalBridgeClosed() = conversationsProvider().onActivityChanged()
 
     override fun openBridged(key: String, backend: String, busy: () -> Boolean): PhoneTools =
         openBridgeEntry(
@@ -182,23 +185,30 @@ internal class PhoneHost(
     override fun onBridgeCall(key: String, started: Boolean, backend: String) =
         focusCall(remoteBridgeKey(backend, key), started)
 
-    override fun onBridgeClosed(key: String, backend: String) =
-        focusClosed(remoteBridgeKey(backend, key))
+    override fun onBridgeClosed(key: String, backend: String) {
+        val focus = focusOf(remoteBridgeKey(backend, key)) ?: return
+        focus.closed = true
+        dropIfClosed(focus)
+    }
 
     private fun focusOf(focusKey: String): BridgeFocus? = bridgeFoci.firstOrNull {
         it.key == focusKey
     }
 
-    /** 外部客户端的一个工具调用开始（[started]）或结束了：胶囊据此显示、停留、收起。 */
+    /**
+     * 外部客户端的一个工具调用开始（[started]）或结束了：胶囊据此显示、停留、收起。它没有“一轮”，后台屏幕的闲置就从调用结束算，
+     * 这期间又有调用就不睡；只碰后台屏幕，不复位手机工具的暂停与接管：同一个客户端可能还有别的调用在处理。
+     */
     private fun focusCall(focusKey: String, started: Boolean) {
         val focus = focusOf(focusKey) ?: return
-        if (started) focus.callStarted() else focus.callEnded()
+        if (started) return focus.callStarted()
+        focus.callEnded()
+        focus.phone.slot.onTurnEnded()
+        dropIfClosed(focus)
     }
 
-    /** 外部客户端断开了一条连接：和对话的一轮结束一样，后台屏幕闲置满时间就休眠（这期间又有调用就不睡）。 只碰后台屏幕，不复位手机工具的暂停与接管：同一个客户端可能还有别的连接在调用。 */
-    private fun focusClosed(focusKey: String) {
-        focusOf(focusKey)?.phone?.slot?.onTurnEnded()
-        conversationsProvider().onActivityChanged()
+    private fun dropIfClosed(focus: BridgeFocus) {
+        if (focus.closed && !focus.phone.slot.busy()) drop(focus)
     }
 
     private fun drop(focus: BridgeFocus) {

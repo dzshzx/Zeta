@@ -4,6 +4,8 @@ import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
+import com.dzshzx.zeta.core.hub.HubEvent
+import com.dzshzx.zeta.core.hub.HubPhoneBridge
 import com.dzshzx.zeta.phone.FakeAgentDisplay
 import com.dzshzx.zeta.phone.MainThread
 import com.dzshzx.zeta.phone.PhoneTools
@@ -14,6 +16,10 @@ import com.dzshzx.zeta.phone.toolTextOf
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -200,7 +206,111 @@ class PhoneHostReclaimTest {
         assertSame(local, host.localBridgeSession("term-1"))
     }
 
+    @Test
+    fun closedRemoteClientIsDroppedAtOnceWhileTheLocalOneStays() {
+        val remoteScreen = host.openBridged("term-1", "r-1") { false }.openScreen()
+        val otherScreen = host.openBridged("term-1", "r-2") { false }.openScreen()
+        val localScreen = host.openLocalBridged("term-1") { false }.openScreen()
+
+        host.onBridgeClosed("term-1", "r-1")
+        host.onLocalBridgeClosed()
+        settle()
+        assertEquals(1, remoteScreen.closeCalls)
+        assertEquals(
+            listOf(
+                PhoneHost.remoteBridgeKey("r-2", "term-1"),
+                PhoneHost.localBridgeKey("term-1"),
+            ),
+            bridgeKeys,
+        )
+        assertTrue("别的主机上同名的客户端不受影响", otherScreen.alive)
+        assertTrue(localScreen.alive)
+    }
+
+    @Test
+    fun closedRemoteClientIsDroppedAfterItsLastCall() {
+        var inFlight = 2
+        val remote = host.openBridged("term-1", "r-1") { inFlight > 0 }
+        val screen = remote.openScreen()
+        repeat(2) { host.onBridgeCall("term-1", started = true, backend = "r-1") }
+
+        host.onBridgeClosed("term-1", "r-1")
+        inFlight = 1
+        host.onBridgeCall("term-1", started = false, backend = "r-1")
+        settle()
+        assertTrue("还有一个调用在处理", screen.alive)
+        assertSame(remote, host.bridgeSession("term-1", "r-1"))
+
+        inFlight = 0
+        host.onBridgeCall("term-1", started = false, backend = "r-1")
+        settle()
+        assertEquals(1, screen.closeCalls)
+        assertTrue(bridgeKeys.isEmpty())
+    }
+
+    @Test
+    fun closeNoticeDuringACallFromTheHubWaitsForItsReply() {
+        val replies = AtomicInteger()
+        val bridge =
+            HubPhoneBridge(
+                phoneToolsEnabled = { true },
+                phoneRegistry = host,
+                main = MainHandler(),
+                resolveConversation = { null },
+                sendMcpReply = { _, _, _ -> replies.incrementAndGet() },
+            )
+        fun event(type: String, payload: JsonObjectBuilder.() -> Unit) =
+            HubEvent(
+                type = type,
+                convId = "",
+                backend = "r-1",
+                raw = buildJsonObject { putJsonObject("payload", payload) },
+            )
+        fun call(id: String) =
+            event("phone.call") {
+                put("request_id", id)
+                put("client_key", "term-1")
+                put("message", mcpToolCall("screen"))
+            }
+
+        bridge.handleEvent(call("req-1"))
+        awaitMain { replies.get() == 1 }
+        val remote = host.bridgeSession("term-1", "r-1") as PhoneTools
+        val screen = remote.openScreen()
+
+        remote.pauseByUser()
+        bridge.handleEvent(call("req-2"))
+        awaitMain { remote.inCall }
+        bridge.handleEvent(event("phone.client_closed") { put("client_key", "term-1") })
+        settle()
+        assertTrue("调用还在闸门前等着，先不收", screen.alive)
+        assertSame(remote, host.bridgeSession("term-1", "r-1"))
+
+        remote.resumeByUser()
+        awaitMain { replies.get() == 2 && bridgeKeys.isEmpty() }
+        settle()
+        assertEquals("应答交回去以后收掉", 1, screen.closeCalls)
+    }
+
+    @Test
+    fun lastBridgeCallSchedulesSleepWithoutWaitingForTheCloseNotice() {
+        val remoteScreen = host.openBridged("term-1", "r-1") { false }.openScreen()
+        val localScreen = host.openLocalBridged("term-1") { false }.openScreen()
+        host.onBridgeCall("term-1", started = true, backend = "r-1")
+        host.onBridgeCall("term-1", started = false, backend = "r-1")
+        host.onLocalBridgeCall("term-1", started = true)
+        host.onLocalBridgeCall("term-1", started = false)
+        assertFalse(remoteScreen.asleep.value)
+        assertFalse(localScreen.asleep.value)
+
+        pass(IDLE_SLEEP)
+        assertTrue("远程客户端的屏闲置后睡下", remoteScreen.asleep.value)
+        assertTrue("本机客户端的屏闲置后睡下", localScreen.asleep.value)
+        assertTrue(remoteScreen.alive && localScreen.alive)
+    }
+
     private companion object {
         const val LIMIT = PhoneHost.UNHELD_LIMIT_MS
+        const val IDLE_SLEEP = 10 * 60_000L
     }
 }

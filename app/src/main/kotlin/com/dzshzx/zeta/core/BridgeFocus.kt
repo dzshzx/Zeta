@@ -37,6 +37,9 @@ internal class BridgeFocus(
     var usedAt by mutableLongStateOf(0L)
         private set
 
+    /** 这个客户端已经退出，还有调用在处理：最后一个结束就收掉（PhoneHost）。只在主线程上读写。 */
+    var closed = false
+
     private val endLinger = Runnable { if (calls == 0) lingering = false }
 
     /** 胶囊要不要显示它。 */
