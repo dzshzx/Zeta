@@ -7,13 +7,13 @@
 ## 接下来做
 
 - [ ] **加固 `zeta-peers` 投递台账与 `waiting` 守卫完成三家主会话互通验证，并落地单层只读跨工具子代理委派与六向验收。** [docs/task/26-12-13-agent-coordination.md](docs/task/26-12-13-agent-coordination.md)
+- [ ] **分阶段推进工具调用时间轴与 Diff 展示、高速语音输入（ASR）、手机操控与内置浏览器体验升级。** [docs/task/26-12-18-mobile-experience-roadmap.md](docs/task/26-12-18-mobile-experience-roadmap.md)
 
 ## 先核实
 
 ### Android 平台行为
 
 - [ ] **在 Android 15 核实个人热点的开关和状态查询能否使用系统共享网络接口。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HotspotHelper.kt`）
-- [ ] **真机核实内置浏览器退出和闲置后是否释放界面引用。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/phone/browser/AgentBrowser.kt`）
 
 ### 在真实 Claude Code 上取样
 
@@ -43,9 +43,7 @@
 
 ### 跨端界面、侧栏与交互
 
-- [ ] **分阶段推进工具调用时间轴与 Diff 展示、高速语音输入（ASR）、手机操控与内置浏览器体验升级。** [docs/task/26-12-18-mobile-experience-roadmap.md](docs/task/26-12-18-mobile-experience-roadmap.md)
 - [ ] **缩短 Android 长篇 PDF 首屏等待时间，确保混合纸张尺寸的文档滚动时不跳页。**（起点 `PdfPreviewPage.kt` 的 `openPdfSession`）
-- [ ] **查清对话调用手机工具、下一轮报错结束后，切到空白新对话仍偶尔显示“正在思考”胶囊的原因并修复。**（起点 `LocalChatTest.threeTurnsFollowTheScenario`）
 - [ ] **「登录已记下新号」从额度推送拆成独立的账号推送，中枢的额度对象不再替账号服务转发。**（起点 `helper/internal/acctrpc/quotawatch.go`）
 - [ ] **Antigravity 在用账号套餐未知时自动补问套餐名，覆盖非网页登录路径。**（起点 `helper/accounts/agy/agy.go`）
 - [ ] **设备页工具列表的 CLI 版本与「版本 · 额度」摘要收进中枢按设备与工具缓存，两端只渲染。**（起点 `hub/harnesses.go`）
@@ -80,6 +78,7 @@
 
 ## 延后
 
+- [ ] **定位对话结束后“正在思考”胶囊偶尔残留的原始原因。** 触发条件：`LocalChatTest` 或真机上再次出现残留，届时先看运行日志分清是窗口没收走还是焦点没清（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/overlay/OverlayHost.kt`）。
 - [ ] **Skills 页支持识别带版本子目录的 Antigravity 技能。** 触发条件：手头出现 `<包>/<版本>/SKILL.md` 这类目录结构的技能时再做。
 - [ ] **Android 端将手机自动化（`phone/`）、数字助理（`assistant/`）与 LSPosed（`xposed/`）拆出 Gradle 内部子模块。** 触发条件：先解除 `phone/`、`assistant/`、`xposed/` 对 `ui/` 的反向依赖并稳定与 `core/` 的接口边界后再拆。
 - [ ] **Codex 敏感提问（`isSecret`）支持两端遮罩输入。** 触发条件：实际遇到 Codex 在提问弹窗索要密码或密钥的场景时再做。
