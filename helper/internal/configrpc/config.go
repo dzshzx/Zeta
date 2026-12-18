@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 	"sync"
 	"time"
 
@@ -14,11 +13,12 @@ import (
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 var (
-	defaultCallTimeout = 60 * time.Second
-	slowCallTimeout    = 3 * time.Minute
+	defaultCallTimeout = sessionproto.DefaultCoreCallTimeout
+	slowCallTimeout    = sessionproto.SlowConfigCallTimeout
 )
 
 var errConfigParams = errors.New("参数不对")
@@ -42,13 +42,11 @@ type reqTracker struct {
 	draining bool
 	nextID   uint64
 	byClient map[*core.Client]map[uint64]context.CancelFunc
-	all      map[uint64]context.CancelFunc
 }
 
 func newReqTracker() *reqTracker {
 	return &reqTracker{
 		byClient: map[*core.Client]map[uint64]context.CancelFunc{},
-		all:      map[uint64]context.CancelFunc{},
 	}
 }
 
@@ -60,27 +58,21 @@ func (t *reqTracker) track(c *core.Client, cancel context.CancelFunc) (uint64, b
 	}
 	t.nextID++
 	id := t.nextID
-	t.all[id] = cancel
-	if c != nil {
-		m := t.byClient[c]
-		if m == nil {
-			m = map[uint64]context.CancelFunc{}
-			t.byClient[c] = m
-		}
-		m[id] = cancel
+	m := t.byClient[c]
+	if m == nil {
+		m = map[uint64]context.CancelFunc{}
+		t.byClient[c] = m
 	}
+	m[id] = cancel
 	return id, true
 }
 
 func (t *reqTracker) untrack(c *core.Client, id uint64) {
 	t.mu.Lock()
-	delete(t.all, id)
-	if c != nil {
-		if m := t.byClient[c]; m != nil {
-			delete(m, id)
-			if len(m) == 0 {
-				delete(t.byClient, c)
-			}
+	if m := t.byClient[c]; m != nil {
+		delete(m, id)
+		if len(m) == 0 {
+			delete(t.byClient, c)
 		}
 	}
 	t.mu.Unlock()
@@ -94,8 +86,7 @@ func (t *reqTracker) cancelClient(c *core.Client) {
 	m := t.byClient[c]
 	delete(t.byClient, c)
 	cancels := make([]context.CancelFunc, 0, len(m))
-	for id, fn := range m {
-		delete(t.all, id)
+	for _, fn := range m {
 		cancels = append(cancels, fn)
 	}
 	t.mu.Unlock()
@@ -107,11 +98,12 @@ func (t *reqTracker) cancelClient(c *core.Client) {
 func (t *reqTracker) drain() {
 	t.mu.Lock()
 	t.draining = true
-	cancels := make([]context.CancelFunc, 0, len(t.all))
-	for _, fn := range t.all {
-		cancels = append(cancels, fn)
+	var cancels []context.CancelFunc
+	for _, m := range t.byClient {
+		for _, fn := range m {
+			cancels = append(cancels, fn)
+		}
 	}
-	clear(t.all)
 	clear(t.byClient)
 	t.mu.Unlock()
 	for _, fn := range cancels {
@@ -122,22 +114,14 @@ func (t *reqTracker) drain() {
 func (t *reqTracker) idle() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return len(t.all) == 0
+	return len(t.byClient) == 0
 }
 
 func methodTimeout(method string) time.Duration {
-	switch {
-	case strings.HasPrefix(method, "config.plugins."),
-		strings.HasPrefix(method, "config.mcp."),
-		method == "config.skills.import",
-		strings.HasPrefix(method, "config.phone_mcp."),
-		strings.HasPrefix(method, "config.peer_mcp."),
-		method == "config.models.read",
-		strings.HasPrefix(method, "config.agy.settings."):
+	if sessionproto.IsSlowConfigMethod(method) {
 		return slowCallTimeout
-	default:
-		return defaultCallTimeout
 	}
+	return defaultCallTimeout
 }
 
 // Handler 做核心的 config.* RPC。

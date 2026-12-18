@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -58,11 +59,15 @@ func defaultRunAgyPluginCmd(ctx context.Context, home string, args ...string) ([
 }
 
 func (s *Store) agyListPlugins(ctx context.Context) ([]AgyPlugin, error) {
-	out, err := runAgyPluginCmd(ctx, s.Home(), "list", "--json")
+	meta, err := s.agyListPluginsRaw(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return parsePluginList(out)
+	out := make([]AgyPlugin, len(meta))
+	for i, m := range meta {
+		out[i] = m.AgyPlugin
+	}
+	return out, nil
 }
 
 func (s *Store) agyListPluginsRaw(ctx context.Context) ([]agyPluginMeta, error) {
@@ -109,7 +114,7 @@ func (s *Store) agyUpdatePlugin(ctx context.Context, name string) ([]AgyPlugin, 
 		wasDisabled = s.agyDisabledPlugins()[name]
 	}
 	if pluginDir == "" {
-		if !isSafePathSegment(name) {
+		if !fsutil.IsSafePathSegment(name) || hasControl(name) {
 			return nil, locales.Err("cfgPluginNoRemote", "name", name)
 		}
 		pluginDir = filepath.Join(agyConfigDir(s.Home()), "plugins", name)
@@ -179,7 +184,7 @@ func resolveGitConfigPath(dir string) string {
 	}
 	gitDir := filepath.Clean(target)
 	cfg := filepath.Join(gitDir, "config")
-	if _, _, ok := readHead(cfg, 1); ok {
+	if st, err := os.Stat(cfg); err == nil && st.Mode().IsRegular() {
 		return cfg
 	}
 	if commonRaw, _, ok := readHead(filepath.Join(gitDir, "commondir"), 4096); ok {
@@ -197,7 +202,7 @@ func resolveGitConfigPath(dir string) string {
 
 func parseGitOriginURL(data []byte) string {
 	inOrigin := false
-	for _, rawLine := range strings.Split(string(data), "\n") {
+	for rawLine := range strings.SplitSeq(string(data), "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
 			continue
@@ -209,14 +214,9 @@ func parseGitOriginURL(data []byte) string {
 				continue
 			}
 			inOrigin = strings.EqualFold(sec, "remote") && sub == "origin"
-			if inOrigin && rest != "" {
-				if url := parseGitOriginURLKeyValue(rest); url != "" {
-					return url
-				}
-			}
-			continue
+			line = rest
 		}
-		if inOrigin {
+		if inOrigin && line != "" {
 			if url := parseGitOriginURLKeyValue(line); url != "" {
 				return url
 			}
@@ -270,14 +270,18 @@ func parseGitSectionHeader(line string) (section, subsection, rest string, ok bo
 	if !strings.HasPrefix(subPart, `"`) || !strings.HasSuffix(subPart, `"`) || len(subPart) < 2 {
 		return "", "", "", false
 	}
+	return section, unquoteGitString(subPart), rest, true
+}
+
+func unquoteGitString(quoted string) string {
 	var b strings.Builder
-	for i := 1; i < len(subPart)-1; i++ {
-		if subPart[i] == '\\' && i+1 < len(subPart)-1 {
+	for i := 1; i < len(quoted)-1; i++ {
+		if quoted[i] == '\\' && i+1 < len(quoted)-1 {
 			i++
 		}
-		b.WriteByte(subPart[i])
+		b.WriteByte(quoted[i])
 	}
-	return section, b.String(), rest, true
+	return b.String()
 }
 
 func parseGitOriginURLKeyValue(line string) string {
@@ -285,17 +289,9 @@ func parseGitOriginURLKeyValue(line string) string {
 	if !ok || !strings.EqualFold(strings.TrimSpace(k), "url") {
 		return ""
 	}
-	val := stripGitConfigComment(v)
-	val = strings.TrimSpace(val)
+	val := strings.TrimSpace(stripGitConfigComment(v))
 	if len(val) >= 2 && strings.HasPrefix(val, `"`) && strings.HasSuffix(val, `"`) {
-		var b strings.Builder
-		for i := 1; i < len(val)-1; i++ {
-			if val[i] == '\\' && i+1 < len(val)-1 {
-				i++
-			}
-			b.WriteByte(val[i])
-		}
-		val = strings.TrimSpace(b.String())
+		val = strings.TrimSpace(unquoteGitString(val))
 	}
 	if val == "" || hasControl(val) {
 		return ""
@@ -373,18 +369,6 @@ func (s *Store) pluginOp(ctx context.Context, verb, arg string, emptyErr error) 
 		return nil, locales.Err("errAgyConfigUnsupported")
 	}
 	return s.spec.plugins.op(s, ctx, verb, arg, emptyErr)
-}
-
-func parsePluginList(raw []byte) ([]AgyPlugin, error) {
-	meta, err := parsePluginListMeta(raw)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]AgyPlugin, len(meta))
-	for i, m := range meta {
-		out[i] = m.AgyPlugin
-	}
-	return out, nil
 }
 
 func parsePluginListMeta(raw []byte) ([]agyPluginMeta, error) {

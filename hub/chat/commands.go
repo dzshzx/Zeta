@@ -89,41 +89,22 @@ func (s Slash) Complete(text, name string) (string, int) {
 	return string(r[:s.Start]) + ins + string(rest), s.Start + utf8.RuneCountInString(ins) + 1
 }
 
-func commandShortName(lowerName string) string {
-	i := strings.LastIndexByte(lowerName, ':')
-	if i < 0 {
-		return ""
-	}
-	return lowerName[i+1:]
-}
-
 // Suggest 是要提示的命令：prefix 为空时保持原顺序；非空时按全名精确、短名精确（最后一个 : 后的子串）、
 // 全名前缀、短名前缀、子串包含分 5 档稳定排序，每档内严格保持原有使用频次顺序。本地命令排在核心命令后，替代同名的核心项。
 func Suggest(commands []Command, prefix string, local ...Command) []Command {
-	prefix = strings.ToLower(prefix)
-	if prefix == "" {
-		out := make([]Command, 0, len(commands)+len(local))
-		for _, c := range commands {
-			if c.Name == "" || strings.HasPrefix(c.Name, "__") {
-				continue
-			}
-			if !slices.ContainsFunc(local, func(l Command) bool { return strings.EqualFold(c.Name, l.Name) }) {
-				out = append(out, c)
-			}
-		}
-		for _, c := range local {
-			if c.Name == "" || strings.HasPrefix(c.Name, "__") {
-				continue
-			}
-			out = append(out, c)
-		}
-		return out
-	}
+	return suggestFiltered(commands, false, prefix, local...)
+}
 
+func suggestFiltered(commands []Command, skillsOnly bool, prefix string, local ...Command) []Command {
+	prefix = strings.ToLower(prefix)
 	var tiers [5][]Command
 	add := func(c Command) {
+		if prefix == "" {
+			tiers[0] = append(tiers[0], c)
+			return
+		}
 		name := strings.ToLower(c.Name)
-		short := commandShortName(name)
+		short := sessionproto.CommandShortName(name)
 		switch {
 		case name == prefix:
 			tiers[0] = append(tiers[0], c)
@@ -139,6 +120,9 @@ func Suggest(commands []Command, prefix string, local ...Command) []Command {
 	}
 	for _, c := range commands {
 		if c.Name == "" || strings.HasPrefix(c.Name, "__") {
+			continue
+		}
+		if skillsOnly && c.Kind != "skill" {
 			continue
 		}
 		if !slices.ContainsFunc(local, func(l Command) bool { return strings.EqualFold(c.Name, l.Name) }) {
@@ -162,15 +146,9 @@ func Suggest(commands []Command, prefix string, local ...Command) []Command {
 // SuggestFor 按触发方式过滤候选命令：$ 仅列出技能且不追加本地设置命令，/ 列出全部命令与技能并按前缀/包含分档。
 func SuggestFor(commands []Command, slash Slash, local ...Command) []Command {
 	if slash.TriggerChar() == '$' {
-		skills := make([]Command, 0, len(commands))
-		for _, c := range commands {
-			if c.Kind == "skill" {
-				skills = append(skills, c)
-			}
-		}
-		return Suggest(skills, slash.Prefix)
+		return suggestFiltered(commands, true, slash.Prefix)
 	}
-	return Suggest(commands, slash.Prefix, local...)
+	return suggestFiltered(commands, false, slash.Prefix, local...)
 }
 
 const (

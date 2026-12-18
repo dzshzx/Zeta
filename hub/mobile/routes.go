@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -308,34 +309,28 @@ var forwardedExact = map[string]bool{
 	"conv.image":      true,
 }
 
-const coreTimeout = 60 * time.Second
+const coreTimeout = sessionproto.DefaultCoreCallTimeout
 
 var slowMethods = map[string]time.Duration{
-	"config.skills.import":       cfg.SlowCallTimeout,
-	"config.mcp.status":          cfg.SlowCallTimeout,
-	"config.mcp.tools":           cfg.SlowCallTimeout,
-	"config.mcp.addHttp":         cfg.SlowCallTimeout,
-	"config.mcp.addStdio":        cfg.SlowCallTimeout,
-	"config.mcp.remove":          cfg.SlowCallTimeout,
-	"config.mcp.setToken":        cfg.SlowCallTimeout,
-	"config.phone_mcp.install":   cfg.SlowCallTimeout,
-	"config.phone_mcp.uninstall": cfg.SlowCallTimeout,
-	"config.peer_mcp.install":    cfg.SlowCallTimeout,
-	"config.peer_mcp.uninstall":  cfg.SlowCallTimeout,
-	"config.plugins.list":        cfg.SlowCallTimeout,
-	"config.plugins.setEnabled":  cfg.SlowCallTimeout,
-	"config.plugins.install":     cfg.SlowCallTimeout,
-	"config.plugins.uninstall":   cfg.SlowCallTimeout,
-	"config.plugins.update":      cfg.SlowCallTimeout,
-	"sessions.export":            2 * time.Minute,
-	"system.cli_update":          cfg.CLIActionTimeout,
-	"system.cli_install":         cfg.CLIActionTimeout,
-	"system.claude_update":       cfg.CLIActionTimeout,
-	"system.claude_install":      cfg.CLIActionTimeout,
-	"system.agy_update":          cfg.CLIActionTimeout,
-	"system.agy_install":         cfg.CLIActionTimeout,
-	"system.codex_update":        cfg.CLIActionTimeout,
-	"system.codex_install":       cfg.CLIActionTimeout,
+	"sessions.export":       2 * time.Minute,
+	"system.cli_update":     cfg.CLIActionTimeout,
+	"system.cli_install":    cfg.CLIActionTimeout,
+	"system.claude_update":  cfg.CLIActionTimeout,
+	"system.claude_install": cfg.CLIActionTimeout,
+	"system.agy_update":     cfg.CLIActionTimeout,
+	"system.agy_install":    cfg.CLIActionTimeout,
+	"system.codex_update":   cfg.CLIActionTimeout,
+	"system.codex_install":  cfg.CLIActionTimeout,
+}
+
+func coreCallTimeout(method string) time.Duration {
+	if timeout, ok := slowMethods[method]; ok {
+		return timeout
+	}
+	if sessionproto.IsSlowConfigMethod(method) {
+		return cfg.SlowCallTimeout
+	}
+	return coreTimeout
 }
 
 type coreParams struct {
@@ -349,11 +344,7 @@ func init() {
 		if !forwardable(p.Method) {
 			return nil, fmt.Errorf("%w: %s", errUnknown, p.Method)
 		}
-		timeout, slow := slowMethods[p.Method]
-		if !slow {
-			timeout = coreTimeout
-		}
-		return c.forward(p.Backend, p.Method, p.Params, timeout)
+		return c.forward(p.Backend, p.Method, p.Params, coreCallTimeout(p.Method))
 	})
 }
 

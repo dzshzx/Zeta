@@ -42,3 +42,33 @@ func TestIsExitCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandShortNameAndUniqueShortNames(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+	}{
+		{"i-have-adhd:i-have-adhd", "i-have-adhd"},
+		{"a:b:Write-Page", "write-page"},
+		{"plain", ""},
+		{"ns:", ""},
+		{"", ""},
+	} {
+		if got := CommandShortName(tc.in); got != tc.want {
+			t.Fatalf("CommandShortName(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	byFull := map[string]string{
+		"pages:write-page": "pages:write-page",
+		"foo:dup":          "foo:dup",
+		"bar:dup":          "bar:dup",
+		"top":              "top",
+		"ns:top":           "ns:top",
+	}
+	got := UniqueShortNames(byFull)
+	if len(got) != 1 || got["write-page"] != "pages:write-page" {
+		t.Fatalf("UniqueShortNames = %+v, want only write-page", got)
+	}
+	if !IsSlowConfigMethod("config.plugins.list") || !IsSlowConfigMethod("config.models.read") || IsSlowConfigMethod("config.defaults.read") {
+		t.Fatalf("IsSlowConfigMethod 判定异常")
+	}
+}

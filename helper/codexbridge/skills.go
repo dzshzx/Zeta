@@ -70,15 +70,6 @@ func (b *bridge) reloadSkillsAndEmit() {
 	})
 }
 
-func skillShortName(name string) string {
-	lower := strings.ToLower(strings.TrimSpace(name))
-	i := strings.LastIndexByte(lower, ':')
-	if i < 0 {
-		return ""
-	}
-	return lower[i+1:]
-}
-
 func parseSkillsList(raw json.RawMessage) ([]codexSkill, map[string]codexSkill, map[string]codexSkill) {
 	var res struct {
 		Data []struct {
@@ -120,31 +111,7 @@ func parseSkillsList(raw json.RawMessage) ([]codexSkill, map[string]codexSkill, 
 			ordered = append(ordered, sk)
 		}
 	}
-	byShort := map[string]codexSkill{}
-	if len(ordered) > 0 {
-		shortCounts := map[string]int{}
-		shortCandidate := map[string]codexSkill{}
-		for _, sk := range ordered {
-			short := skillShortName(sk.Name)
-			if short == "" {
-				continue
-			}
-			// 已有同名全名技能时保留精确全名语义，不建立短名映射；多插件共享同一短名时视为歧义跳过。
-			if _, hasFull := byName[short]; hasFull {
-				continue
-			}
-			shortCounts[short]++
-			if shortCounts[short] == 1 {
-				shortCandidate[short] = sk
-			}
-		}
-		for short, n := range shortCounts {
-			if n == 1 {
-				byShort[short] = shortCandidate[short]
-			}
-		}
-	}
-	return ordered, byName, byShort
+	return ordered, byName, sessionproto.UniqueShortNames(byName)
 }
 
 func (b *bridge) buildCommandsList() []map[string]any {
