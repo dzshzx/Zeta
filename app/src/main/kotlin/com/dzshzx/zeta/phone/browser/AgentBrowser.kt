@@ -211,7 +211,6 @@ internal object AgentBrowser {
                 main.post {
                     agentAction = null
                     scheduleIdle()
-                    if (!screenOn()) main.postDelayed(restLater, REST_AFTER_MS)
                 }
             }
         }
@@ -777,7 +776,6 @@ internal object AgentBrowser {
         if (host !== container) return
         hostVisible = false
         scheduleIdle()
-        if (!screenOn()) main.postDelayed(restLater, REST_AFTER_MS)
     }
 
     /** 浏览器页关了（主线程上）：WebView 回到屏幕外；用户接管着就交还。 */
@@ -926,6 +924,7 @@ internal object AgentBrowser {
         lastUsed = SystemClock.elapsedRealtime()
         if (view == null) return
         main.postDelayed(idleRelease, idleLimit())
+        if (!screenOn()) main.postDelayed(restLater, REST_AFTER_MS)
         val alarms = app?.getSystemService(AlarmManager::class.java) ?: return
         runCatching {
             alarms.set(
@@ -983,7 +982,9 @@ internal object AgentBrowser {
     /** 歇下（主线程上）：停帧、停定时器，浏览记录先存一份到磁盘，免得进程被系统收掉时丢了。 */
     private fun rest() {
         val v = view ?: return
-        if (resting || hostVisible) return
+        if (hostVisible) return
+        // 亮过一次屏、没人用它又息了：网页还歇着，只有定时器放开过
+        if (resting) return v.pauseTimers()
         resting = true
         saveToDisk(keep(v))
         v.onPause()
