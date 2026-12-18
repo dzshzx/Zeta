@@ -100,7 +100,7 @@ internal object ModelGlyph {
 @Composable
 internal fun ModelIcon(
     key: String,
-    symbol: String = "",
+    symbol: String,
     single: Dp = ModelGlyph.Single,
     double: Dp = ModelGlyph.Double,
     orchestrator: Dp = ModelGlyph.Orchestrator,
@@ -121,7 +121,8 @@ internal fun ModelIcon(
         return
     }
     if (symbol.isNotEmpty()) {
-        ElementGlyph(symbol, if (symbol.length == 1) single else double)
+        val multi = symbol.codePointCount(0, symbol.length) > 1
+        ElementGlyph(symbol, if (multi) double else single)
     } else {
         Icon(ZetaIcons.ModelGeneric, contentDescription = null)
     }
@@ -154,7 +155,8 @@ private fun ElementGlyph(symbol: String, size: Dp) {
                 fontSize = fontSize,
                 fontWeight = ZetaFontWeight.Action,
                 lineHeight = fontSize,
-                letterSpacing = if (symbol.length > 1) (-0.025).em else 0.em,
+                letterSpacing =
+                    if (symbol.codePointCount(0, symbol.length) > 1) (-0.025).em else 0.em,
             ),
         maxLines = 1,
         softWrap = false,

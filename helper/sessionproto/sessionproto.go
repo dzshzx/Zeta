@@ -127,9 +127,11 @@ func SessionLinkHead(harness string) string {
 	}
 }
 
+const orchestratorModelPrefix = "gemini-pro-orchestrator"
+
 // IsOrchestratorModel 报告 id 是否为 Antigravity 的 Orchestrator 预设模型。
 func IsOrchestratorModel(id string) bool {
-	return strings.HasPrefix(strings.TrimSpace(id), "gemini-pro-orchestrator")
+	return strings.HasPrefix(strings.TrimSpace(id), orchestratorModelPrefix)
 }
 
 // DefaultOrchestratorEffort 返回双模型编排角色在未显式指定思考强度时的默认档位：优先 high，不支持时回退首个受支持档位。

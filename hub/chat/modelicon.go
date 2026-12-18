@@ -57,50 +57,18 @@ func geminiElementLower(lower string) (sessionproto.AgyElement, bool) {
 //
 // 空串与 DefaultModel 返回 ModelIconDefault；其余认不出的返回 ModelIconGeneric。
 func ModelIconKey(id string) string {
-	id = strings.ToLower(strings.TrimSpace(id))
-	if id == "" || id == DefaultModel {
-		return ModelIconDefault
-	}
-	id = stripModelIconSuffixes(id)
-	if IsOrchestratorModel(id) {
-		if el, ok := sessionproto.OrchestratorPresetElement(id, ""); ok {
-			return "agy.orch." + el.Key
-		}
-		return ModelIconGeneric
-	}
-	if alias := strings.TrimSuffix(id, "[1m]"); claudeIconSeries[alias] {
-		return "claude." + alias
-	}
-	if m := fullModelID.FindStringSubmatch(id); m != nil {
-		return claudeIconKey(m[1])
-	}
-	if m := legacyModelID.FindStringSubmatch(id); m != nil {
-		return claudeIconKey(m[2])
-	}
-	if el, ok := geminiElementNorm(id); ok {
-		return "agy." + el.Key
-	}
-	if m := dottedModelID.FindStringSubmatch(id); m != nil && m[1] == "gpt" {
-		if codexIconSeries[m[3]] {
-			return "codex." + m[3]
-		}
-		return "codex.gpt"
-	}
-	return ModelIconGeneric
+	key, _ := modelIconWithName(id, "")
+	return key
 }
 
 // ModelIconSymbol 返回图标键对应的 Antigravity 元素化学符号（如 agy.neon / agy.orch.neon → "Ne"），非元素图标返回空串。
 func ModelIconSymbol(key string) string {
-	if rest, ok := strings.CutPrefix(key, "agy.orch."); ok {
-		if el, found := sessionproto.LookupAgyElement(rest); found {
-			return el.Symbol
-		}
+	rest, ok := strings.CutPrefix(key, "agy.")
+	if !ok {
 		return ""
 	}
-	if rest, ok := strings.CutPrefix(key, "agy."); ok {
-		if el, found := sessionproto.LookupAgyElement(rest); found {
-			return el.Symbol
-		}
+	if el, found := sessionproto.LookupAgyElement(strings.TrimPrefix(rest, "orch.")); found {
+		return el.Symbol
 	}
 	return ""
 }
@@ -114,12 +82,33 @@ func claudeIconKey(series string) string {
 
 func modelIconWithName(id, displayName string) (key, symbol string) {
 	norm := strings.ToLower(strings.TrimSpace(id))
+	if norm == "" || norm == DefaultModel {
+		return ModelIconDefault, ""
+	}
+	norm = stripModelIconSuffixes(norm)
 	if IsOrchestratorModel(norm) {
 		if el, ok := sessionproto.OrchestratorPresetElement(norm, displayName); ok {
 			return "agy.orch." + el.Key, el.Symbol
 		}
 		return ModelIconGeneric, ""
 	}
-	key = ModelIconKey(id)
-	return key, ModelIconSymbol(key)
+	if alias := strings.TrimSuffix(norm, "[1m]"); claudeIconSeries[alias] {
+		return "claude." + alias, ""
+	}
+	if m := fullModelID.FindStringSubmatch(norm); m != nil {
+		return claudeIconKey(m[1]), ""
+	}
+	if m := legacyModelID.FindStringSubmatch(norm); m != nil {
+		return claudeIconKey(m[2]), ""
+	}
+	if el, ok := geminiElementNorm(norm); ok {
+		return "agy." + el.Key, el.Symbol
+	}
+	if m := dottedModelID.FindStringSubmatch(norm); m != nil && m[1] == "gpt" {
+		if codexIconSeries[m[3]] {
+			return "codex." + m[3], ""
+		}
+		return "codex.gpt", ""
+	}
+	return ModelIconGeneric, ""
 }

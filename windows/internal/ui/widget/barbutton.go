@@ -2,6 +2,7 @@ package widget
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -119,18 +120,19 @@ func ModelIcon(m ModelMark, ink s.Color) {
 		ui.Icon(m.Icon).Style(s.Width(BarIconSize), s.Height(BarIconSize), barInk(ink))
 		return
 	}
+	multi := utf8.RuneCountInString(m.Symbol) > 1
 	glyph := func(size float32) {
 		if m.Symbol == "" {
 			return
 		}
 		t := ui.Text(m.Symbol).Style(s.FontSize(size), s.FixedLineHeight(size), s.FontWeight(s.Weight(WeightAction)), barInk(ink), s.SingleLine(true), s.Translate(0, -0.03*size))
-		if len(m.Symbol) > 1 {
+		if multi {
 			t.Style(s.LetterSpacing(-0.025 * size))
 		}
 	}
 	if !m.Halo {
 		size := float32(15.5)
-		if len(m.Symbol) > 1 {
+		if multi {
 			size = 13.5
 		}
 		glyph(size * barScale)

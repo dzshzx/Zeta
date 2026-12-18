@@ -20,7 +20,7 @@ func TestAgyElementLookupAndTokens(t *testing.T) {
 		t.Error("LookupAgyElement(xenon) should be false")
 	}
 
-	for _, s := range []string{"Neon", "Neon (High)", "hydrogen-tiered", "helium-tiered", "Carbon", "Argon"} {
+	for _, s := range []string{"Neon", "Neon (High)", "Neon\n", "\r\nHelium", "\u00a0Carbon", "hydrogen-tiered", "hydrogen.tiered", "helium:latest", "Carbon", "Argon"} {
 		if !HasAgyElementToken(s) {
 			t.Errorf("HasAgyElementToken(%q) = false, want true", s)
 		}
@@ -42,6 +42,9 @@ func TestOrchestratorPresetHelpers(t *testing.T) {
 	if got := OrchestratorPresetLabel("Custom", "gemini-pro-orchestrator-x"); got != "Custom" {
 		t.Errorf("OrchestratorPresetLabel fallback = %q, want Custom", got)
 	}
+	if got := OrchestratorPresetLabel("Orchestrator (Neon) (High)", "gemini-pro-orchestrator-neon"); got != "Orchestrator (Neon) (High)" {
+		t.Errorf("OrchestratorPresetLabel unbalanced parens = %q", got)
+	}
 
 	elCases := []struct {
 		id, display string
@@ -52,6 +55,7 @@ func TestOrchestratorPresetHelpers(t *testing.T) {
 		{"gemini-pro-orchestrator-neon", "", "neon", true},
 		{"gemini-pro-orchestrator-helium", "", "helium", true},
 		{"gemini-pro-orchestrator", "Orchestrator (Hydrogen)", "hydrogen", true},
+		{"gemini-pro-orchestrator", "Orchestrator (Xenon)", "", false},
 		{"orchestrator-argon", "", "argon", true},
 		{"Orchestrator (Carbon)", "", "carbon", true},
 		{"gemini-pro-orchestrator-xenon", "", "", false},
