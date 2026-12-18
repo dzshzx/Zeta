@@ -70,6 +70,7 @@ func parseClaudePluginList(raw []byte) ([]AgyPlugin, error) {
 			Description: cmp.Or(strings.TrimSpace(it.Description), strings.TrimSpace(it.Summary), strings.TrimSpace(it.DisplayName)),
 			Enabled:     it.Enabled,
 			Source:      source,
+			Updatable:   true,
 		})
 	}
 	return out, nil

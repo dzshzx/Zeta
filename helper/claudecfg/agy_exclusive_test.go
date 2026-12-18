@@ -3,7 +3,9 @@ package claudecfg
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -187,7 +189,11 @@ func TestAgyPluginUpdateWithRemoteAndDisabledState(t *testing.T) {
 	}
 
 	orig := runAgyPluginCmd
-	t.Cleanup(func() { runAgyPluginCmd = orig })
+	origCheck := checkAgyPluginRemote
+	t.Cleanup(func() {
+		runAgyPluginCmd = orig
+		checkAgyPluginRemote = origCheck
+	})
 
 	var calls []string
 	listJSON := `{"plugins":[` +
@@ -202,16 +208,35 @@ func TestAgyPluginUpdateWithRemoteAndDisabledState(t *testing.T) {
 		}
 		return []byte(`{}`), nil
 	}
+	checkAgyPluginRemote = func(_ context.Context, _ string, remoteURL string) error {
+		calls = append(calls, "check "+remoteURL)
+		return nil
+	}
 
 	s := New(home).ForHarness("agy")
 	ctx := context.Background()
 
-	// 1. 禁用中的带远端插件：list -> uninstall -> install remoteURL -> disable -> list
+	// 0. ListPlugins 按 Git origin 是否存在填充 Updatable 能力标志。
+	listed, err := s.ListPlugins(ctx)
+	if err != nil {
+		t.Fatalf("ListPlugins: %v", err)
+	}
+	updatableByName := map[string]bool{}
+	for _, it := range listed {
+		updatableByName[it.Name] = it.Updatable
+	}
+	if !updatableByName["demo"] || !updatableByName["gitfile-plug"] || updatableByName["local-only"] {
+		t.Fatalf("Updatable 判定异常：%v", updatableByName)
+	}
+
+	// 1. 禁用中的带远端插件：list -> check -> uninstall -> install remoteURL -> disable -> list
+	calls = nil
 	if _, err := s.UpdatePlugin(ctx, "demo"); err != nil {
 		t.Fatalf("UpdatePlugin(demo): %v", err)
 	}
 	wantDemo := []string{
 		"list --json",
+		"check https://example.com/org/demo.git",
 		"uninstall demo",
 		"install https://example.com/org/demo.git",
 		"disable demo",
@@ -221,13 +246,14 @@ func TestAgyPluginUpdateWithRemoteAndDisabledState(t *testing.T) {
 		t.Fatalf("demo 更新命令序列 = %v, want %v", calls, wantDemo)
 	}
 
-	// 2. 启用中的 gitfile 插件（走默认目录回退）：list -> uninstall -> install remoteURL -> list（不调 disable）
+	// 2. 启用中的 gitfile 插件（走默认目录回退）：list -> check -> uninstall -> install remoteURL -> list（不调 disable）
 	calls = nil
 	if _, err := s.UpdatePlugin(ctx, "gitfile-plug"); err != nil {
 		t.Fatalf("UpdatePlugin(gitfile-plug): %v", err)
 	}
 	wantGitfile := []string{
 		"list --json",
+		"check git@github.com:org/plug.git",
 		"uninstall gitfile-plug",
 		"install git@github.com:org/plug.git",
 		"list --json",
@@ -236,9 +262,9 @@ func TestAgyPluginUpdateWithRemoteAndDisabledState(t *testing.T) {
 		t.Fatalf("gitfile-plug 更新命令序列 = %v, want %v", calls, wantGitfile)
 	}
 
-	// 3. 本地无远端插件：直接报错且绝对不能调用 uninstall
+	// 3. 本地无远端插件：直接报错且绝对不能调用 check 或 uninstall
 	calls = nil
-	err := func() error {
+	err = func() error {
 		_, err := s.UpdatePlugin(ctx, "local-only")
 		return err
 	}()
@@ -246,7 +272,164 @@ func TestAgyPluginUpdateWithRemoteAndDisabledState(t *testing.T) {
 		t.Fatalf("本地无远端插件应返回清晰错误，得到 %v", err)
 	}
 	if !slices.Equal(calls, []string{"list --json"}) {
-		t.Fatalf("本地无远端插件不得执行 uninstall 或 install：%v", calls)
+		t.Fatalf("本地无远端插件不得执行 check/uninstall/install：%v", calls)
+	}
+}
+
+func TestAgyPluginUpdateRemotePrecheckFailsBeforeUninstall(t *testing.T) {
+	home := t.TempDir()
+	emptyCfg := filepath.Join(t.TempDir(), "gitconfig")
+	write(t, emptyCfg, "")
+	t.Setenv("GIT_CONFIG_GLOBAL", emptyCfg)
+	t.Setenv("GIT_CONFIG_SYSTEM", emptyCfg)
+
+	// 1. 远端不可达：真实 git ls-remote 失败后不得卸载，原插件目录保持原样。
+	missingRemote := filepath.Join(t.TempDir(), "does-not-exist.git")
+	plugDir := filepath.Join(agyConfigDir(home), "plugins", "net-plug")
+	write(t, filepath.Join(plugDir, ".git", "config"), "[remote \"origin\"]\n\turl = "+missingRemote+"\n")
+	write(t, filepath.Join(plugDir, "plugin.json"), `{"name":"net-plug"}`)
+
+	origCmd := runAgyPluginCmd
+	t.Cleanup(func() { runAgyPluginCmd = origCmd })
+
+	var calls []string
+	runAgyPluginCmd = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		calls = append(calls, strings.Join(args, " "))
+		if args[0] == "list" {
+			return []byte(`{"plugins":[{"name":"net-plug","enabled":true}]}`), nil
+		}
+		return []byte(`{}`), nil
+	}
+
+	s := New(home).ForHarness("agy")
+	if _, err := s.UpdatePlugin(context.Background(), "net-plug"); err == nil {
+		t.Fatal("远端不可达时 UpdatePlugin 应返回错误")
+	}
+	if !slices.Equal(calls, []string{"list --json"}) {
+		t.Fatalf("远端预检失败后不得调用 uninstall/install：%v", calls)
+	}
+	if _, err := os.Stat(filepath.Join(plugDir, "plugin.json")); err != nil {
+		t.Fatalf("远端预检失败后原插件文件应完好：%v", err)
+	}
+
+	// 2. 远端为真实本地 bare Git 仓库：真实 defaultCheckAgyPluginRemote 应通过并继续更新流程。
+	bareRepo := filepath.Join(t.TempDir(), "remote.git")
+	if out, err := exec.Command("git", "init", "--bare", bareRepo).CombinedOutput(); err != nil {
+		t.Fatalf("git init --bare failed: %v (%s)", err, out)
+	}
+	write(t, filepath.Join(plugDir, ".git", "config"), "[remote \"origin\"]\n\turl = "+bareRepo+"\n")
+	calls = nil
+	if _, err := s.UpdatePlugin(context.Background(), "net-plug"); err != nil {
+		t.Fatalf("真实可达远端应通过预检并完成更新：%v", err)
+	}
+	want := []string{"list --json", "uninstall net-plug", "install " + bareRepo, "list --json"}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("可达远端更新序列 = %v, want %v", calls, want)
+	}
+}
+
+func TestAgyPluginUpdateRollsBackOnInstallFailure(t *testing.T) {
+	home := t.TempDir()
+	plugDir := filepath.Join(agyConfigDir(home), "plugins", "demo")
+	write(t, filepath.Join(plugDir, ".git", "config"), "[remote \"origin\"]\n\turl = https://example.com/org/demo.git\n")
+	roObj := filepath.Join(plugDir, ".git", "objects", "aa", "bbcc")
+	write(t, roObj, "git-object-bytes")
+	if err := os.Chmod(roObj, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(plugDir, "sub", "data.txt"), "keep-me")
+	if err := os.Symlink("sub/data.txt", filepath.Join(plugDir, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	origCmd := runAgyPluginCmd
+	origCheck := checkAgyPluginRemote
+	t.Cleanup(func() {
+		runAgyPluginCmd = origCmd
+		checkAgyPluginRemote = origCheck
+	})
+	checkAgyPluginRemote = func(context.Context, string, string) error { return nil }
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var calls []string
+	var disableCtxErr error
+	runAgyPluginCmd = func(callCtx context.Context, _ string, args ...string) ([]byte, error) {
+		calls = append(calls, strings.Join(args, " "))
+		switch args[0] {
+		case "list":
+			return []byte(`{"plugins":[{"name":"demo","enabled":false}]}`), nil
+		case "uninstall":
+			if err := os.RemoveAll(plugDir); err != nil {
+				return nil, err
+			}
+			return []byte(`{}`), nil
+		case "install":
+			// 模拟安装中途残留半成品并遭遇断网 + 客户端取消上下文
+			write(t, filepath.Join(plugDir, "partial.tmp"), "broken")
+			cancel()
+			return nil, rawError("network dropped mid-install")
+		case "disable":
+			disableCtxErr = callCtx.Err()
+			return []byte(`{}`), nil
+		}
+		return []byte(`{}`), nil
+	}
+
+	s := New(home).ForHarness("agy")
+	_, err := s.UpdatePlugin(ctx, "demo")
+	if err == nil || !strings.Contains(err.Error(), "network dropped mid-install") {
+		t.Fatalf("安装失败应返回原始错误，实得：%v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(plugDir, "partial.tmp")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("回滚后不应残留半成品文件 partial.tmp：%v", statErr)
+	}
+	if got, readErr := os.ReadFile(filepath.Join(plugDir, "sub", "data.txt")); readErr != nil || string(got) != "keep-me" {
+		t.Fatalf("回滚后原文件内容丢失：got=%q err=%v", got, readErr)
+	}
+	if got, readErr := os.ReadFile(roObj); readErr != nil || string(got) != "git-object-bytes" {
+		t.Fatalf("回滚后只读 Git 对象丢失：got=%q err=%v", got, readErr)
+	}
+	if target, linkErr := os.Readlink(filepath.Join(plugDir, "link.txt")); linkErr != nil || target != "sub/data.txt" {
+		t.Fatalf("回滚后符号链接未恢复：target=%q err=%v", target, linkErr)
+	}
+	wantCalls := []string{
+		"list --json",
+		"uninstall demo",
+		"install https://example.com/org/demo.git",
+		"disable demo",
+	}
+	if !slices.Equal(calls, wantCalls) {
+		t.Fatalf("回滚命令序列 = %v, want %v", calls, wantCalls)
+	}
+	if disableCtxErr != nil {
+		t.Fatalf("恢复禁用状态应使用独立于请求取消的上下文，实得 ctx.Err=%v", disableCtxErr)
+	}
+
+	// 符号链接形态的插件目录：卸载删掉链接、安装失败后应恢复原符号链接。
+	targetReal := filepath.Join(home, "external-plugin")
+	write(t, filepath.Join(targetReal, ".git", "config"), "[remote \"origin\"]\n\turl = https://example.com/org/sym.git\n")
+	symPlug := filepath.Join(agyConfigDir(home), "plugins", "sym")
+	if err := os.Symlink(targetReal, symPlug); err != nil {
+		t.Fatal(err)
+	}
+	runAgyPluginCmd = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		switch args[0] {
+		case "list":
+			return []byte(`{"plugins":[{"name":"sym","enabled":true}]}`), nil
+		case "uninstall":
+			return []byte(`{}`), os.Remove(symPlug)
+		case "install":
+			return nil, rawError("install failed")
+		}
+		return []byte(`{}`), nil
+	}
+	if _, err := s.UpdatePlugin(context.Background(), "sym"); err == nil {
+		t.Fatal("符号链接插件安装失败应返回错误")
+	}
+	if gotTarget, err := os.Readlink(symPlug); err != nil || gotTarget != targetReal {
+		t.Fatalf("符号链接插件回滚失败：target=%q err=%v", gotTarget, err)
 	}
 }
 

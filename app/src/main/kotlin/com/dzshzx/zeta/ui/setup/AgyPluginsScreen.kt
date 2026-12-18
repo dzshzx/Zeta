@@ -154,27 +154,28 @@ private fun PluginRow(
         isLoading = busy,
         enabled = !busy,
         endActions = {
+            val menuItems = buildList {
+                if (plugin.updatable) {
+                    add(
+                        MenuItem(
+                            text = Strings.setupAgyPluginUpdate(),
+                            enabled = !busy,
+                            onClick = onUpdate,
+                        ),
+                    )
+                }
+                add(
+                    MenuItem(
+                        text = Strings.setupClaudeDelete(),
+                        enabled = !busy,
+                        onClick = onUninstall,
+                        alert = true,
+                    ),
+                )
+            }
             RowMoreMenu(
                 contentDescription = Strings.setupClaudeMoreFor(plugin.name),
-                entries =
-                    listOf(
-                        MenuEntry(
-                            items =
-                                listOf(
-                                    MenuItem(
-                                        text = Strings.setupAgyPluginUpdate(),
-                                        enabled = !busy,
-                                        onClick = onUpdate,
-                                    ),
-                                    MenuItem(
-                                        text = Strings.setupClaudeDelete(),
-                                        enabled = !busy,
-                                        onClick = onUninstall,
-                                        alert = true,
-                                    ),
-                                ),
-                        ),
-                    ),
+                entries = listOf(MenuEntry(items = menuItems)),
             )
         },
     )

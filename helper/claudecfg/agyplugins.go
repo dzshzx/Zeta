@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -20,6 +24,7 @@ type AgyPlugin struct {
 	Description string `json:"description,omitempty"`
 	Enabled     bool   `json:"enabled"`
 	Source      string `json:"source,omitempty"`
+	Updatable   bool   `json:"updatable"`
 }
 
 type agyPluginMeta struct {
@@ -27,7 +32,15 @@ type agyPluginMeta struct {
 	Path string `json:"path,omitempty"`
 }
 
-var runAgyPluginCmd = defaultRunAgyPluginCmd
+const (
+	agyPluginRemoteCheckTimeout = 30 * time.Second
+	agyPluginRestoreTimeout     = 15 * time.Second
+)
+
+var (
+	runAgyPluginCmd      = defaultRunAgyPluginCmd
+	checkAgyPluginRemote = defaultCheckAgyPluginRemote
+)
 
 // runPluginShellCmd 经登录 shell 执行各工具的 plugin 子命令，捕获 stdout 并在失败时优先返回 stderr/stdout 原文。
 func runPluginShellCmd(ctx context.Context, home, script string, args, extraEnv, envNames []string) ([]byte, error) {
@@ -58,6 +71,28 @@ func defaultRunAgyPluginCmd(ctx context.Context, home string, args ...string) ([
 	return runPluginShellCmd(ctx, home, script, args, extraEnv, []string{"BROWSER", "ZETA_AGY_BIN"})
 }
 
+func defaultCheckAgyPluginRemote(ctx context.Context, home, remoteURL string) error {
+	checkCtx, cancel := context.WithTimeout(ctx, agyPluginRemoteCheckTimeout)
+	defer cancel()
+	const script = harnessdef.ShellPath + `exec git ls-remote -- "$1" >/dev/null`
+	_, err := runPluginShellCmd(checkCtx, home, script, []string{remoteURL}, []string{"GIT_TERMINAL_PROMPT=0"}, []string{"GIT_TERMINAL_PROMPT"})
+	return err
+}
+
+func resolveAgyPluginDir(home, name, rawPath string) string {
+	pluginDir := strings.TrimSpace(rawPath)
+	if pluginDir == "" {
+		if !fsutil.IsSafePathSegment(name) || hasControl(name) {
+			return ""
+		}
+		return filepath.Join(agyConfigDir(home), "plugins", name)
+	}
+	if rest, ok := strings.CutPrefix(pluginDir, "~/"); ok {
+		return resolve(home, rest)
+	}
+	return pluginDir
+}
+
 func (s *Store) agyListPlugins(ctx context.Context) ([]AgyPlugin, error) {
 	meta, err := s.agyListPluginsRaw(ctx)
 	if err != nil {
@@ -65,7 +100,10 @@ func (s *Store) agyListPlugins(ctx context.Context) ([]AgyPlugin, error) {
 	}
 	out := make([]AgyPlugin, len(meta))
 	for i, m := range meta {
-		out[i] = m.AgyPlugin
+		item := m.AgyPlugin
+		pluginDir := resolveAgyPluginDir(s.Home(), item.Name, m.Path)
+		item.Updatable = readGitOriginURL(pluginDir) != ""
+		out[i] = item
 	}
 	return out, nil
 }
@@ -100,20 +138,21 @@ func (s *Store) agyPluginOp(ctx context.Context, verb, arg string, emptyErr erro
 	return s.agyListPlugins(ctx)
 }
 
-// agyUpdatePlugin 通过解析插件目录中的 Git origin 远端地址，先卸载再重装以实现 Antigravity 插件更新；
+// agyUpdatePlugin 通过解析插件目录中的 Git origin 远端地址，预检远端可达性并备份原目录后，
+// 先卸载再重装以实现 Antigravity 插件更新；安装失败时自动回滚原目录并恢复原禁用状态。
 // 若无法解析远端地址（例如纯手工本地插件），在卸载前直接拒绝并返回本地化错误。
 func (s *Store) agyUpdatePlugin(ctx context.Context, name string) ([]AgyPlugin, error) {
 	items, err := s.agyListPluginsRaw(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var pluginDir string
+	var rawPath string
 	var wasDisabled bool
 	found := false
 	for _, it := range items {
 		if it.Name == name {
 			found = true
-			pluginDir = strings.TrimSpace(it.Path)
+			rawPath = it.Path
 			wasDisabled = !it.Enabled
 			break
 		}
@@ -121,30 +160,197 @@ func (s *Store) agyUpdatePlugin(ctx context.Context, name string) ([]AgyPlugin, 
 	if !found {
 		wasDisabled = s.agyDisabledPlugins()[name]
 	}
-	if pluginDir == "" {
-		if !fsutil.IsSafePathSegment(name) || hasControl(name) {
-			return nil, locales.Err("cfgPluginNoRemote", "name", name)
-		}
-		pluginDir = filepath.Join(agyConfigDir(s.Home()), "plugins", name)
-	} else if rest, ok := strings.CutPrefix(pluginDir, "~/"); ok {
-		pluginDir = resolve(s.Home(), rest)
-	}
+	pluginDir := resolveAgyPluginDir(s.Home(), name, rawPath)
 	remoteURL := readGitOriginURL(pluginDir)
 	if remoteURL == "" {
 		return nil, locales.Err("cfgPluginNoRemote", "name", name)
 	}
+	if err := checkAgyPluginRemote(ctx, s.Home(), remoteURL); err != nil {
+		return nil, err
+	}
+	backup, err := backupAgyPluginDir(s.Home(), pluginDir)
+	if err != nil {
+		return nil, err
+	}
+	defer backup.cleanup()
 	if _, err := runAgyPluginCmd(ctx, s.Home(), "uninstall", name); err != nil {
+		if backup != nil {
+			if _, statErr := os.Lstat(pluginDir); errors.Is(statErr, os.ErrNotExist) {
+				_ = backup.restore()
+				if wasDisabled {
+					_ = s.restoreAgyPluginDisabled(ctx, name)
+				}
+			}
+		}
 		return nil, err
 	}
 	if _, err := runAgyPluginCmd(ctx, s.Home(), "install", remoteURL); err != nil {
+		var rollbackErr error
+		if backup != nil {
+			rollbackErr = backup.restore()
+		}
+		if wasDisabled {
+			if disErr := s.restoreAgyPluginDisabled(ctx, name); disErr != nil && rollbackErr == nil {
+				rollbackErr = disErr
+			}
+		}
+		if rollbackErr != nil {
+			return nil, fmt.Errorf("%w (rollback failed: %v)", err, rollbackErr)
+		}
 		return nil, err
 	}
 	if wasDisabled {
-		if _, err := runAgyPluginCmd(ctx, s.Home(), "disable", name); err != nil {
+		if err := s.restoreAgyPluginDisabled(ctx, name); err != nil {
 			return nil, err
 		}
 	}
 	return s.agyListPlugins(ctx)
+}
+
+func (s *Store) restoreAgyPluginDisabled(ctx context.Context, name string) error {
+	restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), agyPluginRestoreTimeout)
+	defer cancel()
+	_, err := runAgyPluginCmd(restoreCtx, s.Home(), "disable", name)
+	return err
+}
+
+type agyPluginBackup struct {
+	origPath   string
+	isSymlink  bool
+	linkTarget string
+	tempDir    string
+	backupPath string
+}
+
+func backupAgyPluginDir(home, pluginDir string) (*agyPluginBackup, error) {
+	cleaned := filepath.Clean(pluginDir)
+	if strings.TrimSpace(pluginDir) == "" ||
+		cleaned == "/" ||
+		cleaned == "." ||
+		cleaned == filepath.Clean(home) ||
+		cleaned == filepath.Clean(agyConfigDir(home)) ||
+		cleaned == filepath.Join(agyConfigDir(home), "plugins") {
+		return nil, nil
+	}
+	info, err := os.Lstat(cleaned)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(cleaned)
+		if err != nil {
+			return nil, err
+		}
+		return &agyPluginBackup{
+			origPath:   cleaned,
+			isSymlink:  true,
+			linkTarget: target,
+		}, nil
+	}
+	if !info.IsDir() {
+		return nil, nil
+	}
+	tempDir, err := os.MkdirTemp("", "zeta-agy-plugin-backup-*")
+	if err != nil {
+		return nil, err
+	}
+	backupPath := filepath.Join(tempDir, "plugin")
+	if err := copyDirTree(cleaned, backupPath); err != nil {
+		_ = os.RemoveAll(tempDir)
+		return nil, err
+	}
+	return &agyPluginBackup{
+		origPath:   cleaned,
+		tempDir:    tempDir,
+		backupPath: backupPath,
+	}, nil
+}
+
+func (b *agyPluginBackup) restore() error {
+	if b == nil {
+		return nil
+	}
+	if err := os.RemoveAll(b.origPath); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(b.origPath), 0o755); err != nil {
+		return err
+	}
+	if b.isSymlink {
+		return os.Symlink(b.linkTarget, b.origPath)
+	}
+	if err := os.Rename(b.backupPath, b.origPath); err == nil {
+		return nil
+	}
+	return copyDirTree(b.backupPath, b.origPath)
+}
+
+func (b *agyPluginBackup) cleanup() {
+	if b != nil && b.tempDir != "" {
+		_ = os.RemoveAll(b.tempDir)
+	}
+}
+
+func copyDirTree(src, dst string) error {
+	info, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dst, info.Mode().Perm()|0o700); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		srcPath := filepath.Join(src, entry.Name())
+		dstPath := filepath.Join(dst, entry.Name())
+		eInfo, err := os.Lstat(srcPath)
+		if err != nil {
+			return err
+		}
+		switch {
+		case eInfo.Mode()&os.ModeSymlink != 0:
+			target, err := os.Readlink(srcPath)
+			if err != nil {
+				return err
+			}
+			if err := os.Symlink(target, dstPath); err != nil {
+				return err
+			}
+		case eInfo.IsDir():
+			if err := copyDirTree(srcPath, dstPath); err != nil {
+				return err
+			}
+		case eInfo.Mode().IsRegular():
+			if err := copyRegularFile(srcPath, dstPath, eInfo.Mode().Perm()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func copyRegularFile(src, dst string, perm os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
 }
 
 func readGitOriginURL(pluginDir string) string {

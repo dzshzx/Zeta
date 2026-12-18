@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
 )
 
@@ -304,5 +308,84 @@ func TestSystemClaudeStatusMetadata(t *testing.T) {
 	}
 	if _, exists := v["autoUpdatesChannel"]; exists {
 		t.Errorf("损坏的 settings.json 不应输出 autoUpdatesChannel：%v", v)
+	}
+}
+
+func TestOneShotCLIUpdateCancelsOnClientGoneAndDrain(t *testing.T) {
+	e := testEnv(t)
+	startedFile := filepath.Join(e.Home, "update-started")
+	fakeBin := filepath.Join(e.Home, "slow-agy")
+	script := "#!/bin/bash\n" +
+		"if [ \"$1\" = \"--version\" ]; then echo 'agy version 1.5.20'; exit 0; fi\n" +
+		"touch '" + startedFile + "'\n" +
+		"sleep 30\n"
+	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZETA_AGY_BIN", fakeBin)
+
+	var mux core.Mux
+	mux.HandleAsync("system.", sessions.OneShotHandler{Env: e})
+
+	sock := filepath.Join(t.TempDir(), "core.sock")
+	srv, err := core.Listen(core.Paths{Socket: sock, Lock: sock + ".lock"}, core.Info{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancelSrv := context.WithCancel(context.Background())
+	defer cancelSrv()
+	srvDone := make(chan error, 1)
+	go func() { srvDone <- srv.Serve(ctx, &mux, time.Hour) }()
+
+	waitFile := func(path string) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(path); err == nil {
+				return
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		t.Fatalf("等待 %s 超时", path)
+	}
+
+	// 1. 客户端断开后应立即取消 system.cli_update 并释放更新锁，让 Mux 恢复空闲。
+	conn1, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn1.Write([]byte("{\"id\":1,\"method\":\"system.cli_update\",\"harness\":\"agy\"}\n")); err != nil {
+		t.Fatal(err)
+	}
+	waitFile(startedFile)
+	_ = conn1.Close()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for !mux.Idle() && time.Now().Before(deadline) {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !mux.Idle() {
+		t.Fatal("客户端断开后 OneShotHandler 在途 system.cli_update 未取消退出")
+	}
+
+	// 2. Serve 退出 Drain 时应立即取消在途 system.cli_update 而不卡死。
+	_ = os.Remove(startedFile)
+	conn2, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn2.Close()
+	if _, err := conn2.Write([]byte("{\"id\":2,\"method\":\"system.cli_update\",\"harness\":\"agy\"}\n")); err != nil {
+		t.Fatal(err)
+	}
+	waitFile(startedFile)
+	cancelSrv()
+	select {
+	case err := <-srvDone:
+		if err != nil {
+			t.Fatalf("Serve 返回错误：%v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Drain 未能及时取消在途 OneShotHandler 请求")
 	}
 }

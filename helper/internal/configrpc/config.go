@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agybridge"
@@ -37,86 +36,6 @@ func NewStoreFor(home, zetaName string, relay func(harnessdef.Harness, string) c
 	})
 }
 
-type reqTracker struct {
-	mu       sync.Mutex
-	draining bool
-	nextID   uint64
-	byClient map[*core.Client]map[uint64]context.CancelFunc
-}
-
-func newReqTracker() *reqTracker {
-	return &reqTracker{
-		byClient: map[*core.Client]map[uint64]context.CancelFunc{},
-	}
-}
-
-func (t *reqTracker) track(c *core.Client, cancel context.CancelFunc) (uint64, bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.draining {
-		return 0, false
-	}
-	t.nextID++
-	id := t.nextID
-	m := t.byClient[c]
-	if m == nil {
-		m = map[uint64]context.CancelFunc{}
-		t.byClient[c] = m
-	}
-	m[id] = cancel
-	return id, true
-}
-
-func (t *reqTracker) untrack(c *core.Client, id uint64) {
-	t.mu.Lock()
-	if m := t.byClient[c]; m != nil {
-		delete(m, id)
-		if len(m) == 0 {
-			delete(t.byClient, c)
-		}
-	}
-	t.mu.Unlock()
-}
-
-func (t *reqTracker) cancelClient(c *core.Client) {
-	if c == nil {
-		return
-	}
-	t.mu.Lock()
-	m := t.byClient[c]
-	delete(t.byClient, c)
-	cancels := make([]context.CancelFunc, 0, len(m))
-	for _, fn := range m {
-		cancels = append(cancels, fn)
-	}
-	t.mu.Unlock()
-	for _, fn := range cancels {
-		fn()
-	}
-}
-
-func (t *reqTracker) drain() {
-	t.mu.Lock()
-	t.draining = true
-	var cancels []context.CancelFunc
-	for _, m := range t.byClient {
-		for _, fn := range m {
-			cancels = append(cancels, fn)
-		}
-	}
-	clear(t.byClient)
-	t.mu.Unlock()
-	for _, fn := range cancels {
-		fn()
-	}
-}
-
-func (t *reqTracker) idle() bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return len(t.byClient) == 0
-}
-
 func methodTimeout(method string) time.Duration {
 	if sessionproto.IsSlowConfigMethod(method) {
 		return slowCallTimeout
@@ -124,34 +43,24 @@ func methodTimeout(method string) time.Duration {
 	return defaultCallTimeout
 }
 
-// Handler 做核心的 config.* RPC。
+// Handler 做核心的 config.* RPC。实现 core.ContextHandler，经 core.Mux.HandleAsync 挂载后
+// 由核心按连接取消并在退出排空时中止在途请求。
 type Handler struct {
-	Store   *claudecfg.Store
-	tracker *reqTracker
+	Store *claudecfg.Store
 }
 
-// NewHandler 构造带在途请求跟踪（客户端断开与退出排空时取消关联上下文）的 config.* 处理器。
+// NewHandler 构造 config.* 处理器。
 func NewHandler(store *claudecfg.Store) Handler {
-	return Handler{Store: store, tracker: newReqTracker()}
+	return Handler{Store: store}
 }
 
 func (h Handler) Request(c *core.Client, r core.Request) (any, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), methodTimeout(r.Method))
+	return h.RequestContext(context.Background(), c, r)
+}
+
+func (h Handler) RequestContext(ctx context.Context, c *core.Client, r core.Request) (any, error) {
+	ctx, cancel := context.WithTimeout(ctx, methodTimeout(r.Method))
 	defer cancel()
-	if h.tracker != nil {
-		id, ok := h.tracker.track(c, cancel)
-		if !ok {
-			cancel()
-			return nil, context.Canceled
-		}
-		defer h.tracker.untrack(c, id)
-		// 先 track 再读 c.Closed()，与 serveClient 先 hangUp 再 Gone(c) 形成发布-检查屏障，
-		// 避免异步 goroutine 在 Gone(c) 之后才登记导致已断连客户的慢请求漏取消。
-		if c != nil && c.Closed() {
-			cancel()
-			return nil, context.Canceled
-		}
-	}
 	lang := ""
 	if c != nil {
 		lang = c.Lang()
@@ -159,24 +68,9 @@ func (h Handler) Request(c *core.Client, r core.Request) (any, error) {
 	return Handle(ctx, h.Store.In(lang), r.Method, r.Raw)
 }
 
-func (h Handler) Gone(c *core.Client) {
-	if h.tracker != nil {
-		h.tracker.cancelClient(c)
-	}
-}
+func (Handler) Gone(*core.Client) {}
 
-func (h Handler) Drain() {
-	if h.tracker != nil {
-		h.tracker.drain()
-	}
-}
-
-func (h Handler) Idle() bool {
-	if h.tracker != nil {
-		return h.tracker.idle()
-	}
-	return true
-}
+func (Handler) Idle() bool { return true }
 
 // Handle 处理一个 config.* 请求。
 func Handle(ctx context.Context, s *claudecfg.Store, method string, params json.RawMessage) (any, error) {

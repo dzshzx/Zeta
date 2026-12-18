@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -343,6 +344,48 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
             assertEquals(1, calls.size)
             assertEquals("demo@market", calls.single().str("name"))
             assertEquals(Harnesses.CODEX, calls.single().str("harness"))
+        }
+    }
+
+    @Test
+    fun pluginsRowMoreMenuHidesUpdateWhenNotUpdatable() {
+        val listJson =
+            """[{"name":"local-only","version":"0.1.0","description":"Local","enabled":true,"updatable":false}]"""
+        val transport =
+            InMemoryHubTransport().onCore("config.plugins.list") {
+                Json.parseToJsonElement(listJson)
+            }
+
+        testDeviceHarness(app, transport = transport).use { harness ->
+            compose.setContent {
+                CompositionLocalProvider(
+                    LocalSettings provides harness.settings,
+                    LocalDeviceSettings provides harness.deviceSettings,
+                    LocalHubBridge provides harness.bridge,
+                ) {
+                    ZetaTheme {
+                        AgyPluginsScreen(
+                            backend = Fixtures.workstation.id,
+                            harness = Harnesses.AGY,
+                            onBack = {},
+                        )
+                    }
+                }
+            }
+            awaitNodes(hasText("local-only"))
+            compose
+                .onNodeWithContentDescription(Strings.setupClaudeMoreFor("local-only"))
+                .performClick()
+            compose.waitForIdle()
+
+            compose.onNodeWithText(Strings.setupClaudeDelete()).assertIsDisplayed()
+            assertTrue(
+                "不可更新的纯本地插件菜单不应显示更新入口",
+                compose
+                    .onAllNodesWithText(Strings.setupAgyPluginUpdate())
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
         }
     }
 }

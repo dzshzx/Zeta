@@ -138,7 +138,7 @@ exit 9
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []AgyPlugin{{Name: "cc-plugin-diff@builtin", Version: "1.0.0", Description: "/diff command", Enabled: true, Source: "builtin"}}
+	want := []AgyPlugin{{Name: "cc-plugin-diff@builtin", Version: "1.0.0", Description: "/diff command", Enabled: true, Source: "builtin", Updatable: true}}
 	if !slices.Equal(list, want) {
 		t.Fatalf("ListPlugins = %+v, want %+v", list, want)
 	}

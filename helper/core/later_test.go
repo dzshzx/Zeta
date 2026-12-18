@@ -2,9 +2,11 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"strings"
 	"sync"
@@ -180,3 +182,176 @@ func TestAsyncDrainWaitsInFlight(t *testing.T) {
 		t.Error("退出后锁没放开")
 	}
 }
+
+type ctxSlowHandler struct {
+	started  chan string
+	canceled chan string
+	release  chan struct{}
+}
+
+func (h *ctxSlowHandler) Request(c *Client, r Request) (any, error) {
+	return h.RequestContext(context.Background(), c, r)
+}
+
+func (h *ctxSlowHandler) RequestContext(ctx context.Context, _ *Client, r Request) (any, error) {
+	switch r.Method {
+	case "ctx.wait":
+		if h.started != nil {
+			h.started <- string(r.ID)
+		}
+		select {
+		case <-ctx.Done():
+			if h.canceled != nil {
+				h.canceled <- string(r.ID)
+			}
+			return nil, ctx.Err()
+		case <-h.release:
+			return "done-" + string(r.ID), nil
+		}
+	case "ctx.panic":
+		panic("ctx boom")
+	}
+	return "ok", nil
+}
+
+func (*ctxSlowHandler) Gone(*Client) {}
+func (*ctxSlowHandler) Idle() bool   { return true }
+
+func TestAsyncContextCancelOnGoneDrainAndClosedClient(t *testing.T) {
+	var logs syncBuffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	p := testPaths(t)
+	h := &ctxSlowHandler{
+		started:  make(chan string, 4),
+		canceled: make(chan string, 4),
+		release:  make(chan struct{}),
+	}
+	var m Mux
+	m.HandleAsync("ctx.", h)
+	r := serve(t, p, &m, time.Minute)
+
+	// 1. 两个客户端并发发起慢请求：挂起期间 Mux.Idle() 必为 false；c1 断开仅取消 c1，不影响 c2。
+	c1 := dial(t, p)
+	c2 := dial(t, p)
+	c1.send(`{"id":1,"method":"ctx.wait"}`)
+	c2.send(`{"id":2,"method":"ctx.wait"}`)
+	for range 2 {
+		select {
+		case <-h.started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("等待在途请求进入 RequestContext 超时")
+		}
+	}
+	if m.Idle() {
+		t.Fatal("有在途异步请求时 Mux.Idle() 应为 false")
+	}
+	// panic 也能正常恢复
+	if rep := c2.call(`{"id":99,"method":"ctx.panic"}`); rep["ok"] != false || !strings.Contains(fmt.Sprint(rep["error"]), "ctx boom") {
+		t.Fatalf("ContextHandler panic 应恢复为错误应答：%v", rep)
+	}
+
+	_ = c1.conn.Close()
+	select {
+	case id := <-h.canceled:
+		if id != "1" {
+			t.Fatalf("断开 c1 取消了错误请求：%s", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("c1 断开后未取消其在途请求")
+	}
+	select {
+	case id := <-h.canceled:
+		t.Fatalf("断开 c1 不应取消 c2 的请求：%s", id)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	close(h.release)
+	if rep := c2.next(); rep["id"] != float64(2) || rep["result"] != "done-2" {
+		t.Fatalf("c2 应正常拿到应答：%v", rep)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for !m.Idle() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !m.Idle() {
+		t.Fatal("所有在途异步请求结束后 Mux.Idle() 应回到 true")
+	}
+
+	// 2. Drain 时取消在途请求，并拒绝 Drain 期间新来的 ContextHandler 请求。
+	h.release = make(chan struct{})
+	c2.send(`{"id":3,"method":"ctx.wait"}`)
+	select {
+	case <-h.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("未收到第三次 ctx.wait")
+	}
+	r.stop()
+	select {
+	case id := <-h.canceled:
+		if id != "3" {
+			t.Fatalf("Drain 取消了错误请求：%s", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Drain 未取消在途 ContextHandler 请求")
+	}
+	r.exited()
+	if _, err := m.Request(nil, Request{Method: "ctx.wait"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Drain 后新请求应返回 context.Canceled，实得 %v", err)
+	}
+
+	// 3. 对已经关闭的 *Client 调用 Mux.Request，立即返回 context.Canceled 且不进入 RequestContext。
+	// 通过真实连接获取已 hangUp 的 *Client
+	p2 := testPaths(t)
+	gotClient := make(chan *Client, 1)
+	goneDone := make(chan struct{})
+	probe := &probeClientHandler{
+		onReq:  func(c *Client) { gotClient <- c },
+		onGone: func() { close(goneDone) },
+	}
+	r2 := serve(t, p2, probe, time.Minute)
+	conn, err := net.Dial("unix", p2.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = conn.Write([]byte("{\"id\":1,\"method\":\"ping\"}\n"))
+	closedClient := <-gotClient
+	_ = conn.Close()
+	<-goneDone
+	r2.stop()
+	r2.exited()
+
+	var m3 Mux
+	h3 := &ctxSlowHandler{started: make(chan string, 1), release: make(chan struct{})}
+	m3.HandleAsync("ctx.", h3)
+	if _, err := m3.Request(closedClient, Request{Method: "ctx.wait"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("已断开客户端应返回 context.Canceled，实得 %v", err)
+	}
+	select {
+	case <-h3.started:
+		t.Fatal("已断开客户端不应进入 RequestContext")
+	default:
+	}
+	if !m3.Idle() {
+		t.Fatal("提前取消后 Mux.Idle() 应为 true")
+	}
+}
+
+type probeClientHandler struct {
+	onReq  func(*Client)
+	onGone func()
+}
+
+func (p *probeClientHandler) Request(c *Client, _ Request) (any, error) {
+	if p.onReq != nil {
+		p.onReq(c)
+	}
+	return "ok", nil
+}
+func (p *probeClientHandler) Gone(*Client) {
+	if p.onGone != nil {
+		p.onGone()
+	}
+}
+func (*probeClientHandler) Idle() bool { return true }

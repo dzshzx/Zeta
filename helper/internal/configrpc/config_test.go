@@ -379,6 +379,8 @@ func TestHandlerCancelsImmediatelyWhenClientAlreadyClosed(t *testing.T) {
 		}
 	})
 	h := NewHandler(store)
+	var mux core.Mux
+	mux.HandleAsync("config.", h)
 
 	// 先通过真实 Server 让一个 Client 经历 hangUp + Gone，拿到已关闭的 *core.Client。
 	sock := filepath.Join(t.TempDir(), "closed.sock")
@@ -414,7 +416,7 @@ func TestHandlerCancelsImmediatelyWhenClientAlreadyClosed(t *testing.T) {
 	if !closedClient.Closed() {
 		t.Fatal("断连后的 Client.Closed() 应为 true")
 	}
-	if _, err := h.Request(closedClient, core.Request{Method: "config.models.read"}); !errors.Is(err, context.Canceled) {
+	if _, err := mux.Request(closedClient, core.Request{Method: "config.models.read"}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("已断开客户端的请求应立即返回 context.Canceled，实得 %v", err)
 	}
 	select {
@@ -422,8 +424,8 @@ func TestHandlerCancelsImmediatelyWhenClientAlreadyClosed(t *testing.T) {
 		t.Fatal("已断开客户端不应进入实际 Handle 执行")
 	default:
 	}
-	if !h.Idle() {
-		t.Fatal("提前取消后 Handler.Idle() 应为 true")
+	if !mux.Idle() {
+		t.Fatal("提前取消后 Mux.Idle() 应为 true")
 	}
 }
 
