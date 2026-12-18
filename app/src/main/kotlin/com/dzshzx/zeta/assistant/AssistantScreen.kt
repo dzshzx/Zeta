@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -73,6 +74,8 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.voice.Talk
+import com.dzshzx.zeta.ui.voice.insertSpoken
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -112,6 +115,7 @@ internal fun AssistantScreen(
     onStop: () -> Unit = {},
     bottomCornerRadius: Float = 0f,
     inputHint: String = Strings.assistantInputHint(Harnesses.shortTitle(Harnesses.DEFAULT)),
+    talk: Talk? = null,
 ) {
     val palette = assistantPalette()
     val latest = rememberUpdatedState(reply)
@@ -130,7 +134,7 @@ internal fun AssistantScreen(
     val focus = remember { FocusRequester() }
     val editable = !busy && !sending
     val composer =
-        remember(draft, busy, editable, inputHint) {
+        remember(draft, busy, editable, inputHint, talk) {
             ComposerState(
                 draft = draft,
                 busy = busy,
@@ -139,8 +143,18 @@ internal fun AssistantScreen(
                 focus = focus,
                 submit = { actions.submit(draft) },
                 stop = actions.stop,
+                talk = talk,
             )
         }
+    if (talk != null) {
+        SideEffect {
+            talk.onText = { text, send ->
+                draft.insertSpoken(text)
+                if (send) actions.submit(draft)
+            }
+        }
+        LaunchedEffect(visible) { if (!visible) talk.cancel() }
+    }
     val layers = remember(motion, exit, panel) { ContentLayers(motion, exit, panel) }
     AutoFocus(motion, autoFocus && visible && !hasReply && editable, focus)
     Box(modifier = Modifier.fillMaxSize()) {
@@ -152,6 +166,7 @@ internal fun AssistantScreen(
                 },
         )
         WakeGlow(visible = visible, bottomCornerRadius = bottomCornerRadius)
+        if (talk != null) VoiceWave(talk, Modifier.align(Alignment.BottomCenter))
         ContentColumn(
             layers = layers,
             palette = palette,
@@ -163,7 +178,7 @@ internal fun AssistantScreen(
             if (!hasReply) screen?.let { ScreenRow(it, palette, actions.toggle) }
             problem?.let { ProblemBlock(it, palette) }
             SuggestionRow(suggestions, shown = !hasReply, palette, actions.pick)
-            InputBar(composer, keyboardUp(), palette)
+            ComposerRow(composer, keyboardUp(), palette)
         }
     }
 }

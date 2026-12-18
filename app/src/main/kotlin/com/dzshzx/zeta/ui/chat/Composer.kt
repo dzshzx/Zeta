@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,7 +9,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -38,8 +35,9 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,26 +47,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.FileImage
@@ -82,15 +76,14 @@ import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ComposerPermission
 import com.dzshzx.zeta.core.voice.SpeechPhase
-import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.fieldPlaceholder
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelContentPadding
-import com.dzshzx.zeta.ui.components.miuix.ChatPanelShape
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -102,16 +95,16 @@ import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
-import com.dzshzx.zeta.ui.components.miuix.clearGlassCapsule
 import com.dzshzx.zeta.ui.components.miuix.glassClickable
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
 import com.dzshzx.zeta.ui.settings.choiceEntries
+import com.dzshzx.zeta.ui.voice.MicButton
+import com.dzshzx.zeta.ui.voice.Talk
+import com.dzshzx.zeta.ui.voice.insertSpoken
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -134,7 +127,7 @@ fun permissionModeLabel(mode: String, harness: String? = null): String =
     Harnesses.permissionModeLabel(mode, harness)
 
 /**
- * 输入卡片：圆角面板里是输入框，下面是底栏：左边附件键和 [tools]，右边仅放圆形发送/停止/语音键，空出来的地方在中间。
+ * 输入卡片：圆角面板里是输入框，下面是底栏：左边附件键和 [tools]，右边是麦克风键（有 [talk] 时）和圆形发送/停止键，空出来的地方在中间。
  * 底栏只放定宽的图标按钮（[BarButton]、[BarMenuButton]），间距在这里统一给，窄屏也不会挤。
  */
 @Composable
@@ -157,21 +150,22 @@ fun Composer(
     slash: ComposerSlashState = ComposerSlashState(),
     onPickSlash: (String) -> Unit = {},
     tools: @Composable () -> Unit = {},
-    voice: HoldToTalk? = null,
+    talk: Talk? = null,
     focus: FocusRequester = remember { FocusRequester() },
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
 ) {
     val colors = MiuixTheme.colorScheme
     val canSend = hasSomethingToSend(enabled, state.text, attachments, files)
-    val talk by (voice?.input?.state ?: IdleTalk).collectAsState()
-    val talking = talk.active
-    val cancelling = talking && voice?.cancelling == true
-    val talkBorder by
-        animateColorAsState(
-            targetValue = talkBorderTarget(talking, cancelling),
-            animationSpec = tween(160),
-            label = "talk-border",
-        )
+    val uploading = files.any { it.uploading }
+    if (talk != null) {
+        SideEffect {
+            talk.onText = { text, send ->
+                state.insertSpoken(text)
+                // 还在上传附件时发不了，留在草稿里
+                if (send && enabled && !uploading) onSend(state.takeText())
+            }
+        }
+    }
     val textStyle =
         MiuixTheme.textStyles.body1.copy(
             color = colors.onBackground,
@@ -181,13 +175,7 @@ fun Composer(
     Box(modifier = modifier.fillMaxWidth()) {
         Box(modifier = Modifier.matchParentSize().chatPanelSurface())
         Column(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .then(
-                        if (talkBorder.alpha > 0f) Modifier.border(1.dp, talkBorder, ChatPanelShape)
-                        else Modifier,
-                    )
-                    .padding(ChatPanelContentPadding),
+            modifier = Modifier.fillMaxWidth().padding(ChatPanelContentPadding),
         ) {
             OnGlassPanel {
                 if (slash.suggestions.isNotEmpty()) {
@@ -200,7 +188,7 @@ fun Composer(
                 if (attachments.isNotEmpty() || files.isNotEmpty()) {
                     ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
                 }
-                ComposerField(state, talk, busy, enabled, textStyle, focus, harness)
+                ComposerField(state, busy, enabled, textStyle, focus, harness)
                 val lang = com.dzshzx.zeta.i18n.UiLanguage.current
                 val attachEntries =
                     remember(
@@ -221,14 +209,12 @@ fun Composer(
                     }
                 ComposerActionRow(
                     state = state,
-                    talk = talk,
-                    cancelling = cancelling,
                     busy = busy,
                     canSend = canSend,
                     enabled = enabled,
                     attachEntries = attachEntries,
                     tools = tools,
-                    voice = voice,
+                    talk = talk,
                     onSend = onSend,
                     onStop = onStop,
                 )
@@ -240,44 +226,38 @@ fun Composer(
 @Composable
 private fun ComposerActionRow(
     state: TextFieldState,
-    talk: SpeechState,
-    cancelling: Boolean,
     busy: Boolean,
     canSend: Boolean,
     enabled: Boolean,
     attachEntries: List<MenuEntry>,
     tools: @Composable () -> Unit,
-    voice: HoldToTalk?,
+    talk: Talk?,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        CompositionLocalProvider(LocalComposerNarrow provides (maxWidth < ComposerFullRowWidth)) {
+        val gap = composerToolGap(maxWidth, buttons = if (talk == null) 7 else 8)
+        CompositionLocalProvider(LocalComposerNarrow provides (gap == null)) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(ComposerToolGap),
+                horizontalArrangement = Arrangement.spacedBy(gap ?: ComposerToolGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (talk.active) {
-                    TalkHint(talk, cancelling, Modifier.weight(1f).padding(start = 6.dp))
-                } else {
-                    BarMenuButton(
-                        description = Strings.composerAttach(),
-                        entries = attachEntries,
-                        enabled = enabled,
-                    ) {
-                        Icon(imageVector = ZetaIcons.Plus, contentDescription = null)
-                    }
-                    tools()
-                    Spacer(Modifier.weight(1f))
+                BarMenuButton(
+                    description = Strings.composerAttach(),
+                    entries = attachEntries,
+                    enabled = enabled,
+                ) {
+                    Icon(imageVector = ZetaIcons.Plus, contentDescription = null)
                 }
+                tools()
+                Spacer(Modifier.weight(1f))
+                if (talk != null) MicButton(talk, enabled)
                 SendButton(
                     state = state,
                     talk = talk,
                     busy = busy,
                     canSend = canSend,
-                    enabled = enabled,
-                    voice = voice,
                     onSend = onSend,
                     onStop = onStop,
                 )
@@ -288,19 +268,15 @@ private fun ComposerActionRow(
 
 private val ComposerToolGap = 6.dp
 
-private val ComposerFullRowWidth = 36.dp * 7 + ComposerToolGap * 6
+private val ComposerToolGapLeast = 2.dp
+
+/** 一行放 [buttons] 个键时的间距：放不下先收紧，收到头还放不下返回 null，有的键就不显示。 */
+internal fun composerToolGap(width: Dp, buttons: Int): Dp? {
+    val room = (width - IconButtonSize.Medium.box * buttons) / (buttons - 1)
+    return room.coerceAtMost(ComposerToolGap).takeIf { it >= ComposerToolGapLeast }
+}
 
 internal val LocalComposerNarrow = compositionLocalOf { false }
-
-@Composable
-private fun talkBorderTarget(talking: Boolean, cancelling: Boolean): Color {
-    val colors = MiuixTheme.colorScheme
-    return when {
-        cancelling -> colors.error.copy(alpha = 0.6f)
-        talking -> colors.primary.copy(alpha = 0.5f)
-        else -> Color.Transparent
-    }
-}
 
 private fun hasSomethingToSend(
     enabled: Boolean,
@@ -487,7 +463,6 @@ private suspend fun draftImageRef(attachment: Attachment, local: PickedFile?): I
 @Composable
 private fun ComposerField(
     state: TextFieldState,
-    talk: SpeechState,
     busy: Boolean,
     enabled: Boolean,
     textStyle: TextStyle,
@@ -511,21 +486,12 @@ private fun ComposerField(
                 .padding(horizontal = 6.dp, vertical = 5.dp),
         contentAlignment = Alignment.TopStart,
     ) {
-        when {
-            talk.active ->
-                Text(
-                    text = talk.text.ifEmpty { listeningText(talk.phase) },
-                    style = textStyle,
-                    color = if (talk.text.isEmpty()) colors.primary else colors.onBackground,
-                    maxLines = 6,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            state.text.isEmpty() ->
-                Text(
-                    text = hint,
-                    style = textStyle,
-                    color = colors.fieldPlaceholder,
-                )
+        if (state.text.isEmpty()) {
+            Text(
+                text = hint,
+                style = textStyle,
+                color = colors.fieldPlaceholder,
+            )
         }
         BasicTextField(
             state = state,
@@ -560,10 +526,6 @@ private fun ClearFocusOnImeHide(isFieldFocused: () -> Boolean) {
         wasImeVisible = imeVisible
     }
 }
-
-private fun listeningText(phase: SpeechPhase): String =
-    if (phase == SpeechPhase.Finishing) Strings.composerRecognizing()
-    else Strings.composerListening()
 
 private fun attachmentMenuEntries(
     onTakePhoto: () -> Unit,
@@ -601,165 +563,86 @@ private fun attachmentMenuEntries(
     )
 
 @Composable
-private fun TalkHint(talk: SpeechState, cancelling: Boolean, modifier: Modifier) {
-    val colors = MiuixTheme.colorScheme
-    Text(
-        text =
-            when {
-                talk.phase == SpeechPhase.Finishing -> Strings.composerTalkReleased()
-                cancelling -> Strings.composerTalkReleaseCancel()
-                else -> Strings.composerTalkReleaseSend()
-            },
-        style = MiuixTheme.textStyles.footnote1,
-        color = if (cancelling) colors.error else colors.onSurfaceVariantSummary,
-        modifier = modifier,
-        maxLines = 1,
-    )
-}
-
-@Composable
 private fun SendButton(
     state: TextFieldState,
-    talk: SpeechState,
+    talk: Talk?,
     busy: Boolean,
     canSend: Boolean,
-    enabled: Boolean,
-    voice: HoldToTalk?,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
 ) {
-    val talking = talk.active
-    val showStop = busy && !canSend
-    val mic = voice != null && enabled && (talking || (!showStop && !canSend))
-    val grow = animateFloatAsState(if (talking) 1.12f else 1f, tween(160), label = "talk-grow")
-    val actionModifier =
-        sendButtonActionModifier(
-            mic = mic,
-            voice = voice,
-            actionable = showStop || canSend,
-            onVoiceSend = onSend,
-            onClick = { sendOrStop(state, showStop, onSend, onStop) },
+    val dictating = talk != null && rememberDictating(talk)
+    val sendable = canSend || dictating
+    val showStop = busy && !sendable
+    val colors = MiuixTheme.colorScheme
+    val fill =
+        animateColorAsState(
+            when {
+                showStop -> colors.onBackground
+                sendable -> colors.primary
+                else -> colors.onBackground.copy(alpha = if (colors.isDark) 0.08f else 0.06f)
+            },
+            tween(160),
+            label = "send-fill",
         )
     Box(
-        modifier = Modifier.size(IconButtonSize.Medium.box).then(actionModifier),
+        modifier =
+            Modifier.size(IconButtonSize.Medium.box)
+                .glassClickable(
+                    enabled = showStop || sendable,
+                    onClick = {
+                        when {
+                            showStop -> onStop()
+                            // 听写没说完就点发送：等最后的字进了草稿再一起发
+                            dictating -> talk.finish(send = true)
+                            else -> onSend(state.takeText())
+                        }
+                    },
+                )
+                .drawBehind { drawCircle(fill.value, SendCircle.toPx() / 2) },
         contentAlignment = Alignment.Center,
     ) {
-        if (talking) TalkHalo(talk)
-        Box(
-            modifier =
-                Modifier.size(IconButtonSize.Medium.box)
-                    .drawWithContent {
-                        val s = grow.value
-                        if (s == 1f) drawContent()
-                        else scale(s, s) { this@drawWithContent.drawContent() }
-                    }
-                    .clearGlassCapsule(),
-            contentAlignment = Alignment.Center,
-        ) {
-            AnimatedContent(
-                targetState = sendFace(mic, showStop),
-                transitionSpec = {
-                    (fadeIn(tween(130)) + scaleIn(tween(160), initialScale = 0.72f)).togetherWith(
-                        fadeOut(tween(90)) + scaleOut(tween(110), targetScale = 0.72f),
-                    )
-                },
-                label = "send-stop",
-            ) { shown ->
-                SendFaceIcon(shown, canSend)
-            }
+        AnimatedContent(
+            targetState = showStop,
+            transitionSpec = {
+                (fadeIn(tween(130)) + scaleIn(tween(160), initialScale = 0.72f)).togetherWith(
+                    fadeOut(tween(90)) + scaleOut(tween(110), targetScale = 0.72f),
+                )
+            },
+            label = "send-stop",
+        ) { stop ->
+            Icon(
+                imageVector = if (stop) ZetaIcons.Stop else ZetaIcons.ArrowUp,
+                contentDescription = if (stop) Strings.composerStop() else Strings.composerSend(),
+                modifier = Modifier.size(IconButtonSize.Medium.icon),
+                tint =
+                    when {
+                        stop -> colors.background
+                        sendable -> colors.onPrimary
+                        else -> colors.disabledOnSurface
+                    },
+            )
         }
     }
 }
 
-@Composable
-private fun sendButtonActionModifier(
-    mic: Boolean,
-    voice: HoldToTalk?,
-    actionable: Boolean,
-    onVoiceSend: (String) -> Unit,
-    onClick: () -> Unit,
-): Modifier {
-    val haptics = LocalHapticFeedback.current
-    if (mic && voice != null) {
-        return Modifier.semantics { contentDescription = Strings.composerHoldToTalk() }
-            .holdToTalk(voice, haptics, onVoiceSend)
-    }
-    return Modifier.glassClickable(enabled = actionable, onClick = onClick)
-}
+/** 发送键那个圆看上去的直径，比点按区小一圈，和旁边的图标键排在一起不显得大。 */
+private val SendCircle = 32.dp
 
+/** 正在听写，不含按住说话和等最后的字。音量一直在变，这里只在开始和结束时重组。 */
 @Composable
-private fun TalkHalo(talk: SpeechState) {
-    val level by
-        animateFloatAsState(
-            if (talk.phase == SpeechPhase.Listening) talk.level else 0f,
-            tween(90),
-            label = "talk-level",
-        )
-    Box(
-        Modifier.size(IconButtonSize.Medium.box)
-            .graphicsLayer {
-                val scale = 1f + 0.45f * level
-                scaleX = scale
-                scaleY = scale
+private fun rememberDictating(talk: Talk): Boolean {
+    val speech = talk.state.collectAsStateWithLifecycle()
+    val dictating by
+        remember(talk) {
+            derivedStateOf {
+                speech.value.active && speech.value.phase != SpeechPhase.Finishing && !talk.holding
             }
-            .background(MiuixTheme.colorScheme.onBackground.copy(alpha = 0.12f), CircleShape),
-    )
+        }
+    return dictating
 }
 
-private fun sendFace(mic: Boolean, showStop: Boolean): SendFace =
-    when {
-        mic -> SendFace.Mic
-        showStop -> SendFace.Stop
-        else -> SendFace.Send
-    }
-
-private fun sendOrStop(
-    state: TextFieldState,
-    showStop: Boolean,
-    onSend: (String) -> Unit,
-    onStop: () -> Unit,
-) {
-    if (showStop) {
-        onStop()
-    } else {
-        val text = state.text.toString()
-        state.clearText()
-        onSend(text)
-    }
-}
-
-@Composable
-private fun SendFaceIcon(shown: SendFace, canSend: Boolean) {
-    val colors = MiuixTheme.colorScheme
-    Icon(
-        imageVector =
-            when (shown) {
-                SendFace.Mic -> MiuixSymbolIcons.Mic
-                SendFace.Stop -> ZetaIcons.Stop
-                SendFace.Send -> ZetaIcons.ArrowUp
-            },
-        contentDescription =
-            when (shown) {
-                SendFace.Mic -> null
-                SendFace.Stop -> Strings.composerStop()
-                SendFace.Send -> Strings.composerSend()
-            },
-        modifier = Modifier.size(IconButtonSize.Medium.icon),
-        tint =
-            when {
-                shown == SendFace.Send && !canSend -> colors.disabledOnSurface
-                else -> colors.onBackground
-            },
-    )
-}
-
-private enum class SendFace {
-    Send,
-    Stop,
-    Mic,
-}
-
-private val IdleTalk: StateFlow<SpeechState> = MutableStateFlow(SpeechState())
+private fun TextFieldState.takeText(): String = text.toString().also { clearText() }
 
 private fun permissionIcon(risk: String): ImageVector =
     when (risk) {

@@ -6,6 +6,7 @@ import com.dzshzx.zeta.core.hub.HubTransport
 import com.dzshzx.zeta.core.hub.ZetaHubClient
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
+import com.dzshzx.zeta.core.voice.SpeechConfigStore
 import java.io.File
 
 class ZetaRuntime
@@ -25,6 +26,12 @@ internal constructor(
 ) {
     /** Zeta 本机设置（全进程一份）。 */
     val settings: Settings = Settings.of(context)
+
+    /** 语音输入的配置（连同密钥加密存着）。 */
+    val speech: SpeechConfigStore =
+        SpeechConfigStore(File(context.filesDir, "voice_input/config.enc")).also {
+            it.loadInBackground()
+        }
 
     /** 各对话未发出的输入草稿。 */
     val drafts: ComposerDrafts = ComposerDrafts()

@@ -56,6 +56,7 @@ import com.dzshzx.zeta.ui.chat.ToolDetailContext
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.overlay.EdgeGlow
+import com.dzshzx.zeta.ui.voice.rememberTalk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -77,6 +78,9 @@ class AssistantActivity : ComponentActivity() {
     private lateinit var chat: AssistantChat
     private var panelVisible by mutableStateOf(true)
     private var closing = false
+
+    /** 正在要麦克风权限：系统的权限框盖着，这时的停止不是用户离开。 */
+    private var askingMic = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -148,6 +152,7 @@ class AssistantActivity : ComponentActivity() {
                             }
                         },
                 ) {
+                    val talk = rememberTalk(autoSend = true, onAsking = { askingMic = it })
                     Box(modifier = Modifier.fillMaxSize()) {
                         AssistantScreen(
                             screen = chat.screenChip,
@@ -165,6 +170,7 @@ class AssistantActivity : ComponentActivity() {
                             onStop = { chat.conversation?.interrupt() },
                             bottomCornerRadius = bottomCorner,
                             inputHint = chat.inputHint,
+                            talk = talk,
                         )
                         EdgeGlow(
                             phase = OverlayPhase.RUNNING,
@@ -195,7 +201,7 @@ class AssistantActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations && !isFinishing) close()
+        if (!isChangingConfigurations && !isFinishing && !askingMic) close()
     }
 
     override fun onDestroy() {

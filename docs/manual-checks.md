@@ -30,7 +30,9 @@
 设 Zeta 为默认助理，重启手机，长按电源键 → 弹出的是 Zeta 的浮窗；系统设置 › 默认应用 › 数字助理仍是 Zeta；Zeta 诊断 › 数字助理里「系统语音识别」是本包、不标红，「长按电源键接管」是「已装上」。要读系统状态：`settings get secure assistant`、`settings get secure voice_interaction_service` 都指向 Zeta；`settings get secure voice_recognition_service` 为 `com.dzshzx.zeta/com.dzshzx.zeta.assistant.ZetaRecognitionService`（测试版是 `com.dzshzx.zeta.dev/…`）。
 
 ### voice-input
-在新对话里按住麦克风说一句，停 4–5 秒再说一句，松手 → 两句都进了输入框；运行日志里没有「语音识别：…（数字）」这样的报错。
+用手机自带的识别：在新对话里按住麦克风说一句，停 4–5 秒再说一句，松手 → 两句一起发出去；轻点麦克风说一句，点「完成」→ 文字进输入框；运行日志里没有「语音识别：…（数字）」这样的报错。
+
+填过云端识别的密钥时，再在设置 › 语音输入里点「试一试」说一句中英混说的话 → 百炼边说边出字，说完文字完整。
 
 ## 小米自带应用与数据
 

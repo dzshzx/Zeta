@@ -26,16 +26,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 语音识别：只用手机自带的识别服务（Android [SpeechRecognizer]），不接第三方服务。和界面无关， 输入栏的按住说话、以后的助手浮窗都用它。一次一场：[start]
- * 开始，[state] 里是实时文字， [finish] 停止收音、等最后的结果交给 onResult，[cancel] 丢掉这一场。都在主线程上调用。
+ * 手机自带的识别服务（Android [SpeechRecognizer]），不用配置就能用。
  *
  * 系统的识别服务说完一句、停顿一会儿就自己结束。按住说话时用户还没松手，所以这里把这一句记下、 接着再听，直到 [finish]，交出去的是各句连起来的文字。
  *
  * 识别期间把识别服务所在的进程提到前台（[ProcessBoost]），否则 HyperOS 上小米的服务录不了音。
  */
-class SpeechInput(private val context: Context, private val backend: SpeechBackend? = null) {
-    private val mutableState = MutableStateFlow(SpeechState())
-    val state: StateFlow<SpeechState> = mutableState.asStateFlow()
+class SpeechInput(
+    private val context: Context,
+    private val backend: SpeechBackend? = null,
+    private val mutableState: MutableStateFlow<SpeechState> = MutableStateFlow(SpeechState()),
+) : SpeechEngine {
+    override val state: StateFlow<SpeechState> = mutableState.asStateFlow()
 
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -44,6 +46,7 @@ class SpeechInput(private val context: Context, private val backend: SpeechBacke
     private var restarts = 0
 
     private var listening = false
+    private var autoEnd = false
     private val relisten = Runnable {
         if (mutableState.value.phase == SpeechPhase.Listening) recognizer?.let(::listen)
     }
@@ -52,12 +55,13 @@ class SpeechInput(private val context: Context, private val backend: SpeechBacke
     private val finishTimeout = Runnable { deliver() }
     private val boost = ProcessBoost(context.applicationContext, main)
 
-    /**
-     * 开始一场识别。[onResult] 在 [finish] 之后拿到最后的文字时调用（可能是空串，表示没听到话）； [onError] 在识别出错时调用。[cancel]
-     * 之后两者都不再调用。已有一场时先取消它。
-     */
-    fun start(onResult: (String) -> Unit, onError: (SpeechInputError) -> Unit) {
+    override fun start(
+        autoEnd: Boolean,
+        onResult: (String) -> Unit,
+        onError: (SpeechInputError) -> Unit,
+    ) {
         cancel()
+        this.autoEnd = autoEnd
         this.onResult = onResult
         this.onError = onError
         if (
@@ -98,7 +102,7 @@ class SpeechInput(private val context: Context, private val backend: SpeechBacke
     }
 
     /** 松手：停止收音，等识别服务交回最后一句。服务一直不回时几秒后用已有的文字收尾。 服务还没准备好就松手的，什么也没录到，直接交空串。 */
-    fun finish() {
+    override fun finish() {
         val current = mutableState.value
         if (!current.active || current.phase == SpeechPhase.Finishing) return
         if (current.phase == SpeechPhase.Starting || !listening) {
@@ -111,7 +115,7 @@ class SpeechInput(private val context: Context, private val backend: SpeechBacke
     }
 
     /** 丢掉这一场，不交结果。 */
-    fun cancel() {
+    override fun cancel() {
         session++
         main.removeCallbacks(finishTimeout)
         main.removeCallbacks(relisten)
@@ -190,7 +194,8 @@ class SpeechInput(private val context: Context, private val backend: SpeechBacke
             if (!live) return
             listening = false
             segments.close(results.best())
-            if (mutableState.value.phase == SpeechPhase.Finishing) {
+            val said = autoEnd && segments.text().isNotEmpty()
+            if (said || mutableState.value.phase == SpeechPhase.Finishing) {
                 deliver()
             } else {
                 mutableState.value = mutableState.value.copy(text = segments.text())
@@ -206,7 +211,7 @@ class SpeechInput(private val context: Context, private val backend: SpeechBacke
                 error == SpeechRecognizer.ERROR_NO_MATCH ||
                     error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                     segments.close(null)
-                    if (finishing) deliver() else listenAgain()
+                    if (finishing || autoEnd) deliver() else listenAgain()
                 }
                 // 松手后服务说“客户端出错”多半是 stopListening 和它自己结束撞上了，按收尾处理
                 finishing && error == SpeechRecognizer.ERROR_CLIENT -> {
@@ -328,11 +333,17 @@ private class ProcessBoost(private val context: Context, private val main: Handl
     }
 }
 
-/** 识别出错。[code] 是 [SpeechRecognizer] 的错误码，或这里的 [NO_PERMISSION]、[NO_SERVICE]。 */
+/** 识别出错。[code] 是 [SpeechRecognizer] 的错误码，或这里的几个负数。 */
 data class SpeechInputError(val code: Int, val message: String) {
     companion object {
         const val NO_PERMISSION = -1
         const val NO_SERVICE = -2
+
+        /** 云端识别出错，[message] 是原因。 */
+        const val CLOUD = -3
+
+        /** 锁屏、来电或别的应用要用声音，录音停了。 */
+        const val INTERRUPTED = -4
 
         fun describe(code: Int): String =
             when (code) {
@@ -446,6 +457,7 @@ class SpeechSegments {
             parts.fold("") { acc, part ->
                 when {
                     acc.isEmpty() -> part
+                    part.isEmpty() -> acc
                     acc.last().isLetterOrDigit() &&
                         !acc.last().isWide() &&
                         part.first().isLetterOrDigit() &&
