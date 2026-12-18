@@ -629,3 +629,34 @@ func TestFlowBeforeReadAfterPreviousRestored(t *testing.T) {
 		t.Fatal("等不到 OnSaved")
 	}
 }
+
+func TestFlowStopDuringStartRestoresAccount(t *testing.T) {
+	var f Flow
+	var aborts atomic.Int32
+	started := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		_, err := f.Start(context.Background(), Hooks{
+			Prepare: func(context.Context) (string, error) { return "acct-b", nil },
+			Command: func() *exec.Cmd {
+				close(started)
+				return exec.Command("bash", "-c", `IFS= read -r _; printf "https://example.com/auth\n"`)
+			},
+			OnAbort: func() { aborts.Add(1) },
+		}, Timeouts{URLWait: time.Minute})
+		result <- err
+	}()
+	awaitLogin(t, started)
+	f.Stop()
+	if aborts.Load() != 1 || f.Active() {
+		t.Fatalf("Stop 返回时应已恢复登录前的号：中止 %d 次，还在等 %v", aborts.Load(), f.Active())
+	}
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Start = %v, want context.Canceled", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Start 没有返回")
+	}
+}
