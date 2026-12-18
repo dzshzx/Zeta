@@ -2,7 +2,6 @@ package com.dzshzx.zeta.phone
 
 import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.joinThreadsNamed
-import com.dzshzx.zeta.phone.tools.Shell
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,72 +9,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AudioFocusGuardTest {
-    /**
-     * 一台假手机：按 AOSP `cmd appops` 的样子回答 get、set。[modes] 是包级模式（没有就是没设过、也没用过），[uidModes] 是 uid 级的。
-     * [defaultMode] 是这个操作的默认模式：Android 17 的 HyperOS 上是 foreground，老系统是 allow。 [log]
-     * 按先后记下每条命令和每次存记录，用来核对先后顺序。
-     */
-    private class Phone(val defaultMode: String = "foreground") {
-        val installed = mutableSetOf("com.miui.player", "com.example.video", "com.example.radio")
-        val modes = HashMap<String, String>()
-        val uidModes = HashMap<String, String>()
-        var rootWorks = true
-        var setWorks = true
-        val log = ArrayList<String>()
-
-        fun shell(command: String): CommandResult {
-            log += command
-            if (!rootWorks) return CommandResult(1, "", "su: permission denied")
-            val parts = command.split(' ')
-            val verb = parts[2]
-            val pkg = parts[5].trim('\'')
-            if (pkg !in installed) return CommandResult(255, "", "Error: No UID for $pkg in user 0")
-            return when (verb) {
-                "get" -> {
-                    val out = buildString {
-                        uidModes[pkg]?.let { append("Uid mode: TAKE_AUDIO_FOCUS: $it\n") }
-                        val mode = modes[pkg]
-                        when {
-                            mode != null -> append("TAKE_AUDIO_FOCUS: $mode; time=+3m12s ago\n")
-                            uidModes[pkg] == null ->
-                                append("No operations.\nDefault mode: $defaultMode\n")
-                        }
-                    }
-                    CommandResult(0, out, "")
-                }
-                "set" -> {
-                    if (!setWorks) return CommandResult(1, "", "timeout")
-                    modes[pkg] = parts[7]
-                    CommandResult(0, "", "")
-                }
-                else -> CommandResult(1, "", "unknown")
-            }
-        }
-
-        fun mode(pkg: String): String = modes[pkg] ?: defaultMode
-    }
-
-    private class Store(
-        initial: Set<String> = emptySet(),
-        private val log: MutableList<String>? = null,
-    ) : AudioFocusGuard.Store {
-        var entries: Set<String> = initial
-
-        override fun load(): Set<String> = entries
-
-        override fun save(entries: Set<String>) {
-            this.entries = entries
-            log?.add("save $entries")
-        }
-    }
-
     private val music = "com.miui.player"
 
     private val usual = "foreground"
     private val video = "com.example.video"
 
-    private fun guard(phone: Phone, store: Store = Store(log = phone.log)) =
-        AudioFocusGuard(Shell { cmd, _ -> phone.shell(cmd) }, store, user = 0)
+    private fun guard(phone: FakePhone, store: FakeAudioStore = FakeAudioStore(log = phone.log)) =
+        AudioFocusGuard(phone, store, user = 0)
 
     @Test
     fun parsesAppOpsOutput() {
@@ -118,9 +58,9 @@ class AudioFocusGuardTest {
 
     @Test
     fun muteRecordsBeforeChangingAndRestoresOnMoveToMain() {
-        val phone = Phone()
+        val phone = FakePhone()
         phone.modes[music] = "foreground"
-        val store = Store(log = phone.log)
+        val store = FakeAudioStore(log = phone.log)
         val guard = guard(phone, store)
         assertTrue(guard.mute(music, display = 7) { "com.miui.home" })
         assertEquals("ignore", phone.mode(music))
@@ -136,8 +76,8 @@ class AudioFocusGuardTest {
 
     @Test
     fun olderSystemsGetAllowBack() {
-        val phone = Phone(defaultMode = "allow")
-        val store = Store()
+        val phone = FakePhone(defaultMode = "allow")
+        val store = FakeAudioStore()
         val guard = guard(phone, store)
         assertTrue(guard.mute(music, 7) { null })
         assertEquals(setOf("$music=allow"), store.entries)
@@ -147,8 +87,8 @@ class AudioFocusGuardTest {
 
     @Test
     fun appInFrontOfTheUserIsNotChanged() {
-        val phone = Phone()
-        val store = Store()
+        val phone = FakePhone()
+        val store = FakeAudioStore()
         assertFalse(guard(phone, store).mute(music, display = 7) { music })
         assertNull(phone.modes[music])
         assertTrue(store.entries.isEmpty())
@@ -157,10 +97,10 @@ class AudioFocusGuardTest {
 
     @Test
     fun explicitSettingsAreLeftAlone() {
-        val phone = Phone()
+        val phone = FakePhone()
         phone.modes[music] = "deny"
         phone.uidModes[video] = "ignore"
-        val store = Store()
+        val store = FakeAudioStore()
         val guard = guard(phone, store)
         assertFalse(guard.mute(music, 7) { null })
         assertFalse(guard.mute(video, 7) { null })
@@ -171,7 +111,7 @@ class AudioFocusGuardTest {
 
     @Test
     fun alreadyMutedByUsJustAddsTheScreen() {
-        val phone = Phone()
+        val phone = FakePhone()
         val guard = guard(phone)
         assertTrue(guard.mute(music, 7) { null })
         val commands = phone.log.size
@@ -181,8 +121,8 @@ class AudioFocusGuardTest {
 
     @Test
     fun restoredWhenTheLastScreenThatOpenedItCloses() {
-        val phone = Phone()
-        val store = Store()
+        val phone = FakePhone()
+        val store = FakeAudioStore()
         val guard = guard(phone, store)
         guard.mute(music, 7) { null }
         guard.mute(video, 8) { null }
@@ -200,7 +140,7 @@ class AudioFocusGuardTest {
 
     @Test
     fun screenClosingOnlyRestoresItsOwnApps() {
-        val phone = Phone()
+        val phone = FakePhone()
         val guard = guard(phone)
         guard.mute(music, 7) { null }
         guard.mute(video, 8) { null }
@@ -211,8 +151,8 @@ class AudioFocusGuardTest {
 
     @Test
     fun leftoversFromAKilledProcessAreRestoredOnStart() {
-        val phone = Phone()
-        val store = Store()
+        val phone = FakePhone()
+        val store = FakeAudioStore()
         guard(phone, store).mute(music, 7) { null }
         val next = guard(phone, store)
         next.restoreLeftovers()
@@ -222,10 +162,10 @@ class AudioFocusGuardTest {
 
     @Test
     fun leftoversAreRestoredWhenAScreenIsCreatedOrClosed() {
-        val phone = Phone()
+        val phone = FakePhone()
         phone.modes[music] = "ignore"
         phone.modes[video] = "ignore"
-        val store = Store(setOf("$music=foreground", "$video=foreground"))
+        val store = FakeAudioStore(setOf("$music=foreground", "$video=foreground"))
         val guard = guard(phone, store)
         guard.mute(video, 9) { null }
         guard.restoreLeftovers()
@@ -236,10 +176,10 @@ class AudioFocusGuardTest {
 
     @Test
     fun restoreWritesTheOriginalModeNotDefault() {
-        val phone = Phone()
+        val phone = FakePhone()
         phone.modes[music] = "ignore"
         phone.modes[video] = "ignore"
-        val store = Store(setOf("$music=default", "$video=deny"))
+        val store = FakeAudioStore(setOf("$music=default", "$video=deny"))
         guard(phone, store).restoreLeftovers()
         assertEquals("allow", phone.mode(music))
         assertEquals("deny", phone.mode(video))
@@ -247,8 +187,8 @@ class AudioFocusGuardTest {
 
     @Test
     fun changedByOthersMeanwhileIsNotOverwritten() {
-        val phone = Phone()
-        val store = Store()
+        val phone = FakePhone()
+        val store = FakeAudioStore()
         val guard = guard(phone, store)
         guard.mute(music, 7) { null }
         phone.modes[music] = "deny"
@@ -259,8 +199,8 @@ class AudioFocusGuardTest {
 
     @Test
     fun failedRestoreKeepsTheRecordForLater() {
-        val phone = Phone()
-        val store = Store()
+        val phone = FakePhone()
+        val store = FakeAudioStore()
         val guard = guard(phone, store)
         guard.mute(music, 7) { null }
         phone.rootWorks = false
@@ -276,9 +216,9 @@ class AudioFocusGuardTest {
 
     @Test
     fun failedMuteLeavesNothingBehind() {
-        val phone = Phone()
+        val phone = FakePhone()
         phone.setWorks = false
-        val store = Store()
+        val store = FakeAudioStore()
         assertFalse(guard(phone, store).mute(music, 7) { null })
         assertNull(phone.modes[music])
         assertTrue(store.entries.isEmpty())
@@ -286,8 +226,8 @@ class AudioFocusGuardTest {
 
     @Test
     fun uninstalledAppsAreForgotten() {
-        val phone = Phone()
-        val store = Store()
+        val phone = FakePhone()
+        val store = FakeAudioStore()
         val guard = guard(phone, store)
         guard.mute(music, 7) { null }
         phone.installed -= music
@@ -301,9 +241,9 @@ class AudioFocusGuardTest {
 
     @Test
     fun releaseAndDevBuildsKeepTheirOwnRecords() {
-        val phone = Phone()
-        val releaseStore = Store()
-        val devStore = Store()
+        val phone = FakePhone()
+        val releaseStore = FakeAudioStore()
+        val devStore = FakeAudioStore()
         val release = guard(phone, releaseStore)
         val dev = guard(phone, devStore)
         release.mute(music, 7) { null }
@@ -318,8 +258,8 @@ class AudioFocusGuardTest {
 
     @Test
     fun windowOnTheMainScreenRestores() {
-        val phone = Phone()
-        val store = Store()
+        val phone = FakePhone()
+        val store = FakeAudioStore()
         val guard = guard(phone, store)
         guard.mute(music, 7) { null }
         guard.onWindowShown(music, 7) { 0 }
@@ -350,7 +290,7 @@ class AudioFocusGuardTest {
 
     @Test
     fun badPackageNamesRunNothing() {
-        val phone = Phone()
+        val phone = FakePhone()
         assertFalse(guard(phone).mute("x; reboot", 7) { null })
         assertTrue(phone.log.isEmpty())
     }

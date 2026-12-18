@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.tools.Shell
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +26,8 @@ internal class FakeAgentDisplay(
     asleep: Boolean = false,
     var wakeResult: Boolean = true,
     var dieOnFailedWake: Boolean = false,
+    /** 真正睡下、醒来的时刻记在这里（和 [FakePhone.log] 共用一份时，看得出和 root 命令谁先谁后）。 */
+    private val log: MutableList<String> = CopyOnWriteArrayList(),
 ) : AgentDisplay {
     @Volatile
     override var alive: Boolean = true
@@ -34,6 +37,10 @@ internal class FakeAgentDisplay(
     override val asleep: StateFlow<Boolean> = _asleep
 
     @Volatile override var onGone: (() -> Unit)? = null
+
+    @Volatile override var onAsleep: (() -> Unit)? = null
+
+    @Volatile override var beforeWake: (() -> Unit)? = null
 
     var wakeCalls = 0
         private set
@@ -47,17 +54,24 @@ internal class FakeAgentDisplay(
     override fun wake(): Boolean {
         wakeCalls++
         if (!alive) return false
+        if (!_asleep.value) return true
+        beforeWake?.invoke()
         if (!wakeResult) {
             if (dieOnFailedWake) alive = false
+            onAsleep?.invoke()
             return false
         }
+        log += "wake"
         _asleep.value = false
         return true
     }
 
     override fun sleep() {
         sleepCalls++
-        if (alive) _asleep.value = true
+        if (!alive || _asleep.value) return
+        log += "sleep"
+        _asleep.value = true
+        onAsleep?.invoke()
     }
 
     override fun close() {
@@ -108,6 +122,115 @@ internal class RecordingShell(
     override fun run(command: String, timeoutMs: Long): CommandResult {
         commands += command
         return handler(command)
+    }
+}
+
+/**
+ * 一台假手机：按 AOSP 的样子回答 `cmd appops` 的 get、set，和 `am` 的开应用、列任务、挪任务。 [modes] 是包级模式（没有就是没设过、也没用过），
+ * [uidModes] 是 uid 级的。[defaultMode] 是 TAKE_AUDIO_FOCUS 的默认模式：Android 17 的 HyperOS 上是
+ * foreground，老系统是 allow。[log] 按先后记下每条命令，也给 [FakeAudioStore]、[FakeAgentDisplay] 记它们的动作，用来核对先后顺序。
+ */
+internal class FakePhone(val defaultMode: String = "foreground") : Shell {
+    /** 屏 [display] 上的一个任务。 */
+    data class Task(val id: Int, val packageName: String, val display: Int)
+
+    val installed = mutableSetOf("com.miui.player", "com.example.video", "com.example.radio")
+    val modes = HashMap<String, String>()
+    val uidModes = HashMap<String, String>()
+    var rootWorks = true
+
+    /** 用户收回了 root：su 连起都起不来。 */
+    var rootGone = false
+    var setWorks = true
+
+    /** 还能查成几次任务列表，之后都超时。 */
+    var taskListsLeft = Int.MAX_VALUE
+
+    /** 开着的任务，最上层的在前。 */
+    val tasks = CopyOnWriteArrayList<Task>()
+    val log = CopyOnWriteArrayList<String>()
+    private var lastTask = 0
+
+    override fun run(command: String, timeoutMs: Long): CommandResult {
+        log += command
+        if (rootGone) throw IOException("Cannot run program \"su\"")
+        if (!rootWorks) return CommandResult(1, "", "su: permission denied")
+        return when {
+            command.startsWith("cmd appops ") -> appops(command.split(' '))
+            command == "am stack list" -> taskList()
+            command.startsWith("am start ") -> {
+                val component = command.substringAfter(" -n ").substringBefore(' ').trim('\'')
+                val display = command.substringAfter("--display ").substringBefore(' ').toInt()
+                open(component.substringBefore('/'), display)
+                CommandResult(0, "", "")
+            }
+            command.startsWith("am display move-stack ") -> {
+                val (id, display) = command.split(' ').takeLast(2).map { it.toInt() }
+                open(tasks.single { it.id == id }.packageName, display)
+                CommandResult(0, "", "")
+            }
+            else -> CommandResult(0, "", "")
+        }
+    }
+
+    /** 应用 [packageName] 到了屏 [display] 的最上层：已经开着就连任务一起挪过去。 */
+    fun open(packageName: String, display: Int) {
+        val id = tasks.firstOrNull { it.packageName == packageName }?.id ?: ++lastTask
+        tasks.removeIf { it.id == id }
+        tasks.add(0, Task(id, packageName, display))
+    }
+
+    private fun taskList(): CommandResult {
+        if (taskListsLeft-- <= 0) return CommandResult(-1, "", CommandResult.TIMEOUT)
+        val out =
+            tasks.joinToString("\n") { task ->
+                val top = tasks.first { it.display == task.display } == task
+                "RootTask id=${task.id} bounds=[0,0][1080,2400] displayId=${task.display} userId=0\n" +
+                    "  taskId=${task.id}: ${task.packageName}/.Main bounds=[0,0][1080,2400] userId=0 " +
+                    "visible=$top topActivity=ComponentInfo{${task.packageName}/.Main}"
+            }
+        return CommandResult(0, out, "")
+    }
+
+    private fun appops(parts: List<String>): CommandResult {
+        val pkg = parts[5].trim('\'')
+        if (pkg !in installed) return CommandResult(255, "", "Error: No UID for $pkg in user 0")
+        return when (parts[2]) {
+            "get" -> {
+                val out = buildString {
+                    uidModes[pkg]?.let { append("Uid mode: TAKE_AUDIO_FOCUS: $it\n") }
+                    val mode = modes[pkg]
+                    when {
+                        mode != null -> append("TAKE_AUDIO_FOCUS: $mode; time=+3m12s ago\n")
+                        uidModes[pkg] == null ->
+                            append("No operations.\nDefault mode: $defaultMode\n")
+                    }
+                }
+                CommandResult(0, out, "")
+            }
+            "set" -> {
+                if (!setWorks) return CommandResult(1, "", "timeout")
+                modes[pkg] = parts[7]
+                CommandResult(0, "", "")
+            }
+            else -> CommandResult(1, "", "unknown")
+        }
+    }
+
+    fun mode(pkg: String): String = modes[pkg] ?: defaultMode
+}
+
+internal class FakeAudioStore(
+    initial: Set<String> = emptySet(),
+    private val log: MutableList<String>? = null,
+) : AudioFocusGuard.Store {
+    var entries: Set<String> = initial
+
+    override fun load(): Set<String> = entries
+
+    override fun save(entries: Set<String>) {
+        this.entries = entries
+        log?.add("save $entries")
     }
 }
 
@@ -294,6 +417,7 @@ internal fun testPhoneTools(
     isBusy: (PhoneTools) -> Boolean = { false },
     onChanged: () -> Unit = {},
     createDisplay: () -> AgentDisplay = { FakeAgentDisplay() },
+    audio: AudioFocusGuard = AudioFocusGuard(shell, FakeAudioStore(), user = 0),
 ): PhoneTools =
     PhoneTools(
         context = testContext(),
@@ -309,4 +433,5 @@ internal fun testPhoneTools(
         main = main,
         observer = observer,
         createDisplay = createDisplay,
+        audioProvider = { audio },
     )

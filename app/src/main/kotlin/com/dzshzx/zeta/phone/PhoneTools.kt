@@ -78,7 +78,7 @@ internal constructor(
     internal val main: MainThread = MainThread.android(),
     internal val observer: ScreenObserver = AndroidScreenObserver(context),
     createDisplay: () -> AgentDisplay = { defaultAgentDisplay(context) },
-    audioProvider: () -> AudioFocusGuard = defaultAudioProvider(context, shell),
+    audioProvider: () -> AudioFocusGuard = { AudioFocusGuard.of(context) },
     recordDelivery: RecordDelivery = RecordDelivery.Local,
 ) : PhoneSession {
     constructor(
@@ -155,6 +155,7 @@ internal constructor(
             gate,
             beforeCreate = { beforeCreate(this) },
             onScreenGone = onScreenGone,
+            muteApps = ::muteTasksOn,
             busy = { isBusy(this) },
             onChanged = onChanged,
             main = main,
@@ -649,23 +650,6 @@ internal fun extractNodeLabel(node: AccessibilityNodeInfo): String? {
             ?: return null
     return raw.clipLine(12)
 }
-
-private class MemoryAudioStore : AudioFocusGuard.Store {
-    private var entries: Set<String> = emptySet()
-
-    override fun load(): Set<String> = entries
-
-    override fun save(entries: Set<String>) {
-        this.entries = entries
-    }
-}
-
-private fun defaultAudioProvider(context: Context, shell: Shell): () -> AudioFocusGuard =
-    if (shell === RootShell) {
-        { AudioFocusGuard.of(context) }
-    } else {
-        { AudioFocusGuard(shell, MemoryAudioStore(), user = 0) }
-    }
 
 /** 从 MCP `tools/call` 参数中提取工具调用标识（兼容 Claude Code 与 agy/通用 MCP 字段）；缺失时返回 null，由胶囊按工具名兜底匹配。 */
 internal fun extractToolUseId(params: JsonObject?): String? {

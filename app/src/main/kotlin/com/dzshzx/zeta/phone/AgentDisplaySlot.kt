@@ -69,7 +69,7 @@ internal fun defaultAgentDisplay(context: Context): AgentDisplay {
  * 一个对话的后台屏幕（agent display：Claude 操作手机用的那块虚拟显示屏，[AgentDisplay]）的一生，[PhoneTools]
  * 持有：要用时建（[ensure]），一轮结束后闲置 [IDLE_SLEEP_MS] 睡下，
  * 对话的进程结束时也睡下（[detach]），要用时唤醒（[wakeIfAsleep]）；用户在界面上关掉、全应用屏幕太多被腾掉（[releaseAsync]）、
- * 对话没了（[destroy]）或辅助进程意外退出时释放。屏上的应用不抢音频焦点（[audio]）。
+ * 对话没了（[destroy]）或辅助进程意外退出时释放。屏醒着时上面的应用不抢音频焦点（[audio]），睡下就还给它们。
  *
  * 同步照 PhoneTools 的说明：建、睡、醒、释放都持着 PhoneTools 的屏幕锁 [lock]（标着“持锁调用”的由调用方拿锁， 自己起线程的这里拿）；界面看的
  * [agentDisplay]、[agentDisplayApp] 只在主线程上改，工具线程看 [current]。
@@ -82,6 +82,8 @@ internal class AgentDisplaySlot(
     private val beforeCreate: () -> Unit,
     /** 后台屏幕没了（在主线程上调用）：登记处据此丢掉没有屏、也没有对话在用的那些。 */
     private val onScreenGone: () -> Unit,
+    /** 后台屏幕要醒来：把还在它上面的应用的音频焦点重新禁掉。调用时不一定持着 [lock]，全屏查看唤醒它时就没有。 */
+    private val muteApps: (AgentDisplay) -> Unit,
     /** 用它的对话是否正在进行（闲置休眠、腾地方时要避开），任何线程上都可能调用。 */
     val busy: () -> Boolean,
     /** 后台屏幕有了、没了或换了应用（在主线程上调用）。 */
@@ -123,7 +125,7 @@ internal class AgentDisplaySlot(
     /** 这次调用前刚把休眠的后台屏幕唤醒：观察结果里提一句（持锁读写，[takeWokeNote] 取走时清掉）。 */
     var justWoke = false
 
-    /** 后台屏幕上的应用不抢音频焦点（生产全进程一份，单元测试可注入）。 */
+    /** 后台屏幕醒着时，上面的应用不抢音频焦点（生产全进程一份，单元测试可注入）。 */
     val audio by lazy(audioProvider)
 
     /** 有后台屏幕（醒着或睡着）。 */
@@ -163,6 +165,8 @@ internal class AgentDisplaySlot(
             throw IllegalStateException("这个会话已经结束")
         }
         created.onGone = { onGone(created) }
+        created.onAsleep = { audio.screenGone(created.displayId) }
+        created.beforeWake = { muteApps(created) }
         current = created
         main.post {
             uiDisplay = created
