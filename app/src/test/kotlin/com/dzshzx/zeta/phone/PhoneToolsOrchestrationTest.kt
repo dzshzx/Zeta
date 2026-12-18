@@ -8,6 +8,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -527,5 +529,60 @@ class PhoneToolsOrchestrationTest {
                 assertFalse("默认 auto 不应附带关闭提示：$text", "关掉了「在后台屏幕上操作」" in text)
             }
         }
+    }
+
+    /** 在后台屏幕上开着设置、它下面还有 [others]，调一次 show_to_user；返回那块屏，[taskListsLeft] 是其间查得成几次任务列表。 */
+    private fun showSettingsToUser(
+        vararg others: String,
+        taskListsLeft: Int = Int.MAX_VALUE,
+    ): Pair<PhoneTools, FakeAgentDisplay> {
+        val display = FakeAgentDisplay(displayId = 7)
+        val system = FakePhone()
+        val phone =
+            testPhoneTools(
+                shell = system,
+                observer = FakeScreenObserver(apps = listOf(settingsApp)),
+                createDisplay = { display },
+            )
+        others.forEach { system.open(it, display = 7) }
+        val opened = phone.handle(mcpToolCall("open_app", buildJsonObject { put("app", "设置") }))
+        assertFalse(toolTextOf(opened), toolIsError(opened))
+        assertEquals(
+            "移走之前都在后台屏幕上",
+            listOf(settingsApp.packageName, *others),
+            system.tasks.filter { it.display == 7 }.map { it.packageName },
+        )
+
+        system.taskListsLeft = taskListsLeft
+        val shown = phone.handle(mcpToolCall("show_to_user"))
+        assertFalse(toolTextOf(shown), toolIsError(shown))
+        assertEquals(
+            "设置到了主屏",
+            0,
+            system.tasks.single { it.packageName == settingsApp.packageName }.display,
+        )
+        assertFalse(phone.onAgentDisplay)
+        return phone to display
+    }
+
+    @Test
+    fun movingTheLastAppToMainClosesTheBackgroundDisplay() {
+        val (phone, display) = showSettingsToUser()
+        assertEquals(1, display.closeCalls)
+        assertNull(phone.screenRef)
+    }
+
+    @Test
+    fun movingOneOfSeveralAppsKeepsTheBackgroundDisplay() {
+        val (phone, display) = showSettingsToUser("com.example.video")
+        assertEquals(0, display.closeCalls)
+        assertSame(display, phone.screenRef)
+    }
+
+    @Test
+    fun unreadableTaskListAfterMovingKeepsTheBackgroundDisplay() {
+        val (phone, display) = showSettingsToUser("com.example.video", taskListsLeft = 1)
+        assertEquals("不知道屏空没空就不能关：关了屏上的应用跟着没了", 0, display.closeCalls)
+        assertSame(display, phone.screenRef)
     }
 }
