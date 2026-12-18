@@ -1,7 +1,7 @@
-{"busy":true,"can_rewind":false,"conv":"w1","turn_started_at":1797622944901,"type":"conv.state"}
-{"type":"conv.items","conv":"w1","at":11,"remove":0,"items":[{"kind":"user","id":"u-6","text":"等一下","uuid":"00000000-0000-4000-8000-000000000007","rewindable":true,"forkable":true}],"epoch":"938fd7ba73ac322ae2f676ba87e62dc5","digest":"2479f178bf0bf70bc49e0690351ce9e3","prev_digest":"52827a0ffc044d79160f8d6a007be0ed"}
+{"busy":true,"can_rewind":false,"conv":"w1","turn_started_at":1797623752204,"type":"conv.state"}
+{"type":"conv.items","conv":"w1","at":11,"remove":0,"items":[{"kind":"user","id":"u-6","text":"等一下","uuid":"00000000-0000-4000-8000-000000000007","rewindable":true,"forkable":true}],"epoch":"d4e31af065e849eb2528e2ead2abd8c9","digest":"4f58c85eda76aa055d4e7fa1a6a9db2d","prev_digest":"0c02d9a4807398ce554b3de45d6626ef"}
 {"type":"conv.turn","conv":"w1","phase":"started"}
-{"conv":"w1","turn_started_at":1797622944923,"type":"conv.state"}
+{"conv":"w1","turn_started_at":1797623752226,"type":"conv.state"}
 {"busy":false,"can_rewind":true,"conv":"w1","turn_started_at":0,"type":"conv.state"}
-{"type":"conv.items","conv":"w1","at":12,"remove":0,"items":[{"kind":"notice","id":"n-7","text":"已停止","code":"noticeStopped"}],"epoch":"938fd7ba73ac322ae2f676ba87e62dc5","digest":"e7dc58f670ac7e75baa95a289d8e71de","prev_digest":"2479f178bf0bf70bc49e0690351ce9e3"}
+{"type":"conv.items","conv":"w1","at":12,"remove":0,"items":[{"kind":"notice","id":"n-7","text":"已停止","code":"noticeStopped"}],"epoch":"d4e31af065e849eb2528e2ead2abd8c9","digest":"4280af414bcd981264dea0052910d4cc","prev_digest":"4f58c85eda76aa055d4e7fa1a6a9db2d"}
 {"type":"conv.turn","conv":"w1","phase":"finished","outcome":"stopped","text":"已停止","code":"turnStopped"}
