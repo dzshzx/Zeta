@@ -1,7 +1,6 @@
 package chat
 
 import (
-	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
@@ -16,10 +15,10 @@ type HandoffCard struct {
 	Place   string `json:"place,omitempty"`
 }
 
-// SharedNote 是对话被一个进程托管多个对话的服务占着时的说明：核心按工具给出文案键（Occupancy.SharedNote），
-// 核心旧、没给或这一端还不认识这个键时用不点名工具的说法。
+// SharedNote 是对话被一个进程托管多个对话的服务占着时的说明：核心按工具给出（Occupancy.SharedNoteCode），
+// 这一端还不认识时用核心带来的源语言原文，核心旧、没给时用不点名工具的说法。
 func SharedNote(o sessionproto.Occupancy, locale string) string {
-	return corelocales.Msg{Key: o.SharedNote}.InOr(locale, locales.In(locale).HandoffShared())
+	return o.SharedNoteIn(locale, locales.In(locale).HandoffShared())
 }
 
 // BuildHandoffCard 按占用状态 o（还没查到时为 nil）、接管进行中 handing、上次没接过来的原因 problem、

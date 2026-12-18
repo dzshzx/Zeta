@@ -162,7 +162,7 @@ func TestRequestEndChatAndTryExitChat(t *testing.T) {
 
 // 共享 server 占着的会话，结束确认说明它不能从这里结束，而不是「会停止那边的进程」。
 func TestExternalEndSummaryForSharedServer(t *testing.T) {
-	got := externalEndSummary(&sessionproto.Occupancy{Shared: true, SharedNote: "occupancySharedCodex", App: sessionproto.AppTerminal}, nil, "zh-Hans")
+	got := externalEndSummary(&sessionproto.Occupancy{Shared: true, SharedNoteCode: "occupancySharedCodex", SharedNote: "原文", App: sessionproto.AppTerminal}, nil, "zh-Hans")
 	if !strings.Contains(got, "Codex 后台服务") || !strings.Contains(got, "无法接管或结束") {
 		t.Fatalf("summary = %q", got)
 	}
