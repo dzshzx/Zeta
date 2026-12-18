@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -95,6 +96,8 @@ func (c *Conversation) stepToolDetail(s *transcript.Step, lang string) toolDetai
 		if c.harness == sessionproto.HarnessClaude && s.ResultInDetail {
 			d.expandMCP, d.session = true, c.session
 		}
+	} else if s.Result == "" && s.ResultCode == "" && s.Status == transcript.ToolFailed && s.ExitCode != nil && *s.ExitCode != 0 {
+		d.preview = locales.In(lang).StepShellNoOutputExit(strconv.Itoa(*s.ExitCode))
 	}
 	return d
 }

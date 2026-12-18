@@ -142,11 +142,10 @@ func (c *Conversation) receive(p *process, line []byte) {
 	if bytes.Contains(line, []byte(`"result"`)) {
 		c.usage.SetLiveTurnID(c.latestUserTurnID())
 	}
-	prevTID := c.usage.LiveCodexTurnID()
 	if c.usage.ObserveAt(line, now) {
 		c.changed()
 	}
-	if tid := c.usage.LiveCodexTurnID(); tid != "" && (tid != prevTID || bytes.Contains(line, []byte(`"codex_usage"`)) || bytes.Contains(line, []byte(`"codex_turn_id"`))) {
+	if tid := c.usage.TakeObservedCodexTurnID(); tid != "" {
 		c.bindCodexTurnID(tid)
 	}
 	if c.tasks.Observe(line, now) {
@@ -824,6 +823,7 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 	if !lf.EndsTurn(notes) {
 		return false
 	}
+	c.usage.FinishLiveTurn()
 	if m := c.pendingStart(); m != nil {
 		if m.phase == behindTurn {
 			m.phase = awaitingStart

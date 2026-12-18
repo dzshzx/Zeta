@@ -29,6 +29,7 @@ import androidx.compose.ui.util.lerp
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
@@ -41,6 +42,7 @@ internal object GestureIndicator {
     private var generation = 0L
     private var visibleUntil = 0L
     private var captureHideCount = 0
+    private var captureEpoch = 0L
 
     val showing: Boolean
         get() =
@@ -128,6 +130,27 @@ internal object GestureIndicator {
         main.post(::finishAll)
     }
 
+    /** 截图兜底期间获取隐藏句柄：返回的释放回调幂等，且跨 [release] 调用旧句柄不会误减新一轮抑制计数。任意线程可调用。 */
+    fun acquireCaptureHide(): () -> Unit {
+        val epoch =
+            synchronized(stateLock) {
+                captureHideCount++
+                invalidateLocked()
+                captureEpoch
+            }
+        main.post(::finishAll)
+        val released = AtomicBoolean(false)
+        return {
+            if (released.compareAndSet(false, true)) {
+                synchronized(stateLock) {
+                    if (captureEpoch == epoch && captureHideCount > 0) {
+                        captureHideCount--
+                    }
+                }
+            }
+        }
+    }
+
     /** 截图兜底期间成对隐藏手势指示：隐藏期间跳过新指示并让已排队的旧指示失效。任意线程可调用。 */
     fun hideForCapture(hidden: Boolean) {
         val shouldClear =
@@ -155,7 +178,10 @@ internal object GestureIndicator {
     private fun invalidateLocked(resetCaptureHide: Boolean = false) {
         generation++
         visibleUntil = 0L
-        if (resetCaptureHide) captureHideCount = 0
+        if (resetCaptureHide) {
+            captureHideCount = 0
+            captureEpoch++
+        }
     }
 
     private fun finishAll() {

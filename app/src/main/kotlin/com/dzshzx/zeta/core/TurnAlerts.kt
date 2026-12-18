@@ -43,6 +43,9 @@ interface TurnEvents {
     /** 活跃对话、环境维护或手机工具状态发生变化，需刷新保活与焦点状态。 */
     fun activityChanged() {}
 
+    /** 息屏等已知交互态的场景：透传 [interactiveOverride]，避免读取到滞后的系统交互态。 */
+    fun activityChanged(interactiveOverride: Boolean?) = activityChanged()
+
     /** [conversation] 当前是否正在悬浮胶囊或结果卡片中展示，延迟回收时需排除。 */
     fun isRetainedByOverlay(conversation: Conversation): Boolean = false
 }
@@ -203,6 +206,9 @@ internal constructor(
     /** 活跃对话、环境维护或手机工具状态发生变化，统一经协调器刷新保活与焦点状态。 */
     override fun activityChanged() = sync()
 
+    /** 息屏等已知交互态的场景：将 [interactiveOverride] 透传给 [sync]，避免带着滞后的交互态刷新通知。 */
+    override fun activityChanged(interactiveOverride: Boolean?) = sync(interactiveOverride)
+
     /** 新对话拿到正式会话号时，把记录的完成通知、结果卡片标记与轮次开始时间一并换键，避免点击跳转和已读清理对不上。 */
     override fun sessionChanged(from: String, to: String) {
         if (carded == from) carded = to
@@ -213,14 +219,14 @@ internal constructor(
     private fun quiet(conversation: Conversation) =
         conversations.isWatching(conversation) || conversation.unattended != null
 
-    internal fun sync() {
+    internal fun sync(interactiveOverride: Boolean? = null) {
         dropStaleEnding()
-        var snap = snapshot()
+        var snap = snapshot(interactiveOverride)
         var decision = coordinator.reconcile(snap)
         var clearCompleted = decision.completed == CompletedNoticeAction.Clear
         val fetch = decision.fetchToolDetail
         if (fetch != null && fetchToolDetailSync(fetch)) {
-            snap = snapshot()
+            snap = snapshot(interactiveOverride)
             decision = coordinator.reconcile(snap)
             clearCompleted = clearCompleted || decision.completed == CompletedNoticeAction.Clear
         }
@@ -255,7 +261,7 @@ internal constructor(
         (overlayFocus as? ConversationFocus)?.conversation === conversation ||
             resultCard?.conversation === conversation
 
-    private fun snapshot(): FocusSnapshot {
+    private fun snapshot(interactiveOverride: Boolean? = null): FocusSnapshot {
         // 停靠在侧边的小标记看不到在做什么：当作没显示，超级岛和完成通知照常
         val capsuleVisible = OverlayBridge.capsuleBounds != null && !OverlayBridge.capsuleDocked
         val capsuleKey =
@@ -279,7 +285,7 @@ internal constructor(
                 )
             }
         val phoneHost = phoneHostProvider()
-        val interactive = ScreenLock.isScreenInteractive(app)
+        val interactive = interactiveOverride ?: ScreenLock.isScreenInteractive(app)
         return FocusSnapshot(
             conversations = statuses,
             externalClientConnected = phoneHost.externalClientConnected,

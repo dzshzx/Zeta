@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
+import android.os.SystemClock
 import android.view.Display
 import com.dzshzx.zeta.BuildConfig
 import java.util.concurrent.CopyOnWriteArraySet
@@ -36,15 +37,29 @@ internal object ScreenLock {
 
     private var appContext: Context? = null
     private var receiverRegistered = false
+    private var screenOffGuardUntil = 0L
+    private var stateVersion = 0L
 
     @Volatile private var mainActivityResumed = false
 
     private val receiver =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                val screenOff = intent.action == Intent.ACTION_SCREEN_OFF
-                if (screenOff) mainActivityResumed = false
-                refresh(context, forceLocked = screenOff, assumeUnlocked = false)
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        mainActivityResumed = false
+                        refresh(context, forceLocked = true, assumeUnlocked = false)
+                    }
+                    Intent.ACTION_SCREEN_ON,
+                    Intent.ACTION_USER_PRESENT -> {
+                        synchronized(lock) { screenOffGuardUntil = 0L }
+                        refresh(
+                            context,
+                            forceLocked = false,
+                            assumeUnlocked = mainActivityResumed,
+                        )
+                    }
+                }
             }
         }
 
@@ -56,10 +71,10 @@ internal object ScreenLock {
                 unregisterLocked()
                 // 测试进程切换了 Application 实例时丢弃旧绑定，确保当前 owner 重新注册到新宿主
                 owners.clear()
+                appContext = null
+                screenOffGuardUntil = 0L
                 mainActivityResumed = false
             }
-            appContext = nextApp
-            owners.add(owner)
             if (!receiverRegistered) {
                 val filter =
                     IntentFilter().apply {
@@ -71,8 +86,10 @@ internal object ScreenLock {
                 nextApp.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
                 receiverRegistered = true
             }
+            appContext = nextApp
+            owners.add(owner)
         }
-        refresh(nextApp)
+        refreshInternal(nextApp, owner = owner)
     }
 
     fun detach(owner: String = OWNER_DEFAULT) {
@@ -81,7 +98,8 @@ internal object ScreenLock {
             if (owners.isNotEmpty()) return
             unregisterLocked()
             appContext = null
-            mainActivityResumed = false
+            screenOffGuardUntil = 0L
+            stateVersion++
             state.value = false
         }
     }
@@ -107,6 +125,8 @@ internal object ScreenLock {
             owners.clear()
             appContext = null
             mainActivityResumed = false
+            screenOffGuardUntil = 0L
+            stateVersion = 0L
             state.value = false
         }
         listeners.clear()
@@ -129,16 +149,66 @@ internal object ScreenLock {
         forceLocked: Boolean = false,
         assumeUnlocked: Boolean = false,
         interactive: Boolean? = null,
+    ): Boolean =
+        refreshInternal(
+            context = context,
+            owner = null,
+            forceLocked = forceLocked,
+            assumeUnlocked = assumeUnlocked,
+            interactive = interactive,
+        )
+
+    private fun refreshInternal(
+        context: Context,
+        owner: String?,
+        forceLocked: Boolean = false,
+        assumeUnlocked: Boolean = false,
+        interactive: Boolean? = null,
     ): Boolean {
-        val next =
-            if (forceLocked) {
-                true
+        val screenInteractive =
+            if (forceLocked) false else interactive ?: isScreenInteractive(context)
+        val keyguardLocked =
+            if (forceLocked || (assumeUnlocked && screenInteractive)) {
+                false
             } else {
-                val screenInteractive = interactive ?: isScreenInteractive(context)
-                if (assumeUnlocked && screenInteractive) false
-                else isLocked(context, interactive = screenInteractive)
+                context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
             }
-        return updateState(next)
+        val next: Boolean
+        val changed: Boolean
+        val version: Long
+        synchronized(lock) {
+            if (owner != null && (owner !in owners || appContext !== context)) {
+                return state.value
+            }
+            next =
+                if (forceLocked) {
+                    screenOffGuardUntil = SystemClock.uptimeMillis() + SCREEN_OFF_RACE_WINDOW_MS
+                    true
+                } else {
+                    when {
+                        !screenInteractive || keyguardLocked -> {
+                            screenOffGuardUntil = 0L
+                            true
+                        }
+                        assumeUnlocked && screenInteractive -> {
+                            screenOffGuardUntil = 0L
+                            false
+                        }
+                        SystemClock.uptimeMillis() < screenOffGuardUntil -> true
+                        else -> {
+                            screenOffGuardUntil = 0L
+                            false
+                        }
+                    }
+                }
+            val result = updateStateLocked(next)
+            changed = result.first
+            version = result.second
+        }
+        if (changed) {
+            dispatchListeners(next, version)
+        }
+        return next
     }
 
     /**
@@ -155,17 +225,23 @@ internal object ScreenLock {
     internal fun isScreenInteractive(context: Context): Boolean =
         context.getSystemService(PowerManager::class.java)?.isInteractive != false
 
-    private fun updateState(next: Boolean): Boolean {
-        val changed: Boolean
-        synchronized(lock) {
-            changed = state.value != next
-            state.value = next
-        }
+    private fun updateStateLocked(next: Boolean): Pair<Boolean, Long> {
+        val changed = state.value != next
         if (changed) {
-            listeners.forEach { it(next) }
+            state.value = next
+            stateVersion++
         }
-        return next
+        return changed to stateVersion
     }
+
+    private fun dispatchListeners(next: Boolean, version: Long) {
+        for (listener in listeners) {
+            if (synchronized(lock) { stateVersion != version }) return
+            listener(next)
+        }
+    }
+
+    private const val SCREEN_OFF_RACE_WINDOW_MS = 1500L
 
     private fun unregisterLocked() {
         if (!receiverRegistered) return

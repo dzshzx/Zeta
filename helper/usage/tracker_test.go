@@ -867,3 +867,23 @@ func TestHistoryAndLiveTurnIDsSkipZeroTokenTurnsWithoutShifting(t *testing.T) {
 		t.Fatalf("turn IDs = [%q, %q, %q], want [h1, h3, u4]", snap.Turns[0].TurnID, snap.Turns[1].TurnID, snap.Turns[2].TurnID)
 	}
 }
+
+func TestConversationResetClearsLiveAndObservedTurnIDs(t *testing.T) {
+	meter := New()
+	meter.SetLiveTurnID("u1")
+	observe(meter, `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"t1","model":"gpt-6.3-astra","total":{"input":100,"output":10}}}}`)
+	observe(meter, `{"type":"conversation_reset"}`)
+
+	if got := meter.TakeObservedCodexTurnID(); got != "" {
+		t.Fatalf("conversation_reset 后 TakeObservedCodexTurnID() = %q, want empty", got)
+	}
+	if meter.liveTurnID != "" {
+		t.Fatalf("conversation_reset 后 liveTurnID = %q, want empty", meter.liveTurnID)
+	}
+	// 再收到普通 result 时不应沿用清空前的 u1
+	observe(meter, `{"type":"result","subtype":"success","usage":{"input_tokens":20,"output_tokens":5}}`)
+	snap := meter.Snapshot(nil)
+	if len(snap.Turns) != 2 || snap.Turns[1].TurnID != "" {
+		t.Fatalf("conversation_reset 后新轮次不应沿用旧 TurnID：%+v", snap.Turns)
+	}
+}

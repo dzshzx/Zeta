@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/codexstore"
+	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -498,4 +500,61 @@ func TestCodexSubagentCacheEnvConcurrentReadAndDelete(t *testing.T) {
 		}
 	}()
 	wg.Wait()
+}
+
+func TestExportTimelineBlocksKeepsEmptyErrorExitCode(t *testing.T) {
+	intPtr := func(v int) *int { return &v }
+	events := []conv.HistoryEvent{
+		{
+			Type: "assistant",
+			Message: &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{
+				{Type: "tool_use", ID: "c-empty-err", Name: "Bash", Input: json.RawMessage(`{"command":"rg nope"}`)},
+				{Type: "tool_use", ID: "c-text-err", Name: "Bash", Input: json.RawMessage(`{"command":"false"}`)},
+				{Type: "tool_use", ID: "c-ok", Name: "Bash", Input: json.RawMessage(`{"command":"true"}`)},
+				{Type: "tool_use", ID: "c-zero-err", Name: "Bash", Input: json.RawMessage(`{"command":"zero"}`)},
+			}}},
+		},
+		{
+			Type:          "user",
+			ToolUseResult: &transcript.ToolUseResult{ExitCode: intPtr(5)},
+			Message: &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{
+				{Type: "tool_result", ToolUseID: "c-empty-err", IsError: true, Content: transcript.Content{Text: ""}},
+			}}},
+		},
+		{
+			Type:          "user",
+			ToolUseResult: &transcript.ToolUseResult{ExitCode: intPtr(3)},
+			Message: &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{
+				{Type: "tool_result", ToolUseID: "c-text-err", IsError: true, Content: transcript.Content{Text: "boom"}},
+			}}},
+		},
+		{
+			Type:          "user",
+			ToolUseResult: &transcript.ToolUseResult{ExitCode: intPtr(2)},
+			Message: &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{
+				{Type: "tool_result", ToolUseID: "c-ok", IsError: false, Content: transcript.Content{Text: ""}},
+			}}},
+		},
+		{
+			Type:          "user",
+			ToolUseResult: &transcript.ToolUseResult{ExitCode: intPtr(0)},
+			Message: &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{
+				{Type: "tool_result", ToolUseID: "c-zero-err", IsError: true, Content: transcript.Content{Text: ""}},
+			}}},
+		},
+	}
+
+	_, results := ExportTimelineBlocks(events)
+	if got := results["c-empty-err"]["content"]; got != "exit code 5" || results["c-empty-err"]["is_error"] != true {
+		t.Fatalf("空输出非零退出码错误未保留退出码：%+v", results["c-empty-err"])
+	}
+	if got := results["c-text-err"]["content"]; got != "boom" {
+		t.Fatalf("有输出错误不应被退出码覆盖：%+v", results["c-text-err"])
+	}
+	if got := results["c-ok"]["content"]; got != "" {
+		t.Fatalf("非错误空输出不应写入退出码：%+v", results["c-ok"])
+	}
+	if got := results["c-zero-err"]["content"]; got != "" {
+		t.Fatalf("退出码 0 不应写入退出码：%+v", results["c-zero-err"])
+	}
 }

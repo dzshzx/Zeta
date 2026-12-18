@@ -390,11 +390,11 @@ internal constructor(
                     grace = false,
                     startIfStopped = false,
                 )
-            platformProvider().turnEvents.activityChanged()
+            platformProvider().turnEvents.activityChanged(interactiveOverride = false)
             return
         }
         if (silentState) {
-            platformProvider().turnEvents.activityChanged()
+            platformProvider().turnEvents.activityChanged(interactiveOverride = false)
             return
         }
         silentState = true
@@ -419,7 +419,7 @@ internal constructor(
                     startIfStopped = false,
                 )
         }
-        platformProvider().turnEvents.activityChanged()
+        platformProvider().turnEvents.activityChanged(interactiveOverride = false)
     }
 
     private fun handleScreenOnOrUnlocked(isUserPresent: Boolean) {
