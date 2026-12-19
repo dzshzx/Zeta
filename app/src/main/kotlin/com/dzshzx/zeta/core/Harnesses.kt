@@ -202,10 +202,7 @@ data class HarnessCaps(
     }
 }
 
-/**
- * 核心下发的一种工具的描述（`sessionproto.HarnessInfo`，协议见 docs/core.md「工具描述」）。[name] 以外都有缺省值：比 Android
- * 旧的核心少给的项按缺省处理， 多给的字段忽略。
- */
+/** 核心下发的一种工具的描述（`sessionproto.HarnessInfo`）。[name] 以外都有缺省值：比 Android 旧的核心少给的项按缺省处理， 多给的字段忽略。 */
 data class HarnessDesc(
     val name: String,
     /** 界面上的名字（Claude Code、Antigravity） */

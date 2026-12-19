@@ -27,7 +27,7 @@ object UiLanguage {
     private val scoped = ThreadLocal<String?>()
 
     /**
-     * 在这个线程上跑 [block] 时取字固定用源语言：交给 Claude 的文字（工具结果）不随界面语言变（docs/i18n.md「哪些不翻译」）。
+     * 在这个线程上跑 [block] 时取字固定用源语言：交给 Claude 的文字（工具结果）不随界面语言变（docs/i18n.md「不翻译的范围」）。
      * 手机工具借用界面那边的取字结果（定时任务的规则说明、运行结果的叫法）写进工具结果时，整个调用包在这里面。
      */
     fun <T> forClaude(block: () -> T): T = within(SOURCE, block)

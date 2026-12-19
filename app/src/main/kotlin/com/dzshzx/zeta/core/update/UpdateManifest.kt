@@ -17,7 +17,7 @@ class UpdateException(val reason: String, val retryable: Boolean = true) : Excep
 data class UpdatePackage(val file: String, val url: String, val size: Long, val sha256: String)
 
 /**
- * 每次发版 Release 里的 `update.json`（tools/release 的 package 写的，字段见 docs/release.md「Release 的资产」）。
+ * 每次发版 Release 里的 `update.json`（tools/release 的 package 写的，字段见 tools/release/package.go）。
  * 只取手机应用内更新用得到的字段，不认识的忽略（其中桌面版的 `msi` 那几项由 windows/internal/update 读）：以后加字段只加不改。
  */
 data class UpdateManifest(

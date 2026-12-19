@@ -2,7 +2,7 @@ package coreapi
 
 import "context"
 
-// 这一组是 docs/core.md「诊断」的 diag.* 方法：这台主机上各工具的日志。
+// 这一组是 diag.* 方法：这台主机上各工具的日志。
 
 // 日志文件的类别（DiagFile.Kind），diag.files 按这个顺序列。
 const (

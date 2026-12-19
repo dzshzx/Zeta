@@ -16,8 +16,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 账号与额度：accounts.* 和 quota.*（docs/core.md「账号与额度」，核心里的实现在 helper/accounts.go 与 helper/accounts）。
-// 本文件分三段：账号（列、换、记下、删）、登录、额度。出错的 code 见 docs/core.md。
+// 账号与额度：accounts.* 和 quota.*（核心里的实现在 helper/accounts.go 与 helper/accounts）。
+// 本文件分三段：账号（列、换、记下、删）、登录、额度。
 
 // CodeNoSubscription 是 conv.quota（Conversation.Quota）出错时的 code：这台主机在用中转或登录已经结束，没有订阅额度可问（Quota 分得清是哪种）。
 const CodeNoSubscription = sessionproto.CodeNoSubscription
@@ -196,7 +196,7 @@ type accountName struct {
 // 登录另一个号：客户端用 LoginStart 拿到授权网址、让用户打开，再用 LoginCode 交回授权码；登录命令由核心跑。
 // 自己跑登录命令的调用方（契约测试）先调 PrepareLogin。
 
-// 交授权码出错时的 code（docs/core.md「账号与额度」）。
+// 交授权码出错时的 code。
 const (
 	CodeLoginIncomplete = "login_incomplete" // 授权码不完整，登录还在等：改了再交
 	CodeNoLogin         = "no_login"         // 没有在等的登录：重新开始

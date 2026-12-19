@@ -26,7 +26,7 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 
 /**
- * Miuix 的几处缺口，Zeta 在本地补着（见 docs/ui.md「补上游缺口」）。这里断言缺口还在：升级 Miuix 后哪条失败，说明上游已经补上，删掉对应的本地补丁，再删掉这条断言。
+ * Miuix 的几处缺口，Zeta 在本地补着（见 docs/ui.md「设计与配色判断」）。这里断言缺口还在：升级 Miuix 后哪条失败，说明上游已经补上，删掉对应的本地补丁，再删掉这条断言。
  */
 class MiuixGapsTest : ComposeUiTest() {
     @Test

@@ -10,7 +10,7 @@ import (
 
 // HarnessInfo 是一种工具（Claude Code、Antigravity CLI）的描述：叫什么、文件在哪、能做什么、各页用的表。
 // 核心经 system.harnesses 下发（内容由 helper/harnessdef 给出），中枢按设备缓存，没连上时用自己编进去的那份，
-// 各端照它画，不按工具名分支。协议见 docs/core.md「工具描述」。
+// 各端照它画，不按工具名分支。
 //
 // 前后兼容：客户端会一直连着比自己新的核心。字段只加不改；客户端忽略不认识的字段，认识的字段缺了按零值（能力为假、表为空）；
 // harnesses 里名字（Name）不认识的那一项整项忽略。

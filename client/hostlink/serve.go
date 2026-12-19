@@ -35,7 +35,7 @@ type ServeOptions struct {
 	// Subscriptions 是连上、收到招呼后各发一次的方法（重连后也再发一遍，所以先收到的总是整份）。
 	Subscriptions []string
 	// Device 是这个客户端是哪台设备（Windows 的计算机名）：每次连上都先发 core.client 报给核心，核心记下最近是哪台在用哪个对话，
-	// 别的包看到这个对话被占着时说得出在哪台设备上（docs/core.md「协议」）。核心不比这边的 serve 旧（serve 让旧核心交班），总认得它。
+	// 别的包看到这个对话被占着时说得出在哪台设备上（docs/core.md「协议兼容性」）。核心不比这边的 serve 旧（serve 让旧核心交班），总认得它。
 	Device string
 	// Lang 是界面现在的语言（BCP 47，如 zh-Hans、en），和 Device 一起在 core.client 里报，核心给这条连接的应答按它出字
 	// （docs/i18n.md）；换语言后调 Introduce 再报一次。可以是 nil（不报，核心用源语言）。
@@ -230,7 +230,7 @@ type reply struct {
 // ReplyError 是 serve 答了 ok 为假时 Call 返回的错误（用 errors.As 取）：Error() 是应答里的 error（给人看的原因，没有时是
 // 默认的一句），Code() 是应答里的 code，认得出的出错才带（比如 conv.earlier 的 history_changed、账号的 busy，
 // 见 docs/core.md），没带时是空。Args 是应答里的 args：code 是核心文字表的键时，它和 code 一起能按客户端现在的语言重新出字
-// （见 docs/i18n.md「核心」）。
+// （见 docs/i18n.md「文字表与生成命令」）。
 type ReplyError struct {
 	Message string
 	Args    map[string]any

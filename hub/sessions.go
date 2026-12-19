@@ -265,7 +265,7 @@ func (e *someFailed) Error() string { return locales.HubSessionSomeFailed(e.bad,
 func (e *someFailed) Unwrap() error { return e.first }
 
 // Delete 删掉 list 里的会话：会话记录连同 Claude Code 存在同名目录里的东西（核心顺手结束开着它的进程）。
-// 能不能删由核心定，这边不预先筛（docs/core.md「会话」的 sessions.delete）：正在进行的它不删，答 active，这边换成 ErrActive。
+// 能不能删由核心定，这边不预先筛：正在进行的它不删，答 active，这边换成 ErrActive。
 // 列表里、新回答的标记马上去掉，删成了的聊天窗格开着时关掉；答 active 的核心没动，照原样放回列表；别的没删成的不知道删到哪一步，
 // 收尾时那几台各重订一次列表、拿整份对上。原因交给 failed（几个里有没删成的时包着第一个原因）。
 // 真删掉了的（连同本来就不在的）交给 gone，让调用方清掉跟着会话走的东西（草稿）；gone 可以是 nil，它返回的 wait（可以是 nil）

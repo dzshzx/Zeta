@@ -7,7 +7,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 设置里的存储页（storage.*）、文件浏览（files.*）和按路径取图片（images.file），见 docs/core.md「存储与文件」。
+// 设置里的存储页（storage.*）、文件浏览（files.*）和按路径取图片（images.file）。
 // keep 是客户端认为正在进行、要保护的会话号，可以为空。
 
 // StorageKind 是存储页的一类：一共占多少、几个文件，能清掉多少、几项，按来源的小计。

@@ -24,7 +24,7 @@ enum class TaskState {
     Ended,
 }
 
-/** Claude Code 在一个对话里起的一个后台任务：核心归约好、经 conv.state 的 tasks 推来的一项（见 docs/core.md「对话」）。 */
+/** Claude Code 在一个对话里起的一个后台任务：核心归约好、经 conv.state 的 tasks 推来的一项。 */
 @Immutable
 data class BackgroundTask(
     val id: String,

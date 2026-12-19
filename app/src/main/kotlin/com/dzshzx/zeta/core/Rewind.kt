@@ -1,8 +1,8 @@
 package com.dzshzx.zeta.core
 
 /*
- * 编辑、重新生成、删除一轮、分支、还原代码由核心向 Claude Code 要（conv.rewrite、conv.drop、conv.fork、conv.restore_code，
- * 见 docs/core.md「对话」）。各轮能做什么、操作行挂在哪一项也由核心算好，标在用户消息上（[UserItem] 的 rewindable、forkable、
+ * 编辑、重新生成、删除一轮、分支、还原代码由核心向 Claude Code 要（conv.rewrite、conv.drop、conv.fork、
+ * conv.restore_code）。各轮能做什么、操作行挂在哪一项也由核心算好，标在用户消息上（[UserItem] 的 rewindable、forkable、
  * roundLast）；这里只数每一轮之后还有几轮，确认框里说一起丢掉多少（协议上归客户端数）。
  */
 

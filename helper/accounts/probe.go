@@ -17,7 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// 单起一个 Claude Code，只问它一次 get_usage 就收掉（quota.usage 没带应答时，见 docs/core.md「账号与额度」）：这台上没有
+// 单起一个 Claude Code，只问它一次 get_usage 就收掉（quota.usage 没带应答时）：这台上没有
 // 开着的对话进程可借时，额度靠它问。不发消息、不存会话、不起 MCP 服务器；额度是 Claude Code 用它自己的登录去取的，令牌不经过这里。
 //
 // 实测（Claude Code 2.1.332、2.1.333）：-p 的 stream-json 模式下先发 initialize 再发 get_usage，约 1 秒答出；这个进程也登记在

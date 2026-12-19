@@ -9,8 +9,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.JsonObject
 
 /**
- * 一次工具调用的样子，核心按工具名和参数算好、随工具步骤和工具确认下发（docs/core.md「工具调用的样子」，helper/transcript 的
- * Look）。这边照着画，不认工具名；展开后的详情不在这里，要看时用 [toolDetail] 取。
+ * 一次工具调用的样子，核心按工具名和参数算好、随工具步骤和工具确认下发（helper/transcript 的 Look）。这边照着画，不认工具名；展开后的详情不在这里，要看时用
+ * [toolDetail] 取。
  */
 @Immutable
 data class ToolLook(

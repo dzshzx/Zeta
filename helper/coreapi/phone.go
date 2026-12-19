@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 )
 
-// 手机工具中转方法（docs/core.md「手机工具」）。
+// 手机工具中转方法。
 
 // PhoneRegisterParams 是手机提供端向核心登记时的快照（phone.register）。
 type PhoneRegisterParams struct {

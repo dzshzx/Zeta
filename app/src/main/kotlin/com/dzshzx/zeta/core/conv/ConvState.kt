@@ -48,8 +48,8 @@ data class TurnActivity(
 )
 
 /**
- * 核心推来的一个对话的状态（conv.state 合并到现在的样子，字段见 docs/core.md「对话」、helper/conv/state.go 的 stateFields）。
- * 没推来的字段是默认值。 每次推送都换一份新的，拿着它不会被后来的推送改掉。
+ * 核心推来的一个对话的状态（conv.state 合并到现在的样子，字段见 helper/conv/state.go 的 stateFields）。 没推来的字段是默认值。
+ * 每次推送都换一份新的，拿着它不会被后来的推送改掉。
  */
 @Immutable
 data class ConvState(

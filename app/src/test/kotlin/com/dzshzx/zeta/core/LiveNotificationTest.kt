@@ -43,7 +43,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 通知（Robolectric 上用真的 Notification.Builder）：前台服务那唯一一条通知在有对话进行中或等你确认时直接挂超级岛焦点参数， 不申请 Android 16
- * 的实时通知（见 docs/assistant.md「超级岛」）；无对话焦点时退回安静的普通保活通知。 胶囊那句当前步骤分出的类别（大岛左边的词据此取）。岛和卡片的样子要上真机看。
+ * 的实时通知（见 docs/assistant.md「超级岛（焦点通知）鉴权」）；无对话焦点时退回安静的普通保活通知。 胶囊那句当前步骤分出的类别（大岛左边的词据此取）。岛和卡片的样子要上真机看。
  */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)

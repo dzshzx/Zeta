@@ -1,5 +1,5 @@
 // 设备测试：Android 仪器测试（AndroidJUnitRunner + UiAutomator），在模拟器上测测试版 com.dzshzx.zeta.dev。
-// 写法、跑法见 docs/testing.md「仪器测试」，入口是 tools/devicetest。
+// 分层与写法见 docs/testing.md「测试分层」与「模拟器环境与坑」，入口是 tools/devicetest。
 // 测试包自己给自己插桩（self-instrumenting，Macrobenchmark 的做法），跑在自己的进程里：测试版是另一个进程，测试可以 force-stop、
 // 冷启动它而不把自己杀掉。测试代码不链接测试版的类，只经 shell、界面和文件跟它打交道。
 plugins { alias(libs.plugins.android.test) }

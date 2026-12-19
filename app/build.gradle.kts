@@ -151,8 +151,8 @@ android {
 
 /**
  * 编一个 Go 程序：按 [targets] 各编一份，不用 cgo、去掉调试信息和构建号，同样的源码每次编出一样的字节。在 go.mod 所在的 [module] 里编 [pkg]。
- * 应用自己起的 zeta-hub 编 android/arm64，当原生库打进包里，单元测试另编一份本机的；Linux 一侧跑的 zeta-helper 改由 [HelperBuildTask] 调
- * tools/build-helper.sh 编译。要有 PATH 上的 go。
+ * 应用自己起的 zeta-hub 编 android/arm64，当原生库打进包里，单元测试另编一份本机的；Linux 一侧跑的 zeta-helper 改由 [HelperBuildTask]
+ * 调 tools/build-helper.sh 编译。要有 PATH 上的 go。
  */
 @CacheableTask
 abstract class GoProgramTask : DefaultTask() {
@@ -227,9 +227,7 @@ abstract class GoProgramTask : DefaultTask() {
 @CacheableTask
 abstract class HelperBuildTask : DefaultTask() {
     /** 编译脚本 tools/build-helper.sh。 */
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val script: RegularFileProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val script: RegularFileProperty
 
     /** 决定编出什么的源码文件（helper/ 排除测试与 testdata、仓根 go.mod/go.sum）。 */
     @get:InputFiles

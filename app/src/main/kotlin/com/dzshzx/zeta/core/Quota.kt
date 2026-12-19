@@ -41,7 +41,7 @@ data class ResetCredit(
 )
 
 /**
- * 一台设备一种工具的订阅额度，是中枢按读的那一刻写好的样子（`hub/mobile` 的 `QuotaView`，见 docs/core.md「Android 共用中枢」）。
+ * 一台设备一种工具的订阅额度，是中枢按读的那一刻写好的样子（`hub/mobile` 的 `QuotaView`）。
  * 几分钟后重置、几分钟前更新这些相对现在的话随时间变，界面看得见时每分钟重读一次（`QuotaService.reread`）。
  */
 @Immutable

@@ -1,5 +1,5 @@
 // Package accounts 是桌面版这边一台主机的账号与额度：经 coreapi 调主机上核心的 accounts.*、quota.* 方法（逻辑都在
-// helper/accounts，方法见 docs/core.md「账号与额度」），把结果整理成界面要的状态。这里不碰主机上的文件和令牌。
+// helper/accounts），把结果整理成界面要的状态。这里不碰主机上的文件和令牌。
 //
 // Service 和 Quota 的状态只在界面线程上读写：要等主机的事经构造时给的 Loop.Run 放到后台，做完经 Loop.Post（窗口的 Update）改状态。
 package accounts

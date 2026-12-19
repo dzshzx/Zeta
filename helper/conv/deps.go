@@ -183,7 +183,7 @@ type Link interface {
 	// SendTracked 写一行带确认序号的消息；host-run 写入子进程标准输入后经 Events() 回推 host.InputAck。
 	SendTracked(line []byte) (uint64, error)
 	// Stop 结束进程（等于终端里 /exit）；Leave 只关掉这条连接、不动进程：没有别的一方接着、又闲着时，
-	// 看门狗过这台主机设的闲置时长后收掉它（docs/core.md「主机」的 system.settings）。都立即返回，之后不再投递事件。
+	// 看门狗过这台主机设的闲置时长后收掉它（docs/core.md「协议兼容性」的 system.settings）。都立即返回，之后不再投递事件。
 	Stop() <-chan struct{}
 	Leave()
 	// Key 是托管标识：接上本包现成的进程时换成那个进程的。

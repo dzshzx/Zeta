@@ -1,5 +1,4 @@
-// Package accounts 是一台主机上的 Claude 账号与订阅额度，zeta-helper serve 的 accounts.*、quota.* 方法用它（见 docs/core.md
-// 「账号与额度」）。
+// Package accounts 是一台主机上的 Claude 账号与订阅额度，zeta-helper serve 的 accounts.*、quota.* 方法用它。
 //
 // 账号的存档、换号、加号、删号由 helper/claudeswitch 包实现（有 Claude Code 进程在跑时拒绝也是它），
 // 这里在核心进程里直接调它，另外按 ~/.claude/sessions 的登记和进程身上的 ZETA_HOST 列出开着的 Claude Code 归哪个 Zeta 包，
