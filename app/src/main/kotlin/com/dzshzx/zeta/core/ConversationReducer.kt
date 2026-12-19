@@ -61,11 +61,8 @@ internal data class ConversationSnapshot(
     val busy: Boolean
         get() = !released && (view.state.busy || sending || turnRunning)
 
-    val swarmWorkingCount: Int
-        get() = if (released || !view.state.process) 0 else view.state.swarm?.workingCount ?: 0
-
     val backgroundTasks: Int
-        get() = if (released) 0 else ConversationReducer.countRunning(view.state)
+        get() = if (released) 0 else view.state.activeTasks
 
     val prompts: List<UserPrompt>
         get() = if (released) emptyList() else view.state.prompts
@@ -787,8 +784,8 @@ internal object ConversationReducer {
         val prevState = before.view.state
         val nextState = after.view.state
         val linkChanged = before.view.connected != after.view.connected
-        val runningBefore = countRunning(prevState)
-        val runningNow = countRunning(nextState)
+        val runningBefore = prevState.activeTasks
+        val runningNow = nextState.activeTasks
         val sessionResult = attachSessionAndTitleEffects(before, after)
         val stateChanged =
             before.busy != after.busy ||
@@ -843,50 +840,4 @@ internal object ConversationReducer {
             ConversationEffects(sessionChanged = sessionChanged, titleChanged = titleChanged),
         )
     }
-
-    internal fun countRunning(state: ConvState): Int =
-        dedupActiveTasks(
-            activeTasks = state.activeTasks,
-            process = state.process,
-            tasks = state.tasks,
-            swarm = state.swarm,
-            agentTree = state.agentTree,
-        )
-}
-
-/** 计算对话的活跃后台任务数：优先使用中枢下发的去重 `active_tasks`；缺省时按节点与成员去重回退（无存活进程时不计入执行树与协同工作板活跃数）。 */
-internal fun dedupActiveTasks(
-    activeTasks: Int,
-    process: Boolean,
-    tasks: List<BackgroundTask>,
-    swarm: com.dzshzx.zeta.core.conv.SwarmState?,
-    agentTree: com.dzshzx.zeta.core.conv.ChatAgentTree?,
-): Int {
-    if (activeTasks > 0) return activeTasks
-    if (!process) return tasks.count { it.running }
-    val treeActive = agentTree?.activeCount ?: 0
-    val swarmWorking = swarm?.workingCount ?: 0
-    if (treeActive <= 0)
-        return tasks.count { it.running } + treeActive + swarmWorking.coerceAtLeast(0)
-    val roots = agentTree?.roots.orEmpty()
-    val treeRootStatus =
-        if (tasks.isEmpty()) emptyMap()
-        else
-            buildMap {
-                for (root in roots) if (!root.swarm || root.hasNonSwarmChild)
-                    put(root.id, root.status)
-            }
-    val extraRunningTasks = tasks.count { task ->
-        if (!task.running) return@count false
-        val st = treeRootStatus[task.id] ?: task.toolUseId?.let(treeRootStatus::get)
-        st != "running" && st != "waiting"
-    }
-    val swarmInTree =
-        if (swarmWorking <= 0) 0
-        else
-            roots.count {
-                it.swarm && it.hasNonSwarmChild && it.status == "running"
-            }
-    val extraSwarmWorking = (swarmWorking - swarmInTree).coerceAtLeast(0)
-    return extraRunningTasks + treeActive + extraSwarmWorking
 }

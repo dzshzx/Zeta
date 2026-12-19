@@ -99,7 +99,7 @@ func TestAgentTreeWatchPushAndReconnect(t *testing.T) {
 }
 
 func TestProjectAgentTreeDefaultMode(t *testing.T) {
-	b := ProjectAgentTree(coreapi.AgentTreePush{
+	b := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "a1", ParentID: "s1", Depth: 1, TypeName: "research", Role: "代码调研", Status: sessionproto.AgentNodeCompleted},
@@ -256,6 +256,7 @@ func TestAgentTreeFilterChoicesNodeProjectionAndFallback(t *testing.T) {
 					ID: "l0-2", TypeName: "DeepCoderWorkerL0", Role: "Worker", Status: sessionproto.AgentNodeRunning,
 					Activity: "运行单测", Summary: "旧摘要", Failure: &sessionproto.AgentFailure{Kind: "error", Text: "旧报错"},
 				},
+				State:     AgentStateRunning,
 				StageKind: BoostStageL0,
 			},
 			{AgentTreeNode: coreapi.AgentTreeNode{ID: "  ", Role: "Ignored"}},
@@ -355,7 +356,7 @@ func nodeIDs(nodes []AgentTreeBoardNode) []string {
 }
 
 func TestProjectAgentTreeOrderingNewestFirstAndDFS(t *testing.T) {
-	byStep := ProjectAgentTree(coreapi.AgentTreePush{
+	byStep := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "old-1", ParentID: "s1", Depth: 1, Role: "旧1", Status: sessionproto.AgentNodeCompleted, SpawnStepIndex: 21, StartedAt: 1000},
@@ -370,7 +371,7 @@ func TestProjectAgentTreeOrderingNewestFirstAndDFS(t *testing.T) {
 		t.Fatalf("SpawnStepIndex 排序不对：got=%v want=%v", got, wantStep)
 	}
 
-	byStart := ProjectAgentTree(coreapi.AgentTreePush{
+	byStart := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "orphan", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeStopped, UpdatedAt: 500},
@@ -384,7 +385,7 @@ func TestProjectAgentTreeOrderingNewestFirstAndDFS(t *testing.T) {
 		t.Fatalf("StartedAt 排序不对：got=%v want=%v", got, wantStart)
 	}
 
-	noMeta := ProjectAgentTree(coreapi.AgentTreePush{
+	noMeta := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "n1", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeRunning},
@@ -396,7 +397,7 @@ func TestProjectAgentTreeOrderingNewestFirstAndDFS(t *testing.T) {
 		t.Fatalf("无时间戳输入逆序不对：got=%v", got)
 	}
 
-	nested := ProjectAgentTree(coreapi.AgentTreePush{
+	nested := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "p1", ParentID: "s1", Depth: 1, SpawnStepIndex: 10, StartedAt: 1000},
@@ -412,7 +413,7 @@ func TestProjectAgentTreeOrderingNewestFirstAndDFS(t *testing.T) {
 		t.Fatalf("多层先序 DFS 排序不对：got=%v want=%v", got, wantNested)
 	}
 
-	cyclic := ProjectAgentTree(coreapi.AgentTreePush{
+	cyclic := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "r1", ParentID: "s1", Depth: 1},
@@ -456,7 +457,7 @@ func TestAgentTreeRootsMatchBoardOrder(t *testing.T) {
 			}
 			st := sessionproto.NewAgentTreeSnapshot("s1", tc.nodes, nil, nil, 0).State()
 			sheet := nodeIDs(AgentTreeBoardFromState(st, nil, true).Nodes)
-			board := nodeIDs(ProjectAgentTree(coreapi.AgentTreePush{SessionID: "s1", Nodes: tc.nodes}, 1).Nodes)
+			board := nodeIDs(projectAgentTree(coreapi.AgentTreePush{SessionID: "s1", Nodes: tc.nodes}, 1).Nodes)
 			if !slices.Equal(sheet, tc.want) || !slices.Equal(board, tc.want) {
 				t.Fatalf("抽屉=%v 看板=%v，想要 %v", sheet, board, tc.want)
 			}
@@ -490,7 +491,7 @@ func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 		t.Fatalf("多 /boost 根应取最新类型：mode=%q kind=%q", mode, boostKind)
 	}
 
-	tree2 := ProjectAgentTree(coreapi.AgentTreePush{
+	tree2 := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "w1", ParentID: "s1", Depth: 1, Role: "Worker", SpawnStepIndex: 10, StartedAt: 1000},
@@ -501,7 +502,7 @@ func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 	if len(c2) != 2 || c2[0].ID != "w2" || c2[0].Label != "Worker #2" || c2[1].ID != "w1" || c2[1].Label != "Worker #1" {
 		t.Fatalf("普通树重名芯片编号不对：%+v", c2)
 	}
-	tree3 := ProjectAgentTree(coreapi.AgentTreePush{
+	tree3 := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "w1", ParentID: "s1", Depth: 1, Role: "Worker", SpawnStepIndex: 10, StartedAt: 1000},
@@ -514,7 +515,7 @@ func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 		t.Fatalf("新增重名节点后既有编号不应漂移：%+v", c3)
 	}
 
-	multiBoost := ProjectAgentTree(coreapi.AgentTreePush{
+	multiBoost := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "dc-old", ParentID: "s1", Depth: 1, TypeName: "DeepCoder", Role: "旧编码", SpawnStepIndex: 10, StartedAt: 1000},
@@ -536,7 +537,7 @@ func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 		t.Fatalf("多流水线芯片编号不对：got=%v want=%v", gotLabels, wantLabels)
 	}
 
-	heteroBoost := ProjectAgentTree(coreapi.AgentTreePush{
+	heteroBoost := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "inv-c", ParentID: "s1", Depth: 1, TypeName: "DeepInvestigator", Role: "深度调查", SpawnStepIndex: 10, StartedAt: 1000},
@@ -555,7 +556,7 @@ func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 		t.Fatalf("异构多流水线芯片标签不对：got=%v want=%v", gotHetero, wantHetero)
 	}
 
-	freshRound2 := ProjectAgentTree(coreapi.AgentTreePush{
+	freshRound2 := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "dc-1", ParentID: "s1", Depth: 1, TypeName: "DeepCoder", Status: sessionproto.AgentNodeWaiting, StartedAt: 1000},
@@ -573,7 +574,7 @@ func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 }
 
 func TestProjectAgentTreeMixedBoostAndGenericSubagents(t *testing.T) {
-	board := ProjectAgentTree(coreapi.AgentTreePush{
+	board := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "dc-1", ParentID: "s1", Depth: 1, TypeName: "DeepInvestigator", Role: "旧调查", Status: sessionproto.AgentNodeKilled, Killed: true, SpawnStepIndex: 10, StartedAt: 1000},
@@ -599,7 +600,7 @@ func TestProjectAgentTreeMixedBoostAndGenericSubagents(t *testing.T) {
 	if stages[0].ID != "l0-1" || stages[1].ID != "grand-1" {
 		t.Fatalf("阶段与孙子节点顺序不对：%+v", stages)
 	}
-	if stages[0].Terminated {
+	if stages[0].State.Interrupted() {
 		t.Fatal("父节点被 kill 前已正常完成的子节点不应标为 Terminated")
 	}
 	choices := board.FilterChoices("zh-Hans")
@@ -617,7 +618,7 @@ func TestProjectAgentTreeMixedBoostAndGenericSubagents(t *testing.T) {
 		t.Fatalf("最新根为普通子代理时慢变模式应回退 tree：mode=%q kind=%q", mode, kind)
 	}
 
-	nonTopo := ProjectAgentTree(coreapi.AgentTreePush{
+	nonTopo := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "leaf", ParentID: "mid", Depth: 3, SwarmMember: false, Role: "普通孙子"},
@@ -628,7 +629,7 @@ func TestProjectAgentTreeMixedBoostAndGenericSubagents(t *testing.T) {
 	if len(nonTopo.Nodes) != 3 {
 		t.Fatalf("非拓扑序下含非 swarm 后代的祖先链应全部保留：got=%d", len(nonTopo.Nodes))
 	}
-	pureSwarm := ProjectAgentTree(coreapi.AgentTreePush{
+	pureSwarm := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "sw-1", ParentID: "s1", Depth: 1, SwarmMember: true, Role: "worker-1"},
@@ -713,14 +714,14 @@ func TestAgentTreeStateNonSwarmCoexistAndSwarmDescendants(t *testing.T) {
 	if primary != "L0-A" || tag != "初版实现" || secondary != "" {
 		t.Fatalf("TitleParts 消重结果不对：primary=%q tag=%q secondary=%q", primary, tag, secondary)
 	}
-	if tone, hollow := node.Tone(); tone != "warning" || hollow {
-		t.Fatalf("额度耗尽失败节点语义色应为 warning/solid：tone=%q hollow=%v", tone, hollow)
+	if tone := node.Tone(); tone != "warning" {
+		t.Fatalf("额度耗尽失败节点语义色应为 warning：tone=%q", tone)
 	}
 	if AgentTreeMessageTone("delegate") != "running" || AgentTreeMessageTone("report") != "success" {
 		t.Fatalf("AgentTreeMessageTone 结果不对")
 	}
 
-	nested := ProjectAgentTree(coreapi.AgentTreePush{
+	nested := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "dc-1", ParentID: "s1", Depth: 1, TypeName: "DeepCoder", Role: "外层编码", StartedAt: 1000},
@@ -757,6 +758,13 @@ func TestBackgroundOrderNewestFirst(t *testing.T) {
 	}
 }
 
+// projectAgentTree 是会话有进程在跑时的看板。
+func projectAgentTree(push coreapi.AgentTreePush, rev int) AgentTreeBoard {
+	source, _ := splitAgentTreePush(push)
+	source.live = true
+	return source.board(rev)
+}
+
 func TestAgentTreeRootOngoing(t *testing.T) {
 	for _, tc := range []struct {
 		r     coreapi.AgentTreeRootSummary
@@ -787,7 +795,7 @@ func TestHasSwarmBoardIgnoresBlankReadError(t *testing.T) {
 
 func TestAgentTreeBranchesStayTogether(t *testing.T) {
 	const done, running, waiting = sessionproto.AgentNodeCompleted, sessionproto.AgentNodeRunning, sessionproto.AgentNodeWaiting
-	b := ProjectAgentTree(coreapi.AgentTreePush{Nodes: []coreapi.AgentTreeNode{
+	b := projectAgentTree(coreapi.AgentTreePush{Nodes: []coreapi.AgentTreeNode{
 		{ID: "closed", Status: done},
 		{ID: "stopped", ParentID: "closed", Status: running, Killed: true},
 		{ID: "parent", Status: done},
@@ -811,14 +819,14 @@ func TestAgentTreeBranchesStayTogether(t *testing.T) {
 			t.Errorf("%s 的 BranchActive = %v，期望 %v", n.ID, n.BranchActive, want)
 		}
 	}
-	single := ProjectAgentTree(coreapi.AgentTreePush{Nodes: []coreapi.AgentTreeNode{{ID: "one", Status: waiting}}}, 1)
+	single := projectAgentTree(coreapi.AgentTreePush{Nodes: []coreapi.AgentTreeNode{{ID: "one", Status: waiting}}}, 1)
 	if !single.Nodes[0].BranchActive {
 		t.Error("单个等待中的节点也属于进行中")
 	}
 }
 
 func TestAgentTreeKilledProjection(t *testing.T) {
-	board := ProjectAgentTree(coreapi.AgentTreePush{
+	board := projectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
 			{ID: "run-killed", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeRunning, Killed: true, Activity: "旧动作", Summary: "终止前摘要"},
@@ -835,28 +843,27 @@ func TestAgentTreeKilledProjection(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		id         string
-		wantText   string
-		wantTone   string
-		wantHollow bool
-		wantTerm   bool
+		id       string
+		wantText string
+		wantTone string
+		wantTerm bool
 	}{
-		{"run-killed", "已终止", "disabled", false, true},
-		{"wait-killed", "已终止", "disabled", false, true},
-		{"stop-killed", "已终止", "disabled", false, true},
-		{"done-killed", "已完成", "success", false, false},
-		{"fail-killed", "出错", "error", false, false},
-		{"quota-killed", "额度用完", "warning", false, true},
+		{"run-killed", "已终止", "disabled", true},
+		{"wait-killed", "已终止", "disabled", true},
+		{"stop-killed", "已终止", "disabled", true},
+		{"done-killed", "已完成", "neutral", false},
+		{"fail-killed", "出错", "error", false},
+		{"quota-killed", "额度用完", "warning", true},
 	} {
 		n := byID[tc.id]
 		if got := n.DisplayStatusText("zh-Hans"); got != tc.wantText {
 			t.Errorf("%s DisplayStatusText=%q，期望 %q", tc.id, got, tc.wantText)
 		}
-		if tone, hollow := n.Tone(); tone != tc.wantTone || hollow != tc.wantHollow {
-			t.Errorf("%s Tone=(%q,%v)，期望 (%q,%v)", tc.id, tone, hollow, tc.wantTone, tc.wantHollow)
+		if tone := n.Tone(); tone != tc.wantTone {
+			t.Errorf("%s Tone=%q，期望 %q", tc.id, tone, tc.wantTone)
 		}
-		if n.Terminated != tc.wantTerm {
-			t.Errorf("%s Terminated=%v，期望 %v", tc.id, n.Terminated, tc.wantTerm)
+		if n.State.Interrupted() != tc.wantTerm {
+			t.Errorf("%s 展示态 %q，中断应为 %v", tc.id, n.State, tc.wantTerm)
 		}
 	}
 	if got := byID["run-killed"].DetailText(); got != "终止前摘要" {
@@ -874,18 +881,87 @@ func TestAgentTreeKilledProjection(t *testing.T) {
 		wantTerm bool
 	}{
 		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeRunning, Killed: true}, true, "已终止", "disabled", true},
-		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeCompleted, Killed: true}, true, "已完成", "success", false},
+		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeCompleted, Killed: true}, true, "已完成", "neutral", false},
 		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeFailed, Killed: true}, true, "出错", "error", false},
-		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeRunning}, false, "运行中", "neutral", false},
+		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeRunning}, false, "已结束", "neutral", false},
 	} {
-		if got := AgentTreeRootStatusText(tc.r, "zh-Hans"); got != tc.wantText {
-			t.Errorf("root %+v StatusText=%q，期望 %q", tc.r, got, tc.wantText)
+		n := AgentTreeRootNode(tc.r, tc.alive)
+		if got := n.DisplayStatusText("zh-Hans"); got != tc.wantText {
+			t.Errorf("root %+v 状态词 %q，期望 %q", tc.r, got, tc.wantText)
 		}
-		if tone, _ := AgentTreeRootTone(tc.r, tc.alive); tone != tc.wantTone {
+		if tone := n.Tone(); tone != tc.wantTone {
 			t.Errorf("root %+v alive=%v Tone=%q，期望 %q", tc.r, tc.alive, tone, tc.wantTone)
 		}
-		if got := AgentTreeRootTerminated(tc.r); got != tc.wantTerm {
-			t.Errorf("root %+v Terminated=%v，期望 %v", tc.r, got, tc.wantTerm)
+		if n.State.Interrupted() != tc.wantTerm {
+			t.Errorf("root %+v 展示态 %q，中断应为 %v", tc.r, n.State, tc.wantTerm)
 		}
 	}
+}
+
+// 每个状态码在有进程、没进程时各归成哪个展示态，两端看到的字、色码和分组都由它定。
+func TestAgentNodeDisplayState(t *testing.T) {
+	for _, tc := range []struct {
+		status      string
+		live        bool
+		state       AgentNodeState
+		text, tone  string
+		active, end string // 列在进行中、已结束分组里的状态词
+	}{
+		{"running", true, AgentStateRunning, "运行中", "running", "", ""},
+		{" Running ", true, AgentStateRunning, "运行中", "running", "", ""},
+		{"waiting", true, AgentStateWaiting, "等待中", "neutral", "等待中", ""},
+		{"running", false, AgentStateEnded, "已结束", "neutral", "", ""},
+		{"waiting", false, AgentStateEnded, "已结束", "neutral", "", ""},
+		{"completed", true, AgentStateCompleted, "已完成", "neutral", "已完成", ""},
+		{"failed", false, AgentStateFailed, "出错", "error", "出错", "出错"},
+		{"stopped", false, AgentStateStopped, "已停止", "disabled", "已停止", "已停止"},
+		{"killed", true, AgentStateKilled, "已终止", "disabled", "已终止", "已终止"},
+		{"paused", true, AgentStateUnknown, "paused", "neutral", "paused", ""},
+		{"paused", false, AgentStateUnknown, "paused", "neutral", "paused", ""},
+		{"", true, AgentStateUnknown, "", "neutral", "", ""},
+	} {
+		n := AgentTreeRootNode(coreapi.AgentTreeRootSummary{ID: "n", Status: tc.status}, tc.live)
+		got := [...]string{string(n.State), n.DisplayStatusText("zh-Hans"), n.Tone(), n.GroupStatusText(true, "zh-Hans"), n.GroupStatusText(false, "zh-Hans")}
+		if want := [...]string{string(tc.state), tc.text, tc.tone, tc.active, tc.end}; got != want {
+			t.Errorf("%q live=%v：%q，要 %q", tc.status, tc.live, got, want)
+		}
+		if ongoing := tc.state == AgentStateRunning || tc.state == AgentStateWaiting; n.State.Ongoing() != ongoing || n.BranchActive != ongoing {
+			t.Errorf("%q live=%v：进行中 %v，整枝 %v", tc.status, tc.live, n.State.Ongoing(), n.BranchActive)
+		}
+	}
+}
+
+// 看着看板时进程没了：核心不会再推，停在运行的节点要随之归入已结束，进程回来再恢复。
+func TestLoadedBoardFollowsProcess(t *testing.T) {
+	_, client, conv, _ := opened(t)
+	if err := conv.Watch(context.Background(), AgentTreeTarget(), true); err != nil {
+		t.Fatal(err)
+	}
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":true}`))
+	client.Handle(line(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":2,"nodes":[
+		{"id":"p","parentId":"s1","depth":1,"status":"completed"},{"id":"c","parentId":"p","depth":2,"status":"running","startedAt":1000,"updatedAt":3000}]}`))
+	check := func(what string, rev, active int, state AgentNodeState) {
+		t.Helper()
+		b := conv.AgentTreeBoard()
+		if b.Rev != rev || b.ActiveCount != active || b.Nodes[1].State != state {
+			t.Fatalf("%s：第 %d 版，在跑 %d，子节点 %q", what, b.Rev, b.ActiveCount, b.Nodes[1].State)
+		}
+		for _, n := range b.Nodes {
+			if n.BranchActive != (active > 0) {
+				t.Errorf("%s：%s 的分组 %v", what, n.ID, n.BranchActive)
+			}
+		}
+	}
+	check("在跑", 1, 1, AgentStateRunning)
+	before, _, _ := conv.Versions()
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":false}`))
+	check("进程没了", 2, 0, AgentStateEnded)
+	if after, _, _ := conv.Versions(); after.Watched == before.Watched {
+		t.Error("分组变了要让界面重取")
+	}
+	if got := conv.AgentTreeBoard().Nodes[1].MetaLine("", "zh-Hans"); got != "2 秒" {
+		t.Errorf("不再计时，写明用时：%q", got)
+	}
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"blocked":true}`))
+	check("在终端里接着跑", 3, 1, AgentStateRunning)
 }

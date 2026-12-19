@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -81,18 +80,9 @@ func buildAgentPanel(s chat.State) agentPanel {
 	roots := chat.NonSwarmAgentTreeRoots(s.AgentTree, s.Swarm)
 	for _, root := range roots {
 		t, _ := s.AgentTask(root.ID)
-		active := chat.AgentTreeRootOngoing(root, s.Process)
-		waiting := active && root.Status == sessionproto.AgentNodeWaiting
-		interrupted := chat.AgentTreeRootTerminated(root)
-		status := chat.AgentTreeRootStatusText(root, i18n.Locale())
-		rawTone, _ := chat.AgentTreeRootTone(root, s.Process)
-		tone := agentTreeStatusTone(rawTone)
-		if tone == widget.StatusSuccess {
-			tone = widget.StatusNeutral
-		}
-		if !active && !interrupted && !sessionproto.IsAgentNodeTerminal(root.Status) {
-			status = ""
-		}
+		node := chat.AgentTreeRootNode(root, s.Process)
+		active := node.State.Ongoing()
+		status, tone := agentNodeStatusAndTone(node, i18n.Locale())
 		ended := int64(0)
 		if !active {
 			ended = root.EndedAt
@@ -104,10 +94,10 @@ func buildAgentPanel(s chat.State) agentPanel {
 			id: root.ID, root: true, role: root.TypeName, model: root.Model, taskID: t.ID,
 			name:          tasks.SingleLine(cmp.Or(root.Role, root.Label, t.Description, root.TypeName, locales.SubagentTitle())),
 			status:        status,
-			displayStatus: agentGroupedDisplayStatus(active, waiting, interrupted, tone, status),
+			displayStatus: node.GroupStatusText(active, i18n.Locale()),
 			tone:          tone,
 			active:        active,
-			waiting:       waiting,
+			waiting:       node.State == chat.AgentStateWaiting,
 			started:       cmp.Or(root.StartedAt, t.StartedAt),
 			ended:         ended,
 		}
@@ -133,7 +123,7 @@ func buildAgentPanel(s chat.State) agentPanel {
 		r := agentPanelRow{
 			id: cmp.Or(t.ToolUseID, t.ID), taskID: t.ID, name: taskTitle(t), role: t.AgentType,
 			status:        label,
-			displayStatus: agentGroupedDisplayStatus(active, t.Stopping, t.State == tasks.StateStopped, stateTone, label),
+			displayStatus: taskGroupStatus(t, stateTone, label),
 			tone:          stateTone,
 			started:       t.StartedAt,
 			ended:         ended,
@@ -271,14 +261,11 @@ func agentEmptyActiveNote() {
 	ui.Text(locales.SubagentsNoActive()).Style(style.Padding(4, 8), style.FontSize(widget.SizeBodyM), style.TextColor(widget.Of().Secondary))
 }
 
-// agentGroupedDisplayStatus 统一「进行中 / 已结束」分组内的行尾状态显隐：
-// 进行中组去掉泛化「运行中」，已结束组去掉泛化「已完成 / 已结束」，仅保留异常、中断或组内需区分的子状态。
-func agentGroupedDisplayStatus(activeGroup, showInActive, interrupted bool, tone widget.StatusTone, status string) string {
-	if tone == widget.StatusError || tone == widget.StatusWarning || interrupted {
-		return status
-	}
-	if activeGroup && showInActive {
-		return status
+// taskGroupStatus 是后台任务在「进行中 / 已结束」分组里的行尾状态，规则同 chat.AgentTreeBoardNode.GroupStatusText：
+// 组名已经说了的「运行中」「已完成」留空，只写异常、中断和正在停止。
+func taskGroupStatus(t tasks.Task, tone widget.StatusTone, label string) string {
+	if tone == widget.StatusError || tone == widget.StatusWarning || t.State == tasks.StateStopped || t.Running() && t.Stopping {
+		return label
 	}
 	return ""
 }

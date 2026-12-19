@@ -367,7 +367,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                     ChatAgentTree(
                         hasNonSwarm = true,
                         totalNodes = 3,
-                        roots = listOf(ChatAgentTreeRoot(id = "r1", status = "completed")),
+                        roots = listOf(ChatAgentTreeRoot(id = "r1")),
                     ),
                 background = BackgroundStatus(hasEntries = true, total = 3),
             )
@@ -495,35 +495,33 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                                 ChatAgentTreeRoot(
                                     id = "r-run",
                                     role = "无时间戳运行代理",
-                                    status = "running",
                                     statusText = "运行中",
                                     ongoing = true,
                                 ),
                                 ChatAgentTreeRoot(
                                     id = "r-wait",
                                     role = "等待确认代理",
-                                    status = "waiting",
+                                    waiting = true,
+                                    groupStatusText = "等待中",
                                     statusText = "等待中",
                                     ongoing = true,
                                 ),
                                 ChatAgentTreeRoot(
                                     id = "r-done",
                                     role = "无时间戳完成代理",
-                                    status = "completed",
                                     statusText = "已完成",
                                     ongoing = false,
                                 ),
                                 ChatAgentTreeRoot(
                                     id = "r-stale",
                                     role = "残留状态代理",
-                                    status = "running",
                                     statusText = "运行中",
                                     ongoing = false,
                                 ),
                                 ChatAgentTreeRoot(
                                     id = "r-fail",
                                     role = "失败代理",
-                                    status = "failed",
+                                    groupStatusText = "失败",
                                     statusText = "失败",
                                     ongoing = false,
                                 ),
@@ -681,7 +679,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                         hasNonSwarm = true,
                         totalNodes = 1,
                         activeCount = 1,
-                        roots = listOf(ChatAgentTreeRoot(id = "r1", status = "running")),
+                        roots = listOf(ChatAgentTreeRoot(id = "r1")),
                     ),
             )
         }
@@ -963,7 +961,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                                     typeName = "Adversary",
                                     role = "Go Hub & SSH Transport Adversary",
                                     label = "Go Hub & SSH Transport Adversary",
-                                    status = "running",
                                     statusText = "运行中",
                                 ),
                             ),

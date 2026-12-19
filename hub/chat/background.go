@@ -211,12 +211,9 @@ func (s State) dispatchedThisTurn(roots []coreapi.AgentTreeRootSummary) int {
 }
 
 func (s State) waitingRoots(roots []coreapi.AgentTreeRootSummary) int {
-	if !s.Process {
-		return 0
-	}
 	n := 0
 	for _, r := range roots {
-		if normalizedAgentNodeStatus(r.Status, r.Killed) == sessionproto.AgentNodeWaiting {
+		if agentNodeState(r.Status, r.Killed, s.Process) == AgentStateWaiting {
 			n++
 		}
 	}
@@ -228,7 +225,7 @@ func isNonAgentTask(t tasks.Task) bool { return t.Kind != tasks.KindAgent && t.T
 func (s State) backgroundActivity(roots []coreapi.AgentTreeRootSummary, extra []tasks.Task) string {
 	if s.Process {
 		for _, r := range roots {
-			if r.ActiveCount == 0 && normalizedAgentNodeStatus(r.Status, r.Killed) != sessionproto.AgentNodeRunning {
+			if r.ActiveCount == 0 && agentNodeState(r.Status, r.Killed, true) != AgentStateRunning {
 				continue
 			}
 			name := tasks.SingleLine(cmp.Or(r.Role, r.Label))

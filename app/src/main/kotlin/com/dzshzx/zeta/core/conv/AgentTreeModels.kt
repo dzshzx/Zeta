@@ -9,8 +9,6 @@ data class ChatAgentTreeRoot(
     val typeName: String = "",
     val role: String = "",
     val label: String = "",
-    val status: String = "",
-    val killed: Boolean = false,
     val swarm: Boolean = false,
     val hasNonSwarmChild: Boolean = false,
     /** 该根子树里最深一层运行中节点的当前动作（逐根进度句），无运行节点时为空。 */
@@ -21,13 +19,16 @@ data class ChatAgentTreeRoot(
     val startedAt: Long = 0L,
     val endedAt: Long = 0L,
     val statusText: String = "",
+    /** 面板分组里行尾的状态词，组名已经说了的为空。 */
+    val groupStatusText: String = "",
     val tone: String = "",
     val stageKind: String = "",
     /** 只是协同工作板的成员（中枢算好，含会话 ID 落在工作板成员里的），归工作板卡片，不在执行树卡片里列出。 */
     val pureSwarm: Boolean = false,
     /** 这一摊活还没完（中枢按进程在不在、是否被结束、在跑或在等算好），面板将它列入进行中。 */
     val ongoing: Boolean = false,
-    val terminated: Boolean = false,
+    /** [ongoing] 的里面在等的。 */
+    val waiting: Boolean = false,
 )
 
 /** 汇报流节点筛选芯片项（同角色重名节点已由中枢消歧，对应 `hub/chat.AgentTreeFilterChoice`）。 */
@@ -80,14 +81,16 @@ data class AgentTreeNode(
     val label: String = "",
     val model: String = "",
     val modelName: String = "",
-    val status: String = "",
-    val statusText: String = "",
+    /** 单独成行时的状态词。 */
     val displayStatusText: String = "",
-    val waitReason: String = "",
-    val killed: Boolean = false,
-    val terminated: Boolean = false,
+    /** 列在「进行中 / 已结束」分组里时的状态词，组名已经说了的为空。 */
+    val groupStatusText: String = "",
     /** 根子树中还有运行或等待的节点，按整棵子树分组，避免把子代理同父节点拆开。 */
     val branchActive: Boolean = false,
+    /** 节点自己还没完，行尾计时。 */
+    val ongoing: Boolean = false,
+    /** [ongoing] 的里面在等的。 */
+    val waiting: Boolean = false,
     val swarmMember: Boolean = false,
     val stageKind: String = "",
     val stageLabel: String = "",
@@ -98,14 +101,12 @@ data class AgentTreeNode(
     val detailText: String = "",
     val metaLine: String = "",
     val tone: String = "",
-    val toneHollow: Boolean = false,
     val steps: Int = 0,
     val toolUses: Int = 0,
     val activity: String = "",
     val activityKind: String = "",
     val summary: String = "",
     val failure: AgentTreeFailure? = null,
-    val alertSeverity: String = "",
     val spawnStepIndex: Int = 0,
     val startedAt: Long = 0L,
     val updatedAt: Long = 0L,
@@ -182,6 +183,8 @@ data class AgentTreePage(
     val readError: String = "",
     val readNotice: String = "",
     val stale: Boolean = false,
+    /** 有节点出错或被中断。 */
+    val setback: Boolean = false,
     val nodeFilter: String = "",
     val filterChoices: List<AgentTreeFilterChoice> = emptyList(),
     val nodes: List<AgentTreeNode> = emptyList(),

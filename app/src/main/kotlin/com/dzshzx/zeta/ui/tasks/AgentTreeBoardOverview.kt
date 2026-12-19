@@ -15,11 +15,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AgentEmptyActiveNote
 import com.dzshzx.zeta.ui.components.AgentListRow
 import com.dzshzx.zeta.ui.components.AgentSectionTitle
-import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.agentGroupedRowStatus
 import com.dzshzx.zeta.ui.components.agentTimeText
-import com.dzshzx.zeta.ui.components.agentUngroupedRowStatus
-import com.dzshzx.zeta.ui.components.alertSeverityTone
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
@@ -159,7 +155,7 @@ private fun LazyListScope.genericTreeNodes(
                     active = true,
                     count =
                         active.count { it.ongoing }.coerceAtLeast(if (active.isEmpty()) 0 else 1),
-                    waiting = active.count { it.ongoing && it.status == "waiting" },
+                    waiting = active.count { it.waiting },
                 )
                 if (active.isEmpty()) {
                     AgentEmptyActiveNote()
@@ -194,9 +190,6 @@ private fun LazyListScope.genericTreeNodes(
     }
 }
 
-private val AgentTreeNode.ongoing: Boolean
-    get() = branchActive && !killed && (status == "running" || status == "waiting")
-
 @Composable
 private fun AgentTreeNodeRow(
     node: AgentTreeNode,
@@ -208,33 +201,6 @@ private fun AgentTreeNodeRow(
 ) {
     val (tag, title, secondary) = resolveNodeTitleParts(node, showStagePill)
     val time = agentTimeText(node.startedAt, node.updatedAt, node.ongoing)
-    val rawTone = alertSeverityTone(node.alertSeverity) ?: hubBoardTone(node.tone)
-    val tone =
-        if (node.alertSeverity.isBlank() && !node.branchActive && rawTone == StatusTone.Running) {
-            StatusTone.Neutral
-        } else {
-            rawTone
-        }
-    val rawStatus = node.displayStatusText.ifBlank { node.statusText.ifBlank { node.status } }
-    val status =
-        if (grouped) {
-            agentGroupedRowStatus(
-                activeGroup = node.branchActive,
-                statusCode = node.status,
-                statusText = rawStatus,
-                ongoing = node.ongoing,
-                terminated = node.terminated,
-                tone = tone,
-            )
-        } else {
-            agentUngroupedRowStatus(
-                statusCode = node.status,
-                statusText = rawStatus,
-                ongoing = node.ongoing,
-                terminated = node.terminated,
-                tone = tone,
-            )
-        }
     val preview = node.detailText.ifBlank { secondary }
     val meta =
         listOf(secondary.takeUnless { it == preview }.orEmpty(), node.metaLine)
@@ -246,8 +212,8 @@ private fun AgentTreeNodeRow(
         preview = preview,
         trailing = time,
         modifier = modifier.padding(start = (indentLevel * 16).dp),
-        status = status,
-        statusTone = tone,
+        status = if (grouped) node.groupStatusText else node.displayStatusText,
+        statusTone = hubBoardTone(node.tone),
         meta = meta,
         tag = tag,
         onClick = if (node.id.isNotBlank()) ({ onOpenNode(node.id) }) else null,

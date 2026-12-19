@@ -672,6 +672,13 @@ func (c *Conversation) applyState(line []byte) bool {
 	prevRevs := c.revs
 	bumpStateRevs(&c.revs, prev, state, msg.present, msg.Full)
 	c.bumpWatchedByState(prevRevs, prev, state)
+	if live := state.sessionAlive(); live != prev.sessionAlive() {
+		if b, _ := watchedAs[AgentTreeBoard](c, AgentTreeTarget()); b != nil {
+			source := b.source
+			source.live = live
+			c.followAgentTreeLocked(source)
+		}
+	}
 	c.mu.Unlock()
 	if fn := c.client.eventsSnapshot().OnState; fn != nil {
 		fn(c, prev, state)

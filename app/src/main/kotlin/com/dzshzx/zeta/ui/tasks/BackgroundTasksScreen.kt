@@ -39,7 +39,6 @@ import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
-import com.dzshzx.zeta.ui.components.agentGroupedRowStatus
 import com.dzshzx.zeta.ui.components.agentTimeText
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
@@ -454,15 +453,6 @@ private fun BackgroundAgentGroup(
         tasks.forEach { task ->
             key(task.id) {
                 val time = agentTimeText(task.startedAt, task.endedAt ?: 0, active)
-                val tone = taskStateTone(task.state)
-                val status =
-                    agentGroupedRowStatus(
-                        activeGroup = active,
-                        statusCode = task.state.name.lowercase(),
-                        statusText = TaskLabels.state(task),
-                        stopping = task.stopping,
-                        tone = tone,
-                    )
                 AgentListRow(
                     id = task.toolUseId?.ifBlank { null } ?: task.id,
                     title = TaskLabels.title(task),
@@ -472,8 +462,8 @@ private fun BackgroundAgentGroup(
                         else task.agentType.orEmpty(),
                     trailing = time,
                     modifier = Modifier.padding(vertical = 2.dp),
-                    status = status,
-                    statusTone = tone,
+                    status = TaskLabels.groupState(task),
+                    statusTone = taskStateTone(task.state),
                     onClick = { onOpen(task) },
                 )
             }

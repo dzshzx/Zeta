@@ -57,7 +57,6 @@ import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TabContent
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
-import com.dzshzx.zeta.ui.components.agentGroupedRowStatus
 import com.dzshzx.zeta.ui.components.agentTimeText
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
@@ -74,7 +73,6 @@ import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.textTone
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.tasks.TaskLabels
-import com.dzshzx.zeta.ui.tasks.agentNodeTextTone
 import com.dzshzx.zeta.ui.tasks.extraBackgroundTasks
 import com.dzshzx.zeta.ui.tasks.hubBoardTone
 import com.dzshzx.zeta.ui.tasks.taskStateTone
@@ -482,48 +480,26 @@ private fun agentRootRow(root: ChatAgentTreeRoot): SheetRow {
             .ifBlank { Strings.chatSubagent() }
             .singleLine()
     val active = root.ongoing
-    val waiting = active && root.status == "waiting"
-    val tone =
-        hubBoardTone(root.tone)
-            ?: if (!active && root.status == "running") StatusTone.Neutral
-            else agentNodeTextTone(root.status)
-    val status =
-        agentGroupedRowStatus(
-            activeGroup = active,
-            statusCode = root.status,
-            statusText = root.statusText,
-            terminated = root.terminated,
-            tone = tone,
-        )
     return SheetRow(
         title = title,
         detail = if (active) root.activity.singleLine().takeIf { it != title }.orEmpty() else "",
-        status = status,
-        statusTone = tone,
+        status = root.groupStatusText,
+        statusTone = hubBoardTone(root.tone) ?: StatusTone.Neutral,
         target = SheetTarget.Subagent(root.id),
-        agent = AgentTiming(root.id, active, waiting, root.startedAt, root.endedAt),
-        fullStatus = root.statusText.ifBlank { status },
+        agent = AgentTiming(root.id, active, root.waiting, root.startedAt, root.endedAt),
+        fullStatus = root.statusText,
     )
 }
 
 private fun agentTaskRow(task: BackgroundTask): SheetRow {
     val title = TaskLabels.title(task)
-    val tone = taskStateTone(task.state) ?: StatusTone.Neutral
-    val status =
-        agentGroupedRowStatus(
-            activeGroup = task.running,
-            statusCode = task.state.name.lowercase(),
-            statusText = TaskLabels.state(task),
-            stopping = task.stopping,
-            tone = tone,
-        )
     return SheetRow(
         title = title,
         detail =
             if (task.running) task.progress.orEmpty().singleLine().takeIf { it != title }.orEmpty()
             else "",
-        status = status,
-        statusTone = tone,
+        status = TaskLabels.groupState(task),
+        statusTone = taskStateTone(task.state) ?: StatusTone.Neutral,
         target = taskTarget(task),
         agent =
             AgentTiming(
@@ -533,7 +509,7 @@ private fun agentTaskRow(task: BackgroundTask): SheetRow {
                 task.startedAt,
                 task.endedAt ?: 0,
             ),
-        fullStatus = if (task.stopping) status else TaskLabels.state(task),
+        fullStatus = TaskLabels.state(task),
     )
 }
 

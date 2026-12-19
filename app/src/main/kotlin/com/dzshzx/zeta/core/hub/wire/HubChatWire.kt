@@ -90,8 +90,6 @@ internal data class ChatAgentTreeRootWire(
     val typeName: String = "",
     val role: String = "",
     val label: String = "",
-    val status: String = "",
-    val killed: Boolean = false,
     val swarm: Boolean = false,
     val hasNonSwarmChild: Boolean = false,
     val activity: String = "",
@@ -99,11 +97,12 @@ internal data class ChatAgentTreeRootWire(
     val startedAt: Long = 0L,
     val endedAt: Long = 0L,
     val statusText: String = "",
+    val groupStatusText: String = "",
     val tone: String = "",
     val stageKind: String = "",
     val pureSwarm: Boolean = false,
     val ongoing: Boolean = false,
-    val terminated: Boolean = false,
+    val waiting: Boolean = false,
 )
 
 @Serializable

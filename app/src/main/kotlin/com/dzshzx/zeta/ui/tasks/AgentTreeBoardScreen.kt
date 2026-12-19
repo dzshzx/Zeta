@@ -284,10 +284,7 @@ private fun LazyListScope.agentTreePageItems(
 ) {
     // 普通树已有分组计数；摘要不算等待中的节点，只在加载、异常或分阶段展示时另列。
     val showSummary =
-        board.pipelines.isNotEmpty() ||
-            (!board.loaded && board.nodes.isNotEmpty()) ||
-            board.alertCount > 0 ||
-            board.nodes.any { it.status == "failed" || it.terminated }
+        board.pipelines.isNotEmpty() || (!board.loaded && board.nodes.isNotEmpty()) || board.setback
     if (showSummary && board.subtitle.isNotEmpty()) {
         item(key = "tree-subtitle") { FooterHint(board.subtitle) }
     }

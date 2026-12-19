@@ -232,6 +232,7 @@
   "agentTreeStatusRunning": "Running",
   "agentTreeStatusWaiting": "Waiting",
   "agentTreeStatusCompleted": "Completed",
+  "agentTreeStatusEnded": "Ended",
   "agentTreeStatusFailed": "Failed",
   "agentTreeStatusStopped": "Stopped",
   "agentTreeStatusKilled": "Ended",

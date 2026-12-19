@@ -35,13 +35,15 @@ type (
 type ChatAgentTreeRoot struct {
 	coreapi.AgentTreeRootSummary
 	StatusText string `json:"statusText"`
-	Tone       string `json:"tone,omitempty"`
-	StageKind  string `json:"stageKind,omitempty"`
-	// PureSwarm：只是协同工作板的成员（见 chat.IsPureSwarmRoot），归工作板卡片；Ongoing：这一摊活还没完（见 chat.AgentTreeRootOngoing）。
-	// 普通子代理在面板里按 Ongoing 分组。
-	PureSwarm  bool `json:"pureSwarm,omitempty"`
-	Ongoing    bool `json:"ongoing,omitempty"`
-	Terminated bool `json:"terminated,omitempty"`
+	// GroupStatusText 是在面板分组里行尾的状态词（见 chat.AgentTreeBoardNode.GroupStatusText）。
+	GroupStatusText string `json:"groupStatusText,omitempty"`
+	Tone            string `json:"tone,omitempty"`
+	StageKind       string `json:"stageKind,omitempty"`
+	// PureSwarm：只是协同工作板的成员（见 chat.IsPureSwarmRoot），归工作板卡片；Ongoing：这一摊活还没完（见 chat.AgentTreeRootOngoing），
+	// Waiting：其中在等的。普通子代理在面板里按 Ongoing 分组。
+	PureSwarm bool `json:"pureSwarm,omitempty"`
+	Ongoing   bool `json:"ongoing,omitempty"`
+	Waiting   bool `json:"waiting,omitempty"`
 }
 
 // ChatAgentTree 是对话状态里的多代理执行树慢变摘要（Chat.AgentTree）。
@@ -69,15 +71,17 @@ func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, process
 	newest := chat.AgentTreeRootsNewestFirst(s)
 	roots := make([]ChatAgentTreeRoot, len(newest))
 	for i, r := range newest {
-		tone, _ := chat.AgentTreeRootTone(r, processAlive)
+		n := chat.AgentTreeRootNode(r, processAlive)
+		ongoing := n.State.Ongoing()
 		roots[i] = ChatAgentTreeRoot{
 			AgentTreeRootSummary: r,
-			StatusText:           chat.AgentTreeRootStatusText(r, locale),
-			Tone:                 tone,
-			StageKind:            chat.BoostStageKindOf(r.TypeName),
+			StatusText:           n.DisplayStatusText(locale),
+			GroupStatusText:      n.GroupStatusText(ongoing, locale),
+			Tone:                 n.Tone(),
+			StageKind:            n.StageKind,
 			PureSwarm:            chat.IsPureSwarmRoot(r, swarm),
-			Ongoing:              chat.AgentTreeRootOngoing(r, processAlive),
-			Terminated:           chat.AgentTreeRootTerminated(r),
+			Ongoing:              ongoing,
+			Waiting:              n.State == chat.AgentStateWaiting,
 		}
 	}
 	nonSwarmRoots := chat.NonSwarmAgentTreeRoots(s, swarm)
@@ -118,23 +122,25 @@ func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, process
 // AgentTreeNodeView 是移动端看板中的单个节点视图，所有状态、阶段、标题消重、语义色、模型显示名与摘要行均已按界面语言填好。
 type AgentTreeNodeView struct {
 	coreapi.AgentTreeNode
-	StageKind         string `json:"stageKind,omitempty"`
-	StageLabel        string `json:"stageLabel,omitempty"`
-	StageTag          string `json:"stageTag,omitempty"`
-	PrimaryTitle      string `json:"primaryTitle,omitempty"`
-	SecondaryTitle    string `json:"secondaryTitle,omitempty"`
-	DisplayTitle      string `json:"displayTitle,omitempty"`
-	DetailText        string `json:"detailText,omitempty"`
-	MetaLine          string `json:"metaLine,omitempty"`
-	StatusText        string `json:"statusText"`
+	StageKind      string `json:"stageKind,omitempty"`
+	StageLabel     string `json:"stageLabel,omitempty"`
+	StageTag       string `json:"stageTag,omitempty"`
+	PrimaryTitle   string `json:"primaryTitle,omitempty"`
+	SecondaryTitle string `json:"secondaryTitle,omitempty"`
+	DisplayTitle   string `json:"displayTitle,omitempty"`
+	DetailText     string `json:"detailText,omitempty"`
+	MetaLine       string `json:"metaLine,omitempty"`
+	// DisplayStatusText 是单独成行时的状态词，GroupStatusText 是在「进行中 / 已结束」分组里的。
 	DisplayStatusText string `json:"displayStatusText"`
+	GroupStatusText   string `json:"groupStatusText,omitempty"`
 	Tone              string `json:"tone,omitempty"`
-	ToneHollow        bool   `json:"toneHollow,omitempty"`
 	ModelName         string `json:"modelName,omitempty"`
-	Terminated        bool   `json:"terminated,omitempty"`
-	BranchActive      bool   `json:"branchActive,omitempty"`
-	AlertSeverity     string `json:"alertSeverity,omitempty"`
-	DurationMs        int64  `json:"durationMs,omitempty"`
+	// BranchActive 是整棵根子树还有没完的（分组用），Ongoing 是节点自己还没完（计时用），Waiting 是其中在等的。
+	BranchActive  bool   `json:"branchActive,omitempty"`
+	Ongoing       bool   `json:"ongoing,omitempty"`
+	Waiting       bool   `json:"waiting,omitempty"`
+	AlertSeverity string `json:"alertSeverity,omitempty"`
+	DurationMs    int64  `json:"durationMs,omitempty"`
 }
 
 // BoostRoundView 是移动端 /boost 流水线的单个执行轮次视图。
@@ -184,6 +190,7 @@ type AgentTreePage struct {
 	ReadError     string                       `json:"readError,omitempty"`
 	ReadNotice    string                       `json:"readNotice,omitempty"`
 	Stale         bool                         `json:"stale,omitempty"`
+	Setback       bool                         `json:"setback,omitempty"` // 有节点出错或被中断
 	NodeFilter    string                       `json:"nodeFilter,omitempty"`
 	FilterChoices []chat.AgentTreeFilterChoice `json:"filterChoices"`
 	Nodes         []AgentTreeNodeView          `json:"nodes"`
@@ -227,7 +234,6 @@ func projectAgentTreeNode(n chat.AgentTreeBoardNode, boostKind, locale string, m
 	modelName := chat.ModelName(n.Model, modelLists...)
 	stageLabel := chat.AgentTreeStageLabel(n.StageKind, cmp.Or(chat.BoostKindOf(n.TypeName), boostKind), locale)
 	primary, tag, secondary := n.TitleParts(stageLabel)
-	tone, hollow := n.Tone()
 	return AgentTreeNodeView{
 		AgentTreeNode:     n.AgentTreeNode,
 		StageKind:         n.StageKind,
@@ -238,13 +244,13 @@ func projectAgentTreeNode(n chat.AgentTreeBoardNode, boostKind, locale string, m
 		DisplayTitle:      n.DisplayTitle(),
 		DetailText:        n.DetailText(),
 		MetaLine:          n.MetaLine(modelName, locale),
-		StatusText:        chat.AgentTreeStatusText(n.Status, locale),
 		DisplayStatusText: n.DisplayStatusText(locale),
-		Tone:              tone,
-		ToneHollow:        hollow,
+		GroupStatusText:   n.GroupStatusText(n.BranchActive, locale),
+		Tone:              n.Tone(),
 		ModelName:         modelName,
-		Terminated:        n.Terminated,
 		BranchActive:      n.BranchActive,
+		Ongoing:           n.State.Ongoing(),
+		Waiting:           n.State == chat.AgentStateWaiting,
 		AlertSeverity:     n.AlertSeverity,
 		DurationMs:        n.DurationMs,
 	}
@@ -329,6 +335,7 @@ func buildAgentTreePage(b chat.AgentTreeBoard, nodeID, locale string, zone *time
 		ReadError:     b.ReadError,
 		ReadNotice:    b.ReadNotice(locale),
 		Stale:         b.Stale,
+		Setback:       b.HasSetback(),
 		NodeFilter:    filter,
 		FilterChoices: b.FilterChoices(locale),
 		Nodes:         nodes,

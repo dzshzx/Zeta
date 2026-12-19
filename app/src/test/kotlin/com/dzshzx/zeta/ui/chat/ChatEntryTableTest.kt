@@ -62,7 +62,7 @@ class ChatEntryTableTest : ComposeUiTest() {
             title = "多代理执行树",
             hasNonSwarm = true,
             totalNodes = roots.size,
-            activeCount = roots.count { it.status == "running" },
+            activeCount = roots.count { it.ongoing && !it.waiting },
             roots = roots.toList(),
             entry =
                 AgentTreeEntrySummary(
@@ -77,7 +77,6 @@ class ChatEntryTableTest : ComposeUiTest() {
             ChatAgentTreeRoot(
                 id = "a",
                 label = "Android Chat Auditor",
-                status = "running",
                 statusText = "运行中",
                 activity = "检索界面入口",
                 activeCount = 1,
@@ -86,7 +85,6 @@ class ChatEntryTableTest : ComposeUiTest() {
             ChatAgentTreeRoot(
                 id = "b",
                 label = "Android Pages Auditor",
-                status = "running",
                 statusText = "运行中",
                 activity = "读取设置页",
                 activeCount = 1,
@@ -95,7 +93,6 @@ class ChatEntryTableTest : ComposeUiTest() {
             ChatAgentTreeRoot(
                 id = "c",
                 label = "Windows Hub Auditor",
-                status = "completed",
                 statusText = "已完成",
             ),
         )
@@ -162,13 +159,13 @@ class ChatEntryTableTest : ComposeUiTest() {
                                     ChatAgentTreeRoot(
                                         id = "f",
                                         label = "Probe",
-                                        status = "failed",
+                                        groupStatusText = "失败",
                                         statusText = "失败",
+                                        tone = "error",
                                     ),
                                     ChatAgentTreeRoot(
                                         id = "g",
                                         label = "Report",
-                                        status = "completed",
                                         statusText = "已完成",
                                     ),
                                     running = false,
@@ -203,7 +200,6 @@ class ChatEntryTableTest : ComposeUiTest() {
                                 ChatAgentTreeRoot(
                                     id = "old",
                                     label = "旧审查",
-                                    status = "completed",
                                     statusText = "已完成",
                                 ),
                                 running = false,
@@ -561,12 +557,7 @@ class ChatEntryTableTest : ComposeUiTest() {
                     role = "检查 $i",
                     label = "worker",
                     ongoing = ready,
-                    status =
-                        when {
-                            i == 2 -> "waiting"
-                            ready -> "running"
-                            else -> "completed"
-                        },
+                    waiting = i == 2,
                     endedAt = if (ready) 0L else com.dzshzx.zeta.ui.TestNow - i * 60000L,
                 )
             }

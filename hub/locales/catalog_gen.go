@@ -3811,6 +3811,22 @@ func (msgs Messages) AgentTreeStatusCompleted() string {
 	return Catalog.Format(msgs.locale, "agentTreeStatusCompleted", nil)
 }
 
+// AgentTreeStatusEnded says "已结束"
+// in the language the app shows.
+//
+// 执行树节点状态：记录停在运行或等待，但进程已经没了。
+func AgentTreeStatusEnded() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeStatusEnded() })
+}
+
+// AgentTreeStatusEnded says "已结束"
+// in the language of msgs.
+//
+// 执行树节点状态：记录停在运行或等待，但进程已经没了。
+func (msgs Messages) AgentTreeStatusEnded() string {
+	return Catalog.Format(msgs.locale, "agentTreeStatusEnded", nil)
+}
+
 // AgentTreeStatusFailed says "出错"
 // in the language the app shows.
 //
