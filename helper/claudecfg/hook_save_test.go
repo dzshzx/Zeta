@@ -116,7 +116,7 @@ func TestMatcherHookEditFollowsContentNotPosition(t *testing.T) {
 		t.Fatalf("剩下 %+v", v.Hooks)
 	}
 	_, err = s.SaveHook("", AgyHookDraft{OriginalName: "Stop#9", Scope: "user", Event: "Stop", Command: "x"})
-	wantHookErr(t, "位置不存在的保存", err, "cfgHookNotFound")
+	wantHookErr(t, "对不上任何一条的保存", err, "cfgHookChanged")
 }
 
 // Antigravity 的钩子有名字：新建和改名撞上已有的报错，两条都不动；编辑期间被改过或删掉的也报错。
@@ -163,4 +163,22 @@ func TestAgyHookSaveRejectsNameCollisionAndStaleEdit(t *testing.T) {
 	if hookNamed(t, v, "a").CommandCount != 2 {
 		t.Fatalf("另一条丢了命令：%+v", v.Hooks)
 	}
+}
+
+func hookRevOf(v AgyHooksView, name string) string {
+	for _, h := range v.Hooks {
+		if h.Name == name {
+			return h.Rev
+		}
+	}
+	return ""
+}
+
+func listedHookRev(t *testing.T, s *Store, cwd, name string) string {
+	t.Helper()
+	v, err := s.ReadHooks(cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hookRevOf(v, name)
 }

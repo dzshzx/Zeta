@@ -533,7 +533,10 @@ func TestAgyHooksCRUDAndScopes(t *testing.T) {
 	if _, err := s.SetHookEnabled(cwd, "plugin", "plug-hook", false); err == nil {
 		t.Fatal("expected plugin hook toggle to fail")
 	}
-	view, err = s.DeleteHook(cwd, "user", "guard", "")
+	if _, err := s.DeleteHook(cwd, "user", "guard", ""); err == nil {
+		t.Fatal("没带 rev 也删了")
+	}
+	view, err = s.DeleteHook(cwd, "user", "guard", hookRevOf(view, "guard"))
 	if err != nil || len(view.Hooks) != 1 || view.Hooks[0].Scope != "plugin" {
 		t.Fatalf("DeleteHook: %+v err=%v", view.Hooks, err)
 	}
@@ -640,6 +643,7 @@ func TestAgyHooksSavePartialMergePreservesExtraEventsAndMatchers(t *testing.T) {
 	// 1. 修改 PreToolUse 的首条命令与 matcher，保留多余 matcher/command、Stop 事件与未知字段。
 	if _, err := s.SaveHook(cwd, AgyHookDraft{
 		OriginalName: "multi",
+		OriginalRev:  listedHookRev(t, s, cwd, "multi"),
 		Name:         "multi",
 		Scope:        "user",
 		Enabled:      false,
@@ -693,6 +697,7 @@ func TestAgyHooksSavePartialMergePreservesExtraEventsAndMatchers(t *testing.T) {
 	// 2. 重命名并修改 Stop 首条命令，PreToolUse 与 Stop 第二条仍须保留。
 	if _, err := s.SaveHook(cwd, AgyHookDraft{
 		OriginalName: "multi",
+		OriginalRev:  listedHookRev(t, s, cwd, "multi"),
 		Name:         "multi-renamed",
 		Scope:        "user",
 		Enabled:      true,

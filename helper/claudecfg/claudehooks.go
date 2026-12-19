@@ -228,15 +228,9 @@ func isCommandHook(typ string) bool { return typ == "" || typ == "command" }
 
 func matcherItemRev(item any) string { return sha256Hex([]byte(compactJSON(item)))[:16] }
 
-// locateMatcherItem 在一个事件的条目里找打开页面时的第 idx 条。条目没有名字，只能按位置认；带了 rev 时以内容为准：
+// locateMatcherItem 在一个事件的条目里找打开页面时的第 idx 条。条目没有名字，位置只是线索，以 rev（内容的校验值）为准：
 // 位置被别的改动挪过的照内容找回来，内容对不上的报 cfgHookChanged，不去动占了这个位置的别的条目。
 func locateMatcherItem(list []any, idx int, name, rev string) (int, error) {
-	if rev == "" {
-		if idx >= len(list) {
-			return 0, locales.Err("cfgHookNotFound", "name", name)
-		}
-		return idx, nil
-	}
 	if idx < len(list) && matcherItemRev(list[idx]) == rev {
 		return idx, nil
 	}

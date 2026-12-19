@@ -70,7 +70,7 @@ type chatConn struct {
 	link            host.ChatLink
 	client          *chat.Client
 	onQuota         func(coreapi.QuotaState)
-	onLoginSaved    func(coreapi.LoginSaved)
+	onLoginSaved    func(sessionproto.LoginSavedPush)
 	onPhonePush     func(kind string, raw []byte)
 	phoneRegMu      sync.Mutex
 	phoneRegGen     uint64
@@ -661,8 +661,8 @@ func (h *Hub) quotaUpdater(id string, c *chatConn) func(coreapi.QuotaState) {
 	}
 }
 
-func (h *Hub) loginSavedUpdater(id string, c *chatConn) func(coreapi.LoginSaved) {
-	return func(p coreapi.LoginSaved) {
+func (h *Hub) loginSavedUpdater(id string, c *chatConn) func(sessionproto.LoginSavedPush) {
+	return func(p sessionproto.LoginSavedPush) {
 		h.post(func() {
 			if h.conns[id] != c {
 				return
