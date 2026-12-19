@@ -478,39 +478,31 @@ func TestLookupAnyRemoteSharedSetsCanEndFalse(t *testing.T) {
 }
 
 func TestConvStateSharedBlockedPushesSessionDelta(t *testing.T) {
-	c, d, _ := newWatchedCore(t)
-	var link *hubtest.ChatLink
-	d.OnChat = func(l *hubtest.ChatLink) {
-		link = l
-		l.Connect()
-		l.OnCall(func(call hubtest.Call) (json.RawMessage, error) {
-			if call.Method == "conv.open" {
-				l.PushAll(hubtest.OpenEmpty(call))
-			}
-			return nil, nil
-		})
-	}
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
-	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
-	devID := fullState(t, c).Devices[0].ID
+	c, d, changed, devID := setupDeltaCore(t)
 
 	d.Push(devID, hostlink.SessionsUpdate{
 		Full:   true,
 		Upsert: []hostlink.Session{{Backend: devID, ID: "s-1", Title: "对话一"}},
 	})
-	call[any](t, c, "open", map[string]string{"backend": devID, "id": "s-1"})
+	c.Do(func() {})
+	call[OpenReply](t, c, "open", map[string]string{"backend": devID, "id": "s-1"})
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
+
 	dc := newDeltaClient(t, c)
 	if len(dc.state.Sessions) != 1 || !dc.state.Sessions[0].CanEnd {
 		t.Fatalf("初始 CanEnd 应为 true：%+v", dc.state.Sessions)
 	}
 
+	link := d.Chat(devID)
 	link.Push(`{"type":"conv.state","conv":"w1","session":"s-1","process":false,"blocked":true,"occupant":{"shared":true,"shared_note_code":"occupancySharedAgy"}}`)
+	c.Do(func() {})
 	deltaShared := dc.pull(t, c)
 	if deltaShared.Sessions == nil || len(*deltaShared.Sessions) != 1 || (*deltaShared.Sessions)[0].CanEnd {
 		t.Fatalf("conv.state 切入共享占用后 state.delta 应下发 CanEnd=false：%+v", deltaShared.Sessions)
 	}
 
 	link.Push(`{"type":"conv.state","conv":"w1","session":"s-1","process":true,"blocked":false}`)
+	c.Do(func() {})
 	deltaOwned := dc.pull(t, c)
 	if deltaOwned.Sessions == nil || len(*deltaOwned.Sessions) != 1 || !(*deltaOwned.Sessions)[0].CanEnd {
 		t.Fatalf("conv.state 解除共享占用后 state.delta 应下发 CanEnd=true：%+v", deltaOwned.Sessions)
