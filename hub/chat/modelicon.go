@@ -22,25 +22,37 @@ func stripModelIconSuffixes(lower string) string {
 	if base, _, split := sessionproto.SplitEffortVariant(lower); split {
 		lower = base
 	}
-	lower = strings.TrimSuffix(lower, "-thinking")
-	// Antigravity 的分档变体（gemini-4-hydrogen-tiered、gemini-helium-tiered）与本体共用图标与元素名。
-	return strings.TrimSuffix(lower, "-tiered")
+	return strings.TrimSuffix(lower, "-thinking")
 }
 
-func geminiElementNorm(norm string) (sessionproto.AgyElement, bool) {
-	rest, cut := strings.CutPrefix(norm, "gemini-")
-	if !cut {
-		return sessionproto.AgyElement{}, false
+func allDigits(s string) bool {
+	if s == "" {
+		return false
 	}
-	if el, exists := sessionproto.LookupAgyElement(rest); exists {
-		return el, true
-	}
-	if m := dottedModelID.FindStringSubmatch(norm); m != nil && m[3] != "" {
-		if el, exists := sessionproto.LookupAgyElement(strings.TrimSuffix(m[3], "-tiered")); exists {
-			return el, true
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
 		}
 	}
-	return sessionproto.AgyElement{}, false
+	return true
+}
+
+func stripModelDateSuffix(s string) string {
+	n := len(s)
+	if n > 9 && s[n-9] == '-' && allDigits(s[n-8:]) {
+		return s[:n-9]
+	}
+	if n > 11 && s[n-11] == '-' && s[n-6] == '-' && s[n-3] == '-' &&
+		allDigits(s[n-10:n-6]) && allDigits(s[n-5:n-3]) && allDigits(s[n-2:]) {
+		return s[:n-11]
+	}
+	return s
+}
+
+// geminiElementNorm 复用 sessionproto.ParseGeminiElement 解析 Gemini 元素模型 ID（支持可选版本号、-tiered 与尾部日期后缀）。
+func geminiElementNorm(norm string) (sessionproto.AgyElement, bool) {
+	el, _, _, ok := sessionproto.ParseGeminiElement(stripModelDateSuffix(norm))
+	return el, ok
 }
 
 func geminiElementLower(lower string) (sessionproto.AgyElement, bool) {

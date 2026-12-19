@@ -45,8 +45,6 @@
 - [ ] **将 `Manager` 与 `Conversation` 内部的委派回调迁出对外端口 `SessionCoord` 并补齐 `subagentObserver` 对委派节点的兼容。**（起点 `helper/conv/deps.go` 的 `SessionCoord`）
 - [ ] **合并 `peerhub`、`agycfg` 与 `claudecfg` 重复的 `.git` 工作区与 `HEAD` 探测实现为共用内部包。**（起点 `helper/internal/peerhub/scope.go` 的 `findGitDir`）
 - [ ] **将 `codexbridge` 与 `agybridge` 重复的禁用工具及 MCP 表单匹配逻辑收口至 `helper/bridgekit`。**（起点 `helper/codexbridge/prompts.go` 的 `isElicitationDenied`）
-- [ ] **将 `hub/chat` 重复的 Gemini 元素模型 ID 解析收口为复用 `sessionproto.ParseGeminiElement`。**（起点 `hub/chat/modelicon.go` 的 `geminiElementNorm`）
-- [ ] **优化 `usagestats` 热路径对内建定价来源的模型归一缓存与 `RepriceMissing` 缺价流式重算。**（起点 `helper/usagestats/agy.go` 的 `ingestAgyStep`）
 
 ### 跨端界面、侧栏与交互
 

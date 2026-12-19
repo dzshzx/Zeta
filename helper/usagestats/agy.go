@@ -178,7 +178,11 @@ func ingestAgyStep(ctx *Context, attrib *toolAttribution, graph *agystore.Sessio
 		dst = toolSource(acctlog.ToolAgy, acct)
 	}
 	billingModel := agyStepBillingModel(step)
-	pool := usage.PoolOf(acctlog.ToolAgy, billingModel, "standard")
+	book, err := ctx.bookForTool(acctlog.ToolAgy)
+	if err != nil {
+		return err
+	}
+	pool := usage.PoolOfNormalized(acctlog.ToolAgy, book.normalizedModel(acctlog.ToolAgy, billingModel), "standard")
 	file := step.File
 	if parentID != "" && rootID != "" && rootID != step.SessionID {
 		file = rootID + "/subagents/" + step.SessionID

@@ -570,7 +570,11 @@ func (s *claudeSource) ingestLine(ctx *Context, path, name string, line []byte, 
 		agent = state.Agent
 	}
 	cleanModel := modelBracketRe.ReplaceAllString(model, "")
-	pool := usage.PoolOf(acctlog.ToolClaude, cleanModel, tier)
+	book, err := ctx.bookForTool(acctlog.ToolClaude)
+	if err != nil {
+		return 0, err
+	}
+	pool := usage.PoolOfNormalized(acctlog.ToolClaude, book.normalizedModel(acctlog.ToolClaude, cleanModel), tier)
 	ev := &Event{
 		Tool: acctlog.ToolClaude,
 		// 同一条消息按内容块拆成多行，子代理文件里也会再出现，按消息 id 只计一次

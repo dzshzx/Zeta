@@ -2,6 +2,7 @@
 package usagestats
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"math"
@@ -433,21 +434,63 @@ func eventFromRow(r Row) *Event {
 
 // RepriceMissing 只给缺价的请求补算金额。
 func (ctx *Context) RepriceMissing(src Source) error {
-	book, err := ctx.Book(src, true)
+	reload := !priceOwner(src).BuiltInPricing()
+	book, err := ctx.Book(src, reload)
 	if err != nil {
 		return err
 	}
+	type repriceUpdate struct {
+		id      int64
+		cost    float64
+		priceID *int64
+	}
+	const q = `SELECT id, tool, account_id, ts, model, tier, auto_approved,
+		fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens,
+		output_tokens, reasoning_tokens
+		FROM events WHERE source=? AND cost IS NULL`
 	return ctx.DB.Tx(func() error {
-		rows, err := ctx.DB.Query("SELECT * FROM events WHERE source=? AND cost IS NULL", src.Name())
+		var updates []repriceUpdate
+		ev := Event{Source: src.Name()}
+		err := ctx.DB.Each(q, []any{src.Name()}, func(scan func(dest ...any) error) error {
+			var (
+				id                                              int64
+				tool, acctID, model, tier                       sql.NullString
+				ts                                              sql.NullFloat64
+				autoApproved                                    sql.NullInt64
+				fresh, cached, write5m, write1h, out, reasoning sql.NullInt64
+			)
+			if err := scan(&id, &tool, &acctID, &ts, &model, &tier, &autoApproved,
+				&fresh, &cached, &write5m, &write1h, &out, &reasoning); err != nil {
+				return err
+			}
+			ev.Tool = tool.String
+			ev.AccountID = acctID.String
+			ev.Ts = ts.Float64
+			if model.Valid {
+				ev.Model = &model.String
+			} else {
+				ev.Model = nil
+			}
+			ev.Tier = tier.String
+			ev.AutoApproved = autoApproved.Int64 != 0
+			ev.FreshInputTokens = fresh.Int64
+			ev.CachedInputTokens = cached.Int64
+			ev.CacheWrite5mTokens = write5m.Int64
+			ev.CacheWrite1hTokens = write1h.Int64
+			ev.OutputTokens = out.Int64
+			ev.ReasoningTokens = reasoning.Int64
+			amount, pid := book.Cost(&ev)
+			if amount == nil {
+				return nil
+			}
+			updates = append(updates, repriceUpdate{id: id, cost: *amount, priceID: pid})
+			return nil
+		})
 		if err != nil {
 			return err
 		}
-		for _, r := range rows {
-			amount, pid := book.Cost(eventFromRow(r))
-			if amount == nil {
-				continue
-			}
-			if _, err := ctx.DB.Exec("UPDATE events SET cost=?, price_id=? WHERE id=?", nullable(amount), nullableInt(pid), r.Int("id")); err != nil {
+		for _, u := range updates {
+			if _, err := ctx.DB.Exec("UPDATE events SET cost=?, price_id=? WHERE id=?", u.cost, nullableInt(u.priceID), u.id); err != nil {
 				return err
 			}
 		}

@@ -178,16 +178,19 @@ type resolvedModel struct {
 
 func newPriceBook(db *DB, src Source) (*PriceBook, error) {
 	src = priceOwner(src)
-	rows, err := db.Query("SELECT * FROM prices WHERE source=? ORDER BY valid_from", src.Name())
-	if err != nil {
-		return nil, err
-	}
 	book := &PriceBook{
 		src:       src,
 		versions:  map[[2]string][]priceVersion{},
 		byKey:     map[string]string{},
 		resolved:  map[string]resolvedModel{},
 		normModel: map[[2]string]string{},
+	}
+	if src.BuiltInPricing() {
+		return book, nil
+	}
+	rows, err := db.Query("SELECT * FROM prices WHERE source=? ORDER BY valid_from", src.Name())
+	if err != nil {
+		return nil, err
 	}
 	seen := map[string]bool{}
 	for _, r := range rows {
@@ -219,8 +222,9 @@ func (b *PriceBook) Resolve(model *string) (*string, bool) {
 
 func (b *PriceBook) resolve(model string) resolvedModel {
 	if b.src.BuiltInPricing() {
-		if _, ok := usage.LookupBasePrice(b.src.Tool(), model, time.Time{}); ok {
-			return resolvedModel{strp(usage.NormalizeModel(b.src.Tool(), model)), true}
+		norm := b.normalizedModel(b.src.Tool(), model)
+		if _, ok := usage.LookupBasePriceNormalized(norm, time.Time{}); ok {
+			return resolvedModel{strp(norm), true}
 		}
 		return resolvedModel{}
 	}
