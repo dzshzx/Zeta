@@ -194,7 +194,10 @@ internal data class ComposerModelMenuWire(
 @Serializable
 internal data class ComposerTurnWire(
     val n: Int = 0,
+    @SerialName("turn_id") val turnId: String = "",
     val duration: String = "",
+    val ttft: String = "",
+    val speed: String = "",
     val cost: String = "",
     val detail: String = "",
 )

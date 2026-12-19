@@ -183,7 +183,10 @@ type UsageView struct {
 // TurnView 是一轮：新的在前。
 type TurnView struct {
 	N        int    `json:"n"`
+	TurnID   string `json:"turn_id,omitempty"`
 	Duration string `json:"duration"`
+	TTFT     string `json:"ttft,omitempty"`
+	Speed    string `json:"speed,omitempty"`
 	Cost     string `json:"cost"`
 	Detail   string `json:"detail"`
 }
@@ -243,9 +246,13 @@ func usageView(u usage.Usage, earlier int, busy, supportsAutoCompact bool, local
 			}
 		}
 		if shown {
+			ttft, speed := comp.FormatTurnMetrics(locale, t)
 			out.Turns = append(out.Turns, TurnView{
 				N:        i + 1,
+				TurnID:   t.TurnID,
 				Duration: duration,
+				TTFT:     ttft,
+				Speed:    speed,
 				Cost:     comp.FormatCost(t.CostUSD, t.CostEstimated),
 				Detail:   comp.FormatTurnDetail(locale, t, showCacheRead, showCacheWrite),
 			})

@@ -417,7 +417,7 @@ func (t *Tracker) observeClaudeStreamTiming(ev *streamEventPayload, now int64) b
 		}
 	case "content_block_start":
 		b := &ev.ContentBlock
-		if b.Type == "tool_use" || b.Type == "server_tool_use" || b.Text || b.Thinking {
+		if b.Text || b.Thinking {
 			return t.recordClaudeToken(now)
 		}
 	case "content_block_delta":
