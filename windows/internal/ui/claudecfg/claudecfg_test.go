@@ -638,7 +638,7 @@ func TestEffortPageModelLevelsSkipAndOutOfRange(t *testing.T) {
 		t.Fatalf("Opus 5.5 下拉当前选中 = %q，期望 %q", got, "ultra")
 	}
 	f.press("Opus 5.5")
-	if f.tt.HasText(locales.ClaudecfgEffortMax()) {
+	if f.tt.HasText(EffortLabel("max")) {
 		t.Fatalf("Opus 5.5 下拉不应出现未支持的 max：%q", f.tt.Texts())
 	}
 	f.tt.Key(0, ui.KeyEscape)
@@ -666,7 +666,7 @@ func TestCodexStandaloneEffortUnsetModelRelayAndClear(t *testing.T) {
 		{Value: "custom-codex", Label: "Custom Codex", ID: "custom-codex"},
 	}, ModelSourceRelay, false)
 	f.page.Load()
-	if got := f.dropdownValue(locales.ClaudecfgDefaultEffort()); got != locales.ClaudecfgEffortHigh() {
+	if got := f.dropdownValue(locales.ClaudecfgDefaultEffort()); got != EffortLabel("high") {
 		t.Fatalf("Codex 未设默认模型且走中转时应展示默认思考强度 高，实际 %q", got)
 	}
 	f.pick(locales.ClaudecfgDefaultEffort(), locales.ClaudecfgEffortFollow("Codex"))

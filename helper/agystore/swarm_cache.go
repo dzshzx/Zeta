@@ -556,9 +556,7 @@ func (a *transcriptSummaryAcc) applyPlanner(step swarmTranscriptStep) bool {
 		a.model = step.Model
 	}
 	if a.effort == "" {
-		if eff := strings.TrimSpace(step.Effort); eff != "" {
-			a.effort = eff
-		}
+		a.effort = strings.TrimSpace(step.Effort)
 	}
 	if a.lastAnswer == "" && len(step.ToolCalls) == 0 {
 		if txt := strings.TrimSpace(step.Content); txt != "" {

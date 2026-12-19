@@ -510,30 +510,6 @@
   "@claudecfgZipTooLarge": {
     "description": "导入 Skill 时选的文件太大。"
   },
-  "claudecfgEffortNone": "不思考",
-  "@claudecfgEffortNone": {
-    "description": "思考强度的一档（Antigravity CLI 的 none：不思考）。"
-  },
-  "claudecfgEffortLow": "低",
-  "@claudecfgEffortLow": {
-    "description": "思考强度的一档。"
-  },
-  "claudecfgEffortMedium": "中",
-  "@claudecfgEffortMedium": {
-    "description": "思考强度的一档。"
-  },
-  "claudecfgEffortHigh": "高",
-  "@claudecfgEffortHigh": {
-    "description": "思考强度的一档。"
-  },
-  "claudecfgEffortXHigh": "超高",
-  "@claudecfgEffortXHigh": {
-    "description": "思考强度的一档。"
-  },
-  "claudecfgEffortMax": "最高",
-  "@claudecfgEffortMax": {
-    "description": "思考强度的一档。"
-  },
   "claudecfgBehaviorAllow": "允许",
   "@claudecfgBehaviorAllow": {
     "description": "工具权限的一张表，也是下拉里的选项。"

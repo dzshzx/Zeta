@@ -96,7 +96,7 @@ func init() {
 		var modelName string
 		if s.Meta != nil && s.Meta.Model != "" {
 			var extraEffort string
-			modelName, extraEffort = chat.SubagentModelParts(conv.SubagentHarness(p.ToolUseID), s.Meta.Model, s.Meta.Effort, c.convModelLists(conv)...)
+			modelName, extraEffort = chat.SubagentModelParts(s.Harness, s.Meta.Model, s.Meta.Effort, c.convModelLists(conv)...)
 			if extraEffort != s.Meta.Effort {
 				meta := *s.Meta
 				meta.Effort = extraEffort

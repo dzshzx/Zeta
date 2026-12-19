@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo"
 )
@@ -25,8 +26,8 @@ func fixed(s string) func() string { return func() string { return s } }
 // EffortLevels 是认得的思考强度档位与说法，从低到高（同 sessionproto.KnownEffortLevels）：按允许的档位过滤着用；
 // 还不知道是哪个模型时的几档是工具描述里的 EffortMenu。
 var EffortLevels = []Option{
-	{"none", locales.ClaudecfgEffortNone}, {"low", locales.ClaudecfgEffortLow}, {"medium", locales.ClaudecfgEffortMedium}, {"high", locales.ClaudecfgEffortHigh},
-	{"xhigh", locales.ClaudecfgEffortXHigh}, {"max", locales.ClaudecfgEffortMax},
+	{"none", clientlocales.EffortNone}, {"low", clientlocales.EffortLow}, {"medium", clientlocales.EffortMedium}, {"high", clientlocales.EffortHigh},
+	{"xhigh", clientlocales.EffortXHigh}, {"max", clientlocales.EffortMax},
 }
 
 // EffortLabel 返回思考强度档位 v 对应的界面标签，未知值原样返回。

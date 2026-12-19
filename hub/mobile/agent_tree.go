@@ -206,7 +206,8 @@ func init() {
 		return page, nil
 	})
 	convReading("agent_tree", func(c *Core, conv *chat.Conversation, p agentTreeParams) (any, error) {
-		return buildAgentTreePage(conv.AgentTreeBoard(), conv.State().Harness, p.NodeID, i18n.Locale(), c.Now().Location(), c.convModelLists(conv)...), nil
+		st := conv.State()
+		return buildAgentTreePage(conv.AgentTreeBoard(), st.Harness, p.NodeID, i18n.Locale(), c.Now().Location(), c.convModelListsForState(conv, st)...), nil
 	})
 	blocking("agent_tree.message", func(c *Core, p agentTreeMessageParams) (any, error) {
 		rawCaller, err := c.chatConvLoader(p.ConvID, func(ch *hub.Chat) any {

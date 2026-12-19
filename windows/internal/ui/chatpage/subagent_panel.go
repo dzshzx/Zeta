@@ -365,6 +365,7 @@ func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side
 		specs[i] = r.trailingSpec()
 	}
 	now := a.agentGroupClock(rows[0].active, specs)
+	tipCtx := a.agentTooltipContext(p)
 	ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 		for i, r := range rows {
 			agentGroupRow("agent/"+r.id, r.name, r.status, r.id, 0, func() { a.openPanelRow(p, r, side) }, func(b ui.Element) {
@@ -373,7 +374,7 @@ func (a *Page) agentPanelRows(p *chatPane, rows []agentPanelRow, limit int, side
 						menu.Item(locales.WsAgentOpenTab()).OnClick(viewstate.Action(func() { a.workspaceAgent(p, r.id, true) }))
 					})
 				}
-				if tip := a.agentTooltip(p, r); tip != "" {
+				if tip := a.agentTooltipWith(p, r, tipCtx); tip != "" {
 					b.Tooltip(tip)
 				}
 			}, func() {
@@ -410,22 +411,31 @@ func (m agentPanel) shortcuts(s chat.State) (rows []agentPanelRow, count int) {
 }
 
 func (a *Page) agentTooltip(p *chatPane, r agentPanelRow) string {
+	return a.agentTooltipWith(p, r, a.agentTooltipContext(p))
+}
+
+func (a *Page) agentTooltipWith(p *chatPane, r agentPanelRow, ctx agentTooltipCtx) string {
 	tooltip := r.role
 	if tooltip == r.name {
 		tooltip = ""
 	}
 	controls := p.agentControls(r.id)
-	if text := a.subagentModelText(p, r.id, cmp.Or(r.model, controls.Model), cmp.Or(r.effort, controls.Effort), i18n.Locale()); text != "" {
+	model, effort := cmp.Or(r.model, controls.Model), cmp.Or(r.effort, controls.Effort)
+	if strings.TrimSpace(model) == "" && strings.TrimSpace(effort) == "" {
+		return tooltip
+	}
+	harness := cmp.Or(ctx.harnesses[r.id], ctx.harness)
+	if text := chat.SubagentModelText(harness, model, effort, ctx.lang, ctx.lists...); text != "" {
 		tooltip = strings.TrimSpace(tooltip + "\n" + text)
 	}
 	return tooltip
 }
 
-func (a *Page) agentShortcut(p *chatPane, r agentPanelRow, prefix string) {
+func (a *Page) agentShortcut(p *chatPane, r agentPanelRow, prefix string, tipCtx agentTooltipCtx) {
 	k := widget.Of()
 	b := ui.ButtonBase().Key(prefix+"/agent/"+r.id).Label(r.name).Description(r.status).Style(style.Width(style.Fill), style.MinHeight(28), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), style.Padding(3, 6))
 	widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(b)
-	title := a.agentTooltip(p, r)
+	title := a.agentTooltipWith(p, r, tipCtx)
 	if title != "" {
 		b.Tooltip(title)
 	}
@@ -465,9 +475,10 @@ func (a *Page) agentDock(p *chatPane, rows []agentPanelRow, count int) {
 		return
 	}
 	widget.ScrollBody().Key("dock-agent-list").Style(style.MaxHeight(func() style.Length { return style.Px(c.Size().Get().Height * 0.3) })).Children(func() {
+		tipCtx := a.agentTooltipContext(p)
 		ui.Column().Style(style.Width(style.Fill), style.Padding(0, stripContentX, 6, stripContentX)).Children(func() {
 			for _, r := range rows {
-				a.agentShortcut(p, r, "dock")
+				a.agentShortcut(p, r, "dock", tipCtx)
 			}
 			widget.TextButton(locales.WsAgentList()).Style(style.AlignSelf(style.Start)).OnClick(viewstate.Action(func() { a.openWorkspace(p, wsAgents) }))
 		})
