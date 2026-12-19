@@ -114,6 +114,22 @@ func (f *fakeProcTable) Env(pid int, key string) (string, bool) {
 	return v, ok
 }
 
+func (f *fakeProcTable) Envs(pid int, keys ...string) map[string]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, ok := f.procs[pid]
+	if !ok || p.env == nil {
+		return nil
+	}
+	out := make(map[string]string, len(keys))
+	for _, k := range keys {
+		if v, exists := p.env[k]; exists {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 func (f *fakeProcTable) FDTargets(pid int) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

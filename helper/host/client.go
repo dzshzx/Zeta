@@ -558,7 +558,8 @@ func (s *Link) Send(line []byte) error {
 	if len(line) == 0 {
 		return nil
 	}
-	return s.enqueue(sockReq{Type: frameInput, Data: cloneRaw(line)})
+	_, err := s.enqueue(sockReq{Type: frameInput, Data: cloneRaw(line)}, false)
+	return err
 }
 
 // SendTracked 排队发送一行带确认序号的消息；host-run 写完子进程标准输入后经 Events() 回推 InputAck。
@@ -566,33 +567,28 @@ func (s *Link) SendTracked(line []byte) (uint64, error) {
 	if len(line) == 0 {
 		return 0, nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed || s.ended {
-		return 0, ErrLinkClosed
-	}
-	s.seq++
-	seq := s.seq
-	s.queue = append(s.queue, sockReq{Type: frameInput, Seq: seq, Data: cloneRaw(line)})
-	s.wake.Signal()
-	return seq, nil
+	return s.enqueue(sockReq{Type: frameInput, Data: cloneRaw(line)}, true)
 }
 
 // UpdateMeta 经当前连接原子更新托管目录的 meta.json。
 func (s *Link) UpdateMeta(patch MetaPatch) {
 	p := patch
-	_ = s.enqueue(sockReq{Type: frameMeta, Patch: &p})
+	_, _ = s.enqueue(sockReq{Type: frameMeta, Patch: &p}, false)
 }
 
-func (s *Link) enqueue(req sockReq) error {
+func (s *Link) enqueue(req sockReq, track bool) (uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.ended {
-		return ErrLinkClosed
+		return 0, ErrLinkClosed
+	}
+	if track {
+		s.seq++
+		req.Seq = s.seq
 	}
 	s.queue = append(s.queue, req)
 	s.wake.Signal()
-	return nil
+	return req.Seq, nil
 }
 
 // Stop 关闭连接并请求托管进程优雅退出。

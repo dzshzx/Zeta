@@ -402,18 +402,18 @@ func isElicitationDenied(p mcpElicitationParams, denied []string) bool {
 		return true
 	}
 	srv := strings.TrimSpace(p.ServerName)
-	if srv != "" {
-		mcpPrefix := "mcp__" + srv
-		if isToolDenied(mcpPrefix, denied) {
-			return true
-		}
-		if tool := strings.TrimSpace(p.Meta.ToolName); tool != "" {
-			if isToolDenied(mcpPrefix+"__"+tool, denied) || isToolDenied(tool, denied) {
-				return true
-			}
-		}
+	if srv == "" {
+		return false
 	}
-	return false
+	mcpPrefix := "mcp__" + srv
+	if isToolDenied(mcpPrefix, denied) {
+		return true
+	}
+	tool := strings.TrimSpace(p.Meta.ToolName)
+	if tool == "" {
+		return false
+	}
+	return isToolDenied(mcpPrefix+"__"+tool, denied) || isToolDenied(tool, denied)
 }
 
 func isToolDenied(toolName string, denied []string) bool {

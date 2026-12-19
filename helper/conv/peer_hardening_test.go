@@ -19,11 +19,10 @@ func TestPeerLedgerSplitPersistErrorIdempotencyAndTwoPhaseAck(t *testing.T) {
 	auditPath := filepath.Join(dir, "peer-ledger.json")
 	ledger := LoadPeerLedger(auditPath)
 
-	from := sessionproto.PeerMeta{Name: "Claude A", Session: "s-from", Harness: sessionproto.HarnessClaude}
+	from := sessionproto.PeerMeta{Name: "Claude A", Session: "s-from", Harness: sessionproto.HarnessClaude, ReplyTo: "orig-0"}
 	entry, dedup, err := ledger.EnqueuePending("s-to", QueuedPeerMessage{
 		MsgID:          "m-1",
 		IdempotencyKey: "idem-1",
-		ReplyTo:        "orig-0",
 		From:           from,
 		Text:           "第一个问题",
 		BusyMode:       sessionproto.BusySendAfterTurn,
@@ -54,7 +53,7 @@ func TestPeerLedgerSplitPersistErrorIdempotencyAndTwoPhaseAck(t *testing.T) {
 	// Peek 不得破坏队列，重加载后仍在；Ack 后移除
 	reloaded := LoadPeerLedger(auditPath)
 	peeked := reloaded.PeekPending("s-to")
-	if len(peeked) != 1 || peeked[0].MsgID != "m-1" || peeked[0].ReplyTo != "orig-0" {
+	if len(peeked) != 1 || peeked[0].MsgID != "m-1" || peeked[0].From.ReplyTo != "orig-0" {
 		t.Fatalf("PeekPending 应保留消息及 reply_to: %+v", peeked)
 	}
 	if len(reloaded.PeekPending("s-to")) != 1 {
@@ -114,9 +113,8 @@ func TestDeliverPeerWaitingGuardAndAutoDrainAfterPrompt(t *testing.T) {
 
 	// 在 waiting 态投递对等消息：必须被守卫拦截为 queued_waiting，不得写入子进程 stdin（防撤销 Agy 挂起确认）
 	res, err := m.DeliverPeer(targetSid, sessionproto.HarnessAgy, "Agy 等待态", PeerDeliveryRequest{
-		From:            sessionproto.PeerMeta{Name: "Codex", Session: "codex-1", Harness: sessionproto.HarnessCodex},
+		From:            sessionproto.PeerMeta{Name: "Codex", Session: "codex-1", Harness: sessionproto.HarnessCodex, ReplyTo: "q-001"},
 		IdempotencyKey:  "wait-guard-1",
-		ReplyTo:         "q-001",
 		FromAutoApprove: true,
 		Text:            "接口字段已确定",
 	})
@@ -345,7 +343,6 @@ func TestSixWayMatrixOutOfOrderCorrelationAndNotifyWhenIdle(t *testing.T) {
 			// 倒序回复 q2，验证 reply_to 准确关联原问题
 			r2, err := m.DeliverPeer(from.sid, from.harness, from.sid, PeerDeliveryRequest{
 				From:            sessionproto.PeerMeta{MsgID: "r2-" + to.sid + "-" + from.sid, ReplyTo: q2.MsgID, Name: to.sid, Session: to.sid, Harness: to.harness},
-				ReplyTo:         q2.MsgID,
 				FromAutoApprove: true,
 				Text:            "回复问题二",
 			})

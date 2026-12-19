@@ -71,7 +71,7 @@ func ParseFlags(args []string) Options {
 			o.Sandbox = true
 		case "--allow-all":
 			o.AllowAll = true
-		case "--cli-dir-name", "--cli_dir_name":
+		case "--cli-dir-name":
 			o.CliDirName = next()
 		case "--settings", "--name":
 			_ = next()

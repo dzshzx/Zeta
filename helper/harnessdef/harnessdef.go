@@ -77,7 +77,6 @@ type Launch struct {
 	CliDirName            string
 	DisallowedTools       []string
 	IsolateSettingSources bool
-	MCPConfig             string
 }
 
 // Claude、Agy、Codex 是三种工具。
@@ -181,9 +180,6 @@ func (claude) LaunchArgs(l Launch) []string {
 	args = choices(args, l)
 	if l.IsolateSettingSources {
 		args = append(args, "--setting-sources", "")
-	}
-	if l.MCPConfig != "" {
-		args = append(args, "--mcp-config", l.MCPConfig)
 	}
 	if len(l.DisallowedTools) > 0 {
 		args = append(args, "--disallowedTools", strings.Join(l.DisallowedTools, ","))

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 func TestResolveClaudePeerAndLiveClaudePeers(t *testing.T) {
@@ -45,7 +47,7 @@ func TestResolveClaudePeerAndLiveClaudePeers(t *testing.T) {
 	// 无头委派子会话（ZETA_DELEGATED=1）必须从顶层对等发现（LiveClaudePeers 与 PeerOccupancy）中过滤掉
 	proc.add(504, &fakeProcEntry{
 		stat: procStatInfo{State: 'S', Start: "1504"},
-		env:  map[string]string{DelegatedMark: "1"},
+		env:  map[string]string{sessionproto.DelegatedMark: "1"},
 	})
 	const delSess = "44444444-4444-4444-8444-444444444444"
 	write("504.json", `{"pid":504,"procStart":"1504","sessionId":"`+delSess+`","name":"delegated-child","peerProtocol":1,"messagingSocketPath":"/run/user/1000/cc-socks/504.sock","status":"idle"}`)

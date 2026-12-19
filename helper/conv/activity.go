@@ -145,15 +145,21 @@ func (m *Manager) activityChanged(c *Conversation, session string, a Activity) {
 	if len(toFire) > 0 {
 		m.fireIdleWatches(toFire)
 	}
-	// Codex 嵌套 collabAgentToolCall 子线程排水完毕且主轮空闲时，完成延迟终态结算
-	if c != nil && c.delegatedTaskID != "" && a.State == "idle" && a.Tasks == 0 {
-		m.delegMu.Lock()
-		ad := m.activeDelegations[c.delegatedTaskID]
-		needDrain := ad != nil && !ad.settled && ad.round == c.delegatedRound && ad.generation == c.delegatedGeneration
-		m.delegMu.Unlock()
-		if needDrain {
-			m.onDelegatedChildBackgroundDrained(c, c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration)
-		}
+	// Codex 嵌套 collabAgentToolCall 子线程排水完毕且主轮空闲时，在对话自身 goroutine 内核验并触发延迟终态结算
+	if c != nil && a.State == "idle" && a.Tasks == 0 {
+		c.do(func() {
+			if c.delegatedTaskID == "" || c.busy || c.activeBackgroundCount() > 0 {
+				return
+			}
+			taskID, round, gen := c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration
+			m.delegMu.Lock()
+			ad := m.activeDelegations[taskID]
+			needDrain := ad != nil && !ad.settled && ad.round == round && ad.generation == gen
+			m.delegMu.Unlock()
+			if needDrain {
+				m.onDelegatedChildBackgroundDrained(c, taskID, round, gen)
+			}
+		})
 	}
 }
 

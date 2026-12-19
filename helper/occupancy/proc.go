@@ -34,6 +34,7 @@ type procTable interface {
 	Stat(pid int) (procStatInfo, bool)
 	Cmdline(pid int) ([]string, bool)
 	Env(pid int, key string) (string, bool)
+	Envs(pid int, keys ...string) map[string]string
 	FDTargets(pid int) []string
 	Signal(pid int, sig syscall.Signal) error
 }
@@ -113,17 +114,38 @@ func (osProc) Cmdline(pid int) ([]string, bool) {
 }
 
 func (osProc) Env(pid int, key string) (string, bool) {
+	vals := (osProc{}).Envs(pid, key)
+	v, ok := vals[key]
+	return v, ok
+}
+
+func (osProc) Envs(pid int, keys ...string) map[string]string {
+	if len(keys) == 0 {
+		return nil
+	}
 	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
 	if err != nil {
-		return "", false
+		return nil
 	}
-	prefix := []byte(key + "=")
+	want := make(map[string]struct{}, len(keys))
+	for _, k := range keys {
+		want[k] = struct{}{}
+	}
+	out := make(map[string]string, len(keys))
 	for _, item := range bytes.Split(data, []byte{0}) {
-		if v, ok := bytes.CutPrefix(item, prefix); ok {
-			return string(v), true
+		k, v, ok := bytes.Cut(item, []byte{'='})
+		if !ok {
+			continue
+		}
+		ks := string(k)
+		if _, match := want[ks]; match {
+			out[ks] = string(v)
+			if len(out) == len(want) {
+				break
+			}
 		}
 	}
-	return "", false
+	return out
 }
 
 func (osProc) FDTargets(pid int) []string { return fsutil.ProcFDTargets(pid) }

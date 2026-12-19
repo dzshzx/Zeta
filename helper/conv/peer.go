@@ -7,7 +7,6 @@ import (
 	"maps"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -93,7 +92,6 @@ func (s PeerConvSummary) IsPeerDenied(tool string) bool {
 type PeerDeliveryRequest struct {
 	From            sessionproto.PeerMeta
 	IdempotencyKey  string
-	ReplyTo         string
 	NotifyWhenIdle  bool
 	ExpiresAt       int64
 	FromAutoApprove bool
@@ -322,7 +320,6 @@ func (c *Conversation) answerCorePeerHold(p *prompt.Prompt, h *coreHeldPeer, rep
 		if _, _, err := c.deps.Store.PeerLedger.EnqueuePending(c.session, QueuedPeerMessage{
 			MsgID:           h.from.MsgID,
 			IdempotencyKey:  h.idempotencyKey,
-			ReplyTo:         h.from.ReplyTo,
 			From:            h.from,
 			FromAutoApprove: true,
 			FromHop:         max(hop-1, 0),
@@ -473,7 +470,6 @@ func (c *Conversation) recallOrRequeueOutgoing(m *outgoing, requeuePeer bool) {
 	if _, _, err := c.deps.Store.PeerLedger.EnqueuePending(c.session, QueuedPeerMessage{
 		MsgID:          msgID,
 		IdempotencyKey: m.peerIdemKey,
-		ReplyTo:        meta.ReplyTo,
 		From:           meta,
 		FromHop:        max(c.peerHopCount-1, 0),
 		Text:           m.text,
@@ -518,7 +514,6 @@ func (c *Conversation) requeueHeldPeersOnExit() {
 			if _, _, err := c.deps.Store.PeerLedger.EnqueuePending(c.session, QueuedPeerMessage{
 				MsgID:           msgID,
 				IdempotencyKey:  h.idempotencyKey,
-				ReplyTo:         meta.ReplyTo,
 				From:            meta,
 				FromAutoApprove: h.fromAutoApprove,
 				FromHop:         h.fromHop,
@@ -553,11 +548,40 @@ func (c *Conversation) recordZetaPeer(from sessionproto.PeerMeta, idemKey string
 	})
 }
 
-func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bool) (PeerDeliveryResult, chan peerAckOutcome, error) {
+func normalizePeerRequest(targetSession string, req PeerDeliveryRequest) (PeerDeliveryRequest, string, error) {
 	body := strings.TrimSpace(req.Text)
 	if body == "" {
-		return PeerDeliveryResult{}, nil, errors.New("消息内容不能为空")
+		return PeerDeliveryRequest{}, "", errors.New("消息内容不能为空")
 	}
+	if req.From.Session != "" && targetSession != "" && req.From.Session == targetSession {
+		return PeerDeliveryRequest{}, "", errors.New("不能向当前对话自身发送跨对话消息")
+	}
+	if req.BusyMode == "" {
+		req.BusyMode = sessionproto.BusySendAfterTurn
+	}
+	if req.From.MsgID == "" {
+		req.From.MsgID = newUUID()
+	}
+	req.From.IsZeta = true
+	return req, body, nil
+}
+
+func buildQueuedPeerMessage(req PeerDeliveryRequest, body, status string, createdAt int64) QueuedPeerMessage {
+	return QueuedPeerMessage{
+		MsgID:           req.From.MsgID,
+		IdempotencyKey:  req.IdempotencyKey,
+		From:            req.From,
+		FromAutoApprove: req.FromAutoApprove,
+		FromHop:         req.FromHop,
+		Text:            body,
+		BusyMode:        req.BusyMode,
+		Status:          status,
+		CreatedAt:       createdAt,
+		ExpiresAt:       req.ExpiresAt,
+	}
+}
+
+func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bool) (PeerDeliveryResult, chan peerAckOutcome, error) {
 	if req.IdempotencyKey != "" && !allowStart {
 		if existing, ok := c.deps.Store.PeerLedger.LookupByIdempotency(req.IdempotencyKey); ok {
 			return PeerDeliveryResult{
@@ -577,36 +601,14 @@ func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bo
 	if c.rewind != nil {
 		return PeerDeliveryResult{}, nil, errRewinding
 	}
-	if req.From.Session != "" && c.session != "" && req.From.Session == c.session {
-		return PeerDeliveryResult{}, nil, errors.New("不能向当前对话自身发送跨对话消息")
+	req, body, err := normalizePeerRequest(c.session, req)
+	if err != nil {
+		return PeerDeliveryResult{}, nil, err
 	}
-	busyMode := req.BusyMode
-	if busyMode == "" {
-		busyMode = sessionproto.BusySendAfterTurn
-	}
-	if req.From.MsgID == "" {
-		req.From.MsgID = newUUID()
-	}
-	if req.ReplyTo != "" && req.From.ReplyTo == "" {
-		req.From.ReplyTo = req.ReplyTo
-	}
-	req.From.IsZeta = true
 	// 无客户端持有或历史仍在载入时不由核心自行拉起进程，写入台账等待打开后投递；用户已打开且历史已载完时直接起进程投递
 	canStart := allowStart || (len(c.holders) > 0 && !c.loadingHistory)
 	if c.proc == nil && !canStart {
-		entry, dedup, err := c.deps.Store.PeerLedger.EnqueuePending(c.session, QueuedPeerMessage{
-			MsgID:           req.From.MsgID,
-			IdempotencyKey:  req.IdempotencyKey,
-			ReplyTo:         req.From.ReplyTo,
-			From:            req.From,
-			FromAutoApprove: req.FromAutoApprove,
-			FromHop:         req.FromHop,
-			Text:            body,
-			BusyMode:        busyMode,
-			Status:          PeerStatusQueuedForOpen,
-			CreatedAt:       c.deps.now(),
-			ExpiresAt:       req.ExpiresAt,
-		})
+		entry, dedup, err := c.deps.Store.PeerLedger.EnqueuePending(c.session, buildQueuedPeerMessage(req, body, PeerStatusQueuedForOpen, c.deps.now()))
 		if err != nil {
 			return PeerDeliveryResult{}, nil, fmt.Errorf("failed to persist pending delivery queue: %w", err)
 		}
@@ -619,30 +621,18 @@ func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bo
 		if err := c.recordZetaPeer(req.From, req.IdempotencyKey, nextHop, PeerStatusHeld, "loop-guard"); err != nil {
 			return PeerDeliveryResult{}, nil, fmt.Errorf("failed to persist delivery ledger: %w", err)
 		}
-		return c.holdCorePeer(req.From, req.IdempotencyKey, req.FromAutoApprove, req.FromHop, body, busyMode, req.ExpiresAt, "loop-guard", false), nil, nil
+		return c.holdCorePeer(req.From, req.IdempotencyKey, req.FromAutoApprove, req.FromHop, body, req.BusyMode, req.ExpiresAt, "loop-guard", false), nil, nil
 	}
 	if !req.FromAutoApprove && c.isAutoApproveMode() && !c.allowPeerAlways {
 		if err := c.recordZetaPeer(req.From, req.IdempotencyKey, nextHop, PeerStatusHeld, "permission-mismatch"); err != nil {
 			return PeerDeliveryResult{}, nil, fmt.Errorf("failed to persist delivery ledger: %w", err)
 		}
-		return c.holdCorePeer(req.From, req.IdempotencyKey, req.FromAutoApprove, req.FromHop, body, busyMode, req.ExpiresAt, "permission-mismatch", true), nil, nil
+		return c.holdCorePeer(req.From, req.IdempotencyKey, req.FromAutoApprove, req.FromHop, body, req.BusyMode, req.ExpiresAt, "permission-mismatch", true), nil, nil
 	}
 	// waiting 态禁自动注入守卫（与 c.blocked 并列）：目标对话正挂着待用户确认的弹窗时，禁止抢占注入，
 	// 暂存持久化队列，待确认清零后由 drainQueuedPeers 按两阶段 Peek→Deliver→Ack 补投。
 	if len(c.prompts) > 0 {
-		entry, dedup, err := c.deps.Store.PeerLedger.EnqueuePending(c.session, QueuedPeerMessage{
-			MsgID:           req.From.MsgID,
-			IdempotencyKey:  req.IdempotencyKey,
-			ReplyTo:         req.From.ReplyTo,
-			From:            req.From,
-			FromAutoApprove: req.FromAutoApprove,
-			FromHop:         req.FromHop,
-			Text:            body,
-			BusyMode:        busyMode,
-			Status:          PeerStatusQueuedWaiting,
-			CreatedAt:       c.deps.now(),
-			ExpiresAt:       req.ExpiresAt,
-		})
+		entry, dedup, err := c.deps.Store.PeerLedger.EnqueuePending(c.session, buildQueuedPeerMessage(req, body, PeerStatusQueuedWaiting, c.deps.now()))
 		if err != nil {
 			return PeerDeliveryResult{}, nil, fmt.Errorf("failed to persist waiting delivery queue: %w", err)
 		}
@@ -656,12 +646,12 @@ func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bo
 			Deduplicated: dedup,
 		}, nil, nil
 	}
-	return c.deliverPeerNow(req.From, req.IdempotencyKey, body, busyMode, nextHop)
+	return c.deliverPeerNow(req.From, req.IdempotencyKey, body, req.BusyMode, nextHop)
 }
 
 func blockedPeerResult(sessionID, harness, title string) PeerDeliveryResult {
 	return PeerDeliveryResult{
-		Status:    "blocked_elsewhere",
+		Status:    PeerStatusBlockedElsewhere,
 		SessionID: sessionID,
 		Harness:   harness,
 		Title:     title,
@@ -741,9 +731,6 @@ func truncatePeerPreview(text string, limit int) (string, bool) {
 		}
 		count++
 	}
-	if utf8.RuneCountInString(trimmed) <= limit {
-		return trimmed, false
-	}
 	return trimmed, false
 }
 
@@ -806,10 +793,13 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, idemKey, body 
 
 func (c *Conversation) transmitPeer(p *process, m *outgoing) {
 	msgID := cmp.Or(m.peer.MsgID, m.uuid)
-	notify := func(outcome peerAckOutcome) {
+	finish := func(status, detail string, outErr error) {
+		if perr := c.deps.Store.PeerLedger.UpdateStatus(msgID, status, detail); perr != nil {
+			c.surfaceLedgerError(perr)
+		}
 		if m.peerAck != nil {
 			select {
-			case m.peerAck <- outcome:
+			case m.peerAck <- peerAckOutcome{status: status, err: outErr}:
 			default:
 			}
 		}
@@ -817,27 +807,15 @@ func (c *Conversation) transmitPeer(p *process, m *outgoing) {
 	err := p.sendTracked(m.line(), func(ackErr error) {
 		switch {
 		case ackErr == nil:
-			if perr := c.deps.Store.PeerLedger.UpdateStatus(msgID, PeerStatusDelivered, ""); perr != nil {
-				c.surfaceLedgerError(perr)
-			}
-			notify(peerAckOutcome{status: PeerStatusDelivered})
+			finish(PeerStatusDelivered, "", nil)
 		case errors.Is(ackErr, errPeerDeliveryUnverified):
-			if perr := c.deps.Store.PeerLedger.UpdateStatus(msgID, PeerStatusUnverified, ackErr.Error()); perr != nil {
-				c.surfaceLedgerError(perr)
-			}
-			notify(peerAckOutcome{status: PeerStatusUnverified})
+			finish(PeerStatusUnverified, ackErr.Error(), nil)
 		default:
-			if perr := c.deps.Store.PeerLedger.UpdateStatus(msgID, PeerStatusFailed, ackErr.Error()); perr != nil {
-				c.surfaceLedgerError(perr)
-			}
-			notify(peerAckOutcome{status: PeerStatusFailed, err: ackErr})
+			finish(PeerStatusFailed, ackErr.Error(), ackErr)
 		}
 	})
 	if err != nil {
-		if perr := c.deps.Store.PeerLedger.UpdateStatus(msgID, PeerStatusFailed, err.Error()); perr != nil {
-			c.surfaceLedgerError(perr)
-		}
-		notify(peerAckOutcome{status: PeerStatusFailed, err: err})
+		finish(PeerStatusFailed, err.Error(), err)
 	}
 }
 
@@ -890,17 +868,15 @@ func (c *Conversation) drainQueuedPeers() {
 		res, _, err := c.receivePeerMessage(PeerDeliveryRequest{
 			From:            q.From,
 			IdempotencyKey:  q.IdempotencyKey,
-			ReplyTo:         q.ReplyTo,
 			FromAutoApprove: q.FromAutoApprove,
 			FromHop:         q.FromHop,
 			Text:            q.Text,
 			BusyMode:        q.BusyMode,
 			ExpiresAt:       q.ExpiresAt,
 		}, true)
-		if err != nil || res.Status == "blocked_elsewhere" || res.Status == PeerStatusQueuedWaiting {
+		if err != nil || res.Status == PeerStatusBlockedElsewhere || res.Status == PeerStatusQueuedWaiting {
 			if err != nil {
-				c.r.AddNoticeMsg(locales.M("noticeActionFailed", "action", locales.M("noticePeerDeliverFailed"), "detail", locales.ErrArg(err)), true)
-				c.changed()
+				c.surfaceLedgerError(err)
 			}
 			return
 		}
@@ -915,15 +891,12 @@ func (c *Conversation) drainQueuedPeers() {
 }
 
 func (c *Conversation) peerWorkingSummaryLocked() string {
-	if s := strings.TrimSpace(c.turnPreview); s != "" {
-		out, _ := truncatePeerPreview(s, 140)
-		return out
+	s := cmp.Or(strings.TrimSpace(c.turnPreview), strings.TrimSpace(c.preview))
+	if s == "" {
+		return ""
 	}
-	if s := strings.TrimSpace(c.preview); s != "" {
-		out, _ := truncatePeerPreview(s, 140)
-		return out
-	}
-	return ""
+	out, _ := truncatePeerPreview(s, sessionproto.MaxTurnPreviewRunes)
+	return out
 }
 
 func (c *Conversation) peerSummaryLocked() PeerConvSummary {
@@ -958,6 +931,30 @@ func (m *Manager) PeerSenderByHostKey(hostKey string) (PeerConvSummary, bool) {
 		if err == nil && v != nil {
 			return v.(PeerConvSummary), true
 		}
+	}
+	return PeerConvSummary{}, false
+}
+
+// PeerLookupActive 按会话号直接查核心内存中的活跃对话摘要（免遍历全部会话）。
+func (m *Manager) PeerLookupActive(sessionID string) (PeerConvSummary, bool) {
+	if sessionID == "" {
+		return PeerConvSummary{}, false
+	}
+	m.mu.Lock()
+	c := m.bySession[sessionID]
+	m.mu.Unlock()
+	if c == nil {
+		return PeerConvSummary{}, false
+	}
+	v, err := c.Call(func() (any, error) {
+		s := c.peerSummaryLocked()
+		if s.Delegated {
+			return nil, nil
+		}
+		return s, nil
+	})
+	if err == nil && v != nil {
+		return v.(PeerConvSummary), true
 	}
 	return PeerConvSummary{}, false
 }
@@ -1042,7 +1039,6 @@ func (m *Manager) fireIdleWatches(watches []peerIdleWatch) {
 					Harness: w.targetHarness,
 				},
 				IdempotencyKey:  "idle-notify:" + w.msgID + ":" + w.senderSession,
-				ReplyTo:         w.msgID,
 				FromAutoApprove: false,
 				FromHop:         0,
 				Text:            body,
@@ -1050,6 +1046,22 @@ func (m *Manager) fireIdleWatches(watches []peerIdleWatch) {
 			})
 		}(w)
 	}
+}
+
+func (m *Manager) registerIdleWatchForResult(sessionID, harness, title string, req PeerDeliveryRequest, res *PeerDeliveryResult) {
+	if !req.NotifyWhenIdle || res.Deduplicated || res.Status == PeerStatusBlockedElsewhere || res.Status == PeerStatusFailed {
+		return
+	}
+	res.IdleWatchRegistered = m.registerIdleWatch(peerIdleWatch{
+		msgID:         res.MsgID,
+		targetSession: sessionID,
+		targetHarness: cmp.Or(res.Harness, harness),
+		targetTitle:   cmp.Or(res.Title, title),
+		senderSession: req.From.Session,
+		senderHarness: req.From.Harness,
+		senderName:    req.From.Name,
+		sawActive:     res.Status == PeerStatusDelivered || res.Status == PeerStatusQueued || res.Status == PeerStatusSending,
+	})
 }
 
 // DeliverPeer 向指定本机会话投递一条跨对话消息；目标进程未运行且无客户端持有时不由核心自行拉起，改为写入台账排队等待用户打开后投递。
@@ -1107,70 +1119,23 @@ func (m *Manager) DeliverPeer(sessionID, harness, title string, req PeerDelivery
 					_ = m.deps.Store.PeerLedger.UpdateStatus(res.MsgID, PeerStatusUnverified, res.Detail)
 				}
 			}
-			if req.NotifyWhenIdle && !res.Deduplicated && res.Status != "blocked_elsewhere" && res.Status != PeerStatusFailed {
-				res.IdleWatchRegistered = m.registerIdleWatch(peerIdleWatch{
-					msgID:         res.MsgID,
-					targetSession: sessionID,
-					targetHarness: cmp.Or(res.Harness, harness),
-					targetTitle:   cmp.Or(res.Title, title),
-					senderSession: req.From.Session,
-					senderHarness: req.From.Harness,
-					senderName:    req.From.Name,
-					sawActive:     res.Status == PeerStatusDelivered || res.Status == PeerStatusQueued || res.Status == PeerStatusSending,
-				})
-			}
+			m.registerIdleWatchForResult(sessionID, harness, title, req, &res)
 			return res, nil
 		}
 		if !errors.Is(err, errClosed) {
 			return PeerDeliveryResult{}, err
 		}
 	}
-	body := strings.TrimSpace(req.Text)
-	if body == "" {
-		return PeerDeliveryResult{}, errors.New("消息内容不能为空")
+	req, body, err := normalizePeerRequest(sessionID, req)
+	if err != nil {
+		return PeerDeliveryResult{}, err
 	}
-	if req.From.Session != "" && req.From.Session == sessionID {
-		return PeerDeliveryResult{}, errors.New("不能向当前对话自身发送跨对话消息")
-	}
-	if req.From.MsgID == "" {
-		req.From.MsgID = newUUID()
-	}
-	if req.ReplyTo != "" && req.From.ReplyTo == "" {
-		req.From.ReplyTo = req.ReplyTo
-	}
-	req.From.IsZeta = true
-	if req.BusyMode == "" {
-		req.BusyMode = sessionproto.BusySendAfterTurn
-	}
-	entry, dedup, err := m.deps.Store.PeerLedger.EnqueuePending(sessionID, QueuedPeerMessage{
-		MsgID:           req.From.MsgID,
-		IdempotencyKey:  req.IdempotencyKey,
-		ReplyTo:         req.From.ReplyTo,
-		From:            req.From,
-		FromAutoApprove: req.FromAutoApprove,
-		FromHop:         req.FromHop,
-		Text:            body,
-		BusyMode:        req.BusyMode,
-		Status:          PeerStatusQueuedForOpen,
-		CreatedAt:       m.deps.now(),
-		ExpiresAt:       req.ExpiresAt,
-	})
+	entry, dedup, err := m.deps.Store.PeerLedger.EnqueuePending(sessionID, buildQueuedPeerMessage(req, body, PeerStatusQueuedForOpen, m.deps.now()))
 	if err != nil {
 		return PeerDeliveryResult{}, fmt.Errorf("failed to persist pending delivery queue: %w", err)
 	}
 	res := queuedForOpenResult(sessionID, harness, title, entry.MsgID)
 	res.Deduplicated = dedup
-	if req.NotifyWhenIdle && !dedup {
-		res.IdleWatchRegistered = m.registerIdleWatch(peerIdleWatch{
-			msgID:         entry.MsgID,
-			targetSession: sessionID,
-			targetHarness: harness,
-			targetTitle:   title,
-			senderSession: req.From.Session,
-			senderHarness: req.From.Harness,
-			senderName:    req.From.Name,
-			sawActive:     false,
-		})
-	}
+	m.registerIdleWatchForResult(sessionID, harness, title, req, &res)
 	return res, nil
 }

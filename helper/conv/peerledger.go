@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -17,16 +16,17 @@ import (
 const (
 	maxLedgerEntries = 2000
 
-	PeerStatusQueuedForOpen = "queued_for_open"
-	PeerStatusQueuedWaiting = "queued_waiting"
-	PeerStatusQueued        = "queued"
-	PeerStatusHeld          = "held_for_approval"
-	PeerStatusSending       = "sending"
-	PeerStatusDelivered     = "delivered"
-	PeerStatusUnverified    = "unverified"
-	PeerStatusRejected      = "rejected"
-	PeerStatusExpired       = "expired"
-	PeerStatusFailed        = "failed"
+	PeerStatusQueuedForOpen    = "queued_for_open"
+	PeerStatusQueuedWaiting    = "queued_waiting"
+	PeerStatusQueued           = "queued"
+	PeerStatusHeld             = "held_for_approval"
+	PeerStatusSending          = "sending"
+	PeerStatusDelivered        = "delivered"
+	PeerStatusBlockedElsewhere = "blocked_elsewhere"
+	PeerStatusUnverified       = "unverified"
+	PeerStatusRejected         = "rejected"
+	PeerStatusExpired          = "expired"
+	PeerStatusFailed           = "failed"
 )
 
 // PeerLedgerEntry 记录一条已登记的跨对话消息，用于历史防伪造还原、发信进程退出后的卡片跳转、幂等去重与投递状态核验。
@@ -48,7 +48,6 @@ type PeerLedgerEntry struct {
 type QueuedPeerMessage struct {
 	MsgID           string                    `json:"msg_id"`
 	IdempotencyKey  string                    `json:"idempotency_key,omitempty"`
-	ReplyTo         string                    `json:"reply_to,omitempty"`
 	From            sessionproto.PeerMeta     `json:"from"`
 	FromAutoApprove bool                      `json:"from_auto_approve,omitempty"`
 	FromHop         int                       `json:"from_hop,omitempty"`
@@ -184,6 +183,12 @@ func (l *PeerLedger) Record(e PeerLedgerEntry) error {
 	if e.IdempotencyKey != "" {
 		l.byIdem[e.IdempotencyKey] = e.MsgID
 	}
+	l.evictOverflowLocked()
+	l.mu.Unlock()
+	return l.persistAudit()
+}
+
+func (l *PeerLedger) evictOverflowLocked() {
 	for len(l.order) > maxLedgerEntries {
 		old := l.order[0]
 		l.order = l.order[1:]
@@ -194,8 +199,6 @@ func (l *PeerLedger) Record(e PeerLedgerEntry) error {
 			delete(l.entries, old)
 		}
 	}
-	l.mu.Unlock()
-	return l.persistAudit()
 }
 
 // UpdateStatus 更新已登记消息的状态与详情并落盘；消息不存在时忽略并返回 nil。
@@ -262,9 +265,6 @@ func (l *PeerLedger) EnqueuePending(targetSession string, q QueuedPeerMessage) (
 		q.CreatedAt = now
 	}
 	q.Status = status
-	if q.ReplyTo == "" {
-		q.ReplyTo = q.From.ReplyTo
-	}
 
 	l.mu.Lock()
 	if q.IdempotencyKey != "" {
@@ -275,20 +275,32 @@ func (l *PeerLedger) EnqueuePending(targetSession string, q QueuedPeerMessage) (
 			}
 		}
 	}
-	alreadyQueued := false
 	for _, item := range l.pending[targetSession] {
 		if item.MsgID == q.MsgID || (q.IdempotencyKey != "" && item.IdempotencyKey == q.IdempotencyKey) {
-			alreadyQueued = true
-			break
+			existing := l.entries[item.MsgID]
+			if existing.MsgID == "" {
+				existing = PeerLedgerEntry{
+					MsgID:          item.MsgID,
+					IdempotencyKey: item.IdempotencyKey,
+					ReplyTo:        item.From.ReplyTo,
+					FromSession:    item.From.Session,
+					FromHarness:    item.From.Harness,
+					FromName:       item.From.Name,
+					ToSession:      targetSession,
+					Hop:            item.FromHop + 1,
+					Status:         item.Status,
+					UpdatedAt:      item.CreatedAt,
+				}
+			}
+			l.mu.Unlock()
+			return existing, true, nil
 		}
 	}
-	if !alreadyQueued {
-		l.pending[targetSession] = append(l.pending[targetSession], q)
-	}
+	l.pending[targetSession] = append(l.pending[targetSession], q)
 	entry := PeerLedgerEntry{
 		MsgID:          q.MsgID,
 		IdempotencyKey: q.IdempotencyKey,
-		ReplyTo:        q.ReplyTo,
+		ReplyTo:        q.From.ReplyTo,
 		FromSession:    q.From.Session,
 		FromHarness:    q.From.Harness,
 		FromName:       q.From.Name,
@@ -304,14 +316,15 @@ func (l *PeerLedger) EnqueuePending(targetSession string, q QueuedPeerMessage) (
 	if q.IdempotencyKey != "" {
 		l.byIdem[q.IdempotencyKey] = q.MsgID
 	}
+	l.evictOverflowLocked()
 	l.mu.Unlock()
 
 	errQ := l.persistQueue()
 	errA := l.persistAudit()
 	if err := errors.Join(errQ, errA); err != nil {
-		return entry, alreadyQueued, err
+		return entry, false, err
 	}
-	return entry, alreadyQueued, nil
+	return entry, false, nil
 }
 
 // PeekPending 无破坏地读取某会话在投递队列中等待投递的消息快照（Peek→Deliver→Ack 第一阶段）。
@@ -332,11 +345,11 @@ func (l *PeerLedger) AckPending(sessionID, msgID string) error {
 	}
 	l.mu.Lock()
 	list := l.pending[sessionID]
-	next := slices.DeleteFunc(slices.Clone(list), func(q QueuedPeerMessage) bool { return q.MsgID == msgID })
-	if len(next) == len(list) {
+	if !slices.ContainsFunc(list, func(q QueuedPeerMessage) bool { return q.MsgID == msgID }) {
 		l.mu.Unlock()
 		return nil
 	}
+	next := slices.DeleteFunc(slices.Clone(list), func(q QueuedPeerMessage) bool { return q.MsgID == msgID })
 	if len(next) == 0 {
 		delete(l.pending, sessionID)
 	} else {
@@ -398,9 +411,6 @@ func (l *PeerLedger) persistAudit() error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(l.auditPath), 0o700); err != nil {
-		return err
-	}
 	return atomicfile.Write(l.auditPath, raw, 0o600)
 }
 
@@ -414,9 +424,6 @@ func (l *PeerLedger) persistQueue() error {
 	raw, err := json.Marshal(peerQueueFile{Pending: l.pending})
 	l.mu.RUnlock()
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(l.queuePath), 0o700); err != nil {
 		return err
 	}
 	return atomicfile.Write(l.queuePath, raw, 0o600)
