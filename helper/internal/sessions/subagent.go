@@ -24,37 +24,37 @@ func FindSubagent(e *harness.Env, toolUse, hint string, sessions []string) (harn
 	return harness.SubagentFound{}, false, nil
 }
 
-// ReadSubagent 是子代理查看页的一次增量读：找不到记录时 Missing 为 true；否则返回元数据、读到的位置与强类型事件。
-func ReadSubagent(e *harness.Env, req conv.SubagentRequest, chunk int) (conv.SubagentResult, error) {
-	if req.Offset < 0 || req.Line < 0 || req.ToolUse == "" {
-		return conv.SubagentResult{}, ErrReadArgs
-	}
-	var found harness.SubagentFound
+func locateSubagent(e *harness.Env, req conv.SubagentRequest) (harness.SubagentFound, bool, error) {
 	if req.DelegatedSession != "" {
-		if !fsutil.IsSessionID(req.DelegatedSession) || !fsutil.AllOf(req.Sessions, fsutil.IsSessionID) {
-			return conv.SubagentResult{}, ErrReadArgs
+		if !fsutil.IsSessionID(req.DelegatedSession) {
+			return harness.SubagentFound{}, false, ErrReadArgs
 		}
 		path := e.SessionFileFor(req.DelegatedHarness, req.DelegatedSession)
 		if path == "" {
-			return conv.SubagentResult{Missing: true}, nil
+			return harness.SubagentFound{}, false, nil
 		}
-		found = harness.SubagentFound{
+		return harness.SubagentFound{
 			Path: path,
 			Meta: conv.SubagentMeta{AgentID: req.ToolUse},
-		}
-	} else {
-		if len(req.Sessions) == 0 || !fsutil.AllOf(req.Sessions, fsutil.IsSessionID) {
-			return conv.SubagentResult{}, ErrReadArgs
-		}
-		var ok bool
-		var err error
-		found, ok, err = FindSubagent(e, req.ToolUse, req.AgentID, req.Sessions)
-		if err != nil {
-			return conv.SubagentResult{}, err
-		}
-		if !ok {
-			return conv.SubagentResult{Missing: true}, nil
-		}
+		}, true, nil
+	}
+	if len(req.Sessions) == 0 {
+		return harness.SubagentFound{}, false, ErrReadArgs
+	}
+	return FindSubagent(e, req.ToolUse, req.AgentID, req.Sessions)
+}
+
+// ReadSubagent 是子代理查看页的一次增量读：找不到记录时 Missing 为 true；否则返回元数据、读到的位置与强类型事件。
+func ReadSubagent(e *harness.Env, req conv.SubagentRequest, chunk int) (conv.SubagentResult, error) {
+	if req.Offset < 0 || req.Line < 0 || req.ToolUse == "" || !fsutil.AllOf(req.Sessions, fsutil.IsSessionID) {
+		return conv.SubagentResult{}, ErrReadArgs
+	}
+	found, ok, err := locateSubagent(e, req)
+	if err != nil {
+		return conv.SubagentResult{}, err
+	}
+	if !ok {
+		return conv.SubagentResult{Missing: true}, nil
 	}
 	fi, err := os.Stat(found.Path)
 	if err != nil {

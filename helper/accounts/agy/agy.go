@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -407,14 +406,9 @@ func scanAgyProcs(home string) []accounts.Proc {
 
 func scanAgyBridgeAndServerProcs(home string, seen, skipped map[int]bool) (bridges []accounts.Proc, sharedPIDs []int) {
 	cleanHome := filepath.Clean(home)
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil, nil
-	}
 	self := os.Getpid()
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid <= 1 || pid == self || seen[pid] {
+	for _, pid := range fsutil.ProcIDs() {
+		if pid <= 1 || pid == self || seen[pid] {
 			continue
 		}
 		if _, state, ok := accounts.ReadProcStat(pid); !ok || state == 'Z' {

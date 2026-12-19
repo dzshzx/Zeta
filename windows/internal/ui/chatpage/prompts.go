@@ -125,6 +125,7 @@ func (f *promptForm) sync(pr prompt.Prompt) {
 	}
 }
 
+// blockingPrompt 仅检查主对话自身待确认请求（跨工具委派代理审批走 EffectivePrompts 展示，不锁死主对话输入栏）。
 func (p *chatPane) blockingPrompt() bool {
 	return len(p.state.Prompts) > 0 && !p.state.Prompts[0].AsyncQuestion
 }
@@ -186,11 +187,8 @@ func (p *chatPane) restoreAnswers(old promptForm) {
 }
 
 func (p *chatPane) activePrompt() (prompt.Prompt, bool) {
-	if len(p.state.Prompts) > 0 {
-		return p.state.Prompts[0], true
-	}
-	if len(p.state.DelegatedPrompts) > 0 {
-		return p.state.DelegatedPrompts[0], true
+	if eff := p.state.EffectivePrompts(); len(eff) > 0 {
+		return eff[0], true
 	}
 	return prompt.Prompt{}, false
 }

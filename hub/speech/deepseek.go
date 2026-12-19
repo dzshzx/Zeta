@@ -3,10 +3,7 @@ package speech
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"io"
 	"mime/multipart"
-	"net/http"
 	"net/textproto"
 	"net/url"
 	"strings"
@@ -39,63 +36,13 @@ func deepseekURL(raw string) string {
 
 // runDeepSeek 攒齐整段录音，编成 Ogg Opus 后一次传上去。该接口没有中间结果，单次最多 120 秒。
 func runDeepSeek(ctx context.Context, s *Session, cfg Config) error {
-	var audio []byte
-	for {
-		pcm, last, err := s.take(ctx)
+	return runBatchUpload(ctx, s, cfg, deepseekURL(cfg.URL), true, func(audio []byte) ([]byte, string, error) {
+		encoded, err := encodeOggOpus(audio)
 		if err != nil {
-			return err
+			return nil, "", err
 		}
-		audio = append(audio, pcm...)
-		if last {
-			break
-		}
-	}
-	if len(audio) < audioBytes(time.Second)/5 {
-		return nil
-	}
-	encoded, err := encodeOggOpus(audio)
-	if err != nil {
-		return err
-	}
-	body, kind, err := deepseekForm(encoded)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, deepseekURL(cfg.URL), bytes.NewReader(body))
-	if err != nil {
-		return describe(err)
-	}
-	req.Header.Set("Content-Type", kind)
-	req.Header.Set("Authorization", "Bearer "+cfg.Key)
-	resp, err := uploader.Do(req)
-	if err != nil {
-		return describe(err)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxReply))
-	if err != nil {
-		return describe(err)
-	}
-	var reply struct {
-		Text    string `json:"text"`
-		Message string `json:"message"`
-		Error   struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	parsed := json.Unmarshal(raw, &reply) == nil
-	if resp.StatusCode != http.StatusOK || !parsed {
-		detail := reply.Error.Message
-		if detail == "" {
-			detail = reply.Message
-		}
-		if detail == "" {
-			detail = resp.Status
-		}
-		return refused(resp.StatusCode, detail, cfg.Key)
-	}
-	s.sentence(strings.TrimSpace(reply.Text), true)
-	return nil
+		return deepseekForm(encoded)
+	})
 }
 
 func deepseekForm(oggData []byte) (body []byte, contentType string, err error) {

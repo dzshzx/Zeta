@@ -380,7 +380,7 @@ func TestDelegationScenario3CancelSuccessRaceAndFollowup(t *testing.T) {
 	}
 
 	// 验证跨工具执行树投影包含 taskA 与 taskB，且按需消息全文可读
-	snap := m.delegatedAgentTreeSnapshot(parentSid, true)
+	snap := delegatedAgentTreeSnapshotFromStore(m.delegationsStore(), parentSid, true)
 	if snap == nil || len(snap.Nodes) != 2 {
 		t.Fatalf("跨工具执行树应投影 2 个委派节点，实际: %+v", snap)
 	}
@@ -695,7 +695,7 @@ func TestDelegationSixDirectionsEndToEnd(t *testing.T) {
 			}
 
 			// 验证跨工具执行树节点
-			tree := m.delegatedAgentTreeSnapshot(parentSid, true)
+			tree := delegatedAgentTreeSnapshotFromStore(m.delegationsStore(), parentSid, true)
 			if tree == nil || len(tree.Nodes) != 1 || tree.Nodes[0].Harness != childH || !tree.Nodes[0].Delegated || tree.Nodes[0].Round != 2 {
 				t.Fatalf("执行树投影异常: %+v", tree)
 			}

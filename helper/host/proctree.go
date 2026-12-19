@@ -2,9 +2,7 @@ package host
 
 import (
 	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -153,11 +151,6 @@ func excludedPIDs(procs map[int]procLink, self, root int) map[int]bool {
 	return excluded
 }
 
-// agyServerLock 是 agy 共享 server 持有的锁文件路径的结尾。不知道是谁的家目录，只比最后两段：agy 数据目录可能是指向
-// 别的名字的符号链接，fd 目标是解析后的路径。按锁认也认得出命令行不是 agy server 的远程控制常驻进程；
-// server 刚起、还没拿到锁的那一会儿认不出。
-const agyServerLock = "/" + harnessdef.AgyServerLock
-
 // excludeSharedServices 把工具自管的常驻服务和它们的子孙（替各个对话执行的命令）加进 excluded，返回是否命中了常驻服务。
 // 服务自成会话或进程组时，同一会话、进程组里的也算：它替对话起的后台命令在中间那层退出、被收养后断了父子链，还在这里面。
 // 服务不是会话首进程、也不是组长时，这种被收养的命令和托管的后代分不出来，照旧算后代。
@@ -194,18 +187,13 @@ func excludeSharedServices(procs map[int]procLink, excluded map[int]bool) bool {
 	return true
 }
 
-// isSharedService 报告 pid 是不是 agy 的共享 server（命令名是 agy、持有 agyServerLock）或 Codex 的常驻后台服务。
+// isSharedService 报告 pid 是不是 agy 的共享 server（命令名是 agy、持有 AgyServerLock）或 Codex 的常驻后台服务。
 func isSharedService(pid int) bool {
 	argv := fsutil.ProcCmdline(pid)
 	if harnessdef.IsCodexManagedDaemonCmdline(argv) {
 		return true
 	}
-	if len(argv) == 0 || filepath.Base(argv[0]) != "agy" {
-		return false
-	}
-	return slices.ContainsFunc(fsutil.ProcFDTargets(pid), func(target string) bool {
-		return strings.HasSuffix(fsutil.TrimDeletedPath(target), agyServerLock)
-	})
+	return len(argv) > 0 && harnessdef.IsAgySharedServerLockHolder(argv, fsutil.ProcFDTargets(pid))
 }
 
 func hostedSeeds(procs map[int]procLink, excluded map[int]bool, mark string, root int, rootStart string) map[int]bool {

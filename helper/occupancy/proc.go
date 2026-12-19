@@ -44,22 +44,7 @@ type osProc struct{}
 
 func (osProc) SelfPID() int { return os.Getpid() }
 
-func (osProc) PIDs() []int {
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil
-	}
-	pids := make([]int, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		if pid, err := strconv.Atoi(e.Name()); err == nil && pid > 0 {
-			pids = append(pids, pid)
-		}
-	}
-	return pids
-}
+func (osProc) PIDs() []int { return fsutil.ProcIDs() }
 
 func (osProc) Stat(pid int) (procStatInfo, bool) {
 	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
@@ -132,7 +117,7 @@ func (osProc) Envs(pid int, keys ...string) map[string]string {
 		want[k] = struct{}{}
 	}
 	out := make(map[string]string, len(keys))
-	for _, item := range bytes.Split(data, []byte{0}) {
+	for item := range bytes.SplitSeq(data, []byte{0}) {
 		k, v, ok := bytes.Cut(item, []byte{'='})
 		if !ok {
 			continue

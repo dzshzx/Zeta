@@ -1,18 +1,14 @@
 package conv
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -108,16 +104,10 @@ func clampDelegationTimeout(sec int) time.Duration {
 }
 
 func normalizeTargetHarness(raw string) (string, error) {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case sessionproto.HarnessClaude, "claude-code":
-		return sessionproto.HarnessClaude, nil
-	case sessionproto.HarnessCodex:
-		return sessionproto.HarnessCodex, nil
-	case sessionproto.HarnessAgy, "antigravity":
-		return sessionproto.HarnessAgy, nil
-	default:
-		return "", fmt.Errorf("unsupported target_harness %q (allowed: claude, codex, agy)", raw)
+	if parsed, ok := sessionproto.ParseHarness(raw); ok {
+		return parsed, nil
 	}
+	return "", fmt.Errorf("unsupported target_harness %q (allowed: claude, codex, agy)", raw)
 }
 
 func formatDelegatedTaskPrompt(task string, materials []string) string {
@@ -215,30 +205,7 @@ func (m *Manager) ensureAgyReadOnlySettings() error {
 		// 纯内存/无 HOME 单测环境跳过磁盘配置写入
 		return nil
 	}
-	origPath := agycfg.SettingsPath(home)
-	roPath := filepath.Join(filepath.Dir(origPath), delegationAgyROCliDir, "settings.json")
-	cfg := map[string]any{
-		"toolPermission": "ask",
-	}
-	// 仅保留模型与中转提供方（若存在），绝不拷贝 always-proceed 或自动放行字段
-	if raw, err := os.ReadFile(origPath); err == nil {
-		var orig map[string]any
-		if json.Unmarshal(raw, &orig) == nil {
-			for _, k := range []string{"model", "modelProvider", "geminiApiKey", "baseUrl"} {
-				if v, ok := orig[k]; ok {
-					cfg[k] = v
-				}
-			}
-		}
-	}
-	encoded, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	if existing, err := os.ReadFile(roPath); err == nil && bytes.Equal(existing, encoded) {
-		return nil
-	}
-	return atomicfile.Write(roPath, encoded, 0o600)
+	return agycfg.EnsureReadOnlySettings(home, delegationAgyROCliDir)
 }
 
 // DelegateTask 由父会话派发一个单层只读跨工具委派子会话；先落盘保存任务号与去重键，再启动独立子会话并立即返回。
@@ -381,14 +348,7 @@ func (m *Manager) spawnDelegatedConversation(task DelegationTask) (*Conversation
 	return c, nil
 }
 
-func (m *Manager) startDelegatedRound(
-	taskID, parentSession, model string,
-	child *Conversation,
-	round, generation int,
-	profile delegatedLaunchProfile,
-	promptBody string,
-	timeout time.Duration,
-) (DelegationTask, error) {
+func (m *Manager) registerActiveDelegation(taskID, parentSession string, child *Conversation, round, generation int, timeout time.Duration, checkReleased bool) (*activeDelegation, error) {
 	ad := &activeDelegation{
 		taskID:        taskID,
 		parentSession: parentSession,
@@ -396,12 +356,10 @@ func (m *Manager) startDelegatedRound(
 		round:         round,
 		generation:    generation,
 	}
-
-	// 先在 m.delegMu 保护下核验未交班并登记 activeDelegations，再挂单一定时器（避免极短超时先于登记触发或交班后泄漏）
 	m.delegMu.Lock()
-	if m.isReleased() {
-		m.delegMu.Unlock()
-		return DelegationTask{}, errClosed
+	defer m.delegMu.Unlock()
+	if checkReleased && m.isReleased() {
+		return nil, errClosed
 	}
 	if m.activeDelegations == nil {
 		m.activeDelegations = map[string]*activeDelegation{}
@@ -413,13 +371,28 @@ func (m *Manager) startDelegatedRound(
 	ad.timer = time.AfterFunc(timeout, func() {
 		m.settleDelegatedRound(taskID, round, generation, DelegationExecFailed, "", fmt.Sprintf("delegated task exceeded %s timeout budget", timeout), 0)
 	})
-	m.delegMu.Unlock()
+	return ad, nil
+}
+
+func (m *Manager) startDelegatedRound(
+	taskID, parentSession, model string,
+	child *Conversation,
+	round, generation int,
+	profile delegatedLaunchProfile,
+	promptBody string,
+	timeout time.Duration,
+) (DelegationTask, error) {
+	// 先在 m.delegMu 保护下核验未交班并登记 activeDelegations，再挂单一定时器（避免极短超时先于登记触发或交班后泄漏）
+	ad, err := m.registerActiveDelegation(taskID, parentSession, child, round, generation, timeout, true)
+	if err != nil {
+		return DelegationTask{}, err
+	}
 
 	var (
 		hostKey, childSid string
 		claimed           bool
 	)
-	_, err := child.Call(func() (any, error) {
+	_, err = child.Call(func() (any, error) {
 		// 严格要求目标对话归属本委派任务且无人工持有者（拒绝复用未隔离的普通空闲会话）
 		if child.delegatedTaskID != taskID || len(child.holders) > 0 {
 			return nil, errors.New("delegated child conversation is held by another session")
@@ -1080,26 +1053,7 @@ func (m *Manager) adoptDelegatedTasks(hosted []Hosted) {
 			m.mu.Unlock()
 		}
 
-		ad := &activeDelegation{
-			taskID:        task.TaskID,
-			parentSession: task.ParentSession,
-			childConv:     c,
-			round:         task.CurrentRound,
-			generation:    task.Generation,
-		}
-		m.delegMu.Lock()
-		if m.activeDelegations == nil {
-			m.activeDelegations = map[string]*activeDelegation{}
-		}
-		if prev := m.activeDelegations[task.TaskID]; prev != nil && prev.timer != nil {
-			prev.timer.Stop()
-		}
-		m.activeDelegations[task.TaskID] = ad
-		taskID, round, gen := task.TaskID, task.CurrentRound, task.Generation
-		ad.timer = time.AfterFunc(remaining, func() {
-			m.settleDelegatedRound(taskID, round, gen, DelegationExecFailed, "", fmt.Sprintf("delegated task exceeded %s timeout budget", remaining), 0)
-		})
-		m.delegMu.Unlock()
+		_, _ = m.registerActiveDelegation(task.TaskID, task.ParentSession, c, task.CurrentRound, task.Generation, remaining, false)
 
 		_, _ = c.Call(func() (any, error) {
 			c.delegatedTaskID = task.TaskID
@@ -1149,6 +1103,11 @@ func (m *Manager) refreshParentAgentTree(parentSession string) {
 
 const delegatedNodePrefix = "delegation:"
 
+func isDelegatedNodeID(id string) bool {
+	taskID, ok := strings.CutPrefix(id, delegatedNodePrefix)
+	return ok && taskID != ""
+}
+
 type delegatedSubagentTarget struct {
 	harness string
 	session string
@@ -1196,14 +1155,7 @@ func (c *Conversation) lookupDelegatedSubagent(nodeID string) (delegatedSubagent
 	}, true
 }
 
-// delegatedAgentTreeSnapshot 将归属 parentSession 的跨工具委派子任务投影为标准 AgentTreeSnapshot 节点与消息。
-func (m *Manager) delegatedAgentTreeSnapshot(parentSession string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
-	if m == nil {
-		return nil
-	}
-	return delegatedAgentTreeSnapshotFromStore(m.delegationsStore(), parentSession, includeMessages)
-}
-
+// delegatedAgentTreeSnapshotFromStore 将归属 parentSession 的跨工具委派子任务投影为标准 AgentTreeSnapshot 节点与消息。
 func delegatedAgentTreeSnapshotFromStore(store *DelegationStore, parentSession string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
 	if store == nil || parentSession == "" {
 		return nil

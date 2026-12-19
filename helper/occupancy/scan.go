@@ -83,13 +83,13 @@ func (m *Manager) parseClaudeRegistration(path string, opts ScanOptions) (Holder
 		PID:             pid,
 		Start:           st.Start,
 		Session:         session,
-		Name:            asString(info["name"]),
-		MessagingSocket: asString(info["messagingSocketPath"]),
+		Name:            fsutil.AsString(info["name"]),
+		MessagingSocket: fsutil.AsString(info["messagingSocketPath"]),
 		PeerProtocol:    peerProto,
-		Status:          asString(info["status"]),
-		WaitingFor:      asString(info["waitingFor"]),
+		Status:          fsutil.AsString(info["status"]),
+		WaitingFor:      fsutil.AsString(info["waitingFor"]),
 		HostDir:         hostDir,
-		Entrypoint:      asString(info["entrypoint"]),
+		Entrypoint:      fsutil.AsString(info["entrypoint"]),
 		Harness:         sessionproto.HarnessClaude,
 		OwnHost:         m.isOwnHost(hostDir),
 		Delegated:       delegated,
@@ -320,11 +320,7 @@ func (m *Manager) scanCodexPID(pid int, loadCmd func() ([]string, bool), loadFDs
 //
 // 锁文件已删掉的（fd 目标带 " (deleted)"）不算：别的进程在原路径新建的锁是另一个文件，Codex 不会因此拒绝恢复。
 func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool, loadFDs func() []string, codexPrefix func() string, loadHosts func() []HostedProcess) []Holder {
-	targets := loadFDs()
-	if slices.ContainsFunc(targets, func(target string) bool { return strings.HasSuffix(target, fsutil.DeletedProcSuffix) }) {
-		targets = slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return strings.HasSuffix(target, fsutil.DeletedProcSuffix) })
-	}
-	ids := fsutil.IDsIn(targets, codexPrefix(), ".lock", codexstore.IsSessionID)
+	ids := fsutil.LiveIDsIn(loadFDs(), codexPrefix(), ".lock", codexstore.IsSessionID)
 	if len(ids) == 0 {
 		return nil
 	}
@@ -602,9 +598,4 @@ func plainText(v any) string {
 	default:
 		return ""
 	}
-}
-
-func asString(v any) string {
-	s, _ := v.(string)
-	return s
 }

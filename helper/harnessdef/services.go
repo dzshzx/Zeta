@@ -12,6 +12,18 @@ import (
 // AgyServerLock 是 agy 共享 server 持有的锁文件在 agy 数据目录（~/.gemini/antigravity-cli）下的位置。
 const AgyServerLock = "daemon/cli-server.lock"
 
+const agyServerLockSuffix = "/" + AgyServerLock
+
+// IsAgySharedServerLockHolder 判断命令名为 agy 的进程是否持有 agy 共享 server 锁后缀（用于不知道家目录时的进程树排除）。
+func IsAgySharedServerLockHolder(argv, targets []string) bool {
+	if len(argv) == 0 || filepath.Base(argv[0]) != "agy" {
+		return false
+	}
+	return slices.ContainsFunc(targets, func(target string) bool {
+		return strings.HasSuffix(strings.TrimSuffix(target, " (deleted)"), agyServerLockSuffix)
+	})
+}
+
 // codexGlobalValueFlags 是 codex 子命令前可出现且值可写成下一个参数的全局选项。
 var codexGlobalValueFlags = map[string]bool{
 	"-c": true, "--config": true,

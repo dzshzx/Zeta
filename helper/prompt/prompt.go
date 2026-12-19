@@ -10,7 +10,10 @@
 package prompt
 
 import (
+	"bytes"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -109,6 +112,77 @@ type Prompt struct {
 
 // IsDelegated 报告该请求是否来自跨工具委派子会话的代理审批（双端通知不得提供快捷同意/拒绝按钮）。
 func (p *Prompt) IsDelegated() bool { return p != nil && p.DelegatedTaskID != "" }
+
+// Clone 返回 Prompt 的深拷贝，不经 JSON 反射编解码。
+func (p *Prompt) Clone() *Prompt {
+	if p == nil {
+		return nil
+	}
+	cp := *p
+	cp.Input = bytes.Clone(p.Input)
+	if p.Questions != nil {
+		cp.Questions = make([]Question, len(p.Questions))
+		for i, q := range p.Questions {
+			qc := q
+			if q.Options != nil {
+				qc.Options = make([]Option, len(q.Options))
+				for j, opt := range q.Options {
+					oc := opt
+					if opt.Preview != nil {
+						pv := *opt.Preview
+						oc.Preview = &pv
+					}
+					qc.Options[j] = oc
+				}
+			}
+			cp.Questions[i] = qc
+		}
+	}
+	if p.Suggestions != nil {
+		cp.Suggestions = make([]json.RawMessage, len(p.Suggestions))
+		for i, s := range p.Suggestions {
+			cp.Suggestions[i] = bytes.Clone(s)
+		}
+	}
+	cp.SuggestionLines = slices.Clone(p.SuggestionLines)
+	if p.SuggestionMsgs != nil {
+		cp.SuggestionMsgs = make([]locales.Msg, len(p.SuggestionMsgs))
+		for i, m := range p.SuggestionMsgs {
+			mc := m
+			mc.Args = maps.Clone(m.Args)
+			cp.SuggestionMsgs[i] = mc
+		}
+	}
+	cp.Look.TitleArgs = maps.Clone(p.Look.TitleArgs)
+	cp.Look.PhoneArgs = maps.Clone(p.Look.PhoneArgs)
+	if p.Fields != nil {
+		cp.Fields = make([]Field, len(p.Fields))
+		for i, f := range p.Fields {
+			fc := f
+			fc.Choices = slices.Clone(f.Choices)
+			fc.Default = slices.Clone(f.Default)
+			if f.Min != nil {
+				v := *f.Min
+				fc.Min = &v
+			}
+			if f.Max != nil {
+				v := *f.Max
+				fc.Max = &v
+			}
+			if f.MinLength != nil {
+				v := *f.MinLength
+				fc.MinLength = &v
+			}
+			if f.MaxLength != nil {
+				v := *f.MaxLength
+				fc.MaxLength = &v
+			}
+			cp.Fields[i] = fc
+		}
+	}
+	cp.NoticeArgs = maps.Clone(p.NoticeArgs)
+	return &cp
+}
 
 // Question 是 AskUserQuestion 的一个问题。
 type Question struct {

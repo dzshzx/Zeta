@@ -46,6 +46,7 @@ func encodeOggOpus(pcm []byte) ([]byte, error) {
 	}
 
 	var buf bytes.Buffer
+	buf.Grow(max(len(pcm)/8, 1024))
 	writer, err := ogg.NewWriterWithConfig(&buf, ogg.WriterConfig{
 		SampleRate: SampleRate,
 		Channels:   1,

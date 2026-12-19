@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 const (
@@ -156,7 +157,7 @@ func delegationIdemKey(parentSession, key string) string {
 }
 
 func validDelegationTaskID(taskID string) bool {
-	return taskID != "" && taskID != "." && taskID != ".." && !strings.ContainsAny(taskID, `/\`) && !strings.ContainsRune(taskID, 0)
+	return fsutil.IsSafePathSegment(taskID)
 }
 
 func cloneDelegationTask(t DelegationTask) DelegationTask {
@@ -168,7 +169,7 @@ func (s *DelegationStore) marshalLocked() ([]byte, error) {
 	disk := delegationStoreFile{Tasks: make([]DelegationTask, 0, len(s.order))}
 	for _, id := range s.order {
 		if t, ok := s.tasks[id]; ok {
-			disk.Tasks = append(disk.Tasks, cloneDelegationTask(t))
+			disk.Tasks = append(disk.Tasks, t)
 		}
 	}
 	return json.Marshal(disk)

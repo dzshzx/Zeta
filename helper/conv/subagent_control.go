@@ -59,7 +59,7 @@ func (c *Conversation) controlSubagent(id, operation, text string) <-chan answer
 	if target == "" || target == c.session {
 		return fail(locales.Err("errSubagentNotInTree"))
 	}
-	if strings.HasPrefix(target, delegatedNodePrefix) {
+	if isDelegatedNodeID(target) {
 		if operation == "query" {
 			out <- answer{v: sessionproto.SubagentControls{}}
 			return out

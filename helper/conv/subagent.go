@@ -526,7 +526,7 @@ func (s *subagentObserver) resolveTreeOrSwarmDescendant(toolUseID string) (resol
 				treeNode: &node,
 			}, nil
 		}
-		if strings.HasPrefix(toolUseID, delegatedNodePrefix) {
+		if isDelegatedNodeID(toolUseID) {
 			return resolvedDescendant{}, locales.Err("errSubagentNotInTree")
 		}
 		return resolvedDescendant{callID: toolUseID}, nil
@@ -837,7 +837,7 @@ func isDelegatedLog(l *subagentLog) bool {
 	if l == nil {
 		return false
 	}
-	return (l.treeNode != nil && l.treeNode.Delegated) || strings.HasPrefix(cmp.Or(l.callID, l.key), delegatedNodePrefix)
+	return (l.treeNode != nil && l.treeNode.Delegated) || isDelegatedNodeID(cmp.Or(l.callID, l.key))
 }
 
 func (s *subagentObserver) read(l *subagentLog) {
@@ -888,14 +888,13 @@ func (s *subagentObserver) read(l *subagentLog) {
 }
 
 func (s *subagentObserver) readDelegated(l *subagentLog, nodeID, fallbackCwd string) {
-	if s.host.lookupDelegated == nil {
-		l.t.more = false
-		l.failure = locales.Err("errSubagentNotInTree").Error()
-		s.publish(l)
-		s.schedule(l)
-		return
+	var (
+		target delegatedSubagentTarget
+		ok     bool
+	)
+	if s.host.lookupDelegated != nil {
+		target, ok = s.host.lookupDelegated(nodeID)
 	}
-	target, ok := s.host.lookupDelegated(nodeID)
 	if !ok {
 		l.t.more = false
 		l.failure = locales.Err("errSubagentNotInTree").Error()

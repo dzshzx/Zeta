@@ -268,7 +268,7 @@ func (a *Page) Sync() {
 		p.turnChanges = nil
 	}
 	p.itemSeq, p.turnSeq, p.synced = u.ItemSeq, u.TurnSeq, true
-	if p.state.Busy != u.State.Busy || p.state.LastActivity != u.State.LastActivity || len(p.state.Prompts) != len(u.State.Prompts) || len(p.state.DelegatedPrompts) != len(u.State.DelegatedPrompts) {
+	if p.state.Busy != u.State.Busy || p.state.LastActivity != u.State.LastActivity || len(p.state.EffectivePrompts()) != len(u.State.EffectivePrompts()) {
 		p.waitSince = time.Time{}
 	}
 	p.state, p.connected = u.State, u.Connected

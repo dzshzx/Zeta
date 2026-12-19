@@ -2,6 +2,7 @@ package speech
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -34,6 +35,19 @@ func transcriptionURL(base string) string {
 
 // runOpenAI 攒齐整段录音，说完后一次传上去。这类接口没有中间结果。
 func runOpenAI(ctx context.Context, s *Session, cfg Config) error {
+	return runBatchUpload(ctx, s, cfg, transcriptionURL(cfg.URL), false, func(audio []byte) ([]byte, string, error) {
+		return transcriptionForm(audio, cfg)
+	})
+}
+
+func runBatchUpload(
+	ctx context.Context,
+	s *Session,
+	cfg Config,
+	targetURL string,
+	allowTopMessage bool,
+	buildForm func(pcm []byte) (body []byte, contentType string, err error),
+) error {
 	var audio []byte
 	for {
 		pcm, last, err := s.take(ctx)
@@ -48,11 +62,11 @@ func runOpenAI(ctx context.Context, s *Session, cfg Config) error {
 	if len(audio) < audioBytes(time.Second)/5 {
 		return nil
 	}
-	body, kind, err := transcriptionForm(audio, cfg)
+	body, kind, err := buildForm(audio)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, transcriptionURL(cfg.URL), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
 		return describe(err)
 	}
@@ -70,18 +84,19 @@ func runOpenAI(ctx context.Context, s *Session, cfg Config) error {
 		return describe(err)
 	}
 	var reply struct {
-		Text  string `json:"text"`
-		Error struct {
+		Text    string `json:"text"`
+		Message string `json:"message"`
+		Error   struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
 	parsed := json.Unmarshal(raw, &reply) == nil
 	if resp.StatusCode != http.StatusOK || !parsed {
-		detail := reply.Error.Message
-		if detail == "" {
-			detail = resp.Status
+		topMsg := ""
+		if allowTopMessage {
+			topMsg = reply.Message
 		}
-		return refused(resp.StatusCode, detail, cfg.Key)
+		return refused(resp.StatusCode, cmp.Or(reply.Error.Message, topMsg, resp.Status), cfg.Key)
 	}
 	s.sentence(strings.TrimSpace(reply.Text), true)
 	return nil

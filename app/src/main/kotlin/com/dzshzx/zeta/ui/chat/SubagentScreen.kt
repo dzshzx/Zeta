@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.ChatItem
-import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
@@ -45,7 +43,6 @@ import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AgentAvatar
 import com.dzshzx.zeta.ui.components.LocalConversations
-import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
@@ -93,7 +90,6 @@ fun SubagentScreen(
     onOpenConversation: ((String) -> Unit)? = null,
 ) {
     val conversations = LocalConversations.current
-    val deviceSettings = LocalDeviceSettings.current
     val conversation = conversations.liveConversations.firstOrNull { it.key == conversationKey }
     if (conversation == null) {
         UnavailablePage(Strings.chatSubagent(), Strings.chatChatClosed(), onBack)
@@ -109,10 +105,6 @@ fun SubagentScreen(
         onDispose { conversation.clearSubagent(toolUseId) }
     }
     var nested by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(conversation.backend, conversation.harness) {
-        deviceSettings.ensureModelChoices(conversation.backend, conversation.harness)
-    }
-    val models = deviceSettings.modelChoices(conversation.backend, conversation.harness)
     val context = LocalContext.current
     val log = whileStarted { conversation.subagentListView(toolUseId) } ?: ConvSubagent(toolUseId)
     // 聊天步骤传调用 ID，执行树传代理 ID。拿到记录后用规范 ID 找回同一行的名字、头像与计时。
@@ -164,12 +156,6 @@ fun SubagentScreen(
                 onBack,
                 onOpenSubagent = { nested = it },
                 root = root,
-                modelName =
-                    if (Harnesses.desc(conversation.harness).caps.subagentRawModel) {
-                        { it }
-                    } else {
-                        models::idName
-                    },
                 onRetry = {
                     conversation.clearSubagent(toolUseId)
                     conversation.watchSubagent(toolUseId, false)
@@ -222,7 +208,6 @@ fun SubagentPage(
     onOpenSubagent: ((String) -> Unit)? = null,
     task: SubagentTask? = null,
     owner: SubagentOwner? = null,
-    modelName: (String) -> String = { it },
     onRetry: (() -> Unit)? = null,
     liveThinking: ((String, ThinkingStep) -> ThinkingStep)? = null,
     liveItemText: ((Int, ChatItem) -> String)? = null,
@@ -237,7 +222,7 @@ fun SubagentPage(
             ?: task?.task?.let(TaskLabels::title)
             ?: log.meta?.agentType?.takeIf { it.isNotBlank() }
             ?: Strings.chatSubagent()
-    val model = log.modelName.ifBlank { log.meta?.model?.let(modelName).orEmpty() }
+    val model = log.modelName.ifBlank { log.meta?.model.orEmpty() }
     val effort = effortLabel(log.meta?.effort).orEmpty()
     val listState = rememberLazyListState()
     val markdownCache = remember { StreamingMarkdownStateCache() }

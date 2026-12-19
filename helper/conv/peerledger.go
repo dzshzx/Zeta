@@ -479,7 +479,7 @@ func (l *PeerLedger) AckPending(sessionID, msgID string) error {
 		l.mu.Unlock()
 		return nil
 	}
-	prev := slices.Clone(list)
+	prev := list
 	next := slices.DeleteFunc(slices.Clone(list), func(q QueuedPeerMessage) bool { return q.MsgID == msgID })
 	if len(next) == 0 {
 		delete(l.pending, sessionID)

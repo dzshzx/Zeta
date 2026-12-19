@@ -2,7 +2,6 @@ package conv
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -25,25 +24,8 @@ func makeProxyReqID(taskID string, round int, origReqID string) string {
 	return fmt.Sprintf("del:%s:r%d:%s", taskID, round, origReqID)
 }
 
-func deepClonePrompt(src *prompt.Prompt) *prompt.Prompt {
-	if src == nil {
-		return nil
-	}
-	raw, err := json.Marshal(src)
-	if err != nil {
-		cp := *src
-		return &cp
-	}
-	var cp prompt.Prompt
-	if err := json.Unmarshal(raw, &cp); err != nil {
-		fallback := *src
-		return &fallback
-	}
-	return &cp
-}
-
 func clonePromptForProxy(src *prompt.Prompt, proxyReqID, taskID, harness, session, title string, round int) *prompt.Prompt {
-	cp := deepClonePrompt(src)
+	cp := src.Clone()
 	if cp == nil {
 		return nil
 	}
@@ -70,25 +52,20 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 		return
 	}
 	t, ok := m.delegationsStore().Get(taskID)
-	if !ok || t.CurrentRound != round || t.Generation != generation || !t.IsActive() {
+	if !ok || !t.MatchesRound(round, generation) || !t.IsActive() {
 		return
 	}
 	childTitle := cmp.Or(t.Title, t.ChildHarness)
 	childHarness := t.ChildHarness
 	childSession := t.ChildSession
 
-	m.proxyMu.Lock()
-	if m.proxyByReqID == nil {
-		m.proxyByReqID = map[string]*proxyApprovalEntry{}
-	}
-	wantIDs := make(map[string]bool, len(childPrompts))
+	prepared := make(map[string]*proxyApprovalEntry, len(childPrompts))
 	for _, p := range childPrompts {
 		if p == nil || p.Kind == prompt.KindPeerHold {
 			continue
 		}
 		pid := makeProxyReqID(taskID, round, p.RequestID)
-		wantIDs[pid] = true
-		m.proxyByReqID[pid] = &proxyApprovalEntry{
+		prepared[pid] = &proxyApprovalEntry{
 			taskID:        taskID,
 			round:         round,
 			generation:    generation,
@@ -98,17 +75,25 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 			prompt:        clonePromptForProxy(p, pid, taskID, childHarness, childSession, childTitle, round),
 		}
 	}
+
+	m.proxyMu.Lock()
+	if m.proxyByReqID == nil {
+		m.proxyByReqID = map[string]*proxyApprovalEntry{}
+	}
+	for pid, entry := range prepared {
+		m.proxyByReqID[pid] = entry
+	}
 	for id, e := range m.proxyByReqID {
-		if e.taskID == taskID && !wantIDs[id] {
+		if e.taskID == taskID && prepared[id] == nil {
 			delete(m.proxyByReqID, id)
 		}
 	}
-	hasWaiting := len(wantIDs) > 0
+	hasWaiting := len(prepared) > 0
 	m.proxyMu.Unlock()
 
 	// 更新任务等待审批状态（不覆盖已终结状态，未变更时跳过写盘）
 	_, _ = m.delegationsStore().Update(taskID, func(t *DelegationTask) error {
-		if t.CurrentRound != round || t.Generation != generation || !t.IsActive() {
+		if !t.MatchesRound(round, generation) || !t.IsActive() {
 			return nil
 		}
 		nextStatus := t.ExecStatus
@@ -152,12 +137,19 @@ func (m *Manager) delegatedPromptsForParent(parentSession string) []*prompt.Prom
 		return nil
 	}
 	m.proxyMu.Lock()
-	defer m.proxyMu.Unlock()
-	var out []*prompt.Prompt
+	var matched []*prompt.Prompt
 	for _, e := range m.proxyByReqID {
 		if e.parentSession == parentSession && e.prompt != nil {
-			out = append(out, deepClonePrompt(e.prompt))
+			matched = append(matched, e.prompt)
 		}
+	}
+	m.proxyMu.Unlock()
+	if len(matched) == 0 {
+		return nil
+	}
+	out := make([]*prompt.Prompt, len(matched))
+	for i, p := range matched {
+		out[i] = p.Clone()
 	}
 	slices.SortFunc(out, func(a, b *prompt.Prompt) int {
 		return strings.Compare(a.RequestID, b.RequestID)
@@ -183,7 +175,7 @@ func (m *Manager) refreshParentDelegatedPrompts(parentSession string) {
 }
 
 // lookupAuthorizedProxyEntry 在不持有 m.proxyMu 的情况下 fail-closed 核对父会话归属，避免锁内同步调 Conversation.Call。
-func (m *Manager) lookupAuthorizedProxyEntry(parentConv *Conversation, requestID string, remove bool) (*proxyApprovalEntry, error) {
+func (m *Manager) lookupAuthorizedProxyEntry(parentConv *Conversation, requestID string) (*proxyApprovalEntry, error) {
 	if parentConv == nil {
 		return nil, errNoPrompt
 	}
@@ -201,17 +193,24 @@ func (m *Manager) lookupAuthorizedProxyEntry(parentConv *Conversation, requestID
 	if parentSid == "" || parentSid != entry.parentSession {
 		return nil, errNoPrompt
 	}
-	if !remove {
-		return entry, nil
+	return entry, nil
+}
+
+func (m *Manager) resolveActiveProxyEntry(parentConv *Conversation, requestID string) (*proxyApprovalEntry, error) {
+	entry, err := m.lookupAuthorizedProxyEntry(parentConv, requestID)
+	if err != nil {
+		return nil, err
 	}
-	m.proxyMu.Lock()
-	cur, ok := m.proxyByReqID[requestID]
-	if !ok || cur != entry {
-		m.proxyMu.Unlock()
+	if !m.isProxyEntryActive(entry) {
+		m.deleteProxyEntry(requestID, entry)
+		m.refreshParentDelegatedPrompts(entry.parentSession)
 		return nil, errNoPrompt
 	}
-	delete(m.proxyByReqID, requestID)
-	m.proxyMu.Unlock()
+	if entry.childConv == nil {
+		m.deleteProxyEntry(requestID, entry)
+		m.refreshParentDelegatedPrompts(entry.parentSession)
+		return nil, errClosed
+	}
 	return entry, nil
 }
 
@@ -225,7 +224,7 @@ func (m *Manager) deleteProxyEntry(requestID string, entry *proxyApprovalEntry) 
 
 func (m *Manager) isProxyEntryActive(entry *proxyApprovalEntry) bool {
 	task, exists := m.delegationsStore().Get(entry.taskID)
-	return exists && task.CurrentRound == entry.round && task.Generation == entry.generation && task.IsActive()
+	return exists && task.MatchesRound(entry.round, entry.generation) && task.IsActive()
 }
 
 func (m *Manager) recordProxyBlockedReason(entry *proxyApprovalEntry, reason string) {
@@ -246,19 +245,9 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 	if reply.Kind == prompt.ReplyAllowAlways || reply.Kind == prompt.ReplyApprovePlan {
 		return true, errors.New("delegated read-only child cannot accept allow_always or plan mode elevation")
 	}
-	entry, err := m.lookupAuthorizedProxyEntry(parentConv, requestID, false)
+	entry, err := m.resolveActiveProxyEntry(parentConv, requestID)
 	if err != nil {
 		return true, err
-	}
-	if !m.isProxyEntryActive(entry) {
-		m.deleteProxyEntry(requestID, entry)
-		m.refreshParentDelegatedPrompts(entry.parentSession)
-		return true, errNoPrompt
-	}
-	if entry.childConv == nil {
-		m.deleteProxyEntry(requestID, entry)
-		m.refreshParentDelegatedPrompts(entry.parentSession)
-		return true, errClosed
 	}
 	_, callErr := entry.childConv.Call(func() (any, error) {
 		return nil, entry.childConv.answer(entry.origReqID, reply)
@@ -291,19 +280,9 @@ func (m *Manager) tryElicitProxyPrompt(parentConv *Conversation, client int, req
 	if m == nil || !strings.HasPrefix(requestID, "del:") {
 		return false, nil, nil
 	}
-	entry, err := m.lookupAuthorizedProxyEntry(parentConv, requestID, false)
+	entry, err := m.resolveActiveProxyEntry(parentConv, requestID)
 	if err != nil {
 		return true, nil, err
-	}
-	if !m.isProxyEntryActive(entry) {
-		m.deleteProxyEntry(requestID, entry)
-		m.refreshParentDelegatedPrompts(entry.parentSession)
-		return true, nil, errNoPrompt
-	}
-	if entry.childConv == nil {
-		m.deleteProxyEntry(requestID, entry)
-		m.refreshParentDelegatedPrompts(entry.parentSession)
-		return true, nil, errClosed
 	}
 
 	type elicitRes struct {

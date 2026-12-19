@@ -75,12 +75,33 @@ func (x *threadIndex) relationLocked(id, root string) (within, known bool) {
 }
 
 func (x *threadIndex) descendants(root string) []string {
+	root = strings.ToLower(root)
+	if root == "" {
+		return nil
+	}
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	if len(x.parents) == 0 {
+		return nil
+	}
+	children := make(map[string][]string, len(x.parents))
+	for child, parents := range x.parents {
+		for p := range parents {
+			children[p] = append(children[p], child)
+		}
+	}
+	if len(children[root]) == 0 {
+		return nil
+	}
+	seen := map[string]bool{root: true}
 	var ids []string
-	for id := range x.parents {
-		if within, _ := x.relationLocked(id, root); within {
-			ids = append(ids, id)
+	for queue := []string{root}; len(queue) > 0; queue = queue[1:] {
+		for _, child := range children[queue[0]] {
+			if !seen[child] {
+				seen[child] = true
+				ids = append(ids, child)
+				queue = append(queue, child)
+			}
 		}
 	}
 	return ids

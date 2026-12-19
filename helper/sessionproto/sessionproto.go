@@ -122,16 +122,26 @@ const (
 	HarnessCodex  = "codex"
 )
 
+// ParseHarness 严格解析已知的 CLI 工具名及常见别名（如 claude-code、antigravity），未知或空白返回 false。
+func ParseHarness(h string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(h)) {
+	case HarnessClaude, "claude-code":
+		return HarnessClaude, true
+	case HarnessAgy, "antigravity":
+		return HarnessAgy, true
+	case HarnessCodex:
+		return HarnessCodex, true
+	default:
+		return "", false
+	}
+}
+
 // NormalizeHarness 把空串或不认识的值归一到默认的 claude。
 func NormalizeHarness(h string) string {
-	switch strings.ToLower(strings.TrimSpace(h)) {
-	case HarnessAgy:
-		return HarnessAgy
-	case HarnessCodex:
-		return HarnessCodex
-	default:
-		return HarnessClaude
+	if parsed, ok := ParseHarness(h); ok {
+		return parsed
 	}
+	return HarnessClaude
 }
 
 // SessionLinkHead 是会话链接中会话号前面的说法：说清是哪种工具的会话，后面直接接会话号。

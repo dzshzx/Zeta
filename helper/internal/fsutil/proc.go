@@ -192,8 +192,20 @@ func TrimDeletedPath(p string) string {
 // IDsIn 从进程打开的文件 targets（ProcFDTargets）里取出 prefix（ResolvedPrefix）下名为「id+ext」、valid(id) 为真的文件
 // 对应的 id（会话号），去重，保持先后。已删掉的文件（目标带 " (deleted)"）照样算。
 func IDsIn(targets []string, prefix, ext string, valid func(string) bool) []string {
+	return idsIn(targets, prefix, ext, valid, true)
+}
+
+// LiveIDsIn 同 IDsIn，但忽略已从文件系统删除的目标（路径末尾带 " (deleted)"）。
+func LiveIDsIn(targets []string, prefix, ext string, valid func(string) bool) []string {
+	return idsIn(targets, prefix, ext, valid, false)
+}
+
+func idsIn(targets []string, prefix, ext string, valid func(string) bool, includeDeleted bool) []string {
 	var ids []string
 	for _, target := range targets {
+		if !includeDeleted && strings.HasSuffix(target, DeletedProcSuffix) {
+			continue
+		}
 		name, ok := strings.CutPrefix(TrimDeletedPath(target), prefix)
 		if !ok {
 			continue
