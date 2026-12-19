@@ -1,6 +1,7 @@
 package claudecfg
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"slices"
@@ -8,7 +9,6 @@ import (
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -154,14 +154,12 @@ func (s *Store) mutateAgySettings(ctx context.Context, apply func(map[string]any
 		_ = parseAgySettings(raw, loadCatalog)
 	}
 	var out AgySettings
-	err := agycfg.WithSettingsLock(s.Home(), func() error {
-		return s.mutateJSONMap(path, func(raw map[string]any) error {
-			if err := apply(raw, loadCatalog); err != nil {
-				return err
-			}
-			out = parseAgySettings(raw, loadCatalog)
-			return nil
-		})
+	err := s.mutateJSONMap(s.settingsEditor(), path, func(raw map[string]any) error {
+		if err := apply(raw, loadCatalog); err != nil {
+			return err
+		}
+		out = parseAgySettings(raw, loadCatalog)
+		return nil
 	})
 	return out, err
 }
@@ -177,24 +175,21 @@ func (s *Store) readJSONMap(path string) (map[string]any, error) {
 	return readJSONMapFor(path, displayConfigPath(s.home, path))
 }
 
-func (s *Store) mutateJSONMap(path string, fn func(map[string]any) error) error {
-	return mutateJSONMapFor(path, displayConfigPath(s.home, path), fn)
-}
-
-func readJSONMap(path string) (map[string]any, error) {
-	return readJSONMapFor(path, path)
-}
-
 func readJSONMapFor(path, displayPath string) (map[string]any, error) {
 	doc, err := load(path, MaxText)
 	if err != nil {
 		return nil, err
 	}
-	if !doc.Exists || strings.TrimSpace(doc.Content) == "" {
-		return map[string]any{}, nil
+	return parseJSONMap([]byte(doc.Content), displayPath)
+}
+
+// parseJSONMap 解析 JSON 对象；空文件和 null 当空对象。
+func parseJSONMap(text []byte, displayPath string) (map[string]any, error) {
+	m := map[string]any{}
+	if len(bytes.TrimSpace(text)) == 0 {
+		return m, nil
 	}
-	var m map[string]any
-	if err := json.Unmarshal([]byte(doc.Content), &m); err != nil {
+	if err := json.Unmarshal(text, &m); err != nil {
 		return nil, invalidSettingsErr(displayPath)
 	}
 	if m == nil {
@@ -203,39 +198,21 @@ func readJSONMapFor(path, displayPath string) (map[string]any, error) {
 	return m, nil
 }
 
-func mutateJSONMap(path string, fn func(map[string]any) error) error {
-	return mutateJSONMapFor(path, path, fn)
-}
-
-func mutateJSONMapFor(path, displayPath string, fn func(map[string]any) error) error {
-	for range 3 {
-		doc, err := load(path, MaxText)
+// mutateJSONMap 经 editor 加锁改 path 里的 JSON 对象，保留 fn 没动的键。
+func (s *Store) mutateJSONMap(editor fileEditor, path string, fn func(map[string]any) error) error {
+	return editor.run(path, func(raw []byte, exists bool) ([]byte, error) {
+		m, err := parseJSONMap(raw, displayConfigPath(s.home, path))
 		if err != nil {
-			return err
-		}
-		m := map[string]any{}
-		if doc.Exists && strings.TrimSpace(doc.Content) != "" {
-			if err := json.Unmarshal([]byte(doc.Content), &m); err != nil {
-				return invalidSettingsErr(displayPath)
-			}
-			if m == nil { // 内容是 null：同 readJSONMap，当空对象
-				m = map[string]any{}
-			}
+			return nil, err
 		}
 		if err := fn(m); err != nil {
-			return err
+			return nil, err
 		}
-		encoded, err := fsutil.MarshalIndentJSON(m)
-		if err != nil {
-			return err
+		if !exists && len(m) == 0 {
+			return nil, nil
 		}
-		if _, err := storeFile(path, encoded, writeOptions{expectedSHA: doc.SHA, private: true}); err == ErrConflict {
-			continue
-		} else {
-			return err
-		}
-	}
-	return ErrConflict
+		return fsutil.MarshalIndentJSON(m)
+	})
 }
 
 func parseAgySettings(m map[string]any, loadCatalog catalogLoader) AgySettings {

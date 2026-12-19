@@ -18,9 +18,9 @@ func TestSettingsLockPath(t *testing.T) {
 	}
 }
 
-func TestWithSettingsLockSerializesConcurrentReadModifyWrite(t *testing.T) {
+func TestEditSettingsSerializesConcurrentReadModifyWrite(t *testing.T) {
 	home := t.TempDir()
-	path := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+	path := SettingsPath(home)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -35,21 +35,13 @@ func TestWithSettingsLockSerializesConcurrentReadModifyWrite(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			key := "k" + strconv.Itoa(idx)
-			err := WithSettingsLock(home, func() error {
-				raw, err := os.ReadFile(path)
-				if err != nil {
-					return err
-				}
+			err := EditSettings(home, func(raw []byte, _ bool) ([]byte, error) {
 				m := map[string]any{}
 				if err := json.Unmarshal(raw, &m); err != nil {
-					return err
+					return nil, err
 				}
 				m[key] = idx
-				buf, err := json.MarshalIndent(m, "", "  ")
-				if err != nil {
-					return err
-				}
-				return os.WriteFile(path, append(buf, '\n'), 0o600)
+				return json.MarshalIndent(m, "", "  ")
 			})
 			if err != nil {
 				t.Errorf("worker %d: %v", idx, err)

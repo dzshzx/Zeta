@@ -265,7 +265,7 @@ func (s *Store) WriteDocument(path, content, expectedSHA string, force bool) (st
 	if len(content) > MaxText {
 		return "", locales.Err("cfgContentTooBig")
 	}
-	return storeFile(path, []byte(content), writeOptions{expectedSHA: expectedSHA, force: force})
+	return s.storeFile(path, []byte(content), writeOptions{expectedSHA: expectedSHA, force: force})
 }
 
 // DeleteMemory 删一条记忆，连同 MEMORY.md 里指向它的那一行。
@@ -277,25 +277,34 @@ func (s *Store) DeleteMemory(path string) error {
 	if s.spec.memorySkills.protectedMemory(s.Home(), path, name) {
 		return locales.Err("cfgCantDelete")
 	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return locales.Err("cfgDeleteFailed", "reason", pathReason(err))
+	if err := withConfigLock(s.Home(), path, func() error { return removeConfigFile(path) }); err != nil {
+		return err
 	}
 	if !s.spec.Caps().AutoMemory { // 索引 MEMORY.md 是自动记忆的
 		return nil
 	}
 	index := parentDir(path) + "/MEMORY.md"
-	for range 3 {
-		doc, err := load(index, MaxText)
-		if err != nil || !doc.Exists {
-			return err
+	return withConfigLock(s.Home(), index, func() error {
+		for range 3 {
+			doc, err := load(index, MaxText)
+			if err != nil || !doc.Exists {
+				return err
+			}
+			updated, changed := indexWithout(doc.Content, name)
+			if !changed {
+				return nil
+			}
+			if _, err := storeFileLocked(index, []byte(updated), writeOptions{expectedSHA: doc.SHA}); err != ErrConflict {
+				return err
+			}
 		}
-		updated, changed := indexWithout(doc.Content, name)
-		if !changed {
-			return nil
-		}
-		if _, err := storeFile(index, []byte(updated), writeOptions{expectedSHA: doc.SHA}); err != ErrConflict {
-			return err
-		}
+		return nil
+	})
+}
+
+func removeConfigFile(path string) error {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return locales.Err("cfgDeleteFailed", "reason", pathReason(err))
 	}
 	return nil
 }

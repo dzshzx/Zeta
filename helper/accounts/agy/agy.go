@@ -19,7 +19,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -95,7 +94,7 @@ func oauthTokenPath(home string) string {
 }
 
 func agySettingsPath(home string) string {
-	return agystore.SettingsPath(AgyDir(home))
+	return agycfg.SettingsPath(home)
 }
 
 func onAuthChanged(home string) {
@@ -286,12 +285,19 @@ func parseGeminiOrOpenAIModels(body []byte) ([]accounts.RelayModel, error) {
 var errAgySettingsInvalid = locales.Err("cfgSettingsInvalid", "path", harnessdef.Agy.Info().Files.Settings)
 
 func checkAgySettings(home string) error {
-	_, _, err := loadAgySettingsMap(agySettingsPath(home))
+	data, err := os.ReadFile(agySettingsPath(home))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err == nil {
+		_, err = parseAgySettingsMap(data)
+	}
 	return err
 }
 
 func enableRelaySettings(home, model string, recordPrev bool) (prevModel string, setModel bool, err error) {
 	err = updateAgySettings(home, func(obj map[string]json.RawMessage, _ bool) bool {
+		prevModel, setModel = "", false
 		obj["modelProvider"], _ = json.Marshal("gemini")
 		if m := strings.TrimSpace(model); m != "" {
 			if recordPrev {
@@ -334,43 +340,24 @@ func clearRelaySettings(home string, clearProvider, clearModel bool, prevModel s
 }
 
 func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, existed bool) bool) error {
-	return agycfg.WithSettingsLock(home, func() error {
-		path, err := fsutil.ResolveWritePath(agySettingsPath(home))
-		if err != nil {
-			return err
+	return agycfg.EditSettings(home, func(raw []byte, existed bool) ([]byte, error) {
+		obj, err := parseAgySettingsMap(raw)
+		if err != nil || !mutate(obj, existed) {
+			return nil, err
 		}
-		obj, existed, err := loadAgySettingsMap(path)
-		if err != nil {
-			return err
-		}
-		if !mutate(obj, existed) {
-			return nil
-		}
-		encoded, err := fsutil.MarshalIndentJSON(obj)
-		if err != nil {
-			return err
-		}
-		return atomicfile.Write(path, encoded, 0o600)
+		return fsutil.MarshalIndentJSON(obj)
 	})
 }
 
-func loadAgySettingsMap(path string) (map[string]json.RawMessage, bool, error) {
-	data, err := os.ReadFile(path)
+func parseAgySettingsMap(data []byte) (map[string]json.RawMessage, error) {
 	obj := map[string]json.RawMessage{}
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return obj, false, nil
-		}
-		return nil, true, err
-	}
 	if len(bytes.TrimSpace(data)) == 0 {
-		return obj, true, nil
+		return obj, nil
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	if dec.Decode(&obj) != nil || obj == nil {
-		return nil, true, errAgySettingsInvalid
+	if json.NewDecoder(bytes.NewReader(data)).Decode(&obj) != nil || obj == nil {
+		return nil, errAgySettingsInvalid
 	}
-	return obj, true, nil
+	return obj, nil
 }
 
 func scanAgyProcs(home string) []accounts.Proc {

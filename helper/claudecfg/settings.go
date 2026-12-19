@@ -3,12 +3,13 @@ package claudecfg
 import (
 	"bytes"
 	"encoding/json"
-	"os"
+	"errors"
+	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -71,84 +72,96 @@ func (s *Store) readSettings() (*object, error) {
 	return parseSettingsFor([]byte(doc.Content), doc.Exists, s.settingsDisplayPath())
 }
 
-var settingsMu sync.Mutex
+// fileEditor 加锁读、改、写一个配置文件（规则见 fsutil.EditFile）。
+type fileEditor func(edit func(raw []byte, exists bool) ([]byte, error)) error
 
-// updateSettings 改 settings.json（或 Codex 的 config.toml）：读出来、交给 edit 改、按读到时的校验值写回去；
-// 中途被别人改了就在新内容上重做一遍。edit 报错时什么都不写。返回写回去的（没变化时是读到的）内容。
+// settingsEditor 改这个工具的 settings 文件。
+func (s *Store) settingsEditor() fileEditor {
+	if edit := s.spec.paths.editSettings; edit != nil {
+		return func(fn func([]byte, bool) ([]byte, error)) error { return edit(s.Home(), fn) }
+	}
+	return s.fileEditor(s.settingsFile())
+}
+
+// fileEditor 改 path，锁按路径取（见 configLockPath）。
+func (s *Store) fileEditor(path string) fileEditor {
+	return func(fn func([]byte, bool) ([]byte, error)) error {
+		return fsutil.EditFile(configLockPath(s.Home(), path), path, fn)
+	}
+}
+
+// run 经 e 改 path：fn 的出错原样返回，读写文件的出错换成给用户看的说法。
+func (e fileEditor) run(path string, fn func(raw []byte, exists bool) ([]byte, error)) error {
+	var fnErr error
+	err := e(func(raw []byte, exists bool) (next []byte, err error) {
+		defer func() { fnErr = err }()
+		if len(raw) > MaxText {
+			return nil, locales.Err("cfgFileTooBig", "mib", MaxText>>20)
+		}
+		return fn(raw, exists)
+	})
+	switch {
+	case err == nil || fnErr != nil:
+		return err
+	case errors.Is(err, fsutil.ErrEditBusy):
+		return locales.Err("cfgSettingsBusy")
+	case errors.Is(err, fsutil.ErrEditRead):
+		return locales.Err("cfgCantRead", "name", filepath.Base(path))
+	}
+	return locales.Err("cfgWriteFailed", "reason", pathReason(err))
+}
+
+// updateSettings 改 settings.json（或 Codex 的 config.toml）：拿着这个文件的锁读出来、交给 edit 改、写回去；中途被不拿锁的
+// 程序（工具自己）改了就在新内容上重做一遍。edit 报错时什么都不写。返回写回去的（没变化时是读到的）内容。
 func (s *Store) updateSettings(edit func(*object) error) (*object, error) {
+	format := jsonFormat
 	if s.spec.paths.tomlSettings {
-		return updateTOMLFile(s.settingsFile(), s.settingsDisplayPath(), &settingsMu, edit)
+		format = tomlFormat
 	}
-	if s.spec.paths.lockSettings != nil {
-		var out *object
-		err := s.spec.paths.lockSettings(s.Home(), func() error {
-			var err error
-			out, err = updateJSONFile(s.settingsFile(), s.settingsDisplayPath(), nil, edit)
-			return err
-		})
-		return out, err
-	}
-	return updateJSONFile(s.settingsFile(), s.settingsDisplayPath(), &settingsMu, edit)
+	return updateObjectFile(s.settingsEditor(), s.settingsFile(), s.settingsDisplayPath(), format, edit)
 }
 
-func updateJSONFile(path, displayPath string, mu *sync.Mutex, edit func(*object) error) (*object, error) {
-	return updateObjectFile(path, displayPath, mu,
-		parseSettingsFor,
-		func(o *object) ([]byte, error) { return []byte(renderJSON(o)), nil },
-		edit,
-	)
+type objectFormat struct {
+	parse  func(text []byte, exists bool, displayPath string) (*object, error)
+	render func(*object) ([]byte, error)
 }
 
-func updateObjectFile(
-	path, displayPath string,
-	mu *sync.Mutex,
-	parse func([]byte, bool, string) (*object, error),
-	render func(*object) ([]byte, error),
-	edit func(*object) error,
-) (*object, error) {
-	if mu != nil {
-		mu.Lock()
-		defer mu.Unlock()
-	}
-	for range 3 {
-		doc, err := load(path, MaxText)
-		if err != nil {
+var (
+	jsonFormat = objectFormat{parseSettingsFor, func(o *object) ([]byte, error) { return []byte(renderJSON(o)), nil }}
+	tomlFormat = objectFormat{parseTOMLSettingsFor, renderTOMLSettings}
+)
+
+func (s *Store) updateJSONFile(path, displayPath string, edit func(*object) error) (*object, error) {
+	return updateObjectFile(s.fileEditor(path), path, displayPath, jsonFormat, edit)
+}
+
+func updateObjectFile(editor fileEditor, path, displayPath string, format objectFormat, edit func(*object) error) (*object, error) {
+	var root *object
+	err := editor.run(path, func(raw []byte, exists bool) ([]byte, error) {
+		var err error
+		if root, err = format.parse(raw, exists, displayPath); err != nil {
 			return nil, err
 		}
-		root, err := parse([]byte(doc.Content), doc.Exists, displayPath)
-		if err != nil {
-			return nil, err
-		}
-		before, err := render(root)
+		before, err := format.render(root)
 		if err != nil {
 			return nil, invalidSettingsErr(displayPath)
 		}
 		if err := edit(root); err != nil {
 			return nil, err
 		}
-		after, err := render(root)
+		after, err := format.render(root)
 		if err != nil {
 			return nil, invalidSettingsErr(displayPath)
 		}
 		if bytes.Equal(before, after) {
-			if !doc.Exists {
-				return root, nil
-			}
-			if st, err := os.Stat(path); err == nil && st.Mode().Perm() == 0o600 {
-				return root, nil
-			}
-			// 重复保存时只收紧权限，保留原有格式与注释。
-			after = []byte(doc.Content)
+			return raw, nil // 没改动：保留原有格式与注释（文件不存在时 raw 为空，不建文件）
 		}
-		_, err = storeFile(path, after, writeOptions{expectedSHA: doc.SHA, private: true})
-		if err == nil {
-			return root, nil
-		}
-		if err != ErrConflict {
-			return nil, err
-		}
+		return after, nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return nil, locales.Err("cfgSettingsBusy")
+	return root, nil
 }
 
 func childObject(parent *object, key string, bad error) (*object, error) {

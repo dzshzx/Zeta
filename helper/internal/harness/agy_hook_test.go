@@ -111,8 +111,8 @@ func TestEnsureAgySessionStartHookPreservesExistingAndDeduplicates(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi.Mode().Perm() != 0o640 {
-		t.Fatalf("perm = %o, want 640", fi.Mode().Perm())
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("perm = %o, want 600", fi.Mode().Perm())
 	}
 }
 

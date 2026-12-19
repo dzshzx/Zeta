@@ -22,7 +22,7 @@ import (
 //   - 工作区定制：<cwd>/AGENTS.md、<cwd>/GEMINI.md、<cwd>/.agents/{rules,skills}
 
 func agySettingsPath(home string) string {
-	return agystore.SettingsPath(agystore.Dir(home))
+	return agycfg.SettingsPath(home)
 }
 
 func agyConfigDir(home string) string {

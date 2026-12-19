@@ -4,7 +4,7 @@
 //
 // 文件直接在本机读写（zeta-helper 以 Claude Code 所属的用户身份跑，文件的所有者自然是那个用户）；要用登录环境的
 // （claude 命令、MCP 配置引用的环境变量、stdio 的 MCP 服务器）经 bash -lc 起。方法之间不共享状态，可以在多个 goroutine
-// 里同时调；同时改 settings.json 的，按读到时的校验值写回，撞上了在新内容上重做。
+// 里同时调，也可以几个进程同时用：每个配置文件改时按路径拿文件锁，命令行工具自己中途改了的，在新内容上重做。
 package claudecfg
 
 import (
@@ -20,13 +20,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/agycfg"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -77,10 +77,7 @@ type Store struct {
 	opts       Options                // 外层注入的中转与探测回调
 	agyCat     *agystore.ModelCatalog // 仅 prepareAgyCatalog 的请求副本持有：进锁之前取好的 Antigravity 模型目录。
 	agyProbe   *agyCatalogProber      // 同一 Store 及其派生副本共享的 Antigravity 目录探测去重器
-	permMu     *sync.Mutex            // 同一 Store 及其 In/ForHarness 副本共享的权限读写串行锁
 }
-
-var fallbackPermMu sync.Mutex
 
 // New 是家目录 home 下默认工具（harnessdef.Default）的配置。
 func New(home string) *Store {
@@ -94,17 +91,7 @@ func NewWithOptions(home string, opts Options) *Store {
 		spec:     specs[harnessdef.Default],
 		opts:     opts,
 		agyProbe: newAgyCatalogProber(opts.ProbeAgyModels),
-		permMu:   new(sync.Mutex),
 	}
-}
-
-func (s *Store) lockPermissions() func() {
-	mu := s.permMu
-	if mu == nil {
-		mu = &fallbackPermMu
-	}
-	mu.Lock()
-	return mu.Unlock
 }
 
 // In 是同一份配置，结果里 Zeta 自己写的说明用语言 lang（发请求的客户端的语言，core.Client.Lang）。出错不用它：
@@ -161,8 +148,6 @@ func load(path string, limit int) (Document, error) {
 	return Document{Content: string(data), SHA: sha256Hex(data), Exists: true}, nil
 }
 
-var storeMu sync.Mutex
-
 type writeOptions struct {
 	expectedSHA string
 	force       bool
@@ -170,13 +155,34 @@ type writeOptions struct {
 	removeAfter string
 }
 
-func storeFile(path string, content []byte, opts writeOptions) (string, error) {
-	// 核对和改名之间不让本进程里别的请求插进来（核心并发处理请求）；和 Claude Code 之间照旧是尽力而为
-	storeMu.Lock()
-	defer storeMu.Unlock()
-	return storeFileLocked(path, content, opts)
+// storeFile 拿着 path 的锁核对并写回一个文件。
+func (s *Store) storeFile(path string, content []byte, opts writeOptions) (sha string, err error) {
+	err = withConfigLock(s.Home(), path, func() error {
+		sha, err = storeFileLocked(path, content, opts)
+		return err
+	})
+	return sha, err
 }
 
+// withConfigLock 拿着配置文件（或目录）path 的锁运行 fn，锁不可重入。
+func withConfigLock(home, path string, fn func() error) error {
+	unlock, err := fsutil.LockFile(configLockPath(home, path))
+	if err != nil {
+		return locales.Err("cfgWriteFailed", "reason", pathReason(err))
+	}
+	defer unlock()
+	return fn()
+}
+
+// configLockPath 是改 path 时拿的锁文件：按 path 解引后的真实路径区分，集中放在 ~/.local/state 下，
+// 不在工具的配置目录和用户的项目里留额外的文件。命令行工具自己不认这把锁，写回前另核对内容。
+func configLockPath(home, path string) string {
+	real := fsutil.RealPath(path)
+	name := strings.TrimPrefix(filepath.Base(real), ".") + "-" + sha256Hex([]byte(real))[:16] + ".lock"
+	return filepath.Join(home, ".local", "state", "zeta-config-locks", name)
+}
+
+// storeFileLocked 核对并写回 path，调用方拿着它的锁（见 withConfigLock）。
 func storeFileLocked(path string, content []byte, opts writeOptions) (string, error) {
 	target := path
 	if real, err := filepath.EvalSymlinks(path); err == nil {

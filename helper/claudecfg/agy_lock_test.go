@@ -99,21 +99,13 @@ func TestAgySettingsConcurrentWritesPreserveAllFields(t *testing.T) {
 					return err
 				},
 				func() error {
-					return agycfg.WithSettingsLock(home, func() error {
-						raw, err := os.ReadFile(path)
-						if err != nil {
-							return err
-						}
+					return agycfg.EditSettings(home, func(raw []byte, _ bool) ([]byte, error) {
 						m := map[string]any{}
 						if err := json.Unmarshal(raw, &m); err != nil {
-							return err
+							return nil, err
 						}
 						m["externalField"] = "kept"
-						buf, err := json.MarshalIndent(m, "", "  ")
-						if err != nil {
-							return err
-						}
-						return os.WriteFile(path, append(buf, '\n'), 0o600)
+						return json.MarshalIndent(m, "", "  ")
 					})
 				},
 			}

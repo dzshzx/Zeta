@@ -5,15 +5,12 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
-
-var agyMcpMu sync.Mutex
 
 func (s *Store) scanAgyMcp(cwd string) ([]mcpEntry, error) {
 	cwd = cmp.Or(cwd, s.Home())
@@ -66,7 +63,7 @@ func normalizeAgyMcpEntry(cfg *object) {
 
 func (s *Store) updateAgyMcpFile(edit func(servers *object) error) error {
 	const displayPath = "~/.gemini/config/mcp_config.json"
-	_, err := updateJSONFile(agyMcpConfigPath(s.Home()), displayPath, &agyMcpMu, func(root *object) error {
+	_, err := s.updateJSONFile(agyMcpConfigPath(s.Home()), displayPath, func(root *object) error {
 		servers, err := childObject(root, "mcpServers", invalidSettingsErr(displayPath))
 		if err != nil {
 			return err
