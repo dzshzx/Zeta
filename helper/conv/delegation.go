@@ -390,8 +390,12 @@ func (m *Manager) startDelegatedRound(
 		generation:    generation,
 	}
 
-	// 先在 m.delegMu 保护下登记 activeDelegations，再挂单一定时器（避免极短超时先于登记触发）
+	// 先在 m.delegMu 保护下核验未交班并登记 activeDelegations，再挂单一定时器（避免极短超时先于登记触发或交班后泄漏）
 	m.delegMu.Lock()
+	if m.isReleased() {
+		m.delegMu.Unlock()
+		return errClosed
+	}
 	if m.activeDelegations == nil {
 		m.activeDelegations = map[string]*activeDelegation{}
 	}
@@ -477,6 +481,9 @@ func (m *Manager) GetDelegationStatus(parentSession, taskID string) (any, error)
 
 // FollowupDelegation 沿用原任务号对应的同一子会话发起新一轮追问，并递增轮次与代次以隔绝旧轮迟到事件。
 func (m *Manager) FollowupDelegation(req DelegationFollowupRequest) (DelegationTask, bool, error) {
+	if m.isReleased() {
+		return DelegationTask{}, false, errClosed
+	}
 	if strings.TrimSpace(req.ParentSession) == "" {
 		return DelegationTask{}, false, errors.New("missing parent session id")
 	}
@@ -507,25 +514,8 @@ func (m *Manager) FollowupDelegation(req DelegationFollowupRequest) (DelegationT
 		return DelegationTask{}, false, err
 	}
 
-	// 优先复用热态租约子会话；若核心刚重启或子会话已被闲置 sweep 回收，则按原 ChildSession 复接
-	m.delegMu.Lock()
-	var child *Conversation
-	if ad := m.activeDelegations[taskID]; ad != nil {
-		child = ad.childConv
-	}
-	m.delegMu.Unlock()
-	if child != nil {
-		m.mu.Lock()
-		if !m.all[child] {
-			child = nil
-		}
-		m.mu.Unlock()
-	}
-	if child == nil && cur.ChildSession != "" {
-		m.mu.Lock()
-		child = m.bySession[cur.ChildSession]
-		m.mu.Unlock()
-	}
+	// 优先以 m.bySession 为单一事实来源复用热态子会话；若核心刚重启或已被闲置 sweep 回收，则按原 ChildSession 复接
+	child := m.openSession(cur.ChildSession)
 	reused := child != nil
 	if child == nil {
 		child = m.spawnDelegatedConversation(cur, profile)
@@ -565,7 +555,7 @@ func (m *Manager) FollowupDelegation(req DelegationFollowupRequest) (DelegationT
 	}
 
 	err = m.startDelegatedRound(taskID, req.ParentSession, child, nextRound, nextGen, profile, msg, timeout)
-	if reused && errors.Is(err, errClosed) {
+	if reused && !m.isReleased() && errors.Is(err, errClosed) {
 		child = m.spawnDelegatedConversation(cur, profile)
 		err = m.startDelegatedRound(taskID, req.ParentSession, child, nextRound, nextGen, profile, msg, timeout)
 	}
@@ -698,12 +688,24 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 	if ad != nil {
 		ad.settled = true
 		childConv = ad.childConv
+		ad.childConv = nil
 		if ad.timer != nil {
 			ad.timer.Stop()
 			ad.timer = nil
 		}
 	}
 	m.delegMu.Unlock()
+	cleanupActive := func() {
+		if ad == nil {
+			return
+		}
+		m.delegMu.Lock()
+		if m.activeDelegations[taskID] == ad {
+			delete(m.activeDelegations, taskID)
+		}
+		m.delegMu.Unlock()
+	}
+	defer cleanupActive()
 	// 本轮结算后释放活跃租约（仅当子会话仍指向本轮次时释放，避免减扣后续已启动追问的租约）
 	if childConv != nil {
 		childConv.do(func() {
@@ -768,6 +770,8 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 	if persistErr != nil {
 		updated.Error = strings.TrimSpace(updated.Error + "; " + persistErr.Error())
 	}
+	// 终态已落盘后立即移除 activeDelegations，避免滞留到投递完成之后
+	cleanupActive()
 
 	m.deliverDelegationResultToParent(updated, round, generation)
 	m.refreshParentAgentTree(updated.ParentSession)
