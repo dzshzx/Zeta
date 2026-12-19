@@ -12,10 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
-	"github.com/dzshzx/Zeta/helper/occupancy"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -36,7 +35,7 @@ func restartSharedServer(home string) {
 	if _, err := os.Stat(oauthTokenPath(home)); err != nil {
 		return
 	}
-	pid, argv := findSharedServer(home)
+	pid, globals := findSharedServer(home)
 	if pid <= 0 {
 		return
 	}
@@ -46,7 +45,7 @@ func restartSharedServer(home string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), serverRestartTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, serverBinary(pid, home), serverRestartArgs(argv)...)
+	cmd := exec.CommandContext(ctx, accounts.ServiceBinary(pid, "agy", home), serverRestartArgs(globals)...)
 	cmd.Env = env
 	// 新 server 也继承执行 restart 的进程的工作目录
 	if cwd, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd"); err == nil {
@@ -54,28 +53,28 @@ func restartSharedServer(home string) {
 	}
 	cmd.WaitDelay = time.Second
 	if out, err := cmd.CombinedOutput(); err != nil {
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		log.Printf("agy: 换登录后重启共享 server 失败: %v: %s", err, lines[len(lines)-1])
+		log.Printf("agy: 换登录后重启共享 server 失败: %v: %s", err, accounts.LastLine(string(out)))
 	}
 }
 
-// findSharedServer 找属于该家目录的共享 server。只认命令行（SharedServerCommand）：远程控制的常驻进程也持有 server 锁，
+// findSharedServer 找属于该家目录的共享 server，返回其进程号及子命令前的参数（含 argv[0]）。
+// 只认命令行（SharedServerCommand）：远程控制的常驻进程也持有 server 锁，
 // 但这里不重启它，换号时 scanAgyBridgeProcs 把它当作还在运行的 agy 挡住，请用户自己退出。
 func findSharedServer(home string) (int, []string) {
 	cleanHome := filepath.Clean(home)
 	for _, pid := range fsutil.ProcIDs() {
 		argv := agystore.ReadCmdline(pid)
-		if _, ok := agystore.SharedServerCommand(argv); ok && agyProcMatchesHome(pid, cleanHome) {
-			return pid, argv
+		if at, ok := agystore.SharedServerCommand(argv); ok && agyProcMatchesHome(pid, cleanHome) {
+			return pid, argv[:at]
 		}
 	}
 	return 0, nil
 }
 
-// busySharedServer 是属于该家目录、托管的会话还在回答的共享 server 的进程号，没有时是 0。重启会打断那一轮，所以这时挡住换号；
-// 闲着的不挡，换完由 restartSharedServer 重启它。附着着它的终端另有进程，由 scanAgyBridgeProcs 认出来。
-func busySharedServer(home string) int {
-	pid, _ := findSharedServer(home)
+// busySharedServerFor 检查属于该家目录的共享 server（pid）是否有托管的会话还在回答；没有时返回 0。
+// 重启会打断那一轮，所以这时挡住换号；闲着的不挡，换完由 restartSharedServer 重启它。
+// 附着着它的终端另有进程，由 scanAgyBridgeProcs 认出来。
+func busySharedServerFor(home string, pid int) int {
 	if pid <= 0 {
 		return 0
 	}
@@ -89,29 +88,17 @@ func busySharedServer(home string) int {
 	return 0
 }
 
-// serverBinary 是正在跑的 server 用的 agy。agy 自更新会换掉这个文件，链接目标随之带上「 (deleted)」，原路径上就是新版。
-func serverBinary(pid int, home string) string {
-	if exe, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/exe"); err == nil {
-		exe = strings.TrimSuffix(exe, " (deleted)")
-		if _, err := os.Stat(exe); err == nil {
-			return exe
-		}
-	}
-	return harnessdef.LookCLI("agy", home)
-}
-
-// serverRestartArgs 把 server 的命令行 argv 换成重启它的：全局参数（如 --add-dir）照旧，agy 不会替它们续上；
-// --log-file 是 agy 起后台进程时自己加的，去掉。
-func serverRestartArgs(argv []string) []string {
-	at, _ := agystore.SharedServerCommand(argv)
+// serverRestartArgs 把 server 子命令前的参数 globals（含 argv[0]）换成重启它的参数：全局参数（如 --add-dir）照旧，
+// agy 不会替它们续上；--log-file 是 agy 起后台进程时自己加的，去掉。
+func serverRestartArgs(globals []string) []string {
 	var args []string
-	for i := 1; i < at; i++ {
-		if argv[i] == "--log-file" {
+	for i := 1; i < len(globals); i++ {
+		if globals[i] == "--log-file" {
 			i++
 			continue
 		}
-		if !strings.HasPrefix(argv[i], "--log-file=") {
-			args = append(args, argv[i])
+		if !strings.HasPrefix(globals[i], "--log-file=") {
+			args = append(args, globals[i])
 		}
 	}
 	return append(args, "server", "restart")
@@ -129,7 +116,5 @@ func serverRestartEnv(pid int) (env []string, ok bool) {
 	for item := range bytes.SplitSeq(bytes.TrimRight(data, "\x00"), []byte{0}) {
 		env = append(env, string(item))
 	}
-	return slices.DeleteFunc(env, func(kv string) bool {
-		return strings.HasPrefix(kv, tokenSeededEnv+"=") || strings.HasPrefix(kv, occupancy.HostMark+"=")
-	}), true
+	return accounts.WithoutEnv(env, tokenSeededEnv), true
 }

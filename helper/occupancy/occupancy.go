@@ -201,18 +201,20 @@ func (m *Manager) Query(session string) sessionproto.Occupancy {
 	status := statusOf(top)
 	where := m.DeviceOf(top)
 	harness := sessionproto.NormalizeHarness(top.Harness)
+	shared := slices.ContainsFunc(holders, isShared)
 	res := sessionproto.Occupancy{
 		Status:    &status,
-		HandsOver: canHandOver(holders, top),
+		HandsOver: !shared && handsOver(harness, status),
 		App:       appOf(top),
 		Harness:   harness,
 		Device:    where.Name,
 		Local:     where.Local,
 	}
-	if slices.ContainsFunc(holders, isShared) {
+	if shared {
 		res.Shared = true
-		code, _ := sharedServer(harness)
-		res.SharedNoteCode, res.SharedNote = code, locales.Msg{Key: code}.String()
+		if code, _ := sharedServer(harness); code != "" {
+			res.SharedNoteCode, res.SharedNote = code, locales.Msg{Key: code}.String()
+		}
 	}
 	if status == sessionproto.StatusWaiting && top.WaitingFor != "" {
 		waiting := top.WaitingFor
@@ -343,10 +345,14 @@ func isShared(h Holder) bool { return h.Shared }
 
 // sharedServer 是占着会话的共享服务属于 harness 时，给界面看的说明（helper/locales 的文案键）与结束会话时的报错。
 func sharedServer(harness string) (note string, err error) {
-	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessCodex {
+	switch sessionproto.NormalizeHarness(harness) {
+	case sessionproto.HarnessCodex:
 		return "occupancySharedCodex", ErrCodexSharedServer
+	case sessionproto.HarnessAgy:
+		return "occupancySharedAgy", ErrSharedServer
+	default:
+		return "", ErrSharedServer
 	}
-	return "occupancySharedAgy", ErrSharedServer
 }
 
 func (m *Manager) occupied(session string) (holders []Holder, top Holder) {

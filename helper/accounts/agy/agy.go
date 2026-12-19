@@ -375,14 +375,16 @@ func loadAgySettingsMap(path string) (map[string]json.RawMessage, bool, error) {
 
 func scanAgyProcs(home string) []accounts.Proc {
 	seen := map[int]bool{}
+	skipped := map[int]bool{}
 	var out []accounts.Proc
 	agyDir := AgyDir(home)
 	for _, holder := range agystore.ActiveHolders(agyDir, "") {
-		if seen[holder.PID] {
+		if seen[holder.PID] || skipped[holder.PID] {
 			continue
 		}
-		// 命令行不是会话进程的跳过，其中共享 server 由 busySharedServer 另看
+		// 命令行不是会话进程的跳过，其中共享 server 由下方的单次 /proc 扫描另看
 		if cmd := agystore.ReadCmdline(holder.PID); len(cmd) > 0 && filepath.Base(cmd[0]) == "agy" && !agystore.IsAgySessionCmdline(cmd) {
+			skipped[holder.PID] = true
 			continue
 		}
 		seen[holder.PID] = true
@@ -397,46 +399,54 @@ func scanAgyProcs(home string) []accounts.Proc {
 			Kind:   holder.Entrypoint,
 		})
 	}
-	if pid := busySharedServer(home); pid > 0 {
+	bridges, sharedPID := scanAgyBridgeAndServerProcs(home, seen, skipped)
+	if pid := busySharedServerFor(home, sharedPID); pid > 0 {
 		out = append(out, accounts.Proc{PID: pid, Status: "busy", Kind: "server"})
 	}
-	for _, p := range scanAgyBridgeProcs(home) {
-		if !seen[p.PID] {
-			seen[p.PID] = true
-			out = append(out, p)
-		}
-	}
-	return out
+	return append(out, bridges...)
 }
 
-func scanAgyBridgeProcs(home string) []accounts.Proc {
+func scanAgyBridgeAndServerProcs(home string, seen, skipped map[int]bool) (bridges []accounts.Proc, sharedPID int) {
 	cleanHome := filepath.Clean(home)
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return nil
+		return nil, 0
 	}
 	self := os.Getpid()
-	var out []accounts.Proc
 	for _, e := range entries {
 		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid <= 1 || pid == self {
+		if err != nil || pid <= 1 || pid == self || seen[pid] {
 			continue
 		}
-		if p, ok := inspectAgyProc(pid, cleanHome); ok {
-			out = append(out, p)
+		if _, state, ok := accounts.ReadProcStat(pid); !ok || state == 'Z' {
+			continue
 		}
+		argv := agystore.ReadCmdline(pid)
+		if len(argv) == 0 {
+			continue
+		}
+		if sharedPID == 0 {
+			if _, ok := agystore.SharedServerCommand(argv); ok && agyProcMatchesHome(pid, cleanHome) {
+				sharedPID = pid
+				continue
+			}
+		}
+		if skipped[pid] || !agystore.IsAgySessionCmdline(argv) {
+			continue
+		}
+		if agystore.IsCommandSandbox(pid) || !agyProcMatchesHome(pid, cleanHome) {
+			continue
+		}
+		seen[pid] = true
+		mark := accounts.ReadProcEnv(pid, fsutil.HostMark)
+		bridges = append(bridges, accounts.Proc{
+			PID:    pid,
+			Owner:  accounts.OwnerFromMark(mark),
+			Status: "idle",
+			Kind:   "agy",
+		})
 	}
-	return out
-}
-
-func inspectAgyProc(pid int, cleanHome string) (accounts.Proc, bool) {
-	return accounts.InspectSessionProc(pid, accounts.SessionProcMatch{
-		Kind:    "agy",
-		Cmdline: agystore.IsAgySessionCmdline,
-		Env: func(pid int) bool {
-			return !agystore.IsCommandSandbox(pid) && agyProcMatchesHome(pid, cleanHome)
-		},
-	})
+	return bridges, sharedPID
 }
 
 func agyProcMatchesHome(pid int, cleanHome string) bool {

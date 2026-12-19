@@ -1,6 +1,14 @@
 package accounts
 
-import "github.com/dzshzx/Zeta/helper/internal/fsutil"
+import (
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+)
 
 // ReadProcStat 读 /proc/<pid>/stat，返回启动时刻（第 22 项）和状态字符（第 3 项）。
 func ReadProcStat(pid int) (start string, state byte, ok bool) {
@@ -43,9 +51,36 @@ func InspectSessionProc(pid int, m SessionProcMatch) (Proc, bool) {
 	if len(argv) == 0 || !m.Cmdline(argv) || !m.Env(pid) {
 		return Proc{}, false
 	}
-	mark := ReadProcEnv(pid, "ZETA_HOST")
+	mark := ReadProcEnv(pid, fsutil.HostMark)
 	if m.SkipMark != nil && m.SkipMark(mark) {
 		return Proc{}, false
 	}
 	return Proc{PID: pid, Owner: OwnerFromMark(mark), Status: "idle", Kind: m.Kind}, true
+}
+
+// ServiceBinary 返回重启常驻服务用的 CLI 路径：优先用该进程自己的可执行文件（去掉自更新后的 " (deleted)" 后缀），
+// 路径不存在时按 cli 与家目录回退查找。
+func ServiceBinary(pid int, cli, home string) string {
+	if exe, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/exe"); err == nil {
+		exe = fsutil.TrimDeletedPath(exe)
+		if _, err := os.Stat(exe); err == nil {
+			return exe
+		}
+	}
+	return harnessdef.LookCLI(cli, home)
+}
+
+// WithoutEnv 从环境变量切片 env 中原地剔除 ZETA_HOST 及 extra 指定的键。
+func WithoutEnv(env []string, extra ...string) []string {
+	return slices.DeleteFunc(env, func(kv string) bool {
+		if strings.HasPrefix(kv, fsutil.HostMark+"=") {
+			return true
+		}
+		for _, key := range extra {
+			if strings.HasPrefix(kv, key+"=") {
+				return true
+			}
+		}
+		return false
+	})
 }

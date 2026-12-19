@@ -177,12 +177,24 @@ func ResolvedPrefix(dir, sub string) string {
 	return dir + string(filepath.Separator)
 }
 
+const (
+	// HostMark 是托管进程环境变量名，值为 <包名>/<托管标识>（例如 zeta/abc 或 zeta-dev/abc）。
+	HostMark = "ZETA_HOST"
+	// DeletedProcSuffix 是 Linux /proc/<pid>/{exe,fd/*} 指向已被替换或删除文件时的后缀。
+	DeletedProcSuffix = " (deleted)"
+)
+
+// TrimDeletedPath 去掉 Linux /proc 路径末尾的 " (deleted)" 后缀。
+func TrimDeletedPath(p string) string {
+	return strings.TrimSuffix(p, DeletedProcSuffix)
+}
+
 // IDsIn 从进程打开的文件 targets（ProcFDTargets）里取出 prefix（ResolvedPrefix）下名为「id+ext」、valid(id) 为真的文件
 // 对应的 id（会话号），去重，保持先后。已删掉的文件（目标带 " (deleted)"）照样算。
 func IDsIn(targets []string, prefix, ext string, valid func(string) bool) []string {
 	var ids []string
 	for _, target := range targets {
-		name, ok := strings.CutPrefix(strings.TrimSuffix(target, " (deleted)"), prefix)
+		name, ok := strings.CutPrefix(TrimDeletedPath(target), prefix)
 		if !ok {
 			continue
 		}

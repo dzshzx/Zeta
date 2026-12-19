@@ -69,7 +69,7 @@ func WithFileLock(lockPath string, fn func() error) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return err
 	}
-	unlockFile, err := lockOSFile(target)
+	unlockFile, err := LockOSFile(target)
 	if err != nil {
 		return err
 	}

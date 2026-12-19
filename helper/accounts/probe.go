@@ -117,7 +117,7 @@ func QueryUsage(ctx context.Context, home, pkg string) (json.RawMessage, error) 
 	}
 	_ = cmd.Wait()
 	if errors.Is(r.err, io.EOF) {
-		return nil, errNoUsageAnswer(lastLine(stderr.String()))
+		return nil, errNoUsageAnswer(LastLine(stderr.String()))
 	}
 	return r.response, r.err
 }
@@ -152,7 +152,8 @@ func readUsageAnswer(out io.Reader) (json.RawMessage, error) {
 
 func errNoUsageAnswer(detail string) error { return locales.Err("errNoQuotaAnswer", "detail", detail) }
 
-func lastLine(text string) string {
+// LastLine 返回去除首尾空白后 text 的最后一行（自身也去首尾空白），供命令失败日志与探针报错截取摘要。
+func LastLine(text string) string {
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	return strings.TrimSpace(lines[len(lines)-1])
 }
