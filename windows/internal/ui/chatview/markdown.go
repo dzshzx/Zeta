@@ -171,6 +171,7 @@ func NewDocument() *Document {
 		},
 		getMermaidCache: func() *MermaidCache { return d.MermaidCache },
 		allowCarousel:   true,
+		hasImageCache:   func() bool { return true }, // 预览文档的 LoadImage 背后走共用 ImageStore
 		loadImage: func(u string) (ui.ImageSource, error) {
 			if d.LoadImage != nil {
 				return d.LoadImage(u)

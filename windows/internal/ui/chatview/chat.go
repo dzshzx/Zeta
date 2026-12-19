@@ -222,23 +222,25 @@ func New() *Chat {
 		}
 	}
 	loadChatMDImage := func(rawURL string) (ui.ImageSource, error) {
-		if ch.LoadMarkdownImage == nil {
+		load := ch.LoadMarkdownImage
+		if load == nil {
 			return nil, errNoLoader
 		}
 		im := markdownImageItem(rawURL)
+		autoLoad := ch.AutoLoadRemote
 		// 没开「自动加载网络图片」时不取：写完后由「加载图片」按钮问，轮播里点开看大图时再问
-		if im.Remote() && (ch.AutoLoadRemote == nil || !ch.AutoLoadRemote()) {
+		if im.Remote() && (autoLoad == nil || !autoLoad()) {
 			return nil, errNoLoader
 		}
 		target := cmp.Or(im.URL, im.Path)
-		data, err := ch.LoadMarkdownImage(target)
+		if store := ch.Images; store != nil {
+			return store.Load(ch.scopedImageKey(im), func() ([]byte, error) { return load(target) })
+		}
+		data, err := load(target)
 		if err != nil {
 			return nil, err
 		}
-		if sessionproto.IsSVG(data) {
-			return ui.ParseSVG(data)
-		}
-		return ui.DecodeBitmap(data)
+		return decodeMarkdownImage(data)
 	}
 	ch.answer.LoadImage = loadChatMDImage
 	ch.thinking.LoadImage = loadChatMDImage
@@ -273,6 +275,7 @@ func New() *Chat {
 			return time.Now()
 		},
 		allowCarousel: true,
+		hasImageCache: func() bool { return ch.Images != nil },
 		loadImage:     loadChatMDImage,
 		openImage: func(rawURL string) {
 			if ch.OpenImages != nil {

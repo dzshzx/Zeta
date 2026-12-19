@@ -462,6 +462,7 @@ type richBlockHooks struct {
 	getMermaidCache func() *MermaidCache
 	now             func() time.Time
 	allowCarousel   bool
+	hasImageCache   func() bool
 	loadImage       func(string) (ui.ImageSource, error)
 	openImage       func(string)
 }
@@ -640,7 +641,11 @@ func renderCarouselBlock(b *markdown.CodeBlockView, h richBlockHooks) {
 	slideH.allowCarousel = false
 	installRichCodeBlocks(&slideOpts, slideH)
 	if h.loadImage != nil {
-		slideOpts.LoadImage = rememberImages(h.loadImage)
+		if h.hasImageCache != nil && h.hasImageCache() {
+			slideOpts.LoadImage = h.loadImage
+		} else {
+			slideOpts.LoadImage = rememberImages(h.loadImage)
+		}
 	}
 	if h.openImage != nil {
 		block := slideOpts.Block

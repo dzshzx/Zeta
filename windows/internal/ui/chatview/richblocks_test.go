@@ -851,3 +851,138 @@ func TestCarouselCodeFollowsWrapSetting(t *testing.T) {
 		t.Fatalf("折行后代码块没变高：%v → %v", before, after)
 	}
 }
+
+func TestCarouselUsesSharedImageStoreAndLRU(t *testing.T) {
+	pngBytes := testPNGBytes(t, 20, 20) // 像素 1600B + 原始 PNG 约 100B
+	waitFetch := func(t *testing.T, tt *ui.Tester, mu *sync.Mutex, counts map[string]int, path string, want int) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Frame()
+			mu.Lock()
+			got := counts[path]
+			mu.Unlock()
+			if got >= want {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("等待加载图片 %s 达到 %d 次超时", path, want)
+	}
+	waitCompleted := func(t *testing.T, tt *ui.Tester, store *ImageStore, key string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if store.HasCompleted(key) {
+				return
+			}
+			tt.Frame()
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("等待图片 %s 进入 ImageStore 超时", key)
+	}
+
+	t.Run("shared_store_no_refetch_on_flip", func(t *testing.T) {
+		store := NewImageStore(1 << 20)
+		var mu sync.Mutex
+		counts := map[string]int{}
+
+		ch := New()
+		ch.Images = store
+		ch.ImageScope = func(im items.Image) string { return "b1|" + im.CacheKey() }
+		ch.LoadMarkdownImage = func(u string) ([]byte, error) {
+			mu.Lock()
+			counts[u]++
+			mu.Unlock()
+			return pngBytes, nil
+		}
+		ch.SetItems([]items.Item{{
+			ID:   "c-store",
+			Kind: items.Answer,
+			Text: "````carousel\n![图一](/a/c1.png)\n<!-- slide -->\n![图二](/a/c2.png)\n````",
+		}})
+		tt := tester.New(t, func() {
+			ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+		}, 800, 600)
+
+		k1 := "b1|" + (items.Image{Kind: items.File, Path: "/a/c1.png"}).CacheKey()
+		k2 := "b1|" + (items.Image{Kind: items.File, Path: "/a/c2.png"}).CacheKey()
+		waitFetch(t, tt, &mu, counts, "/a/c1.png", 1)
+		waitCompleted(t, tt, store, k1)
+		if store.UsedBytes() <= 0 || store.Len() <= 0 {
+			t.Fatalf("轮播图片应进入 ImageStore：len=%d used=%d", store.Len(), store.UsedBytes())
+		}
+		if err := tt.Click(locales.PreviewCarouselNext()); err != nil {
+			t.Fatalf("翻到第 2 页失败：%v", err)
+		}
+		waitFetch(t, tt, &mu, counts, "/a/c2.png", 1)
+		waitCompleted(t, tt, store, k2)
+		if err := tt.Click(locales.PreviewCarouselPrev()); err != nil {
+			t.Fatalf("翻回第 1 页失败：%v", err)
+		}
+		tt.Frame()
+		time.Sleep(30 * time.Millisecond)
+		tt.Frame()
+
+		// 经正文 LoadImage 再取同图也应命中同一份 ImageStore，不重新拉取。
+		if src, err := ch.answer.LoadImage("/a/c1.png"); err != nil || isNilImageSource(src) {
+			t.Fatalf("正文复用轮播缓存失败：src=%v err=%v", src, err)
+		}
+		mu.Lock()
+		c1, c2 := counts["/a/c1.png"], counts["/a/c2.png"]
+		mu.Unlock()
+		if c1 != 1 || c2 != 1 {
+			t.Fatalf("配置 ImageStore 后轮播翻页与正文复用不应重拉：c1=%d c2=%d", c1, c2)
+		}
+	})
+
+	t.Run("evicted_by_lru_budget", func(t *testing.T) {
+		store := NewImageStore(2500) // 只容得下 1 张 20x20 图
+		var mu sync.Mutex
+		counts := map[string]int{}
+
+		ch := New()
+		ch.Images = store
+		ch.ImageScope = func(im items.Image) string { return "b1|" + im.CacheKey() }
+		ch.LoadMarkdownImage = func(u string) ([]byte, error) {
+			mu.Lock()
+			counts[u]++
+			mu.Unlock()
+			return pngBytes, nil
+		}
+		ch.SetItems([]items.Item{{
+			ID:   "c-lru",
+			Kind: items.Answer,
+			Text: "````carousel\n![图一](/a/l1.png)\n<!-- slide -->\n![图二](/a/l2.png)\n````",
+		}})
+		tt := tester.New(t, func() {
+			ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+		}, 800, 600)
+
+		k1 := "b1|" + (items.Image{Kind: items.File, Path: "/a/l1.png"}).CacheKey()
+		k2 := "b1|" + (items.Image{Kind: items.File, Path: "/a/l2.png"}).CacheKey()
+		waitFetch(t, tt, &mu, counts, "/a/l1.png", 1)
+		waitCompleted(t, tt, store, k1)
+		if err := tt.Click(locales.PreviewCarouselNext()); err != nil {
+			t.Fatalf("翻到第 2 页失败：%v", err)
+		}
+		waitFetch(t, tt, &mu, counts, "/a/l2.png", 1)
+		waitCompleted(t, tt, store, k2)
+		if store.HasCompleted(k1) {
+			t.Fatalf("受 LRU 预算约束，第 2 页图应淘汰第 1 页图：hasK1=%v hasK2=%v used=%d budget=%d", store.HasCompleted(k1), store.HasCompleted(k2), store.UsedBytes(), store.BudgetBytes())
+		}
+		if store.UsedBytes() <= 0 || store.UsedBytes() > store.BudgetBytes() || store.Len() != 1 {
+			t.Fatalf("LRU 淘汰后预算统计异常：len=%d used=%d budget=%d", store.Len(), store.UsedBytes(), store.BudgetBytes())
+		}
+		// 已被淘汰的第 1 页图再次经 loadChatMDImage 取用时会重新拉取（不被私有 rememberImages 死锁住）。
+		if src, err := ch.answer.LoadImage("/a/l1.png"); err != nil || isNilImageSource(src) {
+			t.Fatalf("淘汰后重载第 1 页图失败：src=%v err=%v", src, err)
+		}
+		mu.Lock()
+		c1 := counts["/a/l1.png"]
+		mu.Unlock()
+		if c1 != 2 {
+			t.Fatalf("淘汰后应重新拉取第 1 页图：c1=%d want=2", c1)
+		}
+	})
+}
