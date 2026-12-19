@@ -80,7 +80,7 @@ func buildAgentPanel(s chat.State) agentPanel {
 	roots := chat.NonSwarmAgentTreeRoots(s.AgentTree, s.Swarm)
 	for _, root := range roots {
 		t, _ := s.AgentTask(root.ID)
-		node := chat.AgentTreeRootNode(root, s.Process)
+		node := chat.AgentTreeRootNode(root, s.SessionAlive())
 		active := node.State.Ongoing()
 		status, tone := agentNodeStatusAndTone(node, i18n.Locale())
 		ended := int64(0)

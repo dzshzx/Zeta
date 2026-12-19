@@ -337,6 +337,12 @@ func TestAgentTreeEntryAndProcessFlipRevs(t *testing.T) {
 		t.Fatalf("死进程复盘投影不对：%+v", deadEntry)
 	}
 
+	elsewhere := dead
+	elsewhere.Blocked = true
+	if e := elsewhere.AgentTreeEntry("zh-Hans"); e == nil || !e.Running || e.ActiveDetail != "初版实现" {
+		t.Fatalf("在终端里跑着也算运行中：%+v", e)
+	}
+
 	_, client, conv, _ := opened(t)
 	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":true,"agent_tree":{"totalNodes":1,"activeCount":1,"roots":[{"id":"dc-1","typeName":"DeepCoder","status":"running"}]}}`))
 	r1, _, _ := conv.Versions()
@@ -344,6 +350,16 @@ func TestAgentTreeEntryAndProcessFlipRevs(t *testing.T) {
 	r2, _, _ := conv.Versions()
 	if r2.AgentTree <= r1.AgentTree {
 		t.Fatalf("process 变化应推进 Revs.AgentTree：before=%d after=%d", r1.AgentTree, r2.AgentTree)
+	}
+	if b := conv.AgentTreeBoard(); b.Nodes[0].State != AgentStateEnded {
+		t.Fatalf("进程没了，占位看板的根 %q", b.Nodes[0].State)
+	}
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"blocked":true}`))
+	if r3, _, _ := conv.Versions(); r3.AgentTree <= r2.AgentTree {
+		t.Fatalf("被别处占用也要推进 Revs.AgentTree：before=%d after=%d", r2.AgentTree, r3.AgentTree)
+	}
+	if b := conv.AgentTreeBoard(); b.Nodes[0].State != AgentStateRunning {
+		t.Fatalf("在终端里接着跑，占位看板的根 %q", b.Nodes[0].State)
 	}
 }
 

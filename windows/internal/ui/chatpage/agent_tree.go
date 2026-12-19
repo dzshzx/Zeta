@@ -130,7 +130,7 @@ func (a *Page) agentTreePage(p *chatPane, v *agentTreeView) {
 		b := board()
 		head := b
 		if !head.Loaded && p.state.AgentTree != nil {
-			head = chat.AgentTreeBoardFromState(p.state.AgentTree, p.state.Swarm, p.state.Process)
+			head = chat.AgentTreeBoardFromState(p.state.AgentTree, p.state.Swarm, p.state.SessionAlive())
 		}
 		title := chat.AgentTreeTitle(head.Mode, head.BoostKind, head.Title, c.Locale())
 		var right func()
