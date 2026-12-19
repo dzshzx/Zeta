@@ -334,9 +334,13 @@ func TestReconnectReopensTheConversation(t *testing.T) {
 	f.hub.NewChat()
 	f.take()
 	for _, stage := range recordedStages {
-		if stage != "open" && stage != "reopened" {
-			f.replay(stage)
+		if stage == "open" {
+			continue
 		}
+		if stage == "reopened" {
+			break
+		}
+		f.replay(stage)
 	}
 	session := f.state.Session
 	beforeCursor := f.hub.Conv(f.hub.ForegroundID()).Conv.SyncCursor()
@@ -353,9 +357,11 @@ func TestReconnectReopensTheConversation(t *testing.T) {
 	if failed == nil || f.link().Methods() != nil {
 		t.Fatalf("断线时发消息：%v", failed)
 	}
+	var reopenLines []string
 	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 		if c.Method == "conv.open" {
-			f.link().PushAll(hubtest.OpenRecorded(c))
+			reopenLines = hubtest.OpenRecorded(c)
+			f.link().PushAll(reopenLines)
 		}
 		return nil, nil
 	})
@@ -363,6 +369,14 @@ func TestReconnectReopensTheConversation(t *testing.T) {
 	calls := f.link().Took()
 	if len(calls) != 1 || calls[0].Method != "conv.open" || calls[0].Str("session") != session || calls[0].Conv() != "w1" {
 		t.Fatalf("重连后：%+v", calls)
+	}
+	hint, ok := calls[0].Params["sync"].(*coreapi.SyncHint)
+	if !ok || hint == nil || hint.Epoch != beforeCursor.Epoch || hint.Count != beforeCursor.Count ||
+		hint.Digest != beforeCursor.Digest || hint.PrevDigest != beforeCursor.PrevDigest || hint.Earlier != beforeCursor.Earlier {
+		t.Fatalf("重连 conv.open 未携带匹配 sync 游标：got=%#v want=%+v", calls[0].Params["sync"], beforeCursor)
+	}
+	if len(reopenLines) != 1 || !strings.Contains(reopenLines[0], `"items_sync":"unchanged"`) {
+		t.Fatalf("重连应走 items_sync:unchanged 单帧快速路径，实际推送 %d 帧：%v", len(reopenLines), reopenLines)
 	}
 	f.take()
 	conv := f.hub.Conv(f.hub.ForegroundID()).Conv

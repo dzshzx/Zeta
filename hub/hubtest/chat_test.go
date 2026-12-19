@@ -48,12 +48,14 @@ func TestCallUint64(t *testing.T) {
 
 func TestOpenRecordedSyncAndEcho(t *testing.T) {
 	type stateFrame struct {
-		Type       string `json:"type"`
-		Conv       string `json:"conv"`
-		Session    string `json:"session"`
-		Earlier    int    `json:"earlier"`
-		ItemsSync  string `json:"items_sync"`
-		ItemsEpoch string `json:"items_epoch"`
+		Type            string `json:"type"`
+		Conv            string `json:"conv"`
+		Session         string `json:"session"`
+		Earlier         int    `json:"earlier"`
+		ItemsSync       string `json:"items_sync"`
+		ItemsEpoch      string `json:"items_epoch"`
+		ItemsDigest     string `json:"items_digest"`
+		ItemsPrevDigest string `json:"items_prev_digest"`
 	}
 	type itemsFrame struct {
 		Type       string            `json:"type"`
@@ -111,7 +113,9 @@ func TestOpenRecordedSyncAndEcho(t *testing.T) {
 	}
 	var st2 stateFrame
 	decode(unchanged[0], &st2)
-	if st2.Conv != "w10" || st2.Session != "s-custom" || st2.ItemsSync != "unchanged" || st2.ItemsEpoch != it.Epoch {
+	if st2.Type != "conv.state" || st2.Conv != "w10" || st2.Session != "s-custom" ||
+		st2.ItemsSync != "unchanged" || st2.ItemsEpoch != it.Epoch ||
+		st2.ItemsDigest != it.Digest || st2.ItemsPrevDigest != it.PrevDigest {
 		t.Fatalf("unchanged 状态不对：%+v", st2)
 	}
 
@@ -141,12 +145,42 @@ func TestOpenRecordedSyncAndEcho(t *testing.T) {
 	}
 	var emptySt stateFrame
 	decode(emptyExisting[0], &emptySt)
-	if emptySt.Conv != "w12" || emptySt.Session != "s-empty" {
+	if emptySt.Type != "conv.state" || emptySt.Conv != "w12" || emptySt.Session != "s-empty" {
 		t.Fatalf("OpenEmpty conv.state 回显不对：%+v", emptySt)
 	}
 	var emptyIt itemsFrame
 	decode(emptyExisting[1], &emptyIt)
-	if emptyIt.Conv != "w12" || emptyIt.Slot != "fg" || emptyIt.Fence != 6 || len(emptyIt.Items) != 0 {
+	if emptyIt.Type != "conv.items" || emptyIt.Conv != "w12" || emptyIt.Slot != "fg" || emptyIt.Fence != 6 || emptyIt.Items == nil || len(emptyIt.Items) != 0 {
 		t.Fatalf("OpenEmpty conv.items 回显不对：%+v", emptyIt)
+	}
+
+	// OpenEmpty 携带匹配空游标时返回 1 帧 items_sync:"unchanged"，并显式带出空串 items_digest/items_prev_digest
+	emptyUnchanged := OpenEmpty(Call{Params: map[string]any{
+		"conv":    "w13",
+		"session": "s-empty",
+		"slot":    "fg",
+		"fence":   uint64(7),
+		"sync": &coreapi.SyncHint{
+			Epoch:   emptyIt.Epoch,
+			Count:   0,
+			Digest:  "",
+			Earlier: emptySt.Earlier,
+		},
+	}})
+	if len(emptyUnchanged) != 1 {
+		t.Fatalf("空对话游标匹配时应跳过 conv.items，实际返回 %d 帧", len(emptyUnchanged))
+	}
+	var emptyUnchangedMap map[string]any
+	decode(emptyUnchanged[0], &emptyUnchangedMap)
+	if emptyUnchangedMap["type"] != "conv.state" || emptyUnchangedMap["conv"] != "w13" ||
+		emptyUnchangedMap["session"] != "s-empty" || emptyUnchangedMap["items_sync"] != "unchanged" ||
+		emptyUnchangedMap["items_epoch"] != emptyIt.Epoch {
+		t.Fatalf("OpenEmpty unchanged 状态不对：%v", emptyUnchangedMap)
+	}
+	for _, k := range []string{"items_digest", "items_prev_digest"} {
+		v, ok := emptyUnchangedMap[k]
+		if !ok || v != "" {
+			t.Fatalf("OpenEmpty unchanged 应显式写出 %s=\"\"，实际存在=%v 值=%#v", k, ok, v)
+		}
 	}
 }
