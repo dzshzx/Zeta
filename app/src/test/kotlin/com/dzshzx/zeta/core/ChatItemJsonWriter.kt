@@ -183,6 +183,7 @@ private fun imageRefBody(image: ImageRef): JsonObject =
                 put("path", image.path)
                 if (image.version.isNotEmpty()) put("version", image.version)
             }
+        is LocalImage -> error("手机上的文件不会出现在会话条目里")
         is RemoteImage ->
             buildJsonObject {
                 put("kind", "remote")

@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.chat
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -18,12 +19,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -282,39 +285,40 @@ object HtmlPreviewPolicy {
 internal fun wrapHtmlFragmentIfNeeded(
     raw: String,
     dark: Boolean,
-): String {
-    if (hasFullHtmlDocument(raw)) return raw
-    val scheme = if (dark) "dark" else "light"
-    val bg = if (dark) "#121212" else "#ffffff"
-    val fg = if (dark) "#ececec" else "#1a1a1a"
-    val muted = if (dark) "#a0a0a0" else "#666666"
-    val border = if (dark) "#2c2c2e" else "#e5e5ea"
-    return buildString(raw.length + 320) {
+): String = if (hasFullHtmlDocument(raw)) raw else wrapHtmlFragment(raw, dark)
+
+private const val FRAGMENT_THEME_ID = "zeta-theme"
+
+private fun wrapHtmlFragment(raw: String, dark: Boolean): String =
+    buildString(raw.length + 420) {
         append("<!doctype html>\n<html>\n<head>\n")
         append("<meta charset=\"utf-8\">\n")
         append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n")
-        append("<style>:root{color-scheme:")
-        append(scheme)
-        append(";--bg:")
-        append(bg)
-        append(";--fg:")
-        append(fg)
-        append(";--muted:")
-        append(muted)
-        append(";--border:")
-        append(border)
-        append(";}html,body{margin:0;padding:12px;background:")
-        append(bg)
-        append(";color:")
-        append(fg)
+        append("<style id=\"").append(FRAGMENT_THEME_ID).append("\">")
+        append(htmlFragmentThemeCss(dark))
         append(
-            ";font-family:system-ui,-apple-system,sans-serif;box-sizing:border-box;}img,svg,canvas{max-width:100%;height:auto;}</style>\n",
+            "</style>\n<style>html,body{margin:0;padding:12px;font-family:system-ui,-apple-system,sans-serif;box-sizing:border-box;}img,svg,canvas{max-width:100%;height:auto;}</style>\n",
         )
         append("</head>\n<body>\n")
         append(raw)
         append("\n</body>\n</html>")
     }
+
+/** 片段外壳里随深浅色变的那部分样式，单独放一个 style 元素，切主题时就地换掉。 */
+private fun htmlFragmentThemeCss(dark: Boolean): String {
+    val scheme = if (dark) "dark" else "light"
+    val bg = if (dark) "#121212" else "#ffffff"
+    val fg = if (dark) "#ececec" else "#1a1a1a"
+    val muted = if (dark) "#a0a0a0" else "#666666"
+    val border = if (dark) "#2c2c2e" else "#e5e5ea"
+    return ":root{color-scheme:$scheme;--bg:$bg;--fg:$fg;--muted:$muted;--border:$border;}" +
+        "html,body{background:$bg;color:$fg;}"
 }
+
+/** 给已经打开的片段换深浅色：只改外壳的样式，不重新加载，页面里的滚动位置和脚本状态都留着。 */
+internal fun htmlFragmentThemeScript(dark: Boolean): String =
+    "(function(){var s=document.getElementById('$FRAGMENT_THEME_ID');" +
+        "if(s)s.textContent='${htmlFragmentThemeCss(dark)}';})()"
 
 private val FullHtmlDocumentRegex =
     Regex(
@@ -327,14 +331,22 @@ private fun hasFullHtmlDocument(raw: String): Boolean {
     return FullHtmlDocumentRegex.containsMatchIn(raw.take(4096))
 }
 
-private class HtmlContent(
-    val htmlBytes: ByteArray,
+internal class HtmlContent(
+    private val rawBytes: ByteArray,
+    /** 不是完整网页，要套上外壳再显示。 */
+    val fragment: Boolean,
     val cacheFile: File,
     val sourceText: String,
     val sourceLines: List<String>,
     val sourceTruncated: Boolean,
     val totalBytes: Long,
-)
+) {
+    /** 交给 WebView 的网页。完整网页用原字节，片段按 [dark] 现套外壳。 */
+    fun pageBytes(dark: Boolean): ByteArray =
+        if (fragment)
+            wrapHtmlFragment(String(rawBytes, Charsets.UTF_8), dark).toByteArray(Charsets.UTF_8)
+        else rawBytes
+}
 
 @Composable
 internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
@@ -353,7 +365,7 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     val dark = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.isDark
-    val load = rememberPreviewLoad(target, dark) { loadHtmlPreview(context, hub, target, dark) }
+    val load = rememberPreviewLoad(target) { loadHtmlPreview(context, hub, target) }
     val ready = load.ready
     var rendererGone by remember(ready) { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -469,7 +481,8 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
                 val bottomOffset = scope.contentPadding.calculateBottomPadding()
                 Box(Modifier.fillMaxSize().padding(top = topOffset, bottom = bottomOffset)) {
                     SandboxedHtmlWebView(
-                        htmlBytes = current.htmlBytes,
+                        content = current,
+                        dark = dark,
                         htmlFilePath = target.path,
                         backend = target.backend,
                         hub = hub,
@@ -487,7 +500,8 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun SandboxedHtmlWebView(
-    htmlBytes: ByteArray,
+    content: HtmlContent,
+    dark: Boolean,
     htmlFilePath: String,
     backend: String,
     hub: HubBridge?,
@@ -498,6 +512,16 @@ private fun SandboxedHtmlWebView(
 ) {
     val context = LocalContext.current
     val webViewHolder = remember { arrayOfNulls<WebView>(1) }
+    // 拦截请求在 WebView 的后台线程上读它：之后重新加载（切外部资源）时给出当前主题的页面
+    val darkFlag = remember { AtomicBoolean(dark) }
+    darkFlag.set(dark)
+    val nightMode = LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK
+    val appliedTheme = remember { mutableStateOf(dark to nightMode) }
+    LaunchedEffect(dark, nightMode) {
+        if (appliedTheme.value == dark to nightMode) return@LaunchedEffect
+        appliedTheme.value = dark to nightMode
+        webViewHolder[0]?.let { applyHtmlTheme(it, content, dark) }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -517,7 +541,8 @@ private fun SandboxedHtmlWebView(
                 webViewClient =
                     createSandboxedClient(
                         context = ctx,
-                        htmlBytes = htmlBytes,
+                        content = content,
+                        darkFlag = darkFlag,
                         htmlFilePath = htmlFilePath,
                         backend = backend,
                         hub = hub,
@@ -544,9 +569,18 @@ private fun configureSandboxedSettings(webView: WebView, allowExternal: Boolean)
     }
 }
 
+/** 给开着的页面换深浅色，不重新加载。 */
+private fun applyHtmlTheme(webView: WebView, content: HtmlContent, dark: Boolean) {
+    // 改一次设置，让 WebView 按新的系统主题重算 prefers-color-scheme 与自动压暗
+    webView.settings.isAlgorithmicDarkeningAllowed = false
+    webView.settings.isAlgorithmicDarkeningAllowed = true
+    if (content.fragment) webView.evaluateJavascript(htmlFragmentThemeScript(dark), null)
+}
+
 private fun createSandboxedClient(
     context: Context,
-    htmlBytes: ByteArray,
+    content: HtmlContent,
+    darkFlag: AtomicBoolean,
     htmlFilePath: String,
     backend: String,
     hub: HubBridge?,
@@ -558,6 +592,12 @@ private fun createSandboxedClient(
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             onRendererGone()
             return true
+        }
+
+        // 加载途中切了主题时，外壳还是按旧主题给出的
+        override fun onPageFinished(view: WebView, url: String?) {
+            if (content.fragment)
+                view.evaluateJavascript(htmlFragmentThemeScript(darkFlag.get()), null)
         }
 
         override fun shouldInterceptRequest(
@@ -581,7 +621,7 @@ private fun createSandboxedClient(
                         200,
                         "OK",
                         HtmlPreviewPolicy.responseHeadersFor(decision, allowExternal),
-                        ByteArrayInputStream(htmlBytes),
+                        ByteArrayInputStream(content.pageBytes(darkFlag.get())),
                     )
                 is HtmlPreviewPolicy.RequestDecision.ServeAsset -> {
                     val files = hub?.files ?: return notFoundResponse()
@@ -674,7 +714,6 @@ private fun loadHtmlPreview(
     context: Context,
     hub: HubBridge?,
     target: HtmlPreviewTarget,
-    dark: Boolean,
 ): PreviewState<HtmlContent> {
     var downloadError: Throwable? = null
     val downloadedFile =
@@ -716,16 +755,13 @@ private fun loadHtmlPreview(
     val sourceLimit = HubFileOps.DEFAULT_TEXT_READ_BYTES.toInt()
     val truncated = rawHtmlBytes.size > sourceLimit
     val sourceText = utf8Prefix(rawHtmlBytes, sourceLimit)
-    // 完整网页直接用原字节；判断只看开头 4096 个字符，最多占 12 KiB。
-    val renderBytes =
-        if (hasFullHtmlDocument(utf8Prefix(rawHtmlBytes, FULL_DOCUMENT_PROBE_BYTES))) rawHtmlBytes
-        else
-            wrapHtmlFragmentIfNeeded(String(rawHtmlBytes, Charsets.UTF_8), dark)
-                .toByteArray(Charsets.UTF_8)
+    // 判断只看开头 4096 个字符，最多占 12 KiB。
+    val fragment = !hasFullHtmlDocument(utf8Prefix(rawHtmlBytes, FULL_DOCUMENT_PROBE_BYTES))
     val lines = sourceText.lines()
     return PreviewState.Ready(
         HtmlContent(
-            htmlBytes = renderBytes,
+            rawBytes = rawHtmlBytes,
+            fragment = fragment,
             cacheFile = cacheFile,
             sourceText = sourceText,
             sourceLines = lines,

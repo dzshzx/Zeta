@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.dzshzx.zeta.i18n.Strings
 import java.io.File
+import java.io.OutputStream
 
 // 手机上把 [ImageExport] 存进相册、交给系统分享面板。认类型、起文件名在同包的 ImageExport.kt。
 // 存进系统相册的 Pictures/Zeta（Android 10 起应用写自己的条目不用存储权限）；分享经本包的 FileProvider（authority 是
@@ -21,11 +22,11 @@ private const val GalleryDir = "Pictures/Zeta"
 
 /** 存进系统相册（Pictures/Zeta），成了返回 true。写到一半失败时删掉建了一半的条目。阻塞。 */
 fun ImageExport.saveToGallery(context: Context): Boolean {
-    if (writeGalleryEntry(context, fileName, mime, bytes)) return true
+    if (writeGalleryEntry(context, fileName, mime, original::writeTo)) return true
     if (mime != "image/svg+xml") return false
     val pngBytes =
         runCatching {
-            val bitmap = Images.decodeWithin(bytes, 2048).bitmap
+            val bitmap = original.decode(2048, cropPx = 0).bitmap
             java.io.ByteArrayOutputStream().use { out ->
                 check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out))
                 out.toByteArray()
@@ -33,14 +34,14 @@ fun ImageExport.saveToGallery(context: Context): Boolean {
         }
             .getOrNull() ?: return false
     val pngName = fileName.substringBeforeLast('.', fileName) + ".png"
-    return writeGalleryEntry(context, pngName, "image/png", pngBytes)
+    return writeGalleryEntry(context, pngName, "image/png") { it.write(pngBytes) }
 }
 
 private fun writeGalleryEntry(
     context: Context,
     displayName: String,
     mimeType: String,
-    payload: ByteArray,
+    write: (OutputStream) -> Unit,
 ): Boolean = runCatching {
     val resolver = context.contentResolver
     val values =
@@ -53,7 +54,7 @@ private fun writeGalleryEntry(
     val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
     val uri = resolver.insert(collection, values) ?: return false
     val written = runCatching {
-        resolver.openOutputStream(uri)?.use { it.write(payload) } != null &&
+        resolver.openOutputStream(uri)?.use(write) != null &&
             resolver.update(
                 uri,
                 ContentValues().apply {
@@ -74,7 +75,7 @@ fun ImageExport.writeShareFile(context: Context): File {
     val dir = File(context.cacheDir, ShareDir)
     dir.deleteRecursively()
     dir.mkdirs()
-    return File(dir, fileName).apply { writeBytes(bytes) }
+    return File(dir, fileName).apply { outputStream().use(original::writeTo) }
 }
 
 /** 用 [file]（[writeShareFile] 写的）打开系统分享面板，成了返回 true。要在主线程调。 */

@@ -24,7 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.FileOpenAction
-import com.dzshzx.zeta.core.InlineImage
+import com.dzshzx.zeta.core.LocalImage
 import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.PreviewFileCache
 import com.dzshzx.zeta.core.classifyFileClickAction
@@ -51,7 +51,6 @@ import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.markdown.LocalFileLinkBase
 import java.io.File
-import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -210,23 +209,8 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
                 .onSuccess { localFile ->
                     val entryMime = FileExport.normalizeMimeType(entry.mime, node.name)
                     when (action) {
-                        FileOpenAction.Image -> {
-                            val encoded =
-                                withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        Base64.getEncoder().encodeToString(localFile.readBytes())
-                                    }
-                                        .getOrNull()
-                                }
-                            if (encoded != null) {
-                                entryPreview.openImage(
-                                    InlineImage(
-                                        key = "arc:${target.path}:${entry.path}",
-                                        base64 = encoded,
-                                    ),
-                                )
-                            }
-                        }
+                        FileOpenAction.Image ->
+                            entryPreview.openImage(LocalImage(localFile, node.name))
                         FileOpenAction.Document,
                         FileOpenAction.Csv,
                         FileOpenAction.Html,

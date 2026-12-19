@@ -11,6 +11,9 @@ import kotlin.math.roundToInt
 
 internal object SvgDecoder {
     private const val HEADER_SCAN_LIMIT = 4096
+
+    /** [isSvg] 最多看这么多字节。 */
+    const val HEAD_BYTES = HEADER_SCAN_LIMIT * 2
     private const val FALLBACK_INTRINSIC_SIZE = 512f
     private val renderLock = Any()
 
@@ -31,7 +34,7 @@ internal object SvgDecoder {
 
     fun isSvg(bytes: ByteArray): Boolean {
         if (bytes.isEmpty()) return false
-        val scanLen = minOf(bytes.size, HEADER_SCAN_LIMIT * 2)
+        val scanLen = minOf(bytes.size, HEAD_BYTES)
         for (i in 0 until scanLen) {
             if (bytes[i] == 0.toByte()) return false
         }

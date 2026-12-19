@@ -4,18 +4,22 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * 看大图时要保存或分享的一张图：查看器显示它用的那份原始字节，按字节认出的类型和据此起的文件名。 具体的存相册与分享动作由看图页调用
- * [saveToGallery]、[writeShareFile] 与 [share] 完成。
+ * 看大图时要保存或分享的一张图：查看器显示它用的那份原图，按文件头认出的类型和据此起的文件名。 具体的存相册与分享动作由看图页调用 [saveToGallery]、[writeShareFile]
+ * 与 [share] 完成。
  */
-class ImageExport(val bytes: ByteArray, val mime: String, val fileName: String) {
+class ImageExport
+internal constructor(internal val original: ImageOriginal, val mime: String, val fileName: String) {
     companion object {
         private val Stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")
 
-        /** 拿不到字节（还没取到、取不到）或认不出是哪种图时为 null，查看器的保存、分享按钮置灰。 */
-        fun of(ref: ImageRef, bytes: ByteArray?, now: LocalDateTime): ImageExport? {
-            if (bytes == null || bytes.isEmpty()) return null
-            val mime = mimeOf(bytes) ?: return null
-            return ImageExport(bytes, mime, fileName(ref, mime, now))
+        /** 拿不到原图（还没取到、取不到）或认不出是哪种图时为 null，查看器的保存、分享按钮置灰。 */
+        internal fun of(
+            ref: ImageRef,
+            original: ImageOriginal?,
+            now: LocalDateTime,
+        ): ImageExport? {
+            val mime = original?.let { mimeOf(it.head) } ?: return null
+            return ImageExport(original, mime, fileName(ref, mime, now))
         }
 
         /**
@@ -62,6 +66,7 @@ class ImageExport(val bytes: ByteArray, val mime: String, val fileName: String) 
             val raw =
                 when (ref) {
                     is FileImage -> ref.path.substringAfterLast('/')
+                    is LocalImage -> ref.name
                     is RemoteImage ->
                         ref.url
                             .substringBefore('#')
