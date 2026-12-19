@@ -258,7 +258,7 @@ func TestCodexUsageStateIncludesRunningTurn(t *testing.T) {
 	})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续"})
 	l := h.link(0)
-	h.feed(c, l, initLine("s1"), `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"two","model":"gpt-6.3-astra","total":{"input":120,"cache_read":80,"output":15}}}}`)
+	h.feed(c, l, initLine("s1"), turnBound(l, "two"), `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"two","model":"gpt-6.3-astra","total":{"input":120,"cache_read":80,"output":15}}}}`)
 	readUsage := func() usage.Usage {
 		t.Helper()
 		var u usage.Usage
@@ -337,6 +337,7 @@ func TestCodexQueuedTurnDoesNotStealPreviousTurnID(t *testing.T) {
 	l := h.link(0)
 	h.feed(c, l,
 		initLine("s1"),
+		turnBound(l, "t1"),
 		`{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"t1","model":"gpt-6.3-astra","total":{"input":100,"output":10}}}}`,
 	)
 	readUsage := func() usage.Usage {
@@ -367,7 +368,7 @@ func TestCodexQueuedTurnDoesNotStealPreviousTurnID(t *testing.T) {
 		t.Fatalf("切轮后 u2 不应预先绑定 turn_id，实际 %v", got)
 	}
 
-	// 第 2 轮收到首笔有效 codex_usage 之前，依次收到含 "codex_usage" 的普通文本 delta、重复 t1 读数、codex_turn_id 为空的取消 result
+	// 第 2 轮的编号确定之前，用量读数与结果都不动消息的轮次标识
 	h.feed(c, l,
 		`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"\"codex_usage\":\"t1\""}}}`,
 		`{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"t1","model":"gpt-6.3-astra","total":{"input":100,"output":10}}}}`,
@@ -380,12 +381,98 @@ func TestCodexQueuedTurnDoesNotStealPreviousTurnID(t *testing.T) {
 		t.Fatalf("噪声事件不应把 t1 偷绑到 u2，实际 %v", got)
 	}
 
-	// 真正属于第 2 轮的 t2 读数到达后，应正确绑定到 u2 且保留 u1 的 t1
-	h.feed(c, l, `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"t2","model":"gpt-6.3-astra","total":{"input":160,"output":25}}}}`)
+	// 还没有用量就已绑定到 u2，且保留 u1 的 t1
+	h.feed(c, l, turnBound(l, "t2"))
 	if got := h.item(1, "user", "第一轮")["turn_id"]; got != "t1" {
 		t.Fatalf("t2 到达后 u1 应保留 t1，实际 %v", got)
 	}
 	if got := h.item(1, "user", "第二轮")["turn_id"]; got != "t2" {
 		t.Fatalf("t2 到达后 u2 应绑定 t2，实际 %v", got)
 	}
+}
+
+// turnBound 是 Codex 桥接报最近发出的那条用户消息归入轮次 turnID 的一行。
+func turnBound(l *fakeLink, turnID string) string {
+	users := l.lines("user")
+	return turnBoundTo(users[len(users)-1]["uuid"].(string), turnID)
+}
+
+func turnBoundTo(uuid, turnID string) string {
+	return fmt.Sprintf(`{"type":"system","subtype":"turn_bound","command_uuid":%q,"turn_id":%q}`, uuid, turnID)
+}
+
+func TestCodexTurnBinding(t *testing.T) {
+	open := func(t *testing.T) (*harness, *Conversation, *fakeLink) {
+		h := newHarness(t)
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "codex"})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+		c, l := h.conv(1, "a"), h.link(0)
+		h.feed(c, l, initLine("s1"))
+		return h, c, l
+	}
+	check := func(t *testing.T, h *harness, text, want string) {
+		t.Helper()
+		if got, _ := h.item(1, "user", text)["turn_id"].(string); got != want {
+			t.Fatalf("「%s」的轮次标识 = %q，要 %q", text, got, want)
+		}
+	}
+
+	t.Run("编号更正", func(t *testing.T) {
+		h, c, l := open(t)
+		h.feed(c, l, turnBound(l, "inner"), turnBound(l, "outer"))
+		check(t, h, "一", "outer")
+	})
+
+	t.Run("中途追加的接过轮次标识", func(t *testing.T) {
+		h, c, l := open(t)
+		h.feed(c, l, turnBound(l, "t1"))
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "补充"})
+		users := l.lines("user")
+		uuid := users[len(users)-1]["uuid"].(string)
+		check(t, h, "一", "t1")
+		h.feed(c, l, lifecycle(uuid, "started"), turnBoundTo(uuid, "t1"))
+		check(t, h, "一", "")
+		check(t, h, "补充", "t1")
+	})
+
+	t.Run("打断后换了发送编号的重发", func(t *testing.T) {
+		h, c, l := open(t)
+		h.feed(c, l, turnBound(l, "t1"))
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "插话", "busy_mode": "after_step"})
+		users := l.lines("user")
+		old := users[len(users)-1]["uuid"].(string)
+		h.call(1, "conv.steer", map[string]any{"conv": "a"})
+		h.feed(c, l, lifecycle(old, "cancelled"), `{"type":"result","subtype":"success","codex_turn_id":"","stop_reason":"cancelled"}`)
+		users = l.lines("user")
+		if resent := users[len(users)-1]["uuid"].(string); resent == old {
+			t.Fatal("没有换编号重发")
+		} else {
+			h.feed(c, l, lifecycle(resent, "started"), turnBoundTo(resent, "t2"))
+		}
+		check(t, h, "一", "t1")
+		check(t, h, "插话", "t2")
+	})
+
+	t.Run("不对应任何消息的轮次不抢已归轮的消息", func(t *testing.T) {
+		h, c, l := open(t)
+		h.feed(c, l, turnBound(l, "t1"), turnBoundTo("shell-output", "t2"))
+		check(t, h, "一", "t1")
+	})
+
+	t.Run("接回正在跑的进程", func(t *testing.T) {
+		h := newHarness(t)
+		h.history = HistoryResult{Events: []HistoryEvent{
+			{Type: "user", TurnID: "t1", Message: &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "在跑的"}}}}},
+		}}
+		h.m.Adopt([]Hosted{{Key: "k1", Session: "s1", File: "/f.jsonl", Cwd: "/w", Harness: "codex", Lines: 3, Busy: true}})
+		h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
+		waitFor(t, "接上托管进程", func() bool { return h.state(1, "process") == true })
+		c, l := h.conv(1, "a"), h.link(0)
+		check(t, h, "在跑的", "t1")
+		h.feed(c, l, `{"type":"result","subtype":"success","codex_turn_id":"t1","duration_ms":40}`)
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
+		h.feed(c, l, turnBound(l, "t2"))
+		check(t, h, "在跑的", "t1")
+		check(t, h, "接着", "t2")
+	})
 }

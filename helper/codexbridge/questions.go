@@ -86,5 +86,8 @@ func (b *bridge) remoteAnswer(ts *turnStream, it codexitem.Item) bool {
 	ts.CloseOpenBlock()
 	ts.AdvanceMsg()
 	b.Emit(map[string]any{"type": "user", "subtype": "async_question_reply", "uuid": it.ID, "message": map[string]any{"role": "user", "content": it.Text}})
+	if t := b.activeTurn; t != nil {
+		b.emitTurnBound(it.ID, t.turnID)
+	}
 	return true
 }

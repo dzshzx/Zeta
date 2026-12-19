@@ -2,6 +2,7 @@ package codexbridge
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"runtime"
 	"slices"
@@ -114,6 +115,20 @@ func TestSteerRunsOnce(t *testing.T) {
 	}
 }
 
+// boundTurns 按先后列出开始处理的用户消息（started <uuid>）与它们归入的轮次（<uuid>=<轮次>）。
+func boundTurns(lines []map[string]any) []string {
+	var out []string
+	for _, m := range lines {
+		switch {
+		case m["type"] == "command_lifecycle" && m["state"] == "started":
+			out = append(out, fmt.Sprint("started ", m["command_uuid"]))
+		case m["subtype"] == "turn_bound":
+			out = append(out, fmt.Sprintf("%v=%v", m["command_uuid"], m["turn_id"]))
+		}
+	}
+	return out
+}
+
 func TestReviewEndsWithItsOwnTurn(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
 	h.srv.on("review/start", func(id, _ json.RawMessage) {
@@ -133,6 +148,9 @@ func TestReviewEndsWithItsOwnTurn(t *testing.T) {
 	}
 	if got := texts(lines); !slices.Equal(got, []string{"没有问题"}) {
 		t.Errorf("回复 = %q，审查结论应只出现一次", got)
+	}
+	if got := boundTurns(lines); !slices.Equal(got, []string{"started u-1", "u-1=t-inner", "u-1=t-1"}) {
+		t.Errorf("轮次标识 = %v，应以应答里的为准", got)
 	}
 }
 

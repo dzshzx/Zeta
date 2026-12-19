@@ -868,15 +868,12 @@ func TestHistoryAndLiveTurnIDsSkipZeroTokenTurnsWithoutShifting(t *testing.T) {
 	}
 }
 
-func TestConversationResetClearsLiveAndObservedTurnIDs(t *testing.T) {
+func TestConversationResetClearsLiveTurnID(t *testing.T) {
 	meter := New()
 	meter.SetLiveTurnID("u1")
 	observe(meter, `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"t1","model":"gpt-6.3-astra","total":{"input":100,"output":10}}}}`)
 	observe(meter, `{"type":"conversation_reset"}`)
 
-	if got := meter.TakeObservedCodexTurnID(); got != "" {
-		t.Fatalf("conversation_reset 后 TakeObservedCodexTurnID() = %q, want empty", got)
-	}
 	if meter.liveTurnID != "" {
 		t.Fatalf("conversation_reset 后 liveTurnID = %q, want empty", meter.liveTurnID)
 	}

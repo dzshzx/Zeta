@@ -36,7 +36,6 @@ type Tracker struct {
 	turns             []Turn
 	codexTotal        Tokens
 	codexTurn         string
-	observedCodexTurn string
 	liveTurnID        string
 	codexBilling      string
 	legacyResumeTurn  string
@@ -320,7 +319,7 @@ func (t *Tracker) observeEvent(e event, now int64) bool {
 			t.modelWindow = nil
 		}
 		t.codexTotal, t.codexTurn, t.legacyResumeTurn = Tokens{}, "", ""
-		t.observedCodexTurn, t.liveTurnID = "", ""
+		t.liveTurnID = ""
 		clear(t.liveMsgs)
 		t.liveTiming = StepTiming{}
 		t.resetClaudeTurn()
