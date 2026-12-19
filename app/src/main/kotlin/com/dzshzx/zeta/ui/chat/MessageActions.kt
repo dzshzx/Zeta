@@ -94,6 +94,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
@@ -139,7 +140,7 @@ internal fun rememberTurnStatsData(
 }
 
 private val TurnStatsShape = SquircleShape(ZetaCorner.Control)
-private val TurnStatsPopoverShape = clearGlassShape(18.dp)
+private val TurnStatsPopoverShape = clearGlassShape(GlassPopupDefaults.CornerRadius)
 
 @Composable
 internal fun TurnStatsButton(
@@ -235,8 +236,8 @@ private fun TurnStatsPopover(
                 Modifier.widthIn(min = 248.dp, max = 316.dp)
                     .clearGlass(
                         shape = TurnStatsPopoverShape,
-                        fill = ClearGlass.floatPanelFill(),
-                        stroke = ClearGlass.middleStroke(),
+                        fill = ClearGlass.secondaryPopupFill(),
+                        stroke = ClearGlass.smallStroke(),
                         shadow = ClearGlass.shadow(),
                     )
                     .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -310,19 +311,6 @@ private fun TurnStatsPopover(
                     }
                     if (turn.cost.isNotEmpty()) {
                         StatLine(Strings.composerCost(), turn.cost)
-                    }
-                    if (turn.detail.isNotEmpty()) {
-                        Text(
-                            text = turn.detail,
-                            style =
-                                MiuixTheme.textStyles.footnote2.copy(
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            color = colors.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
                     }
                 } else {
                     Text(
