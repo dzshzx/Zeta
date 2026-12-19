@@ -39,7 +39,7 @@ func isConvActive(conv *chat.Conversation) bool {
 		return true
 	}
 	st := conv.State()
-	return len(st.Prompts) > 0 || st.ActiveBackgroundCount() > 0
+	return len(st.Prompts) > 0 || len(st.DelegatedPrompts) > 0 || st.ActiveBackgroundCount() > 0
 }
 
 func (h *Hub) openConv(req openRequest) string {

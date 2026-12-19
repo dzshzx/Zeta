@@ -110,7 +110,10 @@ type Conversation struct {
 	delegatedParentSession string
 	delegatedRound         int
 	delegatedGeneration    int
+	delegatedTurnRound     int // 当前正在执行的委派轮次/代次（随 transmit 推进，避免旧轮迟到中断误杀新轮）
+	delegatedTurnGen       int
 	delegatedProfile       *delegatedLaunchProfile
+	exitingProcess         bool                      // closeProcess/onExit/handedAway 清理期间避免 turnFinished(interrupted) 与 DelegatedExited 竞态
 	leaseCount             int                       // 核心租约计数：>0 时不被 sweep 闲置回收
 	claudeHeldPeers        map[string]claudeHeldPeer // Claude 原生 peer_message_hold 待决项（键为 requestID）
 	coreHeldPeers          map[string]*coreHeldPeer
@@ -214,18 +217,25 @@ type Options struct {
 
 // Spec 是打开一个对话时给的。
 type Spec struct {
-	Session      string // 接着已有的会话时是它的会话号
-	File         string
-	Cwd          string
-	Title        string
-	Preview      string
-	Harness      string
-	Blocked      bool                                             // 打开时会话正被 Zeta 之外的进程占着：输入栏先锁着，等 conv.handoff 或那边自己退出
-	Occupant     *sessionproto.Occupancy                          // Blocked 时已经查到的那边的样子
-	Ultracode    bool                                             // 打开时会话的进程还在跑、开着 Ultracode（这边还没接上它，发消息时才接）
-	attach       *Hosted                                          // 接回的托管进程（Manager.Adopt）
-	stateRefs    *stateRefCache                                   // 同连接跨对话复用的 conv.state 静态字段缓存
-	isFenceStale func(client int, slot string, fence uint64) bool // 槽位令牌过期判定（Manager 注入）
+	Session                string // 接着已有的会话时是它的会话号
+	File                   string
+	Cwd                    string
+	Title                  string
+	Preview                string
+	Harness                string
+	Blocked                bool                    // 打开时会话正被 Zeta 之外的进程占着：输入栏先锁着，等 conv.handoff 或那边自己退出
+	Occupant               *sessionproto.Occupancy // Blocked 时已经查到的那边的样子
+	Ultracode              bool                    // 打开时会话的进程还在跑、开着 Ultracode（这边还没接上它，发消息时才接）
+	attach                 *Hosted                 // 接回的托管进程（Manager.Adopt）
+	delegatedTaskID        string                  // Adopt 复接委派子会话时在首帧重放前就绪，确保 Pending 审批同步到父会话
+	delegatedParentSession string
+	delegatedRound         int
+	delegatedGeneration    int
+	delegatedTurnRound     int
+	delegatedTurnGen       int
+	leaseCount             int
+	stateRefs              *stateRefCache                                   // 同连接跨对话复用的 conv.state 静态字段缓存
+	isFenceStale           func(client int, slot string, fence uint64) bool // 槽位令牌过期判定（Manager 注入）
 }
 
 // New 建一个对话并开始它的 goroutine；有会话记录时先在后台载入历史。
@@ -241,9 +251,16 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		awaitingFirst: spec.Session == "" && spec.File == "" && spec.attach == nil,
 		r:             transcript.New(""), shellCommands: map[string]bool{}, contextNotes: map[string]bool{},
 		options: map[int]Options{}, holders: map[int]string{},
-		cursors:   map[int]*clientCursor{},
-		tasks:     tasks.New(),
-		stateRefs: stateRefs, isFenceStale: spec.isFenceStale,
+		cursors:                map[int]*clientCursor{},
+		tasks:                  tasks.New(),
+		delegatedTaskID:        spec.delegatedTaskID,
+		delegatedParentSession: spec.delegatedParentSession,
+		delegatedRound:         spec.delegatedRound,
+		delegatedGeneration:    spec.delegatedGeneration,
+		delegatedTurnRound:     spec.delegatedTurnRound,
+		delegatedTurnGen:       spec.delegatedTurnGen,
+		leaseCount:             spec.leaseCount,
+		stateRefs:              stateRefs, isFenceStale: spec.isFenceStale,
 	}
 	c.usage = c.newUsageTracker()
 	c.ultracode.on = spec.Ultracode

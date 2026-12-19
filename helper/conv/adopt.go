@@ -43,6 +43,7 @@ func (h Hosted) Active() bool { return h.Busy || len(h.Pending) > 0 || h.Tasks >
 
 // Adopt 处理扫到的托管进程：已经接着的、闲着的不动，在干活的接上。
 func (m *Manager) Adopt(hosted []Hosted) {
+	activeDeleg := m.indexActiveDelegations()
 	for _, h := range hosted {
 		if m.attached(h.Key) || !h.Active() {
 			continue
@@ -52,7 +53,11 @@ func (m *Manager) Adopt(hosted []Hosted) {
 			m.mu.Unlock()
 			continue
 		}
-		m.registerConvLocked(Spec{Session: h.Session, File: h.File, Cwd: h.Cwd, Title: h.Title, Harness: h.Harness, attach: &h})
+		spec := Spec{Session: h.Session, File: h.File, Cwd: h.Cwd, Title: h.Title, Harness: h.Harness, attach: &h}
+		if task, ok := activeDeleg.match(h); ok {
+			applyDelegatedSpec(&spec, task, h.Busy)
+		}
+		m.registerConvLocked(spec)
 		m.mu.Unlock()
 	}
 	m.adoptDelegatedTasks(hosted)
@@ -141,7 +146,17 @@ func (c *Conversation) attach(h *Hosted) {
 
 // Release 交班时用：停止清扫定时器、关掉每个对话到托管进程的连接（进程照跑，新核心起来时接回在干活的），关掉全部对话。
 func (m *Manager) Release() {
+	m.released.Store(true)
 	m.stopSweeper()
+	m.delegMu.Lock()
+	for _, ad := range m.activeDelegations {
+		if ad != nil && ad.timer != nil {
+			ad.timer.Stop()
+			ad.timer = nil
+		}
+	}
+	clear(m.activeDelegations)
+	m.delegMu.Unlock()
 	m.mu.Lock()
 	all := make([]*Conversation, 0, len(m.all))
 	for c := range m.all {
@@ -149,6 +164,7 @@ func (m *Manager) Release() {
 	}
 	clear(m.all)
 	clear(m.bySession)
+	clear(m.idleWatches)
 	m.mu.Unlock()
 	for _, c := range all {
 		_, _ = c.Call(func() (any, error) {

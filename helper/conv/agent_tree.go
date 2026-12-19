@@ -518,9 +518,6 @@ func (m *Manager) agentTreeMessage(r request) (any, error) {
 	if r.NodeID == "" || r.MessageID == "" {
 		return nil, errors.New("缺 node_id 或 message_id")
 	}
-	if res, handled, err := m.readDelegatedAgentTreeMessage(r.NodeID, r.MessageID); handled {
-		return res, err
-	}
 	m.mu.Lock()
 	c := m.byKeyLocked(r.Key)
 	m.mu.Unlock()
@@ -528,17 +525,22 @@ func (m *Manager) agentTreeMessage(r request) (any, error) {
 		return nil, errGone
 	}
 	var (
-		sessions []string
-		readFn   func([]string, string, string) (sessionproto.AgentTreeMessageContent, error)
-		snap     *sessionproto.AgentTreeSnapshot
+		callerSession string
+		sessions      []string
+		readFn        func([]string, string, string) (sessionproto.AgentTreeMessageContent, error)
+		snap          *sessionproto.AgentTreeSnapshot
 	)
 	if _, err := c.Call(func() (any, error) {
+		callerSession = c.session
 		sessions = c.subagents.allSessions()
 		readFn = c.tool().ReadAgentTreeMessage
 		snap = c.agentTree.snap
 		return nil, nil
 	}); err != nil {
 		return nil, err
+	}
+	if res, handled, err := m.readDelegatedAgentTreeMessage(callerSession, r.NodeID, r.MessageID); handled {
+		return res, err
 	}
 	if readFn == nil {
 		return nil, locales.Err("errAgentTreeUnsupported")

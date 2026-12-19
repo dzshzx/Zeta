@@ -317,7 +317,7 @@ func (c *Conversation) answerCorePeerHold(p *prompt.Prompt, h *coreHeldPeer, rep
 		hop = 0
 	}
 	if c.hasOtherPrompts(p.RequestID) {
-		if _, _, err := c.deps.Store.PeerLedger.EnqueuePending(c.session, QueuedPeerMessage{
+		if err := c.deps.Store.PeerLedger.RequeuePending(c.session, QueuedPeerMessage{
 			MsgID:           h.from.MsgID,
 			IdempotencyKey:  h.idempotencyKey,
 			From:            h.from,
@@ -467,7 +467,7 @@ func (c *Conversation) recallOrRequeueOutgoing(m *outgoing, requeuePeer bool) {
 	meta := m.peer
 	meta.MsgID = msgID
 	meta.IsZeta = true
-	if _, _, err := c.deps.Store.PeerLedger.EnqueuePending(c.session, QueuedPeerMessage{
+	if err := c.deps.Store.PeerLedger.RequeuePending(c.session, QueuedPeerMessage{
 		MsgID:          msgID,
 		IdempotencyKey: m.peerIdemKey,
 		From:           meta,
@@ -511,7 +511,7 @@ func (c *Conversation) requeueHeldPeersOnExit() {
 			meta := h.from
 			meta.MsgID = msgID
 			meta.IsZeta = true
-			if _, _, err := c.deps.Store.PeerLedger.EnqueuePending(c.session, QueuedPeerMessage{
+			if err := c.deps.Store.PeerLedger.RequeuePending(c.session, QueuedPeerMessage{
 				MsgID:           msgID,
 				IdempotencyKey:  h.idempotencyKey,
 				From:            meta,
@@ -582,8 +582,12 @@ func buildQueuedPeerMessage(req PeerDeliveryRequest, body, status string, create
 }
 
 func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bool) (PeerDeliveryResult, chan peerAckOutcome, error) {
+	req, body, err := normalizePeerRequest(c.session, req)
+	if err != nil {
+		return PeerDeliveryResult{}, nil, err
+	}
 	if req.IdempotencyKey != "" && !allowStart {
-		if existing, ok := c.deps.Store.PeerLedger.LookupByIdempotency(req.IdempotencyKey); ok {
+		if existing, ok := c.deps.Store.PeerLedger.LookupByIdempotency(req.From.Session, c.session, req.IdempotencyKey); ok {
 			return PeerDeliveryResult{
 				Status:       existing.Status,
 				MsgID:        existing.MsgID,
@@ -600,10 +604,6 @@ func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bo
 	}
 	if c.rewind != nil {
 		return PeerDeliveryResult{}, nil, errRewinding
-	}
-	req, body, err := normalizePeerRequest(c.session, req)
-	if err != nil {
-		return PeerDeliveryResult{}, nil, err
 	}
 	// 无客户端持有或历史仍在载入时不由核心自行拉起进程，写入台账等待打开后投递；用户已打开且历史已载完时直接起进程投递
 	canStart := allowStart || (len(c.holders) > 0 && !c.loadingHistory)
@@ -779,7 +779,7 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, idemKey, body 
 		default:
 		}
 	}
-	if wasBusy && out.phase != handed {
+	if out.phase != handed {
 		ackCh = nil
 	}
 	return PeerDeliveryResult{
@@ -859,13 +859,15 @@ func (c *Conversation) drainQueuedPeers() {
 	queued := c.deps.Store.PeerLedger.PeekPending(c.session)
 	for _, q := range queued {
 		if q.ExpiresAt > 0 && now > q.ExpiresAt {
-			_ = c.deps.Store.PeerLedger.UpdateStatus(q.MsgID, PeerStatusExpired, "expired_in_queue")
+			if err := c.deps.Store.PeerLedger.UpdateStatus(q.MsgID, PeerStatusExpired, "expired_in_queue"); err != nil {
+				c.surfaceLedgerError(err)
+			}
 			if err := c.deps.Store.PeerLedger.AckPending(c.session, q.MsgID); err != nil {
 				c.surfaceLedgerError(err)
 			}
 			continue
 		}
-		res, _, err := c.receivePeerMessage(PeerDeliveryRequest{
+		res, ackCh, err := c.receivePeerMessage(PeerDeliveryRequest{
 			From:            q.From,
 			IdempotencyKey:  q.IdempotencyKey,
 			FromAutoApprove: q.FromAutoApprove,
@@ -880,8 +882,25 @@ func (c *Conversation) drainQueuedPeers() {
 			}
 			return
 		}
-		if err := c.deps.Store.PeerLedger.AckPending(c.session, q.MsgID); err != nil {
-			c.surfaceLedgerError(err)
+		if ackCh != nil && res.Status == PeerStatusSending {
+			// 异步写入子进程：仅在收到 InputAck（或明确进入 unverified 防双发）后再从队列 Ack；若写失败则保留队列项
+			sid, msgID, ledger := c.session, q.MsgID, c.deps.Store.PeerLedger
+			go func() {
+				select {
+				case out := <-ackCh:
+					if out.err != nil {
+						return
+					}
+					_ = ledger.AckPending(sid, msgID)
+				case <-time.After(peerAckTimeout):
+					_ = ledger.UpdateStatus(msgID, PeerStatusUnverified, "timed out waiting for stdin confirmation")
+					_ = ledger.AckPending(sid, msgID)
+				}
+			}()
+		} else {
+			if err := c.deps.Store.PeerLedger.AckPending(c.session, q.MsgID); err != nil {
+				c.surfaceLedgerError(err)
+			}
 		}
 		// 若刚刚触发了扣留（len(c.prompts) > 0），后续队列项等待用户处理完再补投，不抢占
 		if len(c.prompts) > 0 {
@@ -978,6 +997,8 @@ func (m *Manager) PeerSnapshots() []PeerConvSummary {
 	return out
 }
 
+const maxIdleWatches = 256
+
 func (m *Manager) registerIdleWatch(w peerIdleWatch) bool {
 	if w.targetSession == "" || w.senderSession == "" || w.targetSession == w.senderSession {
 		return false
@@ -987,9 +1008,19 @@ func (m *Manager) registerIdleWatch(w peerIdleWatch) bool {
 	if m.idleWatches == nil {
 		m.idleWatches = map[string][]peerIdleWatch{}
 	}
+	total := 0
+	for _, list := range m.idleWatches {
+		total += len(list)
+	}
 	for _, cur := range m.idleWatches[w.targetSession] {
 		if cur.senderSession == w.senderSession && cur.msgID == w.msgID {
 			return true
+		}
+	}
+	if total >= maxIdleWatches {
+		for k := range m.idleWatches {
+			delete(m.idleWatches, k)
+			break
 		}
 	}
 	m.idleWatches[w.targetSession] = append(m.idleWatches[w.targetSession], w)
@@ -1026,8 +1057,14 @@ func (m *Manager) checkIdleWatchesLocked(session string, a Activity) []peerIdleW
 }
 
 func (m *Manager) fireIdleWatches(watches []peerIdleWatch) {
+	if m.isReleased() {
+		return
+	}
 	for _, w := range watches {
 		go func(w peerIdleWatch) {
+			if m.isReleased() {
+				return
+			}
 			targetLabel := cmp.Or(w.targetTitle, sessionproto.ShortConversationID(w.targetSession), w.targetHarness)
 			body := fmt.Sprintf("Conversation %s (%s) is now idle or exited (for msg_id %s). This idle notification only indicates idle/exit state and does NOT imply that any delegated task succeeded.", targetLabel, w.targetSession, w.msgID)
 			_, _ = m.DeliverPeer(w.senderSession, w.senderHarness, w.senderName, PeerDeliveryRequest{
@@ -1069,8 +1106,12 @@ func (m *Manager) DeliverPeer(sessionID, harness, title string, req PeerDelivery
 	if strings.TrimSpace(sessionID) == "" {
 		return PeerDeliveryResult{}, errors.New("缺目标会话号")
 	}
+	req, body, err := normalizePeerRequest(sessionID, req)
+	if err != nil {
+		return PeerDeliveryResult{}, err
+	}
 	if req.IdempotencyKey != "" {
-		if existing, ok := m.deps.Store.PeerLedger.LookupByIdempotency(req.IdempotencyKey); ok {
+		if existing, ok := m.deps.Store.PeerLedger.LookupByIdempotency(req.From.Session, sessionID, req.IdempotencyKey); ok {
 			return PeerDeliveryResult{
 				Status:       existing.Status,
 				MsgID:        existing.MsgID,
@@ -1116,7 +1157,9 @@ func (m *Manager) DeliverPeer(sessionID, harness, title string, req PeerDelivery
 				case <-time.After(peerAckTimeout):
 					res.Status = PeerStatusUnverified
 					res.Detail = "timed out waiting for stdin confirmation"
-					_ = m.deps.Store.PeerLedger.UpdateStatus(res.MsgID, PeerStatusUnverified, res.Detail)
+					if uerr := m.deps.Store.PeerLedger.UpdateStatus(res.MsgID, PeerStatusUnverified, res.Detail); uerr != nil {
+						res.Detail += "; ledger update failed: " + uerr.Error()
+					}
 				}
 			}
 			m.registerIdleWatchForResult(sessionID, harness, title, req, &res)
@@ -1125,10 +1168,6 @@ func (m *Manager) DeliverPeer(sessionID, harness, title string, req PeerDelivery
 		if !errors.Is(err, errClosed) {
 			return PeerDeliveryResult{}, err
 		}
-	}
-	req, body, err := normalizePeerRequest(sessionID, req)
-	if err != nil {
-		return PeerDeliveryResult{}, err
 	}
 	entry, dedup, err := m.deps.Store.PeerLedger.EnqueuePending(sessionID, buildQueuedPeerMessage(req, body, PeerStatusQueuedForOpen, m.deps.now()))
 	if err != nil {

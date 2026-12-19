@@ -38,20 +38,22 @@ func orderImages(images []Image, files []string) []Image {
 }
 
 type outgoing struct {
-	uuid           string
-	asyncAnswer    bool     // 只能插入原轮次，被拒绝时退回输入框
-	wireUUID       string   // 实际写入进程 stdin 的 uuid；打断重发时换新值，避免 Claude Code 按 uuid 去重
-	staleWireUUIDs []string // 打断重发轮换前的旧 wireUUID；仅用于匹配已在途的 command_lifecycle/started 防止重复发送
-	text           string
-	wireText       string                // 发往引擎 stdin 的原文（如跨对话信封）；为空时使用 text
-	peer           sessionproto.PeerMeta // 非空时表示另一对话发来的对等消息
-	peerIdemKey    string
-	peerAck        chan peerAckOutcome
-	images         []Image
-	files          []string
-	item           *transcript.Item
-	waitMode       sessionproto.BusySendMode
-	phase          messagePhase
+	uuid                string
+	asyncAnswer         bool     // 只能插入原轮次，被拒绝时退回输入框
+	wireUUID            string   // 实际写入进程 stdin 的 uuid；打断重发时换新值，避免 Claude Code 按 uuid 去重
+	staleWireUUIDs      []string // 打断重发轮换前的旧 wireUUID；仅用于匹配已在途的 command_lifecycle/started 防止重复发送
+	text                string
+	wireText            string                // 发往引擎 stdin 的原文（如跨对话信封）；为空时使用 text
+	peer                sessionproto.PeerMeta // 非空时表示另一对话发来的对等消息
+	peerIdemKey         string
+	peerAck             chan peerAckOutcome
+	delegatedRound      int
+	delegatedGeneration int
+	images              []Image
+	files               []string
+	item                *transcript.Item
+	waitMode            sessionproto.BusySendMode
+	phase               messagePhase
 }
 
 func (m *outgoing) sendUUID() string {

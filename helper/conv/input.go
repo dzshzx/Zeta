@@ -272,6 +272,10 @@ func (c *Conversation) transmit(p *process, m *outgoing) {
 		return
 	}
 	m.phase = handed
+	if m.delegatedRound > 0 {
+		c.delegatedTurnRound = m.delegatedRound
+		c.delegatedTurnGen = m.delegatedGeneration
+	}
 	if m.item != nil {
 		c.trackStart(m)
 	}

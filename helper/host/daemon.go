@@ -584,15 +584,28 @@ func (d *daemon) handleAttach(conn net.Conn, r *bufio.Reader, from int) {
 		return
 	}
 
+	ackCh := make(chan sockResp, 64)
+	ackDone := make(chan struct{})
+	go func() {
+		defer close(ackDone)
+		for resp := range ackCh {
+			if send(resp) != nil {
+				return
+			}
+		}
+	}()
+
 	clientGone := make(chan struct{})
-	go d.readAttachInput(r, clientGone, send)
+	go d.readAttachInput(r, clientGone, ackCh)
 
 	d.streamOutput(from, clientGone, send)
 	_ = conn.Close()
 	<-clientGone
+	close(ackCh)
+	<-ackDone
 }
 
-func (d *daemon) readAttachInput(r *bufio.Reader, clientGone chan struct{}, send func(sockResp) error) {
+func (d *daemon) readAttachInput(r *bufio.Reader, clientGone chan struct{}, ackCh chan<- sockResp) {
 	defer func() {
 		close(clientGone)
 		d.mu.Lock()
@@ -618,7 +631,12 @@ func (d *daemon) readAttachInput(r *bufio.Reader, clientGone chan struct{}, send
 					if werr != nil {
 						msg = werr.Error()
 					}
-					_ = send(sockResp{Type: frameInputAck, Seq: seq, Error: msg})
+					select {
+					case <-clientGone:
+					case ackCh <- sockResp{Type: frameInputAck, Seq: seq, Error: msg}:
+					default:
+						// 慢客户端缓冲满时绝不阻塞 stdinLoop，客户端将按超时走待核实态
+					}
 				}
 			}
 			d.enqueueInput(req.Data, false, ack)

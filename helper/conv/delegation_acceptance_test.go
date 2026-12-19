@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -383,7 +384,7 @@ func TestDelegationScenario3CancelSuccessRaceAndFollowup(t *testing.T) {
 	if snap == nil || len(snap.Nodes) != 2 {
 		t.Fatalf("跨工具执行树应投影 2 个委派节点，实际: %+v", snap)
 	}
-	msgContent, handled, err := m.readDelegatedAgentTreeMessage("delegation:"+taskB.TaskID, taskB.TaskID+":r2:result")
+	msgContent, handled, err := m.readDelegatedAgentTreeMessage(parentSid, "delegation:"+taskB.TaskID, taskB.TaskID+":r2:result")
 	if !handled || err != nil || !strings.Contains(msgContent.Content, "foo.go:47") {
 		t.Fatalf("执行树按需读取委派消息全文失败: handled=%v err=%v content=%+v", handled, err, msgContent)
 	}
@@ -699,5 +700,151 @@ func TestDelegationSixDirectionsEndToEnd(t *testing.T) {
 				t.Fatalf("执行树投影异常: %+v", tree)
 			}
 		})
+	}
+}
+
+// TestDelegationSecurityAndLifecycleHardening 回归验证代码审查发现的边界缺陷：
+// 1. 代理审批 fail-closed（空 session / 非父会话拒绝）且禁用 ReplyAllowAlways/ReplyApprovePlan 提权；
+// 2. 取消后迟到的 syncChildPromptsToParent 绝不写回代理审批表；
+// 3. conv.agent_tree_message 校验调用会话归属（拒绝跨会话读取他人委派输出）；
+// 4. 忙碌中的委派子进程异常退出必须落盘为 failed，而非被 endTurnState 的 outcomeInterrupted 抢先记为 cancelled。
+func TestDelegationSecurityAndLifecycleHardening(t *testing.T) {
+	dir := t.TempDir()
+	var mu sync.Mutex
+	linksByKey := map[string]*fakeLink{}
+	m := NewManager(Deps{
+		Host: HostRuntime{
+			Start: func(opts host.StartOptions) (Link, error) {
+				l := newFakeLink(opts.Key)
+				mu.Lock()
+				linksByKey[opts.Key] = l
+				mu.Unlock()
+				return l, nil
+			},
+		},
+		Store: SessionStore{
+			Home:        dir,
+			PeerLedger:  LoadPeerLedger(filepath.Join(dir, "peer.json")),
+			Delegations: LoadDelegationStore(filepath.Join(dir, "delegations.json")),
+		},
+	}, func(int, any) {})
+	defer m.Release()
+
+	parentSid := "parent-sec-1"
+	otherSid := "other-sec-2"
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+parentSid+`","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"o","session":"`+otherSid+`","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"blank","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+		t.Fatal(err)
+	}
+	parentConv := m.find(1, "p")
+	otherConv := m.find(1, "o")
+	blankConv := m.find(1, "blank")
+
+	task, _, err := m.DelegateTask(DelegationRequest{
+		ParentSession: parentSid,
+		ParentHarness: sessionproto.HarnessClaude,
+		ParentCwd:     dir,
+		TargetHarness: sessionproto.HarnessCodex,
+		Task:          "只读检查权限边界",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	childLink := linksByKey[task.ChildHostKey]
+	mu.Unlock()
+
+	// 子会话发起需要审批的工具请求
+	childLink.emit(host.Line{Data: []byte(`{"type":"control_request","request_id":"req-ro-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"git status"},"tool_use_id":"tu-ro-1"}}`)})
+	deadline := time.Now().Add(2 * time.Second)
+	var proxyID string
+	for time.Now().Before(deadline) {
+		if ps := m.delegatedPromptsForParent(parentSid); len(ps) == 1 {
+			proxyID = ps[0].RequestID
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if proxyID == "" {
+		t.Fatal("未收到代理审批卡片")
+	}
+
+	// 1a. 空 session 对话（fail-closed）与他人的对话均不得应答该代理审批
+	if handled, err := m.tryAnswerProxyPrompt(blankConv, proxyID, prompt.Reply{Kind: prompt.ReplyAllow}); !handled || err == nil {
+		t.Fatalf("空 session 对话应被 fail-closed 拒绝，实际 handled=%v err=%v", handled, err)
+	}
+	if handled, err := m.tryAnswerProxyPrompt(otherConv, proxyID, prompt.Reply{Kind: prompt.ReplyAllow}); !handled || err == nil {
+		t.Fatalf("非父会话应被拒绝，实际 handled=%v err=%v", handled, err)
+	}
+	// 1b. 只读委派子会话必须拒绝 ReplyAllowAlways 与 ReplyApprovePlan
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyID, prompt.Reply{Kind: prompt.ReplyAllowAlways}); !handled || err == nil {
+		t.Fatalf("只读委派应拒绝 ReplyAllowAlways，实际 handled=%v err=%v", handled, err)
+	}
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyID, prompt.Reply{Kind: prompt.ReplyApprovePlan}); !handled || err == nil {
+		t.Fatalf("只读委派应拒绝 ReplyApprovePlan，实际 handled=%v err=%v", handled, err)
+	}
+	// 被拒绝的非法调用不得提前把合法卡片删掉
+	if ps := m.delegatedPromptsForParent(parentSid); len(ps) != 1 {
+		t.Fatalf("非法应答失败后合法代理卡片应保留，实际=%d", len(ps))
+	}
+
+	// 2. 跨会话 conv.agent_tree_message 必须拒绝读取他人委派输出
+	if _, err := m.agentTreeMessage(request{
+		Key:       otherConv.ID,
+		NodeID:    "delegation:" + task.TaskID,
+		MessageID: task.TaskID + ":r1:prompt",
+	}); err == nil {
+		t.Fatal("其他会话的 key 不得读取非本人委派任务消息")
+	}
+	// 合法父会话可读 prompt，但畸形 messageID 必须报错
+	if _, err := m.agentTreeMessage(request{
+		Key:       parentConv.ID,
+		NodeID:    "delegation:" + task.TaskID,
+		MessageID: task.TaskID + ":r1:prompt",
+	}); err != nil {
+		t.Fatalf("父会话读取合法 prompt 失败: %v", err)
+	}
+	if _, err := m.agentTreeMessage(request{
+		Key:       parentConv.ID,
+		NodeID:    "delegation:" + task.TaskID,
+		MessageID: "bad-id",
+	}); err == nil {
+		t.Fatal("畸形 message_id 应报错而非静默回退")
+	}
+
+	// 3. 取消任务后，迟到的 syncChildPromptsToParent 绝不写回 proxyByReqID
+	if _, err := m.CancelDelegation(DelegationCancelRequest{ParentSession: parentSid, TaskID: task.TaskID}); err != nil {
+		t.Fatal(err)
+	}
+	m.syncChildPromptsToParent(nil, task.TaskID, 1, 1, parentSid, []*prompt.Prompt{{Kind: prompt.KindPermission, RequestID: "stale-req"}})
+	if ps := m.delegatedPromptsForParent(parentSid); len(ps) != 0 {
+		t.Fatalf("取消后迟到的子审批不得再写回路由表，实际=%d", len(ps))
+	}
+
+	// 4. 忙碌中的委派子进程异常退出必须落盘为 failed，而非 cancelled
+	task2, _, err := m.DelegateTask(DelegationRequest{
+		ParentSession: parentSid,
+		ParentHarness: sessionproto.HarnessClaude,
+		ParentCwd:     dir,
+		TargetHarness: sessionproto.HarnessCodex,
+		Task:          "模拟忙碌中子进程崩溃",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	childLink2 := linksByKey[task2.ChildHostKey]
+	mu.Unlock()
+	childLink2.emit(host.Exit{Code: 137, Stderr: "OOM killed"})
+	crashed := waitForDelegation(t, m, task2.TaskID, func(d DelegationTask) bool {
+		return !d.IsActive()
+	})
+	if crashed.ExecStatus != DelegationExecFailed {
+		t.Fatalf("忙碌子进程异常退出必须记为 failed（不得被 outcomeInterrupted 记为 cancelled），实际=%s err=%s", crashed.ExecStatus, crashed.Error)
 	}
 }

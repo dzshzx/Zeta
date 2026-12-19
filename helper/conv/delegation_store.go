@@ -3,6 +3,7 @@ package conv
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -49,6 +50,7 @@ type DelegationRound struct {
 	Error          string `json:"error,omitempty"`
 	Tokens         int64  `json:"tokens,omitempty"`
 	StartedAt      int64  `json:"started_at,omitempty"`
+	DeadlineAt     int64  `json:"deadline_at,omitempty"`
 	FinishedAt     int64  `json:"finished_at,omitempty"`
 }
 
@@ -77,6 +79,7 @@ type DelegationTask struct {
 	Error          string            `json:"error,omitempty"`
 	Tokens         int64             `json:"tokens,omitempty"`
 	CreatedAt      int64             `json:"created_at,omitempty"`
+	DeadlineAt     int64             `json:"deadline_at,omitempty"`
 	UpdatedAt      int64             `json:"updated_at,omitempty"`
 	FinishedAt     int64             `json:"finished_at,omitempty"`
 	Rounds         []DelegationRound `json:"rounds,omitempty"`
@@ -93,7 +96,7 @@ type delegationStoreFile struct {
 	Tasks []DelegationTask `json:"tasks,omitempty"`
 }
 
-// DelegationStore 持久化跨工具委派台账与限长外的全量正文落盘文件；所有写盘错误均显式上浮。
+// DelegationStore 持久化跨工具委派台账与限长外的全量正文落盘文件；所有写盘错误均显式上浮并回滚内存。
 type DelegationStore struct {
 	path      string
 	outputDir string
@@ -147,21 +150,50 @@ func delegationIdemKey(parentSession, key string) string {
 	return parentSession + "\x00" + strings.TrimSpace(key)
 }
 
+func validDelegationTaskID(taskID string) bool {
+	return taskID != "" && taskID != "." && taskID != ".." && !strings.ContainsAny(taskID, `/\`) && !strings.ContainsRune(taskID, 0)
+}
+
 func cloneDelegationTask(t DelegationTask) DelegationTask {
 	t.Rounds = slices.Clone(t.Rounds)
 	return t
 }
 
-// Create 先落盘保存任务号与去重键再启动子会话；若 (ParentSession, IdempotencyKey) 已存在则返回原任务且 deduplicated=true。
+func (s *DelegationStore) marshalLocked() ([]byte, error) {
+	disk := delegationStoreFile{Tasks: make([]DelegationTask, 0, len(s.order))}
+	for _, id := range s.order {
+		if t, ok := s.tasks[id]; ok {
+			disk.Tasks = append(disk.Tasks, cloneDelegationTask(t))
+		}
+	}
+	return json.Marshal(disk)
+}
+
+func (s *DelegationStore) writeRawLocked(raw []byte) error {
+	if s.path == "" {
+		return nil
+	}
+	return atomicfile.Write(s.path, raw, 0o600)
+}
+
+// Create 先落盘保存任务号与去重键再启动子会话；若 (ParentSession, IdempotencyKey) 已存在则返回原任务且 deduplicated=true；
+// 写盘失败时回滚内存状态，不留幽灵去重记录。
 func (s *DelegationStore) Create(t DelegationTask) (DelegationTask, bool, error) {
 	if s == nil {
 		return t, false, nil
+	}
+	if !validDelegationTaskID(t.TaskID) {
+		return DelegationTask{}, false, fmt.Errorf("invalid delegation task_id %q", t.TaskID)
 	}
 	now := time.Now().UnixMilli()
 	if t.CreatedAt == 0 {
 		t.CreatedAt = now
 	}
 	t.UpdatedAt = now
+
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+
 	s.mu.Lock()
 	if t.IdempotencyKey != "" {
 		ik := delegationIdemKey(t.ParentSession, t.IdempotencyKey)
@@ -172,6 +204,10 @@ func (s *DelegationStore) Create(t DelegationTask) (DelegationTask, bool, error)
 			}
 		}
 	}
+	prevOrder := slices.Clone(s.order)
+	prevTasks := maps.Clone(s.tasks)
+	prevIdem := maps.Clone(s.byIdem)
+
 	if _, exists := s.tasks[t.TaskID]; !exists {
 		s.order = append(s.order, t.TaskID)
 	}
@@ -192,8 +228,18 @@ func (s *DelegationStore) Create(t DelegationTask) (DelegationTask, bool, error)
 			delete(s.tasks, old)
 		}
 	}
+	raw, err := s.marshalLocked()
 	s.mu.Unlock()
-	if err := s.persist(); err != nil {
+
+	if err == nil {
+		err = s.writeRawLocked(raw)
+	}
+	if err != nil {
+		s.mu.Lock()
+		s.order = prevOrder
+		s.tasks = prevTasks
+		s.byIdem = prevIdem
+		s.mu.Unlock()
 		return cloneDelegationTask(t), false, err
 	}
 	return cloneDelegationTask(t), false, nil
@@ -264,11 +310,14 @@ func (s *DelegationStore) IsDelegatedSession(sessionID string) bool {
 	return false
 }
 
-// Update 在持锁下原地修改任务并原子写盘；若 fn 返回错误或未修改任何字段则跳过落盘。
+// Update 在持锁下原地修改任务并原子写盘；若 fn 返回错误或未修改任何字段则跳过落盘，写盘失败回滚内存。
 func (s *DelegationStore) Update(taskID string, fn func(*DelegationTask) error) (DelegationTask, error) {
 	if s == nil || taskID == "" {
 		return DelegationTask{}, fmt.Errorf("delegated task %s not found", taskID)
 	}
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+
 	s.mu.Lock()
 	cur, ok := s.tasks[taskID]
 	if !ok {
@@ -287,8 +336,16 @@ func (s *DelegationStore) Update(taskID string, fn func(*DelegationTask) error) 
 	next.UpdatedAt = time.Now().UnixMilli()
 	s.tasks[taskID] = next
 	ret := cloneDelegationTask(next)
+	raw, err := s.marshalLocked()
 	s.mu.Unlock()
-	if err := s.persist(); err != nil {
+
+	if err == nil {
+		err = s.writeRawLocked(raw)
+	}
+	if err != nil {
+		s.mu.Lock()
+		s.tasks[taskID] = cur
+		s.mu.Unlock()
 		return ret, err
 	}
 	return ret, nil
@@ -298,6 +355,9 @@ func (s *DelegationStore) Update(taskID string, fn func(*DelegationTask) error) 
 func (s *DelegationStore) WriteRoundOutput(taskID string, round int, content string) (string, error) {
 	if s == nil {
 		return "", nil
+	}
+	if !validDelegationTaskID(taskID) || round <= 0 {
+		return "", fmt.Errorf("invalid delegation output target %q round %d", taskID, round)
 	}
 	fileName := fmt.Sprintf("%s-r%d.md", taskID, round)
 	if s.outputDir == "" {
@@ -314,24 +374,33 @@ func (s *DelegationStore) WriteRoundOutput(taskID string, round int, content str
 	return outPath, nil
 }
 
-// ReadRoundOutput 按任务号与轮次读取全量落盘输出（供执行树消息查看）。
+// ReadRoundOutput 按任务号与轮次读取全量落盘输出（严格校验轮次存在且路径落在 outputDir 内）。
 func (s *DelegationStore) ReadRoundOutput(taskID string, round int) (string, error) {
+	if !validDelegationTaskID(taskID) {
+		return "", fmt.Errorf("invalid delegated task %q", taskID)
+	}
 	t, ok := s.Get(taskID)
 	if !ok {
 		return "", fmt.Errorf("delegated task %s not found", taskID)
 	}
-	var outPath string
+	var (
+		matched bool
+		outPath string
+		summary string
+	)
 	for _, r := range t.Rounds {
-		if r.Round == round && r.OutputPath != "" {
+		if r.Round == round {
+			matched = true
 			outPath = r.OutputPath
+			summary = r.Summary
 			break
 		}
 	}
-	if outPath == "" {
-		outPath = t.OutputPath
+	if !matched {
+		return "", fmt.Errorf("delegated task %s round %d not found", taskID, round)
 	}
 	if outPath == "" {
-		return t.Summary, nil
+		return summary, nil
 	}
 	if strings.HasPrefix(outPath, "memory://") {
 		s.mu.RLock()
@@ -339,30 +408,17 @@ func (s *DelegationStore) ReadRoundOutput(taskID string, round int) (string, err
 		s.mu.RUnlock()
 		return v, nil
 	}
-	raw, err := os.ReadFile(outPath)
+	if s.outputDir == "" {
+		return "", fmt.Errorf("delegation output dir unavailable")
+	}
+	cleanDir := filepath.Clean(s.outputDir) + string(filepath.Separator)
+	cleanPath := filepath.Clean(outPath)
+	if !strings.HasPrefix(cleanPath, cleanDir) {
+		return "", fmt.Errorf("delegation output path outside store dir")
+	}
+	raw, err := os.ReadFile(cleanPath)
 	if err != nil {
 		return "", err
 	}
 	return string(raw), nil
-}
-
-func (s *DelegationStore) persist() error {
-	if s.path == "" {
-		return nil
-	}
-	s.saveMu.Lock()
-	defer s.saveMu.Unlock()
-	s.mu.RLock()
-	disk := delegationStoreFile{Tasks: make([]DelegationTask, 0, len(s.order))}
-	for _, id := range s.order {
-		if t, ok := s.tasks[id]; ok {
-			disk.Tasks = append(disk.Tasks, cloneDelegationTask(t))
-		}
-	}
-	s.mu.RUnlock()
-	raw, err := json.Marshal(disk)
-	if err != nil {
-		return err
-	}
-	return atomicfile.Write(s.path, raw, 0o600)
 }

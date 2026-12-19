@@ -159,7 +159,7 @@ func (h *Hub) ConvID(backend string, conv *chat.Conversation) string {
 		return ""
 	}
 	st := conv.State()
-	return h.convs.ensureTracked(backend, conv, cmp.Or(conv.Session(), st.Key), st.Prompts).id
+	return h.convs.ensureTracked(backend, conv, cmp.Or(conv.Session(), st.Key), st.EffectivePrompts()).id
 }
 
 func cloneUnattended(u *Unattended) *Unattended {
@@ -175,7 +175,7 @@ func (h *Hub) metaSnapshot(backend string, conv *chat.Conversation) (convID stri
 		return "", nil
 	}
 	st := conv.State()
-	e := h.convs.ensureTracked(backend, conv, cmp.Or(conv.Session(), st.Key), st.Prompts)
+	e := h.convs.ensureTracked(backend, conv, cmp.Or(conv.Session(), st.Key), st.EffectivePrompts())
 	return e.id, cloneUnattended(e.unattended)
 }
 
@@ -300,7 +300,7 @@ func (h *Hub) syncForegroundState(e *convEntry, prev, next chat.State) {
 }
 
 func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, next chat.State) {
-	e := h.convs.ensureTracked(backend, conv, cmp.Or(prev.Session, prev.Key), prev.Prompts)
+	e := h.convs.ensureTracked(backend, conv, cmp.Or(prev.Session, prev.Key), prev.EffectivePrompts())
 	convID := e.id
 	u := cloneUnattended(e.unattended)
 

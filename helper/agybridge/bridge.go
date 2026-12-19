@@ -575,7 +575,7 @@ func (b *bridge) readAgySettings() agySettings {
 	var out agySettings
 	out.relay = strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) != ""
 	settingsPath := agystore.SettingsPath(b.agyDir)
-	if dirName := strings.TrimSpace(b.opts.CliDirName); dirName != "" {
+	if dirName := bridgekit.CleanCliDirName(b.opts.CliDirName); dirName != "" {
 		settingsPath = agystore.SettingsPath(filepath.Join(b.agyDir, dirName))
 	}
 	data, err := os.ReadFile(settingsPath)

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -49,14 +50,20 @@ type Manager struct {
 	delegMu             sync.Mutex
 	activeDelegations   map[string]*activeDelegation
 	resetSessions       map[string]bool
+	resetOrder          []string
 	fallbackDelegations *DelegationStore
 
 	fenceMu         sync.Mutex
 	clientSlotFence map[int]map[string]uint64
 
+	released  atomic.Bool
 	stopOnce  sync.Once
 	stopSweep chan struct{}
 	sweepDone chan struct{}
+}
+
+func (m *Manager) isReleased() bool {
+	return m == nil || m.released.Load()
 }
 
 // NewManager 建一个空的对话表，并开始定时收掉没人拿着的闲对话。

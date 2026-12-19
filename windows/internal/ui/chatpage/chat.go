@@ -241,7 +241,7 @@ func (a *Page) Sync() {
 		p.turnChanges = nil
 	}
 	p.itemSeq, p.turnSeq, p.synced = u.ItemSeq, u.TurnSeq, true
-	if p.state.Busy != u.State.Busy || p.state.LastActivity != u.State.LastActivity || len(p.state.Prompts) != len(u.State.Prompts) {
+	if p.state.Busy != u.State.Busy || p.state.LastActivity != u.State.LastActivity || len(p.state.Prompts) != len(u.State.Prompts) || len(p.state.DelegatedPrompts) != len(u.State.DelegatedPrompts) {
 		p.waitSince = time.Time{}
 	}
 	p.state, p.connected = u.State, u.Connected
@@ -523,14 +523,14 @@ func (a *Page) chatBottomArea(p *chatPane) {
 					a.dockTray(p)
 				}
 			})
-			ui.Show(viewstate.Bind(func() bool { return p.src.Conv != nil && len(p.state.Prompts) > 0 }), func() {
+			ui.Show(viewstate.Bind(func() bool { return p.src.Conv != nil && len(p.state.EffectivePrompts()) > 0 }), func() {
 				// 确认卡片拥有自己的表单；回复推送与用户选择只更新这里。
 				a.promptCardView(p)
 				ui.Show(viewstate.Bind(func() bool { return !p.blockingPrompt() }), func() { ui.Box().Style(style.Height(6)) })
 			})
-			ui.Show(viewstate.Bind(func() bool { return p.src.Conv != nil && p.state.Blocked && len(p.state.Prompts) == 0 }), func() { a.handoffCard(p) })
+			ui.Show(viewstate.Bind(func() bool { return p.src.Conv != nil && p.state.Blocked && len(p.state.EffectivePrompts()) == 0 }), func() { a.handoffCard(p) })
 			ui.Show(viewstate.Bind(func() bool {
-				return p.src.Conv == nil || !p.blockingPrompt() && (len(p.state.Prompts) > 0 || !p.state.Blocked)
+				return p.src.Conv == nil || !p.blockingPrompt() && (len(p.state.EffectivePrompts()) > 0 || !p.state.Blocked)
 			}), func() { a.composer(p) })
 		})
 		ui.Show(expanded, func() {
