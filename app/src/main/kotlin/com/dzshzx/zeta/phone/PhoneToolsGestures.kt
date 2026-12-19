@@ -27,6 +27,7 @@ internal fun PhoneTools.act(
     val screen = screen() ?: return toolFailure("找不到编号为 $display 的屏幕")
     val notes = ArrayList<String>()
     val before = lastLines.takeIf { visible }
+    val settleToken = if (settleMs > 0) UiSettleTracker.beginAction(display) else null
     val error =
         try {
             action(screen, notes)
@@ -40,16 +41,11 @@ internal fun PhoneTools.act(
             return JsonObject(seen + ("isError" to JsonPrimitive(true)))
         }
     if (error != null) return toolFailure(error)
-    if (settleMs > 0) {
-        sleep(settleMs)
-        ZetaAccessibilityService.instance?.let { service ->
-            ScreenControls.awaitStill(
-                {
-                    service.dropCache()
-                    service.roots(display)
-                },
-                STILL_MAX_MS,
-            )
+    if (settleToken != null) {
+        if (UiSettleTracker.isAttached) {
+            UiSettleTracker.awaitSettle(settleToken)
+        } else {
+            sleep(settleMs)
         }
     }
     return observe(
@@ -114,7 +110,13 @@ internal fun PhoneTools.tap(
         }?.let { reachable(it, touching = !canClick(it, longPressMs != null), notes) }
     val clickable = item?.takeIf { canClick(it, longPressMs != null) }
     if (clickable != null) {
-        mark(screen, clickable.centerX, clickable.centerY, longPress = longPressMs != null)
+        mark(
+            screen,
+            clickable.centerX,
+            clickable.centerY,
+            longPress = longPressMs != null,
+            durationMs = longPressMs ?: 0L,
+        )
         if (clickNode(clickable, longPressMs)) return null
     }
     val (x, y) =
@@ -123,7 +125,15 @@ internal fun PhoneTools.tap(
                 screen.toScreen(it.x) to screen.toScreen(it.y)
             }
             ?: return "要给出 node（控件编号）、match / id（按文字或 id 找控件），或者 x 和 y"
-    if (clickable == null) mark(screen, x, y, longPress = longPressMs != null)
+    if (clickable == null) {
+        mark(
+            screen,
+            x,
+            y,
+            longPress = longPressMs != null,
+            durationMs = longPressMs ?: 0L,
+        )
+    }
     return touchAt(x, y, longPressMs)
 }
 
@@ -178,14 +188,14 @@ private fun PhoneTools.clickNode(item: Seen, longPressMs: Long?): Boolean {
     val nodeAction =
         if (longPressMs == null) AccessibilityNodeInfo.ACTION_CLICK
         else AccessibilityNodeInfo.ACTION_LONG_CLICK
-    if (!runCatching { node.performAction(nodeAction) }.getOrDefault(false)) return false
+    // 派发瞬间零延迟起笔：在同步 Binder performAction 之前先触发主屏点击视觉指示（U5=A）
     ZetaAccessibilityService.instance?.indicateTap(
         display,
         item.centerX,
         item.centerY,
         longPressMs ?: 60,
     )
-    return true
+    return runCatching { node.performAction(nodeAction) }.getOrDefault(false)
 }
 
 private fun PhoneTools.touchAt(x: Int, y: Int, longPressMs: Long?): String? {
@@ -234,7 +244,15 @@ internal fun PhoneTools.drag(
     pressMs: Long = 0,
 ): String? {
     val (sx1, sy1, sx2, sy2) = stroke
-    mark(screen, sx1, sy1, sx2, sy2, swipe = true)
+    mark(
+        screen,
+        sx1,
+        sy1,
+        sx2,
+        sy2,
+        swipe = true,
+        durationMs = pressMs + durationMs,
+    )
     val service = ZetaAccessibilityService.instance
     if (service != null) {
         val path =
@@ -247,5 +265,3 @@ internal fun PhoneTools.drag(
     if (pressMs > 0) return rootError(DragCommand.motionEvents(display, stroke, pressMs))
     return rootError("input -d $display swipe $sx1 $sy1 $sx2 $sy2 $durationMs")
 }
-
-private const val STILL_MAX_MS = 1200L

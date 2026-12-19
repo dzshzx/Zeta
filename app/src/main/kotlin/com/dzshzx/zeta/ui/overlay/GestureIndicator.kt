@@ -1,10 +1,6 @@
 package com.dzshzx.zeta.ui.overlay
 
 import android.accessibilityservice.AccessibilityService
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.AnimatorSet
-import android.animation.ValueAnimator
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
@@ -21,28 +17,35 @@ import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
-import android.view.animation.LinearInterpolator
-import android.view.animation.OvershootInterpolator
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.util.lerp
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.phone.GestureKind
+import com.dzshzx.zeta.phone.GestureMotionSpec
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 
+/**
+ * 主屏手势视觉指示（短驻热复用单窗 + 零 GC 原生 Canvas + `uptimeMillis` 零延迟起笔）：
+ * - 同一屏幕至多维护 1 个 `TYPE_ACCESSIBILITY_OVERLAY` 透明画布窗口，同时承载最多 [MAX_CONCURRENT] 个并发手势；
+ * - 全部动画播完瞬间置 [View.GONE]，立即释放 Surface、退出 InputDispatcher 与 120Hz ARR；
+ * - 2.5s 内再次触发直接复用已有窗口（零 `addView` IPC），超 2.5s 空闲或遇到敏感弹窗 / 截屏 / `release_gui` / 断开时立即
+ *   `removeViewImmediate` 拆窗。
+ */
 internal object GestureIndicator {
     private val main = Handler(Looper.getMainLooper())
-    private val actives = mutableListOf<Active>()
     private val stateLock = Any()
 
+    private var host: WindowHost? = null
     private var generation = 0L
     private var visibleUntil = 0L
     private var captureHideCount = 0
     private var captureEpoch = 0L
+
+    private val idleDetachRunnable = Runnable { detachHostIfIdle() }
 
     val showing: Boolean
         get() =
@@ -51,7 +54,13 @@ internal object GestureIndicator {
             }
 
     internal val activeCount: Int
-        get() = actives.size
+        get() = host?.view?.activeCount ?: 0
+
+    internal val windowAttached: Boolean
+        get() = host != null
+
+    internal val windowVisibility: Int
+        get() = host?.view?.visibility ?: View.GONE
 
     /** 按当前主题深浅解析主强调色（随暗色模式与 Zeta 设置切换，不写死裸单色）。 */
     internal fun resolveAccentColor(context: Context): Int {
@@ -66,68 +75,68 @@ internal object GestureIndicator {
         return if (isDark) DarkAccentColor else LightAccentColor
     }
 
-    /** 在 [displayId] 上沿 [path]（屏幕像素）画一次手势指示，[durationMs] 和真正注入的手势一样长。连续并发手势各自播完，不粗暴掐断前一手势。 */
-    fun show(service: AccessibilityService, displayId: Int, path: Path, durationMs: Long) {
+    /**
+     * 在 [displayId] 上沿 [path]（屏幕像素）画一次手势指示，[durationMs] 和真正注入的手势一样长。 起始时刻在派发线程同步读取
+     * `SystemClock.uptimeMillis()`，保证零延迟起笔；连续并发手势各自播完，不粗暴掐断前一手势。
+     */
+    fun show(
+        service: AccessibilityService,
+        displayId: Int,
+        path: Path,
+        durationMs: Long,
+        isScrollAction: Boolean = false,
+    ) {
+        val startedAtUptimeMs = SystemClock.uptimeMillis()
         // 调用方随后会把同一个 Path 交给系统注入，这里拷一份再到主线程上用
         val copy = Path(path)
         val density = service.resources.displayMetrics.density
         val length = PathMeasure(copy, false).length
-        val swipe = length >= SWIPE_MIN_DP * density
+        val swipe = isScrollAction || length >= SWIPE_MIN_DP * density
         val longPress = !swipe && durationMs >= LONG_PRESS_MIN_MS
-        val holdMs =
-            if (longPress) {
-                (durationMs - POP_IN_MS - FADE_OUT_MS).coerceIn(
-                    MIN_LONG_PRESS_HOLD_MS,
-                    MAX_LONG_PRESS_HOLD_MS,
-                )
-            } else TAP_HOLD_MS
-        val totalMs =
-            if (swipe) durationMs.coerceAtLeast(MIN_SWIPE_MS) + SWIPE_FADE_MS
-            else POP_IN_MS + holdMs + FADE_OUT_MS
+        val kind =
+            GestureMotionSpec.kindOf(
+                swipe = swipe,
+                longPress = longPress,
+                isScrollAction = isScrollAction,
+            )
+        val totalMs = GestureMotionSpec.totalDurationMs(kind, durationMs)
         val token =
             synchronized(stateLock) {
                 if (captureHideCount > 0) return
-                visibleUntil = maxOf(visibleUntil, SystemClock.uptimeMillis() + totalMs + 200)
+                visibleUntil = maxOf(visibleUntil, startedAtUptimeMs + totalMs + 100L)
                 generation
             }
         main.post {
-            if (!isCurrentGeneration(token)) return@post
-            val context = OverlayDisplays.context(service, displayId) ?: return@post
-            val windowManager = context.getSystemService(WindowManager::class.java) ?: return@post
-            val accent = resolveAccentColor(context)
-            if (swipe) {
-                // 窗口只盖住轨迹那一块，不铺满整屏：每一帧要合成的少得多
-                val area = RectF().also { copy.computeBounds(it, true) }
-                val pad = SWIPE_PAD_DP * density
-                area.inset(-pad, -pad)
-                copy.offset(-area.left, -area.top)
-                attach(
-                    windowManager,
-                    SwipeIndicatorView(context, copy, durationMs, accent),
-                    params(
-                        area.width().toInt().coerceAtLeast(1),
-                        area.height().toInt().coerceAtLeast(1),
-                        area.left.toInt(),
-                        area.top.toInt(),
-                    ),
-                )
-            } else {
-                val point = RectF().also { copy.computeBounds(it, true) }
-                val sizePx = (PRESS_WINDOW_DP * density).toInt()
-                val x = point.centerX().toInt() - sizePx / 2
-                val y = point.centerY().toInt() - sizePx / 2
-                attach(
-                    windowManager,
-                    PressIndicatorView(context, longPress, holdMs, accent),
-                    params(sizePx, sizePx, x, y),
-                )
+            if (SystemClock.uptimeMillis() - startedAtUptimeMs >= totalMs) return@post
+            synchronized(stateLock) {
+                // 防止前一手势的 onAllAnimationsFinished() 在本回调执行前清零 visibleUntil，导致新指示可见但 showing=false
+                if (token != generation || captureHideCount > 0) return@post
+                visibleUntil = maxOf(visibleUntil, startedAtUptimeMs + totalMs + 100L)
             }
+            main.removeCallbacks(idleDetachRunnable)
+            val targetHost = ensureHost(service, displayId) ?: return@post
+            val view = targetHost.view
+            view.accentColor = resolveAccentColor(view.context)
+            if (view.visibility != View.VISIBLE) {
+                view.visibility = View.VISIBLE
+            }
+            view.enqueue(
+                kind = kind,
+                path = copy,
+                durationMs = durationMs,
+                startedAtUptimeMs = startedAtUptimeMs,
+            )
         }
     }
 
+    /** 主动收起并立即拆窗（敏感弹窗、权限框、`release_gui`、手动清除）。任意线程可调用。 */
     fun dismiss() {
         synchronized(stateLock) { invalidateLocked() }
-        main.post(::finishAll)
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            teardownHost()
+        } else {
+            main.post(::teardownHost)
+        }
     }
 
     /** 截图兜底期间获取隐藏句柄：返回的释放回调幂等，且跨 [release] 调用旧句柄不会误减新一轮抑制计数。任意线程可调用。 */
@@ -138,7 +147,7 @@ internal object GestureIndicator {
                 invalidateLocked()
                 captureEpoch
             }
-        main.post(::finishAll)
+        main.post(::teardownHost)
         val released = AtomicBoolean(false)
         return {
             if (released.compareAndSet(false, true)) {
@@ -151,7 +160,7 @@ internal object GestureIndicator {
         }
     }
 
-    /** 截图兜底期间成对隐藏手势指示：隐藏期间跳过新指示并让已排队的旧指示失效。任意线程可调用。 */
+    /** 截图兜底期间成对隐藏手势指示：隐藏期间跳过新指示、立刻拆窗并让已排队的旧指示失效。任意线程可调用。 */
     fun hideForCapture(hidden: Boolean) {
         val shouldClear =
             synchronized(stateLock) {
@@ -165,14 +174,14 @@ internal object GestureIndicator {
                 }
             }
         if (shouldClear) {
-            main.post(::finishAll)
+            main.post(::teardownHost)
         }
     }
 
-    /** 服务断开：收掉所有指示。在主线程上调用。 */
+    /** 服务断开：立即拆窗并重置抑制计数。在主线程上调用。 */
     fun release() {
         synchronized(stateLock) { invalidateLocked(resetCaptureHide = true) }
-        finishAll()
+        teardownHost()
     }
 
     private fun invalidateLocked(resetCaptureHide: Boolean = false) {
@@ -184,17 +193,66 @@ internal object GestureIndicator {
         }
     }
 
-    private fun finishAll() {
-        actives.toList().forEach(::finish)
+    private fun ensureHost(service: AccessibilityService, displayId: Int): WindowHost? {
+        val current = host
+        if (current != null && current.service === service && current.displayId == displayId) {
+            return current
+        }
+        if (current != null) teardownHost()
+        val context = OverlayDisplays.context(service, displayId) ?: return null
+        val windowManager = context.getSystemService(WindowManager::class.java) ?: return null
+        val view =
+            GestureCanvasView(context) { onAllAnimationsFinished() }
+                .apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                }
+        val lp = fullScreenParams()
+        return runCatching { windowManager.addView(view, lp) }
+            .fold(
+                onSuccess = {
+                    WindowHost(service, displayId, windowManager, view).also { host = it }
+                },
+                onFailure = {
+                    DiagLog.warn(DiagTopic.Phone, "添加手势指示窗口失败：$it")
+                    null
+                },
+            )
     }
 
-    private fun isCurrentGeneration(token: Long): Boolean =
-        synchronized(stateLock) { token == generation }
+    private fun onAllAnimationsFinished() {
+        val current = host ?: return
+        // 播完即置 View.GONE：立刻释放 Surface、退出 InputDispatcher 与 120Hz ARR
+        if (current.view.visibility != View.GONE) {
+            current.view.visibility = View.GONE
+        }
+        synchronized(stateLock) { visibleUntil = 0L }
+        main.removeCallbacks(idleDetachRunnable)
+        main.postDelayed(idleDetachRunnable, IDLE_DETACH_MS)
+    }
 
-    private fun params(width: Int, height: Int, x: Int, y: Int) =
+    private fun detachHostIfIdle() {
+        val current = host ?: return
+        if (current.view.activeCount == 0) {
+            teardownHost()
+        }
+    }
+
+    private fun teardownHost() {
+        main.removeCallbacks(idleDetachRunnable)
+        val current = host ?: return
+        host = null
+        current.view.clearAll()
+        try {
+            current.windowManager.removeViewImmediate(current.view)
+        } catch (_: RuntimeException) {
+            // 窗口已被系统移除或宿主已销毁
+        }
+    }
+
+    private fun fullScreenParams() =
         WindowManager.LayoutParams(
-                width,
-                height,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -205,115 +263,199 @@ internal object GestureIndicator {
             )
             .apply {
                 gravity = Gravity.TOP or Gravity.START
-                this.x = x
-                this.y = y
+                x = 0
+                y = 0
                 setFitInsetsTypes(0)
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 title = WINDOW_TITLE
             }
 
-    private fun attach(
-        windowManager: WindowManager,
-        view: IndicatorView,
-        params: WindowManager.LayoutParams,
-    ) {
-        // 并发手势保留前一手势自然播完；仅超出上限时淘汰最早的一条，避免异常高频调用占满窗口槽位
-        while (actives.size >= MAX_CONCURRENT) {
-            finish(actives.first())
-        }
-        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        runCatching { windowManager.addView(view, params) }
-            .onSuccess {
-                val indicator = Active(windowManager, view)
-                actives.add(indicator)
-                view.start { main.post { finish(indicator) } }
-            }
-            .onFailure { DiagLog.warn(DiagTopic.Phone, "添加手势指示窗口失败：$it") }
-    }
-
-    private fun finish(indicator: Active) {
-        if (!actives.remove(indicator)) return
-        indicator.view.cancel()
-        try {
-            indicator.windowManager.removeViewImmediate(indicator.view)
-        } catch (_: RuntimeException) {
-            // 窗口已被系统移除或宿主已销毁
-        }
-    }
-
-    private class Active(val windowManager: WindowManager, val view: IndicatorView)
+    private class WindowHost(
+        val service: AccessibilityService,
+        val displayId: Int,
+        val windowManager: WindowManager,
+        val view: GestureCanvasView,
+    )
 
     internal const val WINDOW_TITLE = "ZetaGestureIndicator"
-    internal const val MAX_CONCURRENT = 4
-    private const val PRESS_WINDOW_DP = 68f
+    internal const val MAX_CONCURRENT = GestureMotionSpec.MAX_CONCURRENT_MARKS
+    internal const val IDLE_DETACH_MS = 2_500L
     private const val SWIPE_MIN_DP = 4f
-
-    /** 轨迹四周留的空：指尖外圈 14dp + 黑描边 3dp + 安全余量。 */
-    private const val SWIPE_PAD_DP = 20f
-    private const val TAP_HOLD_MS = 100L
     private const val LONG_PRESS_MIN_MS = 300L
-    private const val MIN_LONG_PRESS_HOLD_MS = 240L
-    private const val MAX_LONG_PRESS_HOLD_MS = 620L
 }
 
-private const val POP_IN_MS = 200L
-private const val FADE_OUT_MS = 180L
-private const val MIN_SWIPE_MS = 300L
-private const val SWIPE_FADE_MS = 160L
-
-internal abstract class IndicatorView(context: Context) : View(context) {
-    abstract fun start(onFinished: () -> Unit)
-
-    abstract fun cancel()
-}
-
-internal class PressIndicatorView(
+/** 零 GC 单窗原生 Canvas 手势画布：预分配 4 槽位与采样缓冲，帧回调全程零对象分配。 */
+internal class GestureCanvasView(
     context: Context,
-    private val longPress: Boolean,
-    private val holdMs: Long,
-    internal val accentColor: Int,
-) : IndicatorView(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val density = resources.displayMetrics.density
+    private val onAllFinished: () -> Unit = {},
+) : View(context) {
+    private class GestureSlot {
+        var active: Boolean = false
+        var sequence: Long = 0L
+        var kind: GestureKind = GestureKind.TAP
+        var startedAtUptimeMs: Long = 0L
+        var durationMs: Long = 0L
+        var totalDurationMs: Long = 0L
+        var x: Float = 0f
+        var y: Float = 0f
+        val path = Path()
+        val measure = PathMeasure()
+        var pathLength: Float = 0f
+        val startPoint = FloatArray(2)
+        val headPoint = FloatArray(2)
+        val sampleX = FloatArray(COMET_SEGMENTS + 1)
+        val sampleY = FloatArray(COMET_SEGMENTS + 1)
+        var lastSampledHead: Float = Float.NaN
+        var lastSampledTail: Float = Float.NaN
 
-    override fun start(onFinished: () -> Unit) {
-        alpha = 0f
-        scaleX = 0.5f
-        scaleY = 0.5f
-        val grow = if (longPress) 1.12f else 1.06f
-        animate()
-            .alpha(1f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(POP_IN_MS)
-            .setInterpolator(OvershootInterpolator(2f))
-            .withEndAction {
-                animate()
-                    .alpha(0f)
-                    .scaleX(grow)
-                    .scaleY(grow)
-                    .setDuration(FADE_OUT_MS)
-                    .setStartDelay(holdMs)
-                    .setInterpolator(DecelerateInterpolator())
-                    .withEndAction { onFinished() }
-                    .start()
-            }
-            .start()
+        fun reset() {
+            active = false
+            sequence = 0L
+            pathLength = 0f
+            lastSampledHead = Float.NaN
+            lastSampledTail = Float.NaN
+            path.reset()
+        }
     }
 
-    override fun cancel() {
-        animate().cancel()
+    private val density = resources.displayMetrics.density
+    private val paint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+    private val slots = Array(GestureIndicator.MAX_CONCURRENT) { GestureSlot() }
+    private val pressFrame = GestureMotionSpec.MutablePressFrame()
+    private val swipeFrame = GestureMotionSpec.MutableSwipeFrame()
+    private val boundsScratch = RectF()
+    private var nextSequence = 1L
+    private var ticking = false
+
+    internal var accentColor: Int = LightAccentColor
+    internal var overrideNowUptimeMs: Long? = null
+
+    internal val activeCount: Int
+        get() {
+            var count = 0
+            for (i in 0 until slots.size) {
+                if (slots[i].active) count++
+            }
+            return count
+        }
+
+    private val frameTick = Runnable { onFrameTick() }
+
+    internal fun enqueue(
+        kind: GestureKind,
+        path: Path,
+        durationMs: Long,
+        startedAtUptimeMs: Long,
+    ) {
+        val slot = acquireSlot()
+        slot.active = true
+        slot.sequence = nextSequence++
+        slot.kind = kind
+        slot.startedAtUptimeMs = startedAtUptimeMs
+        slot.durationMs = durationMs
+        slot.totalDurationMs = GestureMotionSpec.totalDurationMs(kind, durationMs)
+        slot.lastSampledHead = Float.NaN
+        slot.lastSampledTail = Float.NaN
+        slot.path.reset()
+        slot.path.set(path)
+        if (kind == GestureKind.TAP || kind == GestureKind.LONG_PRESS) {
+            slot.path.computeBounds(boundsScratch, true)
+            slot.x = boundsScratch.centerX()
+            slot.y = boundsScratch.centerY()
+            slot.pathLength = 0f
+        } else {
+            slot.measure.setPath(slot.path, false)
+            slot.pathLength = slot.measure.length
+            slot.measure.getPosTan(0f, slot.startPoint, null)
+            slot.x = slot.startPoint[0]
+            slot.y = slot.startPoint[1]
+        }
+        invalidate()
+        if (!ticking) {
+            ticking = true
+            postOnAnimation(frameTick)
+        }
+    }
+
+    internal fun clearAll() {
+        ticking = false
+        removeCallbacks(frameTick)
+        for (i in 0 until slots.size) {
+            slots[i].reset()
+        }
+    }
+
+    private fun acquireSlot(): GestureSlot {
+        var oldestIndex = 0
+        var oldestSeq = Long.MAX_VALUE
+        for (i in 0 until slots.size) {
+            val slot = slots[i]
+            if (!slot.active) return slot
+            if (slot.sequence < oldestSeq) {
+                oldestSeq = slot.sequence
+                oldestIndex = i
+            }
+        }
+        return slots[oldestIndex]
+    }
+
+    internal fun advanceFrameForTest() = onFrameTick()
+
+    private fun onFrameTick() {
+        if (!ticking) return
+        val now = overrideNowUptimeMs ?: SystemClock.uptimeMillis()
+        var remaining = 0
+        for (i in 0 until slots.size) {
+            val slot = slots[i]
+            if (!slot.active) continue
+            if (now - slot.startedAtUptimeMs >= slot.totalDurationMs) {
+                slot.reset()
+            } else {
+                remaining++
+            }
+        }
+        if (remaining > 0) {
+            invalidate()
+            postOnAnimation(frameTick)
+        } else {
+            ticking = false
+            invalidate()
+            onAllFinished()
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
-        val cx = width / 2f
-        val cy = height / 2f
-        val ring = 20f * density
+        val now = overrideNowUptimeMs ?: SystemClock.uptimeMillis()
+        for (i in 0 until slots.size) {
+            val slot = slots[i]
+            if (!slot.active) continue
+            val elapsed = now - slot.startedAtUptimeMs
+            when (slot.kind) {
+                GestureKind.TAP -> drawPress(canvas, slot, elapsed, longPress = false)
+                GestureKind.LONG_PRESS -> drawPress(canvas, slot, elapsed, longPress = true)
+                GestureKind.SWIPE -> drawSwipe(canvas, slot, elapsed, isScrollAction = false)
+                GestureKind.SCROLL_ACTION -> drawSwipe(canvas, slot, elapsed, isScrollAction = true)
+            }
+        }
+    }
+
+    private fun drawPress(canvas: Canvas, slot: GestureSlot, elapsedMs: Long, longPress: Boolean) {
+        GestureMotionSpec.samplePressInto(elapsedMs, longPress, slot.durationMs, pressFrame)
+        if (pressFrame.finished || pressFrame.alpha <= 0.001f) return
+        val cx = slot.x
+        val cy = slot.y
+        val alpha = pressFrame.alpha
+        val scale = pressFrame.scale
+        val ring = 20f * density * pressFrame.ringRadiusRatio * scale
 
         // 柔和强调色涟漪底
         paint.style = Paint.Style.FILL
-        paint.color = withAlpha(accentColor, if (longPress) 0.22f else 0.16f)
+        paint.color = withAlpha(accentColor, alpha * if (longPress) 0.22f else 0.16f)
         canvas.drawCircle(cx, cy, ring, paint)
 
         // 半透黑色对比外描边 + 主题强调色主环：确保纯白、高饱和蓝底上同样清晰可辨
@@ -323,9 +465,9 @@ internal class PressIndicatorView(
             cy = cy,
             radius = ring,
             outerStroke = (if (longPress) 4.4f else 3.8f) * density,
-            outerAlpha = 0.46f,
+            outerAlpha = alpha * 0.46f,
             innerStroke = (if (longPress) 2.6f else 2.1f) * density,
-            innerAlpha = 0.98f,
+            innerAlpha = alpha * 0.98f,
             accentColor = accentColor,
             paint = paint,
         )
@@ -333,136 +475,95 @@ internal class PressIndicatorView(
         // 白色内高光细环
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 0.9f * density
-        paint.color = withAlpha(Color.WHITE, 0.62f)
-        canvas.drawCircle(cx, cy, ring - (if (longPress) 1.2f else 1.0f) * density, paint)
+        paint.color = withAlpha(Color.WHITE, alpha * 0.62f)
+        canvas.drawCircle(
+            cx,
+            cy,
+            (ring - (if (longPress) 1.2f else 1.0f) * density).coerceAtLeast(0f),
+            paint,
+        )
 
         // 中心点：黑底对比圈 + 强调色环体 + 白色高光内核
         drawContrastedDot(
             canvas = canvas,
             cx = cx,
             cy = cy,
-            outerRadius = (if (longPress) 5.2f else 4.2f) * density,
-            outerAlpha = 0.42f,
-            midRadius = (if (longPress) 4.1f else 3.1f) * density,
-            midAlpha = 0.96f,
-            coreRadius = (if (longPress) 2.0f else 1.5f) * density,
-            coreAlpha = 0.96f,
+            outerRadius = (if (longPress) 5.2f else 4.2f) * density * scale,
+            outerAlpha = alpha * 0.42f,
+            midRadius = (if (longPress) 4.1f else 3.1f) * density * scale,
+            midAlpha = alpha * 0.96f,
+            coreRadius = (if (longPress) 2.0f else 1.5f) * density * scale,
+            coreAlpha = alpha * 0.96f,
             accentColor = accentColor,
             paint = paint,
         )
 
-        // 长按外层扩散回声环（同样配对比黑描边）
-        if (longPress) {
+        // 长按外层扩散回声环
+        if (longPress && pressFrame.echoAlpha > 0.001f) {
             drawContrastedRing(
                 canvas = canvas,
                 cx = cx,
                 cy = cy,
-                radius = 25f * density,
+                radius = 25f * density * pressFrame.ringRadiusRatio * scale,
                 outerStroke = 2.4f * density,
-                outerAlpha = 0.34f,
+                outerAlpha = pressFrame.echoAlpha * 0.47f,
                 innerStroke = 1.2f * density,
-                innerAlpha = 0.72f,
+                innerAlpha = pressFrame.echoAlpha,
                 accentColor = accentColor,
                 paint = paint,
             )
         }
     }
-}
 
-internal class SwipeIndicatorView(
-    context: Context,
-    private val path: Path,
-    private val durationMs: Long,
-    internal val accentColor: Int,
-) : IndicatorView(context) {
-    private val paint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-    private val density = resources.displayMetrics.density
-    private val measure = PathMeasure(path, false)
-    private val length = measure.length
-    private val sampleX = FloatArray(COMET_SEGMENTS + 1)
-    private val sampleY = FloatArray(COMET_SEGMENTS + 1)
-    private val head = FloatArray(2)
-    private val start = FloatArray(2).also { measure.getPosTan(0f, it, null) }
-    private var lastSampledDistance = Float.NaN
-    private var progress = 0f
-    private var fade = 1f
-    private var animator: AnimatorSet? = null
-
-    internal fun setFrameForTest(progress: Float, fade: Float = 1f) {
-        this.progress = progress.coerceIn(0f, 1f)
-        this.fade = fade.coerceIn(0f, 1f)
-    }
-
-    override fun start(onFinished: () -> Unit) {
-        val advance =
-            ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = durationMs.coerceAtLeast(MIN_SWIPE_MS)
-                interpolator = LinearInterpolator()
-                addUpdateListener {
-                    progress = it.animatedValue as Float
-                    invalidate()
-                }
-            }
-        val fadeOut =
-            ValueAnimator.ofFloat(1f, 0f).apply {
-                duration = SWIPE_FADE_MS
-                addUpdateListener {
-                    fade = it.animatedValue as Float
-                    invalidate()
-                }
-            }
-        animator =
-            AnimatorSet().apply {
-                playSequentially(advance, fadeOut)
-                addListener(
-                    object : AnimatorListenerAdapter() {
-                        override fun onAnimationEnd(animation: Animator) = onFinished()
-                    },
-                )
-                start()
-            }
-    }
-
-    override fun cancel() {
-        animator?.removeAllListeners()
-        animator?.cancel()
-        animator = null
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val distance = length * progress
+    private fun drawSwipe(
+        canvas: Canvas,
+        slot: GestureSlot,
+        elapsedMs: Long,
+        isScrollAction: Boolean,
+    ) {
+        GestureMotionSpec.sampleSwipeInto(elapsedMs, slot.durationMs, isScrollAction, swipeFrame)
+        if (swipeFrame.finished || swipeFrame.fade <= 0.001f) return
+        val length = slot.pathLength
+        val progress = swipeFrame.progress
+        val fade = swipeFrame.fade
+        val headDistance = length * progress
+        val tailStart =
+            min(
+                headDistance,
+                (length * swipeFrame.tailStartFraction).coerceAtLeast(
+                    (headDistance -
+                            maxOf(length * GestureMotionSpec.TAIL_MAX_FRACTION, 44f * density))
+                        .coerceAtLeast(0f),
+                ),
+            )
+        val tailLength = (headDistance - tailStart).coerceAtLeast(0f)
 
         // 全程极淡导向线（黑底衬托，兼顾浅色与深色画面）
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 3.2f * density
         paint.color = withAlpha(Color.BLACK, fade * 0.14f)
-        canvas.drawPath(path, paint)
+        canvas.drawPath(slot.path, paint)
         paint.strokeWidth = 1.6f * density
         paint.color = withAlpha(accentColor, fade * 0.18f)
-        canvas.drawPath(path, paint)
+        canvas.drawPath(slot.path, paint)
 
-        // 锥形渐隐滑动彗尾：预分配采样缓冲，淡出期复用末帧采样零重采样
-        val tailLength = min(distance, maxOf(length * 0.56f, 44f * density))
+        // 锥形渐隐滑动彗尾：预分配采样缓冲，淡出期复用采样零重采样
         if (tailLength > 0.5f) {
-            if (distance != lastSampledDistance) {
-                val tailStart = (distance - tailLength).coerceAtLeast(0f)
+            if (headDistance != slot.lastSampledHead || tailStart != slot.lastSampledTail) {
                 for (i in 0..COMET_SEGMENTS) {
                     val d = tailStart + tailLength * (i / COMET_SEGMENTS.toFloat())
-                    measure.getPosTan(d, head, null)
-                    sampleX[i] = head[0]
-                    sampleY[i] = head[1]
+                    slot.measure.getPosTan(d, slot.headPoint, null)
+                    slot.sampleX[i] = slot.headPoint[0]
+                    slot.sampleY[i] = slot.headPoint[1]
                 }
-                lastSampledDistance = distance
+                slot.lastSampledHead = headDistance
+                slot.lastSampledTail = tailStart
             }
-            // 第 1 遍：半透黑色对比外描边；第 2 遍：主题强调色锥形主尾；第 3 遍：接近彗头的白色高光丝线
-            drawCometLayer(canvas, Color.BLACK, fade, 0.42f, 1.5f, 8.6f, quadratic = true)
-            drawCometLayer(canvas, accentColor, fade, 0.90f, 0.9f, 5.6f, quadratic = true)
+            drawCometLayer(canvas, slot, Color.BLACK, fade, 0.42f, 1.5f, 8.6f, quadratic = true)
+            drawCometLayer(canvas, slot, accentColor, fade, 0.90f, 0.9f, 5.6f, quadratic = true)
             drawCometLayer(
                 canvas,
+                slot,
                 Color.WHITE,
                 fade,
                 0.78f,
@@ -471,18 +572,18 @@ internal class SwipeIndicatorView(
                 quadratic = false,
                 minT = 0.35f,
             )
-            head[0] = sampleX[COMET_SEGMENTS]
-            head[1] = sampleY[COMET_SEGMENTS]
+            slot.headPoint[0] = slot.sampleX[COMET_SEGMENTS]
+            slot.headPoint[1] = slot.sampleY[COMET_SEGMENTS]
         } else {
-            measure.getPosTan(distance, head, null)
+            slot.measure.getPosTan(headDistance, slot.headPoint, null)
         }
 
         // 起点弱化锚点
         val startRadius = min(4.2f * density, 4.2f * density * (1f - progress) + 1.2f * density)
         drawContrastedDot(
             canvas = canvas,
-            cx = start[0],
-            cy = start[1],
+            cx = slot.startPoint[0],
+            cy = slot.startPoint[1],
             outerRadius = startRadius + 0.9f * density,
             outerAlpha = fade * 0.30f,
             midRadius = startRadius,
@@ -496,12 +597,12 @@ internal class SwipeIndicatorView(
         // 彗头：外光晕 + 黑边外环 + 强调色环 + 黑边圆点 + 强调色核 + 白色高光内核
         paint.style = Paint.Style.FILL
         paint.color = withAlpha(accentColor, fade * 0.18f)
-        canvas.drawCircle(head[0], head[1], 14f * density, paint)
+        canvas.drawCircle(slot.headPoint[0], slot.headPoint[1], 14f * density, paint)
 
         drawContrastedRing(
             canvas = canvas,
-            cx = head[0],
-            cy = head[1],
+            cx = slot.headPoint[0],
+            cy = slot.headPoint[1],
             radius = 13f * density,
             outerStroke = 3.0f * density,
             outerAlpha = fade * 0.42f,
@@ -513,8 +614,8 @@ internal class SwipeIndicatorView(
 
         drawContrastedDot(
             canvas = canvas,
-            cx = head[0],
-            cy = head[1],
+            cx = slot.headPoint[0],
+            cy = slot.headPoint[1],
             outerRadius = 7.4f * density,
             outerAlpha = fade * 0.40f,
             midRadius = 6.2f * density,
@@ -528,6 +629,7 @@ internal class SwipeIndicatorView(
 
     private fun drawCometLayer(
         canvas: Canvas,
+        slot: GestureSlot,
         color: Int,
         fade: Float,
         baseAlpha: Float,
@@ -541,9 +643,15 @@ internal class SwipeIndicatorView(
             val t = (i + 0.5f) / COMET_SEGMENTS
             if (t <= minT) continue
             val factor = if (quadratic) t * t else (t - minT) / span
-            paint.strokeWidth = lerp(startWidth, endWidth, factor) * density
+            paint.strokeWidth = (startWidth + (endWidth - startWidth) * factor) * density
             paint.color = withAlpha(color, fade * baseAlpha * factor)
-            canvas.drawLine(sampleX[i], sampleY[i], sampleX[i + 1], sampleY[i + 1], paint)
+            canvas.drawLine(
+                slot.sampleX[i],
+                slot.sampleY[i],
+                slot.sampleX[i + 1],
+                slot.sampleY[i + 1],
+                paint,
+            )
         }
     }
 

@@ -24,6 +24,7 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 
 internal class ScreenSnapshot(
     val found: List<PhoneTools.Seen>,
@@ -77,6 +78,9 @@ internal interface ScreenObserver {
 
     /** 包名换应用名。 */
     fun appLabel(packageName: String): String = packageName
+
+    /** 测试可覆写的截屏直出（base64 JPEG）；默认 null 走真实截屏链路。 */
+    fun captureBase64(displayId: Int, screen: Screen): String? = null
 }
 
 internal class AndroidScreenObserver(private val context: Context) : ScreenObserver {
@@ -230,10 +234,15 @@ private class Described(
     val readable: Boolean,
 )
 
-private fun PhoneTools.describe(screen: Screen, maxNodes: Int, detail: Boolean): Described {
+private fun PhoneTools.describe(
+    screen: Screen,
+    maxNodes: Int,
+    detail: Boolean,
+    retryBlank: Boolean,
+): Described {
     var snap = observer.snapshot(display, screen, maxNodes)
-    if (snap?.blank == true) {
-        // 页面刚打开时窗口先有、控件后到：再读一次才算真的没有
+    if (retryBlank && snap?.blank == true) {
+        // 仅在主动读屏时补读一次：页面刚打开可能窗口先有、控件后到；交互动作已由 UiSettleTracker 等稳，不再重复盲睡
         sleep(BLANK_RETRY_MS)
         snap = observer.snapshot(display, screen, maxNodes)
     }
@@ -312,8 +321,9 @@ private fun flags(control: RawControl, checked: Boolean?): List<String> = buildL
 }
 
 /**
- * 交回当前画面。[screenshot] 为 false 时，读不到控件的界面也会自动补一张截图；锁着屏、禁止截屏、正在输密码时哪种都不截（[CaptureGuard]）。 [before]
- * 是动手之前那一份列表，动完还一模一样就提醒一句。
+ * 交回当前画面。[screenshot] 为 false 时，仅当 [allowAutoScreenshotFallback] 为 true（主动 `screen`
+ * 调用）且控件树为空壳时自动补一张截图， 并附带 `auto_fallback` 提示与 `_meta` 标记；锁着屏、禁止截屏、正在输密码时哪种都不截（[CaptureGuard]）。
+ * [before] 是动手之前那一份列表，动完还一模一样就提醒一句。
  */
 internal fun PhoneTools.observe(
     screenshot: Boolean,
@@ -321,21 +331,24 @@ internal fun PhoneTools.observe(
     notes: List<String> = emptyList(),
     detail: Boolean = false,
     before: List<String>? = null,
+    allowAutoScreenshotFallback: Boolean = false,
 ): JsonObject {
     val woke = slot.takeWokeNote()
     lostAgentDisplay()?.let {
         return toolFailure((woke + notes + it).joinToString("\n"))
     }
     val screen = screen() ?: return toolFailure("找不到编号为 $display 的屏幕")
-    val seen = describe(screen, maxNodes, detail)
+    val seen =
+        describe(screen, maxNodes, detail, retryBlank = allowAutoScreenshotFallback || detail)
     val same = !before.isNullOrEmpty() && before == seen.lines
     lastLines = seen.lines
     val head = woke + notes + listOfNotNull(UNCHANGED_NOTE.takeIf { same })
     val tree = (head + seen.text).joinToString("\n")
-    if (!screenshot && !(seen.blank && seen.readable)) return toolText(tree)
+    val autoFallback = !screenshot && allowAutoScreenshotFallback && seen.blank && seen.readable
+    if (!screenshot && !autoFallback) return toolText(tree)
     val shot = capture(screen, seen.typingPassword)
     val image = shot.image ?: return toolText(tree + "\n" + shot.problem)
-    val text = if (screenshot) tree else "$tree\n（附上了截图）"
+    val text = if (screenshot) tree else "$tree\n（auto_fallback：未读到有效控件，已自动附上截图）"
     return buildJsonObject {
         putJsonArray("content") {
             add(
@@ -352,6 +365,11 @@ internal fun PhoneTools.observe(
                 },
             )
         }
+        if (autoFallback) {
+            putJsonObject("_meta") {
+                put("auto_fallback", true)
+            }
+        }
     }
 }
 
@@ -365,6 +383,9 @@ private fun PhoneTools.capture(screen: Screen, typingPassword: Boolean): Capture
         }
     blocked(secure = false)?.let {
         return it
+    }
+    observer.captureBase64(display, screen)?.let {
+        return Captured(it)
     }
     val service = ZetaAccessibilityService.instance
     val raw: Bitmap =

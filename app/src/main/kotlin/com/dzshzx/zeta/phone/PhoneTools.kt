@@ -446,6 +446,8 @@ internal constructor(
         endY: Int = y,
         swipe: Boolean = false,
         longPress: Boolean = false,
+        durationMs: Long = 0L,
+        isScrollAction: Boolean = false,
     ) {
         val w = screen.width.toFloat().coerceAtLeast(1f)
         val h = screen.height.toFloat().coerceAtLeast(1f)
@@ -458,6 +460,8 @@ internal constructor(
                 endY = (endY / h).coerceIn(0f, 1f),
                 swipe = swipe,
                 longPress = longPress,
+                durationMs = durationMs,
+                isScrollAction = isScrollAction,
             ),
         )
     }

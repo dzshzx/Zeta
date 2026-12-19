@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -48,12 +49,34 @@ import kotlin.math.abs
 class ZetaAccessibilityService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
+    private val expandMaskTask = Runnable { applyEventMask(active = true) }
+    private val collapseMaskTask = Runnable { applyEventMask(active = false) }
+    private val lockListener =
+        object : ScreenLock.Listener {
+            override fun onLockedChanged(locked: Boolean) {
+                if (locked) GestureIndicator.dismiss()
+            }
+
+            override fun onScreenOff() {
+                GestureIndicator.dismiss()
+            }
+        }
 
     override fun onServiceConnected() {
         instance = this
+        UiSettleTracker.onConnected(
+            packageName = packageName,
+            applyMask = { active ->
+                main.removeCallbacks(expandMaskTask)
+                main.removeCallbacks(collapseMaskTask)
+                main.post(if (active) expandMaskTask else collapseMaskTask)
+            },
+            scheduleIdle = { delayMs, task -> main.postDelayed(task, delayMs) },
+            cancelIdle = { task -> main.removeCallbacks(task) },
+        )
         // 悬浮层的 snapshotFlow 靠它收到状态变化：这个服务可能比任何界面都先起来
         SnapshotNotifier.ensureStarted()
-        ScreenLock.attach(this, ScreenLock.OWNER_ACCESSIBILITY)
+        ScreenLock.attach(this, ScreenLock.OWNER_ACCESSIBILITY, lockListener)
         if (ZetaRuntime.ifCreated() == null && SwipedAway.lastExit(this)) {
             DiagLog.info(DiagTopic.App, "上次是从最近任务划掉的：先不启动中枢，等打开界面或有任务时再启动")
             Notifier.clearProgress(this)
@@ -83,6 +106,9 @@ class ZetaAccessibilityService : AccessibilityService() {
     private fun detachOverlays() {
         if (instance !== this) return
         instance = null
+        main.removeCallbacks(expandMaskTask)
+        main.removeCallbacks(collapseMaskTask)
+        UiSettleTracker.onDisconnected()
         OverlayHost.detach()
         EdgeGlowHost.detach()
         ResultCardHost.detach()
@@ -97,17 +123,100 @@ class ZetaAccessibilityService : AccessibilityService() {
         ZetaRuntime.ifCreated()?.platform?.phoneHost?.releaseOrphanedOverlayPauses()
     }
 
+    /** 活跃期扩增事件掩码（50ms），空闲 10s 回落轻量掩码（200ms）；始终在主线程且无任何业务锁时执行。 */
+    private fun applyEventMask(active: Boolean) {
+        if (instance !== this) return
+        try {
+            val info = serviceInfo ?: return
+            val targetTypes =
+                if (active) UiSettleTracker.ACTIVE_EVENT_TYPES
+                else UiSettleTracker.LIGHTWEIGHT_EVENT_TYPES
+            val targetTimeout =
+                if (active) UiSettleTracker.ACTIVE_TIMEOUT_MS
+                else UiSettleTracker.LIGHTWEIGHT_TIMEOUT_MS
+            if (info.eventTypes == targetTypes && info.notificationTimeout == targetTimeout) return
+            info.eventTypes = targetTypes
+            info.notificationTimeout = targetTimeout
+            serviceInfo = info
+        } catch (_: Throwable) {
+            // 服务尚未就绪或已解绑，忽略
+        }
+    }
+
+    private fun safeMainDisplay(): Int = runCatching {
+        OverlayWindow.mainDisplay(this)
+    }
+        .getOrDefault(Display.DEFAULT_DISPLAY)
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+        if (event == null) return
+        val type = event.eventType
+        val rawDisplayId = event.displayId
+        val displayId =
+            if (rawDisplayId == Display.INVALID_DISPLAY) Display.DEFAULT_DISPLAY else rawDisplayId
+        val pkg = event.packageName?.toString()
+
+        // 严禁常态拉取 event.source：仅在 ScreenControls.scroll() 显式开启瞬态滚动追踪时读边界
+        if (
+            type == AccessibilityEvent.TYPE_VIEW_SCROLLED &&
+                UiSettleTracker.isScrollTrackingActive(displayId)
+        ) {
+            val bounds = runCatching {
+                event.source?.let { src ->
+                    val rect = Rect()
+                    src.getBoundsInScreen(rect)
+                    if (rect.width() > 0 && rect.height() > 0) ScreenControls.box(rect) else null
+                }
+            }
+                .getOrNull()
+            UiSettleTracker.onScrollEvent(
+                displayId = displayId,
+                packageName = pkg,
+                bounds = bounds,
+                deltaX = event.scrollDeltaX,
+                deltaY = event.scrollDeltaY,
+            )
+        }
+
+        UiSettleTracker.onEvent(
+            displayId = displayId,
+            eventType = type,
+            packageName = pkg,
+        )
+
+        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             // 只有胶囊挂着时才用得上键盘的位置
             if (OverlayBridge.capsuleBounds != null) trackKeyboard()
             return
         }
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         ScreenLock.onWindowChanged()
-        AudioFocusGuard.current?.onWindowShown(event.packageName?.toString(), event.displayId) {
-            OverlayWindow.mainDisplay(this)
+        val mainDisplayId = safeMainDisplay()
+        if (
+            (displayId == mainDisplayId || rawDisplayId == Display.INVALID_DISPLAY) &&
+                isSensitiveWindow(pkg, event.className?.toString())
+        ) {
+            GestureIndicator.dismiss()
         }
+        AudioFocusGuard.current?.onWindowShown(pkg, rawDisplayId) { mainDisplayId }
+        if (
+            rawDisplayId != Display.INVALID_DISPLAY &&
+                rawDisplayId != mainDisplayId &&
+                pkg != packageName
+        ) {
+            onVirtualDisplayWindowChanged?.invoke(rawDisplayId, pkg)
+        }
+    }
+
+    private fun isSensitiveWindow(packageName: String?, className: String?): Boolean {
+        if (ScreenLock.locked.value) return true
+        if (packageName != null && packageName in SENSITIVE_PACKAGES) return true
+        val lower = className?.lowercase() ?: return false
+        return "biometric" in lower ||
+            "grantpermissions" in lower ||
+            "keyguard" in lower ||
+            "securitykeyboard" in lower ||
+            "password" in lower
     }
 
     override fun onInterrupt() = Unit
@@ -352,12 +461,34 @@ class ZetaAccessibilityService : AccessibilityService() {
      * 的一样（点按 60，长按的时长）。
      */
     fun indicateTap(displayId: Int, x: Int, y: Int, durationMs: Long) {
-        if (displayId != OverlayWindow.mainDisplay(this)) return
+        if (displayId != safeMainDisplay()) return
         GestureIndicator.show(
             this,
             displayId,
             Path().apply { moveTo(x.toFloat(), y.toFloat()) },
             durationMs,
+        )
+    }
+
+    /** 只画节点滚动反向轨迹指示、不注入：`ACTION_SCROLL_*` 节点动作派发瞬间在主屏上绘制手指反向滑动轨迹（U5=A）。 */
+    fun indicateScroll(
+        displayId: Int,
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Long,
+    ) {
+        if (displayId != safeMainDisplay()) return
+        GestureIndicator.show(
+            this,
+            displayId,
+            Path().apply {
+                moveTo(x1.toFloat(), y1.toFloat())
+                lineTo(x2.toFloat(), y2.toFloat())
+            },
+            durationMs,
+            isScrollAction = true,
         )
     }
 
@@ -719,6 +850,21 @@ class ZetaAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: ZetaAccessibilityService? = null
             private set
+
+        /** 后台虚拟屏窗口切换钩子（供阶段 1C 追踪虚拟屏跨应用前台与音频静音，避免并发改本文件）。 */
+        @Volatile
+        var onVirtualDisplayWindowChanged: ((displayId: Int, packageName: String?) -> Unit)? = null
+
+        private val SENSITIVE_PACKAGES =
+            setOf(
+                "com.android.permissioncontroller",
+                "com.google.android.permissioncontroller",
+                "com.lbe.security.miui",
+                "com.android.packageinstaller",
+                "com.google.android.packageinstaller",
+                "com.miui.packageinstaller",
+                "com.miui.securitycenter",
+            )
 
         private val attachWhenRuntimeCreated: (ZetaRuntime) -> Unit = {
             instance?.attachOverlays()

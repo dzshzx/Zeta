@@ -60,11 +60,32 @@ internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList
     // 滑到头按住一下再抬手：不甩出惯性，滚多少就是手指走的那么多
     val (report, problem) =
         ScreenControls.scroll(
-            { observer.roots(display, dropCache = false, enableIfOff = false).orEmpty() },
-            container,
-            direction,
-            amount,
-            whole,
+            roots = { observer.roots(display, dropCache = false, enableIfOff = false).orEmpty() },
+            container = container,
+            direction = direction,
+            amount = amount,
+            screen = whole,
+            displayId = display,
+            onActionScroll = { stroke ->
+                mark(
+                    screen = screen,
+                    x = stroke.x1,
+                    y = stroke.y1,
+                    endX = stroke.x2,
+                    endY = stroke.y2,
+                    swipe = true,
+                    durationMs = GestureMotionSpec.DEFAULT_SCROLL_ACTION_MS,
+                    isScrollAction = true,
+                )
+                ZetaAccessibilityService.instance?.indicateScroll(
+                    display,
+                    stroke.x1,
+                    stroke.y1,
+                    stroke.x2,
+                    stroke.y2,
+                    GestureMotionSpec.DEFAULT_SCROLL_ACTION_MS,
+                )
+            },
         ) { stroke, ms ->
             drag(screen, stroke, ms, holdMs = SCROLL_HOLD_MS) == null
         }

@@ -102,6 +102,7 @@ private fun PhoneTools.look(a: JsonObject): JsonObject {
         screenshot = a.bool("screenshot") == true,
         maxNodes = (a.int("max_nodes") ?: 80).coerceIn(10, 250),
         detail = true,
+        allowAutoScreenshotFallback = true,
     )
 }
 

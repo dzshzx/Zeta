@@ -3,6 +3,7 @@ package com.dzshzx.zeta.phone
 import android.graphics.Rect
 import android.os.SystemClock
 import androidx.compose.runtime.Stable
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 
@@ -29,6 +30,11 @@ enum class OverlayPhase {
     }
 }
 
+private val touchMarkSequence = AtomicLong(1L)
+
+/** 为每次触摸分配严格单调递增的序号，供多槽并发手势队列稳定定位。 */
+fun nextTouchMarkSequence(): Long = touchMarkSequence.getAndIncrement()
+
 /** 一次触摸，画在缩略画面和展开画面上做光效（点按是水波纹，滑动是流光尾迹，缩略画面外圈呼吸一下）。 坐标按所在屏幕的宽高归一化到 0..1。[byUser]：用户在展开画面上接管时点的。 */
 data class TouchMark(
     val onAgentDisplay: Boolean,
@@ -40,6 +46,9 @@ data class TouchMark(
     val longPress: Boolean = false,
     val byUser: Boolean = false,
     val at: Long = SystemClock.uptimeMillis(),
+    val sequence: Long = nextTouchMarkSequence(),
+    val durationMs: Long = 0L,
+    val isScrollAction: Boolean = false,
 )
 
 /**

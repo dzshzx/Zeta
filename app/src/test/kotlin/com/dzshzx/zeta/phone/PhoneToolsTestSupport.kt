@@ -246,8 +246,12 @@ internal class FakeScreenObserver(
         null
     },
     var mainLocked: Boolean = false,
+    var fakeScreenshotBase64: String? = null,
 ) : ScreenObserver {
     override fun locked(displayId: Int): Boolean = mainLocked
+
+    override fun captureBase64(displayId: Int, screen: PhoneTools.Screen): String? =
+        fakeScreenshotBase64
 
     var snapshotCalls = 0
         private set

@@ -1,8 +1,17 @@
 package com.dzshzx.zeta.phone
 
 import com.dzshzx.zeta.core.CommandResult
+import com.dzshzx.zeta.core.bool
+import com.dzshzx.zeta.core.obj
+import com.dzshzx.zeta.core.str
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -658,5 +667,135 @@ class PhoneToolsOrchestrationTest {
         val (phone, display) = showSettingsToUser("com.example.video", taskListsLeft = 1)
         assertEquals("不知道屏空没空就不能关：关了屏上的应用跟着没了", 0, display.closeCalls)
         assertSame(display, phone.screenRef)
+    }
+
+    @Test
+    fun autoScreenshotFallbackIsGatedToActiveScreenOnlyAndSlimsActionBlankRetries() {
+        val blank = ScreenSnapshot(emptyList(), emptyList())
+        val slept = ArrayList<Long>()
+        val observer =
+            FakeScreenObserver(
+                snapshotProvider = { _, _, _ -> blank },
+                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+            )
+        val phone = testPhoneTools(observer = observer, sleep = { slept += it })
+
+        // 1. 交互动作（tap / press_key）碰到空控件树：不重试空树、不自动补截图、不附 _meta
+        val tapReply =
+            phone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("x", 100)
+                        put("y", 200)
+                    },
+                ),
+            )
+        val tapResult = toolResult(tapReply)
+        assertFalse(toolTextOf(tapReply), toolIsError(tapReply))
+        assertEquals("交互动作空树不得做 400ms 二次重读", 1, observer.snapshotCalls)
+        assertEquals(
+            "交互动作空树不得自动附带截图",
+            1,
+            (tapResult["content"] as JsonArray).size,
+        )
+        assertNull("交互动作不得带 auto_fallback _meta", tapResult.obj("_meta"))
+        assertFalse("交互动作文案不得含 auto_fallback", "auto_fallback" in toolTextOf(tapReply))
+        assertTrue("交互动作不应触发 400ms BLANK_RETRY_MS", 400L !in slept)
+
+        // 2. 主动 screen 碰到空控件树：补读一次 + 自动补图 + 文案与 _meta.auto_fallback 标记
+        slept.clear()
+        val beforeCalls = observer.snapshotCalls
+        val screenReply = phone.handle(mcpToolCall("screen"))
+        val screenResult = toolResult(screenReply)
+        val content = screenResult["content"] as JsonArray
+        assertFalse(toolTextOf(screenReply), toolIsError(screenReply))
+        assertEquals("主动 screen 空树应补读一次", 2, observer.snapshotCalls - beforeCalls)
+        assertEquals(2, content.size)
+        assertEquals("image", (content[1] as JsonObject).str("type"))
+        assertEquals("ZmFrZS1qcGVn", (content[1] as JsonObject).str("data"))
+        assertTrue("主动 screen 自动补图应带 auto_fallback 文案", "auto_fallback" in toolTextOf(screenReply))
+        assertEquals(true, screenResult.obj("_meta")?.bool("auto_fallback"))
+
+        // 3. 主动 screen 显式传 screenshot=true 时不标 auto_fallback
+        val explicitReply =
+            phone.handle(mcpToolCall("screen", buildJsonObject { put("screenshot", true) }))
+        val explicitResult = toolResult(explicitReply)
+        assertEquals(2, (explicitResult["content"] as JsonArray).size)
+        assertNull("显式 screenshot=true 不应标 auto_fallback", explicitResult.obj("_meta"))
+    }
+
+    @Test
+    fun dragForwardsDurationToTouchMark() = runBlocking {
+        val observer =
+            FakeScreenObserver(snapshotProvider = { _, _, _ -> snapOf(Triple("条目", 100, 200)) })
+        val phone = testPhoneTools(observer = observer)
+        val received = AtomicReference<TouchMark?>()
+        val job =
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                received.set(phone.touches.first())
+            }
+
+        val reply =
+            phone.handle(
+                mcpToolCall(
+                    "swipe",
+                    buildJsonObject {
+                        put("x1", 100)
+                        put("y1", 600)
+                        put("x2", 100)
+                        put("y2", 200)
+                        put("duration_ms", 420)
+                        put("hold_ms", 300)
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(reply), toolIsError(reply))
+        job.join()
+        val mark = received.get()!!
+        assertTrue(mark.swipe)
+        assertEquals("drag 必须透传 pressMs + durationMs 给 TouchMark", 720L, mark.durationMs)
+    }
+
+    @Test
+    fun actUsesUiSettleTrackerAndWakesOnCancelWithoutLegacyBlindSleep() {
+        val slept = ArrayList<Long>()
+        val observer =
+            FakeScreenObserver(snapshotProvider = { _, _, _ -> snapOf(Triple("确定", 100, 200)) })
+        val phone = testPhoneTools(observer = observer, sleep = { slept += it })
+
+        UiSettleTracker.onConnected(
+            packageName = "com.dzshzx.zeta.dev",
+            applyMask = {},
+            scheduleIdle = { _, _ -> },
+            cancelIdle = {},
+        )
+        try {
+            val done = CountDownLatch(1)
+            val replyRef = AtomicReference<JsonObject?>()
+            val worker = Thread {
+                replyRef.set(
+                    phone.handle(
+                        mcpToolCall(
+                            "tap",
+                            buildJsonObject {
+                                put("x", 100)
+                                put("y", 200)
+                            },
+                        ),
+                    ),
+                )
+                done.countDown()
+            }
+            worker.start()
+            Thread.sleep(20L)
+            UiSettleTracker.cancel(0)
+            assertTrue("cancel(display) 应立即唤醒 act()", done.await(1, TimeUnit.SECONDS))
+            assertFalse(toolIsError(replyRef.get()!!))
+            assertTrue("接入 UiSettleTracker 后不再走旧固定 500ms 盲睡", slept.isEmpty())
+            worker.join(1_000L)
+        } finally {
+            UiSettleTracker.onDisconnected()
+        }
     }
 }

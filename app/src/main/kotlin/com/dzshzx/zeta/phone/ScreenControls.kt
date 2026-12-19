@@ -90,14 +90,60 @@ internal object ScreenControls {
     private fun canScrollAtAll(node: AccessibilityNodeInfo): Boolean =
         node.isScrollable || actions(node).any { it in ScrollPlan.SCROLL_ACTIONS }
 
-    private fun horizontal(node: AccessibilityNodeInfo): Boolean {
-        node.collectionInfo?.let { info ->
-            if (info.rowCount <= 1 && info.columnCount > 1) return true
-        }
+    private fun axisHint(node: AccessibilityNodeInfo): ScrollAxisHint {
         val cls = node.className?.toString().orEmpty()
-        return cls.endsWith("HorizontalScrollView") ||
-            cls.endsWith("ViewPager") ||
-            cls.endsWith("ViewPager2")
+        val ownActions = actions(node)
+        val info = node.collectionInfo
+        var childActions: Set<Int>? = null
+        var childRows = 0
+        var childCols = 0
+        if (cls.endsWith("ViewPager2")) {
+            // 仅向下探测 1 层直接子 RecyclerView，精确区分竖向短视频 ViewPager2 与横向翻页
+            val count = node.childCount
+            for (i in 0 until count) {
+                val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
+                val childCls = child.className?.toString().orEmpty()
+                if (childCls.endsWith("RecyclerView")) {
+                    childActions = actions(child)
+                    val childInfo = child.collectionInfo
+                    if (childInfo != null) {
+                        childRows = childInfo.rowCount
+                        childCols = childInfo.columnCount
+                    }
+                    break
+                }
+            }
+        }
+        return ScrollPlan.axisHintFromMetadata(
+            className = cls,
+            actions = ownActions,
+            rowCount = info?.rowCount ?: 0,
+            columnCount = info?.columnCount ?: 0,
+            childRecyclerActions = childActions,
+            childRecyclerRowCount = childRows,
+            childRecyclerColumnCount = childCols,
+        )
+    }
+
+    private fun hasVisibleContent(node: AccessibilityNodeInfo): Boolean {
+        var visited = 0
+        fun probe(current: AccessibilityNodeInfo, depth: Int): Boolean {
+            if (depth > CONTENT_PROBE_DEPTH || visited >= CONTENT_PROBE_VISITS) return false
+            val count = current.childCount
+            for (i in 0 until count) {
+                if (visited >= CONTENT_PROBE_VISITS) return false
+                val child = runCatching { current.getChild(i) }.getOrNull() ?: continue
+                visited++
+                if (!child.isVisibleToUser) continue
+                if (!child.text.isNullOrBlank() || !child.contentDescription.isNullOrBlank()) {
+                    return true
+                }
+                if (child.isClickable || child.isEditable) return true
+                if (probe(child, depth + 1)) return true
+            }
+            return false
+        }
+        return probe(node, 0)
     }
 
     /**
@@ -126,18 +172,15 @@ internal object ScreenControls {
 
     private fun option(node: AccessibilityNodeInfo, direction: ScrollDirection): ScrollOption {
         val actions = actions(node)
-        val horizontal = horizontal(node)
+        val hint = axisHint(node)
         return ScrollOption(
-            supports = ScrollPlan.supportRank(actions, direction, horizontal),
-            can = ScrollPlan.canScroll(actions, direction, horizontal),
+            supports = ScrollPlan.supportRank(actions, direction, hint),
+            can = ScrollPlan.canScroll(actions, direction, hint),
             silent = actions.none { it in ScrollPlan.SCROLL_ACTIONS },
         )
     }
 
-    /**
-     * 屏上的主列表：在这条轴上能滚的控件里面积最大的；大小差不多的几层套着时，取还能往这个方向滚的那层。只说能滚、不报滚动动作的控件（不知道走向）也算。 没有返回
-     * null（改为在整屏中间滑）。
-     */
+    /** 屏上的主列表：按空壳降权 + 20% 主体门槛 + 方向支持优先挑选；只说能滚、不报滚动动作的控件（不知道走向）也算。 没有返回 null（改为在整屏中间滑）。 */
     fun mainScrollable(
         roots: List<AccessibilityNodeInfo>,
         direction: ScrollDirection,
@@ -148,7 +191,8 @@ internal object ScreenControls {
             val node = live.node
             if (!node.isEnabled || !live.facts.scrollable) continue
             val actions = actions(node)
-            val rank = ScrollPlan.supportRank(actions, direction, horizontal(node))
+            val hint = axisHint(node)
+            val rank = ScrollPlan.supportRank(actions, direction, hint)
             if (rank == 0 && actions.any { it in ScrollPlan.SCROLL_ACTIONS }) continue
             val area = box(live.bounds).intersect(screen)
             if (area.isEmpty || ScrollPlan.stroke(area, direction, ScrollAmount.PAGE) == null)
@@ -156,13 +200,16 @@ internal object ScreenControls {
             candidates +=
                 live to
                     ScrollCandidate(
-                        area.width.toLong() * area.height,
-                        rank,
-                        live.depth,
-                        can = ScrollPlan.canScroll(actions, direction, horizontal(node)),
+                        area = area.width.toLong() * area.height,
+                        supports = rank,
+                        depth = live.depth,
+                        can = ScrollPlan.canScroll(actions, direction, hint),
+                        hasContent = hasVisibleContent(node),
                     )
         }
-        val index = ScrollPlan.best(candidates.map { it.second }) ?: return null
+        val screenArea = screen.width.toLong() * screen.height
+        val index =
+            ScrollPlan.best(candidates.map { it.second }, screenArea = screenArea) ?: return null
         return candidates[index].first.node
     }
 
@@ -181,44 +228,81 @@ internal object ScreenControls {
         direction: ScrollDirection,
         amount: ScrollAmount,
         screen: Box,
+        displayId: Int? = null,
+        onActionScroll: (Stroke) -> Unit = {},
         swipe: (Stroke, Long) -> Boolean,
     ): Pair<Report?, String?> {
-        val horizontal = container?.let(::horizontal) ?: false
+        val hint = container?.let(::axisHint) ?: ScrollAxisHint.UNKNOWN
         if (container != null)
-            cannotScroll(container, direction, horizontal)?.let {
+            cannotScroll(container, direction, hint)?.let {
                 return it
             }
-        // 容器自己要重新取一次，才看得到新加进来的子控件；子控件走无障碍缓存，内容变化的事件会让缓存跟上
+        val containerBox =
+            container
+                ?.let { box(Rect().also(it::getBoundsInScreen)).intersect(screen) }
+                ?.takeUnless { it.isEmpty }
+        var lastRefreshOk = true
+        // 容器自己要重新取一次，才看得到新加进来的子控件；refresh() 返回 false 说明容器节点失效，回退重采整屏并按容器范围裁剪
         val snapshot = {
             if (container != null) {
-                runCatching { container.refresh() }
-                anchors(listOf(container))
-            } else anchors(roots())
-        }
-        val before = snapshot()
-        if (!scrollByAction(container, direction, amount, horizontal)) {
-            swipeWithin(container, direction, amount, screen, swipe)?.let {
-                return null to it
+                val refreshed = runCatching { container.refresh() }.getOrDefault(false)
+                lastRefreshOk = refreshed
+                if (refreshed) {
+                    anchors(listOf(container))
+                } else {
+                    anchors(roots(), clip = containerBox)
+                }
+            } else {
+                anchors(roots())
             }
         }
-        val after = settle(before, snapshot)
-        val result = ScrollCheck.compare(before, after, direction)
-        val atEnd = container?.let {
-            ScrollPlan.canScroll(actions(it), direction, horizontal)?.not()
+        val before = snapshot()
+        val tracking = displayId?.let { UiSettleTracker.beginScrollTracking(it) }
+        val scrollEvents: List<ScrollEventSample>
+        val after: List<Anchor>
+        try {
+            if (!scrollByAction(container, direction, amount, hint, screen, onActionScroll)) {
+                swipeWithin(container, direction, amount, screen, swipe)?.let {
+                    return null to it
+                }
+            }
+            if (tracking != null && UiSettleTracker.isAttached) {
+                UiSettleTracker.awaitSettle(
+                    token = tracking.settleToken,
+                    initialQuietMs = UiSettleEngine.SCROLL_INITIAL_QUIET_MS,
+                    quietMs = UiSettleEngine.SCROLL_QUIET_MS,
+                    windowChangeQuietMs = UiSettleEngine.SCROLL_WINDOW_CHANGE_QUIET_MS,
+                    maxWaitMs = UiSettleEngine.SCROLL_MAX_WAIT_MS,
+                )
+                after = snapshot()
+            } else {
+                after = settle(before, snapshot)
+            }
+            scrollEvents = tracking?.let(UiSettleTracker::snapshotScrollEvents).orEmpty()
+        } finally {
+            tracking?.let(UiSettleTracker::endScrollTracking)
         }
+        val compared = ScrollCheck.compare(before, after, direction)
+        val result = ScrollCheck.resolveWithEvents(compared, scrollEvents, containerBox, direction)
+        val atEnd =
+            if (container != null && lastRefreshOk) {
+                ScrollPlan.canScroll(actions(container), direction, hint)?.not()
+            } else {
+                null
+            }
         return Report(result, atEnd) to null
     }
 
     private fun cannotScroll(
         container: AccessibilityNodeInfo,
         direction: ScrollDirection,
-        horizontal: Boolean,
+        axisHint: ScrollAxisHint,
     ): Pair<Report?, String?>? {
         val actions = actions(container)
-        if (ScrollPlan.onlyOtherAxis(actions, direction)) {
+        if (ScrollPlan.onlyOtherAxis(actions, direction, axisHint)) {
             return null to "这个控件只能" + (if (direction.vertical) "横着" else "竖着") + "滚，没有执行"
         }
-        if (ScrollPlan.canScroll(actions, direction, horizontal) == false) {
+        if (ScrollPlan.canScroll(actions, direction, axisHint) == false) {
             return Report(ScrollResult.Still, atEnd = true) to null
         }
         return null
@@ -228,10 +312,15 @@ internal object ScreenControls {
         container: AccessibilityNodeInfo?,
         direction: ScrollDirection,
         amount: ScrollAmount,
-        horizontal: Boolean,
+        axisHint: ScrollAxisHint,
+        screen: Box,
+        onActionScroll: (Stroke) -> Unit,
     ): Boolean {
         if (amount != ScrollAmount.PAGE || container == null) return false
-        val action = ScrollPlan.action(actions(container), direction, horizontal) ?: return false
+        val action = ScrollPlan.action(actions(container), direction, axisHint) ?: return false
+        // 派发瞬间零延迟反推手指滑动轨迹并绘制视觉指示（U5=A）
+        val area = box(Rect().also(container::getBoundsInScreen)).intersect(screen)
+        ScrollPlan.stroke(area, direction, ScrollAmount.PAGE)?.let(onActionScroll)
         return runCatching { container.performAction(action) }.getOrDefault(false)
     }
 
@@ -251,10 +340,7 @@ internal object ScreenControls {
         return null
     }
 
-    /**
-     * 等滚动（和惯性）停下来：隔一会儿读一次，两次一样就算停了，最多等 [SETTLE_MAX_MS]。
-     * 和滚动前一模一样时多等一会儿再下结论：无障碍缓存要等内容变化的事件到了才更新，太早读会把滚了当成没滚。
-     */
+    /** 无障碍未连接时的兜底等停逻辑：隔一会儿读一次，两次一样就算停了，最多等 [SETTLE_MAX_MS]。 */
     private fun settle(before: List<Anchor>, snapshot: () -> List<Anchor>): List<Anchor> {
         val start = SystemClock.uptimeMillis()
         Thread.sleep(SETTLE_FIRST_MS)
@@ -272,22 +358,7 @@ internal object ScreenControls {
         return last
     }
 
-    /**
-     * 等界面停下来（页面切换、弹窗展开这类动画还在走时读到的位置是半路上的）： 隔一会儿比一次各控件的位置，两次一样就返回，最多等 [maxMs]。只比位置不比文字，走秒的时钟不算在动。
-     * 间隔比无障碍事件的节流（200 毫秒）长，免得两次读到的都是还没更新的缓存。
-     */
-    fun awaitStill(roots: () -> List<AccessibilityNodeInfo>, maxMs: Long) {
-        val start = SystemClock.uptimeMillis()
-        var last = anchors(roots()).map { it.x to it.y }
-        while (SystemClock.uptimeMillis() - start < maxMs) {
-            Thread.sleep(STILL_STEP_MS)
-            val next = anchors(roots()).map { it.x to it.y }
-            if (next == last) return
-            last = next
-        }
-    }
-
-    private fun anchors(roots: List<AccessibilityNodeInfo>): List<Anchor> {
+    private fun anchors(roots: List<AccessibilityNodeInfo>, clip: Box? = null): List<Anchor> {
         val out = ArrayList<Anchor>()
         fun visit(node: AccessibilityNodeInfo, depth: Int) {
             if (depth > MAX_DEPTH || out.size >= MAX_ANCHORS) return
@@ -298,9 +369,22 @@ internal object ScreenControls {
             if (text.isNotBlank() || description.isNotBlank() || id.isNotBlank()) {
                 val bounds = Rect().also(node::getBoundsInScreen)
                 if (bounds.width() > 0 && bounds.height() > 0) {
-                    val key =
-                        id + '|' + node.className + '|' + text.take(80) + '|' + description.take(80)
-                    out += Anchor(key, bounds.centerX(), bounds.centerY())
+                    val cx = bounds.centerX()
+                    val cy = bounds.centerY()
+                    val insideClip =
+                        clip == null ||
+                            (cx in clip.left until clip.right && cy in clip.top until clip.bottom)
+                    if (insideClip) {
+                        val key =
+                            id +
+                                '|' +
+                                node.className +
+                                '|' +
+                                text.take(80) +
+                                '|' +
+                                description.take(80)
+                        out += Anchor(key, cx, cy)
+                    }
                 }
             }
             for (i in 0 until node.childCount) {
@@ -315,9 +399,10 @@ internal object ScreenControls {
     private const val MAX_DEPTH = 60
     private const val MAX_NODES = 1500
     private const val MAX_ANCHORS = 200
+    private const val CONTENT_PROBE_DEPTH = 4
+    private const val CONTENT_PROBE_VISITS = 32
     private const val PAGE_SWIPE_MS = 400L
     private const val SMALL_SWIPE_MS = 500L
-    private const val STILL_STEP_MS = 250L
     private const val SETTLE_FIRST_MS = 250L
     private const val SETTLE_STEP_MS = 150L
     private const val UNCHANGED_MIN_MS = 900L

@@ -74,12 +74,20 @@ internal data class Box(val left: Int, val top: Int, val right: Int, val bottom:
 /** 一次滑动：从 (x1, y1) 到 (x2, y2)。 */
 internal data class Stroke(val x1: Int, val y1: Int, val x2: Int, val y2: Int)
 
+/** 控件滚动轴向提示：明确竖向、明确横向，或未知（交由动作列表或默认竖向推断）。 */
+internal enum class ScrollAxisHint {
+    VERTICAL,
+    HORIZONTAL,
+    UNKNOWN,
+}
+
 /** 一个可滚动的控件，挑主列表用。[supports] 见 [ScrollPlan.supportRank]，[can] 见 [ScrollPlan.canScroll]。 */
 internal data class ScrollCandidate(
     val area: Long,
     val supports: Int,
     val depth: Int,
     val can: Boolean? = null,
+    val hasContent: Boolean = true,
 )
 
 /** 控件外面的一层能滚的，由里到外排。[silent]：只说能滚，没报任何滚动动作，走向不明。 */
@@ -142,22 +150,97 @@ internal object ScrollPlan {
             ScrollDirection.RIGHT -> PAGE_RIGHT
         }
 
+    /**
+     * 按类名、动作集、CollectionInfo 与（仅对 `ViewPager2` 的）1 层子 `RecyclerView` 探测结果推断三态轴向提示。 传统 `ViewPager` /
+     * `HorizontalScrollView` 直接判为 [ScrollAxisHint.HORIZONTAL]；`ViewPager2` 不再一刀切判横向。
+     */
+    fun axisHintFromMetadata(
+        className: String?,
+        actions: Set<Int>,
+        rowCount: Int = 0,
+        columnCount: Int = 0,
+        childRecyclerActions: Set<Int>? = null,
+        childRecyclerRowCount: Int = 0,
+        childRecyclerColumnCount: Int = 0,
+    ): ScrollAxisHint {
+        axisFromActions(actions)?.let {
+            return it
+        }
+        axisFromCollection(rowCount, columnCount)?.let {
+            return it
+        }
+        val cls = className.orEmpty()
+        if (cls.endsWith("ViewPager2")) {
+            childRecyclerActions?.let { childActs ->
+                axisFromActions(childActs)?.let {
+                    return it
+                }
+            }
+            axisFromCollection(childRecyclerRowCount, childRecyclerColumnCount)?.let {
+                return it
+            }
+            return ScrollAxisHint.UNKNOWN
+        }
+        if (cls.endsWith("HorizontalScrollView") || isLegacyViewPager(cls)) {
+            return ScrollAxisHint.HORIZONTAL
+        }
+        if (
+            (cls.endsWith("ScrollView") || cls.endsWith("ListView")) &&
+                !cls.contains("Horizontal", ignoreCase = true)
+        ) {
+            return ScrollAxisHint.VERTICAL
+        }
+        return ScrollAxisHint.UNKNOWN
+    }
+
+    private fun isLegacyViewPager(cls: String): Boolean =
+        cls == "ViewPager" || cls.endsWith(".ViewPager")
+
+    private fun axisFromActions(actions: Set<Int>): ScrollAxisHint? {
+        val hasV = actions.any { it in VERTICAL }
+        val hasH = actions.any { it in HORIZONTAL }
+        return when {
+            hasV && !hasH -> ScrollAxisHint.VERTICAL
+            hasH && !hasV -> ScrollAxisHint.HORIZONTAL
+            else -> null
+        }
+    }
+
+    private fun axisFromCollection(rowCount: Int, columnCount: Int): ScrollAxisHint? =
+        when {
+            rowCount > 1 && columnCount <= 1 -> ScrollAxisHint.VERTICAL
+            rowCount <= 1 && columnCount > 1 -> ScrollAxisHint.HORIZONTAL
+            else -> null
+        }
+
     /** 只报了另一条轴上的方向（横着的轮播要竖着滚）：不滚，免得滑成侧滑删除这类手势。 */
-    fun onlyOtherAxis(actions: Set<Int>, direction: ScrollDirection): Boolean {
+    fun onlyOtherAxis(
+        actions: Set<Int>,
+        direction: ScrollDirection,
+        axisHint: ScrollAxisHint = ScrollAxisHint.UNKNOWN,
+    ): Boolean {
         val vertical = actions.any { it in VERTICAL }
         val horizontal = actions.any { it in HORIZONTAL }
-        return if (direction.vertical) horizontal && !vertical else vertical && !horizontal
+        if (vertical || horizontal) {
+            return if (direction.vertical) horizontal && !vertical else vertical && !horizontal
+        }
+        return when (axisHint) {
+            ScrollAxisHint.HORIZONTAL -> direction.vertical
+            ScrollAxisHint.VERTICAL -> !direction.vertical
+            ScrollAxisHint.UNKNOWN -> false
+        }
     }
 
     /**
-     * 前进 / 后退没有方向，按控件的走向算：[horizontal] 是横着的列表（轮播、横向 RecyclerView，看 CollectionInfo 或类名得知），
-     * 前进是向右；否则当作竖着的，前进是向下（大多数列表只报前进后退）。报了另一条轴的确切方向时不这样算。
+     * 前进 / 后退没有方向，按控件的三态走向提示算：[ScrollAxisHint.HORIZONTAL] 前进是向右；[ScrollAxisHint.VERTICAL] 或
+     * [ScrollAxisHint.UNKNOWN] 按多数列表惯例前进是向下。报了另一条轴的确切方向时不这样算。
      */
     private fun undirected(
         actions: Set<Int>,
         direction: ScrollDirection,
-        horizontal: Boolean,
+        axisHint: ScrollAxisHint,
     ): Int? {
+        val horizontal = axisHint == ScrollAxisHint.HORIZONTAL
         if (direction.vertical == horizontal) return null
         if (actions.any { it in (if (direction.vertical) HORIZONTAL else VERTICAL) }) return null
         val wanted = if (direction.sign > 0) FORWARD else BACKWARD
@@ -165,8 +248,12 @@ internal object ScrollPlan {
     }
 
     /** 往 [direction] 整页滚用哪个动作，没有合适的返回 null（改用手势）。 */
-    fun action(actions: Set<Int>, direction: ScrollDirection, horizontal: Boolean = false): Int? {
-        if (onlyOtherAxis(actions, direction)) return null
+    fun action(
+        actions: Set<Int>,
+        direction: ScrollDirection,
+        axisHint: ScrollAxisHint = ScrollAxisHint.UNKNOWN,
+    ): Int? {
+        if (onlyOtherAxis(actions, direction, axisHint)) return null
         exact(direction)
             .takeIf { it in actions }
             ?.let {
@@ -177,7 +264,7 @@ internal object ScrollPlan {
             ?.let {
                 return it
             }
-        return undirected(actions, direction, horizontal)
+        return undirected(actions, direction, axisHint)
     }
 
     /**
@@ -187,15 +274,15 @@ internal object ScrollPlan {
     fun supportRank(
         actions: Set<Int>,
         direction: ScrollDirection,
-        horizontal: Boolean = false,
+        axisHint: ScrollAxisHint = ScrollAxisHint.UNKNOWN,
     ): Int {
         val back = direction.opposite
         return when {
-            onlyOtherAxis(actions, direction) -> 0
+            onlyOtherAxis(actions, direction, axisHint) -> 0
             exact(direction) in actions || exact(back) in actions -> 4
             page(direction) in actions || page(back) in actions -> 3
-            undirected(actions, direction, horizontal) != null ||
-                undirected(actions, back, horizontal) != null -> 2
+            undirected(actions, direction, axisHint) != null ||
+                undirected(actions, back, axisHint) != null -> 2
             else -> 0
         }
     }
@@ -207,31 +294,38 @@ internal object ScrollPlan {
     fun canScroll(
         actions: Set<Int>,
         direction: ScrollDirection,
-        horizontal: Boolean = false,
+        axisHint: ScrollAxisHint = ScrollAxisHint.UNKNOWN,
     ): Boolean? {
         if (actions.none { it in SCROLL_ACTIONS }) return null
-        if (onlyOtherAxis(actions, direction)) return null
-        if (action(actions, direction, horizontal) != null) return true
-        return if (action(actions, direction.opposite, horizontal) != null) false else null
+        if (onlyOtherAxis(actions, direction, axisHint)) return null
+        if (action(actions, direction, axisHint) != null) return true
+        return if (action(actions, direction.opposite, axisHint) != null) false else null
     }
 
     /**
-     * 几个可滚动的控件里挑主列表：面积最大的，再看对这个方向支持得好的，再看层级深的（里层的列表才真正在滚）。
-     * 最大的那个已经到头时，换成不小于它一半、还能往这个方向滚的（外层的折叠头部收完了，接着滚里层的列表）。
+     * 几个可滚动的控件里挑主列表：
+     * 1. 空壳降权：有可见内容的容器优先于空壳（`hasContent`）；
+     * 2. 20% 主体门槛：占参考面积（整屏面积或最大候选面积）≥ 20% 的主体列表优先于边缘小控件；
+     * 3. 方向与状态优先：仍可沿目标方向滚（`can == true` > `null` > `false`），再看方向动作支持度（`supports`）；
+     * 4. 同档下按面积、再按层级深度（里层真实列表优先）决胜。
      */
-    fun best(candidates: List<ScrollCandidate>): Int? {
+    fun best(candidates: List<ScrollCandidate>, screenArea: Long = 0L): Int? {
+        if (candidates.isEmpty()) return null
+        val refArea = if (screenArea > 0L) screenArea else candidates.maxOf { it.area }
         val order =
-            compareBy<Int> { candidates[it].area }
-                .thenBy { candidates[it].can == true }
+            compareBy<Int> { candidates[it].hasContent }
+                .thenBy { candidates[it].area * PRIMARY_AREA_DENOMINATOR >= refArea }
+                .thenBy {
+                    when (candidates[it].can) {
+                        true -> 2
+                        null -> 1
+                        false -> 0
+                    }
+                }
                 .thenBy { candidates[it].supports }
+                .thenBy { candidates[it].area }
                 .thenBy { candidates[it].depth }
-        val largest = candidates.indices.maxWithOrNull(order) ?: return null
-        if (candidates[largest].can != false) return largest
-        return candidates.indices
-            .filter {
-                candidates[it].can == true && candidates[it].area * 2 >= candidates[largest].area
-            }
-            .maxWithOrNull(order) ?: largest
+        return candidates.indices.maxWithOrNull(order)
     }
 
     /**
@@ -274,10 +368,63 @@ internal object ScrollPlan {
             .coerceIn(start, endExclusive - 1)
 
     private const val MIN_SPAN = 40
+    private const val PRIMARY_AREA_DENOMINATOR = 5L
 }
 
 /** 比滚动前后的控件位置，判断滚没滚、往哪边滚了多少。 */
 internal object ScrollCheck {
+    /** 两个矩形的重叠面积是否达到较小矩形面积的 50% 以上（嵌套滚动容器归属判定）。 */
+    fun overlapsAtLeastHalf(a: Box, b: Box): Boolean {
+        if (a.isEmpty || b.isEmpty) return false
+        val inter = a.intersect(b)
+        if (inter.isEmpty) return false
+        val interArea = inter.width.toLong() * inter.height
+        val minArea = minOf(a.width.toLong() * a.height, b.width.toLong() * b.height)
+        return interArea * 2L >= minArea
+    }
+
+    /**
+     * 结合滚动瞬态窗口内收到的 `TYPE_VIEW_SCROLLED` 事件兜底归属：
+     * - 若控件树比对已识别出移动/变化，直接采用；
+     * - 仅当控件树比对为 [ScrollResult.Still] 或 [ScrollResult.Unknown] 时，按 ≥50% 重叠面积归属同轴滚动事件，
+     *   避免无关区域（轮播/跑马灯）误触发。
+     */
+    fun resolveWithEvents(
+        compared: ScrollResult,
+        events: List<ScrollEventSample>,
+        containerBox: Box?,
+        direction: ScrollDirection,
+    ): ScrollResult {
+        if (
+            compared is ScrollResult.Moved ||
+                compared is ScrollResult.Changed ||
+                compared is ScrollResult.Backward
+        ) {
+            return compared
+        }
+        val attributed = events.filter { ev ->
+            val boxOk =
+                if (containerBox == null || containerBox.isEmpty) {
+                    true
+                } else {
+                    ev.bounds != null && overlapsAtLeastHalf(ev.bounds, containerBox)
+                }
+            if (!boxOk) return@filter false
+            // 过滤严格属于另一条轴的滚动事件（例如竖列表内自动横滚的公告栏）
+            val orthogonalOnly =
+                if (direction.vertical) ev.deltaY == 0 && ev.deltaX != 0
+                else ev.deltaX == 0 && ev.deltaY != 0
+            !orthogonalOnly
+        }
+        if (attributed.isEmpty()) return compared
+        val totalDelta = attributed.sumOf { if (direction.vertical) it.deltaY else it.deltaX }
+        if (totalDelta != 0) {
+            return if (totalDelta * direction.sign > 0) ScrollResult.Moved(abs(totalDelta))
+            else ScrollResult.Backward(abs(totalDelta))
+        }
+        return ScrollResult.Changed
+    }
+
     fun compare(
         before: List<Anchor>,
         after: List<Anchor>,

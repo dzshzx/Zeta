@@ -41,11 +41,87 @@ class ScrollCheckTest {
     fun legacyActionsFollowTheListAxis() {
         assertEquals(
             forward,
-            ScrollPlan.action(setOf(forward), ScrollDirection.RIGHT, horizontal = true),
+            ScrollPlan.action(
+                setOf(forward),
+                ScrollDirection.RIGHT,
+                axisHint = ScrollAxisHint.HORIZONTAL,
+            ),
         )
-        assertNull(ScrollPlan.action(setOf(forward), ScrollDirection.DOWN, horizontal = true))
+        assertNull(
+            ScrollPlan.action(
+                setOf(forward),
+                ScrollDirection.DOWN,
+                axisHint = ScrollAxisHint.HORIZONTAL,
+            ),
+        )
         assertNull(ScrollPlan.action(setOf(forward), ScrollDirection.RIGHT))
         assertNull(ScrollPlan.action(setOf(forward, scrollRight), ScrollDirection.DOWN))
+    }
+
+    @Test
+    fun threeStateAxisHintProbesViewPager2ChildRecyclerAndExcludesLegacyPagers() {
+        // 传统 ViewPager 与 HorizontalScrollView 明确判横向
+        assertEquals(
+            ScrollAxisHint.HORIZONTAL,
+            ScrollPlan.axisHintFromMetadata(
+                className = "androidx.viewpager.widget.ViewPager",
+                actions = setOf(forward, backward),
+            ),
+        )
+        assertEquals(
+            ScrollAxisHint.HORIZONTAL,
+            ScrollPlan.axisHintFromMetadata(
+                className = "android.widget.HorizontalScrollView",
+                actions = setOf(forward),
+            ),
+        )
+
+        // 抖音竖屏短视频 ViewPager2：1 层子 RecyclerView 报竖向 CollectionInfo 或竖向动作 → VERTICAL
+        assertEquals(
+            ScrollAxisHint.VERTICAL,
+            ScrollPlan.axisHintFromMetadata(
+                className = "androidx.viewpager2.widget.ViewPager2",
+                actions = setOf(forward, backward),
+                childRecyclerRowCount = 20,
+                childRecyclerColumnCount = 1,
+            ),
+        )
+        assertEquals(
+            ScrollAxisHint.VERTICAL,
+            ScrollPlan.axisHintFromMetadata(
+                className = "androidx.viewpager2.widget.ViewPager2",
+                actions = setOf(forward),
+                childRecyclerActions = setOf(scrollDown, scrollUp),
+            ),
+        )
+
+        // 横向 ViewPager2：1 层子 RecyclerView 报横向 CollectionInfo → HORIZONTAL
+        assertEquals(
+            ScrollAxisHint.HORIZONTAL,
+            ScrollPlan.axisHintFromMetadata(
+                className = "androidx.viewpager2.widget.ViewPager2",
+                actions = setOf(forward, backward),
+                childRecyclerRowCount = 1,
+                childRecyclerColumnCount = 5,
+            ),
+        )
+
+        // 信息不足的 ViewPager2 不再一刀切判横向，保持 UNKNOWN（允许竖滑）
+        assertEquals(
+            ScrollAxisHint.UNKNOWN,
+            ScrollPlan.axisHintFromMetadata(
+                className = "androidx.viewpager2.widget.ViewPager2",
+                actions = setOf(forward, backward),
+            ),
+        )
+        assertEquals(
+            forward,
+            ScrollPlan.action(
+                setOf(forward),
+                ScrollDirection.DOWN,
+                axisHint = ScrollAxisHint.UNKNOWN,
+            ),
+        )
     }
 
     @Test
@@ -53,6 +129,20 @@ class ScrollCheckTest {
         assertTrue(ScrollPlan.onlyOtherAxis(setOf(scrollLeft, scrollRight), ScrollDirection.DOWN))
         assertFalse(ScrollPlan.onlyOtherAxis(setOf(scrollLeft, scrollDown), ScrollDirection.DOWN))
         assertFalse(ScrollPlan.onlyOtherAxis(setOf(forward), ScrollDirection.LEFT))
+        assertTrue(
+            ScrollPlan.onlyOtherAxis(
+                setOf(forward),
+                ScrollDirection.DOWN,
+                axisHint = ScrollAxisHint.HORIZONTAL,
+            ),
+        )
+        assertTrue(
+            ScrollPlan.onlyOtherAxis(
+                setOf(forward),
+                ScrollDirection.LEFT,
+                axisHint = ScrollAxisHint.VERTICAL,
+            ),
+        )
         assertNull(ScrollPlan.action(setOf(scrollLeft, scrollRight), ScrollDirection.DOWN))
     }
 
@@ -74,50 +164,92 @@ class ScrollCheckTest {
         assertEquals(0, ScrollPlan.supportRank(setOf(scrollLeft), ScrollDirection.DOWN))
         assertEquals(
             0,
-            ScrollPlan.supportRank(setOf(forward), ScrollDirection.DOWN, horizontal = true),
+            ScrollPlan.supportRank(
+                setOf(forward),
+                ScrollDirection.DOWN,
+                axisHint = ScrollAxisHint.HORIZONTAL,
+            ),
         )
     }
 
     @Test
-    fun bestIsLargestThenBestSupportedThenDeepest() {
-        assertEquals(
-            1,
-            ScrollPlan.best(listOf(ScrollCandidate(100, 4, 1), ScrollCandidate(200, 2, 1))),
-        )
-        assertEquals(
-            0,
-            ScrollPlan.best(listOf(ScrollCandidate(200, 4, 1), ScrollCandidate(200, 2, 5))),
-        )
-        assertEquals(
-            1,
-            ScrollPlan.best(listOf(ScrollCandidate(200, 2, 1), ScrollCandidate(200, 2, 5))),
-        )
-        assertNull(ScrollPlan.best(emptyList()))
-    }
+    fun bestUsesPrimaryThresholdDirectionSupportAndEmptyShellPenalty() {
+        val screenArea = 1000L
 
-    @Test
-    fun exhaustedOuterLayerYieldsToInnerList() {
-        val outerAtEnd = ScrollCandidate(1000, 4, 1, can = false)
+        // 空壳降权：100% 面积空壳让位于 30% 面积有内容列表
         assertEquals(
-            "外层到头了，换里层还能滚的",
+            "空壳必须降权给有可见内容的真实列表",
             1,
-            ScrollPlan.best(listOf(outerAtEnd, ScrollCandidate(800, 2, 3, can = true))),
+            ScrollPlan.best(
+                listOf(
+                    ScrollCandidate(1000, supports = 4, depth = 1, can = true, hasContent = false),
+                    ScrollCandidate(300, supports = 2, depth = 3, can = true, hasContent = true),
+                ),
+                screenArea = screenArea,
+            ),
         )
+
+        // B 站半屏评论区场景：满足 ≥20% 主体门槛时，精确方向支持度优先于外层大面积弱支持壳
         assertEquals(
-            "旁边的小列表不算",
-            0,
-            ScrollPlan.best(listOf(outerAtEnd, ScrollCandidate(300, 4, 3, can = true))),
+            "45% 半屏评论区（supports=4）应胜过 100% 外层（supports=2）",
+            1,
+            ScrollPlan.best(
+                listOf(
+                    ScrollCandidate(1000, supports = 2, depth = 1, can = true, hasContent = true),
+                    ScrollCandidate(450, supports = 4, depth = 4, can = true, hasContent = true),
+                ),
+                screenArea = screenArea,
+            ),
         )
+
+        // 20% 主体门槛：低于 20% 的边缘小列表不得抢占主体列表
         assertEquals(
-            "外层还能滚就滚外层",
+            "15% 边缘小控件不得压过主体列表",
             0,
             ScrollPlan.best(
                 listOf(
-                    ScrollCandidate(1000, 2, 1, can = true),
-                    ScrollCandidate(800, 4, 3, can = true),
+                    ScrollCandidate(1000, supports = 2, depth = 1, can = false, hasContent = true),
+                    ScrollCandidate(150, supports = 4, depth = 5, can = true, hasContent = true),
                 ),
+                screenArea = screenArea,
             ),
         )
+
+        // 20% 精确边界：刚满 20% 且可滚的内层可承接已到底的外层
+        assertEquals(
+            "满 20% 且仍可滚的内层列表应接替已到底的外层",
+            1,
+            ScrollPlan.best(
+                listOf(
+                    ScrollCandidate(1000, supports = 4, depth = 1, can = false, hasContent = true),
+                    ScrollCandidate(200, supports = 2, depth = 3, can = true, hasContent = true),
+                ),
+                screenArea = screenArea,
+            ),
+        )
+
+        // 同档下按面积再按深度决胜
+        assertEquals(
+            1,
+            ScrollPlan.best(
+                listOf(
+                    ScrollCandidate(400, supports = 4, depth = 5, can = true),
+                    ScrollCandidate(800, supports = 4, depth = 2, can = true),
+                ),
+                screenArea = screenArea,
+            ),
+        )
+        assertEquals(
+            1,
+            ScrollPlan.best(
+                listOf(
+                    ScrollCandidate(800, supports = 4, depth = 1, can = true),
+                    ScrollCandidate(800, supports = 4, depth = 5, can = true),
+                ),
+                screenArea = screenArea,
+            ),
+        )
+        assertNull(ScrollPlan.best(emptyList()))
     }
 
     @Test
@@ -243,6 +375,90 @@ class ScrollCheckTest {
         assertTrue(
             scrollSummary(ScrollResult.Still, null, ScrollDirection.DOWN, half)
                 .startsWith("没有滚动：这里可能不能向下滚"),
+        )
+    }
+
+    @Test
+    fun nestedScrollEventAttributionRequiresAtLeastHalfOverlapAndSameAxis() {
+        val container = Box(0, 1000, 1000, 2000) // 1000x1000
+        val innerNested = Box(0, 1200, 1000, 1900) // 完全落入容器内 → 100% >= 50%
+        val exactHalfOverlap = Box(0, 500, 1000, 1500) // 交集 500x1000 / min(1000x1000) = 50%
+        val belowHalfOverlap = Box(0, 500, 1000, 1490) // 交集 490 / 990 < 50%
+        val disjointBanner = Box(0, 0, 1000, 300)
+
+        assertTrue(ScrollCheck.overlapsAtLeastHalf(innerNested, container))
+        assertTrue(ScrollCheck.overlapsAtLeastHalf(exactHalfOverlap, container))
+        assertFalse(ScrollCheck.overlapsAtLeastHalf(belowHalfOverlap, container))
+        assertFalse(ScrollCheck.overlapsAtLeastHalf(disjointBanner, container))
+
+        // 仅无关横幅滚动不得归属
+        assertEquals(
+            ScrollResult.Still,
+            ScrollCheck.resolveWithEvents(
+                compared = ScrollResult.Still,
+                events = listOf(ScrollEventSample(disjointBanner, deltaX = 0, deltaY = 400)),
+                containerBox = container,
+                direction = ScrollDirection.DOWN,
+            ),
+        )
+
+        // 重叠不足 50% 不得归属
+        assertEquals(
+            ScrollResult.Still,
+            ScrollCheck.resolveWithEvents(
+                compared = ScrollResult.Still,
+                events = listOf(ScrollEventSample(belowHalfOverlap, deltaX = 0, deltaY = 400)),
+                containerBox = container,
+                direction = ScrollDirection.DOWN,
+            ),
+        )
+
+        // 严格另一条轴的嵌套滚动事件（例如竖列表内自动横滚公告栏）不得归属
+        assertEquals(
+            ScrollResult.Still,
+            ScrollCheck.resolveWithEvents(
+                compared = ScrollResult.Still,
+                events = listOf(ScrollEventSample(innerNested, deltaX = 240, deltaY = 0)),
+                containerBox = container,
+                direction = ScrollDirection.DOWN,
+            ),
+        )
+
+        // 嵌套内层列表（≥50% 重叠 + 同轴正向增量）正确归属为 Moved
+        assertEquals(
+            ScrollResult.Moved(350),
+            ScrollCheck.resolveWithEvents(
+                compared = ScrollResult.Still,
+                events =
+                    listOf(
+                        ScrollEventSample(disjointBanner, deltaX = 0, deltaY = 900),
+                        ScrollEventSample(innerNested, deltaX = 0, deltaY = 350),
+                    ),
+                containerBox = container,
+                direction = ScrollDirection.DOWN,
+            ),
+        )
+
+        // 无像素增量的同轴 TYPE_VIEW_SCROLLED 归属为 Changed
+        assertEquals(
+            ScrollResult.Changed,
+            ScrollCheck.resolveWithEvents(
+                compared = ScrollResult.Unknown,
+                events = listOf(ScrollEventSample(innerNested, deltaX = 0, deltaY = 0)),
+                containerBox = container,
+                direction = ScrollDirection.DOWN,
+            ),
+        )
+
+        // DOM 比对已测出明确位移时保留 DOM 结果
+        assertEquals(
+            ScrollResult.Moved(120),
+            ScrollCheck.resolveWithEvents(
+                compared = ScrollResult.Moved(120),
+                events = listOf(ScrollEventSample(innerNested, deltaX = 0, deltaY = 500)),
+                containerBox = container,
+                direction = ScrollDirection.DOWN,
+            ),
         )
     }
 }
