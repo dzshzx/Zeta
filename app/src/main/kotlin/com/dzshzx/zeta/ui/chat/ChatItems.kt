@@ -109,6 +109,7 @@ import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
+import com.dzshzx.zeta.ui.markdown.StreamingGfmSnapshot
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdown
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownState
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
@@ -447,6 +448,7 @@ fun AnswerBlock(
         else null
     var revealComplete by remember(item.id) { mutableStateOf(false) }
     var hasSelection by remember(item.id) { mutableStateOf(false) }
+    var handedOff by remember(item.id) { mutableStateOf<StreamingGfmSnapshot?>(null) }
     val useStreaming = streamingState != null && (item.streaming || !revealComplete || hasSelection)
     Column(
         modifier =
@@ -455,6 +457,9 @@ fun AnswerBlock(
         if (item.text.isBlank() && item.streaming) {
             TypingIndicator(Modifier.padding(top = 4.dp))
         } else {
+            if (useStreaming && item.streaming && streamingState.snapshot == null) {
+                TypingIndicator(Modifier.padding(top = 4.dp))
+            }
             TextSelectionContainer(
                 modifier = Modifier.fillMaxWidth(),
                 onHasSelectionChange =
@@ -466,7 +471,10 @@ fun AnswerBlock(
                         displayText = displayText,
                         liveText = liveText,
                         isStreaming = item.streaming,
-                        onRevealCompleteChange = { revealComplete = it },
+                        onRevealCompleteChange = { complete, snapshot ->
+                            if (complete && snapshot != null) handedOff = snapshot
+                            revealComplete = complete
+                        },
                     )
                 } else {
                     StaticMarkdown(
@@ -474,6 +482,7 @@ fun AnswerBlock(
                         tone = MarkdownTone.Answer,
                         modifier = Modifier.fillMaxWidth(),
                         findItem = item.id,
+                        initialSnapshot = handedOff,
                     )
                 }
             }
@@ -505,7 +514,7 @@ private fun StreamingAnswerContent(
     displayText: String,
     liveText: (() -> String)?,
     isStreaming: Boolean,
-    onRevealCompleteChange: (Boolean) -> Unit,
+    onRevealCompleteChange: (Boolean, StreamingGfmSnapshot?) -> Unit,
 ) {
     DisposableEffect(streamingState) {
         streamingState.attachContent()
@@ -515,10 +524,11 @@ private fun StreamingAnswerContent(
     val onRevealComplete =
         remember(streamingState) {
             { complete: Boolean ->
+                val snapshot = streamingState.snapshot
                 if (complete) {
-                    streamingState.snapshot?.let(staticMarkdownDocumentCache::put)
+                    snapshot?.let(staticMarkdownDocumentCache::put)
                 }
-                latestRevealCompleteChange(complete)
+                latestRevealCompleteChange(complete, snapshot)
             }
         }
     StreamingMarkdown(
@@ -809,6 +819,7 @@ internal fun WorkStepRow(
     // 想完的那一刻就收起：动画放完之前还只画尾部，不然会先闪出全文再收
     val shownTail = remember(step.id) { mutableStateOf(tail) }
     if (expanded) shownTail.value = tail
+    val thinkingSnapshot = remember(step.id) { mutableStateOf<StreamingGfmSnapshot?>(null) }
     val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     val summary = stepSummary(step, place)
     val detail = rememberWorkStepDetail(step, expanded, place, liveThinking)
@@ -849,11 +860,12 @@ internal fun WorkStepRow(
                 step,
                 { (liveThinking?.invoke(it) ?: it).text },
                 backdrop = place.backdrop(),
+                onSnapshot = { thinkingSnapshot.value = it },
             )
         } else if (step is ToolStep && step.look.act == "run") {
             CommandDetail(step, detail, rememberToolDetailData(step, load = expanded), place)
         } else if (detail.isNotBlank()) {
-            WorkStepDetail(step, detail, place)
+            WorkStepDetail(step, detail, place, initialSnapshot = thinkingSnapshot.value)
         }
         if (liveConversation != null) LiveCommandOutputSection(liveConversation, step.id, place)
         images.forEach { image -> ChatImage(image) }
@@ -1174,11 +1186,19 @@ private fun ThinkingTail(
     step: ThinkingStep,
     text: (ThinkingStep) -> String,
     backdrop: Color,
+    onSnapshot: (StreamingGfmSnapshot) -> Unit = {},
 ) {
     val state = remember(step.id) { StreamingMarkdownState() }
     DisposableEffect(state) {
         state.attachContent()
         onDispose { state.detachContent() }
+    }
+    val snapshot = state.snapshot
+    LaunchedEffect(snapshot) {
+        if (snapshot != null) {
+            onSnapshot(snapshot)
+            if (snapshot.isComplete) staticMarkdownDocumentCache.put(snapshot)
+        }
     }
     val lineHeight = rememberMarkdownStyle(MarkdownTone.Thinking).body.lineHeight
     val maxHeight = with(LocalDensity.current) { lineHeight.toDp() } * ThinkingTailLines
@@ -1202,7 +1222,7 @@ private fun ThinkingTail(
             StreamingMarkdown(
                 state = state,
                 contentProvider = { text(step) },
-                isStreaming = true,
+                isStreaming = step.running,
                 tone = MarkdownTone.Thinking,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1211,13 +1231,19 @@ private fun ThinkingTail(
 }
 
 @Composable
-private fun WorkStepDetail(step: WorkStep, detail: String, place: StepPlace) {
+private fun WorkStepDetail(
+    step: WorkStep,
+    detail: String,
+    place: StepPlace,
+    initialSnapshot: StreamingGfmSnapshot? = null,
+) {
     if (step is ThinkingStep) {
         TextSelectionContainer(Modifier.fillMaxWidth()) {
             StaticMarkdown(
                 content = detail,
                 tone = MarkdownTone.Thinking,
                 modifier = Modifier.fillMaxWidth(),
+                initialSnapshot = initialSnapshot,
             )
         }
     } else {

@@ -39,6 +39,7 @@ import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.rememberNow
+import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -134,7 +135,8 @@ private fun ConversationList(
                 conversation.turnActivity?.takeIf { it.kind == "waiting" }?.text?.ifEmpty { null }
             }
         }
-    val hasWaitingHint = conversation.status != null || idleReached || waitingText != null
+    val status = whileStarted { conversation.status }
+    val hasWaitingHint = status != null || idleReached || waitingText != null
     val waiting = showsWaiting(conversation, items.lastOrNull(), hasWaitingHint, activityProminent)
     ProvideSelectionScrollViewport(
         scrollable = listState,
@@ -171,9 +173,10 @@ private fun ConversationList(
                 ChatRow(index, item, index == shown.lastIndex, rows)
             }
             if (waiting) {
-                item(key = WaitingRowKey) {
+                item(key = WaitingRowKey, contentType = WaitingRowKey) {
                     ConversationWaitingRow(
                         conversation = conversation,
+                        status = status,
                         waitingText = waitingText,
                         idleReached = idleReached,
                     )
@@ -225,10 +228,10 @@ private fun rememberIdleReached(conversation: Conversation): Boolean {
 @Composable
 private fun ConversationWaitingRow(
     conversation: Conversation,
+    status: String?,
     waitingText: String?,
     idleReached: Boolean,
 ) {
-    val status = conversation.status
     val text =
         if (status != null) {
             status
@@ -346,9 +349,12 @@ private fun ChatRow(index: Int, item: ChatItem, isLastShown: Boolean, rows: Chat
                         { step: ThinkingStep -> conversation.liveThinking(item.id, step) }
                     }
                 val group = conversation.crewRecords[item.id]
+                val hidden = group?.hidden
                 val visible =
-                    if (group == null || group.hidden.isEmpty()) item
-                    else item.copy(steps = item.steps.filterNot { it.id in group.hidden })
+                    remember(item, hidden) {
+                        if (hidden.isNullOrEmpty()) item
+                        else item.copy(steps = item.steps.filterNot { it.id in hidden })
+                    }
                 if (visible.steps.isNotEmpty()) {
                     WorkGroup(
                         visible,

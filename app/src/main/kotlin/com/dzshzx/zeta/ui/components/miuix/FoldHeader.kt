@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -262,7 +263,11 @@ private fun RowScope.StepNodeIcon(
     val iconModifier =
         Modifier.size(if (halo) 12.dp else 13.5.dp).let { base ->
             if (clock == null) base
-            else base.graphicsLayer { alpha = pingPong(clock.value, 820, 0.55f, 1f) }
+            else
+                base.graphicsLayer {
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                    alpha = pingPong(clock.value, 820, 0.55f, 1f)
+                }
         }
     Box(
         Modifier.align(Alignment.Top).size(StepGutter, stepLineHeight()).then(ring),

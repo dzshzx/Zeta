@@ -29,6 +29,7 @@ import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -38,9 +39,13 @@ fun StaticMarkdown(
     tone: MarkdownTone,
     modifier: Modifier = Modifier,
     findItem: String? = null,
+    initialSnapshot: StreamingGfmSnapshot? = null,
 ) {
     val style = rememberMarkdownStyle(tone)
-    val document = rememberStaticDocument(content, style.inline)
+    val matchingSnapshot = initialSnapshot?.takeIf {
+        it.originalSource == content && it.style == style.inline
+    }
+    val document = rememberStaticDocument(content, style.inline, matchingSnapshot)
     if (document == null) {
         SelectableText(
             text = content,
@@ -125,13 +130,18 @@ fun StreamingMarkdown(
         val epoch = reveal.epoch
         SideEffect { reveal.retain(snapshot.document) }
         if (reveal.catchingUp) {
-            LaunchedEffect(snapshot, epoch) {
-                withFrameNanos {}
-                reveal.onDocumentShown(
-                    snapshot.originalSource,
-                    epoch,
-                    latestContentProvider.value(),
-                )
+            LaunchedEffect(reveal, epoch) {
+                snapshotFlow { state.snapshot }
+                    .filterNotNull()
+                    .collect { shown ->
+                        if (!reveal.catchingUp) return@collect
+                        withFrameNanos {}
+                        reveal.onDocumentShown(
+                            shown.originalSource,
+                            epoch,
+                            latestContentProvider.value(),
+                        )
+                    }
             }
         }
     }
@@ -197,13 +207,16 @@ private fun RevealCompletion(
 private fun rememberStaticDocument(
     content: String,
     inline: MarkdownInlineStyle,
+    initialSnapshot: StreamingGfmSnapshot? = null,
 ): MarkdownDocument? {
-    val cached = remember(content, inline) { staticMarkdownDocumentCache.get(content, inline) }
-    var parsed by remember { mutableStateOf<MarkdownDocument?>(null) }
-    LaunchedEffect(content, inline) {
+    val cached =
+        initialSnapshot?.takeIf { it.isComplete }?.document
+            ?: remember(content, inline) { staticMarkdownDocumentCache.get(content, inline) }
+    var parsed by remember(content, inline) { mutableStateOf<MarkdownDocument?>(null) }
+    LaunchedEffect(content, inline, cached) {
         parsed = cached ?: withContext(Dispatchers.Default) { parseStaticDocument(content, inline) }
     }
-    return cached ?: parsed
+    return cached ?: parsed ?: initialSnapshot?.document
 }
 
 private class LazyEntry(

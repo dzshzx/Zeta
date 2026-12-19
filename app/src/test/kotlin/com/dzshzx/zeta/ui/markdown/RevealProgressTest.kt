@@ -92,6 +92,16 @@ class RevealProgressTest {
     }
 
     @Test
+    fun listMarkerWaitsForFirstFullGrapheme() {
+        val (coordinator, tracker) = liveTracker()
+        tracker.setText("列表项", emptyList())
+        tracker.advance(0.5f)
+        assertFalse("不足一个整字素时列表记号不应提前亮起", coordinator.isStarted(0))
+        tracker.advance(0.5f)
+        assertTrue("首个整字素显现后列表记号同步亮起", coordinator.isStarted(0))
+    }
+
+    @Test
     fun newContentIsCompleteWhileCatchingUp() {
         val coordinator = RevealCoordinator()
         val tracker = coordinator.tracker(3)

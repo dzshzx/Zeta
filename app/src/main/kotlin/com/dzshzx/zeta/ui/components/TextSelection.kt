@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -78,14 +79,20 @@ internal class SelectionScrollViewport(
     private val parent: SelectionScrollViewport?,
 ) {
     var coordinates: LayoutCoordinates? = null
-    var topInsetPx: Float = 0f
-    var bottomInsetPx: Float = 0f
+    var contentPadding: PaddingValues = PaddingValues()
+    var density: Density = Density(1f)
     var edgeZonePx: Float = 0f
     var handleMarginPx: Float = 0f
     var minSpeedPxPerSec: Float = 0f
     var maxSpeedPxPerSec: Float = 0f
     var onSelectionChange: ((Boolean) -> Unit)? = null
     private var activeSelections = 0
+
+    private val topInsetPx: Float
+        get() = with(density) { contentPadding.calculateTopPadding().toPx() }
+
+    private val bottomInsetPx: Float
+        get() = with(density) { contentPadding.calculateBottomPadding().toPx() }
 
     private var activeDrag: ActiveSelectionDrag? = null
     var autoScrollActive by mutableStateOf(false)
@@ -266,15 +273,13 @@ fun ProvideSelectionScrollViewport(
     val parentBringSpec = LocalBringIntoViewSpec.current
     val parent = LocalSelectionScrollViewport.current
     val viewport = remember(scrollable, parent) { SelectionScrollViewport(scrollable, parent) }
-    val topPx = with(density) { contentPadding.calculateTopPadding().toPx() }
-    val bottomPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
     val edgePx = with(density) { edgeZone.coerceAtLeast(16.dp).toPx() }
     val marginPx = with(density) { DefaultHandleBringMargin.toPx() }
     val minSpeed = with(density) { MinAutoScrollSpeed.toPx() }
     val maxSpeed = with(density) { MaxAutoScrollSpeed.toPx() }
     SideEffect {
-        viewport.topInsetPx = topPx
-        viewport.bottomInsetPx = bottomPx
+        viewport.contentPadding = contentPadding
+        viewport.density = density
         viewport.edgeZonePx = edgePx
         viewport.handleMarginPx = marginPx
         viewport.minSpeedPxPerSec = minSpeed

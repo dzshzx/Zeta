@@ -26,6 +26,8 @@ import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.buildJsonArray
@@ -136,6 +138,130 @@ class ToolDetailRegressionTest : ComposeUiTest() {
     @Test
     fun deferredDiffWithoutDetailVerStillReFetchesAfterRunningTransitionsToSuccess() {
         checkDeferredDiffCompletion(runningVer = "", completedVer = "")
+    }
+
+    @Test
+    fun deferredDiffCompletionKeepsPreviewVisibleWhileRefetching() {
+        val calls = AtomicInteger(0)
+        val refetchStarted = CountDownLatch(1)
+        val releaseRefetch = CountDownLatch(1)
+        val previewResponse =
+            deferredDiffResponse(
+                numbered = false,
+                lines = listOf("running preview stays visible" to null),
+            )
+        val finalResponse =
+            deferredDiffResponse(
+                numbered = true,
+                lines = listOf("final numbered line 99" to 99),
+            )
+        val transport =
+            InMemoryHubTransport().installDefaultConvHandlers().onCall("tool.detail") {
+                val n = calls.incrementAndGet()
+                if (n == 1) {
+                    previewResponse
+                } else {
+                    refetchStarted.countDown()
+                    releaseRefetch.await(5, TimeUnit.SECONDS)
+                    finalResponse
+                }
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conv = runtime.conversations.current
+        conv.ensureOpened()
+        runtime.bridge.flush()
+        awaitMain { runtime.bridge.convIdOf(conv) != null }
+
+        fun diffItem(status: ToolStatus, detailVer: String) =
+            WorkItem(
+                id = "w-keep-preview",
+                steps =
+                    listOf(
+                        ToolStep(
+                            id = "edit-keep-1",
+                            name = "Edit",
+                            input = buildJsonObject { put("file_path", "/w/keep.kt") },
+                            status = status,
+                            result = "",
+                            diff =
+                                FileDiff(
+                                    created = false,
+                                    hunks = emptyList(),
+                                    path = "/w/keep.kt",
+                                    numbered = status == ToolStatus.Success,
+                                    deferred = true,
+                                    addedCount = 1,
+                                    removedCount = 0,
+                                    totalLineCount = 1,
+                                ),
+                            look =
+                                ToolLook(
+                                    icon = "edit",
+                                    title = "Edit keep.kt",
+                                    path = "/w/keep.kt",
+                                    hasDetail = true,
+                                    detailVer = detailVer,
+                                ),
+                        ),
+                    ),
+            )
+
+        runtime.showChat(
+            "完成保画面",
+            listOf(UserItem("u1", "改文件"), diffItem(ToolStatus.Running, detailVer = "r1")),
+        )
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                    )
+                }
+            }
+        }
+        val groupHeader = Strings.chatWorkRunningStep(1, "Edit keep.kt")
+        awaitUi(5_000) {
+            compose.onAllNodesWithText(groupHeader).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(groupHeader).performClick()
+        awaitUi(5_000) {
+            compose.onAllNodesWithText("Edit keep.kt").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Edit keep.kt").performClick()
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText("running preview stays visible", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+
+        // 步骤结束并变更 detailVer，在终态 RPC 返回之前应保留原预览、不闪回「读取中…」。
+        runtime.showChat(
+            "完成保画面",
+            listOf(UserItem("u1", "改文件"), diffItem(ToolStatus.Success, detailVer = "d2")),
+        )
+        awaitUi(5_000) { refetchStarted.count == 0L }
+        assertTrue(
+            "终态重拉期间不应清掉已有预览",
+            compose
+                .onAllNodesWithText("running preview stays visible", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
+        assertEquals(
+            "终态重拉期间不应闪回读取中提示",
+            0,
+            compose.onAllNodesWithText(Strings.commonReading()).fetchSemanticsNodes().size,
+        )
+
+        releaseRefetch.countDown()
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText("final numbered line 99", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
     }
 
     @Test

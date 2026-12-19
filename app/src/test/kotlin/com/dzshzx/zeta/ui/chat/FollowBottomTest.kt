@@ -240,4 +240,44 @@ class FollowBottomTest : ComposeUiTest() {
         assertEquals("回到底部按钮宽度应与底栏圆钮一致", attach.width.value, down.width.value, 0.5f)
         assertEquals("回到底部按钮高度应与底栏圆钮一致", attach.height.value, down.height.value, 0.5f)
     }
+
+    @Test
+    fun tallTrailingItemPinsDirectlyToBottomWithoutFlashingTop() {
+        val heights = mutableStateListOf<Int>()
+        lateinit var state: LazyListState
+        lateinit var followBottom: FollowBottom
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            state = rememberLazyListState()
+            followBottom = rememberFollowBottom(state, following = true)
+            LazyColumn(
+                state = state,
+                modifier = Modifier.fillMaxSize().followBottom(followBottom, state),
+            ) {
+                items(heights.indices.toList(), key = { it }) { idx ->
+                    Box(Modifier.fillMaxWidth().height(heights[idx].dp))
+                }
+            }
+        }
+        compose.runOnUiThread { repeat(12) { heights += 120 } }
+        advanceUi(500)
+        assertFalse("初始内容应贴底", state.canScrollForward)
+
+        // 追加多个条目后再接一个远超单屏高的末项，逐帧推进时不应先闪到末项顶部（scrollOffset = 0）再拉回底部。
+        compose.runOnUiThread {
+            repeat(8) { heights += 120 }
+            heights += 2400
+        }
+        repeat(6) { frame ->
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            if (state.firstVisibleItemIndex == heights.lastIndex) {
+                assertTrue(
+                    "第 $frame 帧超长末项不应闪停在顶部：offset=${state.firstVisibleItemScrollOffset}",
+                    state.firstVisibleItemScrollOffset > 0,
+                )
+            }
+        }
+        assertFalse("超长末项追加后应稳稳停在底端", state.canScrollForward)
+    }
 }

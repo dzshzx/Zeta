@@ -1,9 +1,8 @@
 package com.dzshzx.zeta.ui.markdown
 
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Measurable
@@ -65,7 +64,6 @@ private class RevealNode(
     private var contentHeight = 0
     private var measuredHeight = -1
     private var hidden = false
-    private val clip = Path()
 
     override fun onAttach() {
         tracker.attach(this)
@@ -94,8 +92,16 @@ private class RevealNode(
         if (text == null) tracker.setAtomic() else tracker.setText(text, atoms)
     }
 
+    private fun currentLayout(): TextLayoutResult? {
+        val current = text ?: return null
+        return tracker.layout?.takeIf {
+            val laidOut = it.layoutInput.text.text
+            laidOut === current || laidOut == current
+        }
+    }
+
     override val ready: Boolean
-        get() = text == null || tracker.layout != null
+        get() = text == null || currentLayout() != null
 
     override fun onRevealProgress() {
         if (!isAttached) return
@@ -111,7 +117,7 @@ private class RevealNode(
         val full = floor(tracker.revealed).toInt()
         if (full >= units.size) return LINE_ALL
         if (text == null) return LINE_NONE
-        val layout = tracker.layout ?: return LINE_NONE
+        val layout = currentLayout() ?: return LINE_NONE
         if (full <= 0) return LINE_NONE
         val last = units[full - 1] - 1
         val length = layout.layoutInput.text.length
@@ -147,7 +153,7 @@ private class RevealNode(
         when (line) {
             LINE_ALL -> contentHeight
             LINE_NONE -> 0
-            else -> min(ceil(tracker.layout?.getLineBottom(line) ?: 0f).toInt(), contentHeight)
+            else -> min(ceil(currentLayout()?.getLineBottom(line) ?: 0f).toInt(), contentHeight)
         }
 
     override fun IntrinsicMeasureScope.minIntrinsicWidth(
@@ -176,7 +182,7 @@ private class RevealNode(
         when {
             full >= units.size -> drawContent()
             text == null || full <= 0 -> Unit
-            else -> tracker.layout?.let { drawPartial(it, units, full) }
+            else -> currentLayout()?.let { drawPartial(it, units, full) }
         }
     }
 
@@ -203,23 +209,22 @@ private class RevealNode(
                 rtl -> size.width
                 else -> 0f
             }
-        clipShown(top, bottom, edge, rtl)
-        if (!clip.isEmpty) clipPath(clip) { this@drawPartial.drawContent() }
-    }
-
-    private fun ContentDrawScope.clipShown(top: Float, bottom: Float, edge: Float, rtl: Boolean) {
+        // 只用轴对齐硬件矩形裁剪（上方整行 + 当前行已显现段），避开 6 顶点凹多边形 clipPath 每帧触发模板/软件蒙版上传。
         val width = size.width
         val x = edge.coerceIn(0f, width)
-        clip.rewind()
-        if (top <= 0f && x == (if (rtl) width else 0f)) return
-        val nearY = if (rtl) bottom else top
-        val farY = if (rtl) top else bottom
-        clip.moveTo(0f, 0f)
-        clip.lineTo(width, 0f)
-        clip.lineTo(width, nearY)
-        clip.lineTo(x, nearY)
-        clip.lineTo(x, farY)
-        clip.lineTo(0f, farY)
-        clip.close()
+        if (top > 0f && width > 0f) {
+            clipRect(left = 0f, top = 0f, right = width, bottom = top) {
+                this@drawPartial.drawContent()
+            }
+        }
+        if (bottom > top) {
+            val left = if (rtl) x else 0f
+            val right = if (rtl) width else x
+            if (right > left) {
+                clipRect(left = left, top = top, right = right, bottom = bottom) {
+                    this@drawPartial.drawContent()
+                }
+            }
+        }
     }
 }

@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private const val ScrollToEndDelta = 1_000_000f
+private const val ScrollToEndOffset = 1_000_000
 
 private data class BottomOverflowSignal(
     val totalItemsCount: Int,
@@ -227,7 +228,9 @@ fun rememberFollowBottom(
  */
 suspend fun LazyListState.scrollToEnd() {
     val last = (layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
-    if (layoutInfo.visibleItemsInfo.none { it.index == last }) scrollToItem(last)
+    if (layoutInfo.visibleItemsInfo.none { it.index == last }) {
+        scrollToItem(last, ScrollToEndOffset)
+    }
     if (canScrollForward) scrollBy(ScrollToEndDelta)
 }
 
@@ -236,7 +239,8 @@ internal fun LazyListState.pinToEndSync() {
     if (total <= 0 || !canScrollForward) return
     val last = total - 1
     if (layoutInfo.visibleItemsInfo.none { it.index == last }) {
-        requestScrollToItem(last, 0)
+        // 直接锚到末项底端而非 offset = 0，避免超出一屏高的末项先闪到顶部再拽回底部。
+        requestScrollToItem(last, ScrollToEndOffset)
         return
     }
     dispatchRawDelta(ScrollToEndDelta)

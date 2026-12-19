@@ -284,7 +284,7 @@ internal class RevealTracker(val key: Int, private val owner: RevealCoordinator)
     }
 
     private fun progressed() {
-        if (!startedMarked && revealed > 0f) {
+        if (!startedMarked && revealed >= 1f) {
             startedMarked = true
             owner.markStarted(key)
         }
