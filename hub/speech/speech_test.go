@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thesyncim/gopus"
+	"github.com/thesyncim/gopus/container/ogg"
 	"golang.org/x/net/websocket"
 )
 
@@ -329,6 +331,10 @@ func TestCheck(t *testing.T) {
 		{"地址带密码", Config{Provider: ProviderOpenAI, URL: "https://u:p@example.com/v1"}, "地址不对"},
 		{"协议不对", Config{Provider: ProviderDashScope, Key: "k", URL: "https://example.com"}, "地址不对"},
 		{"没填地址", Config{Provider: ProviderOpenAI}, "地址不对"},
+		{"DeepSeek 默认地址", Config{Provider: ProviderDeepSeek, Key: "k"}, ""},
+		{"DeepSeek 没有密钥", Config{Provider: ProviderDeepSeek}, "还没填"},
+		{"DeepSeek 公网明文", Config{Provider: ProviderDeepSeek, Key: "k", URL: "http://example.com/v1/tools/asr", AllowPlain: true}, "公网地址必须加密"},
+		{"DeepSeek 私网明文已允许", Config{Provider: ProviderDeepSeek, Key: "k", URL: "http://127.0.0.1:8080/v1/tools/asr", AllowPlain: true}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := Check(tc.cfg)
@@ -347,5 +353,158 @@ func TestJoinSpoken(t *testing.T) {
 		if got := joinSpoken(tc[0], tc[1]); got != tc[2] {
 			t.Errorf("joinSpoken(%q, %q) = %q", tc[0], tc[1], got)
 		}
+	}
+}
+
+func TestEncodeOggOpusRoundTrip(t *testing.T) {
+	// 1.05 秒（非 20 ms 整数倍），验证尾部补齐与 RFC 7845 裁剪。
+	pcm := tone(1050*time.Millisecond, 0.3)
+	oggBytes, err := encodeOggOpus(pcm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(oggBytes, []byte("OggS")) {
+		t.Fatalf("missing OggS magic: %x", oggBytes[:min(len(oggBytes), 8)])
+	}
+	if len(oggBytes) >= len(pcm)/4 {
+		t.Fatalf("expected strong compression: ogg=%d bytes, pcm=%d bytes", len(oggBytes), len(pcm))
+	}
+	r, err := ogg.NewReader(bytes.NewReader(oggBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.SampleRate() != SampleRate || r.Channels() != 1 || r.PreSkip() == 0 {
+		t.Fatalf("header = sampleRate:%d ch:%d preSkip:%d", r.SampleRate(), r.Channels(), r.PreSkip())
+	}
+	dec, err := gopus.NewDecoder(gopus.DecoderConfig{SampleRate: SampleRate, Channels: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]int16, opusFrameSamples*6)
+	var peak int16
+	var packets int
+	var lastGranule uint64
+	for {
+		pkt, granule, err := r.ReadPacket()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := dec.DecodeInt16(pkt, buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range buf[:n] {
+			if v < 0 {
+				v = -v
+			}
+			if v > peak {
+				peak = v
+			}
+		}
+		packets++
+		lastGranule = granule
+	}
+	if packets == 0 || peak < 1000 {
+		t.Fatalf("decoded packets=%d peak=%d", packets, peak)
+	}
+	wantGranule := uint64(len(pcm)/2*(opusGranuleRate/SampleRate)) + uint64(r.PreSkip())
+	if lastGranule != wantGranule {
+		t.Fatalf("final granule = %d, want %d", lastGranule, wantGranule)
+	}
+}
+
+func TestDeepSeekURL(t *testing.T) {
+	for _, tc := range [][2]string{
+		{DefaultDeepSeekURL, DefaultDeepSeekURL},
+		{"https://api.deepseek.com", DefaultDeepSeekURL},
+		{"https://api.deepseek.com/", DefaultDeepSeekURL},
+		{"https://api.deepseek.com/v1", DefaultDeepSeekURL},
+		{"https://api.deepseek.com/v1/", DefaultDeepSeekURL},
+		{"https://api.deepseek.com/v1/tools/asr/", DefaultDeepSeekURL},
+		{"https://proxy.example.com/custom/asr/", "https://proxy.example.com/custom/asr"},
+	} {
+		if got := deepseekURL(tc[0]); got != tc[1] {
+			t.Errorf("deepseekURL(%q) = %q, want %q", tc[0], got, tc[1])
+		}
+	}
+}
+
+func TestDeepSeekUploadsOggOpus(t *testing.T) {
+	audio := tone(time.Second, 0.3)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(4 << 20); err != nil {
+			t.Error(err)
+			return
+		}
+		if r.URL.Path != "/v1/tools/asr" || r.Header.Get("Authorization") != "Bearer "+testKey {
+			t.Errorf("request %s auth=%q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		if len(r.MultipartForm.Value) != 0 {
+			t.Errorf("unexpected extra form fields: %v", r.MultipartForm.Value)
+		}
+		file, hdr, err := r.FormFile("file")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		oggData, _ := io.ReadAll(file)
+		if hdr.Filename != "speech.ogg" || !bytes.HasPrefix(oggData, []byte("OggS")) {
+			t.Errorf("filename=%q prefix=%q", hdr.Filename, oggData[:min(len(oggData), 4)])
+		}
+		if _, err := ogg.NewReader(bytes.NewReader(oggData)); err != nil {
+			t.Errorf("invalid ogg opus: %v", err)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"request_id": "req-1", "text": " 打开深求 ", "duration_ms": 1000})
+	}))
+	defer srv.Close()
+	s, err := Start(Config{Provider: ProviderDeepSeek, URL: srv.URL, Key: testKey, AllowPlain: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.limit != audioBytes(DeepSeekMaxDuration) {
+		t.Fatalf("limit = %d, want %d", s.limit, audioBytes(DeepSeekMaxDuration))
+	}
+	if _, err := s.Push(audio); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := s.Finish(t.Context()); err != nil || text != "打开深求" {
+		t.Fatalf("Finish = %q, %v", text, err)
+	}
+}
+
+func TestDeepSeekErrorsAndNoRedirect(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("followed the redirect") }))
+	defer other.Close()
+	redirectSrv := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusTemporaryRedirect))
+	defer redirectSrv.Close()
+	s, err := Start(Config{Provider: ProviderDeepSeek, URL: redirectSrv.URL, Key: testKey, AllowPlain: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Push(tone(time.Second, 0.3)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Finish(t.Context()); err == nil {
+		t.Fatal("redirect accepted")
+	}
+
+	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"message": "bad audio " + testKey})
+	}))
+	defer errSrv.Close()
+	s2, err := Start(Config{Provider: ProviderDeepSeek, URL: errSrv.URL, Key: testKey, AllowPlain: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s2.Push(tone(time.Second, 0.3)); err != nil {
+		t.Fatal(err)
+	}
+	text, err := s2.Finish(t.Context())
+	if text != "" || err == nil || !strings.Contains(err.Error(), "bad audio …") || strings.Contains(err.Error(), testKey) {
+		t.Fatalf("Finish = %q, %v", text, err)
 	}
 }

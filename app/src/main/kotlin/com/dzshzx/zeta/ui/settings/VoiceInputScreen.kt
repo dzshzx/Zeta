@@ -49,6 +49,7 @@ internal fun SpeechProvider.label(): String =
         SpeechProvider.System -> Strings.voiceProviderSystem()
         SpeechProvider.DashScope -> Strings.voiceProviderDashScope()
         SpeechProvider.OpenAI -> Strings.voiceProviderOpenAI()
+        SpeechProvider.DeepSeek -> Strings.voiceProviderDeepSeek()
     }
 
 @Composable
@@ -180,6 +181,7 @@ private fun ConsentDialog(editor: VoiceEditor) {
         summary =
             when (asking) {
                 SpeechProvider.OpenAI -> Strings.voiceConsentOpenAI()
+                SpeechProvider.DeepSeek -> Strings.voiceConsentDeepSeek()
                 else -> Strings.voiceConsentDashScope()
             },
         confirmText = Strings.voiceConsentConfirm(),
@@ -202,6 +204,7 @@ private fun ProviderGroup(provider: SpeechProvider, onPick: (SpeechProvider) -> 
                     if (phone) Strings.voiceProviderSystemNote() else Strings.voiceNoRecognizer()
                 SpeechProvider.DashScope -> Strings.voiceProviderDashScopeNote()
                 SpeechProvider.OpenAI -> Strings.voiceProviderOpenAINote()
+                SpeechProvider.DeepSeek -> Strings.voiceProviderDeepSeekNote()
             },
     ) {
         item {
@@ -221,13 +224,20 @@ private fun LazyListScope.cloudItems(
     update: (SpeechConfig) -> Unit,
 ) {
     val change = { next: CloudSpeechService -> update(config.withCloud(next)) }
-    val dashScope = config.provider == SpeechProvider.DashScope
-    item(key = "connection") { ConnectionFields(service, dashScope, change) }
-    item(key = "model") { ModelField(service, dashScope, change) }
+    val provider = config.provider
+    val dashScope = provider == SpeechProvider.DashScope
+    val deepSeek = provider == SpeechProvider.DeepSeek
+    item(key = "connection") { ConnectionFields(provider, service, change) }
+    if (!deepSeek) {
+        item(key = "model") { ModelField(service, dashScope, change) }
+    }
     item(key = "limits") {
         val context = LocalContext.current
         val usedSeconds = remember { SpeechUsage.of(context).secondsToday }
-        PreferenceGroup(footer = Strings.voiceLimitsFooter()) {
+        PreferenceGroup(
+            footer =
+                if (deepSeek) Strings.voiceLimitsFooterDeepSeek() else Strings.voiceLimitsFooter(),
+        ) {
             item {
                 DropdownPreference(
                     title = Strings.voiceDailyLimit(),
@@ -242,7 +252,12 @@ private fun LazyListScope.cloudItems(
             item {
                 ValueRow(Strings.voiceUsedToday(), Strings.voiceMinutes((usedSeconds + 59) / 60))
             }
-            if (!dashScope || service.url.startsWith("ws://")) {
+            val plainPrefix = if (dashScope) "ws://" else "http://"
+            if (
+                provider == SpeechProvider.OpenAI ||
+                    service.allowPlain ||
+                    service.url.startsWith(plainPrefix)
+            ) {
                 item {
                     SwitchPreference(
                         title = Strings.voiceAllowPlain(),
@@ -258,14 +273,18 @@ private fun LazyListScope.cloudItems(
 
 @Composable
 private fun ConnectionFields(
+    provider: SpeechProvider,
     service: CloudSpeechService,
-    dashScope: Boolean,
     change: (CloudSpeechService) -> Unit,
 ) {
     FieldGroup(
         title = Strings.voiceConnection(),
         footer =
-            if (dashScope) Strings.voiceDashScopeUrlFooter() else Strings.voiceOpenAIUrlFooter(),
+            when (provider) {
+                SpeechProvider.DashScope -> Strings.voiceDashScopeUrlFooter()
+                SpeechProvider.DeepSeek -> Strings.voiceDeepSeekUrlFooter()
+                else -> Strings.voiceOpenAIUrlFooter()
+            },
     ) {
         TextField(
             value = service.key,
@@ -277,7 +296,9 @@ private fun ConnectionFields(
         TextField(
             value = service.url,
             onValueChange = { change(service.copy(url = it.trim())) },
-            label = if (dashScope) Strings.voiceUrlOptional() else "https://api.openai.com/v1",
+            label =
+                if (provider == SpeechProvider.OpenAI) "https://api.openai.com/v1"
+                else Strings.voiceUrlOptional(),
             showClearButton = true,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
